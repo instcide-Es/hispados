@@ -5,6 +5,7 @@
 # USB image test: boot from USB, install to the hard disk, boot from the disk.
 set -u
 cd "$(dirname "$0")/.."
+. tests/tools/serie.sh
 USBIMG=${1:-build/hispados-usb.img}
 T=$(mktemp -d)
 cp "$USBIMG" $T/usb.img
@@ -12,35 +13,35 @@ cp "$USBIMG" $T/usb.img
 tests/tools/sinmenu.sh $T/usb.img || exit 1
 dd if=/dev/zero of=$T/hdd.img bs=1M count=64 status=none
 USBDEV="-device qemu-xhci,id=xhci -drive if=none,id=usbd,format=raw,file=$T/usb.img -device usb-storage,bus=xhci.0,drive=usbd,bootindex=0"
-send() { sleep "${2:-1.5}"; printf '%s\r' "$1"; }
-# 1) arrancar desde USB e instalar
-{
-  sleep 6
-  send "VER"
-  send "DIR" 1.5
-  send "INSTALL" 4
-  send "S" 4                # crear la partición con todo el disco
-  send "S" 6                # darle formato e instalar
-  sleep 12
-  send "DIR D:\\" 2
-} | timeout 60 qemu-system-i386 -display none -serial stdio -monitor none $USBDEV \
-      -drive if=none,id=hd,format=raw,file=$T/hdd.img -device ide-hd,drive=hd,bootindex=1 -no-reboot > $T/log1 2>&1
+# maquina REGISTRO "opciones de QEMU" órdenes...: sin esperas fijas, cada orden
+# (o respuesta) se escribe cuando la anterior ha vuelto al indicador de órdenes
+# o hay una pregunta esperando, y QEMU se cierra al acabar la última
+# (tests/tools/serie.sh). Antes eran «sleep» fijos y un tiempo límite justo
+# (20 s en el tercer arranque): con el equipo cargado se cortaba antes de
+# llegar a la pregunta de INSTALL.
+maquina() {
+  local log=$1 opts=$2; shift 2
+  rm -f $T/entrada; mkfifo $T/entrada
+  : > $log
+  timeout 900 qemu-system-i386 -display none -serial stdio -monitor none $opts -no-reboot \
+      < $T/entrada > $log 2>&1 &
+  local qp=$!
+  exec 9> $T/entrada
+  serie_ordenes $log 300 8 "$@"
+  exec 9>&-
+  kill $qp 2>/dev/null; wait $qp 2>/dev/null
+}
+HDD="-drive if=none,id=hd,format=raw,file=$T/hdd.img -device ide-hd,drive=hd,bootindex=1"
+# 1) arrancar desde USB e instalar: crear la partición con todo el disco (S),
+#    darle formato e instalar (S)
+maquina $T/log1 "$USBDEV $HDD" "VER" "DIR" "INSTALL" "S" "S" "DIR D:\\"
 # 2) arrancar solo desde el disco duro
-{
-  sleep 5
-  send "VER"
-  send "DIR" 2
-  send "INSTALL" 2
-} | timeout 25 qemu-system-i386 -display none -serial stdio -monitor none \
-      -drive file=$T/hdd.img,format=raw,if=ide -boot c -no-reboot > $T/log2 2>&1
-# 3) volver a arrancar desde USB: el disco ya tiene particiones -> no se toca
+maquina $T/log2 "-drive file=$T/hdd.img,format=raw,if=ide -boot c" "VER" "DIR" "INSTALL"
+# 3) volver a arrancar desde USB: el disco ya tiene Hispa-DOS. INSTALL ofrece
+#    [A] actualizar, [N] instalación nueva o [C] cancelar: se pide la nueva (N)
+#    y, cuando avisa de que se borrará todo, se contesta que no (N): no se toca
 cp $T/hdd.img $T/hdd_antes.img
-{
-  sleep 6
-  send "INSTALL" 4
-  send "N" 3                # ya instalado en D:: no se toca nada
-} | timeout 20 qemu-system-i386 -display none -serial stdio -monitor none $USBDEV \
-      -drive if=none,id=hd,format=raw,file=$T/hdd.img -device ide-hd,drive=hd,bootindex=1 -no-reboot > $T/log3 2>&1
+maquina $T/log3 "$USBDEV $HDD" "INSTALL" "N" "N"
 for i in 1 2 3; do tr -d '\r' < $T/log$i | iconv -f CP437 -t UTF-8 > $T/l$i.txt; done
 fail=0
 check() {

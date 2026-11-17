@@ -15,7 +15,7 @@
 #        en el indicador de órdenes («A:\>», «C:\DIR>»): la orden anterior ha
 #        terminado. Si lo que hay es una pregunta (una línea a medias, sin
 #        indicador) y lleva QUIETO_s segundos sin moverse, también vale: hay
-#        que contestarla.
+#        que contestarla (si acaba en «(S/N)? » o «(A/N/C): », basta con 1 s).
 #   serie_ordenes FICHERO TOPE_s QUIETO_s orden...
 #        escribe cada orden por el descriptor 9 (la entrada serie de QEMU: una
 #        tubería con nombre abierta con «exec 9> tubería») cuando la anterior
@@ -51,7 +51,13 @@ serie_indicador() {
         return 0
       fi
       if [ "$tam" != "$ant" ]; then ant=$tam; visto=$(date +%s); fi
-      # una pregunta: línea sin terminar y quieta un rato
+      # una pregunta con sus respuestas («... (S/N)? », «... (A/N/C): »): basta
+      # con 1 s parada
+      if [ $(( $(date +%s) - visto )) -ge 1 ] &&
+         tail -c 80 "$f" | tr '\r' '\n' | tail -n 1 | LC_ALL=C grep -a -q -E '\(([A-Z]/)+[A-Z]\)[?:]? ?$'; then
+        return 0
+      fi
+      # otra pregunta: línea sin terminar y quieta un rato
       if [ $(( $(date +%s) - visto )) -ge "$quieto" ] && [ -n "$(tail -c 1 "$f" | tr -d '\r\n')" ]; then
         return 0
       fi
