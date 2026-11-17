@@ -1398,6 +1398,14 @@ e1_flat:
         push bx
         pushf
         cli
+        ; la base de la GDT (lineal): faltaba, y con base 0 el «descriptor» 8
+        ; eran los vectores de INT 2 e INT 3 (según lo que hubiera en ellos,
+        ; valía o daba un fallo de protección: con HispaBIOS, reinicio)
+        xor eax, eax
+        mov ax, cs
+        shl eax, 4
+        add eax, gdt_tbl
+        mov [cs:gdtr+2], eax
         lgdt [cs:gdtr]
         mov eax, cr0
         or al, 1
