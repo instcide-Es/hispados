@@ -740,6 +740,7 @@ test: $(IMG) usb nucprogs emmprogs joyprogs nesprogs smsprogs $(B)/LANZTEST.COM 
 	tests/run_reloj_tests.sh $(IMG)
 	tests/run_logicas_tests.sh $(IMG)
 	tests/run_fs_tests.sh $(IMG)
+	tests/run_fat32_tests.sh $(IMG)
 	tests/run_rev_revisar_tests.sh $(IMG)
 	tests/run_rev_utilidades_tests.sh $(IMG)
 	tests/run_rev_editar_tests.sh $(IMG)
