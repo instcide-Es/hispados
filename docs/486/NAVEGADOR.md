@@ -65,7 +65,7 @@ entera: catálogo, prestar, devolver, lectores, historial (ver «Con ClicGest»)
 
 | | |
 |---|---|
-| Ratón | un clic en un enlace, un botón o un campo; la barra de la derecha desplaza (se puede arrastrar) |
+| Ratón | un clic en un enlace, un botón o un campo; la barra de la derecha desplaza (se puede arrastrar); [RUEDA] la rueda desplaza la página tres filas por paso y, con una lista desplegable abierta, sus opciones |
 | Tab | al enlace o campo siguiente (el enlace elegido sale en blanco sobre añil) |
 | Intro | abre el enlace, pulsa el botón, envía el formulario del campo |
 | Espacio | marca la casilla o abre la lista; fuera de un campo, baja una pantalla |
