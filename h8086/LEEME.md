@@ -8,6 +8,8 @@ El sistema de la familia Hispa para los PC, XT y AT (8086, 8088, V20, 80186 y
 ```
 make            # los disquetes de 360 K, 720 K, 1,2 M y 1,44 M, en build/
 make prueba     # los arranca en QEMU y comprueba lo que sale
+make programacion          # aparte y opcional: el disquete de Programación (Castel)
+make prueba-programacion   # su prueba, y la de leer después de compilar
 ```
 
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

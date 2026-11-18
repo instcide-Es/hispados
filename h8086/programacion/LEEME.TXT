@@ -1,0 +1,24 @@
+Hispa-8086 - disquete de Programación
+
+Castel, el lenguaje de sistemas en español, y su ensamblador, para
+programar dentro de Hispa-8086. Es un disquete aparte y opcional: el
+del sistema no lleva nada de esto. Arranca solo (lleva el núcleo y
+COMMAND.COM), o se pone en B: después de arrancar con el del sistema.
+
+  COMPILA SALUDO     compila SALUDO.CAS y deja SALUDO.COM; luego, SALUDO
+  CASTEL X.CAS -I \BIB      solo compilar: deja X.ASM
+  ENSAMBLA X.ASM            solo ensamblar: deja X.COM (o X.EXE)
+
+Hay tres ejemplos: SALUDO.CAS (cuenta del 1 al 10), PARES.CAS (pares
+e impares) y MAS.CAS (la orden MAS del sistema, escrita en Castel). La
+biblioteca de Castel está en \BIB. El lenguaje se explica en
+castel/docs/CASTEL.md, en el código fuente del proyecto.
+
+Hace falta memoria: CASTEL necesita unos 530 K libres y ENSAMBLA unos
+300 K, así que es para máquinas de 640 K (con 512 K no llega). Con
+menos, lo dicen y no hacen nada.
+Los fuentes van en UTF-8, como en el PC: EDITAR escribe en la página
+437, y las palabras con acento (función, módulo) aún no se le entienden
+así a CASTEL. Lo práctico es escribirlos en el PC y traerlos.
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

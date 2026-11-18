@@ -7,6 +7,14 @@
 #                     1,2 M   5¼ alta densidad: los AT (286)
 #                     1,44 M  3½ alta densidad: 286 tardíos en adelante
 #   make prueba     arranca los cuatro en QEMU y comprueba lo que sale
+#   make programacion  el disquete APARTE y opcional «Programación», en las
+#                   cuatro medidas (build/programacion-NNN.img): Castel
+#                   (CASTEL.EXE) y su ensamblador (ENSAMBLA.COM), con la
+#                   biblioteca, tres ejemplos y COMPILA.BAT. Arranca solo. Los
+#                   disquetes del sistema no cambian por él
+#   make prueba-programacion  lo arranca y compila los ejemplos dentro; y
+#                   prueba/lentitud.sh: leer un archivo grande después de
+#                   compilar con CASTEL lee lo mismo y tarda lo mismo
 #
 # Una unidad no lee más densidad que la suya (la de 360 K no lee 1,2 M, ni la
 # de 720 K lee 1,44 M), y la BIOS de un XT no sabe de alta densidad. Por eso
@@ -137,7 +145,51 @@ prueba: $(DISCOS) $(PRUEBAS)
 	./prueba/prueba.sh
 	./prueba/basic_compara.sh prueba/basic/b0*.bas
 
+# ---- el disquete de Programación (aparte y opcional) ----
+# CASTEL.EXE y ENSAMBLA.COM se compilan con el compilador de la etapa 0
+# (../castel/ccastel.py) y se ensamblan con NASM, como en castel/pruebas.sh
+CASTEL = ../castel
+CCASTEL = python3 -I $(CASTEL)/ccastel.py
+BIBLIO = $(wildcard $(CASTEL)/biblioteca/*.cas)
+$(B)/CASTEL.EXE: $(wildcard $(CASTEL)/compilador/*.cas) $(BIBLIO) $(CASTEL)/ccastel.py | $(B)
+	$(CCASTEL) $(CASTEL)/compilador/castel.cas -o $(B)/gen/castel_exe.asm > /dev/null
+	$(NASM) -f bin -o $@ $(B)/gen/castel_exe.asm
+
+$(B)/ENSAMBLA.COM: $(CASTEL)/ensamblador/ensambla.cas $(BIBLIO) $(CASTEL)/ccastel.py | $(B)
+	$(CCASTEL) $(CASTEL)/ensamblador/ensambla.cas -o $(B)/gen/ensambla_com.asm > /dev/null
+	$(NASM) -f bin -o $@ $(B)/gen/ensambla_com.asm
+
+# los textos del disquete, a la página 437 y con fin de línea de DOS (los
+# fuentes de Castel van tal cual, en UTF-8: es lo que lee CASTEL)
+$(B)/prog/%: programacion/% | $(B)
+	mkdir -p $(B)/prog
+	$(CP437) $< $(B)/gen/prog.tmp && sed 's/$$/\r/' $(B)/gen/prog.tmp > $@
+
+PROG = $(B)/NUCLEO86.SYS $(B)/COMMAND.COM $(B)/EDITAR.COM $(B)/CASTEL.EXE $(B)/ENSAMBLA.COM \
+       $(B)/prog/COMPILA.BAT $(B)/prog/LEEME.TXT $(B)/prog/AUTOEXEC.BAT
+PROG_EJ = saludo pares mas
+$(B)/programacion-%.img: $(B)/arranque.bin $(PROG) $(BIBLIO) pon_arranque.py
+	rm -f $@
+	mformat -C -f $* -v PROGRAMA -i $@ ::
+	python3 pon_arranque.py $(B)/arranque.bin $@
+	mcopy -i $@ $(PROG) ::
+	for e in $(PROG_EJ); do mcopy -i $@ $(CASTEL)/ejemplos/$$e.cas ::$$(echo $$e | tr a-z A-Z).CAS || exit 1; done
+	mmd -i $@ ::BIB
+	for f in $(BIBLIO); do mcopy -i $@ $$f ::BIB/$$(basename $$f .cas | tr a-z A-Z | cut -c1-8).CAS || exit 1; done
+
+.SECONDARY: $(B)/prog/COMPILA.BAT $(B)/prog/LEEME.TXT $(B)/prog/AUTOEXEC.BAT
+programacion: $(foreach m,$(MEDIDAS),$(B)/programacion-$(m).img)
+
+$(B)/BARRE.COM: prueba/barre.asm | $(B)
+	$(CP437) $< $(B)/gen/barre.asm && $(NASM) -f bin -o $@ $(B)/gen/barre.asm
+
+# el disquete de Programación por dentro, y que leer y ensamblar no van más
+# despacio después de compilar (prueba/lentitud.sh)
+prueba-programacion: programacion $(DISCOS) $(B)/CUENTA.COM $(B)/BARRE.COM
+	./prueba/programacion.sh
+	./prueba/lentitud.sh
+
 clean:
 	rm -rf $(B)
 
-.PHONY: all prueba clean
+.PHONY: all prueba programacion prueba-programacion clean

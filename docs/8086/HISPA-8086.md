@@ -856,11 +856,88 @@ de verdad en 1Ah los pierde (los de texto y los programas, no).
 Pendiente: el puerto paralelo (más rápido, y lo tienen todas estas máquinas)
 y un XMODEM de bloques de 1 K.
 
+## El disquete de Programación (aparte y opcional)
+
+`make -C h8086 programacion` hace, en las cuatro medidas,
+`build/programacion-NNN.img`: **Castel** (CASTEL.EXE, el compilador escrito en
+Castel, 94.842 octetos) y **su ensamblador** (ENSAMBLA.COM, 17.040), con la
+biblioteca de Castel en `\BIB`, tres ejemplos (SALUDO.CAS, PARES.CAS y
+MAS.CAS, la orden MAS escrita en Castel), `COMPILA.BAT` y un `LEEME.TXT`.
+Lleva el núcleo, COMMAND.COM y EDITAR, así que arranca solo (con una sola
+disquetera, eso es lo cómodo); también vale puesto en B: después de arrancar
+con el del sistema. En el de 360 K quedan 174 K libres para lo que se compile.
+
+```
+COMPILA SALUDO           (CASTEL SALUDO.CAS -I \BIB y ENSAMBLA SALUDO.ASM)
+SALUDO
+```
+
+**Los disquetes del sistema no cambian**: ni un octeto ni una línea de la
+ayuda (cada octeto de COMMAND.COM es memoria en un PC de 64 a 256 K). Lo que
+hace falta para usarlo: **640 K** (CASTEL necesita unos 530 K libres
+—medido: con 552.048 octetos libres compila, con 519.280 dice que no hay
+memoria—, así que con 512 K no llega; ENSAMBLA, unos 300 K) y escribir los fuentes en UTF-8,
+como en el PC: EDITAR escribe en la página 437, y las palabras con acento
+(`función`, `módulo`) aún no se le entienden así a CASTEL.
+
+`make -C h8086 prueba-programacion` lo comprueba: que en las cuatro medidas
+está todo y que en los del sistema no hay nada de Castel; arranca el de 360 K
+y teclea `COMPILA SALUDO`, `COMPILA PARES` y `COMPILA MAS` (y mira que
+SALUDO y PARES escriben lo que tienen que escribir y que MAS.COM es el mismo
+que con `ccastel.py` y NASM); y luego `prueba/lentitud.sh` (abajo).
+
+## La lentitud después de CASTEL: era de QEMU, no del núcleo
+
+Se veía así (castel/pruebas.sh, el arranque en tres pasos): en un mismo
+arranque, después de que CASTEL compilara el compilador, ENSAMBLA tardaba en
+ensamblar esos 700 K **150 segundos en vez de 4**. Parecía que leer archivos
+grandes se quedaba lento hasta reiniciar. Medido (18/11/2026):
+
+- **El núcleo lee igual.** `COPIAR B:GRANDE.ASM NUL` de 400 K, antes y después
+  de CASTEL: los mismos sectores leídos de verdad (796 y 791, contados con
+  INT 21h/E8h, AL=4; la diferencia es la reserva de los directorios) y el
+  mismo tiempo (0,5 s). Las fichas de los archivos, la reserva de sectores, la
+  FAT, los vectores de interrupción y la cadena de bloques de memoria quedan
+  como tienen que quedar.
+- **El tiempo se va dentro de ENSAMBLA, no en el núcleo**: muestreando dónde
+  está el procesador (`info registers` de QEMU), casi todo en su propio
+  código (sus pasadas), casi nada en el núcleo ni en la BIOS. Hace las mismas
+  35 pasadas que recién encendido.
+- **La causa es cómo traduce QEMU.** QEMU (TCG) traduce el código del
+  programa y apunta qué páginas de memoria tienen código traducido; las
+  escrituras en esas páginas van por un camino lento (el de detectar código
+  que se cambia a sí mismo), y si no tocan los octetos traducidos, la página
+  se queda apuntada. Al acabar CASTEL, sus 95 K de código traducido siguen
+  ahí; ENSAMBLA se carga en esa misma memoria y cada escritura en sus
+  variables va por el camino lento. Pruebas: con un programa que antes
+  ejecuta un `RETF` cada 256 octetos de la memoria libre (y nada más), ENSAMBLA
+  ya va 3 veces más despacio; y con **BARRE** (`prueba/barre.asm`, que escribe
+  ceros sobre toda la memoria libre) entre CASTEL y ENSAMBLA, ENSAMBLA tarda
+  lo mismo que recién encendido (3,7 s frente a 3,8). Rellenar la memoria de
+  basura (sin ejecutarla) no cambia nada: no es que ENSAMBLA dependa de
+  memoria a cero.
+- **En un PC de verdad no pasa**: un 8086 no traduce nada.
+
+Por eso **el núcleo no se ha tocado** (ni un octeto: lo que ocupa en memoria
+sigue igual). Barrer la memoria al acabar cada programa lo arreglaría en QEMU,
+pero en un 8088 a 4,77 MHz serían más de medio segundo en cada orden para
+nada. En las pruebas: `castel/pruebas.sh` ya compila y ensambla en dos
+arranques; quien quiera hacerlo en uno, que ponga BARRE en medio.
+
+`h8086/prueba/lentitud.sh` (dentro de `make prueba-programacion`, un minuto y
+medio) mide que esto no empeora: en un mismo arranque, la copia de 400 K
+antes y después de que CASTEL compile el compilador entero (los mismos
+sectores, ±10, y no más del doble de tiempo, +1 s), y BARRE y ENSAMBLA de los
+700 K frente al mismo ENSAMBLA recién encendido (no más del doble, +3 s), con
+el mismo CASTEL.EXE las dos veces.
+
 ## Cómo se construye y se prueba
 
 ```
 make -C h8086            # los cuatro disquetes, en h8086/build/
 make -C h8086 prueba     # los arranca en QEMU y comprueba la pantalla
+make -C h8086 programacion          # el disquete aparte de Programación
+make -C h8086 prueba-programacion   # su prueba y la de la lentitud
 ```
 
 Hace falta NASM, mtools, QEMU y socat, como para el resto del proyecto, y
@@ -901,6 +978,9 @@ partes (veintiuna) y tarda unos TIEMPO minutos;
 | `h8086/prueba/xms.asm` | XMS.COM: prueba del gestor de memoria extendida, de A20 y de la HMA |
 | `h8086/prueba/v86_teclado.js`, `v86_discos.js` | TECLADO y dos disqueteras en el emulador v86 de la web (opcional) |
 | `h8086/prueba/prueba.sh` | la prueba automática, por partes: `SOLO="partir sistema" ./prueba/prueba.sh` corre solo esas |
+| `h8086/programacion/` | lo propio del disquete de Programación: LEEME.TXT, COMPILA.BAT y AUTOEXEC.BAT |
+| `h8086/prueba/programacion.sh` | la prueba del disquete de Programación |
+| `h8086/prueba/lentitud.sh`, `barre.asm` | leer y ensamblar después de compilar con CASTEL; BARRE escribe sobre la memoria libre |
 | `h8086/pon_arranque.py` | pone el sector de arranque conservando la BPB del disquete |
 | `h8086/prueba/haz_duro.py` | hace el disco duro de prueba (una partición FAT16) |
 | `h8086/prueba/xmodem.py` | «el otro ordenador» de la prueba de PASAR |
