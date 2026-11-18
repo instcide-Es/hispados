@@ -189,11 +189,29 @@ la elijo: hace el primer compilador abordable.
   clave en español y el alcance del primer subconjunto. Un documento de «cómo se escribe».
 - **Fase 1 — Compilador mínimo (etapa 0) en el PC:** lee el subconjunto pequeño, saca
   ensamblador, NASM remata. Objetivo: compilar un «hola» y una función con `si`/`para`.
+  *(Hecha el 16/11/2026: `castel/ccastel.py`, en Python.)*
 - **Fase 2 — Primer hito real:** reescribir **una orden pequeña de Hispa-DOS** en el
   lenguaje nuevo y que funcione igual. Prueba de fuego de que sirve para el sistema real.
+  *(Hecha el 17/11/2026: la orden MAS de Hispa-8086, `castel/ejemplos/mas.cas`, comprobada
+  contra la de ensamblador por `castel/pruebas.sh`.)*
 - **Fase 3 — Crecer el lenguaje:** estructuras, punteros con todas las de la ley, bloques
   `ensamblador`, módulos. Reescribir más piezas de Hispa-DOS.
+  *(Hecha el 17/11/2026, antes que la 2 porque MAS la necesitaba: arreglos, estructuras,
+  punteros, `ref`, `paso`, `según`, bits, `interrupción`. Los módulos y `nat32` llegaron con
+  la Fase 4; quedan los punteros lejanos: CASTEL.md §13.)*
 - **Fase 4 — Autohospedaje:** reescribir el compilador en el propio lenguaje.
+  *(Primera parte, hecha el 17/11/2026: lo que el compilador necesita para poder escribirse
+  en Castel. Números de 32 bits (`nat32`, `ent32`), programas en varios archivos (`importar`
+  y `público`) y una biblioteca escrita en Castel: textos, archivos del DOS, un montón de
+  memoria y los argumentos; con un programa de verdad hecho con todo ello, la orden CONTAR.
+  Segunda parte, hecha el 17/11/2026: el **ensamblador propio** (`ensambla.py` y ENSAMBLA,
+  escrito en Castel: el mismo archivo que NASM), el **«modelo grande»** (programas `.EXE` de
+  varios segmentos, para lo que no cabe en 64 K), **el compilador escrito en Castel**
+  (`castel/compilador/`: el mismo ensamblador que `ccastel.py`, letra a letra) y **el
+  arranque en tres pasos**: dentro de Hispa-8086 el compilador se compila a sí mismo y el
+  resultado, compilado otra vez, sale idéntico. Castel se sostiene solo. De las dos opciones
+  del apartado 4, hemos acabado con las dos: el compilador sigue sacando texto (A), y el
+  ensamblador es nuestro (B).)*
 - **Fase 5 — Saltar a 32 bits:** con el lenguaje ya sólido, empezar el SO de los 90.
 
 Cada fase es un hito pequeño y comprobable, al estilo de cómo venimos haciendo Hispa-DOS.
