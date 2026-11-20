@@ -65,7 +65,14 @@ inicio:
         mov [b_unidad], dl
         test dl, dl
         jns .medidas                ; un disquete: sus medidas son las de la BPB
-        mov ah, 8                   ; un disco duro: las que diga la BIOS
+        mov ah, 0x41                ; un disco duro: si la BIOS sabe las
+        mov bx, 0x55AA              ; extensiones (INT 13h/42h), por LBA
+        int 0x13
+        cmp bh, 0xAA                ; (BX = AA55h: las sabe)
+        jne .chs
+        mov byte [lee.salto+1], 0
+.chs:
+        mov ah, 8                   ; y si no, las medidas que diga la BIOS
         int 0x13
         jc .medidas
         and cx, 63
@@ -184,18 +191,38 @@ fat_trae:
         ret
 
 ; lee el sector AX (contado desde el principio de la partición) en ES:BX; tres
-; intentos: un disquete tarda en arrancar. Conserva los registros
+; intentos: un disquete tarda en arrancar. Conserva los registros menos DI y BP
+; (que nadie usa a través de una lectura).
+; Por LBA, el paquete de INT 13h/42h se arma en la pila (SS = DS = 0)
 lee:
         push ax
         push cx
         push dx
         push si
-        mov si, 3
+        mov di, 3
 .otra:
         push ax
+        mov bp, sp
         xor dx, dx
         add ax, [b_ocultos]
         adc dx, [b_ocultos+2]
+.salto:
+        jmp short .porchs           ; (con las extensiones, se queda en 0: LBA)
+        xor cx, cx
+        push cx                     ; los 32 bits altos del sector
+        push cx
+        push dx                     ; el sector
+        push ax
+        push es                     ; adónde
+        push bx
+        inc cx
+        push cx                     ; uno
+        mov cl, 16
+        push cx                     ; el paquete, de 16 octetos
+        mov si, sp
+        mov ah, 0x42
+        jmp short .int13
+.porchs:
         div word [b_spp]            ; DX = sector - 1, AX = pista x caras + cara
         mov cx, dx
         inc cx
@@ -206,16 +233,18 @@ lee:
         ror ah, 1                   ; el sector)
         or cl, ah
         mov dh, dl
-        mov dl, [b_unidad]
         mov ax, 0x0201
+.int13:
+        mov dl, [b_unidad]
         int 0x13
+        mov sp, bp
         pop ax
         jnc .bien
         push ax
         xor ax, ax                  ; reponer la unidad y otra vez
         int 0x13
         pop ax
-        dec si
+        dec di
         jnz .otra
         mov si, m_disco
         jmp short error
@@ -241,7 +270,7 @@ error:
         int 0x19
 
 nombre      db "NUCLEO86SYS"
-m_falta     db "Falta NUCLEO86.SYS", 0
+m_falta     db "Sin NUCLEO86.SYS", 0
 m_disco     db "Error de disco", 0
 datos       dw 0
 fat_act     dw 0

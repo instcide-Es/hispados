@@ -753,4 +753,4 @@ x_copia:
         mov [es:di+7], ah
         ret
 
-m_sin_a20   db "No se puede abrir la puerta A20: el sistema se queda en la memoria baja.", 10, 0
+m_sin_a20   db "La puerta A20 no se abre: el núcleo, en la memoria baja.", 10, 0

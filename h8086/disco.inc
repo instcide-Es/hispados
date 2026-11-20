@@ -257,6 +257,8 @@ disco_es:
         xor dx, dx                  ; el sector, contado desde el principio del
         add ax, [u_base]            ; disco (32 bits): más donde empieza la
         adc dx, [u_base+2]          ; partición
+        mov [dap+8], ax             ; (por si va por LBA)
+        mov [dap+10], dx
         mov bx, ax
         mov ax, dx                  ; entre los sectores de una pista, en dos pasos
         xor dx, dx
@@ -278,9 +280,7 @@ disco_es:
         mov dl, [u_bios]
         cmp byte [alto], 0
         jne .alto
-        mov ah, [op13]
-        mov al, 1
-        int 0x13
+        call i13
         jmp short .hecho13
 .alto:
         call bios_bajo              ; (el núcleo en la HMA: por la memoria baja)
@@ -290,6 +290,8 @@ disco_es:
         jne .bien
         cmp byte [verificar], 0
         je .bien
+        cmp byte [u_lba], 0         ; (por LBA no se repasa: CX y DX no valen)
+        jne .bien
         mov ax, 0x0401
         int 0x13
         jnc .bien
@@ -339,6 +341,28 @@ disco_es:
         pop bx
         ret
 
+; un sector de la unidad cargada por la BIOS: [op13] = 2 leer o 3 escribir,
+; ES:BX = dónde. Por CHS (CX y DX, como para INT 13h/02h) o, si la BIOS sabe
+; las extensiones de esa unidad (u_lba), por LBA (42h y 43h, con [dap]): hay
+; BIOS que presentan una memoria USB pequeña como disco duro con unas medidas
+; que no valen para CHS (SeaBIOS: 0 cilindros). Devuelve CF y AH de la BIOS
+i13:
+        mov ah, [op13]
+        mov al, 1
+        cmp byte [u_lba], 0
+        je .chs
+        push si
+        mov si, dap
+        mov [si+4], bx
+        mov [si+6], es
+        or ah, 0x40
+        int 0x13
+        pop si
+        ret
+.chs:
+        int 0x13
+        ret
+
 ; con el núcleo en la HMA, un sector por la BIOS pasando por b_buf, en la
 ; memoria baja (en el puente): hay BIOS que no leen ni escriben por encima del
 ; mega. Como INT 13h: [op13] = 2 leer o 3 escribir, CX y DX como para la BIOS,
@@ -366,9 +390,7 @@ bios_bajo:
 .va:
         mov es, [seg_bajo]
         mov bx, b_buf
-        mov ah, [op13]
-        mov al, 1
-        int 0x13
+        call i13
         pop bx
         pop es                      ; ES:BX = adonde iba
         jc .x
@@ -781,12 +803,29 @@ duro_ini:
         mov byte [u_hay+2], 1
         mov al, 2                   ; su tabla de particiones: el primer sector
         call unidad_pon
+        mov ah, 0x41                ; ¿sabe la BIOS las extensiones (LBA)?
+        mov bx, 0x55AA
+        mov dl, 0x80
+        int 0x13
+        cmp bx, 0xAA55
+        jne .chs
+        mov [u_lba], ah             ; (AH: la versión de las extensiones, no 0)
+.chs:
         xor ax, ax
         mov bx, sector
         call lee_sector
         jc .no
         cmp word [sector+510], 0xAA55
         jne .no
+        ; un «superdisquete»: sin tabla de particiones, con la BPB en el
+        ; primer sector (la imagen de un disquete grabada en una memoria USB
+        ; que la BIOS presenta como disco duro). Todo él es C:, desde el
+        ; sector 0 (u_base ya es 0), con las medidas que da la BIOS
+        cmp byte [sector], 0xEB
+        jne .tabla
+        call disco_ini
+        jnc .vuelve                 ; (si no vale, `sector` sigue siendo el 0)
+.tabla:
         mov si, sector + 0x1BE
         mov cx, 4
 .p:

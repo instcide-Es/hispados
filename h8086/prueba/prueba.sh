@@ -691,7 +691,7 @@ printf 'FILES=999\r\nSHELL=\\NOHAY.COM /X\r\n' > $T/CONFIG.SYS
 mcopy -o -i $T/a.img $T/CONFIG.SYS ::
 arranca $T/a.img 486
 pantalla c4
-esta c4 "No se puede lanzar el intérprete de SHELL=: se usa COMMAND.COM." "un SHELL= que no existe: "
+esta c4 "SHELL= no se puede lanzar: se usa COMMAND.COM." "un SHELL= que no existe: "
 esta c4 'A:\>' "y aun así arranca: "
 escribe "limpiar"; escribe "n8"; sleep 4
 pantalla c5
@@ -706,10 +706,59 @@ noesta c6 "Arranque terminado" "...y, como en DOS, sin /P no ejecuta AUTOEXEC.BA
 apaga
 }
 
+# ---- el disquete de 1,44 M grabado en una memoria USB (Carlos, Toshiba NB250:
+# «Falta COMMAND.COM») y puesto como disco duro: la BIOS lo da como 80h, sin
+# tabla de particiones. SeaBIOS le da a una memoria tan pequeña 0 cilindros:
+# solo se lee por LBA (INT 13h/42h), en el sector de arranque y en el núcleo ----
+arranca_usb() {   # imagen; en una memoria USB (EHCI), sin disquete ni disco
+  rm -f $T/mon
+  qemu-system-i386 -display none -monitor unix:$T/mon,server,nowait -cpu 486 -m ${QMEM:-4} \
+    -drive if=none,id=u,file=$1,format=raw -device usb-ehci,id=ehci \
+    -device usb-storage,bus=ehci.0,drive=u,bootindex=0 \
+    -serial unix:$T/serie,server,nowait -no-reboot > /dev/null 2>&1 &
+  QPID=$!
+  sleep 5
+}
+memoria_usa() {   # $1 = nombre de la pantalla, $2 = lo que se dice delante
+  espera $1 'C:\>' 40 >/dev/null
+  esta $1 'C:\>' "$2arranca y la unidad es C: (el disquete entero): "
+  noesta $1 "Falta COMMAND.COM" "$2"
+  escribe "limpiar"; escribe "ver"; escribe "dir c*.com"
+  pantalla $1
+  esta $1 "Hispa-8086 versión 0.12" "$2VER: "
+  esta $1 "COMMAND.COM" "$2DIR: "
+  escribe "copy hola.com x.com"; escribe "x uno"; sleep 1
+  pantalla $1
+  esta $1 "1 archivo copiado." "$2se escribe en ella: "
+  esta $1 "Parametros: uno" "$2y lo escrito se ejecuta: "
+  escribe "limpiar"; escribe "basic"; sleep 2; escribe "print 6*7"
+  pantalla $1
+  esta $1 " 42" "$2BASIC: "
+  apaga
+}
+p_memoria() {
+echo "== El disquete de 1,44 M en una memoria USB y como disco duro =="
+cp $IMG/hispa8086-1440.img $T/u.img
+arranca_usb $T/u.img
+memoria_usa u1 "memoria USB de 1,44 M (80h, por LBA): "
+cp $IMG/hispa8086-1440.img $T/u.img
+arranca_duro $T/u.img 486
+memoria_usa u2 "como disco IDE (-hda), sin particiones: "
+cp $IMG/hispa8086-1440.img $T/u.img; truncate -s 64M $T/u.img
+arranca_usb $T/u.img
+memoria_usa u3 "en una memoria de 64 M (como las de verdad, mayor que el disquete): "
+cp $IMG/hispa8086-1440.img $T/u.img
+arranca $T/u.img 486
+espera u4 'A:\>' 30 >/dev/null
+esta u4 'A:\>' "y la misma imagen, como disquete, sigue siendo A: "
+apaga
+rm -f $T/u.img
+}
+
 . prueba/partes_09.sh
 . prueba/partes_10.sh
 . prueba/partes_11.sh
-PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes"
+PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro memoria formatea sistema partir medidas fuentes"
 [ -n "${MAS_SH:-}" ] && . "$MAS_SH"     # (para probar a mano: más partes, de otro archivo)
 for parte in ${SOLO:-$PARTES}; do p_$parte; done
 n_ok=$(grep -c '^  OK' $T/salida.txt); n_fail=$(grep -c '^  FAIL' $T/salida.txt)

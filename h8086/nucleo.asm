@@ -1680,7 +1680,10 @@ cpu_detecta:
 m_titulo    db 10, "Hispa-8086 0.12 - de la familia Hispa-DOS", 10
             db "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.", 10, 10, 0
 m_sin_command db "Falta COMMAND.COM: no se puede seguir.", 10, 0
-m_sin_shell db "No se puede lanzar el intérprete de SHELL=: se usa COMMAND.COM.", 10, 0
+m_sin_shell db "SHELL= no se puede lanzar: se usa COMMAND.COM.", 10, 0
+; el paquete de INT 13h/42h y 43h (disco_es): 16 octetos, un sector, adónde
+; (lo pone i13) y cuál (lo pone disco_es; los 32 bits altos, siempre 0)
+dap         dw 16, 1, 0, 0, 0, 0, 0, 0
 
 ; =============================================================================
 ;  Las variables (no van en el archivo: el núcleo las pone a cero al arrancar)
@@ -1816,6 +1819,7 @@ u_ini:
 u_bios      resb 1                  ; su número para la BIOS (0, 1, 80h)
 u_fat16     resb 1                  ; 1: FAT16 (0: FAT12)
 disco_ok    resb 1                  ; sus medidas están leídas
+u_lba       resb 1                  ; la BIOS le sabe las extensiones (INT 13h/42h)
             alignb 2
 u_base      resw 2                  ; el sector donde empieza (la partición)
 spp         resw 1                  ; sectores por pista

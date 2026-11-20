@@ -695,6 +695,25 @@ La FAT no la carga entera (una FAT16 son hasta 64 K): trae dos sectores cada
 vez. Al arrancar del disco duro, el núcleo trabaja en C: (`PATH` y `COMSPEC`
 apuntan allí) y A: sigue siendo la primera disquetera.
 
+**El disquete en una memoria USB.** La imagen de un disquete grabada en una
+memoria USB, la BIOS suele darla como disco duro 80h (USB-HDD) sin tabla de
+particiones: un «superdisquete», con la BPB en el sector 0. Entonces esa
+memoria entera es **C:** (como cualquier disco del que se arranca) y se
+trabaja en ella; A: sigue siendo la disquetera, si la hay. El núcleo lo
+reconoce porque el sector 0 empieza por un salto (EBh) y trae una BPB que
+vale; si no, busca la primera partición FAT, como siempre. Para el disco duro
+(80h), el sector de arranque y el núcleo usan las extensiones de la BIOS
+(INT 13h/41h para saber si están; 42h y 43h para leer y escribir por LBA)
+cuando las hay, y si no, CHS con las medidas de INT 13h/08h: hay BIOS que a
+una memoria pequeña le dan unas medidas que no sirven para CHS (SeaBIOS, a la
+de 1,44 M, 0 cilindros). Si la BIOS la da como disquete (00h, USB-FDD), es
+A: con las medidas de su BPB, igual que lo hace el sector de arranque (si
+esas no valieran, ya no habría llegado a cargar el núcleo). Lo que no se
+mira: arrancar de un segundo disco (81h); el disco duro de Hispa-8086 es
+siempre el 80h, y la BIOS da como 80h aquel del que arranca. Con VERIFICAR ON,
+por LBA no se repasa lo escrito. La prueba (`memoria`) arranca la imagen de
+1,44 M como memoria USB (EHCI), como disco IDE y como disquete.
+
 ## Lotes y tuberías
 
 Lo que entiende COMMAND.COM además de sus órdenes:
