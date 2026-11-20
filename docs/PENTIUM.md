@@ -577,6 +577,30 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
   con `ahci=ocupado` (el disco, como si siguiera ocupado tras FRE = 1),
   `ahci=ich7` (la segunda vuelta sin GHC.HR), `ahci=reinicio`, `ahci=pi0` y
   `ahci=desalineada`; lo del NB250 de verdad, solo en el NB250.
+  **Las estrategias (rama `pentium-sata`, 20/11/2026).** Con la 0.8, el NB250
+  ya contestaba al COMRESET (TFD 150h tras ST = 1), pero IDENTIFY se quedaba
+  en BSY (TFD 1D0h) para siempre, y el registro de entonces no valía: IS y
+  SERR se leían después de que `manda()` los hubiera limpiado. Ahora, si una
+  orden falla, **antes de tocar nada** se apuntan IS, CI, SACT, TFD, SERR,
+  SSTS, CMD, CLB/FB, PRDBC, el IS general y el estado del PCI, los cambios que
+  se vieron mientras se esperaba (hasta 8, con su tiempo), los FIS recibidos
+  que hay en la memoria (rellena antes con EEh: si sigue así, la controladora
+  no ha escrito nada) y los primeros octetos de los datos (rellenos con A5h).
+  Antes de IDENTIFY va CHECK POWER MODE (sin datos: si esta acaba e IDENTIFY
+  no, el fallo está en la parte de los datos). Y si IDENTIFY no sale, se
+  prueban **seguidas, en el mismo arranque**: **B**, el softreset de Linux
+  (CLO y SRST); **C**, el hardreset de Linux (ST = 0, el D2H de la memoria a
+  80h, COMRESET, 200 ms antes de mirar SSTS, esperar TFD con ST = 0, ST = 1);
+  **D**, el hardreset a 1,5 Gb/s (SCTL.SPD = 1); **E**, las tablas en otra
+  zona de la memoria (desde 16 MB); **F**, 10 s de espera e IDENTIFY con 20 s
+  de plazo; **G**, sin IDENTIFY (READ NATIVE MAX ADDRESS y el sector 0 por
+  DMA); **H**, GHC.HR y el hardreset. B a H mandan el FIS como libata
+  (dispositivo A0h/40h, control 08h). La primera que funciona **se queda** (el
+  disco sale como C:, de solo lectura salvo permiso) y se apunta la tabla de
+  particiones del sector 0. Sin permiso de escritura, `manda()` solo deja
+  salir órdenes que leen. En QEMU: `ahci=desde=X` (empezar por la X) y
+  `ahci=sinidentify` (IDENTIFY rechazado: todo el camino del fallo, hasta la
+  G); `ahci=sinestrategias`, sin ellas.
 - **USB** (`usbalm.cas`, desde la 0.6): las memorias USB (sección 11).
 
 **Una sola tabla de discos** (`discos.cas`): quien lee o escribe sectores (la FAT,

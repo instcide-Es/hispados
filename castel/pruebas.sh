@@ -1466,6 +1466,31 @@ if grep -q "^ahci: ningún disco: COMRESET de cada puerto (en el ICH6/ICH7, sin 
   && grep -q "^ahci: puerto 0: tras COMRESET: SSTS 00000113" $S && grep -q "^ahci: puerto 0: disco QEMU HARDDISK, 16 MB$" $S && grep -q "^LEEME.TXT  *118$" $S; then
   ok "AHCI, la segunda vuelta en un ICH6/ICH7: sin GHC.HR (que en el Toshiba deja los puertos sin enlace), solo el COMRESET de cada puerto; el disco sale"
 else ko "AHCI: la segunda vuelta del ICH7 no va como debe:"; grep "^ahci:" $S | sed 's/^/        /' | head -8; fi
+# 1d. las estrategias del Toshiba NB250 (si IDENTIFY no acaba): cada una, sola
+# («ahci=desde=X»: la A no se prueba), tiene que dejar el disco funcionando, y
+# con la tabla de particiones del sector 0 en el registro; y con IDENTIFY
+# rechazado («ahci=sinidentify»), lo que se ve al fallar (antes de tocar nada),
+# todas seguidas hasta la G (sin IDENTIFY), que se queda; sin escribir nada
+for x in B C D E G H; do
+  ARRANQUE="ahci=desde=$x" SATA=$P/dmbr.img MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 3" disco "dir" apagar > $N/sataes$x.sal 2>&1
+  S=$N/sataes$x.sal
+  mira "AHCI, la estrategia $x sola: funciona, se queda, y el sector 0 dice su partición" \
+    "^ahci: puerto 0: estrategia A: no se prueba (ahci=desde=)$" "^ahci: puerto 0: estrategia $x: FUNCIONA (se queda)$" \
+    "^ahci: puerto 0: sector 0 (solo leído): firma 55AA" "^ahci:   partición 1: tipo 06, arranque 80, desde el sector 63, 32768 sectores (16 MB)$" \
+    "^unidades: C: (disco 0, SATA, FAT16)" "^LEEME.TXT  *118$"
+done
+cp $P/dmbr.img $N/sinid.img; md5a=$(md5sum < $N/sinid.img)
+ESCRIBE=1 SOLO_LECTURA=1 ARRANQUE="ahci=sinidentify" SATA=$N/sinid.img MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 30" disco "dir" apagar > $N/satasinid.sal 2>&1
+S=$N/satasinid.sal
+mira "AHCI, IDENTIFY rechazado: se apunta todo antes de tocar nada (IS, CI, TFD, los FIS en la memoria, los datos, los cambios) y se prueban B a G seguidas" \
+  "^ahci: puerto 0: la orden 01 falla a las [0-9]* cs$" "^ahci: puerto 0: al fallar: IS 40000000, CI 00000001, SACT 00000000, TFD 00000441" \
+  "^ahci:   CLB 00000000:[0-9A-F]*, FB 00000000:[0-9A-F]*, PRDBC 0, tablas " "^ahci:   D2H 04414034 " "^ahci:   datos (A5A5A5A5: nada) A5A5A5A5" \
+  "^ahci:   a las [0-9]* cs: TFD 00000441, IS 40000000" "^ahci: puerto 0: estrategia B: no funciona$" "^ahci: puerto 0: estrategia C: no funciona$" \
+  "^ahci: puerto 0: estrategia D: no funciona$" "^ahci: puerto 0: tras COMRESET a 1,5 Gb/s: .*SCTL 00000310$" "^ahci: puerto 0: las tablas, ahora en 01" \
+  "^ahci: puerto 0: estrategia E: no funciona$" "^ahci: puerto 0: estrategia F: no funciona$" \
+  "^ahci: puerto 0: READ NATIVE MAX ADDRESS: bien, el último sector es el 32830$" "^ahci: puerto 0: estrategia G: FUNCIONA (se queda)$" \
+  "^disco 0: disco SATA (sin IDENTIFY), 16 MB, FAT16 (SATA)\.$" "^LEEME.TXT  *118$"
+if [ "$md5a" = "$(md5sum < $N/sinid.img)" ]; then ok "AHCI, las estrategias no escriben en el disco (la imagen, sin instantánea de QEMU, igual)"; else ko "AHCI: las estrategias han cambiado el disco"; fi
 # 2. escribir en él (FAT32 y la FAT16 de una partición), y que quede sano
 for c in 32 mbr; do
   case $c in 32) que="FAT32" ;; mbr) que="FAT16 en una partición" ;; esac
