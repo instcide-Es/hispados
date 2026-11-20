@@ -94,6 +94,9 @@ $(B)/MCBWALK.COM: tests/progs/mcbwalk.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/LOLTEST.COM: tests/progs/loltest.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# medidas de la auditoría (docs/AUDITORIA-DOS.md, tests/run_auditoria_mem_tests.sh)
+$(B)/AUDITA.COM: tests/progs/audita.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # el Realtek ALC269 del Toshiba NB250, simulado (AUDICION /SIM:ALC269, HSPSND /SIMALC)
 $(B)/gen/lib/alcsim.bin: lib/alcsim.asm | $(B)
 	mkdir -p $(B)/gen/lib
@@ -1027,7 +1030,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) usb usb486 cd cd486 nucprogs emmprogs joyprogs nesprogs smsprogs $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) usb usb486 cd cd486 nucprogs emmprogs joyprogs nesprogs smsprogs $(B)/LANZTEST.COM $(B)/AUDITA.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 
