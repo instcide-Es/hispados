@@ -4426,7 +4426,7 @@ red-cortes, iconos-escritorio y la Papelera fija): `iconos` 95/0, `06`
 `castel32` 67/0, `oficina` 101/0, `bloc` 119/0, `correo` 185/0,
 `dispositivos` 85/0, `ssh` 70/0, `lectores` 79/0, `juegos` 98/0,
 `reproductor` 111/0; en el VPS, `pintura` 74/0, `cuentas` 85/0, `pluma`
-79/0, `pdf` 80/0, `escudo` 103/0 y `navegador` 98/0; `panel` 107/1 (en el PC y en el VPS: el tema Grafito, «Verde (elegido)» que no sale en pn6 tras el clic; **falla igual con el código de la 0.8.7** —8afbfc2, pasado hoy en el VPS—: no es de esta versión; queda mirarlo aparte). Fallos que
+79/0, `pdf` 80/0, `escudo` 103/0 y `navegador` 98/0; `panel` 107/1 (en el PC y en el VPS: el tema Grafito, «Verde (elegido)» que no sale en pn6 tras el clic; **falla igual con el código de la principal** (371f3cc: la 0.8.7 con `correo-parpadeo`, pasado hoy en el VPS): no es de esta versión; queda mirarlo aparte). Fallos que
 se vieron y se arreglaron: las partes 06 y 07 (Pintura 2 entre los más
 usados del menú Inicio desplazaba a Facturas), la 41 (/Producer «Pluma
 2.0») y la 45 («Editar con Pintura» un sitio más allá por `AZAR.SEM`).
