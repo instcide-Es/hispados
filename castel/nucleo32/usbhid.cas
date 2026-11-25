@@ -16,6 +16,10 @@
 ;  se ha movido, en los tres primeros octetos); si no, se lee su descriptor
 ;  de informe y se busca en él dónde van los botones y los ejes X e Y
 ;  (relativos), con su identificador de informe si lo lleva.
+;  (RUEDA-VBOX, 25/11/2026) O una tableta: X e Y ABSOLUTOS (la «Tableta USB»
+;  de VirtualBox, la que pone por omisión, y la usb-tablet de QEMU, que no
+;  dicen protocolo: 0): la flecha va adonde dice (Raton.ratón_tableta), con
+;  sus botones y su rueda.
 ;
 ;  Una tarea del núcleo mira cada centésima de segundo si ha llegado algún
 ;  informe (las tuberías de interrupción de usb.cas). Los que se enchufan en
@@ -44,6 +48,7 @@ módulo Usbhid
         interfaz: nat32                         ; (0.8.10) su número (para las luces)
         luces: nat32                            ; (0.8.10) las puestas con SET_REPORT (FFh: aún ninguna)
         dis: Diseño                             ; (ratón) dónde va cada cosa en el informe (hiddesc.cas)
+        absoluto: bool                          ; (RUEDA-VBOX) es una tableta: X e Y, dónde está
     fin
 
     público variable teclados, ratones: nat32   ; los que hay
@@ -142,6 +147,13 @@ módulo Usbhid
         variable b: nat32
         variable dx, dy, r: ent32
         si no lee_ratón(h.dis, p, n, dx, dy, b, r) entonces devolver fin
+        si h.absoluto entonces
+            ; (RUEDA-VBOX) la tableta: X e Y sin signo
+            ratón_tableta(nat32(dx) yb ((nat32(1) << h.dis.eje_bits) - 1), nat32(dy) yb ((nat32(1) << h.dis.eje_bits) - 1),
+                          h.dis.t_x_máx, h.dis.t_y_máx, b yb 7)
+            si h.dis.rueda_bits <> 0 y r <> 0 y r > -16 y r < 16 entonces ruedado(r) fin
+            devolver
+        fin
         ratón_de_fuera(dx, dy, b yb 7)
         si h.dis.rueda_bits <> 0 entonces
             si r <> 0 y r > -16 y r < 16 entonces ruedado(r) fin
@@ -242,7 +254,17 @@ módulo Usbhid
                 descriptor_largo := 0
                 si r > 0 entonces descriptor_largo := nat32(r) fin
                 ratón_por_descriptor := cierto
-                si no mira_descriptor(hids[n]) entonces devolver fin
+                si no mira_descriptor(hids[n]) entonces
+                    ; (RUEDA-VBOX) sin X e Y relativos: ¿una tableta (absolutos)?
+                    si no hids[n].dis.tableta entonces devolver fin
+                    usa_tableta(hids[n].dis)
+                    hids[n].absoluto := cierto
+                    d[0] := a
+                    d[1] := hids[n].dis.t_x_máx
+                    d[2] := hids[n].dis.t_y_máx
+                    d[3] := hids[n].dis.t_rueda_bits
+                    apunta("usb: tableta (aparato %u): X e Y absolutos, de 0 a %u y de 0 a %u; rueda de %u bits\n", d)
+                fin
             fin
             ratones := ratones + 1
             hay_ratón_usb := cierto
@@ -372,7 +394,7 @@ módulo Usbhid
             si aparatos[a].usado entonces
                 para k desde 1 hasta aparatos[a].n_interfaces hacer
                     si aparatos[a].interfaces[k - 1].clase = 3 entonces apunta_hid(a, k - 1) fin
-                    si aparatos[a].interfaces[k - 1].clase = 3 y (aparatos[a].interfaces[k - 1].protocolo = 1 o aparatos[a].interfaces[k - 1].protocolo = 2) entonces
+                    si aparatos[a].interfaces[k - 1].clase = 3 y aparatos[a].interfaces[k - 1].protocolo <= 2 entonces      ; (RUEDA-VBOX) 0: las tabletas
                         mira(a, k - 1)
                     fin
                 fin
@@ -393,7 +415,7 @@ módulo Usbhid
         variable k, n: nat32
         n := n_hids
         para k desde 1 hasta aparatos[a].n_interfaces hacer
-            si aparatos[a].interfaces[k - 1].clase = 3 y (aparatos[a].interfaces[k - 1].protocolo = 1 o aparatos[a].interfaces[k - 1].protocolo = 2) entonces
+            si aparatos[a].interfaces[k - 1].clase = 3 y aparatos[a].interfaces[k - 1].protocolo <= 2 entonces      ; (RUEDA-VBOX) 0: las tabletas
                 mira(a, k - 1)
             fin
         fin

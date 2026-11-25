@@ -579,6 +579,22 @@ módulo Raton
         reponer(b)
     fin
 
+    ; (RUEDA-VBOX, 25/11/2026) una tableta USB (la de VirtualBox, la de QEMU:
+    ; usbhid.cas): X e Y absolutos, de 0 a xmáx e ymáx: la flecha va a ese
+    ; punto de la pantalla (sin la velocidad: lo que dice es dónde está)
+    público función ratón_tableta(x: nat32, yy: nat32, xmáx: nat32, ymáx: nat32, botones: nat32)
+        variable b: nat32
+        variable nx, ny: ent32
+        si ancho = 0 o xmáx = 0 o ymáx = 0 entonces devolver fin
+        si x > xmáx entonces x := xmáx fin
+        si yy > ymáx entonces yy := ymáx fin
+        nx := ent32((x * nat32(ancho - 1) + xmáx div 2) div xmáx)
+        ny := ent32((yy * nat32(alto - 1) + ymáx div 2) div ymáx)
+        b := sin_interrupciones()
+        movido(nx - ratón_x, ny - ratón_y, botones_de(botones))
+        reponer(b)
+    fin
+
     interrupción función ratón()
         variable e, d, b: nat32
         variable dx, dy: ent32

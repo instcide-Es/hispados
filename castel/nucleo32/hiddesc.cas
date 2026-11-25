@@ -50,6 +50,16 @@ módulo Hiddesc
         ; el digitalizador: 0 no; si no, su uso (5 touchpad, 4 pantalla táctil, 2 lápiz...)
         digitalizador: nat32
         informes: nat32                 ; cuántos identificadores distintos
+        ; (RUEDA-VBOX) la tableta: X e Y ABSOLUTOS (la tableta USB de
+        ; VirtualBox y la de QEMU). analiza() no la da como ratón (los de
+        ; I2C siguen igual): usbhid.cas la usa si no hay X e Y relativos
+        tableta: bool
+        t_id: nat32
+        t_botones_bit, t_n_botones: nat32
+        t_x_bit, t_y_bit, t_bits: nat32
+        t_x_máx, t_y_máx: nat32         ; el «Logical Maximum» de cada eje
+        t_rueda_bit, t_rueda_bits: nat32
+        t_largo: nat32
         malo: bool                      ; el descriptor se acaba a medias o lleva algo que no se entiende
     fin
 
@@ -94,6 +104,12 @@ módulo Hiddesc
     variable eje_yb: arreglo [MAX_ID] de nat32
     variable rueda_b: arreglo [MAX_ID] de nat32
     variable rueda_n: arreglo [MAX_ID] de nat32
+    variable abs_x: arreglo [MAX_ID] de nat32          ; (RUEDA-VBOX) X e Y absolutos (FFFFh: no)
+    variable abs_y: arreglo [MAX_ID] de nat32
+    variable abs_xb: arreglo [MAX_ID] de nat32
+    variable abs_yb: arreglo [MAX_ID] de nat32
+    variable abs_xm: arreglo [MAX_ID] de nat32
+    variable abs_ym: arreglo [MAX_ID] de nat32
     variable n_ids: nat32
 
     ; el sitio del informe «id» en las tablas (lo hace si no está)
@@ -115,6 +131,12 @@ módulo Hiddesc
         eje_yb[i] := 0
         rueda_b[i] := 0
         rueda_n[i] := 0
+        abs_x[i] := 0xFFFF
+        abs_y[i] := 0xFFFF
+        abs_xb[i] := 0
+        abs_yb[i] := 0
+        abs_xm[i] := 0
+        abs_ym[i] := 0
         n_ids := n_ids + 1
         devolver i
     fin
@@ -124,6 +146,7 @@ módulo Hiddesc
     público función analiza(p: puntero a byte, n: nat32, ref d: Diseño): bool
         variable i, cabeza, largo, clase, etiqueta_, dato, k, s, u, bit: nat32
         variable página, tamaño_, cuenta, id, n_usos, uso_mín, uso_máx, hondo: nat32
+        variable lmáx: nat32                    ; (RUEDA-VBOX) el «Logical Maximum» de ahora
         variable usos: arreglo [MAX_USOS] de nat32
         variable pila_pág, pila_tam, pila_cuenta: arreglo [4] de nat32
         variable hay_mín, hay_máx: bool
@@ -139,6 +162,7 @@ módulo Hiddesc
         hay_mín := falso
         hay_máx := falso
         hondo := 0
+        lmáx := 0
         s := sitio(0)
         i := 0
         mientras i < n hacer
@@ -168,6 +192,7 @@ módulo Hiddesc
                 ; los globales
                 según etiqueta_
                     caso 0: página := dato
+                    caso 2: lmáx := dato        ; (RUEDA-VBOX) Logical Maximum
                     caso 7: tamaño_ := dato
                     caso 9: cuenta := dato
                     caso 8:
@@ -242,6 +267,19 @@ módulo Hiddesc
                                         rueda_n[s] := tamaño_
                                     fin
                                 fin
+                                ; (RUEDA-VBOX) X e Y absolutos: una tableta
+                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 entonces
+                                    si u = 0x10030 y abs_x[s] = 0xFFFF entonces
+                                        abs_x[s] := bit + k * tamaño_
+                                        abs_xb[s] := tamaño_
+                                        abs_xm[s] := lmáx yb ((nat32(1) << tamaño_) - 1)
+                                    fin
+                                    si u = 0x10031 y abs_y[s] = 0xFFFF entonces
+                                        abs_y[s] := bit + k * tamaño_
+                                        abs_yb[s] := tamaño_
+                                        abs_ym[s] := lmáx yb ((nat32(1) << tamaño_) - 1)
+                                    fin
+                                fin
                             fin
                         fin
                     fin
@@ -298,8 +336,43 @@ módulo Hiddesc
                 d.largo := (bits_ent[k] + 7) >> 3
             fin
             si k < n_ids y d.modo y ids[k] = d.modo_id entonces d.modo_largo := (bits_car[k] + 7) >> 3 fin
+            ; (RUEDA-VBOX) la tableta: el primer informe con X e Y absolutos (y su máximo)
+            si k < n_ids y no d.tableta y abs_x[k] <> 0xFFFF y abs_y[k] <> 0xFFFF y abs_xb[k] = abs_yb[k] y abs_xm[k] > 0 y abs_ym[k] > 0 entonces
+                d.tableta := cierto
+                d.t_id := ids[k]
+                d.t_x_bit := abs_x[k]
+                d.t_y_bit := abs_y[k]
+                d.t_bits := abs_xb[k]
+                d.t_x_máx := abs_xm[k]
+                d.t_y_máx := abs_ym[k]
+                d.t_rueda_bit := rueda_b[k]
+                d.t_rueda_bits := rueda_n[k]
+                d.t_botones_bit := 0
+                d.t_n_botones := 0
+                si botón_bit[k] <> 0xFFFF entonces
+                    d.t_botones_bit := botón_bit[k]
+                    d.t_n_botones := botón_n[k]
+                fin
+                d.t_largo := (bits_ent[k] + 7) >> 3
+            fin
         fin
         devolver d.ratón
+    fin
+
+    ; (RUEDA-VBOX) usa la tableta como «el ratón» (para lee_ratón): X e Y
+    ; salen tal cual (sin signo: hay que quitárselo con t_bits)
+    público función usa_tableta(ref d: Diseño)
+        si no d.tableta entonces devolver fin
+        d.ratón := cierto
+        d.id := d.t_id
+        d.x_bit := d.t_x_bit
+        d.y_bit := d.t_y_bit
+        d.eje_bits := d.t_bits
+        d.rueda_bit := d.t_rueda_bit
+        d.rueda_bits := d.t_rueda_bits
+        d.botones_bit := d.t_botones_bit
+        d.n_botones := d.t_n_botones
+        d.largo := d.t_largo
     fin
 
     ; n bits del informe, desde el bit «desde_bit», como un número con signo
