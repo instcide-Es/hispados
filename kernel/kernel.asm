@@ -4278,8 +4278,26 @@ media_check:
         call dev_call
         test word [dreq+3], 0x8000
         jnz .done
-        cmp byte [dreq+0x0E], 0xFF  ; FFh cambiado, 0 no se sabe, 1 igual
+        cmp byte [dreq+0x0E], 1     ; FFh cambiado, 0 no se sabe, 1 igual
+        je .done
+        cmp byte [dreq+0x0E], 0     ; «no se sabe», como en MS-DOS: cambiado
+        jne .bb                     ; si no hay nada a medio escribir (SRDISK
+        cmp byte [fat_dirty], 0     ; lo dice así al cambiar de tamaño)
         jne .done
+.bb:
+        ; cambiado: como en MS-DOS, se le piden las medidas del disco nuevo
+        ; (orden 2, BUILD BPB; con el búfer de sector) y se apunta la BPB que da
+        mov byte [dreq+2], 2
+        mov word [dreq+0x0E], secbuf
+        mov [dreq+0x10], ds
+        mov dword [cache_lba], 0xFFFFFFFF
+        call dev_call
+        test word [dreq+3], 0x8000
+        jnz .changed
+        mov eax, [dreq+0x12]
+        test eax, eax
+        jz .changed
+        mov [cur_drv+D_BPBPTR], eax
 .changed:
         ; puede haber cambiado: fuera las cachés y se vuelve a leer el disco.
         ; Si el número de serie del volumen es el mismo, es el mismo disco
@@ -15882,13 +15900,19 @@ l_int15:
 
 ; salidas: el código llama aquí (CALL/JMP lejano a KSEG) y a la vuelta se
 ; comprueba A20 antes de volver a él
+; (al driver se le llama como lo llama DOS: ES:BX en la petición y DS:SI en
+; su cabecera; los comprimidos con UPX, como SRDISK de FreeDOS, cuentan con
+; ello: con DS en el núcleo, su descompresor copia donde no debe)
 l_devcall:
+        lds si, [cs:dc_hdr]
         call far [cs:dc_far]
         mov ax, KSEG
-        mov ds, ax
         mov es, ax
         mov bx, dreq
+        lds si, [cs:dc_hdr]
         call far [cs:dc_far2]
+        mov ax, KSEG
+        mov ds, ax
         call a20_gate
         retf
 l_int13:
