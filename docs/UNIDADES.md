@@ -215,3 +215,18 @@ otros), `uni_scan` (LETRAS=). La tabla de unidades (`NDRV`) pasó de 16 a 24.
 Prueba, Hispa Ventanas), disco vacío (C: reservada, PARTIR, FORMATEA),
 protección de la memoria y /FORZAR, memoria sola, disquete, dos particiones,
 LETRAS=CLASICO y LETRAS=CD:R,USB:U, e Hispa-486 con la memoria en la X:.
+
+## CD con el driver de DOS del lector (HSPCDX)
+
+Hispa-DOS lee los CD y DVD con su propio driver, **HSPCD.SYS** (lectores IDE y SATA). Si un lector no va con él, o se prefiere el driver que trae el lector (el de su disquete: `GSCDROM.SYS`, `OAKCDROM.SYS`, `VIDE-CDD.SYS`, `UDVD2.SYS`…), está **HSPCDX.SYS**.
+
+En MS-DOS esos drivers se usan con MSCDEX, que en Hispa-DOS no funciona (necesita que el DOS tenga su memoria dispuesta como MS-DOS). HSPCDX hace lo mismo de otra forma:
+- pone el CD como una unidad más (el núcleo lee el ISO 9660);
+- y da a los programas la interfaz de MSCDEX (INT 2Fh 15xxh), que es lo que miran los juegos y los instaladores para saber si hay CD y en qué letra.
+
+CONFIG.SYS (HSPCDX detrás del driver del lector y con el mismo nombre en `/D:`):
+
+    DEVICE=C:\CDROM\GSCDROM.SYS /D:MSCD000
+    DEVICE=C:\HISPADOS\HSPCDX.SYS /D:MSCD000
+
+Sin MSCDEX en el AUTOEXEC.BAT: HSPCDX ya hace lo suyo. La letra la da el núcleo, como a cualquier unidad nueva (ver `LETRAS=` arriba).
