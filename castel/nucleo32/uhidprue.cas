@@ -9,6 +9,7 @@
 ;    d HH HH ...        más octetos del descriptor de informe
 ;    ?                  analizarlo: dice el ratón, el modo de entrada y el digitalizador
 ;    i HH HH ...        un informe de entrada (con su identificador): lo que da como ratón
+;    t HH HH ...        (TÁCTIL) un informe de la pantalla táctil: si se toca y dónde
 ;    h HH HH ...        un descriptor HID de HID sobre I2C (30 octetos): si vale
 ;    m                  la escritura que pone el modo de entrada a 0 (ratón)
 ;    o REG OP TIPO ID   (decimal) la orden que se manda
@@ -132,6 +133,41 @@ módulo UHidprue
             escribir("modo: no\n")
         fin
         imprimir1("digitalizador: %u\n", dis.digitalizador)
+        ; (TÁCTIL) la pantalla táctil
+        si dis.táctil entonces
+            d[0] := dis.t_id
+            d[1] := dis.t_toque_bit
+            d[2] := dis.t_x_bit
+            d[3] := dis.t_x_bits
+            d[4] := dis.t_x_máx
+            d[5] := dis.t_y_bit
+            d[6] := dis.t_y_bits
+            d[7] := dis.t_y_máx
+            d[8] := dis.t_largo
+            imprimir("táctil: informe %u, tocando en el bit %u, X en el %u (%u bits, hasta %u), Y en el %u (%u bits, hasta %u); %u octetos", d)
+            si dis.t_cuenta_bits <> 0 entonces imprimir2("; dedos en el bit %u (%u bits)", dis.t_cuenta_bit, dis.t_cuenta_bits) fin
+            escribir("\n")
+        sino
+            escribir("táctil: no\n")
+        fin
+    fin
+
+    ; (TÁCTIL) un informe de la pantalla táctil
+    función toque()
+        variable x, yy, dedos: nat32
+        variable t: bool
+        variable d: arreglo [4] de nat32
+        si no analizado entonces enseña() fin
+        si lee_toque(dis, oct, n_oct, t, x, yy, dedos) entonces
+            d[0] := 0
+            si t entonces d[0] := 1 fin
+            d[1] := x
+            d[2] := yy
+            d[3] := dedos
+            imprimir("toque: tocando=%u x=%u y=%u dedos=%d\n", d)
+        sino
+            escribir("toque: no es de la pantalla táctil\n")
+        fin
     fin
 
     función enseña_oct(q: puntero a byte, n: nat32)
@@ -234,6 +270,9 @@ módulo UHidprue
             sino si c = 'i' entonces
                 octetos(1)
                 informe()
+            sino si c = 't' entonces
+                octetos(1)
+                toque()
             sino si c = 'h' entonces
                 octetos(1)
                 hid()

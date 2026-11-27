@@ -197,6 +197,44 @@ static ACPI_STATUS manejador_gpio(UINT32 f, ACPI_PHYSICAL_ADDRESS a, UINT32 bits
 	return AE_OK;
 }
 
+/* (TÁCTIL) lo mismo para lpss.c (las I2C de modo ACPI y su pantalla
+ * táctil): quien atiende las regiones GeneralPurposeIo (una vez), grabar
+ * las escrituras de los _PS0 y el registro de una patilla */
+void gpio_manejador(void)
+{
+	ACPI_STATUS e;
+
+	if (gpio_puesto)
+		return;
+	e = AcpiInstallAddressSpaceHandler(ACPI_ROOT_OBJECT, ACPI_ADR_SPACE_GPIO, manejador_gpio, NULL, &conexion);
+	gpio_puesto = 1;
+	if (ACPI_FAILURE(e))
+		reg("ACPI: SDIO: no se pueden atender las regiones GPIO (%s)\n", AcpiFormatException(e));
+}
+
+void gpio_graba(void)
+{
+	nops = 0;
+	grabando = 1;
+	t_ultima = AcpiOsGetTimer();
+}
+
+int gpio_grabado(const u32 **dir, const u32 **val, const u32 **ms)
+{
+	grabando = 0;
+	if (nops > 0 && !op_ms[nops - 1])
+		op_ms[nops - 1] = (u32)((AcpiOsGetTimer() - t_ultima) / 10000);
+	*dir = op_dir;
+	*val = op_val;
+	*ms = op_ms;
+	return nops;
+}
+
+u32 gpio_registro(const char *ruta, u32 pin)
+{
+	return registro_de(ruta ? controladora(ruta) : NULL, pin);
+}
+
 static ACPI_STATUS bar1_de(ACPI_RESOURCE *r, void *x)
 {
 	u32 *b = x;
@@ -235,16 +273,9 @@ void sdio_aprende(void *h, struct pe_sdhci *f)
 	ACPI_BUFFER bu;
 	int i, k;
 
-	if (!gpio_puesto) {
-		ACPI_STATUS e = AcpiInstallAddressSpaceHandler(ACPI_ROOT_OBJECT, ACPI_ADR_SPACE_GPIO, manejador_gpio, NULL, &conexion);
-		gpio_puesto = 1;
-		if (ACPI_FAILURE(e))
-			reg("ACPI: SDIO: no se pueden atender las regiones GPIO (%s)\n", AcpiFormatException(e));
-	}
+	gpio_manejador();
 	AcpiWalkResources(h, METHOD_NAME__CRS, bar1_de, bar1);
-	nops = 0;
-	grabando = 1;
-	t_ultima = AcpiOsGetTimer();
+	gpio_graba();
 	ps0(h, f->ruta);
 	while (ACPI_SUCCESS(AcpiGetNextObject(ACPI_TYPE_DEVICE, h, hijo, &hijo))) {
 		if (ACPI_FAILURE(AcpiGetObjectInfo(hijo, &info)))

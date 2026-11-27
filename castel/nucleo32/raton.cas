@@ -632,6 +632,27 @@ módulo Raton
         sacar_puerto(PIC1, FIN_INT)
     fin
 
+    ; (TÁCTIL) una pantalla táctil (i2chid.cas): la flecha al punto x (de 0 a
+    ; x_tope) e yy (de 0 a y_tope) de la pantalla, con esos botones (ya los
+    ; del que la usa: un toque es el principal, aunque sea zurdo)
+    público función ratón_absoluto(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, botones: nat32)
+        variable b: nat32
+        variable px, py: ent32
+        si ancho = 0 o x_tope = 0 o y_tope = 0 entonces devolver fin
+        px := ent32((x * nat32(ancho)) div (x_tope + 1))
+        py := ent32((yy * nat32(alto)) div (y_tope + 1))
+        b := sin_interrupciones()
+        ratón_x := px
+        ratón_y := py
+        movido(0, 0, botones)
+        reponer(b)
+    fin
+
+    ; (TÁCTIL) ¿hay ya escritorio (la flecha sabe hasta dónde llega)?
+    público función escritorio_listo(): bool
+        devolver ancho <> 0
+    fin
+
     ; el cambio de botones siguiente de la cola; falso si no hay
     público función saca_clic(ref c: Clic): bool
         variable b: nat32

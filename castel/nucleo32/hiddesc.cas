@@ -24,7 +24,12 @@
 ;   - el «modo de entrada» (Input Mode, 0D:52, una característica): dónde va
 ;     y en qué informe; poniéndolo a 0 el touchpad se queda como ratón (a 3,
 ;     manda los dedos: lo que piden Windows y Linux);
-;   - si es un digitalizador (0D:05 touchpad, 0D:04 pantalla táctil...).
+;   - si es un digitalizador (0D:05 touchpad, 0D:04 pantalla táctil...);
+;   - (TÁCTIL) la pantalla táctil: el informe con el «Tip Switch» (0D:42) y
+;     X e Y absolutos (01:30 y 01:31) con su mínimo y su máximo lógicos, y
+;     el número de dedos (Contact Count, 0D:54): del primer dedo de cada
+;     informe sale dónde se toca (lee_toque). Los de varios dedos (los de
+;     Windows 7 en adelante) llevan una colección por dedo: vale el primero.
 ;
 ;  Y lo de la norma de HID sobre I2C de Microsoft (1.0): el descriptor HID de
 ;  30 octetos (lee_desc_i2c) y las órdenes (pon_orden, pon_característica).
@@ -50,6 +55,14 @@ módulo Hiddesc
         ; el digitalizador: 0 no; si no, su uso (5 touchpad, 4 pantalla táctil, 2 lápiz...)
         digitalizador: nat32
         informes: nat32                 ; cuántos identificadores distintos
+        ; (TÁCTIL) la pantalla táctil: el primer dedo del primer informe que lo tiene
+        táctil: bool
+        t_id: nat32                     ; su identificador
+        t_toque_bit: nat32              ; el «Tip Switch» (0D:42): tocando
+        t_x_bit, t_x_bits, t_y_bit, t_y_bits: nat32
+        t_x_mín, t_x_máx, t_y_mín, t_y_máx: nat32       ; los lógicos (sin signo: los de las pantallas lo son)
+        t_cuenta_bit, t_cuenta_bits: nat32      ; Contact Count (0D:54); 0 bits: no lo tiene
+        t_largo: nat32                  ; los octetos de ese informe (sin el identificador)
         malo: bool                      ; el descriptor se acaba a medias o lleva algo que no se entiende
     fin
 
@@ -94,6 +107,18 @@ módulo Hiddesc
     variable eje_yb: arreglo [MAX_ID] de nat32
     variable rueda_b: arreglo [MAX_ID] de nat32
     variable rueda_n: arreglo [MAX_ID] de nat32
+    ; (TÁCTIL) los de la pantalla táctil (FFFFh: no)
+    variable toque_b: arreglo [MAX_ID] de nat32
+    variable ax_b: arreglo [MAX_ID] de nat32
+    variable ay_b: arreglo [MAX_ID] de nat32
+    variable ax_n: arreglo [MAX_ID] de nat32
+    variable ay_n: arreglo [MAX_ID] de nat32
+    variable ax_mín: arreglo [MAX_ID] de nat32
+    variable ax_máx: arreglo [MAX_ID] de nat32
+    variable ay_mín: arreglo [MAX_ID] de nat32
+    variable ay_máx: arreglo [MAX_ID] de nat32
+    variable cuenta_b: arreglo [MAX_ID] de nat32
+    variable cuenta_n: arreglo [MAX_ID] de nat32
     variable n_ids: nat32
 
     ; el sitio del informe «id» en las tablas (lo hace si no está)
@@ -115,6 +140,13 @@ módulo Hiddesc
         eje_yb[i] := 0
         rueda_b[i] := 0
         rueda_n[i] := 0
+        toque_b[i] := 0xFFFF
+        ax_b[i] := 0xFFFF
+        ay_b[i] := 0xFFFF
+        ax_n[i] := 0
+        ay_n[i] := 0
+        cuenta_b[i] := 0xFFFF
+        cuenta_n[i] := 0
         n_ids := n_ids + 1
         devolver i
     fin
@@ -125,7 +157,8 @@ módulo Hiddesc
         variable i, cabeza, largo, clase, etiqueta_, dato, k, s, u, bit: nat32
         variable página, tamaño_, cuenta, id, n_usos, uso_mín, uso_máx, hondo: nat32
         variable usos: arreglo [MAX_USOS] de nat32
-        variable pila_pág, pila_tam, pila_cuenta: arreglo [4] de nat32
+        variable pila_pág, pila_tam, pila_cuenta, pila_mín, pila_máx: arreglo [4] de nat32
+        variable lóg_mín, lóg_máx: nat32               ; (TÁCTIL) los lógicos
         variable hay_mín, hay_máx: bool
         llenar(puntero(nat32(dirección(d))), tamaño(Diseño), 0)
         n_ids := 0
@@ -139,6 +172,8 @@ módulo Hiddesc
         hay_mín := falso
         hay_máx := falso
         hondo := 0
+        lóg_mín := 0
+        lóg_máx := 0
         s := sitio(0)
         i := 0
         mientras i < n hacer
@@ -168,6 +203,14 @@ módulo Hiddesc
                 ; los globales
                 según etiqueta_
                     caso 0: página := dato
+                    caso 1:
+                        ; (TÁCTIL) el mínimo lógico (con signo)
+                        lóg_mín := dato
+                        si largo = 1 y dato yb 0x80 <> 0 entonces lóg_mín := dato ob 0xFFFFFF00 fin
+                        si largo = 2 y dato yb 0x8000 <> 0 entonces lóg_mín := dato ob 0xFFFF0000 fin
+                    caso 2:
+                        ; el máximo (los de 1 y 2 octetos con el bit alto, sin signo si el mínimo es 0)
+                        lóg_máx := dato
                     caso 7: tamaño_ := dato
                     caso 9: cuenta := dato
                     caso 8:
@@ -180,6 +223,8 @@ módulo Hiddesc
                             pila_pág[hondo] := página
                             pila_tam[hondo] := tamaño_
                             pila_cuenta[hondo] := cuenta
+                            pila_mín[hondo] := lóg_mín
+                            pila_máx[hondo] := lóg_máx
                             hondo := hondo + 1
                         fin
                     caso 11:
@@ -189,6 +234,8 @@ módulo Hiddesc
                             página := pila_pág[hondo]
                             tamaño_ := pila_tam[hondo]
                             cuenta := pila_cuenta[hondo]
+                            lóg_mín := pila_mín[hondo]
+                            lóg_máx := pila_máx[hondo]
                         fin
                 fin
             sino si clase = 2 entonces
@@ -228,6 +275,26 @@ módulo Hiddesc
                                     botón_bit[s] := bit + k * tamaño_
                                     botón_n[s] := cuenta - k
                                 fin
+                                ; (TÁCTIL) el primer dedo: tocando, X e Y absolutos y cuántos dedos
+                                si u = 0xD0042 y toque_b[s] = 0xFFFF y tamaño_ >= 1 entonces toque_b[s] := bit + k * tamaño_ fin
+                                si u = 0xD0054 y cuenta_n[s] = 0 y tamaño_ >= 1 y tamaño_ <= 16 entonces
+                                    cuenta_b[s] := bit + k * tamaño_
+                                    cuenta_n[s] := tamaño_
+                                fin
+                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 y lóg_máx > lóg_mín entonces
+                                    si u = 0x10030 y ax_b[s] = 0xFFFF entonces
+                                        ax_b[s] := bit + k * tamaño_
+                                        ax_n[s] := tamaño_
+                                        ax_mín[s] := lóg_mín
+                                        ax_máx[s] := lóg_máx
+                                    fin
+                                    si u = 0x10031 y ay_b[s] = 0xFFFF entonces
+                                        ay_b[s] := bit + k * tamaño_
+                                        ay_n[s] := tamaño_
+                                        ay_mín[s] := lóg_mín
+                                        ay_máx[s] := lóg_máx
+                                    fin
+                                fin
                                 si dato yb 4 <> 0 y tamaño_ >= 2 y tamaño_ <= 16 entonces
                                     si u = 0x10030 y eje_x[s] = 0xFFFF entonces
                                         eje_x[s] := bit + k * tamaño_
@@ -254,7 +321,7 @@ módulo Hiddesc
                             si k < cuenta y no d.modo entonces
                                 u := 0
                                 si k < n_usos entonces u := usos[k] sino si hay_mín entonces u := uso_mín + k fin
-                                si u = 0xD0052 entonces
+                                si u = 0xD0052 entonces    ; (en un touchpad, «Input Mode»; en una pantalla, «Device Mode»)
                                     d.modo := cierto
                                     d.modo_id := id
                                     d.modo_bit := bit + k * tamaño_
@@ -298,6 +365,27 @@ módulo Hiddesc
                 d.largo := (bits_ent[k] + 7) >> 3
             fin
             si k < n_ids y d.modo y ids[k] = d.modo_id entonces d.modo_largo := (bits_car[k] + 7) >> 3 fin
+            ; (TÁCTIL) la pantalla táctil: el primer informe con «tocando», X e Y absolutos
+            si k < n_ids y no d.táctil y toque_b[k] <> 0xFFFF y ax_b[k] <> 0xFFFF y ay_b[k] <> 0xFFFF entonces
+                d.táctil := cierto
+                d.t_id := ids[k]
+                d.t_toque_bit := toque_b[k]
+                d.t_x_bit := ax_b[k]
+                d.t_x_bits := ax_n[k]
+                d.t_y_bit := ay_b[k]
+                d.t_y_bits := ay_n[k]
+                d.t_x_mín := ax_mín[k]
+                d.t_x_máx := ax_máx[k]
+                d.t_y_mín := ay_mín[k]
+                d.t_y_máx := ay_máx[k]
+                d.t_cuenta_bit := 0
+                d.t_cuenta_bits := 0
+                si cuenta_n[k] <> 0 entonces
+                    d.t_cuenta_bit := cuenta_b[k]
+                    d.t_cuenta_bits := cuenta_n[k]
+                fin
+                d.t_largo := (bits_ent[k] + 7) >> 3
+            fin
         fin
         devolver d.ratón
     fin
@@ -338,6 +426,42 @@ módulo Hiddesc
         si d.rueda_bits <> 0 y (d.rueda_bit + d.rueda_bits + 7) >> 3 <= n entonces
             rueda := campo(p, d.rueda_bit, d.rueda_bits)
         fin
+        devolver cierto
+    fin
+
+    ; n bits del informe, sin signo
+    público función campo_n(p: puntero a byte, desde_bit: nat32, n: nat32): nat32
+        variable v, i: nat32
+        v := 0
+        si n = 0 entonces devolver 0 fin
+        para i desde 0 hasta n - 1 hacer
+            si p[(desde_bit + i) >> 3] yb (nat32(1) << ((desde_bit + i) yb 7)) <> 0 entonces v := v ob (nat32(1) << i) fin
+        fin
+        devolver v
+    fin
+
+    ; (TÁCTIL) un informe de la pantalla táctil (p, n octetos, con su
+    ; identificador si lo lleva): si se toca y dónde (lo lógico, de X e Y,
+    ; ya entre su mínimo y su máximo). «dedos»: los que dice el informe
+    ; (FFFFFFFFh si no lo dice; 0 en los informes que siguen a otro, en el
+    ; modo «híbrido»: entonces no vale). Falso si no es el suyo o viene corto.
+    público función lee_toque(ref d: Diseño, p: puntero a byte, n: nat32, ref tocando: bool, ref x: nat32, ref yy: nat32, ref dedos: nat32): bool
+        si no d.táctil entonces devolver falso fin
+        si d.con_id entonces
+            si n = 0 o p[0] <> d.t_id entonces devolver falso fin
+            p := p + 1
+            n := n - 1
+        fin
+        si (d.t_x_bit + d.t_x_bits + 7) >> 3 > n o (d.t_y_bit + d.t_y_bits + 7) >> 3 > n o (d.t_toque_bit + 8) >> 3 > n entonces devolver falso fin
+        tocando := campo_n(p, d.t_toque_bit, 1) <> 0
+        x := campo_n(p, d.t_x_bit, d.t_x_bits)
+        yy := campo_n(p, d.t_y_bit, d.t_y_bits)
+        si x < d.t_x_mín entonces x := d.t_x_mín fin
+        si x > d.t_x_máx entonces x := d.t_x_máx fin
+        si yy < d.t_y_mín entonces yy := d.t_y_mín fin
+        si yy > d.t_y_máx entonces yy := d.t_y_máx fin
+        dedos := 0xFFFFFFFF
+        si d.t_cuenta_bits <> 0 y (d.t_cuenta_bit + d.t_cuenta_bits + 7) >> 3 <= n entonces dedos := campo_n(p, d.t_cuenta_bit, d.t_cuenta_bits) fin
         devolver cierto
     fin
 

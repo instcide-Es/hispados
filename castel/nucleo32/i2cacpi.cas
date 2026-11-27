@@ -1,0 +1,444 @@
+; =============================================================================
+;  i2cacpi.cas - (TÁCTIL) las I2C de modo ACPI sin ACPI: las de los Atom Bay
+;  Trail (el Acer One 10 se congela con ACPI.BIN y arranca «sinacpi»). Un
+;  arranque con ACPI deja en \I2C.TXT (acpi/pentium/lpss.c) sus I2C de LPSS
+;  (80860F41: _UID, sus dos zonas, su IRQ, su reloj, su _SEM, SSCN y FMCN),
+;  lo que escribieron en las patillas los _PS0 de las controladoras y de sus
+;  aparatos (como \SDIO.TXT), sus aparatos HID sobre I2C (la pantalla
+;  táctil: su dirección, su velocidad, el registro del descriptor HID y la
+;  patilla de su interrupción) y los demás aparatos de esas I2C (el
+;  acelerómetro, el medidor de la batería). Con ACPI no se lee: lo da
+;  ACPI.BIN con la llamada 159.
+;
+;  recuerda() (al arrancar, con las unidades ya montadas) lo lee de la
+;  unidad del sistema, de la X: o de la C: (lo instalado en el eMMC), si es
+;  de este equipo (el puente 00:00.0 y su subsistema, «equipo=»); repite las
+;  escrituras en las patillas, pone en marcha las I2C que hacen falta
+;  (i2c.cas, pon_lpss), da los HID a i2chid.cas y los acelerómetros que se
+;  conocen a acel.cas. A mano, sin \I2C.TXT: «i2c=UID:BASE[:BASE1]/ESCLAVO[:REGISTRO]»
+;  en la línea del cargador (en hexadecimal; varios, con comas), p. ej.
+;  «i2c=4:90950000:90951000/38:1»: una pantalla HID sobre I2C en 38h de la I2C4.
+;  Lo que hace queda en el registro del arranque.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo I2cacpi
+
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, I2chid, Acel
+
+    constante MAX_LPSS = 8
+    variable l_uid, l_base, l_base1, l_irq, l_khz, l_sem: arreglo [MAX_LPSS] de nat32
+    variable l_ss, l_fm: arreglo [MAX_LPSS] de arreglo [3] de nat32
+    variable n_lpss: nat32
+    variable texto: arreglo [4096] de byte
+    variable f: Ficha_i2c
+    variable dd: arreglo [8] de nat32
+    variable palabra_: arreglo [48] de byte
+
+    ; un número (base 10 o 16) desde p (saltando los espacios delante); p avanza
+    función número(ref p: puntero a byte, base: nat32): nat32
+        variable n, c: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        n := 0
+        mientras cierto hacer
+            c := p[0]
+            si c >= '0' y c <= '9' entonces
+                n := n * base + c - '0'
+            sino si base = 16 y c >= 'A' y c <= 'F' entonces
+                n := n * 16 + c - 'A' + 10
+            sino si base = 16 y c >= 'a' y c <= 'f' entonces
+                n := n * 16 + c - 'a' + 10
+            sino
+                devolver n
+            fin
+            p := p + 1
+        fin
+        devolver n
+    fin
+
+    ; una palabra desde p, a «d» (hasta el espacio o el final de la línea)
+    función palabra_de(ref p: puntero a byte, d: puntero a byte, cabe: nat32)
+        variable i: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        i := 0
+        mientras p[0] > ' ' hacer
+            si i + 1 < cabe entonces
+                d[i] := p[0]
+                i := i + 1
+            fin
+            p := p + 1
+        fin
+        d[i] := 0
+    fin
+
+    función lpss_de(uid: nat32): nat32
+        variable i: nat32
+        para i desde 1 hasta n_lpss hacer
+            si l_uid[i - 1] = uid entonces devolver i - 1 fin
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; la ficha de un HID de la I2C «uid»
+    función ficha_hid(uid: nat32, esclavo: nat32, velocidad: nat32, registro: nat32, gpio: nat32, modo: nat32)
+        variable k: nat32
+        llenar(puntero(nat32(dirección(f))), tamaño(Ficha_i2c), 0)
+        f.versión := 2
+        f.sta := 0x0F
+        f.pci := 0xFFFFFFFF
+        f.adr := 0xFFFFFFFF
+        f.esclavo := esclavo
+        f.velocidad := velocidad
+        f.registro := registro
+        f.gpio_pin := 0xFFFFFFFF
+        f.gpio_modo := modo
+        f.gpio_reg := gpio
+        f.uid := uid
+        copiar(f.cid, "PNP0C50")
+        dd[0] := uid
+        formatear(f.fuente, 48, "\\_SB.I2C%u", dd)
+        k := lpss_de(uid)
+        si k <> 0xFFFFFFFF entonces
+            f.base := l_base[k]
+            f.base1 := l_base1[k]
+            f.irq := l_irq[k]
+            f.khz := l_khz[k]
+            f.sem := l_sem[k]
+            f.ss_alto := l_ss[k][0]
+            f.ss_bajo := l_ss[k][1]
+            f.ss_ret := l_ss[k][2]
+            f.fm_alto := l_fm[k][0]
+            f.fm_bajo := l_fm[k][1]
+            f.fm_ret := l_fm[k][2]
+        fin
+    fin
+
+    ; repite una escritura de las patillas (como la hizo un _PS0)
+    función escribe_patilla(d: nat32, v: nat32)
+        variable m: nat32
+        variable q: puntero a nat32
+        m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
+        si m = 0 entonces devolver fin
+        q := puntero(m + (d yb 0xFFC))
+        valor(q) := v
+        dd[0] := d
+        dd[1] := v
+        apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (como lo hizo ACPI)\n", dd)
+    fin
+
+    ; las líneas de \I2C.TXT (en «texto»): «quién» dice de dónde viene
+    función usa_texto(): nat32
+        variable p, q: puntero a byte
+        variable uid, a, b, c, e, g, h, n, k: nat32
+        variable hid: arreglo [16] de byte
+        n := 0
+        ; primero las controladoras
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "i2c=") y n_lpss < MAX_LPSS entonces
+                q := p + 4
+                k := n_lpss
+                l_uid[k] := número(q, 10)
+                l_base[k] := número(q, 16)
+                l_base1[k] := número(q, 16)
+                l_irq[k] := número(q, 10)
+                l_khz[k] := número(q, 10)
+                l_sem[k] := número(q, 10)
+                l_ss[k][0] := número(q, 10)
+                l_ss[k][1] := número(q, 10)
+                l_ss[k][2] := número(q, 10)
+                l_fm[k][0] := número(q, 10)
+                l_fm[k][1] := número(q, 10)
+                l_fm[k][2] := número(q, 10)
+                n_lpss := n_lpss + 1
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+        ; lo que hicieron los _PS0 en las patillas (con sus esperas)
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "gpio=") entonces
+                q := p + 5
+                a := número(q, 16)
+                b := número(q, 16)
+                si a <> 0 y no tactil_sim entonces escribe_patilla(a, b) fin
+            sino si empieza_por(p, "espera=") entonces
+                q := p + 7
+                a := número(q, 10)
+                si a > 0 y a < 2000 entonces dormir((a + 9) div 10) fin
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+        ; los HID y los demás aparatos
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "hid=") entonces
+                q := p + 4
+                uid := número(q, 10)
+                a := número(q, 16)
+                b := número(q, 10)
+                c := número(q, 16)
+                g := número(q, 16)
+                h := número(q, 16)
+                palabra_de(q, hid, 16)
+                ficha_hid(uid, a, b, c, g, h)
+                copiar_hasta(f.hid, hid, 16)
+                palabra_de(q, palabra_, 48)
+                copiar_hasta(f.ruta, palabra_, 48)
+                dd[0] := nat32(dirección(f.ruta))
+                dd[1] := nat32(dirección(f.hid))
+                dd[2] := uid
+                dd[3] := a
+                dd[4] := b div 1000
+                dd[5] := c
+                apunta("i2c: (\\I2C.TXT) %s (%s): HID sobre I2C en la I2C%u, %02Xh a %u kHz, descriptor en %04Xh\n", dd)
+                si f.base = 0 entonces
+                    apunta1("i2c: (\\I2C.TXT) no dice dónde está la I2C%u: no se usa\n", uid)
+                sino si añade_ficha(f) entonces
+                    n := n + 1
+                fin
+            sino si empieza_por(p, "aparato=") entonces
+                q := p + 8
+                uid := número(q, 10)
+                a := número(q, 16)
+                b := número(q, 10)
+                e := número(q, 16)
+                palabra_de(q, hid, 16)
+                palabra_de(q, palabra_, 48)
+                dd[0] := nat32(dirección(palabra_))
+                dd[1] := nat32(dirección(hid))
+                dd[2] := uid
+                dd[3] := a
+                dd[4] := e
+                apunta("i2c: (\\I2C.TXT) %s (%s): en la I2C%u, %02Xh (_STA %Xh)", dd)
+                k := lpss_de(uid)
+                si e yb 1 = 0 entonces
+                    apunta0(": no está\n")
+                sino si no es_acelerómetro(hid) entonces
+                    apunta0("\n")
+                sino si k = 0xFFFFFFFF entonces
+                    apunta0(": un acelerómetro, pero no se sabe dónde está su I2C\n")
+                sino
+                    apunta0(": un acelerómetro\n")
+                    c := pon_lpss(uid, l_base[k], l_base1[k], l_khz[k], l_sem[k])
+                    si c <> NINGUNA_I2C entonces
+                        configura(c, b, l_ss[k][0], l_ss[k][1], l_ss[k][2], l_fm[k][0], l_fm[k][1], l_fm[k][2])
+                        acelerómetro(c, a, hid, palabra_)
+                    fin
+                fin
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+        devolver n
+    fin
+
+    ; \I2C.TXT de la unidad u: da 1 si se ha leído y es de este equipo
+    función lee_de(u: nat32): bool
+        variable m, n, a, b: nat32
+        variable p: puntero a byte
+        si u = NINGUNA o unidades[u].clase <> U_FAT entonces devolver falso fin
+        m := abrir_archivo(u, "\\I2C.TXT", PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := leer_archivo(m, texto, 4095)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR entonces devolver falso fin
+        texto[n] := 0
+        p := buscar(texto, "equipo=")
+        si p = nulo entonces
+            apunta1("i2c: %c:\\I2C.TXT no dice «equipo=»: no se usa\n", unidades[u].letra)
+            devolver falso
+        fin
+        p := p + 7
+        a := número(p, 16)
+        b := número(p, 16)
+        dd[0] := unidades[u].letra
+        dd[1] := a
+        dd[2] := b
+        dd[3] := pci_leer(0, 0)
+        dd[4] := pci_leer(0, 0x2C)
+        si a <> dd[3] o b <> dd[4] entonces
+            apunta("i2c: %c:\\I2C.TXT es de otro equipo (dice %08X %08X; este es %08X %08X): no se usa\n", dd)
+            devolver falso
+        fin
+        apunta("i2c: uso %c:\\I2C.TXT (las I2C de modo ACPI, aprendidas en un arranque con ACPI: %08X %08X)\n", dd)
+        devolver cierto
+    fin
+
+    ; «i2c=UID:BASE[:BASE1]/ESCLAVO[:REGISTRO],...» de la línea del cargador
+    función de_la_línea(p: puntero a byte): nat32
+        variable uid, base, base1, esc, reg, n: nat32
+        n := 0
+        mientras cierto hacer
+            uid := número(p, 16)
+            base := 0
+            base1 := 0
+            esc := 0x38
+            reg := 1
+            si p[0] = ':' entonces
+                p := p + 1
+                base := número(p, 16)
+            fin
+            si p[0] = ':' entonces
+                p := p + 1
+                base1 := número(p, 16)
+            fin
+            si p[0] = '/' entonces
+                p := p + 1
+                esc := número(p, 16)
+                si p[0] = ':' entonces
+                    p := p + 1
+                    reg := número(p, 16)
+                fin
+            fin
+            si base <> 0 y n_lpss < MAX_LPSS entonces
+                llenar(puntero(nat32(dirección(l_ss[n_lpss]))), 12, 0)
+                llenar(puntero(nat32(dirección(l_fm[n_lpss]))), 12, 0)
+                l_uid[n_lpss] := uid
+                l_base[n_lpss] := base
+                l_base1[n_lpss] := base1
+                l_irq[n_lpss] := 0
+                l_khz[n_lpss] := 0
+                l_sem[n_lpss] := 0
+                n_lpss := n_lpss + 1
+                ficha_hid(uid, esc, 400000, reg, 0, 0)
+                copiar(f.hid, "(i2c=)")
+                copiar(f.ruta, "(línea del cargador)")
+                dd[0] := uid
+                dd[1] := base
+                dd[2] := esc
+                dd[3] := reg
+                apunta("i2c: «i2c=» en la línea del cargador: la I2C%u en %08Xh, un HID sobre I2C en %02Xh (descriptor en %04Xh)\n", dd)
+                si añade_ficha(f) entonces n := n + 1 fin
+            fin
+            si p[0] <> ',' entonces devolver n fin
+            p := p + 1
+        fin
+        devolver n
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (TÁCTIL) La memoria de prueba del Acer One 10: lo nuevo, a lo instalado
+    ; -------------------------------------------------------------------------
+    ; Si en la raíz de la memoria (la unidad del sistema, X:) hay
+    ; \PONTACTIL.TXT y se arranca con «escritura», lo de la memoria se copia a
+    ; lo instalado en el eMMC (C:), para que lo use sin reinstalar (como
+    ; PONWIFI con WIFI.BIN): X:\ESCRIT8.BIN a C:\HISPA\NUCLEO.BIN (el núcleo
+    ; que instala INSTALAR), X:\ACPI.BIN a C:\HISPA\ACPI.BIN y X:\WIFI.BIN a
+    ; C:\HISPA\WIFI.BIN (los de antes, una vez, a .ANT) y X:\I2C.TXT a
+    ; C:\I2C.TXT. Lo que ya es igual no se escribe.
+    variable copia_a, copia_b: arreglo [8192] de byte
+
+    ; da: 0 ya era igual; 1 copiado; 2 no está el de origen; 3 no se ha podido
+    función copia(uo: nat32, ro: puntero a byte, ud: nat32, rd: puntero a byte): nat32
+        variable m, d, n, k: nat32
+        variable igual: bool
+        m := abrir_archivo(uo, ro, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver 2 fin
+        d := abrir_archivo(ud, rd, PARA_LEER)
+        igual := d < PRIMER_ERROR
+        mientras igual hacer
+            n := leer_archivo(m, copia_a, 8192)
+            k := leer_archivo(d, copia_b, 8192)
+            si n >= PRIMER_ERROR o k >= PRIMER_ERROR o n <> k entonces
+                igual := falso
+            sino si n = 0 entonces
+                romper
+            sino si comparar_memoria(copia_a, copia_b, n) <> 0 entonces
+                igual := falso
+            fin
+        fin
+        si d < PRIMER_ERROR entonces cerrar_archivo(d) fin
+        cerrar_archivo(m)
+        si igual entonces devolver 0 fin
+        m := abrir_archivo(uo, ro, PARA_LEER)
+        d := abrir_archivo(ud, rd, PARA_CREAR)
+        si m >= PRIMER_ERROR o d >= PRIMER_ERROR entonces
+            si m < PRIMER_ERROR entonces cerrar_archivo(m) fin
+            si d < PRIMER_ERROR entonces cerrar_archivo(d) fin
+            devolver 3
+        fin
+        mientras cierto hacer
+            n := leer_archivo(m, copia_a, 8192)
+            si n >= PRIMER_ERROR o n = 0 entonces romper fin
+            k := escribir_archivo(d, copia_a, n)
+            si k <> n entonces
+                cerrar_archivo(d)
+                cerrar_archivo(m)
+                devolver 3
+            fin
+        fin
+        cerrar_archivo(d)
+        cerrar_archivo(m)
+        devolver 1
+    fin
+
+    función pon_uno(x: nat32, c: nat32, de: puntero a byte, a: puntero a byte, ant: puntero a byte)
+        variable r, m: nat32
+        ; el de antes, una vez, a .ANT
+        si ant <> nulo entonces
+            m := abrir_archivo(c, ant, PARA_LEER)
+            si m < PRIMER_ERROR entonces
+                cerrar_archivo(m)
+            sino
+                r := copia(c, a, c, ant)
+                si r = 1 entonces apunta2("PONTACTIL: el de lo instalado, guardado: C:%s a C:%s\n", nat32(a), nat32(ant)) fin
+            fin
+        fin
+        r := copia(x, de, c, a)
+        dd[0] := nat32(de)
+        dd[1] := nat32(a)
+        según r
+            caso 0: apunta("PONTACTIL: C:%s ya es el X:%s de esta memoria\n", dd)
+            caso 1: apunta("PONTACTIL: X:%s, copiado a lo instalado: C:%s\n", dd)
+            caso 2: apunta("PONTACTIL: no hay X:%s (no se copia)\n", dd)
+            caso 3: apunta("PONTACTIL: no se ha podido copiar X:%s a C:%s (¿sin «escritura»?)\n", dd)
+        fin
+    fin
+
+    público función pon_en_lo_instalado()
+        variable x, c, m: nat32
+        x := por_letra('X')
+        c := por_letra('C')
+        si x = NINGUNA o c = NINGUNA o del_sistema <> x entonces devolver fin
+        m := abrir_archivo(x, "\\PONTACTIL.TXT", PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver fin
+        cerrar_archivo(m)
+        m := abrir_archivo(c, "\\HISPA\\NUCLEO.BIN", PARA_LEER)
+        si m >= PRIMER_ERROR entonces
+            apunta0("PONTACTIL: no hay C:\\HISPA\\NUCLEO.BIN (¿no está instalado en C:?): no se copia nada\n")
+            devolver
+        fin
+        cerrar_archivo(m)
+        pon_uno(x, c, "\\ESCRIT8.BIN", "\\HISPA\\NUCLEO.BIN", "\\HISPA\\NUCLEO.ANT")
+        pon_uno(x, c, "\\ACPI.BIN", "\\HISPA\\ACPI.BIN", "\\HISPA\\ACPI.ANT")
+        pon_uno(x, c, "\\WIFI.BIN", "\\HISPA\\WIFI.BIN", "\\HISPA\\WIFI.ANT")
+        pon_uno(x, c, "\\I2C.TXT", "\\I2C.TXT", nulo)
+    fin
+
+    ; al arrancar: da cuántos HID se ponen en marcha
+    público función recuerda(): nat32
+        variable p: puntero a byte
+        variable n: nat32
+        si buscar(línea_del_cargador(), "sini2c") <> nulo entonces devolver 0 fin
+        p := buscar(línea_del_cargador(), " i2c=")
+        si p <> nulo entonces
+            n := de_la_línea(p + 5)
+        sino
+            ; con ACPI, lo dice ACPI.BIN (la llamada 159)
+            si buscar(línea_del_cargador(), "sinacpi") = nulo entonces devolver 0 fin
+            si no lee_de(del_sistema) y no lee_de(por_letra('X')) y no lee_de(por_letra('C')) entonces
+                ; (solo en los Bay Trail y Cherry Trail, que es donde hace falta)
+                si pci_leer(0, 0) = 0x0F008086 o pci_leer(0, 0) = 0x22808086 entonces
+                    apunta0("i2c: sin \\I2C.TXT: la pantalla táctil (y las I2C de modo ACPI) las aprende un arranque con ACPI\n")
+                fin
+                devolver 0
+            fin
+            n := usa_texto()
+        fin
+        si n <> 0 entonces arranca_hid() fin
+        devolver n
+    fin
+
+fin I2cacpi.
