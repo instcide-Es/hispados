@@ -937,6 +937,18 @@ podido probar en QEMU. Para que estos drivers funcionen, el núcleo entiende
 `\DEV\NOMBRE` (así abre el MAC el gestor) y llama a los drivers con DS:SI en
 su cabecera, como MS-DOS.
 
+`HSPNDIS /P` hace además una prueba (una petición ARP a 10.0.2.2, la puerta
+de QEMU, y cuenta las tramas que llegan) y después se queda en INT 60h como
+sin `/P`. **Memoria de prueba en un equipo de verdad** (Realtek RTL8136 del
+Toshiba NB250, cuyo driver de DOS es solo NDIS 2, `RTEND.DOS`):
+`tools/mkprueba_ndis.sh`, a partir de `make usb`. Añade al menú «Red NDIS 2
+(prueba)» y «Red propia HSPRED (para comparar)» y la carpeta `\RED` con
+`PROTOCOL.INI`, `PRUEBA.BAT` (todo a `\RED\NDIS.LOG`) y `LEEME.TXT`;
+`RTEND.DOS` no va dentro (licencia de Realtek): se copia desde Windows tras
+grabarla, y sin él la opción lo dice en pantalla. Las rutas, sin letra (la
+memoria es la X: con disco duro). Su prueba en QEMU, sin la tarjeta de
+verdad: `tests/run_prueba_ndis_tests.sh`.
+
 ## API
 
 ### HSPRED: controlador de paquetes («packet driver», especificación de FTP Software 1.09)

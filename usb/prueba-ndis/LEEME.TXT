@@ -1,0 +1,68 @@
+PRUEBA DE LA RED NDIS 2 DE REALTEK EN EL TOSHIBA NB250 (@FECHA@)
+================================================================
+
+Para qué es: probar en el Toshiba de verdad el driver de DOS de Realtek
+(RTEND.DOS, tipo «NDIS 2») con las piezas nuevas de Hispa-DOS que lo
+usan (HSPPMAN y HSPNDIS). Para comparar, la misma memoria arranca también
+con nuestra red de siempre (HSPRED), que ya va en el Toshiba.
+No instala nada ni toca el disco duro del Toshiba.
+Hispa-386 0.9.32 de pruebas (@VERSION@).
+
+Hace falta: la memoria USB (se borra entera), el PC con Windows, el
+Toshiba con su cargador y el cable de red puesto al router.
+
+
+1. GRABAR LA MEMORIA (en el PC con Windows)
+   Descomprima hispados-usb-ndis-toshiba.zip (botón derecho > «Extraer
+   todo»): sale hispados-usb-ndis-toshiba.img. Abra Rufus, elija la
+   memoria en «Dispositivo», pulse SELECCIONAR y elija el .img, y pulse
+   EMPEZAR (si pregunta, «Imagen DD»; acepte que borra la memoria).
+   Cuando ponga PREPARADO, cierre Rufus. NO quite todavía la memoria.
+
+2. COPIAR RTEND.DOS A LA MEMORIA (en el mismo PC)
+   a) Desenchufe la memoria y vuelva a enchufarla. Abra el Explorador
+      de archivos (tecla Windows + E) y mire «Este equipo»: la memoria
+      sale como una unidad nueva llamada HISPADOS (unos 500 MB). Dentro
+      tiene las carpetas EFI, HISPADOS y RED y el archivo COMMAND.COM.
+      Si Windows pregunta si quiere examinarla o repararla, diga que no
+      («Continuar sin examinar»). Si pide formatearla, diga que NO.
+   b) En otra ventana del Explorador abra D:\Hispa-Dos\Realtek\ y entre
+      en la carpeta que acaba en EXE36 (la de la familia «FE»).
+   c) Copie el archivo RTEND.DOS (botón derecho > Copiar) y péguelo
+      dentro de la carpeta RED de la memoria HISPADOS (botón derecho >
+      Pegar). Tiene que quedar HISPADOS > RED > RTEND.DOS.
+   d) Quite la memoria con «Expulsar» (botón derecho sobre HISPADOS).
+
+3. ARRANCAR EL TOSHIBA CON F12
+   Con el Toshiba apagado, enchufe la memoria y el cable de red.
+   Enciéndalo y pulse F12 varias veces hasta que salga el menú de
+   arranque; elija la memoria USB («USB» o su marca) y pulse Intro.
+
+4. ELEGIR LA OPCIÓN DEL MENÚ
+   Sale el menú de Hispa-DOS. Elija la 1, «Red NDIS 2 (prueba)» (a los
+   20 segundos la elige sola). Al acabar de arrancar, si en la pantalla
+   pone FALTA EL ARCHIVO RTEND.DOS, vuelva al paso 2.
+
+5. ESCRIBIR \RED\PRUEBA
+   Escriba  \RED\PRUEBA  y pulse Intro. Va contando «1 de 7»... «7 de 7»
+   y acaba con «Hecho». Menos de un minuto.
+   Si algo sale en rojo o raro, o se queda parado más de 2 minutos,
+   haga una foto de la pantalla.
+
+6. (PARA COMPARAR) LA RED PROPIA
+   Escriba APAGAR, vuelva a encender con F12 y elija la 2, «Red propia
+   HSPRED (para comparar)». Escriba otra vez  \RED\PRUEBA  e Intro.
+   (Se añade al mismo NDIS.LOG; no borra lo de antes.)
+
+7. APAGAR Y MANDAR
+   Escriba APAGAR. Lleve la memoria al PC con Windows y mande el archivo
+   HISPADOS > RED > NDIS.LOG (y las fotos, si hubo error), o súbalo al
+   FTP, a esta misma carpeta:
+   HispaDOS/Pruebas/Pendientes/Toshiba-NB250/Red-NDIS2-Realtek/
+
+Si el Toshiba se cuelga al arrancar con la opción 1 (antes de que
+salga X:\> o C:\> para escribir), haga una foto de la pantalla: es lo
+más importante. Después pruebe la opción 2 igualmente.
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+RTEND.DOS es de Realtek: no va en la memoria ni en el FTP (lo copia usted).

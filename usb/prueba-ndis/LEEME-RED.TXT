@@ -1,0 +1,22 @@
+CARPETA \RED: PRUEBA DEL DRIVER NDIS 2 DE REALTEK (Hispa-386, @FECHA@)
+=====================================================================
+
+Aquí falta un archivo que no podemos poner nosotros: RTEND.DOS, el driver
+de Realtek para DOS (su licencia no deja repartirlo). Hay que copiarlo a
+mano, desde Windows, a esta carpeta RED de la memoria USB:
+
+   D:\Hispa-Dos\Realtek\(carpeta EXE36)\RTEND.DOS   ->   RED\RTEND.DOS
+
+Qué hay en esta carpeta:
+   PROTOCOL.INI  la configuración del driver (ya está hecha, no se toca)
+   PRUEBA.BAT    la prueba: se escribe \RED\PRUEBA al arrancar
+   LEEME.TXT     esto
+   NDIS.LOG      lo crea la prueba: es lo que hay que mandar
+   VERS.TXT      lo baja la prueba de actualiza.hispados.es (si va la red)
+
+Para el MSI MS-7468 o el ThinkPad A275 (Realtek RTL8111/8168) sería
+RTGND.DOS (carpeta EXE68), con RTGND$ en PROTOCOL.INI: esta memoria está
+preparada solo para el Toshiba NB250.
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+(RTEND.DOS es de Realtek y no forma parte de Hispa-DOS.)
