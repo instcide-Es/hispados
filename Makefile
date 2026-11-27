@@ -102,6 +102,10 @@ $(B)/XMSTEST.COM: tests/progs/xmstest.asm | $(B)
 # [VDS] la prueba de los Virtual DMA Services de HSPEMM (tests/run_vds_tests.sh)
 $(B)/VDSTEST.COM: tests/progs/vdstest.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+$(B)/PMPRUEBA.COM: tests/progs/pmprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/PKTARP.COM: tests/progs/pktarp.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # el mapa E820 con huecos y lo que lo comprueba (tests/run_xmshueco_tests.sh)
 $(B)/E820SIM.SYS: tests/progs/e820sim.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -416,6 +420,12 @@ $(B)/KEYB.COM: utils/keyb.asm | $(B)
 $(B)/SYS.COM: utils/sys.asm $(B)/boot.bin $(B)/boot16.bin $(B)/boot32.bin | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/HSPRATON.COM: drivers/hspraton.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# NDIS 2 (docs/RED.md): el gestor de protocolos PROTMAN$ y el protocolo que
+# da la interfaz de packet driver por el driver NDIS 2 («MAC») de la tarjeta
+$(B)/HSPPMAN.SYS: drivers/hsppman.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/HSPNDIS.COM: drivers/hspndis.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 # Red (docs/RED.md): HSPRED (packet driver residente) y las órdenes CONFRED
 # (IPCONFIG), PING y DESCARGAR (en el disco DESCARGA.COM), con la pila TCP/IP
@@ -984,7 +994,7 @@ FILES = $(B)/KERNEL.SYS $(B)/COMMAND.COM $(B)/FDISK.COM $(B)/FORMAT.COM \
         $(B)/HSPRAM.SYS $(B)/HSPTEST.SYS $(B)/HSPXMS.SYS $(B)/HSPEMM.SYS \
         $(B)/XMSTEST.COM $(B)/MCBWALK.COM $(B)/LOLTEST.COM \
         $(B)/HSPSND.COM $(B)/HSPDPMI.COM $(B)/PLAYWAV.COM $(B)/SONIDO.COM $(B)/AUDICION.COM $(B)/SYS.COM $(B)/HSPUSB.SYS $(B)/KEYB.COM $(B)/INSTALAR.COM $(B)/EDIT.COM $(B)/GESTOR.COM \
-        $(B)/SYSINFO.COM $(B)/EQUIPO.COM $(B)/APAGAR.COM $(B)/REINICIAR.COM $(B)/HSPCD.SYS $(B)/HSPRATON.COM $(B)/HSPJOY.COM $(B)/MANDO.COM $(B)/MOUSETST.COM $(B)/WINSIM.COM $(B)/TECLAS.COM $(B)/NOC2.COM $(B)/SHARETST.COM $(B)/FSTEST.COM \
+        $(B)/SYSINFO.COM $(B)/EQUIPO.COM $(B)/APAGAR.COM $(B)/REINICIAR.COM $(B)/HSPCD.SYS $(B)/HSPRATON.COM $(B)/HSPPMAN.SYS $(B)/HSPNDIS.COM $(B)/HSPJOY.COM $(B)/MANDO.COM $(B)/MOUSETST.COM $(B)/WINSIM.COM $(B)/TECLAS.COM $(B)/NOC2.COM $(B)/SHARETST.COM $(B)/FSTEST.COM \
         $(B)/MOVER.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/BUSCAR.COM $(B)/ORDENAR.COM $(B)/PAGINAR.COM $(B)/ELEGIR.COM $(B)/WINCONF.COM $(B)/EXPANDIR.COM $(B)/ETIQUETA.COM $(B)/XCOPIAR.COM $(B)/REVISAR.COM $(B)/VELOCIDAD.COM $(B)/LOADFIX.COM $(B)/PROTECTOR.COM $(B)/TECLA.COM $(B)/UNIDADES.COM \
         $(B)/VENTANAS.COM $(HVPS) $(HVPSIS) $(HVPA) $(NESROMS) $(SMSROMS) $(SONS) $(RED)
 
@@ -1050,6 +1060,8 @@ $(IMG): $(B)/boot.bin $(FILES) sistema/ALIAS.INI sistema/AYUDA.HLP sistema/MANDO
 	mcopy -i $@ $(B)/HSPUSB.SYS ::HISPADOS/HSPUSB.SYS
 	mcopy -i $@ $(B)/HSPCD.SYS ::HISPADOS/HSPCD.SYS
 	mcopy -i $@ $(B)/HSPRATON.COM ::HISPADOS/HSPRATON.COM
+	mcopy -i $@ $(B)/HSPPMAN.SYS ::HISPADOS/HSPPMAN.SYS
+	mcopy -i $@ $(B)/HSPNDIS.COM ::HISPADOS/HSPNDIS.COM
 	# mandos de juego: el residente, la utilidad y su configuración de ejemplo
 	mcopy -i $@ $(B)/HSPJOY.COM ::HISPADOS/HSPJOY.COM
 	mcopy -i $@ $(B)/MANDO.COM ::HISPADOS/MANDO.COM
@@ -1244,7 +1256,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(B)/VDSTEST.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(B)/VDSTEST.COM $(B)/PMPRUEBA.COM $(B)/PKTARP.COM $(B)/HSPPMAN.SYS $(B)/HSPNDIS.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)

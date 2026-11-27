@@ -1408,3 +1408,38 @@ tardan más de un tic entre una conexión y la siguiente.
 - ~~HTTPS (TLS)~~: hecho para los programas Hispa32 (18/11/2026,
   `HSPTLS.DLL`: «La red de los programas Hispa32», arriba). Los programas de
   16 bits (`DESCARGAR`, `ACTUALIZAR`) siguen sin cifrar.
+
+## Con el driver NDIS 2 de su tarjeta (un archivo .DOS)
+
+Muchas tarjetas de red de los años 90 traen un driver «NDIS 2» (un archivo `.DOS`, por ejemplo `NE2000.DOS` o `ELNK3.DOS`) en lugar de un *packet driver*. Hispa-DOS lo puede usar con dos piezas suyas:
+
+- **HSPPMAN.SYS**, el gestor de protocolos (el «PROTMAN$»). Va en el CONFIG.SYS, antes del driver de la tarjeta.
+- **HSPNDIS.COM**, que une el driver de la tarjeta con la red de Hispa-DOS (da la interfaz de *packet driver* en INT 60h). Va en el AUTOEXEC.BAT, antes de CONFRED.
+
+El driver de la tarjeta lo pone usted: viene con la tarjeta o con su sistema, y Hispa-DOS no lo reparte.
+
+CONFIG.SYS:
+
+    DEVICE=C:\HISPADOS\HSPPMAN.SYS /I:C:\RED
+    DEVICE=C:\RED\NE2000.DOS
+
+C:\RED\PROTOCOL.INI (los datos de la tarjeta, como diga su manual):
+
+    [PROTMAN]
+    DRIVERNAME = PROTMAN$
+
+    [NE2000_NIF]
+    DRIVERNAME = MS2000$
+    IOADDRESS = 0x300
+    INTERRUPT = 10
+
+    [HSPNDIS]
+    DRIVERNAME = HSPNDIS$
+    BINDINGS = NE2000_NIF
+
+AUTOEXEC.BAT:
+
+    C:\HISPADOS\HSPNDIS
+    CONFRED
+
+`BINDINGS` dice a qué tarjeta se une HSPNDIS: el nombre de la sección de la tarjeta. `HSPNDIS /P` hace una prueba (una petición ARP) y dice qué contesta cada paso. Sin `/I:`, HSPPMAN busca `\LANMAN\PROTOCOL.INI` en la unidad de arranque.

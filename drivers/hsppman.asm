@@ -326,13 +326,9 @@ u_n         dw 0
 estado_u    dw 0
 u_prot      dw 0
 
-; la imagen de PROTOCOL.INI (se llena al cargar)
-            align 4
-imagen:     times IMG_MAX db 0
 
 ; =============================================================================
-;  INIT: leer PROTOCOL.INI y montar la imagen (lo de aquí abajo se pisa con la
-;  imagen; el búfer del archivo va detrás de ella, más allá del corte)
+;  INIT: leer PROTOCOL.INI y montar la imagen (las dos, detrás de este código)
 ; =============================================================================
 init:
         ; la ruta: /I:carpeta o \LANMAN de la unidad de arranque
@@ -759,5 +755,8 @@ m_titulo    db "HSPPMAN 0.1 - gestor de protocolos NDIS 2 de Hispa-DOS", 13, 10,
 m_noini     db "HSPPMAN: no se encuentra PROTOCOL.INI", 13, 10, "$"
 m_malini    db "HSPPMAN: PROTOCOL.INI tiene una línea que no se entiende (o no cabe)", 13, 10, "$"
 
+; la imagen de PROTOCOL.INI, detrás del código de INIT (fuera del archivo; se
+; queda residente hasta su final: el código de INIT que hay delante, también)
             align 16
-ini_buf:                            ; (detrás del archivo: memoria del INIT)
+imagen:
+ini_buf     equ imagen + IMG_MAX    ; PROTOCOL.INI, solo mientras se carga
