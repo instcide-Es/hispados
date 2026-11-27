@@ -24,6 +24,7 @@
         org 0
 
 MAXCD       equ 4
+RAMAX       equ 8                   ; bloques por adelantado, como mucho (/A:)
 
 header:
         dw 0xFFFF, 0xFFFF
@@ -131,14 +132,43 @@ interrupt:
         add dx, ax
         mov es, dx
         and di, 15
+        ; varios bloques enteros de una vez, directamente al destino (como
+        ; MSCDEX): si el sector va al principio de un bloque y quedan 4 o más
         mov eax, [cs:r_lba]
+        test al, 3
+        jnz .uno
+        cmp cx, [cs:directo_min]    ; menos: mejor por la caché (adelantada)
+        jb .uno
+        push cx
+        shr cx, 2
+        cmp cx, 30                  ; 30 × 2048 = 60 KB: sin pasar de 64 KB
+        jbe .n
+        mov cx, 30
+.n:
+        shr eax, 2
+        push bx
+        mov bx, di
+        mov dl, [cs:r_unit]
+        call leer_lector
+        pop bx
+        mov ax, cx                  ; bloques leídos
+        pop cx
+        jc .err
+        shl ax, 2                   ; sectores
+        sub cx, ax
+        movzx eax, ax
+        add [cs:r_lba], eax
+        shl ax, 9                   ; octetos (como mucho 61440)
+        add di, ax
+        jmp .l
+.uno:
         shr eax, 2
         call get_block
         jc .err
-        mov si, [cs:r_lba]
-        and si, 3
-        shl si, 9
-        add si, cdbuf
+        mov ax, [cs:r_lba]
+        and ax, 3
+        shl ax, 9
+        add si, ax
         push ds
         push cs
         pop ds
@@ -189,12 +219,13 @@ media:
         call get_block
         mov al, 0xFF
         jc .r
+        mov bx, si
         movzx di, byte [cs:r_unit]
         imul di, di, 49
         add di, m_fp
         push cs
         pop es
-        mov si, cdbuf + 0x28
+        lea si, [bx+0x28]
         mov cx, 32
         mov al, 1
 .c1:
@@ -207,7 +238,7 @@ media:
         inc si
         inc di
         loop .c1
-        mov si, cdbuf + 0x32D
+        lea si, [bx+0x32D]
         mov cx, 17
 .c2:
         mov ah, [cs:si]
@@ -229,38 +260,68 @@ media:
 m_tick      dw 0, 0, 0, 0
 m_fp        times 4*49 db 0
 
-; EAX = bloque de 2048 de la unidad r_unit -> cdbuf (con caché de uno);
-; CF si falla
+; EAX = bloque de 2048 de la unidad r_unit -> SI = dónde está en cdbuf; CF
+; si falla. Con /A:n lee por adelantado n bloques en una sola READ LONG (el
+; núcleo pide los sectores de uno en uno); si falla (el final del disco),
+; solo el pedido. Por omisión 1: en QEMU, UDVD2 va en PIO y ahí varios
+; sectores por orden van más despacio; con DMA, al revés (medir en físico).
 get_block:
         push ax
         mov al, [cs:r_unit]
         cmp al, [cs:buf_unit]
         pop ax
         jne .leer
-        cmp eax, [cs:buf_lba]
-        je .ya
+        push eax
+        sub eax, [cs:buf_lba]
+        cmp eax, [cs:buf_n]
+        jae .fuera
+        shl ax, 11
+        add ax, cdbuf
+        mov si, ax
+        pop eax
+        clc
+        ret
+.fuera:
+        pop eax
 .leer:
         push es
         push bx
+        push cx
+        push dx
         mov bx, cdbuf
         push cs
         pop es
         mov dl, [cs:r_unit]
+        mov cx, [cs:ra_n]
+        call leer_lector
+        jnc .bien
         mov cx, 1
         call leer_lector
-        pop bx
-        pop es
         jc .mal
+.bien:
+        mov [cs:buf_n], cx
+        mov word [cs:buf_n+2], 0
         mov dl, [cs:r_unit]
         mov [cs:buf_unit], dl
         mov [cs:buf_lba], eax
-.ya:
+        mov si, cdbuf
+        pop dx
+        pop cx
+        pop bx
+        pop es
         clc
         ret
 .mal:
         mov byte [cs:buf_unit], 0xFF
+        pop dx
+        pop cx
+        pop bx
+        pop es
         stc
         ret
+buf_n       dd 0
+ra_n        dw 1
+directo_min dw 0xFFFF              ; sectores desde los que se lee directo
 
 ; EAX = primer bloque, CX = cuántos, DL = subunidad, ES:BX = destino ->
 ; CF si el driver del lector da error. (READ LONG)
@@ -428,7 +489,7 @@ nuestra:
         ret
 sub_actual  db 0
 
-cdbuf       times 2048 db 0
+cdbuf       times RAMAX*2048 db 0  ; se queda residente solo ra_n × 2048
 fin_residente:
 
 ; =============================================================================
@@ -438,6 +499,34 @@ init:
         push ds
         push bx
         lds si, [bx+0x12]           ; la línea del CONFIG.SYS
+        ; /A:n (1 a 8): bloques leídos por adelantado
+.ba:
+        lodsb
+        cmp al, 13
+        jbe .bafin
+        cmp al, '/'
+        jne .ba
+        mov al, [si]
+        and al, 0xDF
+        cmp al, 'A'
+        jne .ba
+        cmp byte [si+1], ':'
+        jne .ba
+        mov al, [si+2]
+        sub al, '0'
+        cmp al, 1
+        jb .ba
+        cmp al, RAMAX
+        ja .ba
+        movzx ax, al
+        mov [cs:ra_n], ax
+        cmp al, 1
+        je .ba
+        shl ax, 2
+        mov [cs:directo_min], ax
+        jmp .ba
+.bafin:
+        lds si, [bx+0x12]
         push cs
         pop es
         mov di, nombre
@@ -531,7 +620,10 @@ init:
         mov [bx+0x0D], al
         mov al, [bx+0x16]           ; la primera unidad que nos da el núcleo
         mov [cs:primera], al
-        mov word [bx+0x0E], fin_residente
+        mov ax, [cs:ra_n]
+        shl ax, 11
+        add ax, cdbuf
+        mov [bx+0x0E], ax           ; lo residente: hasta el búfer que hace falta
         mov [bx+0x10], cs
         mov word [bx+0x12], bpbarr
         mov [bx+0x14], cs
@@ -561,6 +653,6 @@ init:
         retf
 
 nombre      db "        "
-m_ok        db "HSPCDX 0.1 - CD con el driver del lector e interfaz de MSCDEX", 13, 10, "$"
+m_ok        db "HSPCDX 0.2 - CD con el driver del lector e interfaz de MSCDEX", 13, 10, "$"
 m_uso       db "HSPCDX: falta /D:NOMBRE (el del driver del lector)", 13, 10, "$"
 m_noesta    db "HSPCDX: no se encuentra el driver del lector (/D:)", 13, 10, "$"

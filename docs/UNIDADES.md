@@ -229,6 +229,8 @@ CONFIG.SYS (HSPCDX detrás del driver del lector y con el mismo nombre en `/D:`)
     DEVICE=C:\CDROM\GSCDROM.SYS /D:MSCD000
     DEVICE=C:\HISPADOS\HSPCDX.SYS /D:MSCD000
 
+Opción `/A:n` (de 1 a 8, por omisión 1): HSPCDX pide al lector `n` bloques de 2 KB de una vez y guarda los que sobran para las lecturas siguientes. Cada bloque ocupa 2 KB más de memoria. Con un lector que use DMA suele ir más rápido; con uno en modo PIO puede ir más lento. Hay que medirlo en cada equipo (por ejemplo, con `COPY` de un archivo grande del CD a `NUL`).
+
 Sin MSCDEX en el AUTOEXEC.BAT: HSPCDX ya hace lo suyo. La letra la da el núcleo, como a cualquier unidad nueva (ver `LETRAS=` arriba).
 
 Ojo: el driver del lector tiene que ver el lector. UDVD2 (FreeDOS), por

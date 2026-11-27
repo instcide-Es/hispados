@@ -8,6 +8,7 @@
 #   - con UDVD2 + HSPCDX: DIR, TYPE, COPY (idéntico), ejecutar un .COM del CD,
 #     cambiar a la unidad y CD a una carpeta;
 #   - CDXTEST: INT 2Fh 1500h, 150Bh, 150Ch, 150Dh y 1508h (el sector 16).
+#   - con /A:8 (lectura por adelantado): TYPE y COPY idéntico.
 cd "$(dirname "$0")/.."
 B=build; IMG=${1:-$B/hispados.img}
 DL=tests/thirdparty/dl
@@ -42,7 +43,7 @@ arranca sin 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nDEVICE=A:\\UDVD2.SYS /D:CDPRUEBA
 
 arranca con 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nDEVICE=A:\\UDVD2.SYS /D:CDPRUEBA\r\nDEVICE=A:\\HSPCDX.SYS /D:CDPRUEBA\r\nFILES=30\r\nLASTDRIVE=Z\r\n' \
   'DIR C:\#TYPE C:\HOLA.TXT#COPY C:\CARPETA\GRANDE.BIN A:\#C:\PRUEBA#C:#CD CARPETA#DIR#A:#CDXTEST#ECHO fin'
-hay con 'HSPCDX 0.1' && ok "HSPCDX se carga y encuentra el driver del lector" || ko "HSPCDX no se carga"
+hay con 'HSPCDX 0.2' && ok "HSPCDX se carga y encuentra el driver del lector" || ko "HSPCDX no se carga"
 hay con 'El volumen de la unidad C es PRUEBACD' && hay con 'HOLA     TXT            28' && ok "DIR C:\\ (el volumen y los archivos)" || ko "DIR C:\\ mal"
 hay con 'Hola desde el CD de prueba' && ok "TYPE C:\\HOLA.TXT" || ko "TYPE mal"
 mcopy -n -i $T/con.img ::GRANDE.BIN $T/g.bin < /dev/null 2>/dev/null
@@ -54,6 +55,12 @@ hay con '150C 0215' && ok "2F 150Ch: versión 2.21" || ko "2F 150Ch mal"
 hay con '150D C' && ok "2F 150Dh: la lista de letras" || ko "2F 150Dh mal"
 hay con '150B 5AD8 ADAD' && ok "2F 150Bh: C: es un CD (BX = ADADh)" || ko "2F 150Bh mal"
 hay con '1508 0 .... CD001' && ok "2F 1508h: lee el sector 16 (CD001)" || ko "2F 1508h mal"
+
+# /A:8: 8 bloques por adelantado en cada READ LONG (la copia, idéntica)
+arranca a8 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nDEVICE=A:\\UDVD2.SYS /D:CDPRUEBA\r\nDEVICE=A:\\HSPCDX.SYS /D:CDPRUEBA /A:8\r\nFILES=30\r\nLASTDRIVE=Z\r\n' \
+  'TYPE C:\HOLA.TXT#COPY C:\CARPETA\GRANDE.BIN A:\#ECHO fin'
+rm -f $T/g.bin; mcopy -n -i $T/a8.img ::GRANDE.BIN $T/g.bin < /dev/null 2>/dev/null
+hay a8 'Hola desde el CD de prueba' && cmp -s $T/g.bin $T/cd/CARPETA/GRANDE.BIN && ok "/A:8 (8 bloques por adelantado): TYPE y COPY idéntico" || ko "/A:8 mal"
 
 echo "== HSPCDX: $PASS OK, $FAIL FAIL =="
 [ $FAIL -eq 0 ]
