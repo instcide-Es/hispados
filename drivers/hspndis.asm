@@ -16,7 +16,8 @@
 ;  usan CONFRED, PING, DESCARGAR, CONSOLA y ACTUALIZAR, y los programas de
 ;  packet driver de otros). El MAC no se puede soltar: no se descarga.
 ;  /P: prueba: tras unirse, envía una petición ARP a 10.0.2.2 (la puerta de
-;  QEMU) y dice cuántas tramas han llegado.
+;  QEMU) y dice cuántas tramas han llegado; después se queda en INT 60h,
+;  como sin /P.
 ; =============================================================================
         cpu 386
         bits 16
@@ -837,12 +838,8 @@ main:
         mov ax, [rx_arp]
         call hex16
         call crlf
-        ; sin cerrar el MAC no podemos irnos: el filtro a 0 y nos quedamos
-        mov ax, 7
-        xor cx, cx
-        xor edx, edx
-        call mac_request
-        jmp residente2
+        ; y, como sin /P, se queda de packet driver (el MAC ya está unido a
+        ; nosotros: BindAndStart solo se hace una vez)
 residente:
         ; el packet driver en INT 60h (si no hay ya uno)
         mov ax, 0x3560
