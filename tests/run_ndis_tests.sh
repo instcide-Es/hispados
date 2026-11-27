@@ -70,7 +70,7 @@ done
 hay pm 'Dirección: 525400123456' && ok "HSPNDIS lee la dirección de la tarjeta" || ko "HSPNDIS no lee la dirección"
 hay pm 'de ellas ARP: 0001' && ok "HSPNDIS /P: llega la respuesta ARP" || ko "HSPNDIS /P: no llega la respuesta ARP"
 
-arranca pd hsp si '4|HSPNDIS#5|PKTARP'
+arranca pd hsp si '7|HSPNDIS /P#5|PKTARP'
 hay pd 'Packet driver en INT 60h' && ok "HSPNDIS se instala en INT 60h" || ko "HSPNDIS no se instala en INT 60h"
 hay pd 'INFO=OK clase=01 nombre=HSPNDIS' && ok "driver_info: clase 1 (Ethernet) y el nombre" || ko "driver_info mal"
 hay pd 'ACCESO=OK h=0001' && ok "access_type (ARP): manejador 1" || ko "access_type mal"

@@ -12,11 +12,11 @@
 ;      HSPNDIS [/P]
 ;  En PROTOCOL.INI, una sección [HSPNDIS] con BINDINGS = <sección del MAC>.
 ;  /P: prueba: tras unirse, envía una petición ARP a 10.0.2.2 (la puerta de
-;  QEMU) y dice cuántas tramas han llegado (y se queda residente: el MAC
-;  ya no se puede soltar; la versión con INT 60h lo hará bien).
+;  QEMU) y dice cuántas tramas han llegado; después se queda en INT 60h,
+;  como sin /P.
 ;
-;  Esta primera versión: registro, unión y la prueba. La interfaz de packet
-;  driver (INT 60h) para HSPRED y la pila de Hispa, en la siguiente.
+;  Da la interfaz de packet driver (FTP Software) en INT 60h: la pila de
+;  Hispa-DOS (CONFRED, PING, DESCARGAR...) y otros programas van por ella.
 ; =============================================================================
         cpu 386
         bits 16
@@ -837,12 +837,8 @@ main:
         mov ax, [rx_arp]
         call hex16
         call crlf
-        ; sin cerrar el MAC no podemos irnos: el filtro a 0 y nos quedamos
-        mov ax, 7
-        xor cx, cx
-        xor edx, edx
-        call mac_request
-        jmp residente2
+        ; y, como sin /P, se queda de packet driver (el MAC ya está unido a
+        ; nosotros: BindAndStart solo se hace una vez)
 residente:
         ; el packet driver en INT 60h (si no hay ya uno)
         mov ax, 0x3560
