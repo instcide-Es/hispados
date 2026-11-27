@@ -1,0 +1,24 @@
+UDVD2 (versión del 12-12-2022), de Jack R. Ellis; lo mantiene Mercury
+Thirteen. Del paquete «udvd2» de FreeDOS 1.3 (drivers), tal cual:
+https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/repositories/1.3/drivers/udvd2.zip
+SHA-256 del zip: de1890f21bf6622eb566a0b70e9776e9771861e61e55bf959fd5b79dc0850555
+(y SHA256SUMS: la de cada archivo).
+
+Licencia: NO es GPL. APPINFO/UDVD2.LSM dice «Copying-policy: Free w/sources»
+(gratis y con los fuentes, SOURCE/UDVD2/SOURCES.ZIP) y DOC/UDVD2/README.TXT,
+«offered at no cost, "as is", "use at your own risk", and with NO
+warranties». No pone condiciones para repartirlo; FreeDOS lo reparte así.
+Va sin cambiar nada y siempre con este LEEME, el README.TXT y los fuentes.
+
+Qué es: el driver de DOS de lectores de CD/DVD (ATAPI) para «controladoras
+IDE» (PCI clase 01h, subclase 01h: las IDE de siempre y las SATA puestas en
+modo IDE/«compatible» en la BIOS). Con la SATA en modo AHCI (PCI 01h/06h)
+no ve el lector: lo dice su README («UHDD requires "Legacy", "Compatibility",
+or "Native IDE" mode with AHCI controllers») y se ve en SOURCES.ZIP (I_PCIC
+solo prueba la clase 1 subclase 1). Pide 128 KB de XMS (sin UHDD).
+
+Para qué está aquí: para probar HSPCDX.SYS (drivers/hspcdx.asm: el CD con el
+driver del lector) en equipos reales con la memoria USB de prueba
+tools/mkprueba_cd.sh. No va en las imágenes normales de Hispa-DOS.
+Copyright de UDVD2: de sus autores. Este LEEME: Copyright (C) 2026 Carlos
+Sanz y contribuidores. GPL-2.0 o posterior.
