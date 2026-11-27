@@ -230,3 +230,17 @@ CONFIG.SYS (HSPCDX detrás del driver del lector y con el mismo nombre en `/D:`)
     DEVICE=C:\HISPADOS\HSPCDX.SYS /D:MSCD000
 
 Sin MSCDEX en el AUTOEXEC.BAT: HSPCDX ya hace lo suyo. La letra la da el núcleo, como a cualquier unidad nueva (ver `LETRAS=` arriba).
+
+Ojo: el driver del lector tiene que ver el lector. UDVD2 (FreeDOS), por
+ejemplo, solo habla con controladoras IDE (o SATA puestas en modo IDE o
+«compatible» en la BIOS): con la SATA en AHCI no encuentra nada, y entonces
+HSPCDX dice «no se encuentra el driver del lector» y no se carga. HSPCD sí
+lee los lectores SATA en AHCI (salvo con HispaBIOS, donde la AHCI es del
+firmware).
+
+Para comparar HSPCD, UDVD2 + HSPCDX y UDVD2 + SHSUCDX en un equipo real hay
+una memoria USB de prueba: `tools/mkprueba_cd.sh` (tres opciones en el menú
+de arranque y `\CD\PRUEBA`, que lo deja todo en `\CD\CD.LOG`); su prueba en
+QEMU, `tests/run_prueba_cd_tests.sh` (lector en IDE, en AHCI, sin lector y
+por HispaBIOS). UDVD2 y SHSUCDX están en `terceros/` con su licencia (no son
+GPL: gratuitos y con fuentes) y su SHA256SUMS.
