@@ -484,6 +484,9 @@ $(B)/HSPCDX.SYS: drivers/hspcdx.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/CDXTEST.COM: tests/progs/cdxtest.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# para la memoria USB de prueba del CD (tools/mkprueba_cd.sh)
+$(B)/CDPRUEBA.COM: tests/progs/cdprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # Wi-Fi de Hispa-486 (docs/WIFI.md): HSPWIFI.COM (residente, packet driver),
 # su núcleo de 32 bits HSPWIFI.BIN (wifi/: la radio Broadcom con los fuentes
 # de brcmsmac y bcma de Linux, 802.11 y WPA2 propios) y la orden WIFI. El

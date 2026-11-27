@@ -1,0 +1,102 @@
+PRUEBA DEL LECTOR DE DVD EN EL ASUS GL553VD CON HISPA-386 (@FECHA@)
+===================================================================
+
+Para qué es: ver qué manera de leer el CD/DVD va en el ASUS de verdad.
+La memoria arranca Hispa-386 0.9.32 de pruebas (@VERSION@) con un menú de
+tres opciones:
+  1. HSPCD: nuestro driver de CD (lee el lector SATA él solo).
+  2. UDVD2 + HSPCDX: el driver de DOS del lector (UDVD2, de FreeDOS) y
+     HSPCDX, la pieza nueva que lo convierte en una unidad.
+  3. UDVD2 + SHSUCDX: el sustituto de MSCDEX de FreeDOS, para comparar.
+No instala nada ni toca los discos del ASUS.
+
+Lo que se espera (para que no le extrañe):
+  - La 1 debería leer el DVD si arranca por CSM (paso 3).
+  - La 2 y la 3 seguramente digan que no hay lector: UDVD2 solo sabe
+    hablar con lectores IDE, y el ASUS tiene la SATA en modo AHCI.
+    También es un resultado: queda apuntado.
+  - La 3 puede colgarse (SHSUCDX espera la memoria dispuesta como
+    MS-DOS). Si se cuelga, foto y apagar con el botón.
+
+Hace falta: la memoria USB (se borra entera), el PC con Windows, el ASUS
+con su cargador y un CD o DVD de datos cualquiera (el de los drivers del
+ASUS, el de instalación de algún programa, uno de fotos...; uno de música
+no vale).
+
+
+1. GRABAR LA MEMORIA (en el PC con Windows)
+   Descomprima hispados-usb-cd-asus.zip (botón derecho > «Extraer todo»):
+   sale hispados-usb-cd-asus.img. Abra Rufus, elija la memoria en
+   «Dispositivo», pulse SELECCIONAR, elija el .img y pulse EMPEZAR (si
+   pregunta, «Imagen DD»; acepte que borra la memoria). Cuando ponga
+   PREPARADO, cierre Rufus y quite la memoria con «Expulsar».
+
+2. PONER EL DISCO
+   Encienda el ASUS (con Windows, como siempre), abra el lector, ponga el
+   CD o DVD y ciérrelo. Apague el ASUS.
+
+3. ACTIVAR EL CSM EN LA BIOS DEL ASUS (solo la primera vez)
+   a) Con el ASUS apagado, enchufe la memoria. Encienda y pulse F2
+      varias veces: sale la BIOS (Aptio). Si sale en «EZ Mode», pulse F7
+      para el modo avanzado.
+   b) Pestaña «Security» > «Secure Boot» (o «Secure Boot Control»):
+      ponga Disabled.
+   c) Pestaña «Boot»: «Fast Boot» en Disabled y «Launch CSM» (o «CSM
+      Support») en Enabled. (Si «Launch CSM» sale gris, es que falta
+      el paso b.)
+   d) Pulse F10 y diga Yes (guardar y salir).
+   (Windows arranca igual con esto. Si algún día quiere dejarlo como
+   estaba: los mismos sitios, al revés.)
+
+4. ARRANCAR DE LA MEMORIA POR CSM
+   Encienda y pulse Esc varias veces: sale «Please select boot device».
+   La memoria sale dos veces: elija la que NO empieza por «UEFI:» (la
+   otra es para el paso 8). Intro.
+
+5. OPCIÓN 1 DEL MENÚ
+   Sale el menú de Hispa-DOS. Elija la 1, «HSPCD...» (a los 30 s la
+   elige sola). Cuando salga X:\> (o C:\>), escriba
+        \CD\PRUEBA
+   y pulse Intro. Va contando «1 de 8»... y acaba con «Hecho». Uno o
+   dos minutos. Si se queda parado más de 3 minutos: foto de la
+   pantalla y apague manteniendo el botón de encendido.
+   Al acabar, escriba  APAGAR  e Intro.
+
+6. OPCIÓN 2
+   Encienda con Esc como en el paso 4 (la memoria sin «UEFI:»), elija la
+   2, «UDVD2 + HSPCDX», y escriba otra vez  \CD\PRUEBA  e Intro.
+   Al acabar, APAGAR.
+
+7. OPCIÓN 3
+   Lo mismo con la 3, «UDVD2 + SHSUCDX». \CD\PRUEBA e Intro. APAGAR (o,
+   si se cuelga, foto y apagar con el botón).
+   (Todo se va añadiendo al mismo archivo \CD\CD.LOG: no borra lo de
+   antes.)
+
+8. SOLO SI EL PASO 4 NO FUNCIONÓ (no sale la memoria sin «UEFI:», o no
+   llega al menú): haga los pasos 5, 6 y 7 eligiendo en el paso 4 la
+   entrada «UEFI: ...» (arranca con HispaBIOS). Por ese camino lo normal
+   es que ninguna opción vea el lector: interesa que no se cuelgue.
+
+9. (SI LA BIOS LO PERMITE) LA SATA EN MODO IDE O «COMPATIBLE»
+   Entre en la BIOS (F2) > «Advanced» > «SATA Configuration» > «SATA Mode
+   Selection». Si SOLO ofrece AHCI (o AHCI e «Intel RST»), no toque nada:
+   este paso no se hace. Si ofrece IDE o «Compatible»:
+     a) póngalo, F10 y Yes;
+     b) haga otra vez los pasos 4 a 7 (las tres opciones);
+     c) MUY IMPORTANTE: vuelva a la BIOS y déjelo otra vez en AHCI (F10,
+        Yes). Con IDE puesto, Windows NO arranca (pantalla azul) hasta
+        que se vuelve a AHCI.
+
+10. MANDAR EL RESULTADO
+   Lleve la memoria al PC con Windows. Dentro (unidad HISPADOS, carpeta
+   CD) está CD.LOG. Súbalo al FTP, a esta misma carpeta:
+     HispaDOS/Pruebas/Pendientes/ASUS-GL553V/CD-HSPCDX/
+   con las fotos, si algo se colgó (diga en qué opción y en qué paso).
+   Si Windows pregunta si quiere examinar o reparar la memoria, diga que
+   no; si pide formatearla, diga que NO.
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+UDVD2 (Jack R. Ellis) y SHSUCDX (John H. McCoy y Jason Hood) son de
+FreeDOS 1.3, gratuitos y con sus fuentes; van en la carpeta CD\FREEDOS
+de la memoria con su licencia. Nada de Microsoft.
