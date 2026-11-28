@@ -50,7 +50,9 @@ t = t.replace(a, r""":PRUEBACD
 REM ---- Prueba del CD de música (tools/mkprueba_cdmusica.sh) ----
 TECLADO SP
 PATH %ARRANQUE%\HISPADOS;%ARRANQUE%\CDM
-%ARRANQUE%\HISPADOS\HSPSND /VOL:90
+REM (lo que dice HSPSND al cargarse, también en \CDM\HSPSND.TXT para el registro)
+%ARRANQUE%\HISPADOS\HSPSND /VOL:90 > %ARRANQUE%\CDM\HSPSND.TXT
+TYPE %ARRANQUE%\CDM\HSPSND.TXT
 CALL %ARRANQUE%\CDM\PRUEBA.BAT
 GOTO FIN
 

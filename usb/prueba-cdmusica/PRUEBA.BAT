@@ -7,6 +7,9 @@ ECHO ======== Prueba del CD de música: opción %CONFIG% (@VERSION@, @FECHA@) ==
 VER >> %LOG%
 ECHO --- El lector y la controladora (EQUIPO /PCI) --->> %LOG%
 EQUIPO /PCI >> %LOG%
+ECHO --- Lo que dijo HSPSND al cargarse, y HSPSND /INFO --->> %LOG%
+TYPE %ARRANQUE%\CDM\HSPSND.TXT >> %LOG%
+HSPSND /INFO >> %LOG%
 ECHO.
 ECHO   Primero, la prueba del lector: 10 segundos de la primera canción por
 ECHO   cada forma. Después de cada una pregunta si ha sonado: pulse S o N.

@@ -434,7 +434,13 @@ ana_sigue:
         mov byte [peticion+2], 136
         jmp mscdex
 ; el canal Q -> q_pista (binaria), q_lba (absoluto); CF si no
+; Se comprueba: la pista tiene que existir y el sector caer dentro de ella
+; (si no, con lo que lleva de la pista); si nada cuadra, CF (y otra vez,
+; hasta 3, por si el lector aún no tenía el canal Q de la posición)
 ana_donde:
+        mov byte [q_veces], 3
+        mov byte [q_rel], 0
+.otra:
         mov byte [blq], 12
         mov cx, 11
         call ioctl_in
@@ -445,6 +451,10 @@ ana_donde:
         and al, 15
         aad
         mov [q_pista], al
+        cmp al, [primera]
+        jb .mal
+        cmp al, [ultima]
+        ja .mal
         movzx eax, byte [blq+8]
         imul eax, eax, 4500
         movzx ecx, byte [blq+9]
@@ -454,8 +464,38 @@ ana_donde:
         add eax, ecx
         sub eax, 150
         mov [q_lba], eax
+        movzx bx, byte [q_pista]
+        shl bx, 2
+        cmp eax, [inicio+bx]
+        jb .rel
+        cmp eax, [inicio+bx+4]
+        jb .bien
+.rel:
+        ; con lo que lleva de la pista (blq+4: M, S, F)
+        movzx eax, byte [blq+4]
+        imul eax, eax, 4500
+        movzx ecx, byte [blq+5]
+        imul ecx, ecx, 75
+        add eax, ecx
+        movzx ecx, byte [blq+6]
+        add eax, ecx
+        add eax, [inicio+bx]
+        cmp eax, [inicio+bx+4]
+        jae .mal
+        mov [q_lba], eax
+        mov byte [q_rel], 1
+.bien:
         clc
 .r:
+        ret
+.mal:
+        dec byte [q_veces]
+        jz .no
+        mov cx, 2
+        call espera_tics
+        jmp .otra
+.no:
+        stc
         ret
 ; el volumen del lector: AL = 0..100 %
 ana_vol:
@@ -692,6 +732,22 @@ diag:
         pushf
         call ana_para
         call ana_para
+        ; lo que dio el lector (IOCTL 12, tal cual), para ver si cuadra
+        mov si, msg_d_qraw
+        call lputs
+        mov si, blq + 1
+        mov cx, 10
+.qr:
+        lodsb
+        push ax
+        shr al, 4
+        call lhexd
+        pop ax
+        call lhexd
+        mov al, ' '
+        call lputc
+        loop .qr
+        call lcrlf
         popf
         jc .ana_noq
         mov si, msg_d_q
@@ -702,8 +758,17 @@ diag:
         call lputs
         movzx eax, byte [q_pista]
         call lnum
+        cmp byte [q_rel], 0
+        je .qa
+        mov si, msg_d_qrel
+        call lputs
+.qa:
         call lcrlf
+        jmp .ana_q_hecho
 .ana_noq:
+        mov si, msg_d_qmal
+        call lputs
+.ana_q_hecho:
         call pregunta
         mov si, msg_d_sono_si
         jnc .ana_r
@@ -1599,6 +1664,9 @@ en_mmss:
         ret
 ; EAX -> numtxt (ASCIIZ), CX = cifras
 a_texto:
+        push es                     ; (en la pantalla ES es la memoria de vídeo:
+        push ds                     ; numtxt se escribía allí y salía vacío)
+        pop es
         push eax
         push ebx
         push edx
@@ -1630,6 +1698,7 @@ a_texto:
         pop edx
         pop ebx
         pop eax
+        pop es
         ret
 
 ; ============================================================== WAV
@@ -1969,7 +2038,7 @@ msg_p_noext     db "el lector no permite la extracción digital: uso la salida a
 msg_p_noana     db "el lector no tiene salida analógica: uso la extracción digital", 0
 msg_es_datos    db "Esa pista es de datos (no de sonido).", 0
 nom_snd         dw ns0, ns1, ns2, ns3, ns4
-ns0             db "ninguna (HSPSND no está cargado)", 0
+ns0             db "ninguna (HSPSND no está cargado: al cargarse dice por qué; HSPSND /INFO)", 0
 ns1             db "Sound Blaster", 0
 ns2             db "Sound Blaster 16", 0
 ns3             db "AC'97", 0
@@ -1996,6 +2065,9 @@ msg_d_cambio    db "PLAY AUDIO falla. Forma: ", 0
 msg_d_ana_mal   db "PLAY AUDIO: FALLA (el lector no toca por su salida). Estado ", 0
 msg_d_q         db "El lector dice que va por el sector ", 0
 msg_d_q2        db ", pista ", 0
+msg_d_qraw      db "Canal Q (IOCTL 12: control, pista, índice, en la pista M S F, 0, en el disco M S F): ", 0
+msg_d_qrel      db " (por lo que lleva de la pista: lo del disco no cuadraba)", 0
+msg_d_qmal      db "El canal Q no cuadra con la tabla del disco (ni la pista ni el sector): no se usa", 10, 0
 msg_d_dig       db "--- 2. La extracción digital: 10 segundos por la tarjeta (READ CD + HSPSND) ---", 10, 0
 msg_d_dig_lee   db "READ CD (2352 octetos por sector): BIEN, el lector da el sonido en crudo", 10, 0
 msg_d_dig_bien  db "READ CD (2352 octetos por sector): BIEN, mandado a la tarjeta", 10, 0
@@ -2061,6 +2133,8 @@ attr        db 0x07
 vol         db 80
 q_pista     db 0
 q_lba       dd 0
+q_veces     db 0
+q_rel       db 0                    ; 1: q_lba sale de lo que lleva de la pista
 pos         dd 0
 hasta       dd 0
 segundos    dw 0
