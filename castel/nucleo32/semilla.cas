@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, I2c, I2chid, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -800,6 +800,10 @@ módulo Semilla
         ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
         ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
         si buscar(línea_del_cargador(), "sindisco") = nulo entonces Sdacpi.recuerda() fin
+        ; (TÁCTIL) las I2C de modo ACPI (la pantalla táctil de las tabletas Bay
+        ; Trail) que aprendió ACPI.BIN en otro arranque (\I2C.TXT), o «i2c=»
+        I2cacpi.recuerda()
+        I2cacpi.pon_en_lo_instalado()    ; (TÁCTIL) la memoria de prueba del Acer: \PONTACTIL.TXT
         si unidad_en_memoria() entonces
             imprimir1("sin disco: los %u archivos que ha traído el cargador hacen de unidad M: (en memoria, de solo lectura).\n", módulos())
         fin

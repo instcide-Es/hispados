@@ -79,6 +79,13 @@
 # (0.8.12c) Con PRUEBA_WIFI_RECIBE=1 (y INSTALADO_SDHCI), las entradas 1 y 2:
 # el sistema de la memoria sin ACPI viendo el eMMC, con escritura; y
 # \PONWIFI.TXT: WIFI.BIN se copia a lo instalado (C:\HISPA\WIFI.BIN).
+# (TÁCTIL, 0.8.14) Con PRUEBA_TACTIL=1 (y INSTALADO_SDHCI), la de la pantalla
+# táctil del Acer One 10: sus entradas primero (sin ACPI, el escritorio de la
+# memoria viendo el eMMC y pudiendo escribir en él: lee \I2C.TXT y, con
+# X:\PONTACTIL.TXT, copia el núcleo, ACPI.BIN, WIFI.BIN e I2C.TXT nuevos a lo
+# instalado; con ACPI, «fichaequipo»: aprende \I2C.TXT y deja las tablas en
+# X:\EQUIPO, sin MSDM ni SLIC; el intérprete de órdenes; X o Y al revés; y lo
+# instalado con el núcleo de la memoria) y un RED.INI con Registro=SI.
 # Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
 # Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
 # INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
@@ -142,9 +149,11 @@ cp $W/f/* $W/m/
 # (0.8.12b) el firmware de las tarjetas Wi-Fi, a X:\FIRMWARE
 if [ -n "${FIRMWARE_DIR:-}" ]; then mkdir -p $W/m/FIRMWARE; cp "$FIRMWARE_DIR"/* $W/m/FIRMWARE/; fi
 # (RTL8723BS) la memoria de prueba del Wi-Fi por SDIO: RED.LOG y el Wi-Fi primero
-[ -n "${PRUEBA_WIFI_SDIO:-}${PRUEBA_WIFI_RADIO:-}${PRUEBA_WIFI_RECIBE:-}" ] && printf 'Registro=SI\r\nPreferir=WIFI\r\n' > $W/m/RED.INI
+[ -n "${PRUEBA_WIFI_SDIO:-}${PRUEBA_WIFI_RADIO:-}${PRUEBA_WIFI_RECIBE:-}${PRUEBA_TACTIL:-}" ] && printf 'Registro=SI\r\nPreferir=WIFI\r\n' > $W/m/RED.INI
 # (0.8.12c) WIFI.BIN, arrancado de la memoria, se copia a lo instalado
 [ -n "${PRUEBA_WIFI_RECIBE:-}" ] && printf 'WIFI.BIN de esta memoria a C:\\HISPA\\WIFI.BIN (el de antes, a WIFI.ANT)\r\n' > $W/m/PONWIFI.TXT
+# (TÁCTIL) el núcleo, ACPI.BIN, WIFI.BIN e I2C.TXT de la memoria, a lo instalado
+[ -n "${PRUEBA_TACTIL:-}" ] && printf 'ESCRIT8.BIN, ACPI.BIN, WIFI.BIN e I2C.TXT de esta memoria a C:\\HISPA (los de antes, a .ANT)\r\n' > $W/m/PONTACTIL.TXT
 [ -n "${PRUEBA_RED_USB:-}" ] && printf 'Registro=SI\r\n' > $W/m/RED.INI      # (RTL8153)
 [ -n "${TERMO:-}" ] && cp -r $W/termo $W/m/TERMO
 # lo que solo es para instalar (los textos del sistema instalado, lo que va a
@@ -291,6 +300,16 @@ G
     if [ -n "${PRUEBA_WIFI_RECIBE:-}" ] && [ -n "${INSTALADO_SDHCI:-}" ]; then
       menu_efi "1. Wi-Fi NUEVO, SIN ACPI: el escritorio de esta memoria (y lo pone en el eMMC)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
       menu_efi "2. Wi-Fi NUEVO, SIN ACPI: el interprete de ordenes (texto: REDWIFI /REDES)" SEMILLA.BIN "ordenes escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
+    fi
+    # (TÁCTIL, 0.8.14) la pantalla táctil del Acer One 10, primero
+    if [ -n "${PRUEBA_TACTIL:-}" ] && [ -n "${INSTALADO_SDHCI:-}" ]; then
+      menu_efi "1. Pantalla tactil, SIN ACPI: el escritorio de esta memoria (y lo pone en el eMMC)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "2. Pantalla tactil, CON ACPI: aprende I2C.TXT y guarda las tablas en la carpeta EQUIPO (puede congelarse)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
+      menu_efi "3. Pantalla tactil, SIN ACPI: el interprete de ordenes (texto)" SEMILLA.BIN "ordenes escritura unidad=X registro sinacpi sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "4. Pantalla tactil, SIN ACPI, con la X al reves (si el dedo y la flecha van a lados contrarios)" ESCRIT8.BIN "escritorio $N sinacpi tactil=x sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "5. Pantalla tactil, SIN ACPI, con la Y al reves (arriba y abajo cambiados)" ESCRIT8.BIN "escritorio $N sinacpi tactil=y sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "6. Pantalla tactil, SIN ACPI, con X e Y cambiadas (girada 90 grados)" ESCRIT8.BIN "escritorio $N sinacpi tactil=c sdhci=$INSTALADO_SDHCI" "$M2" auto
+      printf 'menuentry "9. Lo INSTALADO en el eMMC con el nucleo NUEVO de esta memoria, SIN ACPI (no cambia el eMMC)" {\n  multiboot2 /ESCRIT8.BIN escritorio escritura unidad=C registro sinacpi sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
     fi
     # (0.8.12b) lo instalado en el eMMC, sin ACPI, desde la memoria
     if [ -n "${INSTALADO_SDHCI:-}" ]; then

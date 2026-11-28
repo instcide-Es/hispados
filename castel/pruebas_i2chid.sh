@@ -196,7 +196,7 @@ S=$X/q6.sal
 mira "como el Monovate («i2csim» y la SSDT «monovate»): las dos controladoras de mentira, ACPI.BIN da los cinco y el SYNA3602 de 2Ch se pone en marcha" \
   "^i2c: controladora 00:15.0 simulada («i2csim»): un touchpad HID en 2Ch" "^ACPI: I2C-HID: 5 dispositivos HID sobre I2C (PNP0C50)" \
   "^i2c-hid:   el descriptor HID (2Ch, registro 0020h): bien: 06CB:7E7E" "^i2c-hid:   en marcha"
-l=$(grep -c "^i2c-hid:   en marcha" $S); n=$(grep -c "^i2c-hid:   RESET: contestado" $S)
+l=$(grep -c "^i2c-hid:   en marcha" $S); n=$(grep -c "i2c-hid:   RESET: contestado" $S)
 if [ "$l" = 1 ] && [ "$n" = 1 ]; then ok "y se arranca UNA sola vez (un RESET, un lector), no una por cada candidato de la I2C0"
 else ko "el touchpad de 2Ch se arranca $l veces ($n RESET)"; fi
 l=$(grep -c "^i2c-hid:   (ya hay un touchpad en marcha en esta controladora: sin las direcciones de reserva)" $S)

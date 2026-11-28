@@ -1,0 +1,176 @@
+; =============================================================================
+;  acel.cas - (TÁCTIL) el acelerómetro de las tabletas (el que dice hacia
+;  dónde está girada la pantalla), por I2C: los que más llevan los Bay Trail,
+;  por su _HID de ACPI (que i2cacpi.cas lee de \I2C.TXT):
+;   - Bosch BMA250E, BMA222E, BMA255... (BMA250E, BMA222E, BOSC0200,
+;     BMA0255, DUAL250E): el chip dice quién es en 00h (F8h a FBh); ±2 g en
+;     0Fh, encendido en 11h; X, Y y Z desde 02h (el octeto alto, el segundo);
+;   - Kionix KXCJ9, KXTJ2... (KIOX000A, KIOX010A, KIOX020A, KXCJ9000,
+;     KXJ2109, SMO8500): quién es en 0Fh; CTRL_REG1 (1Bh) a 80h (en marcha,
+;     8 bits, ±2 g); X, Y y Z desde 06h (el alto, el segundo);
+;   - Memsic MXC4005 y MXC6655: encendido en 0Dh; X, Y y Z desde 03h (el
+;     alto, el primero).
+;  Los números de los registros son los de las hojas de datos de cada chip
+;  (los mismos que usan bmc150-accel, kxcjk-1013 y mxc4005 de Linux).
+;  Con el octeto alto, 1 g son unos 64. Cada medio segundo se lee y, si
+;  cambia hacia dónde está, se dice en el registro; el Administrador de
+;  dispositivos lo enseña (cómo va montado en cada tableta aún no se sabe:
+;  es lo que dice el chip).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Acel
+
+    importar Tareas, Registro, Textos32, Formato, Mem32, I2c
+
+    constante BOSCH = 1
+    constante KIONIX = 2
+    constante MEMSIC = 3
+
+    público variable acel_hay: bool
+    público variable acel_nombre: arreglo [48] de byte
+    público variable acel_detalle: arreglo [80] de byte
+    público variable acel_ax, acel_ay, acel_az: ent32
+    público variable acel_giro: nat32 = 0xFFFFFFFF   ; 0, 90, 180, 270; 360: plana (boca arriba o abajo)
+    público variable acel_lecturas, acel_fallos: nat32
+    variable chip, c, esclavo, alto: nat32      ; alto: dónde va el octeto alto (0 o 1)
+    variable buf: arreglo [8] de byte
+    variable q: arreglo [4] de byte
+    variable dd: arreglo [8] de nat32
+
+    función de_bosch(h: puntero a byte): bool
+        devolver iguales(h, "BMA250E") o iguales(h, "BMA222E") o iguales(h, "BOSC0200") o iguales(h, "BMA0255") o iguales(h, "DUAL250E") o iguales(h, "BMA250") o iguales(h, "BMA222")
+    fin
+
+    función de_kionix(h: puntero a byte): bool
+        devolver iguales(h, "KIOX000A") o iguales(h, "KIOX010A") o iguales(h, "KIOX020A") o iguales(h, "KXCJ9000") o iguales(h, "KXJ2109") o iguales(h, "SMO8500") o iguales(h, "KXCJ1013") o iguales(h, "KXTJ1009")
+    fin
+
+    función de_memsic(h: puntero a byte): bool
+        devolver iguales(h, "MXC4005") o iguales(h, "MXC6655")
+    fin
+
+    público función es_acelerómetro(h: puntero a byte): bool
+        devolver de_bosch(h) o de_kionix(h) o de_memsic(h)
+    fin
+
+    ; un registro: escribir su número y leer n detrás
+    función lee(r: nat32, n: nat32): bool
+        q[0] := byte(r)
+        devolver transfiere(c, esclavo, falso, q, 1, buf, n) = I2C_BIEN
+    fin
+
+    función pon(r: nat32, v: nat32): bool
+        q[0] := byte(r)
+        q[1] := byte(v)
+        devolver transfiere(c, esclavo, falso, q, 2, nulo, 0) = I2C_BIEN
+    fin
+
+    función con_signo(b: byte): ent32
+        si b >= 128 entonces devolver ent32(b) - 256 fin
+        devolver ent32(b)
+    fin
+
+    función absoluto(n: ent32): ent32
+        si n < 0 entonces devolver 0 - n fin
+        devolver n
+    fin
+
+    función qué_giro(g: nat32): puntero a byte
+        según g
+            caso 0: devolver "derecha (0 grados)"
+            caso 90: devolver "girada 90 grados"
+            caso 180: devolver "boca abajo (180 grados)"
+            caso 270: devolver "girada 270 grados"
+            caso 360: devolver "plana"
+        fin
+        devolver "?"
+    fin
+
+    ; la tarea: cada medio segundo
+    función atiende(nada: nat32)
+        variable base, g: nat32
+        base := 2
+        si chip = KIONIX entonces base := 6 fin
+        si chip = MEMSIC entonces base := 3 fin
+        mientras cierto hacer
+            si lee(base, 6) entonces
+                acel_lecturas := acel_lecturas + 1
+                acel_ax := con_signo(buf[alto])
+                acel_ay := con_signo(buf[2 + alto])
+                acel_az := con_signo(buf[4 + alto])
+                si absoluto(acel_ax) < 32 y absoluto(acel_ay) < 32 entonces
+                    g := 360
+                sino si absoluto(acel_ay) >= absoluto(acel_ax) entonces
+                    si acel_ay < 0 entonces g := 0 sino g := 180 fin
+                sino
+                    si acel_ax > 0 entonces g := 90 sino g := 270 fin
+                fin
+                dd[0] := nat32(acel_ax)
+                dd[1] := nat32(acel_ay)
+                dd[2] := nat32(acel_az)
+                dd[3] := nat32(qué_giro(g))
+                formatear(acel_detalle, 80, "X %d, Y %d, Z %d (1 g = 64): %s", dd)
+                si g <> acel_giro entonces
+                    acel_giro := g
+                    apunta("acelerómetro: X %d, Y %d, Z %d (1 g = 64): la pantalla, %s\n", dd)
+                fin
+            sino
+                acel_fallos := acel_fallos + 1
+                si acel_fallos = 1 o acel_fallos = 100 entonces apunta1("acelerómetro: no contesta (%u veces)\n", acel_fallos) fin
+            fin
+            dormir(50)
+        fin
+    fin
+
+    ; el acelerómetro de _HID «hid» en la I2C cc, dirección «esc» (ya a su velocidad)
+    público función acelerómetro(cc: nat32, esc: nat32, hid: puntero a byte, ruta: puntero a byte)
+        variable id: nat32
+        si acel_hay entonces devolver fin
+        c := cc
+        esclavo := esc
+        si de_bosch(hid) entonces
+            chip := BOSCH
+            alto := 1
+            si no lee(0x00, 1) entonces
+                apunta1("acelerómetro: %s no contesta\n", nat32(hid))
+                devolver
+            fin
+            id := buf[0]
+            pon(0x0F, 0x03)                     ; ±2 g
+            pon(0x11, 0x00)                     ; encendido (normal)
+            dd[0] := nat32(hid)
+            dd[1] := id
+            formatear(acel_nombre, 48, "Acelerómetro Bosch (%s, chip %02Xh)", dd)
+        sino si de_kionix(hid) entonces
+            chip := KIONIX
+            alto := 1
+            si no lee(0x0F, 1) entonces
+                apunta1("acelerómetro: %s no contesta\n", nat32(hid))
+                devolver
+            fin
+            id := buf[0]
+            pon(0x1B, 0x00)
+            pon(0x1B, 0x80)                     ; en marcha, 8 bits, ±2 g
+            dd[0] := nat32(hid)
+            dd[1] := id
+            formatear(acel_nombre, 48, "Acelerómetro Kionix (%s, chip %02Xh)", dd)
+        sino
+            chip := MEMSIC
+            alto := 0
+            si no pon(0x0D, 0x00) entonces
+                apunta1("acelerómetro: %s no contesta\n", nat32(hid))
+                devolver
+            fin
+            id := 0
+            dd[0] := nat32(hid)
+            formatear(acel_nombre, 48, "Acelerómetro Memsic (%s)", dd)
+        fin
+        acel_hay := cierto
+        dd[0] := nat32(dirección(acel_nombre))
+        dd[1] := esc
+        dd[2] := nat32(ruta)
+        apunta("acelerómetro: %s en %02Xh (%s), en marcha\n", dd)
+        crear_tarea("acelerómetro", nat32(dirección(atiende)), 0)
+    fin
+
+fin Acel.

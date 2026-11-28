@@ -475,7 +475,9 @@ SISTEMA = [
     # (0.8.13) (HPMINI-RADIO) la radio apagada por la patilla W_DISABLE#: la mira cada segundo y enciende sola; la tecla del Wi-Fi
     # (0.8.13) (ACER-WIFI) la RTL8723BS del Acer One 10 ya oye: la tabla RadioA con sus condiciones, las antenas
     # del EFUSE y la prueba de antenas al encender; WIFI.LOG con la antena y la recepción; \SDIO.TXT también de C:
-    ('wifi', VERSION_0813, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.14) (ACER-TÁCTIL) sin la prueba de las 6 maneras de la antena al encender la RTL8723BS
+    # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
+    ('wifi', VERSION_0814, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),

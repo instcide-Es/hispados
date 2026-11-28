@@ -39,9 +39,9 @@
  * (y, por si acaso, cada 20 ms el registro HISR del chip).
  * (0.8.12c, el Acer One 10 no oía nada) La tabla RadioA, con sus
  * condiciones (antes sus cabeceras apagaban la radio: RF 00h = 0); el
- * número de antenas del EFUSE (0xC3[0]), como Linux; y al encender se
- * escucha con 6 maneras de poner la antena y se queda la que más oye
- * (prueba_antenas). WIFI.LOG dice los registros de la antena y de la
+ * número de antenas del EFUSE (0xC3[0]), como Linux; la antena, la de
+ * Linux (pon_variante(0): las otras maneras se pueden poner a mano, pero ya
+ * no se prueban al encender: no oían nada y retrasaban 6 s). WIFI.LOG dice los registros de la antena y de la
  * recepción al encender, tras cada búsqueda y en el resumen.
  *
  * Lo que NO se hace (Linux sí): la calibración IQ (PHY_IQCalibrate_8723B),
@@ -1452,47 +1452,6 @@ static void sondear(void)
 	lee_rx();
 }
 
-/* Al encender: se escucha con cada manera de poner la antena (canales 1, 6
- * y 11, 300 ms en cada uno) y se queda la que más oye. Lo dice WIFI.LOG */
-static void prueba_antenas(void)
-{
-	static const o8 canales[3] = { 1, 6, 11 };
-	d32 antes[8], despues[8], t0, mejor_n = 0, mejor_phy = 0;
-	int v, k, mejor = 0;
-
-	for (v = 0; v < N_VARIANTES; v++) {
-		d32 rx0 = rx_bien, por[3], phy;
-		pon_variante(v);
-		cuenta_phy(antes);
-		for (k = 0; k < 3; k++) {
-			d32 r = rx_bien;
-			canal(canales[k]);
-			t0 = ahora();
-			while (ahora() - t0 < 300) {
-				lee_rx();
-				espera_ms(2);
-			}
-			por[k] = rx_bien - r;
-		}
-		cuenta_phy(despues);
-		for (k = 0; k < 8; k++)
-			despues[k] = (despues[k] - antes[k]) & 0xFFFFF;
-		phy = despues[0] + despues[3];
-		hl_log(2, "rtl: prueba de la antena %d, %s: %u tramas (canal 1: %u, 6: %u, 11: %u); el PHY: OFDM %u (bien %u, mal %u), "
-		       "CCK %u (bien %u, mal %u), falsas %u\n", v, nombre_variante[v], rx_bien - rx0, por[0], por[1], por[2],
-		       despues[0], despues[1], despues[2], despues[3], despues[4], despues[5], despues[6]);
-		if (v != 5 && (rx_bien - rx0 > mejor_n || (rx_bien - rx0 == mejor_n && phy > mejor_phy))) {
-			mejor = v;
-			mejor_n = rx_bien - rx0;
-			mejor_phy = phy;
-		}
-	}
-	pon_variante(mejor);
-	rtl_canal = 0;
-	canal(1);
-	hl_log(2, "rtl: la antena: se queda la %d (%s): %u tramas en la prueba\n", mejor, nombre_variante[mejor], mejor_n);
-}
-
 /* --------------------------------------------------------------- mandar */
 /* la velocidad del descriptor (DESC_RATE...) en medios Mbit/s */
 static int vel_hw(int v)
@@ -1766,8 +1725,12 @@ int rtl_enciende(void)
 	t_sondeo = ahora();
 	n_sondeos = n_con_algo = n_avisos = rx_mayor = rx_tramas_leidas = 0;
 	vuelca_regs("al encender");
-	prueba_antenas();
-	vuelca_regs("tras la prueba de antenas");
+	/* (0.8.14, el Acer One 10) la antena: la 0, la de Linux. La prueba de
+	 * las 6 maneras al encender (0.8.12c) no oía nada en ninguna (0 tramas
+	 * en las 6) y luego la búsqueda veía 10 redes con la 0: no servía y
+	 * retrasaba el arranque 6 s. Se ha quitado */
+	pon_variante(0);
+	hl_log(2, "rtl: la antena: la 0 (%s)\n", nombre_variante[0]);
 	hl_log(2, "rtl: en marcha en %u ms: canal 1, 20 MHz; colas libres %u/%u/%u/%u; RF 18h %05X; errores de E/S %d\n",
 	       ahora() - t0, libres[0], libres[1], libres[2], libres[3], rf18, rtl_fallos_es);
 	return rtl_fallos_es > 50 ? -6 : 0;

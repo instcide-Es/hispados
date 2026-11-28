@@ -1191,7 +1191,12 @@ int servicio_principal(void)
 			}
 			reg("ACPI: SMBIOS en %08Xh\n", mq_smbios());	/* (UEFI) */
 			reg("ACPI: el núcleo ha puesto a la vista %u KB de memoria física\n", mq_puestos >> 10);
-			/* (I2CHID) los touchpads HID sobre I2C, para el núcleo (llamada 159) */
+			/* (TÁCTIL) las regiones GenericSerialBus por las I2C de modo ACPI
+			 * (la batería del Acer One 10) */
+			if (!tiene(args, "sini2c") && !tiene(args, "singsb"))
+				lpss_gsb();
+			/* (I2CHID) los touchpads HID sobre I2C, para el núcleo (llamada 159);
+			 * (TÁCTIL) y lo de las I2C de modo ACPI, a \I2C.TXT */
 			if (!tiene(args, "sini2c")) {
 				static struct pe_i2chid tp[I2CHID_MAX];
 				int k, m = i2chid_busca(tp, I2CHID_MAX);
@@ -1199,6 +1204,7 @@ int servicio_principal(void)
 				for (k = 0; k < m; k++)
 					sc(SC_I2CHID, (u32)&tp[k], 0, 0);
 				sc(SC_I2CHID, 0, 0, 0);
+				lpss_aprende(tp, m);
 			}
 			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
 			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */

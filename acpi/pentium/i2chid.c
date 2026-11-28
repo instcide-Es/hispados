@@ -15,6 +15,11 @@
  *    bus 0 o en el de su _BBN), sus SSCN y FMCN (los contadores del reloj
  *    SCL a 100 y a 400 kHz y la retención de SDA) y su _PS0, que se ejecuta
  *    (y el del dispositivo), como hace Linux al encenderlos.
+ * (TÁCTIL, el Acer One 10) La controladora puede ser una I2C de LPSS en
+ * modo ACPI (Bay Trail: 80860F41, sin _ADR ni PCI): entonces van sus zonas,
+ * su _UID y su reloj (lpss.c); y de la GpioInt, el registro de su patilla
+ * (sdio.c: las de Bay Trail). El _PS0 del dispositivo, solo si su _STA
+ * dice que está (el de las pantallas que no lleva escribe en el PMIC).
  * Lo usan servicio.c (ACPI.BIN) y tests/acpi/anfitrion.c (acpi_sim -i2chid).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "acpi.h"
@@ -57,6 +62,8 @@ static ACPI_STATUS un_recurso(ACPI_RESOURCE *r, void *ctx)
 		   f->gpio_pin == 0xFFFFFFFFu && r->Data.Gpio.PinTableLength) {
 		f->gpio_pin = r->Data.Gpio.PinTable[0];
 		f->gpio_modo = r->Data.Gpio.Triggering | r->Data.Gpio.Polarity << 8;
+		if (r->Data.Gpio.ResourceSource.StringPtr)
+			f->gpio_reg = gpio_registro(r->Data.Gpio.ResourceSource.StringPtr, f->gpio_pin);
 	}
 	return AE_OK;
 }
@@ -224,6 +231,7 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 	ACPI_BUFFER b;
 	char ruta[64];
 	const char *hid = 0, *cid = 0;
+	struct pe_lpss *lp;
 	u32 i;
 
 	(void)nivel; (void)ret;
@@ -282,20 +290,40 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 	 * touchpad cuelga de la suya: \_SB.PC00.I2C0.TPD0), como el ACPI_COMPANION
 	 * de Linux */
 	hc = NULL;
-	if (f->fuente[0] && ACPI_SUCCESS(AcpiGetHandle(NULL, f->fuente, &hc)))
-		pci_de(hc, f, 0);
-	else
+	lp = NULL;
+	if (f->fuente[0] && ACPI_SUCCESS(AcpiGetHandle(NULL, f->fuente, &hc))) {
+		/* (TÁCTIL) una I2C de modo ACPI: ni PCI ni _ADR */
+		if (!(lp = lpss_de(hc)))
+			pci_de(hc, f, 0);
+	} else
 		hc = NULL;
-	if (f->pci == 0xFFFFFFFFu && ACPI_SUCCESS(AcpiGetParent(h, &padre)) && pci_de(padre, f, 1)) {
-		hc = padre;
-		f->origen |= 4;
+	if (!lp && f->pci == 0xFFFFFFFFu && ACPI_SUCCESS(AcpiGetParent(h, &padre))) {
+		if ((lp = lpss_de(padre)) != NULL) {
+			hc = padre;
+			f->origen |= 4;
+		} else if (pci_de(padre, f, 1)) {
+			hc = padre;
+			f->origen |= 4;
+		}
 	}
-	if (hc) {
+	if (lp) {
+		f->base = lp->base;
+		f->base1 = lp->base1;
+		f->irq = lp->irq;
+		f->uid = lp->uid;
+		f->khz = lp->khz;
+		f->sem = lp->sem;
+		memcpy(f->ss, lp->ss, sizeof f->ss);
+		memcpy(f->fm, lp->fm, sizeof f->fm);
+	} else if (hc) {
 		contadores(hc, "SSCN", f->ss);
 		contadores(hc, "FMCN", f->fm);
 		AcpiEvaluateObject(hc, "_PS0", NULL, NULL);
 	}
-	AcpiEvaluateObject(h, "_PS0", NULL, NULL);
+	if ((f->sta & 1) && lp)
+		lpss_ps0(h);
+	else if (f->sta & 1)
+		AcpiEvaluateObject(h, "_PS0", NULL, NULL);
 	reg("ACPI: I2C-HID: %s %s%s%s%s, _STA %Xh: I2cSerialBus %Xh a %u Hz%s por %s%s (",
 	    f->ruta, f->hid, f->cid[0] ? " (_CID " : "", f->cid, f->cid[0] ? ")" : "", f->sta, f->esclavo, f->velocidad,
 	    f->diez ? " (10 bits)" : "", f->fuente[0] ? f->fuente : "?", f->origen & 1 ? ", de su ResourceTemplate (no del _CRS)" : "");
@@ -306,7 +334,10 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 			ruta[0] = 0;
 		reg("%s: la de su padre, %s, ", f->fuente[0] ? "no existe" : "no la dice", ruta);
 	}
-	if (f->origen & 2)
+	if (lp)
+		reg("Intel LPSS en modo ACPI: I2C%u en %08Xh, BAR1 %08Xh, IRQ %u, %u MHz%s)", f->uid, f->base, f->base1, f->irq,
+		    f->khz / 1000, f->sem ? ", la de la PUNIT" : "");
+	else if (f->origen & 2)
 		reg("sin _ADR: %02X.%u por su nombre)", f->pci >> 11 & 0x1F, f->pci >> 8 & 7);
 	else if (f->pci == 0xFFFFFFFFu)
 		reg("no se sabe cuál es)");
@@ -314,6 +345,8 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 		reg("_ADR %08Xh)", f->adr);
 	if (f->gpio_pin != 0xFFFFFFFFu)
 		reg(", GpioInt %u (disparo %u, polaridad %u)", f->gpio_pin, f->gpio_modo & 0xFF, f->gpio_modo >> 8);
+	if (f->gpio_reg)
+		reg(" en %08Xh", f->gpio_reg);
 	if (f->registro != 0xFFFFFFFFu)
 		reg("; _DSM: descriptor HID en %04Xh", f->registro);
 	else

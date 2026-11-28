@@ -281,7 +281,7 @@ int hl_lee_texto(const char *r, char *d, int cabe)
  * la memoria: «\»), se copia a lo instalado (C:\HISPA\WIFI.BIN; el de
  * antes, una vez, a C:\HISPA\WIFI.ANT), para que lo instalado lo use sin
  * reinstalar. Si ya es igual, no se escribe nada */
-#define WIFI_COMPILADO "acer-wifi, " __DATE__ " " __TIME__
+#define WIFI_COMPILADO "pentium-0814, " __DATE__ " " __TIME__
 static u8 copia_a[16384], copia_b[16384];
 
 static int copia_archivo(const char *de, const char *a, int si_igual_no)
