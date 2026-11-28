@@ -12,8 +12,9 @@
 #   catalogo64.py publica PRIVADA        la pública (64 cifras)
 #   catalogo64.py sistema SALIDA.H64 VERSIÓN HISPA64.BIN HISPA64.SIM CARPETA
 #       el sistema: un tar (ustar) con VERSION, HISPA64.BIN, HISPA64.SIM,
-#       prog/ (los archivos de CARPETA: los programas de la unidad; sin
-#       HISPA64.SIM ni .xz) y SUMAS.TXT (la SHA-256 de cada uno)
+#       prog/ (los archivos de CARPETA: los programas de la unidad, sin
+#       HISPA64.SIM; los .xz, tal cual: GRUB los abre al cargarlos) y SUMAS.TXT
+#       (la SHA-256 de cada uno)
 #   catalogo64.py paquete SALIDA.H64P NOMBRE VERSIÓN "DESCRIPCIÓN" ARCHIVO...
 #       un paquete: INFO.TXT, prog/ARCHIVO... y SUMAS.TXT
 #   catalogo64.py catalogo CARPETA [--serie N]
@@ -80,7 +81,7 @@ def sistema(salida, version, nucleo, sim, carpeta):
          ('HISPA64.SIM', open(sim, 'rb').read())]
     for n in sorted(os.listdir(carpeta)):
         r = os.path.join(carpeta, n)
-        if os.path.isfile(r) and n != 'HISPA64.SIM' and not n.endswith('.xz'):
+        if os.path.isfile(r) and n != 'HISPA64.SIM':
             a.append(('prog/' + n, open(r, 'rb').read()))
     tar_de(salida, a)
 

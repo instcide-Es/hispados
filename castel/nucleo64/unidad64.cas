@@ -10,14 +10,19 @@
 ; =============================================================================
 módulo Unidad64
 
-    importar Fisica64
+    importar Fisica64, Es64
 
-    público constante MAX_ARCHIVOS = 128            ; (16 hasta la etapa 6; 64 hasta la 10 e)
-    público constante LARGO_NOMBRE = 32
+    público constante MAX_ARCHIVOS = 256            ; (16 hasta la etapa 6; 64 hasta la 10 e; [adelgaza] 128 hasta las bibliotecas compartidas de Ladybird)
+    público constante LARGO_NOMBRE = 64             ; ([adelgaza] 32 hasta «liblagom-imagedecoderclient.so.0», de 32 letras)
 
     público variable n_archivos: nat32
-    variable ini, largos: arreglo [MAX_ARCHIVOS] de nat64      ; dónde se ve (virtual) y cuánto ocupa
-    variable nombres: arreglo [MAX_ARCHIVOS * LARGO_NOMBRE] de byte
+    ; ([adelgaza] en marcos de la memoria física, al añadir el primero, no en
+    ; los datos del núcleo: dónde se ve cada uno (virtual) y cuánto ocupa, en
+    ; uno, y sus nombres, en 4 —64 por marco—; el montón aún no puede ser: la
+    ; prueba del montón, después, lo quiere vacío)
+    constante POR_MARCO = 64
+    variable tabla: nat64                       ; ini en +0, largos en +2048
+    variable marcos_n: arreglo [4] de nat64
 
     función l8(d: nat64): byte
         variable p: puntero a byte
@@ -37,8 +42,18 @@ módulo Unidad64
         variable c: byte
         si n_archivos >= MAX_ARCHIVOS o f_fin < f_ini entonces devolver fin
         n := n_archivos
-        ini[n] := virt(f_ini)
-        largos[n] := f_fin - f_ini
+        si tabla = 0 entonces
+            tabla := pide()
+            si tabla = 0 entonces devolver fin
+            tabla := virt(tabla)
+        fin
+        si marcos_n[n div POR_MARCO] = 0 entonces
+            marcos_n[n div POR_MARCO] := pide()
+            si marcos_n[n div POR_MARCO] = 0 entonces devolver fin
+            marcos_n[n div POR_MARCO] := virt(marcos_n[n div POR_MARCO])
+        fin
+        pon_m64(tabla + nat64(n) * 8, virt(f_ini))
+        pon_m64(tabla + 2048 + nat64(n) * 8, f_fin - f_ini)
         ; el último trozo de la primera palabra de la línea (sin la ruta)
         j := 0
         k := 0
@@ -49,12 +64,12 @@ módulo Unidad64
                 i := i + 1
             fin
             mientras j < i y k < LARGO_NOMBRE - 1 hacer
-                nombres[n * LARGO_NOMBRE + k] := l8(lín + j)
+                pon_m8(nat64(nombre_de(n)) + nat64(k), l8(lín + j))
                 j := j + 1
                 k := k + 1
             fin
         fin
-        nombres[n * LARGO_NOMBRE + k] := 0
+        pon_m8(nat64(nombre_de(n)) + nat64(k), 0)
         n_archivos := n_archivos + 1
     fin
 
@@ -66,7 +81,7 @@ módulo Unidad64
         mientras i < n_archivos hacer
             j := 0
             mientras j < LARGO_NOMBRE hacer
-                c := nombres[i * LARGO_NOMBRE + j]
+                c := l8(nat64(nombre_de(i)) + nat64(j))
                 si mayúscula(c) <> mayúscula(nombre[j]) entonces romper fin
                 si c = 0 entonces devolver ent32(i) fin
                 j := j + 1
@@ -77,15 +92,15 @@ módulo Unidad64
     fin
 
     público función nombre_de(i: nat32): puntero a byte
-        devolver dirección(nombres[i * LARGO_NOMBRE])
+        devolver puntero(marcos_n[i div POR_MARCO] + nat64(i mod POR_MARCO) * LARGO_NOMBRE)
     fin
 
     público función dónde(i: nat32): nat64
-        devolver ini[i]
+        devolver m64(tabla + nat64(i) * 8)
     fin
 
     público función cuánto(i: nat32): nat64
-        devolver largos[i]
+        devolver m64(tabla + 2048 + nat64(i) * 8)
     fin
 
 fin Unidad64.

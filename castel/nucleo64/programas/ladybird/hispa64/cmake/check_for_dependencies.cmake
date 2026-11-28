@@ -37,9 +37,12 @@ macro(pkg_check_modules prefijo)
 endmacro()
 
 # una biblioteca nuestra como objeto importado: NOMBRE ARCHIVO.a CABECERAS...
+# ([adelgaza] con las bibliotecas compartidas, BUILD_SHARED_LIBS de
+# cadena.cmake, solo sus cabeceras: todas van en libh64terceros.so, que va con
+# cada programa y cada biblioteca, CMAKE_CXX_STANDARD_LIBRARIES)
 function(h64_biblio nombre archivo)
     if (NOT TARGET ${nombre})
-        if (archivo)
+        if (archivo AND NOT BUILD_SHARED_LIBS)
             add_library(${nombre} STATIC IMPORTED GLOBAL)
             set_target_properties(${nombre} PROPERTIES IMPORTED_LOCATION "${archivo}")
         else()
@@ -147,5 +150,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # Skia: build/skia-obj/libskia.a (hazskia.sh: por el procesador, sin GPU)
 h64_biblio(PkgConfig::skia "${B}/skia-obj/libskia.a" "${T}/skia" "${T}/skia/include")
 set_property(TARGET PkgConfig::skia APPEND PROPERTY INTERFACE_LINK_LIBRARIES freetype JPEG::JPEG WebP::webp ZLIB::ZLIB)
+# ([adelgaza] la Skia de libh64terceros.so, con SKIA_DLL, como la de vcpkg con
+# is_component_build)
+if (BUILD_SHARED_LIBS)
+    set_property(TARGET PkgConfig::skia APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS SKIA_DLL)
+endif()
 set(SKIA_TARGET PkgConfig::skia)
 add_library(skia ALIAS PkgConfig::skia)

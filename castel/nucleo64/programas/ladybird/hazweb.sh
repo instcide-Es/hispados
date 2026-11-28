@@ -19,6 +19,13 @@
 #  - hispa64/pila.c (la pila del hilo principal con musl), sinopenssl.c,
 #    sindbus.c y singl.c (lo de OpenSSL, D-Bus y EGL/GLES que se nombra), en
 #    libh64capa.a, que va en cada programa.
+# [adelgaza] Ya no estáticos (538 MB en el CD: cada uno de los seis procesos
+# con su copia de LibWeb, LibJS, Skia, ICU...): las bibliotecas de Ladybird,
+# compartidas (liblagom-*.so.0, BUILD_SHARED_LIBS de cadena.cmake), y las de
+# terceros (las de build/*-obj, compiladas con -fPIC) con lo de libh64capa, en
+# una, libh64terceros.so; los programas, PIE dinámicos con ld-musl
+# (/lib/ld-musl-x86_64.so.1). En SALIDA van los programas y las bibliotecas
+# que piden (DT_NEEDED, con el nombre de su SONAME), sin los símbolos.
 # Y tres programas de prueba para Hispa-64:
 #  - [etapa 10 i] MCRIPTO (mcripto.c): las funciones de OpenSSL de la WebCrypto
 #    (hispa64/webcripto), con los vectores de las normas;
@@ -100,13 +107,14 @@ haz_mweb() {
 haz_cripto() {
   local C2=$O/cripto f
   mkdir -p "$C2"
-  local OPC="-O2 -fno-stack-protector -I$T/bearssl/inc -I$T/bearssl/src -I$T/monocypher -I$AQUI/hispa64"
+  local OPC="-O2 -fPIC -fno-stack-protector -I$T/bearssl/inc -I$T/bearssl/src -I$T/monocypher -I$AQUI/hispa64"
   # shellcheck disable=SC2086
   for f in "$AQUI"/hispa64/sinopenssl.c "$AQUI"/hispa64/webcripto/*.c "$T"/monocypher/monocypher.c "$T"/monocypher/monocypher-ed25519.c "$T"/bearssl/src64w/*.c; do
     "$CC" $OPC -c "$f" -o "$C2/$(basename "$f" .c).o"
   done
   for f in "$B"/bearssl64-obj/*.o; do
-    [ -f "$C2/$(basename "$f")" ] || cp "$f" "$C2/"
+    # ([adelgaza] y si el de BearSSL es más nuevo: con -fPIC)
+    if [ ! -f "$C2/$(basename "$f")" ] || [ "$f" -nt "$C2/$(basename "$f")" ]; then cp "$f" "$C2/"; fi
   done
 }
 # MCRIPTO (mcripto.c): las pruebas de la WebCrypto, con lo mismo que va en libh64capa
@@ -118,6 +126,8 @@ if [ -z "$CARGO" ] || [ -z "$CMAKE" ] || [ -z "$NINJA" ] || [ ! -x "$CC" ]; then
   # sin Rust o sin cmake: lo ya hecho
   if [ -f "$O/sal/Hub" ] && [ -x "$CC" ]; then
     for p in $PROGS; do [ -f "$O/sal/$p" ] && cp "$O/sal/$p" "$S/"; done
+    # ([adelgaza] y sus bibliotecas compartidas)
+    for l in "$O"/sal/lib*.so*; do [ -f "$l" ] && cp "$l" "$S/"; done
     [ -f "$S/Navegador" ] && mv "$S/Navegador" "$S/NAVEGADOR"
     haz_cripto
     haz_mcripto
@@ -154,18 +164,40 @@ if [ ! -f "$O/libicusin.a" ] || [ "$B/icu-obj/libicu.a" -nt "$O/libicusin.a" ]; 
   rm -f "$O/libicusin.a"; "$X-ar" rcs "$O/libicusin.a" $(ls "$B"/icu-obj/*.o | grep -v '/stubdata_')
 fi
 # lo nuestro de cada programa
-"$CC" -O2 -c "$AQUI/hispa64/pila.c" -o "$O/pila.o"
-"$CC" -O2 -I"$AQUI/hispa64/incluir" -c "$AQUI/hispa64/sindbus.c" -o "$O/sindbus.o"
-"$CC" -O2 -DEGL_NO_X11 -I"$T/angle-cabeceras" -c "$AQUI/hispa64/singl.c" -o "$O/singl.o"
+"$CC" -O2 -fPIC -c "$AQUI/hispa64/pila.c" -o "$O/pila.o"
+"$CC" -O2 -fPIC -I"$AQUI/hispa64/incluir" -c "$AQUI/hispa64/sindbus.c" -o "$O/sindbus.o"
+"$CC" -O2 -fPIC -DEGL_NO_X11 -I"$T/angle-cabeceras" -c "$AQUI/hispa64/singl.c" -o "$O/singl.o"
 haz_cripto
-# ([etapa 10 i] libh64capa.a solo se cambia si cambia lo de dentro; si cambia, los
-# programas se enlazan otra vez: ninja no la sigue, va en CMAKE_C_STANDARD_LIBRARIES)
+# ([etapa 10 i] libh64capa.a solo se cambia si cambia lo de dentro)
 rm -f "$O/libh64capa.nueva.a"; "$X-ar" rcsD "$O/libh64capa.nueva.a" "$O/pila.o" "$O/sindbus.o" "$O/singl.o" "$O"/cripto/*.o
 if cmp -s "$O/libh64capa.nueva.a" "$O/libh64capa.a"; then rm -f "$O/libh64capa.nueva.a"
-else
-  mv "$O/libh64capa.nueva.a" "$O/libh64capa.a"
-  rm -f "$O"/cmake/bin/Hub "$O"/cmake/bin/WebContent "$O"/cmake/bin/RequestServer "$O"/cmake/bin/ImageDecoder "$O"/cmake/bin/Compositor \
-    "$O"/cmake/bin/SystemProbe "$O"/cmake/bin/test-js-runtime "$O"/cmake/bin/js "$O"/cmake/bin/Navegador
+else mv "$O/libh64capa.nueva.a" "$O/libh64capa.a"
+fi
+# [adelgaza] libh64terceros.so: las bibliotecas de terceros enteras
+# (--whole-archive: lo que pida cualquiera de Ladybird) y libh64capa, en una
+# biblioteca compartida (una sola tabla de símbolos que mirar, un solo mmap);
+# ICU con sus datos dentro (27 MB, prestados de la unidad, sin copiar). Se
+# rehace si cambia alguna de dentro; los programas no hace falta enlazarlos
+# otra vez (ld-musl la busca al arrancar). -Bsymbolic: lo de dentro se llama
+# sin pasar por la PLT ni buscar el símbolo (menos relocalizaciones al
+# arrancar); los datos, no (-Bsymbolic-functions: las copias de los PIE).
+TER_LIBS="$B/skia-obj/libskia.a $B/harfbuzz-obj/libharfbuzz.a $B/freetype-obj/libfreetype.a $O/libicusin.a $O/libicudatos.a
+  $B/libjpeg-obj/libjpeg.a $B/libpng-obj/libpng.a $B/libwebp-obj/libwebp.a $B/avif-obj/libavif.a $B/dav1d-obj/libdav1d.a
+  $B/woff2-obj/libwoff2.a $B/brotlidec-obj/libbrotlidec.a $B/curl-obj/libcurl.a $B/bearssl64-obj/libbearssl.a $B/psl-obj/libpsl.a
+  $B/zstd-obj/libzstd.a $B/zlib-obj/libz.a $B/sqlite-obj/libsqlite.a $B/simdjson-obj/libsimdjson.a $B/simdutf-obj/libsimdutf.a
+  $B/zmij-obj/libzmij.a $B/mimalloc-obj/libmimalloc.a $O/libh64capa.a"
+TER=$O/libh64terceros.so
+haz_ter=0
+[ -f "$TER" ] || haz_ter=1
+[ "$AQUI/hazweb.sh" -nt "$TER" ] && haz_ter=1
+# shellcheck disable=SC2086
+for l in $TER_LIBS; do [ "$l" -nt "$TER" ] && haz_ter=1; done
+if [ $haz_ter = 1 ]; then
+  # shellcheck disable=SC2086
+  "$X-g++" -shared -o "$TER.nueva" -Wl,-soname,libh64terceros.so -Wl,--hash-style=gnu -Wl,-O1 -Wl,-Bsymbolic-functions -Wl,-z,pack-relative-relocs \
+    -Wl,-z,defs -Wl,--allow-multiple-definition -Wl,--wrap=pthread_getattr_np \
+    -Wl,--whole-archive $TER_LIBS -Wl,--no-whole-archive -pthread -lm
+  mv "$TER.nueva" "$TER"
 fi
 # ---- 2. las crates de crates.io, de terceros/rust-crates, sin red (como
 # hazlb.sh: crates.py las comprueba con el Cargo.lock y las abre en V; cargo
@@ -199,6 +231,29 @@ nice "$NINJA" -C "$C" -j "$HILOS" $(for p in $PROGS; do echo "bin/$p"; done) > "
 for p in $PROGS; do
   "$X-strip" --strip-unneeded -o "$O/sal/$p" "$C/bin/$p"
   cp "$O/sal/$p" "$S/"
+done
+# [adelgaza] las bibliotecas que piden (DT_NEEDED, y las que piden esas), con el
+# nombre de su SONAME (liblagom-web.so.0), sin símbolos: de cmake/lib, o
+# libh64terceros.so; libc.so es ld-musl, y libstdc++.so.6 y libgcc_s.so.1 ya
+# van en la unidad (hazcxx.sh)
+necesita() { "$X-readelf" -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
+pend=$(for p in $PROGS; do necesita "$O/sal/$p"; done | sort -u)
+vistas=" "
+while [ -n "$pend" ]; do
+  sig=""
+  for l in $pend; do
+    case "$vistas" in *" $l "*) continue ;; esac
+    vistas="$vistas$l "
+    case $l in libc.so|libstdc++.so.6|libgcc_s.so.1|libm.so|libpthread.so*) continue ;; esac
+    if [ "$l" = libh64terceros.so ]; then f=$TER
+    elif [ -e "$C/lib/$l" ]; then f=$(readlink -f "$C/lib/$l")
+    else echo "hazweb.sh: no encuentro $l" >&2; exit 2
+    fi
+    "$X-strip" --strip-unneeded -o "$O/sal/$l" "$f"
+    cp "$O/sal/$l" "$S/"
+    sig="$sig $(necesita "$O/sal/$l")"
+  done
+  pend=$(echo "$sig" | tr ' ' '\n' | sort -u | grep -v '^$' || true)
 done
 # ([etapa 10 h] la interfaz, NAVEGADOR: con mayúsculas, como los demás programas de Hispa-64)
 [ -f "$S/Navegador" ] && mv "$S/Navegador" "$S/NAVEGADOR"

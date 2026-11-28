@@ -638,7 +638,16 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 				nombres[j] = nombres[k];
 				nombres[k] = x;
 			}
-		l += (size_t)snprintf(b + l, cabe - l, "module2 %s/%s %s\n", prefijo, nombres[k], nombres[k]);
+		{
+			/* (los .xz, con su nombre sin .xz: GRUB los abre al cargarlos) */
+			char m[300];
+			size_t ln = strlen(nombres[k]);
+
+			snprintf(m, sizeof m, "%s", nombres[k]);
+			if (ln > 3 && !strcmp(nombres[k] + ln - 3, ".xz"))
+				m[ln - 3] = 0;
+			l += (size_t)snprintf(b + l, cabe - l, "module2 %s/%s %s\n", prefijo, nombres[k], m);
+		}
 		free(nombres[k]);
 	}
 	return n;

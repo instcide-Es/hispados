@@ -31,10 +31,11 @@
 ;     tiene abierta; las páginas, cuando ya nadie las tiene puestas).
 ;   - /dev/null y /dev/zero.
 ;   - [etapa 11] /dev/dsp: el sonido (Hda64), como OSS: write de muestras de
-;     16 bits (a 48 o 44,1 kHz, mono o estéreo), SNDCTL_DSP_SETFMT, SPEED,
-;     CHANNELS, STEREO, SYNC, RESET, GETOSPACE, GETODELAY, GETBLKSIZE,
-;     GETFMTS y SETFRAGMENT (aceptada); uno a la vez (EBUSY); al cerrar, lo
-;     escrito acaba de sonar.
+;     16 bits (de 8000 a 96000 Hz, mono o estéreo), SNDCTL_DSP_SETFMT, SPEED,
+;     CHANNELS, STEREO, SYNC, RESET, GETOSPACE, GETODELAY, GETOPTR,
+;     GETBLKSIZE, GETFMTS, SETPLAYVOL, GETPLAYVOL y SETFRAGMENT (aceptada);
+;     [adelgaza] varios a la vez (hasta 8: la mezcla de Hda64, cada uno con su
+;     formato y su volumen); al cerrar, lo escrito acaba de sonar.
 ;   - [etapa 11 a] /dev/energia: la batería, el cable, la tapa y el brillo
 ;     (Acpica64), para el escritorio. Cada read da una línea (y luego, fin
 ;     del archivo, hasta que se abra otra vez o se vuelva al principio con
@@ -278,8 +279,8 @@ módulo Disp64
             cierra_shm(puntero(d))
         sino si clase = F_DSP y d <> 0 entonces
             si suma_atómica(puntero(d), nob nat64(0)) = 1 entonces
+                hda_cierra(m64(d + 8))
                 libera(puntero(d))
-                hda_cierra()
             fin
         sino si clase = F_ENERGIA y d <> 0 entonces
             si suma_atómica(puntero(d), nob nat64(1)) yb (nob nat64(1)) = 2 entonces libera(puntero(d)) fin
@@ -336,7 +337,7 @@ módulo Disp64
 
     público función escribe_disp(p: puntero a Proceso, clase: nat32, d: nat64, v: nat64, n: nat64): ent64
         si clase = F_NULO o clase = F_CERO entonces devolver ent64(n) fin
-        si clase = F_DSP entonces devolver escribe_dsp(p, v, n, falso) fin
+        si clase = F_DSP entonces devolver escribe_dsp(p, m64(d + 8), v, n, falso) fin
         si clase = F_ENERGIA entonces devolver orden_energía(p, v, n) fin
         devolver EINVAL
     fin
@@ -470,31 +471,35 @@ módulo Disp64
 
     ; ---- [etapa 11] /dev/dsp ----
     constante EINTR = -4
+    ; ([adelgaza] el objeto: 16 octetos, las referencias y el número de la voz
+    ; de la mezcla de Hda64; con las 8 voces abiertas, EBUSY)
     función abre_dsp(ref obj: nat64): ent64
-        variable c: puntero a nat64
+        variable c, n: nat64
         si no hay_hda entonces devolver ENXIO fin
-        c := puntero(nat64(reserva(8)))
-        si c = nulo entonces devolver ENOMEM fin
-        si no hda_abre() entonces
-            libera(puntero(nat64(c)))
-            devolver EBUSY
-        fin
-        valor(c) := 1
-        obj := nat64(c)
+        c := nat64(reserva(16))
+        si c = 0 entonces devolver ENOMEM fin
         ; (como OSS al abrir: 8 bits sin signo a 8 kHz en Linux; aquí, lo de la
         ; tarjeta: 16 bits, 48 kHz, estéreo; el programa lo pide con ioctl)
-        hda_formato(48000, 2)
+        n := hda_abre()
+        si n = 0 entonces
+            libera(puntero(c))
+            devolver EBUSY
+        fin
+        pon_m64(c, 1)
+        pon_m64(c + 8, n)
+        obj := c
         devolver 0
     fin
 
     ; las muestras del programa, al anillo de la tarjeta (esperando, de 5 en
     ; 5 ms, si está lleno; sin esperar, lo que quepa o EAGAIN)
-    función escribe_dsp(p: puntero a Proceso, v: nat64, n: nat64, sin_esperar: bool): ent64
+    función escribe_dsp(p: puntero a Proceso, vz: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
         variable b: arreglo [512] de nat64
-        variable hecho, k, x, w: nat64
+        variable hecho, k, x, w, tb: nat64
         hecho := 0
+        tb := nat64(hda_canales_de(vz)) * 2
         mientras hecho < n hacer
-            x := hda_sitio()
+            x := hda_sitio(vz)
             si x = 0 entonces
                 si sin_esperar entonces romper fin
                 si interrumpido(p) entonces
@@ -507,13 +512,20 @@ módulo Disp64
             k := n - hecho
             si k > 4096 entonces k := 4096 fin
             si k > x entonces k := x fin
+            ; ([adelgaza] por tramas enteras: lo que sobre, la próxima vez)
+            k := k - k mod tb
+            si k = 0 entonces
+                si hecho > 0 o n < tb entonces romper fin
+                duerme_ms(5)
+                seguir
+            fin
             si no copia_de(p, nat64(dirección(b[0])), v + hecho, k) entonces
                 si hecho = 0 entonces devolver EFAULT fin
                 romper
             fin
             w := 0
             mientras w < k hacer
-                x := hda_mete(nat64(dirección(b[0])) + w, k - w)
+                x := hda_mete(vz, nat64(dirección(b[0])) + w, k - w)
                 si x = 0 entonces duerme_ms(5) fin
                 w := w + x
             fin
@@ -524,12 +536,34 @@ módulo Disp64
     fin
 
     ; los ioctl de OSS (los números de Linux)
-    función ioctl_dsp(p: puntero a Proceso, orden: nat64, arg: nat64): ent64
+    función ioctl_dsp(p: puntero a Proceso, vz: nat64, orden: nat64, arg: nat64): ent64
         variable x: nat32
         variable k: arreglo [2] de nat64
-        variable fr, s: nat64
+        variable fr, s, bl, dó: nat64
         si orden = 0x5000 o orden = 0x5001 entonces                     ; SNDCTL_DSP_RESET, SYNC: lo escrito suena
-            hda_espera(3000)
+            hda_espera(vz, 3000)
+            devolver 0
+        fin
+        ; [adelgaza] SNDCTL_DSP_GETOPTR: count_info (bytes, blocks, ptr), lo
+        ; ya tocado por la tarjeta (su LPIB), en octetos del programa
+        si orden = 0x800C5012 entonces
+            s := hda_tocado(vz, 4096, 65536, bl, dó)
+            k[0] := (s yb 0x7FFFFFFF) ob (bl << 32)
+            k[1] := dó
+            si no copia_a(p, arg, nat64(dirección(k[0])), 12) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        ; [adelgaza] SNDCTL_DSP_SETPLAYVOL y GETPLAYVOL: izquierda | derecha << 8 (de 0 a 100)
+        si orden = 0xC0045018 entonces
+            si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
+            hda_volumen(vz, x yb 0xFF, (x >> 8) yb 0xFF)
+            x := hda_volumen_de(vz)
+            si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si orden = 0x80045018 entonces
+            x := hda_volumen_de(vz)
+            si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
             devolver 0
         fin
         si orden = 0x8004500B entonces                                   ; SNDCTL_DSP_GETFMTS: AFMT_S16_LE
@@ -538,7 +572,7 @@ módulo Disp64
             devolver 0
         fin
         si orden = 0x8010500C entonces                                   ; SNDCTL_DSP_GETOSPACE: audio_buf_info
-            s := hda_sitio()
+            s := hda_sitio(vz)
             fr := s div 4096
             k[0] := fr ob (nat64(16) << 32)                              ; fragments, fragstotal
             k[1] := 4096 ob (s << 32)                                    ; fragsize, bytes
@@ -546,8 +580,7 @@ módulo Disp64
             devolver 0
         fin
         si orden = 0x80045017 entonces                                   ; SNDCTL_DSP_GETODELAY
-            s := hda_pendiente()
-            si hda_canales = 1 entonces s := s div 2 fin
+            s := hda_pendiente(vz)
             x := nat32(s)
             si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
             devolver 0
@@ -560,16 +593,16 @@ módulo Disp64
         si orden = 0xC0045002 o orden = 0xC0045005 o orden = 0xC0045006 o orden = 0xC0045003 o orden = 0xC004500A entonces
             si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
             si orden = 0xC0045002 entonces                               ; SNDCTL_DSP_SPEED
-                hda_formato(x, hda_canales)
-                x := hda_hz
+                hda_formato(vz, x, hda_canales_de(vz))
+                x := hda_hz_de(vz)
             sino si orden = 0xC0045005 entonces                          ; SNDCTL_DSP_SETFMT: solo AFMT_S16_LE
                 x := 0x10
             sino si orden = 0xC0045006 entonces                          ; SNDCTL_DSP_CHANNELS
-                hda_formato(hda_hz, x)
-                x := hda_canales
+                hda_formato(vz, hda_hz_de(vz), x)
+                x := hda_canales_de(vz)
             sino si orden = 0xC0045003 entonces                          ; SNDCTL_DSP_STEREO
-                si x <> 0 entonces hda_formato(hda_hz, 2) sino hda_formato(hda_hz, 1) fin
-                x := hda_canales - 1
+                si x <> 0 entonces hda_formato(vz, hda_hz_de(vz), 2) sino hda_formato(vz, hda_hz_de(vz), 1) fin
+                x := hda_canales_de(vz) - 1
             fin
             ; (SNDCTL_DSP_SETFRAGMENT: aceptada, sin cambiar nada)
             si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
@@ -588,7 +621,7 @@ módulo Disp64
         fin
         ; [etapa 11] /dev/dsp: se puede escribir si cabe algo
         si clase = F_DSP entonces
-            si hda_sitio() > 0 entonces devolver ev yb 0x104 fin
+            si hda_sitio(m64(d + 8)) > 0 entonces devolver ev yb 0x104 fin
             devolver 0
         fin
         devolver ev yb 0x145
@@ -845,7 +878,7 @@ módulo Disp64
         variable t: puntero a byte
         variable i, largo: nat32
         orden := orden yb 0xFFFFFFFF
-        si clase = F_DSP entonces devolver ioctl_dsp(p, orden, arg) fin
+        si clase = F_DSP entonces devolver ioctl_dsp(p, m64(d + 8), orden, arg) fin
         si clase = F_FB entonces
             si orden = 0x4600 entonces                                  ; FBIOGET_VSCREENINFO
                 info_var(nat64(dirección(k[0])))
