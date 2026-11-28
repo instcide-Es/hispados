@@ -516,8 +516,90 @@ static void dhcp(const o8 *origen, const o8 *b, int n)
 	}
 }
 
+/* (HISPA-64, etapa 13) IPv6: el punto de acceso de mentira es también un
+ * router de IPv6: contesta a la solicitud de router con un anuncio (el
+ * prefijo fd77::/64 para SLAAC y su DNS, fd77::1, RFC 8106), a la
+ * solicitud de vecino de sus dos direcciones (fe80::1 y fd77::1) y al ping
+ * de ICMPv6 que vaya a ellas */
+static const o8 ip6_ll[16] = { 0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+static const o8 ip6_gl[16] = { 0xfd, 0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+static const o8 ip6_todos[16] = { 0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+int sim_ra;				/* los anuncios mandados (para las pruebas) */
+
+static void manda_icmp6(const o8 *destino_mac, const o8 *de, const o8 *a, o8 *carga, int n)
+{
+	static o8 p[1600];
+	d32 x = 0;
+	int i;
+
+	memset(p, 0, 40);
+	p[0] = 0x60; p[4] = n >> 8; p[5] = n; p[6] = 58; p[7] = 255;
+	memcpy(p + 8, de, 16);
+	memcpy(p + 24, a, 16);
+	carga[2] = carga[3] = 0;
+	/* la suma: la seudocabecera (las dos direcciones, el largo y el 58) y el mensaje */
+	for (i = 8; i < 40; i += 2)
+		x += (p[i] << 8) | p[i + 1];
+	x += n + 58;
+	for (i = 0; i + 1 < n; i += 2)
+		x += (carga[i] << 8) | carga[i + 1];
+	if (n & 1)
+		x += carga[n - 1] << 8;
+	while (x >> 16)
+		x = (x & 0xffff) + (x >> 16);
+	x = ~x & 0xffff;
+	carga[2] = x >> 8; carga[3] = x;
+	memcpy(p + 40, carga, n);
+	ap_datos(destino_mac, ap_mac, 0x86DD, p, 40 + n, s.paso == 4);
+}
+
+static void red6(const o8 *origen, const o8 *d, int n)
+{
+	static o8 r[1500];
+	int largo, t;
+
+	if (n < 48 || d[6] != 58)
+		return;
+	largo = (d[4] << 8) | d[5];
+	if (40 + largo > n || largo < 8)
+		return;
+	t = d[40];
+	if (t == 133) {
+		/* solicitud de router: el anuncio, a quien lo pide */
+		memset(r, 0, 64);
+		r[0] = 134; r[4] = 64; r[5] = 0x00; r[6] = 0x07; r[7] = 0x08;	/* saltos 64, vida 1800 s */
+		/* la dirección de enlace del router */
+		r[16] = 1; r[17] = 1; memcpy(r + 18, ap_mac, 6);
+		/* el prefijo: /64, en el enlace y para SLAAC, 1 día y 4 horas */
+		r[24] = 3; r[25] = 4; r[26] = 64; r[27] = 0xC0;
+		r[28] = 0; r[29] = 1; r[30] = 0x51; r[31] = 0x80;
+		r[32] = 0; r[33] = 0; r[34] = 0x38; r[35] = 0x40;
+		memcpy(r + 40, ip6_gl, 8);
+		/* el DNS (RDNSS): fd77::1 */
+		r[56] = 25; r[57] = 3; r[60] = 0; r[61] = 0; r[62] = 0x0e; r[63] = 0x10;
+		memcpy(r + 64, ip6_gl, 16);
+		sim_ra++;
+		manda_icmp6(origen, ip6_ll, memcmp(d + 8, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16) ? d + 8 : ip6_todos, r, 80);
+	} else if (t == 135 && largo >= 24 && (!memcmp(d + 48, ip6_ll, 16) || !memcmp(d + 48, ip6_gl, 16))) {
+		/* solicitud de vecino de una de las nuestras: el anuncio, con la MAC */
+		memset(r, 0, 32);
+		r[0] = 136; r[4] = 0x60;		/* solicitado y para sobrescribir */
+		memcpy(r + 8, d + 48, 16);
+		r[24] = 2; r[25] = 1; memcpy(r + 26, ap_mac, 6);
+		manda_icmp6(origen, d + 48, d + 8, r, 32);
+	} else if (t == 128 && (!memcmp(d + 24, ip6_ll, 16) || !memcmp(d + 24, ip6_gl, 16))) {
+		memcpy(r, d + 40, largo);
+		r[0] = 129;
+		manda_icmp6(origen, d + 24, d + 8, r, largo);
+	}
+}
+
 static void red(const o8 *destino, const o8 *origen, p16 tipo, const o8 *d, int n)
 {
+	if (tipo == 0x86DD) {
+		red6(origen, d, n);
+		return;
+	}
 	if (tipo == 0x0806 && n >= 28 && d[7] == 1 && memcmp(d + 24, ip_ap, 4) == 0) {
 		o8 r[28];
 		memcpy(r, d, 8);

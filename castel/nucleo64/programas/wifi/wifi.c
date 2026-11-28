@@ -9,7 +9,7 @@
  *   WIFI desconectar
  *   WIFI olvidar NOMBRE           y WIFI recordadas: las que recuerda
  *   WIFI sola NOMBRE si|no        si se conecta sola a esa red
- *   WIFI espera [SEGUNDOS]        hasta estar conectado y con IP (para los guiones)
+ *   WIFI espera [SEGUNDOS [IP]]   hasta estar conectado y con IP (esa, si se dice; para los guiones)
  *   WIFI registro                 lo que ha apuntado el servicio (WIFI.LOG)
  *   WIFI simcorte SEGUNDOS [otra] (las pruebas, con la radio simulada)
  * Código: 0 bien; 1 lo pedido no ha salido; 2 mal escrito; 3 no hay servicio.
@@ -236,7 +236,7 @@ static int conectar(int argc, char **argv)
 	return 0;
 }
 
-static int espera(int segundos)
+static int espera(int segundos, const char *quiero)
 {
 	struct w_estado_ui s;
 	unsigned n;
@@ -249,11 +249,14 @@ static int espera(int segundos)
 		r = pide(WO_ESTADO, NULL, 0, NULL, 0, &s, sizeof s, &n);
 		if (r < 0)
 			return sin_servicio(r);
-		if (s.estado == WE_CONECTADO && ip_wlan0(ip, sizeof ip)) {
+		if (s.estado == WE_CONECTADO && ip_wlan0(ip, sizeof ip) && (!quiero || !strcmp(ip, quiero))) {
 			printf("WIFI: conectado a «%.*s» y con IP %s (en %d,%d s)\n", (int)s.ssid_n, s.ssid, ip, i / 10, i % 10);
 			return 0;
 		}
-		if (s.estado == WE_PARADO && s.fallo && !s.calculando && i > 20 && s.aviso[0]) {
+		/* (lo que no se arregla esperando: la contraseña mal, una seguridad
+		 * que no se admite; lo demás, la red perdida o que no contesta, el
+		 * servicio lo vuelve a intentar solo) */
+		if (s.estado == WE_PARADO && (s.fallo == 6 || s.fallo == 7) && !s.calculando && i > 20 && s.aviso[0]) {
 			printf("WIFI: %s\n", s.aviso);
 			return 1;
 		}
@@ -319,7 +322,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!strcmp(o, "espera"))
-		return espera(argc > 2 ? atoi(argv[2]) : 30);
+		return espera(argc > 2 ? atoi(argv[2]) : 30, argc > 3 ? argv[3] : NULL);
 	if (!strcmp(o, "registro")) {
 		static char t[8200];
 		r = pide(WO_REGISTRO, NULL, 0, NULL, 0, t, sizeof t - 1, &n);
@@ -339,6 +342,13 @@ int main(int argc, char **argv)
 		}
 		printf("WIFI: el punto de acceso simulado desaparece %u s\n", cab[0]);
 		return 0;
+	}
+	if (!strcmp(o, "permisos")) {
+		/* (las pruebas) lo del servicio, desde otro programa: el núcleo no lo deja */
+		long a = hw_610(HW_PCI_LEE, 0, 0, 0, 0), b = hw_610(HW_DMA, 0, 0, 0, 0), c = hw_610(HW_APUNTA, 0, 0, 0, 0);
+		long d = hw_610(HW_ENTREGA, 0, 0, 0, 0), e = hw_610(HW_TOMA, 0, 0, 1, 0);
+		printf("WIFI: desde otro programa: leer el PCI %ld, el DMA %ld, apuntarse %ld, entregar una trama %ld, tomar un aparato %ld\n", a, b, c, d, e);
+		return a == -1 && b == -1 && c == -16 && d == -1 && e == -1 ? 0 : 1;
 	}
 	if (!strcmp(o, "nucleo")) {
 		long long v[8];

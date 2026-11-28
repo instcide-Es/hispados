@@ -66,6 +66,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS PLUMA CUENTAS CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR
+      WIFID WIFI REDWIFI
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
     for f in "$S"/prog/*; do
@@ -135,6 +136,7 @@ CFG
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"
     entrada "Hispa-64: la hora del CMOS en UTC (si la hora sale una o dos horas cambiada)" "cmos=utc"
     entrada "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)" "sinred"
+    entrada "Hispa-64: el escritorio sin el Wi-Fi (si se queda al poner en marcha la tarjeta Wi-Fi)" "escritorio sinwifi"
     entrada "Hispa-64: el USB sin MSI ni MSI-X (si el teclado o el ratón USB no van)" "sinmsix sinmsi"
     entrada "Hispa-64: sin las pruebas de musl (si se queda en ellas)" "sinmusl"
     [ "${WEB:-0}" = 1 ] && entrada "Hispa-64: el escritorio con el Navegador (Ladybird con ventana; con la red)" "escritorio navegador"

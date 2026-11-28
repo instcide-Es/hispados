@@ -83,6 +83,8 @@ static void lee_estado(void)
 	sucio = 1;
 }
 
+static const char *seg_txt(unsigned s);
+
 static void lee_lista(void)
 {
 	unsigned n;
@@ -98,6 +100,19 @@ static void lee_lista(void)
 	for (k = 0; k < n_redes; k++)
 		if (nombre[0] && largo(nombre) == redes[k].ssid_n && !memcmp(nombre, redes[k].ssid, redes[k].ssid_n))
 			sel = (int)k;
+	/* (para las pruebas: la lista, si ha cambiado, por la salida) */
+	{
+		static char dicha[600];
+		char t[600];
+		int q = 0;
+		for (k = 0; k < n_redes && q < 500; k++)
+			q += fmt(t + q, sizeof t - q, "%s%ld «%.*s» %s", k ? ", " : "", k + 1, (int)redes[k].ssid_n, redes[k].ssid, seg_txt(redes[k].seguridad));
+		t[q] = 0;
+		if (strcmp(t, dicha)) {
+			copia(dicha, t, sizeof dicha);
+			dice("REDWIFI: la lista: %s", n_redes ? t : "(vacía)");
+		}
+	}
 	sucio = 1;
 }
 
@@ -389,6 +404,7 @@ int ofi_principal(const char *args)
 {
 	so_suceso s;
 	int visto = -1;
+	static char aviso_dicho[160];
 
 	letras_inicia();
 	v = so_ventana("Wi-Fi", AN_V, AL_V);
@@ -407,6 +423,11 @@ int ofi_principal(const char *args)
 		if ((int)(ahora - t_estado) >= 0) {
 			lee_estado();
 			t_estado = ahora + so_hz();
+			if (hay_est && strcmp(est.aviso, aviso_dicho)) {
+				copia(aviso_dicho, est.aviso, sizeof aviso_dicho);
+				if (aviso_dicho[0])
+					dice("REDWIFI: el servicio dice: %s", aviso_dicho);
+			}
 			if (hay_est && (int)est.estado != visto) {
 				if (est.estado == WE_CONECTADO)
 					dice("REDWIFI: conectado a «%.*s»", (int)est.ssid_n, est.ssid);

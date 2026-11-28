@@ -937,7 +937,7 @@ static int conectar(const struct w_pedido *p, const u8 *d)
 	calculando = 1;
 	w80211_desconectar();
 	avisa("Preparando la clave de «%s»...", c_ssid);
-	hl_log(2, "Se pide conectar con «%s» (con contraseña: se prepara la clave)\n", c_ssid);
+	hl_log(2, "Se pide conectar con «%s» (con una contraseña de %u octetos: se prepara la clave)\n", c_ssid, nc);
 	return W_R_BIEN;
 }
 

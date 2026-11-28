@@ -717,7 +717,7 @@ static int pinta_wifi(int x1, int y)
 	fmt(d, sizeof d, "%s%s", wf_v[2] ? "con enlace" : "sin conectar", wf_v[2] ? (b >= 3 ? ", 3 rayas" : b == 2 ? ", 2 rayas" : b == 1 ? ", 1 raya" : ", sin rayas") : "");
 	if (strcmp(d, wf_dicho)) {
 		strcpy(wf_dicho, d);
-		di("la barra: el Wi-Fi, %s", d);
+		di("la barra: el Wi-Fi, %s (de x %d a %d)", d, wf_x0, wf_x1);
 	}
 	return wf_x0 - 6;
 }
