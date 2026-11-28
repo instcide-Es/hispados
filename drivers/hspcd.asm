@@ -10,6 +10,16 @@
 ;  unidades de bloque de sectores de 512 bytes
 ;  (cada sector de 2048 bytes del disco son cuatro). El núcleo de Hispa-DOS
 ;  reconoce el sistema de archivos ISO 9660 de los CD y DVD de datos.
+;
+;  [CD-MÚSICA] 0.2: los CD de música y la interfaz de MSCDEX (INT 2Fh,
+;  AH = 15h; hspcdaud.inc): la tabla de las pistas, tocar por la salida
+;  analógica del lector (PLAY AUDIO), la posición, pausa y seguir, el
+;  volumen, y la extracción digital (READ LONG en crudo: READ CD, 2352
+;  octetos por sector) para mandar el sonido a la tarjeta (CDMUSICA).
+;  [HISPABIOS] Con HispaBIOS (equipos UEFI) el firmware lleva la
+;  controladora SATA y el disco del sistema; HSPCD toma solo el puerto del
+;  lector (el de la firma ATAPI) y no toca los demás. /NOUEFI: no tocar la
+;  controladora (como la 0.1).
 ; =============================================================================
         cpu 386                     ; (sin BSWAP: también arranca en un 386)
         bits 16
@@ -79,6 +89,23 @@ interrupt:
         je .wp
         cmp al, 9
         je .wp
+        ; [CD-MÚSICA] las órdenes de los controladores de CD (hspcdaud.inc)
+        cmp al, 3
+        je aud_ioin
+        cmp al, 12
+        je aud_ioout
+        cmp al, 128
+        je aud_rlong
+        cmp al, 130
+        je .done
+        cmp al, 131
+        je .done
+        cmp al, 132
+        je aud_play
+        cmp al, 133
+        je aud_stop
+        cmp al, 136
+        je aud_resume
 .done:
         mov word [bx+3], 0x0100
 .out:
@@ -377,10 +404,14 @@ atapi_read:
         call delay400
         call wait_drq
         jc .r
-        ; paquete READ(10) de un bloque
+        ; paquete READ(10) de un bloque (entero: [CD-MÚSICA] pkt lo usan
+        ; también las demás órdenes)
+        mov dword [cs:pkt], 0x28
+        mov dword [cs:pkt+8], 0
         mov eax, [cs:buf_lba]
         call bswap_eax
         mov [cs:pkt+2], eax
+        mov byte [cs:pkt+6], 0
         mov word [cs:pkt+7], 0x0100
         mov dx, [cs:port]
         mov si, pkt
@@ -767,7 +798,17 @@ ahci_cmd:
         shl di, 1
         mov di, [cs:cd_mem+di]      ; zona del puerto
         ; cabecera de orden 0: FIS de 5 dwords, 1 PRD, ATAPI si es PACKET
+        ; ([CD-MÚSICA] sin PRD si no hay datos; W si van al lector)
         mov eax, 0x00010005
+        cmp dword [cs:ac_len], 0
+        jne .h0
+        xor eax, eax
+        mov al, 5
+.h0:
+        cmp byte [cs:ac_wr], 0
+        je .h1
+        or al, 0x40
+.h1:
         cmp byte [cs:ac_cmd], 0xA0
         jne .h
         or al, 0x20
@@ -798,6 +839,10 @@ ahci_cmd:
         cmp al, 0xA0
         jne .nf
         mov byte [cs:di+3], 1       ; DMA
+        cmp dword [cs:ac_len], 0
+        jne .dma
+        mov byte [cs:di+3], 0       ; ([CD-MÚSICA] sin datos)
+.dma:
         mov byte [cs:di+5], 0x00    ; límite de bytes: 2048
         mov byte [cs:di+6], 0x08
         mov eax, [cs:pkt]
@@ -809,6 +854,10 @@ ahci_cmd:
 .nf:
         mov ax, cdbuf
         call phys
+        cmp dword [cs:ac_dphys], 0  ; [CD-MÚSICA] ¿a otro sitio?
+        je .pr
+        mov eax, [cs:ac_dphys]
+.pr:
         mov [cs:di+0x80], eax
         mov dword [cs:di+0x84], 0
         mov eax, [cs:ac_len]
@@ -872,6 +921,8 @@ ahci_cmd:
         ret
 ac_cmd      db 0
 ac_len      dd 0
+ac_dphys    dd 0                    ; [CD-MÚSICA] los datos, en esta dirección física (0: cdbuf)
+ac_wr       db 0                    ; [CD-MÚSICA] 1: los datos van al lector
 
 ; READ(10) del bloque [buf_lba] por AHCI (BX = unidad)
 ahci_read:
@@ -886,6 +937,10 @@ ahci_read:
         mov ecx, 2048
         call ahci_cmd
         ret
+
+cd_modelo   times MAXCD*40 db ' '  ; [CD-MÚSICA] el modelo de cada lector (IOCTL 5)
+
+%include "hspcdaud.inc"
 
             align 2
 cdbuf       times 2048 db 0
@@ -919,9 +974,16 @@ init:
         jc .ahci
         cmp ax, 0x6862
         jne .ahci
+        ; [HISPABIOS] solo el puerto del lector (salvo con /NOUEFI)
+        mov byte [cs:hb_uefi], 1
+        call opt_nouefi
+        jnc .uefi_si
         mov si, msg_uefi
         call puts
         jmp .sin_ahci
+.uefi_si:
+        mov si, msg_uefi2
+        call puts
 .ahci:
         call ahci_probe
 .sin_ahci:
@@ -939,6 +1001,19 @@ init:
         mov [bx+0x10], cs
         jmp interrupt.done
 .found:
+        ; [CD-MÚSICA] la interfaz de MSCDEX (INT 2Fh, AH = 15h)
+        mov al, [bx+0x16]
+        mov [cs:first_drv], al
+        push es
+        xor ax, ax
+        mov es, ax
+        cli
+        mov eax, [es:0x2F*4]
+        mov [cs:old2f], eax
+        mov word [es:0x2F*4], i2f_cd
+        mov [es:0x2F*4+2], cs
+        sti
+        pop es
         mov al, [cs:ncd]
         mov [bx+0x0D], al
         mov ax, [cs:res_end]
@@ -954,6 +1029,11 @@ init:
         pop ds
         mov si, msg_units
         call puts
+        ; (la petición otra vez: con DS = CS, interrupt.done escribía el estado
+        ; en el propio HSPCD, en el desplazamiento de la petición del núcleo
+        ; más 3: en la 0.1 caía en lo que se tira tras arrancar; en la 0.2, en
+        ; el código de las IOCTL de sonido)
+        lds bx, [cs:req]
         jmp interrupt.done
 
 ; DX = puerto, AL = A0h/B0h
@@ -1006,6 +1086,22 @@ probe:
         ret
 
 print_model:
+        ; [CD-MÚSICA] el modelo, para IOCTL 5 (unidad ncd - 1)
+        push es
+        push cs
+        pop es
+        movzx di, byte [ncd]
+        dec di
+        imul di, di, 40
+        add di, cd_modelo
+        mov si, cdbuf + 54
+        mov cx, 20
+.g:
+        lodsw
+        xchg al, ah
+        stosw
+        loop .g
+        pop es
         mov si, msg_model
         call puts
         mov si, cdbuf + 54
@@ -1200,6 +1296,44 @@ ahci_port:
         sub word [res_end], 0x400
         ret
 
+; [HISPABIOS] ¿/NOUEFI en la línea de DEVICE=? -> CF = 0 si NO está
+opt_nouefi:
+        push ds
+        push si
+        lds si, [cs:req]
+        lds si, [si+0x12]
+.l:
+        lodsb
+        cmp al, 13
+        je .no
+        cmp al, 10
+        je .no
+        test al, al
+        jz .no
+        cmp al, '/'
+        jne .l
+        mov al, [si]
+        and al, 0xDF
+        cmp al, 'N'
+        jne .l
+        mov al, [si+1]
+        and al, 0xDF
+        cmp al, 'O'
+        jne .l
+        mov al, [si+2]
+        and al, 0xDF
+        cmp al, 'U'
+        jne .l
+        pop si
+        pop ds
+        stc
+        ret
+.no:
+        pop si
+        pop ds
+        clc
+        ret
+
 puts:
         lodsb
         test al, al
@@ -1220,11 +1354,12 @@ ide_list    dw 0x1F0
             dw 0x170
             db 0xB0
             dw 0
-msg_title   db "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS", 13, 10, 0
+msg_title   db "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS (y CD de música: MSCDEX)", 13, 10, 0
 msg_model   db "Lector: ", 0
 msg_units   db "Primera unidad de CD/DVD: "
 msg_drv     db "?:", 13, 10, 0
-msg_uefi    db "Equipo UEFI (HispaBIOS): los lectores SATA (AHCI) los lleva el firmware.", 13, 10, 0
+msg_uefi    db "Equipo UEFI (HispaBIOS), /NOUEFI: los lectores SATA (AHCI) los lleva el firmware.", 13, 10, 0
+msg_uefi2   db "Equipo UEFI (HispaBIOS): de la SATA, solo el lector (el disco sigue con el firmware).", 13, 10, 0
 msg_none    db "No se ha encontrado ningún lector de CD/DVD (ATAPI).", 13, 10, 0
 msg_crlf    db 13, 10, 0
 file_end:

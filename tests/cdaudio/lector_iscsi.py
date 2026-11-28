@@ -46,6 +46,7 @@ class Disco:
             self.datos = f.read()
         self.sectores = len(self.datos) // SECTOR
         self.sin_cdda = sin_cdda
+        self.pistas_datos = set()   # (las pruebas) las pistas que se dan por de datos (control 4)
         # las pistas: de la hoja .TOC de haz_cd.py, si está; si no, una sola
         self.pistas = []
         try:
@@ -190,7 +191,7 @@ def orden_scsi(d, cdb, datos_salida, reg):
             cuerpo = b''
             for n, l in d.pistas:
                 if n >= desde or desde == 0:
-                    cuerpo += bytes([0, 0x10, n, 0]) + dire(l)
+                    cuerpo += bytes([0, 0x14 if n in d.pistas_datos else 0x10, n, 0]) + dire(l)
             if desde <= 0xAA:
                 cuerpo += bytes([0, 0x10, 0xAA, 0]) + dire(d.sectores)
             if desde > ultima and desde != 0xAA:

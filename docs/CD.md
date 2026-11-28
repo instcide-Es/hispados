@@ -166,3 +166,62 @@ los 90 (`-cpu 486`/`pentium`, 16 MB, sin USB):
 ![Hispa-486 desde el CD](cd/cd486-escritorio.png)
 
 Las capturas de este documento salen de esa prueba (`CAPTURAS=docs/cd`).
+
+## El CD de música (HSPCD 0.2 y CDMUSICA)
+
+Desde la 0.2, **HSPCD** sabe también de los CD de música y da la interfaz de
+MSCDEX (INT 2Fh, AH = 15h) con las letras que el núcleo pone a sus unidades
+(`lib/hspcdaud.inc`, hecho con la documentación pública: MMC, las «MS-DOS
+CD-ROM Extensions» y la lista de Ralf Brown; nada de MSCDEX):
+
+- **1500h, 1501h, 1508h, 150Bh, 150Ch (2.23), 150Dh y 1510h**; lo demás de
+  AH = 15h, y las unidades que no son suyas, al anterior.
+- Las órdenes de los controladores de CD (las mismas que MSCDEX manda al
+  suyo): **IOCTL de entrada** 0, 1, 4, 5 (el modelo del lector), 6, 7, 8, 9,
+  10 (el disco), 11 (cada pista), 12 (el canal Q: por dónde va), 15 (el estado
+  del sonido); **IOCTL de salida** 0, 1, 2, 3 (los canales: el volumen, por
+  MODE SELECT de la página 0Eh) y 5; **READ LONG** (128) en cocido y en
+  crudo; **PLAY AUDIO** (132, por PLAY AUDIO MSF), **STOP AUDIO** (133: la
+  primera vez, pausa; la segunda, parar) y **RESUME AUDIO** (136). Mientras
+  el lector toca, el estado lleva el bit de ocupado (9).
+- **Las dos formas de tocar un CD de música:**
+  - *la analógica*: el lector toca él (PLAY AUDIO) y el sonido sale por sus
+    auriculares o por el cable que va a la tarjeta (los PC de los 90);
+  - *la digital* (la extracción digital): READ LONG en crudo, que HSPCD hace
+    con READ CD (BEh), 2.352 octetos por sector: el sonido tal cual, para
+    mandarlo a la tarjeta. Primero con la clase «CD-DA»; si el lector no la
+    acepta (05h), en crudo (clase cualquiera, todo el sector), y desde
+    entonces así. En las pistas de datos, siempre en crudo.
+- **Con HispaBIOS** (equipos UEFI) HSPCD toma de la controladora SATA (AHCI)
+  **solo el puerto del lector** (el de la firma ATAPI); el disco sigue con el
+  firmware. Si el firmware reinicia la controladora, antes de cada orden se
+  vuelven a poner las tablas del puerto. `HSPCD /NOUEFI` no la toca (como la
+  0.1).
+
+**CDMUSICA.COM** (`utils/cdmusica.asm`, en `\HISPADOS`) es el reproductor de
+Hispa-386 (sin Win32): la lista de pistas con su duración, reproducir,
+pausa, siguiente y anterior, parar, el volumen, el tiempo, en modo texto, y
+los WAV (PCM de 8 y 16 bits) por HSPSND. Elige sola la forma y dice por qué:
+con HD Audio o AC'97, la digital («los portátiles y los PC de hoy no llevan
+cable del lector a la tarjeta»); con una Sound Blaster o sin HSPSND, la
+analógica; si la elegida no va («el lector no tiene salida analógica: uso la
+extracción digital»), la otra. `/DIGITAL` y `/ANALOGICA` la fuerzan.
+`CDMUSICA /DIAG /LOG:archivo` prueba el lector (cómo ha arrancado el
+equipo, el modelo, las pistas con su control, las dos formas, pregunta si ha
+sonado) y lo apunta. En Hispa-486 está además el Reproductor de Hispa-Pentium
+(`\HISPA32\REPRODUC.EXE`, docs/486/REPRODUCTOR.md), que lee el CD por la
+misma interfaz.
+
+HSPSND rellena de silencio el último búfer de cada llamada (01h): para el
+sonido seguido, CDMUSICA le da trozos enteros de 2.048 tramas (8 KB).
+
+Las pruebas (`tests/run_cdmusica_tests.sh`, en `make test`): HSPCD con un
+lector simulado con un CD de música de tonos (`tests/cdaudio/hspcd_sim.py`, en
+KVM, con el modelo de las órdenes MMC de `tests/cdaudio/lector_iscsi.py`);
+con el lector de QEMU (IDE y AHCI, un CD de datos) la tabla, READ LONG en
+crudo y en cocido octeto a octeto (`CDLEE.COM`); CDMUSICA con un CD de
+música simulado por MSCDEX (`CDSIMU.COM`) por HD Audio, AC'97 y la Sound
+Blaster 16, midiendo los tonos grabados; y con HispaBIOS (OVMF), el lector de
+la SATA con el disco del firmware leyendo. En Hispa-Pentium, la parte 62 de
+`castel/pruebas.sh` (un lector de CD por USB con usbredir,
+`tests/cdaudio/lector_usb.py`).
