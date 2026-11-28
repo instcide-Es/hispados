@@ -2775,5 +2775,178 @@ if [ $c = 85 ] && hay "$E12/f1.txt" "^Casa: el FAT32 crece hasta llenar la parti
 else ko "[etapa 12] la casa no crece hasta llenar su partición (código $c): $(s12 "$E12/f1.txt" | grep -E '^Casa|parado' | head -3 | paste -sd '|')"; fi
 rm -f "$D12" "$W12" "$M12W" "$ST12" "$CF12" "$E12/usb.img" "$E12"/*.part "$E12/u/hispa64.img" "$E12/u/hispa64.vdi"
 rm -f "$E12/prueba.key"
+# ---- [etapa 13] el Wi-Fi (docs/64/HISPA-64.md, sección 30) ----
+# En el anfitrión, compilados para 64 bits: las normas y la gestión 802.11
+# con WPA2 (tests/wifi/prueba_wifi.c: los vectores de SHA-1, PBKDF2, AES,
+# CCMP...; la asociación, el acuerdo de 4 pasos, las renovaciones, la
+# contraseña mal, la pérdida de la red) y el controlador de la Intel 7265
+# contra el modelo de la tarjeta (tests/wifi/iwl_modelo.c; con IWL_FW=ruta
+# del iwlwifi-7265D-29.ucode, también con el firmware de verdad). WIFID (el
+# servicio), WIFI (la orden) y REDWIFI (la ventana) en la unidad, y WIFISIM
+# (con el modelo de la BCM43224) y WIFISIM4313 (el de la BCM4313). En QEMU
+# (no simula Wi-Fi):
+#  - el aparato «edu» de QEMU por la llamada 610: tomarlo (y no sin pedirlo
+#    a propósito), sus registros (y no los que no son de su BAR), un DMA de
+#    ida y vuelta con el bloque de memoria física del núcleo, y al acabar el
+#    servicio, el núcleo le quita el DMA;
+#  - la radio simulada (wifi/nucleo/sim.c, el punto de acceso de mentira):
+#    la lista de redes, conectar sin contraseña o con una corta (no), con la
+#    contraseña mal (no se conecta y no se recuerda), con la buena: WPA2,
+#    wlan0 con enlace, DHCP, el DNS en /etc/resolv.conf, PING; IPv6 (SLAAC
+#    con el anuncio del router de mentira, fd77::/64, y tres pings de ICMPv6
+#    a fd77::1 con MRED6); el punto de acceso que desaparece 8 s: wlan0 sin
+#    enlace, se vuelve a conectar sola y DHCP da la IP nueva; las
+#    recordadas, olvidar; lo del servicio, negado a los demás programas;
+#  - el controlador de verdad de las Broadcom (brcmsmac y bcma de Linux, en
+#    64 bits) contra el modelo de la BCM43224 y el de la BCM4313 (WIFISIM):
+#    el microcódigo, la radio, WPA2, DHCP y PING por wlan0;
+#  - el escritorio: el icono del Wi-Fi de la barra abre REDWIFI; con las
+#    teclas, la red y una contraseña mal (con ñ, @, € y \: 17 octetos), que
+#    no conecta; la buena, que sí (la IP en la ventana).
+E13=$T/e13w; rm -rf "$E13"; mkdir -p "$E13"
+KV13=""; [ -w /dev/kvm ] && KV13="-enable-kvm -cpu host"
+W13=$AQUI/programas/wifi
+RZ=$(dirname "$C")
+if gcc -std=gnu11 -O2 -Wall -fno-builtin -I"$RZ/wifi/nucleo" -o "$E13/prueba_wifi" "$RZ/tests/wifi/prueba_wifi.c" "$RZ/wifi/nucleo/wpa.c" "$RZ/wifi/nucleo/w80211.c" "$RZ/wifi/nucleo/sim.c" > "$E13/cc.txt" 2>&1 \
+   && gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -DIWL_ANFITRION -I"$RZ/wifi/nucleo" -o "$E13/iwl_modelo" "$RZ/tests/wifi/iwl_modelo.c" "$RZ/wifi/nucleo/radio_iwl.c" "$RZ/wifi/nucleo/iwl_fw.c" "$RZ/wifi/nucleo/w80211.c" "$RZ/wifi/nucleo/wpa.c" >> "$E13/cc.txt" 2>&1; then
+  "$E13/prueba_wifi" > "$E13/anf.txt" 2>&1; "$E13/iwl_modelo" ${IWL_FW:-} > "$E13/iwl.txt" 2>&1
+  if tail -1 "$E13/anf.txt" | grep -q ", 0 fallos$" && tail -1 "$E13/iwl.txt" | grep -q ", 0 fallos$"; then
+    ok "[etapa 13] en el anfitrión, en 64 bits: $(tail -1 "$E13/anf.txt") (las normas, 802.11 y WPA2 contra el punto de acceso de mentira); $(tail -1 "$E13/iwl.txt" | sed 's/^iwl_modelo: //')$( [ -n "${IWL_FW:-}" ] && echo ' (con el firmware de verdad)')"
+  else ko "[etapa 13] las pruebas del Wi-Fi en el anfitrión fallan: $(tail -1 "$E13/anf.txt") | $(tail -1 "$E13/iwl.txt")"; fi
+else ko "[etapa 13] no se compilan las pruebas del Wi-Fi del anfitrión: $(head -3 "$E13/cc.txt" | paste -sd ' ')"; fi
+mkdir -p "$E13/chip" "$E13/chip4313"
+if [ -x "$T/prog/WIFID" ] && [ -x "$T/prog/WIFI" ] && [ -x "$T/prog/REDWIFI" ] \
+   && "$W13/hazwifi.sh" "$E13/w" chip > "$E13/hw.txt" 2>&1 && "$W13/hazwifi.sh" "$E13/w" chip4313 >> "$E13/hw.txt" 2>&1 \
+   && file "$T/prog/WIFID" | grep -q 'ELF 64-bit LSB executable, x86-64.*statically linked'; then
+  cp "$E13/w/WIFISIM" "$E13/chip/WIFID"; cp "$E13/w/WIFISIM4313" "$E13/chip4313/WIFID"
+  ok "[etapa 13] WIFID ($(stat -c %s "$T/prog/WIFID") octetos, ELF64 sin biblioteca), WIFI y REDWIFI en la unidad; WIFISIM y WIFISIM4313 (los modelos de la BCM43224 y la BCM4313 dentro)"
+else ko "[etapa 13] faltan WIFID, WIFI o REDWIFI, o no se hace WIFISIM: $(tail -3 "$E13/hw.txt" | paste -sd ' ')"; fi
+# lo que dice: «hay» (de la etapa 12) y lo de la radio
+hay13() { serie "$1" | grep -q -- "$2"; }
+dice13() { serie "$1" | grep -E '^Wi-Fi|^wifi: (ERROR|PASO|EDU|Conectado|No se)|^WIFI|^Red: wlan0|^PING [0-9.]*:|^Programa .*código [0-9]*$|MAL|parado' | cut -c1-140 | paste -sd '|' | cut -c1-1600; }
+# --- el aparato «edu» de QEMU ---
+timeout 120 qemu-system-x86_64 $KV13 -kernel "$T/HISPA64.BIN" -initrd "$T/prog/WIFID" -append "apagar sinmusl sinpruebas wifi=edu" -display none -serial file:"$E13/edu.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -nic none -device edu > /dev/null 2>&1; c=$?
+if [ $c = 85 ] && hay13 "$E13/edu.txt" "^Wi-Fi: el servicio toma el aparato PCI 00:0[0-9a-f].0 (1234:11E8)$" && hay13 "$E13/edu.txt" "^wifi: EDU: .*identidad 010000ED, vida EDCBA987$" \
+   && hay13 "$E13/edu.txt" "^wifi: EDU: DMA de ida y vuelta, 4096 octetos iguales" && hay13 "$E13/edu.txt" "^wifi: EDU: todo bien$" \
+   && hay13 "$E13/edu.txt" "^Wi-Fi: la prueba del «edu» acaba con el código 0$" && hay13 "$E13/edu.txt" "^Wi-Fi: el servicio (1) ha acabado: la tarjeta, sin DMA; wlan0, sin enlace$"; then
+  ok "[etapa 13] la llamada 610 con el aparato «edu» de QEMU: tomarlo (sin pedirlo a propósito, no), sus registros (los de fuera de su BAR, no), $(serie "$E13/edu.txt" | grep -o 'DMA de ida y vuelta, 4096 octetos iguales') con el bloque de memoria del núcleo; al acabar el servicio, sin DMA"
+else ko "[etapa 13] el «edu» no va como debe (código $c): $(dice13 "$E13/edu.txt")"; fi
+# --- la radio simulada ---
+cat > "$E13/RED.PRB" <<'PRB'
+WIFI
+WIFI redes
+=1 WIFI conectar --no-preguntar HispaPrueba
+=1 WIFI conectar HispaPrueba corta
+WIFI conectar HispaPrueba esta no es la buena
+=1 WIFI espera 25
+=1 WIFI olvidar HispaPrueba
+WIFI conectar HispaPrueba clave de prueba
+WIFI espera 40
+WIFI
+IFCONFIG
+PING -c 3 -i 200 192.168.77.1
+LUA /WIFIDNS.LUA
+MRED6 red fd77::1
+WIFI simcorte 8 otra
+WIFI espera 90 192.168.77.11
+PING -c 2 -i 200 192.168.77.1
+WIFI recordadas
+WIFI olvidar HispaPrueba
+WIFI recordadas
+WIFI nucleo
+WIFI permisos
+PRB
+printf 'local f = io.open("/etc/resolv.conf")\nfor l in f:lines() do print("resolv.conf: " .. l) end\n' > "$E13/WIFIDNS.LUA"
+m13="$E13/RED.PRB,$E13/WIFIDNS.LUA"; for f in WIFID WIFI PING IFCONFIG LUA MRED6 ld-musl-x86_64.so.1; do m13="$m13,$T/prog/$f"; done
+timeout 300 qemu-system-x86_64 $KV13 -kernel "$T/HISPA64.BIN" -initrd "$m13" -append "apagar sinmusl wifi=simula" -display none -serial file:"$E13/sim.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -nic none > /dev/null 2>&1; c=$?
+v=$(serie "$E13/sim.txt")
+if [ $c = 85 ] && grep -q "^Red: wlan0 (Wi-Fi simulada (pruebas)), MAC 02:48:53:57:46:01, por el servicio Wi-Fi$" <<< "$v" && grep -q "^WIFI: 3 redes a la vista$" <<< "$v" \
+   && grep -q "^WIFI: no se conecta a «HispaPrueba»: esa red pide contraseña$" <<< "$v" && grep -q "^WIFI: no se conecta a «HispaPrueba»: la contraseña de WPA2 tiene de 8 a 63 letras$" <<< "$v" \
+   && grep -q "^WIFI: No se conecta a «HispaPrueba»: la contraseña no es la de esta red.$" <<< "$v" && grep -q "^WIFI: «HispaPrueba» no está entre las recordadas$" <<< "$v" \
+   && grep -q "^wifi: La red «HispaPrueba» queda recordada en WIFI.INI (se conectará sola)$" <<< "$v" && grep -q "^Red: wlan0: IP 192.168.77.10/24 (DHCP de 192.168.77.1, 3600 s); puerta 192.168.77.1; DNS 192.168.77.1$" <<< "$v" \
+   && grep -q "^WIFI: conectado a «HispaPrueba» y con IP 192.168.77.10 " <<< "$v" && grep -q "^  conectado a «HispaPrueba» (WPA2), canal 6, -47 dBm; se conecta sola$" <<< "$v" \
+   && grep -q "^PING 192.168.77.1: 3 enviados, 3 recibidos, 0 % perdidos" <<< "$v" && grep -q "^resolv.conf: nameserver 192.168.77.1$" <<< "$v" \
+   && grep -q "^  ping de ICMPv6 a fd77::1: 3 enviados, 3 recibidos" <<< "$v" && grep -qE "IPv6: fd77::[0-9a-f:]+/64 \(SLAAC\)" <<< "$v" \
+   && grep -q "^Red: wlan0: sin enlace (sin red Wi-Fi)$" <<< "$v" && grep -q "^WIFI: conectado a «HispaPrueba» y con IP 192.168.77.11 " <<< "$v" \
+   && grep -q "^PING 192.168.77.1: 2 enviados, 2 recibidos, 0 % perdidos" <<< "$v" && grep -q "^WIFI: «HispaPrueba» olvidada$" <<< "$v" && grep -q "^WIFI: 0 redes recordadas$" <<< "$v" \
+   && grep -q "^WIFI: desde otro programa: leer el PCI -1, el DMA -1, apuntarse -16, entregar una trama -1, tomar un aparato -1$" <<< "$v" \
+   && ! grep -q "^Programa .*: acaba con el código [0-9]*$" <<< "$v" && ! grep -q "MAL:" <<< "$v" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v"; then
+  ok "[etapa 13] el Wi-Fi con la radio simulada (WIFID --simula): la lista, sin contraseña, corta y mal (no se conecta ni se recuerda), WPA2 con la buena, wlan0 con DHCP ($(grep -o 'con IP 192.168.77.10 (en [0-9,]* s)' <<< "$v" | head -1)), el DNS, PING; IPv6 por SLAAC ($(grep -m1 -oE 'fd77::[0-9a-f:]+/64' <<< "$v")) y 3 pings de ICMPv6; el punto de acceso fuera 8 s y otra vez dentro: conectada sola y la IP nueva por DHCP (192.168.77.11); recordadas y olvidar; lo del servicio, negado a los demás"
+else ko "[etapa 13] el Wi-Fi simulado no hace lo que debe (código $c): $(dice13 "$E13/sim.txt")"; fi
+# --- el controlador de verdad de las Broadcom contra sus modelos ---
+cat > "$E13/RED2.PRB" <<'PRB'
+WIFI redes
+WIFI conectar HispaPrueba clave de prueba
+WIFI espera 60
+PING -c 3 -i 200 192.168.77.1
+PRB
+for k13 in chip chip4313; do
+  cp "$E13/RED2.PRB" "$E13/$k13/RED.PRB"
+  m13="$E13/$k13/RED.PRB,$E13/$k13/WIFID,$RZ/wifi/firmware/bcm43xx-0.fw,$RZ/wifi/firmware/bcm43xx_hdr-0.fw"
+  for f in WIFI PING ld-musl-x86_64.so.1; do m13="$m13,$T/prog/$f"; done
+  timeout 300 qemu-system-x86_64 $KV13 -kernel "$T/HISPA64.BIN" -initrd "$m13" -append "apagar sinmusl wifi=$k13" -display none -serial file:"$E13/$k13.txt" \
+    -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -nic none > /dev/null 2>&1; c=$?
+  v=$(serie "$E13/$k13.txt")
+  if [ $c = 85 ] && grep -q "^wifi: PASO 3 de 3 hecho: radio en marcha" <<< "$v" && grep -q "^wifi: Microcódigo de Broadcom: /bcm43xx-0.fw, 96224 octetos$" <<< "$v" \
+     && grep -q "^wifi: 802.11: CONECTADO a «HispaPrueba»$" <<< "$v" && grep -q "^Red: wlan0: IP 192.168.77.10/24" <<< "$v" \
+     && grep -q "^PING 192.168.77.1: 3 enviados, 3 recibidos, 0 % perdidos" <<< "$v" && ! grep -q "MAL:" <<< "$v"; then
+    ok "[etapa 13] brcmsmac y bcma de Linux en 64 bits contra el modelo de la $( [ $k13 = chip ] && echo BCM43224 || echo BCM4313) (WIFISIM): $(grep -o '^wifi: Núcleo 802.11 rev. [0-9]*; PHY tipo [0-9]* rev. [0-9]*' <<< "$v" | cut -c7-), el microcódigo, WPA2, DHCP y PING por wlan0 ($(grep -o 'máx = [0-9,/]*' <<< "$v" | head -1))"
+  else ko "[etapa 13] la Broadcom de mentira ($k13) no va (código $c): $(dice13 "$E13/$k13.txt")"; fi
+done
+# --- el escritorio: el icono del Wi-Fi y REDWIFI, con el ratón y las teclas ---
+PROGS_DE="$T/prog" "$AQUI/imagen.sh" "$E13/u" prueba "apagar sinpruebas ordenes sincasa wifi=simula" > "$E13/img.txt" 2>&1 || ko "[etapa 13] imagen.sh no hace la imagen del escritorio con el Wi-Fi: $(tail -2 "$E13/img.txt" | paste -sd ' ')"
+S13="$E13/e.txt"; M13="$E13/mon.sock"; Q13="$E13/qmp.sock"
+rm -f "$S13" "$M13" "$Q13"; cp $OVMF_V "$E13/vars.fd"
+# shellcheck disable=SC2086
+timeout 400 qemu-system-x86_64 $KV13 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+  -drive if=pflash,format=raw,file="$E13/vars.fd" -drive file="$E13/u/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
+  -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S13" \
+  -monitor unix:"$M13",server,nowait -qmp unix:"$Q13",server,nowait $DBG -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+q13=$!
+espera13() { local i; for i in $(seq 1 $(( $2 * 5 ))); do serie "$S13" | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
+teclas13() { python3 -I "$AQUI/programas/teclas.py" "$M13" "$@" 2> /dev/null; sleep 0.3; }
+raton13() {   # X Y: la tableta en el punto (X, Y) de la pantalla de 1280 x 800, y un clic
+  python3 -I - "$Q13" "$@" <<'PY' 2> /dev/null
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile('rw')
+f.readline(); f.write('{"execute": "qmp_capabilities"}\n'); f.flush(); f.readline()
+def manda(ev):
+    f.write(json.dumps({"execute": "input-send-event", "arguments": {"events": ev}}) + '\n'); f.flush(); f.readline()
+manda([{"type": "abs", "data": {"axis": "x", "value": (int(sys.argv[2]) * 32767 + 1278) // 1279}},
+       {"type": "abs", "data": {"axis": "y", "value": (int(sys.argv[3]) * 32767 + 798) // 799}}])
+time.sleep(0.15)
+for d in (True, False):
+    manda([{"type": "btn", "data": {"button": "left", "down": d}}]); time.sleep(0.15)
+PY
+  sleep 0.4
+}
+bien13=1
+paso13() { if ! espera13 "$1" "$2"; then bien13=0; echo "  (etapa 13: no llega «$1»)"; fi; }
+paso13 "^/> " 150
+teclas13 'VENTANAS{intro}'
+paso13 "^VENTANAS: la barra: el Wi-Fi, sin conectar (de x [0-9]* a [0-9]*)" 90   # (sin «$»: SONAR escribe a la vez)
+read -r wx0 wx1 <<< "$(serie "$S13" | grep -m1 '^VENTANAS: la barra: el Wi-Fi, sin conectar' | grep -o 'de x [0-9]* a [0-9]*' | awk '{print $3, $5}')"
+[ -n "$wx0" ] && raton13 $(( (wx0 + wx1) / 2 )) 783
+paso13 "^VENTANAS: el icono del Wi-Fi: REDWIFI$" 20
+paso13 "^REDWIFI: la lista: .*«HispaPrueba»" 40
+k13=$(serie "$S13" | grep '^REDWIFI: la lista: .*«HispaPrueba»' | tail -1 | grep -o '[0-9]* «HispaPrueba»' | cut -d' ' -f1)
+for i in $(seq 2 "${k13:-1}"); do teclas13 '{abajo}'; done
+# una contraseña mal, con la ñ, @, € y \ del teclado español (17 octetos)
+teclas13 'contraseña@€\x{intro}'
+paso13 "^wifi: Se pide conectar con «HispaPrueba» (con una contraseña de 17 octetos" 20
+paso13 "^REDWIFI: el servicio dice: No se conecta a «HispaPrueba»: la contraseña no es la de esta red.$" 60
+teclas13 'clave de prueba{intro}'
+paso13 "^REDWIFI: conectado a «HispaPrueba»$" 60
+paso13 "^Red: wlan0: IP 192.168.77.10/24" 30
+paso13 "^VENTANAS: la barra: el Wi-Fi, con enlace, 3 rayas" 20
+sleep 2; python3 -I "$AQUI/pantallazo.py" foto "$M13" "$E13/redwifi.ppm" > /dev/null 2>&1 && python3 -I "$AQUI/pantallazo.py" mira "$E13/redwifi.ppm" "$T/redwifi.png" > /dev/null 2>&1
+teclas13 '{esc}'; paso13 "^REDWIFI: fuera$" 20
+kill $q13 2> /dev/null; wait $q13 2> /dev/null
+if [ $bien13 = 1 ] && ! serie "$S13" | grep -q "MAL:"; then
+  ok "[etapa 13] el escritorio con el Wi-Fi: el icono de la barra abre REDWIFI; con las teclas, «HispaPrueba» (la $k13.ª de la lista) y una contraseña mal con ñ, @, € y \\ (17 octetos: no se conecta, y la ventana lo dice), la buena: conectada, la IP de DHCP y el icono con 3 rayas (el pantallazo, en $T/redwifi.png)"
+else ko "[etapa 13] el Wi-Fi del escritorio no va como debe: $(serie "$S13" | grep -E '^REDWIFI|^VENTANAS: (la barra: el Wi-Fi|el icono)|^wifi: (Se pide|No se|Conectado)|^Red: wlan0|MAL|parado' | cut -c1-120 | paste -sd '|' | cut -c1-1500)"; fi
+rm -f "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/redwifi.ppm"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
