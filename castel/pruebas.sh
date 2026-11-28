@@ -4282,12 +4282,13 @@ mira "una sesión con terminal: la Consola de Hispa-Pentium (en UTF-8), las órd
 # 2. SSH, con un sshd de OpenSSH: la huella, la llave propia, el terminal y una orden
 cp $R/d.img $R/b.img
 CAPTURAS=$R ESCRIBE=1 DISCO=$R/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS root@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS root@10.0.2.2" ":pausa 3" \
   "ssh -p $PS root@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
-  "ssh -p $PS root@10.0.2.2 una orden" ":pausa 10" ":texto b3" \
-  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS root@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS root@10.0.2.2" ":pausa 3" > $R/b.sal 2>&1
+  "ssh -p $PS root@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
 tr -d '\r' < $R/b.sal > $R/b.txt
 S=$R/b.txt
-# (AUDITORÍA P5) «-g» ya no graba en \HISPA (la llave del equipo, los servidores conocidos)
+# (AUDITORÍA P5) «-g» ya no graba en \HISPA (la llave del equipo, los servidores conocidos):
+# las dos, al principio, antes de conectar (no dependen del servidor)
 [ "$(grep -c -- '-g: solo se graba en su carpeta (sin «..» y fuera de .HISPA)\.$' $S)" = 2 ] && ok "(auditoría P5) SSH -g no graba en \\HISPA\\SSH (ID_ED.SSH, CONOCIDO.TXT) ni con «..»" || ko "(auditoría P5) SSH -g deja grabar en \\HISPA: $(grep -c -- '-g: solo' $S) de 2"
 mira "SSH con OpenSSH: la primera vez enseña la huella y pregunta; entra con la llave propia (ID_ED.SSH)" \
   "ssh: la otra punta: SSH-2.0-OpenSSH" "ssh: kex-strict: sí (contra Terrapin)$" "ssh: dentro, con la llave propia$" "ssh: sesión acabada (código 0)$" "ssh: sesión acabada (código 3)$"
