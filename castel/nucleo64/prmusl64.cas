@@ -30,6 +30,7 @@ módulo PrMusl64
     público variable fallos7: nat32
     público variable medidas: bool              ; [etapa 10 f] «medidas»: lo que llevan execve, los fallos de página y las llamadas
     público variable con_ladybird: bool         ; [etapa 10 g] «ladybird»: MJS y MWEB
+    público variable con_mezcla: bool           ; [adelgaza] «mezcla»: MMEZCLA (varios /dev/dsp a la vez)
     público variable ak_todas: bool             ; [etapa 10 e] «ak=todas»: MAK con los 85 grupos de TestAK (si no, 12)
 
     función mal(qué: puntero a byte)
@@ -140,7 +141,12 @@ módulo PrMusl64
         si busca_archivo("MCURL") >= 0 entonces corre("MCURL", 0) fin          ; libcurl por 127.0.0.1
         si busca_archivo("MSONIDO") >= 0 entonces
             corre("MSONIDO", 0)                                                 ; [etapa 11] el sonido (/dev/dsp)
-            si hay_hda entonces escribir("  el sonido: ", hda_octetos, " octetos al anillo, ", hda_sin_datos, " veces sin datos, ", hda_lpib_atrás, " veces LPIB hacia atrás\n") fin
+            ; [adelgaza] la mezcla: dos programas y SONAR a la vez (con «mezcla»: suena 4 s)
+            si con_mezcla y busca_archivo("MMEZCLA") >= 0 entonces corre("MMEZCLA", 0) fin
+            si hay_hda entonces
+                escribir("  el sonido: ", hda_octetos, " octetos al anillo, ", hda_sin_datos, " veces sin datos, ", hda_lpib_atrás, " veces LPIB hacia atrás")
+                escribir("; ", hda_voces_máx, " voces a la vez como mucho, ", hda_saturadas, " muestras saturadas\n")
+            fin
         fin
         si busca_archivo("LUA") >= 0 y busca_archivo("PRUEBA.LUA") >= 0 entonces corre("LUA /PRUEBA.LUA uno dos", 0) fin
         ; (los que quedasen sueltos acaban solos)

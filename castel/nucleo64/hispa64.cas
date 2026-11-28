@@ -1585,6 +1585,7 @@ módulo Hispa64
         ak_todas := tiene("ak=todas")
         con_ladybird := tiene("ladybird")      ; [etapa 10 g]
         medidas := tiene("medidas")             ; [etapa 10 f]
+        con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA
         si no tiene("sinpruebas") y no tiene("sinmusl") y tic_va entonces pruebas_musl() fin
         ; [etapa 9] la red
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin

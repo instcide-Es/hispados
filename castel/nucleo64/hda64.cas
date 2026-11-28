@@ -17,8 +17,11 @@
 ;     la tarjeta (LPIB), y lo ya tocado se pone a cero en cuanto se ve (así,
 ;     si el programa no da más, suena silencio y no lo de la vuelta
 ;     anterior); el hilo «sonido» lo mira cada 10 ms mientras suena;
-;   - 48 kHz o 44,1 kHz (los que tienen todas), 16 bits, estéreo (lo mono se
-;     dobla aquí).
+;   - 48 kHz, 16 bits, estéreo (lo que tienen todas); [adelgaza] varios
+;     /dev/dsp a la vez: la mezcla (las voces, cada una con su frecuencia,
+;     de 8000 a 96000 Hz, mono o estéreo, y su volumen, pasadas a 48 kHz y
+;     sumadas con saturación en el anillo; ver «la mezcla», abajo). Antes,
+;     uno a la vez y la tarjeta a 48 o 44,1 kHz, la del programa.
 ;  Sin la interrupción de la tarjeta: con el anillo de 341 ms y el hilo que
 ;  lo mira cada 10 ms basta, y no hay que compartir la línea (en los
 ;  portátiles suele ser de varios), como en Hispa-Pentium.
@@ -466,6 +469,13 @@ módulo Hda64
             ceros_k(virt(anillo[k]), 4096)
             k := k + 1
         fin
+        ; ([adelgaza] las sumas de la mezcla: una de 32 bits por muestra del anillo)
+        acc := nat64(reserva(ANILLO * 2))
+        si acc = 0 entonces
+            hda_motivo := "no queda memoria"
+            devolver falso
+        fin
+        ceros_k(acc, ANILLO * 2)
         ; el enlace, reiniciado
         w8(0x4C, 0)
         w8(0x5C, 0)
@@ -578,6 +588,9 @@ módulo Hda64
         leído := 0
         pos_ant := 0
         vacío := falso
+        ; ([adelgaza] otra vuelta del flujo: las voces empiezan otra vez; las sumas, a cero)
+        gen_flujo := gen_flujo + 1
+        ceros_k(acc, ANILLO * 2)
         w8(sd, 2)                               ; RUN
         espera_ms_(2)
         si r8(sd) yb 2 = 0 o r8(sd + 3) yb 0x10 <> 0 entonces
@@ -617,6 +630,7 @@ módulo Hda64
             k := 4096 - (x yb 4095)
             si k > leído + n - x entonces k := leído + n - x fin
             ceros_k(en_anillo(x), k)
+            ceros_k(acc + ((x mod ANILLO) div 2) * 4, k * 2)       ; ([adelgaza] y sus sumas)
             x := x + k
         fin
         leído := leído + n
@@ -650,91 +664,241 @@ módulo Hda64
         fin
     fin
 
-    ; ---- lo de /dev/dsp (Disp64) ----
-    ; abrirla: solo uno a la vez (como OSS sin mezcla)
-    público función hda_abre(): bool
-        cierra_mutex(dirección(m))
-        si abierto entonces
-            abre_mutex(dirección(m))
-            devolver falso
-        fin
-        abierto := cierto
-        abre_mutex(dirección(m))
-        devolver cierto
+    ; ---- [adelgaza] la mezcla: varias voces a la vez (lo de /dev/dsp, Disp64) ----
+    ; Cada /dev/dsp abierto es una voz (hasta MAX_VOCES), con su formato (16
+    ; bits; de 8000 a 96000 Hz; mono o estéreo) y su volumen (izquierda y
+    ; derecha, de 0 a 100). La tarjeta va siempre a 48 kHz y en estéreo: cada
+    ; voz se pasa a 48 kHz (interpolando entre dos tramas suyas, con la fase
+    ; en 32.32) y se suma en el anillo donde va ella («pos»: lo suyo de más
+    ; adelante), siempre por delante de por dónde va la tarjeta («leído», de
+    ; LPIB). Las sumas van en 32 bits (acc: una por muestra del anillo), y en
+    ; el anillo, la suma saturada (de -32768 a 32767): da lo mismo el orden
+    ; en que lleguen las voces. Lo ya tocado se pone a cero, en el anillo y en
+    ; las sumas (al_día). Lo que queda por sonar de una voz (GETODELAY) es lo
+    ; suyo entre la posición de la tarjeta y la suya, en su formato.
+    ; Antes (etapa 11), uno a la vez: el segundo, EBUSY.
+    constante MAX_VOCES = 8
+    constante HZ_TARJETA = 48000
+    constante GUARDA = 512                      ; lo que la tarjeta puede haber leído ya por delante de LPIB (su FIFO)
+    tipo Voz = estructura
+        usada: nat64
+        gen: nat64                              ; la vuelta del flujo de «pos» (gen_flujo)
+        pos: nat64                              ; (octetos de la tarjeta, como escrito y leído) dónde va lo próximo suyo
+        hz, canales: nat64
+        vol_i, vol_d: nat64                     ; de 0 a 100
+        avance, fase: nat64                     ; lo que avanza la entrada por trama de la tarjeta, y por dónde va (en 1/2^32)
+        ant_i, ant_d: ent64                     ; la trama de entrada de antes (para interpolar)
+        hay_ant: nat64
+        dados: nat64                            ; los octetos suyos aceptados desde que se abrió
+        bloques: nat64                          ; (GETOPTR) los bloques ya contados
+    fin
+    variable voces: arreglo [MAX_VOCES] de Voz
+    variable acc: nat64                         ; (del núcleo) las sumas: ANILLO div 2 de 32 bits con signo
+    variable gen_flujo: nat64                   ; cuántas veces ha empezado el flujo
+    público variable hda_voces, hda_voces_máx, hda_saturadas: nat64     ; las abiertas, las más a la vez, las muestras saturadas
+
+    función voz(i: nat64): puntero a Voz
+        devolver puntero(nat64(dirección(voces[i])))
     fin
 
-    ; lo que queda por sonar de lo escrito (octetos de la tarjeta)
-    público función hda_pendiente(): nat64
+    ; (con el mutex) la suma de la muestra «s» (de 16 bits, con signo) en el
+    ; octeto «oc» del anillo (desde que empezó a sonar)
+    función suma_en(oc: nat64, s: ent64)
+        variable a: nat64
+        variable t: ent64
+        a := acc + ((oc mod ANILLO) div 2) * 4
+        t := ent64(ent32(m32(a))) + s
+        pon_m32(a, nat32(t))
+        si t > 32767 entonces
+            t := 32767
+            hda_saturadas := hda_saturadas + 1
+        sino si t < -32768 entonces
+            t := -32768
+            hda_saturadas := hda_saturadas + 1
+        fin
+        pon_m16(en_anillo(oc), nat32(t) yb 0xFFFF)
+    fin
+
+    ; abrir una voz: su número (de 1 a MAX_VOCES; 0 si ya no caben), con lo
+    ; de la tarjeta (16 bits, 48 kHz, estéreo) y el volumen al 100 %
+    público función hda_abre(): nat64
+        variable i: nat64
+        variable v: puntero a Voz
+        cierra_mutex(dirección(m))
+        i := 0
+        mientras i < MAX_VOCES y voces[i].usada <> 0 hacer i := i + 1 fin
+        si i >= MAX_VOCES o acc = 0 entonces
+            abre_mutex(dirección(m))
+            devolver 0
+        fin
+        v := voz(i)
+        ceros_k(nat64(v), tamaño(Voz))
+        v.usada := 1
+        v.hz := HZ_TARJETA
+        v.canales := 2
+        v.avance := nat64(1) << 32
+        v.vol_i := 100
+        v.vol_d := 100
+        abierto := cierto
+        hda_voces := hda_voces + 1
+        si hda_voces > hda_voces_máx entonces hda_voces_máx := hda_voces fin
+        abre_mutex(dirección(m))
+        devolver i + 1
+    fin
+
+    ; (con el mutex) lo que le queda por sonar a la voz (en octetos de la tarjeta)
+    función pendiente_t(v: puntero a Voz): nat64
+        si no en_marcha o v.gen <> gen_flujo o v.pos <= leído entonces devolver 0 fin
+        devolver v.pos - leído
+    fin
+
+    ; de octetos de la tarjeta a los de la voz (por tramas: 4 octetos)
+    función a_voz(v: puntero a Voz, t: nat64): nat64
+        devolver ((t div 4) * v.hz div HZ_TARJETA) * v.canales * 2
+    fin
+
+    ; lo que queda por sonar de lo escrito por la voz «n» (octetos suyos):
+    ; GETODELAY; con la posición de la tarjeta de ahora mismo (LPIB)
+    público función hda_pendiente(n: nat64): nat64
         variable x: nat64
+        si n = 0 o n > MAX_VOCES entonces devolver 0 fin
         cierra_mutex(dirección(m))
         al_día()
-        si en_marcha y escrito > leído entonces x := escrito - leído sino x := 0 fin
+        x := a_voz(voz(n - 1), pendiente_t(voz(n - 1)))
         abre_mutex(dirección(m))
         devolver x
     fin
 
-    ; espera a que suene todo lo escrito (hasta que la tarjeta se queda sin
-    ; datos), como mucho «ms»
-    público función hda_espera(ms: nat64)
+    ; GETOPTR: lo ya tocado de la voz «n» (sus octetos), los bloques de
+    ; «bloque» octetos tocados desde la última vez y dónde va en un búfer de
+    ; «total» octetos
+    público función hda_tocado(n: nat64, bloque: nat64, total: nat64, ref bloques: nat64, ref dónde: nat64): nat64
+        variable v: puntero a Voz
+        variable x, p, b: nat64
+        si n = 0 o n > MAX_VOCES entonces devolver 0 fin
+        v := voz(n - 1)
+        cierra_mutex(dirección(m))
+        al_día()
+        p := a_voz(v, pendiente_t(v))
+        si p > v.dados entonces p := v.dados fin
+        x := v.dados - p
+        b := x div bloque
+        bloques := b - v.bloques
+        v.bloques := b
+        dónde := x mod total
+        abre_mutex(dirección(m))
+        devolver x
+    fin
+
+    ; espera a que suene todo lo de la voz «n» (o a que la tarjeta se quede
+    ; sin datos), como mucho «ms»
+    público función hda_espera(n: nat64, ms: nat64)
         variable t0: nat64
         t0 := ahora_ns()
-        mientras hda_pendiente() > 0 y en_marcha y no vacío y ahora_ns() - t0 < ms * 1000000 hacer duerme_ms(5) fin
+        mientras hda_pendiente(n) > 0 y en_marcha y no vacío y ahora_ns() - t0 < ms * 1000000 hacer duerme_ms(5) fin
     fin
 
-    ; cerrarla: lo que quede, que suene (hasta 3 s); el flujo lo para el
-    ; hilo «sonido» tras medio segundo de silencio
-    público función hda_cierra()
-        hda_espera(3000)
+    ; cerrar la voz «n»: lo que le quede, que suene (hasta 3 s); el flujo lo
+    ; para el hilo «sonido» tras medio segundo de silencio sin ninguna abierta
+    público función hda_cierra(n: nat64)
+        si n = 0 o n > MAX_VOCES entonces devolver fin
+        hda_espera(n, 3000)
         cierra_mutex(dirección(m))
-        abierto := falso
+        voces[n - 1].usada := 0
+        hda_voces := hda_voces - 1
+        si hda_voces = 0 entonces abierto := falso fin
         abre_mutex(dirección(m))
     fin
 
-    ; la frecuencia (48000 o 44100: la más cercana) y los canales (1 o 2);
-    ; si ya suena, lo escrito suena antes y el flujo vuelve a empezar
-    público función hda_formato(hz: nat32, canales: nat32)
-        variable f: nat32
-        variable i: nat32
-        si hz < 46050 entonces hz := 44100 sino hz := 48000 fin
+    ; la frecuencia de la voz (de 8000 a 96000) y sus canales (1 o 2); si
+    ; tiene algo por sonar, suena antes (con el formato de antes)
+    público función hda_formato(n: nat64, hz: nat32, canales: nat32)
+        variable v: puntero a Voz
+        si n = 0 o n > MAX_VOCES entonces devolver fin
+        v := voz(n - 1)
+        si hz < 8000 entonces hz := 8000 fin
+        si hz > 96000 entonces hz := 96000 fin
         si canales < 1 entonces canales := 1 fin
         si canales > 2 entonces canales := 2 fin
-        hda_canales := canales
-        si hz = hda_hz entonces devolver fin
-        hda_espera(3000)
-        ; (y lo que ya ha leído la tarjeta, que salga: 60 ms de silencio)
-        mientras en_marcha y vacío y ahora_ns() - vacío_desde < 60000000 hacer duerme_ms(5) fin
+        si nat64(hz) = v.hz y nat64(canales) = v.canales entonces devolver fin
+        hda_espera(n, 3000)
         cierra_mutex(dirección(m))
-        para_flujo()
-        hda_hz := hz
-        si hz = 44100 entonces fmt := 0x4011 sino fmt := 0x0011 fin
-        i := 0
-        mientras i < n_dacs hacer
-            v4(dacs[i], 2, fmt)
-            i := i + 1
-        fin
+        v.hz := hz
+        v.canales := canales
+        v.avance := (nat64(hz) << 32) div HZ_TARJETA
+        v.fase := 0
+        v.hay_ant := 0
         abre_mutex(dirección(m))
     fin
 
-    ; lo que cabe ahora en el anillo (octetos del programa)
-    público función hda_sitio(): nat64
-        variable x: nat64
+    público función hda_hz_de(n: nat64): nat32
+        si n = 0 o n > MAX_VOCES entonces devolver HZ_TARJETA fin
+        devolver nat32(voces[n - 1].hz)
+    fin
+    público función hda_canales_de(n: nat64): nat32
+        si n = 0 o n > MAX_VOCES entonces devolver 2 fin
+        devolver nat32(voces[n - 1].canales)
+    fin
+
+    ; el volumen de la voz (OSS: SNDCTL_DSP_SETPLAYVOL, izquierda | derecha << 8)
+    público función hda_volumen(n: nat64, i: nat32, d: nat32)
+        si n = 0 o n > MAX_VOCES entonces devolver fin
+        si i > 100 entonces i := 100 fin
+        si d > 100 entonces d := 100 fin
+        voces[n - 1].vol_i := i
+        voces[n - 1].vol_d := d
+    fin
+    público función hda_volumen_de(n: nat64): nat32
+        si n = 0 o n > MAX_VOCES entonces devolver 0 fin
+        devolver nat32(voces[n - 1].vol_i ob (voces[n - 1].vol_d << 8))
+    fin
+
+    ; (con el mutex) la voz, al día con el flujo: si es de otra vuelta, o si
+    ; se ha quedado atrás (la tarjeta ya ha pasado por donde iba), empieza
+    ; ADELANTO por delante de la tarjeta
+    función voz_al_día(v: puntero a Voz)
+        si v.gen <> gen_flujo o v.pos < leído + GUARDA entonces
+            v.gen := gen_flujo
+            v.pos := leído + ADELANTO
+        fin
+    fin
+
+    ; (con el mutex) lo que cabe de la voz (tramas de la tarjeta)
+    función cabe_t(v: puntero a Voz): nat64
+        variable lím: nat64
+        lím := leído + ANILLO - MARGEN
+        si v.pos >= lím entonces devolver 0 fin
+        devolver (lím - v.pos) div 4
+    fin
+
+    ; lo que cabe ahora de la voz «n» (sus octetos)
+    público función hda_sitio(n: nat64): nat64
+        variable v: puntero a Voz
+        variable t, x: nat64
+        si n = 0 o n > MAX_VOCES entonces devolver 0 fin
+        v := voz(n - 1)
         cierra_mutex(dirección(m))
         si en_marcha entonces
             al_día()
-            x := ANILLO - MARGEN - (escrito - leído)
+            voz_al_día(v)
+            t := cabe_t(v)
         sino
-            x := ANILLO - MARGEN - ADELANTO
+            t := (ANILLO - MARGEN - ADELANTO) div 4
         fin
+        ; (las de entrada que dan esas tramas de la tarjeta, con una de margen)
+        si t > 2 entonces x := ((t - 2) * v.hz div HZ_TARJETA) * v.canales * 2 sino x := 0 fin
         abre_mutex(dirección(m))
-        si hda_canales = 1 entonces x := x div 2 fin
-        devolver x yb (nob nat64(3))
+        devolver x
     fin
 
-    ; mete hasta n octetos de d (del núcleo: muestras de 16 bits, con los
-    ; canales del programa) en el anillo; los que han entrado
-    público función hda_mete(d: nat64, n: nat64): nat64
-        variable libre, k, i, hecho, tr: nat64
-        variable s: nat32
+    ; mete hasta n octetos de d (del núcleo: muestras de 16 bits, con el
+    ; formato de la voz «nv») en la mezcla; los que han entrado
+    público función hda_mete(nv: nat64, d: nat64, n: nat64): nat64
+        variable v: puntero a Voz
+        variable t, tramas, i, tb, gi, gd, f: nat64
+        variable l, r, si_, sd_: ent64
+        si nv = 0 o nv > MAX_VOCES entonces devolver 0 fin
+        v := voz(nv - 1)
         cierra_mutex(dirección(m))
         si no en_marcha entonces
             si no empieza_flujo() entonces
@@ -743,36 +907,48 @@ módulo Hda64
             fin
         fin
         al_día()
-        libre := ANILLO - MARGEN - (escrito - leído)
-        hecho := 0
-        si hda_canales = 2 entonces
-            k := n yb (nob nat64(3))
-            si k > libre entonces k := libre yb (nob nat64(3)) fin
-            mientras hecho < k hacer
-                tr := 4096 - ((escrito + hecho) yb 4095)
-                si tr > k - hecho entonces tr := k - hecho fin
-                copia_mem(en_anillo(escrito + hecho), d + hecho, tr)
-                hecho := hecho + tr
+        voz_al_día(v)
+        t := cabe_t(v)
+        tb := v.canales * 2
+        ; (las tramas de entrada que caben: cada una da, como mucho,
+        ; 48000 / hz + 1 de la tarjeta)
+        si t > 2 entonces tramas := (t - 2) * v.hz div HZ_TARJETA sino tramas := 0 fin
+        si tramas > n div tb entonces tramas := n div tb fin
+        gi := (v.vol_i << 16) div 100
+        gd := (v.vol_d << 16) div 100
+        i := 0
+        mientras i < tramas hacer
+            l := ent64(ent16(m16(d + i * tb)))
+            si v.canales = 2 entonces r := ent64(ent16(m16(d + i * tb + 2))) sino r := l fin
+            l := (l * ent64(gi)) >> 16
+            r := (r * ent64(gd)) >> 16
+            si v.hay_ant = 0 entonces
+                v.ant_i := l
+                v.ant_d := r
+                v.hay_ant := 1
+            sino
+                ; (las tramas de la tarjeta entre la de antes y esta)
+                mientras v.fase < (nat64(1) << 32) hacer
+                    f := v.fase >> 16
+                    si_ := v.ant_i + (((l - v.ant_i) * ent64(f)) >> 16)
+                    sd_ := v.ant_d + (((r - v.ant_d) * ent64(f)) >> 16)
+                    suma_en(v.pos, si_)
+                    suma_en(v.pos + 2, sd_)
+                    v.pos := v.pos + 4
+                    v.fase := v.fase + v.avance
+                fin
+                v.fase := v.fase - (nat64(1) << 32)
+                v.ant_i := l
+                v.ant_d := r
             fin
-            escrito := escrito + hecho
-        sino
-            ; (mono: cada muestra, a los dos canales)
-            k := n yb (nob nat64(1))
-            si k * 2 > libre entonces k := (libre div 2) yb (nob nat64(1)) fin
-            i := 0
-            mientras i < k hacer
-                s := m16(d + i)
-                pon_m16(en_anillo(escrito), s)
-                pon_m16(en_anillo(escrito + 2), s)
-                escrito := escrito + 4
-                i := i + 2
-            fin
-            hecho := k
+            i := i + 1
         fin
-        hda_octetos := hda_octetos + hecho
-        si hecho > 0 entonces vacío := falso fin
+        si v.pos > escrito entonces escrito := v.pos fin
+        v.dados := v.dados + tramas * tb
+        hda_octetos := hda_octetos + tramas * tb
+        si tramas > 0 entonces vacío := falso fin
         abre_mutex(dirección(m))
-        devolver hecho
+        devolver tramas * tb
     fin
 
     función copia_mem(a: nat64, de: nat64, n: nat64)

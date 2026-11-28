@@ -5,8 +5,9 @@
  * 1000 Hz a 44,1 kHz en mono. Lo que suena lo graba QEMU (-audiodev wav) y
  * las pruebas lo miran (nucleo32/sonido/oye.py): dos ráfagas, de su
  * frecuencia y su largo, sin cortes. Y lo demás de OSS: SETFMT, SPEED,
- * CHANNELS, GETOSPACE, GETODELAY, SYNC, y que dos a la vez no (EBUSY). Sin
- * tarjeta, /dev/dsp da ENXIO. Estático. */
+ * CHANNELS, GETOSPACE, GETODELAY, SYNC, y que se puede abrir otro a la vez
+ * ([adelgaza] la mezcla del núcleo; antes, EBUSY: la mezcla de verdad la
+ * prueba MMEZCLA). Sin tarjeta, /dev/dsp da ENXIO. Estático. */
 #include "comun.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -72,7 +73,9 @@ int main(void)
 		return acaba("MSONIDO");
 	}
 	otro = open("/dev/dsp", O_WRONLY);
-	MIRA(otro < 0 && errno == EBUSY, "otro a la vez: EBUSY");
+	MIRA(otro >= 0, "otro a la vez: también (la mezcla)");
+	if (otro >= 0)
+		close(otro);
 	x = AFMT_S16_LE;
 	MIRA(ioctl(fd, SNDCTL_DSP_SETFMT, &x) == 0 && x == AFMT_S16_LE, "SNDCTL_DSP_SETFMT: 16 bits");
 	x = 2;
@@ -90,10 +93,10 @@ int main(void)
 	usleep(400000);
 	x = 1;
 	MIRA(ioctl(fd, SNDCTL_DSP_CHANNELS, &x) == 0 && x == 1, "SNDCTL_DSP_CHANNELS: 1");
+	x = 4000;
+	MIRA(ioctl(fd, SNDCTL_DSP_SPEED, &x) == 0 && x == 8000, "SNDCTL_DSP_SPEED: la más cercana que sabe (8000)");
 	x = 44100;
 	MIRA(ioctl(fd, SNDCTL_DSP_SPEED, &x) == 0 && x == 44100, "SNDCTL_DSP_SPEED: 44100");
-	x = 22050;
-	MIRA(ioctl(fd, SNDCTL_DSP_SPEED, &x) == 0 && x == 44100, "SNDCTL_DSP_SPEED: la que tiene, la más cercana");
 	MIRA(toca(fd, 1000, 44100, 1, 500), "medio segundo de 1000 Hz, mono, a 44,1 kHz");
 	MIRA(close(fd) == 0, "close: lo que queda, suena");
 	fd = open("/dev/dsp", O_WRONLY);
