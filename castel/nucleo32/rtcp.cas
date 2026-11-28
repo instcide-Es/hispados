@@ -273,11 +273,17 @@ módulo Rtcp
         c.ip := ip
         c.de_escucha := 0
         c.aceptada := cierto
-        puerto_libre := puerto_libre + 1
-        si puerto_libre < 49152 o puerto_libre > 65000 entonces puerto_libre := 49152 + ((ahora() * 7) yb 4095) fin
+        ; (AUDITORÍA P4) el puerto de salida, al azar entre 49152 y 65535 (antes,
+        ; seguidos: el siguiente se adivinaba), sin repetir el de otra conexión
+        mientras cierto hacer
+            puerto_libre := 49152 + (al_azar() mod 16384)
+            i := 0
+            mientras i < MAX_CONEX y (i = k o no conex[i].usada o conex[i].puerto_l <> puerto_libre) hacer i := i + 1 fin
+            si i = MAX_CONEX entonces romper fin
+        fin
         c.puerto_l := puerto_libre
         c.puerto_r := puerto
-        c.iss := ahora() * 64000 + puerto_libre * 1000003
+        c.iss := al_azar()                     ; (AUDITORÍA P4) antes, del reloj: se adivinaba
         c.snd_una := c.iss
         c.snd_nxt := c.iss + 1
         c.snd_wnd := 1
@@ -433,7 +439,7 @@ módulo Rtcp
         c.ip := ip
         c.puerto_l := pl
         c.puerto_r := lee16(p)
-        c.iss := ahora() * 64000 + c.puerto_r * 1000003 + lee32(p + 4) * 2654435761
+        c.iss := al_azar()                     ; (AUDITORÍA P4) antes, del reloj: se adivinaba
         c.snd_una := c.iss
         c.snd_nxt := c.iss + 1
         c.snd_wnd := lee16(p + 14)
