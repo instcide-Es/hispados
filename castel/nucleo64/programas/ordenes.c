@@ -30,9 +30,13 @@
  * «< ARCHIVO» se lee de él. Las comillas ("..." o '...') juntan palabras.
  * Los errores, en español, con el número de error de Linux explicado.
  * Ctrl+C cierra el programa que corre (el intérprete sigue).
+ * [etapa 13] Con cuentas en la casa (/casa/.hispa/usuarios) y como uid 0,
+ * antes de nada la entrada: ENTRAR (programas/usuarios), que vuelve aquí
+ * como el usuario que entra (con HOME y la carpeta, su casa).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sis.h"
 
+enum { S_GETUID_ = 102 };
 enum { S_STAT_ = 4, S_FSTAT_ = 5, S_DUP2_ = 33, S_GETCWD_ = 79, S_CHDIR_ = 80, S_RENAME_ = 82,
        S_MKDIR_ = 83, S_RMDIR_ = 84, S_UNLINK_ = 87, S_GETDENTS64_ = 217 };
 enum { EINTR_ = 4, EXDEV_ = 18, EISDIR_ = 21, ENOTDIR_ = 20, ENOEXEC_ = 8, EACCES_ = 13 };
@@ -571,6 +575,25 @@ int principal(i64 *sp)
 	u64 act[4];
 	u64 n;
 	entorno = argv + argc + 1;
+	/* [etapa 13] (docs/64/HISPA-64.md, sección 31) con cuentas en la casa y
+	 * como uid 0 (lo arranca el núcleo): antes, la entrada (ENTRAR pide el
+	 * usuario y la contraseña y vuelve aquí como él); sin cuentas, como siempre */
+	{
+		u64 st[18];
+		char **e;
+		int sin = 0;
+
+		for (e = entorno; *e; e++)
+			if (igual(*e, "HISPA_SIN_ENTRADA=1"))
+				sin = 1;
+		if (!sin && sis(S_GETUID_, 0, 0, 0) == 0 && sis(S_STAT_, "/casa/.hispa/usuarios", st, 0) == 0 && sis(S_STAT_, "/ENTRAR", st, 0) == 0) {
+			char *a[2];
+
+			a[0] = "/ENTRAR";
+			a[1] = 0;
+			sis(S_EXECVE, "/ENTRAR", a, entorno);
+		}
+	}
 	es_terminal = sis(S_IOCTL, 0, TCGETS, tio) == 0;
 	act[0] = (u64)al_ctrl_c; act[1] = 0x04000000; act[2] = (u64)vuelve_de_senal; act[3] = 0;     /* SA_RESTORER */
 	sis6(S_SIGACTION, 2, (i64)act, 0, 8, 0, 0);

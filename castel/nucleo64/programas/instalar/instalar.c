@@ -22,11 +22,15 @@
  *  - Antes de escribir nada: qué disco, qué hay en él, qué se pierde y qué
  *    queda, y una confirmación escrita («BORRAR» o «INSTALAR»).
  *  - El primer usuario: su nombre en la casa (/casa/.config/usuario.txt), o
- *    la casa de siempre.
+ *    la casa de siempre. [etapa 13] (docs/64/HISPA-64.md, sección 31) Con
+ *    un nombre, la primera vez que arranque el escritorio la casa pasa a ser
+ *    suya (el núcleo: /casa/NOMBRE, administrador) y pone su contraseña en
+ *    la pantalla de entrada; con --clave, ya instalada así (la base con su
+ *    Argon2id y su casa).
  *
  *   INSTALAR                       (pregunta todo)
  *   INSTALAR --ventana             (lo mismo, en una ventana del escritorio)
- *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N]
+ *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N [--clave C]]
  *                                  (sin preguntar: las pruebas)
  *   INSTALAR --lista               (los discos y lo que tienen)
  */
@@ -44,6 +48,7 @@
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
+#include "cuentas.h"
 
 #define MAX_DISCOS 16
 #define MAX_ARCH 512
@@ -63,7 +68,8 @@ static int n_arch;
 static uint64_t sis_oct;	/* lo que ocupa una copia del sistema */
 static char uefi[8], nvram[8];
 /* lo pedido por la línea */
-static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64];
+static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64], a_clave[128];
+static int cuenta_ya(const char *C, const char *usuario);
 static int con_args, con_usuario;
 
 static const char *que_disco(const h_disco *d)
@@ -525,6 +531,8 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		if (escribe_texto(r, t))
 			return mal("no se puede escribir %s", r);
 		ui_dice("el primer usuario: «%s» (%s/.config/usuario.txt)", usuario, C);
+		if (a_clave[0] && cuenta_ya(C, usuario))
+			return mal("no se puede hacer la cuenta de «%s»", usuario);
 	} else {
 		ui_dice("sin nombre de usuario: la casa de siempre");
 	}
@@ -591,6 +599,55 @@ static void lista(void)
 	}
 }
 
+/* [etapa 13] con --clave: la casa ya de varios usuarios, con el primero
+ * (administrador, con su contraseña en Argon2id): lo de la casa, a la suya
+ * (C/CUENTA), y la base (C/.hispa/usuarios), como la deja el núcleo al
+ * pasar una casa de antes (Casa64.casa_migra); 0 bien */
+static int cuenta_ya(const char *C, const char *usuario)
+{
+	static const char *dentro[] = { "Documentos", "Descargas", ".config" };
+	cu_usuario u;
+	char r[300], r2[300];
+	FILE *f;
+	unsigned k;
+
+	memset(&u, 0, sizeof u);
+	cu_cuenta_de(usuario, u.nombre);
+	if (!u.nombre[0])
+		snprintf(u.nombre, sizeof u.nombre, "usuario");
+	snprintf(u.visible, sizeof u.visible, "%s", usuario);
+	for (k = 0; u.visible[k]; k++)
+		if (u.visible[k] == ':')
+			u.visible[k] = ' ';
+	u.uid = CU_PRIMER_UID;
+	u.admin = 1;
+	if (cu_hash(a_clave, u.clave, sizeof u.clave))
+		return -1;
+	cu_borra(a_clave, sizeof a_clave);
+	snprintf(r, sizeof r, "%s/%s", C, u.nombre);
+	if (mkdir(r, 0700) && errno != EEXIST)
+		return -1;
+	for (k = 0; k < sizeof dentro / sizeof dentro[0]; k++) {
+		snprintf(r, sizeof r, "%s/%s", C, dentro[k]);
+		snprintf(r2, sizeof r2, "%s/%s/%s", C, u.nombre, dentro[k]);
+		if (rename(r, r2))
+			return -1;
+	}
+	snprintf(r, sizeof r, "%s/.hispa", C);
+	mkdir(r, 0700);
+	snprintf(r, sizeof r, "%s/.hispa/usuarios", C);
+	f = fopen(r, "w");
+	if (!f)
+		return -1;
+	fprintf(f, "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano.\n");
+	fprintf(f, "%s:%u:1:%s:%s\n", u.nombre, u.uid, u.visible, u.clave);
+	if (fclose(f))
+		return -1;
+	ui_dice("la cuenta del primer usuario: «%s» (uid %u, administrador, con su contraseña en Argon2id), su casa %s/%s", u.nombre, u.uid, C, u.nombre);
+	cu_borra(&u, sizeof u);
+	return 0;
+}
+
 static int args_(const char *a, const char *nombre, char *d, int cabe)
 {
 	const char *p = strstr(a, nombre);
@@ -628,8 +685,14 @@ int ofi_principal(const char *args)
 		args_(args, "--modo", a_modo, sizeof a_modo);
 		args_(args, "--confirma", a_confirma, sizeof a_confirma);
 		con_usuario = args_(args, "--usuario", a_usuario, sizeof a_usuario);
+		args_(args, "--clave", a_clave, sizeof a_clave);
 	}
 	n_discos = lista_discos(discos, MAX_DISCOS);
+	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 da EPERM a los demás): con ADMIN */
+	if (n_discos < 0 && geteuid() != 0) {
+		printf("INSTALAR: hace falta ser administrador: «ADMIN INSTALAR%s%s» (o, en el escritorio, «Instalar…» del menú Inicio)\n", args && args[0] ? " " : "", args ? args : "");
+		return 1;
+	}
 	if (args && strstr(args, "--lista")) {
 		if (n_discos < 0) {
 			printf("INSTALAR: el núcleo no da la lista de los discos\n");
@@ -820,6 +883,7 @@ int ofi_principal(const char *args)
 	} else {
 		ui_pantalla("El primer usuario");
 		ui_texto("La casa (/casa) es donde se guarda lo de cada uno: Documentos, Descargas, lo del navegador.");
+		ui_texto("Con un nombre, será quien administra el equipo: al arrancar el escritorio la primera vez, pondrá su contraseña (luego se crean más cuentas con USUARIOS).");
 		if (ui_pide("¿Cómo se llama quien va a usar el equipo? (Intro, sin nada: la casa de siempre, sin nombre)", usuario, sizeof usuario)) {
 			ui_fin();
 			return 2;

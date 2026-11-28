@@ -631,6 +631,25 @@ módulo Fat64
         devolver nulo
     fin
 
+    ; [etapa 13] el nombre 8.3 («MERCED~1») de lo que se llama «nombre» en la
+    ; carpeta d, en sal (16); falso si no está (Vfs64: el alias de la casa de
+    ; un usuario, que FAT también acepta al buscar)
+    público función fat_corto(m: nat32, d: puntero a Nodo, nombre: puntero a byte, sal: puntero a byte): bool
+        variable x: puntero a Montaje
+        variable h: Ent
+        variable i: nat64
+        x := mm(m)
+        sal[0] := 0
+        i := 0
+        mientras siguiente(x, d, i, h) hacer
+            si igual_nombre(dirección(h.nombre[0]), nombre) entonces
+                copia_texto(sal, dirección(h.corto[0]), 16)
+                devolver cierto
+            fin
+        fin
+        devolver falso
+    fin
+
     ; la entrada que sigue a «galleta» (0 «.», 1 «..», luego 2 + su número):
     ; su nombre, si es carpeta y su número de nodo; falso al acabar
     público función fat_lista(m: nat32, d: puntero a Nodo, ref galleta: nat64, nombre: puntero a byte, ref carpeta: bool, ref ino: nat64): bool

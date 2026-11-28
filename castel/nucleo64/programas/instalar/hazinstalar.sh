@@ -21,9 +21,9 @@ I=$R/build/instalar-obj
 mkdir -p "$I" "$S"
 CF="-std=gnu11 -O2 -g0 -fno-stack-protector -DOFI_HISPA64"
 W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-result -Wno-format-truncation"
-INC="-I$OFI/comun -I$AQUI"
+INC="-I$OFI/comun -I$AQUI -I$AQUI/../usuarios"
 COMUN="$O/comun_texto.o $O/comun_ttf.o $O/comun_letras.o $O/comun_lienzo.o $O/letras_dejavu.o $O/so_hispa64.o"
-for f in $COMUN; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
+for f in $COMUN "$O/cuentas.o" "$O/monocypher_cu.o"; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
 compila() {   # FUENTE OBJETO [opciones]
   local c=$1 o=$2; shift 2
   if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" -name '*.h' -newer "$o" | head -1)" ] || [ "$AQUI/hazinstalar.sh" -nt "$o" ]; then
@@ -35,7 +35,8 @@ compila "$AQUI/disco.c" "$I/disco.o"
 compila "$AQUI/ui.c" "$I/ui.o"
 compila "$AQUI/instalar.c" "$I/instalar.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/INSTALAR" "$I/instalar.o" "$I/disco.o" "$I/ui.o" $COMUN -lm
+# ([etapa 13] con las cuentas: --clave, y la casa ya del primer usuario)
+"$M" -static -o "$S/INSTALAR" "$I/instalar.o" "$I/disco.o" "$I/ui.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 HECHOS="INSTALAR"
 if [ -f "$AQUI/actualizar.c" ]; then
   BR=$R/terceros/bearssl

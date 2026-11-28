@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <termios.h>
 #include "so.h"
 #include "texto.h"
 #include "lienzo.h"
@@ -344,18 +345,36 @@ int ui_elige(const char *pregunta, const char **op, int n)
 	}
 }
 
-int ui_pide(const char *pregunta, char *d, int cabe)
+/* [etapa 13] (oculta: una contraseña: sin eco en texto, puntos en la
+ * ventana, y no se dice por la salida) */
+static int pide_(const char *pregunta, char *d, int cabe, int oculta)
 {
 	int n;
 
 	ui_dice("pregunta: %s", pregunta);
 	if (!con_ventana) {
+		struct termios t, sin;
+		int tty = oculta && tcgetattr(0, &t) == 0, r;
+
 		printf("  %s ", pregunta);
-		if (linea(d, cabe)) {
+		if (tty) {
+			sin = t;
+			sin.c_lflag &= ~(tcflag_t)ECHO;
+			tcsetattr(0, TCSANOW, &sin);
+		}
+		r = linea(d, cabe);
+		if (tty) {
+			tcsetattr(0, TCSANOW, &t);
+			printf("\n");
+		}
+		if (r) {
 			ui_dice("respuesta: (nada: fin de la entrada)");
 			return -1;
 		}
-		ui_dice("respuesta: «%s»", d);
+		if (oculta)
+			ui_dice("respuesta: (la contraseña, %d octetos)", (int)strlen(d));
+		else
+			ui_dice("respuesta: «%s»", d);
 		return 0;
 	}
 	d[0] = 0;
@@ -369,8 +388,23 @@ int ui_pide(const char *pregunta, char *d, int cabe)
 		y = envuelve(pregunta, 1, 0x1A1E24, 1, y + 4) - 4;
 		lz_rect(&L, 22, y, AN - 44, 32, 0xFFFFFF);
 		lz_marco(&L, 22, y, AN - 44, 32, 0x23527C);
-		lz_ui(&L, 32, y + 21, d, 0x1A1E24);
-		lz_rect(&L, 32 + lz_ui_ancho(d) + 1, y + 7, 2, 18, 0x1A1E24);
+		if (oculta) {
+			char pt[200];
+			int k, m = 0;
+
+			/* (un punto por letra: las de UTF-8, una) */
+			for (k = 0; d[k] && m + 4 < (int)sizeof pt; k++)
+				if ((d[k] & 0xC0) != 0x80) {
+					memcpy(pt + m, "\xe2\x80\xa2", 3);
+					m += 3;
+				}
+			pt[m] = 0;
+			lz_ui(&L, 32, y + 21, pt, 0x1A1E24);
+			lz_rect(&L, 32 + lz_ui_ancho(pt) + 1, y + 7, 2, 18, 0x1A1E24);
+		} else {
+			lz_ui(&L, 32, y + 21, d, 0x1A1E24);
+			lz_rect(&L, 32 + lz_ui_ancho(d) + 1, y + 7, 2, 18, 0x1A1E24);
+		}
 		lz_ui(&L, 24, AL - 14, "Escriba y pulse Intro; Esc: salir", 0x5A6470);
 		muestra();
 		if (!suceso(&s))
@@ -378,7 +412,10 @@ int ui_pide(const char *pregunta, char *d, int cabe)
 		if (s.clase != SO_TECLA)
 			continue;
 		if (s.tecla == SO_INTRO || s.tecla == 13) {
-			ui_dice("respuesta: «%s»", d);
+			if (oculta)
+				ui_dice("respuesta: (la contraseña, %d octetos)", (int)strlen(d));
+			else
+				ui_dice("respuesta: «%s»", d);
 			return 0;
 		}
 		if (s.tecla == SO_ESC) {
@@ -407,6 +444,16 @@ int ui_pide(const char *pregunta, char *d, int cabe)
 			d[n] = 0;
 		}
 	}
+}
+
+int ui_pide(const char *pregunta, char *d, int cabe)
+{
+	return pide_(pregunta, d, cabe, 0);
+}
+
+int ui_pide_clave(const char *pregunta, char *d, int cabe)
+{
+	return pide_(pregunta, d, cabe, 1);
 }
 
 void ui_progreso(int tanto, const char *f, ...)

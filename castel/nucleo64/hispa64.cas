@@ -549,6 +549,9 @@ módulo Hispa64
         ; [etapa 11 a] la casa (/casa, con su diario), antes de que se use nada
         si no tiene("sincasa") entonces
             valor_de("casa=", dirección(v[0]))
+            ; [etapa 13] «usuarios»: la casa de antes, al primer usuario; «prueba=cortemigra»: cortada a medias
+            pide_usuarios := tiene("usuarios")
+            prueba_migra := tiene("prueba=cortemigra")
             prepara_casa(dirección(v[0]))
             si tiene("prueba=cortediario1") entonces prepara_corte(1) fin
             si tiene("prueba=cortediario2") entonces prepara_corte(2) fin

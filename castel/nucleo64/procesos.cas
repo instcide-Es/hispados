@@ -209,6 +209,14 @@ módulo Procesos
         reg_arch: puntero a nat32
         mapas, mapas_cap: nat64
         reg_cap: nat64
+        ; [etapa 13] quién es (docs/64/HISPA-64.md, sección 31): el uid y el
+        ; gid real, efectivo y guardado, y los grupos de más, como en Linux;
+        ; se heredan al bifurcar (copia del Proceso) y al ejecutar (execve los
+        ; pasa al nuevo; con ADMIN o USUARIOS de la unidad, el efectivo y el
+        ; guardado, 0). Lo que arranca el núcleo (lanza), uid 0
+        ruid, euid, suid, rgid, egid, sgid: nat64
+        n_grupos: nat64
+        grupos: arreglo [32] de nat32
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -1610,26 +1618,33 @@ módulo Procesos
         variable b: nat64
         variable i: nat32
         variable q: puntero a Proceso
-        variable hay: bool
+        variable hay, negado: bool
         variable g: nat64
         si s > 64 entonces devolver -22 fin
         g := 0
         si pid = 0 entonces g := yo_.grupo fin
         si pid < -1 entonces g := nat64(-pid) fin
         hay := falso
+        negado := falso
         b := toma(dirección(procs_cerrojo))
         i := 0
         mientras i < MAX_PROC hacer
             si tabla[i] <> 0 entonces
                 q := puntero(tabla[i])
                 si q.terminado = 0 y ((pid > 0 y q.id = nat64(pid)) o (pid = -1 y q <> yo_) o (pid <= 0 y pid <> -1 y q.grupo = g)) entonces
-                    hay := cierto
-                    si s <> 0 entonces señala_proceso_(q, s, 0, yo_.id) fin
+                    ; ([etapa 13] solo a los suyos, si no es uid 0)
+                    si puede_señalar(yo_, q) entonces
+                        hay := cierto
+                        si s <> 0 entonces señala_proceso_(q, s, 0, yo_.id) fin
+                    sino
+                        negado := cierto
+                    fin
                 fin
             fin
             i := i + 1
         fin
         suelta(dirección(procs_cerrojo), b)
+        si no hay y negado entonces devolver -1 fin       ; EPERM
         si no hay entonces devolver -3 fin
         devolver 0
     fin
@@ -1640,9 +1655,10 @@ módulo Procesos
         variable i, k: nat32
         variable q: puntero a Proceso
         variable t: puntero a Hilo
-        variable hay: bool
+        variable hay, negado: bool
         si s > 64 entonces devolver -22 fin
         hay := falso
+        negado := falso
         b := toma(dirección(procs_cerrojo))
         i := 0
         mientras i < MAX_PROC y no hay hacer
@@ -1655,7 +1671,8 @@ módulo Procesos
                             t := puntero(q.hilos[k])
                             si t.tid = tid entonces
                                 hay := cierto
-                                si s <> 0 entonces señala_hilo_(q, t, s, nob nat64(5), yo_.id) fin      ; SI_TKILL (-6)
+                                si no puede_señalar(yo_, q) entonces negado := cierto      ; [etapa 13]
+                                sino si s <> 0 entonces señala_hilo_(q, t, s, nob nat64(5), yo_.id) fin      ; SI_TKILL (-6)
                                 romper
                             fin
                         fin
@@ -1667,6 +1684,7 @@ módulo Procesos
         fin
         suelta(dirección(procs_cerrojo), b)
         si no hay entonces devolver -3 fin
+        si negado entonces devolver -1 fin             ; EPERM
         devolver 0
     fin
 
@@ -2546,16 +2564,17 @@ módulo Procesos
         tabla[j + 13] := plat_v
         tabla[j + 14] := 17             ; AT_CLKTCK
         tabla[j + 15] := 100
-        tabla[j + 16] := 11             ; AT_UID, AT_EUID, AT_GID, AT_EGID: 0
-        tabla[j + 17] := 0
+        tabla[j + 16] := 11             ; AT_UID, AT_EUID, AT_GID, AT_EGID ([etapa 13] los de verdad)
+        tabla[j + 17] := p.ruid
         tabla[j + 18] := 12
-        tabla[j + 19] := 0
+        tabla[j + 19] := p.euid
         tabla[j + 20] := 13
-        tabla[j + 21] := 0
+        tabla[j + 21] := p.rgid
         tabla[j + 22] := 14
-        tabla[j + 23] := 0
-        tabla[j + 24] := 23             ; AT_SECURE
+        tabla[j + 23] := p.egid
+        tabla[j + 24] := 23             ; AT_SECURE ([etapa 13] 1 si el efectivo no es el real: ADMIN, USUARIOS)
         tabla[j + 25] := 0
+        si p.ruid <> p.euid o p.rgid <> p.egid entonces tabla[j + 25] := 1 fin
         ; [etapa 7] AT_BASE (el cargador dinámico), AT_FLAGS, AT_HWCAP, AT_HWCAP2, AT_MINSIGSTKSZ
         tabla[j + 26] := 7
         tabla[j + 27] := p.base_interp
@@ -3455,6 +3474,16 @@ módulo Procesos
             devolver -12
         fin
         q.espacio := nat64(e)
+        ; [etapa 13] quién será: el de antes; ADMIN y USUARIOS de la unidad (los
+        ; módulos de GRUB, que nadie puede cambiar), con el efectivo 0 (como un
+        ; programa setuid de root); el guardado, el efectivo (como Linux)
+        q.ruid := p.ruid
+        q.euid := p.euid
+        q.rgid := p.rgid
+        q.egid := p.egid
+        si de_unidad y elevado(abs) entonces q.euid := 0 fin
+        q.suid := q.euid
+        q.sgid := q.egid
         r := 0
         t1 := tsc()
         si no carga_elf(q, buf, tam, de_unidad) entonces r := -8         ; ENOEXEC
@@ -3480,6 +3509,9 @@ módulo Procesos
         p.brk := q.brk
         p.al_dir := q.al_dir
         p.al_phnum := q.al_phnum
+        p.euid := q.euid                ; [etapa 13]
+        p.suid := q.suid
+        p.sgid := q.sgid
         p.n_reg := q.n_reg
         regs_crece(p, (q.n_reg + TROZO_FD - 1) yb (nob nat64(TROZO_FD - 1)))      ; ([etapa 10 g] las de p, que quepan; las de q caben)
         i := 0
@@ -3811,6 +3843,57 @@ módulo Procesos
         ; planificador, el de despierta_todos, arreglado: sección 17)
         al_hilo := crea(nat64(dirección(hilo_alarmas)), 0, "alarmas", INTERACTIVO, CUALQUIERA)
         al_tic_proceso := nat64(dirección(al_tic_))
+        vfs_al_uid := nat64(dirección(uid_vfs_))            ; [etapa 13]
+    fin
+
+    ; [etapa 13] (Vfs64.vfs_al_uid) el uid efectivo del proceso del hilo que
+    ; llama; 0 si es un hilo del núcleo (o el sistema se ha parado: Registro64)
+    función uid_vfs_(): nat64
+        variable p: puntero a Proceso
+        si en_parada entonces devolver 0 fin
+        p := mío()
+        si p = nulo entonces devolver 0 fin
+        devolver p.euid
+    fin
+
+    ; [etapa 13] ¿es abs (la ruta del programa, absoluta) uno de los que
+    ; corren con el uid efectivo 0: /ADMIN o /USUARIOS (o /bin/..., /usr/...,
+    ; /lib/...: la misma unidad)? Sin mirar las mayúsculas
+    función elevado(abs: puntero a byte): bool
+        variable i, ini: nat32
+        i := 0
+        ini := 0
+        mientras abs[i] <> 0 hacer
+            si abs[i] = '/' entonces ini := i + 1 fin
+            i := i + 1
+        fin
+        devolver igual_mayús(dirección(abs[ini]), "ADMIN") o igual_mayús(dirección(abs[ini]), "USUARIOS")
+    fin
+
+    función igual_mayús(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        variable c: nat32
+        i := 0
+        mientras b[i] <> 0 hacer
+            c := a[i]
+            si c >= 'a' y c <= 'z' entonces c := c - 32 fin
+            si c <> b[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver a[i] = 0
+    fin
+
+    ; [etapa 13] ¿es p administrador ahora (el uid efectivo 0)? (lo que piden
+    ; las llamadas de los servicios: la 600, la 601, la 610 del Wi-Fi...)
+    público función es_admin(p: puntero a Proceso): bool
+        devolver p.euid = 0
+    fin
+
+    ; [etapa 13] ¿puede yo_ mandarle una señal a q? (como Linux: uid 0, o su
+    ; real o efectivo es el real o el guardado de q)
+    público función puede_señalar(yo_: puntero a Proceso, q: puntero a Proceso): bool
+        si yo_.euid = 0 entonces devolver cierto fin
+        devolver yo_.ruid = q.ruid o yo_.ruid = q.suid o yo_.euid = q.ruid o yo_.euid = q.suid
     fin
 
     ; ---- [etapa 11] el tiempo de procesador; ITIMER_VIRTUAL y ITIMER_PROF ----

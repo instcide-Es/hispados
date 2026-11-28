@@ -43,11 +43,14 @@
 ;  FIONREAD de las tuberías. Al volver, Procesos.antes_de_volver: las
 ;  señales y repetir lo interrumpido (SA_RESTART); rt_sigreturn vuelve con
 ;  iretq (todos los registros).
+;  [etapa 13] (sección 31) Quién es: 102, 104 a 108, 113 a 120, 122 y 123
+;  (getuid... setresuid, setgroups, getgroups), como Linux (credencial_); la
+;  600, solo con el uid efectivo 0; la 601, hispa_usuarios (Casa64).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Casa64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -1059,7 +1062,31 @@ módulo Sistema
         pon_num(d, k, p.id)
         pon_txt(d, k, "\nPPid:\t")
         pon_num(d, k, p.padre)
-        pon_txt(d, k, "\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t")
+        ; ([etapa 13] los de verdad: real, efectivo, guardado y el de los archivos, que es el efectivo)
+        pon_txt(d, k, "\nTracerPid:\t0\nUid:\t")
+        pon_num(d, k, p.ruid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.euid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.suid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.euid)
+        pon_txt(d, k, "\nGid:\t")
+        pon_num(d, k, p.rgid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.egid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.sgid)
+        pon_txt(d, k, "\t")
+        pon_num(d, k, p.egid)
+        pon_txt(d, k, "\nGroups:\t")
+        i := 0
+        mientras nat64(i) < p.n_grupos y i < 32 hacer
+            pon_num(d, k, nat64(p.grupos[i]))
+            pon_txt(d, k, " ")
+            i := i + 1
+        fin
+        pon_txt(d, k, "\nFDSize:\t")
         pon_num(d, k, p.fd_cap)
         pág := 0
         e := puntero(p.espacio)
@@ -2498,7 +2525,9 @@ módulo Sistema
             caso 2: r := abre(p, -100, a1, a2)
             caso 3: r := cierra(p, a1)
             caso 436: r := cierra_rango(p, a1, a2, a3)                ; [etapa 10 e] close_range
-            caso 600: r := hispa_instala(p, a1, a2, a3, a4, a5)        ; [etapa 12] hispa_instala (Instala64: INSTALAR y ACTUALIZAR)
+            caso 600:                                                   ; [etapa 12] hispa_instala (Instala64: INSTALAR y ACTUALIZAR)
+                si p.euid <> 0 entonces r := EPERM sino r := hispa_instala(p, a1, a2, a3, a4, a5) fin     ; ([etapa 13] solo uid 0: ADMIN)
+            caso 601: r := hispa_usuarios(p, a1, a2)                     ; [etapa 13] los usuarios (Casa64)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)
             caso 5: r := fstat_(p, a1, a2)
@@ -2736,7 +2765,10 @@ módulo Sistema
             caso 88: r := symlink_(p, a1, -100, a2)             ; [etapa 10 g] symlink y symlinkat
             caso 266: r := symlink_(p, a1, ent64(a2), a3)
             caso 267: r := readlink_(p, ent64(a1), a2, a3, a4)
-            caso 102, 104, 107, 108: r := 0
+            ; [etapa 13] getuid, getgid, geteuid, getegid, setuid, setgid,
+            ; setreuid, setregid, getgroups, setgroups, setresuid, getresuid,
+            ; setresgid, getresgid, setfsuid, setfsgid: como Linux
+            caso 102, 104, 105, 106, 107, 108, 113, 114, 115, 116, 117, 118, 119, 120, 122, 123: r := credencial_(p, n, a1, a2, a3)
             caso 158: r := arch_(p, a1, a2)
             caso 162:
                 vfs_sync()
@@ -2794,6 +2826,158 @@ módulo Sistema
         antes_de_volver(m, cierto, n)
         si l64(m + 120) >= TOPE entonces sal(0, SIGSEGV) fin
         devolver iret
+    fin
+
+    ; ---- [etapa 13] quién es: uid, gid y los grupos (docs/64/HISPA-64.md, sección 31) ----
+    ; Como Linux: cambiar a cualquiera, solo con el efectivo 0; si no, solo
+    ; entre los que ya tiene (el real, el efectivo y el guardado), y si no,
+    ; EPERM. Los números son de 32 bits; -1 (0xFFFFFFFF), «no se cambia».
+    constante NINGUNO = 0xFFFFFFFF
+
+    ; ¿puede ponerse x (uno de los suyos: r, e, s) sin ser uid 0?
+    función de_los_suyos(x: nat64, r: nat64, e: nat64, s: nat64): bool
+        devolver x = r o x = e o x = s
+    fin
+
+    función pon_u32(p: puntero a Proceso, v: nat64, x: nat64): bool
+        variable w: nat32
+        w := nat32(x)
+        si v = 0 entonces devolver cierto fin
+        devolver copia_a(p, v, nat64(dirección(w)), 4)
+    fin
+
+    función credencial_(p: puntero a Proceso, n: nat64, a1: nat64, a2: nat64, a3: nat64): ent64
+        variable r, e, s: nat64
+        variable i: nat32
+        variable g: arreglo [32] de nat32
+        r := a1 yb 0xFFFFFFFF
+        e := a2 yb 0xFFFFFFFF
+        s := a3 yb 0xFFFFFFFF
+        según n
+            caso 102: devolver ent64(p.ruid)
+            caso 104: devolver ent64(p.rgid)
+            caso 107: devolver ent64(p.euid)
+            caso 108: devolver ent64(p.egid)
+            caso 122: devolver ent64(p.euid)        ; setfsuid: el de los archivos es el efectivo (se dice cuál; no se cambia aparte)
+            caso 123: devolver ent64(p.egid)
+            caso 105:                               ; setuid
+                si r = NINGUNO entonces devolver EINVAL fin
+                si p.euid = 0 entonces
+                    p.ruid := r
+                    p.euid := r
+                    p.suid := r
+                sino si r = p.ruid o r = p.suid entonces
+                    p.euid := r
+                sino
+                    devolver EPERM
+                fin
+                devolver 0
+            caso 106:                               ; setgid
+                si r = NINGUNO entonces devolver EINVAL fin
+                si p.euid = 0 entonces
+                    p.rgid := r
+                    p.egid := r
+                    p.sgid := r
+                sino si r = p.rgid o r = p.sgid entonces
+                    p.egid := r
+                sino
+                    devolver EPERM
+                fin
+                devolver 0
+            caso 113:                               ; setreuid
+                si p.euid <> 0 entonces
+                    si r <> NINGUNO y r <> p.ruid y r <> p.euid entonces devolver EPERM fin
+                    si e <> NINGUNO y no de_los_suyos(e, p.ruid, p.euid, p.suid) entonces devolver EPERM fin
+                fin
+                s := p.ruid
+                si r <> NINGUNO entonces p.ruid := r fin
+                si e <> NINGUNO entonces p.euid := e fin
+                si r <> NINGUNO o (e <> NINGUNO y e <> s) entonces p.suid := p.euid fin
+                devolver 0
+            caso 114:                               ; setregid
+                si p.euid <> 0 entonces
+                    si r <> NINGUNO y r <> p.rgid y r <> p.egid entonces devolver EPERM fin
+                    si e <> NINGUNO y no de_los_suyos(e, p.rgid, p.egid, p.sgid) entonces devolver EPERM fin
+                fin
+                s := p.rgid
+                si r <> NINGUNO entonces p.rgid := r fin
+                si e <> NINGUNO entonces p.egid := e fin
+                si r <> NINGUNO o (e <> NINGUNO y e <> s) entonces p.sgid := p.egid fin
+                devolver 0
+            caso 117:                               ; setresuid
+                si p.euid <> 0 entonces
+                    si r <> NINGUNO y no de_los_suyos(r, p.ruid, p.euid, p.suid) entonces devolver EPERM fin
+                    si e <> NINGUNO y no de_los_suyos(e, p.ruid, p.euid, p.suid) entonces devolver EPERM fin
+                    si s <> NINGUNO y no de_los_suyos(s, p.ruid, p.euid, p.suid) entonces devolver EPERM fin
+                fin
+                si r <> NINGUNO entonces p.ruid := r fin
+                si e <> NINGUNO entonces p.euid := e fin
+                si s <> NINGUNO entonces p.suid := s fin
+                devolver 0
+            caso 119:                               ; setresgid
+                si p.euid <> 0 entonces
+                    si r <> NINGUNO y no de_los_suyos(r, p.rgid, p.egid, p.sgid) entonces devolver EPERM fin
+                    si e <> NINGUNO y no de_los_suyos(e, p.rgid, p.egid, p.sgid) entonces devolver EPERM fin
+                    si s <> NINGUNO y no de_los_suyos(s, p.rgid, p.egid, p.sgid) entonces devolver EPERM fin
+                fin
+                si r <> NINGUNO entonces p.rgid := r fin
+                si e <> NINGUNO entonces p.egid := e fin
+                si s <> NINGUNO entonces p.sgid := s fin
+                devolver 0
+            caso 118:                               ; getresuid
+                si no pon_u32(p, a1, p.ruid) o no pon_u32(p, a2, p.euid) o no pon_u32(p, a3, p.suid) entonces devolver EFAULT fin
+                devolver 0
+            caso 120:                               ; getresgid
+                si no pon_u32(p, a1, p.rgid) o no pon_u32(p, a2, p.egid) o no pon_u32(p, a3, p.sgid) entonces devolver EFAULT fin
+                devolver 0
+            caso 115:                               ; getgroups(cuántos, lista)
+                r := a1 yb 0xFFFFFFFF
+                si r = 0 entonces devolver ent64(p.n_grupos) fin
+                si r < p.n_grupos entonces devolver EINVAL fin
+                si p.n_grupos > 0 entonces
+                    si no copia_a(p, a2, nat64(dirección(p.grupos[0])), p.n_grupos * 4) entonces devolver EFAULT fin
+                fin
+                devolver ent64(p.n_grupos)
+            caso 116:                               ; setgroups(cuántos, lista)
+                si p.euid <> 0 entonces devolver EPERM fin
+                r := a1 yb 0xFFFFFFFF
+                si r > 32 entonces devolver EINVAL fin
+                si r > 0 entonces
+                    si no copia_de(p, nat64(dirección(g[0])), a2, r * 4) entonces devolver EFAULT fin
+                fin
+                i := 0
+                mientras nat64(i) < r hacer
+                    p.grupos[i] := g[i]
+                    i := i + 1
+                fin
+                p.n_grupos := r
+                devolver 0
+            si no: devolver ENOSYS
+        fin
+        devolver ENOSYS
+    fin
+
+    ; [etapa 13] la llamada 601, hispa_usuarios (Casa64): 1, la tabla del
+    ; núcleo otra vez de /casa/.hispa/usuarios (solo uid 0; cuántos); 2, la
+    ; casa de antes pasa al primer usuario (solo uid 0; b: su nombre, o 0:
+    ; el de usuario.txt o «usuario»); 3, cuántos usuarios hay en la tabla (o
+    ; -ENODEV sin casa)
+    función hispa_usuarios(p: puntero a Proceso, op: nat64, b: nat64): ent64
+        variable t: arreglo [80] de byte
+        variable r: ent64
+        si op = 3 entonces
+            si casa_m = 0xFFFFFFFF entonces devolver ENODEV fin
+            devolver ent64(us_n)
+        fin
+        si op <> 1 y op <> 2 entonces devolver EINVAL fin
+        si p.euid <> 0 entonces devolver EPERM fin
+        si op = 1 entonces devolver carga_usuarios() fin
+        t[0] := 0
+        si b <> 0 entonces
+            r := texto_de(p, dirección(t[0]), b, 64)
+            si r < 0 entonces devolver r fin
+        fin
+        devolver casa_migra(dirección(t[0]))
     fin
 
     ; ---- [etapa 7] epoll ----

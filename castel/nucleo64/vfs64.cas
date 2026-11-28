@@ -17,6 +17,8 @@
 ;     pread y pwrite), lseek, getdents64, stat/fstat/newfstatat (la estructura
 ;     de Linux x86-64), mkdir, unlink y rmdir, rename (también entre
 ;     carpetas), ftruncate, fsync y sync. Los errores, los de Linux.
+;  [etapa 13] (sección 31) Los permisos de la casa de cada usuario, por la
+;  ruta (vfs_permiso: FAT no guarda dueños), y el dueño y el modo en stat.
 ;  Todo con el mutex del VFS (Nodos64): una operación a la vez; los discos
 ;  (la caché, NVMe, SATA) tienen sus propios cerrojos.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -522,6 +524,183 @@ módulo Vfs64
         devolver hay
     fin
 
+    ; ---- [etapa 13] los usuarios: de quién es cada cosa de la casa ----
+    ; (docs/64/HISPA-64.md, sección 31) FAT32 no guarda dueños: se decide por
+    ; la ruta (absoluta, limpia, con «..» ya resuelto y los enlaces ya
+    ; seguidos), sin mirar las mayúsculas, como FAT. Sin usuarios (us_n = 0,
+    ; la casa de siempre) no se mira nada: todo como antes. Con ellos (la
+    ; tabla la pone Casa64 de /casa/.hispa/usuarios):
+    ;   - /casa/NOMBRE y lo de dentro son de NOMBRE (stat: su uid y su gid,
+    ;     0700 las carpetas y 0600 los archivos). Otro que no sea uid 0 recibe
+    ;     EACCES al abrir, listar, crear, borrar o renombrar lo de dentro, y
+    ;     al mirarlo (stat); /casa/NOMBRE misma se puede mirar (como en Linux:
+    ;     se ve en /casa con su dueño), pero no abrir ni entrar. Ni el dueño
+    ;     la borra ni la cambia de nombre (eso, uid 0).
+    ;   - El nombre corto 8.3 de su carpeta («MERCED~1»: FAT lo acepta al
+    ;     buscar) cuenta como el suyo; y uno con «~» que no sea de nadie, a los
+    ;     demás se les niega (por si acaso: otro alias).
+    ;   - Lo demás de /casa (/casa misma, /casa/firmware...) lo leen todos y
+    ;     solo lo escribe uid 0; /casa/.hispa (la base de los usuarios), ni
+    ;     leerla: solo uid 0. Y /sistema (el sistema instalado), de escribir,
+    ;     solo uid 0.
+    ; Quién llama: vfs_al_uid (Procesos: el euid del proceso del hilo; los
+    ; hilos del núcleo, 0).
+    público constante MAX_USUARIOS = 32
+    público constante P_VER = 0
+    público constante P_LEER = 1
+    público constante P_ESCRIBIR = 2
+    público variable vfs_al_uid: nat64          ; f(): el euid de quien llama (0: el núcleo)
+    público variable us_n: nat32                ; los usuarios de la tabla
+    público variable vfs_negados: nat64         ; las veces que se ha dicho que no (EACCES)
+    variable us_nombre: arreglo [1024] de byte  ; (MAX_USUARIOS de 32)
+    variable us_corto: arreglo [512] de byte    ; (MAX_USUARIOS de 16: el 8.3 de su carpeta)
+    variable us_uid: arreglo [MAX_USUARIOS] de nat64
+    variable us_mutex: Mutex
+
+    función uid_actual(): nat64
+        variable f, r: nat64
+        f := vfs_al_uid
+        si f = 0 entonces devolver 0 fin
+        r := 0
+        ensamblador
+            mov rax, {f}
+            call rax
+            mov {r}, rax
+        fin
+        devolver r
+    fin
+
+    ; ¿es t[i..j) igual a n (sin mirar las mayúsculas)?
+    función trozo_es(t: puntero a byte, i: nat32, j: nat32, n: puntero a byte): bool
+        variable k: nat32
+        k := 0
+        mientras i + k < j hacer
+            si n[k] = 0 entonces devolver falso fin
+            si baja(t[i + k]) <> baja(n[k]) entonces devolver falso fin
+            k := k + 1
+        fin
+        devolver n[k] = 0
+    fin
+
+    ; (con us_mutex) el uid del dueño de /casa/t[i..j), o 0 si no es la casa de nadie
+    función dueño_trozo(t: puntero a byte, i: nat32, j: nat32): nat64
+        variable k: nat32
+        k := 0
+        mientras k < us_n hacer
+            si trozo_es(t, i, j, dirección(us_nombre[k * 32])) entonces devolver us_uid[k] fin
+            si us_corto[k * 16] <> 0 y trozo_es(t, i, j, dirección(us_corto[k * 16])) entonces devolver us_uid[k] fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; lo que es t: 0 fuera de la casa; 1 /casa misma; 2 /casa/NOMBRE (de
+    ; «dueño»; 0: de nadie); 3 algo de dentro de /casa/NOMBRE; y en «oculta»,
+    ; si el primer trozo es .hispa o un alias con «~» que no es de nadie
+    función clase_casa(t: puntero a byte, ref dueño: nat64, ref oculta: bool): nat32
+        variable l, i, j, k: nat32
+        dueño := 0
+        oculta := falso
+        l := prefijo_ruta("/casa", t)
+        si l = 0 entonces devolver 0 fin
+        si t[l] = 0 entonces devolver 1 fin
+        i := l + 1
+        j := i
+        mientras t[j] <> 0 y t[j] <> '/' hacer j := j + 1 fin
+        cierra_mutex(dirección(us_mutex))
+        dueño := dueño_trozo(t, i, j)
+        abre_mutex(dirección(us_mutex))
+        si dueño = 0 entonces
+            si trozo_es(t, i, j, ".hispa") entonces oculta := cierto fin
+            k := i
+            mientras k < j hacer
+                si t[k] = '~' entonces oculta := cierto fin
+                k := k + 1
+            fin
+        fin
+        si t[j] = 0 entonces devolver 2 fin
+        devolver 3
+    fin
+
+    ; ¿puede quien llama hacer «qué» (P_VER, P_LEER o P_ESCRIBIR) con t? 0 o EACCES
+    público función vfs_permiso(t: puntero a byte, qué: nat32): ent64
+        variable u, dueño: nat64
+        variable c: nat32
+        variable oculta: bool
+        variable r: ent64
+        si us_n = 0 entonces devolver 0 fin
+        u := uid_actual()
+        si u = 0 entonces devolver 0 fin
+        r := 0
+        c := clase_casa(t, dueño, oculta)
+        si c = 0 entonces
+            si qué = P_ESCRIBIR y prefijo_ruta("/sistema", t) > 0 entonces r := EACCES fin
+        sino si c = 1 entonces
+            si qué = P_ESCRIBIR entonces r := EACCES fin
+        sino si dueño <> 0 entonces
+            si dueño = u entonces
+                si c = 2 y qué = P_ESCRIBIR entonces r := EACCES fin
+            sino si c = 3 o qué <> P_VER entonces
+                r := EACCES
+            fin
+        sino si oculta entonces
+            r := EACCES
+        sino si qué = P_ESCRIBIR entonces
+            r := EACCES
+        fin
+        si r <> 0 entonces vfs_negados := vfs_negados + 1 fin
+        devolver r
+    fin
+
+    ; el dueño de t para stat (su uid; 0: uid 0) y si es privado (0700 o 0600)
+    función dueño_stat(t: puntero a byte, ref privado: bool): nat64
+        variable dueño: nat64
+        variable c: nat32
+        variable oculta: bool
+        privado := falso
+        si t = nulo o us_n = 0 entonces devolver 0 fin
+        c := clase_casa(t, dueño, oculta)
+        si c >= 2 y (dueño <> 0 o oculta) entonces privado := cierto fin
+        devolver dueño
+    fin
+
+    ; la tabla entera, de una vez (Casa64, de la base): n nombres (de 32
+    ; octetos cada uno, seguidos) y sus uid. El nombre 8.3 de la carpeta de
+    ; cada uno se busca en /casa (sin el mutex del VFS tomado: lo toma aquí)
+    público función vfs_usuarios_pon(nombres: puntero a byte, uids: puntero a nat64, n: nat32)
+        variable cortos: arreglo [512] de byte
+        variable k: nat32
+        variable m: nat32
+        variable r: puntero a Nodo
+        si n > MAX_USUARIOS entonces n := MAX_USUARIOS fin
+        k := 0
+        mientras k < 512 hacer
+            cortos[k] := 0
+            k := k + 1
+        fin
+        m := casa_montaje
+        si m <> 0xFFFFFFFF entonces
+            cierra_vfs()
+            r := nodo(mm(m).raíz)
+            k := 0
+            mientras k < n hacer
+                si mm(m).clase = FS_FAT entonces fat_corto(m, r, dirección(nombres[k * 32]), dirección(cortos[k * 16])) fin
+                k := k + 1
+            fin
+            abre_vfs()
+        fin
+        cierra_mutex(dirección(us_mutex))
+        k := 0
+        mientras k < n hacer
+            copia_texto(dirección(us_nombre[k * 32]), dirección(nombres[k * 32]), 32)
+            copia_texto(dirección(us_corto[k * 16]), dirección(cortos[k * 16]), 16)
+            us_uid[k] := uids[k]
+            k := k + 1
+        fin
+        us_n := n
+        abre_mutex(dirección(us_mutex))
+    fin
+
     ; ---- abrir y cerrar ----
     función nuevo_abierto(n: puntero a Nodo, marcas: nat64, t: puntero a byte): puntero a Abierto
         variable a: puntero a Abierto
@@ -580,6 +759,12 @@ módulo Vfs64
             fin
         fin
         escribe := marcas yb O_ACCESO <> O_RDONLY
+        ; [etapa 13] los permisos de la casa (abrir para escribir o vaciar: escribir)
+        si escribe o marcas yb O_TRUNC <> 0 entonces err := vfs_permiso(t, P_ESCRIBIR) sino err := vfs_permiso(t, P_LEER) fin
+        si err <> 0 entonces
+            libera(t)
+            devolver nulo
+        fin
         cierra_vfs()
         fs_error := 0
         d := camina(t, cierto, dirección(último[0]), m)
@@ -600,6 +785,8 @@ módulo Vfs64
                         err := fs_error
                     sino si mm(m).solo_leer <> 0 entonces
                         err := EROFS
+                    sino si vfs_permiso(t, P_ESCRIBIR) <> 0 entonces
+                        err := EACCES                   ; ([etapa 13] crear: escribir en la carpeta)
                     sino
                         n := fs_crea(m, d, dirección(último[0]), falso)
                         si n = nulo entonces err := fs_error fin
@@ -1050,8 +1237,9 @@ módulo Vfs64
     fin
 
     ; la «struct stat» de Linux x86-64 (144 octetos) del nodo, en k
-    función llena_stat(n: puntero a Nodo, k: nat64)
-        variable modo, oc: nat64
+    función llena_stat(n: puntero a Nodo, k: nat64, t: puntero a byte)
+        variable modo, oc, dueño: nat64
+        variable privado: bool
         ceros_k(k, 144)
         p64(k, nat64(n.montaje) + 1)
         si n.clave = 0 entonces p64(k + 8, 1) sino p64(k + 8, n.clave + 1) fin
@@ -1063,6 +1251,13 @@ módulo Vfs64
             modo := 0x8000 ob 0x1A4            ; S_IFREG, 0644
         fin
         si mm(n.montaje).solo_leer <> 0 entonces modo := modo yb (nob nat64(0x92)) fin
+        ; [etapa 13] lo de un usuario: suyo (uid y gid), 0700 las carpetas y 0600 los archivos
+        dueño := dueño_stat(t, privado)
+        si privado entonces
+            si n.clase = N_CARPETA entonces modo := 0x4000 ob 0x1C0 sino modo := 0x8000 ob 0x180 fin
+        fin
+        pon_m32(k + 28, nat32(dueño))
+        pon_m32(k + 32, nat32(dueño))
         pon_m32(k + 24, nat32(modo))
         p64(k + 48, n.tamaño)
         p64(k + 56, 4096)
@@ -1076,7 +1271,7 @@ módulo Vfs64
 
     público función vfs_fstat(a: puntero a Abierto, k: nat64): ent64
         cierra_vfs()
-        llena_stat(nodo(a.nodo), k)
+        llena_stat(nodo(a.nodo), k, puntero(a.ruta))
         abre_vfs()
         devolver 0
     fin
@@ -1097,6 +1292,11 @@ módulo Vfs64
         t := reserva(LARGO_RUTA)
         si t = nulo entonces devolver ENOMEM fin
         si no normaliza_e(base, ruta, t, sigue, r) entonces
+            libera(t)
+            devolver r
+        fin
+        r := vfs_permiso(t, P_VER)                  ; [etapa 13]
+        si r <> 0 entonces
             libera(t)
             devolver r
         fin
@@ -1127,7 +1327,7 @@ módulo Vfs64
         si n = nulo entonces
             r := fs_error
         sino
-            llena_stat(n, k)
+            llena_stat(n, k, t)
             suelta(n)
             r := 0
         fin
@@ -1154,6 +1354,11 @@ módulo Vfs64
             libera(t)
             devolver err
         fin
+        err := vfs_permiso(t, P_ESCRIBIR)           ; [etapa 13]
+        si err <> 0 entonces
+            libera(t)
+            devolver err
+        fin
         r := reserva(nat64(largo(t)) + 1)
         d := reserva(nat64(largo(destino)) + 1)
         si r = nulo o d = nulo entonces
@@ -1177,6 +1382,10 @@ módulo Vfs64
                 si n <> nulo entonces
                     err := EEXIST
                     suelta(n)
+                sino si us_n > 0 y uid_actual() <> 0 entonces
+                    ; ([etapa 13] con usuarios, en «/» solo uid 0: un enlace ahí
+                    ; haría pasar un programa suyo por uno del sistema)
+                    err := EACCES
                 fin
             sino si mm(m).solo_leer <> 0 entonces
                 err := EROFS
@@ -1235,7 +1444,10 @@ módulo Vfs64
             devolver -1
         fin
         r := -1
-        si normaliza_e(base, ruta, t, falso, err) entonces r := vfs_enlace(t, d) fin
+        si normaliza_e(base, ruta, t, falso, err) entonces
+            err := vfs_permiso(t, P_VER)            ; [etapa 13]
+            si err = 0 entonces r := vfs_enlace(t, d) fin
+        fin
         libera(t)
         devolver r
     fin
@@ -1282,6 +1494,11 @@ módulo Vfs64
         t := reserva(LARGO_RUTA)
         si t = nulo entonces devolver ENOMEM fin
         si no normaliza_e(base, ruta, t, cierto, r) entonces
+            libera(t)
+            devolver r
+        fin
+        r := vfs_permiso(t, P_VER)                  ; [etapa 13]
+        si r <> 0 entonces
             libera(t)
             devolver r
         fin
@@ -1472,6 +1689,11 @@ módulo Vfs64
             libera(t)
             devolver EEXIST
         fin
+        err := vfs_permiso(t, P_ESCRIBIR)               ; [etapa 13]
+        si err <> 0 entonces
+            libera(t)
+            devolver err
+        fin
         cierra_vfs()
         err := 0
         d := carpeta_de(t, dirección(último[0]), m, err)
@@ -1507,6 +1729,11 @@ módulo Vfs64
         t := reserva(LARGO_RUTA)
         si t = nulo entonces devolver ENOMEM fin
         si no normaliza_e(base, ruta, t, falso, err) entonces
+            libera(t)
+            devolver err
+        fin
+        err := vfs_permiso(t, P_ESCRIBIR)               ; [etapa 13]
+        si err <> 0 entonces
             libera(t)
             devolver err
         fin
@@ -1572,6 +1799,9 @@ módulo Vfs64
         si no normaliza_e(base1, ruta1, t1, falso, err) entonces hecho := falso
         sino si no normaliza_e(base2, ruta2, t2, falso, err) entonces hecho := falso
         fin
+        ; [etapa 13] los dos sitios, de escribir (sacar algo de la casa propia o meterlo en la de otro, no)
+        si err = 0 entonces err := vfs_permiso(t1, P_ESCRIBIR) fin
+        si err = 0 entonces err := vfs_permiso(t2, P_ESCRIBIR) fin
         ; ([etapa 10 g] los enlaces: el que se mueve, en la tabla; el que se pisa, fuera)
         si err = 0 y n_enlaces > 0 entonces
             si vfs_enlace(t1, nulo) >= 0 entonces
@@ -1725,6 +1955,8 @@ módulo Vfs64
         variable m: nat32
         variable err: ent64
         si no normaliza(base, ruta, t) entonces devolver ENAMETOOLONG fin
+        err := vfs_permiso(t, P_LEER)                   ; [etapa 13] entrar en ella
+        si err <> 0 entonces devolver err fin
         cierra_vfs()
         fs_error := 0
         n := camina(t, falso, nulo, m)
