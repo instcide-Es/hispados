@@ -52,6 +52,8 @@ módulo Cdrom
         bloques: nat32                          ; los del disco que hay (0: ninguno)
         cambiado: bool                          ; el lector ha dicho que se ha cambiado el disco
         modelo: arreglo [41] de byte
+        pistas: nat32                           ; (CD-MÚSICA) las del CD de música que tiene (mira_disco)
+        sin_cdda: bool                          ; (CD-MÚSICA) no acepta READ CD con la clase CD-DA: en crudo
     fin
 
     público variable lectores: arreglo [MAX_LECTORES] de Lector
@@ -73,6 +75,8 @@ módulo Cdrom
         lectores[l].cuál := cuál
         lectores[l].bloques := 0
         lectores[l].cambiado := falso
+        lectores[l].pistas := 0
+        lectores[l].sin_cdda := falso
         copiar_hasta(lectores[l].modelo, modelo, 41)
         devolver l
     fin
@@ -223,9 +227,12 @@ módulo Cdrom
         cdb[6] := 1
         cdb[8] := 12
         llenar(resp, 12, 0)
+        lectores[l].pistas := 0
         si orden(l, 12, resp) entonces
             si resp[0] <> 0 o resp[1] >= 10 entonces
                 si resp[5] yb 0x04 = 0 entonces
+                    ; (CD-MÚSICA) cuántas pistas: de la primera a la última
+                    si resp[3] >= resp[2] y resp[3] <= 99 entonces lectores[l].pistas := nat32(resp[3]) - resp[2] + 1 fin
                     soltar(cerrojo)
                     devolver CD_MÚSICA
                 fin
@@ -365,10 +372,11 @@ módulo Cdrom
     ; por orden (32 K); por USB, uno. Falso si falla (un rayón: dos intentos).
     público función leer_sonido(l: nat32, lba: nat32, n: nat32, destino: puntero a byte, crudo: bool): bool
         variable k, por_vez, intentos: nat32
-        variable bien: bool
+        variable bien, cr: bool
         si l >= MAX_LECTORES entonces devolver falso fin
         si no lectores[l].hay entonces devolver falso fin
         tomar(cerrojo)
+        cr := crudo
         por_vez := lo_más(l) div SECTOR_SONIDO
         si por_vez = 0 entonces por_vez := 1 fin
         bien := cierto
@@ -379,7 +387,12 @@ módulo Cdrom
             bien := falso
             mientras no bien y intentos < 2 hacer
                 prepara(0xBE)
-                si no crudo entonces cdb[1] := 1 << 2 fin    ; la clase esperada: CD-DA
+                ; (CD-MÚSICA) hay lectores que no aceptan la clase CD-DA en
+                ; READ CD («petición no válida», 05): con ellos, como en crudo
+                ; (la clase, cualquiera, y todo el sector: en uno de sonido
+                ; son los mismos 2352 octetos)
+                si no cr y lectores[l].sin_cdda entonces cr := cierto fin
+                si no cr entonces cdb[1] := 1 << 2 fin    ; la clase esperada: CD-DA
                 cdb[2] := lba >> 24
                 cdb[3] := lba >> 16
                 cdb[4] := lba >> 8
@@ -387,8 +400,13 @@ módulo Cdrom
                 cdb[6] := k >> 16
                 cdb[7] := k >> 8
                 cdb[8] := k
-                si crudo entonces cdb[9] := 0xF8 sino cdb[9] := 0x10 fin   ; todo el sector / lo de dentro (en uno de sonido, los 2352)
+                si cr entonces cdb[9] := 0xF8 sino cdb[9] := 0x10 fin   ; todo el sector / lo de dentro (en uno de sonido, los 2352)
                 bien := orden(l, k * SECTOR_SONIDO, destino)
+                si no bien y no cr y clave = 5 y no lectores[l].sin_cdda entonces
+                    lectores[l].sin_cdda := cierto      ; (CD-MÚSICA) otra vez, en crudo (sin gastar el intento)
+                    cr := cierto
+                    intentos := intentos - 1
+                fin
                 si no bien y (lectores[l].cambiado o clave = 2) entonces intentos := 2 fin
                 intentos := intentos + 1
             fin

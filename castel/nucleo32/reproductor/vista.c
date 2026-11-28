@@ -2525,7 +2525,8 @@ int vista_principal(const char *args)
 {
 	const char *p;
 	char a[MAX_RUTA];
-	u32 t_pos = 0, t_vis = 0, t_buzon = 0, t_mini = 0, t_bandeja = 0;
+	u32 t_pos = 0, t_vis = 0, t_buzon = 0, t_mini = 0, t_bandeja = 0, t_no_llega = 0;
+	int no_llega_visto = 0;
 	int estado_antes = -1, cambio_antes = -1, cambios_lista = -1, i;
 	int hay_args = 0;
 
@@ -2730,6 +2731,22 @@ int vista_principal(const char *args)
 			ciclos_ocupado = ciclos_total = 0;
 		}
 		motor_ciclo(&M, 20);
+		/* (NO-LLEGA) el procesador no da para esto en tiempo real: decirlo
+		 * (una vez por canción; y otra vez a los 20 s, si sigue) */
+		if (M.no_llega != no_llega_visto || (M.no_llega && M.no_llega_cancion == M.oida && ahora - t_no_llega >= 20000 &&
+							 M.cortes > 3 && M.estado == M_SONANDO)) {
+			char t[200];
+			const char *f = M.v[M.va].d.nombre_formato[0] ? M.v[M.va].d.nombre_formato : "esto";
+
+			if (M.no_llega != no_llega_visto)
+				M.cortes = 3;
+			no_llega_visto = M.no_llega;
+			t_no_llega = ahora;
+			fmt(t, sizeof t, "Este equipo no llega a tocar %s en tiempo real: se corta. Mejor un WAV, un CD o un MP3 mono.", f);
+			avisa(t);
+			if (!mini)
+				pinta_estado();
+		}
 		vuelca();
 		/* lo que gasta: los ciclos trabajando frente a los de la vuelta entera (con el dormir) */
 		ciclos_ocupado += (u64)(u32)(so_ciclos() - c_vuelta);

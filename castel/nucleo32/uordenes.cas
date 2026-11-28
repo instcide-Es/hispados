@@ -289,7 +289,7 @@ módulo UOrdenes
                     si u.clase = 9 entonces
                         imprimir1(": «%s»\n", d[2])
                     sino si u.relleno[0] = 2 entonces
-                        escribir(": un CD de música\n")
+                        imprimir1(": un CD de música (%u pistas)\n", nat32(u.relleno[1]))     ; (CD-MÚSICA)
                     sino si u.relleno[0] = 3 entonces
                         escribir(": un disco que no se puede leer\n")
                     sino

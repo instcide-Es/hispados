@@ -737,6 +737,10 @@ s_prn       db 'PRN', 0
 s_lpt1u     db '\\.\LPT1', 0
 k_CreateFileA:                      ; (nombre, acceso, compartir, seg, cómo, opciones, plantilla)
         mov esi, [ebp]
+        call cd_nombre              ; [CD-MÚSICA] \\.\X: (un lector de CD)
+        jc .no_cd
+        ret
+.no_cd:
         mov edi, s_conin
         call iguala_ci
         jne .no_in
@@ -932,6 +936,11 @@ k_CloseHandle:                      ; (h)
         mov eax, [ebp]
         cmp eax, H_BUSCA
         jae .si
+        cmp eax, H_CD               ; [CD-MÚSICA] un lector: nada que cerrar
+        jb .no_cd
+        cmp eax, H_CD + 25
+        jbe .si
+.no_cd:
         cmp eax, H_BASE + 5
         jb .si                      ; (la consola no se cierra)
         cmp eax, H_BASE + 255
@@ -1304,6 +1313,13 @@ k_GetDriveTypeA:                    ; (raíz)
         mov eax, 2                  ; DRIVE_REMOVABLE (A: y B:)
         cmp dl, 2
         jbe .x
+        push edx                    ; [CD-MÚSICA] ¿un lector de CD (MSCDEX)?
+        movzx ecx, dl
+        dec ecx
+        call cd_es_lector
+        pop edx
+        mov eax, 5                  ; DRIVE_CDROM
+        jnc .x
         mov [rm_bx], dl
         mov word [rm_ax], 0x4408
         call dos
@@ -1315,6 +1331,352 @@ k_GetDriveTypeA:                    ; (raíz)
         mov eax, 3                  ; DRIVE_FIXED
 .x:
         ret
+; -----------------------------------------------------------------------------
+; [CD-MÚSICA] Los lectores de CD como en Windows: CreateFileA("\\.\X:") y
+; DeviceIoControl con IOCTL_CDROM_READ_TOC (la tabla de las pistas, en MSF),
+; IOCTL_CDROM_RAW_READ (el sonido, 2352 octetos por sector) y
+; IOCTL_STORAGE_EJECT_MEDIA / IOCTL_CDROM_EJECT_MEDIA (abrir la bandeja). Por
+; debajo, la interfaz de MSCDEX (INT 2Fh AX=1510h: una petición al
+; controlador del lector; la dan HSPCD y cualquier MSCDEX): IOCTL de entrada
+; (orden 3) con los bloques 10 (el disco) y 11 (cada pista), READ LONG (orden
+; 128) en crudo y IOCTL de salida (orden 12) con el bloque 0 (expulsar). Hecho
+; a partir de la documentación pública del API Win32 y de la de las
+; extensiones de CD-ROM de MS-DOS.
+; -----------------------------------------------------------------------------
+H_CD        equ 0x4C00              ; el lector de la unidad n (0 = A:): H_CD + n
+TB_CDRH     equ 0x3800              ; la petición (en el búfer de DOS)
+TB_CDCB     equ 0x3840              ; el bloque de control del IOCTL
+CD_VEZ      equ 5                   ; sectores de 2352 por petición (caben en 12 KB)
+
+; ¿es el texto ES:ESI «\\.\X:» de un lector de CD? -> CF=0 y EAX = su handle;
+; CF=1 si no es de esa forma (y si lo es pero no es un lector, EAX = -1 con
+; el error 2 y CF=0)
+cd_nombre:
+        cmp dword [es:esi], '\\.\'
+        jne .no
+        cmp byte [es:esi + 5], ':'
+        jne .no
+        cmp byte [es:esi + 6], 0
+        jne .no
+        movzx ecx, byte [es:esi + 4]
+        or cl, 0x20
+        sub cl, 'a'
+        cmp cl, 25
+        ja .no
+        call cd_es_lector
+        jc .falta
+        lea eax, [ecx + H_CD]
+        mov dword [ult_error], 0
+        clc
+        ret
+.falta:
+        mov dword [ult_error], 2    ; ERROR_FILE_NOT_FOUND
+        mov eax, -1
+        clc
+        ret
+.no:
+        stc
+        ret
+
+; ¿es la unidad ECX (0 = A:) un lector de CD de MSCDEX? (INT 2Fh 150Bh: AX
+; distinto de 0 y BX = ADADh) -> CF=0 si lo es. Conserva ECX.
+cd_es_lector:
+        push ecx
+        mov word [rm_ax], 0x150B
+        mov [rm_cx], cx
+        mov word [rm_bx], 0
+        push ebx
+        mov bl, 0x2F
+        call int_rm_real
+        pop ebx
+        pop ecx
+        cmp word [rm_bx], 0xADAD
+        jne .no
+        cmp word [rm_ax], 0
+        je .no
+        clc
+        ret
+.no:
+        stc
+        ret
+
+; una petición al lector ECX (0 = A:) por INT 2Fh 1510h: la cabecera ya
+; escrita en GS:TB_CDRH (sin el estado) -> CF=1 si el estado dice error
+; (EAX = el código de error del controlador)
+cd_peticion:
+        mov word [gs:TB_CDRH + 3], 0
+        mov word [rm_ax], 0x1510
+        mov [rm_cx], cx
+        mov word [rm_bx], TB_CDRH
+        push ebx
+        push ecx
+        mov bl, 0x2F
+        call int_rm_real
+        pop ecx
+        pop ebx
+        movzx eax, word [gs:TB_CDRH + 3]
+        test ax, 0x8000
+        jnz .mal
+        clc
+        ret
+.mal:
+        and eax, 0xFF
+        stc
+        ret
+
+; la cabecera de una petición de IOCTL (orden AL) en GS:TB_CDRH, con el
+; bloque de control en GS:TB_CDCB de EDX octetos
+cd_cab_ioctl:
+        push edi
+        push eax
+        xor eax, eax
+        mov edi, TB_CDRH
+.z:
+        mov dword [gs:edi], eax
+        add edi, 4
+        cmp edi, TB_CDRH + 0x20
+        jb .z
+        pop eax
+        mov byte [gs:TB_CDRH + 0], 26
+        mov [gs:TB_CDRH + 2], al
+        mov word [gs:TB_CDRH + 0x0E], TB_CDCB
+        mov ax, [tb_seg]
+        mov [gs:TB_CDRH + 0x10], ax
+        mov [gs:TB_CDRH + 0x12], dx
+        pop edi
+        ret
+
+; IOCTL de entrada del bloque de control AL (lo demás, ya en GS:TB_CDCB+1),
+; de EDX octetos, al lector ECX -> CF si falla
+cd_ioctl_in:
+        mov [gs:TB_CDCB], al
+        mov al, 3
+        call cd_cab_ioctl
+        jmp cd_peticion
+
+; Red Book (dword: cuadro, segundo, minuto, 0) EAX -> en ES:EDI el MSF de
+; Windows (0, minuto, segundo, cuadro)
+cd_msf_win:
+        mov byte [es:edi], 0
+        mov [es:edi + 3], al
+        mov [es:edi + 2], ah
+        shr eax, 16
+        mov [es:edi + 1], al
+        ret
+
+k_DeviceIoControl:                  ; (h, orden, ent, n_ent, sal, n_sal, *devueltos, ovl)
+        mov ecx, [ebp]
+        sub ecx, H_CD
+        cmp ecx, 25
+        ja .no_vale
+        mov eax, [ebp + 4]
+        cmp eax, 0x24000            ; IOCTL_CDROM_READ_TOC
+        je cd_lee_toc
+        cmp eax, 0x2403E            ; IOCTL_CDROM_RAW_READ
+        je cd_lee_crudo
+        cmp eax, 0x2D4808           ; IOCTL_STORAGE_EJECT_MEDIA
+        je cd_expulsa
+        cmp eax, 0x24808            ; IOCTL_CDROM_EJECT_MEDIA
+        je cd_expulsa
+        mov dword [ult_error], 1    ; ERROR_INVALID_FUNCTION
+        xor eax, eax
+        ret
+.no_vale:
+        mov dword [ult_error], 6    ; ERROR_INVALID_HANDLE
+        xor eax, eax
+        ret
+
+; lo devuelto (EAX octetos) en *devueltos, y TRUE
+cd_bien:
+        mov edi, [ebp + 24]
+        test edi, edi
+        jz .s
+        mov [es:edi], eax
+.s:
+        mov dword [ult_error], 0
+        mov eax, 1
+        ret
+; el error del controlador EAX a uno de Win32: 2 «no preparada» -> 21
+; (ERROR_NOT_READY); los demás, 31 (ERROR_GEN_FAILURE)
+cd_mal:
+        cmp eax, 2
+        mov eax, 21
+        je .x
+        mov eax, 31
+.x:
+        mov [ult_error], eax
+        mov edi, [ebp + 24]
+        test edi, edi
+        jz .s
+        mov dword [es:edi], 0
+.s:
+        xor eax, eax
+        ret
+cd_corto:
+        mov dword [ult_error], 122  ; ERROR_INSUFFICIENT_BUFFER
+        xor eax, eax
+        ret
+
+; CDROM_TOC: Length[2] (sin él, big endian), FirstTrack, LastTrack y
+; TRACK_DATA[100] de 8 octetos (0, Control:4 | Adr:4 << 4, TrackNumber, 0,
+; Address[4] en MSF); detrás de la última pista, la AAh con el final
+cd_lee_toc:
+        cmp dword [ebp + 20], 12
+        jb cd_corto
+        mov al, 10                  ; Audio Disk Info
+        mov edx, 7
+        call cd_ioctl_in
+        jc cd_mal
+        mov edi, [ebp + 16]
+        mov eax, [ebp + 20]
+        mov [cd_cabe], eax
+        mov al, [gs:TB_CDCB + 1]
+        mov [cd_p1], al
+        mov [es:edi + 2], al
+        mov al, [gs:TB_CDCB + 2]
+        mov [cd_pn], al
+        mov [es:edi + 3], al
+        mov eax, [gs:TB_CDCB + 3]
+        mov [cd_fin], eax
+        mov dword [cd_hecho], 4
+        movzx ebx, byte [cd_p1]
+.pista:
+        cmp bl, [cd_pn]
+        ja .final
+        mov eax, [cd_hecho]
+        add eax, 8
+        cmp eax, [cd_cabe]
+        ja .final
+        mov [gs:TB_CDCB + 1], bl
+        mov al, 11                  ; Audio Track Info
+        mov edx, 7
+        push ebx
+        call cd_ioctl_in
+        pop ebx
+        jc cd_mal
+        mov edi, [ebp + 16]
+        add edi, [cd_hecho]
+        mov byte [es:edi], 0
+        mov al, [gs:TB_CDCB + 6]    ; el control, en los 4 bits altos
+        shr al, 4
+        or al, 0x10                 ; Adr = 1
+        mov [es:edi + 1], al
+        mov [es:edi + 2], bl
+        mov byte [es:edi + 3], 0
+        add edi, 4
+        mov eax, [gs:TB_CDCB + 2]
+        call cd_msf_win
+        add dword [cd_hecho], 8
+        inc ebx
+        jmp .pista
+.final:
+        mov eax, [cd_hecho]
+        add eax, 8
+        cmp eax, [cd_cabe]
+        ja .largo
+        mov edi, [ebp + 16]
+        add edi, [cd_hecho]
+        mov dword [es:edi], 0x00AA1400  ; 0, datos/Adr 1, AAh, 0
+        add edi, 4
+        mov eax, [cd_fin]
+        call cd_msf_win
+        add dword [cd_hecho], 8
+.largo:
+        mov edi, [ebp + 16]
+        mov eax, [cd_hecho]
+        sub eax, 2
+        xchg al, ah
+        mov [es:edi], ax
+        mov eax, [cd_hecho]
+        jmp cd_bien
+
+; RAW_READ_INFO: DiskOffset (8 octetos: el sector * 2048), SectorCount,
+; TrackMode (2 = CDDA; con los otros, igual: lo que da el lector en crudo)
+cd_lee_crudo:
+        cmp dword [ebp + 12], 16
+        jb cd_corto
+        mov esi, [ebp + 8]
+        mov eax, [es:esi]
+        mov edx, [es:esi + 4]
+        shrd eax, edx, 11
+        mov [cd_lba], eax
+        mov eax, [es:esi + 8]
+        mov [cd_n], eax
+        imul eax, eax, 2352
+        cmp eax, [ebp + 20]
+        ja cd_corto
+        mov edi, [ebp + 16]
+        mov [cd_dest], edi
+        mov dword [cd_hecho], 0
+.vez:
+        mov eax, [cd_n]
+        test eax, eax
+        jz .acabado
+        cmp eax, CD_VEZ
+        jbe .k
+        mov eax, CD_VEZ
+.k:
+        mov [cd_k], eax
+        ; READ LONG: HSG, al búfer de DOS, k sectores desde el lba, en crudo
+        mov al, 128
+        xor edx, edx
+        call cd_cab_ioctl
+        mov byte [gs:TB_CDRH + 0], 27
+        mov byte [gs:TB_CDRH + 0x0D], 0
+        mov word [gs:TB_CDRH + 0x0E], 0
+        mov eax, [cd_k]
+        mov [gs:TB_CDRH + 0x12], ax
+        mov eax, [cd_lba]
+        mov [gs:TB_CDRH + 0x14], eax
+        mov byte [gs:TB_CDRH + 0x18], 1
+        mov word [gs:TB_CDRH + 0x19], 0
+        call cd_peticion
+        jc cd_mal
+        ; del búfer de DOS al programa
+        mov ecx, [cd_k]
+        imul ecx, ecx, 2352 / 4
+        xor esi, esi
+        mov edi, [cd_dest]
+.c:
+        mov eax, [gs:esi]
+        mov [es:edi], eax
+        add esi, 4
+        add edi, 4
+        loop .c
+        mov [cd_dest], edi
+        mov eax, [cd_k]
+        add [cd_lba], eax
+        sub [cd_n], eax
+        imul eax, eax, 2352
+        add [cd_hecho], eax
+        mov ecx, [ebp]
+        sub ecx, H_CD
+        jmp .vez
+.acabado:
+        mov eax, [cd_hecho]
+        jmp cd_bien
+
+; IOCTL de salida, el bloque 0: expulsar
+cd_expulsa:
+        mov byte [gs:TB_CDCB], 0
+        mov al, 12
+        mov edx, 1
+        call cd_cab_ioctl
+        call cd_peticion
+        jc cd_mal
+        xor eax, eax
+        jmp cd_bien
+
+cd_cabe     dd 0
+cd_hecho    dd 0
+cd_fin      dd 0
+cd_lba      dd 0
+cd_n        dd 0
+cd_k        dd 0
+cd_dest     dd 0
+cd_p1       db 0
+cd_pn       db 0
+
 k_GetLogicalDrives:
         xor ebx, ebx
         mov ecx, 1
@@ -1331,6 +1693,41 @@ k_GetLogicalDrives:
         inc ecx
         cmp ecx, 26
         jbe .u
+        ; [CD-MÚSICA] y los lectores de MSCDEX (que DOS puede no tener por
+        ; unidades: los de un redirector): INT 2Fh 150Dh, sus letras
+        mov word [rm_ax], 0x1500
+        mov word [rm_bx], 0
+        push ebx
+        mov bl, 0x2F
+        call int_rm_real
+        pop ebx
+        movzx ecx, word [rm_bx]
+        test ecx, ecx
+        jz .listo
+        cmp ecx, 26
+        jbe .n
+        mov ecx, 26
+.n:
+        mov word [rm_ax], 0x150D
+        mov word [rm_bx], TB_SAL
+        push ebx
+        push ecx
+        mov bl, 0x2F
+        call int_rm_real
+        pop ecx
+        pop ebx
+        xor esi, esi
+.cd:
+        movzx eax, byte [gs:TB_SAL + esi]
+        cmp eax, 25
+        ja .cd_sig
+        inc eax
+        bts ebx, eax
+.cd_sig:
+        inc esi
+        cmp esi, ecx
+        jb .cd
+.listo:
         mov eax, ebx
         shr eax, 1                  ; (bit 0 = A:)
         ret
@@ -4253,6 +4650,7 @@ funciones:
         FUNC k_SetCurrentDirectoryA, 4, 'SetCurrentDirectoryA'
         FUNC k_GetFullPathNameA, 16, 'GetFullPathNameA'
         FUNC k_GetDriveTypeA, 4, 'GetDriveTypeA'
+        FUNC k_DeviceIoControl, 32, 'DeviceIoControl'   ; [CD-MÚSICA]
         FUNC k_GetLogicalDrives, 0, 'GetLogicalDrives'
         FUNC k_GetDiskFreeSpaceA, 20, 'GetDiskFreeSpaceA'
         FUNC k_GetTempPathA, 8, 'GetTempPathA'

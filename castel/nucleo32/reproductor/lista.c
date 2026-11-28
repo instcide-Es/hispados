@@ -739,7 +739,7 @@ void lista_ordena(lista *l, int por)
 	}
 	if (hay)
 		for (i = 0; i < l->n; i++)
-			if (!memcmp(&l->c[i].o, &actual, sizeof actual)) {
+			if (mismo_origen(&l->c[i].o, &actual)) {
 				l->actual = i;
 				break;
 			}

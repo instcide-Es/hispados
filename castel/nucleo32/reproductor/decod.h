@@ -58,6 +58,12 @@ struct dec {
 /* lo que dice la cabeza de un archivo (y su nombre) */
 int dec_formato(const u8 *cabeza, u32 n, const char *ruta);
 int dec_abre(dec *d, const origen *o);	/* 0 si se ha podido empezar */
+/* ¿es b (el de un decodificador, o una copia) el origen a de la lista? Por
+ * sus campos, sin lo de detrás del 0 de la ruta ni el relleno; desde y
+ * largo, solo si la lista los dice. (Con memcmp, una WAV como siguiente
+ * canción, que pone su largo al abrirse, se cerraba y se volvía a abrir en
+ * cada vuelta del motor: en un disco lento, la canción de antes se cortaba.) */
+int mismo_origen(const origen *a, const origen *b);
 int dec_paso(dec *d);			/* 1 listo; 0 aún no; -1 no se puede */
 /* las tramas leídas (0: se ha acabado) */
 int dec_lee(dec *d, float *s, int tramas);
