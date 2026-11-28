@@ -5293,6 +5293,33 @@ en el VPS `wifi`, `navegador`, `pintura` y `termo`, que en el PC fallaban por
 la carga, el compilador o ImageMagick): las 56 partes, **5416 bien, 0 mal**
 (`redusb` 84/0, `rtl` 69/0, `wifi` 119/0, `termo` 185/0).
 
+**La 0.8.14** (28/11, rama `pentium-0814`, sobre la 0.8.13): las ramas
+`remota-segura` (la consola remota con la revisión R1-R5: la huella antes del
+código, el cortafuegos por la tarea, `Tarea.visita`, la contraseña siempre y
+la pausa por fallos), `paq-sigue` (DESCARGAR con `.PAR`/`.PAI` y Range;
+PAQUETES con `.PAS`), `ventana-unica` (`unica.cas`, el tope de 16 ventanas,
+los cerrojos con nombre de la llamada 239; parte **60**, `SOLO=unica`) y
+`acer-tactil` con TÁCTIL 2 (la pantalla táctil del Acer One 10, las I2C de
+LPSS en modo ACPI, el giro con el acelerómetro, la batería sin ACPI y la
+llamada 161; parte **61**, `SOLO=tactil`), y los arreglos de la auditoría
+de Claude 1 sobre la 0.8.13 (P0 a P7, la 66 con permiso y la 41 con
+`puede_lanzar`; sus pruebas, en las partes 8, `paquetes`, `ssh` y `panel`).
+La base da tres números (DISPOSIT /ENVIAR, VER): la 0.8.14, no la 0.8.13.1
+de las ramas. Suben base, red y wifi a la 0.8.14, ssh 0.9.1 (pide base y
+red 0.8.14) y paquetes 1.9.1. Al juntar: `hpq.py`, `usuario.cas` (la 41 con
+`puede_lanzar` antes de `ya_abierta`), `escritorio.cas` (importa `Unica` y
+`Acel`) y `pruebas_uefi.sh` (lo del 8042, también de `X:\ARRANQUE.TXT`: por
+la serie, la línea del núcleo y la de RED.BIN se mezclaban). Las pruebas
+(28/11; PC de Albinyana, -j 12 en dos tandas, y en el VPS `termo`,
+`navegador`, `pintura` y `ssh`; `panel`, `reproductor`, `dispositivos` y
+`uefi`, otra vez solas, por la carga): 57 partes, **5448 bien, 0 mal**
+(`tactil` 105/0, `unica` 77/0, `remota` 87/0, `paquetes` 121/0, `ssh` 73/0,
+`uefi` 89/0). `termo` (185): con todo menos TÁCTIL 2 (cab6e72a), 185/0 en el
+VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
+183/2 y 182/3; PC 174/1 hasta el tope de 2 h): los fallos son líneas de la
+serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
+con el VPS cargado por otras sesiones.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
