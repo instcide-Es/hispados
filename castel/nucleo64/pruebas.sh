@@ -2811,7 +2811,7 @@ KV13=""; [ -w /dev/kvm ] && KV13="-enable-kvm -cpu host"
 W13=$AQUI/programas/wifi
 RZ=$(dirname "$C")
 if gcc -std=gnu11 -O2 -Wall -fno-builtin -I"$RZ/wifi/nucleo" -o "$E13/prueba_wifi" "$RZ/tests/wifi/prueba_wifi.c" "$RZ/wifi/nucleo/wpa.c" "$RZ/wifi/nucleo/w80211.c" "$RZ/wifi/nucleo/sim.c" > "$E13/cc.txt" 2>&1 \
-   && gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -DIWL_ANFITRION -I"$RZ/wifi/nucleo" -o "$E13/iwl_modelo" "$RZ/tests/wifi/iwl_modelo.c" "$RZ/wifi/nucleo/radio_iwl.c" "$RZ/wifi/nucleo/iwl_fw.c" "$RZ/wifi/nucleo/w80211.c" "$RZ/wifi/nucleo/wpa.c" >> "$E13/cc.txt" 2>&1; then
+   && gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -DIWL_ANFITRION -I"$RZ/wifi/nucleo" -o "$E13/iwl_modelo" "$RZ/tests/wifi/iwl_modelo.c" "$RZ/wifi/nucleo/radio_iwl.c" "$RZ/wifi/nucleo/iwl_fw.c" "$RZ/wifi/nucleo/w80211.c" "$RZ/wifi/nucleo/wpa.c" "$RZ/wifi/nucleo/sim.c" >> "$E13/cc.txt" 2>&1; then
   "$E13/prueba_wifi" > "$E13/anf.txt" 2>&1; "$E13/iwl_modelo" ${IWL_FW:-} > "$E13/iwl.txt" 2>&1
   if tail -1 "$E13/anf.txt" | grep -q ", 0 fallos$" && tail -1 "$E13/iwl.txt" | grep -q ", 0 fallos$"; then
     ok "[etapa 13] en el anfitrión, en 64 bits: $(tail -1 "$E13/anf.txt") (las normas, 802.11 y WPA2 contra el punto de acceso de mentira); $(tail -1 "$E13/iwl.txt" | sed 's/^iwl_modelo: //')$( [ -n "${IWL_FW:-}" ] && echo ' (con el firmware de verdad)')"

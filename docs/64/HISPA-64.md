@@ -6007,7 +6007,7 @@ se escribe va a la contraseña, F5 busca, Esc sale.
 
 | Tarjeta | Equipo | En Hispa-64 |
 |---|---|---|
-| Intel Wireless-AC 7265 (8086:095A) | ASUS GL553VD | el controlador de Pentium (escanea en el ASUS con Pentium; **conectar, sin probar en el equipo**), con `iwlwifi-7265D-29.ucode` de linux-firmware puesto por el usuario; probado contra el modelo (`tests/wifi/iwl_modelo.c`) |
+| Intel Wireless-AC 7265 (8086:095A) | ASUS GL553VD | el controlador propio (`radio_iwl.c`, como iwlwifi/MVM), con `iwlwifi-7265D-29.ucode` de linux-firmware puesto por el usuario. **Nuevo en la etapa 13** (rama `hispa64-iwl`, juntada): además de escanear, **se asocia y pasa datos** (MAC_CONTEXT, PHY_CONTEXT, BINDING, ADD_STA, la cola 5 de DQA, TIME_EVENT, LQ_CMD, TIME_QUOTA, TX_CMD y REPLY_RX_MPDU; el cifrado CCMP en `wpa.c`, como iwlwifi con `swcrypto=1`). Probado contra el modelo (`tests/wifi/iwl_modelo.c`: 36 bien con el firmware de mentira, 69 con el de verdad: conectar con WPA2, DHCP, las renovaciones, 8 MB); **en el ASUS, sin probar** (lo que mirar en WIFI.LOG: «iwl: TIME_EVENT N en marcha», «iwl: asociado (AID …)», «802.11: CONECTADO») |
 | Intel AX201 / AX211 (CNVi) | ThinkPad E14, Monovate | **todavía no** (otra familia: la 22000, «gen2/gen3», otro transporte y otro firmware): se reconoce, lo dice y el servicio se queda para contestar |
 | Atheros AR9285 | Toshiba NB250 (Atom de 64 bits) | ath9k de Linux (en Pentium, conectada con WPA2 en el equipo) |
 | Broadcom BCM43224 / BCM4313 | HP Mini 5103 (1 y 2) | brcmsmac de Linux; probadas en 64 bits contra sus modelos (WIFISIM); el microcódigo, puesto por el usuario |
