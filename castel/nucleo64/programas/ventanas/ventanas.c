@@ -155,6 +155,7 @@ static int prog_hay[N_PROGS];
  * memoria o el CD, «Instalar…» (INSTALAR, en una ventana); con Hispa-64
  * instalado (/sistema), «Actualizar…» (ACTUALIZAR); y el nombre del primer
  * usuario (/casa/.config/usuario.txt), si lo hay y cabe */
+static void suena(const char *wav);
 static int sis_op;			/* 0 nada, 1 Instalar, 2 Actualizar */
 static char cab_titulo[80] = "Hispa-64";
 static int emerg = -1;			/* la ventana del menú emergente abierto */
@@ -750,9 +751,10 @@ static int lee_energia(void)
 		cambia = 1, antes_brillo = en.brillo;
 	en.hay = 1;
 	if (en.aviso != antes_aviso) {
-		if (en.aviso == 1)
+		if (en.aviso == 1) {
 			di("aviso: queda poca batería (%d %%)", en.pct);
-		else if (en.aviso >= 2)
+			suena("AVISO.WAV");
+		} else if (en.aviso >= 2)
 			di("aviso: batería al %d %%, se apaga el equipo", en.pct);
 		else
 			di("aviso: la batería, sin aviso (%d %%)", en.pct);
@@ -1074,6 +1076,24 @@ static void manda_raton(int i, int clase, int veces)
 	manda(i, s);
 }
 
+/* [etapa 12] (de la rama adelgaza) un sonido del sistema (INICIO.WAV,
+ * APAGAR.WAV, AVISO.WAV, ERROR.WAV) con SONAR, a la vez que lo demás (la
+ * mezcla del núcleo); sin SONAR o sin el .WAV, nada */
+static void suena(const char *wav)
+{
+	char r[64], *argv[3];
+	pid_t h;
+
+	fmt(r, sizeof r, "/%s", wav);
+	if (access("/SONAR", F_OK) || access(r, F_OK))
+		return;
+	argv[0] = "/SONAR";
+	argv[1] = r;
+	argv[2] = NULL;
+	if (!posix_spawn(&h, "/SONAR", NULL, NULL, argv, environ))
+		di("suena %s", wav);
+}
+
 /* «/NOTAS» o «/NOTAS=ARGUMENTO» */
 static void lanza(const char *ruta_)
 {
@@ -1138,6 +1158,7 @@ static void elige_inicio(int k)
 	if (k == I_CONSOLA) {
 		saliendo = 1;
 		di("salir del escritorio");
+		suena("APAGAR.WAV");
 	} else if (k == I_SISTEMA) {
 		di("%s", sis_op == 1 ? "instalar Hispa-64 en el disco" : "actualizar Hispa-64");
 		lanza(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");
@@ -1692,6 +1713,7 @@ int ofi_principal(const char *args)
 	compone_lo_danado();
 	di("en marcha: %dx%d, %d puntos por línea; el protocolo en /dev/shm%s (%d KB)", AN, AL, PASO, HV_NOMBRE,
 	   (int)(sizeof(hv_control) / 1024));
+	suena("INICIO.WAV");		/* [etapa 12] (de la rama adelgaza) */
 	/* los programas de la línea */
 	copia(a, args, sizeof a);
 	for (s = strtok(a, " "); s; s = strtok(NULL, " ")) {

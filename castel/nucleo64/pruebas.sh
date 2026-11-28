@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 11 (y la 10 b):
+# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 12 (y la 10 b):
 #   - el núcleo (hispa64.cas) se compila igual con ccastel.py y NASM que con
 #     ensambla.py (y, si se da CASTEL64=ruta y ENSAMB64=ruta, con ellos);
 #   - arranca en QEMU por multiboot (-kernel, con HISPA64.SIM de módulo) con
@@ -146,6 +146,11 @@
 #     con los vectores de las RFC y de NIST); y con KVM, las pruebas de la
 #     WebCrypto de Ladybird (Tests/LibWeb/Text/input/Crypto) en el navegador
 #     sin ventana (MWEB --cripto), igual que en Linux.
+#   - [etapa 12] INSTALAR (en el intérprete y desde el escritorio; en un disco
+#     vacío, junto a Windows en GPT y en MBR; lo instalado arranca solo por UEFI
+#     y por la BIOS) y ACTUALIZAR (el catálogo firmado, la descarga que sigue,
+#     las dos copias, un corte de luz, un núcleo que no arranca); la casa que
+#     crece (al final: la sección de la etapa 12, con lo que dice cada prueba).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -159,7 +164,7 @@ OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
 DBG="-device isa-debug-exit,iobase=0xf4,iosize=0x04"
 
-echo "== Hispa-64, etapas 0 a 11 =="
+echo "== Hispa-64, etapas 0 a 12 =="
 # ---- compilar ----
 if python3 -I "$C/ccastel.py" "$AQUI/hispa64.cas" -o "$T/hispa64.asm" -I "$C/nucleo32" > "$T/comp.txt" 2>&1 \
    && nasm -f bin "$T/hispa64.asm" -o "$T/HISPA64.BIN" 2>> "$T/comp.txt" \
@@ -2409,5 +2414,366 @@ if [ $c = 85 ] && hay "$T/emz.txt" "^MMEZCLA: todo bien (24 pruebas)$" && hay "$
    && python3 -I "$AQUI/oyemezcla.py" "$SON/mezcla.wav" > "$SON/mezcla.txt" 2>&1 && hay "$T/emz.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "la mezcla del sonido (intel-hda, 4 procesadores$([ -n "$KVMS" ] && echo ", KVM")): dos programas y SONAR a la vez ($(grep -o 'hijo al 80 %: 1000 Hz a [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$') de 7.200; el aviso, $(grep -o 'AVISO.WAV): [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$')); sin cortes; la saturación, $(grep -o 'saturadas (32.767 o -32.768): [0-9]* de [0-9]*' "$SON/mezcla.txt" | cut -d: -f2 | sed 's/^ //') muestras sin dar la vuelta; $(serie "$T/emz.txt" | grep -o 'GETODELAY: [0-9]* y, [0-9]* ms después, [0-9]* (baja [0-9]*; en ese tiempo suenan [0-9]*)' | head -1)"
 else ko "la mezcla del sonido no sale (código $c): $(serie "$T/emz.txt" | grep -E '^MMEZCLA|^MSONIDO|MAL|parado|GETODELAY' | paste -sd '|') $(grep -E '^MAL' "$SON/mezcla.txt" 2> /dev/null | paste -sd '|')"; fi
+# ---- [etapa 12] instalar en el disco y actualizar (docs/64/HISPA-64.md, sección 29) ----
+# INSTALAR (programas/instalar): en el intérprete, con las teclas, en un NVMe
+# vacío (una confirmación mal escrita no toca nada; luego «BORRAR» y el
+# usuario), y lo instalado arranca solo, sin la memoria, por UEFI y por la
+# BIOS (con la casa en el disco: suspender ya se ofrece); desde el escritorio
+# de la memoria USB (UEFI), con el ratón y las teclas, en un disco GPT con un
+# Windows de mentira (su partición EFI, la reservada, la de datos en NTFS y
+# la de recuperación), en el espacio libre: lo de Windows, igual octeto a
+# octeto (y sus entradas de la tabla), la entrada «Hispa-64» primera en el
+# firmware, y sin la memoria arranca Hispa-64 (no el Windows de mentira de
+# \EFI\BOOT) con «Windows» en el menú; en un disco MBR con Windows (por la
+# BIOS: GRUB en la MBR, la firma del disco y las particiones de antes,
+# iguales). ACTUALIZAR: el catálogo firmado (con una clave de prueba; la de
+# la familia, la de clave.cas: se mira), uno con la firma mala y uno de una
+# serie vieja, rechazados; la descarga cortada que sigue (Range e If-Range);
+# la copia B, escrita y comprobada; un paquete; al arrancar, la B a prueba y
+# a los 15 s la de cada día; un corte de luz a mitad de escribir la otra
+# copia (QEMU matado): /sistema comprobado al arrancar, la de antes en
+# marcha, y otra vez ACTUALIZAR, bien; un núcleo nuevo que no arranca (un
+# triple fallo): GRUB vuelve solo a la de antes. La casa crece hasta llenar
+# la memoria USB (la imagen copiada en una de 2 GB) y hasta llenar su
+# partición (un NVMe por multiboot).
+E12=$T/e12; rm -rf "$E12"; mkdir -p "$E12"
+IN=$AQUI/programas/instalar
+KV12=""; [ -w /dev/kvm ] && KV12="-enable-kvm -cpu host"
+if [ "$(grep -o '0x[0-9A-F][0-9A-F]' "$C/nucleo32/clave.cas" | paste -sd ' ')" = "$(sed -n '/CLAVE_FAMILIA\[32\]/,/};/p' "$IN/actualizar.c" | grep -o '0x[0-9A-F][0-9A-F]' | paste -sd ' ')" ]; then
+  ok "[etapa 12] ACTUALIZAR lleva la clave pública de la familia (la de castel/nucleo32/clave.cas, $(grep -o 'HUELLA = "[0-9a-f]*"' "$C/nucleo32/clave.cas" | cut -d'"' -f2))"
+else ko "[etapa 12] la clave de ACTUALIZAR no es la de clave.cas"; fi
+# los programas: los de la unidad, ACTUALIZAR con la clave de prueba y HISPA64.INS
+P12=$E12/prog; mkdir -p "$P12"; cp -l "$T"/prog/* "$P12/" 2> /dev/null || cp "$T"/prog/* "$P12/"
+PUB12=$(python3 -I "$IN/catalogo64.py" clave "$E12/prueba.key")
+CLAVE_PRUEBA=$PUB12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
+rm -f "$P12/ACTUALIZAR" "$P12/HISPA64.INS"; cp "$E12/ap/ACTUALIZAR" "$P12/ACTUALIZAR"
+"$IN/hazinstalar.sh" "$E12/ap2" > /dev/null 2>&1      # (la de siempre, otra vez: con la clave de la familia)
+"$IN/hazins.sh" "$T" "$P12/HISPA64.INS"
+if [ "$(tar tf "$P12/HISPA64.INS" 2> /dev/null | paste -sd ' ')" = "VERSION HISPA64.BIN HISPA64.SIM GRUBX64.EFI BOOT.IMG CORE.IMG" ] && [ -x "$P12/INSTALAR" ] && [ -x "$P12/ACTUALIZAR" ]; then
+  ok "[etapa 12] HISPA64.INS (el núcleo, sus nombres y GRUB para UEFI y para la BIOS: $(stat -c %s "$P12/HISPA64.INS") octetos), INSTALAR y ACTUALIZAR (con la clave de prueba: $(echo "$PUB12" | cut -c1-16))"
+else ko "[etapa 12] faltan INSTALAR, ACTUALIZAR o HISPA64.INS: $(tail -3 "$E12/ap.txt" | paste -sd ' ')"; fi
+MODS12=$T/HISPA64.SIM
+for f in "$P12"/*; do MODS12="$MODS12,$f"; done
+s12() { serie "$1"; }
+espera12() {   # SALIDA PATRÓN SEGUNDOS
+  local i
+  for i in $(seq 1 $(( $3 * 5 ))); do serie "$1" 2> /dev/null | grep -q -- "$2" && return 0; sleep 0.2; done
+  return 1
+}
+apaga12() { python3 -I -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(b'system_powerdown\n')" "$1" 2> /dev/null; }
+parte12() {   # IMAGEN NÚMERO: «primero último» de esa partición (GPT o MBR)
+  if sgdisk -i "$2" "$1" 2> /dev/null | grep -q 'First sector'; then
+    sgdisk -i "$2" "$1" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}'
+  else
+    sfdisk -d "$1" | grep "^$1$2 " | sed 's/.*start= *\([0-9]*\), *size= *\([0-9]*\).*/\1 \2/' | awk '{print $1, $1 + $2 - 1}'
+  fi
+}
+saca12() { local a b; read -r a b <<< "$(parte12 "$1" "$2")"; dd if="$1" of="$3" bs=512 skip="$a" count=$(( b - a + 1 )) status=none; }
+suma12() { local a b; read -r a b <<< "$(parte12 "$1" "$2")"; dd if="$1" bs=512 skip="$a" count=$(( b - a + 1 )) status=none | sha256sum | cut -c1-64; }
+fsck12() { saca12 "$1" "$2" "$E12/p.part" && fsck.fat -n "$E12/p.part" > "$E12/fsck.txt" 2>&1 && [ "$(grep -vc -e '^fsck.fat ' -e 'files, [0-9]*/[0-9]* clusters$' "$E12/fsck.txt")" = 0 ]; }
+# lo de este equipo (local.cfg en la partición del sistema): el intérprete, sin esperar, sin las pruebas
+pon_local12() {   # IMAGEN NÚMERO
+  local a b
+  read -r a b <<< "$(parte12 "$1" "$2")"
+  printf 'set timeout=0\nset default=1\nset local_args="sinpruebas"\n' > "$E12/local.cfg"
+  mcopy -o -i "$1@@$(( a * 512 ))" "$E12/local.cfg" ::boot/grub/local.cfg
+}
+# INSTALAR por multiboot (sin UEFI), en el intérprete: SALIDA TECLAS [opciones de QEMU]
+mb12() {
+  local s=$1 x=$2 q; shift 2
+  rm -f "$s" "$E12/mon.sock"
+  # shellcheck disable=SC2086
+  timeout 400 qemu-system-x86_64 $KV12 -kernel "$T/HISPA64.BIN" -initrd "$MODS12" -append "apagar sinpruebas ordenes sinred" -display none -serial file:"$s" \
+    -monitor unix:"$E12/mon.sock",server,nowait $DBG -no-reboot -nic none -m 1024 -machine q35 -smp 2 "$@" > /dev/null 2>&1 &
+  q=$!
+  espera12 "$s" "^/> " 120
+  manda_teclas --serie "$s" "$E12/mon.sock" "$x"
+  wait $q
+}
+# arranca un disco instalado: SALIDA DISCO(con su -device) VARS|bios ESPERA TECLAS [opciones de QEMU]
+# (al ver ESPERA, las teclas; sin teclas, el botón de apagar); con NOREB12=1, que se reinicie
+arr12() {
+  local s=$1 d=$2 v=$3 e=$4 x=$5 q fw=""; shift 5
+  rm -f "$s" "$E12/mona.sock"
+  [ "$v" != bios ] && fw="-drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file=$v"
+  # shellcheck disable=SC2086
+  timeout 400 qemu-system-x86_64 $KV12 -machine q35 -m 1024 -smp 2 $fw $d -display none -serial file:"$s" \
+    -monitor unix:"$E12/mona.sock",server,nowait $( [ "${NOREB12:-0}" = 1 ] || echo -no-reboot ) "$@" > /dev/null 2>&1 &
+  q=$!
+  if espera12 "$s" "$e" 240; then
+    if [ -n "$x" ]; then
+      manda_teclas --serie "$s" "$E12/mona.sock" "$x"
+    else
+      # (el botón, hasta que se apague: el primero puede llegar antes de que ACPI lo atienda)
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 3; kill -0 $q 2> /dev/null || break; apaga12 "$E12/mona.sock"; done
+    fi
+  fi
+  wait $q
+}
+# 1. INSTALAR en el intérprete, en un NVMe vacío, con las teclas
+D12=$E12/vacio.img; truncate -s 4G "$D12"
+# (en su sitio de PCI siempre: con la red o sin ella, la entrada del firmware es la misma)
+NV12="-drive file=$D12,if=none,id=n0,format=raw -device nvme,drive=n0,serial=hispa12,addr=0x6"
+# shellcheck disable=SC2086
+mb12 "$E12/i1.txt" 'INSTALAR{intro}{pausa}{pausa}1{intro}{pausa}1{intro}{pausa}borrar{intro}{pausa}{intro}{indicador}INSTALAR{intro}{pausa}{pausa}1{intro}{pausa}1{intro}{pausa}BORRAR{intro}{pausa}Ana{intro}{pausa}{intro}{indicador}salir{intro}' $NV12; c=$?
+saca12 "$D12" 3 "$E12/s3.part"; saca12 "$D12" 4 "$E12/c4.part"; saca12 "$D12" 2 "$E12/e2.part"
+n12=$(sgdisk -p "$D12" 2> /dev/null | awk '/^ +[0-9]/ {print $1 ":" $6 ":" $7}' | paste -sd ' ')
+if [ $c = 85 ] && hay "$E12/i1.txt" "^INSTALAR: sin confirmar («borrar»): nada tocado$" && [ "$(s12 "$E12/i1.txt" | grep -c '^Instalar: nvme0 abierto para instalar (entero: se borra)$')" = 1 ] \
+   && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*$" \
+   && [ "$n12" = "1:EF02:BIOS 2:EF00:EFI 3:0700:HISPA64 4:0700:CASA" ] && fsck12 "$D12" 2 && fsck12 "$D12" 3 && fsck12 "$D12" 4 \
+   && mtype -i "$E12/s3.part" ::boot/A/HISPA64.BIN > "$E12/n.bin" && cmp -s "$E12/n.bin" "$T/HISPA64.BIN" && mtype -i "$E12/s3.part" ::boot/grubenv | grep -q '^actual=A$' \
+   && [ "$(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l)" = "$(ls "$P12" | grep -vc '^HISPA64.SIM$')" ] \
+   && mtype -i "$E12/e2.part" ::EFI/BOOT/BOOTX64.EFI | cmp -s - <(tar xOf "$P12/HISPA64.INS" GRUBX64.EFI) && mtype -i "$E12/e2.part" ::EFI/HISPA64/grub.cfg | grep -q '^search --no-floppy --fs-uuid --set=root ' \
+   && python3 -I "$HC" --mira "$E12/c4.part" | grep -q ', cerrada bien, montada 0 veces' && [ "$(mtype -i "$E12/c4.part" ::.config/usuario.txt)" = "nombre=Ana" ]; then
+  ok "[etapa 12] INSTALAR en el intérprete, con las teclas, en un NVMe vacío de 4 GB: con «borrar» (mal escrito) no se toca nada; con «BORRAR», GPT ($n12), los tres FAT32 sin quejas de fsck.fat, el núcleo y $(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l) programas en /boot/A, el grubenv (actual=A), GRUB en \\EFI\\HISPA64 y \\EFI\\BOOT, la casa con su marca y «nombre=Ana»"
+else ko "[etapa 12] INSTALAR en el NVMe vacío no hace lo que debe (código $c; $n12): $(s12 "$E12/i1.txt" | grep -E '^INSTALAR: (MAL|sin conf|instalado)|^Instalar|parado' | tail -5 | paste -sd '|'); $(tail -2 "$E12/fsck.txt" 2> /dev/null | paste -sd ' ')"; fi
+# 2. lo instalado arranca solo, sin la memoria: por UEFI (y con la casa en el disco, suspender se ofrece) y por la BIOS
+pon_local12 "$D12" 3
+cp $OVMF_V "$E12/vars1.fd"
+# shellcheck disable=SC2086
+arr12 "$E12/a1.txt" "$NV12" "$E12/vars1.fd" "^/> " 'salir{intro}' -nic none -global ICH9-LPC.disable_s3=0; c=$?
+# shellcheck disable=SC2086
+arr12 "$E12/a2.txt" "$NV12" bios "^/> " 'salir{intro}' -nic none; c2=$?
+if [ $c = 0 ] && [ $c2 = 0 ] && hay "$E12/a1.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" && hay "$E12/a2.txt" "^Cargador: GRUB .*, multiboot2, con la BIOS$" \
+   && hay "$E12/a1.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia A$" && hay "$E12/a2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia A$" \
+   && hay "$E12/a1.txt" "^Casa: /casa es nvme0p4 (FAT32, " && hay "$E12/a1.txt" "^Suspender: se puede " && hay "$E12/a2.txt" "^Casa: /casa es nvme0p4 (FAT32, " \
+   && hay "$E12/a1.txt" "^Casa: cerrada bien" && hay "$E12/a2.txt" "^Casa: cerrada bien"; then
+  ok "[etapa 12] lo instalado arranca solo, sin la memoria: por UEFI (\\EFI\\BOOT\\BOOTX64.EFI del disco) y por la BIOS (GRUB en la MBR y en su partición); «$(s12 "$E12/a1.txt" | grep '^Sistema: instalado' | cut -c10-)»; la casa, nvme0p4; con la casa en el disco, «Suspender: se puede»"
+else ko "[etapa 12] lo instalado no arranca solo (códigos $c y $c2): $(s12 "$E12/a1.txt" | grep -E '^Sistema|^Casa|^Suspender|^Cargador|error|parado' | head -5 | paste -sd '|') || $(s12 "$E12/a2.txt" | grep -E '^Sistema|^Casa|^Cargador|error|parado' | head -4 | paste -sd '|')"; fi
+# 3. desde el escritorio de la memoria USB (UEFI), con el ratón: en el espacio libre de un disco con Windows (GPT)
+hazwin12() {   # IMAGEN gpt|mbr: 4 GB con un Windows de mentira y espacio libre
+  local I=$1 W=$E12/win
+  rm -rf "$W"; mkdir -p "$W"; rm -f "$I"; truncate -s 4G "$I"
+  printf 'serial --unit=0 --speed=115200\nterminal_output serial console\necho "WINDOWS DE MENTIRA: arranca Windows (no Hispa-64)"\nsleep 2\nhalt\n' > "$W/w.cfg"
+  if [ "$2" = gpt ]; then
+    grub-mkimage -O x86_64-efi -o "$W/bootmgfw.efi" -c "$W/w.cfg" -p /EFI/Microsoft/Boot serial terminal echo sleep halt
+    sgdisk -n 1:2048:+100M -t 1:ef00 -c 1:"EFI system partition" -n 2:0:+16M -t 2:0c01 -c 2:"Microsoft reserved partition" \
+           -n 3:0:+1500M -t 3:0700 -c 3:"Basic data partition" -n 4:0:+500M -t 4:2700 -A 4:set:0 "$I" > /dev/null
+    for n in 1 3 4; do
+      read -r a b <<< "$(parte12 "$I" $n)"
+      rm -f "$W/p"; truncate -s $(( (b - a + 1) * 512 )) "$W/p"
+      if [ $n = 1 ]; then
+        mkfs.fat -F 32 -n SYSTEM "$W/p" > /dev/null
+        mmd -i "$W/p" ::EFI ::EFI/Microsoft ::EFI/Microsoft/Boot ::EFI/BOOT
+        mcopy -i "$W/p" "$W/bootmgfw.efi" ::EFI/Microsoft/Boot/bootmgfw.efi; mcopy -i "$W/p" "$W/bootmgfw.efi" ::EFI/BOOT/BOOTX64.EFI
+      else
+        mkntfs -F -Q -q -L "Windows$n" "$W/p" > /dev/null 2>&1
+        head -c 1048576 /dev/urandom | dd of="$W/p" bs=1M seek=100 conv=notrunc status=none
+      fi
+      dd if="$W/p" of="$I" bs=512 seek="$a" conv=notrunc,sparse status=none
+    done
+    cp "$W/bootmgfw.efi" "$E12/bootmgfw.efi"
+  else
+    printf '2048,100M,7,*\n,1500M,7\n' | sfdisk -q "$I"
+    printf 'MBR DE WINDOWS DE MENTIRA' | dd of="$I" bs=1 conv=notrunc status=none
+    for n in 1 2; do
+      read -r a b <<< "$(parte12 "$I" $n)"
+      rm -f "$W/p"; truncate -s $(( (b - a + 1) * 512 )) "$W/p"
+      mkntfs -F -Q -q -L "Windows$n" "$W/p" > /dev/null 2>&1
+      head -c 1048576 /dev/urandom | dd of="$W/p" bs=1M seek=50 conv=notrunc status=none
+      dd if="$W/p" of="$I" bs=512 seek="$a" conv=notrunc,sparse status=none
+    done
+  fi
+  rm -rf "$W"
+}
+W12=$E12/win.img; hazwin12 "$W12" gpt
+WA12="$(suma12 "$W12" 2) $(suma12 "$W12" 3) $(suma12 "$W12" 4)"; TA12=$(dd if="$W12" bs=512 skip=2 count=1 status=none | sha256sum | cut -c1-64)
+PROGS_DE=$P12 "$AQUI/imagen.sh" "$E12/u" prueba "escritorio sinpruebas sinred" > "$E12/img.txt" 2>&1 || ko "[etapa 12] imagen.sh no hace la imagen: $(tail -2 "$E12/img.txt" | paste -sd ' ')"
+cp --sparse=always "$E12/u/hispa64.img" "$E12/usb.img"; cp $OVMF_V "$E12/varsw.fd"
+S12=$E12/d1.txt; M12=$E12/mond.sock; QM12=$E12/qmpd.sock; rm -f "$S12" "$M12" "$QM12"
+# shellcheck disable=SC2086
+timeout 600 qemu-system-x86_64 $KV12 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E12/varsw.fd" \
+  -device qemu-xhci,id=xhci -drive file="$E12/usb.img",format=raw,if=none,id=u0 -device usb-storage,bus=xhci.0,drive=u0,bootindex=0 \
+  -drive file="$W12",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 -device usb-tablet,bus=xhci.0 -global ICH9-LPC.disable_s3=0 \
+  -display none -serial file:"$S12" -monitor unix:"$M12",server,nowait -qmp unix:"$QM12",server,nowait -no-reboot -nic none > /dev/null 2>&1 &
+q=$!
+raton12() {   # X Y [clic]
+  python3 -I - "$QM12" "$@" <<'PY' 2> /dev/null
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile('rw')
+f.readline(); f.write('{"execute": "qmp_capabilities"}\n'); f.flush(); f.readline()
+def manda(ev):
+    f.write(json.dumps({"execute": "input-send-event", "arguments": {"events": ev}}) + '\n'); f.flush(); f.readline()
+manda([{"type": "abs", "data": {"axis": "x", "value": (int(sys.argv[2]) * 32767 + 1278) // 1279}},
+       {"type": "abs", "data": {"axis": "y", "value": (int(sys.argv[3]) * 32767 + 798) // 799}}])
+if len(sys.argv) > 4:
+    time.sleep(0.15)
+    for d in (True, False):
+        manda([{"type": "btn", "data": {"button": "left", "down": d}}]); time.sleep(0.15)
+PY
+}
+teclas12() { python3 -I "$AQUI/programas/teclas.py" "$M12" "$@" 2> /dev/null; sleep 0.3; }
+foto12() { python3 -I -c "import socket,sys,time;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(('screendump ' + sys.argv[2] + '\n').encode());time.sleep(1)" "$M12" "$E12/d-$1.ppm" 2> /dev/null; }
+bien12=0
+if espera12 "$S12" "VENTANAS: en marcha" 120; then
+  sleep 2; raton12 50 783 clic; espera12 "$S12" "menú Inicio abierto" 10; sleep 1; foto12 inicio
+  raton12 130 572 clic
+  espera12 "$S12" "^INSTALAR: elegir: ¿En qué disco" 30 && sleep 1 && teclas12 '1{intro}' \
+    && espera12 "$S12" "^INSTALAR: elegir: ¿Qué se hace" 20 && sleep 1 && foto12 que && teclas12 '1{intro}' \
+    && espera12 "$S12" "^INSTALAR: pregunta: Para seguir" 20 && sleep 1 && foto12 confirma && teclas12 'INSTALAR{intro}' \
+    && espera12 "$S12" "^INSTALAR: pregunta: ¿Cómo se llama" 20 && teclas12 'Luis{intro}' \
+    && espera12 "$S12" "^INSTALAR: espera: Pulse Intro para acabar" 300 && sleep 1 && foto12 hecho && sleep 1 \
+    && { for _ in 1 2 3; do teclas12 '{intro}'; espera12 "$S12" "INSTALAR: fin$" 6 && break; raton12 907 622 clic; espera12 "$S12" "INSTALAR: fin$" 6 && break; done; hay "$S12" "INSTALAR: fin$"; } && bien12=1
+fi
+sleep 1; apaga12 "$M12"; wait $q; c=$?
+WD12="$(suma12 "$W12" 2) $(suma12 "$W12" 3) $(suma12 "$W12" 4)"; TD12=$(dd if="$W12" bs=512 skip=2 count=1 status=none | sha256sum | cut -c1-64)
+saca12 "$W12" 1 "$E12/esp.part"
+n12=$(sgdisk -p "$W12" 2> /dev/null | awk '/^ +[0-9]/ {print $1 ":" $6}' | paste -sd ' ')
+if [ $bien12 = 1 ] && [ "$WA12" = "$WD12" ] && [ "$TA12" = "$TD12" ] && [ "$n12" = "1:EF00 2:0C01 3:0700 4:2700 5:0700 6:0700" ] && fsck12 "$W12" 1 && fsck12 "$W12" 5 && fsck12 "$W12" 6 \
+   && mtype -i "$E12/esp.part" ::EFI/Microsoft/Boot/bootmgfw.efi | cmp -s - "$E12/bootmgfw.efi" && mtype -i "$E12/esp.part" ::EFI/BOOT/BOOTX64.EFI | cmp -s - "$E12/bootmgfw.efi" \
+   && mtype -i "$E12/esp.part" ::EFI/HISPA64/GRUBX64.EFI > /dev/null && hay "$S12" "^Suspender: no se puede (la casa está en una memoria USB" \
+   && hay "$S12" "^VENTANAS: instalar Hispa-64 en el disco$" && hay "$S12" "^Instalar: sata0 abierto para instalar (solo lo libre: 4 particiones de antes, intactas)$" \
+   && hay "$S12" "^INSTALAR: la entrada de UEFI: Boot[0-9A-F]* («Hispa-64»), la primera de las [0-9]* del orden de arranque$" \
+   && hay "$S12" "^INSTALAR: instalado en sata0: sistema /sata0p5, casa /sata0p6"; then
+  ok "[etapa 12] INSTALAR desde el escritorio de la memoria USB (UEFI: «Instalar…» en el menú Inicio, en una ventana), en el espacio libre de un disco con Windows (GPT: $n12): las cuatro de Windows, octeto a octeto, y sus entradas de la tabla, iguales; \\EFI\\Microsoft y \\EFI\\BOOT, sin tocar; GRUB en \\EFI\\HISPA64; «$(s12 "$S12" | grep -o 'Boot[0-9A-F]* («Hispa-64»), la primera de las [0-9]* del orden de arranque')»; fsck.fat, bien"
+else ko "[etapa 12] INSTALAR desde el escritorio, junto a Windows, no hace lo que debe (código $c, $bien12; $n12; Windows $( [ "$WA12" = "$WD12" ] && echo igual || echo CAMBIADO)): $(s12 "$S12" | grep -E '^INSTALAR: (MAL|instalado|la entrada|sin la entrada)|^Instalar|^VENTANAS: (instalar|arranca)|parado' | tail -6 | paste -sd '|')"; fi
+# sin la memoria: arranca Hispa-64 por la entrada del firmware (no el Windows de mentira de \EFI\BOOT); «Windows» en el menú de GRUB
+pon_local12 "$W12" 5
+# shellcheck disable=SC2086
+arr12 "$E12/d2.txt" "-drive file=$W12,format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0" "$E12/varsw.fd" "^/> " 'salir{intro}' -nic none; c=$?
+mtype -i "$W12@@$(( $(parte12 "$W12" 5 | cut -d' ' -f1) * 512 ))" ::boot/grub/grub.cfg > "$E12/grubw.cfg" 2> /dev/null
+if [ $c = 0 ] && hay "$E12/d2.txt" "^Sistema: instalado en sata0p5 (/sistema), la copia A$" && hay "$E12/d2.txt" "^Casa: /casa es sata0p6 " && ! hay "$E12/d2.txt" "WINDOWS DE MENTIRA" \
+   && grep -q '^menuentry "Windows" {$' "$E12/grubw.cfg" && grep -q 'chainloader /EFI/Microsoft/Boot/bootmgfw.efi' "$E12/grubw.cfg"; then
+  ok "[etapa 12] sin la memoria, el firmware arranca Hispa-64 (por su entrada; el \\EFI\\BOOT\\BOOTX64.EFI del disco es el Windows de mentira): «$(s12 "$E12/d2.txt" | grep '^Sistema: instalado' | cut -c10-)»; el menú de GRUB, con «Windows» (\\EFI\\Microsoft\\Boot\\bootmgfw.efi)"
+else ko "[etapa 12] sin la memoria no arranca Hispa-64 (código $c): $(s12 "$E12/d2.txt" | grep -E '^Sistema|^Casa|WINDOWS|error|parado' | head -4 | paste -sd '|')"; fi
+# 4. junto a Windows en un disco MBR (por la BIOS), sin preguntar (--disco --modo --confirma)
+M12W=$E12/winm.img; hazwin12 "$M12W" mbr
+MA12="$(suma12 "$M12W" 1) $(suma12 "$M12W" 2) $(dd if="$M12W" bs=1 skip=440 count=38 status=none | od -An -tx1 | tr -d ' \n')"
+mb12 "$E12/m1.txt" 'INSTALAR --disco sata0 --modo libre --confirma INSTALAR{intro}{indicador}salir{intro}' -drive file="$M12W",if=none,id=s0,format=raw -device ide-hd,drive=s0,bus=ide.0; c=$?
+MD12="$(suma12 "$M12W" 1) $(suma12 "$M12W" 2) $(dd if="$M12W" bs=1 skip=440 count=38 status=none | od -An -tx1 | tr -d ' \n')"
+pon_local12 "$M12W" 3
+arr12 "$E12/m2.txt" "-drive file=$M12W,format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0" bios "^/> " 'salir{intro}' -nic none; c2=$?
+mtype -i "$M12W@@$(( $(parte12 "$M12W" 3 | cut -d' ' -f1) * 512 ))" ::boot/grub/grub.cfg > "$E12/grubm.cfg" 2> /dev/null
+if [ $c = 85 ] && [ $c2 = 0 ] && [ "$MA12" = "$MD12" ] && hay "$E12/m1.txt" "^INSTALAR: la tabla, escrita (MBR); GRUB para la BIOS, en la MBR y detrás$" \
+   && fsck12 "$M12W" 3 && fsck12 "$M12W" 4 && hay "$E12/m2.txt" "^Cargador: GRUB .*, con la BIOS$" && hay "$E12/m2.txt" "^Sistema: instalado en sata0p3 (/sistema), la copia A$" \
+   && grep -q 'set root=(hd0,msdos1)' "$E12/grubm.cfg" && grep -q 'chainloader +1' "$E12/grubm.cfg"; then
+  ok "[etapa 12] junto a Windows en un disco MBR, por la BIOS: las dos de Windows, la firma del disco y sus entradas, iguales; dos primarias nuevas y GRUB en la MBR y detrás; arranca solo (con «Windows» en el menú: chainloader +1)"
+else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c2; Windows $( [ "$MA12" = "$MD12" ] && echo igual || echo CAMBIADO)): $(s12 "$E12/m1.txt" | grep -E '^INSTALAR: (MAL|la tabla|instalado)' | paste -sd '|') || $(s12 "$E12/m2.txt" | grep -E '^Sistema|^Cargador|error' | head -3 | paste -sd '|')"; fi
+# 5. ACTUALIZAR, en el NVMe instalado (1): el catálogo firmado, la descarga que sigue, la copia B, un paquete
+SV12=$E12/srv; mkdir -p "$SV12" "$E12/srvmal" "$E12/srvviejo" "$E12/srv2" "$E12/srv3"
+CT12="python3 -I $IN/catalogo64.py"
+$CT12 sistema "$SV12/SISTEMA-0.12.1.H64" 0.12.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
+$CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
+cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
+cp "$SV12"/*.H64* "$E12/srvviejo/"; $CT12 catalogo "$E12/srvviejo" --serie 50 > /dev/null && $CT12 firma "$E12/srvviejo" "$E12/prueba.key"
+PIDS12=""
+srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
+  local v=$1 d=$2 k=0; shift 2
+  python3 -I "$IN/servidor.py" 0 "$d" "$@" > "$d.txt" 2>&1 & PIDS12="$PIDS12 $!"
+  until grep -q '^listo' "$d.txt" 2> /dev/null || [ $k -gt 50 ]; do sleep 0.2; k=$((k + 1)); done
+  eval "$v=$(grep -o '^listo [0-9]*' "$d.txt" | grep -o '[0-9]*$')"
+}
+TAM12=$(stat -c %s "$SV12/SISTEMA-0.12.1.H64")
+srv12 PS12 "$SV12" --corta SISTEMA-0.12.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
+U12="ACTUALIZAR --si --desde http://10.0.2.2"
+# shellcheck disable=SC2086
+arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): " \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.12.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
+   && grep -q "^GET /SISTEMA-0.12.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.12.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.12.1.H64" | cut -c1-64) (la del catálogo)$" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.12.0; grubenv actual=A nueva=B probar=1$"; then
+  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
+else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
+# al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
+# shellcheck disable=SC2086
+arr12 "$E12/u2.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" "$U12:$PV12/64/{intro}{indicador}ACTUALIZAR estado{intro}{indicador}HOLAPAQ paquete{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+if [ $c = 0 ] && hay "$E12/u2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B, a prueba " && hay "$E12/u2.txt" " ranura=B probando " \
+   && hay "$E12/u2.txt" "Sistema: la copia B lleva 15 s en marcha: se queda como la de cada día (el grubenv: actual=B)$" \
+   && hay "$E12/u2.txt" "^ACTUALIZAR: MAL: la serie del catálogo baja (50 < 100)$" && hay "$E12/u2.txt" "^ACTUALIZAR: estado: copia B, versión 0.12.1; grubenv actual=B nueva= probar=$" \
+   && hay "$E12/u2.txt" "^  argc = 2: HOLAPAQ paquete$"; then
+  ok "[etapa 12] al reiniciar, GRUB prueba la copia B (0.12.1, «probando»); a los 15 s en marcha, el núcleo la deja como la de cada día (actual=B); el programa del paquete, en la unidad (HOLAPAQ, arrancado); un catálogo de una serie más vieja (50 < 100), rechazado"
+else ko "[etapa 12] la copia nueva no arranca como debe (código $c): $(s12 "$E12/u2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|estado)|Línea de órdenes|parado' | head -6 | paste -sd '|')"; fi
+# 6. un corte de luz a mitad de escribir la otra copia (QEMU matado): al arrancar, /sistema comprobado y la de antes; otra vez, bien
+$CT12 sistema "$E12/srv2/SISTEMA-0.12.2.H64" 0.12.2 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 catalogo "$E12/srv2" --serie 102 > /dev/null && $CT12 firma "$E12/srv2" "$E12/prueba.key"; srv12 P212 "$E12/srv2"
+rm -f "$E12/c1.txt" "$E12/monc.sock"
+# shellcheck disable=SC2086
+# (QEMU sin timeout: el PID es el suyo, y se le mata con kill -9: el corte de luz)
+qemu-system-x86_64 $KV12 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E12/vars1.fd" \
+  $NV12 -display none -serial file:"$E12/c1.txt" -monitor unix:"$E12/monc.sock",server,nowait -no-reboot -nic user,model=e1000 > /dev/null 2>&1 &
+q=$!
+espera12 "$E12/c1.txt" "^/> " 240 && manda_teclas --serie "$E12/c1.txt" "$E12/monc.sock" "$U12:$P212/64/{intro}"
+espera12 "$E12/c1.txt" "^ACTUALIZAR: se escribe la copia A " 240 && sleep 1.5
+kill -9 $q 2> /dev/null; wait $q 2> /dev/null
+cortado12=0; hay "$E12/c1.txt" "^ACTUALIZAR: se escribe la copia A " && ! hay "$E12/c1.txt" "^ACTUALIZAR: la copia A, escrita y comprobada" && cortado12=1
+# shellcheck disable=SC2086
+arr12 "$E12/c2.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P212/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+if [ $cortado12 = 1 ] && [ $c = 0 ] && hay "$E12/c2.txt" "^Sistema: la última actualización se cortó a medias: se comprueba /sistema$" && hay "$E12/c2.txt" "^Sistema: comprobado: " \
+   && hay "$E12/c2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B$" && hay "$E12/c2.txt" "^ACTUALIZAR: SISTEMA-0.12.2.H64 ya está bajado" \
+   && hay "$E12/c2.txt" "^ACTUALIZAR: la copia A, escrita y comprobada: " && fsck12 "$D12" 3; then
+  ok "[etapa 12] un corte de luz a mitad de escribir la copia A (QEMU matado con kill -9 después de «se escribe la copia A»): al arrancar, «$(s12 "$E12/c2.txt" | grep '^Sistema: comprobado: ' | cut -c10- | cut -c1-90)», en marcha la B (la de antes); ACTUALIZAR otra vez: lo bajado, ya estaba (su SHA-256); la A, escrita y comprobada; fsck.fat, bien"
+else ko "[etapa 12] el corte a mitad de actualizar no sale como debe (cortado $cortado12, código $c): $(s12 "$E12/c1.txt" | grep -E '^ACTUALIZAR: (se escribe|la copia)' | paste -sd '|') || $(s12 "$E12/c2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|SISTEMA|la copia)|parado' | head -6 | paste -sd '|')"; fi
+# 7. un núcleo nuevo que no arranca (un triple fallo nada más entrar): GRUB vuelve solo a la de antes
+arr12 "$E12/c3.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" 'salir{intro}' -nic none; c0=$?
+cat > "$E12/roto.asm" <<'ASM'
+; un núcleo de multiboot2 que no arranca: un triple fallo nada más entrar
+bits 32
+org 0x100000
+inicio:
+  dd 0xE85250D6, 0, cab_fin - inicio, 0x100000000 - (0xE85250D6 + (cab_fin - inicio))
+  dw 2, 0
+  dd 24, inicio, inicio, fin_carga, fin_carga
+  dw 3, 0
+  dd 12, entrada, 0
+  dw 0, 0
+  dd 8
+cab_fin:
+entrada:
+  cli
+  lidt [idt_nula]
+  int3
+  hlt
+idt_nula: dw 0
+  dd 0
+fin_carga:
+ASM
+nasm -f bin "$E12/roto.asm" -o "$E12/ROTO.BIN"
+$CT12 sistema "$E12/srv3/SISTEMA-0.12.3.H64" 0.12.3 "$E12/ROTO.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 catalogo "$E12/srv3" --serie 103 > /dev/null && $CT12 firma "$E12/srv3" "$E12/prueba.key"; srv12 P312 "$E12/srv3"
+# shellcheck disable=SC2086
+arr12 "$E12/r1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P312/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c1=$?
+# (sin -no-reboot: el triple fallo reinicia la máquina, y GRUB arranca otra vez)
+# shellcheck disable=SC2086
+NOREB12=1 arr12 "$E12/r2.txt" "$NV12" "$E12/vars1.fd" "^/> " 'ACTUALIZAR estado{intro}{indicador}salir{intro}' -nic none; c2=$?
+if [ $c0 = 0 ] && [ $c1 = 0 ] && [ $c2 = 0 ] && hay "$E12/c3.txt" "Sistema: la copia A lleva 15 s en marcha: se queda como la de cada día" \
+   && hay "$E12/r1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" && hay "$E12/r2.txt" "ranura=A vuelta=B" \
+   && hay "$E12/r2.txt" "^Sistema: la copia B (la actualización) no llegó a arrancar bien: GRUB ha vuelto a la A$" \
+   && hay "$E12/r2.txt" "^ACTUALIZAR: la copia B no arrancó (vuelta=B en el grubenv): se sigue con la A$" && hay "$E12/r2.txt" "^ACTUALIZAR: estado: copia A, versión 0.12.2; grubenv actual=A nueva= probar=$"; then
+  ok "[etapa 12] la 0.12.2 (la A, después del corte) arranca y queda; la 0.12.3 con un núcleo que no arranca (un triple fallo): GRUB la prueba una vez, el equipo se reinicia y GRUB vuelve solo a la A (0.12.2): «$(s12 "$E12/r2.txt" | grep '^Sistema: la copia B (la act' | cut -c10-)»; ACTUALIZAR lo dice"
+else ko "[etapa 12] el núcleo nuevo que no arranca no vuelve solo a la de antes (códigos $c0 $c1 $c2): $(s12 "$E12/c3.txt" | grep -E '^Sistema' | head -2 | paste -sd '|') || $(s12 "$E12/r2.txt" | grep -E '^Sistema|^ACTUALIZAR: (la copia|estado)|Línea de órdenes|error' | head -5 | paste -sd '|')"; fi
+for p in $PIDS12; do kill "$p" 2> /dev/null; done
+# 8. la casa crece: la imagen copiada en una memoria USB de 2 GB (la partición y el FAT32, hasta el final)
+ST12=$E12/memoria.img; rm -f "$ST12"; truncate -s 2G "$ST12"; dd if="$E12/u/hispa64.img" of="$ST12" bs=1M conv=notrunc,sparse status=none
+cp $OVMF_V "$E12/varss.fd"
+US12="-device qemu-xhci,id=xhci -drive file=$ST12,format=raw,if=none,id=u0 -device usb-storage,bus=xhci.0,drive=u0"
+# shellcheck disable=SC2086
+arr12 "$E12/g1.txt" "$US12" "$E12/varss.fd" "VENTANAS: en marcha" "" -nic none; c=$?
+# shellcheck disable=SC2086
+arr12 "$E12/g2.txt" "$US12" "$E12/varss.fd" "VENTANAS: en marcha" "" -nic none; c2=$?
+read -r a12 b12 <<< "$(parte12 "$ST12" 3)"
+if [ $c = 0 ] && [ $c2 = 0 ] && hay "$E12/g1.txt" "^Casa: la partición usb0p3 crece hasta el final de la memoria USB: de [0-9,]* MB a 1,[0-9] GB$" \
+   && hay "$E12/g1.txt" "^Casa: el FAT32 crece hasta llenar la partición: de [0-9,]* MB a 1,[0-9] GB$" && ! hay "$E12/g2.txt" " crece " \
+   && hay "$E12/g2.txt" "^Casa: /casa es usb0p3 (FAT32, 1,[0-9] GB, .*montada 2 veces$" && sgdisk -v "$ST12" 2>&1 | grep -q '^No problems found' \
+   && [ "$b12" = $(( 2 * 1024 * 2048 - 34 )) ] && fsck12 "$ST12" 3 && python3 -I "$HC" --mira "$E12/p.part" | grep -q 'cerrada bien, montada 2 veces'; then
+  ok "[etapa 12] la casa crece hasta llenar la memoria USB (la imagen de 512 MB en una de 2 GB): «$(s12 "$E12/g1.txt" | grep '^Casa: la partición' | cut -c7-)»; «$(s12 "$E12/g1.txt" | grep '^Casa: el FAT32' | cut -c7-)»; la GPT, bien (sgdisk -v) y con su copia al final; la vez siguiente, nada; fsck.fat, bien"
+else ko "[etapa 12] la casa no crece en la memoria USB como debe (códigos $c y $c2, fin $b12): $(s12 "$E12/g1.txt" | grep -E '^Casa|parado' | head -4 | paste -sd '|') || $(s12 "$E12/g2.txt" | grep -E '^Casa' | head -2 | paste -sd '|')"; fi
+# y en un disco fijo, hasta llenar su partición (el FAT32 hecho más pequeño que ella)
+CF12=$E12/casaf.img; rm -f "$CF12" "$E12/cf.part"; truncate -s 512M "$CF12"
+sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$CF12" > /dev/null
+read -r a12 b12 <<< "$(parte12 "$CF12" 1)"
+python3 -I "$HC" --formatea "$E12/cf.part" 614400 512 "$a12" && dd if="$E12/cf.part" of="$CF12" bs=512 seek="$a12" conv=notrunc,sparse status=none
+# shellcheck disable=SC2086
+timeout 200 qemu-system-x86_64 $KV12 -smp 2 -m 512 -kernel "$T/HISPA64.BIN" -initrd "$MODS12" -append "casa=nvme0p1 sinred sinmusl sinpruebas apagar" -display none -serial file:"$E12/f1.txt" \
+  -monitor none $DBG -no-reboot -nic none -drive file="$CF12",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casaf > /dev/null 2>&1; c=$?
+if [ $c = 85 ] && hay "$E12/f1.txt" "^Casa: el FAT32 crece hasta llenar la partición: de 2[0-9][0-9],[0-9] MB a 4[0-9][0-9],[0-9] MB$" && ! hay "$E12/f1.txt" "crece hasta el final de la memoria" \
+   && hay "$E12/f1.txt" "^Casa: cerrada bien" && fsck12 "$CF12" 1; then
+  ok "[etapa 12] la casa en un disco fijo crece hasta llenar su partición (sin tocar la tabla): «$(s12 "$E12/f1.txt" | grep '^Casa: el FAT32' | cut -c7-)»; fsck.fat, bien"
+else ko "[etapa 12] la casa no crece hasta llenar su partición (código $c): $(s12 "$E12/f1.txt" | grep -E '^Casa|parado' | head -3 | paste -sd '|')"; fi
+rm -f "$D12" "$W12" "$M12W" "$ST12" "$CF12" "$E12/usb.img" "$E12"/*.part "$E12/u/hispa64.img" "$E12/u/hispa64.vdi"
+rm -f "$E12/prueba.key"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
