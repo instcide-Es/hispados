@@ -294,6 +294,37 @@ módulo Energia
         dormir(300)
     fin
 
+    ; (0.8.15) la base de ACPI del puente LPC de los chipsets de Intel
+    ; (00:1F.0, registro 40h: ABASE en Bay Trail, PMBASE en los ICH y PCH): 0
+    ; si no es uno de Intel o no la tiene puesta. Ahí, en +04h, el PM1_CNT
+    público función base_pm_intel(): nat32
+        variable a, b: nat32
+        a := 0x1F << 11
+        si pci_es(a, 0, 4) yb 0xFFFF <> 0x8086 entonces devolver 0 fin
+        si (pci_es(a + 8, 0, 4) >> 16) <> 0x0601 entonces devolver 0 fin
+        b := pci_es(a + 0x40, 0, 4) yb 0xFF80
+        si b = 0 o b = 0xFF80 entonces devolver 0 fin
+        devolver b
+    fin
+
+    ; (0.8.15) S5 por el PM1_CNT del chipset (sin lo de ACPI: «sinacpi», como
+    ; el Acer One 10, o una FADT de «hardware reducido» sin PM1a_CNT, como la
+    ; suya: ACPI.BIN decía «PM1a_CNT 0h» y salía siempre «Ya puede apagar»):
+    ; SLP_TYP 7 (el S5 de los chipsets de Intel, como coreboot) y SLP_EN; si
+    ; sigue vivo, SLP_TYP 0 (el de QEMU)
+    función apagar_por_el_chipset()
+        variable b, v: nat32
+        b := base_pm_intel()
+        si b = 0 entonces devolver fin
+        imprimir1("energía: apagar (S5) por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h)\n", b)
+        v := lee_puerto(b + 4, 2) yb nob 0x3C00
+        escribe_puerto(b + 4, 2, v ob (7 << 10))
+        escribe_puerto(b + 4, 2, v ob (7 << 10) ob 0x2000)
+        dormir(100)
+        escribe_puerto(b + 4, 2, v ob 0x2000)
+        dormir(100)
+    fin
+
     ; apaga el equipo por ACPI. Si vuelve, no ha podido (no hay ACPI, o el
     ; equipo no se deja): quien llama pone el aviso de «ya puede apagar».
     público función apagar_por_acpi()
@@ -311,6 +342,7 @@ módulo Energia
             escribir("energía: apagar (S5) desde el núcleo\n")
             s5_propio()
         fin
+        apagar_por_el_chipset()                 ; (0.8.15)
         escribir("energía: el equipo no se ha apagado\n")
     fin
 

@@ -3767,6 +3767,15 @@ mira "ICH9 (QEMU q35): «Apagar» apaga por ACPI (SMI_CMD B2h <- 02h) y QEMU ter
 S=$Y/q35reiniciar.sal
 mira "ICH9: «Reiniciar» por el registro de reinicio de la FADT (E/S CF9h <- 0Fh)" \
   "^ACPI: para reiniciar: el registro de la FADT (E/S CF9h) <- Fh" "^energía: reiniciar por el registro de la FADT" "^\[código 0\]"
+# 3b. (0.8.15) ICH9 SIN ACPI («sinacpi», como el Acer One 10, que con ACPI se
+# congela; y su FADT de «hardware reducido» no trae PM1a_CNT): se apaga por el
+# PM1_CNT del chipset (la base de ACPI del 00:1F.0 + 04h), y ARRANQUE lo dice
+MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio sinacpi" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" \
+  ":clic 360 545" ":clic 275 327" ":pausa 3" > $Y/q35sin.sal 2>&1
+S=$Y/q35sin.sal
+mira "(0.8.15) ICH9 sin ACPI («sinacpi»): «Apagar» apaga por el PM1_CNT del chipset de Intel (00:1F.0, la base de ACPI + 04h) y QEMU termina; el arranque dice cómo" \
+  "^apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h, S5)$" "^escritorio: apagar" \
+  "^energía: apagar (S5) por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h)$" "^\[código 0\]"
 # 4. sin ACPI (-machine acpi=off; -no-acpi ya no está en QEMU 10): el servicio lo dice, no hay pila y «Apagar» es lo de antes (en QEMU, su puerto de pruebas)
 CAPTURAS=$G MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="-machine acpi=off" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":captura a7" \
   ":clic 40 585" ":clic 360 545" ":clic 275 327" ":pausa 2" > $Y/sinacpi.sal 2>&1

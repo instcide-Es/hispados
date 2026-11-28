@@ -1299,6 +1299,13 @@ módulo Semilla
         si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces
             apunta0("arranque: paso: el servicio de ACPI (ACPI.BIN; su registro, en \\ACPI.TXT y lo que escribe en el equipo, en \\ACPIESC.TXT)\n")     ; (TERMO)
             arranca_acpi()
+        sino si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces
+            ; (0.8.15) sin ACPI, cómo se apagará (en ARRANQUE.TXT)
+            si base_pm_intel() <> 0 entonces
+                apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
+            sino
+                apunta0("apagar: sin ACPI y sin un chipset de Intel conocido: al apagar, «Ya puede apagar el equipo»\n")
+            fin
         fin
         ; o el escritorio (el entorno gráfico): esta consola se queda esperando
         ; (las teclas son de las ventanas; lo que diga el núcleo sale por el
