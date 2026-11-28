@@ -30,11 +30,17 @@
 ;             cada uno, Suceso_crudo) y, a la vuelta, 1 si se han perdido
 ;             algunos. Solo si la ventana activa es de quien pregunta, y solo
 ;             los que han llegado desde que lo es    -> cuántos
+;    EBX = 5  EL MANDO de juegos ECX (de 0 a 3: los USB HID, usbhid.cas), a
+;             EDX (16 números: 1 si está, los ejes, los botones, si hay
+;             cruceta, el fabricante y el producto, los botones pulsados (bit
+;             0 el primero), la cruceta (0 a 7 desde arriba, a derechas; 8 en
+;             el centro) y los 8 ejes, de -32768 a 32767: X, Y, Z, Rx, Ry, Rz,
+;             deslizador y dial)                      -> 1 si está, 0 si no
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Multimedia
 
-    importar Cpu, Tareas, Paginas, Mmreloj, Ventanas, Video, Multiboot, Registro
+    importar Cpu, Tareas, Paginas, Mmreloj, Ventanas, Video, Multiboot, Registro, Usbhid
 
     constante NO_VALE = 0xFFFFFFF9
     constante M_RELOJ = 0
@@ -42,6 +48,7 @@ módulo Multimedia
     constante M_REFRESCO = 2
     constante M_INFO = 3
     constante M_SUCESOS = 4
+    constante M_MANDO = 5
 
     constante VGA_ESTADO = 0x3DA                ; el registro de estado 1 de la VGA (color)
     constante EN_RETRAZO = 8                    ; su bit 3: el retrazo vertical
@@ -353,6 +360,10 @@ módulo Multimedia
                 devolver 1
             caso M_SUCESOS:
                 devolver sucesos(a)
+            caso M_MANDO:
+                si no puede(b, 64, cierto) entonces devolver NO_VALE fin
+                si estado_mando(a, puntero(b)) entonces devolver 1 fin
+                devolver 0
         fin
         devolver NO_VALE
     fin

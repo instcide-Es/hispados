@@ -18,6 +18,11 @@
 # por DirectInput y por GetMessageTime llegan con la hora en que se pulsaron
 # (crecen, no pasan de ahora, y entre una y otra va lo que hubo de verdad:
 # lo que dice el reloj de aquí al mandarlas, «:reloj» de probar.sh).
+# Y 3. un mando USB HID (el DualShock 4 de mentira de tests/tools/usbmando.py
+# por el usb-redir de QEMU, en el xHCI): el núcleo lo reconoce por su
+# descriptor de informe (usbhid.cas, hiddesc.cas), joyGetPosEx (WINMM) ve sus
+# ejes, sus botones y su cruceta, y sus cambios llegan a la cola de sucesos con
+# hora (MMPRUEBA /MANDO).
 
 # mm_corre NOMBRE VGA DISPOSITIVOS: MMPRUEBA en el escritorio; lo del puerto
 # serie a $Y/NOMBRE.txt y las horas de las teclas a $Y/NOMBRE.reloj
@@ -94,6 +99,32 @@ mm_mira() {
   else ko "$que: el núcleo se ha quejado:"; grep -a "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 }
 
+# 3. el mando USB
+mm_mando() {
+  local r="" i mp
+  S=$Y/mando.txt
+  for i in $(seq 48); do
+    r="$r rep 01808080800800000000 wait .25 rep 01008080800800000000 wait .25 rep 01ff8080800800000000 wait .25 rep 01800080800800000000 wait .25 rep 01808080801200000000 wait .25"
+  done
+  rm -f "${Y:?}/redir"
+  # shellcheck disable=SC2086
+  python3 -I $AQUI/../tests/tools/usbmando.py $Y/redir ds4 wait 3 $r > $Y/mando.mlog 2>&1 &
+  mp=$!
+  CAPTURAS=$G DISCO=$Y/mm.img ARRANQUE=escritorio MODULOS= MEMORIA=128 \
+    QEMU_MAS="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$Y/redir,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0" \
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe \\PRUEBAS\\MMPRUEBA /MANDO" ":tecla ret" \
+    ":hasta 60 1 MM fin" ":pausa 1" > $Y/mando.sal 2>&1
+  kill $mp 2> /dev/null
+  wait $mp 2> /dev/null
+  tr -d '\r' < $Y/mando.sal > $S
+  mira "un mando USB HID (DualShock 4 por usb-redir): el núcleo lo reconoce por su descriptor de informe" \
+    "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta"
+  local l=$(grep -a "MM mando: xmin" $S | tail -n 1)
+  if echo "$l" | grep -q "xmin=0 xmax=65535 ymin=0 ymax=[0-9]* botones=1 cruceta=4 sucesos=[1-9][0-9]* crecen=1 cuadran=1"; then
+    ok "el mando: joyGetPosEx (WINMM, por HispaDXEntrada 2) ve la palanca a los dos lados y arriba, el primer botón y la cruceta a la derecha; y sus cambios, a la cola de sucesos con hora (${l##*sucesos=})"
+  else ko "el mando: ${l:-MMPRUEBA /MANDO no dice nada} $(grep -a "MM mando: no hay" $S)"; fi
+}
+
 parte_multimedia() {
 echo "== (MULTIMEDIA) Hispa-Pentium: la API multimedia (la 250: el reloj en µs, dormir fino, el refresco; los sucesos con hora; lo ya sonado por el DAC) =="
 local Y=$P/mm S
@@ -116,4 +147,5 @@ mm_corre hda "std,retrace=precise" "-device intel-hda -device hda-duplex,audiode
 mm_mira hda "HD Audio y VGA con retrazo" 1
 mm_corre ac97 "std" "-device AC97,audiodev=snd0"
 mm_mira ac97 "AC'97 y VGA sin retrazo" 0
+mm_mando
 }
