@@ -410,7 +410,11 @@ VERSION_0814 = '0.8.14'
 # (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
 # del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
 # Suben base, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
-# con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7
+# con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7.
+# Y en la base, la vuelta 3 de la auditoría (sobre la 0.8.14): \I2C.TXT, \SDIO.TXT y
+# \SDHCI.TXT solo de ACPI.BIN y de la unidad del sistema, y sus escrituras solo en
+# las zonas de los aparatos; el modo HID acotado; la 239 («PAQUETES», solo PAQUETES),
+# la ventana única por el sello y el portapapeles, no para la visita
 VERSION_0815 = '0.8.15'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
