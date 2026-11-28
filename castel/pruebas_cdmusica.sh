@@ -84,7 +84,8 @@ for v in "normal::READ CD lba=[0-9]* n=1 clase=1 campos=10" "sin-cdda:--sin-cdda
       "^  pista  1: desde el sector      0,  0:08 (de sonido)$" "^  pista  3: desde el sector   1050,  0:05 (de sonido)$" \
       "^Extracción digital (READ CD, 2352 octetos por sector): BIEN" "^Tarjeta de sonido (SONIDO.BIN): a 48000 Hz"
   fi
-  if grep -q "$l" $Y/lector.log && ! grep -q "READ lba=" $Y/lector.log; then
+  # (READ(10) del 17 es de la BIOS de QEMU, que busca El Torito)
+  if grep -q "$l" $Y/lector.log && ! grep -v "READ lba=17$" $Y/lector.log | grep -q "READ lba="; then
     ok "$n: el sonido, con READ CD ($(grep -m1 -o "$l" $Y/lector.log)$([ $n = sin-cdda ] && echo "; y luego, en crudo: $(grep -c 'clase=0 campos=F8' $Y/lector.log) sectores"))"
   else ko "$n: lo pedido al lector: $(grep "READ" $Y/lector.log | head -3 | tr '\n' ' ')"; fi
   s=$(python3 -I $Q/mide_tono.py $Y/$n.wav 440:660 523:784 880:1320 2>&1)
@@ -96,10 +97,12 @@ lector || { ko "lector_usb.py no arranca"; return; }
 usbcd
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="-audiodev wav,id=snd0,path=$Y/escritorio.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 240 162" ":pausa 9" ":captura cdm_repro" ":pausa 14" > $Y/escritorio.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 490 158" ":pausa 9" ":captura cdm_repro" ":pausa 14" > $Y/escritorio.sal 2>&1
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
-miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 265 140 275 152 "CD de música (D:)" texto 265 157 275 169 "CD de música (3 pistas)"
-miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro texto 60 425 200 445 "Pista 1" texto 60 470 200 490 "Pista 3"
+miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 515 133 525 143 "CD de música (D:)" texto 515 151 525 161 "CD de música (3 pistas)"
+tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
+S=$Y/escritorio.txt
+mira "dos clics en él lo abren en el Reproductor, con las tres pistas" "^escritorio: lanzo .EQUIPO.BIN" "^unica: en marcha REPRODUC.BIN" "^reproductor: ventana [0-9]*x[0-9]*; 3 canciones"
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
 }
