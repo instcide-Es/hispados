@@ -10,7 +10,7 @@ cueste un año.
 
 Este documento es el plan: lo que se quiere, las decisiones de arquitectura con su
 porqué, y las etapas, cada una con lo que se verá funcionar y cómo se prueba. Las
-**etapas 0 a 9 están hechas** (secciones 6 a 15), y la **10** y la **11**, en su base (secciones 16 a 26: la 10 i, la última, con **el navegador para el uso diario** —los cuadros de las páginas, el selector de archivos, el menú del botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión», en español—, **la WebCrypto sin OpenSSL** —sobre BearSSL y monocypher: 70 de 79 de las pruebas de Ladybird— y **pidfd**; la 10 h, con **Ladybird con ventana en el escritorio de Hispa-64** —NAVEGADOR, nuestra interfaz sobre el Hub de Ladybird: pestañas, barra de direcciones, teclado, ratón y rueda; https://hispados.es/ y https://github.com/—, mmap compartido de escribir de archivos —sqlite en modo WAL: la base de datos de Ladybird— y dos esperas perdidas: la de la prueba del eco y la de epoll_ctl; y la vuelta 2 de la auditoría: SCM_RIGHTS, SCM_CREDENTIALS, los sellos de memfd, los candados OFD, recvmsg).
+**etapas 0 a 9 están hechas** (secciones 6 a 15), la **12** también (sección 29: **instalar en el disco y actualizar**, junto a Windows, con dos copias del sistema que se prueban solas), y la **10** y la **11**, en su base (secciones 16 a 26: la 10 i, la última, con **el navegador para el uso diario** —los cuadros de las páginas, el selector de archivos, el menú del botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión», en español—, **la WebCrypto sin OpenSSL** —sobre BearSSL y monocypher: 70 de 79 de las pruebas de Ladybird— y **pidfd**; la 10 h, con **Ladybird con ventana en el escritorio de Hispa-64** —NAVEGADOR, nuestra interfaz sobre el Hub de Ladybird: pestañas, barra de direcciones, teclado, ratón y rueda; https://hispados.es/ y https://github.com/—, mmap compartido de escribir de archivos —sqlite en modo WAL: la base de datos de Ladybird— y dos esperas perdidas: la de la prueba del eco y la de epoll_ctl; y la vuelta 2 de la auditoría: SCM_RIGHTS, SCM_CREDENTIALS, los sellos de memfd, los candados OFD, recvmsg).
 
 ---
 
@@ -269,7 +269,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 9 | Red por cable, TCP/IP, TLS; Wi-Fi en paralelo | **hecha (25/11)** (la Wi-Fi, en paralelo: 3–5 meses) | — |
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
-| 12 | Instalar en el disco, actualizar, cuentas | 3–4 sem. | (en paralelo) |
+| 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Quedan las cuentas de varios usuarios | 3–4 sem. | (en paralelo) |
 | 13 | (opcional) Cargador UEFI propio, Secure Boot; UEFI de 32 bits | 3–4 sem. | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
 
@@ -5841,7 +5841,39 @@ esos portátiles).
 
 ### Cómo se ha probado
 
-(Abajo, con la batería.)
+- **La batería entera: 171 de 171** (eran 157 en la 11 a y 146 en la
+  adelgaza; juntas, y 13 nuevas de la etapa 12), en el servidor con KVM.
+  Las de la etapa 12 (al final de pruebas.sh):
+  - la clave de ACTUALIZAR es la de `clave.cas`; HISPA64.INS;
+  - INSTALAR en el intérprete con las teclas, en un **NVMe vacío** de 4 GB:
+    «borrar» mal escrito no toca nada; con «BORRAR», las cuatro
+    particiones, fsck.fat sin quejas, el núcleo y los programas, el
+    grubenv, GRUB y la casa con «nombre=Ana»; **arranca solo** por UEFI
+    (OVMF, con unas variables nuevas: `\EFI\BOOT`) y por la **BIOS**
+    (SeaBIOS), con la casa en el disco y «Suspender: se puede»;
+  - **desde el escritorio de la memoria USB** (UEFI; «Instalar…» con el
+    ratón, la ventana con las teclas), junto a un **Windows de mentira en
+    GPT** (EFI, reservada, NTFS, recuperación): las cuatro de Windows y
+    sus entradas de la tabla, iguales octeto a octeto; `\EFI\Microsoft` y
+    `\EFI\BOOT` sin tocar; la entrada `Boot0003` «Hispa-64», primera; **sin
+    la memoria**, arranca Hispa-64 (no el «Windows» de `\EFI\BOOT`) con
+    «Windows» en el menú;
+  - junto a un **Windows en MBR**, por la BIOS: lo de Windows, la firma del
+    disco y sus entradas, iguales; arranca solo;
+  - **ACTUALIZAR**: un catálogo con la firma mala y otro de una serie vieja,
+    rechazados; la descarga **cortada al 40 %** sigue con Range e If-Range
+    (206); la copia B, escrita y comprobada (SUMAS.TXT); un paquete;
+    al reiniciar, la B a prueba y a los 15 s la de cada día;
+  - un **corte de luz** a mitad de escribir la otra copia (QEMU matado con
+    kill -9): al arrancar, /sistema comprobado y la de antes en marcha;
+    ACTUALIZAR otra vez, bien; fsck.fat, bien;
+  - un **núcleo que no arranca** (un triple fallo): GRUB lo prueba una vez y
+    **vuelve solo** a la copia de antes (`vuelta=B`);
+  - **la casa crece** hasta llenar una memoria USB de 2 GB (la GPT, bien
+    con sgdisk -v) y, en un disco fijo, hasta llenar su partición.
+- Al juntar la adelgaza: el Navegador de `build/web-obj/sal` se ha hecho
+  otra vez en el PC de Albinyana con las fuentes de la 11 a (el «Imprimir…»
+  y el menú de 12 opciones, que la adelgaza no tenía: salía de la 10 i).
 
 ### Lo que queda (y más adelante)
 
