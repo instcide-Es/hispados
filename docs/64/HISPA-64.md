@@ -5493,3 +5493,178 @@ Hispa-64 0.11.10 (uname: «etapa 11 a (la casa, la batería y suspender)»).
   dirección de unicast.
 - Imprimir: PWG raster desde el navegador sin pasar por PDF, las copias y
   la cara doble, probar con impresoras de verdad.
+
+## 29. La etapa 12, hecha (28/11/2026): instalar en el disco y actualizar
+
+(La sección 28 es la de la rama `hispa64-adelgaza`, que va aparte: Ladybird
+con bibliotecas compartidas y la mezcla del sonido; esta no la toca.)
+
+### Las decisiones
+
+- **Instalar es copiar lo que ya está en marcha**: el núcleo, GRUB y los
+  programas no se leen de la memoria USB ni del CD (Hispa-64 no lee
+  ISO9660), sino de la unidad en memoria —los módulos que ha cargado GRUB— y
+  de un módulo más, **HISPA64.INS** (un tar: el núcleo, HISPA64.SIM, el GRUB
+  de UEFI y el `boot.img`/`core.img` de la BIOS; `programas/instalar/hazins.sh`,
+  desde `imagen.sh`). Así se instala igual desde la memoria, el CD o lo que
+  sea, y lo instalado es exactamente lo que se ha probado al arrancar.
+- **El disco**: vacío (o borrado entero), **GPT** con cuatro: la de arranque
+  de la BIOS (1 MB, el `core.img`), la **EFI** (100 MB, FAT32:
+  `\EFI\HISPA64\GRUBX64.EFI` y, solo en un disco de Hispa-64,
+  `\EFI\BOOT\BOOTX64.EFI`), la **del sistema** («HISPA64», FAT32: las dos
+  copias, los paquetes, `grub.cfg` y `grubenv`; 1 GB como poco, cuatro veces
+  el sistema y 256 MB) y **la casa** («CASA», FAT32 con el diario de Casa64:
+  el resto). Arranca por UEFI y por la BIOS. **Junto a Windows**, solo en el
+  espacio libre que ya tiene el disco (no se redimensiona nada): en GPT, la
+  del sistema y la casa nuevas y GRUB en la EFI de Windows, al lado de
+  `\EFI\Microsoft`; en **MBR** (los Windows de antes, por la BIOS), dos
+  primarias nuevas y GRUB en la MBR —con la tabla y la firma del disco de
+  siempre— y detrás de ella (el hueco hasta la primera partición). Las
+  entradas de la tabla de Windows se vuelven a escribir **tal cual**, octeto
+  a octeto (sus atributos, sus nombres).
+- **El núcleo guarda lo de Windows**, no solo el programa: la **llamada 600**
+  (`hispa_instala`, Instala64) abre el disco «entero» o «solo lo libre», y en
+  «solo lo libre» no deja escribir **ningún sector de las particiones que
+  tenía** al abrirlo (cada escritura se mira); después de leer otra vez la
+  tabla, comprueba que siguen todas, iguales; la EFI de Windows solo se deja
+  escribir si se pide (y si es la EFI). No se abre el disco del arranque (el
+  de la casa, el del sistema en marcha o uno con `/boot/HISPA64.BIN`) ni uno
+  con archivos abiertos. Las particiones nuevas se montan sin reiniciar
+  (`Discos64.relee_tabla`: las de antes, muertas; `Vfs64.remonta_disco`), y
+  los archivos se copian con el VFS de siempre (el FAT32 de Fat64); los
+  FAT32 nuevos los hace INSTALAR a pelo (como `mkfs.fat`).
+- **La entrada del firmware**, con los servicios de UEFI que siguen después
+  de arrancar: GRUB da la tabla del sistema (la etiqueta 12 de multiboot2) y
+  el mapa de UEFI (la 17); Instala64 pone lo «de tiempo de ejecución» en su
+  sitio (la identidad) en un espacio de direcciones propio y llama a
+  GetVariable y SetVariable en modo físico (GRUB no llama a
+  SetVirtualAddressMap), con la llamada de Microsoft (RCX, RDX, R8, R9 y el
+  quinto en la pila, 32 octetos de sombra), las interrupciones quitadas y el
+  FPU guardado. INSTALAR escribe `Boot####` («Hispa-64»: HD() con el GUID de
+  la partición EFI y File(`\EFI\HISPA64\GRUBX64.EFI`)) y la pone **primera
+  en BootOrder**; si ya había una «Hispa-64», la misma. Solo se dejan
+  escribir `Boot####`, `BootOrder` y `BootNext`.
+- **GRUB encuentra el sistema** sin depender del orden de los discos: el de
+  UEFI lee su `grub.cfg` corto de `\EFI\HISPA64` (que busca la partición del
+  sistema por el número de serie de su FAT32); el de la BIOS lleva dentro
+  `search --file --hint ${root}, /HISPA64.ID` (la partición con ese archivo,
+  primero en el disco del que arranca). El núcleo, con `sistema=ID` en la
+  línea, monta esa partición como **/sistema** (de escribir) y usa la casa de
+  su disco.
+- **Actualizar es escribir la otra copia** (`/boot/A` y `/boot/B`, cada una
+  con su núcleo, HISPA64.SIM, sus programas y su `modulos.cfg`) y probarla
+  **una vez**: el `grubenv` dice `actual`, `nueva` y `probar`. GRUB, con
+  `probar=1`, pone `probar=2` (save_env, en su sitio) y arranca la nueva con
+  «probando»; el núcleo, a los **15 s en marcha**, escribe el grubenv con
+  `actual=` la nueva. Si no llega (no arranca, se para, se reinicia), GRUB
+  encuentra `probar=2`: vuelve **solo** a la de antes, con `vuelta=` (el
+  núcleo y ACTUALIZAR lo dicen). La copia en marcha no se toca nunca.
+- **El catálogo, firmado como en Hispa-Pentium**: CATALOGO.TXT y
+  CATALOGO.FIR (Ed25519, con monocypher; la clave pública de la familia, la
+  de `castel/nucleo32/clave.cas`: las pruebas miran que sea la misma),
+  `serie=` que no puede bajar (contra la vuelta atrás: `/sistema/ACTUALIZA.SER`),
+  y en él el tamaño y la SHA-256 de cada archivo. Lo bajado va a
+  `/sistema/descargas/ARCHIVO.PAR` con `ARCHIVO.PAI` (la dirección, la ETag,
+  Last-Modified): la vez siguiente sigue donde se cortó (**Range** con
+  **If-Range**; si el servidor lo manda entero porque ha cambiado, desde el
+  principio); 5 intentos; 30 s sin datos, se corta. El sistema nuevo (un
+  tar con SUMAS.TXT) se escribe en la otra copia, se lee otra vez y se
+  compara archivo a archivo; mientras, `/sistema/ACTUALIZANDO`: si se va la
+  luz, al arrancar se comprueba /sistema (Fat64.fat_comprueba) y sigue la
+  de antes.
+- **Los paquetes** (por ahora, programas que se añaden a la unidad): un tar
+  con INFO.TXT y `prog/...` en `/sistema/paquetes/NOMBRE`; GRUB los carga
+  con los demás (`/paquetes/modulos.cfg`). Se instalan, se quitan y se
+  actualizan con ACTUALIZAR.
+- **La casa crece**: en la imagen, sus FAT se hacen para 32 GB
+  (`hazcasa.py --formatea`); al montarla, si es la última partición de una
+  memoria USB y detrás hay sitio, la partición llega hasta el final (la GPT
+  de delante y su copia al final, con sus CRC) y el FAT32 hasta llenar la
+  partición (solo el número de sectores y los libres del FSInfo: las
+  entradas nuevas de la FAT ya están a cero, y se mira). En un disco fijo,
+  el FAT32 hasta llenar su partición. Más de 32 GB en la memoria: se queda
+  en 32 GB (lo que caben en sus FAT).
+- **Suspender** ya se ofrece con la casa en el disco instalado (desde la
+  memoria USB, no: sección 27).
+
+### Qué hace
+
+Hispa-64 **0.12.0** (uname: «etapa 12 (instalar y actualizar)»).
+
+| Archivo | Qué |
+|---|---|
+| `instala64.cas` (nuevo) | la llamada 600 (los discos, leer, abrir, escribir con la guarda de lo de antes, leer la tabla otra vez, la EFI de escribir, las variables de UEFI, el estado), los servicios de UEFI en modo físico, `/sistema` y la copia a prueba |
+| `discos64.cas` | las particiones muertas, `relee_tabla`, `es_instala`, `gpt_agranda` |
+| `vfs64.cas`, `nodos64.cas` | `remonta_disco` (montar las particiones nuevas); 32 montajes (eran 16) |
+| `casa64.cas` | la casa del disco del sistema instalado; la casa crece |
+| `hispa64.cas`, `sistema.cas` | las etiquetas 12 y 17 de multiboot2, `sistema=`, `ranura=`, `probando`, `vuelta=`; la llamada 600; 0.12.0 |
+| `programas/instalar/instalar.c` (nuevo) | INSTALAR |
+| `programas/instalar/actualizar.c` (nuevo) | ACTUALIZAR (libcurl con BearSSL, monocypher) |
+| `programas/instalar/disco.c`, `disco.h` | lo común: la llamada 600, GPT y MBR, el FAT32 a pelo, el tar, el grubenv, `Boot####` y BootOrder |
+| `programas/instalar/ui.c`, `ui.h` | lo que se ve: en texto (el intérprete) o en una ventana (el escritorio), lo mismo |
+| `programas/instalar/hazins.sh`, `hazinstalar.sh` | HISPA64.INS; INSTALAR y ACTUALIZAR (desde `hazventanas.sh`; `CLAVE_PRUEBA=` para las pruebas) |
+| `programas/instalar/catalogo64.py` | el sistema (.H64), los paquetes (.H64P), el catálogo y su firma |
+| `programas/instalar/servidor.py` | el servidor de prueba (Range, If-Range, ETag; la descarga cortada) |
+| `programas/ventanas/ventanas.c` | «Instalar…» o «Actualizar…» en la cabecera del menú Inicio; el nombre del primer usuario |
+| `imagen.sh`, `programas/hazcasa.py` | HISPA64.INS en la unidad; la casa con sus FAT para 32 GB (`--formatea`) |
+
+**Las órdenes**:
+
+    INSTALAR                     pregunta: el disco, qué hacer, «BORRAR» o
+                                 «INSTALAR» escrito, el nombre del usuario
+    INSTALAR --lista             los discos y lo que tienen
+    INSTALAR --disco sata1 --modo todo|libre --confirma BORRAR|INSTALAR [--usuario N]
+    ACTUALIZAR                   mira el catálogo y actualiza el sistema y los paquetes
+    ACTUALIZAR estado | lista | instala NOMBRE | quita NOMBRE
+    ACTUALIZAR --desde URL --si  (otro servidor; sin preguntar)
+
+Desde el escritorio: Inicio › «Instalar…» (arrancado de la memoria o el CD)
+o «Actualizar…» (instalado). Lo de cada equipo, en `/boot/grub/local.cfg` de
+la partición del sistema (`timeout`, `default`, `local_args`: lo que se
+añade a la línea del núcleo).
+
+### Lo que hay que publicar (actualiza.hispados.es/64/)
+
+Nada está publicado: el servidor no se ha tocado. Para publicar una versión,
+en el VPS, con la clave privada de la familia (la de hpq.py; no está en el
+repositorio):
+
+    I=castel/nucleo64/programas/instalar
+    mkdir -p /ruta/de/actualiza/64
+    python3 $I/catalogo64.py sistema /ruta/de/actualiza/64/SISTEMA-0.12.0.H64 0.12.0 \
+        SALIDA/HISPA64.BIN SALIDA/HISPA64.SIM SALIDA/prog     # (de imagen.sh SALIDA)
+    python3 $I/catalogo64.py catalogo /ruta/de/actualiza/64
+    python3 $I/catalogo64.py firma /ruta/de/actualiza/64 /root/.claude/Secretos/hispa-pentium-firma.key
+    python3 $I/catalogo64.py comprueba /ruta/de/actualiza/64 castel/nucleo32/clave.cas
+
+y servir esa carpeta como `https://actualiza.hispados.es/64/` (que acepte
+Range: nginx lo hace solo con los archivos). Los paquetes:
+`catalogo64.py paquete SALIDA.H64P NOMBRE VERSIÓN "DESCRIPCIÓN" ARCHIVO...`
+y otra vez `catalogo` y `firma`.
+
+### Las imágenes
+
+En `Pendientes/VirtualBox/Hispa-64-etapa-12/` (la 11 a, quitada), con su
+LEEME.TXT (cómo instalarlo en VirtualBox en un segundo disco vacío), y la del
+navegador como memoria USB en `ASUS-GL553V` y `ThinkPad-E14`
+`/Hispa-64-primer-arranque/` (el LEEME dice que **no** se instale todavía en
+esos portátiles).
+
+### Cómo se ha probado
+
+(Abajo, con la batería.)
+
+### Lo que queda (y más adelante)
+
+- **Las cuentas**: varios usuarios (`/usuarios/NOMBRE`, con su contraseña);
+  hoy, el primer usuario es solo su nombre en la casa.
+- **Redimensionar** Windows (encoger su NTFS) para hacer sitio: no se hace a
+  propósito; hay que dejar el espacio libre desde Windows (Administración de
+  discos, «Reducir volumen»).
+- **Secure Boot**: GRUB no va firmado (etapa 13); hay que quitarlo.
+- La entrada del firmware en un equipo que no deje escribir sus variables:
+  INSTALAR lo dice (y en un disco solo de Hispa-64 arranca igual por
+  `\EFI\BOOT`).
+- Los paquetes, solo programas de la unidad (sin dependencias entre ellos).
+- La casa de más de 32 GB en una memoria USB (FAT más grandes en la imagen,
+  o moverlas al crecer).
