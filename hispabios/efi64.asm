@@ -57,7 +57,7 @@
 %define PE_ARQ 64
 %include "pe.inc"
 
-%define HB_VERSION '0.6'
+%define HB_VERSION '0.7'
 
 ; ---- tablas de UEFI (x64) ----
 ST_VENDOR       equ 24          ; FirmwareVendor (CHAR16 *)
@@ -2184,6 +2184,10 @@ despachador:
 .devolver:
         mov rax, [rel bios_base]
         inc dword [rax + 320]           ; T_TEC_N
+        mov ecx, [rel keydata + 4]      ; (0.7) Mayús/Ctrl/Alt/AltGr y los
+        mov [rax + 328], ecx            ; bloqueos, para el teclado español
+        mov cl, [rel keydata + 8]       ; (T_TEC_EST, T_TEC_TOG: k_keyb)
+        mov [rax + 332], cl
         movzx eax, word [rel keydata]   ; ScanCode (bajo)
         movzx edx, word [rel keydata + 2]  ; UnicodeChar (alto)
         shl edx, 16
@@ -2200,6 +2204,8 @@ despachador:
         jnz .sin_tecla
         mov rax, [rel bios_base]
         inc dword [rax + 320]           ; T_TEC_N
+        mov dword [rax + 328], 0        ; (sin el estado de las teclas)
+        mov byte [rax + 332], 0
         mov eax, [rel tecla_efi]        ; ScanCode (bajo) y UnicodeChar (alto)
         jmp .fin
 .sin_tecla:

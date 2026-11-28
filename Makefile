@@ -1312,6 +1312,7 @@ test: $(TEST_DEPS)
 	tests/run_hispabios_tests.sh
 	tests/run_sys_tests.sh $(IMG)
 	tests/run_keyb_tests.sh $(IMG)
+	tests/run_teclado_es_tests.sh
 	tests/run_usbnative_tests.sh $(IMG)
 	tests/run_usbhid_tests.sh $(IMG)
 	tests/run_usbhub_tests.sh $(IMG)

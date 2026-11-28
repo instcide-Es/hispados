@@ -243,7 +243,7 @@ fi
   mon quit
 } | run 240 -vga std
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 # -- el grupo: Pintura, con su nombre y su icono --
 chk $T/a1.ppm tam 800 600 marco 224 164 452 217 activa titulo 224 164 activa "Accesorios" \
   texto 262 343 0 8 fina "Pintura" px 284 304 1 "icono de Pintura: el marco de la hoja" \
