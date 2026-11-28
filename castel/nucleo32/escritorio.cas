@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt
+    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -1284,10 +1284,18 @@ módulo Escritorio
                 d[3] := ip_red >> 24
                 formatear(t, 80, "La red: conectada, con la IP %u.%u.%u.%u.", d)
                 si por_movil entonces formatear(t, 80, "La red: por el móvil por USB (Android), con la IP %u.%u.%u.%u.", d) fin    ; (MÓVIL)
+                si por_adaptador entonces formatear(t, 80, "La red: por el adaptador de red USB, con la IP %u.%u.%u.%u.", d) fin    ; (RTL8153)
                 aviso(t)
             caso RED_BUSCANDO:
-                si por_movil entonces aviso("La red: el móvil por USB; pidiendo la IP (DHCP)...") sino aviso("La red: hay cable; pidiendo la IP (DHCP)...") fin
-            caso RED_SIN_CABLE: aviso("La red: la tarjeta no tiene enlace (¿el cable?).")
+                si por_adaptador entonces
+                    aviso("La red: el adaptador de red USB tiene cable; pidiendo la IP (DHCP)...")      ; (RTL8153)
+                sino si por_movil entonces
+                    aviso("La red: el móvil por USB; pidiendo la IP (DHCP)...")
+                sino
+                    aviso("La red: hay cable; pidiendo la IP (DHCP)...")
+                fin
+            caso RED_SIN_CABLE:
+                si por_adaptador entonces aviso("La red: el adaptador de red USB no tiene enlace (¿el cable?).") sino aviso("La red: la tarjeta no tiene enlace (¿el cable?).") fin
             si no: aviso("La red: no hay tarjeta de red que se sepa llevar.")
         fin
     fin
@@ -2242,13 +2250,64 @@ módulo Escritorio
     ; suya: la barra, el menú, el tapiz, los iconos y los cuadros. Falso si
     ; no se puede (y todo sigue como estaba).
     función cambia_medida(an: nat32, al: nat32): bool
-        variable i: nat32
-        variable d: arreglo [2] de nat32
         cierra_menú()
         cerrar_emergente()
         cierra_globo()
         quita_ayuda()
         si no cambia_pantalla(ent32(an), ent32(al)) entonces devolver falso fin
+        a_la_medida(an, al)
+        tomar_consola()
+        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) gira la pantalla (0, 90, 180 o 270 grados a la derecha: lo
+    ; que dice el acelerómetro) y el escritorio, a la medida girada
+    función gira_escritorio(grados: nat32): bool
+        cierra_menú()
+        cerrar_emergente()
+        cierra_globo()
+        quita_ayuda()
+        si no gira_pantalla(grados) entonces devolver falso fin
+        a_la_medida(nat32(pantalla.ancho), nat32(pantalla.alto))
+        tomar_consola()
+        imprimir3("escritorio: la pantalla, girada %u grados (%u x %u)\n", grados, nat32(pantalla.ancho), nat32(pantalla.alto))
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) cada segundo: si el acelerómetro dice otra postura dos veces
+    ; seguidas (y no se ha bloqueado el giro), la pantalla se gira; plana no
+    ; cambia nada. El acelerómetro dice hacia dónde se ha girado la tableta:
+    ; la pantalla se gira al revés para que se vea derecha («giroinverso» en
+    ; la línea del cargador cambia 90 por 270, por si el chip va montado del
+    ; otro lado)
+    variable giro_visto, giro_veces: nat32
+    variable giro_bloqueado, giro_inverso, giro_leído: bool
+    función vigila_giro()
+        variable g: nat32
+        si no giro_leído entonces
+            giro_leído := cierto
+            giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
+            giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
+        fin
+        si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
+        g := acel_giro
+        si g <> 0 y g <> 90 y g <> 180 y g <> 270 entonces devolver fin
+        g := (360 - g) mod 360
+        si giro_inverso y (g = 90 o g = 270) entonces g := 360 - g fin
+        si g <> giro_visto entonces
+            giro_visto := g
+            giro_veces := 1
+            devolver
+        fin
+        giro_veces := giro_veces + 1
+        si giro_veces = 2 y g <> giro_pantalla entonces gira_escritorio(g) fin
+    fin
+
+    ; la barra, el menú, el tapiz, los iconos y los cuadros, a la medida nueva
+    función a_la_medida(an: nat32, al: nat32)
         recolocar_ventana(v_barra, 0, ent32(al) - ALTO_BARRA, ent32(an), ALTO_BARRA)
         recoloca_dock()                         ; (dock)
         ; (ICONOS) los iconos, dentro de la zona nueva (sin quitarlos del tapiz:
@@ -2267,12 +2326,6 @@ módulo Escritorio
         pinta_barra()
         si v_config <> 0 entonces pinta_config() fin
         repintar_todo()
-        d[0] := an
-        d[1] := al
-        tomar_consola()
-        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
-        soltar_consola()
-        devolver cierto
     fin
 
     ; el cuadro de la prueba: «¿Se ve bien?», con la cuenta atrás
@@ -2554,10 +2607,19 @@ módulo Escritorio
     ;  Lanzar programas, apagar
     ; -------------------------------------------------------------------------
     ; lanza un programa del disco, con sus argumentos; si no se puede, lo dice
+    ; (VENTANA-ÚNICA, unica.cas) Si es de una sola ventana (el Wi-Fi, el
+    ; Escudo, «Programas y actualizaciones», el Panel...) y ya está abierto,
+    ; trae su ventana delante en vez de abrir otra; y con el tope de ventanas
+    ; (o sin tareas o memoria de sobra), lo dice en vez de lanzarlo
     función lanza(ruta: puntero a byte, args: puntero a byte)
         variable t: puntero a Tarea
         variable e: nat32
         variable d: arreglo [2] de nat32
+        si ya_abierta(ruta, args, 0) <> 0 entonces devolver fin
+        si no hay_sitio() entonces
+            aviso(motivo_de_tope())
+            devolver
+        fin
         t := cargar_archivo(ruta, args, e)
         si t = nulo entonces
             d[0] := nat32(ruta)
@@ -2568,6 +2630,7 @@ módulo Escritorio
         fin
         ; nadie la va a esperar: al acabar, la recoge el núcleo
         t.padre := 0
+        apunta_lanzada(t)                    ; (VENTANA-ÚNICA) para «se está abriendo»
         lanzados := lanzados + 1
         pon_ocupado(3 * HZ)                     ; (PUNTEROS) la flecha con la espera, hasta que haga su ventana
         tomar_consola()
@@ -3917,7 +3980,13 @@ módulo Escritorio
                         sino
                             menú_x := x                 ; (ICONOS) el submenú «Organizar iconos» sale ahí
                             menú_y := yy
-                            abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            si acel_hay y giro_bloqueado entonces       ; (TÁCTIL 2) el giro de la pantalla
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Girar la pantalla sola", 0, 0, ME_FONDO)
+                            sino si acel_hay entonces
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Bloquear el giro de la pantalla", 0, 0, ME_FONDO)
+                            sino
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            fin
                         fin
                     sino si k >= 0 entonces
                         si (e.c >> DESPLAZA_VECES) = 2 entonces
@@ -3954,6 +4023,13 @@ módulo Escritorio
                     caso 1: haz(AC_TAPIZ_SIGUIENTE, 0)
                     caso 2: abre_organizar(menú_x, menú_y)     ; (ICONOS) el submenú
                     caso 4: abre_acerca()
+                    caso 6:
+                        ; (TÁCTIL 2) bloquear el giro (o volver a girar sola)
+                        giro_bloqueado := no giro_bloqueado
+                        giro_veces := 0
+                        tomar_consola()
+                        si giro_bloqueado entonces escribir("escritorio: el giro de la pantalla, bloqueado\n") sino escribir("escritorio: la pantalla gira sola otra vez\n") fin
+                        soltar_consola()
                 fin
             caso ME_ORGANIZAR: elegido_organizar(opción)      ; (ICONOS)
             caso ME_VENTANA:
@@ -4299,6 +4375,8 @@ módulo Escritorio
             atiende_cuadro(v_reiniciar)
             atiende_prueba()
             atiende_globo()
+            ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
+            si aviso_pendiente(texto_aviso, 128) entonces aviso(texto_aviso) fin
             vigila_ayuda()
             ; (dock) el dock, lo que pide y lo que se suelta desde el explorador
             atiende_dock()
@@ -4324,6 +4402,7 @@ módulo Escritorio
                 si (h >> 5) yb 63 <> minuto_visto entonces pinta_barra() fin
                 recoger_huérfanas()
                 vigila_energía()                ; (PANEL) la batería baja y el botón de encendido
+                vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
             dormir(1)

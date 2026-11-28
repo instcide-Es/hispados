@@ -212,7 +212,7 @@ fi
   mon quit
 } | run 200 -vga std -rtc base=2026-03-10T10:20:30
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 chk $T/s0.ppm tam 800 600 cursor 400 300 px 723 471 2 "el fondo de fábrica" \
   titulo 36 52 activa "Centro de programas"
 # -- el acceso directo, el último de «Principal» --

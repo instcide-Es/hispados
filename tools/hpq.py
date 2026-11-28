@@ -35,6 +35,13 @@
 #        sistema=<nombre>               (0.8.6: es del sistema; PAQUETES ACTUALIZA
 #                                        lo instala si no está, salvo si se ha
 #                                        quitado a propósito: QUITADOS.TXT)
+#        grupo=<código> <p1>,<p2>,... <Nombre>|<Descripción>
+#                                       (GRUPOS, 25/11/2026, paquetes 1.9: los
+#                                        grupos para instalar de una vez, de
+#                                        GRUPOS, con los paquetes que haya en
+#                                        la carpeta; un paquete puede estar en
+#                                        varios; un PAQUETES de antes no las
+#                                        mira; van firmadas con lo demás)
 #        serie=<N>                      (USUARIOS, 22/11/2026: la pone «firma», detrás
 #                                        de la primera línea, y la sube cada vez:
 #                                        PAQUETES no usa un catálogo de Internet con
@@ -65,6 +72,8 @@
 #    hpq.py linea PAQUETE.HPQ         (sus líneas para CATALOGO.TXT: la del
 #               paquete y la de su tipo)
 #    hpq.py tipos                     (PROGRAMAS: la tabla de los tipos)
+#    hpq.py grupos [CARPETA]          (GRUPOS: los grupos; con CARPETA, solo
+#               con los paquetes que hay en ella, como van al catálogo)
 #
 #  La firma (Ed25519, RFC 8032): el catálogo lleva las sumas de todos los
 #  paquetes, y cada paquete las de sus archivos; así que basta con firmar el
@@ -135,6 +144,48 @@ TIPO_POR_NOMBRE = {
     'juegos': 'juegos',     # (JUEGOS2)
     'clicgest': 'terceros',
 }
+
+
+# (GRUPOS, 25/11/2026) los grupos del catálogo: el código (PAQUETES INSTALA
+# GRUPO=código), su nombre, qué es y sus paquetes (los que no estén en la
+# carpeta del catálogo no se escriben; un grupo sin ninguno, tampoco). Un
+# paquete puede estar en varios. Al quitar un grupo, PAQUETES deja lo del
+# sistema («sistema=»), lo imprescindible y lo de otro grupo que esté entero.
+GRUPOS = [
+    ('oficina', 'Toda la Oficina',
+     'Pluma, Cuentas, la oficina de Hispa-386, Hispa-PDF, la Agenda, el Bloc de notas, Pintura y los Accesorios',
+     ['pluma', 'cuentas', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),
+    ('internet', 'Todo Internet y redes',
+     'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
+     ['red', 'tls', 'navega', 'correo', 'ssh', 'tailscal', 'wifi']),
+    ('juegos', 'Todos los juegos',
+     'Los juegos de Hispa-Pentium, con el sonido y los programas de Windows (DirectX) para los de Windows',
+     ['juegos', 'sonido', 'win32']),
+    ('multimedia', 'Multimedia',
+     'El Reproductor de música, el sonido, el Mirador de imágenes, Pintura e Hispa-PDF',
+     ['reproduc', 'sonido', 'mirador', 'pintura', 'pdf']),
+    ('herramientas', 'Herramientas',
+     'Comprimidos (.ZIP), el Termómetro, el Asistente de compatibilidad, los Accesorios y la Consola',
+     ['comprim', 'termo', 'compat', 'accesori', 'consola']),
+    ('seguridad', 'Seguridad',
+     'Escudo, el antivirus, con todas sus firmas (las de ClamAV: la base, la del mes y la del día)',
+     ['escudo', 'escbase', 'escmes', 'escdia']),
+]
+GRUPO = re.compile(r'^[a-z0-9_-]{1,12}$')
+
+
+def lineas_grupos(hay):
+    """(GRUPOS) las líneas «grupo=» del catálogo, con los paquetes de «hay»."""
+    filas = []
+    for codigo, nombre, desc, lista in GRUPOS:
+        if not GRUPO.match(codigo):
+            falla('el grupo «%s» no vale como código (hasta 12: a-z, 0-9, «-» y «_»)' % codigo)
+        if '|' in nombre or '|' in desc or any(c in nombre for c in '\r\n'):
+            falla('el grupo «%s»: ni el nombre ni la descripción pueden llevar «|»' % codigo)
+        ps = [n for n in lista if n in hay]
+        if ps:
+            filas.append('grupo=%s %s %s|%s' % (codigo, ','.join(ps), nombre, desc))
+    return filas
 
 
 def tipo_valido(t):
@@ -297,6 +348,14 @@ VERSION_0811 = '0.8.11'
 # marcha RED.BIN con el escritorio también en esas tabletas, e INSTALAR lleva
 # \SDIO.TXT a la raíz. (La 0.8.12 junta termo-fuerte, informe-disp, usb-movil,
 # bluetooth y wifi-sdio: docs/PENTIUM.md, «La 0.8.12».)
+# (TERMO 1.2.1, 26/11/2026, rama termo-121) el paquete termo 1.2.1 (termo/
+# paquete.sh), sin cambiar la base («base >= 0.8.12»): el ritmo de la carga
+# (el .LOG y el .CSV, de una vez por segundo tras la pantalla y la parada de
+# seguridad), el envío con el motivo de cada servidor, «Carga: LIGERA/FUERTE»
+# en grande y las lecturas de RAPL perdidas en INFORME.TXT. La carga «de
+# fondo» (Tareas.de_fondo, la 224 con EBX = 9) es del núcleo de esta rama: va
+# en la memoria del Termómetro y en la próxima base; con la 0.8.12, TERMO.BIN
+# sigue como antes (por turnos)
 # (BLUETOOTH, 25/11/2026, rama bluetooth) el Bluetooth: en el núcleo, el
 # transporte por USB (usbbt.cas: las llamadas 240 a 248), los teclados y
 # ratones Bluetooth en usbhid.cas, el sello y los secretos de BT.BIN y el
@@ -306,8 +365,47 @@ VERSION_0811 = '0.8.11'
 # llamadas del Bluetooth: la 0.8.12 (la que sale con esta rama)
 VERSION_0812 = '0.8.12'
 VERSION_BT = VERSION_0812
+# (0.8.13, 26/11/2026, rama pentium-0813) junta hpmini-radio (WIFI.BIN mira
+# la patilla W_DISABLE# y enciende la radio sola; ACPI.BIN, en la base, pide a
+# la WMI de HP que encienda el Wi-Fi: hpradio.c), acer-instalar (INSTALAR
+# hereda «sinacpi», «registro» y «sdhci=»; \SDHCI.TXT, \SDIO.TXT y \FIRMWARE
+# de la memoria; el menú instalado con su entrada SIN ACPI), termo-121 (las
+# tareas de fondo del núcleo: la 224 con EBX = 9), paq-grupos (paquetes 1.9 y
+# la rueda en la Calculadora, el Reloj y el Wi-Fi), p4b (mover_quiebre), la
+# regla de REMOTA.LOG en \HISPA (permisos.cas) y «Dejar entrar a Claude...»
+# en Configuración > Red (PANEL.BIN); y (27/11) acer-wifi (la RTL8723BS del
+# Acer One 10: la tabla RadioA, las antenas; WIFI.BIN) y pentium-rtl8153 (la
+# red por USB de cable, CDC-ECM: usb.cas y usbmovil.cas en la base, rmovil.cas
+# en RED.BIN). Suben base, wifi y red
+VERSION_0813 = '0.8.13'
+# (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: la visita de la consola remota en el
+# núcleo (Tarea.visita: sin sello ni administrador, solo lee los registros y
+# \REMOTA, solo escribe en \REMOTA; la 202 con 2 a 5, la 158 con ECX = 1).
+# Suben base, red (el cortafuegos por la tarea) y ssh (0.9.1)
+VERSION_REMOTA_SEGURA = '0.8.13.1'
+# (0.8.14, 28/11/2026) la rama pentium-0814 junta remota-segura, paq-sigue,
+# ventana-unica y acer-tactil: la base lleva la visita de la consola remota y
+# unica.cas, y el núcleo solo da tres números (DISPOSIT /ENVIAR, VER): 0.8.14,
+# no 0.8.13.1. Suben base, red (el cortafuegos por la tarea y DESCARGAR con
+# .PAR), wifi (sin la prueba de antenas), ssh 0.9.1 y paquetes 1.9.1
+# Y los arreglos de la auditoría de Claude 1 (vuelta 1, sobre la 0.8.13): en la
+# base, P0 (una página del programa quitada a medias de una llamada: se acaba
+# el programa, no el núcleo), P7 (HORARED: el suelo de la hora, acumulado) y
+# los medios (la 66, reiniciar, solo con permiso; la 41 mira puede_lanzar);
+# en RED.BIN, P2 (O_WIFI_PONER/QUITAR, solo WIFI.BIN), P3 (UDP de más de 1472
+# octetos, fuera) y P4 (el id y el puerto del DNS y el ISS y el puerto de TCP,
+# del pozo del azar); en PAQUETES, P1 (sola, solo una carpeta con CATALOGO.FIR);
+# en SSH.BIN, P5 (-g, solo dentro de la carpeta del usuario)
+# Y (TÁCTIL 2, acer-tactil cef706b7) en la base: el descriptor de la pantalla
+# táctil en 0000h, \I2C.TXT con todas las I2C («mem=», «bateria=»), el giro con
+# el acelerómetro SMO8500, la batería bq27xxx sin ACPI y la llamada 161 (el
+# aviso en grande, solo los servicios); ACPI.BIN (lpss.c)
+VERSION_0814 = '0.8.14'
 SISTEMA = [
-    ('base', VERSION_0812, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
+    # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
+    # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
+    ('base', VERSION_0814, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -331,7 +429,8 @@ SISTEMA = [
     # 0.8.5, «--tipo herramientas»; su .MNU dice «tipo=Accesorios»)
     # (AGENDA) la 1.1: el Reloj, con los festivos de festivos.cas (los de la
     # comunidad y los locales) y dos clics en un día abren la Agenda
-    ('accesori', '1.1', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= 0.8.4', [
+    # (0.8.13) 1.1.1: (RUEDA, rama paq-grupos) la rueda en la cinta de la Calculadora y en las vueltas del Reloj
+    ('accesori', '1.1.1', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= 0.8.4', [
         ('CALC.BIN', r'\HISPA\CALC.BIN'), ('RELOJ.BIN', r'\HISPA\RELOJ.BIN'), ('CARACTER.BIN', r'\HISPA\CARACTER.BIN'),
         ('CALC.MNU', r'\HISPA\MENU\CALC.MNU'), ('RELOJ.MNU', r'\HISPA\MENU\RELOJ.MNU'), ('CARACTER.MNU', r'\HISPA\MENU\CARACTER.MNU'),
         ('CALC.ICP', r'\HISPA\MENU\CALC.ICP'), ('RELOJ.ICP', r'\HISPA\MENU\RELOJ.ICP'), ('CARACT.ICP', r'\HISPA\MENU\CARACT.ICP')]),
@@ -341,7 +440,15 @@ SISTEMA = [
     # (0.8.9) 1.6: (COMPAT) los ganchos del Asistente al instalar o actualizar win32 (PAQUETES y ACTUALIZ /BANDEJA)
     # (0.8.10) 1.7: (SDHCI, UEFI) el «núcleo de antes» también en un GRUB.CFG con multiboot2 (lo instalado en SD/eMMC por UEFI)
     # (0.8.11) 1.8: (SIN-ADMIN) un usuario normal pone al día lo instalado con el catálogo firmado (sin /FORZAR)
-    ('paquetes', '1.8', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas y sin instalar, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.13) 1.9: (GRUPOS) los grupos («Toda la Oficina»...: INSTALA GRUPO=, la pestaña Grupos) y (RUEDA) la rueda en la ventana
+    # (PAQ-SIGUE, 28/11/2026) 1.9.1: lo bajado a medias sigue donde se cortó (BAJADAS\NOMBRE.PAR con
+    # NOMBRE.PAS: lo que mide, su SHA-256 y la serie del catálogo firmado), lo bajado y no instalado
+    # no se tira, y el SHA-256 del catálogo manda (si no cuadra, otra vez desde el principio)
+    # (VENTANA-ÚNICA) 1.9.1: dos PAQUETES a la vez, nunca (el cerrojo «PAQUETES»
+    # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
+    # (0.8.14) 1.9.1 también: (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una carpeta
+    # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
+    ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -350,7 +457,17 @@ SISTEMA = [
     # (0.8.12) (MÓVIL) el móvil por USB (rmovil.cas: RNDIS y CDC-NCM; con una base de antes, sin él)
     # (REMOTA, 26/11/2026) 0.8.12.1: el cortafuegos deja entrar al puerto 2323 (la
     # consola remota «Dejar entrar a Claude», que solo escucha con su ventana abierta)
-    ('red', '0.8.12.1', 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi y el móvil por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_085, [
+    # (0.8.13) (RTL8153, rama pentium-rtl8153) los adaptadores de red por USB de cable
+    # por CDC-ECM (rmovil.cas: M_ECM; el Realtek RTL8153 en su configuración de ECM,
+    # que elige usb.cas de la base 0.8.13; con una base de antes, sin ellos)
+    # (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: el cortafuegos deja entrar sin regla solo a SSHD
+    # /REMOTA con su ventana abierta (por la tarea, no por el puerto 2323): pide la base 0.8.13.1
+    # (PAQ-SIGUE, 28/11/2026) 0.8.13.1: DESCARGAR escribe lo que llega en NOMBRE.PAR desde el
+    # principio (si se le acaba, lo bajado sigue ahí), no deja bajar lo mismo dos veces a la vez
+    # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
+    # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
+    # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
+    ('red', VERSION_0814, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
@@ -359,7 +476,12 @@ SISTEMA = [
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
     # ssh/remota.c), con su acceso en el menú Inicio y en el tapiz (REMOTA.MNU); pide
     # la red 0.8.12.1 (el cortafuegos deja el 2323)
-    ('ssh', '0.9', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_087 + ', red >= 0.8.12.1', [
+    # (REMOTA-SEGURA, 28/11/2026) 0.9.1: la huella grande, siempre la contraseña de un
+    # administrador, la visita con permisos acotados (C:\REMOTA), «Echar» acaba lo suyo y
+    # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
+    # 0.8.14, la base y la red 0.8.14)
+    # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
+    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0814 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
@@ -367,7 +489,12 @@ SISTEMA = [
     # (0.8.10) (INTEL) la Intel 7265, etapa 1: encuentra las redes (sin el firmware de Intel, que no va en el paquete)
     # (0.8.11) (SIN-ADMIN) el diagnóstico en WIFI.LOG sin Registro=SI, y la ventana dice dónde está
     # (0.8.12) (MÓVIL) la ventana dice «la red va por el móvil por USB»
-    ('wifi', VERSION_0812, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.13) (HPMINI-RADIO) la radio apagada por la patilla W_DISABLE#: la mira cada segundo y enciende sola; la tecla del Wi-Fi
+    # (0.8.13) (ACER-WIFI) la RTL8723BS del Acer One 10 ya oye: la tabla RadioA con sus condiciones, las antenas
+    # del EFUSE y la prueba de antenas al encender; WIFI.LOG con la antena y la recepción; \SDIO.TXT también de C:
+    # (0.8.14) (ACER-TÁCTIL) sin la prueba de las 6 maneras de la antena al encender la RTL8723BS
+    # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
+    ('wifi', VERSION_0814, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -382,11 +509,14 @@ SISTEMA = [
     # (OFICINA2) hvprun 0.10: la rueda, Alt+letra, los títulos largos (con más
     # de 63 letras el núcleo no hacía la ventana), el módulo en la unidad del
     # sistema y la carpeta de los documentos (castel/nucleo32/hvprun/poficina.inc)
-    ('hvprun', '0.10', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
+    # (0.8.13) 0.10.1: el guardar seguro de la 0.9.31 (api.inc 98 a 102, ventanas/guardar.inc y
+    # hvprun/pguardar.inc): los .HVP de la oficina 1.1.1 guardan por ahí
+    ('hvprun', '0.10.1', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
         ('HVPRUN.BIN', r'\HISPA\HVPRUN.BIN')]),
     # (OFICINA2) la oficina 1.1: con Datos, el Lector, Publicaciones y
     # Presentaciones, y los tipos de letra en todos sus tamaños (TIPOS12/24/32)
-    ('oficina', '1.1', 'La oficina de Hispa-386: Pluma, Cuentas, Facturas, Datos, Presentaciones, Publicaciones y Lector', 'hvprun >= 0.10', [
+    # (0.8.13) 1.1.1: los .HVP de Hispa-DOS 0.9.31 (el guardar seguro): piden hvprun 0.10.1
+    ('oficina', '1.1.1', 'La oficina de Hispa-386: Pluma, Cuentas, Facturas, Datos, Presentaciones, Publicaciones y Lector', 'hvprun >= 0.10.1', [
         ('FACTURAS.HVP', r'\OFICINA\FACTURAS.HVP'), ('PLUMA.HVP', r'\OFICINA\PLUMA.HVP'),
         ('CUENTAS.HVP', r'\OFICINA\CUENTAS.HVP'), ('MIRADOR.HVP', r'\OFICINA\MIRADOR.HVP'),
         ('DATOS.HVP', r'\OFICINA\DATOS.HVP'), ('LECTOR.HVP', r'\OFICINA\LECTOR.HVP'),
@@ -566,6 +696,8 @@ def catalogo(carpeta):
     # estas líneas
     hay = {x.split()[0][len('paquete='):] for x in filas if x.startswith('paquete=')}
     filas += ['sistema=%s' % n for n in sorted(DEL_SISTEMA) if n in hay]
+    # (GRUPOS) y los grupos (un PAQUETES de antes de la 1.9 no los mira)
+    filas += lineas_grupos(hay)
     with open(os.path.join(carpeta, 'CATALOGO.TXT'), 'wb') as f:
         f.write(a437(MAGIA_CATALOGO) + b'\r\n')
         for x in filas:
@@ -589,7 +721,9 @@ def busca(nombre, carpetas):
 NAVEGA_RECURSOS = ['DEFAULT.CSS', 'QUIRKS.CSS', 'ADBLOCK.CSS', 'INTERNAL.CSS', 'MESSAGES', 'BROTLI.DIC', 'INICIO.HTM']
 NAVEGA_FUENTES = ['SANS.TTF', 'SANSN.TTF', 'SERIF.TTF', 'SERIFN.TTF', 'MONO.TTF', 'MONON.TTF']
 OPCIONALES = [
-    ('navega', '0.2.3', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+    # (0.8.13) 0.2.4: lo de la auditoría de los Navegadores de la 0.9.31 (w32/surf y w32/navega tal
+    # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
+    ('navega', '0.2.4', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
      'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
@@ -905,6 +1039,17 @@ def principal(a):
         return 0
     if orden == 'linea':
         sys.stdout.buffer.write(linea_catalogo(a[2]) + b'\r\n')
+        return 0
+    if orden == 'grupos':
+        if len(a) > 2:
+            hay = set()
+            for n in sorted(os.listdir(a[2])):
+                if n.upper().endswith('.HPQ'):
+                    hay.add(lee_paquete(os.path.join(a[2], n))[0]['nombre'])
+        else:
+            hay = {n for _, _, _, l in GRUPOS for n in l}
+        for x in lineas_grupos(hay):
+            print(x)
         return 0
     if orden == 'tipos':
         for c, n in TIPOS:

@@ -189,7 +189,7 @@ mcopy -i $T/f.img $T/JUGAR.BAT ::JUEGOS/BAT/JUGAR.BAT
   mon quit
 } | run 200 -vga std -audiodev none,id=snd0 -device sb16,audiodev=snd0
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "Sound Blaster 16"
 check "Hispa Ventanas: cargando el servidor DPMI (HSPDPMI)..."
 # -- el Centro recién creado: tres grupos y el altavoz encendido --

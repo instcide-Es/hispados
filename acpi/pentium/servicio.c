@@ -34,6 +34,8 @@
 #include "../../castel/nucleo32/termo/termo_acpi.h"	/* (TERMO) */
 
 int tarea_quieta(void);
+void hp_radio_borra(void);	/* (HPRADIO) hpradio.c */
+void hp_radio(int solo_ver);
 u32 mq_mide_tsc(void);
 extern u32 mq_puestos;
 
@@ -873,16 +875,19 @@ static void ta_equipo(void)
 
 /* (0.8.12) «fichaequipo»: la ficha técnica en \EQUIPO (las tablas ACPI sin MSDM
  * ni SLIC y PCI.TXT, como el Termómetro), sin tocar lo del Termómetro */
-static void ficha_equipo(void)
+static u32 ficha_equipo(void)
 {
-	u32 h = ta.equipo_hecho, n = ta.equipo_tablas, p = ta.equipo_pci;
+	u32 h = ta.equipo_hecho, n = ta.equipo_tablas, p = ta.equipo_pci, r;
 
 	ta_carpeta = "\\EQUIPO";
+	ta.equipo_tablas = 0;
 	ta_equipo();
+	r = ta.equipo_tablas;	/* (TÁCTIL 2) las tablas guardadas en \EQUIPO */
 	ta_carpeta = "\\TERMO\\EQUIPO";
 	ta.equipo_hecho = h;
 	ta.equipo_tablas = n;
 	ta.equipo_pci = p;
+	return r;
 }
 
 /* (TERMO) (NVIDIA) los puertos PCI Express del bus 0 en el ACPI (los de la
@@ -1127,6 +1132,9 @@ int servicio_principal(void)
 		mq_traza = al_archivo && !tiene(args, "acpisintraza");	/* (TERMO) \ACPIESC.TXT */
 	}
 	detalle = tiene(args, "acpidetalle") != 0;
+	/* (HPRADIO) RADIOHP.TXT del arranque de antes, fuera */
+	if (!tiene(args, "sinhpradio"))
+		hp_radio_borra();
 	if ((p = tiene(args, "acpicada=")) != 0)
 		for (cada = 0; *p >= '0' && *p <= '9'; p++)
 			cada = cada * 10 + *p - '0';
@@ -1178,11 +1186,22 @@ int servicio_principal(void)
 		n = nucleo_llamada(LL_PASO, 0);
 		if (!preparado && tarea_quieta()) {
 			preparado = 1;
-			if (apm.fase != FASE_ERROR || mq_rsdp())
+			if (apm.fase != FASE_ERROR || mq_rsdp()) {
 				prepara_energia();
+				/* (HPRADIO) los HP: el Wi-Fi, encendido por la BIOS (WMI 1Bh) */
+				if (!tiene(args, "sinhpradio"))
+					hp_radio(tiene(args, "hpradiosolover") != 0);
+			}
 			reg("ACPI: SMBIOS en %08Xh\n", mq_smbios());	/* (UEFI) */
 			reg("ACPI: el núcleo ha puesto a la vista %u KB de memoria física\n", mq_puestos >> 10);
-			/* (I2CHID) los touchpads HID sobre I2C, para el núcleo (llamada 159) */
+			/* (TÁCTIL) las regiones GenericSerialBus por las I2C de modo ACPI
+			 * (la batería del Acer One 10) */
+			if (!tiene(args, "sini2c") && !tiene(args, "singsb"))
+				lpss_gsb();
+			/* (I2CHID) los touchpads HID sobre I2C, para el núcleo (llamada 159);
+			 * (TÁCTIL) y lo de las I2C de modo ACPI, a \I2C.TXT */
+			int aprendido = 0;
+
 			if (!tiene(args, "sini2c")) {
 				static struct pe_i2chid tp[I2CHID_MAX];
 				int k, m = i2chid_busca(tp, I2CHID_MAX);
@@ -1190,12 +1209,20 @@ int servicio_principal(void)
 				for (k = 0; k < m; k++)
 					sc(SC_I2CHID, (u32)&tp[k], 0, 0);
 				sc(SC_I2CHID, 0, 0, 0);
+				aprendido = lpss_aprende(tp, m);
 			}
 			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
 			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */
 			if (tiene(args, "fichaequipo")) {
-				ficha_equipo();
+				u32 tablas = ficha_equipo();
+
 				i2c_lista();
+				/* (TÁCTIL 2) la entrada 2 de la memoria del Acer deja el equipo
+				 * sin USB: que diga, en grande, que ya se puede apagar */
+				if (aprendido && tablas) {
+					sc(SC_AVISO, (u32)"Ya est\xA0 aprendido:\napague con el bot\xA2n de encendido", 0, 0);
+					reg("ACPI: \\I2C.TXT y \\EQUIPO guardados: «Ya está aprendido: apague con el botón de encendido», en la pantalla\n");
+				}
 			}
 			/* (SDHCI) las controladoras SD/eMMC de «modo ACPI», para el núcleo
 			 * (llamada 160): el eMMC y la microSD de las tabletas Bay Trail */

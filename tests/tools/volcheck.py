@@ -55,5 +55,5 @@ if keys:
     check(vols('siete', 'ocho') == [('70', ' (en silencio)')], "Ctrl+Alt+Fin silencia: %s" % vols('siete', 'ocho'))
     check(vols('ocho', 'nueve') == [('60', '')], "Ctrl+Alt+Fin otra vez y teclas multimedia de volumen: %s" % vols('ocho', 'nueve'))
     check(vols('nueve')[:1] == [('60', ' (en silencio)')], "tecla multimedia de silencio: %s" % vols('nueve')[:1])
-    check("Teclado español instalado." in log and "REM ñ" in log, "TECLADO SP sigue funcionando con las teclas de volumen")
+    check("Teclado: español (SP) instalado." in log and "REM ñ" in log, "TECLADO SP sigue funcionando con las teclas de volumen")
 sys.exit(0 if ok else 1)

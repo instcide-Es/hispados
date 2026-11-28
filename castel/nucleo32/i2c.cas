@@ -38,11 +38,23 @@
 ;  Monovate 14.1 de Tiger Lake y el ThinkPad E14 Gen 5 de Raptor Lake),
 ;  pci_memoria le da dirección (asigna_zona). Antes, a D0. Se dice en el
 ;  registro (con lo que decía el registro base); si no se puede, por qué.
+;
+;  (TÁCTIL, el Acer One 10) Las de los Atom Bay Trail y Cherry Trail van en
+;  «modo ACPI»: no salen en el PCI. Las dice ACPI (80860F41 y 808622C1, con
+;  su _UID: I2C1 a I2C7), con dos zonas en su _CRS: los registros y una copia
+;  de su configuración PCI (el «BAR1», donde se pone en D0, como el _PS0 de
+;  sus DSDT); las aprende ACPI.BIN (acpi/pentium/lpss.c) en \I2C.TXT y las da
+;  i2cacpi.cas (sin ACPI) o la llamada 159 (con ACPI): pon_lpss(). Los
+;  «privados» de LPSS están en 800h (no en 200h), como dice acpi_lpss.c de
+;  Linux para Bay Trail: 804h, el reinicio (se suelta con 3: la función y el
+;  bus APB); y 800h, el reloj: si no es 0, el bloque va a 133 MHz; si no, a
+;  100 (byt_i2c_setup). La I2C que comparte el bus con la PUNIT (su _SEM, la
+;  del PMIC: la I2C7) no se toca nunca.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo I2c
 
-    importar Cpu, Pci, Paginas, Tareas, Registro, Textos32, Formato, Mem32, Multiboot
+    importar Cpu, Pci, Paginas, Tareas, Registro, Textos32, Formato, Mem32, Multiboot, Tactilsim
 
     público constante MAX_I2C = 8
     público constante NINGUNA_I2C = 0xFFFFFFFF
@@ -67,7 +79,9 @@ módulo I2c
         velocidad: nat32                ; Hz a los que está puesta (0: aún no)
         transferencias, fallos: nat32
         último_aborto: nat32            ; IC_TX_ABRT_SOURCE del último fallo
-        simulada: nat32                 ; (0.8.10, «i2csim») 0: de verdad; SIM_TP o SIM_PERDIDO
+        simulada: nat32                 ; (0.8.10, «i2csim») 0: de verdad; SIM_TP o SIM_PERDIDO; (TÁCTIL) SIM_DW
+        uid: nat32                      ; (TÁCTIL) las de modo ACPI: su _UID (0: del PCI)
+        física1: nat32                  ; (TÁCTIL) su «BAR1» (la copia de su configuración PCI)
     fin
 
     ; (0.8.10) «i2csim» en la línea del cargador (las pruebas, en QEMU, que no
@@ -76,6 +90,15 @@ módulo I2c
     ; y 00:15.1, en la que «otro manda en el bus» (como la I2C1 del Monovate)
     público constante SIM_TP = 1
     público constante SIM_PERDIDO = 2
+    ; (TÁCTIL) «tactilsim»: las de modo ACPI (pon_lpss) son un modelo de la
+    ; DesignWare, registro a registro (tactilsim.cas), con una pantalla
+    ; táctil FocalTech HID sobre I2C en 38h: lo de verdad del controlador
+    ; (configura, transfiere) se prueba entero
+    público constante SIM_DW = 3
+    público variable tactil_sim: bool
+    variable lpss_mal: arreglo [16] de bool    ; (TÁCTIL) las de modo ACPI que no se han podido poner (no se prueba otra vez)
+    ; (TÁCTIL) las de modo ACPI: la pseudodirección PCI (FFFF0000h + su _UID)
+    público constante PCI_ACPI = 0xFFFF0000
     público variable sim_resets: nat32          ; los RESET que ha recibido el de 2Ch
     público variable sim_perdidos: nat32        ; las transferencias en la del bus perdido
 
@@ -133,12 +156,17 @@ módulo I2c
 
     función lee(ref c: Controladora, r: nat32): nat32
         variable p: puntero a nat32
+        si c.simulada = SIM_DW entonces devolver dw_lee(c.uid, r) fin
         p := puntero(c.regs + r)
         devolver valor(p)
     fin
 
     función pon(ref c: Controladora, r: nat32, v: nat32)
         variable p: puntero a nat32
+        si c.simulada = SIM_DW entonces
+            dw_pon(c.uid, r, v)
+            devolver
+        fin
         p := puntero(c.regs + r)
         valor(p) := v
     fin
@@ -189,6 +217,12 @@ módulo I2c
 
     ; «bus:aparato.función» de una dirección PCI, en «t»
     público función nombre_pci(a: nat32, t: puntero a byte)
+        ; (TÁCTIL) las de modo ACPI: «I2C4 ACPI»
+        si a >= PCI_ACPI y a <> 0xFFFFFFFF entonces
+            dd[0] := a yb 0xFF
+            formatear(t, 12, "I2C%u ACPI", dd)
+            devolver
+        fin
         dd[0] := (a >> 16) yb 0xFF
         dd[1] := (a >> 11) yb 0x1F
         dd[2] := (a >> 8) yb 7
@@ -364,6 +398,127 @@ módulo I2c
         fin
     fin
 
+    ; (TÁCTIL) la configuración PCI de una de modo ACPI, en su «BAR1» (b, ya
+    ; vista): si es de Intel, a D0 por su capacidad de energía (lo que hace
+    ; el _PS0 de las DSDT de Intel: PSAT). Dice cómo estaba
+    función d0_por_bar1(b: nat32, nombre: puntero a byte)
+        variable v, p, i: nat32
+        variable q: puntero a nat32
+        q := puntero(b)
+        v := valor(q)
+        dd[0] := nat32(nombre)
+        dd[1] := v
+        si v yb 0xFFFF <> 0x8086 entonces
+            apunta("i2c: %s: en su «BAR1» no está su configuración PCI (dice %08Xh): no se toca\n", dd)
+            devolver
+        fin
+        q := puntero(b + 0x34)
+        p := valor(q) yb 0xFC
+        i := 0
+        mientras p <> 0 y p < 0x100 y i < 16 hacer
+            q := puntero(b + p)
+            v := valor(q)
+            si v yb 0xFF = 1 entonces
+                q := puntero(b + p + 4)
+                v := valor(q)
+                dd[1] := v yb 3
+                si v yb 3 <> 0 entonces
+                    apunta("i2c: %s: estaba en D%u (su «BAR1»): a D0\n", dd)
+                    valor(q) := v yb 0xFFFFFFFC
+                    dormir(2)
+                fin
+                devolver
+            fin
+            p := (v >> 8) yb 0xFC
+            i := i + 1
+        fin
+    fin
+
+    ; (TÁCTIL) una I2C de modo ACPI (Bay Trail, Cherry Trail): su _UID, sus
+    ; registros y su «BAR1» (0: no se sabe), el reloj del bloque (kHz; 0: el
+    ; que diga su registro 800h) y su _SEM (1: comparte el bus con la PUNIT:
+    ; no se toca). Da su número (NINGUNA_I2C si no se puede)
+    público función pon_lpss(uid: nat32, base: nat32, base1: nat32, khz: nat32, sem: nat32): nat32
+        variable k, v, b1: nat32
+        variable nombre: arreglo [12] de byte
+        k := busca(PCI_ACPI + uid)
+        si k <> NINGUNA_I2C entonces devolver k fin
+        si uid < 16 y lpss_mal[uid] entonces devolver NINGUNA_I2C fin
+        si uid < 16 entonces lpss_mal[uid] := cierto fin       ; (hasta que esté en marcha)
+        nombre_pci(PCI_ACPI + uid, nombre)
+        dd[0] := nat32(dirección(nombre))
+        dd[1] := base
+        si apagado entonces
+            apunta1("i2c: %s: no se usa («sini2c» en la línea del cargador)\n", dd[0])
+            devolver NINGUNA_I2C
+        fin
+        si sem <> 0 entonces
+            apunta("i2c: %s (en %08Xh) comparte el bus con la PUNIT (su _SEM: la del PMIC): no se toca\n", dd)
+            devolver NINGUNA_I2C
+        fin
+        si cuántas >= MAX_I2C o base = 0 entonces devolver NINGUNA_I2C fin
+        k := cuántas
+        llenar(puntero(nat32(dirección(i2cs[k]))), tamaño(Controladora), 0)
+        i2cs[k].pci := PCI_ACPI + uid
+        i2cs[k].modelo := 0x0F418086
+        i2cs[k].física := base
+        i2cs[k].física1 := base1
+        i2cs[k].uid := uid
+        si tactil_sim entonces
+            i2cs[k].simulada := SIM_DW
+            dw_prepara()
+            apunta1("i2c: %s: la DesignWare de mentira («tactilsim»: tactilsim.cas, con una pantalla táctil en 38h)\n", dd[0])
+        sino
+            si base1 <> 0 entonces
+                b1 := mapear_aparato(base1, 0x1000)
+                si b1 <> 0 entonces d0_por_bar1(b1, nombre) fin
+                dd[0] := nat32(dirección(nombre))
+                dd[1] := base
+            fin
+            i2cs[k].regs := mapear_aparato(base, 0x1000)
+            si i2cs[k].regs = 0 entonces
+                apunta("i2c: %s: no se puede ver su zona (%08Xh)\n", dd)
+                devolver NINGUNA_I2C
+            fin
+        fin
+        ; LPSS de Bay Trail: fuera del reinicio (la función y el APB) y el reloj
+        v := lee(i2cs[k], 0x804)
+        si v yb 3 <> 3 entonces
+            dd[1] := v
+            apunta("i2c: %s: el reinicio de LPSS (804h) estaba en %Xh: se suelta\n", dd)
+            dd[1] := base
+            pon(i2cs[k], 0x804, v ob 3)
+            dormir(1)
+        fin
+        si khz = 0 entonces
+            khz := 100000
+            si lee(i2cs[k], 0x800) <> 0 entonces khz := 133000 fin
+        fin
+        i2cs[k].reloj := khz
+        v := lee(i2cs[k], IC_TYPE)
+        si v <> TIPO_DW entonces
+            dd[2] := v
+            apunta("i2c: %s (zona en %08Xh): no es una DesignWare (dice %08Xh): no se usa\n", dd)
+            devolver NINGUNA_I2C
+        fin
+        v := lee(i2cs[k], IC_PARAM_1)
+        i2cs[k].cola_tx := ((v >> 16) yb 0xFF) + 1
+        i2cs[k].cola_rx := ((v >> 8) yb 0xFF) + 1
+        si i2cs[k].cola_tx < 2 o i2cs[k].cola_tx > 256 entonces i2cs[k].cola_tx := 8 fin
+        si i2cs[k].cola_rx < 2 o i2cs[k].cola_rx > 256 entonces i2cs[k].cola_rx := 8 fin
+        i2cs[k].versión := lee(i2cs[k], IC_VERSION)
+        apaga(i2cs[k])
+        pon(i2cs[k], IC_INTR_MASK, 0)
+        i2cs[k].en_marcha := cierto
+        cuántas := cuántas + 1
+        si uid < 16 entonces lpss_mal[uid] := falso fin
+        dd[2] := i2cs[k].cola_tx
+        dd[3] := i2cs[k].cola_rx
+        dd[4] := khz div 1000
+        apunta("i2c: %s (Intel LPSS en modo ACPI, zona en %08Xh, DesignWare, colas de %u y %u, reloj de %u MHz) en marcha\n", dd)
+        devolver k
+    fin
+
     ; los octetos de un texto en hexadecimal («1E00...») en p; da cuántos
     función de_hex(t: puntero a byte, p: puntero a byte): nat32
         variable i, n, v, c: nat32
@@ -431,6 +586,8 @@ módulo I2c
     público función prepara(): nat32
         variable a: nat32
         si buscar(línea_del_cargador(), "sini2c") <> nulo entonces apagado := cierto fin
+        tactil_sim := buscar(línea_del_cargador(), "tactilsim") <> nulo         ; (TÁCTIL)
+        sim_acer := buscar(línea_del_cargador(), "tactilsim=acer") <> nulo      ; (TÁCTIL 2)
         si no apagado y buscar(línea_del_cargador(), "i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)
@@ -467,7 +624,7 @@ módulo I2c
     público función configura(c: nat32, hz: nat32, ss_alto: nat32, ss_bajo: nat32, ss_ret: nat32, fs_alto: nat32, fs_bajo: nat32, fs_ret: nat32): bool
         variable con, ret, h, l: nat32
         si c >= cuántas o no i2cs[c].en_marcha entonces devolver falso fin
-        si i2cs[c].simulada <> 0 entonces
+        si i2cs[c].simulada = SIM_TP o i2cs[c].simulada = SIM_PERDIDO entonces
             si hz >= 400000 entonces i2cs[c].velocidad := 400000 sino i2cs[c].velocidad := 100000 fin
             devolver cierto
         fin
@@ -520,7 +677,7 @@ módulo I2c
         variable b, tx, pedidas, rx, total, raw, cmd, vueltas, tope, r, v: nat32
         si c >= cuántas o no i2cs[c].en_marcha entonces devolver I2C_NO_HAY fin
         si n_esc + n_lee = 0 entonces devolver I2C_BIEN fin
-        si i2cs[c].simulada <> 0 entonces devolver simula(c, esclavo, esc, n_esc, lee_en, n_lee) fin
+        si i2cs[c].simulada = SIM_TP o i2cs[c].simulada = SIM_PERDIDO entonces devolver simula(c, esclavo, esc, n_esc, lee_en, n_lee) fin
         i2cs[c].transferencias := i2cs[c].transferencias + 1
         apaga(i2cs[c])
         v := lee(i2cs[c], IC_CON) yb nob CON_10BITS

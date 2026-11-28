@@ -311,6 +311,31 @@ módulo Paginas
         devolver cierto
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (AUDITORÍA P0) La página de un programa que el núcleo estaba usando
+    ; -------------------------------------------------------------------------
+    ; el núcleo, a medias de una llamada (la 35 esperando un suceso, la 8
+    ; leyendo del disco...), toca una página del programa (directorio dir) que
+    ; ya no está: otro hilo suyo la ha quitado entre medias (la 17 o la 180).
+    ; Se le pone una a cero para que el núcleo acabe lo suyo sin pararse
+    ; (quien llama acaba después con el programa). Da falso si la dirección no
+    ; es del programa, si ya tenía página o si no quedan marcos.
+    público variable quitadas_atendidas: nat32
+    público función atender_quitada(dir: nat32, virtual: nat32): bool
+        variable m: nat32
+        si dir = 0 o dir = directorio_núcleo entonces devolver falso fin
+        si virtual < USUARIO_INICIO o virtual >= USUARIO_FINAL entonces devolver falso fin
+        si banderas_de(dir, virtual) <> 0 entonces devolver falso fin
+        m := reservar_marco()
+        si m = 0 entonces devolver falso fin
+        si no mapear(dir, virtual yb DIRECCIÓN, m, ESCRIBIR ob USUARIO) entonces
+            soltar_marco(m)
+            devolver falso
+        fin
+        quitadas_atendidas := quitadas_atendidas + 1
+        devolver cierto
+    fin
+
     ; devuelve los marcos de la zona a la demanda (para volver a probarla)
     público función vaciar_demanda(): nat32
         variable v, m, n: nat32

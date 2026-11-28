@@ -1,0 +1,406 @@
+; =============================================================================
+;  tactilsim.cas - (TÁCTIL) las pruebas de la pantalla táctil sin el equipo:
+;  QEMU no tiene las I2C de LPSS de los Bay Trail. Con «tactilsim» en la
+;  línea del cargador, las I2C de modo ACPI (i2c.cas, pon_lpss) son este
+;  modelo de la DesignWare de Synopsys, registro a registro: IC_CON, IC_TAR,
+;  IC_ENABLE y su estado, la cola de órdenes IC_DATA_CMD (escribir, leer,
+;  STOP, RESTART), la cola de entrada (IC_RXFLR), IC_RAW_INTR_STAT (STOP y
+;  TX_ABRT), IC_TX_ABRT_SOURCE (nadie en esa dirección: 7B_ADDR_NOACK), los
+;  de quién es (IC_COMP_TYPE, VERSION, PARAM_1) y los «privados» de LPSS de
+;  Bay Trail (800h, el reloj; 804h, el reinicio). Así lo de verdad de i2c.cas
+;  (configura, transfiere) se prueba entero.
+;
+;  En la dirección 38h hay una pantalla táctil HID sobre I2C como la del Acer
+;  One 10 (FocalTech, FTSC9999): su descriptor HID en el registro 0001h, un
+;  descriptor de informe de pantalla táctil de dos dedos (Tip Switch, In
+;  Range, Contact Identifier, X de 0 a 1279, Y de 0 a 799, Contact Count) y
+;  el «modo del dispositivo» (Device Mode, informe 3); RESET contesta con un
+;  informe vacío, y leer la entrada sin nada que decir da largo 0.
+;
+;  Lo que toca: un guion fijo, que empieza cuando el núcleo dice que se ha
+;  pulsado una tecla en el escritorio (empieza_guion, desde i2chid.cas), en
+;  milisegundos desde entonces (coordenadas de la pantalla táctil, de 1280 x
+;  800; en un escritorio de 800 x 600, x * 5 / 8 e y * 3 / 4):
+;     500- 650  un toque en (64, 780): el botón Inicio (40, 585)
+;    5000-6600  mantener en (640, 400): el botón secundario (400, 300)
+;   11000-11400 arrastrar de (99, 246) a (480, 533): de (61, 184) a (300, 399)
+;  Mientras se toca, un informe cada 20 ms.
+;
+;  (TÁCTIL 2) Con «tactilsim=acer», la del Acer One 10 de verdad (lo que
+;  dice su DSDT, tests/acpi/acer-real.asl, y lo que se vio el 28/11): cada
+;  I2C, sus aparatos (la pantalla solo en la I2C4; en la I2C3, un Kionix
+;  KXCJ9 en 0Fh: el acelerómetro SMO8500); la pantalla no contesta (su
+;  dirección no se reconoce) hasta que se ha soltado su reinicio, la patilla
+;  26 de GPO1 (FED0D098h: a 0 y luego a 1, como su _PS0) y han pasado 200 ms;
+;  y su descriptor HID está en el registro 0000h (el de su _DSM): en 0001h y
+;  0020h da 30 ceros, como la de verdad. El KXCJ9 dice quién es en 0Fh (0Ah),
+;  se pone en marcha con CTRL_REG1 (1Bh) y da X, Y y Z desde 06h (el octeto
+;  alto, el segundo; 1 g = 64): derecho (Y = -64) hasta 14 s después de
+;  empezar el guion; luego girado (X = +64: la tableta, 90 grados a la
+;  derecha). A los 17 s, un toque en (1256, 745) de la pantalla táctil: con
+;  la pantalla girada 270 grados, el botón Inicio. Y en la I2C1, el medidor
+;  de la batería en 55h (órdenes de dos octetos, como las lee su _BST: 04h
+;  3812 mV, 0Ch quedan 4197 mAh, 0Eh 6460 llena, 10h -300 mA).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Tactilsim
+
+    importar Tareas, Mem32
+
+    constante DIRECCIÓN_TÁCTIL = 0x38
+    constante DIRECCIÓN_KXCJ9 = 0x0F
+    constante DIRECCIÓN_MEDIDOR = 0x55          ; (Acer) el medidor de la batería (TI bq27xxx), en la I2C1
+    constante PATILLA_REINICIO = 0xFED0D098     ; (Acer) la patilla 26 de GPO1, la del reinicio de la pantalla
+
+    ; lo que se ve desde las pruebas (el registro)
+    público variable sim_resets: nat32          ; los RESET que ha recibido
+    público variable sim_modo: nat32 = 0xFF     ; lo último puesto en el modo del dispositivo
+    público variable sim_encendida: nat32       ; los SET_POWER a encendido
+    público variable sim_informes: nat32        ; los informes de toques dados
+    público variable sim_lpss: nat32            ; lo escrito en el reinicio de LPSS (804h)
+    público variable guion_empezado: bool
+    ; (TÁCTIL 2) «tactilsim=acer»
+    público variable sim_acer: bool
+    público variable sim_reinicios: nat32       ; las veces que se ha soltado el reinicio de la pantalla
+    público variable sim_kx_lecturas: nat32     ; las lecturas de X, Y y Z del KXCJ9
+    variable preparada: bool
+    variable bus: nat32                         ; el _UID de la I2C de este acceso
+    variable aparato: nat32                     ; a quién va la transferencia de ahora
+    variable en_reinicio, soltada: bool
+    variable soltada_tic: nat32
+    variable kx_ctrl: nat32                     ; el CTRL_REG1 del KXCJ9
+
+    ; ---- la DesignWare ----
+    variable regs: arreglo [64] de nat32        ; lo escrito en cada registro (de 4 en 4 octetos)
+    variable rx: arreglo [256] de byte          ; la cola de entrada
+    variable rx_ent, rx_sal: nat32
+    variable crudo: nat32                       ; IC_RAW_INTR_STAT
+    variable aborto: nat32                      ; IC_TX_ABRT_SOURCE
+    variable activa: bool                       ; hay una transferencia a medias
+    variable abortada: bool
+    variable leyendo: bool                      ; ya ha llegado la primera orden de leer
+    variable esc: arreglo [64] de byte          ; lo escrito en esta transferencia
+    variable n_esc: nat32
+    variable resp: arreglo [256] de byte        ; lo que contesta el aparato
+    variable n_resp, i_resp: nat32
+    variable reloj_lpss: nat32 = 1              ; 800h: no es 0 (133 MHz)
+    variable reinicio_lpss: nat32               ; 804h: en el reinicio
+
+    ; ---- la pantalla táctil ----
+    variable reset_pendiente: bool
+    variable t0: nat32                          ; el tic en que empieza el guion
+    variable último_tic: nat32
+    variable estaba: bool                       ; tocando en el último informe
+    variable hdesc: arreglo [32] de byte
+    variable rdesc: arreglo [200] de byte
+    variable n_rdesc: nat32
+
+    constante HID_DESC = "1E000001C30002000300100000000000050006000828151000010000000000"
+    constante INFORME = "050D0904A10185010922A1020942150025017501950181020932810295068103750809512509950181020501150026FF047510550065000930350046FF048102261F03461F0309318102050DC00922A1020942150025017501950181020932810295068103750809512509950181020501150026FF047510550065000930350046FF048102261F03461F0309318102050DC0050D09542509750895018102850209552502B102C0050D090EA10185030923A102095209531500250A75089502B102C0C0"
+
+    función de_hex(t: puntero a byte, p: puntero a byte): nat32
+        variable i, n, v, c: nat32
+        i := 0
+        n := 0
+        v := 0
+        mientras t[i] <> 0 hacer
+            c := t[i]
+            si c >= '0' y c <= '9' entonces v := v * 16 + c - '0' sino v := v * 16 + c - 'A' + 10 fin
+            si i mod 2 = 1 entonces
+                p[n] := byte(v yb 0xFF)
+                n := n + 1
+                v := 0
+            fin
+            i := i + 1
+        fin
+        devolver n
+    fin
+
+    público función dw_prepara()
+        si preparada entonces devolver fin      ; (TÁCTIL 2) una para todas las I2C
+        preparada := cierto
+        llenar(puntero(nat32(dirección(regs))), 256, 0)
+        rx_ent := 0
+        rx_sal := 0
+        crudo := 0
+        aborto := 0
+        activa := falso
+        reinicio_lpss := 0
+        de_hex(HID_DESC, hdesc)
+        n_rdesc := de_hex(INFORME, rdesc)
+    fin
+
+    ; (TÁCTIL 2) una escritura en una patilla (la que haría i2cacpi.cas, de
+    ; \I2C.TXT): la del reinicio de la pantalla
+    público función sim_patilla(d: nat32, v: nat32)
+        si d <> PATILLA_REINICIO entonces devolver fin
+        si v yb 1 = 0 entonces
+            en_reinicio := cierto
+        sino si en_reinicio entonces
+            en_reinicio := falso
+            soltada := cierto
+            soltada_tic := tics
+            sim_reinicios := sim_reinicios + 1
+        fin
+    fin
+
+    ; (TÁCTIL 2) ¿quién contesta en esa dirección de la I2C de ahora? 0 nadie,
+    ; 1 la pantalla, 2 el KXCJ9
+    función quién_es(dir: nat32): nat32
+        si no sim_acer entonces
+            si dir = DIRECCIÓN_TÁCTIL entonces devolver 1 fin
+            devolver 0
+        fin
+        si bus = 4 y dir = DIRECCIÓN_TÁCTIL y soltada y no en_reinicio y tics - soltada_tic >= 20 entonces devolver 1 fin
+        si bus = 3 y dir = DIRECCIÓN_KXCJ9 entonces devolver 2 fin
+        si bus = 1 y dir = DIRECCIÓN_MEDIDOR entonces devolver 3 fin
+        devolver 0
+    fin
+
+    ; (TÁCTIL 2) lo que contesta el KXCJ9 desde su registro r
+    función kx_contesta(r: nat32)
+        variable i, ms: nat32
+        variable g: arreglo [6] de byte
+        llenar(resp, 16, 0)
+        n_resp := 16
+        llenar(g, 6, 0)
+        ms := 0
+        si guion_empezado entonces ms := (tics - t0) * 10 fin
+        si guion_empezado y ms >= 14000 entonces
+            g[1] := 64                          ; X = +1 g: girada 90 grados
+        sino
+            g[3] := 192                         ; Y = -1 g (-64): derecha
+        fin
+        g[5] := 8
+        si r = 0x0F entonces resp[0] := 0x0A fin       ; WHO_AM_I (KXCJ9)
+        si r = 0x1B entonces resp[0] := byte(kx_ctrl) fin
+        si r >= 0x06 y r <= 0x0B y kx_ctrl yb 0x80 <> 0 entonces
+            para i desde r hasta 0x0B hacer resp[i - r] := g[i - 6] fin
+            sim_kx_lecturas := sim_kx_lecturas + 1
+        fin
+    fin
+
+    ; (TÁCTIL 2) lo que contesta el medidor de la batería a la orden r
+    función medidor(r: nat32)
+        variable v: nat32
+        llenar(resp, 16, 0)
+        n_resp := 16
+        v := 0
+        según nat16(r)
+            caso 0x04: v := 3812
+            caso 0x0C: v := 4197
+            caso 0x0E: v := 6460
+            caso 0x10: v := 0xFED4
+            caso 0x1C: v := 65
+        fin
+        resp[0] := byte(v yb 0xFF)
+        resp[1] := byte(v >> 8)
+    fin
+
+    ; (desde i2chid.cas: se ha pulsado una tecla en el escritorio)
+    público función empieza_guion()
+        si guion_empezado entonces devolver fin
+        guion_empezado := cierto
+        t0 := tics
+    fin
+
+    ; dónde está el dedo a los «ms» del guion: falso si no se toca
+    función dedo(ms: nat32, ref x: nat32, ref yy: nat32): bool
+        si ms >= 500 y ms < 650 entonces
+            x := 64
+            yy := 780
+            devolver cierto
+        fin
+        si ms >= 5000 y ms < 6600 entonces
+            x := 640
+            yy := 400
+            devolver cierto
+        fin
+        si ms >= 11000 y ms < 11400 entonces
+            ; de (99, 246) a (480, 533), en línea recta
+            x := 99 + (480 - 99) * (ms - 11000) div 400
+            yy := 246 + (533 - 246) * (ms - 11000) div 400
+            devolver cierto
+        fin
+        si ms >= 11400 y ms < 11500 entonces
+            x := 480
+            yy := 533
+            devolver cierto
+        fin
+        ; (TÁCTIL 2, «tactilsim=acer») con la pantalla ya girada, el botón Inicio
+        si sim_acer y ms >= 17000 y ms < 17150 entonces
+            x := 1256
+            yy := 745
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    ; la entrada (leer sin escribir antes): el informe que toque, o largo 0
+    función entrada()
+        variable ms, x, yy: nat32
+        variable ahora: bool
+        llenar(resp, 16, 0)
+        n_resp := 16
+        si reset_pendiente entonces
+            reset_pendiente := falso
+            devolver
+        fin
+        si no guion_empezado entonces devolver fin
+        ms := (tics - t0) * 10
+        x := 0
+        yy := 0
+        ahora := dedo(ms, x, yy)
+        si no ahora y no estaba entonces devolver fin
+        si ahora y estaba y tics - último_tic < 2 entonces devolver fin
+        ; el informe 1: largo 16 (con los dos de él), el primer dedo y cuántos
+        resp[0] := 16
+        resp[2] := 1
+        si ahora entonces
+            resp[3] := 3                        ; Tip Switch e In Range
+            resp[15] := 1
+        sino
+            resp[3] := 2                        ; ya no toca (In Range)
+            resp[15] := 1
+        fin
+        resp[4] := 1                            ; Contact Identifier
+        resp[5] := byte(x yb 0xFF)
+        resp[6] := byte(x >> 8)
+        resp[7] := byte(yy yb 0xFF)
+        resp[8] := byte(yy >> 8)
+        estaba := ahora
+        último_tic := tics
+        sim_informes := sim_informes + 1
+    fin
+
+    ; se ha escrito y luego se lee (el registro elegido): lo que contesta
+    función contesta()
+        variable r: nat32
+        llenar(resp, 256, 0)
+        n_resp := 256
+        si n_esc < 2 entonces devolver fin
+        r := nat32(esc[0]) ob (nat32(esc[1]) << 8)
+        ; (TÁCTIL 2) la del Acer, en el 0000h (en los demás, ceros)
+        si sim_acer y r = 0x0000 entonces copiar_memoria(resp, hdesc, 30) fin
+        si no sim_acer y r = 0x0001 entonces copiar_memoria(resp, hdesc, 30) fin
+        si r = 0x0002 entonces copiar_memoria(resp, rdesc, n_rdesc) fin
+    fin
+
+    ; una escritura sola (las órdenes al registro 0005h)
+    función orden()
+        si aparato = 2 entonces
+            si n_esc >= 2 y esc[0] = 0x1B entonces kx_ctrl := esc[1] fin
+            devolver
+        fin
+        si n_esc < 4 o esc[0] <> 5 o esc[1] <> 0 entonces devolver fin
+        si esc[3] yb 0x0F = 1 entonces
+            sim_resets := sim_resets + 1
+            reset_pendiente := cierto
+        sino si esc[3] yb 0x0F = 8 y esc[2] yb 3 = 0 entonces
+            sim_encendida := sim_encendida + 1
+        sino si esc[3] yb 0x0F = 3 y n_esc >= 10 entonces
+            ; SET_REPORT de la característica 3: 05 00 33 03 06 00 LL LL 03 modo identificador
+            si esc[2] = 0x33 y esc[8] = 3 entonces sim_modo := esc[9] fin
+        fin
+    fin
+
+    función acaba()
+        si activa y no abortada y no leyendo entonces orden() fin
+        activa := falso
+        crudo := crudo ob 0x200                 ; STOP_DET
+    fin
+
+    función orden_dw(v: nat32)
+        si no activa entonces
+            activa := cierto
+            abortada := falso
+            leyendo := falso
+            n_esc := 0
+            i_resp := 0
+            aparato := quién_es(regs[0x04 div 4] yb 0x3FF)
+            si aparato = 0 entonces
+                abortada := cierto
+                aborto := 0x01                  ; ABRT_7B_ADDR_NOACK
+                crudo := crudo ob 0x40          ; TX_ABRT
+            fin
+        fin
+        si abortada entonces
+            si v yb 0x200 <> 0 entonces activa := falso fin
+            devolver
+        fin
+        si v yb 0x100 <> 0 entonces
+            si no leyendo entonces
+                leyendo := cierto
+                i_resp := 0
+                si aparato = 3 entonces
+                    medidor(esc[0])
+                sino si aparato = 2 entonces
+                    si n_esc > 0 entonces kx_contesta(esc[0]) sino kx_contesta(0) fin
+                sino si n_esc = 0 entonces
+                    entrada()
+                sino
+                    contesta()
+                fin
+            fin
+            si i_resp < n_resp entonces rx[rx_ent yb 0xFF] := resp[i_resp] sino rx[rx_ent yb 0xFF] := 0 fin
+            i_resp := i_resp + 1
+            rx_ent := rx_ent + 1
+        sino
+            si n_esc < 64 entonces esc[n_esc] := byte(v yb 0xFF) fin
+            n_esc := n_esc + 1
+        fin
+        si v yb 0x200 <> 0 entonces acaba() fin
+    fin
+
+    público función dw_lee(uid: nat32, r: nat32): nat32
+        variable v: nat32
+        bus := uid
+        según r
+            caso 0x10:
+                si rx_sal = rx_ent entonces devolver 0 fin
+                v := rx[rx_sal yb 0xFF]
+                rx_sal := rx_sal + 1
+                devolver v
+            caso 0x34: devolver crudo
+            caso 0x40:
+                crudo := 0
+                devolver 0
+            caso 0x54:
+                crudo := crudo yb nob 0x40
+                devolver 0
+            caso 0x60:
+                crudo := crudo yb nob 0x200
+                devolver 0
+            caso 0x70: devolver 0x06              ; TFNF y TFE
+            caso 0x78: devolver rx_ent - rx_sal
+            caso 0x80: devolver aborto
+            caso 0x9C: devolver regs[0x6C div 4] yb 1
+            caso 0xF4: devolver 0x003F3F00        ; colas de 64
+            caso 0xF8: devolver 0x3131312A        ; 1.11*
+            caso 0xFC: devolver 0x44570140
+            caso 0x800: devolver reloj_lpss
+            caso 0x804: devolver reinicio_lpss
+        fin
+        si r < 0x100 entonces devolver regs[r div 4] fin
+        devolver 0
+    fin
+
+    público función dw_pon(uid: nat32, r: nat32, v: nat32)
+        bus := uid
+        si r = 0x804 entonces
+            reinicio_lpss := v
+            sim_lpss := v
+            devolver
+        fin
+        si r >= 0x100 entonces devolver fin
+        regs[r div 4] := v
+        si r = 0x10 y regs[0x6C div 4] yb 1 <> 0 entonces orden_dw(v) fin
+        si r = 0x6C y v yb 1 = 0 entonces
+            ; apagarla: lo que quede, fuera
+            activa := falso
+            rx_ent := 0
+            rx_sal := 0
+        fin
+    fin
+
+fin Tactilsim.

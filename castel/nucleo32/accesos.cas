@@ -12,6 +12,7 @@
 ;      icono=\HISPA\MENU\AGENDA.ICP
 ;      escritorio=si
 ;      tipo=Oficina
+;      unica=si
 ;
 ;  «nombre» y «programa» hacen falta; lo demás no. (MENÚ) «tipo» es la
 ;  carpeta de «Todos los programas» (Sistema, Oficina, Internet y red,
@@ -23,13 +24,16 @@
 ;  magia «HPIC», el ancho y el alto (32 y 32, en dos palabras de 32 bits, la
 ;  baja primero) y 32 x 32 puntos 0xAARRGGBB (A = 0: transparente; lo hace
 ;  tools/hpicono.py). Sin icono, uno de programa genérico. Como mucho
-;  MAX_ACCESOS; se leen cada vez que se abre el menú Inicio (así, lo que se
-;  instala con el escritorio en marcha sale la vez siguiente).
+;  MAX_ACCESOS; (VENTANA-ÚNICA) con «unica=si», el programa (con esos
+;  argumentos) es de una sola ventana: abrirlo otra vez trae delante la que
+;  ya está (unica.cas; los del sistema ya lo son sin decirlo). Se leen
+;  cada vez que se abre el menú Inicio (así, lo que se instala con el
+;  escritorio en marcha sale la vez siguiente).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Accesos
 
-    importar Fat, Unidades, Monton, Usuario, Textos32
+    importar Fat, Unidades, Monton, Usuario, Textos32, Unica
 
     público constante MAX_ACCESOS = 32          ; (MENÚ) eran 6: ahora van en «Todos los programas»
     público constante LADO_ICONO = 32
@@ -142,6 +146,8 @@ módulo Accesos
         accesos[k].en_escritorio := valor_de("escritorio", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S')
         accesos[k].icono := nulo
         si valor_de("icono", valor_, 80) entonces accesos[k].icono := lee_icono(valor_) fin
+        ; (VENTANA-ÚNICA) «unica=si»: de una sola ventana
+        si valor_de("unica", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S') entonces apunta_acceso(dirección(accesos[k].programa[0]), dirección(accesos[k].argumentos[0])) fin
         n_accesos := n_accesos + 1
     fin
 
@@ -178,6 +184,7 @@ módulo Accesos
             accesos[i].icono := nulo
         fin
         n_accesos := 0
+        olvida_accesos()                        ; (VENTANA-ÚNICA) las reglas de los .MNU, otra vez
         si del_sistema = 0xFFFFFFFF o unidad_en_memoria() entonces devolver 0 fin
         lee_carpeta("\\HISPA\\MENU")
         lee_carpeta("\\MENU")

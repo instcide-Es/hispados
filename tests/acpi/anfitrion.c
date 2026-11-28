@@ -17,6 +17,13 @@
  * -m DIR VALOR pone ese octeto en la memoria física (las variables de la BIOS:
  * la GNVS). Con -i2chid, al acabar, los dispositivos HID sobre I2C (acpi/pentium/i2chid.c,
  * lo que ACPI.BIN le manda al núcleo de Hispa-Pentium): una línea «I2CHID n: ...».
+ * (TÁCTIL) Con -i2chid, también lo que ACPI.BIN escribiría en \I2C.TXT
+ * (acpi/pentium/lpss.c: las I2C de modo ACPI de Bay Trail), entre «I2CTXT{» y
+ * «}I2CTXT»; con -gsb, las regiones GenericSerialBus (la batería del Acer One
+ * 10) se atienden desde el principio, con un medidor de mentira en la I2C1,
+ * dirección 36h: su registro 0Dh (el % que queda) da 75 (sim_i2c).
+ * (HPRADIO) Con -hpradio, al acabar, lo de ACPI.BIN con el Wi-Fi de los HP
+ * (acpi/pentium/hpradio.c: la WMI de HP, consulta 1Bh); -hpradiover, solo leer.
  * Escribe el registro (lo que en el equipo es BATERIA.LOG) y, por cada
  * lectura, una línea «APM n: ...» con lo que contestaría INT 15h AX=530Ah.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -27,8 +34,45 @@
 #include "../../acpi/pentium/pentium.h"
 
 int tarea_quieta(void);
+void hp_radio(int solo_ver);	/* (HPRADIO) acpi/pentium/hpradio.c */
 
 int sim_charla;
+
+/* (TÁCTIL) el medidor de la batería de mentira (lpss.c lo llama en vez de la DesignWare) */
+static int sim_i2c_n;
+int sim_i2c(u32 uid, u32 esclavo, const u8 *w, int nw, u8 *r, int nr)
+{
+	/* (TÁCTIL 2) el del Acer de verdad (tests/acpi/acer-real.asl): un TI
+	 * bq27xxx en 55h de la I2C1, órdenes de dos octetos: 04h el voltaje (mV),
+	 * 0Ch lo que queda y 0Eh la carga llena (mAh), 10h la corriente (mA, con
+	 * signo), 1Ch el %, 3Ch la de diseño; y el cargador, en 6Bh */
+	static const u16 bq[][2] = { { 0x04, 3812 }, { 0x06, 2981 }, { 0x0C, 4197 }, { 0x0E, 6460 }, { 0x10, 0xFED4 },
+				    { 0x1C, 65 }, { 0x3C, 6800 } };
+	unsigned i;
+
+	sim_i2c_n++;
+	if (uid == 1 && esclavo == 0x55 && nw >= 1 && nr == 2) {
+		for (i = 0; i < sizeof bq / sizeof bq[0]; i++)
+			if (bq[i][0] == w[0]) {
+				r[0] = (u8)bq[i][1];
+				r[1] = (u8)(bq[i][1] >> 8);
+				return 0;
+			}
+		return -4;
+	}
+	if (uid == 1 && esclavo == 0x6B && nw >= 1 && nr == 1) {
+		r[0] = 0x24;	/* REG08 del bq24296: con cable, cargando */
+		return 0;
+	}
+	if (uid != 1 || esclavo != 0x36)
+		return -1;
+	if (nw >= 1 && w[0] == 0x0D && nr == 2) {
+		r[0] = 75;
+		r[1] = 0;
+		return 0;
+	}
+	return -4;
+}
 
 static long llamada(long n, long a, long b, long c)
 {
@@ -171,7 +215,7 @@ static u32 pet[4];
 
 void entrada_c(long *pila)
 {
-	int argc = pila[0], i, lecturas = 3, ntab = 0, con_i2chid = 0, npoke = 0;
+	int argc = pila[0], i, lecturas = 3, ntab = 0, con_i2chid = 0, npoke = 0, con_hp = -1, con_gsb = 0;
 	u32 poke_d[32], poke_v[32];
 	char **argv = (char **)(pila + 1);
 	u8 *xsdt, *rsdp, *fadt = 0;
@@ -191,6 +235,12 @@ void entrada_c(long *pila)
 			i += 2;
 		} else if (!strcmp(argv[i], "-i2chid"))
 			con_i2chid = 1;
+		else if (!strcmp(argv[i], "-gsb"))
+			con_gsb = 1;
+		else if (!strcmp(argv[i], "-hpradio"))
+			con_hp = 0;		/* (HPRADIO) */
+		else if (!strcmp(argv[i], "-hpradiover"))
+			con_hp = 1;
 		else if (!strcmp(argv[i], "-n") && i + 1 < argc)
 			lecturas = strtoul(argv[++i], 0, 10);
 		else if (!strcmp(argv[i], "-o") && i + 1 < argc)
@@ -278,6 +328,7 @@ void entrada_c(long *pila)
 	escenario(1);
 	if (nucleo_llamada(LL_INICIA, (u32)&in))
 		sim_muere("LL_INICIA falla");
+
 	for (;;) {
 		int r = nucleo_llamada(LL_PASO, 0);
 
@@ -292,6 +343,16 @@ void entrada_c(long *pila)
 		}
 		if (ap.lecturas != hechas) {
 			hechas = ap.lecturas;
+			/* (TÁCTIL) tras la primera lectura (con el espacio de nombres ya cargado) */
+			if (con_gsb == 1) {
+				int k;
+
+				for (k = 0; k < 2000 && !tarea_quieta(); k++)
+					if (nucleo_llamada(LL_PASO, 0) < 0)
+						break;
+				lpss_gsb();
+				con_gsb = 2;
+			}
 			di("APM %u: fase=%u ca=%02X estado=%02X banderas=%02X pct=%u min=%u nbat=%u\n", hechas,
 			   ap.fase, ap.ca, ap.estado, ap.banderas, ap.pct,
 			   ap.minutos == 0xFFFF ? 0 : ap.minutos & 0x7FFF, ap.nbat);
@@ -323,6 +384,30 @@ void entrada_c(long *pila)
 			   "registro=%X gpio=%d/%X ss=%u/%u/%u fm=%u/%u/%u origen=%u\n", k + 1, f[k].ruta, f[k].hid, f[k].cid, f[k].sta,
 			   f[k].esclavo, f[k].velocidad, f[k].diez, f[k].fuente, f[k].adr, f[k].pci, f[k].registro,
 			   (int)f[k].gpio_pin, f[k].gpio_modo, f[k].ss[0], f[k].ss[1], f[k].ss[2], f[k].fm[0], f[k].fm[1], f[k].fm[2], f[k].origen);
+		for (k = 0; k < n; k++)
+			if (f[k].base)
+				di("I2CHID %d LPSS: base=%08X base1=%08X irq=%u uid=%u khz=%u sem=%u gpio_reg=%08X\n", k + 1, f[k].base, f[k].base1,
+				   f[k].irq, f[k].uid, f[k].khz, f[k].sem, f[k].gpio_reg);
+		{
+			static char t[6144];
+			int m = lpss_texto(t, sizeof t, f, n);
+
+			vuelca_registro();
+			di("GSB: %d transferencias al medidor\n", sim_i2c_n);
+			di("I2CTXT{\n");
+			escribe(t, m);
+			di("}I2CTXT\n");
+		}
+	}
+	if (con_hp >= 0) {
+		/* (HPRADIO) lo de ACPI.BIN con el Wi-Fi de los HP, contra su AML */
+		int k;
+
+		for (k = 0; k < 2000 && !tarea_quieta(); k++)
+			if (nucleo_llamada(LL_PASO, 0) < 0)
+				break;
+		hp_radio(con_hp);
+		vuelca_registro();
 	}
 	pet[0] = (u32)&es;
 	pet[1] = sizeof es;

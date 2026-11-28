@@ -38,10 +38,13 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, I2c, I2chid, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
+    variable args_instalar: arreglo [200] de byte         ; (0.8.12b) lo que se le pasa a INSTALAR.BIN
+    variable p_args: puntero a byte
+    variable k_args: nat32
     variable largo: nat32
     variable palabra1: arreglo [40] de byte
 
@@ -170,6 +173,17 @@ módulo Semilla
         si código yb 4 = 0 y atender_demanda(dir) entonces devolver fin
         ; un programa cuya pila baja a una página que aún no tiene: se le pone
         si código yb 5 = 4 y atender_pila(actual.cr3, dir, esp_u) entonces devolver fin
+        ; (AUDITORÍA P0) el núcleo toca una página del programa que otro hilo
+        ; suyo ha quitado mientras tanto: en vez de pararse todo, se le pone
+        ; una a cero, el núcleo acaba la llamada y el programa se acaba en
+        ; cuanto vuelva al anillo 3 (como con Ctrl+C)
+        si código yb 5 = 0 y actual <> nulo entonces
+            si atender_quitada(actual.cr3, dir) entonces
+                imprimir1("\n*** la tarea %u ha quitado una página que el núcleo estaba usando: se acaba\n", actual.id)
+                actual.matar := cierto
+                devolver
+            fin
+        fin
         ; (JUEGOS, SEH) un programa de Windows: a su despachador
         ensamblador
             mov {esp_u}, ebp
@@ -727,6 +741,8 @@ módulo Semilla
         ; ratones y las memorias (con «sinusb», se queda como lo dejó la BIOS)
         si buscar(línea_del_cargador(), "sinusb") = nulo entonces
             Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
+            Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
+            Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
@@ -795,6 +811,10 @@ módulo Semilla
         ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
         ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
         si buscar(línea_del_cargador(), "sindisco") = nulo entonces Sdacpi.recuerda() fin
+        ; (TÁCTIL) las I2C de modo ACPI (la pantalla táctil de las tabletas Bay
+        ; Trail) que aprendió ACPI.BIN en otro arranque (\I2C.TXT), o «i2c=»
+        I2cacpi.recuerda()
+        I2cacpi.pon_en_lo_instalado()    ; (TÁCTIL) la memoria de prueba del Acer: \PONTACTIL.TXT
         si unidad_en_memoria() entonces
             imprimir1("sin disco: los %u archivos que ha traído el cargador hacen de unidad M: (en memoria, de solo lectura).\n", módulos())
         fin
@@ -1288,6 +1308,7 @@ módulo Semilla
         ; (por el icono de la bandeja); si no, cuando un programa la pida
         ; (SONIDO) con «sinsonido», el servicio de sonido no se pone nunca
         si buscar(línea_del_cargador(), "sinsonido") <> nulo entonces sin_sonido := cierto fin
+        si buscar(línea_del_cargador(), "pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
         si buscar(línea_del_cargador(), "sinred") <> nulo entonces
             apagada := cierto
         sino si buscar(línea_del_cargador(), "conred") <> nulo entonces
@@ -1300,8 +1321,28 @@ módulo Semilla
         si no apagada y buscar(línea_del_cargador(), "instalar") = nulo entonces Usbmovil.lanzador := nat32(dirección(lanza_red_movil)) fin
         si buscar(línea_del_cargador(), "instalar") <> nulo entonces
             ; el programa que instala el sistema en el disco duro (la
-            ; pantalla es suya: esta consola espera a que acabe)
-            lanza("INSTALAR.BIN", nulo)
+            ; pantalla es suya: esta consola espera a que acabe). (0.8.12b, el
+            ; Acer One 10) Se le dice «sinacpi» si la línea del cargador lo
+            ; lleva (lo instalado arranca sin ACPI) y «sin8042» si el equipo no
+            ; tiene 8042 (su puerto 64h lee FFh: la entrada de emergencia de lo
+            ; instalado no puede dejar el USB, que es su teclado)
+            args_instalar[0] := 0
+            si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
+            si buscar(línea_del_cargador(), "registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
+            si buscar(línea_del_cargador(), "sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
+            ; y «sdhci=...» (las controladoras SD/eMMC de «modo ACPI» dadas a mano:
+            ; sin \SDHCI.TXT, lo instalado las lleva en su línea)
+            p_args := buscar(línea_del_cargador(), "sdhci=")
+            si p_args <> nulo entonces
+                k_args := longitud(args_instalar)
+                mientras k_args < 120 y p_args[0] > ' ' hacer
+                    args_instalar[k_args] := p_args[0]
+                    k_args := k_args + 1
+                    p_args := p_args + 1
+                fin
+                args_instalar[k_args] := 0
+            fin
+            si args_instalar[0] = 0 entonces lanza("INSTALAR.BIN", nulo) sino lanza("INSTALAR.BIN", dirección(args_instalar[0])) fin
         sino si buscar(línea_del_cargador(), "escritorio") <> nulo entonces
             apunta0("arranque: paso: el escritorio\n")      ; (TERMO)
             arranca()

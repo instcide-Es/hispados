@@ -27,6 +27,13 @@ archivo entero; luego, bien):
   /muere/...       (0.8.10) manda la mitad y cierra; al siguiente pedido (el
                    resto), 503; luego, bien: DESCARGAR no acaba, deja lo
                    bajado en NOMBRE.PAR y la vez siguiente sigue desde ahí
+  /varias/...      (PAQ-SIGUE) cada vez que se pide (también el resto), manda
+                   400 K y corta (cierra o, una de cada dos, un RST): hacen
+                   falta varias vueltas para acabar
+  /muere2/...      (PAQ-SIGUE) como /muere/, pero solo los que acaban en
+                   «2.HPQ» (GRANDE2.HPQ); lo demás, bien
+  /estropea/...    (PAQ-SIGUE) la primera vez que se pide entero, con un
+                   octeto cambiado (mide lo mismo; su SHA-256, no); luego, bien
 
 Los cortes, solo en lo que pasa de 100 K (no en el catálogo). Cada pedido
 se apunta en CARPETA/pedidos: «camino rango» (el Range, o -), y en
@@ -51,7 +58,7 @@ RAIZ = sys.argv[2] if len(sys.argv) > 2 else None
 rnd = random.Random(20261122)
 GRANDE = bytes(rnd.getrandbits(8) for _ in range(3000000))
 open(os.path.join(CARPETA, 'grande.bin'), 'wb').write(GRANDE)
-MODOS = ('calla', 'cierra', 'rst', 'norango', 'lento', 'muylento', 'muere')
+MODOS = ('calla', 'cierra', 'rst', 'norango', 'lento', 'muylento', 'muere', 'varias', 'muere2', 'estropea')
 muertes = {}
 vistos = {}
 cerrojo = threading.Lock()
@@ -95,7 +102,10 @@ class Atiende(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(m)
             return
-        if modo == 'muere':
+        if modo == 'muere2':
+            modo = 'muere' if c.endswith('2.HPQ') else None
+        if modo == 'muere' and len(d) > 100000:
+            # (PAQ-SIGUE: el 503, solo en los grandes: el catálogo, siempre bien)
             with cerrojo:
                 k = muertes.get(c, 0)
                 muertes[c] = k + 1
@@ -137,7 +147,24 @@ class Atiende(http.server.BaseHTTPRequestHandler):
             primera = clave not in vistos
             vistos[clave] = vistos.get(clave, 0) + 1
         mandado = 0
+        if modo == 'estropea' and primera and desde == 0 and len(cuerpo) > 100000:
+            k = len(cuerpo) // 3
+            cuerpo = cuerpo[:k] + bytes([cuerpo[k] ^ 0x55]) + cuerpo[k + 1:]
+            apunta('servidos', 'estropea %s el octeto %d cambiado' % (c, k))
         try:
+            if modo == 'varias' and len(cuerpo) > 500000:
+                with cerrojo:
+                    n = vistos[clave]
+                for i in range(0, 400000, 16384):
+                    self.wfile.write(cuerpo[i:min(i + 16384, 400000)])
+                    mandado = min(i + 16384, 400000)
+                self.wfile.flush()
+                apunta('servidos', 'varias %s %d desde %d corte' % (c, mandado, desde))
+                if n % 2 == 0:
+                    self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                    self.connection.close()
+                self.close_connection = True
+                return
             if modo in ('calla', 'cierra', 'rst', 'norango', 'muere') and primera and desde == 0 and len(cuerpo) > 100000:
                 mitad = len(cuerpo) // 2
                 for i in range(0, mitad, 16384):

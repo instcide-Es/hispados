@@ -168,6 +168,7 @@ módulo Cuentas
     ; ¿puede la tarea t hacer lo del administrador (instalar, la hora)?
     público función persona_admin(t: puntero a Tarea): bool
         si t = nulo o no t.usuario entonces devolver cierto fin
+        si t.visita <> 0 entonces devolver falso fin     ; (REMOTA-SEGURA) la visita de la consola remota, nunca
         devolver es_admin_uid(t.uid)
     fin
 

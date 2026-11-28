@@ -208,7 +208,13 @@ cp $V/usb.img $V/u3.img
 local HUBS="-device ich9-usb-ehci1,id=e -device ich9-usb-uhci1,masterbus=e.0,firstport=0,multifunction=on -device ich9-usb-uhci2,masterbus=e.0,firstport=2 -device ich9-usb-uhci3,masterbus=e.0,firstport=4 -device usb-hub,bus=e.0,port=1 -device usb-kbd,bus=e.0,port=1.1 -device qemu-xhci,id=x -device usb-hub,bus=x.0,port=1 -device usb-mouse,bus=x.0,port=1.1"
 maquina_uefi qemu-system-i386 bios "-machine pc -m 512 -drive file=$V/u3.img,format=raw,if=ide,index=0 $HUBS" ":espera 60 ^escritorio: en marcha" ":pausa 2" ":captura uefi4"
 mira "y la misma memoria por la BIOS (SeaBIOS): el GRUB de siempre, el escritorio a 800 x 600" "^escritorio: en marcha, 800 x 600"
-mira "y su registro dice que ha arrancado por la BIOS/CSM, con la VBE de GRUB, y lo del 8042" "^arranque: por la BIOS/CSM (VBE 800 x 600); la línea del cargador: " "^ps2: controlador 8042 sí; .*el ratón contesta FA"
+mira "y su registro dice que ha arrancado por la BIOS/CSM, con la VBE de GRUB" "^arranque: por la BIOS/CSM (VBE 800 x 600); la línea del cargador: "
+# (0.8.14) lo del 8042, en el puerto serie o en X:\ARRANQUE.TXT de la memoria:
+# por la serie, la línea del núcleo y la de RED.BIN se mezclan a veces (la
+# misma línea, partida por otra que se escribe a la vez)
+if grep -aq '^ps2: controlador 8042 sí; .*el ratón contesta FA' $S || mtype -i $V/u3.img@@1M ::ARRANQUE.TXT 2> /dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 2> /dev/null | grep -aq '^ps2: controlador 8042 sí; .*el ratón contesta FA'; then
+  ok "y lo del 8042 (ps2: ..., el ratón contesta FA), en el registro"
+else ko "lo del 8042: ni en la serie ni en ARRANQUE.TXT: $(grep -a 'ps2:' $S | head -n 2 | tr '\n' ' ')"; fi
 mira "y por la BIOS, el teclado y el ratón de velocidad plena detrás de concentradores (EHCI/UHCI y xHCI)" "^usb: 1 teclado, 1 ratón, 0 memorias"
 grep -q "no se deja enumerar" $S && ko "por la BIOS, algo USB no se deja enumerar: $(grep 'no se deja enumerar' $S | head -1)"
 if ! grep -q "^uefi:" $S; then ok "por la BIOS, nada de UEFI (multiboot de siempre: la consola es la de texto)"; else ko "por la BIOS dice cosas de UEFI: $(grep '^uefi:' $S | head -1)"; fi

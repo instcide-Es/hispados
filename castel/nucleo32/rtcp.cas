@@ -273,11 +273,17 @@ módulo Rtcp
         c.ip := ip
         c.de_escucha := 0
         c.aceptada := cierto
-        puerto_libre := puerto_libre + 1
-        si puerto_libre < 49152 o puerto_libre > 65000 entonces puerto_libre := 49152 + ((ahora() * 7) yb 4095) fin
+        ; (AUDITORÍA P4) el puerto de salida, al azar entre 49152 y 65535 (antes,
+        ; seguidos: el siguiente se adivinaba), sin repetir el de otra conexión
+        mientras cierto hacer
+            puerto_libre := 49152 + (al_azar() mod 16384)
+            i := 0
+            mientras i < MAX_CONEX y (i = k o no conex[i].usada o conex[i].puerto_l <> puerto_libre) hacer i := i + 1 fin
+            si i = MAX_CONEX entonces romper fin
+        fin
         c.puerto_l := puerto_libre
         c.puerto_r := puerto
-        c.iss := ahora() * 64000 + puerto_libre * 1000003
+        c.iss := al_azar()                     ; (AUDITORÍA P4) antes, del reloj: se adivinaba
         c.snd_una := c.iss
         c.snd_nxt := c.iss + 1
         c.snd_wnd := 1
@@ -329,6 +335,16 @@ módulo Rtcp
         apunta4("tcp: escuchando en el puerto %u", puerto, 0, 0, 0)
         escucha_nueva(puerto, dueño)                ; (CORTAFUEGOS) ¿hay regla para él?
         devolver PRIMERA_ESCUCHA + k
+    fin
+
+    ; (REMOTA-SEGURA) la tarea que escucha en ese puerto (0: nadie), para el
+    ; cortafuegos: la excepción de la consola remota va por quién escucha
+    función dueño_escucha(puerto: nat32): nat32
+        variable i: nat32
+        para i desde 0 hasta MAX_ESCUCHAS - 1 hacer
+            si escuchas[i].usada y escuchas[i].puerto = puerto entonces devolver escuchas[i].dueño fin
+        fin
+        devolver 0
     fin
 
     función escucha_de(s: nat32, dueño: nat32): puntero a Escucha
@@ -423,7 +439,7 @@ módulo Rtcp
         c.ip := ip
         c.puerto_l := pl
         c.puerto_r := lee16(p)
-        c.iss := ahora() * 64000 + c.puerto_r * 1000003 + lee32(p + 4) * 2654435761
+        c.iss := al_azar()                     ; (AUDITORÍA P4) antes, del reloj: se adivinaba
         c.snd_una := c.iss
         c.snd_nxt := c.iss + 1
         c.snd_wnd := lee16(p + 14)
@@ -657,7 +673,7 @@ módulo Rtcp
         fin
         si c = nulo y señal yb (F_SYN ob F_ACK ob F_RST) = F_SYN entonces
             ; (CORTAFUEGOS) una conexión que no se ha pedido: ¿la deja entrar?
-            si no deja_tcp(ip, pl, no ent_túnel y (ip yb máscara) = (mi_ip yb máscara), ent_túnel) entonces devolver fin
+            si no deja_tcp(ip, pl, no ent_túnel y (ip yb máscara) = (mi_ip yb máscara), ent_túnel, dueño_escucha(pl)) entonces devolver fin
             si llega_syn(ip, p, n) entonces devolver fin     ; (SSH) a un puerto en escucha
         fin
         ; (CORTAFUEGOS) a lo que no es de ninguna conexión, nada (ni que no hay nadie)

@@ -329,6 +329,18 @@ módulo Rbase
         devolver tics()
     fin
 
+    ; (AUDITORÍA P4) 32 bits del pozo del azar del núcleo (la 2xx,
+    ; azar_del_sistema): para lo que alguien de fuera no tiene que poder
+    ; adivinar (el id y el puerto del DNS, el número inicial de TCP, el
+    ; puerto de salida). Sin el pozo (un núcleo de antes), el reloj fino.
+    público función al_azar(): nat32
+        variable b: arreglo [4] de byte
+        variable v: nat32
+        si azar_del_sistema(dirección(b[0]), 4) <> 4 entonces devolver ahora_us() * 2654435761 fin
+        v := nat32(b[0]) ob (nat32(b[1]) << 8) ob (nat32(b[2]) << 16) ob (nat32(b[3]) << 24)
+        devolver v
+    fin
+
     ; en microsegundos (los tics y, dentro del tic, lo que lleva contado el
     ; reloj 8253, que baja de 11931 a 0 en cada uno)
     público función ahora_us(): nat32

@@ -239,6 +239,10 @@
 #      (pruebas_movil.sh): RNDIS y CDC-NCM (usbmovil.cas y rmovil.cas) en QEMU,
 #      con el móvil de mentira (tests/movil_ncm.py): DHCP, PING, la prioridad
 #      cable > móvil > Wi-Fi, enchufar y desenchufar.
+#  59. (RTL8153, SOLO=redusb) La red por USB de cable, CDC-ECM (pruebas_redusb.sh):
+#      el RTL8153 de mentira por usb-redir (tests/tools/usbrtl8153.py; la
+#      configuración 2, el enlace por sus avisos, DHCP, PING, DESCARGAR) y el
+#      usb-net de QEMU por ECM («usbecm»).
 #  56. (BLUETOOTH, SOLO=bt) El Bluetooth (pruebas_bt.sh): la pila de BT.BIN contra
 #      el modelo (build/bt_prueba) y en QEMU con el adaptador de mentira por
 #      usb-redir (emparejar, teclear, reconectar, la ventana, el Intel 0AAA).
@@ -308,6 +312,11 @@
 #      con descriptores de touchpads de verdad (HIDPRUEB con corre32); lo de ACPI.BIN con
 #      acpi_sim (la SSDT de prueba y las tablas del ASUS GL553VD); en QEMU, sin controladora
 #      I2C, con la SSDT de prueba (la llamada 159) y con «sini2c».
+#  61. (TÁCTIL, SOLO=tactil) La pantalla táctil del Acer One 10 (pruebas_tactil.sh): las I2C
+#      de LPSS en modo ACPI (80860F41) y \I2C.TXT con acpi_sim y en QEMU (una SSDT como la del
+#      Acer); sin ACPI, con «tactilsim» (la DesignWare de mentira, registro a registro, con
+#      una pantalla FocalTech en 38h): tocar, mantener y arrastrar en el escritorio; «i2c=»;
+#      la batería por GenericSerialBus (acpi_sim) y el Administrador de dispositivos.
 #  32. (MIRADOR, SOLO=mirador) El Mirador (MIRADOR.BIN): PNG, BMP, JPG, GIF
 #  41. (PLUMA32, SOLO=pluma) Pluma 2 (PLUMA.BIN, el procesador de textos de 32 bits en C
 #      portable: nucleo32/oficina; pruebas_pluma.sh): formatos, PDF, RTF, corrector, la
@@ -404,11 +413,22 @@
 # Hispa-8086 se monta solo (make en h8086) si no está hecho.
 #  58. (REMOTA, SOLO=remota) La consola remota «Dejar entrar a Claude» (SSHD
 #      /REMOTA, nucleo32/ssh/remota.c; pruebas_remota.sh) con el cliente
-#      tools/remota_pentium.py, por QEMU: sin la ventana, el puerto cerrado;
+#      tools/remota_pentium.py, por QEMU, con usuarios: (REMOTA-SEGURA) otro
+#      programa en el 2323, tirado por el cortafuegos; la contraseña de un
+#      administrador, siempre; la huella (grande, leída de la captura) antes
+#      del código; la visita sin la llave, AUTORIZA.TXT, HISPA.INI, ADMIN ni
+#      SSHD /ENCENDER, y solo en \REMOTA; sin la ventana, el puerto cerrado;
 #      el código (leído de la captura) malo no entra y el bueno sí; dentro,
 #      una orden, leer un registro, llevar y traer un archivo y «registros»;
-#      uno por conexión; caduca a los 60 s; «Echar»; tres malos, otro código y
-#      la pausa; Esc la cierra; y REMOTA.LOG (sin ningún código en él).
+#      uno por conexión; caduca a los 60 s; «Echar» (y acaba lo de la
+#      visita); dos malos, caducado y uno malo: la pausa, también del origen;
+#      Esc la cierra sin dejar puertas; y REMOTA.LOG (sin ningún código).
+#  60. (VENTANA-ÚNICA, SOLO=unica) Los programas de una sola ventana (pruebas_unica.sh,
+#      nucleo32/unica.cas): el Wi-Fi, el Escudo, «Programas y actualizaciones» y el
+#      Administrador de dispositivos, abiertos varias veces desde la bandeja, el
+#      menú Inicio y el dock: una sola ventana, delante (y la minimizada, otra vez a
+#      la vista); 30 Blocs de notas: 16 y el aviso del tope; y dos PAQUETES a la
+#      vez: el segundo espera al primero (el cerrojo con nombre, la llamada 239).
 #  43. (AGENDA, SOLO=agenda) La Agenda (AGENDA.BIN; pruebas_agenda.sh): las
 #      repeticiones frente a python-dateutil, el cambio de hora, un .ICS de
 #      Google de ida y vuelta, los cumpleaños de una vCard, los festivos (la
@@ -457,6 +477,7 @@
 #   SOLO=oficina ./pruebas.sh     la primera y la 40 (OFICINA2: la oficina 1.1 en HVPRUN; pruebas_oficina.sh)
 #   SOLO=correo ./pruebas.sh      la primera y la 42 (CORREO: el cliente de correo; pruebas_correo.sh)
 #   SOLO=termo ./pruebas.sh       la primera y la 46 (TERMO: el Termómetro y su memoria USB; pruebas_termo.sh)
+#   SOLO=unica ./pruebas.sh       la primera y la 60 (VENTANA-ÚNICA: una sola ventana, el tope y PAQUETES de uno en uno; pruebas_unica.sh)
 #   SOLO=agenda ./pruebas.sh      la primera y la 43 (AGENDA: la Agenda; pruebas_agenda.sh)
 #   SOLO=cuentas ./pruebas.sh     la primera y la 44 (CUENTAS32: Cuentas 2; pruebas_cuentas.sh)
 #   SOLO=pintura ./pruebas.sh     la primera y la 45 (PINTURA32: Pintura 2; pruebas_pintura.sh)
@@ -465,10 +486,12 @@
 #   SOLO=touchpad ./pruebas.sh    la primera y la 50 (TOUCHPAD: el touchpad; pruebas_touchpad.sh)
 #   SOLO=sdhci ./pruebas.sh       la primera y la 53 (SDHCI: las tarjetas SD y el eMMC; pruebas_sdhci.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
+#   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
 #   SOLO=rtl ./pruebas.sh         la primera y la 57 (RTL8723BS: el Wi-Fi por SDIO de las tabletas; pruebas_rtl.sh; RTL_FW=rtl8723bs_nic.bin)
 #   SOLO=punteros ./pruebas.sh    la primera y la 51 (PUNTEROS: los punteros del ratón; pruebas_punteros.sh)
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
+#   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=16 ./pruebas.sh          de la primera a la séptima (sin arrancar el núcleo de Hispa-Pentium)
 #   SOLO=castel32 ./pruebas.sh    la primera y la decimoquinta (CASTEL32: corre32, Hispa-Pentium y HW32)
 #   SOLO=castel64 ./pruebas.sh    la primera y la 23 (CASTEL64: Castel para x86-64, en Linux, y Hispa-64; pruebas64.sh)
@@ -522,6 +545,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_usuarios.sh        # (USUARIOS) la parte 38, como parte_usuarios
 . $AQUI/pruebas_remota.sh          # (REMOTA) la parte 58, como parte_remota
 . $AQUI/pruebas_panel.sh           # (PANEL) la parte 34, como parte_panel
+. $AQUI/pruebas_unica.sh           # (VENTANA-ÚNICA) la parte 60, como parte_unica
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
@@ -541,8 +565,10 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
+. $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_movil.sh           # (MÓVIL) la parte 55, como parte_movil
 . $AQUI/pruebas_bt.sh              # (BLUETOOTH) la parte 56, como parte_bt
+. $AQUI/pruebas_redusb.sh          # (RTL8153) la parte 59, como parte_redusb
 . $AQUI/pruebas64.sh               # [CASTEL64] la parte 23 (CASTEL64), como la función parte23
 
 # ---------------------------------------------------------------- 1. errores
@@ -565,7 +591,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -1531,10 +1557,26 @@ fi
 echo "== Hispa-Pentium: sin disco, los módulos del cargador hacen de unidad M:; en el disco no se escribe sin permiso =="
 G=$P/graf
 mkdir -p $G $G/mod
-for p in uordenes:ORDENES uhola:HOLA ueco:ECO; do
+for p in uordenes:ORDENES uhola:HOLA ueco:ECO ureinicia:REINICIA; do
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${p%%:*}.cas -o $G/mod/x.asm > /dev/null 2>&1 && nasm -f bin $G/mod/x.asm -o $G/mod/${p##*:}.BIN
 done
 printf 'un texto que ha venido con el cargador\r\n' > $G/mod/LEEME.TXT
+# (AUDITORÍA P0) el núcleo toca una página del programa que ya no está: otro
+# hilo suyo la ha quitado (la 180) a medias de una llamada (la 35 esperando,
+# la 8 leyendo...). «pruebaquitada» la quita en la 8 justo después de
+# mirarla, una vez. Antes: «El núcleo se para» (para todos); ahora se acaba
+# solo ese programa, sin perder marcos, y el núcleo sigue
+MODULOS="$G/mod/ORDENES.BIN,$G/mod/HOLA.BIN,$G/mod/ECO.BIN,$G/mod/LEEME.TXT" ARRANQUE="ordenes pruebaquitada" $AQUI/nucleo32/probar.sh "" "type leeme.txt" "eco sigue" apagar > $G/p0.sal 2>&1
+S=$G/p0.sal
+mira "(auditoría P0) una página del programa quitada a medias de una llamada: se acaba ese programa (sin perder marcos), no el núcleo" \
+  "^\*\*\* la tarea [0-9]* ha quitado una página que el núcleo estaba usando: se acaba$" "^ORDENES.BIN ha acabado con el código 254; marcos libres: \([0-9]*\) antes y \1 después$" "^> eco sigue$"
+grep -q "El núcleo se para" $S && ko "(auditoría P0) el núcleo se ha parado"
+# (AUDITORÍA, medio) la 66 (reiniciar), de un programa normal: no (antes,
+# cualquiera, también desde una sesión SSH)
+MODULOS="$G/mod/ORDENES.BIN,$G/mod/REINICIA.BIN" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" "reinicia" ":pausa 2" apagar > $G/r66.sal 2>&1
+S=$G/r66.sal
+mira "(auditoría) un programa normal no reinicia el equipo (la 66): acceso denegado, y sigue" \
+  "^permisos: acceso denegado a reiniciar el equipo (REINICIA.BIN, la tarea [0-9]*)$" "^reinicia: la 66 no me ha dejado; sigo$"
 MODULOS="$G/mod/ORDENES.BIN,$G/mod/HOLA.BIN,$G/mod/ECO.BIN,$G/mod/LEEME.TXT" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" dir "type leeme.txt" "eco uno dos" hola \
   "echo x > a.txt" "del leeme.txt" "md c" "cd nada" nada salir "lanzar eco.bin desde la consola" apagar > $G/mem.sal 2>&1
 S=$G/mem.sal
@@ -2566,9 +2608,9 @@ for hc in xhci ehci; do
     if grep -q "asistente: guardado HISPA.INI (Ana:, HISPA)$" $S && grep -q "^teclado=us" $Z/ini.txt && grep -q "^modo=800x600" $Z/ini.txt && grep -q "^set modo=800x600x32,800x600,auto$" $Z/cfg.txt; then
       ok "lo guardado con el ratón: el teclado de EE. UU. y la pantalla como estaba"
     else ko "el asistente, con el ratón, no guarda lo elegido:"; cat $Z/ini.txt | sed 's/^/        /'; fi
-    # la segunda entrada del menú del disco: el intérprete de órdenes, en modo texto, con el teclado guardado
+    # la tercera entrada del menú del disco (desde la 0.8.13 la segunda es la «SIN ACPI»): el intérprete de órdenes, en modo texto, con el teclado guardado
     desde_disco $Z/d$hc.img $Z/b$hc.sal
-    espera_menu "Hispa-Pentium: el interprete" b0$hc; teclas down ret
+    espera_menu "Hispa-Pentium: el interprete" b0$hc; teclas down down ret
     espera_a "lanzo ORDENES.BIN" 40 $Z/b$hc.sal; sleep 1
     teclas v e r ret d i r spc backslash h i s p a backslash h i s p a dot i n i ret; sleep 1.5; textoz b1$hc
     # y PAQUETES, en el sistema instalado: lo instalado, y que sus archivos son los que se instalaron
@@ -2829,6 +2871,16 @@ lista_de() { mdir -/ -b -i $1 :: 2> /dev/null | sort; }
 sin_restos() { ! lista_de $1 | grep -q 'HPQ[0-9]*\.\(NUE\|VIE\)\|DIARIO\.TXT\|HECHO\.TXT'; }
 igual_en() { rm -f $Q/x.bin; mcopy -n -i $1 "::$2" $Q/x.bin > /dev/null 2>&1 && cmp -s $Q/x.bin $3; }
 
+# (AUDITORÍA P1) una memoria con \PAQUETES\CATALOGO.TXT pero SIN su firma
+# (CATALOGO.FIR): sola ya no se usa (antes mandaba sobre Internet y
+# «Actualizar todo» instalaba lo suyo); pedida con /DESDE=, sí
+cp $Q/usb.img $Q/usbsin.img; mdel -i $Q/usbsin.img ::PAQUETES/CATALOGO.FIR 2> /dev/null
+cp $Q/sis.img $Q/s0.img
+USB_IMG=$Q/usbsin.img paq $Q/s0.img sinfirma "paquetes catalogo" 'paquetes catalogo /desde=x:\paquetes'
+mira "(auditoría P1) una memoria USB sin CATALOGO.FIR no se usa sola (va a Internet); pedida con /DESDE=, sí" \
+  "^Trayendo http://.*/CATALOGO.TXT\.\.\.$" "^Paquetes que hay en X:.paquetes.:$" "^  saludo    2\.0  *Un programa que saluda (la 2)$"
+[ "$(grep -ci '^Paquetes que hay en X:.paquetes.:$' $S)" = 1 ] && ok "(auditoría P1) sola, la memoria sin firmar no sale: solo la de /DESDE=" || ko "(auditoría P1) la memoria sin firmar se usa sola: $(grep -ci '^Paquetes que hay en X:' $S) veces"
+
 # 1. lo instalado, el catálogo de la memoria USB (lo encuentra solo: X:\PAQUETES)
 # e instalar un archivo de paquete de la memoria, con lo que necesita (del catálogo)
 cp $Q/sis.img $Q/s1.img
@@ -2957,6 +3009,75 @@ mira "el gancho de la red: con /DESDE=http://..., el catálogo y los paquetes lo
 if sano $Q/s7.img && sin_restos $Q/s7.img && igual_en $Q/s7.img DOCS/LETRAS/B.TXT $F/B11.TXT && ! lista_de $Q/s7.img | grep -q "BAJADAS/LETRAS11\.HPQ"; then
   ok "y en el disco: sano, con lo instalado igual que lo de la memoria octeto a octeto; lo traído a BAJADAS, ya borrado (RÁPIDO: en una memoria pequeña son megas)"
 else ko "lo traído por el gancho de la red no queda bien en el disco:"; lista_de $Q/s7.img | sed 's/^/        /' | head -14; fi
+
+# 7 bis. (GRUPOS, 25/11/2026) los grupos del catálogo: «grupo=código
+# p1,p2,... Nombre|Descripción», firmados con lo demás. textos (letras y
+# saludo), mixto (letras y «nadie», que no está en el catálogo) y conbase
+# (base, imprescindible, y letras): PAQUETES GRUPOS; INSTALA GRUPO= (entero,
+# otra vez: ya estaba; con un fallo, con su motivo; lo que falta); QUITA
+# GRUPO= (lo de otro grupo entero, lo imprescindible y lo que otro necesita
+# se queda); un PAQUETES sin grupos (como los de antes de la 1.9) no se
+# entera de las líneas «grupo=» y sigue instalando; y un usuario normal, no
+( cd $F && rm -rf paqg && mkdir paqg && cp paq/*.HPQ paqg/ && rm -f paqg/MALO.HPQ && $HPQ catalogo paqg \
+  && printf 'grupo=textos letras,saludo Los textos|Unas letras y un programa que saluda\r\ngrupo=mixto letras,nadie Mixto|Con uno que no está en el catálogo\r\ngrupo=conbase base,letras Con la base|La base (imprescindible) y las letras\r\n' >> paqg/CATALOGO.TXT \
+  && $HPQ firma paqg $Q/prueba.key ) >> $Q/hpq.txt 2>&1
+mkfs.fat -F 16 -n MEMORIA -C $Q/usbg.img 16384 > /dev/null && mmd -i $Q/usbg.img ::PAQUETES && mcopy -i $Q/usbg.img $F/paqg/* ::PAQUETES/
+if $HPQ comprueba $F/paqg $Q/clave.cas > /dev/null && grep -q $'^grupo=textos letras,saludo Los textos|Unas letras y un programa que saluda\r$' $F/paqg/CATALOGO.TXT \
+  && [ "$($HPQ grupos | grep -c '^grupo=')" = 6 ] && $HPQ grupos | grep -q '^grupo=oficina pluma,cuentas,oficina,pdf,agenda,bloc,pintura,accesori Toda la Oficina|' \
+  && [ -z "$($HPQ grupos $F/paq)" ]; then
+  ok "tools/hpq.py: los grupos (GRUPOS: oficina, internet, juegos, multimedia, herramientas y seguridad), en el catálogo solo con los paquetes que hay; el catálogo de prueba, con los suyos y firmado (la firma, buena)"
+else ko "tools/hpq.py no hace bien los grupos:"; $HPQ grupos | head -3 | sed 's/^/        /'; fi
+cp $Q/sis.img $Q/sg.img
+USB_IMG=$Q/usbg.img paq $Q/sg.img grupos "paquetes grupos" "paquetes instala grupo=textos" ":pausa 3" "paquetes instala grupo=textos" ":pausa 1" "paquetes instala grupo=mixto" ":pausa 1" \
+  "paquetes instala grupo=nada" "paquetes quita grupo=textos" ":pausa 2" "paquetes grupos" "paquetes instala grupo=textos" ":pausa 3" "paquetes quita grupo=conbase" ":pausa 1" "paquetes lista"
+tr -d '\r' < $Q/grupos.sal > $Q/grupos.txt
+S=$Q/grupos.txt
+mira "PAQUETES GRUPOS: cada grupo, con lo que lleva y cómo está (nadie: no está en el catálogo)" \
+  "^Grupos de paquetes de X:.PAQUETES.:$" "^  textos        Los textos: 0 de 2 instalados (faltan [0-9]* K)$" "^      letras, saludo$" \
+  "^      letras, nadie (no está en el catálogo)$" "^  conbase       Con la base: 1 de 2 instalados"
+mira "INSTALA GRUPO=textos: todo, en orden (letras antes, que saludo lo necesita), con las sumas; y el resumen" \
+  "^Grupo «Los textos» (textos): letras saludo$" "^Se va a instalar: letras 1\.1, saludo 2\.0$" "^  instalado saludo 2\.0$" "^Grupo textos: 2 instalados, 0 ya estaban, 0 fallos\.$"
+mira "otra vez: ya estaba todo; mixto: lo que no se puede, con su motivo (y lo demás, sí); un grupo que no está, se dice" \
+  "^Grupo textos: 0 instalados, 2 ya estaban, 0 fallos\.$" "^  fallo nadie: no está en el catálogo$" "^Grupo mixto: 0 instalados, 1 ya estaban, 1 fallos\.$" \
+  "^paquetes: el catálogo no trae el grupo «nada» (PAQUETES GRUPOS los dice)$"
+mira "QUITA GRUPO=textos: letras se queda (es de mixto, que está entero); saludo, se quita" \
+  "^Quitar el grupo «Los textos»:$" "^  se queda letras: es también de «Mixto», que está entero$" "^Se va a quitar: saludo 2\.0$" "^  quitado saludo 2\.0$" \
+  "^  textos        Los textos: 1 de 2 instalados"
+mira "lo que falta: INSTALA GRUPO=textos pone solo saludo; QUITA GRUPO=conbase: base es imprescindible y letras lo necesita saludo: nada que quitar" \
+  "^Se va a instalar: saludo 2\.0$" "^Grupo textos: 1 instalados, 1 ya estaban, 0 fallos\.$" "^  se queda base: es imprescindible" \
+  "^No hay nada del grupo que se pueda quitar\.$" "^3 paquetes\.$"
+if sano $Q/sg.img && sin_restos $Q/sg.img && igual_en $Q/sg.img HISPA/SALUDO.TXT $F/S2.TXT && igual_en $Q/sg.img DOCS/LETRAS/B.TXT $F/B11.TXT; then
+  ok "y en el disco: sano, sin restos, con letras y saludo (los del grupo) octeto a octeto"
+else ko "instalar y quitar grupos no deja bien el disco:"; lista_de $Q/sg.img | sed 's/^/        /' | head -12; fi
+# un PAQUETES sin grupos (el de la 1.8, si está el repositorio; si no, este
+# mismo sin leer «grupo=»): instala del catálogo con grupos sin enterarse
+mkdir -p $Q/viejo && cp $Q/clave.cas $Q/viejo/
+if git -C $AQUI log -1 > /dev/null 2>&1 && c=$(git -C $AQUI log --format=%H -S'VERSIÓN_PAQUETES = "1.9"' -- nucleo32/upaquete.cas | tail -1) && [ -n "$c" ] \
+  && git -C $AQUI show "$c^:castel/nucleo32/upaquete.cas" > $Q/viejo/upaquete.cas 2> /dev/null && grep -q 'VERSIÓN_PAQUETES = "1.8"' $Q/viejo/upaquete.cas; then
+  viejo="el de la 1.8"
+else
+  sed 's/^                lee_grupo(l + 6)$/                gr_n := 0/' $AQUI/nucleo32/upaquete.cas > $Q/viejo/upaquete.cas; viejo="uno sin grupos"
+fi
+cp $Q/sis.img $Q/sv.img
+if python3 -I $AQUI/ccastel.py $Q/viejo/upaquete.cas -o $Q/viejo/u.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Q/viejo/u.asm -o $Q/viejo/PAQUETES.BIN \
+  && mcopy -o -i $Q/sv.img $Q/viejo/PAQUETES.BIN ::HISPA/PAQUETES.BIN; then
+  USB_IMG=$Q/usbg.img paq $Q/sv.img viejo "paquetes catalogo" "paquetes instala saludo" ":pausa 3"
+  tr -d '\r' < $Q/viejo.sal > $Q/viejo.txt
+  S=$Q/viejo.txt
+  mira "un PAQUETES sin grupos ($viejo) con el catálogo con grupos: la firma, buena; las líneas «grupo=» no las mira; instala igual" \
+    "^La firma del catálogo es buena" "^  saludo    2\.0  *Un programa que saluda (la 2)$" "^  instalado saludo 2\.0$" "^Hecho\.$"
+  ! grep -q "Grupo \|grupo «\|textos" $S && ok "(y no dice nada de los grupos)" || ko "el PAQUETES sin grupos habla de ellos: $(grep -m1 'Grupo \|grupo «\|textos' $S)"
+else ko "no se ha podido hacer el PAQUETES sin grupos ($viejo)"; fi
+# un usuario normal (Biblio2, que entra sola; el administrador es Carlos): no instala grupos
+cp $Q/sis.img $Q/sn.img
+printf 'HISPA-USUARIOS 1\r\nu=1|N|0|1|BIBLIO2|Biblio2|\r\nu=2|A|0|0|CARLOS|Carlos|\r\n' > $Q/UN.TXT
+mcopy -i $Q/sn.img $Q/UN.TXT ::HISPA/USUARIOS.TXT
+USB_IMG=$Q/usbg.img paq $Q/sn.img normal ":pausa 2" "paquetes grupos" "paquetes instala grupo=textos" "paquetes quita grupo=conbase" "paquetes lista"
+tr -d '\r' < $Q/normal.sal > $Q/normal.txt
+S=$Q/normal.txt
+mira "un usuario normal ve los grupos, pero no los instala ni los quita (solo un administrador)" \
+  "^  textos        Los textos: 0 de 2 instalados" "^paquetes: solo un administrador puede instalar, reparar o quitar programas" "^1 paquetes\.$"
+[ "$(grep -c '^paquetes: solo un administrador puede instalar' $S)" = 2 ] && ok "(las dos veces: INSTALA GRUPO= y QUITA GRUPO=)" || ko "el usuario normal: $(grep -c '^paquetes: solo un administrador' $S) rechazos (tenían que ser 2)"
 
 # 8. la ventana «Programas y actualizaciones» (ACTUALIZ.BIN), desde el menú
 # Inicio («Actualizar»): la lista, instalar (con lo que necesita) y quitar con
@@ -3235,8 +3356,8 @@ CAPTURAS=$G ESCRIBE=1 SATA=$Q/s5.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEM
   $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":captura pg0" ":clic 592 326" ":pausa 5" ":raton 790 300" ":captura pg1" \
   ":tecla down" ":tecla delete" ":pausa 1" ":captura pg2" ":tecla esc" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg3" ":tecla esc" ":tecla esc" ":pausa 1" \
   ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 5" ":captura pg6" \
-  ":tecla ctrl-tab" ":pausa 1" ":escribe juego" ":pausa 1" ":captura pg7" ":tecla ret" ":tecla down" ":clic 720 374" ":pausa 5" ":captura pg8" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 6" ":captura pg11" \
+  ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":escribe juego" ":pausa 1" ":captura pg7" ":tecla ret" ":tecla down" ":clic 720 374" ":pausa 5" ":captura pg8" ":tecla esc" ":tecla esc" ":pausa 1" \
+  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
   ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 5" ":captura pg13" \
   ":tecla end" ":tecla up" ":tecla delete" ":pausa 1" ":captura pg14" ":tecla tab" ":tecla ret" ":pausa 4" ":captura pg15" > $Q/ventana.sal 2>&1
 miracap "Configuración (el Panel de control) trae «Programas»" pg0 negrita 140 80 160 95 "Configuración" negrita 550 341 560 351 "Programas"
@@ -3278,6 +3399,41 @@ if sano $Q/s5.img && sin_restos $Q/s5.img && ! lista_de $Q/s5.img | grep -q 'DOC
 else ko "lo hecho desde la ventana no queda bien en el disco:"; lista_de $Q/s5.img | sed 's/^/        /' | head -16; fi
 # (GUARDA_CAPTURAS=carpeta: las capturas de la ventana se quedan ahí)
 [ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/pg*.ppm "$GUARDA_CAPTURAS/"
+# (GRUPOS y RUEDA, 25/11/2026) la pestaña «Grupos» y la rueda: con lo de
+# antes instalado (letras, saludo, extra y juego) y un catálogo con grupos
+# (todo: letras, saludo, extra y visor; juegos: juego y saludo; red: la red,
+# imprescindible; y, de GRUPOS de hpq.py, «Todo Internet y redes», con red). La rueda sobre el árbol de «Instaladas» lo baja tres
+# renglones (antes no hacía nada); en Grupos, el grupo con lo que lleva
+# ([+]), su botón «Faltan 1 de 4: instalar lo que falta», la barra y el
+# resumen; luego «Ya está todo» y «Quitar grupo...» (se quedan letras,
+# que lo necesita saludo, y saludo, que es de juegos, que está entero)
+( cd $F && rm -rf paq3 && mkdir paq3 && cp paq2/*.HPQ paq3/ && $HPQ catalogo paq3 \
+  && printf 'grupo=todo letras,saludo,extra,visor Todo junto|Las letras, el saludo, lo extra y el visor\r\ngrupo=juegos juego,saludo Los juegos|El juego y el saludo\r\ngrupo=red red Solo la red|La red (imprescindible)\r\n' >> paq3/CATALOGO.TXT \
+  && $HPQ firma paq3 $Q/prueba.key ) >> $Q/hpq.txt 2>&1
+mkfs.fat -F 16 -n MEMORIA -C $Q/usb3.img 16384 > /dev/null && mmd -i $Q/usb3.img ::PAQUETES && mcopy -i $Q/usb3.img $F/paq3/* ::PAQUETES/
+cp $Q/s1.img $Q/sg.img
+mcopy -i $Q/sg.img $Q/HISPA.INI ::HISPA/
+CAPTURAS=$G ESCRIBE=1 SATA=$Q/sg.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$Q/usb3.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
+  $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":clic 592 326" ":pausa 5" ":raton 300 260" ":pausa 1" ":captura gr0" \
+  ":monitor mouse_move 0 0 -1" ":pausa 1" ":captura gr1" ":monitor mouse_move 0 0 1" ":pausa 1" ":captura gr1b" \
+  ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":tecla down" ":raton 790 300" ":pausa 1" ":captura gr2" ":tecla right" ":pausa 1" ":captura gr3" \
+  ":clic 720 374" ":pausa 6" ":captura gr4" ":tecla esc" ":raton 790 300" ":pausa 1" ":captura gr5" ":clic 720 403" ":pausa 1" ":captura gr6" ":tecla tab" ":tecla ret" ":pausa 6" ":captura gr7" > $Q/grupos.sal 2>&1
+miracap "la rueda en «Programas y actualizaciones» (no la atendía): sobre el árbol de «Instaladas», un paso abajo, tres renglones (Sistema ya no se ve arriba)" gr1 \
+  notexto 20 160 630 185 "Sistema" notexto 20 160 630 185 "base"
+miracap "y un paso arriba, otra vez como estaba" gr1b negrita 20 160 200 195 "[-] Sistema"
+miracap "la pestaña «Grupos (4)» (con «Todo Internet y redes» de GRUPOS, que lleva red): cada grupo, con cuántos tiene instalados y su botón: «Faltan 1 de 4: instalar lo que falta», «Ya está todo»" gr2 \
+  negrita 500 115 640 145 "Grupos (4)" negrita 20 160 330 330 "[+] Todo junto" negrita 400 160 790 330 "Faltan 1 de 4" texto 400 160 790 330 "Ya est" negrita 20 160 330 330 "[+] Todo Internet y redes"
+miracap "abierto (flecha derecha): lo que lleva debajo (visor, sin instalar) y, en la ficha, qué es, lo que falta y el botón grande" gr3 \
+  negrita 20 160 330 330 "[-] Todo junto" texto 20 160 630 330 visor negrita 10 350 630 530 "Falta:" texto 150 350 630 530 "visor (209 octetos)" negrita 10 350 630 530 "instalar lo que falta"
+miracap "«Completar grupo» (instalar lo que falta): el resumen (1 instalados, 3 ya estaban, 0 fallos)" gr4 texto 120 200 680 400 "Todo junto: 1 instalados, 3 ya estaban, 0 fallos"
+miracap "y luego, el grupo entero: «4 de 4», visor (sí)" gr5 negrita 230 160 330 330 "4 de 4" texto 150 400 630 420 "visor (s"
+miracap "«Quitar grupo...»: pregunta, con lo que se quita (extra y visor; letras y saludo se quedan)" gr6 texto 120 200 680 400 "extra,visor" negrita 120 200 680 420 "Quitar el grupo"
+miracap "y después: extra y visor quitados; letras y saludo, no (el grupo, «2 de 4»)" gr7 negrita 20 160 400 330 "[-] Todo junto" negrita 230 160 330 330 "2 de 4" texto 150 350 630 530 "extra, visor (407 octetos)"
+if ! grep -q "excepción\|\*\*\*" $Q/grupos.sal; then ok "(con los grupos, ni una excepción del núcleo)"; else ko "hay excepciones con los grupos:"; grep "excepción\|\*\*\*" $Q/grupos.sal | head -3 | sed 's/^/        /'; fi
+if sano $Q/sg.img && sin_restos $Q/sg.img && ! lista_de $Q/sg.img | grep -q 'EXTRA/\|VISOR/' && igual_en $Q/sg.img HISPA/SALUDO.DAT $F/GRANDE.DAT && igual_en $Q/sg.img DOCS/LETRAS/A.TXT $F/A.TXT; then
+  ok "los grupos desde la ventana, desde fuera: el disco sano y sin restos; sin extra ni visor; con letras y saludo"
+else ko "los grupos desde la ventana no dejan bien el disco:"; lista_de $Q/sg.img | sed 's/^/        /' | head -16; fi
+[ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/gr*.ppm "$GUARDA_CAPTURAS/"
 if ! grep -q "excepción\|\*\*\*" $Q/ventana.sal; then ok "ni una excepción del núcleo"; else ko "hay excepciones:"; grep "excepción\|\*\*\*" $Q/ventana.sal | head -3 | sed 's/^/        /'; fi
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin los programas instalados)"
@@ -4126,10 +4282,14 @@ mira "una sesión con terminal: la Consola de Hispa-Pentium (en UTF-8), las órd
 # 2. SSH, con un sshd de OpenSSH: la huella, la llave propia, el terminal y una orden
 cp $R/d.img $R/b.img
 CAPTURAS=$R ESCRIBE=1 DISCO=$R/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS root@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS root@10.0.2.2" ":pausa 3" \
   "ssh -p $PS root@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
   "ssh -p $PS root@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
 tr -d '\r' < $R/b.sal > $R/b.txt
 S=$R/b.txt
+# (AUDITORÍA P5) «-g» ya no graba en \HISPA (la llave del equipo, los servidores conocidos):
+# las dos, al principio, antes de conectar (no dependen del servidor)
+[ "$(grep -c -- '-g: solo se graba en su carpeta (sin «..» y fuera de .HISPA)\.$' $S)" = 2 ] && ok "(auditoría P5) SSH -g no graba en \\HISPA\\SSH (ID_ED.SSH, CONOCIDO.TXT) ni con «..»" || ko "(auditoría P5) SSH -g deja grabar en \\HISPA: $(grep -c -- '-g: solo' $S) de 2"
 mira "SSH con OpenSSH: la primera vez enseña la huella y pregunta; entra con la llave propia (ID_ED.SSH)" \
   "ssh: la otra punta: SSH-2.0-OpenSSH" "ssh: kex-strict: sí (contra Terrapin)$" "ssh: dentro, con la llave propia$" "ssh: sesión acabada (código 0)$" "ssh: sesión acabada (código 3)$"
 S=$R/b1.txt
@@ -5921,6 +6081,72 @@ mira "(SIN-ADMIN) y REDWIFI /ESTADO (lo mismo que la ventana): qué tarjeta no s
   "^No se ha podido usar la tarjeta Broadcom 14E4:4727\.$" "^  El diagnóstico está en [A-Z]:.WIFI.LOG: páseselo a quien le ayude\.$"
 if saca $Wf/k5.img WIFI.LOG $Wf/k5.log && grep -aq "FIN DEL DIAGN" $Wf/k5.log && ! grep -aq "clave de prueba" $Wf/k5.log; then ok "(SIN-ADMIN) y WIFI.LOG, en el disco, con el diagnóstico (y sin contraseñas)"
 else ko "(SIN-ADMIN) WIFI.LOG no lleva el diagnóstico"; fi
+# 4 quinquies. (HPRADIO) el HP Mini 5103 n.º 2: la BCM4313 con la radio APAGADA
+# por la patilla W_DISABLE# de la tarjeta (la tecla del Wi-Fi; WIFISIM.TXT
+# «RFKILL=14»: las 14 primeras miradas al bit RFD de phydebug), con ACPI.BIN y
+# la WMI de HP de mentira (tests/acpi/hpwmi-qemu.aml: el Wi-Fi apagado «por
+# programa»). ACPI.BIN pide a la BIOS que lo encienda (consulta 1Bh, como
+# hp-wmi de Linux); WIFI.BIN lo copia a WIFI.LOG («HP:»), dice en la ventana
+# que se pulse la tecla, mira la patilla cada segundo y, al soltarse, enciende
+# la radio sin reiniciar ni volver a cargar nada, y conecta
+if bash $AQUI/../acpi/pentium/hacer.sh $Wf/ACPI.BIN > $Wf/acpi_hacer.txt 2>&1; then
+cp $Wf/d.img $Wf/k6.img
+printf 'RFKILL=14\r\n' > $Wf/WIFISIM.TXT
+mcopy -o -i $Wf/k6.img $Wf/WIFISIM4313.BIN ::WIFI.BIN && mcopy -o -i $Wf/k6.img $Wf/RED.INI :: && mcopy -o -i $Wf/k6.img $Wf/WIFISIM.TXT :: \
+  && mcopy -o -i $Wf/k6.img $Wf/ACPI.BIN ::    # (con disco, el núcleo lanza el ACPI.BIN de C:)
+MEMORIA=64 ESCRIBE=1 DISCO=$Wf/k6.img ARRANQUE=ordenes MODULOS=$Wf/ACPI.BIN QEMU_MAS="-acpitable file=$AQUI/../tests/acpi/hpwmi-qemu.aml" \
+  $AQUI/nucleo32/probar.sh "" ":pausa 4" "redwifi /estado" ":pausa 3" "redwifi /estado" ":hasta 40 1 se enciende la radio" ":pausa 6" "redwifi /estado" \
+  "redwifi /conectar HispaPrueba" "clave de prueba" ":pausa 2" "ping -n 3 192.168.77.1" ":pausa 4" > $Wf/k6.sal 2>&1
+tr -d '\r' < $Wf/k6.sal > $Wf/k6.txt
+S=$Wf/k6.txt
+mira "(HPRADIO) ACPI.BIN encuentra la WMI de HP (PNP0C14, el GUID de la BIOS de HP, WMAA) y lee la tabla de las radios: el Wi-Fi (14E4:4727) apagado por programa" \
+  "^ACPI: (HPRADIO) WMI de HP (GUID 5FB7F034-...-3D44E2C707E4) en WMAA" "^ACPI: (HPRADIO) al arrancar: la BIOS dice 2 radios" \
+  "^ACPI: (HPRADIO)   radio 0: Wi-Fi, bus 1, 14E4:4727 (subsistema 103C:1483), numero 0, estado 0Ch: apagada, APAGADA POR PROGRAMA, la BIOS la deja, la tecla la deja$" \
+  "^ACPI: (HPRADIO)   radio 1: Bluetooth, .*estado 0Fh: ENCENDIDA"
+mira "(HPRADIO) y le pide a la BIOS que lo encienda (1Bh, escribir 01 00 00 01), como «rfkill unblock» con hp-wmi: la BIOS lo enciende" \
+  "^ACPI: (HPRADIO) el Wi-Fi esta apagado por programa (le falta el 02h): se pide a la BIOS que lo encienda (consulta 1Bh, escribir 01 00 00 01)$" \
+  "^ACPI: (HPRADIO)   radio 0: Wi-Fi, .*estado 0Fh: ENCENDIDA, el sistema la deja" "^ACPI: (HPRADIO) la BIOS lo ha encendido (por programa)$"
+mira "(HPRADIO) WIFI.BIN: la radio, apagada por la patilla W_DISABLE#: no se rinde (el controlador se queda montado) y dice lo que intenta" \
+  "DE PRUEBAS: la patilla W_DISABLE# de la tarjeta, activa" "^wifi: Radio (al encender): bit RFD de phydebug = 1" \
+  "apagada por la patilla W_DISABLE# de la tarjeta (-10)$" "^wifi: Lo que se intenta: (1) en los HP, ACPI.BIN pide a la BIOS"
+mira "(HPRADIO) y copia lo de ACPI.BIN (RADIOHP.TXT) a WIFI.LOG, con «HP:» delante" "^wifi: HP: WMI de HP (GUID 5FB7F034" "^wifi: HP: la BIOS lo ha encendido (por programa)$"
+mira "(HPRADIO) la ventana (REDWIFI /ESTADO) dice que se pulse la tecla del Wi-Fi, no «No se ha podido usar la tarjeta»" \
+  "pulse la tecla del Wi-Fi del equipo (la de la antena)\.$"
+mira "(HPRADIO) al soltarse la patilla (la tecla), la radio se enciende sola, sin reiniciar: PHY LCN, calibraciones, y busca" \
+  "wifi: La patilla W_DISABLE# dice ahora ENCENDIDA (a los [0-9]* s): se enciende la radio$" "^wifi: Radio (al soltarse): bit RFD de phydebug = 0 (encendida)" \
+  "^wifi: PASO 3 de 3 hecho: radio en marcha" "^wifi: El Wi-Fi, en marcha despu"
+mira "(HPRADIO) y con ella: WPA2, DHCP y tres PING sin perder ninguno" "^wifi: 802\.11: CONECTADO a «HispaPrueba»$" \
+  "red: DHCP: IP 192\.168\.77\.10" "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0"
+if grep -q "No se ha podido usar la tarjeta" $S; then ko "(HPRADIO) la ventana ha dicho «No se ha podido usar la tarjeta» con la radio solo apagada"
+else ok "(HPRADIO) ni una vez «No se ha podido usar la tarjeta» (la radio solo estaba apagada)"; fi
+if saca $Wf/k6.img WIFI.LOG $Wf/k6.log && grep -aq "HP: WMI de HP" $Wf/k6.log && grep -aq "dice ahora ENCENDIDA" $Wf/k6.log && grep -aq "patilla W_DISABLE# de la tarjeta" $Wf/k6.log; then
+  ok "(HPRADIO) y WIFI.LOG, en el disco, con lo de la BIOS de HP, la patilla y cuándo se ha encendido"
+else ko "(HPRADIO) WIFI.LOG no lleva lo de la radio apagada"; fi
+else ko "(HPRADIO) acpi/pentium/hacer.sh no hace ACPI.BIN: $(tail -n 1 $Wf/acpi_hacer.txt)"; fi
+# 4 sexies. (HPRADIO) lo mismo de ACPI.BIN contra el AML de VERDAD del HP Mini
+# 5103 (sus tablas, tests/acpi/hp-mini-5103/; build/acpi_sim): \_SB.WMID.WMAA
+# -> WHCM -> WGWS (la tabla de las radios en la memoria de la BIOS, WLDA:
+# aquí, la que se pone con -m) y, para encender, WSWS (la llamada a la BIOS:
+# SMI EA75h por el puerto B2h, que en el simulado no hace nada)
+H=$AQUI/../tests/acpi/hp-mini-5103
+WL=7D8F4E1B   # WLDA (HPD2 + 3)
+pk() { local d=$1; shift; for v in "$@"; do printf -- '-m %X %s ' $((0x$WL + d)) $v; d=$((d + 1)); done; }
+if make -s -C $AQUI/.. build/acpi_sim > $Wf/acpisim_make.txt 2>&1; then
+  # shellcheck disable=SC2046
+  ( cd $AQUI/.. && timeout 120 build/acpi_sim -n 1 -o 38 -osi 0 $(for f in $H/*.BIN; do printf -- '-t %s ' $f; done) -e $H/escenario.txt \
+      $(pk 7 01) $(pk 16 00 01 E4 14 27 47 3C 10 83 14 00 0C) -hpradio ) 2>&1 | tr -d '\r' > $Wf/hpsim.txt
+  S=$Wf/hpsim.txt
+  mira "(HPRADIO) con el AML de verdad del HP Mini 5103: la WMI de HP es \\_SB.WMID, WMAA, y la tabla de las radios (WGWS/WLDA) se lee" \
+    "^ACPI: (HPRADIO) WMI de HP (GUID 5FB7F034-...-3D44E2C707E4) en WMAA" "^ACPI: (HPRADIO) al arrancar: la BIOS dice 1 radios (128 octetos)$" \
+    "^ACPI: (HPRADIO)   radio 0: Wi-Fi, bus 1, 14E4:4727 (subsistema 103C:1483), numero 0, estado 0Ch"
+  # (la BIOS simulada no tiene SMM: la SMI EA75h no cambia EBX, que WFDA
+  # devuelve como código: 2, el que le puso SSMI; en el equipo lo pone la BIOS)
+  mira "(HPRADIO) y pedir que encienda el Wi-Fi pasa por WSWS (SSMI EA75h, WFDA) sin errores de ACPICA; la BIOS simulada (sin SMM) no hace nada" \
+    "^ACPI: (HPRADIO) el Wi-Fi esta apagado por programa" "^ACPI: (HPRADIO) WMAA (consulta 1Bh, orden 2): la BIOS dice 2 " \
+    "^ACPI: (HPRADIO) despues de pedirlo: la BIOS dice 1 radios" "^ACPI: (HPRADIO) la BIOS NO lo ha encendido$" "ACPICA: 0 avisos o errores"
+  if grep -q "AE_\(AML\|NOT\|BAD\|ERROR\|TYPE\)\|ACPI Error\|ACPI Exception\|orden 1): la BIOS dice" $S; then ko "(HPRADIO) ACPICA se queja con el AML del HP Mini:"; grep "AE_\|ACPI Error\|ACPI Exception\|la BIOS dice [0-9]* (" $S | head -5 | sed 's/^/        /'
+  else ok "(HPRADIO) ni un error de ACPICA ni de la BIOS con el AML del HP Mini"; fi
+else ko "(HPRADIO) no se hace build/acpi_sim: $(tail -n 2 $Wf/acpisim_make.txt)"; fi
 # 4 bis. (seguridad) una red ABIERTA falsa con el nombre de la WPA2 (WifiSimulada=GEMELA:
 # en el canal 1, se ve antes): se conecta a la WPA2, la lista enseña las dos
 # por separado, la abierta no se usa ni rebaja la recordada, y al arrancar
@@ -6183,10 +6409,16 @@ if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-F
 if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los punteros del ratón)"; fi
 # ------------------------- 52. (I2CHID) los touchpads HID sobre I2C (pruebas_i2chid.sh)
 if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los touchpads HID sobre I2C)"; fi
+# ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
+if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
 # ------------------------- 55. (MÓVIL) el móvil por USB (pruebas_movil.sh)
 if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el móvil por USB)"; fi
 # ------------------------- 56. (BLUETOOTH) el Bluetooth (pruebas_bt.sh)
 if parte08 bt; then parte_bt; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Bluetooth)"; fi
+# ------------------------- 59. (RTL8153) la red por USB de cable (pruebas_redusb.sh)
+if parte08 redusb; then parte_redusb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la red por USB de cable)"; fi
+# ------------------------- 60. (VENTANA-ÚNICA) una sola ventana, el tope y PAQUETES de uno en uno (pruebas_unica.sh)
+if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los programas de una sola ventana)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

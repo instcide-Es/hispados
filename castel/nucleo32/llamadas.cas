@@ -330,6 +330,12 @@ módulo Llamadas
         devolver llamada(158, t, 0, 0)
     fin
 
+    ; (REMOTA-SEGURA, solo los servicios) ¿es la tarea t la consola remota
+    ; (SSHD /REMOTA) con su ventana abierta y la contraseña dada?
+    público función es_consola_remota(t: nat32): bool
+        devolver t <> 0 y llamada(158, t, 1, 0) = 1
+    fin
+
     ; ---- las tareas y el reloj ----
     público función dormir(n: nat32)
         llamada(3, n, 0, 0)
@@ -850,6 +856,23 @@ módulo Llamadas
     ; núcleo al acabar). Da su número de tarea, o un error.
     público función lanzar_suelto(nombre: puntero a byte, args: puntero a byte): nat32
         devolver llamada(41, nat32(nombre), nat32(args), 0)
+    fin
+
+    ; (VENTANA-ÚNICA) los cerrojos con nombre del núcleo (la llamada 239;
+    ; hasta 15 letras): tomarlo da 0 si ya es de este programa; si no, el
+    ; número de la tarea que lo tiene (o un error: un núcleo de antes no la
+    ; tiene, y da NO_VALE). Deja de ser suyo al acabar, aunque no lo suelte
+    público función tomar_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 0, nat32(nombre), 0)
+    fin
+
+    público función soltar_cerrojo(nombre: puntero a byte)
+        llamada(239, 1, nat32(nombre), 0)
+    fin
+
+    ; quién tiene ese cerrojo (0: nadie)
+    público función dueño_de_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 2, nat32(nombre), 0)
     fin
 
     ; ---- los terminales (para un programa que tiene a otros dentro de su ventana) ----

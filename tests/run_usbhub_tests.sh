@@ -215,7 +215,7 @@ if [ "$n" -ge 2 ]; then ok "mayúsculas, signos y flecha arriba (historial)"; el
 check "X=320 Y=100 B=0"
 if grep -qE "^X=3[3-9][0-9] Y=1[0-9][0-9] B=0" $T/log.txt; then ok "movimiento del ratón USB"; else ko "movimiento del ratón USB"; fi
 check "Pulsaciones del botón izquierdo: 1"
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 if grep -q "^año$" $T/log.txt; then ok "ñ con TECLADO SP"; else ko "ñ con TECLADO SP"; fi
 if grep -q "^á$" $T/log.txt; then ok "tecla muerta (á) con TECLADO SP"; else ko "tecla muerta (á) con TECLADO SP"; fi
 show

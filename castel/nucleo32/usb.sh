@@ -57,9 +57,38 @@
 # (RTL8723BS) Con PRUEBA_WIFI_SDIO=1, la del Wi-Fi por SDIO de las tabletas: sus
 # tres entradas primero (sin ACPI, con ACPI —aprende \SDIO.TXT— y las órdenes)
 # y un RED.INI con Registro=SI (RED.LOG) y Preferir=WIFI.
+# (HPRADIO) Con PRUEBA_WIFI_RADIO=1, la del Wi-Fi con la radio apagada por la
+# tecla (el HP Mini 5103 n.º 2): sus tres entradas primero (el escritorio con
+# ACPI, que pide a la BIOS de HP que encienda el Wi-Fi; las órdenes; y solo
+# mirar, «hpradiosolover»), todas con «fichaequipo» (las tablas ACPI, sin MSDM
+# ni SLIC, en X:\EQUIPO), y un RED.INI con Registro=SI y Preferir=WIFI.
+# (RTL8153) Con PRUEBA_RED_USB=1, la de la red por USB de cable (el Realtek
+# RTL8153 del Monovate y del MacBook Air 2012): sus cuatro entradas primero (el
+# escritorio con la ficha del equipo, las órdenes, sin ACPI y con la red USB
+# apagada, «sinredusb») y un RED.INI con Registro=SI (RED.LOG).
 # (0.8.12) Las entradas con ACPI de las dos llevan «fichaequipo»: ACPI.BIN deja
 # la ficha técnica en X:\EQUIPO (las tablas ACPI y PCI.TXT) y en ACPI.TXT los
 # aparatos de las I2C (la pantalla táctil y el acelerómetro).
+# (0.8.12b, el Acer One 10: lo instalado se quedaba parado con ACPI.BIN) Con
+# INSTALAR_MAS="sinacpi", la entrada Instalar lo lleva y INSTALAR lo hereda:
+# lo instalado arranca sin ACPI (con la otra entrada, con ACPI). Con
+# INSTALADO_SDHCI="9094F000:e,9094D000" (las controladoras SD/eMMC de «modo
+# ACPI» de ese equipo, las de su \SDHCI.TXT), una entrada más, tras las de
+# prueba: arrancar lo instalado en el eMMC sin ACPI desde la memoria (GRUB
+# busca \HISPA\NUCLEO.BIN en los discos), sin cambiar su menú.
+# (0.8.12c) Con PRUEBA_WIFI_RECIBE=1 (y INSTALADO_SDHCI), las entradas 1 y 2:
+# el sistema de la memoria sin ACPI viendo el eMMC, con escritura; y
+# \PONWIFI.TXT: WIFI.BIN se copia a lo instalado (C:\HISPA\WIFI.BIN).
+# (TÁCTIL, 0.8.14) Con PRUEBA_TACTIL=1 (y INSTALADO_SDHCI), la de la pantalla
+# táctil del Acer One 10: sus entradas primero (sin ACPI, el escritorio de la
+# memoria viendo el eMMC y pudiendo escribir en él: lee \I2C.TXT y, con
+# X:\PONTACTIL.TXT, copia el núcleo, ACPI.BIN, WIFI.BIN e I2C.TXT nuevos a lo
+# instalado; con ACPI, «fichaequipo»: aprende \I2C.TXT y deja las tablas en
+# X:\EQUIPO, sin MSDM ni SLIC; el intérprete de órdenes; X o Y al revés; y lo
+# instalado con el núcleo de la memoria) y un RED.INI con Registro=SI.
+# Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
+# Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
+# INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
 # Necesita ser root (losetup, mount), python3, nasm, parted, dosfstools y
 # grub-pc-bin (grub-install --target=i386-pc); (UEFI) y grub-efi-amd64-bin
 # y grub-efi-ia32-bin (grub-mkimage).
@@ -117,8 +146,15 @@ if [ -n "${TERMO:-}" ]; then
   bash $AQUI/termo/prepara_memoria.sh $W/termo
 fi
 cp $W/f/* $W/m/
+# (0.8.12b) el firmware de las tarjetas Wi-Fi, a X:\FIRMWARE
+if [ -n "${FIRMWARE_DIR:-}" ]; then mkdir -p $W/m/FIRMWARE; cp "$FIRMWARE_DIR"/* $W/m/FIRMWARE/; fi
 # (RTL8723BS) la memoria de prueba del Wi-Fi por SDIO: RED.LOG y el Wi-Fi primero
-[ -n "${PRUEBA_WIFI_SDIO:-}" ] && printf 'Registro=SI\r\nPreferir=WIFI\r\n' > $W/m/RED.INI
+[ -n "${PRUEBA_WIFI_SDIO:-}${PRUEBA_WIFI_RADIO:-}${PRUEBA_WIFI_RECIBE:-}${PRUEBA_TACTIL:-}" ] && printf 'Registro=SI\r\nPreferir=WIFI\r\n' > $W/m/RED.INI
+# (0.8.12c) WIFI.BIN, arrancado de la memoria, se copia a lo instalado
+[ -n "${PRUEBA_WIFI_RECIBE:-}" ] && printf 'WIFI.BIN de esta memoria a C:\\HISPA\\WIFI.BIN (el de antes, a WIFI.ANT)\r\n' > $W/m/PONWIFI.TXT
+# (TÁCTIL) el núcleo, ACPI.BIN, WIFI.BIN e I2C.TXT de la memoria, a lo instalado
+[ -n "${PRUEBA_TACTIL:-}" ] && printf 'ESCRIT8.BIN, ACPI.BIN, WIFI.BIN e I2C.TXT de esta memoria a C:\\HISPA (los de antes, a .ANT)\r\n' > $W/m/PONTACTIL.TXT
+[ -n "${PRUEBA_RED_USB:-}" ] && printf 'Registro=SI\r\n' > $W/m/RED.INI      # (RTL8153)
 [ -n "${TERMO:-}" ] && cp -r $W/termo $W/m/TERMO
 # lo que solo es para instalar (los textos del sistema instalado, lo que va a
 # otra carpeta y el arranque del disco), en \INSTALA
@@ -219,6 +255,8 @@ G
     # (TERMO) y por UEFI, también primero
     if [ -n "${TERMO:-}" ]; then
       menu_efi "Termometro (UEFI): medir la temperatura (la pantalla a su medida)" ESCRIT8.BIN "escritorio $N amedida termo" "$M2" auto
+      # (TERMO 1.2.1) la carga fuerte ya puesta, sin acordarse de la tecla F
+      menu_efi "Termometro con carga FUERTE (UEFI; SSE2: para llegar a PL1/PL2)" ESCRIT8.BIN "escritorio $N amedida termo cargafuerte" "$M2" auto
       menu_efi "Termometro (UEFI, 1024 x 600)" ESCRIT6.BIN "escritorio $N termo" "$M2" "1024x600x32,1024x600,auto"
       menu_efi "Termometro (UEFI, 800 x 600)" ESCRIT8.BIN "escritorio $N termo" "$M2" "800x600x32,800x600,auto"
       menu_efi "Termometro SIN ACPI (UEFI)" ESCRIT8.BIN "escritorio $N sinacpi termo" "$M2" auto
@@ -238,10 +276,44 @@ G
       menu_efi "3. eMMC y SD, SIN ACPI: la consola del nucleo (texto: dice los discos)" SEMILLA.BIN "$N sinacpi" "$M2" auto
       menu_efi "4. eMMC y SD, SIN ACPI, despacio (PIO, 1 bit, sin alta velocidad)" ESCRIT8.BIN "escritorio $N sinacpi sdhcipio sdhci1bit sdhcilento" "$M2" auto
     fi
+    if [ -n "${PRUEBA_RED_USB:-}" ]; then
+      menu_efi "1. Red USB (RTL8153, UEFI): el escritorio y la ficha del equipo (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
+      menu_efi "2. Red USB (UEFI): el interprete de ordenes (texto: IPCONFIG, PING)" SEMILLA.BIN "ordenes $N" "$M2" auto
+      menu_efi "3. Red USB (UEFI), SIN ACPI: el escritorio (si la 1 se queda colgada)" ESCRIT8.BIN "escritorio $N sinacpi" "$M2" auto
+      menu_efi "4. Red USB APAGADA (UEFI): el escritorio sin usar el adaptador (si el teclado deja de ir)" ESCRIT8.BIN "escritorio $N sinredusb fichaequipo" "$M2" auto
+    fi
     if [ -n "${PRUEBA_WIFI_SDIO:-}" ]; then
       menu_efi "${W1}Wi-Fi (Realtek por SDIO), SIN ACPI: el escritorio" ESCRIT8.BIN "escritorio $N sinacpi conred" "$M2" auto
       menu_efi "${W2}Wi-Fi, CON ACPI: aprende la controladora y como se enciende (puede congelarse)" ESCRIT8.BIN "escritorio $N conred fichaequipo" "$M2" auto
       menu_efi "${W3}Wi-Fi, SIN ACPI: el interprete de ordenes (texto: REDWIFI /REDES...)" SEMILLA.BIN "ordenes $N sinacpi conred" "$M2" auto
+    fi
+    if [ -n "${PRUEBA_WIFI_RADIO:-}" ]; then
+      menu_efi "1. Wi-Fi con la radio apagada: el escritorio (pide a la BIOS de HP que lo encienda)" ESCRIT8.BIN "escritorio $N conred fichaequipo" "$M2" auto
+      menu_efi "2. Wi-Fi con la radio apagada: el interprete de ordenes (texto: REDWIFI /ESTADO)" SEMILLA.BIN "ordenes $N conred fichaequipo" "$M2" auto
+      menu_efi "3. Wi-Fi con la radio apagada: el escritorio, sin pedirle nada a la BIOS (solo mirar)" ESCRIT8.BIN "escritorio $N conred fichaequipo hpradiosolover" "$M2" auto
+    fi
+    # (0.8.12c, el Acer One 10: el Wi-Fi no oía nada) con PRUEBA_WIFI_RECIBE=1
+    # (y INSTALADO_SDHCI), primero: el sistema de la memoria SIN ACPI, viendo
+    # el eMMC (sdhci=) y pudiendo escribir en él («escritura»): WIFI.BIN lee
+    # C:\SDIO.TXT y, con X:\PONWIFI.TXT, se copia a C:\HISPA\WIFI.BIN (lo
+    # instalado lo usa sin reinstalar: la entrada 8)
+    if [ -n "${PRUEBA_WIFI_RECIBE:-}" ] && [ -n "${INSTALADO_SDHCI:-}" ]; then
+      menu_efi "1. Wi-Fi NUEVO, SIN ACPI: el escritorio de esta memoria (y lo pone en el eMMC)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "2. Wi-Fi NUEVO, SIN ACPI: el interprete de ordenes (texto: REDWIFI /REDES)" SEMILLA.BIN "ordenes escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
+    fi
+    # (TÁCTIL, 0.8.14) la pantalla táctil del Acer One 10, primero
+    if [ -n "${PRUEBA_TACTIL:-}" ] && [ -n "${INSTALADO_SDHCI:-}" ]; then
+      menu_efi "1. Pantalla tactil, SIN ACPI: el escritorio de esta memoria (y lo pone en el eMMC)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "2. Pantalla tactil, CON ACPI: aprende I2C.TXT y guarda las tablas en la carpeta EQUIPO (puede congelarse)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
+      menu_efi "3. Pantalla tactil, SIN ACPI: el interprete de ordenes (texto)" SEMILLA.BIN "ordenes escritura unidad=X registro sinacpi sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "4. Pantalla tactil, SIN ACPI, con la X al reves (si el dedo y la flecha van a lados contrarios)" ESCRIT8.BIN "escritorio $N sinacpi tactil=x sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "5. Pantalla tactil, SIN ACPI, con la Y al reves (arriba y abajo cambiados)" ESCRIT8.BIN "escritorio $N sinacpi tactil=y sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "6. Pantalla tactil, SIN ACPI, con X e Y cambiadas (girada 90 grados)" ESCRIT8.BIN "escritorio $N sinacpi tactil=c sdhci=$INSTALADO_SDHCI" "$M2" auto
+      printf 'menuentry "9. Lo INSTALADO en el eMMC con el nucleo NUEVO de esta memoria, SIN ACPI (no cambia el eMMC)" {\n  multiboot2 /ESCRIT8.BIN escritorio escritura unidad=C registro sinacpi sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
+    fi
+    # (0.8.12b) lo instalado en el eMMC, sin ACPI, desde la memoria
+    if [ -n "${INSTALADO_SDHCI:-}" ]; then
+      printf 'menuentry "8. Hispa-Pentium INSTALADO en el eMMC, SIN ACPI (desde esta memoria; su menu no se toca)" {\n  search --no-floppy --file /HISPA/NUCLEO.BIN --set=root\n  multiboot2 /HISPA/NUCLEO.BIN escritorio escritura sinacpi registro sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
     fi
     menu_efi "Hispa-Pentium 0.8 (UEFI): el escritorio (la medida de la pantalla, o la elegida en Configuracion)" ESCRIT8.BIN "escritorio $N" "$M2" auto '  if [ "$modo" = auto ]; then
     set gfxpayload=auto
@@ -266,7 +338,7 @@ menuentry "Ver los modos de video que da el firmware (GOP) de este equipo" {
 G
     menu_efi "Hispa-Pentium 0.8 (UEFI): el interprete de ordenes (texto, en la pantalla del firmware)" SEMILLA.BIN "ordenes $N" "$M2" auto
     menu_efi "Hispa-Pentium 0.8 (UEFI): la consola del nucleo: dice los discos y el USB que encuentra" SEMILLA.BIN "$N" "$M2" auto
-    menu_efi "Instalar Hispa-Pentium 0.8 en el disco duro (o en una tarjeta SD)" SEMILLA.BIN "instalar unidad=M" "$I2" auto
+    menu_efi "Instalar Hispa-Pentium 0.8 en el disco duro (o en una tarjeta SD)" SEMILLA.BIN "instalar unidad=M${INSTALAR_MAS:+ $INSTALAR_MAS}" "$I2" auto
     cat <<'G'
 menuentry "Diagnostico (UEFI): la pantalla, la memoria, el PCI y ACPI (para hacer una foto)" {
   set pager=1
@@ -303,6 +375,7 @@ G
   # BIOS) y solo si no, «auto»; la de la pantalla (EDID), en la segunda
   if [ -n "${TERMO:-}" ]; then
     entrada "Termometro: medir la temperatura (1920 x 1080, 1366 x 768 o 1024 x 768)" ESCRIT8.BIN "escritorio $N termo" "1920x1080x32,1920x1080x24,1366x768x32,1366x768x24,1024x768x32,1024x768x24,auto"
+    entrada "Termometro con carga FUERTE (SSE2: para llegar a PL1/PL2)" ESCRIT8.BIN "escritorio $N termo cargafuerte" "1920x1080x32,1920x1080x24,1366x768x32,1366x768x24,1024x768x32,1024x768x24,auto"
     entrada "Termometro (la medida que diga la pantalla; si no la dice, 640 x 480)" ESCRIT8.BIN "escritorio $N amedida termo" "auto"
     entrada "Termometro (1024 x 600)" ESCRIT6.BIN "escritorio $N termo"
     entrada "Termometro (800 x 600)" ESCRIT8.BIN "escritorio $N termo"
@@ -317,10 +390,21 @@ G
     entrada "3. eMMC y SD, SIN ACPI: la consola del nucleo (texto: dice los discos)" SEMILLA.BIN "$N sinacpi"
     entrada "4. eMMC y SD, SIN ACPI, despacio (PIO, 1 bit, sin alta velocidad)" ESCRIT8.BIN "escritorio $N sinacpi sdhcipio sdhci1bit sdhcilento"
   fi
+  if [ -n "${PRUEBA_RED_USB:-}" ]; then
+    entrada "1. Red USB (RTL8153): el escritorio y la ficha del equipo (pruebe esta primero)" ESCRIT8.BIN "escritorio $N fichaequipo"
+    entrada "2. Red USB: el interprete de ordenes (texto: IPCONFIG, PING)" SEMILLA.BIN "ordenes $N"
+    entrada "3. Red USB, SIN ACPI: el escritorio (si la 1 se queda colgada)" ESCRIT8.BIN "escritorio $N sinacpi"
+    entrada "4. Red USB APAGADA: el escritorio sin usar el adaptador (si el teclado deja de ir)" ESCRIT8.BIN "escritorio $N sinredusb fichaequipo"
+  fi
   if [ -n "${PRUEBA_WIFI_SDIO:-}" ]; then
     entrada "${W1}Wi-Fi (Realtek por SDIO), SIN ACPI: el escritorio" ESCRIT8.BIN "escritorio $N sinacpi conred"
     entrada "${W2}Wi-Fi, CON ACPI: aprende la controladora y como se enciende (puede congelarse)" ESCRIT8.BIN "escritorio $N conred fichaequipo"
     entrada "${W3}Wi-Fi, SIN ACPI: el interprete de ordenes (texto: REDWIFI /REDES...)" SEMILLA.BIN "ordenes $N sinacpi conred"
+  fi
+  if [ -n "${PRUEBA_WIFI_RADIO:-}" ]; then
+    entrada "1. Wi-Fi con la radio apagada: el escritorio (pide a la BIOS de HP que lo encienda)" ESCRIT8.BIN "escritorio $N conred fichaequipo"
+    entrada "2. Wi-Fi con la radio apagada: el interprete de ordenes (texto: REDWIFI /ESTADO)" SEMILLA.BIN "ordenes $N conred fichaequipo"
+    entrada "3. Wi-Fi con la radio apagada: el escritorio, sin pedirle nada a la BIOS (solo mirar)" ESCRIT8.BIN "escritorio $N conred fichaequipo hpradiosolover"
   fi
   # [EDID] la primera, con la medida de PANTALLA.ENV si la hay (y lo dice
   # antes de arrancar); «a la medida», con «amedida» (el núcleo sabe así
@@ -346,7 +430,7 @@ menuentry "Ver los modos de video que da la BIOS de este equipo" {
 G
   entrada "Hispa-Pentium 0.8: el interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes $N"
   entrada "Hispa-Pentium 0.8: la consola del nucleo (modo texto): dice los discos y el USB que encuentra" SEMILLA.BIN "$N"
-  printf 'menuentry "Instalar Hispa-Pentium 0.8 en el disco duro" {\n  multiboot /SEMILLA.BIN instalar unidad=M\n%s  boot\n}\n' "$INSTALA"
+  printf 'menuentry "Instalar Hispa-Pentium 0.8 en el disco duro" {\n  multiboot /SEMILLA.BIN instalar unidad=M%s\n%s  boot\n}\n' "${INSTALAR_MAS:+ $INSTALAR_MAS}" "$INSTALA"
   [ -n "$EFI_PLAT" ] && echo fi         # (UEFI)
 } > $W/m/boot/grub/grub.cfg
 grub-install --target=i386-pc --boot-directory=$W/m/boot --modules="part_msdos fat multiboot all_video videoinfo read echo" $L > $W/grub.txt 2>&1 || { cat $W/grub.txt; exit 1; }

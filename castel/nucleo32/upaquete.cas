@@ -18,6 +18,14 @@
 ;    PAQUETES SUELTOS                  los programas sin paquete (.EXE, .BIN, .HVP)
 ;    PAQUETES FICHAS                   lo instalado con todo, para «Programas instalados»
 ;    PAQUETES QUITA nombre /DEPENDIENTES   y lo que lo necesite, antes
+;    (GRUPOS, 25/11/2026: 1.9)
+;    PAQUETES GRUPOS                   los grupos del catálogo («Toda la Oficina»...)
+;    PAQUETES INSTALA GRUPO=oficina    instala lo que falte del grupo (lo que
+;                                      necesita, antes), y dice al final lo
+;                                      instalado, lo que ya estaba y los fallos
+;    PAQUETES QUITA GRUPO=oficina      quita el grupo, salvo lo del sistema, lo
+;                                      imprescindible, lo de otro grupo que está
+;                                      entero y lo que necesite otro que se queda
 ;    (base, red y paquetes no se quitan nunca: son imprescindibles)
 ;    /FORZAR                           quitar aunque lo necesite otro; poner
 ;                                      una versión más vieja o la misma
@@ -61,6 +69,11 @@
 ;  aparte) se apunta en el registro al instalarlo; y si no, se deduce del
 ;  nombre (tipo_por_nombre), o es «otros».
 ;
+;  (GRUPOS) Los grupos: en el catálogo, una línea por grupo (tools/hpq.py,
+;  GRUPOS; un PAQUETES de antes de la 1.9 no las mira):
+;      grupo=<código> <paquete>,<paquete>,... <Nombre>|<Descripción>
+;  Un paquete puede estar en varios. Están firmadas con lo demás del catálogo.
+;
 ;  Un paquete (.HPQ, tools/hpq.py) es una cabecera de texto (nombre, versión,
 ;  descripción, lo que necesita, con lo que choca y sus archivos, cada uno
 ;  con su destino, su tamaño y su SHA-256) y, detrás, los archivos. Lo
@@ -94,7 +107,8 @@ módulo UPaquetes
     constante RUTA = 160
     constante NINGUNO = 0xFFFFFFFF
     constante URL_POR_DEFECTO = "http://actualiza.hispados.es/pentium/"
-    constante VERSIÓN_PAQUETES = "1.8"                ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8)
+    constante VERSIÓN_PAQUETES = "1.9.1"              ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8) (GRUPOS: 1.9) (PAQ-SIGUE: 1.9.1)
+    constante MAX_GRUPOS = 16                   ; (GRUPOS) los grupos del catálogo
 
     ; (PROGRAMAS) los tipos: el código y su nombre, en el orden en que salen
     ; (los mismos que TIPOS en tools/hpq.py; docs/PENTIUM.md, sección 13)
@@ -234,10 +248,25 @@ módulo UPaquetes
     variable quitados: arreglo [MAX_QUITADOS] de byte
     variable quitados2: arreglo [MAX_QUITADOS] de byte
     variable quitados_leídos: bool
+    ; (GRUPOS) los grupos del catálogo: «grupo=código p1,p2,... Nombre|Descripción»
+    variable gr_n: nat32
+    variable gr_código: arreglo [MAX_GRUPOS] de arreglo [16] de byte
+    variable gr_lista: arreglo [MAX_GRUPOS] de arreglo [256] de byte
+    variable gr_nombre: arreglo [MAX_GRUPOS] de puntero a byte
+    variable gr_desc: arreglo [MAX_GRUPOS] de puntero a byte
+    variable gr_pedido: nat32 = 0xFFFFFFFF      ; INSTALA GRUPO=: cuál (NINGUNO: ninguno)
+    variable gr_ya: arreglo [MAX_PAQ] de bool   ; INSTALA GRUPO=: cada uno, si ya estaba
+    variable gr_fallo: arreglo [MAX_PAQ] de puntero a byte   ; y por qué no se ha podido (nulo: bien)
+    variable gr_sale: arreglo [MAX_PAQ] de bool ; lo que sale al quitar un grupo (por lo instalado)
     variable sueltos_n: nat32
     variable suelto_ruta: arreglo [MAX_SUELTOS] de arreglo [RUTA] de byte
     variable suelto_tamaño: arreglo [MAX_SUELTOS] de nat32
     variable suelto_fecha: arreglo [MAX_SUELTOS] de nat32
+    ; (PAQ-SIGUE) lo traído de Internet esta vez (entero y con la suma del
+    ; catálogo firmado ya mirada): si no se instala, no se tira
+    variable traídos_n: nat32
+    variable traído_ruta: arreglo [MAX_PAQ] de arreglo [RUTA] de byte
+    variable traído_cat: arreglo [MAX_PAQ] de nat32
 
     ; -------------------------------------------------------------------------
     ;  Lo de siempre
@@ -844,11 +873,22 @@ módulo UPaquetes
                 si u.letra <> 0 y ((vuelta = 0 y u.medio = MEDIO_USB) o (vuelta = 1 y u.medio <> MEDIO_USB)) entonces
                     r[0] := u.letra
                     r[1] := 0
-                    concatenar(r, ":\\PAQUETES\\CATALOGO.TXT")
+                    concatenar(r, ":\\PAQUETES\\CATALOGO.FIR")
+                    ; (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una
+                    ; carpeta con su firma (CATALOGO.FIR; si es mala, no se usa
+                    ; nada de ella: firma_del_catálogo). Antes valía cualquier
+                    ; memoria con un CATALOGO.TXT: una memoria ajena olvidada
+                    ; mandaba sobre Internet, y «Actualizar todo» instalaba lo
+                    ; suyo (un NUCLEO.BIN de otro). Una carpeta sin firmar, solo
+                    ; pidiéndola (/DESDE= u ORIGEN.TXT)
                     si existe(r) entonces
                         r[12] := 0
-                        pon_origen(r)
-                        devolver
+                        concatenar(r, "CATALOGO.TXT")
+                        si existe(r) entonces
+                            r[12] := 0
+                            pon_origen(r)
+                            devolver
+                        fin
                     fin
                 fin
                 i := i + 1
@@ -901,6 +941,11 @@ módulo UPaquetes
             borrar(destino)
             escribir("paquetes: cancelado: lo traído a medias se ha borrado y todo queda como estaba.\n")
             cancelado := cierto
+            devolver falso
+        fin
+        si r = 5 entonces
+            ; (PAQ-SIGUE) otro DESCARGA (otra ventana) está bajando eso mismo
+            imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(url))
             devolver falso
         fin
         si r = 4 entonces
@@ -965,6 +1010,210 @@ módulo UPaquetes
         concatenar(destino, nombre)
         une(url, origen, nombre)
         devolver descarga(url, destino)
+    fin
+
+    ; (PAQ-SIGUE) «C:\...\ESCMES.HPQ» con otra extensión («.PAR»)
+    función con_ext(ruta: puntero a byte, ext: puntero a byte, destino: puntero a byte)
+        variable i, k: nat32
+        copiar_hasta(destino, ruta, RUTA - 6)
+        k := longitud(destino)
+        i := k
+        mientras i > 0 y destino[i - 1] <> '.' y destino[i - 1] <> '\\' y destino[i - 1] <> ':' hacer i := i - 1 fin
+        si i > 0 y destino[i - 1] = '.' entonces destino[i - 1] := 0 fin
+        concatenar(destino, ext)
+    fin
+
+    ; (PAQ-SIGUE) lo que mide un archivo (0 si no está)
+    función mide(ruta: puntero a byte): nat32
+        variable m, n: nat32
+        m := abrir(ruta)
+        si es_error(m) entonces devolver 0 fin
+        n := largo_de(m)
+        cerrar(m)
+        devolver n
+    fin
+
+    ; (PAQ-SIGUE) «12,3 MB» (o «850 K»)
+    función tamaño_texto(n: nat32, t: puntero a byte)
+        variable d: arreglo [2] de nat32
+        si n >= 1048576 entonces
+            d[0] := n div 1048576
+            d[1] := ((n mod 1048576) * 10) div 1048576
+            formatear(t, 24, "%u,%u MB", d)
+        sino
+            d[0] := (n + 1023) div 1024
+            formatear(t, 24, "%u K", d)
+        fin
+    fin
+
+    ; (PAQ-SIGUE) ¿es ese archivo el paquete c del catálogo firmado? (lo que
+    ; mide y su SHA-256)
+    función es_el_del_catálogo(ruta: puntero a byte, c: nat32): bool
+        av_empieza(cat_tamaño[c], "Comprobando", cat_archivo[c])
+        av_instalando := falso
+        devolver estado_archivo(ruta, cat_tamaño[c], cat_sha[c]) = 0
+    fin
+
+    ; (PAQ-SIGUE) NOMBRE.PAS, junto a lo bajado a medias: lo que tiene que
+    ; ser (lo que mide, su SHA-256 y la serie del catálogo firmado de entonces)
+    función escribe_pas(pas: puntero a byte, c: nat32)
+        variable m: nat32
+        variable d: arreglo [3] de nat32
+        variable x: arreglo [120] de byte
+        d[0] := cat_tamaño[c]
+        d[1] := pt(cat_sha[c])
+        d[2] := cat_serie
+        formatear(x, 120, "%u %s %u\r\n", d)
+        m := crear(pas)
+        si es_error(m) entonces devolver fin
+        escribe_todo(m, x, longitud(x))
+        cerrar(m)
+    fin
+
+    ; (PAQ-SIGUE) ¿lo bajado a medias (su .PAS) es del paquete c de este
+    ; catálogo? Lo mismo que mide y el mismo SHA-256; y de una serie que no
+    ; es más nueva que la de este (el catálogo no va atrás)
+    función pas_vale(pas: puntero a byte, c: nat32): bool
+        variable m, n, t, se: nat32
+        variable x: arreglo [120] de byte
+        variable w: arreglo [70] de byte
+        m := abrir(pas)
+        si es_error(m) entonces devolver falso fin
+        n := leer(m, x, 119)
+        cerrar(m)
+        si es_error(n) entonces devolver falso fin
+        x[n] := 0
+        si no palabra(x, 0, w, 70) o no texto_a_natural(w, t) o t <> cat_tamaño[c] entonces devolver falso fin
+        si no palabra(x, 1, w, 70) o no iguales(w, cat_sha[c]) entonces devolver falso fin
+        si no palabra(x, 2, w, 70) o no texto_a_natural(w, se) entonces devolver falso fin
+        si se > cat_serie entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; (PAQ-SIGUE) lo traído (bueno) se apunta: si al final no se instala, se guarda
+    función apunta_traído(ruta: puntero a byte, c: nat32)
+        si traídos_n >= MAX_PAQ entonces devolver fin
+        copiar_hasta(traído_ruta[traídos_n], ruta, RUTA)
+        traído_cat[traídos_n] := c
+        traídos_n := traídos_n + 1
+    fin
+
+    ; (PAQ-SIGUE, Acer One 10: «una vez cortada la bajada tiene que empezar
+    ; de 0 a descargar algo que ya tendría que tener») el paquete c del
+    ; catálogo: como trae, pero de Internet sigue donde se cortó. Lo bajado
+    ; a medias está en BAJADAS\NOMBRE.PAR (lo escribe DESCARGA, con
+    ; NOMBRE.PAI: de qué dirección es), y en NOMBRE.PAS lo que tiene que ser
+    ; según el catálogo firmado (lo que mide, su SHA-256, la serie): si el
+    ; catálogo dice ahora otra cosa, lo de antes no vale y se empieza de 0.
+    ; Al acabar, lo bajado tiene que ser EL DEL CATÁLOGO (lo que mide y su
+    ; SHA-256); si no, se borra y se baja otra vez desde el principio (una vez)
+    función trae_paq(c: nat32, destino: puntero a byte): bool
+        variable intento, r, k: nat32
+        variable url: arreglo [RUTA * 2] de byte
+        variable par: arreglo [RUTA] de byte
+        variable pai: arreglo [RUTA] de byte
+        variable pas: arreglo [RUTA] de byte
+        variable ta: arreglo [24] de byte
+        variable tb: arreglo [24] de byte
+        variable d: arreglo [3] de nat32
+        busca_origen()
+        si no es_red entonces devolver trae(cat_archivo[c], destino) fin
+        di_avance(0, 0, "Bajando", cat_archivo[c])
+        en_base("BAJADAS", destino)
+        crear_carpeta(destino)
+        concatenar(destino, "\\")
+        concatenar(destino, cat_archivo[c])
+        con_ext(destino, ".PAR", par)
+        con_ext(destino, ".PAI", pai)
+        con_ext(destino, ".PAS", pas)
+        ; ¿ya está aquí, entero? (otra vez que no se llegó a instalar)
+        si existe(destino) entonces
+            si es_el_del_catálogo(destino, c) entonces
+                imprimir1("Ya estaba bajado: %s (mide lo que dice el catálogo y su SHA-256 es el suyo)\n", pt(cat_archivo[c]))
+                apunta_traído(destino, c)
+                devolver cierto
+            fin
+            si cancelado entonces devolver falso fin
+            r := borrar(destino)
+            si r = EN_USO entonces
+                imprimir1("paquetes: %s lo está usando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                devolver falso
+            fin
+        fin
+        ; lo bajado a medias: ¿es de este paquete, el del catálogo de ahora?
+        si existe(par) entonces
+            k := mide(par)
+            si no pas_vale(pas, c) o k > cat_tamaño[c] entonces
+                r := borrar(par)
+                si r = EN_USO entonces
+                    imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                    devolver falso
+                fin
+                borrar(pai)
+                borrar(pas)
+                imprimir1("paquetes: lo bajado a medias de %s no es lo que dice ahora el catálogo (otra suma): se empieza de 0\n", pt(cat_archivo[c]))
+            sino si k = cat_tamaño[c] entonces
+                ; (entero: de otra vez que se bajó y no se instaló)
+                si es_el_del_catálogo(par, c) y no es_error(renombrar(par, destino)) entonces
+                    borrar(pai)
+                    borrar(pas)
+                    imprimir1("Ya estaba bajado: %s (mide lo que dice el catálogo y su SHA-256 es el suyo)\n", pt(cat_archivo[c]))
+                    apunta_traído(destino, c)
+                    devolver cierto
+                fin
+                si cancelado entonces devolver falso fin
+                si es_error(borrar(par)) entonces
+                    imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                    devolver falso
+                fin
+                borrar(pai)
+                borrar(pas)
+                imprimir1("paquetes: lo bajado de %s no es lo del catálogo firmado: se empieza de 0\n", pt(cat_archivo[c]))
+            sino
+                tamaño_texto(k, ta)
+                tamaño_texto(cat_tamaño[c], tb)
+                d[0] := pt(cat_archivo[c])
+                d[1] := pt(ta)
+                d[2] := pt(tb)
+                imprimir("Sigue donde se cortó: %s (%s de %s)\n", dirección(d[0]))
+            fin
+        fin
+        para intento desde 1 hasta 2 hacer
+            escribe_pas(pas, c)
+            une(url, origen, cat_archivo[c])
+            si no descarga(url, destino) entonces
+                si cancelado entonces
+                    borrar(pas)
+                sino si existe(par) entonces
+                    tamaño_texto(mide(par), ta)
+                    tamaño_texto(cat_tamaño[c], tb)
+                    d[0] := pt(cat_archivo[c])
+                    d[1] := pt(ta)
+                    d[2] := pt(tb)
+                    imprimir("paquetes: lo bajado de %s (%s de %s) queda guardado: al volver a probar, sigue donde se cortó\n", dirección(d[0]))
+                sino
+                    borrar(pas)
+                fin
+                devolver falso
+            fin
+            ; (lo que manda: el SHA-256 del catálogo firmado)
+            si es_el_del_catálogo(destino, c) entonces
+                borrar(pas)
+                apunta_traído(destino, c)
+                devolver cierto
+            fin
+            borrar(destino)
+            borrar(par)
+            borrar(pai)
+            borrar(pas)
+            si cancelado entonces devolver falso fin
+            si intento = 1 entonces
+                imprimir1("paquetes: lo bajado de %s no es lo del catálogo firmado (no mide lo mismo o su SHA-256 no es el suyo): se borra y se baja otra vez desde el principio\n", pt(cat_archivo[c]))
+            sino
+                imprimir1("paquetes: lo bajado de %s otra vez no es lo del catálogo firmado (no mide lo mismo o su SHA-256 no es el suyo): no se usa\n", pt(cat_archivo[c]))
+            fin
+        fin
+        devolver falso
     fin
 
     ; salta n palabras de t: dónde empieza lo demás
@@ -1066,15 +1315,46 @@ módulo UPaquetes
         devolver cierto
     fin
 
+    ; (PAQ-SIGUE) ¿está ya instalado el paquete c del catálogo (esa versión o una más nueva)?
+    función ya_puesto(c: nat32): bool
+        variable v: arreglo [16] de byte
+        si no versión_instalada(cat_nombre[c], v) entonces devolver falso fin
+        devolver compara(v, cat_versión[c]) >= 0
+    fin
+
     ; lo traído de Internet a BAJADAS ya no hace falta (instalado o no):
     ; fuera, que en una memoria pequeña son megas
-    función suelta_bajadas()
+    ; (PAQ-SIGUE) si no se ha instalado (otro no se ha podido bajar, falta
+    ; sitio...), lo traído entero y bueno no se tira: pasa a NOMBRE.PAR con
+    ; su NOMBRE.PAS (lo que tiene que ser), y la próxima vez no se baja otra
+    ; vez (se mira su SHA-256 y listo). Al cancelar, fuera (como estaba)
+    función suelta_bajadas(instalado: bool)
         variable i: nat32
         variable b: arreglo [RUTA] de byte
+        variable par: arreglo [RUTA] de byte
+        variable x: arreglo [RUTA] de byte
         si base[0] = 0 entonces devolver fin
         en_base("BAJADAS\\", b)
+        para i desde 1 hasta traídos_n hacer
+            si existe(traído_ruta[i - 1]) entonces
+                si instalado o cancelado o ya_puesto(traído_cat[i - 1]) entonces
+                    borrar(traído_ruta[i - 1])
+                sino
+                    con_ext(traído_ruta[i - 1], ".PAR", par)
+                    borrar(par)
+                    si no es_error(renombrar(traído_ruta[i - 1], par)) entonces
+                        con_ext(traído_ruta[i - 1], ".PAI", x)
+                        borrar(x)
+                        con_ext(traído_ruta[i - 1], ".PAS", x)
+                        escribe_pas(x, traído_cat[i - 1])
+                    sino
+                        borrar(traído_ruta[i - 1])
+                    fin
+                fin
+            fin
+        fin
         para i desde 1 hasta plan_n hacer
-            si empieza_con(plan_ruta[i - 1], b) entonces borrar(plan_ruta[i - 1]) fin
+            si empieza_con(plan_ruta[i - 1], b) y existe(plan_ruta[i - 1]) entonces borrar(plan_ruta[i - 1]) fin
         fin
     fin
 
@@ -1161,6 +1441,27 @@ módulo UPaquetes
     fin
 
     ; CATALOGO.TXT: «paquete=nombre versión ARCHIVO.HPQ octetos sha256 descripción»
+    ; (GRUPOS) una línea de grupo (lo de detrás de «grupo=»): el nombre y la
+    ; descripción se quedan en el catálogo (el «|», a 0)
+    función lee_grupo(l: puntero a byte)
+        variable q: puntero a byte
+        palabra(l, 0, gr_código[gr_n], 16)
+        palabra(l, 1, gr_lista[gr_n], 256)
+        q := tras_palabras(l, 2)
+        gr_nombre[gr_n] := q
+        mientras valor(q) <> 0 y valor(q) <> '|' hacer q := q + 1 fin
+        si valor(q) = '|' entonces
+            valor(q) := 0
+            q := q + 1
+        fin
+        gr_desc[gr_n] := q
+        a_minúsculas(gr_código[gr_n])
+        si gr_código[gr_n][0] <> 0 y gr_lista[gr_n][0] <> 0 entonces
+            si valor(gr_nombre[gr_n]) = 0 entonces gr_nombre[gr_n] := gr_código[gr_n] fin
+            gr_n := gr_n + 1
+        fin
+    fin
+
     función carga_catálogo(): bool
         variable m, n, k, t: nat32
         variable p, l: puntero a byte
@@ -1195,6 +1496,7 @@ módulo UPaquetes
         cat_tipos_n := 0
         cat_sis_n := 0
         cat_serie := 0
+        gr_n := 0
         p := cat
         mientras p < cat + n y cat_n < MAX_PAQ hacer
             l := p
@@ -1214,6 +1516,10 @@ módulo UPaquetes
             si empieza_por(l, "sistema=") y cat_sis_n < MAX_PAQ entonces
                 palabra(l + 8, 0, cat_sis[cat_sis_n], 12)
                 si cat_sis[cat_sis_n][0] <> 0 entonces cat_sis_n := cat_sis_n + 1 fin
+            fin
+            ; (GRUPOS) «grupo=código p1,p2,... Nombre|Descripción»
+            si empieza_por(l, "grupo=") y gr_n < MAX_GRUPOS entonces
+                lee_grupo(l + 6)
             fin
             si empieza_por(l, "paquete=") entonces
                 l := l + 8
@@ -1444,7 +1750,7 @@ módulo UPaquetes
             devolver falso
         fin
         si no cabe_bajada(c) entonces devolver falso fin       ; (RÁPIDO)
-        si se_cancela() o no trae(cat_archivo[c], r) entonces devolver falso fin
+        si se_cancela() o no trae_paq(c, r) entonces devolver falso fin        ; (PAQ-SIGUE)
         cab := lee_cabecera(r, largo)
         si cab = nulo entonces
             imprimir1("paquetes: %s no es un paquete\n", pt(r))
@@ -2067,16 +2373,24 @@ módulo UPaquetes
     ; también en la entrada del núcleo de antes. buf tiene el GRUB.CFG; da
     ; la entrada (en cfg_ant, si hace falta cambiarla)
     variable cfg_ant: arreglo [2048] de byte
+    ; (0.8.12b, el Acer One 10) y « sinacpi», si la primera entrada lo lleva
+    ; (INSTALAR lo hereda de la memoria: con ACPI, ese equipo se queda parado)
     función con_sdhci(e: puntero a byte): puntero a byte
-        variable tok: arreglo [160] de byte
+        variable tok: arreglo [176] de byte
         variable p: puntero a byte
         variable i, j, k: nat32
+        tok[0] := 0
+        si buscar(buf, "NUCLEO.BIN escritorio escritura sinacpi") <> nulo entonces Textos32.copiar(tok, " sinacpi") fin
         p := buscar(buf, " sdhci=")
-        si p = nulo entonces devolver e fin
-        k := 0
-        mientras k < 150 y p[k] <> 0 y (k = 0 o p[k] > ' ') hacer
-            tok[k] := p[k]
-            k := k + 1
+        si p = nulo y tok[0] = 0 entonces devolver e fin
+        k := longitud(tok)
+        si p <> nulo entonces
+            i := 0
+            mientras i < 150 y p[i] <> 0 y (i = 0 o p[i] > ' ') hacer
+                tok[k] := p[i]
+                k := k + 1
+                i := i + 1
+            fin
         fin
         tok[k] := 0
         i := 0
@@ -2214,6 +2528,8 @@ módulo UPaquetes
         escribir("  PAQUETES INSTALA X.HPQ        instala ese archivo de paquete\n")
         escribir("  PAQUETES ACTUALIZA [nombre]   pone al día lo instalado (también un usuario normal, con el catálogo firmado)\n")
         escribir("  PAQUETES QUITA nombre         lo quita (/DEPENDIENTES: y lo que lo necesite)\n")
+        escribir("  PAQUETES GRUPOS               los grupos («Toda la Oficina»...) y lo que llevan\n")
+        escribir("  PAQUETES INSTALA GRUPO=nombre lo que falte de un grupo; QUITA GRUPO=nombre, el grupo\n")
         escribir("  PAQUETES REPARA [nombre]      comprueba sus archivos y vuelve a poner lo dañado\n")
         escribir("  PAQUETES ARCHIVOS nombre      sus archivos, y si están como se instalaron\n")
         escribir("  PAQUETES SUELTOS              los programas que no son de ningún paquete\n")
@@ -2436,6 +2752,20 @@ módulo UPaquetes
                     escribir("\n")
                 fin
             fin
+            ; (GRUPOS) «g|código|nombre|descripción|p1,p2...|lo que sale al quitarlo»
+            para i desde 1 hasta gr_n hacer
+                escribir("g|", gr_código[i - 1], "|", gr_nombre[i - 1], "|", gr_desc[i - 1], "|", gr_lista[i - 1], "|")
+                quitables(i - 1, falso)
+                alguno := falso
+                para j desde 1 hasta ins_n hacer
+                    si gr_sale[j - 1] entonces
+                        si alguno entonces escribir(",") fin
+                        escribir(ins_nombre[j - 1])
+                        alguno := cierto
+                    fin
+                fin
+                escribir("\n")
+            fin
         fin
     fin
 
@@ -2522,7 +2852,7 @@ módulo UPaquetes
                         escribir("  instale su paquete a mano (PAQUETES INSTALA X:\\...\\A.HPQ /FORZAR)\n")
                         devolver falso
                     fin
-                    si no trae(cat_archivo[c], r) entonces devolver falso fin
+                    si no trae_paq(c, r) entonces devolver falso fin       ; (PAQ-SIGUE)
                     cab := lee_cabecera(r, largo)
                     si cab = nulo entonces
                         imprimir1("paquetes: %s no es un paquete\n", pt(r))
@@ -2600,6 +2930,260 @@ módulo UPaquetes
                 escribir("\n")
             fin
         fin
+    fin
+
+    ; =========================================================================
+    ;  (GRUPOS, 25/11/2026) Los grupos: «Toda la Oficina», «Todo Internet y
+    ;  redes»... (las líneas «grupo=» del catálogo)
+    ; =========================================================================
+    ; el grupo de ese código (NINGUNO si no está)
+    función grupo_de(código: puntero a byte): nat32
+        variable i: nat32
+        para i desde 1 hasta gr_n hacer
+            si iguales_sin_caja(gr_código[i - 1], código) entonces devolver i - 1 fin
+        fin
+        devolver NINGUNO
+    fin
+
+    ; el k-ésimo paquete del grupo g (falso si no hay tantos)
+    función miembro(g: nat32, k: nat32, destino: puntero a byte): bool
+        variable p: puntero a byte
+        variable i: nat32
+        p := gr_lista[g]
+        mientras k > 0 y valor(p) <> 0 hacer
+            si valor(p) = ',' entonces k := k - 1 fin
+            p := p + 1
+        fin
+        i := 0
+        mientras valor(p) <> 0 y valor(p) <> ',' y i < 11 hacer
+            destino[i] := minúscula(valor(p))
+            i := i + 1
+            p := p + 1
+        fin
+        destino[i] := 0
+        devolver i > 0
+    fin
+
+    ; ¿lo marca el catálogo del sistema («sistema=»)?
+    función es_del_sistema(nombre: puntero a byte): bool
+        variable i: nat32
+        para i desde 1 hasta cat_sis_n hacer
+            si iguales(cat_sis[i - 1], nombre) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; cuántos tiene el grupo (de los que están en el catálogo), cuántos están
+    ; instalados, y lo que se trae de los que faltan (octetos de sus .HPQ)
+    función cuenta_grupo(g: nat32, ref total: nat32, ref hay: nat32, ref falta_oct: nat32)
+        variable k, c: nat32
+        variable n: arreglo [12] de byte
+        total := 0
+        hay := 0
+        falta_oct := 0
+        k := 0
+        mientras miembro(g, k, n) hacer
+            k := k + 1
+            c := mejor_del_catálogo(n, 0, "")
+            si instalado(n) <> NINGUNO entonces
+                total := total + 1
+                hay := hay + 1
+            sino si c <> NINGUNO entonces
+                total := total + 1
+                falta_oct := falta_oct + cat_tamaño[c]
+            fin
+        fin
+    fin
+
+    ; ¿está entero (todo lo suyo del catálogo, instalado)?
+    función grupo_entero(g: nat32): bool
+        variable t, h, oc: nat32
+        cuenta_grupo(g, t, h, oc)
+        devolver t > 0 y h = t
+    fin
+
+    ; lo que sale al quitar el grupo g: en «gr_sale» (por lo instalado). Lo del
+    ; sistema, lo imprescindible y lo de otro grupo entero se queda; y, luego,
+    ; lo que necesite algo que se queda. Con «di», dice por qué se queda cada uno.
+    función quitables(g: nat32, di: bool): nat32
+        variable k, j, i, h, n_: nat32
+        variable n: arreglo [12] de byte
+        variable r: arreglo [100] de byte
+        variable más, otro: bool
+        para i desde 1 hasta ins_n hacer gr_sale[i - 1] := falso fin
+        k := 0
+        mientras miembro(g, k, n) hacer
+            k := k + 1
+            j := instalado(n)
+            si j = NINGUNO entonces seguir fin
+            si imprescindible(j, r) entonces
+                si di entonces imprimir2("  se queda %s: es imprescindible (%s)\n", pt(n), pt(r)) fin
+                seguir
+            fin
+            si es_del_sistema(n) entonces
+                si di entonces imprimir1("  se queda %s: es del sistema\n", pt(n)) fin
+                seguir
+            fin
+            otro := falso
+            para h desde 1 hasta gr_n hacer
+                si no otro y h - 1 <> g entonces
+                    i := 0
+                    mientras miembro(h - 1, i, r) hacer
+                        si iguales(r, n) y grupo_entero(h - 1) entonces
+                            otro := cierto
+                            si di entonces imprimir2("  se queda %s: es también de «%s», que está entero\n", pt(n), pt(gr_nombre[h - 1])) fin
+                            romper
+                        fin
+                        i := i + 1
+                    fin
+                fin
+            fin
+            si no otro entonces gr_sale[j] := cierto fin
+        fin
+        ; lo que necesita uno que se queda, se queda (hasta que no cambie nada)
+        más := cierto
+        mientras más hacer
+            más := falso
+            para j desde 1 hasta ins_n hacer
+                si gr_sale[j - 1] entonces
+                    para i desde 1 hasta ins_n hacer
+                        si gr_sale[j - 1] y i <> j y no gr_sale[i - 1] y necesita_a(i - 1, j - 1) entonces
+                            gr_sale[j - 1] := falso
+                            más := cierto
+                            si di entonces imprimir2("  se queda %s: lo necesita %s\n", pt(ins_nombre[j - 1]), pt(ins_nombre[i - 1])) fin
+                        fin
+                    fin
+                fin
+            fin
+        fin
+        n_ := 0
+        para i desde 1 hasta ins_n hacer si gr_sale[i - 1] entonces n_ := n_ + 1 fin fin
+        devolver n_
+    fin
+
+    ; PAQUETES GRUPOS: cada grupo, lo que lleva y cómo está
+    función di_grupos(): bool
+        variable g, k, t, h, oc: nat32
+        variable n: arreglo [12] de byte
+        variable d: arreglo [4] de nat32
+        si no carga_catálogo() entonces
+            escribir("paquetes: sin catálogo no se saben los grupos\n")
+            devolver falso
+        fin
+        si gr_n = 0 entonces
+            imprimir1("El catálogo de %s no trae grupos.\n", pt(origen))
+            devolver cierto
+        fin
+        imprimir1("Grupos de paquetes de %s:\n", pt(origen))
+        para g desde 1 hasta gr_n hacer
+            cuenta_grupo(g - 1, t, h, oc)
+            escribir("  ")
+            columna(gr_código[g - 1], 14)
+            escribir(gr_nombre[g - 1])
+            d[0] := h
+            d[1] := t
+            d[2] := (oc + 1023) div 1024
+            si t > 0 y h = t entonces
+                imprimir2(": ya está todo (%u de %u)\n", d[0], d[1])
+            sino
+                imprimir(": %u de %u instalados (faltan %u K)\n", d)
+            fin
+            escribir("      ")
+            k := 0
+            mientras miembro(g - 1, k, n) hacer
+                si k > 0 entonces escribir(", ") fin
+                escribir(n)
+                si instalado(n) <> NINGUNO entonces
+                    escribir(" (sí)")
+                sino si mejor_del_catálogo(n, 0, "") = NINGUNO entonces
+                    escribir(" (no está en el catálogo)")
+                fin
+                k := k + 1
+            fin
+            escribir("\n")
+        fin
+        devolver cierto
+    fin
+
+    ; INSTALA GRUPO=código: al plan, lo que falta (lo que no se pueda, a los
+    ; fallos, con su motivo, y se sigue con lo demás)
+    función planea_grupo(código: puntero a byte): bool
+        variable g, k, pn, on: nat32
+        variable n: arreglo [12] de byte
+        variable d: arreglo [4] de nat32
+        si no carga_catálogo() entonces
+            escribir("paquetes: sin catálogo no se saben los grupos\n")
+            devolver falso
+        fin
+        g := grupo_de(código)
+        si g = NINGUNO entonces
+            imprimir1("paquetes: el catálogo no trae el grupo «%s» (PAQUETES GRUPOS los dice)\n", pt(código))
+            devolver falso
+        fin
+        si gr_pedido <> NINGUNO entonces devolver mal("un grupo cada vez") fin
+        gr_pedido := g
+        d[0] := pt(gr_nombre[g])
+        d[1] := pt(gr_código[g])
+        imprimir("Grupo «%s» (%s):", dirección(d[0]))
+        k := 0
+        mientras miembro(g, k, n) hacer
+            escribir(" ", n)
+            k := k + 1
+        fin
+        escribir("\n")
+        k := 0
+        mientras miembro(g, k, n) y k < MAX_PAQ hacer
+            gr_ya[k] := instalado(n) <> NINGUNO
+            gr_fallo[k] := nulo
+            si no gr_ya[k] y en_plan(n) = NINGUNO entonces
+                si mejor_del_catálogo(n, 0, "") = NINGUNO entonces
+                    gr_fallo[k] := "no está en el catálogo"
+                sino
+                    pn := plan_n
+                    on := orden_n
+                    si no planea(n, 0, "", 0) entonces
+                        plan_n := pn
+                        orden_n := on
+                        si se_cancela() entonces devolver falso fin
+                        gr_fallo[k] := "no se puede traer, o lo que necesita no se puede poner (lo dice arriba)"
+                    fin
+                fin
+            fin
+            k := k + 1
+        fin
+        devolver cierto
+    fin
+
+    ; y, al final, lo que ha pasado: instalados, ya estaban y los fallos
+    función resumen_grupo()
+        variable g, k, ins, ya, mal_: nat32
+        variable n: arreglo [12] de byte
+        variable d: arreglo [4] de nat32
+        g := gr_pedido
+        si g = NINGUNO entonces devolver fin
+        ins := 0
+        ya := 0
+        mal_ := 0
+        k := 0
+        mientras miembro(g, k, n) y k < MAX_PAQ hacer
+            si gr_ya[k] entonces
+                ya := ya + 1
+            sino si instalado(n) <> NINGUNO entonces
+                ins := ins + 1
+            sino
+                mal_ := mal_ + 1
+                si gr_fallo[k] = nulo entonces
+                    si cancelado entonces gr_fallo[k] := "cancelado" sino gr_fallo[k] := "no se ha podido instalar (lo dice arriba)" fin
+                fin
+                imprimir2("  fallo %s: %s\n", pt(n), pt(gr_fallo[k]))
+            fin
+            k := k + 1
+        fin
+        d[0] := pt(gr_código[g])
+        d[1] := ins
+        d[2] := ya
+        d[3] := mal_
+        imprimir("Grupo %s: %u instalados, %u ya estaban, %u fallos.\n", dirección(d[0]))
     fin
 
     ; hace el plan: comprueba que todo cabe junto, las sumas de todo, y
@@ -2688,6 +3272,11 @@ módulo UPaquetes
             k := k + 1
             si palabra_[0] = '/' entonces seguir fin
             alguno := cierto
+            si empieza_por(palabra_, "grupo=") o empieza_por(palabra_, "GRUPO=") entonces
+                ; (GRUPOS) lo que falte del grupo
+                si no planea_grupo(dirección(palabra_[6])) entonces devolver falso fin
+                seguir
+            fin
             si es_archivo(palabra_) entonces
                 absoluta(palabra_, r)
                 cab := lee_cabecera(r, largo)
@@ -2723,6 +3312,17 @@ módulo UPaquetes
             fin
         fin
         si no alguno entonces devolver mal("¿qué paquete? PAQUETES INSTALA nombre (o X.HPQ)") fin
+        si gr_pedido <> NINGUNO y orden_n = 0 entonces
+            ; (GRUPOS) nada que poner: o ya está todo, o nada se puede
+            resumen_grupo()
+            devolver cierto
+        fin
+        k := 0
+        si gr_pedido <> NINGUNO entonces
+            si hace_plan() entonces k := 1 fin
+            resumen_grupo()
+            devolver k = 1
+        fin
         devolver hace_plan()
     fin
 
@@ -2811,6 +3411,27 @@ módulo UPaquetes
             si palabra_[0] = '/' entonces seguir fin
             alguno := cierto
             a_minúsculas(palabra_)
+            si empieza_por(palabra_, "grupo=") entonces
+                ; (GRUPOS) lo del grupo que se puede quitar
+                si no carga_catálogo() entonces
+                    escribir("paquetes: sin catálogo no se saben los grupos\n")
+                    devolver falso
+                fin
+                j := grupo_de(dirección(palabra_[6]))
+                si j = NINGUNO entonces
+                    imprimir1("paquetes: el catálogo no trae el grupo «%s» (PAQUETES GRUPOS los dice)\n", pt(dirección(palabra_[6])))
+                    devolver falso
+                fin
+                imprimir1("Quitar el grupo «%s»:\n", pt(gr_nombre[j]))
+                si quitables(j, cierto) = 0 entonces
+                    escribir("No hay nada del grupo que se pueda quitar.\n")
+                    devolver cierto
+                fin
+                para i desde 1 hasta ins_n hacer
+                    si gr_sale[i - 1] entonces sale[i - 1] := cierto fin
+                fin
+                seguir
+            fin
             j := instalado(palabra_)
             si j = NINGUNO entonces
                 imprimir1("paquetes: %s no está instalado\n", pt(palabra_))
@@ -3015,6 +3636,35 @@ módulo UPaquetes
     fin
 
     ; -------------------------------------------------------------------------
+    ; (VENTANA-ÚNICA, 28/11/2026) dos PAQUETES a la vez, nunca: dos ventanas
+    ; de «Programas y actualizaciones», o una y el Escudo trayendo sus
+    ; firmas, se pisaban (el mismo archivo bajado, AVANCE.TXT y CANCELA.TXT,
+    ; el diario de lo que se corta, el Wi-Fi y la memoria). Antes de tocar
+    ; nada, el cerrojo «PAQUETES» del núcleo (la llamada 239, unica.cas): si
+    ; lo tiene otro, «ya se está actualizando» y se espera a que acabe (como
+    ; mucho media hora). Es del núcleo y de esta tarea: si se acaba, aunque
+    ; sea a la fuerza, deja de tenerlo (no queda un cerrojo viejo). Con un
+    ; núcleo de antes (sin la llamada), se sigue como siempre
+    constante ESPERA_MÁXIMA = 30 * 60 * 100     ; media hora, en tics
+    función espera_su_turno(): bool
+        variable r, empezó: nat32
+        r := tomar_cerrojo("PAQUETES")
+        si r = 0 o es_error(r) entonces devolver cierto fin
+        imprimir1("paquetes: ya se está actualizando (lo hace la tarea %u): espero a que acabe...\n", r)
+        empezó := tics()
+        mientras tics() - empezó < ESPERA_MÁXIMA hacer
+            dormir(50)
+            r := tomar_cerrojo("PAQUETES")
+            si r = 0 o es_error(r) entonces
+                escribir("paquetes: ya ha acabado la otra; sigo\n")
+                devolver cierto
+            fin
+        fin
+        escribir("paquetes: la otra actualización sigue al cabo de media hora: inténtelo luego\n")
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
     función principal(): byte
         variable i, v: nat32
         variable u: Info_unidad
@@ -3099,6 +3749,7 @@ módulo UPaquetes
             escribir("  para el sistema instalado en el disco duro (INSTALAR).\n")
             devolver 1
         fin
+        si no espera_su_turno() entonces devolver 1 fin     ; (VENTANA-ÚNICA) de uno en uno
         Textos32.copiar(base, r)
         concatenar(base, "\\PAQUETES")
         en_base("DIARIO.TXT", diario)
@@ -3169,11 +3820,13 @@ módulo UPaquetes
             bien := sueltos()
         sino si iguales(orden_, "fichas") entonces
             fichas()
+        sino si iguales(orden_, "grupos") entonces
+            bien := di_grupos()                 ; (GRUPOS)
         sino
             imprimir1("paquetes: no sé qué es «%s» (PAQUETES AYUDA)\n", pt(orden_))
             bien := falso
         fin
-        suelta_bajadas()                                ; (RÁPIDO)
+        suelta_bajadas(bien)                            ; (RÁPIDO) (PAQ-SIGUE: si no se ha instalado, lo bueno se guarda)
         si no bien entonces se_cancela() fin
         si cancela[0] <> 0 entonces borrar(cancela) fin
         si cancelado entonces devolver 3 fin

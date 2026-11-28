@@ -50,7 +50,7 @@ RELOJ=$(relojes "+5 min") ESCRIBE=1 DISCO=$K/c.img ARRANQUE="ordenes conred" MOD
   "md otra" "copy horared.bin otra" "otra\\horared /ahora $S0,$S1" ":pausa 4" "horared" \
   "horared /ahora $S0,$S1" ":pausa 4" "horared /ahora $S0,$S1" ":pausa 4" "horared" \
   "horared /ahora $S2" ":pausa 3" "horared /ahora $S3" ":pausa 3" "horared /ahora $S0,$S3" ":pausa 4" "horared /ahora $S4" ":pausa 4" \
-  "horared /atrasa 3" "horared /atrasa 1" "horared /ahora $S0,$S1" ":pausa 4" \
+  "horared /atrasa 3" "horared /atrasa 1" "horared /atrasa 1" "horared /ahora $S0,$S1" ":pausa 4" \
   "admin" ":pausa 1" ":tecla s" ":pausa 1" "horared /ahora /forzar $S0,$S1" ":pausa 4" "admin no" \
   "descargar $B/ultima.txt -" ":pausa 6" "https /estado" ":pausa 2" > $K/c.sal 2>&1
 tr -d '\r' < $K/c.sal > $K/c.txt
@@ -76,6 +76,12 @@ mira "uno bueno y uno que miente: no dicen lo mismo y no se toca nada; y el que 
   "^hora: 10.0.2.2 no contesta$" "(HORARED.BIN ha acabado con el código 5)"
 mira "el núcleo no deja a HORARED atrasar el reloj tres horas sin el modo administrador; una (el cambio al horario de invierno), sí" \
   "^permisos: HORARED.BIN no puede atrasar el reloj 10800 segundos sin el modo administrador" "^hora: atrasado$"
+# (AUDITORÍA P7) el suelo es la hora más alta que ha marcado el reloj, no la
+# de ahora: otra hora más atrás (ya serían dos y pico desde la más alta), no.
+# Antes se dejaba, y «/ATRASA 2» en bucle llevaba el reloj días atrás
+mira "(auditoría P7) y otra hora más, no: el suelo se acumula (la hora más alta que ha marcado el reloj, menos 2 h)" \
+  "^permisos: HORARED.BIN no puede atrasar el reloj 3600 segundos sin el modo administrador"
+[ "$(grep -c '^hora: atrasado$' $S)" = 1 ] && ok "(auditoría P7) solo una de las tres «/ATRASA» se ha hecho" || ko "(auditoría P7) se han hecho $(grep -c '^hora: atrasado$' $S) «/ATRASA» (tenía que ser 1)"
 mira "con el reloj una hora atrasado, la hora de Internet ya no se pone sola; con ADMIN (lo pregunta el núcleo) y /FORZAR, sí" \
   "^hora: el reloj del PC va atrasado 1 h 0 min: no se cambia solo" "El núcleo pregunta: ORDENES.BIN" "^hora: puesta en hora: 3[56][0-9][0-9] s$"
 mira "y HTTPS sigue yendo, con la hora del reloj del PC (los servidores que mienten no la han tocado)" \

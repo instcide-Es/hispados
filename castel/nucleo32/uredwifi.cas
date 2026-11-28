@@ -248,6 +248,9 @@ módulo UredWifi
         dd[0] := nat32(dirección(nom[0]))
         si no hay_servicio entonces
             copiar(destino, "Wi-Fi: no está en marcha (no hay tarjeta Wi-Fi, o se usa solo el cable).")
+        sino si est.radio = 0 y est.aviso[0] <> 0 entonces
+            ; (HPRADIO) la radio apagada por la tecla del Wi-Fi: lo que dice WIFI.BIN
+            copiar_hasta(destino, dirección(est.aviso[0]), 160)
         sino si est.radio = 0 entonces
             ; (0.8.11, SIN-ADMIN) cuál, y dónde está el diagnóstico (línea_detalle)
             dd[0] := nat32(dirección(est.tarjeta[0]))
@@ -914,6 +917,16 @@ módulo UredWifi
                     clic(ent32(s.a), ent32(s.b), veces(s.c))
                     si foco = ID_CERRAR entonces romper fin
                     pinta()
+                sino si s.clase = EV_RUEDA entonces
+                    ; (RUEDA) la lista de redes (siete a la vista, que siguen a la
+                    ; elegida): la rueda cambia de red, una por paso
+                    si n_redes > 0 y s.c yb CON_CONTROL = 0 y pasos_rueda(s.c) <> 0 entonces
+                        si elegida < 0 entonces elegida := 0 fin
+                        elegida := elegida - pasos_rueda(s.c)
+                        si elegida < 0 entonces elegida := 0 fin
+                        si elegida >= ent32(n_redes) entonces elegida := ent32(n_redes) - 1 fin
+                        pinta()
+                    fin
                 sino si s.clase = EV_TAMAÑO entonces
                     nuevo_tamaño(ent32(s.a), ent32(s.b), tamaño_)
                     pinta()

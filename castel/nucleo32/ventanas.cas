@@ -43,7 +43,7 @@ módulo Ventanas
 
     importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores
 
-    público constante MAX_VENTANAS = 24              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús)
+    público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
 
     ; ---- las banderas de una ventana ----
@@ -1980,9 +1980,36 @@ módulo Ventanas
     ; si no se puede (no hay memoria, o la tarjeta no da ese modo): todo
     ; queda como estaba.
     público función cambia_pantalla(an: ent32, al: ent32): bool
+        devolver reajusta(an, al, 0xFFFFFFFF)
+    fin
+
+    ; (TÁCTIL 2) gira la pantalla (Video.gira: 0, 90, 180 o 270 grados): lo
+    ; mismo que al cambiarla de medida, con el ancho y el alto cambiados si
+    ; es de 90 o de 270
+    público función gira_pantalla(grados: nat32): bool
+        variable an, al: ent32
+        variable a, b: nat32
+        si no se_puede_girar() entonces devolver falso fin
+        an := pantalla.ancho
+        al := pantalla.alto
+        a := 0
+        b := 0
+        si grados = 90 o grados = 270 entonces a := 1 fin
+        si giro_pantalla = 90 o giro_pantalla = 270 entonces b := 1 fin
+        si a <> b entonces
+            an := pantalla.alto
+            al := pantalla.ancho
+        fin
+        devolver reajusta(an, al, grados)
+    fin
+
+    ; la medida nueva (an x al): con «grados» = FFFFFFFFh, otro modo de la
+    ; tarjeta (Video.cambia_modo); si no, la pantalla girada (Video.gira)
+    función reajusta(an: ent32, al: ent32, grados: nat32): bool
         variable m1, m2: puntero a byte
         variable n: nat32
         variable i: ent32
+        variable bien: bool
         si no hay_pantalla entonces devolver falso fin
         n := nat32(an * al * 4)
         m1 := reservar(n)
@@ -1993,7 +2020,8 @@ módulo Ventanas
             devolver falso
         fin
         tomar(cerrojo)
-        si no cambia_modo(nat32(an), nat32(al)) entonces
+        si grados = 0xFFFFFFFF entonces bien := cambia_modo(nat32(an), nat32(al)) sino bien := gira(grados) fin
+        si no bien entonces
             soltar(cerrojo)
             liberar(m1)
             liberar(m2)

@@ -302,6 +302,50 @@ se hace con el ratón): el registro lo dice («SIN controlador del firmware»)
 y se hará si aparece un equipo así. Si el firmware no da Timer Arch ni usa el
 8259, queda como antes (lo dice el registro).
 
+## El teclado español con HispaBIOS (0.7)
+
+**El fallo.** En el ASUS GL553VD (teclado interno, arrancando la memoria por
+UEFI, es decir, con HispaBIOS) «la Ñ no sale»: el arranque decía «Teclado
+español instalado» y aun así las teclas iban como en EE. UU. Pasaba en todos
+los equipos con HispaBIOS, con teclado PS/2 o USB.
+
+**La causa.** `TECLADO` (KEYB) cambia las teclas en el aviso de teclado de la
+BIOS (INT 15h AH = 4Fh, que la BIOS llama desde INT 09h con el código de la
+tecla) y, para los teclados USB sin 8042, por INT 2Fh AX = AD81h (HSPUSB). Con
+HispaBIOS no hay INT 09h: las teclas las da el firmware (Simple Text Input)
+**ya traducidas con su distribución, la de EE. UU.**, sin el código de la tecla,
+y `k_sondear` las metía directamente en el búfer de la BIOS (40:1E). TECLADO
+no veía ninguna.
+
+**El arreglo** (`k_keyb`, en `bios_int.inc`). El carácter de EE. UU. dice qué
+tecla es («;» es la de la Ñ, «'» la del acento, «[» la del acento grave, «`»
+la de la º, «=» la de ¡¿...): se vuelve a su código y se le da a TECLADO por
+INT 2Fh AX = AD81h, como si viniera de un teclado sin 8042, con su soltar
+detrás. Mayús, Ctrl y Alt van en 40:17 durante la llamada. Mayús se deduce
+del carácter («:» es Mayús + la tecla de la Ñ): el firmware no la dice en las
+teclas que ya la llevan (EDK II la quita del estado; en OVMF Mayús + Ñ salía
+ñ). Ctrl, Alt y los bloqueos, los del firmware si da `ReadKeyStrokeEx` (la
+parte UEFI deja su `KeyShiftState` y su `KeyToggleState` en la tabla,
+`T_TEC_EST` y `T_TEC_TOG`). AltGr (el Alt derecho del firmware) va con `E0 38` antes
+y `E0 B8` después, como el teclado de verdad. Si TECLADO no está (o está en
+US), la tecla se pone como antes. Así funcionan la ñ, la Ñ (también con Bloq
+Mayús), los acentos como teclas muertas (´ ` ^ ¨), ¿ ¡ º ª, AltGr (\ | @ # [
+] { } ~ ¬) y el euro en Hispa Ventanas (AltGr + E). Intro, Retroceso, Tab y
+Esc pasan también, para que TECLADO suelte un acento pendiente.
+
+Límites:
+- **La Ç y la de < >.** Con la distribución de EE. UU. el firmware da «\» con
+  la tecla de la Ç (2Bh) y, según el firmware, también con la de < > (56h, que
+  EE. UU. no tiene; OVMF no da nada con ella): no se distinguen. Se toma la de
+  < > (la línea de órdenes la necesita): la tecla de la Ç da < y >, y la ç sale
+  con ´ y luego c (Ç con Mayús).
+- Si el firmware ya da letras que EE. UU. no tiene (ñ, ç...), es que lleva la
+  distribución del país: desde esa tecla HispaBIOS deja de pasárselas a
+  TECLADO (`k_local`), que las traduciría dos veces.
+- Sin `ReadKeyStrokeEx` no hay AltGr (el firmware no dice si está pulsado).
+
+`INT 15h AX = 4842h` da ahora BX = 0007h. Prueba: `tests/run_teclado_es_tests.sh`.
+
 ## El reloj en los equipos con el 8254 parado (0.4)
 
 **El fallo.** En el Monovate 14.1 (Core i3-1115G4, firmware AMI de 2024) la

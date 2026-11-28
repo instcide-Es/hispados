@@ -1,0 +1,24 @@
+; =============================================================================
+;  ureinicia.cas - (AUDITORÍA) un programa normal llama a la 66 (reiniciar):
+;  el núcleo dice que no (pruebas.sh, parte 8)
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UReinicia
+
+    modelo usuario
+
+    función ll(n: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            int 0x80
+        fin
+    fin
+
+    función principal(): byte
+        escribir("reinicia: soy un programa normal y llamo a la 66\n")
+        ll(66)
+        escribir("reinicia: la 66 no me ha dejado; sigo\n")
+        devolver 0
+    fin
+
+fin UReinicia.

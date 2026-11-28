@@ -237,7 +237,10 @@ cuarta parte, los discos y el USB).
 | `touchpad.cas` (Touchpad) | (TOUCHPAD) **El touchpad Synaptics en modo absoluto**: de sus paquetes, el ratón (mover, tocar para hacer clic, el borde derecho como rueda, dos dedos, la palma); sin tocar el equipo (sección 14 sexvicies). |
 | `hiddesc.cas` (Hiddesc) | (I2CHID) **Los descriptores de informe HID**, sin tocar el equipo: dónde van los botones, los ejes y la rueda del ratón, el «modo de entrada» de los touchpads de precisión; y lo de HID sobre I2C (el descriptor de 30 octetos, las órdenes). Lo usan `usbhid.cas` e `i2chid.cas` (sección 14 duodetricies). |
 | `i2c.cas` (I2c) | (I2CHID) **Las controladoras I2C de Intel LPSS** (DesignWare; Skylake en adelante): sacarlas del reinicio, la velocidad, escribir y leer con «repeated start» (sección 14 duodetricies). |
-| `i2chid.cas` (I2chid) | (I2CHID) **Los touchpads HID sobre I2C**: lo que dice ACPI.BIN (la llamada 159), RESET, el descriptor de informe, el modo ratón y leer sus informes (sección 14 duodetricies). |
+| `i2chid.cas` (I2chid) | (I2CHID) **Los touchpads HID sobre I2C**: lo que dice ACPI.BIN (la llamada 159), RESET, el descriptor de informe, el modo ratón y leer sus informes (sección 14 duodetricies). (TÁCTIL, 0.8.14) Y **las pantallas táctiles** (la FocalTech FTSC9999 del Acer One 10): el modo del dispositivo a 2, puntero absoluto; tocar es un clic, mantener 0,8 s el botón secundario, moverse arrastra; «tactil=c/x/y» la gira. |
+| `i2cacpi.cas` (I2cacpi) | (TÁCTIL, 0.8.14) **Las I2C de modo ACPI sin ACPI** (Bay Trail): lee `\I2C.TXT` (lo aprende `acpi/pentium/lpss.c` en un arranque con ACPI: las I2C 80860F41, las patillas de sus `_PS0`, la pantalla y los demás aparatos) o «i2c=UID:BASE[:BASE1]/ESCLAVO[:REG]»; y `\PONTACTIL.TXT` (la memoria de prueba copia el núcleo nuevo a lo instalado). (TÁCTIL 2) Todas las I2C con `_STA`, lo que escriben sus `_PS0` en la memoria («mem=»), 300 ms tras el reinicio de la pantalla, y la batería por I2C sin ACPI («bateria=», a la pila de la bandeja). |
+| `acel.cas` (Acel) | (TÁCTIL, 0.8.14) **El acelerómetro** (Bosch BMA2x2, Kionix KXCJ9, Memsic MXC4005/6655, por su `_HID`): hacia dónde está la pantalla, en el registro y en el Administrador de dispositivos. (TÁCTIL 2) Con él, **el escritorio gira la pantalla** (90, 180, 270: `Video.gira`, `Ventanas.gira_pantalla`); «Bloquear el giro de la pantalla» en el menú del tapiz, «singiro» y «giroinverso» en la línea del cargador. |
+| `tactilsim.cas` (Tactilsim) | (TÁCTIL, 0.8.14) Con «tactilsim», las pruebas: la DesignWare de mentira, registro a registro, con una pantalla FocalTech en 38h y un guion de toques (parte 61). (TÁCTIL 2) Con «tactilsim=acer», la del Acer de verdad: la pantalla solo en la I2C4, que no contesta hasta 200 ms después de soltar su reinicio (la patilla FED0D098h) y con el descriptor en 0000h; un Kionix KXCJ9 en la I2C3 que se gira; el medidor de la batería en la I2C1. |
 | `ventanas.cas` (Ventanas) | El **gestor de ventanas**: un lienzo por ventana, el marco, el orden, componer solo lo que cambia con doble búfer, la flecha (y sus formas), mover y **cambiar de tamaño**, y repartir el ratón y las teclas. |
 | `emergente.cas` (Emergente) | Los **menús emergentes**: el del botón secundario y el que cuelga de una barra de menús. |
 | `terminal.cas` (Terminal) | Los **terminales**: dos tubos para que una ventana tenga dentro al intérprete de órdenes y a sus programas. |
@@ -500,8 +503,9 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 175 | (PANEL, NTP) **la hora exacta**: EBX = 0, el reloj del PC en segundos desde el 1/1/2000; EBX = 1, ponerlo a ECX (como la 67, y HORARED.BIN sin atrasarlo más de 2 horas) | `hora_exacta`, `poner_hora_exacta` | el reloj, o 0 / `DENEGADO` |
 | 177 | (PUNTEROS) **el puntero del ratón**: EBX = 0, la forma sobre la ventana ECX (EDX); 1, la de una zona (EDX, una `Zona`); 2, leer los ajustes (a ECX); 3, cambiarlos (el Panel o el modo administrador); 4, pintar uno en un mapa del programa; 5, la forma de ahora (sección 14 septemvicies) | `puntero_de_ventana`, `zona_de_puntero`... (`ppuntero.cas`) | 0, `NO_VALE` o `DENEGADO` |
 | 158 | (PROTEGE; **solo los servicios**) el sello de la tarea EBX (los de `permisos.cas`; con el bit 31, es un servicio) | `sello_de_tarea` | el sello, o `NO_VALE` |
-| 159 | (I2CHID; **solo el servicio de ACPI**) un touchpad HID sobre I2C (PNP0C50): EBX, una `Ficha_i2c` (196 octetos: la `struct pe_i2chid` de `acpi/pentium/pentium.h`); 0, ya están todos (sección 14 duodetricies) | — | 0 |
+| 159 | (I2CHID; **solo el servicio de ACPI**) un touchpad HID sobre I2C (PNP0C50): EBX, una `Ficha_i2c` (versión 1, 196 octetos; (TÁCTIL) versión 2, 224, con la I2C de modo ACPI: sus zonas, IRQ, `_UID`, reloj, `_SEM` y la patilla de la GpioInt; la `struct pe_i2chid` de `acpi/pentium/pentium.h`); 0, ya están todos (sección 14 duodetricies) | — | 0 |
 | 160 | (SDHCI; **solo el servicio de ACPI**) una controladora SD/eMMC de «modo ACPI»: EBX, una `Ficha_sdhci` (108 octetos: la `struct pe_sdhci` de `acpi/pentium/pentium.h`); 0, ya están todas (se guardan `ARRANQUE.TXT` y `\SDHCI.TXT`) | — | 0 |
+| 161 | (TÁCTIL 2; **solo los servicios**) **un aviso en grande**: EBX, un texto (página 437, «\n» parte las líneas, hasta 127 letras) en letras grandes en el centro de la pantalla, otra vez cada 2 s (la entrada 2 de la memoria del Acer: «Ya está aprendido: apague con el botón de encendido») | `Video.aviso_grande` | 0, o `NO_VALE` |
 | 100 | (WIFI) **pedir al servicio Wi-Fi** (`WIFI.BIN`), como la 90 (sección 14 octies) | — | la primera palabra de la respuesta (`SIN_WIFI` si no hay servicio) |
 
 Desde la 0.8.4 (PROTEGE), **lo que toca archivos del sistema pasa por
@@ -804,6 +808,74 @@ pasan de Unicode a la página 437 (lo que no está en ella sale como `_`). `DIR`
 enseña a la derecha, y un archivo o una carpeta se puede **abrir por su nombre
 largo** (sin distinguir mayúsculas) igual que por el corto. Al borrar o cambiar de
 nombre, los trozos se tachan con la entrada (que no queden sueltos).
+
+### La pantalla táctil, el acelerómetro y la batería del Acer One 10 (TÁCTIL y TÁCTIL 2, 28/11)
+
+Las I2C del **Acer One 10 S1002** (Bay Trail) van en «modo ACPI» (80860F41,
+I2C1 a I2C5, sin PCI): las aprende `acpi/pentium/lpss.c` en un arranque con
+ACPI y las deja en **`\I2C.TXT`**, que lee `i2cacpi.cas` en los arranques
+sin ACPI (el Acer se congela con ACPI.BIN). **Lo que dijo el Acer de
+verdad** el 28/11 (sus tablas, desensambladas con iasl):
+
+- **La pantalla**, `\_SB.I2C4.TCS7` (FocalTech **FTSC9999**, `_CID` PNP0C50;
+  la que lleva porque `C4TP` = 7): 38h a 400 kHz, una **`Interrupt` 68**
+  directa al IOAPIC (no una GpioInt) y un GpioIo: la **patilla 26 de GPO1**
+  (NCORE, `FED0D098h`), su reinicio. Su **`_PS0`**: la patilla a 0, 35 ms, a
+  1, 120 ms; nada más (ninguna otra patilla de energía). Su **`_DSM`** de HID
+  sobre I2C (3CDFF6F7-..., revisión 1, función 1) **devuelve `Zero`**, un
+  entero: **el descriptor HID está en el registro 0000h** (Linux,
+  `i2c_hid_acpi_get_descriptor`, y Windows leen ahí). El fallo del primer
+  intento: el núcleo tomaba el 0 como «no lo dice» y probaba 0001h y 0020h,
+  que dan 30 ceros. Ahora el 0000h vale (y lpss.c escribe FFFFFFFF cuando
+  el `_DSM` no dice nada); si todo lo leído son ceros, otra vuelta medio
+  segundo después y a 100 kHz; y tras soltar el reinicio, 300 ms antes de
+  hablarle (el `_PS0` solo espera 120; edt-ft5x06 de Linux, 300). Como Linux
+  (`i2c_hid_core`): el descriptor primero, luego SET_POWER, 1 ms y RESET. El
+  reloj: la I2C4 va a 100 MHz (800h = 0, como `byt_i2c_setup`), sin SSCN ni
+  FMCN: a 400 kHz, HCNT 82 y LCNT 159 (tHIGH 0,6 µs + 0,3; tLOW 1,3 + 0,3),
+  lo de `i2c_dw_scl_hcnt/lcnt`. El núcleo no lleva IOAPIC: la pantalla se
+  lee cada 10 ms.
+- **El acelerómetro**, `\_SB.I2C3.SPBF` (**SMO8500**, el Kionix KXCJ9 del
+  kxcjk-1013 de Linux; `C3GS` = 2): 0Fh a 400 kHz. Por eso `\I2C.TXT` lleva
+  ahora **todas las I2C con `_STA`** (menos las de `_SEM` 1) y solo los
+  aparatos que están (el Acer declara unos 40, casi todos con `_STA` 0). Con
+  él, el escritorio **gira la pantalla** (`vigila_giro`, cada segundo: la
+  misma postura dos veces seguidas; plana no cambia nada): `Video.gira`
+  dibuja en un lienzo aparte, con el ancho y el alto cambiados, y `volcar()`
+  lo pasa girado; la pantalla táctil sigue el giro. **«Bloquear el giro de
+  la pantalla»** en el menú del tapiz (y «Girar la pantalla sola» para
+  quitarlo); «singiro» en la línea del cargador, bloqueado desde el
+  principio; «giroinverso», 90 por 270 (si el chip va montado al revés).
+- **Las I2C sin PCI se encienden** por sus `_PS0`, que escriben en la
+  **memoria** (no en patillas): el PSAT (D0) de su configuración PCI, que no
+  está en su `_CRS` (la región KEYS), y en la I2C1 los MPC3/MPC4 de
+  `FED030B8h`. lpss.c atiende la memoria de las I2C (un manejador de
+  SystemMemory en cada una) y apunta lo que escriben sus `_PS0` como
+  «mem=DIRECCIÓN VALOR BITS», que el núcleo repite.
+- **La batería**: el MAX17047 tiene `_STA` 0 (no lo lleva); el PMIC
+  INT33FD (Crystal Cove) está en la I2C5 (5Eh, 1 MHz; su `_SEM` da 0); la
+  batería `\_SB.I2C1.BATC` lee por GenericSerialBus el medidor **FGCP: 55h
+  de la I2C1** (un TI bq27xxx, órdenes de dos octetos: 04h el voltaje, 0Ch lo
+  que queda, 0Eh la carga llena, 10h la corriente, 1Ch el %) y el cargador
+  DVBQ (bq24296, 6Bh). Con ACPI la atiende lpss.c; y lpss.c lee `_BIX` y
+  `_BST` comparando lo que dan con lo que contesta el medidor, para dejar en
+  `\I2C.TXT` qué orden es qué («bateria=»): sin ACPI, `i2cacpi.cas` lo lee
+  cada 30 s y lo da a la pila de la bandeja (`Energia.pon_pila_i2c`).
+- **La entrada 2 de la memoria** (con ACPI) deja al Acer sin USB: en cuanto
+  guarda `\I2C.TXT` y `\EQUIPO`, dice en grande «**Ya está aprendido: apague
+  con el botón de encendido**» (la llamada 161).
+
+Las pruebas (parte 61, `castel/pruebas_tactil.sh`): **`tests/acpi/acer-real.asl`**,
+una SSDT sacada de la DSDT de verdad (la GPO1, las I2C1 a I2C5 con sus
+`_PS0`, la TCS7 con su `_DSM` y su `_PS0` tal cual, el SMO8500, el PMIC y la
+BATC con sus regiones GenericSerialBus; la DSDT no va en el repositorio ni la
+MSDM se guarda nunca), con acpi_sim (lo de `\I2C.TXT`, con un bq27xxx de
+mentira en 55h) y con QEMU (con ACPI y «fichaequipo»: `\I2C.TXT`, `\EQUIPO` y
+el aviso en grande; sin ACPI con **«tactilsim=acer»**: la pantalla de mentira
+no contesta hasta 200 ms después de soltar su reinicio y solo tiene el
+descriptor en 0000h; un KXCJ9 de mentira en la I2C3 que se gira y la
+pantalla que gira 270 grados; un toque en el Inicio girado; y la pila sin
+ACPI).
 
 ### Las tarjetas SD y el eMMC (SDHCI, 23/11; marcado «(SDHCI)»)
 
@@ -3556,6 +3628,65 @@ verdad, con versiones que tenían fallos ya arreglados. Uno de una carpeta del
 equipo (el CD, una memoria USB) más viejo se usa, con un aviso (lo ha puesto ahí
 quien está delante). Un PAQUETES de antes no mira esa línea.
 
+**Los grupos** (25/11/2026, rama `paq-grupos`, para la 0.8.13: PAQUETES
+**1.9**; Carlos: «poder instalar paquetes enteros como Toda la Oficina, Todo
+Internet y redes»). Detrás de las de `sistema=`, una línea por grupo, firmada
+con lo demás:
+
+```
+grupo=oficina pluma,cuentas,oficina,pdf,agenda,bloc,pintura,accesori Toda la Oficina|Pluma, Cuentas, ...
+```
+
+El código (hasta 12 letras: `PAQUETES INSTALA GRUPO=oficina`), sus paquetes
+con comas (un paquete puede estar en varios grupos) y, tras un espacio, el
+nombre y la descripción separados por `|`. Los grupos están en `GRUPOS` de
+`tools/hpq.py` y `catalogo` solo escribe los paquetes que hay en la carpeta
+(`hpq.py grupos [CARPETA]` los enseña). Los de ahora:
+
+| Código | Nombre | Lleva |
+|---|---|---|
+| oficina | Toda la Oficina | pluma, cuentas, oficina, pdf, agenda, bloc, pintura, accesori |
+| internet | Todo Internet y redes | red, tls, navega, correo, ssh, tailscal, wifi |
+| juegos | Todos los juegos | juegos, sonido, win32 |
+| multimedia | Multimedia | reproduc, sonido, mirador, pintura, pdf |
+| herramientas | Herramientas | comprim, termo, compat, accesori, consola |
+| seguridad | Seguridad | escudo, escbase, escmes, escdia |
+
+- `PAQUETES GRUPOS`: cada grupo, cuántos tiene instalados, lo que falta (en K)
+  y lo que lleva («(sí)» lo instalado; «(no está en el catálogo)»).
+- `PAQUETES INSTALA GRUPO=oficina`: pone lo que falte, con lo que necesite
+  delante (un solo plan, con sus sumas y su barra); lo que no se pueda (no
+  está en el catálogo, o lo que necesita no se puede poner) va a los fallos y
+  se sigue con lo demás. Al final: `Grupo oficina: 3 instalados, 4 ya
+  estaban, 1 fallos.` y una línea `  fallo nombre: por qué` por cada uno.
+- `PAQUETES QUITA GRUPO=oficina` (solo un administrador, como instalar): se
+  quedan lo del sistema (`sistema=`), lo imprescindible, lo que es también de
+  otro grupo que está entero y lo que necesita un programa que se queda; dice
+  por qué se queda cada uno (`  se queda pluma: es también de «...», que está
+  entero`).
+- `PAQUETES FICHAS /CATALOGO` da `g|código|nombre|descripción|p1,p2...|lo que
+  sale al quitarlo` para la ventana.
+- **Un PAQUETES de antes de la 1.9 no mira las líneas `grupo=`** (solo
+  conoce `paquete=`, `tipo=`, `sistema=` y `serie=`): sigue instalando igual
+  con el catálogo nuevo; `INSTALA GRUPO=...` le parece un paquete que no está.
+- **La ventana** («Programas y actualizaciones», PROGRAMA.BIN): una pestaña
+  más, **Grupos (n)** (`PROGRAMA /GRUPOS`): cada grupo en el árbol, con
+  `[+]`/`[-]` para ver lo que lleva, cuántos tiene («4 de 7») y su botón:
+  «Instalar todo (N paquetes, X MB)», «Faltan 3 de 7: instalar lo que falta
+  (X MB)» o «Ya está todo»; al acabar, el resumen en una ventanita
+  (instalados, ya estaban y los fallos con su motivo). «Quitar grupo...»,
+  solo para un administrador y con confirmación (dice lo que sale). A un
+  usuario normal el botón le dice «Instalar: solo un administrador» y la
+  ficha, que un usuario normal puede poner al día lo instalado.
+- **(RUEDA) La rueda, en la ventana**: PROGRAMA.BIN no atendía el suceso de
+  la rueda (desde que sustituyó a ACTUALIZ.BIN en la 0.8.5; en Pluma, el Bloc
+  o Mi equipo, sí): ahora desplaza la lista que hay debajo de la flecha
+  (tres renglones por paso), y fuera de ellas, el árbol; Ctrl+rueda, la
+  letra. De paso: tampoco la atendían la Calculadora (la cinta), el Reloj
+  (las vueltas del cronómetro) y el Wi-Fi (la lista de redes: cambia de red,
+  una por paso); el Mapa de caracteres, el Panel de control y el Asistente
+  no tienen nada que desplazar.
+
 ### Lo instalado: C:\HISPA\PAQUETES
 
 Un **registro por paquete**, `NOMBRE.PQI`: **la cabecera de su paquete, tal
@@ -4662,14 +4793,21 @@ chacha20-poly1305: sección 14 quinquies) con otra forma de entrar.
 
 **Para Carlos, en 4 pasos:**
 
-1. Menú Inicio › Sistema › **«Dejar entrar a Claude»** (o su icono del tapiz).
-   Si el usuario no es administrador, pide el nombre y la contraseña de uno.
+1. Menú Inicio › Sistema › **«Dejar entrar a Claude»** (o su icono del tapiz;
+   desde la base 0.8.13, también Configuración › Red › «Dejar entrar a
+   Claude...»).
+   Pide **siempre** la contraseña de un administrador (aunque lo sea quien la
+   abre: el nombre ya viene puesto).
 2. La ventana enseña un **código de 6 cifras** grande, lo que le queda (60 s),
-   la IP del equipo, la de Tailscale si la hay, el puerto (2323) y la huella
-   de la llave del equipo.
-3. Se le pasa el código a Claude (vale para **una** conexión; si caduca, sale
-   otro solo). Cuando entra, la ventana dice «CONECTADO: claude desde ...» y
-   enseña el botón **«Echar»** (o la tecla E).
+   la IP del equipo, la de Tailscale si la hay, el puerto (2323) y, **grande**,
+   la huella de la llave del equipo (en colores: mayúsculas, minúsculas y
+   cifras; la «l» con su pie).
+3. Se le pasan a Claude el código y la huella (la primera vez con cada
+   equipo): Claude no manda el código si la huella no es esa. El código vale
+   para **una** conexión; si caduca, sale otro solo. Cuando entra, la ventana
+   dice «CONECTADO: claude desde ...» y enseña el botón **«Echar»** (o la
+   tecla E). Lo que se le quiera enseñar a Claude, en **`C:\REMOTA`**: es lo
+   único que lee, además de los registros, y lo único donde escribe.
 4. Al acabar, **Cerrar** (o Esc): el puerto deja de escuchar y ya no entra
    nadie.
 
@@ -4680,7 +4818,7 @@ registros, las claves del Wi-Fi si se miran) se ven por el camino. Pentium ya
 tenía un SSH escrito y probado, así que la consola remota **es** SSH: el
 código de la pantalla es la contraseña de un solo uso, y el cliente es OpenSSH
 (con `tools/remota_pentium.py`). Se mantiene lo que valía de CONSOLA: el
-puerto **2323** (el mismo reenvío del router: `charlie-box.ddns.net:2323`), el
+puerto **2323** (el mismo reenvío del router de la 486: `TU-ROUTER:2323`), el
 código de 6 cifras solo en la pantalla, un solo uso, la caducidad, los tres
 intentos con la pausa que crece y que sin código no entra nadie. El cliente
 sabe también hablar con la CONSOLA de 386/486 (`consola486`).
@@ -4700,49 +4838,80 @@ sabe también hablar con la CONSOLA de 386/486 (`consola486`).
   no cabe en un múltiplo de 900.000) y nunca el anterior. Vale **60 s**
   (`/CADUCA=s`) para **una** conexión: al entrar se gasta, y al salir sale
   otro. Se compara entero (sin pararse en la primera cifra distinta); cada
-  fallo espera 2 s; al **tercer fallo** con un código, otro y una **pausa** sin
-  aceptar a nadie de 30 s (y el doble cada vez que se quema otro sin que entre
-  nadie, hasta 16 min). El código **solo** está en la ventana: ni en el puerto
+  fallo espera 2 s; los fallos se cuentan **seguidos** (no vuelven a 0 con un
+  código nuevo ni al caducar el anterior) y **por origen** (la IP): cada
+  **tres seguidos**, otro código y una **pausa** sin aceptar a nadie de 30 s
+  (y el doble cada vez que se quema otro sin que entre nadie, hasta 16 min);
+  tres desde una IP, y esa IP no entra en su propia pausa (igual). Quien no da
+  el código en 20 s cuenta como un fallo de su IP (que no ocupe la única
+  puerta). El código **solo** está en la ventana: ni en el puerto
   serie, ni en REMOTA.LOG, ni en el disco. En SSH es el método «password» (el
   nombre da igual; se apunta): ni llaves ni las contraseñas de los usuarios.
-- **Solo un administrador.** Con usuarios, la abre un administrador; si no lo
-  es quien la abre, la ventana pide el nombre y la contraseña de uno (la
-  comprueba el núcleo, la llamada 202: Argon2id). El intérprete de dentro es
-  de ese administrador (la 202 con 1, antes de cada ORDENES), y para tocar
-  `C:\HISPA` hace falta ADMIN, que pregunta en la pantalla del equipo.
+- **Solo un administrador, y siempre con su contraseña.** Con usuarios, la
+  ventana pide **cada vez** el nombre y la contraseña de un administrador (la
+  comprueba el núcleo, la llamada 202: Argon2id), también si quien la abre lo
+  es: un programa suyo no la abre sin que la persona de delante la escriba.
+  Sin usuarios (no hay contraseñas), lo confirma el que está delante en la
+  ventanita del núcleo (la 157, sin el modo administrador heredado).
+- **Quien entra es una visita** (`Tarea.visita`, en el núcleo: la 202 con 2,
+  antes de cada ORDENES). Lo que lanza SSHD para ella, y todo lo que lance eso
+  (también lo suelto), va sin sello, sin el modo administrador (ADMIN se le
+  niega) y sin nada de administrador (`persona_admin`, la 200 con 3): un
+  PAQUETES, un SSHD /ENCENDER o un USUARIOS lanzado desde dentro es un
+  programa más. Solo **lee** los registros (los `.LOG` de la raíz y de
+  `\HISPA`, menos USUARIOS.LOG; `\ARRANQUE.TXT`, `\SDHCI.TXT`, `\SDIO.TXT` y
+  `\HISPA\SSH\REMOTA.LOG`), `C:\REMOTA` y, para poder lanzarlos, los
+  programas (los `.BIN` que no son secretos; corren como visita) y los
+  nombres de la raíz y de `\HISPA`; y solo **escribe** dentro de
+  `C:\REMOTA` (la carpeta de intercambio, que hace la ventana:
+  `Permisos.visita_puede`). Nada de `\HISPA` (las llaves, AUTORIZA.TXT, las
+  contraseñas, CORTAFUE.INI...), de `\USUARIOS` ni de las otras unidades.
+  **«Echar», salir o cerrar** acaban todo lo que lanzó la visita (la 202 con
+  5; y si SSHD acaba, el núcleo lo acaba igual): al cerrar no queda ninguna
+  puerta.
 - **Dentro**, por la misma conexión (canales uno detrás de otro: con
   ControlMaster, un código vale para toda la visita): la Consola (`ssh -t`),
   órdenes sueltas (`ORDENES /C`) y **copiar archivos**: `remota:leer RUTA`
   manda el archivo tal cual y `remota:escribir RUTA` lo escribe con lo que
-  llegue hasta el EOF (en sshd.c, sin el intérprete; los permisos, los del
-  administrador).
+  llegue hasta el EOF (en sshd.c, sin el intérprete; con las mismas reglas de
+  la visita, que le dice el núcleo: la 202 con 3).
 - **El registro**: `C:\HISPA\REMOTA.LOG` (la regla de permisos.cas, del núcleo
-  de la base siguiente; con la base 0.8.12, que no la tiene, va a
+  de la base 0.8.13; con la base 0.8.12, que no la tiene, va a
   `C:\HISPA\SSH\REMOTA.LOG`): cuándo se abre y se cierra, quién entra (el
   nombre, la IP y el cliente), lo que hace, cuánto está, los códigos malos, los
   caducados y los echados. Las cuatro últimas cosas se ven en la ventana.
-- **El cortafuegos** (RED.BIN 0.8.12.1, `rcorta.cas`): el 2323 entra desde
-  todas partes si ninguna regla de CORTAFUE.INI habla de él (y no se
-  pregunta); una regla suya («tcp 2323 nadie», «... red») manda.
+- **El cortafuegos** (RED.BIN, `rcorta.cas`): la excepción va por **quién
+  escucha**, no por el puerto: solo SSHD.BIN (su sello) en el modo /REMOTA,
+  mientras su ventana está abierta y se ha dado la contraseña (la 202 con 4;
+  RED.BIN lo pregunta con la 158 y ECX = 1), entra desde todas partes si
+  ninguna regla de CORTAFUE.INI habla de su puerto (y no se pregunta).
+  Cualquier otro programa en el 2323 es uno más (sin regla no entra nada, y
+  Escudo pregunta). Una regla del puerto («tcp 2323 nadie», «... red») manda.
 
 ### El cliente: `tools/remota_pentium.py` (el VPS)
 
 ```
-remota_pentium.py abrir charlie-box.ddns.net 123456 --nombre toshiba   (o la IP 100.x de Tailscale)
+remota_pentium.py abrir TU-ROUTER 123456 --huella SHA256:... --nombre toshiba   (o la IP 100.x de Tailscale)
 remota_pentium.py orden "ver"
 remota_pentium.py registros                (WIFI.LOG, RED.LOG, ARRANQUE.TXT, SDHCI.TXT, SDIO.TXT, BT.LOG, REMOTA.LOG)
 remota_pentium.py leer '\HISPA\WIFI.LOG' wifi.log
-remota_pentium.py escribir prueba.bin '\DOCUMENT\PRUEBA.BIN'
+remota_pentium.py escribir prueba.bin '\REMOTA\PRUEBA.BIN'   (solo en \REMOTA)
+remota_pentium.py olvidar toshiba          (la llave guardada, si el equipo se ha vuelto a instalar)
 remota_pentium.py consola                  (la Consola entera)
 remota_pentium.py cerrar
 remota_pentium.py consola486 IP CODIGO "ver" "mem"     (la CONSOLA de Hispa-DOS 386/486, en claro)
 ```
 
 `abrir` hace la conexión maestra de OpenSSH (el código, por SSH_ASKPASS, nunca
-en la línea de órdenes) y enseña la huella del equipo: tiene que ser la de la
-ventana. Las llaves de los equipos, en `~/.hispa_remota/conocidos`, por
-`--nombre` (detrás de un mismo router puede haber varios portátiles con el
-mismo 2323).
+en la línea de órdenes). **La huella, antes que el código:** la primera vez
+con un equipo (o un `--nombre`) hay que darle `--huella` (la de la ventana,
+con o sin «SHA256:» y espacios); trae la llave con una conexión que no se
+autentica (sin mandar nada), la compara y, solo si es la misma, la guarda y
+manda el código. Si no es la misma, alguien está en medio y no se manda nada.
+Las veces siguientes, OpenSSH comprueba que no ha cambiado
+(`StrictHostKeyChecking=yes`, nunca `accept-new`). Las llaves de los equipos,
+en `~/.hispa_remota/conocidos`, por `--nombre` (detrás de un mismo router
+puede haber varios portátiles con el mismo 2323).
 
 ### Sin abrir puertos: por Tailscale (la biblioteca, el HP Mini 2)
 
@@ -4765,20 +4934,49 @@ la biblioteca no hace falta tocar el router:
 ### Las pruebas
 
 `castel/pruebas.sh`, parte 58 (`SOLO=remota`, `pruebas_remota.sh`): en el
-escritorio, con el cliente de verdad por QEMU (`hostfwd` al 2323), el código
-leído de las capturas de la ventana (`ssh/pruebas/codigo_ppm.py`): sin la
-ventana, el puerto cerrado; uno malo no entra, el bueno sí; una orden, un
-registro, llevar y traer 70 KB al azar, «registros» y un archivo que no está;
-uno por conexión; caducado a los 60 s; «Echar»; tres malos, la pausa y el
-siguiente; Esc cierra el puerto; REMOTA.LOG, y ningún código fuera de la
-ventana.
+escritorio, con usuarios (Ana, administradora con contraseña) y el cliente de
+verdad por QEMU (`hostfwd` al 2323), el código y la huella leídos de las
+capturas de la ventana (`ssh/pruebas/codigo_ppm.py` y `huella_ppm.py`): el
+servidor SSH de siempre en el 2323, tirado por el cortafuegos; sin la ventana,
+el puerto cerrado; la contraseña de Ana pedida siempre (con la mala, cerrado);
+sin la huella o con otra, el cliente no manda el código; uno malo no entra, el
+bueno sí; una orden, un registro, llevar y traer 70 KB al azar en `\REMOTA`,
+«registros» y un archivo que no está; la visita no lee LLAVE.SSH ni
+HISPA.INI, no escribe AUTORIZA.TXT ni en `\DOCUMENT`, no enciende SSHD ni
+pide ADMIN; uno por conexión; caducado a los 60 s; «Echar» acaba lo que lanzó
+la visita; dos malos, caducado y uno malo: la pausa (global y del origen) y el
+siguiente; Esc cierra el puerto y no queda ninguna puerta; REMOTA.LOG, y
+ningún código fuera de la ventana.
+
+### La revisión del 28/11/2026 (rama `remota-segura`)
+
+Lo que encontró la segunda vuelta de la auditoría y cómo quedó: **R1** el
+cliente aceptaba la llave la primera vez y enseñaba la huella después (un
+intermediario se quedaba con el código) → `--huella` obligatoria la primera
+vez, comprobada antes de mandar el código, y la huella grande en la ventana.
+**R2** el cortafuegos dejaba el 2323 a cualquier programa → la excepción, por
+la tarea (SSHD /REMOTA con la ventana abierta). **R3** quien entraba era el
+administrador, `remota:leer`/`escribir` no tenían límite (la llave del equipo,
+AUTORIZA.TXT: el acceso seguía al cerrar) y «Echar» no acababa lo lanzado →
+la visita del núcleo, `C:\REMOTA` y acabar todo lo suyo. **R4** un programa
+del administrador la abría sin contraseña → siempre la contraseña, en la
+ventana. **R5** la pausa se esquivaba esperando a que caducara el código →
+los fallos, seguidos y por origen.
 
 ### Los paquetes
 
 `ssh` 0.9 (SSHD.BIN con la consola remota y `\HISPA\MENU\REMOTA.MNU`, pide
-`red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). Los dos son
+`red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). (La
+revisión del 28/11: `ssh` 0.9.1, que pide `base >= 0.8.14` y `red >=
+0.8.14`: la visita, la 202 con 2 a 5 y la 158 con ECX = 1 van en el
+núcleo, `base` 0.8.14; y `red` 0.8.14, el cortafuegos por la tarea, que
+también pide esa base. En la rama `remota-segura` eran la 0.8.13.1; al
+juntarla en la 0.8.14, la 0.8.14: el núcleo solo da tres números.) Los dos son
 del sistema: llegan con «Actualizar todo». La regla de REMOTA.LOG en
-`\HISPA` (permisos.cas) va en el núcleo y saldrá con la base siguiente.
+`\HISPA` (permisos.cas) va en el núcleo: sale con la base 0.8.13, que trae
+también el botón **«Dejar entrar a Claude...»** en Configuración › Red (el
+Panel de control, PANEL.BIN: lanza `SSHD /REMOTA`, como el acceso del menú
+Inicio; sin el paquete `ssh` 0.9 lo dice).
 
 ## 14 bis. Hispa-Pentium se compila a sí mismo (CASTEL32)
 
@@ -5077,6 +5275,50 @@ esperas que con la máquina cargada no llegaban: `ssh` (QEMU abre el puerto
 después de compilar la semilla, más de 2 min: 120 s no daban, ya en la
 0.8.11), WireGuard y Tailscale, el UHCI de la `06`, el escritorio y «Usar:
 Cable» del `wifi`, y la 8d y la RAM del `termo`.
+
+**La 0.8.13** (26 y 27/11, rama `pentium-0813`, sobre la 0.8.12): las ramas
+`hpmini-radio`, `acer-instalar`, `termo-121`, `paq-grupos`, `p4b`, «Dejar
+entrar a Claude» en Configuración › Red, `acer-wifi` (la RTL8723BS del Acer
+One 10 ya conecta: la tabla RadioA con sus condiciones, las antenas del EFUSE,
+la prueba de antenas) y `pentium-rtl8153` (la red por USB de cable, CDC-ECM,
+parte **59**, `SOLO=redusb`). Suben base, wifi y red a la 0.8.13 (la red, por
+encima de la 0.8.12.1 publicada), paquetes 1.9, accesori 1.1.1, hvprun
+0.10.1, oficina 1.1.1 y navega 0.2.4. Al juntar, `usb.sh` (las memorias de
+prueba `PRUEBA_WIFI_RADIO`, `PRUEBA_WIFI_RECIBE` y `PRUEBA_RED_USB`, todas).
+`tableta-usb` (la tableta USB de QEMU y VirtualBox como ratón absoluto) se
+queda fuera: con ella, `dispositivos` da 74/30 e `informe` 66/10 (las dos
+usan la `usb-tablet` como el aparato «SIN CONTROLADOR»; hay que rehacer esas
+pruebas antes). Las pruebas (27/11; PC de Albinyana, -j 12 en dos tandas, y
+en el VPS `wifi`, `navegador`, `pintura` y `termo`, que en el PC fallaban por
+la carga, el compilador o ImageMagick): las 56 partes, **5416 bien, 0 mal**
+(`redusb` 84/0, `rtl` 69/0, `wifi` 119/0, `termo` 185/0).
+
+**La 0.8.14** (28/11, rama `pentium-0814`, sobre la 0.8.13): las ramas
+`remota-segura` (la consola remota con la revisión R1-R5: la huella antes del
+código, el cortafuegos por la tarea, `Tarea.visita`, la contraseña siempre y
+la pausa por fallos), `paq-sigue` (DESCARGAR con `.PAR`/`.PAI` y Range;
+PAQUETES con `.PAS`), `ventana-unica` (`unica.cas`, el tope de 16 ventanas,
+los cerrojos con nombre de la llamada 239; parte **60**, `SOLO=unica`) y
+`acer-tactil` con TÁCTIL 2 (la pantalla táctil del Acer One 10, las I2C de
+LPSS en modo ACPI, el giro con el acelerómetro, la batería sin ACPI y la
+llamada 161; parte **61**, `SOLO=tactil`), y los arreglos de la auditoría
+de Claude 1 sobre la 0.8.13 (P0 a P7, la 66 con permiso y la 41 con
+`puede_lanzar`; sus pruebas, en las partes 8, `paquetes`, `ssh` y `panel`).
+La base da tres números (DISPOSIT /ENVIAR, VER): la 0.8.14, no la 0.8.13.1
+de las ramas. Suben base, red y wifi a la 0.8.14, ssh 0.9.1 (pide base y
+red 0.8.14) y paquetes 1.9.1. Al juntar: `hpq.py`, `usuario.cas` (la 41 con
+`puede_lanzar` antes de `ya_abierta`), `escritorio.cas` (importa `Unica` y
+`Acel`) y `pruebas_uefi.sh` (lo del 8042, también de `X:\ARRANQUE.TXT`: por
+la serie, la línea del núcleo y la de RED.BIN se mezclaban). Las pruebas
+(28/11; PC de Albinyana, -j 12 en dos tandas, y en el VPS `termo`,
+`navegador`, `pintura` y `ssh`; `panel`, `reproductor`, `dispositivos` y
+`uefi`, otra vez solas, por la carga): 57 partes, **5448 bien, 0 mal**
+(`tactil` 105/0, `unica` 77/0, `remota` 87/0, `paquetes` 121/0, `ssh` 73/0,
+`uefi` 89/0). `termo` (185): con todo menos TÁCTIL 2 (cab6e72a), 185/0 en el
+VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
+183/2 y 182/3; PC 174/1 hasta el tope de 2 h): los fallos son líneas de la
+serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
+con el VPS cargado por otras sesiones.
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
@@ -11237,6 +11479,102 @@ y seno) dejó el ASUS GL553VD (i5-7300HQ, PL1 45 W) en 17,2 W.
   parada de seguridad salta igual a los 63-69 s. Los vatios, en el ASUS y en
   el MSI de verdad (POTENCIA, RAPL).
 
+**El ritmo de la carga y el envío (1.2.1, 26/11/2026, rama `termo-121`,
+marca «(TERMO 1.2.1)»).** En el ASUS GL553VD de verdad, con la 1.2 sobre la
+0.8.12 (y con la ligera: Carlos no había pulsado F), el contador de la
+pantalla iba de 4 en 4 s, las líneas DATOS salían cada 2 a 6 s («Ratos de
+2 s: 102 en carga» en 5 min, 201 en 10 min con la fuerte) y el núcleo llegó a
+parar la carga porque el Termómetro no preguntaba en 6 s. El .LOG lo decía:
+«leer y apuntar ha tardado 8100 ms: ... escribir en la memoria 7600 ms ...
+303 órdenes» (25 ms por orden; con la 1.1, el mismo ASUS y la misma memoria,
+de 1,6 a 5 ms). Cada línea del .LOG y del .CSV era abrir, añadir y cerrar
+(con SYNCHRONIZE CACHE), y en el mismo segundo que la pantalla y la parada de
+seguridad, después de ellas no: delante. En QEMU con la memoria rápida no se
+ve; con la memoria USB a 40 órdenes por segundo (`throttling.iops-total=40`,
+25 ms cada una, como la del ASUS), KVM, `-smp 4` y la fuerte, la 1.2 da
+segundos de hasta 6,0 s y líneas DATOS a 1, 2 y 3 s. Por qué cada orden es
+más lenta en el ASUS con la 0.8.12 que con la 0.8.11 no se ha podido ver en
+QEMU: lo único nuevo del arranque es el Bluetooth (BT.BIN, el Intel 8087:0A2A
+en el mismo xHCI); el AVISO de cada parón dice ahora también cuánto ha
+estado el procesador sin nadie (para la próxima medida en el ASUS).
+
+- *Lo del .LOG y el .CSV, de una vez*: `log_escribe` y `csv_linea` lo juntan
+  en la memoria (48 K y 16 K) y `vuelca_diferido` lo escribe al final de
+  cada segundo, después de leer los sensores, mirar la parada de seguridad y
+  pintar la pantalla (que ahora se pinta dentro del segundo, antes de
+  escribir). Si una tanda tarda 0,5 s o más, la siguiente espera 4 veces lo
+  que tardó (10 s como mucho). Se escribe ya al cerrar, antes del INFORME.TXT
+  y antes de «Enviar a Carlos». Si se va la luz, se pierde lo del último
+  segundo (o el de esa espera). La pantalla que se guarda (INFORME.BMP, F12:
+  32 K por segundo) espera a que acabe la carga.
+- *La carga, de fondo* (el núcleo de esta rama, para la memoria del
+  Termómetro y la próxima base): `Tareas.de_fondo`; `cambiar` elige la
+  primera lista que no sea de fondo (`sacar_lista`) y la de fondo solo si no
+  hay otra. La hija (`TERMO.BIN /CARGA`) lo pide con la 224, EBX = 9 (da
+  200h); la 224 con EBX = 8 da 200h más si el núcleo lo sabe hacer. Así el
+  Termómetro, la memoria USB, la red, ACPI.BIN y el escritorio no esperan los
+  10 ms de la hija cada vez, y la hija hace más (en QEMU, de 280 a 576
+  vueltas de la fuerte por segundo; en la 8c, 6,3 GFLOPS la hija y 22 los
+  otros 3, frente a los 2,9-3,4 de la 1.2: antes se llevaba la mitad el
+  Termómetro por turnos). Con la 0.8.12, la 224 con 9 no hace nada y todo va por turnos,
+  como antes (el paquete termo 1.2.1 sigue pidiendo la base 0.8.12).
+- *El ritmo, medido*: cada segundo (la pantalla y la parada de seguridad, que
+  se mira en cada uno), cada pintada y cada lectura de 2 s, con su media, la
+  más lenta y cuántas pasan de 1,5 s (3 s las lecturas): «termo: ritmo de la
+  carga: ...» por el puerto serie y «Ritmo durante la carga: ...» en la
+  sección de la prueba de INFORME.TXT.
+- *Las lecturas de RAPL* (`potencia.c`, `po_lecturas`): cuántas en la carga,
+  cuántas tarde (más de 3 s) y cuántas **perdidas**: si entre dos pasa más de
+  lo que tarda el contador de 32 bits del paquete en dar la vuelta a la
+  potencia más alta que puede haber (PL2, o el doble de lo visto, 30 W como
+  poco: con 61 µJ, unos 48 min a 90 W), la resta ya no vale: ese rato no se
+  cuenta en los vatios y se dice (por el puerto serie y en INFORME.TXT:
+  «NINGUNA PERDIDA» u «OJO: N PERDIDAS»). Y el tiempo entre lecturas, sin
+  desbordar con un rato muy largo (la cuenta en µs pasaba de 64 bits).
+- *«Carga: LIGERA (pulse F para la fuerte)» / «Carga: FUERTE (pulse F para la
+  ligera)»*, en grande, encima de los botones, antes de Calentar (y por el
+  puerto serie, «termo: en pantalla: ...»). Y en el menú de arranque de la
+  memoria, «Termometro con carga FUERTE» (por la BIOS y por UEFI:
+  «cargafuerte» en la línea del cargador).
+- *«Enviar a Carlos»*: el ASUS dijo «NO ENVIADO: el certificado del servidor
+  no vale (el certificado del servidor no vale (el certificado es de otro
+  sitio, no de actualiza.hispados.es))»: el motivo repetido y solo el del
+  último servidor (actualiza.hispados.es, que no tiene HTTPS); lo de
+  hispados.es, el primero, no se supo. Desde QEMU, con la memoria del
+  Termómetro y la red de usuario, contra el hispados.es de verdad (la cadena
+  ECDSA de Let's Encrypt de hoy: hispados.es <- YE1 <- Root YE cruzada por X2
+  <- X2 cruzada por X1), TLS.BIN (20 autoridades, con Root YE) da «la cadena
+  comprobada» y el receptor, 403 (el testigo de prueba no está dado de alta).
+  Ahora: cada servidor con su motivo («en hispados.es: ...; en
+  actualiza.hispados.es: ...»), sin repetir el texto; un servidor sin manera
+  (el certificado, la hora, sin TLS.BIN) no se vuelve a probar y, si el otro
+  falla por otra cosa, se vuelve al primero (hasta 4 intentos con cada uno);
+  un 403, 429, 413, 415 o 400 sin «ERROR ...» (el de nginx) tampoco se repite.
+  La línea de un archivo que no ha ido («...: no se ha podido enviar: ... no
+  vale (...)») ya no la toma el Termómetro por el final (miraba «no vale» a
+  secas; ahora «de ENVIO.INI no vale»). Y sin IP pero con enlace (RED.BIN
+  pidiendo la IP: el ASUS, con el cable y la luz verde) dice «sin red todavía:
+  hay cable (o Wi-Fi o el móvil), pero aún no hay dirección IP», no «no hay
+  cable». En QEMU (e1000 y RTL8139, KVM, `-smp 4`, la fuerte), con el cable
+  enchufado a los 15 s de la carga, la IP llega en 0,4-0,9 s, con la 1.2 y
+  con la 1.2.1; lo del ASUS (8 min sin IP en la primera prueba, la segunda
+  bien) no se ha reproducido: para la próxima, X:\RED.LOG y X:\BT.LOG.
+- *Pruebas* (la parte termo): 8e (`termo_ritmo`, con KVM y `-smp 4`): la
+  fuerte, la ligera y la fuerte con la memoria lenta (40 órdenes por
+  segundo): cada segundo en 2,5 s como mucho y como mucho 2 de más de 1,5 s,
+  las lecturas en 4 s, la carga de fondo y con sus vueltas, las líneas DATOS
+  de 2 en 2 s (3 como mucho), «Carga: FUERTE/LIGERA» en pantalla, el menú de
+  arranque y el INFORME.TXT; en la 4 (`termo_enviar`), el HTTPS de prueba con
+  una cadena como la de Let's Encrypt (`tls_delante.py` con `TLS_CADENA=le`:
+  la hoja P-256 <- YE1 P-384 <- Root YE cruzada por X2 <- X2 cruzada por X1
+  RSA; el ancla, Root YE) y los dos servidores mal, cada uno con su motivo; y
+  `potencia_prueba.c`, la lectura tan tarde que el contador ha podido dar la
+  vuelta. Medido (QEMU, KVM, `-smp 4`, la fuerte, la memoria a 40 órdenes
+  por segundo): con la 1.2, segundos de hasta 6,03 s y líneas DATOS a 1, 2 y
+  3 s; con la 1.2.1, el segundo más lento 1,31 s, la pantalla 1,49 s, las
+  lecturas 2,03 s, ninguno de más de 1,5 s y las líneas DATOS siempre de 2
+  en 2 s. Con la memoria rápida: 1,00 s, 1,09 s y 2,00 s.
+
 ## 14 quinvicies. El Asistente de compatibilidad (COMPAT.BIN, rama compat)
 
 *22/11/2026, la rama `compat`; aprobado por Carlos el 22/11. Todo lo cambiado
@@ -12460,6 +12798,49 @@ medirlo), los adaptadores por EHCI y UHCI, Realtek (sin su firmware
   firmware; el sonido (A2DP), los mandos; las luces del teclado por
   Bluetooth (SET_REPORT por el canal de control).
 - Un icono en la bandeja.
+
+## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
+
+Carlos, en la tableta (Acer One 10), el 27/11/2026: «He abierto 20 ventanas de
+Wi-Fi y no sé cuántas de antivirus. No hay límite.» Cada clic en el icono de la
+red o en el del Escudo abría otra ventana del mismo programa, y dos ventanas
+bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
+(`castel/nucleo32/unica.cas`), no cada programa:
+
+- **Una sola ventana.** Antes de lanzar (el escritorio: menú Inicio, dock,
+  bandeja, iconos, Ejecutar; y la llamada 41, la de un programa que lanza otro
+  suelto), si el programa es «de una sola ventana» y ya está abierto con esos
+  argumentos, su ventana pasa delante (y sale si estaba minimizada) y no se abre
+  otra. Si se acaba de lanzar y aún no ha hecho su ventana (15 s), tampoco: «se
+  está abriendo». Lo son el Wi-Fi (REDWIFI), la red con el túnel (TAILSCAL
+  /VENTANA), el Escudo (ESCUDO /VENTANA, con cualquier pestaña), «Programas y
+  actualizaciones» (PROGRAMA, con cualquier pestaña; ACTUALIZ, que la abre, cuenta
+  como ella), el Panel de control (uno por página: /FECHA, /RATON...), el
+  Administrador de dispositivos, el Termómetro, «Dejar entrar a Claude» (SSHD
+  /REMOTA), la Agenda del reloj, el Reloj, el volumen y Configuración de sonido,
+  el Bluetooth y los usuarios. Un paquete puede decirlo de su acceso con
+  `unica=si` en su .MNU. Un programa que se lanza a sí mismo con otros argumentos
+  (el Termómetro con /MIDE) no se para. Las formas de fondo (/BANDEJA, /VIGILAR,
+  /ARRANQUE) llevan otros argumentos: no cuentan.
+- **El tope.** Lo que sí puede tener varias (Bloc, Pluma, Mi equipo, la
+  Consola...) sigue igual, hasta 16 ventanas de programas (`TOPE_VENTANAS`;
+  el gestor tiene ahora 32 en vez de 24, para que quepan las del escritorio): la
+  siguiente da el aviso «Hay demasiadas ventanas abiertas (16). Cierre alguna
+  para abrir otra.». También si quedan menos de 4 tareas libres («Hay demasiados
+  programas en marcha») o menos de 8 MB («Queda muy poca memoria»). Desde la
+  llamada 41, el programa recibe SIN_MEMORIA y el aviso lo da el escritorio. Los
+  servicios no tienen tope.
+- **PAQUETES de uno en uno.** La llamada 239, los cerrojos con nombre del núcleo
+  (EBX = 0, tomarlo: da 0 si es suyo o el número de la tarea que lo tiene; 1,
+  soltarlo; 2, quién lo tiene; ECX, el nombre, hasta 15 letras). PAQUETES toma
+  «PAQUETES» antes de tocar nada (antes de CANCELA.TXT y de recuperar lo cortado);
+  si lo tiene otro (otra ventana, el Escudo trayendo sus firmas, ACTUALIZ
+  /BANDEJA), escribe «ya se está actualizando (lo hace la tarea N): espero a que
+  acabe...» y espera (como mucho media hora). El cerrojo es de la tarea: si se
+  acaba, aunque sea a la fuerza, deja de tenerlo (no queda un archivo de cerrojo
+  viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
+
+Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
 
 ## 15. Las pruebas
 

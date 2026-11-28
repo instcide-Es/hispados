@@ -193,7 +193,7 @@ mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
   mon quit
 } | run 330 -vga std
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "Instalado: clientes de 16 y de 32 bits, memoria de XMS."
 # -- el Centro de programas --
 chk $T/t1.ppm tam 800 600 cursor 400 300 \
