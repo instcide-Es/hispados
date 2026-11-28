@@ -14,7 +14,9 @@
 #       el sistema: un tar (ustar) con VERSION, HISPA64.BIN, HISPA64.SIM,
 #       prog/ (los archivos de CARPETA: los programas de la unidad, sin
 #       HISPA64.SIM; los .xz, tal cual: GRUB los abre al cargarlos) y SUMAS.TXT
-#       (la SHA-256 de cada uno)
+#       (la SHA-256 de cada uno); [etapa 13] de una imagen firmada, también
+#       HISPA64.BIN.sig, HISPA64.SIM.sig y modulos-firmado.cfg (con su .sig),
+#       si están al lado del núcleo (las prog/*.sig van con los programas)
 #   catalogo64.py paquete SALIDA.H64P NOMBRE VERSIÓN "DESCRIPCIÓN" ARCHIVO...
 #       un paquete: INFO.TXT, prog/ARCHIVO... y SUMAS.TXT
 #   catalogo64.py catalogo CARPETA [--serie N]
@@ -79,6 +81,14 @@ def tar_de(salida, archivos):
 def sistema(salida, version, nucleo, sim, carpeta):
     a = [('VERSION', (version + '\n').encode()), ('HISPA64.BIN', open(nucleo, 'rb').read()),
          ('HISPA64.SIM', open(sim, 'rb').read())]
+    # [etapa 13] de una imagen firmada (imagen.sh con FIRMA=): las firmas del
+    # núcleo y de sus nombres, y la lista de los programas para el GRUB firmado
+    d = os.path.dirname(os.path.abspath(nucleo))
+    for x, r in (('HISPA64.BIN.sig', nucleo + '.sig'), ('HISPA64.SIM.sig', sim + '.sig'),
+                 ('modulos-firmado.cfg', os.path.join(d, 'modulos-firmado.cfg')),
+                 ('modulos-firmado.cfg.sig', os.path.join(d, 'modulos-firmado.cfg.sig'))):
+        if os.path.isfile(r):
+            a.append((x, open(r, 'rb').read()))
     for n in sorted(os.listdir(carpeta)):
         r = os.path.join(carpeta, n)
         if os.path.isfile(r) and n != 'HISPA64.SIM':
@@ -116,6 +126,14 @@ def catalogo(carpeta, serie=None):
     filas.append('serie=%d' % serie)
     mejor = None
     paqs = []
+    # [etapa 13] de una imagen firmada (imagen.sh con FIRMA=): las firmas del
+    # núcleo y de sus nombres, y la lista de los programas para el GRUB firmado
+    d = os.path.dirname(os.path.abspath(nucleo))
+    for x, r in (('HISPA64.BIN.sig', nucleo + '.sig'), ('HISPA64.SIM.sig', sim + '.sig'),
+                 ('modulos-firmado.cfg', os.path.join(d, 'modulos-firmado.cfg')),
+                 ('modulos-firmado.cfg.sig', os.path.join(d, 'modulos-firmado.cfg.sig'))):
+        if os.path.isfile(r):
+            a.append((x, open(r, 'rb').read()))
     for n in sorted(os.listdir(carpeta)):
         r = os.path.join(carpeta, n)
         d = open(r, 'rb').read() if n.endswith(('.H64', '.H64P')) else None

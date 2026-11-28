@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 12 (y la 10 b):
+# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 13 (y la 10 b):
 #   - el núcleo (hispa64.cas) se compila igual con ccastel.py y NASM que con
 #     ensambla.py (y, si se da CASTEL64=ruta y ENSAMB64=ruta, con ellos);
 #   - arranca en QEMU por multiboot (-kernel, con HISPA64.SIM de módulo) con
@@ -151,6 +151,9 @@
 #     y por la BIOS) y ACTUALIZAR (el catálogo firmado, la descarga que sigue,
 #     las dos copias, un corte de luz, un núcleo que no arranca); la casa que
 #     crece (al final: la sección de la etapa 12, con lo que dice cada prueba).
+#   - [etapa 13] Secure Boot sin shim (firma/pruebas13.sh: la clave, la imagen
+#     firmada con y sin Secure Boot, lo cambiado o sin firmar que no arranca,
+#     INSTALAR desde la imagen firmada).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -2775,5 +2778,18 @@ if [ $c = 85 ] && hay "$E12/f1.txt" "^Casa: el FAT32 crece hasta llenar la parti
 else ko "[etapa 12] la casa no crece hasta llenar su partición (código $c): $(s12 "$E12/f1.txt" | grep -E '^Casa|parado' | head -3 | paste -sd '|')"; fi
 rm -f "$D12" "$W12" "$M12W" "$ST12" "$CF12" "$E12/usb.img" "$E12"/*.part "$E12/u/hispa64.img" "$E12/u/hispa64.vdi"
 rm -f "$E12/prueba.key"
+
+# ---- [etapa 13] Secure Boot (docs/64/HISPA-64.md, sección 32) ----
+# Sin shim: el GRUB firmado con la db y con la clave GPG dentro, y las .sig
+# de todo lo que carga (firma/hazclave.sh, firma/firma.sh, imagen.sh con
+# FIRMA=). La clave de prueba es la «snakeoil» de OVMF (la db de
+# OVMF_VARS_4M.snakeoil.fd); las pruebas, en firma/pruebas13.sh (también
+# van solas): la clave y sus .auth; la imagen firmada arranca con Secure
+# Boot hasta el intérprete; con un octeto del núcleo o del grub.cfg
+# cambiado, no; el GRUB sin firmar o con otra clave, el firmware no lo
+# arranca; sin Secure Boot, igual que siempre; INSTALAR desde la imagen
+# firmada, y lo instalado arranca con Secure Boot.
+P13=$T/prog
+. "$AQUI/firma/pruebas13.sh"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

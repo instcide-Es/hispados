@@ -625,8 +625,9 @@ int tar_lista(const uint8_t *d, size_t n, h_tar *t, int cabe)
 
 const uint8_t *tar_busca(const uint8_t *d, size_t n, const char *nombre, uint64_t *tam)
 {
-	h_tar t[64];
-	int k = tar_lista(d, n, t, 64), i;
+	/* ([etapa 13] FIRMAS.TAR lleva una firma por archivo: cientos) */
+	static h_tar t[1024];
+	int k = tar_lista(d, n, t, 1024), i;
 
 	for (i = 0; i < k; i++)
 		if (!strcmp(t[i].nombre, nombre)) {
