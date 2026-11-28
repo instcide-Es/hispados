@@ -71,10 +71,40 @@ int es_opcion(const char *a)
 	return a[0] == '/' && (so_separador() != '/' || !strchr(a + 1, '/'));
 }
 
+/* (CD-MÚSICA) «E:\PISTA05.CDA» (una pista de un CD de música, como la
+ * enseña Mi equipo): el número de la pista (y la letra); 0 si no es eso */
+int pista_cda(const char *a, char *letra)
+{
+	size_t n = strlen(a);
+	const char *p;
+	int num = 0;
+
+	if (n < 8 || !((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) || a[1] != ':' || (a[2] != '\\' && a[2] != '/'))
+		return 0;
+	if (!igual_sin_caja(a + n - 4, ".CDA"))
+		return 0;
+	for (p = a + 3; p < a + n - 4; p++)
+		if (*p >= '0' && *p <= '9')
+			num = num * 10 + (*p - '0');
+	if (num < 1 || num > 99)
+		return 0;
+	*letra = (char)mayus(a[0]);
+	return num;
+}
+
 /* añade lo que diga el argumento (un archivo, una carpeta, una lista, un CD) */
 int anade_argumento(lista *l, const char *a)
 {
 	int carpeta = 0;
+	char letra;
+
+	if (pista_cda(a, &letra)) {
+		/* (CD-MÚSICA) una pista: el CD entero (vista.c empieza por ella) */
+		so_toc t;
+
+		if (!so_cd_toc(letra, &t) && t.pistas)
+			return lista_anade_cd(l, letra, &t);
+	}
 
 	if (((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) && a[1] == ':' && !a[2]) {
 		/* una unidad: si es un CD de música, sus pistas */

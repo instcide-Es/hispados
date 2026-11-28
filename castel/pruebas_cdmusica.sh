@@ -21,6 +21,8 @@
 #     cdrom.cas lo pide otra vez en crudo y suena igual.
 #  4. En el escritorio: Mi equipo enseña «CD de música (3 pistas)» y dos clics
 #     lo abren en el Reproductor, que suena.
+#  5. (0.8.15) Dentro del CD, en Mi equipo: «Pista 01.cda»... con su duración
+#     (nada de la carpeta de antes); Intro en una: el Reproductor, desde ella.
 
 parte_cdmusica() {
 echo "== (CD-MÚSICA) Hispa-Pentium: un CD de música de verdad (por USB, con usbredir): Mi equipo y el Reproductor =="
@@ -102,4 +104,27 @@ miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 2
 miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro texto 60 425 200 445 "Pista 1" texto 60 470 200 490 "Pista 3"
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
+# ---- 4. (0.8.15) Mi equipo, dentro del CD de música: sus pistas, como archivos ----
+# (el ASUS, 28/11: al ir al CD de música no pasaba nada y se quedaban los
+# archivos de la carpeta de antes). Primero una carpeta con archivos (M:, la de los módulos),
+# luego D: por la dirección (Ctrl+L): las pistas «Pista 01.cda»... con su
+# duración, nada de lo de antes; y Intro en la segunda: el Reproductor, desde ella
+: > $Y/lector.log
+lector || { ko "lector_usb.py no arranca"; return; }
+usbcd
+CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
+  QEMU_MAS="-audiodev wav,id=snd0,path=$Y/pista.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":tecla ctrl-l" ":escribe m:" ":tecla ret" ":pausa 3" ":captura cdm_m" \
+  ":tecla ctrl-l" ":escribe d:" ":tecla ret" ":pausa 3" ":captura cdm_pistas" ":tecla right" ":tecla ret" ":pausa 9" ":captura cdm_desde" ":pausa 12" > $Y/pistas.sal 2>&1
+kill $PID 2> /dev/null; wait $PID 2> /dev/null
+miracap "Mi equipo, en D: (el CD de música): sus pistas como archivos, con la duración de cada una" cdm_pistas \
+  texto 200 60 790 540 "Pista 01.cda" texto 200 60 790 540 "Pista 02.cda" texto 200 60 790 540 "Pista 03.cda" texto 200 60 790 540 "0:08" texto 200 60 790 540 "0:05"
+miracap "antes, M: (los módulos), con sus archivos" cdm_m texto 200 60 790 540 "ORDENES.BIN"
+miracap "y en D:, nada de lo que se veía antes (M:, con ORDENES.BIN)" cdm_pistas notexto 200 60 790 540 "ORDENES.BIN" notexto 200 60 790 540 "EQUIPO.BIN"
+s=$(python3 -I $Q/mide_tono.py $Y/pista.wav 523:784 880:1320 2>&1)
+l=$(python3 -I $Q/mide_tono.py $Y/pista.wav 440:660 2>&1)
+case "$s" in
+  BIEN*) case "$l" in BIEN*) ko "Intro en la pista 2: suena también la 1 ($l)" ;; *) ok "Intro en «Pista 02.cda»: el Reproductor toca el CD desde la pista 2 (la 1 no suena: $s)" ;; esac ;;
+  *) ko "Intro en la pista 2: lo grabado: $s" ;;
+esac
 }

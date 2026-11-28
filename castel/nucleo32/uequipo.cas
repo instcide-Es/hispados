@@ -43,6 +43,7 @@ módulo UEquipo
     constante L_CARPETA = 1
     constante L_PAPELERA = 2
     constante L_BUSCAR = 3
+    constante L_CD = 4                          ; (CD-MÚSICA) un CD de música: sus pistas, como archivos
 
     ; ---- las vistas ----
     constante V_MINIATURAS = 0
@@ -558,6 +559,12 @@ módulo UEquipo
                 rejilla_columna(g, "Tama\xA4o", 10, cierto)
                 g.col_clave := 3
                 g.col_clave2 := 2
+            caso L_CD:
+                rejilla_columna(g, "Nombre", 0, falso)
+                rejilla_columna(g, "Duraci\xA2n", 10, cierto)
+                rejilla_columna(g, "Tipo", 22, falso)
+                g.col_clave := 1
+                g.col_clave2 := 1
             caso L_BUSCAR:
                 rejilla_columna(g, "Nombre", 0, falso)
                 rejilla_columna(g, "Carpeta", 20, falso)
@@ -620,6 +627,9 @@ módulo UEquipo
                     tamaño_a_texto(it.tamaño, t)
                     celda(g, r, 3, t)
                 fin
+            caso L_CD:
+                celda(g, r, 1, dirección(it.extra[0]))     ; (CD-MÚSICA) la duración
+                celda(g, r, 2, "Pista de CD de m\xA3sica")
             caso L_BUSCAR:
                 celda(g, r, 1, dirección(it.extra[0]))
                 si no it.carpeta entonces
@@ -825,6 +835,86 @@ módulo UEquipo
     fin
 
     ; vuelve a leer lo que hay donde se está
+    ; (CD-MÚSICA) las pistas del CD de música de la unidad de «ruta», como
+    ; archivos («Pista 01.cda», con su duración), como Windows. Si no hay
+    ; ninguna (sin disco, uno que no se lee...), nada: se ve «No hay nada en
+    ; el disco»; nunca lo que se veía antes
+    variable toc_: arreglo [808] de byte
+    función lee_cd()
+        variable i, n, ini, fin_, s, num: nat32
+        variable kk: ent32
+        variable it: puntero a Item
+        variable p: puntero a nat32
+        variable d: arreglo [3] de nat32
+        n_items := 0
+        llenar(toc_, 808, 0)
+        si ruta[0] <> 0 y no es_error(cd_pistas(nat32(ruta[0]), toc_)) entonces
+            p := puntero(nat32(dirección(toc_[0])))
+            n := p[0]
+            si n > 99 entonces n := 0 fin
+            i := 0
+            mientras i < n hacer
+                ; (cada pista: lba (4), control, número y dos de relleno)
+                si toc_[8 + i * 8 + 4] yb 4 = 0 entonces
+                    p := puntero(nat32(dirección(toc_[8 + i * 8])))
+                    ini := p[0]
+                    p := puntero(nat32(dirección(toc_[8 + (i + 1) * 8])))
+                    fin_ := p[0]
+                    s := 0
+                    si fin_ > ini entonces s := (fin_ - ini) div 75 fin
+                    num := nat32(toc_[8 + i * 8 + 5])
+                    kk := nuevo_item()
+                    si kk < 0 entonces romper fin
+                    it := item(kk)
+                    d[0] := num
+                    formatear(dirección(it.corto[0]), 13, "PISTA%02u.CDA", d)
+                    formatear(dirección(it.largo[0]), LARGO, "Pista %02u.cda", d)
+                    d[0] := s div 60
+                    d[1] := s mod 60
+                    formatear(dirección(it.extra[0]), 16, "%u:%02u", d)
+                    d[0] := nat32(ruta[0])
+                    d[1] := num
+                    formatear(dirección(it.ruta[0]), MAX_RUTA, "%c:\\PISTA%02u.CDA", d)
+                    it.tamaño := s
+                    it.clase := IC_MÚSICA
+                    it.atrib := 1                       ; (de solo lectura)
+                fin
+                i := i + 1
+            fin
+        fin
+        rehaz_rejilla()
+    fin
+
+    ; (CD-MÚSICA) ¿es la ruta (en mayúsculas) la raíz de un lector de CD sin
+    ; nada que se lea como archivos (un CD de música, sin disco...)?
+    función es_cd_sin_archivos(r: puntero a byte): bool
+        variable u: ent32
+        si r[0] = 0 o r[1] <> ':' o r[2] <> '\\' o r[3] <> 0 entonces devolver falso fin
+        u := unidad_de(r[0])
+        si u < 0 entonces devolver falso fin
+        devolver nat32(us[u].medio) = MEDIO_CD y us[u].clase = 0
+    fin
+
+    ; (CD-MÚSICA) ¿es la raíz de un lector de CD (tenga lo que tenga)?
+    función es_raíz_de_cd(r: puntero a byte): bool
+        variable u: ent32
+        si r[0] = 0 o r[1] <> ':' o r[2] <> '\\' o r[3] <> 0 entonces devolver falso fin
+        u := unidad_de(r[0])
+        devolver u >= 0 y nat32(us[u].medio) = MEDIO_CD
+    fin
+
+    ; lo que se dice de un lector sin nada que enseñar
+    función texto_cd_vacío(): puntero a byte
+        variable u: ent32
+        u := -1
+        si ruta[0] <> 0 entonces u := unidad_de(ruta[0]) fin
+        si u >= 0 y nat32(us[u].medio) = MEDIO_CD y us[u].clase = 0 entonces
+            si us[u].relleno[0] = 0 entonces devolver "No hay ning\xA3n disco en el lector." fin
+            si us[u].relleno[0] = 3 entonces devolver "El disco no se puede leer (no es ISO 9660)." fin
+        fin
+        devolver "No hay nada en el disco."
+    fin
+
     función relee()
         variable antes: ent32
         antes := g.sel
@@ -833,6 +923,7 @@ módulo UEquipo
             caso L_EQUIPO: lee_equipo()
             caso L_PAPELERA: lee_papelera()
             caso L_BUSCAR: busca()
+            caso L_CD: lee_cd()                         ; (CD-MÚSICA)
             si no: lee_carpeta()
         fin
         si antes >= 0 y antes < vistos() entonces g.sel := antes fin
@@ -878,6 +969,7 @@ módulo UEquipo
         variable u: ent32
         variable nueva: arreglo [MAX_RUTA] de byte
         aviso[0] := 0
+        si l = L_CD entonces l := L_CARPETA fin    ; (CD-MÚSICA: Atrás y Adelante, por su ruta)
         si l = L_CARPETA entonces
             copiar_hasta(nueva, r, MAX_RUTA)
             a_mayúsculas(nueva)
@@ -894,11 +986,21 @@ módulo UEquipo
             ; (sin la barra del final, salvo en la raíz)
             m := longitud(nueva)
             si m > 3 y nueva[m - 1] = '\\' entonces nueva[m - 1] := 0 fin
+            lee_unidades()                      ; ((CD-MÚSICA) lo que hay ahora en los lectores)
             u := unidad_de(nueva[0])
             si u < 0 entonces
                 d1(aviso, "No hay ninguna unidad %c:.", nueva[0])
                 devolver falso
             fin
+            ; (CD-MÚSICA) un lector sin archivos (un CD de música, sin disco, uno
+            ; que no se lee): sus pistas; antes no se podía abrir y se quedaba
+            ; lo de la carpeta de antes
+            si es_cd_sin_archivos(nueva) entonces
+                copiar(ruta, nueva)
+                l := L_CD
+            fin
+        fin
+        si l = L_CARPETA entonces
             m := abrir(nueva)
             si es_error(m) entonces
                 copiar(aviso, "No se puede abrir esa carpeta: ")
@@ -908,7 +1010,7 @@ módulo UEquipo
             cerrar(m)
             copiar(ruta, nueva)
             unidad(nueva[0])
-        sino
+        sino si l <> L_CD entonces
             ruta[0] := 0
         fin
         lugar := l
@@ -917,6 +1019,7 @@ módulo UEquipo
         si vistos() > 0 entonces g.sel := 0 sino g.sel := -1 fin
         pon_dirección()
         sincroniza_árbol()
+        si l = L_CD y vistos() = 0 entonces copiar(aviso, texto_cd_vacío()) fin     ; (CD-MÚSICA)
         ; (PROTEGE) la carpeta del sistema: se ve, pero no se cambia
         si l = L_CARPETA y es_del_sistema(ruta) y no es_admin() entonces
             copiar(aviso, "Carpeta del sistema: solo se puede mirar (para cambiarla: Herramientas > Modo administrador).")
@@ -1084,6 +1187,12 @@ módulo UEquipo
         a[0] := letra
         a[1] := ':'
         a[2] := 0
+        abre_cd_música_desde(a)
+    fin
+
+    ; (lo que se le da al Reproductor: «E:», el CD entero; «E:\PISTA05.CDA»,
+    ; el CD desde esa pista)
+    función abre_cd_música_desde(a: puntero a byte)
         si no hay_programa("\\REPRODUC.BIN") entonces
             copiar(aviso, "Es un CD de m\xA3sica: para escucharlo falta el Reproductor (el paquete \xABreproduc\xBB: Programas y actualizaciones).")
         sino si es_error(lanzar_suelto("\\REPRODUC.BIN", a)) entonces
@@ -1117,6 +1226,11 @@ módulo UEquipo
         fin
         si lugar = L_PAPELERA entonces
             copiar(aviso, "Lo de la Papelera no se abre: Herramientas > Restaurar lo devuelve a su sitio.")
+            devolver
+        fin
+        si lugar = L_CD entonces
+            ; (CD-MÚSICA) una pista: el Reproductor, con el CD desde ella
+            abre_cd_música_desde(dirección(it.ruta[0]))
             devolver
         fin
         si it.carpeta entonces
@@ -1267,7 +1381,7 @@ módulo UEquipo
             fin
             devolver
         fin
-        si lugar <> L_CARPETA entonces devolver fin
+        si lugar <> L_CARPETA y lugar <> L_CD entonces devolver fin
         vueltas := 0
         mientras vueltas < 16 hacer
             ; el más largo que es de arriba (o el mismo)
@@ -1641,6 +1755,11 @@ módulo UEquipo
             corto_en(x + 2, yy + cab + 17, dirección(it.largo[l1]), an - 4, tinta, falso)
             si es_cursor entonces Controles.borde(x - 1, yy + cab - 1, an + 2, 36, 1, C_TEXTO) fin
         fin
+        si lugar = L_CD y fondo_ = 1 entonces
+            ; (CD-MÚSICA) la duración, debajo del nombre
+            n := ent32(longitud(dirección(it.extra[0])))
+            corto_en(x + (an - n * 8) div 2, yy + cab + 17, dirección(it.extra[0]), an - 4, C_SUAVE, falso)
+        fin
         si it.atrib yb (OCULTO ob DE_SISTEMA) <> 0 entonces
             ; oculto: una raya de puntos debajo (además del gris)
             rect(x + 4, yy + cab - 3, an - 8, 1, 0x9CA3AF)
@@ -1653,6 +1772,7 @@ módulo UEquipo
         vacío := "Esta carpeta est\xA0 vac\xA1a."
         si lugar = L_PAPELERA entonces vacío := "La Papelera est\xA0 vac\xA1a." fin
         si lugar = L_BUSCAR entonces vacío := "No se ha encontrado nada con ese nombre." fin
+        si lugar = L_CD o (lugar = L_CARPETA y es_raíz_de_cd(ruta)) entonces vacío := texto_cd_vacío() fin     ; (CD-MÚSICA)
         si vista = V_DETALLES entonces
             rejilla(g, ID_CONTENIDO, cx, cy, can, cal, vacío)
         sino
