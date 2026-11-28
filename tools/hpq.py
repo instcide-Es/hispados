@@ -390,7 +390,8 @@ VERSION_REMOTA_SEGURA = '0.8.13.1'
 # .PAR), wifi (sin la prueba de antenas), ssh 0.9.1 y paquetes 1.9.1
 # Y los arreglos de la auditoría de Claude 1 (vuelta 1, sobre la 0.8.13): en la
 # base, P0 (una página del programa quitada a medias de una llamada: se acaba
-# el programa, no el núcleo) y P7 (HORARED: el suelo de la hora, acumulado);
+# el programa, no el núcleo), P7 (HORARED: el suelo de la hora, acumulado) y
+# los medios (la 66, reiniciar, solo con permiso; la 41 mira puede_lanzar);
 # en RED.BIN, P2 (O_WIFI_PONER/QUITAR, solo WIFI.BIN), P3 (UDP de más de 1472
 # octetos, fuera) y P4 (el id y el puerto del DNS y el ISS y el puerto de TCP,
 # del pozo del azar); en PAQUETES, P1 (sola, solo una carpeta con CATALOGO.FIR);
