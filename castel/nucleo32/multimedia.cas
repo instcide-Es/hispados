@@ -216,7 +216,15 @@ módulo Multimedia
             si ent32(ahora_us() - lim) > 0 entonces devolver falso fin
         fin
         mientras bit_retrazo() = 0 hacer
-            si ent32(ahora_us() - lim) > 0 entonces devolver falso fin
+            ahora := ahora_us()
+            si ent32(ahora - lim) > 0 entonces devolver falso fin
+            ; (si el retrazo que tocaba ya ha pasado sin verlo, hace poco
+            ; (una interrupción larga, o el anfitrión de una máquina virtual
+            ; que no deja correr), vale ese: no se espera un cuadro entero)
+            si ent32(ahora - sig) >= 1000 y ahora - sig < periodo div 4 entonces
+                último := sig
+                devolver cierto
+            fin
         fin
         último := ahora_us()
         devolver cierto
