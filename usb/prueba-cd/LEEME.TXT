@@ -24,6 +24,29 @@ ASUS, el de instalación de algún programa, uno de fotos...; uno de música
 no vale).
 
 
+EL TECLADO (lea esto antes)
+   El teclado español va solo, en todas las opciones del menú, arranque
+   por CSM o por UEFI: no hay que escribir nada. Al arrancar sale
+   «Teclado: español (SP) instalado.» y debajo dónde están las teclas
+   que más se buscan:
+     \  = AltGr + º  (la tecla de la izquierda del 1)
+     @  = AltGr + 2        |  = AltGr + 1        #  = AltGr + 3
+   Si sale un recuadro grande «EL TECLADO ESPAÑOL NO SE HA PODIDO
+   CARGAR», haga una foto: las teclas irán como en EE. UU. (la ñ con
+   la tecla ; ).
+   (En la memoria anterior, arrancando por UEFI, la Ñ no salía: con
+   HispaBIOS el teclado no llegaba a pasar por el teclado español. Ya
+   está arreglado.)
+
+POR DÓNDE HA ARRANCADO (CSM o UEFI)
+   Si al arrancar sale «HispaBIOS» (y en CD.LOG «Equipo UEFI
+   (HispaBIOS)»), ha arrancado por UEFI: en el menú de Esc ha elegido
+   la entrada «UEFI: ...» o el ASUS no ha ofrecido la otra (pasa si el
+   CSM no está activado: paso 3). Por UEFI la tecla de la Ç da < y >
+   (el firmware no distingue las dos teclas); la ç sale con la tecla
+   del acento (´) y luego c. Por CSM todas las teclas van en su sitio.
+
+
 1. GRABAR LA MEMORIA (en el PC con Windows)
    Descomprima hispados-usb-cd-asus.zip (botón derecho > «Extraer todo»):
    sale hispados-usb-cd-asus.img. Abra Rufus, elija la memoria en
