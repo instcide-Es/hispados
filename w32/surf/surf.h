@@ -40,6 +40,7 @@ extern struct gui_utf8_table *surf_tabla_utf8;
 extern struct gui_file_table *surf_tabla_archivos;
 extern struct gui_fetch_table *surf_tabla_pedir;
 extern char surf_carpeta[260];        /* la del programa (sin \ al final) */
+extern char surf_datos[260];          /* (AUDITORÍA P6) la de las galletas y el almacén (en Pentium con usuarios, la de cada uno) */
 char *surf_recurso(const char *nombre);   /* la ruta de un recurso (malloc) o NULL */
 
 /* red.c: http y https con WSOCK32 y HSPTLS (el http.c del Navegador) */

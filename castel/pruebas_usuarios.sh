@@ -152,6 +152,12 @@ for _ in $(seq 100); do [ -s $X/srv/puerto ] && break; sleep 0.1; done
 local U="http://10.0.2.2:$(cat $X/srv/puerto 2> /dev/null)/pentium"
 # ---- 1. el sistema de antes: sus usuarios nuevos ----
 cp $X/sis.img $X/s1.img
+# (AUDITORÍA P6) lo de antes, en \HISPA (de todos): las galletas del Navegador,
+# la llave del cliente SSH y el Correo. Al entrar Ana (la del HISPA.INI, la 1)
+# en la parte 2, el núcleo se lo mueve a su \USUARIOS\ANA\AJUSTES
+printf 'galletas de Ana\r\n' > $X/SURFGAL.TXT; printf 'llave de Ana 0123456789abcdef\r\n' > $X/ID_ED.SSH; printf '[cuenta]\r\nusuario=ana\r\n' > $X/CUENTAS.INI
+mmd -i $X/s1.img ::HISPA/NAVEGA ::HISPA/SSH ::HISPA/CORREO && mcopy -i $X/s1.img $X/SURFGAL.TXT ::HISPA/NAVEGA/ && mcopy -i $X/s1.img $X/ID_ED.SSH ::HISPA/SSH/ \
+  && mcopy -i $X/s1.img $X/CUENTAS.INI ::HISPA/CORREO/ || ko "(auditoría P6) no se han podido poner los secretos de antes en el disco"
 ESCRIBE=1 SATA=$X/s1.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usuarios" ":pausa 1" "usuarios /clave Ana" ":pausa 1" "uno2tres" "uno2tres" ":pausa 12" \
   "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
@@ -186,7 +192,7 @@ cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" \
-  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
+  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
 S=$X/t2.txt
 mira "al arrancar entra sola Biblioteca (normal, sin contraseña)" "^cuentas: 3 usuarios (USUARIOS.TXT); administradores: 1$" "^Entra Biblioteca (sin contraseña)\.$" "^espia: soy el usuario 3; administrador: no$"
@@ -216,6 +222,37 @@ else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"
 cp $X/s2.img $X/s3.img
 ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" > $X/t3.sal 2>&1
 local sal3; sal3=$(tr -d '\r' < $X/t3.sal | sed -n 's/^espia: azar //p')
+# (AUDITORÍA P6) al entrar Ana, sus secretos de \HISPA, a su AJUSTES (y fuera
+# de \HISPA), apuntados en MIGRADO.TXT; y la Consola de Ana (sin el sello del
+# Navegador) no lee sus galletas
+mira "(auditoría P6) al entrar Ana, el núcleo le mueve lo de \\HISPA (las galletas, la llave de SSH, el Correo) a su AJUSTES" \
+  "^cuentas: movido .HISPA.NAVEGA.SURFGAL.TXT a .USUARIOS.ANA.AJUSTES.NAVEGA.SURFGAL.TXT$" "^cuentas: movido .HISPA.SSH.ID_ED.SSH a .USUARIOS.ANA.AJUSTES.SSH.ID_ED.SSH$" \
+  "^cuentas: movido .HISPA.CORREO.CUENTAS.INI a .USUARIOS.ANA.AJUSTES.CORREO.CUENTAS.INI$"
+if grep -qi "^permisos: acceso denegado a .*ajustes.navega.surfgal.txt para leer (ORDENES.BIN)" $S && ! grep -q "^galletas de Ana" $S; then
+  ok "(auditoría P6) y la Consola de Ana (ORDENES: no es el Navegador) no lee sus galletas, aunque sean de ella: acceso denegado (y no salen)"
+else ko "(auditoría P6) la Consola de Ana lee sus galletas, o no se dice: $(grep -i -E 'surfgal|galletas de Ana' $S | head -3 | paste -sd '|')"; fi
+if saca $X/s2.img USUARIOS/ANA/AJUSTES/NAVEGA/SURFGAL.TXT $X/gal.txt && cmp -s $X/gal.txt $X/SURFGAL.TXT \
+   && saca $X/s2.img USUARIOS/ANA/AJUSTES/SSH/ID_ED.SSH $X/ll.txt && cmp -s $X/ll.txt $X/ID_ED.SSH \
+   && saca $X/s2.img USUARIOS/ANA/AJUSTES/CORREO/CUENTAS.INI $X/cu.txt && cmp -s $X/cu.txt $X/CUENTAS.INI \
+   && ! mdir -i $X/s2.img ::HISPA/NAVEGA/SURFGAL.TXT > /dev/null 2>&1 && ! mdir -i $X/s2.img ::HISPA/SSH/ID_ED.SSH > /dev/null 2>&1 \
+   && ! mdir -i $X/s2.img ::HISPA/CORREO/CUENTAS.INI > /dev/null 2>&1 && saca $X/s2.img USUARIOS/ANA/AJUSTES/MIGRADO.TXT $X/mig.txt \
+   && [ "$(grep -c ' -> ' $X/mig.txt)" = 3 ] && ! mdir -i $X/s2.img ::USUARIOS/ANA/AJUSTES/MIGRA.TMP > /dev/null 2>&1 && sano $X/s2.img; then
+  ok "(auditoría P6) desde fuera: los tres, en \\USUARIOS\\ANA\\AJUSTES octeto a octeto, ninguno en \\HISPA, los tres en MIGRADO.TXT, sin MIGRA.TMP; el disco sano"
+else ko "(auditoría P6) lo movido no está como tiene que estar:"; mdir -/ -b -i $X/s2.img ::USUARIOS/ANA/AJUSTES 2> /dev/null | sed 's/^/        /' | head -10; fi
+# (AUDITORÍA P6) a prueba de cortes: el disco como si se hubiera ido la luz a
+# medias de mover (un MIGRA.TMP a medio copiar; la llave ya en su sitio pero
+# sin borrar la de antes; las galletas sin empezar). Al entrar Ana, se termina
+# sin perder nada
+cp $X/s1.img $X/sc.img
+mmd -i $X/sc.img ::USUARIOS/ANA/AJUSTES/SSH 2> /dev/null; printf 'a medias' > $X/MIGRA.TMP
+mcopy -o -i $X/sc.img $X/MIGRA.TMP ::USUARIOS/ANA/AJUSTES/ && mcopy -o -i $X/sc.img $X/ID_ED.SSH ::USUARIOS/ANA/AJUSTES/SSH/ || ko "(auditoría P6) no se ha podido hacer el disco cortado"
+ESCRIBE=1 SATA=$X/sc.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 8" "ordenes" ":pausa 2" "salir" ":pausa 2" > $X/tc.sal 2>&1
+if saca $X/sc.img USUARIOS/ANA/AJUSTES/SSH/ID_ED.SSH $X/ll2.txt && cmp -s $X/ll2.txt $X/ID_ED.SSH && ! mdir -i $X/sc.img ::HISPA/SSH/ID_ED.SSH > /dev/null 2>&1 \
+   && saca $X/sc.img USUARIOS/ANA/AJUSTES/NAVEGA/SURFGAL.TXT $X/gal2.txt && cmp -s $X/gal2.txt $X/SURFGAL.TXT && ! mdir -i $X/sc.img ::HISPA/NAVEGA/SURFGAL.TXT > /dev/null 2>&1 \
+   && ! mdir -i $X/sc.img ::USUARIOS/ANA/AJUSTES/MIGRA.TMP > /dev/null 2>&1 && sano $X/sc.img; then
+  ok "(auditoría P6) tras un corte a medias: MIGRA.TMP fuera, la llave que ya estaba se queda (y la de \\HISPA, fuera), las galletas se mueven; nada perdido y el disco sano"
+else ko "(auditoría P6) tras el corte, lo movido no ha quedado bien:"; mdir -/ -b -i $X/sc.img ::USUARIOS/ANA/AJUSTES 2> /dev/null | sed 's/^/        /' | head -10; fi
 # ---- 3. con el escritorio: la pantalla de entrada ----
 cp $X/s2.img $X/e.img
 saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $X/U2.TXT > $X/U3.TXT && mcopy -o -i $X/e.img $X/U3.TXT ::HISPA/USUARIOS.TXT

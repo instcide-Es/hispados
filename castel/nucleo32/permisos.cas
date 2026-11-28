@@ -392,10 +392,30 @@ módulo Permisos
     ; llaves de SSH: las lee SSHD). (En variables de la llamada, no del módulo:
     ; dos tareas pueden estar mirando a la vez)
     constante DE_USUARIO = 4
+    ; (AUDITORÍA P6) dentro de la carpeta de un usuario, los secretos de un
+    ; programa (AJUSTES\NAVEGA, AJUSTES\SSH, AJUSTES\CORREO y el CORREO de
+    ; antes): su dueño Y ese programa (su sello, en «sello_u»). Solo el dueño
+    ; dejaría a cualquier programa suyo (uno bajado de Internet) leer sus
+    ; galletas, sus contraseñas de correo o su llave de SSH
+    constante DE_USUARIO_SELLADA = 5
 
     ; lo que dice la tabla de la ruta entera «ruta» de la unidad u: LIBRE,
     ; PROTEGIDA (y, en «escriben» y «secreto», su renglón) o DUDOSA
-    función mira(u: nat32, ruta: puntero a byte, ref escriben: nat32, ref secreto: bool, ref solo_admin: bool): nat32
+    ; (AUDITORÍA P6) lo de detrás de la carpeta del usuario («\AJUSTES\NAVEGA\...»):
+    ; ¿es de los secretos de un programa? Su bit (B_*), o 0
+    función trozo_es(r: puntero a byte, p: puntero a byte): bool
+        variable n: nat32
+        n := longitud(p)
+        devolver empieza_por(r, p) y (r[n] = 0 o r[n] = '\\')
+    fin
+    función sello_de_ajustes(r: puntero a byte): nat32
+        si trozo_es(r, "\\AJUSTES\\NAVEGA") entonces devolver B_NAVEGA fin
+        si trozo_es(r, "\\AJUSTES\\SSH") entonces devolver B_SSH fin
+        si trozo_es(r, "\\AJUSTES\\CORREO") o trozo_es(r, "\\CORREO") entonces devolver B_CORREO fin
+        devolver 0
+    fin
+
+    función mira(u: nat32, ruta: puntero a byte, ref escriben: nat32, ref secreto: bool, ref solo_admin: bool, ref sello_u: nat32): nat32
         variable forma: arreglo [MAX_FORMA] de byte
         variable rel: puntero a byte
         variable en_hispa: bool
@@ -403,6 +423,7 @@ módulo Permisos
         escriben := NADIE
         secreto := falso
         solo_admin := falso
+        sello_u := 0
         si u >= MAX_UNIDADES o u <> del_sistema entonces devolver LIBRE fin
         si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver LIBRE fin
         ; (sin leer el disco si todos los trozos son de 8+3: casi siempre)
@@ -416,8 +437,10 @@ módulo Permisos
             i := 10
             mientras forma[i] <> 0 y forma[i] <> '\\' hacer i := i + 1 fin
             secreto := iguales(dirección(forma[i]), "\\AJUSTES\\AUTORIZA.TXT")
+            sello_u := sello_de_ajustes(dirección(forma[i]))     ; (AUDITORÍA P6)
             forma[i] := 0
             escriben := dueño_de_carpeta(dirección(forma[10]))
+            si sello_u <> 0 entonces devolver DE_USUARIO_SELLADA fin
             devolver DE_USUARIO
         fin
         en_hispa := falso
@@ -507,11 +530,11 @@ módulo Permisos
     fin
 
     función es_programa(u: nat32, ruta: puntero a byte, forma: puntero a byte): bool
-        variable i, escriben, z: nat32
+        variable i, escriben, z, sello_u: nat32
         variable secreto, solo: bool
         i := longitud(forma)
         si i < 5 o forma[i - 4] <> '.' o forma[i - 3] <> 'B' o forma[i - 2] <> 'I' o forma[i - 1] <> 'N' entonces devolver falso fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         devolver (z = LIBRE o z = PROTEGIDA) y no secreto
     fin
 
@@ -529,15 +552,16 @@ módulo Permisos
     ; ¿puede la tarea que corre escribir (crear, borrar, cambiar de nombre...)
     ; en la ruta entera «ruta» de la unidad u?
     público función puede_escribir(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si actual.visita <> 0 entonces devolver visita_dice(u, ruta, cierto) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         si z = LIBRE entonces devolver cierto fin
         ; (USUARIOS) en su carpeta, su dueño
         si z = DE_USUARIO y actual.uid <> 0 y actual.uid = escriben entonces devolver cierto fin
+        si z = DE_USUARIO_SELLADA y actual.uid <> 0 y actual.uid = escriben y bit(actual.sello) yb sello_u <> 0 entonces devolver cierto fin   ; (AUDITORÍA P6)
         ; (USUARIOS) PAQUETES e INSTALAR, en toda la zona, si los lanza un
         ; administrador (o el sistema); los renglones de la configuración de
         ; SSH y de los túneles, igual; los demás, el programa del renglón
@@ -554,16 +578,17 @@ módulo Permisos
 
     ; ¿y leerla? (solo los secretos tienen dueño)
     público función puede_leer(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si actual.visita <> 0 entonces devolver visita_dice(u, ruta, falso) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         si z = LIBRE o z = USUARIOS_RAÍZ entonces devolver cierto fin
         si z = PROTEGIDA y (no secreto o bit(actual.sello) yb escriben <> 0) entonces devolver cierto fin
         ; (USUARIOS) lo de cada uno, su dueño; sus llaves de SSH, también SSHD
         si z = DE_USUARIO y actual.uid <> 0 y actual.uid = escriben entonces devolver cierto fin
+        si z = DE_USUARIO_SELLADA y actual.uid <> 0 y actual.uid = escriben y bit(actual.sello) yb sello_u <> 0 entonces devolver cierto fin   ; (AUDITORÍA P6)
         si z = DE_USUARIO y secreto y actual.sello = SELLO_SSHD entonces devolver cierto fin
         denegados := denegados + 1
         imprimir2("permisos: acceso denegado a %s para leer (%s)\n", nat32(ruta), nat32(actual.nombre))
@@ -573,12 +598,12 @@ módulo Permisos
     ; (USUARIOS) ¿puede la tarea que corre lanzar el programa de esa ruta? El
     ; de la carpeta de otro usuario, no (lo demás, como siempre)
     público función puede_lanzar(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si no actual.usuario o actual.admin o no Cuentas.hay_cuentas entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
-        si z = DE_USUARIO y (actual.uid = 0 o actual.uid <> escriben) entonces
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
+        si (z = DE_USUARIO o z = DE_USUARIO_SELLADA) y (actual.uid = 0 o actual.uid <> escriben) entonces
             denegados := denegados + 1
             imprimir2("permisos: acceso denegado a %s para lanzarlo (%s)\n", nat32(ruta), nat32(actual.nombre))
             devolver falso

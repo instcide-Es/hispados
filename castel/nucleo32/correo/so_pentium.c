@@ -236,7 +236,13 @@ int so_carpeta_datos(char *d, int cabe)
 			while (r > 3 && t[r - 1] == '\\')
 				t[--r] = 0;
 			de437(t, u, sizeof u);
-			snprintf(d, (size_t)cabe, "%s\\CORREO", u);
+			/* (AUDITORÍA P6) en AJUSTES\CORREO: solo lo abren su dueño Y
+			 * Correo (el núcleo: DE_USUARIO_SELLADA). Lo de antes
+			 * (\USUARIOS\<c>\CORREO, que abría cualquier programa
+			 * suyo, y \HISPA\CORREO) lo mueve el núcleo al entrar */
+			snprintf(d, (size_t)cabe, "%s\\AJUSTES", u);
+			so_haz_carpeta(d);
+			snprintf(d, (size_t)cabe, "%s\\AJUSTES\\CORREO", u);
 			so_haz_carpeta(d);
 			return 0;
 		}

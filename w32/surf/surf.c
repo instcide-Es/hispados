@@ -883,6 +883,7 @@ void inicio_prog(void) {
   GetModuleFileNameA(NULL, surf_carpeta, sizeof surf_carpeta);
   p = strrchr(surf_carpeta, '\\');
   if (p) *p = 0; else strcpy(surf_carpeta, ".");
+  strcpy(surf_datos, surf_carpeta);    /* (AUDITORÍA P6: en Windows y en el 486, junto al programa) */
   lee_ini();
   if (netsurf_register(&tabla) != NSERROR_OK) muere("No se ha podido preparar NetSurf.");
   /* el registro (para ver qué pasa): con SURF.LOG junto al programa */
