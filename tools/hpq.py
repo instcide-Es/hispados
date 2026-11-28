@@ -401,11 +401,23 @@ VERSION_REMOTA_SEGURA = '0.8.13.1'
 # el acelerómetro SMO8500, la batería bq27xxx sin ACPI y la llamada 161 (el
 # aviso en grande, solo los servicios); ACPI.BIN (lpss.c)
 VERSION_0814 = '0.8.14'
+# (0.8.15, 28/11/2026) la rama pentium-0815: los parches de la auditoría de
+# Claude 1 sobre la 0.8.14 (P8: escribir en todo el sistema y cambiar las
+# cuentas, solo con el modo administrador, la 157 con su motivo; P6: los
+# secretos de cada usuario en AJUSTES\NAVEGA, SSH y CORREO, con su dueño Y su
+# programa, y la mudanza a prueba de cortes), la API multimedia (mmreloj.cas,
+# multimedia.cas, la 250; sonido 1.1, win32 1.4), el CD de música de verdad
+# (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
+# del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
+# Suben base, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
+# con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7
+VERSION_0815 = '0.8.15'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
     # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
-    ('base', VERSION_0814, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
+    ('base', VERSION_0815, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -419,7 +431,8 @@ SISTEMA = [
     # (0.8.8) la 0.9.4: una sola «Editar con Pintura» (Pintura 2 o, sin ella, la de la oficina)
     # (0.8.9) 0.9.5: (COMPAT) «Comprobar compatibilidad» en el menú de un .EXE o de una carpeta
     # (0.8.12) 0.9.6: (INFORME-DISP) «Enviar informe de los dispositivos que fallan» (DISPOSIT.BIN)
-    ('equipo', '0.9.6', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
+    # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
+    ('equipo', '0.9.7', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     ('ejemplos', VERSION_085, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
@@ -448,7 +461,9 @@ SISTEMA = [
     # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
     # (0.8.14) 1.9.1 también: (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una carpeta
     # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
-    ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.15) 1.9.2: (AUDITORÍA P8) un administrador sin el modo administrador pone al día lo
+    # firmado sin pedir nada; instalar, quitar, reparar o /FORZAR piden su contraseña (la 157)
+    ('paquetes', '1.9.2', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -481,7 +496,9 @@ SISTEMA = [
     # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
     # 0.8.14, la base y la red 0.8.14)
     # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
-    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0814 + ', red >= ' + VERSION_0814, [
+    # (0.8.15) 0.9.2: (AUDITORÍA P6) la llave y los servidores conocidos de SSH, en
+    # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
+    ('ssh', '0.9.2', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
@@ -730,8 +747,10 @@ NAVEGA_FUENTES = ['SANS.TTF', 'SANSN.TTF', 'SERIF.TTF', 'SERIFN.TTF', 'MONO.TTF'
 OPCIONALES = [
     # (0.8.13) 0.2.4: lo de la auditoría de los Navegadores de la 0.9.31 (w32/surf y w32/navega tal
     # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
-    ('navega', '0.2.4', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
-     'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
+    # (0.8.15) 0.2.5: (AUDITORÍA P6) las galletas, NAVEGA2.ALM y SURFJS.LOG en
+    # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
+    ('navega', '0.2.5', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
      + [('NAVEGA/RECURSOS/' + n, '\\HISPA\\NAVEGA\\RECURSOS\\' + n) for n in NAVEGA_RECURSOS]
@@ -781,7 +800,8 @@ OPCIONALES = [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
-    ('reproduc', '1.0', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
+    # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
+    ('reproduc', '1.1', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
      'base >= ' + VERSION_087 + ', sonido >= 1.0', [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
@@ -796,8 +816,10 @@ OPCIONALES = [
     # (PARPADEO) 1.0.1: sin parpadeo (el lienzo propio, un vuelco; nada por el ratón que solo pasa); comprim y mirador 1.0.1, tampoco repintan por él
     # (CORREO) 1.0.2: dos clics (o Intro) en la lista, el mensaje a toda la ventana, con sus botones; Esc vuelve
     # (PUNTEROS, 0.8.9) 1.0.3: pide su puntero (la mano en los enlaces, la «I» al escribir; la llamada 177)
-    ('correo', '1.0.3', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
-     'base >= ' + VERSION_087 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
+    # (0.8.15) 1.0.4: (AUDITORÍA P6) con usuarios, en X:\USUARIOS\<c>\AJUSTES\CORREO (su dueño Y
+    # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
+    ('correo', '1.0.4', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),
     # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le
