@@ -8,8 +8,10 @@
 # A partir de build/hispados-usb.img (make usb): un CONFIG.SYS nuevo (las tres
 # opciones y «Normal»; el CD siempre en la R:), el AUTOEXEC.BAT de la imagen
 # con lo de las tres opciones, y la carpeta \CD con PRUEBA.BAT (todo a
-# \CD\CD.LOG), UDVD2.SYS y SHSUCDX.COM (terceros/, con su licencia y
-# SHA256SUMS), CDPRUEBA.COM, CDXTEST.COM y LEEME.TXT.
+# \CD\CD.LOG), UDVD2.SYS y SHSUCDX.COM (de FreeDOS 1.3; NO son GPL y no van
+# en el repositorio: los baja tests/thirdparty/fetch_drivers.sh, que
+# comprueba el SHA-256 de cada zip; van con su licencia, su documentación y
+# sus fuentes en \CD\FREEDOS), CDPRUEBA.COM, CDXTEST.COM y LEEME.TXT.
 #   tools/mkprueba_cd.sh [carpeta de destino]   (por omisión, build/prueba-cd)
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -eu
@@ -20,8 +22,12 @@ NOMBRE=hispados-usb-cd-asus
 for f in $B/hispados-usb.img $B/CDPRUEBA.COM $B/CDXTEST.COM $B/HSPCDX.SYS; do
   [ -f $f ] || { echo "falta $f (make usb build/CDPRUEBA.COM build/CDXTEST.COM)"; exit 1; }
 done
-# los de FreeDOS, comprobados con su SHA256SUMS
-for n in udvd2 shsucdx; do (cd terceros/$n && sha256sum -c --quiet SHA256SUMS); done
+# los de FreeDOS (tests/thirdparty/fetch_drivers.sh: comprueba el SHA-256)
+DL=tests/thirdparty/dl
+[ -f $DL/udvd2/.ok ] && [ -f $DL/shsucdx/.ok ] || bash tests/thirdparty/fetch_drivers.sh
+for f in $DL/udvd2/BIN/UDVD2.SYS $DL/shsucdx/BIN/SHSUCDX.COM; do
+  [ -f $f ] || { echo "falta $f (tests/thirdparty/fetch_drivers.sh)"; exit 1; }
+done
 export MTOOLS_SKIP_CHECK=1 MTOOLS_NO_VFAT=1
 mkdir -p "$D" $B/prueba-cd-tmp
 D=$(realpath "$D")
@@ -65,18 +71,18 @@ open(sys.argv[2], 'wb').write(t.replace('\n', '\r\n').encode('cp437'))
 PY
 txt usb/prueba-cd/PRUEBA.BAT $T/PRUEBA.BAT
 txt usb/prueba-cd/LEEME-CD.TXT $T/LEEME.TXT
-txt terceros/udvd2/LEEME.txt $T/UDVD2.TXT
-txt terceros/shsucdx/LEEME.txt $T/SHSUCDX.TXT
+txt usb/prueba-cd/UDVD2.TXT $T/UDVD2.TXT
+txt usb/prueba-cd/SHSUCDX.TXT $T/SHSUCDX.TXT
 mcopy -o -i "$P" $T/CONFIG.SYS $T/AUTOEXEC.BAT ::
 mmd -i "$P" ::CD ::CD/FREEDOS
 mcopy -o -i "$P" $T/PRUEBA.BAT $T/LEEME.TXT $B/CDPRUEBA.COM $B/CDXTEST.COM \
-  terceros/udvd2/BIN/UDVD2.SYS terceros/shsucdx/BIN/SHSUCDX.COM ::CD/
+  $DL/udvd2/BIN/UDVD2.SYS $DL/shsucdx/BIN/SHSUCDX.COM ::CD/
 # las licencias y los fuentes de los de FreeDOS, a su lado
 mcopy -o -i "$P" $T/UDVD2.TXT $T/SHSUCDX.TXT ::CD/FREEDOS/
-mcopy -o -i "$P" terceros/udvd2/DOC/UDVD2/README.TXT ::CD/FREEDOS/UDVD2DOC.TXT
-mcopy -o -i "$P" terceros/shsucdx/DOC/SHSUCDX/SHSUCDX.TXT ::CD/FREEDOS/SHSUCDOC.TXT
-mcopy -o -i "$P" terceros/udvd2/SOURCE/UDVD2/SOURCES.ZIP ::CD/FREEDOS/UDVD2SRC.ZIP
-mcopy -o -i "$P" terceros/shsucdx/SOURCE/SHSUCDX/SOURCES.ZIP ::CD/FREEDOS/SHSUCSRC.ZIP
+mcopy -o -i "$P" $DL/udvd2/DOC/UDVD2/README.TXT ::CD/FREEDOS/UDVD2DOC.TXT
+mcopy -o -i "$P" $DL/shsucdx/DOC/SHSUCDX/SHSUCDX.TXT ::CD/FREEDOS/SHSUCDOC.TXT
+mcopy -o -i "$P" $DL/udvd2/SOURCE/UDVD2/SOURCES.ZIP ::CD/FREEDOS/UDVD2SRC.ZIP
+mcopy -o -i "$P" $DL/shsucdx/SOURCE/SHSUCDX/SOURCES.ZIP ::CD/FREEDOS/SHSUCSRC.ZIP
 # (nada de Microsoft dentro: ni MSCDEX ni drivers .DOS)
 ! mdir -/ -b -i "$P" :: | grep -qi 'MSCDEX\|\.DOS$' || { echo "mkprueba_cd: hay algo de Microsoft"; exit 1; }
 [ ! -e "$D/$NOMBRE.zip" ] || mv -f "$D/$NOMBRE.zip" "$D/$NOMBRE.zip.ant"
