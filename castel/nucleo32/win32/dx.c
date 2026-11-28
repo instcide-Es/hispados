@@ -279,9 +279,25 @@ API(u32) HispaDXEntrada(i32 op, u32 a, u32 b)
 		r[2] = d[2] & 7;
 		return 1;
 	}
-	case 2:                                   /* un mando: no hay */
-		(void)b;
-		return 0;
+	case 2: {                                 /* (MULTIMEDIA) un mando USB (la 250, 5): a, cuál (0xFF y 0xFE: el 0 y el 1 de WINMM); b, su estado como el de HSPJOY */
+		u32 d[16], k;
+		u8 *m = (u8 *)b;
+		static const u8 cruz[9] = { 1, 1 | 8, 8, 2 | 8, 2, 2 | 4, 4, 1 | 4, 0 };   /* arriba 1, abajo 2, izquierda 4, derecha 8 */
+		k = a >= 0xF0 ? 0xFF - a : a;
+		if (!b || !sys_mm() || ES_ERROR(sc(250, 5, k, LIN(d))) || !d[0])
+			return 0;
+		memset(m, 0, 32);
+		m[0] = 3;                         /* tipo: un mando USB */
+		m[1] = 1;                         /* presente */
+		m[2] = (u8)(d[1] > 6 ? 6 : d[1]);
+		m[3] = (u8)(d[2] > 16 ? 16 : d[2]);
+		for (k = 0; k < 6; k++)
+			m[8 + k] = (u8)(((i32)d[8 + k] + 32768) >> 8);
+		m[14] = cruz[d[7] > 8 ? 8 : d[7]];
+		m[16] = (u8)d[6];
+		m[17] = (u8)(d[6] >> 8);
+		return 1;
+	}
 	case 6: {                                 /* (MULTIMEDIA) los sucesos con hora: a, {desde, caben, adónde, perdidos}; con a = 0, ¿los hay? */
 		u32 *p = (u32 *)a;
 		if (!a)

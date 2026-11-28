@@ -13,6 +13,9 @@
  *  4. el refresco: Flip y WaitForVerticalBlank a pantalla completa esperan
  *     al refresco (el retrazo de verdad o el ritmo fijo de 60 Hz, que dice
  *     HispaDXPantalla 9), y GetMonitorFrequency;
+ *  6. (con /MANDO) un mando USB (el DualShock 4 de mentira de
+ *     tests/tools/usbmando.py): joyGetPosEx ve sus ejes, sus botones y su
+ *     cruceta, y sus cambios llegan a la cola de sucesos con hora;
  *  5. la hora de los sucesos: las teclas que se pulsan mientras el programa
  *     no mira (lee una vez por segundo) llegan por DirectInput y por los
  *     mensajes con la hora en que se pulsaron: crecen, no pasan de ahora y
@@ -32,6 +35,8 @@ int WINAPI QueryPerformanceFrequency(u64 *);
 void WINAPI OutputDebugStringA(const char *);
 int WINAPI GetMessageTime(void);
 int WINAPI HispaDXPantalla(int, u32, u32, u32);
+int WINAPI HispaDXEntrada(int, u32, u32);
+u32 WINAPI joyGetPosEx(u32, void *);
 #define DD_GetMonitorFrequency(o, p) C1(o, 15, p)
 
 static HANDLE ven;
@@ -248,6 +253,57 @@ static void sucesos(void) {
   Release(dinp);
 }
 
+/* ---- 6. un mando USB ---- */
+typedef struct { u32 tam, flags, x, y, z, r, u, v, bot, nbot, pov, r1, r2; } JOYINFOEX;
+typedef struct { u32 hora_lo, hora_hi, clase, valor, valor2, seq; } HXSUCESO;
+typedef struct { u32 desde, caben; HXSUCESO *d; u32 perdidos; } HXPIDE;
+static void mando(void) {
+  JOYINFOEX j;
+  HXSUCESO e[32];
+  HXPIDE p;
+  u32 t0, k, n, xmin = 65535, xmax = 0, ymin = 65535, ymax = 0, bots = 0, povs = 0, ev = 0, crecen = 1, cuadran = 1;
+  u64 ant = 0, h, ahora;
+  t0 = GetTickCount();
+  for (;;) {
+    memset(&j, 0, sizeof j); j.tam = sizeof j; j.flags = 0xFF;
+    if (joyGetPosEx(0, &j) == 0) break;
+    if (GetTickCount() - t0 > 20000) { wsprintfA(t, "MM mando: no hay"); di(); return; }
+    bombea(100);
+  }
+  wsprintfA(t, "MM mando: listo");
+  di();
+  p.desde = 0xFFFFFFFF; p.caben = 0; p.d = e; p.perdidos = 0;
+  HispaDXEntrada(6, (u32)&p, 0);
+  t0 = GetTickCount();
+  while (GetTickCount() - t0 < 6000) {
+    memset(&j, 0, sizeof j); j.tam = sizeof j; j.flags = 0xFF;
+    if (joyGetPosEx(0, &j) == 0) {
+      if (j.x < xmin) xmin = j.x;
+      if (j.x > xmax) xmax = j.x;
+      if (j.y < ymin) ymin = j.y;
+      if (j.y > ymax) ymax = j.y;
+      bots |= j.bot;
+      if (j.pov != 0xFFFF && j.pov < 36000) povs |= 1u << (j.pov / 4500);
+    }
+    p.caben = 32;
+    n = HispaDXEntrada(6, (u32)&p, 0);
+    ahora = us();
+    for (k = 0; k < n; k++) {
+      u32 c = e[k].clase & 0xFFFF;
+      if (c < 4 || c > 6) continue;
+      h = ((u64)e[k].hora_hi << 32) | e[k].hora_lo;
+      if (h < ant) crecen = 0;
+      if (h > ahora) cuadran = 0;
+      ant = h;
+      ev++;
+    }
+    bombea(40);
+  }
+  wsprintfA(t, "MM mando: xmin=%u xmax=%u ymin=%u ymax=%u botones=%x cruceta=%x sucesos=%u crecen=%u cuadran=%u",
+            xmin, xmax, ymin, ymax, bots, povs, ev, crecen, cuadran);
+  di();
+}
+
 void inicio(void) {
   WNDCLASSA c;
   memset(&c, 0, sizeof c);
@@ -259,6 +315,17 @@ void inicio(void) {
   ven = CreateWindowExA(0, "PruebaMM", "Multimedia de Hispa-Pentium", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                         10, 30, 600, 300, NULL, NULL, c.hInstance, NULL);
   bombea(300);
+  {
+    const char *l = GetCommandLineA();
+    int k;
+    for (k = 0; l[k]; k++)
+      if (l[k] == '/' && (l[k + 1] == 'M' || l[k + 1] == 'm')) {
+        mando();
+        wsprintfA(t, "MM fin");
+        di();
+        ExitProcess(0);
+      }
+  }
   reloj();
   dormir();
   sonido();
