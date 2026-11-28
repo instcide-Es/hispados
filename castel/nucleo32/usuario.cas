@@ -598,6 +598,36 @@ módulo Usuario
     ; ¿puede el programa leer (o escribir) ahí? Como usuario_puede, pero si
     ; el trozo cae en su pila, donde aún no ha llegado a tocar (un arreglo
     ; local recién hecho), antes se le ponen esas páginas
+    ; (TÁCTIL 2) el aviso en grande de un servicio (la llamada 161): se pinta
+    ; ya y, cada dos segundos, otra vez (el escritorio puede pintar encima)
+    variable aviso_texto: arreglo [128] de byte
+    variable aviso_puesto: bool
+    función repinta_aviso(nada: nat32)
+        mientras cierto hacer
+            dormir(200)
+            Video.aviso_grande(aviso_texto)
+        fin
+    fin
+
+    función aviso_grande_de(a: nat32): nat32
+        variable i: nat32
+        variable p: puntero a byte
+        si no puede(a, 1, falso) entonces devolver NO_VALE fin
+        p := puntero(a)
+        i := 0
+        mientras i < 127 y puede(a + i, 1, falso) y p[i] <> 0 hacer
+            aviso_texto[i] := p[i]
+            i := i + 1
+        fin
+        aviso_texto[i] := 0
+        Video.aviso_grande(aviso_texto)
+        si no aviso_puesto entonces
+            aviso_puesto := cierto
+            crear_tarea("aviso", nat32(dirección(repinta_aviso)), 0)
+        fin
+        devolver 0
+    fin
+
     función puede(inicio: nat32, n: nat32, para_escribir: bool): bool
         variable p: nat32
         si n > 0 y inicio >= PILA_INICIO y inicio < PILA_FINAL y inicio + n > inicio y inicio + n <= PILA_FINAL entonces
@@ -1003,6 +1033,11 @@ módulo Usuario
                 si no puede(a, tamaño(Ficha_sdhci), falso) entonces devolver NO_VALE fin
                 copiar_memoria(puntero(nat32(dirección(ficha_sd))), puntero(a), tamaño(Ficha_sdhci))
                 devolver de_servicio(dirección(ficha_sd))
+            caso 161:
+                ; (TÁCTIL 2) el servicio de ACPI pide un aviso en grande (la
+                ; memoria del Acer: «Ya está aprendido: apague con el botón...»)
+                si no actual.servicio entonces devolver NO_VALE fin
+                devolver aviso_grande_de(a)
             caso 200..202, 209, 210:
                 devolver atender_usuarios(n, a, b, c)   ; (USUARIOS) los usuarios y el azar
             caso 158:

@@ -238,9 +238,9 @@ cuarta parte, los discos y el USB).
 | `hiddesc.cas` (Hiddesc) | (I2CHID) **Los descriptores de informe HID**, sin tocar el equipo: dónde van los botones, los ejes y la rueda del ratón, el «modo de entrada» de los touchpads de precisión; y lo de HID sobre I2C (el descriptor de 30 octetos, las órdenes). Lo usan `usbhid.cas` e `i2chid.cas` (sección 14 duodetricies). |
 | `i2c.cas` (I2c) | (I2CHID) **Las controladoras I2C de Intel LPSS** (DesignWare; Skylake en adelante): sacarlas del reinicio, la velocidad, escribir y leer con «repeated start» (sección 14 duodetricies). |
 | `i2chid.cas` (I2chid) | (I2CHID) **Los touchpads HID sobre I2C**: lo que dice ACPI.BIN (la llamada 159), RESET, el descriptor de informe, el modo ratón y leer sus informes (sección 14 duodetricies). (TÁCTIL, 0.8.14) Y **las pantallas táctiles** (la FocalTech FTSC9999 del Acer One 10): el modo del dispositivo a 2, puntero absoluto; tocar es un clic, mantener 0,8 s el botón secundario, moverse arrastra; «tactil=c/x/y» la gira. |
-| `i2cacpi.cas` (I2cacpi) | (TÁCTIL, 0.8.14) **Las I2C de modo ACPI sin ACPI** (Bay Trail): lee `\I2C.TXT` (lo aprende `acpi/pentium/lpss.c` en un arranque con ACPI: las I2C 80860F41, las patillas de sus `_PS0`, la pantalla y los demás aparatos) o «i2c=UID:BASE[:BASE1]/ESCLAVO[:REG]»; y `\PONTACTIL.TXT` (la memoria de prueba copia el núcleo nuevo a lo instalado). |
-| `acel.cas` (Acel) | (TÁCTIL, 0.8.14) **El acelerómetro** (Bosch BMA2x2, Kionix KXCJ9, Memsic MXC4005/6655, por su `_HID`): hacia dónde está la pantalla, en el registro y en el Administrador de dispositivos. |
-| `tactilsim.cas` (Tactilsim) | (TÁCTIL, 0.8.14) Con «tactilsim», las pruebas: la DesignWare de mentira, registro a registro, con una pantalla FocalTech en 38h y un guion de toques (parte 61). |
+| `i2cacpi.cas` (I2cacpi) | (TÁCTIL, 0.8.14) **Las I2C de modo ACPI sin ACPI** (Bay Trail): lee `\I2C.TXT` (lo aprende `acpi/pentium/lpss.c` en un arranque con ACPI: las I2C 80860F41, las patillas de sus `_PS0`, la pantalla y los demás aparatos) o «i2c=UID:BASE[:BASE1]/ESCLAVO[:REG]»; y `\PONTACTIL.TXT` (la memoria de prueba copia el núcleo nuevo a lo instalado). (TÁCTIL 2) Todas las I2C con `_STA`, lo que escriben sus `_PS0` en la memoria («mem=»), 300 ms tras el reinicio de la pantalla, y la batería por I2C sin ACPI («bateria=», a la pila de la bandeja). |
+| `acel.cas` (Acel) | (TÁCTIL, 0.8.14) **El acelerómetro** (Bosch BMA2x2, Kionix KXCJ9, Memsic MXC4005/6655, por su `_HID`): hacia dónde está la pantalla, en el registro y en el Administrador de dispositivos. (TÁCTIL 2) Con él, **el escritorio gira la pantalla** (90, 180, 270: `Video.gira`, `Ventanas.gira_pantalla`); «Bloquear el giro de la pantalla» en el menú del tapiz, «singiro» y «giroinverso» en la línea del cargador. |
+| `tactilsim.cas` (Tactilsim) | (TÁCTIL, 0.8.14) Con «tactilsim», las pruebas: la DesignWare de mentira, registro a registro, con una pantalla FocalTech en 38h y un guion de toques (parte 61). (TÁCTIL 2) Con «tactilsim=acer», la del Acer de verdad: la pantalla solo en la I2C4, que no contesta hasta 200 ms después de soltar su reinicio (la patilla FED0D098h) y con el descriptor en 0000h; un Kionix KXCJ9 en la I2C3 que se gira; el medidor de la batería en la I2C1. |
 | `ventanas.cas` (Ventanas) | El **gestor de ventanas**: un lienzo por ventana, el marco, el orden, componer solo lo que cambia con doble búfer, la flecha (y sus formas), mover y **cambiar de tamaño**, y repartir el ratón y las teclas. |
 | `emergente.cas` (Emergente) | Los **menús emergentes**: el del botón secundario y el que cuelga de una barra de menús. |
 | `terminal.cas` (Terminal) | Los **terminales**: dos tubos para que una ventana tenga dentro al intérprete de órdenes y a sus programas. |
@@ -505,6 +505,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 158 | (PROTEGE; **solo los servicios**) el sello de la tarea EBX (los de `permisos.cas`; con el bit 31, es un servicio) | `sello_de_tarea` | el sello, o `NO_VALE` |
 | 159 | (I2CHID; **solo el servicio de ACPI**) un touchpad HID sobre I2C (PNP0C50): EBX, una `Ficha_i2c` (versión 1, 196 octetos; (TÁCTIL) versión 2, 224, con la I2C de modo ACPI: sus zonas, IRQ, `_UID`, reloj, `_SEM` y la patilla de la GpioInt; la `struct pe_i2chid` de `acpi/pentium/pentium.h`); 0, ya están todos (sección 14 duodetricies) | — | 0 |
 | 160 | (SDHCI; **solo el servicio de ACPI**) una controladora SD/eMMC de «modo ACPI»: EBX, una `Ficha_sdhci` (108 octetos: la `struct pe_sdhci` de `acpi/pentium/pentium.h`); 0, ya están todas (se guardan `ARRANQUE.TXT` y `\SDHCI.TXT`) | — | 0 |
+| 161 | (TÁCTIL 2; **solo los servicios**) **un aviso en grande**: EBX, un texto (página 437, «\n» parte las líneas, hasta 127 letras) en letras grandes en el centro de la pantalla, otra vez cada 2 s (la entrada 2 de la memoria del Acer: «Ya está aprendido: apague con el botón de encendido») | `Video.aviso_grande` | 0, o `NO_VALE` |
 | 100 | (WIFI) **pedir al servicio Wi-Fi** (`WIFI.BIN`), como la 90 (sección 14 octies) | — | la primera palabra de la respuesta (`SIN_WIFI` si no hay servicio) |
 
 Desde la 0.8.4 (PROTEGE), **lo que toca archivos del sistema pasa por
@@ -807,6 +808,74 @@ pasan de Unicode a la página 437 (lo que no está en ella sale como `_`). `DIR`
 enseña a la derecha, y un archivo o una carpeta se puede **abrir por su nombre
 largo** (sin distinguir mayúsculas) igual que por el corto. Al borrar o cambiar de
 nombre, los trozos se tachan con la entrada (que no queden sueltos).
+
+### La pantalla táctil, el acelerómetro y la batería del Acer One 10 (TÁCTIL y TÁCTIL 2, 28/11)
+
+Las I2C del **Acer One 10 S1002** (Bay Trail) van en «modo ACPI» (80860F41,
+I2C1 a I2C5, sin PCI): las aprende `acpi/pentium/lpss.c` en un arranque con
+ACPI y las deja en **`\I2C.TXT`**, que lee `i2cacpi.cas` en los arranques
+sin ACPI (el Acer se congela con ACPI.BIN). **Lo que dijo el Acer de
+verdad** el 28/11 (sus tablas, desensambladas con iasl):
+
+- **La pantalla**, `\_SB.I2C4.TCS7` (FocalTech **FTSC9999**, `_CID` PNP0C50;
+  la que lleva porque `C4TP` = 7): 38h a 400 kHz, una **`Interrupt` 68**
+  directa al IOAPIC (no una GpioInt) y un GpioIo: la **patilla 26 de GPO1**
+  (NCORE, `FED0D098h`), su reinicio. Su **`_PS0`**: la patilla a 0, 35 ms, a
+  1, 120 ms; nada más (ninguna otra patilla de energía). Su **`_DSM`** de HID
+  sobre I2C (3CDFF6F7-..., revisión 1, función 1) **devuelve `Zero`**, un
+  entero: **el descriptor HID está en el registro 0000h** (Linux,
+  `i2c_hid_acpi_get_descriptor`, y Windows leen ahí). El fallo del primer
+  intento: el núcleo tomaba el 0 como «no lo dice» y probaba 0001h y 0020h,
+  que dan 30 ceros. Ahora el 0000h vale (y lpss.c escribe FFFFFFFF cuando
+  el `_DSM` no dice nada); si todo lo leído son ceros, otra vuelta medio
+  segundo después y a 100 kHz; y tras soltar el reinicio, 300 ms antes de
+  hablarle (el `_PS0` solo espera 120; edt-ft5x06 de Linux, 300). Como Linux
+  (`i2c_hid_core`): el descriptor primero, luego SET_POWER, 1 ms y RESET. El
+  reloj: la I2C4 va a 100 MHz (800h = 0, como `byt_i2c_setup`), sin SSCN ni
+  FMCN: a 400 kHz, HCNT 82 y LCNT 159 (tHIGH 0,6 µs + 0,3; tLOW 1,3 + 0,3),
+  lo de `i2c_dw_scl_hcnt/lcnt`. El núcleo no lleva IOAPIC: la pantalla se
+  lee cada 10 ms.
+- **El acelerómetro**, `\_SB.I2C3.SPBF` (**SMO8500**, el Kionix KXCJ9 del
+  kxcjk-1013 de Linux; `C3GS` = 2): 0Fh a 400 kHz. Por eso `\I2C.TXT` lleva
+  ahora **todas las I2C con `_STA`** (menos las de `_SEM` 1) y solo los
+  aparatos que están (el Acer declara unos 40, casi todos con `_STA` 0). Con
+  él, el escritorio **gira la pantalla** (`vigila_giro`, cada segundo: la
+  misma postura dos veces seguidas; plana no cambia nada): `Video.gira`
+  dibuja en un lienzo aparte, con el ancho y el alto cambiados, y `volcar()`
+  lo pasa girado; la pantalla táctil sigue el giro. **«Bloquear el giro de
+  la pantalla»** en el menú del tapiz (y «Girar la pantalla sola» para
+  quitarlo); «singiro» en la línea del cargador, bloqueado desde el
+  principio; «giroinverso», 90 por 270 (si el chip va montado al revés).
+- **Las I2C sin PCI se encienden** por sus `_PS0`, que escriben en la
+  **memoria** (no en patillas): el PSAT (D0) de su configuración PCI, que no
+  está en su `_CRS` (la región KEYS), y en la I2C1 los MPC3/MPC4 de
+  `FED030B8h`. lpss.c atiende la memoria de las I2C (un manejador de
+  SystemMemory en cada una) y apunta lo que escriben sus `_PS0` como
+  «mem=DIRECCIÓN VALOR BITS», que el núcleo repite.
+- **La batería**: el MAX17047 tiene `_STA` 0 (no lo lleva); el PMIC
+  INT33FD (Crystal Cove) está en la I2C5 (5Eh, 1 MHz; su `_SEM` da 0); la
+  batería `\_SB.I2C1.BATC` lee por GenericSerialBus el medidor **FGCP: 55h
+  de la I2C1** (un TI bq27xxx, órdenes de dos octetos: 04h el voltaje, 0Ch lo
+  que queda, 0Eh la carga llena, 10h la corriente, 1Ch el %) y el cargador
+  DVBQ (bq24296, 6Bh). Con ACPI la atiende lpss.c; y lpss.c lee `_BIX` y
+  `_BST` comparando lo que dan con lo que contesta el medidor, para dejar en
+  `\I2C.TXT` qué orden es qué («bateria=»): sin ACPI, `i2cacpi.cas` lo lee
+  cada 30 s y lo da a la pila de la bandeja (`Energia.pon_pila_i2c`).
+- **La entrada 2 de la memoria** (con ACPI) deja al Acer sin USB: en cuanto
+  guarda `\I2C.TXT` y `\EQUIPO`, dice en grande «**Ya está aprendido: apague
+  con el botón de encendido**» (la llamada 161).
+
+Las pruebas (parte 61, `castel/pruebas_tactil.sh`): **`tests/acpi/acer-real.asl`**,
+una SSDT sacada de la DSDT de verdad (la GPO1, las I2C1 a I2C5 con sus
+`_PS0`, la TCS7 con su `_DSM` y su `_PS0` tal cual, el SMO8500, el PMIC y la
+BATC con sus regiones GenericSerialBus; la DSDT no va en el repositorio ni la
+MSDM se guarda nunca), con acpi_sim (lo de `\I2C.TXT`, con un bq27xxx de
+mentira en 55h) y con QEMU (con ACPI y «fichaequipo»: `\I2C.TXT`, `\EQUIPO` y
+el aviso en grande; sin ACPI con **«tactilsim=acer»**: la pantalla de mentira
+no contesta hasta 200 ms después de soltar su reinicio y solo tiene el
+descriptor en 0000h; un KXCJ9 de mentira en la I2C3 que se gira y la
+pantalla que gira 270 grados; un toque en el Inicio girado; y la pila sin
+ACPI).
 
 ### Las tarjetas SD y el eMMC (SDHCI, 23/11; marcado «(SDHCI)»)
 

@@ -22,6 +22,18 @@
  * métodos de su batería, \_SB.I2C1.BATC, leen el medidor por I2C): quien
  * las atiende, como i2c_acpi_space_handler de Linux, con una DesignWare
  * aquí mismo (escribir y, con «repeated start», leer).
+ *
+ * (TÁCTIL 2, lo que dijo el Acer de verdad el 28/11) \I2C.TXT lleva TODAS
+ * las I2C de modo ACPI con _STA (menos la de _SEM), no solo la de la
+ * pantalla: la I2C3 es la del acelerómetro (SMO8500, el Kionix KXCJ9) y la
+ * I2C1 la de la batería; lo que escriben en la memoria sus _PS0 («mem=»: el
+ * PSAT de su configuración PCI, que no está en su _CRS, y en la I2C1 los
+ * MPC3/MPC4 de FED030B8h); el registro del descriptor HID tal cual lo da el
+ * _DSM (el de la FTSC9999 es 0000h: FFFFFFFF si no lo dice) y la
+ * interrupción de la pantalla (Interrupt 68, directa al IOAPIC); y
+ * «bateria=»: qué órdenes del medidor (por GenericSerialBus) dan lo que
+ * queda, la carga llena, el voltaje y la corriente, comparando lo que leen
+ * sus _BIX y _BST con lo que contestan.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "acpi.h"
 #include "accommon.h"
@@ -32,8 +44,9 @@ static struct pe_lpss lp[LPSS_MAX];
 static int nlp;
 /* lo que escribieron en las patillas los _PS0 (de las I2C y de sus aparatos) */
 #define MAX_ESC 48
-static u32 e_dir[MAX_ESC], e_val[MAX_ESC], e_ms[MAX_ESC];
+static u32 e_dir[MAX_ESC], e_val[MAX_ESC], e_ms[MAX_ESC], e_bits[MAX_ESC];	/* e_bits: 0 una patilla; 8/16/32 la memoria */
 static int nesc;
+static int mem_grabando;
 
 static void copia(char *d, const char *o, u32 cabe)
 {
@@ -124,7 +137,50 @@ static void apunta_escrituras(void)
 		e_dir[nesc] = d[i];
 		e_val[nesc] = v[i];
 		e_ms[nesc] = ms[i];
+		e_bits[nesc] = 0;
 	}
+}
+
+/* (TÁCTIL 2) la memoria de los aparatos de las I2C de modo ACPI (sus
+ * OperationRegion SystemMemory: el PSAT de su configuración PCI, los MPC3 y
+ * MPC4 de la I2C1 del Acer): lo mismo que hace ACPICA, y lo que escriben sus
+ * _PS0, apuntado para el núcleo sin ACPI («mem=») */
+static ACPI_STATUS manejador_mem(UINT32 f, ACPI_PHYSICAL_ADDRESS a, UINT32 bits, UINT64 *v, void *hc, void *rc)
+{
+	u32 d = (u32)a, pag = d & ~0xFFFu, off = d & 0xFFF, tam = off + bits / 8 > 0x1000 ? 0x2000 : 0x1000;
+	volatile u8 *m;
+
+	(void)hc; (void)rc;
+	m = AcpiOsMapMemory(pag, tam);
+	if (!m)
+		return AE_NO_MEMORY;
+	if ((f & ACPI_IO_MASK) == ACPI_READ) {
+		switch (bits) {
+		case 8: *v = m[off]; break;
+		case 16: *v = *(volatile u16 *)(m + off); break;
+		case 64: *v = *(volatile u32 *)(m + off) | (UINT64)*(volatile u32 *)(m + off + 4) << 32; break;
+		default: *v = *(volatile u32 *)(m + off); break;
+		}
+	} else {
+		switch (bits) {
+		case 8: m[off] = (u8)*v; break;
+		case 16: *(volatile u16 *)(m + off) = (u16)*v; break;
+		case 64:
+			*(volatile u32 *)(m + off) = (u32)*v;
+			*(volatile u32 *)(m + off + 4) = (u32)(*v >> 32);
+			break;
+		default: *(volatile u32 *)(m + off) = (u32)*v; break;
+		}
+		if (mem_grabando && nesc < MAX_ESC && bits <= 32) {
+			e_dir[nesc] = d;
+			e_val[nesc] = (u32)*v;
+			e_ms[nesc] = 0;
+			e_bits[nesc] = bits;
+			nesc++;
+		}
+	}
+	AcpiOsUnmapMemory((void *)m, tam);
+	return AE_OK;
 }
 
 /* el _PS0 de un aparato de una I2C de modo ACPI (la pantalla táctil: su
@@ -185,11 +241,16 @@ struct pe_lpss *lpss_de(void *hv)
 	AcpiWalkResources(h, METHOD_NAME__CRS, zonas, l);
 	contadores(h, "SSCN", l->ss);
 	contadores(h, "FMCN", l->fm);
-	/* encenderla (y grabar lo que haga en las patillas) */
+	/* (TÁCTIL 2) su memoria, por aquí (para apuntar lo que escriba su _PS0) */
+	if ((l->sta & 1) && !l->sem && ACPI_FAILURE(e = AcpiInstallAddressSpaceHandler(h, ACPI_ADR_SPACE_SYSTEM_MEMORY, manejador_mem, NULL, NULL)))
+		reg("ACPI: LPSS: %s: no se puede atender su memoria (%s)\n", l->ruta, AcpiFormatException(e));
+	/* encenderla (y grabar lo que haga en las patillas y en la memoria) */
 	if ((l->sta & 1) && ACPI_SUCCESS(AcpiGetHandle(h, "_PS0", &m))) {
 		gpio_manejador();
 		gpio_graba();
+		mem_grabando = !l->sem;
 		e = AcpiEvaluateObject(h, "_PS0", NULL, NULL);
+		mem_grabando = 0;
 		l->ps0 = ACPI_SUCCESS(e) ? 1 : -1;
 		apunta_escrituras();
 		if (ACPI_FAILURE(e))
@@ -204,6 +265,26 @@ struct pe_lpss *lpss_de(void *hv)
 	    l->ps0 == 1 ? "hecho" : l->ps0 ? "FALLA" : "no tiene", l->privado, l->khz / 1000, l->reinicio,
 	    l->sem ? "; _SEM 1: comparte el bus con la PUNIT (no se toca)" : "", l->ss[0], l->ss[1], l->ss[2], l->fm[0], l->fm[1], l->fm[2]);
 	return l;
+}
+
+/* (TÁCTIL 2) todas las I2C de modo ACPI (no solo las de los HID): la del
+ * acelerómetro, la de la batería... */
+static ACPI_STATUS una_lpss(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	(void)nivel; (void)ctx; (void)ret;
+	lpss_de(h);
+	return AE_OK;
+}
+
+static void lpss_todas(void)
+{
+	static int hechas;
+
+	if (hechas)
+		return;
+	hechas = 1;
+	AcpiGetDevices("80860F41", una_lpss, NULL, NULL);
+	AcpiGetDevices("808622C1", una_lpss, NULL, NULL);
 }
 
 /* ---- \I2C.TXT ---- */
@@ -283,8 +364,142 @@ static ACPI_STATUS un_aparato(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret
 	b.Pointer = ruta;
 	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
 		ruta[0] = 0;
-	pon(x, "aparato=%u %X %u %X %s %s\r\n", l->uid, s.esclavo, s.velocidad, sta, hid, ruta);
+	/* (TÁCTIL 2) en \I2C.TXT, solo los que están (el Acer declara 40 aparatos
+	 * en sus I2C, casi todos con _STA 0: no cabían) */
+	if (sta & 1)
+		pon(x, "aparato=%u %X %u %X %s %s\r\n", l->uid, s.esclavo, s.velocidad, sta, hid, ruta);
 	reg("ACPI: LPSS: en la I2C%u: %s %s, %Xh a %u Hz, _STA %Xh\n", l->uid, ruta, hid, s.esclavo, s.velocidad, sta);
+	return AE_OK;
+}
+
+/* (TÁCTIL 2) la interrupción de un aparato (Interrupt: directa al IOAPIC,
+ * como la de la FTSC9999 del Acer, la 68) */
+static ACPI_STATUS su_irq(ACPI_RESOURCE *r, void *x)
+{
+	u32 *q = x;
+
+	if (r->Type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ && r->Data.ExtendedIrq.InterruptCount && *q == 0xFFFFFFFFu)
+		*q = r->Data.ExtendedIrq.Interrupts[0];
+	else if (r->Type == ACPI_RESOURCE_TYPE_IRQ && r->Data.Irq.InterruptCount && *q == 0xFFFFFFFFu)
+		*q = r->Data.Irq.Interrupts[0];
+	return AE_OK;
+}
+
+static u32 irq_de(const char *ruta)
+{
+	ACPI_HANDLE h;
+	u32 q = 0xFFFFFFFFu;
+
+	if (ruta[0] && ACPI_SUCCESS(AcpiGetHandle(NULL, (char *)ruta, &h)))
+		AcpiWalkResources(h, METHOD_NAME__CRS, su_irq, &q);
+	return q;
+}
+
+/* ---- (TÁCTIL 2) la batería por GenericSerialBus: qué orden da qué ---- */
+#define MAX_GL 48
+static struct {
+	u32 uid, esclavo, hz, orden, valor;
+} gl[MAX_GL];
+static int ngl, gl_apunta;
+
+/* una lectura de dos octetos del medidor, mientras se aprende */
+static void gl_lee(u32 uid, u32 esclavo, u32 hz, u32 orden, const u8 *d)
+{
+	int i;
+
+	if (!gl_apunta)
+		return;
+	for (i = 0; i < ngl; i++)
+		if (gl[i].uid == uid && gl[i].esclavo == esclavo && gl[i].orden == orden) {
+			gl[i].valor = d[0] | d[1] << 8;
+			return;
+		}
+	if (ngl >= MAX_GL)
+		return;
+	gl[ngl].uid = uid;
+	gl[ngl].esclavo = esclavo;
+	gl[ngl].hz = hz;
+	gl[ngl].orden = orden;
+	gl[ngl].valor = d[0] | d[1] << 8;
+	ngl++;
+}
+
+static int paquete(ACPI_HANDLE h, const char *n, u32 *v, int cabe)
+{
+	ACPI_BUFFER b = { ACPI_ALLOCATE_BUFFER, NULL };
+	ACPI_OBJECT *o;
+	int i, k = 0;
+
+	if (ACPI_FAILURE(AcpiEvaluateObjectTyped(h, (char *)n, NULL, &b, ACPI_TYPE_PACKAGE)))
+		return 0;
+	o = b.Pointer;
+	for (i = 0; i < (int)o->Package.Count && i < cabe; i++, k++)
+		v[i] = o->Package.Elements[i].Type == ACPI_TYPE_INTEGER ? (u32)o->Package.Elements[i].Integer.Value : 0xFFFFFFFFu;
+	ACPI_FREE(b.Pointer);
+	return k;
+}
+
+/* la orden (de las leídas) que dio «v» (la de número más alto si «alta»;
+ * no «menos»); FF si ninguna */
+static u32 orden_de(u32 v, int alta, u32 menos)
+{
+	u32 r = 0xFF;
+	int i;
+
+	if (v == 0xFFFFFFFFu)
+		return 0xFF;
+	for (i = 0; i < ngl; i++)
+		if (gl[i].uid == gl[0].uid && gl[i].esclavo == gl[0].esclavo && gl[i].valor == (v & 0xFFFF) && gl[i].orden != menos)
+			if (r == 0xFF || (alta ? gl[i].orden > r : gl[i].orden < r))
+				r = gl[i].orden;
+	return r;
+}
+
+static ACPI_STATUS una_bateria(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	struct texto *x = ctx;
+	u32 bix[21], bst[4], llena, unidad, queda, voltios, corriente = 0xFF, i;
+	char ruta[48];
+	ACPI_BUFFER b = { sizeof ruta, ruta };
+	int n;
+
+	(void)nivel; (void)ret;
+	if (!(entero(h, "_STA", 0x1F) & 0x10))
+		return AE_OK;
+	ngl = 0;
+	gl_apunta = 1;
+	if ((n = paquete(h, "_BIX", bix, 21)) >= 4) {
+		llena = bix[3];
+		unidad = bix[1];
+	} else if ((n = paquete(h, "_BIF", bix, 21)) >= 3) {
+		unidad = bix[0];
+		llena = bix[2];
+	} else {
+		gl_apunta = 0;
+		return AE_OK;
+	}
+	n = paquete(h, "_BST", bst, 4);
+	gl_apunta = 0;
+	if (n < 4 || !ngl)
+		return AE_OK;
+	llena = orden_de(llena, 1, 0x100);
+	queda = orden_de(bst[2], 0, llena);
+	if (queda == 0xFF)
+		queda = orden_de(bst[2], 0, 0x100);
+	voltios = orden_de(bst[3], 0, 0x100);
+	for (i = 0; i < (u32)ngl && corriente == 0xFF; i++)
+		if (gl[i].uid == gl[0].uid && gl[i].esclavo == gl[0].esclavo && gl[i].orden != llena && gl[i].orden != queda &&
+		    gl[i].orden != voltios && bst[1] != 0xFFFFFFFFu && bst[1] != 0 &&
+		    (gl[i].valor == (bst[1] & 0xFFFF) || gl[i].valor == ((0xFFFF - bst[1]) & 0xFFFF)))
+			corriente = gl[i].orden;
+	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
+		ruta[0] = 0;
+	reg("ACPI: LPSS: la batería %s, por GenericSerialBus (I2C%u, %Xh, %u lecturas): lo que queda en la orden %02Xh, la carga llena en la %02Xh, "
+	    "el voltaje en la %02Xh, la corriente en la %02Xh (_BST %u/%u/%u/%u)\n", ruta, gl[0].uid, gl[0].esclavo, ngl, queda, llena, voltios,
+	    corriente, bst[0], bst[1], bst[2], bst[3]);
+	if (queda != 0xFF && llena != 0xFF)
+		pon(x, "bateria=%u %X %u %X %X %X %X %u %s\r\n", gl[0].uid, gl[0].esclavo, gl[0].hz, queda, llena, voltios, corriente,
+		    unidad == 0 ? 0 : 1, ruta);
 	return AE_OK;
 }
 
@@ -295,49 +510,57 @@ int lpss_texto(char *t, int cabe, const struct pe_i2chid *f, int n)
 	UINT64 a = 0, b = 0;
 	int i;
 
+	lpss_todas();
 	AcpiOsReadPciConfiguration(&pci, 0, &a, 32);
 	AcpiOsReadPciConfiguration(&pci, 0x2C, &b, 32);
 	pon(&x, "; Hispa-Pentium: las I2C de LPSS en modo ACPI y lo que cuelga de ellas, de ACPI (acpi/pentium/lpss.c)\r\n"
-		"; i2c=UID REGISTROS BAR1 IRQ kHz _SEM SSCN(3) FMCN(3); hid=UID DIRECCION Hz DESCRIPTOR PATILLA MODO _HID RUTA;\r\n"
-		"; aparato=UID DIRECCION Hz _STA _HID RUTA; gpio=REGISTRO VALOR 32 y espera=ms: lo que hicieron los _PS0\r\n"
+		"; i2c=UID REGISTROS BAR1 IRQ kHz _SEM SSCN(3) FMCN(3) RUTA; hid=UID DIRECCION Hz DESCRIPTOR(FFFFFFFF: no lo dice) PATILLA MODO _HID RUTA IRQ;\r\n"
+		"; aparato=UID DIRECCION Hz _STA _HID RUTA; gpio=REGISTRO VALOR 32, mem=DIRECCION VALOR BITS y espera=ms: lo que hicieron los _PS0;\r\n"
+		"; bateria=UID DIRECCION Hz QUEDA LLENA VOLTIOS CORRIENTE(las ordenes; FF no se sabe) UNIDAD(0 mWh, 1 mAh) RUTA\r\n"
 		"equipo=%08X %08X\r\n", (u32)a, (u32)b);
 	for (i = 0; i < nlp; i++)
-		if (lp[i].sta & 1)
+		if ((lp[i].sta & 1) && !lp[i].sem)
 			pon(&x, "i2c=%u %08X %08X %u %u %u %u %u %u %u %u %u %s\r\n", lp[i].uid, lp[i].base, lp[i].base1, lp[i].irq, lp[i].khz,
 			    lp[i].sem, lp[i].ss[0], lp[i].ss[1], lp[i].ss[2], lp[i].fm[0], lp[i].fm[1], lp[i].fm[2], lp[i].ruta);
 	for (i = 0; i < nesc; i++) {
-		pon(&x, "gpio=%08X %08X 32\r\n", e_dir[i], e_val[i]);
+		if (e_bits[i])
+			pon(&x, "mem=%08X %08X %u\r\n", e_dir[i], e_val[i], e_bits[i]);
+		else
+			pon(&x, "gpio=%08X %08X 32\r\n", e_dir[i], e_val[i]);
 		if (e_ms[i])
 			pon(&x, "espera=%u\r\n", e_ms[i]);
 	}
 	for (i = 0; i < n; i++)
 		if (f[i].base && (f[i].sta & 1))
-			pon(&x, "hid=%u %X %u %X %08X %X %s %s\r\n", f[i].uid, f[i].esclavo, f[i].velocidad,
-			    f[i].registro == 0xFFFFFFFFu ? 0 : f[i].registro, f[i].gpio_reg, f[i].gpio_modo, f[i].hid[0] ? f[i].hid : "-", f[i].ruta);
+			pon(&x, "hid=%u %X %u %X %08X %X %s %s %d\r\n", f[i].uid, f[i].esclavo, f[i].velocidad, f[i].registro,
+			    f[i].gpio_reg, f[i].gpio_modo, f[i].hid[0] ? f[i].hid : "-", f[i].ruta, (int)irq_de(f[i].ruta));
 	AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, un_aparato, NULL, &x, NULL);
+	AcpiGetDevices("PNP0C0A", una_bateria, &x, NULL);
 	return x.k;
 }
 
 #ifndef ANFITRION
-void lpss_aprende(const struct pe_i2chid *f, int n)
+int lpss_aprende(const struct pe_i2chid *f, int n)
 {
-	static char t[3072];
+	static char t[6144];
 	int k, i, hay = 0;
 	u32 m, w;
 
+	lpss_todas();
 	for (i = 0; i < nlp; i++)
 		hay |= lp[i].sta & 1;
 	if (!hay)
-		return;
+		return 0;
 	k = lpss_texto(t, sizeof t, f, n);
 	m = sc(SC_ABRIR, (u32)"\\I2C.TXT", 2, 0);
 	if (ES_ERROR(m)) {
 		reg("ACPI: LPSS: no se puede escribir \\I2C.TXT\n");
-		return;
+		return 0;
 	}
 	w = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, k);
 	sc(SC_CERRAR, m, 0, 0);
-	reg("ACPI: LPSS: lo aprendido, en \\I2C.TXT (%u octetos: %d I2C de modo ACPI, %d escrituras en las patillas)\n", w, nlp, nesc);
+	reg("ACPI: LPSS: lo aprendido, en \\I2C.TXT (%u octetos: %d I2C de modo ACPI, %d escrituras en las patillas y la memoria)\n", w, nlp, nesc);
+	return w == (u32)k;
 }
 #endif
 
@@ -501,9 +724,11 @@ static ACPI_STATUS manejador_gsb(UINT32 fn, ACPI_PHYSICAL_ADDRESS orden, UINT32 
 		}
 		break;
 	case AML_FIELD_ATTRIB_WORD:
-		if (lee)
+		if (lee) {
 			e = dw_transfiere(l, esclavo, hz, w, 1, g->datos, 2);
-		else {
+			if (!e)
+				gl_lee(l->uid, esclavo, hz, (u32)orden, g->datos);
+		} else {
 			w[1] = g->datos[0];
 			w[2] = g->datos[1];
 			e = dw_transfiere(l, esclavo, hz, w, 3, NULL, 0);
@@ -528,9 +753,11 @@ static ACPI_STATUS manejador_gsb(UINT32 fn, ACPI_PHYSICAL_ADDRESS orden, UINT32 
 		break;
 	case AML_FIELD_ATTRIB_BYTES:
 		n = ci->AccessLength ? ci->AccessLength : 1;
-		if (lee)
+		if (lee) {
 			e = dw_transfiere(l, esclavo, hz, w, 1, g->datos, n);
-		else {
+			if (!e && n == 2)
+				gl_lee(l->uid, esclavo, hz, (u32)orden, g->datos);
+		} else {
 			memcpy(w + 1, g->datos, n);
 			e = dw_transfiere(l, esclavo, hz, w, n + 1, NULL, 0);
 		}

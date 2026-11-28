@@ -25,6 +25,7 @@
 #define SC_DISPOSITIVO 156	/* (dispositivos) EBX struct pe_dispositivo, ECX 0 apuntar / 1 olvidar los suyos */
 #define SC_I2CHID 159		/* (I2CHID) EBX struct pe_i2chid; 0: ya están todas */
 #define SC_SDHCI 160		/* (SDHCI) EBX struct pe_sdhci; 0: ya están todas */
+#define SC_AVISO 161		/* (TÁCTIL 2) EBX un texto (página 437; «\n» parte las líneas): en grande en la pantalla */
 #define ES_ESCRIBE 0x100
 #define ES_ERROR(r) ((r) >= 0xFFFFFFF0u)
 
@@ -145,7 +146,7 @@ void lpss_ps0(void *h);	/* el _PS0 de uno de sus aparatos, con las patillas apun
 /* \I2C.TXT: lo que hace falta para la pantalla táctil sin ACPI (y los
  * demás aparatos de esas I2C). lpss_texto lo deja en «t» (da su largo) */
 int lpss_texto(char *t, int cabe, const struct pe_i2chid *f, int n);
-void lpss_aprende(const struct pe_i2chid *f, int n);
+int lpss_aprende(const struct pe_i2chid *f, int n);	/* 1: \\I2C.TXT escrito entero */
 /* (la batería del Acer One 10) las OperationRegion GenericSerialBus por
  * esas I2C */
 void lpss_gsb(void);

@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica
+    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -2250,13 +2250,64 @@ módulo Escritorio
     ; suya: la barra, el menú, el tapiz, los iconos y los cuadros. Falso si
     ; no se puede (y todo sigue como estaba).
     función cambia_medida(an: nat32, al: nat32): bool
-        variable i: nat32
-        variable d: arreglo [2] de nat32
         cierra_menú()
         cerrar_emergente()
         cierra_globo()
         quita_ayuda()
         si no cambia_pantalla(ent32(an), ent32(al)) entonces devolver falso fin
+        a_la_medida(an, al)
+        tomar_consola()
+        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) gira la pantalla (0, 90, 180 o 270 grados a la derecha: lo
+    ; que dice el acelerómetro) y el escritorio, a la medida girada
+    función gira_escritorio(grados: nat32): bool
+        cierra_menú()
+        cerrar_emergente()
+        cierra_globo()
+        quita_ayuda()
+        si no gira_pantalla(grados) entonces devolver falso fin
+        a_la_medida(nat32(pantalla.ancho), nat32(pantalla.alto))
+        tomar_consola()
+        imprimir3("escritorio: la pantalla, girada %u grados (%u x %u)\n", grados, nat32(pantalla.ancho), nat32(pantalla.alto))
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) cada segundo: si el acelerómetro dice otra postura dos veces
+    ; seguidas (y no se ha bloqueado el giro), la pantalla se gira; plana no
+    ; cambia nada. El acelerómetro dice hacia dónde se ha girado la tableta:
+    ; la pantalla se gira al revés para que se vea derecha («giroinverso» en
+    ; la línea del cargador cambia 90 por 270, por si el chip va montado del
+    ; otro lado)
+    variable giro_visto, giro_veces: nat32
+    variable giro_bloqueado, giro_inverso, giro_leído: bool
+    función vigila_giro()
+        variable g: nat32
+        si no giro_leído entonces
+            giro_leído := cierto
+            giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
+            giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
+        fin
+        si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
+        g := acel_giro
+        si g <> 0 y g <> 90 y g <> 180 y g <> 270 entonces devolver fin
+        g := (360 - g) mod 360
+        si giro_inverso y (g = 90 o g = 270) entonces g := 360 - g fin
+        si g <> giro_visto entonces
+            giro_visto := g
+            giro_veces := 1
+            devolver
+        fin
+        giro_veces := giro_veces + 1
+        si giro_veces = 2 y g <> giro_pantalla entonces gira_escritorio(g) fin
+    fin
+
+    ; la barra, el menú, el tapiz, los iconos y los cuadros, a la medida nueva
+    función a_la_medida(an: nat32, al: nat32)
         recolocar_ventana(v_barra, 0, ent32(al) - ALTO_BARRA, ent32(an), ALTO_BARRA)
         recoloca_dock()                         ; (dock)
         ; (ICONOS) los iconos, dentro de la zona nueva (sin quitarlos del tapiz:
@@ -2275,12 +2326,6 @@ módulo Escritorio
         pinta_barra()
         si v_config <> 0 entonces pinta_config() fin
         repintar_todo()
-        d[0] := an
-        d[1] := al
-        tomar_consola()
-        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
-        soltar_consola()
-        devolver cierto
     fin
 
     ; el cuadro de la prueba: «¿Se ve bien?», con la cuenta atrás
@@ -3935,7 +3980,13 @@ módulo Escritorio
                         sino
                             menú_x := x                 ; (ICONOS) el submenú «Organizar iconos» sale ahí
                             menú_y := yy
-                            abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            si acel_hay y giro_bloqueado entonces       ; (TÁCTIL 2) el giro de la pantalla
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Girar la pantalla sola", 0, 0, ME_FONDO)
+                            sino si acel_hay entonces
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Bloquear el giro de la pantalla", 0, 0, ME_FONDO)
+                            sino
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            fin
                         fin
                     sino si k >= 0 entonces
                         si (e.c >> DESPLAZA_VECES) = 2 entonces
@@ -3972,6 +4023,13 @@ módulo Escritorio
                     caso 1: haz(AC_TAPIZ_SIGUIENTE, 0)
                     caso 2: abre_organizar(menú_x, menú_y)     ; (ICONOS) el submenú
                     caso 4: abre_acerca()
+                    caso 6:
+                        ; (TÁCTIL 2) bloquear el giro (o volver a girar sola)
+                        giro_bloqueado := no giro_bloqueado
+                        giro_veces := 0
+                        tomar_consola()
+                        si giro_bloqueado entonces escribir("escritorio: el giro de la pantalla, bloqueado\n") sino escribir("escritorio: la pantalla gira sola otra vez\n") fin
+                        soltar_consola()
                 fin
             caso ME_ORGANIZAR: elegido_organizar(opción)      ; (ICONOS)
             caso ME_VENTANA:
@@ -4344,6 +4402,7 @@ módulo Escritorio
                 si (h >> 5) yb 63 <> minuto_visto entonces pinta_barra() fin
                 recoger_huérfanas()
                 vigila_energía()                ; (PANEL) la batería baja y el botón de encendido
+                vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
             dormir(1)

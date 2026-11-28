@@ -368,7 +368,41 @@ módulo Energia
     ; ¿hay que enseñarla? (el equipo declara batería, ya se ha leído y el
     ; servicio sigue en marcha: si no, lo último leído ya no vale)
     público función hay_pila(): bool
-        devolver hay_energía y energía.fase = FASE_LISTO y servicio_acpi_vivo()
+        devolver hay_energía y energía.fase = FASE_LISTO y (servicio_acpi_vivo() o pila_i2c)
+    fin
+
+    ; (TÁCTIL 2) sin ACPI, la batería del medidor por I2C (i2cacpi.cas, lo
+    ; que aprendió ACPI.BIN en \I2C.TXT: el Acer One 10): lo que queda en %,
+    ; si carga (0 no: se gasta; 1 sí; FFh no se sabe), la unidad (0 mWh, 1 mAh), lo que queda y la carga llena. Con
+    ; el servicio de ACPI en marcha manda lo suyo
+    público variable pila_i2c: bool
+    público función pon_pila_i2c(pct: nat32, carga: nat32, unidad: nat32, queda: nat32, llena: nat32)
+        si servicio_acpi_vivo() entonces devolver fin
+        si hay_energía y pila_i2c y energía.pct = pct y energía.ca = carga entonces
+            energía.lecturas := energía.lecturas + 1
+            devolver
+        fin
+        energía.versión := 2
+        energía.fase := FASE_LISTO
+        energía.nbat := 1
+        energía.pct := pct
+        energía.ca := carga                     ; (0 se gasta: sin cable; 1 carga; FFh no se sabe)
+        energía.cargando := 0
+        si carga = 1 entonces energía.cargando := 1 fin
+        energía.minutos := 0xFFFF
+        energía.estado := 0
+        si pct < 25 entonces energía.estado := 1 fin
+        si pct < 10 entonces energía.estado := 2 fin
+        si carga = 1 entonces energía.estado := 3 fin
+        energía.lecturas := energía.lecturas + 1
+        energía.salud_pct := 0xFF
+        energía.unidad := unidad
+        energía.llena := llena
+        energía.ciclos1 := 0xFFFF
+        energía.ciclos2 := 0xFFFF
+        pila_i2c := cierto
+        hay_energía := cierto
+        cambios_energía := cambios_energía + 1
     fin
 
     ; el rayo de «con cable», de dos puntos de grueso

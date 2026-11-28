@@ -19,17 +19,27 @@
 ;  en la línea del cargador (en hexadecimal; varios, con comas), p. ej.
 ;  «i2c=4:90950000:90951000/38:1»: una pantalla HID sobre I2C en 38h de la I2C4.
 ;  Lo que hace queda en el registro del arranque.
+;
+;  (TÁCTIL 2, lo que salió en el Acer de verdad el 28/11) También: «mem=» (lo
+;  que escribieron en la memoria los _PS0 de las I2C: el PSAT de su
+;  configuración PCI, a D0, y los MPC3/MPC4 de la I2C1), 300 ms tras soltar
+;  el reinicio de la pantalla antes de hablarle (como edt-ft5x06 de Linux:
+;  el _PS0 solo espera 120), el registro del descriptor tal cual (el 0000h de
+;  la FTSC9999; FFFFFFFF: no se sabe), la interrupción de la pantalla (la 68,
+;  directa al IOAPIC: el núcleo no lleva IOAPIC, así que se lee cada 10 ms)
+;  y «bateria=»: el medidor de la batería por I2C (bateria(): cada 30 s, a
+;  Energia, para la pila de la bandeja sin ACPI).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo I2cacpi
 
-    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, I2chid, Acel
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, I2chid, Acel, Tactilsim, Energia
 
     constante MAX_LPSS = 8
     variable l_uid, l_base, l_base1, l_irq, l_khz, l_sem: arreglo [MAX_LPSS] de nat32
     variable l_ss, l_fm: arreglo [MAX_LPSS] de arreglo [3] de nat32
     variable n_lpss: nat32
-    variable texto: arreglo [4096] de byte
+    variable texto: arreglo [8192] de byte
     variable f: Ficha_i2c
     variable dd: arreglo [8] de nat32
     variable palabra_: arreglo [48] de byte
@@ -112,17 +122,110 @@ módulo I2cacpi
         fin
     fin
 
-    ; repite una escritura de las patillas (como la hizo un _PS0)
-    función escribe_patilla(d: nat32, v: nat32)
+    ; repite una escritura de las patillas o de la memoria (como la hizo un
+    ; _PS0), de «bits» bits (8, 16 o 32)
+    función escribe_patilla(d: nat32, v: nat32, bits: nat32)
         variable m: nat32
         variable q: puntero a nat32
+        variable q16: puntero a nat16
+        variable q8: puntero a byte
         m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
         si m = 0 entonces devolver fin
-        q := puntero(m + (d yb 0xFFC))
-        valor(q) := v
+        si bits = 8 entonces
+            q8 := puntero(m + (d yb 0xFFF))
+            valor(q8) := byte(v yb 0xFF)
+        sino si bits = 16 entonces
+            q16 := puntero(m + (d yb 0xFFE))
+            valor(q16) := nat16(v yb 0xFFFF)
+        sino
+            q := puntero(m + (d yb 0xFFC))
+            valor(q) := v
+        fin
         dd[0] := d
         dd[1] := v
-        apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (como lo hizo ACPI)\n", dd)
+        dd[2] := bits
+        apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (%u bits, como lo hizo ACPI)\n", dd)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (TÁCTIL 2) La batería por I2C, sin ACPI («bateria=»)
+    ; -------------------------------------------------------------------------
+    variable b_c, b_esclavo, b_queda, b_llena, b_voltios, b_corriente, b_unidad: nat32
+    variable b_puesta: bool
+    variable b_q: arreglo [4] de byte
+    variable b_r: arreglo [4] de byte
+    variable b_dd: arreglo [8] de nat32
+
+    ; una orden de dos octetos del medidor (FFFFFFFF si no contesta)
+    función b_lee(orden: nat32): nat32
+        si orden = 0xFF entonces devolver 0xFFFFFFFF fin
+        b_q[0] := byte(orden)
+        si transfiere(b_c, b_esclavo, falso, b_q, 1, b_r, 2) <> I2C_BIEN entonces devolver 0xFFFFFFFF fin
+        devolver nat32(b_r[0]) ob (nat32(b_r[1]) << 8)
+    fin
+
+    función atiende_bateria(nada: nat32)
+        variable q, l, v, i, pct, carga, vez: nat32
+        vez := 0
+        mientras cierto hacer
+            q := b_lee(b_queda)
+            l := b_lee(b_llena)
+            v := b_lee(b_voltios)
+            i := b_lee(b_corriente)
+            si q <> 0xFFFFFFFF y l <> 0xFFFFFFFF y l <> 0 entonces
+                pct := (q * 100 + l div 2) div l
+                si pct > 100 entonces pct := 100 fin
+                ; la corriente, con signo: entra (carga) o sale (se gasta)
+                carga := 0xFF
+                si i <> 0xFFFFFFFF y i >= 0x8000 entonces carga := 0 fin
+                si i <> 0xFFFFFFFF y i < 0x8000 y i > 0 entonces carga := 1 fin
+                pon_pila_i2c(pct, carga, b_unidad, q, l)
+                si vez < 3 o vez mod 120 = 0 entonces
+                    b_dd[0] := pct
+                    b_dd[1] := q
+                    b_dd[2] := l
+                    b_dd[3] := v
+                    b_dd[4] := i
+                    apunta("batería: (por I2C, sin ACPI) %u %%: queda %u de %u; %u mV; corriente %04Xh\n", b_dd)
+                fin
+            sino si vez < 3 entonces
+                apunta0("batería: (por I2C, sin ACPI) el medidor no contesta\n")
+            fin
+            vez := vez + 1
+            dormir(3000)
+        fin
+    fin
+
+    ; «bateria=UID DIRECCION Hz QUEDA LLENA VOLTIOS CORRIENTE UNIDAD RUTA»
+    función bateria(p: puntero a byte)
+        variable uid, hz, k, c: nat32
+        si b_puesta entonces devolver fin
+        uid := número(p, 10)
+        b_esclavo := número(p, 16)
+        hz := número(p, 10)
+        b_queda := número(p, 16)
+        b_llena := número(p, 16)
+        b_voltios := número(p, 16)
+        b_corriente := número(p, 16)
+        b_unidad := número(p, 10)
+        palabra_de(p, palabra_, 48)
+        b_dd[0] := nat32(dirección(palabra_))
+        b_dd[1] := uid
+        b_dd[2] := b_esclavo
+        b_dd[3] := b_queda
+        b_dd[4] := b_llena
+        apunta("i2c: (\\I2C.TXT) la batería %s: el medidor en la I2C%u, %02Xh (lo que queda en %02Xh, la carga llena en %02Xh)\n", b_dd)
+        k := lpss_de(uid)
+        si k = 0xFFFFFFFF entonces
+            apunta1("i2c: (\\I2C.TXT) no se sabe dónde está la I2C%u de la batería\n", uid)
+            devolver
+        fin
+        c := pon_lpss(uid, l_base[k], l_base1[k], l_khz[k], l_sem[k])
+        si c = NINGUNA_I2C entonces devolver fin
+        configura(c, hz, l_ss[k][0], l_ss[k][1], l_ss[k][2], l_fm[k][0], l_fm[k][1], l_fm[k][2])
+        b_c := c
+        b_puesta := cierto
+        crear_tarea("batería por I2C", nat32(dirección(atiende_bateria)), 0)
     fin
 
     ; las líneas de \I2C.TXT (en «texto»): «quién» dice de dónde viene
@@ -154,21 +257,49 @@ módulo I2cacpi
             p := buscar_car(p, '\n')
             si p <> nulo entonces p := p + 1 fin
         fin
-        ; lo que hicieron los _PS0 en las patillas (con sus esperas)
+        ; lo que hicieron los _PS0 en las patillas y en la memoria (con sus
+        ; esperas); («tactilsim») las patillas, a la pantalla de mentira
         p := texto
+        g := 0xFFFFFFFF                         ; (los ms desde la última escritura en una patilla)
         mientras p <> nulo y p[0] <> 0 hacer
             si empieza_por(p, "gpio=") entonces
                 q := p + 5
                 a := número(q, 16)
                 b := número(q, 16)
-                si a <> 0 y no tactil_sim entonces escribe_patilla(a, b) fin
+                si a <> 0 y tactil_sim entonces
+                    sim_patilla(a, b)
+                    apunta2("i2c: (\\I2C.TXT, «tactilsim») la patilla %08Xh := %08Xh (a la pantalla de mentira)\n", a, b)
+                sino si a <> 0 entonces
+                    escribe_patilla(a, b, 32)
+                fin
+                g := 0
+            sino si empieza_por(p, "mem=") entonces
+                q := p + 4
+                a := número(q, 16)
+                b := número(q, 16)
+                c := número(q, 10)
+                si c <> 8 y c <> 16 entonces c := 32 fin
+                si a <> 0 y tactil_sim entonces
+                    apunta2("i2c: (\\I2C.TXT, «tactilsim») %08Xh := %08Xh (no se escribe)\n", a, b)
+                sino si a <> 0 entonces
+                    escribe_patilla(a, b, c)
+                fin
             sino si empieza_por(p, "espera=") entonces
                 q := p + 7
                 a := número(q, 10)
-                si a > 0 y a < 2000 entonces dormir((a + 9) div 10) fin
+                si a > 0 y a < 2000 entonces
+                    dormir((a + 9) div 10)
+                    si g <> 0xFFFFFFFF entonces g := g + ((a + 9) div 10) * 10 fin
+                fin
             fin
             p := buscar_car(p, '\n')
             si p <> nulo entonces p := p + 1 fin
+        fin
+        ; (TÁCTIL 2) la pantalla, 300 ms tras soltar su reinicio antes de
+        ; hablarle (el _PS0 del Acer solo espera 120; edt-ft5x06 de Linux, 300)
+        si g <> 0xFFFFFFFF y g < 300 entonces
+            apunta1("i2c: (\\I2C.TXT) %u ms más, para que la pantalla arranque tras su reinicio (300 en total)\n", 300 - g)
+            dormir((300 - g + 9) div 10)
         fin
         ; los HID y los demás aparatos
         p := texto
@@ -186,18 +317,27 @@ módulo I2cacpi
                 copiar_hasta(f.hid, hid, 16)
                 palabra_de(q, palabra_, 48)
                 copiar_hasta(f.ruta, palabra_, 48)
+                e := número(q, 10)
                 dd[0] := nat32(dirección(f.ruta))
                 dd[1] := nat32(dirección(f.hid))
                 dd[2] := uid
                 dd[3] := a
                 dd[4] := b div 1000
                 dd[5] := c
-                apunta("i2c: (\\I2C.TXT) %s (%s): HID sobre I2C en la I2C%u, %02Xh a %u kHz, descriptor en %04Xh\n", dd)
+                si c = 0xFFFFFFFF entonces
+                    apunta("i2c: (\\I2C.TXT) %s (%s): HID sobre I2C en la I2C%u, %02Xh a %u kHz, sin descriptor dicho\n", dd)
+                sino
+                    apunta("i2c: (\\I2C.TXT) %s (%s): HID sobre I2C en la I2C%u, %02Xh a %u kHz, descriptor en %04Xh\n", dd)
+                fin
+                ; (TÁCTIL 2) su interrupción directa (la 68 del IOAPIC en el Acer)
+                si e <> 0 y g = 0 entonces apunta1("i2c: (\\I2C.TXT)   su interrupción es la %u del IOAPIC (Interrupt, no GpioInt): el núcleo no lleva IOAPIC: se lee cada 10 ms\n", e) fin
                 si f.base = 0 entonces
                     apunta1("i2c: (\\I2C.TXT) no dice dónde está la I2C%u: no se usa\n", uid)
                 sino si añade_ficha(f) entonces
                     n := n + 1
                 fin
+            sino si empieza_por(p, "bateria=") entonces
+                bateria(p + 8)
             sino si empieza_por(p, "aparato=") entonces
                 q := p + 8
                 uid := número(q, 10)
@@ -241,7 +381,7 @@ módulo I2cacpi
         si u = NINGUNA o unidades[u].clase <> U_FAT entonces devolver falso fin
         m := abrir_archivo(u, "\\I2C.TXT", PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver falso fin
-        n := leer_archivo(m, texto, 4095)
+        n := leer_archivo(m, texto, 8191)
         cerrar_archivo(m)
         si n >= PRIMER_ERROR entonces devolver falso fin
         texto[n] := 0
