@@ -5889,3 +5889,179 @@ esos portátiles).
 - Los paquetes, solo programas de la unidad (sin dependencias entre ellos).
 - La casa de más de 32 GB en una memoria USB (FAT más grandes en la imagen,
   o moverlas al crecer).
+
+## 30. La etapa 13, el Wi-Fi (28/11/2026)
+
+(La etapa 13 de la tabla era «opcional: cargador propio y Secure Boot»; la de
+ahora junta el Wi-Fi —que iba «en paralelo» desde la 9—, las cuentas de
+varios usuarios —lo que quedaba de la 12— y Secure Boot sin shim. Esta
+sección es la del Wi-Fi; los usuarios, la 31; Secure Boot, la 32.)
+
+### Las decisiones
+
+- **El Wi-Fi de Hispa-Pentium, el mismo, en un programa**: el núcleo no
+  lleva nada de 802.11. WIFID (`programas/wifi/servicio64.c`) es el WIFI.BIN
+  de Hispa-Pentium (`castel/nucleo32/wifi/servicio.c`) escrito otra vez para
+  Hispa-64, con **los mismos fuentes de `wifi/`**: la gestión 802.11 y el
+  suplicante de WPA2 (`w80211.c`, `wpa.c`: el acuerdo de 4 pasos, las
+  renovaciones de las claves, CCMP), el controlador propio de las **Intel
+  7265/3165** (`radio_iwl.c`, como iwlwifi/MVM, con el firmware de Intel), las
+  **Atheros AR9285** (ath9k de Linux, ISC) y las **Broadcom BCM43224/4313**
+  (brcmsmac y bcma de Linux 5.10, ISC y GPL-2.0), compilados para 64 bits
+  (`-DHL_H64`: la configuración PCI por el núcleo, el tiempo con
+  `clock_gettime`, el registro en UTF-8; `BITS_PER_LONG` y `GENMASK` de 64
+  bits en `hispa_linux.h`; `wifi/` y `tests/wifi/` traídos de la rama
+  `pentium-0814`). Es un ELF64 estático **sin biblioteca** (el núcleo Wi-Fi
+  trae sus `memcpy`, `snprintf`...), con las llamadas de Linux a pelo
+  (`h64sis.h`). Un fallo en un controlador de Linux para el servicio, no el
+  sistema.
+- **Lo que el servicio necesita del núcleo, la llamada 610** (`wlan64.cas`,
+  `hispa_wifi`), y nada más: apuntarse como el servicio (uno; desde la 31,
+  solo el administrador); leer la configuración PCI (de los buses que se
+  ven) y escribir la del aparato **tomado**; tomarlo (memoria y «bus
+  master», sin INTx: se mira por sondeo, como en Pentium); **ver sus
+  registros, solo los de sus BAR** (sin caché: `PCD`/`PWT`); y **un bloque
+  de 4 MB de memoria física seguida por debajo de 4 GB**, alineado a 64 KB,
+  para el montón del controlador (los anillos de DMA, los paquetes, el
+  firmware): la física de cualquier cosa del montón es una suma, como en
+  Pentium. El bloque se queda en el núcleo (`PRESTADA`: no se libera al
+  acabar el programa) y es el mismo si el servicio vuelve a arrancar. **Si
+  el servicio se acaba** (o se cuelga y se le mata), el núcleo le quita a la
+  tarjeta la memoria y el DMA (el bit 2 de la orden PCI): una tarjeta no
+  sigue escribiendo en una memoria que ya es de otro.
+- **wlan0, una interfaz más de la pila** (`Redcom64.T_WLAN`): lo que manda la
+  pila (con su mutex) va a una cola de 64 tramas que recoge el servicio
+  (`HW_RECOGE`), que lo pasa a 802.11, lo cifra y lo manda por la radio; lo
+  que llega lo descifra el servicio y lo entrega (`HW_ENTREGA`), y el hilo
+  «red» lo trata como lo de una tarjeta de cable. El enlace es «asociado y
+  con las claves puestas». **DHCP, el DNS (`/etc/resolv.conf`), ARP, IPv6
+  (SLAAC, ND, ICMPv6, el DNS del anuncio), TCP, los sockets**: todo igual
+  que con el cable, sin una línea más.
+- **Los pedidos de los programas, por el núcleo** (`HW_PIDE`): la orden WIFI
+  y la ventana dejan el pedido (como mucho 8 KB) y esperan la respuesta (15 s
+  como mucho); el servicio los ve al despertar (`HW_ESPERA`: duerme hasta
+  que hay una trama que mandar, un pedido o pasan 3 o 10 ms, lo que tarda
+  en volver a mirar la radio). Sin sockets ni rutas que proteger: el
+  pedido lo puede hacer cualquier programa (la lista de redes, conectar...),
+  lo del servicio solo el servicio. Los pedidos son los de Pentium
+  (`WO_ESTADO`, `WO_REDES`, `WO_CONECTAR`... en `wifi64.h`).
+- **El núcleo solo arranca WIFID si hay una tarjeta de las que sabe** (la
+  lista de `Wlan64.conocida`, la misma que la del servicio), o con
+  `wifi=simula|chip|chip4313|edu` (las pruebas): en los equipos sin Wi-Fi
+  (y en las 171 pruebas de antes) no cambia nada. Con `sinwifi`, nunca (y
+  una entrada del menú de GRUB: «el escritorio sin el Wi-Fi»).
+- **Lo que recuerda**, como en Pentium: WIFI.INI (el nombre y la PMK, nunca
+  la contraseña), cifrada y firmada con la llave del equipo (WIFI.LLV, de
+  `getrandom`), en `/casa/.hispa/wifi` (con usuarios, de solo el
+  administrador); si no hay casa, en `/tmp/wifi` (no se guarda). El registro,
+  `WIFI.LOG` al lado (y `WIFI registro` lo da a cualquiera, para mandarlo).
+- **El firmware no va con el sistema** (no es libre): el de las Intel
+  (`iwlwifi-7265D-29.ucode` en el ASUS GL553VD) y el microcódigo de las
+  Broadcom (`bcm43xx-0.fw` y `bcm43xx_hdr-0.fw` de linux-firmware) se buscan
+  en `/casa/firmware`, `/sistema/firmware`, y en las carpetas `firmware` y
+  `EFI/HISPA64/firmware` de **cada partición montada** (la memoria USB, la
+  EFI: lo que se ve desde Windows), y en la unidad (las pruebas). Si falta,
+  el registro dice qué archivo, dónde se baja y dónde ponerlo, y la ventana
+  lo avisa.
+
+### Qué hace
+
+Hispa-64 **0.13.0** (con los usuarios y Secure Boot: secciones 31 y 32).
+
+| Archivo | Qué |
+|---|---|
+| `wlan64.cas` (nuevo) | la llamada 610, wlan0 (`wl_envía`, `wl_recoge`, `wl_enlace`), las colas, los pedidos, soltar la tarjeta si el servicio se acaba, arrancar WIFID |
+| `redcom64.cas`, `ip64.cas` | `T_WLAN`; wlan0 en el envío, la recogida y el enlace («sin red Wi-Fi») |
+| `sistema.cas`, `hispa64.cas` | la llamada 610; `wifi=`, `sinwifi` |
+| `programas/wifi/servicio64.c` (nuevo) | WIFID |
+| `programas/wifi/wifi.c` (nuevo) | la orden WIFI |
+| `programas/wifi/redwifi.c` (nuevo) | REDWIFI, la ventana del Wi-Fi |
+| `programas/wifi/wifi64.h`, `h64sis.h` (nuevos) | la llamada 610 y los pedidos; las llamadas de Linux para el servicio |
+| `programas/wifi/hazwifi.sh` (nuevo) | WIFID, WIFI; WIFISIM y WIFISIM4313 (las pruebas) |
+| `programas/ventanas/ventanas.c` | el icono del Wi-Fi en la barra (lo que dice el núcleo, sin esperar al servicio) y «Wi-Fi (las redes)» en Inicio |
+| `wifi/compat/base.c`, `hispa_linux.h` | `HL_H64`: el PCI por la llamada 610, el TSC con `clock_gettime`, el registro en UTF-8, punteros de 64 bits, `__popcountdi2` |
+| `wifi/nucleo/sim.c` | el punto de acceso de mentira, también router de IPv6 (el anuncio con fd77::/64 y su DNS, ND y el ping de ICMPv6) |
+
+**La orden**:
+
+    WIFI                          el estado (la tarjeta, la red, la señal, la IP de wlan0)
+    WIFI redes                    busca y dice las redes que se ven
+    WIFI conectar NOMBRE [CONTRASEÑA] [--no-sola] [--no-recordar]
+                                  (sin la contraseña, si la red la pide, la pregunta sin verla;
+                                  puede llevar espacios)
+    WIFI desconectar              (y no se conecta sola hasta que se pida)
+    WIFI olvidar NOMBRE · WIFI recordadas · WIFI sola NOMBRE si|no
+    WIFI espera [S [IP]]          hasta estar conectado y con IP (para los guiones)
+    WIFI registro                 lo que ha apuntado el servicio (para mandarlo)
+
+**La ventana** (REDWIFI; el icono de la barra, a la izquierda de la batería,
+o Inicio › «Wi-Fi (las redes)»): arriba, cómo está (conectado a qué red, la
+señal y la IP, o lo último que ha dicho el servicio: la contraseña mal, falta
+el firmware); la lista (la de más señal arriba, con candado o abierta, las
+barras, la conectada y las recordadas); la contraseña (con puntos, o en claro
+con «Ver»), «Conectar sola», «Recordar la red», y Buscar, Conectar,
+Desconectar y Olvidar. Con las teclas: arriba y abajo, Intro conecta, lo que
+se escribe va a la contraseña, F5 busca, Esc sale.
+
+**Las tarjetas** (las del taller con 64 bits):
+
+| Tarjeta | Equipo | En Hispa-64 |
+|---|---|---|
+| Intel Wireless-AC 7265 (8086:095A) | ASUS GL553VD | el controlador de Pentium (escanea en el ASUS con Pentium; **conectar, sin probar en el equipo**), con `iwlwifi-7265D-29.ucode` de linux-firmware puesto por el usuario; probado contra el modelo (`tests/wifi/iwl_modelo.c`) |
+| Intel AX201 / AX211 (CNVi) | ThinkPad E14, Monovate | **todavía no** (otra familia: la 22000, «gen2/gen3», otro transporte y otro firmware): se reconoce, lo dice y el servicio se queda para contestar |
+| Atheros AR9285 | Toshiba NB250 (Atom de 64 bits) | ath9k de Linux (en Pentium, conectada con WPA2 en el equipo) |
+| Broadcom BCM43224 / BCM4313 | HP Mini 5103 (1 y 2) | brcmsmac de Linux; probadas en 64 bits contra sus modelos (WIFISIM); el microcódigo, puesto por el usuario |
+
+### Cómo se ha probado
+
+Las pruebas nuevas, al final de `pruebas.sh` («[etapa 13] el Wi-Fi»), en el
+servidor con KVM (7 pruebas, todas bien):
+
+- **en el anfitrión, en 64 bits**: `prueba_wifi` (90 comprobaciones, 0
+  fallos: SHA-1, HMAC, PBKDF2, PRF, AES, el envoltorio de claves, CCMP; la
+  asociación, el acuerdo de 4 pasos, las renovaciones, la contraseña mal, la
+  pérdida de la red, una descarga de 25 MB) e `iwl_modelo` (el controlador de
+  la Intel 7265 contra el modelo de la tarjeta; con `IWL_FW=` y el firmware
+  de verdad, también sus secciones);
+- WIFID (ELF64 estático sin biblioteca), WIFI y REDWIFI en la unidad;
+  WIFISIM y WIFISIM4313;
+- **la llamada 610 con el aparato «edu» de QEMU** (`-device edu`, la «PCI de
+  pruebas»): tomarlo (sin pedirlo a propósito, no), sus registros (la
+  identidad 010000ED, el registro de vida; los de fuera de su BAR, no), **un
+  DMA de ida y vuelta** de 4 KB con el bloque de memoria física del núcleo
+  (de la memoria al aparato y de vuelta a otro sitio: iguales), y al acabar
+  el servicio, el núcleo le quita el DMA;
+- **la radio simulada** (`wifi=simula`, sin tarjeta de red en QEMU): la lista
+  (3 redes), conectar sin contraseña («pide contraseña») o con una corta, con
+  la mal (no se conecta y no se recuerda), con la buena: WPA2, wlan0 con
+  DHCP en unos 2 s, `/etc/resolv.conf` con su DNS, PING; **IPv6** por SLAAC
+  (fd77::…/64 del anuncio del router de mentira, su DNS) y tres pings de
+  ICMPv6 a fd77::1 (MRED6); el punto de acceso fuera 8 s (`WIFI simcorte`):
+  wlan0 sin enlace, se vuelve a conectar sola y DHCP da la IP nueva (la .11),
+  PING otra vez; recordadas y olvidar; y lo del servicio (leer el PCI, el
+  DMA, apuntarse, entregar tramas, tomar un aparato), negado a los demás
+  programas;
+- **brcmsmac y bcma de Linux en 64 bits contra los modelos de la BCM43224 y
+  la BCM4313** (WIFISIM: el controlador de verdad, los anillos de DMA en el
+  bloque del núcleo, el microcódigo de linux-firmware de `wifi/firmware/`
+  como módulo de la prueba): la radio, WPA2, DHCP y PING por wlan0;
+- **el escritorio**: el icono del Wi-Fi de la barra abre REDWIFI; con las
+  teclas, «HispaPrueba» y una contraseña mal con ñ, @, € y \ (17 octetos: no
+  conecta y la ventana dice por qué), la buena: conectada, con la IP de DHCP,
+  y el icono con tres rayas.
+
+QEMU no simula Wi-Fi: las tarjetas de verdad (la Intel del ASUS, las
+Broadcom del HP Mini, la Atheros del Toshiba) quedan para el taller.
+
+### Lo que queda
+
+- **Probarlo en los equipos**: el ASUS GL553VD (la Intel 7265; en Pentium
+  escanea pero aún no conecta), el HP Mini 5103 (BCM43224 y BCM4313) y el
+  Toshiba (AR9285), con la memoria de la etapa 13.
+- Las **Intel AX201/AX211** (el ThinkPad E14): el transporte «gen2/gen3» de
+  iwlwifi y su firmware; mucho trabajo.
+- Las interrupciones de la tarjeta (MSI) en vez del sondeo: el servicio
+  mira la radio cada 3 o 10 ms (en los portátiles, gasta algo de batería).
+- 5 GHz, WPA3 (SAE), WPA2-Empresa: lo mismo que en Pentium (no se admiten).
+- La RTL8723BS por SDIO (el Acer One 10, el Medion) no va en Hispa-64: sus
+  equipos tienen UEFI de 32 bits.
