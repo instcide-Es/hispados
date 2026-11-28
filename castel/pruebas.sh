@@ -3385,10 +3385,10 @@ mcopy -i $Q/s5.img $Q/HISPA.INI ::HISPA/ && mcopy -i $Q/s5.img $Q/PRUEBA.MNU ::H
 CAPTURAS=$G ESCRIBE=1 SATA=$Q/s5.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$Q/usb2.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
   $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":captura pg0" ":clic 592 326" ":pausa 5" ":raton 790 300" ":captura pg1" \
   ":tecla down" ":tecla delete" ":pausa 1" ":captura pg2" ":tecla esc" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg3" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 5" ":captura pg6" \
+  ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg6" \
   ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":escribe juego" ":pausa 1" ":captura pg7" ":tecla ret" ":tecla down" ":clic 720 374" ":pausa 5" ":captura pg8" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
-  ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 5" ":captura pg13" \
+  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
+  ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg13" \
   ":tecla end" ":tecla up" ":tecla delete" ":pausa 1" ":captura pg14" ":tecla tab" ":tecla ret" ":pausa 4" ":captura pg15" > $Q/ventana.sal 2>&1
 miracap "Configuración (el Panel de control) trae «Programas»" pg0 negrita 140 80 160 95 "Configuración" negrita 550 341 560 351 "Programas"
 miracap "«Programas...» abre la ventana en «Instaladas (9)» (con las otras pestañas y su cuenta), la búsqueda con su lupa, el árbol por tipos, la ficha, los botones y lo libre en el disco" pg1 \
@@ -3447,7 +3447,7 @@ CAPTURAS=$G ESCRIBE=1 SATA=$Q/sg.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEM
   $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":clic 592 326" ":pausa 5" ":raton 300 260" ":pausa 1" ":captura gr0" \
   ":monitor mouse_move 0 0 -1" ":pausa 1" ":captura gr1" ":monitor mouse_move 0 0 1" ":pausa 1" ":captura gr1b" \
   ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":tecla down" ":raton 790 300" ":pausa 1" ":captura gr2" ":tecla right" ":pausa 1" ":captura gr3" \
-  ":clic 720 374" ":pausa 6" ":captura gr4" ":tecla esc" ":raton 790 300" ":pausa 1" ":captura gr5" ":clic 720 403" ":pausa 1" ":captura gr6" ":tecla tab" ":tecla ret" ":pausa 6" ":captura gr7" > $Q/grupos.sal 2>&1
+  ":clic 720 374" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 6" ":captura gr4" ":tecla esc" ":raton 790 300" ":pausa 1" ":captura gr5" ":clic 720 403" ":pausa 1" ":captura gr6" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 6" ":captura gr7" > $Q/grupos.sal 2>&1
 miracap "la rueda en «Programas y actualizaciones» (no la atendía): sobre el árbol de «Instaladas», un paso abajo, tres renglones (Sistema ya no se ve arriba)" gr1 \
   notexto 20 160 630 185 "Sistema" notexto 20 160 630 185 "base"
 miracap "y un paso arriba, otra vez como estaba" gr1b negrita 20 160 200 195 "[-] Sistema"
@@ -5621,7 +5621,7 @@ if [ $hechos = 1 ]; then
   ESCRIBE=1 SATA=$X/s1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000 -device usb-ehci,id=u -drive id=mu,file=$X/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
     "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
-    "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 4" \
+    "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
     "ipconfig" ":pausa 8" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
     "admin" ":pausa 1" "s" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt

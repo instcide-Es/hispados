@@ -1318,6 +1318,7 @@ módulo Usuario
         tomar_consola()
         imprimir1("\nEl núcleo pregunta: %s", nat32(actual.nombre))
         escribir(" pide el MODO ADMINISTRADOR: podrá cambiar y borrar los archivos del sistema (\\HISPA) y leer sus secretos.\n")
+        si motivo_admin <> 0 entonces imprimir1("    (%s.)\n", nat32(texto_del_motivo())) fin      ; (0.8.15) el motivo, también aquí
         escribir("    ¿Se lo da? Pulse S para sí; cualquier otra tecla, no: ")
         soltar_consola()
         c := leer_tecla()
@@ -1393,6 +1394,13 @@ módulo Usuario
                 ; (USUARIOS) solo un administrador, y con SU contraseña si la tiene
                 si hay_cuentas y no es_admin_uid(actual.uid) entonces
                     imprimir2("permisos: el modo administrador es solo para un administrador (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
+                ; (0.8.15) el motivo de instalar, solo PAQUETES; el de las
+                ; cuentas, solo USUARIOS.BIN (que una copia de otra carpeta, que
+                ; se llama igual, no pida el modo con ese texto)
+                si (b = 1 y actual.sello <> SELLO_PAQUETES) o (b = 2 y actual.sello <> SELLO_USUARIOS) entonces
+                    imprimir2("permisos: ese motivo del modo administrador no es de %s (la tarea %u)\n", nat32(actual.nombre), actual.id)
                     devolver DENEGADO
                 fin
                 c := de_id(actual.uid)

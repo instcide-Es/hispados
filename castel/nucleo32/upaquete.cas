@@ -3664,6 +3664,21 @@ módulo UPaquetes
         devolver falso
     fin
 
+    ; (AUDITORÍA P8) el modo administrador, para instalar (la 157 con su
+    ; motivo). (0.8.15) Si no es el PAQUETES del sistema (una copia de otra
+    ; carpeta), el núcleo ni pregunta
+    función pide_modo(): bool
+        variable r: nat32
+        r := pedir_admin_con(MOTIVO_INSTALAR)
+        si r = 1 entonces devolver cierto fin
+        si r = DENEGADO entonces
+            escribir("paquetes: acceso denegado a C:\\HISPA\\PAQUETES: solo instala el PAQUETES del sistema (el de C:\\HISPA), no una copia de otra carpeta\n")
+        sino
+            escribir("paquetes: Para instalar hace falta la contraseña de un administrador\n")
+        fin
+        devolver falso
+    fin
+
     ; -------------------------------------------------------------------------
     función principal(): byte
         variable sin_modo, con_usuarios: bool   ; (AUDITORÍA P8)
@@ -3783,8 +3798,7 @@ módulo UPaquetes
         si sin_modo y (iguales(orden_, "instala") o iguales(orden_, "actualiza") o iguales(orden_, "quita") o iguales(orden_, "repara")) entonces
             si iguales(orden_, "actualiza") y no forzar y corte = 0 entonces
                 normal_firmada := cierto
-            sino si no pedir_admin_para(MOTIVO_INSTALAR) entonces
-                escribir("paquetes: Para instalar hace falta la contraseña de un administrador\n")
+            sino si no pide_modo() entonces
                 devolver 1
             fin
         fin
@@ -3801,12 +3815,11 @@ módulo UPaquetes
             fin
             si m <> nulo y sin_modo entonces
                 ; (AUDITORÍA P8) un administrador: sin lo firmado, con su contraseña
-                si pedir_admin_para(MOTIVO_INSTALAR) entonces
+                si pide_modo() entonces
                     normal_firmada := falso
-                    m := nulo
-                sino
-                    m := "paquetes: Para instalar hace falta la contraseña de un administrador\n"
                 fin
+                m := nulo
+                si normal_firmada entonces devolver 1 fin
             fin
             si m <> nulo entonces
                 escribir(m)

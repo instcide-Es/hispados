@@ -261,6 +261,12 @@ módulo Llamadas
         devolver llamada(157, 0, motivo, 0) = 1
     fin
 
+    ; (0.8.15) lo mismo, con lo que contesta el núcleo: 1 sí, 0 no; DENEGADO,
+    ; ni pregunta (ese motivo no es de este programa, o la visita)
+    público función pedir_admin_con(motivo: nat32): nat32
+        devolver llamada(157, 0, motivo, 0)
+    fin
+
     público función dejar_admin()
         llamada(157, 1, 0, 0)
     fin
