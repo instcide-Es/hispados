@@ -1325,6 +1325,8 @@ cd_map:
         jne .fb
         cmp al, 3
         jne .n
+        test ah, 8                  ; (las de HSPCDX no son nuestras)
+        jnz .n
         movzx si, byte [cs:cdl_n]
         mov al, [cs:ncd]
         cmp byte [cs:cdl_n], al
@@ -1394,11 +1396,21 @@ i2f_cd:
         je .f10
         jmp .sigue
 .f00:
+        ; con otro que también da la interfaz de MSCDEX (HSPCDX, con el driver
+        ; del lector; antes o después), se suman: cada uno contesta por sus
+        ; letras y pregunta al de abajo por las demás
         call cd_map
         cmp byte [cs:cdl_n], 0
         je .sigue
-        movzx bx, byte [cs:cdl_n]
+        call abajo_n                ; BX, CX: los de abajo
+        test bx, bx
+        jz .f00s
+        cmp cl, [cs:cdl]
+        jbe .f00m
+.f00s:
         movzx cx, byte [cs:cdl]
+.f00m:
+        add bl, [cs:cdl_n]
         iret
 .f0c:
         mov bx, 0x0217              ; 2.23
@@ -1409,52 +1421,51 @@ i2f_cd:
         call cd_de_letra
         pop ax
         pop si
-        mov ax, 0
-        jc .f0bn
+        jc .f0bab
         mov ax, 0x5AD8              ; (cualquiera distinto de 0)
-.f0bn:
         mov bx, 0xADAD
         iret
-.f0d:
-        push si
-        push di
-        call cd_map
-        mov di, bx
-        xor si, si
-.d:
-        mov ax, si
-        cmp al, [cs:cdl_n]
-        jae .dh
-        mov al, [cs:cdl+si]
-        mov [es:di], al
-        inc di
-        inc si
-        jmp .d
-.dh:
-        pop di
-        pop si
-        mov ax, 0x150D
+.f0bab:
+        call abajo_cd               ; ¿de otro de abajo?
         iret
+.f0d:
 .f01:
-        push si
-        push di
-        call cd_map
+        ; 150Dh: las letras; 1501h: subunidad y cabecera. Las de abajo y las
+        ; nuestras, en el orden de las letras
+        pusha
+        mov dx, ax                  ; DL = 0Dh o 01h
         mov di, bx
-        xor si, si
-.u:
-        mov ax, si
-        cmp al, [cs:cdl_n]
-        jae .uh
-        mov [es:di], al
-        mov word [es:di+1], 0
-        mov [es:di+3], cs
-        add di, 5
-        inc si
-        jmp .u
-.uh:
-        pop di
-        pop si
-        mov ax, 0x1501
+        call cd_map
+        call abajo_n                ; BX = cuántas abajo, CX = la primera
+        test bx, bx
+        jz .dn
+        cmp byte [cs:cdl_n], 0
+        je .dn
+        mov al, [cs:cdl]
+        cmp al, cl
+        jb .dantes
+        cmp dl, 0x0D                ; las de abajo primero
+        je .d1
+        imul bx, bx, 5
+.d1:
+        push bx
+        mov bx, di
+        mov ax, dx
+        pushf
+        call far [cs:old2f]
+        pop bx
+        add di, bx
+.dn:
+        call poner_nuestras
+        popa                        ; (AX = la función, como antes)
+        iret
+.dantes:
+        call poner_nuestras         ; las nuestras primero
+        mov bx, di
+        mov ax, dx
+        pushf
+        call far [cs:old2f]
+        popa
         iret
 .f10:
         push si
@@ -1482,7 +1493,7 @@ i2f_cd:
 .f10n:
         pop ax
         pop si
-        jmp .sigue
+        jmp .otra
 .f08:
         ; leer DX sectores de 2048 desde SI:DI a ES:BX, de la unidad CX
         push si
@@ -1492,7 +1503,7 @@ i2f_cd:
         mov [cs:r_unit], al
         pop ax
         pop si
-        jc .sigue
+        jc .otra
         pushad
         push ds
         push es
@@ -1542,3 +1553,74 @@ i2f_cd:
         pop bp
         mov ax, 21                  ; no preparado
         iret
+
+; una letra que no es de HSPCD (1508h, 1510h): al de abajo si es suya
+; (HSPCDX); si no, CF y AX = 15 (unidad no válida)
+.otra:
+        push ax
+        push bx
+        call abajo_cd
+        test ax, ax
+        pop bx
+        pop ax
+        jz .noval
+        jmp .sigue
+.noval:
+        mov ax, 15
+        push bp
+        mov bp, sp
+        or byte [bp+6], 1
+        pop bp
+        iret
+
+; ES:DI <- las letras de HSPCD (DL = 0Dh) o subunidad y cabecera (01h);
+; DI queda detrás (cd_map ya hecho)
+poner_nuestras:
+        push ax
+        push si
+        xor si, si
+.p:
+        mov ax, si
+        cmp al, [cs:cdl_n]
+        jae .pf
+        cmp dl, 0x0D
+        jne .pu
+        mov al, [cs:cdl+si]
+        mov [es:di], al
+        inc di
+        jmp short .pn
+.pu:
+        mov [es:di], al
+        mov word [es:di+1], 0
+        mov [es:di+3], cs
+        add di, 5
+.pn:
+        inc si
+        jmp .p
+.pf:
+        pop si
+        pop ax
+        ret
+; los de abajo (otro con la interfaz de MSCDEX) -> BX = cuántas letras,
+; CX = la primera (BX = 0: ninguno)
+abajo_n:
+        push ax
+        mov ax, 0x1500
+        xor bx, bx
+        pushf
+        call far [cs:old2f]
+        pop ax
+        ret
+; CX = letra que no es de HSPCD -> AX <> 0 si es un CD de otro de abajo;
+; BX = ADADh
+abajo_cd:
+        mov ax, 0x150B
+        xor bx, bx
+        pushf
+        call far [cs:old2f]
+        cmp bx, 0xADAD
+        je .r
+        mov bx, 0xADAD
+        xor ax, ax
+.r:
+        ret

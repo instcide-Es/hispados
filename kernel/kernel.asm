@@ -12060,7 +12060,8 @@ fn_33:
         ; 5 de otro driver, 6 la C: reservada (sin partición). AH: bit 0 = es
         ; la de arranque, bit 1 = del disco duro interno, bit 2 = de una
         ; memoria USB (disco de la BIOS). CL = disco de la BIOS, CH = tipo de
-        ; partición, SI:DI = su primer sector, DX = tamaño en MB.
+        ; partición, SI:DI = su primer sector, DX = tamaño en MB. Con AL = 3,
+        ; AH bit 3 = de HSPCDX (el driver del lector), no de HSPCD.
 .quees:
         mov word [F_BX], 'HD'
         mov word [F_AX], 0
@@ -12105,7 +12106,12 @@ fn_33:
         les di, [bx+D_DRVHDR]
         mov al, 3
         call es_hspcd
-        je .qd
+        jne .qno
+        cmp byte [es:di+16], 'X'    ; [CD-MÚSICA] HSPCDX: CD, pero del driver
+        jne .qd                     ; del lector (AH bit 3): HSPCD no la toma
+        or ah, 8
+        jmp short .qd
+.qno:
         inc al
         test word [es:di+4], 0x0800
         jnz .qd

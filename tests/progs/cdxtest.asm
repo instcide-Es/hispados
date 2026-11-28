@@ -3,8 +3,10 @@
 ;   1500 BX CX        (cuántas letras de CD y la primera: 0 = A:)
 ;   150C BX           (la versión)
 ;   150D l1 l2...     (las letras)
-;   150B AX BX        (¿es CD la primera? AX ≠ 0 y BX = ADAD)
-;   1508 CF AX "CD001" (leer el sector 16 de la primera: el descriptor)
+;   1501 s1 s2...     (la subunidad de cada una)
+;   150B L AX BX      (¿es CD la letra L? AX ≠ 0 y BX = ADAD), de cada una
+;   1508 L CF AX "CD001" (leer el sector 16 de L: el descriptor)
+; y al final las dos de A:, que no es un CD (AX = 0; CF y AX = 15).
         org 0x100
         cpu 386
 start:
@@ -38,21 +40,66 @@ start:
         int 0x2F
         mov dx, m150d
         call puts
-        mov al, [letras]
+        mov si, letras
+        mov cx, [n]
+.l:     lodsb
         add al, 'A'
         call putc
+        loop .l
         call crlf
+        ; 1501h: la subunidad de cada una (con HSPCD y HSPCDX a la vez, las
+        ; dos listas en el mismo orden)
+        mov ax, 0x1501
+        mov bx, lista
+        int 0x2F
+        mov dx, m1501
+        call puts
+        mov si, lista
+        mov cx, [n]
+.u:     mov al, [si]
+        add al, '0'
+        call putc
+        add si, 5
+        loop .u
+        call crlf
+        ; 150Bh y 1508h de cada letra (y de A:, que no es CD)
+        mov si, letras
+        mov cx, [n]
+.cada:  push cx
+        push si
+        movzx ax, byte [si]
+        mov [pri], ax
+        call una
+        pop si
+        pop cx
+        inc si
+        loop .cada
+        mov word [pri], 0
+        call una
+.fin:
+        mov ax, 0x4C00
+        int 0x21
+; 150Bh y 1508h de la letra [pri]
+una:
         mov ax, 0x150B
         mov cx, [pri]
         int 0x2F
         push bx
         mov dx, m150b
         call puts
+        push ax
+        mov al, [pri]
+        add al, 'A'
+        call putc
+        call espacio
+        pop ax
         call hex16
         call espacio
         pop ax
         call hex16
         call crlf
+        mov dword [buf+1], '----'
+        mov byte [buf+5], '-'
         mov ax, 0x1508
         mov cx, [pri]
         push ds
@@ -66,6 +113,10 @@ start:
         push ax
         mov dx, m1508
         call puts
+        mov al, [pri]
+        add al, 'A'
+        call putc
+        call espacio
         mov al, [cf]
         add al, '0'
         call putc
@@ -79,9 +130,7 @@ start:
         call putc
         loop .c
         call crlf
-.fin:
-        mov ax, 0x4C00
-        int 0x21
+        ret
 espacio:
         mov al, ' '
         jmp putc
@@ -125,9 +174,11 @@ m1500   db "1500 $"
 m150c   db "150C $"
 m150d   db "150D $"
 m150b   db "150B $"
+m1501   db "1501 $"
 m1508   db "1508 $"
 n       dw 0
 pri     dw 0
 cf      db 0
 letras  times 26 db 0
+lista   times 26*5 db 0
 buf     times 2048 db 0

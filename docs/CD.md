@@ -176,6 +176,11 @@ CD-ROM Extensions» y la lista de Ralf Brown; nada de MSCDEX):
 
 - **1500h, 1501h, 1508h, 150Bh, 150Ch (2.23), 150Dh y 1510h**; lo demás de
   AH = 15h, y las unidades que no son suyas, al anterior.
+- **Con HSPCDX** (el CD con el driver del lector, `docs/UNIDADES.md`) a la
+  vez, en cualquier orden, no se pisan: 1500h, 150Dh y 1501h dan las letras
+  de los dos, y 150Bh, 1508h y 1510h van al que lleva cada letra (una que no
+  es de ninguno: AX = 0 en 150Bh; CF y AX = 15 en 1508h y 1510h). Los CD de
+  música, solo con HSPCD.
 - Las órdenes de los controladores de CD (las mismas que MSCDEX manda al
   suyo): **IOCTL de entrada** 0, 1, 4, 5 (el modelo del lector), 6, 7, 8, 9,
   10 (el disco), 11 (cada pista), 12 (el canal Q: por dónde va), 15 (el estado

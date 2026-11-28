@@ -383,48 +383,79 @@ i2f:
         je .leer
         cmp al, 0x10
         je .peticion
+        cmp al, 0x01
+        je .lista
         jmp far [cs:ant2f]
+; Con otro que también da la interfaz de MSCDEX (HSPCD, cargado antes o
+; después), se suman: cada uno contesta por sus letras y pregunta al de
+; abajo por las demás (docs/UNIDADES.md, «HSPCD y HSPCDX a la vez»).
 ; 1500h: BX = cuántas letras de CD, CX = la primera (0 = A:)
 .instalado:
-        movzx bx, byte [cs:ncd]
+        call abajo_n                ; BX, CX: los de abajo
+        test bx, bx
+        jz .solo
+        cmp cl, [cs:primera]
+        jbe .suma
+.solo:
         movzx cx, byte [cs:primera]
+.suma:
+        add bl, [cs:ncd]
         iret
-; 150Bh: CX = letra -> AX ≠ 0 si es un CD nuestro, BX = ADADh
+; 150Bh: CX = letra -> AX ≠ 0 si es un CD, BX = ADADh
 .escd:
-        mov bx, 0xADAD
         call nuestra                ; CX -> CF si no es nuestra
-        mov ax, 0
-        jc .r1
+        jc .escd_abajo
+        mov bx, 0xADAD
         mov ax, 0x5AD8
-.r1:
+        iret
+.escd_abajo:
+        call abajo_cd               ; ¿de otro de abajo? (AX, BX como 150Bh)
         iret
 ; 150Ch: BX = la versión (2.21)
 .version:
         mov bx, 0x0215
         iret
-; 150Dh: ES:BX -> las letras de CD (un octeto cada una, 0 = A:)
+; 150Dh: ES:BX -> las letras de CD (un octeto cada una, 0 = A:); 1501h:
+; ES:BX -> por cada una, la subunidad y la cabecera del driver (la del
+; lector). Las de abajo y las nuestras, en el orden de las letras.
 .letras:
-        push cx
-        push di
+.lista:
+        pusha
+        mov dx, ax                  ; DL = 0Dh o 01h
         mov di, bx
-        movzx cx, byte [cs:ncd]
-        mov al, [cs:primera]
-.ll:
-        jcxz .lf
-        mov [es:di], al
-        inc di
-        inc al
-        dec cx
-        jmp .ll
-.lf:
-        pop di
-        pop cx
+        call abajo_n                ; BX = cuántas abajo, CX = la primera
+        test bx, bx
+        jz .nuestras
+        cmp [cs:primera], cl
+        jb .antes
+        cmp dl, 0x0D                ; las de abajo primero
+        je .ab1
+        imul bx, bx, 5
+.ab1:
+        push bx
+        mov bx, di
+        mov ax, dx
+        pushf
+        call far [cs:ant2f]
+        pop bx
+        add di, bx
+.nuestras:
+        call poner_nuestras
+        popa
+        iret
+.antes:
+        call poner_nuestras         ; las nuestras primero
+        mov bx, di
+        mov ax, dx
+        pushf
+        call far [cs:ant2f]
+        popa
         iret
 ; 1508h: leer sectores: CX = letra, ES:BX = destino, SI:DI = primero,
 ; DX = cuántos -> CF y AX = 15 (unidad no válida) o 21 (no preparada)
 .leer:
         call nuestra
-        jc .noval
+        jc .otra
         push eax
         push cx
         push dx
@@ -448,7 +479,7 @@ i2f:
 ; 1510h: pasar una petición: CX = letra, ES:BX = la petición
 .peticion:
         call nuestra
-        jc .noval
+        jc .otra
         push ax
         mov al, cl
         sub al, [cs:primera]
@@ -460,6 +491,16 @@ i2f:
         and byte [bp+6], 0xFE
         pop bp
         iret
+; una letra que no es nuestra: al de abajo si es suya; si no, AX = 15
+.otra:
+        push ax
+        push bx
+        call abajo_cd
+        test ax, ax
+        pop bx
+        pop ax
+        jz .noval
+        jmp far [cs:ant2f]
 .noval:
         mov ax, 15
         jmp short .cf
@@ -471,6 +512,60 @@ i2f:
         or byte [bp+6], 1
         pop bp
         iret
+; ES:DI <- las nuestras (DL = 0Dh: la letra; 01h: subunidad y cabecera del
+; lector); DI queda detrás
+poner_nuestras:
+        push ax
+        push cx
+        movzx cx, byte [cs:ncd]
+        xor ah, ah
+.p:
+        jcxz .pf
+        mov al, [cs:primera]
+        add al, ah
+        cmp dl, 0x0D
+        je .pl
+        mov [es:di], ah
+        push eax
+        mov eax, [cs:lector]
+        mov [es:di+1], eax
+        pop eax
+        add di, 4
+        jmp short .pn
+.pl:
+        mov [es:di], al
+.pn:
+        inc di
+        inc ah
+        dec cx
+        jmp .p
+.pf:
+        pop cx
+        pop ax
+        ret
+; los de abajo (otro con la interfaz de MSCDEX) -> BX = cuántas letras,
+; CX = la primera (BX = 0: ninguno)
+abajo_n:
+        push ax
+        mov ax, 0x1500
+        xor bx, bx
+        pushf
+        call far [cs:ant2f]
+        pop ax
+        ret
+; CX = letra que no es nuestra -> AX ≠ 0 si es un CD de otro de abajo;
+; BX = ADADh
+abajo_cd:
+        mov ax, 0x150B
+        xor bx, bx
+        pushf
+        call far [cs:ant2f]
+        cmp bx, 0xADAD
+        je .r
+        mov bx, 0xADAD
+        xor ax, ax
+.r:
+        ret
 ; CX = letra (0 = A:) -> CF si no es una de las nuestras; [sub_actual]
 nuestra:
         push ax
