@@ -113,6 +113,7 @@ módulo UEquipo
     variable vista: nat32 = V_ICONOS
     variable ocultos: bool                      ; enseñar los ocultos y los de sistema
     variable aviso: arreglo [200] de byte
+    variable tipo_cd: arreglo [80] de byte     ; (CD-MÚSICA) «CD de música (N pistas)»
     variable abierto_m: ent32 = -1              ; el menú de la barra que está abierto
     variable menú_con_editar: bool              ; (OFICINA2) (PINTURA32) el del botón secundario lleva «Editar con Pintura»
     variable menú_con_compat: bool              ; (COMPAT) el de un .EXE lleva «Comprobar compatibilidad»
@@ -442,7 +443,7 @@ módulo UEquipo
             caso MEDIO_CD:
                 ; (CD) lo que hay en el lector
                 si u.clase <> 0 entonces devolver "CD o DVD" fin
-                si u.relleno[0] = 2 entonces devolver "CD o DVD: un CD de m\xA3sica (escucharlo, m\xA0s adelante)" fin
+                si u.relleno[0] = 2 entonces devolver texto_cd_música(u) fin      ; (CD-MÚSICA)
                 si u.relleno[0] = 3 entonces devolver "CD o DVD: el disco no se puede leer (no es ISO 9660)" fin
                 devolver "CD o DVD: sin disco"
             caso MEDIO_IMAGEN:
@@ -450,6 +451,20 @@ módulo UEquipo
                 devolver "Disco virtual (una imagen montada)"
         fin
         devolver "En memoria"
+    fin
+
+    ; (CD-MÚSICA) «CD de música (N pistas)», a tipo_cd
+    función texto_cd_música(ref u: Info_unidad): puntero a byte
+        variable d: arreglo [1] de nat32
+        d[0] := nat32(u.relleno[1])
+        si d[0] = 0 entonces
+            copiar(tipo_cd, "CD de m\xA3sica")
+        sino si d[0] = 1 entonces
+            copiar(tipo_cd, "CD de m\xA3sica (1 pista)")
+        sino
+            formatear(tipo_cd, 80, "CD de m\xA3sica (%u pistas)", d)
+        fin
+        devolver tipo_cd
     fin
 
     función nombre_unidad(ref u: Info_unidad, destino: puntero a byte)
@@ -468,7 +483,13 @@ módulo UEquipo
         según nat16(clase_unidad(u))
             caso IC_USB: formatear(destino, LARGO, "Memoria USB (%c:)", d)
             caso IC_CD:
-                si u.medio = MEDIO_IMAGEN entonces formatear(destino, LARGO, "CD virtual (%c:)", d) sino formatear(destino, LARGO, "CD (%c:)", d) fin
+                si u.medio = MEDIO_IMAGEN entonces
+                    formatear(destino, LARGO, "CD virtual (%c:)", d)
+                sino si u.clase = 0 y u.relleno[0] = 2 entonces
+                    formatear(destino, LARGO, "CD de m\xA3sica (%c:)", d)      ; (CD-MÚSICA)
+                sino
+                    formatear(destino, LARGO, "CD (%c:)", d)
+                fin
             caso IC_MEMORIA: formatear(destino, LARGO, "En memoria (%c:)", d)
             si no: formatear(destino, LARGO, "Disco local (%c:)", d)
         fin
@@ -1057,6 +1078,19 @@ módulo UEquipo
         refresca_árbol()
     fin
 
+    ; (CD-MÚSICA) el CD de música de esa letra, con el Reproductor (si está)
+    función abre_cd_música(letra: byte)
+        variable a: arreglo [4] de byte
+        a[0] := letra
+        a[1] := ':'
+        a[2] := 0
+        si no hay_programa("\\REPRODUC.BIN") entonces
+            copiar(aviso, "Es un CD de m\xA3sica: para escucharlo falta el Reproductor (el paquete \xABreproduc\xBB: Programas y actualizaciones).")
+        sino si es_error(lanzar_suelto("\\REPRODUC.BIN", a)) entonces
+            copiar(aviso, "No se puede abrir el Reproductor.")
+        fin
+    fin
+
     función abre_item(k: ent32)
         variable it: puntero a Item
         variable r: arreglo [MAX_RUTA] de byte
@@ -1070,7 +1104,7 @@ módulo UEquipo
             sino si it.unidad >= 0 y us[it.unidad].medio = MEDIO_CD y us[it.unidad].clase = 0 entonces
                 ; (CD) un lector sin disco que se pueda leer
                 si us[it.unidad].relleno[0] = 2 entonces
-                    copiar(aviso, "Es un CD de m\xA3sica: escucharlo, m\xA0s adelante.")
+                    abre_cd_música(us[it.unidad].letra)     ; (CD-MÚSICA) con el Reproductor
                 sino si us[it.unidad].relleno[0] = 3 entonces
                     copiar(aviso, "El disco no se puede leer (no es ISO 9660).")
                 sino
@@ -1534,7 +1568,7 @@ módulo UEquipo
                 ; (CD) un lector o una imagen: lo que tiene, o que no tiene disco
                 si us[it.unidad].clase = 0 entonces
                     si us[it.unidad].relleno[0] = 2 entonces
-                        corto_en(x + 54, yy + 22, "un CD de m\xA3sica", an - 58, tinta, falso)
+                        corto_en(x + 54, yy + 22, texto_cd_música(us[it.unidad]), an - 58, tinta, falso)      ; (CD-MÚSICA)
                     sino si us[it.unidad].relleno[0] = 3 entonces
                         corto_en(x + 54, yy + 22, "un disco que no se lee", an - 58, tinta, falso)
                     sino

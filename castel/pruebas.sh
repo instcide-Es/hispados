@@ -312,6 +312,13 @@
 #      con descriptores de touchpads de verdad (HIDPRUEB con corre32); lo de ACPI.BIN con
 #      acpi_sim (la SSDT de prueba y las tablas del ASUS GL553VD); en QEMU, sin controladora
 #      I2C, con la SSDT de prueba (la llamada 159) y con «sini2c».
+#  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
+#      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
+#      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y
+#      READ CD dan la imagen octeto a octeto, REPRODUCE /CD lo toca por HD Audio
+#      (los tonos de las tres pistas, en orden y con sus canales), con un lector
+#      que no acepta la clase CD-DA también (en crudo), y en el escritorio Mi
+#      equipo enseña «CD de música (3 pistas)» y dos clics lo tocan.
 #  61. (TÁCTIL, SOLO=tactil) La pantalla táctil del Acer One 10 (pruebas_tactil.sh): las I2C
 #      de LPSS en modo ACPI (80860F41) y \I2C.TXT con acpi_sim y en QEMU (una SSDT como la del
 #      Acer); sin ACPI, con «tactilsim» (la DesignWare de mentira, registro a registro, con
@@ -554,6 +561,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_panel.sh           # (PANEL) la parte 34, como parte_panel
 . $AQUI/pruebas_unica.sh           # (VENTANA-ÚNICA) la parte 60, como parte_unica
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
+. $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
 . $AQUI/pruebas_oficina.sh         # (OFICINA2) la parte 40, como parte_oficina
@@ -599,7 +607,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6395,6 +6403,8 @@ if parte08 remota; then parte_remota; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 panel; then parte_panel; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Panel de control)"; fi
 # ------------------------- 36. (REPRODUCTOR) el Reproductor (pruebas_reproductor.sh)
 if parte08 reproductor; then parte_reproductor; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Reproductor)"; fi     # (REPRODUCTOR)
+# ------------- 62. (CD-MÚSICA) un CD de música de verdad (pruebas_cdmusica.sh)
+if parte08 cdmusica; then parte_cdmusica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el CD de música)"; fi
 if parte08 juegos; then parte_juegos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los juegos)"; fi     # (JUEGOS2)
 if parte08 pluma; then parte_pluma; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pluma 2)"; fi   # (PLUMA32) la 41
 # ---------------------------------------- 40. (OFICINA2) la oficina 1.1 en HVPRUN
