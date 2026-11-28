@@ -96,6 +96,10 @@ correr() {
 # velocidad); si no, el 486 de QEMU (el x87 por programa: el MP3 no llega)
 rapido() { if [ -w /dev/kvm ] && [ -z "${SIN_KVM:-}" ]; then CPU=host QMAS="-accel kvm" correr; else correr; fi; }
 KVM=no; [ -w /dev/kvm ] && [ -z "${SIN_KVM:-}" ] && KVM=si
+# abre el acceso de x,y (dos clics) y espera la ventana del Reproductor (su
+# cabecera, azul oscuro, en 300,100); si no sale, otra vez (con KVM, a veces
+# los dos clics se quedan en uno)
+abre() { local k; for k in 1 2 3; do doble $1 $2; hasta ab$k 12 rgb 300 100 003067 cabecera && return 0; aparca; done; return 1; }
 # los accesos del grupo (como en las otras pruebas: el primero en 125,408)
 X1=125; X2=229; X3=333; X4=437; YA=408
 # el registro del Reproductor (REGISTRO.TXT de su carpeta) de la última vez
@@ -105,7 +109,7 @@ registro() { mcopy -o -i $C ::REPRO/REPRODUC/REGISTRO.TXT $T/reg_$1.txt 2> /dev/
 { sleep 6
   send 'A:\HISPADOS\HSPSND /VOL:100' 3
   send 'VENTANAS' 9
-  doble $X1 $YA
+  abre $X1 $YA
   sleep 8; shot a2
   sleep 12; shot a3
   tecla alt-f4; sleep 4; shot a4
@@ -140,7 +144,7 @@ if [ $KVM = si ]; then
   { sleep 6
     send 'A:\HISPADOS\HSPSND /VOL:100' 3
     send 'VENTANAS' 9
-    doble $X1 $YA
+    abre $X1 $YA
     sleep 26
     tecla alt-f4; sleep 4
     mon quit; } | correr
@@ -157,7 +161,7 @@ fi
   send 'A:\HISPADOS\HSPSND /VOL:100' 3
   send 'A:\HISPADOS\CDSIMW C:\CD\CD.BIN C:\CD\CD.TOC R' 3
   send 'VENTANAS' 9
-  doble $X2 $YA
+  abre $X2 $YA
   sleep 6; shot c2
   sleep 10; shot c3
   tecla alt-f4; sleep 3
@@ -181,8 +185,9 @@ mcopy -o -i $C ::MCICD.TXT $T/mcicd.txt 2> /dev/null
 echo "-- E: el CD de sonido de WINMM (MCI «cdaudio») --"
 grep -q 'number of tracks -> 0 \[3\]' $T/mcicd.txt && ok "MCI: tres pistas" || ko "MCI: $(tr -d '\r' < $T/mcicd.txt | head -4 | paste -sd'|')"
 grep -q 'length track 2 -> 0 \[00:03:00\]' $T/mcicd.txt && ok "MCI: la pista 2 mide 00:03:00 (TMSF: minutos, segundos, cuadros)" || ko "MCI: lo que mide la pista 2: $(grep length $T/mcicd.txt | tr -d '\r')"
-grep -q 'play cdaudio from 2 to 3 wait -> 0' $T/mcicd.txt && grep -q FIN $T/mcicd.txt && ok "MCI: «play from 2 to 3 wait» acaba bien" || ko "MCI: play"
-python3 -I tests/tools/tonos.py $T/e.wav 550 && ! python3 -I tests/tools/tonos.py $T/e.wav 330 > /dev/null && ok "suena la pista 2 (550 Hz), y la 1 no" || ko "MCI: lo que suena no es la pista 2"
+grep -q 'play cdaudio from 2 to 2 wait -> 0' $T/mcicd.txt && grep -q FIN $T/mcicd.txt && ok "MCI: «play from 2 to 2 wait» acaba bien" || ko "MCI: play"
+python3 -I tests/tools/tonos.py $T/e.wav 550 && ! python3 -I tests/tools/tonos.py $T/e.wav 330 > /dev/null && ! python3 -I tests/tools/tonos.py $T/e.wav 880 > /dev/null \
+  && ok "suena la pista 2 (550 Hz), y la 1 y la 3 no" || ko "MCI: lo que suena no es la pista 2"
 # ---- D: lo que cuesta el MP3 ----
 # (con -icount shift=0: el procesador de QEMU hace mil millones de
 # instrucciones por segundo de su reloj, así que los ms que dice /MIDE son
