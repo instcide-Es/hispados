@@ -852,6 +852,23 @@ módulo Llamadas
         devolver llamada(41, nat32(nombre), nat32(args), 0)
     fin
 
+    ; (VENTANA-ÚNICA) los cerrojos con nombre del núcleo (la llamada 239;
+    ; hasta 15 letras): tomarlo da 0 si ya es de este programa; si no, el
+    ; número de la tarea que lo tiene (o un error: un núcleo de antes no la
+    ; tiene, y da NO_VALE). Deja de ser suyo al acabar, aunque no lo suelte
+    público función tomar_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 0, nat32(nombre), 0)
+    fin
+
+    público función soltar_cerrojo(nombre: puntero a byte)
+        llamada(239, 1, nat32(nombre), 0)
+    fin
+
+    ; quién tiene ese cerrojo (0: nadie)
+    público función dueño_de_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 2, nat32(nombre), 0)
+    fin
+
     ; ---- los terminales (para un programa que tiene a otros dentro de su ventana) ----
     ; hace un terminal: los programas que se lancen desde ahora escriben en
     ; él y leen sus teclas de él. Falso si no quedan.

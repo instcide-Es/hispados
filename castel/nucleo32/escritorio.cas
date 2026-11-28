@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt
+    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -2562,10 +2562,19 @@ módulo Escritorio
     ;  Lanzar programas, apagar
     ; -------------------------------------------------------------------------
     ; lanza un programa del disco, con sus argumentos; si no se puede, lo dice
+    ; (VENTANA-ÚNICA, unica.cas) Si es de una sola ventana (el Wi-Fi, el
+    ; Escudo, «Programas y actualizaciones», el Panel...) y ya está abierto,
+    ; trae su ventana delante en vez de abrir otra; y con el tope de ventanas
+    ; (o sin tareas o memoria de sobra), lo dice en vez de lanzarlo
     función lanza(ruta: puntero a byte, args: puntero a byte)
         variable t: puntero a Tarea
         variable e: nat32
         variable d: arreglo [2] de nat32
+        si ya_abierta(ruta, args, 0) <> 0 entonces devolver fin
+        si no hay_sitio() entonces
+            aviso(motivo_de_tope())
+            devolver
+        fin
         t := cargar_archivo(ruta, args, e)
         si t = nulo entonces
             d[0] := nat32(ruta)
@@ -2576,6 +2585,7 @@ módulo Escritorio
         fin
         ; nadie la va a esperar: al acabar, la recoge el núcleo
         t.padre := 0
+        apunta_lanzada(t)                    ; (VENTANA-ÚNICA) para «se está abriendo»
         lanzados := lanzados + 1
         pon_ocupado(3 * HZ)                     ; (PUNTEROS) la flecha con la espera, hasta que haga su ventana
         tomar_consola()
@@ -4307,6 +4317,8 @@ módulo Escritorio
             atiende_cuadro(v_reiniciar)
             atiende_prueba()
             atiende_globo()
+            ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
+            si aviso_pendiente(texto_aviso, 128) entonces aviso(texto_aviso) fin
             vigila_ayuda()
             ; (dock) el dock, lo que pide y lo que se suelta desde el explorador
             atiende_dock()

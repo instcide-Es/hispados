@@ -12638,6 +12638,49 @@ medirlo), los adaptadores por EHCI y UHCI, Realtek (sin su firmware
   Bluetooth (SET_REPORT por el canal de control).
 - Un icono en la bandeja.
 
+## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
+
+Carlos, en la tableta (Acer One 10), el 27/11/2026: «He abierto 20 ventanas de
+Wi-Fi y no sé cuántas de antivirus. No hay límite.» Cada clic en el icono de la
+red o en el del Escudo abría otra ventana del mismo programa, y dos ventanas
+bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
+(`castel/nucleo32/unica.cas`), no cada programa:
+
+- **Una sola ventana.** Antes de lanzar (el escritorio: menú Inicio, dock,
+  bandeja, iconos, Ejecutar; y la llamada 41, la de un programa que lanza otro
+  suelto), si el programa es «de una sola ventana» y ya está abierto con esos
+  argumentos, su ventana pasa delante (y sale si estaba minimizada) y no se abre
+  otra. Si se acaba de lanzar y aún no ha hecho su ventana (15 s), tampoco: «se
+  está abriendo». Lo son el Wi-Fi (REDWIFI), la red con el túnel (TAILSCAL
+  /VENTANA), el Escudo (ESCUDO /VENTANA, con cualquier pestaña), «Programas y
+  actualizaciones» (PROGRAMA, con cualquier pestaña; ACTUALIZ, que la abre, cuenta
+  como ella), el Panel de control (uno por página: /FECHA, /RATON...), el
+  Administrador de dispositivos, el Termómetro, «Dejar entrar a Claude» (SSHD
+  /REMOTA), la Agenda del reloj, el Reloj, el volumen y Configuración de sonido,
+  el Bluetooth y los usuarios. Un paquete puede decirlo de su acceso con
+  `unica=si` en su .MNU. Un programa que se lanza a sí mismo con otros argumentos
+  (el Termómetro con /MIDE) no se para. Las formas de fondo (/BANDEJA, /VIGILAR,
+  /ARRANQUE) llevan otros argumentos: no cuentan.
+- **El tope.** Lo que sí puede tener varias (Bloc, Pluma, Mi equipo, la
+  Consola...) sigue igual, hasta 16 ventanas de programas (`TOPE_VENTANAS`;
+  el gestor tiene ahora 32 en vez de 24, para que quepan las del escritorio): la
+  siguiente da el aviso «Hay demasiadas ventanas abiertas (16). Cierre alguna
+  para abrir otra.». También si quedan menos de 4 tareas libres («Hay demasiados
+  programas en marcha») o menos de 8 MB («Queda muy poca memoria»). Desde la
+  llamada 41, el programa recibe SIN_MEMORIA y el aviso lo da el escritorio. Los
+  servicios no tienen tope.
+- **PAQUETES de uno en uno.** La llamada 239, los cerrojos con nombre del núcleo
+  (EBX = 0, tomarlo: da 0 si es suyo o el número de la tarea que lo tiene; 1,
+  soltarlo; 2, quién lo tiene; ECX, el nombre, hasta 15 letras). PAQUETES toma
+  «PAQUETES» antes de tocar nada (antes de CANCELA.TXT y de recuperar lo cortado);
+  si lo tiene otro (otra ventana, el Escudo trayendo sus firmas, ACTUALIZ
+  /BANDEJA), escribe «ya se está actualizando (lo hace la tarea N): espero a que
+  acabe...» y espera (como mucho media hora). El cerrojo es de la tarea: si se
+  acaba, aunque sea a la fuerza, deja de tenerlo (no queda un archivo de cerrojo
+  viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
+
+Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

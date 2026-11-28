@@ -3380,6 +3380,35 @@ módulo UPaquetes
     fin
 
     ; -------------------------------------------------------------------------
+    ; (VENTANA-ÚNICA, 28/11/2026) dos PAQUETES a la vez, nunca: dos ventanas
+    ; de «Programas y actualizaciones», o una y el Escudo trayendo sus
+    ; firmas, se pisaban (el mismo archivo bajado, AVANCE.TXT y CANCELA.TXT,
+    ; el diario de lo que se corta, el Wi-Fi y la memoria). Antes de tocar
+    ; nada, el cerrojo «PAQUETES» del núcleo (la llamada 239, unica.cas): si
+    ; lo tiene otro, «ya se está actualizando» y se espera a que acabe (como
+    ; mucho media hora). Es del núcleo y de esta tarea: si se acaba, aunque
+    ; sea a la fuerza, deja de tenerlo (no queda un cerrojo viejo). Con un
+    ; núcleo de antes (sin la llamada), se sigue como siempre
+    constante ESPERA_MÁXIMA = 30 * 60 * 100     ; media hora, en tics
+    función espera_su_turno(): bool
+        variable r, empezó: nat32
+        r := tomar_cerrojo("PAQUETES")
+        si r = 0 o es_error(r) entonces devolver cierto fin
+        imprimir1("paquetes: ya se está actualizando (lo hace la tarea %u): espero a que acabe...\n", r)
+        empezó := tics()
+        mientras tics() - empezó < ESPERA_MÁXIMA hacer
+            dormir(50)
+            r := tomar_cerrojo("PAQUETES")
+            si r = 0 o es_error(r) entonces
+                escribir("paquetes: ya ha acabado la otra; sigo\n")
+                devolver cierto
+            fin
+        fin
+        escribir("paquetes: la otra actualización sigue al cabo de media hora: inténtelo luego\n")
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
     función principal(): byte
         variable i, v: nat32
         variable u: Info_unidad
@@ -3464,6 +3493,7 @@ módulo UPaquetes
             escribir("  para el sistema instalado en el disco duro (INSTALAR).\n")
             devolver 1
         fin
+        si no espera_su_turno() entonces devolver 1 fin     ; (VENTANA-ÚNICA) de uno en uno
         Textos32.copiar(base, r)
         concatenar(base, "\\PAQUETES")
         en_base("DIARIO.TXT", diario)

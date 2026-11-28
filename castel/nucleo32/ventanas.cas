@@ -43,7 +43,7 @@ módulo Ventanas
 
     importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores
 
-    público constante MAX_VENTANAS = 24              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús)
+    público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
 
     ; ---- las banderas de una ventana ----

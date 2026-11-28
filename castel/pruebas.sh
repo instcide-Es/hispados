@@ -413,6 +413,12 @@
 #      una orden, leer un registro, llevar y traer un archivo y «registros»;
 #      uno por conexión; caduca a los 60 s; «Echar»; tres malos, otro código y
 #      la pausa; Esc la cierra; y REMOTA.LOG (sin ningún código en él).
+#  60. (VENTANA-ÚNICA, SOLO=unica) Los programas de una sola ventana (pruebas_unica.sh,
+#      nucleo32/unica.cas): el Wi-Fi, el Escudo, «Programas y actualizaciones» y el
+#      Administrador de dispositivos, abiertos varias veces desde la bandeja, el
+#      menú Inicio y el dock: una sola ventana, delante (y la minimizada, otra vez a
+#      la vista); 30 Blocs de notas: 16 y el aviso del tope; y dos PAQUETES a la
+#      vez: el segundo espera al primero (el cerrojo con nombre, la llamada 239).
 #  43. (AGENDA, SOLO=agenda) La Agenda (AGENDA.BIN; pruebas_agenda.sh): las
 #      repeticiones frente a python-dateutil, el cambio de hora, un .ICS de
 #      Google de ida y vuelta, los cumpleaños de una vCard, los festivos (la
@@ -461,6 +467,7 @@
 #   SOLO=oficina ./pruebas.sh     la primera y la 40 (OFICINA2: la oficina 1.1 en HVPRUN; pruebas_oficina.sh)
 #   SOLO=correo ./pruebas.sh      la primera y la 42 (CORREO: el cliente de correo; pruebas_correo.sh)
 #   SOLO=termo ./pruebas.sh       la primera y la 46 (TERMO: el Termómetro y su memoria USB; pruebas_termo.sh)
+#   SOLO=unica ./pruebas.sh       la primera y la 60 (VENTANA-ÚNICA: una sola ventana, el tope y PAQUETES de uno en uno; pruebas_unica.sh)
 #   SOLO=agenda ./pruebas.sh      la primera y la 43 (AGENDA: la Agenda; pruebas_agenda.sh)
 #   SOLO=cuentas ./pruebas.sh     la primera y la 44 (CUENTAS32: Cuentas 2; pruebas_cuentas.sh)
 #   SOLO=pintura ./pruebas.sh     la primera y la 45 (PINTURA32: Pintura 2; pruebas_pintura.sh)
@@ -527,6 +534,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_usuarios.sh        # (USUARIOS) la parte 38, como parte_usuarios
 . $AQUI/pruebas_remota.sh          # (REMOTA) la parte 58, como parte_remota
 . $AQUI/pruebas_panel.sh           # (PANEL) la parte 34, como parte_panel
+. $AQUI/pruebas_unica.sh           # (VENTANA-ÚNICA) la parte 60, como parte_unica
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
@@ -571,7 +579,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6365,6 +6373,8 @@ if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el 
 if parte08 bt; then parte_bt; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Bluetooth)"; fi
 # ------------------------- 59. (RTL8153) la red por USB de cable (pruebas_redusb.sh)
 if parte08 redusb; then parte_redusb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la red por USB de cable)"; fi
+# ------------------------- 60. (VENTANA-ÚNICA) una sola ventana, el tope y PAQUETES de uno en uno (pruebas_unica.sh)
+if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los programas de una sola ventana)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

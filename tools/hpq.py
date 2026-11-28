@@ -379,7 +379,10 @@ VERSION_BT = VERSION_0812
 # en RED.BIN). Suben base, wifi y red
 VERSION_0813 = '0.8.13'
 SISTEMA = [
-    ('base', VERSION_0813, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.13.1: el núcleo con unica.cas (una
+    # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
+    # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
+    ('base', '0.8.13.1', 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -415,7 +418,9 @@ SISTEMA = [
     # (0.8.10) 1.7: (SDHCI, UEFI) el «núcleo de antes» también en un GRUB.CFG con multiboot2 (lo instalado en SD/eMMC por UEFI)
     # (0.8.11) 1.8: (SIN-ADMIN) un usuario normal pone al día lo instalado con el catálogo firmado (sin /FORZAR)
     # (0.8.13) 1.9: (GRUPOS) los grupos («Toda la Oficina»...: INSTALA GRUPO=, la pestaña Grupos) y (RUEDA) la rueda en la ventana
-    ('paquetes', '1.9', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (VENTANA-ÚNICA) 1.9.1: dos PAQUETES a la vez, nunca (el cerrojo «PAQUETES»
+    # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
+    ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
