@@ -19,7 +19,9 @@
 # (OVMF no da nada con la de < >): la de la Ç sale como la de < > (la ç, con
 # ´ + c). La emulación del teclado USB de SeaBIOS no tiene la tecla de < >
 # (HID 64h): ahí no sale nada con ella.
-#   uso: run_teclado_es_tests.sh [imagen_usb]   (HB_SOLO=bios|uefi: solo esas)
+#   uso: run_teclado_es_tests.sh [imagen_usb]   (HB_SOLO=bios|uefi: solo esas;
+#        TEC_OPCION=bloque: otra opción del menú, p. ej. HSPCD en la memoria
+#        de prueba del CD del ASUS, tools/mkprueba_cd.sh)
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -47,7 +49,7 @@ caso() {
   local n=$1 q=$2 extra=$3 usbopc=$4 esp=$5 uefi=${6:-} i s
   echo "== Teclado español: $n =="
   cp --sparse=always $USB $T/$n.img
-  tests/tools/sinmenu.sh $T/$n.img || { ko "sinmenu.sh"; return; }
+  tests/tools/sinmenu.sh $T/$n.img ${TEC_OPCION:-NORMAL} || { ko "sinmenu.sh"; return; }
   mcopy -o -i $T/$n.img@@1048576 $T/TECLAECO.COM ::TECLAECO.COM
   if [ -n "$usbopc" ]; then
     mtype -i $T/$n.img@@1048576 ::CONFIG.SYS > $T/c0.sys
