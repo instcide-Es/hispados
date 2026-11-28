@@ -318,6 +318,30 @@ int09:
 .vow:
         test bh, bh
         jnz .other
+        ; ´ + c = ç (con HispaBIOS la tecla de la Ç no siempre llega: la del
+        ; firmware da «\» con la Ç y con la de < y >, y se toma la de < >)
+        cmp ah, 0x2E
+        jne .vow0
+        cmp byte [cs:dead], 1       ; (D_ACUTE - F0h)
+        jne .vow0
+        mov al, bl
+        and al, 3
+        jz .cc0
+        mov al, 1
+.cc0:
+        test bl, 0x40
+        jz .cc1
+        xor al, 1
+.cc1:
+        mov byte [cs:dead], 0
+        cmp al, 0
+        mov al, 0x87                ; ç
+        je .cc2
+        mov al, 0x80                ; Ç
+.cc2:
+        call emit
+        jmp .eat
+.vow0:
         mov si, vowel_scan
         xor cx, cx
 .vl:
@@ -552,6 +576,8 @@ init:
 .usage:
         mov si, msg_usage
         call puts
+        mov si, msg_grande
+        call puts
         mov ax, 0x4C01
         int 0x21
 .parsed:
@@ -659,6 +685,8 @@ init:
 .sinmem:
         mov si, msg_sinmem
         call puts
+        mov si, msg_grande
+        call puts
         mov ax, 0x4C01
         int 0x21
 .cabe:
@@ -694,10 +722,12 @@ init:
         mov dx, int2f
         mov ax, 0x252F
         int 0x21
-        mov si, msg_inst
-        cmp byte [active], 0
-        jne .i1
         mov si, msg_cur_us
+        cmp byte [active], 0
+        je .i1
+        mov si, msg_inst
+        call puts
+        mov si, msg_ayuda
 .i1:
         call puts
         cmp byte [mac], 0
@@ -1181,7 +1211,10 @@ msg_usage   db "Uso: TECLADO [SP|ES|US] [/MAC|/NOMAC]", 13, 10
             db "           Alt+izquierda/derecha = Inicio/Fin, Alt+arriba/abajo = RePág/AvPág", 13, 10
             db "           (se activan solas si el equipo es de Apple)", 13, 10
             db "  /NOMAC   las quita", 13, 10, 0
-msg_inst    db "Teclado espa", 0xA4, "ol instalado.", 13, 10, 0
+msg_inst    db "Teclado: espa", 0xA4, "ol (SP) instalado.", 13, 10, 0
+; (lo dice al instalarse con SP: la tecla que más se busca)
+msg_ayuda   db "  La barra \ es AltGr + ", 0xA7, " (la tecla de la izquierda del 1); la @, AltGr + 2;", 13, 10
+            db "  la ", 0x87, ", la tecla de la derecha de la ", 0xA4, " (o la del acento y luego c).", 13, 10, 0
 msg_cur_es  db "Teclado activo: espa", 0xA4, "ol (SP).", 13, 10, 0
 msg_cur_us  db "Teclado activo: estadounidense (US).", 13, 10, 0
 msg_mac     db "Teclado de Mac: Ctrl+Retroceso = Supr, Alt+flechas = Inicio/Fin/RePág/AvPág,", 13, 10
@@ -1189,6 +1222,13 @@ msg_mac     db "Teclado de Mac: Ctrl+Retroceso = Supr, Alt+flechas = Inicio/Fin/
 msg_nomac   db "Teclado de Mac: desactivado.", 13, 10, 0
 msg_remap   db "Remapeo de teclas de TECLAS.INI activo.", 13, 10, 0
 msg_sinmem  db "TECLADO: no hay memoria suficiente.", 13, 10, 0
+; si no se instala, que se vea: sin él las teclas van como en EE. UU.
+msg_grande  db 13, 10
+            db 0xC9, 66 dup (0xCD), 0xBB, 13, 10
+            db 0xBA, "  ¡ATENCION! EL TECLADO ESPAÑOL NO SE HA PODIDO CARGAR.           ", 0xBA, 13, 10
+            db 0xBA, "  Las teclas van como en un teclado de EE. UU.: la ñ sale con ;   ", 0xBA, 13, 10
+            db 0xBA, "  y la barra \ con la tecla de la derecha de la ñ (la de la ç).   ", 0xBA, 13, 10
+            db 0xC8, 66 dup (0xCD), 0xBC, 13, 10, 13, 10, 0
 seg_orig    dw 0                    ; segmento del programa (desde su copia)
 
 teclas_path db "\HISPADOS\TECLAS.INI", 0

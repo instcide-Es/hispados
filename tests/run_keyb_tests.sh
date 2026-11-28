@@ -41,7 +41,7 @@ python3 - $T/ser.txt <<'EOF' || fail=1
 import sys
 t = open(sys.argv[1], 'rb').read().decode('cp437').replace('\r', '')
 ok = True
-for want in ("Teclado español instalado.", "REM [ñá¿¡@/èü<Ñç]", "Teclado activo: español (SP)."):
+for want in ("Teclado: español (SP) instalado.", "REM [ñá¿¡@/èü<Ñç]", "Teclado activo: español (SP)."):
     if want in t:
         print("  OK   " + want)
     else:
