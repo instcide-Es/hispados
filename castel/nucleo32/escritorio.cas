@@ -4588,6 +4588,12 @@ módulo Escritorio
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)
             lanza("\\TERMO.BIN", "/ARRANQUE")
         fin
+        ; (CD-MÚSICA) la memoria de prueba del CD de música: con «reproducecd», el
+        ; Reproductor espera un CD de música, apunta lo que ve en \CDMUSICA.LOG y lo toca
+        si buscar(línea_del_cargador(), "reproducecd") <> nulo entonces
+            apunta0("escritorio: paso: el Reproductor con el CD de música (REPRODUC.BIN /CD)\n")
+            lanza("\\REPRODUC.BIN", "/CD")
+        fin
         devolver 1
     fin
 
