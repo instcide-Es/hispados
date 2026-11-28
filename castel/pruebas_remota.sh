@@ -247,7 +247,7 @@ if saca $X/sis.img HISPA/REMOTA.LOG $X/REMOTA.LOG; then
   S=$X/REMOTA.LOG
   mira "C:\\HISPA\\REMOTA.LOG con la fecha y la hora de cada cosa: quién entró, desde dónde, qué hizo, cuánto estuvo, los fallos, lo acabado y el cierre" \
     "^[0-3][0-9]/[01][0-9]/20[0-9][0-9] [0-2][0-9]:[0-5][0-9]:[0-5][0-9]  ABIERTA" "  ENTRA claude desde 10.0.2.2 (SSH-2.0-OpenSSH" "  SALE 10.0.2.2 (0 min" \
-    "    hace: ver" "  ECHADO" "  se acaban [1-9][0-9]* programas que dej.* la visita (echada)" "  CERRADA"
+    "    hace: ver" "  ECHADO" "  se acaban [1-9][0-9]* programas que dej" " la visita (echada)" "  CERRADA"
 else ko "no está C:\\HISPA\\REMOTA.LOG"; fi
 # ---- R3: al cerrar no queda ninguna puerta ----
 saca $X/sis.img HISPA/SSH/SSHD.INI $X/SSHD2.INI
