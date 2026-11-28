@@ -1561,6 +1561,16 @@ for p in uordenes:ORDENES uhola:HOLA ueco:ECO; do
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${p%%:*}.cas -o $G/mod/x.asm > /dev/null 2>&1 && nasm -f bin $G/mod/x.asm -o $G/mod/${p##*:}.BIN
 done
 printf 'un texto que ha venido con el cargador\r\n' > $G/mod/LEEME.TXT
+# (AUDITORÍA P0) el núcleo toca una página del programa que ya no está: otro
+# hilo suyo la ha quitado (la 180) a medias de una llamada (la 35 esperando,
+# la 8 leyendo...). «pruebaquitada» la quita en la 8 justo después de
+# mirarla, una vez. Antes: «El núcleo se para» (para todos); ahora se acaba
+# solo ese programa, sin perder marcos, y el núcleo sigue
+MODULOS="$G/mod/ORDENES.BIN,$G/mod/HOLA.BIN,$G/mod/ECO.BIN,$G/mod/LEEME.TXT" ARRANQUE="ordenes pruebaquitada" $AQUI/nucleo32/probar.sh "" "type leeme.txt" "eco sigue" apagar > $G/p0.sal 2>&1
+S=$G/p0.sal
+mira "(auditoría P0) una página del programa quitada a medias de una llamada: se acaba ese programa (sin perder marcos), no el núcleo" \
+  "^\*\*\* la tarea [0-9]* ha quitado una página que el núcleo estaba usando: se acaba$" "^ORDENES.BIN ha acabado con el código 254; marcos libres: \([0-9]*\) antes y \1 después$" "^> eco sigue$"
+grep -q "El núcleo se para" $S && ko "(auditoría P0) el núcleo se ha parado"
 MODULOS="$G/mod/ORDENES.BIN,$G/mod/HOLA.BIN,$G/mod/ECO.BIN,$G/mod/LEEME.TXT" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" dir "type leeme.txt" "eco uno dos" hola \
   "echo x > a.txt" "del leeme.txt" "md c" "cd nada" nada salir "lanzar eco.bin desde la consola" apagar > $G/mem.sal 2>&1
 S=$G/mem.sal

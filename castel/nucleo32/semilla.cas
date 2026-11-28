@@ -173,6 +173,17 @@ módulo Semilla
         si código yb 4 = 0 y atender_demanda(dir) entonces devolver fin
         ; un programa cuya pila baja a una página que aún no tiene: se le pone
         si código yb 5 = 4 y atender_pila(actual.cr3, dir, esp_u) entonces devolver fin
+        ; (AUDITORÍA P0) el núcleo toca una página del programa que otro hilo
+        ; suyo ha quitado mientras tanto: en vez de pararse todo, se le pone
+        ; una a cero, el núcleo acaba la llamada y el programa se acaba en
+        ; cuanto vuelva al anillo 3 (como con Ctrl+C)
+        si código yb 5 = 0 y actual <> nulo entonces
+            si atender_quitada(actual.cr3, dir) entonces
+                imprimir1("\n*** la tarea %u ha quitado una página que el núcleo estaba usando: se acaba\n", actual.id)
+                actual.matar := cierto
+                devolver
+            fin
+        fin
         ; (JUEGOS, SEH) un programa de Windows: a su despachador
         ensamblador
             mov {esp_u}, ebp
@@ -1297,6 +1308,7 @@ módulo Semilla
         ; (por el icono de la bandeja); si no, cuando un programa la pida
         ; (SONIDO) con «sinsonido», el servicio de sonido no se pone nunca
         si buscar(línea_del_cargador(), "sinsonido") <> nulo entonces sin_sonido := cierto fin
+        si buscar(línea_del_cargador(), "pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
         si buscar(línea_del_cargador(), "sinred") <> nulo entonces
             apagada := cierto
         sino si buscar(línea_del_cargador(), "conred") <> nulo entonces

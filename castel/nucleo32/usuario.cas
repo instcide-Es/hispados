@@ -204,6 +204,7 @@ módulo Usuario
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
+    público variable prueba_quitada: bool          ; (AUDITORÍA P0) «pruebaquitada»: ver la 8
     público variable al_escritorio: nat32
     público variable escritorio_en_marcha: bool
 
@@ -803,6 +804,14 @@ módulo Usuario
                 devolver abrir_archivo(u, ruta, b)
             caso 8:
                 si no puede(b, c, cierto) entonces devolver NO_VALE fin
+                ; (AUDITORÍA P0, la prueba «pruebaquitada»: una vez, la página del
+                ; búfer se quita aquí, después de mirarla, como lo haría otro hilo
+                ; del programa con la 180 mientras el núcleo lee)
+                si prueba_quitada y c > 0 entonces
+                    prueba_quitada := falso
+                    r := desmapear(actual.cr3, b yb 0xFFFFF000)
+                    si r <> 0 entonces soltar_marco(r) fin
+                fin
                 si es_de_módulo(a) entonces devolver leer_módulo(a, puntero(b), c) fin
                 devolver leer_archivo(a, puntero(b), c)
             caso 9:
