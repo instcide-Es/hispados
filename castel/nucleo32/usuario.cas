@@ -2291,6 +2291,15 @@ módulo Usuario
                 si no escribir_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
                 devolver 0
             caso 66:
+                ; (AUDITORÍA, medio) reiniciar: antes cualquiera (también desde
+                ; una sesión SSH). Ahora, lo que reinicia tras instalar
+                ; (INSTALAR, Actualizar, Programas instalados, PAQUETES, el
+                ; asistente), un servicio o el modo administrador; el
+                ; escritorio reinicia por su cuenta (en el núcleo)
+                si no actual.admin y no actual.servicio y actual.sello <> SELLO_INSTALAR y actual.sello <> SELLO_ACTUALIZ y actual.sello <> SELLO_PROGRAMA y actual.sello <> SELLO_PAQUETES y actual.sello <> SELLO_ASISTE entonces
+                    imprimir2("permisos: acceso denegado a reiniciar el equipo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
                 vaciar_discos()
                 tomar_consola()
                 escribir("reiniciar\n")
@@ -2719,6 +2728,7 @@ módulo Usuario
                 si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
                 opciones[0] := 0
                 si b <> 0 y no texto_de_usuario(b, opciones, MAX_ARGS) entonces devolver NO_VALE fin
+                si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (AUDITORÍA, medio) como la 10: de la carpeta de otro, no
                 ; (VENTANA-ÚNICA, unica.cas) uno de una sola ventana que ya
                 ; está abierto: su ventana, delante (y da el número de su
                 ; tarea); y el tope de ventanas (lo dice el escritorio).

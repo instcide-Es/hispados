@@ -1557,7 +1557,7 @@ fi
 echo "== Hispa-Pentium: sin disco, los módulos del cargador hacen de unidad M:; en el disco no se escribe sin permiso =="
 G=$P/graf
 mkdir -p $G $G/mod
-for p in uordenes:ORDENES uhola:HOLA ueco:ECO; do
+for p in uordenes:ORDENES uhola:HOLA ueco:ECO ureinicia:REINICIA; do
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${p%%:*}.cas -o $G/mod/x.asm > /dev/null 2>&1 && nasm -f bin $G/mod/x.asm -o $G/mod/${p##*:}.BIN
 done
 printf 'un texto que ha venido con el cargador\r\n' > $G/mod/LEEME.TXT
@@ -1571,6 +1571,12 @@ S=$G/p0.sal
 mira "(auditoría P0) una página del programa quitada a medias de una llamada: se acaba ese programa (sin perder marcos), no el núcleo" \
   "^\*\*\* la tarea [0-9]* ha quitado una página que el núcleo estaba usando: se acaba$" "^ORDENES.BIN ha acabado con el código 254; marcos libres: \([0-9]*\) antes y \1 después$" "^> eco sigue$"
 grep -q "El núcleo se para" $S && ko "(auditoría P0) el núcleo se ha parado"
+# (AUDITORÍA, medio) la 66 (reiniciar), de un programa normal: no (antes,
+# cualquiera, también desde una sesión SSH)
+MODULOS="$G/mod/ORDENES.BIN,$G/mod/REINICIA.BIN" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" "reinicia" ":pausa 2" apagar > $G/r66.sal 2>&1
+S=$G/r66.sal
+mira "(auditoría) un programa normal no reinicia el equipo (la 66): acceso denegado, y sigue" \
+  "^permisos: acceso denegado a reiniciar el equipo (REINICIA.BIN, la tarea [0-9]*)$" "^reinicia: la 66 no me ha dejado; sigo$"
 MODULOS="$G/mod/ORDENES.BIN,$G/mod/HOLA.BIN,$G/mod/ECO.BIN,$G/mod/LEEME.TXT" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" dir "type leeme.txt" "eco uno dos" hola \
   "echo x > a.txt" "del leeme.txt" "md c" "cd nada" nada salir "lanzar eco.bin desde la consola" apagar > $G/mem.sal 2>&1
 S=$G/mem.sal
