@@ -174,7 +174,7 @@ módulo Usuario
     ; de las pruebas mira que sea la misma que la de hpq.py)
     ; (PANEL) la 0.8.7: el Panel de control y la hora por Internet
     ; (TOUCHPAD) la 0.8.9 (antes, 0.8.8)
-    público constante VERSIÓN_TEXTO = "0.8.13"
+    público constante VERSIÓN_TEXTO = "0.8.13.1"
     público constante SIGUE = 0xFFFFFF00        ; (esperar sin quedarse) la tarea no ha acabado todavía
 
     ; ---- más errores (los de los archivos, en fat.cas) ----
@@ -1002,6 +1002,13 @@ módulo Usuario
                 si no actual.servicio entonces devolver NO_VALE fin
                 t := tarea_de(a)
                 si t = nulo o no t.usuario entonces devolver NO_VALE fin
+                ; (REMOTA-SEGURA) b = 1: ¿es la consola remota (SSHD /REMOTA)
+                ; con su ventana abierta? (el cortafuegos: solo a ella le deja
+                ; recibir sin regla). 1 o 0
+                si b = 1 entonces
+                    si t.sello = SELLO_SSHD y t.consola_remota y t.visita = 0 y t.estado <> ACABADA entonces devolver 1 fin
+                    devolver 0
+                fin
                 si t.servicio entonces devolver t.sello ob 0x80000000 fin
                 devolver t.sello
             caso 220..225:
@@ -1223,7 +1230,7 @@ módulo Usuario
         sino
             ruta_del_sistema(nombre, r, 40)
         fin
-        t := carga_de(del_sistema, r, args, error)
+        t := carga_de_núcleo(del_sistema, r, args, error)
         si t <> nulo entonces t.uid := 0 fin           ; (USUARIOS) los pone el núcleo: del sistema
         devolver t
     fin
@@ -1290,6 +1297,11 @@ módulo Usuario
                 si actual.admin entonces devolver 1 fin
                 devolver 0
             caso 0:
+                ; (REMOTA-SEGURA) la visita de la consola remota, nunca
+                si actual.visita <> 0 entonces
+                    imprimir2("permisos: el modo administrador no es para la visita de la consola remota (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
                 si actual.admin entonces devolver 1 fin
                 ; (USUARIOS) solo un administrador, y con SU contraseña si la tiene
                 si hay_cuentas y no es_admin_uid(actual.uid) entonces
@@ -1687,7 +1699,7 @@ módulo Usuario
             caso 2:
                 devolver actual.uid
             caso 3:
-                si es_admin_uid(actual.uid) entonces devolver 1 fin
+                si actual.visita = 0 y es_admin_uid(actual.uid) entonces devolver 1 fin     ; (REMOTA-SEGURA) la visita, no
                 devolver 0
             caso 4:
                 ; su carpeta («\USUARIOS\CARLOS»), a b (caben c)
@@ -1994,6 +2006,45 @@ módulo Usuario
         devolver c.id
     fin
 
+    ; (REMOTA-SEGURA) la 202 con a >= 2: lo de la consola remota «Dejar entrar
+    ; a Claude» (SSHD /REMOTA, ssh/remota.c), solo para SSHD (su sello, y no
+    ; uno lanzado por una visita):
+    ;   2  el próximo programa que lance es de la visita (Tarea.visita)
+    ;   3  ¿puede la visita leer (c = 0) o escribir (c = 1) la ruta de b?
+    ;      (remota:leer y remota:escribir, que hace SSHD con su sello: lo
+    ;      mismo que deja a la visita; permisos.cas, visita_puede). 1 o 0
+    ;   4  la ventana está abierta y la contraseña dada (b = 1) o ya no (b =
+    ;      0): solo entonces el cortafuegos le deja recibir sin regla (la 158)
+    ;   5  acabar todo lo de su visita (Echar, la visita sale, se cierra):
+    ;      da cuántas tareas
+    función atender_remota_202(a: nat32, b: nat32, c: nat32): nat32
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable u, n: nat32
+        si actual.sello <> SELLO_SSHD o actual.visita <> 0 entonces devolver NO_VALE fin
+        según a
+            caso 2:
+                actual.visita_hijo := cierto
+                devolver 0
+            caso 3:
+                si no ruta_de_usuario(b, ruta, u) entonces devolver 0 fin
+                si visita_puede(u, ruta, c = 1) entonces devolver 1 fin
+                devolver 0
+            caso 4:
+                actual.consola_remota := b = 1
+                si b = 1 entonces
+                    imprimir1("remota: la tarea %u (SSHD /REMOTA) puede recibir conexiones mientras su ventana esté abierta\n", actual.id)
+                sino
+                    imprimir1("remota: la tarea %u (SSHD /REMOTA) ya no recibe conexiones\n", actual.id)
+                fin
+                devolver 0
+            caso 5:
+                n := acabar_visitas(actual.id)
+                si n > 0 entonces imprimir2("remota: se acaban %u programas de la visita de la tarea %u\n", n, actual.id) fin
+                devolver n
+        fin
+        devolver NO_VALE
+    fin
+
     ; (CORTES) acaba la tarea t y las que ha lanzado ella (hasta 4 niveles)
     función acaba_con_hijos(t: puntero a Tarea, nivel: nat32)
         variable i: nat32
@@ -2015,6 +2066,7 @@ módulo Usuario
             caso 200:
                 devolver atender_usuarios_200(a, b, c)
             caso 201, 202:
+                si n = 202 y a >= 2 entonces devolver atender_remota_202(a, b, c) fin     ; (REMOTA-SEGURA)
                 si no puede(b, tamaño(Pedido_usuario), falso) entonces devolver NO_VALE fin
                 tomar(cerrojo_cuentas)
                 copiar_memoria(puntero(nat32(dirección(pu))), puntero(b), tamaño(Pedido_usuario))
@@ -2901,7 +2953,7 @@ módulo Usuario
     ; y esos argumentos (o nulo). Da la tarea; o nulo, y en «error» por qué.
     ; (PROTEGE) «sello» y «servicio»: lo que es (Permisos.sello_de_carga):
     ; se pone en su ficha antes de que pueda correr
-    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32): puntero a Tarea
+    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool): puntero a Tarea
         variable c: puntero a Cabecera
         variable d, v, m, origen, cuánto, n, b: nat32
         variable t: puntero a Tarea
@@ -2983,6 +3035,27 @@ módulo Usuario
             sino
                 t.uid := sesión
             fin
+            ; (REMOTA-SEGURA) la visita de la consola remota: lo que lanza SSHD
+            ; /REMOTA para quien entra (la llamada 202, 2) y lo que lance eso
+            ; (también lo suelto). Sin sello, sin servicio y sin el modo
+            ; administrador: un PAQUETES o un SSHD lanzado desde dentro es un
+            ; programa más. Lo que pone en marcha el núcleo (los servicios, el
+            ; escritorio: del_núcleo) no es de la visita aunque lo pida ella
+            t.visita := 0
+            si actual <> nulo y actual.usuario y no del_núcleo entonces
+                si actual.visita_hijo entonces
+                    t.visita := actual.id
+                    actual.visita_hijo := falso
+                sino
+                    t.visita := actual.visita
+                fin
+            fin
+            si t.visita <> 0 entonces
+                t.sello := SELLO_NINGUNO
+                t.servicio := falso
+                t.admin := falso
+                t.remota := cierto
+            fin
         fin
         reponer(b)
         si t = nulo entonces
@@ -2998,7 +3071,7 @@ módulo Usuario
     público función cargar(i: nat32): puntero a Tarea
         variable t: puntero a Tarea
         variable e: nat32
-        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0)
+        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0, cierto)
         si t = nulo entonces imprimir1("%s\n", nat32(texto_error(e))) fin
         devolver t
     fin
@@ -3013,19 +3086,26 @@ módulo Usuario
             u := por_letra(ruta[0])
             ruta := ruta + 2
         fin
-        devolver carga_de(u, ruta, args, error)
+        devolver carga_de_núcleo(u, ruta, args, error)
     fin
 
     ; carga un programa de la unidad u: lo lee entero a la memoria del núcleo
     ; y, de ahí, a su espacio de direcciones. Da la tarea; o nulo, y en
     ; «error» por qué.
     función carga_de(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32): puntero a Tarea
-        devolver carga_de_con(u, ruta, args, error, 0)
+        devolver carga_de_con(u, ruta, args, error, 0, falso)
+    fin
+
+    ; (REMOTA-SEGURA) lo mismo, cuando lo pone en marcha el núcleo (un
+    ; servicio, lo del escritorio): no hereda la visita de la consola remota
+    ; aunque corra en una llamada de ella
+    función carga_de_núcleo(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32): puntero a Tarea
+        devolver carga_de_con(u, ruta, args, error, 0, cierto)
     fin
 
     ; lo mismo, con la TEB del hilo principal (teb <> 0: WIN32.BIN, que la
     ; tiene desde que empieza)
-    función carga_de_con(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32, teb: nat32): puntero a Tarea
+    función carga_de_con(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32, teb: nat32, del_núcleo: bool): puntero a Tarea
         variable m, largo, leídos: nat32
         variable imagen, nombre, p: puntero a byte
         variable t: puntero a Tarea
@@ -3045,7 +3125,7 @@ módulo Usuario
                 devolver nulo
             fin
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
-            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb)
+            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo)
         fin
         m := abrir_archivo(u, ruta, PARA_LEER)
         de_dónde := ruta                        ; (PROTEGE) de dónde se carga de verdad
@@ -3076,7 +3156,7 @@ módulo Usuario
         si no es_carpeta(m) y tamaño_archivo(m) > 64 entonces
             si leer_archivo(m, dirección(en_hispa[0]), 2) = 2 y en_hispa[0] = 'M' y en_hispa[1] = 'Z' entonces
                 cerrar_archivo(m)
-                devolver carga_win32(u, ruta, args, error)
+                devolver carga_win32(u, ruta, args, error, del_núcleo)
             fin
             mover_archivo(m, 0, 0)
         fin
@@ -3106,7 +3186,7 @@ módulo Usuario
             si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces nombre := p + 1 fin
             p := p + 1
         fin
-        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb)
+        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo)
         liberar(imagen)
         devolver t
     fin
@@ -3114,7 +3194,7 @@ módulo Usuario
     ; [WIN32] carga WIN32.BIN (de la unidad del sistema, o de su \HISPA) para
     ; que corra el programa de Windows «ruta» de la unidad u: sus argumentos,
     ; «U:\RUTA\PROG.EXE» y los que traía. La tarea lleva el nombre del .EXE.
-    función carga_win32(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32): puntero a Tarea
+    función carga_win32(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32, del_núcleo: bool): puntero a Tarea
         variable todo: puntero a byte
         variable n, k: nat32
         variable t: puntero a Tarea
@@ -3136,7 +3216,7 @@ módulo Usuario
         todo[n + 2] := ' '
         si k > 0 entonces copiar_memoria(todo + n + 3, args, k) fin
         todo[n + 3 + k] := 0
-        t := carga_de_con(del_sistema, "\\WIN32.BIN", todo, error, TEB_PRINCIPAL)
+        t := carga_de_con(del_sistema, "\\WIN32.BIN", todo, error, TEB_PRINCIPAL, del_núcleo)
         liberar(todo)
         si t <> nulo entonces
             ; su nombre: el del .EXE

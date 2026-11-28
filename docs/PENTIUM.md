@@ -4724,13 +4724,18 @@ chacha20-poly1305: sección 14 quinquies) con otra forma de entrar.
 1. Menú Inicio › Sistema › **«Dejar entrar a Claude»** (o su icono del tapiz;
    desde la base 0.8.13, también Configuración › Red › «Dejar entrar a
    Claude...»).
-   Si el usuario no es administrador, pide el nombre y la contraseña de uno.
+   Pide **siempre** la contraseña de un administrador (aunque lo sea quien la
+   abre: el nombre ya viene puesto).
 2. La ventana enseña un **código de 6 cifras** grande, lo que le queda (60 s),
-   la IP del equipo, la de Tailscale si la hay, el puerto (2323) y la huella
-   de la llave del equipo.
-3. Se le pasa el código a Claude (vale para **una** conexión; si caduca, sale
-   otro solo). Cuando entra, la ventana dice «CONECTADO: claude desde ...» y
-   enseña el botón **«Echar»** (o la tecla E).
+   la IP del equipo, la de Tailscale si la hay, el puerto (2323) y, **grande**,
+   la huella de la llave del equipo (en colores: mayúsculas, minúsculas y
+   cifras; la «l» con su pie).
+3. Se le pasan a Claude el código y la huella (la primera vez con cada
+   equipo): Claude no manda el código si la huella no es esa. El código vale
+   para **una** conexión; si caduca, sale otro solo. Cuando entra, la ventana
+   dice «CONECTADO: claude desde ...» y enseña el botón **«Echar»** (o la
+   tecla E). Lo que se le quiera enseñar a Claude, en **`C:\REMOTA`**: es lo
+   único que lee, además de los registros, y lo único donde escribe.
 4. Al acabar, **Cerrar** (o Esc): el puerto deja de escuchar y ya no entra
    nadie.
 
@@ -4761,49 +4766,80 @@ sabe también hablar con la CONSOLA de 386/486 (`consola486`).
   no cabe en un múltiplo de 900.000) y nunca el anterior. Vale **60 s**
   (`/CADUCA=s`) para **una** conexión: al entrar se gasta, y al salir sale
   otro. Se compara entero (sin pararse en la primera cifra distinta); cada
-  fallo espera 2 s; al **tercer fallo** con un código, otro y una **pausa** sin
-  aceptar a nadie de 30 s (y el doble cada vez que se quema otro sin que entre
-  nadie, hasta 16 min). El código **solo** está en la ventana: ni en el puerto
+  fallo espera 2 s; los fallos se cuentan **seguidos** (no vuelven a 0 con un
+  código nuevo ni al caducar el anterior) y **por origen** (la IP): cada
+  **tres seguidos**, otro código y una **pausa** sin aceptar a nadie de 30 s
+  (y el doble cada vez que se quema otro sin que entre nadie, hasta 16 min);
+  tres desde una IP, y esa IP no entra en su propia pausa (igual). Quien no da
+  el código en 20 s cuenta como un fallo de su IP (que no ocupe la única
+  puerta). El código **solo** está en la ventana: ni en el puerto
   serie, ni en REMOTA.LOG, ni en el disco. En SSH es el método «password» (el
   nombre da igual; se apunta): ni llaves ni las contraseñas de los usuarios.
-- **Solo un administrador.** Con usuarios, la abre un administrador; si no lo
-  es quien la abre, la ventana pide el nombre y la contraseña de uno (la
-  comprueba el núcleo, la llamada 202: Argon2id). El intérprete de dentro es
-  de ese administrador (la 202 con 1, antes de cada ORDENES), y para tocar
-  `C:\HISPA` hace falta ADMIN, que pregunta en la pantalla del equipo.
+- **Solo un administrador, y siempre con su contraseña.** Con usuarios, la
+  ventana pide **cada vez** el nombre y la contraseña de un administrador (la
+  comprueba el núcleo, la llamada 202: Argon2id), también si quien la abre lo
+  es: un programa suyo no la abre sin que la persona de delante la escriba.
+  Sin usuarios (no hay contraseñas), lo confirma el que está delante en la
+  ventanita del núcleo (la 157, sin el modo administrador heredado).
+- **Quien entra es una visita** (`Tarea.visita`, en el núcleo: la 202 con 2,
+  antes de cada ORDENES). Lo que lanza SSHD para ella, y todo lo que lance eso
+  (también lo suelto), va sin sello, sin el modo administrador (ADMIN se le
+  niega) y sin nada de administrador (`persona_admin`, la 200 con 3): un
+  PAQUETES, un SSHD /ENCENDER o un USUARIOS lanzado desde dentro es un
+  programa más. Solo **lee** los registros (los `.LOG` de la raíz y de
+  `\HISPA`, menos USUARIOS.LOG; `\ARRANQUE.TXT`, `\SDHCI.TXT`, `\SDIO.TXT` y
+  `\HISPA\SSH\REMOTA.LOG`), `C:\REMOTA` y, para poder lanzarlos, los
+  programas (los `.BIN` que no son secretos; corren como visita) y los
+  nombres de la raíz y de `\HISPA`; y solo **escribe** dentro de
+  `C:\REMOTA` (la carpeta de intercambio, que hace la ventana:
+  `Permisos.visita_puede`). Nada de `\HISPA` (las llaves, AUTORIZA.TXT, las
+  contraseñas, CORTAFUE.INI...), de `\USUARIOS` ni de las otras unidades.
+  **«Echar», salir o cerrar** acaban todo lo que lanzó la visita (la 202 con
+  5; y si SSHD acaba, el núcleo lo acaba igual): al cerrar no queda ninguna
+  puerta.
 - **Dentro**, por la misma conexión (canales uno detrás de otro: con
   ControlMaster, un código vale para toda la visita): la Consola (`ssh -t`),
   órdenes sueltas (`ORDENES /C`) y **copiar archivos**: `remota:leer RUTA`
   manda el archivo tal cual y `remota:escribir RUTA` lo escribe con lo que
-  llegue hasta el EOF (en sshd.c, sin el intérprete; los permisos, los del
-  administrador).
+  llegue hasta el EOF (en sshd.c, sin el intérprete; con las mismas reglas de
+  la visita, que le dice el núcleo: la 202 con 3).
 - **El registro**: `C:\HISPA\REMOTA.LOG` (la regla de permisos.cas, del núcleo
   de la base 0.8.13; con la base 0.8.12, que no la tiene, va a
   `C:\HISPA\SSH\REMOTA.LOG`): cuándo se abre y se cierra, quién entra (el
   nombre, la IP y el cliente), lo que hace, cuánto está, los códigos malos, los
   caducados y los echados. Las cuatro últimas cosas se ven en la ventana.
-- **El cortafuegos** (RED.BIN 0.8.12.1, `rcorta.cas`): el 2323 entra desde
-  todas partes si ninguna regla de CORTAFUE.INI habla de él (y no se
-  pregunta); una regla suya («tcp 2323 nadie», «... red») manda.
+- **El cortafuegos** (RED.BIN, `rcorta.cas`): la excepción va por **quién
+  escucha**, no por el puerto: solo SSHD.BIN (su sello) en el modo /REMOTA,
+  mientras su ventana está abierta y se ha dado la contraseña (la 202 con 4;
+  RED.BIN lo pregunta con la 158 y ECX = 1), entra desde todas partes si
+  ninguna regla de CORTAFUE.INI habla de su puerto (y no se pregunta).
+  Cualquier otro programa en el 2323 es uno más (sin regla no entra nada, y
+  Escudo pregunta). Una regla del puerto («tcp 2323 nadie», «... red») manda.
 
 ### El cliente: `tools/remota_pentium.py` (el VPS)
 
 ```
-remota_pentium.py abrir TU-ROUTER 123456 --nombre toshiba   (o la IP 100.x de Tailscale)
+remota_pentium.py abrir TU-ROUTER 123456 --huella SHA256:... --nombre toshiba   (o la IP 100.x de Tailscale)
 remota_pentium.py orden "ver"
 remota_pentium.py registros                (WIFI.LOG, RED.LOG, ARRANQUE.TXT, SDHCI.TXT, SDIO.TXT, BT.LOG, REMOTA.LOG)
 remota_pentium.py leer '\HISPA\WIFI.LOG' wifi.log
-remota_pentium.py escribir prueba.bin '\DOCUMENT\PRUEBA.BIN'
+remota_pentium.py escribir prueba.bin '\REMOTA\PRUEBA.BIN'   (solo en \REMOTA)
+remota_pentium.py olvidar toshiba          (la llave guardada, si el equipo se ha vuelto a instalar)
 remota_pentium.py consola                  (la Consola entera)
 remota_pentium.py cerrar
 remota_pentium.py consola486 IP CODIGO "ver" "mem"     (la CONSOLA de Hispa-DOS 386/486, en claro)
 ```
 
 `abrir` hace la conexión maestra de OpenSSH (el código, por SSH_ASKPASS, nunca
-en la línea de órdenes) y enseña la huella del equipo: tiene que ser la de la
-ventana. Las llaves de los equipos, en `~/.hispa_remota/conocidos`, por
-`--nombre` (detrás de un mismo router puede haber varios portátiles con el
-mismo 2323).
+en la línea de órdenes). **La huella, antes que el código:** la primera vez
+con un equipo (o un `--nombre`) hay que darle `--huella` (la de la ventana,
+con o sin «SHA256:» y espacios); trae la llave con una conexión que no se
+autentica (sin mandar nada), la compara y, solo si es la misma, la guarda y
+manda el código. Si no es la misma, alguien está en medio y no se manda nada.
+Las veces siguientes, OpenSSH comprueba que no ha cambiado
+(`StrictHostKeyChecking=yes`, nunca `accept-new`). Las llaves de los equipos,
+en `~/.hispa_remota/conocidos`, por `--nombre` (detrás de un mismo router
+puede haber varios portátiles con el mismo 2323).
 
 ### Sin abrir puertos: por Tailscale (la biblioteca, el HP Mini 2)
 
@@ -4826,18 +4862,43 @@ la biblioteca no hace falta tocar el router:
 ### Las pruebas
 
 `castel/pruebas.sh`, parte 58 (`SOLO=remota`, `pruebas_remota.sh`): en el
-escritorio, con el cliente de verdad por QEMU (`hostfwd` al 2323), el código
-leído de las capturas de la ventana (`ssh/pruebas/codigo_ppm.py`): sin la
-ventana, el puerto cerrado; uno malo no entra, el bueno sí; una orden, un
-registro, llevar y traer 70 KB al azar, «registros» y un archivo que no está;
-uno por conexión; caducado a los 60 s; «Echar»; tres malos, la pausa y el
-siguiente; Esc cierra el puerto; REMOTA.LOG, y ningún código fuera de la
-ventana.
+escritorio, con usuarios (Ana, administradora con contraseña) y el cliente de
+verdad por QEMU (`hostfwd` al 2323), el código y la huella leídos de las
+capturas de la ventana (`ssh/pruebas/codigo_ppm.py` y `huella_ppm.py`): el
+servidor SSH de siempre en el 2323, tirado por el cortafuegos; sin la ventana,
+el puerto cerrado; la contraseña de Ana pedida siempre (con la mala, cerrado);
+sin la huella o con otra, el cliente no manda el código; uno malo no entra, el
+bueno sí; una orden, un registro, llevar y traer 70 KB al azar en `\REMOTA`,
+«registros» y un archivo que no está; la visita no lee LLAVE.SSH ni
+HISPA.INI, no escribe AUTORIZA.TXT ni en `\DOCUMENT`, no enciende SSHD ni
+pide ADMIN; uno por conexión; caducado a los 60 s; «Echar» acaba lo que lanzó
+la visita; dos malos, caducado y uno malo: la pausa (global y del origen) y el
+siguiente; Esc cierra el puerto y no queda ninguna puerta; REMOTA.LOG, y
+ningún código fuera de la ventana.
+
+### La revisión del 28/11/2026 (rama `remota-segura`)
+
+Lo que encontró la segunda vuelta de la auditoría y cómo quedó: **R1** el
+cliente aceptaba la llave la primera vez y enseñaba la huella después (un
+intermediario se quedaba con el código) → `--huella` obligatoria la primera
+vez, comprobada antes de mandar el código, y la huella grande en la ventana.
+**R2** el cortafuegos dejaba el 2323 a cualquier programa → la excepción, por
+la tarea (SSHD /REMOTA con la ventana abierta). **R3** quien entraba era el
+administrador, `remota:leer`/`escribir` no tenían límite (la llave del equipo,
+AUTORIZA.TXT: el acceso seguía al cerrar) y «Echar» no acababa lo lanzado →
+la visita del núcleo, `C:\REMOTA` y acabar todo lo suyo. **R4** un programa
+del administrador la abría sin contraseña → siempre la contraseña, en la
+ventana. **R5** la pausa se esquivaba esperando a que caducara el código →
+los fallos, seguidos y por origen.
 
 ### Los paquetes
 
 `ssh` 0.9 (SSHD.BIN con la consola remota y `\HISPA\MENU\REMOTA.MNU`, pide
-`red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). Los dos son
+`red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). (La
+revisión del 28/11: `ssh` 0.9.1, que pide `base >= 0.8.13.1` y `red >=
+0.8.13.1`: la visita, la 202 con 2 a 5 y la 158 con ECX = 1 van en el
+núcleo, `base` 0.8.13.1; y `red` 0.8.13.1, el cortafuegos por la tarea, que
+también pide esa base.) Los dos son
 del sistema: llegan con «Actualizar todo». La regla de REMOTA.LOG en
 `\HISPA` (permisos.cas) va en el núcleo: sale con la base 0.8.13, que trae
 también el botón **«Dejar entrar a Claude...»** en Configuración › Red (el

@@ -38,6 +38,9 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "ssh.h"
 #include "remota.h"
+
+/* (REMOTA-SEGURA) remota:leer o remota:escribir de lo que la visita no puede */
+#define VISITA_NO 0xFFFFFFF0u
 #include "cripto.h"
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
@@ -433,7 +436,10 @@ static int autentica(void)
 	const u8 *pl;
 	u32 n;
 	int intentos = 0, r;
-	u32 limite = h_tics() + (remota ? 45 : 120) * h_hz;
+	/* (REMOTA-SEGURA) en la consola remota, 20 s para dar el código: quien
+	 * se queda sin darlo cuenta como un fallo de su origen (que no ocupe la
+	 * única puerta) */
+	u32 limite = h_tics() + (remota ? 20 : 120) * h_hz;
 	struct sbuf b;
 
 	quien[0] = 0;
@@ -442,8 +448,11 @@ static int autentica(void)
 		r = ssh_lee(&S, &pl, &n, remota ? 10 : 50);
 		if (r < 0)
 			return -1;
-		if ((int)(limite - h_tics()) <= 0)
+		if ((int)(limite - h_tics()) <= 0) {
+			if (remota)
+				remota_lenta();
 			return -1;
+		}
 		if (remota && remota_vigila()) {
 			ssh_corta(&S, 11, "el dueño del equipo ha cerrado la puerta");
 			return -1;
@@ -479,6 +488,8 @@ static int autentica(void)
 			return -1;
 		if ((int)(limite - h_tics()) <= 0) {
 			ssh_corta(&S, 2, "demasiado tiempo sin entrar");
+			if (remota)
+				remota_lenta();
 			return -1;
 		}
 		if (remota && remota_vigila()) {
@@ -934,15 +945,28 @@ static int sesion(void)
 							memcpy(u8r, o, no < 1000 ? no : 1000);
 							u8r[no < 1000 ? no : 1000] = 0;
 							a_437(u8r + (leer ? 12 : 16), ruta, sizeof ruta);
-							fa = sc(SC_ABRIR, (u32)ruta, leer ? 0 : 2, 0);
+							/* (REMOTA-SEGURA) lo mismo que puede la visita: leer los
+							 * registros y \REMOTA, escribir solo en \REMOTA (lo dice
+							 * el núcleo; SSHD, con su sello, lo podría todo) */
+							if (remota_deja(ruta, !leer))
+								fa = sc(SC_ABRIR, (u32)ruta, leer ? 0 : 2, 0);
+							else {
+								fa = VISITA_NO;
+								h_apunta("remota: la visita no puede %s %s", leer ? "leer" : "escribir", ruta);
+							}
 							formatear(t, sizeof t, "%s %s", leer ? "lee" : "escribe", ruta);
 							remota_hace(t);
 							h_apunta("%s", t);
 							n_arch = 0;
 							con_fa = !ES_ERROR(fa);
 							if (!con_fa) {
+								int no_visita = fa == VISITA_NO;
 								fa = 0;
-								formatear(t, sizeof t, "remota: no se puede %s %s\n", leer ? "leer" : "escribir", ruta);
+								if (no_visita)
+									formatear(t, sizeof t, "remota: no se puede %s %s (quien entra solo lee los registros y %c:\\REMOTA, y solo escribe en %c:\\REMOTA)\n",
+										  leer ? "leer" : "escribir", ruta, h_sistema, h_sistema);
+								else
+									formatear(t, sizeof t, "remota: no se puede %s %s\n", leer ? "leer" : "escribir", ruta);
 								bien = 1;
 								if (quiere && envia_canal(SSH_CHANNEL_SUCCESS, suyo) < 0)
 									return -1;
