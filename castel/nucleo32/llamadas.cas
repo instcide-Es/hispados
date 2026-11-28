@@ -330,6 +330,12 @@ módulo Llamadas
         devolver llamada(158, t, 0, 0)
     fin
 
+    ; (REMOTA-SEGURA, solo los servicios) ¿es la tarea t la consola remota
+    ; (SSHD /REMOTA) con su ventana abierta y la contraseña dada?
+    público función es_consola_remota(t: nat32): bool
+        devolver t <> 0 y llamada(158, t, 1, 0) = 1
+    fin
+
     ; ---- las tareas y el reloj ----
     público función dormir(n: nat32)
         llamada(3, n, 0, 0)

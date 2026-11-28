@@ -102,6 +102,17 @@ módulo Tareas
         ; un turno de 10 ms cada vez que otra tarea esperaba, el Termómetro,
         ; la memoria USB y los servicios iban a saltos). No se hereda
         de_fondo: bool
+        ; (REMOTA-SEGURA) la visita de la consola remota «Dejar entrar a
+        ; Claude» (SSHD /REMOTA): el número de la tarea de SSHD que la deja
+        ; entrar (0: no es una visita). Lo que lanza SSHD para quien entra y
+        ; todo lo que lance ello lo hereda (también los sueltos), sin sello ni
+        ; modo administrador ni nada de administrador: solo lee los registros
+        ; y \REMOTA, y solo escribe en \REMOTA (permisos.cas). Cuando SSHD lo
+        ; pide (Echar, la visita sale, se cierra la ventana) o acaba, se acaba
+        ; todo lo de la visita (acabar_visitas)
+        visita: nat32
+        visita_hijo: bool                       ; (SSHD) el próximo programa que lance es de la visita
+        consola_remota: bool                    ; (SSHD /REMOTA) con la ventana abierta y la contraseña dada: el cortafuegos le deja recibir
     fin
 
     público tipo Cola = estructura
@@ -623,6 +634,9 @@ módulo Tareas
         t.remota := falso
         t.firmada := falso                      ; (SIN-ADMIN)
         t.de_fondo := falso                     ; (TERMO 1.2.1)
+        t.visita := 0                           ; (REMOTA-SEGURA) lo pone quien la carga (usuario.cas)
+        t.visita_hijo := falso
+        t.consola_remota := falso
         t.líder := nulo                         ; (JUEGOS)
         t.hilo_id := t.id
         t.teb := 0
@@ -815,6 +829,9 @@ módulo Tareas
                 si tareas[i].estado <> LIBRE y tareas[i].padre = actual.id y tareas[i].líder = nulo entonces tareas[i].padre := 0 fin
             fin
         fin
+        ; (REMOTA-SEGURA) si acaba la consola remota (SSHD /REMOTA), acaba
+        ; todo lo de su visita: no queda nada de quien entró
+        si actual.líder = nulo entonces acabar_visitas(actual.id) fin
         actual.código := código
         actual.estado := ACABADA
         si actual.esperador <> nulo entonces despertar_tarea(actual.esperador) fin
@@ -866,6 +883,26 @@ módulo Tareas
             meter(listas, t)
         fin
         reponer(b)
+    fin
+
+    ; (REMOTA-SEGURA) acaba todo lo de la visita que deja entrar la tarea
+    ; «de» (SSHD /REMOTA): lo que lanzó para quien entró y lo que lanzó ello,
+    ; también lo suelto. Da cuántas tareas se van a acabar
+    público función acabar_visitas(de: nat32): nat32
+        variable i, n, b: nat32
+        variable t: puntero a Tarea
+        n := 0
+        si de = 0 entonces devolver 0 fin
+        b := sin_interrupciones()
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[i])
+            si t.estado <> LIBRE y t.estado <> ACABADA y t.usuario y t.visita = de y t <> actual entonces
+                acabar_tarea(t)
+                n := n + 1
+            fin
+        fin
+        reponer(b)
+        devolver n
     fin
 
     ; Ctrl+C: los programas del anillo 3 que no han dicho que lo atienden
@@ -962,6 +999,9 @@ módulo Tareas
         t.uid := l.uid                          ; (USUARIOS) de quién es: el usuario del proceso (si no, un hilo
         t.uid_hijo := l.uid_hijo                ; sería «del sistema»); y cerrar la sesión acaba también sus hilos
         t.remota := l.remota
+        t.visita := l.visita                    ; (REMOTA-SEGURA) un hilo de la visita es de la visita
+        t.visita_hijo := falso
+        t.consola_remota := falso
         t.firmada := l.firmada                  ; (SIN-ADMIN) un hilo de ese PAQUETES
         t.terminal := l.terminal
         t.salida := l.salida

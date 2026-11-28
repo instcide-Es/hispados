@@ -48,8 +48,14 @@ int remota_vigila(void);
 int remota_codigo(const char *usuario, const u8 *c, u32 n);
 /* ha entrado: lo enseña y lo apunta en REMOTA.LOG */
 void remota_entra(const char *usuario);
-/* antes de lanzar el intérprete: que sea del administrador que la abrió */
+/* (REMOTA-SEGURA) antes de lanzar el intérprete: que sea una visita (el
+ * núcleo: Tarea.visita; solo lee los registros y \REMOTA, solo escribe en
+ * \REMOTA, sin nada de administrador) */
 void remota_lanza(void);
+/* (REMOTA-SEGURA) ¿puede la visita leer (escribir = 0) o escribir esa ruta? */
+int remota_deja(const char *ruta, int escribir);
+/* (REMOTA-SEGURA) una conexión que no ha dado el código a tiempo */
+void remota_lenta(void);
 /* lo que se hace dentro, para el registro (una orden, leer o escribir un archivo) */
 void remota_hace(const char *que);
 #endif

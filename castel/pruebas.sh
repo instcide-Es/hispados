@@ -408,11 +408,16 @@
 # Hispa-8086 se monta solo (make en h8086) si no está hecho.
 #  58. (REMOTA, SOLO=remota) La consola remota «Dejar entrar a Claude» (SSHD
 #      /REMOTA, nucleo32/ssh/remota.c; pruebas_remota.sh) con el cliente
-#      tools/remota_pentium.py, por QEMU: sin la ventana, el puerto cerrado;
+#      tools/remota_pentium.py, por QEMU, con usuarios: (REMOTA-SEGURA) otro
+#      programa en el 2323, tirado por el cortafuegos; la contraseña de un
+#      administrador, siempre; la huella (grande, leída de la captura) antes
+#      del código; la visita sin la llave, AUTORIZA.TXT, HISPA.INI, ADMIN ni
+#      SSHD /ENCENDER, y solo en \REMOTA; sin la ventana, el puerto cerrado;
 #      el código (leído de la captura) malo no entra y el bueno sí; dentro,
 #      una orden, leer un registro, llevar y traer un archivo y «registros»;
-#      uno por conexión; caduca a los 60 s; «Echar»; tres malos, otro código y
-#      la pausa; Esc la cierra; y REMOTA.LOG (sin ningún código en él).
+#      uno por conexión; caduca a los 60 s; «Echar» (y acaba lo de la
+#      visita); dos malos, caducado y uno malo: la pausa, también del origen;
+#      Esc la cierra sin dejar puertas; y REMOTA.LOG (sin ningún código).
 #  43. (AGENDA, SOLO=agenda) La Agenda (AGENDA.BIN; pruebas_agenda.sh): las
 #      repeticiones frente a python-dateutil, el cambio de hora, un .ICS de
 #      Google de ida y vuelta, los cumpleaños de una vCard, los festivos (la

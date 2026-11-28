@@ -445,12 +445,94 @@ módulo Permisos
         devolver LIBRE
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (REMOTA-SEGURA) La visita de la consola remota «Dejar entrar a Claude»
+    ; -------------------------------------------------------------------------
+    ; Lo que lanza SSHD /REMOTA para quien entra (Tarea.visita) solo LEE los
+    ; registros (los .LOG de la raíz y de \HISPA, menos USUARIOS.LOG; y
+    ; \ARRANQUE.TXT, \SDHCI.TXT, \SDIO.TXT y \HISPA\SSH\REMOTA.LOG) y lo que
+    ; el dueño del equipo deja en \REMOTA de la unidad del sistema (la carpeta
+    ; de intercambio) —y, para poder lanzarlos, los programas (.BIN que no
+    ; son secretos) y los nombres de la raíz y de \HISPA—, y solo ESCRIBE
+    ; dentro de \REMOTA. Nada más de \HISPA (las
+    ; llaves, AUTORIZA.TXT, las contraseñas, CORTAFUE.INI...), ni de
+    ; \USUARIOS, ni de las otras unidades. Lo mismo vale para remota:leer y
+    ; remota:escribir, que hace SSHD con su sello (la llamada 202, 3)
+    función es_registro(forma: puntero a byte): bool
+        variable i, barras, últ: nat32
+        si iguales(forma, "\\ARRANQUE.TXT") o iguales(forma, "\\SDHCI.TXT") o iguales(forma, "\\SDIO.TXT") entonces devolver cierto fin
+        si iguales(forma, "\\HISPA\\SSH\\REMOTA.LOG") entonces devolver cierto fin
+        si iguales(forma, "\\HISPA\\USUARIOS.LOG") entonces devolver falso fin
+        ; un .LOG en la raíz o en \HISPA (no más adentro)
+        barras := 0
+        últ := 0
+        i := 0
+        mientras forma[i] <> 0 hacer
+            si forma[i] = '\\' entonces
+                barras := barras + 1
+                últ := i
+            fin
+            i := i + 1
+        fin
+        si i < 5 o forma[i - 4] <> '.' o forma[i - 3] <> 'L' o forma[i - 2] <> 'O' o forma[i - 1] <> 'G' entonces devolver falso fin
+        si barras = 1 entonces devolver cierto fin
+        devolver barras = 2 y últ = 6 y empieza_por(forma, "\\HISPA\\")
+    fin
+
+    ; ¿puede la visita leer (escribir: falso) o escribir esa ruta entera de
+    ; la unidad u? (público: también para la llamada 202, 3)
+    público función visita_puede(u: nat32, ruta: puntero a byte, para_escribir: bool): bool
+        variable forma: arreglo [MAX_FORMA] de byte
+        variable i: nat32
+        si u >= MAX_UNIDADES o u <> del_sistema entonces devolver falso fin
+        si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        si no forma_sin_disco(ruta, forma, MAX_FORMA) entonces
+            si no forma_de_ruta(u, ruta, forma, MAX_FORMA) entonces devolver falso fin
+        fin
+        ; (ruta_entera ya ha quitado los «.» y «..»; por si acaso, ninguno)
+        i := 0
+        mientras forma[i] <> 0 hacer
+            si forma[i] = '.' y (i = 0 o forma[i - 1] = '\\') y (forma[i + 1] = '.' o forma[i + 1] = '\\' o forma[i + 1] = 0) entonces devolver falso fin
+            i := i + 1
+        fin
+        ; lo de dentro de \REMOTA (la carpeta misma, no: ni borrarla ni cambiarle el nombre)
+        si empieza_por(forma, "\\REMOTA\\") y forma[8] <> 0 entonces devolver cierto fin
+        si para_escribir entonces devolver falso fin
+        si es_registro(forma) entonces devolver cierto fin
+        ; los programas (los .BIN, que no son secretos: el núcleo los busca y
+        ; los carga para lanzarlos, y la visita los corre como visita) y las
+        ; carpetas donde se buscan (la raíz y \HISPA: solo los nombres)
+        si iguales(forma, "\\") o iguales(forma, "\\HISPA") entonces devolver cierto fin
+        devolver es_programa(u, ruta, forma)
+    fin
+
+    función es_programa(u: nat32, ruta: puntero a byte, forma: puntero a byte): bool
+        variable i, escriben, z: nat32
+        variable secreto, solo: bool
+        i := longitud(forma)
+        si i < 5 o forma[i - 4] <> '.' o forma[i - 3] <> 'B' o forma[i - 2] <> 'I' o forma[i - 1] <> 'N' entonces devolver falso fin
+        z := mira(u, ruta, escriben, secreto, solo)
+        devolver (z = LIBRE o z = PROTEGIDA) y no secreto
+    fin
+
+    función visita_dice(u: nat32, ruta: puntero a byte, para_escribir: bool): bool
+        si visita_puede(u, ruta, para_escribir) entonces devolver cierto fin
+        denegados := denegados + 1
+        si para_escribir entonces
+            imprimir2("permisos: acceso denegado a %s para escribir (%s, de la visita de la consola remota)\n", nat32(ruta), nat32(actual.nombre))
+        sino
+            imprimir2("permisos: acceso denegado a %s para leer (%s, de la visita de la consola remota)\n", nat32(ruta), nat32(actual.nombre))
+        fin
+        devolver falso
+    fin
+
     ; ¿puede la tarea que corre escribir (crear, borrar, cambiar de nombre...)
     ; en la ruta entera «ruta» de la unidad u?
     público función puede_escribir(u: nat32, ruta: puntero a byte): bool
         variable escriben, z: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
+        si actual.visita <> 0 entonces devolver visita_dice(u, ruta, cierto) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
         z := mira(u, ruta, escriben, secreto, solo)
         si z = LIBRE entonces devolver cierto fin
@@ -474,6 +556,7 @@ módulo Permisos
         variable escriben, z: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
+        si actual.visita <> 0 entonces devolver visita_dice(u, ruta, falso) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
         z := mira(u, ruta, escriben, secreto, solo)
         si z = LIBRE o z = USUARIOS_RAÍZ entonces devolver cierto fin

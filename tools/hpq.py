@@ -378,8 +378,13 @@ VERSION_BT = VERSION_0812
 # red por USB de cable, CDC-ECM: usb.cas y usbmovil.cas en la base, rmovil.cas
 # en RED.BIN). Suben base, wifi y red
 VERSION_0813 = '0.8.13'
+# (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: la visita de la consola remota en el
+# núcleo (Tarea.visita: sin sello ni administrador, solo lee los registros y
+# \REMOTA, solo escribe en \REMOTA; la 202 con 2 a 5, la 158 con ECX = 1).
+# Suben base, red (el cortafuegos por la tarea) y ssh (0.9.1)
+VERSION_REMOTA_SEGURA = '0.8.13.1'
 SISTEMA = [
-    ('base', VERSION_0813, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    ('base', VERSION_REMOTA_SEGURA, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -427,7 +432,9 @@ SISTEMA = [
     # (0.8.13) (RTL8153, rama pentium-rtl8153) los adaptadores de red por USB de cable
     # por CDC-ECM (rmovil.cas: M_ECM; el Realtek RTL8153 en su configuración de ECM,
     # que elige usb.cas de la base 0.8.13; con una base de antes, sin ellos)
-    ('red', VERSION_0813, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_085, [
+    # (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: el cortafuegos deja entrar sin regla solo a SSHD
+    # /REMOTA con su ventana abierta (por la tarea, no por el puerto 2323): pide la base 0.8.13.1
+    ('red', VERSION_REMOTA_SEGURA, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_REMOTA_SEGURA, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
@@ -436,7 +443,10 @@ SISTEMA = [
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
     # ssh/remota.c), con su acceso en el menú Inicio y en el tapiz (REMOTA.MNU); pide
     # la red 0.8.12.1 (el cortafuegos deja el 2323)
-    ('ssh', '0.9', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_087 + ', red >= 0.8.12.1', [
+    # (REMOTA-SEGURA, 28/11/2026) 0.9.1: la huella grande, siempre la contraseña de un
+    # administrador, la visita con permisos acotados (C:\REMOTA), «Echar» acaba lo suyo y
+    # los fallos seguidos y por origen; pide la base y la red 0.8.13.1
+    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_REMOTA_SEGURA + ', red >= ' + VERSION_REMOTA_SEGURA, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),

@@ -331,6 +331,16 @@ módulo Rtcp
         devolver PRIMERA_ESCUCHA + k
     fin
 
+    ; (REMOTA-SEGURA) la tarea que escucha en ese puerto (0: nadie), para el
+    ; cortafuegos: la excepción de la consola remota va por quién escucha
+    función dueño_escucha(puerto: nat32): nat32
+        variable i: nat32
+        para i desde 0 hasta MAX_ESCUCHAS - 1 hacer
+            si escuchas[i].usada y escuchas[i].puerto = puerto entonces devolver escuchas[i].dueño fin
+        fin
+        devolver 0
+    fin
+
     función escucha_de(s: nat32, dueño: nat32): puntero a Escucha
         si no es_escucha(s) entonces devolver nulo fin
         si no escuchas[s - PRIMERA_ESCUCHA].usada o escuchas[s - PRIMERA_ESCUCHA].dueño <> dueño entonces devolver nulo fin
@@ -657,7 +667,7 @@ módulo Rtcp
         fin
         si c = nulo y señal yb (F_SYN ob F_ACK ob F_RST) = F_SYN entonces
             ; (CORTAFUEGOS) una conexión que no se ha pedido: ¿la deja entrar?
-            si no deja_tcp(ip, pl, no ent_túnel y (ip yb máscara) = (mi_ip yb máscara), ent_túnel) entonces devolver fin
+            si no deja_tcp(ip, pl, no ent_túnel y (ip yb máscara) = (mi_ip yb máscara), ent_túnel, dueño_escucha(pl)) entonces devolver fin
             si llega_syn(ip, p, n) entonces devolver fin     ; (SSH) a un puerto en escucha
         fin
         ; (CORTAFUEGOS) a lo que no es de ninguna conexión, nada (ni que no hay nadie)
