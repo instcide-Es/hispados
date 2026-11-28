@@ -396,6 +396,10 @@ VERSION_REMOTA_SEGURA = '0.8.13.1'
 # octetos, fuera) y P4 (el id y el puerto del DNS y el ISS y el puerto de TCP,
 # del pozo del azar); en PAQUETES, P1 (sola, solo una carpeta con CATALOGO.FIR);
 # en SSH.BIN, P5 (-g, solo dentro de la carpeta del usuario)
+# Y (TÁCTIL 2, acer-tactil cef706b7) en la base: el descriptor de la pantalla
+# táctil en 0000h, \I2C.TXT con todas las I2C («mem=», «bateria=»), el giro con
+# el acelerómetro SMO8500, la batería bq27xxx sin ACPI y la llamada 161 (el
+# aviso en grande, solo los servicios); ACPI.BIN (lpss.c)
 VERSION_0814 = '0.8.14'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
