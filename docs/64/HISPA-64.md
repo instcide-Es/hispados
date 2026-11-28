@@ -5882,7 +5882,7 @@ esos portátiles).
 - **Redimensionar** Windows (encoger su NTFS) para hacer sitio: no se hace a
   propósito; hay que dejar el espacio libre desde Windows (Administración de
   discos, «Reducir volumen»).
-- **Secure Boot**: GRUB no va firmado (etapa 13); hay que quitarlo.
+- **Secure Boot**: GRUB no va firmado (etapa 13); hay que quitarlo (o la imagen firmada de la sección 32).
 - La entrada del firmware en un equipo que no deje escribir sus variables:
   INSTALAR lo dice (y en un disco solo de Hispa-64 arranca igual por
   `\EFI\BOOT`).
@@ -6065,3 +6065,172 @@ Broadcom del HP Mini, la Atheros del Toshiba) quedan para el taller.
 - 5 GHz, WPA3 (SAE), WPA2-Empresa: lo mismo que en Pentium (no se admiten).
 - La RTL8723BS por SDIO (el Acer One 10, el Medion) no va en Hispa-64: sus
   equipos tienen UEFI de 32 bits.
+
+## 32. La etapa 13: Secure Boot (sin shim)
+
+(Las secciones 30 y 31 son las del Wi-Fi y las cuentas, de las otras ramas
+de la etapa 13. Para el usuario, paso a paso: `castel/nucleo64/firma/LEEME.TXT`.)
+
+### Las decisiones
+
+- **Sin shim, con una clave propia**: el GRUB de UEFI va firmado (sbsign)
+  con la «db» de una clave del usuario o de la familia
+  (`firma/hazclave.sh`), que se **añade** a la db del firmware desde la
+  configuración del equipo («Key Management» › db › «Append»: `db.cer`). Se
+  quedan las de Microsoft (Windows y las ROM de las tarjetas siguen). Para
+  quien quiera claves propias del todo, `hazclave.sh --todo` hace también
+  PK y KEK y las `.auth` (PK.auth, KEK.auth, db.auth, db-anade.auth y
+  noPK.auth para volver al «Setup Mode») sin efitools: `firma/efivar.py`
+  escribe las EFI_SIGNATURE_LIST y las EFI_VARIABLE_AUTHENTICATION_2 (la
+  firma PKCS#7 de openssl, solo el SignedData, como sign-efi-sig-list) y
+  las comprueba. Con el shim de otro sistema, `MOK.cer` (mokutil --import;
+  sin probar).
+- **GRUB 2.12 de Ubuntu, el mismo de imagen.sh**, hecho con grub-mkimage y:
+  - `--disable-shim-lock`: **el GRUB de Ubuntu sí exige shim** si no se
+    quita: con Secure Boot, el verificador shim_lock está en el núcleo de
+    GRUB y, sin el protocolo del shim, todo núcleo que se carga sale con
+    «shim_lock protocol not found» (probado). Con la opción, no se pone;
+  - `--pubkey grub.pub` (la parte pública de la clave GPG del usuario) y
+    los módulos pgp, gcry_sha256, gcry_rsa: **cada archivo que lee GRUB
+    necesita su `.sig`** (firma separada, binaria, SHA-256);
+  - una configuración de dentro (`-c`) que pone `check_signatures=enforce`
+    y `superusers` sin ninguna contraseña: **la consola y la edición del
+    menú, cerradas** (sin eso, con la «c» se podía poner
+    `check_signatures=no`: lo deja, probado) y las entradas con
+    `--unrestricted`;
+  - su SBAT (el de Ubuntu y `grub.hispa64,1`): solo lo mira un shim.
+- **El lockdown de GRUB 2.12 deja multiboot2**: con Secure Boot, GRUB entra
+  en «lockdown» (`lockdown=y`) y el verificador de lockdown **aplaza** el
+  núcleo de multiboot (GRUB_FILE_TYPE_MULTIBOOT_KERNEL: «defer auth»):
+  hace falta que otro verificador lo compruebe; sin shim_lock, el de pgp.
+  Así multiboot2 y module2 van (probado en OVMF con Secure Boot). Los
+  módulos (module2) no los aplaza el lockdown: los comprueba pgp porque
+  check_signatures=enforce lo pide todo. **chainloader** (Windows): el
+  lockdown lo aplaza y pgp pide `bootmgfw.efi.sig`; sin ella, «verification
+  requested but nobody cares». Con Secure Boot, Windows se arranca desde
+  el menú del firmware.
+- **Los .xz**: GRUB comprueba lo que sale de xzio (probado: la firma del
+  archivo comprimido es «bad signature»), así que la `.sig` de un `.xz` es
+  la de lo de dentro.
+- **Lo que GRUB lee sin firmar**, solo con `load_env --skip-sig` y con la
+  lista de las variables, y comprobado con `regexp` antes de usarlo:
+  `/boot/grubenv` (actual, nueva, probar, vuelta: A o B; `save_env` va con
+  check_signatures=enforce, probado), `/boot/grub/id.env` (id, 16 cifras;
+  windows) y `\EFI\HISPA64\grubenv` (el número de serie de la partición del
+  sistema). Solo dejan elegir entre lo firmado.
+- **El disco instalado**: los grub.cfg que hacía INSTALAR (con el número de
+  serie, el id, Windows) no se pueden firmar en el equipo (la clave no
+  está), así que con una imagen firmada son **fijos y firmados al hacer la
+  imagen**: `firma/efi.cfg` (`\EFI\HISPA64\grub.cfg`), `firma/firmado.cfg`
+  (`/boot/grub/firmado.cfg`: el menú, las dos copias, el «probar» de
+  ACTUALIZAR) y `modulos-firmado.cfg` (la lista de los programas de cada
+  copia, con `$c` por la copia: el listado de GRUB de un FAT da los nombres
+  cortos en minúsculas, así que no vale un `for f in .../*`). El GRUB de la
+  BIOS sigue con el `grub.cfg` y el `modulos.cfg` de siempre (INSTALAR los
+  escribe también). `/boot/grub/local.cfg`, solo si lleva su `.sig`
+  (`firma.sh CLAVE sig local.cfg`).
+- **Las firmas de lo instalado**: INSTALAR copia los programas de la unidad
+  en memoria (lo que ha cargado GRUB: ya sin xz), y la unidad no tiene las
+  .sig. Van en un módulo más, **FIRMAS.TAR** (`firma.sh unidad`, antes de
+  comprimir: `sig/NOMBRE.sig` de cada programa, HISPA64.BIN y HISPA64.SIM,
+  y efi.cfg, firmado.cfg y modulos-firmado.cfg con las suyas). INSTALAR no
+  copia FIRMAS.TAR como programa (`tar_busca` lee ahora hasta 1.024
+  entradas: eran 64).
+- **Nunca la parte privada en el repositorio ni en las imágenes**:
+  `hazclave.sh` no deja hacer la clave dentro de un repositorio de git (lo
+  mira antes de crear nada) y la deja con permisos 600/700; en la imagen
+  van las firmas, `grub.pub` (dentro de GRUB) y el certificado (en la firma
+  de sbsign). Las pruebas lo miran (ningún «PRIVATE KEY», ningún .key ni
+  anillo de GPG en la partición EFI). `firma.sh` para el gpg-agent al
+  acabar.
+
+### Qué hay
+
+| Archivo | Qué |
+|---|---|
+| `firma/hazclave.sh` (nuevo) | la clave: db (X.509 RSA 2048, .crt, .cer, .esl), con `--todo` PK y KEK y las .auth; la clave GPG (RSA 3072) y `grub.pub`; con `--db-de` una db que ya existe (las pruebas: la snakeoil) |
+| `firma/efivar.py` (nuevo) | `esl`, `auth` (con `--anade`: APPEND_WRITE), `comprueba` (la firma PKCS#7 de una .auth, con openssl) y `mira` |
+| `firma/firma.sh` (nuevo) | `grub` (el GRUB firmado), `sig`, `efi`, `comprueba`, `unidad` (FIRMAS.TAR) e `imagen` (las .sig de la partición EFI y `modulos-firmado.cfg`) |
+| `firma/efi.cfg`, `firma/firmado.cfg` (nuevos) | los grub.cfg fijos del disco instalado |
+| `firma/pruebas13.sh` (nuevo) | las pruebas (desde pruebas.sh, o solas) |
+| `firma/LEEME.TXT` (nuevo) | para el usuario: la clave, firmar, inscribirla (ASUS GL553VD, ThinkPad E14 Gen 5), volver atrás |
+| `imagen.sh` | `FIRMA=CARPETA`: BOOTX64.EFI firmado, FIRMAS.TAR, las .sig en la partición EFI, `--unrestricted`, el aviso de GRUB («GRUB: con Secure Boot (lockdown)...») en la de prueba; sin FIRMA, igual que antes |
+| `programas/instalar/hazins.sh` | con FIRMA, el GRUBX64.EFI de HISPA64.INS, firmado |
+| `programas/instalar/instalar.c` | con FIRMAS.TAR en la unidad: las .sig, efi.cfg, el grubenv de la EFI, firmado.cfg, id.env y modulos-firmado.cfg |
+| `programas/instalar/actualizar.c` | `modulos.cfg` sin las .sig |
+| `programas/instalar/catalogo64.py` | `sistema` lleva HISPA64.BIN.sig, HISPA64.SIM.sig y modulos-firmado.cfg si están |
+| `programas/instalar/disco.c` | `tar_busca`, hasta 1.024 entradas |
+| `pruebas.sh` | al final, la sección «[etapa 13] Secure Boot» (lee firma/pruebas13.sh) |
+
+**Uso**:
+
+    castel/nucleo64/firma/hazclave.sh /root/.claude/Secretos/hispa64-firma
+    FIRMA=/root/.claude/Secretos/hispa64-firma WEB=1 castel/nucleo64/imagen.sh SALIDA
+    castel/nucleo64/firma/firma.sh /root/.claude/Secretos/hispa64-firma comprueba SALIDA/BOOTX64.EFI
+
+y `db.cer` a la db del firmware (LEEME.TXT, apartado 3).
+
+### Cómo se ha probado
+
+`firma/pruebas13.sh` (en el servidor, sola, con los programas ya hechos;
+una máquina de QEMU a la vez, KVM). La db de prueba es la «snakeoil» de
+OVMF (`OVMF_VARS_4M.snakeoil.fd` la tiene en la db; su privada, que Ubuntu
+trae cifrada con «snakeoil», se descifra en la carpeta de trabajo y se
+borra al acabar); Secure Boot con `OVMF_CODE_4M.secboot.fd`, q35 con SMM y
+el pflash seguro.
+
+**8 de 8** (unos 8 minutos):
+
+1. `hazclave.sh`: la clave (la db, la snakeoil; la PK y la KEK, nuevas):
+   db.cer, db.esl, PK.auth, KEK.auth, db.auth, db-anade.auth y noPK.auth,
+   con su firma PKCS#7 bien (openssl; la de db, con la KEK y no con la PK);
+   la clave GPG; dentro del repositorio, no (y no crea nada).
+2. `imagen.sh` con FIRMA=: BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS,
+   firmados con la db (sbverify); 83 .sig de 83 programas, el núcleo,
+   HISPA64.SIM y grub.cfg, todas buenas (gpg); FIRMAS.TAR; ninguna clave
+   privada en la imagen.
+3. Con Secure Boot (la db con la snakeoil), hasta el intérprete: «GRUB: con
+   Secure Boot (lockdown), check_signatures=enforce», multiboot2 y los 83
+   módulos; «salir», apagado (código 85).
+4. Un octeto del núcleo cambiado: «error: bad signature», no arranca; el
+   grub.cfg cambiado: GRUB no lo lee y la consola pide «Enter username:».
+5. El GRUB sin firmar (el de siempre) y uno firmado con otra clave: el
+   firmware dice «Access Denied»; con las claves de Microsoft solas
+   (`OVMF_VARS_4M.ms.fd`), el firmado tampoco.
+6. Sin Secure Boot (el OVMF de siempre), la imagen firmada arranca igual.
+7. INSTALAR desde la imagen firmada (por multiboot, en un NVMe vacío de 4
+   GB): el GRUB firmado en `\EFI\HISPA64` y `\EFI\BOOT`, efi.cfg y el
+   grubenv con el número de serie, firmado.cfg, id.env, el núcleo,
+   HISPA64.SIM y los programas de /boot/A con sus .sig (FIRMAS.TAR no).
+8. Lo instalado arranca solo con Secure Boot (con un local.cfg firmado por
+   el usuario: «sistema=ID ranura=A sinpruebas sinred»); con un octeto del
+   núcleo de la copia A cambiado, no.
+
+Además, a mano: el GRUB de Ubuntu sin `--disable-shim-lock` da «shim_lock
+protocol not found»; con `check_signatures=no`, chainloader da
+«verification requested but nobody cares»; la `.sig` de un `.xz` tiene que
+ser la de lo de dentro. Sin FIRMA, imagen.sh hace lo mismo que antes (el
+mismo grub.cfg, HISPA64.INS con lo mismo, ninguna .sig). La batería
+entera no se ha pasado en esta rama (se pasa al juntar).
+
+### Lo que queda
+
+- **Probarlo en los portátiles**: inscribir `db.cer` en el ASUS GL553VD y
+  en el ThinkPad E14 Gen 5 (los menús del LEEME son los que suelen tener
+  esas BIOS: hay que mirarlos en el equipo) y arrancar la memoria USB
+  firmada. Las `.auth` (camino B) están comprobadas con openssl, no
+  inscritas en un firmware de verdad (en OVMF haría falta escribir las
+  variables, y no hay virt-fw-vars ni KeyTool en el servidor).
+- **Los paquetes** con el GRUB firmado: cada uno tendría que traer su lista
+  firmada (como `modulos-firmado.cfg`); hoy no se cargan.
+- **ACTUALIZAR** con un sistema firmado: lleva las .sig y
+  `modulos-firmado.cfg` (catalogo64.py), pero no está probado de punta a
+  punta; si el sistema nuevo no va firmado, la copia nueva no arranca y
+  GRUB vuelve sola a la de antes. `firmado.cfg` y `efi.cfg` no se
+  actualizan (son de la instalación).
+- **Windows desde el menú de GRUB** con Secure Boot (haría falta su .sig,
+  que cambia con cada actualización de Windows): desde el del firmware.
+- **El CD** firmado (grub-mkrescue hace su propio GRUB) y Hispa-64 en
+  marcha no comprueba lo que ejecuta desde los discos (Secure Boot es solo
+  el arranque).
+- La clave sin contraseña (para firmar sin preguntar): guardarla bien.

@@ -36,6 +36,15 @@
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
 # [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
 # sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
+# [etapa 13] FIRMA=CARPETA (la clave de firma/hazclave.sh: fuera del
+# repositorio): la imagen para arrancar con Secure Boot sin shim
+# (firma/LEEME.TXT). BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS, firmados con
+# la db y con la clave GPG dentro (check_signatures=enforce, la consola de
+# GRUB cerrada); cada archivo que lee GRUB, con su .sig (prog/*.sig,
+# HISPA64.BIN.sig, HISPA64.SIM.sig, grub.cfg.sig); en la unidad, FIRMAS.TAR
+# (las firmas y los grub.cfg firmados para el disco: INSTALAR los copia); las
+# entradas del menú, --unrestricted. El CD no va firmado. Sin FIRMA, todo
+# como antes.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -81,6 +90,14 @@ fi
 # [etapa 12] lo que INSTALAR necesita y no está en la unidad (el núcleo, el
 # GRUB del disco, el de la BIOS): HISPA64.INS, otro módulo de la unidad
 "$AQUI/programas/instalar/hazins.sh" "$S" "$S/prog/HISPA64.INS"
+# [etapa 13] las firmas de lo que llega a la unidad (antes de comprimir), en FIRMAS.TAR
+FIRMA_SH=$AQUI/firma/firma.sh
+if [ -n "${FIRMA:-}" ]; then
+  rm -f "$S"/prog/*.sig
+  "$FIRMA_SH" "$FIRMA" unidad "$S"
+else
+  rm -f "$S/prog/FIRMAS.TAR" "$S"/prog/*.sig
+fi
 # [adelgaza] con WEB=1 (o COMPRIMIR=1; COMPRIMIR=0, no), los de más de 256 KB,
 # comprimidos con xz (NOMBRE.xz): GRUB los abre al cargarlos (xzio) y el
 # núcleo los recibe tal cual, con su nombre de siempre. El CD y el disco
@@ -92,13 +109,23 @@ if [ "${COMPRIMIR:-${WEB:-0}}" = 1 ]; then
     if [ "$(stat -c %s "$f")" -gt 262144 ]; then xz -T0 -6 --check=crc32 -f "$f"; fi
   done
 fi
-PROGS=$(cd "$S/prog" && ls)
+# (las .sig van con los programas a la partición EFI, pero no son módulos)
+PROGS=$(cd "$S/prog" && ls | grep -v '\.sig$' || true)
 MODS2=""
 for f in $PROGS; do MODS2="$MODS2  module2 /boot/prog/$f ${f%.xz}
 "; done
 MODS="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search xzio"
-# shellcheck disable=SC2086
-grub-mkimage -O x86_64-efi -o "$S/BOOTX64.EFI" -p /boot/grub $MODS
+AVISO_SB=""
+if [ -n "${FIRMA:-}" ]; then
+  # shellcheck disable=SC2086
+  "$FIRMA_SH" "$FIRMA" grub "$S/BOOTX64.EFI" /boot/grub $MODS
+  # shellcheck disable=SC2016
+  AVISO_SB='if [ "$lockdown" = y ]; then echo "GRUB: con Secure Boot (lockdown), check_signatures=$check_signatures"; fi
+'
+else
+  # shellcheck disable=SC2086
+  grub-mkimage -O x86_64-efi -o "$S/BOOTX64.EFI" -p /boot/grub $MODS
+fi
 if [ "$MODO" = prueba ]; then
   cat > "$S/grub.cfg" <<CFG
 set timeout=0
@@ -107,7 +134,7 @@ insmod xzio
 serial --unit=0 --speed=115200
 terminal_output serial
 set gfxpayload=keep
-menuentry "Hispa-64 (prueba)" {
+${AVISO_SB}menuentry "Hispa-64 (prueba)" {
   multiboot2 /boot/HISPA64.BIN $LINEA
   module2 /boot/HISPA64.SIM HISPA64.SIM
 $MODS2  boot
@@ -169,6 +196,15 @@ menuentry "Apagar" {
 CFG
   } > "$S/grub.cfg"
 fi
+# [etapa 13] las entradas del menú, --unrestricted (la consola de GRUB está
+# cerrada: sin eso pedirían usuario), y las .sig de lo que lee GRUB de la
+# partición EFI
+if [ -n "${FIRMA:-}" ]; then
+  sed -i 's/^\( *menuentry "[^"]*"\) {$/\1 --unrestricted {/' "$S/grub.cfg"
+  "$FIRMA_SH" "$FIRMA" imagen "$S"
+else
+  rm -f "$S"/HISPA64.BIN.sig "$S"/HISPA64.SIM.sig "$S"/grub.cfg.sig "$S"/modulos-firmado.cfg*
+fi
 # el disco: 512 MB, GPT, la partición EFI (80 MB), la de pruebas (40 MB) y
 # [etapa 11 a] la casa (el resto: FAT32 con el diario en los sectores
 # reservados y la marca de Casa64, hazcasa.py): /casa, de escribir de
@@ -197,6 +233,12 @@ mcopy -i "$P" "$S/HISPA64.BIN" ::boot/HISPA64.BIN
 mcopy -i "$P" "$S/HISPA64.SIM" ::boot/HISPA64.SIM
 mmd -i "$P" ::boot/prog
 for f in $PROGS; do mcopy -i "$P" "$S/prog/$f" "::boot/prog/$f"; done
+if [ -n "${FIRMA:-}" ]; then
+  mcopy -i "$P" "$S/grub.cfg.sig" ::boot/grub/grub.cfg.sig
+  mcopy -i "$P" "$S/HISPA64.BIN.sig" ::boot/HISPA64.BIN.sig
+  mcopy -i "$P" "$S/HISPA64.SIM.sig" ::boot/HISPA64.SIM.sig
+  for f in $PROGS; do mcopy -i "$P" "$S/prog/$f.sig" "::boot/prog/$f.sig"; done
+fi
 dd if="$P" of="$I" bs=512 seek=2048 conv=notrunc,sparse status=none
 rm -f "$P"
 # [etapa 5] la de pruebas: FAT32 con cúmulos de 512 octetos, la marca y unos archivos

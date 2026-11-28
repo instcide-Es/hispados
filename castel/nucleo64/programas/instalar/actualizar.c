@@ -624,9 +624,14 @@ static int haz_modulos(const char *prog, const char *prefijo, char *b, size_t ca
 
 	if (!d)
 		return -1;
-	while ((e = readdir(d)) && n < 512)
-		if (e->d_name[0] != '.')
+	while ((e = readdir(d)) && n < 512) {
+		size_t ln = strlen(e->d_name);
+
+		/* ([etapa 13] las .sig de un sistema firmado no son módulos: GRUB las
+		 * lee al cargar cada uno; la lista del GRUB firmado es modulos-firmado.cfg) */
+		if (e->d_name[0] != '.' && !(ln > 4 && !strcmp(e->d_name + ln - 4, ".sig")))
 			nombres[n++] = strdup(e->d_name);
+	}
 	closedir(d);
 	for (k = 0; k < n; k++) {
 		int j;

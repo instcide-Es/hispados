@@ -1,0 +1,213 @@
+Hispa-64 con Secure Boot (sin shim)
+===================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Con Secure Boot encendido, el firmware del equipo (UEFI) solo arranca lo
+que va firmado con una clave que él conoce (las de su «db»). Los equipos
+vienen con las de Microsoft. Hispa-64 no usa el «shim» de otros sistemas:
+su GRUB va firmado con UNA CLAVE SUYA (de usted o de la familia), que usted
+añade a la db del firmware una vez. Después:
+
+  - el firmware arranca el GRUB de Hispa-64 (firmado con su clave);
+  - ese GRUB lleva dentro la parte pública de otra clave suya (de GPG) y
+    solo carga lo que va firmado con ella: el núcleo (HISPA64.BIN), sus
+    nombres (HISPA64.SIM), cada programa de la unidad y el grub.cfg (cada
+    uno con su firma al lado, ARCHIVO.sig);
+  - la consola de GRUB y la edición del menú (las teclas «c» y «e») están
+    cerradas: piden un usuario que no existe;
+  - si alguien cambia un octeto del núcleo o de un programa, GRUB no lo
+    carga («bad signature»); si cambia el GRUB, el firmware no lo arranca.
+
+Se hace en un Linux (el servidor o un Ubuntu) con: openssl, gnupg (gpg),
+sbsigntool (sbsign, sbverify), grub-efi-amd64-bin (grub-mkimage), mtools,
+gdisk (sgdisk) y lo que pide imagen.sh. Las órdenes, desde la carpeta del
+repositorio (castel/nucleo64/firma/ es donde están).
+
+
+1. Hacer la clave (una vez)
+---------------------------
+
+    castel/nucleo64/firma/hazclave.sh /root/.claude/Secretos/hispa64-firma
+
+(o la carpeta que usted quiera, FUERA del repositorio: el guion no la deja
+hacer dentro de uno). Con «--nombre "Familia Sanz"» se pone el nombre que
+sale en el certificado. Con «--todo» hace además una PK y una KEK propias
+(el camino B de abajo: no hace falta).
+
+Lo que deja en la carpeta:
+
+    db.key            la clave PRIVADA que firma GRUB. Nunca se publica.
+    db.crt            su certificado (X.509, RSA de 2048, 20 años)
+    db.cer            el mismo en DER: ESTE es el que se inscribe en el firmware
+    db.esl            el mismo como lista de firmas de UEFI (si el firmware la quiere así)
+    MOK.cer           una copia de db.cer, para el camino C (el shim de otro)
+    gnupg/            la clave GPG PRIVADA que firma lo que carga GRUB. Nunca se publica.
+    grub.pub          su parte pública (va dentro del GRUB firmado)
+    GUID.txt          el «dueño» de las firmas en las listas de UEFI
+    (con --todo) PK.*, KEK.*, PK.auth, KEK.auth, db.auth, db-anade.auth, noPK.auth
+
+Las claves no llevan contraseña (para firmar sin preguntar). Guarde la
+carpeta como se guarda una llave: con una copia fuera del equipo (en el
+disco del cajón, por ejemplo). Si se pierde, las versiones nuevas no se
+pueden firmar con la misma clave: habría que hacer otra e inscribirla otra
+vez. Si alguien la copia, puede firmar cosas que su equipo arrancará: en ese
+caso, quite db.cer del firmware (apartado 6) y haga otra.
+
+
+2. Firmar la imagen
+-------------------
+
+    FIRMA=/root/.claude/Secretos/hispa64-firma WEB=1 castel/nucleo64/imagen.sh SALIDA
+
+(lo mismo de siempre, con FIRMA= delante). En SALIDA/hispa64.img, la
+memoria USB firmada: \EFI\BOOT\BOOTX64.EFI firmado, y cada archivo con su
+.sig. Para comprobarlo:
+
+    castel/nucleo64/firma/firma.sh /root/.claude/Secretos/hispa64-firma comprueba SALIDA/BOOTX64.EFI SALIDA/HISPA64.BIN
+
+En la imagen NO va nada privado: las firmas, la parte pública de GPG
+(dentro de GRUB) y el certificado (dentro de la firma de sbsign). Sin
+FIRMA=, imagen.sh hace la imagen de siempre (sin firmar: con Secure Boot
+apagado).
+
+El CD (hispa64-cd.iso) no va firmado: con Secure Boot, la memoria USB.
+
+
+3. Inscribir la clave en el firmware
+------------------------------------
+
+Copie db.cer en la memoria USB firmada (la primera partición, la de
+arranque, es FAT32 y la lee el firmware: p. ej. en una carpeta CLAVES). Y
+luego, uno de estos caminos.
+
+A) Añadir db.cer a la db (el recomendado)
+   Se quedan las claves del fabricante y las de Microsoft: Windows sigue
+   arrancando, y también las tarjetas gráficas y de red que llevan su
+   propio programa de UEFI firmado por Microsoft (sin eso, en algunos
+   portátiles la pantalla se queda negra). Solo se AÑADE la de Hispa-64.
+
+   ASUS GL553VD (BIOS Aptio V de AMI; F2 al encender, o Supr):
+     1. F7 para el «Advanced Mode».
+     2. Pestaña «Security» › «Secure Boot».
+     3. «OS Type»: «Windows UEFI mode» (con «Other OS», ASUS apaga Secure
+        Boot) y «Secure Boot Control»: «Enabled».
+     4. «Key Management». Si está vacía (sin claves), primero «Install
+        default Secure Boot keys» (las del fabricante).
+     5. «Authorized Signatures» (la db; en algunas versiones «DB
+        Management») › «Append» (añadir; NO «Update» ni «Set New», que
+        quitan las demás).
+     6. Elija el sistema de archivos de la memoria USB, la carpeta CLAVES y
+        db.cer. Si pregunta el formato: «Public Key Certificate» (para
+        db.esl, «EFI Signature List»). Confirme.
+     7. En «Authorized Signatures» › «Details» tiene que salir, además de
+        las de Microsoft, «Hispa-64, clave propia (db)» (o el nombre que
+        le puso).
+     8. F10 para guardar y salir. Al encender, F8 (o Esc) para el menú de
+        arranque y la memoria USB.
+
+   ThinkPad E14 Gen 5 (BIOS de Lenovo; F1 al encender, o Intro y F1):
+     1. «Security» › «Secure Boot».
+     2. «Secure Boot»: «On».
+     3. «Key Management» (si su versión de la BIOS lo tiene: las de 2023 en
+        adelante suelen tenerlo; si no está, actualice la BIOS desde
+        Lenovo Vantage o support.lenovo.com, o vaya al camino C).
+     4. «DB» (o «Authorized Signature Database») › «Enroll Key» (o
+        «Append Key»): elija la memoria USB, la carpeta CLAVES y db.cer.
+        No use «Reset to Setup Mode» ni «Clear All Secure Boot Keys» (eso
+        es el camino B).
+     5. Compruebe que la db tiene ahora también la de Hispa-64.
+     6. F10 para guardar y salir. Al encender, F12 para el menú de arranque
+        y la memoria USB.
+   (Los nombres de los menús cambian un poco de una versión de la BIOS a
+   otra: lo que hay que buscar es «añadir» un certificado a la «db» desde
+   un archivo.)
+
+B) Claves propias del todo (PK, KEK y db: solo si sabe lo que hace)
+   hazclave.sh --todo. En el firmware, «Reset to Setup Mode» (o «Clear
+   Secure Boot keys») y, en este orden: db (db.auth, o db.cer), KEK
+   (KEK.auth) y por último PK (PK.auth): al poner la PK, el firmware sale
+   del «Setup Mode». ¡Atención!: así se quitan las de Microsoft, y con
+   ellas Windows y los programas de UEFI de las tarjetas (la pantalla
+   puede quedarse negra). Para que sigan, antes de poner la PK, añada
+   («Append») a la db las de Microsoft que tenía (el firmware suele dejar
+   guardarlas antes: «Save all Secure Boot variables»).
+
+C) Con el shim de otro sistema (MOK; NO probado)
+   Si en el equipo ya arranca un Linux con shim (Ubuntu, Fedora...), desde
+   ese Linux: «sudo mokutil --import MOK.cer» (pide una contraseña de un
+   solo uso) y reiniciar: el MokManager del shim pregunta, «Enroll MOK» ›
+   la contraseña. Después, el shim (firmado por Microsoft) arranca lo
+   firmado con esa clave: el GRUB de Hispa-64 se pone como
+   \EFI\HISPA64\grubx64.efi junto a una copia de shimx64.efi de ese Linux,
+   y la entrada del firmware apunta al shim. El GRUB de Hispa-64 lleva su
+   SBAT, que es lo que mira el shim.
+
+
+4. Arrancar
+-----------
+
+Con Secure Boot encendido y db.cer inscrita, la memoria USB firmada
+arranca como siempre; en el puerto serie (y al principio de la pantalla)
+GRUB dice «GRUB: con Secure Boot (lockdown), check_signatures=enforce».
+Sin db.cer inscrita, el firmware no la arranca: el ASUS dice «Secure Boot
+Violation» o «Invalid signature detected» (vuelva al apartado 3); otros
+avisan parecido o pasan al dispositivo siguiente. Con Secure Boot apagado, la imagen firmada
+arranca igual (GRUB sigue comprobando las firmas).
+
+
+5. Instalar y actualizar
+------------------------
+
+INSTALAR, desde la memoria USB firmada, deja en el disco el GRUB firmado
+(\EFI\HISPA64\GRUBX64.EFI y, en un disco solo de Hispa-64,
+\EFI\BOOT\BOOTX64.EFI), cada archivo con su .sig y unos grub.cfg fijos y
+firmados (\EFI\HISPA64\grub.cfg, /boot/grub/firmado.cfg y
+/boot/A/modulos-firmado.cfg). Lo de cada equipo va aparte y sin firmar,
+pero GRUB lo comprueba antes de usarlo (solo deja elegir entre lo firmado):
+\EFI\HISPA64\grubenv (el número de serie de la partición del sistema),
+/boot/grubenv (qué copia, A o B) y /boot/grub/id.env.
+
+  - Windows, al lado: con Secure Boot, GRUB no arranca Windows (no está
+    firmado con su clave). Se arranca desde el menú de arranque del
+    firmware (F8 en el ASUS, F12 en el ThinkPad): «Windows Boot Manager».
+  - /boot/grub/local.cfg (lo de este equipo: timeout, default,
+    local_args): con Secure Boot solo se lee si va firmado:
+        castel/nucleo64/firma/firma.sh CARPETA_DE_LA_CLAVE sig local.cfg
+    y se copian local.cfg y local.cfg.sig a /boot/grub de la partición
+    HISPA64.
+  - ACTUALIZAR: el sistema nuevo tiene que estar hecho con FIRMA= y la
+    MISMA clave (catalogo64.py sistema desde esa SALIDA lleva las .sig y
+    modulos-firmado.cfg). Si no lo está, la copia nueva no arranca y, al
+    reiniciar, GRUB vuelve solo a la de antes.
+  - Los paquetes (/paquetes) todavía no se cargan con el GRUB firmado.
+  - Por la BIOS (o «Legacy»/CSM) no hay Secure Boot: arranca como siempre.
+
+
+6. Volver atrás
+---------------
+
+  - Apagar Secure Boot: ASUS, «Security» › «Secure Boot» › «Secure Boot
+    Control»: «Disabled» (u «OS Type»: «Other OS»); ThinkPad, «Security» ›
+    «Secure Boot» › «Secure Boot»: «Off». La imagen firmada y la instalada
+    siguen arrancando; las de siempre (sin firmar), también.
+  - Quitar la clave de Hispa-64 de la db: en «Key Management», la db
+    («Authorized Signatures» / «DB») › «Delete» y elegir la de Hispa-64; o
+    volver a las del fabricante: «Install default Secure Boot keys» (ASUS)
+    o «Restore Factory Keys» (ThinkPad).
+  - Si puso una PK propia (camino B): noPK.auth la borra (vuelve al «Setup
+    Mode»), o «Clear Secure Boot keys» en el firmware; después, las del
+    fabricante como arriba.
+  - Volver a la imagen sin firmar: imagen.sh sin FIRMA= (con Secure Boot
+    apagado).
+
+
+7. Lo que protege y lo que no
+-----------------------------
+
+Protege el arranque: nadie puede cambiar el GRUB, el núcleo ni los
+programas de la unidad sin que se note (no arrancan), ni usar la consola de
+GRUB para cargar otra cosa. No protege: lo que hay en /casa ni lo que se
+ejecuta desde los discos una vez en marcha; el arranque por la BIOS; el CD;
+y quien tenga la carpeta de la clave puede firmar lo que quiera (por eso,
+guardarla bien). La lista de revocación del firmware (dbx) no se toca.

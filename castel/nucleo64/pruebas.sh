@@ -1,6 +1,6 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 12 (y la 10 b):
+# nucleo64/pruebas.sh - las pruebas de Hispa-64 (docs/64/HISPA-64.md), etapas 0 a 13 (y la 10 b):
 #   - el núcleo (hispa64.cas) se compila igual con ccastel.py y NASM que con
 #     ensambla.py (y, si se da CASTEL64=ruta y ENSAMB64=ruta, con ellos);
 #   - arranca en QEMU por multiboot (-kernel, con HISPA64.SIM de módulo) con
@@ -151,6 +151,9 @@
 #     y por la BIOS) y ACTUALIZAR (el catálogo firmado, la descarga que sigue,
 #     las dos copias, un corte de luz, un núcleo que no arranca); la casa que
 #     crece (al final: la sección de la etapa 12, con lo que dice cada prueba).
+#   - [etapa 13] Secure Boot sin shim (firma/pruebas13.sh: la clave, la imagen
+#     firmada con y sin Secure Boot, lo cambiado o sin firmar que no arranca,
+#     INSTALAR desde la imagen firmada).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -2948,5 +2951,18 @@ if [ $bien13 = 1 ] && ! serie "$S13" | grep -q "MAL:"; then
   ok "[etapa 13] el escritorio con el Wi-Fi: el icono de la barra abre REDWIFI; con las teclas, «HispaPrueba» (la $k13.ª de la lista) y una contraseña mal con ñ, @, € y \\ (17 octetos: no se conecta, y la ventana lo dice), la buena: conectada, la IP de DHCP y el icono con 3 rayas (el pantallazo, en $T/redwifi.png)"
 else ko "[etapa 13] el Wi-Fi del escritorio no va como debe: $(serie "$S13" | grep -E '^REDWIFI|^VENTANAS: (la barra: el Wi-Fi|el icono)|^wifi: (Se pide|No se|Conectado)|^Red: wlan0|MAL|parado' | cut -c1-120 | paste -sd '|' | cut -c1-1500)"; fi
 rm -f "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/redwifi.ppm"
+
+# ---- [etapa 13] Secure Boot (docs/64/HISPA-64.md, sección 32) ----
+# Sin shim: el GRUB firmado con la db y con la clave GPG dentro, y las .sig
+# de todo lo que carga (firma/hazclave.sh, firma/firma.sh, imagen.sh con
+# FIRMA=). La clave de prueba es la «snakeoil» de OVMF (la db de
+# OVMF_VARS_4M.snakeoil.fd); las pruebas, en firma/pruebas13.sh (también
+# van solas): la clave y sus .auth; la imagen firmada arranca con Secure
+# Boot hasta el intérprete; con un octeto del núcleo o del grub.cfg
+# cambiado, no; el GRUB sin firmar o con otra clave, el firmware no lo
+# arranca; sin Secure Boot, igual que siempre; INSTALAR desde la imagen
+# firmada, y lo instalado arranca con Secure Boot.
+P13=$T/prog
+. "$AQUI/firma/pruebas13.sh"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

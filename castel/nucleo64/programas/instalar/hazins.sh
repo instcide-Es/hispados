@@ -17,6 +17,9 @@
 #   VERSION       la versión del sistema (la del núcleo)
 # Lo usa imagen.sh, que lo deja con los programas de la unidad (así lo carga
 # GRUB como los demás: también desde el CD).
+# [etapa 13] Con FIRMA=CARPETA (la clave de firma/hazclave.sh), GRUBX64.EFI
+# es el GRUB firmado (firma/firma.sh grub: la clave GPG dentro, sin shim,
+# check_signatures=enforce y firmado con la db) para arrancar con Secure Boot.
 # Uso: hazins.sh CARPETA_DE_IMAGEN SALIDA   (en la carpeta, HISPA64.BIN)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -24,8 +27,13 @@ S=$1; O=$2
 [ -n "$S" ] && [ -n "$O" ] && [ -f "$S/HISPA64.BIN" ] && [ -f "$S/HISPA64.SIM" ] || { echo "uso: hazins.sh CARPETA SALIDA (con CARPETA/HISPA64.BIN y HISPA64.SIM)" >&2; exit 2; }
 W=$(mktemp -d "$S/.ins.XXXXXX")
 MODS_EFI="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search search_fs_uuid search_fs_file loadenv chain xzio"
-# shellcheck disable=SC2086
-grub-mkimage -O x86_64-efi -o "$W/GRUBX64.EFI" -p /EFI/HISPA64 $MODS_EFI
+if [ -n "${FIRMA:-}" ]; then
+  # shellcheck disable=SC2086
+  "$(dirname "$(dirname "$AQUI")")/firma/firma.sh" "$FIRMA" grub "$W/GRUBX64.EFI" /EFI/HISPA64 $MODS_EFI
+else
+  # shellcheck disable=SC2086
+  grub-mkimage -O x86_64-efi -o "$W/GRUBX64.EFI" -p /EFI/HISPA64 $MODS_EFI
+fi
 cat > "$W/early.cfg" <<'CFG'
 search --no-floppy --file --set=root --hint ${root}, /HISPA64.ID
 set prefix=($root)/boot/grub

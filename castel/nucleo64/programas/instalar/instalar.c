@@ -24,6 +24,15 @@
  *  - El primer usuario: su nombre en la casa (/casa/.config/usuario.txt), o
  *    la casa de siempre.
  *
+ *  - [etapa 13] Si la imagen va firmada (Secure Boot sin shim: en la unidad,
+ *    FIRMAS.TAR; docs/64/HISPA-64.md, sección 32), con cada archivo que lee
+ *    GRUB su .sig (las de FIRMAS.TAR: el núcleo, HISPA64.SIM, los programas),
+ *    el GRUB firmado de HISPA64.INS y los grub.cfg fijos y firmados:
+ *    \EFI\HISPA64\grub.cfg (efi.cfg; el número de serie de la partición del
+ *    sistema, en \EFI\HISPA64\grubenv), /boot/grub/firmado.cfg (el id y si
+ *    hay Windows, en /boot/grub/id.env) y /boot/A/modulos-firmado.cfg. El
+ *    grub.cfg de siempre también (el de la BIOS).
+ *
  *   INSTALAR                       (pregunta todo)
  *   INSTALAR --ventana             (lo mismo, en una ventana del escritorio)
  *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N]
@@ -54,6 +63,8 @@ static int n_discos;
 static h_tabla tabla;
 static uint8_t *ins;
 static size_t ins_n;
+static uint8_t *fir;	/* [etapa 13] FIRMAS.TAR, si la imagen va firmada */
+static size_t fir_n;
 static char version[32] = "?";
 static struct {
 	char nombre[128];
@@ -92,6 +103,9 @@ static int lee_unidad(void)
 
 		snprintf(r, sizeof r, "/%s", e->d_name);
 		if (e->d_name[0] == '.' || stat(r, &st) || !S_ISREG(st.st_mode))
+			continue;
+		/* (las firmas no se copian como programa: van con cada archivo) */
+		if (!strcmp(e->d_name, "FIRMAS.TAR"))
 			continue;
 		snprintf(arch[n_arch].nombre, sizeof arch[0].nombre, "%s", e->d_name);
 		arch[n_arch].tam = (uint64_t)st.st_size;
@@ -171,6 +185,34 @@ static h_parte *anade(uint64_t ini, uint64_t n, const uint8_t *tipo, int tipo_mb
 	p->es_efi = tipo == TIPO_EFI;
 	tabla.n++;
 	return p;
+}
+
+/* [etapa 13] lo de FIRMAS.TAR: NOMBRE en RUTA (si la imagen va firmada) */
+static int de_firmas(const char *nombre, const char *ruta)
+{
+	uint64_t n;
+	const uint8_t *d;
+
+	if (!fir)
+		return 0;
+	d = tar_busca(fir, fir_n, nombre, &n);
+	if (!d) {
+		ui_dice("MAL: a FIRMAS.TAR le falta %s", nombre);
+		return -1;
+	}
+	return escribe_todo(ruta, d, n);
+}
+
+/* [etapa 13] RUTA.sig, la firma de NOMBRE (sig/NOMBRE.sig de FIRMAS.TAR) */
+static int pon_firma(const char *nombre, const char *ruta)
+{
+	char a[200], b[720];
+
+	if (!fir)
+		return 0;
+	snprintf(a, sizeof a, "sig/%s.sig", nombre);
+	snprintf(b, sizeof b, "%s.sig", ruta);
+	return de_firmas(a, b);
 }
 
 /* el grub.cfg de la partición del sistema */
@@ -432,7 +474,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	if (escribe_texto(r, t))
 		return mal("no se puede escribir en %s", S);
 	snprintf(r, sizeof r, "%s/boot/A/HISPA64.BIN", S);
-	if (escribe_todo(r, nucleo, nucleo_n))
+	if (escribe_todo(r, nucleo, nucleo_n) || pon_firma("HISPA64.BIN", r))
 		return mal("no se puede escribir %s", r);
 	hecho += nucleo_n;
 	{
@@ -440,7 +482,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		const uint8_t *sim = tar_busca(ins, ins_n, "HISPA64.SIM", &sim_n);
 
 		snprintf(r, sizeof r, "%s/boot/A/HISPA64.SIM", S);
-		if (sim && escribe_todo(r, sim, sim_n))
+		if (sim && (escribe_todo(r, sim, sim_n) || pon_firma("HISPA64.SIM", r)))
 			return mal("no se puede escribir %s", r);
 	}
 	snprintf(r, sizeof r, "%s/boot/A/VERSION", S);
@@ -461,7 +503,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 			snprintf(mods + l, sizeof mods - l, "module2 /boot/A/prog/%s %s\n", arch[k].nombre, arch[k].nombre);
 		}
 		ui_progreso(12 + (int)(hecho * 80 / total), "copiando %s", arch[k].nombre);
-		if (copia_archivo(r, r2, &hecho))
+		if (copia_archivo(r, r2, &hecho) || pon_firma(arch[k].nombre, r2))
 			return mal("no se puede copiar %s", arch[k].nombre);
 	}
 	snprintf(r, sizeof r, "%s/boot/A/modulos.cfg", S);
@@ -478,6 +520,24 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		if (grubenv_pon(r, c, v, 1))
 			return mal("no se puede escribir %s", r);
 	}
+	if (fir) {
+		/* [etapa 13] lo que lee el GRUB firmado: fijo y firmado; lo de este
+		 * equipo (el id, si hay Windows), en id.env, que se lee sin firmar */
+		const char *c[] = { "id", "windows" }, *v[] = { id, windows_efi ? "1" : "0" };
+
+		snprintf(r, sizeof r, "%s/boot/grub/firmado.cfg", S);
+		snprintf(r2, sizeof r2, "%s/boot/grub/firmado.cfg.sig", S);
+		if (de_firmas("firmado.cfg", r) || de_firmas("firmado.cfg.sig", r2))
+			return mal("no se puede escribir %s", r);
+		snprintf(r, sizeof r, "%s/boot/A/modulos-firmado.cfg", S);
+		snprintf(r2, sizeof r2, "%s/boot/A/modulos-firmado.cfg.sig", S);
+		if (de_firmas("modulos-firmado.cfg", r) || de_firmas("modulos-firmado.cfg.sig", r2))
+			return mal("no se puede escribir %s", r);
+		snprintf(r, sizeof r, "%s/boot/grub/id.env", S);
+		if (grubenv_pon(r, c, v, 2))
+			return mal("no se puede escribir %s", r);
+		ui_dice("con Secure Boot: las firmas de los %d archivos, firmado.cfg y modulos-firmado.cfg (FIRMAS.TAR)", n_arch + 1);
+	}
 	snprintf(r, sizeof r, "%s/LEEME.TXT", S);
 	escribe_texto(r, "Esta es la partición del sistema de Hispa-64: las dos copias del sistema\r\n"
 		     "(boot\\A y boot\\B: una actualización se escribe en la otra y se prueba;\r\n"
@@ -492,11 +552,24 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		if (escribe_todo(r, efi, efi_n))
 			return mal("no se puede escribir %s", r);
 		snprintf(r, sizeof r, "%s/EFI/HISPA64/grub.cfg", E);
-		snprintf(t, sizeof t, "# Hispa-64 (INSTALAR): la partición del sistema, por su número de serie\n"
-			 "search --no-floppy --fs-uuid --set=root %04X-%04X\nset prefix=($root)/boot/grub\nconfigfile ($root)/boot/grub/grub.cfg\n",
-			 serie_s >> 16, serie_s & 0xFFFF);
-		if (escribe_texto(r, t))
-			return mal("no se puede escribir %s", r);
+		if (fir) {
+			/* [etapa 13] el fijo y firmado; el número de serie, en el grubenv de al lado */
+			const char *c[] = { "serie" }, *v[] = { t };
+
+			snprintf(r2, sizeof r2, "%s/EFI/HISPA64/grub.cfg.sig", E);
+			if (de_firmas("efi.cfg", r) || de_firmas("efi.cfg.sig", r2))
+				return mal("no se puede escribir %s", r);
+			snprintf(t, sizeof t, "%04X-%04X", serie_s >> 16, serie_s & 0xFFFF);
+			snprintf(r, sizeof r, "%s/EFI/HISPA64/grubenv", E);
+			if (grubenv_pon(r, c, v, 1))
+				return mal("no se puede escribir %s", r);
+		} else {
+			snprintf(t, sizeof t, "# Hispa-64 (INSTALAR): la partición del sistema, por su número de serie\n"
+				 "search --no-floppy --fs-uuid --set=root %04X-%04X\nset prefix=($root)/boot/grub\nconfigfile ($root)/boot/grub/grub.cfg\n",
+				 serie_s >> 16, serie_s & 0xFFFF);
+			if (escribe_texto(r, t))
+				return mal("no se puede escribir %s", r);
+		}
 		if (propia_esp) {
 			/* (en un disco solo de Hispa-64, también el de siempre: arranca sin la entrada del firmware) */
 			snprintf(r, sizeof r, "%s/EFI/BOOT", E);
@@ -505,7 +578,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 			if (escribe_todo(r, efi, efi_n))
 				return mal("no se puede escribir %s", r);
 		}
-		ui_dice("GRUB, en %s/EFI/HISPA64%s", E, propia_esp ? " y en \\EFI\\BOOT\\BOOTX64.EFI" : " (al lado de lo que había; \\EFI\\BOOT, sin tocar)");
+		ui_dice("GRUB%s, en %s/EFI/HISPA64%s", fir ? " (firmado: Secure Boot)" : "", E, propia_esp ? " y en \\EFI\\BOOT\\BOOTX64.EFI" : " (al lado de lo que había; \\EFI\\BOOT, sin tocar)");
 	}
 	hecho += efi_n;
 	/* ---- la casa ---- */
@@ -555,6 +628,9 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 			ui_aviso("El firmware no ha dejado poner la entrada (%s): para arrancar Hispa-64, elíjalo en el menú de arranque del equipo (F12, F8 o Esc al encender) o póngalo primero en su configuración.",
 				 msj[0] ? msj : "sin sus servicios");
 	}
+	if (fir && pe)
+		ui_texto("GRUB va firmado: con Secure Boot encendido, arranca si la clave de esta imagen está inscrita en el firmware (en su «db»: castel/nucleo64/firma/LEEME.TXT)%s.",
+			 windows_efi ? "; Windows, desde el menú de arranque del firmware" : "");
 	if (core_lba)
 		ui_texto("Por la BIOS (o el modo «Legacy»/CSM), GRUB está en el principio del disco%s.", windows_bios ? "; su menú tiene «Windows»" : "");
 	ui_texto("Apague el equipo (Inicio › Apagar, o «salir» en el intérprete), quite la memoria USB o el CD y vuelva a encenderlo.");
@@ -653,6 +729,7 @@ int ofi_principal(const char *args)
 			version[strcspn(version, "\r\n")] = 0;
 		}
 	}
+	fir = lee_todo("/FIRMAS.TAR", &fir_n);
 	if (lee_unidad() <= 0)
 		return mal("%s", "no se puede leer la unidad en memoria");
 	estado_de("uefi", uefi, sizeof uefi);
