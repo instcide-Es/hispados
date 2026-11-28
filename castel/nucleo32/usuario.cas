@@ -2490,13 +2490,22 @@ módulo Usuario
             devolver DENEGADO
         fin
         ya := segundos_ahora()
-        si actual.sello = SELLO_HORA y no actual.admin y b + 7200 < ya entonces
+        ; (AUDITORÍA P7) el suelo, acumulado: la hora más alta que ha marcado
+        ; el reloj desde que se puso bien. Antes se medía desde la de ahora,
+        ; y «HORARED /ATRASA 2» en bucle llevaba el reloj días o meses atrás
+        ; (y TLS daba por buenos certificados caducados, para todos)
+        si ya > hora_alta entonces hora_alta := ya fin
+        si actual.sello = SELLO_HORA y no actual.admin y b + 7200 < hora_alta entonces
             imprimir2("permisos: HORARED.BIN no puede atrasar el reloj %u segundos sin el modo administrador (la tarea %u)\n", ya - b, actual.id)
             devolver DENEGADO
         fin
         pon_segundos(b)
+        ; quien no es HORARED (el administrador, el asistente, INSTALAR, un
+        ; servicio) pone la hora buena: el suelo vuelve a ser esa
+        si actual.sello <> SELLO_HORA o actual.admin entonces hora_alta := b fin
         devolver 0
     fin
+    variable hora_alta: nat32                   ; (AUDITORÍA P7) ver atender_hora
 
     función atender_tapiz(a: nat32, b: nat32): nat32
         variable s: puntero a Imagen_tapiz
