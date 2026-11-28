@@ -379,10 +379,10 @@ VERSION_BT = VERSION_0812
 # en RED.BIN). Suben base, wifi y red
 VERSION_0813 = '0.8.13'
 SISTEMA = [
-    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.13.1: el núcleo con unica.cas (una
+    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
     # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
-    ('base', '0.8.13.1', 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    ('base', '0.8.14', 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
