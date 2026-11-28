@@ -149,7 +149,8 @@ Hispa-486, con el disco por PIO, la canción que sonaba se cortaba.
   `REPRODUC R:` lo abre por `DeviceIoControl` y suenan las tres pistas en
   orden;
 - **E**: el MCI «cdaudio» de WINMM (`tests/progs/mcicd.c`): tres pistas, lo
-  que mide la 2, y que «play from 2 to 3» toca la 2;
+  que mide la 2, y que «play from 2 to 3» toca solo la 2 y acaba al principio
+  de la 3 (como en Windows: en TMSF, «to 3» es el principio de la pista 3);
 - **F**: la misma lista en el 486 de QEMU (sin KVM): o suena entera, o el
   Reproductor dice que el equipo no llega (hoy suena entera);
 - **D**: `/MIDE` con un MP3 de 30 s en un 486 de QEMU con `-icount` (el

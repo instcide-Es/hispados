@@ -185,7 +185,11 @@ mcopy -o -i $C ::MCICD.TXT $T/mcicd.txt 2> /dev/null
 echo "-- E: el CD de sonido de WINMM (MCI «cdaudio») --"
 grep -q 'number of tracks -> 0 \[3\]' $T/mcicd.txt && ok "MCI: tres pistas" || ko "MCI: $(tr -d '\r' < $T/mcicd.txt | head -4 | paste -sd'|')"
 grep -q 'length track 2 -> 0 \[00:03:00\]' $T/mcicd.txt && ok "MCI: la pista 2 mide 00:03:00 (TMSF: minutos, segundos, cuadros)" || ko "MCI: lo que mide la pista 2: $(grep length $T/mcicd.txt | tr -d '\r')"
-grep -q 'play cdaudio from 2 to 2 wait -> 0' $T/mcicd.txt && grep -q FIN $T/mcicd.txt && ok "MCI: «play from 2 to 2 wait» acaba bien" || ko "MCI: play"
+grep -q 'play cdaudio from 2 to 3 wait -> 0' $T/mcicd.txt && grep -q FIN $T/mcicd.txt && ok "MCI: «play from 2 to 3 wait» acaba bien" || ko "MCI: play: $(grep play $T/mcicd.txt | tr -d '\r')"
+# como en Windows: en TMSF, «to 3» es el principio de la pista 3 (toca solo la 2)
+grep -q 'position -> 0 \[03:00:00:00\]' $T/mcicd.txt && grep -q 'tarda [2-4] s' $T/mcicd.txt \
+  && ok "MCI: «from 2 to 3» acaba al principio de la pista 3 ($(grep -o 'tarda [0-9]* s' $T/mcicd.txt), como la pista 2)" \
+  || ko "MCI: «from 2 to 3» no acaba al principio de la 3: $(grep 'position\|tarda' $T/mcicd.txt | tr -d '\r' | paste -sd'|')"
 python3 -I tests/tools/tonos.py $T/e.wav 550 && ! python3 -I tests/tools/tonos.py $T/e.wav 330 > /dev/null && ! python3 -I tests/tools/tonos.py $T/e.wav 880 > /dev/null \
   && ok "suena la pista 2 (550 Hz), y la 1 y la 3 no" || ko "MCI: lo que suena no es la pista 2"
 # ---- D: lo que cuesta el MP3 ----

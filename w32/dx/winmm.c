@@ -1307,9 +1307,11 @@ static u32 cd_a_lba(u32 v, int fin) {
   if (cd.formato == F_TMSF) {
     u32 t = v & 0xFF, k = t - cd.primera;
     if (t < (u32)cd.primera || k >= (u32)cd.n) return 0xFFFFFFFF;
-    { u32 m = (v >> 8) & 0xFF, s = (v >> 16) & 0xFF, f = v >> 24, l = cd.lba[k] + m * 4500 + s * 75 + f;
-      if (fin && !(v & 0xFFFFFF00)) l = cd.lba[k + 1];   /* «to pista»: hasta que acaba */
-      return l; }
+    /* como en Windows: «to 3» es el PRINCIPIO de la pista 3 («from 2 to 3»
+     * toca solo la 2; la última, sin «to»). (fin: sin uso, como antes) */
+    (void)fin;
+    { u32 m = (v >> 8) & 0xFF, s = (v >> 16) & 0xFF, f = v >> 24;
+      return cd.lba[k] + m * 4500 + s * 75 + f; }
   }
   if (cd.formato == F_MSF) return de_msf(v);
   return (u32)hx_div64((u64)v * 75, 1000);
