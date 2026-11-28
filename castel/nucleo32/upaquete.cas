@@ -873,11 +873,22 @@ módulo UPaquetes
                 si u.letra <> 0 y ((vuelta = 0 y u.medio = MEDIO_USB) o (vuelta = 1 y u.medio <> MEDIO_USB)) entonces
                     r[0] := u.letra
                     r[1] := 0
-                    concatenar(r, ":\\PAQUETES\\CATALOGO.TXT")
+                    concatenar(r, ":\\PAQUETES\\CATALOGO.FIR")
+                    ; (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una
+                    ; carpeta con su firma (CATALOGO.FIR; si es mala, no se usa
+                    ; nada de ella: firma_del_catálogo). Antes valía cualquier
+                    ; memoria con un CATALOGO.TXT: una memoria ajena olvidada
+                    ; mandaba sobre Internet, y «Actualizar todo» instalaba lo
+                    ; suyo (un NUCLEO.BIN de otro). Una carpeta sin firmar, solo
+                    ; pidiéndola (/DESDE= u ORIGEN.TXT)
                     si existe(r) entonces
                         r[12] := 0
-                        pon_origen(r)
-                        devolver
+                        concatenar(r, "CATALOGO.TXT")
+                        si existe(r) entonces
+                            r[12] := 0
+                            pon_origen(r)
+                            devolver
+                        fin
                     fin
                 fin
                 i := i + 1

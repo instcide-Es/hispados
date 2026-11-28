@@ -2865,6 +2865,16 @@ lista_de() { mdir -/ -b -i $1 :: 2> /dev/null | sort; }
 sin_restos() { ! lista_de $1 | grep -q 'HPQ[0-9]*\.\(NUE\|VIE\)\|DIARIO\.TXT\|HECHO\.TXT'; }
 igual_en() { rm -f $Q/x.bin; mcopy -n -i $1 "::$2" $Q/x.bin > /dev/null 2>&1 && cmp -s $Q/x.bin $3; }
 
+# (AUDITORÍA P1) una memoria con \PAQUETES\CATALOGO.TXT pero SIN su firma
+# (CATALOGO.FIR): sola ya no se usa (antes mandaba sobre Internet y
+# «Actualizar todo» instalaba lo suyo); pedida con /DESDE=, sí
+cp $Q/usb.img $Q/usbsin.img; mdel -i $Q/usbsin.img ::PAQUETES/CATALOGO.FIR 2> /dev/null
+cp $Q/sis.img $Q/s0.img
+USB_IMG=$Q/usbsin.img paq $Q/s0.img sinfirma "paquetes catalogo" 'paquetes catalogo /desde=x:\paquetes'
+mira "(auditoría P1) una memoria USB sin CATALOGO.FIR no se usa sola (va a Internet); pedida con /DESDE=, sí" \
+  "^Trayendo http://.*/CATALOGO.TXT\.\.\.$" "^Paquetes que hay en X:.paquetes.:$" "^  saludo    2\.0  *Un programa que saluda (la 2)$"
+[ "$(grep -ci '^Paquetes que hay en X:.paquetes.:$' $S)" = 1 ] && ok "(auditoría P1) sola, la memoria sin firmar no sale: solo la de /DESDE=" || ko "(auditoría P1) la memoria sin firmar se usa sola: $(grep -ci '^Paquetes que hay en X:' $S) veces"
+
 # 1. lo instalado, el catálogo de la memoria USB (lo encuentra solo: X:\PAQUETES)
 # e instalar un archivo de paquete de la memoria, con lo que necesita (del catálogo)
 cp $Q/sis.img $Q/s1.img
