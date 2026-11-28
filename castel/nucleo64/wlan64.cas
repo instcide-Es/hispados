@@ -1,0 +1,578 @@
+; =============================================================================
+;  wlan64.cas - Hispa-64, etapa 13 (docs/64/HISPA-64.md, sección 30): el
+;  Wi-Fi, lo del núcleo.
+;
+;  El Wi-Fi no está en el núcleo: lo lleva un programa, WIFID (el servicio
+;  Wi-Fi, programas/wifi: el mismo de Hispa-Pentium, la gestión 802.11, WPA2
+;  y los controladores de las Intel, las Atheros y las Broadcom, compilado
+;  para 64 bits). Aquí está lo que el servicio necesita del núcleo, por la
+;  **llamada 610** (hispa_wifi):
+;   - apuntarse como el servicio (uno, del administrador);
+;   - leer la configuración PCI de cualquier aparato y escribir la del que
+;     ha tomado; tomarlo (memoria y «bus master», que se le quitan si el
+;     servicio se acaba: la tarjeta no sigue haciendo DMA en memoria que ya
+;     es de otro);
+;   - ver sus registros (solo los de sus BAR: sin caché) y un bloque de
+;     memoria física seguida por debajo de 4 GB para el DMA (4 MB: el
+;     montón del controlador; el mismo bloque si el servicio vuelve a
+;     arrancar);
+;   - **wlan0**, una interfaz más de la pila de red (Redcom64.T_WLAN): lo que
+;     manda la pila va a una cola que recoge el servicio (y lo cifra y lo
+;     manda por la radio), y lo que entrega el servicio llega a la pila como
+;     de una tarjeta de cable (DHCP, DNS, IPv6, todo igual); el enlace es
+;     «asociado y con las claves puestas»;
+;   - los pedidos de los programas (la orden WIFI, la ventana del Wi-Fi):
+;     uno a la vez, el programa espera la respuesta del servicio (como mucho
+;     15 s).
+;  Sin tarjeta Wi-Fi conocida en el PCI no se arranca nada (salvo con
+;  «wifi=simula», «wifi=chip» o «wifi=edu», las pruebas: la radio de
+;  mentira, la tarjeta de mentira o el aparato «edu» de QEMU).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Wlan64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Redcom64
+
+    constante NADA = 0xFFFFFFFF
+    constante EPERM = -1
+    constante ENOENT = -2
+    constante EINTR = -4
+    constante EIO = -5
+    constante EAGAIN = -11
+    constante ENOMEM = -12
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ETIMEDOUT = -110
+    constante N_COLA = 64                       ; las tramas que caben en cada cola
+    constante DMA_PÁGS = 1024                   ; 4 MB para el DMA del controlador
+    constante PED_MÁX = 8192                    ; lo más de un pedido o de su respuesta
+
+    ; ---- el servicio ----
+    público variable serv_pid: nat64            ; el que se ha apuntado (0: ninguno)
+    variable tomado: nat32                      ; el aparato PCI (índice de Pci64), o NADA
+    variable dma_fís: nat64                     ; el bloque del DMA (físico; 0 aún no)
+    variable wl_ifz: nat32                      ; su interfaz (wlan0), o NADA
+    variable wl_enlace_: nat32
+    variable wl_vel: nat32
+    público variable wl_señal: ent32            ; (dBm)
+    público variable wl_arrancado: bool         ; el núcleo ha lanzado WIFID en este arranque
+    variable serv_veces: nat64                  ; cuántas veces se ha apuntado un servicio
+    variable wl_suceso: Suceso                  ; el servicio espera en él
+    variable cola_c: nat64                      ; el cerrojo de las colas
+
+    ; ---- las colas: lo que sale (de la pila al servicio) y lo que llega ----
+    variable tx_b, rx_b: nat64                  ; N_COLA * TRAMA cada una
+    variable tx_l, rx_l: arreglo [N_COLA] de nat32
+    variable tx_ini, tx_n, rx_ini, rx_n: nat32
+    público variable wl_tx, wl_rx, wl_tirados: nat64
+
+    ; ---- los pedidos de los programas ----
+    variable ped_m: Mutex                       ; un programa a la vez
+    variable ped_hecho: Suceso
+    variable ped_estado: nat32                  ; 0 nada, 1 puesto, 2 leído por el servicio, 3 contestado
+    variable ped_in, ped_out: nat64             ; PED_MÁX cada uno
+    variable ped_in_n, ped_out_n: nat32
+    variable ped_r: ent64
+    público variable wl_pedidos: nat64
+
+    función x_(i: nat32): puntero a Ifz
+        devolver dirección(ifzs[i])
+    fin
+
+    función prepara_colas(): bool
+        si tx_b <> 0 entonces devolver cierto fin
+        tx_b := nat64(reserva(nat64(N_COLA) * TRAMA))
+        rx_b := nat64(reserva(nat64(N_COLA) * TRAMA))
+        ped_in := nat64(reserva(PED_MÁX))
+        ped_out := nat64(reserva(PED_MÁX))
+        devolver tx_b <> 0 y rx_b <> 0 y ped_in <> 0 y ped_out <> 0
+    fin
+
+    ; ¿es el proceso p el servicio apuntado (y sigue vivo)?
+    función es_servicio(p: puntero a Proceso): bool
+        devolver serv_pid <> 0 y p.id = serv_pid
+    fin
+
+    ; el servicio se ha acabado (o se ha apuntado otro): la tarjeta, sin DMA
+    ; ni memoria; wlan0, sin enlace; las colas, vacías; un pedido en marcha,
+    ; sin respuesta
+    función suelta_servicio(por: puntero a byte)
+        variable b: nat64
+        si tomado <> NADA entonces
+            pon_conf(tomado, 4, (conf(tomado, 4) yb 0xFFF9) ob 0x400)
+            tomado := NADA
+        fin
+        si wl_ifz <> NADA entonces
+            wl_enlace_ := 0
+        fin
+        b := toma(dirección(cola_c))
+        tx_n := 0
+        rx_n := 0
+        suelta(dirección(cola_c), b)
+        si serv_pid <> 0 entonces escribir("Wi-Fi: el servicio (", serv_pid, ") ", por, ": la tarjeta, sin DMA; wlan0, sin enlace\n") fin
+        serv_pid := 0
+        señala(dirección(ped_hecho))
+    fin
+
+    ; (desde la pila, cada medio segundo: mira_enlace) ¿sigue el servicio?
+    función mira_servicio()
+        si serv_pid <> 0 y no pid_vivo(serv_pid) entonces suelta_servicio("ha acabado") fin
+    fin
+
+    ; ---- lo que pide la pila (con el mutex de la red) ----
+    público función wl_envía(k: nat32, d: nat64, n: nat32): bool
+        variable b: nat64
+        variable j: nat32
+        si serv_pid = 0 o wl_enlace_ = 0 o n > TRAMA entonces devolver falso fin
+        b := toma(dirección(cola_c))
+        si tx_n >= N_COLA entonces
+            suelta(dirección(cola_c), b)
+            wl_tirados := wl_tirados + 1
+            devolver falso
+        fin
+        j := (tx_ini + tx_n) mod N_COLA
+        copia_k(tx_b + nat64(j) * TRAMA, d, nat64(n))
+        tx_l[j] := n
+        tx_n := tx_n + 1
+        suelta(dirección(cola_c), b)
+        señala(dirección(wl_suceso))
+        devolver cierto
+    fin
+
+    público función wl_recoge(k: nat32, d: nat64): nat32
+        variable b: nat64
+        variable l: nat32
+        b := toma(dirección(cola_c))
+        si rx_n = 0 entonces
+            suelta(dirección(cola_c), b)
+            devolver 0
+        fin
+        l := rx_l[rx_ini]
+        copia_k(d, rx_b + nat64(rx_ini) * TRAMA, nat64(l))
+        rx_ini := (rx_ini + 1) mod N_COLA
+        rx_n := rx_n - 1
+        suelta(dirección(cola_c), b)
+        devolver l
+    fin
+
+    público función wl_enlace(k: nat32, ref vel: nat32): bool
+        mira_servicio()
+        vel := wl_vel
+        devolver wl_enlace_ <> 0 y serv_pid <> 0
+    fin
+
+    ; ---- la llamada 610 ----
+    ; 1 apuntarse; 2 leer la configuración PCI (bus, dispositivo << 3 |
+    ; función, registro); 3 escribirla (la del tomado); 4 tomar el aparato
+    ; (bus, dispositivo << 3 | función); 5 ver registros (física, tamaño) ->
+    ; dirección; 6 el bloque del DMA (puntero a su física) -> dirección; 7
+    ; wlan0 (puntero a la MAC, puntero al nombre de la tarjeta); 8 el enlace
+    ; (0/1, Mbit/s, dBm); 9 entregar una trama (puntero, octetos); 10
+    ; recoger una (puntero, cabe) -> octetos o 0; 11 esperar (ns) -> bit 0:
+    ; hay tramas que mandar, bit 1: hay un pedido; 12 leer el pedido (puntero,
+    ; cabe) -> octetos; 13 contestarlo (puntero, octetos); 14 (los programas)
+    ; pedir (puntero, octetos, puntero de la respuesta, cabe) -> octetos de la
+    ; respuesta; 15 (los programas) el estado del núcleo (puntero a 8 nat64)
+    público función hispa_wifi(p: puntero a Proceso, op: nat64, a: nat64, b: nat64, c: nat64, d: nat64): ent64
+        si no prepara_colas() entonces devolver ENOMEM fin
+        si op = 1 entonces devolver apunta_(p) fin
+        si op = 14 entonces devolver pide_(p, a, b, c, d) fin
+        si op = 15 entonces devolver estado_(p, a) fin
+        mira_servicio()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(op yb 0xFFFF)
+            caso 2: devolver pci_lee_(nat32(a), nat32(b), nat32(c))
+            caso 3: devolver pci_pon_(nat32(a), nat32(b))
+            caso 4: devolver toma_(nat32(a), nat32(b), c)
+            caso 5: devolver mapea_(p, a, b)
+            caso 6: devolver dma_(p, a)
+            caso 7: devolver alta_(p, a, b)
+            caso 8: devolver enlace_(nat32(a), nat32(b), ent32(c))
+            caso 9: devolver entrega_(p, a, b)
+            caso 10: devolver recoge_(p, a, b)
+            caso 11: devolver espera_(p, a)
+            caso 12: devolver ped_lee_(p, a, b)
+            caso 13: devolver ped_contesta_(p, a, b, c)
+            si no: devolver EINVAL
+        fin
+    fin
+
+    función apunta_(p: puntero a Proceso): ent64
+        mira_servicio()
+        si serv_pid <> 0 y serv_pid <> p.id entonces devolver EBUSY fin
+        serv_pid := p.id
+        serv_veces := serv_veces + 1
+        rearma(dirección(ped_hecho))
+        devolver 0
+    fin
+
+    ; el índice de Pci64 de bus:dispositivo.función, o NADA
+    función busca_pci(bus: nat32, df: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < pci_n hacer
+            si bus_de(i) = bus y disp_de(i) = df >> 3 y fun_de(i) = df yb 7 entonces devolver i fin
+            i := i + 1
+        fin
+        devolver NADA
+    fin
+
+    función pci_lee_(bus: nat32, df: nat32, r: nat32): ent64
+        si r > 0xFFC entonces devolver EINVAL fin
+        ; (solo los buses que se ven: con ECAM, fuera de bus_ini..bus_fin no hay nada puesto)
+        si ecam <> 0 y (bus < bus_ini o bus > bus_fin) entonces devolver ent64(0xFFFFFFFF) fin
+        si bus > 255 o df > 255 entonces devolver ent64(0xFFFFFFFF) fin
+        devolver ent64(lee32(bus, df >> 3, df yb 7, r))
+    fin
+
+    función pci_pon_(r: nat32, v: nat32): ent64
+        si tomado = NADA o r > 0xFFC entonces devolver EINVAL fin
+        pon_conf(tomado, r yb 0xFFC, v)
+        devolver 0
+    fin
+
+    ; c: 1 = el aparato de pruebas de QEMU («edu», 1234:11E8): solo con «wifi=edu»
+    función toma_(bus: nat32, df: nat32, c: nat64): ent64
+        variable i, cl: nat32
+        i := busca_pci(bus, df)
+        si i = NADA entonces devolver ENODEV fin
+        cl := clase_de(i) >> 8
+        si no (cl = 0x0280 o cl = 0x0200 o (fab_de(i) = 0x1234 y apa_de(i) = 0x11E8 y c = 1)) entonces devolver EPERM fin
+        si tomado <> NADA y tomado <> i entonces pon_conf(tomado, 4, (conf(tomado, 4) yb 0xFFF9) ob 0x400) fin
+        tomado := i
+        pon_conf(i, 4, (conf(i, 4) yb 0xFFFF) ob 0x406)       ; memoria, bus master, sin INTx (se mira por sondeo)
+        escribir("Wi-Fi: el servicio toma el aparato PCI ")
+        escribe_bdf(i)
+        escribir(" (")
+        hex4(fab_de(i))
+        escribir(":")
+        hex4(apa_de(i))
+        escribir(")\n")
+        devolver 0
+    fin
+
+    ; pone l octetos desde la física f en el espacio de p (las marcas fl);
+    ; la dirección, o el error
+    función pon_en(p: puntero a Proceso, f: nat64, l: nat64, fl: nat64): ent64
+        variable a, v: nat64
+        variable e: puntero a Espacio
+        cierra_mem(p)
+        a := hueco(p, l, nat64(0x7F00) << 32, nat64(0x7F80) << 32)
+        si a = 0 entonces a := hueco(p, l, p.mmap_próx, TOPE - PILA_PROG) fin
+        si a = 0 entonces
+            abre_mem(p)
+            devolver ENOMEM
+        fin
+        si no pon_región_ext(p, a, a + l, 3, R_MMAP, 3) entonces           ; (3: R_DISP, de Disp64)
+            abre_mem(p)
+            devolver ENOMEM
+        fin
+        e := puntero(p.espacio)
+        v := 0
+        mientras v < l hacer
+            si no mapea_u(e, a + v, f + v, fl) entonces
+                quita_de(p, a, a + l)
+                abre_mem(p)
+                devolver ENOMEM
+            fin
+            v := v + 4096
+        fin
+        abre_mem(p)
+        devolver ent64(a)
+    fin
+
+    ; los registros [f, f + l): solo dentro de una BAR de memoria del tomado
+    función mapea_(p: puntero a Proceso, f: nat64, l: nat64): ent64
+        variable k: nat32
+        variable bf, bl, ini: nat64
+        si tomado = NADA entonces devolver EINVAL fin
+        ini := f yb (nob nat64(4095))
+        l := arriba(f + l) - ini
+        si l = 0 o l > 0x4000000 entonces devolver EINVAL fin
+        k := 0
+        mientras k < 6 hacer
+            bf := bar_mem(tomado, k)
+            bl := bar_largo(tomado, k)
+            si bf <> 0 y ini >= (bf yb (nob nat64(4095))) y ini + l <= arriba(bf + bl) entonces
+                devolver pon_en(p, ini, l, COMPARTIDA ob ESCRIBIR ob bit_nx() ob DISPOSITIVO ob PCD ob PWT)
+            fin
+            k := k + 1
+        fin
+        devolver EPERM
+    fin
+
+    ; el bloque del DMA: 4 MB seguidos, por debajo de 4 GB, alineados a 64 KB
+    función dma_(p: puntero a Proceso, vf: nat64): ent64
+        variable f: nat64
+        si dma_fís = 0 entonces
+            f := pide_seguidos(DMA_PÁGS, 16)
+            si f = 0 entonces devolver ENOMEM fin
+            si f + nat64(DMA_PÁGS) * 4096 > 0x100000000 entonces
+                suelta_seguidos(f, DMA_PÁGS)
+                devolver ENOMEM
+            fin
+            dma_fís := f
+        fin
+        ceros_k(virt(dma_fís), nat64(DMA_PÁGS) * 4096)
+        f := dma_fís
+        si no copia_a(p, vf, nat64(dirección(f)), 8) entonces devolver EFAULT fin
+        devolver pon_en(p, dma_fís, nat64(DMA_PÁGS) * 4096, COMPARTIDA ob ESCRIBIR ob bit_nx() ob PRESTADA)
+    fin
+
+    ; wlan0: con la MAC y el nombre de la tarjeta
+    función alta_(p: puntero a Proceso, vm: nat64, vn: nat64): ent64
+        variable mac: arreglo [8] de byte
+        variable nom: arreglo [56] de byte
+        variable x: puntero a Ifz
+        variable k: nat32
+        ceros_k(nat64(dirección(mac[0])), 8)
+        si no copia_de(p, nat64(dirección(mac[0])), vm, 6) entonces devolver EFAULT fin
+        si texto_de(p, dirección(nom[0]), vn, 56) < 0 entonces devolver EFAULT fin
+        nom[55] := 0
+        cierra_mutex(dirección(red_m))
+        si wl_ifz = NADA entonces
+            wl_ifz := alta_ifz(T_WLAN, 0, nat64(dirección(mac[0])), dirección(nom[0]))
+            si wl_ifz = NADA entonces
+                abre_mutex(dirección(red_m))
+                devolver ENOMEM
+            fin
+            x := x_(wl_ifz)
+            copia_k(nat64(dirección(x.nombre[0])), nat64("wlan0"), 6)
+            x.modo_int := 1                     ; (el servicio avisa al hilo «red» con cada trama)
+        sino
+            x := x_(wl_ifz)
+            k := 0
+            mientras k < 6 hacer
+                x.mac[k] := mac[k]
+                k := k + 1
+            fin
+            copia_k(nat64(dirección(x.tarjeta[0])), nat64(dirección(nom[0])), 56)
+        fin
+        abre_mutex(dirección(red_m))
+        escribir("Red: wlan0 (", dirección(nom[0]), "), MAC ")
+        escribe_mac(nat64(dirección(mac[0])))
+        escribir(", por el servicio Wi-Fi\n")
+        avisa_red()
+        devolver ent64(wl_ifz)
+    fin
+
+    función enlace_(e: nat32, v: nat32, s: ent32): ent64
+        si wl_ifz = NADA entonces devolver EINVAL fin
+        wl_vel := v
+        wl_señal := s
+        si e <> 0 entonces wl_enlace_ := 1 sino wl_enlace_ := 0 fin
+        avisa_red()
+        devolver 0
+    fin
+
+    función entrega_(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        variable b: nat64
+        variable j: nat32
+        variable t: arreglo [1536] de byte
+        si wl_ifz = NADA entonces devolver EINVAL fin
+        si n < 14 o n > TRAMA entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(t[0])), v, n) entonces devolver EFAULT fin
+        b := toma(dirección(cola_c))
+        si rx_n >= N_COLA entonces
+            suelta(dirección(cola_c), b)
+            wl_tirados := wl_tirados + 1
+            avisa_red()
+            devolver EAGAIN
+        fin
+        j := (rx_ini + rx_n) mod N_COLA
+        copia_k(rx_b + nat64(j) * TRAMA, nat64(dirección(t[0])), n)
+        rx_l[j] := nat32(n)
+        rx_n := rx_n + 1
+        suelta(dirección(cola_c), b)
+        wl_rx := wl_rx + 1
+        avisa_red()
+        devolver 0
+    fin
+
+    función recoge_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        variable b: nat64
+        variable l: nat32
+        variable t: arreglo [1536] de byte
+        b := toma(dirección(cola_c))
+        si tx_n = 0 entonces
+            suelta(dirección(cola_c), b)
+            devolver 0
+        fin
+        l := tx_l[tx_ini]
+        copia_k(nat64(dirección(t[0])), tx_b + nat64(tx_ini) * TRAMA, nat64(l))
+        tx_ini := (tx_ini + 1) mod N_COLA
+        tx_n := tx_n - 1
+        suelta(dirección(cola_c), b)
+        si nat64(l) > cabe entonces devolver EINVAL fin
+        si no copia_a(p, v, nat64(dirección(t[0])), nat64(l)) entonces devolver EFAULT fin
+        wl_tx := wl_tx + 1
+        devolver ent64(l)
+    fin
+
+    función hay_(): ent64
+        variable r: ent64
+        r := 0
+        si tx_n > 0 entonces r := r ob 1 fin
+        si ped_estado = 1 entonces r := r ob 2 fin
+        devolver r
+    fin
+
+    función espera_(p: puntero a Proceso, ns: nat64): ent64
+        variable r: ent64
+        si ns > 1000000000 entonces ns := 1000000000 fin
+        rearma(dirección(wl_suceso))
+        r := hay_()
+        si r <> 0 o ns = 0 entonces devolver r fin
+        espera_plazo(dirección(wl_suceso), ns)
+        si interrumpido(p) entonces devolver EINTR fin
+        devolver hay_()
+    fin
+
+    función ped_lee_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        si ped_estado <> 1 entonces devolver 0 fin
+        si nat64(ped_in_n) > cabe entonces devolver EINVAL fin
+        si no copia_a(p, v, ped_in, nat64(ped_in_n)) entonces devolver EFAULT fin
+        ped_estado := 2
+        devolver ent64(ped_in_n)
+    fin
+
+    función ped_contesta_(p: puntero a Proceso, v: nat64, n: nat64, r: nat64): ent64
+        si ped_estado <> 2 entonces devolver EINVAL fin
+        si n > PED_MÁX entonces n := PED_MÁX fin
+        si n > 0 y no copia_de(p, ped_out, v, n) entonces devolver EFAULT fin
+        ped_out_n := nat32(n)
+        ped_r := ent64(r)
+        ped_estado := 3
+        señala(dirección(ped_hecho))
+        devolver 0
+    fin
+
+    ; (los programas) un pedido al servicio: espera su respuesta (15 s)
+    función pide_(p: puntero a Proceso, v: nat64, n: nat64, vr: nat64, cabe: nat64): ent64
+        variable t0: nat64
+        variable r: ent64
+        si n = 0 o n > PED_MÁX entonces devolver EINVAL fin
+        cierra_mutex(dirección(ped_m))
+        mira_servicio()
+        si serv_pid = 0 entonces
+            abre_mutex(dirección(ped_m))
+            devolver ENODEV
+        fin
+        si no copia_de(p, ped_in, v, n) entonces
+            abre_mutex(dirección(ped_m))
+            devolver EFAULT
+        fin
+        ped_in_n := nat32(n)
+        rearma(dirección(ped_hecho))
+        ped_estado := 1
+        wl_pedidos := wl_pedidos + 1
+        señala(dirección(wl_suceso))
+        t0 := ahora_ns()
+        mientras ped_estado <> 3 y serv_pid <> 0 y ahora_ns() - t0 < 15000000000 hacer
+            espera_plazo(dirección(ped_hecho), 100000000)
+            rearma(dirección(ped_hecho))
+            si interrumpido(p) entonces
+                ped_estado := 0
+                abre_mutex(dirección(ped_m))
+                devolver EINTR
+            fin
+            si ped_estado <> 3 entonces mira_servicio() fin
+        fin
+        si ped_estado <> 3 entonces
+            ped_estado := 0
+            abre_mutex(dirección(ped_m))
+            si serv_pid = 0 entonces devolver ENODEV fin
+            devolver ETIMEDOUT
+        fin
+        ped_estado := 0
+        r := ped_r
+        si r >= 0 entonces
+            si nat64(ped_out_n) > cabe entonces ped_out_n := nat32(cabe) fin
+            si ped_out_n > 0 y no copia_a(p, vr, ped_out, nat64(ped_out_n)) entonces r := EFAULT sino r := ent64(ped_out_n) fin
+        fin
+        abre_mutex(dirección(ped_m))
+        devolver r
+    fin
+
+    ; [0] el servicio (su pid o 0), [1] wlan0 (su interfaz o -1), [2] el
+    ; enlace, [3] la señal, [4] las tramas mandadas, [5] las recibidas, [6]
+    ; las tiradas, [7] las veces que se ha apuntado un servicio
+    función estado_(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [8] de nat64
+        mira_servicio()
+        t[0] := serv_pid
+        si wl_ifz = NADA entonces t[1] := nob nat64(0) sino t[1] := nat64(wl_ifz) fin
+        t[2] := nat64(wl_enlace_)
+        t[3] := nat64(ent64(wl_señal))
+        t[4] := wl_tx
+        t[5] := wl_rx
+        t[6] := wl_tirados
+        t[7] := serv_veces
+        si no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; ---- al arrancar ----
+    ; ¿hay en el PCI una tarjeta Wi-Fi de las que sabe WIFID? (las mismas
+    ; listas que el servicio: programas/wifi/servicio64.c)
+    función conocida(f: nat32, a: nat32): bool
+        si f = 0x8086 entonces
+            devolver a = 0x095A o a = 0x095B o a = 0x3165 o a = 0x3166 o a = 0x24FD o a = 0xA0F0 o a = 0x51F0 o a = 0x51F1 o a = 0x7AF0 o a = 0x43F0 o a = 0x2723 o a = 0x2725
+        fin
+        si f = 0x168C entonces devolver a = 0x002B o a = 0x002A o a = 0x002E o a = 0x0029 o a = 0x002D o a = 0x0024 o a = 0x0023 o a = 0x0027 o a = 0x002C fin
+        si f = 0x14E4 entonces devolver a = 0x4353 o a = 0x4357 o a = 0x4727 o a = 0x0576 o a = 0xA8D8 fin
+        devolver falso
+    fin
+
+    ; (Hispa64, después de la red) lanza WIFID si hay una tarjeta Wi-Fi
+    ; conocida, o con «wifi=simula|chip|chip4313|edu» (las pruebas)
+    público función arranca_wifi(modo: puntero a byte)
+        variable i: nat32
+        variable hay: bool
+        variable orden: arreglo [64] de byte
+        variable pr: puntero a Proceso
+        variable r: nat64
+        wl_ifz := NADA
+        tomado := NADA
+        si no prepara_colas() entonces devolver fin
+        hay := falso
+        i := 0
+        mientras i < pci_n hacer
+            si conocida(fab_de(i), apa_de(i)) entonces hay := cierto fin
+            i := i + 1
+        fin
+        si no hay y modo[0] = 0 entonces devolver fin
+        si busca_archivo("WIFID") < 0 entonces
+            escribir("Wi-Fi: hay una tarjeta, pero no está el servicio WIFID en la unidad\n")
+            devolver
+        fin
+        copia_k(nat64(dirección(orden[0])), nat64("WIFID"), 6)
+        si modo[0] <> 0 entonces
+            orden[5] := ' '
+            orden[6] := '-'
+            orden[7] := '-'
+            i := 0
+            mientras modo[i] <> 0 y i < 40 hacer
+                orden[8 + i] := modo[i]
+                i := i + 1
+            fin
+            orden[8 + i] := 0
+        fin
+        pr := lanza(dirección(orden[0]))
+        si pr = nulo entonces
+            escribir("Wi-Fi: no se ha podido arrancar el servicio WIFID: ", motivo, "\n")
+            devolver
+        fin
+        wl_arrancado := cierto
+        escribir("Wi-Fi: el servicio («", dirección(orden[0]), "») en marcha\n")
+        ; (wifi=edu: la prueba del aparato de QEMU, y se acaba: se espera)
+        si modo[0] = 'e' y modo[1] = 'd' y modo[2] = 'u' y modo[3] = 0 entonces
+            r := espera_proceso(pr)
+            escribir("Wi-Fi: la prueba del «edu» acaba con el código ", r, "\n")
+            mira_servicio()
+        fin
+    fin
+
+fin Wlan64.

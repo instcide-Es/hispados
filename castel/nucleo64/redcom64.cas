@@ -28,6 +28,7 @@ módulo Redcom64
     público constante T_RTL = 2                 ; Realtek RTL8111/8168 y su familia
     público constante T_VIRTIO = 3              ; virtio-net (QEMU, VirtualBox «paravirtualizada»)
     público constante T_USB = 4                 ; por USB: CDC-ECM (RTL8153 y los demás)
+    público constante T_WLAN = 5                ; [etapa 13] el Wi-Fi: wlan0, la del servicio WIFID (Wlan64)
     público constante MTU = 1500
     público constante TRAMA = 1536              ; lo que cabe de una trama (con su cabecera de 14)
 

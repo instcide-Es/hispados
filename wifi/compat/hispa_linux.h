@@ -110,11 +110,17 @@ struct lock_class_key { int x; };
 #define THIS_MODULE ((struct module *)0)
 #define NULL ((void *)0)
 
+#ifdef __x86_64__
+/* (HISPA-64) en 64 bits: long es de 64 (los mapas de bits de aquí siguen
+ * siendo de 32 en 32: test_bit y los suyos) */
+#define BITS_PER_LONG 64
+#else
 #define BITS_PER_LONG 32
+#endif
 #define BITS_PER_BYTE 8
 #define BIT(n) (1UL << (n))
 #define BIT_ULL(n) (1ULL << (n))
-#define GENMASK(h, l) (((~0UL) << (l)) & (~0UL >> (31 - (h))))
+#define GENMASK(h, l) (((~0UL) << (l)) & (~0UL >> (BITS_PER_LONG - 1 - (h))))
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define sizeof_field(t, f) (sizeof(((t *)0)->f))
 #define offsetofend(t, f) (offsetof(t, f) + sizeof_field(t, f))

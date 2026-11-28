@@ -9,6 +9,8 @@ dónde sale.
 | `compat/` | Lo que los fuentes de Linux esperan de su núcleo, hecho para Hispa-486 | Hispa-DOS | GPL-2.0 o posterior |
 | `linux/brcmsmac/`, `linux/brcmutil/`, `linux/brcminc/` | El controlador de las Broadcom 802.11n *softMAC* | Broadcom y contribuidores de Linux | ISC (el texto, al principio de cada archivo) |
 | `linux/bcma/`, `linux/include/linux/bcma/`, `linux/include/linux/ssb/`, `linux/cordic.c`, `linux/include/linux/cordic.h` | El bus interno de los chips de Broadcom, las definiciones de la SPROM y el cálculo CORDIC | contribuidores de Linux | GPL-2.0 (la del núcleo de Linux: «solo versión 2»; el texto, en `/LICENSE`) |
+| `nucleo/sdio.c`, `nucleo/radio_rtl_pc.c` | (RTL8723BS) El SDIO sobre una controladora SDHCI y dónde está la de la Realtek en un equipo de verdad | Hispa-DOS | GPL-2.0 o posterior |
+| `nucleo/radio_rtl.c`, `linux/rtl8723bs/` | (RTL8723BS) El controlador de la Realtek RTL8723BS (SDIO) y sus tablas (MAC_REG, PHY_REG, AGC_TAB, RadioA): lo mínimo de `drivers/staging/rtl8723bs` de **Linux 6.6** (etiqueta `v6.6`), con sus registros, valores y orden; las tablas, tal cual de `hal/HalHWImg8723B_*.c` | Realtek (Copyright(c) 2007 - 2012 Realtek Corporation) y contribuidores de Linux | GPL-2.0 («solo versión 2»: el aviso, al principio de cada archivo) |
 | `firmware/` | El microcódigo de la tarjeta | Broadcom | `firmware/LICENCE.broadcom_bcm43xx`: se puede usar y repartir completo y sin modificar; no es software libre |
 
 ## Los fuentes de Linux
@@ -18,10 +20,12 @@ Son los de **Linux 5.10** (etiqueta `v5.10` de
 modificar**:
 
 - `drivers/net/wireless/broadcom/brcm80211/brcmsmac/` → `linux/brcmsmac/`,
-  menos `Makefile`, `debug.c`, `led.c`, las trazas (`brcms_trace_*`) y el PHY
-  LCN (`phy/phy_lcn.c`, `phy/phytbl_lcn.c`: es el de la BCM4313 y son 8.000
-  líneas más; lo que el resto llama de él está como funciones vacías en
-  `nucleo/radio_brcm.c`).
+  menos `Makefile`, `debug.c`, `led.c` y las trazas (`brcms_trace_*`). El PHY
+  LCN de la BCM4313 (`phy/phy_lcn.c` y `phy/phytbl_lcn.c`, Copyright (c) 2010
+  Broadcom Corporation, ISC: el aviso, al principio de cada uno) entró el
+  24/11/2026, también de la etiqueta `v5.10` y sin modificar; antes
+  estaba fuera y lo que el resto llama de él eran funciones vacías en
+  `nucleo/radio_brcm.c`.
 - `drivers/net/wireless/broadcom/brcm80211/brcmutil/` → `linux/brcmutil/` y
   `.../brcm80211/include/` → `linux/brcminc/`.
 - De `drivers/bcma/`: `scan.c`, `scan.h`, `core.c`, `sprom.c`,

@@ -77,7 +77,7 @@ módulo Hispa64
     importar Instala64
     importar Acpica64
     importar Registro64
-    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Ip64, Tcp64, Red64, PrRed64
+    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
 
     constante VERSIÓN = "0.12.0"
     constante MB1 = 0x2BADB002
@@ -1566,6 +1566,8 @@ módulo Hispa64
         devolver pon_sci()
     fin
 
+    variable wifi_modo: arreglo [210] de byte    ; [etapa 13] «wifi=...»
+
     función principal(): byte
         variable temprana: bool
         ensamblador
@@ -1699,6 +1701,11 @@ módulo Hispa64
         medidas := tiene("medidas")             ; [etapa 10 f]
         con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA
         si no tiene("sinpruebas") y no tiene("sinmusl") y tic_va entonces pruebas_musl() fin
+        ; [etapa 13] el Wi-Fi: el servicio WIFID, si hay una tarjeta conocida (o «wifi=simula|chip|chip4313|edu»)
+        si no tiene("sinred") y no tiene("sinwifi") y tic_va entonces
+            valor_de("wifi=", dirección(wifi_modo[0]))
+            arranca_wifi(dirección(wifi_modo[0]))
+        fin
         ; [etapa 9] la red
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin
         ; [etapa 11 a] suspender (S3): si el equipo sabe; «sins3», no

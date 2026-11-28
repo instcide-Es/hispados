@@ -6,6 +6,10 @@
  *
  * Con -DANFITRION se compila para la prueba del anfitrión (un programa de
  * Linux de 32 bits sin biblioteca: tests/wifi/chip_sim.c).
+ * (HISPA-64) Con -DHL_H64 (y -DHL_PENTIUM), para WIFID, el servicio Wi-Fi
+ * de Hispa-64 (castel/nucleo64/programas/wifi): un programa de 64 bits; la
+ * configuración PCI, por la llamada 610 del núcleo (servicio64.c), y el
+ * tiempo, con clock_gettime.
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  */
@@ -159,6 +163,9 @@ s64 __moddi3(s64 n, s64 d)
 	return n < 0 ? -(s64)r : (s64)r;
 }
 int __popcountsi2(u32 x) { int n = 0; for (; x; x &= x - 1) n++; return n; }
+#ifdef __x86_64__
+int __popcountdi2(unsigned long x) { int n = 0; for (; x; x &= x - 1) n++; return n; }	/* (HISPA-64) */
+#endif
 int __ctzsi2(u32 x) { int n = 0; if (!x) return 32; while (!(x & 1)) { x >>= 1; n++; } return n; }
 int __clzsi2(u32 x) { int n = 0; if (!x) return 32; while (!(x & 0x80000000u)) { x <<= 1; n++; } return n; }
 int __ffssi2(u32 x) { return x ? __ctzsi2(x) + 1 : 0; }
@@ -242,8 +249,8 @@ static u32 monton_tam, monton_usado, monton_pico;
 
 void hl_monton(void *ini, u32 tam)
 {
-	monton = (struct trozo *)(((u32)ini + 15) & ~15u);
-	tam = (tam - ((u32)monton - (u32)ini)) & ~15u;
+	monton = (struct trozo *)(((uintptr_t)ini + 15) & ~(uintptr_t)15);
+	tam = (tam - (u32)((uintptr_t)monton - (uintptr_t)ini)) & ~15u;
 	monton->tam = tam - sizeof(struct trozo);
 	monton->libre = T_LIBRE;
 	monton->sig = monton->ant = NULL;
@@ -359,8 +366,7 @@ void *dma_alloc_coherent(struct device *d, size_t n, dma_addr_t *pa, gfp_t g)
 
 	if (!bruto)
 		return NULL;
-	p = (u8 *)((hl_fis(bruto) + 8 + DMA_ALIN - 1) & ~(DMA_ALIN - 1));
-	p = hl_virt((u32)p);
+	p = hl_virt((hl_fis(bruto) + 8 + DMA_ALIN - 1) & ~(DMA_ALIN - 1));
 	((void **)p)[-1] = bruto;
 	memset(p, 0, n);
 	*pa = hl_fis(p);
@@ -473,6 +479,23 @@ void hl_linea(void)
 
 static void reg_texto(const char *s)
 {
+#ifdef HL_H64
+	/* (HISPA-64) en UTF-8, tal cual; las líneas acaban en «\n» */
+	while (*s) {
+		if (principio) {
+			char h[16];
+			int i;
+			snprintf(h, sizeof(h), "%7lu ", hl_jiffies());
+			for (i = 0; h[i]; i++)
+				hl_reg_c(h[i]);
+			principio = 0;
+		}
+		if (*s == '\n')
+			principio = 1;
+		hl_reg_c(*s++);
+	}
+	return;
+#endif
 	while (*s) {
 		u32 u = (u8)*s++;
 		if (u >= 0xc0 && u < 0xe0 && (*s & 0xc0) == 0x80)
@@ -582,7 +605,7 @@ int vsnprintf(char *buf, size_t tam, const char *f, va_list ap)
 					if (i < 5 && b < fin) *b++ = ':';
 				}
 			} else {
-				pon_num(&b, fin, (u32)p, 16, 8, 1, 0, 0, 0);
+				pon_num(&b, fin, (uintptr_t)p, 16, sizeof(void *) * 2, 1, 0, 0, 0);
 			}
 			break;
 		}
@@ -699,7 +722,46 @@ void hl_aviso(const char *archivo, int linea, const char *que)
 /* ---------------------------------------------------------------- tiempo */
 static u64 tsc0;
 static u32 tsc_por_ms = 1000000;
-#if defined(HL_PENTIUM) && !defined(ANFITRION)
+#if defined(HL_H64) && !defined(ANFITRION)
+/* (HISPA-64) el TSC se mide con el reloj del núcleo (clock_gettime de
+ * servicio64.c: hl_h64_ns), 50 ms */
+unsigned long long hl_h64_ns(void);
+
+unsigned long hl_jiffies(void)
+{
+	return (unsigned long)hl_div64(tsc() - tsc0, tsc_por_ms, NULL);
+}
+
+void hl_udelay(unsigned long us)
+{
+	u64 fin = tsc() + hl_div64((u64)us * tsc_por_ms, 1000, NULL) + 1;
+	while (tsc() < fin)
+		__asm__ __volatile__("pause");
+}
+
+int hl_tiempo_inicia(void)
+{
+	u32 a, b, c, d;
+	u64 t0, t1, n0, n1;
+
+	__asm__ __volatile__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1));
+	if (!(d & 0x10))
+		return -1;
+	n0 = hl_h64_ns();
+	t0 = tsc();
+	do
+		n1 = hl_h64_ns();
+	while (n1 - n0 < 50000000ull);
+	t1 = tsc();
+	a = (u32)((t1 - t0) * 1000000ull / (n1 - n0));
+	hl_log(3, "Tiempo: %u ciclos en %u us\n", (u32)(t1 - t0), (u32)((n1 - n0) / 1000));
+	if (a < 1000)
+		return -2;
+	tsc_por_ms = a;
+	tsc0 = tsc();
+	return 0;
+}
+#elif defined(HL_PENTIUM) && !defined(ANFITRION)
 /* (PENTIUM) en el anillo 3: el TSC se mide con los tics del núcleo (el reloj
  * reparte el procesador: una espera con el 8254 se alargaría si nos quitan
  * el procesador en medio; los tics no) */
@@ -940,7 +1002,10 @@ u32 hl_skb_vivos(void) { return skb_vivos; }
  * programa entre que puso la dirección y leyó o escribió el dato (puerto
  * CFCh). Se guarda al entrar en cada llamada y se repone al salir; si no, el
  * dato del otro iría a parar a un registro de la tarjeta Wi-Fi (o al revés). */
-#ifndef ANFITRION
+#if defined(HL_H64)
+u32 hl_pci_dir(void) { return 0; }	/* (HISPA-64) sin los puertos: la llamada 610 */
+void hl_pci_dir_pon(u32 v) { }
+#elif !defined(ANFITRION)
 u32 hl_pci_dir(void) { return inl(0xcf8); }
 void hl_pci_dir_pon(u32 v) { outl(v, 0xcf8); }
 #else
@@ -952,7 +1017,14 @@ static u32 pci_dir(struct pci_dev *d, int w)
 {
 	return 0x80000000u | (d->bus0.number << 16) | (d->devfn << 8) | (w & 0xfc);
 }
-#ifdef HL_PENTIUM
+#if defined(HL_H64)
+/* (HISPA-64) la configuración, por la llamada 610 (servicio64.c) */
+u32 hl_h64_pci_lee(int bus, int devfn, int w);
+void hl_h64_pci_pon(int bus, int devfn, int w, u32 v);
+u32 hl_pci_lee(int bus, int devfn, int w) { return hl_h64_pci_lee(bus, devfn, w & 0xffc); }
+int pci_read_config_dword(struct pci_dev *d, int w, u32 *v) { *v = hl_h64_pci_lee(d->bus0.number, d->devfn, w & 0xffc); return 0; }
+int pci_write_config_dword(struct pci_dev *d, int w, u32 v) { hl_h64_pci_pon(d->bus0.number, d->devfn, w & 0xffc, v); return 0; }
+#elif defined(HL_PENTIUM)
 /* (PENTIUM) RED.BIN y el núcleo también usan los dos puertos: sin que el
  * reloj se cuele entre poner la dirección y leer o escribir el dato */
 static u32 pci_lee_c(u32 dir)

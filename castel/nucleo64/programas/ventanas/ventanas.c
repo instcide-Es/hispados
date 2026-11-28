@@ -57,6 +57,7 @@
 #include "lienzo.h"
 #include "letras.h"
 #include "hv.h"
+#include "wifi64.h"		/* [etapa 13] el icono del Wi-Fi (la llamada 610) */
 #include "hdisp.h"
 
 /* (las formas del puntero de so.h, por si la de esta rama aún no las trae) */
@@ -145,8 +146,10 @@ static struct {
 	{ "Pluma (textos)", "/PLUMA" },
 	{ "Cuentas (hojas de cálculo)", "/CUENTAS" },
 	{ "Notas (bloc de notas)", "/NOTAS" },
+	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
+	{ "Wi-Fi (las redes)", "/REDWIFI" },
 };
-#define N_PROGS 4
+#define N_PROGS 5
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
@@ -627,14 +630,14 @@ static char reloj_dicho[8];
  * rayo si carga, y el tanto por ciento */
 static char bat_dicha[80];
 
-static void pinta_bateria(int x1, int y)
+static int pinta_bateria(int x1, int y)
 {
 	char t[16], d[80];
 	int an, x, lleno, bx, by = y + 10;
 	u32 c;
 
 	if (!en.hay || en.baterias <= 0 || en.pct < 0)
-		return;
+		return x1;
 	fmt(t, sizeof t, "%d %%", en.pct);
 	an = lz_ui_ancho(t);
 	x = x1 - an;
@@ -664,6 +667,59 @@ static void pinta_bateria(int x1, int y)
 		strcpy(bat_dicha, d);
 		di("la barra: la batería, %s", d);
 	}
+	return bx - 10;
+}
+
+/* [etapa 13] el Wi-Fi, a la izquierda de la batería: lo que dice el núcleo
+ * (la llamada 610, HW_NUCLEO: sin esperar al servicio): si hay servicio, el
+ * enlace de wlan0 y la señal. Tres arcos y un punto; con enlace, en blanco
+ * los que da la señal; sin él, en gris (y una raya si no hay radio). Un clic
+ * abre REDWIFI */
+static long long wf_v[8];
+static int wf_hay, wf_x0 = -1, wf_x1 = -1;
+static char wf_dicho[80];
+
+static int lee_wifi(void)
+{
+	long long v[8];
+	int c;
+
+	if (hw_610(HW_NUCLEO, (long)v, 0, 0, 0) < 0)
+		v[0] = 0;
+	c = !wf_hay || v[0] != wf_v[0] || v[2] != wf_v[2] || v[3] / 8 != wf_v[3] / 8;
+	memcpy(wf_v, v, sizeof v);
+	wf_hay = 1;
+	return c;
+}
+
+static int pinta_wifi(int x1, int y)
+{
+	int cx, cy = y + 25, k, b = 0;
+	char d[80];
+
+	wf_x0 = wf_x1 = -1;
+	if (!wf_hay || !wf_v[0])
+		return x1;
+	if (wf_v[2])
+		b = wf_v[3] >= -55 ? 3 : wf_v[3] >= -67 ? 2 : wf_v[3] >= -78 ? 1 : 0;
+	cx = x1 - 14;
+	lz_circulo(&L, cx * 16, cy * 16, 2 * 16 + 8, wf_v[2] ? 0xFFFFFF : 0x8A96A2);
+	for (k = 1; k <= 3; k++) {
+		u32 c = wf_v[2] && k <= b ? 0xFFFFFF : 0x6A7682;
+		int r = 5 * k + 1;
+		/* (los arcos, de 45 en 45 grados hacia arriba: tres rayas cada uno) */
+		lz_linea(&L, (cx - r) * 16, (cy - r * 4 / 10) * 16, (cx - r * 7 / 10) * 16, (cy - r * 8 / 10) * 16, 26, c);
+		lz_linea(&L, (cx - r * 7 / 10) * 16, (cy - r * 8 / 10) * 16, (cx + r * 7 / 10) * 16, (cy - r * 8 / 10) * 16, 26, c);
+		lz_linea(&L, (cx + r * 7 / 10) * 16, (cy - r * 8 / 10) * 16, (cx + r) * 16, (cy - r * 4 / 10) * 16, 26, c);
+	}
+	wf_x0 = cx - 18;
+	wf_x1 = cx + 18;
+	fmt(d, sizeof d, "%s%s", wf_v[2] ? "con enlace" : "sin conectar", wf_v[2] ? (b >= 3 ? ", 3 rayas" : b == 2 ? ", 2 rayas" : b == 1 ? ", 1 raya" : ", sin rayas") : "");
+	if (strcmp(d, wf_dicho)) {
+		strcpy(wf_dicho, d);
+		di("la barra: el Wi-Fi, %s", d);
+	}
+	return wf_x0 - 6;
 }
 
 /* [etapa 11 a] el aviso de la batería (encima de la barra, a la derecha) y
@@ -814,7 +870,7 @@ static void pinta_barra(void)
 		di("la barra: el reloj, las %s", t);
 	}
 	lz_ui_negrita(&L, AN - 12 - lz_ui_ancho_negrita(t), y + 22, t, 0xFFFFFF);
-	pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y);
+	pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y);
 }
 
 /* ([etapa 10 h] con los que hay: sin NAVEGADOR, el menú de siempre) */
@@ -1239,6 +1295,11 @@ static void pulsa(int b)
 	if (y >= AL - BARRA) {
 		if (x < 100) {
 			abre_inicio();
+			return;
+		}
+		if (wf_x0 >= 0 && x >= wf_x0 && x < wf_x1) {	/* [etapa 13] el icono del Wi-Fi */
+			di("el icono del Wi-Fi: REDWIFI");
+			lanza("/REDWIFI");
 			return;
 		}
 		i = boton_barra_en(x);
@@ -1739,6 +1800,8 @@ int ofi_principal(const char *args)
 				int x, y, ah = brillo_hasta;
 
 				en_leido = t;
+				if (lee_wifi())		/* [etapa 13] el icono del Wi-Fi */
+					dana(AN - 260, AL - BARRA, 260, BARRA);
 				if (lee_energia() || (ah && t >= ah)) {
 					if (ah && t >= ah)
 						brillo_hasta = 0;

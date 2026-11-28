@@ -14,6 +14,7 @@
 #   MHOLA ... LUA, PRUEBA.LUA     [etapa 7] los de musl (hazmusl.sh: musl y Lua
 #                                 se compilan en build/ la primera vez)
 #   SONAR, *.WAV, MMEZCLA         [adelgaza] el sonido (hazsonido.sh)
+#   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -41,6 +42,11 @@ MUSL=""
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL=" $("$AQUI/hazmusl.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 8] los programas gráficos (VENTANAS, NOTAS, PLUMA, CUENTAS: hazventanas.sh)
 if [ "${SIN_MUSL:-0}" != 1 ] && [ "${SIN_VENTANAS:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazventanas.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [etapa 13] el Wi-Fi: WIFID (el servicio, sin biblioteca) y WIFI (la orden, con musl): wifi/hazwifi.sh
+if command -v gcc > /dev/null && command -v ld > /dev/null; then
+  "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null
+  MUSL="$MUSL WIFID"; [ -f "$S/WIFI" ] && MUSL="$MUSL WIFI"
+fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazsonido.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 11 b] ACPICA en el núcleo (acpi/hispa64/hacer.sh): ACPICA64.BIN

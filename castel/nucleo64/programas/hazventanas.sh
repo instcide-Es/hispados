@@ -7,6 +7,7 @@
 # so_hispa64.c en vez de so_pentium.c):
 #   VENTANAS   el servidor de ventanas y el escritorio (ventanas/ventanas.c)
 #   NOTAS      el bloc de notas (ventanas/notas.c)
+#   REDWIFI    [etapa 13] la ventana del Wi-Fi (wifi/redwifi.c)
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   PDF        [etapa 11 a] Hispa-PDF (castel/nucleo32/pdf, tal cual): la orden PDF
@@ -27,7 +28,7 @@ V=$AQUI/ventanas
 O=$R/build/ventanas-obj
 mkdir -p "$O" "$S"
 CF="-std=gnu11 -O2 -g0 -fno-stack-protector -DOFI_HISPA64"
-INC="-I$OFI/comun -I$V -I$R/terceros/miniz -I$R/terceros/stb"
+INC="-I$OFI/comun -I$V -I$AQUI/wifi -I$R/terceros/miniz -I$R/terceros/stb"
 W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-function -Wno-missing-field-initializers -Wno-unused-result"
 [ -f "$O/letras_dejavu.c" ] && [ "$O/letras_dejavu.c" -nt "$OFI/comun/haz_letras.py" ] || python3 -I "$OFI/comun/haz_letras.py" "$R/terceros/dejavu" "$O/letras_dejavu.c"
 OBJS=""
@@ -56,6 +57,11 @@ compila "$V/notas.c" "$O/notas.o"
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
 HECHOS="VENTANAS NOTAS"
+# [etapa 13] REDWIFI, la ventana del Wi-Fi (wifi/redwifi.c)
+compila "$AQUI/wifi/redwifi.c" "$O/redwifi.o"
+# shellcheck disable=SC2086
+"$M" -static -o "$S/REDWIFI" "$O/redwifi.o" $COMUN -lm
+HECHOS="$HECHOS REDWIFI"
 # la oficina: sus fuentes.lst, tal cual
 oficina() {   # PROGRAMA NOMBRE
   local p=$1 n=$2 objs="" c w o
