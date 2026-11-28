@@ -164,7 +164,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -174,7 +174,7 @@ módulo Usuario
     ; de las pruebas mira que sea la misma que la de hpq.py)
     ; (PANEL) la 0.8.7: el Panel de control y la hora por Internet
     ; (TOUCHPAD) la 0.8.9 (antes, 0.8.8)
-    público constante VERSIÓN_TEXTO = "0.8.13.1"
+    público constante VERSIÓN_TEXTO = "0.8.14"
     público constante SIGUE = 0xFFFFFF00        ; (esperar sin quedarse) la tarea no ha acabado todavía
 
     ; ---- más errores (los de los archivos, en fat.cas) ----
@@ -1018,6 +1018,18 @@ módulo Usuario
                 ; Termómetro arrancado como tal o el modo administrador
                 si ((n = 220 y c = 1) o (n = 225 y c yb 2 <> 0)) y no termo_o_admin() entonces devolver NO_VALE fin
                 devolver atender_termo(n, a, b, c)     ; (TERMO) las temperaturas, solo leer (termo.cas)
+            caso 239:
+                ; (VENTANA-ÚNICA, unica.cas) los cerrojos con nombre: a = 0,
+                ; tomar el que se llama como el texto de b (da 0 si es suyo;
+                ; si no, el número de la tarea que lo tiene); 1, soltarlo; 2,
+                ; quién lo tiene (0: nadie). Dejan de ser de una tarea cuando
+                ; se acaba (PAQUETES: dos a la vez, nunca)
+                args[0] := 0
+                si b = 0 o no texto_de_usuario(b, args, 16) o args[0] = 0 entonces devolver NO_VALE fin
+                si a = 0 entonces devolver toma_cerrojo(args, actual.id) fin
+                si a = 1 entonces devolver suelta_cerrojo(args, actual.id) fin
+                si a = 2 entonces devolver dueño_cerrojo(args) fin
+                devolver NO_VALE
             caso 238:
                 ; (0.8.10, seguridad) los discos de dentro, aunque sea solo leer: como la 226
                 si no termo_o_admin() entonces devolver NO_VALE fin
@@ -2689,9 +2701,20 @@ módulo Usuario
                 si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
                 opciones[0] := 0
                 si b <> 0 y no texto_de_usuario(b, opciones, MAX_ARGS) entonces devolver NO_VALE fin
+                ; (VENTANA-ÚNICA, unica.cas) uno de una sola ventana que ya
+                ; está abierto: su ventana, delante (y da el número de su
+                ; tarea); y el tope de ventanas (lo dice el escritorio).
+                ; Los servicios, sin tope
+                r := ya_abierta(ruta, opciones, actual.id)
+                si r <> 0 entonces devolver r fin
+                si no actual.servicio y no hay_sitio() entonces
+                    avisa_tope()
+                    devolver SIN_MEMORIA
+                fin
                 t := carga_de(u, ruta, opciones, r)
                 si t = nulo entonces devolver r fin
                 t.padre := 0
+                apunta_lanzada(t)
                 devolver t.id
             caso 80:
                 ; colocar la ventana a (suya) con su esquina en (b, c) de la

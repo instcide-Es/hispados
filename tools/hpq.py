@@ -383,8 +383,17 @@ VERSION_0813 = '0.8.13'
 # \REMOTA, solo escribe en \REMOTA; la 202 con 2 a 5, la 158 con ECX = 1).
 # Suben base, red (el cortafuegos por la tarea) y ssh (0.9.1)
 VERSION_REMOTA_SEGURA = '0.8.13.1'
+# (0.8.14, 28/11/2026) la rama pentium-0814 junta remota-segura, paq-sigue,
+# ventana-unica y acer-tactil: la base lleva la visita de la consola remota y
+# unica.cas, y el núcleo solo da tres números (DISPOSIT /ENVIAR, VER): 0.8.14,
+# no 0.8.13.1. Suben base, red (el cortafuegos por la tarea y DESCARGAR con
+# .PAR), wifi (sin la prueba de antenas), ssh 0.9.1 y paquetes 1.9.1
+VERSION_0814 = '0.8.14'
 SISTEMA = [
-    ('base', VERSION_REMOTA_SEGURA, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
+    # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
+    # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
+    ('base', VERSION_0814, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -423,6 +432,8 @@ SISTEMA = [
     # (PAQ-SIGUE, 28/11/2026) 1.9.1: lo bajado a medias sigue donde se cortó (BAJADAS\NOMBRE.PAR con
     # NOMBRE.PAS: lo que mide, su SHA-256 y la serie del catálogo firmado), lo bajado y no instalado
     # no se tira, y el SHA-256 del catálogo manda (si no cuadra, otra vez desde el principio)
+    # (VENTANA-ÚNICA) 1.9.1: dos PAQUETES a la vez, nunca (el cerrojo «PAQUETES»
+    # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
     ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
@@ -440,7 +451,7 @@ SISTEMA = [
     # (PAQ-SIGUE, 28/11/2026) 0.8.13.1: DESCARGAR escribe lo que llega en NOMBRE.PAR desde el
     # principio (si se le acaba, lo bajado sigue ahí), no deja bajar lo mismo dos veces a la vez
     # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
-    ('red', VERSION_REMOTA_SEGURA, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_REMOTA_SEGURA, [
+    ('red', VERSION_0814, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
@@ -451,8 +462,9 @@ SISTEMA = [
     # la red 0.8.12.1 (el cortafuegos deja el 2323)
     # (REMOTA-SEGURA, 28/11/2026) 0.9.1: la huella grande, siempre la contraseña de un
     # administrador, la visita con permisos acotados (C:\REMOTA), «Echar» acaba lo suyo y
-    # los fallos seguidos y por origen; pide la base y la red 0.8.13.1
-    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_REMOTA_SEGURA + ', red >= ' + VERSION_REMOTA_SEGURA, [
+    # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
+    # 0.8.14, la base y la red 0.8.14)
+    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0814 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
