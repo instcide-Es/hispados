@@ -1289,7 +1289,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
@@ -1375,6 +1375,11 @@ test: $(TEST_DEPS)
 	tests/run_cd_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG) ahci
 	tests/run_cdmusica_tests.sh $(IMG)
+	tests/run_cdx_tests.sh $(IMG)
+	tools/mkprueba_cd.sh > /dev/null && tests/run_prueba_cd_tests.sh
+	tests/run_ndis_tests.sh $(IMG)
+	tools/mkprueba_ndis.sh > /dev/null && tests/run_prueba_ndis_tests.sh
+	tests/run_reproductor486_tests.sh $(IMG)
 	tests/run_cd_imagen_tests.sh
 	tests/run_edit_tests.sh $(IMG)
 	tests/run_deltree_tests.sh $(IMG)
