@@ -139,9 +139,11 @@ int WINAPI HispaMezGanancia(int mb) {
 void WINAPI HispaMezPon(HxVoz *v) {
   HxVoz *p;
   mez_ini();
-  for (p = voces; p; p = p->sig) if (p == v) { v->activa = 1; return; }
-  v->sig = voces; voces = v; v->activa = 1;
+  for (p = voces; p; p = p->sig) if (p == v) { if (!v->activa) v->hechas = 0; v->activa = 1; return; }
+  v->sig = voces; voces = v; v->activa = 1; v->hechas = 0;
 }
+/* (MULTIMEDIA) se le ha cambiado la posición a mano: lo mezclado antes ya no cuenta */
+void WINAPI HispaMezMovida(HxVoz *v) { v->hechas = 0; }
 void WINAPI HispaMezQuita(HxVoz *v) {
   HxVoz **p;
   for (p = &voces; *p; p = &(*p)->sig) if (*p == v) { *p = v->sig; break; }
@@ -177,6 +179,7 @@ static void mezclar_voz(HxVoz *v, i32 *a, u32 n) {
     a[0] += (l0 * v->vol_i) >> 12;
     a[1] += (r0 * v->vol_d) >> 12;
     a += 2; n--;
+    v->hechas++;                    /* (MULTIMEDIA) */
     v->frac += v->paso;
     v->pos += v->frac >> 16;
     v->frac &= 0xFFFF;
@@ -241,6 +244,27 @@ void WINAPI HispaMezBomba(void) {
   cd_rellena_si();                  /* (JUEGOS) el CD, si no tiene su hilo */
 #endif
   hechos_avisar();
+}
+/* (MULTIMEDIA, docs/MULTIMEDIA.md) por dónde va de verdad la voz: lo que la
+ * mezcla ha dado y aún no ha salido por el DAC (HispaDXSonido 5: las tramas
+ * dadas menos las sonadas) es lo que la voz va por delante de lo que se oye
+ * (en sus tramas, con su paso; nunca más de lo que lleva mezclado desde que
+ * se puso). Sin eso (Hispa-486, o un sistema de antes), «pos»: lo mezclado */
+u32 WINAPI HispaMezSonada(HxVoz *v) {
+  HXSONADO s;
+  u32 lag, atras;
+  mez_ini();
+  if (snd_tarjeta <= 0 || !v->activa || !v->tramas) return v->pos;
+  if (HispaDXSonido(5, (u32)&s, 0, 0) != 1) return v->pos;
+  lag = s.dadas - s.sonadas;
+  if ((i32)lag < 0) lag = 0;
+  if (lag > v->hechas) lag = v->hechas;
+  atras = (u32)(((u64)lag * v->paso) >> 16);
+  if (v->bucle) {
+    atras %= v->tramas;
+    return v->pos >= atras ? v->pos - atras : v->pos + v->tramas - atras;
+  }
+  return v->pos > atras ? v->pos - atras : 0;
 }
 static int WINAPI tic(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; HispaMezBomba(); return 0; }
 static int tic_puesto;
@@ -308,8 +332,15 @@ u32 WINAPI timeGetTime(void) {
   if (tic_puesto && !en_bomba) HispaMezBomba();   /* (quien espera mirando la hora) */
   return t;
 }
+#ifdef HISPA_PENTIUM
+/* (MULTIMEDIA) se le dice a WIN32.BIN (HispaDXEntrada 7): con menos de 10 ms,
+ * Sleep duerme con precisión */
+u32 WINAPI timeBeginPeriod(u32 p) { if (!p) return 97; periodo = p; HispaDXEntrada(7, p, 0); return 0; }
+u32 WINAPI timeEndPeriod(u32 p) { (void)p; periodo = 1; HispaDXEntrada(7, 0, 0); return 0; }
+#else
 u32 WINAPI timeBeginPeriod(u32 p) { if (!p) return 97; periodo = p; return 0; }
 u32 WINAPI timeEndPeriod(u32 p) { (void)p; periodo = 1; return 0; }
+#endif
 u32 WINAPI timeGetDevCaps(u32 *tc, u32 n) { if (!tc || n < 8) return 97; tc[0] = 1; tc[1] = 1000000; return 0; }
 u32 WINAPI timeGetSystemTime(u32 *mt, u32 n) { if (n >= 8) { mt[0] = 1; mt[1] = reloj(); } return 0; }
 
@@ -569,7 +600,7 @@ u32 WINAPI waveOutGetPosition(HANDLE h, MMTIME *t, u32 n) {
   (void)n;
   if (!o || !t) return 5;
   bpt = o->f.bits / 8 * o->f.canales;
-  b = o->octetos + (o->cola ? o->voz.pos * bpt : 0);
+  b = o->octetos + (o->cola ? HispaMezSonada(&o->voz) * bpt : 0);   /* (MULTIMEDIA) lo que suena, no lo mezclado */
   if (t->wType == 1) t->u[0] = (u32)hx_div64((u64)b * 1000, o->f.hz * bpt);   /* TIME_MS */
   else if (t->wType == 2) t->u[0] = b / bpt;                              /* TIME_SAMPLES */
   else { t->wType = 4; t->u[0] = b; }                                      /* TIME_BYTES */

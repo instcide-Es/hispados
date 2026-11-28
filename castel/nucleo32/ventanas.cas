@@ -41,7 +41,7 @@
 ; =============================================================================
 módulo Ventanas
 
-    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores
+    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de cada suceso
 
     público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
@@ -146,6 +146,7 @@ módulo Ventanas
         dentro: Lienzo                          ; lo de dentro del marco
         cola: arreglo [COLA_EV] de Evento
         ent, sal: nat32
+        horas: arreglo [COLA_EV] de nat32       ; (MULTIMEDIA) la hora de cada suceso de la cola (µs, los 32 bits bajos)
         forma: nat32                            ; (PUNTEROS) la del puntero encima de lo de dentro (la llamada 177)
         n_zonas: nat32                          ; (PUNTEROS) y la de unas zonas de dentro (la última que pide, la que vale)
         zonas: arreglo [MAX_ZONAS] de Zona
@@ -165,6 +166,14 @@ módulo Ventanas
     público variable orden: arreglo [MAX_VENTANAS] de nat32     ; de la de más atrás a la de más adelante
     público variable cuántas: nat32
     público variable activa: ent32 = -1         ; la ventana activa (su sitio en «ventanas»), o -1
+    ; (MULTIMEDIA) la hora de los sucesos: la de la tecla, el clic o el
+    ; movimiento que los produce (con_hora_ev); si no, la de ahora
+    variable hora_ev: nat32
+    variable con_hora_ev: bool
+    ; (MULTIMEDIA) un programa presenta a pantalla completa al ritmo del
+    ; refresco (multimedia.cas, componer_ya): mientras lo haga (hasta 4 tics
+    ; desde la última vez), pulso() no compone por su cuenta
+    público variable sincro_tic: nat32
     público variable cambios: nat32             ; sube cada vez que cambia algo que se ve en la barra de tareas
     público variable tapiz: Lienzo              ; el fondo del escritorio (lo pinta escritorio.cas)
     público variable emergente: nat32           ; el menú abierto: si se pulsa fuera, se le dice (EV_FUERA)
@@ -879,8 +888,9 @@ módulo Ventanas
     fin
 
     función pon_evento(i: ent32, clase: nat32, a: nat32, b: nat32, c: nat32)
-        variable k: nat32
+        variable k, h: nat32
         si i < 0 o no ventanas[i].usada entonces devolver fin
+        si con_hora_ev entonces h := hora_ev sino h := ahora_us() fin     ; (MULTIMEDIA)
         ; un movimiento del ratón detrás de otro (o un tamaño nuevo detrás
         ; de otro): vale con el último
         si (clase = EV_RATÓN_MUEVE o clase = EV_TAMAÑO) y ventanas[i].ent <> ventanas[i].sal entonces
@@ -889,6 +899,7 @@ módulo Ventanas
                 ventanas[i].cola[k].a := a
                 ventanas[i].cola[k].b := b
                 ventanas[i].cola[k].c := c
+                ventanas[i].horas[k] := h       ; (MULTIMEDIA)
                 devolver
             fin
         fin
@@ -898,6 +909,7 @@ módulo Ventanas
         ventanas[i].cola[k].a := a
         ventanas[i].cola[k].b := b
         ventanas[i].cola[k].c := c
+        ventanas[i].horas[k] := h               ; (MULTIMEDIA)
         ventanas[i].ent := ventanas[i].ent + 1
     fin
 
@@ -914,6 +926,7 @@ módulo Ventanas
         si nueva = activa entonces devolver fin
         vieja := activa
         activa := nueva
+        nueva_activa()                          ; (MULTIMEDIA) lo de la cola de los sucesos con hora, desde aquí
         si nueva >= 0 entonces en_tapiz := falso fin  ; (MENÚ)
         cambios := cambios + 1
         si vieja >= 0 y ventanas[vieja].usada entonces
@@ -1147,6 +1160,12 @@ módulo Ventanas
     ; el suceso siguiente de la ventana: cierto si lo había. Si la ventana no
     ; existe (o no es de ese dueño), «clase» queda en 0xFFFFFFFF.
     público función saca_evento(id: nat32, dueño: nat32, ref e: Evento): bool
+        variable h: nat32
+        devolver saca_evento_hora(id, dueño, e, h)
+    fin
+
+    ; (MULTIMEDIA) lo mismo, y en «hora» cuándo pasó (µs, los 32 bits bajos)
+    público función saca_evento_hora(id: nat32, dueño: nat32, ref e: Evento, ref hora: nat32): bool
         variable i: ent32
         variable k: nat32
         tomar(cerrojo)
@@ -1166,6 +1185,7 @@ módulo Ventanas
         e.a := ventanas[i].cola[k].a
         e.b := ventanas[i].cola[k].b
         e.c := ventanas[i].cola[k].c
+        hora := ventanas[i].horas[k]            ; (MULTIMEDIA)
         ventanas[i].sal := ventanas[i].sal + 1
         soltar(cerrojo)
         devolver cierto
@@ -1833,8 +1853,11 @@ módulo Ventanas
         ; los botones del ratón, cada cambio donde fue
         mientras saca_clic(c) hacer
             ctrl_solo := falso                  ; (PUNTEROS) Control con un clic: no es localizar
+            hora_ev := c.hora                   ; (MULTIMEDIA) los sucesos del clic, con su hora
+            con_hora_ev := cierto
             si c.botones yb nob botones_antes <> 0 entonces pulsado(c.x, c.ye, c.botones, c.botones yb nob botones_antes) fin
             si botones_antes yb nob c.botones <> 0 entonces soltado(c.x, c.ye, c.botones) fin
+            con_hora_ev := falso
             botones_antes := c.botones
         fin
         ; y dónde está ahora
@@ -1843,7 +1866,10 @@ módulo Ventanas
         yy := ratón_y
         reponer(k)
         si x <> flecha_x o yy <> flecha_y entonces
+            hora_ev := hora_movido              ; (MULTIMEDIA) con la hora del último movimiento
+            con_hora_ev := cierto
             movido(x, yy)
+            con_hora_ev := falso
             flecha_x := x                       ; (PUNTEROS) se pinta al componer (con las piezas)
             flecha_y := yy
             ras_i := (ras_i + 1) mod MAX_RASTRO
@@ -1890,6 +1916,8 @@ módulo Ventanas
         mira_control(k <> 0 o nr <> 0)          ; (PUNTEROS)
         mientras k <> 0 hacer
             m := 0
+            hora_ev := hora_tecla               ; (MULTIMEDIA) con la hora de la tecla
+            con_hora_ev := cierto
             si k >= TECLA_CON_MAYÚS entonces
                 m := MOD_MAYÚS
                 k := k - TECLA_CON_MAYÚS
@@ -1927,6 +1955,17 @@ módulo Ventanas
             fin
             k := saca_tecla()
         fin
+        con_hora_ev := falso
+        ; (MULTIMEDIA) si un programa presenta al ritmo del refresco, compone él
+        si sincro_tic = 0 o tics - sincro_tic > 4 entonces componer() fin
+        soltar(cerrojo)
+    fin
+
+    ; (MULTIMEDIA) componer ya (lo que haya cambiado), sin esperar al pulso:
+    ; desde la llamada 250, justo después del retrazo
+    público función componer_ya()
+        tomar(cerrojo)
+        sincro_tic := tics ob 1
         componer()
         soltar(cerrojo)
     fin

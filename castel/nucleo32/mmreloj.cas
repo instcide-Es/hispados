@@ -1,0 +1,219 @@
+; =============================================================================
+;  mmreloj.cas - (MULTIMEDIA) la hora exacta del núcleo de Hispa-Pentium y la
+;  cola de los sucesos de entrada con su hora (docs/MULTIMEDIA.md).
+;
+;  EL RELOJ EN µs. El tic del núcleo (tareas.cas) llega cada 10 ms; en cada
+;  uno se apunta el contador de ciclos del procesador (el TSC) y se lleva la
+;  media de los ciclos que caben en un tic (así se calibra solo, también si
+;  el procesador cambia de frecuencia). La hora es «tics x 10.000 + lo que ha
+;  corrido el TSC desde el último tic», con lo de dentro del tic topado en
+;  9.999 µs: no se adelanta a los tics (que no se adelantan ni se atrasan) y
+;  nunca va hacia atrás. Sin TSC (no hay CPUID), los tics solos. Es de 64
+;  bits (no se da la vuelta); los 32 bajos, ahora_us().
+;
+;  LA COLA DE LOS SUCESOS CON HORA. Cada tecla que se pulsa o se suelta
+;  (consola.cas: el teclado PS/2 y los USB), cada movimiento o cambio de
+;  botones del ratón (raton.cas: PS/2, USB, touchpad) y los mandos se apuntan
+;  aquí en el momento en que llegan (en la interrupción o al leer el
+;  informe), con su hora en µs. Son 256 sin dueño: los lee la llamada 250
+;  (multimedia.cas), que solo se los da a quien tiene la ventana activa y
+;  solo los que han llegado desde que lo es.
+;  Este módulo no importa nada más que Cpu: lo pueden usar tareas.cas,
+;  consola.cas, raton.cas y usbhid.cas sin dar la vuelta.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Mmreloj
+
+    importar Cpu
+
+    ; ---- las clases de los sucesos (en «clase», los 16 bits bajos) ----
+    público constante S_TECLA = 1               ; código: la tecla (el de la llamada 181: con 0xE0 delante, +128); valor: 1 pulsada, 0 soltada
+    público constante S_RATÓN = 2               ; valor, valor2: lo movido (dx, dy, con signo); código: los botones como quedan
+    público constante S_RUEDA = 3               ; valor: los pasos (con signo; arriba, positivos)
+    público constante S_MANDO_EJE = 4           ; código: el mando (bits 8-15) y el eje (0-7); valor: de -32768 a 32767
+    público constante S_MANDO_BOTÓN = 5         ; código: el mando (bits 8-15) y el botón (0-31); valor: 1 pulsado, 0 suelto
+    público constante S_MANDO_CRUCETA = 6       ; código: el mando (bits 8-15); valor: centésimas de grado (0xFFFFFFFF: en el centro)
+
+    público constante MAX_CRUDOS = 256          ; (potencia de 2)
+
+    ; un suceso, como se le da al programa (24 octetos; docs/MULTIMEDIA.md)
+    público tipo Suceso_crudo = estructura
+        hora_lo, hora_hi: nat32                 ; la hora en µs (la del reloj de aquí)
+        clase: nat32                            ; la clase (bits 0-15) y el código (bits 16-31)
+        valor, valor2: nat32
+        seq: nat32                              ; su número (seguidos; los programas leen desde uno)
+    fin
+
+    público variable crudos: arreglo [MAX_CRUDOS] de Suceso_crudo
+    público variable seq_crudo: nat32           ; los que han llegado (el siguiente lleva este número)
+    público variable seq_activa: nat32          ; el número del primero que llegó con la ventana activa de ahora
+
+    ; ---- el reloj ----
+    variable mirado, con_tsc: bool
+    variable n_tics: nat32                      ; los del núcleo (los de Tareas.tics)
+    variable tsc_lo, tsc_hi: nat32              ; el TSC en el último tic
+    variable ciclos: nat32                      ; los ciclos de un tic (la media)
+    variable ult_lo, ult_hi: nat32              ; la última hora que se ha dado
+
+    ; ¿hay TSC? (por CPUID; sin CPUID, no)
+    función mira_cpu()
+        variable a, d: nat32
+        mirado := cierto
+        ensamblador
+            pushfd
+            pop eax
+            mov ecx, eax
+            xor eax, 0x200000
+            push eax
+            popfd
+            pushfd
+            pop eax
+            push ecx
+            popfd
+            xor eax, ecx
+            mov {a}, eax
+        fin
+        si a yb 0x200000 = 0 entonces devolver fin
+        ensamblador
+            push ebx
+            xor eax, eax
+            db 0x0F, 0xA2                       ; cpuid
+            mov {a}, eax
+            pop ebx
+        fin
+        si a < 1 entonces devolver fin
+        ensamblador
+            push ebx
+            mov eax, 1
+            db 0x0F, 0xA2                       ; cpuid
+            mov {d}, edx
+            pop ebx
+        fin
+        con_tsc := d yb 0x10 <> 0
+    fin
+
+    ; (tareas.cas, en la interrupción del reloj) ha llegado el tic t
+    público función tic_reloj(t: nat32)
+        variable lo, hi, d: nat32
+        si no mirado entonces mira_cpu() fin
+        n_tics := t
+        si no con_tsc entonces devolver fin
+        ensamblador
+            db 0x0F, 0x31                       ; rdtsc
+            mov {lo}, eax
+            mov {hi}, edx
+        fin
+        si tsc_lo <> 0 o tsc_hi <> 0 entonces
+            d := lo - tsc_lo
+            si ciclos = 0 entonces
+                ciclos := d
+            sino si d < ciclos * 2 y d > ciclos div 2 entonces
+                ; (un tic que llega tarde, o uno perdido, no cuenta)
+                ciclos := ciclos - ciclos div 8 + d div 8
+            sino si d > ciclos div 2 y d < ciclos * 4 y d > 0 entonces
+                ciclos := ciclos - ciclos div 32 + d div 32
+            fin
+        fin
+        tsc_lo := lo
+        tsc_hi := hi
+    fin
+
+    ; ¿va el reloj con el TSC (fino), o solo con los tics?
+    público función reloj_fino(): bool
+        devolver con_tsc y ciclos <> 0
+    fin
+
+    ; los ciclos del TSC que hay en un tic (0 si no se sabe)
+    público función ciclos_por_tic(): nat32
+        devolver ciclos
+    fin
+
+    ; la hora en µs desde que arrancó el núcleo: los 32 bits bajos (y en
+    ; «alto», los altos). Nunca va hacia atrás.
+    público función reloj_us(ref alto: nat32): nat32
+        variable lo, hi, dentro, b, t, tl, c: nat32
+        b := sin_interrupciones()
+        t := n_tics
+        tl := tsc_lo
+        c := ciclos
+        dentro := 0
+        si con_tsc y c <> 0 entonces
+            ensamblador
+                db 0x0F, 0x31                   ; rdtsc
+                sub eax, {tl}
+                cmp eax, {c}
+                jae .mm_lleno
+                mov ecx, 10000
+                mul ecx                         ; edx:eax = ciclos x 10.000 (edx < c: cabe)
+                div dword {c}
+                mov {dentro}, eax
+                jmp .mm_hecho
+            .mm_lleno:
+                mov dword {dentro}, 9999
+            .mm_hecho:
+            fin
+            si dentro > 9999 entonces dentro := 9999 fin
+        fin
+        ensamblador
+            mov eax, {t}
+            mov ecx, 10000
+            mul ecx
+            add eax, {dentro}
+            adc edx, 0
+            mov {lo}, eax
+            mov {hi}, edx
+        fin
+        si hi < ult_hi o (hi = ult_hi y lo < ult_lo) entonces
+            lo := ult_lo
+            hi := ult_hi
+        fin
+        ult_lo := lo
+        ult_hi := hi
+        reponer(b)
+        alto := hi
+        devolver lo
+    fin
+
+    ; los 32 bits bajos de la hora en µs (dan la vuelta cada 71 minutos: para
+    ; medir lo que pasa entre dos, con la resta)
+    público función ahora_us(): nat32
+        variable hi: nat32
+        devolver reloj_us(hi)
+    fin
+
+    ; la parte alta de una hora de la que solo se tienen los 32 bits bajos
+    ; (de hace menos de 71 minutos)
+    público función alto_de(lo: nat32): nat32
+        variable hi, ahora: nat32
+        ahora := reloj_us(hi)
+        si lo > ahora y hi > 0 entonces devolver hi - 1 fin
+        devolver hi
+    fin
+
+    ; ---- la cola de los sucesos ----
+    ; apunta uno, con la hora de ahora (desde una interrupción, o con ellas
+    ; abiertas: aquí se tapan un momento)
+    público función apunta_crudo(clase: nat32, código: nat32, v1: nat32, v2: nat32)
+        variable b, i, hi, lo: nat32
+        b := sin_interrupciones()
+        lo := reloj_us(hi)
+        i := seq_crudo yb (MAX_CRUDOS - 1)
+        crudos[i].hora_lo := lo
+        crudos[i].hora_hi := hi
+        crudos[i].clase := (clase yb 0xFFFF) ob (código << 16)
+        crudos[i].valor := v1
+        crudos[i].valor2 := v2
+        crudos[i].seq := seq_crudo
+        seq_crudo := seq_crudo + 1
+        reponer(b)
+    fin
+
+    ; (ventanas.cas) ha cambiado la ventana activa: lo de antes no es para la nueva
+    público función nueva_activa()
+        variable b: nat32
+        b := sin_interrupciones()
+        seq_activa := seq_crudo
+        reponer(b)
+    fin
+
+fin Mmreloj.

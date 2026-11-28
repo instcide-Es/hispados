@@ -23,7 +23,7 @@
 ; =============================================================================
 módulo Consola
 
-    importar Cpu, Tareas, Pozo
+    importar Cpu, Tareas, Pozo, Mmreloj         ; (MULTIMEDIA) Mmreloj: la hora de cada tecla
 
     constante TECLADO = 0x60
 
@@ -71,6 +71,8 @@ módulo Consola
     constante COLA = 64
     variable cola: arreglo [COLA] de nat16
     variable cola_ent, cola_sal: nat32
+    variable cola_hora: arreglo [COLA] de nat32 ; (MULTIMEDIA) cuándo llegó cada una (µs, los 32 bits bajos)
+    público variable hora_tecla: nat32          ; (MULTIMEDIA) la de la última que ha dado saca_tecla()
     variable mayúsculas, control, alt_gr, extendida, bloqueo: bool
     variable alt: bool                          ; el Alt de la izquierda (para el escritorio: Alt+letra)
     variable alt_tab: bool                      ; (MENÚ) se ha pulsado Alt+Tab y aún no se ha soltado Alt
@@ -121,6 +123,7 @@ módulo Consola
     función a_la_cola(c: nat32)
         si cola_ent - cola_sal < COLA entonces
             cola[cola_ent mod COLA] := c
+            cola_hora[cola_ent mod COLA] := ahora_us()     ; (MULTIMEDIA)
             cola_ent := cola_ent + 1
             teclas := teclas + 1
         fin
@@ -309,6 +312,7 @@ módulo Consola
             ; (MENÚ) Alt+F4 lo atiende el escritorio: el mapa de las teclas
             ; ([WIN32]) no la apunta, o el programa de Windows siguiente la
             ; vería «pulsada entremedias» y se cerraría
+            si pulsadas[0x3E >> 5] yb (nat32(1) << (0x3E yb 31)) <> 0 entonces apunta_crudo(S_TECLA, 0x3E, 0, 0) fin   ; (MULTIMEDIA)
             pulsadas[0x3E >> 5] := pulsadas[0x3E >> 5] yb nob (nat32(1) << (0x3E yb 31))
             pulsadas_antes[0x3E >> 5] := pulsadas_antes[0x3E >> 5] yb nob (nat32(1) << (0x3E yb 31))
             a_la_cola(TECLA_ALT_F4)                     ; (MENÚ) Alt+F4
@@ -398,9 +402,12 @@ módulo Consola
             k := k + 128
         fin
         si código yb 0x80 = 0 entonces
+            ; (MULTIMEDIA) a la cola de los sucesos con hora, si cambia (la repetición, no)
+            si pulsadas[k >> 5] yb (1 << (k yb 31)) = 0 entonces apunta_crudo(S_TECLA, k, 1, 0) fin
             pulsadas[k >> 5] := pulsadas[k >> 5] ob (1 << (k yb 31))
             pulsadas_antes[k >> 5] := pulsadas_antes[k >> 5] ob (1 << (k yb 31))
         sino
+            si pulsadas[k >> 5] yb (1 << (k yb 31)) <> 0 entonces apunta_crudo(S_TECLA, k, 0, 0) fin
             pulsadas[k >> 5] := pulsadas[k >> 5] yb nob (1 << (k yb 31))
         fin
     fin
@@ -559,6 +566,7 @@ módulo Consola
         c := 0
         si cola_sal <> cola_ent entonces
             c := cola[cola_sal mod COLA]
+            hora_tecla := cola_hora[cola_sal mod COLA]     ; (MULTIMEDIA)
             cola_sal := cola_sal + 1
         fin
         reponer(b)

@@ -61,6 +61,18 @@ int WINAPI HispaDXSonido(int, u32, u32, u32);
 int WINAPI HispaDXEntrada(int, u32, u32);
 int WINAPI HispaDXTic(void *);
 typedef struct { u32 ancho, alto, paso, bits, octetos; u8 *lfb; u8 masc[8]; } HXPANT;
+/* (MULTIMEDIA, docs/MULTIMEDIA.md) lo que se añade al contrato en la 0.8.15
+ * de Hispa-Pentium (en Hispa-486 dan 0 y se hace lo de antes):
+ *   HispaDXPantalla 8      presentar en el refresco siguiente -> 1 retrazo de verdad, 2 ritmo fijo, 0 no
+ *   HispaDXPantalla 9, a   cómo es el refresco (HXREFRESCO)   -> 1, o 0
+ *   HispaDXEntrada  6, a   los sucesos con su hora (HXPIDE; con a = 0: ¿los hay?) -> cuántos
+ *   HispaDXEntrada  7, a   la resolución que pide el programa en ms (timeBeginPeriod; 0, timeEndPeriod)
+ *   HispaDXSonido   5, a   lo ya sonado de verdad (HXSONADO)  -> 1, o 0 */
+typedef struct { u32 banderas, periodo_us, hz100, ultimo_lo, ultimo_hi, fila; } HXREFRESCO;   /* banderas: 1 de verdad, 2 en el retrazo, 4 hay pantalla */
+typedef struct { u32 hora_lo, hora_hi, clase, valor, valor2, seq; } HXSUCESO;   /* clase: bits 0-15 la clase, 16-31 el código */
+typedef struct { u32 desde, caben; HXSUCESO *d; u32 perdidos; } HXPIDE;       /* desde: 0xFFFFFFFF, desde ahora */
+typedef struct { u32 sonadas, dadas, hz; } HXSONADO;                              /* en tramas de la mezcla */
+enum { HXS_TECLA = 1, HXS_RATON = 2, HXS_RUEDA = 3, HXS_MANDO_EJE = 4, HXS_MANDO_BOTON = 5, HXS_MANDO_CRUCETA = 6 };
 
 /* lo de WINMM que usan las otras (exportado por WINMM.DLL) */
 typedef struct HxVoz {
@@ -75,12 +87,18 @@ typedef struct HxVoz {
   void (*fin)(struct HxVoz *);  /* al acabar (sin bucle): puede dar otros datos */
   void *dueno;
   struct HxVoz *sig;
+  u32 hechas;           /* (MULTIMEDIA) tramas de la mezcla hechas desde que se puso (o se movió) */
 } HxVoz;
 void WINAPI HispaMezPon(HxVoz *);
 void WINAPI HispaMezQuita(HxVoz *);
 void WINAPI HispaMezBomba(void);
 u32 WINAPI HispaMezHz(void);
 u32 WINAPI HispaMezPaso(u32 hz);
+/* (MULTIMEDIA, docs/MULTIMEDIA.md) por dónde va de verdad la voz: la trama
+ * que está saliendo ahora por el DAC (si el sistema lo sabe: HispaDXSonido
+ * 5; si no, la que se mezcla, «pos») */
+u32 WINAPI HispaMezSonada(HxVoz *);
+void WINAPI HispaMezMovida(HxVoz *);   /* se le ha cambiado «pos» a mano */
 int WINAPI HispaMezGanancia(int mb);
 u32 WINAPI timeGetTime(void);
 
