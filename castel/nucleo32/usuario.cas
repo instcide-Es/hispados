@@ -130,6 +130,10 @@
 ;  209  (solo ARGON2.BIN, el que pone el núcleo) EBX = 0: el pedido, a ECX
 ;       (caben EDX); 1: el resumen (32 octetos de ECX)
 ;  210  ECX octetos de azar (hasta 256) del pozo del núcleo, a EBX -> ECX
+;  250  (MULTIMEDIA) la API multimedia del sistema (multimedia.cas,
+;       docs/MULTIMEDIA.md): EBX lo que se pide (0 la hora en µs; 1 dormir
+;       ECX µs; 2 esperar al refresco de la pantalla; 3 cómo es el refresco;
+;       4 los sucesos de entrada con su hora)
 ;  (TERMO) 220 a 225: las temperaturas del procesador y de las zonas
 ;       térmicas de ACPI, para el Termómetro (TERMO.BIN): solo leer, de una
 ;       lista cerrada de registros (termo.cas)
@@ -164,7 +168,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Mmreloj, Multimedia     ; (MULTIMEDIA) la llamada 250 y la hora de los sucesos
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -1025,6 +1029,10 @@ módulo Usuario
                 devolver atender_ram(a, b, c)          ; (RAM) la prueba de la memoria RAM del Termómetro (termoram.cas)
             caso 180..189:
                 devolver atender_win32(n, a, b, c)     ; [WIN32] los programas de Windows (win32.cas)
+            caso 250:
+                ; (MULTIMEDIA) la hora en µs, dormir fino, el refresco de la
+                ; pantalla y los sucesos con hora (multimedia.cas)
+                devolver atender_multimedia(a, b, c)
             caso 240..248:
                 ; (BLUETOOTH) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo
@@ -2568,19 +2576,30 @@ módulo Usuario
                 si dibujar(a, actual.id, valor(ord)) entonces devolver 0 fin
                 devolver NO_VALE
             caso 35:
-                ; el suceso siguiente de la ventana a, a b; con c = 1, lo espera
-                si no puede(b, tamaño(Evento), cierto) entonces devolver NO_VALE fin
+                ; el suceso siguiente de la ventana a, a b; con el bit 0 de c,
+                ; lo espera; (MULTIMEDIA) con el bit 1, detrás su hora en µs
+                ; (64 bits: 24 octetos en total)
+                si c > 3 entonces devolver NO_VALE fin
+                si c yb 2 <> 0 entonces
+                    si no puede(b, tamaño(Evento) + 8, cierto) entonces devolver NO_VALE fin
+                sino
+                    si no puede(b, tamaño(Evento), cierto) entonces devolver NO_VALE fin
+                fin
                 mientras cierto hacer
-                    si saca_evento(a, actual.id, e) entonces
+                    si saca_evento_hora(a, actual.id, e, r) entonces
                         p := puntero(b)
                         p[0] := e.clase
                         p[1] := e.a
                         p[2] := e.b
                         p[3] := e.c
+                        si c yb 2 <> 0 entonces
+                            p[4] := r
+                            p[5] := alto_de(r)
+                        fin
                         devolver 1
                     fin
                     si e.clase = 0xFFFFFFFF entonces devolver NO_VALE fin
-                    si c <> 1 o actual.matar entonces devolver 0 fin
+                    si c yb 1 = 0 o actual.matar entonces devolver 0 fin
                     dormir(1)
                 fin
             caso 36:

@@ -1,0 +1,360 @@
+; =============================================================================
+;  multimedia.cas - (MULTIMEDIA) la parte del sistema de la API multimedia de
+;  Hispa-Pentium (docs/MULTIMEDIA.md): lo que un programa no puede hacer solo
+;  y necesita un juego, un reproductor o una emulación. La llamada 250:
+;
+;    EBX = 0  LA HORA en µs desde el arranque (mmreloj.cas: el TSC calibrado
+;             con los tics): ECX, dónde dejarla (8 octetos; 0, en ningún
+;             sitio)                                  -> los 32 bits bajos
+;    EBX = 1  DORMIR ECX µs, con precisión: lo largo, durmiendo de tic en tic;
+;             los últimos milisegundos, cediendo el procesador y mirando la
+;             hora (el tic es de 10 ms: no hay otro temporizador)  -> 0
+;    EBX = 2  ESPERAR AL REFRESCO de la pantalla: con la VGA (arrancado por
+;             BIOS: la VBE de Bochs/QEMU, la de GRUB o la del cargador), el
+;             retrazo vertical de verdad (el bit 3 del puerto 3DAh), si se
+;             ha visto que va a un ritmo de pantalla (de 20 a 125 Hz); si no
+;             (UEFI/GOP, una tarjeta sin VGA, QEMU sin «retrace=precise»), a
+;             ritmo fijo de 60 Hz con el reloj de aquí. Con el bit 0 de ECX,
+;             después compone la pantalla ya (Ventanas.componer_ya: lo que
+;             haya pintado el programa sale justo tras el retrazo; y mientras
+;             lo pida, el escritorio no compone por su cuenta)
+;                                                     -> 1 retrazo de verdad; 2 ritmo fijo
+;    EBX = 3  CÓMO ES EL REFRESCO, a ECX (6 números): las banderas (1: hay
+;             retrazo de verdad; 2: ahora se está en él; 4: hay pantalla
+;             gráfica), el periodo en µs, los hercios por cien, la hora del
+;             último refresco (dos números: bajo y alto) y la fila por la que
+;             va (calculada: de 0 al alto de la pantalla)  -> 1
+;    EBX = 4  LOS SUCESOS DE ENTRADA CON SU HORA (mmreloj.cas): ECX, cuatro
+;             números: desde qué número (0xFFFFFFFF: desde ahora; vuelve con
+;             el siguiente que toca), cuántos caben, adónde (de 24 octetos
+;             cada uno, Suceso_crudo) y, a la vuelta, 1 si se han perdido
+;             algunos. Solo si la ventana activa es de quien pregunta, y solo
+;             los que han llegado desde que lo es    -> cuántos
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Multimedia
+
+    importar Cpu, Tareas, Paginas, Mmreloj, Ventanas, Video, Multiboot, Registro
+
+    constante NO_VALE = 0xFFFFFFF9
+    constante M_RELOJ = 0
+    constante M_DORMIR = 1
+    constante M_REFRESCO = 2
+    constante M_INFO = 3
+    constante M_SUCESOS = 4
+
+    constante VGA_ESTADO = 0x3DA                ; el registro de estado 1 de la VGA (color)
+    constante EN_RETRAZO = 8                    ; su bit 3: el retrazo vertical
+
+    ; cómo se espera al refresco
+    constante R_SIN_MIRAR = 0
+    constante R_VGA = 1                         ; el retrazo de verdad
+    constante R_FIJO = 2                        ; a ritmo fijo, con el reloj
+    constante PERIODO_FIJO = 16667              ; 60 Hz
+
+    variable modo_ref: nat32
+    variable periodo: nat32 = PERIODO_FIJO      ; µs
+    variable último: nat32                      ; el último refresco (µs, los 32 bits bajos)
+    variable fallos_vga: nat32
+    público variable hz_vistos: nat32           ; (para el registro) los hercios x 100 que se han medido
+    variable visto: arreglo [10] de nat32       ; (para el registro) lo que se vio al mirar la VGA: flancos, lecturas, dentro y los cuadros
+
+    ; ¿puede el programa leer (o escribir) ahí? (como en sonido.cas)
+    función puede(inicio: nat32, n: nat32, para_escribir: bool): bool
+        variable p: nat32
+        si n > 0 y inicio >= PILA_INICIO y inicio < PILA_FINAL y inicio + n > inicio y inicio + n <= PILA_FINAL entonces
+            p := inicio yb 0xFFFFF000
+            mientras p < inicio + n hacer
+                si banderas_de(actual.cr3, p) = 0 y no atender_pila(actual.cr3, p, actual.esp_usuario) entonces devolver falso fin
+                p := p + PÁGINA
+            fin
+        fin
+        devolver usuario_puede(actual.cr3, inicio, n, para_escribir)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Dormir fino
+    ; -------------------------------------------------------------------------
+    ; hasta la hora «meta» (µs, los 32 bits bajos; de menos de media hora
+    ; desde ahora). Lo largo, de tic en tic (hasta unos 2 ms antes); lo
+    ; corto, cediendo el procesador a quien lo quiera y mirando el reloj
+    público función dormir_hasta(meta: nat32)
+        variable falta: ent32
+        mientras no actual.matar hacer
+            falta := ent32(meta - ahora_us())
+            si falta <= 0 entonces devolver fin
+            si falta > 12000 entonces
+                dormir(nat32(falta - 2000) div 10000)
+            sino si falta > 1000 entonces
+                ceder()
+            sino
+                ensamblador
+                    db 0xF3, 0x90               ; pause
+                fin
+            fin
+        fin
+    fin
+
+    público función dormir_us(us: nat32)
+        si us = 0 entonces
+            ceder()
+            devolver
+        fin
+        si us >= 1000000000 entonces
+            dormir(us div 10000)                ; (más de un cuarto de hora: de tic en tic)
+            devolver
+        fin
+        dormir_hasta(ahora_us() + us)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El refresco de la pantalla
+    ; -------------------------------------------------------------------------
+    función bit_retrazo(): nat32
+        devolver meter_puerto(VGA_ESTADO) yb EN_RETRAZO
+    fin
+
+    ; ¿da la VGA un retrazo de verdad? Se mira el bit 3 de 3DAh hasta 150
+    ; ms: tiene que subir a un ritmo de pantalla (un cuadro de 8 a 50 ms) y
+    ; pasar en él poco rato. Vale con que la mayoría de los cuadros medidos
+    ; sean iguales (al 15 %) a la mediana: una interrupción a destiempo puede
+    ; hacer perder uno. Un puerto que no contesta (0xFF o 0), o un bit que
+    ; cambia en cada lectura (QEMU sin «retrace=precise»), no vale: entonces,
+    ; a ritmo fijo.
+    constante MAX_FLANCOS = 8
+    función mira_vga(): bool
+        variable t0, v, antes, n, i, j, p, med, menores, buenos, suma, dentro, lecturas: nat32
+        variable f: arreglo [MAX_FLANCOS] de nat32
+        variable c: arreglo [MAX_FLANCOS] de nat32
+        t0 := ahora_us()
+        antes := bit_retrazo()
+        n := 0
+        lecturas := 0
+        dentro := 0
+        mientras ahora_us() - t0 < 150000 y n < MAX_FLANCOS hacer
+            v := bit_retrazo()
+            lecturas := lecturas + 1
+            si v <> 0 entonces dentro := dentro + 1 fin
+            si v <> 0 y antes = 0 entonces
+                f[n] := ahora_us()
+                n := n + 1
+            fin
+            antes := v
+        fin
+        visto[0] := n
+        visto[1] := lecturas
+        visto[2] := dentro
+        para i desde 0 hasta 6 hacer visto[3 + i] := 0 fin
+        si n < 4 o lecturas < n * 16 entonces devolver falso fin
+        ; (si está en el retrazo más de la mitad del tiempo, no es un retrazo)
+        si dentro > lecturas div 2 entonces devolver falso fin
+        para i desde 1 hasta n - 1 hacer
+            c[i - 1] := f[i] - f[i - 1]
+            visto[2 + i] := c[i - 1]
+        fin
+        ; la mediana de los n - 1 cuadros
+        med := 0
+        para i desde 0 hasta n - 2 hacer
+            menores := 0
+            para j desde 0 hasta n - 2 hacer
+                si c[j] < c[i] o (c[j] = c[i] y j < i) entonces menores := menores + 1 fin
+            fin
+            si menores = (n - 1) div 2 entonces med := c[i] fin
+        fin
+        si med < 8000 o med > 50000 entonces devolver falso fin
+        buenos := 0
+        suma := 0
+        para i desde 0 hasta n - 2 hacer
+            p := c[i]
+            si p + med * 15 div 100 >= med y p <= med + med * 15 div 100 entonces
+                buenos := buenos + 1
+                suma := suma + p
+            fin
+        fin
+        si buenos * 3 < (n - 1) * 2 entonces devolver falso fin
+        periodo := suma div buenos
+        último := f[n - 1]
+        devolver cierto
+    fin
+
+    función prepara_refresco()
+        si modo_ref <> R_SIN_MIRAR entonces devolver fin
+        modo_ref := R_FIJO
+        periodo := PERIODO_FIJO
+        último := ahora_us()
+        ; con UEFI (el GOP) no se tocan los puertos de la VGA: no los hay
+        si Video.hay_pantalla y no arrancado_por_uefi() y mira_vga() entonces modo_ref := R_VGA fin
+        hz_vistos := 100000000 div periodo
+        si modo_ref = R_VGA entonces
+            apunta2("multimedia: el refresco, con el retrazo de verdad de la VGA (3DAh): %u,%02u Hz\n", hz_vistos div 100, hz_vistos mod 100)
+        sino si arrancado_por_uefi() o no Video.hay_pantalla entonces
+            apunta0("multimedia: el refresco, a ritmo fijo (60 Hz): con UEFI (GOP) no hay retrazo que mirar\n")
+        sino
+            apunta("multimedia: el refresco, a ritmo fijo (60 Hz): la VGA no da un retrazo que valga (%u subidas en %u lecturas, %u dentro; cuadros de %u %u %u %u %u %u %u µs)\n", dirección(visto[0]))
+        fin
+    fin
+
+    ; el refresco siguiente, con el retrazo de verdad: falso si no llega
+    función espera_vga(): bool
+        variable ahora, sig, k, lim: nat32
+        ahora := ahora_us()
+        ; cuándo toca, por la cuenta: dormir hasta un poco antes
+        k := (ahora - último) div periodo + 1
+        sig := último + k * periodo
+        si sig - ahora > 2500 entonces dormir_hasta(sig - 1500) fin
+        ; y luego, mirando el puerto: que acabe el de ahora (si se está en
+        ; él) y empiece el siguiente
+        lim := ahora_us() + periodo * 2 + 5000
+        mientras bit_retrazo() <> 0 hacer
+            si ent32(ahora_us() - lim) > 0 entonces devolver falso fin
+        fin
+        mientras bit_retrazo() = 0 hacer
+            si ent32(ahora_us() - lim) > 0 entonces devolver falso fin
+        fin
+        último := ahora_us()
+        devolver cierto
+    fin
+
+    ; el siguiente cuadro a ritmo fijo (si se va con retraso de más de un
+    ; cuadro, desde ahora)
+    función espera_fijo()
+        variable ahora, sig: nat32
+        ahora := ahora_us()
+        sig := último + periodo
+        si ent32(ahora - sig) > ent32(periodo) entonces sig := ahora fin
+        si ent32(sig - ahora) > 0 entonces dormir_hasta(sig) fin
+        último := sig
+    fin
+
+    ; espera al refresco siguiente: 1 si es de verdad, 2 si es a ritmo fijo
+    público función espera_refresco(): nat32
+        prepara_refresco()
+        si modo_ref = R_VGA entonces
+            si espera_vga() entonces
+                fallos_vga := 0
+                devolver 1
+            fin
+            ; (no ha llegado: tres veces seguidas, y a ritmo fijo para siempre)
+            fallos_vga := fallos_vga + 1
+            si fallos_vga >= 3 entonces
+                modo_ref := R_FIJO
+                periodo := PERIODO_FIJO
+            fin
+            último := ahora_us()
+            devolver 2
+        fin
+        espera_fijo()
+        devolver 2
+    fin
+
+    ; ¿se está ahora en el retrazo? (a ritmo fijo: el primer 5 % del cuadro)
+    público función en_retrazo(): bool
+        prepara_refresco()
+        si modo_ref = R_VGA entonces devolver bit_retrazo() <> 0 fin
+        devolver (ahora_us() - último) mod periodo < periodo div 20
+    fin
+
+    función info_refresco(d: puntero a nat32)
+        variable b, al, fila, pasado: nat32
+        prepara_refresco()
+        b := 0
+        si modo_ref = R_VGA entonces b := 1 fin
+        si en_retrazo() entonces b := b ob 2 fin
+        si Video.hay_pantalla entonces b := b ob 4 fin
+        d[0] := b
+        d[1] := periodo
+        d[2] := 100000000 div periodo
+        d[3] := último
+        d[4] := alto_de(último)
+        al := 480
+        si Video.hay_pantalla entonces al := nat32(Video.pantalla.alto) fin
+        pasado := (ahora_us() - último) mod periodo
+        ; (la fila que se pinta: el 95 % del cuadro, la pantalla; el resto, el retrazo)
+        fila := pasado * al div (periodo - periodo div 20)
+        si fila > al entonces fila := al fin
+        d[5] := fila
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los sucesos con hora
+    ; -------------------------------------------------------------------------
+    función sucesos(b: nat32): nat32
+        variable p: puntero a nat32
+        variable d: puntero a Suceso_crudo
+        variable sig_n, caben, n, fin_seq, primero, bi, i: nat32
+        variable suya: bool
+        si no puede(b, 16, cierto) entonces devolver NO_VALE fin
+        p := puntero(b)
+        sig_n := p[0]
+        caben := p[1]
+        si caben > MAX_CRUDOS entonces caben := MAX_CRUDOS fin
+        si caben > 0 y no puede(p[2], caben * tamaño(Suceso_crudo), cierto) entonces devolver NO_VALE fin
+        d := puntero(p[2])
+        suya := dueño_de_activa() = actual.id
+        n := 0
+        p[3] := 0
+        bi := sin_interrupciones()
+        fin_seq := seq_crudo
+        primero := fin_seq - MAX_CRUDOS
+        si fin_seq < MAX_CRUDOS entonces primero := 0 fin
+        si sig_n = 0xFFFFFFFF o no suya entonces
+            sig_n := fin_seq
+        sino
+            si ent32(sig_n - primero) < 0 entonces
+                p[3] := 1                       ; (se han perdido los más viejos)
+                sig_n := primero
+            fin
+            si ent32(sig_n - seq_activa) < 0 entonces sig_n := seq_activa fin
+            si ent32(fin_seq - sig_n) < 0 entonces sig_n := fin_seq fin
+            mientras sig_n <> fin_seq y n < caben hacer
+                i := sig_n yb (MAX_CRUDOS - 1)
+                d[n].hora_lo := crudos[i].hora_lo
+                d[n].hora_hi := crudos[i].hora_hi
+                d[n].clase := crudos[i].clase
+                d[n].valor := crudos[i].valor
+                d[n].valor2 := crudos[i].valor2
+                d[n].seq := crudos[i].seq
+                n := n + 1
+                sig_n := sig_n + 1
+            fin
+        fin
+        reponer(bi)
+        p[0] := sig_n
+        devolver n
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La llamada 250 (usuario.cas)
+    ; -------------------------------------------------------------------------
+    público función atender_multimedia(qué: nat32, a: nat32, b: nat32): nat32
+        variable p: puntero a nat32
+        variable lo, hi, r: nat32
+        según nat16(qué)
+            caso M_RELOJ:
+                si a <> 0 y no puede(a, 8, cierto) entonces devolver NO_VALE fin
+                lo := reloj_us(hi)
+                si a <> 0 entonces
+                    p := puntero(a)
+                    p[0] := lo
+                    p[1] := hi
+                fin
+                devolver lo
+            caso M_DORMIR:
+                dormir_us(a)
+                devolver 0
+            caso M_REFRESCO:
+                si a > 1 entonces devolver NO_VALE fin
+                r := espera_refresco()
+                si a yb 1 <> 0 y Video.hay_pantalla entonces componer_ya() fin
+                devolver r
+            caso M_INFO:
+                si no puede(a, 24, cierto) entonces devolver NO_VALE fin
+                info_refresco(puntero(a))
+                devolver 1
+            caso M_SUCESOS:
+                devolver sucesos(a)
+        fin
+        devolver NO_VALE
+    fin
+
+fin Multimedia.

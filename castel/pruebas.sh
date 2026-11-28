@@ -413,6 +413,12 @@
 #      una orden, leer un registro, llevar y traer un archivo y «registros»;
 #      uno por conexión; caduca a los 60 s; «Echar»; tres malos, otro código y
 #      la pausa; Esc la cierra; y REMOTA.LOG (sin ningún código en él).
+#  60. (MULTIMEDIA, SOLO=multimedia) La API multimedia (docs/MULTIMEDIA.md;
+#      pruebas_multimedia.sh): MMPRUEBA.EXE con HD Audio y la VGA con retrazo
+#      de verdad, y con AC'97 y sin él (ritmo fijo de 60 Hz): el reloj en µs,
+#      Sleep(1) de 1 ms, el cursor de DirectSound al ritmo de lo que suena,
+#      Flip y WaitForVerticalBlank esperando al refresco, y la hora de las
+#      teclas (DirectInput y GetMessageTime) como se pulsaron.
 #  43. (AGENDA, SOLO=agenda) La Agenda (AGENDA.BIN; pruebas_agenda.sh): las
 #      repeticiones frente a python-dateutil, el cambio de hora, un .ICS de
 #      Google de ida y vuelta, los cumpleaños de una vCard, los festivos (la
@@ -461,6 +467,7 @@
 #   SOLO=oficina ./pruebas.sh     la primera y la 40 (OFICINA2: la oficina 1.1 en HVPRUN; pruebas_oficina.sh)
 #   SOLO=correo ./pruebas.sh      la primera y la 42 (CORREO: el cliente de correo; pruebas_correo.sh)
 #   SOLO=termo ./pruebas.sh       la primera y la 46 (TERMO: el Termómetro y su memoria USB; pruebas_termo.sh)
+#   SOLO=multimedia ./pruebas.sh  la primera y la 60 (MULTIMEDIA: el reloj en µs, dormir fino, el refresco, los sucesos con hora y lo sonado; pruebas_multimedia.sh)
 #   SOLO=agenda ./pruebas.sh      la primera y la 43 (AGENDA: la Agenda; pruebas_agenda.sh)
 #   SOLO=cuentas ./pruebas.sh     la primera y la 44 (CUENTAS32: Cuentas 2; pruebas_cuentas.sh)
 #   SOLO=pintura ./pruebas.sh     la primera y la 45 (PINTURA32: Pintura 2; pruebas_pintura.sh)
@@ -536,6 +543,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_informe.sh         # (INFORME-DISP) la parte 19 bis, como informe_disp
 . $AQUI/pruebas_uefi.sh            # (UEFI) la parte 48, como parte_uefi
 . $AQUI/pruebas_agenda.sh          # (AGENDA) la parte 43, como parte_agenda
+. $AQUI/pruebas_multimedia.sh      # (MULTIMEDIA) la parte 60, como parte_multimedia
 . $AQUI/pruebas_cuentas.sh         # (CUENTAS32) la parte 44, como parte_cuentas
 . $AQUI/pruebas_pintura.sh         # (PINTURA32) la parte 45, como parte_pintura
 . $AQUI/pruebas_cortes.sh          # (CORTES) la parte 37, como parte_cortes
@@ -571,7 +579,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|multimedia) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6343,6 +6351,7 @@ if parte08 correo; then parte_correo; else echo "  (SOLO=${SOLO08:-$SOLO}: sin C
 if parte08 termo; then parte_termo; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Termómetro)"; fi   # (TERMO) la 46
 if parte08 uefi; then parte_uefi; else echo "  (SOLO=${SOLO08:-$SOLO}: sin UEFI)"; fi   # (UEFI) la 48
 if parte08 agenda; then parte_agenda; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la Agenda)"; fi   # (AGENDA) la parte 43
+if parte08 multimedia; then parte_multimedia; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la API multimedia)"; fi   # (MULTIMEDIA) la parte 60
 if parte08 cuentas; then parte_cuentas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Cuentas 2)"; fi   # (CUENTAS32) la 44
 if parte08 pintura; then parte_pintura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pintura 2)"; fi   # (PINTURA32) la 45
 if parte08 cortes; then parte_cortes; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los cortes de la red)"; fi   # (CORTES)

@@ -1140,6 +1140,11 @@ static int hay_quit;
 static i32 codigo_quit;
 static u32 hora_msg;
 static POINT pos_msg;
+/* (MULTIMEDIA) la hora del suceso del núcleo que se está pasando a mensajes
+ * (la de la tecla, el clic o el movimiento, en ms como GetTickCount): la
+ * llevan los mensajes que salen de él (GetMessageTime) */
+static u32 hora_ev;
+static int con_hora_ev;
 LRESULT enviar(Wnd *w, u32 m, WPARAM wp, LPARAM lp)
 {
 	if (!w || !w->proc)
@@ -1158,7 +1163,7 @@ void poner_mensaje(Wnd *w, u32 m, WPARAM wp, LPARAM lp)
 	x->message = m;
 	x->wParam = wp;
 	x->lParam = lp;
-	x->time = GetTickCount();
+	x->time = con_hora_ev ? hora_ev : GetTickCount();
 	x->pt.x = raton_x();
 	x->pt.y = raton_y();
 }
@@ -1400,11 +1405,38 @@ int leer_teclas(u32 *m, int de_dx)
 	}
 	return suya;
 }
+/* (MULTIMEDIA) cuándo ha cambiado cada tecla, por la cola de los sucesos con
+ * hora del núcleo (la 250, 4): para la hora de WM_KEYDOWN y WM_KEYUP */
+static u32 hora_tecla[256];
+static u32 mm_desde = 0xFFFFFFFF;
+static void horas_teclas(void)
+{
+	SucesoMM e[32];
+	u32 n, k;
+	do {
+		n = sys_sucesos_mm(&mm_desde, e, 32, 0);
+		for (k = 0; k < n; k++)
+			if ((e[k].clase & 0xFFFF) == MM_TECLA)
+				hora_tecla[(e[k].clase >> 16) & 255] = (u32)((((u64)e[k].hora_hi << 32) | e[k].hora_lo) / 1000);
+	} while (n == 32);
+}
+static void tecla_msg_hora(u32 k, int baja)
+{
+	u32 h = hora_tecla[k & 255];
+	/* (si la cola no la ha visto, o es de hace mucho: la de ahora) */
+	if (h && (u32)(GetTickCount() - h) < 2000) {
+		con_hora_ev = 1;
+		hora_ev = h;
+	}
+	tecla_msg(k, baja, 0);
+	con_hora_ev = 0;
+}
 static void mira_teclas(void)
 {
 	u32 m[16], k;
 	int suya;
 	static int era_suya;
+	horas_teclas();
 	suya = leer_teclas(m, 0) == 1;
 	if (suya && !era_suya) {
 		/* (acaba de ser la activa: lo pulsado antes no es para ella) */
@@ -1426,7 +1458,7 @@ static void mira_teclas(void)
 	for (k = 0; k < 256; k++) {
 		u32 b = 1u << (k & 31), ahora = m[k >> 5] & b, antes = teclas[k >> 5] & b, entremedias = m[8 + (k >> 5)] & b;
 		if ((ahora && !antes) || (!ahora && !antes && entremedias)) {
-			tecla_msg(k, 1, 0);
+			tecla_msg_hora(k, 1);
 			if (credito[k] < 4)
 				credito[k]++;
 		}
@@ -1434,7 +1466,7 @@ static void mira_teclas(void)
 	for (k = 0; k < 256; k++) {
 		u32 b = 1u << (k & 31), ahora = m[k >> 5] & b, antes = teclas[k >> 5] & b, entremedias = m[8 + (k >> 5)] & b;
 		if (!ahora && (antes || entremedias))
-			tecla_msg(k, 0, 0);
+			tecla_msg_hora(k, 0);
 	}
 	memcpy(teclas, m, sizeof teclas);
 	(void)teclas_antes;
@@ -1687,6 +1719,7 @@ void bomba(int esperar)
 {
 	Wnd *w, *sig;
 	Suceso s;
+	u64 hora;
 	int n = 0;
 	(void)esperar;
 	if (!escritorio)
@@ -1694,8 +1727,12 @@ void bomba(int esperar)
 	mira_teclas();
 	for (w = escritorio->hijas; w; w = sig) {
 		sig = w->sig;
-		while (w->vn && n < 64 && sys_suceso(w->vn, &s) == 1) {
+		while (w->vn && n < 64 && sys_suceso_hora(w->vn, &s, &hora) == 1) {
+			/* (MULTIMEDIA) los mensajes de este suceso, con su hora */
+			hora_ev = (u32)(hora / 1000);
+			con_hora_ev = sys_mm();
 			suceso(w, &s);
+			con_hora_ev = 0;
 			n++;
 			if (!wnd((HWND)w))
 				break;

@@ -28,7 +28,7 @@
 ; =============================================================================
 módulo Raton
 
-    importar Cpu, Pozo, Tareas, Consola, Registro, Formato, Textos32, Multiboot, Touchpad     ; (PS2) Registro: la línea del 8042; (TOUCHPAD) Tareas, Consola, Formato, Textos32, Multiboot, Touchpad; (sin8042) Multiboot, Textos32
+    importar Cpu, Pozo, Tareas, Consola, Registro, Formato, Textos32, Multiboot, Touchpad, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de cada movimiento; (PS2) Registro: la línea del 8042; (TOUCHPAD) Tareas, Consola, Formato, Textos32, Multiboot, Touchpad; (sin8042) Multiboot, Textos32
 
     constante DATOS = 0x60
     constante ESTADO = 0x64
@@ -40,6 +40,7 @@ módulo Raton
     público tipo Clic = estructura              ; un cambio de botones
         x, ye: ent32                            ; dónde estaba la flecha
         botones: nat32                          ; cómo quedan
+        hora: nat32                             ; (MULTIMEDIA) cuándo (µs, los 32 bits bajos)
     fin
 
     público variable hay_ratón: bool
@@ -49,6 +50,7 @@ módulo Raton
     público variable ratón_botones: nat32       ; los que están pulsados
     público variable movido_x, movido_y: ent32  ; (JUEGOS) lo que se ha movido de verdad (sin topar con el borde), desde siempre
     público variable paquetes: nat32            ; los movimientos que han llegado
+    público variable hora_movido: nat32         ; (MULTIMEDIA) cuándo llegó el último movimiento (µs, los 32 bits bajos)
     variable ancho, alto: ent32                 ; hasta dónde llega
     variable trozo: arreglo [4] de byte
     variable cuántos: nat32
@@ -354,6 +356,7 @@ módulo Raton
             para i desde 0 hasta tp_n_cambios - 1 hacer movido(0, 0, botones_de(tp_cambios[i])) fin
         fin
         rueda := rueda + tp_rueda
+        si tp_rueda <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(tp_rueda), 0) fin    ; (MULTIMEDIA)
         rueda_h := rueda_h + tp_rueda_h
         tp_recogido()
     fin
@@ -519,6 +522,11 @@ módulo Raton
     ; tapadas.
     función movido(dx: ent32, dy: ent32, botones: nat32)
         paquetes := paquetes + 1
+        ; (MULTIMEDIA) a la cola de los sucesos con hora (lo movido y los botones como quedan)
+        si dx <> 0 o dy <> 0 o botones <> ratón_botones entonces
+            apunta_crudo(S_RATÓN, botones, nat32(dx), nat32(dy))
+            hora_movido := crudos[(seq_crudo - 1) yb (MAX_CRUDOS - 1)].hora_lo
+        fin
         movido_x := movido_x + dx               ; (JUEGOS) para los juegos: el ratón relativo
         movido_y := movido_y + dy
         ratón_x := ratón_x + dx
@@ -533,6 +541,7 @@ módulo Raton
                 cola[cola_ent mod COLA].x := ratón_x
                 cola[cola_ent mod COLA].ye := ratón_y
                 cola[cola_ent mod COLA].botones := ratón_botones
+                cola[cola_ent mod COLA].hora := hora_movido      ; (MULTIMEDIA)
                 cola_ent := cola_ent + 1
             fin
         fin
@@ -544,6 +553,7 @@ módulo Raton
         variable b: nat32
         b := sin_interrupciones()
         rueda := rueda + n
+        si n <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(n), 0) fin    ; (MULTIMEDIA)
         reponer(b)
     fin
 
@@ -622,6 +632,7 @@ módulo Raton
                         dx := ent32(trozo[3] yb 0x0F)
                         si dx >= 8 entonces dx := dx - 16 fin
                         rueda := rueda - dx
+                        si dx <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(0 - dx), 0) fin    ; (MULTIMEDIA)
                     fin
                 sino
                     paquetes := paquetes + 1
@@ -643,6 +654,7 @@ módulo Raton
         c.x := cola[cola_sal mod COLA].x
         c.ye := cola[cola_sal mod COLA].ye
         c.botones := cola[cola_sal mod COLA].botones
+        c.hora := cola[cola_sal mod COLA].hora           ; (MULTIMEDIA)
         cola_sal := cola_sal + 1
         reponer(b)
         devolver cierto
