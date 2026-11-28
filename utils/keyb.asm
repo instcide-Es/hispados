@@ -768,13 +768,24 @@ prepara:
 .r:
         ret
 
+; (1, n, c: el carácter c n veces; así el recuadro de msg_grande ocupa
+; menos y TECLADO sigue cabiendo con LH en el hueco de 4 KB del HP Mini)
 puts:
         lodsb
         test al, al
         jz .r
+        mov cx, 1
+        cmp al, 1
+        jne .c
+        lodsb
+        mov cl, al
+        lodsb
+.c:
         mov dl, al
         mov ah, 2
+.e:
         int 0x21
+        loop .e
         jmp puts
 .r:
         ret
@@ -1204,17 +1215,17 @@ sm_gdt      times 16 db 0
             db 0, 0x93, 0, 0
             times 16 db 0
 
+; (1, n, c = c n veces: ver puts)
 msg_usage   db "Uso: TECLADO [SP|ES|US] [/MAC|/NOMAC]", 13, 10
-            db "  SP o ES  teclado espa", 0xA4, "ol        US  teclado estadounidense", 13, 10
-            db "  /MAC     teclas que faltan en los port", 0xA0, "tiles de Apple (Alt = Opci", 0xA2, "n):", 13, 10
-            db "           Ctrl+Retroceso = Supr, Alt+Retroceso = Insertar,", 13, 10
-            db "           Alt+izquierda/derecha = Inicio/Fin, Alt+arriba/abajo = RePág/AvPág", 13, 10
-            db "           (se activan solas si el equipo es de Apple)", 13, 10
+            db "  SP o ES  teclado espa", 0xA4, "ol", 1, 8, " ", "US  teclado estadounidense", 13, 10
+            db "  /MAC", 1, 5, " ", "teclas que faltan en los port", 0xA0, "tiles de Apple (Alt = Opci", 0xA2, "n):", 13, 10
+            db 1, 11, " ", "Ctrl+Retroceso = Supr, Alt+Retroceso = Insertar,", 13, 10
+            db 1, 11, " ", "Alt+izquierda/derecha = Inicio/Fin, Alt+arriba/abajo = RePág/AvPág", 13, 10
+            db 1, 11, " ", "(se activan solas si el equipo es de Apple)", 13, 10
             db "  /NOMAC   las quita", 13, 10, 0
 msg_inst    db "Teclado: espa", 0xA4, "ol (SP) instalado.", 13, 10, 0
 ; (lo dice al instalarse con SP: la tecla que más se busca)
-msg_ayuda   db "  La barra \ es AltGr + ", 0xA7, " (la tecla de la izquierda del 1); la @, AltGr + 2;", 13, 10
-            db "  la ", 0x87, ", la tecla de la derecha de la ", 0xA4, " (o la del acento y luego c).", 13, 10, 0
+msg_ayuda   db "  \ = AltGr + ", 0xA7, " (a la izquierda del 1), @ = AltGr + 2, ", 0x87, " = a la derecha de la ", 0xA4, 13, 10, 0
 msg_cur_es  db "Teclado activo: espa", 0xA4, "ol (SP).", 13, 10, 0
 msg_cur_us  db "Teclado activo: estadounidense (US).", 13, 10, 0
 msg_mac     db "Teclado de Mac: Ctrl+Retroceso = Supr, Alt+flechas = Inicio/Fin/RePág/AvPág,", 13, 10
@@ -1224,11 +1235,10 @@ msg_remap   db "Remapeo de teclas de TECLAS.INI activo.", 13, 10, 0
 msg_sinmem  db "TECLADO: no hay memoria suficiente.", 13, 10, 0
 ; si no se instala, que se vea: sin él las teclas van como en EE. UU.
 msg_grande  db 13, 10
-            db 0xC9, 66 dup (0xCD), 0xBB, 13, 10
-            db 0xBA, "  ¡ATENCION! EL TECLADO ESPAÑOL NO SE HA PODIDO CARGAR.           ", 0xBA, 13, 10
-            db 0xBA, "  Las teclas van como en un teclado de EE. UU.: la ñ sale con ;   ", 0xBA, 13, 10
-            db 0xBA, "  y la barra \ con la tecla de la derecha de la ñ (la de la ç).   ", 0xBA, 13, 10
-            db 0xC8, 66 dup (0xCD), 0xBC, 13, 10, 13, 10, 0
+            db 0xC9, 1, 66, 0xCD, 0xBB, 13, 10
+            db 0xBA, "  ¡ATENCION! EL TECLADO ESPAÑOL NO SE HA PODIDO CARGAR.", 1, 11, " ", 0xBA, 13, 10
+            db 0xBA, "  Van las teclas de EE. UU.: la ñ es ; y la \ la de la ç.", 1, 9, " ", 0xBA, 13, 10
+            db 0xC8, 1, 66, 0xCD, 0xBC, 13, 10, 13, 10, 0
 seg_orig    dw 0                    ; segmento del programa (desde su copia)
 
 teclas_path db "\HISPADOS\TECLAS.INI", 0

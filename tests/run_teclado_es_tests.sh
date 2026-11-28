@@ -87,7 +87,7 @@ caso() {
   tr -d '\r' < $T/serie_$n | iconv -f CP437 -t UTF-8 > $T/s_$n.txt
   s=$T/s_$n.txt
   grep -q 'Teclado: español (SP) instalado.' $s && ok "el arranque dice «Teclado: español (SP) instalado.»" || ko "el arranque no dice que el teclado es el español"
-  grep -qF 'La barra \ es AltGr + º' $s && ok "y la ayuda de la barra (AltGr + º)" || ko "sin la ayuda de la barra"
+  grep -qF '\ = AltGr + º' $s && ok "y la ayuda de la barra (AltGr + º)" || ko "sin la ayuda de la barra"
   grep -q 'NO SE HA PODIDO CARGAR' $s && ko "TECLADO dice que no se ha podido cargar"
   if grep -a '>REM ' $s | sed 's/.*>REM //' | grep -qxF -- "$esp"; then
     ok "REM $esp (ñ, Ñ, AltGr+º = \\, AltGr+2 = @, ´ + a, < >, ´ + c, la tecla de la Ç y con Mayús)"
