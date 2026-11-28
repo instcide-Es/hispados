@@ -453,7 +453,9 @@ for arq in 64 32; do
   uarranca "$O" $Q
   espera 'C:\\>' 120 || ko "uefi$arq: no llega a C:\\>"
   sleep 1
-  orden 'APAGAR /INFO' 3
+  # (con HispaBIOS 0.7 lo de la línea serie también pasa por TECLADO SP, como
+  # el teclado del firmware: la «/» española es Mayús + 7, que en EE. UU. es «&»)
+  orden 'APAGAR &INFO' 3
   orden 'GUARDA'
   if termina 30; then ok "uefi$arq: QEMU se apaga solo ($(segundos) s)"; else ko "uefi$arq: no se ha apagado"; fi
   cierra; uconsola

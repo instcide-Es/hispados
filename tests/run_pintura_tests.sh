@@ -118,12 +118,13 @@ cp "$IMG" $T/f.img
 # sitio para los BMP grandes que se guardan (el disquete ya va lleno): fuera
 # los datos que Pintura no usa, sin tocar los módulos (la lista de accesos se
 # comprueba). Los dos que se guardan (COPIA.BMP y G2.BMP, 241 078 octetos)
-# piden unos 246 KB libres después de copiar los de prueba: se quita de sobra
+# piden unos 246 KB libres después de copiar los de prueba (HSPCD tampoco hace
+# falta: su CONFIG.SYS no lo carga; 0.9.33, HSPCD 0.2 ocupa 5 KB más): se quita de sobra
 # y se comprueba aquí, para que, si el disquete vuelve a crecer, la prueba lo
 # diga claro en vez de dar «No se ha podido guardar la imagen.»
 for f in ::HISPADOS/HISPA.WAV ::HISPADOS/JUEGOS/SMS/BUZO.SMS ::HISPADOS/JUEGOS/NES/HISPA1.NES ::HISPADOS/AUDICION.COM ::BIN/FSTEST.COM ::HISPADOS/EQUIPO.COM ::HISPADOS/HSPUSB.SYS \
     ::HISPADOS/HSPSND.COM ::HISPADOS/HSPRED.COM ::HISPADOS/CONFRED.COM ::HISPADOS/PING.COM ::HISPADOS/DESCARGA.COM ::HISPADOS/CONSOLA.COM ::HISPADOS/ACTUALIZ.COM \
-    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM; do
+    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM ::HISPADOS/HSPCD.SYS; do
   mdel -i $T/f.img $f > /dev/null 2>&1
 done
 mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
@@ -340,12 +341,13 @@ cp "$IMG" $T/f.img
 # sitio para los BMP grandes que se guardan (el disquete ya va lleno): fuera
 # los datos que Pintura no usa, sin tocar los módulos (la lista de accesos se
 # comprueba). Los dos que se guardan (COPIA.BMP y G2.BMP, 241 078 octetos)
-# piden unos 246 KB libres después de copiar los de prueba: se quita de sobra
+# piden unos 246 KB libres después de copiar los de prueba (HSPCD tampoco hace
+# falta: su CONFIG.SYS no lo carga; 0.9.33, HSPCD 0.2 ocupa 5 KB más): se quita de sobra
 # y se comprueba aquí, para que, si el disquete vuelve a crecer, la prueba lo
 # diga claro en vez de dar «No se ha podido guardar la imagen.»
 for f in ::HISPADOS/HISPA.WAV ::HISPADOS/JUEGOS/SMS/BUZO.SMS ::HISPADOS/JUEGOS/NES/HISPA1.NES ::HISPADOS/AUDICION.COM ::BIN/FSTEST.COM ::HISPADOS/EQUIPO.COM ::HISPADOS/HSPUSB.SYS \
     ::HISPADOS/HSPSND.COM ::HISPADOS/HSPRED.COM ::HISPADOS/CONFRED.COM ::HISPADOS/PING.COM ::HISPADOS/DESCARGA.COM ::HISPADOS/CONSOLA.COM ::HISPADOS/ACTUALIZ.COM \
-    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM; do
+    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM ::HISPADOS/HSPCD.SYS; do
   mdel -i $T/f.img $f > /dev/null 2>&1
 done
 mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS

@@ -110,7 +110,8 @@ for arq in 64 32; do
   grep -aqE 'EFI +<DIR>' $S && ok "DIR ve la carpeta EFI de la memoria" || ko "DIR no ve la carpeta EFI"
   n=$(grep -ac 'BdsDxe: loading' $S)
   [ "$n" -le 1 ] && ok "no se ha reiniciado" || ko "se ha reiniciado ($n arranques)"
-  grep -aq 'los lleva el firmware' $S && ok "HSPCD deja la controladora SATA al firmware" || ko "HSPCD no avisa de la SATA"
+  # (HSPCD 0.2: de la SATA solo toma el puerto del lector; el disco, el firmware)
+  grep -aq 'de la SATA, solo el lector (el disco sigue con el firmware)' $S && ok "HSPCD deja el disco de la SATA al firmware (solo toma el lector)" || ko "HSPCD no avisa de la SATA"
   grep -aq 'HSPUSB no se carga' $S && ok "HSPUSB deja el USB al firmware" || echo "  (HSPUSB no se carga en esta configuración)"
   # (HSPRED, tecleado antes de DIR, con la e1000 de QEMU, que solo da sus registros
   # en memoria: usa el modo «irreal». Sin la base de su GDT, con HispaBIOS el
