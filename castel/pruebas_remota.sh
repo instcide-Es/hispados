@@ -259,4 +259,33 @@ else ko "(R3) lo que ha quedado: AUTORIZA.TXT $([ -s $X/AUT2.TXT ] && echo sí |
 local fuga=0
 for c in $(grep -o '^c[1-7] [0-9]*' $X/cliente.txt | awk '{print $2}'); do grep -aq "$c" $X/q.txt $X/REMOTA.LOG 2> /dev/null && fuga=1; done
 if [ $fuga = 0 ]; then ok "ningún código sale por el puerto serie ni en REMOTA.LOG (solo en la ventana)"; else ko "un código sale por el puerto serie o en REMOTA.LOG"; fi
+# ---- (0.8.15) sin un administrador con contraseña: lo confirma la pantalla ----
+# (el Acer, 28/11: pedía la contraseña de un administrador que no había, y
+# «no es correcta»). Sin usuarios, solo uno normal y un administrador sin
+# contraseña: la ventanita del núcleo («Sí, dárselo») y se abre; nunca un
+# equipo sin poder abrirla desde su pantalla
+local caso u
+for caso in sin normal adminsin; do
+  cp $X/sis.img $X/s_$caso.img
+  mdel -i $X/s_$caso.img ::HISPA/USUARIOS.TXT 2> /dev/null
+  case $caso in
+    normal) printf 'HISPA-USUARIOS 1\r\nu=1|N|1|0|BIBLIO|Biblio|\r\n' > $X/U_$caso.TXT ;;
+    adminsin) printf 'HISPA-USUARIOS 1\r\nu=1|A|1|0|ANA|Ana|\r\n' > $X/U_$caso.TXT ;;
+  esac
+  [ $caso != sin ] && mcopy -o -i $X/s_$caso.img $X/U_$caso.TXT ::HISPA/USUARIOS.TXT
+  QEMU_MAS="-nic user,model=e1000" CAPTURAS=$X ESCRIBE=1 SATA=$X/s_$caso.img MEMORIA=128 MODULOS= ARRANQUE=escritorio $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+    ":hasta 150 1 escritorio: en marcha" ":pausa 8" ":tecla ret" ":pausa 6" ":tecla meta_l-r" ":pausa 1" "$BORRA" ":escribe \\HISPA\\SSHD.BIN /REMOTA" ":tecla ret" \
+    ":hasta 40 1 remota: pide la confirmaci" ":hasta 20 1 remota: sin un admin" ":pausa 4" ":captura conf_$caso" ":tecla s" ":tecla ret" ":hasta 60 1 remota: ABIERTA" ":pausa 3" \
+    ":tecla esc" ":hasta 20 1 CERRADA" ":pausa 3" > $X/conf_$caso.sal 2>&1
+  tr -d '\r' < $X/conf_$caso.sal > $X/conf_$caso.txt
+  S=$X/conf_$caso.txt
+  case $caso in
+    sin) mira "(0.8.15) sin usuarios: «Dejar entrar a Claude» lo confirma la ventanita del núcleo y se abre" "remota: pide la confirmaci.n del n.cleo (sin usuarios)" "remota: ABIERTA la consola remota" ;;
+    normal) mira "(0.8.15) solo un usuario normal (como el HP Mini con Biblio2): sin contraseña que pedir, la ventanita del núcleo («Dejar entrar a Claude») y se abre; sin el modo administrador" \
+      "remota: sin un administrador con contrase.a: pide la confirmaci.n del n.cleo" "permisos: .Dejar entrar a Claude., confirmado en la pantalla" "remota: ABIERTA la consola remota" ;;
+    adminsin) mira "(0.8.15) un administrador sin contraseña (como el Acer): lo mismo, la ventanita y se abre (antes: «la contraseña no es esa»)" \
+      "remota: sin un administrador con contrase.a: pide la confirmaci.n del n.cleo" "permisos: .Dejar entrar a Claude., confirmado en la pantalla" "remota: ABIERTA la consola remota" ;;
+  esac
+  if [ $caso != sin ] && grep -q "permisos: modo administrador para SSHD.BIN" $S; then ko "(0.8.15) $caso: SSHD /REMOTA se ha llevado el modo administrador"; fi
+done
 }

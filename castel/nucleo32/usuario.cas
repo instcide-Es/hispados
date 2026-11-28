@@ -920,6 +920,7 @@ módulo Usuario
             caso 170, 171:
                 devolver atender_explorador(n, a, b)
             caso 172:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) la visita no pone el tapiz (\HISPA\FONDO.HPM)
                 devolver atender_tapiz(a, b)             ; (MIRADOR) una imagen como tapiz
             caso 174:
                 devolver atender_ajuste(a, b)           ; (PANEL) los ajustes del Panel de control (preferencias.cas)
@@ -996,10 +997,12 @@ módulo Usuario
             caso 60..68:
                 devolver atender_instalar(n, a, b, c)
             caso 130:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni quitar memorias USB
                 devolver Usbcal.quitar(a)
             caso 131:
                 devolver Unidades.cambios
             caso 132:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni expulsar el CD
                 devolver Cdcal.expulsar(a)                     ; (CD)
             caso 133:
                 ; (CD) montar una imagen de disco
@@ -1369,14 +1372,35 @@ módulo Usuario
         según motivo_admin
             caso 1: devolver "Para instalar hace falta la contraseña de un administrador"
             caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
+            caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
         fin
         devolver "(cambiar y borrar los archivos del sistema)"
+    fin
+
+    ; (0.8.15) «Dejar entrar a Claude» sin un administrador con contraseña:
+    ; solo SSHD /REMOTA, solo con el escritorio y solo la persona de la
+    ; pantalla (la sesión), con «Sí, dárselo». 1 sí; 0 no; DENEGADO si no toca
+    función confirma_remota(): nat32
+        variable sí: bool
+        si actual.sello <> SELLO_SSHD o actual.visita <> 0 entonces devolver DENEGADO fin
+        si no escritorio_en_marcha o no hay_pantalla entonces devolver DENEGADO fin
+        si hay_cuentas y actual.uid <> sesión y actual.uid <> 0 entonces devolver DENEGADO fin
+        tomar(cerrojo_admin)
+        motivo_admin := 3
+        sí := pregunta_en_pantalla()
+        soltar(cerrojo_admin)
+        si sí entonces
+            imprimir1("permisos: «Dejar entrar a Claude», confirmado en la pantalla (la tarea %u)\n", actual.id)
+            devolver 1
+        fin
+        imprimir1("permisos: «Dejar entrar a Claude», no confirmado en la pantalla (la tarea %u)\n", actual.id)
+        devolver 0
     fin
 
     función pide_admin(a: nat32, b: nat32): nat32
         variable sí, con_clave: bool
         variable c: puntero a Cuenta
-        si b > 2 entonces b := 0 fin
+        si b > 3 entonces b := 0 fin
         según a
             caso 1:
                 actual.admin := falso
@@ -1391,6 +1415,11 @@ módulo Usuario
                     devolver DENEGADO
                 fin
                 si actual.admin entonces devolver 1 fin
+                ; (0.8.15) el motivo 3: SSHD /REMOTA, en un equipo sin un
+                ; administrador con contraseña (sin usuarios, solo normales,
+                ; o administradores sin ella): lo confirma quien está delante de
+                ; la pantalla, con el botón; no da el modo administrador
+                si b = 3 entonces devolver confirma_remota() fin
                 ; (USUARIOS) solo un administrador, y con SU contraseña si la tiene
                 si hay_cuentas y no es_admin_uid(actual.uid) entonces
                     imprimir2("permisos: el modo administrador es solo para un administrador (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
@@ -2547,6 +2576,7 @@ módulo Usuario
                 devolver SOLO_LECTURA
             fin
             si b <> 0xFFFFFFFF y no puede_escribir(u, ruta) entonces devolver DENEGADO fin     ; (PROTEGE)
+            si b = 0xFFFFFFFF y actual.visita <> 0 y no puede_leer(u, ruta) entonces devolver DENEGADO fin    ; (AUDITORÍA V3) la visita: ni si existe
             devolver poner_atributos(u, ruta, b)
         fin
         si no escritorio_en_marcha o no es_de(a, actual.id) o no puede(b, tamaño(Suelta), falso) entonces devolver NO_VALE fin

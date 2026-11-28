@@ -409,7 +409,7 @@ VERSION_0814 = '0.8.14'
 # multimedia.cas, la 250; sonido 1.1, win32 1.4), el CD de música de verdad
 # (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
 # del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
-# Suben base, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
+# Suben base, wifi 0.8.15, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
 # con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7.
 # Y en la base, la vuelta 3 de la auditoría (sobre la 0.8.14): \I2C.TXT, \SDIO.TXT y
 # \SDHCI.TXT solo de ACPI.BIN y de la unidad del sistema, y sus escrituras solo en
@@ -515,7 +515,9 @@ SISTEMA = [
     # del EFUSE y la prueba de antenas al encender; WIFI.LOG con la antena y la recepción; \SDIO.TXT también de C:
     # (0.8.14) (ACER-TÁCTIL) sin la prueba de las 6 maneras de la antena al encender la RTL8723BS
     # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
-    ('wifi', VERSION_0814, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.15) (AUDITORÍA V3) \SDIO.TXT solo de la unidad del sistema; la controladora, en la zona de
+    # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
+    ('wifi', VERSION_0815, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),

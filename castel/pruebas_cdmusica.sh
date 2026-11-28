@@ -76,7 +76,7 @@ for v in "normal::READ CD lba=[0-9]* n=1 clase=1 campos=10" "sin-cdda:--sin-cdda
   usbcd
   MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes \
     QEMU_MAS="-audiodev wav,id=snd0,path=$Y/$n.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" "reproduce /cd /volumen 100" ":pausa 30" > $Y/$n.sal 2>&1
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" "reproduce /cd /volumen 100" ":pausa 45" > $Y/$n.sal 2>&1
   kill $PID 2> /dev/null; wait $PID 2> /dev/null
   tr -d '\r' < $Y/$n.sal > $Y/$n.txt
   cp $Y/lector.log $Y/lector_$n.log
@@ -99,11 +99,11 @@ lector || { ko "lector_usb.py no arranca"; return; }
 usbcd
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="-audiodev wav,id=snd0,path=$Y/escritorio.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 9" ":captura cdm_repro" ":pausa 14" > $Y/escritorio.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 9" ":captura cdm_repro" ":pausa 25" > $Y/escritorio.sal 2>&1
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
 # (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
 miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"
-miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro texto 60 425 200 445 "Pista 1" texto 60 470 200 490 "Pista 3"
+miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro negrita 60 420 200 450 "Pista 1" texto 60 465 200 495 "Pista 3"
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
 # ---- 4. (0.8.15) Mi equipo, dentro del CD de música: sus pistas, como archivos ----

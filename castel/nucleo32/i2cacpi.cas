@@ -128,6 +128,21 @@ módulo I2cacpi
     ; I2C1) y las zonas de las I2C de su «i2c=» (que ya se han mirado:
     ; zona_de_aparato). Antes, en cualquier dirección: con un \I2C.TXT puesto
     ; por cualquiera en la raíz, el núcleo se escribía a sí mismo
+    ; (las zonas de una I2C de LPSS: alineadas, de un aparato y no de otro del
+    ; PCI que no sea de LPSS)
+    función zona_de_lpss(b0: nat32, b1: nat32): bool
+        variable c: nat32
+        si (b0 yb 0xFFF) <> 0 o (b1 yb 0xFFF) <> 0 entonces devolver falso fin
+        si no zona_de_aparato(b0, 0x2000) o (b1 <> 0 y no zona_de_aparato(b1, 0x1000)) entonces devolver falso fin
+        c := clase_de_la_zona(b0, 0x2000)
+        si c <> 0xFFFFFFFF y c <> 0x0C80 entonces devolver falso fin
+        si b1 <> 0 entonces
+            c := clase_de_la_zona(b1, 0x1000)
+            si c <> 0xFFFFFFFF y c <> 0x0C80 entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
     constante MAX_ESCRITURAS = 64
     variable escrituras, esperado: nat32
     variable z_pag, z_m: nat32                  ; la última página puesta (no se gasta otra para la misma)
@@ -294,7 +309,7 @@ módulo I2cacpi
                 l_fm[k][1] := número(q, 10)
                 l_fm[k][2] := número(q, 10)
                 ; (AUDITORÍA V3) sus zonas, de un aparato (no la memoria)
-                si (l_base[k] yb 0xFFF) <> 0 o (l_base1[k] yb 0xFFF) <> 0 o no zona_de_aparato(l_base[k], 0x2000) o (l_base1[k] <> 0 y no zona_de_aparato(l_base1[k], 0x1000)) entonces
+                si no zona_de_lpss(l_base[k], l_base1[k]) entonces
                     apunta2("i2c: (\\I2C.TXT) la I2C en %08Xh / %08Xh no es la zona de un aparato: no se usa\n", l_base[k], l_base1[k])
                 sino
                     n_lpss := n_lpss + 1
@@ -479,7 +494,7 @@ módulo I2cacpi
                     reg := número(p, 16)
                 fin
             fin
-            si base <> 0 y ((base yb 0xFFF) <> 0 o (base1 yb 0xFFF) <> 0 o no zona_de_aparato(base, 0x1000) o (base1 <> 0 y no zona_de_aparato(base1, 0x1000))) entonces
+            si base <> 0 y no zona_de_lpss(base, base1) entonces
                 apunta2("i2c: «i2c=» en la línea del cargador: %08Xh / %08Xh no es la zona de un aparato: no se usa\n", base, base1)     ; (AUDITORÍA V3)
             sino si base <> 0 y n_lpss < MAX_LPSS entonces
                 llenar(puntero(nat32(dirección(l_ss[n_lpss]))), 12, 0)
