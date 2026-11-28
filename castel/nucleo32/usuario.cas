@@ -1020,7 +1020,7 @@ módulo Usuario
                 si n = 156 y no actual.servicio entonces devolver NO_VALE fin  ; (PROTEGE)
                 devolver atender_dispositivos(n, a, b, c)
             caso 157:
-                devolver pide_admin(a)                  ; (PROTEGE) el modo administrador
+                devolver pide_admin(a, b)               ; (PROTEGE) el modo administrador ((AUDITORÍA P8) b, el motivo)
             caso 159:
                 ; (I2CHID) el servicio de ACPI da un touchpad HID sobre I2C (0: ya están todos)
                 si no actual.servicio entonces devolver NO_VALE fin
@@ -1315,7 +1315,9 @@ módulo Usuario
         variable k: nat32
         variable x, yy: ent32
         copiar_hasta(opciones, actual.nombre, 200)
-        concatenar(opciones, " pide el modo administrador|(cambiar y borrar los archivos del sistema)|-|Sí, dárselo|No")
+        concatenar(opciones, " pide el modo administrador|")
+        concatenar(opciones, texto_del_motivo())
+        concatenar(opciones, "|-|Sí, dárselo|No")
         x := ent32(pantalla.ancho div 2) - 180
         yy := ent32(pantalla.alto div 2) - 70
         hay_respuesta := falso
@@ -1342,9 +1344,21 @@ módulo Usuario
         devolver buscar(línea_del_cargador(), "termo") <> nulo
     fin
 
-    función pide_admin(a: nat32): nat32
+    ; (AUDITORÍA P8) el motivo de la petición (la 157, b): el texto lo pone
+    ; el núcleo, no el programa (que no pueda pintar uno que engañe)
+    variable motivo_admin: nat32
+    función texto_del_motivo(): puntero a byte
+        según motivo_admin
+            caso 1: devolver "Para instalar hace falta la contraseña de un administrador"
+            caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
+        fin
+        devolver "(cambiar y borrar los archivos del sistema)"
+    fin
+
+    función pide_admin(a: nat32, b: nat32): nat32
         variable sí, con_clave: bool
         variable c: puntero a Cuenta
+        si b > 2 entonces b := 0 fin
         según a
             caso 1:
                 actual.admin := falso
@@ -1367,6 +1381,7 @@ módulo Usuario
                 c := de_id(actual.uid)
                 con_clave := hay_cuentas y c <> nulo y c.clave[0] <> 0
                 tomar(cerrojo_admin)
+                motivo_admin := b
                 si escritorio_en_marcha y hay_pantalla y (no hay_cuentas o actual.uid = sesión o actual.uid = 0) entonces
                     ; (el que está delante de la pantalla es el que lo pide)
                     si con_clave entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
@@ -1572,7 +1587,7 @@ módulo Usuario
     fin
 
     ; ---- la contraseña del modo administrador, en una ventanita del núcleo ----
-    constante CL_AN = 440
+    constante CL_AN = 540                    ; (AUDITORÍA P8) que quepa el motivo (58 letras)
     constante CL_AL = 200
     variable cl_clave: arreglo [128] de byte
     variable cl_n: nat32
@@ -1589,7 +1604,7 @@ módulo Usuario
         copiar_hasta(r, quién, 60)
         concatenar(r, " pide el modo administrador")
         texto_negrita(valor(l), 70, 14, r, 0x14294A)
-        texto(valor(l), 70, 34, "(cambiar y borrar los archivos del sistema)", 0x5A7396)
+        texto(valor(l), 70, 34, texto_del_motivo(), 0x5A7396)
         copiar_hasta(r, "Contraseña de ", 96)
         concatenar(r, dirección(c.nombre[0]))
         concatenar(r, ":")
@@ -1684,13 +1699,18 @@ módulo Usuario
     función pide_clave_en_texto(c: puntero a Cuenta, term: nat32): bool
         variable n, intentos: nat32
         variable sí: bool
-        variable r: arreglo [160] de byte
+        variable r: arreglo [256] de byte       ; (AUDITORÍA P8) con el motivo
         intentos := 0
         sí := falso
         mientras no sí y intentos < 3 hacer
             copiar_hasta(r, "\r\nEl núcleo pregunta: ", 160)
             concatenar(r, actual.nombre)
-            concatenar(r, " pide el MODO ADMINISTRADOR.\r\nContraseña de ")
+            concatenar(r, " pide el MODO ADMINISTRADOR.\r\n")
+            si motivo_admin <> 0 entonces
+                concatenar(r, texto_del_motivo())
+                concatenar(r, ".\r\n")
+            fin
+            concatenar(r, "Contraseña de ")
             concatenar(r, dirección(c.nombre[0]))
             concatenar(r, " (Esc: no): ")
             si term <> 0 entonces
@@ -1799,15 +1819,21 @@ módulo Usuario
     función atender_usuarios_201(): nat32
         variable c: puntero a Cuenta
         variable id, r: nat32
-        variable soy_admin: bool
+        variable soy_admin, elevado: bool
         si actual.sello <> SELLO_USUARIOS entonces devolver NO_VALE fin
         si no hay_cuentas entonces devolver NO_VALE fin        ; (sin sistema instalado no hay usuarios)
         pu.nombre[23] := 0
         si pu.n_clave > 127 o pu.n_vieja > 127 entonces devolver NO_VALE fin
         soy_admin := es_admin_uid(actual.uid)
+        ; (AUDITORÍA P8) crear, quitar y cambiar a otros, y la contraseña de
+        ; otro: un administrador CON el modo administrador (la 157). Sin él, como
+        ; uno normal (su imagen, su contraseña). Antes bastaba el tipo de cuenta:
+        ; un programa cualquiera de su sesión creaba administradores. La vía de
+        ; un equipo sin administrador (0.8.11) no pasa por aquí (entrada.cas)
+        elevado := soy_admin y actual.admin
         según nat16(pu.orden)
             caso PU_CREA:
-                si no soy_admin entonces devolver DENEGADO fin
+                si no elevado entonces devolver DENEGADO fin
                 si no nombre_vale(dirección(pu.nombre[0]), 0) entonces devolver YA_EXISTE fin
                 id := Cuentas.nueva(dirección(pu.nombre[0]), pu.admin <> 0, pu.imagen, pu.entra_solo <> 0)
                 si id = 0 entonces devolver LLENO fin
@@ -1829,7 +1855,7 @@ módulo Usuario
                 imprimir2("cuentas: %s da de alta a %s\n", nat32(actual.nombre), nat32(dirección(c.nombre[0])))
                 devolver id
             caso PU_QUITA:
-                si no soy_admin entonces devolver DENEGADO fin
+                si no elevado entonces devolver DENEGADO fin
                 c := de_id(pu.id)
                 si c = nulo entonces devolver NO_HAY fin
                 si pu.id = actual.uid o pu.id = sesión entonces devolver EN_USO fin
@@ -1843,8 +1869,8 @@ módulo Usuario
             caso PU_CAMBIA:
                 c := de_id(pu.id)
                 si c = nulo entonces devolver NO_HAY fin
-                si no soy_admin entonces
-                    ; (uno normal, solo su imagen)
+                si no elevado entonces
+                    ; (uno normal, o un administrador sin el modo: solo su imagen)
                     si pu.id <> actual.uid entonces devolver DENEGADO fin
                     si pu.imagen > MAX_IMAGEN entonces devolver NO_VALE fin
                     c.imagen := pu.imagen
@@ -1880,7 +1906,7 @@ módulo Usuario
                         fin
                         apunta_acierto()
                     fin
-                sino si no soy_admin entonces
+                sino si no elevado entonces
                     devolver DENEGADO
                 fin
                 si pu.n_clave > 0 y pu.n_clave < 4 entonces devolver NOMBRE_MALO fin     ; (demasiado corta)

@@ -172,6 +172,18 @@ módulo Cuentas
         devolver es_admin_uid(t.uid)
     fin
 
+    ; (AUDITORÍA P8) ¿un administrador que ha pedido el modo administrador (la
+    ; 157, con su contraseña o, sin ella, con el botón de la pantalla)?
+    ; persona_admin solo mira el tipo de cuenta: un programa cualquiera de la
+    ; sesión de un administrador, sin elevar, instalaba un NUCLEO.BIN o creaba
+    ; administradores. Sin cuentas (la memoria de arranque, el primer
+    ; arranque) y el sistema (uid 0), como antes
+    público función admin_elevado(t: puntero a Tarea): bool
+        si t = nulo o no t.usuario entonces devolver cierto fin
+        si no hay_cuentas o t.uid = 0 entonces devolver cierto fin
+        devolver t.admin y es_admin_uid(t.uid)
+    fin
+
     público función de_sesión(): puntero a Cuenta
         devolver de_id(sesión)
     fin

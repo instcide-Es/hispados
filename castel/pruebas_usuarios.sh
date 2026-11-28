@@ -154,7 +154,7 @@ local U="http://10.0.2.2:$(cat $X/srv/puerto 2> /dev/null)/pentium"
 cp $X/sis.img $X/s1.img
 ESCRIBE=1 SATA=$X/s1.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usuarios" ":pausa 1" "usuarios /clave Ana" ":pausa 1" "uno2tres" "uno2tres" ":pausa 12" \
-  "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 4" \
+  "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
   "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" \
   "ipconfig" ":pausa 8" "paquetes catalogo /desde=$U/nuevo/" ":pausa 8" "paquetes catalogo /desde=$U/viejo/" ":pausa 8" > $X/t1.sal 2>&1
 tr -d '\r' < $X/t1.sal > $X/t1.txt
@@ -238,7 +238,7 @@ if python3 -I $AQUI/nucleo32/mira_iconos.py $S "usuario#1" 800 600 rejilla orden
   ok "al entrar Ana y al entrar Bea, sus iconos: en la zona (ni en la barra ni en el dock), en la rejilla y sin taparse"
 else ko "los iconos al entrar cada usuario:"; head -4 $X/mi.txt | sed 's/^/        /'; fi
 miracap "ADMIN en la Consola de Ana: la ventanita del núcleo pide SU contraseña (no un «Sí»)" ue5 \
-  negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" texto 190 280 420 300 "Contraseña de Ana:" negrita 380 360 470 400 "Aceptar"
+  negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" texto 190 280 420 300 "Contraseña de Ana:" negrita 320 360 470 400 "Aceptar"
 mira "con la contraseña de Ana, ORDENES (en su Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
 miracap "tras cerrar la sesión, otra vez la pantalla de entrada" ue3 negrita 300 70 500 110 "Elija su usuario"
 miracap "y el menú Inicio saluda a quien ha entrado: «Hola, Bea»" ue4 negrita 0 90 400 130 "Hola, Bea"
@@ -302,7 +302,7 @@ mmd -i $X/n.img ::PAQSIN && mcopy -i $X/n.img $X/U5.TXT ::HISPA/USUARIOS.TXT && 
 ESCRIBE=1 SATA=$X/n.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "1" "Carlos" "clave1234" "clave1234" ":pausa 12" \
   "echo Registro=SI > \\hispa\\red.ini" ":pausa 1" "admin" ":pausa 1" "clave1234" ":pausa 6" "echo Registro=SI > \\hispa\\red.ini" "type \\hispa\\red.ini" "admin no" ":pausa 1" \
-  "usuarios /tipo Carlos normal" ":pausa 1" "usuarios /lista" ":pausa 1" "type \\hispa\\usuarios.log" "ipconfig" ":pausa 8" "paquetes instala nota /desde=$U/viejo/" ":pausa 8" > $X/n1.sal 2>&1
+  "usuarios /tipo Carlos normal" ":pausa 2" "clave1234" ":pausa 6" "usuarios /lista" ":pausa 1" "type \\hispa\\usuarios.log" "ipconfig" ":pausa 8" "paquetes instala nota /desde=$U/viejo/" ":pausa 2" "clave1234" ":pausa 10" > $X/n1.sal 2>&1
 tr -d '\r' < $X/n1.sal > $X/n1.txt
 S=$X/n1.txt
 mira "(SIN-ADMIN) solo Biblio2, normal: el núcleo ve que no hay administrador, no deja entrar solo a nadie y ofrece crear uno (en la consola de verdad)" \

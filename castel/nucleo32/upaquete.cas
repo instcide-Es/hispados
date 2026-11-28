@@ -3666,6 +3666,8 @@ módulo UPaquetes
 
     ; -------------------------------------------------------------------------
     función principal(): byte
+        variable sin_modo, con_usuarios: bool   ; (AUDITORÍA P8)
+        variable m: puntero a byte
         variable i, v: nat32
         variable u: Info_unidad
         variable orden_: arreglo [16] de byte
@@ -3771,24 +3773,51 @@ módulo UPaquetes
             escribir("paquetes: solo un administrador puede instalar, reparar o quitar programas (entre con su usuario); poner al día lo instalado, cualquiera: PAQUETES ACTUALIZA\n")
             devolver 1
         fin
+        ; (AUDITORÍA P8) un administrador sin el modo administrador (la 157): el
+        ; núcleo ya no le deja escribir en el sistema solo por el tipo de cuenta.
+        ; Poner al día con lo firmado, como uno normal: sin pedir nada; instalar,
+        ; quitar, reparar o /FORZAR: el núcleo pide su contraseña (o, sin ella,
+        ; el botón de la pantalla)
+        con_usuarios := hay_usuarios() > 0 y hay_usuarios() < 1000
+        sin_modo := soy_administrador() y no es_admin() y con_usuarios   ; (sin usuarios, todos lo son: el núcleo no pide nada)
+        si sin_modo y (iguales(orden_, "instala") o iguales(orden_, "actualiza") o iguales(orden_, "quita") o iguales(orden_, "repara")) entonces
+            si iguales(orden_, "actualiza") y no forzar y corte = 0 entonces
+                normal_firmada := cierto
+            sino si no pedir_admin_para(MOTIVO_INSTALAR) entonces
+                escribir("paquetes: Para instalar hace falta la contraseña de un administrador\n")
+                devolver 1
+            fin
+        fin
         si no existe(base) entonces crear_carpeta(base) fin
         si normal_firmada entonces
             ; (SIN-ADMIN) el catálogo, antes de nada: firmado y con su serie
+            m := nulo
             si no carga_catálogo() entonces
-                escribir("paquetes: sin un catálogo firmado no se pone nada al día\n")
+                m := "paquetes: sin un catálogo firmado no se pone nada al día\n"
+            sino si no firmado entonces
+                m := "paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado\n"
+            sino si es_error(actualización_firmada()) entonces
+                m := "paquetes: este núcleo no deja poner al día a un usuario normal (hace falta la base 0.8.11): entre con un administrador\n"
+            fin
+            si m <> nulo y sin_modo entonces
+                ; (AUDITORÍA P8) un administrador: sin lo firmado, con su contraseña
+                si pedir_admin_para(MOTIVO_INSTALAR) entonces
+                    normal_firmada := falso
+                    m := nulo
+                sino
+                    m := "paquetes: Para instalar hace falta la contraseña de un administrador\n"
+                fin
+            fin
+            si m <> nulo entonces
+                escribir(m)
                 devolver 1
             fin
-            si no firmado entonces
-                escribir("paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado\n")
-                devolver 1
+            si normal_firmada entonces
+                escribir("Un usuario normal pone al día lo instalado con el catálogo firmado.\n")
+                recupera()                              ; (lo de una vez que se cortó)
             fin
-            si es_error(actualización_firmada()) entonces
-                escribir("paquetes: este núcleo no deja poner al día a un usuario normal (hace falta la base 0.8.11): entre con un administrador\n")
-                devolver 1
-            fin
-            escribir("Un usuario normal pone al día lo instalado con el catálogo firmado.\n")
-            recupera()                                  ; (lo de una vez que se cortó)
-        sino si soy_administrador() entonces
+        fin
+        si no normal_firmada y soy_administrador() y (es_admin() o no con_usuarios) entonces
             recupera()                                  ; (USUARIOS) lo de una vez que se cortó
         fin
         carga_instalados()

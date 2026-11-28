@@ -544,7 +544,8 @@ módulo Permisos
         ; (0.8.11, SIN-ADMIN) y PAQUETES de uno normal que pone al día lo
         ; firmado (Tarea.firmada: lo pide él con la llamada 200, 6, tras
         ; comprobar la firma y la serie del catálogo; solo PAQUETES)
-        si z = PROTEGIDA y bit(actual.sello) yb TODO_EL_SISTEMA <> 0 y (persona_admin(actual) o (actual.firmada y actual.sello = SELLO_PAQUETES)) entonces devolver cierto fin
+        ; (AUDITORÍA P8) admin_elevado (el modo administrador pedido), no persona_admin (solo el tipo de cuenta)
+        si z = PROTEGIDA y bit(actual.sello) yb TODO_EL_SISTEMA <> 0 y (admin_elevado(actual) o (actual.firmada y actual.sello = SELLO_PAQUETES)) entonces devolver cierto fin
         si z = PROTEGIDA y bit(actual.sello) yb escriben <> 0 y ((bit(actual.sello) yb SOLO_ADMIN = 0 y no solo) o persona_admin(actual)) entonces devolver cierto fin
         denegados := denegados + 1
         imprimir2("permisos: acceso denegado a %s para escribir (%s)\n", nat32(ruta), nat32(actual.nombre))
