@@ -44,6 +44,10 @@ módulo Casa64
     público variable casa_comprobada: bool      ; se ha comprobado al montar (no se cerró bien)
     público variable casa_arreglos: nat64       ; lo que ha arreglado la comprobación
     público variable casa_veces, casa_cortes: nat64
+    ; [etapa 12] el sistema instalado (Instala64): la casa es la de su disco
+    público variable con_sistema: bool
+    público variable sistema_m: nat32
+    público variable casa_crecida: nat64         ; [etapa 12] cuántos cúmulos ha crecido al montar (0: nada)
 
     función mm(m: nat32): puntero a Montaje
         devolver montaje(m)
@@ -109,6 +113,8 @@ módulo Casa64
         fin
         si nombre[0] <> 0 entonces devolver NADA fin
         arranque := NADA
+        ; [etapa 12] el sistema instalado (Instala64, «sistema=ID»): su disco
+        si con_sistema entonces arranque := sistema_m fin
         m := 0
         mientras m < n_montajes y arranque = NADA hacer
             si montajes[m].en_uso <> 0 y montajes[m].clase = FS_FAT y está(m, "/boot/HISPA64.BIN") entonces arranque := m fin
@@ -123,6 +129,116 @@ módulo Casa64
             k := k + 1
         fin
         devolver NADA
+    fin
+
+    ; ---- [etapa 12] la casa crece ----
+    ; La partición, hasta el final de la memoria USB (si es la última de su
+    ; GPT y detrás queda sitio: la imagen copiada en una memoria más grande),
+    ; y el FAT32, hasta llenar la partición, lo que dejen sus FAT (imagen.sh
+    ; las hace para 32 GB; INSTALAR, para la partición entera): solo cambia
+    ; el número de sectores (el arranque y su copia) y los libres del FSInfo;
+    ; las entradas de la FAT de los cúmulos nuevos ya están a cero (se mira).
+    ; Antes del diario: es lo primero que se escribe en la casa al montarla
+    función crece(m: nat32, d: nat32)
+        variable k, pág, ant, part, tot, datos, res, nf, fsz, spc, ahora_c, cabe_c, part_c, nuevo, fi, x, s, s_fin, i: nat64
+        variable bien: bool
+        casa_crecida := 0
+        si sector_dk(d) <> 512 entonces devolver fin
+        si clase_dk(padre_dk(d)) = D_USB entonces
+            ant := sectores_dk(d)
+            ; (como poco 64 MB más)
+            si sectores_dk(padre_dk(d)) > base_dk(d) + ant + 34 + 131072 entonces
+                part := gpt_agranda(d)
+                si part > ant entonces
+                    escribir("Casa: la partición ", nombre_dk(d), " crece hasta el final de la memoria USB: de ")
+                    tamaño_legible(ant * 512)
+                    escribir(" a ")
+                    tamaño_legible(part * 512)
+                    escribir("\n")
+                fin
+            fin
+        fin
+        pág := pide_seguidos(16, 1)
+        si pág = 0 entonces devolver fin
+        k := virt(pág)
+        bien := es_directo(d, 0, 1, pág, falso)
+        spc := nat64(m8(k + 13))
+        res := nat64(m16(k + 14))
+        nf := nat64(m8(k + 16))
+        tot := nat64(m32(k + 32))
+        fsz := nat64(m32(k + 36))
+        fi := nat64(m16(k + 48))
+        datos := res + nf * fsz
+        part := sectores_dk(d)
+        si no bien o spc = 0 o tot >= part o tot <= datos o part > 0xFFFFFFFF entonces
+            suelta_seguidos(pág, 16)
+            devolver
+        fin
+        ahora_c := (tot - datos) div spc
+        cabe_c := fsz * 128 - 2
+        part_c := (part - datos) div spc
+        nuevo := part_c
+        si nuevo > cabe_c entonces nuevo := cabe_c fin
+        si nuevo > 0x0FFFFFF0 entonces nuevo := 0x0FFFFFF0 fin
+        ; (no merece la pena por menos de 1 MB)
+        si nuevo * spc < ahora_c * spc + 2048 entonces
+            suelta_seguidos(pág, 16)
+            devolver
+        fin
+        ; las entradas de los cúmulos nuevos, a cero (en la primera FAT)
+        s := res + ((ahora_c + 2) * 4) div 512
+        s_fin := res + ((nuevo + 2) * 4 + 511) div 512
+        mientras bien y s < s_fin hacer
+            x := s_fin - s
+            si x > 128 entonces x := 128 fin
+            bien := es_directo(d, s, x, pág, falso)
+            i := 0
+            mientras bien y i < x * 512 hacer
+                ; (las entradas de antes que caen en el primer sector, no)
+                si (s * 512 + i - res * 512) div 4 >= ahora_c + 2 y (s * 512 + i - res * 512) div 4 < nuevo + 2 entonces
+                    si m32(k + i) yb 0x0FFFFFFF <> 0 entonces bien := falso fin
+                fin
+                i := i + 4
+            fin
+            s := s + x
+        fin
+        si no bien entonces
+            escribir("Casa: no crece (la FAT no está a cero detrás de los ", ahora_c, " cúmulos)\n")
+            suelta_seguidos(pág, 16)
+            devolver
+        fin
+        ; el arranque y su copia (el sector 6)
+        bien := es_directo(d, 0, 1, pág, falso)
+        si bien entonces
+            pon_m32(k + 32, nat32(datos + nuevo * spc))
+            bien := es_directo(d, 0, 1, pág, cierto)
+        fin
+        si bien y es_directo(d, 6, 1, pág, falso) y m16(k + 510) = 0xAA55 entonces
+            pon_m32(k + 32, nat32(datos + nuevo * spc))
+            bien := es_directo(d, 6, 1, pág, cierto)
+        fin
+        ; los libres del FSInfo
+        si bien y fi > 0 y fi < res y es_directo(d, fi, 1, pág, falso) entonces
+            si m32(k) = 0x41615252 y m32(k + 484) = 0x61417272 y m32(k + 488) <> 0xFFFFFFFF entonces
+                pon_m32(k + 488, m32(k + 488) + nat32(nuevo - ahora_c))
+                bien := es_directo(d, fi, 1, pág, cierto)
+            fin
+        fin
+        suelta_seguidos(pág, 16)
+        si no bien entonces
+            escribir("Casa: ¡no se ha podido escribir al crecer!\n")
+            devolver
+        fin
+        cb_olvida(d)
+        mm(m).cúmulos := nuevo
+        si mm(m).libres <> 0xFFFFFFFF entonces mm(m).libres := mm(m).libres + (nuevo - ahora_c) fin
+        casa_crecida := nuevo - ahora_c
+        escribir("Casa: el FAT32 crece hasta llenar la partición: de ")
+        tamaño_legible(ahora_c * spc * 512)
+        escribir(" a ")
+        tamaño_legible(nuevo * spc * 512)
+        si nuevo = cabe_c y part_c > cabe_c entonces escribir(" (lo que caben en sus FAT)") fin
+        escribir("\n")
     fin
 
     ; (Nodos64.al_soltar_vfs y el hilo; con el mutex del VFS tomado) lo sucio
@@ -181,6 +297,7 @@ módulo Casa64
             devolver
         fin
         deja_escribir_parte(d)
+        crece(m, d)
         si no cb_diario_pon(d, ini, n) entonces
             escribir("Casa: ", nombre_dk(d), ": no se puede poner el diario (la partición no empieza en un bloque de 4 KB, o sin memoria): no se usa\n")
             devolver

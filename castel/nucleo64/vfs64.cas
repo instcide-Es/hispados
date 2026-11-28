@@ -1814,7 +1814,6 @@ módulo Vfs64
     público función prepara_vfs()
         variable m, d: nat32
         variable r: puntero a Nodo
-        variable ruta: arreglo [32] de byte
         casa_montaje := 0xFFFFFFFF
         m := nuevo_montaje("/", 0xFFFFFFFF)
         r := nuevo_nodo(m, 0, N_CARPETA)
@@ -1826,24 +1825,58 @@ módulo Vfs64
         d := 0
         mientras d < n_dk hacer
             ; los volúmenes: las particiones, y los discos sin tabla
-            si es_parte(d) o tabla_dk(d) = 3 o tabla_dk(d) = 0 entonces
-                ruta[0] := '/'
-                copia_texto(dirección(ruta[1]), nombre_dk(d), 31)
-                m := nuevo_montaje(dirección(ruta[0]), d)
-                si m <> 0xFFFFFFFF entonces
-                    si fat_monta(m) entonces
-                        fat_etiqueta(m)
-                        si no escribible(d) entonces montajes[m].solo_leer := 1 fin
-                        montajes[m].en_uso := 1
-                        n_montajes := n_montajes + 1
-                    sino si ex_monta(m) entonces
-                        montajes[m].en_uso := 1
-                        n_montajes := n_montajes + 1
-                    fin
-                fin
-            fin
+            si es_parte(d) o tabla_dk(d) = 3 o tabla_dk(d) = 0 entonces monta_uno(d) fin
             d := d + 1
         fin
+    fin
+
+    ; el volumen d (una partición o un disco sin tabla) en /NOMBRE, si se
+    ; sabe leer; su montaje o 0xFFFFFFFF
+    función monta_uno(d: nat32): nat32
+        variable m: nat32
+        variable ruta: arreglo [32] de byte
+        ruta[0] := '/'
+        copia_texto(dirección(ruta[1]), nombre_dk(d), 31)
+        m := nuevo_montaje(dirección(ruta[0]), d)
+        si m = 0xFFFFFFFF entonces devolver m fin
+        si fat_monta(m) entonces
+            fat_etiqueta(m)
+            si no escribible(d) entonces montajes[m].solo_leer := 1 fin
+            montajes[m].en_uso := 1
+            n_montajes := n_montajes + 1
+            devolver m
+        fin
+        si ex_monta(m) entonces
+            montajes[m].en_uso := 1
+            n_montajes := n_montajes + 1
+            devolver m
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; [etapa 12] (Instala64) los volúmenes del disco de abajo d: los de antes,
+    ; fuera (nadie los tiene abiertos: lo mira quien llama) y los de ahora,
+    ; montados (las particiones nuevas, con relee_tabla); cuántos
+    público función remonta_disco(d: nat32): nat32
+        variable m, k, n: nat32
+        cierra_vfs()
+        m := 1
+        mientras m < n_montajes hacer
+            si mm(m).en_uso <> 0 y mm(m).disco <> 0xFFFFFFFF entonces
+                si padre_dk(mm(m).disco) = d y (es_parte(mm(m).disco) o clase_dk(mm(m).disco) = D_MUERTA) entonces mm(m).en_uso := 0 fin
+            fin
+            m := m + 1
+        fin
+        n := 0
+        k := 0
+        mientras k < n_dk hacer
+            si es_parte(k) y padre_dk(k) = d entonces
+                si monta_uno(k) <> 0xFFFFFFFF entonces n := n + 1 fin
+            fin
+            k := k + 1
+        fin
+        abre_vfs()
+        devolver n
     fin
 
     público función escribe_montajes()

@@ -33,6 +33,9 @@
  * 10 % (y el de «se apaga» al 3 %, que apaga el núcleo), el brillo cuando
  * cambia (con las teclas Fn) y «Suspender» en el menú Inicio si el equipo
  * sabe.
+ * [etapa 12] (sección 29) En la cabecera del menú Inicio, «Instalar…»
+ * (desde la memoria o el CD) o «Actualizar…» (con Hispa-64 instalado), y el
+ * nombre del primer usuario.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,6 +150,13 @@ static struct {
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
+#define I_SISTEMA (N_PROGS + 2)		/* [etapa 12] «Instalar…» o «Actualizar…», en la cabecera */
+/* [etapa 12] en la cabecera del menú Inicio (así no cambia de sitio): desde la
+ * memoria o el CD, «Instalar…» (INSTALAR, en una ventana); con Hispa-64
+ * instalado (/sistema), «Actualizar…» (ACTUALIZAR); y el nombre del primer
+ * usuario (/casa/.config/usuario.txt), si lo hay y cabe */
+static int sis_op;			/* 0 nada, 1 Instalar, 2 Actualizar */
+static char cab_titulo[80] = "Hispa-64";
 static int emerg = -1;			/* la ventana del menú emergente abierto */
 static int em_x, em_y, em_an, em_n, em_sel = -1;
 static char em_op[32][120];
@@ -822,8 +832,19 @@ static void pinta_inicio(void)
 	lz_rect(&L, x, y, an, al, C_MENU);
 	lz_marco(&L, x, y, an, al, 0x5A6470);
 	lz_rect(&L, x + 1, y + 1, an - 2, 40, C_INICIO);
-	lz_ui_negrita(&L, x + 14, y + 27, "Hispa-64", 0xFFFFFF);
+	lz_ui_negrita(&L, x + 14, y + 27, cab_titulo, 0xFFFFFF);
 	y += 48;
+	/* [etapa 12] «Instalar…» o «Actualizar…», detrás del título (solo el marco: el verde de la cabecera, como estaba) */
+	if (sis_op) {
+		const char *t = sis_op == 1 ? "Instalar…" : "Actualizar…";
+		int sx = x + 14 + lz_ui_ancho_negrita(cab_titulo) + 18;
+
+		if (inicio_sel == I_SISTEMA)
+			lz_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho(t) + 16, 26, 6, 0xFFFFFF);
+		else
+			lz_marco_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho(t) + 16, 26, 6, 0xFFFFFF);
+		lz_ui(&L, sx, y - 48 + 26, t, inicio_sel == I_SISTEMA ? 0x1A1E24 : 0xFFFFFF);
+	}
 	/* [etapa 11 a] «Suspender», a la derecha de la cabecera (si el equipo
 	 * sabe): así el menú no cambia de sitio */
 	if (en.suspender == 1) {
@@ -865,6 +886,14 @@ static int en_inicio(int x, int y)
 	/* [etapa 11 a] «Suspender», en la cabecera */
 	if (en.suspender == 1 && y >= yy - 48 + 8 && y < yy - 48 + 34 && x >= 304 - 24 - lz_ui_ancho("Suspender"))
 		return I_SUSPENDER;
+	/* [etapa 12] «Instalar…» o «Actualizar…» */
+	if (sis_op && y >= yy - 48 + 8 && y < yy - 48 + 34) {
+		int sx = 4 + 14 + lz_ui_ancho_negrita(cab_titulo) + 18;
+		int sa = lz_ui_ancho(sis_op == 1 ? "Instalar…" : "Actualizar…");
+
+		if (x >= sx - 8 && x < sx + sa + 8)
+			return I_SISTEMA;
+	}
 	for (k = 0; k <= I_CONSOLA; k++) {
 		if (k < N_PROGS && !prog_hay[k])
 			continue;
@@ -1078,6 +1107,25 @@ static void abre_inicio(void)
 
 	for (k = 0; k < N_PROGS; k++)
 		prog_hay[k] = access(progs[k].ruta, X_OK) == 0 || access(progs[k].ruta, F_OK) == 0;
+	/* [etapa 12] instalado (/sistema) o no; y el primer usuario */
+	sis_op = access("/sistema", F_OK) == 0 ? (access("/ACTUALIZAR", F_OK) == 0 ? 2 : 0) : (access("/INSTALAR", F_OK) == 0 ? 1 : 0);
+	{
+		FILE *f = fopen("/casa/.config/usuario.txt", "r");
+		char l[120];
+
+		copia(cab_titulo, "Hispa-64", sizeof cab_titulo);
+		if (f) {
+			if (fgets(l, sizeof l, f) && !strncmp(l, "nombre=", 7)) {
+				char t[80];
+
+				l[strcspn(l, "\r\n")] = 0;
+				fmt(t, sizeof t, "Hispa-64 · %s", l + 7);
+				if (l[7] && lz_ui_ancho_negrita(t) < 300 - 28 - (sis_op ? 110 : 0) - (en.suspender == 1 ? 100 : 0))
+					copia(cab_titulo, t, sizeof cab_titulo);
+			}
+			fclose(f);
+		}
+	}
 	inicio_abierto = 1;
 	inicio_sel = -1;
 	dana(0, inicio_y(), 310, AL - inicio_y());
@@ -1090,6 +1138,9 @@ static void elige_inicio(int k)
 	if (k == I_CONSOLA) {
 		saliendo = 1;
 		di("salir del escritorio");
+	} else if (k == I_SISTEMA) {
+		di("%s", sis_op == 1 ? "instalar Hispa-64 en el disco" : "actualizar Hispa-64");
+		lanza(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");
 	} else if (k == I_SUSPENDER) {
 		int fd = open("/dev/energia", O_WRONLY);
 

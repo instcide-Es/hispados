@@ -1,0 +1,832 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/instalar/instalar.c - Hispa-64, etapa 12: INSTALAR,
+ * instala Hispa-64 en un disco SATA o NVMe del equipo (docs/64/HISPA-64.md,
+ * sección 29), desde la memoria USB o el CD con el que se ha arrancado: lo
+ * copia de la unidad en memoria (los programas que ha cargado GRUB) y de
+ * HISPA64.INS (el núcleo y GRUB).
+ *
+ *  - Un disco **vacío** (o que se borra entero): GPT con la partición de
+ *    arranque de la BIOS (1 MB, el core.img de GRUB), la EFI (100 MB, FAT32:
+ *    \EFI\HISPA64 y \EFI\BOOT\BOOTX64.EFI), la del sistema (HISPA64, FAT32:
+ *    las dos copias, A y B, los paquetes, grub.cfg y grubenv) y la casa
+ *    (CASA, FAT32 con el diario de Casa64, el resto): arranca por UEFI y por
+ *    la BIOS.
+ *  - **Junto a Windows** (o lo que haya), en el espacio libre que ya tiene
+ *    el disco (no se redimensiona nada): en GPT, la del sistema y la casa
+ *    nuevas, y \EFI\HISPA64 en la partición EFI de Windows (al lado de
+ *    \EFI\Microsoft; \EFI\BOOT no se toca); en MBR, dos primarias nuevas y
+ *    GRUB en la MBR (con la tabla de siempre) y detrás de ella, para la
+ *    BIOS. El núcleo no deja escribir dentro de las particiones de antes.
+ *  - En UEFI, la entrada «Hispa-64» en el firmware, la primera del orden de
+ *    arranque (Boot####, BootOrder). El menú de GRUB tiene «Windows».
+ *  - Antes de escribir nada: qué disco, qué hay en él, qué se pierde y qué
+ *    queda, y una confirmación escrita («BORRAR» o «INSTALAR»).
+ *  - El primer usuario: su nombre en la casa (/casa/.config/usuario.txt), o
+ *    la casa de siempre.
+ *
+ *   INSTALAR                       (pregunta todo)
+ *   INSTALAR --ventana             (lo mismo, en una ventana del escritorio)
+ *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N]
+ *                                  (sin preguntar: las pruebas)
+ *   INSTALAR --lista               (los discos y lo que tienen)
+ */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <sys/random.h>
+#include "so.h"
+#include "disco.h"
+#include "ui.h"
+
+#define MAX_DISCOS 16
+#define MAX_ARCH 512
+#define MB (1024ull * 1024)
+
+static h_disco discos[MAX_DISCOS];
+static int n_discos;
+static h_tabla tabla;
+static uint8_t *ins;
+static size_t ins_n;
+static char version[32] = "?";
+static struct {
+	char nombre[128];
+	uint64_t tam;
+} arch[MAX_ARCH];
+static int n_arch;
+static uint64_t sis_oct;	/* lo que ocupa una copia del sistema */
+static char uefi[8], nvram[8];
+/* lo pedido por la línea */
+static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64];
+static int con_args, con_usuario;
+
+static const char *que_disco(const h_disco *d)
+{
+	switch (d->clase) {
+	case 1: return "NVMe";
+	case 2: return "SATA";
+	case 4: return "memoria USB";
+	}
+	return "disco";
+}
+
+/* lo que hay en la unidad en memoria: los archivos de «/» */
+static int lee_unidad(void)
+{
+	DIR *d = opendir("/");
+	struct dirent *e;
+
+	n_arch = 0;
+	sis_oct = 0;
+	if (!d)
+		return -1;
+	while ((e = readdir(d)) && n_arch < MAX_ARCH) {
+		char r[200];
+		struct stat st;
+
+		snprintf(r, sizeof r, "/%s", e->d_name);
+		if (e->d_name[0] == '.' || stat(r, &st) || !S_ISREG(st.st_mode))
+			continue;
+		snprintf(arch[n_arch].nombre, sizeof arch[0].nombre, "%s", e->d_name);
+		arch[n_arch].tam = (uint64_t)st.st_size;
+		sis_oct += (uint64_t)st.st_size;
+		n_arch++;
+	}
+	closedir(d);
+	return n_arch;
+}
+
+static uint64_t sectores_de(uint64_t oct, uint32_t sector)
+{
+	return (oct + sector - 1) / sector;
+}
+
+/* el tamaño de la partición del sistema: dos copias, los paquetes y lo que
+ * se baja (como poco 1 GB; con sitio de sobra, 4 veces el sistema y 256 MB) */
+static uint64_t tam_sistema(uint64_t cabe)
+{
+	uint64_t s = sis_oct * 4 + 256 * MB, m = sis_oct * 2 + 128 * MB;
+
+	if (s < 1024 * MB)
+		s = 1024 * MB;
+	if (s > 16384 * MB)
+		s = 16384 * MB;
+	if (s + 512 * MB > cabe)
+		s = cabe > 512 * MB ? cabe - 512 * MB : 0;
+	return s >= m ? s : 0;
+}
+
+static void ruta_parte(char *d, int cabe, const char *disco, int num)
+{
+	snprintf(d, cabe, "/%sp%d", disco, num);
+}
+
+/* la descripción de una partición, para las pantallas */
+static void di_parte(const h_parte *p, char *d, int cabe)
+{
+	char t[32];
+
+	tam_legible(p->n * tabla.sector, t, sizeof t);
+	if (p->nombre[0])
+		snprintf(d, cabe, "%d: %s, %s, «%s»", p->num, t, p->que, p->nombre);
+	else
+		snprintf(d, cabe, "%d: %s, %s", p->num, t, p->que);
+}
+
+static int nueva_num(void)	/* (GPT o MBR) el primer número de entrada libre */
+{
+	int k, i, max = tabla.tabla == 1 ? 4 : 128;
+
+	for (k = 1; k <= max; k++) {
+		for (i = 0; i < tabla.n; i++)
+			if (tabla.p[i].num == k)
+				break;
+		if (i == tabla.n)
+			return k;
+	}
+	return -1;
+}
+
+static h_parte *anade(uint64_t ini, uint64_t n, const uint8_t *tipo, int tipo_mbr, const char *nombre)
+{
+	h_parte *p = &tabla.p[tabla.n];
+
+	memset(p, 0, sizeof *p);
+	p->num = nueva_num();
+	if (p->num < 0)
+		return NULL;
+	p->ini = ini;
+	p->n = n;
+	if (tipo)
+		memcpy(p->tipo, tipo, 16);
+	p->tipo_mbr = tipo_mbr;
+	guid_azar(p->unica);
+	snprintf(p->nombre, sizeof p->nombre, "%s", nombre);
+	p->es_efi = tipo == TIPO_EFI;
+	tabla.n++;
+	return p;
+}
+
+/* el grub.cfg de la partición del sistema */
+static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, int windows_bios)
+{
+	size_t l = 0;
+	const char *ent[][2] = {
+		{ "Hispa-64 $ver: el escritorio", "escritorio" },
+		{ "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)", "" },
+		{ "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)", "escritorio sinred" },
+		{ "Hispa-64: con un solo procesador (si se queda al encender los demás)", "escritorio sinsmp" },
+		{ "Hispa-64: la hora del CMOS en UTC (si la hora sale cambiada)", "escritorio cmos=utc" },
+	};
+	int k;
+
+#define PON(...) (l += (size_t)snprintf(b + l, cabe - l, __VA_ARGS__))
+	PON("# Hispa-64 %s, instalado con INSTALAR. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n", version);
+	PON("# Las dos copias del sistema (/boot/A y /boot/B) y cuál se arranca: /boot/grubenv\n");
+	PON("# (actual; y, al actualizar, nueva y probar: la nueva se prueba una vez; si no\n");
+	PON("# arranca bien, se vuelve sola a la de antes). Lo de este equipo: /boot/grub/local.cfg\n");
+	PON("set timeout=5\nset default=0\n");
+	PON("serial --unit=0 --speed=115200\nterminal_input console serial\nterminal_output console serial\n");
+	PON("set gfxpayload=keep\n");
+	PON("set actual=A\nset probar=\nset nueva=\nset vuelta=\nset extra=\nset local_args=\n");
+	PON("load_env --file /boot/grubenv\n");
+	PON("set ranura=$actual\n");
+	PON("if [ \"$probar\" = 1 ]; then\n  set probar=2\n  save_env --file /boot/grubenv probar\n  set ranura=$nueva\n  set extra=probando\n");
+	PON("elif [ \"$probar\" = 2 ]; then\n  set probar=0\n  set vuelta=$nueva\n  set nueva=\n  save_env --file /boot/grubenv probar nueva vuelta\n  set extra=vuelta=$vuelta\nfi\n");
+	PON("if [ \"$ranura\" != A -a \"$ranura\" != B ]; then set ranura=A; fi\n");
+	PON("if [ ! -f /boot/$ranura/HISPA64.BIN ]; then set ranura=A; set extra=; fi\n");
+	PON("if [ \"$ranura\" = A ]; then set otra=B; else set otra=A; fi\n");
+	PON("set ver=\nif [ -f /boot/$ranura/version.cfg ]; then source /boot/$ranura/version.cfg; fi\n");
+	PON("if [ -f /boot/grub/local.cfg ]; then source /boot/grub/local.cfg; fi\n");
+	PON("export ranura otra extra local_args ver\n");
+	for (k = 0; k < (int)(sizeof ent / sizeof ent[0]); k++) {
+		PON("menuentry \"%s\" {\n", ent[k][0]);
+		PON("  multiboot2 /boot/$ranura/HISPA64.BIN %s sistema=%s ranura=$ranura $extra $local_args\n", ent[k][1], id);
+		PON("  module2 /boot/$ranura/HISPA64.SIM HISPA64.SIM\n");
+		PON("  source /boot/$ranura/modulos.cfg\n");
+		PON("  if [ -f /paquetes/modulos.cfg ]; then source /paquetes/modulos.cfg; fi\n");
+		PON("  boot\n}\n");
+	}
+	PON("if [ -f /boot/$otra/HISPA64.BIN ]; then\n");
+	PON("menuentry \"Hispa-64: la otra copia del sistema ($otra: la de antes de actualizar)\" {\n");
+	PON("  multiboot2 /boot/$otra/HISPA64.BIN escritorio sistema=%s ranura=$otra $local_args\n", id);
+	PON("  module2 /boot/$otra/HISPA64.SIM HISPA64.SIM\n");
+	PON("  source /boot/$otra/modulos.cfg\n");
+	PON("  if [ -f /paquetes/modulos.cfg ]; then source /paquetes/modulos.cfg; fi\n");
+	PON("  boot\n}\nfi\n");
+	if (windows_efi)
+		PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Windows\" {\n  search --no-floppy --file --set=root /EFI/Microsoft/Boot/bootmgfw.efi\n  chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nfi\n");
+	if (windows_bios)
+		PON("if [ \"$grub_platform\" = pc ]; then\nmenuentry \"Windows\" {\n  set root=(hd0,msdos%d)\n  search --no-floppy --file --set=root /bootmgr\n  chainloader +1\n}\nfi\n", windows_bios);
+	PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Entrar en la configuración del firmware (UEFI)\" {\n  fwsetup\n}\nfi\n");
+	PON("menuentry \"Apagar\" {\n  halt\n}\n");
+#undef PON
+}
+
+/* ---- la instalación ---- */
+static int mal(const char *f, const char *x)
+{
+	char t[300];
+
+	snprintf(t, sizeof t, f, x);
+	ui_aviso("%s", t);
+	ui_dice("MAL: %s", t);
+	if (!con_args)
+		ui_espera("No se ha instalado. Pulse Intro para salir.");
+	return 1;
+}
+
+static void hex(char *d, int n)
+{
+	uint8_t b[32];
+	int i;
+
+	if (getrandom(b, (size_t)n, 0) != n)
+		for (i = 0; i < n; i++)
+			b[i] = (uint8_t)(rand() + time(NULL) * i);
+	for (i = 0; i < n; i++)
+		sprintf(d + i * 2, "%02X", b[i]);
+}
+
+static int escribe_texto(const char *ruta, const char *t)
+{
+	return escribe_todo(ruta, t, strlen(t));
+}
+
+static int instala(const h_disco *dk, int modo, const char *usuario)
+{
+	char S[64], E[64], C[64], r[700], r2[700], t[700], id[40], msj[300];
+	static char cfg[16384];
+	static char mods[64 * 1024];
+	uint8_t boot[512], *core = NULL;
+	const uint8_t *efi, *nucleo, *bootimg, *coreimg;
+	uint64_t efi_n, nucleo_n, boot_n, core_n, sec = dk->sector, al = MB / sec, hecho = 0, total;
+	h_parte *ps, *pc, *pe = NULL;
+	int k, gpt, propia_esp = 0, windows_bios = 0, windows_efi = 0;
+	uint32_t serie_s, serie_c, serie_e;
+	uint64_t core_lba = 0, core_sect;
+	long x;
+
+	efi = tar_busca(ins, ins_n, "GRUBX64.EFI", &efi_n);
+	nucleo = tar_busca(ins, ins_n, "HISPA64.BIN", &nucleo_n);
+	bootimg = tar_busca(ins, ins_n, "BOOT.IMG", &boot_n);
+	coreimg = tar_busca(ins, ins_n, "CORE.IMG", &core_n);
+	if (!efi || !nucleo || !bootimg || !coreimg || boot_n != 512)
+		return mal("%s", "a HISPA64.INS le falta algo (GRUBX64.EFI, HISPA64.BIN, BOOT.IMG o CORE.IMG)");
+	core_sect = (core_n + 511) / 512;
+	getrandom(&serie_s, 4, 0);
+	getrandom(&serie_c, 4, 0);
+	getrandom(&serie_e, 4, 0);
+	hex(id, 8);
+	ui_pantalla("Instalando Hispa-64");
+	ui_texto("En %s («%s»). No apague el equipo ni quite la memoria hasta que acabe.", dk->nombre, dk->modelo);
+	ui_progreso(0, "preparando el disco");
+	/* ---- las particiones ---- */
+	if (modo == 1) {
+		uint64_t ult, ini, s;
+
+		memset(&tabla, 0, sizeof tabla);
+		snprintf(tabla.disco, sizeof tabla.disco, "%s", dk->nombre);
+		tabla.sectores = dk->sectores;
+		tabla.sector = dk->sector;
+		tabla.tabla = 2;
+		guid_azar(tabla.guid);
+		ult = (dk->sectores - 34) / al * al;	/* (lo último utilizable, alineado) */
+		ini = al;
+		anade(ini, al, TIPO_BIOS, 0, "BIOS");
+		core_lba = ini;
+		ini += al;
+		pe = anade(ini, 100 * al, TIPO_EFI, 0, "EFI");
+		propia_esp = 1;
+		ini += 100 * al;
+		s = sectores_de(tam_sistema((ult - ini) * sec), dk->sector) / al * al;
+		if (!s)
+			return mal("%s", "el disco es pequeño para Hispa-64");
+		ps = anade(ini, s, TIPO_DATOS, 0, "HISPA64");
+		ini += s;
+		pc = anade(ini, ult - ini, TIPO_DATOS, 0, "CASA");
+	} else {
+		uint64_t ini = tabla.libre_ini, fin_ = tabla.libre_ini + tabla.libre_n, s;
+
+		if (tabla.tabla == 2) {
+			for (k = 0; k < tabla.n; k++)
+				if (tabla.p[k].es_efi && !pe)
+					pe = &tabla.p[k];
+			if (!pe) {
+				pe = anade(ini, 100 * al, TIPO_EFI, 0, "EFI");
+				propia_esp = 1;
+				ini += 100 * al;
+			}
+		} else {
+			if (tabla.hueco_mbr < core_sect + 1)
+				return mal("%s", "detrás de la MBR no cabe GRUB para la BIOS (hace falta 1 MB antes de la primera partición)");
+			core_lba = 1;
+			for (k = 0; k < tabla.n; k++)
+				if (tabla.p[k].es_ntfs && (tabla.p[k].activa || !windows_bios))
+					windows_bios = tabla.p[k].num;
+		}
+		if (fin_ <= ini)
+			return mal("%s", "no queda espacio libre");
+		s = sectores_de(tam_sistema((fin_ - ini) * sec), dk->sector) / al * al;
+		if (!s)
+			return mal("%s", "el espacio libre es pequeño para Hispa-64");
+		ps = anade(ini, s, tabla.tabla == 2 ? TIPO_DATOS : NULL, 0x0C, "HISPA64");
+		ini += s;
+		pc = anade(ini, fin_ - ini, tabla.tabla == 2 ? TIPO_DATOS : NULL, 0x0C, "CASA");
+		if (!ps || !pc)
+			return mal("%s", "no quedan entradas libres en la tabla de particiones");
+		windows_efi = tabla.tabla == 2 && tabla.con_windows;
+	}
+	gpt = tabla.tabla == 2;
+	ui_dice("las particiones: sistema %d (%llu sectores desde %llu), casa %d (%llu desde %llu)%s", ps->num,
+		(unsigned long long)ps->n, (unsigned long long)ps->ini, pc->num, (unsigned long long)pc->n, (unsigned long long)pc->ini,
+		gpt ? (propia_esp ? ", EFI nueva" : ", la EFI de antes") : ", en la MBR");
+	/* ---- abrir el disco ---- */
+	{
+		char n16[16];
+
+		memset(n16, 0, sizeof n16);
+		snprintf(n16, sizeof n16, "%s", dk->nombre);
+		x = hi(H_ABRE, (long)n16, modo, 0, 0);
+		if (x < 0)
+			return mal("el núcleo no deja abrir el disco para instalar (%s)", strerror((int)-x));
+	}
+	/* el sector de arranque y el core.img de GRUB para la BIOS */
+	memcpy(boot, bootimg, 512);
+	core = calloc(1, core_sect * 512);
+	if (!core)
+		return mal("%s", "sin memoria");
+	memcpy(core, coreimg, core_n);
+	if (core_lba) {
+		uint64_t c = core_lba * (sec / 512);
+
+		boot[0x5C] = (uint8_t)c;
+		boot[0x5D] = (uint8_t)(c >> 8);
+		boot[0x5E] = (uint8_t)(c >> 16);
+		boot[0x5F] = (uint8_t)(c >> 24);
+		memset(boot + 0x60, 0, 4);
+		boot[0x66] = 0x90;
+		boot[0x67] = 0x90;
+		c++;
+		for (k = 0; k < 8; k++)
+			core[512 - 12 + k] = (uint8_t)(c >> (8 * k));
+		core[512 - 4] = (uint8_t)(core_sect - 1);
+		core[512 - 3] = (uint8_t)((core_sect - 1) >> 8);
+		core[512 - 2] = 0x20;
+		core[512 - 1] = 0x08;
+	}
+	if (modo == 1 && (ceros_sectores(0, 2048) || ceros_sectores(dk->sectores - 2048, 2048)))
+		return mal("no se puede escribir en el disco (%s)", strerror(errno));
+	ui_progreso(3, "la tabla de particiones");
+	if (gpt ? escribe_gpt(&tabla, modo == 1 ? boot : NULL) : escribe_mbr(&tabla, boot))
+		return mal("no se puede escribir la tabla de particiones (%s)", strerror(errno));
+	if (core_lba && sec == 512 && escribe_sectores(core_lba, (uint32_t)core_sect, core))
+		return mal("no se puede escribir GRUB para la BIOS (%s)", strerror(errno));
+	ui_dice("la tabla, escrita (%s)%s", gpt ? "GPT" : "MBR", core_lba ? "; GRUB para la BIOS, en la MBR y detrás" : "");
+	/* ---- los sistemas de archivos ---- */
+	ui_progreso(6, "formateando");
+	if (propia_esp && formatea_fat32(pe->ini, pe->n, 1, 32, 0, "EFI", serie_e, 0))
+		return mal("no se puede formatear la partición EFI (%s)", strerror(errno));
+	if (formatea_fat32(ps->ini, ps->n, 8, 32, 0, "HISPA64", serie_s, 0))
+		return mal("no se puede formatear la partición del sistema (%s)", strerror(errno));
+	{
+		uint64_t oct = pc->n * sec;
+		int spc = oct <= 32768 * MB ? 8 : oct <= 65536 * MB ? 16 : oct <= 131072 * MB ? 32 : 64;
+
+		if (formatea_fat32(pc->ini, pc->n, spc, 32832, 0, "CASA", serie_c, 1))
+			return mal("no se puede formatear la casa (%s)", strerror(errno));
+	}
+	ui_progreso(10, "las particiones nuevas, montadas");
+	x = hi(H_RELEE, 0, 0, 0, 0);
+	if (x < 0)
+		return mal("el núcleo no ha podido leer la tabla nueva (%s)", strerror((int)-x));
+	ruta_parte(S, sizeof S, dk->nombre, ps->num);
+	ruta_parte(C, sizeof C, dk->nombre, pc->num);
+	ruta_parte(E, sizeof E, dk->nombre, pe ? pe->num : 0);
+	if (pe && !propia_esp) {
+		char n16[16];
+
+		memset(n16, 0, sizeof n16);
+		snprintf(n16, sizeof n16, "%sp%d", dk->nombre, pe->num);
+		x = hi(H_ESCRIBIBLE, (long)n16, 0, 0, 0);
+		if (x < 0)
+			return mal("el núcleo no deja escribir en la partición EFI de antes (%s)", strerror((int)-x));
+	}
+	/* ---- el sistema ---- */
+	total = sis_oct + nucleo_n + efi_n;
+	snprintf(r, sizeof r, "%s/boot/A/prog", S);
+	if (haz_carpetas(r))
+		return mal("no se puede crear %s", r);
+	snprintf(r, sizeof r, "%s/boot/grub", S);
+	haz_carpetas(r);
+	snprintf(r, sizeof r, "%s/paquetes", S);
+	haz_carpetas(r);
+	snprintf(r, sizeof r, "%s/HISPA64.ID", S);
+	snprintf(t, sizeof t, "%s\r\n", id);
+	if (escribe_texto(r, t))
+		return mal("no se puede escribir en %s", S);
+	snprintf(r, sizeof r, "%s/boot/A/HISPA64.BIN", S);
+	if (escribe_todo(r, nucleo, nucleo_n))
+		return mal("no se puede escribir %s", r);
+	hecho += nucleo_n;
+	{
+		uint64_t sim_n;
+		const uint8_t *sim = tar_busca(ins, ins_n, "HISPA64.SIM", &sim_n);
+
+		snprintf(r, sizeof r, "%s/boot/A/HISPA64.SIM", S);
+		if (sim && escribe_todo(r, sim, sim_n))
+			return mal("no se puede escribir %s", r);
+	}
+	snprintf(r, sizeof r, "%s/boot/A/VERSION", S);
+	snprintf(t, sizeof t, "%s\n", version);
+	escribe_texto(r, t);
+	snprintf(r, sizeof r, "%s/boot/A/version.cfg", S);
+	snprintf(t, sizeof t, "set ver=\"%s\"\n", version);
+	escribe_texto(r, t);
+	mods[0] = 0;
+	for (k = 0; k < n_arch; k++) {
+		size_t l = strlen(mods);
+
+		snprintf(r, sizeof r, "/%s", arch[k].nombre);
+		if (!strcmp(arch[k].nombre, "HISPA64.SIM")) {
+			snprintf(r2, sizeof r2, "%s/boot/A/HISPA64.SIM", S);
+		} else {
+			snprintf(r2, sizeof r2, "%s/boot/A/prog/%s", S, arch[k].nombre);
+			snprintf(mods + l, sizeof mods - l, "module2 /boot/A/prog/%s %s\n", arch[k].nombre, arch[k].nombre);
+		}
+		ui_progreso(12 + (int)(hecho * 80 / total), "copiando %s", arch[k].nombre);
+		if (copia_archivo(r, r2, &hecho))
+			return mal("no se puede copiar %s", arch[k].nombre);
+	}
+	snprintf(r, sizeof r, "%s/boot/A/modulos.cfg", S);
+	if (escribe_texto(r, mods))
+		return mal("no se puede escribir %s", r);
+	haz_grubcfg(cfg, sizeof cfg, id, windows_efi, windows_bios);
+	snprintf(r, sizeof r, "%s/boot/grub/grub.cfg", S);
+	if (escribe_texto(r, cfg))
+		return mal("no se puede escribir %s", r);
+	{
+		const char *c[] = { "actual" }, *v[] = { "A" };
+
+		snprintf(r, sizeof r, "%s/boot/grubenv", S);
+		if (grubenv_pon(r, c, v, 1))
+			return mal("no se puede escribir %s", r);
+	}
+	snprintf(r, sizeof r, "%s/LEEME.TXT", S);
+	escribe_texto(r, "Esta es la partición del sistema de Hispa-64: las dos copias del sistema\r\n"
+		     "(boot\\A y boot\\B: una actualización se escribe en la otra y se prueba;\r\n"
+		     "si no arranca, GRUB vuelve sola a la de antes), los paquetes y lo que\r\n"
+		     "arranca GRUB (boot\\grub\\grub.cfg, boot\\grubenv). No borre nada de aquí.\r\n");
+	/* ---- el arranque: la partición EFI ---- */
+	if (pe) {
+		snprintf(r, sizeof r, "%s/EFI/HISPA64", E);
+		if (haz_carpetas(r))
+			return mal("no se puede crear %s", r);
+		snprintf(r, sizeof r, "%s/EFI/HISPA64/GRUBX64.EFI", E);
+		if (escribe_todo(r, efi, efi_n))
+			return mal("no se puede escribir %s", r);
+		snprintf(r, sizeof r, "%s/EFI/HISPA64/grub.cfg", E);
+		snprintf(t, sizeof t, "# Hispa-64 (INSTALAR): la partición del sistema, por su número de serie\n"
+			 "search --no-floppy --fs-uuid --set=root %04X-%04X\nset prefix=($root)/boot/grub\nconfigfile ($root)/boot/grub/grub.cfg\n",
+			 serie_s >> 16, serie_s & 0xFFFF);
+		if (escribe_texto(r, t))
+			return mal("no se puede escribir %s", r);
+		if (propia_esp) {
+			/* (en un disco solo de Hispa-64, también el de siempre: arranca sin la entrada del firmware) */
+			snprintf(r, sizeof r, "%s/EFI/BOOT", E);
+			haz_carpetas(r);
+			snprintf(r, sizeof r, "%s/EFI/BOOT/BOOTX64.EFI", E);
+			if (escribe_todo(r, efi, efi_n))
+				return mal("no se puede escribir %s", r);
+		}
+		ui_dice("GRUB, en %s/EFI/HISPA64%s", E, propia_esp ? " y en \\EFI\\BOOT\\BOOTX64.EFI" : " (al lado de lo que había; \\EFI\\BOOT, sin tocar)");
+	}
+	hecho += efi_n;
+	/* ---- la casa ---- */
+	ui_progreso(94, "la casa");
+	snprintf(r, sizeof r, "%s/Documentos", C);
+	haz_carpetas(r);
+	snprintf(r, sizeof r, "%s/Descargas", C);
+	haz_carpetas(r);
+	snprintf(r, sizeof r, "%s/.config", C);
+	haz_carpetas(r);
+	snprintf(r, sizeof r, "%s/LEEME.TXT", C);
+	escribe_texto(r, "Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\n"
+		     "Descargas, lo del navegador...) queda aquí, en esta partición.\r\n");
+	if (usuario && usuario[0]) {
+		snprintf(r, sizeof r, "%s/.config/usuario.txt", C);
+		snprintf(t, sizeof t, "nombre=%s\n", usuario);
+		if (escribe_texto(r, t))
+			return mal("no se puede escribir %s", r);
+		ui_dice("el primer usuario: «%s» (%s/.config/usuario.txt)", usuario, C);
+	} else {
+		ui_dice("sin nombre de usuario: la casa de siempre");
+	}
+	sync();
+	x = hi(H_CIERRA, 0, 0, 0, 0);
+	if (x < 0)
+		return mal("no se ha podido escribir todo en el disco (%s)", strerror((int)-x));
+	ui_progreso(97, "la entrada en el firmware");
+	/* ---- la entrada de UEFI ---- */
+	msj[0] = 0;
+	if (gpt && pe && !strcmp(uefi, "64")) {
+		if (!strcmp(nvram, "1") && entrada_uefi(pe, "Hispa-64", "\\EFI\\HISPA64\\GRUBX64.EFI", msj, sizeof msj) >= 0)
+			ui_dice("la entrada de UEFI: %s", msj);
+		else
+			ui_dice("sin la entrada de UEFI: %s", msj[0] ? msj : "el firmware no lo deja (sin sus servicios)");
+	}
+	ui_progreso(100, "hecho");
+	free(core);
+	ui_pantalla("Hispa-64 está instalado");
+	ui_texto("Hispa-64 %s está instalado en %s («%s»): el sistema en la partición %d y la casa en la %d.", version, dk->nombre, dk->modelo, ps->num, pc->num);
+	if (gpt && pe && !strcmp(uefi, "64")) {
+		if (msj[0] && strncmp(msj, "no ", 3) && strncmp(msj, "el firmware", 11))
+			ui_texto("En el firmware (UEFI): %s. El equipo arrancará Hispa-64 solo; GRUB tiene el menú con las demás opciones%s.", msj,
+				 windows_efi ? " y «Windows»" : "");
+		else if (propia_esp)
+			ui_texto("El firmware no ha dejado poner la entrada (%s), pero el disco arranca igual: lleva \\EFI\\BOOT\\BOOTX64.EFI.", msj[0] ? msj : "sin sus servicios");
+		else
+			ui_aviso("El firmware no ha dejado poner la entrada (%s): para arrancar Hispa-64, elíjalo en el menú de arranque del equipo (F12, F8 o Esc al encender) o póngalo primero en su configuración.",
+				 msj[0] ? msj : "sin sus servicios");
+	}
+	if (core_lba)
+		ui_texto("Por la BIOS (o el modo «Legacy»/CSM), GRUB está en el principio del disco%s.", windows_bios ? "; su menú tiene «Windows»" : "");
+	ui_texto("Apague el equipo (Inicio › Apagar, o «salir» en el intérprete), quite la memoria USB o el CD y vuelva a encenderlo.");
+	ui_dice("instalado en %s: sistema %s, casa %s, id %s", dk->nombre, S, C, id);
+	if (!con_args)
+		ui_espera("Pulse Intro para acabar.");
+	return 0;
+}
+
+/* ---- las pantallas ---- */
+static void lista(void)
+{
+	int k, i;
+
+	for (k = 0; k < n_discos; k++) {
+		char t[32];
+		h_tabla tb;
+
+		tam_legible(discos[k].sectores * discos[k].sector, t, sizeof t);
+		printf("%s: «%s», %s (%s), marcas %u\n", discos[k].nombre, discos[k].modelo, t, que_disco(&discos[k]), discos[k].marcas);
+		if (!lee_tabla(discos[k].nombre, discos[k].sectores, discos[k].sector, &tb)) {
+			char l[32];
+
+			memcpy(&tabla, &tb, sizeof tb);
+			for (i = 0; i < tb.n; i++) {
+				char d[200];
+
+				di_parte(&tb.p[i], d, sizeof d);
+				printf("  %s\n", d);
+			}
+			tam_legible(tb.libre_n * tb.sector, l, sizeof l);
+			printf("  tabla %s, libre: %s%s\n", tb.tabla == 2 ? "GPT" : tb.tabla == 1 ? "MBR" : "ninguna", l, tb.con_windows ? ", con Windows" : "");
+		}
+	}
+}
+
+static int args_(const char *a, const char *nombre, char *d, int cabe)
+{
+	const char *p = strstr(a, nombre);
+	int k = 0;
+
+	if (!p)
+		return 0;
+	p += strlen(nombre);
+	while (*p == ' ')
+		p++;
+	if (*p == '"') {
+		p++;
+		while (*p && *p != '"' && k < cabe - 1)
+			d[k++] = *p++;
+	} else {
+		while (*p && *p != ' ' && k < cabe - 1)
+			d[k++] = *p++;
+	}
+	d[k] = 0;
+	return 1;
+}
+
+int ofi_principal(const char *args)
+{
+	const char *op[MAX_DISCOS + 1];
+	char etiq[MAX_DISCOS][200], t[300], conf[64], usuario[64];
+	int bien[MAX_DISCOS], n_bien = 0, k, i, e, modo;
+	int ventana = args && strstr(args, "--ventana") != NULL;
+	h_disco *dk;
+	uint64_t minimo;
+
+	srand((unsigned)time(NULL));
+	if (args) {
+		con_args = args_(args, "--disco", a_disco, sizeof a_disco);
+		args_(args, "--modo", a_modo, sizeof a_modo);
+		args_(args, "--confirma", a_confirma, sizeof a_confirma);
+		con_usuario = args_(args, "--usuario", a_usuario, sizeof a_usuario);
+	}
+	n_discos = lista_discos(discos, MAX_DISCOS);
+	if (args && strstr(args, "--lista")) {
+		if (n_discos < 0) {
+			printf("INSTALAR: el núcleo no da la lista de los discos\n");
+			return 1;
+		}
+		lista();
+		return 0;
+	}
+	ui_inicia("INSTALAR", "Instalar Hispa-64 en un disco", ventana);
+	ui_pantalla("Instalar Hispa-64 en un disco");
+	ins = lee_todo("/HISPA64.INS", &ins_n);
+	if (!ins)
+		return mal("%s", "no está HISPA64.INS en la unidad (lo que hace falta para instalar: el núcleo y GRUB)");
+	{
+		uint64_t n;
+		const uint8_t *v = tar_busca(ins, ins_n, "VERSION", &n);
+
+		if (v && n < sizeof version) {
+			memcpy(version, v, n);
+			version[n] = 0;
+			version[strcspn(version, "\r\n")] = 0;
+		}
+	}
+	if (lee_unidad() <= 0)
+		return mal("%s", "no se puede leer la unidad en memoria");
+	estado_de("uefi", uefi, sizeof uefi);
+	estado_de("nvram", nvram, sizeof nvram);
+	ui_dice("Hispa-64 %s: %d archivos en la unidad (%llu octetos); %s", version, n_arch, (unsigned long long)sis_oct,
+		!strcmp(uefi, "64") ? (!strcmp(nvram, "1") ? "arrancado por UEFI (con sus variables)" : "arrancado por UEFI (sin sus variables)") : "arrancado por la BIOS");
+	if (n_discos < 0)
+		return mal("%s", "el núcleo no da la lista de los discos");
+	ui_texto("Este programa copia Hispa-64 %s en un disco de este equipo, para que arranque solo, sin la memoria USB ni el CD.", version);
+	minimo = sis_oct * 2 + 128 * MB + 512 * MB;
+	for (k = 0; k < n_discos; k++) {
+		char tm[32];
+
+		dk = &discos[k];
+		tam_legible(dk->sectores * dk->sector, tm, sizeof tm);
+		if (dk->marcas & (DM_ARRANQUE | DM_CASA | DM_SISTEMA)) {
+			ui_texto("No se instala en %s («%s», %s): %s.", dk->nombre, dk->modelo, tm,
+				 dk->marcas & DM_SISTEMA ? "es donde está Hispa-64 instalado y en marcha" : "es el disco o la memoria con la que se ha arrancado");
+			continue;
+		}
+		if (dk->sectores * dk->sector < minimo) {
+			ui_texto("No se instala en %s («%s», %s): es pequeño.", dk->nombre, dk->modelo, tm);
+			continue;
+		}
+		{
+			h_tabla tb;
+			char l[32];
+
+			if (lee_tabla(dk->nombre, dk->sectores, dk->sector, &tb)) {
+				snprintf(etiq[n_bien], sizeof etiq[0], "%s: %s «%s», %s (no se entiende lo que tiene)", dk->nombre, que_disco(dk), dk->modelo, tm);
+			} else if (tb.n == 0) {
+				snprintf(etiq[n_bien], sizeof etiq[0], "%s: %s «%s», %s, vacío", dk->nombre, que_disco(dk), dk->modelo, tm);
+			} else {
+				tam_legible(tb.libre_n * tb.sector, l, sizeof l);
+				snprintf(etiq[n_bien], sizeof etiq[0], "%s: %s «%s», %s, %d particiones%s; libre: %s", dk->nombre, que_disco(dk), dk->modelo, tm,
+					 tb.n, tb.con_windows ? " (con Windows)" : "", l);
+			}
+		}
+		bien[n_bien] = k;
+		op[n_bien] = etiq[n_bien];
+		n_bien++;
+	}
+	if (!n_bien)
+		return mal("%s", "no hay ningún disco donde instalar");
+	/* ---- el disco ---- */
+	if (con_args) {
+		for (i = 0; i < n_bien; i++)
+			if (!strcmp(discos[bien[i]].nombre, a_disco))
+				break;
+		if (i == n_bien)
+			return mal("no se puede instalar en «%s» (no está o no vale)", a_disco);
+		e = i;
+		ui_dice("elegido por la línea: %s", a_disco);
+	} else {
+		e = ui_elige("¿En qué disco se instala?", op, n_bien);
+		if (e < 0) {
+			ui_fin();
+			return 2;
+		}
+	}
+	dk = &discos[bien[e]];
+	if (lee_tabla(dk->nombre, dk->sectores, dk->sector, &tabla))
+		memset(&tabla, 0, sizeof tabla);
+	/* ---- qué hacer ---- */
+	ui_pantalla("Lo que hay en el disco");
+	{
+		char tm[32], l[32];
+		int opciones[3], n_op = 0, puede_libre;
+		const char *op2[3];
+		uint64_t libre = tabla.libre_n * dk->sector;
+
+		tam_legible(dk->sectores * dk->sector, tm, sizeof tm);
+		tam_legible(libre, l, sizeof l);
+		ui_texto("%s: %s «%s», %s; tabla de particiones %s.", dk->nombre, que_disco(dk), dk->modelo, tm,
+			 tabla.tabla == 2 ? "GPT" : tabla.tabla == 1 ? "MBR" : "ninguna");
+		if (tabla.n == 0)
+			ui_texto("Está vacío.");
+		for (i = 0; i < tabla.n; i++) {
+			di_parte(&tabla.p[i], t, sizeof t);
+			ui_texto("Partición %s", t);
+		}
+		if (tabla.n)
+			ui_texto("Espacio libre sin usar: %s.", l);
+		puede_libre = tabla.n > 0 && tabla.tabla && libre >= minimo + (tabla.tabla == 2 ? 100 * MB : 0);
+		if (puede_libre && tabla.tabla == 1 && (tabla.entradas_libres < 2 || tabla.hueco_mbr < 400))
+			puede_libre = 0;
+		if (puede_libre && tabla.tabla == 2 && tabla.entradas_libres < 3)
+			puede_libre = 0;
+		if (puede_libre) {
+			op2[n_op] = "Instalar en el espacio libre, sin tocar lo que hay (las particiones de antes quedan como están)";
+			opciones[n_op++] = 2;
+		}
+		op2[n_op] = tabla.n ? "Borrar el disco entero e instalar Hispa-64 (se pierde TODO lo que tiene)" : "Usar el disco entero (está vacío)";
+		opciones[n_op++] = 1;
+		op2[n_op] = "No instalar (salir)";
+		opciones[n_op++] = 0;
+		if (tabla.n && !puede_libre)
+			ui_texto("(No se puede instalar en el espacio libre: %s.)", libre < minimo ? "no hay bastante (no se redimensiona nada)" : "la tabla no tiene entradas libres o no hay sitio para GRUB");
+		if (tabla.tabla == 1 && puede_libre && !strcmp(uefi, "64"))
+			ui_aviso("Este equipo ha arrancado por UEFI, pero el disco es MBR: en el espacio libre, Hispa-64 arrancará solo por la BIOS («Legacy» o CSM).");
+		if (con_args) {
+			modo = !strcmp(a_modo, "libre") ? 2 : !strcmp(a_modo, "todo") ? 1 : 0;
+			for (i = 0; i < n_op && opciones[i] != modo; i++)
+				;
+			if (i == n_op || !modo)
+				return mal("con este disco no se puede «--modo %s»", a_modo);
+		} else {
+			i = ui_elige("¿Qué se hace?", op2, n_op);
+			if (i < 0 || !opciones[i]) {
+				ui_fin();
+				return 2;
+			}
+			modo = opciones[i];
+		}
+	}
+	/* ---- la confirmación ---- */
+	ui_pantalla("Antes de escribir nada");
+	{
+		char tm[32];
+		const char *palabra = modo == 1 ? "BORRAR" : "INSTALAR";
+
+		tam_legible(dk->sectores * dk->sector, tm, sizeof tm);
+		ui_texto("El disco: %s, %s «%s», %s.", dk->nombre, que_disco(dk), dk->modelo, tm);
+		if (modo == 1) {
+			if (tabla.n) {
+				ui_aviso("SE PIERDE TODO LO QUE HAY EN ESTE DISCO:");
+				for (i = 0; i < tabla.n; i++) {
+					di_parte(&tabla.p[i], t, sizeof t);
+					ui_aviso("la partición %s", t);
+				}
+			}
+			ui_texto("Se hacen cuatro particiones nuevas: la de arranque de la BIOS (1 MB), la EFI (100 MB), la del sistema y la casa (lo que quede).");
+		} else {
+			char l[32];
+
+			tam_legible(tabla.libre_n * dk->sector, l, sizeof l);
+			ui_texto("No se pierde nada: las %d particiones de antes quedan intactas (el núcleo no deja escribir dentro de ellas).", tabla.n);
+			ui_texto("En el espacio libre (%s) se hacen la partición del sistema y la casa%s.", l,
+				 tabla.tabla == 2 ? "; GRUB va a la partición EFI que ya hay (\\EFI\\HISPA64, al lado de lo de Windows)" : "; GRUB, en el principio del disco (para la BIOS), con «Windows» en su menú");
+		}
+		snprintf(t, sizeof t, "Para seguir, escriba %s (en mayúsculas) y pulse Intro; cualquier otra cosa, no se hace nada:", palabra);
+		if (con_args) {
+			snprintf(conf, sizeof conf, "%s", a_confirma);
+			ui_dice("la confirmación, por la línea: «%s»", conf);
+		} else if (ui_pide(t, conf, sizeof conf)) {
+			ui_fin();
+			return 2;
+		}
+		if (strcmp(conf, palabra)) {
+			ui_pantalla("No se ha instalado");
+			ui_texto("No se ha escrito «%s»: no se ha tocado nada del disco.", palabra);
+			ui_dice("sin confirmar («%s»): nada tocado", conf);
+			if (!con_args)
+				ui_espera("Pulse Intro para salir.");
+			ui_fin();
+			return 2;
+		}
+		ui_dice("confirmado: «%s» (%s, %s)", conf, dk->nombre, modo == 1 ? "todo el disco" : "solo lo libre");
+	}
+	/* ---- el primer usuario ---- */
+	usuario[0] = 0;
+	if (con_args) {
+		if (con_usuario)
+			snprintf(usuario, sizeof usuario, "%s", a_usuario);
+	} else {
+		ui_pantalla("El primer usuario");
+		ui_texto("La casa (/casa) es donde se guarda lo de cada uno: Documentos, Descargas, lo del navegador.");
+		if (ui_pide("¿Cómo se llama quien va a usar el equipo? (Intro, sin nada: la casa de siempre, sin nombre)", usuario, sizeof usuario)) {
+			ui_fin();
+			return 2;
+		}
+	}
+	k = instala(dk, modo, usuario);
+	ui_fin();
+	free(ins);
+	return k;
+}

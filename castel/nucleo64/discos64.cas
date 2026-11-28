@@ -38,6 +38,7 @@ módulo Discos64
     público constante D_PARTE = 3
     público constante D_USB = 4                ; [etapa 6] las memorias USB (Usbalm64)
     público constante D_MEM = 5                ; [etapa 10 d] el disco en memoria de /tmp
+    público constante D_MUERTA = 6             ; [etapa 12] una partición que ya no está (la tabla se ha vuelto a leer: Instala64)
     constante MEM_SECTORES = 65536             ; 32 MB (sus páginas, solo las que se escriben)
     público constante BLOQUE = 4096
     constante NADA = 0xFFFFFFFF
@@ -216,10 +217,130 @@ módulo Discos64
         mientras d < n_dk hacer
             i := 0
             mientras dk_nombre[d][i] = n[i] y n[i] <> 0 hacer i := i + 1 fin
-            si dk_nombre[d][i] = n[i] entonces devolver d fin
+            si dk_nombre[d][i] = n[i] y dk_clase[d] <> D_MUERTA entonces devolver d fin
             d := d + 1
         fin
         devolver NADA
+    fin
+
+    ; [etapa 12] el número de la partición d en su tabla (de GPT: la entrada
+    ; más uno; de MBR: 1 a 4 las primarias, de 5 en adelante las lógicas)
+    público función núm_dk(d: nat32): nat32
+        devolver dk_núm[d]
+    fin
+
+    ; [etapa 12] (Instala64) lee o escribe sectores del disco de abajo d sin
+    ; mirar si es escribible: lo que se deja escribir lo decide Instala64 (el
+    ; disco que se instala, y en él solo lo que no es de las particiones de
+    ; antes); la caché de ese disco, olvidada después de escribir
+    público función es_instala(d: nat32, lba: nat64, n: nat64, fís: nat64, escribe: bool): bool
+        variable bien: bool
+        d := dk_padre[d]
+        si lba + n > dk_sectores[d] o lba + n < lba entonces devolver falso fin
+        bien := es_abajo(d, lba, n, fís, escribe)
+        devolver bien
+    fin
+
+    ; [etapa 12] (Instala64) la tabla del disco de abajo d, leída otra vez:
+    ; las particiones de antes, muertas (sin sectores: nadie las encuentra) y
+    ; las de ahora, nuevas (detrás). Lo que había en la caché de ese disco,
+    ; olvidado. Cuántas particiones tiene ahora
+    público función relee_tabla(d: nat32): nat32
+        variable k, n: nat32
+        d := dk_padre[d]
+        cb_vacía(d)
+        cb_olvida(d)
+        k := 0
+        mientras k < n_dk hacer
+            si dk_clase[k] = D_PARTE y dk_padre[k] = d entonces
+                dk_clase[k] := D_MUERTA
+                dk_sectores[k] := 0
+                dk_esc_parte[k] := falso
+            fin
+            k := k + 1
+        fin
+        dk_tabla[d] := 0
+        lee_tabla(d)
+        n := 0
+        k := 0
+        mientras k < n_dk hacer
+            si dk_clase[k] = D_PARTE y dk_padre[k] = d entonces n := n + 1 fin
+            k := k + 1
+        fin
+        devolver n
+    fin
+
+    ; [etapa 12] (Casa64) la partición p, la última de un disco con GPT,
+    ; agrandada hasta el final del disco (menos lo de la copia de la tabla):
+    ; la cabecera y las entradas de delante y su copia, al final del disco
+    ; (la memoria USB en la que se ha copiado una imagen más pequeña). Los
+    ; sectores que tiene ahora (los mismos si no se puede)
+    público función gpt_agranda(p: nat32): nat64
+        variable d: nat32
+        variable t, ent, e, nuevo_fin, total, ini, fin_, otro: nat64
+        variable n, esz, i, mía: nat32
+        variable bien: bool
+        si dk_clase[p] <> D_PARTE entonces devolver 0 fin
+        d := dk_padre[p]
+        si dk_tabla[d] <> 2 o dk_sector[d] <> 512 entonces devolver dk_sectores[p] fin
+        t := pide_seguidos(9, 1)
+        si t = 0 entonces devolver dk_sectores[p] fin
+        bien := es_abajo(d, 1, 1, t, falso)
+        si bien entonces bien := l32(virt(t)) = 0x20494645 y l32(virt(t) + 4) = 0x54524150 fin
+        ent := l64(virt(t) + 72)
+        n := l32(virt(t) + 80)
+        esz := l32(virt(t) + 84)
+        si bien entonces bien := esz = 128 y n = 128 y ent = 2 fin
+        si bien entonces bien := es_abajo(d, 2, 32, t + 4096, falso) fin
+        ; (la página de la cabecera y las 4 de las entradas: t, t + 4096...)
+        nuevo_fin := dk_sectores[d] - 34
+        mía := NADA
+        si bien entonces
+            ; la de p: la que empieza en su base; ninguna detrás de ella
+            i := 0
+            mientras i < n hacer
+                e := virt(t) + 4096 + nat64(i) * 128
+                ini := l64(e + 32)
+                fin_ := l64(e + 40)
+                si l64(e) <> 0 o l64(e + 8) <> 0 entonces
+                    si ini = dk_base[p] entonces mía := i
+                    sino si ini > dk_base[p] entonces bien := falso fin
+                fin
+                i := i + 1
+            fin
+        fin
+        si bien y (mía = NADA o dk_base[p] + dk_sectores[p] - 1 >= nuevo_fin) entonces bien := falso fin
+        si bien entonces
+            e := virt(t) + 4096 + nat64(mía) * 128
+            pon_l64(e + 40, nuevo_fin)
+            ; la cabecera de delante: el último utilizable, la copia al final y los CRC
+            pon_l64(virt(t) + 48, nuevo_fin)
+            pon_l64(virt(t) + 32, dk_sectores[d] - 1)
+            pon_l32(virt(t) + 88, crc32(virt(t) + 4096, 128 * 128))
+            pon_l32(virt(t) + 16, 0)
+            pon_l32(virt(t) + 16, crc32(virt(t), l32(virt(t) + 12)))
+            ; la copia: las entradas en el final - 33, la cabecera en el último
+            bien := es_abajo(d, dk_sectores[d] - 33, 32, t + 4096, cierto)
+            si bien entonces
+                otro := t + 32768
+                copia_oct(virt(otro), virt(t), 512)
+                pon_l64(virt(otro) + 24, dk_sectores[d] - 1)
+                pon_l64(virt(otro) + 32, 1)
+                pon_l64(virt(otro) + 72, dk_sectores[d] - 33)
+                pon_l32(virt(otro) + 16, 0)
+                pon_l32(virt(otro) + 16, crc32(virt(otro), l32(virt(otro) + 12)))
+                bien := es_abajo(d, dk_sectores[d] - 1, 1, otro, cierto)
+            fin
+            ; y la de delante, la última (si se corta antes, la de delante sigue como era)
+            si bien entonces bien := es_abajo(d, 2, 32, t + 4096, cierto) fin
+            si bien entonces bien := es_abajo(d, 1, 1, t, cierto) fin
+            si bien entonces
+                dk_sectores[p] := nuevo_fin - dk_base[p] + 1
+                cb_olvida(d)
+            fin
+        fin
+        suelta_seguidos(t, 9)
+        devolver dk_sectores[p]
     fin
 
     ; lee o escribe sectores del disco de abajo d, de o a la física fís (seguida)
@@ -995,6 +1116,18 @@ módulo Discos64
         devolver m32(d)
     fin
 
+    función pon_l32(d: nat64, v: nat32)
+        variable p: puntero a nat32
+        p := puntero(d)
+        valor(p) := v
+    fin
+
+    función pon_l64(d: nat64, v: nat64)
+        variable p: puntero a nat64
+        p := puntero(d)
+        valor(p) := v
+    fin
+
     función l64(d: nat64): nat64
         devolver m64(d)
     fin
@@ -1236,7 +1369,7 @@ módulo Discos64
         variable d, k: nat32
         d := 0
         mientras d < n_dk hacer
-            si dk_clase[d] <> D_PARTE entonces
+            si dk_clase[d] <> D_PARTE y dk_clase[d] <> D_MUERTA entonces
                 escribir("  ", dk_nombre[d], ": «", modelo_dk(d), "», ")
                 tamaño_legible(octetos_dk(d))
                 escribir(" (", dk_sectores[d], " sectores de ", dk_sector[d], " octetos)")

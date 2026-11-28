@@ -11,6 +11,8 @@
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   PDF        [etapa 11 a] Hispa-PDF (castel/nucleo32/pdf, tal cual): la orden PDF
 #   IMPRIMIR   [etapa 11 a] imprimir por IPP, sin CUPS (imprimir/imprimir.c)
+#   INSTALAR, ACTUALIZAR  [etapa 12] instalar en el disco y actualizar
+#              (instalar/hazinstalar.sh)
 # Los objetos se guardan en build/ventanas-obj (solo se rehacen los que han
 # cambiado). Con SIN_OFICINA=1, sin Pluma ni Cuentas. Sin «make -j».
 set -e
@@ -106,5 +108,7 @@ if [ "${SIN_OFICINA:-0}" != 1 ]; then
   "$M" -static -o "$S/IMPRIMIR" "$O/imprimir.o" $HPO "$O/hpdf_fuentesc.o" "$O/hpdf_so_sinmain.o" $TLS -lm
   HECHOS="$HECHOS PDF IMPRIMIR"
 fi
+# [etapa 12] INSTALAR y ACTUALIZAR (instalar/hazinstalar.sh, con estos objetos)
+HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 echo "hechos: $HECHOS"

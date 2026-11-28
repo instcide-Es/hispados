@@ -49,7 +49,7 @@ módulo Nodos64
     público constante FS_UNIDAD = 1
     público constante FS_FAT = 2
     público constante FS_EXFAT = 3
-    público constante MAX_MONTAJES = 16
+    público constante MAX_MONTAJES = 32         ; ([etapa 12] eran 16: las particiones nuevas de INSTALAR se montan detrás)
     público constante LARGO_NOMBRE = 256        ; un nombre, en UTF-8, con su 0
     público constante LARGO_RUTA = 1024
 

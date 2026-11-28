@@ -1,0 +1,60 @@
+#!/bin/bash
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nucleo64/programas/instalar/hazinstalar.sh SALIDA - Hispa-64, etapa 12
+# (docs/64/HISPA-64.md, sección 29): INSTALAR y ACTUALIZAR, con musl
+# (estáticos) y la capa «so» de la oficina (las ventanas; los objetos de
+# hazventanas.sh, en build/ventanas-obj, que lo llama al acabar); ACTUALIZAR
+# con libcurl y BearSSL (los de hazcurl.sh) y monocypher (Ed25519).
+#   CLAVE_PRUEBA=64 cifras hexadecimales: ACTUALIZAR con esa clave pública
+#   en vez de la de la familia (solo para las pruebas: pruebas.sh)
+# Sin «make -j».
+set -e
+AQUI=$(cd "$(dirname "$0")" && pwd)
+R=$(cd "$AQUI/../../../.." && pwd)
+S=$1
+[ -n "$S" ] || { echo "uso: hazinstalar.sh SALIDA" >&2; exit 2; }
+M=$R/build/musl/bin/musl-gcc
+[ -x "$M" ] || { echo "hechos: (sin musl)"; exit 0; }
+OFI=$R/castel/nucleo32/oficina
+O=$R/build/ventanas-obj
+I=$R/build/instalar-obj
+mkdir -p "$I" "$S"
+CF="-std=gnu11 -O2 -g0 -fno-stack-protector -DOFI_HISPA64"
+W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-result -Wno-format-truncation"
+INC="-I$OFI/comun -I$AQUI"
+COMUN="$O/comun_texto.o $O/comun_ttf.o $O/comun_letras.o $O/comun_lienzo.o $O/letras_dejavu.o $O/so_hispa64.o"
+for f in $COMUN; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
+compila() {   # FUENTE OBJETO [opciones]
+  local c=$1 o=$2; shift 2
+  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" -name '*.h' -newer "$o" | head -1)" ] || [ "$AQUI/hazinstalar.sh" -nt "$o" ]; then
+    # shellcheck disable=SC2086
+    "$M" $CF $W $INC "$@" -c "$c" -o "$o"
+  fi
+}
+compila "$AQUI/disco.c" "$I/disco.o"
+compila "$AQUI/ui.c" "$I/ui.o"
+compila "$AQUI/instalar.c" "$I/instalar.o"
+# shellcheck disable=SC2086
+"$M" -static -o "$S/INSTALAR" "$I/instalar.o" "$I/disco.o" "$I/ui.o" $COMUN -lm
+HECHOS="INSTALAR"
+if [ -f "$AQUI/actualizar.c" ]; then
+  BR=$R/terceros/bearssl
+  OC=$R/build/curl-obj
+  OB=$R/build/bearssl64-obj
+  MC=$R/terceros/monocypher
+  if [ -f "$OC/libcurl.a" ] && [ -f "$OB/libbearssl.a" ] && [ -f "$OC/src/ca_embed.o" ]; then
+    compila "$MC/monocypher.c" "$I/monocypher.o" -w
+    compila "$MC/monocypher-ed25519.c" "$I/monocypher-ed25519.o" -w
+    CL=""
+    if [ -n "${CLAVE_PRUEBA:-}" ]; then CL="-DCLAVE_PRUEBA=\"$CLAVE_PRUEBA\""; rm -f "$I/actualizar.o"; fi
+    # (sin la clave de prueba: la de la familia; se rehace si antes se hizo con la de prueba)
+    if [ -z "$CL" ] && [ -f "$I/actualizar.prueba" ]; then rm -f "$I/actualizar.o" "$I/actualizar.prueba"; fi
+    compila "$AQUI/actualizar.c" "$I/actualizar.o" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB $CL
+    if [ -n "$CL" ]; then touch "$I/actualizar.prueba"; fi
+    # shellcheck disable=SC2086
+    "$M" -static -o "$S/ACTUALIZAR" "$I/actualizar.o" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
+    HECHOS="$HECHOS ACTUALIZAR"
+  fi
+fi
+for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
+echo "hechos: $HECHOS"

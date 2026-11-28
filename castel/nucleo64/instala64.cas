@@ -1,0 +1,764 @@
+; =============================================================================
+;  instala64.cas - Hispa-64, etapa 12 (docs/64/HISPA-64.md, sección 29):
+;  instalar en un disco y actualizar, lo del núcleo.
+;
+;  - **La llamada 600** (hispa_instala; la usan INSTALAR y ACTUALIZAR, en
+;    programas/instalar): la lista de los discos, leer sectores de cualquiera,
+;    y **abrir uno para instalar**: «todo» (se borra entero) o «libre» (solo
+;    el espacio libre: junto a Windows). Abierto, se escriben sus sectores a
+;    pelo, pero en «libre» **nunca dentro de las particiones que tenía**
+;    (aquí se mira cada escritura: lo de antes queda intacto aunque el
+;    programa se equivoque); luego se lee otra vez su tabla y se montan las
+;    particiones nuevas, de escribir; en «libre», la EFI de antes solo si se
+;    pide (para dejar \EFI\HISPA64 al lado de \EFI\Microsoft). No se abre el
+;    disco del que se ha arrancado (el de la casa, el del sistema instalado,
+;    ni uno con /boot/HISPA64.BIN), ni uno con archivos abiertos.
+;  - **Las variables de UEFI** (Boot####, BootOrder, BootNext): con los
+;    servicios del firmware que siguen después de arrancar (GetVariable y
+;    SetVariable de la tabla de UEFI que da GRUB por multiboot2, en modo
+;    físico: GRUB no llama a SetVirtualAddressMap): un espacio de direcciones
+;    propio con lo del firmware puesto en su sitio (la identidad: lo «de
+;    tiempo de ejecución» del mapa de UEFI), las interrupciones quitadas y
+;    la llamada de Microsoft (RCX, RDX, R8, R9 y el quinto en la pila, con 32
+;    octetos de sombra). Así INSTALAR deja la entrada «Hispa-64» primera en
+;    el orden de arranque.
+;  - **El sistema instalado**: con «sistema=ID» (lo pone el grub.cfg que
+;    escribe INSTALAR), la partición con /HISPA64.ID igual a ID es /sistema,
+;    de escribir (las dos copias del sistema, A y B, los paquetes, el
+;    grubenv), y la casa es la de su disco; si quedó «/ACTUALIZANDO» (se
+;    cortó una actualización a medias), se comprueba como la casa
+;    (Fat64.fat_comprueba). Con «probando» (GRUB arranca la copia nueva por
+;    primera vez), a los 15 s en marcha se da por buena: el grubenv dice
+;    «actual=» esa copia. Si no llega (no arranca, se para, se reinicia),
+;    GRUB vuelve sola a la de antes al arrancar otra vez.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Instala64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Hilos64, Sinc64, Reloj64, Espacios, Procesos, Discos64, Nodos64, Fat64, Vfs64, Casa64
+
+    constante NADA = 0xFFFFFFFF
+    constante MAX_RT = 96
+    constante MAX_PROT = 64
+    constante TROZO = 65536                     ; lo que se escribe de una vez (16 páginas seguidas)
+
+    ; ---- UEFI ----
+    público variable efi_st: nat64              ; la tabla del sistema de UEFI (física; 0: no hay)
+    variable rt_n: nat32
+    variable rt_ini, rt_págs, rt_tipo: arreglo [MAX_RT] de nat64     ; lo «de tiempo de ejecución» del mapa de UEFI
+    variable esp_efi: puntero a Espacio         ; la identidad de eso (hecho la primera vez)
+    variable efi_cerrojo: nat64
+    variable efi_mal: bool                      ; la tabla no está bien: no se llama
+    público variable sin_nvram: bool            ; «sinnvram»: nunca
+
+    ; ---- el disco abierto para instalar ----
+    variable abierto: nat32                     ; el disco de abajo (NADA: ninguno)
+    variable modo: nat32                        ; 1 todo, 2 solo lo libre
+    variable n_prot: nat32
+    variable prot_ini, prot_fin: arreglo [MAX_PROT] de nat64          ; (en «libre») lo de las particiones de antes, en sectores
+    variable trozo: nat64                       ; las 16 páginas seguidas (física)
+    variable ceros_: nat64                      ; otras 16, a cero
+    variable ins_mutex: Mutex
+
+    ; ---- el sistema instalado ----
+    público variable sis_m: nat32               ; su montaje (/sistema; NADA: no está instalado o no se ha arrancado de él)
+    variable sis_id: arreglo [40] de byte
+    variable sis_ranura: arreglo [4] de byte
+    variable sis_probando: bool
+    variable sis_vuelta: arreglo [4] de byte
+    público variable sis_confirmado: bool
+
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] = b[i] y a[i] <> 0 hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
+    función junta(a: puntero a byte, b: puntero a byte, cabe: nat32)
+        variable i, j: nat32
+        i := 0
+        mientras a[i] <> 0 hacer i := i + 1 fin
+        j := 0
+        mientras b[j] <> 0 y i + 1 < cabe hacer
+            a[i] := b[j]
+            i := i + 1
+            j := j + 1
+        fin
+        a[i] := 0
+    fin
+
+    función junta_n(a: puntero a byte, v: nat64, cabe: nat32)
+        variable t: arreglo [24] de byte
+        variable i, j: nat32
+        i := 23
+        t[i] := 0
+        i := i - 1
+        t[i] := byte('0' + v mod 10)
+        v := v div 10
+        mientras v > 0 hacer
+            i := i - 1
+            t[i] := byte('0' + v mod 10)
+            v := v div 10
+        fin
+        j := 0
+        junta(a, dirección(t[i]), cabe)
+    fin
+
+    ; ---- lo de UEFI ----
+    ; (Hispa64.lee_mb2) la etiqueta 17 de multiboot2: el mapa de UEFI (d: virtual)
+    público función mapa_efi(d: nat64)
+        variable n_, ds: nat32
+        variable e, fin_: nat64
+        n_ := m32(d + 4)
+        ds := m32(d + 8)
+        si ds < 40 entonces devolver fin
+        e := d + 16
+        fin_ := d + nat64(n_)
+        mientras e + nat64(ds) <= fin_ y rt_n < MAX_RT hacer
+            ; (EFI_MEMORY_RUNTIME, el bit 63 de los atributos)
+            si m64(e + 32) >> 63 <> 0 y m64(e + 24) > 0 entonces
+                rt_tipo[rt_n] := nat64(m32(e))
+                rt_ini[rt_n] := m64(e + 8)
+                rt_págs[rt_n] := m64(e + 24)
+                rt_n := rt_n + 1
+            fin
+            e := e + nat64(ds)
+        fin
+    fin
+
+    ; la identidad de lo del firmware, en un espacio propio (la mitad alta,
+    ; la del núcleo; abajo, solo eso, del núcleo: sin la marca de usuario)
+    función prepara_efi(): bool
+        variable i: nat32
+        variable f, fin_, x, v: nat64
+        variable e: puntero a Espacio
+        si esp_efi <> nulo entonces devolver cierto fin
+        si efi_st = 0 o efi_mal o sin_nvram o rt_n = 0 entonces devolver falso fin
+        ; la tabla del sistema: su firma («IBI SYST») y la de sus servicios («RUNTSERV»)
+        v := mapea_disp(efi_st yb (nob nat64(0xFFF)), 0x2000, sin_caché()) + (efi_st yb 0xFFF)
+        si m64(v) <> 0x5453595320494249 o m64(v + 88) = 0 entonces
+            efi_mal := cierto
+            devolver falso
+        fin
+        e := crea_espacio()
+        si e = nulo entonces devolver falso fin
+        i := 0
+        mientras i < rt_n hacer
+            f := rt_ini[i] yb (nob nat64(0xFFF))
+            fin_ := rt_ini[i] + rt_págs[i] * 4096
+            mientras f < fin_ hacer
+                x := f ob PRESENTE ob ESCRIBIR ob DISPOSITIVO
+                ; (los registros del firmware: la memoria de la flash, sin caché)
+                si rt_tipo[i] = 11 o rt_tipo[i] = 12 entonces x := x ob PCD ob PWT fin
+                mapea_u_tal(e, f, x)
+                f := f + 4096
+            fin
+            i := i + 1
+        fin
+        esp_efi := e
+        devolver cierto
+    fin
+
+    función lee_cr3_(): nat64
+        variable v: nat64
+        ensamblador
+            db 0x0F, 0x20, 0xD8         ; mov rax, cr3
+            mov {v}, rax
+        fin
+        devolver v
+    fin
+
+    función pon_cr3_(v: nat64)
+        ensamblador
+            mov rax, {v}
+            db 0x0F, 0x22, 0xD8         ; mov cr3, rax
+        fin
+    fin
+
+    ; el servicio que está en el desplazamiento «qué» de la tabla de los
+    ; servicios de UEFI, con la llamada de Microsoft (cinco argumentos); con
+    ; el espacio de la identidad puesto y las interrupciones quitadas (lo que
+    ; deja: el EFI_STATUS)
+    función llama_efi(qué: nat64, a1: nat64, a2: nat64, a3: nat64, a4: nat64, a5: nat64): nat64
+        variable r, st, viejo, b, fx: nat64
+        variable zona: arreglo [66] de nat64
+        st := efi_st
+        fx := (nat64(dirección(zona[0])) + 15) yb (nob nat64(15))
+        b := toma(dirección(efi_cerrojo))
+        viejo := lee_cr3_()
+        ; (sin PCID: el 0, el del núcleo, vaciado al ponerlo y al quitarlo)
+        pon_cr3_(esp_efi.raíz)
+        ensamblador
+            mov rdi, {fx}
+            db 0x48, 0x0F, 0xAE, 0x07       ; fxsave64 [rdi]
+            mov rax, {st}
+            mov rax, [rax+88]
+            add rax, {qué}
+            mov rax, [rax]
+            mov rcx, {a1}
+            mov rdx, {a2}
+            mov r8, {a3}
+            mov r9, {a4}
+            mov r10, {a5}
+            mov r11, rsp
+            and rsp, -16
+            sub rsp, 64
+            mov [rsp+32], r10
+            mov [rsp+48], r11
+            call rax
+            mov rsp, [rsp+48]
+            mov {r}, rax
+            mov rdi, {fx}
+            db 0x48, 0x0F, 0xAE, 0x0F       ; fxrstor64 [rdi]
+        fin
+        pon_cr3_(esp_efi.raíz)
+        pon_cr3_(viejo)
+        suelta(dirección(efi_cerrojo), b)
+        devolver r
+    fin
+
+    ; el GUID de las variables de UEFI (EFI_GLOBAL_VARIABLE)
+    variable guid_global: arreglo [16] de byte = (
+        0x61, 0xDF, 0xE4, 0x8B, 0xCA, 0x93, 0xD2, 0x11, 0xAA, 0x0D, 0x00, 0xE0, 0x98, 0x03, 0x2B, 0x8C)
+
+    ; el EFI_STATUS, a un error de Linux
+    función de_efi(s: nat64): ent64
+        si s = 0 entonces devolver 0 fin
+        según nat16(s yb 0xFF)
+            caso 14: devolver ENOENT          ; EFI_NOT_FOUND
+            caso 5: devolver -75              ; EFI_BUFFER_TOO_SMALL (EOVERFLOW)
+            caso 2: devolver EINVAL           ; EFI_INVALID_PARAMETER
+            caso 9: devolver ENOSPC           ; EFI_OUT_OF_RESOURCES
+            caso 8: devolver EROFS            ; EFI_WRITE_PROTECTED
+            caso 3: devolver -95              ; EFI_UNSUPPORTED (EOPNOTSUPP)
+            caso 7: devolver EIO              ; EFI_DEVICE_ERROR
+            caso 26: devolver EACCES          ; EFI_SECURITY_VIOLATION
+            si no: devolver EIO
+        fin
+    fin
+
+    ; (del programa) el nombre de una variable, a UCS-2 en n16; ¿es de las que
+    ; se dejan escribir? (Boot####, BootOrder, BootNext)
+    función nombre_var(p: puntero a Proceso, v: nat64, n16: puntero a byte, ref de_escribir: bool): bool
+        variable t: arreglo [40] de byte
+        variable i: nat32
+        variable c: byte
+        si no copia_de(p, nat64(dirección(t[0])), v, 32) entonces devolver falso fin
+        t[32] := 0
+        i := 0
+        mientras t[i] <> 0 hacer
+            c := t[i]
+            si c < 32 o c > 126 entonces devolver falso fin
+            n16[i * 2] := c
+            n16[i * 2 + 1] := 0
+            i := i + 1
+        fin
+        si i = 0 entonces devolver falso fin
+        n16[i * 2] := 0
+        n16[i * 2 + 1] := 0
+        de_escribir := igual(dirección(t[0]), "BootOrder") o igual(dirección(t[0]), "BootNext")
+        si i = 8 y t[0] = 'B' y t[1] = 'o' y t[2] = 'o' y t[3] = 't' entonces
+            de_escribir := es_hex(t[4]) y es_hex(t[5]) y es_hex(t[6]) y es_hex(t[7])
+        fin
+        devolver cierto
+    fin
+
+    función es_hex(c: byte): bool
+        devolver (c >= '0' y c <= '9') o (c >= 'A' y c <= 'F')
+    fin
+
+    ; GetVariable: lo que ocupa (o el error); en «datos» (del programa), hasta tam
+    función var_lee(p: puntero a Proceso, nombre: nat64, datos: nat64, tam: nat64): ent64
+        variable n16: arreglo [80] de byte
+        variable esc: bool
+        variable k, s, largo_: nat64
+        variable r: ent64
+        si no prepara_efi() entonces devolver -95 fin
+        si no nombre_var(p, nombre, dirección(n16[0]), esc) entonces devolver EINVAL fin
+        si tam > 4096 entonces tam := 4096 fin
+        k := nat64(reserva(4096))
+        si k = 0 entonces devolver ENOMEM fin
+        largo_ := tam
+        s := llama_efi(72, nat64(dirección(n16[0])), nat64(dirección(guid_global[0])), 0, nat64(dirección(largo_)), k)
+        r := de_efi(s)
+        si r = 0 entonces
+            si largo_ > tam entonces largo_ := tam fin
+            si largo_ > 0 y no copia_a(p, datos, k, largo_) entonces r := EFAULT sino r := ent64(largo_) fin
+        fin
+        libera(puntero(k))
+        devolver r
+    fin
+
+    ; SetVariable (no volátil, del arranque y de ejecución); tam 0: se borra
+    función var_escribe(p: puntero a Proceso, nombre: nat64, datos: nat64, tam: nat64): ent64
+        variable n16: arreglo [80] de byte
+        variable esc: bool
+        variable k, s: nat64
+        variable r: ent64
+        si no prepara_efi() entonces devolver -95 fin
+        si no nombre_var(p, nombre, dirección(n16[0]), esc) entonces devolver EINVAL fin
+        si no esc entonces devolver EPERM fin
+        si tam > 4096 entonces devolver EINVAL fin
+        k := nat64(reserva(4096))
+        si k = 0 entonces devolver ENOMEM fin
+        si tam > 0 y no copia_de(p, k, datos, tam) entonces
+            libera(puntero(k))
+            devolver EFAULT
+        fin
+        s := llama_efi(88, nat64(dirección(n16[0])), nat64(dirección(guid_global[0])), 7, tam, k)
+        r := de_efi(s)
+        libera(puntero(k))
+        devolver r
+    fin
+
+    ; ---- los discos ----
+    función de_abajo(d: nat32): bool
+        devolver clase_dk(d) = D_NVME o clase_dk(d) = D_SATA o clase_dk(d) = D_USB
+    fin
+
+    ; ¿tiene el montaje m ese archivo (RUTA del montaje + resto)?
+    función está_en(m: nat32, resto: puntero a byte): bool
+        variable t: arreglo [96] de byte
+        variable st: arreglo [18] de nat64
+        copia_texto(dirección(t[0]), dirección(montajes[m].ruta[0]), 64)
+        junta(dirección(t[0]), resto, 96)
+        devolver vfs_stat(nulo, dirección(t[0]), nat64(dirección(st[0]))) = 0
+    fin
+
+    ; las marcas del disco de abajo d: 1 es del arranque (tiene /boot/HISPA64.BIN),
+    ; 2 la casa, 4 con archivos abiertos, 8 abierto para instalar, 16 el sistema instalado
+    función marcas_de(d: nat32): nat32
+        variable m, x: nat32
+        x := 0
+        m := 1
+        mientras m < n_montajes hacer
+            si montajes[m].en_uso <> 0 y montajes[m].disco <> NADA entonces
+                si padre_dk(montajes[m].disco) = d entonces
+                    si montajes[m].clase = FS_FAT y está_en(m, "/boot/HISPA64.BIN") entonces x := x ob 1 fin
+                    si m = casa_m entonces x := x ob 2 fin
+                    si nodos_de(m) > 0 entonces x := x ob 4 fin
+                    si m = sis_m entonces x := x ob 16 fin
+                fin
+            fin
+            m := m + 1
+        fin
+        si d = abierto entonces x := x ob 8 fin
+        devolver x
+    fin
+
+    ; DISCOS: 128 octetos por disco (el nombre, el modelo, los sectores, su
+    ; tamaño, la clase, la tabla, las marcas y cuántas particiones)
+    función discos_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        variable r: arreglo [16] de nat64
+        variable t: puntero a byte
+        variable d, n, k, np: nat32
+        variable i: nat32
+        n := 0
+        d := 0
+        mientras d < n_dk hacer
+            si de_abajo(d) entonces
+                si nat64(n + 1) * 128 > cabe entonces devolver ent64(n) fin
+                i := 0
+                mientras i < 16 hacer
+                    r[i] := 0
+                    i := i + 1
+                fin
+                t := puntero(nat64(dirección(r[0])))
+                copia_texto(t, nombre_dk(d), 16)
+                copia_texto(puntero(nat64(t) + 16), modelo_dk(d), 48)
+                r[8] := sectores_dk(d)
+                np := 0
+                k := 0
+                mientras k < n_dk hacer
+                    si es_parte(k) y padre_dk(k) = d entonces np := np + 1 fin
+                    k := k + 1
+                fin
+                r[9] := nat64(sector_dk(d)) ob (nat64(clase_dk(d)) << 32)
+                r[10] := nat64(tabla_dk(d)) ob (nat64(marcas_de(d)) << 32)
+                r[11] := nat64(np)
+                si no copia_a(p, v + nat64(n) * 128, nat64(dirección(r[0])), 128) entonces devolver EFAULT fin
+                n := n + 1
+            fin
+            d := d + 1
+        fin
+        devolver ent64(n)
+    fin
+
+    ; el disco de abajo de ese nombre (16 octetos del programa), o NADA
+    función disco_de(p: puntero a Proceso, v: nat64): nat32
+        variable t: arreglo [17] de byte
+        variable d: nat32
+        si no copia_de(p, nat64(dirección(t[0])), v, 16) entonces devolver NADA fin
+        t[16] := 0
+        d := busca_dk(dirección(t[0]))
+        si d = NADA entonces devolver NADA fin
+        devolver d
+    fin
+
+    ; LEE: n sectores de cualquier disco (o partición), desde lba
+    función lee_(p: puntero a Proceso, nombre: nat64, lba: nat64, n: nat64, v: nat64): ent64
+        variable d: nat32
+        variable sec, oct, x, hecho: nat64
+        d := disco_de(p, nombre)
+        si d = NADA entonces devolver ENOENT fin
+        sec := nat64(sector_dk(d))
+        si sec = 0 o sec > TROZO entonces devolver EIO fin
+        hecho := 0
+        cierra_mutex(dirección(ins_mutex))
+        mientras hecho < n hacer
+            x := n - hecho
+            si x * sec > TROZO entonces x := TROZO div sec fin
+            si no es_directo(d, lba + hecho, x, trozo, falso) entonces
+                abre_mutex(dirección(ins_mutex))
+                devolver EIO
+            fin
+            oct := x * sec
+            si no copia_a(p, v + hecho * sec, virt(trozo), oct) entonces
+                abre_mutex(dirección(ins_mutex))
+                devolver EFAULT
+            fin
+            hecho := hecho + x
+        fin
+        abre_mutex(dirección(ins_mutex))
+        devolver ent64(hecho)
+    fin
+
+    ; ABRE: el disco para instalar (1 todo, 2 solo lo libre)
+    función abre_(p: puntero a Proceso, nombre: nat64, modo_: nat64): ent64
+        variable d, k, x: nat32
+        si abierto <> NADA entonces devolver EBUSY fin
+        si modo_ <> 1 y modo_ <> 2 entonces devolver EINVAL fin
+        d := disco_de(p, nombre)
+        si d = NADA o no de_abajo(d) entonces devolver ENOENT fin
+        x := marcas_de(d)
+        ; (el del arranque, el de la casa, el del sistema: no)
+        si x yb (1 ob 2 ob 16) <> 0 entonces devolver EPERM fin
+        si x yb 4 <> 0 entonces devolver EBUSY fin
+        n_prot := 0
+        si modo_ = 2 entonces
+            k := 0
+            mientras k < n_dk hacer
+                si es_parte(k) y padre_dk(k) = d entonces
+                    si n_prot >= MAX_PROT entonces devolver EINVAL fin
+                    prot_ini[n_prot] := base_dk(k)
+                    prot_fin[n_prot] := base_dk(k) + sectores_dk(k)
+                    n_prot := n_prot + 1
+                fin
+                k := k + 1
+            fin
+        fin
+        abierto := d
+        modo := nat32(modo_)
+        si modo = 1 entonces deja_escribir(d, cierto) fin
+        escribir("Instalar: ", nombre_dk(d), " abierto para instalar (")
+        si modo = 1 entonces escribir("entero: se borra") sino escribir("solo lo libre: ", n_prot, " particiones de antes, intactas") fin
+        escribir(")\n")
+        devolver 0
+    fin
+
+    ; ¿se deja escribir [lba, lba + n)? (en «libre», fuera de lo de antes)
+    función se_deja(lba: nat64, n: nat64): bool
+        variable i: nat32
+        si abierto = NADA entonces devolver falso fin
+        si lba + n > sectores_dk(abierto) o lba + n < lba entonces devolver falso fin
+        si modo = 1 entonces devolver cierto fin
+        i := 0
+        mientras i < n_prot hacer
+            si lba < prot_fin[i] y lba + n > prot_ini[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; ESCRIBE (v del programa) o CEROS (v = 0): n sectores desde lba
+    función escribe_(p: puntero a Proceso, lba: nat64, n: nat64, v: nat64, con_ceros: bool): ent64
+        variable sec, x, hecho, f: nat64
+        si abierto = NADA entonces devolver EBADF fin
+        si no se_deja(lba, n) entonces
+            escribir("Instalar: ¡se quería escribir en lo de una partición de antes (sectores ", lba, " a ", lba + n - 1, ")! No se deja.\n")
+            devolver EPERM
+        fin
+        sec := nat64(sector_dk(abierto))
+        hecho := 0
+        cierra_mutex(dirección(ins_mutex))
+        mientras hecho < n hacer
+            x := n - hecho
+            si x * sec > TROZO entonces x := TROZO div sec fin
+            si con_ceros entonces
+                f := ceros_
+            sino
+                f := trozo
+                si no copia_de(p, virt(trozo), v + hecho * sec, x * sec) entonces
+                    abre_mutex(dirección(ins_mutex))
+                    devolver EFAULT
+                fin
+            fin
+            si no es_instala(abierto, lba + hecho, x, f, cierto) entonces
+                abre_mutex(dirección(ins_mutex))
+                devolver EIO
+            fin
+            hecho := hecho + x
+        fin
+        abre_mutex(dirección(ins_mutex))
+        cb_olvida(abierto)
+        devolver ent64(hecho)
+    fin
+
+    ; RELEE: la tabla otra vez; las particiones nuevas, de escribir y montadas
+    función relee_(): ent64
+        variable k, i: nat32
+        variable bien, está_: bool
+        si abierto = NADA entonces devolver EBADF fin
+        si marcas_de(abierto) yb 4 <> 0 entonces devolver EBUSY fin
+        relee_tabla(abierto)
+        bien := cierto
+        k := 0
+        mientras k < n_dk hacer
+            si es_parte(k) y padre_dk(k) = abierto entonces
+                si modo = 1 entonces
+                    deja_escribir_parte(k)
+                sino
+                    está_ := falso
+                    i := 0
+                    mientras i < n_prot hacer
+                        si base_dk(k) < prot_fin[i] y base_dk(k) + sectores_dk(k) > prot_ini[i] entonces está_ := cierto fin
+                        i := i + 1
+                    fin
+                    si no está_ entonces deja_escribir_parte(k) fin
+                fin
+            fin
+            k := k + 1
+        fin
+        ; (en «libre») las de antes, todas, como eran
+        i := 0
+        mientras i < n_prot hacer
+            está_ := falso
+            k := 0
+            mientras k < n_dk hacer
+                si es_parte(k) y padre_dk(k) = abierto y base_dk(k) = prot_ini[i] y base_dk(k) + sectores_dk(k) = prot_fin[i] entonces está_ := cierto fin
+                k := k + 1
+            fin
+            si no está_ entonces
+                escribir("Instalar: ¡en la tabla nueva no está la partición de antes de los sectores ", prot_ini[i], " a ", prot_fin[i] - 1, "!\n")
+                bien := falso
+            fin
+            i := i + 1
+        fin
+        k := remonta_disco(abierto)
+        escribir("Instalar: ", nombre_dk(abierto), ": la tabla, leída otra vez; ", k, " volúmenes montados\n")
+        si no bien entonces devolver EIO fin
+        devolver ent64(k)
+    fin
+
+    ; ESCRIBIBLE: (en «libre») la partición EFI de antes, de escribir
+    función escribible_(p: puntero a Proceso, nombre: nat64): ent64
+        variable k, m: nat32
+        si abierto = NADA entonces devolver EBADF fin
+        k := disco_de(p, nombre)
+        si k = NADA o no es_parte(k) o padre_dk(k) <> abierto entonces devolver ENOENT fin
+        si modo = 2 y no igual(tipo_dk(k), "EFI") entonces devolver EPERM fin
+        deja_escribir_parte(k)
+        m := 1
+        mientras m < n_montajes hacer
+            si montajes[m].en_uso <> 0 y montajes[m].disco = k entonces montajes[m].solo_leer := 0 fin
+            m := m + 1
+        fin
+        escribir("Instalar: ", nombre_dk(k), " (", tipo_dk(k), "), de escribir\n")
+        devolver 0
+    fin
+
+    ; CIERRA: todo al disco; lo de ese disco, otra vez de solo leer
+    función cierra_(): ent64
+        variable m: nat32
+        variable r: ent64
+        si abierto = NADA entonces devolver EBADF fin
+        r := vfs_sync()
+        m := 1
+        mientras m < n_montajes hacer
+            si montajes[m].en_uso <> 0 y montajes[m].disco <> NADA entonces
+                si padre_dk(montajes[m].disco) = abierto entonces montajes[m].solo_leer := 1 fin
+            fin
+            m := m + 1
+        fin
+        deja_escribir(abierto, falso)
+        escribir("Instalar: ", nombre_dk(abierto), " cerrado (todo escrito)\n")
+        abierto := NADA
+        si r < 0 entonces devolver r fin
+        devolver 0
+    fin
+
+    ; ESTADO: una línea con «clave=valor»
+    función estado_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        variable t: arreglo [400] de byte
+        variable x: nat32
+        t[0] := 0
+        junta(dirección(t[0]), "uefi=", 400)
+        si efi_st <> 0 entonces junta(dirección(t[0]), "64", 400) sino junta(dirección(t[0]), "0", 400) fin
+        junta(dirección(t[0]), " nvram=", 400)
+        si prepara_efi() entonces junta(dirección(t[0]), "1", 400) sino junta(dirección(t[0]), "0", 400) fin
+        junta(dirección(t[0]), " sistema=", 400)
+        si sis_m <> NADA entonces junta(dirección(t[0]), dirección(sis_id[0]), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), " ranura=", 400)
+        si sis_m <> NADA entonces junta(dirección(t[0]), dirección(sis_ranura[0]), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), " probando=", 400)
+        si sis_probando y no sis_confirmado entonces junta(dirección(t[0]), "1", 400) sino junta(dirección(t[0]), "0", 400) fin
+        junta(dirección(t[0]), " vuelta=", 400)
+        si sis_vuelta[0] <> 0 entonces junta(dirección(t[0]), dirección(sis_vuelta[0]), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), " sisdisco=", 400)
+        si sis_m <> NADA entonces junta(dirección(t[0]), nombre_dk(montajes[sis_m].disco), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), " casa=", 400)
+        si casa_m <> NADA entonces junta(dirección(t[0]), nombre_dk(casa_disco), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), " abierto=", 400)
+        si abierto <> NADA entonces junta(dirección(t[0]), nombre_dk(abierto), 400) sino junta(dirección(t[0]), "-", 400) fin
+        junta(dirección(t[0]), "\n", 400)
+        x := largo(dirección(t[0]))
+        si nat64(x) > cabe entonces x := nat32(cabe) fin
+        si no copia_a(p, v, nat64(dirección(t[0])), nat64(x)) entonces devolver EFAULT fin
+        devolver ent64(x)
+    fin
+
+    ; ---- la llamada 600 ----
+    público constante OP_DISCOS = 1
+    público constante OP_LEE = 2
+    público constante OP_ABRE = 3
+    público constante OP_ESCRIBE = 4
+    público constante OP_CEROS = 5
+    público constante OP_RELEE = 6
+    público constante OP_ESCRIBIBLE = 7
+    público constante OP_CIERRA = 8
+    público constante OP_VAR_LEE = 9
+    público constante OP_VAR_ESCRIBE = 10
+    público constante OP_ESTADO = 11
+
+    público función hispa_instala(p: puntero a Proceso, op: nat64, a: nat64, b: nat64, c: nat64, d: nat64): ent64
+        si trozo = 0 entonces devolver ENOMEM fin
+        según nat16(op yb 0xFFFF)
+            caso 1: devolver discos_(p, a, b)
+            caso 2: devolver lee_(p, a, b, c, d)
+            caso 3: devolver abre_(p, a, b)
+            caso 4: devolver escribe_(p, a, b, c, falso)
+            caso 5: devolver escribe_(p, a, b, 0, cierto)
+            caso 6: devolver relee_()
+            caso 7: devolver escribible_(p, a)
+            caso 8: devolver cierra_()
+            caso 9: devolver var_lee(p, a, b, c)
+            caso 10: devolver var_escribe(p, a, b, c)
+            caso 11: devolver estado_(p, a, b)
+            si no: devolver EINVAL
+        fin
+    fin
+
+    ; ---- el sistema instalado ----
+    ; (Hispa64.etapa5, antes de la casa) «sistema=ID», «ranura=A|B», «probando»,
+    ; «vuelta=A|B»: el montaje con /HISPA64.ID igual a ID es /sistema
+    público función prepara_instala(id: puntero a byte, ranura: puntero a byte, probando: bool, vuelta: puntero a byte)
+        variable m, i: nat32
+        variable b, tam: nat64
+        variable err: ent64
+        variable t: arreglo [96] de byte
+        variable q: puntero a byte
+        abierto := NADA
+        sis_m := NADA
+        trozo := pide_seguidos(16, 1)
+        ceros_ := pide_seguidos(16, 1)
+        si ceros_ <> 0 entonces ceros_k(virt(ceros_), TROZO) fin
+        si id[0] = 0 entonces devolver fin
+        copia_texto(dirección(sis_id[0]), id, 40)
+        copia_texto(dirección(sis_ranura[0]), ranura, 4)
+        si sis_ranura[0] <> 'A' y sis_ranura[0] <> 'B' entonces copia_texto(dirección(sis_ranura[0]), "A", 4) fin
+        sis_ranura[1] := 0
+        sis_probando := probando
+        copia_texto(dirección(sis_vuelta[0]), vuelta, 4)
+        m := 1
+        mientras m < n_montajes y sis_m = NADA hacer
+            si montajes[m].en_uso <> 0 y montajes[m].clase = FS_FAT entonces
+                copia_texto(dirección(t[0]), dirección(montajes[m].ruta[0]), 64)
+                junta(dirección(t[0]), "/HISPA64.ID", 96)
+                b := vfs_entero(dirección(t[0]), tam, err)
+                si b <> 0 entonces
+                    q := puntero(b)
+                    i := 0
+                    mientras nat64(i) < tam y q[i] <> 10 y q[i] <> 13 y q[i] <> ' ' hacer i := i + 1 fin
+                    q[i] := 0
+                    si igual(q, id) entonces sis_m := m fin
+                    libera(puntero(b))
+                fin
+            fin
+            m := m + 1
+        fin
+        si sis_m = NADA entonces
+            escribir("Sistema: «sistema=", id, "», pero ninguna partición tiene ese /HISPA64.ID (¿otro disco?): sin /sistema\n")
+            devolver
+        fin
+        m := sis_m
+        deja_escribir_parte(montajes[m].disco)
+        montajes[m].solo_leer := 0
+        copia_texto(dirección(montajes[m].ruta[0]), "/sistema", 32)
+        con_sistema := cierto
+        sistema_m := m
+        escribir("Sistema: instalado en ", nombre_dk(montajes[m].disco), " (/sistema), la copia ", dirección(sis_ranura[0]))
+        si probando entonces escribir(", a prueba (la primera vez: si no llega a estar en marcha 15 s, GRUB vuelve a la de antes)") fin
+        escribir("\n")
+        si sis_vuelta[0] <> 0 entonces
+            escribir("Sistema: la copia ", dirección(sis_vuelta[0]), " (la actualización) no llegó a arrancar bien: GRUB ha vuelto a la ", dirección(sis_ranura[0]), "\n")
+        fin
+        ; una actualización cortada a medias: se comprueba (como la casa)
+        si está_en(m, "/ACTUALIZANDO") entonces
+            escribir("Sistema: la última actualización se cortó a medias: se comprueba /sistema\n")
+            cierra_vfs()
+            si fat_comprueba(m) entonces
+                escribir("Sistema: comprobado: ", fk_carpetas, " carpetas y ", fk_archivos, " archivos; arreglado: ", fk_cortadas, " cadenas cortadas, ", fk_tamaños, " tamaños, ", fk_quitadas, " entradas quitadas, ", fk_perdidos, " cúmulos perdidos\n")
+            sino
+                escribir("Sistema: ¡la comprobación no ha podido acabar!\n")
+            fin
+            fat_vacía(m)
+            abre_vfs()
+        fin
+    fin
+
+    ; el grubenv de /sistema/boot: «actual=» esa copia, y nada más (ni
+    ; «probar», ni «nueva», ni «vuelta»): 1024 octetos, en su sitio
+    función escribe_grubenv(ranura: puntero a byte): bool
+        variable t: arreglo [1032] de byte
+        variable i: nat32
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        t[0] := 0
+        junta(dirección(t[0]), "# GRUB Environment Block\nactual=", 1030)
+        junta(dirección(t[0]), ranura, 1030)
+        junta(dirección(t[0]), "\n", 1030)
+        i := largo(dirección(t[0]))
+        mientras i < 1024 hacer
+            t[i] := '#'
+            i := i + 1
+        fin
+        a := vfs_abre(nulo, "/sistema/boot/grubenv", O_RDWR, err)
+        si a = nulo entonces devolver falso fin
+        si vfs_tamaño(a) <> 1024 entonces
+            vfs_cierra(a)
+            devolver falso
+        fin
+        r := vfs_escribe(a, 0, nat64(dirección(t[0])), 1024)
+        si r = 1024 entonces r := vfs_fsync(a) fin
+        vfs_cierra(a)
+        devolver r = 0
+    fin
+
+    función hilo_confirma(arg: nat64)
+        duerme_ms(15000)
+        si escribe_grubenv(dirección(sis_ranura[0])) entonces
+            sis_confirmado := cierto
+            escribir("Sistema: la copia ", dirección(sis_ranura[0]), " lleva 15 s en marcha: se queda como la de cada día (el grubenv: actual=", dirección(sis_ranura[0]), ")\n")
+        sino
+            escribir("Sistema: ¡no se puede escribir /sistema/boot/grubenv! (la próxima vez, GRUB volverá a la copia de antes)\n")
+        fin
+    fin
+
+    ; (Hispa64.en_marcha) ya está todo en marcha: si es la copia a prueba, a
+    ; los 15 s se da por buena
+    público función al_arrancar()
+        si sis_m <> NADA y sis_probando entonces crea(nat64(dirección(hilo_confirma)), 0, "confirma", NORMAL, CUALQUIERA) fin
+    fin
+
+fin Instala64.

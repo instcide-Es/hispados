@@ -1,0 +1,21 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/instalar/ui.h - Hispa-64, etapa 12: lo que ven INSTALAR
+ * y ACTUALIZAR, igual en el intérprete (texto: la consola, las opciones con
+ * su número) que en el escritorio (una ventana, con las flechas e Intro o
+ * el ratón): una pantalla con su título y sus párrafos, elegir una opción,
+ * escribir una respuesta, la barra de lo hecho. Lo que pasa, también por la
+ * salida (el puerto serie), con «PROGRAMA: ...»: lo miran las pruebas. */
+#ifndef UI_H
+#define UI_H
+
+void ui_inicia(const char *programa, const char *titulo, int ventana);	/* ventana: 1 en el escritorio */
+void ui_pantalla(const char *titulo);		/* una pantalla nueva */
+void ui_texto(const char *f, ...);		/* un párrafo */
+void ui_aviso(const char *f, ...);		/* un párrafo destacado (lo que se pierde) */
+int ui_elige(const char *pregunta, const char **opciones, int n);	/* la elegida (desde 0) o -1 */
+int ui_pide(const char *pregunta, char *d, int cabe);	/* 0, o -1 si se deja */
+void ui_progreso(int tanto, const char *f, ...);	/* de 0 a 100 */
+void ui_espera(const char *f, ...);		/* hasta Intro (o un clic en «Aceptar») */
+void ui_dice(const char *f, ...);		/* solo por la salida («PROGRAMA: ...») */
+void ui_fin(void);
+#endif

@@ -61,6 +61,9 @@ if [ "${WEB:-0}" = 1 ]; then
   rm -f "$S/prog/js"
 fi
 fi
+# [etapa 12] lo que INSTALAR necesita y no está en la unidad (el núcleo, el
+# GRUB del disco, el de la BIOS): HISPA64.INS, otro módulo de la unidad
+"$AQUI/programas/instalar/hazins.sh" "$S" "$S/prog/HISPA64.INS"
 PROGS=$(cd "$S/prog" && ls)
 MODS2=""
 for f in $PROGS; do MODS2="$MODS2  module2 /boot/prog/$f $f
@@ -176,8 +179,9 @@ dd if="$Q" of="$I" bs=512 seek="$I2" conv=notrunc,sparse status=none
 rm -f "$Q" "$S/marca.txt" "$S/leeme.txt" "$S/largo.txt" "$S/patron.bin"
 # [etapa 11 a] la casa: FAT32 de cúmulos de 4 KB, 32.832 sectores reservados
 # (el diario, del 64 al 32.831: 16 MB) y la marca en el 32
-mkfs.fat -F 32 -s 8 -R 32832 -n CASA -C "$K" $(( (F3 - I3 + 1) / 2 )) > /dev/null
-python3 -I "$AQUI/programas/hazcasa.py" "$K"
+# ([etapa 12] con hazcasa.py --formatea: las FAT para 32 GB, para que la
+# casa crezca hasta llenar la memoria USB en la que se copie: Casa64.crece)
+python3 -I "$AQUI/programas/hazcasa.py" --formatea "$K" $(( F3 - I3 + 1 )) 32768 "$I3"
 printf 'Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\nDescargas, lo del navegador...) queda aqu\xc3\xad, en esta partici\xc3\xb3n.\r\n' > "$S/casa.txt"
 mcopy -i "$K" "$S/casa.txt" "::LEEME.TXT"
 dd if="$K" of="$I" bs=512 seek="$I3" conv=notrunc,sparse status=none
