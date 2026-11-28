@@ -420,7 +420,10 @@ SISTEMA = [
     # (0.8.10) 1.7: (SDHCI, UEFI) el «núcleo de antes» también en un GRUB.CFG con multiboot2 (lo instalado en SD/eMMC por UEFI)
     # (0.8.11) 1.8: (SIN-ADMIN) un usuario normal pone al día lo instalado con el catálogo firmado (sin /FORZAR)
     # (0.8.13) 1.9: (GRUPOS) los grupos («Toda la Oficina»...: INSTALA GRUPO=, la pestaña Grupos) y (RUEDA) la rueda en la ventana
-    ('paquetes', '1.9', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (PAQ-SIGUE, 28/11/2026) 1.9.1: lo bajado a medias sigue donde se cortó (BAJADAS\NOMBRE.PAR con
+    # NOMBRE.PAS: lo que mide, su SHA-256 y la serie del catálogo firmado), lo bajado y no instalado
+    # no se tira, y el SHA-256 del catálogo manda (si no cuadra, otra vez desde el principio)
+    ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -434,6 +437,9 @@ SISTEMA = [
     # que elige usb.cas de la base 0.8.13; con una base de antes, sin ellos)
     # (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: el cortafuegos deja entrar sin regla solo a SSHD
     # /REMOTA con su ventana abierta (por la tarea, no por el puerto 2323): pide la base 0.8.13.1
+    # (PAQ-SIGUE, 28/11/2026) 0.8.13.1: DESCARGAR escribe lo que llega en NOMBRE.PAR desde el
+    # principio (si se le acaba, lo bajado sigue ahí), no deja bajar lo mismo dos veces a la vez
+    # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
     ('red', VERSION_REMOTA_SEGURA, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_REMOTA_SEGURA, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
