@@ -19,6 +19,7 @@ nuevo dice «no hay» y se hace lo de siempre.
 | **Señal de refresco** | esperar al retrazo siguiente (de verdad o a ritmo fijo, y dice cuál) y componer justo después | 250/2 y 250/3 |
 | **Sucesos con hora** | una cola de teclado, ratón y mando, cada uno con su hora en µs | 250/4; la 35 con el bit 1 |
 | **Muestras sonadas** | lo que ha salido de verdad por el DAC de cada canal | 192, `C_SONADOS` (8) |
+| **Mandos** | el estado de los mandos USB HID (hasta 4) | 250/5 |
 | **Superficie** | memoria, ancho, alto, octetos por línea (stride) y formato | `HispaDXPantalla 0` (HXPANT) |
 | **Hilos** | crear, esperar y despertar | 183 a 185 (solo programas de Windows) |
 
@@ -111,6 +112,22 @@ En Win32:
   `DIDEVICEOBJECTDATA` llevan la hora de verdad y el orden de verdad, y no se
   pierden las teclas que se pulsan y se sueltan entre dos lecturas.
 
+### Mandos
+
+Los mandos USB HID genéricos (joystick, mando o multieje) se reconocen por su
+descriptor de informe (`hiddesc.cas`, `usbhid.cas`): ejes de X a dial con sus
+límites, la cruceta y hasta 32 botones. Los mandos tipo Xbox 360 no son HID:
+aún no.
+
+- **250/5** (`ECX` el mando, de 0 a 3; `EDX` adónde) da 16 números: si está,
+  cuántos ejes y botones, si hay cruceta, el fabricante y el producto, los
+  botones pulsados, la cruceta (0 a 7 desde arriba, a derechas; 8 en el
+  centro) y los 8 ejes (de −32768 a 32767).
+- **Cada cambio** va a la cola de sucesos con hora: los ejes de 1/256 en
+  1/256 (lo que tiembla una palanca quieta, no), los botones y la cruceta.
+- **En Win32**: `HispaDXEntrada 2` lo da como el mando de HSPJOY a WINMM
+  (`joyGetPos`, `joyGetPosEx`) y a DirectInput.
+
 ### Muestras sonadas
 
 SONIDO.BIN sabe por dónde va la DMA: LPIB en HD Audio, CIV y PICB en AC'97, el
@@ -199,4 +216,8 @@ Mira:
 - que el cursor de DirectSound avanza a 44 100 octetos por segundo;
 - que `Flip` y `WaitForVerticalBlank` esperan un refresco;
 - que la hora de las teclas pulsadas sin mirar crece, no pasa de ahora y
-  separa las pulsaciones como se hicieron.
+  separa las pulsaciones como se hicieron; y la del ratón por DirectInput.
+
+Y una tercera vez, con un DualShock 4 de mentira (`tests/tools/usbmando.py`
+por el `usb-redir` de QEMU): que el núcleo lo reconoce, que `joyGetPosEx` ve
+sus ejes, botones y cruceta, y que sus cambios llegan a la cola con hora.
