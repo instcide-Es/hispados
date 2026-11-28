@@ -46,7 +46,7 @@
 ; =============================================================================
 módulo I2chid
 
-    importar Cpu, Tareas, Paginas, Registro, Textos32, Formato, Mem32, I2c, Hiddesc, Raton, Touchpad, Consola, Energia, Tactilsim, Multiboot
+    importar Cpu, Tareas, Paginas, Registro, Textos32, Formato, Mem32, I2c, Hiddesc, Raton, Touchpad, Consola, Energia, Tactilsim, Multiboot, Video
 
     ; la ficha que manda ACPI.BIN (la struct pe_i2chid de acpi/pentium/pentium.h:
     ; si cambia una, la otra)
@@ -183,7 +183,9 @@ módulo I2chid
         r := f.registro
         según i
             caso 0:
-                si r = 0xFFFFFFFF o r = 0 o r > 0xFFFF entonces devolver falso fin
+                ; (TÁCTIL 2) el 0000h también vale: es el de la FTSC9999 del Acer
+                ; (su _DSM devuelve Zero, y Linux y Windows leen ahí)
+                si r = 0xFFFFFFFF o r > 0xFFFF entonces devolver falso fin
             caso 1: r := 0x0001
             caso 2: r := 0x0020
             caso 3:
@@ -221,7 +223,7 @@ módulo I2chid
     fin
 
     función prueba(k: nat32): bool
-        variable c, r, i, n, reg, último: nat32
+        variable c, r, i, n, reg, último, vacíos, contestan, vuelta: nat32
         variable ti: nat32
         variable z: arreglo [16] de byte
         si touchpads >= MAX_TP entonces devolver falso fin
@@ -272,6 +274,24 @@ módulo I2chid
             último := 2
             apunta0("i2c-hid:   (ya hay un touchpad en marcha en esta controladora: sin las direcciones de reserva)\n")
         fin
+        ; (TÁCTIL 2) si todo lo que contesta son ceros (o FFh), otra vuelta
+        ; medio segundo después (la pantalla puede no haber acabado de
+        ; arrancar tras su reinicio) y, si va a 400 kHz, a 100
+        vacíos := 0
+        contestan := 0
+        vuelta := 0
+        mientras vuelta < 2 hacer
+        si vuelta = 1 entonces
+            si r = DI_BIEN o vacíos = 0 o vacíos <> contestan entonces romper fin
+            dormir(50)
+            si fichas[k].velocidad > 100000 entonces
+                configura(c, 100000, fichas[k].ss_alto, fichas[k].ss_bajo, fichas[k].ss_ret, fichas[k].fm_alto, fichas[k].fm_bajo, fichas[k].fm_ret)
+                apunta0("i2c-hid:   todo lo leído son ceros: otra vez, medio segundo después y a 100 kHz\n")
+            sino
+                apunta0("i2c-hid:   todo lo leído son ceros: otra vez, medio segundo después\n")
+            fin
+        fin
+        vuelta := vuelta + 1
         para i desde 0 hasta último hacer
             si r <> DI_BIEN y no bus_perdido[c] y candidato(fichas[k], i) entonces
                 llenar(hdb, 30, 0)
@@ -289,6 +309,8 @@ módulo I2chid
                     fin
                 sino
                     r := lee_desc_i2c(hdb, 30, tps[ti].hd)
+                    contestan := contestan + 1
+                    si r = DI_VACÍO entonces vacíos := vacíos + 1 fin
                     dd[2] := nat32(qué_desc(r))
                     apunta("i2c-hid:   el descriptor HID (%02Xh, registro %04Xh): %s", dd)
                     si r = DI_BIEN entonces
@@ -305,6 +327,7 @@ módulo I2chid
                     fin
                 fin
             fin
+        fin
         fin
         si r <> DI_BIEN entonces devolver falso fin
         ; (0.8.10) la misma pareja (controladora, dirección) no se arranca dos
@@ -469,6 +492,27 @@ módulo I2chid
             v := mx
             mx := my
             my := v
+        fin
+        ; (TÁCTIL 2) la pantalla girada (Video.gira): el punto de la pantalla
+        ; de verdad, al de la girada
+        según nat16(giro_pantalla)
+            caso 90:
+                v := x
+                x := yy
+                yy := mx - v
+                v := mx
+                mx := my
+                my := v
+            caso 180:
+                x := mx - x
+                yy := my - yy
+            caso 270:
+                v := x
+                x := my - yy
+                yy := v
+                v := mx
+                mx := my
+                my := v
         fin
         ratón_absoluto(x, mx, yy, my, botones)
     fin

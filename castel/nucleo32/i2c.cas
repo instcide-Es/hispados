@@ -156,7 +156,7 @@ módulo I2c
 
     función lee(ref c: Controladora, r: nat32): nat32
         variable p: puntero a nat32
-        si c.simulada = SIM_DW entonces devolver dw_lee(r) fin
+        si c.simulada = SIM_DW entonces devolver dw_lee(c.uid, r) fin
         p := puntero(c.regs + r)
         devolver valor(p)
     fin
@@ -164,7 +164,7 @@ módulo I2c
     función pon(ref c: Controladora, r: nat32, v: nat32)
         variable p: puntero a nat32
         si c.simulada = SIM_DW entonces
-            dw_pon(r, v)
+            dw_pon(c.uid, r, v)
             devolver
         fin
         p := puntero(c.regs + r)
@@ -587,6 +587,7 @@ módulo I2c
         variable a: nat32
         si buscar(línea_del_cargador(), "sini2c") <> nulo entonces apagado := cierto fin
         tactil_sim := buscar(línea_del_cargador(), "tactilsim") <> nulo         ; (TÁCTIL)
+        sim_acer := buscar(línea_del_cargador(), "tactilsim=acer") <> nulo      ; (TÁCTIL 2)
         si no apagado y buscar(línea_del_cargador(), "i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)

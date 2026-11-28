@@ -42,7 +42,28 @@ int sim_charla;
 static int sim_i2c_n;
 int sim_i2c(u32 uid, u32 esclavo, const u8 *w, int nw, u8 *r, int nr)
 {
+	/* (TÁCTIL 2) el del Acer de verdad (tests/acpi/acer-real.asl): un TI
+	 * bq27xxx en 55h de la I2C1, órdenes de dos octetos: 04h el voltaje (mV),
+	 * 0Ch lo que queda y 0Eh la carga llena (mAh), 10h la corriente (mA, con
+	 * signo), 1Ch el %, 3Ch la de diseño; y el cargador, en 6Bh */
+	static const u16 bq[][2] = { { 0x04, 3812 }, { 0x06, 2981 }, { 0x0C, 4197 }, { 0x0E, 6460 }, { 0x10, 0xFED4 },
+				    { 0x1C, 65 }, { 0x3C, 6800 } };
+	unsigned i;
+
 	sim_i2c_n++;
+	if (uid == 1 && esclavo == 0x55 && nw >= 1 && nr == 2) {
+		for (i = 0; i < sizeof bq / sizeof bq[0]; i++)
+			if (bq[i][0] == w[0]) {
+				r[0] = (u8)bq[i][1];
+				r[1] = (u8)(bq[i][1] >> 8);
+				return 0;
+			}
+		return -4;
+	}
+	if (uid == 1 && esclavo == 0x6B && nw >= 1 && nr == 1) {
+		r[0] = 0x24;	/* REG08 del bq24296: con cable, cargando */
+		return 0;
+	}
 	if (uid != 1 || esclavo != 0x36)
 		return -1;
 	if (nw >= 1 && w[0] == 0x0D && nr == 2) {
@@ -368,7 +389,7 @@ void entrada_c(long *pila)
 				di("I2CHID %d LPSS: base=%08X base1=%08X irq=%u uid=%u khz=%u sem=%u gpio_reg=%08X\n", k + 1, f[k].base, f[k].base1,
 				   f[k].irq, f[k].uid, f[k].khz, f[k].sem, f[k].gpio_reg);
 		{
-			static char t[3072];
+			static char t[6144];
 			int m = lpss_texto(t, sizeof t, f, n);
 
 			vuelca_registro();

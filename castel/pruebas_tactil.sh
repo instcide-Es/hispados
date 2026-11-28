@@ -23,6 +23,18 @@
 #      del tapiz y arrastrar mueve la flecha con el botón pulsado; el
 #      Administrador de dispositivos la dice con su nombre; y con «i2c=» en la
 #      línea del cargador, sin \I2C.TXT, lo mismo.
+#   5. (TÁCTIL 2) lo del Acer de verdad (28/11): la SSDT sacada de su DSDT
+#      (tests/acpi/acer-real.asl: la FocalTech con su _DSM que da Zero, su _PS0
+#      por la patilla 26 de GPO1 y su Interrupt 68; las I2C1 a I2C5 con sus
+#      _PS0 en la memoria; el SMO8500 en la I2C3; la batería BATC por
+#      GenericSerialBus en 55h). Con acpi_sim, lo de \I2C.TXT (todas las I2C,
+#      «mem=», el descriptor en 0000h, «bateria=»); en QEMU con ACPI y
+#      «fichaequipo», \I2C.TXT, \EQUIPO y el aviso en grande («Ya está
+#      aprendido»); y sin ACPI con «tactilsim=acer» (la pantalla no contesta
+#      hasta 200 ms después de soltar su reinicio y su descriptor solo está en
+#      0000h; un KXCJ9 de mentira en la I2C3 y el medidor en la I2C1): la
+#      pantalla, el acelerómetro que gira la pantalla 270 grados, un toque en
+#      el Inicio girado y la pila de la bandeja sin ACPI (65 %).
 parte_tactil() {
 echo "== Hispa-Pentium: la pantalla táctil del Acer One 10 (I2C de LPSS en modo ACPI, HID sobre I2C, GenericSerialBus) (TÁCTIL) =="
 local X=$P/tactil R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S
@@ -86,8 +98,8 @@ S=$X/a.txt
 mira "QEMU con la SSDT del Acer: ACPI.BIN da la pantalla (versión 2 de la ficha, con la I2C4 de modo ACPI) y deja lo aprendido en \\I2C.TXT; el núcleo intenta la I2C4 (en QEMU no hay nada en 90950000h)" \
   "^ACPI: I2C-HID: ._SB_\.I2C4\.TCS7 FTSC9999 (_CID PNP0C50), _STA Fh: I2cSerialBus 38h a 400000 Hz por ._SB\.I2C4 (Intel LPSS en modo ACPI: I2C4 en 90950000h" \
   "^i2c: I2C4 ACPI (zona en 90950000h): no es una DesignWare (dice [0-9A-F]*h): no se usa$" \
-  "^ACPI: LPSS: lo aprendido, en .I2C\.TXT ([0-9]* octetos: 2 I2C de modo ACPI, 2 escrituras en las patillas)$"
-if [ "$(grep -c "no es una DesignWare" $S)" = 1 ]; then ok "(la I2C4 que no va se prueba una vez, no una por cada aparato)"; else ko "la I2C4 se prueba $(grep -c 'no es una DesignWare' $S) veces"; fi
+  "^ACPI: LPSS: lo aprendido, en .I2C\.TXT ([0-9]* octetos: [0-9] I2C de modo ACPI, [0-9]* escrituras en las patillas y la memoria)$"
+if [ "$(grep -c "^i2c: I2C4 ACPI (zona.*no es una DesignWare" $S)" = 1 ]; then ok "(la I2C4 que no va se prueba una vez, no una por cada aparato)"; else ko "la I2C4 se prueba $(grep -c 'no es una DesignWare' $S) veces"; fi
 if saca $X/d.img I2C.TXT $X/i2c.txt && tr -d '\r' < $X/i2c.txt > $X/i2c2.txt && grep -q "^equipo=[0-9A-F]\{8\} [0-9A-F]\{8\}$" $X/i2c2.txt && grep -q "^hid=4 38 400000 1 FED0C358 100 FTSC9999 " $X/i2c2.txt; then
   ok "\\I2C.TXT en el disco: el equipo y la pantalla"
 else ko "\\I2C.TXT no está o no es como debe: $(head -c 400 $X/i2c2.txt 2> /dev/null)"; fi
@@ -145,4 +157,110 @@ S=$X/g.txt
 mira "con «i2c=4:90950000:90951000/38:1» en la línea del cargador (sin \\I2C.TXT): la I2C4 y la pantalla en 38h, igual" \
   "^i2c: «i2c=» en la línea del cargador: la I2C4 en 90950000h, un HID sobre I2C en 38h (descriptor en 0001h)$" \
   "^i2c-hid:   Pantalla táctil ("
+
+parte_tactil_acer
+}
+
+# (TÁCTIL 2) la 5: el Acer de verdad (tests/acpi/acer-real.asl)
+parte_tactil_acer() {
+echo "== Hispa-Pentium: la pantalla táctil del Acer One 10, con lo de su DSDT de verdad (TÁCTIL 2) =="
+local X=$P/tactil2 R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S A
+rm -rf $X; mkdir -p $X
+A=$R/tests/acpi/acer-real.aml
+# con IASL=..., que la .aml es la de la .asl
+if [ -n "${IASL:-}" ]; then
+  cp $R/tests/acpi/acer-real.asl $X/ && (cd $X && $IASL -p acer-real acer-real.asl > iasl.txt 2>&1)
+  if cmp -s $X/acer-real.aml $A; then ok "tests/acpi/acer-real.aml es la que hace iasl de acer-real.asl"; else ko "tests/acpi/acer-real.aml no es la de acer-real.asl (vuelva a hacerla con iasl)"; fi
+fi
+# ---- con acpi_sim ----
+if (cd $R && make -s build/acpi_sim) > $X/make.txt 2>&1; then
+  timeout 120 $R/build/acpi_sim -i2chid -gsb -n 3 -o 38 -osi 0 $(for f in $TB/*.BIN; do printf -- '-t %s ' $f; done) -t $A -e $TB/escenario.txt > $X/sim0.txt 2>&1
+  tr -d '\r' < $X/sim0.txt > $X/sim.txt
+  S=$X/sim.txt
+  mira "el _DSM de la FTSC9999 (función 1) da Zero: el descriptor HID está en 0000h (y se dice así, no como «no lo dice»)" \
+    "^ACPI: I2C-HID: ._SB_\.I2C4\.TCS7 FTSC9999 (_CID PNP0C50), _STA Fh: I2cSerialBus 38h a 400000 Hz por ._SB\.I2C4 (Intel LPSS en modo ACPI: I2C4 en 90926000h.*; _DSM: descriptor HID en 0000h$"
+  mira "su _PS0: el reinicio por la patilla 26 de GPO1 (NCORE: FED0D098h), a 0 y a 1, con las esperas de la DSDT (35 y 120 ms)" \
+    "^ACPI: SDIO: ._SB\.GPO1 patilla 26 (FED0D098h) := 0$" "^ACPI: SDIO: ._SB\.GPO1 patilla 26 (FED0D098h) := 1$"
+  mira "\\I2C.TXT: TODAS las I2C con _STA (la 1 de la batería, la 3 del acelerómetro, la 5 del PMIC con _SEM 0), no solo la de la pantalla" \
+    "^i2c=1 90914000 00000000 32 100000 0 " "^i2c=2 9091A000 00000000 33 " "^i2c=3 90920000 00000000 34 100000 0 " "^i2c=4 90926000 00000000 35 100000 0 " "^i2c=5 9092C000 "
+  mira "\\I2C.TXT: lo que escriben en la memoria los _PS0 de las I2C (los MPC3/MPC4 de la I2C1, el PSAT de su configuración PCI) y las patillas de la pantalla" \
+    "^mem=FED030B8 000000C0 32$" "^mem=FED030BC 00000006 32$" "^mem=90915084 00000000 32$" "^mem=90921084 00000000 32$" \
+    "^gpio=FED0D098 00000000 32$" "^espera=3[0-9]$" "^gpio=FED0D098 00000001 32$" "^espera=1[12][0-9]$"
+  mira "\\I2C.TXT: la pantalla (descriptor en 0000h, sin GpioInt; su Interrupt, la 68), el acelerómetro SMO8500 de la I2C3 y la batería (las órdenes del medidor: queda 0Ch, llena 0Eh, voltaje 04h, corriente 10h)" \
+    "^hid=4 38 400000 0 00000000 0 FTSC9999 ._SB_\.I2C4\.TCS7 68$" "^aparato=3 F 400000 F SMO8500 ._SB_\.I2C3\.SPBF$" \
+    "^bateria=1 55 400000 C E 4 10 1 ._SB_\.I2C1\.BATC$"
+  if ! grep -q "^aparato=.*\(GDIX1001\|BSBA0150\)" $S; then ok "(los aparatos con _STA 0, la Goodix y el Bosch, no van en \\I2C.TXT)"; else ko "\\I2C.TXT lleva aparatos con _STA 0"; fi
+else
+  ko "no se hace build/acpi_sim: $(tail -2 $X/make.txt)"
+fi
+
+# ---- en QEMU con ACPI y «fichaequipo» (la entrada 2 de la memoria) ----
+[ -f $P/tactil/SEMILLA.BIN ] && [ -f $P/tactil/ACPI.BIN ] || { ko "no están SEMILLA.BIN y ACPI.BIN de la parte de antes"; return; }
+cp $P/tactil/SEMILLA.BIN $P/tactil/ACPI.BIN $X/
+if ! $AQUI/nucleo32/disco.sh $X/d.img 32 panel > $X/disco.txt 2>&1; then ko "no se puede hacer el disco: $(tail -2 $X/disco.txt)"; return; fi
+mcopy -o -i $X/d.img $X/ACPI.BIN ::ACPI.BIN
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/d.img MODULOS= ARRANQUE="escritorio escritura registro fichaequipo" QEMU_MAS="-acpitable file=$A" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 25" ":captura ta1" > $X/a.sal 2>&1
+tr -d '\r' < $X/a.sal > $X/a.txt
+S=$X/a.txt
+mira "QEMU con la SSDT del Acer: \\I2C.TXT y \\EQUIPO guardados, y lo dice en grande en la pantalla" \
+  "^ACPI: LPSS: lo aprendido, en .I2C\.TXT" "^ACPI: .I2C\.TXT y .EQUIPO guardados: «Ya está aprendido: apague con el botón de encendido», en la pantalla$"
+miracap "el aviso en grande: la franja azul con sus rayas amarillas en el centro de la pantalla (letras de 3 x 3 puntos)" ta1 \
+  rgb 4 217 FFD43B rgb 4 230 123F85 rgb 796 300 123F85 rgb 4 382 FFD43B
+if saca $X/d.img I2C.TXT $X/i2c.txt && tr -d '\r' < $X/i2c.txt > $X/i2c2.txt && grep -q "^hid=4 38 400000 0 00000000 0 FTSC9999 " $X/i2c2.txt && grep -q "^aparato=3 F 400000 F SMO8500 " $X/i2c2.txt; then
+  ok "\\I2C.TXT en el disco: la pantalla (descriptor en 0000h) y el acelerómetro"
+else ko "\\I2C.TXT no está o no es como debe: $(head -c 400 $X/i2c2.txt 2> /dev/null)"; fi
+if mdir -i $X/d.img ::EQUIPO 2> /dev/null | grep -q "SSDT"; then ok "\\EQUIPO en el disco, con las SSDT"; else ko "no está \\EQUIPO"; fi
+if mdir -i $X/d.img ::EQUIPO 2> /dev/null | grep -qi "MSDM\|SLIC"; then ko "\\EQUIPO lleva MSDM o SLIC"; else ok "(\\EQUIPO sin MSDM ni SLIC)"; fi
+# \I2C.TXT con la batería (en QEMU la I2C1 no contesta: la línea, la del acpi_sim)
+if [ -f $X/sim.txt ] && ! grep -q "^bateria=" $X/i2c2.txt; then
+  sed -n 's/^\(bateria=.*\)$/\1\r/p' $X/sim.txt >> $X/i2c.txt
+  mcopy -o -i $X/d.img $X/i2c.txt ::I2C.TXT
+fi
+
+# ---- SIN ACPI, con «tactilsim=acer» ----
+cp $X/d.img $X/e.img
+mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim=acer" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 8" ":tecla esc" ":pausa 21" ":captura tt4" > $X/e.sal 2>&1
+tr -d '\r' < $X/e.sal > $X/e.txt
+S=$X/e.txt
+mira "sin ACPI: \\I2C.TXT da las cinco I2C; las patillas, a la pantalla de mentira (el reinicio: 0 y 1); 300 ms antes de hablarle; el descriptor en 0000h y su interrupción, la 68 del IOAPIC" \
+  "^i2c: (.I2C\.TXT, «tactilsim») la patilla FED0D098h := 00000000h" "^i2c: (.I2C\.TXT, «tactilsim») la patilla FED0D098h := 00000001h" \
+  "^i2c: (.I2C\.TXT) [0-9]* ms más, para que la pantalla arranque tras su reinicio (300 en total)$" \
+  "^i2c: (.I2C\.TXT) ._SB_\.I2C4\.TCS7 (FTSC9999): HID sobre I2C en la I2C4, 38h a 400 kHz, descriptor en 0000h$" \
+  "^i2c: (.I2C\.TXT)   su interrupción es la 68 del IOAPIC"
+mira "la pantalla de mentira del Acer: su descriptor HID en 0000h (el del _DSM), bien a la primera; en marcha" \
+  "^i2c-hid:   el descriptor HID (38h, registro 0000h): bien: 2808:1015" "^i2c-hid:   Pantalla táctil FocalTech (FTSC9999) en marcha"
+if ! grep -q "registro 0001h\|registro 0020h" $S; then ok "(no hace falta probar 0001h ni 0020h)"; else ko "prueba otros registros: $(grep -m1 'registro 00[02]' $S)"; fi
+mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 270 (600 x 800)" \
+  "^i2c: (.I2C\.TXT) ._SB_\.I2C3\.SPBF (SMO8500): en la I2C3, 0Fh (_STA Fh): un acelerómetro$" \
+  "^acelerómetro: Acelerómetro Kionix (SMO8500, chip 0Ah) en 0Fh" "^acelerómetro: X 0, Y -64, Z 8 (1 g = 64): la pantalla, derecha (0 grados)$" \
+  "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados$" "^escritorio: la pantalla, girada 270 grados (600 x 800)$"
+mira "con la pantalla girada, un toque en (1256, 745) de la táctil es el botón Inicio de la girada (40, 785)" \
+  "^i2c-hid: pantalla táctil: un toque: clic en (40, 785)"
+mira "la batería sin ACPI: el medidor en 55h de la I2C1 (\\I2C.TXT, «bateria=»): 65 %, se gasta" \
+  "^i2c: (.I2C\.TXT) la batería ._SB_\.I2C1\.BATC: el medidor en la I2C1, 55h (lo que queda en 0Ch, la carga llena en 0Eh)$" \
+  "^batería: (por I2C, sin ACPI) 65 %: queda 4197 de 6460; 3812 mV; corriente FED4h$"
+# la captura, girada otra vez (lo que se ve con la tableta girada)
+if [ -f $G/tt4.ppm ] && python3 -I - $G/tt4.ppm $G/tt4d.ppm <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()
+p = d.split(b'\n', 3)
+w, h = map(int, p[1].split())
+px = p[3]
+o = bytearray(w * h * 3)
+# la girada 270: el punto lógico (x, y) de 600 x 800 está en el físico (y, h-1-x)
+for y in range(w):
+    for x in range(h):
+        s = ((h - 1 - x) * w + y) * 3
+        t = (y * h + x) * 3
+        o[t:t + 3] = px[s:s + 3]
+open(sys.argv[2], 'wb').write(b'P6\n%d %d\n255\n' % (h, w) + bytes(o))
+PY
+then
+  miracap "la pantalla girada, vista derecha: 600 x 800, el menú Inicio abierto y la pila de la bandeja (65 %)" tt4d tam 600 800 \
+    negrita 0 300 600 800 "Apagar equipo" negrita 300 760 600 800 "65%"
+else ko "no hay captura tt4 (o no se puede girar)"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 }
