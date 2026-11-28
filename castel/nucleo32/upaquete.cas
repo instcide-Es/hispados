@@ -107,7 +107,7 @@ módulo UPaquetes
     constante RUTA = 160
     constante NINGUNO = 0xFFFFFFFF
     constante URL_POR_DEFECTO = "http://actualiza.hispados.es/pentium/"
-    constante VERSIÓN_PAQUETES = "1.9"                ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8) (GRUPOS: 1.9)
+    constante VERSIÓN_PAQUETES = "1.9.1"              ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8) (GRUPOS: 1.9) (PAQ-SIGUE: 1.9.1)
     constante MAX_GRUPOS = 16                   ; (GRUPOS) los grupos del catálogo
 
     ; (PROGRAMAS) los tipos: el código y su nombre, en el orden en que salen
@@ -262,6 +262,11 @@ módulo UPaquetes
     variable suelto_ruta: arreglo [MAX_SUELTOS] de arreglo [RUTA] de byte
     variable suelto_tamaño: arreglo [MAX_SUELTOS] de nat32
     variable suelto_fecha: arreglo [MAX_SUELTOS] de nat32
+    ; (PAQ-SIGUE) lo traído de Internet esta vez (entero y con la suma del
+    ; catálogo firmado ya mirada): si no se instala, no se tira
+    variable traídos_n: nat32
+    variable traído_ruta: arreglo [MAX_PAQ] de arreglo [RUTA] de byte
+    variable traído_cat: arreglo [MAX_PAQ] de nat32
 
     ; -------------------------------------------------------------------------
     ;  Lo de siempre
@@ -927,6 +932,11 @@ módulo UPaquetes
             cancelado := cierto
             devolver falso
         fin
+        si r = 5 entonces
+            ; (PAQ-SIGUE) otro DESCARGA (otra ventana) está bajando eso mismo
+            imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(url))
+            devolver falso
+        fin
         si r = 4 entonces
             ; (el servidor dice que no lo tiene: 404)
             si acaba_en(url, "CATALOGO.TXT") entonces
@@ -989,6 +999,210 @@ módulo UPaquetes
         concatenar(destino, nombre)
         une(url, origen, nombre)
         devolver descarga(url, destino)
+    fin
+
+    ; (PAQ-SIGUE) «C:\...\ESCMES.HPQ» con otra extensión («.PAR»)
+    función con_ext(ruta: puntero a byte, ext: puntero a byte, destino: puntero a byte)
+        variable i, k: nat32
+        copiar_hasta(destino, ruta, RUTA - 6)
+        k := longitud(destino)
+        i := k
+        mientras i > 0 y destino[i - 1] <> '.' y destino[i - 1] <> '\\' y destino[i - 1] <> ':' hacer i := i - 1 fin
+        si i > 0 y destino[i - 1] = '.' entonces destino[i - 1] := 0 fin
+        concatenar(destino, ext)
+    fin
+
+    ; (PAQ-SIGUE) lo que mide un archivo (0 si no está)
+    función mide(ruta: puntero a byte): nat32
+        variable m, n: nat32
+        m := abrir(ruta)
+        si es_error(m) entonces devolver 0 fin
+        n := largo_de(m)
+        cerrar(m)
+        devolver n
+    fin
+
+    ; (PAQ-SIGUE) «12,3 MB» (o «850 K»)
+    función tamaño_texto(n: nat32, t: puntero a byte)
+        variable d: arreglo [2] de nat32
+        si n >= 1048576 entonces
+            d[0] := n div 1048576
+            d[1] := ((n mod 1048576) * 10) div 1048576
+            formatear(t, 24, "%u,%u MB", d)
+        sino
+            d[0] := (n + 1023) div 1024
+            formatear(t, 24, "%u K", d)
+        fin
+    fin
+
+    ; (PAQ-SIGUE) ¿es ese archivo el paquete c del catálogo firmado? (lo que
+    ; mide y su SHA-256)
+    función es_el_del_catálogo(ruta: puntero a byte, c: nat32): bool
+        av_empieza(cat_tamaño[c], "Comprobando", cat_archivo[c])
+        av_instalando := falso
+        devolver estado_archivo(ruta, cat_tamaño[c], cat_sha[c]) = 0
+    fin
+
+    ; (PAQ-SIGUE) NOMBRE.PAS, junto a lo bajado a medias: lo que tiene que
+    ; ser (lo que mide, su SHA-256 y la serie del catálogo firmado de entonces)
+    función escribe_pas(pas: puntero a byte, c: nat32)
+        variable m: nat32
+        variable d: arreglo [3] de nat32
+        variable x: arreglo [120] de byte
+        d[0] := cat_tamaño[c]
+        d[1] := pt(cat_sha[c])
+        d[2] := cat_serie
+        formatear(x, 120, "%u %s %u\r\n", d)
+        m := crear(pas)
+        si es_error(m) entonces devolver fin
+        escribe_todo(m, x, longitud(x))
+        cerrar(m)
+    fin
+
+    ; (PAQ-SIGUE) ¿lo bajado a medias (su .PAS) es del paquete c de este
+    ; catálogo? Lo mismo que mide y el mismo SHA-256; y de una serie que no
+    ; es más nueva que la de este (el catálogo no va atrás)
+    función pas_vale(pas: puntero a byte, c: nat32): bool
+        variable m, n, t, se: nat32
+        variable x: arreglo [120] de byte
+        variable w: arreglo [70] de byte
+        m := abrir(pas)
+        si es_error(m) entonces devolver falso fin
+        n := leer(m, x, 119)
+        cerrar(m)
+        si es_error(n) entonces devolver falso fin
+        x[n] := 0
+        si no palabra(x, 0, w, 70) o no texto_a_natural(w, t) o t <> cat_tamaño[c] entonces devolver falso fin
+        si no palabra(x, 1, w, 70) o no iguales(w, cat_sha[c]) entonces devolver falso fin
+        si no palabra(x, 2, w, 70) o no texto_a_natural(w, se) entonces devolver falso fin
+        si se > cat_serie entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; (PAQ-SIGUE) lo traído (bueno) se apunta: si al final no se instala, se guarda
+    función apunta_traído(ruta: puntero a byte, c: nat32)
+        si traídos_n >= MAX_PAQ entonces devolver fin
+        copiar_hasta(traído_ruta[traídos_n], ruta, RUTA)
+        traído_cat[traídos_n] := c
+        traídos_n := traídos_n + 1
+    fin
+
+    ; (PAQ-SIGUE, Acer One 10: «una vez cortada la bajada tiene que empezar
+    ; de 0 a descargar algo que ya tendría que tener») el paquete c del
+    ; catálogo: como trae, pero de Internet sigue donde se cortó. Lo bajado
+    ; a medias está en BAJADAS\NOMBRE.PAR (lo escribe DESCARGA, con
+    ; NOMBRE.PAI: de qué dirección es), y en NOMBRE.PAS lo que tiene que ser
+    ; según el catálogo firmado (lo que mide, su SHA-256, la serie): si el
+    ; catálogo dice ahora otra cosa, lo de antes no vale y se empieza de 0.
+    ; Al acabar, lo bajado tiene que ser EL DEL CATÁLOGO (lo que mide y su
+    ; SHA-256); si no, se borra y se baja otra vez desde el principio (una vez)
+    función trae_paq(c: nat32, destino: puntero a byte): bool
+        variable intento, r, k: nat32
+        variable url: arreglo [RUTA * 2] de byte
+        variable par: arreglo [RUTA] de byte
+        variable pai: arreglo [RUTA] de byte
+        variable pas: arreglo [RUTA] de byte
+        variable ta: arreglo [24] de byte
+        variable tb: arreglo [24] de byte
+        variable d: arreglo [3] de nat32
+        busca_origen()
+        si no es_red entonces devolver trae(cat_archivo[c], destino) fin
+        di_avance(0, 0, "Bajando", cat_archivo[c])
+        en_base("BAJADAS", destino)
+        crear_carpeta(destino)
+        concatenar(destino, "\\")
+        concatenar(destino, cat_archivo[c])
+        con_ext(destino, ".PAR", par)
+        con_ext(destino, ".PAI", pai)
+        con_ext(destino, ".PAS", pas)
+        ; ¿ya está aquí, entero? (otra vez que no se llegó a instalar)
+        si existe(destino) entonces
+            si es_el_del_catálogo(destino, c) entonces
+                imprimir1("Ya estaba bajado: %s (mide lo que dice el catálogo y su SHA-256 es el suyo)\n", pt(cat_archivo[c]))
+                apunta_traído(destino, c)
+                devolver cierto
+            fin
+            si cancelado entonces devolver falso fin
+            r := borrar(destino)
+            si r = EN_USO entonces
+                imprimir1("paquetes: %s lo está usando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                devolver falso
+            fin
+        fin
+        ; lo bajado a medias: ¿es de este paquete, el del catálogo de ahora?
+        si existe(par) entonces
+            k := mide(par)
+            si no pas_vale(pas, c) o k > cat_tamaño[c] entonces
+                r := borrar(par)
+                si r = EN_USO entonces
+                    imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                    devolver falso
+                fin
+                borrar(pai)
+                borrar(pas)
+                imprimir1("paquetes: lo bajado a medias de %s no es lo que dice ahora el catálogo (otra suma): se empieza de 0\n", pt(cat_archivo[c]))
+            sino si k = cat_tamaño[c] entonces
+                ; (entero: de otra vez que se bajó y no se instaló)
+                si es_el_del_catálogo(par, c) y no es_error(renombrar(par, destino)) entonces
+                    borrar(pai)
+                    borrar(pas)
+                    imprimir1("Ya estaba bajado: %s (mide lo que dice el catálogo y su SHA-256 es el suyo)\n", pt(cat_archivo[c]))
+                    apunta_traído(destino, c)
+                    devolver cierto
+                fin
+                si cancelado entonces devolver falso fin
+                si es_error(borrar(par)) entonces
+                    imprimir1("paquetes: %s ya lo está bajando otra ventana (u otro programa): espere a que acabe y pruebe otra vez\n", pt(cat_archivo[c]))
+                    devolver falso
+                fin
+                borrar(pai)
+                borrar(pas)
+                imprimir1("paquetes: lo bajado de %s no es lo del catálogo firmado: se empieza de 0\n", pt(cat_archivo[c]))
+            sino
+                tamaño_texto(k, ta)
+                tamaño_texto(cat_tamaño[c], tb)
+                d[0] := pt(cat_archivo[c])
+                d[1] := pt(ta)
+                d[2] := pt(tb)
+                imprimir("Sigue donde se cortó: %s (%s de %s)\n", dirección(d[0]))
+            fin
+        fin
+        para intento desde 1 hasta 2 hacer
+            escribe_pas(pas, c)
+            une(url, origen, cat_archivo[c])
+            si no descarga(url, destino) entonces
+                si cancelado entonces
+                    borrar(pas)
+                sino si existe(par) entonces
+                    tamaño_texto(mide(par), ta)
+                    tamaño_texto(cat_tamaño[c], tb)
+                    d[0] := pt(cat_archivo[c])
+                    d[1] := pt(ta)
+                    d[2] := pt(tb)
+                    imprimir("paquetes: lo bajado de %s (%s de %s) queda guardado: al volver a probar, sigue donde se cortó\n", dirección(d[0]))
+                sino
+                    borrar(pas)
+                fin
+                devolver falso
+            fin
+            ; (lo que manda: el SHA-256 del catálogo firmado)
+            si es_el_del_catálogo(destino, c) entonces
+                borrar(pas)
+                apunta_traído(destino, c)
+                devolver cierto
+            fin
+            borrar(destino)
+            borrar(par)
+            borrar(pai)
+            borrar(pas)
+            si cancelado entonces devolver falso fin
+            si intento = 1 entonces
+                imprimir1("paquetes: lo bajado de %s no es lo del catálogo firmado (no mide lo mismo o su SHA-256 no es el suyo): se borra y se baja otra vez desde el principio\n", pt(cat_archivo[c]))
+            sino
+                imprimir1("paquetes: lo bajado de %s otra vez no es lo del catálogo firmado (no mide lo mismo o su SHA-256 no es el suyo): no se usa\n", pt(cat_archivo[c]))
+            fin
+        fin
+        devolver falso
     fin
 
     ; salta n palabras de t: dónde empieza lo demás
@@ -1090,15 +1304,46 @@ módulo UPaquetes
         devolver cierto
     fin
 
+    ; (PAQ-SIGUE) ¿está ya instalado el paquete c del catálogo (esa versión o una más nueva)?
+    función ya_puesto(c: nat32): bool
+        variable v: arreglo [16] de byte
+        si no versión_instalada(cat_nombre[c], v) entonces devolver falso fin
+        devolver compara(v, cat_versión[c]) >= 0
+    fin
+
     ; lo traído de Internet a BAJADAS ya no hace falta (instalado o no):
     ; fuera, que en una memoria pequeña son megas
-    función suelta_bajadas()
+    ; (PAQ-SIGUE) si no se ha instalado (otro no se ha podido bajar, falta
+    ; sitio...), lo traído entero y bueno no se tira: pasa a NOMBRE.PAR con
+    ; su NOMBRE.PAS (lo que tiene que ser), y la próxima vez no se baja otra
+    ; vez (se mira su SHA-256 y listo). Al cancelar, fuera (como estaba)
+    función suelta_bajadas(instalado: bool)
         variable i: nat32
         variable b: arreglo [RUTA] de byte
+        variable par: arreglo [RUTA] de byte
+        variable x: arreglo [RUTA] de byte
         si base[0] = 0 entonces devolver fin
         en_base("BAJADAS\\", b)
+        para i desde 1 hasta traídos_n hacer
+            si existe(traído_ruta[i - 1]) entonces
+                si instalado o cancelado o ya_puesto(traído_cat[i - 1]) entonces
+                    borrar(traído_ruta[i - 1])
+                sino
+                    con_ext(traído_ruta[i - 1], ".PAR", par)
+                    borrar(par)
+                    si no es_error(renombrar(traído_ruta[i - 1], par)) entonces
+                        con_ext(traído_ruta[i - 1], ".PAI", x)
+                        borrar(x)
+                        con_ext(traído_ruta[i - 1], ".PAS", x)
+                        escribe_pas(x, traído_cat[i - 1])
+                    sino
+                        borrar(traído_ruta[i - 1])
+                    fin
+                fin
+            fin
+        fin
         para i desde 1 hasta plan_n hacer
-            si empieza_con(plan_ruta[i - 1], b) entonces borrar(plan_ruta[i - 1]) fin
+            si empieza_con(plan_ruta[i - 1], b) y existe(plan_ruta[i - 1]) entonces borrar(plan_ruta[i - 1]) fin
         fin
     fin
 
@@ -1494,7 +1739,7 @@ módulo UPaquetes
             devolver falso
         fin
         si no cabe_bajada(c) entonces devolver falso fin       ; (RÁPIDO)
-        si se_cancela() o no trae(cat_archivo[c], r) entonces devolver falso fin
+        si se_cancela() o no trae_paq(c, r) entonces devolver falso fin        ; (PAQ-SIGUE)
         cab := lee_cabecera(r, largo)
         si cab = nulo entonces
             imprimir1("paquetes: %s no es un paquete\n", pt(r))
@@ -2596,7 +2841,7 @@ módulo UPaquetes
                         escribir("  instale su paquete a mano (PAQUETES INSTALA X:\\...\\A.HPQ /FORZAR)\n")
                         devolver falso
                     fin
-                    si no trae(cat_archivo[c], r) entonces devolver falso fin
+                    si no trae_paq(c, r) entonces devolver falso fin       ; (PAQ-SIGUE)
                     cab := lee_cabecera(r, largo)
                     si cab = nulo entonces
                         imprimir1("paquetes: %s no es un paquete\n", pt(r))
@@ -3540,7 +3785,7 @@ módulo UPaquetes
             imprimir1("paquetes: no sé qué es «%s» (PAQUETES AYUDA)\n", pt(orden_))
             bien := falso
         fin
-        suelta_bajadas()                                ; (RÁPIDO)
+        suelta_bajadas(bien)                            ; (RÁPIDO) (PAQ-SIGUE: si no se ha instalado, lo bueno se guarda)
         si no bien entonces se_cancela() fin
         si cancela[0] <> 0 entonces borrar(cancela) fin
         si cancelado entonces devolver 3 fin
