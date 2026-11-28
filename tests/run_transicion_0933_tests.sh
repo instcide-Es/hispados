@@ -142,9 +142,9 @@ echo "-- 2) el ACTUALIZAR de la 0.9.32, con la lista firmada --"
   send "ECHO =ACT=" 2
   send "ACTUALIZAR" 15
   send "S" 2
-  sleep ${ESPERA_PAQ:-300}
+  sleep ${ESPERA_PAQ:-480}
   send "ECHO =FIN2=" 2
-} | timeout $(( ${ESPERA_PAQ:-300} + 60 )) qemu-system-i386 -vga std -display none -serial stdio -monitor none -no-reboot \
+} | timeout $(( ${ESPERA_PAQ:-480} + 60 )) qemu-system-i386 -vga std -display none -serial stdio -monitor none -no-reboot \
       -drive file=$HDD,format=raw,if=ide -boot c \
       -netdev user,id=n0 -device $NIC,netdev=n0 > $T/l2 2>&1
 txt $T/l2

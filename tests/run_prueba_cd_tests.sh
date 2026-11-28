@@ -63,7 +63,9 @@ cierra() {
 # la prueba: NOMBRE «lector» «teclas»; deja $T/NOMBRE.txt (pantalla)
 prueba() {
   arranca $1 "$2" "$3"
-  orden '\CD\PRUEBA'
+  # (PRUEBA, por el PATH: con HispaBIOS 0.7 lo de la línea serie pasa por
+  # TECLADO SP y la «\» no llega como «\»)
+  orden 'PRUEBA'
   espera 'Hecho\.' 150 && ok "$1: \\CD\\PRUEBA acaba (sin colgarse)" || ko "$1: \\CD\\PRUEBA no acaba"
   cierra $1
 }
@@ -90,10 +92,10 @@ hay ide-HSPCD.log 'HOLA     TXT' && ok "ide 1 (HSPCD): DIR R:\\" || ko "ide 1 (H
 hay ide-HSPCD.log 'Hola desde el CD de prueba' && ok "ide 1 (HSPCD): TYPE del texto elegido" || ko "ide 1 (HSPCD): TYPE mal"
 hay ide-HSPCD.log 'GRANDE.BIN (300.000 octetos)' && hay ide-HSPCD.log 'IGUALES' && ok "ide 1 (HSPCD): COPY de 300.000 octetos idéntico" || ko "ide 1 (HSPCD): COPY/COMPARA mal"
 hay ide-HSPCD.log 'HSPCD' && hay ide-HSPCD.log 'La pantalla' && ok "ide 1: la pantalla del arranque, en el registro" || ko "ide 1: sin la pantalla del arranque"
-hay ide-HSPCD.log '^1500 0000' && ok "ide 1 (HSPCD): sin interfaz de MSCDEX (como debe)" || ko "ide 1: CDXTEST raro"
-hay ide-CDX.log 'HSPCDX 0.1' && ok "ide 2: UDVD2 ve el lector y HSPCDX se carga" || ko "ide 2: HSPCDX no se carga"
+hay ide-HSPCD.log '^1500 0001 0011' && hay ide-HSPCD.log '1508 R 0 .... CD001' && ok "ide 1 (HSPCD 0.2): la interfaz de MSCDEX, 1500h (R:) y 1508h (CD001)" || ko "ide 1: CDXTEST raro"
+hay ide-CDX.log 'HSPCDX 0.2' && ok "ide 2: UDVD2 ve el lector y HSPCDX se carga" || ko "ide 2: HSPCDX no se carga"
 hay ide-CDX.log 'Hola desde el CD de prueba' && hay ide-CDX.log 'IGUALES' && ok "ide 2 (UDVD2 + HSPCDX): TYPE y COPY idéntico" || ko "ide 2 (UDVD2 + HSPCDX): TYPE/COPY mal"
-hay ide-CDX.log '^1500 0001 0011' && hay ide-CDX.log '1508 0 .... CD001' && ok "ide 2: MSCDEX 1500h (R:) y 1508h (CD001)" || ko "ide 2: interfaz de MSCDEX mal"
+hay ide-CDX.log '^1500 0001 0011' && hay ide-CDX.log '1508 R 0 .... CD001' && ok "ide 2: MSCDEX 1500h (R:) y 1508h (CD001)" || ko "ide 2: interfaz de MSCDEX mal"
 hay ide-SHSU.log 'SHSUCDX ha vuelto\|=== fin (SHSU)' && ok "ide 3 (UDVD2 + SHSUCDX): no cuelga el equipo" || ko "ide 3: se queda colgado"
 if hay ide-SHSU.log 'IGUALES'; then echo "  (ide 3: SHSUCDX lee el CD: COPY idéntico)"; else echo "  (ide 3: SHSUCDX no lee el CD, como se esperaba)"; fi
 
