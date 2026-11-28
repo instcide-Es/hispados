@@ -184,6 +184,78 @@ static u32 tecla_espera(void)
 /* (TERMO) -g ARCHIVO: lo que llega del otro lado, tal cual, a ese archivo al
  * acabar (hasta 2 MB): para ver con vt_prueba lo que ha pintado el terminal */
 static char graba_ruta[80];
+
+/* (AUDITORÍA P5) ¿vale la ruta de «-g» para grabar ahí? SSH.BIN escribe con
+ * su sello, que puede tocar \HISPA\SSH (la llave del equipo, ID_ED.SSH, y
+ * los servidores conocidos, CONOCIDO.TXT): con «-g C:\HISPA\SSH\ID_ED.SSH»
+ * un usuario normal ponía de llave del equipo lo que mandara su servidor.
+ * Ahora: la ruta, entera (con la carpeta de ahora si no empieza por «\»),
+ * sin «..» ni «.»; con usuarios, dentro de la carpeta del usuario (la 200,
+ * orden 4); sin ellos (todos administradores), al menos fuera de \HISPA. */
+static int may(int c) { return c >= 'a' && c <= 'z' ? c - 32 : c; }
+static int empieza_por(const char *a, const char *b)	/* sin mayúsculas */
+{
+	while (*b) {
+		if (may((unsigned char)*a) != may((unsigned char)*b))
+			return 0;
+		a++, b++;
+	}
+	return *a == 0 || *a == '\\';
+}
+static int graba_vale(const char *r)
+{
+	char ab[200], u[160];
+	const char *q = r, *c;
+	int n = 0, i;
+	u32 k;
+
+	if (!r[0])
+		return 0;
+	if (r[1] == ':') {			/* «X:»: tiene que seguir «\» */
+		if (r[2] != '\\')
+			return 0;
+		q = r + 2;
+	}
+	if (*q == '\\')
+		ab[0] = 0;
+	else {
+		k = sc(26, (u32)ab, sizeof ab - 2, 0);	/* la carpeta de ahora (sin la unidad) */
+		if (ES_ERROR(k))
+			return 0;
+		n = (int)k;
+		while (n > 0 && ab[n - 1] == '\\')
+			n--;
+		ab[n] = 0;
+	}
+	/* «\uno\dos»: cada trozo, ni «..» ni «.» (ni vacío) */
+	for (c = q; *c; ) {
+		while (*c == '\\' || *c == '/')
+			c++;
+		if (!*c)
+			break;
+		if (c[0] == '.' && (c[1] == 0 || c[1] == '\\' || c[1] == '/' || c[1] == '.'))
+			return 0;
+		if (n + 2 >= (int)sizeof ab)
+			return 0;
+		ab[n++] = '\\';
+		while (*c && *c != '\\' && *c != '/' && n + 1 < (int)sizeof ab)
+			ab[n++] = *c++;
+		if (*c && *c != '\\' && *c != '/')
+			return 0;
+		ab[n] = 0;
+	}
+	if (n == 0)
+		return 0;
+	k = sc(SC_USUARIOS, 4, (u32)u, sizeof u - 1);
+	if (!ES_ERROR(k) && k > 2 && k < sizeof u) {
+		u[k] = 0;
+		while (k > 0 && u[k - 1] == '\\')
+			u[--k] = 0;
+		i = (u[1] == ':') ? 2 : 0;	/* sin la unidad */
+		return empieza_por(ab, u + i) && ab[strlen(u + i)] == '\\';
+	}
+	return !empieza_por(ab, "\\HISPA");
+}
 static u8 graba[2 << 20];
 static u32 n_graba;
 
@@ -1544,6 +1616,10 @@ int principal(void)
 		graba_ruta[i] = 0;
 		while (*p == ' ')
 			p++;
+		if (!graba_vale(graba_ruta)) {		/* (AUDITORÍA P5) */
+			sale("-g: solo se graba en su carpeta (sin «..» y fuera de \\HISPA).\n");
+			return 1;
+		}
 	}
 	if (h_empieza(p, "-p ")) {
 		p += 3;
