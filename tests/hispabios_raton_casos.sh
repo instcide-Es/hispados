@@ -100,7 +100,7 @@ if hb_variante discos64 "-DPRUEBA_PILA -DREGISTRO_PASOS" && command -v sfdisk > 
   truncate -s 4M $T/chico64.img
   HB_MEM=1G HB_MAQ="-machine q35" \
     HB_EXTRA="-drive file=$T/chico64.img,format=raw,if=none,id=c -device ide-hd,drive=c,bus=ide.0 -drive file=$T/dentro64.img,format=raw,if=none,id=e -device ide-hd,drive=e,bus=ide.1" \
-    arranca 64 $T/discos64.img discos64 "t y p e spc c shift-semicolon d e n t r o dot t x t ret w3 c o p y spc x shift-semicolon backslash c o n f i g dot s y s spc c shift-semicolon ret w4 d i r spc c shift-semicolon ret w3 u n i d a d e s ret" "de aqu. ha arrancado"
+    arranca 64 $T/discos64.img discos64 "t y p e spc c shift-dot d e n t r o dot t x t ret w3 c o p y spc x shift-dot alt_r-grave_accent c o n f i g dot s y s spc c shift-dot ret w4 d i r spc c shift-dot ret w3 u n i d a d e s ret" "de aqu. ha arrancado"
   S=$T/serie_discos64.txt
   L=$(hb_log discos64)
   echo "$L" | grep -q 'Controladora de disco 8086:[0-9A-F]* (clase 0106h): se pide al firmware que la ponga en marcha. Resultado 00000000' && ok "pide al firmware que ponga en marcha la controladora SATA" || ko "no conecta la controladora de disco"

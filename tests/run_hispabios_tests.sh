@@ -269,7 +269,7 @@ fi
 echo "== HispaBIOS: pantalla de 1920x1200: velocidad del texto, HBLOG, EQUIPO y Hispa Ventanas (VBE) =="
 if hb_variante rapida "-DPRUEBA_PILA -DREGISTRO_PASOS"; then
   HB_MEM=2G HB_MAQ="-machine q35" HB_VGA="-vga none -device VGA,xres=1920,yres=1200,vgamem_mb=32" \
-    arranca 64 $T/rapida.img rapida "d i r spc c shift-semicolon backslash h i s p a d o s ret w6 h b l o g ret w3 e q u i p o ret w25 v e n t a n a s ret w12" "cargando el servidor DPMI"
+    arranca 64 $T/rapida.img rapida "d i r spc c shift-dot alt_r-grave_accent h i s p a d o s ret w6 h b l o g ret w3 e q u i p o ret w25 v e n t a n a s ret w12" "cargando el servidor DPMI"
   S=$T/serie_rapida.txt
   L=$(hb_log rapida)
   echo "$L" | grep -q 'Pantalla (GOP): 1920x1200' && ok "la pantalla del firmware es de 1920x1200" || ko "la pantalla no es de 1920x1200"
@@ -284,7 +284,7 @@ if hb_variante rapida "-DPRUEBA_PILA -DREGISTRO_PASOS"; then
   # se puede (la serie no las lleva): se cuenta que HBLOG, tecleado 6 s después, sale
   # DESPUÉS de la lista entera (con la 0.2 la lista tardaba 11 s y HBLOG no llegaba a verse)
   awk '/HBLOG: registro de la BIOS/ { h = NR } /bytes libres/ { b = NR } END { exit !(h && b && b < h) }' $S && ok "DIR C:\\HISPADOS (75 líneas) acaba en menos de 6 s (con la 0.2, 11 s)" || ko "DIR C:\\HISPADOS tarda más de 6 s"
-  grep -aq 'HBLOG: registro de la BIOS de HispaBIOS 0\.6' $S && ok "HBLOG enseña el registro de la BIOS" || ko "HBLOG no funciona"
+  grep -aq 'HBLOG: registro de la BIOS de HispaBIOS 0\.7' $S && ok "HBLOG enseña el registro de la BIOS" || ko "HBLOG no funciona"
   grep -aq 'tics dados sin IRQ: [0-9]* (ahora la IRQ 0 llega)' $S && ok "HBLOG: la IRQ 0 llega" || ko "HBLOG: la IRQ 0 no llega"
   grep -aq 'Pantalla: dibujada [0-9]* veces; el ultimo dibujo, [0-9]* us' $S && ok "HBLOG: las cuentas de la pantalla" || ko "HBLOG sin las cuentas de la pantalla"
   mtype -i $T/rapida.img@@1048576 ::HBLOG.TXT 2>/dev/null | grep -q 'lo apuntado por HispaBIOS' && ok "HBLOG guarda \\HBLOG.TXT" || ko "HBLOG no guarda \\HBLOG.TXT"
