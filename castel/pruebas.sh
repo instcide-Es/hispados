@@ -5582,6 +5582,10 @@ módulo UFalso
         dice("borrar la carpeta \\HISPA\\PAQUETES", borrar_carpeta("\\HISPA\\PAQUETES"))
         dice("ocultar \\HISPA\\RED.BIN", poner_atributos("\\HISPA\\RED.BIN", 2))
         abre("poner un ORDENES.BIN en la raíz", crear("\\ORDENES.BIN"))
+        abre("poner un I2C.TXT en la raíz", crear("\\I2C.TXT"))        ; (AUDITORÍA V3)
+        abre("poner un SDHCI.TXT en la raíz", crear("\\SDHCI.TXT"))
+        abre("poner un SDIO.TXT en la raíz", crear("\\SDIO.TXT"))
+        dice("tomar el cerrojo PAQUETES (la 239)", sc(239, 0, nat32("PAQUETES"), 0))
         abre("leer \\HISPA\\WIFI.INI", abrir("\\HISPA\\WIFI.INI"))
         abre("leer \\HISPA\\TLS.SEM", abrir("\\HISPA\\TLS.SEM"))
         abre("leer \\HISPA\\HISPA.INI", abrir("\\HISPA\\HISPA.INI"))
@@ -5633,7 +5637,9 @@ if [ $hechos = 1 ]; then
     "^falso: escribir \\\\HISPA\\\\NUCLEO.BIN: no (acceso denegado" "^falso: escribir \\\\HISPA.\\\\NUCLEO.BIN: no (acceso denegado" "^falso: escribir .hisp.\\\\nucleo.bin: no (acceso denegado" \
     "^falso: abrir \\\\HISPA\\\\RED.BIN para escribir: no (acceso denegado" "^falso: borrar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: cambiar el nombre de \\\\HISPA\\\\RED.BIN: no (acceso denegado" \
     "^falso: llevarse \\\\HISPA\\\\RED.BIN a la raíz: no (acceso denegado" "^falso: meter un archivo en \\\\HISPA: no (acceso denegado" "^falso: hacer la carpeta \\\\HISPA\\\\NUEVA: no (acceso denegado" \
-    "^falso: borrar la carpeta \\\\HISPA\\\\PAQUETES: no (acceso denegado" "^falso: ocultar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: poner un ORDENES.BIN en la raíz: no (acceso denegado"
+    "^falso: borrar la carpeta \\\\HISPA\\\\PAQUETES: no (acceso denegado" "^falso: ocultar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: poner un ORDENES.BIN en la raíz: no (acceso denegado" \
+    "^falso: poner un I2C.TXT en la raíz: no (acceso denegado" "^falso: poner un SDHCI.TXT en la raíz: no (acceso denegado" "^falso: poner un SDIO.TXT en la raíz: no (acceso denegado" \
+    "^falso: tomar el cerrojo PAQUETES (la 239): no (acceso denegado" "permisos: el cerrojo PAQUETES es solo de PAQUETES"
   mira "ni leer los secretos (WIFI.INI, TLS.SEM) ni el disco en crudo (64); lo que no es secreto (HISPA.INI) sí se lee, y los datos del usuario (C:\\DOCUMENT) se escriben" \
     "^falso: leer \\\\HISPA\\\\WIFI.INI: no (acceso denegado" "^falso: leer \\\\HISPA\\\\TLS.SEM: no (acceso denegado" "^falso: leer el disco en crudo (la 64): no (acceso denegado" \
     "^falso: leer \\\\HISPA\\\\HISPA.INI: SE PUEDE$" "^falso: escribir \\\\DOCUMENT\\\\NOTA.TXT: SE PUEDE$"

@@ -122,6 +122,29 @@ módulo I2cacpi
         fin
     fin
 
+    ; (AUDITORÍA V3) ¿se puede escribir ahí lo que dice \I2C.TXT? Solo en lo
+    ; que tocan los _PS0 de las I2C de LPSS de los Bay Trail: el GPIO
+    ; (FED0C000h-FED0EFFFh), el PMC (FED03000h-FED03FFFh: los MPC3/MPC4 de la
+    ; I2C1) y las zonas de las I2C de su «i2c=» (que ya se han mirado:
+    ; zona_de_aparato). Antes, en cualquier dirección: con un \I2C.TXT puesto
+    ; por cualquiera en la raíz, el núcleo se escribía a sí mismo
+    constante MAX_ESCRITURAS = 64
+    variable escrituras, esperado: nat32
+    variable z_pag, z_m: nat32                  ; la última página puesta (no se gasta otra para la misma)
+    función se_puede_escribir(d: nat32, bits: nat32): bool
+        variable k: nat32
+        si d yb ((bits div 8) - 1) <> 0 entonces devolver falso fin       ; (alineada)
+        si d >= 0xFED0C000 y d < 0xFED0F000 entonces devolver cierto fin
+        si d >= 0xFED03000 y d < 0xFED04000 entonces devolver cierto fin
+        para k desde 1 hasta n_lpss hacer
+            ; (su zona y la página de detrás: la de su configuración PCI, la
+            ; del PSAT, cuando ACPI no da la segunda: 90915084h en el Acer)
+            si l_base[k - 1] <> 0 y d >= l_base[k - 1] y d < l_base[k - 1] + 0x2000 entonces devolver cierto fin
+            si l_base1[k - 1] <> 0 y d >= l_base1[k - 1] y d < l_base1[k - 1] + 0x1000 entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; repite una escritura de las patillas o de la memoria (como la hizo un
     ; _PS0), de «bits» bits (8, 16 o 32)
     función escribe_patilla(d: nat32, v: nat32, bits: nat32)
@@ -129,8 +152,26 @@ módulo I2cacpi
         variable q: puntero a nat32
         variable q16: puntero a nat16
         variable q8: puntero a byte
-        m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
-        si m = 0 entonces devolver fin
+        dd[0] := d
+        dd[1] := v
+        dd[2] := bits
+        si no se_puede_escribir(d, bits) entonces
+            apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (%u bits): NO se escribe: no es del GPIO, del PMC ni de una I2C de LPSS\n", dd)
+            devolver
+        fin
+        si escrituras >= MAX_ESCRITURAS entonces
+            apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (%u bits): NO se escribe: ya van demasiadas\n", dd)
+            devolver
+        fin
+        escrituras := escrituras + 1
+        si z_m <> 0 y z_pag = d yb 0xFFFFF000 entonces
+            m := z_m
+        sino
+            m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
+            si m = 0 entonces devolver fin
+            z_pag := d yb 0xFFFFF000
+            z_m := m
+        fin
         si bits = 8 entonces
             q8 := puntero(m + (d yb 0xFFF))
             valor(q8) := byte(v yb 0xFF)
@@ -252,7 +293,12 @@ módulo I2cacpi
                 l_fm[k][0] := número(q, 10)
                 l_fm[k][1] := número(q, 10)
                 l_fm[k][2] := número(q, 10)
-                n_lpss := n_lpss + 1
+                ; (AUDITORÍA V3) sus zonas, de un aparato (no la memoria)
+                si (l_base[k] yb 0xFFF) <> 0 o (l_base1[k] yb 0xFFF) <> 0 o no zona_de_aparato(l_base[k], 0x2000) o (l_base1[k] <> 0 y no zona_de_aparato(l_base1[k], 0x1000)) entonces
+                    apunta2("i2c: (\\I2C.TXT) la I2C en %08Xh / %08Xh no es la zona de un aparato: no se usa\n", l_base[k], l_base1[k])
+                sino
+                    n_lpss := n_lpss + 1
+                fin
             fin
             p := buscar_car(p, '\n')
             si p <> nulo entonces p := p + 1 fin
@@ -287,7 +333,8 @@ módulo I2cacpi
             sino si empieza_por(p, "espera=") entonces
                 q := p + 7
                 a := número(q, 10)
-                si a > 0 y a < 2000 entonces
+                si a > 0 y a < 2000 y esperado + a <= 3000 entonces      ; ((AUDITORÍA V3) 3 s en total, como mucho)
+                    esperado := esperado + a
                     dormir((a + 9) div 10)
                     si g <> 0xFFFFFFFF entonces g := g + ((a + 9) div 10) * 10 fin
                 fin
@@ -432,7 +479,9 @@ módulo I2cacpi
                     reg := número(p, 16)
                 fin
             fin
-            si base <> 0 y n_lpss < MAX_LPSS entonces
+            si base <> 0 y ((base yb 0xFFF) <> 0 o (base1 yb 0xFFF) <> 0 o no zona_de_aparato(base, 0x1000) o (base1 <> 0 y no zona_de_aparato(base1, 0x1000))) entonces
+                apunta2("i2c: «i2c=» en la línea del cargador: %08Xh / %08Xh no es la zona de un aparato: no se usa\n", base, base1)     ; (AUDITORÍA V3)
+            sino si base <> 0 y n_lpss < MAX_LPSS entonces
                 llenar(puntero(nat32(dirección(l_ss[n_lpss]))), 12, 0)
                 llenar(puntero(nat32(dirección(l_fm[n_lpss]))), 12, 0)
                 l_uid[n_lpss] := uid
@@ -568,7 +617,11 @@ módulo I2cacpi
         sino
             ; con ACPI, lo dice ACPI.BIN (la llamada 159)
             si buscar(línea_del_cargador(), "sinacpi") = nulo entonces devolver 0 fin
-            si no lee_de(del_sistema) y no lee_de(por_letra('X')) y no lee_de(por_letra('C')) entonces
+            ; (AUDITORÍA V3) solo de la unidad del sistema (la memoria de
+            ; arranque, X:, o lo instalado, C:), donde \I2C.TXT es solo de
+            ; ACPI.BIN (permisos.cas); antes, también de la X: o de la C: si no
+            ; eran la del sistema, donde lo escribe cualquiera
+            si no lee_de(del_sistema) entonces
                 ; (solo en los Bay Trail y Cherry Trail, que es donde hace falta)
                 si pci_leer(0, 0) = 0x0F008086 o pci_leer(0, 0) = 0x22808086 entonces
                     apunta0("i2c: sin \\I2C.TXT: la pantalla táctil (y las I2C de modo ACPI) las aprende un arranque con ACPI\n")

@@ -218,6 +218,12 @@ módulo Permisos
         regla_admin("GRUB.CFG", B_ASISTE, falso)           ; (y el escritorio, que es el núcleo: la medida de la pantalla)
         regla_admin("GRUBENV", B_ACTUALIZ, falso)          ; (lo pone PAQUETES; ACTUALIZ da el núcleo nuevo por bueno)
         regla("PANTALLA.ENV", NADIE, falso)                ; (la escribe el escritorio)
+        ; (AUDITORÍA V3) lo aprendido de ACPI para arrancar sin ACPI: con él,
+        ; el núcleo escribe en las zonas de los aparatos. Solo ACPI.BIN (y
+        ; INSTALAR, que lo copia, y el modo administrador)
+        regla("I2C.TXT", B_ACPI, falso)
+        regla("SDIO.TXT", B_ACPI, falso)
+        regla("SDHCI.TXT", B_ACPI, falso)
         regla_admin("HISPA.INI", B_ASISTE, falso)          ; (y Configuración, del núcleo)
         regla("INICIO.INI", NADIE, falso)                  ; (pentium-menu: lo fijado en el menú Inicio; lo escribe el núcleo)
         regla("DOCK.INI", NADIE, falso)                    ; (el dock, del núcleo)
@@ -626,6 +632,21 @@ módulo Permisos
             i := i + 1
         fin
         devolver SELLO_NINGUNO
+    fin
+
+    ; (AUDITORÍA V3) el sello de un programa del sistema por su nombre
+    ; («PANEL.BIN»: SELLO_PANEL; SELLO_NINGUNO si no es de la tabla)
+    público función sello_por_nombre(nombre: puntero a byte): nat32
+        variable forma: arreglo [MAX_FORMA] de byte
+        variable i: nat32
+        variable servicio: bool
+        i := 0
+        mientras nombre[i] <> 0 y i + 1 < MAX_FORMA hacer
+            forma[i] := mayúscula(nombre[i])
+            i := i + 1
+        fin
+        forma[i] := 0
+        devolver busca_programa(forma, servicio)
     fin
 
     ; el sello del programa que se carga de la ruta entera «ruta» de la

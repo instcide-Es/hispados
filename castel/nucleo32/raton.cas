@@ -649,7 +649,7 @@ módulo Raton
     público función ratón_absoluto(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, botones: nat32)
         variable b: nat32
         variable px, py: ent32
-        si ancho = 0 o x_tope = 0 o y_tope = 0 entonces devolver fin
+        si ancho = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver fin     ; ((AUDITORÍA V3) sin dividir por 0)
         px := ent32((x * nat32(ancho)) div (x_tope + 1))
         py := ent32((yy * nat32(alto)) div (y_tope + 1))
         b := sin_interrupciones()

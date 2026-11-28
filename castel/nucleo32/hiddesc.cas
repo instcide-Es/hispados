@@ -146,7 +146,14 @@ módulo Hiddesc
         para i desde 0 hasta n_ids hacer
             si i < n_ids y ids[i] = id entonces devolver i fin
         fin
-        si n_ids >= MAX_ID entonces devolver MAX_ID - 1 fin
+        ; (AUDITORÍA V3) con más de los que caben, el último sitio es de
+        ; descarte: sin identificador de verdad (FFFFFFFFh no lo es nunca), así
+        ; que lo que caiga en él no es de ningún informe (antes lo compartían, y
+        ; el modo del dispositivo quedaba con su largo a 0)
+        si n_ids >= MAX_ID entonces
+            ids[MAX_ID - 1] := 0xFFFFFFFF
+            devolver MAX_ID - 1
+        fin
         i := n_ids
         ids[i] := id
         bits_ent[i] := 0
@@ -300,7 +307,9 @@ módulo Hiddesc
                                     cuenta_b[s] := bit + k * tamaño_
                                     cuenta_n[s] := tamaño_
                                 fin
-                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 y lóg_máx > lóg_mín entonces
+                                ; ((AUDITORÍA V3) y que quepa en el campo: con FFFFFFFFh, el
+                                ; núcleo dividía por x_tope + 1 = 0)
+                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 y lóg_máx > lóg_mín y lóg_máx < (nat32(1) << tamaño_) entonces
                                     si u = 0x10030 y ax_b[s] = 0xFFFF entonces
                                         ax_b[s] := bit + k * tamaño_
                                         ax_n[s] := tamaño_
@@ -340,7 +349,7 @@ módulo Hiddesc
                             si k < cuenta y no d.modo entonces
                                 u := 0
                                 si k < n_usos entonces u := usos[k] sino si hay_mín entonces u := uso_mín + k fin
-                                si u = 0xD0052 entonces    ; (en un touchpad, «Input Mode»; en una pantalla, «Device Mode»)
+                                si u = 0xD0052 y ids[s] = id entonces    ; (en un touchpad, «Input Mode»; en una pantalla, «Device Mode»; (AUDITORÍA V3) no en el sitio de descarte)
                                     d.modo := cierto
                                     d.modo_id := id
                                     d.modo_bit := bit + k * tamaño_

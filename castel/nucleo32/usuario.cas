@@ -1074,6 +1074,15 @@ módulo Usuario
                 ; se acaba (PAQUETES: dos a la vez, nunca)
                 args[0] := 0
                 si b = 0 o no texto_de_usuario(b, args, 16) o args[0] = 0 entonces devolver NO_VALE fin
+                ; (AUDITORÍA V3) la visita, ninguno; «PAQUETES», solo PAQUETES
+                ; (antes, cualquiera lo tomaba y paraba las actualizaciones media
+                ; hora); y el último hueco, para él (que no los llene otro)
+                si a = 0 y actual.visita <> 0 entonces devolver DENEGADO fin
+                si a = 0 y iguales_sin_caja(args, "PAQUETES") y actual.sello <> SELLO_PAQUETES entonces
+                    imprimir2("permisos: el cerrojo PAQUETES es solo de PAQUETES (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
+                si a = 0 y no iguales_sin_caja(args, "PAQUETES") y cerrojos_libres() <= 1 y dueño_cerrojo(args) = 0 entonces devolver SIN_MEMORIA fin
                 si a = 0 entonces devolver toma_cerrojo(args, actual.id) fin
                 si a = 1 entonces devolver suelta_cerrojo(args, actual.id) fin
                 si a = 2 entonces devolver dueño_cerrojo(args) fin
@@ -2655,6 +2664,12 @@ módulo Usuario
     función atender_portapapeles(a: nat32, b: nat32, c: nat32): nat32
         variable m: puntero a byte
         variable r: nat32
+        ; (AUDITORÍA V3) la visita de la consola remota, ni leerlo ni ponerlo:
+        ; es el del dueño (si ha copiado una contraseña, la leía)
+        si actual.visita <> 0 entonces
+            imprimir2("permisos: el portapapeles no es para la visita de la consola remota (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+            devolver DENEGADO
+        fin
         según a
             caso 0:
                 si c > MAX_PORTAPAPELES o no puede(b, c, falso) entonces devolver NO_VALE fin
