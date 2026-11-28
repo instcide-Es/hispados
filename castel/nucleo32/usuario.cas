@@ -133,7 +133,7 @@
 ;  250  (MULTIMEDIA) la API multimedia del sistema (multimedia.cas,
 ;       docs/MULTIMEDIA.md): EBX lo que se pide (0 la hora en µs; 1 dormir
 ;       ECX µs; 2 esperar al refresco de la pantalla; 3 cómo es el refresco;
-;       4 los sucesos de entrada con su hora)
+;       4 los sucesos de entrada con su hora; 5 el estado de un mando USB)
 ;  (TERMO) 220 a 225: las temperaturas del procesador y de las zonas
 ;       térmicas de ACPI, para el Termómetro (TERMO.BIN): solo leer, de una
 ;       lista cerrada de registros (termo.cas)

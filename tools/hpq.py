@@ -502,7 +502,9 @@ SISTEMA = [
     ('bluetoot', '0.1', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel), emparejar y los teclados y ratones Bluetooth; la orden BT y su ventana',
      'base >= ' + VERSION_BT, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
-    ('sonido', '1.0', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
+    # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
+    # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)
+    ('sonido', '1.1', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
      'base >= ' + VERSION_SONIDO, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV')]),
@@ -542,7 +544,12 @@ SISTEMA = [
     # (HL, 22/11/2026) win32 1.3: lo que pedía Half-Life 1 (las DLL donde las
     # busca Windows, WSOCK32 por número, mmio, el mezclador, WININET, la
     # seguridad de ADVAPI32...; WIN32 COMPRUEBA /CON y /MAQUINA). Los mismos archivos
-    ('win32', '1.3', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido y CD), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
+    # (MULTIMEDIA) win32 1.4: la API multimedia (docs/MULTIMEDIA.md): la hora de
+    # los sucesos (GetMessageTime, DirectInput), DirectSound por lo que suena,
+    # Flip y WaitForVerticalBlank en el refresco, Sleep fino con
+    # timeBeginPeriod y los mandos USB. Con una base de antes (sin la 250) hace
+    # lo de siempre
+    ('win32', '1.4', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),

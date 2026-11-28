@@ -1423,8 +1423,9 @@ static void horas_teclas(void)
 static void tecla_msg_hora(u32 k, int baja)
 {
 	u32 h = hora_tecla[k & 255];
-	/* (si la cola no la ha visto, o es de hace mucho: la de ahora) */
-	if (h && (u32)(GetTickCount() - h) < 2000) {
+	/* (si la cola no la ha visto, o es de hace mucho: la de ahora; se mira
+	 * con el reloj en µs: GetTickCount va de tic en tic y se queda atrás) */
+	if (h && (u32)((u32)(sys_reloj_us() / 1000) - h) < 2000) {
 		con_hora_ev = 1;
 		hora_ev = h;
 	}
