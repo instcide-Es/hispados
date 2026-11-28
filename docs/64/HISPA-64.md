@@ -5439,7 +5439,14 @@ juntarla después.)
   hacían falta 3 GB: cada proceso, su copia de todo); se aconsejan 2 GB.
 - **El núcleo**: la unidad en memoria, de 128 a 256 archivos y los nombres de
   31 a 63 letras (`liblagom-imagedecoderclient.so.0` tiene 32: ld-musl no la
-  encontraba).
+  encontraba). Su tabla, en marcos de la memoria física (pide), no en los
+  datos del núcleo: con los arreglos fijos más grandes (14 KB más en los
+  datos), «TCP con pérdidas por 127.0.0.1» (MRED con `red=pierde`) se
+  paraba más de 2 s la mitad de las veces (3 de 6; con el núcleo de la 10 i,
+  0 de 7, y una vez 3,1 s en total; sin ese cambio, 0 de 5; con la tabla en
+  marcos, 0 de 6). No es de la unidad: algo de TCP o de la red que depende
+  de dónde caen las variables del núcleo (la mayoría, sin alinear); queda
+  para buscarlo (ver «Lo que queda»).
 
 ### La mezcla (hda64.cas, disp64.cas)
 
@@ -5481,7 +5488,14 @@ juntarla después.)
   8000).
 - Las del navegador, con las bibliotecas compartidas en la unidad (y
   ld-musl, la libstdc++).
-- **La batería entera: (FALTA)**.
+- **La batería entera: 146 de 146** (eran 145: la de la mezcla), en 68
+  minutos, en el servidor con KVM. (La primera vuelta, 142: CURL con los
+  objetos del PC y lo de TCP con la tabla de la unidad en los datos; ver
+  arriba y «Lo que queda».)
+- **Las imágenes, probadas** (QEMU, KVM, 4 procesadores, la red de QEMU): la
+  del navegador por UEFI (el disco) y su CD por la BIOS, con «el escritorio
+  con el Navegador»: https://hispados.es/ en la ventana, a los 37 s de
+  encender; con 2 GB y con 1 GB.
 
 ### Qué hace
 
@@ -5502,3 +5516,13 @@ juntarla después.)
 - El sonido de Ladybird (AudioServer y LibMedia, sin FFmpeg hoy): cuando
   haya FFmpeg o los descodificadores, irá por /dev/dsp como uno más.
 - SNDCTL_DSP_RESET deja sonar lo escrito (como SYNC), no lo tira.
+- **Lo de TCP que depende de dónde caen las variables** (arriba, «El
+  núcleo»): con `red=pierde`, a veces un hueco de 2 a 8 s (el plazo de
+  reintento, doblado); con la 10 i también se vio uno de 3,1 s. Buscarlo con
+  las variables alineadas a 8 (ccastel.py las pone seguidas: 900 de 1.140
+  sin alinear) o con una traza del plazo de MRED.
+- **No mezclar los objetos del PC con los del servidor**: los de
+  `curl-obj/src` traídos del PC hacían un CURL que se paraba al arrancar
+  (tool_read_cb desde config2setopts): las bibliotecas sí (libh64terceros.so
+  se hace entera en el PC), pero CURL y MCURL se hacen en cada sitio con lo
+  suyo.
