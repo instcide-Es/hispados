@@ -1543,6 +1543,18 @@ mira "al cortar, el núcleo lo recoge todo: ni archivos abiertos ni tareas de m�
 if [ -n "$m1" ] && [ "$(echo $m1 | awk '{print $1}')" = "$(echo $m1 | awk '{print $2}')" ] && [ "$(grep -c '^ *[0-9]*  [A-Za-z.-]*  *[a-z]*  *[03]  ' $S)" = 6 ]; then
   ok "y la memoria vuelve entera ($m1 marcos libres antes y después)"
 else ko "tras Ctrl+C queda memoria o tareas sin recoger: «$m1»"; grep -A6 "^> tareas" $S | sed 's/^/        /'; fi
+# (0.8.15) el cerrojo por líneas de la salida del núcleo (consola.cas): dos
+# programas a la vez (BUCLE.BIN «lineas» lanza otro) escriben 300 líneas cada
+# uno, cada línea en cinco llamadas con un rato entre medias; por el puerto
+# serie, ni una mezclada (antes: «lineas lineas A n=B n=12 fin»...)
+cp $P/d16.img $I
+DISCO=$I $AQUI/nucleo32/probar.sh "" ordenes "bucle lineas" ":hasta 240 1 bucle: lineas hechas" apagar > $P/lineas.sal 2>&1
+S=$P/lineas.sal
+na=$(grep -a -c '^lineas A n=[0-9]* fin$' $S); nb=$(grep -a -c '^lineas B n=[0-9]* fin$' $S)
+nm=$(grep -a 'lineas' $S | grep -a -v -c '^lineas [AB] n=[0-9]* fin$\|^C:.>bucle lineas$\|^bucle: lineas hechas$')
+if [ "$na" = 300 ] && [ "$nb" = 300 ] && [ "$nm" = 0 ] && grep -a -q '^bucle: lineas hechas$' $S; then
+  ok "(0.8.15) el cerrojo por líneas: dos programas a la vez, 300 líneas cada uno en cinco trozos: las 600, enteras, ni una mezclada"
+else ko "(0.8.15) las líneas de dos programas a la vez se mezclan: A $na, B $nb de 300; mezcladas $nm"; grep -a 'lineas' $S | grep -a -v '^lineas [AB] n=[0-9]* fin$' | head -n 4 | sed 's/^/        /'; fi
 
 # ---- el teclado español y los nombres largos ----
 echo "== Hispa-Pentium: el teclado español (acentos con tecla muerta, ñ, ç, ¿ ¡) y los nombres largos (VFAT) =="

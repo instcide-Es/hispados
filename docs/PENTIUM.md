@@ -395,6 +395,19 @@ la pila del núcleo de la tarea que corre.
   envuelve en `tomar_consola()` y `soltar_consola()` (antes tapaba las
   interrupciones). Leer el teclado también va con cerrojo: si varias tareas leen,
   esperan en fila.
+- **(0.8.15) Un cerrojo por línea** (`consola.cas`, `coge_línea` y
+  `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
+  escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
+  en tic) mientras el dueño esté en la cola para correr, no haya tenido el
+  procesador 0,5 s desde que escribió en ella y no hayan pasado 3 s. Vale para
+  todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
+  (el compilador, en `modelo núcleo`, manda `castel_salida` a
+  `C_salida_gancho` si está puesto). No espera nunca con las interrupciones
+  tapadas (una excepción, una interrupción), sin tareas, en la ociosa ni si el
+  dueño duerme o espera una tecla («Contraseña: »). Antes, por el puerto serie,
+  «escritorio: paso: la horACPI: tablas cargadas...»: las pruebas que buscan
+  una línea (el Termómetro) fallaban de vez en cuando. La parte 8 lo prueba con
+  BUCLE.BIN «lineas»: dos programas, 300 líneas cada uno, en cinco trozos.
 - **Ctrl+C acaba los programas en marcha.** Cuando el teclado lo ve, marca los
   programas del anillo 3 (menos los que han dicho que lo atienden ellos: un
   intérprete de órdenes) para acabar, y despierta a los que dormían o esperaban

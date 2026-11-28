@@ -2299,9 +2299,11 @@ módulo Usuario
             caso 61:
                 si b > 512 o no puede(a, b, falso) entonces devolver NO_VALE fin
                 p := puntero(a)
+                coge_línea()                            ; (0.8.15) el cerrojo por líneas (consola.cas)
                 tomar_consola()
                 para k desde 1 hasta b hacer al_serie(p[k - 1]) fin
                 soltar_consola()
+                suelta_línea(p, b)
                 devolver b
             caso 62:
                 si escritorio_en_marcha o actual.terminal <> 0 entonces devolver NO_VALE fin

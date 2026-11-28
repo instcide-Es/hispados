@@ -558,6 +558,12 @@ módulo Tareas
         fin
     fin
 
+    ; (0.8.15) ¿puede la que corre esperar (dormir) aquí? No sin tareas (el
+    ; arranque) ni la ociosa (para el cerrojo por líneas de la salida, consola.cas)
+    público función puede_esperar(): bool
+        devolver actual <> nulo y actual <> ociosa
+    fin
+
     ; -------------------------------------------------------------------------
     ;  Hacer tareas
     ; -------------------------------------------------------------------------
