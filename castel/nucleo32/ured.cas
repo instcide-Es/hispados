@@ -194,6 +194,7 @@ módulo Ured
     ; su sello (los de permisos.cas) y si es un servicio
     constante SELLO_WG = 10
     constante SELLO_TAILSCAL = 11
+    constante SELLO_WIFI = 16                   ; (AUDITORÍA P2) WIFI.BIN
     constante ES_SERVICIO = 0x80000000
 
     función es_servicio_tarea(t: nat32): bool
@@ -208,6 +209,16 @@ módulo Ured
         si r = NO_VALE o r yb ES_SERVICIO = 0 entonces devolver falso fin
         r := r yb 0xFF
         devolver r = SELLO_WG o r = SELLO_TAILSCAL
+    fin
+
+    ; (AUDITORÍA P2) ¿es el servicio Wi-Fi (WIFI.BIN, con su sello)? Antes
+    ; cualquier programa se ponía de tarjeta Wi-Fi (O_WIFI_PONER) y se
+    ; quedaba con el tráfico de todos, o la quitaba (O_WIFI_QUITAR)
+    función es_el_wifi(t: nat32): bool
+        variable r: nat32
+        r := sello_de_tarea(t)
+        si r = NO_VALE o r yb ES_SERVICIO = 0 entonces devolver falso fin
+        devolver r yb 0xFF = SELLO_WIFI
     fin
 
     función atiende(p: puntero a Pedido_red, datos: puntero a byte)
@@ -335,14 +346,22 @@ módulo Ured
                 contestar(h, s, túnel_ip, túnel_salidos, túnel_entrados, nulo, 0)
             ; ---- (WIFI) el servicio Wi-Fi (WIFI.BIN) y lo que se prefiere ----
             caso O_WIFI_PONER:
-                contestar(h, s, poner(p.tarea, p, datos), 0, 0, nulo, 0)
-                elige_tarjeta()
+                si no es_el_wifi(p.tarea) entonces
+                    contestar(h, s, NO_VALE_RED, 0, 0, nulo, 0)
+                sino
+                    contestar(h, s, poner(p.tarea, p, datos), 0, 0, nulo, 0)
+                    elige_tarjeta()
+                fin
             caso O_WIFI_CAMBIO:
                 si p.tarea <> Rwifi.dueño entonces contestar(h, s, NO_VALE_RED, 0, 0, nulo, 0) sino cambio_wifi(p, datos) fin
             caso O_WIFI_QUITAR:
-                Rwifi.quitar(p.tarea)
-                contestar(h, s, 0, 0, 0, nulo, 0)
-                elige_tarjeta()
+                si no es_el_wifi(p.tarea) entonces
+                    contestar(h, s, NO_VALE_RED, 0, 0, nulo, 0)
+                sino
+                    Rwifi.quitar(p.tarea)
+                    contestar(h, s, 0, 0, 0, nulo, 0)
+                    elige_tarjeta()
+                fin
             caso O_WIFI_PREFERIR:
                 ; (en cab[1], 1 si la red va por el Wi-Fi)
                 si p.cab[1] <= PREFIERE_WIFI entonces
