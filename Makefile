@@ -126,6 +126,19 @@ $(B)/DPMI32.COM: tests/progs/dpmi32.asm | $(B)
 # [HISPA-486] HW32: programas Win32 de consola sobre HSPDPMI (docs/486/HISPA-486.md)
 $(B)/HW32.COM: utils/hw32.asm utils/hw32k.inc utils/hw32hilo.inc lib/version.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] un CD de música simulado (MSCDEX) para la prueba del Reproductor
+# de Hispa-486 (tests/run_reproductor486_tests.sh)
+$(B)/CDSIMW.COM: tests/progs/cdsimw.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] el Reproductor de Hispa-Pentium como programa Win32 de Hispa-486
+# (docs/486/REPRODUCTOR.md): el mismo código, con so_w32.c (hacer_w32.sh)
+REPROSRC = $(wildcard castel/nucleo32/reproductor/*.c castel/nucleo32/reproductor/*.h)
+$(B)/REPRODUC.EXE: $(REPROSRC) castel/nucleo32/reproductor/hacer_w32.sh $(B)/MSVCRT.DLL $(B)/WINMM.DLL tools/elf2pe.py ventanas/win32.inc | $(B)
+	castel/nucleo32/reproductor/hacer_w32.sh $@
+# [CD-MÚSICA] el CD de sonido de WINMM (MCI «cdaudio») en Hispa-486
+$(B)/MCICD.EXE: tests/progs/mcicd.c $(W32DEP) $(B)/WINMM.DLL | $(B)
+	$(CC32) -c $< -o $(B)/mcicd.o
+	python3 tools/elf2pe.py --gui -e inicio -o $@ -l $(B)/WINMM.DLL $(W32L) $(B)/mcicd.o
 $(B)/PEHOLA.EXE: tests/progs/pehola.asm | $(B)
 	$(NASM) -f bin -o $@ $<
 $(B)/PEFALTA.EXE: tests/progs/pehola.asm | $(B)
@@ -1161,7 +1174,7 @@ usb dist: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(B)/boot16.bin $(B)/mbr.bin $(FILES
 # ejemplo en \HISPA32, el Navegador en \HISPADOS\INTERNET (lo del disquete
 # «Internet») y la red puesta sola al arrancar (HSPRED y HSPWIFI /AUTO). Todo por tools/mkusb.py (docs/486/HISPA-486.md, «La
 # imagen»). Hacen falta gcc -m32 (los programas en C) y mtools.
-H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE)
+H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE) $(B)/REPRODUC.EXE
 usb486: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(B)/COMCTL32.DLL $(B)/UCRT.DLL $(DXDLL) $(GLDLL) $(H32EXE) $(INTERNET) $(B)/internet.img w32/navega/NAVEGA.INI w32/navega/LEEME.TXT $(wildcard usb/* floppy/* sistema/486/*)
 	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	HVPA="$(notdir $(HVPA) $(HVPO))" HVPO="$(notdir $(HVPO))" PROGSDAT="$(PROGSDAT)" python3 tools/mkusb.py 486
