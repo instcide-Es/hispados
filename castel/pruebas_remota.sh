@@ -67,7 +67,7 @@ mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null \
   && mcopy -i $X/sis.img $X/ARRANQUE.TXT :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
 if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o el disco de la consola remota: $(tail -n 2 $X/disco.txt) $(head -n 2 $X/gcc.txt)"; return; fi
 head -c 70000 /dev/urandom > $X/azar.bin
-printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF5VHfygYKYtc7mDgZpA/+fk7sO4vRfxnK75AIp3458+ intruso\n' > $X/aut.txt
+printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f intruso\n' > $X/aut.txt
 PS=$((30000 + RANDOM % 10000))
 # ¿contesta algo en el puerto? (el saludo de SSH, o «nada» en 4 s: el cortafuegos lo tira o no escucha nadie)
 cat > $X/saludo.py <<'PY'
