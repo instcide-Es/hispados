@@ -217,8 +217,9 @@ static void casilla(struct boton *b, int x, int y, const char *t, int marcada)
 	lz_rect(&L, x, y + 3, 14, 14, 0xFFFFFF);
 	lz_marco(&L, x, y + 3, 14, 14, 0x6A7480);
 	if (marcada) {
-		lz_linea(&L, x + 3, y + 10, x + 6, y + 14, 2, 0x1E6FD0);
-		lz_linea(&L, x + 6, y + 14, x + 12, y + 5, 2, 0x1E6FD0);
+		/* (lz_linea, en dieciseisavos de punto) */
+		lz_linea(&L, (x + 3) * 16, (y + 10) * 16, (x + 6) * 16, (y + 14) * 16, 32, 0x1E6FD0);
+		lz_linea(&L, (x + 6) * 16, (y + 14) * 16, (x + 12) * 16, (y + 6) * 16, 32, 0x1E6FD0);
 	}
 	lz_ui(&L, x + 20, y + 15, t, 0x1A1E24);
 }
@@ -276,8 +277,13 @@ static void pinta(void)
 			copia(t, "(red sin nombre)", sizeof t);
 		lz_ui_negrita(&L, 22, yy + 20, t, c);
 		fmt(t, sizeof t, "%s%s%s", seg_txt(r->seguridad), (r->marcas & WR_CONECTADA) ? " · conectada" : "",
-		    (r->marcas & WR_RECORDADA) ? ((r->marcas & WR_AUTO) ? " · recordada, se conecta sola" : " · recordada") : "");
-		lz_ui(&L, 250, yy + 20, t, arriba_ + k == sel ? 0xE8F0FF : 0x5A6470);
+		    (r->marcas & WR_RECORDADA) ? ((r->marcas & WR_AUTO) ? " · recordada, sola" : " · recordada") : "");
+		{
+			lienzo b = L;	/* (sin pisar las barras) */
+			if (b.rx1 > L.an - 56)
+				b.rx1 = L.an - 56;
+			lz_ui(&b, 240, yy + 20, t, arriba_ + k == sel ? 0xE8F0FF : 0x5A6470);
+		}
 		barras(L.an - 48, yy + 9, r->senal, arriba_ + k == sel ? 0xFFFFFF : 0x2A8A40);
 	}
 	/* abajo: la contraseña, las casillas y los botones */
@@ -429,8 +435,11 @@ int ofi_principal(const char *args)
 					dice("REDWIFI: el servicio dice: %s", aviso_dicho);
 			}
 			if (hay_est && (int)est.estado != visto) {
-				if (est.estado == WE_CONECTADO)
-					dice("REDWIFI: conectado a «%.*s»", (int)est.ssid_n, est.ssid);
+				if (est.estado == WE_CONECTADO) {
+					char t[120];
+					fmt(t, sizeof t, "conectado a «%.*s»", (int)est.ssid_n, est.ssid);
+					avisa(t);
+				}
 				visto = est.estado;
 				t_lista = ahora;
 			}
