@@ -4898,10 +4898,11 @@ los fallos, seguidos y por origen.
 
 `ssh` 0.9 (SSHD.BIN con la consola remota y `\HISPA\MENU\REMOTA.MNU`, pide
 `red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). (La
-revisión del 28/11: `ssh` 0.9.1, que pide `base >= 0.8.13.1` y `red >=
-0.8.13.1`: la visita, la 202 con 2 a 5 y la 158 con ECX = 1 van en el
-núcleo, `base` 0.8.13.1; y `red` 0.8.13.1, el cortafuegos por la tarea, que
-también pide esa base.) Los dos son
+revisión del 28/11: `ssh` 0.9.1, que pide `base >= 0.8.14` y `red >=
+0.8.14`: la visita, la 202 con 2 a 5 y la 158 con ECX = 1 van en el
+núcleo, `base` 0.8.14; y `red` 0.8.14, el cortafuegos por la tarea, que
+también pide esa base. En la rama `remota-segura` eran la 0.8.13.1; al
+juntarla en la 0.8.14, la 0.8.14: el núcleo solo da tres números.) Los dos son
 del sistema: llegan con «Actualizar todo». La regla de REMOTA.LOG en
 `\HISPA` (permisos.cas) va en el núcleo: sale con la base 0.8.13, que trae
 también el botón **«Dejar entrar a Claude...»** en Configuración › Red (el

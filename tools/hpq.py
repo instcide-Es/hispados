@@ -388,6 +388,13 @@ VERSION_REMOTA_SEGURA = '0.8.13.1'
 # unica.cas, y el núcleo solo da tres números (DISPOSIT /ENVIAR, VER): 0.8.14,
 # no 0.8.13.1. Suben base, red (el cortafuegos por la tarea y DESCARGAR con
 # .PAR), wifi (sin la prueba de antenas), ssh 0.9.1 y paquetes 1.9.1
+# Y los arreglos de la auditoría de Claude 1 (vuelta 1, sobre la 0.8.13): en la
+# base, P0 (una página del programa quitada a medias de una llamada: se acaba
+# el programa, no el núcleo) y P7 (HORARED: el suelo de la hora, acumulado);
+# en RED.BIN, P2 (O_WIFI_PONER/QUITAR, solo WIFI.BIN), P3 (UDP de más de 1472
+# octetos, fuera) y P4 (el id y el puerto del DNS y el ISS y el puerto de TCP,
+# del pozo del azar); en PAQUETES, P1 (sola, solo una carpeta con CATALOGO.FIR);
+# en SSH.BIN, P5 (-g, solo dentro de la carpeta del usuario)
 VERSION_0814 = '0.8.14'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
@@ -434,6 +441,8 @@ SISTEMA = [
     # no se tira, y el SHA-256 del catálogo manda (si no cuadra, otra vez desde el principio)
     # (VENTANA-ÚNICA) 1.9.1: dos PAQUETES a la vez, nunca (el cerrojo «PAQUETES»
     # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
+    # (0.8.14) 1.9.1 también: (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una carpeta
+    # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
     ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
@@ -451,6 +460,8 @@ SISTEMA = [
     # (PAQ-SIGUE, 28/11/2026) 0.8.13.1: DESCARGAR escribe lo que llega en NOMBRE.PAR desde el
     # principio (si se le acaba, lo bajado sigue ahí), no deja bajar lo mismo dos veces a la vez
     # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
+    # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
+    # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
     ('red', VERSION_0814, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
@@ -464,6 +475,7 @@ SISTEMA = [
     # administrador, la visita con permisos acotados (C:\REMOTA), «Echar» acaba lo suyo y
     # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
     # 0.8.14, la base y la red 0.8.14)
+    # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
     ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0814 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
