@@ -27,6 +27,9 @@ int iwl_monta(struct radio **r);
 int iwl_enciende(void);
 void iwl_cuentas(d32 *bien, d32 *mal, int *vel);
 void iwl_resumen(void);
+/* (no se usa: el CCMP lo hace wpa.c) poner o quitar una clave de WPA2 en la
+ * tarjeta (ADD_STA_KEY), para cuando se quiera el cifrado en el firmware */
+int iwl_pon_clave(int par, int id, int ranura, const o8 *tk, const o8 *rsc);
 
 /* ------------------------------------------------ lo que pide la tarjeta
  * Quien lleva radio_iwl.c le da esto (en WIFI.BIN, radio_iwl.c mismo con
