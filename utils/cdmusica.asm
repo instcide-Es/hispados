@@ -964,6 +964,11 @@ dig_toca_un_rato:
         movzx eax, ax
         imul eax, eax, 75
         add eax, [pos]
+        ; (como mucho, hasta el final de la pista)
+        cmp eax, [inicio+bx+4]
+        jbe .h
+        mov eax, [inicio+bx+4]
+.h:
         mov [hasta], eax
 .l:
         mov eax, [pos]
@@ -972,11 +977,17 @@ dig_toca_un_rato:
         call snd_cabe
         jc .l
         mov eax, [pos]
-        mov cx, SECVEZ
+        mov ecx, [hasta]
+        sub ecx, eax
+        cmp ecx, SECVEZ
+        jbe .n
+        mov ecx, SECVEZ
+.n:
         call dig_lee
         jc .mal
         call dig_junta
-        add dword [pos], SECVEZ
+        movzx ecx, cx
+        add [pos], ecx
         jmp .l
 .fin:
         call dig_vacia
