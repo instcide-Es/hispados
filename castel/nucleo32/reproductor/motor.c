@@ -386,7 +386,7 @@ static void mira_siguiente(motor *m)
 	voz *a = &m->v[m->va], *b = &m->v[!m->va];
 
 	if (b->cancion >= 0) {
-		if (b->cancion >= m->l->n || memcmp(&m->l->c[b->cancion].o, &b->d.o, sizeof(origen)))
+		if (b->cancion >= m->l->n || !mismo_origen(&m->l->c[b->cancion].o, &b->d.o))
 			olvida_siguiente(m);
 	}
 	if (b->cancion < 0 && a->lista && m->estado != M_PARADO) {
@@ -775,7 +775,7 @@ void motor_reordena(motor *m)
 		if (v->cancion < 0 || !v->abierta)
 			continue;
 		for (k = 0; k < m->l->n; k++)
-			if (!memcmp(&m->l->c[k].o, &v->d.o, sizeof(origen)))
+			if (mismo_origen(&m->l->c[k].o, &v->d.o))
 				break;
 		if (k < m->l->n)
 			nuevo[i] = k;
