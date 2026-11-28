@@ -5333,6 +5333,31 @@ VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
 serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
 con el VPS cargado por otras sesiones.
 
+**La 0.8.15** (28-29/11, rama `pentium-0815`, sobre la 0.8.14): los parches
+de Claude 1 sobre la 0.8.14 (**P8**: escribir en todo el sistema y cambiar
+las cuentas, solo con el modo administrador; la 157 con su motivo, el de
+instalar solo para PAQUETES y el de las cuentas para USUARIOS.BIN; **P6**: los
+secretos de cada usuario en `AJUSTES\NAVEGA`, `SSH` y `CORREO`, de su dueño
+Y de su programa, con la mudanza a prueba de cortes), la rama
+`pentium-multimedia` (`mmreloj.cas`, `multimedia.cas`, la llamada 250, los
+mandos USB; parte **63**, `SOLO=multimedia`), lo de Pentium de `cd-musica`
+(el CD de música de verdad; parte **62**, `SOLO=cdmusica`; y, del ASUS,
+Mi equipo dentro del CD: «Pista 01.cda»... con su duración, y el
+Reproductor desde la pista), el **cerrojo por línea** de la salida del
+núcleo y la **vuelta 3 de la auditoría** (`\I2C.TXT`, `\SDIO.TXT` y
+`\SDHCI.TXT`: solo de ACPI.BIN y de la unidad del sistema, y sus
+direcciones solo en zonas de aparatos que no sean de otro; el modo HID
+acotado; la 239 «PAQUETES», solo de PAQUETES; la ventana única por el sello;
+la visita, sin portapapeles, tapiz, USB ni CD) y «Dejar entrar a Claude» sin
+un administrador con contraseña (la ventanita del núcleo, motivo 3). Las
+pruebas del Termómetro esperan a lo que toca («t:espera ...») en vez de
+tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Suben base, wifi 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
+0.8.15), reproduc 1.1, equipo 0.9.7, sonido 1.1 y win32 1.4. Quedan para la
+0.8.16 (Claude 1): las esperas con las interrupciones tapadas de `i2c.cas`,
+el tope de `\REMOTA`, los hijos de la visita al acabar, el plazo de 20 s
+en el saludo de SSHD y la pausa por fallos (R5).
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela

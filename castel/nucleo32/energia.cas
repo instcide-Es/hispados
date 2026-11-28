@@ -376,9 +376,10 @@ módulo Energia
     ; si carga (0 no: se gasta; 1 sí; FFh no se sabe), la unidad (0 mWh, 1 mAh), lo que queda y la carga llena. Con
     ; el servicio de ACPI en marcha manda lo suyo
     público variable pila_i2c: bool
-    público función pon_pila_i2c(pct: nat32, carga: nat32, unidad: nat32, queda: nat32, llena: nat32)
+    ; (0.8.15) y la salud: «diseño», la carga llena de fábrica (0: no se sabe)
+    público función pon_pila_i2c(pct: nat32, carga: nat32, unidad: nat32, queda: nat32, llena: nat32, diseño_: nat32, ciclos: nat32)
         si servicio_acpi_vivo() entonces devolver fin
-        si hay_energía y pila_i2c y energía.pct = pct y energía.ca = carga entonces
+        si hay_energía y pila_i2c y energía.pct = pct y energía.ca = carga y energía.llena = llena entonces
             energía.lecturas := energía.lecturas + 1
             devolver
         fin
@@ -396,9 +397,17 @@ módulo Energia
         si carga = 1 entonces energía.estado := 3 fin
         energía.lecturas := energía.lecturas + 1
         energía.salud_pct := 0xFF
+        energía.salud_n := 0
+        energía.diseño := diseño_
+        si diseño_ > 0 y llena > 0 entonces
+            ; (0.8.15) la salud, como la de ACPI (_BIX): lo que guarda llena frente a lo de fábrica
+            energía.salud_pct := (llena * 100 + diseño_ div 2) div diseño_
+            si energía.salud_pct > 100 entonces energía.salud_pct := 100 fin
+            energía.salud_n := 1
+        fin
         energía.unidad := unidad
         energía.llena := llena
-        energía.ciclos1 := 0xFFFF
+        energía.ciclos1 := ciclos               ; (0.8.15) los del medidor (FFFFh: no los da)
         energía.ciclos2 := 0xFFFF
         pila_i2c := cierto
         hay_energía := cierto

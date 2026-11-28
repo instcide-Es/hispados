@@ -220,12 +220,40 @@ módulo I2cacpi
         devolver nat32(b_r[0]) ob (nat32(b_r[1]) << 8)
     fin
 
+    ; (0.8.15) la carga llena de fábrica: DesignCapacity (3Ch en los bq27xxx
+    ; de TI, como el del Acer); 0 si no da algo creíble (entre la llena y 4
+    ; veces ella, y menos de 20.000)
+    función b_diseño(l: nat32): nat32
+        variable d: nat32
+        d := b_lee(0x3C)
+        si d = 0xFFFFFFFF o d = 0 o d > 20000 o l = 0xFFFFFFFF o l = 0 entonces devolver 0 fin
+        si d * 10 < l * 8 o d > l * 4 entonces devolver 0 fin   ; (la llena, como mucho un 25 % más que de fábrica)
+        devolver d
+    fin
+
+    ; (0.8.15) los ciclos de carga: CycleCount (2Ah en los bq27xxx); FFFFh si
+    ; no da algo creíble
+    función b_ciclos(): nat32
+        variable c: nat32
+        c := b_lee(0x2A)
+        si c = 0xFFFFFFFF o c > 5000 entonces devolver 0xFFFF fin
+        devolver c
+    fin
+
+    ; la corriente, con signo (mA: negativa, se gasta)
+    función b_ma(i: nat32): ent32
+        si i >= 0x8000 entonces devolver ent32(i) - 65536 fin
+        devolver ent32(i)
+    fin
+
     función atiende_bateria(nada: nat32)
-        variable q, l, v, i, pct, carga, vez: nat32
+        variable q, l, v, i, pct, carga, vez, dis, cic: nat32
         vez := 0
         mientras cierto hacer
             q := b_lee(b_queda)
             l := b_lee(b_llena)
+            dis := b_diseño(l)
+            cic := b_ciclos()
             v := b_lee(b_voltios)
             i := b_lee(b_corriente)
             si q <> 0xFFFFFFFF y l <> 0xFFFFFFFF y l <> 0 entonces
@@ -235,14 +263,28 @@ módulo I2cacpi
                 carga := 0xFF
                 si i <> 0xFFFFFFFF y i >= 0x8000 entonces carga := 0 fin
                 si i <> 0xFFFFFFFF y i < 0x8000 y i > 0 entonces carga := 1 fin
-                pon_pila_i2c(pct, carga, b_unidad, q, l)
+                pon_pila_i2c(pct, carga, b_unidad, q, l, dis, cic)
                 si vez < 3 o vez mod 120 = 0 entonces
                     b_dd[0] := pct
                     b_dd[1] := q
                     b_dd[2] := l
                     b_dd[3] := v
                     b_dd[4] := i
-                    apunta("batería: (por I2C, sin ACPI) %u %%: queda %u de %u; %u mV; corriente %04Xh\n", b_dd)
+                    b_dd[5] := nat32(b_ma(i))
+                    apunta("batería: (por I2C, sin ACPI) %u %%: queda %u de %u; %u mV; corriente %04Xh (%d mA)\n", b_dd)
+                    si vez = 0 y dis <> 0 entonces
+                        b_dd[0] := (l * 100 + dis div 2) div dis
+                        b_dd[1] := l
+                        b_dd[2] := dis
+                        b_dd[3] := cic
+                        si cic <> 0xFFFF entonces
+                            apunta("batería: (por I2C) salud %u %%: llena %u de %u de fábrica (DesignCapacity); %u ciclos de carga\n", b_dd)
+                        sino
+                            apunta("batería: (por I2C) salud %u %%: llena %u de %u de fábrica (DesignCapacity)\n", b_dd)
+                        fin
+                    sino si vez = 0 entonces
+                        apunta0("batería: (por I2C) el medidor no da su carga de fábrica: sin la salud\n")
+                    fin
                 fin
             sino si vez < 3 entonces
                 apunta0("batería: (por I2C, sin ACPI) el medidor no contesta\n")

@@ -254,15 +254,17 @@ mira "sin ACPI: \\I2C.TXT da las cinco I2C; las patillas, a la pantalla de menti
 mira "la pantalla de mentira del Acer: su descriptor HID en 0000h (el del _DSM), bien a la primera; en marcha" \
   "^i2c-hid:   el descriptor HID (38h, registro 0000h): bien: 2808:1015" "^i2c-hid:   Pantalla táctil FocalTech (FTSC9999) en marcha"
 if ! grep -q "registro 0001h\|registro 0020h" $S; then ok "(no hace falta probar 0001h ni 0020h)"; else ko "prueba otros registros: $(grep -m1 'registro 00[02]' $S)"; fi
-mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 270 (600 x 800)" \
+mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 90 (600 x 800: lo mismo que el acelerómetro)" \
   "^i2c: (.I2C\.TXT) ._SB_\.I2C3\.SPBF (SMO8500): en la I2C3, 0Fh (_STA Fh): un acelerómetro$" \
   "^acelerómetro: Acelerómetro Kionix (SMO8500, chip 0Ah) en 0Fh" "^acelerómetro: X 0, Y -64, Z 8 (1 g = 64): la pantalla, derecha (0 grados)$" \
-  "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados$" "^escritorio: la pantalla, girada 270 grados (600 x 800)$"
-mira "con la pantalla girada, un toque en (1256, 745) de la táctil es el botón Inicio de la girada (40, 785)" \
+  "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados$" "^escritorio: la pantalla, girada 90 grados (600 x 800)$"
+mira "con la pantalla girada, un toque en (23, 54) de la táctil es el botón Inicio de la girada (40, 785)" \
   "^i2c-hid: pantalla táctil: un toque: clic en (40, 785)"
 mira "la batería sin ACPI: el medidor en 55h de la I2C1 (\\I2C.TXT, «bateria=»): 65 %, se gasta" \
   "^i2c: (.I2C\.TXT) la batería ._SB_\.I2C1\.BATC: el medidor en la I2C1, 55h (lo que queda en 0Ch, la carga llena en 0Eh)$" \
-  "^batería: (por I2C, sin ACPI) 65 %: queda 4197 de 6460; 3812 mV; corriente FED4h$"
+  "^batería: (por I2C, sin ACPI) 65 %: queda 4197 de 6460; 3812 mV; corriente FED4h (-300 mA)$"
+mira "(0.8.15) y su salud, del medidor (DesignCapacity, 3Ch; CycleCount, 2Ah): 82 %, la llena 6460 de 7900 de fábrica y 312 ciclos (en la pila de la bandeja, «Salud: 82 %»); la corriente con signo" \
+  "^batería: (por I2C) salud 82 %: llena 6460 de 7900 de fábrica (DesignCapacity); 312 ciclos de carga$"
 # la captura, girada otra vez (lo que se ve con la tableta girada)
 if [ -f $G/tt4.ppm ] && python3 -I - $G/tt4.ppm $G/tt4d.ppm <<'PY'
 import sys
