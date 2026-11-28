@@ -790,6 +790,34 @@ static int a_pagina(u32 u)
 	return u < 128 ? (int)u : '_';
 }
 
+/* los textos de las ventanas (el título, los menús, el portapapeles): en la
+ * 1252 siempre, la de Windows (Hispa Ventanas los pasa él a su letra); los
+ * nombres de los archivos, en la del sistema (so_de_utf8) */
+static void a_ventana(const char *s, char *d, int cabe)
+{
+	int k = 0, i;
+
+	while (*s && k < cabe - 1) {
+		u32 u = utf8_sig(&s);
+		int c = '_';
+
+		if (u < 128 || (u >= 0xA0 && u < 0x100))
+			c = (int)u;
+		else {
+			for (i = 0; i < 32; i++)
+				if (alto1252[i] == u)
+					c = 128 + i;
+			if (c == '_') {
+				u = llana(u);
+				if (u < 128)
+					c = (int)u;
+			}
+		}
+		d[k++] = (char)c;
+	}
+	d[k] = 0;
+}
+
 void so_de_utf8(const char *s, char *d, int cabe)
 {
 	int k = 0;
@@ -1447,7 +1475,7 @@ u32 so_ventana(const char *titulo, int an, int al)
 		x = t.left;
 	if (y < t.top)
 		y = t.top;
-	so_de_utf8(titulo, tt, sizeof tt);
+	a_ventana(titulo, tt, sizeof tt);
 	ven = CreateWindowExA(0, c.clase, tt, WS_VENTANA | WS_VISIBLE, x, y, r.right - r.left, r.bottom - r.top, NULL, NULL,
 			      c.inst, NULL);
 	if (!ven)
@@ -1461,7 +1489,7 @@ void so_titulo(u32 v, const char *t)
 {
 	char b[100];
 
-	so_de_utf8(t, b, sizeof b);
+	a_ventana(t, b, sizeof b);
 	SetWindowTextA((HANDLE)v, b);
 }
 
@@ -1556,7 +1584,7 @@ int so_menu(u32 v, int x, int y, const char *opciones, u32 grises, u32 etiqueta)
 
 	if (!m)
 		return -1;
-	so_de_utf8(opciones, b, sizeof b);
+	a_ventana(opciones, b, sizeof b);
 	for (p = b; p; p = q, i++) {
 		q = strchr(p, '|');
 		if (q)
@@ -1609,7 +1637,7 @@ void so_al_portapapeles(const char *t)
 	char *p;
 	u32 n;
 
-	so_de_utf8(t, b, sizeof b);
+	a_ventana(t, b, sizeof b);
 	n = (u32)strlen(b) + 1;
 	if (!OpenClipboard(ven))
 		return;

@@ -192,11 +192,14 @@ python3 -I tests/tools/tonos.py $T/e.wav 550 && ! python3 -I tests/tools/tonos.p
 # (con -icount shift=0: el procesador de QEMU hace mil millones de
 # instrucciones por segundo de su reloj, así que los ms que dice /MIDE son
 # millones de instrucciones del 486)
-{ sleep 8
-  send 'VENTANAS' 12
-  doble $X3 $YA
-  sleep ${TMIDE:-90}
-  mon quit; } | QMAS="-icount shift=0,sleep=off" correr
+# (con -icount y sleep=off el reloj de dentro corre más que el de fuera: los
+# dos clics no se ven como dos clics; se elige el acceso con uno y se abre
+# con Intro)
+{ sleep 25
+  send 'VENTANAS' 60
+  clic $X3 $YA; tecla ret
+  sleep ${TMIDE:-200}
+  mon quit; } | TMAX=900 QMAS="-icount shift=0,sleep=off" correr
 mcopy -o -i $C ::REPRO/REPRODUC/SALIDA.TXT $T/salida.txt 2> /dev/null
 echo "-- D: lo que cuesta decodificar el MP3 (REPRODUC /MIDE) --"
 grep -a 'MIDE:' $T/salida.txt > /dev/null 2>&1 && ok "$(grep -a 'MIDE:' $T/salida.txt | tail -1 | iconv -f CP437 -t UTF-8)" || ko "/MIDE no ha dicho nada"

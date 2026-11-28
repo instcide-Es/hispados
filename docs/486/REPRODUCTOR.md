@@ -6,6 +6,8 @@ GPL-2.0 o posterior.*
 
 ![El Reproductor de Hispa-Pentium en Hispa Ventanas (Hispa-486), con la lista que dejó el de Hispa-Pentium](reproductor/lista-486.png)
 
+![El CD de música (simulado: tres pistas de tonos) abierto por DeviceIoControl y MSCDEX](reproductor/cd-486.png)
+
 ## Qué es
 
 `C:\HISPA32\REPRODUC.EXE` es **el Reproductor de Hispa-Pentium** (el paquete
@@ -93,7 +95,43 @@ como una voz más de la mezcla.
 
 ## Lo que cuesta: ¿llega un 486?
 
-MEDIDAS
+Medido el 28/11/2026 con `REPRODUC /MIDE` (un MP3 de 30 s, 128 kb/s, estéreo
+a 44,1 kHz; decodificar sin sonar):
+
+| Dónde | Lo que cuesta 1 s de MP3 |
+|---|---|
+| El 486 de QEMU con `-icount shift=0` (una instrucción por ns: los ms son millones de instrucciones del i486) | **18 millones de instrucciones** (30 s en 549 ms) |
+| El mismo REPRODUC.EXE en KVM (el procesador del anfitrión) | 32 ms (3,2 % del procesador) |
+| El anfitrión, x86-64 con SSE (para comparar) | 8 millones de instrucciones |
+
+En un 486 de verdad: el decodificador (minimp3, en coma flotante) va lleno de
+operaciones del x87, que en el 486 cuestan de 8 a 20 ciclos (FADD 8-20, FMUL
+11-16, FLD/FST 3-7); el resto, de 1 a 3. Con un 40 % de x87, salen unos 5-6
+ciclos por instrucción: **unos 100 millones de ciclos por segundo de MP3**, y
+el remuestreo y el ecualizador encima. Así que:
+
+- **486DX2-66** (66 millones de ciclos por segundo): **no llega** al MP3
+  estéreo a 44,1 kHz (le hace falta como 1,5 veces más);
+- **486DX4-100**: justo en el límite, sin margen para la ventana ni el
+  ecualizador: en la práctica, se corta;
+- un **Pentium 75** o más, sí (como en Hispa-Pentium);
+- lo que sí va en cualquier 486DX: **WAV**, **CD de música** (sin
+  decodificar: solo copiar y remuestrear) y los **módulos** (MOD, XM...); un
+  MP3 **mono o a 22 kHz** cuesta la mitad o menos (llega en un DX4-100).
+
+Cuando el equipo no llega (la cola se vacía tres veces en la misma canción
+aunque ya vaya todo lo por delante que puede), el Reproductor lo dice en la
+barra de estado: «Este equipo no llega a tocar MP3 en tiempo real: se corta.
+Mejor un WAV, un CD o un MP3 mono.» (igual en Hispa-Pentium). Bajar la
+calidad sobre la marcha no es fácil con minimp3 (no decodifica a media
+frecuencia ni en mono: los dos canales salen siempre), así que se dice y no
+se ofrece.
+
+Lo encontrado de paso, en el código común (arreglado para los dos): si la
+siguiente canción de la lista era un WAV, el motor la cerraba y la volvía a
+abrir en cada vuelta (comparaba los orígenes con `memcmp`, y el WAV pone su
+largo al abrirse). En Hispa-Pentium, con el disco rápido, no se notaba; en
+Hispa-486, con el disco por PIO, la canción que sonaba se cortaba.
 
 ## Las pruebas
 
@@ -112,6 +150,7 @@ MEDIDAS
   orden;
 - **E**: el MCI «cdaudio» de WINMM (`tests/progs/mcicd.c`): tres pistas, lo
   que mide la 2, y que «play from 2 to 3» toca la 2;
-- **F**: en el 486 de QEMU (sin KVM, el x87 por programa: muy lento) el MP3
-  no llega, y el Reproductor lo dice;
-- **D**: `/MIDE` con un MP3 de 30 s en un 486 de QEMU con `-icount`.
+- **F**: la misma lista en el 486 de QEMU (sin KVM): o suena entera, o el
+  Reproductor dice que el equipo no llega (hoy suena entera);
+- **D**: `/MIDE` con un MP3 de 30 s en un 486 de QEMU con `-icount` (el
+  acceso se abre con un clic e Intro: con `-icount` los dos clics no salen).
