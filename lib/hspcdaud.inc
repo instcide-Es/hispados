@@ -51,6 +51,7 @@
 x_unit      db 0
 x_out       db 0                    ; 1: los datos van al lector (MODE SELECT)
 x_nosense   db 0
+x_impar_sv  db 0                    ; (la DMA a una dirección impar: el octeto de delante)
 x_len       dd 0                    ; octetos de datos (0: sin datos)
 x_dst       dd 0                    ; adónde (o de dónde): desplazamiento, segmento
 x_rem       dd 0
@@ -103,15 +104,75 @@ xcmd:
         shl eax, 4
         movzx edx, word [cs:x_dst]
         add eax, edx
+        ; la DMA de AHCI solo va a direcciones pares (el bit 0 de la dirección
+        ; de la PRD no existe: los datos caían un octeto antes, encima de lo
+        ; de delante; en el ASUS, el canal Q imposible y el cuelgue): a una
+        ; dirección impar, un octeto antes y luego se suben
+        test al, 1
+        jnz .impar
         mov [cs:ac_dphys], eax
         mov al, [cs:x_out]
         mov [cs:ac_wr], al
         mov ecx, [cs:x_len]
         mov al, 0xA0
         call ahci_cmd
+.ahci_fin:
         mov dword [cs:ac_dphys], 0
         mov byte [cs:ac_wr], 0
         jmp .fin
+.impar:
+        dec eax
+        mov [cs:ac_dphys], eax
+        les di, [cs:x_dst]          ; (normalizado: DI de 1 a 15 + lo que quepa)
+        dec di
+        mov al, [es:di]             ; lo que hay delante, para dejarlo igual
+        mov [cs:x_impar_sv], al
+        cmp byte [cs:x_out], 0
+        je .imp_lee
+        ; (hacia el lector: los datos, un octeto abajo antes de mandarlos)
+        push ds
+        push es
+        pop ds
+        mov si, di
+        inc si
+        mov ecx, [cs:x_len]
+        cld
+        rep movsb
+        pop ds
+        mov byte [cs:ac_wr], 1
+        mov ecx, [cs:x_len]
+        mov al, 0xA0
+        call ahci_cmd
+        pushf
+        les di, [cs:x_dst]          ; (y otra vez a su sitio)
+        mov ecx, [cs:x_len]
+        jmp .imp_sube
+.imp_lee:
+        mov byte [cs:ac_wr], 0
+        mov ecx, [cs:x_len]
+        mov al, 0xA0
+        call ahci_cmd
+        pushf
+        les di, [cs:x_dst]
+        mov ecx, [cs:x_len]
+.imp_sube:
+        ; un octeto arriba, del final al principio
+        push ds
+        push es
+        pop ds
+        add di, cx
+        dec di
+        mov si, di
+        dec si
+        std
+        rep movsb
+        cld
+        pop ds
+        les di, [cs:x_dst]
+        mov al, [cs:x_impar_sv]
+        mov [es:di-1], al
+        popf
+        jmp .ahci_fin
 .no:
         stc
         jmp .fin
@@ -618,6 +679,7 @@ toc_rb:
         ret
 
 ; ---- el canal Q (READ SUB-CHANNEL, la posición actual, en MSF) ----
+            align 4                 ; (la DMA de AHCI: direcciones pares)
 aq          times 16 db 0
 a_subq:
         push di
@@ -922,6 +984,7 @@ aq_abs:
         ret
 
 ; ---- los canales de sonido (MODE SENSE/SELECT, la página 0Eh) ----
+            align 4
 am_buf      times 24 db 0
 ; a_vol <- lo que dice el lector (si contesta)
 a_canales_lee:

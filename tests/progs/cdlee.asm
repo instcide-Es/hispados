@@ -25,8 +25,18 @@
         mov dx, n_coc
         mov cx, 2048
         call guarda
+        ; los de delante y detrás, intactos: «GUARDAS BIEN»
+        cmp byte [buf-1], 0x5A
+        jne .mal
+        cmp byte [buf+4*2352], 0xA5
+        jne .mal
+        mov dx, m_bien
+        mov ah, 9
+        int 0x21
+.mal:
         mov ax, 0x4C00
         int 0x21
+m_bien  db "GUARDAS BIEN", 13, 10, "$"
 lee:
         mov byte [pet], 0x1B
         mov byte [pet+2], 128
@@ -77,4 +87,9 @@ n_raw   db "A:\RAW.BIN", 0
 n_coc   db "A:\COCIDO.BIN", 0
 pet     times 32 db 0
         align 16
+        db 0x5A                     ; (lo de delante: no se tiene que tocar)
+; a propósito en una dirección IMPAR: la DMA de AHCI solo va a las pares
+; (HSPCD la hace un octeto antes y los sube; en el ASUS, sin eso, el canal Q
+; salía imposible y el equipo se colgaba)
 buf     times 4 * 2352 db 0
+        db 0xA5                     ; (ni lo de detrás)

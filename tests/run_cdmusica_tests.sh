@@ -71,7 +71,19 @@ sinc = bytes([0] + [255] * 10 + [0])
 sys.exit(not (len(r) == 4 * 2352 and all(r[k * 2352:k * 2352 + 12] == sinc and r[k * 2352 + 15] == 1 and r[k * 2352 + 16:k * 2352 + 2064] == d[(16 + k) * 2048:(17 + k) * 2048] for k in range(4)) and c == d[16 * 2048:17 * 2048]))"; then
     ok "$bus: READ LONG en crudo (READ CD, 2352: sincronía, cabecera y lo de dentro) y en cocido, octeto a octeto como la imagen"
   else ko "$bus: READ LONG (CDLEE) no da la imagen"; fi
+  # (CDLEE lee a una dirección IMPAR: en AHCI, HSPCD la hace un octeto antes y
+  # los sube, sin tocar lo de delante ni lo de detrás)
+  grep -qF "GUARDAS BIEN" $T/q.txt && ok "$bus: READ LONG a una dirección impar, sin pisar lo de delante ni lo de detrás" || ko "$bus: READ LONG a una dirección impar pisa lo de al lado"
 done
+# Los búferes propios de HSPCD a los que va la DMA de AHCI, en direcciones
+# pares (el bit 0 no existe en la PRD; en el ASUS el canal Q iba a aq - 1)
+nasm -f bin -I lib/ -l $T/hspcd.lst -o $T/hspcd.sys drivers/hspcd.asm
+impar=$(python3 -I -c "
+import re, sys
+for l in open(sys.argv[1], encoding='latin-1'):
+    m = re.match(r' *[0-9]+ ([0-9A-F]{8}) .*?(?:<1> +)?(aq|am_buf|sense|cdbuf) +times', l)
+    if m and int(m.group(1), 16) % 2: print(m.group(2), m.group(1))" $T/hspcd.lst)
+[ -z "$impar" ] && ok "HSPCD: aq, am_buf, sense y cdbuf en direcciones pares" || ko "HSPCD: búfer de DMA impar: $impar"
 # ---- 3. CDMUSICA por la tarjeta, con CDSIMU ----
 python3 tests/tools/audio.py make $T/TONO.WAV 1000 1500 22050 16 2
 rm -f "${T:?}/disco.img"
