@@ -1507,6 +1507,7 @@ módulo UEquipo
             caso V_LISTA: devolver 230
         fin
         si lugar = L_EQUIPO entonces devolver 250 fin
+        si lugar = L_CD entonces devolver 112 fin   ; (CD-MÚSICA) «Pista 01.cda» en un renglón y, debajo, la duración
         devolver 96
     fin
 
