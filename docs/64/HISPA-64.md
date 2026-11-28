@@ -5338,3 +5338,167 @@ cargo resuelva el «workspace» van sin código: `terceros/rust-crates/resolver/
   color y la fecha (aún cerrados), arrastrar las pestañas, la rueda del
   touchpad con precisión, las teclas al soltarlas.
 - Lo de la sección 24: DNSSEC, vídeo y sonido, WebGL, test262 entero.
+
+## 28. Adelgazar el navegador y la mezcla del sonido, hechas (28/11/2026)
+
+(Rama `hispa64-adelgaza`, desde la 0.11.9, en paralelo con la 11 a: para
+juntarla después.)
+
+### Las decisiones
+
+- **Por qué**: el CD con el navegador pesaba **538 MB** (564 millones de
+  octetos): los seis procesos de Ladybird iban **enlazados estáticos**, cada
+  uno con su copia de LibWeb, LibJS, Skia, ICU (con sus 27 MB de datos)...
+  (WebContent 133 MB, NAVEGADOR 62, Hub 62, Compositor 54, ImageDecoder 48,
+  RequestServer 41), y la imagen llevaba además los programas de prueba
+  (test-js-runtime 48 MB, SystemProbe 43, MSKIA, MJS, TestAK, MLIBS...). Y
+  /dev/dsp era de uno a la vez: el segundo programa, EBUSY.
+- **Bibliotecas compartidas, como Ladybird en Linux**: `BUILD_SHARED_LIBS`
+  (su CMake ya lo sabe hacer: `liblagom-*.so.0`, con su visibilidad escondida
+  y sus `X_API`, `-fno-semantic-interposition` y
+  `-Bsymbolic-non-weak-functions`), y las de terceros **todas en una**,
+  `libh64terceros.so` (Skia con `SKIA_DLL`, como la de vcpkg con
+  `is_component_build`; ICU con sus datos; FreeType, HarfBuzz, libjpeg,
+  libpng, libwebp, libavif, dav1d, woff2, brotli, curl, BearSSL, libpsl,
+  zstd, zlib, sqlite, simdjson, simdutf, zmij, mimalloc y lo de libh64capa:
+  la pila, lo de OpenSSL, D-Bus y EGL, la WebCrypto). Los programas, PIE
+  dinámicos con ld-musl. Una sola biblioteca de terceros: una tabla de
+  símbolos que mirar y un mmap; con `-Bsymbolic-functions`, lo de dentro se
+  llama sin la PLT. Descartado: un solo programa con todo («multicall», como
+  busybox): más pequeño aún, pero no es lo que se pedía y cada servicio de
+  Ladybird se busca por su nombre.
+- **-fPIC en las de terceros** (hazlibs.sh, hazimg.sh, hazcxx.sh, hazskia.sh,
+  hazcurl.sh): con el `--enable-default-pie` del cruzado los objetos eran
+  PIE, y los PIE se llevan bien en una biblioteca compartida salvo con los
+  datos de otra (`stderr`, `tzname`: R_X86_64_PC32, «recompile with -fPIC»).
+  hazimg.sh ya no esconde los símbolos (LibGfx llama a libjpeg y a libwebp
+  desde otra biblioteca). En los programas estáticos de prueba no cambia
+  nada. Se rehacen solos (las marcas `.pic` y `.opciones`).
+- **Sin LTO**: el cruzado es `--disable-lto --disable-plugin`.
+- **El núcleo no cambia para esto**: ld-musl ya cargaba libstdc++.so.6, y
+  mmap de un archivo de la unidad en memoria ya presta sus páginas sin
+  copiarlas (etapa 10 f): las seis copias de LibWeb son ahora una, de verdad,
+  en la memoria también (lo que se escribe al relocalizar, la copia al
+  escribir de cada uno).
+- **La imagen del usuario, sin pruebas**: `WEB=1 imagen.sh` deja solo lo del
+  escritorio, la red, el navegador y sus bibliotecas; `WEB=1 BATERIA=1`, con
+  todo. La partición EFI, de lo que pidan los programas más 40 MB (antes,
+  1.100 MB fijos).
+- **La mezcla en el núcleo** (Hda64), no en un servicio: /dev/dsp ya era
+  del núcleo (OSS, como Linux) y así cada programa sigue escribiendo en su
+  /dev/dsp sin saber de los demás; SONIDO.BIN de Hispa-Pentium es el modelo
+  (las voces, cada una con su frecuencia y su volumen).
+
+### Las cifras
+
+- **El CD con el navegador: de 564.049.920 octetos (538 MiB) a 79.159.296
+  (75,5 MiB)**, 7 veces menos; el .vdi, de 559 MB a 71 MB. Los programas de
+  la unidad: de 523 MiB (76 archivos) a 210 MiB sin comprimir (65 archivos)
+  y 60,7 MiB comprimidos con xz.
+- Por archivo (MiB; antes, estáticos; después, sin comprimir y con xz):
+
+| Archivo | Antes | Después | Con xz |
+|---|---:|---:|---:|
+| WebContent | 126,2 | 1,6 | 0,44 |
+| NAVEGADOR | 59,0 | 2,2 | 0,47 |
+| Hub | 58,9 | 2,1 | 0,35 |
+| Compositor | 51,7 | 7,3 | 2,2 |
+| ImageDecoder | 45,6 | 0,1 | — |
+| RequestServer | 39,5 | 0,6 | 0,2 |
+| SystemProbe | 41,3 | 0,03 | — |
+| liblagom-web.so.0 (LibWeb y LibJS) | — | 83,7 | 21,3 |
+| libh64terceros.so (Skia, ICU con sus datos, curl...) | — | 47,6 | 14,0 |
+| las otras 33 liblagom-*.so.0 | — | 52,4 | 15,2 |
+| test-js-runtime, MSKIA, MJS, TestAK, MLIBS, MICU, icudt78l.dat, MTEXTO, MIPC, MIMG, MCANDADOS, MCXX... (las pruebas) | 129 | (en la de la batería) | — |
+
+- **Cómo**: las bibliotecas compartidas (538 → ~210 MiB) y la imagen sin las
+  pruebas; y **los módulos de más de 256 KB comprimidos con xz**
+  (`imagen.sh`, NOMBRE.xz: GRUB los abre al cargarlos, con xzio, y el núcleo
+  los recibe tal cual, con su nombre): sin comprimir el CD saldría de unos
+  215 MB.
+- **El arranque, más rápido** (QEMU, KVM, 4 procesadores, UEFI, el disco;
+  tres veces cada uno; el mismo núcleo; desde que VENTANAS arranca NAVEGADOR):
+  - antes (estáticos): la ventana a los 0,81 a 1,61 s; la página
+    (`ventana.html`) cargada a los **3,52 a 4,88 s** (4,18 de media); el
+    firmware y GRUB, **40 a 44 s** (leer 523 MB);
+  - después, la primera vez (sin -Bsymbolic-functions): 4,52 a 5,76 s (5,13):
+    un segundo más lento. **La causa: las relocalizaciones con símbolo**: Ladybird
+    pide `-Bsymbolic-non-weak-functions`, que es de lld; el ld de GNU 2.44 no
+    lo sabe y CMake lo dejaba sin poner: 110.431 relocalizaciones con símbolo
+    (R_X86_64_64, GLOB_DAT y JUMP_SLOT) que ld-musl buscaba, cada proceso, en
+    45 bibliotecas. Con **`-Bsymbolic-functions`** (como Ubuntu en todos sus
+    paquetes), 39.628; y libh64terceros, con `-z pack-relative-relocs` (sus
+    26.714 RELATIVE, en RELR). No eran las páginas prestadas (las de la unidad
+    ya se prestaban sin copiar, también en el mmap de ld-musl) ni la tabla de
+    GNU (`--hash-style=gnu`);
+  - después: la ventana a los 0,94 a 1,04 s; la página cargada a los **3,08 a
+    4,47 s** (3,72 de media): algo antes que con los estáticos; y el firmware y
+    GRUB, **19 a 20 s** (la mitad: lee 61 MB en vez de 523, y los
+    descomprime).
+- **La memoria**: con 1 GB arranca y carga https://hispados.es/ (antes
+  hacían falta 3 GB: cada proceso, su copia de todo); se aconsejan 2 GB.
+- **El núcleo**: la unidad en memoria, de 128 a 256 archivos y los nombres de
+  31 a 63 letras (`liblagom-imagedecoderclient.so.0` tiene 32: ld-musl no la
+  encontraba).
+
+### La mezcla (hda64.cas, disp64.cas)
+
+- Cada /dev/dsp abierto es **una voz** (hasta 8; la novena, EBUSY): 16
+  bits, de 8000 a 96000 Hz, mono o estéreo, y su volumen (izquierda y
+  derecha, de 0 a 100: `SNDCTL_DSP_SETPLAYVOL` y `GETPLAYVOL`, los de OSS 4).
+- La tarjeta va **siempre a 48 kHz en estéreo**; cada voz se pasa a 48 kHz
+  interpolando entre dos tramas suyas (la fase en 32.32) y **se suma** en el
+  anillo de la tarjeta donde va ella, siempre por delante de por dónde va la
+  tarjeta. Las sumas van en 32 bits (128 KB, una por muestra del anillo) y
+  en el anillo, la suma **saturada** (de -32.768 a 32.767): da lo mismo el
+  orden en que lleguen las voces. Lo ya tocado se pone a cero, en el anillo y
+  en las sumas.
+- **GETODELAY** de una voz es lo suyo entre la posición de la tarjeta
+  (LPIB, leído en ese momento) y lo último suyo, en su formato; **GETOPTR**
+  (nuevo), lo ya tocado (y los bloques y dónde va): lo tocado más lo
+  pendiente es lo escrito.
+- Una voz que se queda sin datos (o que empieza) entra 40 ms por delante de
+  la tarjeta; las demás siguen sonando igual.
+- Antes, 44,1 kHz cambiaba la tarjeta de frecuencia; ahora la mezcla lo
+  pasa a 48 kHz (con 1000 Hz, el nivel sale a 8.984 de 9.000).
+- **SONAR** (`programas/musl/sonar.c`): hace sonar un .WAV (PCM de 8 o 16
+  bits); y los sonidos del sistema de Hispa-Pentium, INICIO.WAV, APAGAR.WAV,
+  AVISO.WAV y ERROR.WAV (`nucleo32/sonido/hazwav.py`), en la unidad
+  (`programas/hazsonido.sh`).
+
+### Las pruebas (pruebas.sh)
+
+- **[adelgaza] la mezcla del sonido**: con «mezcla», MMEZCLA
+  (`programas/musl/mmezcla.c`, 24 pruebas): 8 a la vez y la novena EBUSY,
+  el volumen, 22.050 Hz; este programa (440 Hz, 48 kHz, estéreo, 2 s), un
+  hijo (otro proceso: 1000 Hz, 22.050 Hz, mono, al 80 %) y SONAR con
+  AVISO.WAV a la vez; GETODELAY baja en 150 ms lo que suenan 150 ms (±20 %:
+  sale 29.016 de 29.184) y GETOPTR + GETODELAY = lo escrito; y dos cuadradas
+  de 25.000 a la vez. Lo grabado por QEMU lo mira `oyemezcla.py`: el la
+  siempre a 9.000, el hijo a 7.200 (el 80 %) y el aviso a la vez que él, sin
+  cortes; donde coinciden las cuadradas, 32.767 o -32.768, y nunca la vuelta.
+- MSONIDO sigue con sus 15 (el otro a la vez, ahora sí; SPEED de 4000 da
+  8000).
+- Las del navegador, con las bibliotecas compartidas en la unidad (y
+  ld-musl, la libstdc++).
+- **La batería entera: (FALTA)**.
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `programas/ladybird/hazweb.sh`, `hispa64/cmake/cadena.cmake`, `check_for_dependencies.cmake` | Ladybird con bibliotecas compartidas (-Bsymbolic-functions); libh64terceros.so (con RELR); las .so que piden los programas, con su SONAME |
+| `programas/libs/hazlibs.sh`, `hazimg.sh`, `cxx/hazcxx.sh`, `cxx/hazskia.sh`, `hazcurl.sh` | las de terceros con -fPIC (Skia con SKIA_DLL) |
+| `imagen.sh` | la del usuario sin los programas de prueba (BATERIA=1, con ellos); los módulos de más de 256 KB con xz (COMPRIMIR); la partición EFI a la medida |
+| `unidad64.cas` | la unidad en memoria: 256 archivos, nombres de hasta 63 letras |
+| `hda64.cas`, `disp64.cas` | la mezcla: las voces, GETOPTR, SETPLAYVOL y GETPLAYVOL |
+| `prmusl64.cas`, `hispa64.cas` | MMEZCLA con «mezcla»; las voces y las saturadas en el resumen |
+| `programas/musl/mmezcla.c`, `sonar.c`, `msonido.c`, `programas/hazsonido.sh`, `hazlos.sh`, `oyemezcla.py`, `pruebas.sh` | la prueba de la mezcla, SONAR y los sonidos del sistema |
+
+### Lo que queda
+
+- Que VENTANAS haga sonar INICIO.WAV, AVISO.WAV y ERROR.WAV (con SONAR):
+  ventanas.c lo toca ahora la 11 a; al juntar las ramas.
+- El sonido de Ladybird (AudioServer y LibMedia, sin FFmpeg hoy): cuando
+  haya FFmpeg o los descodificadores, irá por /dev/dsp como uno más.
+- SNDCTL_DSP_RESET deja sonar lo escrito (como SYNC), no lo tira.

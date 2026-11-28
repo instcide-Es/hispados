@@ -25,7 +25,10 @@ CC=$CR/bin/x86_64-hispa64-musl-gcc
 [ -x "$CC" ] || { echo "hechos: (sin el compilador cruzado: hazgcc.sh)"; exit 0; }
 ID=$("$CC" --version | head -1)
 HILOS=${HILOS:-1}
-CF="-O2 -fno-stack-protector -fvisibility=hidden -w"
+# ([adelgaza] -fPIC y sin -fvisibility=hidden: van también en la biblioteca
+# compartida del navegador, libh64terceros.so, y LibGfx llama a libjpeg y a
+# libwebp desde otra biblioteca; con lo de antes, todo otra vez: .opciones)
+CF="-O2 -fPIC -fno-stack-protector -w"
 
 # biblioteca NOMBRE LIB.a DIR "OPCIONES" archivo [archivo...]: compila los
 # que han cambiado (con HILOS a la vez) y hace LIB.a; «archivo:OPC» añade
@@ -33,7 +36,7 @@ CF="-O2 -fno-stack-protector -fvisibility=hidden -w"
 biblioteca() {
   local nom=$1 lib=$2 dir=$3 opc=$4 o=$B/$1-obj f a x cambio=0 lista
   shift 4
-  if [ "$(cat "$o/.compilador" 2> /dev/null)" != "$ID" ] || [ "$dir/LEEME.txt" -nt "$o/$lib" ]; then rm -rf "$o"; fi
+  if [ "$(cat "$o/.compilador" 2> /dev/null)" != "$ID" ] || [ "$dir/LEEME.txt" -nt "$o/$lib" ] || [ "$(cat "$o/.opciones" 2> /dev/null)" != "$CF" ]; then rm -rf "$o"; fi
   mkdir -p "$o"
   lista=$o/.lista
   : > "$lista"
@@ -52,6 +55,7 @@ biblioteca() {
   fi
   if [ $cambio = 1 ] || [ ! -f "$o/$lib" ]; then rm -f "$o/$lib"; "$CR/bin/x86_64-hispa64-musl-ar" rcs "$o/$lib" "$o"/*.o; fi
   echo "$ID" > "$o/.compilador"
+  echo "$CF" > "$o/.opciones"
 }
 
 # ---- zlib ----

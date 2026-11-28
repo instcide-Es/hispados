@@ -34,6 +34,8 @@
 # QEMU con el código 42): lo usa pruebas.sh.
 # [etapa 10 h] PROGS_DE=CARPETA: los programas de la unidad, los de esa
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
+# [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
+# sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -59,19 +61,45 @@ else
 if [ "${WEB:-0}" = 1 ]; then
   "$AQUI/programas/ladybird/hazweb.sh" "$S/prog" > /dev/null
   rm -f "$S/prog/js"
+  # [adelgaza] la del usuario, sin los programas de prueba (MSKIA, MJS y
+  # test-js-runtime, TestAK, MLIBS...: unos 130 MB); con BATERIA=1, con todos
+  # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
+  if [ "${BATERIA:-0}" != 1 ]; then
+    USUARIO=" ORDENES VENTANAS NOTAS PLUMA CUENTAS CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF
+      ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
+      NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
+    for f in "$S"/prog/*; do
+      n=$(basename "$f")
+      case "$n" in lib*.so*) continue ;; esac
+      case "$USUARIO" in *[[:space:]]"$n"[[:space:]]*) ;; *) rm -f "$f" ;; esac
+    done
+    rm -f "$S/prog/libsaludo.so"
+  fi
 fi
+fi
+# [adelgaza] con WEB=1 (o COMPRIMIR=1; COMPRIMIR=0, no), los de más de 256 KB,
+# comprimidos con xz (NOMBRE.xz): GRUB los abre al cargarlos (xzio) y el
+# núcleo los recibe tal cual, con su nombre de siempre. El CD y el disco
+# pesan menos de la mitad, y se leen antes (el firmware lee despacio: un CD
+# de verdad, unos pocos MB por segundo)
+if [ "${COMPRIMIR:-${WEB:-0}}" = 1 ]; then
+  for f in "$S"/prog/*; do
+    case "$f" in *.xz) continue ;; esac
+    if [ "$(stat -c %s "$f")" -gt 262144 ]; then xz -T0 -6 --check=crc32 -f "$f"; fi
+  done
 fi
 PROGS=$(cd "$S/prog" && ls)
 MODS2=""
-for f in $PROGS; do MODS2="$MODS2  module2 /boot/prog/$f $f
+for f in $PROGS; do MODS2="$MODS2  module2 /boot/prog/$f ${f%.xz}
 "; done
-MODS="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search"
+MODS="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search xzio"
 # shellcheck disable=SC2086
 grub-mkimage -O x86_64-efi -o "$S/BOOTX64.EFI" -p /boot/grub $MODS
 if [ "$MODO" = prueba ]; then
   cat > "$S/grub.cfg" <<CFG
 set timeout=0
 set default=0
+insmod xzio
 serial --unit=0 --speed=115200
 terminal_output serial
 set gfxpayload=keep
@@ -90,6 +118,7 @@ else
 # Hispa-64 0.11.9 (etapa 10 i). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set timeout=5
 set default=0
+insmod xzio
 serial --unit=0 --speed=115200
 terminal_input console serial
 terminal_output console serial
@@ -139,7 +168,11 @@ fi
 I="$S/hispa64.img"; P="$S/esp.part"; Q="$S/pruebas.part"
 rm -f "$I" "$P" "$Q"
 TAM=128; ESP=80
-[ "${WEB:-0}" = 1 ] && { TAM=1280; ESP=1100; }
+# ([adelgaza] con WEB=1, la partición EFI, lo que pidan los programas y 40 MB más)
+if [ "${WEB:-0}" = 1 ]; then
+  ESP=$(( $(du -sm "$S/prog" | cut -f1) + 40 ))
+  TAM=$(( ESP + 48 ))
+fi
 truncate -s ${TAM}M "$I"
 sgdisk -n 1:2048:+${ESP}M -t 1:ef00 -c 1:HISPA64 -n 2:0:0 -t 2:0700 -c 2:PRUEBAS "$I" > /dev/null
 SECT=$(( ESP * 2048 ))

@@ -55,26 +55,31 @@ fi
 # FreeType (los módulos de siempre, uno por archivo)
 FT=$R/terceros/freetype
 LF=$B/freetype-obj/libfreetype.a
-if [ ! -f "$LF" ] || [ "$FT/LEEME.txt" -nt "$LF" ]; then
+# ([adelgaza] FreeType, HarfBuzz e ICU, con -fPIC: van también en la
+# biblioteca compartida del navegador, libh64terceros.so, de hazweb.sh; lo de
+# antes, sin -fPIC, se rehace: la marca .pic)
+if [ ! -f "$LF" ] || [ "$FT/LEEME.txt" -nt "$LF" ] || [ ! -f "$B/freetype-obj/.pic" ]; then
   rm -rf "$B/freetype-obj"; mkdir -p "$B/freetype-obj"
   for f in base/ftsystem.c base/ftinit.c base/ftdebug.c base/ftbase.c base/ftbbox.c base/ftbdf.c base/ftbitmap.c base/ftcid.c \
            base/ftfstype.c base/ftgasp.c base/ftglyph.c base/ftgxval.c base/ftmm.c base/ftotval.c base/ftpatent.c base/ftpfr.c \
            base/ftstroke.c base/ftsynth.c base/fttype1.c base/ftwinfnt.c autofit/autofit.c bdf/bdf.c cff/cff.c cid/type1cid.c \
            gzip/ftgzip.c lzw/ftlzw.c pcf/pcf.c pfr/pfr.c psaux/psaux.c pshinter/pshinter.c psnames/psnames.c raster/raster.c \
            sdf/sdf.c sfnt/sfnt.c smooth/smooth.c svg/svg.c truetype/truetype.c type1/type1.c type42/type42.c winfonts/winfnt.c; do
-    "$B/musl/bin/musl-gcc" -O2 -fno-stack-protector -DFT2_BUILD_LIBRARY -I"$FT/include" -c "$FT/src/$f" -o "$B/freetype-obj/$(echo "$f" | tr / _ | sed 's/\.c$/.o/')"
+    "$B/musl/bin/musl-gcc" -O2 -fPIC -fno-stack-protector -DFT2_BUILD_LIBRARY -I"$FT/include" -c "$FT/src/$f" -o "$B/freetype-obj/$(echo "$f" | tr / _ | sed 's/\.c$/.o/')"
   done
   ar rcs "$LF" "$B/freetype-obj/"*.o
+  touch "$B/freetype-obj/.pic"
 fi
 # HarfBuzz (de una vez: harfbuzz.cc), con FreeType y los hilos de pthread
 HB=$R/terceros/harfbuzz
 LH=$B/harfbuzz-obj/libharfbuzz.a
-if [ ! -f "$LH" ] || [ "$HB/LEEME.txt" -nt "$LH" ]; then
+if [ ! -f "$LH" ] || [ "$HB/LEEME.txt" -nt "$LH" ] || [ ! -f "$B/harfbuzz-obj/.pic" ]; then
   rm -rf "$B/harfbuzz-obj"; mkdir -p "$B/harfbuzz-obj"
-  "$AQUI/cxx.sh" -std=c++17 -O2 -fno-exceptions -fno-rtti -fno-threadsafe-statics -DHAVE_FREETYPE -DHAVE_PTHREAD -I"$FT/include" \
+  "$AQUI/cxx.sh" -std=c++17 -O2 -fPIC -fno-exceptions -fno-rtti -fno-threadsafe-statics -DHAVE_FREETYPE -DHAVE_PTHREAD -I"$FT/include" \
     -c "$HB/src/harfbuzz.cc" -o "$B/harfbuzz-obj/harfbuzz.o"
   ar rcs "$LH" "$B/harfbuzz-obj/harfbuzz.o"
   echo "$ID" > "$B/harfbuzz-obj/.compilador"
+  touch "$B/harfbuzz-obj/.pic"
 fi
 "$AQUI/cxx.sh" -x c -O2 -Wall -I"$FT/include" -I"$HB/src" -c "$AQUI/mtexto.c" -o "$B/harfbuzz-obj/mtexto.o" 2> /dev/null
 "$AQUI/cxx.sh" -o "$S/MTEXTO" "$B/harfbuzz-obj/mtexto.o" "$LH" "$LF"
@@ -89,10 +94,10 @@ IC=$R/terceros/icu/source
 OI=$B/icu-obj
 IV=$(sed -n 's/^#define U_ICU_VERSION "\(.*\)"$/\1/p' "$IC/common/unicode/uvernum.h")
 ID_DAT=icudt${IV%%.*}l.dat
-[ "$(cat "$OI/.icu" 2> /dev/null)" = "$IV" ] || rm -rf "$OI"
+[ "$(cat "$OI/.icu" 2> /dev/null)" = "$IV" ] && [ -f "$OI/.pic" ] || rm -rf "$OI"
 mkdir -p "$OI"
 echo "$ID" > "$OI/.compilador"
-IF="-std=c++17 -O2 -fno-stack-protector -DU_STATIC_IMPLEMENTATION -DU_ATTRIBUTE_DEPRECATED= -DU_CHARSET_IS_UTF8=1 -DU_USING_ICU_NAMESPACE=0 -DU_HAVE_STRTOD_L=0 -I$IC/common"
+IF="-std=c++17 -O2 -fPIC -fno-stack-protector -DU_STATIC_IMPLEMENTATION -DU_ATTRIBUTE_DEPRECATED= -DU_CHARSET_IS_UTF8=1 -DU_USING_ICU_NAMESPACE=0 -DU_HAVE_STRTOD_L=0 -I$IC/common"
 LI=$OI/.lista
 : > "$LI"
 for d in common i18n stubdata; do
@@ -108,6 +113,7 @@ if [ -s "$LI" ]; then
 fi
 if [ -s "$LI" ] || [ ! -f "$OI/libicu.a" ]; then rm -f "$OI/libicu.a"; ar rcs "$OI/libicu.a" "$OI"/*.o; fi
 echo "$IV" > "$OI/.icu"
+touch "$OI/.pic"
 nice "$AQUI/cxx.sh" -std=c++17 -O2 -Wall -Wno-unused-function -DU_STATIC_IMPLEMENTATION -DU_USING_ICU_NAMESPACE=0 -I"$IC/common" -I"$IC/i18n" -o "$S/MICU" "$AQUI/micu.cpp" "$OI/libicu.a"
 $TIRA --strip-unneeded "$S/MICU"
 cp "$R/terceros/icu/data/$ID_DAT" "$S/$ID_DAT"

@@ -1818,8 +1818,10 @@ if [ -w /dev/kvm ]; then
   # JavaScript: sus 7 líneas, como en Linux); sin red (https, a mano: el LEEME)
   if [ -x "$T/progweb/MWEB" ]; then
     MODS0=$MODS; MODS="$T/HISPA64.SIM"
-    for f in MHOLA SALUDO.TXT; do MODS="$MODS,$T/prog/$f"; done
+    # ([adelgaza] con ld-musl, la libstdc++ y las bibliotecas compartidas de Ladybird)
+    for f in MHOLA SALUDO.TXT ld-musl-x86_64.so.1 libstdc++.so.6 libgcc_s.so.1; do MODS="$MODS,$T/prog/$f"; done
     for f in MJS test-js-runtime MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe; do MODS="$MODS,$T/progweb/$f"; done
+    for f in "$T"/progweb/lib*.so*; do MODS="$MODS,$f"; done
     timeout 900 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$MODS" -append "apagar ladybird" -display none -serial file:"$T/kvmweb.txt" \
       -monitor none $DBG -no-reboot -nic none -m 3072 -enable-kvm -cpu host -machine q35 -smp 4 > /dev/null 2>&1; c=$?
     MODS=$MODS0
@@ -1850,8 +1852,9 @@ if [ -w /dev/kvm ]; then
   # atrás, Ctrl+T con una dirección escrita en la barra, Ctrl+W.
   if [ -x "$T/progweb/NAVEGADOR" ] && [ -f $OVMF_C ]; then
     rm -rf "$T/pnav" && mkdir -p "$T/pnav"
-    for f in VENTANAS ORDENES; do ln -f "$T/prog/$f" "$T/pnav/$f"; done
+    for f in VENTANAS ORDENES ld-musl-x86_64.so.1 libstdc++.so.6 libgcc_s.so.1; do ln -f "$T/prog/$f" "$T/pnav/$f"; done
     for f in NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe; do ln -f "$T/progweb/$f" "$T/pnav/$f"; done
+    for f in "$T"/progweb/lib*.so*; do ln -f "$f" "$T/pnav/"; done       # [adelgaza]
     WEB=1 PROGS_DE="$T/pnav" "$AQUI/imagen.sh" "$T/uefi-nav" prueba "escritorio navegador=file:///tmp/web/paginas/ventana.html sinpruebas sinmusl" > "$T/img-nav.txt" 2>&1 \
       || ko "[etapa 10 h] imagen.sh no hace la imagen del navegador: $(tail -2 "$T/img-nav.txt" | paste -sd ' ')"
     SN="$T/nav.txt"; MN="$T/monnav.sock"; QN="$T/qmpnav.sock"
@@ -2085,5 +2088,16 @@ if [ $c = 85 ] && hay "$T/e11s9.txt" "^Sonido: 00:0[0-9A-F].0 8086:293E, HD Audi
    && sonido_bien "$T/e11s9.txt" "$SON/ich9.wav" && hay "$T/e11s9.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "etapa 11, el sonido (ich9-intel-hda y hda-duplex, 1 procesador): lo grabado, $(python3 -I "$OYE" "$SON/ich9.wav" 440,1000 | awk '{ printf "%s%s ms a %s Hz (%s cortes)", (NR > 1 ? " y " : ""), $5, $6, $9 }')"
 else ko "etapa 11, el sonido (ich9-intel-hda) no sale (código $c): $(serie "$T/e11s9.txt" | grep -E '^Sonido|^MSONIDO|MAL|parado' | paste -sd '|') $(python3 -I "$OYE" "$SON/ich9.wav" 440,1000 2>&1 | paste -sd '|')"; fi
+# ---- [adelgaza] la mezcla: varios /dev/dsp a la vez (MMEZCLA, con «mezcla»), lo que graba QEMU ----
+# (dos programas y SONAR con AVISO.WAV a la vez, cada uno con su formato y su
+# volumen; dos cuadradas que se saturan; GETODELAY y GETOPTR con la posición
+# de la tarjeta; 4 procesadores, y con KVM si lo hay)
+KVMS=""; [ -w /dev/kvm ] && KVMS="-enable-kvm -cpu host"
+# shellcheck disable=SC2086
+mb1 "apagar sinred mezcla" "$T/emz.txt" 512 -machine q35 -smp 4 $KVMS -audiodev wav,id=snd0,path="$SON/mezcla.wav",out.frequency=48000 -device intel-hda -device hda-output,audiodev=snd0; c=$?
+if [ $c = 85 ] && hay "$T/emz.txt" "^MMEZCLA: todo bien (24 pruebas)$" && hay "$T/emz.txt" "^MSONIDO: todo bien (15 pruebas)$" \
+   && python3 -I "$AQUI/oyemezcla.py" "$SON/mezcla.wav" > "$SON/mezcla.txt" 2>&1 && hay "$T/emz.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "la mezcla del sonido (intel-hda, 4 procesadores$([ -n "$KVMS" ] && echo ", KVM")): dos programas y SONAR a la vez ($(grep -o 'hijo al 80 %: 1000 Hz a [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$') de 7.200; el aviso, $(grep -o 'AVISO.WAV): [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$')); sin cortes; la saturación, $(grep -o 'saturadas (32.767 o -32.768): [0-9]* de [0-9]*' "$SON/mezcla.txt" | cut -d: -f2 | sed 's/^ //') muestras sin dar la vuelta; $(serie "$T/emz.txt" | grep -o 'GETODELAY: [0-9]* y, [0-9]* ms después, [0-9]* (baja [0-9]*; en ese tiempo suenan [0-9]*)' | head -1)"
+else ko "la mezcla del sonido no sale (código $c): $(serie "$T/emz.txt" | grep -E '^MMEZCLA|^MSONIDO|MAL|parado|GETODELAY' | paste -sd '|') $(grep -E '^MAL' "$SON/mezcla.txt" 2> /dev/null | paste -sd '|')"; fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

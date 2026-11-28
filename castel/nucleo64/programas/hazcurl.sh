@@ -25,17 +25,23 @@ BR=$R/terceros/bearssl
 C=$R/terceros/curl
 # ---- BearSSL entero, para curl ----
 OB=$B/bearssl64-obj
+# ([adelgaza] BearSSL y libcurl, con -fPIC: van también en la biblioteca
+# compartida del navegador, libh64terceros.so, de hazweb.sh; lo de antes, sin
+# -fPIC, se rehace: la marca .pic)
+[ -f "$OB/.pic" ] || rm -rf "$OB"
+[ -f "$B/curl-obj/.pic" ] || rm -rf "$B/curl-obj"
 mkdir -p "$OB" "$S"
 BI="-I$BR/inc -I$BR/src"
 for f in "$BR"/src/*.c "$BR"/src64/*.c; do
   o=$OB/$(basename "$f" .c).o
   if [ ! -f "$o" ] || [ "$f" -nt "$o" ]; then
     # shellcheck disable=SC2086
-    nice "$M" -O2 -fno-stack-protector $BI -c "$f" -o "$o"
+    nice "$M" -O2 -fPIC -fno-stack-protector $BI -c "$f" -o "$o"
     rm -f "$OB/libbearssl.a"
   fi
 done
 [ -f "$OB/libbearssl.a" ] || ar rcs "$OB/libbearssl.a" "$OB"/*.o
+touch "$OB/.pic"
 # ---- libcurl ----
 OC=$B/curl-obj
 mkdir -p "$OC/lib" "$OC/src"
@@ -44,7 +50,7 @@ lista() {   # CARPETA VARIABLES...: los archivos de su Makefile.inc
   { echo "include Makefile.inc"; echo "all:"; printf '\t@echo'; for v in "$@"; do printf ' $(%s)' "$v"; done; echo; } > "$OC/lista.mk"
   (cd "$d" && make -s -f "$OC/lista.mk")
 }
-CF="-O2 -fno-stack-protector -D_GNU_SOURCE -DHAVE_CONFIG_H -DCURL_STATICLIB -I$C/include -I$C/lib $BI"
+CF="-O2 -fPIC -fno-stack-protector -D_GNU_SOURCE -DHAVE_CONFIG_H -DCURL_STATICLIB -I$C/include -I$C/lib $BI"
 cambio=0
 for f in $(lista "$C/lib" CSOURCES); do
   o=$OC/lib/$(echo "$f" | tr / _ | sed 's/\.c$/.o/')
@@ -55,6 +61,7 @@ for f in $(lista "$C/lib" CSOURCES); do
   fi
 done
 if [ $cambio = 1 ] || [ ! -f "$OC/libcurl.a" ]; then rm -f "$OC/libcurl.a"; ar rcs "$OC/libcurl.a" "$OC"/lib/*.o; fi
+touch "$OC/.pic"
 # ---- la orden curl ----
 # las autoridades de siempre (w32/tls/raices, las de DESCARGA y TLS.BIN),
 # dentro de la orden (CURL_CA_EMBED): sin --cacert, son las suyas

@@ -37,7 +37,11 @@ INC="-I$T/zlib -I$T/libpng -I$T/libjpeg-turbo/src -I$T/libjpeg-turbo/config -I$T
 O=$B/skia-obj
 # ([etapa 10 f] y con otra ICU: sus funciones llevan la versión en el nombre, ubrk_clone_78)
 IV=$(sed -n 's/^#define U_ICU_VERSION "\(.*\)"$/\1/p' "$T/icu/source/common/unicode/uvernum.h")
-if [ "$(cat "$O/.compilador" 2> /dev/null)" != "$ID" ] || [ "$K/LEEME.txt" -nt "$O/libskia.a" ] || [ "$(cat "$O/.icu" 2> /dev/null)" != "$IV" ]; then rm -rf "$O"; fi
+# ([adelgaza] y con SKIA_DLL: lo público de Skia, SK_API, con la visibilidad
+# «default», como la de Ladybird en Linux, is_component_build: así va en la
+# biblioteca compartida del navegador, libh64terceros.so; lo demás, escondido)
+if [ "$(cat "$O/.compilador" 2> /dev/null)" != "$ID" ] || [ "$K/LEEME.txt" -nt "$O/libskia.a" ] || [ "$(cat "$O/.icu" 2> /dev/null)" != "$IV" ] \
+   || [ "$(cat "$O/.opciones" 2> /dev/null)" != "SKIA_DLL SKCMS_DLL" ]; then rm -rf "$O"; fi
 mkdir -p "$O"
 L=$O/.lista
 : > "$L"
@@ -48,7 +52,8 @@ while IFS= read -r l; do
     @X\ *) op=${l#@X }
            op=${op//\$INC/$INC}; op=${op//\$K/$K}; op=${op//\$T/$T}
            # (lo del anfitrión, nunca: gn pone -I/usr/include/freetype2 y harfbuzz)
-           op=$(echo "$op" | sed 's| -I/usr/[^ ]*||g') ;;
+           op=$(echo "$op" | sed 's| -I/usr/[^ ]*||g')
+           op="$op -DSKIA_DLL -DSKCMS_DLL" ;;
     "") ;;
     *) ob=$O/$(echo "$l" | tr / _ | sed 's/\.\(cpp\|cc\|c\)$/.o/')
        if [ ! -f "$ob" ] || [ "$K/$l" -nt "$ob" ]; then
@@ -65,6 +70,7 @@ fi
 if [ $cambio = 1 ] || [ ! -f "$O/libskia.a" ]; then rm -f "$O/libskia.a"; "$CR/bin/x86_64-hispa64-musl-ar" rcs "$O/libskia.a" "$O"/*.o; fi
 echo "$ID" > "$O/.compilador"
 echo "$IV" > "$O/.icu"
+echo "SKIA_DLL SKCMS_DLL" > "$O/.opciones"
 mkdir -p "$S"
 # MSKIA, con las mismas definiciones públicas que Skia
 PUB="-DNDEBUG -DSK_R32_SHIFT=16 -DSK_GANESH -DSK_DISABLE_TRACING -DSK_GAMMA_APPLY_TO_A8 -DSK_TYPEFACE_FACTORY_FREETYPE \

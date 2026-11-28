@@ -40,14 +40,16 @@ TIRA=$CR/bin/x86_64-hispa64-musl-strip
 ID=$("$CXX" --version | head -1)
 HILOS=${HILOS:-1}
 mkdir -p "$S"
-COMUN="-O2 -fno-stack-protector -ffunction-sections -fdata-sections"
+# ([adelgaza] -fPIC: también van en la biblioteca compartida del navegador,
+# libh64terceros.so, de hazweb.sh; en los programas estáticos no cambia nada)
+COMUN="-O2 -fPIC -fno-stack-protector -ffunction-sections -fdata-sections"
 
 # haz NOMBRE LEEME OPCIONES_C OPCIONES_C++ ARCHIVO[@DEFINICIONES]...
 # (los .c con CC, los .cc y .cpp con CXX; «.c+» es un .c que se compila como C++)
 haz() {
   local n=$1 leeme=$2 oc=$3 ox=$4; shift 4
   local o=$B/$n-obj lib=$B/$n-obj/lib$n.a firma
-  firma=$(printf '%s\n' "$oc" "$ox" "$@" | sha256sum | cut -c1-16)
+  firma=$(printf '%s\n' "$COMUN" "$oc" "$ox" "$@" | sha256sum | cut -c1-16)
   if [ -f "$lib" ] && [ "$(cat "$o/.compilador" 2> /dev/null)" = "$ID" ] && [ "$(cat "$o/.opciones" 2> /dev/null)" = "$firma" ] \
      && [ ! "$leeme" -nt "$lib" ]; then return 0; fi
   rm -rf "$o"; mkdir -p "$o"
