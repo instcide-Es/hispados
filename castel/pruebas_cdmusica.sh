@@ -103,7 +103,7 @@ CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/RE
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
 # (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
 miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"
-miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro negrita 60 420 200 450 "Pista 1" texto 60 465 200 495 "Pista 3"
+miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro negrita 20 300 400 560 "Pista 1" texto 20 300 400 560 "Pista 3"
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
 # ---- 4. (0.8.15) Mi equipo, dentro del CD de música: sus pistas, como archivos ----

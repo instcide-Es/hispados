@@ -280,7 +280,7 @@ for caso in sin normal adminsin; do
   tr -d '\r' < $X/conf_$caso.sal > $X/conf_$caso.txt
   S=$X/conf_$caso.txt
   case $caso in
-    sin) mira "(0.8.15) sin usuarios: «Dejar entrar a Claude» lo confirma la ventanita del núcleo y se abre" "remota: pide la confirmaci.n del n.cleo (sin usuarios)" "remota: ABIERTA la consola remota" ;;
+    sin) mira "(0.8.15) sin USUARIOS.TXT (solo el de HISPA.INI, sin contraseña): «Dejar entrar a Claude» lo confirma la ventanita del núcleo y se abre" "remota: .*pide la confirmaci.n del n.cleo" "remota: ABIERTA la consola remota" ;;
     normal) mira "(0.8.15) solo un usuario normal (como el HP Mini con Biblio2): sin contraseña que pedir, la ventanita del núcleo («Dejar entrar a Claude») y se abre; sin el modo administrador" \
       "remota: sin un administrador con contrase.a: pide la confirmaci.n del n.cleo" "permisos: .Dejar entrar a Claude., confirmado en la pantalla" "remota: ABIERTA la consola remota" ;;
     adminsin) mira "(0.8.15) un administrador sin contraseña (como el Acer): lo mismo, la ventanita y se abre (antes: «la contraseña no es esa»)" \
