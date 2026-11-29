@@ -21,14 +21,13 @@
 ;    - INT 25h e INT 26h: leer y escribir sectores «en crudo», como en DOS;
 ;    - lanza el intérprete de órdenes, que es un programa aparte
 ;      (command.asm).
-;  Lo que falta: los controladores de dispositivo (DEVICE=), el modo 286...
-;  (ver «Etapas» en el documento).
+;    - los controladores de dispositivo de DOS (DEVICE=: config.inc y
+;      dispositivos.inc), IOCTL (44h), la lista de listas (52h), INT 29h y
+;      los residentes (31h, INT 27h): docs/DRIVERS-MICROSOFT.md.
 ;
 ;  Mapa de memoria: el núcleo se carga en 0070:0000 y ahí se queda, con sus
 ;  variables, su pila y la copia de la FAT detrás; el programa que se ejecuta
-;  va justo después, hasta el final de la memoria convencional. Lo que solo
-;  hace falta al arrancar (inicio.inc, config.inc...) va en el archivo detrás
-;  de lo residente y no se queda en memoria: ver inicio.inc.
+;  va justo después, hasta el final de la memoria convencional.
 ; =============================================================================
         cpu 8086
         bits 16
@@ -41,7 +40,7 @@ HIST_TAM    equ 384                 ; octetos para las líneas tecleadas antes (
 RUTA_MAX    equ 80
 DIR_MAX     equ 64                  ; letras del directorio de trabajo
 PILA_TAM    equ 768
-VERSION10   equ 12                  ; la versión del núcleo (0.12: el 12)
+VERSION10   equ 15                  ; la versión del núcleo (0.15: el 15)
 FILES_MAX   equ 64                  ; lo más que admite FILES= de CONFIG.SYS
 
 ; el procesador
@@ -62,17 +61,17 @@ CPU_486     equ 5
 ; pasar de 0070:0000, que es donde nos deja el sector de arranque, a
 ; 006F:0010, que es el mismo sitio.
 entrada:
-        mov ax, cs                  ; (el arranque está detrás de lo residente:
-        add ax, TXT_TAM / 16        ; ver «El arranque», más abajo)
+        mov ax, cs
+        dec ax
         push ax
-        xor ax, ax
+        mov ax, inicio
         push ax
         retf
 ; Todas las interrupciones del sistema entran por aquí, por «el puente», que
 ; es lo único que se queda en la memoria baja cuando el núcleo sube. Cada
 ; entrada se asegura de que la puerta A20 está abierta (si hace falta: en un
 ; 8086 es una comparación y sigue) y salta al núcleo, esté donde esté.
-N_PUENTES   equ 8
+N_PUENTES   equ 7
 %macro PUENTE 2
 %1:
         call b_a20
@@ -84,7 +83,45 @@ N_PUENTES   equ 8
         PUENTE b_int26, b_punteros + 12
         PUENTE b_int27, b_punteros + 16
         PUENTE b_int2f, b_punteros + 20
-        PUENTE b_int15, b_punteros + 28  ; [REINICIO-SILENCIO]
+; INT 29h, la salida rápida de la consola (la usan los programas y los
+; controladores de consola, que la cambian por la suya): con la BIOS
+b_int29:
+        push ax
+        push bx
+        push bp
+        mov ah, 0x0E
+        mov bx, 7
+        int 0x10
+        pop bp
+        pop bx
+        pop ax
+        iret
+; [REINICIO-SILENCIO] INT 15h AH=4Fh: la BIOS (la de un AT o posterior) lo
+; llama desde INT 09h con cada código de tecla, antes de mirar si es
+; Ctrl+Alt+Supr. Con Supr (53h) y Ctrl y Alt pulsadas va a reiniciar en
+; caliente: antes se cierra la puerta del altavoz del PC (lo que deja SOUND
+; o BEEP sonando). Aquí abajo, con los puentes (se queda en la memoria baja:
+; sin puente), y la INT 15h de antes en el propio salto. (De la rama
+; principal; para caber en los 16 K: Mayús por INT 16h AH=02h.)
+b_int15:
+        pushf                       ; (el acarreo es la respuesta de 4Fh: tal cual)
+        cmp ax, 0x4F53
+        jne .sigue
+        push ax
+        mov ah, 2                   ; Ctrl y Alt pulsadas
+        int 0x16
+        not al
+        test al, 0x0C
+        jnz .no
+        in al, 0x61                 ; la puerta del altavoz (bits 0 y 1), cerrada
+        and al, 0xFC
+        out 0x61, al
+.no:
+        pop ax
+.sigue:
+        popf
+        db 0xEA                     ; jmp far: la INT 15h que había
+b_int15_ant dw 0, 0
 ; el punto de entrada del gestor de memoria extendida (empieza así para que
 ; otro programa pueda engancharse, como manda la norma)
 b_xms:
@@ -233,9 +270,8 @@ b_f_cierra:
         pop ax
         retf
             align 2
-b_punteros  dw int20, 0, int21, 0, int25, 0, int26, 0, int27, 0, 0, 0, 0, 0, int15, 0
-            ; (INT 2Fh y el gestor de memoria extendida: config.inc, si los hay)
-b_quiere    db 0                    ; A20 tiene que estar abierta
+b_punteros  dw int20, 0, int21, 0, int25, 0, int26, 0, int27, 0, int2f, 0, xms_entra, 0
+b_gdt       times 48 db 0           ; la tabla que pide INT 15h/87h
 ; para el banco de pruebas: «HCFG:» y un octeto con lo que vale sin decir nada
 ; en CONFIG.SYS (bit 0: DOS=ALTO; bit 1: PROCESADOR=8086)
             db "HCFG:"
@@ -243,17 +279,120 @@ cfg_inicial db 0
 seg_bajo    dw 0                    ; el segmento del puente (el de la memoria baja)
 ; Con el núcleo en la HMA, la BIOS no siempre llega por encima del mega
 ; (SeaBIOS, por ejemplo, no lee el disco duro en FFFF:xxxx): cada sector que
-; lee o escribe el núcleo pasa por la memoria baja, por un sector que hay
-; justo aquí detrás (B_BUF), con la tabla de INT 15h/87h delante (B_GDT). No
-; van en el archivo: con el núcleo arriba, este sitio queda libre (y abajo,
-; la tabla va con las variables y el sector no hace falta)
-            align 16
+; lee o escribe el núcleo pasa por aquí abajo (disco.inc, bios_bajo)
+            align 2
+b_buf       times 512 db 0
+b_quiere    db 0                    ; A20 tiene que estar abierta (aquí: así b_buf
+                                    ; queda par sin relleno)
 bajo_fin:
-B_GDT       equ bajo_fin
-B_BUF       equ bajo_fin + 48
-BAJO_TOPE   equ B_BUF + 512         ; con el núcleo arriba, lo que ocupa abajo
 
-%include "inicio.inc"          ; el arranque (va en su sección: ver allí)
+inicio:
+        cli
+        mov ax, cs
+        mov ds, ax
+        mov es, ax
+        mov ss, ax
+        mov sp, pila_fin
+        sti
+        cld
+        mov di, bss_ini             ; las variables, a cero
+        mov cx, fichas + N_ARCH * H_TAM_F - bss_ini
+        xor al, al
+        rep stosb
+        mov [arr_bios], dl          ; de dónde se ha arrancado
+        mov [seg_bajo], cs          ; (el del puente: el núcleo puede subir)
+        mov word [buf_lba], 0xFFFF
+        mov word [fat_lba], 0xFFFF
+        mov byte [n_arch], N_ARCH
+        mov byte [cache_mete], 1
+        mov word [fecha_xt], 0x0021 ; (sin reloj: 1 de enero de 1980)
+        call disp_ini
+        call cpu_detecta
+        int 0x12                    ; la memoria convencional, en K
+        mov [mem_kb], ax
+        ; los vectores del sistema: INT 20h (terminar) e INT 21h
+        xor ax, ax
+        mov es, ax
+        mov word [es:0x20*4], b_int20
+        mov [es:0x20*4+2], cs
+        mov word [es:0x21*4], b_int21
+        mov [es:0x21*4+2], cs
+        mov word [es:0x25*4], b_int25
+        mov [es:0x25*4+2], cs
+        mov word [es:0x26*4], b_int26
+        mov [es:0x26*4+2], cs
+        mov word [es:0x27*4], b_int27
+        mov [es:0x27*4+2], cs
+        mov word [es:0x29*4], b_int29
+        mov [es:0x29*4+2], cs
+        ; [REINICIO-SILENCIO] INT 15h (el aviso de tecla, AH=4Fh): con
+        ; Ctrl+Alt+Supr, la puerta del altavoz cerrada antes de que la BIOS
+        ; reinicie
+        cli                         ; (las dos mitades, sin una IRQ en medio)
+        mov ax, b_int15
+        xchg ax, [es:0x15*4]
+        mov [b_int15_ant], ax
+        mov ax, cs
+        xchg ax, [es:0x15*4+2]
+        mov [b_int15_ant+2], ax
+        sti
+        mov bx, b_punteros          ; el puente: de momento, el núcleo está aquí
+        mov cx, N_PUENTES
+.pt:
+        mov [bx+2], cs
+        add bx, 4
+        loop .pt
+        mov [bajo_seg], cs
+        mov word [p_esta], b_f_esta
+        mov [p_esta+2], cs
+        mov word [p_abre], b_f_abre
+        mov [p_abre+2], cs
+        mov word [p_cierra], b_f_cierra
+        mov [p_cierra+2], cs
+        mov word [p_mueve], b_mueve
+        mov [p_mueve+2], cs
+        mov al, [cfg_inicial]
+        mov ah, al
+        and al, 1
+        mov [dos_alto], al
+        shr ah, 1
+        and ah, 1
+        mov [como_8086], ah
+        push cs
+        pop es
+        mov [dta_seg], cs           ; las búsquedas, por ahora, a lo nuestro
+        mov word [dta_off], dta_int
+        ; las unidades. Arrancando de un disquete, ese es A: y la unidad de
+        ; trabajo; arrancando del disco duro, A: es la primera disquetera y
+        ; se trabaja en C:
+        mov al, [arr_bios]
+        test al, al
+        js .duro
+        mov [u_bios], al
+        call disco_ini
+        call unidades_ini
+        jmp short .unidades
+.duro:
+        call unidades_ini
+        cmp byte [u_hay+2], 0
+        je .unidades
+        mov al, 2
+        mov [unidad_def], al
+        call unidad_pon
+        mov byte [ent_nucleo.u1], 'C'   ; (PATH y COMSPEC, en C:)
+        mov byte [ent_nucleo.u2], 'C'
+.unidades:
+        mov si, m_titulo
+        call pon_cad
+        call config_lee             ; CONFIG.SYS: FILES=, BUFFERS=, DEVICE=...
+        ; dónde va el programa: detrás de todo lo del núcleo, que acaba en la
+        ; tabla de archivos abiertos, la reserva de sectores y los
+        ; controladores cargados (config_lee deja dicho dónde)
+        mov ax, [cf_tope]
+        mov [mem_seg], ax           ; ahí empieza la memoria que se reparte
+        mov [sv_mcb], ax
+        call mem_ini
+        mov byte [primera], 1
 
 ; lanza el intérprete de órdenes (\COMMAND.COM); al arrancar, con «/P». Si
 ; termina, se lanza otra vez; si no está, no hay nada que hacer
@@ -425,6 +564,7 @@ f21:
         F21 0x4F, f4F
         F21 0x50, f50
         F21 0x51, f51
+        F21 0x52, f52
         F21 0x54, f54
         F21 0x56, f56
         F21 0x57, f57
@@ -447,10 +587,7 @@ f06:
         mov al, [bp+R_DX]
         cmp al, 0xFF
         jne pon_car_dos
-        cmp byte [tecla_cod], 0     ; (el código de una flecha, por dar)
-        jne .hay
-        mov ah, 1
-        int 0x16
+        call hay_tecla
         jnz .hay
         or byte [bp+R_BAND], 0x40
         mov byte [bp+R_AX], 0
@@ -498,10 +635,7 @@ f0B:
         mov al, 0xFF
         cmp word [red_ent], 0
         jne .x
-        cmp byte [tecla_cod], 0     ; (el código de una flecha, por dar)
-        jne .x
-        mov ah, 1
-        int 0x16
+        call hay_tecla
         mov al, 0
         jz .x
         dec al
@@ -747,29 +881,226 @@ f54:
         mov al, [verificar]
         mov [bp+R_AX], al
         ret
-; 44h, con AL=0: qué hay detrás del número de archivo BX -> DX (bit 7: es un
-; dispositivo; entonces, bits 0 y 1: es la consola). Lo demás de 44h no está
+; 44h, IOCTL, según AL (como en MS-DOS 3.3):
+;   0     qué hay detrás del número de archivo BX -> DX (bit 7: un
+;         dispositivo; entonces, bits 0 a 3 los de sus atributos: consola,
+;         NUL, reloj; bit 14, que entiende IOCTL)
+;   1     ponerlo (se toma nota); 0Bh, los reintentos (también)
+;   2, 3  leer o escribir CX octetos de control de DS:DX en el dispositivo
+;         del archivo BX (órdenes 3 y 12) -> AX = cuántos
+;   4, 5  lo mismo, en el controlador de la unidad BL (0: la de trabajo)
+;   6, 7  ¿está listo para leer o escribir el archivo BX? -> AL = FFh o 0
+;   8     ¿se puede sacar el disco de la unidad BL? -> AX = 0 sí, 1 es fijo
+;   9     ¿es de red la unidad BL? -> DX (bit 12 a 0: no); 0Ah, el archivo
+;   0Dh   la IOCTL genérica de la unidad BL (CH categoría, CL función,
+;         DS:DX los datos; orden 19), si su controlador la entiende
+;   0Eh, 0Fh  qué letra tiene la unidad BL -> AL = 0 (solo una)
+; Lo de los controladores se les pide a ellos, si dicen que lo entienden
+; (t44); a los discos de la BIOS, solo el 8
 f44:
-        cmp byte [bp+R_AX], 0
-        je .va
-        mov ax, E_FUNCION
-        jmp f_error
-.va:
-        mov ax, [bp+R_BX]
-        mov dx, 0x80D3
-        cmp ax, PRIMERO
-        jb .x
-        call h_ficha
-        jnc .f
-        jmp f_error
-.f:
-        mov dx, 0x80C0
-        cmp byte [bx+H_USO], 2
+        mov cl, [bp+R_AX]
+        cmp cl, 1
         je .x
-        mov dl, [bx+H_UNI]
-        xor dh, dh
+        cmp cl, 0x0B
+        je .x
+        cmp cl, 0x0A
+        je .cero
+        cmp cl, 0x0E
+        jb .n
+        cmp cl, 0x0F
+        ja .no
+        mov byte [bp+R_AX], 0
 .x:
+        ret
+.cero:
+        mov word [bp+R_DX], 0
+        ret
+.no:
+        mov ax, E_FUNCION
+.err:
+        jmp f_error
+.n:
+        cmp cl, 0x0C
+        je .no
+        cmp cl, 4
+        jb .h
+        cmp cl, 6
+        jb .u
+        cmp cl, 8
+        jb .h
+.u:
+        mov al, [bp+R_BX]           ; ---- por unidad ----
+        dec al
+        jns .u1
+        mov al, [unidad_def]
+.u1:
+        call unidad_pon
+        jc .err
+        mov al, [u_sub]
+        mov [pet+1], al
+        mov ax, [u_dev]
+        mov dx, [u_dev+2]
+        cmp cl, 9
+        jne .u8
+        xor bx, bx                  ; 9: sus atributos, o 0
+        test dx, dx
+        jz .u9
+        mov es, dx
+        mov si, ax
+        mov bx, [es:si+D_ATR]
+        and bh, 0xEF
+.u9:
+        mov [bp+R_DX], bx
+        ret
+.u8:
+        test dx, dx
+        jnz .pide
+        cmp cl, 8                   ; de la BIOS: solo el 8
+        jne .no
+        mov ax, 1
+        cmp byte [u_bios], 0x80
+        sbb ax, 0
+        mov [bp+R_AX], ax
+        ret
+.h:
+        mov ax, [bp+R_BX]           ; ---- por número de archivo ----
+        cmp ax, PRIMERO
+        jae .hf
+        mov dx, 0x80D3              ; la consola
+        test cl, cl
+        jz .dx
+        mov ax, [sv_con]
+        mov dx, [sv_con+2]
+        jmp short .pide
+.hf:
+        call h_ficha
+        jc .err
+        cmp byte [bx+H_USO], 2
+        je .hd
+        mov dl, [bx+H_UNI]          ; un archivo: 0, su unidad
+        xor dh, dh
+        test cl, cl
+        jz .dx
+        cmp cl, 6
+        jb .no
+        mov ax, [bx+H_POS]          ; 6: ¿queda algo por leer? 7: sí
+        mov dx, [bx+H_POS+2]
+        sub ax, [bx+H_TAM]
+        sbb dx, [bx+H_TAM+2]
+        sbb al, al
+        cmp cl, 7
+        jne .al
+        mov al, 0xFF
+.al:
+        mov [bp+R_AX], al
+        ret
+.hd:
+        mov ax, [bx+H_TAM]          ; un dispositivo
+        mov dx, [bx+H_TAM+2]
+        test cl, cl
+        jnz .pide
+        mov es, dx
+        mov si, ax
+        mov dx, [es:si+D_ATR]
+        and dx, 0x680F
+        or dx, 0x80C0
+.dx:
         mov [bp+R_DX], dx
+        ret
+.pide:
+        ; CL = la subfunción, DX:AX = el controlador: t44 dice qué orden se
+        ; le manda y qué atributo tiene que tener para entenderla
+        mov bl, cl
+        cmp bl, 0x0D
+        jne .p1
+        mov bl, 9
+.p1:
+        sub bl, 2
+        xor bh, bh
+        mov di, bx
+        shl bx, 1
+        add bx, di
+        add bx, t44
+        mov es, dx
+        mov si, ax
+        mov di, [bx+1]
+        test [es:si+D_ATR], di
+        jnz .vale
+        test di, di
+        jnz .no2
+.vale:
+        push cs
+        pop es
+        mov ch, [bx]
+        mov [pet+P_ORDEN], ch
+        mov bx, [bp+R_DX]
+        mov [pet+P_DONDE], bx
+        mov bx, [bp+R_DS]
+        mov [pet+P_DONDE+2], bx
+        mov bx, [bp+R_CX]
+        mov [pet+P_CUANTOS], bx
+        cmp cl, 0x0D
+        jne .ll
+        xchg bl, bh                 ; la genérica: 13 categoría, 14 función,
+        mov [pet+13], bx            ; 15 SI, 17 DI, 19 los datos
+        mov bx, [bp+R_SI]
+        mov [pet+15], bx
+        mov bx, [bp+R_DI]
+        mov [pet+17], bx
+        mov bx, [bp+R_DX]
+        mov [pet+19], bx
+        mov bx, [bp+R_DS]
+        mov [pet+21], bx
+.ll:
+        call dev_llama
+        mov bx, [pet+P_ESTADO]
+        test bh, 0x80
+        jz .bien
+        mov al, bl                  ; (el error del controlador, como en DOS:
+        xor ah, ah                  ; más 13h)
+        add al, 0x13
+        jmp f_error
+.no2:
+        jmp .no
+.bien:
+        mov ax, [pet+P_CUANTOS]     ; 2 a 5: cuántos
+        cmp cl, 6
+        jb .a
+        cmp cl, 8
+        ja .x2
+        mov al, bh                  ; 6 a 8: el bit de «ocupado»
+        and al, 2
+        shr al, 1
+        cmp cl, 8                   ; 8: ocupado es fijo (1)
+        je .ocho
+        dec al                      ; 6 y 7: ocupado es «no» (0)
+.ocho:
+        xor ah, ah
+.a:
+        mov [bp+R_AX], ax
+.x2:
+        ret
+; la orden y el atributo que hace falta, de las subfunciones 2 a 8 y 0Dh
+t44     db 3
+        dw 0x4000
+        db 12
+        dw 0x4000
+        db 3
+        dw 0x4000
+        db 12
+        dw 0x4000
+        db 6
+        dw 0
+        db 10
+        dw 0
+        db 15
+        dw 0x0800
+        db 19
+        dw 0x0040
+; 52h: la «lista de listas» -> ES:BX (dispositivos.inc, sysvars)
+f52:
+        mov word [bp+R_BX], sysvars
+        mov [bp+R_ES], cs
         ret
 ; 4Dh: el código con que terminó el último programa -> AL (AH = 0)
 f4D:
@@ -805,23 +1136,18 @@ pon_car_dos:
         mov cx, 1
         call h_es
         pop es
-        pop di
-        pop si
-        pop dx
-        pop cx
-        pop bx
+        jmp sal_di
+.pantalla:
+        cmp word [cs:con_dev+2], 0  ; ¿un CON cargado con DEVICE=? A él
+        je .bios
+        push ax
+        mov [cs:con_car], al
+        mov al, 8
+        call con_pide
         pop ax
         ret
-.pantalla:
-        push ax
-        push bx
-        push bp
-        mov ah, 0x0E
-        mov bx, 7
-        int 0x10
-        pop bp
-        pop bx
-        pop ax
+.bios:
+        int 0x29                    ; (la salida rápida: b_int29, la BIOS)
         ret
 ; escribe AL; el salto de línea (10) baja y vuelve al margen: así van los
 ; textos del núcleo. Conserva los registros
@@ -906,11 +1232,19 @@ pon_num32_ancho:
         add al, '0'
         call pon_car
         loop .c
+; las salidas que sacan DI, SI, DX, CX, BX y AX (o los últimos) y vuelven:
+; todas aquí («jmp sal_..» en vez de los pop y el ret)
+sal_di:
         pop di
+sal_si:
         pop si
+sal_dx:
         pop dx
+sal_cx:
         pop cx
+sal_bx:
         pop bx
+sal_ax:
         pop ax
         ret
 ; espera una tecla -> AL. Las que no son letra (las flechas, Inicio, las de
@@ -952,6 +1286,11 @@ tecla:
 .fin:
         mov word [red_ent], 0
 .teclado:
+        cmp word [con_dev+2], 0     ; ¿un CON cargado con DEVICE=? De él
+        je .bios
+        mov al, 4
+        jmp con_pide
+.bios:
         xor al, al                  ; ¿queda por dar el código de una tecla
         xchg al, [tecla_cod]        ; de las de dos veces?
         test al, al
@@ -1338,11 +1677,7 @@ ed_cursor:
         xor bh, bh
         mov ah, 2
         call ed_v10
-        pop dx
-        pop cx
-        pop bx
-        pop ax
-        ret
+        jmp sal_dx
 ; pinta la línea desde la letra AX, y [ed_sobra] espacios detrás (para borrar
 ; lo que quede de antes). Si con eso sube la pantalla, corrige dónde empieza
 ; la línea. Deja el cursor detrás de lo pintado. Conserva los registros
@@ -1388,12 +1723,7 @@ ed_pinta:
         sub dh, al
         mov [ed_org+1], dh
         mov word [ed_sobra], 0
-        pop si
-        pop dx
-        pop cx
-        pop bx
-        pop ax
-        ret
+        jmp sal_si
 .pon:
         push cx
         mov ah, 0x0E
@@ -1478,36 +1808,6 @@ ed_guarda:
 ; =============================================================================
 ;  El equipo: procesador y memoria
 ; =============================================================================
-; [REINICIO-SILENCIO] INT 15h AH=4Fh: la BIOS (la de un AT o posterior) lo
-; llama desde INT 09h con cada código de tecla, antes de mirar si es
-; Ctrl+Alt+Supr. Con Supr (53h) y Ctrl y Alt pulsadas va a reiniciar en
-; caliente: antes se cierra la puerta del altavoz del PC (lo que deja SOUND
-; o BEEP sonando). Solo eso: un 8086 no tiene tarjeta de sonido y en Hispa-8086
-; cada octeto cuenta. La tecla sigue su camino.
-int15:
-        cmp ah, 0x4F
-        jne .sigue
-        cmp al, 0x53
-        jne .sigue
-        push ds
-        push ax
-        xor ax, ax
-        mov ds, ax
-        mov al, [0x417]
-        and al, 0x0C                ; Ctrl y Alt
-        cmp al, 0x0C
-        pop ax
-        pop ds
-        jne .sigue
-        push ax
-        in al, 0x61                 ; la puerta del altavoz (bits 0 y 1), cerrada
-        and al, 0xFC
-        out 0x61, al
-        pop ax
-.sigue:
-        jmp far [cs:ant15]
-
-        section .init               ; (solo al arrancar: inicio.inc)
 ; reconoce el procesador -> [cpu_tipo]. Cada prueba solo usa lo que ya se sabe
 ; que el procesador tiene
 cpu_detecta:
@@ -1573,8 +1873,6 @@ cpu_detecta:
         mov [cpu_tipo], bl
         ret
 
-        section .text
-
 %include "dispositivos.inc"
 %include "disco.inc"
 %include "archivos.inc"
@@ -1585,20 +1883,10 @@ cpu_detecta:
 ; =============================================================================
 ;  Los textos del núcleo (página 437)
 ; =============================================================================
+m_titulo    db 10, "Hispa-8086 0.15 - de la familia Hispa-DOS", 10
+            db "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.", 10, 10, 0
 m_sin_command db "Falta COMMAND.COM: no se puede seguir.", 10, 0
 m_sin_shell db "No se puede lanzar el intérprete de SHELL=: se usa COMMAND.COM.", 10, 0
-
-; el arranque llama a las rutinas de aquí con esto (inicio.inc, «K»): una
-; llamada lejana que acaba en una cercana
-lejos:
-        call [cs:lej_rut]
-        retf
-
-; aquí acaba lo que se queda en memoria; detrás, en el archivo, va el
-; arranque, que se copia a lo alto de la memoria y se olvida al acabar
-            align 16, db 0
-txt_fin:
-TXT_TAM     equ txt_fin - entrada
 
 ; =============================================================================
 ;  Las variables (no van en el archivo: el núcleo las pone a cero al arrancar)
@@ -1655,13 +1943,13 @@ cf_ficha    resw 1
 cf_tope     resw 1                  ; el segmento donde acaba el núcleo
 cf_arg      resw 1
 cf_tope2    resw 1
+cf_lon      resw 1                  ; lo que mide el controlador (DEVICE=)
 bajo_seg    resw 1                  ; donde está el puente
 p_esta      resw 2                  ; sus rutinas, para llamarlas desde arriba
 p_abre      resw 2
 p_cierra    resw 2
 p_mueve     resw 2
 ant2f       resw 2                  ; la INT 2Fh que había
-ant15       resw 2                  ; [REINICIO-SILENCIO] la INT 15h que había
 err_bios    resw 1                  ; el último error de disco de la BIOS
 ext_k       resw 1                  ; memoria extendida, en K
 x_ini       resw 1                  ; de dónde a dónde se reparte (K)
@@ -1679,6 +1967,9 @@ fecha_xt    resw 1                  ; la fecha, en las máquinas sin reloj
 dv_pet      resw 2                  ; la petición que apunta la «estrategia»
 dv_far      resw 2
 pet         resb 26                 ; la petición a un dispositivo
+pet_con     resb 26                 ; y la de la consola (con_pide)
+con_dev     resw 2                  ; el CON cargado con DEVICE= (0: ninguno)
+con_car     resb 1                  ; su octeto
 red_ent     resw 1                  ; la ficha del archivo que hace de entrada (0: el teclado)
 red_sal     resw 1                  ; (detrás de red_ent) y de salida (0: la pantalla)
 mem_seg     resw 1                  ; la primera cabecera de la memoria que se reparte
@@ -1705,6 +1996,7 @@ di_clus     resw 1                  ; dir_sig: por dónde va
 di_sec      resw 1
 di_resto    resw 1
 di_off      resw 1
+di_quedan   resw 1                  ; los grupos que puede tener aún (dir_sig)
 dh_dir      resw 1
 r_dir       resw 1                  ; ruta_resuelve: el directorio
 rn_sec      resw 1
@@ -1765,10 +2057,6 @@ unidad_def  resb 1                  ; la de trabajo
 rn_uni      resb 1
             alignb 2
 fat_lba     resw 1                  ; el sector que hay en `fat`
-lej_rut     resw 1                  ; (lejos: la rutina que se llama)
-b_gdtp      resw 1                  ; donde están B_GDT y B_BUF (en el segmento
-b_bufp      resw 1                  ; del puente): abajo, la tabla es esta
-gdt_bss     resb 48
             resb PILA_TAM
 pila_fin:
 bss_fin:
@@ -1776,8 +2064,3 @@ bss_fin:
 ; la memoria que se reparte (hasta bss_fin se pone a cero al arrancar; lo que
 ; crezca lo pone a cero config_lee)
 fichas      resb N_ARCH * H_TAM_F
-
-        section .init
-            align 16, db 0
-ini_fin:                            ; (y detrás, el gestor de memoria extendida)
-INI_TODO    equ ini_fin - i_entrada + XMS_TAM

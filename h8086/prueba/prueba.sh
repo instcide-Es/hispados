@@ -6,8 +6,12 @@
 # y se comporta, en un 486 y en un Pentium. Que no hay ni una instrucción
 # posterior al 8086 lo garantiza el ensamblador («cpu 8086» en los fuentes).
 # Necesita qemu-system-i386, socat y mtools.
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
+# (las fechas que se ponen con touch y se leen con mtools, en la misma zona
+# horaria pase lo que pase en el equipo: con la de Madrid, 09:30 salía 11:30)
+export TZ=${TZ_P:-UTC}
 T=$(mktemp -d)
 fail=0
 # MODO=alto ./prueba/prueba.sh pasa TODA la prueba con el núcleo en la memoria
@@ -15,7 +19,7 @@ fail=0
 # como un 8086 (sin A20, HMA ni memoria extendida): se hace con copias de los
 # disquetes en las que se cambia el octeto que el núcleo lleva para eso
 # detrás de la marca «HCFG:»
-IMG=build
+IMG=${IMG:-build}
 if [ -n "${MODO:-}" ]; then
   IMG=$T/img; mkdir -p $IMG
   python3 - $IMG "$MODO" build/hispa8086-*.img <<'PY'
@@ -28,8 +32,25 @@ for f in sys.argv[3:]:
     open(os.path.join(dst, os.path.basename(f)), 'wb').write(d)
 PY
 fi
-ok() { echo "  OK   $1" | tee -a $T/salida.txt; }
-ko() { echo "  FAIL $1" | tee -a $T/salida.txt; fail=1; }
+# El AUTOEXEC.BAT de los disquetes del sistema pone el teclado español
+# (TECLADO). La batería teclea con el americano: sus copias ($IMG) van sin
+# esa línea, y lo demás (los disquetes de Oficina y Juegos, PLUMA.COM...) se
+# enlaza tal cual, del $IMG que se diga o de build/. Las partes del teclado
+# español y de INSTALAR usan los de verdad: $IMG_REAL
+IMG_REAL=$T/img_real; mkdir -p $IMG_REAL $T/img0
+for f in build/* $IMG/*; do
+  b=$(basename "$f"); [ -e "$IMG/$b" ] && f="$IMG/$b"
+  ln -sfn "$(realpath "$f")" "$IMG_REAL/$b"
+  case $b in
+    hispa8086-*.img) cp "$f" $T/img0/$b
+      mtype -i "$f" ::AUTOEXEC.BAT | grep -v '^TECLADO' > $T/auto.bat
+      mcopy -o -i $T/img0/$b $T/auto.bat ::AUTOEXEC.BAT;;
+    *) ln -sfn "$(realpath "$f")" "$T/img0/$b";;
+  esac
+done
+IMG=$T/img0
+ok() { [ -n "${SIN_QEMU:-}" ] && return; echo "  OK   $1" | tee -a $T/salida.txt; }
+ko() { [ -n "${SIN_QEMU:-}" ] && return; echo "  FAIL $1" | tee -a $T/salida.txt; fail=1; }
 : > $T/salida.txt
 mon() { printf '%s\n' "$1" | socat - UNIX-CONNECT:$T/mon > /dev/null 2>&1; sleep "${2:-0.25}"; }
 tecla() { local k; for k in "$@"; do mon "sendkey $k" 0.12; done; }
@@ -44,10 +65,11 @@ teclea() {    # como escribe, pero sin el Intro del final
 }
 # la pantalla de texto (80x25, un octeto de letra y otro de color), a texto
 pantalla() {
+  rm -f $T/scr.bin
   mon "pmemsave 0xb8000 4000 \"$T/scr.bin\"" 0.4
   python3 - $T/scr.bin <<'PY' > $T/$1.txt
-import sys
-d = open(sys.argv[1], 'rb').read()
+import os, sys
+d = open(sys.argv[1], 'rb').read() if os.path.exists(sys.argv[1]) else b''
 for f in range(25):
     print(bytes(d[f * 160:(f + 1) * 160:2]).decode('cp437').rstrip())
 PY
@@ -61,7 +83,25 @@ arranca() {   # imagen del disquete, cpu y, si se quiere, imagen del disco duro
     -serial unix:$T/serie,server,nowait ${QMAS:-} \
     -boot a -no-reboot > /dev/null 2>&1 &
   QPID=$!
-  sleep 5
+  qemu_vive
+}
+# espera (hasta 20 s) a que conteste el monitor de QEMU, y luego al arranque:
+# a que salga el indicador («:\>», hasta 30 s; antes eran 5 s fijos, cortos
+# con el equipo cargado). Si el monitor no contesta, un solo FAIL y lo demás
+# de la parte (hasta el apaga) no cuenta: un QEMU que tardaba en arrancar
+# daba decenas de FAIL que parecían del sistema
+qemu_vive() {
+  local i
+  SIN_QEMU=
+  for ((i=0; i<40; i++)); do
+    printf 'info status\n' | socat - UNIX-CONNECT:$T/mon 2> /dev/null | grep -q "VM status" && {
+      sleep 3; espera _arranque ':\>' 27 && sleep 1; return 0; }
+    kill -0 $QPID 2> /dev/null || break
+    sleep 0.5
+  done
+  ko "QEMU no arranca (o su monitor no contesta): lo que queda de esta parte se salta"
+  SIN_QEMU=1
+  return 1
 }
 arranca_duro() {   # solo con el disco duro, sin disquete: imagen y cpu
   rm -f $T/mon
@@ -70,7 +110,7 @@ arranca_duro() {   # solo con el disco duro, sin disquete: imagen y cpu
     -serial unix:$T/serie,server,nowait \
     -boot c -no-reboot > /dev/null 2>&1 &
   QPID=$!
-  sleep 5
+  qemu_vive
 }
 # espera (hasta $3 segundos, 30 si no se dice) a que en la pantalla salga $2
 espera() {
@@ -78,7 +118,7 @@ espera() {
   for ((i=0; i<${3:-30}; i++)); do pantalla $1; grep -qF -- "$2" $T/$1.txt && return 0; sleep 1; done
   return 1
 }
-apaga() { mon quit 0.5; wait $QPID 2>/dev/null; }
+apaga() { mon quit 0.5; wait $QPID 2>/dev/null; SIN_QEMU=; }
 
 # ---- las partes de la prueba: cada una arranca y apaga lo suyo. Con
 # SOLO="duro medidas" ./prueba/prueba.sh se corren solo las que se digan ----
@@ -87,7 +127,7 @@ echo "== Hispa-8086: arranque y órdenes (disquete de 360 K, en un 486) =="
 cp $IMG/hispa8086-360.img $T/a.img
 arranca $T/a.img 486
 pantalla p1
-esta p1 "Hispa-8086 0.12 - de la familia Hispa-DOS" ""
+esta p1 "Hispa-8086 0.15 - de la familia Hispa-DOS" ""
 esta p1 "Copyright (C) 2026 Carlos Sanz y contribuidores" ""
 esta p1 "Procesador: 80486 o superior" ""
 esta p1 "K libres para los programas)" ""
@@ -98,10 +138,10 @@ noesta p1 "ECO OFF" "«@» delante: la línea no se enseña: "
 noesta p1 "REM El arranque" "con ECO OFF no se enseñan las órdenes del lote: "
 escribe "limpiar"; escribe "ver"
 pantalla p2
-esta p2 "Hispa-8086 versión 0.12" "VER: "
+esta p2 "Hispa-8086 versión 0.15" "VER: "
 escribe "limpiar"; escribe "dir *.sys"; escribe "dir h*.*"; escribe "dir c*.com"; escribe "dir"
 pantalla p2
-esta p2 "23 archivos, " "DIR: "
+esta p2 "25 archivos, " "DIR: "
 escribe "limpiar"; escribe "dir *.sys"; escribe "dir h*.*"; escribe "dir c*.com"
 pantalla p2
 esta p2 "NUCLEO86.SYS" "DIR: "
@@ -138,7 +178,7 @@ escribe "limpiar"; escribe "mostrar sale.txt"; escribe "pausa < leeme.txt"; escr
 escribe "eco tecleado > t.txt"; escribe "if a==a mostrar t.txt"
 pantalla pr
 esta pr "Primera linea" "«>»: lo escrito está en el archivo: "
-esta pr "Hispa-8086 versión 0.12" "«>>»: y lo añadido detrás: "
+esta pr "Hispa-8086 versión 0.15" "«>>»: y lo añadido detrás: "
 esta pr "pausa < leeme.txt" "(la orden, como se tecleó) "
 esta pr "Pulse una tecla para seguir..." "«<»: la tecla sale del archivo: "
 noesta pr "Orden desconocida" "y la orden siguiente llega entera: "
@@ -478,7 +518,7 @@ if mdir -i $T/part.img :: 2> /dev/null | grep -q "DURO"; then ok "la etiqueta (/
 # y ahora, sin disquete: tiene que arrancar solo
 arranca_duro $T/hd.img 486
 pantalla k6
-esta k6 "Hispa-8086 0.12 - de la familia Hispa-DOS" "ARRANCA DEL DISCO DURO, sin disquete: "
+esta k6 "Hispa-8086 0.15 - de la familia Hispa-DOS" "ARRANCA DEL DISCO DURO, sin disquete: "
 esta k6 'C:\>' "y se queda en C:: "
 escribe "limpiar"; escribe "dir"; escribe "hola desde el duro"; escribe "mostrar leeme.txt"
 pantalla k7
@@ -709,8 +749,20 @@ apaga
 . prueba/partes_09.sh
 . prueba/partes_10.sh
 . prueba/partes_11.sh
-. prueba/partes_12.sh
-PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes adelgaza"
+. prueba/partes_pluma.sh
+. prueba/partes_cuentas.sh
+. prueba/partes_juegos.sh
+. prueba/partes_marcianos.sh
+. prueba/partes_14.sh
+. prueba/partes_instalar.sh
+. prueba/partes_drivers.sh
+PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes"
+PARTES="$PARTES pluma pluma_grande pluma_oficina"     # (PLUMA, del disquete de Oficina)
+PARTES="$PARTES cuentas cuentas_pantalla cuentas_ordenar cuentas_grande fat_sectores"     # (CUENTAS, del disquete de Oficina)
+PARTES="$PARTES derribo marcianos"     # (los juegos, del disquete de Juegos)
+PARTES="$PARTES espanol instalar instalar2"     # (el teclado español al arrancar, INSTALAR y MENU)
+PARTES="$PARTES auditoria1 auditoria_cuentas auditoria_editar auditoria_pasar auditoria_entorno auditoria_pluma auditoria_basic auditoria_revisar auditoria_bpb auditoria_ruta auditoria_sistema auditoria_xcopiar auditoria_cuentas2 auditoria_save auditoria_bajos"     # (los arreglos de la auditoría de la 0.14)
+PARTES="$PARTES drivers drivers_ansi drivers_red drivers_raton drivers_srdisk"     # (los controladores de DOS y la red: prueba/partes_drivers.sh)
 [ -n "${MAS_SH:-}" ] && . "$MAS_SH"     # (para probar a mano: más partes, de otro archivo)
 for parte in ${SOLO:-$PARTES}; do p_$parte; done
 n_ok=$(grep -c '^  OK' $T/salida.txt); n_fail=$(grep -c '^  FAIL' $T/salida.txt)

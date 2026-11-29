@@ -358,7 +358,8 @@ tokeniza:
 .es_op:
         mov al, [cs:bx + 1]
         stosb
-        mov word [v_opnd], 0           ; (y v_ini_sent, el de detrás, a 0)
+        mov byte [v_opnd], 0
+        mov byte [v_ini_sent], 0
         cmp al, 0xEA                ; «-» entre números de línea (LIST 10-20)
         je .sig
         mov byte [v_lineas], 0
@@ -394,7 +395,9 @@ tokeniza:
         stosb
         cmp al, '"'
         jne .com1
-        call estado_1
+        mov byte [v_opnd], 1
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
         jmp .sig
 .apostrofo:
         mov ax, 0x8F3A              ; «:» REM
@@ -414,7 +417,9 @@ tokeniza:
 .interrog:
         mov al, 0x91
         stosb
-        call estado_0
+        mov byte [v_opnd], 0
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
         jmp .sig
 .dos_puntos:
         stosb
@@ -433,7 +438,8 @@ tokeniza:
 .numero:
         dec si
         call tok_numero
-        mov word [v_opnd], 1           ; (y v_ini_sent, el de detrás, a 0)
+        mov byte [v_opnd], 1
+        mov byte [v_ini_sent], 0
         jmp .sig
 .hex:                               ; &H1F, &O17 o &17 (octal)
         mov al, [si]
@@ -457,7 +463,9 @@ tokeniza:
         stosb
         call lee_base               ; AX = el valor
         stosw
-        call estado_1
+        mov byte [v_opnd], 1
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
         jmp .sig
 
         ; ---- una palabra ----
@@ -545,11 +553,13 @@ tok_numero:
         je .sim
         mov al, 0x1F
         stosb
-        jmp ac_a_mbf8              ; escribe 8 octetos en ES:DI
+        call ac_a_mbf8              ; escribe 8 octetos en ES:DI
+        ret
 .sim:
         mov al, 0x1D
         stosb
-        jmp ac_a_mbf4
+        call ac_a_mbf4
+        ret
 .ent:
         mov ax, [ac + AC_M0]
         cmp ax, 10
@@ -611,7 +621,10 @@ tok_palabra:
         stosb
         mov si, bx
         add si, 2
-        jmp estado_0
+        mov byte [v_opnd], 0
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
+        ret
 .no_fn:
         ; con el «$» o «(» de detrás
         push cx
@@ -658,7 +671,9 @@ tok_palabra:
         inc si
 .var_x:
         dec si
-        call estado_1
+        mov byte [v_opnd], 1
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
 .esp_hecha:
         ret
 
@@ -684,7 +699,9 @@ pon_codigo:
         stosb
         xchg al, ah
 .uno:
-        call estado_0
+        mov byte [v_opnd], 0
+        mov byte [v_ini_sent], 0
+        mov byte [v_lineas], 0
         test ah, ah
         jnz .func
         cmp al, 0x8F                ; REM: lo que queda, tal cual
@@ -1278,15 +1295,4 @@ parece_doble:
         ret
 .si:
         stc
-        ret
-
-; el estado del tokenizador tras una palabra: v_opnd (1 si lo último era un
-; operando), y v_ini_sent y v_lineas a 0 (van seguidos en datos.inc)
-estado_1:
-        mov word [v_opnd], 1
-        mov byte [v_lineas], 0
-        ret
-estado_0:
-        mov word [v_opnd], 0
-        mov byte [v_lineas], 0
         ret

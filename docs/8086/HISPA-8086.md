@@ -17,11 +17,99 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 ## Dónde estamos
 
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
-Versión 0.11.
+Versión 0.15.
+
+**Lo nuevo en la 0.15**, para quien lo usa: **los controladores de DOS de
+otros**, como en MS-DOS 3.3-5 (docs/DRIVERS-MICROSOFT.md, «Hito 1»). Con
+`DEVICE=` en CONFIG.SYS se cargan los `.SYS` del disquete de una tarjeta o de
+un disco (de carácter y de bloque, también los `.EXE` y los comprimidos con
+UPX); los de discos de quitar y poner saben cuándo se cambia el disco;
+INT 21h 44h (IOCTL) les pasa lo que entienden; un ANSI.SYS puede ser la
+consola; y la red va con el *packet driver* de la tarjeta (probado con el
+NE2000 de Crynwr, NANSI.SYS, SRDISK y CuteMouse de FreeDOS, que no van en
+Hispa-8086). El núcleo sigue por debajo de 16 K (16.334 octetos). La batería
+de la 0.15: 957 comprobaciones en 61 partes, todas bien (y las de v86 y de
+los controladores con el núcleo arriba, también bien).
+
+**Lo de la 0.14**, para quien lo usa:
+
+- **El teclado, en español desde el principio.** El disquete arranca ya con
+  el teclado español (la ñ, el «;», los acentos...), sin hacer nada; lo
+  instalado en el disco duro, también. Quien quiera el americano escribe
+  `TECLADO EE.UU.`.
+- **INSTALAR**: pone Hispa-8086 en el disco duro paso a paso, desde el
+  disquete del sistema. Avisa de que se borrará el disco y pide confirmarlo;
+  prepara el disco (la partición y el formato, sin reiniciar), copia las
+  órdenes y pregunta si se instalan también la **Oficina** (Pluma y Cuentas,
+  en C:\OFICINA) y los **Juegos** (Derribo y Marcianada, en C:\JUEGOS),
+  pidiendo su disquete cuando toca (vale con una sola disquetera). Si el
+  disco ya tiene C:, pregunta si se formatea o se instala encima.
+- **MENU**: una lista de las aplicaciones que hay en el disco (Editar,
+  BASIC, Pluma, Cuentas, Derribo, Marcianada y «Volver a la línea de
+  órdenes»), que se elige con las flechas o con el número. Al salir de cada
+  programa se vuelve al menú. INSTALAR pregunta si se quiere que salga al
+  arrancar.
+
+Y los arreglos de la primera auditoría (25-11-2026),
+que buscó fallos en todo Hispa-8086. Ninguno era nuevo de la 0.13; los más
+graves:
+
+- **Copiar un archivo sobre sí mismo lo destrozaba.** `COPIAR X .`,
+  `COPIAR \X X` o `XCOPIAR *.*` en su propio directorio dejaban el archivo en
+  1 K, diciendo «copiado». Ahora dicen «No se puede copiar un archivo sobre sí
+  mismo» y el archivo no se toca: el sistema ya no vacía un archivo que alguien
+  tiene abierto.
+- **Guardar con el disco lleno ya no pierde lo que había.** CUENTAS, EDITAR,
+  el SAVE de BASIC y PASAR RECIBIR escriben primero en un archivo aparte
+  (NOMBRE.$$$) y solo cuando está entero quitan el viejo, como ya hacía PLUMA.
+  Antes, con el disco lleno (o sin cable, en PASAR), el archivo de antes se
+  quedaba cortado o desaparecía.
+- **Lo que no cabe en la memoria, se dice.** EDITAR y PLUMA avisan cuando un
+  archivo no ha cabido entero, y no lo guardan encima del bueno (EDITAR no lo
+  guarda; PLUMA pide otro nombre).
+- **Cosas que colgaban el equipo**: lanzar un programa con una ruta larga
+  (`.\.\.\...\PROGRAMA` desde un directorio hondo), un DRAW de BASIC muy
+  grande (ahora da «Desbordamiento»), un disquete con las medidas mal
+  apuntadas, REVISAR con un directorio que da la vuelta, y PLUMA con poca
+  memoria (ahora dice que necesita 64 K).
+- **El disco, más protegido**: «BORRARDIR X\.» ya no suelta el sitio de X,
+  un fallo al leer la FAT ya no hace que se escriba donde no debe, los
+  números de grupo que vienen estropeados del disco no se usan, y una ruta de
+  más de 79 letras da «No existe esa ruta» en vez de cortarse y tocar otro
+  archivo.
+- **REVISAR /F** ya no recorta los archivos cruzados, corta bien las cadenas
+  que dan la vuelta y no repite el nombre FILE0000.CHK; **SISTEMA** copia el
+  sistema antes de cambiar el arranque (si no cabe, el disquete se queda como
+  estaba); **XCOPIAR /S** no se mete en su propio destino; **CUENTAS** no se
+  cuelga con archivos raros; `IF ERRORLEVEL 10` mira las dos cifras.
+- **La batería de pruebas**, más fiable en un equipo cargado y fuera del
+  servidor: espera a que QEMU conteste, va en la hora UTC y dice qué falta
+  cuando se salta algo. Cada arreglo tiene su prueba (`prueba/partes_14.sh`).
+
+El núcleo ha pasado de 15.236 a 15.472 octetos (la regla es menos de 16 K;
+el Makefile ya no hace los disquetes si se pasa).
+
+**Lo nuevo en la 0.13**:
+
+- **El disquete de Oficina**, con dos programas para trabajar: **PLUMA**,
+  un procesador de textos (cartas y documentos con negrita, subrayado y
+  cursiva, párrafos centrados o justificados, y documentos más grandes que
+  la memoria), y **CUENTAS**, una hoja de cálculo (sumas que no fallan con
+  los céntimos, fórmulas como las de hoy y como las de VisiCalc y 1-2-3, y
+  abre y guarda .CSV).
+- **El disquete de Juegos**, con dos juegos nuestros: **DERRIBO**, de pala,
+  pelota y ladrillos, y **MARCIANADA**, de marcianitos. Van igual de
+  deprisa en un PC de 1981 que en uno de hoy y se ven bien en un monitor
+  de un solo color.
+- **Un arreglo del disco**: al escribir un archivo grande, en cuanto la
+  lista de los grupos del disco (la FAT) pasaba de un sector al siguiente,
+  el sistema leía el sector que no era; la copia quedaba mal desde la
+  mitad o el archivo se cortaba. Ya no pasa, y si falla la escritura de la
+  FAT, ahora se avisa.
 
 - **Arranque, de disquete o de disco duro**: un solo sector de arranque para
   FAT12 y FAT16, disquetes y particiones, y un sector de particiones (MBR)
-  propio. El núcleo ocupa 13,4 K en el disco. En memoria, el núcleo con
+  propio. El núcleo ocupa 15,1 K en el disco. En memoria, el núcleo con
   sus variables, su pila, la tabla de archivos y la reserva de sectores son
   unos 17 K, y el intérprete de órdenes con su entorno, otros
   13 K: en una máquina de 640 K quedan 607 K para los
@@ -75,9 +163,7 @@ Versión 0.11.
   prefijo (PSP), sus parámetros y su entorno. Un programa puede lanzar otro;
   al terminar se cierran sus archivos y se suelta su memoria.
 - **El intérprete de órdenes es un programa aparte**, COMMAND.COM
-  (11 K en el disco; mientras corre un programa, solo deja en memoria unos
-  4 K: la parte transitoria, como en MS-DOS, se suelta y se vuelve a leer
-  si el programa la pisa), con las órdenes de MS-DOS 3.3 en español y con su nombre
+  (9,6 K), con las órdenes de MS-DOS 3.3 en español y con su nombre
   clásico (ver «Las órdenes»), variables de entorno, ruta de búsqueda
   (`PATH`) e indicador configurable.
 - **Archivos por lotes** (.BAT) con ECO, REM, PAUSA, %0 a %9, **SI** (IF),
@@ -88,8 +174,23 @@ Versión 0.11.
   FORMATEA, SISTEMA, PARTIR, REVISAR, ETIQUETA, ATRIBUTO, ARBOL, XCOPIAR,
   MAS, ORDENAR, TECLADO (el teclado español, residente) y PASAR (archivos
   por el puerto serie).
-- **Prueba automática** (`make -C h8086 prueba`): 470 comprobaciones en
-  QEMU, en veintiuna partes (y la batería entera se pasa también con el
+- **El disquete de Oficina** (`build/oficina8086-NNN.img`, sin sistema, en
+  las mismas cuatro medidas que el del sistema): **PLUMA**, el procesador
+  de textos (21 K): ajuste de línea, negrita, subrayado y cursiva con
+  atributos de vídeo, párrafos centrados y justificados, documentos mayores
+  que la memoria, deshacer, bloques, buscar sin tildes, la vista de la
+  página, Epson, IBM y texto con la ñ y las tildes bien, exportar a UTF-8 y
+  RTF, y las teclas de WordStar (todo en [PLUMA.md](PLUMA.md)); y
+  **CUENTAS**, la hoja de cálculo, con su ejemplo GASTOS.CSV (ver
+  «CUENTAS», más abajo, y [CUENTAS.md](CUENTAS.md)).
+- **El disquete de Juegos** (`build/juegos8086-NNN.img`, sin sistema, en las
+  mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
+  **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
+  (ver «Juegos», más abajo).
+- **Prueba automática** (`make -C h8086 prueba`): 976 comprobaciones en
+  QEMU, en cincuenta y seis partes (con las de PLUMA, CUENTAS, los juegos,
+  INSTALAR, el menú, las de la auditoría de la 0.14 y las de los
+  controladores de DOS y la red, `prueba/partes_drivers.sh`; unas hora y cuarto) (y la batería entera se pasa también con el
   núcleo en la memoria alta, `MODO=alto`, y como en un 8086, `MODO=8086`): arrancando de disquete y de disco duro, con
   discos partidos y formateados por el propio sistema, disquetes de siete
   medidas, una sola disquetera cambiando de disquete, discos estropeados a
@@ -183,12 +284,12 @@ con su disquetera y su disco duro.
   dentro de los primeros 2 gigas, y un solo disco duro.
 - De 8 a 64 archivos abiertos entre todos los programas (FILES=). Sin la
   vieja interfaz de archivos por FCB.
-- La consola de INT 21h (01h a 0Ch) y los números de archivo 0 a 2 van a la
-  BIOS directamente: un controlador que se llame CON (un ANSI.SYS) se carga
-  y se puede abrir por su nombre, pero no sustituye a la consola.
-- A un controlador de bloque no se le pregunta si han cambiado el disco
-  (órdenes 1 y 2): vale para discos fijos, como DISCORAM. Los controladores
-  tienen que ser binarios (.SYS), no .EXE. Dos unidades como mucho (D:, E:).
+- Con un ANSI.SYS cargado, la línea de órdenes se sigue editando con la
+  BIOS (lo que escriben los programas sí pasa por él). Cinco unidades de
+  controladores como mucho (D: a H:). Sin CLOCK$ (los relojes de tarjeta de
+  los XT), sin las órdenes 13 y 14 (abrir y cerrar un dispositivo), sin
+  INT 28h y sin el redirector de INT 2Fh (MSCDEX): ver
+  [DRIVERS-MICROSOFT.md](../DRIVERS-MICROSOFT.md).
 - En un PC o un XT (sin reloj) la fecha hay que darla con FECHA cada vez que
   se enciende, y no pasa sola al día siguiente a medianoche.
 - Las mayúsculas con tilde no existen en la página 437 (salvo É): TECLADO
@@ -287,13 +388,10 @@ se pone en medio.
 | 0.9 | | | unos 30 K: 17 del núcleo (con 4 sectores de reserva) y 13 del intérprete |
 | Hoy (0.10), sin 286 o con `DOS=BAJO` | | | quedan 618.768 octetos libres de 640 K (unos 35 K ocupados: núcleo con el gestor de memoria extendida, la reserva de sectores e intérprete) |
 | Hoy (0.10), `DOS=ALTO` en un 286 con más de un mega | | | quedan 638.000 octetos libres (el núcleo sube a la HMA: 19.232 octetos más que abajo) |
-| A dieta (20/11/2026, ver [ADELGAZAR-8086.md](../ADELGAZAR-8086.md)), un 8086 | | | **22,5 K**: 18.064 octetos el núcleo y 4.416 el intérprete mientras corre un programa; quedan 630.048 libres |
-| A dieta, un 286 con `DOS=ALTO` | | | **5,5 K** abajo (el puente y el intérprete); quedan 647.056 libres |
 
 Reglas: el intérprete de órdenes tiene una parte que se puede pisar y volver
-a cargar (como COMMAND.COM: hecho); los búferes de disco se piden según la
-memoria que haya; nada que no se use ocupa sitio (el arranque del núcleo se
-olvida al acabar, y el gestor de memoria extendida no se carga en un 8086).
+a cargar (como COMMAND.COM); los búferes de disco se piden según la memoria
+que haya; nada que no se use ocupa sitio.
 
 ### 6. Disquetes: el sistema base cabe en 360 K
 
@@ -392,8 +490,8 @@ Todos los sistemas Hispa comparten el mismo mecanismo:
 | 5 | Órdenes esenciales: FORMAT, SYS, FDISK, COPIAR, REVISAR, EDIT, **PASAR** (serie y paralelo) | **casi**: todas las de MS-DOS 3.3 que hacen falta, EDITAR y TECLADO; falta PASAR por el puerto paralelo (y las menores: IMPRIMIR, COMPARAR, COPIADISCO) |
 | 6 | Modo 286: HMA y memoria extendida | **hecha** (0.10): gestor XMS 2.0 dentro del núcleo, A20, `DOS=ALTO`, DISCORAM `/E`; sin UMB |
 | 7 | Hispa-BASIC | **primera entrega** (0.11): `BASIC.COM`, compatible con GW-BASIC (lee sus programas en texto y en binario) y con las órdenes también en español; ver docs/8086/BASIC.md. Faltan la 0.12 (doble precisión completa, PRINT USING, archivos, ON ERROR) y la 0.13 (pantalla y sonido) |
-| 8 | Hispa Escritorio y sus aplicaciones: Pluma, Cuentas, Fichas, Gestor | |
-| 9 | Juegos, manual, versión estable 1.0 | |
+| 8 | Hispa Escritorio y sus aplicaciones: Pluma, Cuentas, Fichas, Gestor | **oficina hecha** (0.13): PLUMA, el procesador de textos, y CUENTAS, la hoja de cálculo, en el disquete de Oficina ([PLUMA.md](PLUMA.md), [CUENTAS.md](CUENTAS.md)); faltan Fichas, Gestor y el Escritorio |
+| 9 | Juegos, manual, versión estable 1.0 | **empezada** (0.13): dos juegos, DERRIBO y MARCIANADA, en el disquete de Juegos; faltan el manual y la 1.0 |
 
 Cada etapa se cierra con sus pruebas automáticas y probada en una máquina real.
 La compatibilidad se mide como en Hispa-386: con programas de la época que
@@ -540,14 +638,27 @@ pasa a su rutina de estrategia y luego a la de interrupción
   extensión, es el dispositivo: `COPIAR carta.txt PRN`, `DIR > PRN`,
   `orden > NUL`, `COPIAR CON nota.txt`. Los números de archivo 3 y 4 son AUX
   y PRN.
-- **`DEVICE=archivo [parámetros]`** en CONFIG.SYS carga un controlador al
-  estilo de DOS: un binario con su cabecera al principio. Se carga en lo
-  alto del núcleo, se le manda la orden 0 (iniciar), que devuelve hasta
-  dónde se queda residente, y:
-  - si es **de carácter**, se enlaza detrás de NUL y se abre por su nombre;
+- **`DEVICE=archivo [parámetros]`** en CONFIG.SYS carga un controlador
+  como los de DOS (desde la rama `h8086-drivers`, como MS-DOS 3.3 y 5): un
+  binario con su cabecera al principio, o un `.EXE` (se le aplican las
+  reubicaciones). Se carga en lo alto del núcleo, se le manda la orden 0
+  (iniciar) con su línea (acabada en retorno y salto), la unidad que le
+  tocaría y hasta dónde puede llegar, y devuelve hasta dónde se queda
+  residente. Se enlaza en la cadena detrás de NUL, y:
+  - si es **de carácter**, se abre por su nombre; si dice ser la consola (un
+    ANSI.SYS, como NANSI de FreeDOS), la consola de los programas va por él;
   - si es **de bloque**, cada unidad que diga tener recibe la letra
-    siguiente (D:, E:), con las medidas (BPB) que dé; los sectores se le
-    piden de uno en uno (órdenes 4 y 8).
+    siguiente (de D: a H:), con las medidas (BPB) que dé; los sectores se le
+    piden de uno en uno (órdenes 4 y 8) y, antes, se le pregunta si han
+    cambiado el disco (orden 1) y, si es así, sus medidas nuevas (orden 2).
+  - Al controlador se le llama como lo llama DOS: ES:BX en la petición y
+    DS:SI en su cabecera (los comprimidos con UPX lo necesitan).
+- **IOCTL** (INT 21h/44h, de 00h a 0Fh) y **la lista de listas** (52h, con
+  la cadena de controladores desde NUL) como en MS-DOS 3.3; e **INT 29h**,
+  la salida rápida. Los **residentes** (31h, INT 27h) y, con ellos, los
+  **packet drivers** de red (probado con el de la NE2000 de Crynwr) y los
+  controladores de ratón (CuteMouse). Todo en
+  [DRIVERS-MICROSOFT.md](../DRIVERS-MICROSOFT.md), «Hito 1».
 - **DISCORAM.SYS** es el ejemplo, y sirve: `DEVICE=\DISCORAM.SYS 64` deja un
   disco en memoria de 64 K (de 16 a 512) en D:, con formato y vacío. Lo que
   ocupa se le quita a los programas. Con **`/E`**
@@ -555,9 +666,7 @@ pasa a su rutina de estrategia y luego a la de interrupción
   va en la extendida (hasta 4.000 K): se lo pide al gestor XMS del núcleo y
   mueve cada sector con su función de mover, y en la memoria convencional
   solo deja el controlador (unos 400 octetos). Sin memoria extendida, `/E`
-  lo dice y no se instala. Sin `/E`, el disco va justo detrás de lo
-  residente del controlador (416 octetos): lo que solo sirve para arrancar
-  se pisa. Es 1,2 K de controlador
+  lo dice y no se instala. Es 1,1 K de controlador
   (`h8086/ordenes/discoram.asm`, comentado para que sirva de modelo).
 
 ## La reserva de sectores (BUFFERS=)
@@ -771,9 +880,8 @@ total), la memoria libre para los programas que dice MEMORIA:
 
 | | octetos libres |
 |---|---|
-| núcleo abajo en un 8086 (o con `PROCESADOR=8086`: sin gestor) | 630.048 |
-| núcleo abajo en un 286 (`DOS=BAJO`: con el gestor) | 628.864 |
-| núcleo en la HMA (`DOS=ALTO`) | 647.056 (18.192 más) |
+| núcleo abajo (`DOS=BAJO`, o un 8086, o `PROCESADOR=8086`) | 618.768 |
+| núcleo en la HMA (`DOS=ALTO`) | 638.000 (19.232 más) |
 | con `FILES=20` y `BUFFERS=10`, núcleo abajo | unos 600 K |
 | un DISCORAM `/E` de 1.000 K | cuesta 400 octetos de memoria convencional; el resto sale de la extendida |
 
@@ -785,9 +893,8 @@ total), la memoria libre para los programas que dice MEMORIA:
    subir el núcleo (que necesita A20 antes de que se carguen los
    controladores). Y lo útil es que la memoria esté ahí sin saber poner
    un `DEVICE=`: en un 286 con memoria extendida el gestor está siempre;
-   `DOS=ALTO` es lo único que se pide. En un 8086 no se paga nada: el
-   gestor va aparte en el archivo (`.xms`) y solo se copia a la memoria si
-   hay un 286 con memoria extendida (ver ADELGAZAR-8086.md).
+   `DOS=ALTO` es lo único que se pide. Lo que se paga: en un 8086 esos 1,4 K
+   de código están en el núcleo sin servir para nada.
 2. **Ni una instrucción de 286.** Mover memoria por encima del mega pide
    entrar en modo protegido, y en un 286 no hay manera limpia de volver: hay
    que reiniciar el procesador por el 8042 y recogerlo, y cada BIOS lo hace
@@ -865,31 +972,65 @@ de verdad en 1Ah los pierde (los de texto y los programas, no).
 Pendiente: el puerto paralelo (más rápido, y lo tienen todas estas máquinas)
 y un XMODEM de bloques de 1 K.
 
+## CUENTAS (la hoja de cálculo, en el disquete de Oficina)
+
+```
+CUENTAS [hoja] [/G destino] [/I destino]
+```
+
+Una hoja de 256 columnas por 9.999 filas en la que solo ocupa memoria lo que
+tiene algo. Usa números exactos en coma fija de 64 bits: 0,1 + 0,2 da 0,3, y
+REDONDEAR(2,675;2) da 2,68. Admite fórmulas en español y a la manera de hoy
+(`=SUMA(A1:A10)`), y también las de VisiCalc y 1-2-3 (`+A1`,
+`@SUM(A1...A10)`). Solo recalcula lo que depende de lo cambiado, en el orden
+de las dependencias, y avisa de las referencias circulares. Tiene deshacer
+(Ctrl+Z); copiar con referencias relativas y fijas (`$A$1`); formatos de
+euros, pesetas, tanto por ciento y fecha; ordenar e imprimir. Guarda en su
+formato (.CTA), en .CSV con «;» y en .DIF, según la extensión. Con `/G` o
+`/I` convierte o imprime sin pantalla. Ocupa 16,4 K (16.790 octetos). La historia de las hojas
+de cálculo de entonces, lo que tomamos de ellas y lo que hacemos mejor están
+en [CUENTAS.md](CUENTAS.md).
+
+## Juegos (el disquete de Juegos)
+
+Los juegos van en su propio disquete (`build/juegos8086-NNN.img`, sin
+sistema, con las instrucciones para jugar en `JUEGOS.TXT`). Se arranca con
+el de Hispa-8086 y se pone en B: (con una sola disquetera, el sistema lo
+pide cuando hace falta). Los dos van a la misma velocidad en cualquier
+máquina (los lleva el reloj del equipo, el 8254, no el procesador), se
+juegan con teclado o palanca y no distinguen nada solo por el color: cada
+cosa tiene su forma.
+
+| Juego | Qué es |
+|---|---|
+| `DERRIBO.COM` | **Derribo**, un juego nuestro de pala, pelota y ladrillos, con diez muros propios. CGA de 320×200 a cuatro colores (y EGA y VGA), o texto con MDA y Hercules; monocromo con `/M` para los monitores de fósforo; ladrillos y premios que se distinguen por la forma y por una letra; también con ratón; la mejor puntuación en `DERRIBO.REC`. 6 K. Cómo se hacían estos juegos en el PC de 1981 a 1986, qué hace DERRIBO y cómo se prueba: [JUEGO-DERRIBO.md](JUEGO-DERRIBO.md) |
+| `MARCIANA.COM` | **Marcianada**, de marcianitos: la flota que baja, la churrera y las murallas. CGA (o EGA, VGA), MDA o Hercules en modo texto, monocromo con `/M`; el récord en `MARCIANA.REC`. 6,2 K. Ver [JUEGO-MARCIANADA.md](JUEGO-MARCIANADA.md) |
+
 ## Cómo se construye y se prueba
 
 ```
-make -C h8086            # los cuatro disquetes, en h8086/build/
+make -C h8086            # los disquetes (sistema, Oficina y Juegos), en h8086/build/
 make -C h8086 prueba     # los arranca en QEMU y comprueba la pantalla
 ```
 
 Hace falta NASM, mtools, QEMU y socat, como para el resto del proyecto, y
 `fsck.fat` (dosfstools) para repasar los discos desde fuera. La prueba va por
-partes (veintiuna) y tarda unos TIEMPO minutos;
+partes (treinta y tres, con las de PLUMA, CUENTAS y los juegos) y tarda
+unos 55 minutos;
 `SOLO="formatea partir" ./prueba/prueba.sh` corre solo las que se digan.
 
 | Archivo | Qué es |
 |---|---|
 | `h8086/arranque.asm` | el sector de arranque (FAT12 y FAT16, disquete y disco duro) |
 | `h8086/mbr.asm` | el sector de particiones del disco duro |
-| `h8086/nucleo.asm` | el núcleo: el puente, INT 21h, consola, el equipo |
-| `h8086/inicio.inc` | el arranque del núcleo: se copia a lo alto de la memoria y se olvida al acabar |
+| `h8086/nucleo.asm` | el núcleo: arranque, el puente, INT 21h, consola, el equipo |
 | `h8086/alta.inc` | en un 286: el gestor de memoria extendida (XMS 2.0) y la subida a la HMA |
 | `h8086/config.inc` | CONFIG.SYS, y cargar los controladores (DEVICE=) |
 | `h8086/dispositivos.inc` | la cadena de dispositivos: NUL, CON, AUX, PRN; las peticiones |
 | `h8086/disco.inc` | sectores (también INT 25h y 26h), FAT, unidades, directorios, rutas y archivos abiertos |
 | `h8086/archivos.inc` | las funciones de archivos y directorios de INT 21h |
 | `h8086/proceso.inc` | la memoria por bloques y los programas (.COM, .EXE, lanzar, terminar) |
-| `h8086/command.asm` | el intérprete de órdenes: COMMAND.COM (la parte residente y la transitoria) |
+| `h8086/command.asm` | el intérprete de órdenes: COMMAND.COM |
 | `h8086/ordenes/pasar.asm` | PASAR: archivos por el puerto serie (XMODEM) |
 | `h8086/ordenes/formatea.asm` | FORMATEA: dar formato a disquetes y al disco duro |
 | `h8086/ordenes/sistema.asm` | SISTEMA: dejar un disco de arranque |
@@ -904,17 +1045,24 @@ partes (veintiuna) y tarda unos TIEMPO minutos;
 | `h8086/prueba/arch.asm` | la prueba de la interfaz de archivos, en doce pasos |
 | `h8086/prueba/exe.asm` | un .EXE hecho a mano: reubicación, memoria y lanzar otro programa |
 | `h8086/prueba/n8.asm` | prueba de INT 25h/26h y de FILES= |
-| `h8086/prueba/mide.asm`, `pisa.asm` | lo que ocupan el núcleo y el intérprete, y un programa que pisa la parte transitoria |
 | `h8086/prueba/BUCLE.BAT`, `SUB.BAT`, `SUB2.BAT` | los lotes de la prueba de FOR, LLAMAR y DESPLAZAR |
 | `h8086/prueba/cuenta.asm`, `saludo.asm` | la cuenta de sectores leídos y un controlador de carácter, para la prueba |
 | `h8086/prueba/partes_09.sh`, `partes_10.sh` | las partes de la prueba que llegaron con la 0.9 y con la 0.10 |
 | `h8086/prueba/partes_11.sh`, `v86_flechas.js` | las teclas de cursor: en la línea de órdenes, BASIC, INKEY$ y EDITAR, con las teclas grises y las del teclado numérico, sin TECLADO y con él; y lo mismo en el emulador v86 |
 | `h8086/prueba/xms.asm` | XMS.COM: prueba del gestor de memoria extendida, de A20 y de la HMA |
 | `h8086/prueba/v86_teclado.js`, `v86_discos.js` | TECLADO y dos disqueteras en el emulador v86 de la web (opcional) |
+| `h8086/programas/cuentas.asm`, `programas/cuentas/*.inc` | CUENTAS, la hoja de cálculo (ver [CUENTAS.md](CUENTAS.md)) |
+| `h8086/prueba/partes_cuentas.sh` | las partes de la prueba de CUENTAS |
 | `h8086/prueba/prueba.sh` | la prueba automática, por partes: `SOLO="partir sistema" ./prueba/prueba.sh` corre solo esas |
 | `h8086/pon_arranque.py` | pone el sector de arranque conservando la BPB del disquete |
 | `h8086/prueba/haz_duro.py` | hace el disco duro de prueba (una partición FAT16) |
 | `h8086/prueba/xmodem.py` | «el otro ordenador» de la prueba de PASAR |
+| `h8086/pluma/` | PLUMA, el procesador de textos (ver [PLUMA.md](PLUMA.md)), y su manual PLUMA.TXT |
+| `h8086/prueba/partes_pluma.sh` | las partes de la prueba de PLUMA |
+| `h8086/juegos/derribo.asm` | DERRIBO, el juego de pala y ladrillos (`DERRIBO /P`: la prueba del motor) |
+| `h8086/juegos/marciana.asm` | MARCIANADA (con `-DPRUEBA`, `MARPRUEB.COM`: la prueba del motor) |
+| `h8086/juegos/JUEGOS.TXT` | las instrucciones de los juegos, que van en el disquete de Juegos |
+| `h8086/prueba/partes_juegos.sh`, `partes_marcianos.sh` | las partes de la prueba de DERRIBO y de MARCIANADA |
 
 ### Cómo reconoce el procesador
 

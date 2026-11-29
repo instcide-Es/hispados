@@ -37,8 +37,22 @@ PSP_ENT     equ 0x2C                ; dw: su entorno
 PSP_PILA    equ 0x2E                ; dd: la pila de él mientras espera a un hijo
 PSP_DTA     equ 0x38                ; dd: la zona de búsquedas de quien lo lanzó
 
-; ---- la memoria ---- (al arrancar, todo lo que hay detrás del núcleo es un
-; solo bloque libre: lo pone inicio.inc)
+; ---- la memoria ----
+; todo lo que hay detrás del núcleo, un solo bloque libre
+mem_ini:
+        push es
+        mov ax, [mem_seg]
+        mov es, ax
+        mov byte [es:MCB_TIPO], 'Z'
+        mov word [es:MCB_DUENO], 0
+        mov bx, [mem_kb]
+        mov cl, 6
+        shl bx, cl
+        sub bx, ax
+        dec bx
+        mov [es:MCB_TAM], bx
+        pop es
+        ret
 ; (interna) al bloque de la cabecera ES se le juntan los libres que le siguen
 mem_junta:
         push ax
@@ -338,7 +352,9 @@ lanza:
         push cs
         pop es
         mov bx, cx
-        add bx, 2 + 2 + RUTA_MAX + 8 + 15
+        add bx, 1 + 2 + 3 + DIR_MAX + 1 + RUTA_MAX + 15  ; 0, el 1, «X:\»,
+        ; el directorio, «\», la ruta con su 0 (y el redondeo): eran 107, y
+        ; con una ruta relativa larga se escribían hasta 150 (se pisaba el MCB)
         mov cl, 4
         shr bx, cl
         mov dx, 0xFFFF              ; (el dueño se pone luego)

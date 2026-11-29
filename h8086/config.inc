@@ -7,7 +7,7 @@
 ;
 ;       FILES=n         cuántos archivos pueden estar abiertos a la vez (de 8,
 ;                       que es lo que hay sin decir nada, a 64). Cada uno son
-;                       24 octetos de memoria.
+;                       28 octetos de memoria.
 ;       BUFFERS=n       cuántos sectores guarda la reserva de sectores de
 ;                       disco.inc (de 0, sin reserva, a 30; sin decir nada,
 ;                       4). Cada uno son 516 octetos de memoria.
@@ -19,22 +19,23 @@
 ;  Lo que no se entiende se dice y se sigue con la línea siguiente.
 ;
 ;  DEVICE=. El archivo (un binario con su cabecera de dispositivo al
-;  principio, como los .SYS de DOS; no valen los que son .EXE) se carga en lo
-;  alto del núcleo, detrás de la tabla de archivos y de la reserva; se llama
-;  a su rutina de inicio (orden 0), que devuelve hasta dónde se queda, y:
-;    - si es de carácter, se enlaza detrás de NUL: se abre por su nombre;
+;  principio, como los .SYS de DOS, o un .EXE, al que se le quita la cabecera
+;  y se le aplican las reubicaciones) se carga en lo alto del núcleo, detrás
+;  de la tabla de archivos y de la reserva; se llama a su rutina de inicio
+;  (orden 0) con la línea (acabada en retorno y salto, como en MS-DOS), la
+;  unidad que le tocaría y hasta dónde puede llegar; devuelve hasta dónde se
+;  queda, y:
+;    - se enlaza detrás de NUL (la cadena de INT 21h/52h);
+;    - si es de carácter, se abre por su nombre; si
+;      dice ser la consola (bits 0 y 1, un ANSI.SYS), la consola va por él;
 ;    - si es de bloque, cada unidad que diga tener recibe la letra siguiente
-;      (D:, E:) con las medidas (BPB) que dé. Se le piden los sectores de uno
-;      en uno (órdenes 4 y 8). No se le pregunta si han cambiado el disco
-;      (órdenes 1 y 2): vale para discos fijos, como uno en memoria.
+;      (de D: a H:) con las medidas (BPB) que dé. Se le piden los sectores de
+;      uno en uno (órdenes 4 y 8), y antes se le pregunta si han cambiado el
+;      disco (orden 1) y, si lo han cambiado, sus medidas nuevas (orden 2)
+;      (dispositivos.inc, dev_medio).
 ;  Por eso CONFIG.SYS se lee dos veces: primero todo lo demás, que decide lo
 ;  que miden la tabla y la reserva, y luego los DEVICE=, que van detrás.
-;
-;  Todo esto solo se usa al arrancar: va en la sección del arranque (ver
-;  inicio.inc), con CS distinto del núcleo: las rutinas del núcleo se llaman
-;  con k_, y los textos de aquí se leen con CS:.
 ; =============================================================================
-        section .init
 config_lee:
         mov byte [cf_files], N_ARCH
         mov byte [cf_bufs], BUF_DEF
@@ -43,11 +44,11 @@ config_lee:
         mov si, t_config
         mov di, ruta
 .c:
-        cs lodsb
+        lodsb
         stosb
         test al, al
         jnz .c
-        call k_abre_ruta
+        call abre_ruta
         mov word [cf_ficha], 0
         jc .medidas                 ; no hay CONFIG.SYS: lo de siempre
         mov [cf_ficha], bx
@@ -86,25 +87,10 @@ config_lee:
 .sin:
         mov al, [cf_bufs]
         mov [n_cache], al
-        ; y el gestor de memoria extendida, si hay para qué (ver alta.inc): en
-        ; esta copia del arranque va justo detrás de él
-        cmp byte [xms_hay], 0
-        je .sin_xms
-        lea ax, [di+int2f]          ; (el puente salta a donde quede)
-        mov [b_punteros+20], ax
-        lea ax, [di+xms_entra]
-        mov [b_punteros+24], ax
-        mov si, ini_fin
-        mov cx, XMS_TAM
-.xms:
-        cs lodsb
-        stosb
-        loop .xms
-.sin_xms:
         call alto_sube              ; (con DOS=ALTO, a la memoria alta)
         cmp byte [alto], 0
         je .abajo
-        mov di, BAJO_TOPE           ; arriba: abajo solo queda el puente
+        mov di, bajo_fin            ; arriba: abajo solo queda el puente
 .abajo:
         add di, 15                  ; y detrás, los controladores
         mov cl, 4
@@ -122,7 +108,7 @@ config_lee:
         mov word [bx+H_CCLU], 0
         call config_pasada
         mov bx, [cf_ficha]
-        call k_h_cierra
+        call h_cierra
 .x:
         ret
 
@@ -135,12 +121,12 @@ config_pasada:
 .car:
         push cx                     ; un octeto del archivo
         push di
-        mov [es_seg], ds
+        mov [es_seg], cs
         mov word [es_off], red_car
         mov byte [es_op], 0
         mov bx, [cf_ficha]
         mov cx, 1
-        call k_h_es
+        call h_es
         pop di
         pop cx
         jc .eof
@@ -237,7 +223,7 @@ config_linea:
         call cf_igual
         jne .mal
         mov al, [si]
-        call k_mayus
+        call mayus
         mov ah, 1
         cmp al, 'A'
         je .d1
@@ -299,10 +285,10 @@ config_linea:
         ret
 .mal:
         mov si, m_cf_no
-        call ipon_cad
+        call pon_cad
         mov si, linea
-        call k_pon_cad
-        jmp k_pon_nl
+        call pon_cad
+        jmp pon_nl
 
 ; el número de SI -> AX (hasta 999); SI queda detrás
 cf_numero:
@@ -338,15 +324,15 @@ config_device:
         loop .r
 .rf:
         mov byte [di], 0
-        call k_abre_ruta
+        call abre_ruta
         jnc .abierto
 .no_carga:
         mov si, m_cf_dev
 .dice:
-        call ipon_cad
+        call pon_cad
         mov si, linea
-        call k_pon_cad
-        jmp k_pon_nl
+        call pon_cad
+        jmp pon_nl
 .abierto:
         ; tiene que caber: menos de 64 K y dejando sitio a los programas
         cmp word [bx+H_TAM+2], 0
@@ -363,7 +349,7 @@ config_device:
         cmp ax, dx
         jb .cabe
 .grande:
-        call k_h_cierra
+        call h_cierra
         jmp .no_carga
 .cabe:
         mov ax, [cf_tope]
@@ -371,18 +357,60 @@ config_device:
         mov word [es_off], 0
         mov byte [es_op], 0
         mov cx, [bx+H_TAM]
+        mov [cf_lon], cx
         push bx
-        call k_h_es
+        call h_es
         pop bx
         pushf
-        call k_h_cierra
+        call h_cierra
         popf
         jc .no_carga
+        ; un controlador en formato .EXE (como los de MS-DOS 5 en adelante):
+        ; se le aplican las reubicaciones y se le quita la cabecera, y queda
+        ; como uno binario, con su primera cabecera de dispositivo al principio
+        push ds
+        mov bp, [cf_tope]
+        mov ds, bp
+        mov es, bp
+        cmp word [0], 0x5A4D        ; «MZ»
+        jne .bin
+        mov dx, [8]                 ; los párrafos de la cabecera
+        mov cx, [6]                 ; cuántas reubicaciones
+        mov si, [0x18]              ; y dónde están
+        jcxz .mueve
+.reub:
+        lodsw                       ; cada una: desplazamiento y segmento,
+        xchg ax, bx                 ; contados desde detrás de la cabecera
+        lodsw
+        add ax, dx
+        add ax, bp
+        mov es, ax
+        add [es:bx], bp
+        loop .reub
+.mueve:
+        mov cl, 4
+        shl dx, cl
+        mov si, dx
+        xor di, di
+        mov es, bp
+        mov cx, [cs:cf_lon]
+        sub cx, si
+        jb .bin
+        rep movsb
+.bin:
+        pop ds
+        mov si, [cf_arg]
+.fl:
+        lodsb                       ; la línea acaba en retorno y salto, como
+        test al, al                 ; en MS-DOS (hay controladores que leen
+        jnz .fl                     ; sus parámetros hasta ahí)
+        mov word [si-1], 0x0A0D
+        mov [si+1], al
         xor si, si                  ; SI = la cabecera (puede haber varias)
 .cab:
         mov es, [cf_tope]
         push word [es:si+D_SIG]     ; (la siguiente del archivo, antes de
-        push ds                     ; enlazar esta)
+        push cs                     ; enlazar esta)
         pop es
         ; la orden 0, iniciar: le decimos dónde está su línea y qué unidad
         ; le tocaría; nos dice hasta dónde se queda y, si es de bloque,
@@ -390,17 +418,20 @@ config_device:
         mov byte [pet+P_ORDEN], 0
         mov byte [pet+1], 0
         mov byte [pet+P_MEDIO], 0
-        mov word [pet+P_DONDE], 0
-        mov ax, [cf_tope]
+        mov word [pet+P_DONDE], 0   ; (y hasta dónde puede llegar, como en
+        mov ax, [mem_kb]            ; MS-DOS 5: dejando 64 K a lo demás)
+        mov cl, 6
+        shl ax, cl
+        sub ax, 0x1000
         mov [pet+P_DONDE+2], ax
         mov ax, [cf_arg]
         mov [pet+18], ax
-        mov [pet+20], ds
+        mov [pet+20], cs
         mov al, [cf_uni]
         mov [pet+22], al
         mov ax, si
         mov dx, [cf_tope]
-        call k_dev_llama
+        call dev_llama
         mov ax, [pet+P_DONDE]       ; hasta dónde se queda: si no pasa de
         add ax, 15                  ; donde empieza, es que no se instala
         mov cl, 4
@@ -416,19 +447,25 @@ config_device:
         cmp ax, [cf_tope]
         ja .instala
 .no_inst:
-        add sp, 2
+        pop si                      ; (lo de la pila, fuera: SI se pisa ahora)
         mov si, m_cf_dev2
         jmp .dice
 .instala:
         mov es, [cf_tope]
-        test byte [es:si+D_ATR+1], 0x80
-        jz .bloque
-        mov ax, [dev_nul+D_SIG]     ; de carácter: detrás de NUL
-        mov [es:si+D_SIG], ax
+        mov ax, [dev_nul+D_SIG]     ; a la cadena, detrás de NUL (como en
+        mov [es:si+D_SIG], ax       ; MS-DOS, también los de bloque)
         mov ax, [dev_nul+D_SIG+2]
         mov [es:si+D_SIG+2], ax
         mov [dev_nul+D_SIG], si
         mov [dev_nul+D_SIG+2], es
+        test byte [es:si+D_ATR+1], 0x80
+        jz .bloque
+        test byte [es:si+D_ATR], 3  ; ¿es la consola (un ANSI.SYS)? Desde
+        jz .sig                     ; ahora, la consola va por él
+        mov [con_dev], si
+        mov [con_dev+2], es
+        mov [sv_con], si
+        mov [sv_con+2], es
         jmp short .sig
 .bloque:
         ; de bloque: a cada unidad suya, una letra (mientras queden)
@@ -442,7 +479,7 @@ config_device:
         jae .sig
         push cx
         push es
-        push ds
+        push cs
         pop es
         mov ah, U_TAM
         mul ah
@@ -475,7 +512,7 @@ config_device:
         inc dx
         loop .u
 .sig:
-        push ds
+        push cs
         pop es
         pop si                      ; ¿hay otra cabecera en el archivo?
         cmp si, 0xFFFF
@@ -484,6 +521,8 @@ config_device:
 .fin:
         mov ax, [cf_tope2]
         mov [cf_tope], ax
+        mov al, [cf_uni]            ; (para la lista de INT 21h/52h)
+        mov [sv_nbloq], al
         ret
 
 ; SI salta los espacios
@@ -501,11 +540,11 @@ cf_clave:
         push bx
         mov bx, si
 .c:
-        mov ah, [cs:di]
+        mov ah, [di]
         test ah, ah
         jz .x                       ; (ZF=1)
         mov al, [si]
-        call k_mayus
+        call mayus
         inc si
         inc di
         cmp al, ah
@@ -538,4 +577,3 @@ t_procesador db "PROCESADOR", 0
 m_cf_dev    db "CONFIG.SYS: no se puede cargar el controlador: ", 0
 m_cf_dev2   db "CONFIG.SYS: el controlador no se ha instalado: ", 0
 m_cf_no     db "CONFIG.SYS: no se entiende esta línea: ", 0
-        section .text

@@ -353,13 +353,10 @@ duro_codigo:
         test al, al
         jnz .x                      ; ya tiene uno: se deja
         loop .c
-        mov si, mbr_codigo          ; (el programa solo lleva lo que no es cero)
+        mov si, mbr_codigo
         mov di, mbr
-        mov cx, MBR_COD
+        mov cx, 446
         rep movsb
-        mov cx, 446 - MBR_COD
-        xor al, al
-        rep stosb
 .x:
         pop di
         pop si
