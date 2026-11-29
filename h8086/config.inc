@@ -149,11 +149,30 @@ cfg86_carga:
         push bx
         call h_es
         pop bx
+        pushf
+        push ax
         call h_cierra
+        pop ax
+        popf
+        ; (que sea de este núcleo: si no, sus llamadas irían a otro sitio y no
+        ; se arrancaría) leída entera, con su cabecera «C86» y el sello
+        jc .malo
+        cmp ax, 8
+        jb .malo
+        cmp word [CFG_ORG+3], 'C8'
+        jne .malo
+        cmp byte [CFG_ORG+5], '6'
+        jne .malo
+        cmp word [CFG_ORG+6], CFG_SELLO
+        jne .malo
         clc
         ret
+.malo:
+        mov si, m_mal_cfg86
+        jmp short .di
 .no:
         mov si, m_sin_cfg86
+.di:
         call pon_cad
         stc
         ret
@@ -401,3 +420,4 @@ m_cf_dev    db "no se puede cargar el controlador: ", 0
 m_cf_dev2   db "el controlador no se ha instalado: ", 0
 t_cfg86     db "\CONFIG86.BIN", 0
 m_sin_cfg86 db "Sin CONFIG86.BIN: no se lee CONFIG.SYS.", 10, 0
+m_mal_cfg86 db "CONFIG86.BIN no es de este núcleo: no se lee CONFIG.SYS.", 10, 0

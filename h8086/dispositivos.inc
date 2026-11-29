@@ -252,16 +252,16 @@ dev_llama:
 dev_pide:
         cmp byte [dv_dentro], 0
         jne dev_pide_n
-        mov [dv_ss], ss
+        inc byte [dv_dentro]        ; (antes de cambiar: una interrupción en
+        mov [dv_ss], ss             ; medio que llegue aquí ya no la pisa)
         mov [dv_sp], sp
         push cs
         pop ss                      ; (pop ss: la instrucción siguiente, sin
         mov sp, dv_pila_fin         ; interrupciones en medio)
-        inc byte [dv_dentro]
         call dev_pide_n
-        dec byte [dv_dentro]
         mov ss, [dv_ss]
         mov sp, [dv_sp]
+        dec byte [dv_dentro]        ; (y después de volver: dec no toca CF)
         ret
 dev_pide_n:
         push ax
