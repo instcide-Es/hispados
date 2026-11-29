@@ -28,8 +28,9 @@ RAIZ=${RAIZ:-/mnt/castelpc}
 $SSH "sudo mkdir -p $RAIZ && { mountpoint -q $RAIZ || sudo mount -t tmpfs -o size=60% tmpfs $RAIZ; } && sudo chmod 1777 $RAIZ" \
   || { echo "No se ha podido preparar $RAIZ en el PC"; exit 3; }
 # 1) herramientas (la primera vez)
-$SSH 'command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null && command -v parted >/dev/null && command -v qemu-system-i386 >/dev/null' \
-  || $SSH 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq grub-pc-bin grub-common xorriso parted dosfstools mtools curl zip unzip xxd gcc-multilib qemu-system-x86 qemu-utils socat nasm python3 >/dev/null' \
+# (mkntfs y ntfs-3g: la parte ntfsexfat; sin ellos no prueba NTFS)
+$SSH 'export PATH=$PATH:/usr/sbin:/sbin; command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null && command -v parted >/dev/null && command -v qemu-system-i386 >/dev/null && command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null && command -v fusermount >/dev/null' \
+  || $SSH 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq grub-pc-bin grub-common xorriso parted dosfstools mtools curl zip unzip xxd gcc-multilib qemu-system-x86 qemu-utils socat nasm python3 ntfs-3g fuse3 >/dev/null' \
   || { echo "No se han podido instalar las herramientas en el PC"; exit 3; }
 # 2) una copia del proyecto por parte, en la RAM del PC
 echo "copiando el proyecto al PC..."

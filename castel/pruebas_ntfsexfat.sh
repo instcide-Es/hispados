@@ -29,7 +29,8 @@ echo "== Hispa-Pentium: NTFS (de solo lectura) y exFAT (leer y escribir) (NTFS-E
 local X=$P/ntfsexfat F=$AQUI/nucleo32/fsprueba S C hay_ntfs=1 i c fuera r
 rm -rf $X; mkdir -p $X/fs
 command -v mkntfs > /dev/null && command -v ntfs-3g > /dev/null && command -v fusermount > /dev/null || hay_ntfs=0
-[ $hay_ntfs = 1 ] || echo "  (sin mkntfs o ntfs-3g: lo de NTFS no se prueba)"
+[ "${SIN_NTFS:-}" = 1 ] && hay_ntfs=0     # (para probar aquí el camino de la máquina sin mkntfs)
+[ $hay_ntfs = 1 ] || echo "  (sin mkntfs o ntfs-3g: lo de NTFS no se prueba; instale ntfs-3g y fuse3)"
 # ---- 1. en Linux, con corre32 ----
 cp $F/*.cas $AQUI/nucleo32/exfat.cas $AQUI/nucleo32/ntfs.cas $AQUI/nucleo32/nombres.cas $X/fs/
 if ! (cd $X/fs && python3 -I $AQUI/ccastel.py fsprueba.cas -I $AQUI/nucleo32 -o fs.asm > c.txt 2>&1 && nasm -f bin fs.asm -o FSPRUEBA.BIN); then
@@ -121,7 +122,7 @@ for u in uordenes:ORDENES ufsmira:FSMIRA; do
 done
 local Q=$X/q
 mkdir -p $Q/Grande $Q/Fotos "$Q/Documentos/Cartas" $Q/muchos
-cp $T/muchos/* $Q/muchos/; cp "$T/Año nuevo.txt" "$Q/"; cp "$T/Fotos del verano/playa ñandú 2026.jpg" $Q/Fotos/; echo "para borrar" > $Q/Fotos/borrar.txt
+cp $T/muchos/* $Q/muchos/; cp "$T/Año nuevo.txt" "$Q/"; cp "$T/Fotos del verano/playa ñandú 2026.jpg" $Q/Fotos/; echo "para borrar" > $Q/Fotos/borrar.txt; cp $X/nuevo.bin $Q/Fotos/copia.bin
 cp "$T/Documentos/Cartas/"* "$Q/Documentos/Cartas/"
 python3 -I -c "
 f = open('$Q/Grande/grande.bin', 'wb'); f.write(b'INICIO DEL ARCHIVO GRANDE\r\n'); f.seek(0xFFFFFFE0); f.write(b'CERCA DE 4 GB!!!MAS ALLA DE 4 GB'); f.seek(4800 * 1024 * 1024 - 4); f.write(b'FIN.')"
@@ -134,53 +135,75 @@ else
 fi
 python3 -I $F/hazdisco.py $X/q.img $X/qn.vol $X/qx.vol > $X/partes.txt
 local EX=$(sed -n 2p $X/partes.txt)
+# Sin mkntfs la primera partición va vacía: no se monta, exFAT es C: y lo que
+# con NTFS se copia de C: sale del propio exFAT (lo de exFAT se prueba igual).
+local LX=d o_mezcla o_disp o_peq
+if [ $hay_ntfs = 1 ]; then o_mezcla='c:\comprimidos\mezcla.txt'; o_disp='c:\disperso.bin'; o_peq='c:\pequeño.txt'
+else LX=c; o_mezcla='c:\Fotos\copia.bin'; o_disp='c:\Fotos\copia.bin'; o_peq='c:\muchos\arch7.txt'; fi
 # las órdenes, de una en una: cada una espera a la anterior (al «M:\>» siguiente)
 local ORD=() k=1
 ord_ne() { ORD+=("$1" ":hasta ${2:-120} $((k + 1)) M:\\\\>"); k=$((k + 1)); }
 ORD=(":hasta 60 1 M:\\\\>")
-ord_ne "fsmira arbol c:\\"; ord_ne "fsmira arbol d:\\" 300; ord_ne "fsmira lee d:\\grande\\grande.bin 4294967264 15"; ord_ne "fsmira lee d:\\grande\\grande.bin 0 25"
-ord_ne "fsmira escribe c:\\pequeño.txt"; ord_ne "type c:\\secret~1.txt"; ord_ne "fsmira escribe d:\\grande\\grande.bin"
-ord_ne "copy c:\\comprimidos\\mezcla.txt d:\\mezcla.txt"; ord_ne "copy c:\\disperso.bin d:\\Disperso-copiado.bin"; ord_ne "md d:\\Carpeta-ñandú"
-ord_ne "copy c:\\pequeño.txt d:\\Carpeta-ñandú\\Pequeño-con-acento.txt"; ord_ne "echo Querida señora: ¿qué tal está? > d:\\María.txt"
-ord_ne "ren d:\\mezcla.txt Mezcla-renombrada.txt"; ord_ne "del d:\\Fotos\\borrar.txt"; ord_ne "copy d:\\María.txt c:\\x.txt"; ord_ne "md d:\\muchos2"
-ord_ne "copy d:\\muchos\\*.txt d:\\muchos2" 600; ord_ne "dir d:\\"
+[ $hay_ntfs = 1 ] && ord_ne "fsmira arbol c:\\"
+ord_ne "fsmira arbol $LX:\\" 300; ord_ne "fsmira lee $LX:\\grande\\grande.bin 4294967264 15"; ord_ne "fsmira lee $LX:\\grande\\grande.bin 0 25"
+[ $hay_ntfs = 1 ] && { ord_ne "fsmira escribe c:\\pequeño.txt"; ord_ne "type c:\\secret~1.txt"; }
+ord_ne "fsmira escribe $LX:\\grande\\grande.bin"
+ord_ne "copy $o_mezcla $LX:\\mezcla.txt"; ord_ne "copy $o_disp $LX:\\Disperso-copiado.bin"; ord_ne "md $LX:\\Carpeta-ñandú"
+ord_ne "copy $o_peq $LX:\\Carpeta-ñandú\\Pequeño-con-acento.txt"; ord_ne "echo Querida señora: ¿qué tal está? > $LX:\\María.txt"
+ord_ne "ren $LX:\\mezcla.txt Mezcla-renombrada.txt"; ord_ne "del $LX:\\Fotos\\borrar.txt"
+[ $hay_ntfs = 1 ] && ord_ne "copy d:\\María.txt c:\\x.txt"
+ord_ne "md $LX:\\muchos2"
+ord_ne "copy $LX:\\muchos\\*.txt $LX:\\muchos2" 600; ord_ne "dir $LX:\\"
 ESCRIBE=1 SATA=$X/q.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${ORD[@]}" salir disco apagar > $X/q.sal 2>&1
 S=$X/q.sal                      # (probar.sh ya lo da en UTF-8)
-mira "QEMU, un disco SATA con una partición NTFS y otra exFAT de 6 GB: las dos se montan solas, con su letra (C: y D:), y se dice lo que son" \
-  "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS (de solo lectura), exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT) M: (en memoria)"
+if [ $hay_ntfs = 1 ]; then
+  mira "QEMU, un disco SATA con una partición NTFS y otra exFAT de 6 GB: las dos se montan solas, con su letra (C: y D:), y se dice lo que son" \
+    "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS (de solo lectura), exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT) M: (en memoria)"
+else
+  mira "QEMU, un disco SATA con una partición vacía (sin mkntfs) y otra exFAT de 6 GB: la exFAT se monta sola, con su letra (C:), y se dice lo que es" \
+    "^disco 0: QEMU HARDDISK, [0-9]* MB, .*exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, exFAT) M: (en memoria)"
+fi
 if [ $hay_ntfs = 1 ]; then
   sed -n '/fsmira arbol c:/,/fsmira arbol d:/p' $X/q.sal | tr -d '\r' > $X/qn.sal
   if python3 -I $F/compara.py $X/espqn.txt $X/qn.sal > $X/cmpqn.txt; then ok "QEMU, NTFS: FSMIRA lo lee todo por las llamadas de siempre y cuadra ($(tail -1 $X/cmpqn.txt))"
   else ko "QEMU, NTFS: no cuadra:"; head -5 $X/cmpqn.txt | sed 's/^/        /'; fi
 fi
-sed -n '/fsmira arbol d:/,/fsmira lee/p' $X/q.sal | tr -d '\r' > $X/qx.sal
+sed -n "/fsmira arbol $LX:/,/fsmira lee/p" $X/q.sal | tr -d '\r' > $X/qx.sal
 if python3 -I $F/compara.py $X/espqx.txt $X/qx.sal > $X/cmpqx.txt; then ok "QEMU, exFAT: FSMIRA lo lee todo y cuadra ($(tail -1 $X/cmpqx.txt))"
 else ko "QEMU, exFAT: no cuadra:"; head -5 $X/cmpqx.txt | sed 's/^/        /'; fi
 mira "QEMU, exFAT: un archivo de 4,7 GB (el tamaño de 64 bits): se ve, se lee hasta los 4 GB (lo de al lado de los 4 GB, bien) y no se deja abrir para escribir, con su motivo" \
-  "^G .Grande.grande.bin|4294967295" "^fsmira: leídos 15 desde 4294967264: 7940588C" "^fsmira: leídos 25 desde 0: " "^fsmira: d:.grande.grande.bin: mide más de 4 GB: se puede leer (lo primero), pero no cambiar$"
+  "^G .Grande.grande.bin|4294967295" "^fsmira: leídos 15 desde 4294967264: 7940588C" "^fsmira: leídos 25 desde 0: " "^fsmira: $LX:.grande.grande.bin: mide más de 4 GB: se puede leer (lo primero), pero no cambiar$"
 if [ $hay_ntfs = 1 ]; then
   mira "QEMU, NTFS: escribir da «NTFS: solo lectura en esta versión» (abrir para escribir, COPY a C:); el cifrado (EFS), «está cifrado»" \
     "^fsmira: c:.pequeño.txt: NTFS: solo lectura en esta versión$" "^No puedo crear c:.x.txt: NTFS: solo lectura en esta versión\.$" "está cifrado (EFS, de Windows): no se puede abrir"
 fi
 dd if=$X/q.img of=$X/qx2.vol bs=512 skip=$EX count=$((6144 * 2048)) conv=sparse status=none
 python3 -I $F/exfat.py mira $X/qx2.vol --arbol > $X/qx2.mira; r=$?
-python3 -I - "$X" > $X/qx2.esp <<'EOF'
+python3 -I - "$X" $hay_ntfs > $X/qx2.esp <<'EOF'
 import sys, zlib
 x = sys.argv[1]
 crc = {}
-for l in open(x + '/espqn.txt', encoding='utf-8'):
+# de dónde salió lo copiado: de NTFS (espqn.txt) o, sin mkntfs, del propio exFAT
+if sys.argv[2] == '1':
+    de, rutas = 'espqn.txt', ('\\disperso.bin', '\\Comprimidos\\mezcla.txt', '\\pequeño.txt')
+else:
+    de, rutas = 'espqx.txt', ('\\Fotos\\copia.bin', '\\Fotos\\copia.bin', '\\muchos\\arch7.txt')
+for l in open(x + '/' + de, encoding='utf-8'):
+    if l.count('|') < 2:
+        continue
     r, t, c = l[2:].strip().rsplit('|', 2)
-    crc[r] = c
-for r in ('\\disperso.bin', '\\Comprimidos\\mezcla.txt', '\\pequeño.txt'):
+    crc[r] = t + '|' + c
+for r in rutas:
     print(crc.get(r, '-'))
 print('%08X' % zlib.crc32('Querida señora: ¿qué tal está? \r\n'.encode('cp437')))
 EOF
-if [ $r = 0 ] && grep -q "^A .Mezcla-renombrada.txt|.*|$(sed -n 2p $X/qx2.esp)$" $X/qx2.mira && grep -q "^A .Disperso-copiado.bin|12582912|$(sed -n 1p $X/qx2.esp)$" $X/qx2.mira \
-  && grep -q "^A .Carpeta-ñandú.Pequeño-con-acento.txt|19|$(sed -n 3p $X/qx2.esp)$" $X/qx2.mira && [ "$(grep -c '^A .muchos2.' $X/qx2.mira)" = 300 ] \
+if [ $r = 0 ] && grep -q "^A .Mezcla-renombrada.txt|$(sed -n 2p $X/qx2.esp)$" $X/qx2.mira && grep -q "^A .Disperso-copiado.bin|$(sed -n 1p $X/qx2.esp)$" $X/qx2.mira \
+  && grep -q "^A .Carpeta-ñandú.Pequeño-con-acento.txt|$(sed -n 3p $X/qx2.esp)$" $X/qx2.mira && [ "$(grep -c '^A .muchos2.' $X/qx2.mira)" = 300 ] \
   && ! grep -q "borrar.txt\|mezcla.txt|" $X/qx2.mira && grep -q "^A .María.txt|" $X/qx2.mira; then
-  ok "QEMU, exFAT escrito por el núcleo: exfat.py lo da por sano (limpio, el mapa, las sumas) y con lo escrito (lo comprimido y lo disperso de NTFS, copiado igual; 300 archivos en una carpeta nueva; los nombres con ñ y acentos; lo borrado y lo renombrado)"
+  ok "QEMU, exFAT escrito por el núcleo: exfat.py lo da por sano (limpio, el mapa, las sumas) y con lo escrito ($( [ $hay_ntfs = 1 ] && echo 'lo comprimido y lo disperso de NTFS, copiado igual' || echo 'copias dentro del propio exFAT' ); 300 archivos en una carpeta nueva; los nombres con ñ y acentos; lo borrado y lo renombrado)"
 else ko "QEMU, exFAT escrito: no está bien:"; grep "MAL\|María\|Mezcla\|Disperso\|Pequeño" $X/qx2.mira | head -8 | sed 's/^/        /'; fi
 
+[ -n "${DEPURA_A:-}" ] && cp $X/q.sal $X/qx2.mira $X/qx2.esp $X/espqx.txt "$DEPURA_A"/
 # ---- 3. una memoria USB exFAT enchufada en marcha ----
 python3 -I $F/exfat.py haz $X/u.img 32 $T/Documentos --etiqueta "USB" > /dev/null
 python3 -I $F/exfat.py mira $X/u.img --arbol > $X/espu.txt
