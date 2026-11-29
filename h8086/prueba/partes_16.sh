@@ -47,6 +47,7 @@ apaga
 if cmp -s <(mtype -i "$H" ::AUTOEXEC.BAK) $T/AUTO.MSD && cmp -s <(mtype -i "$H" ::CONFIG.BAK) $T/CONF.MSD && mdir -a -i "$H" ::IO.SYS > /dev/null 2>&1; then
   ok "N2: desde fuera, AUTOEXEC.BAK y CONFIG.BAK son los de antes, octeto a octeto, e IO.SYS sigue"
 else ko "N2: las copias de seguridad no están como deben"; mdir -a -i "$H" :: 2> /dev/null | head -20; fi
+if mtype -i "$H" ::CONFIG.SYS 2> /dev/null | grep -q 'FILES=30'; then ko "0.17: el CONFIG.SYS del MS-DOS sigue en C: (Hispa-8086 leería sus DEVICE=)"; else ok "0.17: el CONFIG.SYS del MS-DOS ya no está en C: (solo en CONFIG.BAK)"; fi
 }
 
 # ---- N8: DEVICE= con dos cabeceras, la segunda sin instalar: la memoria de
