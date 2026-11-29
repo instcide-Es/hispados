@@ -70,11 +70,16 @@ static void slip(u8 c)
 		pon_octeto(c);
 }
 
+static int traza = -1;			/* (H5_TRAZA=1: cada paquete, por stderr) */
 static void manda(u8 clase, const u8 *d, int n, int fiable, u8 seq)
 {
 	u8 h[4];
 	int i;
 
+	if (traza < 0)
+		traza = getenv("H5_TRAZA") != 0;
+	if (traza)
+		fprintf(stderr, "h5_sim: %u sale clase %u, %u octetos%s seq %u ack %u\n", ahora, clase, n, fiable ? " fiable" : "", seq & 7, tx_ack);
 	h[0] = (tx_ack & 7) << 3;
 	if (fiable)
 		h[0] |= 0x80 | (seq & 7);
@@ -273,6 +278,9 @@ static void paquete(void)
 		fallo("un paquete con el largo mal", rx_n);
 		return;
 	}
+	if (traza > 0)
+		fprintf(stderr, "h5_sim: %u llega clase %u, %u octetos%s seq %u ack %u (espero %u)\n", ahora, clase, n, (h[0] & 0x80) ? " fiable" : "",
+			h[0] & 7, (h[0] >> 3) & 7, tx_ack);
 	if (pierde && (h[0] & 0x80) && ++cuenta_paq % pierde == 0) {
 		h5s_perdidos++;
 		return;		/* (como si se hubiera perdido por el camino) */

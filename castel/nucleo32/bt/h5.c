@@ -57,9 +57,9 @@ static struct {
 	int cru_i, cru_n;
 	/* los paquetes HCI enteros que han llegado, para tr_recibe */
 	int l_ini, l_n;
-	u32 enviados, recibidos, reenvios, malos;
+	u32 enviados, recibidos, reenvios, malos, llenos;
 } h5;
-#define N_LISTOS 16
+#define N_LISTOS 32
 static struct { int de; u16 n; u8 d[MAX_PAQ]; } listos[N_LISTOS];
 
 static int procesa(u32 espera);
@@ -212,6 +212,16 @@ static void paquete(void)
 	const u8 *h = h5.rx;
 	int clase = h[1] & 0x0F, n = ((h[1] >> 4) & 0x0F) | (h[2] << 4);
 
+	/* (con la cola de lo llegado llena —se está esperando sitio para mandar,
+	 * en h5_envia—, un suceso o un ACL no se queda: no se da por recibido y
+	 * el chip lo mandará otra vez; pero su ack sí vale, que es lo que deja
+	 * sitio para mandar. Antes se dejaba de leer y se atascaban los dos) */
+	if ((clase == H5_SUCESO || clase == H5_ACL) && h5.l_n >= N_LISTOS) {
+		h5.rx_ack = (h[0] >> 3) & 7;
+		quita_vistos();
+		h5.llenos++;
+		return;
+	}
 	if (h[0] & 0x80) {
 		h5.tx_ack = (h5.tx_ack + 1) & 7;
 		h5.ack_pendiente = 1;
@@ -334,8 +344,8 @@ static void relojes(void)
 }
 
 /* lo que llega de la UART (esperando hasta «espera»), por el H5: los
- * paquetes enteros, a «listos» (con «listos» lleno, lo demás se queda en
- * «cru» para luego) */
+ * paquetes enteros, a «listos» (con «listos» lleno, los que no caben no se
+ * dan por recibidos: paquete) */
 static int procesa(u32 espera)
 {
 	int n;
@@ -347,7 +357,7 @@ static int procesa(u32 espera)
 		h5.cru_i = 0;
 		h5.cru_n = n;
 	}
-	while (h5.cru_i < h5.cru_n && h5.l_n < N_LISTOS)
+	while (h5.cru_i < h5.cru_n)
 		mira(h5.cru[h5.cru_i++]);
 	relojes();
 	return 0;
