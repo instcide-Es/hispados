@@ -226,3 +226,51 @@ if mdir -i $T/a.img :: 2> /dev/null | grep -q 'CHK'; then ko "V3-8: ha hecho FIL
 if cmp -s <(mtype -i $T/a.img "::$r/FONDO.TXT") $T/FONDO.TXT; then ok "V3-8: el archivo del fondo sigue entero"; else ko "V3-8: el archivo del fondo ya no está bien"; fi
 if fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then ok "V3-8: fsck.fat no encuentra errores"; else ko "V3-8: fsck.fat encuentra errores: $(grep -v '^fsck\|^Check' $T/fsck.txt | head -3 | tr '\n' ' ')"; fi
 }
+
+# ---- (auditoría vuelta 3, V3-9, V3-10 y V3-11) BASIC: KILL borra el que
+# se le dice (no el programa), PRINT con coma tras muchas columnas no se
+# cae, LOCATE 1,0 da error, y ON X GOTO con X=0 sigue detrás ----
+p_auditoria3_basic() {
+echo "== Hispa-8086: auditoría 3: BASIC, KILL, PRINT con coma, LOCATE y ON 0 =="
+cp $IMG/hispa8086-720.img $T/a.img
+mcopy -o -i $T/a.img ${BASIC_COM:-build/BASIC.COM} ::BASIC.COM
+# (58 = 3Ah, «:»: ON X GOTO 58 lleva el número de línea 0E 3A 00)
+printf '10 X=0\r\n20 ON X GOTO 58,58\r\n30 F$="ON0 SIGUE"\r\n40 FOR I=1 TO 400:PRINT "ABCDEFGHIJ";:NEXT\r\n50 PRINT 1,2:PRINT "COMA SIGUE"\r\n55 GOTO 60\r\n58 PRINT "ON0 MAL":SYSTEM\r\n60 ON ERROR GOTO 90\r\n70 LOCATE 1,0:PRINT "LOCATE SIN ERROR":GOTO 100\r\n90 PRINT "LOCATE ERROR";ERR:RESUME 100\r\n100 KILL "TEMP.DAT"\r\n105 PRINT USING "######################^^^^";1:PRINT "USING SIGUE"\r\n110 PRINT F$:PRINT "FIN BAS"\r\n120 SYSTEM\r\n' > $T/PRUEBA.BAS
+printf 'temporal\r\n' > $T/TEMP.DAT
+mcopy -o -i $T/a.img $T/PRUEBA.BAS $T/TEMP.DAT ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "basic prueba.bas"; sleep 10
+pantalla ba1
+esta ba1 "ON0 SIGUE" "V3-11: ON X GOTO con X=0 sigue detrás: "
+noesta ba1 "ON0 MAL" "V3-11: y no salta a la 58: "
+esta ba1 "COMA SIGUE" "V3-10: PRINT con coma tras 4.000 columnas: "
+esta ba1 "LOCATE ERROR 5" "V3-10: LOCATE 1,0 da el error 5: "
+esta ba1 "USING SIGUE" "V3-12: PRINT USING con 22 cifras y ^^^^ acaba: "
+esta ba1 "FIN BAS" "y llega al final: "
+apaga
+if mdir -i $T/a.img ::PRUEBA.BAS > /dev/null 2>&1; then ok "V3-9: KILL no ha borrado el programa (PRUEBA.BAS sigue)"; else ko "V3-9: KILL ha borrado PRUEBA.BAS, el programa"; fi
+if mdir -i $T/a.img ::TEMP.DAT > /dev/null 2>&1; then ko "V3-9: TEMP.DAT sigue (KILL no lo ha borrado)"; else ok "V3-9: KILL ha borrado TEMP.DAT"; fi
+}
+
+# ---- (auditoría vuelta 3, V3-4 y V3-2) GOTO no ejecuta lo que va detrás de
+# la etiqueta; y PON llena el entorno sin pisar nada ----
+p_auditoria3_lote() {
+echo "== Hispa-8086: auditoría 3: GOTO y la etiqueta, y el entorno lleno =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf '@ECO OFF\r\nGOTO FIN\r\nECO NO TOCA\r\n:FIN  ECO DETRAS DE LA ETIQUETA\r\nECO LOTE ACABADO\r\n' > $T/ETIQ.BAT
+mcopy -o -i $T/a.img $T/ETIQ.BAT ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "etiq"; sleep 2
+pantalla lo1
+esta lo1 "LOTE ACABADO" "el lote llega al final: "
+noesta lo1 "DETRAS DE LA ETIQUETA" "V3-4: lo de detrás de «:FIN» no se ejecuta: "
+noesta lo1 "NO TOCA" "y GOTO se salta lo de en medio: "
+# el entorno: llenarlo hasta que no quepa, y que todo siga
+local i
+for i in 1 2 3 4 5 6; do escribe "pon v$i=0123456789012345678901234567890123456789012345678901234567890123456789"; done
+escribe "limpiar"; escribe "pon"; sleep 1; escribe "eco sigue vivo"; escribe "ver"
+pantalla lo2
+esta lo2 "sigue vivo" "V3-2: con el entorno lleno, todo sigue: "
+esta lo2 "Hispa-8086" "y lanza programas (VER): "
+apaga
+}

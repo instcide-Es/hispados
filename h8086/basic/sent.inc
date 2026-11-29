@@ -327,12 +327,11 @@ sent_print_cuerpo:
         inc si
         ; a la siguiente zona de 14; si esa zona no cabe entera en la línea,
         ; a la línea siguiente (como GW-BASIC: en 80 columnas, desde la 56)
-        mov ax, [v_col]
-        mov cl, 14
-        div cl
-        mov cl, 14
-        sub cl, ah
-        xor ch, ch                  ; CX = lo que falta hasta la zona
+        mov ax, [v_col]             ; (auditoría vuelta 3, V3-10: de 16 bits;
+        xor dx, dx                  ; con div cl, desde la columna 3.584 se
+        mov cx, 14                  ; desbordaba: INT 0)
+        div cx
+        sub cx, dx                  ; CX = lo que falta hasta la zona
         mov ax, [v_col]
         add ax, cx
         add ax, 14
@@ -704,15 +703,16 @@ sent_on:
         pop ax
         jmp va_a_linea
 .ninguna:
-        ; 0: se sigue detrás de la sentencia
-.ninguna_ya:
+        ; 0: se sigue detrás de la sentencia. (Auditoría vuelta 3, V3-11) la
+        ; lista, número a número: los números de línea van en binario, y
+        ; saltarla octeto a octeto se paraba dentro de uno (un «:» o un 0)
+        call lee_linea_cte
         call salta_esp
-        call fin_de_sent
-        je .x
+        cmp al, ','
+        jne .x
         inc si
-        cmp al, '"'
-        jne .ninguna_ya
-        jmp .ninguna_ya
+        jmp .ninguna
+.ninguna_ya:                        ; (más que la lista: ya está al final)
 .x:
         ret
 .mal:
@@ -2043,6 +2043,10 @@ sent_locate:
         push dx
         call eval_ent
         pop dx
+        cmp ax, 1                   ; (V3-10) la fila, de 1 a 25
+        jl .mal_l
+        cmp ax, 25
+        jg .mal_l
         dec ax
         mov dh, al
 .col:
@@ -2058,10 +2062,16 @@ sent_locate:
         push dx
         call eval_ent
         pop dx
+        cmp ax, 1                   ; (V3-10) y la columna, de 1 al ancho: con
+        jl .mal_l                   ; 0 dejaba FFFFh en v_col
+        cmp ax, [v_ancho]
+        jg .mal_l
         dec ax
         mov [v_col], ax
         mov dl, al
         jmp .pon2
+.mal_l:
+        jmp err_funcion
 .pon:
         mov dl, [v_col]
 .pon2:
@@ -2172,9 +2182,9 @@ sent_mid:
 
 ; ---- KILL "archivo" ----
 sent_kill:
-        call nombre_archivo         ; b_nom (ASCIZ)
-        mov dx, b_nom
-        mov ah, 0x41
+        call nombre_archivo         ; b_arch (ASCIZ)
+        mov dx, b_arch              ; (auditoría vuelta 3, V3-9: era b_nom, el
+        mov ah, 0x41                ; del argumento: borraba el programa)
         int 0x21
         jc .no
         ret

@@ -414,8 +414,8 @@ lanza:
         cmp word [bx+H_TAM+2], 0
         jne .grande
         mov ax, [bx+H_TAM]
-        cmp ax, 0xFE00
-        ja .grande
+        cmp ax, 0xFDF0              ; (auditoría vuelta 3, V3-1: con 0xFE00, de
+        ja .grande                  ; 0xFDF1 a 0xFE00 la suma daba la vuelta)
         add ax, 0x100 + 0x100 + 15
         mov cl, 4
         shr ax, cl
