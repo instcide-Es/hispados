@@ -99,11 +99,25 @@ lector || { ko "lector_usb.py no arranca"; return; }
 usbcd
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="-audiodev wav,id=snd0,path=$Y/escritorio.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 16" ":captura cdm_repro" ":pausa 18" > $Y/escritorio.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 10" ":captura cdm_repro0" ":pausa 6" ":captura cdm_repro" ":pausa 6" ":captura cdm_repro2" ":pausa 12" > $Y/escritorio.sal 2>&1
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
 # (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
 miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"
-miracap "dos clics en él lo abren en el Reproductor, con las tres pistas" cdm_repro negrita 20 300 400 560 "Pista 1" texto 20 300 400 560 "Pista 3"
+# (0.8.15) la que suena va en negrita: según lo deprisa que vaya el anfitrión,
+# en la captura suena la 1, la 2 o la 3; vale cualquiera de las tres capturas
+# con las tres pistas a la vista y una en negrita
+cdm_tres() {
+  local c P="20 300 400 560"
+  for c in cdm_repro0 cdm_repro cdm_repro2; do
+    [ -f $G/$c.ppm ] || continue
+    cap $G/$c.ppm negrita $P "Pista 1" texto $P "Pista 2" texto $P "Pista 3" && return 0
+    cap $G/$c.ppm texto $P "Pista 1" negrita $P "Pista 2" texto $P "Pista 3" && return 0
+    cap $G/$c.ppm texto $P "Pista 1" texto $P "Pista 2" negrita $P "Pista 3" && return 0
+  done
+  return 1
+}
+if cdm_tres; then ok "dos clics en él lo abren en el Reproductor, con las tres pistas (la que suena, en negrita)"
+else ko "dos clics en él lo abren en el Reproductor, con las tres pistas:"; sed 's/^/        /' $G/cap.txt | head -6; fi
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
 # ---- 4. (0.8.15) Mi equipo, dentro del CD de música: sus pistas, como archivos ----

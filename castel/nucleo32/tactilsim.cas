@@ -63,6 +63,8 @@ módulo Tactilsim
     público variable sim_acer: bool
     público variable sim_reinicios: nat32       ; las veces que se ha soltado el reinicio de la pantalla
     público variable sim_kx_lecturas: nat32     ; las lecturas de X, Y y Z del KXCJ9
+    variable kx_derechas: nat32                 ; (0.8.15) las que han dicho «derecha»
+    variable kx_girada_ms: nat32                ; (0.8.15) a los cuántos ms del guion dijo «girada» la primera vez (0: aún no)
     variable preparada: bool
     variable bus: nat32                         ; el _UID de la I2C de este acceso
     variable aparato: nat32                     ; a quién va la transferencia de ahora
@@ -166,8 +168,12 @@ módulo Tactilsim
         llenar(g, 6, 0)
         ms := 0
         si guion_empezado entonces ms := (tics - t0) * 10 fin
-        si guion_empezado y ms >= 14000 entonces
+        ; (0.8.15) se gira a los 14 s del guion, pero solo después de unas
+        ; cuantas lecturas «derecha»: con el anfitrión ocupado, el acelerómetro
+        ; podía empezar a leer ya pasados los 14 s y no ver nunca la derecha
+        si guion_empezado y ms >= 14000 y kx_derechas >= 4 entonces
             g[1] := 64                          ; X = +1 g: girada 90 grados
+            si kx_girada_ms = 0 entonces kx_girada_ms := ms fin
         sino
             g[3] := 192                         ; Y = -1 g (-64): derecha
         fin
@@ -177,6 +183,7 @@ módulo Tactilsim
         si r >= 0x06 y r <= 0x0B y kx_ctrl yb 0x80 <> 0 entonces
             para i desde r hasta 0x0B hacer resp[i - r] := g[i - 6] fin
             sim_kx_lecturas := sim_kx_lecturas + 1
+            si g[3] = 192 entonces kx_derechas := kx_derechas + 1 fin
         fin
     fin
 
@@ -230,7 +237,9 @@ módulo Tactilsim
             devolver cierto
         fin
         ; (TÁCTIL 2, «tactilsim=acer») con la pantalla ya girada, el botón Inicio
-        si sim_acer y ms >= 17000 y ms < 17150 entonces
+        ; (0.8.15) 3 s después de que el acelerómetro diga «girada» (a los 17 s si
+        ; va a su hora): el escritorio la gira cuando lo ha leído dos veces
+        si sim_acer y kx_girada_ms <> 0 y ms >= kx_girada_ms + 3000 y ms < kx_girada_ms + 3150 entonces
             x := 23                             ; (0.8.15: la pantalla, girada 90, lo que dice el acelerómetro)
             yy := 54
             devolver cierto

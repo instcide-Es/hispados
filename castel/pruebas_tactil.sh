@@ -243,7 +243,7 @@ fi
 cp $X/d.img $X/e.img
 mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim=acer" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  ":pausa 8" ":tecla esc" ":pausa 21" ":captura tt4" > $X/e.sal 2>&1
+  ":pausa 8" ":tecla esc" ":pausa 17" ":hasta 40 1 un toque: clic en (40, 785)" ":pausa 4" ":captura tt4" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
 S=$X/e.txt
 mira "sin ACPI: \\I2C.TXT da las cinco I2C; las patillas, a la pantalla de mentira (el reinicio: 0 y 1); 300 ms antes de hablarle; el descriptor en 0000h y su interrupción, la 68 del IOAPIC" \
