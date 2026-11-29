@@ -352,7 +352,7 @@ termo_anfitrion() {
     TG=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
     echo "$(printf '%s' $TG | sha256sum | cut -d' ' -f1) Portatil-gamer prueba" > $W/testigos.txt
     local PPH=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-    TERMO_TESTIGOS=$W/testigos.txt TERMO_DATOS=$W/datos php -d upload_max_filesize=8M -d post_max_size=16M -S 127.0.0.1:$PPH -t $W/www > $W/php.log 2>&1 &
+    TERMO_TESTIGOS=$W/testigos.txt TERMO_DATOS=$W/datos php -S 127.0.0.1:$PPH -t $W/www > $W/php.log 2>&1 &
     PPID_PHP=$!
     sleep 1
     printf 'a;b\r\n1;2\r\n' > $W/11221912.CSV; head -c 5000000 /dev/zero > $W/GRANDE.CSV; printf '<?php echo 1;' > $W/MALO.TXT
@@ -642,7 +642,7 @@ termo_enviar() {
   mmd -i $E/termo.img@@1M ::RAICES 2> /dev/null; mcopy -i $E/termo.img@@1M $E/tls/RAIZ.CER ::RAICES/PRUEBA.CER
   TG=$(sed -n 's/^testigo=//p' $E/para.txt)
   echo "$(sed -n 's/^sha256=//p' $E/para.txt) Portatil-gamer memoria de prueba" > $E/testigos.txt
-  TERMO_TESTIGOS=$E/testigos.txt TERMO_DATOS=$E/datos php -S 127.0.0.1:$PPH -t $E/www > $E/php.log 2>&1 &
+  TERMO_TESTIGOS=$E/testigos.txt TERMO_DATOS=$E/datos php -d upload_max_filesize=8M -d post_max_size=16M -S 127.0.0.1:$PPH -t $E/www > $E/php.log 2>&1 &
   PID_PHP=$!
   # sin red: lo dice (y cómo conectar el Wi-Fi)
   cp $E/termo.img $E/sin.img

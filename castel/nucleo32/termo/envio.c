@@ -673,6 +673,9 @@ int envio_principal(const char *carpeta_termo, char unidad, int en_consola)
 				free(b);
 				malos++;
 				di("%s: no se ha podido enviar: %s.", nombres[k], por_que);
+				mal_http = fallo_http;	/* (0.8.15: el motivo, para el resumen) */
+				mal_red = fallo_red;
+				snprintf(mal_motivo, sizeof mal_motivo, "%s", por_que);
 				break;
 			}
 		}
