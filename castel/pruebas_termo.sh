@@ -396,7 +396,7 @@ if [ -n "${TERMO_SOLO:-}" ]; then
   return
 fi
 # 1. la parada de seguridad; el ratón que pasa (sin repintar), lo ocupado, cada 2 s
-termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
+TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
   "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "58:$C" "58:o /b 0x71 91" "59:espera termo: fin de la carga a los" "70:$C" "70:o /b 0x71 50"
 mira "se abre solo al arrancar; el procesador emulado no da temperatura y se dice; la zona de ACPI, su ventilador y el SMBIOS" \
   "escritorio: lanzo .TERMO.BIN" "termo: procesador «Intel Core Processor (Haswell)»" \
@@ -483,7 +483,7 @@ if [ -w /dev/kvm ]; then
 fi
 termo_parones
 termo_ram
-termo_qemu $Y/termo.img t6 70 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "56:$C" "56:o /b 0x71 91"
+TQ_HASTA=tq_informe TQ_TOPE=300 termo_qemu $Y/termo.img t6 70 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "56:$C" "56:o /b 0x71 91"
 mira "con un solo procesador: lo dice y carga solo este" "termo: suceso: la carga, en este procesador solo: los demás no (ningún otro procesador ha contestado"
 mira "(NVIDIA) sin gráficas NVIDIA (QEMU): lo dice, sin colgarse" "termo: suceso: gráficas NVIDIA: no hay gráficas NVIDIA (ninguna en el PCI"
 if mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | grep -q 'No hay gráficas NVIDIA en el PCI'; then ok "(NVIDIA) INFORME.TXT: «GRÁFICAS (NVIDIA)» dice «No hay gráficas NVIDIA en el PCI»"
@@ -751,6 +751,7 @@ termo_fuerte() {
 # un idioma UTF-8, ni «técnico» ni «[^:]» casan con sus octetos (la espera
 # llegaba siempre al tope)
 tq_informe() { LC_ALL=C grep -a -q 'termo: suceso: informe para el t' $1; }
+tq_parada() { LC_ALL=C grep -a -q 'termo: fin de la carga a los' $1; }   # (0.8.15) la parada de seguridad
 
 # (TERMO 1.2.1) 8e. El ritmo de la carga, con KVM y -smp 4 (el ASUS GL553VD,
 # 26/11/2026: con la 1.2 el contador iba de 4 en 4 s y las líneas DATOS cada
@@ -962,7 +963,7 @@ termo_uefi() {
   fi
   cp $OV/OVMF_VARS_4M.fd $Y/vars64.fd
   TQ_FIRM="-machine q35 -fw_cfg name=opt/ovmf/X-PciMmio64Mb,string=0 -drive if=pflash,format=raw,readonly=on,file=$OV/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=$Y/vars64.fd" \
-    termo_qemu $Y/termo.img t8 110 "-smp 2 -cpu Haswell" "60:sendkey 1" "62:sendkey c" "63:espera termo: carga en marcha" "76:$C" "76:o /b 0x71 91"
+    TQ_HASTA=tq_parada TQ_TOPE=300 termo_qemu $Y/termo.img t8 110 "-smp 2 -cpu Haswell" "60:sendkey 1" "62:sendkey c" "63:espera termo: carga en marcha" "76:$C" "76:o /b 0x71 91"
   mira "por UEFI (OVMF): GRUB EFI arranca la primera entrada, la del Termómetro, que se abre solo; ACPI.BIN, con la RSDP que le pasa el núcleo, ve la zona de la SSDT de prueba" \
     "escritorio: lanzo .TERMO.BIN" "termo: suceso: sensor «Zona ACPI ._TZ_.TZ01»: 45,0 °C (límite 100,0 °C)" "termo: suceso: ACPI (ACPI.BIN): 2 zonas térmicas"
   mira "por UEFI, la carga en los 2 procesadores (el trampolín en la memoria baja libre del mapa de UEFI) y la parada de seguridad" \
