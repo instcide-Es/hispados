@@ -473,6 +473,9 @@ f41:
         jc f_no_archivo
         test byte [si+11], 0x11
         jnz f_acceso
+        call h_abierto              ; (auditoría vuelta 2, R1) ni uno abierto:
+        mov ax, E_COMPARTIR         ; al cerrarlo, su ficha escribiría en la
+        jc f_error                  ; entrada que ocupe el hueco (error 32)
         mov byte [si], 0xE5
         mov byte [buf_sucio], 1
         mov ax, [si+26]
@@ -543,6 +546,9 @@ f56:
         mov ax, [r_dir]
         call dir_busca
         jc f_no_archivo
+        call h_abierto              ; (auditoría vuelta 2, R1) ni uno abierto
+        mov ax, E_COMPARTIR         ; (al moverlo de carpeta, su ficha se quedaba
+        jc f_error                  ; con la entrada de antes): error 32
         mov ax, [di_sec]            ; dónde está la entrada
         mov [rn_sec], ax
         mov [rn_off], si
