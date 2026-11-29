@@ -1696,7 +1696,7 @@ miracap "el botón de cerrar acaba el Bloc de notas (sin cambios pendientes): ni
   notexto 180 150 260 180 "NOTAS.TXT - Bloc de notas" notexto 100 570 200 582 "NOTAS.TXT - Blo" notexto 180 120 220 140 "Configuración"
 miracap "«Apagar el equipo»: el cuadro con Apagar, Reiniciar, Cerrar sesión y Cancelar (MENÚ)" e14 negrita 170 190 180 200 "Apagar el equipo" \
   negrita 196 315 204 323 Apagar negrita 304 315 312 323 Reiniciar negrita 548 315 556 323 Cancelar
-mira "«Apagar» apaga (el núcleo acaba con su código)" "^escritorio: apagar" "^\[código 5\]"
+mira "«Apagar» apaga (el núcleo acaba con su código)" "^\(> \)\?escritorio: apagar" "^\[código 5\]"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda la sesión del escritorio, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado durante la sesión del escritorio:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 fsck.fat -n $G/e.img > $G/fsck.txt 2>&1
@@ -3746,7 +3746,7 @@ miracap "«Apagar» con el Bloc de notas sin guardar: el Bloc pregunta y el escr
   negrita 100 100 700 500 "Estos programas no se han cerrado:" texto 100 100 700 500 "(espera una respuesta)" negrita 100 100 700 500 "Forzar el cierre"
 mira "«Forzar el cierre»: se cierran los programas, se vacían los discos y el servicio apaga por ACPI (S5: _PTS, el modo ACPI, SLP_EN) y QEMU termina" \
   "^escritorio: se fuerza el cierre de la tarea [0-9]* (.*Bloc de notas" \
-  "^escritorio: apagar" "^energía: apagar (S5) por el servicio de ACPI" "^ACPI: preparar S5 (._S5, _PTS, _SST): AE_OK" \
+  "^\(> \)\?escritorio: apagar" "^energía: apagar (S5) por el servicio de ACPI" "^ACPI: preparar S5 (._S5, _PTS, _SST): AE_OK" \
   "^ACPI: modo ACPI (SMI_CMD B2h <- F1h): AE_OK" "^\[código 0\]"
 if ! grep -q "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S; then ok "ni una excepción del núcleo ni un error de ACPICA en toda la sesión"
 else ko "hay excepciones o errores de ACPICA:"; grep "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S | head -4 | sed 's/^/        /'; fi
@@ -3774,7 +3774,7 @@ MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio sinacpi" $AQUI/nucleo32/pro
   ":clic 360 545" ":pausa 1" ":clic 275 327" ":hasta 60 1 apagar (S5) por el PM1_CNT" ":pausa 3" > $Y/q35sin.sal 2>&1
 S=$Y/q35sin.sal
 mira "(0.8.15) ICH9 sin ACPI («sinacpi»): «Apagar» apaga por el PM1_CNT del chipset de Intel (00:1F.0, la base de ACPI + 04h) y QEMU termina; el arranque dice cómo" \
-  "^apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h, S5)$" "^escritorio: apagar" \
+  "^apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h, S5)$" "^\(> \)\?escritorio: apagar" \
   "^energía: apagar (S5) por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h)$" "^\[código 0\]"
 # 4. sin ACPI (-machine acpi=off; -no-acpi ya no está en QEMU 10): el servicio lo dice, no hay pila y «Apagar» es lo de antes (en QEMU, su puerto de pruebas)
 CAPTURAS=$G MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="-machine acpi=off" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":captura a7" \

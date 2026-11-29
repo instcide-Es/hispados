@@ -103,20 +103,23 @@ CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/RE
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
 # (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
 miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"
-# (0.8.15) la que suena va en negrita: según lo deprisa que vaya el anfitrión,
-# en la captura suena la 1, la 2 o la 3; vale cualquiera de las tres capturas
-# con las tres pistas a la vista y una en negrita
+# (0.8.15) el Reproductor abierto con la pista: su ventana se llama
+# «Reproductor - Pista N» (la que suena: según lo deprisa que vaya el
+# anfitrión, la 1, la 2 o la 3; vale cualquiera de las tres capturas) y dice
+# por el puerto serie que tiene las tres. (La lista no se puede mirar en la
+# captura: el Reproductor pinta con sus letras DejaVu de 12, que
+# mira_captura.py no conoce; antes se buscaban con la letra del sistema y no
+# casaba nunca)
 cdm_tres() {
-  local c P="20 300 400 560"
+  local c n
+  tr -d '\r' < $Y/escritorio.sal | grep -q "^reproductor: ventana [0-9]*x[0-9]*; 3 canciones" || { echo "el Reproductor no dice «3 canciones»" > $G/cap.txt; return 1; }
   for c in cdm_repro0 cdm_repro cdm_repro2; do
     [ -f $G/$c.ppm ] || continue
-    cap $G/$c.ppm negrita $P "Pista 1" texto $P "Pista 2" texto $P "Pista 3" && return 0
-    cap $G/$c.ppm texto $P "Pista 1" negrita $P "Pista 2" texto $P "Pista 3" && return 0
-    cap $G/$c.ppm texto $P "Pista 1" texto $P "Pista 2" negrita $P "Pista 3" && return 0
+    for n in 1 2 3; do cap $G/$c.ppm negrita 20 25 400 60 "Reproductor - Pista $n" && return 0; done
   done
   return 1
 }
-if cdm_tres; then ok "dos clics en él lo abren en el Reproductor, con las tres pistas (la que suena, en negrita)"
+if cdm_tres; then ok "dos clics en él lo abren en el Reproductor, con las tres pistas («Reproductor - Pista N» y «3 canciones»)"
 else ko "dos clics en él lo abren en el Reproductor, con las tres pistas:"; sed 's/^/        /' $G/cap.txt | head -6; fi
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac

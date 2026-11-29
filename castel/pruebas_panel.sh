@@ -232,7 +232,7 @@ mapfile -t PUESTA < <(cmosq 60 04; cmosq 61 02; cmosq 62 50)
 MODULOS=$K/ACPI.BIN ARRANQUE="escritorio acpicada=1" QEMU_MAS="-S $SSDT" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN "${PUESTA[@]}" ":monitor cont" ":pausa 15" > $K/b.sal 2>&1
 S=$K/b.sal
 mira "con la batería al 4 % y sin cable (el Panel apaga al 5 %), el escritorio apaga el equipo solo, en orden (ACPI S5)" \
-  "^escritorio: la batería, al 4 % (el Panel de control apaga al 5 %): se apaga el equipo$" "^escritorio: apagar" "^\[código 0\]"
+  "^escritorio: la batería, al 4 % (el Panel de control apaga al 5 %): se apaga el equipo$" "^\(> \)\?escritorio: apagar" "^\[código 0\]"
 
 # 6. los temas: la letra blanca sobre el color más claro de cada degradado
 # (el título, la barra, la bandeja, los botones) tiene el contraste de WCAG

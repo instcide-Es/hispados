@@ -15,8 +15,11 @@ módulo Registro
     público constante CABE_REGISTRO = 12000
     público variable registro: arreglo [CABE_REGISTRO] de byte   ; con los finales de línea del DOS
     público variable registro_largo: nat32
-    variable renglón: arreglo [240] de byte
-    variable datos: arreglo [4] de nat32
+    ; (0.8.15) sin renglón ni datos del módulo: en la pila de quien apunta.
+    ; Con el cerrojo por líneas, quien escribe puede esperar (dormir) a media
+    ; línea, y otra tarea que apuntaba a la vez escribía en el mismo renglón:
+    ; se perdía su línea y la de la primera salía rota («el acelerómetro,
+    ; derecha» del Acer de mentira, que no salía nunca en las pruebas)
     ; (UEFI) por dónde ha arrancado («por UEFI (64 bits, GOP 1366 x 768)»,
     ; «por la BIOS/CSM (VBE 800 x 600)»...): la primera línea del registro y
     ; Acerca de (semilla.cas, apunta_arranque)
@@ -55,22 +58,26 @@ módulo Registro
 
     ; lo mismo, con formato (como imprimir, de Formato)
     público función apunta(plantilla: puntero a byte, d: puntero a nat32)
+        variable renglón: arreglo [240] de byte
         formatear(renglón, 240, plantilla, d)
         apunta0(renglón)
     fin
 
     público función apunta1(plantilla: puntero a byte, a: nat32)
+        variable datos: arreglo [1] de nat32
         datos[0] := a
         apunta(plantilla, datos)
     fin
 
     público función apunta2(plantilla: puntero a byte, a: nat32, b: nat32)
+        variable datos: arreglo [2] de nat32
         datos[0] := a
         datos[1] := b
         apunta(plantilla, datos)
     fin
 
     público función apunta3(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32)
+        variable datos: arreglo [3] de nat32
         datos[0] := a
         datos[1] := b
         datos[2] := c
