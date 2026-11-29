@@ -396,7 +396,7 @@ if [ -n "${TERMO_SOLO:-}" ]; then
   return
 fi
 # 1. la parada de seguridad; el ratón que pasa (sin repintar), lo ocupado, cada 2 s
-TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
+TQ_HASTA=tq_cuadro TQ_TOPE=420 termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
   "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "58:$C" "58:o /b 0x71 91" "59:espera termo: fin de la carga a los" "70:$C" "70:o /b 0x71 50"
 mira "se abre solo al arrancar; el procesador emulado no da temperatura y se dice; la zona de ACPI, su ventilador y el SMBIOS" \
   "escritorio: lanzo .TERMO.BIN" "termo: procesador «Intel Core Processor (Haswell)»" \
@@ -548,7 +548,7 @@ termo_varias() {
   for f in $(mdir -b -i $Y/v.img@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT|EST)$'); do mdel -i $Y/v.img@@1M "$f" > /dev/null 2>&1; done
   rm -f $Y/v1.ppm $Y/v2.ppm $Y/v3.ppm
   TQ_HASTA=tq_dos_hecho TQ_TOPE=420 TQ_DESPUES="screendump $Y/v3.ppm" \
-    termo_qemu $Y/v.img tv1 120 "$cpu" "44:sendkey ret" "46:sendkey c" "62:sendkey esc" "66:sendkey esc" "72:screendump $Y/v1.ppm" "76:sendkey r" "84:screendump $Y/v2.ppm"
+    termo_qemu $Y/v.img tv1 120 "$cpu" "44:sendkey ret" "46:sendkey c" "47:espera termo: carga en marcha" "62:sendkey esc" "63:espera termo: prueba 1: acaba" "66:sendkey esc" "72:screendump $Y/v1.ppm" "76:sendkey r" "84:screendump $Y/v2.ppm"
   mira "(1.1.1) dos pruebas seguidas: cada una con su ficha (empieza y acaba) y, al acabar Rendimiento, el cuadro con su resultado y la lista con las dos" \
     "termo: prueba 1: empieza «Calentar (10 min)»" "termo: prueba 1: acaba «Calentar (10 min)»: .*parada a mano (Esc)" "termo: prueba 2: empieza «Rendimiento»" \
     "termo: prueba 2: acaba «Rendimiento»: SHA-256" \
@@ -582,7 +582,8 @@ termo_varias() {
   for f in $(mdir -b -i $Y/v.img@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT|EST)$'); do mdel -i $Y/v.img@@1M "$f" > /dev/null 2>&1; done
   TQ_HASTA=tq_dos_hecho TQ_TOPE=420 TQ_ACPI="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml" \
     termo_qemu $Y/v.img tv2 150 "$cpu" "2:$B" "2:o /b 0x71 60" "3:$E" "3:o /b 0x71 2" \
-    "44:sendkey ret" "46:sendkey c" "70:sendkey esc" "74:sendkey esc" "78:$E" "78:o /b 0x71 3" "96:sendkey c" "120:sendkey esc" "124:sendkey esc"
+    "44:espera termo: suceso: bater.a: SIN enchufar" "44:sendkey ret" "46:sendkey c" "47:espera termo: carga en marcha" "70:sendkey esc" "71:espera termo: prueba 1: acaba" "74:sendkey esc" "78:$E" "78:o /b 0x71 3" \
+    "79:espera termo: suceso: bater.a: enchufado a la corriente" "96:sendkey c" "97:espera termo: prueba 2: empieza" "120:sendkey esc" "121:espera termo: prueba 2: acaba" "124:sendkey esc"
   mira "(1.1.1) con la batería: Calentar con batería y, enchufado después, Calentar enchufado (cada una con su nombre)" \
     "termo: prueba 1: empieza «Calentar con batería (10 min)»" "termo: prueba 2: empieza «Calentar enchufado (10 min)»" "termo: prueba 2: acaba «Calentar enchufado (10 min)»"
   mtype -i $Y/v.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | tr -d '\r' > $I
@@ -693,7 +694,7 @@ termo_enviar() {
     mcopy -o -i $E/le.img@@1M $E/tle/RAIZ.CER ::RAICES/PRUEBA.CER
     mtype -i $E/le.img@@1M ::TERMO/ENVIO.INI | tr -d '\r' | grep -v '^servidor=' | sed "1i servidor=https://10.0.2.2:$PL/termo/subir.php" | sed 's/$/\r/' > $E/ENVIOLE.INI
     mcopy -o -i $E/le.img@@1M $E/ENVIOLE.INI ::TERMO/ENVIO.INI
-    TQ_RED="-nic user,model=e1000" TQ_HASTA=tq_envio_acabado termo_qemu $E/le.img e5 110 "$cpu" "50:sendkey e"
+    TQ_RED="-nic user,model=e1000" TQ_HASTA=tq_envio_acabado TQ_TOPE=420 termo_qemu $E/le.img e5 110 "$cpu" "50:sendkey e"
     mira "(1.2.1) «Enviar a Carlos» con una cadena como la de Let's Encrypt de hoy (ECDSA P-256 <- YE1 P-384 <- Root YE cruzada <- X2 cruzada <- X1 RSA; el ancla, Root YE): la cadena se comprueba y ENVIADO" \
       "tls: 10.0.2.2: TLS 1.2, ECDHE-ECDSA, .*la cadena comprobada" "termo: envío: resultado: ENVIADO: [0-9]* archivos a 10.0.2.2"
     if grep -q 'conexión TLS: TLSv1.2' $E/tle/tls.txt; then ok "(1.2.1) el HTTPS de prueba con la cadena de LE: $(grep -c 'conexión TLS' $E/tle/tls.txt) conexiones TLS 1.2"
@@ -704,7 +705,7 @@ termo_enviar() {
     mdel -i $E/dos.img@@1M ::TERMO/ENVIO.HEC > /dev/null 2>&1
     mtype -i $E/dos.img@@1M ::TERMO/ENVIO.INI | tr -d '\r' | grep -v '^servidor=' | sed "1i servidor=https://10.0.2.2:$PL/termo/subir.php\nservidor=https://10.0.2.2:$PC/termo/subir.php" | sed 's/$/\r/' > $E/ENVIODOS.INI
     mcopy -o -i $E/dos.img@@1M $E/ENVIODOS.INI ::TERMO/ENVIO.INI
-    TQ_RED="-nic user,model=e1000" TQ_HASTA=tq_envio_acabado termo_qemu $E/dos.img e6 110 "$cpu" "50:sendkey e"
+    TQ_RED="-nic user,model=e1000" TQ_HASTA=tq_envio_acabado TQ_TOPE=420 termo_qemu $E/dos.img e6 110 "$cpu" "50:sendkey e"
     mira "(1.2.1) los dos servidores mal: el motivo de cada uno (el certificado de una raíz desconocida en el primero; el segundo rechaza la conexión), no solo el del último" \
       "termo: envío: resultado: NO ENVIADO: .*en 10.0.2.2: el certificado del servidor no vale (el certificado de 10.0.2.2 no lo firma ninguna autoridad conocida); en 10.0.2.2: el servidor rechaza la conexión"
     if grep -a -q 'no vale (el certificado del servidor no vale' $S; then ko "(1.2.1) el motivo, repetido: $(grep -a 'resultado: NO ENVIADO' $S | head -n 1)"
@@ -751,6 +752,8 @@ termo_fuerte() {
 # un idioma UTF-8, ni «técnico» ni «[^:]» casan con sus octetos (la espera
 # llegaba siempre al tope)
 tq_informe() { LC_ALL=C grep -a -q 'termo: suceso: informe para el t' $1; }
+# (0.8.15) el informe y, después, el cuadro del resultado (el resumen, con su «PELIGRO», va entre los dos)
+tq_cuadro() { LC_ALL=C grep -a 'termo: ' $1 | LC_ALL=C awk '/informe para el t/ { i = NR } /termo: pantalla: cuadro .Resultado/ && i { c = NR } END { exit !(i && c > i) }'; }
 tq_parada() { LC_ALL=C grep -a -q 'termo: fin de la carga a los' $1; }   # (0.8.15) la parada de seguridad
 
 # (TERMO 1.2.1) 8e. El ritmo de la carga, con KVM y -smp 4 (el ASUS GL553VD,
