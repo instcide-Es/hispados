@@ -928,7 +928,7 @@ módulo UPaquetes
         fin
         ; (RÁPIDO) DESCARGA para si aparece CANCELA.TXT junto a AVANCE.TXT (sin
         ; más argumentos: no pasan de 128 letras)
-        t := lanzar("DESCARGA.BIN", a)
+        t := lanzar("\\DESCARGA.BIN", a)          ; ((AUDITORÍA FABLE M2) el del sistema: con la raíz, el núcleo mira antes \\HISPA; sin ruta, el de la carpeta de trabajo)
         si es_error(t) entonces
             imprimir1("paquetes: para traer %s de Internet hace falta la red (el programa DESCARGA),\n", pt(url))
             escribir("  y este sistema aún no la tiene. Use una carpeta o una memoria USB con los paquetes:\n")
