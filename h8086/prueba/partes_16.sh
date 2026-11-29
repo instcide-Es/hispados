@@ -274,3 +274,41 @@ esta lo2 "sigue vivo" "V3-2: con el entorno lleno, todo sigue: "
 esta lo2 "Hispa-8086" "y lanza programas (VER): "
 apaga
 }
+
+# ---- (0.18) Ctrl+C: un lote sin fin se para; una orden de dentro a medias
+# vuelve al indicador; un programa que solo lee teclas termina (y se puede
+# volver a lanzar: INT 23h repuesta); y desde un lote, pregunta ----
+p_ctrl_c() {
+echo "== Hispa-8086: Ctrl+C =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf ':A\r\nGOTO A\r\n' > $T/BUCLE.BAT
+printf '@ECO OFF\r\nESPERA\r\nECO LOTE SIGUE\r\n' > $T/LLAMA.BAT
+mcopy -o -i $T/a.img $T/BUCLE.BAT $T/LLAMA.BAT build/ESPERA.COM ::
+arranca $T/a.img 486
+# 1. el lote sin fin
+escribe "limpiar"; escribe "bucle"; sleep 2; tecla ctrl-c; sleep 1
+pantalla cc1
+esta cc1 "¿Terminar el lote? (S/N)" "un lote sin fin (:A / GOTO A): Ctrl+C pregunta: "
+tecla s; sleep 1; escribe "eco tras el lote"
+pantalla cc2
+esta cc2 "tras el lote" "con «S» se para, y se sigue: "
+# 2. una orden de dentro, a medias
+escribe "limpiar"; escribe "copiar con nota.txt"; sleep 1; teclea "a medias"; tecla ctrl-c; sleep 1; escribe "eco tras copiar"
+pantalla cc3
+esta cc3 "^C" "COPIAR CON a medias: «^C»: "
+esta cc3 "tras copiar" "y vuelve al indicador: "
+# 3. un programa que solo lee teclas, dos veces
+escribe "limpiar"; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "eco tras espera"
+pantalla cc4
+if [ "$(grep -c 'ESPERA: empieza' $T/cc4.txt)" = 2 ]; then ok "un programa que lee teclas sin fin termina con Ctrl+C, y otra vez"; else ko "ESPERA: $(grep -c 'ESPERA: empieza' $T/cc4.txt) veces"; fi
+esta cc4 "tras espera" "y se sigue: "; grep -v "^ *$" $T/cc4.txt | head -20 > /tmp/cc4.txt
+# 4. el mismo, desde un lote: termina y pregunta por el lote; con «N» sigue
+escribe "limpiar"; escribe "llama"; sleep 2; tecla ctrl-c; sleep 1
+pantalla cc5
+esta cc5 "¿Terminar el lote? (S/N)" "desde un lote: termina el programa y pregunta: "
+tecla n; sleep 1
+pantalla cc6
+esta cc6 "LOTE SIGUE" "con «N», el lote sigue: "
+escribe "mem"; sleep 1
+apaga
+}
