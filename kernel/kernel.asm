@@ -16151,8 +16151,9 @@ a20_gate:
 ; antes se calla el sonido (el altavoz del PC, HSPSND y la tarjeta), que si no
 ; sigue sonando mientras arranca la BIOS. La tecla sigue su camino.
 l_int15:
-        cmp ah, 0x4F
-        jne .sigue
+        pushf                       ; (el acarreo de 4Fh es la respuesta: «CF=1,
+        cmp ah, 0x4F                ; atiéndela»; los cmp lo cambiaban y la BIOS
+        jne .sigue                  ; tiraba las teclas desde la 54h: E0, soltar)
         cmp al, 0x53
         jne .sigue
         push ds
@@ -16172,6 +16173,7 @@ l_int15:
         push word silencio_lejos
         retf
 .sigue:
+        popf
         jmp far [cs:old15]
 
 ; salidas: el código llama aquí (CALL/JMP lejano a KSEG) y a la vuelta se
