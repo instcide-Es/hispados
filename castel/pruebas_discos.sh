@@ -151,7 +151,7 @@ if sgdisk -v $X/g.img 2>&1 | grep -q "No problems found" && [ "$(sgdisk -p $X/g.
 # ---- 4. el cerrojo del núcleo ----
 vieja $X/u5.img
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/u5.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-  "dprueba x:" ":pausa 1" ":escribe s" ":pausa 3" ":escribe s" ":pausa 4" "type x:\\hola.txt" salir apagar > $X/c1.sal 2>&1
+  "dprueba x:" ":pausa 1" ":escribe s" ":pausa 6" "type x:\\hola.txt" salir apagar > $X/c1.sal 2>&1
 S=$X/c1.sal
 mira "el cerrojo: con un archivo abierto en X:, el disco no se toma; tomado, X: no está, y otro programa (en modo administrador) ni lo toma ni escribe en él" \
   "^dprueba: con un archivo abierto, tomar el disco: hay archivos abiertos en él: ciérrelos antes$" "^dprueba: sin archivos abiertos, tomar el disco: 0$" \

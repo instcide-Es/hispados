@@ -8,7 +8,8 @@
 ;                      otro programa (DPRUEBA /OTRO n) no escribe en el disco
 ;                      ni lo toma, el que lo tiene sí escribe; y al soltarlo,
 ;                      X: vuelve, con su letra
-;    DPRUEBA /OTRO n   (lo que hace el otro programa con el disco n)
+;    DPRUEBA /OTRO n   (lo que hace el otro programa con el disco n; hereda el
+;                      modo administrador del que lo lanza)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UDPrueba
