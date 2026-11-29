@@ -328,14 +328,20 @@ módulo Usbhid
             r := control(a, 0x21, 0x0B, 0, interfaz, nulo, 0)
             arranque := r >= 0
         fin
-        control(a, 0x21, 0x0A, 0, interfaz, nulo, 0)
         si aparatos[a].interfaces[k].protocolo = 0 entonces
             ; (MULTIMEDIA) ni teclado ni ratón de arranque: un mando de juegos, si su
-            ; descriptor de informe lo dice (si no, no se atiende, como antes)
+            ; descriptor de informe lo dice (si no, no se atiende, como antes).
+            ; (0.8.15) Antes de decirle nada (SET_IDLE): a lo que no es un mando,
+            ; ni eso. La tableta de QEMU (usb-tablet), con un SET_IDLE, se queda
+            ; con el ratón (hid_pointer_activate) y el escritorio deja de verlo
             r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
             descriptor_largo := 0
             si r > 0 entonces descriptor_largo := nat32(r) fin
             si no prepara_mando(n, a) entonces devolver fin
+        fin
+        control(a, 0x21, 0x0A, 0, interfaz, nulo, 0)
+        si aparatos[a].interfaces[k].protocolo = 0 entonces
+            ; (el mando, ya preparado)
         sino si hids[n].teclado entonces
             ; (se pide el paquete entero: hay teclados que mandan algún octeto
             ; más detrás de los ocho de siempre)
