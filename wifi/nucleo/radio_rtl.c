@@ -1762,6 +1762,26 @@ void rtl_cuentas(d32 *bien, d32 *mal, int *vel)
 	*vel = vel_datos;
 }
 
+/* (0.8.15) conectado y sin recibir nada en un rato (el Acer, 28/11: en una
+ * descarga larga dejó de oír sin decir nada): el aviso de la tarjeta otra
+ * vez (HISR leído y borrado, HIMR puesto otra vez) y la cola de recepción,
+ * vaciada; con lo que había, a WIFI.LOG */
+void rtl_recupera(void)
+{
+	o8 m[4] = { SDIO_HISR_RX_REQUEST | SDIO_HISR_AVAL, 0, 0, 0 };
+	d32 antes = rx_tramas_leidas;
+	int k;
+
+	if (!vivo || !encendida)
+		return;
+	vuelca_regs("sin recibir");
+	if (sdio_pon(&sd, 1, ftaddr(LOCAL(SDIO_REG_HIMR)), m, 4) < 0)
+		falla();
+	for (k = 0; k < 4; k++)
+		lee_rx();
+	hl_log(1, "rtl: recuperar la recepción: HIMR puesto otra vez y la cola leída (%u tramas)\n", rx_tramas_leidas - antes);
+}
+
 void rtl_resumen(void)
 {
 	hl_log(2, "rtl: recibidas %u (malas %u); mandadas %u (fallos %u, sin sitio %u); E/S: %u CMD52, %u CMD53, %u errores; canal %d; antena %d\n",
