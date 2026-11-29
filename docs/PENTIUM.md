@@ -12912,6 +12912,26 @@ juegos, su descriptor HID (todavía no van al núcleo). Memoria:
 `Pruebas/Pendientes/Acer-One-10/Bluetooth-2/` (la entrada 5, la antena
 fija).
 
+**Bluetooth-3 y 4 (29/11, el Acer ya oye; fallaba conectar y emparejar)**:
+el ratón BLE daba 3Eh al conectar (ahora: 7,5-30 ms, 4 s de supervisión,
+1,5 s para que WIFI.BIN deje la antena fija al emparejar sin red, y otra
+vez tras un 3Eh) y luego no contestaba al SMP: **los ACL por LE iban con la
+frontera 10 («start flushable», la de BR/EDR)**; por LE es la 00, como
+Linux, con los búferes de LE Read Buffer Size (2002h). Además se contestan
+la petición de parámetros de L2CAP por LE (CID 5, 12h → 13h y 2013h), las
+preguntas a nuestro GATT (con un error), el Security Request (empareja) y
+se piden los rasgos y la versión del otro; BT.LOG apunta cada ACL por LE.
+Los anuncios: una línea por aparato y búsqueda, con su tipo (dirigido, sin
+conexión...) y cuántos. Los mandos: el SDP pide todo el rango y mira todos
+los registros (y, si no se deja recorrer, busca 0206h y 1124h a ojo); si no
+dice HID pero es un periférico, sus canales HID igual (como Linux); y van al
+núcleo como los USB (la 244 con la clase 3: `Usbhid.bt_alta_mando`; el
+informe sencillo de Switch, 3Fh, con su descriptor). **«Probar mandos»**
+(`BT /MANDO`, Configuración > Mandos de juego): cada mando del núcleo en
+vivo (botones que se rellenan, palancas, cruceta, gatillos). Con red, al
+buscar o emparejar, por turnos con el PS-TDMA 20 (con la tabla 7 sola se
+perdía la red) y, al acabar, la llave de la antena entera otra vez.
+
 **BLE (BT.BIN 0.2, `le.c`, `aes.c`)**: los ratones y teclados de bajo
 consumo, con cualquier adaptador: conectar (LE Create Connection), el SMP
 de antes (LE Legacy: el que saben todos y el único de la RTL8723BS, que es
