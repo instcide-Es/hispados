@@ -236,6 +236,10 @@ módulo UEquipo
     ; los octetos, para leerlos: «123 bytes», «12 K», «3,4 MB»
     función tamaño_a_texto(n: nat32, destino: puntero a byte)
         variable d: arreglo [2] de nat32
+        si n = 0xFFFFFFFF entonces
+            copiar(destino, "4 GB o m\xA0s")     ; (NTFS-EXFAT) uno de exFAT o NTFS que no cabe en 32 bits
+            devolver
+        fin
         si n < 1024 entonces
             d[0] := n
             formatear(destino, 24, "%u bytes", d)
@@ -452,6 +456,16 @@ módulo UEquipo
                 devolver "Disco virtual (una imagen montada)"
         fin
         devolver "En memoria"
+    fin
+
+    ; (NTFS-EXFAT) lo que se dice de una unidad exFAT o NTFS, debajo de lo libre
+    función texto_sistema(ref u: Info_unidad): puntero a byte
+        si u.clase = 7 entonces
+            si u.relleno[0] yb 2 <> 0 entonces devolver "NTFS, solo lectura (Windows en hibernaci\xA2n)" fin
+            devolver "NTFS, solo lectura"
+        fin
+        si u.solo_lectura <> 0 entonces devolver "exFAT (de solo lectura)" fin
+        devolver "exFAT"
     fin
 
     ; (CD-MÚSICA) «CD de música (N pistas)», a tipo_cd
@@ -1711,7 +1725,11 @@ módulo UEquipo
                     tamaño_k(us[it.unidad].total_k, t)
                     corto_en(x + 54, yy + 22, t, an - 58, tinta, falso)
                 fin
-                si us[it.unidad].solo_lectura <> 0 entonces corto_en(x + 54, yy + 38, "(de solo lectura)", an - 58, tinta, falso) fin
+                si us[it.unidad].clase = 7 o us[it.unidad].clase = 64 entonces
+                    corto_en(x + 54, yy + 38, texto_sistema(us[it.unidad]), an - 58, tinta, falso)     ; (NTFS-EXFAT)
+                sino si us[it.unidad].solo_lectura <> 0 entonces
+                    corto_en(x + 54, yy + 38, "(de solo lectura)", an - 58, tinta, falso)
+                fin
             sino si it.unidad >= 0 entonces
                 corto_en(x + 54, yy + 22, "sin nada que se pueda leer", an - 58, tinta, falso)
             sino
@@ -2608,7 +2626,10 @@ módulo UEquipo
                 pon_prop(texto_)
                 si us[u].letra <> 0 entonces
                     d[0] := us[u].clase
-                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
+                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino si us[u].clase = 7 entonces pon_prop("Sistema de archivos: NTFS (de solo lectura en esta versi\xA2n)") sino si us[u].clase = 64 entonces pon_prop("Sistema de archivos: exFAT") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
+                    ; (NTFS-EXFAT) si no se cerró bien
+                    si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 2 <> 0 entonces pon_prop("Windows est\xA0 en hibernaci\xA2n (el \xAEinicio r\xA0pido\xAF): se lee, pero no se toca") fin
+                    si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 3 = 1 entonces pon_prop("No se cerr\xA2 bien (est\xA0 \xAEsucio\xAF): conviene repararlo en Windows") fin
                     tamaño_k(us[u].total_k, t)
                     pon_prop3("Capacidad: %s", nat32(dirección(t[0])))
                     si us[u].libre_k <> 0xFFFFFFFF entonces

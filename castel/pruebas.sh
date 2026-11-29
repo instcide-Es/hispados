@@ -295,6 +295,12 @@
 #      a 800 x 600, ninguno en la barra ni en el dock (mira_iconos.py); organizar por
 #      nombre, tipo, tamaño y fecha; arrastrar; la cuadrícula, la automática, el teclado,
 #      ICONOS.INI; cambiar la medida en marcha; 47 a 640 x 480, en dos páginas; sin dock.
+#  65. (NTFS-EXFAT, SOLO=ntfsexfat) NTFS de solo lectura y exFAT de leer y escribir
+#      (pruebas_ntfsexfat.sh): en Linux, con corre32 (nucleo32/fsprueba), volúmenes de
+#      exfat.py (el mkfs y el fsck de aquí) y de mkntfs y ntfs-3g (ñ y acentos, 2000
+#      archivos, LZNT1, dispersos, $ATTRIBUTE_LIST, EFS, sucio, en hibernación) y
+#      estropeados al azar; en QEMU, NTFS y exFAT de 6 GB (un archivo de 4,7 GB) en un
+#      disco SATA, FSMIRA, COPY/MD/REN/DEL en exFAT, una memoria USB exFAT en caliente.
 #  53. (SDHCI, SOLO=sdhci) Las tarjetas SD y el eMMC (pruebas_sdhci.sh): la sdhci-pci de
 #      QEMU con su tarjeta: leer y escribir por ADMA2 y por PIO, SDSC y SDHC, GPT, la
 #      norma 2.00 y la 3.00, sin tarjeta, sin permiso; el modo ACPI con una SSDT de
@@ -504,6 +510,7 @@
 #   SOLO=compat ./pruebas.sh      la primera y la 49 ((COMPAT) el Asistente de compatibilidad; pruebas_compat.sh)
 #   SOLO=touchpad ./pruebas.sh    la primera y la 50 (TOUCHPAD: el touchpad; pruebas_touchpad.sh)
 #   SOLO=sdhci ./pruebas.sh       la primera y la 53 (SDHCI: las tarjetas SD y el eMMC; pruebas_sdhci.sh)
+#   SOLO=ntfsexfat ./pruebas.sh   la primera y la 65 (NTFS-EXFAT: NTFS de solo lectura y exFAT; pruebas_ntfsexfat.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
 #   SOLO=rtl ./pruebas.sh         la primera y la 57 (RTL8723BS: el Wi-Fi por SDIO de las tabletas; pruebas_rtl.sh; RTL_FW=rtl8723bs_nic.bin)
@@ -584,6 +591,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
 . $AQUI/pruebas_touchpad.sh        # (TOUCHPAD) la parte 50, como parte_touchpad
 . $AQUI/pruebas_sdhci.sh           # (SDHCI) la parte 53, como parte_sdhci
+. $AQUI/pruebas_ntfsexfat.sh       # (NTFS-EXFAT) la parte 65, como parte_ntfsexfat
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
@@ -614,7 +622,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|ntfsexfat) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6459,6 +6467,8 @@ if parte08 compat; then parte_compat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin e
 if parte08 touchpad; then parte_touchpad; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el touchpad)"; fi
 # ------------------------- 53. (SDHCI) las tarjetas SD y el eMMC (pruebas_sdhci.sh)
 if parte08 sdhci; then parte_sdhci; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las tarjetas SD)"; fi
+# ------------------------- 65. (NTFS-EXFAT) NTFS de solo lectura y exFAT (pruebas_ntfsexfat.sh)
+if parte08 ntfsexfat; then parte_ntfsexfat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin NTFS ni exFAT)"; fi
 # ------------------------- 57. (RTL8723BS) el Wi-Fi por SDIO de las tabletas (pruebas_rtl.sh)
 if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-Fi por SDIO)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)

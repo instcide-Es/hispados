@@ -217,7 +217,10 @@ cuarta parte, los discos y el USB).
 | `ahci.cas` (Ahci) | Los **discos SATA** de una controladora **AHCI**: los puertos, IDENTIFY, leer y escribir por **DMA** con **LBA de 48 bits** (sección 7). |
 | `discos.cas` (Discos) | **Los discos, sean de la clase que sean** (IDE, SATA, USB): una tabla, y leer, escribir y asentar sin saber qué hay debajo. Lleva el **permiso de escritura** de cada disco. |
 | `fat.cas` (Fat) | El **sistema de archivos FAT12/16/32**, para leer y escribir, con **varios volúmenes montados a la vez**: abrir por la ruta, leer, escribir, cortar, borrar, cambiar de nombre, hacer y borrar carpetas, los nombres largos, los clusters libres (sección 7). |
-| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. |
+| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. (NTFS-EXFAT) También los NTFS y exFAT (la clase 07 del MBR). |
+| `exfat.cas` (Exfat) | (NTFS-EXFAT) El sistema de archivos **exFAT**, de leer y escribir: el arranque, la FAT, el mapa de bits, la tabla de mayúsculas, los conjuntos de entradas con sus sumas, las cadenas sin FAT y los tamaños de 64 bits; lo llama `fat.cas` (sección 14 tertricies). |
+| `ntfs.cas` (Ntfs) | (NTFS-EXFAT) El sistema de archivos **NTFS**, de solo lectura: la MFT con sus correcciones, los atributos y sus runs, `$ATTRIBUTE_LIST`, los índices B+, LZNT1, los dispersos; lo llama `fat.cas` (sección 14 tertricies). |
+| `nombres.cas` (Nombres) | (NTFS-EXFAT) Lo común de los nombres de exFAT y NTFS: la página 437 y Unicode (las 128 letras de arriba, ida y vuelta), el nombre 8+3 de un nombre largo y las fechas de NTFS. |
 | `usbbase.cas`, `xhci.cas`, `ehci.cas`, `uhci.cas`, `usb.cas` | **El USB** (sección 11): las controladoras **xHCI** (USB 3), **EHCI** (USB 2.0) y **UHCI** (USB 1.1), quitárselas a la BIOS, y **enumerar** lo que hay enchufado, también detrás de **concentradores**. |
 | `usbhid.cas` (Usbhid) | Los **teclados y ratones USB** (y los paneles táctiles que se presentan como ratón): le dan a `consola.cas` y a `raton.cas` lo mismo que los PS/2. |
 | `usbalm.cas` (Usbalm) | Las **memorias USB** (almacenamiento «solo a granel», órdenes SCSI): un disco más para `discos.cas`. |
@@ -813,6 +816,11 @@ al menos el intérprete, el Bloc de notas y la Consola.
   archivo** (su tamaño y su primer cluster) se pone al día **al cerrarlo** (o al
   cortarlo), como en el DOS: si se apaga con un archivo a medio escribir, quedan
   clusters sueltos que `fsck` recoge, pero nada cruzado.
+
+**exFAT y NTFS** (desde la rama pentium-ntfs-exfat, «(NTFS-EXFAT)»): si un
+volumen no es FAT, `fat.cas` mira si es exFAT (`exfat.cas`, de leer y escribir)
+o NTFS (`ntfs.cas`, de solo lectura) y lo monta igual, con su letra; en el MBR,
+la clase 07. Lo cuenta la sección 14 tertricies.
 
 **Los nombres largos (VFAT)**, al leer: los trozos de nombre largo que van delante
 de una entrada se juntan (comprobando su número y la suma del nombre corto) y se
@@ -13071,6 +13079,192 @@ bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
   viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
 
 Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
+## 14 tertricies. NTFS y exFAT (rama pentium-ntfs-exfat, «(NTFS-EXFAT)»)
+
+Carlos, el 29/11/2026: leer NTFS (los discos de Windows) y leer y escribir exFAT
+(las tarjetas SD y las memorias USB de 64 GB en adelante), como unidades más, en el
+Explorador, en Mi equipo y en la Consola.
+
+Todo está escrito desde cero con la documentación pública de los dos formatos (la
+norma de exFAT que publica Microsoft; para NTFS, lo que se sabe de su formato en
+disco); no lleva nada de ntfs-3g, de Linux ni de ReactOS.
+
+### Cómo está hecho
+
+`fat.cas` sigue llevando los archivos abiertos de todos los volúmenes (los
+manejadores, el cerrojo, la posición). Un volumen que no es FAT (`es_volumen`
+falso) se prueba con `Exfat.monta` y, si no, con `Ntfs.monta` (`monta_ext`); en su
+ficha queda `ext` = `EXT_EXFAT` o `EXT_NTFS`, y la clase, **64** (exFAT: «FAT64») o
+**7** (NTFS: su clase en el MBR). Cada llamada pública de `fat.cas` (abrir, leer,
+escribir, cortar, las entradas de una carpeta, borrar, cambiar de nombre, los
+atributos, las carpetas, los clusters libres, «quitar con seguridad», los trozos
+de un archivo para las imágenes de disco) mira `ext` lo primero y se lo pasa a
+`exfat.cas` o a `ntfs.cas`, que guardan lo de cada archivo abierto en **su ficha
+del mismo número que el manejador**. `nombres.cas` es lo común: las 128 letras de
+arriba de la página 437, ida y vuelta con Unicode; una letra que no está sale como
+«_» (una mayúscula con acento que la 437 no tiene, Á, Í, Ó, Ú..., su minúscula), y
+al buscar un nombre, un «_» vale por una letra que no está en la 437 (así se abre lo
+que se ve); el nombre 8+3 de cada nombre largo (DOCUME~1.TXT, como Windows: por él
+también se abre); y las fechas de NTFS (cientos de nanosegundos desde 1601) en el
+formato de la FAT.
+
+`unidades.cas` solo cambia en la clase 07 del MBR (la GPT ya probaba todas sus
+particiones) y en que la unidad del sistema nunca es exFAT ni NTFS (el sistema lo
+arranca GRUB, de una FAT). Así, las particiones NTFS y exFAT **se montan solas al
+arrancar y al enchufar** (la memoria USB en caliente pasa por el mismo
+`monta_disco`), con las letras de siempre.
+
+**exFAT** (`exfat.cas`):
+
+- El arranque: «EXFAT   », los 53 octetos a cero, los tamaños y los sitios (que
+  caben, que la FAT cabe, que el montón de clusters no se sale), y **la suma de los
+  11 primeros sectores** (si no cuadra, se monta de solo lectura). Sectores de 512
+  a 4096 (todo se lleva en los de 512 del disco).
+- La raíz: el **mapa de bits** (el que manda: un cluster está en uso si su bit está
+  a 1), la **tabla de mayúsculas** (comprimida: 0xFFFF y un número son tantas
+  letras que se quedan como están; se guardan las 0x600 primeras, con su suma) y la
+  etiqueta.
+- Las carpetas: **conjuntos de entradas** de archivo (0x85), flujo (0xC0) y nombre
+  (0xC1, 15 letras de UTF-16 cada una), con **su suma**; un conjunto con la suma
+  mal, o con una secundaria crítica que no se conoce, no se ve.
+- Las cadenas **sin FAT** (NoFatChain: los clusters, seguidos) y con FAT. El
+  **tamaño de 64 bits**: los programas ven los primeros 4 GB de un archivo más
+  grande (la llamada de mover va en 32 bits) y su tamaño, 4 GB menos 17 octetos; en
+  `Entrada.tamaño` va 0xFFFFFFFF y en `Entrada.cluster` los 32 bits de arriba (el
+  Explorador dice «4 GB o más»). Un archivo así no se abre para escribir (sí para
+  vaciarlo: PARA_CREAR), con el motivo «mide más de 4 GB». Lo que pasa de
+  ValidDataLength se lee a cero (y al abrirlo para escribir, se pone a cero de
+  verdad).
+- Escribir: crear (con nombres largos, acentos y ñ: los que no valen son los de
+  control y `" * / : < > ? \ |`, y los que acaban en punto o espacio), escribir,
+  alargar, cortar, borrar, cambiar de nombre (también de mayúsculas, y a otra
+  carpeta: en exFAT las carpetas no llevan «..»), las carpetas y los atributos. Un
+  archivo nuevo va **sin FAT** mientras sus clusters vayan seguidos; si el siguiente
+  está ocupado, su cadena **pasa a la FAT** entera. El mapa de bits, la FAT, la suma
+  del conjunto y la del nombre (con la tabla de mayúsculas del volumen) quedan
+  siempre bien. Una carpeta que se llena crece un cluster (a cero) y su conjunto lo
+  dice; la raíz, por la FAT.
+- **Sucio**: antes de cambiar nada se pone el bit de VolumeFlags (en el sector de
+  arranque; no va en su suma) y se asienta; al acabar cada cosa, si no queda nada
+  abierto para escribir, todo va al disco, se quita y se pone PercentInUse. Si ya
+  estaba sucio al montarlo, se deja, para que Windows lo revise (Mi equipo lo dice).
+- De solo lectura: TexFAT (dos FAT), una revisión que no es la 1.x, MediaFailure, la
+  tabla de mayúsculas o la suma del arranque mal, o un volumen que dice ser más
+  grande que su disco.
+
+**NTFS** (`ntfs.cas`), de **solo lectura**:
+
+- El arranque («NTFS    », sectores de 512 a 4096, clusters de hasta 2 MB, los
+  registros de la MFT de 1 K a 4 K y los de índice hasta 16 K) y la **MFT**, con
+  sus trozos (los de `$MFT`, también por su `$ATTRIBUTE_LIST`). Cada registro FILE e
+  INDX, con sus **correcciones de secuencia** (cada 512 octetos, los dos últimos
+  han de ser el número de secuencia y se cambian por los de verdad; si no cuadra,
+  el registro está roto y no vale).
+- Los **atributos residentes y no residentes**, con sus **data runs** (la longitud
+  y el desplazamiento con signo, de 1 a 8 octetos; los dispersos, sin
+  desplazamiento) y **`$ATTRIBUTE_LIST`**: un atributo que está en otro registro, o
+  partido en varios (un archivo muy partido o con muchos nombres).
+- `$FILE_NAME`: los nombres largos en UTF-16; los del espacio de nombres **DOS** (los
+  8+3 que Windows hace de más) no se enseñan, pero se puede abrir por ellos;
+  `$STANDARD_INFORMATION` (los atributos de DOS) y `$DATA`.
+- Las carpetas: el índice `$I30`, **`$INDEX_ROOT` y los registros INDX de
+  `$INDEX_ALLOCATION`** (con su `$BITMAP`). Se busca **bajando por el árbol B+**
+  (comparando como el índice: en mayúsculas, con `$UpCase`, letra a letra) y, si
+  así no está, uno a uno (por si la tabla de mayúsculas no es la de siempre, y para
+  los nombres con «_» o «~»). La lista de una carpeta va bloque a bloque (la raíz y
+  cada INDX en uso), sin los archivos del sistema (`$MFT`...).
+- **Comprimidos** (LZNT1, por unidades de 16 clusters: una unidad con todos sus
+  clusters va tal cual; sin ninguno, a cero; si no, comprimida, trozo a trozo de
+  4096) y **dispersos** se leen bien; lo que pasa de lo inicializado, a cero.
+- Los **cifrados** (EFS) se ven en la lista pero no se abren: DENEGADO, y el
+  programa dice «está cifrado (EFS, de Windows): no se puede abrir».
+- Un volumen **sucio** (`$Volume`) o **en hibernación** (`\hiberfil.sys` empieza
+  por «hibr»: Windows apagado con el «inicio rápido») se monta igual, de solo
+  lectura, y se dice (al arrancar, en Mi equipo y en sus propiedades).
+- Toda escritura se niega: PROTEGIDO, con el motivo **«NTFS: solo lectura en esta
+  versión»**.
+
+**El motivo** (la llamada **252**): cuando el error no lo dice todo, `fat.cas`
+apunta el motivo (de qué tarea y con qué error); `Llamadas.texto_error` lo pide
+(`motivo_del_error`) si el error es PROTEGIDO o DENEGADO, y dice «NTFS: solo
+lectura en esta versión», «está cifrado (EFS...)» o «mide más de 4 GB...». Así lo
+dicen todos los programas que usan `texto_error` (COPY, TYPE, Mi equipo...) sin
+cambiarlos; con un núcleo de antes, la 252 da error y sale el texto de siempre.
+
+**Robustez y seguridad.** Un disco hecho a propósito para romper no puede colgar
+ni corromper el núcleo: cada tamaño, desplazamiento y longitud (del arranque, de un
+registro, de un atributo, de un run, de una entrada de índice, de un conjunto de
+entradas) se mira antes de usarlo; ningún sector fuera del volumen (ni del disco);
+las cadenas de la FAT no pasan de los clusters del volumen (un bucle se corta); una
+carpeta exFAT, de 256 MB como mucho; el árbol de un índice, 24 niveles; una lista
+de atributos, 16 K; las rutas, 64 trozos; un LZNT1 que no tiene sentido, error. Se
+ha probado con discos estropeados al azar (`fsprueba/estropea.py`).
+
+**Lo que se ve.** Al arrancar: «disco 0: ..., NTFS (de solo lectura), exFAT
+(SATA).» y «unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT)»; al
+enchufar una memoria, «recién enchufado, W: (exFAT)». En Mi equipo, debajo de lo
+libre, «NTFS, solo lectura» o «exFAT» (y «en hibernación» si lo está); en sus
+propiedades, «Sistema de archivos: NTFS (de solo lectura en esta versión)» o
+«exFAT», y si estaba sucio o en hibernación. `Info_unidad.clase` es 64 o 7, y
+`relleno[0]`, 1 si estaba sucio y 2 si en hibernación. La orden `disco` de la
+consola del núcleo dice «sistema de archivos: exFAT...».
+
+**Formatear en exFAT** (para cuando se junte con la rama explorador-discos): lo
+que hace falta está en `fsprueba/exfat.py haz` (la misma cuenta del tamaño de la
+FAT y del montón alineado a su cluster, el mapa de bits, la tabla de mayúsculas
+comprimida con su suma, la raíz con el mapa, la tabla y la etiqueta, y las dos
+regiones de arranque de 12 sectores con su suma); pasarlo a `particiones.cas`
+es escribir esos sectores con `escribir_disco`, como su FAT32, y la clase 07 en el
+MBR (en la GPT, «Microsoft basic data»). Clusters: 4 K hasta 256 MB, 32 K hasta
+32 GB y 128 K por encima (los de Windows).
+
+### Las pruebas
+
+La parte 65 (`SOLO=ntfsexfat`, `castel/pruebas_ntfsexfat.sh`):
+
+1. **En Linux, con corre32** (`nucleo32/fsprueba`: `exfat.cas`, `ntfs.cas` y
+   `nombres.cas` con un `Discos` de mentira, sobre un archivo de imagen; el
+   programa `fsprueba.cas` lo lee todo con su CRC-32 a trozos de 60000 y de 3001, y
+   escribe, borra, cambia de nombre...). En el VPS no hay mkfs.exfat ni fsck.exfat
+   (y no se instala nada): **`fsprueba/exfat.py`** hace los volúmenes exFAT y los
+   comprueba como un fsck (la suma del arranque, la tabla de mayúsculas, cada
+   conjunto y su nombre, las cadenas, ningún cluster de dos, el mapa de bits justo,
+   limpio). NTFS, con mkntfs y ntfs-3g (`fsprueba/hazntfs.py`: ñ y acentos, 2000
+   archivos en una carpeta, comprimidos, disperso, `$ATTRIBUTE_LIST` con 41
+   nombres para un archivo, uno «cifrado» con la marca puesta a mano, sucio, en
+   hibernación, en una partición, clusters de 512 a 64 K). `fsprueba/compara.py`
+   compara lo leído con lo que hay. Y discos estropeados al azar: ni se cuelga ni
+   se sale.
+2. **En QEMU**: un disco SATA con una partición NTFS y otra exFAT de 6 GB con un
+   archivo de 4,7 GB: las dos se montan con su letra; **FSMIRA** (`ufsmira.cas`,
+   solo para las pruebas) lo lee todo por las llamadas de siempre y cuadra; lo de
+   al lado de los 4 GB se lee bien; escribir en NTFS da «NTFS: solo lectura en esta
+   versión»; COPY (de lo comprimido y lo disperso de NTFS a exFAT), MD, REN, DEL,
+   ECHO y 300 archivos a una carpeta nueva, y `exfat.py` lo da por sano y con lo
+   escrito.
+3. Una memoria USB exFAT **enchufada en marcha**: W:, se lee y se escribe, y
+   quitada con seguridad, sana.
+4. Un disco estropeado: el núcleo sigue.
+5. Sin «escritura»: en exFAT no se escribe ni un sector.
+
+### La memoria de prueba (Acer One 10)
+
+`tools/mkprueba_ntfs_exfat.sh`: la memoria de siempre (`usb.sh` con
+`PRUEBA_NTFS_EXFAT=1` y las SD/eMMC del Acer, `INSTALADO_SDHCI`), con
+«escritura=usb» (en la SD y el eMMC no se escribe) y, detrás, una partición NTFS y
+otra exFAT de prueba ya llenas, y FSMIRA.BIN. Sus entradas: el escritorio sin
+ACPI, el intérprete de órdenes y el escritorio sin mirar el eMMC ni la SD. Va a
+`Pruebas/Pendientes/Acer-One-10/NTFS-exFAT` con su LEEME.TXT.
+
+### Lo que falta
+
+- Escribir en NTFS.
+- Leer más allá de los 4 GB de un archivo (hace falta una llamada de mover de 64
+  bits) y escribir en uno de más de 4 GB.
+- Formatear en exFAT (arriba: lo que hace falta).
+- NTFS: los flujos con nombre (ADS), los puntos de reanálisis (los enlaces y las
+  uniones de Windows se ven como lo que son, sin seguirlos) y las cuotas.
 
 ## 15. Las pruebas
 

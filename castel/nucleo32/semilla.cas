@@ -582,8 +582,8 @@ módulo Semilla
                 sino
                     d[1] := unidades[u].disco
                     d[2] := nat32(nombre_de_clase(discos[unidades[u].disco].clase))
-                    d[3] := volúmenes[u].clase
-                    apunta(" %c: (disco %u, %s, FAT%u)", d)
+                    d[3] := nat32(nombre_clase(u))                  ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
+                    apunta(" %c: (disco %u, %s, %s)", d)
                 fin
             fin
         fin
@@ -626,11 +626,11 @@ módulo Semilla
         si u = NINGUNA o unidades[u].clase <> U_FAT entonces
             escribir("sistema de archivos: no hay (la unidad del sistema no es un disco con FAT)\n")
         sino
-            d[0] := volúmenes[u].clase
+            d[0] := nat32(nombre_clase(u))                      ; (NTFS-EXFAT)
             d[1] := volúmenes[u].base
             d[2] := volúmenes[u].clusters
             d[3] := volúmenes[u].sectores_cluster * SECTOR
-            imprimir("sistema de archivos: FAT%u, desde el sector %u, %u clusters de %u octetos", d)
+            imprimir("sistema de archivos: %s, desde el sector %u, %u clusters de %u octetos", d)
             libres := clusters_libres(u)
             si libres <> 0xFFFFFFFF entonces imprimir1(", %u libres", libres) fin
             imprimir3("\nsectores leídos: %u, escritos: %u; archivos abiertos: %u\n", Discos.sectores_leídos(), Discos.sectores_escritos(), cuántos_abiertos())
@@ -787,8 +787,10 @@ módulo Semilla
                 si unidades_de(d) = 0 entonces apunta0(", sin FAT") fin
                 para u desde 0 hasta MAX_UNIDADES - 1 hacer
                     si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
-                        apunta1(", FAT%u", volúmenes[u].clase)
-                        si no escribible(u) entonces n := n + 1 fin
+                        apunta1(", %s", nat32(nombre_clase(u)))         ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
+                        si volúmenes[u].ext = EXT_NTFS entonces apunta0(" (de solo lectura)") fin
+                        si volúmenes[u].aviso yb 2 <> 0 entonces apunta0(" (Windows en hibernación: el «inicio rápido»)") sino si volúmenes[u].aviso yb 1 <> 0 entonces apunta0(" (sucio: no se cerró bien)") fin
+                        si no escribible(u) y no volúmenes[u].solo_leer entonces n := n + 1 fin      ; ((NTFS-EXFAT) NTFS es de solo lectura por ser NTFS: lo dice su línea)
                     fin
                 fin
                 si discos[d].clase <> DE_ATA entonces apunta1(" (%s)", nat32(nombre_de_clase(discos[d].clase))) fin

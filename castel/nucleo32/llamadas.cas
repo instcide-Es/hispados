@@ -89,7 +89,7 @@ módulo Llamadas
     público constante MEDIO_EMMC = 7            ; (SDHCI) un eMMC (el disco de dentro de las tabletas)
     público tipo Info_unidad = estructura
         letra: byte                             ; 0: un disco sin ningún volumen que se pueda leer
-        clase: byte                             ; 12, 16 o 32 (FAT); 1: en memoria; 0: nada
+        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; 0: nada
         medio: byte                             ; MEDIO_...
         solo_lectura: byte
         total_k, libre_k: nat32                 ; en K (libre_k = 0xFFFFFFFF: no se sabe)
@@ -97,7 +97,7 @@ módulo Llamadas
         nombre: arreglo [41] de byte            ; el modelo del disco
         etiqueta: arreglo [12] de byte          ; el nombre del volumen
         quitable: byte                          ; 1: una memoria USB que se puede quitar con seguridad (130); 2: (CD) se puede expulsar (132)
-        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee)
+        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee); (NTFS-EXFAT) en exFAT y NTFS, [0]: 1 si estaba sucio, 2 si Windows está en hibernación
     fin
 
     ; ---- lo que se sabe de un disco: info_disco(n, ...) ----
@@ -223,11 +223,31 @@ módulo Llamadas
         devolver r >= PRIMER_ERROR
     fin
 
+    ; (NTFS-EXFAT) por qué no ha podido ser lo último que ha fallado, si el
+    ; núcleo tiene algo más que decir que el error (la llamada 252)
+    público constante MOTIVO_NTFS = 1           ; NTFS: solo lectura en esta versión
+    público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS: no se abre
+    público constante MOTIVO_GRANDE = 3         ; exFAT, de más de 4 GB: no se abre para escribir
+    público función motivo_del_error(e: nat32): nat32
+        variable m: nat32
+        m := llamada(252, 0, e, 0)
+        si es_error(m) entonces devolver 0 fin           ; (un núcleo de antes)
+        devolver m
+    fin
+
     ; por qué no ha podido ser, para decirlo
     público función texto_error(e: nat32): puntero a byte
+        ; (NTFS-EXFAT) lo que dice el núcleo, si dice algo
+        si e = PROTEGIDO o e = DENEGADO entonces
+            según nat16(motivo_del_error(e))
+                caso MOTIVO_NTFS: devolver "NTFS: solo lectura en esta versión"
+                caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
+                caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"
+            fin
+        fin
         según e
             caso NO_HAY: devolver "no existe"
-            caso SIN_DISCO: devolver "no hay disco (o no es FAT)"
+            caso SIN_DISCO: devolver "no hay disco (o no es FAT, exFAT ni NTFS)"
             caso LLENO: devolver "hay demasiados archivos abiertos"
             caso MAL: devolver "el disco falla"
             caso NO_PROGRAMA: devolver "no es un programa de Hispa-Pentium"

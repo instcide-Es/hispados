@@ -1,0 +1,375 @@
+; =============================================================================
+;  fsprueba.cas - (NTFS-EXFAT) prueba exfat.cas y ntfs.cas en Linux, con
+;  corre32 (sin QEMU), sobre un archivo de imagen. Los argumentos, separados
+;  por «|» (los nombres pueden llevar espacios; van en la página 437):
+;
+;     IMAGEN|exfat|ntfs|PRIMER_SECTOR|rw|ro|ORDEN|ORDEN...
+;
+;  Las órdenes: «arbol» (todo, con el tamaño, los atributos, la fecha y el
+;  CRC-32 de cada archivo, leído a trozos de 65536 y de 3001), «crc:RUTA»,
+;  «lee:RUTA@POS#N» (el CRC de ese trozo), «cat:RUTA», «pon:RUTA=ARCHIVO»
+;  (un archivo de Linux, adentro), «añade:RUTA=ARCHIVO», «hueco:RUTA=N» (una
+;  X en la posición N), «corta:RUTA=N», «borra:RUTA», «md:RUTA», «rd:RUTA»,
+;  «ren:VIEJA=NUEVA», «atr:RUTA=N», «escribe:RUTA» (abrir para escribir: el
+;  error y el motivo), «libres» e «info».
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo FsPrueba
+
+    modelo usuario
+
+    importar Llamadas, Discos, Exfat, Ntfs, Nombres, Formato, Textos32, Mem32
+
+    variable args: arreglo [8192] de byte
+    variable es_ntfs: bool
+    variable buf: arreglo [65000] de byte
+    variable tabla: arreglo [256] de nat32
+    variable ent: arreglo [32] de byte
+    variable largo: arreglo [256] de byte
+    variable ruta: arreglo [1024] de byte
+    variable ruta2: arreglo [1024] de byte
+    variable etiqueta: arreglo [16] de byte
+    variable errores: nat32
+    variable clusters, sc: nat32
+    variable ro: bool
+
+    función hazcrc()
+        variable i, k, c: nat32
+        para i desde 0 hasta 255 hacer
+            c := i
+            para k desde 0 hasta 7 hacer
+                si c yb 1 <> 0 entonces c := 0xEDB88320 xob (c >> 1) sino c := c >> 1 fin
+            fin
+            tabla[i] := c
+        fin
+    fin
+
+    función crc(c: nat32, p: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            c := tabla[(c xob p[i]) yb 0xFF] xob (c >> 8)
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+    función abre(r: puntero a byte, modo: nat32, ficha: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32): nat32
+        si es_ntfs entonces devolver Ntfs.abre(0, r, modo, ficha, tam, carpeta, atr) fin
+        devolver Exfat.abre(0, r, modo, ficha, tam, carpeta, atr)
+    fin
+
+    función lee(ficha: nat32, pos: nat32, d: puntero a byte, n: nat32): nat32
+        si es_ntfs entonces devolver Ntfs.lee(ficha, pos, d, n) fin
+        devolver Exfat.lee(ficha, pos, d, n)
+    fin
+
+    función cierra(ficha: nat32)
+        si es_ntfs entonces Ntfs.cierra(ficha) sino Exfat.cierra(ficha) fin
+    fin
+
+    función entrada(ficha: nat32, ref pos: nat32): nat32
+        si es_ntfs entonces devolver Ntfs.entrada(ficha, pos, ent, largo, 256) fin
+        devolver Exfat.entrada(ficha, pos, ent, largo, 256)
+    fin
+
+    función p32(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
+    fin
+
+    ; el CRC-32 de un archivo, leído a trozos de «trozo»; en «leídos», cuánto
+    función crc_de(r: puntero a byte, trozo: nat32, ref leídos: nat32): nat32
+        variable m, tam, pos, n, c, atr: nat32
+        variable carpeta: bool
+        leídos := 0
+        m := abre(r, PARA_LEER, 15, tam, carpeta, atr)
+        si es_error(m) entonces devolver m fin
+        c := 0xFFFFFFFF
+        pos := 0
+        mientras cierto hacer
+            n := lee(15, pos, buf, trozo)
+            si es_error(n) entonces
+                cierra(15)
+                devolver n
+            fin
+            si n = 0 entonces romper fin
+            c := crc(c, buf, n)
+            pos := pos + n
+        fin
+        cierra(15)
+        leídos := pos
+        devolver c xob 0xFFFFFFFF
+    fin
+
+    ; la carpeta r, entera (y lo de dentro, con la ficha «hondo»)
+    función árbol(r: puntero a byte, hondo: nat32)
+        variable m, tam, pos, atr, n, c1, c2, l1, l2, i: nat32
+        variable carpeta: bool
+        variable mía: arreglo [1024] de byte
+        variable d: arreglo [8] de nat32
+        si hondo > 12 entonces devolver fin
+        m := abre(r, PARA_LEER, hondo, tam, carpeta, atr)
+        si es_error(m) entonces
+            imprimir2("ERROR árbol %s: %X\n", nat32(r), m)
+            errores := errores + 1
+            devolver
+        fin
+        pos := 0
+        mientras cierto hacer
+            n := entrada(hondo, pos)
+            si es_error(n) entonces
+                imprimir2("ERROR entrada en %s: %X\n", nat32(r), n)
+                errores := errores + 1
+                romper
+            fin
+            si n = 0 entonces romper fin
+            copiar(mía, r)
+            si longitud(mía) > 1 entonces concatenar(mía, "\\") fin
+            concatenar(mía, largo)
+            si ent[13] yb 0x10 <> 0 entonces
+                imprimir2("D %s|%X\n", nat32(dirección(mía[0])), ent[13])
+                árbol(mía, hondo + 1)
+            sino
+                c1 := crc_de(mía, 60000, l1)
+                c2 := crc_de(mía, 3001, l2)
+                d[0] := nat32(dirección(mía[0]))
+                d[1] := p32(dirección(ent[24]))
+                d[2] := p32(dirección(ent[16]))
+                d[3] := ent[13]
+                d[4] := c1
+                d[5] := l1
+                d[6] := nat32(dirección(ent[0]))
+                d[7] := ent[20] ob (nat32(ent[21]) << 8) ob (nat32(ent[22]) << 16) ob (nat32(ent[23]) << 24)
+                imprimir("A %s|%u:%u|%X|%08X|%u|%s|%08X\n", d)
+                si c1 <> c2 o l1 <> l2 entonces
+                    imprimir1("ERROR los trozos no dan lo mismo: %s\n", nat32(dirección(mía[0])))
+                    errores := errores + 1
+                fin
+            fin
+        fin
+        cierra(hondo)
+    fin
+
+    ; parte «a=b» en ruta y ruta2
+    función parte_igual(t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y t[i] <> '=' hacer
+            ruta[i] := t[i]
+            i := i + 1
+        fin
+        ruta[i] := 0
+        ruta2[0] := 0
+        si t[i] = '=' entonces copiar(ruta2, t + i + 1) fin
+    fin
+
+    función número(t: puntero a byte): nat32
+        variable n: nat32
+        n := 0
+        texto_a_natural(t, n)
+        devolver n
+    fin
+
+    ; un archivo de Linux (ruta2), adentro (ruta), de ese modo
+    función pon(modo: nat32)
+        variable h, m, tam, atr, n, r, pos, total: nat32
+        variable carpeta: bool
+        h := abrir(ruta2)
+        si es_error(h) entonces
+            imprimir1("ERROR no está %s\n", nat32(dirección(ruta2[0])))
+            errores := errores + 1
+            devolver
+        fin
+        m := abre(ruta, modo, 14, tam, carpeta, atr)
+        si es_error(m) entonces
+            imprimir2("pon %s: error %X\n", nat32(dirección(ruta[0])), m)
+            cerrar(h)
+            devolver
+        fin
+        pos := 0
+        si modo = PARA_AÑADIR entonces pos := tam fin
+        total := 0
+        mientras cierto hacer
+            n := leer(h, buf, 7001)
+            si es_error(n) o n = 0 entonces romper fin
+            r := Exfat.escribe(14, pos, buf, n)
+            si es_error(r) entonces
+                imprimir1("pon: error al escribir %X\n", r)
+                romper
+            fin
+            pos := pos + r
+            total := total + r
+            si r < n entonces
+                escribir("pon: el disco se ha llenado\n")
+                romper
+            fin
+        fin
+        cerrar(h)
+        si no Exfat.cierra(14) entonces escribir("pon: falla al cerrar\n") fin
+        imprimir2("pon %s: %u octetos\n", nat32(dirección(ruta[0])), total)
+    fin
+
+    función orden(q: puntero a byte)
+        variable m, tam, atr, r, c, l, pos, n: nat32
+        variable carpeta: bool
+        variable d: arreglo [6] de nat32
+        variable p: puntero a byte
+        si iguales(q, "arbol") entonces
+            árbol("\\", 0)
+        sino si empieza_por(q, "crc:") entonces
+            c := crc_de(q + 4, 60000, l)
+            imprimir3("crc %s: %08X %u\n", nat32(q + 4), c, l)
+        sino si empieza_por(q, "lee:") entonces
+            copiar(ruta, q + 4)
+            p := buscar_car(ruta, '@')
+            si p = nulo entonces devolver fin
+            valor(p) := 0
+            p := p + 1
+            r := 0
+            mientras p[r] <> 0 y p[r] <> '#' hacer r := r + 1 fin
+            n := 1
+            si p[r] = '#' entonces
+                p[r] := 0
+                n := número(p + r + 1)
+            fin
+            pos := número(p)
+            m := abre(ruta, PARA_LEER, 15, tam, carpeta, atr)
+            si es_error(m) entonces
+                imprimir1("lee: error %X\n", m)
+                devolver
+            fin
+            r := lee(15, pos, buf, n)
+            cierra(15)
+            si es_error(r) entonces
+                imprimir1("lee: error %X\n", r)
+                devolver
+            fin
+            imprimir2("lee %u: %08X\n", r, crc(0xFFFFFFFF, buf, r) xob 0xFFFFFFFF)
+        sino si empieza_por(q, "cat:") entonces
+            m := abre(q + 4, PARA_LEER, 15, tam, carpeta, atr)
+            si es_error(m) entonces
+                imprimir1("cat: error %X\n", m)
+                devolver
+            fin
+            r := lee(15, 0, buf, 4000)
+            cierra(15)
+            si es_error(r) entonces
+                imprimir1("cat: error %X\n", r)
+                devolver
+            fin
+            buf[r] := 0
+            escribir(dirección(buf[0]))
+            escribir("\n")
+        sino si empieza_por(q, "pon:") entonces
+            parte_igual(q + 4)
+            pon(PARA_CREAR)
+        sino si empieza_por(q, "añade:") entonces
+            parte_igual(q + 6)
+            pon(PARA_AÑADIR)
+        sino si empieza_por(q, "hueco:") entonces
+            parte_igual(q + 6)
+            m := abre(ruta, PARA_ESCRIBIR, 14, tam, carpeta, atr)
+            si es_error(m) entonces
+                imprimir1("hueco: error %X\n", m)
+                devolver
+            fin
+            buf[0] := 'X'
+            r := Exfat.escribe(14, número(ruta2), buf, 1)
+            Exfat.cierra(14)
+            imprimir1("hueco: %X\n", r)
+        sino si empieza_por(q, "corta:") entonces
+            parte_igual(q + 6)
+            m := abre(ruta, PARA_ESCRIBIR, 14, tam, carpeta, atr)
+            si es_error(m) entonces
+                imprimir1("corta: error %X\n", m)
+                devolver
+            fin
+            r := Exfat.corta(14, número(ruta2))
+            Exfat.cierra(14)
+            imprimir1("corta: %X\n", r)
+        sino si empieza_por(q, "borra:") entonces
+            imprimir2("borra %s: %X\n", nat32(q + 6), Exfat.borra(0, q + 6))
+        sino si empieza_por(q, "md:") entonces
+            imprimir2("md %s: %X\n", nat32(q + 3), Exfat.crea_carpeta(0, q + 3))
+        sino si empieza_por(q, "rd:") entonces
+            imprimir2("rd %s: %X\n", nat32(q + 3), Exfat.borra_carpeta(0, q + 3))
+        sino si empieza_por(q, "ren:") entonces
+            parte_igual(q + 4)
+            imprimir3("ren %s %s: %X\n", nat32(dirección(ruta[0])), nat32(dirección(ruta2[0])), Exfat.renombra(0, ruta, ruta2))
+        sino si empieza_por(q, "atr:") entonces
+            parte_igual(q + 4)
+            imprimir2("atr %s: %X\n", nat32(dirección(ruta[0])), Exfat.atributos(0, ruta, número(ruta2)))
+        sino si empieza_por(q, "escribe:") entonces
+            m := abre(q + 8, PARA_ESCRIBIR, 14, tam, carpeta, atr)
+            r := Exfat.motivo
+            si es_ntfs entonces r := Ntfs.motivo fin
+            imprimir3("escribe %s: %X motivo %u\n", nat32(q + 8), m, r)
+            si no es_error(m) entonces cierra(14) fin
+        sino si iguales(q, "libres") entonces
+            si es_ntfs entonces r := Ntfs.libres(0, falso) sino r := Exfat.libres(0, falso) fin
+            imprimir1("libres: %u\n", r)
+        sino si iguales(q, "info") entonces
+            d[0] := clusters
+            d[1] := sc
+            d[2] := nat32(dirección(etiqueta[0]))
+            d[3] := 0
+            si ro entonces d[3] := 1 fin
+            d[4] := 0
+            si es_ntfs entonces d[4] := Ntfs.estado(0) sino si Exfat.sucio(0) entonces d[4] := 1 fin
+            imprimir("info: %u clusters de %u sectores, «%s», ro %u, estado %u\n", d)
+        sino
+            imprimir1("ERROR orden desconocida: %s\n", nat32(q))
+            errores := errores + 1
+        fin
+    fin
+
+    función principal(): byte
+        variable trozos: arreglo [64] de puntero a byte
+        variable n, i, inicio: nat32
+        variable rw: bool
+        hazcrc()
+        argumentos(args, 8192)
+        n := 0
+        trozos[0] := dirección(args[0])
+        n := 1
+        i := 0
+        mientras args[i] <> 0 hacer
+            si args[i] = '|' y n < 64 entonces
+                args[i] := 0
+                trozos[n] := dirección(args[i + 1])
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        si n < 4 entonces
+            escribir("fsprueba IMAGEN|exfat|PRIMER_SECTOR|rw|ORDEN...\n")
+            devolver 2
+        fin
+        es_ntfs := iguales(trozos[1], "ntfs")
+        inicio := número(trozos[2])
+        rw := iguales(trozos[3], "rw")
+        si no abre_imagen(0, trozos[0], rw) entonces
+            escribir("ERROR no se abre la imagen\n")
+            devolver 2
+        fin
+        si es_ntfs entonces
+            si no Ntfs.monta(0, 0, inicio, etiqueta, clusters, sc) entonces
+                escribir("no monta\n")
+                devolver 1
+            fin
+            ro := cierto
+        sino
+            si no Exfat.monta(0, 0, inicio, etiqueta, clusters, sc, ro) entonces
+                escribir("no monta\n")
+                devolver 1
+            fin
+        fin
+        para i desde 4 hasta n - 1 hacer orden(trozos[i]) fin
+        si errores > 0 entonces
+            imprimir1("errores: %u\n", errores)
+            devolver 3
+        fin
+        devolver 0
+    fin
+
+fin FsPrueba.

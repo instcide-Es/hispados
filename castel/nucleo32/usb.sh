@@ -92,6 +92,11 @@
 # con X:\PONTACTIL.TXT copia también UART.TXT y BT.BIN a lo instalado; con
 # ACPI, «fichaequipo»: aprende \UART.TXT e \I2C.TXT; el intérprete de órdenes
 # para «BT»; y lo instalado con el núcleo de la memoria).
+# (NTFS-EXFAT) Con PRUEBA_NTFS_EXFAT=1, la de NTFS y exFAT: sus entradas
+# primero (sin ACPI, el escritorio y el intérprete de órdenes; viendo el eMMC y
+# la SD con INSTALADO_SDHCI, de solo lectura: «escritura=usb»; y sin verlos).
+# Las particiones NTFS y exFAT de prueba las pone después
+# tools/mkprueba_ntfs_exfat.sh, detrás de la de Hispa-Pentium.
 # Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
 # Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
 # INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
@@ -343,6 +348,12 @@ G
       menu_efi "5. Bluetooth con la antena FIJA para el Bluetooth (el Wi-Fi se enciende pero casi no oira)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred btantena sdhci=$INSTALADO_SDHCI" "$M2" auto
       printf 'menuentry "9. Lo INSTALADO en el eMMC con el nucleo NUEVO de esta memoria, SIN ACPI (no cambia el eMMC)" {\n  multiboot2 /ESCRIT8.BIN escritorio escritura unidad=C registro sinacpi sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
     fi
+    # (NTFS-EXFAT) NTFS y exFAT, primero (los discos de dentro y la SD, de solo lectura)
+    if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then
+      menu_efi "1. NTFS y exFAT, SIN ACPI: el escritorio (Mi equipo: las unidades)" ESCRIT8.BIN "escritorio $N sinacpi${INSTALADO_SDHCI:+ sdhci=$INSTALADO_SDHCI}" "$M2" auto
+      menu_efi "2. NTFS y exFAT, SIN ACPI: el interprete de ordenes (texto: DIR, COPY, FSMIRA...)" SEMILLA.BIN "ordenes $N sinacpi${INSTALADO_SDHCI:+ sdhci=$INSTALADO_SDHCI}" "$M2" auto
+      menu_efi "3. NTFS y exFAT, SIN ACPI y sin mirar el eMMC ni la SD (si con la 1 algo va mal)" ESCRIT8.BIN "escritorio $N sinacpi" "$M2" auto
+    fi
     # (0.8.12b) lo instalado en el eMMC, sin ACPI, desde la memoria
     if [ -n "${INSTALADO_SDHCI:-}" ]; then
       printf 'menuentry "8. Hispa-Pentium INSTALADO en el eMMC, SIN ACPI (desde esta memoria; su menu no se toca)" {\n  search --no-floppy --file /HISPA/NUCLEO.BIN --set=root\n  multiboot2 /HISPA/NUCLEO.BIN escritorio escritura sinacpi registro sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
@@ -405,6 +416,11 @@ G
   # veía enorme): GRUB no deja saber desde el menú si hay EDID, así que la
   # primera pide 1920 x 1080, 1366 x 768 o 1024 x 768 (la primera que dé la
   # BIOS) y solo si no, «auto»; la de la pantalla (EDID), en la segunda
+  # (NTFS-EXFAT) por la BIOS (CSM), lo mismo
+  if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then
+    entrada "1. NTFS y exFAT, SIN ACPI: el escritorio (BIOS)" ESCRIT8.BIN "escritorio $N sinacpi"
+    entrada "2. NTFS y exFAT, SIN ACPI: el interprete de ordenes (BIOS, texto)" SEMILLA.BIN "ordenes $N sinacpi"
+  fi
   # (CD-MÚSICA) por la BIOS (CSM), lo mismo
   if [ -n "${PRUEBA_CD_MUSICA:-}" ]; then
     entrada "1. CD de musica (BIOS): el escritorio y el Reproductor con el CD" ESCRIT8.BIN "escritorio $N amedida reproducecd" "auto"
