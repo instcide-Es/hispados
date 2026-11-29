@@ -124,3 +124,19 @@ noesta g2 "SALUDO" ""
 esta g2 "sigue" "sin CONFIG.SYS (SALUDO no se ha cargado), el sistema va: "
 apaga
 }
+
+# ---- N4: un subdirectorio cuyo primer grupo no vale (un disco estropeado):
+# al crecer, no se enlaza nada en FAT[0] (el descriptor del disco) ----
+p_auditoria2_dirmalo() {
+echo "== Hispa-8086: auditoría 2, N4: un directorio con un grupo que no vale no estropea FAT[0] =="
+cp $IMG/hispa8086-360.img $T/a.img
+mmd -i $T/a.img ::MALO && python3 prueba/fat12.py $T/a.img primero MALO 1 > /dev/null || ko "N4: no se ha podido estropear MALO"
+local f0; f0=$(dd if=$T/a.img bs=1 skip=512 count=3 2> /dev/null | od -An -tx1 | tr -d ' ')
+arranca $T/a.img 486
+escribe "limpiar"; escribe "eco hola > malo\\a.txt"; sleep 2; escribe "eco sigue"
+pantalla m1
+esta m1 "sigue" "N4: el sistema sigue: "
+apaga
+local f1; f1=$(dd if=$T/a.img bs=1 skip=512 count=3 2> /dev/null | od -An -tx1 | tr -d ' ')
+if [ "$f0" = "$f1" ]; then ok "N4: FAT[0] (el descriptor del disco) sigue igual: $f1"; else ko "N4: FAT[0] ha cambiado: $f0 -> $f1"; fi
+}
