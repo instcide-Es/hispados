@@ -226,12 +226,16 @@ disco_es:
         mov ax, dx                  ; entre los sectores de una pista, en dos pasos
         xor dx, dx
         div word [d_spp]
-        mov ax, bx
+        test ax, ax                 ; (auditoría vuelta 3, V3-14) lo que no
+        jnz .lejos                  ; cabe en CHS, no: daba la vuelta y se
+        mov ax, bx                  ; escribía en otro sitio
         div word [d_spp]            ; AX = pista x caras + cara, DX = sector - 1
         mov cx, dx
         inc cl
         xor dx, dx
         div word [d_caras]          ; AX = cilindro, DX = cara
+        cmp ax, 1024
+        jae .lejos
         mov dh, dl
         mov ch, al
         mov al, ah                  ; (los dos bits altos del cilindro, con el sector)
@@ -252,6 +256,9 @@ disco_es:
         int 0x13
         dec di
         jnz .otra
+        jmp short .mal
+.lejos:
+        mov byte [d_err], 0xBB      ; (no es de la BIOS: «no se llega»)
 .mal:
         pop ax
         stc
@@ -318,7 +325,11 @@ duro_escribe:
         jmp disco_escribe
 ; busca en `mbr` la primera partición de DOS que este sistema entiende (FAT12,
 ; FAT16 o FAT16 «grande») -> SI = su fila de la tabla. CF=1 si no hay
+; (auditoría vuelta 3, V3-14) Solo una que acabe dentro de lo que alcanza la
+; BIOS por CHS (1.024 cilindros x caras x sectores): con una más allá (unos
+; 8 gigas), CF=1 y [d_lejos]=1, y no se toca
 duro_particion:
+        mov byte [d_lejos], 0
         cmp word [mbr+510], 0xAA55
         jne .no
         mov si, mbr + 0x1BE
@@ -331,14 +342,47 @@ duro_particion:
         je .esta
         cmp al, 6
         je .esta
+.sig:
         add si, 16
         loop .p
 .no:
         stc
         ret
 .esta:
+        push ax
+        push bx
+        push cx
+        push dx
+        mov ax, [d_caras]
+        mul word [d_spp]
+        mov bx, 1024                ; (los 1.024 cilindros de CHS, no los que
+        mul bx                      ; dice la BIOS: suele quitar el último)
+        mov bx, [si+8]
+        mov cx, [si+10]
+        add bx, [si+12]             ; CX:BX = donde acaba la partición
+        adc cx, [si+14]
+        jc .lejos
+        cmp cx, dx
+        ja .lejos
+        jb .bien
+        cmp bx, ax
+        ja .lejos
+.bien:
+        pop dx
+        pop cx
+        pop bx
+        pop ax
         clc
         ret
+.lejos:
+        mov byte [d_lejos], 1
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        jmp short .sig
+m_e_lejos   db "La partición de DOS de C: acaba más allá de donde llega la BIOS (unos", 10
+            db "8 gigas, el cilindro 1024): no se toca.", 10, 0
 ; si el sector de particiones de `mbr` no tiene código (un disco nuevo o hecho
 ; con otra herramienta), se le pone el nuestro, y la firma. La tabla no se toca
 duro_codigo:
@@ -522,6 +566,7 @@ d_base      resw 2                  ; el sector donde empieza (la partición)
 d_spp       resw 1                  ; sectores por pista
 d_caras     resw 1
 d_cil       resw 1                  ; cilindros del disco duro
+d_lejos     resb 1                  ; (duro_particion) hay una, pero más allá
 d_buf       resw 1
 p_xfer      resw 1                  ; el búfer de paso: la mitad buena de...
 xfer_zona   resb 2 * XFER_TAM       ; ...esta zona
