@@ -19,7 +19,8 @@
 #define R_ANTIGUO 3		/* «Teclado antiguo»: sin SSP (el PIN) */
 #define R_BLE 4			/* «Ratón BLE»: HID por GATT, SMP Just Works, el protocolo de arranque */
 #define R_BLE_TECLADO 5		/* «Teclado BLE»: HID por GATT, SMP con el código tecleado en él */
-#define N_REMOTOS 6
+#define R_MANDO 6		/* «Pro Controller»: un mando (clase 002508) cuyo SDP no dice HID */
+#define N_REMOTOS 7
 
 void mod_inicia(int clase, const char *carpeta_fw);	/* (la carpeta donde está el .sfi de mentira, para comprobarlo) */
 void mod_recibe(int clase, const uint8_t *d, int n);	/* lo que manda el anfitrión (TR_ORDEN, TR_ACL, TR_ORDEN_GRANEL) */
@@ -59,4 +60,5 @@ int mod_le_cifrado(int r);				/* conectado por BLE y cifrado */
 int mod_le_avisos(int r);				/* el anfitrión ha encendido los avisos (CCCD) */
 int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes */
 extern int mod_le_emparejados;				/* los SMP que han acabado bien */
+extern int mod_le_falla;				/* (Bluetooth-3) las próximas conexiones BLE que no llegan a hacerse (3Eh) */
 #endif

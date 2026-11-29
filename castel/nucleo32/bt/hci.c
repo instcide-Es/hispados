@@ -506,7 +506,7 @@ static void cuenta_anuncio(const u8 *dir)
 }
 
 /* (Bluetooth-2) la antena de la RTL8723BS, como la dice WIFI.BIN */
-static void dice_antena(const char *cuando)
+void bt_dice_antena(const char *cuando)
 {
 	u32 v[9];
 
@@ -705,13 +705,15 @@ static void suceso(const u8 *s, int n)
 	case EV_DISCONN_COMPLETE:
 		if (l < 4 || !(a = por_handle(le16(p + 1) & 0x0FFF)))
 			break;
-		bt_log("Desconectado de %s (motivo %02X)\n", bt_dir_corta(a->dir), p[3]);
+		bt_log("Desconectado de %s (motivo %02X%s)\n", bt_dir_corta(a->dir), p[3],
+		       p[3] == 0x3E ? ": la conexión no ha llegado a hacerse" : p[3] == 0x08 ? ": se ha dejado de oír" : "");
 		l2_desconectado(a);
-		if (a->le_con)
-			le_desconectado(a);	/* (BLE) */
+		/* (Bluetooth-3) ya no hay enlace: nada de mandarle otra desconexión */
+		a->conectado = a->cifrado = 0;
+		if (a->le_con && le_desconectado(a, p[3]))
+			break;		/* (BLE: lo vuelve a intentar, tras un 3Eh) */
 		if (a->quiere_emparejar)
 			fallo_conexion(a, "se ha cortado");
-		a->conectado = a->cifrado = 0;
 		a->estado = A_NADA;
 		bt_estado_cambia();
 		break;
@@ -1106,7 +1108,7 @@ void bt_busca(void)
 	memset(b_le, 0, sizeof b_le);
 	b_anuncios = 0, b_ndirs = 0;
 	b_inicio = bt_tics();
-	dice_antena("al empezar a buscar");
+	bt_dice_antena("al empezar a buscar");
 	bt.fin_busqueda = bt_tics() + 1600;
 	if (bt.rasgos[4] & 0x40) {
 		/* (Bluetooth-2) primero BLE solo, 5 s (los ratones de hoy son solo
@@ -1331,7 +1333,7 @@ void bt_vuelta(void)
 			       k2 ? t2 : " ninguno", b_anuncios, b_ndirs,
 			       !b_anuncios && !b_ev[EV_INQUIRY_RESULT] && !b_ev[EV_INQUIRY_RSSI] && !b_ev[EV_EXT_INQUIRY] ?
 			       " (NADA: la radio no oye; mire la antena y la máscara, abajo)" : "");
-			dice_antena("al acabar de buscar");
+			bt_dice_antena("al acabar de buscar");
 		}
 		bt_estado_cambia();
 	}

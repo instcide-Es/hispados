@@ -58,6 +58,8 @@ static struct {
 static int pendiente;		/* una LE Create Connection sin contestar: 1 la de emparejar, 2 la de la lista */
 static u32 pendiente_desde;
 static struct aparato *quiere;	/* el de la de emparejar */
+static u32 crear_en;		/* (Bluetooth-3) cuándo mandarla: tras dar tiempo a WIFI.BIN para dejar la antena */
+static int reintentos;
 
 /* ================================================================ mandar */
 static int manda(struct aparato *a, u16 cid, const u8 *d, int n)
@@ -95,17 +97,23 @@ static void crea(const u8 *dir, u8 tipo, int lista)
 	u8 p[25];
 
 	memset(p, 0, sizeof p);
-	pon16(p, 0x0060);		/* buscar: cada 60 ms, durante 30 */
-	pon16(p + 2, 0x0030);
+	pon16(p, 0x0060);		/* buscar: cada 60 ms, todo el rato (como Linux al conectar) */
+	pon16(p + 2, 0x0060);
 	p[4] = lista ? 1 : 0;		/* con la lista de aceptados, o a ese */
 	p[5] = tipo;
 	if (dir)
 		memcpy(p + 6, dir, 6);
 	p[12] = 0;			/* nuestra dirección: la pública */
-	pon16(p + 13, 0x0006);		/* cada 7,5 a 15 ms (lo de un ratón) */
-	pon16(p + 15, 0x000C);
-	pon16(p + 17, 0);		/* sin latencia de esclavo */
-	pon16(p + 19, 0x01F4);		/* 5 s sin oírse: cortado */
+	/* (Bluetooth-3: el Acer daba 3Eh, «no ha llegado a hacerse») cada 7,5 a
+	 * 30 ms, sin latencia, 4 s sin oírse, CE 0: lo que admite cualquier
+	 * ratón (Linux: 30 a 50 ms); la nuestra, pública, y la suya, la que
+	 * dio su anuncio */
+	pon16(p + 13, 0x0006);
+	pon16(p + 15, 0x0018);
+	pon16(p + 17, 0);
+	pon16(p + 19, 0x0190);
+	bt_log("BLE: LE Create Connection a %s (tipo de dirección %s), %s; cada 7,5-30 ms, supervisión 4 s\n", dir ? bt_dir_corta(dir) : "(la lista)",
+	       tipo ? "al azar" : "pública", lista ? "con la lista de aceptados" : "a ese");
 	hci_manda(OP_LE_CREATE_CONN, p, 25);
 	pendiente = lista ? 2 : 1;
 	pendiente_desde = bt_tics();
@@ -145,6 +153,7 @@ int le_empareja(struct aparato *a)
 	a->desde = bt_tics();
 	bt_em(EM_EN_CURSO, a, 0);
 	bt_log("Emparejar con %s (%s), por BLE\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre");
+	reintentos = 0;
 	if (a->conectado && a->le_con) {
 		/* (ya conectado: directamente al SMP) */
 		struct aparato *x = a;
@@ -154,7 +163,10 @@ int le_empareja(struct aparato *a)
 		manda(x, CID_SMP, d, 7);
 		return 0;
 	}
-	crea(a->dir, a->le_tipo, 0);
+	/* (Bluetooth-3) 1,5 s: WIFI.BIN ve «emparejando» (la 245) cada segundo y
+	 * deja la antena al Bluetooth; conectar antes, con la antena por turnos,
+	 * no llegaba a hacerse (3Eh) */
+	crear_en = bt_tics() + 150;
 	return 0;
 }
 
@@ -591,12 +603,26 @@ void le_cifrado(struct aparato *a, int bien)
 	gatt_empieza(a);
 }
 
-void le_desconectado(struct aparato *a)
+int le_desconectado(struct aparato *a, int motivo)
 {
+	int otra = smp.a == a || a->quiere_emparejar;
+
 	if (smp.a == a)
 		smp.a = 0, smp.paso = 0;
 	a->le_con = 0;
 	a->le_paso = G_NADA;
+	/* (Bluetooth-3) 3Eh: la conexión no ha llegado a hacerse: otra vez (2) */
+	if (motivo == 0x3E && otra && reintentos < 2) {
+		reintentos++;
+		bt_log("BLE: con %s no se ha llegado a conectar (3Eh): otra vez (%u de 2)\n", bt_dir_corta(a->dir), reintentos);
+		quiere = a;
+		a->quiere_emparejar = 1;
+		a->estado = A_CONECTANDO;
+		a->desde = bt_tics();
+		crear_en = bt_tics() + 50;
+		return 1;
+	}
+	return 0;
 }
 
 /* lo que llega por L2CAP de una conexión BLE (los canales fijos) */
@@ -632,6 +658,11 @@ void le_vuelta(void)
 		bt_log("SMP: %s no contesta (en el paso %u)\n", bt_dir_corta(a->dir), smp.paso);
 		falla_smp(a, 0x08, smp.paso == 2 ? "no se ha tecleado el código" : "no contesta");
 	}
+	if (crear_en && quiere && (int)(t - crear_en) >= 0) {
+		crear_en = 0;
+		bt_dice_antena("al conectar por BLE");
+		crea(quiere->dir, quiere->le_tipo, 0);
+	}
 	if (pendiente == 1 && (int)(t - pendiente_desde) > 1500) {
 		bt_log("BLE: el aparato no se anuncia (¿está en modo de emparejar?)\n");
 		cancela();
@@ -639,7 +670,7 @@ void le_vuelta(void)
 			bt_fallo(quiere, "no contesta (¿está en modo de emparejar?)");
 		quiere = 0;
 	}
-	if (pendiente || quiere || smp.a || bt.buscando || bt.buscando_le || !bt.encendido || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR)
+	if (pendiente || quiere || crear_en || smp.a || bt.buscando || bt.buscando_le || !bt.encendido || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR)
 		return;
 	/* los BLE emparejados que no están: a la lista de aceptados, y esperar a que se anuncien */
 	for (i = 0; i < MAX_APARATOS; i++)

@@ -538,9 +538,12 @@ static void prueba_ble(void)
 	memset(hid_altas, 0, sizeof hid_altas);
 	memset(hid_ult_n, 0, sizeof hid_ult_n);
 	hid_n = 0;
-	/* el ratón: Just Works */
+	/* el ratón: Just Works (y, como en el Acer, la primera vez no llega a
+	 * conectar: 3Eh; se intenta otra vez) */
+	mod_le_falla = 1;
 	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE: empieza (LE Create Connection)");
 	HASTA(20, ap(R_BLE)->estado == A_LISTO);
+	mira(mod_le_falla == 0 && strstr(ultimo_log, "") != 0, "(Bluetooth-3) la primera conexión no llega a hacerse (3Eh): otra vez, y sin mandar Disconnect a un enlace que ya no está");
 	a = ap(R_BLE);
 	mira(a->emparejado && a->le_clave && mod_le_emparejados == 1 && bt.em != EM_TECLEAR, "el ratón BLE: emparejado con Just Works (el SMP de antes), con su LTK");
 	mira(a->estado == A_LISTO && mod_le_avisos(R_BLE) && mod_le_protocolo(R_BLE) == 0 && a->h_ms == 0x0005 && a->h_cccd == 0x0006,
@@ -609,6 +612,35 @@ static void prueba_ble(void)
 	HASTA(5, !mod_le_cifrado(R_BLE));
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
+}
+
+/* (Bluetooth-3) un mando barato (el «Pro Controller» del Acer): su SDP no
+ * dice HID, pero es un periférico de la clase de los mandos: se abren sus
+ * canales HID igual, se queda conectado y sus informes van a BT.LOG, no al
+ * núcleo */
+static void prueba_mando(void)
+{
+	struct aparato *a;
+	int antes;
+
+	printf("== un mando cuyo SDP no dice HID ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_MANDO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	a = ap(R_MANDO);
+	mira(a && a->visto && ((a->clase >> 8) & 0x1F) == 5, "visto el mando (clase 002508)");
+	memset(hid_altas, 0, sizeof hid_altas);
+	antes = hid_n;
+	bt_empareja(dir_de(R_MANDO));
+	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+	a = ap(R_MANDO);
+	mira(a->emparejado && a->es_hid && a->mando && a->estado == A_LISTO && mod_protocolo(R_MANDO) == -1,
+	     "emparejado; sin HID en su SDP, sus canales HID se abren igual (como Linux), sin cambiarle el protocolo");
+	HASTA(2, mod_mueve(R_MANDO, 1, 2, 0, 0) == 0);
+	HASTA(2, 0);
+	mira(hid_n == antes && !hid_altas[0] && !hid_altas[1] && mod_conectado(R_MANDO), "sus informes no van al núcleo (todavía), y sigue conectado");
 }
 
 /* (BT-UART) la Realtek RTL8723BS por la UART (el Acer One 10): el H5, su
@@ -743,6 +775,7 @@ int main(int argc, char **argv)
 	prueba_malos();
 	prueba_intel();
 	prueba_ble();
+	prueba_mando();
 	prueba_uart();
 	if (getenv("BT_FW_REAL"))
 		prueba_uart_real(getenv("BT_FW_REAL"));

@@ -104,7 +104,7 @@ static void mira_coex(void)
 	else if (d & 0x20000)
 		e = 3;				/* (buscando o emparejando) */
 	else
-		e = (d >> 8) & 0xFF ? 2 : 1;
+		e = (d >> 8) & 0xFF || (d & 0x80000) ? 2 : 1;	/* (con algo conectado, aunque no sea del núcleo: como un HID) */
 	rtl_coex(e);
 	/* (Bluetooth-2) para BT.LOG: cómo está la antena (la 249) */
 	{

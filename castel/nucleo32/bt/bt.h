@@ -134,6 +134,7 @@ void bt_hid(int op, int ranura, int clase, const u8 *d, int n);
 void bt_azar(void *d, u32 n);
 void bt_guarda(void);			/* los emparejados han cambiado: a BT.INI */
 void bt_estado_cambia(void);		/* para el núcleo (la 245) */
+void bt_dice_antena(const char *cuando);	/* (Bluetooth-3) la antena, a BT.LOG */
 int bt_antena(u32 v[9]);		/* (Bluetooth-2) la antena de la RTL8723BS, de WIFI.BIN (la 249): -1 si no se sabe */
 void bt_a_437(char *d, const u8 *s, int n, int cabe);	/* un nombre que llega (UTF-8), como lo enseñan las ventanas */
 #ifdef HL_PENTIUM_BT
@@ -272,7 +273,7 @@ int le_empareja(struct aparato *a);
 void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
 void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
 void le_cifrado(struct aparato *a, int bien);
-void le_desconectado(struct aparato *a);
+int le_desconectado(struct aparato *a, int motivo);	/* 1 si lo vuelve a intentar */
 int le_llega(struct aparato *a, u16 cid, const u8 *d, int n);
 int le_olvida(struct aparato *a);
 void le_vuelta(void);

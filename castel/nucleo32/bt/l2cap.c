@@ -189,7 +189,8 @@ static void sdp_pide(struct canal *c)
 	n += 2;					/* (el largo, luego) */
 	d[n++] = 0x35, d[n++] = 3, d[n++] = 0x19, d[n++] = 0x11, d[n++] = 0x24;
 	d[n++] = 0x02, d[n++] = 0x80;		/* hasta 640 octetos por respuesta */
-	d[n++] = 0x35, d[n++] = 5, d[n++] = 0x0A, d[n++] = 0x02, d[n++] = 0x00, d[n++] = 0x02, d[n++] = 0xFF;
+	/* (Bluetooth-3) todos los atributos (0000-FFFF), como BlueZ */
+	d[n++] = 0x35, d[n++] = 5, d[n++] = 0x0A, d[n++] = 0x00, d[n++] = 0x00, d[n++] = 0xFF, d[n++] = 0xFF;
 	k = sdp.cont[0];
 	memcpy(d + n, sdp.cont, k + 1);
 	n += k + 1;
@@ -235,33 +236,39 @@ static const u8 *atributo(const u8 *p, int n, u16 id, int *largo)
 {
 	int c, d, l, i;
 
-	/* la lista de registros, el primer registro... */
+	int nr, j;
+	const u8 *r;
+
+	/* la lista de registros y, (Bluetooth-3) en cada registro, no solo el
+	 * primero, parejas de identificador y valor */
 	l = elemento(p, n, &c, &d);
 	if (l < 0 || c != 6 || d + l > n)
 		return 0;
 	p += d, n = l;
-	l = elemento(p, n, &c, &d);
-	if (l < 0 || c != 6 || d + l > n)
-		return 0;
-	p += d, n = l;
-	/* ...y en él, parejas de identificador y valor */
-	i = 0;
-	while (i < n) {
-		int lv, dv, cv;
-		u16 este;
-		l = elemento(p + i, n - i, &c, &d);
-		if (l != 2 || c != 1)
+	for (j = 0; j < n;) {
+		l = elemento(p + j, n - j, &c, &d);
+		if (l < 0 || c != 6 || j + d + l > n)
 			return 0;
-		este = (p[i + d] << 8) | p[i + d + 1];
-		i += d + l;
-		lv = elemento(p + i, n - i, &cv, &dv);
-		if (lv < 0 || i + dv + lv > n)
-			return 0;
-		if (este == id) {
-			*largo = dv + lv;
-			return p + i;
+		r = p + j + d, nr = l;
+		j += d + l;
+		i = 0;
+		while (i < nr) {
+			int lv, dv, cv;
+			u16 este;
+			l = elemento(r + i, nr - i, &c, &d);
+			if (l != 2 || c != 1)
+				break;
+			este = (r[i + d] << 8) | r[i + d + 1];
+			i += d + l;
+			lv = elemento(r + i, nr - i, &cv, &dv);
+			if (lv < 0 || i + dv + lv > nr)
+				break;
+			if (este == id) {
+				*largo = dv + lv;
+				return r + i;
+			}
+			i += dv + lv;
 		}
-		i += dv + lv;
 	}
 	return 0;
 }
@@ -271,6 +278,15 @@ static void sdp_acaba(struct aparato *a)
 	const u8 *v;
 	int n, c, d, l, k;
 
+	/* (Bluetooth-3) la respuesta, en bruto (las primeras 256), en BT.LOG */
+	for (k = 0; k < sdp.n && k < 256; k += 64) {
+		char h[140];
+		int i, m = sdp.n - k > 64 ? 64 : sdp.n - k;
+		for (i = 0; i < m; i++)
+			formatear(h + 2 * i, 3, "%02X", sdp.b[k + i]);
+		h[2 * m] = 0;
+		bt_log("SDP de %s, en bruto (%u-%u de %u): %s\n", bt_dir_corta(a->dir), k, k + m - 1, sdp.n, h);
+	}
 	a->es_hid = 0;
 	v = atributo(sdp.b, sdp.n, 0x0206, &n);
 	if (v) {
@@ -312,6 +328,14 @@ static void sdp_acaba(struct aparato *a)
 		for (k = 0; k + 3 < a->desc_n; k++)
 			if (a->desc[k] == 0x05 && a->desc[k + 1] == 0x01 && a->desc[k + 2] == 0x09 && (a->desc[k + 3] == 0x04 || a->desc[k + 3] == 0x05))
 				a->mando = 1;
+	/* (Bluetooth-3) un periférico (clase 5) que no se deja entender por SDP,
+	 * como los mandos baratos: HID igual, como hacen Linux y ellos */
+	if (!a->es_hid && ((a->clase >> 8) & 0x1F) == 5) {
+		a->es_hid = 1;
+		bt_log("SDP de %s: no dice que sea HID, pero es un periférico (clase %06X): se abren sus canales HID igual\n", bt_dir_corta(a->dir), a->clase);
+	}
+	if (!a->hid_clase && !a->mando && ((a->clase >> 8) & 0x1F) == 5 && (((a->clase >> 2) & 0x0F) == 1 || ((a->clase >> 2) & 0x0F) == 2))
+		a->mando = 1;		/* (joystick o gamepad, por su clase) */
 	if (!a->hid_clase && !a->mando)
 		a->hid_clase = ((a->clase >> 6) & 3);	/* (la clase del aparato: 1 teclado, 2 ratón, 3 los dos) */
 	bt_log("SDP de %s: %s%s; descriptor de %u octetos%s\n", bt_dir_corta(a->dir), a->es_hid ? "HID" : "no es HID",
@@ -337,20 +361,19 @@ static void sdp_llega(struct canal *c, const u8 *d, int n)
 
 	if (n < 7 || d[0] != 0x07) {
 		bt_log("SDP: una respuesta que no se esperaba (%02X)\n", n ? d[0] : 0);
-		cierra(c);
-		return;
+		goto mal;
 	}
 	k = (d[5] << 8) | d[6];
 	if (7 + k + 1 > n || sdp.n + k > (int)sizeof sdp.b) {
-		cierra(c);
-		return;
+		bt_log("SDP: una respuesta que no cuadra (%u octetos)\n", k);
+		goto mal;
 	}
 	memcpy(sdp.b + sdp.n, d + 7, k);
 	sdp.n += k;
 	cl = d[7 + k];
 	if (cl > 16 || 7 + k + 1 + cl > n) {
-		cierra(c);
-		return;
+		bt_log("SDP: la continuación no cuadra (%u)\n", cl);
+		goto mal;
 	}
 	memcpy(sdp.cont, d + 7 + k, cl + 1);
 	if (cl) {
@@ -367,6 +390,16 @@ static void sdp_llega(struct canal *c, const u8 *d, int n)
 	} else {
 		bt_log("%s no es un teclado ni un ratón: no se usa\n", bt_dir_corta(c->a->dir));
 		c->a->estado = A_LISTO;
+	}
+	return;
+mal:
+	/* (Bluetooth-3) el SDP no se entiende: con lo que haya llegado y su clase */
+	sdp_acaba(c->a);
+	cierra(c);
+	if (c->a->es_hid) {
+		c->a->estado = A_HID;
+		c->a->desde = bt_tics();
+		abre(c->a, PSM_HID_CTRL);
 	}
 }
 
@@ -396,10 +429,12 @@ static void hid_listo(struct aparato *a)
 	a->protocolo = 0;
 	if (!a->boot && a->desc_n && !(a->hid_clase & HID_TECLADO))
 		a->protocolo = 1;
-	if (k) {
+	if (k && !a->mando) {
 		d[0] = 0x70 | a->protocolo;	/* SET_PROTOCOL */
 		manda(a, k->rcid, d, 1);
 	}
+	if (a->mando)
+		a->protocolo = 1;	/* (un mando: con el de informes, el suyo; no se le cambia) */
 	a->estado = A_LISTO;
 	bt_log("HID listo: %s (%s), con el protocolo %s\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre",
 	       a->protocolo ? "de informes (su descriptor)" : "de arranque");
@@ -625,6 +660,7 @@ static void senales(struct aparato *a, const u8 *d, int n)
 					a->es_hid = ((a->clase >> 8) & 0x1F) == 5;
 					a->boot = 1;
 					a->hid_clase = (a->clase >> 6) & 3;
+					a->mando = a->es_hid && !a->hid_clase && (((a->clase >> 2) & 0x0F) == 1 || ((a->clase >> 2) & 0x0F) == 2);
 					if (a->es_hid) {
 						a->estado = A_HID;
 						abre(a, PSM_HID_CTRL);

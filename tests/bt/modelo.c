@@ -164,6 +164,7 @@ static struct remoto {
 	u16 le_ediv;
 	int le_con_ltk;				/* emparejado por BLE */
 	int le_cccd, le_proto;
+	int sdp_mal;				/* (Bluetooth-3) su SDP no dice HID (los mandos baratos) */
 } rem[N_REMOTOS];
 static void att_r(struct remoto *r, const u8 *d, int n);
 static void smp_r(struct remoto *r, const u8 *d, int n);
@@ -391,6 +392,10 @@ static void abre_el(struct remoto *r, u16 psm)
 /* SDP: lo de su registro HID, partido de 100 en 100 (para que haga falta seguir) */
 static int registro(struct remoto *r, u8 *d)
 {
+	if (r->sdp_mal) {
+		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
+		return 2;
+	}
 	int n = 0, k, ini, ini2;
 
 	if (!r->hid) {
@@ -792,7 +797,8 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 /* ================================================== (BLE) el ratón y el teclado BLE */
 void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
 void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
-int mod_le_emparejados;
+int mod_le_emparejados, mod_le_falla;
+static u16 handle_caido = 0xFFFF;		/* (Bluetooth-3) el de la conexión que no llegó a hacerse */
 static int le_pendiente, le_lista;		/* la LE Create Connection del anfitrión: 1 a uno, 2 con la lista */
 static int le_quien;				/* (a uno) a cuál */
 static u8 le_wl[8][7];
@@ -1411,6 +1417,8 @@ static void acl(const u8 *d, int n)
 	pon16(e + 3, 1);
 	ev(0x13, e, 5);
 	if (!r) {
+		if (h == handle_caido)
+			return;	/* (lo que salió antes de enterarse del 3Eh: normal) */
 		fallo("ACL a una conexión que no hay", h);
 		return;
 	}
@@ -1476,8 +1484,18 @@ void mod_tic(u32 t)
 			}
 			break;
 		case P_LE_CONN:
-			if (le_pendiente && !r->conectado)
+			if (le_pendiente && !r->conectado) {
 				le_conn_complete(r, 0);
+				if (mod_le_falla > 0) {
+					/* (Bluetooth-3) como en el Acer: conecta y a los 80 ms, 3Eh */
+					u8 o[4];
+					mod_le_falla--;
+					r->conectado = 0;
+					handle_caido = r->handle;
+					o[0] = 0, o[1] = r->handle, o[2] = r->handle >> 8, o[3] = 0x3E;
+					ev(0x05, o, 4);
+				}
+			}
 			break;
 		case P_TECLEA_CODIGO:
 			fprintf(stderr, "modelo: la persona teclea el código en «%s»\n", r->nombre);
@@ -1725,6 +1743,9 @@ void mod_inicia(int clase, const char *carpeta)
 	pon_remoto(R_BLE_TECLADO, "Teclado BLE", 0x06, 0, 2, 0, 0, 0, 0, 0, 0);
 	rem[R_BLE_TECLADO].le = 1;
 	rem[R_BLE_TECLADO].le_kb = 1;
+	pon_remoto(R_MANDO, "Pro Controller", 0x07, 0x002508, 3, 1, 1, 0, 0, 0, 0);
+	rem[R_MANDO].sdp_mal = 1;
+	mod_le_falla = 0;
 	le_pendiente = 0, n_wl = 0;
 	free(fw_esperado);
 	fw_esperado = 0;

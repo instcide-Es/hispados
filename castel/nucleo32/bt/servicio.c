@@ -411,8 +411,15 @@ static void dice_estado(void)
 	else
 		formatear(t, sizeof t, "sin adaptador");
 	/* (bit 8: buscando o emparejando, para que WIFI.BIN deje la antena) */
-	sc(SC_BT_ESTADO, estado_bt | (bt.buscando || bt.buscando_le || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR ||
-				    bt.em == EM_PIN ? 0x100 : 0), (u32)t, 0);
+	{
+		/* (Bluetooth-3, bit 9: hay algo conectado, aunque no sea del núcleo) */
+		int i2, con2 = 0;
+		for (i2 = 0; i2 < MAX_APARATOS; i2++)
+			if (aparatos[i2].usado && aparatos[i2].conectado)
+				con2 = 1;
+		sc(SC_BT_ESTADO, estado_bt | (bt.buscando || bt.buscando_le || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR ||
+					    bt.em == EM_PIN ? 0x100 : 0) | (con2 ? 0x200 : 0), (u32)t, 0);
+	}
 }
 
 static struct bt_estado est;
