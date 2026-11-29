@@ -17,9 +17,21 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 ## Dónde estamos
 
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
-Versión 0.16.
+Versión 0.17.
 
-**Lo nuevo en la 0.16**, para quien lo usa: **los arreglos de la segunda
+**Lo nuevo en la 0.17**, para quien lo usa: **lo que lee CONFIG.SYS va
+aparte del núcleo**, en `CONFIG86.BIN` (569 octetos), y así el núcleo baja a
+15.999 octetos y deja sitio para lo que venga. El núcleo lo carga en lo alto
+de su segmento (`CFG_ORG`, FA00h) solo si hay un CONFIG.SYS; CONFIG86.BIN
+guarda los `DEVICE=` y el núcleo los carga después. Sin CONFIG86.BIN el
+sistema arranca igual, sin leer CONFIG.SYS, y lo dice. FORMATEA /S, SISTEMA
+e INSTALAR lo copian con el núcleo. Y tres arreglos más de la segunda vuelta
+de la auditoría: si la FAT no se puede leer es un error (N3), un directorio
+con un grupo malo ya no toca FAT[0] al crecer (N4), y crear un archivo
+(INT 21h/3Ch) sin fichas libres ya no lo deja vacío (N5). La batería de la
+0.17: BATERIA_017.
+
+**Lo de la 0.16**, para quien lo usa: **los arreglos de la segunda
 vuelta de la auditoría** (29-11-2026). INSTALAR, si se instala encima de un C:
 que ya arranca otro sistema (MS-DOS, FreeDOS...), lo dice y pregunta, y antes
 guarda su AUTOEXEC.BAT y su CONFIG.SYS en .BAK; un `DEVICE=` con varios
@@ -203,8 +215,8 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): 992 comprobaciones en
-  QEMU, en sesenta y seis partes (con las de PLUMA, CUENTAS, los juegos,
+- **Prueba automática** (`make -C h8086 prueba`): COMPROBACIONES_017 comprobaciones en
+  QEMU, en PARTES_017 partes (con las de PLUMA, CUENTAS, los juegos,
   INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
   (`prueba/partes_16.sh`) y las de los
   controladores de DOS y la red, `prueba/partes_drivers.sh`; unas hora y cuarto) (y la batería entera se pasa también con el
@@ -806,8 +818,8 @@ SISTEMA unidad: [/A]
 
 Deja de arranque un disco **que ya tiene formato**, sin tocar sus archivos:
 escribe el sector de arranque de Hispa-8086 conservando las medidas del disco
-(su BPB) y copia a la raíz `NUCLEO86.SYS` y `COMMAND.COM`, que toma de la
-unidad en la que está la propia orden. En el disco duro, además, deja dichos
+(su BPB) y copia a la raíz `NUCLEO86.SYS`, `COMMAND.COM` y (desde la 0.17)
+`CONFIG86.BIN`, si está, que toma de la unidad en la que está la propia orden. En el disco duro, además, deja dichos
 en el sector de arranque los sectores que hay delante de la partición y las
 medidas del disco según la BIOS, marca la partición como activa y, si el
 sector de particiones no tiene código, le pone el nuestro.
@@ -952,6 +964,17 @@ CONFIG.SYS se lee dos veces: primero todo menos los `DEVICE=`, que decide lo
 que miden la tabla de archivos y la reserva, y luego los `DEVICE=`, que se
 cargan detrás.
 
+Desde la 0.17, lo que lee CONFIG.SYS no está en el núcleo sino en
+`\CONFIG86.BIN` (`h8086/config86.asm`). Si hay CONFIG.SYS, el núcleo lo carga
+en su segmento, en `CFG_ORG` (FA00h, hasta `CFG_TAM` octetos: por encima de
+las tablas más grandes y por debajo de FFE0h). En la primera pasada guarda los
+`DEVICE=` (en `dv_lineas`) y el núcleo los carga después, en la segunda.
+`config86.asm` usa las rutinas y las variables del núcleo por su nombre: el
+Makefile saca sus valores del mapa de NASM (`sim86.py`, que escribe
+`nucleo_sim.inc`), y no deja pasar un CONFIG86.BIN que no quepa. Sin
+CONFIG86.BIN, el sistema arranca sin leer CONFIG.SYS y dice
+`Sin CONFIG86.BIN: no se lee CONFIG.SYS.`
+
 ## Pasar archivos (PASAR)
 
 Lo que más se echa de menos al restaurar una de estas máquinas es meter y
@@ -1042,7 +1065,9 @@ unos 55 minutos;
 | `h8086/mbr.asm` | el sector de particiones del disco duro |
 | `h8086/nucleo.asm` | el núcleo: arranque, el puente, INT 21h, consola, el equipo |
 | `h8086/alta.inc` | en un 286: el gestor de memoria extendida (XMS 2.0) y la subida a la HMA |
-| `h8086/config.inc` | CONFIG.SYS, y cargar los controladores (DEVICE=) |
+| `h8086/config.inc` | cargar CONFIG86.BIN y los controladores (DEVICE=) |
+| `h8086/config86.asm` | CONFIG86.BIN (0.17): lo que lee CONFIG.SYS, aparte del núcleo |
+| `h8086/sim86.py` | los símbolos del núcleo (de su mapa de NASM) para CONFIG86.BIN |
 | `h8086/dispositivos.inc` | la cadena de dispositivos: NUL, CON, AUX, PRN; las peticiones |
 | `h8086/disco.inc` | sectores (también INT 25h y 26h), FAT, unidades, directorios, rutas y archivos abiertos |
 | `h8086/archivos.inc` | las funciones de archivos y directorios de INT 21h |

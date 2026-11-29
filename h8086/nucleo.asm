@@ -41,7 +41,7 @@ HIST_TAM    equ 384                 ; octetos para las líneas tecleadas antes (
 RUTA_MAX    equ 80
 DIR_MAX     equ 64                  ; letras del directorio de trabajo
 PILA_TAM    equ 768
-VERSION10   equ 16                  ; la versión del núcleo (0.16: el 16)
+VERSION10   equ 17                  ; la versión del núcleo (0.17: el 17)
 FILES_MAX   equ 64                  ; lo más que admite FILES= de CONFIG.SYS
 CFG_ORG     equ 0xFA00              ; (0.17) dónde va CONFIG86.BIN en el segmento del núcleo:
 CFG_TAM     equ 0x5E0               ; por encima de las tablas más grandes (FILES=64 y
@@ -1891,7 +1891,7 @@ cpu_detecta:
 ; =============================================================================
 ;  Los textos del núcleo (página 437)
 ; =============================================================================
-m_titulo    db 10, "Hispa-8086 0.16 - de la familia Hispa-DOS", 10
+m_titulo    db 10, "Hispa-8086 0.17 - de la familia Hispa-DOS", 10
             db "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.", 10, 10, 0
 m_sin_command db "Falta COMMAND.COM.", 10, 0
 m_sin_shell db "SHELL= no se puede lanzar: se usa COMMAND.COM.", 10, 0
