@@ -1,4 +1,4 @@
-BT.BIN: el Bluetooth de Hispa-Pentium (el paquete «bluetoot» 0.1)
+BT.BIN: el Bluetooth de Hispa-Pentium (el paquete «bluetoot» 0.2)
 
 Lo que hace
 -----------
@@ -26,17 +26,35 @@ no es software libre, así que no va con Hispa-Pentium). Se pone en una
 carpeta FIRMWARE de la memoria USB o en \HISPA\FIRMWARE; si falta, BT.LOG
 dice cuál y de dónde bajarlo.
 
+Los ratones y teclados de bajo consumo (BLE)
+--------------------------------------------
+Se emparejan igual (los ratones, sin preguntar nada; los teclados, con el
+código que sale en grande y se teclea en ellos) y se vuelven a conectar
+solos en cuanto se encienden. Van con el protocolo de arranque, el que
+tienen casi todos.
+
+El Bluetooth de las tabletas (la Realtek RTL8723BS)
+---------------------------------------------------
+En las tabletas Bay Trail como el Acer One 10, el Bluetooth va dentro del
+chip del Wi-Fi y se habla por un puerto serie (la HSUART), no por USB. Lo
+que hace falta lo aprende una vez un arranque con ACPI (\UART.TXT). Necesita
+el firmware de Realtek, de linux-firmware (carpeta rtl_bt):
+rtl8723bs_fw.bin y rtl8723bs_config-OBDA8723.bin (o rtl8723bs_config.bin),
+en \FIRMWARE; se puede repartir con su licencia (LICENCE.rtlwifi_firmware.txt),
+pero no es libre, así que no va con Hispa-Pentium. El Wi-Fi y el Bluetooth
+se reparten la antena solos.
+
 Lo que no hace todavía
 ----------------------
-Emparejar los aparatos de Bluetooth de bajo consumo (BLE): se ven en la
-lista, pero emparejarlos llega en la etapa 2 b. Tampoco el sonido por
-Bluetooth (auriculares, altavoces).
+Los aparatos BLE que solo tienen el protocolo de informes. Tampoco el
+sonido por Bluetooth (auriculares, altavoces).
 
 Las licencias
 -------------
 BT.BIN: Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o
 posterior (el texto entero, detrás). De BlueZ y de Linux (btusb, btintel;
 GPL-2.0 o posterior) se han tomado los hechos: los números de las órdenes,
-el orden de los pasos y los nombres de los firmwares. Lleva Monocypher
+el orden de los pasos y los nombres de los firmwares; y de hci_h5.c y
+btrtl.c (el HCI de 3 hilos y la Realtek), lo mismo. Lleva Monocypher
 (terceros/monocypher, de Loup Vaillant: CC0 o BSD de 2 cláusulas) para
 cifrar las claves de BT.INI.
