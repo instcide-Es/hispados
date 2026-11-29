@@ -46,6 +46,13 @@ módulo Panelaj
     público constante AJ_TP_ZONA = 29           ; el ancho del borde, en % (4 a 20)
     público constante AJ_TP_HAY = 30            ; (solo leer) 0 ninguno, 1 Synaptics, 2 Synaptics como ratón, 3 ALPS, 4 Elantech
     público constante AJ_TP_GRABA = 31          ; grabar N segundos (1 a 60); 0, guardar TOUCHPAD.TXT; al leer, los que quedan; 1000 + octeto, inyectar (tp_simulado)
+    ; (TABLETA) la forma de uso y el teclado en pantalla
+    público constante AJ_FORMA = 32             ; 0 Escritorio, 1 Tableta, 2 Automático
+    público constante AJ_NO_PREGUNTAR = 33      ; 1: en Automático, no volver a preguntar
+    público constante AJ_LETRA_TABLETA = 34     ; 0 normal, 1 grande, 2 muy grande
+    público constante AJ_CORRECTOR = 35         ; 1: el teclado en pantalla propone palabras
+    público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro
+    público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
     público constante MAX_TEMAS = 6
     público constante SOLO_LEER = 0xFFFFFFFF
 

@@ -168,7 +168,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos     ; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop     ; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -631,6 +631,52 @@ módulo Usuario
             crear_tarea("aviso", nat32(dirección(repinta_aviso)), 0)
         fin
         devolver 0
+    fin
+
+    ; (TABLETA) las llamadas 260 a 263: el teclado en pantalla (tecladop.cas)
+    variable campos_dichos: nat32
+    función atender_tableta(n: nat32, a: nat32, b: nat32): nat32
+        variable p: puntero a ent32
+        variable t: arreglo [24] de ent32
+        si no escritorio_en_marcha entonces devolver NO_VALE fin
+        según nat16(n)
+            caso 260:
+                si b = 0 entonces
+                    si pon_campo(a, actual.id, 0, 0, 0, 0) entonces devolver 0 fin
+                    devolver NO_VALE
+                fin
+                si no puede(b, 16, falso) entonces devolver NO_VALE fin
+                p := puntero(b)
+                si p[0] < -8192 o p[0] > 8192 o p[1] < -8192 o p[1] > 8192 o p[2] < 0 o p[2] > 8192 o p[3] < 0 o p[3] > 8192 entonces devolver NO_VALE fin
+                si no pon_campo(a, actual.id, p[0], p[1], p[2], p[3]) entonces devolver NO_VALE fin
+                ; (dónde queda en la pantalla, por el puerto serie: para las pruebas)
+                si campos_cambios <> campos_dichos y campo_activo(dirección(t[0])) entonces
+                    campos_dichos := campos_cambios
+                    imprimir4("tableta: campo de texto en (%d, %d), %d x %d\n", nat32(t[0] + t[2] div 2), nat32(t[1] + t[3] div 2), nat32(t[2]), nat32(t[3]))
+                fin
+                devolver 0
+            caso 261:
+                si no puede(b, 96, cierto) entonces devolver NO_VALE fin
+                estado(dirección(t[0]))
+                copiar_memoria(puntero(b), puntero(nat32(dirección(t[0]))), 96)
+                devolver 0
+        fin
+        ; lo demás, solo el teclado en pantalla (lo lanza el escritorio)
+        si tarea_teclado = 0 o actual.id <> tarea_teclado entonces devolver DENEGADO fin
+        si n = 262 entonces
+            si teclea(a) entonces devolver 0 fin
+            devolver NO_VALE
+        fin
+        según a
+            caso 0: devolver crea(actual.id, ent32(b))
+            caso 1:
+                enseña(b = 1)
+                devolver 0
+            caso 2:
+                si recoloca(ent32(b)) entonces devolver 0 fin
+                devolver NO_VALE
+        fin
+        devolver NO_VALE
     fin
 
     función puede(inicio: nat32, n: nat32, para_escribir: bool): bool
@@ -1118,6 +1164,8 @@ módulo Usuario
                     devolver cambia_mando(b, c)
                 fin
                 devolver atender_multimedia(a, b, c)
+            caso 260..263:
+                devolver atender_tableta(n, a, b)       ; (TABLETA) el teclado en pantalla (tecladop.cas)
             caso 240..249:
                 ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo

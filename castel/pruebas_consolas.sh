@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# pruebas_consolas.sh - la parte 65 (SOLO=consolas: Hispa-Nes e Hispa-System
+# pruebas_consolas.sh - la parte 66 (SOLO=consolas: Hispa-Nes e Hispa-System
 # para Hispa-Pentium, el paquete «consolas», nucleo32/consolas/) de
 # pruebas.sh, que lee este archivo («.»): la función parte_consolas, con los
 # ayudantes de pruebas.sh (ok, ko, mira, miracap) y sus carpetas ($AQUI, $P, $G).

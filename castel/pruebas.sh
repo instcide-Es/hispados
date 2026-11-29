@@ -324,12 +324,18 @@
 #      Acer); sin ACPI, con «tactilsim» (la DesignWare de mentira, registro a registro, con
 #      una pantalla FocalTech en 38h): tocar, mantener y arrastrar en el escritorio; «i2c=»;
 #      la batería por GenericSerialBus (acpi_sim) y el Administrador de dispositivos.
+#  65. (TABLETA, SOLO=tableta) El modo tableta y el teclado en pantalla (pruebas_tableta.sh):
+#      el teclado en el anfitrión (la distribución, las variantes, el corrector, deshacer);
+#      en QEMU con la tableta de QEMU como pantalla táctil: la pantalla de inicio, abrir y
+#      cerrar con las barras, deslizar, los ajustes rápidos, girar 90 grados, pasar al
+#      escritorio en caliente, Automático sin teclado (la pregunta, enchufar y quitar un
+#      teclado USB) y el teclado en pantalla escribiendo «año\@ áéí» y «qeu tal estas».
 #  64. (BT-UART, SOLO=btuart) El Bluetooth de la UART del Acer One 10 (pruebas_btuart.sh): la
 #      RTL8723BS por la HSUART de LPSS con el H5 y su firmware (de mentira): la pila en el
 #      anfitrión contra tests/bt/h5_sim.c, \UART.TXT con acpi_sim y en QEMU (la SSDT
 #      tests/acpi/acer-bt.asl) y, sin ACPI, con «btserie=2F8» y build/uart_bt en el COM2:
 #      el firmware, buscar, emparejar y teclear; un \UART.TXT malo.
-#  65. (CONSOLAS, SOLO=consolas) Hispa-Nes, Hispa-System e Hispa-Spectrum en C (pruebas_consolas.sh): los
+#  66. (CONSOLAS, SOLO=consolas) Hispa-Nes, Hispa-System e Hispa-Spectrum en C (pruebas_consolas.sh): los
 #      núcleos en el anfitrión (CPUTEST, MAPTEST, Cometas y Buzo punto por punto como en 386,
 #      la prueba del Z80 con las sumas del de 386, VDPTEST, TMSTEST, PAL, el sonido); el
 #      paquete «consolas»; en QEMU: el menú Inicio, los guiones de Cometas y Buzo con las
@@ -521,8 +527,9 @@
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
+#   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=btuart ./pruebas.sh      la primera y la 64 (BT-UART: el Bluetooth de la UART del Acer One 10; pruebas_btuart.sh)
-#   SOLO=consolas ./pruebas.sh    la primera y la 65 (CONSOLAS: Hispa-Nes, Hispa-System e Hispa-Spectrum en C, con los mandos; pruebas_consolas.sh)
+#   SOLO=consolas ./pruebas.sh    la primera y la 66 (CONSOLAS: Hispa-Nes, Hispa-System e Hispa-Spectrum en C, con los mandos; pruebas_consolas.sh)
 #   SOLO=16 ./pruebas.sh          de la primera a la séptima (sin arrancar el núcleo de Hispa-Pentium)
 #   SOLO=castel32 ./pruebas.sh    la primera y la decimoquinta (CASTEL32: corre32, Hispa-Pentium y HW32)
 #   SOLO=castel64 ./pruebas.sh    la primera y la 23 (CASTEL64: Castel para x86-64, en Linux, y Hispa-64; pruebas64.sh)
@@ -580,7 +587,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
 . $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
-. $AQUI/pruebas_consolas.sh        # (CONSOLAS) la parte 65, como parte_consolas
+. $AQUI/pruebas_consolas.sh        # (CONSOLAS) la parte 66, como parte_consolas
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
 . $AQUI/pruebas_oficina.sh         # (OFICINA2) la parte 40, como parte_oficina
 . $AQUI/pruebas_correo.sh          # (CORREO) la parte 42, como parte_correo
@@ -600,6 +607,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
+. $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_movil.sh           # (MÓVIL) la parte 55, como parte_movil
 . $AQUI/pruebas_bt.sh              # (BLUETOOTH) la parte 56, como parte_bt
 . $AQUI/pruebas_btuart.sh          # (BT-UART) la parte 64, como parte_btuart
@@ -626,7 +634,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6453,7 +6461,7 @@ if parte08 reproductor; then parte_reproductor; else echo "  (SOLO=${SOLO08:-$SO
 # ------------- 62. (CD-MÚSICA) un CD de música de verdad (pruebas_cdmusica.sh)
 if parte08 cdmusica; then parte_cdmusica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el CD de música)"; fi
 if parte08 juegos; then parte_juegos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los juegos)"; fi     # (JUEGOS2)
-if parte08 consolas; then parte_consolas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las consolas)"; fi     # (CONSOLAS) la 65
+if parte08 consolas; then parte_consolas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las consolas)"; fi     # (CONSOLAS) la 66
 if parte08 pluma; then parte_pluma; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pluma 2)"; fi   # (PLUMA32) la 41
 # ---------------------------------------- 40. (OFICINA2) la oficina 1.1 en HVPRUN
 if parte08 oficina; then parte_oficina; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la oficina 1.1)"; fi
@@ -6480,6 +6488,8 @@ if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: s
 if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los touchpads HID sobre I2C)"; fi
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
 if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
+# ------------------------- 65. (TABLETA) el modo tableta y el teclado en pantalla (pruebas_tableta.sh)
+if parte08 tableta; then parte_tableta; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el modo tableta)"; fi
 # ------------------------- 55. (MÓVIL) el móvil por USB (pruebas_movil.sh)
 if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el móvil por USB)"; fi
 # ------------------------- 56. (BLUETOOTH) el Bluetooth (pruebas_bt.sh)

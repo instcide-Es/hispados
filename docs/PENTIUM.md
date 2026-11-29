@@ -245,6 +245,9 @@ cuarta parte, los discos y el USB).
 | `emergente.cas` (Emergente) | Los **menús emergentes**: el del botón secundario y el que cuelga de una barra de menús. |
 | `terminal.cas` (Terminal) | Los **terminales**: dos tubos para que una ventana tenga dentro al intérprete de órdenes y a sus programas. |
 | `escritorio.cas` (Escritorio) | El **escritorio**: el tapiz y sus **iconos**, la barra de tareas, el menú Inicio, el reloj, los cuadros (apagar, configuración, «Acerca de»), los menús del botón secundario, y la tarea que lo mueve todo. |
+| `tableta.cas` (Tableta) | (TABLETA) **El modo tableta**: la pantalla de inicio con iconos grandes por páginas y carpetas, la barra de arriba (la hora, la batería, el Wi-Fi, el Bluetooth) con sus ajustes rápidos, la de abajo (Atrás, Inicio, Abiertas), las tarjetas de lo abierto y «¿Pasar a modo tableta?» (sección 14 duotricies). |
+| `tecladop.cas` (Tecladop) | (TABLETA) Lo del núcleo para **el teclado en pantalla** (TECLADO.BIN): el campo de texto con el foco, su ventana al pie y las teclas que mete en la cola (las llamadas 260 a 263). |
+| `letragrande.cas` (LetraGrande) | (TABLETA) La letra «muy grande» del modo tableta (DejaVu, renglón de 44 puntos), ya rasterizada; la hace `hazletrasuave.py`, como `letrasuave.cas`. |
 | `organiza.cas` (Organiza) | (ICONOS) **Dónde van los iconos del tapiz**: la zona de trabajo (sin la barra ni el dock), la rejilla, organizarlos (por nombre, tipo, tamaño o fecha), la organización automática, la cuadrícula, las páginas si no caben, `ICONOS.INI` y los archivos de la carpeta ESCRITOR (sección 10, «Los iconos del tapiz»). |
 | `red.cas` (Red) | **La red**, lo que pone el núcleo (sección 14): el cartero entre los programas y el servicio de red (`RED.BIN`) —y el servicio TLS (`TLS.BIN`), con la llamada 99—, y lo que solo el servicio de red puede pedir: los puertos, memoria física seguida para el DMA, los registros de la tarjeta y su interrupción. |
 
@@ -13188,7 +13191,7 @@ nucleo32/usb.sh` (en `\JUEGOS` y `\MENU`).
 
 ### Probarlo
 
-`SOLO=consolas castel/pruebas.sh` (la parte 65, `castel/pruebas_consolas.sh`): en
+`SOLO=consolas castel/pruebas.sh` (la parte 66, `castel/pruebas_consolas.sh`): en
 el anfitrión, con ASan y UBSan, `prueba/nes_pruebas.sh` y `prueba/sms_pruebas.sh`
 (CPUTEST, las MAPTEST, la traza de 386, nestest si está bajado; la prueba nuestra
 del Z80 `prueba/z80_prueba.s` con sus 78 sumas, que son las del Z80 de 386,
@@ -13263,6 +13266,331 @@ bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
   viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
 
 Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
+## 14 duotricies. El modo tableta y el teclado en pantalla (rama pentium-tableta, «(TABLETA)»)
+
+Carlos, el 29/11/2026, con la Acer One 10 (una 2 en 1 con su teclado y su
+touchpad acoplables): «Con el dedo va a ser muy raro hacerlo todo y el
+teclado virtual va a ser una locura. ¿Creamos otra interfaz seleccionable
+tipo Android? El usuario decide cuál le va mejor: el teclado de la tablet y
+el touchpad, o teclado y ratón Bluetooth, o, fuera de casa y cara al
+público, el modo tableta». Es otra forma de usar el mismo sistema, de diseño
+propio (nada de Android ni de su aspecto), con los mismos programas.
+
+| | |
+|---|---|
+| ![La pantalla de inicio del modo tableta](pentium/tableta-inicio.png) | ![Los ajustes rápidos](pentium/tableta-ajustes.png) |
+| ![Abiertas: una tarjeta por programa](pentium/tableta-abiertas.png) | ![«¿Pasar a modo tableta?»](pentium/tableta-pregunta.png) |
+| ![El teclado en pantalla, con la ventana subida](pentium/tableta-teclado.png) | ![Manteniendo la a: á à ä â ª](pentium/tableta-variantes.png) |
+| ![Girada 90 grados, de pie](pentium/tableta-girada.png) | ![El teclado en pantalla, en vertical](pentium/teclado-vertical.png) |
+| ![La letra «Muy grande»](pentium/tableta-muy-grande.png) | |
+
+### La forma de uso
+
+**Configuración › «Forma de uso»** (un icono nuevo del Panel de control;
+`PANEL /FORMA`): tres botones grandes (el elegido, con su borde grueso y
+«(elegido)»):
+
+- **Escritorio**, el de siempre;
+- **Tableta**;
+- **Automático** (el de fábrica): con un teclado de verdad (el del 8042 de un
+  portátil, uno USB —el acoplable de la Acer lo es— o uno Bluetooth) y un
+  ratón o un touchpad, el escritorio; sin teclado, el cuadro grande
+  **«¿Pasar a modo tableta?»** (Sí / No, seguir en el escritorio / No volver
+  a preguntar), como en los 2 en 1. Se pregunta una vez cada vez que se quita
+  el teclado; si se pasó a tableta por eso y vuelve el teclado, se vuelve al
+  escritorio solo («Teclado conectado: el escritorio»).
+
+El cambio es **en caliente**, sin reiniciar: las ventanas pasan a pantalla
+completa y vuelven a como estaban (`Ventanas.pon_tableta`). Lo elegido se
+guarda en `PANEL.INI` (`forma_de_uso=0|1|2`, `tableta_no_preguntar=1`); y
+también desde el propio modo: «Al escritorio» de los ajustes rápidos pone la
+forma de uso en Escritorio, y «Pasar a modo tableta» del menú del tapiz, en
+Tableta. En la misma sección: el **tamaño de la letra y los iconos** del
+modo tableta (Normal, Grande, Muy grande: `tableta_letra=`) y el teclado en
+pantalla (**el corrector** y **la corrección automática**, cada uno sí o no:
+`teclado_corrector=`, `teclado_autocorrige=`). Las claves de la llamada 174:
+`AJ_FORMA` (32) a `AJ_EN_TABLETA` (37, solo leer: si va en tableta ahora).
+
+### Lo que se ve
+
+- **La pantalla de inicio**, a pantalla completa (es el tapiz: los programas
+  van por encima): los programas con **iconos grandes** en rejilla, por
+  **páginas** y agrupados como el menú Inicio (Accesorios, Oficina, Internet,
+  Multimedia, Juegos, Sistema, Seguridad, Desarrollo, Programas de Windows,
+  de terceros y Otros: una página o más por carpeta, con su nombre arriba y
+  «(2 de 3)» si tiene varias). Se pasa de página **deslizando el dedo** a los
+  lados o con las dos **flechas grandes** de los lados; abajo, un punto por
+  página (el de la de ahora, **relleno y más grande**). Tocar un icono lo abre.
+  La medida: la unidad «u» es lo corto de la pantalla por 15/136 (en una de 10
+  pulgadas, lo corto mide unos 136 mm: u = 15 mm; en la Acer, 88 puntos; a
+  800 x 600, 66); el icono mide u (Normal), 1,25 u (Grande) o 1,5 u (Muy
+  grande), y su celda, algo más, con el nombre en dos renglones.
+- **La barra de arriba**: a la izquierda, lo que se ve (el título de la
+  ventana de delante, o «Inicio»); a la derecha, el Wi-Fi (las rayitas llenas,
+  las de la señal; huecas, las demás), «BT» (y «BT (con)» con algo
+  conectado), la batería («80 %», «(carga)» con el cable, y la pila llena
+  hasta lo que queda) y la hora. **Tocarla despliega los ajustes rápidos**, en
+  botones grandes: Wi-Fi (abre su ventana), Bluetooth (la suya), **Brillo**
+  (100, 75 o 50 %: se oscurece lo que se ve; la luz de la pantalla la lleva
+  el firmware), **- Volumen** y **+ Volumen**, **Giro** (automático o
+  bloqueado, con acelerómetro), **Girar ya** (90 grados más, a mano: para
+  cuando el sensor no va; deja el giro bloqueado), **Teclado** (el teclado en
+  pantalla, aunque haya uno de verdad o no haya campo), **Configuración**,
+  **Al escritorio** y **Apagar** (que pregunta: Apagar, Reiniciar o
+  Cancelar). Lo que está puesto va **relleno de blanco, con la letra oscura,
+  un borde amarillo grueso y su texto** («Conectado», «Automático», «A la
+  vista»): no solo el color.
+- **La barra de abajo**, fija, con tres botones grandes (dibujo y nombre;
+  desde Tableta-2, cuatro: también «Teclado»):
+  **Atrás** (cierra lo de encima: los ajustes, las abiertas, el teclado en
+  pantalla, un menú; si no, pide cerrar la ventana de delante —el programa
+  puede preguntar si guarda—; y en la pantalla de inicio, a la primera
+  página), **Inicio** (recoge todas las ventanas: la pantalla de inicio; el
+  logo del teclado hace lo mismo) y **Abiertas**: cada programa abierto en una
+  **tarjeta grande** con su título y su miniatura (lo que tiene dentro,
+  reducido); el de delante, con un borde amarillo grueso. Tocar la tarjeta lo
+  trae; la **X grande** (blanca sobre rojo, con su borde), o **deslizar la
+  tarjeta a un lado**, lo cierra; «Cerrar todas», arriba.
+- **Los programas, a pantalla completa y sin marco** (ni título ni botones
+  pequeños: `Ventanas.TABLETA`), entre las dos barras; su nombre va en la de
+  arriba. Los cuadros (FIJA: «¿Guardar?», Configuración) siguen siendo
+  cuadros, en el centro. Al volver al escritorio, cada ventana vuelve a su
+  sitio y su medida (y la que estaba maximizada, maximizada).
+- **Los gestos**: tocar (un clic), **mantener** el dedo 0,8 s (el botón
+  secundario: el menú de lo que hay debajo), **arrastrar** (en un programa a
+  pantalla completa, **lo desplaza**: cada 24 puntos de dedo, un paso de la
+  rueda, a lo alto y a los lados; en la pantalla de inicio y en las tarjetas,
+  deslizar) y deslizar entre páginas. Con el dedo no se ve la flecha (con un
+  ratón, sí). La pantalla táctil de la Acer (i2chid.cas) y las USB (un
+  digitalizador con «tocando»: `usbhid.cas`, `Raton.toque_de_fuera`; y, con
+  «tabletausb» en la línea del cargador, la tableta de QEMU, para las pruebas)
+  marcan el arrastre del dedo (`Raton.toque_arrastre`, en cada cambio de los
+  botones) y el gestor lo hace rueda (`empieza_rodar`, `rueda_de_dedo`).
+- **El giro**: con el acelerómetro (lo de la 0.8.15: `vigila_giro`), o «Girar
+  ya», **las dos barras, la pantalla de inicio, las ventanas a pantalla
+  completa y el teclado en pantalla se rehacen a la medida girada**
+  (`Tableta.recoloca`, `Tecladop.recoloca_pantalla`): en vertical, los
+  ajustes en dos columnas, una tarjeta por fila y el teclado más alto. En el
+  escritorio, el menú del tapiz tiene ahora **«Girar la pantalla 90 grados»**
+  (y «Pasar a modo tableta»).
+
+### El teclado en pantalla (TECLADO.BIN, `castel/nucleo32/teclado`)
+
+Un programa del anillo 3 en C (como Pluma 2), con la biblioteca de la
+oficina: **el corrector de Pluma** (`oficina/comun/orto.c`, el mismo
+DICCIO.DAT) y las letras DejaVu. Lo lanza el escritorio al arrancar (solo el
+de la carpeta del sistema: `cargar_servicio`; es el único que puede teclear)
+y se queda esperando: **sale solo al tocar un campo de texto y se va al
+terminar** (el foco en otra cosa, Atrás u «Ocultar»). **Si hay un teclado de
+verdad, no sale** (salvo «Teclado» en los ajustes rápidos). Sale en los dos
+modos (también en el escritorio de una tableta sin su teclado).
+
+- La **distribución española QWERTY con la Ñ**, teclas grandes (unos 10 mm
+  de alto en una de 10 pulgadas; más con la letra Grande y Muy grande), en
+  horizontal y en vertical. **Mayús**: una vez (la letra siguiente), dos
+  seguidas fijas («BLOQ», con su raya); puesta, rellena y con borde grueso y
+  «MAYÚS». Abajo: «123», **la @ y la \ a la vista**, el espacio, «,» «.» e
+  Intro. «123»: los números y los signos (@ # € % & - + ( ) / * " ' : ; ! ?
+  \ _); «#+=»: ~ | ^ ` { } [ ] < > ¡ ¿ º ª $ ° « » = ç · ½ y las flechas
+  ◀ ▶ (mover el cursor).
+- **Los acentos, manteniendo la tecla** (las que tienen un puntito arriba a la
+  derecha): a → á à ä â ª; e → é è ë ê €; i → í ï ì î; o → ó ò ö ô º; u → ú
+  ü ù û; n → ñ; c → ç; \ → |; «,» → ;; «.» → : …; «"» → « »; ! → ¡; ? → ¿;
+  - → _; € → $. Salen en una fila encima de la tecla; se toca la que se quiere.
+- **No tapa el campo**: el programa dice dónde está su campo con el foco (la
+  llamada 260: `controles.cas` lo hace solo en `volcar()`, así que vale para
+  todos los programas con controles; el Bloc y la Consola dicen el renglón del
+  cursor) y, con el teclado a la vista, **la ventana sube** lo justo para que
+  el campo quede encima (`Ventanas.mira_subida`); al irse el teclado, baja.
+- **La barra de las palabras**, encima del teclado: **tres propuestas
+  grandes** de la palabra que se escribe (las correcciones del corrector y
+  **completar** la palabra: `orto_completa`, nuevo en `orto.c`, las palabras
+  del diccionario que empiezan por lo tecleado, las más cortas primero);
+  tocar una la pone **con un espacio**. A la derecha, «Ocultar».
+- **La corrección automática**, al pulsar el espacio, un signo o Intro, **solo
+  de lo muy seguro**: dos letras vecinas trocadas («qeu» → «que»), solo las
+  tildes («telefono» → «teléfono») o una sola propuesta. Lo que lleva
+  mayúsculas por dentro («aÑo») o cifras no se toca, ni lo que ya es una
+  palabra («ano», «estas»). **Se deshace** con la tecla de borrar justo
+  después o tocando «Deshacer: qeu» en la barra; la palabra queda como se
+  escribió y **se aprende** (no se vuelve a corregir): va a las palabras del
+  usuario, **`\DOCUMENT\PROPIAS.TXT`, las mismas de Pluma** (lo que se
+  aprende en uno vale en el otro: se vuelven a leer al cambiar de campo).
+- **La mayúscula al empezar una frase** (al empezar el campo, tras «. », «? »,
+  «! » o Intro) y **el doble espacio: punto y espacio**.
+- Todo eso se apaga en Configuración › Forma de uso (el corrector; la
+  corrección automática).
+
+**La pieza común del corrector**: lo que hacía Pluma con el diccionario
+(buscar DICCIO.DAT en `\HISPA\PLUMA`, `\OFICINA`, la raíz...) y con
+PROPIAS.TXT (leerlo, aprender una palabra y guardarla) se ha sacado de
+`pluma/orto_pluma.c` a **`oficina/comun/orto_usuario.c`** (`orto_inicia_sistema`,
+`orto_relee_propias`, `orto_aprende`): Pluma y el teclado usan lo mismo,
+sin copias.
+
+**Las llamadas** (`tecladop.cas`, `usuario.cas`):
+
+| Llamada | Quién | Lo que hace |
+|---|---|---|
+| 260 | cualquier programa | el campo de texto con el foco de una ventana suya: EBX la ventana; ECX, un puntero a x, y, ancho y alto (de lo de dentro), o 0 si ya no hay (`Llamadas.campo_de_texto`) |
+| 261 | cualquiera | el estado, en 24 enteros (ECX): si hay campo con el foco en la ventana activa y dónde está en la pantalla, lo que mide la pantalla, si va en tableta, si hay un teclado de verdad, los «Teclado» y los «Atrás» pedidos, los cambios de campo, el tamaño de la letra, el alto de la barra de abajo, el giro... |
+| 262 | solo TECLADO.BIN | una tecla (EBX: la letra en la 437 de Hispa o una TECLA_...), a la cola del teclado (`Consola.tecla_en_pantalla`) |
+| 263 | solo TECLADO.BIN | su ventana: EBX = 0, hacerla (ECX, el alto); 1, enseñarla o esconderla; 2, otro alto. Al pie, a lo ancho, sin marco y por delante; nunca es la activa (las teclas siguen yendo al programa del campo) |
+
+### Cómo está hecho
+
+- `tableta.cas`, en el núcleo: lo pinta todo con la letra suavizada
+  (`letrasuave.cas` para Normal y Grande; `letragrande.cas`, nueva, para Muy
+  grande: DejaVu en el renglón de 44, la hace `hazletrasuave.py`), en
+  ventanas del núcleo sin marco y por delante (las dos barras, los ajustes,
+  las abiertas, la pregunta); la pantalla de inicio, en el tapiz (le llega por
+  la ventana del fondo del escritorio). Lo que pide (abrir un programa, apagar,
+  girar, volver al escritorio) lo deja en `pedido` y lo hace el escritorio
+  (`atiende_tableta`); la lista de los programas, por carpetas, es la del menú
+  Inicio (`Inicio.lista_tableta`).
+- `ventanas.cas`: la bandera **TABLETA** (sin marco y a pantalla completa
+  entre `arriba_tableta` y `alto_barra`), `pon_tableta` (todas, en caliente;
+  las nuevas, al hacerse), la subida para el teclado, el desplazamiento con el
+  dedo, las miniaturas y el **brillo** (`atenuar`, al pasar a la pantalla).
+- `escritorio.cas`: `vigila_forma` (cada segundo: la forma de uso, si hay
+  teclado y ratón, la pregunta), `pasa_a_tableta` y `pasa_a_escritorio` (la
+  barra de tareas y el dock, fuera o dentro), `lanza_teclado`.
+- Los registros, por el puerto serie: «tableta: icono NOMBRE en (X, Y)»,
+  «tableta: ajuste NOMBRE en (X, Y)», «tableta: campo de texto en...»,
+  «teclado: tecla NOMBRE X Y»... (las pruebas tocan ahí: `probar.sh`
+  `:tocaicono`, `:tocaen`, `:tocatecla`).
+
+### Las pruebas (la parte 65, `SOLO=tableta`, `castel/pruebas_tableta.sh`)
+
+1. El teclado en el anfitrión (`teclado/prueba.c` con `tp_anfitrion.c`: un
+   campo de mentira; ASan y UBSan): «año\@ áéí» sin el corrector (los acentos,
+   manteniendo); «qeu tal estas» → «Que tal estas» con él; las propuestas
+   («Qu» → Que, Qui, Qué); deshacer (borrar justo después y «Deshacer»); el
+   doble espacio; «aÑo» sin tocar; «telefono,» → «Teléfono,»; las páginas; y
+   sus capturas (letras, variantes y en vertical).
+2. QEMU, Forma de uso = Tableta, con la tableta de QEMU como pantalla táctil
+   (`tabletausb`; probar.sh la toca por QMP: `:toca`, `:mantiene`,
+   `:desliza`...): la pantalla de inicio; tocar un icono abre el Bloc a
+   pantalla completa y sin marco; Abiertas y su X; deslizar de página;
+   arrastrar el dedo desplaza un programa; los ajustes rápidos; «Girar ya»
+   (600 x 800, con todo a la medida); «Al escritorio» en caliente (y
+   PANEL.INI).
+3. QEMU, Automático y sin 8042 (sin teclado): la pregunta; Sí; enchufar un
+   teclado USB (`device_add usb-kbd`): el escritorio; quitarlo: la pregunta
+   otra vez; «No volver a preguntar» (y PANEL.INI).
+4. QEMU, el teclado en pantalla sin teclado de verdad: sale al tocar el campo
+   de CAMPOS.BIN (`ucampos.cas`, «Prueba del teclado en pantalla»: el campo
+   abajo del todo), la ventana sube, «año\@ áéí» tecla a tecla (y las tildes
+   manteniendo); con el corrector, «qeu tal estas» → «Que tal estas» y las
+   propuestas; y el escritorio girado 90 grados desde el menú del tapiz.
+
+### Tableta-2: lo que dijo la Acer de verdad (29/11, «(TABLETA-2)»)
+
+| | |
+|---|---|
+| ![Pluma 2: tocar el documento saca el teclado, con la base puesta](pentium/tableta-pluma.png) | ![En la base: derecha, con la barra abajo](pentium/tableta-base.png) |
+
+La primera prueba en la Acer (Tableta-1): Atrás, Inicio, Abiertas y el brillo,
+bien. Lo que no:
+
+- **El teclado en pantalla no salía en Pluma.** Dos causas, las dos
+  arregladas: (a) con la base puesta hay un teclado de verdad y no salía; ahora,
+  **en el modo tableta, sale al tocar un campo con el dedo aunque haya teclado**
+  (como Windows en modo tableta: la llamada 261 dice, en el 19, si lo último ha
+  sido un dedo; en el escritorio sigue sin salir con teclado), y se esconde al
+  teclear en el de verdad. Y en la barra de abajo hay un **cuarto botón,
+  «Teclado»**, para sacarlo y quitarlo a mano (con el teclado a la vista va
+  relleno de blanco, con borde amarillo y «Teclado (sí)»). (b) El área de
+  escribir de Pluma no es un campo de `controles.cas` y no avisaba: ahora
+  **tocar donde el programa pone la «I» de escribir** (la forma del puntero
+  P_TEXTO, la llamada 177: Pluma, Cuentas, el Navegador...) **es un campo**: el
+  gestor lo mira un momento después del toque (`mira_campo_auto`: el programa
+  pone la forma al ver la flecha ahí) y lo toma como el campo de esa ventana
+  (el renglón tocado, a lo ancho), salvo que el programa diga el suyo con la
+  260.
+- **Los ajustes rápidos solo se cerraban con Atrás.** Ahora son como un menú:
+  **tocar fuera** los cierra (y ese toque no hace nada más:
+  `Ventanas.emergente_traga`), **tocar otra vez la barra de arriba** también, y
+  **deslizar hacia arriba** los recoge. Los menús emergentes y las listas
+  desplegables ya se cerraban tocando fuera.
+- **Al ponerla en la base, la pantalla seguía girada** (la barra de tareas en
+  vertical, a la derecha). Ahora el teclado de la base cuenta cuando lleva **2 s
+  igual** (los contactos rebotan: `teclado_estable`) y entonces: «**base
+  acoplada**» o «**base quitada**» en el puerto serie y en ARRANQUE.TXT (que se
+  guarda al momento); con la base, **la pantalla vuelve a 0 grados** (el
+  tamaño, la barra de tareas abajo, el tapiz: todo a 800 x 600 o lo que mida) y
+  **el acelerómetro no la mueve** (inclinada en la base dice cosas raras; a
+  mano, «Girar ya» o el menú del tapiz, sí); y en Automático, vuelve el
+  escritorio.
+- **La base no se veía al volver a ponerla** (el ARRANQUE.TXT de Carlos: el
+  concentrador 05E3:0608 en el puerto 2 del xHCI, con el teclado y touchpad
+  06CB:2968; al quitarla, «se desenchufa», bien; al ponerla, nada). Ahora
+  `usbcal.cas` mira también **los puertos del xHCI con algo enchufado y sin
+  aparato aunque no avisen** (sin el aviso de cambio, CSC): a los 2 s, se
+  enumera («usb: el puerto N tiene algo enchufado que no ha avisado (intento
+  K): se enumera»; hasta 8 veces, cada 3 s); y lo que se enchufa tiene que
+  seguir enchufado 150 ms más antes de enumerarlo (los rebotes).
+- **ARRANQUE.TXT se cortaba**: el registro era de 12.000 letras y se llenaba
+  (acababa en «i2c»); ahora es de 48.000, y el escritorio lo vuelve a guardar
+  cada 30 s si ha crecido (y en cada «base acoplada / quitada»).
+
+Las pruebas (la parte 65): la 3 gira la tableta 90 grados antes de enchufar
+el teclado USB (QEMU, `device_add usb-kbd`): «base acoplada», 0 grados, el
+escritorio con la barra abajo (su captura) y ARRANQUE.TXT con las dos líneas;
+la 5, nueva: **Pluma** con el 8042 (un teclado de verdad, como la base):
+tocar el documento saca el teclado en pantalla y se escribe; «Teclado» lo
+quita y lo saca; los ajustes se cierran tocando fuera, tocando la barra y
+deslizando; y la 6, la base como en la Acer (un concentrador USB en el xHCI
+con el teclado detrás): puesta, quitada y puesta otra vez, «base acoplada»
+las dos veces. 49 bien, 0 mal. Los programas de la oficina de Hispa-386
+(los .HVP, en HVPRUN) no dicen dónde se escribe: con ellos, el botón
+«Teclado».
+
+### Tableta-3: el giro nervioso, los toques y las tuberías (29/11, «(TABLETA-3)»)
+
+Con Tableta-2 la base ya va (quitarla y ponerla, dos veces: «base acoplada»
+y «base quitada»). El ARRANQUE.TXT de la Acer dijo tres cosas más:
+
+- **El giro, nervioso**: el acelerómetro saltaba sin parar entre «plana»,
+  «derecha» y «girada 270 grados» con lecturas casi iguales (X -3 Y -30 Z -50
+  frente a X -3 Y -34 Z -57). Ahora `acel.cas` lee cada cuarto de segundo con
+  **histéresis**: para quedar «plana» hace falta menos de 24 de lado (3/8 de
+  g) y para dejar de estarlo, más de 40; para pasar de de pie a tumbada (o al
+  revés), el otro eje tiene que ser vez y media mayor (unos 56 grados en vez
+  de 45: **22 grados de banda muerta**); y **la postura nueva tiene que
+  mantenerse 1 s** (cuatro lecturas). «Plana» no cambia el giro: se queda el
+  último. Al registro, solo lo que de verdad cambia la pantalla («... (estable
+  1 s)»); el escritorio gira en cuanto se lo dice.
+- **Los toques**: muchos «mantenido: el botón secundario» y luego «2 s sin
+  saber del dedo». Se perdía el informe de levantar el dedo: los informes más
+  largos que lo que se lee (el máximo de su descriptor, o lo que cabe) se
+  tiraban como «malos», y con ellos los de soltar. Ahora **lo leído se mira**
+  (el primer dedo va al principio: «i2c-hid: informe de N octetos (se leen M):
+  se mira lo leído», las 4 primeras veces); solo es malo un largo de menos de
+  2 (y se apuntan sus primeros octetos, las 8 primeras veces). Con el dedo
+  puesto llega un informe cada pocos ms: **si en 150 ms no llega ninguno, el
+  dedo se ha levantado** (antes, 2 s; si era un toque, su clic). **Mantener**:
+  0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s y el 2,5 % de la
+  pantalla: 32 puntos en la Acer). Lo mismo para las pantallas táctiles USB.
+- **Las tuberías**: «0 informes de teclados y ratones, 9 fallos de sus
+  tuberías» a los 30 s, tras quitar la base. Eran los fallos de la tubería del
+  teclado desde que se desenchufa hasta que usbcal.cas lo ve (medio segundo):
+  ahora, al soltarlo, se descuentan los que llevaba seguidos desde su última
+  lectura buena.
+
+Las pruebas: la parte 61 (`pruebas_tactil.sh`, «tactilsim=acer»: de 4 a 12 s
+el acelerómetro de mentira salta como el de la Acer; ni un giro de más) y la
+65 (la base en el xHCI: a los 30 s, 0 fallos de las tuberías).
+
+### Lo que falta
+
+- El brillo de verdad (la luz de la pantalla): sin ACPI no se sabe mover; es
+  oscurecer lo que se ve.
+- Varios dedos (pellizcar para agrandar, dos dedos para desplazar): la
+  pantalla de la Acer da dos dedos; se lee el primero.
+- La mayúscula al empezar sabe lo que se ha escrito con el teclado en
+  pantalla, no lo que ya había en el campo.
 
 ## 15. Las pruebas
 

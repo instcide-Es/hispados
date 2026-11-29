@@ -12,7 +12,7 @@ módulo Registro
 
     importar Formato
 
-    público constante CABE_REGISTRO = 12000
+    público constante CABE_REGISTRO = 48000      ; (TABLETA-2) eran 12000: el del Acer se llenaba (y se cortaba)
     público variable registro: arreglo [CABE_REGISTRO] de byte   ; con los finales de línea del DOS
     público variable registro_largo: nat32
     ; (0.8.15) sin renglón ni datos del módulo: en la pila de quien apunta.

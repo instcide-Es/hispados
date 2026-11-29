@@ -64,6 +64,8 @@ módulo Consola
     constante DIÉRESIS = 4
 
     público variable teclas: nat32              ; las teclas (letras) que han llegado
+    público variable teclas_físicas: nat32      ; (TABLETA) las pulsadas en un teclado de verdad (PS/2, USB o Bluetooth)
+    público variable teclas_pantalla: nat32     ; (TABLETA) las del teclado en pantalla
     ; con el entorno gráfico en marcha, las teclas son suyas: las saca con
     ; saca_tecla() y las reparte entre las ventanas; quien lee de la consola
     ; se queda esperando, y Ctrl+C es una tecla más
@@ -242,6 +244,7 @@ módulo Consola
         fin
         ; [WIN32] el mapa de las teclas pulsadas
         si código <> 0xE0 entonces apunta_tecla(código, extendida) fin
+        si código < 0x80 entonces teclas_físicas := teclas_físicas + 1 fin     ; (TABLETA) de un teclado de verdad
         era_extendida := extendida
         extendida := código = 0xE0
         si código = 0xE0 entonces
@@ -418,6 +421,22 @@ módulo Consola
         ruido(R_TECLADO, c)                     ; (USUARIOS) el pozo del azar
         llega_código(c)
         sacar_puerto(PIC1, FIN_INT)
+    fin
+
+    ; (TABLETA) una tecla del teclado en pantalla (TECLADO.BIN, la llamada
+    ; 262): ya hecha (la letra en la 437 de Hispa, o una TECLA_...), a la cola
+    público función tecla_en_pantalla(c: nat32)
+        variable b: nat32
+        b := sin_interrupciones()
+        a_la_cola(c)
+        teclas_pantalla := teclas_pantalla + 1
+        reponer(b)
+    fin
+
+    ; (TABLETA) ¿hay un 8042 con teclado? (un portátil; en una tableta Bay
+    ; Trail o un Mac, su puerto da FFh)
+    público función hay_8042(): bool
+        devolver no sin_8042 y meter_puerto(0x64) <> 0xFF
     fin
 
     ; un código de rastreo que llega de un teclado USB (usbhid.cas)
