@@ -1048,7 +1048,9 @@ termo_ram() {
   # (Intro antes: si sale el aviso de que la vez anterior no se cerró, el primer Esc solo lo cerraría)
   R=$Y/ram5.img; termo_ram_img $R ""
   # (0.8.12) hasta que se cancele (con el anfitrión cargado, a los 70 s aún no)
-  TQ_HASTA=tq_ram_cancelada TQ_TOPE=200 termo_qemu $R ram5 70 "$kvm -smp 2" "44:sendkey ret" "46:sendkey m" "47:espera termo: suceso: EMPIEZA la prueba de la memoria RAM" "48:sendkey c" "50:sendkey esc"
+  # (0.8.15) con 2 GB: con 512 MB la rápida acababa en 4 s y, con el
+  # anfitrión cargado, el Esc llegaba tarde («Hecho: BIEN», no «Cancelada»)
+  TQ_HASTA=tq_ram_cancelada TQ_TOPE=200 TQ_MEM=2G termo_qemu $R ram5 70 "$kvm -smp 2" "44:sendkey ret" "46:sendkey m" "47:espera termo: suceso: EMPIEZA la prueba de la memoria RAM" "48:sendkey c" "50:sendkey esc"
   mira "(RAM) Esc la para; «Calentar» espera a que acabe" "termo: suceso: Calentar: espere a que acabe la prueba de la memoria RAM" "termo: suceso: memoria RAM: Cancelada (Esc)"
   ! grep -q 'termo: calentar ' $S || ko "(RAM) se ha puesto a calentar con la prueba de la RAM en marcha"
 }
