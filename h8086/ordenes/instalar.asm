@@ -70,6 +70,17 @@ inicio:
         je .formatea
         cmp al, 'N'
         jne dejar
+        ; (auditoría vuelta 2, N2) encima: si C: arranca ya otro sistema
+        ; (MS-DOS, FreeDOS...), SISTEMA C: le quita el arranque: se dice y se
+        ; pregunta; y antes de nada, su AUTOEXEC.BAT y su CONFIG.SYS, a .BAK
+        call otro_sistema
+        jnc .sin_otro
+        mov si, m_otro
+        call confirma
+        jne dejar
+.sin_otro:
+        call guarda_bak
+        jc fin_mal
         mov dx, t_sistema
         mov si, c_sistema
         call lanza
@@ -265,6 +276,68 @@ copia_todo:
         clc
 .x:
         ret
+; ---- (auditoría vuelta 2, N2) ¿arranca C: ya otro sistema? CF=1 si en C:\
+; está alguno de los de otros_sis (también ocultos o de sistema) ----
+otro_sistema:
+        mov si, otros_sis
+.uno:
+        cmp byte [si], 0
+        je .no
+        mov dx, si
+        mov cx, 0x07                ; (solo lectura, oculto, de sistema)
+        push si
+        DOS 0x4E
+        pop si
+        jnc .si
+.sig:
+        lodsb
+        test al, al
+        jnz .sig
+        jmp .uno
+.si:
+        stc
+        ret
+.no:
+        clc
+        ret
+; ---- (auditoría vuelta 2, N2) C:\AUTOEXEC.BAT y C:\CONFIG.SYS, a .BAK antes
+; de tocarlos (si ya hay un .BAK, se deja: el de la primera vez). CF=1 (SI =
+; el mensaje) si no se ha podido ----
+guarda_bak:
+        mov si, bak_par
+.par:
+        cmp byte [si], 0
+        je .x0
+        mov di, o_nom               ; el de ahora
+        call copia_txt
+        mov di, d_nom               ; su .BAK (SI queda en el par siguiente)
+        call copia_txt
+        push si
+        mov dx, o_nom
+        xor cx, cx
+        DOS 0x4E
+        jc .sig                     ; (no está: nada que guardar)
+        mov dx, d_nom
+        xor cx, cx
+        DOS 0x4E
+        jnc .sig                    ; (ya hay un .BAK)
+        mov si, m_bak
+        call pon_cad
+        mov si, d_nom
+        call pon_cad
+        call pon_nl
+        call copia_arch
+        jc .mal
+.sig:
+        pop si
+        jmp .par
+.mal:
+        pop di                      ; (SI = el mensaje de copia_arch)
+        stc
+        ret
+.x0:
+        clc
+        ret
 ; ¿el texto de SI es el de DI? ZF=1 si lo es
 igual:
         lodsb
@@ -368,8 +441,14 @@ m_nuevo     db "El disco duro no tiene la unidad C:. Se le va a crear una partic
             db "¿Seguir? (S: sí; otra tecla: dejarlo) ", 0
 m_ya_c      db "El disco duro ya tiene la unidad C:. ¿Darle formato antes de instalar?", 10
             db "  S: sí, formatearla (se borrará TODO lo que tenga C:)", 10
-            db "  N: no, instalar encima (lo que tiene se queda)", 10
+            db "  N: no, instalar encima: sus archivos se quedan, pero C: arrancará", 10
+            db "     Hispa-8086, los archivos que se llamen como los del disquete se", 10
+            db "     sustituyen, y su AUTOEXEC.BAT y su CONFIG.SYS se guardan en .BAK", 10
             db "  otra tecla: dejarlo ", 0
+m_otro      db 10, "C: arranca ya otro sistema (MS-DOS, FreeDOS...). Si se instala encima,", 10
+            db "C: arrancará Hispa-8086 y ese sistema DEJARÁ DE ARRANCAR (sus archivos", 10
+            db "se quedan). ¿Seguir? (S: sí; otra tecla: dejarlo) ", 0
+m_bak       db "  copia de seguridad: ", 0
 m_copia     db 10, "Copiando el sistema y sus órdenes a C:...", 10, 0
 m_sangria   db "  ", 0
 m_oficina   db 10, "¿Instalar también la Oficina (Pluma y Cuentas)? (S/N) ", 0
@@ -401,6 +480,8 @@ t_derribo   db "A:\DERRIBO.COM", 0
 t_d_oficina db "C:\OFICINA", 0
 t_d_juegos  db "C:\JUEGOS", 0
 t_c_auto    db "C:\AUTOEXEC.BAT", 0
+otros_sis   db "C:\IO.SYS", 0, "C:\MSDOS.SYS", 0, "C:\IBMBIO.COM", 0, "C:\KERNEL.SYS", 0, 0   ; (N2)
+bak_par     db "C:\AUTOEXEC.BAT", 0, "C:\AUTOEXEC.BAK", 0, "C:\CONFIG.SYS", 0, "C:\CONFIG.BAK", 0, 0
 no_copiar   db "NUCLEO86.SYS", 0, "COMMAND.COM", 0, "AUTOEXEC.BAT", 0, "INSTALAR.COM", 0, 0
 t_auto      db "@ECO OFF", 13, 10
             db "REM El arranque de Hispa-8086 en el disco duro (lo ha hecho INSTALAR).", 13, 10
