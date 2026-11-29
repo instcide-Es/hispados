@@ -140,3 +140,17 @@ apaga
 local f1; f1=$(dd if=$T/a.img bs=1 skip=512 count=3 2> /dev/null | od -An -tx1 | tr -d ' ')
 if [ "$f0" = "$f1" ]; then ok "N4: FAT[0] (el descriptor del disco) sigue igual: $f1"; else ko "N4: FAT[0] ha cambiado: $f0 -> $f1"; fi
 }
+
+# ---- N5: 3Ch sin fichas libres: error 4 SIN haber vaciado el archivo ----
+p_auditoria2_fichas() {
+echo "== Hispa-8086: auditoría 2, N5: crear sin fichas libres no vacía el archivo =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf 'x\r\n' > $T/X.TXT; printf 'lo que tenía Y\r\n' > $T/Y.TXT
+mcopy -o -i $T/a.img $T/X.TXT $T/Y.TXT build/FICHAS.COM ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "fichas"; sleep 2
+pantalla f1
+esta f1 "FICHAS: 3Ch=04" "N5: sin fichas, 3Ch da el error 4: "
+apaga
+if cmp -s <(mtype -i $T/a.img ::Y.TXT) $T/Y.TXT; then ok "N5: desde fuera, Y.TXT conserva lo que tenía"; else ko "N5: Y.TXT se ha vaciado ($(mdir -i $T/a.img ::Y.TXT 2> /dev/null | grep -i 'Y *TXT'))"; fi
+}
