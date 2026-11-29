@@ -36,6 +36,18 @@
 ;             0 el primero), la cruceta (0 a 7 desde arriba, a derechas; 8 en
 ;             el centro) y los 8 ejes, de -32768 a 32767: X, Y, Z, Rx, Ry, Rz,
 ;             deslizador y dial)                      -> 1 si está, 0 si no
+;             (MANDOS-1) Configurado (en EDX[0], los bits 17 y 18: 1 con
+;             MANDOS.INI, 2 el de fábrica), el orden de dentro, tipo Xbox:
+;             los botones A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3, Home
+;             y Captura; X e Y la palanca izquierda, Rx y Ry la derecha, Z y
+;             Rz los gatillos (usbhid.cas, «configs»)
+;    EBX = 6  (MANDOS-1) lo mismo, tal cual lo da el mando (sin configurar)
+;    EBX = 7  (MANDOS-1) su nombre (48 octetos: «USB 054C:09CC», «BT
+;             0123456789AB nombre») y su configuración (32 números), a EDX
+;             -> 0 no está, 1 sin configurar, 2 MANDOS.INI, 3 de fábrica
+;    EBX = 8  (MANDOS-1) la configuración nueva del mando ECX (EDX: 33
+;             números; el último, bit 0: quitarla) y a MANDOS.INI: solo BT.BIN
+;             o el modo administrador (amandos.cas)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Multimedia
@@ -375,6 +387,15 @@ módulo Multimedia
                 si no puede(b, 64, cierto) entonces devolver NO_VALE fin
                 si estado_mando(a, puntero(b)) entonces devolver 1 fin
                 devolver 0
+            caso 6:
+                ; (MANDOS-1) lo mismo, tal cual (sin su configuración)
+                si no puede(b, 64, cierto) entonces devolver NO_VALE fin
+                si estado_crudo(a, puntero(b)) entonces devolver 1 fin
+                devolver 0
+            caso 7:
+                ; (MANDOS-1) su nombre y su configuración (48 + 128 octetos)
+                si no puede(b, 176, cierto) entonces devolver NO_VALE fin
+                devolver config_de(a, puntero(b))
         fin
         devolver NO_VALE
     fin

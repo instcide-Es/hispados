@@ -835,7 +835,21 @@ static const u8 mapa_ble[] = {
 	0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08,
 	0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0
 };
-int mod_le_mapa_n(void) { return sizeof mapa_ble; }
+/* (MANDOS-1) el ratón BLE de verdad del Acer («BT5.0 Mouse»): su informe 1,
+ * de 6 octetos (5 botones; X e Y de 12 bits con signo, en 3 octetos; la
+ * rueda y el desplazamiento de lado) y el 3, de consumo */
+int mod_le_acer;
+static const u8 mapa_acer[] = {
+	0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00,
+	0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x03, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
+	0x16, 0x01, 0xF8, 0x26, 0xFF, 0x07, 0x75, 0x0C, 0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08,
+	0x95, 0x01, 0x81, 0x06, 0x05, 0x0C, 0x0A, 0x38, 0x02, 0x81, 0x06, 0xC0, 0xC0,
+	0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x03, 0x75, 0x10, 0x95, 0x02, 0x15, 0x01, 0x26, 0xFF, 0x02, 0x19, 0x01, 0x2A,
+	0xFF, 0x02, 0x81, 0x00, 0xC0
+};
+#define MAPA (mod_le_acer ? mapa_acer : mapa_ble)
+#define MAPA_N (mod_le_acer ? (int)sizeof mapa_acer : (int)sizeof mapa_ble)
+int mod_le_mapa_n(void) { return MAPA_N; }
 static u16 handle_caido = 0xFFFF;		/* (Bluetooth-3) el de la conexión que no llegó a hacerse */
 static int le_pendiente, le_lista;		/* la LE Create Connection del anfitrión: 1 a uno, 2 con la lista */
 static int le_quien;				/* (a uno) a cuál */
@@ -1063,7 +1077,7 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 				o[1] = 1, o[2] = 1;	/* (el informe 1, de entrada) */
 				manda_l2(r, 4, o, 3);
 			} else {
-				memcpy(o + 1, mapa_ble, 22);
+				memcpy(o + 1, MAPA, 22);
 				manda_l2(r, 4, o, 23);
 			}
 			return;
@@ -1071,10 +1085,10 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 		att_error(r, 0x0A, a, r->cifrado ? 0x02 : 0x05);
 		return;
 	case 0x0C:		/* Read Blob: el resto del mapa */
-		if (inf && r->cifrado && a == H_MAPA && n >= 5 && b <= sizeof mapa_ble) {
-			int m = sizeof mapa_ble - b > 22 ? 22 : sizeof mapa_ble - b;
+		if (inf && r->cifrado && a == H_MAPA && n >= 5 && b <= MAPA_N) {
+			int m = MAPA_N - b > 22 ? 22 : MAPA_N - b;
 			o[0] = 0x0D;
-			memcpy(o + 1, mapa_ble + b, m);
+			memcpy(o + 1, MAPA + b, m);
 			r->le_blobs++;
 			manda_l2(r, 4, o, 1 + m);
 			return;
@@ -1643,8 +1657,13 @@ void mod_tic(u32 t)
 		case P_MUEVE:
 			if (r->conectado && r->cifrado && r->protocolo >= 0) {
 				static int k;
+				/* (MANDOS-1) el ratón del Acer: lo que mandaba de verdad (+1 -1, +2 -2, -1 -6) */
+				static const short ax[6] = { 1, 2, -1, 300, -300, 0 }, ay[6] = { -1, -2, -6, 200, -200, 0 };
 				if (k < 6) {
-					mod_mueve(pend[i].r, 10, 5, k == 4 ? 1 : 0, k == 5 ? 1 : 0);
+					if (mod_le_acer && rem[pend[i].r].le)
+						mod_mueve(pend[i].r, ax[k], ay[k], k == 4 ? 1 : 0, k == 5 ? 1 : 0);
+					else
+						mod_mueve(pend[i].r, 10, 5, k == 4 ? 1 : 0, k == 5 ? 1 : 0);
 					mod_movido++;
 					k++;
 					programa(P_MUEVE, pend[i].r, 10);
@@ -1756,6 +1775,14 @@ int mod_mueve(int i, int dx, int dy, int b, int rueda)
 		u8 q[6] = { 0x1B, H_ENTRADA, 0, b, dx, dy };
 		if (r->conectado && r->cifrado && r->le_cccd_rep && r->le_proto == 1 && !r->le_kb) {
 			u8 w[9] = { 0x1B, H_REP, 0, b, dx, dx >> 8, dy, dy >> 8, rueda };
+			if (mod_le_acer) {
+				/* (los 12 bits de X y los de Y, juntos en 3 octetos) */
+				w[4] = dx & 0xFF;
+				w[5] = ((dx >> 8) & 0x0F) | (dy & 0x0F) << 4;
+				w[6] = (dy >> 4) & 0xFF;
+				w[7] = rueda;
+				w[8] = 0;
+			}
 			manda_l2(r, 4, w, 9);
 			return 0;
 		}
@@ -1885,6 +1912,7 @@ void mod_inicia(int clase, const char *carpeta)
 	rem[R_MANDO].sdp_mal = 1;
 	mod_le_falla = 0;
 	mod_le_informes = 0;
+	mod_le_acer = 0;
 	le_pendiente = 0, n_wl = 0;
 	free(fw_esperado);
 	fw_esperado = 0;

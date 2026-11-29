@@ -93,7 +93,7 @@ mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
 mmd -i $X/e.img ::FIRMWARE 2> /dev/null; mcopy -o -i $X/e.img $X/fw/FIRMWARE/rtl8723bs_fw.bin $X/fw/FIRMWARE/rtl8723bs_config-OBDA8723.bin ::FIRMWARE/
 PU=$((49000 + RANDOM % 2000))
 QM="-chardev socket,id=btu,host=127.0.0.1,port=$PU -device isa-serial,chardev=btu,iobase=0x2f8,irq=3,index=1"
-$R/build/uart_bt $PU --fw $X/fw --estado $X/estado --teclea 'hola\n' 2> $X/uart1.txt &
+$R/build/uart_bt $PU --fw $X/fw --estado $X/estado --teclea 'hola\n' --raton-acer 2> $X/uart1.txt &
 local UP=$!
 sleep 0.5
 QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="ordenes registro sinacpi btserie=2F8" MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 4" "bt /buscar" \
@@ -120,9 +120,10 @@ mira "lo que teclea el teclado Bluetooth (por la UART de mentira) llega a la con
 mira "(Bluetooth-2) BT.LOG cuenta lo que llega al buscar (5 s de BLE solo, luego los dos), el resultado de las órdenes y la antena (sin WIFI.BIN, que no se puede leer)" \
   "^bt: Búsqueda: 5 s de BLE solo, [0-9]* anuncios de [0-9]* aparatos" "^bt: Búsqueda: en [0-9]* s han llegado estos sucesos:.* 3Eh/02h x[0-9]*; anuncios BLE: [0-9]* de [0-9]* aparatos" \
   "^bt: HCI: la orden 200C: Command Complete 00" "^bt: Antena (al empezar a buscar): el Wi-Fi (WIFI.BIN) no está en marcha"
-mira "(BLE) el ratón de bajo consumo: conectar, el SMP (Just Works), cifrar, su GATT (el servicio HID, la entrada de arranque) y lo que mueve" \
+mira "(BLE) el ratón de bajo consumo (como el del Acer: su mapa de informes, X e Y de 12 bits): conectar, el SMP (Just Works), cifrar, su GATT y lo que mueve" \
   "^bt: Conectado por BLE con xx:xx:xx:xx:14:05 (Ratón BLE)" "^bt: SMP: xx:xx:xx:xx:14:05, Just Works$" "^bt: Cifrado BLE con xx:xx:xx:xx:14:05$" \
-  "^bt: HID listo: xx:xx:xx:xx:14:05 (Ratón BLE), por BLE (GATT), con el protocolo de arranque$" "^bt: un ratón BLE (ranura [0-3]), con el protocolo de arranque$" \
+  "^bt: HID listo: xx:xx:xx:xx:14:05 (Ratón BLE), por BLE (GATT), con el protocolo de informes$" "^bt: un ratón BLE (ranura [0-3]), con el protocolo de informes" \
+  "^bt: el ratón Bluetooth (ranura [0-3]) se mueve: x 1, y -1," "^bt: el ratón Bluetooth (ranura [0-3]) se mueve: x 2, y -2," "^bt: el ratón Bluetooth (ranura [0-3]) se mueve: x -1, y -6," \
   "Ratón BLE (ratón), DE:AD:BA:BE:14:05: BLE (HID), emparejado, conectado"
 if grep -q "h5_sim: FALLO\|modelo: FALLO" $X/uart1.txt; then ko "la RTL8723BS de mentira ha visto cosas mal hechas: $(grep -m3 'FALLO' $X/uart1.txt | tr '\n' ' ')"
 else ok "la RTL8723BS de mentira no ha visto nada mal hecho ($(tail -1 $X/uart1.txt | sed 's/^uart_bt: //'))"; fi
@@ -157,12 +158,17 @@ parte_btmando
 }
 
 # (Bluetooth-4) «Probar mandos» (BT /MANDO; Configuración > Mandos de juego):
-# sin mando, lo dice y cómo conectarlo; con un mando USB de mentira (el
-# DualShock 4 de tests/tools/usbmando.py, por usb-redir), en vivo: el botón 1
-# pulsado (relleno y en «Pulsados: 1») y la palanca izquierda a un lado
+# sin mando, lo dice y cómo conectarlo. (MANDOS-1) Con el DualShock 4 de
+# mentira (tests/tools/usbmando.py, por usb-redir; sus pulsaciones, al paso
+# que dice la ventana por el puerto serie): el dibujo «estilo PlayStation»
+# con su configuración de fábrica y la Cruz pulsada; «Configurar mando»: las
+# casillas, el asistente entero (con la A y la B cambiadas y el botón PS
+# saltado), \HISPA\MANDOS.INI; arrancar otra vez: el núcleo la pone (el
+# círculo es ahora la A); y el «sencillo» con dos botones y «Mi mando no
+# tiene más». Las capturas, a $G (las de la memoria de prueba)
 parte_btmando() {
-echo "== Hispa-Pentium: «Probar mandos» (Configuración > Mandos de juego; BT /MANDO) (Bluetooth-4) =="
-local X=$P/btmando R=$AQUI/.. S mp r i K
+echo "== Hispa-Pentium: «Probar mandos» y «Configurar mando» (BT /MANDO; MANDOS.INI) (Bluetooth-4, MANDOS-1) =="
+local X=$P/btmando R=$AQUI/.. S mp r i K N QM c
 rm -rf $X; mkdir -p $X
 if [ -n "${BT_NUCLEO:-}" ]; then K=$BT_NUCLEO; elif [ -f $P/btuart/SEMILLA.BIN ]; then K=$P/btuart/SEMILLA.BIN; else
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/s.asm > /dev/null && nasm -f bin $X/s.asm -o $X/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }
@@ -170,27 +176,104 @@ if [ -n "${BT_NUCLEO:-}" ]; then K=$BT_NUCLEO; elif [ -f $P/btuart/SEMILLA.BIN ]
 fi
 if ! $AQUI/nucleo32/disco.sh $X/d.img 32 bt > $X/disco.txt 2>&1; then ko "no se hace el disco: $(tail -2 $X/disco.txt)"; return; fi
 CAPTURAS=$X DISCO=$X/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $K ":pausa 6" ":doble 60 186" ":pausa 4" \
-  ":escribe bt /mando" ":tecla ret" ":pausa 5" ":captura sinmando" > $X/a.sal 2>&1
+  ":escribe bt /mando" ":tecla ret" ":pausa 5" ":captura sinmando" > $X/a0.sal 2>&1
 if [ -f $X/sinmando.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/sinmando.ppm negrita 0 0 800 600 "Probar mandos" negrita 0 0 800 600 "mando conectado." \
      texto 0 0 800 600 "Por Bluetooth: Configuraci" > $X/cap1.txt 2>&1; then ok "«Probar mandos» sin ningún mando: lo dice, y cómo conectarlo (USB y Bluetooth)"
 else ko "«Probar mandos» sin mando: $(head -3 $X/cap1.txt 2> /dev/null)"; fi
-r=""
-for i in $(seq 60); do r="$r rep 01208080801800000000 wait .25"; done
-rm -f "${X:?}/redir"
-# shellcheck disable=SC2086
-python3 -I $R/tests/tools/usbmando.py $X/redir ds4 wait 3 $r > $X/mando.mlog 2>&1 &
+N=01808080800800000000
+QM="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$X/redir,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0"
+pulsa() { echo "espera \"paso $1 de\" wait .3 rep $2 wait .5 rep $N wait .4"; }
+# (A) la vista y el asistente entero: la A con el círculo y la B con la cruz; el PS, saltado
+r="wait 3"
+for i in $(seq 100); do r="$r rep 01808080802800000000 wait .25"; done
+r="$r rep $N"
+r="$r $(pulsa 1 01808080800000000000) $(pulsa 2 01808080800400000000) $(pulsa 3 01808080800600000000) $(pulsa 4 01808080800200000000)"
+r="$r $(pulsa 5 01808080804800000000) $(pulsa 6 01808080802800000000) $(pulsa 7 01808080801800000000) $(pulsa 8 01808080808800000000)"
+r="$r $(pulsa 9 01808080800801000000) $(pulsa 10 01808080800802000000) $(pulsa 11 0180808080080400FF00) $(pulsa 12 018080808008080000FF)"
+r="$r $(pulsa 13 01808080800810000000) $(pulsa 14 01808080800820000000)"
+r="$r $(pulsa 16 01FF8080800800000000) $(pulsa 17 01008080800800000000) $(pulsa 18 0180FF80800800000000) $(pulsa 19 01800080800800000000) $(pulsa 20 01808080800840000000)"
+r="$r $(pulsa 21 018080FF800800000000) $(pulsa 22 01808000800800000000) $(pulsa 23 01808080FF0800000000) $(pulsa 24 01808080000800000000) $(pulsa 25 01808080800880000000) wait 20"
+rm -f $X/redir $X/vivo
+eval "USBMANDO_VE=$X/vivo python3 -I $R/tests/tools/usbmando.py $X/redir ds4 $r" > $X/mandoA.mlog 2>&1 &
 mp=$!
-CAPTURAS=$X DISCO=$X/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 \
-  QEMU_MAS="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$X/redir,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0" \
-  $AQUI/nucleo32/probar.sh $K ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe bt /mando" ":tecla ret" ":pausa 6" ":captura conmando" > $X/b.sal 2>&1
+SERIE_VIVA=$X/vivo CAPTURAS=$X DISCO=$X/d.img ESCRIBE=1 ARRANQUE=escritorio MODULOS= MEMORIA=128 QEMU_MAS="$QM" $AQUI/nucleo32/probar.sh $K \
+  ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe bt /mando" ":tecla ret" ":pausa 6" ":captura mandos-1-vista" \
+  ":clic 646 272" ":pausa 2" ":captura mandos-2-casillas" ":clic 136 525" ":hasta 40 1 paso 6 de" ":pausa 1" ":captura mandos-3-asistente" \
+  ":hasta 60 1 paso 15 de" ":pausa 1" ":captura mandos-4-saltar" ":clic 82 527" ":hasta 60 1 mandos: MANDOS.INI guardado" ":pausa 2" ":captura mandos-5-guardado" > $X/a.sal 2>&1
+kill $mp 2> /dev/null
+wait $mp 2> /dev/null
+tr -d '\r' < $X/a.sal > $X/a.txt
+S=$X/a.txt
+mira "el mando USB (el DualShock 4 de mentira): el núcleo lo tiene, con su configuración de fábrica" "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta" \
+  "^mando: el mando de juegos 1 (USB 054C:09CC): con la configuración de fábrica"
+if [ -f $X/mandos-1-vista.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-1-vista.ppm negrita 0 0 800 600 "Sony DualShock 4 (USB 054C:09CC)" \
+     texto 0 0 800 600 "Con la configuraci" negrita 0 0 800 600 "Pulsados: Cruz" negrita 0 0 800 600 "[ Estilo PlayStation ]" texto 0 0 800 600 "Gatillos: L2 0 %, R2 0 %" > $X/cap2.txt 2>&1; then
+  ok "(MANDOS-1) «Probar mandos»: el dibujo «estilo PlayStation», la configuración de fábrica y la Cruz pulsada (rellena y en «Pulsados: Cruz»)"
+else ko "«Probar mandos» con el mando: $(head -3 $X/cap2.txt 2> /dev/null)"; fi
+if [ -f $X/mandos-2-casillas.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-2-casillas.ppm negrita 0 0 800 600 "Tiene cruceta" \
+     negrita 0 0 800 600 "Tiene gatillos (L2 y R2)" negrita 0 0 800 600 "Dos" texto 0 0 800 600 "Ninguna" > $X/cap3.txt 2>&1; then
+  ok "«Configurar mando»: la pantalla de casillas (lo marcado, en negrita y con la palomita; lo que no, con la X)"
+else ko "las casillas: $(head -3 $X/cap3.txt 2> /dev/null)"; fi
+if [ -f $X/mandos-4-saltar.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-4-saltar.ppm negrita 0 0 800 600 "Paso 15 de 25: Pulse" \
+     texto 0 0 800 600 "Mi mando" texto 0 0 800 600 "Saltar" > $X/cap4.txt 2>&1; then
+  ok "el asistente: «Paso 15 de 25: Pulse el botón PS (el del centro)», con la lista y «Saltar» / «Mi mando no tiene más»"
+else ko "el asistente: $(head -3 $X/cap4.txt 2> /dev/null)"; fi
+mira "el asistente paso a paso: lo que se toca en cada uno (la A con el círculo, la B con la cruz, el L2 por su eje), el PS saltado, y guardado" \
+  "^bt: mando: «Configurar mando» (USB 054C:09CC, Estilo PlayStation): 25 pasos" "^bt: mando: hecho: Cruceta: arriba = cruceta 0" \
+  "^bt: mando: hecho: Cruz = botón 3" "^bt: mando: hecho: Círculo = botón 2" "^bt: mando: hecho: L2 = eje Rx" "^bt: mando: hecho: Palanca izq.: izquierda = eje X (al revés)" \
+  "^bt: mando: saltado: PS (no lo tiene)" "^bt: mando: hecho: R3 = botón 12" "^mandos: MANDOS.INI guardado (el mando de juegos 1)" \
+  "^mando: el mando de juegos 1 (USB 054C:09CC): con su configuración (MANDOS.INI)"
+c=$( (MTOOLS_SKIP_CHECK=1 mtype -i $X/d.img ::HISPA/MANDOS.INI 2> /dev/null || MTOOLS_SKIP_CHECK=1 mtype -i $X/d.img ::MANDOS.INI 2> /dev/null) | tr -d '\r')
+if echo "$c" | grep -qx "Mando=USB 054C:09CC|102,101,100,103,104,105,206,208,108,109,10A,10B,0,10D,300,304,306,302,200,201,202,203,204,205,20A,20B,0,0,0,0,0,21F"; then
+  ok "MANDOS.INI: el mando por su VID:PID y de dónde sale cada control (la A, el botón 3: el círculo; el PS, «no tiene»; el panel, el de fábrica)"
+else ko "MANDOS.INI no es lo que se ha configurado: $(echo "$c" | tail -1)"; fi
+# (B) arrancar otra vez: el núcleo la lee y la pone (el círculo da la A: la Cruz del dibujo)
+r="wait 3"
+for i in $(seq 60); do r="$r rep 01808080804800000000 wait .25"; done
+rm -f $X/redir
+python3 -I $R/tests/tools/usbmando.py $X/redir ds4 $r > $X/mandoB.mlog 2>&1 &
+mp=$!
+CAPTURAS=$X DISCO=$X/d.img ESCRIBE=1 ARRANQUE=escritorio MODULOS= MEMORIA=128 QEMU_MAS="$QM" $AQUI/nucleo32/probar.sh $K \
+  ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe bt /mando" ":tecla ret" ":pausa 6" ":captura mandos-6-otra-vez" ":clic 646 184" ":raton 10 300" ":pausa 2" ":captura mandos-6b-estilo-xbox" > $X/b.sal 2>&1
 kill $mp 2> /dev/null
 wait $mp 2> /dev/null
 tr -d '\r' < $X/b.sal > $X/b.txt
 S=$X/b.txt
-mira "el mando USB (el DualShock 4 de mentira): el núcleo lo tiene" "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta"
-if [ -f $X/conmando.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/conmando.ppm negrita 0 0 800 600 "Sony DualShock 4 (USB 054C:09CC)" \
-     texto 0 0 800 600 "Pulsados: 1 (Cuad.)" texto 0 0 800 600 "Palanca izquierda" texto 0 0 800 600 "Gatillos" > $X/cap2.txt 2>&1; then
-  ok "«Probar mandos» con el mando: su nombre y de dónde viene, el botón 1 pulsado («Pulsados: 1 (Cuad.)», relleno; Bluetooth-5: con su nombre), las palancas y los gatillos"
-else ko "«Probar mandos» con el mando: $(head -3 $X/cap2.txt 2> /dev/null)"; fi
-[ -n "$G" ] && cp $X/conmando.ppm $X/sinmando.ppm $G/ 2> /dev/null
+mira "arrancar otra vez: el núcleo lee MANDOS.INI y se la pone al mando" "^mandos: 1 configurados (MANDOS.INI)" \
+  "^mando: el mando de juegos 1 (USB 054C:09CC): con su configuración (MANDOS.INI)"
+if [ -f $X/mandos-6-otra-vez.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-6-otra-vez.ppm texto 0 0 800 600 "Configurado por usted (MANDOS.INI)" \
+     negrita 0 0 800 600 "Pulsados: Cruz" > $X/cap5.txt 2>&1; then
+  ok "y los juegos lo ven con ella: el círculo pulsado es la A (la Cruz del dibujo, «Configurado por usted»)"
+else ko "otra vez: $(head -3 $X/cap5.txt 2> /dev/null)"; fi
+if [ -f $X/mandos-6b-estilo-xbox.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-6b-estilo-xbox.ppm negrita 0 0 800 600 "[ Estilo Xbox ]" \
+     negrita 0 0 800 600 "Pulsados: A" texto 0 0 800 600 "Gatillos: LT 0 %, RT 0 %" > $X/cap5b.txt 2>&1; then
+  ok "el dibujo «estilo Xbox»: la misma A (el de abajo), con los nombres de ese dibujo"
+else ko "el estilo Xbox: $(head -3 $X/cap5b.txt 2> /dev/null)"; fi
+# (C) un mando sencillo (la cruceta y dos botones): «Sencillo» y «Mi mando no tiene más»
+r="wait 3 rep $N"
+r="$r $(pulsa 1 01808080800000000000) $(pulsa 2 01808080800400000000) $(pulsa 3 01808080800600000000) $(pulsa 4 01808080800200000000)"
+r="$r $(pulsa 5 01808080802800000000) $(pulsa 6 01808080804800000000) wait 20"
+rm -f $X/redir $X/vivo
+eval "USBMANDO_VE=$X/vivo python3 -I $R/tests/tools/usbmando.py $X/redir ds4 $r" > $X/mandoC.mlog 2>&1 &
+mp=$!
+SERIE_VIVA=$X/vivo CAPTURAS=$X DISCO=$X/d.img ESCRIBE=1 ARRANQUE=escritorio MODULOS= MEMORIA=128 QEMU_MAS="$QM" $AQUI/nucleo32/probar.sh $K \
+  ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe bt /mando" ":tecla ret" ":pausa 6" ":clic 646 272" ":pausa 2" ":clic 575 140" ":pausa 1" \
+  ":captura mandos-7-casillas-sencillo" ":clic 136 525" ":hasta 40 1 paso 7 de" ":pausa 1" ":captura mandos-8-sencillo-paso-7" \
+  ":clic 240 527" ":hasta 30 1 mandos: MANDOS.INI guardado" ":pausa 2" ":captura mandos-9-sencillo" > $X/c.sal 2>&1
+kill $mp 2> /dev/null
+wait $mp 2> /dev/null
+tr -d '\r' < $X/c.sal > $X/c.txt
+S=$X/c.txt
+mira "«Sencillo»: 13 pasos (sin palancas ni gatillos), la cruceta y dos botones, y «Mi mando no tiene más»" \
+  "^bt: mando: «Configurar mando» (USB 054C:09CC, Sencillo): 13 pasos" "^bt: mando: hecho: botón 2 = botón 3" "^bt: mando: «Mi mando no tiene más» en el paso 7"
+c=$( (MTOOLS_SKIP_CHECK=1 mtype -i $X/d.img ::HISPA/MANDOS.INI 2> /dev/null || MTOOLS_SKIP_CHECK=1 mtype -i $X/d.img ::MANDOS.INI 2> /dev/null) | tr -d '\r')
+if echo "$c" | grep -qx "Mando=USB 054C:09CC|101,102,0,0,0,0,0,0,0,0,0,0,0,10D,300,304,306,302,0,0,0,0,0,0,0,0,0,0,0,0,0,201D"; then
+  ok "MANDOS.INI: el mismo mando, una sola línea, ahora con la cruceta y dos botones (lo demás, «no tiene»)"
+else ko "MANDOS.INI tras el sencillo: $(echo "$c" | tail -1)"; fi
+if [ -f $X/mandos-9-sencillo.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/mandos-9-sencillo.ppm negrita 0 0 800 600 "[ Sencillo ]" \
+     notexto 0 0 800 600 "Select" > $X/cap6.txt 2>&1; then
+  ok "el dibujo «sencillo», sin lo que no tiene (ni Select ni Start)"
+else ko "el sencillo: $(head -3 $X/cap6.txt 2> /dev/null)"; fi
+[ -n "$G" ] && cp $X/mandos-*.ppm $X/sinmando.ppm $G/ 2> /dev/null
+[ -n "${BT_GUARDA:-}" ] && cp $X/mandos-*.ppm $X/*.txt "$BT_GUARDA"/ 2> /dev/null
 }

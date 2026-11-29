@@ -567,6 +567,7 @@ módulo Usbbt
                         fin
                     caso 2: Usbhid.bt_informe((a >> 8) yb 3, puntero(b), c)
                     caso 3: Usbhid.bt_baja((a >> 8) yb 3)
+                    caso 4: Usbhid.bt_nombre_mando((a >> 8) yb 3, puntero(b), c)       ; (MANDOS-1) quién es el mando
                 fin
                 devolver 0
             caso 245:

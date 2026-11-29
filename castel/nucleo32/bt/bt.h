@@ -51,6 +51,7 @@ typedef int32_t s32;
 #define HID_ALTA 1
 #define HID_INFORME 2
 #define HID_BAJA 3
+#define HID_NOMBRE 4		/* (MANDOS-1) quién es el mando: «BT 0123456789AB su nombre», para MANDOS.INI */
 #define HID_TECLADO 1
 #define HID_RATON 2
 #define HID_MANDO 3		/* (Bluetooth-4) un mando de juegos: su descriptor y sus informes, como los USB */
@@ -170,6 +171,8 @@ struct aparato {
 	/* conectado */
 	u16 handle;
 	u8 conectado, cifrado, entrante, estado;
+	const char *por_que;		/* (MANDOS-1) si lo cortamos aquí: por qué (para BT.LOG: «lo ha pedido el usuario»...) */
+	u32 acl_dichos, acl_callados, avisos_callados;	/* (MANDOS-1) los ACL por BLE apuntados (los 20 primeros) y los callados desde el último resumen; lo mismo los avisos GATT */
 	u8 quiere_emparejar;		/* lo ha pedido la ventana */
 	int r_tec, r_rat;		/* las ranuras del núcleo (HID) del teclado y del ratón, o -1 */
 	u8 protocolo;			/* 0: el de arranque; 1: el de informes (con su descriptor) */
@@ -289,6 +292,7 @@ void bt_em(int em, struct aparato *a, u32 codigo);
 void bt_aviso(const char *t);
 void bt_fallo(struct aparato *a, const char *por);
 int l2_ranura_libre(void);
+void bt_dice_mando(struct aparato *a, int r);	/* (MANDOS-1) al núcleo, quién es el mando de la ranura r */
 
 /* el registro de los paquetes (BT.LOG con «Registro=TODO»), sin claves */
 extern int bt_registro_todo;

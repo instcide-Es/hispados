@@ -21,7 +21,7 @@ B=$N/bt
 CF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -Wall -Wno-unused
     -DHL_PENTIUM_BT -I$HC -I$B -Iterceros/monocypher"
-CABECERAS="$HC/hispa.h $B/bt.h"
+CABECERAS="$HC/hispa.h $B/bt.h $B/mando.c"
 objeto() {
   local f=$1 o=$2 h
   shift 2

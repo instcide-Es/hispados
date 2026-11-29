@@ -4,7 +4,7 @@
  * el núcleo lo usa con «btserie=2F8»): el H5, su firmware (comprobado contra
  * los archivos de mentira de --fw) y el modelo de siempre detrás (modelo.c:
  * el teclado y el ratón de mentira, con «la persona» que teclea sola).
- *   build/uart_bt PUERTO [--fw CARPETA] [--estado ARCHIVO] [--teclea TEXTO]
+ *   build/uart_bt PUERTO [--fw CARPETA] [--estado ARCHIVO] [--teclea TEXTO] [--raton-acer]
  * Al acabar (QEMU se va), dice por stderr lo que ha visto («h5_sim: FALLO»).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
@@ -29,6 +29,7 @@ static uint32_t centesimas(void)
 
 int main(int argc, char **argv)
 {
+	int raton_acer = 0;
 	int puerto, l, s, i, una = 1, claves = 0;
 	const char *fw = ".", *texto = 0, *estado = 0;
 	struct sockaddr_in a;
@@ -40,7 +41,14 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	puerto = atoi(argv[1]);
+	for (i = 2; i < argc; i++)
+		if (!strcmp(argv[i], "--raton-acer"))
+			raton_acer = 1;
 	for (i = 2; i + 1 < argc; i += 2) {
+		if (!strcmp(argv[i], "--raton-acer")) {
+			i--;
+			continue;
+		}
 		if (!strcmp(argv[i], "--fw"))
 			fw = argv[i + 1];
 		else if (!strcmp(argv[i], "--estado"))
@@ -49,6 +57,11 @@ int main(int argc, char **argv)
 			texto = argv[i + 1];
 	}
 	h5s_inicia(fw);
+	if (raton_acer) {
+		/* (MANDOS-1) el ratón BLE, como el del Acer: su mapa de informes, X e Y de 12 bits */
+		mod_le_informes = 1;
+		mod_le_acer = 1;
+	}
 	if (estado)
 		mod_lee(estado);
 	if (texto) {

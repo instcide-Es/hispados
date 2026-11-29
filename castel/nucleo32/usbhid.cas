@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Usbhid
 
-    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc, Mmreloj     ; (MULTIMEDIA) Mmreloj: los sucesos de los mandos, con su hora
+    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc, Mmreloj, Formato     ; (MANDOS-1) Formato: el nombre de cada mando; (MULTIMEDIA) Mmreloj: los sucesos de los mandos, con su hora
 
     constante MAX_HID = 6
     ; (PANEL) lo que dice el Panel de control (Teclado: el retardo y la velocidad de repetición)
@@ -47,12 +47,44 @@ módulo Usbhid
         dis: Diseño                             ; (ratón) dónde va cada cosa en el informe (hiddesc.cas)
         mando: nat32                            ; (MULTIMEDIA) 0: no; si no, su sitio en «mandos» + 1
         dm: Diseño_mando                        ; (MULTIMEDIA) dónde va cada cosa del mando
+        movidos: nat32                          ; (MANDOS-1) los informes de un ratón Bluetooth ya apuntados (los 6 primeros)
     fin
 
     ; (MULTIMEDIA) los mandos de juegos USB (HID genéricos: joystick, mando,
     ; multieje; docs/MULTIMEDIA.md): su estado, para la llamada 250 (5) y
     ; HispaDXEntrada 2; cada cambio, a la cola de sucesos con hora
     público constante MAX_MANDOS = 4
+
+    ; -------------------------------------------------------------------------
+    ;  (MANDOS-1) La configuración de cada mando: la de \HISPA\MANDOS.INI
+    ;  (amandos.cas, que lo lee y lo escribe; la ventana «Configurar mando»
+    ;  de BT.BIN la da con la 250, 8) o, si no tiene, la de fábrica de los
+    ;  conocidos. Dice, para cada control del orden de dentro (el de los
+    ;  mandos tipo Xbox, para que los juegos vean los botones siempre en el
+    ;  mismo sitio), de dónde sale en el informe del mando:
+    ;    0 no lo tiene; 100h + n, el botón n; 200h + 2k (+1: al revés), el
+    ;    eje k; 300h + d, la cruceta hacia d (0 arriba, 2 derecha, 4 abajo,
+    ;    6 izquierda).
+    ;  Los controles: 0 A (el de abajo), 1 B (el de la derecha), 2 X (el de
+    ;  la izquierda), 3 Y (el de arriba), 4 LB, 5 RB, 6 LT, 7 RT, 8 View
+    ;  (Select, Share), 9 Menu (Start, Options), 10 L3 y 11 R3 (las palancas
+    ;  hundidas), 12 Home, 13 Captura (o el panel); 14 a 17 la cruceta arriba,
+    ;  abajo, izquierda y derecha; 18 a 21 la palanca izquierda hacia la
+    ;  derecha, la izquierda, abajo y arriba; 22 a 25 la derecha; el 31, lo
+    ;  que tiene el mando y su dibujo (para la ventana; no se aplica).
+    ;  Configurado, el mando da: los botones 0 a 13 en ese orden; X e Y, la
+    ;  palanca izquierda; Rx y Ry (ejes 3 y 4), la derecha; Z y Rz (2 y 5),
+    ;  los gatillos (-32768 sueltos); y la cruceta, de las 4 direcciones.
+    ; -------------------------------------------------------------------------
+    público constante N_FUENTES = 32
+    público constante MAX_CONFIGS = 16
+    público tipo Config_mando = estructura
+        usado: bool
+        ident: arreglo [48] de byte
+        f: arreglo [N_FUENTES] de nat32
+    fin
+    público variable configs: arreglo [MAX_CONFIGS] de Config_mando
+
     público tipo Mando = estructura
         presente: bool
         aparato, fabricante, producto: nat32
@@ -64,6 +96,13 @@ módulo Usbhid
         cruceta: nat32                          ; de 0 a 7 desde arriba, a derechas; 8, en el centro
         informes: nat32
         ejes_hay: nat32                         ; (Bluetooth-4) los ejes que tiene (bit i: el eje i, de X a dial)
+        ; (MANDOS-1) lo que da tal cual (sin su configuración: para «Configurar mando»)
+        c_ejes: arreglo [MAX_EJES] de ent32
+        c_botones, c_cruceta, c_n_ejes, c_n_botones, c_ejes_hay: nat32
+        c_hay_cruceta: bool
+        mapa: arreglo [N_FUENTES] de nat32
+        con_mapa: nat32                         ; 0 sin configurar (tal cual); 1 la de MANDOS.INI; 2 la de fábrica
+        ident: arreglo [48] de byte             ; «USB 054C:09CC» o «BT 0123456789AB su nombre»
     fin
     público variable mandos: arreglo [MAX_MANDOS] de Mando
 
@@ -161,8 +200,20 @@ módulo Usbhid
     ; -------------------------------------------------------------------------
     función informe_ratón(ref h: Hid, p: puntero a byte, n: nat32)
         variable b: nat32
+        variable d: arreglo [5] de nat32
         variable dx, dy, r: ent32
         si no lee_ratón(h.dis, p, n, dx, dy, b, r) entonces devolver fin
+        si h.bt <> 0 y h.movidos < 6 entonces
+            ; (MANDOS-1) los primeros, ya leídos con su descriptor (el ratón
+            ; BLE del Acer: X e Y de 12 bits con signo, en 3 octetos)
+            h.movidos := h.movidos + 1
+            d[0] := h.bt - 1
+            d[1] := nat32(dx)
+            d[2] := nat32(dy)
+            d[3] := b
+            d[4] := nat32(r)
+            apunta("bt: el ratón Bluetooth (ranura %u) se mueve: x %d, y %d, botones %u, rueda %d\n", d)
+        fin
         ratón_de_fuera(dx, dy, b yb 7)
         si h.dis.rueda_bits <> 0 entonces
             si r <> 0 y r > -16 y r < 16 entonces ruedado(r) fin
@@ -217,6 +268,10 @@ módulo Usbhid
         mandos[k].hay_cruceta := hids[n].dm.cruceta_bits <> 0
         mandos[k].cruceta := 8
         mandos[k].ejes_hay := ejes_de(hids[n].dm)
+        guarda_crudo(k)
+        d[0] := mandos[k].fabricante
+        d[1] := mandos[k].producto
+        formatear(dirección(mandos[k].ident[0]), 48, "USB %04X:%04X", dirección(d[0]))
         mandos[k].presente := cierto
         hids[n].mando := k + 1
         si hids[n].largo < hids[n].dm.largo + 1 entonces hids[n].largo := 64 fin
@@ -228,6 +283,7 @@ módulo Usbhid
         d[5] := hids[n].dm.n_botones
         apunta("usb: mando de juegos %u (aparato %u, %04X:%04X): %u ejes, %u botones", d)
         si hids[n].dm.cruceta_bits <> 0 entonces apunta0(", con cruceta\n") sino apunta0("\n") fin
+        busca_config(k)
         devolver cierto
     fin
 
@@ -239,9 +295,14 @@ módulo Usbhid
         k := h.mando - 1
         si no lee_mando(h.dm, p, n, dirección(ejes[0]), b, c) entonces devolver fin
         mandos[k].informes := mandos[k].informes + 1
+        ; (MANDOS-1) tal cual, para «Configurar mando»; y, si tiene, con su configuración
+        para i desde 0 hasta MAX_EJES - 1 hacer mandos[k].c_ejes[i] := ejes[i] fin
+        mandos[k].c_botones := b
+        mandos[k].c_cruceta := c
+        si mandos[k].con_mapa <> 0 entonces aplica(k, dirección(ejes[0]), b, c) fin
         para i desde 0 hasta MAX_EJES - 1 hacer
             mandos[k].ejes[i] := ejes[i]
-            si h.dm.eje_bits[i] <> 0 entonces
+            si (mandos[k].ejes_hay >> i) yb 1 <> 0 entonces
                 dif := ejes[i] - mandos[k].dichos[i]
                 ; (lo que tiembla una palanca quieta, no: de 1/256 en 1/256)
                 si dif >= 256 o dif <= -256 o (ejes[i] <> mandos[k].dichos[i] y (ejes[i] = -32768 o ejes[i] = 32767)) entonces
@@ -290,6 +351,8 @@ módulo Usbhid
         ; es Bluetooth, el bit 16; WIN32 solo mira que no sea 0)
         d[0] := 1 ob (mandos[k].ejes_hay << 8)
         si mandos[k].aparato >= 0x100 entonces d[0] := d[0] ob 0x10000 fin
+        ; (MANDOS-1) bits 17 y 18: 1 configurado (MANDOS.INI), 2 de fábrica
+        d[0] := d[0] ob (mandos[k].con_mapa << 17)
         d[1] := mandos[k].n_ejes
         d[2] := mandos[k].n_botones
         si mandos[k].hay_cruceta entonces d[3] := 1 fin
@@ -687,6 +750,9 @@ módulo Usbhid
         mandos[k].hay_cruceta := hids[i].dm.cruceta_bits <> 0
         mandos[k].cruceta := 8
         mandos[k].ejes_hay := ejes_de(hids[i].dm)
+        guarda_crudo(k)
+        d[0] := r
+        formatear(dirección(mandos[k].ident[0]), 48, "BT ranura %u", dirección(d[0]))
         mandos[k].presente := cierto
         hids[i].bt := r + 1
         hids[i].aparato := 0x100 + r
@@ -699,6 +765,309 @@ módulo Usbhid
         d[2] := hids[i].dm.n_ejes
         d[3] := hids[i].dm.n_botones
         apunta("bt: mando de juegos %u (Bluetooth, ranura %u): %u ejes, %u botones\n", d)
+        busca_config(k)
+    fin
+
+    ; (MANDOS-1) BT.BIN dice quién es el mando de la ranura r (la 244, 4):
+    ; «BT 0123456789AB su nombre»; con eso se busca su configuración
+    público función bt_nombre_mando(r: nat32, t: puntero a byte, n: nat32)
+        variable i, k, j: nat32
+        variable c: byte
+        i := de_bt(r)
+        si i = NINGUNO o hids[i].mando = 0 entonces devolver fin
+        k := hids[i].mando - 1
+        j := 0
+        mientras j < n y j < 47 y t[j] <> 0 hacer
+            c := t[j]
+            si c < ' ' o c = '|' entonces c := ' ' fin
+            mandos[k].ident[j] := c
+            j := j + 1
+        fin
+        mandos[k].ident[j] := 0
+        busca_config(k)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (MANDOS-1) La configuración de cada mando (ver arriba, «configs»)
+    ; -------------------------------------------------------------------------
+    función guarda_crudo(k: nat32)
+        mandos[k].c_n_ejes := mandos[k].n_ejes
+        mandos[k].c_n_botones := mandos[k].n_botones
+        mandos[k].c_ejes_hay := mandos[k].ejes_hay
+        mandos[k].c_hay_cruceta := mandos[k].hay_cruceta
+        mandos[k].c_cruceta := 8
+    fin
+
+    ; la de fábrica de los mandos conocidos (por su fabricante y su producto)
+    función de_fábrica(fab: nat32, prod: nat32, f: puntero a nat32): bool
+        variable i: nat32
+        para i desde 0 hasta N_FUENTES - 1 hacer f[i] := 0 fin
+        si fab = 0x054C y (prod = 0x05C4 o prod = 0x09CC o prod = 0x0BA0) entonces
+            ; DualShock 4: cuadrado, cruz, círculo, triángulo, L1, R1, L2, R2,
+            ; Share, Options, L3, R3, PS y el panel; X e Y, la palanca izquierda;
+            ; Z y Rz, la derecha; Rx y Ry, los gatillos
+            f[0] := 0x101
+            f[1] := 0x102
+            f[2] := 0x100
+            f[3] := 0x103
+            f[6] := 0x206
+            f[7] := 0x208
+            f[22] := 0x204
+            f[23] := 0x205
+            f[24] := 0x20A
+            f[25] := 0x20B
+            f[31] := 0x21F
+        sino si fab = 0x057E y prod = 0x2009 entonces
+            ; el mando Pro de Switch (y su informe sencillo, 3Fh, por Bluetooth):
+            ; B, A, Y, X, L, R, ZL, ZR, -, +, las palancas hundidas, Home y
+            ; Captura; X e Y, la izquierda; Rx y Ry, la derecha. Por su sitio:
+            ; el de abajo (B) es la A de dentro
+            f[0] := 0x100
+            f[1] := 0x101
+            f[2] := 0x102
+            f[3] := 0x103
+            f[6] := 0x106
+            f[7] := 0x107
+            f[22] := 0x206
+            f[23] := 0x207
+            f[24] := 0x208
+            f[25] := 0x209
+            f[31] := 0x121F
+        sino
+            devolver falso
+        fin
+        ; (lo común: los hombros, los del centro, las palancas hundidas, Home,
+        ; la cruceta y la palanca izquierda)
+        f[4] := 0x104
+        f[5] := 0x105
+        para i desde 8 hasta 13 hacer f[i] := 0x100 + i fin
+        f[14] := 0x300
+        f[15] := 0x304
+        f[16] := 0x306
+        f[17] := 0x302
+        f[18] := 0x200
+        f[19] := 0x201
+        f[20] := 0x202
+        f[21] := 0x203
+        devolver cierto
+    fin
+
+    ; cuánto está pulsado (o movido) lo que dice f: de -32768 a 32767
+    función valor_de(f: nat32, ejes: puntero a ent32, b: nat32, c: nat32): ent32
+        variable d, dist: nat32
+        variable v: ent32
+        si f >> 8 = 1 entonces
+            si (b >> (f yb 31)) yb 1 <> 0 entonces devolver 32767 fin
+            devolver -32768
+        fin
+        si f >> 8 = 2 entonces
+            v := ejes[(f >> 1) yb 7]
+            si f yb 1 <> 0 entonces
+                si v = -32768 entonces devolver 32767 fin
+                devolver 0 - v
+            fin
+            devolver v
+        fin
+        si f >> 8 = 3 entonces
+            si c >= 8 entonces devolver -32768 fin
+            d := f yb 7
+            dist := (c + 8 - d) yb 7
+            si dist <= 1 o dist = 7 entonces devolver 32767 fin
+        fin
+        devolver -32768
+    fin
+
+    función pulsado(f: nat32, ejes: puntero a ent32, b: nat32, c: nat32): bool
+        devolver f <> 0 y valor_de(f, ejes, b, c) > 16384
+    fin
+
+    ; un eje de una palanca: de un eje (con su signo) o, si son botones, todo o nada
+    función eje_de(más: nat32, menos: nat32, ejes: puntero a ent32, b: nat32, c: nat32): ent32
+        variable v: ent32
+        si más >> 8 = 2 entonces devolver valor_de(más, ejes, b, c) fin
+        si menos >> 8 = 2 entonces
+            v := valor_de(menos, ejes, b, c)
+            si v = -32768 entonces devolver 32767 fin
+            devolver 0 - v
+        fin
+        si pulsado(más, ejes, b, c) entonces devolver 32767 fin
+        si pulsado(menos, ejes, b, c) entonces devolver -32768 fin
+        devolver 0
+    fin
+
+    ; lo que da el mando k, con su configuración: los botones, la cruceta y los ejes de dentro
+    función aplica(k: nat32, ejes: puntero a ent32, ref b: nat32, ref c: nat32)
+        variable s: arreglo [MAX_EJES] de ent32
+        variable nb, i, h: nat32
+        variable arr, aba, izq, der: bool
+        nb := 0
+        para i desde 0 hasta 13 hacer
+            si pulsado(mandos[k].mapa[i], ejes, b, c) entonces nb := nb ob (nat32(1) << i) fin
+        fin
+        arr := pulsado(mandos[k].mapa[14], ejes, b, c)
+        aba := pulsado(mandos[k].mapa[15], ejes, b, c)
+        izq := pulsado(mandos[k].mapa[16], ejes, b, c)
+        der := pulsado(mandos[k].mapa[17], ejes, b, c)
+        h := 8
+        si arr y der entonces h := 1
+        sino si der y aba entonces h := 3
+        sino si aba y izq entonces h := 5
+        sino si izq y arr entonces h := 7
+        sino si arr entonces h := 0
+        sino si der entonces h := 2
+        sino si aba entonces h := 4
+        sino si izq entonces h := 6 fin
+        s[0] := eje_de(mandos[k].mapa[18], mandos[k].mapa[19], ejes, b, c)
+        s[1] := eje_de(mandos[k].mapa[20], mandos[k].mapa[21], ejes, b, c)
+        s[2] := valor_de(mandos[k].mapa[6], ejes, b, c)
+        s[3] := eje_de(mandos[k].mapa[22], mandos[k].mapa[23], ejes, b, c)
+        s[4] := eje_de(mandos[k].mapa[24], mandos[k].mapa[25], ejes, b, c)
+        s[5] := valor_de(mandos[k].mapa[7], ejes, b, c)
+        s[6] := 0
+        s[7] := 0
+        para i desde 0 hasta MAX_EJES - 1 hacer ejes[i] := s[i] fin
+        b := nb
+        c := h
+    fin
+
+    ; con la configuración puesta (o quitada): cuántos botones y ejes da
+    función ponle_mapa(k: nat32)
+        variable i, e: nat32
+        si mandos[k].con_mapa = 0 entonces
+            mandos[k].n_ejes := mandos[k].c_n_ejes
+            mandos[k].n_botones := mandos[k].c_n_botones
+            mandos[k].ejes_hay := mandos[k].c_ejes_hay
+            mandos[k].hay_cruceta := mandos[k].c_hay_cruceta
+        sino
+            e := 0
+            si mandos[k].mapa[18] <> 0 o mandos[k].mapa[19] <> 0 entonces e := e ob 1 fin
+            si mandos[k].mapa[20] <> 0 o mandos[k].mapa[21] <> 0 entonces e := e ob 2 fin
+            si mandos[k].mapa[6] <> 0 entonces e := e ob 4 fin
+            si mandos[k].mapa[22] <> 0 o mandos[k].mapa[23] <> 0 entonces e := e ob 8 fin
+            si mandos[k].mapa[24] <> 0 o mandos[k].mapa[25] <> 0 entonces e := e ob 16 fin
+            si mandos[k].mapa[7] <> 0 entonces e := e ob 32 fin
+            mandos[k].ejes_hay := e
+            mandos[k].n_ejes := 6
+            mandos[k].n_botones := 14
+            mandos[k].hay_cruceta := mandos[k].mapa[14] <> 0 o mandos[k].mapa[15] <> 0 o mandos[k].mapa[16] <> 0 o mandos[k].mapa[17] <> 0
+        fin
+        ; (lo pulsado, suelto: lo de antes se contaba con la otra)
+        mandos[k].botones := 0
+        mandos[k].cruceta := 8
+        para i desde 0 hasta MAX_EJES - 1 hacer
+            mandos[k].ejes[i] := 0
+            mandos[k].dichos[i] := 0
+        fin
+    fin
+
+    ; las dos dicen el mismo mando (los Bluetooth: por su dirección, aunque cambie el nombre)
+    función misma_ident(a: puntero a byte, b: puntero a byte): bool
+        variable i, tope: nat32
+        tope := 47
+        si a[0] = 'B' y a[1] = 'T' y a[2] = ' ' entonces tope := 15 fin
+        i := 0
+        mientras i < tope hacer
+            si a[i] <> b[i] entonces devolver falso fin
+            si a[i] = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; la configuración del mando k: la de MANDOS.INI, la de fábrica o ninguna
+    función busca_config(k: nat32)
+        variable i, j: nat32
+        variable d: arreglo [3] de nat32
+        mandos[k].con_mapa := 0
+        para i desde 0 hasta MAX_CONFIGS - 1 hacer
+            si mandos[k].con_mapa = 0 y configs[i].usado y misma_ident(dirección(configs[i].ident[0]), dirección(mandos[k].ident[0])) entonces
+                para j desde 0 hasta N_FUENTES - 1 hacer mandos[k].mapa[j] := configs[i].f[j] fin
+                mandos[k].con_mapa := 1
+            fin
+        fin
+        si mandos[k].con_mapa = 0 y de_fábrica(mandos[k].fabricante, mandos[k].producto, dirección(mandos[k].mapa[0])) entonces
+            mandos[k].con_mapa := 2
+        fin
+        ponle_mapa(k)
+        d[0] := k + 1
+        d[1] := nat32(dirección(mandos[k].ident[0]))
+        d[2] := nat32("sin configurar: tal cual (Probar mandos > Configurar mando)")
+        si mandos[k].con_mapa = 1 entonces d[2] := nat32("con su configuración (MANDOS.INI)") fin
+        si mandos[k].con_mapa = 2 entonces d[2] := nat32("con la configuración de fábrica") fin
+        apunta("mando: el mando de juegos %u (%s): %s\n", d)
+    fin
+
+    ; (al leer MANDOS.INI) la configuración, otra vez, de los que ya están
+    público función reaplica()
+        variable k: nat32
+        para k desde 0 hasta MAX_MANDOS - 1 hacer
+            si mandos[k].presente entonces busca_config(k) fin
+        fin
+    fin
+
+    ; (la 250, 6) lo que da el mando k tal cual, como estado_mando
+    público función estado_crudo(k: nat32, d: puntero a nat32): bool
+        variable i: nat32
+        para i desde 0 hasta 15 hacer d[i] := 0 fin
+        si k >= MAX_MANDOS o no mandos[k].presente entonces devolver falso fin
+        d[0] := 1 ob (mandos[k].c_ejes_hay << 8)
+        si mandos[k].aparato >= 0x100 entonces d[0] := d[0] ob 0x10000 fin
+        d[1] := mandos[k].c_n_ejes
+        d[2] := mandos[k].c_n_botones
+        si mandos[k].c_hay_cruceta entonces d[3] := 1 fin
+        d[4] := mandos[k].fabricante
+        d[5] := mandos[k].producto
+        d[6] := mandos[k].c_botones
+        d[7] := mandos[k].c_cruceta
+        para i desde 0 hasta MAX_EJES - 1 hacer d[8 + i] := nat32(mandos[k].c_ejes[i]) fin
+        devolver cierto
+    fin
+
+    ; (la 250, 7) su nombre (48 octetos) y su configuración (32 números); da
+    ; 0 si no está, 1 sin configurar, 2 la de MANDOS.INI, 3 la de fábrica
+    ; (sin configurar: la de fábrica, si la hay, o ceros)
+    público función config_de(k: nat32, p: puntero a nat32): nat32
+        variable i: nat32
+        variable t: puntero a byte
+        si k >= MAX_MANDOS o no mandos[k].presente entonces devolver 0 fin
+        t := puntero(nat32(p))
+        para i desde 0 hasta 47 hacer t[i] := mandos[k].ident[i] fin
+        para i desde 0 hasta N_FUENTES - 1 hacer p[12 + i] := mandos[k].mapa[i] fin
+        si mandos[k].con_mapa = 0 entonces
+            para i desde 0 hasta N_FUENTES - 1 hacer p[12 + i] := 0 fin
+        fin
+        devolver mandos[k].con_mapa + 1
+    fin
+
+    ; (la 250, 8, por amandos.cas) la configuración nueva del mando k (o,
+    ; con «borrar», ninguna: otra vez la de fábrica, si la tiene)
+    público función pon_config(k: nat32, f: puntero a nat32, borrar: bool): bool
+        variable i, j, v, sitio: nat32
+        si k >= MAX_MANDOS o no mandos[k].presente entonces devolver falso fin
+        si no borrar entonces
+            para i desde 0 hasta 25 hacer
+                v := f[i]
+                si v <> 0 y no ((v >= 0x100 y v <= 0x11F) o (v >= 0x200 y v <= 0x20F) o (v >= 0x300 y v <= 0x307)) entonces devolver falso fin
+            fin
+        fin
+        sitio := NINGUNO
+        para i desde 0 hasta MAX_CONFIGS - 1 hacer
+            si sitio = NINGUNO y configs[i].usado y misma_ident(dirección(configs[i].ident[0]), dirección(mandos[k].ident[0])) entonces sitio := i fin
+        fin
+        si borrar entonces
+            si sitio <> NINGUNO entonces configs[sitio].usado := falso fin
+            busca_config(k)
+            devolver cierto
+        fin
+        para i desde 0 hasta MAX_CONFIGS - 1 hacer
+            si sitio = NINGUNO y no configs[i].usado entonces sitio := i fin
+        fin
+        si sitio = NINGUNO entonces sitio := MAX_CONFIGS - 1 fin
+        configs[sitio].usado := cierto
+        para j desde 0 hasta 47 hacer configs[sitio].ident[j] := mandos[k].ident[j] fin
+        para j desde 0 hasta N_FUENTES - 1 hacer configs[sitio].f[j] := f[j] fin
+        busca_config(k)
+        devolver cierto
     fin
 
     público función bt_informe(r: nat32, p: puntero a byte, n: nat32)

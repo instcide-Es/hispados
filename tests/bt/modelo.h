@@ -64,6 +64,7 @@ int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes 
 extern int mod_le_emparejados;				/* los SMP que han acabado bien */
 extern int mod_le_falla;
 extern int mod_le_informes;
+extern int mod_le_acer;
 int mod_le_mapa_n(void);
 int mod_le_avisos_informe(int i);
 int mod_le_blobs(int i);

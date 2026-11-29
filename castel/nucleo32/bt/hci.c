@@ -344,7 +344,10 @@ int hci_acl(u16 h, const u8 *d, int n)
 	 * nada (ni el Pairing Request) */
 	if (le && bt.le_mtu)
 		mtu = bt.le_mtu;
-	if (le) {
+	if (le && a->acl_dichos >= 20 && !bt_registro_todo)
+		a->acl_callados++;
+	else if (le) {
+		a->acl_dichos++;
 		bt_log("BLE: ACL a %s: CID %04X, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), n >= 4 ? d[2] | d[3] << 8 : 0,
 		       n, n > 4 ? d[4] : 0, n > 5 ? d[5] : 0, n > 6 ? d[6] : 0, n > 7 ? d[7] : 0, n > 8 ? d[8] : 0, n > 9 ? d[9] : 0, n > 10 ? d[10] : 0,
 		       n > 11 ? d[11] : 0);
@@ -433,12 +436,13 @@ static void em_pon(int em, struct aparato *a, u32 codigo)
 	bt_estado_cambia();
 }
 
-static void desconecta(struct aparato *a, int motivo)
+static void desconecta(struct aparato *a, int motivo, const char *por)
 {
 	u8 p[3];
 
 	if (!a->conectado)
 		return;
+	a->por_que = por;
 	p[0] = a->handle, p[1] = a->handle >> 8, p[2] = motivo;
 	hci_manda(OP_DISCONNECT, p, 3);
 }
@@ -454,7 +458,7 @@ static void fallo_conexion(struct aparato *a, const char *por)
 		em_pon(EM_MAL, a, 0);
 	a->quiere_emparejar = 0;
 	a->estado = A_NADA;
-	desconecta(a, 0x13);
+	desconecta(a, 0x13, "no se ha podido emparejar");
 }
 
 /* (BLE) para le.c */
@@ -737,8 +741,15 @@ static void suceso(const u8 *s, int n)
 	case EV_DISCONN_COMPLETE:
 		if (l < 4 || !(a = por_handle(le16(p + 1) & 0x0FFF)))
 			break;
-		bt_log("Desconectado de %s (motivo %02X%s)\n", bt_dir_corta(a->dir), p[3],
-		       p[3] == 0x3E ? ": la conexión no ha llegado a hacerse" : p[3] == 0x08 ? ": se ha dejado de oír" : "");
+		/* (MANDOS-1) si lo hemos cortado aquí (16h), por qué: «lo ha pedido el
+		 * usuario» no es un fallo */
+		if (p[3] == 0x16 && a->por_que)
+			bt_log("Desconectado de %s: %s (motivo 16: lo ha cortado este equipo)\n", bt_dir_corta(a->dir), a->por_que);
+		else
+			bt_log("Desconectado de %s (motivo %02X%s)\n", bt_dir_corta(a->dir), p[3],
+			       p[3] == 0x3E ? ": la conexión no ha llegado a hacerse" : p[3] == 0x08 ? ": se ha dejado de oír" :
+			       p[3] == 0x13 ? ": lo ha cortado el aparato (apagado o cerrado)" : p[3] == 0x16 ? ": lo ha cortado este equipo" : "");
+		a->por_que = 0;
 		l2_desconectado(a);
 		/* (Bluetooth-3) ya no hay enlace: nada de mandarle otra desconexión */
 		a->conectado = a->cifrado = 0;
@@ -862,12 +873,12 @@ static void suceso(const u8 *s, int n)
 			if (p[0] == 0x06 && a->emparejado && !a->quiere_emparejar) {
 				/* (la clave ya no le vale: lo han emparejado con otro) */
 				aviso("Un aparato emparejado ya no reconoce la clave: emparéjelo otra vez");
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "ya no reconoce la clave");
 				a->estado = A_NADA;
 			} else if (a->quiere_emparejar)
 				fallo_conexion(a, p[0] == 0x05 || p[0] == 0x06 ? "no se ha aceptado el código" : p[0] == 0x18 ? "no deja emparejar" : "la autenticación no ha salido");
 			else {
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "la autenticación no ha salido");
 				a->estado = A_NADA;
 			}
 			break;
@@ -888,7 +899,7 @@ static void suceso(const u8 *s, int n)
 			if (a->quiere_emparejar)
 				fallo_conexion(a, "no se ha podido cifrar");
 			else
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "no se ha podido cifrar");
 			break;
 		}
 		if (!a->cifrado) {
@@ -912,10 +923,15 @@ static void acl(const u8 *b, int n)
 
 	if (!a)
 		return;
-	if (a->le_con)
+	/* (MANDOS-1) solo los 20 primeros de cada enlace (los avisos del ratón son
+	 * miles); luego, cada 10 s, cuántos (bt_vuelta) */
+	if (a->le_con && (a->acl_dichos < 20 || bt_registro_todo)) {
+		a->acl_dichos++;
 		bt_log("BLE: ACL de %s: frontera %u, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), pb, l,
 		       l > 0 ? b[4] : 0, l > 1 ? b[5] : 0, l > 2 ? b[6] : 0, l > 3 ? b[7] : 0, l > 4 ? b[8] : 0, l > 5 ? b[9] : 0, l > 6 ? b[10] : 0,
 		       l > 7 ? b[11] : 0);
+	} else if (a->le_con)
+		a->acl_callados++;
 	b += 4;
 	if (pb == 2 || pb == 0) {
 		/* el principio de un paquete L2CAP: su largo, en sus 2 primeros octetos */
@@ -1118,7 +1134,7 @@ void bt_apaga(void)
 	b_inquiry_en = 0;	/* (Bluetooth-2) la de siempre, si aún no había empezado, ya no */
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado && aparatos[i].conectado)
-			desconecta(&aparatos[i], 0x15);
+			desconecta(&aparatos[i], 0x15, "lo ha pedido el usuario (apagar el Bluetooth)");
 	/* (que salga lo de antes) */
 	{
 		u32 t0 = bt_tics();
@@ -1288,7 +1304,7 @@ int bt_olvida(const u8 *dir)
 	bt_log("Olvidar %s\n", bt_dir_corta(a->dir));
 	if (a->conectado) {
 		l2_corta_hid(a, !a->le_con);
-		desconecta(a, 0x13);
+		desconecta(a, 0x13, "lo ha pedido el usuario (olvidarlo)");
 	}
 	if (a->le)
 		le_olvida(a);	/* (BLE) */
@@ -1394,6 +1410,19 @@ void bt_vuelta(void)
 	pide_nombres();
 	sigue_reconectando();
 	le_vuelta();		/* (BLE) */
+	{
+		/* (MANDOS-1) cada 10 s, los ACL por BLE que no se han apuntado */
+		static u32 resumen;
+		if (t - resumen >= 1000) {
+			resumen = t;
+			for (i = 0; i < MAX_APARATOS; i++)
+				if (aparatos[i].usado && (aparatos[i].acl_callados || aparatos[i].avisos_callados)) {
+					bt_log("BLE: %s: %u ACL y %u avisos más en estos 10 s (sin apuntar uno a uno)\n", bt_dir_corta(aparatos[i].dir),
+					       aparatos[i].acl_callados, aparatos[i].avisos_callados);
+					aparatos[i].acl_callados = aparatos[i].avisos_callados = 0;
+				}
+		}
+	}
 	/* lo que se ha quedado a medias */
 	for (i = 0; i < MAX_APARATOS; i++) {
 		struct aparato *a = &aparatos[i];
@@ -1428,7 +1457,7 @@ void bt_vuelta(void)
 			if (a->quiere_emparejar)
 				fallo_conexion(a, "se ha pasado el tiempo");
 			else {
-				desconecta(a, 0x13);
+				desconecta(a, 0x13, "se había quedado a medias (sin emparejar)");
 				a->estado = A_NADA;
 			}
 		}

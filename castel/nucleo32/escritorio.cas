@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -3326,6 +3326,7 @@ módulo Escritorio
         lee_accesos()
         lee_archivos()
         lee_puntero()                           ; (PUNTEROS) el puntero del ratón, el suyo (PUNTERO.INI)
+        lee_mandos()                            ; (MANDOS-1) la configuración de los mandos de juegos (MANDOS.INI)
         rehace_iconos("usuario")
         pinta_barra()
         repintar_todo()
@@ -4584,6 +4585,7 @@ módulo Escritorio
         fin
         anota_tapiz(falso)
         lee_puntero()                           ; (PUNTEROS) el puntero del ratón (PUNTERO.INI; con usuarios, al entrar cada uno)
+        lee_mandos()                            ; (MANDOS-1) la configuración de los mandos de juegos (MANDOS.INI)
         prefs_vistas := Preferencias.cambios
         repinta_activa()
         pinta_barra()

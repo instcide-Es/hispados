@@ -440,6 +440,20 @@ static int ranura_libre(void)
 
 int l2_ranura_libre(void) { return ranura_libre(); }
 
+/* (MANDOS-1) al núcleo, quién es el mando: su dirección (la que guarda
+ * MANDOS.INI) y su nombre */
+void bt_dice_mando(struct aparato *a, int r)
+{
+	char t[48];
+	int k, i;
+
+	k = formatear(t, sizeof t, "BT %02X%02X%02X%02X%02X%02X ", a->dir[5], a->dir[4], a->dir[3], a->dir[2], a->dir[1], a->dir[0]);
+	for (i = 0; a->nombre[i] && k < (int)sizeof t - 1; i++)
+		t[k++] = a->nombre[i] == '|' || (u8)a->nombre[i] < ' ' ? ' ' : a->nombre[i];
+	t[k] = 0;
+	bt_hid(HID_NOMBRE, r, HID_MANDO, (const u8 *)t, k + 1);
+}
+
 static void hid_listo(struct aparato *a)
 {
 	struct canal *k = canal_de(a, PSM_HID_CTRL);
@@ -505,9 +519,11 @@ static void hid_informe(struct aparato *a, const u8 *d, int n)
 				a->r_rat = r;
 				if (d[0] == 0x3F && n == 12) {
 					bt_hid(HID_ALTA, r, HID_MANDO, switch_3f, sizeof switch_3f);
+					bt_dice_mando(a, r);
 					bt_log("un mando Bluetooth (ranura %u): el informe sencillo de Switch (3Fh), al núcleo\n", r);
 				} else if (a->desc_n) {
 					bt_hid(HID_ALTA, r, HID_MANDO, a->desc, a->desc_n);
+					bt_dice_mando(a, r);
 					bt_log("un mando Bluetooth (ranura %u), con su descriptor (%u octetos), al núcleo\n", r, a->desc_n);
 				} else {
 					a->r_rat = -1;

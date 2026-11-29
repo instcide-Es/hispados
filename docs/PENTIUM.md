@@ -12983,11 +12983,45 @@ firmware, buscar, emparejar el ratón, el teclado (lo que teclea llega a la
 consola) y el ratón BLE; y un `\UART.TXT` malo. La memoria de prueba:
 `Pruebas/Pendientes/Acer-One-10/Bluetooth/`.
 
+**(MANDOS-1) «Probar mandos» con dibujo y «Configurar mando»**
+(`bt/mando.c`, `amandos.cas`, `usbhid.cas`): la ventana enseña el mando en
+un dibujo nuestro, con tres a elegir: «estilo PlayStation» (cruz, círculo,
+cuadrado y triángulo; L1, R1, L2, R2; Share y Options; las palancas a la
+misma altura), «estilo Xbox» (A, B, X, Y; LB, RB, LT, RT; View y Menu; la
+palanca izquierda arriba y la cruceta abajo) y «sencillo» (la cruceta y
+botones numerados, sin palancas ni gatillos). Lo pulsado se rellena oscuro
+con el borde grueso (no solo el color). El asistente: primero una pantalla
+de casillas grandes (con la palomita o la X) de lo que tiene el mando
+(cruceta, L y R, gatillos, los del centro, Home, palancas 0/1/2) y luego un
+paso por control con su nombre según el dibujo («Pulse ARRIBA en la
+cruceta», «Pulse el Triángulo (el de arriba)», «Mueva la palanca izquierda
+hacia la DERECHA», «Hunda la palanca derecha»...): lo pedido parpadea con
+un recuadro grueso en el dibujo; al tocarlo, se tacha en la lista, se marca
+en el dibujo y se pasa solo al siguiente. «Saltar», «Mi mando no tiene más»
+(acaba y guarda; lo que falta, «no tiene»), «Volver a empezar» y «Qué
+tiene». Se guarda (la 250, 8: solo BT.BIN o el administrador) en
+`\HISPA\MANDOS.INI` (la escribe el núcleo; por VID:PID, o por la dirección
+en Bluetooth: BT.BIN se la dice al núcleo con la 244, 4) y el núcleo la
+aplica a ese mando desde entonces: los juegos ven los botones siempre en el
+orden de dentro, tipo Xbox (A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3,
+Home, Captura; X/Y y Rx/Ry las palancas, Z y Rz los gatillos). El DualShock
+4 y el mando de Switch (también el 3Fh por Bluetooth) vienen configurados
+de fábrica; la 250, 6 da el mando tal cual y la 250, 7 su configuración.
+BT.LOG: los ACL por BLE y los «aviso de...» (GATT), solo los 20 primeros
+de cada enlace y luego cuántos cada 10 s; las desconexiones que corta este
+equipo dicen por qué («Desconectado de ...: lo ha pedido el usuario
+(olvidarlo)», al apagar el Bluetooth o al olvidar: el 16h que se ha pedido
+no es un fallo). El ratón BLE del Acer («BT5.0 Mouse»: 5 botones, X e Y de
+12 bits con signo juntas en 3 octetos, la rueda) está en el modelo, en QEMU
+y en la prueba del analizador (`nucleo32/i2chid/reales.txt`, con lo que
+mandaba de verdad: `00 01F0FF` +1/−1, `00 02E0FF` +2/−2, `00 FFAFFF`
+−1/−6). La batería por I2C: las dos lecturas (la carga
+llena y la DesignCapacity) a ARRANQUE.TXT cada vez que cambian.
+
 ### Lo que falta
 
 - LE Secure Connections; un MTU mayor que 23 para el GATT.
-- «Probar mandos»: el dibujo del mando (estilo PlayStation, Xbox o
-  sencillo) y el asistente «Configurar mando» con \HISPA\MANDOS.INI.
+- Los mandos XInput por USB (el núcleo aún no los lleva: no son HID).
 - Los Intel de la versión en TLV (AX200, AX210/211...); el sonido (A2DP,
   con SBC: AVDTP y la mezcla del sonido del sistema), los mandos; las luces
   del teclado por Bluetooth (SET_REPORT por el canal de control).

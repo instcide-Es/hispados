@@ -438,7 +438,9 @@ static void notificacion(struct aparato *a, u16 h, const u8 *v, int n)
 		for (k = 0; k < g->n; k++)
 			if (g->c[k].val == h)
 				c = &g->c[k];
-		if (g->notifs < 20) {
+		if (g->notifs >= 20 && !bt_registro_todo)
+			a->avisos_callados++;	/* (MANDOS-1) luego, cada 10 s, cuántos (bt_vuelta) */
+		else {
 			char t[100];
 			int m = n > 24 ? 24 : n;
 			g->notifs++;
@@ -466,6 +468,7 @@ static void notificacion(struct aparato *a, u16 h, const u8 *v, int n)
 					return;
 				a->r_rat = r;
 				bt_hid(HID_ALTA, r, HID_MANDO, g->mapa, g->mapa_n);
+				bt_dice_mando(a, r);
 				bt_log("un mando BLE (ranura %u), con su mapa (%u octetos)\n", r, g->mapa_n);
 			}
 			bt_hid(HID_INFORME, a->r_rat, HID_MANDO, b, m);
@@ -863,6 +866,12 @@ void le_conectado(const u8 *p, int l)
 	a->r_tec = a->r_rat = -1;
 	a->le_paso = G_NADA;
 	a->desde = bt_tics();
+	a->acl_dichos = a->acl_callados = a->avisos_callados = 0;	/* (MANDOS-1) los 20 primeros ACL (y avisos) de este enlace, a BT.LOG */
+	{
+		struct gatt *g0 = gatt_de(a, 0);
+		if (g0)
+			g0->notifs = 0;
+	}
 	bt_log("Conectado por BLE con %s (%s): intervalo %u (x1,25 ms), latencia %u, supervisión %u0 ms\n", bt_dir_corta(a->dir),
 	       a->nombre[0] ? a->nombre : "sin nombre", p[12] | p[13] << 8, p[14] | p[15] << 8, p[16] | p[17] << 8);
 	{
@@ -901,7 +910,10 @@ void le_cifrado(struct aparato *a, int bien)
 		if (smp.a == a || a->quiere_emparejar)
 			falla_smp(a, 0x08, "no se ha podido cifrar");
 		else
+		{
+			a->por_que = "no se ha podido cifrar";
 			hci_manda(0x0406, (u8[]){ a->handle, a->handle >> 8, 0x05 }, 3);
+		}
 		return;
 	}
 	a->cifrado = 1;

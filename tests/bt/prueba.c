@@ -135,6 +135,7 @@ int bt_firmware(const char *nombre, u8 *d, u32 cabe)
 static int hid_altas[4], hid_clase[4], hid_n;
 static u8 hid_ult[4][16];	/* (los 16 primeros) */
 static int hid_ult_n[4], hid_desc_n[4];
+static char hid_nombre[4][48];	/* (MANDOS-1) quién es (HID_NOMBRE) */
 
 void bt_hid(int op, int r, int clase, const u8 *d, int n)
 {
@@ -155,6 +156,9 @@ void bt_hid(int op, int r, int clase, const u8 *d, int n)
 	} else if (op == HID_BAJA) {
 		hid_altas[r] = 0;
 		printf("prueba: HID baja %d\n", r);
+	} else if (op == HID_NOMBRE) {
+		snprintf(hid_nombre[r], sizeof hid_nombre[r], "%.*s", n, (const char *)d);
+		printf("prueba: HID %d se llama «%s»\n", r, hid_nombre[r]);
 	}
 }
 
@@ -423,6 +427,9 @@ static void prueba_reconectar(void)
 	mira(bt_olvida(a->dir) == 0 && !a->emparejado, "olvidar el teclado");
 	HASTA(5, !mod_conectado(R_TECLADO));
 	mira(!mod_emparejado(R_TECLADO) && !mod_conectado(R_TECLADO), "el teclado se entera («virtual cable unplug») y se desconecta");
+	HASTA(2, strstr(reg_todo, "Desconectado de xx:xx:xx:xx:10:01: lo ha pedido el usuario (olvidarlo)"));
+	mira(!!strstr(reg_todo, "Desconectado de xx:xx:xx:xx:10:01: lo ha pedido el usuario (olvidarlo) (motivo 16"),
+	     "(MANDOS-1) BT.LOG: «Desconectado de ...: lo ha pedido el usuario» (el 16h que hemos pedido no es un fallo)");
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(!strstr(ini, "Aparato=011"), "y ya no está en BT.INI");
 	mod_despierta(R_TECLADO);
@@ -660,7 +667,44 @@ static void prueba_ble_informes(void)
 	     "al núcleo: un ratón con su mapa; el informe con su número (1) delante, los ejes de 16 bits (+300, -2) y la rueda");
 	mira(strstr(bt_registro_texto(), "2A4Dh Report") && strstr(bt_registro_texto(), "Report 000A: informe 1, de entrada") &&
 	     strstr(bt_registro_texto(), "asa 000A (Report"), "BT.LOG: la tabla de sus características, su Report Reference y sus avisos");
+	/* (MANDOS-1) BT.LOG no se inunda: los 20 primeros ACL del enlace y luego,
+	 * cada 10 s, cuántos */
+	{
+		int i, n = 0;
+		const char *q;
+		reg_n = 0, reg_todo[0] = 0;
+		for (i = 0; i < 60; i++)
+			HASTA(1, mod_mueve(R_BLE, 1, 1, 0, 0) == 0);
+		HASTA(12, 0);
+		for (q = reg_todo; (q = strstr(q, "BLE: ACL de xx:xx:xx:xx:14:05")); q++)
+			n++;
+		mira(n < 20 && strstr(reg_todo, "más en estos 10 s"), "BT.LOG: solo los 20 primeros ACL de cada enlace; luego, cada 10 s, cuántos");
+		for (q = reg_todo, n = 0; (q = strstr(q, "BLE: aviso de xx:xx:xx:xx:14:05")); q++)
+			n++;
+		mira(n < 20 && strstr(reg_todo, " avisos más en estos 10 s") && !strstr(reg_todo, " 0 avisos más"),
+		     "BT.LOG: lo mismo los «aviso de...» (los 20 primeros y luego cuántos)");
+	}
+	/* (MANDOS-1) el ratón de verdad del Acer: X e Y de 12 bits con signo, en 3 octetos */
+	printf("== BLE: el ratón del Acer (X e Y de 12 bits) ==\n");
+	arranca(MOD_GENERICO);
+	mod_le_informes = 1;
+	mod_le_acer = 1;
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	bt_empareja(dir_de(R_BLE));
+	HASTA(20, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+	a = ap(R_BLE);
+	mira(a->protocolo == 1 && a->desc_n == mod_le_mapa_n() && a->hid_clase == HID_RATON, "su mapa (98 octetos, con el informe 3 de consumo): un ratón, con el protocolo de informes");
+	HASTA(2, mod_mueve(R_BLE, 1, -1, 0, 0) == 0);
+	HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+	r = a->r_rat;
+	mira(r >= 0 && hid_ult_n[r] == 7 && hid_ult[r][0] == 1 && hid_ult[r][1] == 0 && hid_ult[r][2] == 0x01 && hid_ult[r][3] == 0xF0 && hid_ult[r][4] == 0xFF,
+	     "+1 y -1: al núcleo, «01 00 01F0FF 00 00» (el informe 1, como lo manda el de verdad)");
 	mod_le_informes = 0;
+	mod_le_acer = 0;
 }
 
 /* (Bluetooth-3) un mando barato (el «Pro Controller» del Acer): su SDP no
@@ -698,6 +742,8 @@ static void prueba_mando(void)
 		mira(a->r_rat >= 0 && hid_altas[a->r_rat] && hid_clase[a->r_rat] == HID_MANDO && hid_desc_n[a->r_rat] == 66 && hid_ult_n[a->r_rat] == 12 &&
 		     hid_ult[a->r_rat][0] == 0x3F && hid_ult[a->r_rat][1] == 5, "al núcleo, como mando de juegos: el descriptor del informe 3Fh de Switch y sus informes");
 		mira(mod_conectado(R_MANDO), "y sigue conectado");
+		mira(a->r_rat >= 0 && !strncmp(hid_nombre[a->r_rat], "BT DEADBABE1607 Pro Controller", 30),
+		     "(MANDOS-1) al núcleo, quién es el mando: su dirección y su nombre (para MANDOS.INI)");
 		if (modo == 2) {
 			/* (Bluetooth-5) el mando del Acer se cortaba a los 77 s (motivo
 			 * 16h: lo cortábamos aquí) y, al despertarse, no abría sus canales */
