@@ -5350,10 +5350,25 @@ acotado; la 239 «PAQUETES», solo de PAQUETES; la ventana única por el sello;
 la visita, sin portapapeles, tapiz, USB ni CD) y «Dejar entrar a Claude» sin
 un administrador con contraseña (la ventanita del núcleo, motivo 3). Las
 pruebas del Termómetro esperan a lo que toca («t:espera ...») en vez de
-tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Suben base, wifi 0.8.15,
+tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Lo del Acer One 10 de
+verdad: el giro de la pantalla del lado que toca, la salud y los ciclos de la
+batería por I2C, apagar sin ACPI por el PM1_CNT del chipset de Intel
+(`energia.cas`, la base de ACPI del 00:1F.0 + 04h) y, en WIFI.BIN, el
+tráfico cada 5 s en WIFI.LOG, el aviso si deja de oír, el WIFI.LOG de antes
+en WIFIANT.LOG, volver a la red con un RED.BIN nuevo y el chip apagado de
+verdad al relanzarlo. La revisión de Fable: los pedidos copiados una vez
+(250,4, 134, 64/65, 34), el teclado de quien lo tiene (la contraseña del modo
+administrador), la visita y otros usuarios fuera del escritorio del dueño,
+los hijos de lo que se acaba, los programas de la raíz (\HISPA antes; los
+\*.BIN de la raíz, de nadie) y las carpetas con secretos sellados (ni
+renombrar ni borrar). Y un arreglo de la rama multimedia: a un HID que no es
+de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
+el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
 paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
 0.8.15), reproduc 1.1, equipo 0.9.7, sonido 1.1 y win32 1.4. Quedan para la
-0.8.16 (Claude 1): las esperas con las interrupciones tapadas de `i2c.cas`,
+0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
+flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
+su simulador), sus medios M1, M3, M5-M7 y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
 el tope de `\REMOTA`, los hijos de la visita al acabar, el plazo de 20 s
 en el saludo de SSHD y la pausa por fallos (R5).
 
