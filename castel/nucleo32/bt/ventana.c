@@ -16,6 +16,14 @@
  * La orden: BT (cómo está y la lista), BT /BUSCAR, BT /EMPAREJAR n,
  * BT /CONECTAR n, BT /OLVIDAR n, BT /ENCENDER, BT /APAGAR, BT /VENTANA
  * (n: el número de la lista, o la dirección entera).
+ *
+ * (Bluetooth-4) «BT /MANDO»: la ventana «Probar mandos» (Configuración >
+ * Mandos de juego, y el botón «Probar mando» de la del Bluetooth): cada
+ * mando que tiene el núcleo (USB o Bluetooth: la 250, 5), en vivo: sus
+ * botones numerados, que al pulsarlos se rellenan (no solo cambian de
+ * color: Carlos es daltónico) y se dicen con su número; las dos palancas,
+ * una cruz con su punto; la cruceta, con sus 8 direcciones y en texto; los
+ * gatillos, como barras; su nombre y de dónde viene.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "../hispac/hispa.h"
 #include "bt.h"
@@ -236,6 +244,7 @@ static int empareja_texto(const u8 *dir)
 }
 
 int ventana(void);
+int ventana_mando(void);
 
 int cliente(const char *a)
 {
@@ -247,6 +256,8 @@ int cliente(const char *a)
 		a++;
 	if (h_empieza(a, "/VENTANA"))
 		return ventana();
+	if (h_empieza(a, "/MANDO"))
+		return ventana_mando();
 	if (h_empieza(a, "/?")) {
 		h_escribe("BT: el Bluetooth (los teclados y los ratones).\n"
 			  "  BT              cómo está, y los aparatos (los emparejados y los vistos)\n"
@@ -254,7 +265,8 @@ int cliente(const char *a)
 			  "  BT /EMPAREJAR n emparejar el número n de la lista (o su dirección)\n"
 			  "  BT /CONECTAR n  conectar uno emparejado\n"
 			  "  BT /OLVIDAR n   olvidar uno emparejado\n"
-			  "  BT /ENCENDER    BT /APAGAR    BT /VENTANA\n");
+			  "  BT /ENCENDER    BT /APAGAR    BT /VENTANA\n"
+			  "  BT /MANDO       probar los mandos de juegos (USB y Bluetooth), en una ventana\n");
 		return 0;
 	}
 	if (!lee()) {
@@ -319,7 +331,7 @@ static void texto(int x, int y, const char *t, u32 c) { dib(5, x, y, 0, 0, c, 0,
 static void negrita(int x, int y, const char *t, u32 c) { dib(10, x, y, 0, 0, c, 0, t, strlen(t)); }
 static void linea(int x1, int y1, int x2, int y2, u32 c) { dib(4, x1, y1, x2, y2, c, 0, 0, 0); }
 
-enum { Z_NADA, Z_ENCENDER, Z_BUSCAR, Z_FILA, Z_EMPAREJAR, Z_CONECTAR, Z_OLVIDAR, Z_CERRAR, Z_SI, Z_NO, Z_CANCELAR };
+enum { Z_NADA, Z_ENCENDER, Z_BUSCAR, Z_FILA, Z_EMPAREJAR, Z_CONECTAR, Z_OLVIDAR, Z_CERRAR, Z_SI, Z_NO, Z_CANCELAR, Z_MANDO, Z_PESTANA };
 #define MAX_ZONAS 40
 static struct { int x, y, an, al, que, dato; } zonas[MAX_ZONAS];
 static int n_zonas;
@@ -477,6 +489,7 @@ static void pinta(void)
 	texto(66, 32, t, e.estado == BTE_FALLO ? ROJO : TINTA);
 	boton(14, 64, 120, 30, e.estado == BTE_ENCENDIDO ? "Apagar" : "Encender", Z_ENCENDER, e.estado == BTE_ENCENDIDO || e.estado == BTE_APAGADO);
 	boton(144, 64, 170, 30, e.buscando ? "Buscando..." : "Buscar aparatos", Z_BUSCAR, e.estado == BTE_ENCENDIDO && !e.buscando);
+	boton(AN - 164, 64, 150, 30, "Probar mando", Z_MANDO, 1);	/* (Bluetooth-4) */
 	/* la lista */
 	rect(14, LISTA_Y - 6, AN - 28, FILAS * FILA_AL + 12, 0x7E97BA);
 	rect(15, LISTA_Y - 5, AN - 30, FILAS * FILA_AL + 10, BLANCO);
@@ -551,6 +564,10 @@ static void haz(int que)
 		break;
 	case Z_CANCELAR:
 		pide(BO_CANCELAR, 0, 0);
+		break;
+	case Z_MANDO:
+		/* (Bluetooth-4) la ventana «Probar mandos», aparte */
+		sc(SC_LANZAR_SUELTO, (u32)"\\BT.BIN", (u32)"/MANDO", 0);
 		break;
 	}
 	lee();
@@ -634,6 +651,226 @@ int ventana(void)
 			pinta();
 		} else if (k != Z_NADA)
 			haz(k);
+	}
+	sc(SC_CERRAR_VENTANA, vn, 0, 0);
+	return 0;
+}
+
+/* ===================================================== (Bluetooth-4) mandos */
+#define MAN_AN 620
+#define MAN_AL 470
+static u32 md[4][16], md_antes[4][16];
+static int md_elegido;
+
+static const char *nombre_mando(int k, char *t, int cabe)
+{
+	u32 *d = md[k];
+	u32 i;
+
+	if (d[0] & 0x10000) {
+		/* Bluetooth: el nombre del mando conectado, de la lista del servicio */
+		for (i = 0; i < e.n; i++)
+			if ((e.fila[i].banderas & BL_CONECTADO) && !strcmp(que_es(&e.fila[i]), "mando de juegos")) {
+				formatear(t, cabe, "%s (Bluetooth)", nombre_fila(&e.fila[i]));
+				return t;
+			}
+		formatear(t, cabe, "Mando Bluetooth");
+		return t;
+	}
+	if (d[4] == 0x054C)
+		formatear(t, cabe, "Sony DualShock 4 (USB %04X:%04X)", d[4], d[5]);
+	else if (d[4] == 0x045E)
+		formatear(t, cabe, "Microsoft Xbox (USB %04X:%04X)", d[4], d[5]);
+	else if (d[4] == 0x057E)
+		formatear(t, cabe, "Nintendo (USB %04X:%04X)", d[4], d[5]);
+	else
+		formatear(t, cabe, "Mando USB %04X:%04X", d[4], d[5]);
+	return t;
+}
+
+/* una palanca: un cuadro con la cruz y el punto (x e y, de -32768 a 32767) */
+static void palanca(int x, int y, int lado, int ex, int ey, const char *nombre, int hay)
+{
+	char t[48];
+	int px, py;
+
+	rect(x, y, lado, lado, 0x7E97BA);
+	rect(x + 1, y + 1, lado - 2, lado - 2, hay ? BLANCO : 0xE4E9F0);
+	linea(x + lado / 2, y + 6, x + lado / 2, y + lado - 6, 0x9AAAC0);
+	linea(x + 6, y + lado / 2, x + lado - 6, y + lado / 2, 0x9AAAC0);
+	if (hay) {
+		px = x + lado / 2 + ex * (lado / 2 - 8) / 32768;
+		py = y + lado / 2 + ey * (lado / 2 - 8) / 32768;
+		rect(px - 6, py - 6, 12, 12, TINTA);
+		rect(px - 3, py - 3, 6, 6, BLANCO);
+	}
+	texto(x, y + lado + 4, nombre, TINTA);
+	if (hay)
+		formatear(t, sizeof t, "%d, %d", ex * 100 / 32768, ey * 100 / 32768);
+	else
+		formatear(t, sizeof t, "no tiene");
+	texto(x, y + lado + 22, t, SUAVE);
+}
+
+static void pinta_mando(void)
+{
+	char t[160];
+	int k, i, n, hay = 0, x, y;
+	u32 *d;
+	static const char *const dir8[9] = { "arriba", "arriba-derecha", "derecha", "abajo-derecha", "abajo", "abajo-izquierda", "izquierda",
+					     "arriba-izquierda", "suelta" };
+
+	n_zonas = 0;
+	degr(0, 0, MAN_AN, MAN_AL, 0xF4F8FE, 0xD6E6FA);
+	negrita(16, 12, "Probar mandos", TINTA);
+	for (k = 0; k < 4; k++)
+		if (md[k][0])
+			hay++;
+	if (!hay) {
+		negrita(16, 60, "No hay ningún mando conectado.", ROJO);
+		texto(16, 96, "Por USB: enchúfelo; sale aquí solo en uno o dos segundos.", TINTA);
+		texto(16, 120, "Por Bluetooth: Configuración > Bluetooth, ponga el mando a", TINTA);
+		texto(16, 140, "sincronizar (las luces parpadeando), «Buscar aparatos»,", TINTA);
+		texto(16, 160, "elíjalo y «Emparejar».", TINTA);
+		texto(16, 192, "(El puerto de juegos de los PC antiguos no lo lleva Hispa-Pentium.)", SUAVE);
+		boton(MAN_AN - 114, MAN_AL - 48, 100, 30, "Cerrar", Z_CERRAR, 1);
+		return;
+	}
+	if (!md[md_elegido][0])
+		for (md_elegido = 0; md_elegido < 3 && !md[md_elegido][0]; md_elegido++)
+			;
+	for (k = 0, x = 180; k < 4; k++)
+		if (md[k][0]) {
+			formatear(t, sizeof t, k == md_elegido ? "[Mando %u]" : "Mando %u", k + 1);
+			boton(x, 8, 104, 28, t, Z_PESTANA + k, 1);
+			x += 112;
+		}
+	d = md[md_elegido];
+	negrita(16, 48, nombre_mando(md_elegido, t, sizeof t), TINTA);
+	formatear(t, sizeof t, "%u ejes, %u botones%s", d[1], d[2], d[3] ? ", cruceta" : "");
+	texto(16, 68, t, SUAVE);
+	/* los botones: numerados; pulsado = relleno oscuro y su número en blanco */
+	n = d[2] > 24 ? 24 : (int)d[2];
+	for (i = 0; i < n; i++) {
+		int bx = 16 + (i % 12) * 49, by = 96 + (i / 12) * 40, on = (d[6] >> i) & 1;
+		formatear(t, sizeof t, "%u", i + 1);
+		if (on) {
+			rect(bx, by, 44, 32, TINTA);
+			rect(bx + 3, by + 3, 38, 26, 0x1D4ED8);
+			negrita(bx + 22 - (int)strlen(t) * 4, by + 8, t, BLANCO);
+		} else {
+			rect(bx, by, 44, 32, 0x7E97BA);
+			rect(bx + 1, by + 1, 42, 30, BLANCO);
+			texto(bx + 22 - (int)strlen(t) * 4, by + 8, t, TINTA);
+		}
+	}
+	{
+		int k2 = 0;
+		k2 = formatear(t, sizeof t, "Pulsados:");
+		for (i = 0; i < (int)d[2] && i < 32 && k2 < (int)sizeof t - 6; i++)
+			if ((d[6] >> i) & 1)
+				k2 += formatear(t + k2, sizeof t - k2, " %u", i + 1);
+		if (!(d[6] & ((d[2] >= 32) ? 0xFFFFFFFFu : ((1u << d[2]) - 1))))
+			formatear(t + k2, sizeof t - k2, " ninguno");
+		texto(16, 180, t, TINTA);
+	}
+	/* las palancas: la izquierda X e Y; la derecha, Rx/Ry o Z/Rz */
+	{
+		u32 m = (d[0] >> 8) & 0xFF;
+		int rx = 3, ry = 4, g1 = -1, g2 = -1;
+		if ((m & 0x24) == 0x24) {	/* Z y Rz: la derecha (y Rx, Ry, gatillos) */
+			rx = 2, ry = 5;
+			if (m & 8)
+				g1 = 3;
+			if (m & 16)
+				g2 = 4;
+		} else if ((m & 0x18) != 0x18) {
+			rx = 2, ry = 5;
+		}
+		palanca(16, 212, 130, (int)d[8], (int)d[9], "Palanca izquierda", (m & 3) == 3);
+		palanca(166, 212, 130, (int)d[8 + rx], (int)d[8 + ry], "Palanca derecha", ((m >> rx) & 1) && ((m >> ry) & 1));
+		/* los gatillos: barras (de -32768, suelto, a 32767, a fondo) */
+		for (i = 0; i < 2; i++) {
+			int g = i ? g2 : g1, h;
+			int gx = 480 + i * 60;
+			if (!i)
+				texto(gx, 194, "Gatillos", TINTA);
+			texto(gx + 4, 212, i ? "der." : "izq.", TINTA);
+			rect(gx, 232, 40, 110, 0x7E97BA);
+			rect(gx + 1, 233, 38, 108, g >= 0 ? BLANCO : 0xE4E9F0);
+			if (g >= 0) {
+				h = ((int)d[8 + g] + 32768) * 106 / 65535;
+				if (h > 0)
+					rect(gx + 3, 233 + 106 - h + 1, 34, h, TINTA);
+				formatear(t, sizeof t, "%u %%", ((int)d[8 + g] + 32768) * 100 / 65535);
+			} else
+				formatear(t, sizeof t, "no");
+			texto(gx, 348, t, SUAVE);
+		}
+	}
+	/* la cruceta: 3 x 3, la dirección rellena y en texto */
+	x = 316, y = 212;
+	texto(x, y - 2, "Cruceta", TINTA);
+	{
+		static const int cx[8] = { 1, 2, 2, 2, 1, 0, 0, 0 }, cy[8] = { 0, 0, 1, 2, 2, 2, 1, 0 };
+		u32 c = d[7] > 8 ? 8 : d[7];
+		for (i = 0; i < 8; i++) {
+			int on = d[3] && c == (u32)i;
+			rect(x + cx[i] * 46, y + 18 + cy[i] * 36, 42, 32, on ? TINTA : 0x7E97BA);
+			rect(x + cx[i] * 46 + 3, y + 21 + cy[i] * 36, 36, 26, on ? 0x1D4ED8 : (d[3] ? BLANCO : 0xE4E9F0));
+		}
+		formatear(t, sizeof t, "%s", d[3] ? dir8[c] : "no tiene");
+		negrita(x, y + 130, t, TINTA);
+	}
+	boton(MAN_AN - 114, MAN_AL - 48, 100, 30, "Cerrar", Z_CERRAR, 1);
+}
+
+int ventana_mando(void)
+{
+	struct suceso s;
+	int k, dato, cambia;
+	u32 ult = 0;
+
+	if (!h_hay_escritorio()) {
+		h_escribe("BT /MANDO: solo con el escritorio.\n");
+		return 1;
+	}
+	vn = h_ventana("Probar mandos", MAN_AN, MAN_AL);
+	if (ES_ERROR(vn))
+		return 1;
+	sc(80, vn, 0xFFFFFFFF, 0);
+	memset(md_antes, 0xFF, sizeof md_antes);
+	for (;;) {
+		cambia = 0;
+		for (k = 0; k < 4; k++) {
+			if (ES_ERROR(sc(SC_MULTIMEDIA, 5, k, (u32)md[k])) || !md[k][0])
+				memset(md[k], 0, sizeof md[k]);
+			if (memcmp(md[k], md_antes[k], sizeof md[k]))
+				cambia = 1;
+		}
+		if (h_tics() - ult > h_hz) {
+			ult = h_tics();
+			lee();		/* (los nombres de los Bluetooth) */
+		}
+		if (cambia) {
+			memcpy(md_antes, md, sizeof md);
+			pinta_mando();
+		}
+		if (!h_suceso(vn, &s, 0)) {
+			h_dormir(3);
+			continue;
+		}
+		if (s.clase == EV_CERRAR || (s.clase == EV_TECLA && s.a == 27))
+			break;
+		if (s.clase != EV_RATON_BAJA)
+			continue;
+		k = zona_en(s.a, s.b, &dato);
+		if (k == Z_CERRAR)
+			break;
+		if (k >= Z_PESTANA && k < Z_PESTANA + 4) {
+			md_elegido = k - Z_PESTANA;
+			pinta_mando();
+		}
 	}
 	sc(SC_CERRAR_VENTANA, vn, 0, 0);
 	return 0;

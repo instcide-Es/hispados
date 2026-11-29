@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -1644,18 +1644,42 @@ módulo Escritorio
         devolver Usbbt.n_adaptadores > 0
     fin
 
+    ; (Bluetooth-4) «Mandos de juego» (la ventana «Probar mandos»): con un
+    ; adaptador Bluetooth o un mando enchufado, tras Bluetooth
+    función panel_mandos(): bool
+        variable k: nat32
+        si panel_bt() entonces devolver cierto fin
+        para k desde 0 hasta Usbhid.MAX_MANDOS - 1 hacer
+            si Usbhid.mandos[k].presente entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     función n_panel(): nat32
-        si panel_bt() entonces devolver N_PANEL + 1 fin
-        devolver N_PANEL
+        variable n: nat32
+        n := N_PANEL
+        si panel_bt() entonces n := n + 1 fin
+        si panel_mandos() entonces n := n + 1 fin
+        devolver n
     fin
 
     función config_al(): ent32
-        si panel_bt() entonces devolver CONFIG_AL3 + CELDA_P_AL fin
+        si n_panel() > N_PANEL entonces devolver CONFIG_AL3 + CELDA_P_AL fin
         devolver CONFIG_AL3
     fin
 
+    ; el sitio i del Panel, en el orden de siempre: 11 Bluetooth, 12 Mandos
+    ; de juego, 13 Acerca de (los que no están, se saltan)
+    función real_panel(i: nat32): nat32
+        si i < 11 entonces devolver i fin
+        si i = 11 y panel_bt() entonces devolver 11 fin
+        si i = 11 y panel_mandos() entonces devolver 12 fin
+        si i = 12 y panel_bt() y panel_mandos() entonces devolver 12 fin
+        devolver 13
+    fin
+
     función nombre_panel(i: nat32): puntero a byte
-        si i = 11 y no panel_bt() entonces i := 12 fin
+        i := real_panel(i)
         según nat16(i)
             caso 0: devolver "Fecha y hora"
             caso 1: devolver "Pantalla"
@@ -1669,12 +1693,13 @@ módulo Escritorio
             caso 9: devolver "Dispositivos"
             caso 10: devolver "Usuarios"
             caso 11: devolver "Bluetooth"       ; (BLUETOOTH)
+            caso 12: devolver "Mandos de juego" ; (Bluetooth-4)
         fin
         devolver "Acerca de"
     fin
 
     función icono_de_panel(i: nat32): nat32
-        si i = 11 y no panel_bt() entonces i := 12 fin
+        i := real_panel(i)
         según nat16(i)
             caso 0: devolver IP_FECHA
             caso 1: devolver IP_PANTALLA
@@ -1688,6 +1713,7 @@ módulo Escritorio
             caso 9: devolver IP_DISPOSITIVOS
             caso 10: devolver IP_USUARIOS
             caso 11: devolver IP_BLUETOOTH       ; (BLUETOOTH)
+            caso 12: devolver IP_DISPOSITIVOS    ; (Bluetooth-4) Mandos de juego
         fin
         devolver IP_ACERCA
     fin
@@ -1748,7 +1774,7 @@ módulo Escritorio
         tomar_consola()
         imprimir1("escritorio: Panel de control > %s\n", nat32(nombre_panel(i)))
         soltar_consola()
-        si i = 11 y no panel_bt() entonces i := 12 fin
+        i := real_panel(i)
         según nat16(i)
             caso 0: lanza("\\PANEL.BIN", "/FECHA")
             caso 1:
@@ -1764,6 +1790,7 @@ módulo Escritorio
             caso 9: lanza("\\DISPOSIT.BIN", nulo)
             caso 10: lanza("\\USUARIOS.BIN", nulo)       ; (USUARIOS) Configuración > Usuarios
             caso 11: lanza("\\BT.BIN", "/VENTANA")         ; (BLUETOOTH) Configuración > Bluetooth
+            caso 12: lanza("\\BT.BIN", "/MANDO")           ; (Bluetooth-4) Configuración > Mandos de juego
             si no: abre_acerca()
         fin
     fin

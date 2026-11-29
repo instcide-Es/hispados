@@ -63,6 +63,7 @@ módulo Usbhid
         botones: nat32                          ; bit 0, el primero
         cruceta: nat32                          ; de 0 a 7 desde arriba, a derechas; 8, en el centro
         informes: nat32
+        ejes_hay: nat32                         ; (Bluetooth-4) los ejes que tiene (bit i: el eje i, de X a dial)
     fin
     público variable mandos: arreglo [MAX_MANDOS] de Mando
 
@@ -189,6 +190,16 @@ módulo Usbhid
     ; -------------------------------------------------------------------------
     ;  (MULTIMEDIA) Los mandos de juegos
     ; -------------------------------------------------------------------------
+    ; (Bluetooth-4) los ejes que tiene un mando, un bit cada uno
+    función ejes_de(ref m: Diseño_mando): nat32
+        variable i, r: nat32
+        r := 0
+        para i desde 0 hasta MAX_EJES - 1 hacer
+            si m.eje_bits[i] <> 0 entonces r := r ob (nat32(1) << i) fin
+        fin
+        devolver r
+    fin
+
     ; el descriptor de informe ya leído es de un mando: se le da un sitio
     función prepara_mando(n: nat32, a: nat32): bool
         variable k, j: nat32
@@ -205,6 +216,7 @@ módulo Usbhid
         mandos[k].n_botones := hids[n].dm.n_botones
         mandos[k].hay_cruceta := hids[n].dm.cruceta_bits <> 0
         mandos[k].cruceta := 8
+        mandos[k].ejes_hay := ejes_de(hids[n].dm)
         mandos[k].presente := cierto
         hids[n].mando := k + 1
         si hids[n].largo < hids[n].dm.largo + 1 entonces hids[n].largo := 64 fin
@@ -272,7 +284,10 @@ módulo Usbhid
         variable i: nat32
         para i desde 0 hasta 15 hacer d[i] := 0 fin
         si k >= MAX_MANDOS o no mandos[k].presente entonces devolver falso fin
-        d[0] := 1
+        ; (Bluetooth-4: en d[0], además, los ejes que tiene, bits 8 a 15, y si
+        ; es Bluetooth, el bit 16; WIN32 solo mira que no sea 0)
+        d[0] := 1 ob (mandos[k].ejes_hay << 8)
+        si mandos[k].aparato >= 0x100 entonces d[0] := d[0] ob 0x10000 fin
         d[1] := mandos[k].n_ejes
         d[2] := mandos[k].n_botones
         si mandos[k].hay_cruceta entonces d[3] := 1 fin
@@ -662,6 +677,7 @@ módulo Usbhid
         mandos[k].n_botones := hids[i].dm.n_botones
         mandos[k].hay_cruceta := hids[i].dm.cruceta_bits <> 0
         mandos[k].cruceta := 8
+        mandos[k].ejes_hay := ejes_de(hids[i].dm)
         mandos[k].presente := cierto
         hids[i].bt := r + 1
         hids[i].aparato := 0x100 + r

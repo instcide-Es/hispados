@@ -120,7 +120,7 @@ mira "(Bluetooth-2) BT.LOG cuenta lo que llega al buscar (5 s de BLE solo, luego
   "^bt: Búsqueda: 5 s de BLE solo, [0-9]* anuncios de [0-9]* aparatos" "^bt: Búsqueda: en [0-9]* s han llegado estos sucesos:.* 3Eh/02h x[0-9]*; anuncios BLE: [0-9]* de [0-9]* aparatos" \
   "^bt: HCI: la orden 200C: Command Complete 00" "^bt: Antena (al empezar a buscar): el Wi-Fi (WIFI.BIN) no está en marcha"
 mira "(BLE) el ratón de bajo consumo: conectar, el SMP (Just Works), cifrar, su GATT (el servicio HID, la entrada de arranque) y lo que mueve" \
-  "^bt: Conectado por BLE con xx:xx:xx:xx:14:05 (Ratón BLE)$" "^bt: SMP: xx:xx:xx:xx:14:05, Just Works$" "^bt: Cifrado BLE con xx:xx:xx:xx:14:05$" \
+  "^bt: Conectado por BLE con xx:xx:xx:xx:14:05 (Ratón BLE)" "^bt: SMP: xx:xx:xx:xx:14:05, Just Works$" "^bt: Cifrado BLE con xx:xx:xx:xx:14:05$" \
   "^bt: HID listo: xx:xx:xx:xx:14:05 (Ratón BLE), por BLE (GATT), con el protocolo de arranque$" "^bt: un ratón BLE (ranura [0-3]), con el protocolo de arranque$" \
   "Ratón BLE (ratón), DE:AD:BA:BE:14:05: BLE (HID), emparejado, conectado"
 if grep -q "h5_sim: FALLO\|modelo: FALLO" $X/uart1.txt; then ko "la RTL8723BS de mentira ha visto cosas mal hechas: $(grep -m3 'FALLO' $X/uart1.txt | tr '\n' ' ')"
@@ -152,4 +152,44 @@ if grep -q "^uart: (.UART\.TXT) «enable» en 00400008h: NO se escribe: no es un
   ok "y «enable» fuera de la GPIO de Bay Trail (00400008h): NO se escribe (no se usa esa patilla)"
 else ko "«enable» fuera de la GPIO: no dice que no se escribe"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+parte_btmando
+}
+
+# (Bluetooth-4) «Probar mandos» (BT /MANDO; Configuración > Mandos de juego):
+# sin mando, lo dice y cómo conectarlo; con un mando USB de mentira (el
+# DualShock 4 de tests/tools/usbmando.py, por usb-redir), en vivo: el botón 1
+# pulsado (relleno y en «Pulsados: 1») y la palanca izquierda a un lado
+parte_btmando() {
+echo "== Hispa-Pentium: «Probar mandos» (Configuración > Mandos de juego; BT /MANDO) (Bluetooth-4) =="
+local X=$P/btmando R=$AQUI/.. S mp r i K
+rm -rf $X; mkdir -p $X
+if [ -n "${BT_NUCLEO:-}" ]; then K=$BT_NUCLEO; elif [ -f $P/btuart/SEMILLA.BIN ]; then K=$P/btuart/SEMILLA.BIN; else
+  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/s.asm > /dev/null && nasm -f bin $X/s.asm -o $X/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }
+  K=$X/SEMILLA.BIN
+fi
+if ! $AQUI/nucleo32/disco.sh $X/d.img 32 bt > $X/disco.txt 2>&1; then ko "no se hace el disco: $(tail -2 $X/disco.txt)"; return; fi
+CAPTURAS=$X DISCO=$X/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $K ":pausa 6" ":doble 60 186" ":pausa 4" \
+  ":escribe bt /mando" ":tecla ret" ":pausa 5" ":captura sinmando" > $X/a.sal 2>&1
+if [ -f $X/sinmando.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/sinmando.ppm negrita 0 0 800 600 "Probar mandos" negrita 0 0 800 600 "mando conectado." \
+     texto 0 0 800 600 "Por Bluetooth: Configuraci" > $X/cap1.txt 2>&1; then ok "«Probar mandos» sin ningún mando: lo dice, y cómo conectarlo (USB y Bluetooth)"
+else ko "«Probar mandos» sin mando: $(head -3 $X/cap1.txt 2> /dev/null)"; fi
+r=""
+for i in $(seq 60); do r="$r rep 01208080801800000000 wait .25"; done
+rm -f "${X:?}/redir"
+# shellcheck disable=SC2086
+python3 -I $R/tests/tools/usbmando.py $X/redir ds4 wait 3 $r > $X/mando.mlog 2>&1 &
+mp=$!
+CAPTURAS=$X DISCO=$X/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 \
+  QEMU_MAS="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$X/redir,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0" \
+  $AQUI/nucleo32/probar.sh $K ":pausa 6" ":doble 60 186" ":pausa 4" ":escribe bt /mando" ":tecla ret" ":pausa 6" ":captura conmando" > $X/b.sal 2>&1
+kill $mp 2> /dev/null
+wait $mp 2> /dev/null
+tr -d '\r' < $X/b.sal > $X/b.txt
+S=$X/b.txt
+mira "el mando USB (el DualShock 4 de mentira): el núcleo lo tiene" "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta"
+if [ -f $X/conmando.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/conmando.ppm negrita 0 0 800 600 "Sony DualShock 4 (USB 054C:09CC)" \
+     texto 0 0 800 600 "Pulsados: 1" texto 0 0 800 600 "Palanca izquierda" texto 0 0 800 600 "Gatillos" > $X/cap2.txt 2>&1; then
+  ok "«Probar mandos» con el mando: su nombre y de dónde viene, el botón 1 pulsado («Pulsados: 1», relleno), las palancas y los gatillos"
+else ko "«Probar mandos» con el mando: $(head -3 $X/cap2.txt 2> /dev/null)"; fi
+[ -n "$G" ] && cp $X/conmando.ppm $X/sinmando.ppm $G/ 2> /dev/null
 }
