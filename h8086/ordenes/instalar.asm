@@ -314,11 +314,11 @@ guarda_bak:
         call copia_txt
         push si
         mov dx, o_nom
-        xor cx, cx
+        mov cx, 0x07                ; (también si es oculto o de sistema)
         DOS 0x4E
         jc .sig                     ; (no está: nada que guardar)
         mov dx, d_nom
-        xor cx, cx
+        mov cx, 0x07
         DOS 0x4E
         jnc .sig                    ; (ya hay un .BAK)
         mov si, m_bak
@@ -328,6 +328,9 @@ guarda_bak:
         call pon_nl
         call copia_arch
         jc .mal
+        cmp byte [o_nom+3], 'C'     ; (el CONFIG.SYS: copiado ahora)
+        jne .sig
+        mov byte [cfg_copiado], 1
 .sig:
         pop si
         jmp .par
@@ -336,6 +339,14 @@ guarda_bak:
         stc
         ret
 .x0:
+        ; (revisión de la 0.17) el CONFIG.SYS del otro sistema, fuera: está en
+        ; CONFIG.BAK, y Hispa-8086 cargaría sus DEVICE= (HIMEM, EMM386...).
+        ; Solo si se ha copiado ahora (si ya había un CONFIG.BAK, no se toca)
+        cmp byte [cfg_copiado], 0
+        je .x1
+        mov dx, t_c_config
+        DOS 0x41
+.x1:
         clc
         ret
 ; ¿el texto de SI es el de DI? ZF=1 si lo es
@@ -443,7 +454,8 @@ m_ya_c      db "El disco duro ya tiene la unidad C:. ¿Darle formato antes de in
             db "  S: sí, formatearla (se borrará TODO lo que tenga C:)", 10
             db "  N: no, instalar encima: sus archivos se quedan, pero C: arrancará", 10
             db "     Hispa-8086, los archivos que se llamen como los del disquete se", 10
-            db "     sustituyen, y su AUTOEXEC.BAT y su CONFIG.SYS se guardan en .BAK", 10
+            db "     sustituyen; su AUTOEXEC.BAT y su CONFIG.SYS, a .BAK (ese CONFIG.SYS", 10
+            db "     ya no se usa)", 10
             db "  otra tecla: dejarlo ", 0
 m_otro      db 10, "C: arranca ya otro sistema (MS-DOS, FreeDOS...). Si se instala encima,", 10
             db "C: arrancará Hispa-8086 y ese sistema DEJARÁ DE ARRANCAR (sus archivos", 10
@@ -481,6 +493,8 @@ t_d_oficina db "C:\OFICINA", 0
 t_d_juegos  db "C:\JUEGOS", 0
 t_c_auto    db "C:\AUTOEXEC.BAT", 0
 otros_sis   db "C:\IO.SYS", 0, "C:\MSDOS.SYS", 0, "C:\IBMBIO.COM", 0, "C:\KERNEL.SYS", 0, 0   ; (N2)
+t_c_config  db "C:\CONFIG.SYS", 0
+cfg_copiado db 0
 bak_par     db "C:\AUTOEXEC.BAT", 0, "C:\AUTOEXEC.BAK", 0, "C:\CONFIG.SYS", 0, "C:\CONFIG.BAK", 0, 0
 no_copiar   db "NUCLEO86.SYS", 0, "COMMAND.COM", 0, "AUTOEXEC.BAT", 0, "INSTALAR.COM", 0, 0
 t_auto      db "@ECO OFF", 13, 10
