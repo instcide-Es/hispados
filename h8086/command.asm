@@ -109,7 +109,9 @@ inicio:
         int 0x21
         mov [cpu_tipo], bl
         mov byte [eco], 1
-        ; ¿es el arranque del sistema? (el núcleo nos pasa «/P»)
+        ; ¿es el arranque del sistema? (el núcleo nos pasa «/P»). (0.18) O
+        ; «/C orden»: esa orden (o ese lote), y se acaba (lo que pide un
+        ; programa para lanzar una orden: el system() de C, «ir a DOS»...)
         mov si, 0x81
 .p:
         lodsb
@@ -119,14 +121,35 @@ inicio:
         jne .p
         mov al, [si]
         and al, 0xDF
+        cmp al, 'C'
+        je .una
         cmp al, 'P'
         jne .p
+        mov byte [permanente], 1
         call pon_equipo
         call pon_consejo
         mov si, m_ayuda0
         call pon_cad
         mov si, t_autoexec
         call lote_abre
+        jmp short bucle
+
+.una:
+        inc si
+        mov byte [solo_una], 1
+        mov di, lin_buf + 2
+        mov cx, LIN_MAX
+.u:
+        lodsb
+        cmp al, 0x0D
+        je .u_fin
+        stosb
+        loop .u
+.u_fin:
+        mov byte [di], 0
+        mov si, lin_buf + 2
+        call salta_esp
+        jmp bucle.ejec
 
 ; ---- una línea tras otra: del lote, si hay uno; si no, del teclado ----
 bucle:
@@ -190,6 +213,8 @@ bucle:
         jmp short .ejec
 .teclado:
         mov byte [hubo_c], 0
+        cmp byte [solo_una], 0      ; (0.18) con /C, hecha la orden (y su
+        jne o_salir.sale            ; lote, si lo era): se acaba
         call pon_indicador
         mov byte [lin_buf], LIN_MAX
         mov dx, lin_buf
@@ -687,11 +712,14 @@ ordenes     dw t_ayuda, o_ayuda, t_help, o_ayuda
             dw t_pon, o_pon, t_set, o_pon
             dw t_ruta, o_ruta, t_path, o_ruta
             dw t_indicador, o_indicador, t_prompt, o_indicador
+            dw t_salir, o_salir, t_exit, o_salir
             dw 0
 ; (las órdenes se miran a ocho letras: RENOMBRAR es RENOMBRA)
 t_ayuda     db "AYUDA", 0
 t_help      db "HELP", 0
 t_ver       db "VER", 0
+t_salir     db "SALIR", 0
+t_exit      db "EXIT", 0
 t_version   db "VERSION", 0
 t_equipo    db "EQUIPO", 0
 t_dir       db "DIR", 0
@@ -964,6 +992,17 @@ o_ayuda:
 o_ver:
         mov si, m_ver
         jmp pon_cad
+; (0.18) SALIR (EXIT): vuelve al programa que nos lanzó, con el código de lo
+; último que se ejecutó. El del arranque (/P) no se va: no hace nada
+o_salir:
+        cmp byte [permanente], 0
+        jne .x
+.sale:
+        DOS 0x4D                    ; (AL: el código de lo último)
+        mov ah, 0x4C
+        int 0x21
+.x:
+        ret
 o_equipo:
         call pon_equipo
         jmp pon_consejo
@@ -3556,6 +3595,8 @@ d_n         resw 1                  ; DIR: cuántos y cuánto ocupan
 d_total     resw 2
 borr_seg    resw 1                  ; el trozo de memoria de borrador
 hubo_c      resb 1                  ; (0.18) ha habido un Ctrl+C
+permanente  resb 1                  ; (0.18) el del arranque (/P): SALIR no
+solo_una    resb 1                  ; (0.18) /C: una orden y se acaba
 borr_tam    resw 1
 r_sal       resw 1                  ; los archivos de la redirección
 r_ent       resw 1

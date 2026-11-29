@@ -301,7 +301,7 @@ esta cc3 "tras copiar" "y vuelve al indicador: "
 escribe "limpiar"; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "eco tras espera"
 pantalla cc4
 if [ "$(grep -c 'ESPERA: empieza' $T/cc4.txt)" = 2 ]; then ok "un programa que lee teclas sin fin termina con Ctrl+C, y otra vez"; else ko "ESPERA: $(grep -c 'ESPERA: empieza' $T/cc4.txt) veces"; fi
-esta cc4 "tras espera" "y se sigue: "; grep -v "^ *$" $T/cc4.txt | head -20 > /tmp/cc4.txt
+esta cc4 "tras espera" "y se sigue: "
 # 4. el mismo, desde un lote: termina y pregunta por el lote; con «N» sigue
 escribe "limpiar"; escribe "llama"; sleep 2; tecla ctrl-c; sleep 1
 pantalla cc5
@@ -310,5 +310,27 @@ tecla n; sleep 1
 pantalla cc6
 esta cc6 "LOTE SIGUE" "con «N», el lote sigue: "
 escribe "mem"; sleep 1
+apaga
+}
+
+# ---- (0.18) COMMAND /C (lo que lanza un programa: system()) y SALIR ----
+p_command_c() {
+echo "== Hispa-8086: COMMAND /C y SALIR =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf '@ECO OFF\r\nECO EN EL LOTE\r\n' > $T/DESDE.BAT
+mcopy -o -i $T/a.img $T/DESDE.BAT build/LANZA.COM ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "lanza eco hola de c"; sleep 2
+pantalla co1
+if [ "$(grep -c "^hola de c" $T/co1.txt)" -ge 1 ]; then ok "COMMAND /C: hace la orden (ECO)"; else ko "COMMAND /C: no sale lo de ECO"; fi
+esta co1 "LANZA: vuelve, código 00" "y vuelve al programa que lo lanzó: "
+escribe "limpiar"; escribe "lanza desde"; sleep 2
+pantalla co2
+esta co2 "EN EL LOTE" "COMMAND /C con un lote: lo hace entero: "
+esta co2 "LANZA: vuelve, código" "y vuelve: "
+escribe "limpiar"; escribe "command"; sleep 2; escribe "eco dentro"; escribe "salir"; sleep 1; escribe "salir"; sleep 1; escribe "eco fuera"
+pantalla co3
+esta co3 "dentro" "COMMAND dentro de COMMAND: "
+esta co3 "fuera" "SALIR vuelve al de fuera, y en el del arranque no hace nada: "
 apaga
 }
