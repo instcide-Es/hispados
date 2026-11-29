@@ -5361,16 +5361,33 @@ verdad al relanzarlo. La revisión de Fable: los pedidos copiados una vez
 administrador), la visita y otros usuarios fuera del escritorio del dueño,
 los hijos de lo que se acaba, los programas de la raíz (\HISPA antes; los
 \*.BIN de la raíz, de nadie) y las carpetas con secretos sellados (ni
-renombrar ni borrar). Y un arreglo de la rama multimedia: a un HID que no es
+renombrar ni borrar); y sus medios M1 (DESCARGA.BIN escribe en
+`PAQUETES\BAJADAS` solo si lo lanza PAQUETES: lanzado por otro, sin su
+sello), M2, M3 (un servicio no hereda el modo administrador de quien lo
+despierta), M4, M5 (RNDIS: el desplazamiento y el largo de lo que dice el
+móvil, sin sumas que den la vuelta) y M7 en lo que quedaba (los sectores en
+crudo, la 64/65, para INSTALAR solo con el modo administrador pedido:
+`admin_elevado`, no el tipo de cuenta; los renglones de SSH y de los
+túneles, SOLO_ADMIN, siguen mirando el tipo de cuenta: para la 0.8.16). De la consola remota (R5 y el 8 de
+la vuelta 3): el saludo y el intercambio de SSHD /REMOTA, en 20 s (antes 60)
+y quien no llega cuenta como un fallo de su origen; 32 fichas de origen
+(antes 8) y, con todas en pausa, la que llega no echa a ninguna (entra ya en
+pausa). Y `registro.cas` sin renglón del módulo: dos tareas que apuntaban a
+la vez (con el cerrojo por líneas, la primera puede esperar a media línea)
+escribían en el mismo, y se perdía una línea (en las pruebas, «el
+acelerómetro, derecha» del Acer de mentira). Y un arreglo de la rama multimedia: a un HID que no es
 de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
 el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
 paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
 0.8.15), reproduc 1.1, equipo 0.9.7, sonido 1.1 y win32 1.4. Quedan para la
 0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
 flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
-su simulador), sus medios M1, M3, M5-M7 y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
-el tope de `\REMOTA`, los hijos de la visita al acabar, el plazo de 20 s
-en el saludo de SSHD y la pausa por fallos (R5).
+su simulador), su medio M6 (la red de la visita: decidir qué puede, porque
+Claude la usa) y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
+el tope de `\REMOTA` y los hijos de la visita al acabar. La pausa para
+todos tras tres códigos erróneos desde cualquier sitio (un bajo de R5) se
+queda a propósito: sin ella, el código de 6 cifras se podría tantear desde
+muchas IP a la vez.
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
