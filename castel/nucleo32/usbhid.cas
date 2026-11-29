@@ -274,7 +274,9 @@ módulo Usbhid
         mandos[k].cruceta := 8
         para i desde 0 hasta MAX_EJES - 1 hacer mandos[k].ejes[i] := 0 fin
         mandos[k].presente := falso
-        apunta1("usb: el mando de juegos %u se ha ido\n", k + 1)
+        ; (Bluetooth-5: el de Bluetooth no es «usb:»)
+        si mandos[k].aparato >= 0x100 entonces apunta1("bluetooth: el mando de juegos %u se ha ido\n", k + 1)
+        sino apunta1("usb: el mando de juegos %u se ha ido\n", k + 1) fin
     fin
 
     ; (la llamada 250, 5) el estado del mando k, a d (16 números: presente,
@@ -673,6 +675,13 @@ módulo Usbhid
         si k >= MAX_MANDOS entonces devolver fin
         llenar(puntero(nat32(dirección(mandos[k]))), tamaño(Mando), 0)
         mandos[k].aparato := 0x100 + r
+        ; (Bluetooth-5) el informe sencillo de Switch (3Fh, el descriptor que
+        ; le hace BT.BIN): se le pone el del mando de Nintendo, 057E:2009, para
+        ; que la ventana sepa el nombre de sus botones y que ZL y ZR son botones
+        si n = 66 y desc[6] = 0x85 y desc[7] = 0x3F entonces
+            mandos[k].fabricante := 0x057E
+            mandos[k].producto := 0x2009
+        fin
         mandos[k].n_ejes := hids[i].dm.n_ejes
         mandos[k].n_botones := hids[i].dm.n_botones
         mandos[k].hay_cruceta := hids[i].dm.cruceta_bits <> 0

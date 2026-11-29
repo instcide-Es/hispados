@@ -712,6 +712,25 @@ static void palanca(int x, int y, int lado, int ex, int ey, const char *nombre, 
 	texto(x, y + lado + 22, t, SUAVE);
 }
 
+/* (Bluetooth-5) los mandos conocidos: el nombre de cada botón, en su orden, y
+ * si sus gatillos son botones (sin eje). El informe sencillo de Switch (3Fh):
+ * B, A, Y, X, L, R, ZL, ZR, -, +, las palancas, Home y Captura (el núcleo le
+ * pone 057E:2009 al de Bluetooth); el DualShock 4 por USB, el suyo */
+static const char *const *botones_conocidos(const u32 *d, int *gat1, int *gat2)
+{
+	static const char *const sw[16] = { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "-", "+", "P.izq", "P.der", "Home", "Capt.", 0, 0 };
+	static const char *const ds4[16] = { "Cuad.", "Cruz", "Círc.", "Triá.", "L1", "R1", "L2", "R2", "Share", "Opt.", "L3", "R3", "PS", "Panel", 0, 0 };
+
+	*gat1 = *gat2 = -1;
+	if (d[4] == 0x057E && (d[5] == 0x2009 || d[5] == 0x2006 || d[5] == 0x2007)) {
+		*gat1 = 6, *gat2 = 7;	/* (ZL y ZR: botones) */
+		return sw;
+	}
+	if (d[4] == 0x054C && (d[5] == 0x05C4 || d[5] == 0x09CC || d[5] == 0x0BA0))
+		return ds4;
+	return 0;
+}
+
 static void pinta_mando(void)
 {
 	char t[160];
@@ -749,30 +768,47 @@ static void pinta_mando(void)
 	negrita(16, 48, nombre_mando(md_elegido, t, sizeof t), TINTA);
 	formatear(t, sizeof t, "%u ejes, %u botones%s", d[1], d[2], d[3] ? ", cruceta" : "");
 	texto(16, 68, t, SUAVE);
-	/* los botones: numerados; pulsado = relleno oscuro y su número en blanco */
+	/* los botones: numerados; pulsado = relleno oscuro y su número en blanco;
+	 * (Bluetooth-5) en los conocidos, su nombre debajo del número */
 	n = d[2] > 24 ? 24 : (int)d[2];
-	for (i = 0; i < n; i++) {
-		int bx = 16 + (i % 12) * 49, by = 96 + (i / 12) * 40, on = (d[6] >> i) & 1;
-		formatear(t, sizeof t, "%u", i + 1);
-		if (on) {
-			rect(bx, by, 44, 32, TINTA);
-			rect(bx + 3, by + 3, 38, 26, 0x1D4ED8);
-			negrita(bx + 22 - (int)strlen(t) * 4, by + 8, t, BLANCO);
-		} else {
-			rect(bx, by, 44, 32, 0x7E97BA);
-			rect(bx + 1, by + 1, 42, 30, BLANCO);
-			texto(bx + 22 - (int)strlen(t) * 4, by + 8, t, TINTA);
+	{
+		int gat1, gat2;
+		const char *const *nb = botones_conocidos(d, &gat1, &gat2);
+		int alto = nb ? 40 : 32;
+		for (i = 0; i < n; i++) {
+			int bx = 16 + (i % 12) * 49, by = 92 + (i / 12) * 44, on = (d[6] >> i) & 1;
+			const char *nom = nb && i < 16 ? nb[i] : 0;
+			formatear(t, sizeof t, "%u", i + 1);
+			if (on) {
+				rect(bx, by, 44, alto, TINTA);
+				rect(bx + 3, by + 3, 38, alto - 6, 0x1D4ED8);
+				negrita(bx + 22 - (int)strlen(t) * 4, by + (nom ? 4 : 8), t, BLANCO);
+				if (nom)
+					negrita(bx + 22 - (int)strlen(nom) * 4, by + 21, nom, BLANCO);
+			} else {
+				rect(bx, by, 44, alto, 0x7E97BA);
+				rect(bx + 1, by + 1, 42, alto - 2, BLANCO);
+				texto(bx + 22 - (int)strlen(t) * 4, by + (nom ? 4 : 8), t, TINTA);
+				if (nom)
+					texto(bx + 22 - (int)strlen(nom) * 4, by + 21, nom, SUAVE);
+			}
 		}
 	}
 	{
 		int k2 = 0;
 		k2 = formatear(t, sizeof t, "Pulsados:");
-		for (i = 0; i < (int)d[2] && i < 32 && k2 < (int)sizeof t - 6; i++)
-			if ((d[6] >> i) & 1)
-				k2 += formatear(t + k2, sizeof t - k2, " %u", i + 1);
+		int gat1, gat2;
+		const char *const *nb = botones_conocidos(d, &gat1, &gat2);
+		for (i = 0; i < (int)d[2] && i < 32 && k2 < (int)sizeof t - 14; i++)
+			if ((d[6] >> i) & 1) {
+				if (nb && i < 16 && nb[i])
+					k2 += formatear(t + k2, sizeof t - k2, " %u (%s)", i + 1, nb[i]);
+				else
+					k2 += formatear(t + k2, sizeof t - k2, " %u", i + 1);
+			}
 		if (!(d[6] & ((d[2] >= 32) ? 0xFFFFFFFFu : ((1u << d[2]) - 1))))
 			formatear(t + k2, sizeof t - k2, " ninguno");
-		texto(16, 180, t, TINTA);
+		texto(16, 182, t, TINTA);
 	}
 	/* las palancas: la izquierda X e Y; la derecha, Rx/Ry o Z/Rz */
 	{
@@ -789,9 +825,26 @@ static void pinta_mando(void)
 		}
 		palanca(16, 212, 130, (int)d[8], (int)d[9], "Palanca izquierda", (m & 3) == 3);
 		palanca(166, 212, 130, (int)d[8 + rx], (int)d[8 + ry], "Palanca derecha", ((m >> rx) & 1) && ((m >> ry) & 1));
-		/* los gatillos: barras (de -32768, suelto, a 32767, a fondo) */
+		/* los gatillos: barras (de -32768, suelto, a 32767, a fondo); (Bluetooth-5)
+		 * en un mando conocido cuyos gatillos son botones (ZL y ZR del 3Fh de
+		 * Switch), vacía o llena del todo */
+		int bg1, bg2;
+		botones_conocidos(d, &bg1, &bg2);
 		for (i = 0; i < 2; i++) {
-			int g = i ? g2 : g1, h;
+			int g = i ? g2 : g1, h, bg = i ? bg2 : bg1;
+			if (g < 0 && bg >= 0) {
+				int gx = 480 + i * 60, on = (d[6] >> bg) & 1;
+				if (!i)
+					texto(gx, 194, "Gatillos", TINTA);
+				texto(gx + 4, 212, i ? "der." : "izq.", TINTA);
+				rect(gx, 232, 40, 110, on ? TINTA : 0x7E97BA);
+				rect(gx + 1, 233, 38, 108, BLANCO);
+				if (on)
+					rect(gx + 3, 235, 34, 104, TINTA);
+				formatear(t, sizeof t, "%s %u %%", i ? "ZR" : "ZL", on ? 100 : 0);
+				texto(gx, 348, t, SUAVE);
+				continue;
+			}
 			int gx = 480 + i * 60;
 			if (!i)
 				texto(gx, 194, "Gatillos", TINTA);

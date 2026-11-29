@@ -98,10 +98,11 @@ local UP=$!
 sleep 0.5
 QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="ordenes registro sinacpi btserie=2F8" MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 4" "bt /buscar" \
   ":pausa 13" "bt /emparejar DE:AD:BA:BE:11:02" ":pausa 12" "bt /emparejar DE:AD:BA:BE:10:01" ":pausa 24" \
-  "bt /emparejar DE:AD:BA:BE:14:05" ":pausa 10" "bt" ":pausa 2" "type bt.log" ":pausa 2" > $X/q1.sal 2>&1
+  "bt /emparejar DE:AD:BA:BE:14:05" ":pausa 18" "bt" ":pausa 2" "type bt.log" ":pausa 2" > $X/q1.sal 2>&1
 wait $UP
 tr -d '\r' < $X/q1.sal > $X/q1.txt
 S=$X/q1.txt
+[ -n "$BT_GUARDA" ] && cp $S "$BT_GUARDA"/ 2> /dev/null
 mira "sin ACPI: el núcleo lee \\UART.TXT (de este equipo), la UART (aquí, «btserie=2F8»: el COM2) y el Bluetooth, un adaptador más para BT.BIN" \
   "^uart: uso .:.UART\.TXT (la UART de LPSS y su Bluetooth" "^uart: (.UART\.TXT) la HSUART 1 de LPSS: registros en 9090C000h, BAR1 00000000h, IRQ 39$" \
   "^uart: (.UART\.TXT) el Bluetooth OBDA8723" \
@@ -188,8 +189,8 @@ tr -d '\r' < $X/b.sal > $X/b.txt
 S=$X/b.txt
 mira "el mando USB (el DualShock 4 de mentira): el núcleo lo tiene" "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta"
 if [ -f $X/conmando.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py $X/conmando.ppm negrita 0 0 800 600 "Sony DualShock 4 (USB 054C:09CC)" \
-     texto 0 0 800 600 "Pulsados: 1" texto 0 0 800 600 "Palanca izquierda" texto 0 0 800 600 "Gatillos" > $X/cap2.txt 2>&1; then
-  ok "«Probar mandos» con el mando: su nombre y de dónde viene, el botón 1 pulsado («Pulsados: 1», relleno), las palancas y los gatillos"
+     texto 0 0 800 600 "Pulsados: 1 (Cuad.)" texto 0 0 800 600 "Palanca izquierda" texto 0 0 800 600 "Gatillos" > $X/cap2.txt 2>&1; then
+  ok "«Probar mandos» con el mando: su nombre y de dónde viene, el botón 1 pulsado («Pulsados: 1 (Cuad.)», relleno; Bluetooth-5: con su nombre), las palancas y los gatillos"
 else ko "«Probar mandos» con el mando: $(head -3 $X/cap2.txt 2> /dev/null)"; fi
 [ -n "$G" ] && cp $X/conmando.ppm $X/sinmando.ppm $G/ 2> /dev/null
 }

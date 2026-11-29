@@ -26,6 +26,9 @@ static u32 reloj;
 static int fallos, compr, guardados, estados;
 static const char *carpeta_fw = "/tmp";
 static char ultimo_log[400];
+static char reg_todo[65536];
+static int reg_n;
+static const char *bt_registro_texto(void) { return reg_todo; }
 
 /* ================================================= lo que pone la plataforma */
 u32 bt_tics(void) { return reloj; }
@@ -100,6 +103,14 @@ void bt_log(const char *f, ...)
 
 	va_start(va, f);
 	vsnprintf(ultimo_log, sizeof ultimo_log, f, va);
+	{
+		/* (todo el registro, para buscar en él: el último trozo) */
+		int l = strlen(ultimo_log);
+		if (reg_n + l >= (int)sizeof reg_todo - 1)
+			reg_n = 0;
+		memcpy(reg_todo + reg_n, ultimo_log, l + 1);
+		reg_n += l;
+	}
 	va_end(va);
 	printf("bt: %s", ultimo_log);
 }
@@ -616,6 +627,42 @@ static void prueba_ble(void)
 	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
 }
 
+/* (Bluetooth-5) el ratón BLE con su mapa de informes (el «BT5.0 Mouse» del
+ * Acer no mandaba nada por la entrada de arranque): como hogp de Linux, el
+ * mapa entero (Read Blob), el protocolo de informes, los avisos de su Report
+ * de entrada (con su Report Reference) y sus informes, al núcleo con su mapa */
+static void prueba_ble_informes(void)
+{
+	struct aparato *a;
+	int r;
+
+	printf("== BLE: el ratón con su mapa de informes (como hogp de Linux) ==\n");
+	arranca(MOD_GENERICO);
+	mod_le_informes = 1;
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	memset(hid_desc_n, 0, sizeof hid_desc_n);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE (con mapa de informes)");
+	HASTA(20, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+	a = ap(R_BLE);
+	mira(a && a->estado == A_LISTO && a->protocolo == 1 && mod_le_protocolo(R_BLE) == 1 && a->desc_n == mod_le_mapa_n() && mod_le_blobs(R_BLE) >= 3,
+	     "su mapa, leído entero (Read y Read Blob) y el protocolo de informes (no el de arranque)");
+	mira(mod_le_avisos_informe(R_BLE) && !mod_le_avisos(R_BLE), "los avisos de su Report de entrada (2A4Dh), no los de la entrada de arranque");
+	HASTA(2, mod_mueve(R_BLE, 300, -2, 1, 1) == 0);
+	HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+	r = a->r_rat;
+	mira(r >= 0 && hid_clase[r] == HID_RATON && hid_desc_n[r] == mod_le_mapa_n() && hid_ult_n[r] == 7 && hid_ult[r][0] == 1 && hid_ult[r][1] == 1 &&
+	     hid_ult[r][2] == 0x2C && hid_ult[r][3] == 0x01 && hid_ult[r][4] == 0xFE && hid_ult[r][5] == 0xFF && hid_ult[r][6] == 1,
+	     "al núcleo: un ratón con su mapa; el informe con su número (1) delante, los ejes de 16 bits (+300, -2) y la rueda");
+	mira(strstr(bt_registro_texto(), "2A4Dh Report") && strstr(bt_registro_texto(), "Report 000A: informe 1, de entrada") &&
+	     strstr(bt_registro_texto(), "asa 000A (Report"), "BT.LOG: la tabla de sus características, su Report Reference y sus avisos");
+	mod_le_informes = 0;
+}
+
 /* (Bluetooth-3) un mando barato (el «Pro Controller» del Acer): su SDP no
  * dice HID, pero es un periférico de la clase de los mandos: se abren sus
  * canales HID igual, se queda conectado y sus informes van a BT.LOG, no al
@@ -651,6 +698,39 @@ static void prueba_mando(void)
 		mira(a->r_rat >= 0 && hid_altas[a->r_rat] && hid_clase[a->r_rat] == HID_MANDO && hid_desc_n[a->r_rat] == 66 && hid_ult_n[a->r_rat] == 12 &&
 		     hid_ult[a->r_rat][0] == 0x3F && hid_ult[a->r_rat][1] == 5, "al núcleo, como mando de juegos: el descriptor del informe 3Fh de Switch y sus informes");
 		mira(mod_conectado(R_MANDO), "y sigue conectado");
+		if (modo == 2) {
+			/* (Bluetooth-5) el mando del Acer se cortaba a los 77 s (motivo
+			 * 16h: lo cortábamos aquí) y, al despertarse, no abría sus canales */
+			int ok = 1, s, enc = 0;
+			static char ini[16384];
+			u8 llv[16] = "llave de prueba";
+			claves_texto(ini, sizeof ini, llv, 1);
+			for (s = 0; s < 40; s++) {
+				HASTA(1, 0);
+				if (!mod_conectado(R_MANDO) || ap(R_MANDO)->estado != A_LISTO)
+					ok = 0;
+			}
+			mira(ok && !strstr(bt_registro_texto(), "se ha quedado en el paso"), "40 s después, sigue conectado y listo (nada lo corta)");
+			bt_apaga();
+			HASTA(2, !mod_conectado(R_MANDO));
+			reinicia_pila();
+			mira(claves_lee(ini, llv, &enc) >= 1 && bt_arranca(mod_vid(), mod_pid()) == 0 && bt_enciende() == 0, "arranca otra vez, con el mando en BT.INI");
+			HASTA(3, 0);
+			memset(hid_altas, 0, sizeof hid_altas);
+			memset(hid_ult_n, 0, sizeof hid_ult_n);
+			mod_no_abre(R_MANDO, 1);
+			mod_despierta(R_MANDO);
+			HASTA(20, ap(R_MANDO)->estado == A_LISTO && mod_conectado(R_MANDO));
+			a = ap(R_MANDO);
+			mira(a->estado == A_LISTO && mod_conectado(R_MANDO) && strstr(bt_registro_texto(), "no abre sus canales HID: se abren desde aquí"),
+			     "el mando se despierta y se conecta él (con su clave), pero no abre sus canales: se abren desde aquí, como una consola");
+			mira(strstr(bt_registro_texto(), "L2CAP: de ") != 0, "BT.LOG: cada señal L2CAP que llega del enlace de siempre");
+			HASTA(2, mod_mando(R_MANDO, 0x00C0, 8, 0x8000, 0x8000) == 0);
+			HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+			mira(a->r_rat >= 0 && hid_clase[a->r_rat] == HID_MANDO && hid_ult[a->r_rat][1] == 0xC0 && hid_ult[a->r_rat][3] == 8,
+			     "y sus informes llegan otra vez al núcleo (ZL y ZR, la cruceta suelta: 08)");
+			mod_no_abre(R_MANDO, 0);
+		}
 	}
 	mod_mando_sdp(R_MANDO, 1);
 }
@@ -787,6 +867,7 @@ int main(int argc, char **argv)
 	prueba_malos();
 	prueba_intel();
 	prueba_ble();
+	prueba_ble_informes();
 	prueba_mando();
 	prueba_uart();
 	if (getenv("BT_FW_REAL"))

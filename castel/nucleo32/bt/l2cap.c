@@ -41,6 +41,7 @@ static void pon16(u8 *p, u16 v) { p[0] = v, p[1] = v >> 8; }
 #define C_CONFIG 3		/* conectado: configurándose */
 #define C_ABIERTO 4
 #define C_CERRANDO 5
+#define C_SOBRA 6		/* (Bluetooth-5) pedido a la vez que el aparato: si nos lo da, se cierra */
 static struct canal {
 	u8 estado, mia_ok, suya_ok, ident;
 	struct aparato *a;
@@ -55,7 +56,7 @@ static struct canal *canal_de(struct aparato *a, u16 psm)
 	int i;
 
 	for (i = 0; i < MAX_CANALES; i++)
-		if (canales[i].estado != C_LIBRE && canales[i].a == a && canales[i].psm == psm)
+		if (canales[i].estado != C_LIBRE && canales[i].estado != C_SOBRA && canales[i].a == a && canales[i].psm == psm)
 			return &canales[i];
 	return 0;
 }
@@ -181,7 +182,7 @@ static struct { struct aparato *a; u8 b[2048]; int n; u8 cont[17]; u16 tid; } sd
 
 static void sdp_pide(struct canal *c)
 {
-	u8 d[32];
+	u8 d[48];			/* (19 + la continuación: hasta 17 + 1) */
 	int n = 0, k;
 
 	d[n++] = 0x06;				/* ServiceSearchAttributeRequest */
@@ -192,6 +193,8 @@ static void sdp_pide(struct canal *c)
 	/* (Bluetooth-3) todos los atributos (0000-FFFF), como BlueZ */
 	d[n++] = 0x35, d[n++] = 5, d[n++] = 0x0A, d[n++] = 0x00, d[n++] = 0x00, d[n++] = 0xFF, d[n++] = 0xFF;
 	k = sdp.cont[0];
+	if (k > 16)
+		k = 0;			/* (una continuación imposible: sin ella) */
 	memcpy(d + n, sdp.cont, k + 1);
 	n += k + 1;
 	d[3] = (n - 5) >> 8, d[4] = n - 5;
@@ -442,6 +445,18 @@ static void hid_listo(struct aparato *a)
 	struct canal *k = canal_de(a, PSM_HID_CTRL);
 	u8 d[1];
 
+	/* (Bluetooth-5) vuelto de BT.INI, «es un mando» no se guarda: otra vez por
+	 * su descriptor (joystick 04 o gamepad 05) o por su clase */
+	if (!a->mando && !a->hid_clase) {
+		int j;
+		for (j = 0; j + 3 < a->desc_n; j++)
+			if (a->desc[j] == 0x05 && a->desc[j + 1] == 0x01 && a->desc[j + 2] == 0x09 && (a->desc[j + 3] == 0x04 || a->desc[j + 3] == 0x05))
+				a->mando = 1;
+		if (((a->clase >> 8) & 0x1F) == 5 && (((a->clase >> 2) & 0x0F) == 1 || ((a->clase >> 2) & 0x0F) == 2))
+			a->mando = 1;
+	}
+	if (a->estado == A_LISTO && canal_de(a, PSM_HID_INT) && canal_de(a, PSM_HID_CTRL))
+		return;		/* (ya lo estaba: los dos canales, otra vez) */
 	/* el protocolo: el de arranque, salvo que no lo tenga (un ratón con su descriptor) */
 	a->protocolo = 0;
 	if (!a->boot && a->desc_n && !(a->hid_clase & HID_TECLADO))
@@ -465,6 +480,12 @@ static void hid_informe(struct aparato *a, const u8 *d, int n)
 
 	if (n < 2 || d[0] != 0xA1)
 		return;
+	if (a->estado != A_LISTO) {
+		/* (Bluetooth-5) ya manda informes: está listo (antes se quedaba
+		 * «a medias» y a los 25 s se cortaba: el 16h del mando a los 77 s) */
+		bt_log("HID de %s: ya manda informes por su canal de interrupciones: listo\n", bt_dir_corta(a->dir));
+		hid_listo(a);
+	}
 	d++, n--;
 	if (a->mando) {
 		/* (Bluetooth-2) un mando: sus primeros informes, a BT.LOG; (Bluetooth-4)
@@ -636,6 +657,25 @@ void l2_cifrado(struct aparato *a)
 		}
 }
 
+/* (Bluetooth-5) un mando que se reconecta solo y no abre sus canales HID (la
+ * consola, en una Switch, los abre ella): los que falten, desde aquí */
+int l2_abre_hid(struct aparato *a)
+{
+	struct canal *k = canal_de(a, PSM_HID_CTRL), *i = canal_de(a, PSM_HID_INT);
+
+	/* (sigue «entrante»: abierto el de control, se le deja 1 s para abrir el
+	 * de interrupciones él; si no, la vuelta siguiente lo abre desde aquí) */
+	if (!k) {
+		abre(a, PSM_HID_CTRL);
+		return 1;
+	}
+	if (k->estado == C_ABIERTO && !i) {
+		abre(a, PSM_HID_INT);
+		return 1;
+	}
+	return 0;
+}
+
 void l2_empieza_hid(struct aparato *a)
 {
 	if (a->es_hid && a->desc_n) {
@@ -661,12 +701,28 @@ static void senales(struct aparato *a, const u8 *d, int n)
 
 		if (4 + l > n)
 			break;
+		/* (Bluetooth-5) todas las señales que llegan, a BT.LOG */
+		{
+			static const char *const nom[] = { "?", "Command Reject", "Connection Request", "Connection Response", "Configure Request",
+							   "Configure Response", "Disconnection Request", "Disconnection Response", "Echo Request",
+							   "Echo Response", "Information Request", "Information Response" };
+			bt_log("L2CAP: de %s llega «%s» (%02X, id %u)%s%04X%s%04X\n", bt_dir_corta(a->dir), cod < 12 ? nom[cod] : "?", cod, id,
+			       cod == L2_CONN_REQ ? ": PSM " : l >= 2 ? ": " : "", l >= 2 ? le16(p) : 0, cod == L2_CONN_REQ ? ", su CID " : l >= 4 ? " " : "",
+			       l >= 4 ? le16(p + 2) : 0);
+		}
 		switch (cod) {
 		case L2_CONN_REQ:
 			if (l < 4)
 				break;
 			{
 				u16 psm = le16(p), scid = le16(p + 2);
+				/* (Bluetooth-5) lo pedimos los dos a la vez (al reconectarse un
+				 * mando): el suyo vale y el nuestro, si aún no tiene respuesta, se olvida */
+				if ((psm == PSM_HID_CTRL || psm == PSM_HID_INT) && (c = canal_de(a, psm)) && c->estado == C_PIDIENDO) {
+					bt_log("%s pide el canal %04X a la vez que este equipo: vale el suyo\n", bt_dir_corta(a->dir), psm);
+					c->estado = C_SOBRA;
+					c->desde = bt_tics();
+				}
 				if ((psm != PSM_HID_CTRL && psm != PSM_HID_INT && psm != PSM_SDP) || !(c = canal_nuevo(a, psm))) {
 					pon16(r, 0), pon16(r + 2, scid), pon16(r + 4, 2), pon16(r + 6, 0);	/* PSM no admitido */
 					senal(a, L2_CONN_RSP, id, r, 8);
@@ -683,7 +739,9 @@ static void senales(struct aparato *a, const u8 *d, int n)
 				}
 				if (a->estado == A_LISTO || a->estado == A_NADA)
 					a->estado = A_HID;
-				bt_log("%s abre el canal HID %04X\n", bt_dir_corta(a->dir), psm);
+				bt_log("%s abre el canal HID %04X: se acepta%s\n", bt_dir_corta(a->dir), psm, a->cifrado ? "" : " (en cuanto esté cifrado)");
+				if (!a->es_hid && ((a->clase >> 8) & 0x1F) == 5)
+					a->es_hid = 1;
 				if (!a->cifrado) {
 					c->estado = C_PENDIENTE;
 					responde_conexion(c, 1);
@@ -695,7 +753,21 @@ static void senales(struct aparato *a, const u8 *d, int n)
 			}
 			break;
 		case L2_CONN_RSP:
-			if (l < 8 || !(c = canal_lcid(a, le16(p + 2))) || c->estado != C_PIDIENDO)
+			if (l < 8 || !(c = canal_lcid(a, le16(p + 2))))
+				break;
+			if (c->estado == C_SOBRA) {
+				if (le16(p + 4) == 0) {
+					u8 q[4];
+					pon16(q, le16(p));
+					pon16(q + 2, c->lcid);
+					senal(a, L2_DISCONN_REQ, ident_nuevo(), q, 4);
+					c->estado = C_CERRANDO;
+					c->desde = bt_tics();
+				} else if (le16(p + 4) != 1)
+					c->estado = C_LIBRE;
+				break;
+			}
+			if (c->estado != C_PIDIENDO)
 				break;
 			if (le16(p + 4) == 1)
 				break;			/* pendiente: llegará otra */
@@ -829,6 +901,6 @@ void l2_vuelta(void)
 	u32 t = bt_tics();
 
 	for (i = 0; i < MAX_CANALES; i++)
-		if (canales[i].estado == C_CERRANDO && t - canales[i].desde > 300)
+		if ((canales[i].estado == C_CERRANDO || canales[i].estado == C_SOBRA) && t - canales[i].desde > 300)
 			canales[i].estado = C_LIBRE;
 }

@@ -179,10 +179,55 @@ int le_empareja(struct aparato *a)
 }
 
 /* ================================================== el GATT: el servicio HID */
+/* (Bluetooth-5, como hogp de Linux) Las características del servicio HID, con
+ * sus descriptores; el mapa de informes (2A4Bh, leído entero con Read Blob);
+ * con mapa, el protocolo de informes y los avisos de TODAS las «Report»
+ * (2A4Dh) de entrada (su Report Reference, 2908h, da su número y su clase);
+ * sin mapa, el de arranque (2A22h, 2A33h). El ratón del Acer («BT5.0 Mouse»)
+ * no mandaba nada por la entrada de arranque */
+#define G_DESC 6
+#define G_REF 7
+#define G_MAPA 8
+#define MAX_CAR 20
+struct car {
+	u16 decl, val, fin, uuid, cccd, ref;
+	u8 props, rid, rtipo;
+};
+static struct gatt {
+	struct aparato *a;
+	int n, i, informes, mapa_n, notifs, cccd_i;
+	struct car c[MAX_CAR];
+	u8 mapa[MAX_DESC];
+} gt[3];
+
+static struct gatt *gatt_de(struct aparato *a, int nuevo)
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+		if (gt[k].a == a) {
+			if (nuevo)
+				memset(&gt[k], 0, sizeof gt[k]), gt[k].a = a;
+			return &gt[k];
+		}
+	if (!nuevo)
+		return 0;
+	for (k = 0; k < 3; k++)
+		if (!gt[k].a || !gt[k].a->conectado) {
+			memset(&gt[k], 0, sizeof gt[k]);
+			gt[k].a = a;
+			return &gt[k];
+		}
+	memset(&gt[0], 0, sizeof gt[0]);
+	gt[0].a = a;
+	return &gt[0];
+}
+
 static void gatt_empieza(struct aparato *a)
 {
 	u8 d[7] = { 0x10 };		/* Read By Group Type: los servicios primarios (2800h) */
 
+	gatt_de(a, 1);
 	a->le_paso = G_SERVICIOS;
 	a->g_ini = a->g_fin = 0;
 	a->h_proto = a->h_kb = a->h_ms = a->h_cccd = 0;
@@ -205,89 +250,285 @@ static void gatt_caract(struct aparato *a)
 	att(a, d, 7);
 }
 
-static void gatt_cccd(struct aparato *a)
+static const char *nombre_uuid(u16 u)
 {
-	u8 d[5] = { 0x04 };		/* Find Information: los descriptores de la entrada */
-	u16 h = a->h_kb ? a->h_kb : a->h_ms;
-
-	a->le_paso = G_CCCD;
-	a->g_cur = h + 1;
-	pon16(d + 1, h + 1);
-	pon16(d + 3, a->g_fin);
-	att(a, d, 5);
+	switch (u) {
+	case 0x2A4E: return "Protocol Mode";
+	case 0x2A22: return "Boot Keyboard Input";
+	case 0x2A32: return "Boot Keyboard Output";
+	case 0x2A33: return "Boot Mouse Input";
+	case 0x2A4A: return "HID Information";
+	case 0x2A4B: return "Report Map";
+	case 0x2A4C: return "HID Control Point";
+	case 0x2A4D: return "Report";
+	}
+	return "";
 }
 
-static void gatt_escribe(struct aparato *a)
+/* ¿hace falta mirar sus descriptores? (las Report y las de arranque) */
+static int con_descriptores(struct car *c)
 {
+	return c->uuid == 0x2A4D || c->uuid == 0x2A22 || c->uuid == 0x2A33;
+}
+
+static void gatt_siguiente(struct aparato *a);
+
+static void gatt_desc(struct aparato *a)
+{
+	struct gatt *g = gatt_de(a, 0);
+	u8 d[5] = { 0x04 };		/* Find Information */
+
+	for (; g->i < g->n; g->i++)
+		if (con_descriptores(&g->c[g->i]) && g->c[g->i].val < g->c[g->i].fin) {
+			a->le_paso = G_DESC;
+			pon16(d + 1, g->c[g->i].val + 1);
+			pon16(d + 3, g->c[g->i].fin);
+			att(a, d, 5);
+			return;
+		}
+	g->i = 0;
+	a->le_paso = G_REF;
+	gatt_siguiente(a);
+}
+
+/* el mapa de informes: Read y luego Read Blob mientras llegue lleno */
+static void gatt_mapa(struct aparato *a)
+{
+	struct gatt *g = gatt_de(a, 0);
+	int k;
 	u8 d[5];
 
-	/* el protocolo de arranque (Write Command: sin respuesta) */
-	if (a->h_proto) {
-		d[0] = 0x52;
-		pon16(d + 1, a->h_proto);
-		d[3] = 0x00;
-		att(a, d, 4);
+	for (k = 0; k < g->n; k++)
+		if (g->c[k].uuid == 0x2A4B)
+			break;
+	a->le_paso = G_MAPA;
+	if (k >= g->n) {
+		gatt_siguiente(a);
+		return;
 	}
-	/* los avisos de la entrada (Write Request: con respuesta) */
-	a->le_paso = G_ESCRIBE;
-	d[0] = 0x12;
-	pon16(d + 1, a->h_cccd);
-	d[3] = 0x01, d[4] = 0x00;
-	att(a, d, 5);
+	if (!g->mapa_n) {
+		d[0] = 0x0A;
+		pon16(d + 1, g->c[k].val);
+		att(a, d, 3);
+	} else {
+		d[0] = 0x0C;
+		pon16(d + 1, g->c[k].val);
+		pon16(d + 3, g->mapa_n);
+		att(a, d, 5);
+	}
+}
+
+static int mapa_tiene(struct gatt *g, u8 uso)
+{
+	int k;
+
+	for (k = 0; k + 3 < g->mapa_n; k++)
+		if (g->mapa[k] == 0x05 && g->mapa[k + 1] == 0x01 && g->mapa[k + 2] == 0x09 && g->mapa[k + 3] == uso)
+			return 1;
+	return 0;
+}
+
+static void gatt_listo(struct aparato *a);
+
+/* el CCCD siguiente que encender (Write Request; la respuesta, 13h, sigue) */
+static void gatt_cccd_siguiente(struct aparato *a)
+{
+	struct gatt *g = gatt_de(a, 0);
+	u8 d[5];
+
+	for (; g->cccd_i < g->n; g->cccd_i++) {
+		struct car *c = &g->c[g->cccd_i];
+		int vale = c->cccd && (c->props & 0x10) &&
+			   (g->informes ? c->uuid == 0x2A4D && c->rtipo == 1 : (c->uuid == 0x2A22 || c->uuid == 0x2A33));
+		if (vale) {
+			d[0] = 0x12;
+			pon16(d + 1, c->cccd);
+			d[3] = 0x01, d[4] = 0x00;
+			a->le_paso = G_ESCRIBE;
+			att(a, d, 5);
+			g->cccd_i++;
+			return;
+		}
+	}
+	gatt_listo(a);
+}
+
+/* tras los descriptores: las Report Reference, el mapa, el modo y los avisos */
+static void gatt_siguiente(struct aparato *a)
+{
+	struct gatt *g = gatt_de(a, 0);
+	u8 d[4];
+	int k;
+
+	if (a->le_paso == G_REF) {
+		for (; g->i < g->n; g->i++)
+			if (g->c[g->i].ref) {
+				d[0] = 0x0A;
+				pon16(d + 1, g->c[g->i].ref);
+				att(a, d, 3);
+				return;
+			}
+		g->mapa_n = 0;
+		gatt_mapa(a);
+		return;
+	}
+	/* (tras el mapa) qué protocolo: con mapa de ratón, de mando, o sin
+	 * entrada de arranque, el de informes; si no, el de arranque */
+	g->informes = g->mapa_n > 0 && (mapa_tiene(g, 0x02) || mapa_tiene(g, 0x04) || mapa_tiene(g, 0x05) || (!a->h_kb && !a->h_ms));
+	if (mapa_tiene(g, 0x04) || mapa_tiene(g, 0x05))
+		a->mando = 1;
+	if (!g->informes && !a->h_kb && !a->h_ms) {
+		bt_log("HID de %s, por BLE: ni mapa de informes ni entrada de arranque: no se sabe llevar\n", bt_dir_corta(a->dir));
+		a->le_paso = G_NADA;
+		a->estado = A_LISTO;
+		return;
+	}
+	if (g->mapa_n) {
+		/* (el mapa, en BT.LOG) */
+		for (k = 0; k < g->mapa_n; k += 48) {
+			char h[100];
+			int m = g->mapa_n - k > 48 ? 48 : g->mapa_n - k, j;
+			for (j = 0; j < m; j++)
+				formatear(h + 2 * j, 3, "%02X", g->mapa[k + j]);
+			h[2 * m] = 0;
+			bt_log("Mapa de informes de %s (%u-%u de %u): %s\n", bt_dir_corta(a->dir), k, k + m - 1, g->mapa_n, h);
+		}
+	}
+	bt_log("HID de %s, por BLE: el protocolo %s\n", bt_dir_corta(a->dir), g->informes ? "de informes (con su mapa, como Linux)" : "de arranque");
+	if (a->h_proto) {
+		u8 w[4] = { 0x52 };
+		pon16(w + 1, a->h_proto);
+		w[3] = g->informes ? 0x01 : 0x00;	/* (Write Command: sin respuesta) */
+		att(a, w, 4);
+	}
+	g->cccd_i = 0;
+	gatt_cccd_siguiente(a);
 }
 
 static void gatt_listo(struct aparato *a)
 {
+	struct gatt *g = gatt_de(a, 0);
+
 	a->le_paso = G_LISTO;
 	a->estado = A_LISTO;
 	a->es_hid = 1;
-	a->boot = 1;
-	a->protocolo = 0;
-	a->hid_clase = a->h_kb ? HID_TECLADO : HID_RATON;
-	bt_log("HID listo: %s (%s), por BLE (GATT), con el protocolo de arranque\n", bt_dir_corta(a->dir),
-	       a->nombre[0] ? a->nombre : "sin nombre");
+	a->boot = !(g && g->informes);
+	a->protocolo = g && g->informes ? 1 : 0;
+	a->hid_clase = a->mando ? 0 : g && g->informes ? (mapa_tiene(g, 0x06) && !mapa_tiene(g, 0x02) ? HID_TECLADO : HID_RATON) :
+		       a->h_kb ? HID_TECLADO : HID_RATON;
+	if (g && g->informes) {
+		memcpy(a->desc, g->mapa, g->mapa_n);
+		a->desc_n = g->mapa_n;
+	}
+	bt_log("HID listo: %s (%s), por BLE (GATT), con el protocolo %s\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre",
+	       a->protocolo ? "de informes" : "de arranque");
 	bt_guarda();
 	bt_estado_cambia();
+}
+
+/* una notificación: lo que teclea o mueve, al núcleo */
+static void notificacion(struct aparato *a, u16 h, const u8 *v, int n)
+{
+	struct gatt *g = gatt_de(a, 0);
+	struct car *c = 0;
+	u8 b[80];
+	int k, r;
+
+	if (g) {
+		for (k = 0; k < g->n; k++)
+			if (g->c[k].val == h)
+				c = &g->c[k];
+		if (g->notifs < 20) {
+			char t[100];
+			int m = n > 24 ? 24 : n;
+			g->notifs++;
+			for (k = 0; k < m; k++)
+				formatear(t + 2 * k, 3, "%02X", v[k]);
+			t[2 * m] = 0;
+			bt_log("BLE: aviso de %s, asa %04X (%s%s, informe %u): %u octetos: %s\n", bt_dir_corta(a->dir), h, c ? nombre_uuid(c->uuid) : "?",
+			       c && !nombre_uuid(c->uuid)[0] ? "otra" : "", c ? c->rid : 0, n, t);
+		}
+	}
+	if (a->le_paso != G_LISTO)
+		return;
+	if (g && g->informes && c && c->uuid == 0x2A4D) {
+		/* (de informes: con su número delante, si el mapa los numera) */
+		int m = 0;
+		if (c->rid)
+			b[m++] = c->rid;
+		if (n > (int)sizeof b - 1)
+			n = sizeof b - 1;
+		memcpy(b + m, v, n);
+		m += n;
+		if (a->mando) {
+			if (a->r_rat < 0) {
+				if ((r = l2_ranura_libre()) < 0)
+					return;
+				a->r_rat = r;
+				bt_hid(HID_ALTA, r, HID_MANDO, g->mapa, g->mapa_n);
+				bt_log("un mando BLE (ranura %u), con su mapa (%u octetos)\n", r, g->mapa_n);
+			}
+			bt_hid(HID_INFORME, a->r_rat, HID_MANDO, b, m);
+		} else if (a->hid_clase == HID_TECLADO) {
+			if (a->r_tec < 0) {
+				if ((r = l2_ranura_libre()) < 0)
+					return;
+				a->r_tec = r;
+				bt_hid(HID_ALTA, r, HID_TECLADO, 0, 0);
+				bt_log("un teclado BLE (ranura %u), con el protocolo de informes\n", r);
+			}
+			if (n >= 8)
+				bt_hid(HID_INFORME, a->r_tec, HID_TECLADO, v, 8);
+		} else {
+			if (a->r_rat < 0) {
+				if ((r = l2_ranura_libre()) < 0)
+					return;
+				a->r_rat = r;
+				bt_hid(HID_ALTA, r, HID_RATON, g->mapa, g->mapa_n);
+				bt_log("un ratón BLE (ranura %u), con el protocolo de informes (su mapa, %u octetos)\n", r, g->mapa_n);
+			}
+			bt_hid(HID_INFORME, a->r_rat, HID_RATON, b, m);
+		}
+		return;
+	}
+	if (h == a->h_kb && n >= 8) {
+		if (a->r_tec < 0) {
+			if ((r = l2_ranura_libre()) < 0)
+				return;
+			a->r_tec = r;
+			bt_hid(HID_ALTA, a->r_tec, HID_TECLADO, 0, 0);
+			bt_log("un teclado BLE (ranura %u), con el protocolo de arranque\n", r);
+		}
+		bt_hid(HID_INFORME, a->r_tec, HID_TECLADO, v, 8);
+	} else if (h == a->h_ms && n >= 3) {
+		if (a->r_rat < 0) {
+			if ((r = l2_ranura_libre()) < 0)
+				return;
+			a->r_rat = r;
+			bt_hid(HID_ALTA, a->r_rat, HID_RATON, 0, 0);
+			bt_log("un ratón BLE (ranura %u), con el protocolo de arranque\n", r);
+		}
+		bt_hid(HID_INFORME, a->r_rat, HID_RATON, v, n);
+	}
 }
 
 /* lo que contesta el GATT del aparato */
 static void att_llega(struct aparato *a, const u8 *d, int n)
 {
+	struct gatt *g = gatt_de(a, 0);
 	int i, l;
 
 	if (n < 1)
 		return;
 	if (bt_registro_todo)
 		bt_log("ATT: llega %02X (%u octetos) de %s\n", d[0], n, bt_dir_corta(a->dir));
-	/* las notificaciones: lo que teclea o mueve */
 	if (d[0] == 0x1B && n >= 3) {
-		u16 h = le16(d + 1);
-		int r;
-		if (a->le_paso != G_LISTO)
-			return;
-		if (h == a->h_kb && n >= 3 + 8) {
-			if (a->r_tec < 0) {
-				if ((r = l2_ranura_libre()) < 0)
-					return;
-				a->r_tec = r;
-				bt_hid(HID_ALTA, a->r_tec, HID_TECLADO, 0, 0);
-				bt_log("un teclado BLE (ranura %u), con el protocolo de arranque\n", r);
-			}
-			bt_hid(HID_INFORME, a->r_tec, HID_TECLADO, d + 3, 8);
-		} else if (h == a->h_ms && n >= 3 + 3) {
-			if (a->r_rat < 0) {
-				if ((r = l2_ranura_libre()) < 0)
-					return;
-				a->r_rat = r;
-				bt_hid(HID_ALTA, a->r_rat, HID_RATON, 0, 0);
-				bt_log("un ratón BLE (ranura %u), con el protocolo de arranque\n", r);
-			}
-			bt_hid(HID_INFORME, a->r_rat, HID_RATON, d + 3, n - 3);
-		}
+		notificacion(a, le16(d + 1), d + 3, n - 3);
 		return;
 	}
 	if (d[0] == 0x1D && n >= 3) {	/* (una indicación: su confirmación) */
 		u8 c[1] = { 0x1E };
+		notificacion(a, le16(d + 1), d + 3, n - 3);
 		att(a, c, 1);
 		return;
 	}
@@ -297,8 +538,7 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		return;
 	}
 	/* (Bluetooth-4) lo que el aparato le pregunta a nuestro GATT (no tenemos
-	 * nada): «no hay» a las búsquedas y «no se sabe» a lo demás; muchos
-	 * ratones preguntan antes de emparejar y, sin respuesta, cortan */
+	 * nada): «no hay» a las búsquedas y «no se sabe» a lo demás */
 	if (d[0] == 0x04 || d[0] == 0x06 || d[0] == 0x08 || d[0] == 0x0A || d[0] == 0x0C || d[0] == 0x0E || d[0] == 0x10 ||
 	    d[0] == 0x12 || d[0] == 0x16 || d[0] == 0x18 || d[0] == 0x20) {
 		u8 c[5] = { 0x01, d[0], n >= 3 ? d[1] : 0, n >= 3 ? d[2] : 0,
@@ -307,14 +547,13 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		att(a, c, 5);
 		return;
 	}
+	if (!g)
+		return;
 	if (d[0] == 0x01 && n >= 5) {
 		/* un error: «no hay más» acaba cada búsqueda */
 		u8 cod = d[4];
-		if (cod != 0x0A) {
-			bt_log("GATT de %s: error %02X a la petición %02X\n", bt_dir_corta(a->dir), cod, d[1]);
-			if (cod == 0x05 || cod == 0x0F)
-				bt_log("GATT de %s: pide estar emparejado y cifrado\n", bt_dir_corta(a->dir));
-		}
+		if (cod != 0x0A)
+			bt_log("GATT de %s: error %02X a la petición %02X (asa %04X)\n", bt_dir_corta(a->dir), cod, d[1], le16(d + 2));
 		switch (a->le_paso) {
 		case G_SERVICIOS:
 			if (!a->g_ini) {
@@ -327,32 +566,35 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 			gatt_caract(a);
 			return;
 		case G_CARACT:
-			if (!a->h_kb && !a->h_ms) {
-				bt_log("HID de %s, por BLE: sin la entrada de arranque (2A22h ni 2A33h): solo el protocolo de informes, que no se sabe todavía\n",
-				       bt_dir_corta(a->dir));
-				bt_aviso("Ese aparato BLE no tiene el protocolo de arranque: todavía no se sabe llevar");
-				a->le_paso = G_NADA;
-				a->estado = A_LISTO;
-				return;
+			/* todas: dónde acaba cada una, y la tabla en BT.LOG */
+			for (i = 0; i < g->n; i++) {
+				g->c[i].fin = i + 1 < g->n ? g->c[i + 1].decl - 1 : a->g_fin;
+				bt_log("GATT de %s: %04X-%04X %04Xh %s (permisos %02X)\n", bt_dir_corta(a->dir), g->c[i].decl, g->c[i].val, g->c[i].uuid,
+				       nombre_uuid(g->c[i].uuid), g->c[i].props);
 			}
-			gatt_cccd(a);
+			g->i = 0;
+			gatt_desc(a);
 			return;
-		case G_CCCD:
-			bt_log("HID de %s, por BLE: su entrada no tiene el descriptor de avisos (2902h)\n", bt_dir_corta(a->dir));
-			a->le_paso = G_NADA;
-			a->estado = A_LISTO;
+		case G_DESC:
+			g->i++;
+			gatt_desc(a);
+			return;
+		case G_REF:
+			g->i++;
+			gatt_siguiente(a);
+			return;
+		case G_MAPA:
+			gatt_siguiente(a);
 			return;
 		case G_ESCRIBE:
-			bt_log("HID de %s, por BLE: no deja encender los avisos (%02X)\n", bt_dir_corta(a->dir), cod);
-			a->le_paso = G_NADA;
-			a->estado = A_LISTO;
+			bt_log("HID de %s, por BLE: no deja encender un aviso (%02X)\n", bt_dir_corta(a->dir), cod);
+			gatt_cccd_siguiente(a);
 			return;
 		}
 		return;
 	}
 	switch (a->le_paso) {
 	case G_SERVICIOS:
-		/* 11h: el largo de cada uno y (inicio, fin, UUID) */
 		if (d[0] != 0x11 || n < 2 || !(l = d[1]) || l < 6)
 			return;
 		for (i = 2; i + l <= n; i += l) {
@@ -380,11 +622,15 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		}
 		return;
 	case G_CARACT:
-		/* 09h: el largo (7) y (la declaración, sus permisos, su valor, su UUID) */
 		if (d[0] != 0x09 || n < 2 || (l = d[1]) < 7)
 			return;
 		for (i = 2; i + l <= n; i += l) {
 			u16 decl = le16(d + i), val = le16(d + i + 3), u = l == 7 ? le16(d + i + 5) : 0;
+			if (g->n < MAX_CAR) {
+				struct car *c = &g->c[g->n++];
+				memset(c, 0, sizeof *c);
+				c->decl = decl, c->val = val, c->uuid = u, c->props = d[i + 2];
+			}
 			if (u == 0x2A4E)
 				a->h_proto = val;
 			else if (u == 0x2A22)
@@ -401,30 +647,61 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		a->g_cur++;
 		gatt_caract(a);
 		return;
-	case G_CCCD:
+	case G_DESC:
 		/* 05h: el formato (1: UUID de 16 bits) y (asa, UUID) */
-		if (d[0] != 0x05 || n < 2 || d[1] != 1)
-			return;
-		for (i = 2; i + 4 <= n; i += 4) {
-			u16 h = le16(d + i), u = le16(d + i + 2);
-			if (u == 0x2902) {
-				a->h_cccd = h;
-				bt_log("GATT de %s: la entrada de arranque del %s en %04X (avisos en %04X)%s\n", bt_dir_corta(a->dir),
-				       a->h_kb ? "teclado" : "ratón", a->h_kb ? a->h_kb : a->h_ms, h, a->h_proto ? "; el modo de protocolo" : "");
-				gatt_escribe(a);
+		if (d[0] == 0x05 && n >= 2 && d[1] == 1) {
+			struct car *c = &g->c[g->i];
+			u16 ultima = 0;
+			for (i = 2; i + 4 <= n; i += 4) {
+				u16 h = le16(d + i), u = le16(d + i + 2);
+				ultima = h;
+				if (u == 0x2902)
+					c->cccd = h;
+				else if (u == 0x2908)
+					c->ref = h;
+			}
+			if (c->cccd && (c->uuid == 0x2A22 || c->uuid == 0x2A33) && !a->h_cccd)
+				a->h_cccd = c->cccd;
+			/* (si quedan más en su rango, se siguen pidiendo) */
+			if (ultima && ultima < c->fin) {
+				u8 q[5] = { 0x04 };
+				pon16(q + 1, ultima + 1);
+				pon16(q + 3, c->fin);
+				att(a, q, 5);
 				return;
 			}
-			if (u == 0x2803)	/* (otra característica: ya no es suyo) */
-				break;
+			bt_log("GATT de %s: %04X %s: avisos (CCCD) %04X, Report Reference %04X\n", bt_dir_corta(a->dir), c->val, nombre_uuid(c->uuid),
+			       c->cccd, c->ref);
 		}
-		{
-			u8 e[5] = { 0x01, 0x04, 0, 0, 0x0A };
-			att_llega(a, e, 5);
+		g->i++;
+		gatt_desc(a);
+		return;
+	case G_REF:
+		if (d[0] == 0x0B && n >= 3 && g->i < g->n) {
+			g->c[g->i].rid = d[1], g->c[g->i].rtipo = d[2];
+			bt_log("GATT de %s: Report %04X: informe %u, %s\n", bt_dir_corta(a->dir), g->c[g->i].val, d[1],
+			       d[2] == 1 ? "de entrada" : d[2] == 2 ? "de salida" : d[2] == 3 ? "de rasgos" : "?");
 		}
+		g->i++;
+		gatt_siguiente(a);
+		return;
+	case G_MAPA:
+		if ((d[0] == 0x0B || d[0] == 0x0D) && n >= 1) {
+			int m = n - 1;
+			if (g->mapa_n + m > (int)sizeof g->mapa)
+				m = sizeof g->mapa - g->mapa_n;
+			memcpy(g->mapa + g->mapa_n, d + 1, m);
+			g->mapa_n += m;
+			if (n - 1 == 22 && g->mapa_n < (int)sizeof g->mapa) {
+				gatt_mapa(a);	/* (llegó lleno: el resto, con Read Blob) */
+				return;
+			}
+		}
+		gatt_siguiente(a);
 		return;
 	case G_ESCRIBE:
 		if (d[0] == 0x13)
-			gatt_listo(a);
+			gatt_cccd_siguiente(a);
 		return;
 	}
 }

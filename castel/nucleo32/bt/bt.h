@@ -248,6 +248,7 @@ void l2_conectado(struct aparato *a);
 void l2_desconectado(struct aparato *a);
 void l2_cifrado(struct aparato *a);		/* ya se puede abrir lo que esperaba */
 void l2_llega(struct aparato *a, const u8 *d, int n);	/* un paquete L2CAP entero */
+int l2_abre_hid(struct aparato *a);		/* (Bluetooth-5) los canales HID que el aparato no haya abierto */
 void l2_empieza_hid(struct aparato *a);	/* SDP (si hace falta) y luego los canales HID */
 void l2_vuelta(void);
 void l2_reinicia(void);

@@ -1044,6 +1044,7 @@ static void gnt_bt(int alto)
 
 static int coex_canal_dicho = -1;
 static int coex_ahora;
+static int coex_fija;	/* (Bluetooth-5) la antena, ahora fija para el Bluetooth */
 
 /* la antena fija para el Bluetooth (BTC_ANT_PATH_BT, con el Wi-Fi como apagado) */
 static void antena_bt_fija(void)
@@ -1051,6 +1052,7 @@ static void antena_bt_fija(void)
 	static const o8 apagado[5] = { 0x08, 0, 0, 0, 0 };
 	d32 x;
 
+	coex_fija = 1;
 	gnt_bt(1);
 	wr8(0x76e, 0x4);
 	wr8(0x67, rd8(0x67) & ~0x20);	/* el Bluetooth elige S0/S1 */
@@ -1092,10 +1094,13 @@ int rtl_coex(int estado)
 		if (estado == coex_ahora && ((estado != 3 && estado != 6) || asociado == asoc_antes))
 			return coex_ahora;
 		asoc_antes = asociado;
-		if (estado == 3 && !asociado && coex_ahora) {
-			int r = rtl_coex_fija();
-			coex_ahora = 3;
-			return r;
+		if ((estado == 3 || estado == 6) && !asociado && coex_ahora) {
+			/* (Bluetooth-5) buscando sin red, también fija: con el mando
+			 * conectado y la antena por turnos (tabla 0) no llegaba ni un
+			 * anuncio BLE */
+			rtl_coex_fija();
+			coex_ahora = estado;
+			return estado;
 		}
 	}
 	if (estado && !coex_ahora) {
@@ -1111,6 +1116,7 @@ int rtl_coex(int estado)
 		bt_mascara();
 		coex_canal_dicho = -1;
 	}
+	coex_fija = 0;
 	if (estado == 0) {
 		antena_solo_wifi();
 		pon_variante(0);
@@ -1144,8 +1150,8 @@ int rtl_coex(int estado)
 			static const o8 t20[5] = { 0x61, 0x3f, 0x03, 0x11, 0x10 };
 			coex_tabla(0x55555555, 0xaaaa5a5a, 0xffffff, 0x3);
 			h2c(0x60, t20, 5);
-		} else if (estado == 3) {
-			antena_bt_fija();	/* (emparejando sin red: Bluetooth-3) */
+		} else if (estado == 3 || estado == 6) {
+			antena_bt_fija();	/* (emparejando o buscando sin red: Bluetooth-3 y -5) */
 		} else {
 			coex_tabla(0x55555555, 0x55555555, 0xffffff, 0x3);
 			h2c(0x60, apagado, 5);
@@ -1155,7 +1161,7 @@ int rtl_coex(int estado)
 	       estado == 0 ? "sin él, la antena para el Wi-Fi" : estado == 1 ? "encendido, la antena por turnos (PTA)" :
 	       estado == 2 ? "con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6)" :
 	       estado == 3 ? (asociado ? "emparejando, por turnos con PS-TDMA 20 (hay red)" : "emparejando sin red: la antena FIJA para el Bluetooth") :
-	       estado == 6 ? (asociado ? "buscando, por turnos con PS-TDMA 20 (hay red)" : "buscando, por turnos (PTA, tabla 0)") :
+	       estado == 6 ? (asociado ? "buscando, por turnos con PS-TDMA 20 (hay red)" : "buscando sin red: la antena FIJA para el Bluetooth") :
 	       "la antena FIJA para el Bluetooth («btantena»)", rd32(0x948), rd8(0x765), rd8(0x76e), rd8(0x67), rd32(REG_LEDCFG0),
 	       rd32(0x6c0), rd32(0x6c4), asociado ? "conectado" : "sin conectar");
 	coex_ahora = estado;
@@ -1166,7 +1172,9 @@ int rtl_coex(int estado)
  * 76Eh, 67h, 4Ch, 6C0h y 6C4h */
 void rtl_coex_regs(d32 *v)
 {
-	v[0] = coex_ahora;
+	/* (Bluetooth-5) el estado y, en el bit 8, si la antena está fija para el
+	 * Bluetooth (lo que de verdad hay puesto, no solo el estado pedido) */
+	v[0] = coex_ahora | (coex_fija ? 0x100 : 0);
 	if (!vivo || !encendida) {
 		int i;
 		for (i = 1; i < 8; i++)

@@ -63,5 +63,10 @@ int mod_le_avisos(int r);				/* el anfitrión ha encendido los avisos (CCCD) */
 int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes */
 extern int mod_le_emparejados;				/* los SMP que han acabado bien */
 extern int mod_le_falla;
+extern int mod_le_informes;
+int mod_le_mapa_n(void);
+int mod_le_avisos_informe(int i);
+int mod_le_blobs(int i);
+void mod_no_abre(int i, int si);
 extern int mod_le_param;				/* (Bluetooth-4) las peticiones de parámetros (L2CAP LE 12h) contestadas */				/* (Bluetooth-3) las próximas conexiones BLE que no llegan a hacerse (3Eh) */
 #endif

@@ -529,9 +529,16 @@ void bt_dice_antena(const char *cuando)
 		bt_log("Antena (%s): el Wi-Fi (WIFI.BIN) no está en marcha o no la ha dicho: nadie pone la llave de la antena del chip ni la máscara de la radio del Bluetooth; los registros (948h, 765h, 67h, 4Ch) no se pueden leer desde aquí\n", cuando);
 		return;
 	}
-	bt_log("Antena (%s, de WIFI.BIN hace %u,%02u s): reparto %u (%s); 948h %08X, 765h %02X, 76Eh %02X, 67h %02X, 4Ch %08X, 6C0h %08X, 6C4h %08X\n", cuando,
-	       v[8] / 100, v[8] % 100, v[0], v[0] == 0 ? "para el Wi-Fi" : v[0] == 1 ? "por turnos" : v[0] == 2 ? "por turnos, con un HID" :
-	       v[0] == 3 ? "buscando" : "fija para el Bluetooth", v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+	{
+		/* (Bluetooth-5) el estado (bits 0-7) y si la antena está de verdad
+		 * fija para el Bluetooth (bit 8, desde WIFI.BIN) */
+		u32 e = v[0] & 0xFF, fija = (v[0] >> 8) & 1;
+		const char *q = e == 0 ? "sin Bluetooth: para el Wi-Fi" : e == 1 ? "encendido" : e == 2 ? "con un HID conectado" :
+				e == 3 ? "emparejando o conectando" : e == 4 ? "«btantena» (pedida en el cargador)" : e == 6 ? "buscando" : "?";
+		bt_log("Antena (%s, de WIFI.BIN hace %u,%02u s): estado %u (%s): la antena %s; 948h %08X, 765h %02X, 76Eh %02X, 67h %02X, 4Ch %08X, 6C0h %08X, 6C4h %08X\n",
+		       cuando, v[8] / 100, v[8] % 100, e, q, fija ? "FIJA para el Bluetooth" : e == 0 ? "para el Wi-Fi" : "por turnos (PTA)",
+		       v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+	}
 }
 
 /* el suceso LE Extended Advertising Report (0Dh, Bluetooth 5): como los otros */
@@ -1392,8 +1399,32 @@ void bt_vuelta(void)
 		struct aparato *a = &aparatos[i];
 		if (!a->usado || a->estado == A_NADA || a->estado == A_LISTO)
 			continue;
+		/* (Bluetooth-5) se ha conectado él (un mando que se despierta), ya
+		 * está cifrado y en 1 s no ha abierto sus canales HID: se abren desde
+		 * aquí, como hace una consola */
+		if (a->conectado && a->cifrado && a->entrante && a->estado == A_HID && (int)(t - a->desde) > 100 &&
+		    (a->es_hid || ((a->clase >> 8) & 0x1F) == 5)) {
+			a->es_hid = 1;
+			if (l2_abre_hid(a))
+				bt_log("%s se ha conectado solo pero no abre sus canales HID: se abren desde aquí\n", bt_dir_corta(a->dir));
+			a->desde = t;
+			continue;
+		}
 		if ((int)(t - a->desde) > (a->quiere_emparejar ? 6000 : 2500)) {
 			bt_log("%s: se ha quedado en el paso %u\n", bt_dir_corta(a->dir), a->estado);
+			if (a->conectado && a->cifrado && a->emparejado && !a->quiere_emparejar) {
+				/* (Bluetooth-5) emparejado y cifrado: no se corta (era el corte
+				 * del mando, motivo 16h, «lo corta este equipo»); se queda
+				 * conectado y, si le falta algún canal HID, se le abre */
+				if (a->es_hid && l2_abre_hid(a)) {
+					a->desde = t;
+					continue;
+				}
+				bt_log("%s: se queda conectado (no se corta)\n", bt_dir_corta(a->dir));
+				a->estado = A_LISTO;
+				bt_estado_cambia();
+				continue;
+			}
 			if (a->quiere_emparejar)
 				fallo_conexion(a, "se ha pasado el tiempo");
 			else {

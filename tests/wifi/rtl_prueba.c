@@ -275,7 +275,14 @@ int main(int argc, char **argv)
 		  "con el Bluetooth y un teclado: la máscara de su radio (H2C 67h), la antena por turnos (PTA: 948h), la tabla 5 y el PS-TDMA 6");
 	comprueba(rtl_coex(4) == 4 && (dijo("FIJA para el Bluetooth («btantena») (948h 00000280, ") || dijo("FIJA para el Bluetooth («btantena») (948h 00000000, ")),
 		  "«btantena»: la antena fija para el Bluetooth (948h: su camino, como BTC_ANT_PATH_BT)");
-	rtl_coex(2);
+	{
+		/* (Bluetooth-5) para BT.LOG: el estado y si la antena está de verdad fija (bit 8) */
+		d32 v[8], w[8];
+		rtl_coex_regs(v);
+		rtl_coex(2);
+		rtl_coex_regs(w);
+		comprueba(v[0] == 0x104 && w[0] == 2, "lo que se le dice a BT.BIN: el estado y si la antena está fija de verdad (4 fija; 2 por turnos)");
+	}
 	/* (Bluetooth-4) con red: buscar no le da todo al Bluetooth (PS-TDMA 20) y,
 	 * al acabar, la llave de la antena vuelve entera */
 	comprueba(rtl_coex(6) == 6 && dijo("buscando, por turnos con PS-TDMA 20 (hay red)"), "con red, el Bluetooth busca por turnos con el PS-TDMA 20 (no la tabla 7 sola)");

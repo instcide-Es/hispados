@@ -12941,8 +12941,36 @@ código de 6 cifras en grande para teclearlo en él**; cifrar, guardar su LTK
 HID (1812h) con **el protocolo de arranque** (2A4Eh = 0; las entradas 2A22h
 y 2A33h y sus avisos) y lo que mandan, al núcleo como un teclado o ratón
 más. Los emparejados se conectan solos en cuanto se anuncian (la lista de
-aceptados del adaptador, como BlueZ). Los que solo tienen el protocolo de
-informes (sin entrada de arranque) aún no.
+aceptados del adaptador, como BlueZ).
+
+**(Bluetooth-5) El protocolo de informes por BLE, como hogp de Linux**: el
+GATT apunta en BT.LOG la tabla de características del servicio HID (asas,
+UUID y permisos), busca los descriptores de cada «Report» (2A4Dh) y de las
+entradas de arranque (CCCD 2902h, Report Reference 2908h), lee las Report
+Reference (número e «de entrada/salida/rasgos») y **el mapa de informes
+(2A4Bh) entero, con Read Blob** mientras llega lleno. Con mapa (de ratón,
+de mando, o sin entrada de arranque), **el protocolo de informes**
+(2A4Eh = 1) y los avisos de **todas** las Report de entrada; al núcleo, con
+su mapa, y cada informe con su número delante (ejes de 16 bits, rueda...);
+sin mapa, el de arranque como antes. Las 20 primeras notificaciones, a
+BT.LOG (asa y octetos). (El «BT5.0 Mouse» del Acer no mandaba nada por la
+entrada de arranque.)
+
+**(Bluetooth-5) Los mandos que vuelven**: nada corta un aparato emparejado y
+cifrado por «quedarse a medias» (era el corte del mando a los 77 s, motivo
+16h: lo cortaba BT.BIN a los 25 s de no llegar a «listo»); en cuanto manda
+informes por su canal de interrupciones, está listo. Si se conecta él (se
+despierta) y en 1 s no abre sus canales HID, **se abren desde aquí** (como
+una consola); si los pedimos los dos a la vez, vale el suyo y el nuestro se
+cierra. BT.LOG apunta cada señal L2CAP que llega. «Es un mando» se vuelve a
+saber de su descriptor o su clase al volver de BT.INI. El núcleo pone
+057E:2009 al del informe 3Fh de Switch y «Probar mandos» escribe el nombre
+de cada botón conocido (B, A, Y, X, L, R, ZL, ZR, -, +, palancas, Home,
+Captura; y los del DualShock 4) y llena del todo las barras de los gatillos
+digitales (ZL, ZR). Buscando sin red, la antena fija para el Bluetooth
+(con un mando conectado y la antena por turnos no llegaba ni un anuncio
+BLE); BT.LOG dice el estado y si la antena está fija de verdad (bit 8 de la
+249, desde WIFI.BIN).
 
 Probarlo: `castel/pruebas.sh`, **parte 64 (`SOLO=btuart`,
 `pruebas_btuart.sh`)**: `build/bt_prueba` con la RTL8723BS de mentira
@@ -12957,8 +12985,9 @@ consola) y el ratón BLE; y un `\UART.TXT` malo. La memoria de prueba:
 
 ### Lo que falta
 
-- Los BLE con solo el protocolo de informes (el «Report Map» 2A4Bh a
-  hiddesc.cas y los «Report» 2A4Dh); LE Secure Connections.
+- LE Secure Connections; un MTU mayor que 23 para el GATT.
+- «Probar mandos»: el dibujo del mando (estilo PlayStation, Xbox o
+  sencillo) y el asistente «Configurar mando» con \HISPA\MANDOS.INI.
 - Los Intel de la versión en TLV (AX200, AX210/211...); el sonido (A2DP,
   con SBC: AVDTP y la mezcla del sonido del sistema), los mandos; las luces
   del teclado por Bluetooth (SET_REPORT por el canal de control).
