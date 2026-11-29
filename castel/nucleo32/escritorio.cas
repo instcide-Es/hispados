@@ -2713,7 +2713,7 @@ módulo Escritorio
     función cierra_programas(): bool
         variable i, k: nat32
         para i desde 0 hasta MAX_VENTANAS - 1 hacer
-            si ventanas[i].usada y ventanas[i].dueño <> 0 entonces pedir_cierre(ventanas[i].id) fin
+            si ventanas[i].usada y ventanas[i].dueño <> 0 y no es_del_teclado(i) entonces pedir_cierre(ventanas[i].id) fin
         fin
         k := 0
         mientras k < 300 y programas_con_ventana() hacer
@@ -2847,9 +2847,17 @@ módulo Escritorio
     función programas_con_ventana(): bool
         variable i: nat32
         para i desde 0 hasta MAX_VENTANAS - 1 hacer
-            si ventanas[i].usada y ventanas[i].dueño <> 0 entonces devolver cierto fin
+            si ventanas[i].usada y ventanas[i].dueño <> 0 y no es_del_teclado(i) entonces devolver cierto fin
         fin
         devolver falso
+    fin
+
+    ; (0.8.16) la ventana del teclado en pantalla (TECLADO.BIN, un servicio del
+    ; sistema): al apagar no se le pide que se cierre ni se la espera (no
+    ; atiende «cerrar»: con ella, apagar y reiniciar se quedaban en «Estos
+    ; programas no se han cerrado»); la acaba acabar_programas, como a los demás
+    función es_del_teclado(i: nat32): bool
+        devolver tarea_teclado <> 0 y ventanas[i].dueño = tarea_teclado
     fin
 
     ; apagar o reiniciar, por este orden: avisar a los programas (y esperar a
