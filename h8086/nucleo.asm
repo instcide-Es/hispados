@@ -96,6 +96,35 @@ b_int29:
         pop bx
         pop ax
         iret
+; [REINICIO-SILENCIO] INT 15h AH=4Fh: la BIOS (la de un AT o posterior) lo
+; llama desde INT 09h con cada código de tecla, antes de mirar si es
+; Ctrl+Alt+Supr. Con Supr (53h) y Ctrl y Alt pulsadas va a reiniciar en
+; caliente: antes se cierra la puerta del altavoz del PC (lo que deja SOUND
+; o BEEP sonando). Aquí abajo, con los puentes (se queda en la memoria baja:
+; sin puente), y la INT 15h de antes en el propio salto. (De la rama
+; principal; para caber en los 16 K: Mayús por INT 16h AH=02h.)
+b_int15:
+        pushf                       ; (el acarreo es la respuesta de 4Fh: tal cual)
+        cmp ax, 0x4F53
+        jne .sigue
+        push ax
+        push ds
+        xor ax, ax
+        mov ds, ax
+        mov al, [0x417]
+        pop ds
+        not al
+        test al, 0x0C
+        jnz .no
+        in al, 0x61                 ; la puerta del altavoz (bits 0 y 1), cerrada
+        and al, 0xFC
+        out 0x61, al
+.no:
+        pop ax
+.sigue:
+        popf
+        db 0xEA                     ; jmp far: la INT 15h que había
+b_int15_ant dw 0, 0
 ; el punto de entrada del gestor de memoria extendida (empieza así para que
 ; otro programa pueda engancharse, como manda la norma)
 b_xms:
@@ -175,13 +204,8 @@ b_esta:
 ; basta, por el puerto 92h (PS/2 y posteriores). No conserva AX
 b_abre:
         push cx
-        call b_8042
-        mov al, 0xD1                ; «escribir en el puerto de salida»
-        out 0x64, al
-        call b_8042
         mov al, 0xDF                ; con A20 abierta
-        out 0x60, al
-        call b_8042
+        call b_salida
         mov cx, 0x100               ; (tarda un poco)
 .v:
         call b_esta
@@ -202,13 +226,8 @@ b_abre:
 ; cierra A20, por donde se abriera
 b_cierra:
         push cx
-        call b_8042
-        mov al, 0xD1
-        out 0x64, al
-        call b_8042
         mov al, 0xDD
-        out 0x60, al
-        call b_8042
+        call b_salida
         in al, 0x92
         cmp al, 0xFF                ; (no hay tal puerto)
         je .x
@@ -220,6 +239,16 @@ b_cierra:
         pop cx
         ret
 ; espera a que el 8042 admita otro octeto
+; AL -> el puerto de salida del 8042 (A20: DFh abierta, DDh cerrada)
+b_salida:
+        push ax
+        call b_8042
+        mov al, 0xD1                ; «escribir en el puerto de salida»
+        out 0x64, al
+        call b_8042
+        pop ax
+        out 0x60, al
+        ; (y sigue: que lo haya tomado)
 b_8042:
         push cx
         xor cx, cx
@@ -246,7 +275,6 @@ b_f_cierra:
             align 2
 b_punteros  dw int20, 0, int21, 0, int25, 0, int26, 0, int27, 0, int2f, 0, xms_entra, 0
 b_gdt       times 48 db 0           ; la tabla que pide INT 15h/87h
-b_quiere    db 0                    ; A20 tiene que estar abierta
 ; para el banco de pruebas: «HCFG:» y un octeto con lo que vale sin decir nada
 ; en CONFIG.SYS (bit 0: DOS=ALTO; bit 1: PROCESADOR=8086)
             db "HCFG:"
@@ -257,6 +285,8 @@ seg_bajo    dw 0                    ; el segmento del puente (el de la memoria b
 ; lee o escribe el núcleo pasa por aquí abajo (disco.inc, bios_bajo)
             align 2
 b_buf       times 512 db 0
+b_quiere    db 0                    ; A20 tiene que estar abierta (aquí: así b_buf
+                                    ; queda par sin relleno)
 bajo_fin:
 
 inicio:
@@ -298,6 +328,17 @@ inicio:
         mov [es:0x27*4+2], cs
         mov word [es:0x29*4], b_int29
         mov [es:0x29*4+2], cs
+        ; [REINICIO-SILENCIO] INT 15h (el aviso de tecla, AH=4Fh): con
+        ; Ctrl+Alt+Supr, la puerta del altavoz cerrada antes de que la BIOS
+        ; reinicie
+        cli                         ; (las dos mitades, sin una IRQ en medio)
+        mov ax, b_int15
+        xchg ax, [es:0x15*4]
+        mov [b_int15_ant], ax
+        mov ax, cs
+        xchg ax, [es:0x15*4+2]
+        mov [b_int15_ant+2], ax
+        sti
         mov bx, b_punteros          ; el puente: de momento, el núcleo está aquí
         mov cx, N_PUENTES
 .pt:

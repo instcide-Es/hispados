@@ -447,7 +447,7 @@ config_device:
         cmp ax, [cf_tope]
         ja .instala
 .no_inst:
-        add sp, 2
+        pop si                      ; (lo de la pila, fuera: SI se pisa ahora)
         mov si, m_cf_dev2
         jmp .dice
 .instala:

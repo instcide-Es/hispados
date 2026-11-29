@@ -1719,8 +1719,8 @@ ahora:
         stc
         int 0x1A
         jc .sin
-        cmp dl, 0
-        je .sin
+        test dl, dl
+        jz .sin
         mov al, cl                  ; el año
         call .bcd
         mov bl, al

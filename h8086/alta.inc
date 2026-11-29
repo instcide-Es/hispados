@@ -264,7 +264,7 @@ x_a20:
         ret
 ; 07: ¿está abierta A20? -> AX = 1 o 0
 x07:
-        add sp, 2
+        pop ax                      ; (la vuelta de «call si», fuera: AX se pisa)
         call far [p_esta]
         mov ax, 0
         jz .x
@@ -274,7 +274,7 @@ x07:
         jmp xms_entra.fin
 ; 08: cuánta queda -> AX = el mayor trozo, DX = toda, en K
 x08:
-        add sp, 2
+        pop dx                      ; (la vuelta, fuera: DX se pisa ahora)
         mov dx, [x_fin]             ; toda: lo que hay menos lo repartido
         sub dx, [x_ini]
         mov bx, x_tabla
