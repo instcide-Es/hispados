@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo Pant64
 
-    importar Letra, Cerrojo, Excep64, Hilos64, Sinc64, Es64
+    importar Letra, Cerrojo, Excep64, Hilos64, Sinc64, Es64, PorCpu64
 
     constante CASILLAS = 65000
     constante MAX_FILAS = 2048
@@ -58,6 +58,14 @@ módulo Pant64
     público variable cursor_visible: bool
     público variable modo_gráfico: bool ; [etapa 8] un programa tiene la pantalla
     público variable pant_vueltas, pant_filas: nat64   ; las veces que ha dibujado el hilo, y las filas
+    ; [0.13.1] el vigilante de la pantalla (desde el tic del procesador 0): si
+    ; hay algo por dibujar y el hilo «pantalla» no ha dibujado en 1 s, la
+    ; consola pasa a dibujarse al momento (así lo que diga el vigilante se ve);
+    ; y, con «latido», en la esquina de arriba a la derecha, los tics de cada
+    ; procesador y las vueltas del hilo, dibujados desde el tic
+    público variable con_latido: bool
+    público variable pant_paradas: nat64        ; las veces que el vigilante ha pasado a dibujar al momento
+    variable vig_vueltas, vig_quieto: nat64
     ; la «─» (0xC4 en la página 437), que la letra de Hispa no trae: una raya en medio
     variable raya: arreglo [16] de byte = (0, 0, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0)
     ; los 16 colores de siempre (los del PC), en rojo, verde y azul
@@ -534,11 +542,118 @@ módulo Pant64
         fin
     fin
 
+    ; [0.13.1] desde el tic del procesador 0, cada 10 tics (Hilos64.al_tic_pantalla)
+    función tic_pantalla(t: nat64)
+        si con_latido y abierta y no modo_gráfico entonces latido() fin
+        si t mod 100 <> 0 entonces devolver fin
+        si con_hilo y hay_algo y no modo_gráfico y parada_de = 0 y pant_vueltas = vig_vueltas entonces
+            vig_quieto := vig_quieto + 1
+        sino
+            vig_quieto := 0
+        fin
+        vig_vueltas := pant_vueltas
+        si vig_quieto >= 2 y con_hilo entonces
+            ; (2 miradas seguidas, 1 s, con algo por dibujar y sin dibujarlo)
+            con_hilo := falso
+            pant_paradas := pant_paradas + 1
+            marca_todo()
+            escribir("(El vigilante: el hilo «pantalla» no dibuja desde hace 1 s, con ", pant_vueltas, " vueltas: la consola se dibuja al momento desde ahora.)\n")
+        fin
+    fin
+
+    ; [0.13.1] una letra de la página 437 en (px, py), sin tocar el texto de la consola
+    función letra_en(px: nat32, py: nat32, ch: byte, t: nat32, f: nat32)
+        variable dib: puntero a byte
+        variable fila, col: nat32
+        variable bits: byte
+        variable p: puntero a nat32
+        variable q: puntero a byte
+        variable c: nat32
+        dib := dibujo(nat32(ch))
+        fila := 0
+        mientras fila < 16 hacer
+            bits := dib[fila]
+            col := 0
+            mientras col < 8 hacer
+                si bits yb (0x80 >> col) <> 0 entonces c := t sino c := f fin
+                si octetos = 4 entonces
+                    p := puntero(base + nat64(py + fila) * salto + nat64(px + col) * 4)
+                    valor(p) := c
+                sino
+                    q := puntero(base + nat64(py + fila) * salto + nat64(px + col) * octetos)
+                    q[0] := byte(c)
+                    q[1] := byte(c >> 8)
+                    q[2] := byte(c >> 16)
+                fin
+                col := col + 1
+            fin
+            fila := fila + 1
+        fin
+    fin
+
+    ; [0.13.1] el latido: «c0:N c1:N ... v:N», arriba a la derecha (las cifras de abajo)
+    función latido()
+        variable t: arreglo [96] de byte
+        variable n, k, i, x: nat32
+        variable v: nat64
+        variable d: arreglo [24] de byte
+        n := 0
+        k := 0
+        mientras k < n_cpus y k < 8 y n < 80 hacer
+            t[n] := 'c'
+            t[n + 1] := byte('0' + k)
+            t[n + 2] := ':'
+            n := n + 3
+            v := cpu(k).tics mod 10000
+            i := 0
+            d[0] := '0'
+            si v = 0 entonces i := 1 fin
+            mientras v > 0 hacer
+                d[i] := byte('0' + v mod 10)
+                v := v div 10
+                i := i + 1
+            fin
+            mientras i > 0 hacer
+                i := i - 1
+                t[n] := d[i]
+                n := n + 1
+            fin
+            t[n] := ' '
+            n := n + 1
+            k := k + 1
+        fin
+        t[n] := 'v'
+        t[n + 1] := ':'
+        n := n + 2
+        v := pant_vueltas mod 100000
+        i := 0
+        d[0] := '0'
+        si v = 0 entonces i := 1 fin
+        mientras v > 0 hacer
+            d[i] := byte('0' + v mod 10)
+            v := v div 10
+            i := i + 1
+        fin
+        mientras i > 0 hacer
+            i := i - 1
+            t[n] := d[i]
+            n := n + 1
+        fin
+        si ancho < (n + 1) * 8 entonces devolver fin
+        x := ancho - (n + 1) * 8
+        k := 0
+        mientras k < n hacer
+            letra_en(x + k * 8, 0, t[k], punto(14), punto(1))
+            k := k + 1
+        fin
+    fin
+
     ; en marcha el hilo (después del planificador); si no se puede, se sigue dibujando al momento
     público función prepara_pantalla()
         si no abierta o con_hilo entonces devolver fin
         dib_hay := falso
         si crea(nat64(dirección(hilo_pantalla)), 0, "pantalla", NORMAL, CUALQUIERA) <> nulo entonces con_hilo := cierto fin
+        al_tic_pantalla := nat64(dirección(tic_pantalla))      ; [0.13.1] el vigilante de la pantalla y el latido
     fin
 
     ; [etapa 11 a] de vuelta de S3: la tarjeta de Bochs (la de QEMU y la

@@ -124,6 +124,7 @@ módulo Redcom64
         t_persiste: nat64                       ; la ventana a 0: cuándo se pregunta
         t_fin: nat64                            ; TIME_WAIT, FIN_WAIT_2...: cuándo se acaba
         t_vivo: nat64                           ; lo último que llegó (para keepalive)
+        t_ack_fuera: nat64                      ; [0.13.1] el último ACK a algo de fuera de la ventana (RFC 5961 §5)
         ; escuchar
         padre: nat64
         cola_n, cola_máx: nat32

@@ -80,7 +80,7 @@ def tar_de(salida, archivos):
 
 def sistema(salida, version, nucleo, sim, carpeta):
     a = [('VERSION', (version + '\n').encode()), ('HISPA64.BIN', open(nucleo, 'rb').read()),
-         ('HISPA64.SIM', open(sim, 'rb').read())]
+         ('HISPA64.SIM', open(sim, 'rb').read().ljust(1052672, b'\0'))]   # ([0.13.0] relleno: como imagen.sh)
     # [etapa 13] de una imagen firmada (imagen.sh con FIRMA=): las firmas del
     # núcleo y de sus nombres, y la lista de los programas para el GRUB firmado
     d = os.path.dirname(os.path.abspath(nucleo))
@@ -89,10 +89,23 @@ def sistema(salida, version, nucleo, sim, carpeta):
                  ('modulos-firmado.cfg.sig', os.path.join(d, 'modulos-firmado.cfg.sig'))):
         if os.path.isfile(r):
             a.append((x, open(r, 'rb').read()))
+    # [0.13.0] sin firmas, los de menos de 1 MB juntos en HISPA64.PAQ (como
+    # imagen.sh: GRUB 2.12 se pisaba el trampolín con muchos módulos pequeños)
+    # (con firmas, o si ya trae su paquete, tal cual)
+    firmado = any(n.endswith('.sig') or n == 'HISPA64.PAQ' for n in os.listdir(carpeta))
+    pequeños = []
     for n in sorted(os.listdir(carpeta)):
         r = os.path.join(carpeta, n)
         if os.path.isfile(r) and n != 'HISPA64.SIM':
-            a.append(('prog/' + n, open(r, 'rb').read()))
+            x = open(r, 'rb').read()
+            if not firmado and not n.endswith('.xz') and len(x) < 1024 * 1024 and len(n.encode()) <= 47:
+                pequeños.append((n, x))
+            else:
+                a.append(('prog/' + n, x))
+    if pequeños:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+        import paquete
+        a.append(('prog/HISPA64.PAQ', paquete.junta(pequeños)))
     tar_de(salida, a)
 
 

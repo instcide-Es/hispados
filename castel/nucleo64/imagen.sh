@@ -58,6 +58,10 @@ python3 -I "$C/ccastel.py" "$AQUI/hispa64.cas" -o "$S/hispa64.asm" -I "$C/nucleo
 nasm -f bin "$S/hispa64m.asm" -o "$S/HISPA64.BIN"
 rm -f "$S/hispa64m.asm"
 python3 -I "$AQUI/simbolos.py" "$S/hispa64.map" "$S/HISPA64.SIM"
+# [0.13.0] HISPA64.SIM, con ceros hasta pasar de 1 MB: suelto (es lo primero
+# que mira el núcleo), y GRUB 2.12 no lo pone debajo de 640 KB, donde va su
+# trampolín (sección 33; el núcleo para en el primer cero)
+[ "$(stat -c %s "$S/HISPA64.SIM")" -lt 1052672 ] && truncate -s 1052672 "$S/HISPA64.SIM"
 # los programas de la unidad en memoria, y sus líneas de module2
 if [ -n "${PROGS_DE:-}" ]; then
   # [etapa 10 h] los programas de esa carpeta, ya hechos (pruebas.sh: la del navegador con ventana)
@@ -170,7 +174,7 @@ else
   }
   {
     cat <<'CFG'
-# Hispa-64 0.13.0 (etapa 13). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa-64 0.13.1 (etapa 13). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set timeout=5
 set default=0
 insmod xzio
@@ -181,7 +185,7 @@ terminal_output console serial
 set gfxpayload=keep
 if cpuid -l; then
 CFG
-    entrada "Hispa-64 0.13.0 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
+    entrada "Hispa-64 0.13.1 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"
@@ -197,6 +201,7 @@ CFG
     entrada "Hispa-64: prueba del ratón, la tableta y el touchpad (10 s diciendo dónde está el puntero)" "prueba=raton"
     entrada "Hispa-64: sin PCID (si la 1 falla al cambiar de programa)" "sinpcid"
     entrada "Hispa-64: con un solo procesador (si se queda al encender los demás)" "sinsmp"
+    entrada "Hispa-64: con el latido (si se queda quieto: los tics de cada procesador, arriba a la derecha; foto)" "latido"
     entrada "Hispa-64: la tarea ociosa con hlt (si da problemas con mwait)" "ocioso=hlt"
     entrada "Hispa-64: prueba de un fallo en otro procesador (se paran todos y uno lo explica)" "prueba=panicoap"
     entrada "Hispa-64: sin el temporizador del APIC (si se queda parado en el tic)" "prueba=sintic"

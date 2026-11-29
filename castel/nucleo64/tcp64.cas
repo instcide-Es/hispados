@@ -53,6 +53,16 @@ módulo Tcp64
     constante ESCALA = 3                        ; [etapa 10] la escala de la ventana que se anuncia (hasta 512 KB)
     público variable tcp_escaladas, tcp_sack, tcp_guardados, tcp_juntados: nat64
     público variable pierde_cada: nat32         ; [etapa 10] «red=pierde»: se tira uno de cada tantos segmentos con datos que llegan (para probar)
+    ; [0.13.1] «red=ambos» (la prueba de Fable): de cada conexión se tira dos
+    ; veces el segundo segmento que llega en orden (el original y su reenvío
+    ; rápido): obliga a un plazo en cada dirección a la vez
+    público variable pierde_ambos: bool
+    variable amb_s: arreglo [16] de nat64
+    variable amb_n: arreglo [16] de nat32
+    variable amb_k: nat32
+    público variable amb_tirados: nat64
+    público variable amb_rto_máx: nat64         ; el plazo más largo que ha vencido (ns)
+    público variable tcp_ack_fuera, tcp_ack_callados, tcp_viejos_confirman: nat64
     variable pierde_cuenta: nat32
 
     público variable tcp_rst_rx, tcp_rst_tx, tcp_retx, tcp_rápidas, tcp_tirados, tcp_abiertas: nat64
@@ -244,8 +254,26 @@ módulo Tcp64
         ip_envía(s.l_ip, s.r_ip, 6, u, lh + n, s.ttl)
     fin
 
+    ; [0.13.1, A] los ACK sin datos, con snd_max (como BSD): con snd_nxt
+    ; rebobinado tras un plazo, la otra punta los veía viejos y los tiraba
     función manda_ack(s: puntero a Sock)
-        manda(s, F_ACK, s.snd_nxt, 0, 0)
+        manda(s, F_ACK, s.snd_max, 0, 0)
+    fin
+
+    ; [0.13.1] el segundo segmento en orden de esta conexión (la del irs), cuántas veces
+    función ambos_de(irs: nat32): nat32
+        variable i, r: nat32
+        i := 0
+        mientras i < amb_k y amb_s[i] <> nat64(irs) hacer i := i + 1 fin
+        si i >= 16 entonces devolver 99 fin
+        si i = amb_k entonces
+            amb_s[i] := nat64(irs)
+            amb_n[i] := 0
+            amb_k := amb_k + 1
+        fin
+        r := amb_n[i]
+        amb_n[i] := r + 1
+        devolver r
     fin
 
     ; RST a lo que ha llegado sin conexión (de/a: las IP; d: el segmento)
@@ -281,7 +309,7 @@ módulo Tcp64
     fin
 
     función manda_rst_de(s: puntero a Sock)
-        manda(s, F_RST ob F_ACK, s.snd_nxt, 0, 0)
+        manda(s, F_RST ob F_ACK, s.snd_max, 0, 0)             ; ([0.13.1] snd_max: ver manda_ack)
         tcp_rst_tx := tcp_rst_tx + 1
     fin
 
@@ -515,7 +543,9 @@ módulo Tcp64
             n := mín(mín(libre, ventana_), carga_máx(s))
             ; (sin Nagle con poco: lo pequeño sale ya; con TCP_NODELAY, igual)
             manda(s, F_ACK ob F_PSH, s.snd_nxt, vuelo, nat32(n))
-            si s.snd_nxt = s.rtt_seq o s.rtt_t = 0 entonces
+            ; ([0.13.1, B] un segmento cada vez: antes la medida volvía a empezar
+            ; en cada uno de la ráfaga y solo se medía al pararse el envío)
+            si s.rtt_t = 0 entonces
                 s.rtt_seq := s.snd_nxt + nat32(n)
                 s.rtt_t := ahora_ns()
             fin
@@ -737,6 +767,8 @@ módulo Tcp64
                 s.rto := s.srtt + 4 * s.rttvar
                 si s.rto < RTO_MÍN entonces s.rto := RTO_MÍN fin
                 si s.rto > RTO_MÁX entonces s.rto := RTO_MÁX fin
+            sino
+                s.rto := RTO_INI                ; ([0.13.1, B] sin medida: lo de siempre, sin lo doblado)
             fin
             si antes(s.retx_alto, s.snd_una) entonces s.retx_alto := s.snd_una fin
             sb_poda(s)
@@ -911,6 +943,12 @@ módulo Tcp64
             pierde_cuenta := pierde_cuenta + 1
             si pierde_cuenta mod pierde_cada = 0 entonces devolver fin
         fin
+        si pierde_ambos y lon > 0 y s.estado = T_ESTABLECIDO y seq = s.rcv_nxt y s.rcv_nxt - s.irs >= 1001 y s.rcv_nxt - s.irs < 3001 entonces
+            si ambos_de(s.irs) < 2 entonces
+                amb_tirados := amb_tirados + 1
+                devolver
+            fin
+        fin
         ; ---- uno que escucha ----
         si s.estado = T_ESCUCHA entonces
             si f yb F_RST <> 0 entonces devolver fin
@@ -972,8 +1010,32 @@ módulo Tcp64
         fin
         si antes(s.rcv_nxt + ventana(s) + 1, seq) entonces dentro := 0 fin
         si dentro = 0 y f yb F_RST = 0 entonces
-            ; (repetido o fuera: se contesta con lo que se espera)
-            si s.estado <> T_SYN_RECIBIDO entonces manda_ack(s) fin
+            ; [0.13.1, A] lo viejo (no lo de más allá de la ventana) con ACK y
+            ; sin SYN: lo que confirma de la otra dirección vale igual (antes se
+            ; tiraba, y con las dos puntas rebobinadas ninguna avanzaba). Como
+            ; con datos: no cuenta como ACK repetido; la ventana, solo si es
+            ; más nuevo (confirma lo mira)
+            si f yb F_SYN = 0 y f yb F_ACK <> 0 y s.estado <> T_SYN_RECIBIDO y no antes(s.rcv_nxt + ventana(s) + 1, seq) entonces
+                si antes(s.snd_una, ack) y antes_o_igual(ack, s.snd_max) entonces tcp_viejos_confirman := tcp_viejos_confirman + 1 fin
+                confirma(s, ack, wnd, seq, cierto, falso)
+                ; (y si confirma nuestro FIN, lo de después: FIN_WAIT_2,
+                ; TIME_WAIT o acabar; antes se quedaba en FIN_WAIT_1)
+                si fin_confirmado(s) entonces devolver fin
+            fin
+            ; (repetido o fuera: se contesta con lo que se espera; [0.13.1, RFC
+            ; 5961 §5] como mucho uno cada 500 ms por conexión, salvo la
+            ; pregunta de la ventana a cero, justo en rcv_nxt: así no hay ida y
+            ; vuelta de ACK sin fin)
+            si s.estado <> T_SYN_RECIBIDO entonces
+                si seq = s.rcv_nxt o s.t_ack_fuera = 0 o ahora_ns() - s.t_ack_fuera >= 500000000 entonces
+                    s.t_ack_fuera := ahora_ns()
+                    tcp_ack_fuera := tcp_ack_fuera + 1
+                    manda_ack(s)
+                sino
+                    tcp_ack_callados := tcp_ack_callados + 1
+                fin
+            fin
+            sale_lo_que_haya(s)
             devolver
         fin
         si f yb F_RST <> 0 entonces
@@ -1013,6 +1075,8 @@ módulo Tcp64
                 s.snd_wnd := wnd
                 s.snd_wl1 := seq
                 s.snd_wl2 := ack
+                ; ([0.13.1, B] la RTT, también en el que acepta: del SYN+ACK a su ACK)
+                si s.retx_n = 0 y s.t_retx <> 0 entonces mide(s, ahora_ns() - (s.t_retx - s.rto)) fin
                 s.t_retx := 0
                 s.retx_n := 0
                 s.estado := T_ESTABLECIDO
@@ -1024,20 +1088,7 @@ módulo Tcp64
             fin
         fin
         confirma(s, ack, wnd, seq, lon > 0, lee_sack(s, d, lh))
-        ; lo nuestro, confirmado: ¿se acaba algo?
-        si s.marcas yb M_FIN_ENVIADO <> 0 y s.snd_una = s.snd_max entonces
-            si s.estado = T_FIN_ESPERA1 entonces
-                s.estado := T_FIN_ESPERA2
-                si s.marcas yb M_HUÉRFANO <> 0 entonces s.t_fin := ahora_ns() + FIN2_NS fin
-            sino si s.estado = T_CERRANDO entonces
-                s.estado := T_ESPERA_TIEMPO
-                s.t_fin := ahora_ns() + TIME_WAIT_NS
-            sino si s.estado = T_ÚLTIMO_ACK entonces
-                acaba(s, 0)
-                suelta_si(s)
-                devolver
-            fin
-        fin
+        si fin_confirmado(s) entonces devolver fin
         ; ---- los datos ----
         fin_aquí := falso
         si lon > 0 o f yb F_FIN <> 0 entonces
@@ -1107,6 +1158,25 @@ módulo Tcp64
         sale_lo_que_haya(s)
     fin
 
+    ; lo nuestro, confirmado: ¿se acaba algo? (cierto: la conexión se ha
+    ; acabado y no hay que mirar nada más del segmento)
+    función fin_confirmado(s: puntero a Sock): bool
+        si s.marcas yb M_FIN_ENVIADO <> 0 y s.snd_una = s.snd_max entonces
+            si s.estado = T_FIN_ESPERA1 entonces
+                s.estado := T_FIN_ESPERA2
+                si s.marcas yb M_HUÉRFANO <> 0 entonces s.t_fin := ahora_ns() + FIN2_NS fin
+            sino si s.estado = T_CERRANDO entonces
+                s.estado := T_ESPERA_TIEMPO
+                s.t_fin := ahora_ns() + TIME_WAIT_NS
+            sino si s.estado = T_ÚLTIMO_ACK entonces
+                acaba(s, 0)
+                suelta_si(s)
+                devolver cierto
+            fin
+        fin
+        devolver falso
+    fin
+
     ; ICMP «inalcanzable» de una conexión que se está abriendo
     función tcp_inalcanzable(ip: nat64, l_p: nat64, r_p: nat64)
         variable i: nat32
@@ -1142,6 +1212,7 @@ módulo Tcp64
             fin
             tcp_retx := tcp_retx + 1
             s.retx_total := s.retx_total + 1
+            si s.rto > amb_rto_máx entonces amb_rto_máx := s.rto fin
             s.rto := s.rto * 2
             si s.rto > RTO_MÁX entonces s.rto := RTO_MÁX fin
             s.t_retx := ahora + s.rto

@@ -94,6 +94,9 @@ módulo PrRed64
     ; [etapa 11] la congestión y los SACK de la otra punta
     función escribe_tcp11()
         escribir("  TCP [etapa 11]: ", tcp_rápidas, " recuperaciones rápidas (NewReno), ", tcp_recup_hechas, " acabadas; ", tcp_sack_rx, " ACK con SACK leídos, ", tcp_huecos, " huecos repetidos por ellos; la ventana de congestión, hasta ", tcp_cwnd_máx div 1024, " KB\n")
+        escribir("  TCP [0.13.1]: ", tcp_viejos_confirman, " segmentos viejos que confirman algo; ", tcp_ack_fuera, " ACK a lo de fuera de la ventana, ", tcp_ack_callados, " callados (RFC 5961); el plazo más largo, ", amb_rto_máx div 1000000, " ms")
+        si pierde_ambos entonces escribir("; red=ambos: ", amb_tirados, " tirados") fin
+        escribir("\n")
     fin
 
     público función pruebas_red()

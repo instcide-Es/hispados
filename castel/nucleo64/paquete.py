@@ -62,29 +62,36 @@ def main():
         nombres.append(n)
     if not nombres:
         return 0
-    cab = 16 + 64 * len(nombres)
-    pos = (cab + PAG - 1) // PAG * PAG
-    entradas = []
-    datos = []
+    lista = []
     for n in nombres:
         with open(os.path.join(d, n), 'rb') as f:
-            x = f.read()
-        entradas.append(n.encode('utf-8').ljust(48, b'\0') + struct.pack('<QQ', pos, len(x)))
-        datos.append((pos, x))
-        pos = (pos + len(x) + PAG - 1) // PAG * PAG
-    total = max(pos, MIN)
-    buf = bytearray(total)
-    buf[0:16] = b'H64PAQ1\n' + struct.pack('<II', len(nombres), 0)
-    for i, e in enumerate(entradas):
-        buf[16 + 64 * i:16 + 64 * (i + 1)] = e
-    for p, x in datos:
-        buf[p:p + len(x)] = x
+            lista.append((n, f.read()))
+    buf = junta(lista)
     with open(salida, 'wb') as f:
         f.write(buf)
     for n in nombres:
         os.remove(os.path.join(d, n))
-    print(f'paquete.py: {len(nombres)} programas en HISPA64.PAQ ({total // 1024} KB)')
+    print(f'paquete.py: {len(nombres)} programas en HISPA64.PAQ ({len(buf) // 1024} KB)')
     return 0
+
+
+def junta(lista):
+    """[(nombre, octetos)] -> el paquete (también lo usa catalogo64.py sistema)"""
+    cab = 16 + 64 * len(lista)
+    pos = (cab + PAG - 1) // PAG * PAG
+    entradas = []
+    datos = []
+    for n, x in lista:
+        entradas.append(n.encode('utf-8').ljust(48, b'\0') + struct.pack('<QQ', pos, len(x)))
+        datos.append((pos, x))
+        pos = (pos + len(x) + PAG - 1) // PAG * PAG
+    buf = bytearray(max(pos, MIN))
+    buf[0:16] = b'H64PAQ1\n' + struct.pack('<II', len(lista), 0)
+    for i, e in enumerate(entradas):
+        buf[16 + 64 * i:16 + 64 * (i + 1)] = e
+    for p, x in datos:
+        buf[p:p + len(x)] = x
+    return bytes(buf)
 
 
 if __name__ == '__main__':

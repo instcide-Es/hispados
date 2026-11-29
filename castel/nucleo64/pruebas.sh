@@ -355,7 +355,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.0 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.1 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -396,7 +396,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.0 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.1 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -466,7 +466,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.13.0 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.13.1 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -1213,7 +1213,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.0, etapa 13 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.1, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1277,7 +1277,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.13.0 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.13.1 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -1798,6 +1798,24 @@ if [ $c = 85 ] && grep -q "^MRED: todo bien (126 pruebas)$" <<< "$v" && grep -q 
    && grep -q "^  256 KB en las dos direcciones a la vez (dos hilos y poll): " <<< "$v" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v"; then
   ok "etapa 10, TCP de Hispa-64 a Hispa-64 (MRED por 127.0.0.1, tirando uno de cada 23): $(grep -o '[0-9]* conexiones con escala de ventana, .* ACK con SACK' <<< "$v" | head -1); [etapa 11] la congestión y los SACK al mandar: $(grep '^  TCP \[etapa 11\]:' <<< "$v" | head -1 | cut -d: -f2- | sed 's/^ //'); $(grep -o '256 KB en las dos direcciones a la vez (dos hilos y poll): [0-9,]* ms' <<< "$v"); MRED, todo bien"
 else ko "etapa 10, TCP con pérdidas por 127.0.0.1 no sale (código $c): $(grep -E '^MRED|^  TCP \[|MAL|parado' <<< "$v" | head -5 | paste -sd '|')"; fi
+# [0.13.1] el parón de TCP (el informe de Fable, 1): con «red=ambos» se tira
+# dos veces el segundo segmento de cada conexión (el original y su reenvío),
+# y así vence un plazo en las dos direcciones a la vez. Antes, la que acepta
+# no medía la RTT (1 s, y doblado) y lo viejo no confirmaba nada (con las dos
+# rebobinadas, un ir y venir de ACK hasta ETIMEDOUT); ahora, los 256 KB en
+# menos de 1 s y ningún plazo de más de 400 ms
+KV10=""; [ -w /dev/kvm ] && KV10="-enable-kvm -cpu host"
+# shellcheck disable=SC2086
+mb1 "apagar red=ambos" "$T/e10a.txt" 512 -machine q35 -smp 2 $KV10; c=$?
+v=$(serie "$T/e10a.txt")
+ms10=$(grep -o '^  256 KB en las dos direcciones a la vez (dos hilos y poll): [0-9]*' <<< "$v" | grep -o '[0-9]*$')
+rto10=$(grep -o 'el plazo más largo, [0-9]* ms' <<< "$v" | grep -o '[0-9]* ms' | grep -o '[0-9]*')
+tir10=$(grep -o 'red=ambos: [0-9]* tirados$' <<< "$v" | grep -o '[0-9]*')
+# (4 de MRED, y más de las conexiones de MRED6 y los demás: de cada una, los dos del segundo segmento)
+if [ $c = 85 ] && grep -q "^MRED: todo bien (126 pruebas)$" <<< "$v" && [ "${tir10:-0}" -ge 4 ] \
+   && [ -n "$ms10" ] && [ "$ms10" -lt 1000 ] && [ -n "$rto10" ] && [ "$rto10" -le 400 ] && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v"; then
+  ok "[0.13.1] TCP con un plazo en las dos direcciones a la vez (red=ambos: $tir10 segmentos tirados): los 256 KB en $ms10 ms, el plazo más largo de $rto10 ms; $(grep -o '[0-9]* segmentos viejos que confirman algo; [0-9]* ACK a lo de fuera de la ventana, [0-9]* callados' <<< "$v")"
+else ko "[0.13.1] TCP con red=ambos no sale (código $c, ${ms10:-?} ms, plazo ${rto10:-?} ms): $(grep -E '^MRED|^  TCP \[0|MAL|parado' <<< "$v" | head -5 | paste -sd '|')"; fi
 
 # [etapa 10] la red por USB enchufada en marcha (device_add, por el monitor de
 # QEMU): el vigía USB la enumera, la red la toma y DHCP le da la IP; al
@@ -2551,7 +2569,8 @@ if [ $c = 85 ] && hay "$E12/i1.txt" "^INSTALAR: sin confirmar («borrar»): nada
    && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*$" \
    && [ "$n12" = "1:EF02:BIOS 2:EF00:EFI 3:0700:HISPA64 4:0700:CASA" ] && fsck12 "$D12" 2 && fsck12 "$D12" 3 && fsck12 "$D12" 4 \
    && mtype -i "$E12/s3.part" ::boot/A/HISPA64.BIN > "$E12/n.bin" && cmp -s "$E12/n.bin" "$T/HISPA64.BIN" && mtype -i "$E12/s3.part" ::boot/grubenv | grep -q '^actual=A$' \
-   && [ "$(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l)" = "$(ls "$P12" | grep -vc '^HISPA64.SIM$')" ] \
+   && [ "$(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l)" = "$(cd "$P12" && stat -c '%s %n' * | awk '$2 != "HISPA64.SIM" { if ($1 >= 1048576 || length($2) > 47) g++; else p = 1 } END { print g + p }')" ] \
+   && mdir -b -i "$E12/s3.part" ::boot/A/prog/HISPA64.PAQ > /dev/null 2>&1 \
    && mtype -i "$E12/e2.part" ::EFI/BOOT/BOOTX64.EFI | cmp -s - <(tar xOf "$P12/HISPA64.INS" GRUBX64.EFI) && mtype -i "$E12/e2.part" ::EFI/HISPA64/grub.cfg | grep -q '^search --no-floppy --fs-uuid --set=root ' \
    && python3 -I "$HC" --mira "$E12/c4.part" | grep -q ', cerrada bien, montada 0 veces' && [ "$(mtype -i "$E12/c4.part" ::.config/usuario.txt)" = "nombre=Ana" ]; then
   ok "[etapa 12] INSTALAR en el intérprete, con las teclas, en un NVMe vacío de 4 GB: con «borrar» (mal escrito) no se toca nada; con «BORRAR», GPT ($n12), los tres FAT32 sin quejas de fsck.fat, el núcleo y $(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l) programas en /boot/A, el grubenv (actual=A), GRUB en \\EFI\\HISPA64 y \\EFI\\BOOT, la casa con su marca y «nombre=Ana»"
@@ -2681,7 +2700,7 @@ else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c
 # 5. ACTUALIZAR, en el NVMe instalado (1): el catálogo firmado, la descarga que sigue, la copia B, un paquete
 SV12=$E12/srv; mkdir -p "$SV12" "$E12/srvmal" "$E12/srvviejo" "$E12/srv2" "$E12/srv3"
 CT12="python3 -I $IN/catalogo64.py"
-$CT12 sistema "$SV12/SISTEMA-0.13.1.H64" 0.13.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$SV12/SISTEMA-0.99.1.H64" 0.99.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
 cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
 $CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
 cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
@@ -2693,18 +2712,18 @@ srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
   until grep -q '^listo' "$d.txt" 2> /dev/null || [ $k -gt 50 ]; do sleep 0.2; k=$((k + 1)); done
   eval "$v=$(grep -o '^listo [0-9]*' "$d.txt" | grep -o '[0-9]*$')"
 }
-TAM12=$(stat -c %s "$SV12/SISTEMA-0.13.1.H64")
-srv12 PS12 "$SV12" --corta SISTEMA-0.13.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
+TAM12=$(stat -c %s "$SV12/SISTEMA-0.99.1.H64")
+srv12 PS12 "$SV12" --corta SISTEMA-0.99.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
 U12="ACTUALIZAR --si --desde http://10.0.2.2"
 # shellcheck disable=SC2086
 arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): " \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.13.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
-   && grep -q "^GET /SISTEMA-0.13.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.13.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.13.1.H64" | cut -c1-64) (la del catálogo)$" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
+   && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.0; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.1; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
@@ -2712,12 +2731,12 @@ else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.
 arr12 "$E12/u2.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" "$U12:$PV12/64/{intro}{indicador}ACTUALIZAR estado{intro}{indicador}HOLAPAQ paquete{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $c = 0 ] && hay "$E12/u2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B, a prueba " && hay "$E12/u2.txt" " ranura=B probando " \
    && hay "$E12/u2.txt" "Sistema: la copia B lleva 15 s en marcha: se queda como la de cada día (el grubenv: actual=B)$" \
-   && hay "$E12/u2.txt" "^ACTUALIZAR: MAL: la serie del catálogo baja (50 < 100)$" && hay "$E12/u2.txt" "^ACTUALIZAR: estado: copia B, versión 0.13.1; grubenv actual=B nueva= probar=$" \
+   && hay "$E12/u2.txt" "^ACTUALIZAR: MAL: la serie del catálogo baja (50 < 100)$" && hay "$E12/u2.txt" "^ACTUALIZAR: estado: copia B, versión 0.99.1; grubenv actual=B nueva= probar=$" \
    && hay "$E12/u2.txt" "^  argc = 2: HOLAPAQ paquete$"; then
-  ok "[etapa 12] al reiniciar, GRUB prueba la copia B (0.13.1, «probando»); a los 15 s en marcha, el núcleo la deja como la de cada día (actual=B); el programa del paquete, en la unidad (HOLAPAQ, arrancado); un catálogo de una serie más vieja (50 < 100), rechazado"
+  ok "[etapa 12] al reiniciar, GRUB prueba la copia B (0.99.1, «probando»); a los 15 s en marcha, el núcleo la deja como la de cada día (actual=B); el programa del paquete, en la unidad (HOLAPAQ, arrancado); un catálogo de una serie más vieja (50 < 100), rechazado"
 else ko "[etapa 12] la copia nueva no arranca como debe (código $c): $(s12 "$E12/u2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|estado)|Línea de órdenes|parado' | head -6 | paste -sd '|')"; fi
 # 6. un corte de luz a mitad de escribir la otra copia (QEMU matado): al arrancar, /sistema comprobado y la de antes; otra vez, bien
-$CT12 sistema "$E12/srv2/SISTEMA-0.13.2.H64" 0.13.2 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$E12/srv2/SISTEMA-0.99.2.H64" 0.99.2 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
 $CT12 catalogo "$E12/srv2" --serie 102 > /dev/null && $CT12 firma "$E12/srv2" "$E12/prueba.key"; srv12 P212 "$E12/srv2"
 rm -f "$E12/c1.txt" "$E12/monc.sock"
 # shellcheck disable=SC2086
@@ -2732,7 +2751,7 @@ cortado12=0; hay "$E12/c1.txt" "^ACTUALIZAR: se escribe la copia A " && ! hay "$
 # shellcheck disable=SC2086
 arr12 "$E12/c2.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P212/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $cortado12 = 1 ] && [ $c = 0 ] && hay "$E12/c2.txt" "^Sistema: la última actualización se cortó a medias: se comprueba /sistema$" && hay "$E12/c2.txt" "^Sistema: comprobado: " \
-   && hay "$E12/c2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B$" && hay "$E12/c2.txt" "^ACTUALIZAR: SISTEMA-0.13.2.H64 ya está bajado" \
+   && hay "$E12/c2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B$" && hay "$E12/c2.txt" "^ACTUALIZAR: SISTEMA-0.99.2.H64 ya está bajado" \
    && hay "$E12/c2.txt" "^ACTUALIZAR: la copia A, escrita y comprobada: " && fsck12 "$D12" 3; then
   ok "[etapa 12] un corte de luz a mitad de escribir la copia A (QEMU matado con kill -9 después de «se escribe la copia A»): al arrancar, «$(s12 "$E12/c2.txt" | grep '^Sistema: comprobado: ' | cut -c10- | cut -c1-90)», en marcha la B (la de antes); ACTUALIZAR otra vez: lo bajado, ya estaba (su SHA-256); la A, escrita y comprobada; fsck.fat, bien"
 else ko "[etapa 12] el corte a mitad de actualizar no sale como debe (cortado $cortado12, código $c): $(s12 "$E12/c1.txt" | grep -E '^ACTUALIZAR: (se escribe|la copia)' | paste -sd '|') || $(s12 "$E12/c2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|SISTEMA|la copia)|parado' | head -6 | paste -sd '|')"; fi
@@ -2761,7 +2780,7 @@ idt_nula: dw 0
 fin_carga:
 ASM
 nasm -f bin "$E12/roto.asm" -o "$E12/ROTO.BIN"
-$CT12 sistema "$E12/srv3/SISTEMA-0.13.3.H64" 0.13.3 "$E12/ROTO.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$E12/srv3/SISTEMA-0.99.3.H64" 0.99.3 "$E12/ROTO.BIN" "$T/HISPA64.SIM" "$P12"
 $CT12 catalogo "$E12/srv3" --serie 103 > /dev/null && $CT12 firma "$E12/srv3" "$E12/prueba.key"; srv12 P312 "$E12/srv3"
 # shellcheck disable=SC2086
 arr12 "$E12/r1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P312/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c1=$?
@@ -2771,8 +2790,8 @@ NOREB12=1 arr12 "$E12/r2.txt" "$NV12" "$E12/vars1.fd" "^/> " 'ACTUALIZAR estado{
 if [ $c0 = 0 ] && [ $c1 = 0 ] && [ $c2 = 0 ] && hay "$E12/c3.txt" "Sistema: la copia A lleva 15 s en marcha: se queda como la de cada día" \
    && hay "$E12/r1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" && hay "$E12/r2.txt" "ranura=A vuelta=B" \
    && hay "$E12/r2.txt" "^Sistema: la copia B (la actualización) no llegó a arrancar bien: GRUB ha vuelto a la A$" \
-   && hay "$E12/r2.txt" "^ACTUALIZAR: la copia B no arrancó (vuelta=B en el grubenv): se sigue con la A$" && hay "$E12/r2.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.2; grubenv actual=A nueva= probar=$"; then
-  ok "[etapa 12] la 0.13.2 (la A, después del corte) arranca y queda; la 0.13.3 con un núcleo que no arranca (un triple fallo): GRUB la prueba una vez, el equipo se reinicia y GRUB vuelve solo a la A (0.13.2): «$(s12 "$E12/r2.txt" | grep '^Sistema: la copia B (la act' | cut -c10-)»; ACTUALIZAR lo dice"
+   && hay "$E12/r2.txt" "^ACTUALIZAR: la copia B no arrancó (vuelta=B en el grubenv): se sigue con la A$" && hay "$E12/r2.txt" "^ACTUALIZAR: estado: copia A, versión 0.99.2; grubenv actual=A nueva= probar=$"; then
+  ok "[etapa 12] la 0.99.2 (la A, después del corte) arranca y queda; la 0.99.3 con un núcleo que no arranca (un triple fallo): GRUB la prueba una vez, el equipo se reinicia y GRUB vuelve solo a la A (0.99.2): «$(s12 "$E12/r2.txt" | grep '^Sistema: la copia B (la act' | cut -c10-)»; ACTUALIZAR lo dice"
 else ko "[etapa 12] el núcleo nuevo que no arranca no vuelve solo a la de antes (códigos $c0 $c1 $c2): $(s12 "$E12/c3.txt" | grep -E '^Sistema' | head -2 | paste -sd '|') || $(s12 "$E12/r2.txt" | grep -E '^Sistema|^ACTUALIZAR: (la copia|estado)|Línea de órdenes|error' | head -5 | paste -sd '|')"; fi
 for p in $PIDS12; do kill "$p" 2> /dev/null; done
 # 8. la casa crece: la imagen copiada en una memoria USB de 2 GB (la partición y el FAT32, hasta el final)
@@ -2976,8 +2995,11 @@ teclas13 'contraseña@€\x{intro}'
 paso13 "^wifi: Se pide conectar con «HispaPrueba» (con una contraseña de 17 octetos" 20
 paso13 "^REDWIFI: el servicio dice: No se conecta a «HispaPrueba»: la contraseña no es la de esta red.$" 60
 teclas13 'clave de prueba{intro}'
-paso13 "^REDWIFI: conectado a «HispaPrueba»$" 60
-paso13 "^Red: wlan0: IP 192.168.77.10/24" 30
+# ([0.13.1] por el puerto serie, la línea de REDWIFI y la del núcleo pueden
+# salir mezcladas letra a letra, como en una de las baterías: lo de REDWIFI,
+# entero o el servicio que lo dice; la IP, entera o el final de la línea)
+paso13 "^REDWIFI: conectado a «HispaPrueba»$\|^wifi: Conectado a «HispaPrueba» (canal" 60
+paso13 "^Red: wlan0: IP 192.168.77.10/24\|DHCP de 192.168.77.1, 3600 s); puerta 192.168.77.1" 30
 paso13 "^VENTANAS: la barra: el Wi-Fi, con enlace, 3 rayas" 20
 sleep 2; python3 -I "$AQUI/pantallazo.py" foto "$M13" "$E13/redwifi.ppm" > /dev/null 2>&1 && python3 -I "$AQUI/pantallazo.py" mira "$E13/redwifi.ppm" "$T/redwifi.png" > /dev/null 2>&1
 teclas13 '{esc}'; paso13 "^REDWIFI: fuera$" 20
@@ -3193,10 +3215,13 @@ P13D=${P12:-$T/prog}
 PROGS_DE=$P13D "$AQUI/imagen.sh" "$E13/u" prueba "escritorio sinpruebas sinred casa=nvme0p1" > "$E13/img.txt" 2>&1 || ko "[etapa 13] imagen.sh no hace la imagen: $(tail -2 "$E13/img.txt" | paste -sd ' ')"
 cp $OVMF_V "$E13/vars.fd"
 S=$E13/d1.txt; QM13=$E13/qmp.sock; rm -f "$S" "$E13/mon.sock" "$QM13" "$E13"/d-*.ppm
+# ([0.13.0, U2] y un NVMe vacío de 4 GB, para llegar a la confirmación de INSTALAR)
+rm -f "$E13/vacio.img"; truncate -s 4G "$E13/vacio.img"
 # shellcheck disable=SC2086
 qemu-system-x86_64 $KV13 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E13/vars.fd" \
   -drive file="$E13/u/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
   -drive file="$D13",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa13 \
+  -drive file="$E13/vacio.img",if=none,id=n1,format=raw -device nvme,drive=n1,serial=vacio13 \
   -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S" \
   -monitor unix:"$E13/mon.sock",server,nowait -qmp unix:"$QM13",server,nowait $DBG -no-reboot -nic none > /dev/null 2>&1 &
 Q13=$!
@@ -3209,13 +3234,10 @@ def manda(ev):
     f.write(json.dumps({"execute": "input-send-event", "arguments": {"events": ev}}) + '\n'); f.flush(); f.readline()
 manda([{"type": "abs", "data": {"axis": "x", "value": (int(sys.argv[2]) * 32767 + 1278) // 1279}},
        {"type": "abs", "data": {"axis": "y", "value": (int(sys.argv[3]) * 32767 + 798) // 799}}])
-# ([0.13.0, U2] y un NVMe vacío de 4 GB, para llegar a la confirmación de INSTALAR)
-rm -f "$E13/vacio.img"; truncate -s 4G "$E13/vacio.img"
 if len(sys.argv) > 4:
     time.sleep(0.15)
     for d in (True, False):
         manda([{"type": "btn", "data": {"button": "left", "down": d}}]); time.sleep(0.15)
-  -drive file="$E13/vacio.img",if=none,id=n1,format=raw -device nvme,drive=n1,serial=vacio13 \
 PY
   sleep 0.4
 }

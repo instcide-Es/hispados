@@ -51,6 +51,12 @@ módulo Nombre64
         cuántos := 0
         p := ini
         mientras p < fin_ hacer
+            ; ([0.13.0] los ceros del final: HISPA64.SIM va relleno hasta
+            ; pasar de 1 MB, para que GRUB no lo ponga debajo de 640 KB)
+            si car(p) = 0 y p > ini entonces
+                fin_ := p
+                romper
+            fin
             si dir_de(p) = 0 entonces
                 ini := 0
                 fin_ := 0

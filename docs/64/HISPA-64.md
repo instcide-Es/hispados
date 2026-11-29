@@ -270,7 +270,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
-| 13 | (opcional) Cargador UEFI propio, Secure Boot; UEFI de 32 bits | 3–4 sem. | — |
+| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
@@ -6640,11 +6640,21 @@ principio de una página (la unidad hace mmap sin copiar). El núcleo
 (`añade_paquete`) los pone en la unidad en memoria uno a uno, con su
 nombre: para lo de después todo es como antes. Por la BIOS, igual. Con
 `PAQUETE=0`, sueltos. HISPA64.SIM (77 KB) sigue suelto (es lo primero que
-mira el núcleo). En el CD de la batería: el trampolín, otra vez en su
+mira el núcleo), pero **relleno con ceros hasta pasar de 1 MB** (`imagen.sh`
+y `catalogo64.py sistema`; el núcleo, `Nombre64.pon`, para en el primer
+cero): en la batería salió otra vez «#UD» en 0x1014 con lo instalado, con
+el paquete ya puesto y HISPA64.SIM solo en 0x1000; GRUB puso el trampolín
+encima de él aun habiendo sitio de sobra. Con todo de más de 1 MB, abajo no
+queda ningún módulo. En el CD de la batería: el trampolín, otra vez en su
 sitio, y el CD por UEFI arranca y acaba («todo en orden», el código 85).
-INSTALAR y ACTUALIZAR siguen copiando los programas uno a uno (lo
-instalado los carga sueltos: el fallo podría volver ahí con muchos
-programas pequeños; lo siguiente es que INSTALAR también los junte).
+Y lo instalado igual: en la batería salió el mismo «#UD» en 0x1014 en el
+disco instalado (la copia A que escribe ACTUALIZAR, con los programas
+sueltos). INSTALAR (sin firmas) junta los pequeños en
+`/boot/A/prog/HISPA64.PAQ` (en C, la misma forma) y `catalogo64.py sistema`
+(lo que baja ACTUALIZAR) también (`paquete.junta`). Con firmas (Secure
+Boot), sueltos todavía: cada uno lleva su .sig de FIRMAS.TAR, y FIRMAS.TAR
+va dentro del paquete de la imagen; juntarlos ahí pide firmar el paquete
+de lo instalado (lo siguiente).
 
 **SB-2: la lista de la unidad, dentro del núcleo firmado**. Con `FIRMA=`,
 `imagen.sh` (`lista.py`) escribe en HISPA64.BIN, antes de hacer
@@ -6688,3 +6698,131 @@ cuentas (o en el intérprete), como antes. La prueba: el escritorio con
 cuentas, con un NVMe vacío de 4 GB: «Instalar…», el disco, «Usar el disco
 entero», BORRAR, la pantalla de VENTANAS, Esc: el disco, sin tocar.
 
+## 34. Hispa-64 0.13.1 (29/11/2026): el parón de TCP por 127.0.0.1 y el vigilante de la pantalla
+
+(Del informe de Fable sobre los dos fallos que no salían en QEMU: el parón de
+TCP con pérdidas, «más de 2 s» y alguna vez 102 s en MRED6, y el cuelgue de la
+0.11.3 en VirtualBox con 4 procesadores.)
+
+### El parón de TCP: dos defectos que van juntos (`tcp64.cas`)
+
+- **A**: al vencer un plazo, `snd_nxt` se rebobina a `snd_una`, y los ACK sin
+  datos salían con esa secuencia; la otra punta, que ya había juntado lo
+  desordenado, los veía viejos, los tiraba (`dentro = 0`) **sin mirar lo que
+  confirmaban**, y contestaba con otro ACK. Con las dos rebobinadas a la
+  vez, un ir y venir de ACK sin fin (unos 500.000 por segundo) hasta
+  ETIMEDOUT: 0,2 + 0,4 + ... + 51,2 = 102,2 s.
+- **B**: el que acepta no medía la RTT (solo el que conecta, con el SYN) y la
+  medida volvía a empezar en cada segmento de una ráfaga (solo se medía al
+  pararse el envío): el plazo se quedaba en 1 s, y lo doblado solo se
+  quitaba con una medida (`srtt <> 0`): 1 s, 2 s, 4 s.
+
+Arreglar solo B provoca el interbloqueo de A (con los dos plazos en 200 ms,
+vencen en la misma vuelta). Los seis puntos, todos:
+
+1. los ACK sin datos (`manda_ack`) y el RST de una conexión, con `snd_max`
+   (como BSD);
+2. lo viejo (no lo de más allá de la ventana) con ACK y sin SYN **pasa por
+   `confirma`** (como si trajera datos: no cuenta como ACK repetido; la
+   ventana, solo si es más nuevo), **y por lo de después** (`fin_confirmado`:
+   si confirma nuestro FIN, FIN_WAIT_2, TIME_WAIT o acabar). Sin eso, en la
+   primera batería, un FIN repetido del otro que confirmaba el nuestro dejaba
+   la conexión en FIN_WAIT_1 para siempre, sin nada por reenviar: «quedan
+   sockets» en la prueba de curl (lo vio Fable: «una marca "solo el ACK" que
+   siga el camino normal... para no perder lo de `M_FIN_ENVIADO`»);
+3. **los ACK a lo inaceptable, como mucho uno cada 500 ms por conexión**
+   (RFC 5961 §5; `t_ack_fuera` en el Sock), salvo la pregunta de la ventana
+   a cero (justo en `rcv_nxt`); escrito aquí (no estaba en la copia de
+   Fable);
+4. la RTT, un segmento cada vez (empieza solo si no hay una medida en
+   marcha);
+5. la RTT también en el que acepta (del SYN+ACK a su ACK, si no se ha
+   repetido);
+6. lo doblado se quita al confirmar algo nuevo aunque no haya medida
+   (`RTO_INI`).
+
+`red=ambos` (el gancho de Fable, en la línea del núcleo): de cada conexión
+se tira dos veces el segundo segmento que llega en orden (el original y su
+reenvío rápido), y así vence un plazo en las dos direcciones a la vez. La
+línea nueva de las cuentas: «TCP [0.13.1]: N segmentos viejos que confirman
+algo; N ACK a lo de fuera de la ventana, N callados (RFC 5961); el plazo más
+largo, N ms; red=ambos: N tirados».
+
+Medido (KVM, q35, 2 procesadores, solo MHOLA y MRED; los 256 KB en las dos
+direcciones a la vez): con `red=ambos`, **278, 271, 312 y 266 ms**, el plazo
+más largo 200 ms y 4 tirados en las cuatro (Fable, con el núcleo de antes:
+1122, 1282, 1140 y 1081 ms y plazos de 1 s; y con solo B, un interbloqueo).
+Con `red=pierde` y MRED6: MRED en 690, 372, 366 y 390 ms; **MRED6 en 195,
+186, 184 y 390 ms** (eran a veces más de 2 s, y una vez 102 s). Y en la
+batería, la prueba nueva («[0.13.1] TCP con un plazo en las dos direcciones
+a la vez»): menos de 1 s y ningún plazo de más de 400 ms.
+
+Lo que queda (el informe, 1.8): la ventana a cero acaba en ETIMEDOUT a los
+~100 s (la pregunta arma el plazo de reenvío); la cola de «lo» tira en
+silencio al llenarse (256 paquetes) y `manda` no mira lo que devuelve
+`ip_envía`.
+
+### Las líneas de la consola, mezcladas (sin arreglar)
+
+Lo que escribe un programa en la consola (write, writev: `consola_m`) y lo
+que escribe el núcleo (el cerrojo de línea, `castel_linea_ini/fin`) son dos
+cerrojos distintos: en una batería, «REDWIFI: conectado a «HispaPrueba»» y
+«Red: wlan0: IP ...» salieron mezcladas letra a letra, y la prueba del
+Wi-Fi del escritorio no las encontró. Se probó a tomar el cerrojo de línea
+también en lo de los programas (copiado antes, sin interrupciones mientras
+sale): con 4 procesadores y sin KVM, un escribir del núcleo con las
+interrupciones quitadas esperaba ese cerrojo más de 2 s (la espera de
+`castel_linea_ini` es de 2.000.000 de vueltas) y otro procesador paraba
+el sistema («no contesta al aviso de vaciar su TLB»). Quitado. Hace falta
+un cerrojo de la consola único y corto para los dos (lo siguiente); la
+prueba del Wi-Fi acepta, mientras, la línea del servicio («wifi: Conectado
+a ...») y el final de la de la IP.
+
+### El vigilante de la pantalla y el latido (`pant64.cas`, `hilos64.cas`)
+
+La foto del cuelgue de VirtualBox (una línea cortada a medias) no decía si
+estaba todo parado, o solo el hilo «pantalla» (el que dibuja cada 20 ms), o
+el principal sin nada nuevo: lo que dice el vigilante iba por `escribir`
+normal y, con el hilo «pantalla» parado, no se veía.
+
+- **El vigilante de la pantalla**: desde el tic del procesador 0 (cada 10
+  tics, `Hilos64.al_tic_pantalla`), cada segundo: si hay algo por dibujar y
+  el hilo no ha dibujado en 1 s (dos miradas seguidas), la consola pasa a
+  **dibujarse al momento** (como antes del hilo y al pararse), se dibuja
+  entera, y lo dice («(El vigilante: el hilo «pantalla» no dibuja desde hace
+  1 s...)»). `pant_paradas` cuenta las veces.
+- **El latido** (`latido` en la línea; una entrada nueva en el menú de GRUB:
+  «con el latido»): cada 10 tics, arriba a la derecha, dibujado desde el tic
+  y sin tocar el texto de la consola, «c0:N c1:N ... v:N» (los tics de cada
+  procesador y las vueltas del hilo «pantalla»). En la foto: si los tics de
+  todos avanzan y v no, es el hilo; si los de uno no, ese procesador; si no
+  avanza nada, todo.
+
+Lo demás del apartado 2 del informe (el vigilante no ve a los dormidos que
+no despiertan; el ocioso con las interrupciones quitadas; las comparaciones
+de TSC entre procesadores; la espera del puerto serie; las variables sin
+alinear) queda para después; y lo que hay que pedir a Carlos en la próxima
+prueba de VirtualBox: la foto de «Planificador: ...» y de «el reloj del
+núcleo: ...», el VBox.log, esperar 10 s si se queda quieto, y con 1, 2 y 4
+procesadores (ahora, con la entrada «con el latido»).
+
+### Cómo se ha probado (la 0.13.1)
+
+La batería entera (`pruebas.sh`, KVM en el servidor; cinco pasadas, cada
+una sacando lo siguiente): la última, **198 bien y 1 mal de 199** (2 h).
+Las pruebas nuevas, bien: el CD por UEFI (con el paquete), TCP con
+`red=ambos` (los 256 KB en unos 220 ms, el plazo más largo de 400 ms),
+curl (ya sin «quedan sockets»: el FIN de `fin_confirmado`), INSTALAR con el
+paquete, U2 (la confirmación en la pantalla de VENTANAS), SB-2 (la lista
+firmada: «85 bien, 1 fuera») y el Wi-Fi del escritorio.
+
+La que falta, **«el núcleo nuevo que no arranca no vuelve solo a la de
+antes»**: al reiniciar después del triple fallo del núcleo roto (la copia
+B), el GRUB del disco instalado para antes de saltar al núcleo, ahora en
+«#GP» en 0x10D0 (antes, «#UD» en 0x1014): ya sin ningún módulo debajo de
+1 MB (HISPA64.SIM en 0x2DB000, el paquete en 0x1780000). Es el mismo fallo
+del relocator de GRUB 2.12 (su trampolín pisado), en ese arranque en
+caliente; salía también en las baterías de la 0.13.0 (una de cada dos). Lo
+de fondo, **para la 0.13.2**: la entrada de UEFI de 64 bits en la cabecera
+de multiboot2 (las etiquetas 7 y 9) o un GRUB propio con el relocator
+arreglado.

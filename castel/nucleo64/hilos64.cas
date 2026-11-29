@@ -133,6 +133,9 @@ módulo Hilos64
     ; [etapa 11] lo de cada tic para el proceso del hilo que corre:
     ; al_tic_proceso(hilo, en_usuario), de Procesos (su tiempo y ITIMER_VIRTUAL y PROF)
     público variable al_tic_proceso: nat64
+    ; [0.13.1] al_tic_pantalla(tics), de Pant64: en el procesador 0, cada 10
+    ; tics (el vigilante de la pantalla y el latido: el informe de Fable, 2.4)
+    público variable al_tic_pantalla: nat64
     público constante TIC_NS = 10000000
     ; [etapa 4] lo que se hace al cambiar de hilo cuando uno de los dos es de un
     ; programa o lleva otro espacio de direcciones: al_cambiar(de, a), de Procesos
@@ -1041,6 +1044,7 @@ módulo Hilos64
         ; (el reloj de ACPI se va sumando: hay que leerlo antes de que dé la vuelta)
         si c.número = 0 y c.tics yb 63 = 0 entonces ahora_ns() fin
         si reloj_prim <> 0 entonces despierta_vencidos() fin
+        si c.número = 0 y al_tic_pantalla <> 0 y c.tics mod 10 = 0 entonces llama1(al_tic_pantalla, c.tics) fin
         vigila(c)
         si c.hilo <> c.ociosa y (c.cuanto >= CUANTO o c.expropiar <> 0) entonces
             si c.expropiar <> 0 entonces expropiaciones := expropiaciones + 1 fin

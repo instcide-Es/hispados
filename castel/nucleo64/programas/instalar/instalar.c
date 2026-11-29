@@ -193,6 +193,13 @@ static h_parte *anade(uint64_t ini, uint64_t n, const uint8_t *tipo, int tipo_mb
 	return p;
 }
 
+/* [0.13.0] ¿va el archivo k en HISPA64.PAQ? (sin firmas, de menos de 1 MB) */
+static int es_pequeno(int k)
+{
+	return !fir && arch[k].tam < 1024 * 1024 && strlen(arch[k].nombre) <= 47 && strcmp(arch[k].nombre, "HISPA64.SIM")
+	       && strcmp(arch[k].nombre, "HISPA64.PAQ");
+}
+
 /* [etapa 13] lo de FIRMAS.TAR: NOMBRE en RUTA (si la imagen va firmada) */
 static int de_firmas(const char *nombre, const char *ruta)
 {
@@ -503,9 +510,71 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	snprintf(t, sizeof t, "set ver=\"%s\"\n", version);
 	escribe_texto(r, t);
 	mods[0] = 0;
+	/* [0.13.0] sin firmas, los de menos de 1 MB juntos en HISPA64.PAQ (como
+	 * imagen.sh, paquete.py: GRUB 2.12 pone los módulos de multiboot2 desde
+	 * la dirección 0 y, con muchos pequeños, se pisaba su trampolín: lo
+	 * instalado podía no arrancar por UEFI). Con firmas, sueltos: cada uno
+	 * lleva su .sig (FIRMAS.TAR) */
+	{
+		uint64_t paq_tam = 0;
+		int n_peq = 0;
+
+		for (k = 0; k < n_arch; k++)
+			if (es_pequeno(k)) {
+				n_peq++;
+				paq_tam += (arch[k].tam + 4095) & ~(uint64_t)4095;
+			}
+		if (n_peq) {
+			uint64_t cab = (16 + 64 * (uint64_t)n_peq + 4095) & ~(uint64_t)4095, pos = cab;
+			size_t tam = (size_t)(cab + paq_tam);
+			uint8_t *paq;
+			int i = 0;
+
+			if (tam < 1024 * 1024 + 4096)
+				tam = 1024 * 1024 + 4096;
+			paq = calloc(1, tam);
+			if (!paq)
+				return mal("%s", "sin memoria para HISPA64.PAQ");
+			memcpy(paq, "H64PAQ1\n", 8);
+			memcpy(paq + 8, &n_peq, 4);
+			for (k = 0; k < n_arch; k++) {
+				FILE *f;
+				uint8_t *e = paq + 16 + 64 * i;
+
+				if (!es_pequeno(k))
+					continue;
+				snprintf(r, sizeof r, "/%s", arch[k].nombre);
+				f = fopen(r, "rb");
+				if (!f || fread(paq + pos, 1, (size_t)arch[k].tam, f) != (size_t)arch[k].tam) {
+					if (f)
+						fclose(f);
+					free(paq);
+					return mal("no se puede leer %s", arch[k].nombre);
+				}
+				fclose(f);
+				memcpy(e, arch[k].nombre, strlen(arch[k].nombre));
+				memcpy(e + 48, &pos, 8);
+				memcpy(e + 56, &arch[k].tam, 8);
+				pos += (arch[k].tam + 4095) & ~(uint64_t)4095;
+				hecho += arch[k].tam;
+				i++;
+			}
+			snprintf(r2, sizeof r2, "%s/boot/A/prog/HISPA64.PAQ", S);
+			ui_progreso(12 + (int)(hecho * 80 / total), "copiando HISPA64.PAQ (%d programas)", n_peq);
+			if (escribe_todo(r2, paq, tam)) {
+				free(paq);
+				return mal("no se puede escribir %s", r2);
+			}
+			free(paq);
+			snprintf(mods, sizeof mods, "module2 /boot/A/prog/HISPA64.PAQ HISPA64.PAQ\n");
+			ui_dice("%d programas pequeños, juntos en /boot/A/prog/HISPA64.PAQ", n_peq);
+		}
+	}
 	for (k = 0; k < n_arch; k++) {
 		size_t l = strlen(mods);
 
+		if (es_pequeno(k))
+			continue;
 		snprintf(r, sizeof r, "/%s", arch[k].nombre);
 		if (!strcmp(arch[k].nombre, "HISPA64.SIM")) {
 			snprintf(r2, sizeof r2, "%s/boot/A/HISPA64.SIM", S);
