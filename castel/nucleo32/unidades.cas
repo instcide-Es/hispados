@@ -14,6 +14,8 @@
 ;                 disco montadas (.ISO, .IMG...), la primera libre.
 ;  Aquí se miran las particiones de cada disco (la tabla del MBR, y la GPT
 ;  de los discos de ahora) y se monta cada volumen FAT que haya (fat.cas);
+;  (NTFS-EXFAT) y los exFAT y NTFS (exfat.cas, ntfs.cas: los monta fat.cas
+;  si no es FAT; en el MBR, la clase 07), con su letra, igual que los FAT;
 ;  un disco sin tabla, entero, también vale. La unidad número n es el
 ;  volumen número n de fat.cas (la de memoria no tiene volumen).
 ;
@@ -204,7 +206,7 @@ módulo Unidades
             t := clases[i]
             si t = 0xEE entonces
                 devolver mira_gpt(d)
-            sino si t = 0x01 o t = 0x04 o t = 0x06 o t = 0x0B o t = 0x0C o t = 0x0E o t = 0xEF entonces
+            sino si t = 0x01 o t = 0x04 o t = 0x06 o t = 0x0B o t = 0x0C o t = 0x0E o t = 0xEF o t = 0x07 entonces     ; ((NTFS-EXFAT) 07: NTFS o exFAT)
                 si inicios[i] <> 0 y prueba(d, inicios[i], i + 1) entonces hechas := hechas + 1 fin
             fin
         fin
@@ -267,6 +269,7 @@ módulo Unidades
         si u >= MAX_UNIDADES entonces devolver falso fin
         si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
         si discos[unidades[u].disco].clase = DE_CD o discos[unidades[u].disco].clase = DE_IMAGEN entonces devolver falso fin   ; (CD) (el CD de instalar es M:)
+        si volúmenes[u].ext <> 0 entonces devolver falso fin          ; (NTFS-EXFAT) el sistema va en FAT (lo arranca GRUB)
         m := abrir_archivo(u, "\\ORDENES.BIN", PARA_LEER)
         si m >= PRIMER_ERROR entonces m := abrir_archivo(u, "\\HISPA\\ORDENES.BIN", PARA_LEER) fin
         si m >= PRIMER_ERROR entonces devolver falso fin

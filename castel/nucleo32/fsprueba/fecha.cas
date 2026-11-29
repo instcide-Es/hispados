@@ -1,0 +1,9 @@
+; fsprueba/fecha.cas - (NTFS-EXFAT) la hora de mentira de las pruebas: el
+; 29/11/2026 a las 12:34:56 (como la guarda la FAT)
+; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+módulo Fecha
+    público función ahora(ref fecha: nat32, ref hora: nat32)
+        fecha := ((2026 - 1980) << 9) ob (11 << 5) ob 29
+        hora := (12 << 11) ob (34 << 5) ob 28
+    fin
+fin Fecha.

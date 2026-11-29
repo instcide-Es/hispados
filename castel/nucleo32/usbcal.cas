@@ -122,14 +122,14 @@ módulo Usbcal
         n := 0
         para u desde 0 hasta MAX_UNIDADES - 2 hacer
             si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
-                apunta2(", %c: (FAT%u)", unidades[u].letra, volúmenes[u].clase)
+                apunta2(", %c: (%s)", unidades[u].letra, nat32(nombre_clase(u)))      ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
                 si n < 4 entonces letras[n] := unidades[u].letra fin
                 n := n + 1
             fin
         fin
         apunta0(".\n")
         si n = 0 entonces
-            avisa("Memoria USB conectada, pero sin FAT: no se puede leer")
+            avisa("Memoria USB conectada, pero sin FAT, exFAT ni NTFS: no se puede leer")
         sino
             con_letras("Memoria USB conectada", ": ", n)
             avisa(texto)

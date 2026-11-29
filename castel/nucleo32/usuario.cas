@@ -1160,6 +1160,10 @@ módulo Usuario
                 devolver atender_ram(a, b, c)          ; (RAM) la prueba de la memoria RAM del Termómetro (termoram.cas)
             caso 180..189:
                 devolver atender_win32(n, a, b, c)     ; [WIN32] los programas de Windows (win32.cas)
+            caso 252:
+                ; (NTFS-EXFAT) por qué no se ha podido lo último (el error b):
+                ; MOTIVO_NTFS, MOTIVO_CIFRADO, MOTIVO_GRANDE, o 0
+                devolver motivo_para(b)
             caso 250:
                 ; (MULTIMEDIA) la hora en µs, dormir fino, el refresco de la
                 ; pantalla y los sucesos con hora (multimedia.cas); (MANDOS-1)
@@ -2771,6 +2775,9 @@ módulo Usuario
                             i.quitable := 2
                             i.relleno[0] := 1
                         fin
+                        ; (NTFS-EXFAT) exFAT (64) y NTFS (7); en relleno[0], si estaba
+                        ; sucio (1) o Windows en hibernación (2)
+                        si volúmenes[u].ext <> 0 entonces i.relleno[0] := volúmenes[u].aviso fin
                         i.medio := discos[d].clase
                         i.relleno[1] := d + 1                   ; (DISCOS) su disco (desde 1; 0: un núcleo de antes)
                         si discos[d].clase = DE_IMAGEN entonces i.quitable := 2 fin      ; (CD) se desmonta con «Expulsar»

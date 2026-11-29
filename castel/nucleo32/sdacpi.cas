@@ -70,7 +70,7 @@ módulo Sdacpi
         si n = 0 entonces apunta0(", sin FAT") fin
         para u desde 0 hasta MAX_UNIDADES - 1 hacer
             si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
-                apunta2(", %c: (FAT%u)", unidades[u].letra, volúmenes[u].clase)
+                apunta2(", %c: (%s)", unidades[u].letra, nat32(nombre_clase(u)))      ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
             fin
         fin
         apunta1(" (%s; de ACPI).\n", nat32(nombre_de_clase(discos[d].clase)))
