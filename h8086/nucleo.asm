@@ -108,8 +108,11 @@ b_int15:
         cmp ax, 0x4F53
         jne .sigue
         push ax
-        mov ah, 2                   ; Ctrl y Alt pulsadas
-        int 0x16
+        push ds
+        xor ax, ax
+        mov ds, ax
+        mov al, [0x417]
+        pop ds
         not al
         test al, 0x0C
         jnz .no
@@ -201,13 +204,8 @@ b_esta:
 ; basta, por el puerto 92h (PS/2 y posteriores). No conserva AX
 b_abre:
         push cx
-        call b_8042
-        mov al, 0xD1                ; «escribir en el puerto de salida»
-        out 0x64, al
-        call b_8042
         mov al, 0xDF                ; con A20 abierta
-        out 0x60, al
-        call b_8042
+        call b_salida
         mov cx, 0x100               ; (tarda un poco)
 .v:
         call b_esta
@@ -228,13 +226,8 @@ b_abre:
 ; cierra A20, por donde se abriera
 b_cierra:
         push cx
-        call b_8042
-        mov al, 0xD1
-        out 0x64, al
-        call b_8042
         mov al, 0xDD
-        out 0x60, al
-        call b_8042
+        call b_salida
         in al, 0x92
         cmp al, 0xFF                ; (no hay tal puerto)
         je .x
@@ -246,6 +239,16 @@ b_cierra:
         pop cx
         ret
 ; espera a que el 8042 admita otro octeto
+; AL -> el puerto de salida del 8042 (A20: DFh abierta, DDh cerrada)
+b_salida:
+        push ax
+        call b_8042
+        mov al, 0xD1                ; «escribir en el puerto de salida»
+        out 0x64, al
+        call b_8042
+        pop ax
+        out 0x60, al
+        ; (y sigue: que lo haya tomado)
 b_8042:
         push cx
         xor cx, cx
