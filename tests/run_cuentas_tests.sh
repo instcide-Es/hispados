@@ -662,8 +662,9 @@ G5 0 8"""
 t = 'HOJA 1\r\nG 0 A1:D5 0\r\nT Ventas por zonas\r\nX Meses\r\nY Miles\r\n' + ''.join('C %s\r\n' % l for l in celdas.split('\n'))
 sys.stdout.buffer.write(t.encode('cp437'))
 HOJ
-# (sitio en el disquete para el .BMP, de 231 K: fuera lo que esta prueba no usa)
-for f in HISPADOS/AUDICION.COM HISPADOS/EQUIPO.COM HISPADOS/HSPUSB.SYS HISPADOS/HSPEMM.SYS HISPADOS/PROGS/ARCHIVOS.HVP HISPADOS/PROGS/PINTURA.HVP HISPADOS/PROGS/MEZCLAD.HVP; do mdel -i $T/f.img ::$f 2>/dev/null; done
+# (sitio en el disquete para el .BMP, de 231 K: fuera lo que esta prueba no usa;
+# desde la 0.9.33 también dos emuladores: el disquete va más lleno)
+for f in HISPADOS/AUDICION.COM HISPADOS/EQUIPO.COM HISPADOS/HSPUSB.SYS HISPADOS/HSPEMM.SYS HISPADOS/PROGS/ARCHIVOS.HVP HISPADOS/PROGS/PINTURA.HVP HISPADOS/PROGS/MEZCLAD.HVP HISPADOS/JUEGOS/HISPANES.HVP HISPADOS/JUEGOS/HISPASMS.HVP; do mdel -i $T/f.img ::$f 2>/dev/null; done
 mdeltree -i $T/f.img ::DOCS 2>/dev/null
 mcopy -o -i $T/f.img $T/GRAF.HOJ ::GRAF.HOJ
 reabre 'A:\GRAF.HOJ'
