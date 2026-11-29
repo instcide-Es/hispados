@@ -120,8 +120,10 @@ mm_mando() {
   mira "un mando USB HID (DualShock 4 por usb-redir): el núcleo lo reconoce por su descriptor de informe" \
     "^usb: mando de juegos 1 (aparato [0-9]*, 054C:09CC): 6 ejes, 14 botones, con cruceta"
   local l=$(grep -a "MM mando: xmin" $S | tail -n 1)
-  if echo "$l" | grep -q "xmin=0 xmax=65535 ymin=0 ymax=[0-9]* botones=1 cruceta=4 sucesos=[1-9][0-9]* crecen=1 cuadran=1"; then
-    ok "el mando: joyGetPosEx (WINMM, por HispaDXEntrada 2) ve la palanca a los dos lados y arriba, el primer botón y la cruceta a la derecha; y sus cambios, a la cola de sucesos con hora (${l##*sucesos=})"
+  # (0.8.16, MANDOS-1) el DualShock 4 va configurado de fábrica, en el orden de dentro (tipo
+  # Xbox): su Cuadrado (10h del octeto 5) es la X, el tercer botón (botones=4)
+  if echo "$l" | grep -q "xmin=0 xmax=65535 ymin=0 ymax=[0-9]* botones=4 cruceta=4 sucesos=[1-9][0-9]* crecen=1 cuadran=1"; then
+    ok "el mando: joyGetPosEx (WINMM, por HispaDXEntrada 2) ve la palanca a los dos lados y arriba, el Cuadrado del DualShock 4 como la X (el tercer botón: de fábrica, en el orden tipo Xbox) y la cruceta a la derecha; y sus cambios, a la cola de sucesos con hora (${l##*sucesos=})"
   else ko "el mando: ${l:-MMPRUEBA /MANDO no dice nada} $(grep -a "MM mando: no hay" $S)"; fi
 }
 

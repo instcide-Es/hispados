@@ -102,7 +102,7 @@ QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="ordenes registro si
 wait $UP
 tr -d '\r' < $X/q1.sal > $X/q1.txt
 S=$X/q1.txt
-[ -n "$BT_GUARDA" ] && cp $S "$BT_GUARDA"/ 2> /dev/null
+[ -n "${BT_GUARDA:-}" ] && cp $S "$BT_GUARDA"/ 2> /dev/null
 mira "sin ACPI: el núcleo lee \\UART.TXT (de este equipo), la UART (aquí, «btserie=2F8»: el COM2) y el Bluetooth, un adaptador más para BT.BIN" \
   "^uart: uso .:.UART\.TXT (la UART de LPSS y su Bluetooth" "^uart: (.UART\.TXT) la HSUART 1 de LPSS: registros en 9090C000h, BAR1 00000000h, IRQ 39$" \
   "^uart: (.UART\.TXT) el Bluetooth OBDA8723" \
