@@ -13149,7 +13149,8 @@ pantalla (**el corrector** y **la corrección automática**, cada uno sí o no:
   Cancelar). Lo que está puesto va **relleno de blanco, con la letra oscura,
   un borde amarillo grueso y su texto** («Conectado», «Automático», «A la
   vista»): no solo el color.
-- **La barra de abajo**, fija, con tres botones grandes (dibujo y nombre):
+- **La barra de abajo**, fija, con tres botones grandes (dibujo y nombre;
+  desde Tableta-2, cuatro: también «Teclado»):
   **Atrás** (cierra lo de encima: los ajustes, las abiertas, el teclado en
   pantalla, un menú; si no, pide cerrar la ventana de delante —el programa
   puede preguntar si guarda—; y en la pantalla de inicio, a la primera
@@ -13291,6 +13292,68 @@ sin copias.
    abajo del todo), la ventana sube, «año\@ áéí» tecla a tecla (y las tildes
    manteniendo); con el corrector, «qeu tal estas» → «Que tal estas» y las
    propuestas; y el escritorio girado 90 grados desde el menú del tapiz.
+
+### Tableta-2: lo que dijo la Acer de verdad (29/11, «(TABLETA-2)»)
+
+| | |
+|---|---|
+| ![Pluma 2: tocar el documento saca el teclado, con la base puesta](pentium/tableta-pluma.png) | ![En la base: derecha, con la barra abajo](pentium/tableta-base.png) |
+
+La primera prueba en la Acer (Tableta-1): Atrás, Inicio, Abiertas y el brillo,
+bien. Lo que no:
+
+- **El teclado en pantalla no salía en Pluma.** Dos causas, las dos
+  arregladas: (a) con la base puesta hay un teclado de verdad y no salía; ahora,
+  **en el modo tableta, sale al tocar un campo con el dedo aunque haya teclado**
+  (como Windows en modo tableta: la llamada 261 dice, en el 19, si lo último ha
+  sido un dedo; en el escritorio sigue sin salir con teclado), y se esconde al
+  teclear en el de verdad. Y en la barra de abajo hay un **cuarto botón,
+  «Teclado»**, para sacarlo y quitarlo a mano (con el teclado a la vista va
+  relleno de blanco, con borde amarillo y «Teclado (sí)»). (b) El área de
+  escribir de Pluma no es un campo de `controles.cas` y no avisaba: ahora
+  **tocar donde el programa pone la «I» de escribir** (la forma del puntero
+  P_TEXTO, la llamada 177: Pluma, Cuentas, el Navegador...) **es un campo**: el
+  gestor lo mira un momento después del toque (`mira_campo_auto`: el programa
+  pone la forma al ver la flecha ahí) y lo toma como el campo de esa ventana
+  (el renglón tocado, a lo ancho), salvo que el programa diga el suyo con la
+  260.
+- **Los ajustes rápidos solo se cerraban con Atrás.** Ahora son como un menú:
+  **tocar fuera** los cierra (y ese toque no hace nada más:
+  `Ventanas.emergente_traga`), **tocar otra vez la barra de arriba** también, y
+  **deslizar hacia arriba** los recoge. Los menús emergentes y las listas
+  desplegables ya se cerraban tocando fuera.
+- **Al ponerla en la base, la pantalla seguía girada** (la barra de tareas en
+  vertical, a la derecha). Ahora el teclado de la base cuenta cuando lleva **2 s
+  igual** (los contactos rebotan: `teclado_estable`) y entonces: «**base
+  acoplada**» o «**base quitada**» en el puerto serie y en ARRANQUE.TXT (que se
+  guarda al momento); con la base, **la pantalla vuelve a 0 grados** (el
+  tamaño, la barra de tareas abajo, el tapiz: todo a 800 x 600 o lo que mida) y
+  **el acelerómetro no la mueve** (inclinada en la base dice cosas raras; a
+  mano, «Girar ya» o el menú del tapiz, sí); y en Automático, vuelve el
+  escritorio.
+- **La base no se veía al volver a ponerla** (el ARRANQUE.TXT de Carlos: el
+  concentrador 05E3:0608 en el puerto 2 del xHCI, con el teclado y touchpad
+  06CB:2968; al quitarla, «se desenchufa», bien; al ponerla, nada). Ahora
+  `usbcal.cas` mira también **los puertos del xHCI con algo enchufado y sin
+  aparato aunque no avisen** (sin el aviso de cambio, CSC): a los 2 s, se
+  enumera («usb: el puerto N tiene algo enchufado que no ha avisado (intento
+  K): se enumera»; hasta 8 veces, cada 3 s); y lo que se enchufa tiene que
+  seguir enchufado 150 ms más antes de enumerarlo (los rebotes).
+- **ARRANQUE.TXT se cortaba**: el registro era de 12.000 letras y se llenaba
+  (acababa en «i2c»); ahora es de 48.000, y el escritorio lo vuelve a guardar
+  cada 30 s si ha crecido (y en cada «base acoplada / quitada»).
+
+Las pruebas (la parte 65): la 3 gira la tableta 90 grados antes de enchufar
+el teclado USB (QEMU, `device_add usb-kbd`): «base acoplada», 0 grados, el
+escritorio con la barra abajo (su captura) y ARRANQUE.TXT con las dos líneas;
+la 5, nueva: **Pluma** con el 8042 (un teclado de verdad, como la base):
+tocar el documento saca el teclado en pantalla y se escribe; «Teclado» lo
+quita y lo saca; los ajustes se cierran tocando fuera, tocando la barra y
+deslizando; y la 6, la base como en la Acer (un concentrador USB en el xHCI
+con el teclado detrás): puesta, quitada y puesta otra vez, «base acoplada»
+las dos veces. 49 bien, 0 mal. Los programas de la oficina de Hispa-386
+(los .HVP, en HVPRUN) no dicen dónde se escribe: con ellos, el botón
+«Teclado».
 
 ### Lo que falta
 

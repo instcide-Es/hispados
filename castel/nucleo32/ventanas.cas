@@ -204,6 +204,15 @@ módulo Ventanas
     público variable campo_x, campo_y, campo_an, campo_al: ent32    ; (lo de dentro de la ventana)
     público variable campos_cambios: nat32      ; sube con cada campo nuevo (o quitado)
     variable subida: ent32 = -1                 ; la ventana que se ha subido
+    público variable emergente_traga: bool      ; (TABLETA-2) el toque fuera del emergente solo lo cierra
+    ; (TABLETA-2) el campo «de la forma del puntero»: un toque donde el
+    ; programa pone la «I» de escribir (Pluma, Cuentas, el Navegador...) es un
+    ; campo de texto, aunque el programa no lo diga con la llamada 260
+    variable campo_auto: bool
+    variable campo_pend: ent32 = -1
+    variable campo_pend_x, campo_pend_y: ent32
+    variable campo_pend_tic: nat32
+    público variable campos_auto: nat32         ; los que se han visto así (para las pruebas)
     variable subida_dy: ent32                   ; cuánto
     ; (TABLETA) los gestos: arrastrar el dedo en un programa a pantalla
     ; completa lo desplaza (la rueda), no lo arrastra
@@ -1180,6 +1189,36 @@ módulo Ventanas
         ensuciar_ventana(ventanas[i])
     fin
 
+    ; (TABLETA-2) el toque de hace un momento: si cae donde el programa pone la
+    ; «I» de escribir, un campo (el renglón tocado, a lo ancho); si no, y el
+    ; campo de esa ventana era de estos, ya no hay campo
+    función mira_campo_auto()
+        variable i: ent32
+        variable f: nat32
+        i := campo_pend
+        campo_pend := -1
+        si i < 0 o no ventanas[i].usada entonces devolver fin
+        f := forma_en(i, campo_pend_x, campo_pend_y)
+        si f = P_TEXTO entonces
+            si campo_id <> ventanas[i].id o campo_auto entonces
+                campo_id := ventanas[i].id
+                campo_auto := cierto
+                campo_x := 0
+                campo_y := mayor(0, campo_pend_y - 16)
+                campo_an := ventanas[i].dentro.ancho
+                campo_al := 32
+                campos_cambios := campos_cambios + 1
+                campos_auto := campos_auto + 1
+                mira_subida()
+            fin
+        sino si campo_auto y campo_id = ventanas[i].id entonces
+            campo_id := 0
+            campo_auto := falso
+            campos_cambios := campos_cambios + 1
+            mira_subida()
+        fin
+    fin
+
     ; (TABLETA) el modo tableta, puesto o quitado: todas las ventanas
     ; normales, a pantalla completa o como estaban. Lo de la barra de abajo
     ; (alto_barra) ya lo ha puesto el escritorio
@@ -1313,12 +1352,13 @@ módulo Ventanas
             devolver falso
         fin
         si an <= 0 o al <= 0 entonces
-            si campo_id = id entonces
+            si campo_id = id y no campo_auto entonces
                 campo_id := 0
                 campos_cambios := campos_cambios + 1
             fin
         sino
             si campo_id <> id o campo_x <> x o campo_y <> yy o campo_an <> an o campo_al <> al entonces campos_cambios := campos_cambios + 1 fin
+            campo_auto := falso
             campo_id := id
             campo_x := x
             campo_y := yy
@@ -1390,8 +1430,10 @@ módulo Ventanas
         si rodando = i entonces rodando := -1 fin
         si campo_id = ventanas[i].id entonces
             campo_id := 0
+            campo_auto := falso
             campos_cambios := campos_cambios + 1
         fin
+        si campo_pend = i entonces campo_pend := -1 fin
         cambios := cambios + 1
         mira_activa()
     fin
@@ -2003,7 +2045,16 @@ módulo Ventanas
             devolver
         fin
         i := ventana_o_borde(x, yy, lados)
-        si emergente <> 0 y i <> busca(emergente) entonces pon_evento(busca(emergente), EV_FUERA, 0, 0, 0) fin
+        si emergente <> 0 y i <> busca(emergente) entonces
+            pon_evento(busca(emergente), EV_FUERA, 0, 0, 0)
+            ; (TABLETA-2) un panel del modo tableta (los ajustes rápidos): el toque
+            ; de fuera solo lo cierra
+            si emergente_traga entonces
+                emergente_traga := falso
+                emergente := 0
+                devolver
+            fin
+        fin
         c := b ob (modificadores() << DESPLAZA_CAMBIO)
         tam_teclas := -1                        ; (MENÚ) un clic acaba lo de cambiar el tamaño con las flechas
         si i < 0 entonces en_tapiz := cierto fin    ; (MENÚ)
@@ -2038,6 +2089,14 @@ módulo Ventanas
         fin
         si está_dentro(i, x, yy) entonces
             capturada := i
+            ; (TABLETA-2) ¿se ha tocado donde se escribe? (lo mira el pulso un poco
+            ; después: el programa pone la forma del puntero al ver la flecha ahí)
+            si nuevos yb BOTÓN_IZQUIERDO <> 0 y ventanas[i].dueño <> 0 entonces
+                campo_pend := i
+                campo_pend_x := dentro_x(i, x)
+                campo_pend_y := dentro_y(i, yy)
+                campo_pend_tic := tics
+            fin
             pon_evento(i, EV_RATÓN_BAJA, nat32(dentro_x(i, x)), nat32(dentro_y(i, yy)), c ob (cuenta_clic(ventanas[i].id, x, yy, nuevos) << DESPLAZA_VECES))
             devolver
         fin
@@ -2345,6 +2404,7 @@ módulo Ventanas
             k := saca_tecla()
         fin
         con_hora_ev := falso
+        si campo_pend >= 0 y tics - campo_pend_tic >= 12 entonces mira_campo_auto() fin     ; (TABLETA-2)
         si teclado_arriba > 0 entonces mira_subida() fin       ; (TABLETA) la activa puede haber cambiado
         ; (MULTIMEDIA) si un programa presenta al ritmo del refresco, compone él
         si sincro_tic = 0 o tics - sincro_tic > 4 entonces componer() fin

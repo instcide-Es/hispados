@@ -84,9 +84,9 @@ cp $X/d.img $X/t.img
 printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/t.img $X/P.INI ::PANEL.INI
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/t.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 9" ":captura tab-inicio" ":tocaicono Bloc de notas" ":pausa 3" ":captura tab-bloc" \
-  ":toca 666 560" ":pausa 2" ":captura tab-abiertas" ":tocaen tableta: cerrar NOTAS.TXT - Bloc de notas" ":pausa 3" ":captura tab-cerrada" ":toca 266 560" ":pausa 1" \
+  ":tocaen tableta: abajo Abiertas" ":pausa 2" ":captura tab-abiertas" ":tocaen tableta: cerrar NOTAS.TXT - Bloc de notas" ":pausa 3" ":captura tab-cerrada" ":tocaen tableta: abajo Inicio" ":pausa 1" \
   ":desliza 600 300 150 300" ":pausa 2" ":captura tab-pagina2" ":desliza 150 300 600 300" ":pausa 2" \
-  ":tocaicono Prueba del teclado" ":pausa 3" ":desliza 400 400 400 200" ":pausa 2" ":captura tab-campos" \
+  ":tocaicono Prueba del teclado" ":pausa 3" ":desliza 400 280 400 80" ":pausa 2" ":captura tab-campos" \
   ":toca 400 20" ":pausa 2" ":captura tab-ajustes" ":tocaen tableta: ajuste Girar ya" ":pausa 4" ":captura tab-girada" \
   ":giro 90" ":toca 300 20" ":pausa 2" ":captura tab-girada-ajustes" ":tocaen tableta: ajuste Al escritorio" ":pausa 4" ":captura tab-escritorio" > $X/t.sal 2>&1
 tr -d '\r' < $X/t.sal > $X/t.txt
@@ -111,17 +111,21 @@ if saca $X/t.img PANEL.INI $X/p2.ini && grep -q "^forma_de_uso=0" $X/p2.ini; the
 
 # ---- 3. Automático, sin teclado (sin 8042) ----
 cp $X/d.img $X/u.img
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/u.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/u.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 11" ":captura tab-pregunta" ":hasta 10 1 tableta: ¿Pasar" ":tocaen tableta: pregunta 0" ":pausa 3" ":captura tab-si" \
-  ":monitor device_add usb-kbd,bus=e.0,id=tk" ":pausa 5" ":captura tab-con-teclado" ":monitor device_del tk" ":pausa 6" \
+  ":toca 400 20" ":pausa 2" ":tocaen tableta: ajuste Girar ya" ":pausa 4" ":captura tab-antes-de-la-base" \
+  ":monitor device_add usb-kbd,bus=e.0,id=tk" ":pausa 7" ":captura tab-con-teclado" ":monitor device_del tk" ":pausa 7" \
   ":captura tab-pregunta2" ":tocaen tableta: pregunta 2" ":pausa 2" > $X/u.sal 2>&1
 tr -d '\r' < $X/u.sal > $X/u.txt
 S=$X/u.txt
 mira "Automático sin teclado: «¿Pasar a modo tableta?»" "escritorio: la forma de uso: Automático (teclado: no)" "^tableta: ¿Pasar a modo tableta? (no hay teclado)"
 miracap "la pregunta, en grande: Sí, No y No volver a preguntar" tab-pregunta negrita2 100 50 700 200 "¿Pasar a modo tableta?" negrita15 100 250 700 560 "No volver a preguntar"
 mira "Sí: el modo tableta" "^tableta: en marcha (800 x 600"
-mira "enchufar un teclado USB: el escritorio otra vez (en caliente)" "^escritorio: teclado de verdad: sí$" "^tableta: fuera (el escritorio)$"
-mira "quitarlo: la pregunta otra vez; «No volver a preguntar»" "^escritorio: teclado de verdad: no$" "^escritorio: no se vuelve a preguntar"
+mira "girada 90 grados en tableta, se enchufa un teclado USB (la base): estable 2 s, «base acoplada» (y a ARRANQUE.TXT), la pantalla vuelve a 0 grados (800 x 600) y el escritorio otra vez (en caliente)" \
+  "escritorio: la pantalla, girada 90 grados (600 x 800)" "escritorio: base acoplada (hay teclado)" "escritorio: la pantalla, girada 0 grados (800 x 600)" "escritorio: teclado de verdad: sí" "tableta: fuera (el escritorio)"
+miracap "con la base: el escritorio derecho, con la barra de tareas abajo («Inicio», abajo a la izquierda) y a 800 x 600" tab-con-teclado negrita 20 570 60 595 "Inicio"
+if saca $X/u.img ARRANQUE.TXT $X/arr.txt && grep -q "base acoplada" $X/arr.txt && grep -q "base quitada" $X/arr.txt; then ok "ARRANQUE.TXT dice «base acoplada» y «base quitada»"; else ko "ARRANQUE.TXT no dice lo de la base: $(grep -a 'base' $X/arr.txt 2> /dev/null | head -3)"; fi
+mira "quitarlo: «base quitada», la pregunta otra vez; «No volver a preguntar»" "escritorio: base quitada (no hay teclado)" "escritorio: teclado de verdad: no" "escritorio: no se vuelve a preguntar"
 if [ "$(grep -c '^tableta: ¿Pasar a modo tableta?' $S)" = 2 ]; then ok "(la pregunta, dos veces: al arrancar y al quitar el teclado)"; else ko "la pregunta sale $(grep -c '^tableta: ¿Pasar a modo tableta?' $S) veces"; fi
 if saca $X/u.img PANEL.INI $X/p3.ini && grep -q "^tableta_no_preguntar=1" $X/p3.ini && grep -q "^forma_de_uso=2" $X/p3.ini; then ok "PANEL.INI: tableta_no_preguntar=1 (y sigue en Automático)"; else ko "PANEL.INI: $(cat $X/p3.ini 2> /dev/null | head -c 300)"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
@@ -148,6 +152,41 @@ tr -d '\r' < $X/c.sal > $X/c.txt
 S=$X/c.txt
 mira "con el corrector: el diccionario de Pluma; «qeu tal estas» -> «Que tal estas»; y las propuestas («esta»: estas...)" "teclado: diccionario " "teclado: corrige Qeu -> Que" "teclado: propone: .*estas" "^campos: «Que tal estas»$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# ---- 5. (TABLETA-2) Pluma, con un teclado de verdad (el 8042, como la base puesta): tocar
+# con el dedo donde se escribe saca el teclado en pantalla; el botón «Teclado»; los ajustes
+# rápidos se cierran tocando fuera, tocando otra vez la barra y deslizando hacia arriba
+bash $N/oficina/pluma/hacer.sh $X/PLUMA.BIN > $X/pluma.txt 2>&1 || ko "pluma/hacer.sh: $(tail -2 $X/pluma.txt)"
+cp $X/d.img $X/p.img
+mcopy -o -i $X/p.img $X/PLUMA.BIN ::PLUMA.BIN
+printf 'nombre=Pluma 2\r\nprograma=\\PLUMA.BIN\r\ntipo=Oficina\r\n' > $X/PLUMA.MNU; mcopy -o -i $X/p.img $X/PLUMA.MNU ::MENU/PLUMA.MNU
+printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/p.img $X/P.INI ::PANEL.INI
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/p.img MODULOS= MEMORIA=256 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 10" ":desliza 600 300 150 300" ":pausa 2" ":tocaicono Pluma 2" ":pausa 8" ":toca 400 300" ":pausa 3" ":escribetec hola " ":pausa 2" ":captura tab-pluma" \
+  ":tocaen tableta: abajo Teclado" ":pausa 2" ":captura tab-pluma-sin" ":tocaen tableta: abajo Teclado" ":pausa 2" ":captura tab-pluma-con" \
+  ":toca 400 20" ":pausa 2" ":toca 400 480" ":pausa 2" ":toca 400 20" ":pausa 2" ":toca 410 22" ":pausa 2" ":toca 400 20" ":pausa 2" ":desliza 400 300 400 80" ":pausa 2" ":captura tab-sin-ajustes" > $X/p.sal 2>&1
+tr -d '\r' < $X/p.sal > $X/p.txt
+S=$X/p.txt
+mira "Pluma (su área de escribir no es un campo de controles.cas): tocar con el dedo donde está la «I» de escribir es un campo; el teclado en pantalla sale aunque haya un teclado de verdad (modo tableta, con el dedo)" \
+  "tableta: abro Pluma 2" "tableta: campo de texto (se ha tocado donde está la I de escribir)" "teclado: a la vista"
+mira "el botón «Teclado» de la barra de abajo: lo quita y lo vuelve a sacar" "tableta: Teclado: quitarlo" "teclado: escondido" "tableta: Teclado: sacarlo"
+mira "los ajustes rápidos se cierran tocando fuera, tocando otra vez la barra de arriba y deslizando hacia arriba" \
+  "tableta: los ajustes rápidos, recogidos (deslizando hacia arriba)"
+if [ "$(grep -c 'los ajustes rápidos, cerrados (se ha tocado fuera)' $S)" = 2 ]; then ok "(dos veces cerrados tocando fuera: abajo y en la barra de arriba)"; else ko "cerrados tocando fuera: $(grep -c 'cerrados (se ha tocado fuera)' $S) veces"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+
+# ---- 6. (TABLETA-2) la base como en la Acer: un concentrador USB en el xHCI con el teclado
+# detrás; se quita y se vuelve a poner (en caliente): se ve las dos veces
+cp $X/d.img $X/x.img
+ESCRIBE=1 DISCO=$X/x.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro" QEMU_MAS="$TAB -device qemu-xhci,id=x" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 12" ":monitor device_add usb-hub,bus=x.0,port=1,id=base" ":monitor device_add usb-kbd,bus=x.0,port=1.1,id=bk" ":pausa 7" ":monitor device_del base" ":pausa 7" \
+  ":monitor device_add usb-hub,bus=x.0,port=1,id=base2" ":monitor device_add usb-kbd,bus=x.0,port=1.1,id=bk2" ":pausa 7" > $X/x.sal 2>&1
+tr -d '\r' < $X/x.sal > $X/x.txt
+S=$X/x.txt
+mira "la base (un concentrador en el xHCI con el teclado): puesta, quitada y puesta otra vez, se ve cada vez" \
+  "usb: se enchufa el aparato 1, 0409:55AA, .*(xHCI): concentrador" "en el puerto 1 del concentrador 1; teclado" "base quitada (no hay teclado)"
+if [ "$(grep -c 'base acoplada (hay teclado)' $S)" = 2 ]; then ok "(«base acoplada» las dos veces)"; else ko "«base acoplada»: $(grep -c 'base acoplada' $S) veces"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+
 # el escritorio girado 90 grados (el menú del tapiz), con teclado y ratón
 cp $X/d.img $X/g.img
 CAPTURAS=$G DISCO=$X/g.img MODULOS= MEMORIA=128 ARRANQUE="escritorio" $N/probar.sh $X/SEMILLA.BIN \

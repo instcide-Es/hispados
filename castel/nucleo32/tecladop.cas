@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Tecladop
 
-    importar Tareas, Ventanas, Consola, Video, Mem32
+    importar Tareas, Ventanas, Consola, Video, Mem32, Raton
 
     público constante N_ESTADO = 24
     público variable tarea_teclado: nat32       ; la tarea de TECLADO.BIN (la lanza el escritorio; 0: ninguna)
@@ -54,7 +54,7 @@ módulo Tecladop
     ; ha pedido esconderlo (Atrás); 12, los cambios de campo; 13, el tamaño
     ; de la letra del modo tableta; 14, el alto de la barra de abajo; 15, el
     ; giro de la pantalla; 16, 1 si su ventana se ve; 17, las teclas de los
-    ; teclados de verdad; 18, la ventana del campo
+    ; teclados de verdad; 18, la ventana del campo; 19, 1 si lo último ha sido un dedo (la pantalla táctil)
     público función estado(d: puntero a ent32)
         variable k: nat32
         variable c: arreglo [4] de ent32
@@ -80,6 +80,7 @@ módulo Tecladop
         si teclado_visible entonces d[16] := 1 fin
         d[17] := ent32(teclas_físicas)
         d[18] := ent32(campo_id)
+        si último_toque entonces d[19] := 1 fin         ; (TABLETA-2) lo último, un dedo
     fin
 
     ; la ventana del teclado (de la tarea «dueño»), al pie de la pantalla

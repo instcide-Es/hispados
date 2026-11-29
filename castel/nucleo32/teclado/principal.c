@@ -22,6 +22,7 @@ static int pan, pal_, letra = -1;
 static int forzado_visto, forzado_on, ocultar_visto, oculto, campos_visto = -1;
 static u32 ajustes_tic;
 static int derecho, geometria_dicha = -1;
+static int fisicas_vistas = -1, campos_dedo = -1, con_dedo;
 
 static void pinta(void)
 {
@@ -134,7 +135,20 @@ int ofi_principal(const char *args)
 			if (visto)
 				pinta();
 		}
-		enseña(!oculto && (forzado_on || (e[TP_CAMPO] && !e[TP_FISICO])));
+		/* (TABLETA-2) con un teclado de verdad: se esconde al teclear en él */
+		if (e[TP_TECLAS_FISICAS] != fisicas_vistas) {
+			if (fisicas_vistas >= 0 && visto && !forzado_on)
+				oculto = 1;
+			fisicas_vistas = e[TP_TECLAS_FISICAS];
+		}
+		/* sale con un campo de texto si no hay teclado de verdad; y en el modo
+		 * tableta, al tocar el campo con el dedo aunque lo haya (la base de la
+		 * Acer puesta); o si se pide («Teclado») */
+		if (e[TP_CAMPOS] != campos_dedo) {
+			campos_dedo = e[TP_CAMPOS];
+			con_dedo = e[TP_DEDO];
+		}
+		enseña(!oculto && (forzado_on || (e[TP_CAMPO] && (!e[TP_FISICO] || (e[TP_TABLETA] && con_dedo)))));
 		while (so_lee_suceso(v, &s, 0)) {
 			r = 0;
 			if (s.clase == SO_BAJA && (s.botones & SO_BOTON_DER)) {

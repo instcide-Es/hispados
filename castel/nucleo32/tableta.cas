@@ -118,6 +118,9 @@ módulo Tableta
     variable aj_x, aj_y, aj_an, aj_al: arreglo [N_AJUSTES] de ent32
     variable preguntando_apagar: bool
     variable ajustes_dichos: bool               ; (dónde está cada botón, por el puerto serie: una vez)
+    variable aj_y0: ent32 = -1                  ; (TABLETA-2) dónde bajó el dedo en los ajustes (deslizar hacia arriba: se cierran)
+    constante N_ABAJO = 4                       ; (TABLETA-2) Atrás, Inicio, Teclado y Abiertas
+    variable abajo_dicho, teclado_pintado: bool
     variable ap_x, ap_y, ap_an, ap_al: arreglo [3] de ent32
 
     ; ---- las abiertas ----
@@ -715,12 +718,18 @@ módulo Tableta
         si l = nulo entonces devolver fin
         degradado(valor(l), 0, 0, pantalla.ancho, alto_abajo, BARRA_C, 0x081826)
         rectángulo(valor(l), 0, 0, pantalla.ancho, 2, BARRA_RAYA)
-        w := pantalla.ancho div 3
+        w := pantalla.ancho div N_ABAJO
         s := alto_abajo - renglón_b - 12                   ; el dibujo
         si s > u * 2 div 3 entonces s := u * 2 div 3 fin
-        para i desde 0 hasta 2 hacer
+        para i desde 0 hasta N_ABAJO - 1 hacer
             x := i * w
-            redondeado(valor(l), x + margen div 2, 6, w - margen, alto_abajo - 10, 10, 0x1C4469, 0x13314E, TODAS)
+            si i = 2 y teclado_visible entonces
+                ; (TABLETA-2) «Teclado» con el teclado a la vista: relleno de blanco, con borde amarillo
+                redondeado(valor(l), x + margen div 2, 6, w - margen, alto_abajo - 10, 10, AMARILLO, AMARILLO, TODAS)
+                redondeado(valor(l), x + margen div 2 + 4, 10, w - margen - 8, alto_abajo - 18, 8, BLANCO, 0xE6F0FA, TODAS)
+            sino
+                redondeado(valor(l), x + margen div 2, 6, w - margen, alto_abajo - 10, 10, 0x1C4469, 0x13314E, TODAS)
+            fin
             cx := x + w div 2
             cy := 6 + s div 2 + 2
             según nat16(i)
@@ -731,15 +740,52 @@ módulo Tableta
                     ; una casa: el tejado y la caja
                     pinta_casa(valor(l), cx, cy, s * 3 div 4)
                     t := "Inicio"
+                caso 2:
+                    ; (TABLETA-2) un teclado: la caja y sus teclas; a la vista, relleno
+                    pinta_teclita(valor(l), cx, cy, s, teclado_visible)
+                    t := "Teclado"
                 si no:
                     ; dos tarjetas una encima de otra
                     marco(valor(l), cx - s * 3 div 8 + s div 6, cy - s * 3 div 8, s * 3 div 4 - s div 6, s * 3 div 4 - s div 6, BLANCO)
                     rectángulo(valor(l), cx - s * 3 div 8, cy - s * 3 div 8 + s div 6, s * 3 div 4 - s div 6, s * 3 div 4 - s div 6, BLANCO)
                     t := "Abiertas"
             fin
-            centrado(valor(l), x, alto_abajo - renglón_b - 4, w, t, BLANCO, cara_b)
+            si i = 2 y teclado_visible entonces
+                centrado(valor(l), x, alto_abajo - renglón_b - 4, w, "Teclado (s\xA1)", TINTA, cara_b)
+            sino
+                centrado(valor(l), x, alto_abajo - renglón_b - 4, w, t, BLANCO, cara_b)
+            fin
+            si no abajo_dicho entonces dice3("tableta: abajo %s en (%u, %u)\n", nat32(t), nat32(cx), nat32(pantalla.alto - alto_abajo div 2)) fin
         fin
+        abajo_dicho := cierto
+        teclado_pintado := teclado_visible
         repintada(v_abajo, 0, 0, pantalla.ancho, alto_abajo)
+    fin
+
+    ; (TABLETA-2) el dibujo del botón «Teclado»: con el teclado a la vista, la
+    ; caja rellena de blanco y las teclas oscuras (no solo el color)
+    función pinta_teclita(ref l: Lienzo, cx: ent32, cy: ent32, s: ent32, puesto: bool)
+        variable w, h, x0, y0, i, j, c: ent32
+        variable tinta: nat32
+        w := s
+        h := s * 5 div 8
+        x0 := cx - w div 2
+        y0 := cy - h div 2
+        tinta := BLANCO
+        si puesto entonces
+            rectángulo(l, x0, y0, w, h, TINTA)
+            tinta := BLANCO
+        sino
+            marco(l, x0, y0, w, h, BLANCO)
+            marco(l, x0 + 1, y0 + 1, w - 2, h - 2, BLANCO)
+        fin
+        c := w div 6
+        para j desde 0 hasta 1 hacer
+            para i desde 0 hasta 4 hacer
+                rectángulo(l, x0 + 3 + i * c + c div 4, y0 + 3 + j * (h div 3), c div 2, h div 6, tinta)
+            fin
+        fin
+        rectángulo(l, x0 + w div 4, y0 + h - h div 4 - 2, w div 2, h div 6, tinta)
     fin
 
     función pinta_casa(ref l: Lienzo, cx: ent32, cy: ent32, s: ent32)
@@ -902,11 +948,19 @@ módulo Tableta
         preguntando_apagar := falso
         ajustes_dichos := falso
         v_ajustes := crear_ventana("Ajustes r\xA0pidos", 0, alto_arriba, pantalla.ancho, alto_ajustes(), SIN_MARCO ob ENCIMA, 0)
+        ; (TABLETA-2) como un menú: tocar fuera lo cierra (y ese toque no hace nada más)
+        emergente := v_ajustes
+        emergente_traga := cierto
+        aj_y0 := -1
         pinta_ajustes()
         dice0("tableta: los ajustes r\xA0pidos\n")
     fin
 
     función cierra_ajustes()
+        si v_ajustes <> 0 y emergente = v_ajustes entonces
+            emergente := 0
+            emergente_traga := falso
+        fin
         si v_ajustes <> 0 entonces cerrar_ventana(v_ajustes, 0) fin
         v_ajustes := 0
         preguntando_apagar := falso
@@ -960,7 +1014,14 @@ módulo Tableta
         variable e: Evento
         variable k: nat32
         mientras v_ajustes <> 0 y saca_evento(v_ajustes, 0, e) hacer
-            si e.clase = EV_RATÓN_SUBE entonces
+            si e.clase = EV_RATÓN_BAJA entonces
+                aj_y0 := ent32(e.b)
+            sino si e.clase = EV_RATÓN_SUBE y aj_y0 >= 0 y aj_y0 - ent32(e.b) > u div 2 entonces
+                ; (TABLETA-2) deslizar hacia arriba: se recogen
+                dice0("tableta: los ajustes r\xA0pidos, recogidos (deslizando hacia arriba)\n")
+                cierra_ajustes()
+                devolver
+            sino si e.clase = EV_RATÓN_SUBE entonces
                 si preguntando_apagar entonces
                     para k desde 0 hasta 2 hacer
                         si dentro_de(ent32(e.a), ent32(e.b), ap_x[k], ap_y[k], ap_an[k], ap_al[k]) entonces
@@ -981,6 +1042,7 @@ módulo Tableta
                     fin
                 fin
             sino si e.clase = EV_FUERA entonces
+                dice0("tableta: los ajustes r\xA0pidos, cerrados (se ha tocado fuera)\n")
                 cierra_ajustes()
             fin
         fin
@@ -1295,13 +1357,28 @@ módulo Tableta
         variable i: ent32
         mientras v_abajo <> 0 y saca_evento(v_abajo, 0, e) hacer
             si e.clase = EV_RATÓN_SUBE entonces
-                i := ent32(e.a) div (pantalla.ancho div 3)
+                i := ent32(e.a) div (pantalla.ancho div N_ABAJO)
                 según nat16(i)
                     caso 0: atrás()
                     caso 1: a_inicio()
+                    caso 2: botón_teclado()
                     si no: abre_abiertas()
                 fin
             fin
+        fin
+        si teclado_pintado <> teclado_visible entonces pinta_abajo() fin
+    fin
+
+    ; (TABLETA-2) «Teclado», en la barra de abajo: lo saca o lo quita a mano
+    ; (haya un teclado de verdad o no, y haya un campo o no)
+    función botón_teclado()
+        cierra_paneles()
+        si teclado_visible entonces
+            ocultar := ocultar + 1
+            dice0("tableta: Teclado: quitarlo\n")
+        sino
+            forzado := forzado + 1
+            dice0("tableta: Teclado: sacarlo\n")
         fin
     fin
 
@@ -1317,6 +1394,7 @@ módulo Tableta
     ; =========================================================================
     ; las barras, a la medida de ahora (al entrar y al girar la pantalla)
     función pon_barras()
+        abajo_dicho := falso
         si v_arriba = 0 entonces
             v_arriba := crear_ventana("tableta: arriba", 0, 0, pantalla.ancho, alto_arriba, SIN_MARCO ob ENCIMA, 0)
         sino

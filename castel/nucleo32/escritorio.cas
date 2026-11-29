@@ -2329,6 +2329,7 @@ módulo Escritorio
             giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
         fin
         si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
+        si base_puesta entonces devolver fin    ; (TABLETA-2) en la base, horizontal (salvo a mano)
         g := acel_giro
         si g <> 0 y g <> 90 y g <> 180 y g <> 270 entonces devolver fin
         ; (0.8.15) la pantalla se gira lo que dice el acelerómetro (Video.gira
@@ -4428,6 +4429,8 @@ módulo Escritorio
     variable automático_tableta: bool           ; se pasó a tableta en Automático (al volver el teclado, se vuelve)
     variable relanzado_teclado: nat32
     variable rodados_dichos, rodados_tic: nat32
+    variable campos_auto_dichos: nat32
+    variable registro_guardado, registro_tic: nat32
 
     ; ¿hay un teclado de verdad? (el 8042 de un portátil, uno USB o uno Bluetooth)
     función hay_teclado(): bool
@@ -4477,10 +4480,61 @@ módulo Escritorio
     fin
 
     ; cada segundo: lo que dice la forma de uso (y, en Automático, si hay teclado)
+    ; (TABLETA-2) el teclado de la base (el de la Acer va por USB por los
+    ; contactos: aparece y se va con rebotes) cuenta cuando lleva 2 s igual
+    variable con_crudo, con_estable, con_mirado: bool
+    variable con_igual: nat32
+    público variable base_puesta: bool          ; hay teclado (la base): la pantalla, derecha y sin girar sola
+
+    función teclado_estable(): bool
+        variable c: bool
+        c := hay_teclado()
+        si no con_mirado entonces
+            con_mirado := cierto
+            con_crudo := c
+            con_estable := c
+            con_igual := 10
+            base_puesta := c y no hay_8042()
+            devolver c
+        fin
+        si c <> con_crudo entonces
+            con_crudo := c
+            con_igual := 0
+        sino si con_igual < 10 entonces
+            con_igual := con_igual + 1
+        fin
+        si con_igual >= 2 y con_estable <> con_crudo entonces
+            con_estable := con_crudo
+            base_cambia(con_estable)
+        fin
+        devolver con_estable
+    fin
+
+    ; (TABLETA-2) la base acoplada o quitada: al ARRANQUE.TXT; con ella, la
+    ; pantalla vuelve a su giro normal (0 grados) y el acelerómetro no la
+    ; mueve (con la tableta inclinada en la base dice cosas raras); se puede
+    ; girar a mano
+    función base_cambia(con: bool)
+        si con entonces
+            apunta0("escritorio: base acoplada (hay teclado): la pantalla, sin girar\n")
+            guarda_arranque()
+            base_puesta := cierto
+            giro_veces := 0
+            si giro_pantalla <> 0 entonces
+                si gira_escritorio(0) entonces giro_visto := 0 fin
+            fin
+        sino
+            apunta0("escritorio: base quitada (no hay teclado)\n")
+            guarda_arranque()
+            base_puesta := falso
+            giro_veces := 0
+        fin
+    fin
+
     función vigila_forma()
         variable f: nat32
         variable con: bool
-        con := hay_teclado()
+        con := teclado_estable()
         Tecladop.hay_físico := con
         f := ajuste_leído(AJ_FORMA)
         si f <> forma_vista entonces
@@ -4561,6 +4615,12 @@ módulo Escritorio
         Tableta.giro_auto := no giro_bloqueado
         Tableta.hay_giro := acel_hay
         atiende()
+        si campos_auto <> campos_auto_dichos entonces
+            campos_auto_dichos := campos_auto
+            tomar_consola()
+            escribir("tableta: campo de texto (se ha tocado donde est\xA0 la I de escribir)\n")
+            soltar_consola()
+        fin
         si rodados <> rodados_dichos y tics - rodados_tic > HZ div 2 entonces
             rodados_tic := tics
             rodados_dichos := rodados
@@ -4658,6 +4718,12 @@ módulo Escritorio
                 recoger_huérfanas()
                 vigila_energía()                ; (PANEL) la batería baja y el botón de encendido
                 vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
+                ; (TABLETA-2) ARRANQUE.TXT, al disco cada 30 s si ha crecido (que no se quede corto)
+                si arranque_hecho y registro_largo <> registro_guardado y tics - registro_tic > 30 * HZ entonces
+                    registro_guardado := registro_largo
+                    registro_tic := tics
+                    guarda_arranque()
+                fin
                 si arranque_hecho entonces vigila_forma() fin     ; (TABLETA) la forma de uso: ¿hay teclado?
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin

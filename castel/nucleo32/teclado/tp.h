@@ -11,7 +11,7 @@
 enum {
 	TP_VERSION, TP_CAMPO, TP_CX, TP_CY, TP_CAN, TP_CAL, TP_PAN, TP_PAL, TP_TABLETA, TP_FISICO,
 	TP_FORZADO, TP_OCULTAR, TP_CAMPOS, TP_LETRA, TP_ABAJO, TP_GIRO, TP_VISIBLE, TP_TECLAS_FISICAS,
-	TP_VENTANA_CAMPO, TP_N = 24
+	TP_VENTANA_CAMPO, TP_DEDO, TP_N = 24
 };
 int tp_estado(int d[TP_N]);
 /* una tecla al programa del campo: la letra en la 437 de Hispa o una TECLA_
