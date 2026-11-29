@@ -438,8 +438,8 @@ sustituye:
         int 0x21
         pop es
         jnc .x
-        call borra_tmp
-        jmp sin_sitio
+        mov al, 70                  ; (auditoría vuelta 2, N6) el viejo ya no
+        jmp error                   ; está: el temporal es lo único, se queda
 .x:
         ret
 borra_tmp:

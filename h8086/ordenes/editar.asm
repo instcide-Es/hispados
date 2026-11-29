@@ -49,11 +49,14 @@ inicio:
         int 0x21
 .n0:
         mov di, nombre
-.n:
-        stosb
+        mov cx, 64                  ; (auditoría vuelta 2, N7) con tope: la cola
+.n:                                 ; llega a 126, y «nombre» mide 82 (y el
+        stosb                       ; temporal, NOMBRE.$$$, también)
         lodsb
         cmp al, ' '
-        ja .n
+        jbe .nf
+        loop .n
+.nf:
         mov byte [di], 0
         mov ax, sp                  ; hasta dónde puede crecer el texto
         sub ax, 1024
@@ -291,8 +294,8 @@ guardar:
         mov dx, tmpn
         mov di, nombre
         DOS 0x56
-        jc .mal_b
-        mov byte [cambiado], 0
+        jc .mal                     ; (auditoría vuelta 2, N6) el viejo ya no
+        mov byte [cambiado], 0      ; está: el temporal es lo único, se queda
         clc
         ret
 .mal_c:

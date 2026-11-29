@@ -324,10 +324,16 @@ instala:
         cmp al, ' '
         je .a
         mov byte [quitar], 0
-        cmp al, 'E'                 ; TECLADO EE.UU. (o EEUU): como /N
+        mov ah, al                  ; TECLADO EE.UU. (o EEUU): como /N. Las
+        and ah, 0xDF                ; dos «E» (auditoría vuelta 2, N10: con
+        cmp ah, 'E'                 ; una sola, «TECLADO ESPAÑOL» quitaba
+        jne .barra                  ; el español)
+        mov ah, [si]
+        and ah, 0xDF
+        cmp ah, 'E'
         je .q
-        cmp al, 'e'
-        je .q
+        jmp short .ya
+.barra:
         cmp al, '/'
         jne .ya
         cmp byte [si], '9'          ; /9: por INT 9 aunque la BIOS pregunte
