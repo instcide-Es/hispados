@@ -869,7 +869,7 @@ módulo Programa
             i := 0
             mientras i < n_datos hacer
                 v := dato(i)
-                si v yb DATO_GLOBAL <> 0 entonces
+                si dato_es_global(i) entonces
                     r := v yb 0x7FFF
                     si s_marcas(r) yb SM_VIVO <> 0 y s_marcas(r) yb SM_VISTO = 0 entonces
                         s_marca(r, SM_VISTO)
@@ -1023,7 +1023,7 @@ módulo Programa
         i := 0
         mientras i < n_datos hacer
             v := dato(i)
-            si v yb DATO_GLOBAL <> 0 entonces
+            si dato_es_global(i) entonces
                 r := v yb 0x7FFF
                 si s_marcas(r) yb SM_VIVO <> 0 entonces línea_global(r) fin
             sino si tx_vivo(v) entonces
@@ -1109,7 +1109,7 @@ módulo Programa
         i := 0
         mientras i < n_datos hacer
             v := dato(i)
-            si v yb DATO_GLOBAL <> 0 entonces
+            si dato_es_global(i) entonces
                 r := v yb 0x7FFF
                 si s_marcas(r) yb SM_VIVO <> 0 entonces línea_global(r) fin
             sino si tx_vivo(v) entonces
@@ -1280,7 +1280,7 @@ módulo Programa
         i := 0
         mientras i < n_datos y no hay_datos hacer
             v := dato(i)
-            si v yb DATO_GLOBAL <> 0 entonces
+            si dato_es_global(i) entonces
                 hay_datos := s_marcas(v yb 0x7FFF) yb SM_VIVO <> 0
             sino
                 hay_datos := tx_vivo(v)
@@ -1301,7 +1301,7 @@ módulo Programa
         i := 0
         mientras i < n_datos hacer
             v := dato(i)
-            si v yb DATO_GLOBAL <> 0 entonces
+            si dato_es_global(i) entonces
                 r := v yb 0x7FFF
                 si s_marcas(r) yb SM_VIVO <> 0 entonces línea_global(r) fin
             sino si tx_vivo(v) entonces

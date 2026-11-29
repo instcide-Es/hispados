@@ -5410,6 +5410,39 @@ todos tras tres códigos erróneos desde cualquier sitio (un bajo de R5) se
 queda a propósito: sin ella, el código de 6 cifras se podría tantear desde
 muchas IP a la vez.
 
+**La 0.8.16** (29/11, rama `pentium-0816`, sobre la 0.8.15, que no se
+publicó sola: Carlos, «júntalo todo»). Junta `acer-bluetooth` (el Bluetooth
+de la UART del Acer, BLE y Mandos-1, sección 14 tricies), `pentium-consolas`
+(Hispa-Nes, Hispa-System e Hispa-Spectrum, el paquete consolas 1.0: sección
+14 duotricies), `pentium-tableta` (el modo tableta, TECLADO.BIN, la base y su
+touchpad de precisión: 14 tertricies), `explorador-discos` (formatear y
+particionar, la llamada 251: 14 quatertricies) y `pentium-ntfs-exfat` (NTFS de
+solo lectura y exFAT, la 252: 14 quinquetricies). Lo que se ha hecho al
+juntar: las partes de las pruebas, renumeradas (65 la tableta, 66 las
+consolas, 67 los discos, 68 NTFS y exFAT; la 63 sigue siendo la multimedia) y
+`SOLO=8` (lo de `SOLO=32` sin las de la 0.8, para repartir la batería en el
+PC); el acelerómetro de mentira con lo de las dos ramas (las «derechas» antes
+de girar, de la 0.8.15, y la ventana casi plana de la Tableta-3); los
+sectores en crudo (64/65) con la copia única del pedido (Fable C1) y
+`admin_elevado` (M7) de la 0.8.15, y **sin el modo administrador, solo un
+sector y solo los de las tablas** (`se_lee_sin_admin`: el primero, lo de antes
+de la primera partición de un MBR, la cabecera y las entradas de una GPT y su
+copia del final, y el primero de cada partición; la rama dejaba leer los 34
+primeros y los 34 últimos de cualquier disco, y en un MBR o un disco sin tabla
+eso son archivos de un volumen; ni la visita de la consola remota);
+TECLADO.BIN, que la rama solo hacía para sus pruebas, en los medios
+(`sistema.sh`, como BT.BIN) y en la base; «¿Pasar a modo tableta?» se quita
+sola cuando ya hay teclado y ratón (con un ratón que llega después, el primer
+clic caía en «Sí»: la parte del USB en caliente); las consolas en el grupo
+«Todos los juegos». Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
+(los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
+pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4, reproduc 1.1, sonido
+1.1, win32 1.4 y termo 1.2.2). Agenda, comprim, juegos, mirador, pdf y tls
+cambian solo por la biblioteca común recompilada (llamadas.cas): se quedan
+los publicados.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
