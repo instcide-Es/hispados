@@ -494,6 +494,16 @@ lanza:
         mov [es:PSP_DTA], ax
         mov ax, [dta_seg]
         mov [es:PSP_DTA+2], ax
+        push ds                     ; (0.18, Ctrl+C) los vectores de INT 23h y
+        xor si, si                  ; 24h de ahora, al prefijo (0Eh y 12h):
+        mov ds, si                  ; al terminar el programa se reponen
+        mov si, 0x23 * 4
+        mov di, 0x0E
+        movsw
+        movsw
+        movsw
+        movsw
+        pop ds
         mov di, 0x5C                ; los dos nombres de archivo de la vieja
         call .fcb                   ; interfaz, en blanco
         mov di, 0x6C
@@ -699,6 +709,19 @@ termina:
         jne .q1                     ; archivos y su memoria)
         call h_cierra_de            ; sus archivos y su memoria
 .q1:
+        push ds                     ; (0.18, Ctrl+C) INT 23h e INT 24h, las
+        mov ds, dx                  ; que había cuando se lanzó (si el programa
+        xor ax, ax                  ; las cambió, no se quedan apuntando a una
+        mov es, ax                  ; memoria que se suelta)
+        mov si, 0x0E
+        mov di, 0x23 * 4
+        cli
+        movsw
+        movsw
+        movsw
+        movsw
+        sti
+        pop ds
         mov es, dx
         mov ax, [es:PSP_PADRE]
         mov [psp_act], ax

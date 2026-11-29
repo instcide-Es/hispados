@@ -95,6 +95,9 @@ inicio:
         rep stosb
         mov dx, dta_int
         DOS 0x1A
+        mov dx, c_int23             ; (0.18) Ctrl+C: el nuestro
+        mov ax, 0x2523
+        int 0x21
         call ent_ini                ; un entorno propio, con sitio para crecer
         int 0x11                    ; ¿pantalla monocroma?
         and al, 0x30
@@ -137,6 +140,39 @@ bucle:
         cld
         cmp word [lote_seg], 0
         je .teclado
+        ; (0.18) entre línea y línea del lote, ¿Ctrl+C? (un «:A / GOTO A» no
+        ; lee el teclado nunca); o lo hubo en lo de antes (hubo_c)
+        cmp byte [hubo_c], 0
+        jne .pregunta
+        mov ah, 1
+        int 0x16
+        jz .sigue
+        test ax, ax                 ; (Ctrl+Inter: 0000h)
+        jz .c
+        cmp al, 3
+        jne .sigue
+.c:
+        xor ah, ah
+        int 0x16
+        mov si, m_ctrl_c
+        call pon_cad
+.pregunta:
+        mov byte [hubo_c], 0
+        mov si, m_fin_lote
+        call pon_cad
+        DOS 0x08
+        and al, 0xDF
+        push ax
+        call pon_nl
+        pop ax
+        cmp al, 'N'
+        je .sigue
+.cierra:
+        call lote_cierra            ; todos (los de CALL también)
+        cmp word [lote_seg], 0
+        jne .cierra
+        jmp bucle
+.sigue:
         call lote_linea
         jc bucle
         cmp byte [si], '@'          ; «@»: esta no se enseña
@@ -153,6 +189,7 @@ bucle:
         call pon_nl
         jmp short .ejec
 .teclado:
+        mov byte [hubo_c], 0
         call pon_indicador
         mov byte [lin_buf], LIN_MAX
         mov dx, lin_buf
@@ -165,6 +202,49 @@ bucle:
 .ejec:
         call ejecuta_tubo
         jmp bucle
+
+; (0.18) INT 23h: Ctrl+C. Si es de un programa que hemos lanzado (no ha
+; puesto su propia INT 23h), se termina: el núcleo vuelve a nuestro 4Bh. Si es
+; nuestro (DIR /P, PAUSA, lo que se teclea...), se deja lo que se hacía: se
+; deshacen las redirecciones y la tubería, se suelta el borrador, y a bucle
+; (si hay un lote, pregunta si se termina)
+c_int23:
+        sti
+        mov byte [cs:hubo_c], 1
+        push ax
+        push bx
+        DOS 0x51
+        mov ax, cs
+        cmp bx, ax
+        pop bx
+        pop ax
+        je .mio
+        mov ax, 0x4C00
+        int 0x21
+.mio:
+        cli
+        mov ax, cs
+        mov ss, ax
+        mov sp, pila_fin
+        mov ds, ax
+        mov es, ax
+        sti
+        cld
+        call ejecuta_red.deshace
+        call ejecuta_tubo.borra
+        cmp word [borr_seg], 0
+        je .b
+        mov es, [borr_seg]
+        DOS 0x49
+        push cs
+        pop es
+        mov word [borr_seg], 0
+.b:
+        mov dx, dta_int
+        DOS 0x1A
+        jmp bucle
+m_ctrl_c    db "^C", 10, 0
+m_fin_lote  db "¿Terminar el lote? (S/N) ", 0
 
 ; el indicador: lo que diga la variable PROMPT (la pone INDICADOR), o «$P$G»,
 ; que es «A:\CARTAS>». $P la unidad y el directorio, $N la unidad, $G «>»,
@@ -3475,6 +3555,7 @@ o_h2        resw 1
 d_n         resw 1                  ; DIR: cuántos y cuánto ocupan
 d_total     resw 2
 borr_seg    resw 1                  ; el trozo de memoria de borrador
+hubo_c      resb 1                  ; (0.18) ha habido un Ctrl+C
 borr_tam    resw 1
 r_sal       resw 1                  ; los archivos de la redirección
 r_ent       resw 1
