@@ -482,7 +482,7 @@
 #      posponer, la repetición semanal, el Reloj y la bandeja.
 #   SOLO=errores ./pruebas.sh     solo la primera parte (no arranca QEMU)
 #   SOLO=32 ./pruebas.sh          la primera, la octava y la novena (lo de 32 bits)
-#   SOLO=8 ./pruebas.sh           (0.8.16) lo de SOLO=32 sin las de la 0.8: la primera, la octava, la novena y la décima
+#   SOLO=8 ./pruebas.sh           (0.8.16) la primera y la octava (lo de SOLO=32 sin las de la 0.8, la novena ni la décima)
 #   SOLO=06 ./pruebas.sh          la primera y la novena (lo nuevo de Hispa-Pentium 0.6)
 #   SOLO=07 ./pruebas.sh          la primera y la décima (instalar en el disco: la 0.7)
 #   SOLO=08 ./pruebas.sh          la primera y las de la 0.8 (de la undécima a la decimocuarta)
@@ -650,7 +650,7 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-# (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 (la octava, con la novena y la décima),
+# (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
 case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
@@ -2008,7 +2008,7 @@ fi   # SOLO=06, SOLO=07
 G=$P/graf
 N=$P/n06
 mkdir -p $G $N
-if [ "${SOLO:-}" != 07 ] && [ "${SOLO:-}" != 08 ]; then
+if [ "${SOLO:-}" != 07 ] && [ "${SOLO:-}" != 08 ] && [ -z "${SIN08:-}" ]; then   # (0.8.16) SOLO=8, sin ella (la hace SOLO=06)
 echo "== Hispa-Pentium 0.6: los discos SATA (AHCI), las unidades con letra, el permiso de escritura por disco =="
 hechos=1
 for c in 16 32 mbr; do
@@ -2280,8 +2280,9 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     monu quit 0.5; wait $QPID 2> /dev/null; QPID=
     tr -d '\r' < $N/gsin.sal | iconv -f CP437 -t UTF-8 > $N/gsin.txt
     S=$N/gsin.txt
-    # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT
-    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 45 archivos que ha traído el cargador hacen de unidad M:" $S \
+    # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT;
+    # (0.8.16) 48, con FORMATEA y PARTICIO (DISCOS) y TECLADO (TABLETA)
+    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 48 archivos que ha traído el cargador hacen de unidad M:" $S \
       && grep -q "escritorio: lanzo .BLOC.BIN" $S; then
       ok "la entrada «sin tocar el USB, los discos ni la red»: ni una línea de USB ni de discos, la unidad del sistema es M: (en memoria) y de ella se lanza el Bloc de notas"
     else ko "la entrada «sin tocar el USB ni los discos» no arranca como la 0.5:"; sed 's/^/        /' $S | head -10; fi
@@ -2350,7 +2351,7 @@ fi   # SOLO=07
 # del disco (GRUB en el MBR y en el hueco de delante de la partición) y el
 # asistente del primer arranque (uasiste.cas). Lo que se instala (el núcleo,
 # los programas, BOOT.IMG y CORE.IMG) sale de la memoria USB que hace usb.sh.
-if [ "${SOLO:-}" != 08 ]; then
+if [ "${SOLO:-}" != 08 ] && [ -z "${SIN08:-}" ]; then   # (0.8.16) SOLO=8, sin ella (la hacen SOLO=06 y 07)
 echo "== Hispa-Pentium 0.7: instalar en el disco duro (INSTALAR), arrancar de él y el asistente del primer arranque =="
 if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/grub/i386-pc ] && command -v parted > /dev/null; then
 Z=$P/n07
