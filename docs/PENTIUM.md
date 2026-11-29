@@ -5445,7 +5445,19 @@ su etiqueta T_n y no por su sitio en la tabla de los textos (`tablas.cas`,
 «ensamblador», que CASTEL32 guarda como textos, ahora al 89 %) el sitio pasaba
 de 7FFFh, se tomaba por una global y el texto no salía (T_40 sin definir); el
 tope de la prueba del gasto, 95 % para los textos y 60 % para el árbol (lo que
-falta: las referencias de 32 bits o las letras fuera del núcleo). Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+falta: las referencias de 32 bits o las letras fuera del núcleo). Y **ENSAMB32**
+(`montador.cas`): las etiquetas con nombre, en 512 K si hay memoria (en el DOS,
+ENSAMBLA sigue con sus 192 K): con este núcleo, «demasiadas etiquetas». Lo
+que salió con la batería: la forma de uso del escritorio se llamaba
+`forma_vista` y `nombre_forma`, como la del puntero de Ventanas y Cursores, y
+las tapaba (el puerto serie decía «puntero: forma 2 (Automático)»): ahora
+`forma_uso_vista` y `nombre_forma_uso`; al apagar o reiniciar, el escritorio
+no espera a la ventana del teclado en pantalla (TECLADO.BIN no atiende
+«cerrar»: con él en la base, apagar se quedaba en «Estos programas no se han
+cerrado»); las consolas leen los mandos configurados (MANDOS-1) en el orden de
+dentro, tipo Xbox, por su sitio (el Círculo del DualShock 4 daba la B de la
+NES); y en las pruebas, el Cuadrado del DualShock 4 es la X (la multimedia),
+48 archivos en M: y `SOLO=8` solo con la octava. Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
 consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
 (los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
 pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
