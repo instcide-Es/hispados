@@ -212,7 +212,7 @@ done
 
 echo "== Hispa-8086: el reinicio de verdad, grabado =="
 ESPERA=8 h86 $H86 'basic#SOUND 440, 300' reset
-grep -qF "Hispa-8086 0.12 - de la familia Hispa-DOS" $T/scr.txt && ok "vuelve a arrancar" || ko "no vuelve a arrancar"
+grep -qE "Hispa-8086 0\.[0-9]+ - de la familia Hispa-DOS" $T/scr.txt && ok "vuelve a arrancar" || ko "no vuelve a arrancar"
 grabado 440
 rm -rf $T
 

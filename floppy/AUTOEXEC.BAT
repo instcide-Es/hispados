@@ -17,12 +17,14 @@ IF "%CONFIG%"=="INSTALAR" GOTO INSTALAR
 REM SOLO-MEDIO]
 
 REM ---- Normal ----
+REM HSPSND, el primero: sus bloques de DMA (16 KB) no pueden cruzar una
+REM frontera de 64 KB; cuanto más abajo empieza, menos memoria pierde.
+A:\HISPADOS\HSPSND /VOL:80
 TECLADO SP
 A:\HISPADOS\HSPRATON
 REM Mandos de juego (USB, puerto de juegos...): solo se queda si hay alguno.
 REM Se configuran en A:\HISPADOS\MANDO.INI; MANDO los enseña.
 A:\HISPADOS\HSPJOY
-A:\HISPADOS\HSPSND /VOL:80
 REM Red por cable: el controlador (HSPRED) ya no se carga al arrancar: ocupa
 REM 13 KB de memoria convencional, que les faltan a los juegos y programas
 REM grandes. ACTUALIZAR lo carga solo cuando lo necesita; para CONFRED, PING,

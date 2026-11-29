@@ -113,9 +113,10 @@ fi
 # ---- en QEMU: el disquete con el módulo y las ROM ----
 disco() {
   cp "$IMG" $T/f.img
-  # (sitio: fuera lo que aquí no se usa)
+  # (sitio: fuera lo que aquí no se usa; HSPCD, que su CONFIG.SYS no carga:
+  # desde la 0.9.33 ocupa 5 KB más y el módulo y las ROM ya no cabían)
   mdel -i $T/f.img ::HISPADOS/HISPA.WAV ::HISPADOS/AUDICION.COM ::HISPADOS/JUEGOS/HISPANES.HVP \
-    ::HISPADOS/JUEGOS/HISPASMS.HVP ::HISPADOS/JUEGOS/SOLITARI.HVP > /dev/null 2>&1
+    ::HISPADOS/JUEGOS/HISPASMS.HVP ::HISPADOS/JUEGOS/SOLITARI.HVP ::HISPADOS/HSPCD.SYS > /dev/null 2>&1
   printf 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nFILES=30\r\n' > $T/CONFIG.SYS
   mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
   mcopy -o -i $T/f.img $B/HISPASNS.HVP ::HISPADOS/JUEGOS/HISPASNS.HVP

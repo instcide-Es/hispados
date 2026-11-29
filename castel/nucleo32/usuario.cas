@@ -248,7 +248,7 @@ módulo Usuario
         nombre: arreglo [41] de byte            ; el modelo del disco
         etiqueta: arreglo [12] de byte          ; el nombre del volumen
         quitable: byte                          ; 1: una memoria USB que se puede quitar con seguridad (130); 2: (CD) se puede expulsar (132)
-        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee)
+        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee); [1]: (CD-MÚSICA) las pistas del CD de música
     fin
 
     ; lo que se da de un disco (la llamada 63; es la misma de llamadas.cas)
@@ -2444,6 +2444,7 @@ módulo Usuario
                         i.quitable := 2
                         i.total_k := 0
                         i.relleno[0] := estado_cd(d)
+                        si i.relleno[0] = 2 y discos[d].cuál < MAX_LECTORES entonces i.relleno[1] := byte(lectores[discos[d].cuál].pistas) fin    ; (CD-MÚSICA)
                     fin
                     copiar_memoria(dirección(i.nombre[0]), dirección(discos[d].modelo[0]), 40)
                     devolver 1

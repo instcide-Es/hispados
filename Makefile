@@ -102,6 +102,12 @@ $(B)/XMSTEST.COM: tests/progs/xmstest.asm | $(B)
 # [VDS] la prueba de los Virtual DMA Services de HSPEMM (tests/run_vds_tests.sh)
 $(B)/VDSTEST.COM: tests/progs/vdstest.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [NDIS 2] PMPRUEBA (cadena de dispositivos e imagen de PROTOCOL.INI) y PKTARP
+# (ARP por INT 60h): tests/run_ndis_tests.sh
+$(B)/PMPRUEBA.COM: tests/progs/pmprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/PKTARP.COM: tests/progs/pktarp.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # el mapa E820 con huecos y lo que lo comprueba (tests/run_xmshueco_tests.sh)
 $(B)/E820SIM.SYS: tests/progs/e820sim.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -126,6 +132,19 @@ $(B)/DPMI32.COM: tests/progs/dpmi32.asm | $(B)
 # [HISPA-486] HW32: programas Win32 de consola sobre HSPDPMI (docs/486/HISPA-486.md)
 $(B)/HW32.COM: utils/hw32.asm utils/hw32k.inc utils/hw32hilo.inc lib/version.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] un CD de música simulado (MSCDEX) para la prueba del Reproductor
+# de Hispa-486 (tests/run_reproductor486_tests.sh)
+$(B)/CDSIMW.COM: tests/progs/cdsimw.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] el Reproductor de Hispa-Pentium como programa Win32 de Hispa-486
+# (docs/486/REPRODUCTOR.md): el mismo código, con so_w32.c (hacer_w32.sh)
+REPROSRC = $(wildcard castel/nucleo32/reproductor/*.c castel/nucleo32/reproductor/*.h)
+$(B)/REPRODUC.EXE: $(REPROSRC) castel/nucleo32/reproductor/hacer_w32.sh $(B)/MSVCRT.DLL $(B)/WINMM.DLL tools/elf2pe.py ventanas/win32.inc | $(B)
+	castel/nucleo32/reproductor/hacer_w32.sh $@
+# [CD-MÚSICA] el CD de sonido de WINMM (MCI «cdaudio») en Hispa-486
+$(B)/MCICD.EXE: tests/progs/mcicd.c $(W32DEP) $(B)/WINMM.DLL | $(B)
+	$(CC32) -c $< -o $(B)/mcicd.o
+	python3 tools/elf2pe.py --gui -e inicio -o $@ -l $(B)/WINMM.DLL $(W32L) $(B)/mcicd.o
 $(B)/PEHOLA.EXE: tests/progs/pehola.asm | $(B)
 	$(NASM) -f bin -o $@ $<
 $(B)/PEFALTA.EXE: tests/progs/pehola.asm | $(B)
@@ -387,6 +406,14 @@ $(B)/WINVAR.EXE: tests/progs/winvar.c tests/progs/winvar.rc tests/progs/win32gdi
 	python3 tools/elf2pe.py --gui -o $@ --res tests/progs/winvar.rc $(W32L) $(B)/winvar.o
 $(B)/PLAYWAV.COM: utils/playwav.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] el reproductor de CD de música (y de WAV) de Hispa-386 y su
+# CD simulado para las pruebas (tests/run_cdmusica_tests.sh)
+$(B)/CDMUSICA.COM: utils/cdmusica.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/CDSIMU.COM: tests/progs/cdsimu.asm | $(B)
+	$(NASM) -f bin -o $@ $<
+$(B)/CDLEE.COM: tests/progs/cdlee.asm | $(B)
+	$(NASM) -f bin -o $@ $<
 $(B)/SONIDO.COM: utils/sonido.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 # AUDICION: prueba de sonido con preguntas de sí o no (docs/AUDICION.md)
@@ -409,7 +436,7 @@ $(B)/APAGAR.COM: utils/apagar.asm lib/util.inc lib/silencio.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/REINICIAR.COM: utils/apagar.asm lib/util.inc lib/silencio.inc | $(B)
 	$(ASM) -DREINICIAR -o $@ $(B)/gen/$<
-$(B)/HSPCD.SYS: drivers/hspcd.asm | $(B)
+$(B)/HSPCD.SYS: drivers/hspcd.asm lib/hspcdaud.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/KEYB.COM: utils/keyb.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -471,6 +498,16 @@ $(B)/ACTPRUEB.COM: $(B)/ACTUALIZAR.COM tests/firma/clave_prueba.inc
 	python3 tools/tam_com.py $@
 RED = $(B)/HSPRED.COM $(B)/CONFRED.COM $(B)/PING.COM $(B)/DESCARGAR.COM $(B)/CONSOLA.COM $(B)/ACTUALIZAR.COM
 NDIS2 = $(B)/HSPPMAN.SYS $(B)/HSPNDIS.COM
+# CD con el driver de DOS del lector (el del fabricante) e interfaz de MSCDEX
+# (INT 2Fh 15xxh): HSPCDX.SYS (docs/UNIDADES.md, «CD con el driver del lector»)
+CDX = $(B)/HSPCDX.SYS
+$(B)/HSPCDX.SYS: drivers/hspcdx.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/CDXTEST.COM: tests/progs/cdxtest.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# para la memoria USB de prueba del CD (tools/mkprueba_cd.sh)
+$(B)/CDPRUEBA.COM: tests/progs/cdprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # Wi-Fi de Hispa-486 (docs/WIFI.md): HSPWIFI.COM (residente, packet driver),
 # su núcleo de 32 bits HSPWIFI.BIN (wifi/: la radio Broadcom con los fuentes
 # de brcmsmac y bcma de Linux, 802.11 y WPA2 propios) y la orden WIFI. El
@@ -1141,7 +1178,7 @@ $(B)/BOOTIA32.EFI: $(HBEFI32) hispabios/pe.inc $(HBBIOS32) $(B)/FUENTE16.BIN
 	$(NASM) -f bin -I hispabios/ -I $(B)/ -o $@ hispabios/efi32.asm
 hispabios: $(HBEFI)
 
-usb dist: $(IMG) $(NDIS2) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(wildcard usb/* floppy/*)
+usb dist: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(CDX) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(wildcard usb/* floppy/*)
 	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	HVPA="$(notdir $(HVPA) $(HVPO))" HVPO="$(notdir $(HVPO))" PROGSDAT="$(PROGSDAT)" python3 tools/mkusb.py
 
@@ -1153,8 +1190,8 @@ usb dist: $(IMG) $(NDIS2) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO)
 # ejemplo en \HISPA32, el Navegador en \HISPADOS\INTERNET (lo del disquete
 # «Internet») y la red puesta sola al arrancar (HSPRED y HSPWIFI /AUTO). Todo por tools/mkusb.py (docs/486/HISPA-486.md, «La
 # imagen»). Hacen falta gcc -m32 (los programas en C) y mtools.
-H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE)
-usb486: $(IMG) $(NDIS2) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(B)/COMCTL32.DLL $(B)/UCRT.DLL $(DXDLL) $(GLDLL) $(H32EXE) $(INTERNET) $(B)/internet.img w32/navega/NAVEGA.INI w32/navega/LEEME.TXT $(wildcard usb/* floppy/* sistema/486/*)
+H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE) $(B)/REPRODUC.EXE
+usb486: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(CDX) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(B)/COMCTL32.DLL $(B)/UCRT.DLL $(DXDLL) $(GLDLL) $(H32EXE) $(INTERNET) $(B)/internet.img w32/navega/NAVEGA.INI w32/navega/LEEME.TXT $(wildcard usb/* floppy/* sistema/486/*)
 	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	HVPA="$(notdir $(HVPA) $(HVPO))" HVPO="$(notdir $(HVPO))" PROGSDAT="$(PROGSDAT)" python3 tools/mkusb.py 486
 
@@ -1252,7 +1289,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(B)/VDSTEST.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
@@ -1312,6 +1349,7 @@ test: $(TEST_DEPS)
 	tests/run_hispabios_tests.sh
 	tests/run_sys_tests.sh $(IMG)
 	tests/run_keyb_tests.sh $(IMG)
+	tests/run_teclado_es_tests.sh
 	tests/run_usbnative_tests.sh $(IMG)
 	tests/run_usbhid_tests.sh $(IMG)
 	tests/run_usbhub_tests.sh $(IMG)
@@ -1336,6 +1374,12 @@ test: $(TEST_DEPS)
 	tests/run_instalar_sonido_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG) ahci
+	tests/run_cdmusica_tests.sh $(IMG)
+	tests/run_cdx_tests.sh $(IMG)
+	tools/mkprueba_cd.sh > /dev/null && tests/run_prueba_cd_tests.sh
+	tests/run_ndis_tests.sh $(IMG)
+	tools/mkprueba_ndis.sh > /dev/null && tests/run_prueba_ndis_tests.sh
+	tests/run_reproductor486_tests.sh $(IMG)
 	tests/run_cd_imagen_tests.sh
 	tests/run_edit_tests.sh $(IMG)
 	tests/run_deltree_tests.sh $(IMG)

@@ -16,6 +16,9 @@
  * Sala limpia: hecho a partir de la documentación pública del API.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "dx.h"
+/* [CD-MÚSICA] el CD de sonido (MCI «cdaudio»): en Hispa-Pentium por la
+ * llamada 134; en Hispa-486, por DeviceIoControl (más abajo) */
+#define CD_SONIDO
 
 void *memcpy(void *d, const void *s, u32 n) { hx_copia(d, s, n); return d; }
 void *memset(void *d, int c, u32 n) { u8 *p = d; while (n--) *p++ = c; return d; }
@@ -106,7 +109,7 @@ static u8 *salida;
 static void tic_init(void);
 static void hechos_avisar(void);
 static void eventos_tocar(void);
-#ifdef HISPA_PENTIUM
+#ifdef CD_SONIDO
 static void cd_rellena_si(void);    /* (JUEGOS) el CD de sonido, más abajo */
 #endif
 static u32 mez_ganancia;           /* (HL) el volumen del mezclador (0..4096), más abajo */
@@ -237,7 +240,7 @@ void WINAPI HispaMezBomba(void) {
     ult = ahora;
   }
   en_bomba = 0;
-#ifdef HISPA_PENTIUM
+#ifdef CD_SONIDO
   cd_rellena_si();                  /* (JUEGOS) el CD, si no tiene su hilo */
 #endif
   hechos_avisar();
@@ -1117,7 +1120,8 @@ static int mci_abre(const char *arch, const char *alias) {
 }
 static void mci_cierra(int k) { HispaMezQuita(&mci[k].voz); hx_soltar(mci[k].buf); mci[k].buf = NULL; }
 /* ======================= (JUEGOS) el CD de sonido (MCI «cdaudio») =======================
- * Solo en Hispa-Pentium: las pistas (READ TOC) y sus muestras en crudo (READ
+ * En Hispa-Pentium y en Hispa-486 ([CD-MÚSICA]: por DeviceIoControl, arriba):
+ * las pistas (READ TOC) y sus muestras en crudo (READ
  * CD, 2352 octetos por sector: 44,1 kHz, 16 bits, estéreo) por la llamada
  * 134 del núcleo, la del CD de música del Reproductor (HispaCDAudio, de
  * WIN32.BIN), a un anillo de 4 s que suena como una voz
@@ -1127,11 +1131,62 @@ static void mci_cierra(int k) { HispaMezQuita(&mci[k].voz); hx_soltar(mci[k].buf
  * position, mode, media present, type track, current track, ready), play
  * from/to (con notify: MM_MCINOTIFY a la ventana, como lo esperan los juegos
  * para repetir la pista), stop, pause, resume, seek, close. */
+#ifdef CD_SONIDO
 #ifdef HISPA_PENTIUM
 u32 WINAPI HispaCDAudio(u32 op, u32 letra, void *d, u32 lba, u32 n);
 int WINAPI HispaHilosDeVerdad(void);
+#else
+/* [CD-MÚSICA] en Hispa-486 (y en un Windows): el CD como en Windows,
+ * CreateFileA("\\.\X:") y DeviceIoControl (IOCTL_CDROM_READ_TOC, en MSF, e
+ * IOCTL_CDROM_RAW_READ); el KERNEL32 de Hispa-486 lo lleva a MSCDEX (HSPCD).
+ * Lo mismo que HispaCDAudio de Hispa-Pentium: op 0, las pistas (como READ TOC
+ * en LBA: 4 octetos y 8 por pista, con la AAh); op 1, n sectores en crudo.
+ * Letra 0: el primer lector (de la C: a la Z:). Sin hilos: lo llena la bomba */
+#define HispaHilosDeVerdad() 0
+HANDLE WINAPI CreateThread(void *, u32, void *, void *, u32, u32 *);
+u32 WINAPI GetDriveTypeA(const char *);
+int WINAPI DeviceIoControl(HANDLE, u32, void *, u32, void *, u32, u32 *, void *);
+static HANDLE cd_lector(u32 letra) {
+  char r[8] = { 'C', ':', '\\', 0 };
+  if (!letra) {
+    for (letra = 'C'; letra <= 'Z'; letra++) { r[0] = (char)letra; if (GetDriveTypeA(r) == 5) break; }
+    if (letra > 'Z') return (HANDLE)-1;
+  }
+  r[0] = '\\'; r[1] = '\\'; r[2] = '.'; r[3] = '\\'; r[4] = (char)letra; r[5] = ':'; r[6] = 0;
+  return CreateFileA(r, 0x80000000u, 3, NULL, 3, 0, NULL);
+}
+static u32 HispaCDAudio(u32 op, u32 letra, void *destino, u32 lba, u32 n) {
+  HANDLE h = cd_lector(letra);
+  u8 *o = destino;
+  u32 hecho = 0, r = (u32)-1;
+  if (h == (HANDLE)-1) return r;
+  if (op == 0) {
+    static u8 t[804];
+    if (DeviceIoControl(h, 0x24000, NULL, 0, t, sizeof t, &hecho, NULL) && hecho >= 12) {
+      u32 k, fin = ((u32)t[0] << 8 | t[1]) + 2;
+      if (fin > hecho) fin = hecho;
+      hx_copia(o, t, 4);
+      for (k = 4; k + 8 <= fin; k += 8) {
+        u32 l = (u32)t[k + 5] * 4500 + (u32)t[k + 6] * 75 + t[k + 7];
+        l = l >= 150 ? l - 150 : 0;
+        hx_copia(o + k, t + k, 4);
+        o[k + 4] = (u8)(l >> 24); o[k + 5] = (u8)(l >> 16); o[k + 6] = (u8)(l >> 8); o[k + 7] = (u8)l;
+      }
+      r = fin;
+    }
+  } else if (n && n <= 64) {
+    u32 p[4];
+    p[0] = lba << 11; p[1] = lba >> 21; p[2] = n; p[3] = 2;   /* CDDA */
+    if (DeviceIoControl(h, 0x2403E, p, sizeof p, destino, n * 2352, &hecho, NULL) && hecho == n * 2352) r = hecho;
+  }
+  CloseHandle(h);
+  return r;
+}
+#endif
 typedef u32 (WINAPI *HILO_W)(void *);
+#ifdef HISPA_PENTIUM
 HANDLE WINAPI CreateThread(void *, u32, HILO_W, void *, u32, u32 *);
+#endif
 #define CD_ID 0x4344                /* el número del dispositivo «cdaudio» */
 #define CD_TRAMAS (44100 * 4)       /* el anillo: 4 s */
 #define SECT 588                    /* tramas por sector */
@@ -1236,7 +1291,7 @@ static u32 cd_abre(void) {
   cd_lee_toc();
   if (!cd.con_hilo && HispaHilosDeVerdad()) {
     cd.con_hilo = 1;
-    if (!CreateThread(NULL, 0x10000, hilo_cd, NULL, 0, NULL)) cd.con_hilo = 0;
+    if (!CreateThread(NULL, 0x10000, (void *)hilo_cd, NULL, 0, NULL)) cd.con_hilo = 0;
   }
   return 0;
 }
@@ -1252,9 +1307,11 @@ static u32 cd_a_lba(u32 v, int fin) {
   if (cd.formato == F_TMSF) {
     u32 t = v & 0xFF, k = t - cd.primera;
     if (t < (u32)cd.primera || k >= (u32)cd.n) return 0xFFFFFFFF;
-    { u32 m = (v >> 8) & 0xFF, s = (v >> 16) & 0xFF, f = v >> 24, l = cd.lba[k] + m * 4500 + s * 75 + f;
-      if (fin && !(v & 0xFFFFFF00)) l = cd.lba[k + 1];   /* «to pista»: hasta que acaba */
-      return l; }
+    /* como en Windows: «to 3» es el PRINCIPIO de la pista 3 («from 2 to 3»
+     * toca solo la 2; la última, sin «to»). (fin: sin uso, como antes) */
+    (void)fin;
+    { u32 m = (v >> 8) & 0xFF, s = (v >> 16) & 0xFF, f = v >> 24;
+      return cd.lba[k] + m * 4500 + s * 75 + f; }
   }
   if (cd.formato == F_MSF) return de_msf(v);
   return (u32)hx_div64((u64)v * 75, 1000);
@@ -1459,7 +1516,7 @@ static u32 cd_cadena(const char *o, const char *s, char *ret, u32 nret, HWND cb)
 
 /* (HL) el número de un dispositivo MCI abierto, por su nombre */
 u32 WINAPI mciGetDeviceIDA(const char *n) {
-#ifdef HISPA_PENTIUM
+#ifdef CD_SONIDO
   if (n && cd.abierto && cd_es(n)) return CD_ID;     /* el CD de sonido */
 #endif
   (void)n;
@@ -1475,7 +1532,7 @@ u32 WINAPI mciSendStringA(const char *orden, char *ret, u32 nret, HWND cb) {
   if (ret && nret) ret[0] = 0;
   pal(&s, o, sizeof o);
   pal(&s, a, sizeof a);
-#ifdef HISPA_PENTIUM
+#ifdef CD_SONIDO
   if (cd_es(a)) return cd_cadena(o, s, ret, nret, cb);    /* (JUEGOS) el CD de sonido */
 #endif
   if (igual(o, "open")) {
@@ -1517,7 +1574,7 @@ u32 WINAPI mciSendStringA(const char *orden, char *ret, u32 nret, HWND cb) {
   return 261;                       /* MCIERR_UNRECOGNIZED_COMMAND */
 }
 u32 WINAPI mciSendCommandA(u32 id, u32 m, u32 f, u32 p) {
-#ifdef HISPA_PENTIUM
+#ifdef CD_SONIDO
   /* (JUEGOS) el CD de sonido: abrirlo por su tipo («cdaudio», o el número
    * MCI_DEVTYPE_CD_AUDIO) y lo demás por su número */
   if (m == 0x803 && p) {                                          /* MCI_OPEN */

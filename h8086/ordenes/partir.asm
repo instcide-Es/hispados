@@ -25,7 +25,6 @@
 
         jmp inicio
 %include "util.inc"
-%include "sectores.inc"         ; (MBR_COD y ARR_COD: lo que miden sin los ceros del final)
 
 inicio:
         cld
@@ -60,6 +59,8 @@ inicio:
         sub al, '0'
         mov [numero], al
         inc si
+        cmp byte [si], ' '          ; (una cifra sola: con «12» ganaba el 2, y
+        ja .uso                     ; con /A ni se preguntaba)
         jmp .arg
 .a2:
         call mayus
@@ -491,7 +492,7 @@ m_e_escribir db "Error al escribir en el disco.", 10, 0
 
 ; el código del sector de particiones, tal como sale de ensamblar
 mbr_codigo:
-        incbin "../mbr.bin", 0, MBR_COD
+        incbin "../mbr.bin"
 
         absolute $
             alignb 2

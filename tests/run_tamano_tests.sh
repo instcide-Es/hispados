@@ -149,7 +149,7 @@ mcopy -o -i $T/f.img $T/CENTRO.INI ::HISPADOS/CENTRO.INI
   mon quit
 } | run 240
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "Ratón PS/2 con rueda (IntelliMouse)"
 # -- el grupo, alargado hasta abajo, con la barra (aún hay sitio para 4 columnas) --
 chk $T/a1.ppm tam 800 600 marco 100 300 460 300 activa titulo 100 300 activa "Muchos" \

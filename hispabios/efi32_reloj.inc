@@ -854,6 +854,10 @@ despachador:
 .devolver:
         mov eax, [V(bios_base)]
         inc dword [eax + 320]           ; T_TEC_N
+        mov ecx, [V(keydata) + 4]       ; (0.7) Mayús/Ctrl/Alt/AltGr y los
+        mov [eax + 328], ecx            ; bloqueos, para el teclado español
+        mov cl, [V(keydata) + 8]        ; (T_TEC_EST, T_TEC_TOG: k_keyb)
+        mov [eax + 332], cl
         movzx eax, word [V(keydata)]    ; ScanCode (bajo)
         movzx edx, word [V(keydata) + 2]   ; UnicodeChar (alto)
         shl edx, 16
@@ -869,6 +873,8 @@ despachador:
         jnz .sin_tecla
         mov eax, [V(bios_base)]
         inc dword [eax + 320]           ; T_TEC_N
+        mov dword [eax + 328], 0        ; (sin el estado de las teclas)
+        mov byte [eax + 332], 0
         mov eax, [V(tecla_efi)]         ; ScanCode (bajo) y UnicodeChar (alto)
         jmp .fin
 .sin_tecla:

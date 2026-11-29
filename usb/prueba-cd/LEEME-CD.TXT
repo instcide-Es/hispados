@@ -1,0 +1,14 @@
+Prueba del CD/DVD (@FECHA@, @VERSION@)
+
+Con un CD o DVD de datos en el lector: arranque, elija en el menú la 1,
+la 2 o la 3, escriba  \CD\PRUEBA  y pulse Intro; al acabar, APAGAR, y
+lo mismo con la siguiente. Todo queda en \CD\CD.LOG (se va añadiendo).
+El CD está siempre en la R:.
+
+  1. HSPCD: el driver de CD propio de Hispa-DOS.
+  2. UDVD2 + HSPCDX: el driver de DOS del lector (UDVD2, FreeDOS) y HSPCDX.
+  3. UDVD2 + SHSUCDX (FreeDOS), para comparar: se espera que falle.
+
+UDVD2.SYS y SHSUCDX.COM son de FreeDOS 1.3: su licencia y sus fuentes
+están en \CD\FREEDOS.
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

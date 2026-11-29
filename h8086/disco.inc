@@ -32,7 +32,7 @@
 ;  de 32 megas son 32 K, que en estas máquinas no sobran.
 ; =============================================================================
 N_ARCH      equ 8                   ; archivos abiertos a la vez (sin FILES=)
-N_UNI       equ 5                   ; unidades: A:, B:, C: y dos de controladores (D:, E:)
+N_UNI       equ 8                   ; unidades: A:, B:, C: y cinco de controladores (D: a H:)
 C_TAM       equ 516                 ; una entrada de la reserva de sectores:
 C_UNI       equ 0                   ; db su unidad (FFh: libre), dw su sector
 C_LBA       equ 2                   ; (en 2) y los 512 octetos (en 4)
@@ -70,6 +70,7 @@ E_NO_MAS    equ 18                  ; no hay más archivos
 E_PROTEGIDO equ 19                  ; disco protegido contra escritura
 E_DISCO     equ 21                  ; unidad no preparada
 E_DISP      equ 29                  ; el dispositivo no ha podido escribir
+E_COMPARTIR equ 32                  ; está abierto (crearlo encima lo vaciaría)
 E_LLENO     equ 39                  ; disco lleno (interno)
 
 ; =============================================================================
@@ -339,8 +340,8 @@ disco_es:
         pop bx
         ret
 
-; con el núcleo en la HMA, un sector por la BIOS pasando por B_BUF, en la
-; memoria baja (detrás del puente): hay BIOS que no leen ni escriben por encima del
+; con el núcleo en la HMA, un sector por la BIOS pasando por b_buf, en la
+; memoria baja (en el puente): hay BIOS que no leen ni escriben por encima del
 ; mega. Como INT 13h: [op13] = 2 leer o 3 escribir, CX y DX como para la BIOS,
 ; ES:BX = el sector de verdad. Devuelve CF y AH como la BIOS. Conserva BX, CX,
 ; SI, DI y ES
@@ -357,15 +358,15 @@ bios_bajo:
         mov si, bx
         mov ax, es
         mov es, [seg_bajo]
-        mov di, [b_bufp]            ; DS:SI = el sector, ES:DI = B_BUF
-        mov ds, ax
+        mov ds, ax                  ; DS:SI = el sector, ES:DI = b_buf
+        mov di, b_buf
         mov cx, 256
         rep movsw
         pop cx
         pop ds
 .va:
         mov es, [seg_bajo]
-        mov bx, [b_bufp]
+        mov bx, b_buf
         mov ah, [op13]
         mov al, 1
         int 0x13
@@ -376,7 +377,7 @@ bios_bajo:
         jne .bien
         push ds                     ; leer: de abajo, a su sitio
         mov di, bx
-        mov si, [b_bufp]
+        mov si, b_buf
         mov ds, [seg_bajo]
         mov cx, 256
         rep movsw
@@ -615,15 +616,25 @@ disco_ini:
 .mismo:
         cmp byte [u_bios], 0x80
         jae .m1
-        mov ax, [sector+0x18]
+        mov ax, [sector+0x18]       ; (de 1 a 63 sectores por pista y de 1 a
+        dec ax                      ; 255 caras: con un 0, el paso a CHS
+        cmp ax, 62                  ; dividía por cero)
+        ja .mal
+        inc ax
         mov [spp], ax
         mov ax, [sector+0x1A]
+        dec ax
+        cmp ax, 254
+        ja .mal
+        inc ax
         mov [caras], ax
 .m1:
-        mov al, [sector+0x0D]
-        xor ah, ah
-        test ax, ax
-        jz .mal
+        mov al, [sector+0x0D]       ; de 1 a 64 sectores por grupo (con 128,
+        xor ah, ah                  ; los octetos por grupo daban 0)
+        dec al
+        cmp al, 63
+        ja .mal
+        inc ax
         mov [spc], ax
         mov cl, 9
         shl ax, cl
@@ -633,7 +644,13 @@ disco_ini:
         mov al, [sector+0x10]
         xor ah, ah
         mov [nfat], ax
+        test ax, ax                 ; ni 0 FAT, ni FAT de 0 sectores, ni 0
+        jz .mal                     ; entradas en la raíz (la BPB de un FAT32)
+        cmp word [sector+0x11], 0
+        je .mal
         mov ax, [sector+0x16]
+        test ax, ax
+        jz .mal
         mov [spf], ax
         mul word [nfat]
         add ax, [res_sec]
@@ -666,6 +683,25 @@ disco_ini:
         cmp ax, 0xFFF0
         jae .mal
 .tipo:
+        inc ax                      ; ¿cabe la FAT en sus sectores? (si no,
+        xor dx, dx                  ; se escribía encima de la otra copia o
+        cmp byte [u_fat16], 0       ; de la raíz): FAT16, (n+1)*2 octetos;
+        je .t12                     ; FAT12, (n+1)*3/2
+        add ax, 255
+        adc dl, dh
+        mov al, ah
+        mov ah, dl
+        jmp short .t2
+.t12:
+        mov dx, ax
+        shr dx, 1
+        add ax, dx
+        add ax, 511
+        mov cl, 9
+        shr ax, cl
+.t2:
+        cmp ax, [spf]
+        ja .mal
         mov word [fat_pista], 2
         mov byte [disco_ok], 1
         clc
@@ -736,9 +772,24 @@ unidad_pon:
         mov di, ax
         ret
 
+; mira qué unidades hay además de la de arranque: un segundo disquete (B:) y
+; la primera partición FAT del primer disco duro (C:)
+unidades_ini:
+        mov byte [u_hay], 1
+        mov byte [u_hay+1], 1
+        int 0x11                    ; ¿dos disqueteras?
+        test al, 1
+        jz .una
+        and al, 0xC0
+        jz .una
+        mov byte [u_guardadas + U_TAM + (u_bios - u_ini)], 1
+        jmp short .duro
+.una:
+        mov byte [una_disq], 1      ; una sola: B: es la misma, con otro
+.duro:                              ; disquete (ver disco_es)
+; (y también sola: cuando PARTIR o FORMATEA han cambiado el disco duro)
 ; busca la primera partición FAT del primer disco duro: si la hay y tiene
-; formato, existe C:. Entra y sale con A: como unidad cargada. Al arrancar
-; (inicio.inc) y cuando PARTIR o FORMATEA han cambiado el disco duro
+; formato, existe C:. Entra y sale con A: como unidad cargada
 duro_ini:
         mov byte [u_hay+2], 0
         push es
@@ -937,10 +988,12 @@ crudo:
 ; de dos segundos sin usarse, puede que hayan cambiado el disquete (un XT no
 ; avisa): se leen otra vez sus medidas y su FAT. CF=1 si no hay disco
 disco_fresco:
-        cmp byte [u_bios], 0x80     ; (un disco duro no se cambia)
-        jae .vale
         cmp byte [abiertos], 0
         jne .vale
+        cmp word [u_dev+2], 0       ; (a un controlador se le pregunta)
+        jne dev_medio
+        cmp byte [u_bios], 0x80     ; (un disco duro no se cambia)
+        jae .vale
         push es
         xor ax, ax
         mov es, ax
@@ -962,10 +1015,8 @@ disco_fresco:
 fat_trae:
         cmp ax, [fat_lba]
         je .x
-        push ax                     ; (fat_vuelca gasta AX: sin guardarlo, tras
-        call fat_vuelca             ; escribir una FAT cambiada se traía otro
-        jc .x2                      ; sector, y con el número de este)
-        pop ax
+        call fat_vuelca             ; (conserva AX, el sector que se pide)
+        jc .x1
         push bx
         mov bx, fat
         call lee_sector
@@ -974,20 +1025,21 @@ fat_trae:
         mov [fat_lba], ax
 .x:
         clc
-        ret
-.x2:
-        add sp, 2                   ; no se ha podido escribir: AX=el error
-        stc
+.x1:
         ret
 .mal:
         mov word [fat_lba], 0xFFFF
         stc
         ret
 ; escribe el sector de la FAT que hay en el búfer (si ha cambiado) en todas
-; las copias de la FAT. CF=1, AX=error
+; las copias de la FAT. CF=1, AX=error; si va bien, conserva AX: fat_trae
+; lleva en AX el sector que viene después (cuando se perdía, al pasar de un
+; sector de la FAT a otro con el primero cambiado se leía otro, y se apuntaba
+; con el número del pedido)
 fat_vuelca:
         cmp byte [fat_sucia], 0
         je .x
+        push ax
         push bx
         push cx
         mov byte [fat_sucia], 0
@@ -999,27 +1051,31 @@ fat_vuelca:
         jc .mal
         add ax, [spf]
         loop .c
+        pop cx
+        pop bx
+        pop ax
+.x:
         clc
+        ret
 .mal:
         pop cx
         pop bx
-        ret
-.x:
-        clc
+        inc sp                      ; (el AX guardado: se devuelve el error;
+        inc sp                      ; INC no toca CF, ADD SP,2 lo borraría)
         ret
 ; (interna) BX = un octeto de la FAT, contado desde su principio -> SI = su
 ; sitio en el búfer. CF=1 si falla el disco. Conserva lo demás
 fat_octeto:
         push ax
         push cx
+        mov si, bx                  ; (antes de fat_trae: este AND borraba su
+        and si, 511                 ; CF, y con un sector de la FAT ilegible
+        add si, fat                 ; se escribía la FAT en el sector FFFFh)
         mov ax, bx
         mov cl, 9
         shr ax, cl
         add ax, [res_sec]
-        call fat_trae
-        mov si, bx
-        and si, 511
-        lea si, [fat+si]
+        call fat_trae               ; (su CF llega tal cual: POP no lo toca)
         pop cx
         pop ax
         ret
@@ -1072,7 +1128,9 @@ fat_lee:
 .par:
         and ax, 0x0FFF
         cmp ax, 0x0FF8              ; el fin de cadena, igual en las dos FAT
-        jb .x
+        cmc
+        jnc .x
+        clc                         ; (CF=1 solo si falla el disco)
 .mal:
         mov ax, 0xFFFF
 .x:
@@ -1142,12 +1200,7 @@ fat_pon:
         mov [si], dh
         mov byte [fat_sucia], 1
 .x:
-        pop si
-        pop dx
-        pop cx
-        pop bx
-        pop ax
-        ret
+        jmp sal_si
 ; busca un grupo libre (desde el último que se dio, para no repasar la FAT
 ; entera cada vez) y lo marca como último de una cadena -> AX. CF=1 si el
 ; disco está lleno
@@ -1267,14 +1320,23 @@ dir_abre:
         mov ax, [raiz_sec]
         jmp short .c
 .sub:
+        cmp ax, 2                   ; (un primer grupo que no existe: como si
+        jb .malo                    ; el directorio estuviera vacío; con 1 se
+        cmp ax, [max_clus]          ; leía la raíz)
+        ja .malo
         mov [di_clus], ax
         call clus_lba
         mov [di_sec], ax
+        mov ax, [max_clus]          ; (ni más grupos de los que hay: con la
+        mov [di_quedan], ax         ; cadena en círculo no se acababa)
         mov ax, [spc]
 .c:
         mov [di_resto], ax
         mov word [di_off], -32
         ret
+.malo:
+        mov word [di_clus], 0
+        jmp short dir_sig.fin
 ; la entrada siguiente -> SI (dentro de `sector`; el sector es [di_sec]).
 ; CF=1 si se ha acabado el directorio (AX=0) o falla el disco (AX=error)
 dir_sig:
@@ -1287,8 +1349,11 @@ dir_sig:
         jnz .ent
         cmp word [di_clus], 0       ; se acabó el tramo: ¿hay otro grupo?
         je .fin
+        dec word [di_quedan]
+        jz .fin
         mov ax, [di_clus]
         call fat_lee
+        jc .roto                    ; (la FAT no se lee: no es el final)
         cmp ax, 2
         jb .fin
         cmp ax, [max_clus]
@@ -1312,6 +1377,9 @@ dir_sig:
         xor ax, ax
         stc
 .x:
+        ret
+.roto:
+        mov ax, E_DISCO
         ret
 
 ; ¿casa la entrada SI con el patrón nom11 («?» vale por cualquier letra)?
@@ -1410,7 +1478,8 @@ dir_hueco:
 ; =============================================================================
 ;  Rutas y nombres
 ; =============================================================================
-; AL, a mayúscula (también la eñe y las vocales con tilde de la página 437)
+; AL, a mayúscula (y la ñ, la Ñ; las vocales con tilde no tienen mayúscula en
+; la página 437, salvo la É, y se quedan como están)
 mayus:
         cmp al, 'a'
         jb .x
@@ -1442,6 +1511,8 @@ nombre_fat:
 .pt:
         cmp byte [si], '.'
         jne .x
+        cmp di, nom11 + 2           ; (como mucho «..»: no se sale de nom11)
+        je .x
         movsb
         jmp .pt
 .nom:
@@ -1589,6 +1660,11 @@ ruta_copia:
         inc si
         inc di
         loop .c
+        cmp byte [es:si], 0         ; ¿no cabía? Se cortaba en silencio, y
+        je .f                       ; «...\DATOS.TXT» podía quedar en «...\DATOS.»
+        mov word [ruta], 0x5CFF     ; (otro archivo). Ahora es «ÿ\X», que no
+        mov byte [ruta+2], 'X'      ; existe: todo da el error 3, como en DOS
+        mov di, ruta + 3
 .f:
         mov byte [di], 0
         pop di
@@ -1643,8 +1719,8 @@ ahora:
         stc
         int 0x1A
         jc .sin
-        cmp dl, 0
-        je .sin
+        test dl, dl
+        jz .sin
         mov al, cl                  ; el año
         call .bcd
         mov bl, al
@@ -1826,6 +1902,10 @@ h_grupo:
 .hay:
         xor cx, cx                  ; por dónde se empieza: por el apuntado,
         mov ax, [bx+H_PRIM]         ; si no está más allá, o por el primero
+        cmp ax, 2                   ; (uno que no existe: con 1 se escribía
+        jb .no                      ; en la raíz)
+        cmp ax, [max_clus]
+        ja .no
         cmp word [bx+H_CCLU], 0
         je .anda
         cmp si, [bx+H_CIDX]

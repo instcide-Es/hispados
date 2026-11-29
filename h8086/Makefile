@@ -6,6 +6,8 @@
 #                     720 K   3½ doble densidad: XT tardíos, portátiles, PS/2 modelo 30
 #                     1,2 M   5¼ alta densidad: los AT (286)
 #                     1,44 M  3½ alta densidad: 286 tardíos en adelante
+#                   y el de Oficina, con las aplicaciones (PLUMA y CUENTAS),
+#                   en las mismas cuatro medidas (build/oficina8086-NNN.img)
 #   make prueba     arranca los cuatro en QEMU y comprueba lo que sale
 #
 # Una unidad no lee más densidad que la suya (la de 360 K no lee 1,2 M, ni la
@@ -31,7 +33,7 @@ $(B):
 $(B)/arranque.bin: arranque.asm | $(B)
 	$(CP437) $< $(B)/gen/arranque.asm && $(NASM) -f bin -o $@ $(B)/gen/arranque.asm
 
-NUCLEO = nucleo.asm inicio.inc disco.inc archivos.inc proceso.inc config.inc dispositivos.inc alta.inc
+NUCLEO = nucleo.asm disco.inc archivos.inc proceso.inc config.inc dispositivos.inc alta.inc
 $(B)/NUCLEO86.SYS: $(NUCLEO) | $(B)
 	for f in $(NUCLEO); do $(CP437) $$f $(B)/gen/$$f || exit 1; done
 	cd $(B)/gen && $(NASM) -f bin -l nucleo.lst -o ../NUCLEO86.SYS nucleo.asm
@@ -51,12 +53,7 @@ $(B)/mbr.bin: mbr.asm | $(B)
 $(B)/gen/util.inc: ordenes/util.inc | $(B)
 	$(CP437) $< $@
 
-$(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM: $(B)/gen/util.inc $(B)/arranque.bin $(B)/mbr.bin $(B)/gen/sectores.inc
-
-# lo que ocupan de verdad los dos sectores (sin los ceros del final): las
-# órdenes solo llevan eso, y el resto lo ponen a cero al empezar
-$(B)/gen/sectores.inc: $(B)/arranque.bin $(B)/mbr.bin
-	python3 -c "import sys; m = open(sys.argv[1], 'rb').read(); a = open(sys.argv[2], 'rb').read()[:510]; print('MBR_COD equ %d' % len(m.rstrip(bytes(1)))); print('ARR_COD equ %d' % len(a.rstrip(bytes(1))))" $(B)/mbr.bin $(B)/arranque.bin > $@
+$(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM: $(B)/gen/util.inc $(B)/arranque.bin $(B)/mbr.bin
 
 $(B)/FORMATEA.COM: ordenes/formatea.asm | $(B)
 	$(CP437) $< $(B)/gen/formatea.asm && cd $(B)/gen && $(NASM) -f bin -o ../FORMATEA.COM formatea.asm
@@ -68,7 +65,7 @@ $(B)/PARTIR.COM: ordenes/partir.asm | $(B)
 	$(CP437) $< $(B)/gen/partir.asm && cd $(B)/gen && $(NASM) -f bin -o ../PARTIR.COM partir.asm
 
 # las órdenes que solo usan de util.inc lo de la pantalla
-SUELTAS = ETIQUETA ATRIBUTO ARBOL XCOPIAR REVISAR
+SUELTAS = ETIQUETA ATRIBUTO ARBOL XCOPIAR REVISAR INSTALAR
 define SUELTA
 $(B)/$(1).COM: ordenes/$(shell echo $(1) | tr A-Z a-z).asm $(B)/gen/util.inc | $(B)
 	$(CP437) $$< $(B)/gen/$(shell echo $(1) | tr A-Z a-z).asm && cd $(B)/gen && $(NASM) -f bin -o ../$(1).COM $(shell echo $(1) | tr A-Z a-z).asm
@@ -87,8 +84,25 @@ $(B)/DISCORAM.SYS: ordenes/discoram.asm | $(B)
 $(B)/MAS.COM: ordenes/mas.asm | $(B)
 	$(CP437) $< $(B)/gen/mas.asm && $(NASM) -f bin -o $@ $(B)/gen/mas.asm
 
+# el menú de las aplicaciones (ordenes/menu.asm)
+$(B)/MENU.COM: ordenes/menu.asm | $(B)
+	$(CP437) $< $(B)/gen/menu.asm && $(NASM) -f bin -o $@ $(B)/gen/menu.asm
+
 $(B)/ORDENAR.COM: ordenes/ordenar.asm | $(B)
 	$(CP437) $< $(B)/gen/ordenar.asm && $(NASM) -f bin -o $@ $(B)/gen/ordenar.asm
+
+# ---- PLUMA, el procesador de textos (va en el disquete de Oficina) ----
+PLUMA_FUENTES = pluma/pluma.asm pluma/texto.inc pluma/pantalla.inc pluma/archivo.inc \
+                pluma/imprime.inc pluma/dialogo.inc pluma/letras.inc pluma/variables.inc
+$(B)/PLUMA.COM: $(PLUMA_FUENTES) | $(B)
+	mkdir -p $(B)/gen/pluma
+	for f in $(PLUMA_FUENTES); do $(CP437) $$f $(B)/gen/$$f || exit 1; done
+	cd $(B)/gen/pluma && $(NASM) -f bin -l pluma.lst -o ../../PLUMA.COM pluma.asm
+$(B)/PLUMA.TXT: pluma/PLUMA.TXT | $(B)
+	$(CP437) $< $(B)/gen/pluma.tmp && sed 's/$$/\r/' $(B)/gen/pluma.tmp > $@
+OFICINA += $(B)/PLUMA.COM $(B)/PLUMA.TXT
+# ---- fin de PLUMA ----
+
 
 $(B)/HOLA.COM: prueba/hola.asm | $(B)
 	$(CP437) $< $(B)/gen/hola.asm && $(NASM) -f bin -o $@ $(B)/gen/hola.asm
@@ -108,23 +122,39 @@ $(B)/XMS.COM: prueba/xms.asm | $(B)
 $(B)/CUENTA.COM: prueba/cuenta.asm | $(B)
 	$(CP437) $< $(B)/gen/cuenta.asm && $(NASM) -f bin -o $@ $(B)/gen/cuenta.asm
 
-$(B)/MIDE.COM: prueba/mide.asm | $(B)
-	$(CP437) $< $(B)/gen/mide.asm && $(NASM) -f bin -o $@ $(B)/gen/mide.asm
-
-$(B)/PISA.COM: prueba/pisa.asm | $(B)
-	$(CP437) $< $(B)/gen/pisa.asm && $(NASM) -f bin -o $@ $(B)/gen/pisa.asm
-
 $(B)/SALUDO.SYS: prueba/saludo.asm | $(B)
 	$(CP437) $< $(B)/gen/saludo.asm && $(NASM) -f bin -o $@ $(B)/gen/saludo.asm
+
+# los controladores y programas de prueba de DEVICE=, IOCTL y la red
+# (prueba/partes_drivers.sh): uno en formato .EXE, uno de bloque «de quitar
+# y poner» con sus dos discos de 20 K detrás, y los que les preguntan
+$(B)/SALUDOX.SYS: prueba/saludox.asm | $(B)
+	$(CP437) $< $(B)/gen/saludox.asm && $(NASM) -f bin -o $@ $(B)/gen/saludox.asm
+
+$(B)/DISQUITO.SYS: prueba/disquito.asm | $(B)
+	$(CP437) $< $(B)/gen/disquito.asm && $(NASM) -f bin -o $(B)/gen/disquito.bin $(B)/gen/disquito.asm
+	rm -f $(B)/gen/dq1.img $(B)/gen/dq2.img
+	mformat -C -i $(B)/gen/dq1.img -t 5 -h 1 -s 8 -r 1 -c 1 -v UNO ::
+	mformat -C -i $(B)/gen/dq2.img -t 5 -h 1 -s 8 -r 1 -c 1 -v DOS ::
+	printf 'disco uno\r\n' > $(B)/gen/UNO.TXT && mcopy -i $(B)/gen/dq1.img $(B)/gen/UNO.TXT ::
+	printf 'disco dos\r\n' > $(B)/gen/DOS.TXT && mcopy -i $(B)/gen/dq2.img $(B)/gen/DOS.TXT ::
+	cat $(B)/gen/disquito.bin $(B)/gen/dq1.img $(B)/gen/dq2.img > $@
+
+$(B)/IOCTL.COM: prueba/ioctl.asm | $(B)
+	$(CP437) $< $(B)/gen/ioctl.asm && $(NASM) -f bin -o $@ $(B)/gen/ioctl.asm
+
+$(B)/PAQUETE.COM: prueba/paquete.asm | $(B)
+	$(CP437) $< $(B)/gen/paquete.asm && $(NASM) -f bin -o $@ $(B)/gen/paquete.asm
 
 $(B)/LEEME.TXT: LEEME.TXT | $(B)
 	$(CP437) $< $(B)/gen/leeme.tmp && sed 's/$$/\r/' $(B)/gen/leeme.tmp > $@
 
-ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/BASIC.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
+ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/INSTALAR.COM $(B)/MENU.COM $(B)/BASIC.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
 
 # el disquete: se le da formato (mformat rellena la BPB), se le pone nuestro
 # sector de arranque conservando esa BPB, y se copian los archivos
 define DISQUETE
+	@n=$$(stat -c %s $(B)/NUCLEO86.SYS); if [ $$n -gt 16384 ]; then echo "NUCLEO86.SYS mide $$n octetos: la regla es menos de 16 K (y arranque.asm no carga más de unos 29,5 K)"; exit 1; fi
 	rm -f $@
 	mformat -C -f $(1) -v HISPA-8086 -i $@ ::
 	python3 pon_arranque.py $(B)/arranque.bin $@
@@ -134,8 +164,32 @@ endef
 $(B)/hispa8086-%.img: $(B)/arranque.bin $(ARCHIVOS) pon_arranque.py
 	$(call DISQUETE,$*)
 
+# ---- las aplicaciones del disquete de Oficina: cada una tiene su bloque y se
+# añade a OFICINA (OFICINA += ...); PLUMA, más arriba ----
+# CUENTAS, la hoja de cálculo (programas/cuentas.asm y sus programas/cuentas/*.inc)
+CUENTAS_INC = $(wildcard programas/cuentas/*.inc)
+$(B)/CUENTAS.COM: programas/cuentas.asm $(CUENTAS_INC) | $(B)
+	mkdir -p $(B)/gen/cuentas
+	for f in $(CUENTAS_INC); do $(CP437) $$f $(B)/gen/cuentas/$$(basename $$f) || exit 1; done
+	$(CP437) $< $(B)/gen/cuentas.asm && cd $(B)/gen && $(NASM) -f bin -l cuentas.lst -o ../CUENTAS.COM cuentas.asm
+$(B)/GASTOS.CSV: programas/GASTOS.CSV | $(B)
+	$(CP437) $< $(B)/gen/gastos.tmp && sed 's/$$/\r/' $(B)/gen/gastos.tmp > $@
+OFICINA += $(B)/CUENTAS.COM $(B)/GASTOS.CSV
+# (fin de CUENTAS)
+
+# el disquete de Oficina (sin sistema), en las cuatro medidas como el del
+# sistema: build/oficina8086-NNN.img. Su regla va después de todos los
+# «OFICINA +=», que make lee los requisitos al leer la regla
+OFICINAS = $(foreach m,$(MEDIDAS),$(B)/oficina8086-$(m).img)
+$(B)/oficina8086-%.img: $(OFICINA)
+	rm -f $@
+	mformat -C -f $* -v OFICINA -i $@ ::
+	mcopy -i $@ $(OFICINA) ::
+
+all: $(OFICINAS)
+
 # lo que solo hace falta para probar (la prueba lo copia a sus disquetes)
-PRUEBAS = $(B)/N8.COM $(B)/CUENTA.COM $(B)/SALUDO.SYS $(B)/XMS.COM $(B)/MIDE.COM $(B)/PISA.COM
+PRUEBAS = $(B)/N8.COM $(B)/CUENTA.COM $(B)/SALUDO.SYS $(B)/XMS.COM $(B)/SALUDOX.SYS $(B)/DISQUITO.SYS $(B)/IOCTL.COM $(B)/PAQUETE.COM
 
 # Hispa-BASIC (docs/8086/BASIC.md): varios fuentes; se ensambla desde la
 # carpeta de los ya pasados a la página 437, como el núcleo
@@ -144,7 +198,7 @@ $(B)/BASIC.COM: basic/basic.asm $(wildcard basic/*.inc) | $(B)
 	for f in basic/*.asm basic/*.inc; do $(CP437) $$f $(B)/gen/basic/$$(basename $$f) || exit 1; done
 	cd $(B)/gen/basic && $(NASM) -f bin -l basic.lst -o ../../BASIC.COM basic.asm
 
-prueba: $(DISCOS) $(PRUEBAS)
+prueba: $(DISCOS) $(PRUEBAS) $(OFICINAS)
 	./prueba/prueba.sh
 	./prueba/basic_compara.sh prueba/basic/b0*.bas
 
@@ -152,3 +206,36 @@ clean:
 	rm -rf $(B)
 
 .PHONY: all prueba clean
+
+# ---- el disquete de Juegos (sin sistema): DERRIBO y MARCIANADA ----
+# Va aparte del sistema (que tiene que caber solo en 360 K): se arranca con
+# el de Hispa-8086 y se pone en B: (o, con una sola disquetera, cuando lo
+# pida). En las cuatro medidas, como el del sistema y el de Oficina:
+# build/juegos8086-NNN.img. Cada juego se añade a JUEGOS en su bloque
+# (JUEGOS += ...). Las pruebas: prueba/partes_juegos.sh (DERRIBO) y
+# prueba/partes_marcianos.sh (MARCIANADA).
+$(B)/JUEGOS.TXT: juegos/JUEGOS.TXT | $(B)
+	$(CP437) $< $(B)/gen/juegos.tmp && sed 's/$$/\r/' $(B)/gen/juegos.tmp > $@
+JUEGOS = $(B)/JUEGOS.TXT
+
+# DERRIBO, pala, pelota y ladrillos (juegos/derribo.asm; DERRIBO /P es la
+# prueba del motor)
+$(B)/DERRIBO.COM: juegos/derribo.asm | $(B)
+	$(CP437) $< $(B)/gen/derribo.asm && $(NASM) -f bin -o $@ $(B)/gen/derribo.asm
+JUEGOS += $(B)/DERRIBO.COM
+
+# MARCIANADA, de marcianitos (juegos/marciana.asm). MARPRUEB.COM es el mismo
+# fuente con -DPRUEBA: la prueba del motor (no va en el disquete)
+$(B)/MARCIANA.COM: juegos/marciana.asm | $(B)
+	$(CP437) $< $(B)/gen/marciana.asm && $(NASM) -f bin -o $@ $(B)/gen/marciana.asm
+$(B)/MARPRUEB.COM: juegos/marciana.asm | $(B)
+	$(CP437) $< $(B)/gen/marprueb.asm && $(NASM) -f bin -DPRUEBA -o $@ $(B)/gen/marprueb.asm
+JUEGOS += $(B)/MARCIANA.COM
+
+JUEGOSIMG = $(foreach m,$(MEDIDAS),$(B)/juegos8086-$(m).img)
+$(B)/juegos8086-%.img: $(JUEGOS)
+	rm -f $@
+	mformat -C -f $* -v JUEGOS -i $@ ::
+	mcopy -i $@ $(JUEGOS) ::
+all: $(JUEGOSIMG)
+prueba: $(JUEGOSIMG) $(B)/MARPRUEB.COM

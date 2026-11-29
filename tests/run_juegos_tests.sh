@@ -136,7 +136,7 @@ fi
   mon quit
 } | run 120 -vga std
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 # -- el grupo: un acceso por módulo, con su nombre y su icono --
 chk $T/j1.ppm tam 800 600 marco 248 188 452 217 activa titulo 248 188 activa "Juegos" \
   texto 286 291 9 12 fina "Culebra" texto 386 291 0 8 fina "Campo de" texto 398 306 0 8 fina "minas" \

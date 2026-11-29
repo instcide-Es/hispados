@@ -94,7 +94,7 @@ t "echo abcd"; k left left left left; c alt-backspace; t "XY"; intro   # Alt+Ret
 t "keyb"; intro
 acaba
 echo "== Hispa-DOS teclas de Mac: equipo de Apple (SMBIOS) =="
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "$MSG"
 check "Alt+Retroceso = Insertar"
 teclas "X=53E0 N=5300 I=0;X=47E0 N=4700 I=0;X=4FE0 N=4F00 I=0;X=49E0 N=4900 I=0;X=51E0 N=5100 I=0;X=52E0 N=5200 I=1;X=52E0 N=5200 I=0;X=49E0 N=4900 I=0;X=4BE0 N=4B00 I=0;X=0E08 N=0E08 I=0;" \
@@ -123,7 +123,7 @@ c ctrl-backspace; k esc; sleep 0.5
 t "keyb "; k shift-7; t "otra"; intro
 acaba
 echo "== Hispa-DOS teclas de Mac: PC normal, /MAC y /NOMAC =="
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 n=$(grep -cF "$MSG" $T/log.txt)
 if [ "$n" -eq 1 ]; then ok "sin /MAC no se activan en un PC"; else ko "mensajes de Mac: $n"; fi
 check "Teclado de Mac: desactivado."
@@ -200,7 +200,7 @@ $Q type vga0 "A:\\HISPADOS\\TECLADO SP" key vga0 ret wait 2 \
 acaba
 echo "== Hispa-DOS teclas de Mac: sin 8042, teclado USB (HSPUSB) =="
 check "Sin controlador de teclado (8042): las teclas van al búfer de la BIOS."
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "$MSG"
 teclas "X=53E0 N=5300 I=0;X=47E0 N=4700 I=0;X=4FE0 N=4F00 I=0;X=49E0 N=4900 I=0;X=51E0 N=5100 I=0;X=52E0 N=5200 I=1;X=4B00 N=4B00 I=1;" \
   "Supr, Inicio, Fin, RePág, AvPág e Insertar por el teclado USB"

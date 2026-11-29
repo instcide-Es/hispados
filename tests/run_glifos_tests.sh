@@ -89,7 +89,7 @@ mcopy -o -i $T/f.img $T/GLIFOS.TXT ::GLIFOS.TXT
   mon quit
 } | run 200 -vga std
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 check "TRAS-SALIR"
 echo "-- escrito con el teclado (teclas muertas y AltGr+E) --"
 # (la última letra de la segunda línea la toca el cursor)

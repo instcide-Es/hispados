@@ -300,7 +300,8 @@ sent_edit:
         jne .lista
         jmp ordenes                 ; (sin «Ok»: lo siguiente es esa línea)
 .lista:
-        jmp lista_linea
+        call lista_linea
+        ret
 .no:
         mov al, 8
         jmp error

@@ -1,0 +1,36 @@
+REM CONFIG.SYS de la memoria de prueba del CD de música (tools/mkprueba_cdmusica.sh).
+REM Las dos formas de tocar el CD: la digital (READ CD y la tarjeta de sonido,
+REM con HSPSND) y la analógica (el lector toca él, PLAY AUDIO). En las dos,
+REM HSPCD 0.2 (el lector SATA por AHCI, también arrancando con HispaBIOS) y
+REM \CDM\PRUEBA.BAT: CDMUSICA /DIAG (apuntado en \CDMUSICA.LOG) y el reproductor.
+REM El CD, siempre en la R: (LETRAS=CD:R).
+[menu]
+MENUITEM=DIGITAL,CD de música: la forma DIGITAL (por la tarjeta de sonido)
+MENUITEM=ANALOG,CD de música: la forma ANALOGICA (el lector toca él)
+MENUITEM=NOUEFI,CD de música (DIGITAL) con HSPCD /NOUEFI (sin tocar la SATA con HispaBIOS)
+MENUITEM=NORMAL,Hispa-DOS normal (sin prueba)
+MENUDEFAULT=DIGITAL,30
+
+[common]
+LETRAS=CD:R
+DEVICE=\HISPADOS\HSPXMS.SYS
+DOS=HIGH
+
+[digital]
+DEVICE=\HISPADOS\HSPCD.SYS
+
+[analog]
+DEVICE=\HISPADOS\HSPCD.SYS
+
+[nouefi]
+DEVICE=\HISPADOS\HSPCD.SYS /NOUEFI
+
+[normal]
+DEVICE=\HISPADOS\HSPCD.SYS
+
+[common]
+DEVICE=\HISPADOS\HSPUSB.SYS
+NUMLOCK=ON
+FILES=30
+BUFFERS=20
+LASTDRIVE=Z

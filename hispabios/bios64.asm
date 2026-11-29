@@ -163,6 +163,12 @@ T_FWT_VIA       db 0                    ; +313 cómo se le dan sus tics al firmw
 T_FWT_N         dd 0                    ; +316 tics dados al firmware (lo cuenta la parte UEFI)
 T_TEC_N         dd 0                    ; +320 teclas que ha dado el firmware
 T_TEC_USB       dd 0                    ; +324 informes del teclado USB propio (reservado)
+T_TEC_EST       dd 0                    ; +328 (0.7) KeyShiftState de la última tecla (ReadKeyStrokeEx:
+                                        ;      bit 31 válido; 0-1 Mayús, 2-3 Ctrl, 4 AltGr (Alt
+                                        ;      derecho), 5 Alt izquierdo); 0 sin ReadKeyStrokeEx
+T_TEC_TOG       db 0                    ; +332 (0.7) KeyToggleState: bit 7 válido; 2 Bloq Mayús,
+                                        ;      1 Bloq Num, 0 Bloq Despl
+                db 0, 0, 0
 
 %ifdef ARQ32
 ; =============================================================================

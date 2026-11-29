@@ -258,9 +258,9 @@ c_normal() {
   check "la marcada en:"
   check "HSPXMS 0.1: gestor XMS 3.0"
   nocheck "HSPEMM 0.1"
-  check "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS"
+  check "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS"
   check "HSPUSB 0.2 - USB nativo de Hispa-DOS (UHCI, OHCI, EHCI y xHCI)"
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "HSPRATON 0.1 - ratón de Hispa-DOS (INT 33h)"
   check "HSPJOY 0.1 - mandos de juego de Hispa-DOS"
   check "Sound Blaster 16 en 220h, IRQ 5, DMA 1 y 5"
@@ -277,19 +277,23 @@ c_normal() {
   # se quedaba en la memoria convencional, porque en «Normal» no hay memoria
   # superior, y les quitaba 13-15 KB a los juegos: Commander Keen 4 en el
   # Toshiba NB250). Cargado a mano ocupa 15088: 577872.
+  # 0.9.33: HSPCD 0.2 (el CD de música y la interfaz de MSCDEX) ocupa 4,6 KB
+  # más (8.832); y HSPSND se carga el primero (si no, con HSPCD más grande sus
+  # bloques de DMA cruzaban la frontera de 64 KB y perdía otros 12,8 KB):
+  # 585.424 libres; con HSPRED a mano, 570.336.
   n=$(libres)
   if [ -n "$n" ] && [ "$n" -ge $1 ]; then ok "memoria convencional libre con «Normal»$2: $n bytes"; else ko "memoria convencional libre con «Normal»$2: $n bytes (se esperaban $1 o más)"; fi
 }
 c_normal_sinred() {
-  c_normal 590000 " (sin tarjeta de red)"
+  c_normal 585000 " (sin tarjeta de red)"
   nocheck "controlador de paquetes en INT"
 }
 # (0.9.31: HSPRATON crece 32 octetos con el arreglo de 17h; con HSPRED
 # quedan 574.976: el límite de abajo, 574.500)
 c_normal_red() {
-  c_normal 590000 " (con tarjeta de red: HSPRED no se carga al arrancar)"
+  c_normal 585000 " (con tarjeta de red: HSPRED no se carga al arrancar)"
   n=$(grep -a 'bytes libres' $T/log.txt | sed -n 2p | tr -cd '0-9')
-  if [ -n "$n" ] && [ "$n" -ge 574500 ] && [ "$n" -lt 590000 ]; then ok "con HSPRED cargado a mano: $n bytes libres"; else ko "con HSPRED cargado a mano: $n bytes libres (se esperaban de 574500 a 590000)"; fi
+  if [ -n "$n" ] && [ "$n" -ge 569800 ] && [ "$n" -lt 585000 ]; then ok "con HSPRED cargado a mano: $n bytes libres"; else ko "con HSPRED cargado a mano: $n bytes libres (se esperaban de 569800 a 585000)"; fi
   check "Tarjeta Intel PRO/1000 (e1000)"
   check "controlador de paquetes en INT 60h"
   check "  HSPRED  "
@@ -322,9 +326,9 @@ fi
 c_memoria() {
   check "HSPEMM 0.1: EMS 4.0 y VCPI"
   check "marco de página en "
-  check "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS"
+  check "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS"
   check "HSPUSB 0.2 - USB nativo de Hispa-DOS (UHCI, OHCI, EHCI y xHCI)"
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "HSPRATON 0.1 - ratón de Hispa-DOS (INT 33h)"
   check "Sound Blaster 16 en 220h, IRQ 5, DMA 1 y 5"
   check "Bienvenido a Hispa-DOS. Escriba AYUDA para ver las órdenes."

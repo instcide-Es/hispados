@@ -1,0 +1,40 @@
+REM CONFIG.SYS de la memoria de prueba del CD (tools/mkprueba_cd.sh):
+REM tres maneras de leer el CD/DVD, para compararlas. La elegida queda en
+REM la variable CONFIG; \CD\PRUEBA.BAT lo apunta todo en \CD\CD.LOG.
+REM El CD, siempre en la R: (LETRAS=CD:R; con SHSUCDX, /D:HSPLECT,R).
+[menu]
+MENUITEM=HSPCD,HSPCD: el driver de CD propio (lector SATA por AHCI o IDE)
+MENUITEM=CDX,UDVD2 + HSPCDX: el driver de DOS del lector, con HSPCDX
+MENUITEM=SHSU,UDVD2 + SHSUCDX (FreeDOS), para comparar: se espera que falle
+MENUITEM=NORMAL,Hispa-DOS normal (sin prueba)
+MENUDEFAULT=HSPCD,30
+
+[common]
+LETRAS=CD:R
+DEVICE=\HISPADOS\HSPXMS.SYS
+DOS=HIGH
+
+[hspcd]
+REM ---- 1: el nuestro ----
+DEVICE=\HISPADOS\HSPCD.SYS
+
+[cdx]
+REM ---- 2: UDVD2 (de FreeDOS: solo lectores IDE o SATA en modo IDE) y,
+REM detrás, HSPCDX con el mismo nombre ----
+DEVICE=\CD\UDVD2.SYS /D:HSPLECT
+DEVICE=\HISPADOS\HSPCDX.SYS /D:HSPLECT
+
+[shsu]
+REM ---- 3: UDVD2 y SHSUCDX (lo carga \CD\PRUEBA.BAT, apuntándolo antes) ----
+DEVICE=\CD\UDVD2.SYS /D:HSPLECT
+
+[normal]
+DEVICE=\HISPADOS\HSPCD.SYS
+
+[common]
+REM USB propio, como en «Normal» (sin opciones no toca el USB de la BIOS)
+DEVICE=\HISPADOS\HSPUSB.SYS
+NUMLOCK=ON
+FILES=30
+BUFFERS=20
+LASTDRIVE=Z

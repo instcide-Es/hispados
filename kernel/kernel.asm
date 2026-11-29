@@ -12060,7 +12060,8 @@ fn_33:
         ; 5 de otro driver, 6 la C: reservada (sin partición). AH: bit 0 = es
         ; la de arranque, bit 1 = del disco duro interno, bit 2 = de una
         ; memoria USB (disco de la BIOS). CL = disco de la BIOS, CH = tipo de
-        ; partición, SI:DI = su primer sector, DX = tamaño en MB.
+        ; partición, SI:DI = su primer sector, DX = tamaño en MB. Con AL = 3,
+        ; AH bit 3 = de HSPCDX (el driver del lector), no de HSPCD.
 .quees:
         mov word [F_BX], 'HD'
         mov word [F_AX], 0
@@ -12105,7 +12106,12 @@ fn_33:
         les di, [bx+D_DRVHDR]
         mov al, 3
         call es_hspcd
-        je .qd
+        jne .qno
+        cmp byte [es:di+16], 'X'    ; [CD-MÚSICA] HSPCDX: CD, pero del driver
+        jne .qd                     ; del lector (AH bit 3): HSPCD no la toma
+        or ah, 8
+        jmp short .qd
+.qno:
         inc al
         test word [es:di+4], 0x0800
         jnz .qd
@@ -16145,8 +16151,9 @@ a20_gate:
 ; antes se calla el sonido (el altavoz del PC, HSPSND y la tarjeta), que si no
 ; sigue sonando mientras arranca la BIOS. La tecla sigue su camino.
 l_int15:
-        cmp ah, 0x4F
-        jne .sigue
+        pushf                       ; (el acarreo de 4Fh es la respuesta: «CF=1,
+        cmp ah, 0x4F                ; atiéndela»; los cmp lo cambiaban y la BIOS
+        jne .sigue                  ; tiraba las teclas desde la 54h: E0, soltar)
         cmp al, 0x53
         jne .sigue
         push ds
@@ -16166,6 +16173,7 @@ l_int15:
         push word silencio_lejos
         retf
 .sigue:
+        popf
         jmp far [cs:old15]
 
 ; salidas: el código llama aquí (CALL/JMP lejano a KSEG) y a la vuelta se

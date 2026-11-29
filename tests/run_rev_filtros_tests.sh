@@ -261,7 +261,7 @@ def res(c, s):
     global ok
     print(("  OK   " if c else "  FAIL ") + s)
     ok = ok and c
-res(t.count("Teclado español instalado.") == 1, "KEYB SP dos veces: se instala una sola vez")
+res(t.count("Teclado: español (SP) instalado.") == 1, "KEYB SP dos veces: se instala una sola vez")
 res("Teclado activo: español (SP)." in t, "la segunda vez dice el teclado activo")
 res("REM [ÉüáÜñ]" in t, "´ y Mayús+E = É (y ü á Ü ñ)")
 res("Teclado activo: estadounidense (US)." in t, "KEYB US")
