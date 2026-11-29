@@ -185,12 +185,22 @@ módulo Multimedia
     fin
 
     función prepara_refresco()
+        variable vez: nat32
         si modo_ref <> R_SIN_MIRAR entonces devolver fin
         modo_ref := R_FIJO
         periodo := PERIODO_FIJO
         último := ahora_us()
         ; con UEFI (el GOP) no se tocan los puertos de la VGA: no los hay
-        si Video.hay_pantalla y no arrancado_por_uefi() y mira_vga() entonces modo_ref := R_VGA fin
+        ; (0.8.15) hasta tres veces: con el procesador ocupado (en QEMU, con el
+        ; anfitrión cargado; en un PC, una tanda de interrupciones) los 150 ms
+        ; pueden salir cortados y los cuadros, desiguales; el retrazo no cambia
+        si Video.hay_pantalla y no arrancado_por_uefi() entonces
+            vez := 0
+            mientras vez < 3 y modo_ref <> R_VGA hacer
+                si mira_vga() entonces modo_ref := R_VGA fin
+                vez := vez + 1
+            fin
+        fin
         hz_vistos := 100000000 div periodo
         si modo_ref = R_VGA entonces
             apunta2("multimedia: el refresco, con el retrazo de verdad de la VGA (3DAh): %u,%02u Hz\n", hz_vistos div 100, hz_vistos mod 100)
