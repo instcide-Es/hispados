@@ -383,7 +383,8 @@ static void pinta_linea(int L)
 /* ---------------------------------------------------------------- la cinta */
 static int es_tzx(const c_u8 *r)
 {
-	static const char m[8] = "ZXTape!\x1A";
+	/* (0.8.16) con su 0 detrás: GCC 15 avisa de un texto que no cabe con él */
+	static const char m[9] = "ZXTape!\x1A";
 	int i;
 
 	for (i = 0; i < 8; i++)

@@ -314,6 +314,11 @@ static int md_cruceta_palanca = 1;	/* la palanca izquierda también mueve */
 
 static int es_switch(const u32 *d) { return d[4] == 0x057E && (d[5] == 0x2009 || d[5] == 0x2006 || d[5] == 0x2007); }
 static int es_ds4(const u32 *d) { return d[4] == 0x054C && (d[5] == 0x05C4 || d[5] == 0x09CC || d[5] == 0x0BA0); }
+/* (0.8.16, MANDOS-1) configurado (MANDOS.INI, o el de fábrica del DualShock 4 y del
+ * de Switch): sus botones llegan en el orden de dentro, tipo Xbox, por su sitio: A 0
+ * (abajo), B 1 (derecha), X 2 (izquierda), Y 3 (arriba), LB 4, RB 5, LT 6, RT 7, View
+ * 8, Menu 9, L3 10, R3 11, Home 12 y Captura 13 */
+static int configurado(const u32 *d) { return ((d[0] >> 17) & 3) != 0; }
 
 static const char *nombre_mando(const u32 *d, char *t, int cabe)
 {
@@ -333,11 +338,12 @@ static const char *nombre_boton_mando(const u32 *d, int i, char *t, int cabe)
 {
 	static const char *const sw[16] = { "B", "A", "Y", "X", "L", "R", "ZL", "ZR", "-", "+", "palanca izquierda", "palanca derecha", "Home", "Captura", 0, 0 };
 	static const char *const ds4[16] = { "Cuadrado", "Cruz", "Círculo", "Triángulo", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "PS", "Panel", 0, 0 };
+	static const char *const ds4c[16] = { "Cruz", "Círculo", "Cuadrado", "Triángulo", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "PS", "Panel", 0, 0 };
 
 	if (i < 16 && es_switch(d) && sw[i])
 		snprintf(t, (size_t)cabe, "%s (botón %d)", sw[i], i + 1);
 	else if (i < 16 && es_ds4(d) && ds4[i])
-		snprintf(t, (size_t)cabe, "%s (botón %d)", ds4[i], i + 1);
+		snprintf(t, (size_t)cabe, "%s (botón %d)", configurado(d) ? ds4c[i] : ds4[i], i + 1);
 	else
 		snprintf(t, (size_t)cabe, "botón %d", i + 1);
 	return t;
@@ -368,11 +374,12 @@ static void botones_siempre(const u32 *d)
 	u32 nb = d[2];
 
 	memset(boton_de, 0, sizeof boton_de);
-	if (es_switch(d) || es_ds4(d)) {
-		/* Switch: B 0, A 1, Y 2, X 3, - 8, + 9, Home 12; DS4: Cuadrado 0,
-		 * Cruz 1, Círculo 2, Triángulo 3, Share 8, Options 9, PS 12 */
-		u32 abajo_izq = es_switch(d) ? (1u << 0) | (1u << 2) : (1u << 1) | (1u << 0);
-		u32 der_arriba = es_switch(d) ? (1u << 1) | (1u << 3) : (1u << 2) | (1u << 3);
+	if (es_switch(d) || es_ds4(d) || configurado(d)) {
+		/* Switch: B 0, A 1, Y 2, X 3, - 8, + 9, Home 12; DS4 sin configurar:
+		 * Cuadrado 0, Cruz 1, Círculo 2, Triángulo 3, Share 8, Options 9, PS 12;
+		 * (0.8.16) configurado, como el de Switch: por su sitio (configurado()) */
+		u32 abajo_izq = (es_switch(d) || configurado(d)) ? (1u << 0) | (1u << 2) : (1u << 1) | (1u << 0);
+		u32 der_arriba = (es_switch(d) || configurado(d)) ? (1u << 1) | (1u << 3) : (1u << 2) | (1u << 3);
 #ifdef NES
 		boton_de[4] = der_arriba;
 		boton_de[5] = abajo_izq;
