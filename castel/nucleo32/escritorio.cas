@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, I2chid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -1661,13 +1661,10 @@ módulo Escritorio
         devolver falso
     fin
 
-    ; (TABLETA; 0.8.16) «Forma de uso», con lo que la hace falta, como el
-    ; Bluetooth y los mandos: con una pantalla táctil (I2C o USB) o un
-    ; acelerómetro, o si ya se usa (Tableta elegida, o en tableta ahora); en un
-    ; PC de mesa, el Panel de siempre
+    ; (TABLETA; 0.8.16) «Forma de uso», con lo que la hace falta
+    ; (Preferencias.forma_hace_falta: una pantalla táctil, un acelerómetro...)
     función panel_forma(): bool
-        si I2chid.táctiles > 0 o Usbhid.hay_táctil() o Acel.acel_hay entonces devolver cierto fin
-        devolver ajuste_leído(AJ_FORMA) = 1 o en_tableta_ahora
+        devolver forma_hace_falta()
     fin
 
     función n_panel(): nat32

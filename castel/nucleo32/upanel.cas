@@ -485,6 +485,14 @@ módulo UPanel
         devolver IP_PERSONALIZA
     fin
 
+    ; (0.8.16) las secciones de la columna: «Forma de uso» (la última) solo
+    ; si hace falta (una pantalla táctil...: AJ_HAY_FORMA) o si es la de ahora;
+    ; en un PC de mesa, las seis de siempre (y el Tabulador, como siempre)
+    función n_secciones(): nat32
+        si sección = S_FORMA o ajuste(AJ_HAY_FORMA) = 1 entonces devolver N_SECCIONES fin
+        devolver N_SECCIONES - 1
+    fin
+
     ; la columna de la izquierda: las secciones (la de ahora, con su borde grueso)
     función pinta_secciones(abajo: ent32)
         variable k: nat32
@@ -493,7 +501,7 @@ módulo UPanel
         al := LT * 2 + 8 * E
         caja(0, 0, sx - LA div 2, abajo, 0xDCE6F2)
         yy := 2 * LA div 2
-        para k desde 0 hasta N_SECCIONES - 1 hacer
+        para k desde 0 hasta n_secciones() - 1 hacer
             si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces      ; (PUNTEROS) en Puntero, Ratón elegido
                 caja(LA div 2, yy, an, al, C_AZUL)
                 caja(LA div 2 + 3 * E + 1, yy + 3 * E + 1, an - 6 * E - 2, al - 6 * E - 2, C_AZUL_CLARO)
@@ -966,7 +974,7 @@ módulo UPanel
         variable v: nat32
         variable r: nat32
         variable volver: bool
-        si id >= ID_SECCIÓN y id < ID_SECCIÓN + N_SECCIONES entonces
+        si id >= ID_SECCIÓN y id < ID_SECCIÓN + n_secciones() entonces
             a_sección(id - ID_SECCIÓN)
             devolver
         fin
@@ -1053,7 +1061,7 @@ módulo UPanel
         fin
         si c = TECLA_CTRL_TAB o c = TECLA_CTRL_MAYÚS_TAB entonces
             si sección = S_PUNTERO entonces sección := S_RATÓN fin      ; (PUNTEROS) Puntero va con Ratón
-            si no pregunta_salto entonces a_sección(otra_pestaña(sección, N_SECCIONES, 0, c = TECLA_CTRL_TAB)) fin
+            si no pregunta_salto entonces a_sección(otra_pestaña(sección, n_secciones(), 0, c = TECLA_CTRL_TAB)) fin
             devolver
         fin
         k := clase_de(foco)
@@ -1079,9 +1087,9 @@ módulo UPanel
             devolver
         fin
         ; en la columna de la izquierda, arriba y abajo: la sección
-        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + N_SECCIONES y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
+        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + n_secciones() y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
             si c = TECLA_ARRIBA y foco > ID_SECCIÓN entonces foco := foco - 1 fin
-            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + N_SECCIONES entonces foco := foco + 1 fin
+            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + n_secciones() entonces foco := foco + 1 fin
             a_sección(foco - ID_SECCIÓN)
             devolver
         fin

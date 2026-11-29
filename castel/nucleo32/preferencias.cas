@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Preferencias
 
-    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro     ; (TOUCHPAD) los dos últimos
+    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro, I2chid, Acel     ; (TOUCHPAD) Touchpad y Registro; (0.8.16) I2chid y Acel: forma_hace_falta
 
     ; ---- las claves de la llamada 174 (las mismas en llamadas.cas) ----
     público constante AJ_RATÓN_VELOCIDAD = 1    ; 1 (lenta) a 10 (rápida); 5, como llega
@@ -68,7 +68,8 @@ módulo Preferencias
     público constante AJ_CORRECTOR = 35         ; 1: el teclado en pantalla propone palabras (el corrector de Pluma)
     público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro (al pulsar el espacio o un signo)
     público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
-    constante MAX_AJ = 38
+    público constante AJ_HAY_FORMA = 38         ; (0.8.16; solo leer) 1: «Forma de uso» hace falta (forma_hace_falta)
+    constante MAX_AJ = 39
     público constante SOLO_LEER = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9              ; (los de usuario.cas)
     constante DENEGADO = 0xFFFFFFF0
@@ -92,6 +93,15 @@ módulo Preferencias
     público variable leídas: bool               ; ya se ha leído PANEL.INI
     público variable forma_del_panel: nat32 = 0xFFFFFFFF   ; (TABLETA) la forma de uso que se acaba de elegir (la pone el escritorio)
     público variable en_tableta_ahora: bool     ; (TABLETA) lo pone el escritorio
+
+    ; (TABLETA; 0.8.16) «Forma de uso» (en Configuración y en el Panel), con lo
+    ; que la hace falta, como el Bluetooth y los mandos: con una pantalla táctil
+    ; (I2C o USB) o un acelerómetro, o si ya se usa (Tableta elegida, o en
+    ; tableta ahora); en un PC de mesa, el Panel de siempre
+    público función forma_hace_falta(): bool
+        si I2chid.táctiles > 0 o Usbhid.hay_táctil() o Acel.acel_hay entonces devolver cierto fin
+        devolver valores[AJ_FORMA] = 1 o en_tableta_ahora
+    fin
 
     variable valores: arreglo [MAX_AJ] de nat32
     variable mínimos: arreglo [MAX_AJ] de nat32
@@ -156,6 +166,7 @@ módulo Preferencias
         clave(AJ_CORRECTOR, "teclado_corrector", 0, 1, 1)
         clave(AJ_AUTOCORRIGE, "teclado_autocorrige", 0, 1, 1)
         clave(AJ_EN_TABLETA, nulo, 1, 0, 0)                  ; (no se puede poner)
+        clave(AJ_HAY_FORMA, nulo, 1, 0, 0)                   ; (0.8.16; no se puede poner)
         ntp[0] := 0
         pon_tema(0)
     fin
@@ -286,6 +297,9 @@ módulo Preferencias
             caso AJ_TP_GRABA: devolver quedan_grabando()
             caso AJ_EN_TABLETA:                     ; (TABLETA)
                 si en_tableta_ahora entonces devolver 1 fin
+                devolver 0
+            caso AJ_HAY_FORMA:                      ; (0.8.16)
+                si forma_hace_falta() entonces devolver 1 fin
                 devolver 0
         fin
         devolver valores[k]

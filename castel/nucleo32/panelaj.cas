@@ -53,6 +53,7 @@ módulo Panelaj
     público constante AJ_CORRECTOR = 35         ; 1: el teclado en pantalla propone palabras
     público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro
     público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
+    público constante AJ_HAY_FORMA = 38         ; (0.8.16; solo leer) 1: «Forma de uso» hace falta (una pantalla táctil...)
     público constante MAX_TEMAS = 6
     público constante SOLO_LEER = 0xFFFFFFFF
 
