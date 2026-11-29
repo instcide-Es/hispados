@@ -31,6 +31,10 @@ módulo Montador
     constante MAX_T = 16384             ; y T_n
     constante CUBOS = 4096              ; de la tabla de dispersión
     constante PARRAFOS_SIM = 0x3000     ; 192 K para las etiquetas con nombre (0.8.9: con 128 K, la semilla ya no cabía)
+    ; (0.8.16) con memoria (ENSAMB32, ENSAMBW), 512 K: el núcleo de Hispa-Pentium con el modo tableta
+    ; ya no cabía en los 192 K («demasiadas etiquetas»); en el DOS (ENSAMBLA), si no hay, los 192 K de siempre
+    constante PARRAFOS_SIM_MÁS = 0x8000
+    variable párrafos_sim: nat16
 
     ; las clases de operando
     constante K_R16 = 1
@@ -326,7 +330,7 @@ módulo Montador
         ; una entrada nueva: enlace (2), valor (4), largo (1), definida (1) y el nombre
         r := libre_sim
         libre_sim := libre_sim + (8 + largo_ + 15) div 16
-        si libre_sim >= PARRAFOS_SIM entonces error("demasiadas etiquetas") fin
+        si libre_sim >= párrafos_sim entonces error("demasiadas etiquetas") fin
         s := seg_sim + r
         h := dispersa(n, largo_) * 2
         poner_palabra(s, 0, leer_palabra(seg_cubos, h))
@@ -2216,7 +2220,12 @@ módulo Montador
         seg_T := pide(0x800)
         seg_TA := pide(0x800)
         seg_cubos := pide(CUBOS div 8)
-        seg_sim := pide(PARRAFOS_SIM)
+        párrafos_sim := PARRAFOS_SIM_MÁS
+        seg_sim := pedir(PARRAFOS_SIM_MÁS)
+        si seg_sim = 0 entonces
+            párrafos_sim := PARRAFOS_SIM
+            seg_sim := pide(PARRAFOS_SIM)
+        fin
         borrar_bloque(seg_cubos, CUBOS)
         libre_sim := 1
         ; el resumen: lo que quede de memoria, hasta resumen_máx párrafos (si no hay ni 32 K, sin él)
