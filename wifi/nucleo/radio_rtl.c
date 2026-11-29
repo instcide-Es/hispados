@@ -1423,8 +1423,27 @@ static void lee_rx(void)
 			rx_mayor = n;
 		rx_tramas_leidas++;
 		if (n > 16384) {
-			hl_log(1, "rtl: la cola de recepción dice %d octetos: se tira\n", n);
-			n = 16384;
+			/* (0.8.15) más de lo que cabe: se lee ENTERO, a trozos, y se
+			 * tira (antes se leían 16 K y lo demás se quedaba en la cola: lo
+			 * siguiente salía descolocado y la recepción ya no volvía, como
+			 * al perder el Wi-Fi en una descarga larga) */
+			int queda = n;
+
+			hl_log(1, "rtl: la cola de recepción dice %d octetos (más de 16 K): se lee entera y se tira\n", n);
+			while (queda > 0) {
+				int t = queda > 16384 ? 16384 : queda;
+				l = (t + 3) & ~3;
+				if (l > 512)
+					l = (l + 511) & ~511;
+				if (sdio_lee(&sd, 1, (WLAN_RX0FF_DEVICE_ID << 13) | (rx_fifo & 3), rxbuf, l) < 0) {
+					falla();
+					return;
+				}
+				queda -= t;
+			}
+			rx_fifo++;
+			rx_mal++;
+			continue;
 		}
 		l = (n + 3) & ~3;
 		if (l > 512)
