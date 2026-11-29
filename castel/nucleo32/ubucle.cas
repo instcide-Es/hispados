@@ -28,13 +28,13 @@ módulo UBucle
         variable i: nat32
         para i desde 1 hasta 300 hacer
             escribir("lineas ")
-            un_rato(4000)
+            un_rato(1000)
             escribir_car(letra)
-            un_rato(4000)
+            un_rato(1000)
             escribir(" n=")
-            un_rato(4000)
+            un_rato(1000)
             escribir(i)
-            un_rato(4000)
+            un_rato(1000)
             escribir(" fin\n")
         fin
     fin

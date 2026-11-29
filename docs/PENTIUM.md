@@ -399,7 +399,7 @@ la pila del núcleo de la tarea que corre.
   `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
   escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
   en tic) mientras el dueño esté en la cola para correr, no haya tenido el
-  procesador 0,5 s desde que escribió en ella y no hayan pasado 3 s. Vale para
+  procesador 50 ms desde que escribió en ella y no haya pasado 0,5 s. Vale para
   todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
   (el compilador, en `modelo núcleo`, manda `castel_salida` a
   `C_salida_gancho` si está puesto). No espera nunca con las interrupciones

@@ -666,11 +666,13 @@ módulo Consola
     ; Todo lo que escribe el núcleo (escribir, imprimir...) pasa por aquí: el
     ; compilador (modelo núcleo) manda castel_salida a C_salida_gancho si está
     ; puesto (prepara_consola); lo de los programas, por escribir_trozo
-    ; (los tics son del reloj de la pared: en QEMU con el anfitrión ocupado, en
-    ; un tic corre mucho menos programa; con 10 tics, la prueba de las líneas
-    ; se mezclaba alguna vez)
-    constante LÍNEA_TOPE = 50                   ; 0,5 s de procesador sin acabarla: la línea a medias ya no es suya
-    constante LÍNEA_PARED = 300                 ; ni tras 3 s (aunque no haya tenido el procesador)
+    ; (5 tics de procesador: quien deja una línea a medias y se pone a
+    ; calcular, como ACPICA al ir diciendo el espacio de nombres, no para al
+    ; escritorio más de eso; quien la escribe a trozos seguidos, la acaba
+    ; antes. Los tics son del reloj de la pared: en QEMU con el anfitrión
+    ; ocupado, en uno corre mucho menos programa)
+    constante LÍNEA_TOPE = 5                    ; 50 ms de procesador sin acabarla: la línea a medias ya no es suya
+    constante LÍNEA_PARED = 50                  ; ni tras 0,5 s (aunque no haya tenido el procesador)
     variable línea_de: puntero a Tarea          ; quien tiene una línea a medias (nulo: nadie)
     variable línea_tic: nat32                   ; cuándo escribió en ella por última vez
     variable línea_usados: nat32                ; y sus tics de procesador entonces
