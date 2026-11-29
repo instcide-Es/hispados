@@ -285,10 +285,7 @@ config_linea:
         ret
 .mal:
         mov si, m_cf_no
-        call pon_cad
-        mov si, linea
-        call pon_cad
-        jmp pon_nl
+        jmp cf_dice
 
 ; el número de SI -> AX (hasta 999); SI queda detrás
 cf_numero:
@@ -329,10 +326,7 @@ config_device:
 .no_carga:
         mov si, m_cf_dev
 .dice:
-        call pon_cad
-        mov si, linea
-        call pon_cad
-        jmp pon_nl
+        jmp cf_dice
 .abierto:
         ; tiene que caber: menos de 64 K y dejando sitio a los programas
         cmp word [bx+H_TAM+2], 0
@@ -538,6 +532,18 @@ config_device:
         mov [sv_nbloq], al
         ret
 
+; «CONFIG.SYS: », el mensaje SI y la línea que se ha leído (una sola vez para
+; todos los de CONFIG.SYS: adelgazar, auditoría vuelta 2)
+cf_dice:
+        push si
+        mov si, m_cf
+        call pon_cad
+        pop si
+        call pon_cad
+        mov si, linea
+        call pon_cad
+        jmp pon_nl
+
 ; SI salta los espacios
 cf_esp:
         cmp byte [si], ' '
@@ -587,6 +593,7 @@ t_shell     db "SHELL", 0
 t_device    db "DEVICE", 0
 t_dos       db "DOS", 0
 t_procesador db "PROCESADOR", 0
-m_cf_dev    db "CONFIG.SYS: no se puede cargar el controlador: ", 0
-m_cf_dev2   db "CONFIG.SYS: el controlador no se ha instalado: ", 0
-m_cf_no     db "CONFIG.SYS: no se entiende esta línea: ", 0
+m_cf        db "CONFIG.SYS: ", 0
+m_cf_dev    db "no se puede cargar el controlador: ", 0
+m_cf_dev2   db "el controlador no se ha instalado: ", 0
+m_cf_no     db "no se entiende esta línea: ", 0
