@@ -245,7 +245,25 @@ dev_llama:
         call dev_pide
         pop di
         ret
+; (auditoría vuelta 2, N11 y el 21) el controlador, sobre una pila del núcleo:
+; los de MS-DOS cuentan con la pila de DOS, no con la del programa que llama
+; (que puede ser pequeña). Si ya se está en ella (un controlador que llama a
+; INT 21h, y esta a otro), se sigue en ella. DS = el núcleo
 dev_pide:
+        cmp byte [dv_dentro], 0
+        jne dev_pide_n
+        mov [dv_ss], ss
+        mov [dv_sp], sp
+        push cs
+        pop ss                      ; (pop ss: la instrucción siguiente, sin
+        mov sp, dv_pila_fin         ; interrupciones en medio)
+        inc byte [dv_dentro]
+        call dev_pide_n
+        dec byte [dv_dentro]
+        mov ss, [dv_ss]
+        mov sp, [dv_sp]
+        ret
+dev_pide_n:
         push ax
         push bx
         push cx

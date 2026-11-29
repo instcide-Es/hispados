@@ -1947,6 +1947,12 @@ cf_tope     resw 1                  ; el segmento donde acaba el núcleo
 cf_arg      resw 1
 cf_tope2    resw 1
 cf_bueno    resw 1                  ; (N8) el tope de lo ya instalado de este DEVICE= (0: nada)
+dv_ss       resw 1                  ; (N11) la pila de quien pide algo a un controlador
+dv_sp       resw 1
+dv_dentro   resb 1                  ; (N11) 1: ya en la pila del núcleo (dev_pide)
+            alignb 2
+dv_pila     resb 768                ; (N11) la pila del núcleo para los controladores
+dv_pila_fin:
 cf_lon      resw 1                  ; lo que mide el controlador (DEVICE=)
 bajo_seg    resw 1                  ; donde está el puente
 p_esta      resw 2                  ; sus rutinas, para llamarlas desde arriba

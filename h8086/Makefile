@@ -140,6 +140,8 @@ $(B)/DISQUITO.SYS: prueba/disquito.asm | $(B)
 	printf 'disco dos\r\n' > $(B)/gen/DOS.TXT && mcopy -i $(B)/gen/dq2.img $(B)/gen/DOS.TXT ::
 	cat $(B)/gen/disquito.bin $(B)/gen/dq1.img $(B)/gen/dq2.img > $@
 
+$(B)/PILA.COM: prueba/pila.asm | $(B)
+	$(CP437) $< $(B)/gen/pila.asm && $(NASM) -f bin -o $@ $(B)/gen/pila.asm
 $(B)/DOSCAB.SYS: prueba/doscab.asm | $(B)
 	$(CP437) $< $(B)/gen/doscab.asm && $(NASM) -f bin -o $@ $(B)/gen/doscab.asm
 $(B)/IOCTL.COM: prueba/ioctl.asm | $(B)
@@ -191,7 +193,7 @@ $(B)/oficina8086-%.img: $(OFICINA)
 all: $(OFICINAS)
 
 # lo que solo hace falta para probar (la prueba lo copia a sus disquetes)
-PRUEBAS = $(B)/N8.COM $(B)/DOSCAB.SYS $(B)/CUENTA.COM $(B)/SALUDO.SYS $(B)/XMS.COM $(B)/SALUDOX.SYS $(B)/DISQUITO.SYS $(B)/IOCTL.COM $(B)/PAQUETE.COM
+PRUEBAS = $(B)/N8.COM $(B)/DOSCAB.SYS $(B)/PILA.COM $(B)/CUENTA.COM $(B)/SALUDO.SYS $(B)/XMS.COM $(B)/SALUDOX.SYS $(B)/DISQUITO.SYS $(B)/IOCTL.COM $(B)/PAQUETE.COM
 
 # Hispa-BASIC (docs/8086/BASIC.md): varios fuentes; se ensambla desde la
 # carpeta de los ya pasados a la página 437, como el núcleo
