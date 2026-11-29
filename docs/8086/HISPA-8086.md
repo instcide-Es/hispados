@@ -17,9 +17,25 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 ## Dónde estamos
 
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
-Versión 0.15.
+Versión 0.16.
 
-**Lo nuevo en la 0.15**, para quien lo usa: **los controladores de DOS de
+**Lo nuevo en la 0.16**, para quien lo usa: **los arreglos de la segunda
+vuelta de la auditoría** (29-11-2026). INSTALAR, si se instala encima de un C:
+que ya arranca otro sistema (MS-DOS, FreeDOS...), lo dice y pregunta, y antes
+guarda su AUTOEXEC.BAT y su CONFIG.SYS en .BAK; un `DEVICE=` con varios
+controladores en el mismo archivo ya no suelta la memoria de los que sí se han
+instalado; los controladores de otros corren sobre una pila del núcleo (no
+sobre la del programa, que puede ser pequeña); un archivo abierto no se puede
+borrar ni renombrar (error 32, como en MS-DOS); renombrar a «.» o «..» ya no
+se puede; `TECLADO ESPAÑOL` ya no pone el americano (solo `EE.UU.` o `EEUU`);
+EDITAR con un nombre muy largo, sin pisar nada; y EDITAR, PASAR y el SAVE de
+BASIC, si falla el último paso al guardar, dejan el archivo nuevo en el
+temporal en vez de borrarlo. El núcleo sigue por debajo de 16 K (16.371
+octetos). La batería de la 0.16: 992 comprobaciones en 66 partes, todas bien (la de
+v86 tecleando despacio, repetida: el navegador de la prueba se había cerrado),
+y las seis de Hispa-BASIC contra lo esperado, también bien.
+
+**Lo de la 0.15**, para quien lo usa: **los controladores de DOS de
 otros**, como en MS-DOS 3.3-5 (docs/DRIVERS-MICROSOFT.md, «Hito 1»). Con
 `DEVICE=` en CONFIG.SYS se cargan los `.SYS` del disquete de una tarjeta o de
 un disco (de carácter y de bloque, también los `.EXE` y los comprimidos con
@@ -187,9 +203,10 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): 976 comprobaciones en
-  QEMU, en cincuenta y seis partes (con las de PLUMA, CUENTAS, los juegos,
-  INSTALAR, el menú, las de la auditoría de la 0.14 y las de los
+- **Prueba automática** (`make -C h8086 prueba`): 992 comprobaciones en
+  QEMU, en sesenta y seis partes (con las de PLUMA, CUENTAS, los juegos,
+  INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
+  (`prueba/partes_16.sh`) y las de los
   controladores de DOS y la red, `prueba/partes_drivers.sh`; unas hora y cuarto) (y la batería entera se pasa también con el
   núcleo en la memoria alta, `MODO=alto`, y como en un 8086, `MODO=8086`): arrancando de disquete y de disco duro, con
   discos partidos y formateados por el propio sistema, disquetes de siete
