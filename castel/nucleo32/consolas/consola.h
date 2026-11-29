@@ -50,5 +50,5 @@ struct consola {
 	const char *(*descripcion)(void);	/* para la barra: «iNES, tipo 4 (MMC3), 256 KB» */
 };
 
-extern const struct consola consola_nes, consola_sms;
+extern const struct consola consola_nes, consola_sms, consola_zx;
 #endif

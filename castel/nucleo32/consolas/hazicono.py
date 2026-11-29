@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-"""nucleo32/consolas/hazicono.py nes|sms SALIDA.ICP
+"""nucleo32/consolas/hazicono.py nes|sms|zx SALIDA.ICP
 
 (CONSOLAS) Los iconos de 32 x 32 de Hispa-Nes y de Hispa-System para el menú
 Inicio (un .ICP: «HPIC», el ancho, el alto y los puntos 0xAARRGGBB; ver
 tools/hpicono.py). Dibujo propio, sin marcas: un mando con su cruceta y sus
 dos botones. Hispa-Nes, gris claro con los botones granates redondos y la
 franja oscura; Hispa-System, negro con los botones cuadrados «1» y «2»
-(se distinguen también por la forma, no solo por el color).
+(se distinguen también por la forma, no solo por el color). Hispa-Spectrum:
+un teclado negro con una cinta de casete delante.
 """
 import struct
 import sys
@@ -79,10 +80,28 @@ def sms():
     return z.p
 
 
+def zx():
+    """Hispa-Spectrum: un ordenador de teclado de goma (negro, teclas grises)
+    con una cinta de casete delante (las de cargar los juegos)."""
+    z = Lienzo()
+    z.redondo(1, 6, 30, 14, 0x5A5A62)          # el borde
+    z.redondo(2, 7, 28, 12, 0x18181C)          # el cuerpo, negro
+    for f in range(4):                         # cuatro filas de teclas
+        for k in range(9 if f < 3 else 8):
+            z.rect(4 + k * 3 + (f % 2), 9 + f * 2 + f, 2, 2, 0xA8A8B0)
+    z.rect(25, 18, 4, 1, 0xA8A8B0)             # el espacio
+    z.redondo(7, 21, 18, 10, 0x2B2B30)         # la cinta
+    z.rect(8, 22, 16, 5, 0xE8E2D0)             # su etiqueta
+    z.circulo(12.5, 24.5, 1.6, 0x2B2B30)       # las dos ruedas
+    z.circulo(19.5, 24.5, 1.6, 0x2B2B30)
+    z.rect(11, 28, 10, 2, 0x8A8A90)
+    return z.p
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ('nes', 'sms'):
-        sys.exit('uso: hazicono.py nes|sms SALIDA.ICP')
-    p = nes() if sys.argv[1] == 'nes' else sms()
+    if len(sys.argv) != 3 or sys.argv[1] not in ('nes', 'sms', 'zx'):
+        sys.exit('uso: hazicono.py nes|sms|zx SALIDA.ICP')
+    p = {'nes': nes, 'sms': sms, 'zx': zx}[sys.argv[1]]()
     d = b'HPIC' + struct.pack('<II', N, N) + b''.join(struct.pack('<I', p[y][x]) for y in range(N) for x in range(N))
     with open(sys.argv[2], 'wb') as f:
         f.write(d)

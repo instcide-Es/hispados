@@ -205,6 +205,12 @@ static void nuevo_lienzo(int an, int al)
 	jg_todo_sucio();
 }
 
+/* (CONSOLAS) para los programas que llevan su propio bucle (las consolas:
+ * nucleo32/consolas/frontal.c): la ventana de ahora (la normal o la de la
+ * pantalla completa) y un lienzo nuevo cuando cambia su tamaño */
+u32 jg_ventana(void) { return v_ventana; }
+void jg_lienzo(int an, int al) { nuevo_lienzo(an, al); }
+
 int jg_abrir(const char *titulo, int an, int al, int marcas)
 {
 	int man, mal;

@@ -59,9 +59,27 @@ static c_u8 lee_ram(c_u16 d) { return nes_ram(d); }
 #define MUESTRA_NOMBRE "Buzo"
 static const char *const EXT[] = { "SMS", "SG", 0 };
 static c_u8 lee_ram(c_u16 d) { return sms_ram(d); }
+#elif defined(ZX)
+#include "zx.h"
+#define C (&consola_zx)
+#define NOMBRE "Hispa-Spectrum"
+#define PRE "hispazx"
+#define INI "HISPAZX.INI"
+#define CARPETA "ZX"
+#define MUESTRA "PRUEBA48.Z80"
+#define MUESTRA_NOMBRE "La prueba de Hispa-Spectrum"
+static const char *const EXT[] = { "Z80", "SNA", "TAP", "TZX", 0 };
+static c_u8 lee_ram(c_u16 d) { return zx_ram(d); }
 #else
-#error "frontal.c: -DNES o -DSMS"
+#error "frontal.c: -DNES, -DSMS o -DZX"
 #endif
+#ifdef ZX
+#define QUE "programa"
+#else
+#define QUE "cartucho"
+#endif
+/* (ZX) los archivos que se buscan en el diálogo de abrir (las ROM, aparte) */
+static const char *const *ext_dialogo = EXT;
 
 #define ALTO_ESTADO 20
 #define HZ_SONIDO 44100
@@ -220,6 +238,12 @@ static char carpeta_cartuchos[MAX_RUTA];
 static const char *const nombre_boton[N_BOTONES] = { "Arriba", "Abajo", "Izquierda", "Derecha", "A", "B", "Select", "Start" };
 static const u32 cb_boton[N_BOTONES] = { CB_ARRIBA, CB_ABAJO, CB_IZQ, CB_DER, CB_A, CB_B, CB_SELECT, CB_START };
 static const u8 tecla_siempre[N_BOTONES] = { 0xC8, 0xD0, 0xCB, 0xCD, 0x2D, 0x2C, 0x2A, 0x1C };	/* flechas, X, Z, Mayús, Intro */
+#elif defined(ZX)
+/* (ZX) el teclado es el del Spectrum (zx_tecla_matriz); aquí, el joystick */
+#define N_BOTONES 5
+static const char *const nombre_boton[N_BOTONES] = { "Arriba", "Abajo", "Izquierda", "Derecha", "Disparo" };
+static const u32 cb_boton[N_BOTONES] = { CB_ARRIBA, CB_ABAJO, CB_IZQ, CB_DER, CB_A };
+static const u8 tecla_siempre[N_BOTONES] = { 0, 0, 0, 0, 0 };
 #else
 #define N_BOTONES 7
 static const char *const nombre_boton[N_BOTONES] = { "Arriba", "Abajo", "Izquierda", "Derecha", "Botón 1", "Botón 2", "Pausa (de la consola)" };
@@ -354,6 +378,8 @@ static void botones_siempre(const u32 *d)
 		boton_de[5] = abajo_izq;
 		boton_de[6] = 1u << 8;
 		boton_de[7] = 1u << 9;
+#elif defined(ZX)
+		boton_de[4] = der_arriba | abajo_izq;
 #else
 		boton_de[4] = abajo_izq;
 		boton_de[5] = der_arriba;
@@ -362,7 +388,9 @@ static void botones_siempre(const u32 *d)
 		boton_de[B_PAUSA] = 1u << 12;
 		return;
 	}
-#ifdef NES
+#if defined(ZX)
+	boton_de[4] = nb >= 4 ? 0xF : (1u << nb) - 1;
+#elif defined(NES)
 	if (nb <= 4) {
 		boton_de[4] = 1u << 0;
 		boton_de[5] = 1u << 1;
@@ -544,6 +572,7 @@ static u32 canal;
 static int sonido_abierto;
 static c_i16 muestras[8192];
 static u32 hz_hechas = HZ_SONIDO;	/* las que se le piden a la consola */
+static int cebada;			/* el colchón de silencio ya está delante */
 
 static void sonido_abrir(void)
 {
@@ -567,6 +596,7 @@ static void sonido_callar(void)
 {
 	if (canal)
 		sc(192, canal, 3, 0);	/* vaciar la cola: callado ya, sin repetir el último trozo */
+	cebada = 0;
 }
 
 /* lo que ha hecho la consola, a la cola (unos 60 ms por delante; si va de
@@ -584,10 +614,13 @@ static void sonido_dar(void)
 	en_cola = q / 2;
 	if (en_cola > HZ_SONIDO / 6)
 		return;		/* (más de 160 ms: se va por delante; este trozo sobra) */
-	if (en_cola < HZ_SONIDO / 100) {
-		static c_i16 silencio[HZ_SONIDO / 50];
+	if (!cebada) {
+		/* (al empezar o al seguir: 60 ms de colchón delante, para que
+		 * los saltos del reloj no dejen huecos) */
+		static c_i16 silencio[HZ_SONIDO * 6 / 100];
 
 		sc(191, canal | 0x80000000u, (u32)silencio, sizeof silencio);
+		cebada = 1;
 	}
 	sc(191, canal | 0x80000000u, (u32)muestras, (u32)n * 2);
 }
@@ -708,13 +741,19 @@ static void titulo_ventana(void)
 }
 
 static void sonido_a_medida(void);
+static void pon_menus(void);
+#ifdef ZX
+static int elegir_roms(void);
+static void clave_joy(char *c, int cabe);
+static int joystick;
+#endif
 
 /* abre el cartucho de «ruta» (nombres cortos); «visto», su nombre largo */
 static int abre_cartucho(const char *ruta, const char *visto)
 {
 	u32 n = 0;
 	u8 *d = lee_todo(ruta, &n, 6u << 20);
-	char error[160];
+	char error[160], antes[MAX_RUTA];
 
 	if (!d) {
 		char t[300];
@@ -724,12 +763,41 @@ static int abre_cartucho(const char *ruta, const char *visto)
 		return 0;
 	}
 	sav_guardar();
+	copia(antes, sizeof antes, rom_ruta);
 	error[0] = 0;
 	C->opcion("pal", pal);
+#ifdef ZX
+	{
+		const char *e = strrchr(ruta, '.');
+		char c[32];
+
+		zx_formato(e ? e + 1 : "Z80");
+		copia(rom_ruta, sizeof rom_ruta, ruta);	/* (para la clave del joystick) */
+		clave_joy(c, sizeof c);
+		joystick = rec_entero(c, joystick);
+		C->opcion("joystick", joystick);
+	}
+#endif
 	if (C->cargar(d, n, error, sizeof error)) {
 		char t[300];
 
 		serie("%s: no vale %s: %s\n", PRE, ruta, error);
+		copia(rom_ruta, sizeof rom_ruta, antes);
+#ifdef ZX
+		{
+			/* (si lo que falta es una ROM: se pide, y otra vez) */
+			const char *q;
+			int falta_rom = 0;
+
+			for (q = error; *q; q++)
+				if (!strncmp(q, "ROM", 3))
+					falta_rom = 1;
+			if (falta_rom && elegir_roms()) {
+				free(d);
+				return abre_cartucho(ruta, visto);
+			}
+		}
+#endif
 		snprintf(t, sizeof t, "«%s» no se puede abrir: %s", visto, error[0] ? error : "no es un cartucho que se conozca.");
 		free(d);
 		/* (el de antes, otra vez) */
@@ -755,6 +823,9 @@ static int abre_cartucho(const char *ruta, const char *visto)
 	pausa_usuario = 0;
 	diseno_sucio = 1;
 	titulo_ventana();
+#ifdef ZX
+	pon_menus();
+#endif
 	serie("%s: cartucho %s (%s): %s\n", PRE, ruta, visto, C->descripcion());
 	return 1;
 }
@@ -841,6 +912,7 @@ static int sincronizado;		/* un cuadro por refresco */
 static u32 hz_pantalla_x100;
 static int refresco_vale = 1;
 static int callado;			/* (la cola, ya vaciada al pararse) */
+static int menu_abierto, ancho_barra;	/* un menú de la barra abierto */
 
 /* la frecuencia de la pantalla (la 250, 3) y si se va a un cuadro por refresco */
 static void sonido_a_medida(void)
@@ -883,6 +955,94 @@ static u32 botones_teclado(void)
 	return cb;
 }
 
+#ifdef ZX
+/* ------------------------------------------------------------ (ZX) el teclado del Spectrum */
+/* cada tecla del PC: su semifila (0 = FEFE ... 7 = 7FFE), su bit y si va con
+ * Caps Shift (1) o Symbol Shift (2). Mayús = Caps Shift; Control (y Alt Gr) =
+ * Symbol Shift; lo demás, como pone en la tecla del teclado español */
+static const struct { u8 sc, fila, bit, con; } zx_mapa[] = {
+	{ 0x2A, 0, 0, 0 }, { 0x36, 0, 0, 0 }, { 0x2C, 0, 1, 0 }, { 0x2D, 0, 2, 0 }, { 0x2E, 0, 3, 0 }, { 0x2F, 0, 4, 0 },
+	{ 0x1E, 1, 0, 0 }, { 0x1F, 1, 1, 0 }, { 0x20, 1, 2, 0 }, { 0x21, 1, 3, 0 }, { 0x22, 1, 4, 0 },
+	{ 0x10, 2, 0, 0 }, { 0x11, 2, 1, 0 }, { 0x12, 2, 2, 0 }, { 0x13, 2, 3, 0 }, { 0x14, 2, 4, 0 },
+	{ 0x02, 3, 0, 0 }, { 0x03, 3, 1, 0 }, { 0x04, 3, 2, 0 }, { 0x05, 3, 3, 0 }, { 0x06, 3, 4, 0 },
+	{ 0x0B, 4, 0, 0 }, { 0x0A, 4, 1, 0 }, { 0x09, 4, 2, 0 }, { 0x08, 4, 3, 0 }, { 0x07, 4, 4, 0 },
+	{ 0x19, 5, 0, 0 }, { 0x18, 5, 1, 0 }, { 0x17, 5, 2, 0 }, { 0x16, 5, 3, 0 }, { 0x15, 5, 4, 0 },
+	{ 0x1C, 6, 0, 0 }, { 0x9C, 6, 0, 0 }, { 0x26, 6, 1, 0 }, { 0x25, 6, 2, 0 }, { 0x24, 6, 3, 0 }, { 0x23, 6, 4, 0 },
+	{ 0x39, 7, 0, 0 }, { 0x1D, 7, 1, 0 }, { 0x9D, 7, 1, 0 }, { 0xB8, 7, 1, 0 }, { 0x32, 7, 2, 0 }, { 0x31, 7, 3, 0 }, { 0x30, 7, 4, 0 },
+	/* las de más: Retroceso (Caps+0), las flechas (Caps+5 6 7 8), «,» «.» «-» «+» (con Symbol) */
+	{ 0x0E, 4, 0, 1 }, { 0xCB, 3, 4, 1 }, { 0xD0, 4, 4, 1 }, { 0xC8, 4, 3, 1 }, { 0xCD, 4, 2, 1 },
+	{ 0x33, 7, 3, 2 }, { 0x34, 7, 2, 2 }, { 0x35, 6, 3, 2 }, { 0x1B, 6, 2, 2 },
+};
+
+static void zx_matriz(c_u8 m[8])
+{
+	unsigned i;
+
+	memset(m, 0, 8);
+	if (!jg_activa || con_guion)
+		return;
+	for (i = 0; i < sizeof zx_mapa / sizeof zx_mapa[0]; i++)
+		if (tecla(zx_mapa[i].sc)) {
+			m[zx_mapa[i].fila] |= (c_u8)(1u << zx_mapa[i].bit);
+			if (zx_mapa[i].con == 1)
+				m[0] |= 1;
+			else if (zx_mapa[i].con == 2)
+				m[7] |= 2;
+		}
+}
+
+/* ------------------------------------------------------------ (ZX) las ROM del usuario */
+static u8 *rom48, *rom128[2];
+static int roms_puestas;
+
+static u8 *lee_rom(const char *carpeta, const char *nombre, u32 quiero)
+{
+	char r[MAX_RUTA];
+	u32 n = 0;
+	u8 *d;
+
+	snprintf(r, sizeof r, "%s%s%s", carpeta, carpeta[0] && carpeta[strlen(carpeta) - 1] == '\\' ? "" : "\\", nombre);
+	d = lee_todo(r, &n, quiero);
+	if (d && n != quiero) {
+		free(d);
+		d = 0;
+	}
+	return d;
+}
+
+/* las de esa carpeta: 48.ROM; 128-0.ROM y 128-1.ROM, o 128.ROM de 32 KB. Da cuántas */
+static int pon_roms(const char *carpeta)
+{
+	u8 *a = lee_rom(carpeta, "48.ROM", 16384), *b0 = lee_rom(carpeta, "128-0.ROM", 16384), *b1 = lee_rom(carpeta, "128-1.ROM", 16384);
+
+	if (!b0 || !b1) {
+		u8 *t = lee_rom(carpeta, "128.ROM", 32768);
+
+		if (t) {
+			free(b0);
+			free(b1);
+			b0 = t;
+			b1 = t + 16384;	/* (dentro de la misma: no se libera aparte) */
+		}
+	}
+	if (!a && !b0) {
+		free(b1);
+		return 0;
+	}
+	zx_pon_roms(a, b0, b1);
+	if (rom128[1] && rom128[1] != rom128[0] + 16384)
+		free(rom128[1]);
+	free(rom48);
+	free(rom128[0]);
+	rom48 = a;
+	rom128[0] = b0;
+	rom128[1] = b1;
+	roms_puestas = (a ? 1 : 0) + (b0 && b1 ? 2 : 0);
+	serie("%s: las ROM de %s: %s%s\n", PRE, carpeta, a ? "48K " : "", b0 && b1 ? "128K" : "");
+	return roms_puestas;
+}
+#endif
+
 /* la de la imagen en RGB (3 octetos por punto, fila a fila: la de nes_nativo y sms_nativo) */
 static u32 crc_rgb(void)
 {
@@ -903,6 +1063,7 @@ static u32 crc_rgb(void)
 static void un_cuadro(void)
 {
 	u32 m1, m2;
+	static u32 teclado_antes;
 
 	if (con_guion) {
 		while (i_guion < n_guion && guion[i_guion].cuadro <= cuadro_n) {
@@ -913,9 +1074,22 @@ static void un_cuadro(void)
 		m1 = guion_botones;
 		m2 = 0;
 	} else {
-		m1 = botones_teclado() | mando_cb[0];
+		u32 bt = botones_teclado();
+
+		if (bt != teclado_antes)
+			serie("%s: teclado: botones=%02X\n", PRE, (unsigned)bt);	/* (las pruebas) */
+		teclado_antes = bt;
+		m1 = bt | mando_cb[0];
 		m2 = mando_cb[1];
 	}
+#ifdef ZX
+	{
+		c_u8 m[8];
+
+		zx_matriz(m);
+		zx_teclas(m);
+	}
+#endif
 	C->cuadro(m1, m2);
 	cuadro_n++;
 	cuenta_seg++;
@@ -1065,8 +1239,14 @@ static void pinta_sin_cartucho(void)
 	int an = C->an * img_e, al = C->al * img_e;
 
 	lz_rect(&LZ, img_x, img_y, an, al, 0);
+#ifdef ZX
+	lz_texto_centro(&LZ, img_x + an / 2, img_y + al / 2 - 20, roms_puestas ? "Sin programa" : "Faltan las ROM", 0xFFFFFF, 2, 1);
+	lz_texto_centro(&LZ, img_x + an / 2, img_y + al / 2 + 18, roms_puestas ? "Archivo > Abrir... (F3), o Encender un 48K o un 128K" :
+			"Archivo > Dónde están las ROM... (48.rom, 128.rom)", 0xCBD5E1, 1, 0);
+#else
 	lz_texto_centro(&LZ, img_x + an / 2, img_y + al / 2 - 20, "Sin cartucho", 0xFFFFFF, 2, 1);
 	lz_texto_centro(&LZ, img_x + an / 2, img_y + al / 2 + 18, "Archivo > Abrir cartucho... (Ctrl+O)", 0xCBD5E1, 1, 0);
+#endif
 	jg_sucio(img_x, img_y, an, al);
 }
 
@@ -1120,6 +1300,8 @@ struct fila { char corto[13]; char visto[80]; u8 carpeta; u32 tam; };
 static struct fila filas[MAX_ENTRADAS];
 static int n_filas;
 static char d_ruta[MAX_RUTA], d_vista[MAX_RUTA * 2];
+static const char *titulo_dialogo = "Abrir un " QUE " de " NOMBRE;
+static const char *clave_dialogo = "Carpeta", *clave_dialogo_vista = "CarpetaVista";
 
 static int menor(const struct fila *a, const struct fila *b)
 {
@@ -1139,8 +1321,8 @@ static int vale_extension(const char *corto)
 
 	if (!p)
 		return 0;
-	for (i = 0; EXT[i]; i++)
-		if (igual_sin(p + 1, EXT[i]))
+	for (i = 0; ext_dialogo[i]; i++)
+		if (igual_sin(p + 1, ext_dialogo[i]))
 			return 1;
 	return 0;
 }
@@ -1301,8 +1483,13 @@ static int boton(int x, int y, int an, const char *t, int principal, int que)
 {
 	u32 f = principal ? 0x1D4ED8 : 0xE5E7EB, c = principal ? 0xFFFFFF : 0x111827;
 
+	char r[160];
+
 	if (an <= 0)
 		an = ancho_texto(t, 1) + 24;
+	copia(r, sizeof r, t);
+	recorta(r, an - 10);
+	t = r;
 	lz_redondo(&LZ, x, y, an, 26, 4, 0x6B7280);
 	lz_redondo(&LZ, x + 1, y + 1, an - 2, 24, 4, f);
 	lz_texto_centro(&LZ, x + an / 2, y + 5, t, c, 1, principal);
@@ -1330,7 +1517,7 @@ static int dialogo_abrir(char *ruta, int cabe, char *visto, int cabe_v)
 	sonido_callar();
 	lee_unidades();
 	{
-		const char *c = rec_texto("Carpeta"), *cv = rec_texto("CarpetaVista");
+		const char *c = rec_texto(clave_dialogo), *cv = rec_texto(clave_dialogo_vista);
 
 		if (c && *c && existe(c)) {
 			copia(d_ruta, sizeof d_ruta, c);
@@ -1357,8 +1544,7 @@ static int dialogo_abrir(char *ruta, int cabe, char *visto, int cabe_v)
 			n_zonas = 0;
 			lz_rect(&LZ, x0, y0, an, al, 0xF1F5F9);
 			lz_degradado(&LZ, x0, y0, an, 30, 0x2563EB, 0x1D4ED8);
-			snprintf(t, sizeof t, "Abrir un cartucho de %s", NOMBRE);
-			lz_negrita(&LZ, x0 + 12, y0 + 7, t, 0xFFFFFF, 1);
+			lz_negrita(&LZ, x0 + 12, y0 + 7, titulo_dialogo, 0xFFFFFF, 1);
 			/* las unidades */
 			x = x0 + 10;
 			y = y0 + 40;
@@ -1374,11 +1560,12 @@ static int dialogo_abrir(char *ruta, int cabe, char *visto, int cabe_v)
 			}
 			y += 34;
 			snprintf(t, sizeof t, "Carpeta: %s", d_vista);
+			recorta(t, an - 140);
 			lz_texto(&LZ, x0 + 10, y + 4, t, 0x111827, 1);
 			boton(x0 + an - 10 - 110, y, 110, "Subir", 0, Z_SUBIR);
 			y += 32;
 			lista_y = y;
-			lista_al = al - (y - y0) - 44;
+			lista_al = al - (y - y0) - 66;
 			filas_caben = MAX(1, lista_al / D_FILA);
 			if (sel >= n_filas)
 				sel = n_filas - 1;
@@ -1391,7 +1578,7 @@ static int dialogo_abrir(char *ruta, int cabe, char *visto, int cabe_v)
 			lz_rect(&LZ, x0 + 10, lista_y, an - 20, filas_caben * D_FILA + 2, 0x94A3B8);
 			lz_rect(&LZ, x0 + 11, lista_y + 1, an - 22, filas_caben * D_FILA, 0xFFFFFF);
 			if (!n_filas) {
-				snprintf(t, sizeof t, "(Aquí no hay carpetas ni cartuchos .%s)", EXT[0]);
+				snprintf(t, sizeof t, "(Aquí no hay carpetas ni archivos .%s)", ext_dialogo[0]);
 				lz_texto(&LZ, x0 + 20, lista_y + 6, t, 0x6B7280, 1);
 			}
 			for (i = prim; i < n_filas && i < prim + filas_caben; i++) {
@@ -1424,9 +1611,14 @@ static int dialogo_abrir(char *ruta, int cabe, char *visto, int cabe_v)
 			{
 				int bx = x0 + an - 10 - 110;
 
+				char ay[80];
+
+				copia(ay, sizeof ay, "Intro: abrir · Retroceso: subir · Esc: cancelar");
+				recorta(ay, an - 20);
+				lz_texto(&LZ, x0 + 10, y, ay, 0x6B7280, 1);
+				y += 22;
 				boton(bx, y, 110, "Cancelar", 0, Z_CANCELAR);
 				boton(bx - 120, y, 110, "Abrir", 1, Z_ABRIR);
-				lz_texto(&LZ, x0 + 10, y + 5, "Intro: abrir · Retroceso: subir · Esc: cancelar", 0x6B7280, 1);
 			}
 			jg_sucio(x0, y0, an, al);
 			jg_subir();
@@ -1547,8 +1739,8 @@ elegir:
 			if ((int)(strlen(ruta) + strlen(filas[sel].corto)) < cabe)
 				strcat(ruta, filas[sel].corto);
 			copia(visto, cabe_v, filas[sel].visto);
-			rec_poner("Carpeta", d_ruta);
-			rec_poner("CarpetaVista", d_vista);
+			rec_poner(clave_dialogo, d_ruta);
+			rec_poner(clave_dialogo_vista, d_vista);
 			rec_guardar();
 			r = 1;
 		}
@@ -1567,6 +1759,96 @@ static void abrir(void)
 	if (dialogo_abrir(ruta, sizeof ruta, visto, sizeof visto))
 		abre_cartucho(ruta, visto);
 }
+
+#ifdef ZX
+/* (ZX) dónde están las ROM del usuario: se elige una (48.ROM, 128-0.ROM...) y
+ * vale su carpeta (Roms= en los ajustes) */
+static int elegir_roms(void)
+{
+	static const char *const ext_rom[] = { "ROM", 0 };
+	char ruta[MAX_RUTA], visto[96], *b;
+	int r;
+
+	parada = 1;
+	jg_aviso("Las ROM del Spectrum",
+		 "Hispa-Spectrum necesita las ROM del Spectrum, que no son libres y no van con él: ponga las suyas en una carpeta "
+		 "(48.rom para el 48K; 128-0.rom y 128-1.rom, o 128.rom de 32 KB, para el 128K) y elija una de ellas en la ventana siguiente. "
+		 "Se recordará esa carpeta.");
+	ext_dialogo = ext_rom;
+	titulo_dialogo = "¿Dónde están las ROM del Spectrum? (elija una)";
+	clave_dialogo = "Roms";
+	clave_dialogo_vista = "RomsVista";
+	r = dialogo_abrir(ruta, sizeof ruta, visto, sizeof visto);
+	ext_dialogo = EXT;
+	titulo_dialogo = "Abrir un " QUE " de " NOMBRE;
+	clave_dialogo = "Carpeta";
+	clave_dialogo_vista = "CarpetaVista";
+	parada = 1;
+	if (r) {
+		b = strrchr(ruta, '\\');
+		if (b)
+			*b = 0;
+		if (strlen(ruta) == 2)
+			strcat(ruta, "\\");
+		if (pon_roms(ruta)) {
+			rec_poner("Roms", ruta);
+			rec_guardar();
+		} else {
+			jg_aviso("Las ROM del Spectrum", "En esa carpeta no están 48.rom, ni 128-0.rom y 128-1.rom, ni 128.rom (con su medida: 16 KB, o 32 KB la de 128.rom).");
+			r = 0;
+		}
+	}
+	parada = 0;
+	diseno_sucio = 1;
+	return r;
+}
+
+/* el joystick de cada archivo (Joy<NOMBRE>= en los ajustes) */
+static void clave_joy(char *c, int cabe)
+{
+	const char *b = strrchr(rom_ruta, '\\');
+
+	snprintf(c, (size_t)cabe, "Joy%s", b ? b + 1 : rom_ruta);
+}
+
+static void pon_joystick(int j)
+{
+	char c[32];
+
+	joystick = j;
+	C->opcion("joystick", j);
+	if (hay_cartucho) {
+		clave_joy(c, sizeof c);
+		rec_poner_entero(c, j);
+		rec_guardar();
+	}
+}
+
+/* encender un Spectrum sin nada (el BASIC de su ROM) */
+static void encender(int modelo)
+{
+	if (!(roms_puestas & (modelo == 128 ? 2 : 1)) && !elegir_roms())
+		return;
+	if (!(roms_puestas & (modelo == 128 ? 2 : 1))) {
+		jg_aviso("Encender", modelo == 128 ? "Falta la ROM del 128K (128-0.rom y 128-1.rom, o 128.rom)." : "Falta la ROM del 48K (48.rom).");
+		return;
+	}
+	sav_guardar();
+	C->opcion("modelo", modelo);
+	C->reiniciar();
+	hay_cartucho = 1;
+	rom_ruta[0] = 0;
+	snprintf(rom_visto, sizeof rom_visto, "Spectrum %dK", modelo);
+	sav_ruta[0] = 0;
+	cuadro_n = 0;
+	cuadros_inicio = 0;
+	pausa_usuario = 0;
+	sonido_a_medida();
+	diseno_sucio = 1;
+	titulo_ventana();
+	serie("%s: encendido, %dK\n", PRE, modelo);
+}
+#endif
 
 /* ------------------------------------------------------------ elegir las teclas y los botones */
 #define Z_TECLA 100
@@ -1617,7 +1899,7 @@ static void dialogo_teclas(void)
 		}
 		if (repinta) {
 			int x0 = 0, y0 = jg_completa ? 0 : ALTO_BARRA, an = LZ.an, al = LZ.al - y0 - (jg_completa ? 0 : ALTO_ESTADO);
-			int y, col1 = x0 + 16, col2 = x0 + 16 + 170, col3 = x0 + 16 + 170 + MAX(200, (an - 220) / 2);
+			int y, col1 = x0 + 12, col2 = x0 + 12 + MIN(170, an / 4), col3 = col2 + (an - (col2 - x0) - 12) / 2;
 			char t[200], b[80];
 
 			if (diseno_sucio) {
@@ -1629,31 +1911,38 @@ static void dialogo_teclas(void)
 			lz_degradado(&LZ, x0, y0, an, 30, 0x2563EB, 0x1D4ED8);
 			lz_negrita(&LZ, x0 + 12, y0 + 7, "Teclas y botones del mando", 0xFFFFFF, 1);
 			y = y0 + 40;
-			lz_parrafo(&LZ, col1, y, an - 32, "Haga clic en una tecla o en un botón y luego pulse la que quiera (en el teclado o en el mando). Esc deja la de antes.", 0x374151, 1, 18);
-			y += 44;
+			y += 18 * lz_parrafo(&LZ, col1, y, an - 24, "Haga clic en una tecla o en un botón y luego pulse la que quiera (en el teclado o en el mando). Esc deja la de antes.", 0x374151, 1, 18) + 8;
 			lz_negrita(&LZ, col1, y, "Consola", 0x111827, 1);
 			lz_negrita(&LZ, col2, y, "Teclado", 0x111827, 1);
-			lz_negrita(&LZ, col3, y, d ? nombre_mando(d, t, sizeof t) : "Mando (no hay ninguno)", 0x111827, 1);
+			copia(b, sizeof b, d ? nombre_mando(d, t, sizeof t) : "Mando (no hay)");
+			recorta(b, an - (col3 - x0) - 12);
+			lz_negrita(&LZ, col3, y, b, 0x111827, 1);
 			y += 22;
 			for (i = 0; i <= B_PAUSA; i++) {
 				const char *nb = i < N_BOTONES ? nombre_boton[i] : "Pausa de " NOMBRE;
 
-				lz_texto(&LZ, col1, y + 5, nb, 0x111827, 1);
+				copia(t, sizeof t, nb);
+				recorta(t, col2 - col1 - 6);
+				lz_texto(&LZ, col1, y + 5, t, 0x111827, 1);
 				if (i < N_BOTONES)
 					boton(col2, y, col3 - col2 - 12, espera_tecla == i ? "Pulse una tecla..." : nombre_tecla(tecla_de[i], b, sizeof b), espera_tecla == i, Z_TECLA + i);
 				else
+#ifdef ZX
+					boton(col2, y, col3 - col2 - 12, "F5 (siempre)", 0, -1);
+#else
 					boton(col2, y, col3 - col2 - 12, "P (siempre)", 0, -1);
+#endif
 				if (i >= 4 || !d)
-					boton(col3, y, MAX(120, an - col3 - 16), espera_boton == i ? "Pulse un botón del mando..." : (d ? texto_botones(d, boton_de[i], t, sizeof t) : "-"),
+					boton(col3, y, an - (col3 - x0) - 12, espera_boton == i ? "Pulse un botón del mando..." : (d ? texto_botones(d, boton_de[i], t, sizeof t) : "-"),
 					      espera_boton == i, d ? Z_BOTON + i : -1);
 				else
-					boton(col3, y, MAX(120, an - col3 - 16), md_cruceta_palanca ? "la cruceta y la palanca izquierda" : "la cruceta", 0, -1);
-				y += 30;
+					boton(col3, y, an - (col3 - x0) - 12, md_cruceta_palanca ? "la cruceta y la palanca izquierda" : "la cruceta", 0, -1);
+				y += 29;
 			}
 			y += 6;
-			boton(col1, y, 0, md_cruceta_palanca ? "[x] La palanca izquierda también mueve" : "[ ] La palanca izquierda también mueve", 0, Z_PALANCA);
+			boton(col1, y, MIN(an - 24, 330), md_cruceta_palanca ? "[x] La palanca izquierda también mueve" : "[ ] La palanca izquierda también mueve", 0, Z_PALANCA);
 			y += 34;
-			boton(col1, y, 0, "Volver a lo de siempre", 0, Z_SIEMPRE);
+			boton(col1, y, MIN(an - 150, 200), "Volver a lo de siempre", 0, Z_SIEMPRE);
 			boton(x0 + an - 16 - 110, y, 110, "Listo", 1, Z_LISTO);
 			jg_sucio(x0, y0, an, al);
 			jg_subir();
@@ -1717,7 +2006,11 @@ static const char *menus_op[4];
 
 static void pon_menus(void)
 {
+#ifdef ZX
+	snprintf(op_archivo, sizeof op_archivo, "Abrir...   F3|%s|-|Encender un 48K|Encender un 128K|-|Reiniciar   F2|Pausa o continuar   F5|-|Dónde están las ROM...|-|Salir", MUESTRA_NOMBRE);
+#else
 	snprintf(op_archivo, sizeof op_archivo, "Abrir cartucho...   Ctrl+O|%s|-|Reiniciar   F2|Pausa o continuar   P|-|Salir", MUESTRA_NOMBRE);
+#endif
 #ifdef SMS
 	snprintf(op_ver, sizeof op_ver, "%sTamaño x1|%sTamaño x2|%sTamaño x3|%sTamaño x4|Pantalla completa   F11|-|%sSonido|-|%sNTSC (60 cuadros por segundo)|%sPAL (50 cuadros por segundo)",
 		 escala == 1 ? "» " : "", escala == 2 ? "» " : "", escala == 3 ? "» " : "", escala == 4 ? "» " : "", sonido_si ? "» " : "", pal ? "" : "» ", pal ? "» " : "");
@@ -1727,9 +2020,20 @@ static void pon_menus(void)
 #endif
 	menus_op[0] = op_archivo;
 	menus_op[1] = op_ver;
+#ifdef ZX
+	{
+		static char op_mandos[200];
+
+		snprintf(op_mandos, sizeof op_mandos, "Botones del mando...|Probar mandos...|-|%sJoystick Kempston|%sJoystick Sinclair 1 (6 a 0)|%sJoystick de cursores (5 a 8 y 0)",
+			 joystick == 0 ? "» " : "", joystick == 1 ? "» " : "", joystick == 2 ? "» " : "");
+		menus_op[2] = op_mandos;
+	}
+#else
 	menus_op[2] = "Teclas y botones del mando...|Probar mandos...";
+#endif
 	menus_op[3] = "Teclas y mandos...   F1|Acerca de " NOMBRE "...";
 	jg_menus("Archivo|Ver|Mandos|Ayuda", menus_op);
+	ancho_barra = 6 + ancho_texto("ArchivoVerMandosAyuda", 1) + 4 * 16;	/* (como la pinta jg_pinta_barra) */
 	diseno_sucio = 1;
 }
 
@@ -1749,8 +2053,8 @@ static void pon_tamano(int e)
 	memset(&pv, 0, sizeof pv);
 	pv.x = d[0];
 	pv.y = d[1];
-	pv.ancho = C->an * e;
-	pv.alto = C->al * e + ALTO_BARRA + ALTO_ESTADO;
+	pv.ancho = MAX(C->an * e, 520);
+	pv.alto = MAX(C->al * e + ALTO_BARRA + ALTO_ESTADO, 500);
 	{
 		int man, mal;
 
@@ -1764,6 +2068,74 @@ static void pon_tamano(int e)
 	serie("%s: tamaño x%d (%d x %d)\n", PRE, e, pv.ancho, pv.alto);
 }
 
+#ifdef ZX
+/* (ZX) la ventanita del teclado del Spectrum: sus 40 teclas, con lo que se
+ * pulsa en el teclado español para cada una */
+static void ayuda_teclas(void)
+{
+	static const char *const fila[4][10] = {
+		{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
+		{ "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
+		{ "A", "S", "D", "F", "G", "H", "J", "K", "L", "ENTER" },
+		{ "CAPS", "Z", "X", "C", "V", "B", "N", "M", "SYMB", "SPACE" } };
+	static const char *const pc[4][10] = {
+		{ 0 }, { 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, "Intro" },
+		{ "Mayús", 0, 0, 0, 0, 0, 0, 0, "Ctrl", "Espacio" } };
+	struct suceso e;
+	int f, k, x0, y0, an, al, kw, fin = 0;
+
+	parada = 1;
+	sonido_callar();
+	if (diseno_sucio) {
+		diseno();
+		diseno_sucio = 0;
+	}
+	x0 = 0;
+	y0 = jg_completa ? 0 : ALTO_BARRA;
+	an = LZ.an;
+	al = LZ.al - y0 - (jg_completa ? 0 : ALTO_ESTADO);
+	kw = MIN(48, (an - 24) / 10);
+	lz_rect(&LZ, x0, y0, an, al, 0x1F2937);
+	lz_degradado(&LZ, x0, y0, an, 30, 0x2563EB, 0x1D4ED8);
+	lz_negrita(&LZ, x0 + 12, y0 + 7, "El teclado del Spectrum", 0xFFFFFF, 1);
+	for (f = 0; f < 4; f++)
+		for (k = 0; k < 10; k++) {
+			int x = x0 + 12 + k * kw, y = y0 + 44 + f * 46;
+			char t[16];
+
+			lz_redondo(&LZ, x, y, kw - 4, 40, 3, 0x111827);
+			lz_redondo(&LZ, x + 1, y + 1, kw - 6, 38, 3, 0x4B5563);
+			copia(t, sizeof t, fila[f][k]);
+			recorta(t, kw - 6);
+			lz_texto_centro(&LZ, x + (kw - 4) / 2, y + 4, t, 0xFFFFFF, 1, 1);
+			if (pc[f][k]) {
+				copia(t, sizeof t, pc[f][k]);
+				recorta(t, kw - 6);
+				lz_texto_centro(&LZ, x + (kw - 4) / 2, y + 22, t, 0xFDE68A, 1, 0);
+			}
+		}
+	lz_parrafo(&LZ, x0 + 12, y0 + 44 + 4 * 46 + 6, an - 24,
+		   "Cada tecla, la misma letra o número del teclado español; CAPS SHIFT es Mayús y SYMBOL SHIFT, Control (o Alt Gr). "
+		   "Retroceso borra (Caps+0); las flechas son Caps+5, 6, 7 y 8; «,» «.» «-» y «+», con Symbol Shift.\n"
+		   "El mando hace de joystick (Mandos: Kempston, Sinclair 1 o cursores; se recuerda para cada programa). "
+		   "F5 pausa, F2 reinicia, F11 pantalla completa, F3 abre. Esc o un clic: seguir.",
+		   0xE5E7EB, 1, 18);
+	jg_sucio(x0, y0, an, al);
+	jg_subir();
+	while (!fin && !jg_salir) {
+		if (!suceso_modal(&e))
+			continue;
+		if (e.clase == EV_CERRAR)
+			jg_salir = 1;
+		if (e.clase == EV_TECLA || e.clase == EV_RATON_BAJA)
+			fin = 1;
+	}
+	teclas_olvidar();
+	parada = 0;
+	diseno_sucio = 1;
+	t_base = 0;
+}
+#else
 static void ayuda_teclas(void)
 {
 	char t[1400], b[N_BOTONES][40];
@@ -1795,6 +2167,7 @@ static void ayuda_teclas(void)
 	diseno_sucio = 1;
 	t_base = 0;
 }
+#endif
 
 static void probar_mandos(void)
 {
@@ -1849,6 +2222,28 @@ static void reiniciar(void)
 
 static void elegido(int m, int o)
 {
+#ifdef ZX
+	if (m == 0) {
+		switch (o) {
+		case 0: abrir(); break;
+		case 1: abre_muestra(); break;
+		case 3: encender(48); break;
+		case 4: encender(128); break;
+		case 6: reiniciar(); break;
+		case 7: pausa_o_sigue(); break;
+		case 9: elegir_roms(); break;
+		case 11: jg_salir = 1; break;
+		}
+		diseno_sucio = 1;
+		t_base = 0;
+		return;
+	}
+	if (m == 2 && o >= 3 && o <= 5) {
+		pon_joystick(o - 3);
+		pon_menus();
+		return;
+	}
+#endif
 	if (m == 0)
 		switch (o) {
 		case 0: abrir(); break;
@@ -1935,6 +2330,7 @@ static void suceso(const struct suceso *s)
 			teclas_olvidar();
 		return;
 	case EV_MENU:
+		menu_abierto = 0;
 		o = jg_menu_elegido(s, &m);
 		if (o >= 0)
 			elegido(m, o);
@@ -1943,9 +2339,12 @@ static void suceso(const struct suceso *s)
 	case EV_RATON_BAJA: {
 		int x = (int)(int32_t)s->a, y = (int)(int32_t)s->b;
 
+		if (!jg_completa && y >= 0 && y < ALTO_BARRA && x < ancho_barra)
+			menu_abierto = 1;	/* (hasta que llegue su EV_MENU: se para, callada) */
 		if (jg_clic_barra(x, y))
 			return;
 		if (jg_completa && (s->c & BOTON_DERECHO)) {
+			menu_abierto = 1;
 			jg_menu_en(x, y, 0);
 			return;
 		}
@@ -1956,7 +2355,11 @@ static void suceso(const struct suceso *s)
 	case EV_TECLA: {
 		u32 k = s->a & 0x1FF;
 
+#ifdef ZX
+		if (k == 0x13F) {	/* F5 (la P es una tecla del Spectrum) */
+#else
 		if (k == 'p' || k == 'P') {
+#endif
 			pausa_o_sigue();
 			return;
 		}
@@ -1968,7 +2371,11 @@ static void suceso(const struct suceso *s)
 			ayuda_teclas();
 			return;
 		}
+#ifdef ZX
+		if (k == 0x13D) {	/* F3 (Control es Symbol Shift: Ctrl+O es «;» del Spectrum) */
+#else
 		if (k == 15 || k == 0x13D || ((s->a & CON_CONTROL) && (k == 'o' || k == 'O'))) {	/* Ctrl+O, F3 */
+#endif
 			abrir();
 			return;
 		}
@@ -2091,8 +2498,8 @@ int principal(void)
 		while (escala > 1 && (C->an * escala > man || C->al * escala + ALTO_BARRA + ALTO_ESTADO > mal))
 			escala--;
 	}
-	an = (u32)(C->an * escala);
-	al = (u32)(C->al * escala + ALTO_BARRA + ALTO_ESTADO);
+	an = (u32)MAX(C->an * escala, 520);
+	al = (u32)MAX(C->al * escala + ALTO_BARRA + ALTO_ESTADO, 500);
 	if (jg_abrir(NOMBRE, (int)an, (int)al, arg_hay("/COMPLETA") ? JV_COMPLETA : 0) < 0)
 		return 1;
 	{
@@ -2108,11 +2515,24 @@ int principal(void)
 	arg_texto("/GUION=", r, sizeof r);
 	if (r[0])
 		lee_guion(r);
+#ifdef ZX
+	/* las ROM: las de /ROMS=carpeta, o las de la última vez; si no, se piden */
+	arg_texto("/ROMS=", r, sizeof r);
+	if (r[0] && pon_roms(r)) {
+		rec_poner("Roms", r);
+		rec_guardar();
+	} else if (!rec_texto("Roms") || !pon_roms(rec_texto("Roms")))
+		elegir_roms();
+#endif
 	if (argumento_rom(r, sizeof r)) {
 		const char *b = strrchr(r, '\\');
 
 		abre_cartucho(r, b ? b + 1 : r);
+#ifdef ZX
+	} else if (muestra_ruta[0] && roms_puestas)	/* (sin ROM, no se pide otra vez) */
+#else
 	} else if (muestra_ruta[0])
+#endif
 		abre_cartucho(muestra_ruta, MUESTRA_NOMBRE);
 	seg_desde = jg_tics();
 	while (!jg_salir) {
@@ -2127,9 +2547,16 @@ int principal(void)
 			break;
 		teclas_mirar();
 		lee_mandos();
-		if (tecla_vino(K_F11)) {
-			jg_pantalla_completa(!jg_completa);
-			diseno_sucio = 1;
+		{
+			/* (tras cambiar, la F11 aún pulsada no vale: la 181 la vuelve a
+			 * dar como nueva al olvidar las teclas, y se volvía atrás) */
+			static u32 f11_cuando;
+
+			if (tecla_vino(K_F11) && jg_tics() - f11_cuando > jg_hz / 2) {
+				jg_pantalla_completa(!jg_completa);
+				f11_cuando = jg_tics();
+				diseno_sucio = 1;
+			}
 		}
 		if (tecla_vino(K_F12))
 			estado_serie();
@@ -2141,7 +2568,7 @@ int principal(void)
 			else if (pausa_usuario)
 				pausa_o_sigue();
 		}
-		corre = hay_cartucho && !pausa_usuario && !parada && !guion_parado && (jg_activa || con_guion);
+		corre = hay_cartucho && !pausa_usuario && !parada && !menu_abierto && !guion_parado && (jg_activa || con_guion);
 		{
 			/* (para las pruebas: cuándo se para sola y cuándo sigue) */
 			static int quieta_antes;

@@ -15,6 +15,11 @@ c_u8 *z80_lee[64], *z80_esc[64];
 void (*z80_fuera)(c_u16 dir, c_u8 v);
 c_u8 (*z80_in)(c_u16 puerto);
 void (*z80_out)(c_u16 puerto, c_u8 v);
+c_u16 z80_trampa;		/* (Hispa-Spectrum) parar al llegar el PC aquí (0: nunca) */
+int z80_atrapado;
+c_u8 z80_lento[64];		/* (Hispa-Spectrum) los trozos de 1 KB con contención */
+void (*z80_contiende)(int k);
+int z80_acceso;			/* los accesos a la memoria de la instrucción de ahora */
 
 #define F_S 0x80
 #define F_Z 0x40
@@ -60,10 +65,20 @@ void z80_reiniciar(void)
 }
 
 /* ---- la memoria ---- */
-static inline c_u8 rd(c_u16 a) { return z80_lee[a >> 10][a & 0x3FF]; }
+static inline c_u8 rd(c_u16 a)
+{
+	if (z80_lento[a >> 10])
+		z80_contiende(z80_acceso);
+	z80_acceso++;
+	return z80_lee[a >> 10][a & 0x3FF];
+}
 static inline void wr(c_u16 a, c_u8 v)
 {
 	c_u8 *p = z80_esc[a >> 10];
+
+	if (z80_lento[a >> 10])
+		z80_contiende(z80_acceso);
+	z80_acceso++;
 
 	if (p)
 		p[a & 0x3FF] = v;
@@ -856,6 +871,7 @@ void z80_correr(int ciclos)
 			continue;
 		}
 		if (Z.irq && Z.iff1) {
+			z80_acceso = 1;
 			Z.iff1 = Z.iff2 = 0;
 			sale_halt();
 			Z.r++;
@@ -874,6 +890,14 @@ void z80_correr(int ciclos)
 #ifdef Z80_TRAZA
 			z80_traza();	/* (las pruebas: cada instrucción) */
 #endif
+			if (z80_trampa && Z.pc == z80_trampa) {
+				/* (Hispa-Spectrum: la carga rápida de la cinta) se para
+				 * antes de la instrucción; lo que queda del tramo, en resto */
+				z80_atrapado = 1;
+				Z.resto = z80_t;
+				return;
+			}
+			z80_acceso = 0;
 			op = f8();
 			Z.r++;
 			r = instr(op, 0);

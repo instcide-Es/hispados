@@ -69,6 +69,8 @@ int lz_parrafo(lienzo *l, int x, int y, int max, const char *t, u32 c, int escal
 const unsigned char *jg_letra(int c);
 /* UTF-8 a la página 437 */
 int a437(const char *utf8, char *d, int cabe);
+/* (CONSOLAS) la página 437 (los nombres largos de los archivos) a UTF-8 */
+int de437(const char *t437, char *d, int cabe);
 
 /* --------------------------------------------------------------- la ventana */
 #define JV_FIJA 1		/* (sin uso: todas se pueden estirar) */
@@ -82,6 +84,8 @@ void jg_sucio(int x, int y, int an, int al);	/* ha cambiado ese trozo de LZ */
 void jg_todo_sucio(void);
 void jg_subir(void);			/* sube lo sucio a la ventana */
 void jg_tamano_maximo(int *an, int *al);	/* lo que cabe en la pantalla */
+u32 jg_ventana(void);			/* (CONSOLAS) la ventana de ahora (para los que llevan su bucle) */
+void jg_lienzo(int an, int al);		/* (CONSOLAS) LZ nuevo, de esa medida (tras EV_TAMANO) */
 
 /* ---------------------------------------------------------------- el tiempo */
 extern u32 jg_hz;			/* los tics por segundo (100) */

@@ -1,10 +1,11 @@
-LAS CONSOLAS DE HISPA-PENTIUM: HISPA-NES E HISPA-SYSTEM
+LAS CONSOLAS DE HISPA-PENTIUM: HISPA-NES, HISPA-SYSTEM E HISPA-SPECTRUM
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
-Dos emuladores propios, escritos desde cero a partir de la documentación
-pública del hardware (los mismos de Hispa-386, pasados a C): Hispa-Nes, para
-los cartuchos de la NES (.NES, formato iNES), e Hispa-System, para los de la
-Master System (.SMS, y los .SG de la consola anterior). Están en Inicio >
+Tres emuladores propios, escritos desde cero a partir de la documentación
+pública del hardware: Hispa-Nes, para los cartuchos de la NES (.NES, formato
+iNES), e Hispa-System, para los de la Master System (.SMS, y los .SG de la
+consola anterior), los mismos de Hispa-386 pasados a C; e Hispa-Spectrum,
+para el ZX Spectrum 48K y 128K (.Z80, .SNA, .TAP y .TZX). Están en Inicio >
 Todos los programas > Juegos. Las ROM comerciales no van con ellos: use sus
 propios volcados.
 
@@ -43,3 +44,24 @@ MANDOS (USB y Bluetooth)
   PS = parar y seguir.
   Otros: los botones 1 a 4 (como en Hispa-386). Con dos mandos, el segundo
   es el jugador 2.
+
+HISPA-SPECTRUM (ZX SPECTRUM 48K Y 128K)
+  Las ROM del Spectrum no son libres y no vienen con Hispa-Spectrum. La
+  primera vez las pide: ponga las suyas en una carpeta (por ejemplo
+  D:\ROMS\ZX): 48.rom (16 KB) para el 48K y, para el 128K, 128-0.rom y
+  128-1.rom (16 KB cada una) o 128.rom (las dos juntas, 32 KB). Elija una
+  de ellas en la ventana y se recordará la carpeta (Archivo > Dónde están
+  las ROM... para cambiarla).
+  Archivo > Abrir... (F3): instantáneas .Z80 (versiones 1, 2 y 3) y .SNA,
+  y cintas .TAP y .TZX (carga rápida: se teclea solo LOAD "" en el 48K o
+  se elige el cargador en el 128K). Archivo > Encender un 48K o un 128K
+  deja el BASIC de su ROM.
+  El teclado del Spectrum está sobre el español: cada letra y número en su
+  sitio; CAPS SHIFT es Mayús y SYMBOL SHIFT, Control (o Alt Gr); Retroceso
+  borra y las flechas mueven el cursor. F1 enseña una ventanita con el
+  teclado del Spectrum y lo que hay que pulsar. F5 pausa, F2 reinicia.
+  El mando hace de joystick: Mandos > Kempston, Sinclair 1 (6, 7, 8, 9 y
+  0) o de cursores (5, 6, 7, 8 y 0). Se recuerda para cada programa.
+  Vienen dos programas nuestros de prueba: PRUEBA48.Z80 y PRUEB128.Z80
+  (una casilla que se mueve con el mando, O y P; el de 128K suena por el
+  chip AY).

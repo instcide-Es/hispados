@@ -35,6 +35,18 @@ extern void (*z80_fuera)(c_u16 dir, c_u8 v);
 extern c_u8 (*z80_in)(c_u16 puerto);
 extern void (*z80_out)(c_u16 puerto, c_u8 v);
 
+/* (Hispa-Spectrum) si z80_trampa no es 0, z80_correr vuelve antes de
+ * ejecutar la instrucción de esa dirección, con z80_atrapado a 1 y lo que
+ * queda del tramo en Z.resto (z80_correr(0) sigue) */
+extern c_u16 z80_trampa;
+extern int z80_atrapado;
+/* (Hispa-Spectrum) la contención: si z80_lento[dirección >> 10] no es 0, cada
+ * acceso a ese trozo llama antes a z80_contiende(k) (k: el acceso de la
+ * instrucción, 0 el de su código), que resta de z80_t lo que espera */
+extern c_u8 z80_lento[64];
+extern void (*z80_contiende)(int k);
+extern int z80_acceso;
+
 void z80_tablas(void);		/* (una vez) */
 void z80_reiniciar(void);
 void z80_correr(int ciclos);	/* lo que sobra o falta queda para el siguiente */
