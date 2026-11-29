@@ -4571,6 +4571,16 @@ módulo Escritorio
                 fin
             fin
         fin
+        ; (0.8.16) si ya hay las dos cosas (un ratón que llega después del
+        ; teclado), la pregunta sobra: se quita (antes se quedaba en medio y el
+        ; primer clic del ratón nuevo podía caer en «Sí»)
+        si preguntando() y con y hay_puntero() entonces
+            cierra_pregunta()
+            preguntado := falso
+            tomar_consola()
+            escribir("escritorio: ya hay teclado y ratón: sin la pregunta del modo tableta\n")
+            soltar_consola()
+        fin
         ; sin teclado (o sin ratón ni touchpad): se ofrece el modo tableta
         si (no con o no hay_puntero()) y no puesta y no preguntado y ajuste_leído(AJ_NO_PREGUNTAR) = 0 y tics - arranque_forma > 3 * HZ entonces
             preguntado := cierto
