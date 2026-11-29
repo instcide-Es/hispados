@@ -1169,14 +1169,16 @@ int atiende(u32 c, u32 ip, u32 pu)
 	h_apunta("llega una conexión de %s:%u", t, pu);
 	ssh_prepara(&S, 1, c);
 	/* (0.8.15, vuelta 3 n.º 8 / R5) en la consola remota, también el saludo
-	 * y el intercambio en 20 s, y quien no llega cuenta como un fallo de su
-	 * origen: antes, una conexión parada en el saludo aguantaba 60 s sin
-	 * castigo y, en bucle, nadie más entraba (y «Cerrar» tardaba) */
+	 * y el intercambio en 20 s, y quien no llega a tiempo cuenta como un
+	 * fallo de su origen: antes, una conexión parada en el saludo aguantaba
+	 * 60 s sin castigo y, en bucle, nadie más entraba (y «Cerrar» tardaba).
+	 * La que cierra la otra punta (un cliente que no se fía de la huella,
+	 * como el de Claude con una huella que no es), no: no ocupa la puerta */
 	if (remota)
 		S.plazo_saludo = 20;
 	if (ssh_empieza(&S) < 0) {
 		h_apunta("no se ha podido empezar: %s", S.error);
-		if (remota)
+		if (remota && S.a_destiempo)
 			remota_lenta();
 	} else if (autentica() < 0) {
 		h_apunta("no ha entrado: %s", S.error[0] ? S.error : "sin autenticar");
