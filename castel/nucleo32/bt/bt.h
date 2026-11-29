@@ -24,7 +24,7 @@ typedef uint8_t u8;
 typedef int8_t s8;
 typedef int32_t s32;
 
-#define BT_VERSION "0.1"
+#define BT_VERSION "0.2"
 
 /* ---- las llamadas del núcleo (usbbt.cas) ---- */
 #define SC_BT_APUNTARSE 240	/* (solo BT.BIN) -> 0 */
@@ -172,6 +172,13 @@ struct aparato {
 	u8 protocolo;			/* 0: el de arranque; 1: el de informes (con su descriptor) */
 	u32 desde;			/* el tic en que empezó lo de ahora */
 	u8 intentos;
+	/* (BLE, le.c) */
+	u8 le_con;			/* la conexión es BLE */
+	u8 le_clave;			/* emparejado por BLE: tiene su LTK */
+	u8 le_ltk[16], le_rand[8];
+	u16 le_ediv;
+	u8 le_paso;			/* el del GATT */
+	u16 g_ini, g_fin, g_cur, h_proto, h_kb, h_ms, h_cccd;	/* el servicio HID y sus asas */
 };
 extern struct aparato aparatos[MAX_APARATOS];
 
@@ -257,6 +264,22 @@ int h5_recibe(u8 *d, int cabe, int *de, u32 espera);
 void h5_cuenta(u32 *enviados, u32 *recibidos, u32 *reenvios, u32 *malos);
 /* rtl.c: la Realtek RTL8723BS por la UART antes del reset (su firmware) */
 int rtl_prepara(u16 pid);
+
+/* (BLE) le.c: conectar, el SMP, el GATT del servicio HID */
+int le_empareja(struct aparato *a);
+void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
+void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
+void le_cifrado(struct aparato *a, int bien);
+void le_desconectado(struct aparato *a);
+int le_llega(struct aparato *a, u16 cid, const u8 *d, int n);
+int le_olvida(struct aparato *a);
+void le_vuelta(void);
+void le_orden_falla(u16 op);		/* (Command Status con fallo) */
+/* lo de hci.c y l2cap.c que usa le.c */
+void bt_em(int em, struct aparato *a, u32 codigo);
+void bt_aviso(const char *t);
+void bt_fallo(struct aparato *a, const char *por);
+int l2_ranura_libre(void);
 
 /* el registro de los paquetes (BT.LOG con «Registro=TODO»), sin claves */
 extern int bt_registro_todo;

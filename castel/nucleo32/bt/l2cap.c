@@ -367,6 +367,8 @@ static int ranura_libre(void)
 	return -1;
 }
 
+int l2_ranura_libre(void) { return ranura_libre(); }
+
 static void hid_listo(struct aparato *a)
 {
 	struct canal *k = canal_de(a, PSM_HID_CTRL);
@@ -688,6 +690,10 @@ void l2_llega(struct aparato *a, const u8 *d, int n)
 	if (l + 4 > n)
 		return;
 	d += 4;
+	if (a->le_con) {
+		le_llega(a, cid, d, l);	/* (BLE) el ATT y el SMP */
+		return;
+	}
 	if (cid == CID_SENALES) {
 		senales(a, d, l);
 		return;

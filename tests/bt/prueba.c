@@ -260,7 +260,6 @@ static void prueba_generico(void)
 		bt_lista(&e);
 		mira(e.n >= 5, "la lista para la ventana");
 	}
-	mira(bt_empareja(dir_de(R_BLE)) < 0, "el BLE no se empareja aún (la etapa 2 b)");
 
 	/* el teclado: el código, a teclear en él */
 	mira(bt_empareja(dir_de(R_TECLADO)) == 0, "emparejar el teclado: empieza");
@@ -516,6 +515,101 @@ static void prueba_intel(void)
 	borra("ibt-17-16-1.ddc");
 }
 
+/* (BLE) el ratón y el teclado de bajo consumo: el SMP (Just Works y el
+ * código tecleado), el GATT del servicio HID con el protocolo de arranque,
+ * lo que mueven y teclean, BT.INI y reconectar cuando se anuncian */
+static void prueba_ble(void)
+{
+	struct aparato *a;
+	char ini[16384];
+	u8 llv[16] = "llave de prueba";
+	int enc = 0;
+
+	printf("== BLE: el ratón y el teclado de bajo consumo (SMP, GATT, HID) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	mod_emparejable(R_BLE_TECLADO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	a = ap(R_BLE_TECLADO);
+	mira(a && a->le && a->hid_le && a->aspecto == 0x03C1 && !strcmp(a->nombre, "Teclado BLE"), "visto el teclado BLE (HID por GATT, apariencia de teclado)");
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	hid_n = 0;
+	/* el ratón: Just Works */
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE: empieza (LE Create Connection)");
+	HASTA(20, ap(R_BLE)->estado == A_LISTO);
+	a = ap(R_BLE);
+	mira(a->emparejado && a->le_clave && mod_le_emparejados == 1 && bt.em != EM_TECLEAR, "el ratón BLE: emparejado con Just Works (el SMP de antes), con su LTK");
+	mira(a->estado == A_LISTO && mod_le_avisos(R_BLE) && mod_le_protocolo(R_BLE) == 0 && a->h_ms == 0x0005 && a->h_cccd == 0x0006,
+	     "su GATT: el servicio HID, la entrada de arranque del ratón (2A33h), el protocolo de arranque y los avisos encendidos");
+	HASTA(2, mod_mueve(R_BLE, 7, -2, 1, 0) == 0);
+	HASTA(2, hid_ult_n[0] || hid_ult_n[1]);
+	{
+		int r = a->r_rat;
+		mira(r >= 0 && hid_altas[r] && hid_clase[r] == HID_RATON && hid_desc_n[r] == 0 && hid_ult_n[r] == 3 && hid_ult[r][0] == 1 &&
+		     hid_ult[r][1] == 7 && hid_ult[r][2] == (u8)-2, "lo que mueve llega al núcleo: un ratón de arranque (el botón, +7, -2)");
+	}
+	/* el teclado: el código, a teclear en él (y mal la primera vez) */
+	mira(bt_empareja(dir_de(R_BLE_TECLADO)) == 0, "emparejar el teclado BLE: empieza");
+	HASTA(10, bt.em == EM_TECLEAR);
+	mira(bt.em == EM_TECLEAR && bt.em_codigo >= 100000, "el teclado BLE: pide teclear el código en él (Passkey Entry)");
+	mod_teclea_codigo(R_BLE_TECLADO, (bt.em_codigo + 7) % 1000000);
+	HASTA(10, bt.em == EM_MAL);
+	mira(bt.em == EM_MAL && !ap(R_BLE_TECLADO)->emparejado && strstr(bt.aviso, "no se ha aceptado el código"), "con el código mal tecleado: no se empareja y se dice");
+	HASTA(20, bt.em == EM_NADA && !ap(R_BLE_TECLADO)->conectado);
+	mod_emparejable(R_BLE_TECLADO, 1);
+	bt_empareja(dir_de(R_BLE_TECLADO));
+	HASTA(10, bt.em == EM_TECLEAR);
+	mod_teclea_codigo(R_BLE_TECLADO, bt.em_codigo);
+	HASTA(20, ap(R_BLE_TECLADO)->estado == A_LISTO);
+	a = ap(R_BLE_TECLADO);
+	mira(a->emparejado && a->le_clave && a->estado == A_LISTO && a->h_kb == 0x0005 && mod_le_avisos(R_BLE_TECLADO),
+	     "con el código bien: emparejado, y su entrada de arranque del teclado (2A22h) con los avisos");
+	HASTA(2, mod_tecla(R_BLE_TECLADO, 0x02, 0x05) == 0);
+	HASTA(2, a->r_tec >= 0 && hid_ult_n[a->r_tec]);
+	mira(a->r_tec >= 0 && hid_clase[a->r_tec] == HID_TECLADO && hid_ult_n[a->r_tec] == 8 && hid_ult[a->r_tec][0] == 0x02 && hid_ult[a->r_tec][2] == 0x05,
+	     "lo que teclea llega al núcleo: un teclado de arranque (Mayús+B, 8 octetos)");
+	/* BT.INI: los dos, con su LTK cifrada */
+	claves_texto(ini, sizeof ini, llv, 1);
+	mira(strstr(ini, "AparatoLE=0514BEBAADDE,1,3c2,2,") && strstr(ini, "AparatoLE=0615BEBAADDE,1,3c1,1,") && strstr(ini, "; Teclado BLE (teclado, BLE)"),
+	     "BT.INI: los dos BLE («AparatoLE=»: la dirección, su tipo, qué son y su nombre)");
+	{
+		char h[40];
+		int i;
+		for (i = 0; i < 16; i++)
+			sprintf(h + 2 * i, "%02X", ap(R_BLE)->le_ltk[i]);
+		mira(!strstr(ini, h), "BT.INI: su LTK no está a la vista");
+	}
+	/* arrancar otra vez: se conectan cuando se anuncian (la lista de aceptados) */
+	printf("== BLE: arrancar otra vez ==\n");
+	bt_apaga();
+	HASTA(2, !mod_le_cifrado(R_BLE) && !mod_le_cifrado(R_BLE_TECLADO));
+	reinicia_pila();
+	mira(claves_lee(ini, llv, &enc) == 2 && ap(R_BLE)->le_clave && ap(R_BLE)->le, "BT.INI leído: los dos BLE, con su LTK");
+	mira(bt_arranca(mod_vid(), mod_pid()) == 0 && bt_enciende() == 0, "arranca otra vez (reset)");
+	HASTA(3, 0);
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	mod_despierta(R_BLE);
+	HASTA(20, ap(R_BLE)->estado == A_LISTO);
+	mira(ap(R_BLE)->estado == A_LISTO && mod_le_cifrado(R_BLE) && mod_le_emparejados == 2,
+	     "el ratón se despierta y se anuncia: se conecta solo, cifrado con su LTK (sin emparejar otra vez) y con sus avisos");
+	HASTA(2, mod_mueve(R_BLE, 1, 1, 0, 0) == 0);
+	HASTA(2, ap(R_BLE)->r_rat >= 0 && hid_ult_n[ap(R_BLE)->r_rat]);
+	mira(ap(R_BLE)->r_rat >= 0 && hid_ult_n[ap(R_BLE)->r_rat] == 3, "y lo que mueve llega");
+	mod_despierta(R_BLE_TECLADO);
+	HASTA(20, ap(R_BLE_TECLADO)->estado == A_LISTO);
+	mira(ap(R_BLE_TECLADO)->estado == A_LISTO && mod_le_cifrado(R_BLE_TECLADO), "y el teclado, también");
+	/* olvidar el ratón */
+	a = ap(R_BLE);
+	mira(bt_olvida(a->dir) == 0 && !a->emparejado && !a->le_clave, "olvidar el ratón BLE");
+	HASTA(5, !mod_le_cifrado(R_BLE));
+	claves_texto(ini, sizeof ini, llv, 1);
+	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
+}
+
 /* (BT-UART) la Realtek RTL8723BS por la UART (el Acer One 10): el H5, su
  * firmware (de mentira: nunca el de verdad en el repositorio) y luego lo de
  * siempre: buscar, emparejar el teclado y el ratón y lo que teclean y mueven */
@@ -628,6 +722,7 @@ int main(int argc, char **argv)
 	prueba_reconectar();
 	prueba_malos();
 	prueba_intel();
+	prueba_ble();
 	prueba_uart();
 	printf("prueba: el modelo ha visto %d cosas mal hechas\n", mod_fallos);
 	if (mod_fallos)

@@ -103,9 +103,11 @@ static void como_esta(struct bt_fila *f, char *t, int cabe)
 {
 	int k = 0;
 
+	/* (BLE) los de bajo consumo, igual, con «BLE» delante */
 	if (f->banderas & BL_LE && !f->clase)
-		k = formatear(t, cabe, "BLE%s", f->banderas & BL_HID_LE ? " (HID): emparejarlo llega en la etapa 2 b" : "");
-	else if (f->banderas & BL_CONECTADO)
+		k = formatear(t, cabe, "BLE%s, ", f->banderas & BL_HID_LE ? " (HID)" : "");
+	t += k, cabe -= k, k = 0;
+	if (f->banderas & BL_CONECTADO)
 		k = formatear(t, cabe, "emparejado, conectado");
 	else if (f->banderas & BL_CONECTANDO)
 		k = formatear(t, cabe, "%s, conectando...", f->banderas & BL_EMPAREJADO ? "emparejado" : "sin emparejar");
@@ -504,7 +506,7 @@ static void pinta(void)
 		texto(AN - 230, LISTA_Y + FILAS * FILA_AL + 10, t, SUAVE);
 	}
 	y = AL - 48;
-	sel_vale = f && !(f->banderas & BL_LE && !f->clase);
+	sel_vale = f != 0;	/* (BLE) también los de bajo consumo */
 	boton(14, y, 120, 30, f && f->banderas & BL_EMPAREJADO ? "Emparejar" : "Emparejar", Z_EMPAREJAR, sel_vale && e.estado == BTE_ENCENDIDO);
 	boton(144, y, 110, 30, "Conectar", Z_CONECTAR, f && f->banderas & BL_EMPAREJADO && !(f->banderas & (BL_CONECTADO | BL_CONECTANDO)) && e.estado == BTE_ENCENDIDO);
 	boton(264, y, 100, 30, "Olvidar", Z_OLVIDAR, f && f->banderas & BL_EMPAREJADO);

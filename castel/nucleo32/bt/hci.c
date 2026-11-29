@@ -442,6 +442,11 @@ static void fallo_conexion(struct aparato *a, const char *por)
 	desconecta(a, 0x13);
 }
 
+/* (BLE) para le.c */
+void bt_em(int em, struct aparato *a, u32 codigo) { em_pon(em, a, codigo); }
+void bt_aviso(const char *t) { aviso(t); }
+void bt_fallo(struct aparato *a, const char *por) { fallo_conexion(a, por); }
+
 static void conecta(struct aparato *a)
 {
 	u8 p[13];
@@ -521,6 +526,7 @@ static void suceso(const u8 *s, int n)
 				bt.buscando = 0;
 				bt_estado_cambia();
 			}
+			le_orden_falla(op);	/* (BLE) */
 		}
 		saca_cola();
 		break;
@@ -587,7 +593,8 @@ static void suceso(const u8 *s, int n)
 				}
 				j += 10 + dl;
 			}
-		}
+		} else if (l >= 19 && p[0] == 0x01)
+			le_conectado(p, l);	/* (BLE) LE Connection Complete */
 		break;
 	case EV_CONN_REQUEST:
 		if (l < 10)
@@ -639,6 +646,8 @@ static void suceso(const u8 *s, int n)
 			break;
 		bt_log("Desconectado de %s (motivo %02X)\n", bt_dir_corta(a->dir), p[3]);
 		l2_desconectado(a);
+		if (a->le_con)
+			le_desconectado(a);	/* (BLE) */
 		if (a->quiere_emparejar)
 			fallo_conexion(a, "se ha cortado");
 		a->conectado = a->cifrado = 0;
@@ -775,6 +784,10 @@ static void suceso(const u8 *s, int n)
 	case EV_ENCRYPT_CHANGE:
 		if (l < 4 || !(a = por_handle(le16(p + 1) & 0x0FFF)))
 			break;
+		if (a->le_con) {
+			le_cifrado(a, !p[0] && p[3]);	/* (BLE) */
+			break;
+		}
 		if (p[0] || !p[3]) {
 			bt_log("Cifrado con %s: no (%02X)\n", bt_dir_corta(a->dir), p[0]);
 			if (a->quiere_emparejar)
@@ -998,6 +1011,7 @@ void bt_busca(void)
 			if (aparatos[i].sin_nombre == 2)
 				aparatos[i].sin_nombre = 1;
 		}
+	le_para();		/* (BLE) la conexión pendiente con los emparejados, fuera mientras busca */
 	p[0] = 0x33, p[1] = 0x8B, p[2] = 0x9E;	/* GIAC */
 	p[3] = 0x08;				/* 10,24 s */
 	p[4] = 0;
@@ -1056,10 +1070,6 @@ int bt_empareja(const u8 *dir)
 
 	if (!a || !bt.listo || !bt.encendido)
 		return -1;
-	if (a->le && !a->clase) {
-		aviso("Ese aparato es de Bluetooth de bajo consumo (BLE): emparejarlos llega en la etapa 2 b");
-		return -1;
-	}
 	if (bt.buscando) {
 		hci_manda(OP_INQUIRY_CANCEL, 0, 0);
 		bt.buscando = 0;
@@ -1068,6 +1078,13 @@ int bt_empareja(const u8 *dir)
 		u8 p[2] = { 0, 0 };
 		hci_manda(OP_LE_SCAN_ENABLE, p, 2);
 		bt.buscando_le = 0;
+	}
+	/* (BLE) uno de bajo consumo: le.c (el SMP y el GATT) */
+	if (a->le && !a->clase) {
+		if (a->conectado && !a->le_con)
+			return -1;
+		a->emparejado = 0;
+		return le_empareja(a);
 	}
 	if (a->emparejado) {
 		/* (emparejarlo otra vez: la clave de antes no vale) */
@@ -1118,9 +1135,11 @@ int bt_olvida(const u8 *dir)
 		return -1;
 	bt_log("Olvidar %s\n", bt_dir_corta(a->dir));
 	if (a->conectado) {
-		l2_corta_hid(a, 1);
+		l2_corta_hid(a, !a->le_con);
 		desconecta(a, 0x13);
 	}
+	if (a->le)
+		le_olvida(a);	/* (BLE) */
 	a->emparejado = 0;
 	a->es_hid = 0;
 	a->desc_n = 0;
@@ -1159,7 +1178,7 @@ static void sigue_reconectando(void)
 			return;
 	while (reconectando < MAX_APARATOS) {
 		struct aparato *a = &aparatos[reconectando++];
-		if (a->usado && a->emparejado && a->es_hid && !a->conectado && a->estado == A_NADA) {
+		if (a->usado && a->emparejado && a->es_hid && !a->conectado && a->estado == A_NADA && !(a->le && !a->clase)) {
 			bt_log("Reconectando con %s (%s)\n", bt_dir_corta(a->dir), nombre_de(a));
 			conecta(a);
 			return;
@@ -1190,6 +1209,7 @@ void bt_vuelta(void)
 	}
 	pide_nombres();
 	sigue_reconectando();
+	le_vuelta();		/* (BLE) */
 	/* lo que se ha quedado a medias */
 	for (i = 0; i < MAX_APARATOS; i++) {
 		struct aparato *a = &aparatos[i];

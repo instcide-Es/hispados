@@ -12,6 +12,10 @@
  * quien tenga el disco entero; y lo dice el propio archivo. Los dos son de
  * la zona protegida (permisos.cas): solo los escribe BT.BIN y solo los lee
  * él (secretos), como WIFI.INI y WIFI.LLV.
+ *
+ * (BLE) Los de bajo consumo van en «AparatoLE=»: su dirección y su tipo, su
+ * apariencia, qué son, su nombre y, cifrado y firmado igual, lo que dio al
+ * emparejar: su LTK, su Rand y su EDIV (27 octetos con la versión).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "bt.h"
 #include "monocypher.h"
@@ -90,6 +94,29 @@ int claves_texto(char *t, int cabe, const u8 llv[16], int encendido)
 		char h1[16], h2[100], h3[50], h4[40], h5[34];
 		int n;
 		if (!a->usado || !a->emparejado)
+			continue;
+		if (a->le && a->le_clave) {
+			/* (BLE) la LTK, el Rand y el EDIV, cifrados y firmados */
+			u8 c2[27], s2[27];
+			char h6[56];
+			memcpy(c2, a->le_ltk, 16);
+			memcpy(c2 + 16, a->le_rand, 8);
+			c2[24] = a->le_ediv, c2[25] = a->le_ediv >> 8, c2[26] = 1;
+			bt_azar(nonce, 24);
+			crypto_aead_lock(s2, mac, llave, nonce, a->dir, 6, c2, 27);
+			crypto_wipe(c2, sizeof c2);
+			hex(h1, a->dir, 6);
+			n = strlen(a->nombre);
+			hex(h2, (const u8 *)a->nombre, n > 47 ? 47 : n);
+			hex(h3, nonce, 24);
+			hex(h6, s2, 27);
+			hex(h5, mac, 16);
+			formatear(l, sizeof l, "; %s (%s, BLE)\r\nAparatoLE=%s,%u,%x,%u,%s,%s%s%s\r\n", a->nombre[0] ? a->nombre : "sin nombre",
+				  bt_clase_texto(0, a->aspecto), h1, a->le_tipo, a->aspecto, a->hid_clase, h2, h3, h5, h6);
+			k = pon(t, k, cabe, l);
+			continue;
+		}
+		if (a->le && !a->clase)
 			continue;
 		memcpy(claro, a->clave, 16);
 		claro[16] = a->tipo_clave;
@@ -171,6 +198,40 @@ int claves_lee(const char *t, const u8 llv[16], int *encendido)
 			memcpy(a->nombre, nombre, i + 1);
 			a->sin_nombre = !i;
 			a->emparejado = 1;
+			n_bien++;
+		} else if ((v = linea(t, "AparatoLE="))) {
+			/* (BLE) */
+			u8 dir[6], nonce[24], mac[16], c[27], claro[27];
+			u32 asp = 0;
+			int k, tipo, hc, i;
+			char nombre[48];
+			struct aparato *a;
+			if (de_hex(v, dir, 6) < 0 || v[12] != ',' || (tipo = cifra(v[13])) < 0 || v[14] != ',')
+				goto siguiente;
+			v += 15;
+			while ((k = cifra(*v)) >= 0)
+				asp = asp << 4 | k, v++;
+			if (*v++ != ',' || (hc = cifra(*v++)) < 0 || *v++ != ',')
+				goto siguiente;
+			for (i = 0; i < 47 && cifra(v[0]) >= 0 && cifra(v[1]) >= 0; i++, v += 2)
+				nombre[i] = cifra(v[0]) << 4 | cifra(v[1]);
+			nombre[i] = 0;
+			if (*v++ != ',' || de_hex(v, nonce, 24) < 0 || de_hex(v + 48, mac, 16) < 0 || de_hex(v + 80, c, 27) < 0)
+				goto siguiente;
+			if (crypto_aead_unlock(claro, mac, llave, nonce, dir, 6, c, 27)) {
+				bt_log("BT.INI: la clave BLE de %s no lleva la firma de este equipo (cambiada, o de otro BT.LLV): no se usa\n", bt_dir_corta(dir));
+				goto siguiente;
+			}
+			if (!(a = bt_aparato(dir, 1)))
+				goto siguiente;
+			memcpy(a->le_ltk, claro, 16);
+			memcpy(a->le_rand, claro + 16, 8);
+			a->le_ediv = claro[24] | claro[25] << 8;
+			crypto_wipe(claro, sizeof claro);
+			a->le = 1, a->le_tipo = tipo, a->aspecto = asp, a->hid_clase = hc & 3;
+			a->le_clave = 1, a->emparejado = 1, a->es_hid = 1, a->boot = 1, a->tipo_clave = 0x10;
+			memcpy(a->nombre, nombre, i + 1);
+			a->sin_nombre = !i;
 			n_bien++;
 		} else if ((v = linea(t, "Descriptor="))) {
 			u8 dir[6];

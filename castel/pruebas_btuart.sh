@@ -97,7 +97,8 @@ $R/build/uart_bt $PU --fw $X/fw --estado $X/estado --teclea 'hola\n' 2> $X/uart1
 local UP=$!
 sleep 0.5
 QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/e.img ARRANQUE="ordenes registro sinacpi btserie=2F8" MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 4" "bt /buscar" \
-  ":pausa 13" "bt /emparejar DE:AD:BA:BE:11:02" ":pausa 12" "bt /emparejar DE:AD:BA:BE:10:01" ":pausa 24" "bt" ":pausa 2" "type bt.log" ":pausa 2" > $X/q1.sal 2>&1
+  ":pausa 13" "bt /emparejar DE:AD:BA:BE:11:02" ":pausa 12" "bt /emparejar DE:AD:BA:BE:10:01" ":pausa 24" \
+  "bt /emparejar DE:AD:BA:BE:14:05" ":pausa 10" "bt" ":pausa 2" "type bt.log" ":pausa 2" > $X/q1.sal 2>&1
 wait $UP
 tr -d '\r' < $X/q1.sal > $X/q1.txt
 S=$X/q1.txt
@@ -115,6 +116,10 @@ mira "por la UART: buscar, emparejar el teclado (el código, tecleado en él) y 
   "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "^Escriba [0-9]\{6\} en el teclado «Teclado de prueba» y pulse Intro" \
   "^bt: HID listo: xx:xx:xx:xx:10:01 (Teclado de prueba), con el protocolo de arranque" "^Emparejado con Ratón de prueba"
 mira "lo que teclea el teclado Bluetooth (por la UART de mentira) llega a la consola: «hola» e Intro" "^hola desde el anillo 3"
+mira "(BLE) el ratón de bajo consumo: conectar, el SMP (Just Works), cifrar, su GATT (el servicio HID, la entrada de arranque) y lo que mueve" \
+  "^bt: Conectado por BLE con xx:xx:xx:xx:14:05 (Ratón BLE)$" "^bt: SMP: xx:xx:xx:xx:14:05, Just Works$" "^bt: Cifrado BLE con xx:xx:xx:xx:14:05$" \
+  "^bt: HID listo: xx:xx:xx:xx:14:05 (Ratón BLE), por BLE (GATT), con el protocolo de arranque$" "^bt: un ratón BLE (ranura [0-3]), con el protocolo de arranque$" \
+  "Ratón BLE (ratón), DE:AD:BA:BE:14:05: BLE (HID), emparejado, conectado"
 if grep -q "h5_sim: FALLO\|modelo: FALLO" $X/uart1.txt; then ko "la RTL8723BS de mentira ha visto cosas mal hechas: $(grep -m3 'FALLO' $X/uart1.txt | tr '\n' ' ')"
 else ok "la RTL8723BS de mentira no ha visto nada mal hecho ($(tail -1 $X/uart1.txt | sed 's/^uart_bt: //'))"; fi
 if grep -q "firmware bien" $X/uart1.txt; then ok "y su firmware ha llegado entero y en orden"; else ko "el firmware no ha llegado bien: $(tail -1 $X/uart1.txt)"; fi

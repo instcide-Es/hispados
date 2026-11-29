@@ -17,8 +17,9 @@
 #define R_RATON 1		/* «Ratón de prueba»: SSP sin nada (Just Works), sin protocolo de arranque */
 #define R_TELEFONO 2		/* «Teléfono de prueba»: comparación numérica; no es HID */
 #define R_ANTIGUO 3		/* «Teclado antiguo»: sin SSP (el PIN) */
-#define R_BLE 4			/* «Ratón BLE»: solo anuncia (HID por GATT) */
-#define N_REMOTOS 5
+#define R_BLE 4			/* «Ratón BLE»: HID por GATT, SMP Just Works, el protocolo de arranque */
+#define R_BLE_TECLADO 5		/* «Teclado BLE»: HID por GATT, SMP con el código tecleado en él */
+#define N_REMOTOS 6
 
 void mod_inicia(int clase, const char *carpeta_fw);	/* (la carpeta donde está el .sfi de mentira, para comprobarlo) */
 void mod_recibe(int clase, const uint8_t *d, int n);	/* lo que manda el anfitrión (TR_ORDEN, TR_ACL, TR_ORDEN_GRANEL) */
@@ -53,4 +54,9 @@ int mod_guarda(const char *archivo);			/* las claves de los aparatos */
 int mod_lee(const char *archivo);
 extern int mod_cambio_claves;				/* (sube cuando hay que guardarlas) */
 extern int mod_tecleado, mod_movido;			/* lo que ha mandado «la persona» */
+/* (BLE) */
+int mod_le_cifrado(int r);				/* conectado por BLE y cifrado */
+int mod_le_avisos(int r);				/* el anfitrión ha encendido los avisos (CCCD) */
+int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes */
+extern int mod_le_emparejados;				/* los SMP que han acabado bien */
 #endif

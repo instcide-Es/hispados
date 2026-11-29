@@ -45,7 +45,7 @@ mira "QEMU, usb-redir: el núcleo ve el adaptador Bluetooth (E0/01/01) y BT.BIN 
   "^bt: el aparato [0-9]* (0A12:0001) es un adaptador Bluetooth: lo lleva BT.BIN" "^bt: Adaptador: CSR 0A12:0001" \
   "^bt: Versión: Bluetooth 4.2" "^bt: Dirección: xx:xx:xx:xx:3F:21$" "^bt: Encendido: los emparejados se pueden conectar"
 mira "BT /BUSCAR: el teclado (con su nombre por EIR), el ratón (su nombre, preguntado) y el ratón BLE" \
-  "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "Ratón de prueba (ratón), DE:AD:BA:BE:11:02" "Ratón BLE (ratón), .*BLE (HID): emparejarlo llega en la etapa 2 b"
+  "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "Ratón de prueba (ratón), DE:AD:BA:BE:11:02" "Ratón BLE (ratón), .*BLE (HID), sin emparejar"
 mira "emparejar el teclado: el código, a teclear en él (sin escribirlo en el registro), y luego SDP y HID con el de arranque" \
   "^Escriba [0-9]\{6\} en el teclado «Teclado de prueba» y pulse Intro" "^Emparejado con Teclado de prueba" \
   "^bt: HID listo: xx:xx:xx:xx:10:01 (Teclado de prueba), con el protocolo de arranque" "^bt: un teclado Bluetooth (ranura 0), con el protocolo de arranque"

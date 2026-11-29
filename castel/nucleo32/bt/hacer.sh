@@ -37,7 +37,7 @@ objeto terceros/monocypher/monocypher.c $O/monocypher.o -Wno-all
 objeto $N/tls/libc.c $O/libc.o -I$N/tls
 objeto $HC/hispa.c $O/hispa.o -fexec-charset=CP437
 OBJ=
-for f in servicio ventana hci l2cap intel claves h5 rtl; do
+for f in servicio ventana hci l2cap intel claves h5 rtl le aes; do
   objeto $B/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done
