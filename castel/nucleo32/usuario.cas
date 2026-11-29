@@ -2320,6 +2320,7 @@ módulo Usuario
     ; lo del programa INSTALAR y el asistente del primer arranque (60 a 68)
     función atender_instalar(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable pd: puntero a Pedido_disco
+        variable cpd: Pedido_disco                ; (AUDITORÍA FABLE C1) la copia del pedido
         variable i: puntero a Info_disco
         variable p: puntero a byte
         variable vga: puntero a nat16
@@ -2396,7 +2397,10 @@ módulo Usuario
                 ; los secretos): solo INSTALAR, o en modo administrador
                 si (actual.sello <> SELLO_INSTALAR o no persona_admin(actual)) y no actual.admin entonces devolver DENEGADO fin     ; ((USUARIOS) INSTALAR, si lo lanza un administrador)
                 si no puede(b, tamaño(Pedido_disco), falso) entonces devolver NO_VALE fin
-                pd := puntero(b)
+                ; (AUDITORÍA FABLE C1) el pedido, copiado UNA vez: otro hilo del
+                ; programa lo podía cambiar entre comprobarlo y usarlo
+                copiar_memoria(puntero(nat32(dirección(cpd))), puntero(b), tamaño(Pedido_disco))
+                pd := dirección(cpd)
                 si pd.n = 0 o pd.n > 128 o no puede(pd.datos, pd.n * SECTOR, n = 64) entonces devolver NO_VALE fin
                 si discos[a].bloque <> SECTOR entonces devolver NO_VALE fin   ; (CD)
                 si n = 64 entonces
@@ -2547,6 +2551,12 @@ módulo Usuario
         si en_memoria(u) entonces devolver PROTEGIDO fin
         ; (PROTEGE) en la zona protegida, solo quien tiene permiso
         si no puede_escribir(u, ruta) entonces devolver DENEGADO fin
+        ; (AUDITORÍA FABLE A5) las carpetas con secretos sellados: ni cambiarles
+        ; el nombre ni borrarlas (salvo el modo administrador)
+        si n <> 23 y no actual.admin y carpeta_con_sellos(u, ruta) entonces
+            imprimir2("permisos: acceso denegado a cambiar o borrar %s (tiene secretos sellados; %s)\n", nat32(dirección(ruta[0])), nat32(actual.nombre))
+            devolver DENEGADO
+        fin
         según n
             caso 21: devolver borrar_archivo(u, ruta)
             caso 22:
@@ -2579,6 +2589,7 @@ módulo Usuario
             si b = 0xFFFFFFFF y actual.visita <> 0 y no puede_leer(u, ruta) entonces devolver DENEGADO fin    ; (AUDITORÍA V3) la visita: ni si existe
             devolver poner_atributos(u, ruta, b)
         fin
+        si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2) soltar archivos en el escritorio del dueño
         si no escritorio_en_marcha o no es_de(a, actual.id) o no puede(b, tamaño(Suelta), falso) entonces devolver NO_VALE fin
         s := puntero(b)
         x := s.x
@@ -2752,6 +2763,7 @@ módulo Usuario
         variable ruta: arreglo [MAX_RUTA] de byte
         variable t: puntero a Tarea
         variable ord: puntero a Orden
+        variable cord: Orden                    ; (AUDITORÍA FABLE C1) la copia de la orden
         variable pm: puntero a PideMenú
         variable e: Evento
         variable p: puntero a nat32
@@ -2761,6 +2773,7 @@ módulo Usuario
             caso 32:
                 ; una ventana nueva: el nombre en a, lo que mide por dentro en b y c
                 si no escritorio_en_marcha entonces devolver NO_VALE fin
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 si no texto_de_usuario(a, nombre, MAX_TÍTULO) entonces devolver NO_VALE fin
                 si b > 2048 o c > 2048 entonces devolver NO_VALE fin
                 siguiente_sitio := (siguiente_sitio + 1) mod 6
@@ -2773,7 +2786,10 @@ módulo Usuario
             caso 34:
                 ; dibujar en la ventana a lo que dice la orden de b
                 si no puede(b, tamaño(Orden), falso) entonces devolver NO_VALE fin
-                ord := puntero(b)
+                ; (AUDITORÍA FABLE C1) la orden, copiada UNA vez (sus datos y su
+                ; largo no pueden cambiar entre comprobarlos y dibujar)
+                copiar_memoria(puntero(nat32(dirección(cord))), puntero(b), tamaño(Orden))
+                ord := dirección(cord)
                 según ord.op
                     caso OP_TEXTO, OP_TEXTO_FONDO, OP_NEGRITA:
                         si ord.n < 0 o ord.n > 4096 o no puede(nat32(ord.datos), nat32(ord.n), falso) entonces devolver NO_VALE fin
@@ -2847,6 +2863,7 @@ módulo Usuario
                 devolver r
             caso 39:
                 ; un menú emergente para la ventana a (suya), como dice lo de b
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 si no puede(b, tamaño(PideMenú), falso) entonces devolver NO_VALE fin
                 pm := puntero(b)
                 si no es_de(a, actual.id) o no texto_de_usuario(nat32(pm.opciones), opciones, 768) entonces devolver NO_VALE fin
@@ -2957,13 +2974,18 @@ módulo Usuario
                 si b = 1 o b = 2 entonces
                     si no puede(c, tamaño(Pide_sonido), falso) entonces devolver NO_VALE fin
                     p := puntero(c)
-                    si p.n = 0 o p.n > 64 entonces devolver NO_VALE fin
-                    si no puede(p.destino, p.n * SECTOR_SONIDO, cierto) entonces devolver NO_VALE fin
-                    si no leer_sonido(l, p.lba, p.n, puntero(p.destino), b = 2) entonces devolver MAL fin
+                    ; (AUDITORÍA FABLE C1) el pedido, copiado una vez (otro hilo lo podía cambiar entre mirar y usar)
+                    i := p.lba
+                    k := p.n
+                    q := puntero(nat32(p.destino))
+                    si k = 0 o k > 64 entonces devolver NO_VALE fin
+                    si no puede(nat32(q), k * SECTOR_SONIDO, cierto) entonces devolver NO_VALE fin
+                    si no leer_sonido(l, i, k, q, b = 2) entonces devolver MAL fin
                     devolver 0
                 fin
                 devolver NO_VALE
             caso 135:
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 ; el icono de la ventana a (suya) en la bandeja: b, un
                 ; Icono_programa sin «ventana» ni «dueño» (los puntos, la
                 ; ayuda y las opciones); b = 0, quitarlo. Los clics llegan a
@@ -3243,6 +3265,10 @@ módulo Usuario
                 t.admin := falso
                 t.remota := cierto
             fin
+            ; (AUDITORÍA FABLE A3) quien lo lanza se está acabando («Echar» a la
+            ; visita, Ctrl+C) mientras se cargaba: el hijo se acaba con él (si
+            ; no, escapaba de acabar_visitas, que solo mira las que ya están)
+            si actual <> nulo y actual.usuario y actual.matar y no del_núcleo entonces t.matar := cierto fin
         fin
         reponer(b)
         si t = nulo entonces
@@ -3314,8 +3340,22 @@ módulo Usuario
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
             devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo)
         fin
-        m := abrir_archivo(u, ruta, PARA_LEER)
+        ; (AUDITORÍA FABLE A4) en un sistema instalado, «\AGENDA.BIN» (en la
+        ; raíz de la unidad del sistema) es antes el de \HISPA: la raíz la
+        ; escribe cualquiera, y el núcleo y PAQUETES lanzan así sus programas
+        ; (\PANEL.BIN, \AGENDA.BIN, \COMPAT.BIN, a veces con el modo administrador)
+        m := NO_HAY
         de_dónde := ruta                        ; (PROTEGE) de dónde se carga de verdad
+        si u = del_sistema y no en_memoria(u) y ruta[0] = '\\' y buscar_car(ruta + 1, '\\') = nulo y buscar_car(ruta, ':') = nulo y longitud(ruta) <= 13 entonces
+            copiar_hasta(en_hispa, "\\HISPA", 24)
+            concatenar(en_hispa, ruta)
+            m := abrir_archivo(u, en_hispa, PARA_LEER)
+            si m < PRIMER_ERROR entonces de_dónde := dirección(en_hispa[0]) sino m := NO_HAY fin
+        fin
+        si m = NO_HAY entonces
+            m := abrir_archivo(u, ruta, PARA_LEER)
+            de_dónde := ruta
+        fin
         si m = NO_HAY y del_sistema < MAX_UNIDADES y no en_memoria(del_sistema) entonces
             ; los programas de un sistema instalado en el disco están en su
             ; carpeta \HISPA: lo que no está donde se pide se busca allí

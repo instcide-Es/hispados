@@ -296,16 +296,19 @@ módulo Multimedia
     función sucesos(b: nat32): nat32
         variable p: puntero a nat32
         variable d: puntero a Suceso_crudo
-        variable sig_n, caben, n, fin_seq, primero, bi, i: nat32
+        variable sig_n, caben, n, fin_seq, primero, bi, i, destino: nat32
         variable suya: bool
         si no puede(b, 16, cierto) entonces devolver NO_VALE fin
         p := puntero(b)
+        ; (AUDITORÍA FABLE C1) cada número del pedido, UNA vez: otro hilo del
+        ; programa podía cambiar p[2] entre comprobarlo y usarlo
         sig_n := p[0]
         caben := p[1]
+        destino := p[2]
         si caben > MAX_CRUDOS entonces caben := MAX_CRUDOS fin
-        si caben > 0 y no puede(p[2], caben * tamaño(Suceso_crudo), cierto) entonces devolver NO_VALE fin
-        d := puntero(p[2])
-        suya := dueño_de_activa() = actual.id
+        si caben > 0 y no puede(destino, caben * tamaño(Suceso_crudo), cierto) entonces devolver NO_VALE fin
+        d := puntero(destino)
+        suya := dueño_del_teclado() = actual.id     ; (AUDITORÍA FABLE A1)
         n := 0
         p[3] := 0
         bi := sin_interrupciones()

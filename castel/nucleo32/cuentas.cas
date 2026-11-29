@@ -184,6 +184,17 @@ módulo Cuentas
         devolver t.admin y es_admin_uid(t.uid)
     fin
 
+    ; (AUDITORÍA FABLE A2) ¿puede la tarea que corre poner cosas en el
+    ; escritorio de quien está delante (ventanas, menús, la bandeja, soltar
+    ; archivos)? La visita de la consola remota, no; una tarea de otro usuario
+    ; (una sesión de SSH de otro), tampoco
+    público función del_escritorio(): bool
+        si actual = nulo entonces devolver cierto fin
+        si actual.visita <> 0 entonces devolver falso fin
+        si hay_cuentas y actual.usuario y actual.uid <> 0 y actual.uid <> sesión entonces devolver falso fin
+        devolver cierto
+    fin
+
     público función de_sesión(): puntero a Cuenta
         devolver de_id(sesión)
     fin

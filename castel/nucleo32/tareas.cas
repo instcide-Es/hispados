@@ -1007,6 +1007,7 @@ módulo Tareas
         t.uid_hijo := l.uid_hijo                ; sería «del sistema»); y cerrar la sesión acaba también sus hilos
         t.remota := l.remota
         t.visita := l.visita                    ; (REMOTA-SEGURA) un hilo de la visita es de la visita
+        si l.matar entonces t.matar := cierto fin   ; (AUDITORÍA FABLE A3) un hilo nacido mientras se acaba el proceso, también
         t.visita_hijo := falso
         t.consola_remota := falso
         t.firmada := l.firmada                  ; (SIN-ADMIN) un hilo de ese PAQUETES

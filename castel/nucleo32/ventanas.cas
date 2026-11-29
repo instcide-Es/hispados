@@ -1850,6 +1850,14 @@ módulo Ventanas
         variable x, yy, vr, nr: ent32
         variable k, i, m, lr: nat32
         tomar(cerrojo)
+        ; (AUDITORÍA FABLE A1) si el teclado cambia de dueño (la ventanita de la
+        ; contraseña, la cortina...), lo de antes en la cola de los sucesos con
+        ; hora ya no es para nadie
+        k := dueño_teclado_sin()
+        si k <> dueño_visto entonces
+            dueño_visto := k
+            nueva_activa()
+        fin
         ; los botones del ratón, cada cambio donde fue
         mientras saca_clic(c) hacer
             ctrl_solo := falso                  ; (PUNTEROS) Control con un clic: no es localizar
@@ -2180,6 +2188,33 @@ módulo Ventanas
     fin
 
     ; de quién es la ventana activa (0: de nadie, o del núcleo)
+    ; (AUDITORÍA FABLE A1) ¿de quién es el teclado? De nadie de fuera (0) si
+    ; está la cortina (la pantalla de entrada) o si se lo lleva una ventana
+    ; del núcleo (teclas_a: la contraseña del modo administrador, los menús
+    ; del escritorio); si no, el dueño de la activa. Antes, la 250,4, la 181 y
+    ; la 185 miraban solo la activa: el programa de debajo leía lo que se
+    ; tecleaba en la ventanita de la contraseña
+    variable dueño_visto: nat32
+    función dueño_teclado_sin(): nat32
+        variable k: ent32
+        si cortina <> 0 entonces devolver 0 fin
+        si teclas_a <> 0 entonces
+            k := busca(teclas_a)
+            si k >= 0 entonces devolver ventanas[k].dueño fin
+            devolver 0
+        fin
+        si activa >= 0 y ventanas[activa].usada entonces devolver ventanas[activa].dueño fin
+        devolver 0
+    fin
+
+    público función dueño_del_teclado(): nat32
+        variable r: nat32
+        tomar(cerrojo)
+        r := dueño_teclado_sin()
+        soltar(cerrojo)
+        devolver r
+    fin
+
     público función dueño_de_activa(): nat32
         variable r: nat32
         r := 0

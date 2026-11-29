@@ -161,7 +161,7 @@ mmd -i $X/s1.img ::HISPA/NAVEGA ::HISPA/SSH ::HISPA/CORREO && mcopy -i $X/s1.img
 ESCRIBE=1 SATA=$X/s1.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usuarios" ":pausa 1" "usuarios /clave Ana" ":pausa 1" "uno2tres" "uno2tres" ":pausa 12" \
   "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
-  "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" \
+  "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" "ren \\usuarios\\ana\\ajustes otro" ":pausa 1" \
   "ipconfig" ":pausa 8" "paquetes catalogo /desde=$U/nuevo/" ":pausa 8" "paquetes catalogo /desde=$U/viejo/" ":pausa 8" > $X/t1.sal 2>&1
 tr -d '\r' < $X/t1.sal > $X/t1.txt
 S=$X/t1.txt
@@ -169,6 +169,8 @@ mira "un sistema de antes: su usuario (el de HISPA.INI) es administrador, sin co
   "^cuentas: el usuario de HISPA.INI (Ana), administrador, sin contraseña$" "^Entra Ana (sin contraseña)\.$" "^  Ana  administrador, sin contraseña, entra solo  (usted)$"
 mira "USUARIOS /CLAVE: su contraseña (resumida con Argon2id por ARGON2.BIN, 12 MB y 3 pasadas); entonces recibe su carpeta" \
   "^cuentas: Argon2id (12288 KB, 3 pasadas) en [0-9]* tics$" "^cuentas: contraseña de Ana cambiada (por USUARIOS.BIN)$" "^  Ana  administrador, con contraseña, carpeta .USUARIOS.ANA  (usted)$"
+mira "(auditoría Fable A5) ni Ana (sin el modo administrador) le cambia el nombre a su AJUSTES (lleva sus secretos sellados: P6 se saltaba así)" \
+  "^permisos: acceso denegado a cambiar o borrar .*AJUSTES (tiene secretos sellados; ORDENES.BIN)$"
 mira "USUARIOS /NUEVO: Bea (normal, con contraseña) y Biblioteca (normal, sin contraseña, entra sola), cada una con su carpeta" \
   "^cuentas: USUARIOS.BIN da de alta a Bea$" "^  Bea  normal, con contraseña, carpeta .USUARIOS.BEA$" "^  Biblioteca  normal, sin contraseña, entra solo, carpeta .USUARIOS.BIBLIOTE$" \
   "^ANA  *<DIR>" "^BEA  *<DIR>" "^BIBLIOTE  *<DIR>"
