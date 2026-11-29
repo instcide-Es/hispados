@@ -69,6 +69,7 @@ módulo Hiddesc
         t_x_mín, t_x_máx, t_y_mín, t_y_máx: nat32       ; los lógicos (sin signo: los de las pantallas lo son)
         t_cuenta_bit, t_cuenta_bits: nat32      ; Contact Count (0D:54); 0 bits: no lo tiene
         t_largo: nat32                  ; los octetos de ese informe (sin el identificador)
+        t_botón_bit, t_n_botones: nat32 ; (TABLETA-4) los botones de ese informe (un touchpad de precisión: el botón de debajo); 0 botones: ninguno
         malo: bool                      ; el descriptor se acaba a medias o lleva algo que no se entiende
     fin
 
@@ -419,6 +420,12 @@ módulo Hiddesc
                     d.t_cuenta_bits := cuenta_n[k]
                 fin
                 d.t_largo := (bits_ent[k] + 7) >> 3
+                d.t_botón_bit := 0
+                d.t_n_botones := 0
+                si botón_bit[k] <> 0xFFFF entonces
+                    d.t_botón_bit := botón_bit[k]
+                    d.t_n_botones := botón_n[k]
+                fin
             fin
         fin
         ; (TABLETA) sin «tocando»: el primer botón, si se ha pedido
@@ -493,6 +500,41 @@ módulo Hiddesc
             si p[(desde_bit + i) >> 3] yb (nat32(1) << ((desde_bit + i) yb 7)) <> 0 entonces v := v ob (nat32(1) << i) fin
         fin
         devolver v
+    fin
+
+    ; (TABLETA-4) los botones del informe de los dedos (el botón de debajo de
+    ; un touchpad de precisión): bit 0, el primero. 0 si no tiene
+    público función botones_toque(ref d: Diseño, p: puntero a byte, n: nat32): nat32
+        variable k: nat32
+        si d.t_n_botones = 0 entonces devolver 0 fin
+        si d.con_id entonces
+            si n = 0 entonces devolver 0 fin
+            p := p + 1
+            n := n - 1
+        fin
+        k := d.t_n_botones
+        si k > 3 entonces k := 3 fin
+        si (d.t_botón_bit + k + 7) >> 3 > n entonces devolver 0 fin
+        devolver campo_n(p, d.t_botón_bit, k)
+    fin
+
+    ; (TABLETA-4) el informe de característica que pone el «modo de entrada»
+    ; (0D:52) a v (3: los dedos, el de Windows; 0: como ratón), en q: con su
+    ; identificador delante (si los lleva). Da cuántos octetos (0: no se puede)
+    público función pon_modo_usb(ref d: Diseño, q: puntero a byte, v: nat32): nat32
+        variable i, n, b: nat32
+        si no d.modo o d.modo_largo < 1 o d.modo_largo > 16 o d.modo_bits < 1 o d.modo_bits > 8 o d.modo_bit + d.modo_bits > d.modo_largo * 8 entonces devolver 0 fin
+        n := 0
+        si d.con_id entonces
+            q[0] := byte(d.modo_id)
+            n := 1
+        fin
+        para i desde 0 hasta d.modo_largo - 1 hacer q[n + i] := 0 fin
+        b := d.modo_bit
+        para i desde 0 hasta d.modo_bits - 1 hacer
+            si (v >> i) yb 1 <> 0 entonces q[n + ((b + i) >> 3)] := q[n + ((b + i) >> 3)] ob byte(1 << ((b + i) yb 7)) fin
+        fin
+        devolver n + d.modo_largo
     fin
 
     ; (TÁCTIL) un informe de la pantalla táctil (p, n octetos, con su

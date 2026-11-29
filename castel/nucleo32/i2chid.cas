@@ -113,7 +113,7 @@ módulo I2chid
     variable giro: nat32                        ; «tactil=»: 1 cambia X e Y, 2 da la vuelta a X, 4 a Y
     variable teclas_guion: nat32 = 0xFFFFFFFF   ; («tactilsim») las teclas al empezar
     público variable informes, malos, fallos: nat32
-    público variable largos, soltados_sin_aviso: nat32  ; (TABLETA-3) los informes más largos que lo que se lee (se miran igual); los dedos levantados sin su informe
+    público variable largos, soltados_sin_aviso, basura: nat32  ; (TABLETA-3) los informes más largos que lo que se lee (se miran igual); los dedos levantados sin su informe
     variable tps: arreglo [MAX_TP] de Tp
     variable en_marcha: bool
     variable ent: arreglo [CABE_ENTRADA] de byte
@@ -774,6 +774,14 @@ módulo I2chid
                         fin
                         largo := nat32(ent[0]) ob (nat32(ent[1]) << 8)
                         si largo = 0 o largo = 0xFFFF entonces romper fin
+                        ; (TABLETA-4) la FocalTech, sin nada listo, da largos basura (1,
+                        ; 12288, 51200, 65295...): no hay informe (sin contarlo como malo;
+                        ; al registro, solo las dos primeras veces)
+                        si largo < 2 o largo > 4 * tps[i - 1].máx + 64 entonces
+                            basura := basura + 1
+                            si basura <= 2 entonces apunta2("i2c-hid: largo sin sentido (%u, empieza por %04Xh): aún no hay informe\n", largo, nat32(ent[2]) ob (nat32(ent[3]) << 8)) fin
+                            romper
+                        fin
                         si largo < 2 entonces
                             malos := malos + 1
                             si malos <= 8 entonces apunta3("i2c-hid: informe malo: largo %u (se leen %u); empieza por %08Xh\n", largo, tps[i - 1].máx, nat32(ent[0]) ob (nat32(ent[1]) << 8) ob (nat32(ent[2]) << 16) ob (nat32(ent[3]) << 24)) fin

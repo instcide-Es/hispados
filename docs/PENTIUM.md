@@ -13583,6 +13583,38 @@ Las pruebas: la parte 61 (`pruebas_tactil.sh`, «tactilsim=acer»: de 4 a 12 s
 el acelerómetro de mentira salta como el de la Acer; ni un giro de más) y la
 65 (la base en el xHCI: a los 30 s, 0 fallos de las tuberías).
 
+### Tableta-4: el touchpad de la base (29/11, «(TABLETA-4)»)
+
+Con Tableta-3, Carlos: «Todo genial» (el giro estable, los toques y la base).
+Quedaba **el touchpad de la base, a trompicones** (un ratón USB iba fino). Es
+el Synaptics 06CB:2968 por USB (interfaz 1, de ratón de arranque), un
+**touchpad de precisión** (PTP): su descriptor tiene el informe 2, de ratón
+relativo, y el 3, los dedos (digitalizador 0D:05, X de 0 a 1051, Y de 0 a
+571, cuántos dedos, el botón) con el «modo de entrada» (0D:52) en la
+característica 3. Iba en el protocolo de arranque: 3 octetos, a tirones.
+
+Ahora, como Windows y Linux (`usbhid.cas`, `prepara_ptp`): si un ratón USB es
+un touchpad de precisión, **el protocolo de informes** (SET_PROTOCOL 1) y
+**el modo de entrada a 3** (SET_REPORT de la característica:
+`Hiddesc.pon_modo_usb`); y sus dedos (el primero, cuántos y el botón:
+`Hiddesc.botones_toque`) van **al mismo analizador que los Synaptics PS/2**
+(`touchpad.cas` por `Raton.tp_de_usb`): la aceleración suave, tocar para hacer
+clic (con dos dedos, el secundario; con tres, el del medio), dos dedos para la
+rueda, los bordes y «quieto mientras se escribe», con lo de Configuración >
+Ratón > Touchpad. Sus medidas se pasan a las de un Synaptics (4000 de ancho,
+Y hacia arriba). Si no acepta el modo, va como un ratón (y lo dice).
+ARRANQUE.TXT, a los 30 s: «el touchpad de precisión: N informes de los dedos
+(hasta M en un segundo) y K de ratón».
+
+Y lo de la FocalTech: los largos sin sentido (1, 12288, 51200, 65295...: lo
+que da sin nada listo) son «aún no hay informe» (ni malos ni apuntados más de
+dos veces).
+
+La prueba (la parte 65, la 7): un touchpad de precisión de mentira por
+usb-redir (`tests/tools/usbmando.py ptp`, el descriptor de uno como el de la
+base): le llegan el SET_PROTOCOL y el SET_REPORT; un dedo a la derecha mueve
+la flecha y un toque con dos dedos saca el menú del tapiz.
+
 ### Lo que falta
 
 - El brillo de verdad (la luz de la pantalla): sin ACPI no se sabe mover; es

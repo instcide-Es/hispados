@@ -10,7 +10,8 @@ interrupción, informes).
 
 uso: usbmando.py SOCKET PERFIL orden...
   PERFIL: ds4, dsense, luna, stadia, swpro (HID, con el descriptor de informe
-          real de tests/mandos/descriptores.json) o x360 (tipo Xbox 360)
+          real de tests/mandos/descriptores.json), x360 (tipo Xbox 360) o ptp
+          (un touchpad de precisión, como el de la base de la Acer One 10)
   rep HEX        manda un informe (bytes en hexadecimal)
   wait SEGUNDOS
   espera TEXTO   espera a que TEXTO salga (otra vez) en el registro de la
@@ -57,6 +58,31 @@ def perfil(nombre):
                 'ifs': [(0, 0xFF, 0x5D, 1), (1, 0xFF, 0x5D, 3), (2, 0xFF, 0x5D, 2), (3, 0xFF, 0xFD, 0x13)],
                 'eps': [(0x81, 4, 0, 32), (0x01, 8, 0, 32), (0x82, 2, 1, 32), (0x02, 4, 1, 32),
                         (0x83, 64, 1, 32), (0x03, 16, 1, 32), (0x84, 16, 2, 32)]}
+    if nombre == 'ptp':
+        # (TABLETA-4) un touchpad de precisión por USB como el de la base de la
+        # Acer One 10 (Synaptics 06CB:2968, interfaz de ratón de arranque): el
+        # informe 2, de ratón relativo; el 3, los dedos (tocando, confianza, el
+        # número de dedo, X de 0 a 1051, Y de 0 a 571, cuántos dedos y el botón);
+        # y el «modo de entrada» (0D:52) en la característica 3. Un informe 3:
+        # 03 TT ID XXXX YYYY NN BB (TT: bit 0 tocando, bit 1 confianza)
+        rd = bytes.fromhex(
+            '05010902a1018502' '0901a100' '0509190129021500250175019502' '8102' '95068103'
+            '050109300931' '1581257f' '75089502' '8106' 'c0c0'
+            '050d0905a1018503'
+            '0922a102' '0942150025017501950181020947810295068103'
+            '7508' '0951' '9501' '2600ff' '8102'
+            '0501' '1500' '261b04' '7510' '0930' '8102' '263b02' '0931' '8102' 'c0'
+            '050d' '0954' '1500' '257f' '9501' '7508' '8102'
+            '0509' '0901' '1500' '2501' '7501' '9501' '8102' '9507' '8103'
+            '050d' '0952' '1500' '250a' '7508' '9501' 'b102'
+            'c0')
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0x80, 250)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 1, 0, 1, 3, 1, 2, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 16, 8)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x06CB, 0x2968, 0x100, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
+                'ifs': [(1, 3, 1, 2)], 'eps': [(0x81, 8, 1, 16)]}
     datos = json.load(open(os.path.join(AQUI, '..', 'mandos', 'descriptores.json')))
     rd = bytes.fromhex(datos[nombre]['informe'])
     ids = {'ds4': (0x054C, 0x09CC), 'dsense': (0x054C, 0x0CE6), 'swpro': (0x057E, 0x2009),
