@@ -1070,6 +1070,13 @@ static int con_red_bin(void)
 		return 3;
 	}
 	ultimo_enlace = e;
+	if (r == 0xFFFFFFF9u) {			/* NO_VALE_RED */
+		/* (0.8.15) RED.BIN es otro (el núcleo lo ha vuelto a lanzar): ya no
+		 * sabe de este WIFI.BIN. Antes seguía la radio bien y la red muerta */
+		hl_log(1, "RED.BIN ya no conoce este Wi-Fi (se ha vuelto a lanzar): otra vez a la red\n");
+		ponerse_en_red();
+		return 0;
+	}
 	if (ES_ERROR(r))
 		return 0;
 	n = cab[7];
@@ -1958,11 +1965,22 @@ int servicio_wifi(void)
 	}
 	/* (nuevo en cada arranque; (SIN-ADMIN) el segundo WIFI.BIN del mismo
 	 * arranque sigue detrás: el diagnóstico del primero no se pierde) */
-	if (!otra_vez)
+	if (!otra_vez) {
+		/* (0.8.15) lo de la vez anterior, a WIFIANT.LOG (antes se perdía: si
+		 * se volvía a lanzar sin «/OTRA», o el arranque siguiente) */
+		static char ant[65536];
+		char r[32];
+		int n;
+
+		snprintf(r, sizeof r, "%sWIFI.LOG", carpeta);
+		n = hl_lee_texto(r, ant, sizeof ant);
+		if (n > 0)
+			escribe_archivo("WIFIANT.LOG", ant, n, 0);
 		escribe_archivo("WIFI.LOG", "", 0, 0);
-	else
+	} else {
 		hl_log(2, "---- WIFI.BIN otra vez en este arranque (lo de antes, arriba) ----\n");
 		rtl_relanzada = 1;	/* (0.8.15) la RTL8723BS, apagada de verdad antes de volver a encenderla */
+	}
 	if (!otra_vez && !simulada)
 		pon_en_lo_instalado();
 	/* el montón del controlador: 2 MB de memoria física seguida */

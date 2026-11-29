@@ -251,6 +251,7 @@ módulo Permisos
         regla("WIFI.INI", B_WIFI, cierto)                  ; las redes recordadas y sus claves
         regla("WIFI.LLV", B_WIFI, cierto)                  ; la llave que las cifra
         regla("WIFI.LOG", B_WIFI, falso)
+        regla("WIFIANT.LOG", B_WIFI, falso)               ; (0.8.15) el WIFI.LOG de la vez anterior
         regla("BT.INI", B_BT, cierto)                      ; (BLUETOOTH) los emparejados y sus claves
         regla("BT.LLV", B_BT, cierto)                      ; la llave que las cifra
         regla("BT.LOG", B_BT, falso)

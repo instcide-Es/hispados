@@ -1738,7 +1738,7 @@ int rtl_enciende(void)
 		o8 m[4] = { SDIO_HISR_RX_REQUEST | SDIO_HISR_AVAL, 0, 0, 0 };
 		if (sdio_pon(&sd, 1, ftaddr(LOCAL(SDIO_REG_HIMR)), m, 4) < 0)
 			falla();
-		wr8(0x01AF, 0xFF);		/* REG_C2HEVT_CLEAR = C2H_EVT_HOST_CLOSE */
+		wr8(0x01AF, 0x00);		/* REG_C2HEVT_CLEAR = C2H_EVT_HOST_CLOSE (0: así lo pone Linux; (0.8.15, Fable B4) antes FFh) */
 	}
 	encendida = 1;
 	t_sondeo = ahora();

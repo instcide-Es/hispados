@@ -364,8 +364,20 @@ static void enciende_como_acpi(void)
 	for (i = 0; i < n_gpio; i++) {
 		volatile u8 *r = ioremap(gpio_dir[i] & ~0xFFFu, 0x1000);
 		d32 o = gpio_dir[i] & 0xFFF;
+		int j, bajada = 0;
 		if (!r)
 			continue;
+		/* (0.8.15, Fable B3) otra vez en el arranque y la patilla solo se
+		 * sube (el SDIO.TXT del Acer: «gpio=FED0E008 1»): antes, a 0 durante
+		 * 300 ms, para que el chip vuelva de cero (si no, quedaba sordo) */
+		for (j = 0; j < i; j++)
+			if (gpio_dir[j] == gpio_dir[i] && !(gpio_val[j] & 1))
+				bajada = 1;
+		if (rtl_relanzada && gpio_bits[i] == 32 && (gpio_val[i] & 1) && !bajada) {
+			*(volatile u32 *)(r + o) = gpio_val[i] & ~1u;
+			hl_log(2, "rtl: (otra vez en este arranque) %08X := %08X durante 300 ms: el chip, apagado de verdad\n", gpio_dir[i], gpio_val[i] & ~1u);
+			hl_udelay(300000);
+		}
 		if (gpio_bits[i] == 8)
 			r[o] = gpio_val[i];
 		else if (gpio_bits[i] == 16)
