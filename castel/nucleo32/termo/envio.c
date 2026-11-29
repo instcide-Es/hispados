@@ -74,6 +74,10 @@ static int n_servidores, prueba;
 /* (TERMO 1.2) el último fallo: el de la red (o 0) y el código HTTP (o 0) */
 static u32 fallo_red;
 static int fallo_http;
+/* (0.8.15) el del último archivo que no ha ido (para el resumen) */
+static u32 mal_red;
+static int mal_http;
+static char mal_motivo[300];
 
 /* ---- lo que se dice: a la Consola, o a ENVIO.EST para la ventana ---- */
 static void di(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -680,6 +684,12 @@ int envio_principal(const char *carpeta_termo, char unidad, int en_consola)
 		} else {
 			malos++;
 			di("%s: no se ha podido enviar: %s.", nombres[k], por_que);
+			/* (0.8.15) el motivo del que no ha ido: los que van bien
+			 * después ponen fallo_http a 200 y por_que a «» (antes, el
+			 * resumen decía «un error (200: )» de un 413) */
+			mal_http = fallo_http;
+			mal_red = fallo_red;
+			snprintf(mal_motivo, sizeof mal_motivo, "%s", por_que);
 			if (r == 1 && (busca_en(por_que, "testigo") || fallo_http == 429 || fallo_http == 403))
 				break;	/* (sin testigo, lo demás tampoco va a ir) */
 			if (r == 2 && !hay_red()) {
@@ -694,7 +704,9 @@ int envio_principal(const char *carpeta_termo, char unidad, int en_consola)
 	if (malos) {
 		char mot[600];
 
-		motivo_llano(mot, sizeof mot, por_que);
+		fallo_http = mal_http;
+		fallo_red = mal_red;
+		motivo_llano(mot, sizeof mot, mal_motivo);
 		if (buenos)
 			di("NO ENVIADO del todo: %d de %d archivos enviados a %s (lote %s); %d sin enviar: %s Súbalos al FTP si no va: los archivos siguen en %s.", buenos, nn - iguales,
 			   us[sv].host, lote, malos, mot, carpeta);
