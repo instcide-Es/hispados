@@ -5433,8 +5433,19 @@ eso son archivos de un volumen; ni la visita de la consola remota);
 TECLADO.BIN, que la rama solo hacía para sus pruebas, en los medios
 (`sistema.sh`, como BT.BIN) y en la base; «¿Pasar a modo tableta?» se quita
 sola cuando ya hay teclado y ratón (con un ratón que llega después, el primer
-clic caía en «Sí»: la parte del USB en caliente); las consolas en el grupo
-«Todos los juegos». Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+clic caía en «Sí»: la parte del USB en caliente); «Forma de uso» en
+Configuración solo cuando hace falta, como el Bluetooth y los mandos (con una
+pantalla táctil I2C o USB, un acelerómetro, la Tableta elegida o en tableta
+ahora: `panel_forma`), así un PC de mesa sigue con el Panel de tres filas de
+siempre (con ella siempre, se movía todo 48 puntos y fallaban las pruebas de
+la pantalla, de Programas y de los dispositivos); las consolas en el grupo
+«Todos los juegos»; y **CASTEL32**: un texto va en la lista de los datos por
+su etiqueta T_n y no por su sitio en la tabla de los textos (`tablas.cas`,
+`dato()`): con las letras del modo tableta en el núcleo (unos 700 K de bloques
+«ensamblador», que CASTEL32 guarda como textos, ahora al 89 %) el sitio pasaba
+de 7FFFh, se tomaba por una global y el texto no salía (T_40 sin definir); el
+tope de la prueba del gasto, 95 % para los textos y 60 % para el árbol (lo que
+falta: las referencias de 32 bits o las letras fuera del núcleo). Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
 consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
 (los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
 pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
