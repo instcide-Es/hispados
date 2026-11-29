@@ -477,18 +477,22 @@ inserta:
         sub ax, [g_ini]
         cmp ax, [ins_n]
         jae .cabe
-        call hueco_para_CH
+        push si                     ; (auditoría vuelta 3) hueco_para_CH no
+        call hueco_para_CH          ; guarda SI: lo que se mete eran datos
+        pop si                      ; viejos
         jnc .sitio
         call pita
         stc
         ret
 .cabe:
+        push si
         call cursor32               ; deshacer y las marcas del bloque
         mov cx, [ins_n]
         call u_inserta
         call cursor32
         mov cx, [ins_n]
         call marcas_ins
+        pop si
         mov cx, [ins_n]
         mov di, [g_ini]
         add [pre], cx
