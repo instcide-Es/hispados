@@ -2116,7 +2116,19 @@ o_goto:
         cmp byte [es:si], ' '
         ja .sig
 .esta:
-        mov [lote_pos], si          ; (lo que queda de su línea no hace nada)
+        ; (auditoría vuelta 3, V3-4) lo que queda de su línea no hace nada:
+        ; hasta el fin de la línea (antes se ejecutaba como una orden)
+        cmp si, [lote_fin]
+        jae .pon
+        mov al, [es:si]
+        cmp al, 13
+        je .pon
+        cmp al, 10
+        je .pon
+        inc si
+        jmp .esta
+.pon:
+        mov [lote_pos], si
         pop es
         ret
 .sig:
@@ -2152,19 +2164,30 @@ ent_ini:
         DOS 0x48
         jc .x
         mov [ent_seg], ax
+        mov word [ent_tam], ENT_TAM
         push ds
         mov es, ax
         mov ds, [0x2C]
         xor si, si
         xor di, di
+.v:
+        mov bx, di                  ; (dónde empieza esta variable)
 .c:
+        cmp di, ENT_TAM - 1         ; (auditoría vuelta 3, V3-2) con tope: uno
+        jae .corta                  ; más grande pisaba el bloque siguiente
         lodsb
         stosb
         test al, al
         jnz .c
         cmp byte [si], 0            ; hasta los dos ceros seguidos
-        jne .c
+        jne .v
         stosb
+        jmp short .copiado
+.corta:
+        mov di, bx                  ; lo que no cabe, fuera (variables enteras)
+        xor al, al
+        stosb
+.copiado:
         push ds
         pop es
         pop ds
@@ -2177,6 +2200,18 @@ ent_ini:
 .x:
         mov ax, [0x2C]              ; (sin memoria: el que hay, sin crecer)
         mov [ent_seg], ax
+        push es                     ; (V3-2) y lo que mide de verdad: lo que
+        dec ax                      ; dice su bloque de memoria (MCB)
+        mov es, ax
+        mov ax, [es:3]
+        pop es
+        cmp ax, ENT_TAM / 16        ; (y nunca más de lo de siempre)
+        jbe .t
+        mov ax, ENT_TAM / 16
+.t:
+        mov cl, 4
+        shl ax, cl
+        mov [ent_tam], ax
         ret
 ; busca la variable de nombre SI (en mayúsculas) -> ES:DI = su valor (ES es
 ; el entorno: quien llama lo repone). CF=1 si no está. Conserva SI
@@ -2284,7 +2319,10 @@ ent_pon:
         test al, al
         jnz .l2
         pop si
-        cmp cx, ENT_TAM - 2
+        mov ax, [ent_tam]           ; (V3-2: lo que mide de verdad)
+        dec ax
+        dec ax
+        cmp cx, ax
         jb .cabe
         push cs
         pop es
@@ -2992,6 +3030,10 @@ lote_abre:
         xor dx, dx
         DOS 0x3F
         pop ds
+        jnc .leido                  ; (auditoría vuelta 3, V3-3) lo leído de
+        xor ax, ax                  ; verdad: si no, se ejecutaba como órdenes
+.leido:                             ; lo que hubiera en esa memoria
+        mov [lote_fin], ax
         mov word [lote_pos], 0
         mov bx, [o_h1]
         DOS 0x3E
@@ -3452,6 +3494,7 @@ lote_nom    resb LOTE_NOM_TAM       ; %0
 lote_args   resb 130                ; %1 a %9
 LOTE_EST_TAM equ $ - lote_est
 ent_seg     resw 1                  ; nuestro entorno
+ent_tam     resw 1                  ; (V3-2) y lo que mide
 ej_path     resw 1                  ; ejecuta: por dónde va de PATH
 cp_n        resw 1                  ; COPIAR: cuántos van
 cp_modo     resb 1                  ; 0 copiar, 1 mover, 2 renombrar

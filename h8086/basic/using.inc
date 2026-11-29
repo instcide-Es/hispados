@@ -622,6 +622,10 @@ us_exponente:
         jnz .e3
         inc cx
 .e3:
+        cmp cx, 18                  ; (auditoría vuelta 3, V3-12) no más de
+        jbe .e3b                    ; las que caben en 64 bits: con 21 o más,
+        mov cx, 18                  ; .esc no acababa nunca (ni con Ctrl+Inter)
+.e3b:
         mov [v_us_sig], cx          ; cifras significativas
         ; e10 y las cifras: con num_a_texto no; a mano como en num_a_texto
         mov ax, [ac + AC_EXP]
