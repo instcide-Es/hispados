@@ -1946,6 +1946,7 @@ cf_ficha    resw 1
 cf_tope     resw 1                  ; el segmento donde acaba el núcleo
 cf_arg      resw 1
 cf_tope2    resw 1
+cf_bueno    resw 1                  ; (N8) el tope de lo ya instalado de este DEVICE= (0: nada)
 cf_lon      resw 1                  ; lo que mide el controlador (DEVICE=)
 bajo_seg    resw 1                  ; donde está el puente
 p_esta      resw 2                  ; sus rutinas, para llamarlas desde arriba

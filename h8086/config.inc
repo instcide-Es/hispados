@@ -407,6 +407,7 @@ config_device:
         mov word [si-1], 0x0A0D
         mov [si+1], al
         xor si, si                  ; SI = la cabecera (puede haber varias)
+        mov [cf_bueno], si          ; (auditoría vuelta 2, N8) nada instalado aún
 .cab:
         mov es, [cf_tope]
         push word [es:si+D_SIG]     ; (la siguiente del archivo, antes de
@@ -448,9 +449,21 @@ config_device:
         ja .instala
 .no_inst:
         pop si                      ; (lo de la pila, fuera: SI se pisa ahora)
+        ; (auditoría vuelta 2, N8) si una cabecera de antes, de este mismo
+        ; archivo, ya está en la cadena, su memoria se queda (si no, se daba a
+        ; los programas y se pisaba un controlador en uso)
+        mov ax, [cf_bueno]
+        test ax, ax
+        jz .nada_inst
+        mov [cf_tope], ax
+        mov al, [cf_uni]
+        mov [sv_nbloq], al
+.nada_inst:
         mov si, m_cf_dev2
         jmp .dice
 .instala:
+        mov ax, [cf_tope2]          ; (N8) hasta dónde llega lo ya instalado
+        mov [cf_bueno], ax
         mov es, [cf_tope]
         mov ax, [dev_nul+D_SIG]     ; a la cadena, detrás de NUL (como en
         mov [es:si+D_SIG], ax       ; MS-DOS, también los de bloque)

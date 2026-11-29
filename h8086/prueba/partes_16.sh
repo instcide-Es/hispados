@@ -48,3 +48,20 @@ if cmp -s <(mtype -i "$H" ::AUTOEXEC.BAK) $T/AUTO.MSD && cmp -s <(mtype -i "$H" 
   ok "N2: desde fuera, AUTOEXEC.BAK y CONFIG.BAK son los de antes, octeto a octeto, e IO.SYS sigue"
 else ko "N2: las copias de seguridad no están como deben"; mdir -a -i "$H" :: 2> /dev/null | head -20; fi
 }
+
+# ---- N8: DEVICE= con dos cabeceras, la segunda sin instalar: la memoria de
+# la primera se queda (antes se daba a los programas) ----
+p_auditoria2_device() {
+echo "== Hispa-8086: auditoría 2, N8: DEVICE= con dos cabeceras, la segunda sin instalar =="
+cp $IMG/hispa8086-1440.img $T/a.img
+printf 'DEVICE=\\DOSCAB.SYS\r\n' > $T/CONFIG.SYS
+mcopy -o -i $T/a.img $T/CONFIG.SYS build/DOSCAB.SYS ::
+arranca $T/a.img 486
+pantalla d0
+esta d0 "CONFIG.SYS: el controlador no se ha instalado: " "N8: la segunda cabecera no se instala, y se dice: "
+escribe "limpiar"; escribe "eco hola > doscab1"; sleep 2; escribe "eco sigue"
+pantalla d1
+esta d1 "DOSCAB1: me han escrito" "N8: la primera sigue viva (su memoria no se ha dado a COMMAND.COM): "
+esta d1 "sigue" "N8: y el sistema sigue: "
+apaga
+}
