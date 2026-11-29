@@ -3710,7 +3710,7 @@ for u in ubloc:BLOC uconsola:CONSOLA uordenes:ORDENES uhola:HOLA; do
 done
 SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
 # la CMOS de la batería: cmosq REGISTRO VALOR (órdenes del monitor para probar.sh)
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 mapfile -t PUESTA < <(cmosq 60 37; cmosq 61 02; cmosq 62 00)
 # (con la máquina en marcha, parada un momento: que ni el núcleo, que lee
 # su reloj de la CMOS, ni el servicio cambien el registro entre las dos)
@@ -4164,7 +4164,7 @@ for u in udisposi:DISPOSIT uequipo:EQUIPO uordenes:ORDENES ured:RED; do
     || ko "${u%%:*}.cas no compila"
 done
 SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 mapfile -t PUESTA < <(cmosq 60 37; cmosq 61 03; cmosq 62 00)
 rm -f $Y/mem.img $Y/sata.img
 mkfs.fat -C -F 16 -n MEMORIA $Y/mem.img 32768 > /dev/null

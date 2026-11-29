@@ -226,7 +226,7 @@ miracap "el tapiz verde y la barra de tareas del tema Grafito, desde el arranque
 # 5. la batería baja: con la batería de mentira (tests/acpi/bateria-qemu.aml) al 4 % y sin cable, el
 # escritorio avisa y apaga el equipo (lo de siempre: al 5 %)
 local SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 local PUESTA
 mapfile -t PUESTA < <(cmosq 60 04; cmosq 61 02; cmosq 62 50)
 MODULOS=$K/ACPI.BIN ARRANQUE="escritorio acpicada=1" QEMU_MAS="-S $SSDT" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN "${PUESTA[@]}" ":monitor cont" ":pausa 15" > $K/b.sal 2>&1

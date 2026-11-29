@@ -92,7 +92,13 @@ termo_qemu() {
   q=$!
   QPID=$q
   sleep 1
-  printf 'o /b 0x70 0x63\no /b 0x71 45\n' | socat - UNIX-CONNECT:$Y/$n.mon > /dev/null 2>&1
+  # (0.8.15) el índice de la CMOS y su dato, de una vez: «o /w 0x70», el
+  # índice en el octeto bajo y el dato en el alto (QEMU los escribe uno tras
+  # otro sin soltar la máquina). Con dos órdenes, el núcleo o el AML de la
+  # batería de prueba podían cambiar el índice entre las dos, y el dato iba a
+  # otro registro (la batería al 3 % en vez de «enchufado»: se apagaba)
+  printf 'o /w 0x70 0x2d63\n' | socat - UNIX-CONNECT:$Y/$n.mon > /dev/null 2>&1
+  local cmos_i=
   # (las teclas y el ratón, al Termómetro: si con el anfitrión ocupado tarda
   # en arrancar, irían a nadie. La primera va, como pronto, 4 s después de
   # «termo: en marcha» (hasta 180 s de espera); lo que la sigue, y el final, se
@@ -118,6 +124,14 @@ termo_qemu() {
         LC_ALL=C grep -a -q -- "$rx" $Y/$n.sal || echo "        (${n}: a los $t s, sin «$rx»: se sigue)"
         [ $t -gt $t0 ] && sh=$((sh + t - t0))
         continue;;
+    esac
+    case ${o#*:} in
+      "o /b 0x70 "*) cmos_i=${o#*:o /b 0x70 }; continue;;
+      "o /b 0x71 "*)
+        if [ -n "$cmos_i" ]; then
+          printf 'o /w 0x70 0x%02x%02x\n' "$(( ${o#*:o /b 0x71 } ))" "$(( cmos_i ))" | socat - UNIX-CONNECT:$Y/$n.mon > /dev/null 2>&1
+          continue
+        fi;;
     esac
     printf '%s\n' "${o#*:}" | socat - UNIX-CONNECT:$Y/$n.mon > /dev/null 2>&1
   done

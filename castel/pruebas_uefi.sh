@@ -96,7 +96,7 @@ if grep -q 'Secure Boot' $AQUI/nucleo32/uefi/LEEME-UEFI.TXT && grep -q 'Disabled
   ok "LEEME-UEFI.TXT dice que hay que apagar el Secure Boot, cómo, y que se puede volver a encender"
 else ko "LEEME-UEFI.TXT no dice lo del Secure Boot"; fi
 SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
-PUESTA=(":monitor o /b 0x70 0x60" ":monitor o /b 0x71 0x37" ":monitor o /b 0x70 0x61" ":monitor o /b 0x71 0x02" ":monitor o /b 0x70 0x62" ":monitor o /b 0x71 0x00")
+PUESTA=(":monitor o /w 0x70 0x3760" ":monitor o /w 0x70 0x0261" ":monitor o /w 0x70 0x0062")
 truncate -s 64M $V/sata.img
 mkfs.fat -F 16 -n SATAUEFI $V/sata.img > /dev/null
 printf 'hola desde el disco SATA\r\n' > $V/HOLA.TXT
