@@ -1889,7 +1889,7 @@ cpu_detecta:
 m_titulo    db 10, "Hispa-8086 0.15 - de la familia Hispa-DOS", 10
             db "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.", 10, 10, 0
 m_sin_command db "Falta COMMAND.COM: no se puede seguir.", 10, 0
-m_sin_shell db "No se puede lanzar el intérprete de SHELL=: se usa COMMAND.COM.", 10, 0
+m_sin_shell db "SHELL= no se puede lanzar: se usa COMMAND.COM.", 10, 0
 
 ; =============================================================================
 ;  Las variables (no van en el archivo: el núcleo las pone a cero al arrancar)

@@ -731,7 +731,7 @@ printf 'FILES=999\r\nSHELL=\\NOHAY.COM /X\r\n' > $T/CONFIG.SYS
 mcopy -o -i $T/a.img $T/CONFIG.SYS ::
 arranca $T/a.img 486
 pantalla c4
-esta c4 "No se puede lanzar el intérprete de SHELL=: se usa COMMAND.COM." "un SHELL= que no existe: "
+esta c4 "SHELL= no se puede lanzar: se usa COMMAND.COM." "un SHELL= que no existe: "
 esta c4 'A:\>' "y aun así arranca: "
 escribe "limpiar"; escribe "n8"; sleep 4
 pantalla c5
