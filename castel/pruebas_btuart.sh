@@ -140,8 +140,13 @@ mcopy -o -i $X/m.img $X/malo2.txt ::UART.TXT
 ESCRIBE=1 DISCO=$X/m.img MODULOS= ARRANQUE="ordenes registro sinacpi" $AQUI/nucleo32/probar.sh $K ":pausa 4" salir apagar > $X/m2.sal 2>&1
 tr -d '\r' < $X/m2.sal > $X/m2.txt
 S=$X/m2.txt
-mira "un \\UART.TXT con «mem=» fuera de la zona de la UART y «enable» fuera de la GPIO: NO se escribe" \
-  "^uart: (.UART\.TXT) «enable» en 00400008h: NO se escribe: no es una patilla de la GPIO de Bay Trail$" \
+mira "un \\UART.TXT con «mem=» fuera de la zona de la UART: NO se escribe" \
   "^uart: (.UART\.TXT) 00300000h := 00000000h (32 bits): NO se escribe: no es de la zona de la UART$"
+# (las líneas del núcleo y las de otra tarea pueden salir mezcladas por el
+# puerto serie: vale la línea o lo que hace, «enable» a 0)
+if grep -q "^uart: (.UART\.TXT) «enable» en 00400008h: NO se escribe: no es una patilla de la GPIO de Bay Trail$" $S || \
+   grep -q "^uart: el Bluetooth, encendido de nuevo («enable» 00000000h y «device-wake» FED0D058h" $S; then
+  ok "y «enable» fuera de la GPIO de Bay Trail (00400008h): NO se escribe (no se usa esa patilla)"
+else ko "«enable» fuera de la GPIO: no dice que no se escribe"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 }
