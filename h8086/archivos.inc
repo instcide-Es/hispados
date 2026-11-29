@@ -559,6 +559,8 @@ f56:
         jc f_error
         cmp byte [nom11], ' '
         je f_acceso
+        cmp byte [nom11], '.'       ; (auditoría vuelta 2, N1) el nombre nuevo, ni «.»
+        je f_acceso                 ; ni «..» (como el viejo, en f_ruta_nombre)
         mov di, nom11
         mov cx, 11
         mov al, '?'
