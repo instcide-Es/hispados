@@ -373,8 +373,8 @@ recibir:
         mov dx, tmpn
         mov di, nombre
         DOS 0x56
-        jc r_disco1
-        DI_TXT m_recibido
+        jc r_disco2                 ; (auditoría vuelta 2, N6) el viejo ya no
+        DI_TXT m_recibido           ; está: el temporal, lo único, se queda
         jmp fin_cuenta
 r_disco:
         mov al, CAN
@@ -397,6 +397,9 @@ r_borra1:
 r_disco1:
         DI_TXT m_e_disco
         jmp r_borra1
+r_disco2:
+        DI_TXT m_e_disco
+        jmp fin_mal
 ; (interna) escribe el bloque anterior, si lo hay. CF=1 si falla el disco
 escribe_ant:
         cmp byte [hay_ant], 0

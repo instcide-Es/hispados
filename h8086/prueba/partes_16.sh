@@ -87,3 +87,21 @@ apaga
 if ! mdir -i $T/a.img ::X.TXT > /dev/null 2>&1 && ! mdir -i $T/a.img ::Y.TXT > /dev/null 2>&1 && fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then
   ok "R1: desde fuera, ni X.TXT ni Y.TXT, y fsck.fat sin errores"; else ko "R1: el disco no ha quedado bien"; mdir -i $T/a.img ::; cat $T/fsck.txt; fi
 }
+
+# ---- N10: TECLADO ESPAÑOL (o cualquier palabra con E) no quita el español;
+# solo EE.UU. / EEUU. N7: EDITAR con un nombre de más de 82 letras ----
+p_auditoria2_ordenes() {
+echo "== Hispa-8086: auditoría 2, N10 (TECLADO) y N7 (EDITAR con un nombre larguísimo) =="
+cp $IMG_REAL/hispa8086-360.img $T/a.img
+arranca $T/a.img 486
+escribe "limpiar"; escribe "teclado español"; sleep 1; tecla_ene
+pantalla k1
+renglon k1 "ñ;" "N10: tras «TECLADO ESPAÑOL», la ñ y el «;» siguen en su sitio (el español): "
+escribe "limpiar"; escribe "teclado ee.uu."; sleep 1; tecla_ene
+pantalla k2
+renglon k2 'A:\>eco ;<' "N10: y «TECLADO EE.UU.» sí lo quita: "
+escribe "limpiar"; escribe "editar $(printf 'A%.0s' $(seq 1 110)).TXT"; sleep 2; tecla esc; sleep 1; tecla s 2> /dev/null; sleep 1; escribe "eco sigue vivo"
+pantalla k3
+esta k3 "sigue vivo" "N7: EDITAR con un nombre de 110 letras no se estropea, y el sistema sigue: "
+apaga
+}
