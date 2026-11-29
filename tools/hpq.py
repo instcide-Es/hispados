@@ -409,7 +409,7 @@ VERSION_0814 = '0.8.14'
 # multimedia.cas, la 250; sonido 1.1, win32 1.4), el CD de música de verdad
 # (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
 # del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
-# Suben base, wifi 0.8.15, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
+# Suben base, red y wifi 0.8.15, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
 # con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7.
 # Y en la base, la vuelta 3 de la auditoría (sobre la 0.8.14): \I2C.TXT, \SDIO.TXT y
 # \SDHCI.TXT solo de ACPI.BIN y de la unidad del sistema, y sus escrituras solo en
@@ -486,7 +486,8 @@ SISTEMA = [
     # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
     # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
     # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
-    ('red', VERSION_0814, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.15) RED.BIN: cada línea del puerto serie, de una vez (no en tres llamadas: se colaba lo de otro)
+    ('red', VERSION_0815, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
