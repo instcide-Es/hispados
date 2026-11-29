@@ -31,6 +31,10 @@ $SSH "sudo mkdir -p $RAIZ && { mountpoint -q $RAIZ || sudo mount -t tmpfs -o siz
 $SSH 'command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null && command -v parted >/dev/null && command -v qemu-system-i386 >/dev/null' \
   || $SSH 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq grub-pc-bin grub-common xorriso parted dosfstools mtools curl zip unzip xxd gcc-multilib qemu-system-x86 qemu-utils socat nasm python3 >/dev/null' \
   || { echo "No se han podido instalar las herramientas en el PC"; exit 3; }
+# (0.8.16) mkntfs y ntfs-3g, para la parte ntfsexfat: solo se avisa (sin ellos,
+# esa parte prueba exFAT en C: y no NTFS); no se instalan sin preguntar
+$SSH 'export PATH=$PATH:/usr/sbin:/sbin; command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null' \
+  || echo "Aviso: en el PC no están mkntfs ni ntfs-3g (paquete ntfs-3g): la parte ntfsexfat no probará NTFS"
 # 2) una copia del proyecto por parte, en la RAM del PC
 echo "copiando el proyecto al PC..."
 tar --exclude=./build --exclude=./.git -czf - . | $SSH "sudo rm -rf $RAIZ/$NOMBRE; mkdir -p $RAIZ/$NOMBRE/base && tar -xzf - -C $RAIZ/$NOMBRE/base"
