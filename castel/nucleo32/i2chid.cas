@@ -569,7 +569,9 @@ módulo I2chid
                 ; se mueve: arrastrar, con el principal pulsado desde donde tocó
                 t.arrastra := cierto
                 arrastres := arrastres + 1
+                toque_arrastre := cierto            ; (TABLETA) es un arrastre del dedo
                 a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                toque_arrastre := falso
                 a_la_flecha(t, x, yy, BOTÓN_IZQUIERDO)
             fin
             t.xa := x

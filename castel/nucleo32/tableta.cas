@@ -1,0 +1,1398 @@
+; =============================================================================
+;  tableta.cas - (TABLETA) el modo tableta de Hispa-Pentium: la otra forma
+;  de usar el equipo, para la Acer One 10 sin su teclado y para cualquier
+;  tableta (Configuración > Forma de uso: Escritorio, Tableta o Automático).
+;  Diseño propio, pensado para el dedo:
+;
+;   - la pantalla de inicio, en el tapiz: los programas con iconos grandes
+;     (unos 15 mm: la unidad «u» es la sexta parte de lo corto de la
+;     pantalla de 10 pulgadas, y crece con el tamaño elegido), en rejilla y
+;     por páginas, agrupados por las carpetas del menú Inicio (Accesorios,
+;     Oficina, Internet, Multimedia, Juegos, Sistema...): una página o más
+;     por carpeta, con su nombre arriba. Se pasa de página deslizando el
+;     dedo a los lados o con las dos flechas grandes; abajo, un punto por
+;     página (el de la de ahora, relleno y más grande: no solo el color);
+;   - arriba, la barra de estado (v_arriba): el nombre de lo que se ve, el
+;     Wi-Fi, el Bluetooth, la batería y la hora. Tocarla despliega los
+;     ajustes rápidos (v_ajustes), en botones grandes: Wi-Fi, Bluetooth,
+;     Brillo, bajar y subir el volumen, el giro (automático o bloqueado),
+;     girar ya, el teclado en pantalla, Configuración, «Pasar a escritorio»
+;     y Apagar (con su pregunta: Apagar, Reiniciar o Cancelar);
+;   - abajo, la barra fija (v_abajo), con tres botones grandes: Atrás (cierra
+;     lo de encima: los ajustes, las abiertas, el teclado en pantalla, un
+;     menú o la ventana de delante), Inicio (recoge todo: la pantalla de
+;     inicio) y Abiertas (v_abiertas: cada programa abierto en una tarjeta
+;     grande con su miniatura; tocarla lo trae; la X grande, o deslizarla a
+;     un lado, lo cierra);
+;   - los programas, a pantalla completa y sin marco (ventanas.cas,
+;     TABLETA); arrastrar el dedo en ellos los desplaza (la rueda) y
+;     mantenerlo es el botón secundario;
+;   - «¿Pasar a modo tableta?» (v_pregunta): en Automático, cuando no hay
+;     teclado (Sí, No, No volver a preguntar).
+;
+;  Nada depende solo del color (Carlos es daltónico): lo activo va relleno
+;  de blanco con la letra oscura, con un borde grueso y con su texto («Sí»,
+;  «Bloqueado»); la letra es grande (DejaVu, letrasuave.cas y la «muy
+;  grande» de letragrande.cas) y tiene tres tamaños.
+;
+;  Lo que pide al escritorio (lanzar, apagar, girar, volver al escritorio)
+;  lo deja en «pedido» (como inicio.cas): el escritorio lo hace.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Tableta
+
+    importar Tareas, Monton, Grafico, Letra, LetraSuave, LetraGrande, Video, Raton, Ventanas, Iconos, Inicio, Fecha, Formato, Textos32, Consola, Energia, Red, Usbbt, Sonido, Mem32, Tecladop
+
+    ; ---- los colores (los de la casa: azules y verdes) ----
+    constante FONDO_ARRIBA = 0x0E3554
+    constante FONDO_ABAJO = 0x1B6E63
+    constante BARRA_C = 0x0A1F33
+    constante BARRA_RAYA = 0x2E5F8A
+    constante BLANCO = 0xFFFFFF
+    constante TINTA = 0x10263F                  ; la letra oscura (sobre lo activo)
+    constante TINTA_CLARA = 0xD8E8F6
+    constante BOTÓN_C = 0x1F4E78
+    constante BOTÓN_BORDE = 0x7FB2DE
+    constante AMARILLO = 0xFFD54A               ; el borde de lo activo (con el relleno: no solo el color)
+    constante ROJO_X = 0xC43C2C
+    constante VELO = 0x061624                   ; el fondo de las abiertas
+
+    ; ---- lo que se pide al escritorio ----
+    público constante P_NADA = 0
+    público constante P_ESCRITORIO = 1          ; «Pasar a escritorio» (y la forma de uso, a Escritorio)
+    público constante P_APAGAR = 2
+    público constante P_REINICIAR = 3
+    público constante P_GIRAR = 4               ; girar 90 grados más
+    público constante P_GIRO = 5                ; el giro automático, sí o no
+    público constante P_WIFI = 6
+    público constante P_BT = 7
+    público constante P_CONFIG = 8
+    público constante P_SÍ = 9                  ; «¿Pasar a modo tableta?»: sí
+    público constante P_NO = 10                 ; no
+    público constante P_NO_PREGUNTAR = 11       ; no volver a preguntar
+    público variable pedido: nat32
+
+    ; ---- lo que dice el escritorio ----
+    público variable puesta: bool               ; el modo tableta está puesto
+    público variable giro_auto: bool = cierto   ; el giro de la pantalla, automático
+    público variable hay_giro: bool             ; hay acelerómetro
+    público variable alto_arriba, alto_abajo: ent32
+
+    ; ---- las medidas (medidas()) ----
+    variable letra_t: nat32                     ; 0 normal, 1 grande, 2 muy grande
+    variable u: ent32                           ; la unidad: unos 15 mm en una de 10 pulgadas
+    variable lado_icono, celda_an, celda_al, cols, filas, margen, zona_y, zona_al: ent32
+    variable cara_t, cara_n, cara_g: puntero a nat32    ; la letra: la de los rótulos, en negrita y la de los títulos
+    variable renglón_t, renglón_g: ent32
+    variable cara_b, cara_b2: puntero a nat32   ; la de los botones (en negrita) y la de su segundo renglón
+    variable renglón_b: ent32
+
+    ; ---- las ventanas ----
+    variable v_arriba, v_abajo, v_ajustes, v_abiertas, v_pregunta: nat32
+
+    ; ---- la pantalla de inicio ----
+    constante MAX_PROGS = 80
+    constante MAX_PÁGINAS = 24
+    variable orden_p: arreglo [MAX_PROGS] de nat32      ; los programas, por carpetas (índices de inicio.cas)
+    variable n_orden: nat32
+    variable pág_carpeta, pág_desde, pág_n: arreglo [MAX_PÁGINAS] de nat32
+    variable n_páginas: nat32
+    variable página: nat32
+    variable abajo_x, abajo_y: ent32
+    variable abajo_en: bool                     ; el dedo (o el botón) está abajo en la pantalla de inicio
+    público variable lanzados_t, páginas_pasadas: nat32     ; (para las pruebas)
+
+    ; ---- los ajustes rápidos ----
+    constante N_AJUSTES = 11
+    constante A_WIFI = 0
+    constante A_BT = 1
+    constante A_BRILLO = 2
+    constante A_MENOS = 3
+    constante A_MÁS = 4
+    constante A_GIRO = 5
+    constante A_GIRAR = 6
+    constante A_TECLADO = 7
+    constante A_CONFIG = 8
+    constante A_ESCRITORIO = 9
+    constante A_APAGAR = 10
+    variable aj_x, aj_y, aj_an, aj_al: arreglo [N_AJUSTES] de ent32
+    variable preguntando_apagar: bool
+    variable ajustes_dichos: bool               ; (dónde está cada botón, por el puerto serie: una vez)
+    variable ap_x, ap_y, ap_an, ap_al: arreglo [3] de ent32
+
+    ; ---- las abiertas ----
+    constante MAX_ABIERTAS = 12
+    variable ab_id: arreglo [MAX_ABIERTAS] de nat32
+    variable ab_x, ab_y, ab_an, ab_al: arreglo [MAX_ABIERTAS] de ent32
+    variable n_ab: nat32
+    variable ab_abajo: ent32 = -1               ; la tarjeta que se toca
+    variable ab_x0: ent32
+    variable ab_corrida: ent32                  ; lo que se ha deslizado
+    variable cerrar_todas_x, cerrar_todas_y, cerrar_todas_an, cerrar_todas_al: ent32
+
+    ; ---- la pregunta ----
+    variable pr_x, pr_y, pr_an, pr_al: arreglo [3] de ent32
+
+    ; ---- lo que se ve en la barra de arriba ----
+    variable minuto_visto: nat32 = 0xFFFFFFFF
+    variable cambios_vistos, energía_vista, red_vista, bt_vista, sonido_visto: nat32
+    variable brillo: nat32 = 100
+
+    variable texto_t: arreglo [128] de byte
+
+    ; lo que se dice por el puerto serie, de una pieza (con la consola tomada:
+    ; sin mezclarse con lo que dicen otras tareas a la vez)
+    función dice0(t: puntero a byte)
+        tomar_consola()
+        escribir(t)
+        soltar_consola()
+    fin
+    función dice1(t: puntero a byte, a: nat32)
+        tomar_consola()
+        imprimir1(t, a)
+        soltar_consola()
+    fin
+    función dice3(t: puntero a byte, a: nat32, b: nat32, c: nat32)
+        tomar_consola()
+        imprimir3(t, a, b, c)
+        soltar_consola()
+    fin
+    función dice4(t: puntero a byte, a: nat32, b: nat32, c: nat32, e: nat32)
+        tomar_consola()
+        imprimir4(t, a, b, c, e)
+        soltar_consola()
+    fin
+
+    ; =========================================================================
+    ;  La letra suavizada, en cualquier lienzo (la de controles.cas lleva el
+    ;  suyo; aquí, el que se le dé)
+    ; =========================================================================
+    función con_signo(b: byte): ent32
+        si b >= 128 entonces devolver ent32(b) - 256 fin
+        devolver ent32(b)
+    fin
+
+    función ficha(cara: puntero a nat32, c: nat32): puntero a byte
+        variable t: puntero a byte
+        t := puntero(cara[0])
+        si c < 32 o c > 255 entonces c := 32 fin
+        devolver t + (c - 32) * 8
+    fin
+
+    función ajuste_k(cara: puntero a nat32, a: nat32, b: nat32): ent32
+        variable ini, pares: puntero a byte
+        variable i, fin_: nat32
+        si a < 32 o a > 255 entonces devolver 0 fin
+        ini := puntero(cara[1])
+        pares := puntero(cara[2])
+        i := nat32(ini[(a - 32) * 2]) ob (nat32(ini[(a - 32) * 2 + 1]) << 8)
+        fin_ := nat32(ini[(a - 31) * 2]) ob (nat32(ini[(a - 31) * 2 + 1]) << 8)
+        mientras i < fin_ hacer
+            si nat32(pares[i * 2]) = b entonces devolver con_signo(pares[i * 2 + 1]) fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    ; una letra c con la pluma en x (yy: lo alto del renglón); da lo que avanza
+    función letra_s(ref l: Lienzo, x: ent32, yy: ent32, c: nat32, tinta: nat32, cara: puntero a nat32): ent32
+        variable f, puntos, q: puntero a byte
+        variable gx, gy, an, al, fila, i, j, v, px: ent32
+        variable p: puntero a nat32
+        f := ficha(cara, c)
+        an := ent32(f[3])
+        al := ent32(f[4])
+        si an > 0 y c >= 32 entonces
+            gx := x + con_signo(f[1])
+            gy := yy + con_signo(f[2])
+            fila := (an + 1) div 2
+            puntos := puntero(cara[3])
+            puntos := puntos + (nat32(f[6]) ob (nat32(f[7]) << 8))
+            para j desde 0 hasta al - 1 hacer
+                si gy + j >= 0 y gy + j < l.alto entonces
+                    q := puntos + nat32(j * fila)
+                    p := l.puntos + nat32(gy + j) * l.salto
+                    para i desde 0 hasta an - 1 hacer
+                        px := gx + i
+                        si px >= 0 y px < l.ancho entonces
+                            v := ent32(q[i div 2])
+                            si i yb 1 = 0 entonces v := v >> 4 sino v := v yb 15 fin
+                            si v = 15 entonces
+                                p[px] := tinta
+                            sino si v > 0 entonces
+                                p[px] := mezcla(p[px], tinta, nat32(v * 17))
+                            fin
+                        fin
+                    fin
+                fin
+            fin
+        fin
+        devolver ent32(f[0])
+    fin
+
+    ; lo que mide (las n primeras letras de t, o hasta el 0)
+    público función ancho_s(t: puntero a byte, n: nat32, cara: puntero a nat32): ent32
+        variable i: nat32
+        variable w: ent32
+        w := 0
+        i := 0
+        mientras i < n y t[i] <> 0 hacer
+            si i > 0 entonces w := w + ajuste_k(cara, t[i - 1], t[i]) fin
+            w := w + ent32(ficha(cara, t[i])[0])
+            i := i + 1
+        fin
+        devolver w
+    fin
+
+    ; pinta n letras de t (hasta el 0); da dónde acaba
+    público función texto_s(ref l: Lienzo, x: ent32, yy: ent32, t: puntero a byte, n: nat32, tinta: nat32, cara: puntero a nat32): ent32
+        variable i: nat32
+        i := 0
+        mientras i < n y t[i] <> 0 hacer
+            si i > 0 entonces x := x + ajuste_k(cara, t[i - 1], t[i]) fin
+            x := x + letra_s(l, x, yy, t[i], tinta, cara)
+            i := i + 1
+        fin
+        devolver x
+    fin
+
+    ; cuántas caben en «an» puntos
+    función caben(t: puntero a byte, an: ent32, cara: puntero a nat32): nat32
+        variable i: nat32
+        variable w: ent32
+        w := 0
+        i := 0
+        mientras t[i] <> 0 hacer
+            si i > 0 entonces w := w + ajuste_k(cara, t[i - 1], t[i]) fin
+            w := w + ent32(ficha(cara, t[i])[0])
+            si w > an entonces devolver i fin
+            i := i + 1
+        fin
+        devolver i
+    fin
+
+    ; en el centro de «an» (desde x), recortado con «…» si no cabe
+    función centrado(ref l: Lienzo, x: ent32, yy: ent32, an: ent32, t: puntero a byte, tinta: nat32, cara: puntero a nat32)
+        variable n, k: nat32
+        variable w: ent32
+        variable r: arreglo [72] de byte
+        n := longitud(t)
+        w := ancho_s(t, n, cara)
+        si w <= an entonces
+            texto_s(l, x + (an - w) div 2, yy, t, n, tinta, cara)
+            devolver
+        fin
+        k := caben(t, an - ancho_s("\xF5", 1, cara), cara)
+        si k > 68 entonces k := 68 fin
+        copiar_hasta(r, t, k + 1)
+        r[k] := 0xF5                            ; «…» (la 437 de Hispa)
+        r[k + 1] := 0
+        w := ancho_s(r, k + 1, cara)
+        texto_s(l, x + (an - w) div 2, yy, r, k + 1, tinta, cara)
+    fin
+
+    ; un rótulo en dos renglones, partido por un espacio si no cabe en uno
+    función rótulo(ref l: Lienzo, x: ent32, yy: ent32, an: ent32, t: puntero a byte, tinta: nat32)
+        variable n, k, corte: nat32
+        variable r: arreglo [72] de byte
+        n := longitud(t)
+        si ancho_s(t, n, cara_t) <= an o n > 70 entonces
+            centrado(l, x, yy, an, t, tinta, cara_t)
+            devolver
+        fin
+        k := caben(t, an, cara_t)
+        corte := 0
+        mientras k > 0 y corte = 0 hacer
+            si t[k] = ' ' entonces corte := k fin
+            k := k - 1
+        fin
+        si corte = 0 entonces
+            centrado(l, x, yy, an, t, tinta, cara_t)
+            devolver
+        fin
+        copiar_hasta(r, t, corte + 1)
+        r[corte] := 0
+        centrado(l, x, yy, an, r, tinta, cara_t)
+        centrado(l, x, yy + renglón_t, an, dirección(t[corte + 1]), tinta, cara_t)
+    fin
+
+    ; =========================================================================
+    ;  Las medidas
+    ; =========================================================================
+    función medidas()
+        variable corto, w: ent32
+        letra_t := Tecladop.letra_t
+        corto := pantalla.ancho
+        si pantalla.alto < corto entonces corto := pantalla.alto fin
+        ; la unidad: lo corto de una pantalla de 10 pulgadas mide unos 136 mm
+        u := corto * 15 div 136
+        si u < 48 entonces u := 48 fin
+        según nat16(letra_t)
+            caso 1:
+                cara_t := cara_suave(2)
+                cara_n := cara_suave(3)
+                cara_g := cara_grande(1)
+                renglón_t := 32
+                renglón_g := 44
+                lado_icono := u * 5 div 4
+                cara_b := cara_suave(3)
+                cara_b2 := cara_suave(2)
+                renglón_b := 32
+            caso 2:
+                cara_t := cara_grande(0)
+                cara_n := cara_grande(1)
+                cara_g := cara_grande(1)
+                renglón_t := 44
+                renglón_g := 44
+                lado_icono := u * 3 div 2
+                cara_b := cara_suave(3)
+                cara_b2 := cara_suave(2)
+                renglón_b := 32
+            si no:
+                cara_t := cara_suave(0)
+                cara_n := cara_suave(1)
+                cara_g := cara_suave(3)
+                renglón_t := 24
+                renglón_g := 32
+                lado_icono := u
+                cara_b := cara_suave(1)
+                cara_b2 := cara_suave(0)
+                renglón_b := 24
+        fin
+        alto_arriba := renglón_t + 16
+        si alto_arriba < u * 2 div 3 entonces alto_arriba := u * 2 div 3 fin
+        alto_abajo := u + renglón_b div 2
+        margen := u div 3
+        celda_an := lado_icono * 3 div 2 + u div 4
+        celda_al := lado_icono + 2 * renglón_t + u div 3
+        ; lo de la pantalla de inicio: el título de la página arriba y los puntos abajo
+        zona_y := alto_arriba + renglón_g + margen
+        zona_al := pantalla.alto - alto_abajo - zona_y - renglón_t - margen
+        w := pantalla.ancho - 2 * margen - 2 * (u * 2 div 3)       ; (las dos flechas a los lados)
+        cols := w div celda_an
+        si cols < 1 entonces cols := 1 fin
+        filas := zona_al div celda_al
+        si filas < 1 entonces filas := 1 fin
+    fin
+
+    ; =========================================================================
+    ;  Botones grandes
+    ; =========================================================================
+    ; un botón: con «activo», relleno de blanco, letra oscura y borde amarillo grueso
+    función botón_g(ref l: Lienzo, x: ent32, yy: ent32, an: ent32, al: ent32, t: puntero a byte, t2: puntero a byte, activo: bool)
+        variable tinta: nat32
+        variable ty: ent32
+        si activo entonces
+            redondeado(l, x, yy, an, al, 10, AMARILLO, AMARILLO, TODAS)
+            redondeado(l, x + 5, yy + 5, an - 10, al - 10, 7, BLANCO, 0xE6F0FA, TODAS)
+            tinta := TINTA
+        sino
+            redondeado(l, x, yy, an, al, 10, BOTÓN_BORDE, BOTÓN_BORDE, TODAS)
+            redondeado(l, x + 2, yy + 2, an - 4, al - 4, 8, 0x2A6596, BOTÓN_C, TODAS)
+            tinta := BLANCO
+        fin
+        si t2 <> nulo y t2[0] <> 0 entonces
+            ty := yy + (al - 2 * renglón_b) div 2
+            centrado(l, x + 6, ty, an - 12, t, tinta, cara_b)
+            centrado(l, x + 6, ty + renglón_b, an - 12, t2, tinta, cara_b2)
+        sino
+            centrado(l, x + 6, yy + (al - renglón_b) div 2, an - 12, t, tinta, cara_b)
+        fin
+    fin
+
+    función dentro_de(x: ent32, yy: ent32, rx: ent32, ry: ent32, ran: ent32, ral: ent32): bool
+        devolver x >= rx y yy >= ry y x < rx + ran y yy < ry + ral
+    fin
+
+    ; =========================================================================
+    ;  La pantalla de inicio (en el tapiz)
+    ; =========================================================================
+    ; la lista, por carpetas, y las páginas
+    función hace_páginas()
+        variable n, k, c, i, j, por_página: nat32
+        n := lista_tableta()
+        n_orden := 0
+        n_páginas := 0
+        por_página := nat32(cols * filas)
+        para c desde 0 hasta N_CARPETAS_T - 1 hacer
+            j := n_orden
+            k := 0
+            mientras k < n hacer
+                si carpeta_prog(k) = carpeta_tableta(c) y n_orden < MAX_PROGS y no prog_apagado(k) entonces
+                    orden_p[n_orden] := k
+                    n_orden := n_orden + 1
+                fin
+                k := k + 1
+            fin
+            ; esta carpeta: de j a n_orden, en páginas
+            i := j
+            mientras i < n_orden y n_páginas < MAX_PÁGINAS hacer
+                pág_carpeta[n_páginas] := carpeta_tableta(c)
+                pág_desde[n_páginas] := i
+                pág_n[n_páginas] := n_orden - i
+                si pág_n[n_páginas] > por_página entonces pág_n[n_páginas] := por_página fin
+                i := i + pág_n[n_páginas]
+                n_páginas := n_páginas + 1
+            fin
+        fin
+        si n_páginas = 0 entonces
+            n_páginas := 1
+            pág_carpeta[0] := carpeta_tableta(0)
+            pág_desde[0] := 0
+            pág_n[0] := 0
+        fin
+        si página >= n_páginas entonces página := n_páginas - 1 fin
+    fin
+
+    ; dónde va el icono i de la página (su celda)
+    función celda(i: nat32, ref x: ent32, ref yy: ent32)
+        variable x0, hueco: ent32
+        hueco := (pantalla.ancho - cols * celda_an) div 2
+        x0 := hueco
+        x := x0 + ent32(i mod nat32(cols)) * celda_an
+        yy := zona_y + ent32(i div nat32(cols)) * celda_al
+    fin
+
+    función flecha_g(ref l: Lienzo, cx: ent32, cy: ent32, lado: ent32, derecha: bool, c: nat32)
+        variable i: ent32
+        para i desde 0 hasta lado div 2 hacer
+            si derecha entonces
+                rectángulo(l, cx - lado div 4 + i, cy - lado div 2 + i, 1, lado - 2 * i, c)
+            sino
+                rectángulo(l, cx + lado div 4 - i, cy - lado div 2 + i, 1, lado - 2 * i, c)
+            fin
+        fin
+    fin
+
+    público función pinta_inicio()
+        variable i, k, d: nat32
+        variable x, yy, an, al, px, r: ent32
+        variable dd: arreglo [3] de nat32
+        si no puesta entonces devolver fin
+        an := tapiz.ancho
+        al := tapiz.alto
+        degradado(tapiz, 0, 0, an, al, FONDO_ARRIBA, FONDO_ABAJO)
+        hace_páginas()
+        ; el título de la página: la carpeta (y «2 de 3» si tiene más de una)
+        copiar(texto_t, nombre_de_carpeta(pág_carpeta[página]))
+        k := 0
+        d := 0
+        para i desde 0 hasta n_páginas - 1 hacer
+            si pág_carpeta[i] = pág_carpeta[página] entonces
+                k := k + 1
+                si i <= página entonces d := d + 1 fin
+            fin
+        fin
+        si k > 1 entonces
+            dd[0] := d
+            dd[1] := k
+            formatear(dirección(texto_t[longitud(texto_t)]), 30, " (%u de %u)", dd)
+        fin
+        texto_s(tapiz, margen + 2, alto_arriba + margen div 2 + 2, texto_t, 80, 0x061A2A, cara_g)
+        texto_s(tapiz, margen, alto_arriba + margen div 2, texto_t, 80, BLANCO, cara_g)
+        ; los iconos, cada uno en su celda: el dibujo grande y el rótulo debajo
+        i := 0
+        mientras i < pág_n[página] hacer
+            k := orden_p[pág_desde[página] + i]
+            celda(i, x, yy)
+            redondeado(tapiz, x + (celda_an - lado_icono) div 2 - 6, yy - 4, lado_icono + 12, lado_icono + 12, 14, 0x2E7FAE, 0x23688F, TODAS)
+            icono_de_prog(tapiz, x + (celda_an - lado_icono) div 2, yy + 2, lado_icono, k)
+            rótulo(tapiz, x + 2, yy + lado_icono + 12, celda_an - 4, nombre_prog(k), BLANCO)
+            ; (dónde queda, por el puerto serie: para las pruebas)
+            dice3("tableta: icono %s en (%u, %u)\n", nat32(nombre_prog(k)), nat32(x + celda_an div 2), nat32(yy + lado_icono div 2))
+            i := i + 1
+        fin
+        ; las flechas de los lados, si hay más páginas (grandes: de dedo)
+        si n_páginas > 1 entonces
+            r := u * 2 div 3
+            si página > 0 entonces
+                redondeado(tapiz, margen div 2, zona_y + zona_al div 2 - r, r, 2 * r, 10, 0x2A6596, BOTÓN_C, TODAS)
+                flecha_g(tapiz, margen div 2 + r div 2, zona_y + zona_al div 2, r * 2 div 3, falso, BLANCO)
+            fin
+            si página + 1 < n_páginas entonces
+                redondeado(tapiz, an - margen div 2 - r, zona_y + zona_al div 2 - r, r, 2 * r, 10, 0x2A6596, BOTÓN_C, TODAS)
+                flecha_g(tapiz, an - margen div 2 - r div 2, zona_y + zona_al div 2, r * 2 div 3, cierto, BLANCO)
+            fin
+            ; un punto por página: el de ahora, relleno y más grande; los demás, huecos
+            px := (an - ent32(n_páginas) * (u div 3)) div 2
+            yy := al - alto_abajo - renglón_t div 2 - margen div 2
+            para i desde 0 hasta n_páginas - 1 hacer
+                x := px + ent32(i) * (u div 3) + u div 6
+                si i = página entonces
+                    círculo(tapiz, x, yy, u div 9 + 2, BLANCO)
+                sino
+                    círculo(tapiz, x, yy, u div 12, BLANCO)
+                    círculo(tapiz, x, yy, u div 12 - 2, FONDO_ABAJO)
+                fin
+            fin
+        fin
+        repintar_todo()
+    fin
+
+    ; ¿qué icono hay en (x, yy)? (su sitio en la página; -1 ninguno)
+    función icono_en(x: ent32, yy: ent32): ent32
+        variable i: nat32
+        variable cx, cy: ent32
+        i := 0
+        mientras i < pág_n[página] hacer
+            celda(i, cx, cy)
+            si dentro_de(x, yy, cx, cy - 4, celda_an, celda_al) entonces devolver ent32(i) fin
+            i := i + 1
+        fin
+        devolver -1
+    fin
+
+    ; ¿una de las flechas? (-1 la de la izquierda, 1 la de la derecha, 0 no)
+    función flecha_en(x: ent32, yy: ent32): ent32
+        variable r: ent32
+        si n_páginas <= 1 entonces devolver 0 fin
+        r := u * 2 div 3
+        si yy < zona_y + zona_al div 2 - r - margen o yy > zona_y + zona_al div 2 + r + margen entonces devolver 0 fin
+        si página > 0 y x < margen + r entonces devolver -1 fin
+        si página + 1 < n_páginas y x >= tapiz.ancho - margen - r entonces devolver 1 fin
+        devolver 0
+    fin
+
+    público función otra_página(d: ent32)
+        si d < 0 y página > 0 entonces página := página - 1 sino si d > 0 y página + 1 < n_páginas entonces página := página + 1 sino devolver fin
+        páginas_pasadas := páginas_pasadas + 1
+        dice3("tableta: página %u de %u (%s)\n", página + 1, n_páginas, nat32(nombre_de_carpeta(pág_carpeta[página])))
+        pinta_inicio()
+    fin
+
+    ; lo que llega a la pantalla de inicio (la ventana del fondo del
+    ; escritorio: los puntos son de la pantalla)
+    público función evento_inicio(ref e: Evento)
+        variable x, yy, dx, dy, k: ent32
+        x := ent32(e.a)
+        yy := ent32(e.b)
+        según e.clase
+            caso EV_RATÓN_BAJA:
+                cierra_paneles()
+                abajo_x := x
+                abajo_y := yy
+                abajo_en := cierto
+            caso EV_RATÓN_SUBE:
+                si no abajo_en entonces devolver fin
+                abajo_en := falso
+                dx := x - abajo_x
+                dy := yy - abajo_y
+                ; deslizar a los lados: otra página
+                si (dx > u o dx < -u) y (dx > dy y dx > -dy o dx < dy y dx < -dy) entonces
+                    si dx < 0 entonces otra_página(1) sino otra_página(-1) fin
+                    devolver
+                fin
+                si dx > u div 3 o dx < -(u div 3) o dy > u div 3 o dy < -(u div 3) entonces devolver fin
+                k := flecha_en(x, yy)
+                si k <> 0 entonces
+                    otra_página(k)
+                    devolver
+                fin
+                k := icono_en(x, yy)
+                si k >= 0 entonces
+                    lanzados_t := lanzados_t + 1
+                    dice1("tableta: abro %s\n", nat32(nombre_prog(orden_p[pág_desde[página] + nat32(k)])))
+                    lanza_de_tableta(orden_p[pág_desde[página] + nat32(k)])
+                fin
+        fin
+    fin
+
+    ; la rueda (o dos dedos en el touchpad): de página en página
+    público función rueda_inicio(pasos: ent32)
+        si pasos > 0 entonces otra_página(-1) sino si pasos < 0 entonces otra_página(1) fin
+    fin
+
+    ; =========================================================================
+    ;  La barra de arriba
+    ; =========================================================================
+    función pinta_wifi(ref l: Lienzo, x: ent32, yy: ent32, h: ent32): ent32
+        variable i, a, bx, w: ent32
+        w := h div 5
+        para i desde 0 hasta 3 hacer
+            a := h * (i + 1) div 4
+            bx := x + i * (w + 3)
+            si estado_wifi = WIFI_CONECTADA y nat32(i) < barras_wifi entonces
+                rectángulo(l, bx, yy + h - a, w, a, BLANCO)
+            sino
+                marco(l, bx, yy + h - a, w, a, BLANCO)
+            fin
+        fin
+        devolver 4 * (w + 3)
+    fin
+
+    función título_de_ahora(): puntero a byte
+        variable id: nat32
+        id := id_activa()
+        si id <> 0 y no recogida(id) entonces
+            si título_de(id)[0] <> 0 entonces devolver título_de(id) fin
+        fin
+        devolver "Inicio"
+    fin
+
+    público función pinta_arriba()
+        variable l: puntero a Lienzo
+        variable x, yy, w, h: ent32
+        variable f, hh: nat32
+        variable d: arreglo [2] de nat32
+        variable t: arreglo [24] de byte
+        si v_arriba = 0 entonces devolver fin
+        l := lienzo_de(v_arriba)
+        si l = nulo entonces devolver fin
+        degradado(valor(l), 0, 0, pantalla.ancho, alto_arriba, 0x12324F, BARRA_C)
+        rectángulo(valor(l), 0, alto_arriba - 2, pantalla.ancho, 2, BARRA_RAYA)
+        yy := (alto_arriba - renglón_t) div 2
+        ; a la derecha, de derecha a izquierda: la hora, la batería, el Bluetooth, el Wi-Fi
+        ahora(f, hh)
+        d[0] := hh >> 11
+        d[1] := (hh >> 5) yb 63
+        formatear(t, 24, "%02u:%02u", d)
+        x := pantalla.ancho - margen - ancho_s(t, 8, cara_n)
+        texto_s(valor(l), x, yy, t, 8, BLANCO, cara_n)
+        si hay_energía y energía.nbat > 0 entonces
+            d[0] := energía.pct
+            si energía.cargando <> 0 entonces formatear(t, 24, "%u %% (carga)", d) sino formatear(t, 24, "%u %%", d) fin
+            w := ancho_s(t, 24, cara_t)
+            x := x - margen - w
+            texto_s(valor(l), x, yy, t, 24, BLANCO, cara_t)
+            ; la pila, llena hasta lo que queda
+            h := renglón_t * 2 div 3
+            x := x - h - 10
+            marco(valor(l), x, yy + (renglón_t - h div 2) div 2, h, h div 2, BLANCO)
+            rectángulo(valor(l), x + h, yy + (renglón_t - h div 2) div 2 + h div 8, 3, h div 4, BLANCO)
+            rectángulo(valor(l), x + 2, yy + (renglón_t - h div 2) div 2 + 2, (h - 4) * ent32(energía.pct) div 100, h div 2 - 4, BLANCO)
+        fin
+        si n_adaptadores > 0 entonces
+            si bt_con_algo entonces copiar(t, "BT (con)") sino copiar(t, "BT") fin
+            w := ancho_s(t, 24, cara_t)
+            x := x - margen - w
+            texto_s(valor(l), x, yy, t, 24, BLANCO, cara_t)
+        fin
+        si estado_wifi <> WIFI_NADA y estado_wifi <> WIFI_SIN_TARJETA entonces
+            h := renglón_t * 3 div 4
+            x := x - margen - 4 * (h div 5 + 3)
+            pinta_wifi(valor(l), x, yy + (renglón_t - h) div 2, h)
+        sino si estado_red = RED_CONECTADA entonces
+            copiar(t, "Red")
+            w := ancho_s(t, 24, cara_t)
+            x := x - margen - w
+            texto_s(valor(l), x, yy, t, 24, BLANCO, cara_t)
+        fin
+        ; a la izquierda: lo que se ve, y la flechita de los ajustes
+        w := x - 3 * margen
+        si w > 40 entonces
+            flecha_g(valor(l), margen + renglón_t div 3, alto_arriba div 2, renglón_t div 2, cierto, TINTA_CLARA)
+            copiar_hasta(texto_t, título_de_ahora(), 60)
+            centrado_izq(valor(l), margen + renglón_t, yy, w - renglón_t, texto_t, BLANCO, cara_n)
+        fin
+        repintada(v_arriba, 0, 0, pantalla.ancho, alto_arriba)
+    fin
+
+    ; a la izquierda (recortado si no cabe)
+    función centrado_izq(ref l: Lienzo, x: ent32, yy: ent32, an: ent32, t: puntero a byte, tinta: nat32, cara: puntero a nat32)
+        variable k: nat32
+        variable r: arreglo [72] de byte
+        si ancho_s(t, 200, cara) <= an entonces
+            texto_s(l, x, yy, t, 200, tinta, cara)
+            devolver
+        fin
+        k := caben(t, an - ancho_s("\xF5", 1, cara), cara)
+        si k > 68 entonces k := 68 fin
+        copiar_hasta(r, t, k + 1)
+        r[k] := 0xF5
+        r[k + 1] := 0
+        texto_s(l, x, yy, r, k + 1, tinta, cara)
+    fin
+
+    ; =========================================================================
+    ;  La barra de abajo: Atrás, Inicio y Abiertas
+    ; =========================================================================
+    función pinta_abajo()
+        variable l: puntero a Lienzo
+        variable i, x, w, cx, cy, s: ent32
+        variable t: puntero a byte
+        si v_abajo = 0 entonces devolver fin
+        l := lienzo_de(v_abajo)
+        si l = nulo entonces devolver fin
+        degradado(valor(l), 0, 0, pantalla.ancho, alto_abajo, BARRA_C, 0x081826)
+        rectángulo(valor(l), 0, 0, pantalla.ancho, 2, BARRA_RAYA)
+        w := pantalla.ancho div 3
+        s := alto_abajo - renglón_b - 12                   ; el dibujo
+        si s > u * 2 div 3 entonces s := u * 2 div 3 fin
+        para i desde 0 hasta 2 hacer
+            x := i * w
+            redondeado(valor(l), x + margen div 2, 6, w - margen, alto_abajo - 10, 10, 0x1C4469, 0x13314E, TODAS)
+            cx := x + w div 2
+            cy := 6 + s div 2 + 2
+            según nat16(i)
+                caso 0:
+                    flecha_g(valor(l), cx, cy, s * 3 div 4, falso, BLANCO)
+                    t := "Atr\xA0s"
+                caso 1:
+                    ; una casa: el tejado y la caja
+                    pinta_casa(valor(l), cx, cy, s * 3 div 4)
+                    t := "Inicio"
+                si no:
+                    ; dos tarjetas una encima de otra
+                    marco(valor(l), cx - s * 3 div 8 + s div 6, cy - s * 3 div 8, s * 3 div 4 - s div 6, s * 3 div 4 - s div 6, BLANCO)
+                    rectángulo(valor(l), cx - s * 3 div 8, cy - s * 3 div 8 + s div 6, s * 3 div 4 - s div 6, s * 3 div 4 - s div 6, BLANCO)
+                    t := "Abiertas"
+            fin
+            centrado(valor(l), x, alto_abajo - renglón_b - 4, w, t, BLANCO, cara_b)
+        fin
+        repintada(v_abajo, 0, 0, pantalla.ancho, alto_abajo)
+    fin
+
+    función pinta_casa(ref l: Lienzo, cx: ent32, cy: ent32, s: ent32)
+        variable i: ent32
+        para i desde 0 hasta s div 2 hacer
+            rectángulo(l, cx - i, cy - s div 2 + i, 2 * i + 1, 1, BLANCO)
+        fin
+        rectángulo(l, cx - s * 3 div 8, cy, s * 3 div 4, s div 2, BLANCO)
+        rectángulo(l, cx - s div 10, cy + s div 5, s div 5, s * 3 div 10, 0x13314E)
+    fin
+
+    ; =========================================================================
+    ;  Los ajustes rápidos
+    ; =========================================================================
+    función texto_ajuste(k: nat32, ref t2: puntero a byte, ref activo: bool): puntero a byte
+        activo := falso
+        t2 := nulo
+        según nat16(k)
+            caso A_WIFI:
+                según nat16(estado_wifi)
+                    caso WIFI_CONECTADA:
+                        t2 := "Conectado"
+                        activo := cierto
+                    caso WIFI_CONECTANDO: t2 := "Conectando..."
+                    caso WIFI_SIN_CONECTAR: t2 := "Sin conectar"
+                    si no: t2 := "No hay tarjeta"
+                fin
+                devolver "Wi-Fi"
+            caso A_BT:
+                si n_adaptadores = 0 entonces
+                    t2 := "No hay adaptador"
+                sino si bt_con_algo entonces
+                    t2 := "Conectado"
+                    activo := cierto
+                sino
+                    t2 := "Encendido"
+                fin
+                devolver "Bluetooth"
+            caso A_BRILLO:
+                formatear(texto_t, 40, "%u %%", dirección(brillo))
+                t2 := texto_t
+                devolver "Brillo"
+            caso A_MENOS:
+                si silencio entonces t2 := "Silencio" sino t2 := nulo fin
+                devolver "- Volumen"
+            caso A_MÁS:
+                formatear(texto_t, 40, "%u %%", dirección(volumen_general))
+                t2 := texto_t
+                devolver "+ Volumen"
+            caso A_GIRO:
+                si no hay_giro entonces
+                    t2 := "Sin sensor"
+                sino si giro_auto entonces
+                    t2 := "Autom\xA0tico"
+                    activo := cierto
+                sino
+                    t2 := "Bloqueado"
+                fin
+                devolver "Giro"
+            caso A_GIRAR:
+                t2 := "90 grados"
+                devolver "Girar ya"
+            caso A_TECLADO:
+                si teclado_visible entonces
+                    t2 := "A la vista"
+                    activo := cierto
+                fin
+                devolver "Teclado"
+            caso A_CONFIG: devolver "Configuraci\xA2n"
+            caso A_ESCRITORIO:
+                t2 := "teclado y rat\xA2n"
+                devolver "Al escritorio"
+        fin
+        devolver "Apagar"
+    fin
+
+    ; las columnas de los ajustes: las que quepan (unas 8 letras de botón cada una)
+    función cols_ajustes(): ent32
+        variable n: ent32
+        n := pantalla.ancho div (renglón_b * 8)
+        si n > 4 entonces n := 4 fin
+        si n < 2 entonces n := 2 fin
+        devolver n
+    fin
+
+    ; el alto de un botón de los ajustes (más bajo si no caben entre las dos barras)
+    función alto_botón_aj(): ent32
+        variable n_cols, n_filas, h, cabe: ent32
+        n_cols := cols_ajustes()
+        n_filas := (N_AJUSTES + n_cols - 1) div n_cols
+        h := u + renglón_b
+        cabe := pantalla.alto - alto_arriba - alto_abajo
+        si margen + n_filas * (h + margen) > cabe entonces h := (cabe - margen) div n_filas - margen fin
+        si h < 2 * renglón_b + 8 entonces h := 2 * renglón_b + 8 fin
+        devolver h
+    fin
+
+    función alto_ajustes(): ent32
+        variable n_cols, n_filas: ent32
+        n_cols := cols_ajustes()
+        n_filas := (N_AJUSTES + n_cols - 1) div n_cols
+        devolver margen + n_filas * (alto_botón_aj() + margen)
+    fin
+
+    función pinta_ajustes()
+        variable l: puntero a Lienzo
+        variable k: nat32
+        variable n_cols, w, h, x, yy, al: ent32
+        variable t, t2: puntero a byte
+        variable activo: bool
+        si v_ajustes = 0 entonces devolver fin
+        l := lienzo_de(v_ajustes)
+        si l = nulo entonces devolver fin
+        al := alto_ajustes()
+        rectángulo(valor(l), 0, 0, pantalla.ancho, al, 0x0C2740)
+        rectángulo(valor(l), 0, al - 3, pantalla.ancho, 3, BARRA_RAYA)
+        si preguntando_apagar entonces
+            centrado(valor(l), 0, margen, pantalla.ancho, "\xA8Qu\x82 quiere hacer?", BLANCO, cara_g)
+            w := (pantalla.ancho - 4 * margen) div 3
+            h := u + renglón_b
+            para k desde 0 hasta 2 hacer
+                ap_x[k] := margen + ent32(k) * (w + margen)
+                ap_y[k] := margen + renglón_g + margen
+                ap_an[k] := w
+                ap_al[k] := h
+                según nat16(k)
+                    caso 0: botón_g(valor(l), ap_x[k], ap_y[k], w, h, "Apagar", "el equipo", cierto)
+                    caso 1: botón_g(valor(l), ap_x[k], ap_y[k], w, h, "Reiniciar", nulo, falso)
+                    si no: botón_g(valor(l), ap_x[k], ap_y[k], w, h, "Cancelar", nulo, falso)
+                fin
+                dice3("tableta: apagar %u en (%u, %u)\n", k, nat32(ap_x[k] + w div 2), nat32(alto_arriba + ap_y[k] + h div 2))
+            fin
+            repintada(v_ajustes, 0, 0, pantalla.ancho, al)
+            devolver
+        fin
+        n_cols := cols_ajustes()
+        w := (pantalla.ancho - (n_cols + 1) * margen) div n_cols
+        h := alto_botón_aj()
+        para k desde 0 hasta N_AJUSTES - 1 hacer
+            x := margen + ent32(k mod nat32(n_cols)) * (w + margen)
+            yy := margen + ent32(k div nat32(n_cols)) * (h + margen)
+            aj_x[k] := x
+            aj_y[k] := yy
+            aj_an[k] := w
+            aj_al[k] := h
+            t := texto_ajuste(k, t2, activo)
+            botón_g(valor(l), x, yy, w, h, t, t2, activo)
+            si no ajustes_dichos entonces dice3("tableta: ajuste %s en (%u, %u)\n", nat32(t), nat32(x + w div 2), nat32(alto_arriba + yy + h div 2)) fin
+        fin
+        ajustes_dichos := cierto
+        repintada(v_ajustes, 0, 0, pantalla.ancho, al)
+    fin
+
+    función abre_ajustes()
+        si v_ajustes <> 0 entonces
+            cierra_ajustes()
+            devolver
+        fin
+        cierra_abiertas()
+        preguntando_apagar := falso
+        ajustes_dichos := falso
+        v_ajustes := crear_ventana("Ajustes r\xA0pidos", 0, alto_arriba, pantalla.ancho, alto_ajustes(), SIN_MARCO ob ENCIMA, 0)
+        pinta_ajustes()
+        dice0("tableta: los ajustes r\xA0pidos\n")
+    fin
+
+    función cierra_ajustes()
+        si v_ajustes <> 0 entonces cerrar_ventana(v_ajustes, 0) fin
+        v_ajustes := 0
+        preguntando_apagar := falso
+    fin
+
+    función toca_ajuste(k: nat32)
+        variable v: nat32
+        dice1("tableta: ajuste %u\n", k)
+        según nat16(k)
+            caso A_WIFI:
+                pedido := P_WIFI
+                cierra_ajustes()
+            caso A_BT:
+                pedido := P_BT
+                cierra_ajustes()
+            caso A_BRILLO:
+                si brillo = 100 entonces brillo := 75 sino si brillo = 75 entonces brillo := 50 sino brillo := 100 fin
+                atenuar := brillo * 256 div 100
+                repintar_todo()
+                pinta_ajustes()
+            caso A_MENOS:
+                subir_volumen(-10)
+                pinta_ajustes()
+            caso A_MÁS:
+                si silencio entonces pon_silencio(falso) fin
+                subir_volumen(10)
+                pinta_ajustes()
+            caso A_GIRO:
+                si hay_giro entonces
+                    pedido := P_GIRO
+                fin
+            caso A_GIRAR:
+                pedido := P_GIRAR
+                cierra_ajustes()
+            caso A_TECLADO:
+                forzado := forzado + 1
+                cierra_ajustes()
+            caso A_CONFIG:
+                pedido := P_CONFIG
+                cierra_ajustes()
+            caso A_ESCRITORIO:
+                cierra_ajustes()
+                pedido := P_ESCRITORIO
+            caso A_APAGAR:
+                preguntando_apagar := cierto
+                pinta_ajustes()
+        fin
+    fin
+
+    función atiende_ajustes()
+        variable e: Evento
+        variable k: nat32
+        mientras v_ajustes <> 0 y saca_evento(v_ajustes, 0, e) hacer
+            si e.clase = EV_RATÓN_SUBE entonces
+                si preguntando_apagar entonces
+                    para k desde 0 hasta 2 hacer
+                        si dentro_de(ent32(e.a), ent32(e.b), ap_x[k], ap_y[k], ap_an[k], ap_al[k]) entonces
+                            según nat16(k)
+                                caso 0: pedido := P_APAGAR
+                                caso 1: pedido := P_REINICIAR
+                            fin
+                            cierra_ajustes()
+                            devolver
+                        fin
+                    fin
+                sino
+                    para k desde 0 hasta N_AJUSTES - 1 hacer
+                        si dentro_de(ent32(e.a), ent32(e.b), aj_x[k], aj_y[k], aj_an[k], aj_al[k]) entonces
+                            toca_ajuste(k)
+                            devolver
+                        fin
+                    fin
+                fin
+            sino si e.clase = EV_FUERA entonces
+                cierra_ajustes()
+            fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  Las abiertas: una tarjeta por programa
+    ; =========================================================================
+    función pinta_abiertas()
+        variable l: puntero a Lienzo
+        variable k, n: nat32
+        variable an, al, n_cols, w, h, mh, x, yy, tit, xs: ent32
+        variable ids: arreglo [MAX_ABIERTAS] de nat32
+        si v_abiertas = 0 entonces devolver fin
+        l := lienzo_de(v_abiertas)
+        si l = nulo entonces devolver fin
+        an := pantalla.ancho
+        al := pantalla.alto - alto_arriba - alto_abajo
+        rectángulo(valor(l), 0, 0, an, al, VELO)
+        n := ventanas_abiertas(dirección(ids[0]), MAX_ABIERTAS)
+        ; (sin el teclado en pantalla)
+        n_ab := 0
+        k := 0
+        mientras k < n hacer
+            si ids[k] <> v_teclado entonces
+                ab_id[n_ab] := ids[k]
+                n_ab := n_ab + 1
+            fin
+            k := k + 1
+        fin
+        texto_s(valor(l), margen, margen div 2, "Abiertas", 20, BLANCO, cara_g)
+        si n_ab = 0 entonces
+            centrado(valor(l), 0, al div 2 - renglón_g, an, "No hay nada abierto", TINTA_CLARA, cara_g)
+            cerrar_todas_an := 0
+            repintada(v_abiertas, 0, 0, an, al)
+            devolver
+        fin
+        ; «Cerrar todas», arriba a la derecha
+        cerrar_todas_an := ancho_s("Cerrar todas", 20, cara_b) + 2 * margen
+        cerrar_todas_al := renglón_b + margen
+        cerrar_todas_x := an - margen - cerrar_todas_an
+        cerrar_todas_y := margen div 3
+        botón_g(valor(l), cerrar_todas_x, cerrar_todas_y, cerrar_todas_an, cerrar_todas_al, "Cerrar todas", nulo, falso)
+        n_cols := 2
+        si an < al entonces n_cols := 1 fin
+        si n_ab > 4 y an >= al entonces n_cols := 3 fin
+        w := (an - (n_cols + 1) * margen) div n_cols
+        tit := renglón_t + 12
+        mh := (w - 8) * (pantalla.alto - alto_arriba - alto_abajo) div pantalla.ancho
+        h := tit + mh + 8
+        ; que quepan las filas: si no, más bajas
+        mientras ent32((n_ab + nat32(n_cols) - 1) div nat32(n_cols)) * (h + margen) > al - renglón_g - 2 * margen y mh > u hacer
+            mh := mh * 4 div 5
+            h := tit + mh + 8
+        fin
+        para k desde 0 hasta n_ab - 1 hacer
+            x := margen + ent32(k mod nat32(n_cols)) * (w + margen)
+            yy := renglón_g + margen + ent32(k div nat32(n_cols)) * (h + margen)
+            si yy + h > al entonces romper fin
+            si ab_abajo = ent32(k) entonces x := x + ab_corrida fin
+            ab_x[k] := x
+            ab_y[k] := yy
+            ab_an[k] := w
+            ab_al[k] := h
+            redondeado(valor(l), x, yy, w, h, 10, BOTÓN_BORDE, BOTÓN_BORDE, TODAS)
+            redondeado(valor(l), x + 2, yy + 2, w - 4, h - 4, 8, 0x1F4E78, 0x173C5D, TODAS)
+            ; la X grande, arriba a la derecha (una cruz blanca sobre rojo, y su borde)
+            xs := tit - 4
+            redondeado(valor(l), x + w - xs - 4, yy + 4, xs, xs - 4, 6, BLANCO, BLANCO, TODAS)
+            redondeado(valor(l), x + w - xs - 2, yy + 6, xs - 4, xs - 8, 5, ROJO_X, ROJO_X, TODAS)
+            aspa(valor(l), x + w - xs div 2 - 4, yy + 4 + (xs - 4) div 2, xs div 3)
+            centrado_izq(valor(l), x + 10, yy + 6, w - xs - 24, título_de(ab_id[k]), BLANCO, cara_n)
+            miniatura(ab_id[k], valor(l), x + 4, yy + tit, w - 8, mh)
+            si ab_abajo < 0 entonces
+                dice3("tableta: tarjeta %s en (%u, %u)\n", nat32(título_de(ab_id[k])), nat32(x + w div 2), nat32(alto_arriba + yy + tit + mh div 2))
+                dice3("tableta: cerrar %s en (%u, %u)\n", nat32(título_de(ab_id[k])), nat32(x + w - xs div 2 - 4), nat32(alto_arriba + yy + 4 + (xs - 4) div 2))
+            fin
+            si recogida(ab_id[k]) = falso entonces
+                ; (la de delante: un borde amarillo grueso)
+                si k = 0 entonces
+                    marco(valor(l), x - 3, yy - 3, w + 6, h + 6, AMARILLO)
+                    marco(valor(l), x - 2, yy - 2, w + 4, h + 4, AMARILLO)
+                    marco(valor(l), x - 1, yy - 1, w + 2, h + 2, AMARILLO)
+                fin
+            fin
+        fin
+        repintada(v_abiertas, 0, 0, an, al)
+    fin
+
+    función aspa(ref l: Lienzo, cx: ent32, cy: ent32, r: ent32)
+        variable i: ent32
+        para i desde -r hasta r hacer
+            rectángulo(l, cx + i - 2, cy + i - 2, 4, 4, BLANCO)
+            rectángulo(l, cx + i - 2, cy - i - 2, 4, 4, BLANCO)
+        fin
+    fin
+
+    función abre_abiertas()
+        si v_abiertas <> 0 entonces
+            cierra_abiertas()
+            devolver
+        fin
+        cierra_ajustes()
+        ab_abajo := -1
+        v_abiertas := crear_ventana("Abiertas", 0, alto_arriba, pantalla.ancho, pantalla.alto - alto_arriba - alto_abajo, SIN_MARCO ob ENCIMA, 0)
+        pinta_abiertas()
+        dice1("tableta: abiertas (%u)\n", n_ab)
+    fin
+
+    función cierra_abiertas()
+        si v_abiertas <> 0 entonces cerrar_ventana(v_abiertas, 0) fin
+        v_abiertas := 0
+        ab_abajo := -1
+    fin
+
+    función tarjeta_en(x: ent32, yy: ent32): ent32
+        variable k: nat32
+        k := 0
+        mientras k < n_ab hacer
+            si dentro_de(x, yy, ab_x[k], ab_y[k], ab_an[k], ab_al[k]) entonces devolver ent32(k) fin
+            k := k + 1
+        fin
+        devolver -1
+    fin
+
+    función cierra_tarjeta(k: nat32)
+        dice1("tableta: cierro %s\n", nat32(título_de(ab_id[k])))
+        pedir_cierre(ab_id[k])
+    fin
+
+    función atiende_abiertas()
+        variable e: Evento
+        variable k, x, yy, xs: ent32
+        mientras v_abiertas <> 0 y saca_evento(v_abiertas, 0, e) hacer
+            x := ent32(e.a)
+            yy := ent32(e.b)
+            según e.clase
+                caso EV_RATÓN_BAJA:
+                    ab_abajo := tarjeta_en(x, yy)
+                    ab_x0 := x
+                    ab_corrida := 0
+                caso EV_RATÓN_MUEVE:
+                    si ab_abajo >= 0 y e.c yb BOTÓN_IZQUIERDO <> 0 entonces
+                        ab_corrida := x - ab_x0
+                        pinta_abiertas()
+                    fin
+                caso EV_RATÓN_SUBE:
+                    k := ab_abajo
+                    ab_abajo := -1
+                    si cerrar_todas_an > 0 y dentro_de(x, yy, cerrar_todas_x, cerrar_todas_y, cerrar_todas_an, cerrar_todas_al) entonces
+                        para k desde 0 hasta ent32(n_ab) - 1 hacer cierra_tarjeta(nat32(k)) fin
+                        cierra_abiertas()
+                        devolver
+                    fin
+                    si k >= 0 y nat32(k) < n_ab entonces
+                        ; deslizada a un lado: se cierra
+                        si ab_corrida > ab_an[k] div 3 o ab_corrida < -(ab_an[k] div 3) entonces
+                            cierra_tarjeta(nat32(k))
+                            ab_corrida := 0
+                            dormir(10)
+                            pinta_abiertas()
+                            devolver
+                        fin
+                        ab_corrida := 0
+                        xs := renglón_t + 12
+                        si x >= ab_x[k] + ab_an[k] - xs - 8 y yy < ab_y[k] + xs + 4 entonces
+                            cierra_tarjeta(nat32(k))
+                            dormir(10)
+                            pinta_abiertas()
+                            devolver
+                        fin
+                        dice1("tableta: a %s\n", nat32(título_de(ab_id[k])))
+                        enseñar_ventana(ab_id[k])
+                        cierra_abiertas()
+                        devolver
+                    fin
+                    pinta_abiertas()
+            fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  «¿Pasar a modo tableta?»
+    ; =========================================================================
+    público función pregunta()
+        variable l: puntero a Lienzo
+        variable an, al, x, yy, k, h, w: ent32
+        si v_pregunta <> 0 entonces devolver fin
+        si no puesta entonces medidas() fin
+        an := pantalla.ancho - 2 * margen
+        si an > 18 * u entonces an := 18 * u fin
+        h := u + renglón_t div 2
+        al := 2 * margen + renglón_g + 3 * renglón_t + margen + 3 * (h + margen)
+        si al > pantalla.alto - 20 entonces al := pantalla.alto - 20 fin
+        x := (pantalla.ancho - an) div 2
+        yy := (pantalla.alto - al) div 2
+        v_pregunta := crear_ventana("\xA8Pasar a modo tableta?", x, yy, an, al, SIN_MARCO ob ENCIMA ob REDONDA, 0)
+        l := lienzo_de(v_pregunta)
+        si l = nulo entonces devolver fin
+        redondeado(valor(l), 0, 0, an, al, 14, AMARILLO, AMARILLO, TODAS)
+        redondeado(valor(l), 4, 4, an - 8, al - 8, 11, 0x163C5E, 0x0C2740, TODAS)
+        yy := margen
+        centrado(valor(l), margen, yy, an - 2 * margen, "\xA8Pasar a modo tableta?", BLANCO, cara_g)
+        yy := yy + renglón_g + margen div 2
+        centrado(valor(l), margen, yy, an - 2 * margen, "No hay teclado. En modo tableta los", TINTA_CLARA, cara_t)
+        yy := yy + renglón_t
+        centrado(valor(l), margen, yy, an - 2 * margen, "programas van a pantalla completa, con", TINTA_CLARA, cara_t)
+        yy := yy + renglón_t
+        centrado(valor(l), margen, yy, an - 2 * margen, "iconos grandes y el teclado en pantalla.", TINTA_CLARA, cara_t)
+        yy := yy + renglón_t + margen
+        w := an - 2 * margen
+        para k desde 0 hasta 2 hacer
+            pr_x[k] := margen
+            pr_y[k] := yy
+            pr_an[k] := w
+            pr_al[k] := h
+            según nat16(k)
+                caso 0: botón_g(valor(l), margen, yy, w, h, "S\xA1, pasar a tableta", nulo, cierto)
+                caso 1: botón_g(valor(l), margen, yy, w, h, "No, seguir en el escritorio", nulo, falso)
+                si no: botón_g(valor(l), margen, yy, w, h, "No volver a preguntar", nulo, falso)
+            fin
+            dice3("tableta: pregunta %u en (%u, %u)\n", nat32(k), nat32(x + margen + w div 2), nat32((pantalla.alto - al) div 2 + yy + h div 2))
+            yy := yy + h + margen
+        fin
+        repintada(v_pregunta, 0, 0, an, al)
+        dice0("tableta: \xA8Pasar a modo tableta? (no hay teclado)\n")
+    fin
+
+    público función cierra_pregunta()
+        si v_pregunta <> 0 entonces cerrar_ventana(v_pregunta, 0) fin
+        v_pregunta := 0
+    fin
+
+    público función preguntando(): bool
+        devolver v_pregunta <> 0
+    fin
+
+    función atiende_pregunta()
+        variable e: Evento
+        variable k: nat32
+        mientras v_pregunta <> 0 y saca_evento(v_pregunta, 0, e) hacer
+            si e.clase = EV_RATÓN_SUBE entonces
+                para k desde 0 hasta 2 hacer
+                    si dentro_de(ent32(e.a), ent32(e.b), pr_x[k], pr_y[k], pr_an[k], pr_al[k]) entonces
+                        según nat16(k)
+                            caso 0: pedido := P_SÍ
+                            caso 1: pedido := P_NO
+                            si no: pedido := P_NO_PREGUNTAR
+                        fin
+                        cierra_pregunta()
+                        devolver
+                    fin
+                fin
+            sino si e.clase = EV_TECLA entonces
+                si e.a = '\n' entonces pedido := P_SÍ fin
+                si e.a = 27 entonces pedido := P_NO fin
+                si pedido <> P_NADA entonces cierra_pregunta() fin
+            fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  Atrás, Inicio y Abiertas
+    ; =========================================================================
+    función cierra_paneles()
+        cierra_ajustes()
+        cierra_abiertas()
+    fin
+
+    público función atrás()
+        variable id: nat32
+        dice0("tableta: Atr\xA0s\n")
+        si v_ajustes <> 0 entonces
+            cierra_ajustes()
+            devolver
+        fin
+        si v_abiertas <> 0 entonces
+            cierra_abiertas()
+            devolver
+        fin
+        si teclado_visible entonces
+            ocultar := ocultar + 1
+            devolver
+        fin
+        si emergente <> 0 entonces
+            avisar(emergente, EV_FUERA, 0, 0, 0)
+            devolver
+        fin
+        id := id_activa()
+        si id <> 0 y no recogida(id) y id <> v_teclado entonces
+            pedir_cierre(id)
+            devolver
+        fin
+        si página > 0 entonces
+            página := 0
+            pinta_inicio()
+        fin
+    fin
+
+    público función a_inicio()
+        dice0("tableta: Inicio\n")
+        cierra_paneles()
+        recoger_todas()
+        si página <> 0 entonces
+            página := 0
+            pinta_inicio()
+        fin
+    fin
+
+    función atiende_abajo()
+        variable e: Evento
+        variable i: ent32
+        mientras v_abajo <> 0 y saca_evento(v_abajo, 0, e) hacer
+            si e.clase = EV_RATÓN_SUBE entonces
+                i := ent32(e.a) div (pantalla.ancho div 3)
+                según nat16(i)
+                    caso 0: atrás()
+                    caso 1: a_inicio()
+                    si no: abre_abiertas()
+                fin
+            fin
+        fin
+    fin
+
+    función atiende_arriba()
+        variable e: Evento
+        mientras v_arriba <> 0 y saca_evento(v_arriba, 0, e) hacer
+            si e.clase = EV_RATÓN_SUBE entonces abre_ajustes() fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  Ponerlo y quitarlo
+    ; =========================================================================
+    ; las barras, a la medida de ahora (al entrar y al girar la pantalla)
+    función pon_barras()
+        si v_arriba = 0 entonces
+            v_arriba := crear_ventana("tableta: arriba", 0, 0, pantalla.ancho, alto_arriba, SIN_MARCO ob ENCIMA, 0)
+        sino
+            recolocar_ventana(v_arriba, 0, 0, pantalla.ancho, alto_arriba)
+        fin
+        si v_abajo = 0 entonces
+            v_abajo := crear_ventana("tableta: abajo", 0, pantalla.alto - alto_abajo, pantalla.ancho, alto_abajo, SIN_MARCO ob ENCIMA, 0)
+        sino
+            recolocar_ventana(v_abajo, 0, pantalla.alto - alto_abajo, pantalla.ancho, alto_abajo)
+        fin
+        pinta_arriba()
+        pinta_abajo()
+    fin
+
+    público función entra()
+        si puesta entonces devolver fin
+        medidas()
+        puesta := cierto
+        cierra_pregunta()
+        alto_barra := alto_abajo
+        pon_barras()
+        pon_tableta(cierto, alto_arriba)
+        página := 0
+        minuto_visto := 0xFFFFFFFF
+        dice3("tableta: en marcha (%u x %u, letra %u)\n", nat32(pantalla.ancho), nat32(pantalla.alto), letra_t)
+        dice4("tableta: barra de arriba %u, de abajo %u, iconos de %u, la unidad %u\n", nat32(alto_arriba), nat32(alto_abajo), nat32(lado_icono), nat32(u))
+    fin
+
+    público función sale(alto_barra_escritorio: ent32)
+        si no puesta entonces devolver fin
+        puesta := falso
+        cierra_paneles()
+        si v_arriba <> 0 entonces cerrar_ventana(v_arriba, 0) fin
+        si v_abajo <> 0 entonces cerrar_ventana(v_abajo, 0) fin
+        v_arriba := 0
+        v_abajo := 0
+        alto_barra := alto_barra_escritorio
+        pon_tableta(falso, 0)
+        atenuar := 256
+        brillo := 100
+        dice0("tableta: fuera (el escritorio)\n")
+    fin
+
+    ; la pantalla ha cambiado (girada, otra medida u otro tamaño de letra)
+    público función recoloca()
+        si no puesta entonces devolver fin
+        cierra_paneles()
+        medidas()
+        alto_barra := alto_abajo
+        pon_barras()
+        pon_tableta(cierto, alto_arriba)        ; (las de pantalla completa, a la medida nueva)
+        pinta_inicio()
+        dice3("tableta: a la medida (%u x %u, letra %u)\n", nat32(pantalla.ancho), nat32(pantalla.alto), letra_t)
+    fin
+
+    ; cada vuelta del escritorio
+    público función atiende()
+        variable f, h: nat32
+        si v_pregunta <> 0 entonces atiende_pregunta() fin
+        si no puesta entonces devolver fin
+        atiende_arriba()
+        atiende_abajo()
+        atiende_ajustes()
+        atiende_abiertas()
+        ahora(f, h)
+        si (h >> 5) yb 63 <> minuto_visto o Ventanas.cambios <> cambios_vistos o cambios_energía <> energía_vista o cambios_red <> red_vista o cambios_bt <> bt_vista o cambios_sonido <> sonido_visto entonces
+            minuto_visto := (h >> 5) yb 63
+            cambios_vistos := Ventanas.cambios
+            energía_vista := cambios_energía
+            red_vista := cambios_red
+            bt_vista := cambios_bt
+            sonido_visto := cambios_sonido
+            pinta_arriba()
+            si v_ajustes <> 0 entonces pinta_ajustes() fin
+            si v_abiertas <> 0 y ab_abajo < 0 entonces pinta_abiertas() fin
+        fin
+    fin
+
+fin Tableta.

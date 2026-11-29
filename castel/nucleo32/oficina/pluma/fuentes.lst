@@ -13,6 +13,7 @@ comun/zip
 comun/xml
 comun/pdfsal
 comun/orto
+comun/orto_usuario
 comun/miniz_ofi -w
 pluma/doc
 pluma/maqueta

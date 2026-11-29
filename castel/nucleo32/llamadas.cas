@@ -856,6 +856,22 @@ módulo Llamadas
     fin
 
     ; un dibujo de ancho x alto puntos de 32 bits (0xRRGGBB cada uno)
+    ; (TABLETA) el campo de texto que tiene el foco en la ventana v (lo de
+    ; dentro: x, yy, ancho y alto; ancho 0: ya no hay): el teclado en pantalla
+    ; sale para él (la llamada 260; en un núcleo sin ella, nada)
+    público función campo_de_texto(v: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32)
+        variable r: arreglo [4] de ent32
+        si ancho <= 0 entonces
+            llamada(260, v, 0, 0)
+            devolver
+        fin
+        r[0] := x
+        r[1] := yy
+        r[2] := ancho
+        r[3] := alto
+        llamada(260, v, nat32(dirección(r[0])), 0)
+    fin
+
     público función mapa(v: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32, puntos: puntero a nat32)
         ord.datos := puntero(puntos)
         dibuja(v, OP_MAPA, x, yy, ancho, alto, 0, 0)

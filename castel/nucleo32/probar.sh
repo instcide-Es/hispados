@@ -37,6 +37,18 @@
 # programas. Lo que se escriba en el disco no llega a la imagen (se queda en
 # una copia de QEMU), salvo con ESCRIBE=1. Con ARRANQUE="texto", lo que se le
 # dice al núcleo al arrancar (ARRANQUE=ordenes: lanza el intérprete de órdenes).
+# (TABLETA) La pantalla táctil de mentira (la tableta de QEMU, usb-tablet, con
+# «tabletausb» en ARRANQUE; por QMP, puntos de la pantalla de verdad, sin girar):
+# «:toca X Y» toca y suelta; «:mantiene X Y S», el dedo S segundos; «:desliza
+# X1 Y1 X2 Y2», de un sitio a otro con el dedo; «:tocatecla NOMBRE» y
+# «:mantienetecla NOMBRE», la tecla del teclado en pantalla (donde dice el
+# puerto serie: «teclado: tecla NOMBRE X Y»); «:tocaprop K», la propuesta K;
+# «:tocavar K», la variante K (de las de mantener una tecla); «:escribetec
+# texto», cada letra con su tecla; «:giro G», lo que se da es de la pantalla
+# girada G grados; «:tocaicono NOMBRE», el icono de la pantalla
+# de inicio del modo tableta («tableta: icono NOMBRE en (X, Y)»); «:tocaen
+# PREFIJO», donde dice la última línea «PREFIJO en (X, Y)» (los botones del
+# modo tableta: «tableta: ajuste Girar ya», «tableta: pregunta 0»...).
 # Necesita python3, nasm, qemu-system-i386 y socat.
 set -u
 export LC_ALL=C.UTF-8
@@ -86,7 +98,7 @@ INSTANTANEA=on; [ -n "${ESCRIBE:-}" ] && INSTANTANEA=off
 # «-netdev user,id=n0 -device rtl8139,netdev=n0»): QEMU pone una e1000 si no
 # se dice nada, y con ella el escritorio pondría en marcha el servicio de red
 case " ${QEMU_MAS:-} " in *" -nic "*|*" -netdev "*) ;; *) INITRD+=(-nic none) ;; esac
-qemu-system-i386 -kernel "$BIN" "${INITRD[@]}" -display none -monitor unix:$T/mon,server,nowait \
+qemu-system-i386 -kernel "$BIN" "${INITRD[@]}" -display none -monitor unix:$T/mon,server,nowait -qmp unix:$T/qmp,server,nowait \
   -serial file:$T/sal -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -rtc base=${RELOJ:-localtime} -m ${MEMORIA:-32} > /dev/null 2>&1 &
 QPID=$!
 # (REMOTA) con SERIE_VIVA=archivo, lo que va diciendo el puerto serie, ya
@@ -142,6 +154,32 @@ ir() {
   done
   RX=$1; RY=$2; sleep 0.25
 }
+# (TABLETA) el dedo, por QMP (input-send-event: abs de 0 a 32767 en lo ancho y lo alto de la pantalla)
+qmp() { printf '{"execute":"qmp_capabilities"}\n%s\n' "$1" | socat -t 1 - UNIX-CONNECT:$T/qmp > /dev/null 2>&1; sleep "${2:-0.05}"; }
+PAN_AN=${PANTALLA%x*}; PAN_AL=${PANTALLA#*x}
+# (los puntos que se dan son los de lo que se ve; con «:giro G», la pantalla
+# girada G grados: se pasan a los de la pantalla de verdad, como hace el núcleo)
+GIRO=0
+fis() {
+  case $GIRO in
+    90) echo $((PAN_AN - 1 - $2)) $1 ;;
+    180) echo $((PAN_AN - 1 - $1)) $((PAN_AL - 1 - $2)) ;;
+    270) echo $2 $((PAN_AL - 1 - $1)) ;;
+    *) echo $1 $2 ;;
+  esac
+}
+dedo_l() { dedo_a $(fis $1 $2) $3; }
+dedo_a() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$(($1 * 32768 / PAN_AN))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$(($2 * 32768 / PAN_AL))}}]}}" "${3:-0.05}"; }
+dedo_b() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":$1,\"button\":\"left\"}}]}}" "${2:-0.05}"; }
+toca() { dedo_l $1 $2 0.1; dedo_b true 0.12; dedo_b false 0.35; }
+mantiene() { dedo_l $1 $2 0.1; dedo_b true $3; dedo_b false 0.4; }
+desliza() { local i; dedo_l $1 $2 0.1; dedo_b true 0.1; for i in 1 2 3 4 5 6 7 8; do dedo_l $(($1 + ($3 - $1) * i / 8)) $(($2 + ($4 - $2) * i / 8)) 0.06; done; dedo_b false 0.4; }
+donde() { tr -d '\r' < $T/sal | grep -a "^teclado: $1 $2 " | tail -1 | awk '{print $4, $5}'; }
+# el punto de la última línea del puerto serie «PREFIJO en (X, Y)»
+en_donde() { tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8 | grep -a -F "$1 en (" | tail -1 | sed 's/.* en (\([0-9]*\), \([0-9]*\)).*/\1 \2/'; }
+tecla_de() {
+  case "$1" in ' ') echo esp ;; 'ñ') echo enye ;; '@') echo arroba ;; '\') echo barra ;; ',') echo coma ;; '.') echo punto ;; *) echo "$1" ;; esac
+}
 n=0
 ORDENES=("$@")
 for orden in "${ORDENES[@]}"; do
@@ -178,6 +216,20 @@ for orden in "${ORDENES[@]}"; do
     ":arrastra "*) set -- ${orden:10}; ir $1 $2; mon "mouse_button 1" 0.25; ir $3 $4; mon "mouse_button 0" 0.4; continue ;;
     ":captura "*) sleep 0.4; mon "screendump ${CAPTURAS:-/tmp}/${orden:9}.ppm" 0.5; continue ;;
     ":texto "*) sleep 0.4; pantalla; cp $T/pantalla.txt "${CAPTURAS:-/tmp}/${orden:7}.txt"; continue ;;
+    ":giro "*) GIRO=${orden:6}; continue ;;
+    ":toca "*) set -- ${orden:6}; toca $1 $2; continue ;;
+    ":mantiene "*) set -- ${orden:10}; mantiene $1 $2 $3; continue ;;
+    ":desliza "*) set -- ${orden:9}; desliza $1 $2 $3 $4; continue ;;
+    ":tocatecla "*) xy=$(donde tecla "${orden:11}"); [ -n "$xy" ] && toca $xy; continue ;;
+    ":mantienetecla "*) xy=$(donde tecla "${orden:15}"); [ -n "$xy" ] && mantiene $xy 1.3; continue ;;
+    ":tocaicono "*) xy=$(en_donde "tableta: icono ${orden:11}"); [ -n "$xy" ] && toca $xy; continue ;;
+    ":tocaen "*) xy=$(en_donde "${orden:8}"); [ -n "$xy" ] && toca $xy; continue ;;
+    ":tocaprop "*) xy=$(donde propuesta "${orden:10}"); [ -n "$xy" ] && toca $xy; continue ;;
+    ":tocavar "*) xy=$(donde variante "${orden:9}"); [ -n "$xy" ] && toca $xy; continue ;;
+    ":escribetec "*)
+      t=${orden:12}
+      for ((j = 0; j < ${#t}; j++)); do xy=$(donde tecla "$(tecla_de "${t:$j:1}")"); [ -n "$xy" ] && toca $xy; done
+      continue ;;
     ":escribe "*)
       t=${orden:9}
       for ((j = 0; j < ${#t}; j++)); do for k in $(tecla "${t:$j:1}"); do mon "sendkey $k"; done; done

@@ -39,6 +39,12 @@ módulo Hiddesc
 
     importar Mem32
 
+    ; (TABLETA) un puntero absoluto con botones y sin «tocando» (la tableta de
+    ; QEMU, usb-tablet) también vale como pantalla táctil: el primer botón es
+    ; tocar. Lo pide quien analiza (usbhid.cas, con «tabletausb» en la línea
+    ; del cargador)
+    público variable absoluto_con_botón: bool
+
     público tipo Diseño = estructura
         ; el ratón
         ratón: bool
@@ -413,6 +419,27 @@ módulo Hiddesc
                     d.t_cuenta_bits := cuenta_n[k]
                 fin
                 d.t_largo := (bits_ent[k] + 7) >> 3
+            fin
+        fin
+        ; (TABLETA) sin «tocando»: el primer botón, si se ha pedido
+        si absoluto_con_botón y no d.táctil entonces
+            para k desde 0 hasta n_ids hacer
+                si k < n_ids y no d.táctil y botón_bit[k] <> 0xFFFF y ax_b[k] <> 0xFFFF y ay_b[k] <> 0xFFFF entonces
+                    d.táctil := cierto
+                    d.t_id := ids[k]
+                    d.t_toque_bit := botón_bit[k]
+                    d.t_x_bit := ax_b[k]
+                    d.t_x_bits := ax_n[k]
+                    d.t_y_bit := ay_b[k]
+                    d.t_y_bits := ay_n[k]
+                    d.t_x_mín := ax_mín[k]
+                    d.t_x_máx := ax_máx[k]
+                    d.t_y_mín := ay_mín[k]
+                    d.t_y_máx := ay_máx[k]
+                    d.t_cuenta_bit := 0
+                    d.t_cuenta_bits := 0
+                    d.t_largo := (bits_ent[k] + 7) >> 3
+                fin
             fin
         fin
         devolver d.ratón

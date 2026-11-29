@@ -81,7 +81,7 @@ rm -f $X/estado_g
 $R/build/usbredir_bt $PU --estado $X/estado_g --teclea 'hola' 2> $X/redir4.txt &
 sleep 0.5
 QEMU_MAS="$QM" CAPTURAS=$X MEMORIA=64 ESCRIBE=1 DISCO=$X/g.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $K ":pausa 9" ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 2" \
-  ":captura bt1" ":clic 590 370" ":pausa 10" ":clic 328 139" ":pausa 14" ":captura bt2" ":clic 300 185" ":pausa 1" ":clic 174 497" ":pausa 2" ":captura bt3" ":pausa 10" ":captura bt4" > $X/q4.sal 2>&1
+  ":captura bt1" ":clic 200 470" ":pausa 10" ":clic 328 139" ":pausa 14" ":captura bt2" ":clic 300 185" ":pausa 1" ":clic 174 497" ":pausa 2" ":captura bt3" ":pausa 10" ":captura bt4" > $X/q4.sal 2>&1
 wait
 S=$X/q4.sal
 mira "el escritorio: con un adaptador, Configuración tiene «Bluetooth», que abre su ventana (BT /VENTANA)" "^escritorio: Panel de control > Bluetooth$" "^escritorio: lanzo .BT.BIN"

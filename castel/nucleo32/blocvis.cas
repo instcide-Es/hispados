@@ -142,9 +142,18 @@ módulo BlocVis
     fin
 
     ; manda a la ventana lo pintado de la fila «desde» para abajo
+    variable campo_dicho_y: ent32 = -1          ; (TABLETA) el renglón del cursor que se dijo al núcleo
+
     público función volcar(arriba_: ent32)
+        variable bx, by: ent32
         si v = 0 o memoria = nulo entonces devolver fin
         mapa(v, 0, arriba_, ancho, alto - arriba_, memoria + nat32(arriba_ * ancho))
+        ; (TABLETA) el renglón del cursor, al núcleo: el teclado en pantalla sale
+        ; para él y la ventana sube si lo tapa
+        si punto_de(d.cursor, bx, by) y by <> campo_dicho_y entonces
+            campo_dicho_y := by
+            campo_de_texto(v, 0, by, ancho, ch)
+        fin
     fin
 
     ; =========================================================================

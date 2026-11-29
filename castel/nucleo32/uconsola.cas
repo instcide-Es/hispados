@@ -88,9 +88,16 @@ módulo UConsola
         tramo_n := 0
     fin
 
+    variable campo_cy: ent32 = -1               ; (TABLETA) el renglón del cursor que se dijo al núcleo
+
     función pinta_cursor(visible: bool)
         si visible entonces
             rectángulo(v, MARGEN + cx * ANCHO_LETRA, ARRIBA + cy * ALTO_LETRA + 13, ANCHO_LETRA, 2, CURSOR)
+            ; (TABLETA) el renglón del cursor, al núcleo (el teclado en pantalla)
+            si ent32(cy) <> campo_cy entonces
+                campo_cy := ent32(cy)
+                campo_de_texto(v, 0, ARRIBA + ent32(cy) * ALTO_LETRA, MARGEN * 2 + COLUMNAS * ANCHO_LETRA, ALTO_LETRA)
+            fin
         sino
             texto_fondo(v, MARGEN + cx * ANCHO_LETRA, ARRIBA + cy * ALTO_LETRA, dirección(letras[cy * COLUMNAS + cx]), 1, TINTA, FONDO)
         fin
