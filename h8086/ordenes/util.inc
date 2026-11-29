@@ -412,6 +412,7 @@ sis_lee:
         call mi_unidad
         mov [t_sis_nucleo], al
         mov [t_sis_command], al
+        mov [t_sis_config], al
         mov word [sis_fin], sis_mem
         mov dx, t_sis_nucleo
         call .uno
@@ -419,7 +420,15 @@ sis_lee:
         mov [sis_tam], ax
         mov dx, t_sis_command
         call .uno
+        jc .x
         mov [sis_tam+2], ax
+        mov dx, t_sis_config        ; (0.17) y lo que lee CONFIG.SYS, si está
+        call .uno                   ; (un disquete de antes no lo tiene: sin
+        jnc .c3                     ; él, el sistema arranca igual, sin leer
+        xor ax, ax                  ; CONFIG.SYS)
+.c3:
+        mov [sis_tam+4], ax
+        clc
 .x:
         ret
 ; (interna) el archivo de DX, entero, a [sis_fin] -> AX = lo que mide
@@ -453,6 +462,7 @@ sis_lee:
 sis_escribe:
         mov [t_sis_nucleo], al
         mov [t_sis_command], al
+        mov [t_sis_config], al
         mov dx, t_sis_nucleo
         mov si, sis_mem
         mov cx, [sis_tam]
@@ -462,6 +472,14 @@ sis_escribe:
         mov si, sis_mem
         add si, [sis_tam]
         mov cx, [sis_tam+2]
+        call .uno
+        jc .x
+        mov cx, [sis_tam+4]         ; (0.17) CONFIG86.BIN, si se ha leído
+        jcxz .x
+        mov dx, t_sis_config
+        mov si, sis_mem
+        add si, [sis_tam]
+        add si, [sis_tam+2]
         call .uno
 .x:
         ret
@@ -487,6 +505,7 @@ sis_escribe:
         ret
 t_sis_nucleo  db "A:\NUCLEO86.SYS", 0
 t_sis_command db "A:\COMMAND.COM", 0
+t_sis_config  db "A:\CONFIG86.BIN", 0     ; (0.17)
 %endif
 
 m_u_nucleo  db "Esta orden necesita Hispa-8086 0.9 o posterior.", 10, 0
@@ -507,6 +526,6 @@ d_buf       resw 1
 p_xfer      resw 1                  ; el búfer de paso: la mitad buena de...
 xfer_zona   resb 2 * XFER_TAM       ; ...esta zona
 sis_fin     resw 1
-sis_tam     resw 2
+sis_tam     resw 3
 mbr         resb 512                ; el sector de particiones
 %endmacro
