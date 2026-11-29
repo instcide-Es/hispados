@@ -176,3 +176,53 @@ for c in otro cortado; do
   apaga
 done
 }
+
+# ---- (auditoría vuelta 3, V3-14) FORMATEA C: y SISTEMA C: con una partición
+# que acaba más allá de lo que alcanza la BIOS: se niegan y no tocan nada ----
+p_auditoria3_lejos() {
+echo "== Hispa-8086: auditoría 3, V3-14: una partición más allá de lo que alcanza la BIOS =="
+cp $IMG/hispa8086-360.img $T/a.img
+# 16 cilindros x 16 caras x 63 = 16.128 sectores; la partición (tipo 04)
+# empieza en el sector 1.040.000 (cilindro 1.031: más allá de los 1.024 de
+# CHS). Antes, el cilindro daba la vuelta (1.031 -> 7) y se escribía DENTRO
+# de este disco pequeño, en otro sitio
+python3 - $T/lejos.img <<'PY'
+import sys, struct
+n = 16 * 16 * 63
+d = bytearray(n * 512)
+e = bytes([0x80, 1, 1, 0, 0x04, 15, 63, 15]) + struct.pack('<II', 1040000, 5000)
+d[0x1BE:0x1CE] = e
+d[510:512] = b'\x55\xaa'
+open(sys.argv[1], 'wb').write(d)
+PY
+local antes=$(md5sum < $T/lejos.img)
+arranca $T/a.img 486 $T/lejos.img
+escribe "limpiar"; escribe "formatea c: /a"; sleep 4
+pantalla lj1
+esta lj1 "acaba más allá de donde llega la BIOS" "V3-14: FORMATEA C: se niega: "
+escribe "limpiar"; escribe "sistema c: /a"; sleep 4
+pantalla lj2
+esta lj2 "acaba más allá de donde llega la BIOS" "V3-14: SISTEMA C: se niega: "
+apaga
+if [ "$(md5sum < $T/lejos.img)" = "$antes" ]; then ok "V3-14: desde fuera, el disco está como estaba"; else ko "V3-14: se ha escrito en el disco"; fi
+}
+
+# ---- (auditoría vuelta 3, V3-8) REVISAR /F con un árbol de más de 24
+# niveles: lo de abajo no se recorre, y sus grupos NO pueden darse por
+# perdidos (antes: a FILEnnnn.CHK, y el archivo de abajo, cruzado) ----
+p_auditoria3_hondo() {
+echo "== Hispa-8086: auditoría 3, V3-8: REVISAR /F con un árbol de 26 niveles =="
+cp $IMG/hispa8086-720.img $T/a.img
+local r="" i
+for i in $(seq 1 26); do r="$r/D"; mmd -i $T/a.img "::$r"; done
+printf 'el archivo del fondo, que no se puede perder\r\n' > $T/FONDO.TXT
+mcopy -i $T/a.img $T/FONDO.TXT "::$r/FONDO.TXT"
+arranca $T/a.img 486
+escribe "limpiar"; escribe "revisar a: /f"; sleep 8
+pantalla rh1
+esta rh1 "No se ha podido recorrer todo el disco: los grupos perdidos no se tocan." "V3-8: lo dice: "
+apaga
+if mdir -i $T/a.img :: 2> /dev/null | grep -q 'CHK'; then ko "V3-8: ha hecho FILEnnnn.CHK con lo del fondo"; else ok "V3-8: no hay FILEnnnn.CHK"; fi
+if cmp -s <(mtype -i $T/a.img "::$r/FONDO.TXT") $T/FONDO.TXT; then ok "V3-8: el archivo del fondo sigue entero"; else ko "V3-8: el archivo del fondo ya no está bien"; fi
+if fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then ok "V3-8: fsck.fat no encuentra errores"; else ko "V3-8: fsck.fat encuentra errores: $(grep -v '^fsck\|^Check' $T/fsck.txt | head -3 | tr '\n' ' ')"; fi
+}

@@ -115,6 +115,18 @@ inicio:
 .recorre:
         xor ax, ax                  ; desde la raíz
         call revisa_dir
+        ; (auditoría vuelta 3, V3-8) si algún directorio no se ha podido
+        ; recorrer, sus archivos parecerían grupos perdidos: con /F se
+        ; guardaban en FILEnnnn.CHK o se soltaban, y quedaban cruzados. Así,
+        ; los perdidos solo se cuentan
+        cmp byte [a_medias], 0
+        je .perdidos
+        cmp byte [corrige], 0
+        je .perdidos
+        mov byte [corrige], 0
+        mov si, m_a_medias
+        call pon_cad
+.perdidos:
         call perdidos
         cmp byte [fat_sucia], 0
         je .informe
@@ -359,6 +371,7 @@ revisa_dir:
         mov si, m_e_leer
         call pon_cad
         mov byte [errores], 1
+        mov byte [a_medias], 1      ; (V3-8) este directorio, sin recorrer
         ret
 .leido:
         mov byte [sec_sucio], 0
@@ -395,7 +408,7 @@ revisa_dir:
         cmp ax, [med+M_MAX]
         ja .sig
         cmp word [nivel], 24
-        jae .sig
+        jae .hondo
         call .guarda
         push word [d_clus]          ; este nivel, a la pila; y a la vuelta,
         push word [d_sec]           ; su sector otra vez
@@ -414,6 +427,13 @@ revisa_dir:
         mov dx, [d_sec]
         call lee_sec
         mov byte [sec_sucio], 0
+        jnc .sig
+        mov byte [a_medias], 1      ; (V3-8) lo que queda de este, sin recorrer
+        mov byte [errores], 1
+        ret
+.hondo:
+        mov byte [a_medias], 1      ; (V3-8) más de 24 niveles: no se baja
+        mov byte [errores], 1
         jmp short .sig
 .archivo:
         test byte [si+11], 0x06
@@ -950,6 +970,7 @@ m_uso       db "REVISAR - repasa un disco", 10
 m_e_unidad  db "La unidad no está preparada.", 10, 0
 m_e_memoria db "No hay memoria para revisar ese disco.", 10, 0
 m_e_leer    db "No se puede leer el disco.", 10, 0
+m_a_medias  db "No se ha podido recorrer todo el disco: los grupos perdidos no se tocan.", 10, 0
 m_e_escribir db "No se puede escribir en el disco.", 10, 0
 m_tam       db ": el tamaño no concuerda con sus grupos.", 10, 0
 m_rota      db ": su cadena de grupos está rota.", 10, 0
@@ -975,6 +996,7 @@ t_file      db "FILE0000CHK"
 bss_ini:
 unidad      resb 1
 corrige     resb 1                  ; /F
+a_medias    resb 1                  ; (V3-8) algún directorio sin recorrer
 errores     resb 1
 cruces      resb 1
 fat_sucia   resb 1
