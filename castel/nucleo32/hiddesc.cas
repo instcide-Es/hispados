@@ -690,7 +690,7 @@ módulo Hiddesc
             v := ent32(campo_sin(p, m.cruceta_bit, m.cruceta_bits))
             si v >= m.cruceta_mín y v <= m.cruceta_máx y m.cruceta_máx > m.cruceta_mín entonces
                 r := nat32(m.cruceta_máx - m.cruceta_mín) + 1
-                cruceta := nat32(v - m.cruceta_mín) * 8 div r
+                si r <> 0 entonces cruceta := nat32(v - m.cruceta_mín) * 8 div r fin   ; ((AUDITORÍA FABLE M4) con mín y máx de punta a punta, r da la vuelta a 0)
             fin
         fin
         devolver cierto
