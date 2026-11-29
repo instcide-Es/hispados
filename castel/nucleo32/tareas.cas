@@ -20,7 +20,7 @@
 ; =============================================================================
 módulo Tareas
 
-    importar Cpu, Monton, Paginas, Formato, Pozo
+    importar Cpu, Monton, Paginas, Formato, Pozo, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora en µs
 
     público constante MAX_TAREAS = 32           ; (JUEGOS) 32: los hilos de los programas de Windows también son tareas
     público constante PILA = 8192               ; la pila del núcleo de cada tarea
@@ -482,6 +482,7 @@ módulo Tareas
         variable t, sig: puntero a Tarea
         variable ep: puntero a nat32            ; (UEFI)
         tics := tics + 1
+        tic_reloj(tics)                         ; (MULTIMEDIA) el TSC de este tic: la hora en µs (mmreloj.cas)
         ruido(R_RELOJ, tics)                    ; (USUARIOS) el pozo del azar: el momento exacto
         si tics mod HZ = 0 y no sin_segundos entonces
             s := tics div HZ
@@ -555,6 +556,12 @@ módulo Tareas
         ensamblador
             int 0x30
         fin
+    fin
+
+    ; (0.8.15) ¿puede la que corre esperar (dormir) aquí? No sin tareas (el
+    ; arranque) ni la ociosa (para el cerrojo por líneas de la salida, consola.cas)
+    público función puede_esperar(): bool
+        devolver actual <> nulo y actual <> ociosa
     fin
 
     ; -------------------------------------------------------------------------
@@ -1000,6 +1007,7 @@ módulo Tareas
         t.uid_hijo := l.uid_hijo                ; sería «del sistema»); y cerrar la sesión acaba también sus hilos
         t.remota := l.remota
         t.visita := l.visita                    ; (REMOTA-SEGURA) un hilo de la visita es de la visita
+        si l.matar entonces t.matar := cierto fin   ; (AUDITORÍA FABLE A3) un hilo nacido mientras se acaba el proceso, también
         t.visita_hijo := falso
         t.consola_remota := falso
         t.firmada := l.firmada                  ; (SIN-ADMIN) un hilo de ese PAQUETES

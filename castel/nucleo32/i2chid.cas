@@ -390,7 +390,10 @@ módulo I2chid
         dd[3] := tps[ti].dis.rueda_bits
         apunta("i2c-hid:   el ratón: informe %u, %u botones, X e Y de %u bits, rueda de %u bits\n", dd)
         ; el modo de entrada, a «ratón»
-        si tps[ti].dis.modo y tps[ti].dis.modo_largo <= 16 entonces
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
             llenar(z, 16, 0)
             n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)
             r := manda(fichas[k], c, buf, n)
@@ -422,6 +425,10 @@ módulo I2chid
 
     ; (TÁCTIL) la ficha k es una pantalla táctil (su controladora c): el
     ; modo del dispositivo a 2 (varios dedos) y en marcha
+    función modo_cabe(ref d: Diseño): bool
+        devolver d.modo y d.modo_largo >= 1 y d.modo_largo <= 16 y d.modo_bits >= 1 y d.modo_bits <= 32 y d.modo_bit + d.modo_bits <= d.modo_largo * 8
+    fin
+
     función pon_táctil(k: nat32, ti: nat32, c: nat32): bool
         variable z: arreglo [16] de byte
         variable n, r: nat32
@@ -435,7 +442,10 @@ módulo I2chid
         sino
             apunta("i2c-hid:   la pantalla táctil: informe %u, X de 0 a %u e Y de 0 a %u (%u bits)\n", dd)
         fin
-        si tps[ti].dis.modo y tps[ti].dis.modo_largo <= 16 entonces
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
             llenar(z, 16, 0)
             z[tps[ti].dis.modo_bit >> 3] := 2
             n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)

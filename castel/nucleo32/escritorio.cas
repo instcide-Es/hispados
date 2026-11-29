@@ -2279,10 +2279,10 @@ módulo Escritorio
 
     ; (TÁCTIL 2) cada segundo: si el acelerómetro dice otra postura dos veces
     ; seguidas (y no se ha bloqueado el giro), la pantalla se gira; plana no
-    ; cambia nada. El acelerómetro dice hacia dónde se ha girado la tableta:
-    ; la pantalla se gira al revés para que se vea derecha («giroinverso» en
-    ; la línea del cargador cambia 90 por 270, por si el chip va montado del
-    ; otro lado)
+    ; cambia nada. El acelerómetro dice hacia dónde se ha girado la tableta
+    ; y la pantalla se gira eso mismo para que se vea derecha («giroinverso»
+    ; en la línea del cargador cambia 90 por 270, por si el chip va montado
+    ; del otro lado)
     variable giro_visto, giro_veces: nat32
     variable giro_bloqueado, giro_inverso, giro_leído: bool
     función vigila_giro()
@@ -2295,7 +2295,10 @@ módulo Escritorio
         si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
         g := acel_giro
         si g <> 0 y g <> 90 y g <> 180 y g <> 270 entonces devolver fin
-        g := (360 - g) mod 360
+        ; (0.8.15) la pantalla se gira lo que dice el acelerómetro (Video.gira
+        ; gira a la derecha lo que se dibuja). Antes, al revés (360 - g): en el
+        ; Acer de verdad (28/11), con la tableta de pie («girada 90», X = +58)
+        ; la barra y el menú quedaban arriba y las letras boca abajo
         si giro_inverso y (g = 90 o g = 270) entonces g := 360 - g fin
         si g <> giro_visto entonces
             giro_visto := g
@@ -4587,6 +4590,12 @@ módulo Escritorio
         si buscar(línea_del_cargador(), "termo") <> nulo entonces
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)
             lanza("\\TERMO.BIN", "/ARRANQUE")
+        fin
+        ; (CD-MÚSICA) la memoria de prueba del CD de música: con «reproducecd», el
+        ; Reproductor espera un CD de música, apunta lo que ve en \CDMUSICA.LOG y lo toca
+        si buscar(línea_del_cargador(), "reproducecd") <> nulo entonces
+            apunta0("escritorio: paso: el Reproductor con el CD de música (REPRODUC.BIN /CD)\n")
+            lanza("\\REPRODUC.BIN", "/CD")
         fin
         devolver 1
     fin

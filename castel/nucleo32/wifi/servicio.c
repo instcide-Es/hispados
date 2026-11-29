@@ -75,6 +75,7 @@ struct conductor {
 	void (*resumen)(void);
 	int (*apagada)(void);	/* (HPRADIO) 1: la radio, apagada por la patilla W_DISABLE# (la tecla del Wi-Fi) */
 	void (*patilla)(const char *cuando);	/* (HPRADIO) lo que dicen la patilla y las GPIO, a WIFI.LOG */
+	void (*recupera)(void);	/* (0.8.15) conectado y sin recibir nada: lo que pueda hacer la radio */
 };
 static const struct conductor conductores[] = {
 	{ "Broadcom BCM43224/43225/4313 (brcmsmac)", brcm_busca, brcm_monta, brcm_enciende, brcm_cuentas, NULL,
@@ -83,7 +84,7 @@ static const struct conductor conductores[] = {
 	{ "Intel Wireless-AC 7265/3165 (como iwlwifi/MVM; con su firmware en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", iwl_busca, iwl_monta, iwl_enciende, iwl_cuentas, iwl_resumen },
 	/* (RTL8723BS) la última: no está en el PCI (va por SDIO, la tercera
 	 * controladora SDHCI de las tabletas Bay Trail) */
-	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen },
+	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen, NULL, NULL, rtl_recupera },
 };
 static const struct conductor *cond;
 
@@ -960,6 +961,58 @@ static void diagnostico(int causa, const char *que)
 	vuelca_registro();
 }
 
+/* (0.8.15) el tráfico, conectado: cada 5 s, si ha cambiado, un resumen a
+ * WIFI.LOG (lo recibido y lo mandado por la radio y por 802.11); y si en
+ * 10 s no entra nada (ni las balizas) estando conectado, un AVISO, el resumen
+ * de la radio y lo que ella pueda hacer para volver a oír (el Acer, 28/11:
+ * en una descarga larga dejó de funcionar sin apuntar nada) */
+static void vigila_trafico(void)
+{
+	static u32 t_ult, t_rx, rx_ant = 0xFFFFFFFF, tx_ant, b_ant, avisos;
+	struct w_info i;
+	d32 bien = 0, mal = 0;
+	int vel = 0;
+	u32 ahora = hl_pentium_tics(), hzz = hz ? hz : 100;
+
+	if (!listo)
+		return;
+	w80211_estado(&i);
+	if (i.estado != W_CONECTADO) {
+		rx_ant = 0xFFFFFFFF;
+		return;
+	}
+	if (cond && cond->cuentas)
+		cond->cuentas(&bien, &mal, &vel);
+	if (rx_ant == 0xFFFFFFFF) {
+		rx_ant = i.rx;
+		tx_ant = i.tx;
+		b_ant = bien;
+		t_ult = t_rx = ahora;
+		return;
+	}
+	if (bien != b_ant)
+		t_rx = ahora;
+	if (ahora - t_ult >= 5 * hzz) {
+		if (i.rx != rx_ant || i.tx != tx_ant)
+			hl_log(2, "tráfico: 802.11 recibidas %u (+%u), enviadas %u (+%u), fallos %u; la radio, tramas %u (+%u), malas %u; señal %d dBm\n",
+			       i.rx, i.rx - rx_ant, i.tx, i.tx - tx_ant, i.tx_err, (unsigned)bien, (unsigned)(bien - b_ant), (unsigned)mal, i.senal);
+		rx_ant = i.rx;
+		tx_ant = i.tx;
+		b_ant = bien;
+		t_ult = ahora;
+	}
+	if (cond && cond->cuentas && ahora - t_rx >= 10 * hzz) {	/* (con una radio de verdad que cuente lo que oye) */
+		avisos++;
+		hl_log(1, "AVISO: conectado y en 10 s no ha entrado nada por la radio (ni las balizas; %u veces): se intenta que vuelva a oír\n", avisos);
+		if (cond && cond->resumen)
+			cond->resumen();
+		if (cond && cond->recupera)
+			cond->recupera();
+		t_rx = ahora;
+		vuelca_registro();
+	}
+}
+
 /* (SIN-ADMIN) ¿ha acabado una búsqueda sin ver ninguna red? (la primera vez: el diagnóstico) */
 static void mira_busqueda(void)
 {
@@ -1043,9 +1096,21 @@ static int con_red_bin(void)
 	}
 	cab[7] = n;
 	r = sc(SC_RED, (u32)cab, (u32)cambio, MAX_DATOS);
-	if (r == 0xFFFFFFEFu)			/* SIN_RED */
-		return 1;
+	if (r == 0xFFFFFFEFu) {			/* SIN_RED */
+		/* (0.8.15) RED.BIN ya no está (se ha parado o se ha caído): no es
+		 * el cable (en el Acer, sin cable, el registro decía «RED.BIN usa
+		 * el cable»; lo que pasó fue esto) */
+		hl_log(1, "RED.BIN no contesta (se ha parado o se ha caído, o la red está apagada): el Wi-Fi se para\n");
+		return 3;
+	}
 	ultimo_enlace = e;
+	if (r == 0xFFFFFFF9u) {			/* NO_VALE_RED */
+		/* (0.8.15) RED.BIN es otro (el núcleo lo ha vuelto a lanzar): ya no
+		 * sabe de este WIFI.BIN. Antes seguía la radio bien y la red muerta */
+		hl_log(1, "RED.BIN ya no conoce este Wi-Fi (se ha vuelto a lanzar): otra vez a la red\n");
+		ponerse_en_red();
+		return 0;
+	}
 	if (ES_ERROR(r))
 		return 0;
 	n = cab[7];
@@ -1934,10 +1999,22 @@ int servicio_wifi(void)
 	}
 	/* (nuevo en cada arranque; (SIN-ADMIN) el segundo WIFI.BIN del mismo
 	 * arranque sigue detrás: el diagnóstico del primero no se pierde) */
-	if (!otra_vez)
+	if (!otra_vez) {
+		/* (0.8.15) lo de la vez anterior, a WIFIANT.LOG (antes se perdía: si
+		 * se volvía a lanzar sin «/OTRA», o el arranque siguiente) */
+		static char ant[65536];
+		char r[32];
+		int n;
+
+		snprintf(r, sizeof r, "%sWIFI.LOG", carpeta);
+		n = hl_lee_texto(r, ant, sizeof ant);
+		if (n > 0)
+			escribe_archivo("WIFIANT.LOG", ant, n, 0);
 		escribe_archivo("WIFI.LOG", "", 0, 0);
-	else
+	} else {
 		hl_log(2, "---- WIFI.BIN otra vez en este arranque (lo de antes, arriba) ----\n");
+		rtl_relanzada = 1;	/* (0.8.15) la RTL8723BS, apagada de verdad antes de volver a encenderla */
+	}
 	if (!otra_vez && !simulada)
 		pon_en_lo_instalado();
 	/* el montón del controlador: 2 MB de memoria física seguida */
@@ -2024,6 +2101,7 @@ int servicio_wifi(void)
 			w80211_tic();
 			mira_busqueda();	/* (SIN-ADMIN) */
 			mira_coex();		/* (BT-UART) */
+			vigila_trafico();	/* (0.8.15) */
 		}
 		sigue_conexion();
 		conecta_sola();
@@ -2033,6 +2111,8 @@ int servicio_wifi(void)
 				hl_log(2, "RED.BIN usa el cable: el Wi-Fi se para\n");
 				break;
 			}
+			if (k == 3)
+				break;
 			hubo |= k;
 		}
 		dilo();

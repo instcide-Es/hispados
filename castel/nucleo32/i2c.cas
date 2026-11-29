@@ -469,6 +469,12 @@ módulo I2c
             dw_prepara()
             apunta1("i2c: %s: la DesignWare de mentira («tactilsim»: tactilsim.cas, con una pantalla táctil en 38h)\n", dd[0])
         sino
+            ; (AUDITORÍA V3) la zona de un aparato, no la memoria (lo dice un
+            ; archivo del disco o la línea del cargador)
+            si no zona_de_aparato(base, 0x1000) o (base1 <> 0 y no zona_de_aparato(base1, 0x1000)) o (clase_de_la_zona(base, 0x1000) <> 0xFFFFFFFF y clase_de_la_zona(base, 0x1000) <> 0x0C80) entonces
+                apunta("i2c: %s: %08Xh no es la zona de un aparato: no se usa\n", dd)
+                devolver NINGUNA_I2C
+            fin
             si base1 <> 0 entonces
                 b1 := mapear_aparato(base1, 0x1000)
                 si b1 <> 0 entonces d0_por_bar1(b1, nombre) fin

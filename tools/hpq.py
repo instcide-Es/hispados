@@ -401,11 +401,27 @@ VERSION_REMOTA_SEGURA = '0.8.13.1'
 # el acelerómetro SMO8500, la batería bq27xxx sin ACPI y la llamada 161 (el
 # aviso en grande, solo los servicios); ACPI.BIN (lpss.c)
 VERSION_0814 = '0.8.14'
+# (0.8.15, 28/11/2026) la rama pentium-0815: los parches de la auditoría de
+# Claude 1 sobre la 0.8.14 (P8: escribir en todo el sistema y cambiar las
+# cuentas, solo con el modo administrador, la 157 con su motivo; P6: los
+# secretos de cada usuario en AJUSTES\NAVEGA, SSH y CORREO, con su dueño Y su
+# programa, y la mudanza a prueba de cortes), la API multimedia (mmreloj.cas,
+# multimedia.cas, la 250; sonido 1.1, win32 1.4), el CD de música de verdad
+# (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
+# del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
+# Suben base, red y wifi 0.8.15, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
+# con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7.
+# Y en la base, la vuelta 3 de la auditoría (sobre la 0.8.14): \I2C.TXT, \SDIO.TXT y
+# \SDHCI.TXT solo de ACPI.BIN y de la unidad del sistema, y sus escrituras solo en
+# las zonas de los aparatos; el modo HID acotado; la 239 («PAQUETES», solo PAQUETES),
+# la ventana única por el sello y el portapapeles, no para la visita
+VERSION_0815 = '0.8.15'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
     # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
-    ('base', VERSION_0814, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
+    ('base', VERSION_0815, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
@@ -419,7 +435,8 @@ SISTEMA = [
     # (0.8.8) la 0.9.4: una sola «Editar con Pintura» (Pintura 2 o, sin ella, la de la oficina)
     # (0.8.9) 0.9.5: (COMPAT) «Comprobar compatibilidad» en el menú de un .EXE o de una carpeta
     # (0.8.12) 0.9.6: (INFORME-DISP) «Enviar informe de los dispositivos que fallan» (DISPOSIT.BIN)
-    ('equipo', '0.9.6', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
+    # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
+    ('equipo', '0.9.7', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     ('ejemplos', VERSION_085, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
@@ -448,7 +465,9 @@ SISTEMA = [
     # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
     # (0.8.14) 1.9.1 también: (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una carpeta
     # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
-    ('paquetes', '1.9.1', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.15) 1.9.2: (AUDITORÍA P8) un administrador sin el modo administrador pone al día lo
+    # firmado sin pedir nada; instalar, quitar, reparar o /FORZAR piden su contraseña (la 157)
+    ('paquetes', '1.9.2', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -467,7 +486,8 @@ SISTEMA = [
     # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
     # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
     # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
-    ('red', VERSION_0814, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.15) RED.BIN: cada línea del puerto serie, de una vez (no en tres llamadas: se colaba lo de otro)
+    ('red', VERSION_0815, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
@@ -481,7 +501,9 @@ SISTEMA = [
     # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
     # 0.8.14, la base y la red 0.8.14)
     # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
-    ('ssh', '0.9.1', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0814 + ', red >= ' + VERSION_0814, [
+    # (0.8.15) 0.9.2: (AUDITORÍA P6) la llave y los servidores conocidos de SSH, en
+    # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
+    ('ssh', '0.9.2', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
@@ -494,7 +516,9 @@ SISTEMA = [
     # del EFUSE y la prueba de antenas al encender; WIFI.LOG con la antena y la recepción; \SDIO.TXT también de C:
     # (0.8.14) (ACER-TÁCTIL) sin la prueba de las 6 maneras de la antena al encender la RTL8723BS
     # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
-    ('wifi', VERSION_0814, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.15) (AUDITORÍA V3) \SDIO.TXT solo de la unidad del sistema; la controladora, en la zona de
+    # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
+    ('wifi', VERSION_0815, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -503,7 +527,9 @@ SISTEMA = [
     ('bluetoot', '0.2', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_BT, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
-    ('sonido', '1.0', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
+    # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
+    # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)
+    ('sonido', '1.1', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
      'base >= ' + VERSION_SONIDO, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV')]),
@@ -543,7 +569,12 @@ SISTEMA = [
     # (HL, 22/11/2026) win32 1.3: lo que pedía Half-Life 1 (las DLL donde las
     # busca Windows, WSOCK32 por número, mmio, el mezclador, WININET, la
     # seguridad de ADVAPI32...; WIN32 COMPRUEBA /CON y /MAQUINA). Los mismos archivos
-    ('win32', '1.3', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido y CD), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
+    # (MULTIMEDIA) win32 1.4: la API multimedia (docs/MULTIMEDIA.md): la hora de
+    # los sucesos (GetMessageTime, DirectInput), DirectSound por lo que suena,
+    # Flip y WaitForVerticalBlank en el refresco, Sleep fino con
+    # timeBeginPeriod y los mandos USB. Con una base de antes (sin la 250) hace
+    # lo de siempre
+    ('win32', '1.4', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -724,8 +755,10 @@ NAVEGA_FUENTES = ['SANS.TTF', 'SANSN.TTF', 'SERIF.TTF', 'SERIFN.TTF', 'MONO.TTF'
 OPCIONALES = [
     # (0.8.13) 0.2.4: lo de la auditoría de los Navegadores de la 0.9.31 (w32/surf y w32/navega tal
     # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
-    ('navega', '0.2.4', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
-     'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
+    # (0.8.15) 0.2.5: (AUDITORÍA P6) las galletas, NAVEGA2.ALM y SURFJS.LOG en
+    # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
+    ('navega', '0.2.5', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
      + [('NAVEGA/RECURSOS/' + n, '\\HISPA\\NAVEGA\\RECURSOS\\' + n) for n in NAVEGA_RECURSOS]
@@ -775,7 +808,8 @@ OPCIONALES = [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
-    ('reproduc', '1.0', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
+    # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
+    ('reproduc', '1.1', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
      'base >= ' + VERSION_087 + ', sonido >= 1.0', [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
@@ -790,8 +824,10 @@ OPCIONALES = [
     # (PARPADEO) 1.0.1: sin parpadeo (el lienzo propio, un vuelco; nada por el ratón que solo pasa); comprim y mirador 1.0.1, tampoco repintan por él
     # (CORREO) 1.0.2: dos clics (o Intro) en la lista, el mensaje a toda la ventana, con sus botones; Esc vuelve
     # (PUNTEROS, 0.8.9) 1.0.3: pide su puntero (la mano en los enlaces, la «I» al escribir; la llamada 177)
-    ('correo', '1.0.3', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
-     'base >= ' + VERSION_087 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
+    # (0.8.15) 1.0.4: (AUDITORÍA P6) con usuarios, en X:\USUARIOS\<c>\AJUSTES\CORREO (su dueño Y
+    # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
+    ('correo', '1.0.4', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),
     # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le

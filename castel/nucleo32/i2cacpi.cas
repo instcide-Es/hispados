@@ -122,6 +122,44 @@ módulo I2cacpi
         fin
     fin
 
+    ; (AUDITORÍA V3) ¿se puede escribir ahí lo que dice \I2C.TXT? Solo en lo
+    ; que tocan los _PS0 de las I2C de LPSS de los Bay Trail: el GPIO
+    ; (FED0C000h-FED0EFFFh), el PMC (FED03000h-FED03FFFh: los MPC3/MPC4 de la
+    ; I2C1) y las zonas de las I2C de su «i2c=» (que ya se han mirado:
+    ; zona_de_aparato). Antes, en cualquier dirección: con un \I2C.TXT puesto
+    ; por cualquiera en la raíz, el núcleo se escribía a sí mismo
+    ; (las zonas de una I2C de LPSS: alineadas, de un aparato y no de otro del
+    ; PCI que no sea de LPSS)
+    función zona_de_lpss(b0: nat32, b1: nat32): bool
+        variable c: nat32
+        si (b0 yb 0xFFF) <> 0 o (b1 yb 0xFFF) <> 0 entonces devolver falso fin
+        si no zona_de_aparato(b0, 0x2000) o (b1 <> 0 y no zona_de_aparato(b1, 0x1000)) entonces devolver falso fin
+        c := clase_de_la_zona(b0, 0x2000)
+        si c <> 0xFFFFFFFF y c <> 0x0C80 entonces devolver falso fin
+        si b1 <> 0 entonces
+            c := clase_de_la_zona(b1, 0x1000)
+            si c <> 0xFFFFFFFF y c <> 0x0C80 entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    constante MAX_ESCRITURAS = 64
+    variable escrituras, esperado: nat32
+    variable z_pag, z_m: nat32                  ; la última página puesta (no se gasta otra para la misma)
+    función se_puede_escribir(d: nat32, bits: nat32): bool
+        variable k: nat32
+        si d yb ((bits div 8) - 1) <> 0 entonces devolver falso fin       ; (alineada)
+        si d >= 0xFED0C000 y d < 0xFED0F000 entonces devolver cierto fin
+        si d >= 0xFED03000 y d < 0xFED04000 entonces devolver cierto fin
+        para k desde 1 hasta n_lpss hacer
+            ; (su zona y la página de detrás: la de su configuración PCI, la
+            ; del PSAT, cuando ACPI no da la segunda: 90915084h en el Acer)
+            si l_base[k - 1] <> 0 y d >= l_base[k - 1] y d < l_base[k - 1] + 0x2000 entonces devolver cierto fin
+            si l_base1[k - 1] <> 0 y d >= l_base1[k - 1] y d < l_base1[k - 1] + 0x1000 entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; repite una escritura de las patillas o de la memoria (como la hizo un
     ; _PS0), de «bits» bits (8, 16 o 32)
     función escribe_patilla(d: nat32, v: nat32, bits: nat32)
@@ -129,8 +167,26 @@ módulo I2cacpi
         variable q: puntero a nat32
         variable q16: puntero a nat16
         variable q8: puntero a byte
-        m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
-        si m = 0 entonces devolver fin
+        dd[0] := d
+        dd[1] := v
+        dd[2] := bits
+        si no se_puede_escribir(d, bits) entonces
+            apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (%u bits): NO se escribe: no es del GPIO, del PMC ni de una I2C de LPSS\n", dd)
+            devolver
+        fin
+        si escrituras >= MAX_ESCRITURAS entonces
+            apunta("i2c: (\\I2C.TXT) %08Xh := %08Xh (%u bits): NO se escribe: ya van demasiadas\n", dd)
+            devolver
+        fin
+        escrituras := escrituras + 1
+        si z_m <> 0 y z_pag = d yb 0xFFFFF000 entonces
+            m := z_m
+        sino
+            m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
+            si m = 0 entonces devolver fin
+            z_pag := d yb 0xFFFFF000
+            z_m := m
+        fin
         si bits = 8 entonces
             q8 := puntero(m + (d yb 0xFFF))
             valor(q8) := byte(v yb 0xFF)
@@ -164,12 +220,40 @@ módulo I2cacpi
         devolver nat32(b_r[0]) ob (nat32(b_r[1]) << 8)
     fin
 
+    ; (0.8.15) la carga llena de fábrica: DesignCapacity (3Ch en los bq27xxx
+    ; de TI, como el del Acer); 0 si no da algo creíble (entre la llena y 4
+    ; veces ella, y menos de 20.000)
+    función b_diseño(l: nat32): nat32
+        variable d: nat32
+        d := b_lee(0x3C)
+        si d = 0xFFFFFFFF o d = 0 o d > 20000 o l = 0xFFFFFFFF o l = 0 entonces devolver 0 fin
+        si d * 10 < l * 8 o d > l * 4 entonces devolver 0 fin   ; (la llena, como mucho un 25 % más que de fábrica)
+        devolver d
+    fin
+
+    ; (0.8.15) los ciclos de carga: CycleCount (2Ah en los bq27xxx); FFFFh si
+    ; no da algo creíble
+    función b_ciclos(): nat32
+        variable c: nat32
+        c := b_lee(0x2A)
+        si c = 0xFFFFFFFF o c > 5000 entonces devolver 0xFFFF fin
+        devolver c
+    fin
+
+    ; la corriente, con signo (mA: negativa, se gasta)
+    función b_ma(i: nat32): ent32
+        si i >= 0x8000 entonces devolver ent32(i) - 65536 fin
+        devolver ent32(i)
+    fin
+
     función atiende_bateria(nada: nat32)
-        variable q, l, v, i, pct, carga, vez: nat32
+        variable q, l, v, i, pct, carga, vez, dis, cic: nat32
         vez := 0
         mientras cierto hacer
             q := b_lee(b_queda)
             l := b_lee(b_llena)
+            dis := b_diseño(l)
+            cic := b_ciclos()
             v := b_lee(b_voltios)
             i := b_lee(b_corriente)
             si q <> 0xFFFFFFFF y l <> 0xFFFFFFFF y l <> 0 entonces
@@ -179,14 +263,28 @@ módulo I2cacpi
                 carga := 0xFF
                 si i <> 0xFFFFFFFF y i >= 0x8000 entonces carga := 0 fin
                 si i <> 0xFFFFFFFF y i < 0x8000 y i > 0 entonces carga := 1 fin
-                pon_pila_i2c(pct, carga, b_unidad, q, l)
+                pon_pila_i2c(pct, carga, b_unidad, q, l, dis, cic)
                 si vez < 3 o vez mod 120 = 0 entonces
                     b_dd[0] := pct
                     b_dd[1] := q
                     b_dd[2] := l
                     b_dd[3] := v
                     b_dd[4] := i
-                    apunta("batería: (por I2C, sin ACPI) %u %%: queda %u de %u; %u mV; corriente %04Xh\n", b_dd)
+                    b_dd[5] := nat32(b_ma(i))
+                    apunta("batería: (por I2C, sin ACPI) %u %%: queda %u de %u; %u mV; corriente %04Xh (%d mA)\n", b_dd)
+                    si vez = 0 y dis <> 0 entonces
+                        b_dd[0] := (l * 100 + dis div 2) div dis
+                        b_dd[1] := l
+                        b_dd[2] := dis
+                        b_dd[3] := cic
+                        si cic <> 0xFFFF entonces
+                            apunta("batería: (por I2C) salud %u %%: llena %u de %u de fábrica (DesignCapacity); %u ciclos de carga\n", b_dd)
+                        sino
+                            apunta("batería: (por I2C) salud %u %%: llena %u de %u de fábrica (DesignCapacity)\n", b_dd)
+                        fin
+                    sino si vez = 0 entonces
+                        apunta0("batería: (por I2C) el medidor no da su carga de fábrica: sin la salud\n")
+                    fin
                 fin
             sino si vez < 3 entonces
                 apunta0("batería: (por I2C, sin ACPI) el medidor no contesta\n")
@@ -252,7 +350,12 @@ módulo I2cacpi
                 l_fm[k][0] := número(q, 10)
                 l_fm[k][1] := número(q, 10)
                 l_fm[k][2] := número(q, 10)
-                n_lpss := n_lpss + 1
+                ; (AUDITORÍA V3) sus zonas, de un aparato (no la memoria)
+                si no zona_de_lpss(l_base[k], l_base1[k]) entonces
+                    apunta2("i2c: (\\I2C.TXT) la I2C en %08Xh / %08Xh no es la zona de un aparato: no se usa\n", l_base[k], l_base1[k])
+                sino
+                    n_lpss := n_lpss + 1
+                fin
             fin
             p := buscar_car(p, '\n')
             si p <> nulo entonces p := p + 1 fin
@@ -287,7 +390,8 @@ módulo I2cacpi
             sino si empieza_por(p, "espera=") entonces
                 q := p + 7
                 a := número(q, 10)
-                si a > 0 y a < 2000 entonces
+                si a > 0 y a < 2000 y esperado + a <= 3000 entonces      ; ((AUDITORÍA V3) 3 s en total, como mucho)
+                    esperado := esperado + a
                     dormir((a + 9) div 10)
                     si g <> 0xFFFFFFFF entonces g := g + ((a + 9) div 10) * 10 fin
                 fin
@@ -432,7 +536,9 @@ módulo I2cacpi
                     reg := número(p, 16)
                 fin
             fin
-            si base <> 0 y n_lpss < MAX_LPSS entonces
+            si base <> 0 y no zona_de_lpss(base, base1) entonces
+                apunta2("i2c: «i2c=» en la línea del cargador: %08Xh / %08Xh no es la zona de un aparato: no se usa\n", base, base1)     ; (AUDITORÍA V3)
+            sino si base <> 0 y n_lpss < MAX_LPSS entonces
                 llenar(puntero(nat32(dirección(l_ss[n_lpss]))), 12, 0)
                 llenar(puntero(nat32(dirección(l_fm[n_lpss]))), 12, 0)
                 l_uid[n_lpss] := uid
@@ -571,7 +677,11 @@ módulo I2cacpi
         sino
             ; con ACPI, lo dice ACPI.BIN (la llamada 159)
             si buscar(línea_del_cargador(), "sinacpi") = nulo entonces devolver 0 fin
-            si no lee_de(del_sistema) y no lee_de(por_letra('X')) y no lee_de(por_letra('C')) entonces
+            ; (AUDITORÍA V3) solo de la unidad del sistema (la memoria de
+            ; arranque, X:, o lo instalado, C:), donde \I2C.TXT es solo de
+            ; ACPI.BIN (permisos.cas); antes, también de la X: o de la C: si no
+            ; eran la del sistema, donde lo escribe cualquiera
+            si no lee_de(del_sistema) entonces
                 ; (solo en los Bay Trail y Cherry Trail, que es donde hace falta)
                 si pci_leer(0, 0) = 0x0F008086 o pci_leer(0, 0) = 0x22808086 entonces
                     apunta0("i2c: sin \\I2C.TXT: la pantalla táctil (y las I2C de modo ACPI) las aprende un arranque con ACPI\n")

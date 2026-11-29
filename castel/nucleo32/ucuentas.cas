@@ -119,6 +119,13 @@ módulo UCuentas
 
     función pide(orden: nat32, id: nat32): nat32
         variable r: nat32
+        ; (AUDITORÍA P8) crear, quitar y cambiar cuentas, y la contraseña de
+        ; otro: el núcleo pide ahora el modo administrador (la 157). Se pide
+        ; aquí, con su motivo, antes de mandarlo (la 201 no pregunta: tiene
+        ; las cuentas cogidas). Lo suyo (su imagen, su contraseña), sin nada
+        si soy_admin y no es_admin() y (orden = PU_CREA o orden = PU_QUITA o orden = PU_CAMBIA o id <> mi_usuario()) entonces
+            si no pedir_admin_para(MOTIVO_CUENTAS) entonces devolver DENEGADO fin
+        fin
         p.orden := orden
         p.id := id
         r := pedir_usuarios(p)

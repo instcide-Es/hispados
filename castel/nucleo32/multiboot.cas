@@ -210,6 +210,31 @@ módulo Multiboot
         devolver r
     fin
 
+    ; (AUDITORÍA V3) ¿puede ser la zona de un aparato (MMIO) lo que dice un
+    ; archivo del disco (\I2C.TXT, \SDHCI.TXT, «i2c=»)? Por encima del primer
+    ; MB, por debajo del IOAPIC (FEC00000h) y sin tocar la memoria del mapa
+    ; (la libre, la de ACPI y la NVS: ahí están el núcleo y los programas).
+    ; Antes, una dirección cualquiera: con \I2C.TXT, el núcleo se escribía a
+    ; sí mismo donde dijera el archivo
+    público función zona_de_aparato(base: nat32, largo: nat32): bool
+        variable i, n, b, f: nat32
+        variable r: puntero a Región
+        si base < 0x100000 o largo = 0 o base + largo < base o base + largo > 0xFEC00000 entonces devolver falso fin
+        n := regiones()
+        i := 0
+        mientras i < n hacer
+            r := región(i)
+            si (r.clase = 1 o r.clase = 3 o r.clase = 4) y r.base_alta = 0 entonces
+                b := r.base
+                f := b + r.largo
+                si r.largo_alto <> 0 o f < b entonces f := 0xFFFFFFFF fin
+                si base < f y base + largo > b entonces devolver falso fin
+            fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
     ; dónde está el mapa y cuánto ocupa (para no pisarlo)
     público función dirección_mapa(): nat32
         si mb2() entonces devolver etiqueta(E_MAPA) fin           ; (UEFI) dentro de la información

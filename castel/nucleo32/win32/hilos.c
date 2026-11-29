@@ -527,12 +527,26 @@ API(BOOL) SwitchToThread(void)
 		sys_dormir(0);
 	return TRUE;
 }
+/* (MULTIMEDIA) la resolución que ha pedido el programa (timeBeginPeriod, por
+ * HispaDXEntrada 7 de WINMM): con menos de 10 ms, Sleep duerme con
+ * precisión (la 250 del núcleo); si no, como Windows sin pedirla: de tic en
+ * tic (10 ms) */
+u32 periodo_pedido = 10;
 API(void) Sleep(u32 ms)
 {
 	u32 fin = tics_ms() + ms;
 	dx_tic();
 	if (!ms) {
 		SwitchToThread();
+		return;
+	}
+	if (periodo_pedido < 10 && sys_mm()) {
+		u64 meta = sys_reloj_us() + (u64)ms * 1000, ahora;
+		while ((ahora = sys_reloj_us()) < meta) {
+			u64 falta = meta - ahora;
+			sys_dormir_us(falta > 20000 ? 20000 : (u32)falta);
+			dx_tic();
+		}
 		return;
 	}
 	while ((i32)(fin - tics_ms()) > 0) {

@@ -169,9 +169,12 @@ módulo Cdcal
             devolver CD_ILEGIBLE
         fin
         si e = CD_MÚSICA entonces
-            apunta1("cd: %c: un CD de música.\n", letra_de_cd(d))
+            ; (CD-MÚSICA) con sus pistas; se escucha con el Reproductor (Mi equipo, dos clics)
+            dd[0] := letra_de_cd(d)
+            dd[1] := lectores[discos[d].cuál].pistas
+            apunta("cd: %c: un CD de música (%u pistas).\n", dd)
             si avisar entonces
-                di_letra("CD de música en %c: (escucharlo, más adelante)", letra_de_cd(d), 0)
+                di_letra("CD de música en %c: (%u pistas)", letra_de_cd(d), lectores[discos[d].cuál].pistas)
                 avisa(texto)
             fin
         fin

@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Usbhid
 
-    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc
+    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc, Mmreloj     ; (MULTIMEDIA) Mmreloj: los sucesos de los mandos, con su hora
 
     constante MAX_HID = 6
     ; (PANEL) lo que dice el Panel de control (Teclado: el retardo y la velocidad de repetición)
@@ -45,7 +45,26 @@ módulo Usbhid
         luces: nat32                            ; (0.8.10) las puestas con SET_REPORT (FFh: aún ninguna)
         bt: nat32                               ; (BLUETOOTH) 0: USB; si no, la ranura de BT.BIN + 1 (sin tubería: los informes llegan por la 244)
         dis: Diseño                             ; (ratón) dónde va cada cosa en el informe (hiddesc.cas)
+        mando: nat32                            ; (MULTIMEDIA) 0: no; si no, su sitio en «mandos» + 1
+        dm: Diseño_mando                        ; (MULTIMEDIA) dónde va cada cosa del mando
     fin
+
+    ; (MULTIMEDIA) los mandos de juegos USB (HID genéricos: joystick, mando,
+    ; multieje; docs/MULTIMEDIA.md): su estado, para la llamada 250 (5) y
+    ; HispaDXEntrada 2; cada cambio, a la cola de sucesos con hora
+    público constante MAX_MANDOS = 4
+    público tipo Mando = estructura
+        presente: bool
+        aparato, fabricante, producto: nat32
+        n_ejes, n_botones: nat32
+        hay_cruceta: bool
+        ejes: arreglo [MAX_EJES] de ent32       ; de -32768 a 32767 (0: en el centro)
+        dichos: arreglo [MAX_EJES] de ent32     ; lo último que se apuntó en la cola de sucesos
+        botones: nat32                          ; bit 0, el primero
+        cruceta: nat32                          ; de 0 a 7 desde arriba, a derechas; 8, en el centro
+        informes: nat32
+    fin
+    público variable mandos: arreglo [MAX_MANDOS] de Mando
 
     público variable teclados, ratones: nat32   ; los que hay
     público variable informes: nat32            ; los que han llegado
@@ -168,6 +187,104 @@ módulo Usbhid
     fin
 
     ; -------------------------------------------------------------------------
+    ;  (MULTIMEDIA) Los mandos de juegos
+    ; -------------------------------------------------------------------------
+    ; el descriptor de informe ya leído es de un mando: se le da un sitio
+    función prepara_mando(n: nat32, a: nat32): bool
+        variable k, j: nat32
+        variable d: arreglo [6] de nat32
+        si no analiza_mando(descriptor, descriptor_largo, hids[n].dm) entonces devolver falso fin
+        k := 0
+        mientras k < MAX_MANDOS y mandos[k].presente hacer k := k + 1 fin
+        si k >= MAX_MANDOS entonces devolver falso fin
+        llenar(puntero(nat32(dirección(mandos[k]))), tamaño(Mando), 0)
+        mandos[k].aparato := a
+        mandos[k].fabricante := aparatos[a].fabricante
+        mandos[k].producto := aparatos[a].producto
+        mandos[k].n_ejes := hids[n].dm.n_ejes
+        mandos[k].n_botones := hids[n].dm.n_botones
+        mandos[k].hay_cruceta := hids[n].dm.cruceta_bits <> 0
+        mandos[k].cruceta := 8
+        mandos[k].presente := cierto
+        hids[n].mando := k + 1
+        si hids[n].largo < hids[n].dm.largo + 1 entonces hids[n].largo := 64 fin
+        d[0] := k + 1
+        d[1] := a
+        d[2] := aparatos[a].fabricante
+        d[3] := aparatos[a].producto
+        d[4] := hids[n].dm.n_ejes
+        d[5] := hids[n].dm.n_botones
+        apunta("usb: mando de juegos %u (aparato %u, %04X:%04X): %u ejes, %u botones", d)
+        si hids[n].dm.cruceta_bits <> 0 entonces apunta0(", con cruceta\n") sino apunta0("\n") fin
+        devolver cierto
+    fin
+
+    ; un informe del mando: su estado y, lo que cambia, a la cola de sucesos
+    función informe_mando(ref h: Hid, p: puntero a byte, n: nat32)
+        variable ejes: arreglo [8] de ent32
+        variable b, c, k, i, cambia: nat32
+        variable dif: ent32
+        k := h.mando - 1
+        si no lee_mando(h.dm, p, n, dirección(ejes[0]), b, c) entonces devolver fin
+        mandos[k].informes := mandos[k].informes + 1
+        para i desde 0 hasta MAX_EJES - 1 hacer
+            mandos[k].ejes[i] := ejes[i]
+            si h.dm.eje_bits[i] <> 0 entonces
+                dif := ejes[i] - mandos[k].dichos[i]
+                ; (lo que tiembla una palanca quieta, no: de 1/256 en 1/256)
+                si dif >= 256 o dif <= -256 o (ejes[i] <> mandos[k].dichos[i] y (ejes[i] = -32768 o ejes[i] = 32767)) entonces
+                    apunta_crudo(S_MANDO_EJE, (k << 8) ob i, nat32(ejes[i]), 0)
+                    mandos[k].dichos[i] := ejes[i]
+                fin
+            fin
+        fin
+        cambia := b xob mandos[k].botones
+        si cambia <> 0 entonces
+            para i desde 0 hasta 31 hacer
+                si cambia yb (nat32(1) << i) <> 0 entonces apunta_crudo(S_MANDO_BOTÓN, (k << 8) ob i, (b >> i) yb 1, 0) fin
+            fin
+            mandos[k].botones := b
+        fin
+        si c <> mandos[k].cruceta entonces
+            si c >= 8 entonces apunta_crudo(S_MANDO_CRUCETA, k << 8, 0xFFFFFFFF, 0) sino apunta_crudo(S_MANDO_CRUCETA, k << 8, c * 4500, 0) fin
+            mandos[k].cruceta := c
+        fin
+    fin
+
+    ; el mando k se ha ido: lo que tuviera pulsado, suelto
+    función suelta_mando(k: nat32)
+        variable i: nat32
+        si k >= MAX_MANDOS entonces devolver fin
+        para i desde 0 hasta 31 hacer
+            si mandos[k].botones yb (nat32(1) << i) <> 0 entonces apunta_crudo(S_MANDO_BOTÓN, (k << 8) ob i, 0, 0) fin
+        fin
+        mandos[k].botones := 0
+        mandos[k].cruceta := 8
+        para i desde 0 hasta MAX_EJES - 1 hacer mandos[k].ejes[i] := 0 fin
+        mandos[k].presente := falso
+        apunta1("usb: el mando de juegos %u se ha ido\n", k + 1)
+    fin
+
+    ; (la llamada 250, 5) el estado del mando k, a d (16 números: presente,
+    ; ejes, botones, si hay cruceta, el fabricante y el producto, los botones
+    ; pulsados, la cruceta y los 8 ejes). Falso si no está
+    público función estado_mando(k: nat32, d: puntero a nat32): bool
+        variable i: nat32
+        para i desde 0 hasta 15 hacer d[i] := 0 fin
+        si k >= MAX_MANDOS o no mandos[k].presente entonces devolver falso fin
+        d[0] := 1
+        d[1] := mandos[k].n_ejes
+        d[2] := mandos[k].n_botones
+        si mandos[k].hay_cruceta entonces d[3] := 1 fin
+        d[4] := mandos[k].fabricante
+        d[5] := mandos[k].producto
+        d[6] := mandos[k].botones
+        d[7] := mandos[k].cruceta
+        para i desde 0 hasta MAX_EJES - 1 hacer d[8 + i] := nat32(mandos[k].ejes[i]) fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
     ;  Buscar los que hay, y la tarea que los atiende
     ; -------------------------------------------------------------------------
     función es_apple_iso(producto: nat32): bool
@@ -211,8 +328,21 @@ módulo Usbhid
             r := control(a, 0x21, 0x0B, 0, interfaz, nulo, 0)
             arranque := r >= 0
         fin
+        si aparatos[a].interfaces[k].protocolo = 0 entonces
+            ; (MULTIMEDIA) ni teclado ni ratón de arranque: un mando de juegos, si su
+            ; descriptor de informe lo dice (si no, no se atiende, como antes).
+            ; (0.8.15) Antes de decirle nada (SET_IDLE): a lo que no es un mando,
+            ; ni eso. La tableta de QEMU (usb-tablet), con un SET_IDLE, se queda
+            ; con el ratón (hid_pointer_activate) y el escritorio deja de verlo
+            r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
+            descriptor_largo := 0
+            si r > 0 entonces descriptor_largo := nat32(r) fin
+            si no prepara_mando(n, a) entonces devolver fin
+        fin
         control(a, 0x21, 0x0A, 0, interfaz, nulo, 0)
-        si hids[n].teclado entonces
+        si aparatos[a].interfaces[k].protocolo = 0 entonces
+            ; (el mando, ya preparado)
+        sino si hids[n].teclado entonces
             ; (se pide el paquete entero: hay teclados que mandan algún octeto
             ; más detrás de los ocho de siempre)
             si hids[n].largo < 8 entonces hids[n].largo := 8 fin
@@ -250,7 +380,9 @@ módulo Usbhid
         fin
         hids[n].tubo := tubo_abre(a, e)
         si hids[n].tubo = NINGUNO entonces
-            si hids[n].teclado entonces teclados := teclados - 1 sino ratones := ratones - 1 fin
+            si hids[n].mando <> 0 entonces
+                mandos[hids[n].mando - 1].presente := falso
+            sino si hids[n].teclado entonces teclados := teclados - 1 sino ratones := ratones - 1 fin
             devolver
         fin
         tubo_pide(hids[n].tubo, hids[n].largo)
@@ -304,7 +436,9 @@ módulo Usbhid
                     si r <> T_ESPERA entonces
                         si r > 0 entonces
                             informes := informes + 1
-                            si hids[i].teclado entonces
+                            si hids[i].mando <> 0 entonces
+                                informe_mando(hids[i], tubo_datos(hids[i].tubo), nat32(r))     ; (MULTIMEDIA)
+                            sino si hids[i].teclado entonces
                                 si r >= 8 entonces informe_teclado(hids[i], tubo_datos(hids[i].tubo)) fin
                             sino
                                 guarda_último(tubo_datos(hids[i].tubo), nat32(r))
@@ -373,7 +507,7 @@ módulo Usbhid
             si aparatos[a].usado entonces
                 para k desde 1 hasta aparatos[a].n_interfaces hacer
                     si aparatos[a].interfaces[k - 1].clase = 3 entonces apunta_hid(a, k - 1) fin
-                    si aparatos[a].interfaces[k - 1].clase = 3 y (aparatos[a].interfaces[k - 1].protocolo = 1 o aparatos[a].interfaces[k - 1].protocolo = 2) entonces
+                    si aparatos[a].interfaces[k - 1].clase = 3 y aparatos[a].interfaces[k - 1].protocolo <= 2 entonces     ; (MULTIMEDIA) con el 0, los mandos
                         mira(a, k - 1)
                     fin
                 fin
@@ -394,7 +528,7 @@ módulo Usbhid
         variable k, n: nat32
         n := n_hids
         para k desde 1 hasta aparatos[a].n_interfaces hacer
-            si aparatos[a].interfaces[k - 1].clase = 3 y (aparatos[a].interfaces[k - 1].protocolo = 1 o aparatos[a].interfaces[k - 1].protocolo = 2) entonces
+            si aparatos[a].interfaces[k - 1].clase = 3 y aparatos[a].interfaces[k - 1].protocolo <= 2 entonces     ; (MULTIMEDIA) con el 0, los mandos
                 mira(a, k - 1)
             fin
         fin
@@ -431,6 +565,8 @@ módulo Usbhid
                     fin
                     repite := 0
                     teclados := teclados - 1
+                sino si hids[i].mando <> 0 entonces
+                    suelta_mando(hids[i].mando - 1)     ; (MULTIMEDIA)
                 sino
                     ratón_de_fuera(0, 0, 0)
                     ratones := ratones - 1
@@ -575,13 +711,13 @@ módulo Usbhid
     fin
 
     ; (dispositivos) ¿atiende este módulo el aparato USB a? 1: como teclado;
-    ; 2: como ratón; 3: las dos cosas; 0: no
+    ; 2: como ratón; 3: las dos cosas; (MULTIMEDIA) 4: como mando; 0: no
     público función lleva(a: nat32): nat32
         variable i, r: nat32
         r := 0
         para i desde 0 hasta MAX_HID - 1 hacer
             si hids[i].usado y hids[i].aparato = a entonces
-                si hids[i].teclado entonces r := r ob 1 sino r := r ob 2 fin
+                si hids[i].teclado entonces r := r ob 1 sino si hids[i].mando = 0 entonces r := r ob 2 sino r := r ob 4 fin
             fin
         fin
         devolver r

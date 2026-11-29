@@ -27,6 +27,8 @@ void rtl_resumen(void);
  * encendido, 2 con un teclado o un ratón (da el estado en que queda) */
 int rtl_coex(int estado);
 void rtl_coex_regs(d32 *v);	/* (Bluetooth-2) el estado y los registros de la antena */
+extern int rtl_relanzada;	/* (0.8.15) no es el primer WIFI.BIN de este arranque */
+void rtl_recupera(void);	/* (0.8.15) conectado y sin recibir: el aviso y la cola, otra vez */
 /* para las pruebas: cuántas veces ha fallado la E/S y el canal puesto */
 extern int rtl_fallos_es, rtl_canal;
 

@@ -112,27 +112,9 @@ módulo Uartbt
         d[i] := 0
     fin
 
-    ; ¿puede ser la zona de un aparato? (como zona_de_aparato de la auditoría:
-    ; por encima del primer MB, por debajo del IOAPIC y fuera de la memoria
-    ; del mapa: la libre, la de ACPI y la NVS)
-    función zona_de_aparato(b: nat32, largo: nat32): bool
-        variable i, n, rb, rf: nat32
-        variable r: puntero a Región
-        si b < 0x100000 o largo = 0 o b + largo < b o b + largo > 0xFEC00000 entonces devolver falso fin
-        n := regiones()
-        i := 0
-        mientras i < n hacer
-            r := región(i)
-            si (r.clase = 1 o r.clase = 3 o r.clase = 4) y r.base_alta = 0 entonces
-                rb := r.base
-                rf := rb + r.largo
-                si r.largo_alto <> 0 o rf < rb entonces rf := 0xFFFFFFFF fin
-                si b < rf y b + largo > rb entonces devolver falso fin
-            fin
-            i := i + 1
-        fin
-        devolver cierto
-    fin
+    ; (la zona de un aparato: zona_de_aparato de multiboot.cas, la de la
+    ; auditoría: por encima del primer MB, por debajo del IOAPIC y fuera de la
+    ; memoria del mapa)
 
     ; ¿es el PAD_VAL de una patilla de la GPIO de Bay Trail? (SCORE, NCORE, SUS)
     función es_patilla(d: nat32): bool

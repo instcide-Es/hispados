@@ -233,6 +233,36 @@ módulo Pci
         devolver (nob t) + 1
     fin
 
+    ; (AUDITORÍA V3) ¿de qué aparato del PCI es la zona [base, base + largo)?
+    ; Su clase y subclase (0xCCSS: 0805 una controladora SD, 0C80 las de
+    ; LPSS), o 0xFFFFFFFF si no es de ninguno. Para lo que dice un archivo
+    ; del disco (\I2C.TXT, \SDHCI.TXT): que no sea la zona de otro aparato
+    ; (la del xHCI, la del AHCI: con DMA)
+    público función clase_de_la_zona(base: nat32, largo: nat32): nat32
+        variable a, cab, k, v, hi, b, f: nat32
+        a := pci_busca(0, 0, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            cab := pci_leer8(a, 0x0E) yb 0x7F
+            si cab = 0 entonces
+                k := 0
+                mientras k < 6 hacer
+                    v := pci_leer(a, PCI_BAR0 + k * 4)
+                    hi := 0
+                    si v yb 1 = 0 y (v yb 6) = 4 y k < 5 entonces hi := pci_leer(a, PCI_BAR0 + k * 4 + 4) fin
+                    si v yb 1 = 0 y hi = 0 y (v yb 0xFFFFFFF0) <> 0 entonces
+                        b := v yb 0xFFFFFFF0
+                        f := fin_de_zona(b, mide_zona(a, PCI_BAR0 + k * 4, (v yb 6) = 4))
+                        si base < f y base + largo > b entonces devolver (pci_leer(a, PCI_CLASE) >> 16) fin
+                    fin
+                    si v yb 1 = 0 y (v yb 6) = 4 entonces k := k + 1 fin
+                    k := k + 1
+                fin
+            fin
+            a := pci_busca(0, 0, a)
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
     ; el final de la zona puesta en b, que mide t (0: no se sabe: hasta su
     ; alineación, que es lo más que puede medir)
     función fin_de_zona(b: nat32, t: nat32): nat32

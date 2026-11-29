@@ -395,6 +395,18 @@ la pila del núcleo de la tarea que corre.
   envuelve en `tomar_consola()` y `soltar_consola()` (antes tapaba las
   interrupciones). Leer el teclado también va con cerrojo: si varias tareas leen,
   esperan en fila.
+- **(0.8.15) Un cerrojo por línea** (`consola.cas`, `coge_línea` y
+  `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
+  escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
+  en tic) mientras el dueño esté en la cola para correr, no haya tenido el
+  procesador 0,25 s desde que escribió en ella y no haya pasado 1,5 s (0,1 s si espera: el disco, una tecla). Vale para
+  todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
+  (el compilador, en `modelo núcleo`, manda `castel_salida` a
+  `C_salida_gancho` si está puesto). No espera nunca con las interrupciones
+  tapadas (una excepción, una interrupción), sin tareas ni en la ociosa. Antes, por el puerto serie,
+  «escritorio: paso: la horACPI: tablas cargadas...»: las pruebas que buscan
+  una línea (el Termómetro) fallaban de vez en cuando. La parte 8 lo prueba con
+  BUCLE.BIN «lineas»: dos programas, 300 líneas cada uno, en cinco trozos.
 - **Ctrl+C acaba los programas en marcha.** Cuando el teclado lo ve, marca los
   programas del anillo 3 (menos los que han dicho que lo atienden ellos: un
   intérprete de órdenes) para acabar, y despierta a los que dormían o esperaban
@@ -5319,6 +5331,46 @@ VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
 183/2 y 182/3; PC 174/1 hasta el tope de 2 h): los fallos son líneas de la
 serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
 con el VPS cargado por otras sesiones.
+
+**La 0.8.15** (28-29/11, rama `pentium-0815`, sobre la 0.8.14): los parches
+de Claude 1 sobre la 0.8.14 (**P8**: escribir en todo el sistema y cambiar
+las cuentas, solo con el modo administrador; la 157 con su motivo, el de
+instalar solo para PAQUETES y el de las cuentas para USUARIOS.BIN; **P6**: los
+secretos de cada usuario en `AJUSTES\NAVEGA`, `SSH` y `CORREO`, de su dueño
+Y de su programa, con la mudanza a prueba de cortes), la rama
+`pentium-multimedia` (`mmreloj.cas`, `multimedia.cas`, la llamada 250, los
+mandos USB; parte **63**, `SOLO=multimedia`), lo de Pentium de `cd-musica`
+(el CD de música de verdad; parte **62**, `SOLO=cdmusica`; y, del ASUS,
+Mi equipo dentro del CD: «Pista 01.cda»... con su duración, y el
+Reproductor desde la pista), el **cerrojo por línea** de la salida del
+núcleo y la **vuelta 3 de la auditoría** (`\I2C.TXT`, `\SDIO.TXT` y
+`\SDHCI.TXT`: solo de ACPI.BIN y de la unidad del sistema, y sus
+direcciones solo en zonas de aparatos que no sean de otro; el modo HID
+acotado; la 239 «PAQUETES», solo de PAQUETES; la ventana única por el sello;
+la visita, sin portapapeles, tapiz, USB ni CD) y «Dejar entrar a Claude» sin
+un administrador con contraseña (la ventanita del núcleo, motivo 3). Las
+pruebas del Termómetro esperan a lo que toca («t:espera ...») en vez de
+tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Lo del Acer One 10 de
+verdad: el giro de la pantalla del lado que toca, la salud y los ciclos de la
+batería por I2C, apagar sin ACPI por el PM1_CNT del chipset de Intel
+(`energia.cas`, la base de ACPI del 00:1F.0 + 04h) y, en WIFI.BIN, el
+tráfico cada 5 s en WIFI.LOG, el aviso si deja de oír, el WIFI.LOG de antes
+en WIFIANT.LOG, volver a la red con un RED.BIN nuevo y el chip apagado de
+verdad al relanzarlo. La revisión de Fable: los pedidos copiados una vez
+(250,4, 134, 64/65, 34), el teclado de quien lo tiene (la contraseña del modo
+administrador), la visita y otros usuarios fuera del escritorio del dueño,
+los hijos de lo que se acaba, los programas de la raíz (\HISPA antes; los
+\*.BIN de la raíz, de nadie) y las carpetas con secretos sellados (ni
+renombrar ni borrar). Y un arreglo de la rama multimedia: a un HID que no es
+de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
+el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
+0.8.15), reproduc 1.1, equipo 0.9.7, sonido 1.1 y win32 1.4. Quedan para la
+0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
+flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
+su simulador), sus medios M1, M3, M5-M7 y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
+el tope de `\REMOTA`, los hijos de la visita al acabar, el plazo de 20 s
+en el saludo de SSHD y la pausa por fallos (R5).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una

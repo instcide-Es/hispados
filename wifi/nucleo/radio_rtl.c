@@ -1607,8 +1607,27 @@ static void lee_rx(void)
 			rx_mayor = n;
 		rx_tramas_leidas++;
 		if (n > 16384) {
-			hl_log(1, "rtl: la cola de recepción dice %d octetos: se tira\n", n);
-			n = 16384;
+			/* (0.8.15) más de lo que cabe: se lee ENTERO, a trozos, y se
+			 * tira (antes se leían 16 K y lo demás se quedaba en la cola: lo
+			 * siguiente salía descolocado y la recepción ya no volvía, como
+			 * al perder el Wi-Fi en una descarga larga) */
+			int queda = n;
+
+			hl_log(1, "rtl: la cola de recepción dice %d octetos (más de 16 K): se lee entera y se tira\n", n);
+			while (queda > 0) {
+				int t = queda > 16384 ? 16384 : queda;
+				l = (t + 3) & ~3;
+				if (l > 512)
+					l = (l + 511) & ~511;
+				if (sdio_lee(&sd, 1, (WLAN_RX0FF_DEVICE_ID << 13) | (rx_fifo & 3), rxbuf, l) < 0) {
+					falla();
+					return;
+				}
+				queda -= t;
+			}
+			rx_fifo++;
+			rx_mal++;
+			continue;
 		}
 		l = (n + 3) & ~3;
 		if (l > 512)
@@ -1907,7 +1926,7 @@ int rtl_enciende(void)
 		o8 m[4] = { SDIO_HISR_RX_REQUEST | SDIO_HISR_AVAL, 0, 0, 0 };
 		if (sdio_pon(&sd, 1, ftaddr(LOCAL(SDIO_REG_HIMR)), m, 4) < 0)
 			falla();
-		wr8(0x01AF, 0xFF);		/* REG_C2HEVT_CLEAR = C2H_EVT_HOST_CLOSE */
+		wr8(0x01AF, 0x00);		/* REG_C2HEVT_CLEAR = C2H_EVT_HOST_CLOSE (0: así lo pone Linux; (0.8.15, Fable B4) antes FFh) */
 	}
 	encendida = 1;
 	t_sondeo = ahora();
@@ -1930,6 +1949,26 @@ void rtl_cuentas(d32 *bien, d32 *mal, int *vel)
 	*bien = rx_bien;
 	*mal = rx_mal;
 	*vel = vel_datos;
+}
+
+/* (0.8.15) conectado y sin recibir nada en un rato (el Acer, 28/11: en una
+ * descarga larga dejó de oír sin decir nada): el aviso de la tarjeta otra
+ * vez (HISR leído y borrado, HIMR puesto otra vez) y la cola de recepción,
+ * vaciada; con lo que había, a WIFI.LOG */
+void rtl_recupera(void)
+{
+	o8 m[4] = { SDIO_HISR_RX_REQUEST | SDIO_HISR_AVAL, 0, 0, 0 };
+	d32 antes = rx_tramas_leidas;
+	int k;
+
+	if (!vivo || !encendida)
+		return;
+	vuelca_regs("sin recibir");
+	if (sdio_pon(&sd, 1, ftaddr(LOCAL(SDIO_REG_HIMR)), m, 4) < 0)
+		falla();
+	for (k = 0; k < 4; k++)
+		lee_rx();
+	hl_log(1, "rtl: recuperar la recepción: HIMR puesto otra vez y la cola leída (%u tramas)\n", rx_tramas_leidas - antes);
 }
 
 void rtl_resumen(void)

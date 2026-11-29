@@ -5925,11 +5925,18 @@ escribir_car:
 """,
 }
 
-# modelo núcleo: la salida va al puerto serie (COM1) y a la pantalla de texto
+# modelo núcleo: la salida va al puerto serie (COM1) y a la pantalla de texto.
+# (0.8.15) Con C_salida_gancho puesto (la dirección de una función de Castel
+# con (puntero, octetos), p. ej. la del cerrojo por líneas de Hispa-Pentium,
+# consola.cas), la salida pasa por ella; castel_salida_directa, sin él
 APOYO_NUCLEO = {
     'castel_salida': r"""
-; castel_salida: escribe ECX octetos desde ESI (puerto serie y pantalla)
+; castel_salida: escribe ECX octetos desde ESI (puerto serie y pantalla); con
+; C_salida_gancho, por esa función: (ESI, ECX), con todo conservado
 castel_salida:
+    cmp dword [C_salida_gancho], 0
+    jne castel_salida_gancho
+castel_salida_directa:
     jecxz .fin
 .otra:
     lodsb
@@ -5937,6 +5944,19 @@ castel_salida:
     loop .otra
 .fin:
     ret
+castel_salida_gancho:
+    pushad
+    push ecx
+    push esi
+    mov eax, [C_salida_gancho]
+    call eax
+    popad
+    add esi, ecx
+    xor ecx, ecx
+    ret
+    align 4, db 0
+C_salida_gancho:
+    dd 0
 """,
     'castel_pon_car': r"""
 ; castel_pon_car: la letra de AL, al puerto serie COM1 y a la pantalla de texto

@@ -66,6 +66,25 @@ módulo Hiddesc
         malo: bool                      ; el descriptor se acaba a medias o lleva algo que no se entiende
     fin
 
+    ; (MULTIMEDIA) un mando de juegos (Generic Desktop: joystick 04, mando 05,
+    ; multieje 08): dónde van sus ejes (X, Y, Z, Rx, Ry, Rz, deslizador y
+    ; dial: los usos 30h a 37h, el eje k = uso - 30h), la cruceta (39h) y los
+    ; botones (la página 9), con sus límites lógicos; del primer informe que
+    ; los lleva
+    público constante MAX_EJES = 8
+    público tipo Diseño_mando = estructura
+        mando: bool
+        con_id: bool
+        id: nat32
+        n_ejes: nat32                   ; el más alto + 1 (los que no hay: eje_bits 0)
+        eje_bit, eje_bits: arreglo [MAX_EJES] de nat32
+        eje_mín, eje_máx: arreglo [MAX_EJES] de ent32
+        cruceta_bit, cruceta_bits: nat32        ; 0 bits: sin cruceta
+        cruceta_mín, cruceta_máx: ent32
+        botones_bit, n_botones: nat32   ; (hasta 32)
+        largo: nat32                    ; los octetos que hacen falta (sin el identificador): hasta lo último que se usa
+    fin
+
     ; el descriptor HID de HID sobre I2C (30 octetos, todo en «little endian»)
     público tipo Desc_i2c = estructura
         largo, versión: nat32           ; 30 y 0100h
@@ -127,7 +146,14 @@ módulo Hiddesc
         para i desde 0 hasta n_ids hacer
             si i < n_ids y ids[i] = id entonces devolver i fin
         fin
-        si n_ids >= MAX_ID entonces devolver MAX_ID - 1 fin
+        ; (AUDITORÍA V3) con más de los que caben, el último sitio es de
+        ; descarte: sin identificador de verdad (FFFFFFFFh no lo es nunca), así
+        ; que lo que caiga en él no es de ningún informe (antes lo compartían, y
+        ; el modo del dispositivo quedaba con su largo a 0)
+        si n_ids >= MAX_ID entonces
+            ids[MAX_ID - 1] := 0xFFFFFFFF
+            devolver MAX_ID - 1
+        fin
         i := n_ids
         ids[i] := id
         bits_ent[i] := 0
@@ -281,7 +307,9 @@ módulo Hiddesc
                                     cuenta_b[s] := bit + k * tamaño_
                                     cuenta_n[s] := tamaño_
                                 fin
-                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 y lóg_máx > lóg_mín entonces
+                                ; ((AUDITORÍA V3) y que quepa en el campo: con FFFFFFFFh, el
+                                ; núcleo dividía por x_tope + 1 = 0)
+                                si dato yb 4 = 0 y tamaño_ >= 2 y tamaño_ <= 16 y lóg_máx > lóg_mín y lóg_máx < (nat32(1) << tamaño_) entonces
                                     si u = 0x10030 y ax_b[s] = 0xFFFF entonces
                                         ax_b[s] := bit + k * tamaño_
                                         ax_n[s] := tamaño_
@@ -321,7 +349,7 @@ módulo Hiddesc
                             si k < cuenta y no d.modo entonces
                                 u := 0
                                 si k < n_usos entonces u := usos[k] sino si hay_mín entonces u := uso_mín + k fin
-                                si u = 0xD0052 entonces    ; (en un touchpad, «Input Mode»; en una pantalla, «Device Mode»)
+                                si u = 0xD0052 y ids[s] = id entonces    ; (en un touchpad, «Input Mode»; en una pantalla, «Device Mode»; (AUDITORÍA V3) no en el sitio de descarte)
                                     d.modo := cierto
                                     d.modo_id := id
                                     d.modo_bit := bit + k * tamaño_
@@ -462,6 +490,209 @@ módulo Hiddesc
         si yy > d.t_y_máx entonces yy := d.t_y_máx fin
         dedos := 0xFFFFFFFF
         si d.t_cuenta_bits <> 0 y (d.t_cuenta_bit + d.t_cuenta_bits + 7) >> 3 <= n entonces dedos := campo_n(p, d.t_cuenta_bit, d.t_cuenta_bits) fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (MULTIMEDIA) Los mandos de juegos
+    ; -------------------------------------------------------------------------
+    ; n bits del informe desde «desde_bit», sin signo
+    público función campo_sin(p: puntero a byte, desde_bit: nat32, n: nat32): nat32
+        variable v, i: nat32
+        v := 0
+        si n = 0 entonces devolver 0 fin
+        para i desde 0 hasta n - 1 hacer
+            si p[(desde_bit + i) >> 3] yb (nat32(1) << ((desde_bit + i) yb 7)) <> 0 entonces v := v ob (nat32(1) << i) fin
+        fin
+        devolver v
+    fin
+
+    ; lo que se usa del informe del mando llega hasta el bit b
+    función hasta_bit(ref m: Diseño_mando, b: nat32)
+        si (b + 7) >> 3 > m.largo entonces m.largo := (b + 7) >> 3 fin
+    fin
+
+    ; el dato de un elemento global con signo (Logical Minimum/Maximum)
+    función con_signo(dato: nat32, largo: nat32): ent32
+        si largo = 1 y dato yb 0x80 <> 0 entonces devolver ent32(dato ob 0xFFFFFF00) fin
+        si largo = 2 y dato yb 0x8000 <> 0 entonces devolver ent32(dato ob 0xFFFF0000) fin
+        devolver ent32(dato)
+    fin
+
+    ; recorre el descriptor de informe y llena «m» con el primer mando que
+    ; haya (dentro de su colección de aplicación). Da si lo hay.
+    público función analiza_mando(p: puntero a byte, n: nat32, ref m: Diseño_mando): bool
+        variable i, cabeza, largo, clase, etiqueta_, dato, k, u, s, bit, e: nat32
+        variable página, tamaño_, cuenta, id, n_usos, uso_mín, uso_máx, hondo, dentro, nivel: nat32
+        variable mín, máx: ent32
+        variable usos: arreglo [MAX_USOS] de nat32
+        variable hay_mín: bool
+        llenar(puntero(nat32(dirección(m))), tamaño(Diseño_mando), 0)
+        n_ids := 0
+        página := 0
+        tamaño_ := 0
+        cuenta := 0
+        id := 0
+        n_usos := 0
+        uso_mín := 0
+        uso_máx := 0
+        hay_mín := falso
+        mín := 0
+        máx := 0
+        hondo := 0
+        dentro := 0                     ; la hondura de la colección del mando (0: fuera)
+        nivel := 0
+        s := sitio(0)
+        i := 0
+        mientras i < n hacer
+            cabeza := p[i]
+            si cabeza = 0xFE entonces
+                si i + 2 >= n entonces romper fin
+                i := i + 3 + p[i + 1]
+                seguir
+            fin
+            largo := cabeza yb 3
+            si largo = 3 entonces largo := 4 fin
+            clase := (cabeza >> 2) yb 3
+            etiqueta_ := cabeza >> 4
+            si i + 1 + largo > n entonces romper fin
+            dato := 0
+            para k desde 1 hasta largo hacer
+                dato := dato ob (nat32(p[i + k]) << ((k - 1) * 8))
+            fin
+            si clase = 1 entonces
+                según etiqueta_
+                    caso 0: página := dato
+                    caso 1: mín := con_signo(dato, largo)
+                    caso 2: máx := con_signo(dato, largo)
+                    caso 7: tamaño_ := dato
+                    caso 9: cuenta := dato
+                    caso 8:
+                        id := dato
+                        m.con_id := cierto
+                        s := sitio(id)
+                fin
+            sino si clase = 2 entonces
+                si largo = 4 entonces u := dato sino u := (página << 16) ob dato fin
+                si etiqueta_ = 0 y n_usos < MAX_USOS entonces
+                    usos[n_usos] := u
+                    n_usos := n_usos + 1
+                sino si etiqueta_ = 1 entonces
+                    uso_mín := u
+                    hay_mín := cierto
+                sino si etiqueta_ = 2 entonces
+                    uso_máx := u
+                fin
+            sino si clase = 0 entonces
+                si tamaño_ > 32 o cuenta > 4096 entonces romper fin
+                si etiqueta_ = 10 entonces
+                    ; una colección: la de aplicación de un mando
+                    nivel := nivel + 1
+                    si dentro = 0 y no m.mando y dato = 1 y n_usos > 0 y (usos[0] = 0x10004 o usos[0] = 0x10005 o usos[0] = 0x10008) entonces dentro := nivel fin
+                sino si etiqueta_ = 12 entonces
+                    si dentro <> 0 y nivel = dentro entonces
+                        dentro := 0
+                        ; (solo el primer mando del aparato)
+                        si m.n_ejes > 0 o m.n_botones > 0 entonces m.mando := cierto fin
+                    fin
+                    si nivel > 0 entonces nivel := nivel - 1 fin
+                sino si etiqueta_ = 8 entonces
+                    bit := bits_ent[s]
+                    ; (los datos variables de dentro del mando; del primer informe que lleve algo)
+                    si dentro <> 0 y no m.mando y dato yb 3 = 2 y (m.id = id o (m.n_ejes = 0 y m.n_botones = 0 y m.cruceta_bits = 0)) entonces
+                        para k desde 0 hasta cuenta hacer
+                            si k < cuenta entonces
+                                u := 0
+                                si k < n_usos entonces
+                                    u := usos[k]
+                                sino si hay_mín entonces
+                                    u := uso_mín + k
+                                    si u > uso_máx y uso_máx >= uso_mín entonces u := 0 fin
+                                sino si n_usos > 0 entonces
+                                    u := usos[n_usos - 1]
+                                fin
+                                si u >= 0x10030 y u <= 0x10037 y tamaño_ >= 2 entonces
+                                    e := u - 0x10030
+                                    si m.eje_bits[e] = 0 entonces
+                                        hasta_bit(m, bit + (k + 1) * tamaño_)
+                                        m.eje_bit[e] := bit + k * tamaño_
+                                        m.eje_bits[e] := tamaño_
+                                        m.eje_mín[e] := mín
+                                        m.eje_máx[e] := máx
+                                        si máx < mín entonces m.eje_máx[e] := ent32((nat32(1) << tamaño_) - 1) fin
+                                        si e + 1 > m.n_ejes entonces m.n_ejes := e + 1 fin
+                                        m.id := id
+                                    fin
+                                sino si u = 0x10039 y m.cruceta_bits = 0 y tamaño_ <= 8 entonces
+                                    hasta_bit(m, bit + (k + 1) * tamaño_)
+                                    m.cruceta_bit := bit + k * tamaño_
+                                    m.cruceta_bits := tamaño_
+                                    m.cruceta_mín := mín
+                                    m.cruceta_máx := máx
+                                    m.id := id
+                                sino si u >> 16 = 9 y tamaño_ = 1 y m.n_botones < 32 entonces
+                                    si m.n_botones = 0 entonces m.botones_bit := bit + k fin
+                                    ; (seguidos)
+                                    si m.botones_bit + m.n_botones = bit + k entonces
+                                        m.n_botones := m.n_botones + 1
+                                        hasta_bit(m, bit + k + 1)
+                                    fin
+                                    m.id := id
+                                fin
+                            fin
+                        fin
+                    fin
+                    bits_ent[s] := bits_ent[s] + cuenta * tamaño_
+                fin
+                n_usos := 0
+                hay_mín := falso
+            fin
+            i := i + 1 + largo
+        fin
+        si dentro <> 0 y (m.n_ejes > 0 o m.n_botones > 0) entonces m.mando := cierto fin
+        devolver m.mando
+    fin
+
+    ; un informe del mando: los ejes (de -32768 a 32767), los botones (bit 0
+    ; el primero) y la cruceta (de 0 a 7 desde arriba, a derechas; 8: en el
+    ; centro). Falso si no es su informe o viene corto.
+    público función lee_mando(ref m: Diseño_mando, p: puntero a byte, n: nat32, ejes: puntero a ent32, ref botones: nat32, ref cruceta: nat32): bool
+        variable k, r, rango: nat32
+        variable v, mn: ent32
+        si no m.mando entonces devolver falso fin
+        si m.con_id entonces
+            si n = 0 o p[0] <> m.id entonces devolver falso fin
+            p := p + 1
+            n := n - 1
+        fin
+        si n < m.largo entonces devolver falso fin
+        para k desde 0 hasta MAX_EJES - 1 hacer
+            ejes[k] := 0
+            si m.eje_bits[k] <> 0 entonces
+                mn := m.eje_mín[k]
+                si mn < 0 entonces v := campo(p, m.eje_bit[k], m.eje_bits[k]) sino v := ent32(campo_sin(p, m.eje_bit[k], m.eje_bits[k])) fin
+                rango := nat32(m.eje_máx[k] - mn)
+                si v < mn entonces v := mn fin
+                si v > m.eje_máx[k] entonces v := m.eje_máx[k] fin
+                si rango = 0 entonces
+                    ejes[k] := 0
+                sino si rango <= 65535 entonces
+                    ejes[k] := ent32(nat32(v - mn) * 65535 div rango) - 32768
+                sino
+                    ejes[k] := ent32(nat32(v - mn) div ((rango div 65535) + 1)) - 32768
+                fin
+            fin
+        fin
+        botones := 0
+        si m.n_botones > 0 entonces botones := campo_sin(p, m.botones_bit, m.n_botones) fin
+        cruceta := 8
+        si m.cruceta_bits <> 0 entonces
+            v := ent32(campo_sin(p, m.cruceta_bit, m.cruceta_bits))
+            si v >= m.cruceta_mín y v <= m.cruceta_máx y m.cruceta_máx > m.cruceta_mín entonces
+                r := nat32(m.cruceta_máx - m.cruceta_mín) + 1
+                si r <> 0 entonces cruceta := nat32(v - m.cruceta_mín) * 8 div r fin   ; ((AUDITORÍA FABLE M4) con mín y máx de punta a punta, r da la vuelta a 0)
+            fin
+        fin
         devolver cierto
     fin
 

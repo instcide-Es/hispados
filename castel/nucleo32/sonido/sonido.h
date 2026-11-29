@@ -138,6 +138,10 @@ void mezcla(i16 *d, u32 tramas);	/* las voces sumadas, en estéreo de 16 bits */
 int mezcla_activa(void);		/* ¿suena algo? */
 u32 mezcla_voces(void);
 void mezcla_canales(struct para_servicio *p);	/* los canales del núcleo, al día */
+/* (MULTIMEDIA) lo ya sonado de cada canal (docs/MULTIMEDIA.md) */
+void mezcla_apunta(u32 w);		/* tras rellenar el anillo hasta w */
+void mezcla_olvida(void);		/* todo lo mezclado ha sonado ya */
+void mezcla_sonados(u32 p, u32 *pendiente, u32 *mezclado);	/* la tarjeta va por p */
 int voz_memoria(const u8 *wav, u32 n, u32 id, u32 dueno, int lados, int volumen);
 int voz_archivo(const char *ruta, u32 id, u32 dueno);
 int voz_tono(u32 hz, u32 ms, int lados, int volumen);

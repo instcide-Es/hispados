@@ -419,6 +419,28 @@ static u32 aviso_hasta;
 static char inicio[400] = "https://www.google.es/";
 static char idioma[32] = "es";
 static char galletas[300];
+
+/* (AUDITORÍA P6) las galletas y el almacén (NAVEGA2.ALM), en la carpeta de
+ * cada usuario: X:\USUARIOS\<c>\AJUSTES\NAVEGA, que solo abren su dueño Y el
+ * Navegador (el núcleo: DE_USUARIO_SELLADA; lo de \HISPA\NAVEGA lo mueve el
+ * núcleo al entrar el primer usuario). Sin usuarios, junto al programa,
+ * como siempre */
+static void datos_del_usuario(void)
+{
+  char u[200];
+  uint32_t k;
+  size_t n;
+  strcpy(surf_datos, surf_carpeta);
+  k = sc(SC_USUARIOS, 4, (uint32_t)u, sizeof u - 1);
+  if (k >= 0xFFFFFFE0u || k <= 2 || k >= sizeof u) return;
+  u[k] = 0;
+  while (k > 0 && u[k - 1] == '\\') u[--k] = 0;
+  n = u[1] == ':' ? 2 : 0;
+  snprintf(surf_datos, sizeof surf_datos, "%c:%s\\AJUSTES", surf_carpeta[0], u + n);
+  CreateDirectoryA(surf_datos, NULL);
+  strncat(surf_datos, "\\NAVEGA", sizeof surf_datos - strlen(surf_datos) - 1);
+  CreateDirectoryA(surf_datos, NULL);
+}
 char frontal_descargas[260];
 static char *registro;
 void surf_reg(const char *f, ...)
@@ -1799,6 +1821,7 @@ int navega_principal(void)
   GetModuleFileNameA(NULL, surf_carpeta, sizeof surf_carpeta);
   p = strrchr(surf_carpeta, '\\');
   if (p) *p = 0; else strcpy(surf_carpeta, ".");
+  datos_del_usuario();                 /* (AUDITORÍA P6) */
   snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
   lee_ini();
   movil_lee();
@@ -1829,7 +1852,7 @@ int navega_principal(void)
   rh_inicia(idioma);
   snprintf(b, sizeof b, "%s\\RECURSOS", surf_carpeta);
   woff_carpeta(b);
-  snprintf(galletas, sizeof galletas, "%s\\SURFGAL.TXT", surf_carpeta);
+  snprintf(galletas, sizeof galletas, "%s\\SURFGAL.TXT", surf_datos);   /* (AUDITORÍA P6) */
   rh_galletas_carga(galletas);
   guion_memoria_kb = 32768;      /* (en un Pentium hay más memoria que en un 486) */
 

@@ -1672,8 +1672,8 @@ static u8 *compila_interno(const char *txt, size_t n, const char *nombre, size_t
 void js_initialise(void) {
   FILE *f;
   javascript_init();                             /* (los guiones de fuera son contenidos de NetSurf) */
-  snprintf(reg_ruta, sizeof reg_ruta, "%s\\SURFJS.LOG", surf_carpeta);
-  snprintf(alm_ruta, sizeof alm_ruta, "%s\\NAVEGA2.ALM", surf_carpeta);
+  snprintf(reg_ruta, sizeof reg_ruta, "%s\\SURFJS.LOG", surf_datos[0] ? surf_datos : surf_carpeta);     /* (AUDITORÍA P6) */
+  snprintf(alm_ruta, sizeof alm_ruta, "%s\\NAVEGA2.ALM", surf_datos[0] ? surf_datos : surf_carpeta);
   if ((f = fopen(reg_ruta, "wb"))) fclose(f);    /* el registro, nuevo cada vez */
   preludio_bc = compila_interno(dom_js, sizeof dom_js - 1, "dom.js", &n_preludio_bc);
   surf_bc = compila_interno(surf_js, sizeof surf_js - 1, "surf.js", &n_surf_bc);

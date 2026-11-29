@@ -252,6 +252,21 @@ módulo Llamadas
         devolver llamada(157, 0, 0, 0) = 1
     fin
 
+    ; (AUDITORÍA P8) con el motivo que enseña el núcleo (MOTIVO_*): el texto lo
+    ; pone él, no el programa (que no pueda pintar uno que engañe)
+    público constante MOTIVO_SISTEMA = 0        ; «cambiar y borrar los archivos del sistema»
+    público constante MOTIVO_INSTALAR = 1       ; «Para instalar hace falta la contraseña de un administrador»
+    público constante MOTIVO_CUENTAS = 2        ; «Para cambiar las cuentas hace falta la contraseña de un administrador»
+    público función pedir_admin_para(motivo: nat32): bool
+        devolver llamada(157, 0, motivo, 0) = 1
+    fin
+
+    ; (0.8.15) lo mismo, con lo que contesta el núcleo: 1 sí, 0 no; DENEGADO,
+    ; ni pregunta (ese motivo no es de este programa, o la visita)
+    público función pedir_admin_con(motivo: nat32): nat32
+        devolver llamada(157, 0, motivo, 0)
+    fin
+
     público función dejar_admin()
         llamada(157, 1, 0, 0)
     fin
@@ -719,6 +734,56 @@ módulo Llamadas
     público función suceso(v: nat32, ref s: Suceso, espera: bool): bool
         si espera entonces devolver llamada(35, v, nat32(dirección(s)), 1) = 1 fin
         devolver llamada(35, v, nat32(dirección(s)), 0) = 1
+    fin
+
+    ; (MULTIMEDIA) lo mismo y, en «hora», cuándo pasó (µs desde el arranque,
+    ; los 32 bits bajos): la de la tecla, el clic o el movimiento
+    público función suceso_con_hora(v: nat32, ref s: Suceso, espera: bool, ref hora: nat32): bool
+        variable d: arreglo [6] de nat32
+        variable r: nat32
+        r := 2
+        si espera entonces r := 3 fin
+        si llamada(35, v, nat32(dirección(d[0])), r) <> 1 entonces devolver falso fin
+        s.clase := d[0]
+        s.a := d[1]
+        s.b := d[2]
+        s.c := d[3]
+        hora := d[4]
+        devolver cierto
+    fin
+
+    ; ---- (MULTIMEDIA) la API multimedia del sistema (la 250, docs/MULTIMEDIA.md) ----
+    ; la hora en µs desde el arranque: los 32 bits bajos (y en «alto», los altos)
+    público función reloj_us(ref alto: nat32): nat32
+        variable d: arreglo [2] de nat32
+        llamada(250, 0, nat32(dirección(d[0])), 0)
+        alto := d[1]
+        devolver d[0]
+    fin
+
+    ; dormir us microsegundos (con precisión: también menos de un tic)
+    público función dormir_us(us: nat32)
+        llamada(250, 1, us, 0)
+    fin
+
+    ; esperar al refresco siguiente de la pantalla y, con «componer», sacar
+    ; ya lo pintado: 1 con el retrazo de verdad, 2 a ritmo fijo (60 Hz)
+    público función esperar_refresco(componer: bool): nat32
+        si componer entonces devolver llamada(250, 2, 1, 0) fin
+        devolver llamada(250, 2, 0, 0)
+    fin
+
+    ; cómo es el refresco, a d (6 números: las banderas, el periodo en µs,
+    ; los hercios por cien, la hora del último (bajo y alto) y la fila)
+    público función info_refresco(d: puntero a nat32): bool
+        devolver llamada(250, 3, nat32(d), 0) = 1
+    fin
+
+    ; los sucesos de entrada con su hora (de 24 octetos cada uno): p, cuatro
+    ; números (desde cuál, 0xFFFFFFFF desde ahora; cuántos caben; adónde; y
+    ; a la vuelta, 1 si se han perdido) -> cuántos
+    público función sucesos_con_hora(p: puntero a nat32): nat32
+        devolver llamada(250, 4, nat32(p), 0)
     fin
 
     función dibuja(v: nat32, op: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32, tinta: nat32, tinta2: nat32)

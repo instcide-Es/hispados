@@ -37,7 +37,7 @@
 ; =============================================================================
 módulo Unica
 
-    importar Cpu, Tareas, Ventanas, Consola, Formato, Textos32, Marcos
+    importar Cpu, Tareas, Ventanas, Consola, Formato, Textos32, Marcos, Permisos, Cuentas     ; (AUDITORÍA V3) Permisos, Cuentas: el sello y el usuario
 
     público constante TOPE_VENTANAS = 16        ; ventanas de programas a la vez, como mucho
     constante TAREAS_DE_SOBRA = 4               ; las tareas que se dejan libres (servicios, hilos, el aviso)
@@ -194,10 +194,21 @@ módulo Unica
     fin
 
     ; ¿es la tarea t una de la regla k (o de su «ventana_de», con cualquier argumento)?
-    función de_la_regla(t: puntero a Tarea, k: nat32): bool
+    ; (AUDITORÍA V3) y que sea el de verdad: si el programa es del sistema,
+    ; con su sello (cargado de \HISPA); si no, del mismo usuario que lo pide.
+    ; Antes bastaba el nombre: un \USUARIOS\BOB\PANEL.BIN abierto recibía la
+    ; ventana al pulsar el Panel del menú (y podía pedir una contraseña)
+    función de_verdad(t: puntero a Tarea, nombre: puntero a byte, uid: nat32): bool
+        variable s: nat32
+        s := sello_por_nombre(nombre)
+        si s <> SELLO_NINGUNO entonces devolver t.sello = s fin
+        devolver t.uid = uid
+    fin
+
+    función de_la_regla(t: puntero a Tarea, k: nat32, uid: nat32): bool
         si t.nombre = nulo entonces devolver falso fin
-        si iguales_sin_caja(t.nombre, dirección(reglas[k].programa[0])) y van(t.args, dirección(reglas[k].args[0]), reglas[k].modo) entonces devolver cierto fin
-        si reglas[k].ventana_de[0] <> 0 y iguales_sin_caja(t.nombre, dirección(reglas[k].ventana_de[0])) entonces devolver cierto fin
+        si iguales_sin_caja(t.nombre, dirección(reglas[k].programa[0])) y van(t.args, dirección(reglas[k].args[0]), reglas[k].modo) entonces devolver de_verdad(t, t.nombre, uid) fin
+        si reglas[k].ventana_de[0] <> 0 y iguales_sin_caja(t.nombre, dirección(reglas[k].ventana_de[0])) entonces devolver de_verdad(t, t.nombre, uid) fin
         devolver falso
     fin
 
@@ -237,11 +248,16 @@ módulo Unica
     ; ventana, también da su número (se está abriendo). 0: hay que lanzarlo.
     público función ya_abierta(ruta: puntero a byte, args: puntero a byte, quien: nat32): nat32
         variable k: ent32
-        variable i, v: nat32
+        variable i, v, uid: nat32
         variable t, q: puntero a Tarea
         si ruta = nulo entonces devolver 0 fin
         k := regla_de(ruta, args)
         si k < 0 entonces devolver 0 fin
+        uid := sesión                           ; (AUDITORÍA V3) el que lo pide: el de la pantalla o el de la tarea
+        si quien <> 0 entonces
+            q := tarea_de(quien)
+            si q <> nulo entonces uid := q.uid fin
+        fin
         ; un programa que se lanza a sí mismo (otra forma suya): lo suyo es lo suyo
         si quien <> 0 entonces
             q := tarea_de(quien)
@@ -249,7 +265,7 @@ módulo Unica
         fin
         para i desde 0 hasta MAX_TAREAS - 1 hacer
             t := dirección(tareas[i])
-            si viva(t) y t.id <> quien y de_la_regla(t, nat32(k)) entonces
+            si viva(t) y t.id <> quien y de_la_regla(t, nat32(k), uid) entonces
                 v := ventana_de_tarea(t.id)
                 si v <> 0 entonces
                     traer_ventana(v, t.id)
@@ -363,6 +379,19 @@ módulo Unica
     ; el cerrojo «nombre» para la tarea id: 0 si es suyo (ya lo era, o lo
     ; estaba de una que se ha acabado); si no, el número de la que lo tiene;
     ; 0xFFFFFFFA (SIN_MEMORIA) si no quedan
+    ; (AUDITORÍA V3) cuántos huecos quedan (los de las tareas acabadas, libres)
+    público función cerrojos_libres(): nat32
+        variable i, n: nat32
+        tomar(cerrojo_c)
+        n := 0
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] <> 0 y no sigue(c_dueño[i]) entonces c_dueño[i] := 0 fin
+            si c_dueño[i] = 0 entonces n := n + 1 fin
+        fin
+        soltar(cerrojo_c)
+        devolver n
+    fin
+
     público función toma_cerrojo(nombre: puntero a byte, id: nat32): nat32
         variable i, libre, r: nat32
         tomar(cerrojo_c)

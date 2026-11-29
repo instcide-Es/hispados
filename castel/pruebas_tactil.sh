@@ -157,6 +157,27 @@ S=$X/g.txt
 mira "con «i2c=4:90950000:90951000/38:1» en la línea del cargador (sin \\I2C.TXT): la I2C4 y la pantalla en 38h, igual" \
   "^i2c: «i2c=» en la línea del cargador: la I2C4 en 90950000h, un HID sobre I2C en 38h (descriptor en 0001h)$" \
   "^i2c-hid:   Pantalla táctil ("
+# (AUDITORÍA V3) un \I2C.TXT malo (de este equipo, pero con direcciones de
+# la memoria: la del núcleo): ni las escrituras ni la I2C en la memoria; lo
+# del GPIO, sí. Y «i2c=» en la línea del cargador con una zona de la memoria
+cp $X/d.img $X/m.img
+mdel -i $X/m.img ::ACPI.BIN ::I2C.TXT 2> /dev/null
+{ grep '^equipo=' $X/i2c2.txt; printf 'i2c=4 00200000 00000000 36 100000 0 512 512 6 85 153 6 ._SB_.I2C4\nmem=00100000 DEADBEEF 32\ngpio=00110000 DEADBEEF 32\nmem=FEE00000 DEADBEEF 32\nmem=FED0C508 00000000 32\nhid=4 38 400000 1 FED0C358 100 FTSC9999 ._SB_.I2C4.TCS7 0\n'; } | sed 's/$/\r/' > $X/I2CMALO.TXT
+mcopy -o -i $X/m.img $X/I2CMALO.TXT ::I2C.TXT
+ESCRIBE=1 DISCO=$X/m.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" "ver" salir apagar > $X/m.sal 2>&1
+tr -d '\r' < $X/m.sal > $X/m.txt
+S=$X/m.txt
+mira "(auditoría) un \\I2C.TXT con direcciones de la memoria (la del núcleo, la del APIC): la I2C en la memoria no se usa, ni se escribe nada fuera del GPIO, el PMC y las I2C; lo del GPIO, sí; y el núcleo sigue" \
+  "^i2c: (.I2C\.TXT) la I2C en 00200000h / 00000000h no es la zona de un aparato: no se usa$" \
+  "^i2c: (.I2C\.TXT) 00100000h := DEADBEEFh (32 bits): NO se escribe" "^i2c: (.I2C\.TXT) 00110000h := DEADBEEFh (32 bits): NO se escribe" \
+  "^i2c: (.I2C\.TXT) FEE00000h := DEADBEEFh (32 bits): NO se escribe" "^i2c: (.I2C\.TXT) FED0C508h := 00000000h (32 bits, como lo hizo ACPI)$" \
+  "^i2c: (.I2C\.TXT) ._SB_\.I2C4\.TCS7 (FTSC9999): HID sobre I2C en la I2C4" "^Hispa-Pentium 0\.8"
+if ! grep -q "DEADBEEFh (32 bits, como\|excepción\|\*\*\*" $S; then ok "(auditoría) ni una escritura de DEADBEEF ni una excepción"; else ko "con el \\I2C.TXT malo: $(grep -m2 'DEADBEEFh (32 bits, como\|excepción\|\*\*\*' $S)"; fi
+ESCRIBE=1 DISCO=$X/g.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi i2c=4:00200000/38:1" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" salir apagar > $X/m2.sal 2>&1
+tr -d '\r' < $X/m2.sal > $X/m2.txt
+S=$X/m2.txt
+mira "(auditoría) «i2c=4:00200000/38:1» (una zona de la memoria) en la línea del cargador: no se usa" \
+  "^i2c: «i2c=» en la línea del cargador: 00200000h / 00000000h no es la zona de un aparato: no se usa$"
 
 parte_tactil_acer
 }
@@ -233,15 +254,17 @@ mira "sin ACPI: \\I2C.TXT da las cinco I2C; las patillas, a la pantalla de menti
 mira "la pantalla de mentira del Acer: su descriptor HID en 0000h (el del _DSM), bien a la primera; en marcha" \
   "^i2c-hid:   el descriptor HID (38h, registro 0000h): bien: 2808:1015" "^i2c-hid:   Pantalla táctil FocalTech (FTSC9999) en marcha"
 if ! grep -q "registro 0001h\|registro 0020h" $S; then ok "(no hace falta probar 0001h ni 0020h)"; else ko "prueba otros registros: $(grep -m1 'registro 00[02]' $S)"; fi
-mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 270 (600 x 800)" \
+mira "el acelerómetro SMO8500 (Kionix KXCJ9) de la I2C3, en marcha; derecho, y luego girado 90 grados: la pantalla, girada 90 (600 x 800: lo mismo que el acelerómetro)" \
   "^i2c: (.I2C\.TXT) ._SB_\.I2C3\.SPBF (SMO8500): en la I2C3, 0Fh (_STA Fh): un acelerómetro$" \
   "^acelerómetro: Acelerómetro Kionix (SMO8500, chip 0Ah) en 0Fh" "^acelerómetro: X 0, Y -64, Z 8 (1 g = 64): la pantalla, derecha (0 grados)$" \
-  "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados$" "^escritorio: la pantalla, girada 270 grados (600 x 800)$"
-mira "con la pantalla girada, un toque en (1256, 745) de la táctil es el botón Inicio de la girada (40, 785)" \
+  "^acelerómetro: X 64, Y 0, Z 8 (1 g = 64): la pantalla, girada 90 grados$" "^escritorio: la pantalla, girada 90 grados (600 x 800)$"
+mira "con la pantalla girada, un toque en (23, 54) de la táctil es el botón Inicio de la girada (40, 785)" \
   "^i2c-hid: pantalla táctil: un toque: clic en (40, 785)"
 mira "la batería sin ACPI: el medidor en 55h de la I2C1 (\\I2C.TXT, «bateria=»): 65 %, se gasta" \
   "^i2c: (.I2C\.TXT) la batería ._SB_\.I2C1\.BATC: el medidor en la I2C1, 55h (lo que queda en 0Ch, la carga llena en 0Eh)$" \
-  "^batería: (por I2C, sin ACPI) 65 %: queda 4197 de 6460; 3812 mV; corriente FED4h$"
+  "^batería: (por I2C, sin ACPI) 65 %: queda 4197 de 6460; 3812 mV; corriente FED4h (-300 mA)$"
+mira "(0.8.15) y su salud, del medidor (DesignCapacity, 3Ch; CycleCount, 2Ah): 82 %, la llena 6460 de 7900 de fábrica y 312 ciclos (en la pila de la bandeja, «Salud: 82 %»); la corriente con signo" \
+  "^batería: (por I2C) salud 82 %: llena 6460 de 7900 de fábrica (DesignCapacity); 312 ciclos de carga$"
 # la captura, girada otra vez (lo que se ve con la tableta girada)
 if [ -f $G/tt4.ppm ] && python3 -I - $G/tt4.ppm $G/tt4d.ppm <<'PY'
 import sys

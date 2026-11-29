@@ -928,7 +928,7 @@ módulo UPaquetes
         fin
         ; (RÁPIDO) DESCARGA para si aparece CANCELA.TXT junto a AVANCE.TXT (sin
         ; más argumentos: no pasan de 128 letras)
-        t := lanzar("DESCARGA.BIN", a)
+        t := lanzar("\\DESCARGA.BIN", a)          ; ((AUDITORÍA FABLE M2) el del sistema: con la raíz, el núcleo mira antes \\HISPA; sin ruta, el de la carpeta de trabajo)
         si es_error(t) entonces
             imprimir1("paquetes: para traer %s de Internet hace falta la red (el programa DESCARGA),\n", pt(url))
             escribir("  y este sistema aún no la tiene. Use una carpeta o una memoria USB con los paquetes:\n")
@@ -3664,8 +3664,25 @@ módulo UPaquetes
         devolver falso
     fin
 
+    ; (AUDITORÍA P8) el modo administrador, para instalar (la 157 con su
+    ; motivo). (0.8.15) Si no es el PAQUETES del sistema (una copia de otra
+    ; carpeta), el núcleo ni pregunta
+    función pide_modo(): bool
+        variable r: nat32
+        r := pedir_admin_con(MOTIVO_INSTALAR)
+        si r = 1 entonces devolver cierto fin
+        si r = DENEGADO entonces
+            escribir("paquetes: acceso denegado a C:\\HISPA\\PAQUETES: solo instala el PAQUETES del sistema (el de C:\\HISPA), no una copia de otra carpeta\n")
+        sino
+            escribir("paquetes: Para instalar hace falta la contraseña de un administrador\n")
+        fin
+        devolver falso
+    fin
+
     ; -------------------------------------------------------------------------
     función principal(): byte
+        variable sin_modo, con_usuarios: bool   ; (AUDITORÍA P8)
+        variable m: puntero a byte
         variable i, v: nat32
         variable u: Info_unidad
         variable orden_: arreglo [16] de byte
@@ -3771,24 +3788,49 @@ módulo UPaquetes
             escribir("paquetes: solo un administrador puede instalar, reparar o quitar programas (entre con su usuario); poner al día lo instalado, cualquiera: PAQUETES ACTUALIZA\n")
             devolver 1
         fin
+        ; (AUDITORÍA P8) un administrador sin el modo administrador (la 157): el
+        ; núcleo ya no le deja escribir en el sistema solo por el tipo de cuenta.
+        ; Poner al día con lo firmado, como uno normal: sin pedir nada; instalar,
+        ; quitar, reparar o /FORZAR: el núcleo pide su contraseña (o, sin ella,
+        ; el botón de la pantalla)
+        con_usuarios := hay_usuarios() > 0 y hay_usuarios() < 1000
+        sin_modo := soy_administrador() y no es_admin() y con_usuarios   ; (sin usuarios, todos lo son: el núcleo no pide nada)
+        si sin_modo y (iguales(orden_, "instala") o iguales(orden_, "actualiza") o iguales(orden_, "quita") o iguales(orden_, "repara")) entonces
+            si iguales(orden_, "actualiza") y no forzar y corte = 0 entonces
+                normal_firmada := cierto
+            sino si no pide_modo() entonces
+                devolver 1
+            fin
+        fin
         si no existe(base) entonces crear_carpeta(base) fin
         si normal_firmada entonces
             ; (SIN-ADMIN) el catálogo, antes de nada: firmado y con su serie
+            m := nulo
             si no carga_catálogo() entonces
-                escribir("paquetes: sin un catálogo firmado no se pone nada al día\n")
+                m := "paquetes: sin un catálogo firmado no se pone nada al día\n"
+            sino si no firmado entonces
+                m := "paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado\n"
+            sino si es_error(actualización_firmada()) entonces
+                m := "paquetes: este núcleo no deja poner al día a un usuario normal (hace falta la base 0.8.11): entre con un administrador\n"
+            fin
+            si m <> nulo y sin_modo entonces
+                ; (AUDITORÍA P8) un administrador: sin lo firmado, con su contraseña
+                si pide_modo() entonces
+                    normal_firmada := falso
+                fin
+                m := nulo
+                si normal_firmada entonces devolver 1 fin
+            fin
+            si m <> nulo entonces
+                escribir(m)
                 devolver 1
             fin
-            si no firmado entonces
-                escribir("paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado\n")
-                devolver 1
+            si normal_firmada entonces
+                escribir("Un usuario normal pone al día lo instalado con el catálogo firmado.\n")
+                recupera()                              ; (lo de una vez que se cortó)
             fin
-            si es_error(actualización_firmada()) entonces
-                escribir("paquetes: este núcleo no deja poner al día a un usuario normal (hace falta la base 0.8.11): entre con un administrador\n")
-                devolver 1
-            fin
-            escribir("Un usuario normal pone al día lo instalado con el catálogo firmado.\n")
-            recupera()                                  ; (lo de una vez que se cortó)
-        sino si soy_administrador() entonces
+        fin
+        si no normal_firmada y soy_administrador() y (es_admin() o no con_usuarios) entonces
             recupera()                                  ; (USUARIOS) lo de una vez que se cortó
         fin
         carga_instalados()

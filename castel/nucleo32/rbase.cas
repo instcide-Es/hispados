@@ -250,10 +250,21 @@ módulo Rbase
         registro_largo := registro_largo + n
         registro[registro_largo] := '\n'
         registro_largo := registro_largo + 1
-        al_serie("red: ")
-        al_serie(t)
-        al_serie("\n")
+        ; (0.8.15) la línea entera de una vez (antes, en tres llamadas: «red: »,
+        ; lo de dentro y el salto; entre medias se colaba lo de otro: «red:
+        ; ACPI: tablas cargadas...»)
+        línea_serie[0] := 'r'
+        línea_serie[1] := 'e'
+        línea_serie[2] := 'd'
+        línea_serie[3] := ':'
+        línea_serie[4] := ' '
+        si n > 500 entonces n := 500 fin
+        copiar_memoria(dirección(línea_serie[5]), t, n)
+        línea_serie[5 + n] := '\n'
+        línea_serie[6 + n] := 0
+        al_serie(línea_serie)
     fin
+    variable línea_serie: arreglo [512] de byte
 
     público función apunta4(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32, d: nat32)
         variable datos: arreglo [4] de nat32

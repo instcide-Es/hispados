@@ -76,6 +76,13 @@
 # no se dice: lo que se escribe en la memoria después de la línea) o hasta
 # TQ_TOPE segundos (el doble de SEGUNDOS si no se dice). Así no depende de lo
 # deprisa que vaya el anfitrión (otras pruebas con QEMU a la vez, sin KVM)
+# (0.8.15) «t:espera EXPRESIÓN»: llegado t, no se sigue hasta que el puerto
+# serie (en CP437: sin letras acentuadas en la expresión) tenga una línea así
+# (hasta TQ_ESPERA s, 240 si no se dice); lo que se haya esperado se corre
+# todo lo de después (como con la primera tecla): así una temperatura o una
+# tecla cae en el momento de la prueba que toca (la carga ya en marcha, la
+# batería ya leída...) y no a los N s fijos, que con el anfitrión ocupado
+# llegaban antes de tiempo
 termo_qemu() {
   local img=$1 n=$2 seg=$3 cpu=$4 t=0 o w q ta= sh=0 tope; shift 4
   rm -f $Y/$n.mon
@@ -104,6 +111,14 @@ termo_qemu() {
         fi;;
     esac
     tq_hasta_t $((w + sh))
+    case ${o#*:} in
+      espera\ *)
+        local rx=${o#*:espera } t0=$t
+        while [ $t -lt $((t0 + ${TQ_ESPERA:-240})) ] && kill -0 $q 2> /dev/null && ! LC_ALL=C grep -a -q -- "$rx" $Y/$n.sal; do sleep 1; t=$((t + 1)); done
+        LC_ALL=C grep -a -q -- "$rx" $Y/$n.sal || echo "        (${n}: a los $t s, sin «$rx»: se sigue)"
+        [ $t -gt $t0 ] && sh=$((sh + t - t0))
+        continue;;
+    esac
     printf '%s\n' "${o#*:}" | socat - UNIX-CONNECT:$Y/$n.mon > /dev/null 2>&1
   done
   [ "$ta" != hecho ] && ta=hecho
@@ -381,8 +396,8 @@ if [ -n "${TERMO_SOLO:-}" ]; then
   return
 fi
 # 1. la parada de seguridad; el ratón que pasa (sin repintar), lo ocupado, cada 2 s
-termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
-  "44:sendkey 1" "46:sendkey c" "58:$C" "58:o /b 0x71 91" "70:$C" "70:o /b 0x71 50"
+TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $Y/termo.img t1 150 "-cpu Haswell" "38:mouse_move 40 30" "39:mouse_move -20 25" "40:mouse_move 35 -10" "41:mouse_move -40 -30" "42:sendkey f12" \
+  "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "58:$C" "58:o /b 0x71 91" "59:espera termo: fin de la carga a los" "70:$C" "70:o /b 0x71 50"
 mira "se abre solo al arrancar; el procesador emulado no da temperatura y se dice; la zona de ACPI, su ventilador y el SMBIOS" \
   "escritorio: lanzo .TERMO.BIN" "termo: procesador «Intel Core Processor (Haswell)»" \
   "termo: suceso: sensor «Zona ACPI ._TZ_.TZ01»: 45,0 °C (límite 100,0 °C)" "termo: suceso: ventilador 1: 2400 r.p.m." "equipo «QEMU "
@@ -411,7 +426,7 @@ if [ -n "$N" ] && [ "$N" -le 15 ]; then ok "lo ocupado del procesador en reposo,
 else ko "lo ocupado en reposo: ${N:-no sale en el .LOG} %"; fi
 # 2. el apagón, calentando
 for f in $(mdir -b -i $Y/termo.img@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT)$'); do mdel -i $Y/termo.img@@1M "$f" > /dev/null 2>&1; done
-termo_qemu $Y/termo.img t2 70 "-cpu Haswell" "46:sendkey c" "56:$C" "56:o /b 0x71 80"
+termo_qemu $Y/termo.img t2 70 "-cpu Haswell" "46:sendkey c" "47:espera termo: carga en marcha" "56:$C" "56:o /b 0x71 80" "57:espera termo: estado fase=carga .*=80,0 "
 dd if=$Y/termo.img of=$Y/part.img bs=1M skip=1 status=none
 L=$(mdir -b -i $Y/part.img ::TERMO 2> /dev/null | tr -d ' ')
 if fsck.fat -n $Y/part.img > $Y/fsck.txt 2>&1 && mtype -i $Y/part.img $(echo "$L" | grep '[0-9]\{8\}\.LOG$') | tail -n 1 | grep -q 'DATOS fase=carga max=80,0' \
@@ -428,7 +443,7 @@ mira "al arrancar otra vez: «la última vez se apagó durante la prueba, a 80 �
 [ -w /dev/kvm ] && mira "con KVM: el MSR 19Ch, que este procesador no tiene, da la excepción 13 y el núcleo la recoge" "termo: MSR 19Ch sin sensor: no lo tiene (lectura recogida por el núcleo)"
 # 6. (TERMO) los demás procesadores: -smp 4 (como el MSI GT80: 4 núcleos), sin y con KVM
 mdel -i $Y/termo.img@@1M ::TERMO/INFORME.TXT > /dev/null 2>&1
-termo_qemu $Y/termo.img t4 140 "-smp 4,cores=4,threads=1 -cpu Haswell" "44:sendkey 1" "46:sendkey c" "60:$C" "60:o /b 0x71 91" "72:$C" "72:o /b 0x71 50" "100:screendump $Y/smp.ppm"
+TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $Y/termo.img t4 140 "-smp 4,cores=4,threads=1 -cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "60:$C" "60:o /b 0x71 91" "61:espera termo: fin de la carga a los" "72:$C" "72:o /b 0x71 50" "100:screendump $Y/smp.ppm"
 mira "-smp 4 (sin KVM): al calentar, el núcleo despierta a los otros 3 procesadores, cargan (sus vueltas suben) y se duermen otra vez al parar" \
   "termo: suceso: la carga, en 4 procesadores (este y 3 más: 4 núcleos, 1 hilo por núcleo)" "termo: los demás procesadores, al parar: 3, vueltas de carga: [1-9][0-9]* [1-9][0-9]* [1-9]" \
   "termo: suceso: informe para el técnico"
@@ -450,25 +465,25 @@ else ko "(potencia) en QEMU: $(grep 'termo: potencia' $Y/t4.txt | head -n 3 | tr
 mdel -i $Y/termo.img@@1M ::TERMO/INFORME.TXT > /dev/null 2>&1
 local B="o /b 0x70 0x60"
 TQ_ACPI="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml" \
-  termo_qemu $Y/termo.img t12 390 "-smp 4,cores=2,threads=2 -cpu Haswell" "2:$B" "2:o /b 0x71 42" "3:o /b 0x70 0x61" "3:o /b 0x71 2" \
-  "44:sendkey 2" "46:sendkey c" "105:$B" "105:o /b 0x71 40" "170:$B" "170:o /b 0x71 38" "232:$B" "232:o /b 0x71 36" "244:$C" "244:o /b 0x71 91" "256:$C" "256:o /b 0x71 50"
+  TQ_HASTA=tq_informe TQ_TOPE=600 termo_qemu $Y/termo.img t12 390 "-smp 4,cores=2,threads=2 -cpu Haswell" "2:$B" "2:o /b 0x71 42" "3:o /b 0x70 0x61" "3:o /b 0x71 2" \
+  "44:sendkey 2" "46:sendkey c" "47:espera termo: carga en marcha" "105:$B" "105:o /b 0x71 40" "170:$B" "170:o /b 0x71 38" "232:$B" "232:o /b 0x71 36" "262:$C" "262:o /b 0x71 91" "263:espera termo: fin de la carga a los" "274:$C" "274:o /b 0x71 50"
 mira "-smp 4 con 2 núcleos de 2 hilos (CPUID 0Bh): lo dice bien; y la batería sin enchufar: lo que gasta (ACPI _BST)" \
   "termo: topología: CPUID 0Bh sí, 1 bits de hilo en el APIC" "termo: suceso: la carga, en 4 procesadores (este y 3 más: 2 núcleos, 2 hilos por núcleo)" \
   "termo: suceso: batería: SIN enchufar" "termo: suceso: batería: gasta unos 11,0 W (ACPI, _BST)" "termo: suceso: informe para el técnico"
 if mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | grep -q 'Consumo sin enchufar: unos 11,0 W' \
-   && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'Medido aquí: del 42 % al 36 % en [34] min' \
+   && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'Medido aquí: del 42 % al 36 % en [3-9] min' \
    && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'con la batería llena, unas [0-9]* h [0-9]* min' \
    && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'prueba de esfuerzo, que gasta mucho más'; then
   ok "INFORME.TXT: el consumo (11,0 W), lo que ha bajado la batería y la autonomía que sale, con la nota de la prueba de esfuerzo"
 else ko "INFORME.TXT, la batería: $(mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | grep -A5 '^Batería' | tr '\n' ' ')"; fi
 if [ -w /dev/kvm ]; then
-  termo_qemu $Y/termo.img t5 120 "-enable-kvm -cpu host -smp 4" "48:sendkey 1" "50:sendkey c" "78:$C" "78:o /b 0x71 91"
+  termo_qemu $Y/termo.img t5 120 "-enable-kvm -cpu host -smp 4" "48:sendkey 1" "50:sendkey c" "51:espera termo: carga en marcha" "78:$C" "78:o /b 0x71 91"
   mira "-smp 4 con KVM: lo mismo (los 3, a cargar y luego, dormidos)" "termo: suceso: la carga, en 4 procesadores (este y 3 más" \
     "termo: los demás procesadores, al parar: 3, vueltas de carga: [1-9][0-9]* [1-9][0-9]* [1-9]"
 fi
 termo_parones
 termo_ram
-termo_qemu $Y/termo.img t6 70 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "56:$C" "56:o /b 0x71 91"
+TQ_HASTA=tq_informe TQ_TOPE=300 termo_qemu $Y/termo.img t6 70 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "56:$C" "56:o /b 0x71 91"
 mira "con un solo procesador: lo dice y carga solo este" "termo: suceso: la carga, en este procesador solo: los demás no (ningún otro procesador ha contestado"
 mira "(NVIDIA) sin gráficas NVIDIA (QEMU): lo dice, sin colgarse" "termo: suceso: gráficas NVIDIA: no hay gráficas NVIDIA (ninguna en el PCI"
 if mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | grep -q 'No hay gráficas NVIDIA en el PCI'; then ok "(NVIDIA) INFORME.TXT: «GRÁFICAS (NVIDIA)» dice «No hay gráficas NVIDIA en el PCI»"
@@ -697,7 +712,7 @@ termo_enviar() {
   else ko "(1.2.1) el HTTPS de prueba con la cadena de LE no arranca: $(tail -n 2 $E/tle.err | tr '\n' ' ')"; fi
   kill $PID_PHP $PID_TLS $PID_LE 2> /dev/null; wait $PID_PHP $PID_TLS $PID_LE 2> /dev/null
 }
-tq_envio_acabado() { grep -a -q 'termo: env[^:]*: resultado: ' $1; }   # (el .sal, en CP437)
+tq_envio_acabado() { LC_ALL=C grep -a -q 'termo: env[^:]*: resultado: ' $1; }   # (el .sal, en CP437)
 
 # (TERMO 1.2) 8c. La carga fuerte (SSE2): con «cargafuerte» en la línea del
 # cargador empieza en fuerte; F la cambia (ligera y otra vez fuerte); con 4
@@ -711,7 +726,7 @@ termo_fuerte() {
   [ -w /dev/kvm ] && cpu="-enable-kvm -cpu host -smp 4"
   termo_ram_img $R "cargafuerte"
   for f in $(mdir -b -i $R@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT|EST)$'); do mdel -i $R@@1M "$f" > /dev/null 2>&1; done
-  TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $R tf1 150 "$cpu" "43:sendkey f" "44:sendkey f" "45:sendkey 1" "46:sendkey c" "106:$C" "106:o /b 0x71 91" "120:$C" "120:o /b 0x71 50"
+  TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $R tf1 150 "$cpu" "43:sendkey f" "44:sendkey f" "45:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "106:$C" "106:o /b 0x71 91" "107:espera termo: fin de la carga a los" "120:$C" "120:o /b 0x71 50"
   mira "(1.2) la carga fuerte: el núcleo enciende el SSE2; «cargafuerte» la pone por omisión; F la cambia; la hija y los otros 3 procesadores, con SSE2; la parada de seguridad a 91 °C, igual" \
     "termo: coma flotante del núcleo: FXSAVE, SSE y SSE2; la carga, por omisión: fuerte (SSE2)" "termo: suceso: la carga, ahora: ligera" "termo: suceso: la carga, ahora: fuerte" \
     "termo: prueba 1: empieza «Calentar fuerte" "termo: carga en marcha (fuerte, SSE2)" "termo: carga fuerte (SSE2): este (la tarea hija) y 3 de los 3 procesadores más" \
@@ -732,7 +747,11 @@ termo_fuerte() {
     echo "termo-fuerte: $mfl" >> $Y/fuerte-cifras.txt
   else ko "(1.2) sin las vueltas de la carga fuerte: «$v» «$n» «$seg»"; fi
 }
-tq_informe() { grep -a -q 'termo: suceso: informe para el técnico' $1; }
+# (0.8.15) con LC_ALL=C y sin letras acentuadas: el .sal va en CP437 y, con
+# un idioma UTF-8, ni «técnico» ni «[^:]» casan con sus octetos (la espera
+# llegaba siempre al tope)
+tq_informe() { LC_ALL=C grep -a -q 'termo: suceso: informe para el t' $1; }
+tq_parada() { LC_ALL=C grep -a -q 'termo: fin de la carga a los' $1; }   # (0.8.15) la parada de seguridad
 
 # (TERMO 1.2.1) 8e. El ritmo de la carga, con KVM y -smp 4 (el ASUS GL553VD,
 # 26/11/2026: con la 1.2 el contador iba de 4 en 4 s y las líneas DATOS cada
@@ -814,7 +833,7 @@ termo_alimentacion() {
   # llegaban (el VPS y el PC de Albinyana, 25/11)
   TQ_HASTA=tq_informe TQ_TOPE=480 TQ_ACPI="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml" \
     termo_qemu $R ta1 200 "$cpu" "2:$B" "2:o /b 0x71 90" "3:$E" "3:o /b 0x71 3" \
-    "20:sendkey 1" "20:sendkey c" "52:$E" "52:o /b 0x71 2" "70:$B" "70:o /b 0x71 86" "100:$B" "100:o /b 0x71 82" "140:$C" "140:o /b 0x71 91" "152:$C" "152:o /b 0x71 50"
+    "20:sendkey 1" "20:sendkey c" "21:espera termo: carga en marcha" "52:$E" "52:o /b 0x71 2" "70:$B" "70:o /b 0x71 86" "100:$B" "100:o /b 0x71 82" "140:$C" "140:o /b 0x71 91" "141:espera termo: fin de la carga a los" "152:$C" "152:o /b 0x71 50"
   mira "(1.2) Calentar espera a la primera lectura de ACPI (y lo dice); la alimentación, con todas las lecturas: desenchufado a mitad, la prueba es «con batería»" \
     "termo: suceso: Calentar: se espera a la primera lectura de ACPI" "termo: suceso: Calentar: ya está la primera lectura de ACPI (a los [0-9]* s de pedirlo): se empieza" \
     "termo: prueba 1: empieza «Calentar enchufado (5 min)»" "termo: suceso: OJO: durante la prueba de esfuerzo se ha desenchufado el cargador" \
@@ -944,7 +963,7 @@ termo_uefi() {
   fi
   cp $OV/OVMF_VARS_4M.fd $Y/vars64.fd
   TQ_FIRM="-machine q35 -fw_cfg name=opt/ovmf/X-PciMmio64Mb,string=0 -drive if=pflash,format=raw,readonly=on,file=$OV/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=$Y/vars64.fd" \
-    termo_qemu $Y/termo.img t8 110 "-smp 2 -cpu Haswell" "60:sendkey 1" "62:sendkey c" "76:$C" "76:o /b 0x71 91"
+    TQ_HASTA=tq_parada TQ_TOPE=300 termo_qemu $Y/termo.img t8 110 "-smp 2 -cpu Haswell" "60:sendkey 1" "62:sendkey c" "63:espera termo: carga en marcha" "76:$C" "76:o /b 0x71 91"
   mira "por UEFI (OVMF): GRUB EFI arranca la primera entrada, la del Termómetro, que se abre solo; ACPI.BIN, con la RSDP que le pasa el núcleo, ve la zona de la SSDT de prueba" \
     "escritorio: lanzo .TERMO.BIN" "termo: suceso: sensor «Zona ACPI ._TZ_.TZ01»: 45,0 °C (límite 100,0 °C)" "termo: suceso: ACPI (ACPI.BIN): 2 zonas térmicas"
   mira "por UEFI, la carga en los 2 procesadores (el trampolín en la memoria baja libre del mapa de UEFI) y la parada de seguridad" \
@@ -1026,7 +1045,7 @@ termo_ram() {
   # (Intro antes: si sale el aviso de que la vez anterior no se cerró, el primer Esc solo lo cerraría)
   R=$Y/ram5.img; termo_ram_img $R ""
   # (0.8.12) hasta que se cancele (con el anfitrión cargado, a los 70 s aún no)
-  TQ_HASTA=tq_ram_cancelada TQ_TOPE=200 termo_qemu $R ram5 70 "$kvm -smp 2" "44:sendkey ret" "46:sendkey m" "48:sendkey c" "50:sendkey esc"
+  TQ_HASTA=tq_ram_cancelada TQ_TOPE=200 termo_qemu $R ram5 70 "$kvm -smp 2" "44:sendkey ret" "46:sendkey m" "47:espera termo: suceso: EMPIEZA la prueba de la memoria RAM" "48:sendkey c" "50:sendkey esc"
   mira "(RAM) Esc la para; «Calentar» espera a que acabe" "termo: suceso: Calentar: espere a que acabe la prueba de la memoria RAM" "termo: suceso: memoria RAM: Cancelada (Esc)"
   ! grep -q 'termo: calentar ' $S || ko "(RAM) se ha puesto a calentar con la prueba de la RAM en marcha"
 }

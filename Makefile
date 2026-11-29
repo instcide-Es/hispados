@@ -355,6 +355,10 @@ DXL = -l $(B)/DDRAW.DLL -l $(B)/DSOUND.DLL -l $(B)/DINPUT.DLL -l $(B)/WINMM.DLL
 $(B)/WINDX.EXE: tests/progs/windx.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
 	$(CC32) -c $< -o $(B)/windx.o
 	python3 tools/elf2pe.py --gui -o $@ $(DXL) $(W32L) $(B)/windx.o
+# (MULTIMEDIA) la prueba de la API multimedia de Hispa-Pentium (castel/pruebas.sh, SOLO=multimedia)
+$(B)/MMPRUEBA.EXE: tests/progs/mmprueba.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
+	$(CC32) -c $< -o $(B)/mmprueba.o
+	python3 tools/elf2pe.py --gui -o $@ $(DXL) $(W32L) $(B)/mmprueba.o
 # [DX] «Naves», el juego de ejemplo de Hispa32 (w32/naves/, tests/run_naves_tests.sh)
 $(B)/NAVES.EXE: w32/naves/naves.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
 	$(CC32) -c $< -o $(B)/naves.o

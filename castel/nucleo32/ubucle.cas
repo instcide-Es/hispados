@@ -2,7 +2,10 @@
 ;  ubucle.cas - un programa de usuario de Hispa-Pentium que no acaba nunca
 ;  (BUCLE.BIN en el disco), para probar Ctrl+C: da vueltas sin llamar al
 ;  sistema; o, con el argumento «duerme», duerme sin fin; con «tecla», espera
-;  teclas; con «escribe», escribe sin parar en el archivo BUCLE.DAT.
+;  teclas; con «escribe», escribe sin parar en el archivo BUCLE.DAT; con
+;  «lineas», (0.8.15) él y otro BUCLE.BIN a la vez escriben 300 líneas cada
+;  uno, cada línea en cinco trozos (el cerrojo por líneas de consola.cas: no
+;  se pueden mezclar) y acaba.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UBucle
@@ -14,6 +17,27 @@ módulo UBucle
     variable args: arreglo [128] de byte
     variable trozo: arreglo [1000] de byte
     variable vueltas: nat32
+
+    ; (0.8.15) un rato sin llamar al sistema: que el reloj cambie de tarea a media línea
+    función un_rato(n: nat32)
+        variable k: nat32
+        para k desde 1 hasta n hacer vueltas := vueltas + k fin
+    fin
+
+    función líneas(letra: nat32)
+        variable i: nat32
+        para i desde 1 hasta 300 hacer
+            escribir("lineas ")
+            un_rato(1000)
+            escribir_car(letra)
+            un_rato(1000)
+            escribir(" n=")
+            un_rato(1000)
+            escribir(i)
+            un_rato(1000)
+            escribir(" fin\n")
+        fin
+    fin
 
     función principal(): byte
         variable m, i: nat32
@@ -27,6 +51,16 @@ módulo UBucle
                 i := tecla()
                 escribir("tecla ", i, "\n")
             fin
+        sino si iguales(args, "lineas") entonces
+            ; (0.8.15) dos a la vez: este (la A) y otro (la B)
+            m := lanzar("BUCLE.BIN", "lineasb")
+            líneas('A')
+            si no es_error(m) entonces esperar(m) fin
+            escribir("bucle: lineas hechas\n")
+            devolver 0
+        sino si iguales(args, "lineasb") entonces
+            líneas('B')
+            devolver 0
         sino si iguales(args, "escribe") entonces
             escribir("bucle: escribo sin parar en BUCLE.DAT (Ctrl+C para acabar)\n")
             para i desde 0 hasta 999 hacer trozo[i] := 'a' + i mod 26 fin

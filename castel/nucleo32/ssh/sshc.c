@@ -185,6 +185,33 @@ static u32 tecla_espera(void)
  * acabar (hasta 2 MB): para ver con vt_prueba lo que ha pintado el terminal */
 static char graba_ruta[80];
 
+/* (AUDITORÍA P6) la carpeta de las llaves del cliente: con usuarios, la de
+ * cada uno (X:\USUARIOS\<c>\AJUSTES\SSH: solo la abren su dueño Y SSH.BIN,
+ * el núcleo: DE_USUARIO_SELLADA; lo de \HISPA\SSH lo mueve el núcleo al
+ * entrar el primer usuario); sin ellos, la de siempre (\HISPA\SSH) */
+static void carpeta_de_llaves(void)
+{
+	char u[160];
+	u32 k;
+	int n;
+
+	h_ruta(carpeta, sizeof carpeta, "SSH");
+	k = sc(SC_USUARIOS, 4, (u32)u, sizeof u - 1);
+	if (ES_ERROR(k) || k <= 2 || k >= sizeof u)
+		return;
+	u[k] = 0;
+	while (k > 0 && u[k - 1] == '\\')
+		u[--k] = 0;
+	if (u[1] == ':')
+		memmove(u, u + 2, strlen(u + 2) + 1);
+	if (strlen(u) + 16 >= sizeof carpeta)
+		return;
+	formatear(carpeta, sizeof carpeta, "%c:%s\\AJUSTES", h_sistema, u);
+	h_carpeta(carpeta);
+	n = (int)strlen(carpeta);
+	formatear(carpeta + n, (int)sizeof carpeta - n, "\\SSH");
+}
+
 /* (AUDITORÍA P5) ¿vale la ruta de «-g» para grabar ahí? SSH.BIN escribe con
  * su sello, que puede tocar \HISPA\SSH (la llave del equipo, ID_ED.SSH, y
  * los servidores conocidos, CONOCIDO.TXT): con «-g C:\HISPA\SSH\ID_ED.SSH»
@@ -252,7 +279,9 @@ static int graba_vale(const char *r)
 		while (k > 0 && u[k - 1] == '\\')
 			u[--k] = 0;
 		i = (u[1] == ':') ? 2 : 0;	/* sin la unidad */
-		return empieza_por(ab, u + i) && ab[strlen(u + i)] == '\\';
+		/* (AUDITORÍA P6) ni en su AJUSTES (sus llaves: AJUSTES\SSH) */
+		return empieza_por(ab, u + i) && ab[strlen(u + i)] == '\\'
+		       && !empieza_por(ab + strlen(u + i), "\\AJUSTES");
 	}
 	return !empieza_por(ab, "\\HISPA");
 }
@@ -1569,7 +1598,7 @@ int principal(void)
 
 	h_argumentos(a, sizeof a);
 	h_inicia("ssh");
-	h_ruta(carpeta, sizeof carpeta, "SSH");
+	carpeta_de_llaves();			/* (AUDITORÍA P6) */
 	h_carpeta(carpeta);
 	sc(SC_ATENDER_CORTE, 1, 0, 0);
 	p = a;
@@ -1595,7 +1624,7 @@ int principal(void)
 		if (i)
 			h_carpeta(carpeta);
 		else
-			h_ruta(carpeta, sizeof carpeta, "SSH");
+			carpeta_de_llaves();		/* (AUDITORÍA P6) */
 	}
 	if (h_empieza(p, "-t ")) {
 		/* (TERMO) -t ANCHOxALTO: la ventana, de esa medida (si no, la de la pantalla) */

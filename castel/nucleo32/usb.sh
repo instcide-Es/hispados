@@ -151,6 +151,15 @@ if [ -n "${TERMO:-}" ]; then
   # la memoria) (termo/prepara_memoria.sh: lo de cada memoria es distinto)
   bash $AQUI/termo/prepara_memoria.sh $W/termo
 fi
+# (CD-MÚSICA) con PRUEBA_CD_MUSICA=1, la memoria de prueba del CD de música: el
+# Reproductor (REPRODUC.BIN, en la raíz y como módulo) y, primero en el menú,
+# el escritorio con «reproducecd»: el Reproductor espera un CD de música,
+# apunta lo que ve en X:\CDMUSICA.LOG y lo toca (por UEFI y por la BIOS)
+if [ -n "${PRUEBA_CD_MUSICA:-}" ]; then
+  bash $AQUI/reproductor/hacer.sh $W/f/REPRODUC.BIN > /dev/null
+  MODULOS="$MODULOS  module /REPRODUC.BIN REPRODUC.BIN
+"
+fi
 cp $W/f/* $W/m/
 # (0.8.12b) el firmware de las tarjetas Wi-Fi, a X:\FIRMWARE
 if [ -n "${FIRMWARE_DIR:-}" ]; then mkdir -p $W/m/FIRMWARE; cp "$FIRMWARE_DIR"/* $W/m/FIRMWARE/; fi
@@ -260,6 +269,12 @@ G
     I2="$I2
 "
     echo 'if [ "$grub_platform" = efi ]; then'
+    # (CD-MÚSICA) y por UEFI, también primero
+    if [ -n "${PRUEBA_CD_MUSICA:-}" ]; then
+      menu_efi "1. CD de musica (UEFI): el escritorio y el Reproductor con el CD" ESCRIT8.BIN "escritorio $N amedida reproducecd" "$M2" auto
+      menu_efi "2. CD de musica (UEFI, 800 x 600)" ESCRIT8.BIN "escritorio $N reproducecd" "$M2" "800x600x32,800x600,auto"
+      menu_efi "3. CD de musica SIN ACPI (UEFI)" ESCRIT8.BIN "escritorio $N sinacpi reproducecd" "$M2" auto
+    fi
     # (TERMO) y por UEFI, también primero
     if [ -n "${TERMO:-}" ]; then
       menu_efi "Termometro (UEFI): medir la temperatura (la pantalla a su medida)" ESCRIT8.BIN "escritorio $N amedida termo" "$M2" auto
@@ -390,6 +405,12 @@ G
   # veía enorme): GRUB no deja saber desde el menú si hay EDID, así que la
   # primera pide 1920 x 1080, 1366 x 768 o 1024 x 768 (la primera que dé la
   # BIOS) y solo si no, «auto»; la de la pantalla (EDID), en la segunda
+  # (CD-MÚSICA) por la BIOS (CSM), lo mismo
+  if [ -n "${PRUEBA_CD_MUSICA:-}" ]; then
+    entrada "1. CD de musica (BIOS): el escritorio y el Reproductor con el CD" ESCRIT8.BIN "escritorio $N amedida reproducecd" "auto"
+    entrada "2. CD de musica (BIOS, 800 x 600)" ESCRIT8.BIN "escritorio $N reproducecd"
+    entrada "3. CD de musica SIN ACPI (BIOS)" ESCRIT8.BIN "escritorio $N sinacpi reproducecd"
+  fi
   if [ -n "${TERMO:-}" ]; then
     entrada "Termometro: medir la temperatura (1920 x 1080, 1366 x 768 o 1024 x 768)" ESCRIT8.BIN "escritorio $N termo" "1920x1080x32,1920x1080x24,1366x768x32,1366x768x24,1024x768x32,1024x768x24,auto"
     entrada "Termometro con carga FUERTE (SSE2: para llegar a PL1/PL2)" ESCRIT8.BIN "escritorio $N termo cargafuerte" "1920x1080x32,1920x1080x24,1366x768x32,1366x768x24,1024x768x32,1024x768x24,auto"

@@ -37,8 +37,8 @@
 ;  se pone en marcha con CTRL_REG1 (1Bh) y da X, Y y Z desde 06h (el octeto
 ;  alto, el segundo; 1 g = 64): derecho (Y = -64) hasta 14 s después de
 ;  empezar el guion; luego girado (X = +64: la tableta, 90 grados a la
-;  derecha). A los 17 s, un toque en (1256, 745) de la pantalla táctil: con
-;  la pantalla girada 270 grados, el botón Inicio. Y en la I2C1, el medidor
+;  derecha). A los 17 s, un toque en (23, 54) de la pantalla táctil: con
+;  la pantalla girada 90 grados (0.8.15; antes 270), el botón Inicio. Y en la I2C1, el medidor
 ;  de la batería en 55h (órdenes de dos octetos, como las lee su _BST: 04h
 ;  3812 mV, 0Ch quedan 4197 mAh, 0Eh 6460 llena, 10h -300 mA).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -191,6 +191,8 @@ módulo Tactilsim
             caso 0x0C: v := 4197
             caso 0x0E: v := 6460
             caso 0x10: v := 0xFED4
+            caso 0x3C: v := 7900                    ; (0.8.15) DesignCapacity: la de fábrica
+            caso 0x2A: v := 312                     ; (0.8.15) CycleCount: los ciclos de carga
             caso 0x1C: v := 65
         fin
         resp[0] := byte(v yb 0xFF)
@@ -229,8 +231,8 @@ módulo Tactilsim
         fin
         ; (TÁCTIL 2, «tactilsim=acer») con la pantalla ya girada, el botón Inicio
         si sim_acer y ms >= 17000 y ms < 17150 entonces
-            x := 1256
-            yy := 745
+            x := 23                             ; (0.8.15: la pantalla, girada 90, lo que dice el acelerómetro)
+            yy := 54
             devolver cierto
         fin
         devolver falso
