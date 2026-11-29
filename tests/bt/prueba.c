@@ -122,7 +122,7 @@ int bt_firmware(const char *nombre, u8 *d, u32 cabe)
 
 /* lo que el núcleo recibe para los teclados y los ratones */
 static int hid_altas[4], hid_clase[4], hid_n;
-static u8 hid_ult[4][16];
+static u8 hid_ult[4][16];	/* (los 16 primeros) */
 static int hid_ult_n[4], hid_desc_n[4];
 
 void bt_hid(int op, int r, int clase, const u8 *d, int n)
@@ -136,7 +136,7 @@ void bt_hid(int op, int r, int clase, const u8 *d, int n)
 		hid_altas[r]++;
 		hid_clase[r] = clase;
 		hid_desc_n[r] = n;
-		printf("prueba: HID alta %d (%s, descriptor de %d)\n", r, clase == HID_TECLADO ? "teclado" : "ratón", n);
+		printf("prueba: HID alta %d (%s, descriptor de %d)\n", r, clase == HID_TECLADO ? "teclado" : clase == HID_MANDO ? "mando" : "ratón", n);
 	} else if (op == HID_INFORME) {
 		hid_n++;
 		memcpy(hid_ult[r], d, n > 16 ? 16 : n);
@@ -555,6 +555,8 @@ static void prueba_ble(void)
 		mira(r >= 0 && hid_altas[r] && hid_clase[r] == HID_RATON && hid_desc_n[r] == 0 && hid_ult_n[r] == 3 && hid_ult[r][0] == 1 &&
 		     hid_ult[r][1] == 7 && hid_ult[r][2] == (u8)-2, "lo que mueve llega al núcleo: un ratón de arranque (el botón, +7, -2)");
 	}
+	HASTA(3, mod_le_param >= 1);
+	mira(mod_le_param >= 1, "(Bluetooth-4) el ratón pide otros parámetros (L2CAP LE 12h): se le contesta que sí y se pide al adaptador (2013h); los ACL por LE, con la frontera 00");
 	/* el teclado: el código, a teclear en él (y mal la primera vez) */
 	mira(bt_empareja(dir_de(R_BLE_TECLADO)) == 0, "emparejar el teclado BLE: empieza");
 	HASTA(10, bt.em == EM_TECLEAR);
@@ -621,26 +623,36 @@ static void prueba_ble(void)
 static void prueba_mando(void)
 {
 	struct aparato *a;
-	int antes;
+	int modo;
 
-	printf("== un mando cuyo SDP no dice HID ==\n");
-	arranca(MOD_GENERICO);
-	bt_enciende();
-	mod_emparejable(R_MANDO, 1);
-	bt_busca();
-	HASTA(20, !bt.buscando);
-	a = ap(R_MANDO);
-	mira(a && a->visto && ((a->clase >> 8) & 0x1F) == 5, "visto el mando (clase 002508)");
-	memset(hid_altas, 0, sizeof hid_altas);
-	antes = hid_n;
-	bt_empareja(dir_de(R_MANDO));
-	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
-	a = ap(R_MANDO);
-	mira(a->emparejado && a->es_hid && a->mando && a->estado == A_LISTO && mod_protocolo(R_MANDO) == -1,
-	     "emparejado; sin HID en su SDP, sus canales HID se abren igual (como Linux), sin cambiarle el protocolo");
-	HASTA(2, mod_mueve(R_MANDO, 1, 2, 0, 0) == 0);
-	HASTA(2, 0);
-	mira(hid_n == antes && !hid_altas[0] && !hid_altas[1] && mod_conectado(R_MANDO), "sus informes no van al núcleo (todavía), y sigue conectado");
+	for (modo = 1; modo <= 2; modo++) {
+		printf("== un mando cuyo SDP %s ==\n", modo == 1 ? "no dice HID" : "no se deja recorrer (con su 0206h)");
+		arranca(MOD_GENERICO);
+		bt_enciende();
+		mod_mando_sdp(R_MANDO, modo);
+		mod_emparejable(R_MANDO, 1);
+		bt_busca();
+		HASTA(20, !bt.buscando);
+		a = ap(R_MANDO);
+		mira(a && a->visto && ((a->clase >> 8) & 0x1F) == 5, "visto el mando (clase 002508)");
+		memset(hid_altas, 0, sizeof hid_altas);
+		memset(hid_clase, 0, sizeof hid_clase);
+		memset(hid_ult_n, 0, sizeof hid_ult_n);
+		bt_empareja(dir_de(R_MANDO));
+		HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+		a = ap(R_MANDO);
+		if (modo == 1)
+			mira(a->emparejado && a->es_hid && a->mando && a->estado == A_LISTO && mod_protocolo(R_MANDO) == -1,
+			     "emparejado; sin HID en su SDP, sus canales HID se abren igual (como Linux), sin cambiarle el protocolo");
+		else
+			mira(a->emparejado && a->es_hid && a->mando && a->desc_n == 66, "su 0206h, buscado a ojo: el descriptor (66 octetos) y que es un mando");
+		HASTA(2, mod_mando(R_MANDO, 0x0005, 2, 0x1234, 0xFFFF) == 0);
+		HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+		mira(a->r_rat >= 0 && hid_altas[a->r_rat] && hid_clase[a->r_rat] == HID_MANDO && hid_desc_n[a->r_rat] == 66 && hid_ult_n[a->r_rat] == 12 &&
+		     hid_ult[a->r_rat][0] == 0x3F && hid_ult[a->r_rat][1] == 5, "al núcleo, como mando de juegos: el descriptor del informe 3Fh de Switch y sus informes");
+		mira(mod_conectado(R_MANDO), "y sigue conectado");
+	}
+	mod_mando_sdp(R_MANDO, 1);
 }
 
 /* (BT-UART) la Realtek RTL8723BS por la UART (el Acer One 10): el H5, su

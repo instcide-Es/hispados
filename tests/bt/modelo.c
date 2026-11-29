@@ -392,9 +392,29 @@ static void abre_el(struct remoto *r, u16 psm)
 /* SDP: lo de su registro HID, partido de 100 en 100 (para que haga falta seguir) */
 static int registro(struct remoto *r, u8 *d)
 {
-	if (r->sdp_mal) {
+	if (r->sdp_mal == 1) {
 		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
 		return 2;
+	}
+	if (r->sdp_mal == 2) {
+		/* (Bluetooth-4) un registro con un identificador de 32 bits (0A) por
+		 * delante, que no se deja recorrer, y luego 0001h (1124h) y 0206h */
+		static const u8 desc[] = {
+			0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x3F, 0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+			0x95, 0x10, 0x81, 0x02, 0x05, 0x01, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42, 0x75, 0x04,
+			0x95, 0x01, 0x81, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00, 0x27, 0xFF, 0xFF, 0x00, 0x00, 0x75,
+			0x10, 0x95, 0x04, 0x81, 0x02, 0xC0 };
+		int n = 0, k, s1, s2, s3, s4;
+		d[n++] = 0x35, s1 = n++;		/* la lista */
+		d[n++] = 0x35, s2 = n++;		/* el registro */
+		d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
+		d[n++] = 0x09, d[n++] = 0x00, d[n++] = 0x01, d[n++] = 0x35, d[n++] = 3, d[n++] = 0x19, d[n++] = 0x11, d[n++] = 0x24;
+		d[n++] = 0x09, d[n++] = 0x02, d[n++] = 0x06, d[n++] = 0x35, s3 = n++, d[n++] = 0x35, s4 = n++;
+		d[n++] = 0x08, d[n++] = 0x22, d[n++] = 0x25, d[n++] = sizeof desc;
+		for (k = 0; k < (int)sizeof desc; k++)
+			d[n++] = desc[k];
+		d[s4] = n - s4 - 1, d[s3] = n - s3 - 1, d[s2] = n - s2 - 1, d[s1] = n - s1 - 1;
+		return n;
 	}
 	int n = 0, k, ini, ini2;
 
@@ -585,6 +605,8 @@ static void l2_del_anfitrion(struct remoto *r, const u8 *d, int n)
 			att_r(r, d, l);
 		else if (cid == 6)
 			smp_r(r, d, l);
+		else if (cid == 5 && l >= 6 && d[0] == 0x13 && d[1] == 0x33 && !d[4])
+			mod_le_param++;	/* (Bluetooth-4) aceptada */
 		else
 			fallo("BLE: un canal que no es el ATT ni el SMP", cid);
 		return;
@@ -797,13 +819,14 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 /* ================================================== (BLE) el ratón y el teclado BLE */
 void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
 void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
-int mod_le_emparejados, mod_le_falla;
+int mod_le_emparejados, mod_le_falla, mod_le_param;
 static u16 handle_caido = 0xFFFF;		/* (Bluetooth-3) el de la conexión que no llegó a hacerse */
 static int le_pendiente, le_lista;		/* la LE Create Connection del anfitrión: 1 a uno, 2 con la lista */
 static int le_quien;				/* (a uno) a cuál */
 static u8 le_wl[8][7];
 static int n_wl;
 #define P_LE_CONN 11
+#define P_LE_PARAM 12
 
 /* las asas del GATT de los dos (las mismas): el servicio HID de 0001 a 0008 */
 #define H_SERV 0x0001
@@ -1196,6 +1219,34 @@ static void orden(const u8 *d, int n, int por_granel)
 		n_wl = 0;
 		cc0(op);
 		return;
+	/* (Bluetooth-4) los búferes de LE (27 octetos, 8 a la vez, como la
+	 * RTL8723BS), los rasgos y la versión del otro, cambiar los parámetros */
+	case 0x2002:
+		o[0] = 0, o[1] = 27, o[2] = 0, o[3] = 8;
+		cc(op, o, 4);
+		return;
+	case 0x2016:
+	case 0x2013:
+		cs(op, 0);
+		if ((r = por_handle(le16(p)))) {
+			u8 q[12];
+			memset(q, 0, sizeof q);
+			q[0] = op == 0x2016 ? 0x04 : 0x03;
+			q[2] = r->handle, q[3] = r->handle >> 8;
+			if (op == 0x2016)
+				q[4] = 0x01;
+			else
+				memcpy(q + 4, p + 4, 6);	/* (el intervalo, la latencia y la supervisión pedidos) */
+			ev(0x3E, q, op == 0x2016 ? 12 : 10);
+		}
+		return;
+	case 0x041D:
+		cs(op, 0);
+		if ((r = por_handle(le16(p)))) {
+			u8 q[8] = { 0, r->handle, r->handle >> 8, 6, 93, 0, 0x01, 0x00 };
+			ev(0x0C, q, 8);
+		}
+		return;
 	case 0x2011:
 		if (n_wl < 8)
 			memcpy(le_wl[n_wl++], p, 7);
@@ -1422,7 +1473,9 @@ static void acl(const u8 *d, int n)
 		fallo("ACL a una conexión que no hay", h);
 		return;
 	}
-	if (pb == 2) {
+	if (r->le && pb != 0 && pb != 1)
+		fallo("ACL por LE con la frontera de BR/EDR (10): un LE solo admite 00 («start non-flushable»)", pb);
+	if (pb == 2 || (r->le && pb == 0)) {
 		if (l < 2)
 			return;
 		r->ens_quiere = 4 + le16(d + 4);
@@ -1483,9 +1536,18 @@ void mod_tic(u32 t)
 				programa(P_LE, pend[i].r, 100);
 			}
 			break;
+		case P_LE_PARAM:
+			/* (Bluetooth-4) el ratón pide otros parámetros, como los de verdad */
+			if (r->conectado && r->le) {
+				u8 q[12] = { 0x12, 0x33, 8, 0, 0x06, 0, 0x0C, 0, 0, 0, 0xC8, 0 };
+				manda_l2(r, 5, q, 12);
+			}
+			break;
 		case P_LE_CONN:
 			if (le_pendiente && !r->conectado) {
 				le_conn_complete(r, 0);
+				if (pend[i].r == R_BLE && !mod_le_falla)
+					programa(P_LE_PARAM, R_BLE, 5);
 				if (mod_le_falla > 0) {
 					/* (Bluetooth-3) como en el Acer: conecta y a los 80 ms, 3Eh */
 					u8 o[4];
@@ -1648,6 +1710,20 @@ int mod_mueve(int i, int dx, int dy, int b, int rueda)
 }
 
 int mod_en_cargador(void) { return cargador; }
+
+void mod_mando_sdp(int i, int modo) { rem[i].sdp_mal = modo; }
+
+int mod_mando(int i, u16 b, int cruceta, u16 lx, u16 ly)
+{
+	struct remoto *r = &rem[i];
+	u8 d[13] = { 0xA1, 0x3F, b, b >> 8, cruceta, lx, lx >> 8, ly, ly >> 8, 0x00, 0x80, 0x00, 0x80 };
+	int c = canal_int(r);
+
+	if (!c || !r->cifrado)
+		return -1;
+	manda_l2(r, c, d, 13);
+	return 0;
+}
 
 void mod_auto(const char *t)
 {

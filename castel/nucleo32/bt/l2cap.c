@@ -289,6 +289,17 @@ static void sdp_acaba(struct aparato *a)
 	}
 	a->es_hid = 0;
 	v = atributo(sdp.b, sdp.n, 0x0206, &n);
+	if (!v) {
+		/* (Bluetooth-4) si el registro no se deja recorrer (el «Pro Controller»
+		 * traía 0206h y no se veía), se busca a ojo: el identificador 0206h
+		 * (09 02 06) seguido de una secuencia (35, 36 o 37) */
+		for (k = 0; k + 4 < sdp.n; k++)
+			if (sdp.b[k] == 0x09 && sdp.b[k + 1] == 0x02 && sdp.b[k + 2] == 0x06 && (sdp.b[k + 3] & 0xF8) == 0x30) {
+				v = sdp.b + k + 3, n = sdp.n - k - 3;
+				bt_log("SDP de %s: 0206h (HIDDescriptorList), buscado a ojo en el octeto %u\n", bt_dir_corta(a->dir), k);
+				break;
+			}
+	}
 	if (v) {
 		/* HIDDescriptorList: una lista de (clase 0x22, el descriptor) */
 		l = elemento(v, n, &c, &d);
@@ -316,6 +327,12 @@ static void sdp_acaba(struct aparato *a)
 	a->boot = v && n >= 2 && v[0] == 0x28 && v[1];
 	if (!a->es_hid && atributo(sdp.b, sdp.n, 0x0201, &n))
 		a->es_hid = 1;		/* (sin descriptor, pero HID: con el de arranque) */
+	if (!a->es_hid)
+		for (k = 0; k + 2 < sdp.n; k++)
+			if (sdp.b[k] == 0x19 && sdp.b[k + 1] == 0x11 && sdp.b[k + 2] == 0x24) {
+				a->es_hid = 1;	/* (Bluetooth-4) su clase de servicio (0001h) dice HID (1124h) */
+				break;
+			}
 	/* qué es, por su descriptor: Generic Desktop, teclado (06) o ratón (02) */
 	a->hid_clase = 0;
 	for (k = 0; k + 3 < a->desc_n; k++)
@@ -450,8 +467,36 @@ static void hid_informe(struct aparato *a, const u8 *d, int n)
 		return;
 	d++, n--;
 	if (a->mando) {
-		/* (Bluetooth-2) un mando: sus primeros informes, solo a BT.LOG */
+		/* (Bluetooth-2) un mando: sus primeros informes, a BT.LOG; (Bluetooth-4)
+		 * y al núcleo, como un mando USB (la 244 con la clase 3) */
 		static int vistos;
+		/* (el informe sencillo de los mandos de Switch, 3Fh de 12 octetos:
+		 * 16 botones, la cruceta y 4 palancas de 16 bits; su descriptor de
+		 * verdad empieza por el 30h, que no manda en este modo) */
+		static const u8 switch_3f[] = {
+			0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x3F, 0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+			0x95, 0x10, 0x81, 0x02, 0x05, 0x01, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42, 0x75, 0x04,
+			0x95, 0x01, 0x81, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00, 0x27, 0xFF, 0xFF, 0x00, 0x00, 0x75,
+			0x10, 0x95, 0x04, 0x81, 0x02, 0xC0 };
+		if (a->r_rat < 0 && a->mando == 1) {
+			int r = ranura_libre();
+			if (r >= 0) {
+				a->r_rat = r;
+				if (d[0] == 0x3F && n == 12) {
+					bt_hid(HID_ALTA, r, HID_MANDO, switch_3f, sizeof switch_3f);
+					bt_log("un mando Bluetooth (ranura %u): el informe sencillo de Switch (3Fh), al núcleo\n", r);
+				} else if (a->desc_n) {
+					bt_hid(HID_ALTA, r, HID_MANDO, a->desc, a->desc_n);
+					bt_log("un mando Bluetooth (ranura %u), con su descriptor (%u octetos), al núcleo\n", r, a->desc_n);
+				} else {
+					a->r_rat = -1;
+					a->mando = 2;	/* (sin descriptor: no se sabe leer; solo BT.LOG) */
+					bt_log("un mando Bluetooth sin descriptor: no se le puede dar al núcleo\n");
+				}
+			}
+		}
+		if (a->r_rat >= 0)
+			bt_hid(HID_INFORME, a->r_rat, HID_MANDO, d, n);
 		if (vistos < 5) {
 			char h[70];
 			int i, m = n > 32 ? 32 : n;
@@ -501,8 +546,10 @@ static void hid_baja(struct aparato *a)
 	if (a->r_tec >= 0)
 		bt_hid(HID_BAJA, a->r_tec, HID_TECLADO, 0, 0);
 	if (a->r_rat >= 0)
-		bt_hid(HID_BAJA, a->r_rat, HID_RATON, 0, 0);
+		bt_hid(HID_BAJA, a->r_rat, a->mando ? HID_MANDO : HID_RATON, 0, 0);
 	a->r_tec = a->r_rat = -1;
+	if (a->mando == 2)
+		a->mando = 1;
 }
 
 void l2_corta_hid(struct aparato *a, int unplug)

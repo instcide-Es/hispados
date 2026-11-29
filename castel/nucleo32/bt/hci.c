@@ -335,12 +335,25 @@ int hci_acl(u16 h, const u8 *d, int n)
 {
 	u8 b[1100];
 	int primero = 1, k, mtu = bt.acl_mtu ? bt.acl_mtu : 27;
+	struct aparato *a = por_handle(h);
+	int le = a && a->le_con;
 
+	/* (Bluetooth-4) por BLE: los búferes de LE (si los da) y el principio de un
+	 * paquete con la frontera 00, «start non-flushable», como Linux: el 10
+	 * («flushable») de BR/EDR no vale en un enlace LE, y el ratón no recibía
+	 * nada (ni el Pairing Request) */
+	if (le && bt.le_mtu)
+		mtu = bt.le_mtu;
+	if (le) {
+		bt_log("BLE: ACL a %s: CID %04X, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), n >= 4 ? d[2] | d[3] << 8 : 0,
+		       n, n > 4 ? d[4] : 0, n > 5 ? d[5] : 0, n > 6 ? d[6] : 0, n > 7 ? d[7] : 0, n > 8 ? d[8] : 0, n > 9 ? d[9] : 0, n > 10 ? d[10] : 0,
+		       n > 11 ? d[11] : 0);
+	}
 	if (mtu > 1024)
 		mtu = 1024;
 	while (n > 0) {
 		k = n > mtu ? mtu : n;
-		b[0] = h, b[1] = ((h >> 8) & 0x0F) | (primero ? 0x20 : 0x10);	/* PB: 10 el primero, 01 lo que sigue */
+		b[0] = h, b[1] = ((h >> 8) & 0x0F) | (primero ? (le ? 0x00 : 0x20) : 0x10);	/* PB: 10 el primero (LE: 00), 01 lo que sigue */
 		b[2] = k, b[3] = k >> 8;
 		memcpy(b + 4, d, k);
 		if (tr_envia(TR_ACL, b, 4 + k) < 0)
@@ -638,17 +651,27 @@ static void suceso(const u8 *s, int n)
 				cuenta_anuncio(p + j + 2);
 				a = bt_aparato(p + j + 2, 1);
 				if (a) {
-					int nuevo = !a->visto;
-					a->le = 1, a->le_tipo = p[j + 1], a->visto = 1;
+					/* (Bluetooth-4) una línea por aparato y búsqueda (y otra si
+					 * su nombre llega luego, en la respuesta al escaneo), con el
+					 * tipo de anuncio; al acabar, cuántos de cada uno */
+					int nuevo = !a->visto, sin = !a->nombre[0];
+					u8 tipo = p[j] < 5 ? p[j] : 0;
+					if (tipo != 4)
+						a->le_tipo = p[j + 1];
+					a->le = 1, a->visto = 1;
+					a->le_adv |= 1 << tipo;
+					a->n_anuncios++;
 					a->rssi = (s8)p[j + 9 + dl];
 					mira_anuncio(a, p + j + 9, dl);
-					if (nuevo || (a->hid_le && !(a->sin_nombre & 0x80)))
-						bt_log("Visto por BLE: %s, %s%s%s%s (apariencia %04Xh, dirección %s, %d dBm)\n", bt_dir_corta(a->dir), bt_clase_texto(0, a->aspecto),
-						       a->nombre[0] ? ", " : "", a->nombre, a->hid_le ? ", HID por GATT" : "", a->aspecto,
-						       a->le_tipo ? "al azar" : "pública", a->rssi);
-					if (a->hid_le)
-						a->sin_nombre |= 0x80;
-					bt_estado_cambia();
+					if (nuevo || (sin && a->nombre[0]))
+						bt_log("Visto por BLE: %s, %s%s%s%s (apariencia %04Xh, dirección %s, %s, %d dBm)\n", bt_dir_corta(a->dir),
+						       bt_clase_texto(0, a->aspecto), a->nombre[0] ? ", " : "", a->nombre, a->hid_le ? ", HID por GATT" : "", a->aspecto,
+						       a->le_tipo ? "al azar" : "pública",
+						       tipo == 0 ? "ADV_IND: se puede conectar" : tipo == 1 ? "ADV_DIRECT_IND: dirigido a un equipo" :
+						       tipo == 2 ? "ADV_SCAN_IND: no se puede conectar" : tipo == 3 ? "ADV_NONCONN_IND: no se puede conectar" :
+						       "la respuesta al escaneo", a->rssi);
+					if (nuevo || (sin && a->nombre[0]))
+						bt_estado_cambia();
 				}
 				j += 10 + dl;
 			}
@@ -656,6 +679,8 @@ static void suceso(const u8 *s, int n)
 			le_conectado(p, l);	/* (BLE) LE Connection Complete */
 		else if (l >= 2 && p[0] == 0x0D)
 			anuncio_ext(p, l);	/* (Bluetooth-2) LE Extended Advertising Report */
+		else if (l >= 1)
+			le_suceso(p, l);	/* (Bluetooth-4) los demás: Connection Update, Remote Features, Data Length... */
 		break;
 	case EV_CONN_REQUEST:
 		if (l < 10)
@@ -880,6 +905,10 @@ static void acl(const u8 *b, int n)
 
 	if (!a)
 		return;
+	if (a->le_con)
+		bt_log("BLE: ACL de %s: frontera %u, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), pb, l,
+		       l > 0 ? b[4] : 0, l > 1 ? b[5] : 0, l > 2 ? b[6] : 0, l > 3 ? b[7] : 0, l > 4 ? b[8] : 0, l > 5 ? b[9] : 0, l > 6 ? b[10] : 0,
+		       l > 7 ? b[11] : 0);
 	b += 4;
 	if (pb == 2 || pb == 0) {
 		/* el principio de un paquete L2CAP: su largo, en sus 2 primeros octetos */
@@ -920,6 +949,8 @@ static void anuncio_ext(const u8 *p, int l)
 		if (a) {
 			int nuevo = !a->visto;
 			a->le = 1, a->le_tipo = p[j + 2] & 1, a->visto = 1;
+			a->le_adv |= 0x20;
+			a->n_anuncios++;
 			a->rssi = (s8)p[j + 13];
 			mira_anuncio(a, p + j + 24, dl);
 			if (nuevo)
@@ -1000,6 +1031,7 @@ int bt_arranca(u16 vid, u16 pid)
 	if (!bt.acl_max)
 		bt.acl_max = 1;
 	bt.acl_libres = bt.acl_max;
+	bt.le_mtu = bt.le_max = 0;
 	ssp = bt.rasgos[6] & 0x08;
 	le = bt.rasgos[4] & 0x40;
 	bt_log("Sabe: %s%s%s%s; ACL de %u octetos (%u a la vez)\n", ssp ? "SSP" : "sin SSP (solo el PIN de antes)",
@@ -1043,6 +1075,11 @@ int bt_arranca(u16 vid, u16 pid)
 		memset(p, 0, 8);
 		p[0] = 0x1F;
 		orden_bien(OP_LE_EVENT_MASK, p, 8, r, sizeof r);
+		/* (Bluetooth-4) los búferes de LE: si da 0, van por los del ACL */
+		if (orden_bien(0x2002, 0, 0, r, sizeof r) >= 4) {
+			bt.le_mtu = le16(r + 1), bt.le_max = r[3];
+			bt_log("BLE: búferes de LE: %u octetos (%u a la vez)%s\n", bt.le_mtu, bt.le_max, bt.le_mtu ? "" : ": los del ACL");
+		}
 	}
 	bt.listo = 1;
 	return 0;
@@ -1099,6 +1136,8 @@ void bt_busca(void)
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado) {
 			aparatos[i].visto = 0;
+			aparatos[i].n_anuncios = 0;
+			aparatos[i].le_adv = 0;
 			aparatos[i].sin_nombre &= 0x7F;
 			if (aparatos[i].sin_nombre == 2)
 				aparatos[i].sin_nombre = 1;
@@ -1334,6 +1373,14 @@ void bt_vuelta(void)
 			       !b_anuncios && !b_ev[EV_INQUIRY_RESULT] && !b_ev[EV_INQUIRY_RSSI] && !b_ev[EV_EXT_INQUIRY] ?
 			       " (NADA: la radio no oye; mire la antena y la máscara, abajo)" : "");
 			bt_dice_antena("al acabar de buscar");
+			for (e = 0; e < MAX_APARATOS; e++) {
+				struct aparato *x = &aparatos[e];
+				if (x->usado && x->le && x->n_anuncios)
+					bt_log("Búsqueda: %s %s%s%s: %u anuncios (%s%s%s%s%s%s)\n", bt_dir_corta(x->dir), x->nombre[0] ? "«" : "", x->nombre,
+					       x->nombre[0] ? "»" : "", x->n_anuncios, x->le_adv & 1 ? "ADV_IND " : "", x->le_adv & 2 ? "DIRIGIDO " : "",
+					       x->le_adv & 4 ? "SCAN_IND " : "", x->le_adv & 8 ? "NONCONN " : "", x->le_adv & 16 ? "SCAN_RSP " : "",
+					       x->le_adv & 32 ? "extendido" : "");
+			}
 		}
 		bt_estado_cambia();
 	}

@@ -36,6 +36,7 @@ void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]
 #define OP_LE_SCAN_ENABLE 0x200C
 
 #define CID_ATT 0x0004
+#define CID_LE_SENALES 0x0005
 #define CID_SMP 0x0006
 
 /* los pasos del GATT (a->le_paso) */
@@ -152,7 +153,14 @@ int le_empareja(struct aparato *a)
 	a->estado = A_CONECTANDO;
 	a->desde = bt_tics();
 	bt_em(EM_EN_CURSO, a, 0);
-	bt_log("Emparejar con %s (%s), por BLE\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre");
+	bt_log("Emparejar con %s (%s), por BLE (anuncios: %s%s%s%s%s)\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre",
+	       a->le_adv & 1 ? "ADV_IND " : "", a->le_adv & 2 ? "DIRIGIDO " : "", a->le_adv & 12 ? "sin conexión " : "", a->le_adv & 32 ? "extendido " : "",
+	       a->le_adv ? "" : "ninguno visto");
+	if (a->le_adv && !(a->le_adv & 3))
+		bt_log("BLE: %s solo se anuncia para que lo vean, no para conectar: no está en modo de emparejar\n", bt_dir_corta(a->dir));
+	else if ((a->le_adv & 2) && !(a->le_adv & 1))
+		bt_log("BLE: %s se anuncia DIRIGIDO a un equipo (el último con el que estuvo): si no es este, no se dejará; póngalo en modo de emparejar (o bórrelo de ese equipo)\n",
+		       bt_dir_corta(a->dir));
 	reintentos = 0;
 	if (a->conectado && a->le_con) {
 		/* (ya conectado: directamente al SMP) */
@@ -286,6 +294,17 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 	if (d[0] == 0x02 && n >= 3) {	/* (nos pregunta la MTU: la mínima) */
 		u8 c[3] = { 0x03, 23, 0 };
 		att(a, c, 3);
+		return;
+	}
+	/* (Bluetooth-4) lo que el aparato le pregunta a nuestro GATT (no tenemos
+	 * nada): «no hay» a las búsquedas y «no se sabe» a lo demás; muchos
+	 * ratones preguntan antes de emparejar y, sin respuesta, cortan */
+	if (d[0] == 0x04 || d[0] == 0x06 || d[0] == 0x08 || d[0] == 0x0A || d[0] == 0x0C || d[0] == 0x0E || d[0] == 0x10 ||
+	    d[0] == 0x12 || d[0] == 0x16 || d[0] == 0x18 || d[0] == 0x20) {
+		u8 c[5] = { 0x01, d[0], n >= 3 ? d[1] : 0, n >= 3 ? d[2] : 0,
+			    d[0] == 0x04 || d[0] == 0x06 || d[0] == 0x08 || d[0] == 0x10 ? 0x0A : d[0] == 0x0A || d[0] == 0x0C || d[0] == 0x12 ? 0x01 : 0x06 };
+		bt_log("ATT: %s pregunta a nuestro GATT (%02X): no hay nada (error %02X)\n", bt_dir_corta(a->dir), d[0], c[4]);
+		att(a, c, 5);
 		return;
 	}
 	if (d[0] == 0x01 && n >= 5) {
@@ -426,6 +445,7 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 	}
 	if (d[0] == 0x0B && n >= 2) {
 		/* Security Request: el aparato pide cifrar (si ya tiene la clave) o emparejar */
+		bt_log("SMP: %s pide seguridad (Security Request, %02X)\n", bt_dir_corta(a->dir), d[1]);
 		if (a->le_clave && !a->cifrado) {
 			u8 p[28];
 			pon16(p, a->handle);
@@ -433,6 +453,12 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 			pon16(p + 10, a->le_ediv);
 			memcpy(p + 12, a->le_ltk, 16);
 			hci_manda(OP_LE_START_ENC, p, 28);
+		} else if (!smp.a || smp.a != a || smp.paso == 0) {
+			/* (Bluetooth-4) sin clave: el Pairing Request (otra vez, si hace falta) */
+			u8 q[7] = { 0x01, 0x00, 0x00, 0x05, 16, 0x00, 0x01 };
+			smp.a = a, smp.paso = 1, smp.desde = bt_tics();
+			memcpy(smp.preq, q, 7);
+			manda(a, CID_SMP, q, 7);
 		}
 		return;
 	}
@@ -560,7 +586,15 @@ void le_conectado(const u8 *p, int l)
 	a->r_tec = a->r_rat = -1;
 	a->le_paso = G_NADA;
 	a->desde = bt_tics();
-	bt_log("Conectado por BLE con %s (%s)\n", bt_dir_corta(a->dir), a->nombre[0] ? a->nombre : "sin nombre");
+	bt_log("Conectado por BLE con %s (%s): intervalo %u (x1,25 ms), latencia %u, supervisión %u0 ms\n", bt_dir_corta(a->dir),
+	       a->nombre[0] ? a->nombre : "sin nombre", p[12] | p[13] << 8, p[14] | p[15] << 8, p[16] | p[17] << 8);
+	{
+		/* (Bluetooth-4) lo que hace Linux al conectar: sus rasgos y su versión */
+		u8 q[2];
+		pon16(q, a->handle);
+		hci_manda(0x2016, q, 2);
+		hci_manda(0x041D, q, 2);
+	}
 	if (a == quiere && a->quiere_emparejar) {
 		u8 d[7] = { 0x01, 0x00, 0x00, 0x05, 16, 0x00, 0x01 };	/* solo pantalla, sin OOB, enlazar + MITM, 16, nosotros nada, él su LTK */
 		quiere = 0;
@@ -626,8 +660,82 @@ int le_desconectado(struct aparato *a, int motivo)
 }
 
 /* lo que llega por L2CAP de una conexión BLE (los canales fijos) */
+/* (Bluetooth-4) las señales de L2CAP por LE: la petición de cambiar los
+ * parámetros de la conexión (si no se contesta, muchos ratones cortan con
+ * 13h): se acepta y se pide al adaptador; lo demás, «no se entiende» */
+static void senal_le(struct aparato *a, const u8 *d, int n)
+{
+	u8 r[16], q[14];
+
+	if (n < 4)
+		return;
+	bt_log("BLE: señal L2CAP %02X de %s (%u octetos)\n", d[0], bt_dir_corta(a->dir), n);
+	if (d[0] == 0x12 && n >= 12) {
+		r[0] = 0x13, r[1] = d[1], r[2] = 2, r[3] = 0, r[4] = 0, r[5] = 0;	/* aceptada */
+		manda(a, CID_LE_SENALES, r, 6);
+		pon16(q, a->handle);
+		memcpy(q + 2, d + 4, 8);	/* mín, máx, latencia, supervisión */
+		pon16(q + 10, 0), pon16(q + 12, 0);
+		hci_manda(0x2013, q, 14);
+		bt_log("BLE: %s pide intervalo %u-%u (x1,25 ms), latencia %u, supervisión %u0 ms: aceptado\n", bt_dir_corta(a->dir),
+		       d[4] | d[5] << 8, d[6] | d[7] << 8, d[8] | d[9] << 8, d[10] | d[11] << 8);
+		return;
+	}
+	if (d[0] & 1)
+		return;		/* (una respuesta) */
+	r[0] = 0x01, r[1] = d[1], r[2] = 2, r[3] = 0, r[4] = 0, r[5] = 0;	/* Command Reject: no se entiende */
+	manda(a, CID_LE_SENALES, r, 6);
+}
+
+/* los subsucesos LE que no son anuncios ni la conexión */
+void le_suceso(const u8 *p, int l)
+{
+	struct aparato *a = 0;
+	int i;
+	u16 h = l >= 4 ? (p[2] | p[3] << 8) & 0x0FFF : 0xFFFF;
+
+	for (i = 0; i < MAX_APARATOS; i++)
+		if (aparatos[i].usado && aparatos[i].conectado && aparatos[i].le_con && aparatos[i].handle == h)
+			a = &aparatos[i];
+	switch (p[0]) {
+	case 0x03:
+		if (l >= 10)
+			bt_log("BLE: Connection Update Complete (%02X): intervalo %u, latencia %u, supervisión %u0 ms\n", p[1], p[4] | p[5] << 8,
+			       p[6] | p[7] << 8, p[8] | p[9] << 8);
+		break;
+	case 0x04:
+		if (l >= 12)
+			bt_log("BLE: Read Remote Features Complete (%02X): %02X %02X %02X %02X %02X %02X %02X %02X\n", p[1], p[4], p[5], p[6], p[7],
+			       p[8], p[9], p[10], p[11]);
+		break;
+	case 0x05:
+		bt_log("BLE: LTK Request (de esclavo): no se esperaba\n");
+		break;
+	case 0x06:
+		/* Remote Connection Parameter Request: se acepta */
+		if (l >= 12) {
+			u8 q[14];
+			memcpy(q, p + 2, 10);
+			pon16(q + 10, 0), pon16(q + 12, 0);
+			hci_manda(0x2020, q, 14);
+			bt_log("BLE: el aparato pide otros parámetros (intervalo %u-%u): aceptados\n", p[4] | p[5] << 8, p[6] | p[7] << 8);
+		}
+		break;
+	case 0x07:
+		bt_log("BLE: Data Length Change\n");
+		break;
+	default:
+		bt_log("BLE: subsuceso LE %02X (%u octetos)\n", p[0], l);
+	}
+	(void)a;
+}
+
 int le_llega(struct aparato *a, u16 cid, const u8 *d, int n)
 {
+	if (cid == CID_LE_SENALES) {
+		senal_le(a, d, n);
+		return 1;
+	}
 	if (cid == CID_ATT)
 		att_llega(a, d, n);
 	else if (cid == CID_SMP)
@@ -664,7 +772,8 @@ void le_vuelta(void)
 		crea(quiere->dir, quiere->le_tipo, 0);
 	}
 	if (pendiente == 1 && (int)(t - pendiente_desde) > 1500) {
-		bt_log("BLE: el aparato no se anuncia (¿está en modo de emparejar?)\n");
+		bt_log("BLE: %s no ha contestado a la conexión en 15 s (sus anuncios: %s%s%s): ¿está en modo de emparejar?\n", quiere ? bt_dir_corta(quiere->dir) : "?",
+		       quiere && quiere->le_adv & 1 ? "ADV_IND " : "", quiere && quiere->le_adv & 2 ? "DIRIGIDO " : "", quiere && quiere->le_adv & 12 ? "sin conexión" : "");
 		cancela();
 		if (quiere)
 			bt_fallo(quiere, "no contesta (¿está en modo de emparejar?)");

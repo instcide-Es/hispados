@@ -53,6 +53,7 @@ typedef int32_t s32;
 #define HID_BAJA 3
 #define HID_TECLADO 1
 #define HID_RATON 2
+#define HID_MANDO 3		/* (Bluetooth-4) un mando de juegos: su descriptor y sus informes, como los USB */
 
 /* el estado, para el núcleo (la 245: el Administrador de dispositivos) */
 #define BTE_NADA 0
@@ -175,7 +176,9 @@ struct aparato {
 	u32 desde;			/* el tic en que empezó lo de ahora */
 	u8 intentos;
 	/* (BLE, le.c) */
-	u8 mando;			/* (Bluetooth-2) un mando de juegos (su descriptor): aún no se le da al núcleo */
+	u8 mando;			/* (Bluetooth-2) un mando de juegos (su descriptor) */
+	u8 le_adv;			/* (Bluetooth-4) los tipos de anuncio vistos (bit 0 ADV_IND, 1 DIRECT, 2 SCAN_IND, 3 NONCONN, 4 SCAN_RSP, 5 extendido) */
+	u16 n_anuncios;			/* (Bluetooth-4) en esta búsqueda */
 	u8 le_con;			/* la conexión es BLE */
 	u8 le_clave;			/* emparejado por BLE: tiene su LTK */
 	u8 le_ltk[16], le_rand[8];
@@ -201,6 +204,7 @@ struct bt_pila {
 	u16 revision, lmp_sub, fabricante_lmp;
 	u8 rasgos[8];			/* LMP features (página 0) */
 	u16 acl_mtu, acl_max;		/* Read_Buffer_Size */
+	u16 le_mtu, le_max;		/* (Bluetooth-4) LE Read Buffer Size (0: los del ACL) */
 	int acl_libres;
 	int ordenes_libres;		/* Num_HCI_Command_Packets */
 	u16 vid, pid;
@@ -272,6 +276,7 @@ int rtl_prepara(u16 pid);
 int le_empareja(struct aparato *a);
 void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
 void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
+void le_suceso(const u8 *p, int l);	/* (Bluetooth-4) los demás subsucesos LE */
 void le_cifrado(struct aparato *a, int bien);
 int le_desconectado(struct aparato *a, int motivo);	/* 1 si lo vuelve a intentar */
 int le_llega(struct aparato *a, u16 cid, const u8 *d, int n);

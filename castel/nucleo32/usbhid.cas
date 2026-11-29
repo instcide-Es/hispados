@@ -635,11 +635,57 @@ módulo Usbhid
         pon_en_marcha()
     fin
 
+    ; (Bluetooth-4) un mando de juegos Bluetooth (BT.BIN, la 244 con la clase
+    ; 3): su descriptor de informe, como los USB (hiddesc.cas, analiza_mando);
+    ; desde ahí, el mismo estado (la 250, 5) y los mismos sucesos
+    público función bt_alta_mando(r: nat32, desc: puntero a byte, n: nat32)
+        variable i, k: nat32
+        variable d: arreglo [4] de nat32
+        si de_bt(r) <> NINGUNO entonces bt_baja(r) fin
+        si n = 0 o n > 512 entonces devolver fin
+        i := 0
+        mientras i < MAX_HID y hids[i].usado hacer i := i + 1 fin
+        si i >= MAX_HID entonces devolver fin
+        llenar(puntero(nat32(dirección(hids[i]))), tamaño(Hid), 0)
+        copiar_memoria(dirección(descriptor[0]), desc, n)
+        descriptor_largo := n
+        si no analiza_mando(descriptor, descriptor_largo, hids[i].dm) entonces
+            apunta1("bt: el descriptor del mando Bluetooth (ranura %u) no dice sus ejes ni sus botones: no se usa\n", r)
+            devolver
+        fin
+        k := 0
+        mientras k < MAX_MANDOS y mandos[k].presente hacer k := k + 1 fin
+        si k >= MAX_MANDOS entonces devolver fin
+        llenar(puntero(nat32(dirección(mandos[k]))), tamaño(Mando), 0)
+        mandos[k].aparato := 0x100 + r
+        mandos[k].n_ejes := hids[i].dm.n_ejes
+        mandos[k].n_botones := hids[i].dm.n_botones
+        mandos[k].hay_cruceta := hids[i].dm.cruceta_bits <> 0
+        mandos[k].cruceta := 8
+        mandos[k].presente := cierto
+        hids[i].bt := r + 1
+        hids[i].aparato := 0x100 + r
+        hids[i].tubo := NINGUNO
+        hids[i].mando := k + 1
+        hids[i].usado := cierto
+        n_hids := n_hids + 1
+        d[0] := k + 1
+        d[1] := r
+        d[2] := hids[i].dm.n_ejes
+        d[3] := hids[i].dm.n_botones
+        apunta("bt: mando de juegos %u (Bluetooth, ranura %u): %u ejes, %u botones\n", d)
+    fin
+
     público función bt_informe(r: nat32, p: puntero a byte, n: nat32)
         variable i: nat32
         i := de_bt(r)
         si i = NINGUNO entonces devolver fin
         informes := informes + 1
+        si hids[i].mando <> 0 entonces
+            si n > 64 entonces n := 64 fin
+            informe_mando(hids[i], p, n)       ; (Bluetooth-4)
+            devolver
+        fin
         si hids[i].teclado entonces
             si n >= 8 entonces informe_teclado(hids[i], p) fin
         sino
@@ -669,7 +715,7 @@ módulo Usbhid
         r := 0
         para i desde 0 hasta MAX_HID - 1 hacer
             si hids[i].usado y hids[i].bt <> 0 entonces
-                si hids[i].teclado entonces r := r + 1 sino r := r + 0x10 fin
+                si hids[i].teclado entonces r := r + 1 sino si hids[i].mando = 0 entonces r := r + 0x10 fin
             fin
         fin
         devolver r

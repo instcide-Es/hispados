@@ -557,7 +557,12 @@ módulo Usbbt
             caso 244:
                 si c > 512 o (c > 0 y no puede(b, c, falso)) entonces devolver NO_VALE fin
                 según nat16(a yb 0xFF)
-                    caso 1: Usbhid.bt_alta((a >> 8) yb 3, (a >> 16) yb 0xFF = 1, puntero(b), c)
+                    caso 1:
+                        si (a >> 16) yb 0xFF = 3 entonces
+                            Usbhid.bt_alta_mando((a >> 8) yb 3, puntero(b), c)       ; (Bluetooth-4) un mando de juegos
+                        sino
+                            Usbhid.bt_alta((a >> 8) yb 3, (a >> 16) yb 0xFF = 1, puntero(b), c)
+                        fin
                     caso 2: Usbhid.bt_informe((a >> 8) yb 3, puntero(b), c)
                     caso 3: Usbhid.bt_baja((a >> 8) yb 3)
                 fin
