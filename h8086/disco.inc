@@ -1218,6 +1218,7 @@ fat_nuevo:
 .mira:
         mov ax, bx
         call fat_lee
+        jc .x                       ; (N3) la FAT no se lee: error (AX)
         test ax, ax
         jz .libre
         inc bx
@@ -1229,6 +1230,7 @@ fat_nuevo:
         mov ax, bx
         mov dx, 0xFFFF
         call fat_pon
+        jc .x                       ; (N3) sin marcar no se da: error
         inc bx
         mov [fat_pista], bx
         clc
@@ -1452,13 +1454,16 @@ dir_hueco:
         jnz .mal                    ; (fallo del disco)
         cmp word [dh_dir], 0
         je .lleno
-        call fat_nuevo              ; otro grupo para el subdirectorio
+        cmp word [di_clus], 0       ; (auditoría vuelta 2, N4) un subdirectorio con
+        je .lleno                   ; un grupo que no vale: no se le enlaza nada (si
+        call fat_nuevo              ; no, iba a FAT[0], el descriptor del disco)
         jc .lleno
         push ax
         mov dx, ax
         mov ax, [di_clus]
         call fat_pon
         pop ax
+        jc .mal                     ; (N3) no se ha podido enlazar
         push ax
         call clus_cero
         pop ax
@@ -1917,7 +1922,8 @@ h_grupo:
         jae .ya
         push ax
         call fat_lee
-        cmp ax, 2
+        jc .roto                    ; (auditoría vuelta 2, N3) la FAT no se lee:
+        cmp ax, 2                   ; no es el final de la cadena, es un error
         jb .fin
         cmp ax, [max_clus]
         ja .fin
@@ -1935,10 +1941,14 @@ h_grupo:
         pop ax
         jc .lleno
         call fat_pon
+        jc .lleno                   ; (N3) no se ha podido enlazar
         mov ax, dx
         pop dx
         inc cx
         jmp .anda
+.roto:
+        pop ax
+        jmp short .no
 .lleno:
         pop dx
 .no:
