@@ -390,6 +390,7 @@ docs/      hoja de ruta y documentación técnica
 - **Contar qué juegos y programas van** (de DOS y de Windows de 32 bits) y cuáles no.
 - **Programar** en Castel, C o ensamblador: las *issues* [`good first issue`](https://github.com/instcide-Es/hispados/labels/good%20first%20issue) son para empezar.
 - **Documentación y traducciones**, y difundirlo en foros de retroinformática.
+- **Aportar dinero**, si quieres: sirve para pagar las herramientas de inteligencia artificial con las que se escribe y se revisa el código, y los equipos de segunda mano del taller. Todo está en **[hispados.es/colabora.html](https://hispados.es/colabora.html)** (también en el botón «Sponsor» de arriba).
 
 Todo está explicado en **[CONTRIBUTING.md](CONTRIBUTING.md)**. Normas importantes:
 
