@@ -5375,11 +5375,17 @@ y quien no llega cuenta como un fallo de su origen; 32 fichas de origen
 pausa). Y `registro.cas` sin renglón del módulo: dos tareas que apuntaban a
 la vez (con el cerrojo por líneas, la primera puede esperar a media línea)
 escribían en el mismo, y se perdía una línea (en las pruebas, «el
-acelerómetro, derecha» del Acer de mentira). Y un arreglo de la rama multimedia: a un HID que no es
+acelerómetro, derecha» del Acer de mentira). De la batería en el PC (con el
+anfitrión cargado): en AC'97, la posición de la DMA con el CIV leído otra
+vez tras el PICB (si cambiaba de trozo entre los dos, iba un trozo hacia
+atrás); el retrazo de la VGA medido hasta tres veces antes de ir a ritmo
+fijo; el Termómetro 1.2.2, cuyo resumen del envío dice el motivo del
+archivo que no ha ido (antes, el del último: «un error (200: )»); y el
+Navegador, que compila con GCC 14 o más (lo que faltaba por declarar). Y un arreglo de la rama multimedia: a un HID que no es
 de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
 el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
 paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
-0.8.15), reproduc 1.1, equipo 0.9.7, sonido 1.1 y win32 1.4. Quedan para la
+0.8.15), red 0.8.15, reproduc 1.1, equipo 0.9.7, sonido 1.1, win32 1.4 y termo 1.2.2. Quedan para la
 0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
 flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
 su simulador), su medio M6 (la red de la visita: decidir qué puede, porque
