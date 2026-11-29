@@ -641,6 +641,25 @@ static void escribe_fw_rtl(int sin_cfg)
 		escribe("rtl8723bs_config-OBDA8723.bin", cfg, ncfg);
 }
 
+/* (con BT_FW_REAL=carpeta, una vez más con el firmware de verdad de
+ * linux-firmware, que no está en el repositorio: rtl8723bs_fw.bin y
+ * rtl8723bs_config-OBDA8723.bin de esa carpeta) */
+static void prueba_uart_real(const char *carpeta)
+{
+	const char *antes = carpeta_fw;
+
+	printf("== la RTL8723BS por la UART, con el firmware de verdad (%s) ==\n", carpeta);
+	carpeta_fw = carpeta;
+	h5s_inicia(carpeta);
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien && h5s_baudios == 1500000 && ua_flujo,
+	     "con el firmware de verdad: el parche de la ROM 1 (chip_id 2) y la configuración de linux-firmware (1.500.000 baudios, RTS/CTS)");
+	printf("prueba: %d trozos (FC20h)\n", h5s_trozos);
+	bt.uart = 0;
+	carpeta_fw = antes;
+}
+
 static void prueba_uart(void)
 {
 	struct aparato *a;
@@ -724,6 +743,8 @@ int main(int argc, char **argv)
 	prueba_intel();
 	prueba_ble();
 	prueba_uart();
+	if (getenv("BT_FW_REAL"))
+		prueba_uart_real(getenv("BT_FW_REAL"));
 	printf("prueba: el modelo ha visto %d cosas mal hechas\n", mod_fallos);
 	if (mod_fallos)
 		fallos++;
