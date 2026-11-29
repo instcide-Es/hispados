@@ -418,7 +418,8 @@ static void dice_estado(void)
 			if (aparatos[i2].usado && aparatos[i2].conectado)
 				con2 = 1;
 		sc(SC_BT_ESTADO, estado_bt | (bt.buscando || bt.buscando_le || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR ||
-					    bt.em == EM_PIN ? 0x100 : 0) | (con2 ? 0x200 : 0), (u32)t, 0);
+					    bt.em == EM_PIN ? 0x100 : 0) | (con2 ? 0x200 : 0) |
+			(bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR || bt.em == EM_PIN ? 0x400 : 0), (u32)t, 0);
 	}
 }
 

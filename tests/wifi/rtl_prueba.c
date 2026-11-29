@@ -276,6 +276,18 @@ int main(int argc, char **argv)
 	comprueba(rtl_coex(4) == 4 && (dijo("FIJA para el Bluetooth («btantena») (948h 00000280, ") || dijo("FIJA para el Bluetooth («btantena») (948h 00000000, ")),
 		  "«btantena»: la antena fija para el Bluetooth (948h: su camino, como BTC_ANT_PATH_BT)");
 	rtl_coex(2);
+	/* (Bluetooth-4) con red: buscar no le da todo al Bluetooth (PS-TDMA 20) y,
+	 * al acabar, la llave de la antena vuelve entera */
+	comprueba(rtl_coex(6) == 6 && dijo("buscando, por turnos con PS-TDMA 20 (hay red)"), "con red, el Bluetooth busca por turnos con el PS-TDMA 20 (no la tabla 7 sola)");
+	rtl_coex(4);
+	rtl_coex(1);
+	{
+		const char *u = ultimo_registro[(n_registro - 1) % 64];
+		printf("    (la última: %s)", u);
+	comprueba(strstr(u, "encendido, la antena por turnos (PTA) (948h 00000200, 765h ") && strstr(u, "67h 2") && !strstr(u, "4Ch 006"),
+		  "de la antena fija a los turnos: 948h, 67h (bit 5) y 4Ch (bit 23) otra vez como deben");
+	}
+	rtl_coex(2);
 	entregadas = 0;
 	manda_arp();
 	corre(50);

@@ -102,8 +102,10 @@ static void mira_coex(void)
 		e = 0;
 	else if (d & 0x40000)
 		e = 4;				/* («btantena» en la línea del cargador) */
+	else if (d & 0x100000)
+		e = 3;				/* (emparejando o conectando) */
 	else if (d & 0x20000)
-		e = 3;				/* (buscando o emparejando) */
+		e = 6;				/* (Bluetooth-4: solo buscando) */
 	else
 		e = (d >> 8) & 0xFF || (d & 0x80000) ? 2 : 1;	/* (con algo conectado, aunque no sea del núcleo: como un HID) */
 	rtl_coex(e);

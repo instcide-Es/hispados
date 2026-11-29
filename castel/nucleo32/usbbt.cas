@@ -106,6 +106,7 @@ módulo Usbbt
     ; (BT-UART) el Bluetooth de la UART (uartbt.cas), si lo hay
     público variable con_uart: bool
     público variable bt_ocupado: bool           ; (Bluetooth-2) buscando o emparejando (la 245, bit 8)
+    público variable bt_emparejando: bool       ; (Bluetooth-4) emparejando o conectando (la 245, bit 10)
     público variable bt_con_algo: bool          ; (Bluetooth-3) algo conectado, aunque no sea del núcleo (la 245, bit 9)
     variable antena: arreglo [8] de nat32
     variable antena_vista: nat32
@@ -230,6 +231,7 @@ módulo Usbbt
         si usa_uart() entonces r := r ob 0x10000 fin
         si bt_ocupado entonces r := r ob 0x20000 fin               ; (buscando o emparejando)
         si bt_con_algo entonces r := r ob 0x80000 fin              ; (algo conectado: un mando, un BLE...)
+        si bt_emparejando entonces r := r ob 0x100000 fin          ; (emparejando: no solo buscando)
         si buscar(línea_del_cargador(), "btantena") <> nulo entonces r := r ob 0x40000 fin   ; (la antena, fija para el Bluetooth)
         devolver r
     fin
@@ -571,6 +573,7 @@ módulo Usbbt
                 estado_bt := a yb 0xFF
                 bt_ocupado := (a >> 8) yb 1 <> 0
                 bt_con_algo := (a >> 9) yb 1 <> 0
+                bt_emparejando := (a >> 10) yb 1 <> 0
                 texto_bt[0] := 0
                 si b <> 0 y puede(b, 80, falso) entonces copiar_hasta(dirección(texto_bt[0]), puntero(b), 80) fin
                 devolver 0
