@@ -23,6 +23,9 @@ int rtl_arranca(const struct sdio_plat *p, struct radio **r);
 int rtl_enciende(void);				/* el firmware, el MAC, el BB y la radio */
 void rtl_cuentas(d32 *bien, d32 *mal, int *vel);
 void rtl_resumen(void);
+/* (BT-UART) la antena compartida con el Bluetooth del chip: 0 sin él, 1
+ * encendido, 2 con un teclado o un ratón (da el estado en que queda) */
+int rtl_coex(int estado);
 /* para las pruebas: cuántas veces ha fallado la E/S y el canal puesto */
 extern int rtl_fallos_es, rtl_canal;
 

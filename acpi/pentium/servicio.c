@@ -1211,6 +1211,10 @@ int servicio_principal(void)
 				sc(SC_I2CHID, 0, 0, 0);
 				aprendido = lpss_aprende(tp, m);
 			}
+			/* (BT-UART) la HSUART de LPSS y su Bluetooth (la RTL8723BS de
+			 * las tabletas Bay Trail), a \UART.TXT para el núcleo sin ACPI */
+			if (!tiene(args, "sinbt") && !tiene(args, "sinuart"))
+				uart_aprende();
 			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
 			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */
 			if (tiene(args, "fichaequipo")) {

@@ -597,11 +597,15 @@ $(B)/iwl_modelo: tests/wifi/iwl_modelo.c wifi/nucleo/radio_iwl.c wifi/nucleo/iwl
 # adaptador y aparatos (tests/bt/modelo.c), en el anfitrión; y el adaptador
 # USB de mentira para QEMU, por usb-redir (tests/bt/usbredir_bt.c):
 # castel/pruebas_bt.sh, la parte 56 de castel/pruebas.sh (SOLO=bt)
-BT_PILA = castel/nucleo32/bt/hci.c castel/nucleo32/bt/l2cap.c castel/nucleo32/bt/intel.c castel/nucleo32/bt/claves.c
-$(B)/bt_prueba: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
-	gcc -std=gnu11 -O2 -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c $(BT_PILA) terceros/monocypher/monocypher.c
+BT_PILA = castel/nucleo32/bt/hci.c castel/nucleo32/bt/l2cap.c castel/nucleo32/bt/intel.c castel/nucleo32/bt/claves.c castel/nucleo32/bt/h5.c castel/nucleo32/bt/rtl.c
+$(B)/bt_prueba: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h tests/bt/h5_sim.c tests/bt/h5_sim.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c tests/bt/h5_sim.c $(BT_PILA) terceros/monocypher/monocypher.c
 $(B)/usbredir_bt: tests/bt/usbredir_bt.c tests/bt/modelo.c tests/bt/modelo.h | $(B)
 	gcc -std=gnu11 -O2 -Wall -Wno-unused -Itests/bt -o $@ tests/bt/usbredir_bt.c tests/bt/modelo.c
+# (BT-UART) la Realtek RTL8723BS de mentira por el puerto serie de QEMU (el
+# Bluetooth de la UART del Acer One 10, con el H5): tests/bt/uart_bt.c
+$(B)/uart_bt: tests/bt/uart_bt.c tests/bt/h5_sim.c tests/bt/h5_sim.h tests/bt/modelo.c tests/bt/modelo.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -Itests/bt -o $@ tests/bt/uart_bt.c tests/bt/h5_sim.c tests/bt/modelo.c
 # (RTL8723BS) la Realtek de las tabletas Bay Trail por SDIO: el SDIO
 # (wifi/nucleo/sdio.c) y el controlador (radio_rtl.c, de Linux) contra el
 # modelo de la controladora, la tarjeta y el chip (tests/wifi/rtl_sim.c), con
@@ -650,7 +654,7 @@ ACPI = $(B)/HSPACPI.COM $(B)/HSPACPI.BIN
 # debajo (tests/acpi/: las tablas ACPI volcadas del Toshiba NB250 y del HP
 # Mini 5103 y un controlador embebido simulado): tests/run_acpi_tests.sh
 ACPI_SIMF = $(ACPI_BASEF) -DANFITRION -O1 -g -Itests/acpi
-ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c acpi/pentium/i2chid.c acpi/pentium/hpradio.c acpi/pentium/sdio.c acpi/pentium/lpss.c
+ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c acpi/pentium/i2chid.c acpi/pentium/hpradio.c acpi/pentium/sdio.c acpi/pentium/lpss.c acpi/pentium/uart.c
 $(foreach f,$(ACPI_SA),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -w)))
 $(foreach f,$(ACPI_SP) $(ACPI_SS),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -Wall -Wno-unused)))
 $(B)/acpisim/tarea.o: acpi/nucleo/tarea.asm | $(B)/acpisim

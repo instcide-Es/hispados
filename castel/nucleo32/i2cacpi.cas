@@ -555,6 +555,9 @@ módulo I2cacpi
         pon_uno(x, c, "\\ACPI.BIN", "\\HISPA\\ACPI.BIN", "\\HISPA\\ACPI.ANT")
         pon_uno(x, c, "\\WIFI.BIN", "\\HISPA\\WIFI.BIN", "\\HISPA\\WIFI.ANT")
         pon_uno(x, c, "\\I2C.TXT", "\\I2C.TXT", nulo)
+        ; (BT-UART) el Bluetooth de la UART: lo aprendido y BT.BIN
+        pon_uno(x, c, "\\UART.TXT", "\\UART.TXT", nulo)
+        pon_uno(x, c, "\\BT.BIN", "\\HISPA\\BT.BIN", "\\HISPA\\BT.ANT")
     fin
 
     ; al arrancar: da cuántos HID se ponen en marcha

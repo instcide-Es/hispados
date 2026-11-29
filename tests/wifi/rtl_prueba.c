@@ -267,6 +267,16 @@ int main(int argc, char **argv)
 	w80211_estado(&i);
 	comprueba(i.estado == W_CONECTADO && entregadas == 1 && sim_renov_ptk >= 1 && sim_renov_gtk >= 1,
 		  "se renuevan las claves (de pares y de grupo) sin cortar");
+	/* (BT-UART) la coexistencia con el Bluetooth del chip: por turnos (la
+	 * PTA) con un teclado o un ratón conectados, y el Wi-Fi sigue */
+	comprueba(rtl_coex(2) == 2 && (dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000200, 6C0h 5A5A5A5A, 6C4h AAAA5A5A)") ||
+				       dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000080, 6C0h 5A5A5A5A, 6C4h AAAA5A5A)")),
+		  "con el Bluetooth y un teclado: la antena por turnos (PTA: 948h), la tabla 5 (6C0h, 6C4h) y el PS-TDMA 6 (H2C 60h)");
+	entregadas = 0;
+	manda_arp();
+	corre(50);
+	comprueba(entregadas == 1, "y el Wi-Fi sigue (el ARP y su respuesta)");
+	comprueba(rtl_coex(0) == 0 && dijo("sin él, la antena para el Wi-Fi (948h 00000"), "sin el Bluetooth, la antena otra vez para el Wi-Fi");
 	comprueba(rtl_sim_quejas == 0, "el modelo no ha visto nada mal");
 	comprueba(rtl_fallos_es == 0, "ninguna orden de SDIO ha fallado");
 	rtl_resumen();

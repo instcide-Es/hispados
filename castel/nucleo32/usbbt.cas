@@ -14,12 +14,16 @@
 ;    241  lo que se sabe del adaptador EBX (un Bt_info a ECX)  -> cuántos hay
 ;    242  mandar: EBX la clase (1 una orden por el extremo 0; 2 datos ACL
 ;         por el de granel; 3 una orden por el de granel: los Intel en su
-;         cargador), ECX los octetos, EDX cuántos (hasta 1024) -> los que han ido
+;         cargador; (BT-UART) con el Bluetooth de la UART: 4 los octetos tal
+;         cual (el H5 lo hace BT.BIN), 5 la velocidad (ECX: baudios y RTS/CTS,
+;         dos palabras), 6 reiniciar el chip por sus patillas), ECX los
+;         octetos, EDX cuántos (hasta 1024) -> los que han ido
 ;    243  recibir: lo siguiente que ha llegado (un trozo tal cual lo da el
 ;         USB, de 64 octetos como mucho: lo junta BT.BIN), a EBX (caben
 ;         ECX); si no hay nada, se espera hasta EDX tics (con el bit 31,
 ;         sin dormir: cediendo el procesador, para las miles de órdenes del
-;         firmware de Intel)            -> n | de << 16 (de: 1 interrupción, 2 granel); 0
+;         firmware de Intel)            -> n | de << 16 (de: 1 interrupción, 2 granel,
+;         3 los octetos de la UART); 0
 ;    244  los teclados y los ratones: EBX la orden (1 alta, 2 un informe,
 ;         3 baja) | la ranura (0 a 3) << 8 | la clase (1 teclado, 2 ratón)
 ;         << 16; ECX y EDX, el descriptor (alta de un ratón con el
@@ -38,11 +42,16 @@
 ;
 ;  Si el servicio se acaba, se sueltan sus teclados y ratones (lo pulsado,
 ;  soltado) y los que esperaban, sin respuesta.
+;
+;  (BT-UART) Además de los USB, el Bluetooth de la UART de las tabletas Bay
+;  Trail (la Realtek RTL8723BS del Acer One 10: uartbt.cas). Es un adaptador
+;  más (el último): la 241 lo da como 0BDA:8723 con «hc» FFh (la UART); lo
+;  que llega, por la 243 con «de» 3, tal cual; y se usa si no hay uno USB.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Usbbt
 
-    importar Usb, Usbbase, Tareas, Registro, Mem32, Marcos, Paginas, Permisos, Usbhid, Cuentas, Textos32, Multiboot
+    importar Usb, Usbbase, Tareas, Registro, Mem32, Marcos, Paginas, Permisos, Usbhid, Cuentas, Textos32, Multiboot, Uartbt
 
     público constante MAX_BT = 2
     público constante BTE_NADA = 0
@@ -86,6 +95,9 @@ módulo Usbbt
     variable cola: arreglo [COLA] de byte
     variable c_ini, c_fin: nat32
     público variable perdidos: nat32            ; los trozos que no han cabido
+    ; (BT-UART) el Bluetooth de la UART (uartbt.cas), si lo hay
+    público variable con_uart: bool
+    variable trozo_uart: arreglo [512] de byte
     ; el servicio
     público variable servicio_bt: puntero a Tarea
     variable servicio_id: nat32
@@ -182,6 +194,27 @@ módulo Usbbt
         devolver falso
     fin
 
+    ; (BT-UART) semilla.cas, tras uartbt.cas: el Bluetooth de la UART, un
+    ; adaptador más (el escritorio pone en marcha BT.BIN)
+    público función pon_uart()
+        sin_bt := buscar(línea_del_cargador(), "sinbt") <> nulo
+        si sin_bt o con_uart o no Uartbt.ub_hay entonces devolver fin
+        con_uart := cierto
+        n_adaptadores := n_adaptadores + 1
+        cambios_bt := cambios_bt + 1
+        apunta1("bt: el Bluetooth de la UART (%s, la HSUART de LPSS) es un adaptador Bluetooth: lo lleva BT.BIN\n", nat32(dirección(Uartbt.ub_hid[0])))
+    fin
+
+    ; ¿se usa el de la UART? (si no hay uno USB)
+    público función usa_uart(): bool
+        devolver con_uart y no ads[0].usado
+    fin
+
+    ; ¿hay con qué hablar?
+    función hay_adaptador(): bool
+        devolver ads[0].usado o con_uart
+    fin
+
     público función prepara(): nat32
         variable a: nat32
         sin_bt := buscar(línea_del_cargador(), "sinbt") <> nulo
@@ -250,6 +283,13 @@ módulo Usbbt
     ; mira las dos tuberías del primer adaptador
     función sondea()
         variable r: ent32
+        variable n: nat32
+        si usa_uart() entonces
+            ; (BT-UART) lo que haya en la cola de la UART, de una vez
+            n := Uartbt.ub_recoge(dirección(trozo_uart[0]), 512)
+            si n > 0 entonces mete(3, dirección(trozo_uart[0]), n) fin
+            devolver
+        fin
         si no ads[0].usado entonces devolver fin
         r := tubo_mira(ads[0].t_int, TROZO)
         si r <> T_ESPERA entonces
@@ -270,13 +310,13 @@ módulo Usbbt
         sondea()
         si c_ini = c_fin y c yb 0xFFFF <> 0 entonces
             tope := tics + (c yb 0xFFFF)
-            mientras c_ini = c_fin y tics < tope y ads[0].usado y no actual.matar hacer
+            mientras c_ini = c_fin y tics < tope y hay_adaptador() y no actual.matar hacer
                 si c yb 0x80000000 <> 0 entonces ceder() sino dormir(1) fin
                 sondea()
             fin
         fin
         si c_ini = c_fin entonces
-            si no ads[0].usado entonces devolver NO_HAY fin
+            si no hay_adaptador() entonces devolver NO_HAY fin
             devolver 0
         fin
         de := cola[c_ini]
@@ -296,8 +336,25 @@ módulo Usbbt
     ; -------------------------------------------------------------------------
     función enviar(clase: nat32, b: nat32, n: nat32): nat32
         variable r: ent32
+        variable q: puntero a nat32
         si n = 0 o n > 1024 entonces devolver NO_VALE fin
         si no puede(b, n, falso) entonces devolver NO_VALE fin
+        si usa_uart() entonces
+            ; (BT-UART) los octetos tal cual (4), la velocidad (5), reiniciar (6)
+            si clase = 4 entonces devolver Uartbt.ub_envía(puntero(b), n) fin
+            si clase = 5 y n >= 8 entonces
+                q := puntero(b)
+                si no Uartbt.ub_velocidad(q[0], q[1] <> 0) entonces devolver NO_VALE fin
+                devolver n
+            fin
+            si clase = 6 entonces
+                Uartbt.ub_reinicia()
+                c_ini := 0
+                c_fin := 0
+                devolver n
+            fin
+            devolver NO_VALE
+        fin
         si no ads[0].usado entonces devolver NO_HAY fin
         si clase = 1 entonces
             ; HCI: la petición de clase al aparato (bRequestType 0x20), como btusb
@@ -336,6 +393,15 @@ módulo Usbbt
                 fin
                 k := k + 1
             fin
+        fin
+        ; (BT-UART) el de la UART, el último
+        si con_uart y k = i entonces
+            f.fabricante := 0x0BDA
+            f.producto := 0x8723
+            f.aparato := 0xFFFF
+            f.cambios := cambios_bt
+            f.hc := 0xFF
+            f.interfaz := Uartbt.ub_uid
         fin
         devolver n_adaptadores
     fin

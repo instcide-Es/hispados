@@ -201,6 +201,7 @@ módulo Usuario
     público constante DATO_TERMINAL = 15        ; (REPRODUCTOR) 1 si la tarea escribe en un terminal (la Consola, SSH)
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj ha pillado corriendo a la tarea (lo que gasta)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión de verdad (VERSIÓN_TEXTO: el 7 de la 0.8.7)
+    público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
@@ -751,6 +752,11 @@ módulo Usuario
                 devolver 0
             caso DATO_MIS_TICS:
                 devolver actual.tics_usados                         ; (REPRODUCTOR)
+            caso DATO_BT:
+                ; (BT-UART) WIFI.BIN, para repartir la antena con el Bluetooth del mismo chip
+                si no hay_servicio_bt() entonces devolver 0 fin
+                si Usbbt.usa_uart() entonces devolver estado_bt ob (Usbhid.bt_hay() << 8) ob 0x10000 fin
+                devolver estado_bt ob (Usbhid.bt_hay() << 8)
         fin
         devolver NO_VALE
     fin

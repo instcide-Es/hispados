@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include "bt.h"
 #include "modelo.h"
+#include "h5_sim.h"
 
 int claves_texto(char *t, int cabe, const u8 llv[16], int encendido);
 int claves_lee(const char *t, const u8 llv[16], int *encendido);
@@ -31,13 +32,55 @@ u32 bt_tics(void) { return reloj; }
 
 int tr_envia(int clase, const u8 *d, int n)
 {
+	if (bt.uart)
+		return h5_envia(clase, d, n);
 	mod_recibe(clase, d, n);
 	return n;
+}
+
+/* (BT-UART) la UART, con la RTL8723BS de mentira (h5_sim.c) al otro lado */
+static u32 ua_baudios = 115200;
+static int ua_flujo, ua_reinicios;
+int ua_envia(const u8 *d, int n)
+{
+	h5s_recibe(d, n, ua_baudios);
+	return n;
+}
+
+int ua_recibe(u8 *d, int cabe, u32 espera)
+{
+	int n;
+
+	h5s_tic(reloj);
+	n = h5s_saca(d, cabe, ua_baudios);
+	if (n > 0)
+		return n;
+	espera &= 0xFFFF;
+	reloj += espera ? espera : 1;
+	h5s_tic(reloj);
+	return h5s_saca(d, cabe, ua_baudios);
+}
+
+int ua_velocidad(u32 b, int f)
+{
+	ua_baudios = b, ua_flujo = f;
+	return 0;
+}
+
+int ua_reinicia(void)
+{
+	ua_baudios = 115200, ua_flujo = 0;
+	ua_reinicios++;
+	h5s_reinicia();
+	return 0;
 }
 
 int tr_recibe(u8 *d, int cabe, int *de, u32 espera)
 {
 	int n;
+
+	if (bt.uart)
+		return h5_recibe(d, cabe, de, espera);
 
 	mod_tic(reloj);
 	n = mod_saca(d, cabe, de, 16, 64);
@@ -473,6 +516,116 @@ static void prueba_intel(void)
 	borra("ibt-17-16-1.ddc");
 }
 
+/* (BT-UART) la Realtek RTL8723BS por la UART (el Acer One 10): el H5, su
+ * firmware (de mentira: nunca el de verdad en el repositorio) y luego lo de
+ * siempre: buscar, emparejar el teclado y el ratón y lo que teclean y mueven */
+static void escribe_fw_rtl(int sin_cfg)
+{
+	static u8 f[20000];
+	u8 cfg[64];
+	int n = 0, i, l1 = 1200, l2 = 3010, o1, o2;
+	static const u8 cfg_real[64] = {
+		0x55, 0xab, 0x23, 0x87, 0x3a, 0x00, 0x2b, 0x00, 0x06, 0x00, 0x00, 0x00, 0xaa, 0xbb, 0xcc, 0xf4,
+		0x00, 0x03, 0x01, 0x00, 0x00, 0xf8, 0x00, 0x02, 0x85, 0x00, 0x27, 0x00, 0x01, 0x67, 0x0c, 0x00,
+		0x10, 0x02, 0x80, 0x92, 0x04, 0x50, 0xc5, 0xea, 0x19, 0xe1, 0x1b, 0xf1, 0xaf, 0x5f, 0x01, 0xa4,
+		0x0b, 0xdf, 0x01, 0x01, 0x01, 0xfe, 0x00, 0x01, 0x01, 0xe3, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00 };
+
+	/* (la configuración: la forma de la de linux-firmware, con la UART a
+	 * 1.500.000 baudios (04928002h) y RTS/CTS; el resto, de mentira) */
+	memcpy(cfg, cfg_real, 64);
+	for (i = 39; i < 46; i++)
+		cfg[i] = i * 3;
+	memcpy(f, "Realtech", 8), n = 8;
+	f[n++] = 0x2e, f[n++] = 0x46, f[n++] = 0x5d, f[n++] = 0x36;	/* la versión */
+	f[n++] = 2, f[n++] = 0;					/* 2 parches */
+	f[n++] = 1, f[n++] = 0, f[n++] = 2, f[n++] = 0;		/* chip_id 1 y 2 */
+	f[n++] = l1, f[n++] = l1 >> 8, f[n++] = l2, f[n++] = l2 >> 8;
+	o1 = n + 8, o2 = o1 + l1;
+	f[n++] = o1, f[n++] = o1 >> 8, f[n++] = 0, f[n++] = 0;
+	f[n++] = o2, f[n++] = o2 >> 8, f[n++] = 0, f[n++] = 0;
+	for (i = 0; i < l1; i++)
+		f[n++] = 0x11;
+	for (i = 0; i < l2; i++)
+		f[n++] = (i * 13 + 7) ^ (i >> 5);	/* (con C0h y DBh por medio: el SLIP) */
+	f[n++] = 0xff, f[n++] = 0x01, f[n++] = 0x01, f[n++] = 0x00;	/* el proyecto: 1 (la 8723B) */
+	f[n++] = 0x51, f[n++] = 0x04, f[n++] = 0xfd, f[n++] = 0x77;
+	escribe("rtl8723bs_fw.bin", f, n);
+	if (!sin_cfg)
+		escribe("rtl8723bs_config-OBDA8723.bin", cfg, 64);
+}
+
+static void prueba_uart(void)
+{
+	struct aparato *a;
+	u32 e, rc, re, m;
+
+	printf("== la Realtek RTL8723BS por la UART (H5, su firmware) ==\n");
+	borra("rtl8723bs_fw.bin");
+	borra("rtl8723bs_config-OBDA8723.bin");
+	borra("rtl8723bs_config.bin");
+	h5s_inicia(carpeta_fw);
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) < 0 && h5s_enlazado && strstr(bt.aviso, "rtl8723bs_fw.bin"),
+	     "sin su firmware: el enlace H5 sí (SYNC, CONFIG), pero no arranca y dice cuál falta (rtl8723bs_fw.bin)");
+	escribe_fw_rtl(0);
+	h5s_inicia(carpeta_fw);
+	reinicia_pila();
+	bt.uart = 1;
+	ua_reinicios = 0;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && bt.listo, "con su firmware (de mentira): arranca");
+	mira(ua_reinicios == 1 && h5s_enlazado, "el chip, reiniciado por sus patillas, y el enlace H5");
+	mira(h5s_firmware_bien && h5s_trozos == (1200 * 0 + 3010 + 64) / 252 + 1,
+	     "el firmware: el parche de su ROM (la 1: chip_id 2) con la versión detrás y la configuración, a trozos de 252 (FC20h), en orden");
+	mira(h5s_baudios == 1500000 && ua_baudios == 1500000 && ua_flujo, "la velocidad de la configuración (FC17h): el chip y la UART, a 1.500.000 baudios con RTS/CTS");
+	mira(bt.fabricante_lmp == 93 && bt.lmp_sub == 0x365d, "luego, el reset de siempre: la Realtek (93) con la versión del firmware");
+	mira(bt_enciende() == 0, "encender");
+	mod_emparejable(R_TECLADO, 1);
+	mod_emparejable(R_RATON, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	HASTA(5, ap(R_RATON) && ap(R_RATON)->nombre[0]);
+	mira(ap(R_TECLADO) && ap(R_TECLADO)->visto && ap(R_RATON) && ap(R_RATON)->visto, "buscar: el teclado y el ratón, por la UART");
+	memset(hid_altas, 0, sizeof hid_altas);
+	hid_n = 0;
+	bt_empareja(dir_de(R_TECLADO));
+	HASTA(10, bt.em == EM_TECLEAR);
+	mod_teclea_codigo(R_TECLADO, bt.em_codigo);
+	HASTA(20, ap(R_TECLADO)->estado == A_LISTO);
+	a = ap(R_TECLADO);
+	mira(a->emparejado && a->estado == A_LISTO && mod_protocolo(R_TECLADO) == 0, "el teclado: emparejado (el código tecleado), SDP y HID");
+	mod_tecla(R_TECLADO, 0x00, 0x0B);
+	HASTA(2, hid_n > 0);
+	mira(hid_n > 0 && hid_ult[0][2] == 0x0B, "lo que teclea (una H) llega al núcleo");
+	/* el ratón, con paquetes perdidos por el camino: el H5 los manda otra vez */
+	h5s_pierde(5);
+	bt_empareja(dir_de(R_RATON));
+	HASTA(30, ap(R_RATON)->estado == A_LISTO);
+	h5_cuenta(&e, &rc, &re, &m);
+	mira(ap(R_RATON)->estado == A_LISTO && h5s_perdidos > 0 && re > 0,
+	     "el ratón, perdiéndose uno de cada 5 paquetes: emparejado igual (el H5 los manda otra vez)");
+	printf("prueba: H5: %u mandados, %u recibidos, %u otra vez, %u malos; el chip ha tirado %d y visto %d repetidos\n", e, rc, re, m,
+	       h5s_perdidos, h5s_repetidos);
+	h5s_pierde(0);
+	if (getenv("BT_TRAZA"))
+		bt_registro_todo = 1;
+	hid_ult_n[1] = 0;
+	memset(hid_ult[1], 0, sizeof hid_ult[1]);
+	/* (lo que quedaba por el camino, que llegue) */
+	HASTA(3, mod_mueve(R_RATON, 3, 4, 0, 0) == 0);
+	HASTA(3, hid_ult_n[1]);
+	mira(hid_altas[1] == 1 && hid_ult_n[1] == 5 && hid_ult[1][2] == 3, "lo que mueve el ratón llega al núcleo");
+	/* el chip se reinicia solo (como al volver de dormir): BT.BIN lo pone en marcha otra vez */
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien, "otra vez desde el principio (el chip de ROM de nuevo): firmware y arranca");
+	printf("prueba: el chip ha visto %d cosas mal hechas\n", h5s_fallos);
+	mira(!h5s_fallos, "la RTL8723BS de mentira no ha visto nada mal hecho");
+	bt.uart = 0;
+	borra("rtl8723bs_fw.bin");
+	borra("rtl8723bs_config-OBDA8723.bin");
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1)
@@ -482,6 +635,7 @@ int main(int argc, char **argv)
 	prueba_reconectar();
 	prueba_malos();
 	prueba_intel();
+	prueba_uart();
 	printf("prueba: el modelo ha visto %d cosas mal hechas\n", mod_fallos);
 	if (mod_fallos)
 		fallos++;

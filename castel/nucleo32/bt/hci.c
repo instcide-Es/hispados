@@ -871,6 +871,9 @@ int bt_arranca(u16 vid, u16 pid)
 	/* lo del fabricante antes del reset (Linux: hdev->setup, que va antes de hci_init) */
 	if (vid == 0x8087 && intel_prepara(pid) < 0)
 		return -1;
+	/* (BT-UART) la Realtek por la UART: el H5 y su firmware */
+	if (bt.uart && vid == 0x0BDA && rtl_prepara(pid) < 0)
+		return -1;
 	if (orden_bien(OP_RESET, 0, 0, r, sizeof r) < 0)
 		return -1;
 	if ((k = orden_bien(OP_READ_VERSION, 0, 0, r, sizeof r)) < 9)

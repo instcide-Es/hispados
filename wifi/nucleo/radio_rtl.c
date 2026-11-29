@@ -977,6 +977,57 @@ static void pon_variante(int v)
 	rf_pon(0x00, bRFRegOffsetMask, v == 5 ? 0 : 0x10000);
 }
 
+/* (BT-UART) La coexistencia con el Bluetooth del mismo chip (los dos van por
+ * la misma antena: la RTL8723BS es «1ant»). Lo de Linux
+ * (HalBtc8723b1Ant.c), en pequeño: sin el Bluetooth en marcha, la antena es
+ * del Wi-Fi (InitHwConfig «bWifiOnly», como hasta ahora); con él, la PTA
+ * (SetAntPath BTC_ANT_PATH_PTA: el Wi-Fi y el Bluetooth por turnos, según
+ * la tabla 6C0h-6CCh) y, con un teclado o un ratón conectados, los turnos
+ * del firmware («PS-TDMA», la H2C 60h) para que no se corten:
+ *   0  sin Bluetooth: la antena, al Wi-Fi (CoexTable 0, PS-TDMA apagado)
+ *   1  el Bluetooth encendido, sin nada conectado: la PTA, CoexTable 0 y
+ *      PS-TDMA apagado (halbtc8723b1ant_PsTdma(false, 8): busca y empareja)
+ *   2  con un teclado o un ratón (HID): la PTA, CoexTable 5 y PS-TDMA 6
+ *      (halbtc8723b1ant_ActionBtScoHidOnlyBusy)
+ * Lo dice WIFI.BIN cada 2 s, con lo que sabe el núcleo del Bluetooth (la
+ * DATO_BT: el de la UART, BT.BIN). */
+static int coex_ahora;
+
+static void coex_tabla(d32 a, d32 b, d32 c, o8 d)
+{
+	wr32(0x6c0, a);
+	wr32(0x6c4, b);
+	wr32(0x6c8, c);
+	wr8(0x6cc, d);
+}
+
+int rtl_coex(int estado)
+{
+	static const o8 apagado[5] = { 0x08, 0, 0, 0, 0 };
+	static const o8 hid[5] = { 0x61, 0x20, 0x03, 0x11, 0x11 };
+
+	if (!vivo || !encendida || !bt_existe || estado == coex_ahora)
+		return coex_ahora;
+	if (estado == 0) {
+		antena_solo_wifi();
+		pon_variante(0);
+	} else {
+		pon_variante(2);	/* la PTA (BTC_ANT_PATH_PTA) */
+		if (estado == 2) {
+			coex_tabla(0x5a5a5a5a, 0xaaaa5a5a, 0xffffff, 0x3);
+			h2c(0x60, hid, 5);
+		} else {
+			coex_tabla(0x55555555, 0x55555555, 0xffffff, 0x3);
+			h2c(0x60, apagado, 5);
+		}
+	}
+	hl_log(2, "rtl: coexistencia con el Bluetooth del chip: %s (948h %08X, 6C0h %08X, 6C4h %08X)\n",
+	       estado == 0 ? "sin él, la antena para el Wi-Fi" : estado == 1 ? "encendido, la antena por turnos (PTA)" :
+	       "con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6)", rd32(0x948), rd32(0x6c0), rd32(0x6c4));
+	coex_ahora = estado;
+	return estado;
+}
+
 /* REG_RXERR_RPT (664h): lo que ha visto el PHY, por tipos (hal_com_reg.h:
  * 0 OFDM PPDU, 1 OFDM falsas, 2 OFDM MPDU bien, 3 OFDM MPDU mal, 4 CCK PPDU,
  * 5 CCK falsas, 6 CCK MPDU bien, 7 CCK MPDU mal; 15 tiradas por la cola llena) */
@@ -1730,6 +1781,7 @@ int rtl_enciende(void)
 	 * en las 6) y luego la búsqueda veía 10 redes con la 0: no servía y
 	 * retrasaba el arranque 6 s. Se ha quitado */
 	pon_variante(0);
+	coex_ahora = 0;
 	hl_log(2, "rtl: la antena: la 0 (%s)\n", nombre_variante[0]);
 	hl_log(2, "rtl: en marcha en %u ms: canal 1, 20 MHz; colas libres %u/%u/%u/%u; RF 18h %05X; errores de E/S %d\n",
 	       ahora() - t0, libres[0], libres[1], libres[2], libres[3], rf18, rtl_fallos_es);

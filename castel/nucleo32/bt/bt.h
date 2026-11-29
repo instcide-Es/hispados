@@ -40,8 +40,13 @@ typedef int32_t s32;
 #define TR_ORDEN 1		/* una orden HCI, por el extremo 0 (control) */
 #define TR_ACL 2		/* datos ACL, por el extremo a granel de salida */
 #define TR_ORDEN_GRANEL 3	/* (Intel, en el cargador) una orden por el de granel */
+#define TR_UART 4		/* (BT-UART) los octetos, tal cual, a la UART */
+#define TR_UART_VELOCIDAD 5	/* (BT-UART) dos palabras: los baudios y RTS/CTS (0/1) */
+#define TR_UART_REINICIA 6	/* (BT-UART) el chip, de nuevo por sus patillas; la UART a 115200 */
 #define DE_INTERRUPCION 1	/* lo que llega: los sucesos */
 #define DE_GRANEL 2		/* los datos ACL (o, con un Intel en su cargador, sucesos) */
+#define DE_UART 3		/* (BT-UART) los octetos de la UART, tal cual */
+#define HC_UART 0xFF		/* (BT-UART) en bt_info.hc: el adaptador es el de la UART */
 
 #define HID_ALTA 1
 #define HID_INFORME 2
@@ -197,6 +202,7 @@ struct bt_pila {
 	int em, em_aparato;
 	u32 em_codigo, em_tecleados, em_desde;
 	int simulado;			/* (las pruebas) */
+	int uart;			/* (BT-UART) el adaptador va por la UART, con el H5 (h5.c) */
 };
 extern struct bt_pila bt;
 
@@ -235,6 +241,22 @@ void l2_corta_hid(struct aparato *a, int unplug);
 
 /* intel.c: lo de los adaptadores de Intel antes del reset (0: listo; -1: no se puede) */
 int intel_prepara(u16 pid);
+
+/* (BT-UART) la UART, para h5.c (los pone la plataforma: servicio.c con las
+ * llamadas del núcleo, uartbt.cas; las pruebas, su RTL8723BS de mentira) */
+int ua_envia(const u8 *d, int n);	/* los que han ido (-1: no hay UART) */
+int ua_recibe(u8 *d, int cabe, u32 espera);	/* lo que haya (espera como tr_recibe) */
+int ua_velocidad(u32 baudios, int flujo);
+int ua_reinicia(void);
+/* h5.c: el HCI de 3 hilos por la UART (como tr_envia y tr_recibe) */
+void h5_inicia(void);
+int h5_enlaza(u32 tics);		/* SYNC y CONFIG: 0 si el enlace está activo */
+int h5_activo(void);
+int h5_envia(int clase, const u8 *d, int n);
+int h5_recibe(u8 *d, int cabe, int *de, u32 espera);
+void h5_cuenta(u32 *enviados, u32 *recibidos, u32 *reenvios, u32 *malos);
+/* rtl.c: la Realtek RTL8723BS por la UART antes del reset (su firmware) */
+int rtl_prepara(u16 pid);
 
 /* el registro de los paquetes (BT.LOG con «Registro=TODO»), sin claves */
 extern int bt_registro_todo;

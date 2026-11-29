@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo32/bt/hacer.sh SALIDA
 # (BLUETOOTH) Hace BT.BIN, el servicio Bluetooth de Hispa-Pentium (y la orden
-# BT y su ventana: servicio.c, ventana.c; la pila: hci.c, l2cap.c, intel.c y
-# claves.c), con lo común de hispac/, la libc de TLS.BIN y Monocypher (las
+# BT y su ventana: servicio.c, ventana.c; la pila: hci.c, l2cap.c, intel.c,
+# claves.c y, para el de la UART de las tabletas Bay Trail, h5.c y rtl.c), con lo común de hispac/, la libc de TLS.BIN y Monocypher (las
 # claves de BT.INI), enlazado para 0x40000000 como los demás programas en C
 # del anillo 3. Los objetos, en build/bt-pentium/ (solo lo que ha cambiado).
 # Necesita gcc (con -m32), nasm, ld y objcopy. Sin «make -j».
@@ -37,7 +37,7 @@ objeto terceros/monocypher/monocypher.c $O/monocypher.o -Wno-all
 objeto $N/tls/libc.c $O/libc.o -I$N/tls
 objeto $HC/hispa.c $O/hispa.o -fexec-charset=CP437
 OBJ=
-for f in servicio ventana hci l2cap intel claves; do
+for f in servicio ventana hci l2cap intel claves h5 rtl; do
   objeto $B/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done

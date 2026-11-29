@@ -58,6 +58,13 @@ void ath_resumen(void);
 int vsnprintf(char *buf, size_t tam, const char *f, va_list ap);
 int snprintf(char *b, size_t n, const char *f, ...);
 
+/* (BT-UART) la RTL8723BS lleva también el Bluetooth (por la UART, BT.BIN):
+ * cada 2 s, cómo está (la DATO_BT del núcleo), para repartir la antena
+ * (radio_rtl.c, rtl_coex) */
+#define DATO_BT 18
+static void mira_coex(void);
+u32 hl_pentium_tics(void);
+
 /* las tarjetas que se saben llevar (las de nucleo.c de Hispa-486) */
 struct conductor {
 	const char *familia;
@@ -79,6 +86,23 @@ static const struct conductor conductores[] = {
 	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen },
 };
 static const struct conductor *cond;
+
+static void mira_coex(void)
+{
+	static u32 visto;
+	u32 d, t = hl_pentium_tics();
+	int e;
+
+	if (!cond || cond->enciende != rtl_enciende || t - visto < 2 * 100)
+		return;
+	visto = t;
+	d = sc(SC_DATO, DATO_BT, 0, 0);
+	if (ES_ERROR(d) || (d & 0xFF) != 3)	/* (BTE_ENCENDIDO) */
+		e = 0;
+	else
+		e = (d >> 8) & 0xFF ? 2 : 1;
+	rtl_coex(e);
+}
 static const u16 ids_brcm[] = { 0x4353, 0x4357, 0x4727, 0x0576, 0xa8d8, 0 };
 static const u16 ids_ath[] = { 0x002B, 0x002A, 0x002E, 0x0029, 0x002D, 0x0024, 0x0023, 0x0027, 0x002C, 0 };
 
@@ -1989,6 +2013,7 @@ int servicio_wifi(void)
 			la_radio->sondear();
 			w80211_tic();
 			mira_busqueda();	/* (SIN-ADMIN) */
+			mira_coex();		/* (BT-UART) */
 		}
 		sigue_conexion();
 		conecta_sola();
