@@ -1067,8 +1067,9 @@ void bt_apaga(void)
 
 	if (!bt.listo)
 		return;
-	if (bt.buscando)
+	if (bt.buscando && !b_inquiry_en)
 		hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+	b_inquiry_en = 0;	/* (Bluetooth-2) la de siempre, si aún no había empezado, ya no */
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado && aparatos[i].conectado)
 			desconecta(&aparatos[i], 0x15);
@@ -1172,7 +1173,9 @@ int bt_empareja(const u8 *dir)
 	if (!a || !bt.listo || !bt.encendido)
 		return -1;
 	if (bt.buscando) {
-		hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+		if (!b_inquiry_en)
+			hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+		b_inquiry_en = 0;	/* (Bluetooth-2) la de siempre, si aún no había empezado, ya no */
 		bt.buscando = 0;
 	}
 	if (bt.buscando_le) {
