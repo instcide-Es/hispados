@@ -37,6 +37,13 @@ NUCLEO = nucleo.asm disco.inc archivos.inc proceso.inc config.inc dispositivos.i
 $(B)/NUCLEO86.SYS: $(NUCLEO) | $(B)
 	for f in $(NUCLEO); do $(CP437) $$f $(B)/gen/$$f || exit 1; done
 	cd $(B)/gen && $(NASM) -f bin -l nucleo.lst -o ../NUCLEO86.SYS nucleo.asm
+# (0.17) lo que lee CONFIG.SYS, aparte (config86.asm): con los símbolos del
+# núcleo (su mapa, por sim86.py), y que quepa en su sitio (CFG_TAM)
+$(B)/CONFIG86.BIN: config86.asm $(B)/NUCLEO86.SYS sim86.py | $(B)
+	python3 sim86.py $(B)/gen/nucleo.map $(B)/gen/nucleo_sim.inc
+	$(CP437) config86.asm $(B)/gen/config86.asm
+	cd $(B)/gen && $(NASM) -f bin -l config86.lst -o ../CONFIG86.BIN config86.asm
+	@n=$$(stat -c %s $@); t=$$(grep -i '^CFG_TAM ' $(B)/gen/nucleo_sim.inc | sed 's/.*0x//'); if [ $$n -gt $$(printf %d 0x$$t) ]; then echo "CONFIG86.BIN mide $$n octetos: no cabe en CFG_TAM"; exit 1; fi
 
 $(B)/COMMAND.COM: command.asm | $(B)
 	$(CP437) $< $(B)/gen/command.asm && $(NASM) -f bin -o $@ $(B)/gen/command.asm
@@ -155,7 +162,7 @@ $(B)/PAQUETE.COM: prueba/paquete.asm | $(B)
 $(B)/LEEME.TXT: LEEME.TXT | $(B)
 	$(CP437) $< $(B)/gen/leeme.tmp && sed 's/$$/\r/' $(B)/gen/leeme.tmp > $@
 
-ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/INSTALAR.COM $(B)/MENU.COM $(B)/BASIC.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
+ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/CONFIG86.BIN $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/INSTALAR.COM $(B)/MENU.COM $(B)/BASIC.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
 
 # el disquete: se le da formato (mformat rellena la BPB), se le pone nuestro
 # sector de arranque conservando esa BPB, y se copian los archivos
