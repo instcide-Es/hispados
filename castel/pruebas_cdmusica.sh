@@ -99,7 +99,7 @@ lector || { ko "lector_usb.py no arranca"; return; }
 usbcd
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="-audiodev wav,id=snd0,path=$Y/escritorio.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 9" ":captura cdm_repro" ":pausa 25" > $Y/escritorio.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 16" ":captura cdm_repro" ":pausa 18" > $Y/escritorio.sal 2>&1
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
 # (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
 miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"

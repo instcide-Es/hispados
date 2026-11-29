@@ -273,10 +273,11 @@ p = d.split(b'\n', 3)
 w, h = map(int, p[1].split())
 px = p[3]
 o = bytearray(w * h * 3)
-# la girada 270: el punto lógico (x, y) de 600 x 800 está en el físico (y, h-1-x)
+# (0.8.15) la girada 90 (lo que dice el acelerómetro): el punto lógico (x, y)
+# de 600 x 800 está en el físico (w-1-y, x)
 for y in range(w):
     for x in range(h):
-        s = ((h - 1 - x) * w + y) * 3
+        s = (x * w + (w - 1 - y)) * 3
         t = (y * h + x) * 3
         o[t:t + 3] = px[s:s + 3]
 open(sys.argv[2], 'wb').write(b'P6\n%d %d\n255\n' % (h, w) + bytes(o))
