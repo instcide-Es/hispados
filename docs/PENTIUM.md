@@ -13355,6 +13355,42 @@ las dos veces. 49 bien, 0 mal. Los programas de la oficina de Hispa-386
 (los .HVP, en HVPRUN) no dicen dónde se escribe: con ellos, el botón
 «Teclado».
 
+### Tableta-3: el giro nervioso, los toques y las tuberías (29/11, «(TABLETA-3)»)
+
+Con Tableta-2 la base ya va (quitarla y ponerla, dos veces: «base acoplada»
+y «base quitada»). El ARRANQUE.TXT de la Acer dijo tres cosas más:
+
+- **El giro, nervioso**: el acelerómetro saltaba sin parar entre «plana»,
+  «derecha» y «girada 270 grados» con lecturas casi iguales (X -3 Y -30 Z -50
+  frente a X -3 Y -34 Z -57). Ahora `acel.cas` lee cada cuarto de segundo con
+  **histéresis**: para quedar «plana» hace falta menos de 24 de lado (3/8 de
+  g) y para dejar de estarlo, más de 40; para pasar de de pie a tumbada (o al
+  revés), el otro eje tiene que ser vez y media mayor (unos 56 grados en vez
+  de 45: **22 grados de banda muerta**); y **la postura nueva tiene que
+  mantenerse 1 s** (cuatro lecturas). «Plana» no cambia el giro: se queda el
+  último. Al registro, solo lo que de verdad cambia la pantalla («... (estable
+  1 s)»); el escritorio gira en cuanto se lo dice.
+- **Los toques**: muchos «mantenido: el botón secundario» y luego «2 s sin
+  saber del dedo». Se perdía el informe de levantar el dedo: los informes más
+  largos que lo que se lee (el máximo de su descriptor, o lo que cabe) se
+  tiraban como «malos», y con ellos los de soltar. Ahora **lo leído se mira**
+  (el primer dedo va al principio: «i2c-hid: informe de N octetos (se leen M):
+  se mira lo leído», las 4 primeras veces); solo es malo un largo de menos de
+  2 (y se apuntan sus primeros octetos, las 8 primeras veces). Con el dedo
+  puesto llega un informe cada pocos ms: **si en 150 ms no llega ninguno, el
+  dedo se ha levantado** (antes, 2 s; si era un toque, su clic). **Mantener**:
+  0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s y el 2,5 % de la
+  pantalla: 32 puntos en la Acer). Lo mismo para las pantallas táctiles USB.
+- **Las tuberías**: «0 informes de teclados y ratones, 9 fallos de sus
+  tuberías» a los 30 s, tras quitar la base. Eran los fallos de la tubería del
+  teclado desde que se desenchufa hasta que usbcal.cas lo ve (medio segundo):
+  ahora, al soltarlo, se descuentan los que llevaba seguidos desde su última
+  lectura buena.
+
+Las pruebas: la parte 61 (`pruebas_tactil.sh`, «tactilsim=acer»: de 4 a 12 s
+el acelerómetro de mentira salta como el de la Acer; ni un giro de más) y la
+65 (la base en el xHCI: a los 30 s, 0 fallos de las tuberías).
+
 ### Lo que falta
 
 - El brillo de verdad (la luz de la pantalla): sin ACPI no se sabe mover; es

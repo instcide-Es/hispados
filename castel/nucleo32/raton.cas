@@ -711,7 +711,7 @@ módulo Raton
             sino si dedo_arrastra entonces
                 dedo_a(px, py, BOTÓN_IZQUIERDO)
             sino si no dedo_derecho entonces
-                u := ancho div 40 + 1
+                u := 10                         ; (TABLETA-3) unos 10 puntos
                 si px - dedo_x0 > u o dedo_x0 - px > u o py - dedo_y0 > u o dedo_y0 - py > u entonces
                     dedo_arrastra := cierto
                     dedo_arrastres := dedo_arrastres + 1
@@ -738,7 +738,7 @@ módulo Raton
     ; (TABLETA) mantener el dedo sin moverlo 0,8 s: el botón secundario
     público función toque_pulso()
         si no dedo_abajo o dedo_arrastra o dedo_derecho entonces devolver fin
-        si tics - dedo_t0 >= 80 entonces
+        si tics - dedo_t0 >= 60 entonces      ; (TABLETA-3) 0,6 s
             dedo_derecho := cierto
             dedo_secundarios := dedo_secundarios + 1
             dedo_a(dedo_x0, dedo_y0, BOTÓN_DERECHO)

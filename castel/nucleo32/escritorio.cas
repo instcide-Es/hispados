@@ -2337,13 +2337,15 @@ módulo Escritorio
         ; Acer de verdad (28/11), con la tableta de pie («girada 90», X = +58)
         ; la barra y el menú quedaban arriba y las letras boca abajo
         si giro_inverso y (g = 90 o g = 270) entonces g := 360 - g fin
+        ; (TABLETA-3) acel.cas ya da la postura estable (1 s igual, con su banda
+        ; muerta): se gira en cuanto cambia (antes, dos segundos seguidos más)
         si g <> giro_visto entonces
             giro_visto := g
             giro_veces := 1
-            devolver
+        sino
+            giro_veces := giro_veces + 1
         fin
-        giro_veces := giro_veces + 1
-        si giro_veces = 2 y g <> giro_pantalla entonces gira_escritorio(g) fin
+        si giro_veces = 1 y g <> giro_pantalla entonces gira_escritorio(g) fin
     fin
 
     ; la barra, el menú, el tapiz, los iconos y los cuadros, a la medida nueva
@@ -4068,7 +4070,7 @@ módulo Escritorio
     función elegido_en_menú(cuál: nat32, opción: nat32)
         según cuál
             caso ME_FONDO:
-                si no acel_hay y opción >= 6 entonces opción := opción + 1 fin      ; (TABLETA) sin acelerómetro no está «Bloquear el giro»
+                si no acel_hay y opción >= 6 y opción < 64 entonces opción := opción + 1 fin      ; (no SIN_ELEGIR: Esc)      ; (TABLETA) sin acelerómetro no está «Bloquear el giro»
                 según opción
                     caso 0: abre_config()
                     caso 1: haz(AC_TAPIZ_SIGUIENTE, 0)

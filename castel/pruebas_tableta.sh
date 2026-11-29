@@ -177,14 +177,15 @@ if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; 
 # ---- 6. (TABLETA-2) la base como en la Acer: un concentrador USB en el xHCI con el teclado
 # detrás; se quita y se vuelve a poner (en caliente): se ve las dos veces
 cp $X/d.img $X/x.img
-ESCRIBE=1 DISCO=$X/x.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro" QEMU_MAS="$TAB -device qemu-xhci,id=x" $N/probar.sh $X/SEMILLA.BIN \
+ESCRIBE=1 DISCO=$X/x.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro" QEMU_MAS="$TAB -device usb-mouse,bus=e.0 -device qemu-xhci,id=x" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 12" ":monitor device_add usb-hub,bus=x.0,port=1,id=base" ":monitor device_add usb-kbd,bus=x.0,port=1.1,id=bk" ":pausa 7" ":monitor device_del base" ":pausa 7" \
-  ":monitor device_add usb-hub,bus=x.0,port=1,id=base2" ":monitor device_add usb-kbd,bus=x.0,port=1.1,id=bk2" ":pausa 7" > $X/x.sal 2>&1
+  ":monitor device_add usb-hub,bus=x.0,port=1,id=base2" ":monitor device_add usb-kbd,bus=x.0,port=1.1,id=bk2" ":pausa 7" ":hasta 20 1 usb: a los 30 s" > $X/x.sal 2>&1
 tr -d '\r' < $X/x.sal > $X/x.txt
 S=$X/x.txt
 mira "la base (un concentrador en el xHCI con el teclado): puesta, quitada y puesta otra vez, se ve cada vez" \
-  "usb: se enchufa el aparato 1, 0409:55AA, .*(xHCI): concentrador" "en el puerto 1 del concentrador 1; teclado" "base quitada (no hay teclado)"
+  "usb: se enchufa el aparato [0-9]*, 0409:55AA, .*(xHCI): concentrador" "en el puerto 1 del concentrador [0-9]*; teclado" "base quitada (no hay teclado)"
 if [ "$(grep -c 'base acoplada (hay teclado)' $S)" = 2 ]; then ok "(«base acoplada» las dos veces)"; else ko "«base acoplada»: $(grep -c 'base acoplada' $S) veces"; fi
+mira "(TABLETA-3) quitar la base no deja fallos de las tuberías de su teclado (a los 30 s: 0 fallos)" "usb: a los 30 s: [0-9]* informes de teclados y ratones, 0 fallos de sus tuberías"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
 # el escritorio girado 90 grados (el menú del tapiz), con teclado y ratón
