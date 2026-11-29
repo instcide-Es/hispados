@@ -90,6 +90,12 @@ bash $AQUI/bt/hacer.sh $W/f/BT.BIN
 { cat $AQUI/bt/BT.TXT; echo "------------------------------------------------------------------------"; cat $AQUI/../../LICENSE; } | iconv -f UTF-8 -t CP437 | sed 's/$/\r/' > $W/i/BT.TXT
 MODULOS="$MODULOS  module /BT.BIN BT.BIN
 "
+# (TABLETA, 0.8.16) el teclado en pantalla (nucleo32/teclado: TECLADO.BIN, con el
+# corrector común de la oficina; el diccionario es el de Pluma o la oficina, si
+# están): lo lanza el escritorio desde la carpeta del sistema, igual que BT.BIN
+bash $AQUI/teclado/hacer.sh $W/f/TECLADO.BIN > /dev/null
+MODULOS="$MODULOS  module /TECLADO.BIN TECLADO.BIN
+"
 # lo que se instala en el disco: el núcleo (con el nombre que tendrá allí), los
 # programas, los textos del sistema instalado y el arranque del disco
 INSTALA="  module /ESCRIT8.BIN NUCLEO.BIN
