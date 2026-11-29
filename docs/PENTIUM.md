@@ -399,12 +399,11 @@ la pila del núcleo de la tarea que corre.
   `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
   escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
   en tic) mientras el dueño esté en la cola para correr, no haya tenido el
-  procesador 50 ms desde que escribió en ella y no haya pasado 0,5 s. Vale para
+  procesador 0,25 s desde que escribió en ella y no haya pasado 1,5 s (0,1 s si espera: el disco, una tecla). Vale para
   todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
   (el compilador, en `modelo núcleo`, manda `castel_salida` a
   `C_salida_gancho` si está puesto). No espera nunca con las interrupciones
-  tapadas (una excepción, una interrupción), sin tareas, en la ociosa ni si el
-  dueño duerme o espera una tecla («Contraseña: »). Antes, por el puerto serie,
+  tapadas (una excepción, una interrupción), sin tareas ni en la ociosa. Antes, por el puerto serie,
   «escritorio: paso: la horACPI: tablas cargadas...»: las pruebas que buscan
   una línea (el Termómetro) fallaban de vez en cuando. La parte 8 lo prueba con
   BUCLE.BIN «lineas»: dos programas, 300 líneas cada uno, en cinco trozos.
