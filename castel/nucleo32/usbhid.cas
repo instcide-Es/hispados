@@ -210,6 +210,7 @@ módulo Usbhid
     ; es: el protocolo de informes (SET_PROTOCOL 1) y el modo a 3 (SET_REPORT
     ; de la característica). Falso si no (sigue como un ratón)
     variable q_modo: arreglo [24] de byte
+    variable q_ocho: arreglo [8] de byte
     función prepara_ptp(n: nat32, a: nat32, interfaz: nat32): bool
         variable r: ent32
         variable m: nat32
@@ -227,6 +228,10 @@ módulo Usbhid
             devolver falso
         fin
         r := control(a, 0x21, 0x0B, 1, interfaz, nulo, 0)          ; SET_PROTOCOL: el de informes
+        ; (como Windows) antes, la característica 8: «Contact Count Maximum» y
+        ; «Pad Type» (la de los Synaptics; si no la tiene, no pasa nada)
+        r := control(a, 0xA1, 0x01, 0x0308, interfaz, q_ocho, 2)
+        si r >= 2 entonces apunta3("usb: touchpad de precisión (aparato %u): la característica 8 dice %u dedos como mucho y el tipo %u\n", a, nat32(q_ocho[1]) yb 15, nat32(q_ocho[1]) >> 4) fin
         si control(a, 0x21, 0x09, 0x0300 ob hids[n].dis.modo_id, interfaz, q_modo, m) < 0 entonces
             apunta1("usb: touchpad de precisión (aparato %u): no acepta el modo de entrada 3: va como un ratón\n", a)
             control(a, 0x21, 0x0B, 0, interfaz, nulo, 0)            ; (otra vez el de arranque)

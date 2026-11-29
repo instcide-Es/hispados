@@ -59,23 +59,23 @@ def perfil(nombre):
                 'eps': [(0x81, 4, 0, 32), (0x01, 8, 0, 32), (0x82, 2, 1, 32), (0x02, 4, 1, 32),
                         (0x83, 64, 1, 32), (0x03, 16, 1, 32), (0x84, 16, 2, 32)]}
     if nombre == 'ptp':
-        # (TABLETA-4) un touchpad de precisión por USB como el de la base de la
-        # Acer One 10 (Synaptics 06CB:2968, interfaz de ratón de arranque): el
-        # informe 2, de ratón relativo; el 3, los dedos (tocando, confianza, el
-        # número de dedo, X de 0 a 1051, Y de 0 a 571, cuántos dedos y el botón);
-        # y el «modo de entrada» (0D:52) en la característica 3. Un informe 3:
-        # 03 TT ID XXXX YYYY NN BB (TT: bit 0 tocando, bit 1 confianza)
+        # (TABLETA-4) el touchpad de precisión de la base de la Acer One 10
+        # (Synaptics 06CB:2968, interfaz 1, de ratón de arranque): el informe 2,
+        # de ratón relativo; el 3, los dedos (X de 0 a 1051, Y de 0 a 571)
+        # el de verdad (el ARRANQUE.TXT de la Acer: los 256 primeros octetos de sus
+        # 379; aquí se cierran sus dos colecciones). Los dedos, en el informe 3:
+        # 03 TT XXXX YYYY SSSS NN BB (TT: bit 0 confianza, bit 1 tocando, 2-4 el
+        # número de dedo; S, el tiempo de escaneo; N, cuántos; B, el botón); el
+        # modo de entrada (0D:52), en la característica 4; el 8, «Contact Count
+        # Maximum» y «Pad Type»
         rd = bytes.fromhex(
-            '05010902a1018502' '0901a100' '0509190129021500250175019502' '8102' '95068103'
-            '050109300931' '1581257f' '75089502' '8106' 'c0c0'
-            '050d0905a1018503'
-            '0922a102' '0942150025017501950181020947810295068103'
-            '7508' '0951' '9501' '2600ff' '8102'
-            '0501' '1500' '261b04' '7510' '0930' '8102' '263b02' '0931' '8102' 'c0'
-            '050d' '0954' '1500' '257f' '9501' '7508' '8102'
-            '0509' '0901' '1500' '2501' '7501' '9501' '8102' '9507' '8103'
-            '050d' '0952' '1500' '250a' '7508' '9501' 'b102'
-            'c0')
+            '05010902A10185020901A10005091901290215002501750195028102950681010501093009311581257F750895028106'
+            'C0C0050D0905A10185030922A10215002501094709429502750181029501750325050951810275019503810305011500'
+            '261B047510550E651109303500466C039501810246DB01263B0209318102050DC0550C66011047FFFF000027FFFF0000'
+            '75109501095681020954257F95017508810205090901250175019501810295078103050D85080955095975049502250F'
+            'B102850D09607501950115002501B1029507B10385070600FF09C5150026FF007508960001B102C0050D090EA1018504'
+            '0922A10209521500250A75089501B102'
+            'c0c0')
         cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0x80, 250)
         cfg += struct.pack('<BBBBBBBBB', 9, 4, 1, 0, 1, 3, 1, 2, 0)
         cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
@@ -169,6 +169,8 @@ class Mando:
             out = b'\0\0'
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
+        elif rt == 0xA1 and req == 0x01 and val == 0x0308:   # (ptp) GET_REPORT de la característica 8
+            out = bytes([8, 0x05])          # 5 dedos como mucho; clickpad
         self.log.append('control %02x %02x %04x %04x %d -> %s' % (rt, req, val, idx, ln,
                         'STALL' if out is None else len(out[:ln])))
         if out is None:
