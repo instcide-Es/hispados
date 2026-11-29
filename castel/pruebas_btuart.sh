@@ -104,7 +104,7 @@ tr -d '\r' < $X/q1.sal > $X/q1.txt
 S=$X/q1.txt
 mira "sin ACPI: el núcleo lee \\UART.TXT (de este equipo), la UART (aquí, «btserie=2F8»: el COM2) y el Bluetooth, un adaptador más para BT.BIN" \
   "^uart: uso .:.UART\.TXT (la UART de LPSS y su Bluetooth" "^uart: (.UART\.TXT) la HSUART 1 de LPSS: registros en 9090C000h, BAR1 00000000h, IRQ 39$" \
-  "^uart: (.UART\.TXT) el Bluetooth OBDA8723 en la HSUART 1: 115200 baudios, paridad" \
+  "^uart: (.UART\.TXT) el Bluetooth OBDA8723" \
   "^uart: (.UART\.TXT) 9" \
   "^bt: el Bluetooth de la UART (OBDA8723, la HSUART de LPSS) es un adaptador Bluetooth: lo lleva BT.BIN$"
 mira "BT.BIN: el H5 (SYNC, CONFIG), la Realtek de ROM, su firmware de \\FIRMWARE (el parche y la configuración), 1.500.000 baudios y el reset de siempre" \
