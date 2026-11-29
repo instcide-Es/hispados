@@ -174,7 +174,7 @@ módulo Usuario
     ; de las pruebas mira que sea la misma que la de hpq.py)
     ; (PANEL) la 0.8.7: el Panel de control y la hora por Internet
     ; (TOUCHPAD) la 0.8.9 (antes, 0.8.8)
-    público constante VERSIÓN_TEXTO = "0.8.14"
+    público constante VERSIÓN_TEXTO = "0.8.16"
     público constante SIGUE = 0xFFFFFF00        ; (esperar sin quedarse) la tarea no ha acabado todavía
 
     ; ---- más errores (los de los archivos, en fat.cas) ----
@@ -869,7 +869,9 @@ módulo Usuario
                     acaba_con_hijos(t, 0)
                     devolver 0
                 fin
-                devolver esperar(t)
+                r := esperar(t)
+                revisa_ocupados()                       ; (DISCOS) si tenía un disco tomado (Ctrl+C a FORMATEAR), el disco vuelve
+                devolver r
             caso 12:
                 si no puede(b, tamaño(Entrada), cierto) entonces devolver NO_VALE fin
                 si es_de_módulo(a) entonces devolver entrada_módulo(a, puntero(b), nulo) fin
@@ -988,6 +990,7 @@ módulo Usuario
                 devolver unidades[u].letra
             caso 43:
                 si no puede(b, tamaño(Info_unidad), cierto) entonces devolver NO_VALE fin
+                revisa_ocupados()                       ; (DISCOS) el que formateaba ha acabado: el disco, otra vez
                 devolver info_unidad(a, puntero(b))
             caso 60..68:
                 devolver atender_instalar(n, a, b, c)
@@ -1021,6 +1024,8 @@ módulo Usuario
                 devolver atender_dispositivos(n, a, b, c)
             caso 157:
                 devolver pide_admin(a)                  ; (PROTEGE) el modo administrador
+            caso 251:
+                devolver atender_discos(a, b)           ; (DISCOS, 0.8.16) formatear y particionar (a: la orden; b: el disco o la letra)
             caso 159:
                 ; (I2CHID) el servicio de ACPI da un touchpad HID sobre I2C (0: ya están todos)
                 si no actual.servicio entonces devolver NO_VALE fin
@@ -2229,6 +2234,179 @@ módulo Usuario
         devolver cierto
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (DISCOS, 0.8.16) Formatear y particionar (la llamada 251): FORMATEAR,
+    ;  PARTICIONES (DISCOS.BIN) y Mi equipo. Un programa en modo administrador
+    ;  «toma» un disco: lo pendiente de sus unidades va al disco y se
+    ;  desmontan, y desde ahí solo él escribe en él (sector a sector, la 65);
+    ;  al «soltarlo», el núcleo mira otra vez su tabla y monta lo que haya,
+    ;  con las letras de antes, y lo dice a las ventanas (EV_UNIDADES). Nunca
+    ;  el disco del sistema, ni la memoria de arranque (con \ORDENES.BIN en
+    ;  su raíz), ni un CD o una imagen; y no con archivos abiertos en él.
+    ;    251, 0, letra       el sector donde empieza esa unidad (NO_HAY: no es de un disco)
+    ;    251, 1, disco       ¿se puede? 0, o por qué no (AD_...)
+    ;    251, 2, disco       tomarlo (modo administrador): 0, o por qué no
+    ;    251, 3, disco       soltarlo: las unidades que se han montado
+    ; -------------------------------------------------------------------------
+    constante AD_SISTEMA = 1                    ; lleva la unidad del sistema
+    constante AD_ARRANQUE = 2                   ; es la memoria de arranque (o lleva un sistema en su raíz)
+    constante AD_SIN_PERMISO = 3                ; no se puede escribir en él (sin «escritura»)
+    constante AD_CD = 4                         ; un CD, un DVD o una imagen montada
+    constante AD_NO_HAY = 5
+    constante AD_OCUPADO = 6                    ; lo tiene otro programa
+    constante AD_ABIERTOS = 7                   ; hay archivos abiertos en él
+    constante AD_NO_ADMIN = 8                   ; sin el modo administrador
+    constante AD_IMÁGENES = 9                   ; hay una imagen de disco montada desde él
+    variable letras_ocupado: arreglo [MAX_DISCOS] de arreglo [5] de byte
+    variable bases_ocupado: arreglo [MAX_DISCOS] de arreglo [4] de nat32
+    variable letras_quitadas: arreglo [5] de byte
+
+    función es_mío(d: nat32): bool
+        si d >= MAX_DISCOS o actual = nulo entonces devolver falso fin
+        devolver ocupado[d] <> 0 y ocupado[d] = actual.id
+    fin
+
+    ; ¿se puede formatear o particionar el disco d? (sin contar el modo administrador)
+    función se_puede_administrar(d: nat32): nat32
+        variable u, e: nat32
+        si d >= MAX_DISCOS entonces devolver AD_NO_HAY fin
+        si no discos[d].hay entonces devolver AD_NO_HAY fin
+        si discos[d].clase = DE_CD o discos[d].clase = DE_IMAGEN o discos[d].bloque <> SECTOR entonces devolver AD_CD fin
+        si ocupado[d] <> 0 y no es_mío(d) entonces devolver AD_OCUPADO fin
+        si del_sistema < MAX_UNIDADES entonces
+            si unidades[del_sistema].hay y unidades[del_sistema].clase = U_FAT y unidades[del_sistema].disco = d entonces devolver AD_SISTEMA fin
+        fin
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d y tiene_sistema(u) entonces devolver AD_ARRANQUE fin
+        fin
+        si no se_puede_escribir(d) entonces devolver AD_SIN_PERMISO fin
+        para e desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[e].hay y discos[e].clase = DE_IMAGEN entonces
+                si imágenes[discos[e].cuál].disco = d entonces devolver AD_IMÁGENES fin
+            fin
+        fin
+        devolver 0
+    fin
+
+    ; el que tenía un disco ha acabado sin soltarlo: se suelta
+    función revisa_ocupados()
+        variable d: nat32
+        variable t: puntero a Tarea
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si ocupado[d] <> 0 entonces
+                t := tarea_de(ocupado[d])
+                si t = nulo entonces
+                    suelta_disco(d)
+                sino si t.estado = ACABADA entonces
+                    suelta_disco(d)
+                fin
+            fin
+        fin
+    fin
+
+    función suelta_disco(d: nat32): nat32
+        variable n: nat32
+        ocupado[d] := 0
+        si no discos[d].hay entonces devolver 0 fin
+        asentar(d)
+        n := vuelve_a_montar(d, dirección(letras_ocupado[d][0]), dirección(bases_ocupado[d][0]))
+        imprimir2("discos: el disco %u, suelto: %u unidades\n", d, n)
+        a_todas(EV_UNIDADES)
+        devolver n
+    fin
+
+    ; ¿se pueden leer esos sectores del disco d sin el modo administrador?
+    ; Los de las tablas de particiones (los 34 primeros y los 34 últimos: el
+    ; MBR y la GPT con su copia) y el primero de cada partición (el sector de
+    ; arranque del volumen: lo que lleva y su etiqueta); nada de dentro
+    variable sec_tabla: arreglo [512] de byte
+    variable cerrojo_tabla: Cerrojo
+    función se_lee_sin_admin(d: nat32, lba: nat32, n: nat32): bool
+        variable i, k, ini, cuántas, mide, sí: nat32
+        si d >= MAX_DISCOS entonces devolver falso fin
+        si no discos[d].hay o discos[d].bloque <> SECTOR entonces devolver falso fin
+        si n = 0 o n > 128 entonces devolver falso fin
+        si lba + n <= 34 y lba + n > lba entonces devolver cierto fin
+        si discos[d].sectores > 34 y lba >= discos[d].sectores - 34 entonces devolver cierto fin
+        si n <> 1 entonces devolver falso fin
+        sí := 0
+        tomar(cerrojo_tabla)
+        si leer_sectores(d, 0, 1, sec_tabla) y sec_tabla[510] = 0x55 y sec_tabla[511] = 0xAA entonces
+            para i desde 0 hasta 3 hacer
+                ini := sec_tabla[446 + i * 16 + 8] ob (nat32(sec_tabla[446 + i * 16 + 9]) << 8) ob (nat32(sec_tabla[446 + i * 16 + 10]) << 16) ob (nat32(sec_tabla[446 + i * 16 + 11]) << 24)
+                si sec_tabla[446 + i * 16 + 4] = 0xEE entonces sí := 2 fin
+                si sí = 0 y sec_tabla[446 + i * 16 + 4] <> 0 y ini = lba entonces sí := 1 fin
+            fin
+        fin
+        si sí = 2 entonces
+            ; una GPT: las entradas (de 128 octetos, hasta 128)
+            sí := 0
+            si leer_sectores(d, 1, 1, sec_tabla) y sec_tabla[0] = 'E' y sec_tabla[1] = 'F' y sec_tabla[2] = 'I' entonces
+                ini := sec_tabla[72] ob (nat32(sec_tabla[73]) << 8) ob (nat32(sec_tabla[74]) << 16) ob (nat32(sec_tabla[75]) << 24)
+                cuántas := sec_tabla[80] ob (nat32(sec_tabla[81]) << 8)
+                mide := sec_tabla[84] ob (nat32(sec_tabla[85]) << 8)
+                si cuántas > 128 entonces cuántas := 128 fin
+                si mide = 128 y ini < 34 entonces
+                    k := 0
+                    mientras k < cuántas y sí = 0 hacer
+                        si k mod 4 = 0 entonces
+                            si no leer_sectores(d, ini + k div 4, 1, sec_tabla) entonces romper fin
+                        fin
+                        i := (k mod 4) * 128
+                        si (sec_tabla[i + 32] ob (nat32(sec_tabla[i + 33]) << 8) ob (nat32(sec_tabla[i + 34]) << 16) ob (nat32(sec_tabla[i + 35]) << 24)) = lba y sec_tabla[i + 36] = 0 y sec_tabla[i + 37] = 0 y sec_tabla[i + 38] = 0 y sec_tabla[i + 39] = 0 y (sec_tabla[i] ob sec_tabla[i + 1] ob sec_tabla[i + 2] ob sec_tabla[i + 3]) <> 0 entonces sí := 1 fin
+                        k := k + 1
+                    fin
+                fin
+            fin
+        fin
+        soltar(cerrojo_tabla)
+        devolver sí = 1
+    fin
+
+    función atender_discos(orden: nat32, x: nat32): nat32
+        variable u, d, r, n: nat32
+        revisa_ocupados()
+        d := x
+        según orden
+            caso 0:
+                ; (x es la letra)
+                u := por_letra(x)
+                si u = NINGUNA entonces devolver NO_HAY fin
+                si unidades[u].clase <> U_FAT entonces devolver NO_HAY fin
+                devolver volúmenes[u].base
+            caso 1:
+                devolver se_puede_administrar(d)
+            caso 2:
+                si actual.visita <> 0 o no actual.admin entonces
+                    imprimir2("permisos: formatear o particionar es solo en modo administrador (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver AD_NO_ADMIN
+                fin
+                r := se_puede_administrar(d)
+                si r <> 0 entonces devolver r fin
+                si es_mío(d) entonces devolver 0 fin
+                ; con archivos abiertos, no (se perderían)
+                n := 0
+                para u desde 0 hasta MAX_UNIDADES - 2 hacer
+                    si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces n := n + abiertos_en(u) fin
+                fin
+                si n > 0 entonces
+                    imprimir2("discos: el disco %u tiene %u archivos abiertos: no se toma\n", d, n)
+                    devolver AD_ABIERTOS
+                fin
+                ocupado[d] := actual.id
+                letras_y_sitios(d, dirección(letras_ocupado[d][0]), dirección(bases_ocupado[d][0]))
+                quita_disco(d, cierto, dirección(letras_quitadas[0]))
+                asentar(d)
+                a_todas(EV_UNIDADES)
+                imprimir2("discos: el disco %u, para %s: se va a formatear o particionar\n", d, nat32(actual.nombre))
+                devolver 0
+            caso 3:
+                si no es_mío(d) entonces devolver NO_VALE fin
+                devolver suelta_disco(d)
+        fin
+        devolver NO_VALE
+    fin
+
     ; un octeto, solo al puerto serie
     función al_serie(c: nat32)
         variable i: nat32
@@ -2312,16 +2490,23 @@ módulo Usuario
             caso 64, 65:
                 ; (PROTEGE) los sectores en crudo (se saltan la zona protegida y
                 ; los secretos): solo INSTALAR, o en modo administrador
-                si (actual.sello <> SELLO_INSTALAR o no persona_admin(actual)) y no actual.admin entonces devolver DENEGADO fin     ; ((USUARIOS) INSTALAR, si lo lanza un administrador)
+                ; ((DISCOS, 0.8.16) leer las tablas de particiones y el primer
+                ; sector de cada partición, sí: PARTICIONES y Mi equipo)
                 si no puede(b, tamaño(Pedido_disco), falso) entonces devolver NO_VALE fin
                 pd := puntero(b)
+                si (actual.sello <> SELLO_INSTALAR o no persona_admin(actual)) y no actual.admin entonces     ; ((USUARIOS) INSTALAR, si lo lanza un administrador)
+                    si n = 65 o a >= MAX_DISCOS entonces devolver DENEGADO fin
+                    si no se_lee_sin_admin(a, pd.lba, pd.n) entonces devolver DENEGADO fin
+                fin
                 si pd.n = 0 o pd.n > 128 o no puede(pd.datos, pd.n * SECTOR, n = 64) entonces devolver NO_VALE fin
                 si discos[a].bloque <> SECTOR entonces devolver NO_VALE fin   ; (CD)
                 si n = 64 entonces
                     si no leer_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
                     devolver 0
                 fin
-                si no se_puede_instalar(a) entonces devolver PROTEGIDO fin
+                ; (DISCOS, 0.8.16) o un disco que tiene este programa (la 251)
+                si no se_puede_instalar(a) y no es_mío(a) entonces devolver PROTEGIDO fin
+                si ocupado[a] <> 0 y no es_mío(a) entonces devolver PROTEGIDO fin
                 si unidades_de(a) <> 0 entonces desmonta_disco(a) fin
                 si no escribir_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
                 devolver 0
@@ -2418,6 +2603,7 @@ módulo Usuario
                             i.relleno[0] := 1
                         fin
                         i.medio := discos[d].clase
+                        i.relleno[1] := d + 1                   ; (DISCOS) su disco (desde 1; 0: un núcleo de antes)
                         si discos[d].clase = DE_IMAGEN entonces i.quitable := 2 fin      ; (CD) se desmonta con «Expulsar»
                         si escribible(u) entonces i.solo_lectura := 0 fin
                         si quitable(u) entonces i.quitable := 1 fin
@@ -2436,6 +2622,7 @@ módulo Usuario
             si discos[d].hay y unidades_de(d) = 0 entonces
                 si n = cuál entonces
                     i.medio := discos[d].clase
+                    i.relleno[1] := d + 1                       ; (DISCOS)
                     i.solo_lectura := 1
                     i.total_k := discos[d].sectores div 2
                     si discos[d].clase = DE_CD entonces

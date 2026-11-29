@@ -265,7 +265,11 @@ Y, para el anillo 3 (`modelo usuario`, CASTEL32.md §1), también en Castel:
 | `llamadas.cas` (Llamadas) | — | El **módulo de las llamadas al sistema** para los programas: `tecla`, `leer_línea` (con su historia), `abrir`, `crear`, `leer`, `escribir_archivo`, `mover`, `cortar`, `cerrar`, `borrar`, `renombrar`, `crear_carpeta`, `cambiar_carpeta`, `redirigir`, `entrada`, `lanzar`, `esperar`, `argumentos`, `dato`, `más_memoria`...; y las **ventanas** (`ventana`, `suceso`, `rectángulo`, `degradado`, `texto`, `mapa`...), los **menús** (`menú`), el **portapapeles** (`al_portapapeles`, `del_portapapeles`) y los terminales. Un programa lo importa y no escribe ni una `int 0x80`. |
 | `barramenu.cas` (Barramenu) | — | La **barra de menús** de una ventana (Archivo, Edición, Ayuda): pintarla, saber qué rótulo se ha pulsado y abrir su menú. |
 | `sha256.cas` (Sha256) | — | El resumen **SHA-256** (FIPS 180-4): `empezar`, `añadir`, `acabar` (sección 13). |
-| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). |
+| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). (DISCOS, 0.8.16) Las tablas de particiones y la FAT32, de `particiones.cas`. |
+| `uformat.cas` | `FORMATEA.BIN` | (DISCOS, 0.8.16) **FORMATEAR X:**: FAT16 o FAT32, la etiqueta, rápido o completo (sección 14 duotricies). |
+| `uparti.cas` | `PARTICIO.BIN` | (DISCOS, 0.8.16) **PARTICIONES**: las tablas MBR y GPT de los discos; crear, borrar, la activa, una tabla nueva (sección 14 duotricies). |
+| `particiones.cas` (Particiones) | (módulo) | (DISCOS, 0.8.16) Lo común de INSTALAR, Mi equipo, FORMATEAR y PARTICIONES: leer y cambiar la tabla (MBR y GPT, con su CRC-32), el formato FAT16 y FAT32 a pasos (para la barra) y lo de las órdenes. |
+| `udprueba.cas` | `DPRUEBA.BIN` | (DISCOS) Solo para las pruebas (parte 63): el cerrojo del núcleo sobre un disco tomado. |
 | `upaquete.cas` | `PAQUETES.BIN` | **PAQUETES**: instala, actualiza y quita paquetes `.HPQ`, con sus dependencias, sus sumas y deshaciendo lo que quede a medias (sección 13). |
 | `uactual.cas` | `ACTUALIZ.BIN` | La ventana **«Programas y actualizaciones»** del escritorio: la de PAQUETES (sección 13). |
 | `uasiste.cas` | `ASISTE.BIN` | El **asistente del primer arranque** de un sistema instalado (sección 12). |
@@ -12841,6 +12845,59 @@ bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
   viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
 
 Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
+## 14 duotricies. Formatear y particionar (rama explorador-discos, «(DISCOS)», la 0.8.16)
+
+Carlos, el 29/11/2026: crear particiones y formatear memorias USB, tarjetas SD y
+discos dentro del explorador, como en Windows, y desde la Consola.
+
+- **Mi equipo.** El botón secundario en una unidad lleva «Formatear...» y
+  «Particiones...» (y Herramientas, «Discos y particiones...»). *Formatear*: el
+  sistema de archivos (FAT32, o FAT16 hasta 2 GB; exFAT y NTFS no, porque el
+  núcleo no los escribe), la etiqueta, «Formato rápido» (sin él, cada sector se
+  escribe a cero y se lee: los que fallan quedan como malos en la FAT) y la
+  barra. Si la unidad tiene algo, se dice en rojo («Se borrará todo lo que hay
+  en X:») y hay que escribir BORRAR para «Empezar». *Particiones*: el disco (un
+  desplegable con todos), su tabla (MBR o GPT, o en blanco, o un volumen sin
+  tabla), cada partición (desde, tamaño, lo que lleva: FAT12/16/32, NTFS, exFAT
+  u otra clase; su etiqueta y su unidad) y los trozos sin usar; «Crear...» en
+  uno de ellos (el tamaño en MB, el formato y la etiqueta: la crea y le da
+  formato), «Borrar...» (con BORRAR escrito), «Formatear...», «Hacerla activa»
+  (MBR) y «Tabla MBR nueva» / «Tabla GPT nueva» en un disco sin particiones (si
+  es un volumen sin tabla, con BORRAR). Nunca se cambia el tamaño de una
+  partición.
+- **La Consola.** `FORMATEAR X: [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE] [/COMPLETO]`
+  y `PARTICIONES [n [CREAR [MB] [/FAT16|/FAT32] [/ETIQUETA:X] | BORRAR k | ACTIVA k
+  | TABLA MBR|GPT]]` (FORMATEA.BIN y PARTICIO.BIN: el intérprete deja en ocho
+  letras los nombres largos, como DESCARGAR). Lo mismo que Mi equipo, con S/N o
+  BORRAR escrito.
+- **La seguridad, en el núcleo (la llamada 251).** Para escribir, un programa
+  «toma» el disco (251, 2): solo en modo administrador (la 157: el núcleo lo
+  pregunta; con usuarios, solo un administrador, con su contraseña), nunca el
+  disco de la unidad del sistema, ni uno con un sistema en su raíz (la memoria
+  de arranque), ni un CD o una imagen, ni uno desde el que hay una imagen
+  montada, ni sin «escritura»; y no con archivos abiertos en él. Al tomarlo, lo
+  pendiente de sus unidades va al disco y se desmontan (las ventanas reciben
+  EV_UNIDADES); desde ahí, en él solo escribe esa tarea (`Discos.ocupado`: lo
+  mira `escribir_sectores`, así que ni la FAT, ni INSTALAR, ni otro programa
+  en modo administrador). Al soltarlo (251, 3), o si la tarea acaba sin
+  soltarlo, el núcleo mira otra vez su tabla y monta lo que haya; la unidad que
+  empieza donde empezaba una de antes, con su letra (`Unidades.vuelve_a_montar`).
+  Sin el modo administrador se leen las tablas (los 34 primeros sectores, los
+  34 últimos y el primero de cada partición): para ver las particiones; nada de
+  dentro de un volumen. 251, 0: dónde empieza la unidad de una letra; 251, 1:
+  ¿se puede?, con el motivo (AD_...); y `Info_unidad.relleno[1]` lleva su disco
+  (más uno).
+- **Lo común** (`particiones.cas`): leer la tabla (lo que tenía INSTALAR, que ahora
+  lo usa de aquí, con la misma FAT32), los trozos sin usar alineados a 1 MB, la
+  GPT con sus dos copias y su CRC-32 (128 entradas de 128 octetos; una GPT de
+  otra medida se ve, pero no se cambia), los identificadores del pozo del azar,
+  la clase del MBR que va con el formato (0Ch FAT32, 0Eh FAT16), y el formato
+  FAT16 (4 reservados, 512 entradas en la raíz, los clusters de la tabla de
+  Microsoft) y FAT32 (el de INSTALAR; de 32 GB arriba, clusters de 32 K).
+
+Las pruebas: la parte 63 (`SOLO=discos`, `castel/pruebas_discos.sh`), con
+fsck.fat, mtools, sfdisk y sgdisk.
 
 ## 15. Las pruebas
 
