@@ -188,10 +188,10 @@ mcopy -i $Y/c.img $Y/c/*.MNU $Y/c/*.ICP ::MENU/
 mcopy -i $Y/c.img $Y/son/SONIDO.BIN $Y/son/INICIO.WAV $Y/G_NES.TXT $Y/G_SMS.TXT ::
 # ---- 3. en el escritorio ----
 # el menú Inicio: Todos los programas > Juegos > Hispa-System
-consola menu ":esquina" ":clic 40 585" ":pausa 1" ":raton 100 496" ":pausa 1" ":raton 250 496" ":raton 300 453" ":pausa 1" ":captura cm1" ":clic 540 480" \
+consola menu ":esquina" ":clic 40 585" ":pausa 1" ":raton 100 496" ":pausa 1" ":raton 250 496" ":raton 300 453" ":pausa 1" ":captura cm1" ":clic 540 506" \
   ":hasta 30 1 en pausa (al abrir)" ":pausa 1" ":captura cm2" ":pausa 2" ":captura cm3"
-miracap "Inicio > Todos los programas > Juegos: Hispa-Nes e Hispa-System, cada uno con su icono (un mando: gris claro con los botones granates; negro con los cuadrados)" cm1 \
-  texto 470 444 600 464 "Hispa-Nes" texto 470 470 600 490 "Hispa-System" rgb 478 454 9E1B22 30 rgb 470 451 C9C6C0 30 rgb 475 478 1C1C22 30
+miracap "Inicio > Todos los programas > Juegos: Hispa-Nes, Hispa-Spectrum e Hispa-System (por orden), cada uno con su icono (un mando gris claro con los botones granates; un teclado con una cinta; un mando negro)" cm1 \
+  texto 470 444 600 464 "Hispa-Nes" texto 470 470 620 490 "Hispa-Spectrum" texto 470 496 600 516 "Hispa-System" rgb 478 454 9E1B22 30 rgb 470 451 C9C6C0 30 rgb 475 504 1C1C22 30
 mira "Hispa-System, abierto desde el menú: Buzo, y en pausa al segundo" "^hispasms: cartucho C:.JUEGOS.SMS.BUZO.SMS (Buzo): mapeador de Sega, 32 KB" "^hispasms: en pausa (al abrir)"
 miracap "en pausa: la imagen quieta (dos capturas iguales, a dos segundos) y el letrero" cm2 igual 150 100 500 380 $G/cm3.ppm
 # Cometas con el guion de la prueba de Hispa-386, y al acabarlo, quieta: la pantalla
@@ -297,9 +297,10 @@ local zv x1 x2 g n
 . $Y/zx/sumas.txt
 # 1. la primera vez: pide las ROM (el aviso y el diálogo, que empieza en la carpeta de los
 # programas: C:\JUEGOS\ZX); se entra en ROMS (Fin, Intro) y se elige una (Fin, Intro)
-consola zx1 ":escribe \\juegos\\hispazx /mira=bd01" ":tecla ret" ":pausa 4" ":captura cz1" ":tecla ret" ":pausa 2" ":captura cz2" \
+consola zx1 ":escribe eco Teclado: ñ Ñ @ \\ ç" ":tecla ret" ":pausa 1" ":captura czt" ":escribe \\juegos\\hispazx /mira=bd01" ":tecla ret" ":pausa 4" ":captura cz1" ":tecla ret" ":pausa 2" ":captura cz2" \
   ":tecla end" ":tecla ret" ":pausa 2" ":tecla end" ":tecla ret" ":hasta 30 1 en pausa (al abrir)" ":pausa 1" ":captura cz3" \
   ":monitor sendkey p 2000" ":pausa 3" ":tecla f12" ":pausa 1" ":tecla f1" ":pausa 2" ":captura cz4" ":tecla esc" ":pausa 1"
+miracap "el teclado español en la Consola (las mismas teclas que en el Acer: la ñ, la Ñ, la @ con Alt Gr+2, la \\ con Alt Gr+º y la ç)" czt texto 0 0 800 600 "Teclado: ñ Ñ @ \\ ç"
 miracap "Hispa-Spectrum, la primera vez: pide las ROM del Spectrum (no van con él) y dónde están" cz1 texto 0 0 800 600 "necesita las ROM del Spectrum"
 miracap "el diálogo de las ROM, con las unidades y la carpeta de los programas" cz2 texto 0 0 800 600 "C:\\JUEGOS\\ZX"
 mira "elegida una ROM: vale su carpeta (las de 48K y 128K, las FALSAS de prueba) y se abre PRUEBA48.Z80, en pausa" \
@@ -307,7 +308,7 @@ mira "elegida una ROM: vale su carpeta (las de 48K y 128K, las FALSAS de prueba)
 x2=$(estado_c hispazx ramBD01)
 if [ -n "$x2" ] && [ $((0x$x2)) -gt 20 ]; then ok "el teclado español: la P (pulsada dos segundos) quita la pausa y es la P del Spectrum: la casilla de PRUEBA48 va a la derecha (columna $((0x$x2)))"
 else ko "la P del teclado: la casilla en «$x2» ($(grep -a '^hispazx: estado' $S | tail -n 1))"; fi
-miracap "F1: la ventanita del teclado del Spectrum (CAPS SHIFT es Mayús; SYMBOL SHIFT, Control)" cz4 texto 0 0 800 600 "CAPS SHIFT es" texto 0 0 800 600 "ENTER"
+miracap "F1: la ventanita del teclado del Spectrum (CAPS SHIFT es Mayús; SYMBOL SHIFT, Control)" cz4 texto 0 0 800 600 "SHIFT es Mayús" texto 0 0 800 600 "Retroceso" negrita 0 0 800 600 "ENTER"
 rm -f $Y/zx.ini; mcopy -n -i $Y/c.img ::AJUSTES/JUEGOS/HISPAZX.INI $Y/zx.ini 2> /dev/null
 if [ -f $Y/zx.ini ] && tr -d '\r' < $Y/zx.ini | grep -q '^Roms=C:.JUEGOS.ZX.ROMS$'; then ok "se recuerda dónde están las ROM (Roms=C:\\JUEGOS\\ZX\\ROMS en HISPAZX.INI)"
 else ko "HISPAZX.INI: $( [ -f $Y/zx.ini ] && tr -d '\r' < $Y/zx.ini | tr '\n' ' ')"; fi

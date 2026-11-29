@@ -2080,7 +2080,7 @@ static void ayuda_teclas(void)
 		{ "CAPS", "Z", "X", "C", "V", "B", "N", "M", "SYMB", "SPACE" } };
 	static const char *const pc[4][10] = {
 		{ 0 }, { 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, "Intro" },
-		{ "Mayús", 0, 0, 0, 0, 0, 0, 0, "Ctrl", "Espacio" } };
+		{ "Mayús", 0, 0, 0, 0, 0, 0, 0, "Ctrl", "Esp." } };
 	struct suceso e;
 	int f, k, x0, y0, an, al, kw, fin = 0;
 
