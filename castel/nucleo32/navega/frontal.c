@@ -56,6 +56,9 @@
 struct hlcache_handle;
 struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h) */
 #include "html/html.h"
+/* (0.8.15) declaradas: con GCC 14 o más, sin declarar no compila (el PC de las pruebas) */
+#include "desktop/browser_history.h"
+#include "content/hlcache.h"
 #include "html/private.h"
 #include "utils/corestrings.h"
 #include "guion.h"

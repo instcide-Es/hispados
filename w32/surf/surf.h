@@ -33,6 +33,7 @@ int schedule_run(void);
 bool letra_inicia(const char *carpeta);
 void letra_fin(void);
 void letra_pinta(nsfb_t *fb, const plot_font_style_t *s, int x, int y, const char *t, size_t n);
+int letra_base(const plot_font_style_t *s, int alto);
 extern struct gui_layout_table *surf_tabla_letras;
 extern struct gui_utf8_table *surf_tabla_utf8;
 
