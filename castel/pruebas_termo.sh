@@ -443,7 +443,7 @@ mira "al arrancar otra vez: «la última vez se apagó durante la prueba, a 80 �
 [ -w /dev/kvm ] && mira "con KVM: el MSR 19Ch, que este procesador no tiene, da la excepción 13 y el núcleo la recoge" "termo: MSR 19Ch sin sensor: no lo tiene (lectura recogida por el núcleo)"
 # 6. (TERMO) los demás procesadores: -smp 4 (como el MSI GT80: 4 núcleos), sin y con KVM
 mdel -i $Y/termo.img@@1M ::TERMO/INFORME.TXT > /dev/null 2>&1
-termo_qemu $Y/termo.img t4 140 "-smp 4,cores=4,threads=1 -cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "60:$C" "60:o /b 0x71 91" "61:espera termo: fin de la carga a los" "72:$C" "72:o /b 0x71 50" "100:screendump $Y/smp.ppm"
+TQ_HASTA=tq_informe TQ_TOPE=420 termo_qemu $Y/termo.img t4 140 "-smp 4,cores=4,threads=1 -cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "60:$C" "60:o /b 0x71 91" "61:espera termo: fin de la carga a los" "72:$C" "72:o /b 0x71 50" "100:screendump $Y/smp.ppm"
 mira "-smp 4 (sin KVM): al calentar, el núcleo despierta a los otros 3 procesadores, cargan (sus vueltas suben) y se duermen otra vez al parar" \
   "termo: suceso: la carga, en 4 procesadores (este y 3 más: 4 núcleos, 1 hilo por núcleo)" "termo: los demás procesadores, al parar: 3, vueltas de carga: [1-9][0-9]* [1-9][0-9]* [1-9]" \
   "termo: suceso: informe para el técnico"
