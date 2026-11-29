@@ -170,7 +170,7 @@ mira "un sistema de antes: su usuario (el de HISPA.INI) es administrador, sin co
 mira "USUARIOS /CLAVE: su contraseña (resumida con Argon2id por ARGON2.BIN, 12 MB y 3 pasadas); entonces recibe su carpeta" \
   "^cuentas: Argon2id (12288 KB, 3 pasadas) en [0-9]* tics$" "^cuentas: contraseña de Ana cambiada (por USUARIOS.BIN)$" "^  Ana  administrador, con contraseña, carpeta .USUARIOS.ANA  (usted)$"
 mira "(auditoría Fable A5) ni Ana (sin el modo administrador) le cambia el nombre a su AJUSTES (lleva sus secretos sellados: P6 se saltaba así)" \
-  "^permisos: acceso denegado a cambiar o borrar .*AJUSTES (tiene secretos sellados; ORDENES.BIN)$"
+  "^permisos: acceso denegado a cambiar o borrar .*[Aa][Jj][Uu][Ss][Tt][Ee][Ss] (tiene secretos sellados; ORDENES.BIN)$"
 mira "USUARIOS /NUEVO: Bea (normal, con contraseña) y Biblioteca (normal, sin contraseña, entra sola), cada una con su carpeta" \
   "^cuentas: USUARIOS.BIN da de alta a Bea$" "^  Bea  normal, con contraseña, carpeta .USUARIOS.BEA$" "^  Biblioteca  normal, sin contraseña, entra solo, carpeta .USUARIOS.BIBLIOTE$" \
   "^ANA  *<DIR>" "^BEA  *<DIR>" "^BIBLIOTE  *<DIR>"

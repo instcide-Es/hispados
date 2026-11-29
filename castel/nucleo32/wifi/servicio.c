@@ -2073,7 +2073,7 @@ int servicio_wifi(void)
 		if (con_red) {
 			k = con_red_bin();
 			if (k == 1) {
-				hl_log(2, "RED.BIN ha elegido el cable (Preferir=CABLE): el Wi-Fi se para\n");
+				hl_log(2, "RED.BIN usa el cable: el Wi-Fi se para\n");
 				break;
 			}
 			if (k == 3)
