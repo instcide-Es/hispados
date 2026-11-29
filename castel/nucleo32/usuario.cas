@@ -1093,8 +1093,8 @@ módulo Usuario
                 devolver atender_ram(a, b, c)          ; (RAM) la prueba de la memoria RAM del Termómetro (termoram.cas)
             caso 180..189:
                 devolver atender_win32(n, a, b, c)     ; [WIN32] los programas de Windows (win32.cas)
-            caso 240..248:
-                ; (BLUETOOTH) el Bluetooth (usbbt.cas); si no hay servicio y sí
+            caso 240..249:
+                ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo
                 si n = 246 y quiere_bt() entonces lanza_bt() fin
                 devolver atender_bt(n, a, b, c)

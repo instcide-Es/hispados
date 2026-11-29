@@ -334,7 +334,8 @@ static void relojes(void)
 	if (n_sin_ack && t - h5.t_envio >= H5_REENVIO) {
 		h5.reenvios++;
 		if (h5.reenvios < 8 || bt_registro_todo)
-			bt_log("H5: sin ack en 250 ms: se mandan otra vez %u\n", n_sin_ack);
+			bt_log("H5: sin ack en 250 ms: se mandan otra vez %u (el primero: %s %04X, seq %u; el chip dijo ack %u)\n", n_sin_ack,
+			       cola[0].clase == H5_ORDEN ? "la orden" : "ACL", cola[0].d[0] | cola[0].d[1] << 8, (h5.tx_seq - n_sin_ack) & 7, h5.rx_ack);
 		h5.tx_seq = (h5.tx_seq - n_sin_ack) & 7;
 		n_sin_ack = 0;
 		bombea();

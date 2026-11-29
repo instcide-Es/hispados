@@ -116,6 +116,9 @@ mira "por la UART: buscar, emparejar el teclado (el código, tecleado en él) y 
   "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "^Escriba [0-9]\{6\} en el teclado «Teclado de prueba» y pulse Intro" \
   "^bt: HID listo: xx:xx:xx:xx:10:01 (Teclado de prueba), con el protocolo de arranque" "^Emparejado con Ratón de prueba"
 mira "lo que teclea el teclado Bluetooth (por la UART de mentira) llega a la consola: «hola» e Intro" "^hola desde el anillo 3"
+mira "(Bluetooth-2) BT.LOG cuenta lo que llega al buscar (5 s de BLE solo, luego los dos), el resultado de las órdenes y la antena (sin WIFI.BIN, que no se puede leer)" \
+  "^bt: Búsqueda: 5 s de BLE solo, [0-9]* anuncios de [0-9]* aparatos" "^bt: Búsqueda: en [0-9]* s han llegado estos sucesos:.* 3Eh/02h x[0-9]*; anuncios BLE: [0-9]* de [0-9]* aparatos" \
+  "^bt: HCI: la orden 200C: Command Complete 00" "^bt: Antena (al empezar a buscar): el Wi-Fi (WIFI.BIN) no está en marcha"
 mira "(BLE) el ratón de bajo consumo: conectar, el SMP (Just Works), cifrar, su GATT (el servicio HID, la entrada de arranque) y lo que mueve" \
   "^bt: Conectado por BLE con xx:xx:xx:xx:14:05 (Ratón BLE)$" "^bt: SMP: xx:xx:xx:xx:14:05, Just Works$" "^bt: Cifrado BLE con xx:xx:xx:xx:14:05$" \
   "^bt: HID listo: xx:xx:xx:xx:14:05 (Ratón BLE), por BLE (GATT), con el protocolo de arranque$" "^bt: un ratón BLE (ranura [0-3]), con el protocolo de arranque$" \

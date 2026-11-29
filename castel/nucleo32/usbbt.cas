@@ -43,6 +43,14 @@
 ;  Si el servicio se acaba, se sueltan sus teclados y ratones (lo pulsado,
 ;  soltado) y los que esperaban, sin respuesta.
 ;
+;  (BT-UART, Bluetooth-2) La 249: la antena de la RTL8723BS, que comparten
+;  el Wi-Fi y el Bluetooth. EBX 0: WIFI.BIN (por su sello) la dice, ECX 8
+;  palabras (el reparto: 0 sin Bluetooth, 1 por turnos, 2 con un HID, 3
+;  buscando, 4 fija para el Bluetooth; 948h, 765h, 76Eh, 67h, 4Ch, 6C0h,
+;  6C4h). EBX 1: BT.BIN la lee (9 palabras: las 8 y cuántos tics hace que la
+;  dijo; FFFFFFFFh si nunca: WIFI.BIN no está). La 245 lleva en el bit 8 si
+;  BT.BIN está buscando o emparejando (para que WIFI.BIN le deje la antena).
+;
 ;  (BT-UART) Además de los USB, el Bluetooth de la UART de las tabletas Bay
 ;  Trail (la Realtek RTL8723BS del Acer One 10: uartbt.cas). Es un adaptador
 ;  más (el último): la 241 lo da como 0BDA:8723 con «hc» FFh (la UART); lo
@@ -97,6 +105,9 @@ módulo Usbbt
     público variable perdidos: nat32            ; los trozos que no han cabido
     ; (BT-UART) el Bluetooth de la UART (uartbt.cas), si lo hay
     público variable con_uart: bool
+    público variable bt_ocupado: bool           ; (Bluetooth-2) buscando o emparejando (la 245, bit 8)
+    variable antena: arreglo [8] de nat32
+    variable antena_vista: nat32
     variable trozo_uart: arreglo [512] de byte
     ; el servicio
     público variable servicio_bt: puntero a Tarea
@@ -216,6 +227,8 @@ módulo Usbbt
         variable r: nat32
         r := estado_bt ob (Usbhid.bt_hay() << 8)
         si usa_uart() entonces r := r ob 0x10000 fin
+        si bt_ocupado entonces r := r ob 0x20000 fin               ; (buscando o emparejando)
+        si buscar(línea_del_cargador(), "btantena") <> nulo entonces r := r ob 0x40000 fin   ; (la antena, fija para el Bluetooth)
         devolver r
     fin
 
@@ -506,7 +519,31 @@ módulo Usbbt
         fin
     fin
 
+    ; (Bluetooth-2) la 249: la antena del chip, de WIFI.BIN a BT.BIN
+    función llamada_antena(a: nat32, b: nat32): nat32
+        variable q: puntero a nat32
+        variable i: nat32
+        si no actual.servicio entonces devolver NO_VALE fin
+        si a = 0 entonces
+            si actual.sello <> SELLO_WIFI o no puede(b, 32, falso) entonces devolver NO_VALE fin
+            q := puntero(b)
+            para i desde 0 hasta 7 hacer antena[i] := q[i] fin
+            antena_vista := tics ob 1
+            devolver 0
+        fin
+        si a = 1 entonces
+            si no es_servicio() o no puede(b, 36, cierto) entonces devolver NO_VALE fin
+            q := puntero(b)
+            para i desde 0 hasta 7 hacer q[i] := antena[i] fin
+            q[8] := 0xFFFFFFFF
+            si antena_vista <> 0 entonces q[8] := tics - antena_vista fin
+            devolver 0
+        fin
+        devolver NO_VALE
+    fin
+
     público función atender_bt(n: nat32, a: nat32, b: nat32, c: nat32): nat32
+        si n = 249 entonces devolver llamada_antena(a, b) fin
         si sin_bt entonces devolver NO_HAY fin
         si n = 246 entonces devolver pedir(a, b, c) fin
         si n = 240 entonces devolver apuntarse() fin
@@ -524,7 +561,8 @@ módulo Usbbt
                 fin
                 devolver 0
             caso 245:
-                estado_bt := a
+                estado_bt := a yb 0xFF
+                bt_ocupado := (a >> 8) yb 1 <> 0
                 texto_bt[0] := 0
                 si b <> 0 y puede(b, 80, falso) entonces copiar_hasta(dirección(texto_bt[0]), puntero(b), 80) fin
                 devolver 0

@@ -59,7 +59,7 @@ int vsnprintf(char *buf, size_t tam, const char *f, va_list ap);
 int snprintf(char *b, size_t n, const char *f, ...);
 
 /* (BT-UART) la RTL8723BS lleva también el Bluetooth (por la UART, BT.BIN):
- * cada 2 s, cómo está (la DATO_BT del núcleo), para repartir la antena
+ * cada segundo, cómo está (la DATO_BT del núcleo), para repartir la antena
  * (radio_rtl.c, rtl_coex) */
 #define DATO_BT 18
 static void mira_coex(void);
@@ -93,15 +93,25 @@ static void mira_coex(void)
 	u32 d, t = hl_pentium_tics();
 	int e;
 
-	if (!cond || cond->enciende != rtl_enciende || t - visto < 2 * 100)
+	if (!cond || cond->enciende != rtl_enciende || t - visto < 100)
 		return;
 	visto = t;
 	d = sc(SC_DATO, DATO_BT, 0, 0);
 	if (ES_ERROR(d) || (d & 0xFF) != 3)	/* (BTE_ENCENDIDO) */
 		e = 0;
+	else if (d & 0x40000)
+		e = 4;				/* («btantena» en la línea del cargador) */
+	else if (d & 0x20000)
+		e = 3;				/* (buscando o emparejando) */
 	else
 		e = (d >> 8) & 0xFF ? 2 : 1;
 	rtl_coex(e);
+	/* (Bluetooth-2) para BT.LOG: cómo está la antena (la 249) */
+	{
+		d32 v[8];
+		rtl_coex_regs(v);
+		sc(249, 0, (u32)v, 0);
+	}
 }
 static const u16 ids_brcm[] = { 0x4353, 0x4357, 0x4727, 0x0576, 0xa8d8, 0 };
 static const u16 ids_ath[] = { 0x002B, 0x002A, 0x002E, 0x0029, 0x002D, 0x0024, 0x0023, 0x0027, 0x002C, 0 };

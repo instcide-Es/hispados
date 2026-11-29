@@ -325,6 +325,7 @@ G
       menu_efi "2. Bluetooth, CON ACPI: aprende UART.TXT (y I2C.TXT) y guarda las tablas en la carpeta EQUIPO (puede congelarse)" ESCRIT8.BIN "escritorio $N fichaequipo" "$M2" auto
       menu_efi "3. Bluetooth, SIN ACPI: el interprete de ordenes (texto: BT, BT /BUSCAR...)" SEMILLA.BIN "ordenes escritura unidad=X registro sinacpi sdhci=$INSTALADO_SDHCI" "$M2" auto
       menu_efi "4. Bluetooth, SIN ACPI y SIN el Wi-Fi (por si se pisan)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi sinred sdhci=$INSTALADO_SDHCI" "$M2" auto
+      menu_efi "5. Bluetooth con la antena FIJA para el Bluetooth (el Wi-Fi se enciende pero casi no oira)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred btantena sdhci=$INSTALADO_SDHCI" "$M2" auto
       printf 'menuentry "9. Lo INSTALADO en el eMMC con el nucleo NUEVO de esta memoria, SIN ACPI (no cambia el eMMC)" {\n  multiboot2 /ESCRIT8.BIN escritorio escritura unidad=C registro sinacpi sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
     fi
     # (0.8.12b) lo instalado en el eMMC, sin ACPI, desde la memoria

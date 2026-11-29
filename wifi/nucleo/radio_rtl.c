@@ -1001,31 +1001,131 @@ static void coex_tabla(d32 a, d32 b, d32 c, o8 d)
 	wr8(0x6cc, d);
 }
 
+/* (Bluetooth-2, 29/11: en el Acer, el Bluetooth no oía nada, con el Wi-Fi y
+ * sin él) Lo que Linux hace al empezar con el Bluetooth y aquí faltaba:
+ *  - «BT TRx Mask on» (halbtc8723b1ant_SetAntPath con bInitHwCfg): el
+ *    registro 3Ch de la radio del Bluetooth a 15h, por el buzón del
+ *    firmware del Wi-Fi (la H2C 67h: el valor y luego la dirección, como
+ *    halbtcoutsrc_SetBtReg). Lo pierde el Bluetooth cada vez que se le
+ *    reinicia por su patilla (BT.BIN, al arrancar): se repite cada vez que
+ *    el Bluetooth aparece;
+ *  - la llave de la antena a la PTA (GNT_BT alto, WLAN_ACT por la PTA, 67h
+ *    bit 5, 39h, 974h, 944h, 930h) y, con el Wi-Fi conectado, su canal al
+ *    firmware del Bluetooth (H2C 66h).
+ * Los estados: 0 sin Bluetooth; 1 encendido (PTA, tabla 0, PS-TDMA
+ * apagado); 2 con un teclado o un ratón (tabla 5, PS-TDMA 6); 3 buscando o
+ * emparejando (halbtc8723b1ant_ActionBtInquiry: sin Wi-Fi conectado la
+ * tabla 0; conectado, la 7, el Bluetooth primero); 4 la antena fija para el
+ * Bluetooth («btantena»: SetAntPath BTC_ANT_PATH_BT con el Wi-Fi como
+ * apagado, IpsNotify: GNT_BT alto, 67h bit 5 a 0, 4Ch[24:23] a 0 y 948h el
+ * camino del Bluetooth: 280h con la antena en S1, 0 en S0). */
+static void bt_mascara(void)
+{
+	o8 a[4] = { 0x00, 0x0d, 0x15, 0x00 }, b[4] = { 0x10, 0x0c, 0x00, 0x3c };
+
+	h2c(0x67, a, 4);
+	espera_ms(200);
+	h2c(0x67, b, 4);
+	hl_log(2, "rtl: coexistencia: «BT TRx Mask on» (la radio del Bluetooth, 3Ch = 15h, por la H2C 67h)\n");
+}
+
+static void gnt_bt(int alto)
+{
+	d32 ver = ((d32)fw_ver << 16) | fw_sub;
+	o8 p[1];
+
+	if (ver >= 0x180000) {
+		p[0] = alto ? 1 : 0;
+		if (alto || rd8(0x765) != 0)
+			h2c(0x6E, p, 1);
+	} else
+		wr8(0x765, alto ? 0x18 : 0x0);
+}
+
+static int coex_canal_dicho = -1;
+
 int rtl_coex(int estado)
 {
 	static const o8 apagado[5] = { 0x08, 0, 0, 0, 0 };
 	static const o8 hid[5] = { 0x61, 0x20, 0x03, 0x11, 0x11 };
+	d32 x;
 
-	if (!vivo || !encendida || !bt_existe || estado == coex_ahora)
+	if (!vivo || !encendida || !bt_existe)
 		return coex_ahora;
+	/* (con el Wi-Fi conectado, su canal al Bluetooth; si cambia, otra vez) */
+	if (estado && (asociado ? rtl_canal : 0) != coex_canal_dicho) {
+		o8 c[3] = { asociado ? 1 : 0, asociado ? (o8)rtl_canal : 0, asociado ? 0x20 : 0 };
+		h2c(0x66, c, 3);
+		coex_canal_dicho = asociado ? rtl_canal : 0;
+	}
+	if (estado == coex_ahora)
+		return coex_ahora;
+	if (estado && !coex_ahora) {
+		/* el Bluetooth acaba de aparecer: la llave de la antena y su máscara */
+		rf_pon(0x1, 0xfffff, 0x780);	/* (WiFi TRx Mask on) */
+		gnt_bt(1);
+		wr8(0x76e, 0x4);
+		wr8(0x67, rd8(0x67) | 0x20);
+		wr8(0x39, rd8(0x39) | 0x8);
+		wr8(0x974, 0xff);
+		wr8(0x944, rd8(0x944) | 0x3);
+		wr8(0x930, 0x77);
+		bt_mascara();
+		coex_canal_dicho = -1;
+	}
 	if (estado == 0) {
 		antena_solo_wifi();
 		pon_variante(0);
+	} else if (estado == 4) {
+		gnt_bt(1);
+		wr8(0x76e, 0x4);
+		wr8(0x67, rd8(0x67) & ~0x20);	/* el Bluetooth elige S0/S1 */
+		x = rd32(REG_LEDCFG0);
+		wr32(REG_LEDCFG0, x & ~(BIT(23) | BIT(24)));	/* la antena, por BT_RFE_CTRL */
+		wr32(0x948, ant_path ? 0x0 : 0x280);	/* BTC_ANT_PATH_BT */
+		coex_tabla(0xaaaaaaaa, 0xaaaaaaaa, 0xffffff, 0x3);
+		h2c(0x60, apagado, 5);
 	} else {
+		if (coex_ahora == 4) {
+			/* (de la fija a los turnos: la antena otra vez por el 64h) */
+			wr32(REG_LEDCFG0, (rd32(REG_LEDCFG0) | BIT(23)) & ~BIT(24));
+			wr8(0x67, rd8(0x67) | 0x20);
+		}
 		pon_variante(2);	/* la PTA (BTC_ANT_PATH_PTA) */
 		if (estado == 2) {
 			coex_tabla(0x5a5a5a5a, 0xaaaa5a5a, 0xffffff, 0x3);
 			h2c(0x60, hid, 5);
+		} else if (estado == 3 && asociado) {
+			coex_tabla(0xaaaaaaaa, 0xaaaaaaaa, 0xffffff, 0x3);
+			h2c(0x60, apagado, 5);
 		} else {
 			coex_tabla(0x55555555, 0x55555555, 0xffffff, 0x3);
 			h2c(0x60, apagado, 5);
 		}
 	}
-	hl_log(2, "rtl: coexistencia con el Bluetooth del chip: %s (948h %08X, 6C0h %08X, 6C4h %08X)\n",
+	hl_log(2, "rtl: coexistencia con el Bluetooth del chip: %s (948h %08X, 765h %02X, 76Eh %02X, 67h %02X, 4Ch %08X, 6C0h %08X, 6C4h %08X; Wi-Fi %s)\n",
 	       estado == 0 ? "sin él, la antena para el Wi-Fi" : estado == 1 ? "encendido, la antena por turnos (PTA)" :
-	       "con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6)", rd32(0x948), rd32(0x6c0), rd32(0x6c4));
+	       estado == 2 ? "con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6)" :
+	       estado == 3 ? "buscando o emparejando, por turnos con el Bluetooth primero si hay red" :
+	       "la antena FIJA para el Bluetooth («btantena»)", rd32(0x948), rd8(0x765), rd8(0x76e), rd8(0x67), rd32(REG_LEDCFG0),
+	       rd32(0x6c0), rd32(0x6c4), asociado ? "conectado" : "sin conectar");
 	coex_ahora = estado;
 	return estado;
+}
+
+/* lo de la antena, para BT.BIN (la 249 del núcleo): el estado y 948h, 765h,
+ * 76Eh, 67h, 4Ch, 6C0h y 6C4h */
+void rtl_coex_regs(d32 *v)
+{
+	v[0] = coex_ahora;
+	if (!vivo || !encendida) {
+		int i;
+		for (i = 1; i < 8; i++)
+			v[i] = 0xFFFFFFFF;
+		return;
+	}
+	v[1] = rd32(0x948), v[2] = rd8(0x765), v[3] = rd8(0x76e), v[4] = rd8(0x67);
+	v[5] = rd32(REG_LEDCFG0), v[6] = rd32(0x6c0), v[7] = rd32(0x6c4);
 }
 
 /* REG_RXERR_RPT (664h): lo que ha visto el PHY, por tipos (hal_com_reg.h:
@@ -1658,6 +1758,10 @@ static void parar(void)
 {
 	if (!vivo)
 		return;
+	/* (Bluetooth-2) como Linux al apagar el Wi-Fi (IpsNotify, HaltNotify):
+	 * la antena, para el Bluetooth */
+	if (bt_existe && encendida && coex_ahora)
+		rtl_coex(4);
 	encendida = 0;
 	apaga_chip();
 	vivo = 0;

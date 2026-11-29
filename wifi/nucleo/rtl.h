@@ -26,6 +26,7 @@ void rtl_resumen(void);
 /* (BT-UART) la antena compartida con el Bluetooth del chip: 0 sin él, 1
  * encendido, 2 con un teclado o un ratón (da el estado en que queda) */
 int rtl_coex(int estado);
+void rtl_coex_regs(d32 *v);	/* (Bluetooth-2) el estado y los registros de la antena */
 /* para las pruebas: cuántas veces ha fallado la E/S y el canal puesto */
 extern int rtl_fallos_es, rtl_canal;
 

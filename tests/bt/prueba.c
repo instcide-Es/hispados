@@ -165,6 +165,7 @@ void bt_a_437(char *d, const u8 *s, int n, int cabe)
 	d[i] = 0;
 }
 void bt_estado_cambia(void) { estados++; }
+int bt_antena(u32 v[9]) { return -1; }	/* (sin WIFI.BIN) */
 
 int formatear(char *d, int cabe, const char *p, ...)
 {

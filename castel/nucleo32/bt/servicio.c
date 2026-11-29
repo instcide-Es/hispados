@@ -227,6 +227,11 @@ void bt_guarda(void)
 
 void bt_estado_cambia(void) { cambio_estado = 1; }
 
+int bt_antena(u32 v[9])
+{
+	return ES_ERROR(sc(249, 1, (u32)v, 0)) ? -1 : 0;
+}
+
 void bt_a_437(char *d, const u8 *s, int n, int cabe)
 {
 	int i = 0, k = 0;
@@ -405,7 +410,9 @@ static void dice_estado(void)
 		formatear(t, sizeof t, "no se ha podido poner en marcha (BT.LOG)");
 	else
 		formatear(t, sizeof t, "sin adaptador");
-	sc(SC_BT_ESTADO, estado_bt, (u32)t, 0);
+	/* (bit 8: buscando o emparejando, para que WIFI.BIN deje la antena) */
+	sc(SC_BT_ESTADO, estado_bt | (bt.buscando || bt.buscando_le || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR ||
+				    bt.em == EM_PIN ? 0x100 : 0), (u32)t, 0);
 }
 
 static struct bt_estado est;

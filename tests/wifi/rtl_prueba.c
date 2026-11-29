@@ -269,9 +269,13 @@ int main(int argc, char **argv)
 		  "se renuevan las claves (de pares y de grupo) sin cortar");
 	/* (BT-UART) la coexistencia con el Bluetooth del chip: por turnos (la
 	 * PTA) con un teclado o un ratón conectados, y el Wi-Fi sigue */
-	comprueba(rtl_coex(2) == 2 && (dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000200, 6C0h 5A5A5A5A, 6C4h AAAA5A5A)") ||
-				       dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000080, 6C0h 5A5A5A5A, 6C4h AAAA5A5A)")),
-		  "con el Bluetooth y un teclado: la antena por turnos (PTA: 948h), la tabla 5 (6C0h, 6C4h) y el PS-TDMA 6 (H2C 60h)");
+	comprueba(rtl_coex(2) == 2 && dijo("BT TRx Mask on") &&
+		  (dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000200, ") ||
+		   dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000080, ")) && dijo("6C0h 5A5A5A5A, 6C4h AAAA5A5A"),
+		  "con el Bluetooth y un teclado: la máscara de su radio (H2C 67h), la antena por turnos (PTA: 948h), la tabla 5 y el PS-TDMA 6");
+	comprueba(rtl_coex(4) == 4 && (dijo("FIJA para el Bluetooth («btantena») (948h 00000280, ") || dijo("FIJA para el Bluetooth («btantena») (948h 00000000, ")),
+		  "«btantena»: la antena fija para el Bluetooth (948h: su camino, como BTC_ANT_PATH_BT)");
+	rtl_coex(2);
 	entregadas = 0;
 	manda_arp();
 	corre(50);

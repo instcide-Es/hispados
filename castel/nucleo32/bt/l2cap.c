@@ -305,11 +305,29 @@ static void sdp_acaba(struct aparato *a)
 	for (k = 0; k + 3 < a->desc_n; k++)
 		if (a->desc[k] == 0x05 && a->desc[k + 1] == 0x01 && a->desc[k + 2] == 0x09)
 			a->hid_clase |= a->desc[k + 3] == 0x06 ? HID_TECLADO : a->desc[k + 3] == 0x02 ? HID_RATON : 0;
+	/* (Bluetooth-2) un mando de juegos (Generic Desktop, joystick 04 o gamepad
+	 * 05) sin teclado ni ratón: se conecta y se apunta, pero aún no va al núcleo */
+	a->mando = 0;
 	if (!a->hid_clase)
+		for (k = 0; k + 3 < a->desc_n; k++)
+			if (a->desc[k] == 0x05 && a->desc[k + 1] == 0x01 && a->desc[k + 2] == 0x09 && (a->desc[k + 3] == 0x04 || a->desc[k + 3] == 0x05))
+				a->mando = 1;
+	if (!a->hid_clase && !a->mando)
 		a->hid_clase = ((a->clase >> 6) & 3);	/* (la clase del aparato: 1 teclado, 2 ratón, 3 los dos) */
 	bt_log("SDP de %s: %s%s; descriptor de %u octetos%s\n", bt_dir_corta(a->dir), a->es_hid ? "HID" : "no es HID",
 	       a->hid_clase == 3 ? " (teclado y ratón)" : a->hid_clase == 1 ? " (teclado)" : a->hid_clase == 2 ? " (ratón)" : "",
 	       a->desc_n, a->boot ? "; tiene el protocolo de arranque" : "");
+	if (a->mando)
+		bt_log("SDP de %s: es un MANDO DE JUEGOS (todavía no se le da al núcleo: solo se apunta)\n", bt_dir_corta(a->dir));
+	/* (Bluetooth-2) el descriptor, en BT.LOG (para los mandos y lo que no se sabe) */
+	for (k = 0; k < a->desc_n; k += 48) {
+		char h[100];
+		int i, m = a->desc_n - k > 48 ? 48 : a->desc_n - k;
+		for (i = 0; i < m; i++)
+			formatear(h + 2 * i, 3, "%02X", a->desc[k + i]);
+		h[2 * m] = 0;
+		bt_log("Descriptor HID de %s (%u-%u): %s\n", bt_dir_corta(a->dir), k, k + m - 1, h);
+	}
 	bt_guarda();
 }
 
@@ -396,6 +414,20 @@ static void hid_informe(struct aparato *a, const u8 *d, int n)
 	if (n < 2 || d[0] != 0xA1)
 		return;
 	d++, n--;
+	if (a->mando) {
+		/* (Bluetooth-2) un mando: sus primeros informes, solo a BT.LOG */
+		static int vistos;
+		if (vistos < 5) {
+			char h[70];
+			int i, m = n > 32 ? 32 : n;
+			vistos++;
+			for (i = 0; i < m; i++)
+				formatear(h + 2 * i, 3, "%02X", d[i]);
+			h[2 * m] = 0;
+			bt_log("Informe del mando %s (%u octetos): %s\n", bt_dir_corta(a->dir), n, h);
+		}
+		return;
+	}
 	if (a->protocolo == 0) {
 		/* de arranque: el número de informe (1 teclado, 2 ratón) y lo de siempre */
 		clase = d[0] == 1 ? HID_TECLADO : d[0] == 2 ? HID_RATON : 0;

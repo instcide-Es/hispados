@@ -134,6 +134,7 @@ void bt_hid(int op, int ranura, int clase, const u8 *d, int n);
 void bt_azar(void *d, u32 n);
 void bt_guarda(void);			/* los emparejados han cambiado: a BT.INI */
 void bt_estado_cambia(void);		/* para el núcleo (la 245) */
+int bt_antena(u32 v[9]);		/* (Bluetooth-2) la antena de la RTL8723BS, de WIFI.BIN (la 249): -1 si no se sabe */
 void bt_a_437(char *d, const u8 *s, int n, int cabe);	/* un nombre que llega (UTF-8), como lo enseñan las ventanas */
 #ifdef HL_PENTIUM_BT
 #define formatear bt_formatear
@@ -173,6 +174,7 @@ struct aparato {
 	u32 desde;			/* el tic en que empezó lo de ahora */
 	u8 intentos;
 	/* (BLE, le.c) */
+	u8 mando;			/* (Bluetooth-2) un mando de juegos (su descriptor): aún no se le da al núcleo */
 	u8 le_con;			/* la conexión es BLE */
 	u8 le_clave;			/* emparejado por BLE: tiene su LTK */
 	u8 le_ltk[16], le_rand[8];
