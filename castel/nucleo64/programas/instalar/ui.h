@@ -14,6 +14,7 @@ void ui_texto(const char *f, ...);		/* un párrafo */
 void ui_aviso(const char *f, ...);		/* un párrafo destacado (lo que se pierde) */
 int ui_elige(const char *pregunta, const char **opciones, int n);	/* la elegida (desde 0) o -1 */
 int ui_pide(const char *pregunta, char *d, int cabe);	/* 0, o -1 si se deja */
+int ui_pide_clave(const char *pregunta, char *d, int cabe);	/* [etapa 13] lo mismo, sin verse (una contraseña) */
 void ui_progreso(int tanto, const char *f, ...);	/* de 0 a 100 */
 void ui_espera(const char *f, ...);		/* hasta Intro (o un clic en «Aceptar») */
 void ui_dice(const char *f, ...);		/* solo por la salida («PROGRAMA: ...») */

@@ -348,7 +348,8 @@ int main(int argc, char **argv)
 		long a = hw_610(HW_PCI_LEE, 0, 0, 0, 0), b = hw_610(HW_DMA, 0, 0, 0, 0), c = hw_610(HW_APUNTA, 0, 0, 0, 0);
 		long d = hw_610(HW_ENTREGA, 0, 0, 0, 0), e = hw_610(HW_TOMA, 0, 0, 1, 0);
 		printf("WIFI: desde otro programa: leer el PCI %ld, el DMA %ld, apuntarse %ld, entregar una trama %ld, tomar un aparato %ld\n", a, b, c, d, e);
-		return a == -1 && b == -1 && c == -16 && d == -1 && e == -1 ? 0 : 1;
+		/* (apuntarse: el servicio ya está, -16; sin ser administrador, -1) */
+		return a == -1 && b == -1 && (c == -16 || (geteuid() != 0 && c == -1)) && d == -1 && e == -1 ? 0 : 1;
 	}
 	if (!strcmp(o, "nucleo")) {
 		long long v[8];

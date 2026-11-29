@@ -21,9 +21,9 @@ I=$R/build/instalar-obj
 mkdir -p "$I" "$S"
 CF="-std=gnu11 -O2 -g0 -fno-stack-protector -DOFI_HISPA64"
 W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-result -Wno-format-truncation"
-INC="-I$OFI/comun -I$AQUI"
+INC="-I$OFI/comun -I$AQUI -I$AQUI/../usuarios"
 COMUN="$O/comun_texto.o $O/comun_ttf.o $O/comun_letras.o $O/comun_lienzo.o $O/letras_dejavu.o $O/so_hispa64.o"
-for f in $COMUN; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
+for f in $COMUN "$O/cuentas.o" "$O/monocypher_cu.o"; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
 compila() {   # FUENTE OBJETO [opciones]
   local c=$1 o=$2; shift 2
   if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" -name '*.h' -newer "$o" | head -1)" ] || [ "$AQUI/hazinstalar.sh" -nt "$o" ]; then
@@ -35,7 +35,8 @@ compila "$AQUI/disco.c" "$I/disco.o"
 compila "$AQUI/ui.c" "$I/ui.o"
 compila "$AQUI/instalar.c" "$I/instalar.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/INSTALAR" "$I/instalar.o" "$I/disco.o" "$I/ui.o" $COMUN -lm
+# ([etapa 13] con las cuentas: --clave, y la casa ya del primer usuario)
+"$M" -static -o "$S/INSTALAR" "$I/instalar.o" "$I/disco.o" "$I/ui.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 HECHOS="INSTALAR"
 if [ -f "$AQUI/actualizar.c" ]; then
   BR=$R/terceros/bearssl
@@ -45,15 +46,21 @@ if [ -f "$AQUI/actualizar.c" ]; then
   if [ -f "$OC/libcurl.a" ] && [ -f "$OB/libbearssl.a" ] && [ -f "$OC/src/ca_embed.o" ]; then
     compila "$MC/monocypher.c" "$I/monocypher.o" -w
     compila "$MC/monocypher-ed25519.c" "$I/monocypher-ed25519.o" -w
-    CL=""
-    if [ -n "${CLAVE_PRUEBA:-}" ]; then CL="-DCLAVE_PRUEBA=\"$CLAVE_PRUEBA\""; rm -f "$I/actualizar.o"; fi
-    # (sin la clave de prueba: la de la familia; se rehace si antes se hizo con la de prueba)
-    if [ -z "$CL" ] && [ -f "$I/actualizar.prueba" ]; then rm -f "$I/actualizar.o" "$I/actualizar.prueba"; fi
-    compila "$AQUI/actualizar.c" "$I/actualizar.o" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB $CL
-    if [ -n "$CL" ]; then touch "$I/actualizar.prueba"; fi
+    # [etapa 13, AC-1] con la clave de prueba, en otro objeto (que se hace
+    # siempre y se borra al acabar): el de verdad, actualizar.o, nunca la
+    # lleva, aunque las pruebas se corten o vayan a la vez que imagen.sh
+    AO=$I/actualizar.o
+    rm -f "$I/actualizar.prueba"
+    if [ -n "${CLAVE_PRUEBA:-}" ]; then
+      AO=$(mktemp --suffix=.o "$I/actualizar-prueba.XXXXXX")
+      "$M" $CF $W $INC -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB "-DCLAVE_PRUEBA=\"$CLAVE_PRUEBA\"" -c "$AQUI/actualizar.c" -o "$AO"
+    else
+      compila "$AQUI/actualizar.c" "$AO" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB
+    fi
     # shellcheck disable=SC2086
-    "$M" -static -o "$S/ACTUALIZAR" "$I/actualizar.o" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
+    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
     HECHOS="$HECHOS ACTUALIZAR"
+    [ "$AO" = "$I/actualizar.o" ] || rm -f "$AO"
   fi
 fi
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done

@@ -658,6 +658,7 @@ módulo Instala64
         variable err: ent64
         variable t: arreglo [96] de byte
         variable q: puntero a byte
+        variable dos: bool
         abierto := NADA
         sis_m := NADA
         trozo := pide_seguidos(16, 1)
@@ -670,8 +671,11 @@ módulo Instala64
         sis_ranura[1] := 0
         sis_probando := probando
         copia_texto(dirección(sis_vuelta[0]), vuelta, 4)
+        ; ([etapa 13, SB-1] se miran todas: si dos tienen ese /HISPA64.ID, otro
+        ; disco con una copia del sistema, no se toma ninguna)
+        dos := falso
         m := 1
-        mientras m < n_montajes y sis_m = NADA hacer
+        mientras m < n_montajes hacer
             si montajes[m].en_uso <> 0 y montajes[m].clase = FS_FAT entonces
                 copia_texto(dirección(t[0]), dirección(montajes[m].ruta[0]), 64)
                 junta(dirección(t[0]), "/HISPA64.ID", 96)
@@ -681,7 +685,9 @@ módulo Instala64
                     i := 0
                     mientras nat64(i) < tam y q[i] <> 10 y q[i] <> 13 y q[i] <> ' ' hacer i := i + 1 fin
                     q[i] := 0
-                    si igual(q, id) entonces sis_m := m fin
+                    si igual(q, id) entonces
+                        si sis_m = NADA entonces sis_m := m sino dos := cierto fin
+                    fin
                     libera(puntero(b))
                 fin
             fin
@@ -689,6 +695,11 @@ módulo Instala64
         fin
         si sis_m = NADA entonces
             escribir("Sistema: «sistema=", id, "», pero ninguna partición tiene ese /HISPA64.ID (¿otro disco?): sin /sistema\n")
+            devolver
+        fin
+        si dos entonces
+            escribir("Sistema: «sistema=", id, "» está en dos particiones (¿una copia en otro disco o en una memoria USB?): sin /sistema; quite la otra\n")
+            sis_m := NADA
             devolver
         fin
         m := sis_m

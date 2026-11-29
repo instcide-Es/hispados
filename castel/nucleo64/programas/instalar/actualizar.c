@@ -865,6 +865,11 @@ int ofi_principal(const char *args)
 
 	if (!args)
 		args = "";
+	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 y /sistema): con ADMIN */
+	if (geteuid() != 0) {
+		printf("ACTUALIZAR: hace falta ser administrador: «ADMIN ACTUALIZAR%s%s» (o, en el escritorio, «Actualizar…» del menú Inicio)\n", args[0] ? " " : "", args);
+		return 1;
+	}
 	con_si = strstr(args, "--si") != NULL;
 	argumento(args, "--cacert", cacert, sizeof cacert);
 	{

@@ -269,7 +269,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 9 | Red por cable, TCP/IP, TLS; Wi-Fi en paralelo | **hecha (25/11)** (la Wi-Fi, en paralelo: 3–5 meses) | — |
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
-| 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Quedan las cuentas de varios usuarios | 3–4 sem. | (en paralelo) |
+| 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
 | 13 | (opcional) Cargador UEFI propio, Secure Boot; UEFI de 32 bits | 3–4 sem. | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
 
@@ -6066,6 +6066,220 @@ Broadcom del HP Mini, la Atheros del Toshiba) quedan para el taller.
 - La RTL8723BS por SDIO (el Acer One 10, el Medion) no va en Hispa-64: sus
   equipos tienen UEFI de 32 bits.
 
+## 31. La etapa 13: varios usuarios (28/11/2026)
+
+### Las decisiones
+
+- **Quién es cada proceso, en el núcleo y como Linux**: cada Proceso tiene
+  su uid y su gid real, efectivo y guardado, y hasta 32 grupos de más; se
+  heredan al bifurcar (el Proceso se copia) y al ejecutar (execve los pasa
+  al nuevo, con el guardado igual al efectivo). Las llamadas, con su
+  semántica: getuid, geteuid, getgid, getegid, getresuid, getresgid,
+  setuid, setgid, setreuid, setregid, setresuid, setresgid, getgroups,
+  setgroups, setfsuid y setfsgid (estas dos dicen el efectivo: el de los
+  archivos es siempre el efectivo). Cambiar a cualquiera, solo con el
+  efectivo 0; si no, entre los suyos o EPERM. El vector auxiliar (AT_UID,
+  AT_EUID, AT_GID, AT_EGID y AT_SECURE: 1 si el efectivo no es el real) y
+  /proc/self/status (Uid, Gid y Groups) dicen los de verdad. kill y tgkill,
+  solo a los suyos (si no es uid 0): EPERM. Lo que arranca el núcleo
+  (ORDENES, VENTANAS), uid 0, como siempre.
+- **Sin base de usuarios, todo como en la 0.12.0**: la casa de un solo
+  usuario, HOME=/casa, uid 0, sin mirar permisos (la tabla del núcleo
+  vacía: `vfs_permiso` sale enseguida). Las 171 pruebas de antes no
+  cambian.
+- **La base**: `/casa/.hispa/usuarios`, un texto con una línea por cuenta
+  (`nombre:uid:administrador:nombre visible:contraseña`). Las contraseñas,
+  en **Argon2id** (monocypher 4, `crypto_argon2` con `CRYPTO_ARGON2_ID`),
+  con el formato PHC (`$argon2id$v=19$m=65536,t=3,p=1$SAL$HASH`): 64 MB y 3
+  pasadas (en el servidor, 0,23 s; en un equipo viejo, uno o dos), la sal de
+  16 octetos de getrandom, y los parámetros guardados con cada una, para
+  poder cambiarlos sin estropear las de antes. La comprobación, en tiempo
+  constante (`crypto_verify32`), y con límites a los parámetros (que una base
+  cambiada no se coma la memoria). Los uid, desde 1000; el gid de cada uno,
+  el mismo; los administradores, también en el grupo 10. La cuenta: letras
+  sin acentos, cifras, «-» y «_», hasta 20, empezando por una letra (del
+  nombre visible: «Ana María» da «anamaria»).
+- **Una casa por usuario y los permisos por la ruta**: FAT32 no guarda
+  dueños, así que el VFS decide por la ruta, ya absoluta, limpia (con «..»
+  resuelto) y con los enlaces seguidos, sin mirar las mayúsculas (como FAT):
+  lo de `/casa/NOMBRE/` es de NOMBRE (stat: su uid y gid, 0700 las carpetas
+  y 0600 los archivos); otro que no es uid 0 recibe **EACCES** al abrir,
+  listar, entrar, crear, borrar, renombrar (también sacar algo de la casa
+  propia o meterlo en la de otro) y al mirar lo de dentro; `/casa/NOMBRE`
+  misma se ve (stat, como en Linux), pero ni el dueño la borra ni la
+  renombra. El nombre 8.3 de su carpeta («CAROLI~1», que FAT acepta al
+  buscar) cuenta como el suyo (Fat64.fat_corto, al cargar la tabla), y uno
+  con «~» que no sea de nadie se niega. Lo demás de /casa (/casa misma,
+  /casa/firmware, para el firmware de la Wi-Fi Intel) lo leen todos y solo
+  lo escribe uid 0; /casa/.hispa, ni leerlo. Y, con usuarios, **/sistema**
+  (el sistema instalado) solo lo escribe uid 0, y en «/» (la unidad) solo
+  uid 0 pone enlaces (un enlace ahí haría pasar un programa suyo por uno del
+  sistema). Quién llama lo da Procesos (`vfs_al_uid`: el efectivo del
+  proceso del hilo; los hilos del núcleo, 0). Las *at: la carpeta del
+  descriptor es una ruta absoluta más, y se mira igual.
+- **El núcleo solo sabe nombres y uid**: la tabla (32 como mucho) la carga
+  Casa64 de la base al montar la casa, y otra vez con la **llamada 601**
+  (`hispa_usuarios`: 1 la tabla otra vez, 2 pasar la casa de antes al
+  primer usuario, ambas solo uid 0; 3 cuántos hay). Las contraseñas no las
+  mira nunca el núcleo: las miran los programas que corren como uid 0.
+- **Administrador = uid 0 por un momento, como sudo**: la **llamada 600**
+  (Instala64: INSTALAR y ACTUALIZAR) solo con el efectivo 0. **ADMIN** y
+  **USUARIOS** corren con el efectivo 0 (como un programa setuid de root),
+  pero solo los de la unidad del sistema (`/ADMIN`, `/USUARIOS`: los
+  módulos de GRUB, que nadie puede cambiar); AT_SECURE les pone 1. ADMIN
+  pide la contraseña de un administrador (el que lo pide, si lo es; si no,
+  la de uno de ellos), la comprueba y ejecuta el programa de la unidad (solo
+  un nombre, y un archivo, no un enlace) como uid 0 (setgroups, setresgid y
+  setresuid a 0; HOME=/casa); con una mala, nada, lo dice y espera 3 s.
+- **La entrada en el escritorio**: VENTANAS sigue siendo uid 0 (tiene la
+  pantalla y el teclado); con cuentas, empieza con la pantalla de entrada
+  (los usuarios con ↑ ↓ o el ratón, la contraseña con un punto por letra,
+  «Entrar»; teclado español: ñ, €, @, \, en UTF-8, lo mismo que en la
+  consola). El que aún no tiene contraseña la pone ahí, dos veces. Los
+  programas arrancan como el que ha entrado: **clone con CLONE_VM y
+  CLONE_VFORK** (lo que hace posix_spawn de musl, que no cambia el uid), y en
+  el hijo, con las llamadas a pelo, setgroups, setresgid, setresuid, la
+  carpeta y execve con HOME=/casa/NOMBRE, USER y LOGNAME. La pantalla y el
+  teclado se abren con O_CLOEXEC (los programas no los heredan). «Cerrar la
+  sesión» (en el menú Inicio, con cuentas) cierra los programas (como salir)
+  y vuelve a la entrada. «Instalar…» y «Actualizar…» pasan por `ADMIN
+  --ventana` (la contraseña, en una ventanita). La cabecera del menú Inicio
+  lleva el nombre visible del que ha entrado.
+- **La entrada en la consola**: con cuentas, ORDENES, si corre como uid 0
+  (lo arranca el núcleo), ejecuta antes **ENTRAR** (el usuario y la
+  contraseña, sin eco; tras una mala, 2 s, 4, 6...; sin decir si lo malo es
+  el usuario o la contraseña), que vuelve a ORDENES como él, en su casa. Así
+  también «Consola (salir a las órdenes)» del escritorio pide entrar: no
+  queda un intérprete de uid 0 sin contraseña.
+- **La casa de antes pasa al primer usuario** (Casa64.casa_migra): todo lo
+  de /casa (menos .hispa y firmware) se **renombra** a /casa/CUENTA, dentro
+  del mismo FAT (sin copiar); CUENTA es la de «nombre=» de
+  `/casa/.config/usuario.txt` (INSTALAR) o «usuario»; administrador y **sin
+  contraseña** (la pone al entrar la primera vez). Contra el corte de luz:
+  primero `/casa/.hispa/migra` (con el nombre), confirmado en el diario;
+  luego cada renombre (una operación del VFS: el diario lo deja hecho o sin
+  hacer); la base (`usuarios.nue` y renombrar); y al final se quita la
+  marca. Si al arrancar sigue la marca, se acaba con el mismo nombre.
+- **Cuándo**: para que lo de siempre siga igual (la memoria USB, el CD y lo
+  instalado en modo texto con la 0.12.0), la casa de antes pasa a tener
+  cuentas: (1) la primera vez que arranca **el escritorio de Hispa-64
+  instalado** (con /sistema): el que se dio en INSTALAR pone su contraseña
+  en la pantalla de entrada; (2) con `USUARIOS crea` en una casa sin cuentas
+  (el primero, de usuario.txt o «usuario»; luego el pedido); (3) con
+  **`usuarios`** en la línea del núcleo (al arrancar: las pruebas, o quien
+  quiera las cuentas en una memoria USB); (4) con `INSTALAR --usuario N
+  --clave C`, ya instalada así (la base con su Argon2id). INSTALAR
+  preguntando sigue igual (el nombre; dice que pondrá la contraseña al
+  arrancar el escritorio): una pregunta más en la ventana habría cambiado
+  sus pruebas.
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `procesos.cas` | ruid, euid, suid, rgid, egid, sgid y los grupos en el Proceso; execve (ADMIN y USUARIOS de la unidad, con el efectivo 0); el vector auxiliar; `uid_vfs_` (Vfs64); kill y tgkill, solo a los suyos |
+| `sistema.cas` | las llamadas 102, 104 a 108, 113 a 120, 122 y 123 (`credencial_`); la 600 solo con el efectivo 0; la 601 (`hispa_usuarios`); /proc/self/status |
+| `vfs64.cas` | la tabla de los usuarios, `vfs_permiso` (en abrir, crear, stat, lstat, statfs, readlink, symlink, mkdir, unlink, rmdir, rename y chdir) y el dueño y el modo en stat |
+| `fat64.cas` | `fat_corto` (el nombre 8.3 de una entrada) |
+| `casa64.cas` | `carga_usuarios`, `casa_migra` (con la marca y el corte), «usuarios» y «prueba=cortemigra»; sin las carpetas de siempre en /casa si hay (o habrá) cuentas |
+| `hispa64.cas` | «usuarios» y «prueba=cortemigra» en la línea |
+| `programas/usuarios/cuentas.c`, `cuentas.h` (nuevos) | lo común: la base, Argon2id y PHC, la prueba de la RFC 9106, pasar a ser un usuario, leer una contraseña sin eco |
+| `programas/usuarios/usuarios.c`, `admin.c`, `entrar.c` (nuevos) | USUARIOS, ADMIN y ENTRAR |
+| `programas/usuarios/hazusuarios.sh` (nuevo) | los tres (desde `hazventanas.sh`) |
+| `programas/ventanas/ventanas.c` | la pantalla de entrada, los programas como el usuario, «Cerrar la sesión», «Instalar…» con ADMIN, el nombre en el menú Inicio, la casa de antes al primer usuario (instalado) |
+| `programas/ordenes.c` | ENTRAR antes, con cuentas y como uid 0 |
+| `programas/instalar/ui.c`, `ui.h` | `ui_pide_clave` (sin eco en texto, puntos en la ventana, sin decirla por la salida) |
+| `programas/instalar/instalar.c`, `actualizar.c`, `hazinstalar.sh` | sin ser uid 0, dicen que hace falta ADMIN; INSTALAR `--clave` |
+| `programas/hazventanas.sh`, `hazmusl.sh`, `programas/musl/musuarios.c` (nuevo) | cuentas.o y monocypher en VENTANAS; MUSUARIOS, la prueba |
+
+**Las órdenes**:
+
+    USUARIOS [lista]                 quiénes hay
+    USUARIOS crea NOMBRE [--admin] [--visible "Nombre"]
+    USUARIOS borra NOMBRE [--casa]   (sin --casa, su casa se guarda en
+                                     /casa/.hispa/borrados, que solo ve uid 0)
+    USUARIOS clave [NOMBRE]          la propia (con la de ahora) o, un
+                                     administrador, la de otro
+    USUARIOS admin NOMBRE si|no      (no se quita el último administrador)
+    USUARIOS prueba                  Argon2id con el vector de la RFC 9106
+    ADMIN [--ventana] PROGRAMA [ARGUMENTOS...]    como administrador
+    INSTALAR ... --usuario N --clave C            ya con la cuenta
+    (núcleo) usuarios                la casa de antes, al primer usuario
+
+Lo que no es «lista», «prueba» ni la contraseña propia pide la contraseña
+del administrador que lo hace (como sudo); uid 0 (la casa de un solo
+usuario), nada.
+
+### Cómo se ha probado
+
+En `pruebas.sh`, al final, «[etapa 13]» (solo estas, una máquina a la vez):
+
+**9 de 9**, en el servidor con KVM (las de antes no se han pasado aquí:
+las pasa quien junta; sin cuentas, un arranque con el intérprete sigue dando
+«/> » sin entrada y MUSUARIOS ids, bien):
+
+1. **la casa de antes, al primer usuario**: una casa de la 0.12 (Documentos/carta.txt,
+   Descargas, .config con lo del navegador y `usuario.txt` «nombre=Ana María»,
+   firmware) con «usuarios»: todo a /casa/anamaria (renombrar), firmware se
+   queda, la base con «anamaria:1000:1:Ana María:»;
+2. **la entrada en la consola** (ENTRAR, con las teclas por el monitor de QEMU):
+   la administradora sin contraseña la pone (`Clave-ñ€@\1`) y entra (uid 1000,
+   en /casa/anamaria); USUARIOS crea luis y carolinamaria (sin contraseña) con
+   la de ella; la base con Argon2id en PHC;
+3. **Argon2id**: el vector de la RFC 9106 (5.3), dentro de Hispa-64;
+4. **MUSUARIOS ids** (como uid 0 con ADMIN): 24 comprobaciones, las mismas
+   que da Linux (MUSUARIOS se ha corrido también en el anfitrión: igual, salvo
+   que Linux ordena los grupos y no tiene las llamadas 600 y 601);
+5. **ADMIN** con la contraseña mala (nada, 3 s) y con la buena; INSTALAR
+   como usuario: la 600, negada, y el aviso de ADMIN; con ADMIN, la lista de
+   los discos;
+6. **la casa de cada uno**: 31 y 30 comprobaciones (anamaria contra luis;
+   luis, desde uid 0 con ADMIN, contra anamaria): EACCES en todo lo de la de
+   otro (también en mayúsculas, por «..», por un enlace de /tmp, con openat y
+   por su nombre 8.3, CAROLI~1), stat de su casa misma (su uid, 0700), la
+   propia entera (0600, suya), /casa y /casa/firmware de leer, /casa/.hispa
+   nada, un enlace en «/», no;
+7. **otro arranque**: luis con una contraseña mala («usuario o contraseña
+   mala», 2 s) y con la buena; la casa de ella, EACCES («listar»: no hay
+   permiso); ADMIN con la contraseña de la administradora: uid 0 lee la de luis;
+8. **el corte de luz**: una casa sin «nombre=» con «prueba=cortemigra» (se
+   para después de mover lo primero, confirmado) y QEMU matado con kill -9;
+   al arrancar sin «usuarios», la marca hace que se acabe («acabando la que se
+   cortó»): todo en /casa/usuario, la base, sin la marca; fsck.fat, bien;
+9. **el escritorio** por UEFI con esa casa (tres cuentas): la pantalla de
+   entrada (pantallazo: la caja), la contraseña mala (y 2 s) y la buena (la
+   misma de la consola: ñ, €, @ y \ dan lo mismo en los dos sitios), el menú
+   Inicio con «Hispa-64 · Ana María», NOTAS como uid 1000, «Cerrar la sesión»,
+   carolinamaria pone su primera contraseña y entra, «Instalar…» con ADMIN en
+   su ventanita: mala, nada; buena, INSTALAR como uid 0 (ve los discos).
+
+Lo que se ha visto al probar: dos programas que escriben a la vez en el
+puerto serie a veces juntan sus líneas (sin el salto entre ellas): por eso
+las pruebas del escritorio no piden «^» en lo de ADMIN e INSTALAR.
+
+### Lo que queda (y más adelante)
+
+- **Las contraseñas en los programas**: Pluma, Cuentas y el Navegador no
+  saben de cuentas (no les hace falta: cada uno, en su HOME); el llavero del
+  navegador, sin cifrar con la contraseña.
+- **Cambiar de usuario sin cerrar la sesión** (dos a la vez en el
+  escritorio), y la pantalla de entrada después de suspender (hoy vuelve a
+  la sesión sin pedirla).
+- **/tmp con el bit «t»** (hoy, cualquiera borra lo de otro en /tmp) y
+  /dev/shm con dueños: los sockets de Unix y la memoria compartida no miran
+  quién es. Los dispositivos (/dev/energia, /dev/fb0) tampoco: el
+  escritorio los tiene como uid 0 y los programas no los heredan.
+- **Dos que cambian la base a la vez** (USUARIOS y la pantalla de entrada):
+  sin cerrojo (gana el último que escribe: se pierde el cambio del otro).
+- Más de 32 cuentas; los nombres con acentos (la cuenta va sin ellos; el
+  nombre visible, con ellos); el uid y los permisos en exFAT o en otros
+  discos (hoy, solo /casa y /sistema).
+- INSTALAR preguntando la contraseña (hoy, solo con `--clave`; si no, la
+  pone el escritorio la primera vez); y que la casa pase al primer usuario
+  en un Hispa-64 instalado que solo se use en modo texto (hoy, con
+  `USUARIOS crea` o `usuarios` en `local_args`).
+- La versión: 0.13.0 al juntar la etapa 13 (sección 33).
+
 ## 32. La etapa 13: Secure Boot (sin shim)
 
 (Las secciones 30 y 31 son las del Wi-Fi y las cuentas, de las otras ramas
@@ -6234,3 +6448,177 @@ entera no se ha pasado en esta rama (se pasa al juntar).
   marcha no comprueba lo que ejecuta desde los discos (Secure Boot es solo
   el arranque).
 - La clave sin contraseña (para firmar sin preguntar): guardarla bien.
+
+## 33. La etapa 13, juntada: Hispa-64 0.13.0 (29/11/2026)
+
+Las tres ramas de la etapa 13 en `hispa64`: el Wi-Fi (sección 30, ya
+estaba), los usuarios (`hispa64-usuarios`, sección 31) y Secure Boot
+(`hispa64-firma`, sección 32). La versión, **0.13.0** (`hispa64.cas`,
+uname: «etapa 13 (Wi-Fi, usuarios y Secure Boot)», `imagen.sh`, las
+pruebas).
+
+### Lo que se ha hecho al juntar
+
+- **El Wi-Fi con usuarios**: apuntarse como el servicio (la operación 1 de
+  la llamada 610) pide `es_admin` (el euid 0: el WIFID que lanza el núcleo).
+  Los pedidos (la orden WIFI, REDWIFI) los sigue haciendo cualquiera: la
+  prueba de la radio simulada corre WIFI como uid 1000 (`MUSUARIOS como
+  UID PROGRAMA`, nuevo): el estado, las redes, y apuntarse, EPERM.
+- **La consola, de una línea a la vez** (`sistema.cas`, `consola_m`): write
+  y writev a la consola van enteros, con un mutex. musl manda una línea en
+  dos trozos (lo que tenía y lo nuevo) y, entre los dos, se metía lo de
+  otro programa («... (de x 1182 a 1218)SONAR: sin sonido»): las líneas del
+  puerto serie salían juntas (lo que hacía fallar el patrón de espera de la
+  prueba del escritorio del Wi-Fi). **Y lo que escribe el núcleo**: cada
+  `escribir` de Castel en el modelo hispa64 va entre `castel_linea_ini` y
+  `castel_linea_fin` (`ccastel.py`): un cerrojo con dueño (el RSP de quien
+  lo tiene) que deja entrar a lo anidado (una interrupción en la misma pila,
+  un `escribir` dentro de los argumentos) y que, si no se suelta en unos ms
+  (un procesador parado), se sigue sin él. Antes, «Suspender: los discos,
+  otra vez: 0 de 0 NVMe y USB: se ha desenchufado 1-5» (dos hilos a la vez)
+  hacía fallar la prueba de suspender. El núcleo, 12 KB más.
+- **El menú Inicio con «Wi-Fi (las redes)»** es 40 puntos más alto: las
+  pruebas que pulsaban sus opciones a ojo (la etapa 8: Pluma y Cuentas; la
+  12: «Instalar…»; la 13: Notas, «Cerrar la sesión») las pulsan donde dice
+  VENTANAS («menú Inicio: la cabecera en y=N», «la opción «PLUMA» en y=N»,
+  ««Instalar…» en x=N y=N»).
+- **MMAPA toca 48 MB** (eran 64): con 128 MB y la unidad de la 0.13.0 (el
+  Wi-Fi y los usuarios: 1,7 MB más) ya no cabían, y la prueba de 128 MB
+  salía mal (y con ella la 2, la 3, la 4, la 6 y la 7 de «pc»).
+- `catalogo64.py catalogo`: quitado lo que la fusión de la firma había
+  dejado repetido (un `NameError`: no se podía hacer un catálogo).
+- Las versiones de prueba de ACTUALIZAR (la etapa 12), 0.13.1 a 0.13.3
+  (eran 0.12.x: ACTUALIZAR no baja de versión, y con la 0.13.0 en marcha no
+  se instalaba nada).
+- La cabecera del menú Inicio lleva el nombre del que ha entrado solo si
+  cabe al lado de «Instalar…» y «Suspender» (como estaba): la prueba del
+  escritorio con cuentas lo acepta.
+
+### La revisión de seguridad (Fable, 29/11/2026)
+
+El informe: `INFORME.md` de la revisión (de solo leer, sobre este árbol).
+Arreglado, cada uno con su prueba:
+
+| N.º | Qué | El arreglo | La prueba |
+|---|---|---|---|
+| U1 (alto) | execve daba euid 0 por el **nombre** de la ruta y abría después (un enlace de /tmp cambiado entre medias) | `Procesos.elevado_abierto`: por **lo abierto** (los datos de la unidad son los de `ADMIN` o `USUARIOS`) | MUSUARIOS ids: un enlace de /tmp llamado ADMIN a /MUSUARIOS, como 1001, sigue con euid 1001 |
+| F1 (alto) | `/dev/input/event0` (todo el teclado, también las contraseñas) y `/dev/fb0`, de cualquiera | con cuentas, solo euid 0 (VENTANAS): EACCES | como 1001: EACCES los dos |
+| U2 (alto) | la contraseña de ADMIN `--ventana` pasaba por la memoria compartida de las ventanas | **la pide VENTANAS** en su pantalla de entrada («Hispa-64: como administrador», con las teclas de event0) y arranca INSTALAR o ACTUALIZAR como uid 0, con un entorno fijo; y **dueño en /dev/shm**: la de uid 0 (la de VENTANAS) la abren todos, pero solo uid 0 le quita el nombre; la de un usuario, solo él y uid 0 | el escritorio con cuentas: «Instalar…» como carolinamaria, la contraseña mala, Esc, la buena: INSTALAR como uid 0; MUSUARIOS: la memoria de 1001, 1002 ni la abre ni la borra |
+| SB-1 (alto) | el GRUB firmado buscaba el sistema en todos los discos | `firma/efi.cfg`: solo en el disco de `$cmdpath` (si sale de otro, no arranca); el núcleo, si dos particiones tienen el mismo `/HISPA64.ID`, no toma ninguna | las de Secure Boot (lo instalado arranca con Secure Boot) |
+| U3 | ADMIN pasaba el entorno entero (LD_PRELOAD, https_proxy...) y no enseñaba los argumentos | un entorno nuevo (HOME, USER, LOGNAME, PATH; TERM y LANG si son limpios), los descriptores de más cerrados, y «la orden entera» en el aviso y en el registro | «ADMIN: la orden entera: «MUSUARIOS ids»» |
+| U4 | «Cerrar la sesión» dejaba los programas sin ventana | un hijo que pasa a ser él y `kill(-1, SIGKILL)` (el núcleo solo deja los suyos) | «los programas de «anamaria» que quedaban: ...» |
+| U5 | una cuenta de administrador sin contraseña la tomaba el primero que llegaba | `USUARIOS crea --admin` pide la contraseña; al entrar (ENTRAR, VENTANAS), un administrador sin contraseña solo la pone si ningún otro la tiene (el primer usuario) | `prueba_cuentas.c` en el anfitrión |
+| U6 | sin Secure Boot, con «e» en GRUB se ponía `sincasa`: uid 0 sin contraseña | el grub.cfg de INSTALAR: `set superusers=""` y `--unrestricted` (la consola y la edición, cerradas) | INSTALAR junto a Windows: el grub.cfg lo lleva |
+| AC-1 | la clave de prueba de ACTUALIZAR podía quedar en el objeto de siempre | con `CLAVE_PRUEBA`, otro objeto (que se borra); `imagen.sh` no hace una imagen del usuario si ACTUALIZAR no lleva la clave de `clave.cas` | AC-1 en la etapa 12 |
+| AC-2 | `catalogo64.py catalogo`, roto | ver arriba | ACTUALIZAR en la etapa 12 (hace el catálogo) |
+| F3 | SO_PEERCRED daba 0 | el euid y el egid del otro extremo (connect, accept, socketpair); SCM_CREDENTIALS, los suyos (o uid 0) | MUSUARIOS: socketpair de 1001, uid y gid 1001 |
+| F4 | los sockets de Unix con ruta no miraban permisos | `permiso_ruta`: la ruta limpia (también «..») por `vfs_permiso` al ligar y al conectar | MUSUARIOS: 1001 no liga ni conecta en /casa/anamaria; en la suya, sí |
+| F8 | `clock_settime` y `settimeofday`, de cualquiera | solo euid 0 | MUSUARIOS: 1001, EPERM; uid 0, vale |
+
+**Lo que queda de la revisión** (apuntado, sin hacer):
+
+- **U2, el resto**: las colas de sucesos de todas las ventanas siguen en el
+  bloque común (`/dev/shm/hispa-ventanas`), que leen y escriben todos los
+  programas de la sesión: uno puede leer lo que se teclea en otra ventana
+  o meter teclas en la de un programa de uid 0 (INSTALAR, tras la
+  contraseña: sus «BORRAR»/«INSTALAR»). Hace falta una cola por ventana que
+  solo abra su proceso (un `memfd`/`socketpair` heredado) y el bloque común
+  de solo leer; mientras, INSTALAR y ACTUALIZAR como uid 0 en una ventana
+  deberían volver a pedir la contraseña (a VENTANAS) antes de borrar.
+- **SB-2** (diseño): la firma no ata contenido, nombre y versión (vuelta
+  atrás; un programa firmado copiado sobre `prog/ADMIN`). Una lista
+  `NOMBRE SHA-256 VERSIÓN` hecha al construir, con su hash en HISPA64.BIN,
+  y el núcleo que no registra un módulo que no case; `local.cfg` como un
+  bloque de entorno firmado.
+- **U6, en el núcleo**: con `sistema=` y cuentas, no atender `sincasa`,
+  `escribir` ni `prueba=` (hoy lo frena GRUB cerrado; con otra memoria USB
+  y sin cifrar el disco, nada lo frena).
+- **U5, el resto**: una cuenta normal sin contraseña la sigue tomando el
+  primero que llega (como dice la sección 31).
+- **F5, F6** (IPv6): la tabla de 1.024 fichas se llena desde fuera; los
+  anuncios de router no caducan ni tienen límite. **F7**: el Navegador lee
+  las autoridades de `/tmp/web` (hay que rehacerlo en el PC de Albinyana).
+- **SB-3** (sin «lockdown» en el núcleo), **SB-4** (el firmware Wi-Fi de
+  cualquier partición), **W1** (WIFID, uid 0 con DMA: bajarlo a un uid
+  propio), **W2** (cualquiera cambia la red de todos), **W3**.
+- Los bajos: U7 (`vfs_permiso` falla abierto sin base), U8 (intentos de
+  ADMIN y USUARIOS sin límite de verdad), U9 (las señales del hijo de
+  VENTANAS antes de execve), U10 (las demás particiones se leen todas),
+  U11, SB-5 a SB-7, AC-3 a AC-7, F9 a F24 (ver el informe).
+- Y de la sección 31: la base de las cuentas sin cerrojo (dos que la
+  cambian a la vez), /tmp sin el bit «t», los dispositivos de sonido y
+  energía sin dueño (F18), y **suspender no pide la contraseña** al volver.
+
+### El CD por UEFI de las pruebas (GRUB 2.12)
+
+La prueba «el CD por UEFI» de la batería (el CD de `imagen.sh ... prueba`
+con CD=1: los 86 programas sin comprimir) no arranca: el GRUB de
+grub-mkrescue (2.12 de Ubuntu) para en «#UD» en 0x1014, antes del núcleo.
+En 0x1000 están los nombres de HISPA64.SIM («FFFFFFFF80100235 el
+arranque...»): GRUB pone un módulo (con multiboot2 los pone desde la
+dirección 0) encima de su propio trampolín de relocator32 (que va en
+[0x1000, 0x9A000)), y al copiar los módulos se pisa a sí mismo. Depende
+de cómo le quede la memoria: el mismo CD con el título de la entrada
+«Hispa-64 prueba» en vez de «Hispa-64 (prueba)», o sin HISPA64.INS,
+arranca; con 256 MB, 384 MB o 1 GB, no. **Y no es solo el CD**: en una
+de las baterías salió igual (`RIP 0x1014`) en el disco instalado (el GRUB de
+grub-mkimage), al volver de la copia B rota («el núcleo nuevo que no
+arranca»); en la siguiente batería, con el núcleo 12 KB más grande, esa
+prueba fue bien. Por la BIOS, nunca.
+
+Lo que dice el código de GRUB 2.12 (`grub-core/loader/multiboot.c`,
+`grub_cmd_module`): con multiboot2, `lowest_addr` se queda en 0 (el 1 MB
+y la «quirk» de después del núcleo son solo de multiboot 1), y los módulos
+se piden con `avoid_efi_bootservices = 1`; el trampolín
+(`grub_relocator32_boot`, `lib/i386/relocator.c`) se pide después, entre
+0x1000 y 0x9A000, «lo más abajo», con `avoid_efi_bootservices = 0`. Es un
+fallo de GRUB (los dos trozos acaban en el mismo sitio), que depende de
+cómo le quede la memoria. **Es lo primero de la 0.13.2**: la entrada de 64
+bits de UEFI en la cabecera de multiboot2 (las etiquetas 7 «servicios de
+arranque» y 9 «entrada EFI amd64»: GRUB salta con `grub_relocator64_efi_boot`
+y no usa el trampolín de 32 bits; el núcleo llama él a ExitBootServices,
+pasa a 32 bits y sigue por donde ahora), o un GRUB propio con los módulos
+por encima de 1 MB. Mientras, los LEEME lo avisan (foto, y por la BIOS).
+
+### Cómo se ha probado
+
+La batería entera (`pruebas.sh`), en el servidor con KVM: **198 pruebas**
+(eran 171 en la etapa 12; las nuevas: el Wi-Fi, los usuarios, Secure Boot
+y las de la revisión de seguridad: la seguridad en MUSUARIOS, U5 en el
+anfitrión, AC-1). La última pasada entera (29/11, 2 h 10 min): **195 bien y 3 mal**:
+
+- **el CD por UEFI**: el fallo de GRUB de arriba (siempre);
+- **el sonido (intel-hda)**: la ráfaga de 440 Hz duró 939 ms (como poco,
+  950): es una prueba sin KVM y con el tiempo de verdad, y el servidor iba
+  cargado (otras sesiones, carga 3,4 de 4). Otra vez, con el servidor
+  tranquilo, las tres del sonido (intel-hda, ich9 y la mezcla): 3 de 3;
+- **el escritorio con cuentas**: la prueba buscaba «Instalar…» con los tres
+  puntos, y por el puerto serie salen cambiados (UTF-8 leído como CP437):
+  pulsaba en otro sitio (Pluma). Arreglado el patrón: la sección de los
+  usuarios otra vez, sola, **11 de 11**.
+
+Es decir, **197 de 198**, y la que falta es GRUB. En las pasadas de antes
+(las que han ido sacando lo que había que arreglar al juntar): la de 128 MB
+(MMAPA), las del menú Inicio, ACTUALIZAR (las versiones de prueba), la de
+suspender (las líneas juntas) y la del núcleo nuevo que no arranca (GRUB,
+una vez).
+
+### Las imágenes
+
+En `Pendientes/VirtualBox/Hispa-64-etapa-13/` (la de la etapa 12, quitada),
+con su LEEME.TXT (lo nuevo, y cómo probar las cuentas instalando en
+VirtualBox en un segundo disco): la normal (el disco, la memoria USB y el CD)
+y la del navegador (el disco y el CD). La normal va hecha con `COMPRIMIR=1`
+(los módulos de más de 256 KB en xz, como la del navegador): sin comprimir,
+su CD por UEFI daba el fallo de GRUB de arriba; comprimido, arranca. La del
+navegador, como memoria USB, en `ASUS-GL553V` y `ThinkPad-E14`
+`/Hispa-64-primer-arranque/` (la 0.12.0, quitada), con su LEEME: cómo
+poner `iwlwifi-7265D-29.ucode` en la carpeta `firmware` de la unidad CASA
+para la Intel del ASUS y qué mirar en WIFI.LOG; que la AX201 del E14 aún no
+va; que no se instale todavía en esos portátiles.
+
+Probadas en QEMU (KVM, 4 procesadores): los dos discos por UEFI, hasta el
+escritorio; los dos CD por la BIOS, hasta el escritorio, y por UEFI, hasta
+el intérprete (por UEFI el GRUB de grub-mkrescue no encuentra modo de
+pantalla: el CD no tiene escritorio; ya era así). Ni firmware de Wi-Fi ni
+claves dentro.

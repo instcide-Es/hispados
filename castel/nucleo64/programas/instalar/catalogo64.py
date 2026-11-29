@@ -126,14 +126,6 @@ def catalogo(carpeta, serie=None):
     filas.append('serie=%d' % serie)
     mejor = None
     paqs = []
-    # [etapa 13] de una imagen firmada (imagen.sh con FIRMA=): las firmas del
-    # núcleo y de sus nombres, y la lista de los programas para el GRUB firmado
-    d = os.path.dirname(os.path.abspath(nucleo))
-    for x, r in (('HISPA64.BIN.sig', nucleo + '.sig'), ('HISPA64.SIM.sig', sim + '.sig'),
-                 ('modulos-firmado.cfg', os.path.join(d, 'modulos-firmado.cfg')),
-                 ('modulos-firmado.cfg.sig', os.path.join(d, 'modulos-firmado.cfg.sig'))):
-        if os.path.isfile(r):
-            a.append((x, open(r, 'rb').read()))
     for n in sorted(os.listdir(carpeta)):
         r = os.path.join(carpeta, n)
         d = open(r, 'rb').read() if n.endswith(('.H64', '.H64P')) else None

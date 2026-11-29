@@ -200,6 +200,9 @@ módulo Wlan64
     fin
 
     función apunta_(p: puntero a Proceso): ent64
+        ; [etapa 13, sección 31] solo el administrador (el uid efectivo 0: el
+        ; WIFID que lanza el núcleo, o uno con ADMIN) se apunta como el servicio
+        si no es_admin(p) entonces devolver EPERM fin
         mira_servicio()
         si serv_pid <> 0 y serv_pid <> p.id entonces devolver EBUSY fin
         serv_pid := p.id

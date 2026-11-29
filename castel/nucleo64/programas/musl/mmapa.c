@@ -5,7 +5,9 @@
  * MAP_SHARED de solo leer; más allá del final, a cero; MAP_SHARED de
  * escribir, aún no), MAP_SHARED anónima entre un padre y su hijo (una
  * cuenta con atómicos), munmap y mprotect con SIGSEGV atendida,
- * MADV_DONTNEED, y 64 MB tocados. Estático (MMAPA) y dinámico (MMAPAD). */
+ * MADV_DONTNEED, y 48 MB tocados ([etapa 13] eran 64: con 128 MB y la unidad
+ * de la 0.13.0, con el Wi-Fi y los usuarios, ya no quedaban). Estático
+ * (MMAPA) y dinámico (MMAPAD). */
 #include "comun.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -101,13 +103,13 @@ int main(int argc, char **argv)
 	madvise(p + 8192, 4096, MADV_DONTNEED);
 	MIRA(p[8192] == 0, "MADV_DONTNEED: a cero");
 	munmap(p, 3 * 4096);
-	/* 64 MB tocados */
-	p = mmap(0, 64 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	for (i = 0; i < (64 << 20); i += 4096) p[i] = (char)i;
+	/* 48 MB tocados */
+	p = mmap(0, 48 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	for (i = 0; i < (48 << 20); i += 4096) p[i] = (char)i;
 	ok = 1;
-	for (i = 0; i < (64 << 20); i += 4096) if (p[i] != (char)i) ok = 0;
-	MIRA(ok && munmap(p, 64 << 20) == 0, "64 MB, tocados y soltados");
-	printf("  munmap, mprotect (PROT_NONE y otra vez de leer) y MADV_DONTNEED, con SIGSEGV atendida; 64 MB tocados\n");
+	for (i = 0; i < (48 << 20); i += 4096) if (p[i] != (char)i) ok = 0;
+	MIRA(ok && munmap(p, 48 << 20) == 0, "48 MB, tocados y soltados");
+	printf("  munmap, mprotect (PROT_NONE y otra vez de leer) y MADV_DONTNEED, con SIGSEGV atendida; 48 MB tocados\n");
 	free(todo);
 	return acaba("MMAPA");
 }

@@ -14,6 +14,8 @@
 #   IMPRIMIR   [etapa 11 a] imprimir por IPP, sin CUPS (imprimir/imprimir.c)
 #   INSTALAR, ACTUALIZAR  [etapa 12] instalar en el disco y actualizar
 #              (instalar/hazinstalar.sh)
+#   USUARIOS, ADMIN, ENTRAR  [etapa 13] las cuentas, como administrador y la
+#              entrada en la consola (usuarios/hazusuarios.sh)
 # Los objetos se guardan en build/ventanas-obj (solo se rehacen los que han
 # cambiado). Con SIN_OFICINA=1, sin Pluma ni Cuentas. Sin «make -j».
 set -e
@@ -50,10 +52,19 @@ done
 compila "$O/letras_dejavu.c" "$O/letras_dejavu.o" -w
 compila "$OFI/comun/so_hispa64.c" "$O/so_hispa64.o"
 COMUN="$COMUN $O/letras_dejavu.o $O/so_hispa64.o"
+# [etapa 13] las cuentas (programas/usuarios/cuentas.c, con monocypher:
+# Argon2id): la pantalla de entrada de VENTANAS, y USUARIOS, ADMIN y ENTRAR
+MC=$R/terceros/monocypher
+if [ ! -f "$O/cuentas.o" ] || [ "$AQUI/usuarios/cuentas.c" -nt "$O/cuentas.o" ] || [ "$AQUI/usuarios/cuentas.h" -nt "$O/cuentas.o" ]; then
+  # shellcheck disable=SC2086
+  "$M" $CF $W -I"$MC" -c "$AQUI/usuarios/cuentas.c" -o "$O/cuentas.o"
+fi
+[ -f "$O/monocypher_cu.o" ] && [ "$O/monocypher_cu.o" -nt "$MC/monocypher.c" ] || "$M" $CF -w -c "$MC/monocypher.c" -o "$O/monocypher_cu.o"
+INC="$INC -I$AQUI/usuarios"
 compila "$V/ventanas.c" "$O/ventanas.o"
 compila "$V/notas.c" "$O/notas.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" $COMUN -lm
+"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
 HECHOS="VENTANAS NOTAS"
@@ -116,5 +127,7 @@ if [ "${SIN_OFICINA:-0}" != 1 ]; then
 fi
 # [etapa 12] INSTALAR y ACTUALIZAR (instalar/hazinstalar.sh, con estos objetos)
 HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
+# [etapa 13] USUARIOS, ADMIN y ENTRAR (usuarios/hazusuarios.sh)
+HECHOS="$HECHOS$("$AQUI/usuarios/hazusuarios.sh" "$S" | tail -1 | cut -d: -f2)"
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 echo "hechos: $HECHOS"

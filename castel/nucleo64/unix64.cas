@@ -45,7 +45,7 @@
 ; =============================================================================
 módulo Unix64
 
-    importar Es64, Cerrojo, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Sondeo64
+    importar Es64, Cerrojo, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Sondeo64, Vfs64
 
     público constante F_UNIX = 17               ; la clase de archivo abierto (las 11 a 15, de Objet64; la 16, /dev/dsp)
     constante S_STREAM = 1
@@ -73,6 +73,7 @@ módulo Unix64
     constante EBADF = -9
     constante EAGAIN = -11
     constante ENOMEM = -12
+    constante EACCES = -13
     constante EFAULT = -14
     constante EINVAL = -22
     constante EMFILE = -24
@@ -118,6 +119,7 @@ módulo Unix64
         sig_todos: nat64            ; la lista de todos
         o_pid, o_uid, o_gid: nat64  ; los del otro extremo (SO_PEERCRED)
         mi_pid: nat64               ; el proceso que lo ha hecho (o el que escucha)
+        mi_uid, mi_gid: nat64       ; [etapa 13, F3] sus euid y egid (SO_PEERCRED del otro)
         marcas: nat64
         error: nat64                ; (negativo) el error pendiente
         rcv_plazo, snd_plazo: nat64
@@ -187,14 +189,16 @@ módulo Unix64
 
     ; ---- crear y soltar ----
     ; uno nuevo (sin ponerlo en la lista: enlista, con el cerrojo), o nulo
-    función crea(tipo_: nat64, pid: nat64): puntero a Unix
+    función crea(tipo_: nat64, p: puntero a Proceso): puntero a Unix
         variable u: puntero a Unix
         u := puntero(nat64(reserva(tamaño(Unix))))
         si u = nulo entonces devolver nulo fin
         ceros_mem(nat64(u), tamaño(Unix))
         u.refs := 1
         u.tipo_ := tipo_
-        u.mi_pid := pid
+        u.mi_pid := p.id
+        u.mi_uid := nat64(p.euid)
+        u.mi_gid := nat64(p.egid)
         u.sndbuf := BÚFER
         u.rcvbuf := BÚFER
         devolver u
@@ -502,7 +506,7 @@ módulo Unix64
         si proto <> 0 entonces devolver EPROTONOSUPPORT fin
         fd := aparta_fd(p, 0)
         si fd < 0 entonces devolver EMFILE fin
-        u := crea(t, p.id)
+        u := crea(t, p)
         si u = nulo entonces
             devuelve_fd(p, fd)
             devolver ENOMEM
@@ -534,8 +538,8 @@ módulo Unix64
             devuelve_fd(p, fa)
             devolver EMFILE
         fin
-        a := crea(t, p.id)
-        b := crea(t, p.id)
+        a := crea(t, p)
+        b := crea(t, p)
         si a = nulo o b = nulo entonces
             si a <> nulo entonces libera(puntero(nat64(a))) fin
             si b <> nulo entonces libera(puntero(nat64(b))) fin
@@ -558,6 +562,10 @@ módulo Unix64
         b.estado := E_CONECTADO
         a.o_pid := p.id
         b.o_pid := p.id
+        a.o_uid := nat64(p.euid)
+        b.o_uid := nat64(p.euid)
+        a.o_gid := nat64(p.egid)
+        b.o_gid := nat64(p.egid)
         bloquea()
         enlista(a)
         enlista(b)
@@ -568,6 +576,28 @@ módulo Unix64
     fin
 
     ; ---- bind, listen, connect, accept ----
+    ; [etapa 13, F4] una ruta (no un nombre abstracto) pasa por los permisos
+    ; del VFS, ya limpia y con los enlaces seguidos: ligar o conectar un
+    ; socket en la casa de otro, EACCES (como escribir allí)
+    función permiso_ruta(n: puntero a byte, nl: nat64): ent64
+        variable a, t: puntero a byte
+        variable i: nat64
+        variable r: ent64
+        si nl = 0 o n[0] = 0 o us_n = 0 entonces devolver 0 fin
+        a := puntero(nat64(reserva(2 * 1024 + 8)))
+        si a = nulo entonces devolver ENOMEM fin
+        t := puntero(nat64(a) + 1024)
+        i := 0
+        mientras i < nl y i < 1023 hacer
+            a[i] := n[i]
+            i := i + 1
+        fin
+        a[i] := 0
+        si normaliza("/", a, t) entonces r := vfs_permiso(t, P_ESCRIBIR) sino r := EACCES fin
+        libera(a)
+        devolver r
+    fin
+
     público función bind_unix(p: puntero a Proceso, fd: nat64, v: nat64, l: nat64): ent64
         variable u: puntero a Unix
         variable err: ent64
@@ -579,6 +609,8 @@ módulo Unix64
         err := lee_nombre(p, v, l, fam, dirección(n[0]), nl)
         si err < 0 entonces devolver err fin
         si fam <> 1 entonces devolver EINVAL fin
+        err := permiso_ruta(dirección(n[0]), nl)
+        si err < 0 entonces devolver err fin
         bloquea()
         si u.nombre_l <> 0 entonces
             suelta_u()
@@ -630,6 +662,8 @@ módulo Unix64
         u.pend_máx := máx yb 0xFFFFFFFF
         u.estado := E_ESCUCHA
         u.mi_pid := p.id
+        u.mi_uid := nat64(p.euid)
+        u.mi_gid := nat64(p.egid)
         suelta_u()
         Sondeo64.avisa()
         devolver 0
@@ -651,6 +685,10 @@ módulo Unix64
         si u = nulo entonces devolver err fin
         err := lee_nombre(p, v, l, fam, dirección(n[0]), nl)
         si err < 0 entonces devolver err fin
+        si fam = 1 entonces
+            err := permiso_ruta(dirección(n[0]), nl)
+            si err < 0 entonces devolver err fin
+        fin
         si u.tipo_ = S_DGRAM entonces
             bloquea()
             si fam = 0 entonces
@@ -669,13 +707,15 @@ módulo Unix64
                     u.par := nat64(ot)
                     u.estado := E_CONECTADO
                     u.o_pid := ot.mi_pid
+                    u.o_uid := ot.mi_uid
+                    u.o_gid := ot.mi_gid
                 fin
             fin
             suelta_u()
             devolver err
         fin
         si fam <> 1 o nl = 0 entonces devolver EINVAL fin
-        e := crea(u.tipo_, p.id)
+        e := crea(u.tipo_, p)
         si e = nulo entonces devolver ENOMEM fin
         lím := plazo(u.snd_plazo)
         mientras cierto hacer
@@ -695,7 +735,11 @@ módulo Unix64
                     e.par := nat64(u)
                     e.escucha := nat64(ot)
                     e.o_pid := p.id
+                    e.o_uid := nat64(p.euid)
+                    e.o_gid := nat64(p.egid)
                     e.mi_pid := ot.mi_pid
+                    e.mi_uid := ot.mi_uid
+                    e.mi_gid := ot.mi_gid
                     e.marcas := ot.marcas yb M_PASSCRED
                     i := 0
                     mientras i <= ot.nombre_l hacer
@@ -711,6 +755,8 @@ módulo Unix64
                     u.par := nat64(e)
                     u.estado := E_CONECTADO
                     u.o_pid := ot.mi_pid
+                    u.o_uid := ot.mi_uid
+                    u.o_gid := ot.mi_gid
                     suelta_u()
                     Sondeo64.avisa()
                     devolver 0
@@ -1009,7 +1055,12 @@ módulo Unix64
                     uid := nat64(m32(nat64(k) + off + 20))
                     gid := nat64(m32(nat64(k) + off + 24))
                     ; [etapa 10 h] (M2) los propios, como Linux (sin privilegios en Hispa-64)
-                    si pid <> nat64(p.id) o uid <> 0 o gid <> 0 entonces err := EPERM fin
+                    ; ([etapa 13, F3] los suyos: real, efectivo o guardado; uid 0, cualquiera)
+                    si pid <> nat64(p.id) entonces err := EPERM fin
+                    si p.euid <> 0 entonces
+                        si uid <> nat64(p.ruid) y uid <> nat64(p.euid) y uid <> nat64(p.suid) entonces err := EPERM fin
+                        si gid <> nat64(p.rgid) y gid <> nat64(p.egid) y gid <> nat64(p.sgid) entonces err := EPERM fin
+                    fin
                 fin
             sino
                 err := EINVAL
@@ -1100,8 +1151,8 @@ módulo Unix64
             devolver err
         fin
         pid := p.id
-        uid := 0
-        gid := 0
+        uid := nat64(p.euid)
+        gid := nat64(p.egid)
         err := lee_control(p, c, cl, fds, n_fd, pid, uid, gid)
         si err < 0 entonces
             libera(k)

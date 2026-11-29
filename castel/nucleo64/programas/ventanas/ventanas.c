@@ -36,6 +36,17 @@
  * [etapa 12] (sección 29) En la cabecera del menú Inicio, «Instalar…»
  * (desde la memoria o el CD) o «Actualizar…» (con Hispa-64 instalado), y el
  * nombre del primer usuario.
+ * [etapa 13] (sección 31) Varios usuarios: con cuentas en la casa
+ * (/casa/.hispa/usuarios), el escritorio empieza con la pantalla de entrada
+ * (los usuarios, la contraseña, «Entrar»; el que aún no la tiene, la pone
+ * dos veces); VENTANAS sigue siendo uid 0 (tiene la pantalla y el teclado),
+ * y los programas arrancan como el que ha entrado (clone con CLONE_VM y
+ * CLONE_VFORK, como posix_spawn, y en el hijo setgroups, setresgid y
+ * setresuid antes de execve), con HOME=/casa/NOMBRE. «Instalar…» y
+ * «Actualizar…» pasan por ADMIN (la contraseña de un administrador, en una
+ * ventanita); «Cerrar la sesión» vuelve a la entrada. Con Hispa-64
+ * instalado y una casa de antes (sin cuentas), la primera vez pasa al primer
+ * usuario (el núcleo: la llamada 601), que pone su contraseña al entrar.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +70,14 @@
 #include "hv.h"
 #include "wifi64.h"		/* [etapa 13] el icono del Wi-Fi (la llamada 610) */
 #include "hdisp.h"
+#include <sched.h>
+#include <sys/syscall.h>
+#include "cuentas.h"
+#ifndef CLONE_VM			/* (sin _GNU_SOURCE: lo de clone, de Linux) */
+#define CLONE_VM 0x00000100
+#define CLONE_VFORK 0x00004000
+int clone(int (*)(void *), void *, int, void *, ...);
+#endif
 
 /* (las formas del puntero de so.h, por si la de esta rama aún no las trae) */
 #ifndef SO_P_TEXTO
@@ -154,6 +173,7 @@ static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
 #define I_SISTEMA (N_PROGS + 2)		/* [etapa 12] «Instalar…» o «Actualizar…», en la cabecera */
+#define I_SESION (N_PROGS + 3)		/* [etapa 13] «Cerrar la sesión» (con cuentas) */
 /* [etapa 12] en la cabecera del menú Inicio (así no cambia de sitio): desde la
  * memoria o el CD, «Instalar…» (INSTALAR, en una ventana); con Hispa-64
  * instalado (/sistema), «Actualizar…» (ACTUALIZAR); y el nombre del primer
@@ -168,6 +188,27 @@ static u32 em_grises, em_etiqueta;
 static void mueve_emerg(u32 t);		/* [etapa 10 i] */
 static int saliendo;
 static int reloj_min = -1;
+
+/* ---- [etapa 13] las cuentas y la pantalla de entrada ---- */
+static int con_cuentas;			/* hay cuentas en la casa */
+static int entrada;			/* la pantalla de entrada, a la vista */
+static cu_usuario cu[CU_MAX];
+static int n_cu, ent_sel, ent_campo, ent_nueva;
+static char ent_clave[2][128];		/* lo escrito (la contraseña; o la nueva y otra vez) */
+static char ent_aviso[160];
+static int sesion = -1;			/* el que ha entrado (en cu), o -1 */
+static cu_usuario ses;
+static char args_luego[1024];		/* los programas de la línea: al entrar */
+/* [etapa 13, U2] «como administrador»: la contraseña la pide VENTANAS en su
+ * pantalla de entrada (las teclas de /dev/input/event0, sin pasar por la
+ * memoria compartida de las ventanas, que leen todos los programas) y, si
+ * vale, VENTANAS arranca el programa como uid 0 */
+static int ent_admin;
+static char ent_luego[300];
+static int intenta_salir(void);
+static void pinta_entrada(void);
+static void ent_intenta_entrar(void);
+static void lanza(const char *ruta_);
 
 /* ---- [etapa 11 a] la energía (/dev/energia) ---- */
 static struct {
@@ -880,6 +921,8 @@ static int inicio_y(void)
 
 	for (k = 0; k < N_PROGS; k++)
 		n += prog_hay[k] != 0;
+	if (sesion >= 0)
+		n++;			/* [etapa 13] «Cerrar la sesión» */
 	return AL - BARRA - 8 - 40 * (n + 1) - 48;
 }
 
@@ -911,15 +954,15 @@ static void pinta_inicio(void)
 		lz_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho("Suspender") + 16, 26, 6, inicio_sel == I_SUSPENDER ? 0xFFFFFF : 0x2E8B3E);
 		lz_ui(&L, sx, y - 48 + 26, "Suspender", inicio_sel == I_SUSPENDER ? 0x1A1E24 : 0xFFFFFF);
 	}
-	for (k = 0; k <= I_CONSOLA; k++) {
+	for (k = 0; k <= I_SESION; k++) {
 		const char *t;
 
 		if (k < N_PROGS && !prog_hay[k])
 			continue;
-		if (k == I_SUSPENDER)
+		if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
 			continue;
 		/* [etapa 10 d] la consola: se sale al intérprete de órdenes (ORDENES) */
-		t = k == I_CONSOLA ? "Consola (salir a las órdenes)" : progs[k].nombre;
+		t = k == I_CONSOLA ? "Consola (salir a las órdenes)" : k == I_SESION ? "Cerrar la sesión" : progs[k].nombre;
 		if (k == I_CONSOLA)
 			lz_raya_h(&L, x + 8, y - 4, an - 16, 0xB0B6BE);
 		if (inicio_sel == k) {
@@ -952,10 +995,10 @@ static int en_inicio(int x, int y)
 		if (x >= sx - 8 && x < sx + sa + 8)
 			return I_SISTEMA;
 	}
-	for (k = 0; k <= I_CONSOLA; k++) {
+	for (k = 0; k <= I_SESION; k++) {
 		if (k < N_PROGS && !prog_hay[k])
 			continue;
-		if (k == I_SUSPENDER)
+		if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
 			continue;
 		if (y >= yy && y < yy + 36)
 			return k;
@@ -1021,6 +1064,18 @@ static void compone(int x, int y, int an, int al)
 	lz_recorte(&L, x, y, an, al);
 	for (f = y; f < y + al; f++)
 		memcpy(atras + (size_t)f * PASO + x, tapiz + (size_t)f * AN + x, (size_t)an * 4);
+	if (entrada) {
+		/* [etapa 13] la pantalla de entrada: el tapiz, la caja y el puntero */
+		pinta_entrada();
+		pinta_puntero();
+		lz_sin_recorte(&L);
+		r[0] = (u32)x;
+		r[1] = (u32)y;
+		r[2] = (u32)an;
+		r[3] = (u32)al;
+		ioctl(fb, FBIO_HISPA_COPIA, r);
+		return;
+	}
 	for (k = 0; k < n_orden; k++) {
 		ven *w = &W[orden_[k]];
 		int mx, my, man, mal;
@@ -1150,23 +1205,482 @@ static void suena(const char *wav)
 		di("suena %s", wav);
 }
 
-/* «/NOTAS» o «/NOTAS=ARGUMENTO» */
+/* ---- [etapa 13] arrancar un programa como el que ha entrado ----
+ * Como posix_spawn de musl: clone con CLONE_VM y CLONE_VFORK (el hijo usa
+ * la memoria de VENTANAS hasta execve, y VENTANAS espera), y en el hijo, con
+ * las llamadas a pelo (sin tocar nada de musl: la memoria es la del padre),
+ * los grupos, el gid y el uid del usuario, su casa y execve con su entorno */
+static struct {
+	char **argv, **envp;
+	unsigned uid;
+	int admin;
+	char casa[64];
+} hj;
+static char pila_hijo[65536] __attribute__((aligned(16)));
+
+static int hijo_(void *p)
+{
+	gid_t g[2];
+
+	(void)p;
+	g[0] = hj.uid;
+	g[1] = CU_GRUPO_ADMIN;
+	if (syscall(SYS_setgroups, hj.admin ? 2 : 1, g) || syscall(SYS_setresgid, hj.uid, hj.uid, hj.uid) ||
+	    syscall(SYS_setresuid, hj.uid, hj.uid, hj.uid))
+		syscall(SYS_exit, 126);
+	syscall(SYS_chdir, hj.casa);
+	syscall(SYS_execve, hj.argv[0], hj.argv, hj.envp);
+	syscall(SYS_exit, 127);
+	return 0;
+}
+
+static int arranca_como(char **argv, pid_t *h)
+{
+	static char *env[96];
+	static char home[80], user[48], lname[48];
+	int k, n = 0;
+
+	fmt(home, sizeof home, "HOME=/casa/%s", ses.nombre);
+	fmt(user, sizeof user, "USER=%s", ses.nombre);
+	fmt(lname, sizeof lname, "LOGNAME=%s", ses.nombre);
+	env[n++] = home;
+	env[n++] = user;
+	env[n++] = lname;
+	for (k = 0; environ[k] && n < 94; k++)
+		if (strncmp(environ[k], "HOME=", 5) && strncmp(environ[k], "USER=", 5) && strncmp(environ[k], "LOGNAME=", 8))
+			env[n++] = environ[k];
+	env[n] = NULL;
+	hj.argv = argv;
+	hj.envp = env;
+	hj.uid = ses.uid;
+	hj.admin = ses.admin;
+	fmt(hj.casa, sizeof hj.casa, "/casa/%s", ses.nombre);
+	*h = clone(hijo_, pila_hijo + sizeof pila_hijo, CLONE_VM | CLONE_VFORK | SIGCHLD, NULL);
+	return *h < 0 ? -1 : 0;
+}
+
+/* «/NOTAS», «/NOTAS=ARGUMENTO» ([etapa 13] o más, con «=» entre ellos:
+ * «/ADMIN=--ventana=INSTALAR=--ventana») */
 static void lanza(const char *ruta_)
 {
-	char ruta[300], *arg, *argv[3];
+	char ruta[300], *arg, *argv[8];
 	pid_t h;
+	int n = 1, r;
 
 	copia(ruta, ruta_, sizeof ruta);
-	arg = strchr(ruta, '=');
-	if (arg)
-		*arg++ = 0;
 	argv[0] = ruta;
-	argv[1] = arg;
-	argv[2] = NULL;
-	if (posix_spawn(&h, ruta, NULL, NULL, argv, environ))
+	for (arg = strchr(ruta, '='); arg && n < 7; arg = strchr(arg, '=')) {
+		*arg++ = 0;
+		argv[n++] = arg;
+	}
+	argv[n] = NULL;
+	if (sesion >= 0)
+		r = arranca_como(argv, &h);
+	else
+		r = posix_spawn(&h, ruta, NULL, NULL, argv, environ);
+	if (r)
 		di("no se puede arrancar %s", ruta);
+	else if (sesion >= 0)
+		di("arranca %s (proceso %d, como «%s», uid %u)", ruta, (int)h, ses.nombre, ses.uid);
 	else
 		di("arranca %s (proceso %d)", ruta, (int)h);
+}
+
+/* ---- [etapa 13] la pantalla de entrada ---- */
+#define ENT_AN 440
+#define ENT_FILA 38
+
+static int ent_alto(void)
+{
+	return 64 + n_cu * ENT_FILA + 16 + (ent_nueva ? 2 : 1) * 62 + 56 + 34;
+}
+
+static void ent_caja(int *x, int *y)
+{
+	*x = (AN - ENT_AN) / 2;
+	*y = (AL - ent_alto()) / 2;
+	if (*y < 8)
+		*y = 8;
+}
+
+static void ent_elige(int k)
+{
+	if (k < 0 || k >= n_cu)
+		return;
+	ent_sel = k;
+	ent_nueva = !ent_admin && !cu[k].clave[0];
+	if (ent_nueva && !cu_puede_poner(cu, n_cu, k)) {
+		/* [etapa 13, U5] un administrador sin contraseña habiendo otro con
+		 * ella: no se la pone cualquiera */
+		ent_nueva = 0;
+		ent_campo = 0;
+		cu_borra(ent_clave, sizeof ent_clave);
+		fmt(ent_aviso, sizeof ent_aviso, "Sin contraseña: que se la ponga un administrador.");
+		dana_todo();
+		return;
+	}
+	ent_campo = 0;
+	cu_borra(ent_clave, sizeof ent_clave);
+	ent_aviso[0] = 0;
+	if (ent_nueva)
+		fmt(ent_aviso, sizeof ent_aviso, "Aún no tiene contraseña: póngala (dos veces).");
+	if (ent_admin) {
+		char o[200], *q;
+
+		copia(o, ent_luego + 1, sizeof o);
+		for (q = o; *q; q++)
+			if (*q == '=')
+				*q = ' ';
+		if (!cu[k].admin)
+			fmt(ent_aviso, sizeof ent_aviso, "Hace falta un administrador.");
+		else
+			fmt(ent_aviso, sizeof ent_aviso, "Para «%s» (como uid 0).", o);
+	}
+	dana_todo();
+}
+
+static void pinta_entrada(void)
+{
+	int x, y, k, f;
+	char pt[200];
+
+	ent_caja(&x, &y);
+	lz_redondeado(&L, x, y, ENT_AN, ent_alto(), 10, 0xF4F5F7);
+	lz_redondeado(&L, x, y, ENT_AN, 52, 10, 0x23527C);
+	lz_rect(&L, x, y + 40, ENT_AN, 12, 0x23527C);
+	lz_ui_negrita(&L, x + 22, y + 33, ent_admin ? "Hispa-64: como administrador" : "Hispa-64: entrar", 0xFFFFFF);
+	y += 64;
+	for (k = 0; k < n_cu; k++) {
+		if (k == ent_sel) {
+			lz_redondeado(&L, x + 16, y, ENT_AN - 32, ENT_FILA - 4, 6, 0x23527C);
+			lz_ui_negrita(&L, x + 30, y + 23, cu[k].visible, 0xFFFFFF);
+		} else {
+			lz_marco_redondeado(&L, x + 16, y, ENT_AN - 32, ENT_FILA - 4, 6, 0xA0A6AE);
+			lz_ui(&L, x + 30, y + 23, cu[k].visible, 0x1A1E24);
+		}
+		y += ENT_FILA;
+	}
+	y += 16;
+	for (f = 0; f < (ent_nueva ? 2 : 1); f++) {
+		int m = 0, i;
+
+		lz_ui(&L, x + 22, y + 14, ent_nueva ? (f ? "Otra vez:" : "La contraseña nueva:") : "La contraseña:", 0x1A1E24);
+		lz_rect(&L, x + 20, y + 22, ENT_AN - 40, 32, 0xFFFFFF);
+		lz_marco(&L, x + 20, y + 22, ENT_AN - 40, 32, f == ent_campo ? 0x23527C : 0xA0A6AE);
+		/* (un punto por letra: las de UTF-8, una) */
+		for (i = 0; ent_clave[f][i] && m + 4 < (int)sizeof pt; i++)
+			if ((ent_clave[f][i] & 0xC0) != 0x80) {
+				memcpy(pt + m, "\xe2\x80\xa2", 3);
+				m += 3;
+			}
+		pt[m] = 0;
+		lz_ui(&L, x + 30, y + 43, pt, 0x1A1E24);
+		if (f == ent_campo)
+			lz_rect(&L, x + 30 + lz_ui_ancho(pt) + 1, y + 29, 2, 18, 0x1A1E24);
+		y += 62;
+	}
+	if (ent_aviso[0])
+		lz_ui(&L, x + 22, y + 10, ent_aviso, ent_nueva ? 0x1A1E24 : 0xA01818);
+	y += 24;
+	lz_redondeado(&L, x + ENT_AN - 156, y, 136, 34, 6, C_INICIO);
+	lz_ui_negrita(&L, x + ENT_AN - 156 + 68 - lz_ui_ancho_negrita(ent_admin ? "Aceptar" : "Entrar") / 2, y + 23, ent_admin ? "Aceptar" : "Entrar", 0xFFFFFF);
+	lz_ui(&L, x + 22, y + 23, ent_admin ? "↑ ↓ quién; Intro; Esc: no" : "↑ ↓ el usuario; Intro: entrar", 0x5A6470);
+}
+
+/* las cuentas de la casa (y, con Hispa-64 instalado y una casa de antes, la
+ * primera vez: pasa al primer usuario) */
+static void lee_cuentas(void)
+{
+	n_cu = cu_lee(cu, CU_MAX);
+	if (n_cu < 0 && access("/sistema", F_OK) == 0 && cu_nucleo(3, NULL) >= 0) {
+		di("con Hispa-64 instalado y una casa de antes: pasa al primer usuario");
+		if (cu_nucleo(2, NULL) == 0)
+			n_cu = cu_lee(cu, CU_MAX);
+		else
+			di("no se puede pasar la casa al primer usuario (%s)", strerror(errno));
+	}
+	if (n_cu < 0)
+		n_cu = 0;
+	con_cuentas = n_cu > 0;
+}
+
+static void abre_entrada(void)
+{
+	int k;
+
+	lee_cuentas();
+	if (!con_cuentas)
+		return;
+	entrada = 1;
+	sesion = -1;
+	ent_sel = 0;
+	for (k = 0; k < n_cu; k++)
+		if (cu[k].admin) {		/* (empieza por el primer administrador) */
+			ent_sel = k;
+			break;
+		}
+	ent_elige(ent_sel);
+	di("pantalla de entrada: %d cuentas", n_cu);
+}
+
+static void entra_ya(int k)
+{
+	char a[1024], *p;
+
+	ses = cu[k];
+	sesion = k;
+	entrada = 0;
+	cu_borra(ent_clave, sizeof ent_clave);
+	ent_aviso[0] = 0;
+	di("entra «%s» (uid %u%s), su casa /casa/%s", ses.nombre, ses.uid, ses.admin ? ", administrador" : "", ses.nombre);
+	dana_todo();
+	/* los programas de la línea, ahora (como él) */
+	copia(a, args_luego, sizeof a);
+	args_luego[0] = 0;
+	for (p = strtok(a, " "); p; p = strtok(NULL, " ")) {
+		char r[300];
+
+		fmt(r, sizeof r, "%s%s", p[0] == '/' ? "" : "/", p);
+		lanza(r);
+	}
+}
+
+/* [etapa 13, U2] la pantalla «como administrador» para RUTA («/INSTALAR=--ventana») */
+static void abre_admin(const char *ruta)
+{
+	int k, m = 0;
+
+	lee_cuentas();
+	for (k = 0; k < n_cu; k++)
+		m += cu[k].admin && cu[k].clave[0];
+	if (m == 0) {
+		di("como administrador: ningún administrador tiene contraseña todavía");
+		return;
+	}
+	copia(ent_luego, ruta, sizeof ent_luego);
+	ent_admin = 1;
+	entrada = 1;
+	ent_sel = 0;
+	if (sesion >= 0 && ses.admin)
+		for (k = 0; k < n_cu; k++)
+			if (cu[k].uid == ses.uid)
+				ent_sel = k;
+	if (!cu[ent_sel].admin || !cu[ent_sel].clave[0])
+		for (k = 0; k < n_cu; k++)
+			if (cu[k].admin && cu[k].clave[0]) {
+				ent_sel = k;
+				break;
+			}
+	ent_elige(ent_sel);
+	di("como administrador: pide la contraseña de «%s» para %s", cu[ent_sel].nombre, ruta);
+}
+
+static void sal_admin(void)
+{
+	ent_admin = 0;
+	entrada = 0;
+	ent_luego[0] = 0;
+	cu_borra(ent_clave, sizeof ent_clave);
+	ent_aviso[0] = 0;
+	dana_todo();
+}
+
+/* el programa de la unidad, como uid 0 (VENTANAS lo es), con un entorno fijo */
+static void lanza_root(const char *ruta_)
+{
+	static char *ent[] = { "HOME=/casa", "USER=root", "LOGNAME=root", "PATH=/", NULL };
+	char ruta[300], *arg, *argv[8];
+	pid_t h;
+	int n = 1;
+
+	copia(ruta, ruta_, sizeof ruta);
+	argv[0] = ruta;
+	for (arg = strchr(ruta, '='); arg && n < 7; arg = strchr(arg, '=')) {
+		*arg++ = 0;
+		argv[n++] = arg;
+	}
+	argv[n] = NULL;
+	if (posix_spawn(&h, ruta, NULL, NULL, argv, ent))
+		di("no se puede arrancar %s", ruta);
+	else
+		di("arranca %s (proceso %d, como uid 0)", ruta, (int)h);
+}
+
+static void ent_intenta(void)
+{
+	if (ent_admin) {
+		cu_usuario *a = &cu[ent_sel];
+		char ruta[300];
+
+		if (!a->admin || !a->clave[0]) {
+			fmt(ent_aviso, sizeof ent_aviso, "Hace falta un administrador con contraseña.");
+			dana_todo();
+			return;
+		}
+		if (cu_comprueba(ent_clave[0], a->clave) != 1) {
+			di("como administrador: contraseña mala (de «%s»): no se hace nada", a->nombre);
+			cu_borra(ent_clave, sizeof ent_clave);
+			fmt(ent_aviso, sizeof ent_aviso, "La contraseña no es esa: no se hace nada.");
+			dana_todo();
+			compone_lo_danado();
+			sleep(3);
+			return;
+		}
+		copia(ruta, ent_luego, sizeof ruta);
+		di("como administrador: bien («%s»): %s como uid 0", a->nombre, ruta);
+		sal_admin();
+		lanza_root(ruta);
+		return;
+	}
+	ent_intenta_entrar();
+}
+
+static void ent_intenta_entrar(void)
+{
+	cu_usuario *u = &cu[ent_sel];
+	int r;
+
+	if (ent_nueva) {
+		if (ent_campo == 0) {
+			if (ent_clave[0][0]) {
+				ent_campo = 1;
+				dana_todo();
+			}
+			return;
+		}
+		if (strcmp(ent_clave[0], ent_clave[1])) {
+			fmt(ent_aviso, sizeof ent_aviso, "No son iguales: escríbala otra vez.");
+			cu_borra(ent_clave, sizeof ent_clave);
+			ent_campo = 0;
+			di("la contraseña nueva de «%s»: no son iguales", u->nombre);
+			dana_todo();
+			return;
+		}
+		if (cu_hash(ent_clave[0], u->clave, sizeof u->clave) || cu_escribe(cu, n_cu)) {
+			u->clave[0] = 0;
+			fmt(ent_aviso, sizeof ent_aviso, "No se ha podido guardar la contraseña.");
+			dana_todo();
+			return;
+		}
+		di("la contraseña de «%s», puesta", u->nombre);
+		entra_ya(ent_sel);
+		return;
+	}
+	r = cu_comprueba(ent_clave[0], u->clave);
+	if (r != 1) {
+		di("contraseña mala para «%s»", u->nombre);
+		cu_borra(ent_clave, sizeof ent_clave);
+		fmt(ent_aviso, sizeof ent_aviso, "La contraseña no es esa.");
+		dana_todo();
+		compone_lo_danado();
+		sleep(2);			/* (contra probar muchas) */
+		return;
+	}
+	entra_ya(ent_sel);
+}
+
+static void ent_letra(u32 u)
+{
+	char *d = ent_clave[ent_campo];
+	int n = (int)strlen(d);
+
+	if (u == 13) {
+		ent_intenta();
+	} else if (u == 127 || u == 8) {
+		while (n > 0 && (d[n - 1] & 0xC0) == 0x80)
+			n--;
+		if (n > 0)
+			n--;
+		d[n] = 0;
+		dana_todo();
+	} else if (u == 9) {
+		if (ent_nueva) {
+			ent_campo = !ent_campo;
+			dana_todo();
+		}
+	} else if (u == 27) {
+		if (ent_admin) {
+			di("como administrador: no (Esc)");
+			sal_admin();
+			return;
+		}
+		cu_borra(ent_clave, sizeof ent_clave);
+		ent_campo = 0;
+		dana_todo();
+	} else if (u >= 32 && n + 4 < (int)sizeof ent_clave[0]) {
+		/* (en UTF-8: la ñ, el €...) */
+		if (u < 0x80) {
+			d[n++] = (char)u;
+		} else if (u < 0x800) {
+			d[n++] = (char)(0xC0 | (u >> 6));
+			d[n++] = (char)(0x80 | (u & 63));
+		} else {
+			d[n++] = (char)(0xE0 | (u >> 12));
+			d[n++] = (char)(0x80 | ((u >> 6) & 63));
+			d[n++] = (char)(0x80 | (u & 63));
+		}
+		d[n] = 0;
+		dana_todo();
+	}
+}
+
+static void ent_pulsa(int x, int y)
+{
+	int bx, by, k;
+
+	ent_caja(&bx, &by);
+	if (x < bx + 16 || x >= bx + ENT_AN - 16)
+		return;
+	k = (y - by - 64) / ENT_FILA;
+	if (y >= by + 64 && k >= 0 && k < n_cu) {
+		if (k != ent_sel)
+			ent_elige(k);
+		return;
+	}
+	/* «Entrar» */
+	if (y >= by + ent_alto() - 34 - 24 && y < by + ent_alto() - 10 && x >= bx + ENT_AN - 156)
+		ent_intenta();
+}
+
+/* «Cerrar la sesión»: que cierren los programas (como al salir) y la entrada otra vez */
+static void cierra_sesion(void)
+{
+	if (sesion < 0)
+		return;
+	if (!intenta_salir())
+		return;
+	di("sesión cerrada («%s»)", ses.nombre);
+	{
+		/* [etapa 13, U4] lo que le quedaba sin ventana (un programa de
+		 * fondo), acabado: un hijo que pasa a ser él y kill(-1) (el núcleo
+		 * solo deja matar a los suyos) */
+		/* (SIGCHLD está en SIG_IGN: lo que dice el hijo, por una tubería) */
+		int tb[2];
+		pid_t k;
+		char r = 0;
+
+		if (pipe(tb) == 0) {
+			k = fork();
+			if (k == 0) {
+				close(tb[0]);
+				r = 'n';
+				if (syscall(SYS_setgroups, 0, NULL) == 0 && syscall(SYS_setresgid, ses.uid, ses.uid, ses.uid) == 0 &&
+				    syscall(SYS_setresuid, ses.uid, ses.uid, ses.uid) == 0)
+					r = kill(-1, SIGKILL) == 0 ? 's' : 'n';
+				if (write(tb[1], &r, 1) != 1)
+					_exit(1);
+				_exit(0);
+			}
+			close(tb[1]);
+			if (k > 0 && read(tb[0], &r, 1) == 1)
+				di("los programas de «%s» que quedaban: %s", ses.nombre, r == 's' ? "acabados" : "ninguno");
+			close(tb[0]);
+		}
+	}
+	cu_borra(&ses, sizeof ses);
+	sesion = -1;
+	abre_entrada();
+	dana_todo();
 }
 
 static void cierra_inicio(void)
@@ -1185,7 +1699,15 @@ static void abre_inicio(void)
 		prog_hay[k] = access(progs[k].ruta, X_OK) == 0 || access(progs[k].ruta, F_OK) == 0;
 	/* [etapa 12] instalado (/sistema) o no; y el primer usuario */
 	sis_op = access("/sistema", F_OK) == 0 ? (access("/ACTUALIZAR", F_OK) == 0 ? 2 : 0) : (access("/INSTALAR", F_OK) == 0 ? 1 : 0);
-	{
+	if (sesion >= 0) {
+		/* [etapa 13] el que ha entrado */
+		char t[80];
+
+		fmt(t, sizeof t, "Hispa-64 · %s", ses.visible);
+		copia(cab_titulo, "Hispa-64", sizeof cab_titulo);
+		if (lz_ui_ancho_negrita(t) < 300 - 28 - (sis_op ? 110 : 0) - (en.suspender == 1 ? 100 : 0))
+			copia(cab_titulo, t, sizeof cab_titulo);
+	} else {
 		FILE *f = fopen("/casa/.config/usuario.txt", "r");
 		char l[120];
 
@@ -1200,6 +1722,25 @@ static void abre_inicio(void)
 					copia(cab_titulo, t, sizeof cab_titulo);
 			}
 			fclose(f);
+		}
+	}
+	di("menú Inicio: «%s»", cab_titulo);
+	if (sis_op)			/* (dónde está «Instalar…»: lo usan las pruebas) */
+		di("menú Inicio: «%s» en x=%d y=%d", sis_op == 1 ? "Instalar…" : "Actualizar…", 4 + 14 + lz_ui_ancho_negrita(cab_titulo) + 18 + 12,
+		   inicio_y() + 21);
+	{
+		/* [etapa 13] dónde está cada opción (el centro; lo usan las pruebas:
+		 * con «Wi-Fi (las redes)» o «Cerrar la sesión», las de arriba suben) */
+		int yy = inicio_y() + 48;
+
+		di("menú Inicio: la cabecera en y=%d", inicio_y());
+		for (k = 0; k <= I_SESION; k++) {
+			if (k < N_PROGS && !prog_hay[k])
+				continue;
+			if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
+				continue;
+			di("menú Inicio: la opción «%s» en y=%d", k == I_CONSOLA ? "Consola" : k == I_SESION ? "Cerrar la sesión" : progs[k].ruta + 1, yy + 18);
+			yy += 40;
 		}
 	}
 	inicio_abierto = 1;
@@ -1217,7 +1758,13 @@ static void elige_inicio(int k)
 		suena("APAGAR.WAV");
 	} else if (k == I_SISTEMA) {
 		di("%s", sis_op == 1 ? "instalar Hispa-64 en el disco" : "actualizar Hispa-64");
-		lanza(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");
+		/* [etapa 13] con cuentas, como administrador (ADMIN pide la contraseña) */
+		if (sesion >= 0)
+			abre_admin(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");	/* [etapa 13, U2] */
+		else
+			lanza(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");
+	} else if (k == I_SESION) {
+		cierra_sesion();
 	} else if (k == I_SUSPENDER) {
 		int fd = open("/dev/energia", O_WRONLY);
 
@@ -1262,6 +1809,11 @@ static void pulsa(int b)
 	ult_clic_t = t;
 	ult_clic_x = x;
 	ult_clic_y = y;
+	if (entrada) {			/* [etapa 13] */
+		if (b == 1)
+			ent_pulsa(x, y);
+		return;
+	}
 	if (emerg >= 0) {
 		if (x >= em_x && x < em_x + em_an && y >= em_y && y < em_y + em_n * 26 + 8) {
 			int k = (y - em_y - 4) / 26;
@@ -1485,6 +2037,8 @@ static void tecla(int codigo, int valor)
 	case KEY_LEFTALT: alt = abajo; return;
 	case KEY_RIGHTALT: altgr = abajo; return;
 	case KEY_LEFTMETA: case KEY_RIGHTMETA:
+		if (entrada)
+			return;
 		if (valor == 1)
 			logo = 1;
 		if (valor == 0 && logo) {
@@ -1515,6 +2069,13 @@ static void tecla(int codigo, int valor)
 	}
 	if (!t)
 		return;
+	if (entrada) {			/* [etapa 13] las flechas: el usuario */
+		if (t == SO_T_ARRIBA && ent_sel > 0)
+			ent_elige(ent_sel - 1);
+		else if (t == SO_T_ABAJO && ent_sel < n_cu - 1)
+			ent_elige(ent_sel + 1);
+		return;
+	}
 	/* [etapa 10 i] el menú emergente, con las flechas */
 	if (emerg >= 0 && (t == SO_T_ARRIBA || t == SO_T_ABAJO || t == SO_T_INICIO || t == SO_T_FIN)) {
 		mueve_emerg(t);
@@ -1564,6 +2125,10 @@ static void mueve_emerg(u32 t)
 
 static void letra(u32 u)
 {
+	if (entrada) {			/* [etapa 13] */
+		ent_letra(u);
+		return;
+	}
 	if (inicio_abierto && u == 27) {
 		cierra_inicio();
 		return;
@@ -1609,7 +2174,7 @@ static void rueda(int pasos)
 	int i = ventana_en(px_, py_);
 	hv_suceso s;
 
-	if (i < 0 || py_ < W[i].y)
+	if (entrada || i < 0 || py_ < W[i].y)
 		return;
 	memset(&s, 0, sizeof s);
 	s.clase = SO_RUEDA;
@@ -1713,7 +2278,7 @@ int ofi_principal(const char *args)
 	char a[1024], *s;
 
 	letras_inicia();
-	fb = open("/dev/fb0", O_RDWR);
+	fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);	/* ([etapa 13] que no lo hereden los programas) */
 	if (fb < 0) {
 		di("no hay pantalla gráfica (/dev/fb0: %s)", strerror(errno));
 		return 1;
@@ -1740,7 +2305,7 @@ int ofi_principal(const char *args)
 	tapiz = malloc((size_t)AN * AL * 4);
 	if (!tapiz)
 		return 1;
-	ev = open("/dev/input/event0", O_RDONLY | O_NONBLOCK);
+	ev = open("/dev/input/event0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (ev < 0 || ioctl(ev, EVIOCGRAB, 1)) {
 		di("no se puede tener el teclado y el ratón (/dev/input/event0)");
 		return 1;
@@ -1775,8 +2340,15 @@ int ofi_principal(const char *args)
 	di("en marcha: %dx%d, %d puntos por línea; el protocolo en /dev/shm%s (%d KB)", AN, AL, PASO, HV_NOMBRE,
 	   (int)(sizeof(hv_control) / 1024));
 	suena("INICIO.WAV");		/* [etapa 12] (de la rama adelgaza) */
+	/* [etapa 13] con cuentas, antes la entrada (y los programas de la línea, al entrar) */
+	abre_entrada();
+	if (entrada) {
+		copia(args_luego, args, sizeof args_luego);
+		dana_todo();
+		compone_lo_danado();
+	}
 	/* los programas de la línea */
-	copia(a, args, sizeof a);
+	copia(a, entrada ? "" : args, sizeof a);
 	for (s = strtok(a, " "); s; s = strtok(NULL, " ")) {
 		char r[300];
 

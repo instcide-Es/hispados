@@ -72,6 +72,7 @@ módulo Disp64
     constante ENXIO = -6
     constante EAGAIN = -11
     constante ENOMEM = -12
+    constante EACCES = -13
     constante EFAULT = -14
     constante EBUSY = -16
     constante EEXIST = -17
@@ -138,6 +139,7 @@ módulo Disp64
         sellos: nat64                           ; [etapa 10 d] los de memfd (F_SEAL_*)
         nombre: arreglo [64] de byte
         pos: nat64                              ; [etapa 10 g] la posición de read, write y lseek
+        dueño: nat64                            ; [etapa 13] el euid del que la ha hecho (U2/F2)
     fin
     variable shms: arreglo [MAX_SHM] de nat64
     variable shm_mutex: Mutex
@@ -212,7 +214,7 @@ módulo Disp64
             pon_m64(obj, 2)
             devolver 0
         fin
-        si c = F_SHM entonces devolver abre_shm(tras(t, "/dev/shm/"), marcas_, obj) fin
+        si c = F_SHM entonces devolver abre_shm(p, tras(t, "/dev/shm/"), marcas_, obj) fin
         ; F_SUCESOS: una cola para este descriptor
         l := puntero(nat64(reserva(tamaño(Lector))))
         si l = nulo entonces devolver ENOMEM fin
@@ -1061,7 +1063,16 @@ módulo Disp64
         devolver puntero(shms[i])
     fin
 
-    función abre_shm(nombre: puntero a byte, marcas_: nat64, ref obj: nat64): ent64
+    ; [etapa 13] (U2/F2) con dueño: la de uid 0 (la de VENTANAS) la abren
+    ; todos; la de un usuario, solo él y uid 0; quitarle el nombre, solo su
+    ; dueño o uid 0 (así nadie pone su /dev/shm/hispa-ventanas en lugar de la
+    ; de VENTANAS, ni lee los puntos de la ventana de otro)
+    función puede_shm(p: puntero a Proceso, s: puntero a Shm, borrar: bool): bool
+        si p = nulo o p.euid = 0 o s.dueño = nat64(p.euid) entonces devolver cierto fin
+        devolver no borrar y s.dueño = 0
+    fin
+
+    función abre_shm(p: puntero a Proceso, nombre: puntero a byte, marcas_: nat64, ref obj: nat64): ent64
         variable i, libre, k: nat32
         variable s: puntero a Shm
         k := 0
@@ -1087,6 +1098,10 @@ módulo Disp64
             si marcas_ yb O_CREAT <> 0 y marcas_ yb O_EXCL <> 0 entonces
                 abre_mutex(dirección(shm_mutex))
                 devolver EEXIST
+            fin
+            si no puede_shm(p, s, falso) entonces
+                abre_mutex(dirección(shm_mutex))
+                devolver EACCES
             fin
             s.refs := s.refs + 1
             si marcas_ yb O_TRUNC <> 0 y marcas_ yb O_ACCESO <> 0 entonces trunca_shm_(s, 0) fin
@@ -1114,6 +1129,7 @@ módulo Disp64
             k := k + 1
         fin
         s.refs := 1
+        si p <> nulo entonces s.dueño := nat64(p.euid) fin
         shms[libre] := nat64(s)
         shm_hechos := shm_hechos + 1
         shm_vivos := shm_vivos + 1
@@ -1378,7 +1394,7 @@ módulo Disp64
     fin
 
     ; unlink de /dev/shm/NOMBRE: 0, o el error (-ENOENT)
-    público función borra_shm(t: puntero a byte): ent64
+    público función borra_shm(p: puntero a Proceso, t: puntero a byte): ent64
         variable n: puntero a byte
         variable i: nat32
         variable s: puntero a Shm
@@ -1390,6 +1406,10 @@ módulo Disp64
             si shms[i] <> 0 entonces
                 s := shm_(i)
                 si s.borrado = 0 y igual(dirección(s.nombre[0]), n) entonces
+                    si no puede_shm(p, s, cierto) entonces
+                        abre_mutex(dirección(shm_mutex))
+                        devolver EACCES
+                    fin
                     s.borrado := 1
                     quizá_fuera(s)
                     abre_mutex(dirección(shm_mutex))

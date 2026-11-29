@@ -154,6 +154,10 @@
 #   - [etapa 13] Secure Boot sin shim (firma/pruebas13.sh: la clave, la imagen
 #     firmada con y sin Secure Boot, lo cambiado o sin firmar que no arranca,
 #     INSTALAR desde la imagen firmada).
+#   - [etapa 13] varios usuarios: uid, gid y los grupos (MUSUARIOS), la casa
+#     de cada uno (EACCES), Argon2id (RFC 9106), la entrada en la consola
+#     (ENTRAR) y en el escritorio, USUARIOS, ADMIN, la llamada 600 negada, la
+#     casa de antes al primer usuario y el corte de luz a mitad (al final).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -167,7 +171,7 @@ OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
 DBG="-device isa-debug-exit,iobase=0xf4,iosize=0x04"
 
-echo "== Hispa-64, etapas 0 a 12 =="
+echo "== Hispa-64, etapas 0 a 13 =="
 # ---- compilar ----
 if python3 -I "$C/ccastel.py" "$AQUI/hispa64.cas" -o "$T/hispa64.asm" -I "$C/nucleo32" > "$T/comp.txt" 2>&1 \
    && nasm -f bin "$T/hispa64.asm" -o "$T/HISPA64.BIN" 2>> "$T/comp.txt" \
@@ -295,6 +299,10 @@ mb1() {   # LÍNEA SALIDA MEMORIA [más opciones de QEMU]
     -monitor none $DBG -no-reboot -nic none -m "$m" "$@" > /dev/null 2>&1
 }
 hay() { serie "$1" | grep -q -- "$2"; }
+# [etapa 13] dónde está una opción del menú Inicio (lo dice VENTANAS al abrirlo:
+# con «Wi-Fi (las redes)» o «Cerrar la sesión», las de arriba suben 40 puntos)
+y_inicio() { serie "$1" | grep -o "^VENTANAS: menú Inicio: la opción «$2» en y=[0-9]*" | tail -1 | grep -o '[0-9]*$'; }
+xy_sistema() { serie "$1" | grep -o '^VENTANAS: menú Inicio: «\(Instalar\|Actualizar\)[^»]*» en x=[0-9]* y=[0-9]*' | tail -1 | sed 's/.* x=\([0-9]*\) y=\([0-9]*\)$/\1 \2/'; }
 # [etapa 2] lo que tiene que decir de ACPI, los relojes y las interrupciones;
 # entre: ¿está el número que sigue a ese texto entre MIN y MAX?
 entre() {   # SALIDA TEXTO MIN MAX
@@ -347,7 +355,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.12.0 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.0 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -388,7 +396,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.12.0 x86_64 (etapa 12 (instalar y actualizar))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.0 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -458,7 +466,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.12.0 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.13.0 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -1205,7 +1213,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.12.0, etapa 12 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.0, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1269,7 +1277,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.12.0 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.13.0 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -1480,14 +1488,14 @@ PY
   # lo pone Pluma enseguida, y depende de quién llegue antes)
   raton8 50 783 clic; paso8 "menú Inicio abierto" 10
   sleep 1; foto8 inicio
-  raton8 100 615 clic; paso8 "ventana nueva «\(.* - \)\?Pluma»" 60; paso8 "^pluma: lista" 30
+  raton8 100 "$(y_inicio "$S8" PLUMA)" clic; paso8 "ventana nueva «\(.* - \)\?Pluma»" 60; paso8 "^pluma: lista" 30
   sleep 2
   teclas8 'Carta de prueba: ñandú y pingüino.{ctrl-g}'; paso8 "^pluma: cuadro «Guardar como»" 20
   sleep 1; teclas8 'carta{intro}'; paso8 "^pluma: guardado C:.DOCUMENT.carta.PLU" 20
   sleep 1; foto8 pluma
   teclas8 '{alt-f4}'; paso8 "^pluma: adiós" 20
   # Cuentas, con una fórmula
-  raton8 50 783 clic; sleep 0.5; raton8 100 655 clic; paso8 "ventana nueva «\(.* - \)\?Cuentas»" 60; paso8 "^cuentas: lista" 30
+  raton8 50 783 clic; sleep 0.5; paso8 "la opción «CUENTAS»" 10; raton8 100 "$(y_inicio "$S8" CUENTAS)" clic; paso8 "ventana nueva «\(.* - \)\?Cuentas»" 60; paso8 "^cuentas: lista" 30
   sleep 2
   teclas8 '12{intro}30{intro}=A1*A2+1{intro}'; sleep 2; foto8 cuentas
   teclas8 '{ctrl-g}'; paso8 "^cuentas: cuadro «Guardar como»" 20
@@ -1508,7 +1516,10 @@ PY
   n_ini=$(r cuenta "$T/e8-notas.ppm" 4 770 92 26 2E7D32 6)          # el botón Inicio
   n_mov=$(r cuenta "$T/e8-movida.ppm" 240 121 768 24 1F3F6E)        # el título, donde se ha llevado
   n_dif=$(r difiere "$T/e8-notas.ppm" "$T/e8-movida.ppm" 0 0 1280 766)
-  n_men=$(r cuenta "$T/e8-inicio.ppm" 5 551 298 40 2E7D32 6)        # la cabecera del menú Inicio
+  # la cabecera del menú Inicio ([etapa 13] donde diga VENTANAS: con «Wi-Fi (las
+  # redes)» sube 40 puntos)
+  ycab8=$(serie "$S8" | grep -o '^VENTANAS: menú Inicio: la cabecera en y=[0-9]*' | head -1 | grep -o '[0-9]*$')
+  n_men=$(r cuenta "$T/e8-inicio.ppm" 5 $(( ${ycab8:-550} + 1 )) 298 40 2E7D32 6)
   n_plu=$(r cuenta "$T/e8-pluma.ppm" 240 170 780 500 FFFFFF)        # la página de Pluma
   n_plt=$(r oscuros "$T/e8-pluma.ppm" 320 255 600 30)              # lo escrito en ella
   n_cue=$(r oscuros "$T/e8-cuentas.ppm" 56 186 86 58)               # las cifras de A1 a A3
@@ -2451,6 +2462,19 @@ PUB12=$(python3 -I "$IN/catalogo64.py" clave "$E12/prueba.key")
 CLAVE_PRUEBA=$PUB12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
 rm -f "$P12/ACTUALIZAR" "$P12/HISPA64.INS"; cp "$E12/ap/ACTUALIZAR" "$P12/ACTUALIZAR"
 "$IN/hazinstalar.sh" "$E12/ap2" > /dev/null 2>&1      # (la de siempre, otra vez: con la clave de la familia)
+# [etapa 13, AC-1] la de prueba, en su objeto (que no queda): la de siempre lleva
+# la de la familia y la de prueba no; imagen.sh lo mira en la del usuario
+clave12() { python3 -I - "$C/nucleo32/clave.cas" "$1" <<'PY'
+import re, sys
+k = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-F]{2})', open(sys.argv[1]).read()))
+sys.exit(0 if len(k) == 32 and k in open(sys.argv[2], 'rb').read() else 1)
+PY
+}
+RZ12=$(dirname "$C")
+if clave12 "$E12/ap2/ACTUALIZAR" && ! clave12 "$E12/ap/ACTUALIZAR" && [ -z "$(ls "$RZ12"/build/instalar-obj/actualizar-prueba.* 2> /dev/null)" ] \
+   && [ ! -e "$RZ12/build/instalar-obj/actualizar.prueba" ]; then
+  ok "[etapa 13] AC-1: ACTUALIZAR con la clave de prueba se hace en su propio objeto (que se borra): la de siempre, después, lleva la de la familia; la de prueba, no"
+else ko "[etapa 13] AC-1: la clave de prueba se cuela o queda su objeto"; fi
 "$IN/hazins.sh" "$T" "$P12/HISPA64.INS"
 if [ "$(tar tf "$P12/HISPA64.INS" 2> /dev/null | paste -sd ' ')" = "VERSION HISPA64.BIN HISPA64.SIM GRUBX64.EFI BOOT.IMG CORE.IMG" ] && [ -x "$P12/INSTALAR" ] && [ -x "$P12/ACTUALIZAR" ]; then
   ok "[etapa 12] HISPA64.INS (el núcleo, sus nombres y GRUB para UEFI y para la BIOS: $(stat -c %s "$P12/HISPA64.INS") octetos), INSTALAR y ACTUALIZAR (con la clave de prueba: $(echo "$PUB12" | cut -c1-16))"
@@ -2610,7 +2634,7 @@ foto12() { python3 -I -c "import socket,sys,time;s=socket.socket(socket.AF_UNIX)
 bien12=0
 if espera12 "$S12" "VENTANAS: en marcha" 120; then
   sleep 2; raton12 50 783 clic; espera12 "$S12" "menú Inicio abierto" 10; sleep 1; foto12 inicio
-  raton12 130 572 clic
+  read -r sx12 sy12 <<< "$(xy_sistema "$S12")"; raton12 "${sx12:-130}" "${sy12:-532}" clic
   espera12 "$S12" "^INSTALAR: elegir: ¿En qué disco" 30 && sleep 1 && teclas12 '1{intro}' \
     && espera12 "$S12" "^INSTALAR: elegir: ¿Qué se hace" 20 && sleep 1 && foto12 que && teclas12 '1{intro}' \
     && espera12 "$S12" "^INSTALAR: pregunta: Para seguir" 20 && sleep 1 && foto12 confirma && teclas12 'INSTALAR{intro}' \
@@ -2636,7 +2660,7 @@ pon_local12 "$W12" 5
 arr12 "$E12/d2.txt" "-drive file=$W12,format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0" "$E12/varsw.fd" "^/> " 'salir{intro}' -nic none; c=$?
 mtype -i "$W12@@$(( $(parte12 "$W12" 5 | cut -d' ' -f1) * 512 ))" ::boot/grub/grub.cfg > "$E12/grubw.cfg" 2> /dev/null
 if [ $c = 0 ] && hay "$E12/d2.txt" "^Sistema: instalado en sata0p5 (/sistema), la copia A$" && hay "$E12/d2.txt" "^Casa: /casa es sata0p6 " && ! hay "$E12/d2.txt" "WINDOWS DE MENTIRA" \
-   && grep -q '^menuentry "Windows" {$' "$E12/grubw.cfg" && grep -q 'chainloader /EFI/Microsoft/Boot/bootmgfw.efi' "$E12/grubw.cfg"; then
+   && grep -q '^set superusers=""$' "$E12/grubw.cfg" && grep -q '^menuentry "Windows" --unrestricted {$' "$E12/grubw.cfg" && grep -q 'chainloader /EFI/Microsoft/Boot/bootmgfw.efi' "$E12/grubw.cfg"; then
   ok "[etapa 12] sin la memoria, el firmware arranca Hispa-64 (por su entrada; el \\EFI\\BOOT\\BOOTX64.EFI del disco es el Windows de mentira): «$(s12 "$E12/d2.txt" | grep '^Sistema: instalado' | cut -c10-)»; el menú de GRUB, con «Windows» (\\EFI\\Microsoft\\Boot\\bootmgfw.efi)"
 else ko "[etapa 12] sin la memoria no arranca Hispa-64 (código $c): $(s12 "$E12/d2.txt" | grep -E '^Sistema|^Casa|WINDOWS|error|parado' | head -4 | paste -sd '|')"; fi
 # 4. junto a Windows en un disco MBR (por la BIOS), sin preguntar (--disco --modo --confirma)
@@ -2655,7 +2679,7 @@ else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c
 # 5. ACTUALIZAR, en el NVMe instalado (1): el catálogo firmado, la descarga que sigue, la copia B, un paquete
 SV12=$E12/srv; mkdir -p "$SV12" "$E12/srvmal" "$E12/srvviejo" "$E12/srv2" "$E12/srv3"
 CT12="python3 -I $IN/catalogo64.py"
-$CT12 sistema "$SV12/SISTEMA-0.12.1.H64" 0.12.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$SV12/SISTEMA-0.13.1.H64" 0.13.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
 cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
 $CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
 cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
@@ -2667,18 +2691,18 @@ srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
   until grep -q '^listo' "$d.txt" 2> /dev/null || [ $k -gt 50 ]; do sleep 0.2; k=$((k + 1)); done
   eval "$v=$(grep -o '^listo [0-9]*' "$d.txt" | grep -o '[0-9]*$')"
 }
-TAM12=$(stat -c %s "$SV12/SISTEMA-0.12.1.H64")
-srv12 PS12 "$SV12" --corta SISTEMA-0.12.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
+TAM12=$(stat -c %s "$SV12/SISTEMA-0.13.1.H64")
+srv12 PS12 "$SV12" --corta SISTEMA-0.13.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
 U12="ACTUALIZAR --si --desde http://10.0.2.2"
 # shellcheck disable=SC2086
 arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): " \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.12.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
-   && grep -q "^GET /SISTEMA-0.12.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.12.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.12.1.H64" | cut -c1-64) (la del catálogo)$" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.13.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
+   && grep -q "^GET /SISTEMA-0.13.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.13.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.13.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.12.0; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.0; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
@@ -2686,12 +2710,12 @@ else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.
 arr12 "$E12/u2.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" "$U12:$PV12/64/{intro}{indicador}ACTUALIZAR estado{intro}{indicador}HOLAPAQ paquete{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $c = 0 ] && hay "$E12/u2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B, a prueba " && hay "$E12/u2.txt" " ranura=B probando " \
    && hay "$E12/u2.txt" "Sistema: la copia B lleva 15 s en marcha: se queda como la de cada día (el grubenv: actual=B)$" \
-   && hay "$E12/u2.txt" "^ACTUALIZAR: MAL: la serie del catálogo baja (50 < 100)$" && hay "$E12/u2.txt" "^ACTUALIZAR: estado: copia B, versión 0.12.1; grubenv actual=B nueva= probar=$" \
+   && hay "$E12/u2.txt" "^ACTUALIZAR: MAL: la serie del catálogo baja (50 < 100)$" && hay "$E12/u2.txt" "^ACTUALIZAR: estado: copia B, versión 0.13.1; grubenv actual=B nueva= probar=$" \
    && hay "$E12/u2.txt" "^  argc = 2: HOLAPAQ paquete$"; then
-  ok "[etapa 12] al reiniciar, GRUB prueba la copia B (0.12.1, «probando»); a los 15 s en marcha, el núcleo la deja como la de cada día (actual=B); el programa del paquete, en la unidad (HOLAPAQ, arrancado); un catálogo de una serie más vieja (50 < 100), rechazado"
+  ok "[etapa 12] al reiniciar, GRUB prueba la copia B (0.13.1, «probando»); a los 15 s en marcha, el núcleo la deja como la de cada día (actual=B); el programa del paquete, en la unidad (HOLAPAQ, arrancado); un catálogo de una serie más vieja (50 < 100), rechazado"
 else ko "[etapa 12] la copia nueva no arranca como debe (código $c): $(s12 "$E12/u2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|estado)|Línea de órdenes|parado' | head -6 | paste -sd '|')"; fi
 # 6. un corte de luz a mitad de escribir la otra copia (QEMU matado): al arrancar, /sistema comprobado y la de antes; otra vez, bien
-$CT12 sistema "$E12/srv2/SISTEMA-0.12.2.H64" 0.12.2 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$E12/srv2/SISTEMA-0.13.2.H64" 0.13.2 "$T/HISPA64.BIN" "$T/HISPA64.SIM" "$P12"
 $CT12 catalogo "$E12/srv2" --serie 102 > /dev/null && $CT12 firma "$E12/srv2" "$E12/prueba.key"; srv12 P212 "$E12/srv2"
 rm -f "$E12/c1.txt" "$E12/monc.sock"
 # shellcheck disable=SC2086
@@ -2706,7 +2730,7 @@ cortado12=0; hay "$E12/c1.txt" "^ACTUALIZAR: se escribe la copia A " && ! hay "$
 # shellcheck disable=SC2086
 arr12 "$E12/c2.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P212/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
 if [ $cortado12 = 1 ] && [ $c = 0 ] && hay "$E12/c2.txt" "^Sistema: la última actualización se cortó a medias: se comprueba /sistema$" && hay "$E12/c2.txt" "^Sistema: comprobado: " \
-   && hay "$E12/c2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B$" && hay "$E12/c2.txt" "^ACTUALIZAR: SISTEMA-0.12.2.H64 ya está bajado" \
+   && hay "$E12/c2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia B$" && hay "$E12/c2.txt" "^ACTUALIZAR: SISTEMA-0.13.2.H64 ya está bajado" \
    && hay "$E12/c2.txt" "^ACTUALIZAR: la copia A, escrita y comprobada: " && fsck12 "$D12" 3; then
   ok "[etapa 12] un corte de luz a mitad de escribir la copia A (QEMU matado con kill -9 después de «se escribe la copia A»): al arrancar, «$(s12 "$E12/c2.txt" | grep '^Sistema: comprobado: ' | cut -c10- | cut -c1-90)», en marcha la B (la de antes); ACTUALIZAR otra vez: lo bajado, ya estaba (su SHA-256); la A, escrita y comprobada; fsck.fat, bien"
 else ko "[etapa 12] el corte a mitad de actualizar no sale como debe (cortado $cortado12, código $c): $(s12 "$E12/c1.txt" | grep -E '^ACTUALIZAR: (se escribe|la copia)' | paste -sd '|') || $(s12 "$E12/c2.txt" | grep -E '^Sistema|^ACTUALIZAR: (MAL|SISTEMA|la copia)|parado' | head -6 | paste -sd '|')"; fi
@@ -2735,7 +2759,7 @@ idt_nula: dw 0
 fin_carga:
 ASM
 nasm -f bin "$E12/roto.asm" -o "$E12/ROTO.BIN"
-$CT12 sistema "$E12/srv3/SISTEMA-0.12.3.H64" 0.12.3 "$E12/ROTO.BIN" "$T/HISPA64.SIM" "$P12"
+$CT12 sistema "$E12/srv3/SISTEMA-0.13.3.H64" 0.13.3 "$E12/ROTO.BIN" "$T/HISPA64.SIM" "$P12"
 $CT12 catalogo "$E12/srv3" --serie 103 > /dev/null && $CT12 firma "$E12/srv3" "$E12/prueba.key"; srv12 P312 "$E12/srv3"
 # shellcheck disable=SC2086
 arr12 "$E12/r1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$P312/64/{intro}{indicador}salir{intro}" -nic user,model=e1000; c1=$?
@@ -2745,8 +2769,8 @@ NOREB12=1 arr12 "$E12/r2.txt" "$NV12" "$E12/vars1.fd" "^/> " 'ACTUALIZAR estado{
 if [ $c0 = 0 ] && [ $c1 = 0 ] && [ $c2 = 0 ] && hay "$E12/c3.txt" "Sistema: la copia A lleva 15 s en marcha: se queda como la de cada día" \
    && hay "$E12/r1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" && hay "$E12/r2.txt" "ranura=A vuelta=B" \
    && hay "$E12/r2.txt" "^Sistema: la copia B (la actualización) no llegó a arrancar bien: GRUB ha vuelto a la A$" \
-   && hay "$E12/r2.txt" "^ACTUALIZAR: la copia B no arrancó (vuelta=B en el grubenv): se sigue con la A$" && hay "$E12/r2.txt" "^ACTUALIZAR: estado: copia A, versión 0.12.2; grubenv actual=A nueva= probar=$"; then
-  ok "[etapa 12] la 0.12.2 (la A, después del corte) arranca y queda; la 0.12.3 con un núcleo que no arranca (un triple fallo): GRUB la prueba una vez, el equipo se reinicia y GRUB vuelve solo a la A (0.12.2): «$(s12 "$E12/r2.txt" | grep '^Sistema: la copia B (la act' | cut -c10-)»; ACTUALIZAR lo dice"
+   && hay "$E12/r2.txt" "^ACTUALIZAR: la copia B no arrancó (vuelta=B en el grubenv): se sigue con la A$" && hay "$E12/r2.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.2; grubenv actual=A nueva= probar=$"; then
+  ok "[etapa 12] la 0.13.2 (la A, después del corte) arranca y queda; la 0.13.3 con un núcleo que no arranca (un triple fallo): GRUB la prueba una vez, el equipo se reinicia y GRUB vuelve solo a la A (0.13.2): «$(s12 "$E12/r2.txt" | grep '^Sistema: la copia B (la act' | cut -c10-)»; ACTUALIZAR lo dice"
 else ko "[etapa 12] el núcleo nuevo que no arranca no vuelve solo a la de antes (códigos $c0 $c1 $c2): $(s12 "$E12/c3.txt" | grep -E '^Sistema' | head -2 | paste -sd '|') || $(s12 "$E12/r2.txt" | grep -E '^Sistema|^ACTUALIZAR: (la copia|estado)|Línea de órdenes|error' | head -5 | paste -sd '|')"; fi
 for p in $PIDS12; do kill "$p" 2> /dev/null; done
 # 8. la casa crece: la imagen copiada en una memoria USB de 2 GB (la partición y el FAT32, hasta el final)
@@ -2800,6 +2824,8 @@ rm -f "$E12/prueba.key"
 #    a fd77::1 con MRED6); el punto de acceso que desaparece 8 s: wlan0 sin
 #    enlace, se vuelve a conectar sola y DHCP da la IP nueva; las
 #    recordadas, olvidar; lo del servicio, negado a los demás programas;
+#    WIFI como uid 1000 (MUSUARIOS como): el estado, las redes y apuntarse,
+#    negado (EPERM: solo el administrador);
 #  - el controlador de verdad de las Broadcom (brcmsmac y bcma de Linux, en
 #    64 bits) contra el modelo de la BCM43224 y el de la BCM4313 (WIFISIM):
 #    el microcódigo, la radio, WPA2, DHCP y PING por wlan0;
@@ -2854,6 +2880,9 @@ MRED6 red fd77::1
 WIFI simcorte 8 otra
 WIFI espera 90 192.168.77.11
 PING -c 2 -i 200 192.168.77.1
+MUSUARIOS como 1000 WIFI
+MUSUARIOS como 1000 WIFI redes
+MUSUARIOS como 1000 WIFI permisos
 WIFI recordadas
 WIFI olvidar HispaPrueba
 WIFI recordadas
@@ -2861,7 +2890,7 @@ WIFI nucleo
 WIFI permisos
 PRB
 printf 'local f = io.open("/etc/resolv.conf")\nfor l in f:lines() do print("resolv.conf: " .. l) end\n' > "$E13/WIFIDNS.LUA"
-m13="$E13/RED.PRB,$E13/WIFIDNS.LUA"; for f in WIFID WIFI PING IFCONFIG LUA MRED6 ld-musl-x86_64.so.1; do m13="$m13,$T/prog/$f"; done
+m13="$E13/RED.PRB,$E13/WIFIDNS.LUA"; for f in WIFID WIFI PING IFCONFIG LUA MRED6 MUSUARIOS ld-musl-x86_64.so.1; do m13="$m13,$T/prog/$f"; done
 timeout 300 qemu-system-x86_64 $KV13 -kernel "$T/HISPA64.BIN" -initrd "$m13" -append "apagar sinmusl wifi=simula" -display none -serial file:"$E13/sim.txt" \
   -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -nic none > /dev/null 2>&1; c=$?
 v=$(serie "$E13/sim.txt")
@@ -2875,8 +2904,12 @@ if [ $c = 85 ] && grep -q "^Red: wlan0 (Wi-Fi simulada (pruebas)), MAC 02:48:53:
    && grep -q "^Red: wlan0: sin enlace (sin red Wi-Fi)$" <<< "$v" && grep -q "^WIFI: conectado a «HispaPrueba» y con IP 192.168.77.11 " <<< "$v" \
    && grep -q "^PING 192.168.77.1: 2 enviados, 2 recibidos, 0 % perdidos" <<< "$v" && grep -q "^WIFI: «HispaPrueba» olvidada$" <<< "$v" && grep -q "^WIFI: 0 redes recordadas$" <<< "$v" \
    && grep -q "^WIFI: desde otro programa: leer el PCI -1, el DMA -1, apuntarse -16, entregar una trama -1, tomar un aparato -1$" <<< "$v" \
+   && grep -q "^MUSUARIOS: como uid 1000 (euid 1000): /WIFI$" <<< "$v" && grep -q "^MUSUARIOS: /WIFI, como uid 1000, acaba con el código 0$" <<< "$v" \
+   && [ "$(grep -c "^  conectado a «HispaPrueba» (WPA2), canal 6" <<< "$v")" -ge 2 ] && [ "$(grep -cE "^WIFI: [0-9]+ redes a la vista$" <<< "$v")" -ge 2 ] \
+   && grep -q "^WIFI: desde otro programa: leer el PCI -1, el DMA -1, apuntarse -1, entregar una trama -1, tomar un aparato -1$" <<< "$v" \
+   && ! grep -q "^MUSUARIOS: .*acaba con el código [1-9]" <<< "$v" \
    && ! grep -q "^Programa .*: acaba con el código [0-9]*$" <<< "$v" && ! grep -q "MAL:" <<< "$v" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v"; then
-  ok "[etapa 13] el Wi-Fi con la radio simulada (WIFID --simula): la lista, sin contraseña, corta y mal (no se conecta ni se recuerda), WPA2 con la buena, wlan0 con DHCP ($(grep -o 'con IP 192.168.77.10 (en [0-9,]* s)' <<< "$v" | head -1)), el DNS, PING; IPv6 por SLAAC ($(grep -m1 -oE 'fd77::[0-9a-f:]+/64' <<< "$v")) y 3 pings de ICMPv6; el punto de acceso fuera 8 s y otra vez dentro: conectada sola y la IP nueva por DHCP (192.168.77.11); recordadas y olvidar; lo del servicio, negado a los demás"
+  ok "[etapa 13] el Wi-Fi con la radio simulada (WIFID --simula): la lista, sin contraseña, corta y mal (no se conecta ni se recuerda), WPA2 con la buena, wlan0 con DHCP ($(grep -o 'con IP 192.168.77.10 (en [0-9,]* s)' <<< "$v" | head -1)), el DNS, PING; IPv6 por SLAAC ($(grep -m1 -oE 'fd77::[0-9a-f:]+/64' <<< "$v")) y 3 pings de ICMPv6; el punto de acceso fuera 8 s y otra vez dentro: conectada sola y la IP nueva por DHCP (192.168.77.11); recordadas y olvidar; lo del servicio, negado a los demás (y apuntarse, al que no es administrador); WIFI como uid 1000: el estado, las redes, conectado"
 else ko "[etapa 13] el Wi-Fi simulado no hace lo que debe (código $c): $(dice13 "$E13/sim.txt")"; fi
 # --- el controlador de verdad de las Broadcom contra sus modelos ---
 cat > "$E13/RED2.PRB" <<'PRB'
@@ -2964,5 +2997,254 @@ rm -f "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/redwifi.ppm"
 # firmada, y lo instalado arranca con Secure Boot.
 P13=$T/prog
 . "$AQUI/firma/pruebas13.sh"
+# ---- [etapa 13] varios usuarios (docs/64/HISPA-64.md, sección 31) ----
+# Por multiboot, con una casa de antes en un NVMe (Documentos/carta.txt,
+# Descargas, .config/usuario.txt con «nombre=Ana María», firmware) y
+# «usuarios» en la línea: el núcleo la pasa al primer usuario («anamaria»,
+# administrador, sin contraseña); en el intérprete, ENTRAR le pide que la
+# ponga (con ñ, €, @ y \); USUARIOS crea dos más (con la contraseña de la
+# administradora), y su prueba de Argon2id (el vector de la RFC 9106);
+# MUSUARIOS ids (con ADMIN y la contraseña buena; con la mala, nada):
+# getuid y compañía, el vector auxiliar, /proc/self/status, setresuid,
+# setreuid, setgroups, EPERM, execve, kill, las llamadas 600 y 601; INSTALAR
+# sin ser administrador (la 600, negada) y con ADMIN; MUSUARIOS casa: la de
+# otro, EACCES (y por su nombre 8.3, en mayúsculas, por «..», por un enlace,
+# con openat), la propia, todo. Otra vez, la entrada de luis con una
+# contraseña mala y con la buena, su casa y la de otra (EACCES), y ADMIN
+# (la contraseña de la administradora) lee la suya. La casa de antes sin
+# «nombre=» («usuario»), con un corte de luz a mitad de pasarla (QEMU
+# matado con kill -9): al arrancar se acaba sola. Y por UEFI, el escritorio
+# con la pantalla de entrada: la contraseña mala y la buena (con ñ, €, @ y
+# \, la misma que se puso en la consola), el nombre en el menú Inicio, NOTAS
+# como ella, «Cerrar la sesión», la primera contraseña de otra en la
+# pantalla de entrada, e «Instalar…» con ADMIN en una ventanita (mala:
+# nada; buena: INSTALAR como uid 0).
+E13=$T/e13; rm -rf "$E13"; mkdir -p "$E13"
+# [etapa 13, U5] en el anfitrión: un administrador sin contraseña solo la pone al
+# entrar si ningún otro la tiene (el primer usuario); uno normal, sí
+RZ13=$(dirname "$C"); U13=$AQUI/programas/usuarios
+if gcc -O1 -w -I"$U13" -I"$RZ13/terceros/monocypher" -o "$E13/prueba_cuentas" "$U13/prueba_cuentas.c" "$U13/cuentas.c" "$RZ13/terceros/monocypher/monocypher.c" > "$E13/pc.txt" 2>&1 \
+   && "$E13/prueba_cuentas" >> "$E13/pc.txt" 2>&1; then
+  ok "[etapa 13] U5: $(tail -1 "$E13/pc.txt") (un administrador sin contraseña, habiendo otro con ella, no la pone al entrar: la tomaría el primero que llegara; USUARIOS crea --admin la pide)"
+else ko "[etapa 13] U5: cu_puede_poner no hace lo que debe: $(tail -2 "$E13/pc.txt" | paste -sd ' ')"; fi
+# (con todos los programas de la batería en la unidad, 1 GB, como en la etapa 12; solo con los de aquí, MEM13=512 basta)
+HC13=$AQUI/programas/hazcasa.py
+KV13=""; [ -w /dev/kvm ] && KV13="-enable-kvm -cpu host"
+PW13='Clave-ñ€@\1'                      # (la contraseña de la administradora: con ñ, €, @ y \)
+s13() { serie "$1"; }
+cuenta13() { s13 "$1" 2> /dev/null | grep -c -- "$2"; }
+espera13() {   # SALIDA PATRÓN SEGUNDOS [VECES]: hasta que PATRÓN salga VECES veces (1)
+  local i
+  for i in $(seq 1 $(( $3 * 5 ))); do [ "$(cuenta13 "$1" "$2")" -ge "${4:-1}" ] && return 0; sleep 0.2; done
+  echo "  (etapa 13: no llega «$2»)"
+  return 1
+}
+tec13() { python3 -I "$AQUI/programas/teclas.py" --serie "$1" "$E13/mon.sock" "$2" 2> /dev/null; sleep 0.3; }
+# pide13 SALIDA PATRÓN TECLAS RESPUESTA: teclea TECLAS, espera a que PATRÓN salga una vez más y teclea RESPUESTA
+pide13() {   # (sin TECLAS, el quinto: cuántas veces tiene que haber salido PATRÓN; 1 si no se dice)
+  local n; n=$(cuenta13 "$1" "$2")
+  if [ -n "$3" ]; then tec13 "$1" "$3"; else n=$(( ${5:-1} - 1 )); fi
+  espera13 "$1" "$2" 120 $(( n + 1 )) && sleep 0.3 && tec13 "$1" "$4"
+}
+parte13() { sgdisk -i "$2" "$1" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}'; }
+saca13() { local a b; read -r a b <<< "$(parte13 "$1" 1)"; dd if="$1" of="$2" bs=512 skip="$a" count=$(( b - a + 1 )) status=none; }
+fsck13() { saca13 "$1" "$E13/p.part" && fsck.fat -n "$E13/p.part" > "$E13/fsck.txt" 2>&1 && [ "$(grep -vc -e '^fsck.fat ' -e 'files, [0-9]*/[0-9]* clusters$' "$E13/fsck.txt")" = 0 ]; }
+# una casa de antes (la de la 0.12: un solo usuario) en un disco con GPT: IMAGEN [NOMBRE]
+hazcasa13() {
+  local I=$1 a b
+  rm -f "$I" "$E13/c.part"; truncate -s 512M "$I"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$I" > /dev/null
+  read -r a b <<< "$(parte13 "$I" 1)"
+  python3 -I "$HC13" --formatea "$E13/c.part" $(( b - a + 1 )) 512 "$a" > /dev/null
+  mmd -i "$E13/c.part" ::Documentos ::Descargas ::.config ::.config/navegador ::firmware
+  printf 'Querida Ana: la carta de la casa de antes.\n' > "$E13/carta.txt"; mcopy -i "$E13/c.part" "$E13/carta.txt" ::Documentos/carta.txt
+  printf 'marcadores\n' > "$E13/m.txt"; mcopy -i "$E13/c.part" "$E13/m.txt" ::.config/navegador/marcadores.txt
+  mcopy -i "$E13/c.part" "$E13/m.txt" ::Descargas/bajado.txt
+  if [ -n "${2:-}" ]; then printf 'nombre=%s\n' "$2" > "$E13/u.txt"; mcopy -i "$E13/c.part" "$E13/u.txt" ::.config/usuario.txt; fi
+  dd if="$E13/c.part" of="$I" bs=512 seek="$a" conv=notrunc,sparse status=none
+}
+# por multiboot, con ese disco como NVMe: SALIDA LÍNEA DISCO (en segundo plano: Q13)
+mb13() {
+  rm -f "$1" "$E13/mon.sock"
+  # shellcheck disable=SC2086
+  qemu-system-x86_64 $KV13 -kernel "$T/HISPA64.BIN" -initrd "$MODS" -append "$2" -display none -serial file:"$1" \
+    -monitor unix:"$E13/mon.sock",server,nowait $DBG -no-reboot -nic none -m ${MEM13:-1024} -machine q35 -smp 2 \
+    -drive file="$3",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa13 > /dev/null 2>&1 &
+  Q13=$!
+}
+# espera a que acabe (como mucho S segundos; si no, kill -9 a su PID): su código
+fin13() { local i; for i in $(seq 1 $(( $1 * 5 ))); do kill -0 $Q13 2> /dev/null || break; sleep 0.2; done; kill -9 $Q13 2> /dev/null; wait $Q13; }
+D13=$E13/casa1.img; hazcasa13 "$D13" "Ana María"
+L13="casa=nvme0p1 usuarios ordenes apagar sinpruebas sinred"
+mb13 "$E13/t1.txt" "$L13" "$D13"
+S=$E13/t1.txt
+espera13 $S "^Usuario: " 150 && sleep 0.5 && tec13 $S 'anamaria{intro}'
+pide13 $S "Contraseña nueva: " "" "$PW13{intro}"
+pide13 $S "^Otra vez: " "" "$PW13{intro}"
+P13="^/casa/anamaria> "
+espera13 $S "$P13" 60 1 && pide13 $S "Contraseña de anamaria (para crear una cuenta): " 'USUARIOS crea luis{intro}' "$PW13{intro}"
+pide13 $S "^Contraseña nueva de luis" "" 'Luis-1234{intro}'
+pide13 $S "^Otra vez: " "" 'Luis-1234{intro}' 2
+espera13 $S "$P13" 60 2 && pide13 $S "Contraseña de anamaria (para crear una cuenta): " 'USUARIOS crea carolinamaria --visible Carolina{intro}' "$PW13{intro}"
+pide13 $S "^Contraseña nueva de carolinamaria" "" '{intro}'
+espera13 $S "$P13" 60 3 && tec13 $S 'USUARIOS lista{intro}{indicador}USUARIOS prueba{intro}{indicador}'
+espera13 $S "$P13" 60 5 && pide13 $S "La contraseña de Ana María:" 'ADMIN MUSUARIOS ids{intro}' "$PW13{intro}"
+espera13 $S "$P13" 90 6 && pide13 $S "La contraseña de Ana María:" 'ADMIN MUSUARIOS ids{intro}' 'mala{intro}'
+espera13 $S "$P13" 60 7 && tec13 $S 'INSTALAR --lista{intro}{indicador}'
+espera13 $S "$P13" 60 8 && pide13 $S "La contraseña de Ana María:" 'ADMIN INSTALAR --lista{intro}' "$PW13{intro}"
+espera13 $S "$P13" 60 9 && tec13 $S 'MUSUARIOS casa - anamaria luis CAROLI~1{intro}{indicador}'
+espera13 $S "$P13" 60 10 && pide13 $S "La contraseña de Ana María:" 'ADMIN MUSUARIOS casa 1001 luis anamaria{intro}' "$PW13{intro}"
+espera13 $S "$P13" 90 11 && tec13 $S 'salir{intro}'
+fin13 60; c=$?
+saca13 "$D13" "$E13/c1.part"
+mtype -i "$E13/c1.part" ::.hispa/usuarios > "$E13/base1.txt" 2> /dev/null
+v13=$(s13 $S)
+# 1. la casa de antes, al primer usuario (con «nombre=»)
+if hay $S "^Casa: la casa de antes es ahora la de «anamaria» (/casa/anamaria: 3 cosas movidas), administrador, sin contraseña (la pondrá al entrar)$" \
+   && hay $S "^Usuarios: 1 en /casa/.hispa/usuarios" && [ "$(mtype -i "$E13/c1.part" ::anamaria/Documentos/carta.txt 2> /dev/null)" = "Querida Ana: la carta de la casa de antes." ] \
+   && mtype -i "$E13/c1.part" ::anamaria/.config/navegador/marcadores.txt > /dev/null 2>&1 && mtype -i "$E13/c1.part" ::anamaria/.config/usuario.txt 2> /dev/null | grep -q '^nombre=Ana María$' \
+   && ! mdir -b -i "$E13/c1.part" ::Documentos > /dev/null 2>&1 && mdir -b -i "$E13/c1.part" ::firmware > /dev/null 2>&1 && ! mtype -i "$E13/c1.part" ::.hispa/migra > /dev/null 2>&1; then
+  ok "[etapa 13] una casa de antes (con «nombre=Ana María» de INSTALAR) pasa al primer usuario: «$(s13 $S | grep '^Casa: la casa de antes' | cut -c7- | cut -d'(' -f1)»; Documentos, Descargas y .config, movidos (renombrar, sin copiar) a /casa/anamaria; firmware se queda"
+else ko "[etapa 13] la casa de antes no pasa bien al primer usuario: $(s13 $S | grep -E '^Casa|^Usuarios' | tail -4 | paste -sd '|')"; fi
+# 2. la entrada en la consola, la primera vez (ponerla) y USUARIOS
+if [ $c = 85 ] && hay $S "^ENTRAR: la contraseña de «anamaria», puesta$" && hay $S "^ENTRAR: entra «anamaria» (uid 1000, administrador), su casa /casa/anamaria$" \
+   && hay $S "^USUARIOS: cuenta «luis» creada: uid 1001, su casa /casa/luis$" && hay $S "^USUARIOS: cuenta «carolinamaria» creada: uid 1002, su casa /casa/carolinamaria; sin contraseña" \
+   && hay $S "^USUARIOS: 3 usuarios:" && grep -q '^anamaria:1000:1:Ana María:\$argon2id\$v=19\$m=65536,t=3,p=1\$[A-Za-z0-9+/]\{22\}\$[A-Za-z0-9+/]\{43\}$' "$E13/base1.txt" \
+   && grep -q '^luis:1001:0:luis:\$argon2id\$v=19\$m=65536,t=3,p=1\$' "$E13/base1.txt" && grep -q '^carolinamaria:1002:0:Carolina:$' "$E13/base1.txt" \
+   && mdir -b -i "$E13/c1.part" ::luis/Documentos > /dev/null 2>&1; then
+  ok "[etapa 13] en la consola, ENTRAR: la administradora sin contraseña la pone (con ñ, €, @ y \\) y entra (uid 1000, HOME y la carpeta, /casa/anamaria); USUARIOS crea luis (1001) y carolinamaria (1002, sin contraseña) con la contraseña de ella; la base: Argon2id en PHC (m=65536, t=3, p=1, la sal de 16 y el hash de 32)"
+else ko "[etapa 13] la entrada en la consola o USUARIOS no van (código $c): $(s13 $S | grep -E '^ENTRAR|^USUARIOS' | head -6 | paste -sd '|'); $(head -3 "$E13/base1.txt" | cut -c1-60 | paste -sd '|')"; fi
+# 3. Argon2id: el vector de la RFC 9106
+if hay $S "^USUARIOS: Argon2id (RFC 9106, 5.3): 0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659: bien, el de la norma$"; then
+  ok "[etapa 13] Argon2id (monocypher) en Hispa-64: el vector de la RFC 9106 (5.3: m=32, t=3, p=4, con secreto y datos), 0d640df5...6b01e659"
+else ko "[etapa 13] Argon2id no da el vector de la RFC 9106: $(s13 $S | grep 'Argon2id' | head -1)"; fi
+# 4. getuid y compañía (MUSUARIOS ids, como uid 0 con ADMIN)
+m13=$(sed -n '/ADMIN MUSUARIOS ids/,/^MUSUARIOS: /p' <<< "$v13" | head -60)
+if grep -q '^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$' <<< "$v13" && [ "$(grep -c '^MUSUARIOS: todo bien' <<< "$m13")" -ge 1 ] \
+   && [ "$(sed -n '/^ADMIN: bien (anamaria, administrador): MUSUARIOS/,/^MUSUARIOS: /p' <<< "$v13" | grep -c '^  bien: ')" -ge 23 ] \
+   && ! sed -n '/^ADMIN: bien (anamaria, administrador): MUSUARIOS/,/el hijo (1001)/p' <<< "$v13" | grep -q '^  MAL' \
+   && grep -q '^  bien: el hijo (1001), todo bien$' <<< "$v13" && grep -q '^  bien: la llamada 600 (instalar) sin ser uid 0: EPERM$' <<< "$v13"; then
+  ok "[etapa 13] MUSUARIOS ids (como uid 0, con ADMIN): getuid y compañía, el vector auxiliar (AT_UID...), /proc/self/status (Uid y Groups), setgroups, setresgid, setresuid, seteuid y setreuid con el guardado, EPERM sin ser 0, execve (lo guarda), kill a uid 0 (EPERM), las llamadas 600 y 601 (EPERM)"
+else ko "[etapa 13] MUSUARIOS ids no sale bien: $(sed -n '/ADMIN MUSUARIOS ids/,$p' <<< "$v13" | grep -E '^  MAL|^MUSUARIOS|^ADMIN' | head -5 | paste -sd '|')"; fi
+# [etapa 13, la revisión de seguridad] lo de MUSUARIOS ids al final, con
+# hijos de uid 1001 y 1002: F1, F8, U2/F2, U1, F3 y F4; y ADMIN enseña la orden
+s13seg=$(grep -c '^  bien: \[seguridad\] ' <<< "$v13"); s13mal=$(grep -c '^  MAL:  \[seguridad\] ' <<< "$v13")
+if [ "$s13seg" -ge 7 ] && [ "$s13mal" = 0 ] && grep -q '^ADMIN: la orden entera: «MUSUARIOS ids»$' <<< "$v13"; then
+  ok "[etapa 13] la seguridad (la revisión de Fable), como 1001 y 1002: el teclado y la pantalla (/dev/input/event0, /dev/fb0), EACCES (F1); la hora, EPERM (F8); la memoria compartida con dueño (U2/F2); un enlace llamado ADMIN no da euid 0 (U1); SO_PEERCRED de verdad (F3); los sockets con ruta en la casa de otro, EACCES (F4); ADMIN enseña la orden entera (U3) ($s13seg de $s13seg)"
+else ko "[etapa 13] la seguridad no sale bien ($s13seg bien, $s13mal mal): $(grep -E '\[seguridad\]|^ADMIN: la orden' <<< "$v13" | grep -v '^  bien' | head -5 | paste -sd '|')"; fi
+# 5. ADMIN con la contraseña mala: nada; INSTALAR sin ser administrador (la 600) y con ADMIN
+if hay $S "^ADMIN: contraseña mala (de anamaria): no se hace nada$" && hay $S "^ADMIN: la contraseña no es esa: no se ha hecho nada.$" \
+   && [ "$(grep -c '^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$' <<< "$v13")" = 2 ] \
+   && hay $S "^INSTALAR: hace falta ser administrador: «ADMIN INSTALAR --lista»" && hay $S "^ADMIN: bien (anamaria, administrador): INSTALAR como uid 0$" \
+   && hay $S "^nvme0: «"; then
+  ok "[etapa 13] ADMIN: con la contraseña mala no hace nada (y espera 3 s); INSTALAR como usuario: la llamada 600, negada («$(s13 $S | grep '^INSTALAR: hace falta' | cut -c11- | cut -d'(' -f1)»); con ADMIN y la buena, como uid 0 («$(s13 $S | grep '^nvme0: «' | head -1 | cut -c1-50)»)"
+else ko "[etapa 13] ADMIN o la llamada 600 no hacen lo que deben: $(s13 $S | grep -E '^ADMIN|^INSTALAR|^nvme0' | head -6 | paste -sd '|')"; fi
+# 6. la casa de cada uno (MUSUARIOS casa: anamaria contra luis; luis, por ADMIN, contra anamaria)
+n13=$(sed -n '/> MUSUARIOS casa - anamaria luis/,/^MUSUARIOS: /p' <<< "$v13")
+n13b=$(sed -n '/^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$/,$p' <<< "$v13" | sed -n '/como 1001 (luis)/,/^MUSUARIOS: /p')
+if grep -q '^MUSUARIOS: todo bien (' <<< "$n13" && ! grep -q '^  MAL' <<< "$n13" && grep -q 'por su nombre 8.3 (/casa/CAROLI~1/Documentos): EACCES$' <<< "$n13" \
+   && grep -q '^MUSUARIOS: todo bien (' <<< "$n13b" && ! grep -q '^  MAL' <<< "$n13b" && grep -q 'leer /casa/anamaria/Documentos/carta.txt: EACCES$' <<< "$n13b"; then
+  ok "[etapa 13] la casa de cada uno: la de otro, EACCES (abrir, listar, cd, crear, borrar, renombrar, stat de dentro; en mayúsculas, por «..», por un enlace de /tmp, con openat y por su nombre 8.3); se ve (stat: su uid, 0700); la propia, todo (0600, suya); /casa y /casa/firmware se leen y no se escriben; /casa/.hispa, nada; un enlace en «/», no ($(grep -o 'todo bien ([0-9]* pruebas)' <<< "$n13") y $(grep -o 'todo bien ([0-9]* pruebas)' <<< "$n13b" | tail -1))"
+else ko "[etapa 13] la casa de cada uno no está bien guardada: $(grep '^  MAL' <<< "$n13$n13b" | head -4 | paste -sd '|') $(grep '^MUSUARIOS' <<< "$n13$n13b" | paste -sd '|')"; fi
+# 7. otra vez (sin «usuarios»: la base ya está): luis, con una contraseña mala y con la buena; su casa y la de otra; ADMIN lee la suya
+mb13 "$E13/t2.txt" "casa=nvme0p1 ordenes apagar sinpruebas sinred" "$D13"
+S=$E13/t2.txt
+espera13 $S "^Usuario: " 150 && sleep 0.5 && tec13 $S 'luis{intro}'
+pide13 $S "^Contraseña: " "" 'Luis-1235{intro}'
+espera13 $S "^Usuario: " 60 2 && sleep 0.5 && tec13 $S 'luis{intro}'
+pide13 $S "^Contraseña: " "" 'Luis-1234{intro}' 2
+P13="^/casa/luis> "
+espera13 $S "$P13" 60 1 && tec13 $S 'eco carta de luis > Documentos/carta.txt{intro}{indicador}MUSUARIOS casa - luis anamaria{intro}{indicador}listar /casa/anamaria{intro}{indicador}'
+espera13 $S "$P13" 60 4 && pide13 $S "La contraseña de Ana María:" 'ADMIN MUSUARIOS raiz luis{intro}' "$PW13{intro}"
+espera13 $S "$P13" 60 5 && tec13 $S 'salir{intro}'
+fin13 60; c=$?
+v13=$(s13 $S)
+n13=$(sed -n '/> MUSUARIOS casa - luis anamaria/,/^MUSUARIOS: /p' <<< "$v13")
+if [ $c = 85 ] && grep -q '^ENTRAR: usuario o contraseña mala (1 seguida)$' <<< "$v13" && grep -q '^ENTRAR: entra «luis» (uid 1001), su casa /casa/luis$' <<< "$v13" \
+   && grep -q '^MUSUARIOS: todo bien (' <<< "$n13" && ! grep -q '^  MAL' <<< "$n13" && grep -A3 '^/casa/luis> listar /casa/anamaria' <<< "$v13" | grep -q 'no hay permiso' \
+   && grep -q '^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$' <<< "$v13" && grep -q '^  bien: uid 0 lee /casa/luis/Documentos/carta.txt (' <<< "$v13" \
+   && grep -q '^  bien: uid 0 lee /casa/.hispa/usuarios$' <<< "$v13"; then
+  ok "[etapa 13] la entrada de luis (no administrador): con la contraseña mala, «usuario o contraseña mala» (y 2 s); con la buena, uid 1001 en /casa/luis; la casa de ella, EACCES ($(grep -o 'todo bien ([0-9]* pruebas)' <<< "$n13"); «listar», no hay permiso); con ADMIN y la contraseña de una administradora, uid 0 lee la suya y la base"
+else ko "[etapa 13] la entrada de luis no va (código $c): $(grep -E '^ENTRAR|^ADMIN|^  MAL|^MUSUARIOS' <<< "$v13" | head -6 | paste -sd '|')"; fi
+# 8. una casa de antes sin «nombre=» («usuario»), con un corte de luz a mitad de pasarla
+D13B=$E13/casa2.img; hazcasa13 "$D13B"
+mb13 "$E13/t3.txt" "casa=nvme0p1 usuarios prueba=cortemigra ordenes sinpruebas sinred" "$D13B"
+cortado13=0
+espera13 "$E13/t3.txt" "^Casa: prueba de la migración: cortada a medias" 150 && sleep 1 && kill -9 $Q13 && cortado13=1
+wait $Q13 2> /dev/null
+saca13 "$D13B" "$E13/c3.part"
+medias13=$( { mtype -i "$E13/c3.part" ::.hispa/migra > /dev/null 2>&1 && echo marca; } ; mdir -b -i "$E13/c3.part" ::usuario 2> /dev/null | wc -l; mdir -b -i "$E13/c3.part" :: 2> /dev/null | wc -l)
+mb13 "$E13/t4.txt" "casa=nvme0p1 ordenes apagar sinpruebas sinred" "$D13B"
+espera13 "$E13/t4.txt" "^Usuario: " 150 && sleep 0.5 && tec13 "$E13/t4.txt" '{ctrl-d}'
+fin13 60; c=$?
+saca13 "$D13B" "$E13/c4.part"
+if [ $cortado13 = 1 ] && [ "$(head -1 <<< "$medias13")" = marca ] && hay "$E13/t4.txt" "^Casa: la casa de antes es ahora la de «usuario» (/casa/usuario: [0-9] cosas movidas, acabando la que se cortó), administrador" \
+   && hay "$E13/t4.txt" "^Casa: la última vez no se apagó bien" && hay "$E13/t4.txt" "^Usuarios: 1 en /casa/.hispa/usuarios" \
+   && [ "$(mtype -i "$E13/c4.part" ::usuario/Documentos/carta.txt 2> /dev/null)" = "Querida Ana: la carta de la casa de antes." ] \
+   && mtype -i "$E13/c4.part" ::usuario/Descargas/bajado.txt > /dev/null 2>&1 && mtype -i "$E13/c4.part" ::usuario/.config/navegador/marcadores.txt > /dev/null 2>&1 \
+   && mtype -i "$E13/c4.part" ::.hispa/usuarios 2> /dev/null | grep -q '^usuario:1000:1:usuario:$' && ! mtype -i "$E13/c4.part" ::.hispa/migra > /dev/null 2>&1 \
+   && [ "$(mdir -b -i "$E13/c4.part" :: 2> /dev/null | sed 's|/$||; s|.*/||' | sort | paste -sd ' ')" = ".hispa firmware usuario" ] && fsck13 "$D13B"; then
+  ok "[etapa 13] una casa de antes sin «nombre=» pasa a «usuario»; con un corte de luz a mitad (QEMU matado con kill -9 después de mover lo primero: la marca y $(sed -n 2p <<< "$medias13") en /casa/usuario), al arrancar se acaba sola («acabando la que se cortó»): todo en /casa/usuario, la base, sin la marca; fsck.fat, bien"
+else ko "[etapa 13] el corte a mitad de pasar la casa no acaba bien (cortado $cortado13, $(paste -sd ' ' <<< "$medias13"), código $c): $(s13 "$E13/t4.txt" | grep -E '^Casa|^Usuarios' | tail -4 | paste -sd '|'); $(mdir -b -i "$E13/c4.part" :: 2> /dev/null | paste -sd ' '); $(tail -2 "$E13/fsck.txt" 2> /dev/null | paste -sd ' ')"; fi
+# 9. el escritorio (UEFI) con la pantalla de entrada, con la casa de 1 (tres cuentas)
+P13D=${P12:-$T/prog}
+PROGS_DE=$P13D "$AQUI/imagen.sh" "$E13/u" prueba "escritorio sinpruebas sinred casa=nvme0p1" > "$E13/img.txt" 2>&1 || ko "[etapa 13] imagen.sh no hace la imagen: $(tail -2 "$E13/img.txt" | paste -sd ' ')"
+cp $OVMF_V "$E13/vars.fd"
+S=$E13/d1.txt; QM13=$E13/qmp.sock; rm -f "$S" "$E13/mon.sock" "$QM13" "$E13"/d-*.ppm
+# shellcheck disable=SC2086
+qemu-system-x86_64 $KV13 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E13/vars.fd" \
+  -drive file="$E13/u/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
+  -drive file="$D13",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa13 \
+  -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S" \
+  -monitor unix:"$E13/mon.sock",server,nowait -qmp unix:"$QM13",server,nowait $DBG -no-reboot -nic none > /dev/null 2>&1 &
+Q13=$!
+raton13() {   # X Y [clic]: la tableta en (X, Y) de la pantalla de 1280 x 800, y un clic
+  python3 -I - "$QM13" "$@" <<'PY' 2> /dev/null
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); f = s.makefile('rw')
+f.readline(); f.write('{"execute": "qmp_capabilities"}\n'); f.flush(); f.readline()
+def manda(ev):
+    f.write(json.dumps({"execute": "input-send-event", "arguments": {"events": ev}}) + '\n'); f.flush(); f.readline()
+manda([{"type": "abs", "data": {"axis": "x", "value": (int(sys.argv[2]) * 32767 + 1278) // 1279}},
+       {"type": "abs", "data": {"axis": "y", "value": (int(sys.argv[3]) * 32767 + 798) // 799}}])
+if len(sys.argv) > 4:
+    time.sleep(0.15)
+    for d in (True, False):
+        manda([{"type": "btn", "data": {"button": "left", "down": d}}]); time.sleep(0.15)
+PY
+  sleep 0.4
+}
+foto13() { python3 -I "$AQUI/pantallazo.py" foto "$E13/mon.sock" "$E13/d-$1.ppm" 2> /dev/null; }
+teclas13() { python3 -I "$AQUI/programas/teclas.py" "$E13/mon.sock" "$1" 2> /dev/null; sleep 0.3; }
+bien13=0
+if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 150; then
+  sleep 2; foto13 entrada
+  teclas13 'Clave-mala{intro}'; espera13 $S "^VENTANAS: contraseña mala para «anamaria»$" 30; sleep 2.5
+  teclas13 "$PW13{intro}"
+  espera13 $S "^VENTANAS: entra «anamaria» (uid 1000, administrador), su casa /casa/anamaria$" 30 && sleep 1 \
+    && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio: «Hispa-64\( · Ana María\)\?»$" 10 && sleep 1 && foto13 inicio \
+    && raton13 100 "$(y_inicio $S NOTAS)" clic && espera13 $S "^VENTANAS: arranca /NOTAS (proceso [0-9]*, como «anamaria», uid 1000)" 20 && espera13 $S "ventana nueva «Notas" 30 \
+    && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 2 && sleep 0.5 && raton13 100 "$(y_inicio $S "Cerrar la sesión")" clic \
+    && espera13 $S "^VENTANAS: sesión cerrada («anamaria»)$" 20 && espera13 $S "^VENTANAS: los programas de «anamaria» que quedaban: \(acabados\|ninguno\)$" 10 && espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 10 2 && sleep 1 \
+    && teclas13 '{abajo}{abajo}' && sleep 0.5 && foto13 nueva && teclas13 'Caro-ñ1{intro}' && sleep 0.3 && teclas13 'Caro-ñ1{intro}' \
+    && espera13 $S "^VENTANAS: la contraseña de «carolinamaria», puesta$" 30 && espera13 $S "^VENTANAS: entra «carolinamaria» (uid 1002), su casa /casa/carolinamaria$" 10 \
+    && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 3 && sleep 0.5 \
+    && read -r x13 y13 <<< "$(xy_sistema $S)" && raton13 "${x13:-130}" "${y13:-532}" clic \
+    && espera13 $S "^VENTANAS: como administrador: pide la contraseña de «anamaria» para /INSTALAR=--ventana$" 20 \
+    && sleep 1 && foto13 admin && teclas13 'mala{intro}' && espera13 $S "^VENTANAS: como administrador: contraseña mala (de «anamaria»): no se hace nada$" 30 \
+    && sleep 3.5 && teclas13 '{esc}' && espera13 $S "^VENTANAS: como administrador: no (Esc)$" 10 \
+    && sleep 1 && raton13 50 783 clic && sleep 0.5 && raton13 "${x13:-130}" "${y13:-532}" clic && espera13 $S "^VENTANAS: como administrador: pide la contraseña de «anamaria»" 30 2 \
+    && sleep 1 && teclas13 "$PW13{intro}" && espera13 $S "^VENTANAS: como administrador: bien («anamaria»): /INSTALAR=--ventana como uid 0$" 30 \
+    && espera13 $S "^VENTANAS: arranca /INSTALAR (proceso [0-9]*, como uid 0)$" 10 \
+    && espera13 $S "INSTALAR: \(elegir: ¿En qué disco\|MAL: no hay ningún disco donde instalar\)" 30 && sleep 1 && foto13 instalar \
+    && ! hay $S "INSTALAR: hace falta ser administrador" && bien13=1
+fi
+sleep 1; python3 -I -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(b'system_powerdown\n')" "$E13/mon.sock" 2> /dev/null
+fin13 60; c=$?
+read -r e13a <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-entrada.ppm" 420 200 440 400 F4F5F7 2> /dev/null)"
+if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
+  ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600)"
+else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: elegir|parado' | tail -6 | paste -sd '|')"; fi
+rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

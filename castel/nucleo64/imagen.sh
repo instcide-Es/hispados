@@ -74,7 +74,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # test-js-runtime, TestAK, MLIBS...: unos 130 MB); con BATERIA=1, con todos
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
-    USUARIO=" ORDENES VENTANAS NOTAS PLUMA CUENTAS CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR
+    USUARIO=" ORDENES VENTANAS NOTAS PLUMA CUENTAS CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
       WIFID WIFI REDWIFI
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
@@ -90,6 +90,16 @@ fi
 # [etapa 12] lo que INSTALAR necesita y no está en la unidad (el núcleo, el
 # GRUB del disco, el de la BIOS): HISPA64.INS, otro módulo de la unidad
 "$AQUI/programas/instalar/hazins.sh" "$S" "$S/prog/HISPA64.INS"
+# [etapa 13, AC-1] en la imagen del usuario (no la de las pruebas), ACTUALIZAR
+# tiene que llevar la clave de la familia (la de nucleo32/clave.cas), nunca una
+# de prueba
+if [ "$MODO" != prueba ] && [ -f "$S/prog/ACTUALIZAR" ]; then
+  python3 -I - "$C/nucleo32/clave.cas" "$S/prog/ACTUALIZAR" <<'PY' || { echo "imagen.sh: ACTUALIZAR no lleva la clave de la familia (¿la de prueba?): no se hace la imagen" >&2; exit 1; }
+import re, sys
+k = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-F]{2})', open(sys.argv[1]).read()))
+sys.exit(0 if len(k) == 32 and k in open(sys.argv[2], 'rb').read() else 1)
+PY
+fi
 # [etapa 13] las firmas de lo que llega a la unidad (antes de comprimir), en FIRMAS.TAR
 FIRMA_SH=$AQUI/firma/firma.sh
 if [ -n "${FIRMA:-}" ]; then
@@ -146,7 +156,7 @@ else
   }
   {
     cat <<'CFG'
-# Hispa-64 0.12.0 (etapa 12). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa-64 0.13.0 (etapa 13). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set timeout=5
 set default=0
 insmod xzio
@@ -157,7 +167,7 @@ terminal_output console serial
 set gfxpayload=keep
 if cpuid -l; then
 CFG
-    entrada "Hispa-64 0.12.0 (etapa 12): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
+    entrada "Hispa-64 0.13.0 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"

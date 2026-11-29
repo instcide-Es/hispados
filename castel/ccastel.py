@@ -5129,6 +5129,12 @@ class Generador64(Generador32):
             self.em(f'call {f.etq}')
             return
         if nm == 'escribir':
+            # [HISPA-64, etapa 13] la línea entera, sin que se meta en medio lo
+            # de otro procesador (castel_linea_ini/fin: un cerrojo con dueño,
+            # que deja entrar a lo anidado y no espera sin fin)
+            linea = self.modelo == 'hispa64'
+            if linea:
+                self.em('call castel_linea_ini')
             for a in args:
                 t = self.tipo(a)
                 if self.es_texto(t):
@@ -5159,6 +5165,8 @@ class Generador64(Generador32):
                     else:
                         self.gen_expr(a)
                     self.em(f"call {'escribir_num' if con_signo else 'escribir_nat'}")
+            if linea:
+                self.em('call castel_linea_fin')
             return
         if nm == 'escribir_car':
             self.gen_expr(args[0])
@@ -5503,6 +5511,56 @@ castel_pon_car:
     pop rax
     pop rcx
     pop rdx
+    ret
+""",
+    'castel_linea_ini': r"""
+; castel_linea_ini: [etapa 13] empieza un escribir: el cerrojo de la línea
+; (C_linea: el RSP de quien lo tiene). Lo anidado (una interrupción en la
+; misma pila, o un escribir dentro de los argumentos: RSP por debajo y a menos
+; de 64 KB) entra sin esperar; si no se suelta en unos ms (un procesador
+; parado), se sigue sin él. Lo conserva todo menos las banderas.
+castel_linea_ini:
+    push rax
+    push rcx
+    push rdx
+    push rdi
+    lea rcx, [rsp+40]
+    lea rdi, [C_linea]
+    mov rax, [rdi]
+    test rax, rax
+    jz .toma
+    sub rax, rcx
+    cmp rax, 65536
+    jb .fin
+.toma:
+    mov edx, 2000000
+.otra:
+    xor eax, eax
+    db 0xF0, 0x48, 0x0F, 0xB1, 0x0F     ; lock cmpxchg [rdi], rcx
+    je .fin
+    db 0xF3, 0x90                        ; pause
+    dec edx
+    jnz .otra
+.fin:
+    pop rdi
+    pop rdx
+    pop rcx
+    pop rax
+    ret
+""",
+    'castel_linea_fin': r"""
+; castel_linea_fin: acaba un escribir: suelta el cerrojo si es suyo (el mismo RSP)
+castel_linea_fin:
+    push rax
+    push rcx
+    lea rcx, [rsp+24]
+    mov rax, [C_linea]
+    cmp rax, rcx
+    jne .fin
+    mov qword [C_linea], 0
+.fin:
+    pop rcx
+    pop rax
     ret
 """,
     'castel_salir': r"""
@@ -5906,6 +5964,8 @@ C_pila:
     resb 65536
 C_pila_fin:
 C_consola:
+    resb 8
+C_linea:
     resb 8
 """,
 }

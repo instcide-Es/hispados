@@ -33,6 +33,7 @@ módulo Casa64
     importar Cifras64, Es64, Monton64, Fisica64, Hilos64, Reloj64, Discos64, Nodos64, Fat64, Vfs64, Procesos
 
     constante NADA = 0xFFFFFFFF
+    constante ENODEV = -19                      ; [etapa 13]
 
     público variable casa_m: nat32              ; el montaje de la casa (NADA: no hay)
     público variable casa_disco: nat32
@@ -275,6 +276,7 @@ módulo Casa64
         variable d: nat32
         variable k, ini, n: nat64
         variable estado: nat32
+        variable r: ent64
         casa_m := NADA
         casa_repetidos := 0
         sb := pide()
@@ -342,9 +344,13 @@ módulo Casa64
         copia_texto(dirección(montajes[m].ruta[0]), "/casa", 32)
         casa_m := m
         casa_montaje := m
-        carpeta("/Documentos")
-        carpeta("/Descargas")
-        carpeta("/.config")
+        ; ([etapa 13] con usuarios, o pasando a tenerlos, las carpetas son las
+        ; de cada uno, en su casa: aquí, no; HOME=/casa, la de uid 0)
+        si no (está(m, "/.hispa/usuarios") o está(m, "/.hispa/migra") o pide_usuarios) entonces
+            carpeta("/Documentos")
+            carpeta("/Descargas")
+            carpeta("/.config")
+        fin
         copia_texto(dirección(casa_home[0]), "/casa", 24)
         última_ns := ahora_ns()
         al_soltar_vfs := nat64(dirección(confirma))
@@ -369,6 +375,13 @@ módulo Casa64
             escribir("; ")
             tamaño_legible(fk_libres * mm(m).oct_cúmulo)
             escribir(" libres\n")
+        fin
+        ; [etapa 13] la casa de antes, al primer usuario: si se cortó a medias
+        ; (acabarla) o si se pide («usuarios»); y la tabla de los usuarios
+        si está(m, "/.hispa/migra") o (pide_usuarios y no está(m, "/.hispa/usuarios")) entonces casa_migra(nulo) fin
+        si está(m, "/.hispa/usuarios") entonces
+            r := carga_usuarios()
+            escribir("Usuarios: ", r, " en /casa/.hispa/usuarios (cada uno con su casa, /casa/NOMBRE; HOME=/casa es la de uid 0)\n")
         fin
     fin
 
@@ -407,6 +420,321 @@ módulo Casa64
                 db 0xF3, 0x90           ; pause
             fin
         fin
+    fin
+
+    ; ---- [etapa 13] varios usuarios (docs/64/HISPA-64.md, sección 31) ----
+    ; La base, /casa/.hispa/usuarios: una línea por usuario,
+    ;     nombre:uid:administrador:nombre visible:contraseña
+    ; (la contraseña, Argon2id en el formato PHC, con sus parámetros; vacía:
+    ; aún sin poner); la escriben USUARIOS, VENTANAS e INSTALAR (como uid 0).
+    ; El núcleo solo lee los nombres y los uid, para saber de quién es cada
+    ; /casa/NOMBRE (Vfs64.vfs_permiso), y escribe la primera al pasar la
+    ; casa de antes (la de un solo usuario) al primero.
+    público variable pide_usuarios: bool        ; «usuarios» en la línea: la casa de antes pasa al primer usuario al arrancar
+    público variable prueba_migra: bool         ; «prueba=cortemigra»: se para después de mover lo primero (el corte de luz)
+    constante LARGO_BASE = 16384
+    constante MAX_LISTA = 64
+
+    ; un archivo pequeño entero (en b, que tiene sitio para «cabe»; acabado en 0): su largo, o el error
+    función lee_pequeño(ruta: puntero a byte, b: puntero a byte, cabe: nat64): ent64
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        a := vfs_abre(nulo, ruta, O_RDONLY, err)
+        si a = nulo entonces devolver err fin
+        r := vfs_lee(a, 0, nat64(b), cabe - 1)
+        vfs_cierra(a)
+        si r < 0 entonces devolver r fin
+        b[nat32(r)] := 0
+        devolver r
+    fin
+
+    ; un archivo entero, nuevo o a cero, con fsync (el diario, confirmado)
+    función escribe_entero(ruta: puntero a byte, b: puntero a byte, n: nat64): ent64
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        a := vfs_abre(nulo, ruta, O_WRONLY ob O_CREAT ob O_TRUNC, err)
+        si a = nulo entonces devolver err fin
+        r := vfs_escribe(a, 0, nat64(b), n)
+        si r >= 0 entonces r := vfs_fsync(a) fin
+        vfs_cierra(a)
+        devolver r
+    fin
+
+    ; ¿es el archivo de la casa? (la ruta, desde /casa)
+    función está_casa(resto: puntero a byte): bool
+        devolver casa_m <> NADA y está(casa_m, resto)
+    fin
+
+    ; la tabla de los usuarios del núcleo (Vfs64), de la base: cuántos, o el
+    ; error (si no se puede leer, la de antes se queda)
+    público función carga_usuarios(): ent64
+        variable b: puntero a byte
+        variable r: ent64
+        variable i, j, k, n: nat32
+        variable nombres: arreglo [1024] de byte
+        variable uids: arreglo [32] de nat64
+        variable uid: nat64
+        si casa_m = NADA entonces devolver ENODEV fin
+        b := reserva(LARGO_BASE)
+        si b = nulo entonces devolver ENOMEM fin
+        r := lee_pequeño("/casa/.hispa/usuarios", b, LARGO_BASE)
+        si r < 0 entonces
+            libera(b)
+            si r = ENOENT entonces vfs_usuarios_pon(dirección(nombres[0]), dirección(uids[0]), 0) fin
+            devolver r
+        fin
+        i := 0
+        n := 0
+        mientras b[i] <> 0 y n < 32 hacer
+            j := i
+            mientras b[j] <> 0 y b[j] <> 10 hacer j := j + 1 fin
+            si b[i] <> '#' y j > i entonces
+                k := 0
+                mientras i + k < j y b[i + k] <> ':' y k < 31 hacer
+                    nombres[n * 32 + k] := b[i + k]
+                    k := k + 1
+                fin
+                nombres[n * 32 + k] := 0
+                si i + k < j y b[i + k] = ':' y k > 0 entonces
+                    uid := 0
+                    k := k + 1
+                    mientras i + k < j y b[i + k] >= '0' y b[i + k] <= '9' y uid < 1000000 hacer
+                        uid := uid * 10 + nat64(b[i + k]) - 48
+                        k := k + 1
+                    fin
+                    si uid >= 1000 y uid < 60000 entonces
+                        uids[n] := uid
+                        n := n + 1
+                    fin
+                fin
+            fin
+            i := j
+            si b[i] = 10 entonces i := i + 1 fin
+        fin
+        libera(b)
+        vfs_usuarios_pon(dirección(nombres[0]), dirección(uids[0]), n)
+        devolver ent64(n)
+    fin
+
+    ; lo que sigue a «clave» al principio de una línea de b, hasta el final de
+    ; la línea (en d, cabe)
+    función valor_línea(b: puntero a byte, clave: puntero a byte, d: puntero a byte, cabe: nat32)
+        variable i, j, k: nat32
+        d[0] := 0
+        i := 0
+        mientras b[i] <> 0 hacer
+            j := 0
+            mientras clave[j] <> 0 y b[i + j] = clave[j] hacer j := j + 1 fin
+            si clave[j] = 0 entonces
+                k := 0
+                mientras b[i + j + k] <> 0 y b[i + j + k] <> 10 y b[i + j + k] <> 13 y k + 1 < cabe hacer
+                    d[k] := b[i + j + k]
+                    k := k + 1
+                fin
+                d[k] := 0
+                devolver
+            fin
+            mientras b[i] <> 0 y b[i] <> 10 hacer i := i + 1 fin
+            si b[i] = 10 entonces i := i + 1 fin
+        fin
+    fin
+
+    ; el nombre de la cuenta de un nombre visible («Ana María» da «anamaria»):
+    ; en minúsculas, sin acentos (los de Latin-1, en UTF-8), solo letras de la
+    ; «a» a la «z», cifras, «-» y «_», hasta 20, empezando por una letra; vacío
+    ; si no queda nada (lo mismo que cu_cuenta_de de programas/usuarios)
+    función cuenta_de(v: puntero a byte, c: puntero a byte)
+        variable i, n, x, z: nat32
+        n := 0
+        i := 0
+        mientras v[i] <> 0 y n < 20 hacer
+            x := v[i]
+            z := 0
+            si x >= 'A' y x <= 'Z' entonces z := x + 32
+            sino si (x >= 'a' y x <= 'z') o (x >= '0' y x <= '9') o x = '-' o x = '_' entonces z := x
+            sino si x = 0xC3 y v[i + 1] <> 0 entonces
+                i := i + 1
+                x := v[i] ob 0x20                   ; (las mayúsculas de Latin-1, como las minúsculas)
+                si x >= 0xA0 y x <= 0xA6 entonces z := 'a'
+                sino si x = 0xA7 entonces z := 'c'
+                sino si x >= 0xA8 y x <= 0xAB entonces z := 'e'
+                sino si x >= 0xAC y x <= 0xAF entonces z := 'i'
+                sino si x = 0xB1 entonces z := 'n'
+                sino si (x >= 0xB2 y x <= 0xB6) o x = 0xB8 entonces z := 'o'
+                sino si x >= 0xB9 y x <= 0xBC entonces z := 'u'
+                sino si x = 0xBD o x = 0xBF entonces z := 'y'
+                fin
+            fin
+            si z <> 0 y (n > 0 o (z >= 'a' y z <= 'z')) entonces
+                c[n] := byte(z)
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        c[n] := 0
+    fin
+
+    ; ¿es «nombre» (de /casa) uno de los que no se mueven al pasar la casa al
+    ; primer usuario? («.», «..», .hispa, firmware y la casa del primero)
+    función se_queda(nombre: puntero a byte, cuenta: puntero a byte): bool
+        si nombre[0] = '.' y (nombre[1] = 0 o (nombre[1] = '.' y nombre[2] = 0)) entonces devolver cierto fin
+        devolver igual_nombre(nombre, ".hispa") o igual_nombre(nombre, "firmware") o igual_nombre(nombre, cuenta)
+    fin
+
+    ; ---- pasar la casa de antes al primer usuario ----
+    ; Todo lo de /casa (Documentos, Descargas, .config, lo del navegador...)
+    ; pasa a /casa/CUENTA, renombrando dentro del mismo FAT (sin copiar), y la
+    ; base nace con CUENTA, uid 1000, administrador y sin contraseña (la
+    ; pondrá al entrar). CUENTA: la pedida; si no, la de «nombre=» de
+    ; /casa/.config/usuario.txt (de INSTALAR); si no, «usuario». Contra el
+    ; corte de luz: primero /casa/.hispa/migra (con el nombre), confirmado
+    ; en el diario; luego cada renombre (cada uno, una operación del VFS: el
+    ; diario lo deja hecho o sin hacer, nunca a medias); la base; y al final
+    ; se quita la marca. Si al arrancar sigue la marca, se acaba lo que
+    ; quedaba (con el mismo nombre). 0, o el error
+    público función casa_migra(pedido: puntero a byte): ent64
+        variable b, nombre: puntero a byte
+        variable cuenta: arreglo [32] de byte
+        variable visible: arreglo [64] de byte
+        variable t, t2: arreglo [320] de byte
+        variable a: puntero a Abierto
+        variable r, err: ent64
+        variable movidos, n, i, k, quedan, vueltas: nat32
+        variable a_medias: bool
+        si casa_m = NADA entonces devolver ENODEV fin
+        a_medias := está_casa("/.hispa/migra")
+        si está_casa("/.hispa/usuarios") y no a_medias entonces devolver EEXIST fin
+        b := reserva(LARGO_BASE)
+        si b = nulo entonces devolver ENOMEM fin
+        cuenta[0] := 0
+        visible[0] := 0
+        si a_medias entonces
+            si lee_pequeño("/casa/.hispa/migra", b, 1024) > 0 entonces
+                valor_línea(b, "cuenta=", dirección(cuenta[0]), 32)
+                valor_línea(b, "visible=", dirección(visible[0]), 64)
+            fin
+        fin
+        si cuenta[0] = 0 y pedido <> nulo entonces
+            si pedido[0] <> 0 entonces copia_texto(dirección(visible[0]), pedido, 64) fin
+        fin
+        si cuenta[0] = 0 y visible[0] = 0 entonces
+            si lee_pequeño("/casa/.config/usuario.txt", b, 1024) > 0 entonces valor_línea(b, "nombre=", dirección(visible[0]), 64) fin
+        fin
+        si cuenta[0] = 0 entonces cuenta_de(dirección(visible[0]), dirección(cuenta[0])) fin
+        si cuenta[0] = 0 entonces copia_texto(dirección(cuenta[0]), "usuario", 32) fin
+        si visible[0] = 0 entonces copia_texto(dirección(visible[0]), dirección(cuenta[0]), 64) fin
+        ; (en el nombre visible, ni «:» ni saltos de línea: es un campo de la base)
+        i := 0
+        mientras visible[i] <> 0 hacer
+            si visible[i] = ':' o visible[i] < 32 entonces visible[i] := ' ' fin
+            i := i + 1
+        fin
+        ; 1. la marca, confirmada
+        vfs_mkdir(nulo, "/casa/.hispa")
+        si no a_medias entonces
+            copia_texto(b, "cuenta=", 64)
+            junta(b, dirección(cuenta[0]), 1024)
+            junta(b, "\nvisible=", 1024)
+            junta(b, dirección(visible[0]), 1024)
+            junta(b, "\n", 1024)
+            r := escribe_entero("/casa/.hispa/migra", b, nat64(largo(b)))
+            si r < 0 entonces
+                escribir("Casa: no se puede pasar la casa al primer usuario (/casa/.hispa/migra: ", r, ")\n")
+                libera(b)
+                devolver r
+            fin
+        fin
+        ; 2. su casa
+        copia_texto(dirección(t[0]), "/casa/", 320)
+        junta(dirección(t[0]), dirección(cuenta[0]), 320)
+        vfs_mkdir(nulo, dirección(t[0]))
+        ; 3. lo de la casa, a la suya (a tandas: se lista, se mueve, otra vez)
+        movidos := 0
+        vueltas := 0
+        mientras vueltas < 64 hacer
+            vueltas := vueltas + 1
+            a := vfs_abre(nulo, "/casa", O_RDONLY ob O_DIRECTORY, err)
+            si a = nulo entonces romper fin
+            n := 0
+            mientras n < MAX_LISTA hacer
+                r := vfs_lista(a, nat64(b) + 8192, 8192)
+                si r <= 0 entonces romper fin
+                k := 0
+                mientras nat64(k) < nat64(r) y n < MAX_LISTA hacer
+                    nombre := dirección(b[8192 + k + 19])
+                    si no se_queda(nombre, dirección(cuenta[0])) y largo(nombre) < 120 entonces
+                        copia_texto(dirección(b[n * 128]), nombre, 128)
+                        n := n + 1
+                    fin
+                    k := k + m16(nat64(b) + 8192 + nat64(k) + 16)
+                fin
+            fin
+            vfs_cierra(a)
+            si n = 0 entonces romper fin
+            quedan := 0
+            i := 0
+            mientras i < n hacer
+                copia_texto(dirección(t[0]), "/casa/", 320)
+                junta(dirección(t[0]), dirección(b[i * 128]), 320)
+                copia_texto(dirección(t2[0]), "/casa/", 320)
+                junta(dirección(t2[0]), dirección(cuenta[0]), 320)
+                junta(dirección(t2[0]), "/", 320)
+                junta(dirección(t2[0]), dirección(b[i * 128]), 320)
+                r := vfs_renombra(nulo, dirección(t[0]), nulo, dirección(t2[0]))
+                ; (si ya hay uno así en la suya: una carpeta vacía de antes, fuera)
+                si r < 0 entonces r := vfs_borra(nulo, dirección(t[0]), cierto) fin
+                si r < 0 entonces
+                    escribir("Casa: ", dirección(t[0]), " no pasa a ", dirección(t2[0]), " (", r, "): se queda\n")
+                    quedan := quedan + 1
+                sino
+                    movidos := movidos + 1
+                    si prueba_migra y movidos = 1 entonces
+                        vfs_sync()
+                        escribir("Casa: prueba de la migración: cortada a medias (", dirección(b[i * 128]), " ya en /casa/", dirección(cuenta[0]), "); esperando el corte\n")
+                        mientras cierto hacer
+                            ensamblador
+                                db 0xF3, 0x90           ; pause
+                            fin
+                        fin
+                    fin
+                fin
+                i := i + 1
+            fin
+            si quedan = n entonces romper fin
+        fin
+        ; 4. la base, con el primero (administrador, sin contraseña)
+        copia_texto(b, "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano.\n", 1024)
+        junta(b, dirección(cuenta[0]), 1024)
+        junta(b, ":1000:1:", 1024)
+        junta(b, dirección(visible[0]), 1024)
+        junta(b, ":\n", 1024)
+        r := escribe_entero("/casa/.hispa/usuarios.nue", b, nat64(largo(b)))
+        si r >= 0 entonces r := vfs_renombra(nulo, "/casa/.hispa/usuarios.nue", nulo, "/casa/.hispa/usuarios") fin
+        si r < 0 entonces
+            escribir("Casa: no se puede escribir /casa/.hispa/usuarios (", r, ")\n")
+            libera(b)
+            devolver r
+        fin
+        ; 5. fuera la marca; y lo de siempre en la suya
+        vfs_borra(nulo, "/casa/.hispa/migra", falso)
+        copia_texto(dirección(t[0]), "/casa/", 320)
+        junta(dirección(t[0]), dirección(cuenta[0]), 320)
+        i := largo(dirección(t[0]))
+        junta(dirección(t[0]), "/Documentos", 320)
+        vfs_mkdir(nulo, dirección(t[0]))
+        t[i] := 0
+        junta(dirección(t[0]), "/Descargas", 320)
+        vfs_mkdir(nulo, dirección(t[0]))
+        t[i] := 0
+        junta(dirección(t[0]), "/.config", 320)
+        vfs_mkdir(nulo, dirección(t[0]))
+        vfs_sync()
+        escribir("Casa: la casa de antes es ahora la de «", dirección(cuenta[0]), "» (/casa/", dirección(cuenta[0]), ": ", movidos, " cosas movidas")
+        si a_medias entonces escribir(", acabando la que se cortó") fin
+        escribir("), administrador, sin contraseña (la pondrá al entrar)\n")
+        libera(b)
+        r := carga_usuarios()
+        devolver 0
     fin
 
     público función prepara_corte(cuál: nat32)

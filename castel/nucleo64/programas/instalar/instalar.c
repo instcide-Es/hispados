@@ -22,7 +22,11 @@
  *  - Antes de escribir nada: qué disco, qué hay en él, qué se pierde y qué
  *    queda, y una confirmación escrita («BORRAR» o «INSTALAR»).
  *  - El primer usuario: su nombre en la casa (/casa/.config/usuario.txt), o
- *    la casa de siempre.
+ *    la casa de siempre. [etapa 13] (docs/64/HISPA-64.md, sección 31) Con
+ *    un nombre, la primera vez que arranque el escritorio la casa pasa a ser
+ *    suya (el núcleo: /casa/NOMBRE, administrador) y pone su contraseña en
+ *    la pantalla de entrada; con --clave, ya instalada así (la base con su
+ *    Argon2id y su casa).
  *
  *  - [etapa 13] Si la imagen va firmada (Secure Boot sin shim: en la unidad,
  *    FIRMAS.TAR; docs/64/HISPA-64.md, sección 32), con cada archivo que lee
@@ -35,7 +39,7 @@
  *
  *   INSTALAR                       (pregunta todo)
  *   INSTALAR --ventana             (lo mismo, en una ventana del escritorio)
- *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N]
+ *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N [--clave C]]
  *                                  (sin preguntar: las pruebas)
  *   INSTALAR --lista               (los discos y lo que tienen)
  */
@@ -53,6 +57,7 @@
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
+#include "cuentas.h"
 
 #define MAX_DISCOS 16
 #define MAX_ARCH 512
@@ -74,7 +79,8 @@ static int n_arch;
 static uint64_t sis_oct;	/* lo que ocupa una copia del sistema */
 static char uefi[8], nvram[8];
 /* lo pedido por la línea */
-static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64];
+static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64], a_clave[128];
+static int cuenta_ya(const char *C, const char *usuario);
 static int con_args, con_usuario;
 
 static const char *que_disco(const h_disco *d)
@@ -234,6 +240,11 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 	PON("# (actual; y, al actualizar, nueva y probar: la nueva se prueba una vez; si no\n");
 	PON("# arranca bien, se vuelve sola a la de antes). Lo de este equipo: /boot/grub/local.cfg\n");
 	PON("set timeout=5\nset default=0\n");
+	/* [etapa 13, U6] la consola de GRUB y la edición del menú, cerradas (un
+	 * superusuario sin contraseña: nadie): sin eso, con «e» se ponía
+	 * «sincasa» y se entraba como uid 0 sin contraseña; las entradas, con
+	 * --unrestricted */
+	PON("set superusers=\"\"\n");
 	PON("serial --unit=0 --speed=115200\nterminal_input console serial\nterminal_output console serial\n");
 	PON("set gfxpayload=keep\n");
 	PON("set actual=A\nset probar=\nset nueva=\nset vuelta=\nset extra=\nset local_args=\n");
@@ -248,7 +259,7 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 	PON("if [ -f /boot/grub/local.cfg ]; then source /boot/grub/local.cfg; fi\n");
 	PON("export ranura otra extra local_args ver\n");
 	for (k = 0; k < (int)(sizeof ent / sizeof ent[0]); k++) {
-		PON("menuentry \"%s\" {\n", ent[k][0]);
+		PON("menuentry \"%s\" --unrestricted {\n", ent[k][0]);
 		PON("  multiboot2 /boot/$ranura/HISPA64.BIN %s sistema=%s ranura=$ranura $extra $local_args\n", ent[k][1], id);
 		PON("  module2 /boot/$ranura/HISPA64.SIM HISPA64.SIM\n");
 		PON("  source /boot/$ranura/modulos.cfg\n");
@@ -256,18 +267,18 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 		PON("  boot\n}\n");
 	}
 	PON("if [ -f /boot/$otra/HISPA64.BIN ]; then\n");
-	PON("menuentry \"Hispa-64: la otra copia del sistema ($otra: la de antes de actualizar)\" {\n");
+	PON("menuentry \"Hispa-64: la otra copia del sistema ($otra: la de antes de actualizar)\" --unrestricted {\n");
 	PON("  multiboot2 /boot/$otra/HISPA64.BIN escritorio sistema=%s ranura=$otra $local_args\n", id);
 	PON("  module2 /boot/$otra/HISPA64.SIM HISPA64.SIM\n");
 	PON("  source /boot/$otra/modulos.cfg\n");
 	PON("  if [ -f /paquetes/modulos.cfg ]; then source /paquetes/modulos.cfg; fi\n");
 	PON("  boot\n}\nfi\n");
 	if (windows_efi)
-		PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Windows\" {\n  search --no-floppy --file --set=root /EFI/Microsoft/Boot/bootmgfw.efi\n  chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nfi\n");
+		PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Windows\" --unrestricted {\n  search --no-floppy --file --set=root /EFI/Microsoft/Boot/bootmgfw.efi\n  chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\nfi\n");
 	if (windows_bios)
-		PON("if [ \"$grub_platform\" = pc ]; then\nmenuentry \"Windows\" {\n  set root=(hd0,msdos%d)\n  search --no-floppy --file --set=root /bootmgr\n  chainloader +1\n}\nfi\n", windows_bios);
-	PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Entrar en la configuración del firmware (UEFI)\" {\n  fwsetup\n}\nfi\n");
-	PON("menuentry \"Apagar\" {\n  halt\n}\n");
+		PON("if [ \"$grub_platform\" = pc ]; then\nmenuentry \"Windows\" --unrestricted {\n  set root=(hd0,msdos%d)\n  search --no-floppy --file --set=root /bootmgr\n  chainloader +1\n}\nfi\n", windows_bios);
+	PON("if [ \"$grub_platform\" = efi ]; then\nmenuentry \"Entrar en la configuración del firmware (UEFI)\" --unrestricted {\n  fwsetup\n}\nfi\n");
+	PON("menuentry \"Apagar\" --unrestricted {\n  halt\n}\n");
 #undef PON
 }
 
@@ -598,6 +609,8 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		if (escribe_texto(r, t))
 			return mal("no se puede escribir %s", r);
 		ui_dice("el primer usuario: «%s» (%s/.config/usuario.txt)", usuario, C);
+		if (a_clave[0] && cuenta_ya(C, usuario))
+			return mal("no se puede hacer la cuenta de «%s»", usuario);
 	} else {
 		ui_dice("sin nombre de usuario: la casa de siempre");
 	}
@@ -667,6 +680,55 @@ static void lista(void)
 	}
 }
 
+/* [etapa 13] con --clave: la casa ya de varios usuarios, con el primero
+ * (administrador, con su contraseña en Argon2id): lo de la casa, a la suya
+ * (C/CUENTA), y la base (C/.hispa/usuarios), como la deja el núcleo al
+ * pasar una casa de antes (Casa64.casa_migra); 0 bien */
+static int cuenta_ya(const char *C, const char *usuario)
+{
+	static const char *dentro[] = { "Documentos", "Descargas", ".config" };
+	cu_usuario u;
+	char r[300], r2[300];
+	FILE *f;
+	unsigned k;
+
+	memset(&u, 0, sizeof u);
+	cu_cuenta_de(usuario, u.nombre);
+	if (!u.nombre[0])
+		snprintf(u.nombre, sizeof u.nombre, "usuario");
+	snprintf(u.visible, sizeof u.visible, "%s", usuario);
+	for (k = 0; u.visible[k]; k++)
+		if (u.visible[k] == ':')
+			u.visible[k] = ' ';
+	u.uid = CU_PRIMER_UID;
+	u.admin = 1;
+	if (cu_hash(a_clave, u.clave, sizeof u.clave))
+		return -1;
+	cu_borra(a_clave, sizeof a_clave);
+	snprintf(r, sizeof r, "%s/%s", C, u.nombre);
+	if (mkdir(r, 0700) && errno != EEXIST)
+		return -1;
+	for (k = 0; k < sizeof dentro / sizeof dentro[0]; k++) {
+		snprintf(r, sizeof r, "%s/%s", C, dentro[k]);
+		snprintf(r2, sizeof r2, "%s/%s/%s", C, u.nombre, dentro[k]);
+		if (rename(r, r2))
+			return -1;
+	}
+	snprintf(r, sizeof r, "%s/.hispa", C);
+	mkdir(r, 0700);
+	snprintf(r, sizeof r, "%s/.hispa/usuarios", C);
+	f = fopen(r, "w");
+	if (!f)
+		return -1;
+	fprintf(f, "# Hispa-64: las cuentas (nombre:uid:administrador:nombre visible:contraseña, en Argon2id). Con USUARIOS, no a mano.\n");
+	fprintf(f, "%s:%u:1:%s:%s\n", u.nombre, u.uid, u.visible, u.clave);
+	if (fclose(f))
+		return -1;
+	ui_dice("la cuenta del primer usuario: «%s» (uid %u, administrador, con su contraseña en Argon2id), su casa %s/%s", u.nombre, u.uid, C, u.nombre);
+	cu_borra(&u, sizeof u);
+	return 0;
+}
+
 static int args_(const char *a, const char *nombre, char *d, int cabe)
 {
 	const char *p = strstr(a, nombre);
@@ -704,8 +766,14 @@ int ofi_principal(const char *args)
 		args_(args, "--modo", a_modo, sizeof a_modo);
 		args_(args, "--confirma", a_confirma, sizeof a_confirma);
 		con_usuario = args_(args, "--usuario", a_usuario, sizeof a_usuario);
+		args_(args, "--clave", a_clave, sizeof a_clave);
 	}
 	n_discos = lista_discos(discos, MAX_DISCOS);
+	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 da EPERM a los demás): con ADMIN */
+	if (n_discos < 0 && geteuid() != 0) {
+		printf("INSTALAR: hace falta ser administrador: «ADMIN INSTALAR%s%s» (o, en el escritorio, «Instalar…» del menú Inicio)\n", args && args[0] ? " " : "", args ? args : "");
+		return 1;
+	}
 	if (args && strstr(args, "--lista")) {
 		if (n_discos < 0) {
 			printf("INSTALAR: el núcleo no da la lista de los discos\n");
@@ -897,6 +965,7 @@ int ofi_principal(const char *args)
 	} else {
 		ui_pantalla("El primer usuario");
 		ui_texto("La casa (/casa) es donde se guarda lo de cada uno: Documentos, Descargas, lo del navegador.");
+		ui_texto("Con un nombre, será quien administra el equipo: al arrancar el escritorio la primera vez, pondrá su contraseña (luego se crean más cuentas con USUARIOS).");
 		if (ui_pide("¿Cómo se llama quien va a usar el equipo? (Intro, sin nada: la casa de siempre, sin nombre)", usuario, sizeof usuario)) {
 			ui_fin();
 			return 2;
