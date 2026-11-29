@@ -759,7 +759,7 @@ apaga
 . prueba/partes_instalar.sh
 . prueba/partes_drivers.sh
 PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes"
-PARTES="$PARTES pluma pluma_grande pluma_oficina"     # (PLUMA, del disquete de Oficina)
+PARTES="$PARTES pluma pluma_grande pluma_bloques pluma_oficina"     # (PLUMA, del disquete de Oficina)
 PARTES="$PARTES cuentas cuentas_pantalla cuentas_ordenar cuentas_grande fat_sectores"     # (CUENTAS, del disquete de Oficina)
 PARTES="$PARTES derribo marcianos"     # (los juegos, del disquete de Juegos)
 PARTES="$PARTES espanol instalar instalar2"     # (el teclado español al arrancar, INSTALAR y MENU)

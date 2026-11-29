@@ -253,3 +253,43 @@ apaga
 QMAS=
 if fsck.fat -n $T/b.img > $T/fsck.txt 2>&1; then ok "fsck.fat no encuentra ningún error en el disquete de Oficina"; else ko "fsck.fat encuentra errores en el de Oficina"; cat $T/fsck.txt; fi
 }
+
+# ---- (auditoría vuelta 3, V3-13) dos bloques grandes (más de 4 K: van al
+# portapapeles en disco) seguidos: el segundo pegado tiene que ser el segundo,
+# no el primero (antes, el archivo no se rebobinaba) ----
+p_pluma_bloques() {
+echo "== PLUMA: dos bloques grandes seguidos, cada uno pega el suyo =="
+cp $IMG/hispa8086-720.img $T/a.img
+mcopy -i $T/a.img ${PLUMA_COM:-build/PLUMA.COM} ::
+python3 -c "
+import sys
+open(sys.argv[1],'wb').write(b''.join(b'Linea %04d de un documento para copiar bloques grandes, de 70.\r\n' % i for i in range(1,401)))" $T/BLOQUES.TXT
+mcopy -i $T/a.img $T/BLOQUES.TXT ::
+arranca $T/a.img 486
+escribe "pluma bloques.txt"; sleep 4
+# el primero: desde el principio, unas 5 páginas (más de 4 K)
+tecla ctrl-home f7 pgdn pgdn pgdn pgdn pgdn f7 f4; sleep 3
+# el segundo: desde donde acabó el primero, otras 5
+tecla f7 pgdn pgdn pgdn pgdn pgdn f7 f4; sleep 3
+tecla ctrl-end f6; sleep 4
+tecla f2; sleep 6
+pantalla bl1
+esta bl1 "Guardado." "se pega y se guarda: "
+tecla alt-x; sleep 1
+apaga
+mtype -i $T/a.img ::BLOQUES.TXT > $T/bloques.txt
+python3 - $T/BLOQUES.TXT $T/bloques.txt > $T/bloques.res <<'PY'
+import sys
+o = open(sys.argv[1], 'rb').read(); d = open(sys.argv[2], 'rb').read()
+if not d.startswith(o): print('el documento de antes ha cambiado'); sys.exit()
+p = d[len(o):]
+print('pegado %d octetos, empieza por %r' % (len(p), p[:10]))
+PY
+r=$(cat $T/bloques.res)
+case "$r" in
+  *"empieza por b'Linea 0001'"*) ko "V3-13: el segundo pegado es el PRIMER bloque ($r)";;
+  *"pegado 0 "*|*"ha cambiado"*) ko "V3-13: $r";;
+  *"empieza por b'Linea "*) ok "V3-13: el segundo pegado es el segundo bloque ($r)";;
+  *) ko "V3-13: $r";;
+esac
+}
