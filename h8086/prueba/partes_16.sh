@@ -70,3 +70,20 @@ pantalla d2
 esta d2 "PILA: la marca, intacta" "N11: un controlador que gasta 300 octetos de pila no pisa la de un programa con 160: "
 apaga
 }
+
+# ---- R1 (lo bajo de la vuelta 1): con un archivo abierto, ni borrarlo (41h)
+# ni renombrarlo (56h): error 32 (al cerrarlo, su ficha escribía en la entrada
+# que hubiera ocupado su hueco: archivos cruzados) ----
+p_auditoria2_abierto() {
+echo "== Hispa-8086: auditoría 2, R1: un archivo abierto no se borra ni se renombra =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf 'el de antes\r\n' > $T/X.TXT
+mcopy -o -i $T/a.img $T/X.TXT build/ABIERTO.COM ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "abierto"; sleep 2
+pantalla r1
+esta r1 "ABIERTO: 41h=32 56h=32; cerrado, 41h=00" "R1: abierto, 41h y 56h dan el error 32; cerrado, se borra: "
+apaga
+if ! mdir -i $T/a.img ::X.TXT > /dev/null 2>&1 && ! mdir -i $T/a.img ::Y.TXT > /dev/null 2>&1 && fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then
+  ok "R1: desde fuera, ni X.TXT ni Y.TXT, y fsck.fat sin errores"; else ko "R1: el disco no ha quedado bien"; mdir -i $T/a.img ::; cat $T/fsck.txt; fi
+}
