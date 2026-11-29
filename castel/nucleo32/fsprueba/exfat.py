@@ -180,7 +180,7 @@ class Volumen:
                 self.esc(self.sector_cl(c), t)
 
 
-def conjunto(nombre, atr, primero, sin_fat, tam, ts=0x5B7D6451):
+def conjunto(nombre, atr, primero, sin_fat, tam, ts=0x5D7D6440):
     nu = nombre.encode('utf-16-le')
     nl = len(nu) // 2
     nn = (nl + 14) // 15
