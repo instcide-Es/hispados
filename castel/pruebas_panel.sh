@@ -127,13 +127,13 @@ S=$K/e.sal
 mira "al arrancar con la red, HORARED.BIN (lanzado por el escritorio, con su sello) pone el reloj en hora sola (iba cinco minutos adelantado)" \
   "hora: HORARED.BIN en marcha: la hora por Internet y el horario de verano$" "hora: el reloj del PC lleva el horario de invierno$" \
   "^hora: puesta en hora: -[1-3][0-9][0-9] s$"
-miracap "Configuración es el Panel de control: un icono grande con su nombre por sección (cada uno con su forma), la pantalla y la memoria arriba" pn0 \
-  negrita 140 37 160 52 "Configuración" negrita 190 67 200 77 "Hispa-Pentium $VERSION_BASE: Panel de control" texto 190 87 200 97 "Pantalla:  800 x 600, 32 bits por punto" \
-  negrita 155 197 165 207 "Fecha y hora" negrita 300 197 310 207 "Pantalla" negrita 435 197 445 207 "Sonido" negrita 565 197 575 207 "Ratón" \
-  negrita 175 293 185 303 "Teclado" negrita 285 293 295 303 "Red y Wi-Fi" negrita 430 293 440 303 "Energía" negrita 550 293 560 303 "Programas" \
-  negrita 140 389 150 399 "Personalización" negrita 280 389 290 399 "Dispositivos" negrita 420 389 432 399 "Usuarios" negrita 530 389 560 399 "Forma de uso" \
-  negrita 155 485 185 495 "Acerca de" rgb 149 182 1D4ED8 30
-miracap "con el teclado: las flechas llevan el borde azul grueso de icono en icono (a la derecha y abajo: Red y Wi-Fi)" pn1 rgb 277 278 1D4ED8 30 nrgb 149 182 1D4ED8 30
+miracap "Configuración es el Panel de control: un icono grande con su nombre por sección (cada uno con su forma), la pantalla y la memoria arriba; sin pantalla táctil, sin «Forma de uso»" pn0 \
+  negrita 140 85 160 100 "Configuración" negrita 190 115 200 125 "Hispa-Pentium $VERSION_BASE: Panel de control" texto 190 135 200 145 "Pantalla:  800 x 600, 32 bits por punto" \
+  negrita 155 245 165 255 "Fecha y hora" negrita 300 245 310 255 "Pantalla" negrita 435 245 445 255 "Sonido" negrita 565 245 575 255 "Ratón" \
+  negrita 175 341 185 351 "Teclado" negrita 285 341 295 351 "Red y Wi-Fi" negrita 430 341 440 351 "Energía" negrita 550 341 560 351 "Programas" \
+  negrita 140 437 150 447 "Personalización" negrita 280 437 290 447 "Dispositivos" negrita 420 437 432 447 "Usuarios" negrita 548 437 558 447 "Acerca de" rgb 149 230 1D4ED8 30 \
+  notexto 100 80 700 520 "Forma de uso"
+miracap "con el teclado: las flechas llevan el borde azul grueso de icono en icono (a la derecha y abajo: Red y Wi-Fi)" pn1 rgb 277 326 1D4ED8 30 nrgb 149 230 1D4ED8 30
 mira "Intro abre la sección: Fecha y hora es el Panel de control (PANEL.BIN /FECHA)" "^escritorio: Panel de control > Fecha y hora$" "^escritorio: lanzo .PANEL.BIN" "^panel: Fecha y hora$"
 miracap "Fecha y hora: la hora, la zona (Europa/Madrid), el horario de verano, la hora por Internet (puesta sola al arrancar) y ponerla a mano" pn2 \
   negrita 30 5 40 12 "Panel de control - Fecha y hora" texto15 230 120 300 150 "Europa/Madrid (península, Baleares, Ceuta y Melilla)" \
@@ -182,7 +182,7 @@ cp $K/d.img $K/m.img
 printf 'ntp=%s\r\n' $S3 > $K/PANEL.INI
 mcopy -i $K/m.img $K/PANEL.INI ::
 RELOJ=$(relojes "+0 min") CAPTURAS=$G DISCO=$K/m.img ARRANQUE=escritorio MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 8" \
-  ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 1" ":clic 208 182" ":pausa 3" ":clic 340 242" ":pausa 4" ":raton 400 450" ":captura pn12" ":clic 327 336" ":pausa 1" \
+  ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 1" ":clic 208 230" ":pausa 3" ":clic 340 242" ":pausa 4" ":raton 400 450" ":captura pn12" ":clic 327 336" ":pausa 1" \
   ":clic 340 242" ":pausa 4" ":clic 580 336" ":pausa 2" ":captura pn13" ":clic 300 327" ":pausa 2" ":captura pn14" > $K/m.sal 2>&1
 S=$K/m.sal
 mira "con un servidor que va dos días por delante, HORARED no pone la hora sola (más de 15 minutos con el reloj creíble)" \

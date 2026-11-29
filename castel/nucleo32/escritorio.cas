@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
+    importar Usbhid, I2chid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -122,7 +122,7 @@ módulo Escritorio
     constante AC_MODO = 40                      ; 40 y los siguientes: los modos de la lista
     constante AC_PREFIERE = 75                  ; (WIFI) 75, 76 y 77: la red por Automático, Cable o Wi-Fi (Configuración)
     constante AC_PANEL = 120                    ; (PANEL) 120 a 131: los iconos del Panel de control (Configuración)
-    constante N_PANEL = 13                      ; (USUARIOS) con Usuarios, antes de Acerca de (BLUETOOTH: y 13 con un adaptador Bluetooth: n_panel())
+    constante N_PANEL = 12                      ; (USUARIOS) con Usuarios, antes de Acerca de (BLUETOOTH, TABLETA: y los que hacen falta: n_panel())
 
     ; ---- los menús del botón secundario (la etiqueta de cada uno) ----
     constante ME_FONDO = 1                      ; el del tapiz
@@ -1661,9 +1661,19 @@ módulo Escritorio
         devolver falso
     fin
 
+    ; (TABLETA; 0.8.16) «Forma de uso», con lo que la hace falta, como el
+    ; Bluetooth y los mandos: con una pantalla táctil (I2C o USB) o un
+    ; acelerómetro, o si ya se usa (Tableta elegida, o en tableta ahora); en un
+    ; PC de mesa, el Panel de siempre
+    función panel_forma(): bool
+        si I2chid.táctiles > 0 o Usbhid.hay_táctil() o Acel.acel_hay entonces devolver cierto fin
+        devolver ajuste_leído(AJ_FORMA) = 1 o en_tableta_ahora
+    fin
+
     función n_panel(): nat32
         variable n: nat32
         n := N_PANEL
+        si panel_forma() entonces n := n + 1 fin
         si panel_bt() entonces n := n + 1 fin
         si panel_mandos() entonces n := n + 1 fin
         devolver n
@@ -1674,13 +1684,23 @@ módulo Escritorio
         devolver CONFIG_AL3 + CELDA_P_AL * ent32((n_panel() + 3) div 4 - 3)
     fin
 
-    ; el sitio i del Panel, en el orden de siempre: 11 Bluetooth, 12 Mandos
-    ; de juego, 13 Acerca de (los que no están, se saltan)
+    ; el sitio i del Panel, en el orden de siempre: 11 Forma de uso, 12
+    ; Bluetooth, 13 Mandos de juego, 14 Acerca de (los que no están, se saltan)
     función real_panel(i: nat32): nat32
-        si i < 12 entonces devolver i fin      ; (TABLETA) el 11, Forma de uso
-        si i = 12 y panel_bt() entonces devolver 12 fin
-        si i = 12 y panel_mandos() entonces devolver 13 fin
-        si i = 13 y panel_bt() y panel_mandos() entonces devolver 13 fin
+        variable k: nat32
+        si i < 11 entonces devolver i fin
+        k := 11
+        si panel_forma() entonces
+            si i = k entonces devolver 11 fin
+            k := k + 1
+        fin
+        si panel_bt() entonces
+            si i = k entonces devolver 12 fin
+            k := k + 1
+        fin
+        si panel_mandos() entonces
+            si i = k entonces devolver 13 fin
+        fin
         devolver 14
     fin
 

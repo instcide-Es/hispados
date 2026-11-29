@@ -473,6 +473,16 @@ módulo Usbhid
     ; (la llamada 250, 5) el estado del mando k, a d (16 números: presente,
     ; ejes, botones, si hay cruceta, el fabricante y el producto, los botones
     ; pulsados, la cruceta y los 8 ejes). Falso si no está
+    ; (TABLETA, 0.8.16) ¿hay una pantalla táctil USB (o la tableta de QEMU con
+    ; «tabletausb»)? Para Configuración > Forma de uso (escritorio.cas)
+    público función hay_táctil(): bool
+        variable i: nat32
+        para i desde 0 hasta MAX_HID - 1 hacer
+            si hids[i].usado y hids[i].táctil entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     público función estado_mando(k: nat32, d: puntero a nat32): bool
         variable i: nat32
         para i desde 0 hasta 15 hacer d[i] := 0 fin
