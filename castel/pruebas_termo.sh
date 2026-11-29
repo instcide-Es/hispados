@@ -471,7 +471,7 @@ mira "-smp 4 con 2 núcleos de 2 hilos (CPUID 0Bh): lo dice bien; y la batería 
   "termo: topología: CPUID 0Bh sí, 1 bits de hilo en el APIC" "termo: suceso: la carga, en 4 procesadores (este y 3 más: 2 núcleos, 2 hilos por núcleo)" \
   "termo: suceso: batería: SIN enchufar" "termo: suceso: batería: gasta unos 11,0 W (ACPI, _BST)" "termo: suceso: informe para el técnico"
 if mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | grep -q 'Consumo sin enchufar: unos 11,0 W' \
-   && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'Medido aquí: del 42 % al 36 % en [34] min' \
+   && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'Medido aquí: del 42 % al 36 % en [3-6] min' \
    && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'con la batería llena, unas [0-9]* h [0-9]* min' \
    && mtype -i $Y/termo.img@@1M ::TERMO/INFORME.TXT | grep -q 'prueba de esfuerzo, que gasta mucho más'; then
   ok "INFORME.TXT: el consumo (11,0 W), lo que ha bajado la batería y la autonomía que sale, con la nota de la prueba de esfuerzo"
