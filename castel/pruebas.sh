@@ -5927,10 +5927,12 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   # saludo («SSH-2.0»), del lado de aquí; y lo que apunta RED.BIN
   if $AQUI/nucleo32/disco.sh $E/cf.img 32 red tls ssh escudo > $E/cfdisco.txt 2>&1; then
     saludo() {   # intenta cada 2 s durante $1 s: «sí» si alguna vez llega el saludo de SSH
-      local k r=no
-      for k in $(seq $(($1 / 2))); do
+      # (0.8.16) durante $1 s, cada intento con 12 s para el saludo (con 3, en el PC
+      # cargado, SSHD no llegaba a mandarlo: «la conexión se ha cortado» en su lado)
+      local r=no fin=$((SECONDS + $1))
+      while [ $SECONDS -lt $fin ]; do
         sleep 2
-        if timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; head -c 7 <&3" 2> /dev/null | grep -q 'SSH-2.0'; then r=sí; break; fi
+        if timeout 12 bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; head -c 7 <&3" 2> /dev/null | grep -q 'SSH-2.0'; then r=sí; break; fi
       done
       echo $r
     }
