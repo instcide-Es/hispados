@@ -79,6 +79,7 @@ struct ssh {
 	u8 host_secreta[64], host_publica[32];
 	char error[160];
 	u32 limite;			/* (el tic hasta el que se espera el intercambio) */
+	u32 plazo_saludo;		/* (0.8.15, R5) los segundos para el saludo y el intercambio (0: 60) */
 };
 
 /* lo pone el programa: el cliente comprueba la llave del servidor (blob: el

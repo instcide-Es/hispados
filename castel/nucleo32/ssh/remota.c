@@ -74,7 +74,7 @@ struct origen {
 	u32 ip, fallos, pausa_hasta, pausa_s, visto;
 	int en_pausa, avisado;
 };
-#define N_ORIGENES 8
+#define N_ORIGENES 32	/* (0.8.15, R5) antes 8: con 9 IP se desalojaba una en pausa */
 static struct origen origenes[N_ORIGENES];
 static u32 ip_ahora;			/* la de la conexión que se atiende */
 static int echar, cerrar, echado;
@@ -178,8 +178,19 @@ static struct origen *origen_de(u32 ip)
 	for (i = 0; i < N_ORIGENES; i++)
 		if (!origenes[i].en_pausa && (k < 0 || origenes[i].visto < origenes[k].visto))
 			k = i;
-	if (k < 0)
-		k = 0;
+	if (k < 0) {
+		/* (0.8.15, R5) todas en pausa: la que llega no echa a ninguna (antes,
+		 * la 0: su pausa se olvidaba); entra en una de sobra, ya en pausa */
+		static struct origen sobra;
+		memset(&sobra, 0, sizeof sobra);
+		sobra.ip = ip;
+		sobra.visto = h_tics();
+		sobra.en_pausa = 1;
+		sobra.avisado = 1;
+		sobra.pausa_s = 30;
+		sobra.pausa_hasta = h_tics() + 30 * h_hz;
+		return &sobra;
+	}
 	memset(&origenes[k], 0, sizeof origenes[k]);
 	origenes[k].ip = ip;
 	return &origenes[k];

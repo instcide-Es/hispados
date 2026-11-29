@@ -2395,7 +2395,10 @@ módulo Usuario
             caso 64, 65:
                 ; (PROTEGE) los sectores en crudo (se saltan la zona protegida y
                 ; los secretos): solo INSTALAR, o en modo administrador
-                si (actual.sello <> SELLO_INSTALAR o no persona_admin(actual)) y no actual.admin entonces devolver DENEGADO fin     ; ((USUARIOS) INSTALAR, si lo lanza un administrador)
+                ; ((USUARIOS) INSTALAR, si lo lanza un administrador; (0.8.15, Fable
+                ; M7) con el modo administrador pedido, no solo por el tipo de
+                ; cuenta: admin_elevado, como P8. Sin cuentas, como antes)
+                si (actual.sello <> SELLO_INSTALAR o no admin_elevado(actual)) y no actual.admin entonces devolver DENEGADO fin
                 si no puede(b, tamaño(Pedido_disco), falso) entonces devolver NO_VALE fin
                 ; (AUDITORÍA FABLE C1) el pedido, copiado UNA vez: otro hilo del
                 ; programa lo podía cambiar entre comprobarlo y usarlo
@@ -3223,8 +3226,16 @@ módulo Usuario
             ; (PROTEGE) su sello, y el modo administrador de quien la lanza
             ; (si es un programa que lo tiene; el núcleo no lo da)
             t.sello := sello
+            ; (0.8.15, Fable M1) DESCARGA.BIN escribe en PAQUETES\BAJADAS solo si
+            ; lo lanza PAQUETES: lanzado por otro (la orden DESCARGAR, un
+            ; programa cualquiera), sin su sello; si no, cualquiera cambiaba lo
+            ; bajado entre la comprobación del SHA-256 y la instalación
+            si sello = SELLO_DESCARGA y (actual = nulo o actual.sello <> SELLO_PAQUETES) entonces t.sello := SELLO_NINGUNO fin
             t.servicio := servicio
             t.admin := actual <> nulo y actual.usuario y actual.admin
+            ; (0.8.15, Fable M3) un servicio (RED, TLS, SONIDO...) no hereda el
+            ; modo administrador de quien lo despierta: lo suyo lo da su sello
+            si servicio entonces t.admin := falso fin
             ; (USUARIOS) de quién es: de quien lo lanza (SSHD da el del que ha
             ; entrado por SSH: uid_hijo); lo que lanza el núcleo, del que está
             ; delante (en la pantalla de entrada, nadie: el sistema)

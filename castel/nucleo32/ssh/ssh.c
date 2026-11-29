@@ -637,7 +637,7 @@ int ssh_empieza(struct ssh *s)
 	char *mia = s->servidor ? s->v_srv : s->v_cli, *suya = s->servidor ? s->v_cli : s->v_srv;
 	char l[64];
 
-	s->limite = h_tics() + 60 * h_hz;
+	s->limite = h_tics() + (s->plazo_saludo ? s->plazo_saludo : 60) * h_hz;
 	h_copia(mia, VERSION, 64);
 	formatear(l, sizeof l, "%s\r\n", mia);
 	if (ES_ERROR(h_enviar(s->sock, l, strlen(l)))) {
