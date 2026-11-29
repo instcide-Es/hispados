@@ -417,13 +417,21 @@ VERSION_0814 = '0.8.14'
 # las zonas de los aparatos; el modo HID acotado; la 239 («PAQUETES», solo PAQUETES),
 # la ventana única por el sello y el portapapeles, no para la visita
 VERSION_0815 = '0.8.15'
+# (DISCOS, 29/11/2026) 0.8.16: formatear y particionar (la llamada 251 del
+# núcleo: tomar y soltar un disco, leer las tablas sin el modo administrador,
+# montar otra vez con las letras de antes); FORMATEA.BIN y PARTICIO.BIN (las
+# órdenes FORMATEAR y PARTICIONES) en la base, e INSTALAR con particiones.cas.
+# Sube equipo (0.9.8: «Formatear...» y «Particiones...» en Mi equipo)
+VERSION_0816 = '0.8.16'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
     # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
     # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
-    ('base', VERSION_0815, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.16) y el Bluetooth de la UART, los mandos (MANDOS.INI), el modo tableta, formatear y particionar
+    ('base', VERSION_0816, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
+        ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
         ('ASISTE.BIN', r'\HISPA\ASISTE.BIN'), ('INSTALAR.BIN', r'\HISPA\INSTALAR.BIN'), ('ACPI.BIN', r'\HISPA\ACPI.BIN'),
@@ -437,7 +445,8 @@ SISTEMA = [
     # (0.8.9) 0.9.5: (COMPAT) «Comprobar compatibilidad» en el menú de un .EXE o de una carpeta
     # (0.8.12) 0.9.6: (INFORME-DISP) «Enviar informe de los dispositivos que fallan» (DISPOSIT.BIN)
     # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
-    ('equipo', '0.9.7', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
+    # (DISCOS, 0.8.16) 0.9.8: «Formatear...» y «Particiones...» (con la llamada 251: pide la base 0.8.16)
+    ('equipo', '0.9.8', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0816, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     ('ejemplos', VERSION_085, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),

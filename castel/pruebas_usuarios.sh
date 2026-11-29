@@ -114,7 +114,9 @@ módulo UEspia
         abre("leer AZAR.SEM", abrir("\\HISPA\\AZAR.SEM"))
         abre("escribir en su carpeta", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\MIO.TXT"))
         abre("leer el diagnóstico del Wi-Fi (WIFI.LOG)", abrir("\\HISPA\\WIFI.LOG"))
-        pedido[0] := 0
+        ; ((DISCOS, 0.8.16) un sector de dentro del volumen: los de las
+        ; tablas de particiones y el primero de cada una sí se leen)
+        pedido[0] := 4096
         pedido[1] := 1
         pedido[2] := nat32(dirección(sector[0]))
         dice("leer el disco en crudo (la 64)", sc(64, 0, nat32(dirección(pedido[0])), 0))

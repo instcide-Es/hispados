@@ -1,0 +1,106 @@
+; =============================================================================
+;  udprueba.cas - (DISCOS, 0.8.16) DPRUEBA.BIN, solo para las pruebas
+;  (castel/pruebas_discos.sh): el cerrojo del núcleo sobre un disco que se
+;  formatea o se particiona (la llamada 251).
+;
+;    DPRUEBA X:        con X:\HOLA.TXT abierto, el disco no se deja tomar; sin
+;                      él, sí: X: deja de estar (no se crea nada en ella),
+;                      otro programa (DPRUEBA /OTRO n) no escribe en el disco
+;                      ni lo toma, el que lo tiene sí escribe; y al soltarlo,
+;                      X: vuelve, con su letra
+;    DPRUEBA /OTRO n   (lo que hace el otro programa con el disco n; hereda el
+;                      modo administrador del que lo lanza)
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UDPrueba
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Mem32, Formato, Particiones
+
+    variable args: arreglo [100] de byte
+    variable pal: arreglo [32] de byte
+    variable sec: arreglo [512] de byte
+    variable ruta: arreglo [32] de byte
+    variable otro_args: arreglo [32] de byte
+
+    función sí_no(b: bool): puntero a byte
+        si b entonces devolver "SE PUEDE" fin
+        devolver "no"
+    fin
+
+    función el_otro(d: nat32): byte
+        variable r: nat32
+        si no pedir_admin() entonces
+            escribir("dprueba (el otro): sin el modo administrador\n")
+            devolver 1
+        fin
+        r := tomar_disco(d)
+        imprimir1("dprueba (el otro): tomar el disco: %s\n", nat32(texto_administrar(r)))
+        si leer_disco(d, 100, 1, sec) entonces
+            imprimir1("dprueba (el otro): escribir en el disco tomado: %s\n", nat32(sí_no(escribir_disco(d, 100, 1, sec))))
+        fin
+        devolver 0
+    fin
+
+    función principal(): byte
+        variable m, r, d, t, letra: nat32
+        variable u: Info_unidad
+        argumentos(args, 100)
+        si no palabra(args, 0, pal, 32) entonces devolver 1 fin
+        a_mayúsculas(pal)
+        si iguales(pal, "/OTRO") entonces
+            si no palabra(args, 1, pal, 32) o no texto_a_natural(pal, d) entonces devolver 1 fin
+            devolver el_otro(d)
+        fin
+        letra := pal[0]
+        si no unidad_de_letra(letra, u) o u.relleno[1] = 0 entonces
+            imprimir1("dprueba: no hay unidad %c:\n", letra)
+            devolver 1
+        fin
+        d := u.relleno[1] - 1
+        formatear(ruta, 32, "%c:\\HOLA.TXT", dirección(letra))
+        m := abrir(ruta)
+        si es_error(m) entonces
+            imprimir1("dprueba: no se abre %s\n", nat32(dirección(ruta[0])))
+            devolver 1
+        fin
+        si no pedir_admin() entonces
+            escribir("dprueba: sin el modo administrador\n")
+            devolver 1
+        fin
+        r := tomar_disco(d)
+        imprimir1("dprueba: con un archivo abierto, tomar el disco: %s\n", nat32(texto_administrar(r)))
+        cerrar(m)
+        r := tomar_disco(d)
+        imprimir1("dprueba: sin archivos abiertos, tomar el disco: %u\n", r)
+        si r <> 0 entonces devolver 1 fin
+        formatear(ruta, 32, "%c:\\NUEVO.TXT", dirección(letra))
+        m := crear(ruta)
+        imprimir1("dprueba: crear un archivo en la unidad mientras tanto: %s\n", nat32(texto_error(m)))
+        si no es_error(m) entonces cerrar(m) fin
+        ; el otro programa
+        formatear(otro_args, 32, "/OTRO %u", dirección(d))
+        t := lanzar("\\DPRUEBA.BIN", otro_args)
+        si no es_error(t) entonces esperar(t) fin
+        ; y el que lo tiene, sí (lo mismo que había)
+        si leer_disco(d, 100, 1, sec) entonces
+            imprimir1("dprueba: el que lo tiene, escribir en el disco: %s\n", nat32(sí_no(escribir_disco(d, 100, 1, sec))))
+        fin
+        r := soltar_disco(d)
+        formatear(ruta, 32, "%c:\\HOLA.TXT", dirección(letra))
+        m := abrir(ruta)
+        dd_dos(r, letra)
+        si es_error(m) entonces escribir("no se lee\n") sino escribir("se lee otra vez\n") fin
+        si no es_error(m) entonces cerrar(m) fin
+        devolver 0
+    fin
+
+    función dd_dos(r: nat32, letra: nat32)
+        variable dd: arreglo [2] de nat32
+        dd[0] := r
+        dd[1] := letra
+        imprimir("dprueba: suelto, %u unidades; %c:\\HOLA.TXT ", dd)
+    fin
+
+fin UDPrueba.

@@ -49,6 +49,11 @@ módulo Discos
 
     público variable discos: arreglo [MAX_DISCOS] de Disco
     público variable cuántos_discos: nat32
+    ; (DISCOS, 0.8.16) el disco que se está formateando o particionando (la
+    ; llamada 251: FORMATEAR, PARTICIONES y Mi equipo): el número de la tarea
+    ; que lo tiene (0: nadie). Mientras lo tiene, en él solo escribe ella (ni
+    ; la FAT, que lo tiene desmontado, ni INSTALAR, ni otro programa)
+    público variable ocupado: arreglo [MAX_DISCOS] de nat32
     variable el_permiso: nat32
 
     ; apunta un disco en un sitio libre de la tabla. Da su número, o
@@ -343,6 +348,7 @@ módulo Discos
         si no discos[d].hay entonces devolver fin
         discos[d].hay := falso
         discos[d].escribible := falso
+        ocupado[d] := 0                         ; (DISCOS) si se estaba formateando, ya no (el número puede ser de otro)
         cuántos_discos := cuántos_discos - 1
     fin
 
@@ -372,6 +378,11 @@ módulo Discos
     público función escribir_sectores(d: nat32, lba: nat32, n: nat32, origen: puntero a byte): bool
         si no vale(d, lba, n) entonces devolver falso fin
         si no discos[d].escribible entonces devolver falso fin
+        ; (DISCOS) se está formateando o particionando: solo escribe quien lo tiene
+        si ocupado[d] <> 0 entonces
+            si actual = nulo entonces devolver falso fin
+            si actual.id <> ocupado[d] entonces devolver falso fin
+        fin
         según discos[d].clase
             caso DE_ATA: devolver Ata.escribir_sectores(discos[d].cuál, lba, n, origen)
             caso DE_AHCI: devolver Ahci.escribir_sectores(discos[d].cuál, lba, n, origen)

@@ -1034,6 +1034,58 @@ módulo Llamadas
         llamada(66, 0, 0, 0)
     fin
 
+    ; ---- (DISCOS, 0.8.16) formatear y particionar: la llamada 251 ----
+    ; (FORMATEAR, PARTICIONES y Mi equipo: particiones.cas) Un disco se
+    ; «toma» (en modo administrador): sus unidades se desmontan (lo pendiente,
+    ; antes, al disco) y solo escribe en él este programa, sector a sector
+    ; (escribir_disco); al «soltarlo», el núcleo lo mira otra vez y monta lo
+    ; que tenga, con las letras de antes. Por qué no se puede:
+    público constante AD_SISTEMA = 1            ; lleva la unidad del sistema
+    público constante AD_ARRANQUE = 2           ; es la memoria de arranque (lleva el sistema en su raíz)
+    público constante AD_SIN_PERMISO = 3        ; el núcleo no deja escribir en él (sin «escritura»)
+    público constante AD_CD = 4                 ; un CD, un DVD o una imagen montada
+    público constante AD_NO_HAY = 5             ; no hay tal disco
+    público constante AD_OCUPADO = 6            ; lo está formateando otro programa
+    público constante AD_ABIERTOS = 7           ; hay archivos abiertos en él
+    público constante AD_NO_ADMIN = 8           ; hace falta el modo administrador
+    público constante AD_IMÁGENES = 9           ; hay una imagen de disco montada desde él
+
+    ; el sector del disco donde empieza la unidad de esa letra (NO_HAY: no
+    ; es un volumen FAT de un disco); su disco, en Info_unidad.relleno[1] - 1
+    público función inicio_de_unidad(letra: nat32): nat32
+        devolver llamada(251, 0, letra, 0)
+    fin
+
+    ; ¿se puede formatear o particionar el disco d? 0, o AD_...
+    público función se_puede_administrar(d: nat32): nat32
+        devolver llamada(251, 1, d, 0)
+    fin
+
+    público función tomar_disco(d: nat32): nat32
+        devolver llamada(251, 2, d, 0)
+    fin
+
+    ; da cuántas unidades ha montado el núcleo al mirarlo otra vez
+    público función soltar_disco(d: nat32): nat32
+        devolver llamada(251, 3, d, 0)
+    fin
+
+    público función texto_administrar(r: nat32): puntero a byte
+        según r
+            caso AD_SISTEMA: devolver "es el disco del sistema (de ahí ha arrancado Hispa-Pentium)"
+            caso AD_ARRANQUE: devolver "es la memoria de arranque de Hispa-Pentium"
+            caso AD_SIN_PERMISO: devolver "el sistema no deja escribir en él (se ha arrancado sin «escritura»)"
+            caso AD_CD: devolver "es un CD, un DVD o una imagen: no se formatea"
+            caso AD_NO_HAY: devolver "no hay tal disco"
+            caso AD_OCUPADO: devolver "lo está formateando o particionando otro programa"
+            caso AD_ABIERTOS: devolver "hay archivos abiertos en él: ciérrelos antes"
+            caso AD_NO_ADMIN: devolver "hace falta el modo administrador"
+            caso AD_IMÁGENES: devolver "hay una imagen de disco montada desde él: desmóntela antes"
+        fin
+        si es_error(r) entonces devolver "este sistema no sabe formatear (un núcleo de antes de la 0.8.16)" fin
+        devolver "no se puede"
+    fin
+
     ; pone en hora el reloj del PC: la fecha y la hora como las guarda la FAT
     ; (PROTEGE, 0.8.5) solo los servicios, el asistente, INSTALAR o el modo
     ; administrador: si no, DENEGADO
