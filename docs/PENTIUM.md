@@ -5457,7 +5457,16 @@ no espera a la ventana del teclado en pantalla (TECLADO.BIN no atiende
 cerrado»); las consolas leen los mandos configurados (MANDOS-1) en el orden de
 dentro, tipo Xbox, por su sitio (el Círculo del DualShock 4 daba la B de la
 NES); y en las pruebas, el Cuadrado del DualShock 4 es la X (la multimedia),
-48 archivos en M: y `SOLO=8` solo con la octava. Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+48 archivos en M: y `SOLO=8` solo con la octava. Y en la batería del PC: «Forma de uso» en la
+columna del Panel (PANEL.BIN) también solo si hace falta (`AJ_HAY_FORMA`, el
+ajuste 38 de solo leer, con `Preferencias.forma_hace_falta`: con ella siempre,
+el Tabulador llevaba a otro sitio); la diferencia con la hora de Internet,
+redondeada (`Zonas.texto_diferencia`: dos días justos salían «1 d 23 h»); y,
+en las pruebas, el saludo de SSH del cortafuegos con 12 s por intento y
+PRUEBA.BIN («ruido») con un rato entre línea y línea (en un anfitrión rápido,
+el primero acababa antes de que corriera el segundo). En el PC no hay
+`mkntfs`: la parte 68 (NTFS y exFAT) se queda sin la partición NTFS en QEMU y
+no cuadra; en el VPS, 78/0. Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
 consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
 (los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
 pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
