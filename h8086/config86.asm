@@ -15,7 +15,9 @@
 %include "nucleo_sim.inc"
         org CFG_ORG
 cfg86_entra:
-        jmp config_pasada           ; (el núcleo llama aquí: CFG_ORG)
+        jmp strict near config_pasada   ; (el núcleo llama aquí: CFG_ORG; 3 octetos)
+        db "C86"                    ; la cabecera: que es CONFIG86.BIN...
+        dw CFG_SELLO                ; ...y de este núcleo (nucleo.asm)
 
 ; lee CONFIG.SYS entero, línea a línea
 config_pasada:

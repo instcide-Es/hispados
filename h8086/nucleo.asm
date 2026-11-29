@@ -2082,3 +2082,9 @@ bss_fin:
 ; la memoria que se reparte (hasta bss_fin se pone a cero al arrancar; lo que
 ; crezca lo pone a cero config_lee)
 fichas      resb N_ARCH * H_TAM_F
+
+; (0.17) el sello de CONFIG86.BIN: sale de dónde están lo último del núcleo y
+; algunas de las rutinas y variables que usa la pieza. Si el núcleo cambia de
+; tamaño en cualquier sitio, el sello cambia, y un CONFIG86.BIN de otro núcleo
+; no se ejecuta (config.inc, cfg86_carga). La pieza lo lleva en su cabecera
+CFG_SELLO   equ ((fichas - $$) + 3 * (dv_fin - $$) + 5 * (h_es - $$) + 7 * (linea - $$) + 11 * (cf_dice - $$) + 13 * (pon_cad - $$) + VERSION10) & 0xFFFF

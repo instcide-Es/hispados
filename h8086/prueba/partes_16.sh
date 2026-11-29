@@ -154,3 +154,24 @@ esta f1 "FICHAS: 3Ch=04" "N5: sin fichas, 3Ch da el error 4: "
 apaga
 if cmp -s <(mtype -i $T/a.img ::Y.TXT) $T/Y.TXT; then ok "N5: desde fuera, Y.TXT conserva lo que tenía"; else ko "N5: Y.TXT se ha vaciado ($(mdir -i $T/a.img ::Y.TXT 2> /dev/null | grep -i 'Y *TXT'))"; fi
 }
+
+# ---- (0.17) un CONFIG86.BIN que no es de este núcleo (otro sello) o cortado:
+# no se ejecuta (sus llamadas irían a otro sitio y no se arrancaría): se dice y
+# se arranca sin leer CONFIG.SYS ----
+p_cfg86_malo() {
+echo "== Hispa-8086: un CONFIG86.BIN de otro núcleo, o cortado, no se ejecuta =="
+local c
+for c in otro cortado; do
+  cp $IMG/hispa8086-360.img $T/a.img
+  printf 'FILES=20\r\nDEVICE=\\SALUDO.SYS\r\n' > $T/CONFIG.SYS
+  mcopy -o -i $T/a.img $T/CONFIG.SYS build/SALUDO.SYS ::
+  cp build/CONFIG86.BIN $T/C86.BIN
+  if [ $c = otro ]; then printf '\x00\x00' | dd of=$T/C86.BIN bs=1 seek=6 conv=notrunc 2> /dev/null; else head -c 4 build/CONFIG86.BIN > $T/C86.BIN; fi
+  mcopy -o -i $T/a.img $T/C86.BIN ::CONFIG86.BIN
+  arranca $T/a.img 486
+  pantalla x$c
+  esta x$c "CONFIG86.BIN no es de este núcleo: no se lee CONFIG.SYS." "$c: lo dice: "
+  esta x$c "A:\\>" "$c: y arranca igual: "
+  apaga
+done
+}

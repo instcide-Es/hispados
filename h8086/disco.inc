@@ -1463,7 +1463,7 @@ dir_hueco:
         mov ax, [di_clus]
         call fat_pon
         pop ax
-        jc .mal                     ; (N3) no se ha podido enlazar
+        jc .lleno                   ; (N3) no se ha podido enlazar (AX: el error)
         push ax
         call clus_cero
         pop ax
