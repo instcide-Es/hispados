@@ -160,8 +160,8 @@ GRUPOS = [
      'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
      ['red', 'tls', 'navega', 'correo', 'ssh', 'tailscal', 'wifi']),
     ('juegos', 'Todos los juegos',
-     'Los juegos de Hispa-Pentium, con el sonido y los programas de Windows (DirectX) para los de Windows',
-     ['juegos', 'sonido', 'win32']),
+     'Los juegos de Hispa-Pentium, las consolas (Hispa-Nes, Hispa-System e Hispa-Spectrum), con el sonido y los programas de Windows (DirectX) para los de Windows',
+     ['juegos', 'consolas', 'sonido', 'win32']),     # (CONSOLAS, 0.8.16) y las consolas
     ('multimedia', 'Multimedia',
      'El Reproductor de música, el sonido, el Mirador de imágenes, Pintura e Hispa-PDF',
      ['reproduc', 'sonido', 'mirador', 'pintura', 'pdf']),
