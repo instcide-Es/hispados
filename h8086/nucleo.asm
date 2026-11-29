@@ -31,6 +31,7 @@
 ; =============================================================================
         cpu 8086
         bits 16
+        [map symbols nucleo.map]    ; (0.17) para CONFIG86.BIN: sim86.py
         org 0x10                    ; (ver «el puente», aquí abajo)
 
 DOS_MAYOR   equ 3                   ; lo que contesta INT 21h/30h: el nivel
@@ -42,6 +43,10 @@ DIR_MAX     equ 64                  ; letras del directorio de trabajo
 PILA_TAM    equ 768
 VERSION10   equ 16                  ; la versión del núcleo (0.16: el 16)
 FILES_MAX   equ 64                  ; lo más que admite FILES= de CONFIG.SYS
+CFG_ORG     equ 0xFA00              ; (0.17) dónde va CONFIG86.BIN en el segmento del núcleo:
+CFG_TAM     equ 0x5E0               ; por encima de las tablas más grandes (FILES=64 y
+DV_TAM      equ 640                 ; (0.17) los DEVICE= guardados (sin espacio en NUCLEO86.SYS)
+                                    ; BUFFERS=30: hasta unos 9840h) y por debajo de FFE0h
 
 ; el procesador
 CPU_8086    equ 0
@@ -1947,6 +1952,9 @@ cf_tope     resw 1                  ; el segmento donde acaba el núcleo
 cf_arg      resw 1
 cf_tope2    resw 1
 cf_bueno    resw 1                  ; (N8) el tope de lo ya instalado de este DEVICE= (0: nada)
+dv_fin      resw 1                  ; (0.17) hasta dónde llegan los DEVICE= guardados (dv_lineas)
+dv_lineas   resb DV_TAM             ; (0.17) los DEVICE= que guarda CONFIG86.BIN: el sitio de la
+                                    ; ruta en la línea (un octeto) y la línea con su 0
 dv_ss       resw 1                  ; (N11) la pila de quien pide algo a un controlador
 dv_sp       resw 1
 dv_dentro   resb 1                  ; (N11) 1: ya en la pila del núcleo (dev_pide)

@@ -105,3 +105,22 @@ pantalla k3
 esta k3 "sigue vivo" "N7: EDITAR con un nombre de 110 letras no se estropea, y el sistema sigue: "
 apaga
 }
+
+# ---- (0.17) CONFIG86.BIN, lo que lee CONFIG.SYS, aparte del núcleo: sin él,
+# el disquete arranca igual (sin leer CONFIG.SYS) y lo dice ----
+p_cfg86() {
+echo "== Hispa-8086: CONFIG86.BIN aparte; sin él, se arranca sin CONFIG.SYS y se dice =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf 'FILES=20\r\nDEVICE=\\SALUDO.SYS\r\n' > $T/CONFIG.SYS
+mcopy -o -i $T/a.img $T/CONFIG.SYS build/SALUDO.SYS ::
+mdel -i $T/a.img ::CONFIG86.BIN
+arranca $T/a.img 486
+pantalla g1
+esta g1 "Sin CONFIG86.BIN: no se lee CONFIG.SYS." "sin CONFIG86.BIN, lo dice: "
+esta g1 "A:\\>" "y arranca igual, hasta el indicador: "
+escribe "limpiar"; escribe "mostrar saludo"; escribe "eco sigue"
+pantalla g2
+noesta g2 "SALUDO" ""
+esta g2 "sigue" "sin CONFIG.SYS (SALUDO no se ha cargado), el sistema va: "
+apaga
+}
