@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Usbhid
 
-    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc, Mmreloj, Formato, Multiboot, Textos32, Video     ; (MANDOS-1) Formato: el nombre de cada mando; (MULTIMEDIA) Mmreloj: los sucesos de los mandos, con su hora
+    importar Usb, Usbbase, Consola, Raton, Tareas, Registro, Mem32, Hiddesc, Mmreloj, Formato, Multiboot, Textos32, Video, Touchpad     ; (TABLETA-4) Touchpad; (MANDOS-1) Formato: el nombre de cada mando; (MULTIMEDIA) Mmreloj: los sucesos de los mandos, con su hora
 
     constante MAX_HID = 6
     ; (PANEL) lo que dice el Panel de control (Teclado: el retardo y la velocidad de repetición)
@@ -50,6 +50,9 @@ módulo Usbhid
         movidos: nat32                          ; (MANDOS-1) los informes de un ratón Bluetooth ya apuntados (los 6 primeros)
         táctil: bool                            ; (TABLETA) una pantalla táctil USB (o la tableta de QEMU con «tabletausb»)
         seguidos: nat32                         ; (TABLETA-3) los fallos de su tubería desde la última lectura buena
+        ptp: bool                               ; (TABLETA-4) un touchpad de precisión: sus dedos (el modo de entrada a 3)
+        de_ptp, de_ratón: nat32                 ; (TABLETA-4) los informes de cada clase que han llegado
+        seg, en_seg, máx_seg: nat32             ; (TABLETA-4) los de los dedos en el segundo de ahora y los más en uno
     fin
 
     ; (MULTIMEDIA) los mandos de juegos USB (HID genéricos: joystick, mando,
@@ -201,6 +204,92 @@ módulo Usbhid
     ; -------------------------------------------------------------------------
     ;  El ratón (dónde va cada cosa lo dice hiddesc.cas; I2CHID)
     ; -------------------------------------------------------------------------
+    ; (TABLETA-4) ¿es la interfaz n (un ratón) un touchpad de precisión? Su
+    ; descriptor de informe: un digitalizador 0D:05 con dedos (tocando, X e Y
+    ; absolutos) y el «modo de entrada» (0D:52) en una característica. Si lo
+    ; es: el protocolo de informes (SET_PROTOCOL 1) y el modo a 3 (SET_REPORT
+    ; de la característica). Falso si no (sigue como un ratón)
+    variable q_modo: arreglo [24] de byte
+    función prepara_ptp(n: nat32, a: nat32, interfaz: nat32): bool
+        variable r: ent32
+        variable m: nat32
+        variable d: arreglo [6] de nat32
+        r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
+        descriptor_largo := 0
+        si r > 0 entonces descriptor_largo := nat32(r) fin
+        si descriptor_largo = 0 entonces devolver falso fin
+        absoluto_con_botón := falso
+        mira_descriptor(hids[n])
+        si no hids[n].dis.táctil o hids[n].dis.digitalizador <> 5 entonces devolver falso fin
+        m := pon_modo_usb(hids[n].dis, q_modo, 3)
+        si m = 0 entonces
+            apunta1("usb: touchpad de precisión (aparato %u): su modo de entrada no se entiende: va como un ratón\n", a)
+            devolver falso
+        fin
+        r := control(a, 0x21, 0x0B, 1, interfaz, nulo, 0)          ; SET_PROTOCOL: el de informes
+        si control(a, 0x21, 0x09, 0x0300 ob hids[n].dis.modo_id, interfaz, q_modo, m) < 0 entonces
+            apunta1("usb: touchpad de precisión (aparato %u): no acepta el modo de entrada 3: va como un ratón\n", a)
+            control(a, 0x21, 0x0B, 0, interfaz, nulo, 0)            ; (otra vez el de arranque)
+            devolver falso
+        fin
+        hids[n].ptp := cierto
+        hids[n].largo := 64
+        ; sus medidas, a las del analizador (las de un Synaptics: 4000 de ancho)
+        tp_x_mín := 1472
+        tp_x_máx := 5472
+        tp_y_mín := 1408
+        tp_y_máx := 1408 + ent32((hids[n].dis.t_y_máx - hids[n].dis.t_y_mín) * 4000 div mayor_uno(hids[n].dis.t_x_máx - hids[n].dis.t_x_mín))
+        tp_varios_dedos := hids[n].dis.t_cuenta_bits <> 0
+        tp_clickpad := hids[n].dis.t_n_botones = 1
+        tp_usb := cierto
+        si tp_tipo = TP_NO entonces tp_tipo := TP_SYNAPTICS fin
+        d[0] := a
+        d[1] := aparatos[a].fabricante
+        d[2] := aparatos[a].producto
+        d[3] := hids[n].dis.t_x_máx
+        d[4] := hids[n].dis.t_y_máx
+        d[5] := hids[n].dis.modo_id
+        apunta("usb: touchpad de precisión (aparato %u, %04X:%04X): X hasta %u, Y hasta %u; el modo de entrada (informe %u) a 3: los dedos, como en Windows\n", d)
+        devolver cierto
+    fin
+
+    función mayor_uno(n: nat32): nat32
+        si n < 1 o n > 0x7FFFFFFF entonces devolver 1 fin
+        devolver n
+    fin
+
+    ; (TABLETA-4) un informe del touchpad de precisión: el primer dedo (dónde,
+    ; si toca), cuántos y el botón; al analizador (Raton.tp_de_usb). El de
+    ; ratón (otro informe), por si acaso, como un ratón
+    función informe_ptp(ref h: Hid, p: puntero a byte, n: nat32)
+        variable x, yy, dedos, b: nat32
+        variable tocando: bool
+        variable z, w, xx, y2: ent32
+        si no lee_toque(h.dis, p, n, tocando, x, yy, dedos) entonces
+            h.de_ratón := h.de_ratón + 1
+            informe_ratón(h, p, n)
+            devolver
+        fin
+        h.de_ptp := h.de_ptp + 1
+        si tics div 100 <> h.seg entonces
+            h.seg := tics div 100
+            h.en_seg := 0
+        fin
+        h.en_seg := h.en_seg + 1
+        si h.en_seg > h.máx_seg entonces h.máx_seg := h.en_seg fin
+        si dedos = 0 y tocando entonces devolver fin              ; (los que siguen a otro, en el modo híbrido)
+        b := botones_toque(h.dis, p, n)
+        z := 0
+        si tocando entonces z := 60 fin
+        w := 4
+        si dedos <> 0xFFFFFFFF y dedos >= 2 entonces w := 0 fin
+        si dedos <> 0xFFFFFFFF y dedos >= 3 entonces w := 1 fin
+        ; de sus medidas a las del analizador (Y hacia arriba, como un Synaptics)
+        xx := 1472 + ent32((x - h.dis.t_x_mín) * 4000 div mayor_uno(h.dis.t_x_máx - h.dis.t_x_mín))
+        y2 := tp_y_mín + ent32((h.dis.t_y_máx - yy) * 4000 div mayor_uno(h.dis.t_x_máx - h.dis.t_x_mín))
+        tp_de_usb(xx, y2, z, w, b yb 7)
+    fin
+
     ; (TABLETA) un informe de una pantalla táctil USB: dónde y si se toca (con
     ; la pantalla girada, el punto de la girada, como en i2chid.cas)
     función informe_táctil(ref h: Hid, p: puntero a byte, n: nat32)
@@ -444,7 +533,13 @@ módulo Usbhid
             r := control(a, 0x21, 0x0B, 0, interfaz, nulo, 0)
             arranque := r >= 0
         fin
-        si aparatos[a].interfaces[k].protocolo = 0 entonces
+        ; (TABLETA-4) un ratón que es un touchpad de precisión (el de la base de
+        ; la Acer, Synaptics 06CB:2968): como Windows y Linux, el protocolo de
+        ; informes y el «modo de entrada» a 3: llegan los dedos (si no, iba en
+        ; el de arranque: 3 octetos, a tirones)
+        si aparatos[a].interfaces[k].protocolo = 2 y prepara_ptp(n, a, interfaz) entonces
+            arranque := falso
+        sino si aparatos[a].interfaces[k].protocolo = 0 entonces
             ; (MULTIMEDIA) ni teclado ni ratón de arranque: un mando de juegos, si su
             ; descriptor de informe lo dice (si no, no se atiende, como antes).
             ; (0.8.15) Antes de decirle nada (SET_IDLE): a lo que no es un mando,
@@ -466,7 +561,10 @@ módulo Usbhid
             fin
         fin
         control(a, 0x21, 0x0A, 0, interfaz, nulo, 0)
-        si hids[n].táctil entonces
+        si hids[n].ptp entonces
+            ratones := ratones + 1               ; (TABLETA-4) el touchpad de precisión
+            hay_ratón_usb := cierto
+        sino si hids[n].táctil entonces
             pantallas_táctiles := pantallas_táctiles + 1            ; (TABLETA)
             hay_ratón_usb := cierto
         sino si aparatos[a].interfaces[k].protocolo = 0 entonces
@@ -568,7 +666,9 @@ módulo Usbhid
                         si r > 0 entonces
                             hids[i].seguidos := 0       ; (TABLETA-3) era un fallo de paso: cuenta
                             informes := informes + 1
-                            si hids[i].táctil entonces
+                            si hids[i].ptp entonces
+                                informe_ptp(hids[i], tubo_datos(hids[i].tubo), nat32(r))       ; (TABLETA-4)
+                            sino si hids[i].táctil entonces
                                 informe_táctil(hids[i], tubo_datos(hids[i].tubo), nat32(r))    ; (TABLETA)
                             sino si hids[i].mando <> 0 entonces
                                 informe_mando(hids[i], tubo_datos(hids[i].tubo), nat32(r))     ; (MULTIMEDIA)
@@ -704,6 +804,11 @@ módulo Usbhid
                     fin
                     repite := 0
                     teclados := teclados - 1
+                sino si hids[i].ptp entonces
+                    tp_de_usb(0, 0, 0, 4, 0)            ; (TABLETA-4) sin dedo ni botón
+                    ratones := ratones - 1
+                    hids[i].ptp := falso
+                    tp_usb := falso
                 sino si hids[i].táctil entonces
                     toque_de_fuera(0, 1, 0, 1, falso)   ; (TABLETA) el dedo, suelto
                     pantallas_táctiles := pantallas_táctiles - 1
@@ -1202,6 +1307,15 @@ módulo Usbhid
         d[1] := informes
         d[2] := fallos_tubo
         apunta("usb: a los %u s: %u informes de teclados y ratones, %u fallos de sus tuberías", d)
+        ; (TABLETA-4) los touchpads de precisión: cuántos informes llegan y de qué clase
+        para i desde 0 hasta MAX_HID - 1 hacer
+            si hids[i].usado y hids[i].ptp entonces
+                d[0] := hids[i].de_ptp
+                d[1] := hids[i].máx_seg
+                d[2] := hids[i].de_ratón
+                apunta("; el touchpad de precisión: %u informes de los dedos (hasta %u en un segundo) y %u de ratón", d)
+            fin
+        fin
         si último_largo <> 0 entonces
             apunta1("; el último de un ratón, %u octetos:", último_largo)
             i := 0

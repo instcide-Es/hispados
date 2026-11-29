@@ -387,7 +387,7 @@ módulo Raton
     público función tp_pulso()
         variable b: nat32
         b := sin_interrupciones()
-        si modo_tp o tp_simulado entonces
+        si modo_tp o tp_simulado o tp_usb entonces
             mira_teclas()
             tp_reloj(tics)
             aplica_tp()
@@ -398,6 +398,22 @@ módulo Raton
             cap_hecha := cierto
         fin
         reponer(b)
+    fin
+
+    ; (TABLETA-4) un touchpad de precisión USB (usbhid.cas: el 06CB:2968 de la
+    ; base de la Acer), con los dedos ya leídos: al mismo analizador que los
+    ; Synaptics PS/2 (touchpad.cas: la aceleración suave, tocar para hacer
+    ; clic, dos dedos para la rueda, los bordes). x e y, ya en sus medidas
+    ; (tp_x_mín...); z, la presión (0: sin dedo); w, el ancho (0: dos dedos)
+    público variable tp_usb: bool
+    público función tp_de_usb(x: ent32, yy: ent32, z: ent32, w: ent32, b: nat32)
+        variable k: nat32
+        k := sin_interrupciones()
+        mira_teclas()
+        tp_paquete(x, yy, z, w, b, tics)
+        aplica_tp()
+        último_toque := falso
+        reponer(k)
     fin
 
     ; (TOUCHPAD) un octeto de RATON /INYECTA, como si llegara del touchpad (solo con «tp_simulado»)
