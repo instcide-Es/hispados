@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -921,6 +921,26 @@ módulo Dispositivos
             pon(uno.detalle, táctil_detalle, 80)
             lleva(EST_FUNCIONA, "i2chid.cas")
             uno.padre := p
+            añade()
+        fin
+        ; (BT-UART) el Bluetooth de la UART (la RTL8723BS de las tabletas Bay Trail)
+        si Uartbt.ub_hay entonces
+            empieza(BUS_PLACA, 0x0C90)
+            uno.clase := 0x0E0101
+            pon(uno.pnp, dirección(Uartbt.ub_hid[0]), 16)
+            pon(uno.nombre, "Bluetooth Realtek RTL8723BS (por la UART)", 48)
+            si hay_servicio_bt() entonces
+                si estado_bt = BTE_FALLO entonces lleva(EST_ERROR, "BT.BIN") sino lleva(EST_FUNCIONA, "BT.BIN") fin
+                dd[0] := nat32(dirección(texto_bt[0]))
+                dd[1] := Uartbt.ub_baudios
+                formatear(uno.detalle, 80, "Bluetooth: %s (H5 a %u baudios)", dd)
+            sino si sin_bt entonces
+                lleva(EST_APAGADO, "uartbt.cas")
+                pon(uno.detalle, "Bluetooth: apagado («sinbt»)", 80)
+            sino
+                lleva(EST_FUNCIONA, "uartbt.cas")
+                pon(uno.detalle, "Bluetooth: el servicio BT.BIN no está en marcha", 80)
+            fin
             añade()
         fin
         si Acel.acel_hay entonces

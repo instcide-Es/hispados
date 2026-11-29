@@ -247,12 +247,28 @@ módulo I2cacpi
     fin
 
     función atiende_bateria(nada: nat32)
-        variable q, l, v, i, pct, carga, vez, dis, cic: nat32
+        variable q, l, v, i, pct, carga, vez, dis, cic, l_antes, d_antes, d_tal: nat32
         vez := 0
+        l_antes := 0xFFFFFFFE
+        d_antes := 0xFFFFFFFE
         mientras cierto hacer
             q := b_lee(b_queda)
             l := b_lee(b_llena)
             dis := b_diseño(l)
+            ; (MANDOS-1) las dos lecturas tal cual (la carga llena y la
+            ; DesignCapacity, 3Ch), al registro del arranque cada vez que
+            ; cambian: el medidor ajusta su «carga llena» (en el Acer, 8275 y
+            ; luego 7368 de 8400)
+            d_tal := b_lee(0x3C)
+            si l <> l_antes o d_tal <> d_antes entonces
+                b_dd[0] := b_llena
+                b_dd[1] := l
+                b_dd[2] := d_tal
+                b_dd[3] := vez * 30
+                apunta("batería: (por I2C) lecturas: carga llena (%02Xh) %u, DesignCapacity (3Ch) %u (a los %u s)\n", b_dd)
+                l_antes := l
+                d_antes := d_tal
+            fin
             cic := b_ciclos()
             v := b_lee(b_voltios)
             i := b_lee(b_corriente)
@@ -661,6 +677,9 @@ módulo I2cacpi
         pon_uno(x, c, "\\ACPI.BIN", "\\HISPA\\ACPI.BIN", "\\HISPA\\ACPI.ANT")
         pon_uno(x, c, "\\WIFI.BIN", "\\HISPA\\WIFI.BIN", "\\HISPA\\WIFI.ANT")
         pon_uno(x, c, "\\I2C.TXT", "\\I2C.TXT", nulo)
+        ; (BT-UART) el Bluetooth de la UART: lo aprendido y BT.BIN
+        pon_uno(x, c, "\\UART.TXT", "\\UART.TXT", nulo)
+        pon_uno(x, c, "\\BT.BIN", "\\HISPA\\BT.BIN", "\\HISPA\\BT.ANT")
     fin
 
     ; al arrancar: da cuántos HID se ponen en marcha

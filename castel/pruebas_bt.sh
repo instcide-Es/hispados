@@ -37,7 +37,7 @@ QM="-device qemu-xhci,id=x -chardev socket,id=bt,host=127.0.0.1,port=$PU -device
 # (a) emparejar el teclado y el ratón; el teclado teclea «hola» e Intro
 $R/build/usbredir_bt $PU --estado $X/estado --teclea 'hola\n' 2> $X/redir1.txt &
 sleep 0.5
-QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/d.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 3" "bt /buscar" \
+QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/d.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 3" "bt /buscar" ":pausa 9" \
   "bt /emparejar DE:AD:BA:BE:10:01" ":pausa 12" "bt /emparejar DE:AD:BA:BE:11:02" ":pausa 8" "bt" ":pausa 2" "type bt.log" ":pausa 2" "type bt.ini" ":pausa 1" > $X/q1.sal 2>&1
 wait
 S=$X/q1.sal
@@ -45,7 +45,7 @@ mira "QEMU, usb-redir: el núcleo ve el adaptador Bluetooth (E0/01/01) y BT.BIN 
   "^bt: el aparato [0-9]* (0A12:0001) es un adaptador Bluetooth: lo lleva BT.BIN" "^bt: Adaptador: CSR 0A12:0001" \
   "^bt: Versión: Bluetooth 4.2" "^bt: Dirección: xx:xx:xx:xx:3F:21$" "^bt: Encendido: los emparejados se pueden conectar"
 mira "BT /BUSCAR: el teclado (con su nombre por EIR), el ratón (su nombre, preguntado) y el ratón BLE" \
-  "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "Ratón de prueba (ratón), DE:AD:BA:BE:11:02" "Ratón BLE (ratón), .*BLE (HID): emparejarlo llega en la etapa 2 b"
+  "Teclado de prueba (teclado), DE:AD:BA:BE:10:01" "Ratón de prueba (ratón), DE:AD:BA:BE:11:02" "Ratón BLE (ratón), .*BLE (HID), sin emparejar"
 mira "emparejar el teclado: el código, a teclear en él (sin escribirlo en el registro), y luego SDP y HID con el de arranque" \
   "^Escriba [0-9]\{6\} en el teclado «Teclado de prueba» y pulse Intro" "^Emparejado con Teclado de prueba" \
   "^bt: HID listo: xx:xx:xx:xx:10:01 (Teclado de prueba), con el protocolo de arranque" "^bt: un teclado Bluetooth (ranura 0), con el protocolo de arranque"
@@ -81,7 +81,7 @@ rm -f $X/estado_g
 $R/build/usbredir_bt $PU --estado $X/estado_g --teclea 'hola' 2> $X/redir4.txt &
 sleep 0.5
 QEMU_MAS="$QM" CAPTURAS=$X MEMORIA=64 ESCRIBE=1 DISCO=$X/g.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $K ":pausa 9" ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 2" \
-  ":captura bt1" ":clic 590 370" ":pausa 4" ":clic 328 139" ":pausa 14" ":captura bt2" ":clic 300 185" ":pausa 1" ":clic 174 497" ":pausa 2" ":captura bt3" ":pausa 10" ":captura bt4" > $X/q4.sal 2>&1
+  ":captura bt1" ":clic 590 370" ":pausa 10" ":clic 328 139" ":pausa 14" ":captura bt2" ":clic 300 185" ":pausa 1" ":clic 174 497" ":pausa 2" ":captura bt3" ":pausa 10" ":captura bt4" > $X/q4.sal 2>&1
 wait
 S=$X/q4.sal
 mira "el escritorio: con un adaptador, Configuración tiene «Bluetooth», que abre su ventana (BT /VENTANA)" "^escritorio: Panel de control > Bluetooth$" "^escritorio: lanzo .BT.BIN"

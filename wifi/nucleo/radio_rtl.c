@@ -977,6 +977,214 @@ static void pon_variante(int v)
 	rf_pon(0x00, bRFRegOffsetMask, v == 5 ? 0 : 0x10000);
 }
 
+/* (BT-UART) La coexistencia con el Bluetooth del mismo chip (los dos van por
+ * la misma antena: la RTL8723BS es «1ant»). Lo de Linux
+ * (HalBtc8723b1Ant.c), en pequeño: sin el Bluetooth en marcha, la antena es
+ * del Wi-Fi (InitHwConfig «bWifiOnly», como hasta ahora); con él, la PTA
+ * (SetAntPath BTC_ANT_PATH_PTA: el Wi-Fi y el Bluetooth por turnos, según
+ * la tabla 6C0h-6CCh) y, con un teclado o un ratón conectados, los turnos
+ * del firmware («PS-TDMA», la H2C 60h) para que no se corten:
+ *   0  sin Bluetooth: la antena, al Wi-Fi (CoexTable 0, PS-TDMA apagado)
+ *   1  el Bluetooth encendido, sin nada conectado: la PTA, CoexTable 0 y
+ *      PS-TDMA apagado (halbtc8723b1ant_PsTdma(false, 8): busca y empareja)
+ *   2  con un teclado o un ratón (HID): la PTA, CoexTable 5 y PS-TDMA 6
+ *      (halbtc8723b1ant_ActionBtScoHidOnlyBusy)
+ * Lo dice WIFI.BIN cada 2 s, con lo que sabe el núcleo del Bluetooth (la
+ * DATO_BT: el de la UART, BT.BIN). */
+static void coex_tabla(d32 a, d32 b, d32 c, o8 d)
+{
+	wr32(0x6c0, a);
+	wr32(0x6c4, b);
+	wr32(0x6c8, c);
+	wr8(0x6cc, d);
+}
+
+/* (Bluetooth-2, 29/11: en el Acer, el Bluetooth no oía nada, con el Wi-Fi y
+ * sin él) Lo que Linux hace al empezar con el Bluetooth y aquí faltaba:
+ *  - «BT TRx Mask on» (halbtc8723b1ant_SetAntPath con bInitHwCfg): el
+ *    registro 3Ch de la radio del Bluetooth a 15h, por el buzón del
+ *    firmware del Wi-Fi (la H2C 67h: el valor y luego la dirección, como
+ *    halbtcoutsrc_SetBtReg). Lo pierde el Bluetooth cada vez que se le
+ *    reinicia por su patilla (BT.BIN, al arrancar): se repite cada vez que
+ *    el Bluetooth aparece;
+ *  - la llave de la antena a la PTA (GNT_BT alto, WLAN_ACT por la PTA, 67h
+ *    bit 5, 39h, 974h, 944h, 930h) y, con el Wi-Fi conectado, su canal al
+ *    firmware del Bluetooth (H2C 66h).
+ * Los estados: 0 sin Bluetooth; 1 encendido (PTA, tabla 0, PS-TDMA
+ * apagado); 2 con algo conectado (tabla 5, PS-TDMA 6); 3 buscando o
+ * emparejando (con el Wi-Fi conectado, la PTA con la tabla 7, el Bluetooth
+ * primero, como ActionBtInquiry; sin él —Bluetooth-3: el Acer no llegaba a
+ * conectar el ratón BLE, 3Eh, con la antena por turnos—, la antena fija
+ * para el Bluetooth mientras dura, que es poco); 4 la antena fija para el
+ * Bluetooth («btantena»: SetAntPath BTC_ANT_PATH_BT con el Wi-Fi como
+ * apagado, IpsNotify: GNT_BT alto, 67h bit 5 a 0, 4Ch[24:23] a 0 y 948h el
+ * camino del Bluetooth: 280h con la antena en S1, 0 en S0). */
+static void bt_mascara(void)
+{
+	o8 a[4] = { 0x00, 0x0d, 0x15, 0x00 }, b[4] = { 0x10, 0x0c, 0x00, 0x3c };
+
+	h2c(0x67, a, 4);
+	espera_ms(200);
+	h2c(0x67, b, 4);
+	hl_log(2, "rtl: coexistencia: «BT TRx Mask on» (la radio del Bluetooth, 3Ch = 15h, por la H2C 67h)\n");
+}
+
+static void gnt_bt(int alto)
+{
+	d32 ver = ((d32)fw_ver << 16) | fw_sub;
+	o8 p[1];
+
+	if (ver >= 0x180000) {
+		p[0] = alto ? 1 : 0;
+		if (alto || rd8(0x765) != 0)
+			h2c(0x6E, p, 1);
+	} else
+		wr8(0x765, alto ? 0x18 : 0x0);
+}
+
+static int coex_canal_dicho = -1;
+static int coex_ahora;
+static int coex_fija;	/* (Bluetooth-5) la antena, ahora fija para el Bluetooth */
+
+/* la antena fija para el Bluetooth (BTC_ANT_PATH_BT, con el Wi-Fi como apagado) */
+static void antena_bt_fija(void)
+{
+	static const o8 apagado[5] = { 0x08, 0, 0, 0, 0 };
+	d32 x;
+
+	coex_fija = 1;
+	gnt_bt(1);
+	wr8(0x76e, 0x4);
+	wr8(0x67, rd8(0x67) & ~0x20);	/* el Bluetooth elige S0/S1 */
+	x = rd32(REG_LEDCFG0);
+	wr32(REG_LEDCFG0, x & ~(BIT(23) | BIT(24)));	/* la antena, por BT_RFE_CTRL */
+	wr32(0x948, ant_path ? 0x0 : 0x280);	/* BTC_ANT_PATH_BT */
+	coex_tabla(0xaaaaaaaa, 0xaaaaaaaa, 0xffffff, 0x3);
+	h2c(0x60, apagado, 5);
+}
+
+static int rtl_coex_fija(void)
+{
+	if (!coex_ahora)
+		return coex_ahora;	/* (sin la máscara aún: rtl_coex lo hace al aparecer) */
+	antena_bt_fija();
+	hl_log(2, "rtl: coexistencia con el Bluetooth del chip: emparejando sin red: la antena FIJA para el Bluetooth mientras tanto (948h %08X, 765h %02X, 67h %02X, 4Ch %08X)\n",
+	       rd32(0x948), rd8(0x765), rd8(0x67), rd32(REG_LEDCFG0));
+	return 3;
+}
+
+int rtl_coex(int estado)
+{
+	static const o8 apagado[5] = { 0x08, 0, 0, 0, 0 };
+	static const o8 hid[5] = { 0x61, 0x20, 0x03, 0x11, 0x11 };
+	d32 x;
+
+	if (!vivo || !encendida || !bt_existe)
+		return coex_ahora;
+	/* (con el Wi-Fi conectado, su canal al Bluetooth; si cambia, otra vez) */
+	if (estado && (asociado ? rtl_canal : 0) != coex_canal_dicho) {
+		o8 c[3] = { asociado ? 1 : 0, asociado ? (o8)rtl_canal : 0, asociado ? 0x20 : 0 };
+		h2c(0x66, c, 3);
+		coex_canal_dicho = asociado ? rtl_canal : 0;
+	}
+	{
+		/* (Bluetooth-3) al emparejar sin Wi-Fi conectado, la antena fija: el
+		 * estado 3 se lleva como el 4, y si el Wi-Fi se conecta, se cambia */
+		static int asoc_antes = -1;
+		if (estado == coex_ahora && ((estado != 3 && estado != 6) || asociado == asoc_antes))
+			return coex_ahora;
+		asoc_antes = asociado;
+		if ((estado == 3 || estado == 6) && !asociado && coex_ahora) {
+			/* (Bluetooth-5) buscando sin red, también fija: con el mando
+			 * conectado y la antena por turnos (tabla 0) no llegaba ni un
+			 * anuncio BLE */
+			rtl_coex_fija();
+			coex_ahora = estado;
+			return estado;
+		}
+	}
+	if (estado && !coex_ahora) {
+		/* el Bluetooth acaba de aparecer: la llave de la antena y su máscara */
+		rf_pon(0x1, 0xfffff, 0x780);	/* (WiFi TRx Mask on) */
+		gnt_bt(1);
+		wr8(0x76e, 0x4);
+		wr8(0x67, rd8(0x67) | 0x20);
+		wr8(0x39, rd8(0x39) | 0x8);
+		wr8(0x974, 0xff);
+		wr8(0x944, rd8(0x944) | 0x3);
+		wr8(0x930, 0x77);
+		bt_mascara();
+		coex_canal_dicho = -1;
+	}
+	coex_fija = 0;
+	if (estado == 0) {
+		antena_solo_wifi();
+		pon_variante(0);
+	} else if (estado == 4) {
+		antena_bt_fija();
+	} else {
+		/* (Bluetooth-4) de la fija (o de lo que sea) a los turnos: la llave
+		 * entera otra vez —la antena por el 64h (4Ch[23]), el Wi-Fi elige
+		 * S0/S1 (67h bit 5), GNT_BT por la PTA (bajo, siempre: el 765h no
+		 * dice lo puesto por el firmware) y WLAN_ACT por la PTA—; en el Acer
+		 * se quedaba 4Ch 00608282 y 67h 00 y el Wi-Fi ya no oía el canal 1 */
+		wr32(REG_LEDCFG0, (rd32(REG_LEDCFG0) | BIT(23)) & ~BIT(24));
+		wr8(0x67, rd8(0x67) | 0x20);
+		{
+			d32 ver = ((d32)fw_ver << 16) | fw_sub;
+			o8 q[1] = { 0 };
+			if (ver >= 0x180000)
+				h2c(0x6E, q, 1);
+			else
+				wr8(0x765, 0x0);
+		}
+		wr8(0x76e, 0xc);
+		pon_variante(2);	/* la PTA (BTC_ANT_PATH_PTA) */
+		if (estado == 2) {
+			coex_tabla(0x5a5a5a5a, 0xaaaa5a5a, 0xffffff, 0x3);
+			h2c(0x60, hid, 5);
+		} else if ((estado == 3 || estado == 6) && asociado) {
+			/* (Bluetooth-4) con red, buscando o emparejando: por turnos con el
+			 * PS-TDMA 20 y la tabla 4 (ActionBtInquiry con el Wi-Fi ocupado);
+			 * con la tabla 7 sola (todo para el Bluetooth) se perdía la red */
+			static const o8 t20[5] = { 0x61, 0x3f, 0x03, 0x11, 0x10 };
+			coex_tabla(0x55555555, 0xaaaa5a5a, 0xffffff, 0x3);
+			h2c(0x60, t20, 5);
+		} else if (estado == 3 || estado == 6) {
+			antena_bt_fija();	/* (emparejando o buscando sin red: Bluetooth-3 y -5) */
+		} else {
+			coex_tabla(0x55555555, 0x55555555, 0xffffff, 0x3);
+			h2c(0x60, apagado, 5);
+		}
+	}
+	hl_log(2, "rtl: coexistencia con el Bluetooth del chip: %s (948h %08X, 765h %02X, 76Eh %02X, 67h %02X, 4Ch %08X, 6C0h %08X, 6C4h %08X; Wi-Fi %s)\n",
+	       estado == 0 ? "sin él, la antena para el Wi-Fi" : estado == 1 ? "encendido, la antena por turnos (PTA)" :
+	       estado == 2 ? "con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6)" :
+	       estado == 3 ? (asociado ? "emparejando, por turnos con PS-TDMA 20 (hay red)" : "emparejando sin red: la antena FIJA para el Bluetooth") :
+	       estado == 6 ? (asociado ? "buscando, por turnos con PS-TDMA 20 (hay red)" : "buscando sin red: la antena FIJA para el Bluetooth") :
+	       "la antena FIJA para el Bluetooth («btantena»)", rd32(0x948), rd8(0x765), rd8(0x76e), rd8(0x67), rd32(REG_LEDCFG0),
+	       rd32(0x6c0), rd32(0x6c4), asociado ? "conectado" : "sin conectar");
+	coex_ahora = estado;
+	return estado;
+}
+
+/* lo de la antena, para BT.BIN (la 249 del núcleo): el estado y 948h, 765h,
+ * 76Eh, 67h, 4Ch, 6C0h y 6C4h */
+void rtl_coex_regs(d32 *v)
+{
+	/* (Bluetooth-5) el estado y, en el bit 8, si la antena está fija para el
+	 * Bluetooth (lo que de verdad hay puesto, no solo el estado pedido) */
+	v[0] = coex_ahora | (coex_fija ? 0x100 : 0);
+	if (!vivo || !encendida) {
+		int i;
+		for (i = 1; i < 8; i++)
+			v[i] = 0xFFFFFFFF;
+		return;
+	}
+	v[1] = rd32(0x948), v[2] = rd8(0x765), v[3] = rd8(0x76e), v[4] = rd8(0x67);
+	v[5] = rd32(REG_LEDCFG0), v[6] = rd32(0x6c0), v[7] = rd32(0x6c4);
+}
+
 /* REG_RXERR_RPT (664h): lo que ha visto el PHY, por tipos (hal_com_reg.h:
  * 0 OFDM PPDU, 1 OFDM falsas, 2 OFDM MPDU bien, 3 OFDM MPDU mal, 4 CCK PPDU,
  * 5 CCK falsas, 6 CCK MPDU bien, 7 CCK MPDU mal; 15 tiradas por la cola llena) */
@@ -1626,6 +1834,10 @@ static void parar(void)
 {
 	if (!vivo)
 		return;
+	/* (Bluetooth-2) como Linux al apagar el Wi-Fi (IpsNotify, HaltNotify):
+	 * la antena, para el Bluetooth */
+	if (bt_existe && encendida && coex_ahora)
+		rtl_coex(4);
 	encendida = 0;
 	apaga_chip();
 	vivo = 0;
@@ -1749,6 +1961,7 @@ int rtl_enciende(void)
 	 * en las 6) y luego la búsqueda veía 10 redes con la 0: no servía y
 	 * retrasaba el arranque 6 s. Se ha quitado */
 	pon_variante(0);
+	coex_ahora = 0;
 	hl_log(2, "rtl: la antena: la 0 (%s)\n", nombre_variante[0]);
 	hl_log(2, "rtl: en marcha en %u ms: canal 1, 20 MHz; colas libres %u/%u/%u/%u; RF 18h %05X; errores de E/S %d\n",
 	       ahora() - t0, libres[0], libres[1], libres[2], libres[3], rf18, rtl_fallos_es);

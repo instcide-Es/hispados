@@ -133,21 +133,68 @@ int bt_formatear(char *d, int cabe, const char *p, ...)
 u32 bt_tics(void) { return sc(SC_TICS, 0, 0, 0); }
 
 /* ============================================================== el USB */
+/* (y el de la UART: lo que va y viene por el H5 de h5.c) */
 int tr_envia(int clase, const u8 *d, int n)
 {
-	u32 r = sc(SC_BT_ENVIAR, clase, (u32)d, n);
+	u32 r;
 
+	if (bt.uart && (clase == TR_ORDEN || clase == TR_ACL))
+		return h5_envia(clase, d, n);
+	r = sc(SC_BT_ENVIAR, clase, (u32)d, n);
 	return ES_ERROR(r) ? -1 : (int)r;
 }
 
 int tr_recibe(u8 *d, int cabe, int *de, u32 espera)
 {
-	u32 r = sc(SC_BT_RECIBIR, (u32)d, cabe, espera);
+	u32 r;
 
+	if (bt.uart)
+		return h5_recibe(d, cabe, de, espera);
+	r = sc(SC_BT_RECIBIR, (u32)d, cabe, espera);
 	if (ES_ERROR(r))
 		return -1;
 	*de = r >> 16;
 	return r & 0xFFFF;
+}
+
+/* ===================================================== (BT-UART) la UART */
+int ua_envia(const u8 *d, int n)
+{
+	int k = 0;
+
+	while (k < n) {
+		int t = n - k > 1024 ? 1024 : n - k;
+		u32 r = sc(SC_BT_ENVIAR, TR_UART, (u32)(d + k), t);
+		if (ES_ERROR(r))
+			return -1;
+		k += r;
+		if ((int)r < t)
+			break;
+	}
+	return k;
+}
+
+int ua_recibe(u8 *d, int cabe, u32 espera)
+{
+	u32 r = sc(SC_BT_RECIBIR, (u32)d, cabe, espera);
+
+	if (ES_ERROR(r))
+		return -1;
+	return r & 0xFFFF;
+}
+
+int ua_velocidad(u32 baudios, int flujo)
+{
+	u32 v[2] = { baudios, flujo ? 1u : 0u };
+
+	return ES_ERROR(sc(SC_BT_ENVIAR, TR_UART_VELOCIDAD, (u32)v, sizeof v)) ? -1 : 0;
+}
+
+int ua_reinicia(void)
+{
+	u8 x = 0;
+
+	return ES_ERROR(sc(SC_BT_ENVIAR, TR_UART_REINICIA, (u32)&x, 1)) ? -1 : 0;
 }
 
 void bt_hid(int op, int ranura, int clase, const u8 *d, int n)
@@ -179,6 +226,11 @@ void bt_guarda(void)
 }
 
 void bt_estado_cambia(void) { cambio_estado = 1; }
+
+int bt_antena(u32 v[9])
+{
+	return ES_ERROR(sc(249, 1, (u32)v, 0)) ? -1 : 0;
+}
 
 void bt_a_437(char *d, const u8 *s, int n, int cabe)
 {
@@ -358,7 +410,17 @@ static void dice_estado(void)
 		formatear(t, sizeof t, "no se ha podido poner en marcha (BT.LOG)");
 	else
 		formatear(t, sizeof t, "sin adaptador");
-	sc(SC_BT_ESTADO, estado_bt, (u32)t, 0);
+	/* (bit 8: buscando o emparejando, para que WIFI.BIN deje la antena) */
+	{
+		/* (Bluetooth-3, bit 9: hay algo conectado, aunque no sea del núcleo) */
+		int i2, con2 = 0;
+		for (i2 = 0; i2 < MAX_APARATOS; i2++)
+			if (aparatos[i2].usado && aparatos[i2].conectado)
+				con2 = 1;
+		sc(SC_BT_ESTADO, estado_bt | (bt.buscando || bt.buscando_le || bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR ||
+					    bt.em == EM_PIN ? 0x100 : 0) | (con2 ? 0x200 : 0) |
+			(bt.em == EM_EN_CURSO || bt.em == EM_TECLEAR || bt.em == EM_COMPARAR || bt.em == EM_PIN ? 0x400 : 0), (u32)t, 0);
+	}
 }
 
 static struct bt_estado est;
@@ -441,6 +503,10 @@ static void nombre_adaptador(struct bt_info *i)
 		case 0x0032: q = " (Wi-Fi 6E AX210)"; break;
 		case 0x0033: q = " (Wi-Fi 6E AX211)"; break;
 		}
+	if (i->hc == HC_UART) {
+		formatear(adaptador, sizeof adaptador, "Realtek RTL8723BS (por la UART %u)", i->interfaz);
+		return;
+	}
 	formatear(adaptador, sizeof adaptador, "%s %04X:%04X%s",
 		  i->fabricante == 0x8087 ? "Intel" : i->fabricante == 0x0A12 ? "CSR" : i->fabricante == 0x0BDA ? "Realtek" :
 		  i->fabricante == 0x13D3 ? "IMC Networks" : i->fabricante == 0x0A5C ? "Broadcom" : i->fabricante == 0x0CF3 ? "Qualcomm Atheros" : "USB",
@@ -481,7 +547,11 @@ static int servicio(void)
 		} else if (info.cambios != visto) {
 			visto = info.cambios;
 			nombre_adaptador(&info);
-			bt_log("Adaptador: %s (aparato USB %u)\n", adaptador, info.aparato);
+			bt.uart = info.hc == HC_UART;
+			if (bt.uart)
+				bt_log("Adaptador: %s (H5, el HCI de 3 hilos)\n", adaptador);
+			else
+				bt_log("Adaptador: %s (aparato USB %u)\n", adaptador, info.aparato);
 			cada_linea = 1;
 			if (bt_arranca(info.fabricante, info.producto) < 0) {
 				estado_bt = BTE_FALLO;

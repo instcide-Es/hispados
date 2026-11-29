@@ -58,6 +58,13 @@ void ath_resumen(void);
 int vsnprintf(char *buf, size_t tam, const char *f, va_list ap);
 int snprintf(char *b, size_t n, const char *f, ...);
 
+/* (BT-UART) la RTL8723BS lleva también el Bluetooth (por la UART, BT.BIN):
+ * cada segundo, cómo está (la DATO_BT del núcleo), para repartir la antena
+ * (radio_rtl.c, rtl_coex) */
+#define DATO_BT 18
+static void mira_coex(void);
+u32 hl_pentium_tics(void);
+
 /* las tarjetas que se saben llevar (las de nucleo.c de Hispa-486) */
 struct conductor {
 	const char *familia;
@@ -80,6 +87,35 @@ static const struct conductor conductores[] = {
 	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen, NULL, NULL, rtl_recupera },
 };
 static const struct conductor *cond;
+
+static void mira_coex(void)
+{
+	static u32 visto;
+	u32 d, t = hl_pentium_tics();
+	int e;
+
+	if (!cond || cond->enciende != rtl_enciende || t - visto < 100)
+		return;
+	visto = t;
+	d = sc(SC_DATO, DATO_BT, 0, 0);
+	if (ES_ERROR(d) || (d & 0xFF) != 3)	/* (BTE_ENCENDIDO) */
+		e = 0;
+	else if (d & 0x40000)
+		e = 4;				/* («btantena» en la línea del cargador) */
+	else if (d & 0x100000)
+		e = 3;				/* (emparejando o conectando) */
+	else if (d & 0x20000)
+		e = 6;				/* (Bluetooth-4: solo buscando) */
+	else
+		e = (d >> 8) & 0xFF || (d & 0x80000) ? 2 : 1;	/* (con algo conectado, aunque no sea del núcleo: como un HID) */
+	rtl_coex(e);
+	/* (Bluetooth-2) para BT.LOG: cómo está la antena (la 249) */
+	{
+		d32 v[8];
+		rtl_coex_regs(v);
+		sc(249, 0, (u32)v, 0);
+	}
+}
 static const u16 ids_brcm[] = { 0x4353, 0x4357, 0x4727, 0x0576, 0xa8d8, 0 };
 static const u16 ids_ath[] = { 0x002B, 0x002A, 0x002E, 0x0029, 0x002D, 0x0024, 0x0023, 0x0027, 0x002C, 0 };
 
@@ -2066,6 +2102,7 @@ int servicio_wifi(void)
 			la_radio->sondear();
 			w80211_tic();
 			mira_busqueda();	/* (SIN-ADMIN) */
+			mira_coex();		/* (BT-UART) */
 			vigila_trafico();	/* (0.8.15) */
 		}
 		sigue_conexion();

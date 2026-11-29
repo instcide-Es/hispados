@@ -168,7 +168,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia     ; (MULTIMEDIA) la llamada 250 y la hora de los sucesos
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos     ; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -205,6 +205,7 @@ módulo Usuario
     público constante DATO_TERMINAL = 15        ; (REPRODUCTOR) 1 si la tarea escribe en un terminal (la Consola, SSH)
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj ha pillado corriendo a la tarea (lo que gasta)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión de verdad (VERSIÓN_TEXTO: el 7 de la 0.8.7)
+    público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
@@ -755,6 +756,10 @@ módulo Usuario
                 devolver 0
             caso DATO_MIS_TICS:
                 devolver actual.tics_usados                         ; (REPRODUCTOR)
+            caso DATO_BT:
+                ; (BT-UART) WIFI.BIN, para repartir la antena con el Bluetooth del mismo chip
+                si no hay_servicio_bt() entonces devolver 0 fin
+                devolver dato_bt()
         fin
         devolver NO_VALE
     fin
@@ -1106,10 +1111,15 @@ módulo Usuario
                 devolver atender_win32(n, a, b, c)     ; [WIN32] los programas de Windows (win32.cas)
             caso 250:
                 ; (MULTIMEDIA) la hora en µs, dormir fino, el refresco de la
-                ; pantalla y los sucesos con hora (multimedia.cas)
+                ; pantalla y los sucesos con hora (multimedia.cas); (MANDOS-1)
+                ; la 8: la configuración nueva de un mando (amandos.cas)
+                si a = 8 entonces
+                    si no puede(c, 132, falso) entonces devolver NO_VALE fin
+                    devolver cambia_mando(b, c)
+                fin
                 devolver atender_multimedia(a, b, c)
-            caso 240..248:
-                ; (BLUETOOTH) el Bluetooth (usbbt.cas); si no hay servicio y sí
+            caso 240..249:
+                ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo
                 si n = 246 y quiere_bt() entonces lanza_bt() fin
                 devolver atender_bt(n, a, b, c)

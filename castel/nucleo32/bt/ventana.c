@@ -16,6 +16,14 @@
  * La orden: BT (cómo está y la lista), BT /BUSCAR, BT /EMPAREJAR n,
  * BT /CONECTAR n, BT /OLVIDAR n, BT /ENCENDER, BT /APAGAR, BT /VENTANA
  * (n: el número de la lista, o la dirección entera).
+ *
+ * (Bluetooth-4) «BT /MANDO»: la ventana «Probar mandos» (Configuración >
+ * Mandos de juego, y el botón «Probar mando» de la del Bluetooth): cada
+ * mando que tiene el núcleo (USB o Bluetooth: la 250, 5), en vivo: sus
+ * botones numerados, que al pulsarlos se rellenan (no solo cambian de
+ * color: Carlos es daltónico) y se dicen con su número; las dos palancas,
+ * una cruz con su punto; la cruceta, con sus 8 direcciones y en texto; los
+ * gatillos, como barras; su nombre y de dónde viene.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "../hispac/hispa.h"
 #include "bt.h"
@@ -103,9 +111,11 @@ static void como_esta(struct bt_fila *f, char *t, int cabe)
 {
 	int k = 0;
 
+	/* (BLE) los de bajo consumo, igual, con «BLE» delante */
 	if (f->banderas & BL_LE && !f->clase)
-		k = formatear(t, cabe, "BLE%s", f->banderas & BL_HID_LE ? " (HID): emparejarlo llega en la etapa 2 b" : "");
-	else if (f->banderas & BL_CONECTADO)
+		k = formatear(t, cabe, "BLE%s, ", f->banderas & BL_HID_LE ? " (HID)" : "");
+	t += k, cabe -= k, k = 0;
+	if (f->banderas & BL_CONECTADO)
 		k = formatear(t, cabe, "emparejado, conectado");
 	else if (f->banderas & BL_CONECTANDO)
 		k = formatear(t, cabe, "%s, conectando...", f->banderas & BL_EMPAREJADO ? "emparejado" : "sin emparejar");
@@ -234,6 +244,7 @@ static int empareja_texto(const u8 *dir)
 }
 
 int ventana(void);
+int ventana_mando(void);
 
 int cliente(const char *a)
 {
@@ -245,6 +256,8 @@ int cliente(const char *a)
 		a++;
 	if (h_empieza(a, "/VENTANA"))
 		return ventana();
+	if (h_empieza(a, "/MANDO"))
+		return ventana_mando();
 	if (h_empieza(a, "/?")) {
 		h_escribe("BT: el Bluetooth (los teclados y los ratones).\n"
 			  "  BT              cómo está, y los aparatos (los emparejados y los vistos)\n"
@@ -252,7 +265,8 @@ int cliente(const char *a)
 			  "  BT /EMPAREJAR n emparejar el número n de la lista (o su dirección)\n"
 			  "  BT /CONECTAR n  conectar uno emparejado\n"
 			  "  BT /OLVIDAR n   olvidar uno emparejado\n"
-			  "  BT /ENCENDER    BT /APAGAR    BT /VENTANA\n");
+			  "  BT /ENCENDER    BT /APAGAR    BT /VENTANA\n"
+			  "  BT /MANDO       probar los mandos de juegos (USB y Bluetooth), en una ventana\n");
 		return 0;
 	}
 	if (!lee()) {
@@ -317,7 +331,7 @@ static void texto(int x, int y, const char *t, u32 c) { dib(5, x, y, 0, 0, c, 0,
 static void negrita(int x, int y, const char *t, u32 c) { dib(10, x, y, 0, 0, c, 0, t, strlen(t)); }
 static void linea(int x1, int y1, int x2, int y2, u32 c) { dib(4, x1, y1, x2, y2, c, 0, 0, 0); }
 
-enum { Z_NADA, Z_ENCENDER, Z_BUSCAR, Z_FILA, Z_EMPAREJAR, Z_CONECTAR, Z_OLVIDAR, Z_CERRAR, Z_SI, Z_NO, Z_CANCELAR };
+enum { Z_NADA, Z_ENCENDER, Z_BUSCAR, Z_FILA, Z_EMPAREJAR, Z_CONECTAR, Z_OLVIDAR, Z_CERRAR, Z_SI, Z_NO, Z_CANCELAR, Z_MANDO, Z_PESTANA };
 #define MAX_ZONAS 40
 static struct { int x, y, an, al, que, dato; } zonas[MAX_ZONAS];
 static int n_zonas;
@@ -475,6 +489,7 @@ static void pinta(void)
 	texto(66, 32, t, e.estado == BTE_FALLO ? ROJO : TINTA);
 	boton(14, 64, 120, 30, e.estado == BTE_ENCENDIDO ? "Apagar" : "Encender", Z_ENCENDER, e.estado == BTE_ENCENDIDO || e.estado == BTE_APAGADO);
 	boton(144, 64, 170, 30, e.buscando ? "Buscando..." : "Buscar aparatos", Z_BUSCAR, e.estado == BTE_ENCENDIDO && !e.buscando);
+	boton(AN - 164, 64, 150, 30, "Probar mando", Z_MANDO, 1);	/* (Bluetooth-4) */
 	/* la lista */
 	rect(14, LISTA_Y - 6, AN - 28, FILAS * FILA_AL + 12, 0x7E97BA);
 	rect(15, LISTA_Y - 5, AN - 30, FILAS * FILA_AL + 10, BLANCO);
@@ -504,7 +519,7 @@ static void pinta(void)
 		texto(AN - 230, LISTA_Y + FILAS * FILA_AL + 10, t, SUAVE);
 	}
 	y = AL - 48;
-	sel_vale = f && !(f->banderas & BL_LE && !f->clase);
+	sel_vale = f != 0;	/* (BLE) también los de bajo consumo */
 	boton(14, y, 120, 30, f && f->banderas & BL_EMPAREJADO ? "Emparejar" : "Emparejar", Z_EMPAREJAR, sel_vale && e.estado == BTE_ENCENDIDO);
 	boton(144, y, 110, 30, "Conectar", Z_CONECTAR, f && f->banderas & BL_EMPAREJADO && !(f->banderas & (BL_CONECTADO | BL_CONECTANDO)) && e.estado == BTE_ENCENDIDO);
 	boton(264, y, 100, 30, "Olvidar", Z_OLVIDAR, f && f->banderas & BL_EMPAREJADO);
@@ -549,6 +564,10 @@ static void haz(int que)
 		break;
 	case Z_CANCELAR:
 		pide(BO_CANCELAR, 0, 0);
+		break;
+	case Z_MANDO:
+		/* (Bluetooth-4) la ventana «Probar mandos», aparte */
+		sc(SC_LANZAR_SUELTO, (u32)"\\BT.BIN", (u32)"/MANDO", 0);
 		break;
 	}
 	lee();
@@ -636,3 +655,7 @@ int ventana(void)
 	sc(SC_CERRAR_VENTANA, vn, 0, 0);
 	return 0;
 }
+
+/* ===================================================== (Bluetooth-4) mandos */
+/* («Probar mandos»: mando.c, con lo de esta ventana) */
+#include "mando.c"

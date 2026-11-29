@@ -12857,21 +12857,199 @@ verdad, de unos 600 K, irá más rápido en el USB de verdad, pero hay que
 medirlo), los adaptadores por EHCI y UHCI, Realtek (sin su firmware
 `rtl_bt`, con el de su ROM) y los clones de CSR.
 
+### El Bluetooth de la UART: la RTL8723BS del Acer One 10 («(BT-UART)», 0.8.16, rama `acer-bluetooth`)
+
+Carlos: «el Bluetooth será lo que más use en la tableta Acer». La Realtek
+RTL8723BS lleva el Wi-Fi por SDIO y el Bluetooth **por la HSUART 1 de LPSS
+en modo ACPI**, no por USB, con el **HCI de 3 hilos (H5)** y el firmware de
+Realtek, como en Linux (`hci_h5.c` y `btrtl.c`). Lo que dice la DSDT del
+Acer (la del 28/11, `EQUIPO\DSDT.BIN`):
+
+- `\_SB.URT1`: `80860F0A` `_UID 1`, su zona de 4 K (la pone la BIOS en la
+  GNVS: `U10A`), la `Interrupt` 39 (nivel, baja), los `FixedDMA` 2 y 3, su
+  `_PS0` (el PSAT de su región KEYS, en `U11A + 84h`: D0) y `_STA` según
+  `L13D`. La 2 (`URT2`, `_UID 2`, IRQ 40, DMA 4/5) lleva el GPS (`BCM4752`).
+- Dentro de `URT1`, dos Bluetooth según `WIBT`: **`BTH1` `OBDA8723`** (la
+  Realtek, `WIBT = 1`) con `UartSerialBusV2` a **115200 baudios, paridad par
+  y RTS/CTS**, y tres GPIO por este orden: **GpioIo 25 de `GPO1`** (NCORE,
+  «device-wake»), **GpioIo 24 de `GPO1`** («enable») y **GpioInt 17 de
+  `GPO2`** (SUS, flanco alto: «host-wake»); y `BTH0` `BCM2E67` (Broadcom,
+  `WIBT = 2`), que en el Acer no está.
+
+Lo que se hace:
+
+- **ACPI.BIN** (`acpi/pentium/uart.c`) aprende la HSUART (su zona, BAR1,
+  IRQ, DMA, lo que escribe su `_PS0` en la memoria, 800h y 804h) y su
+  Bluetooth (velocidad, paridad, flujo y el PAD_VAL de cada GPIO, con la
+  tabla de `sdio.c`) y lo deja en **`\UART.TXT`** (`uart=`, `mem=`,
+  `espera=`, `bt=`), solo si su `_STA` dice que está.
+- **El núcleo sin ACPI** (`uartbt.cas`), con el criterio de la auditoría de
+  `\I2C.TXT`: solo de la unidad del sistema y de este equipo, solo lo
+  escribe ACPI.BIN (`permisos.cas`), la UART alineada y en la zona de un
+  aparato, `mem=` solo en su zona y la página de detrás, las patillas solo
+  PAD_VAL de la GPIO de Bay Trail, 2 s de esperas como mucho; si no, «NO se
+  escribe». Pone la DesignWare en marcha (804h suelto, 820h, 808h si no
+  tiene RTS/CTS automático), **el reloj M/N de 100 MHz** como
+  `byt_set_termios` (115200: 9216/15625 y divisor 32; 1.500.000: 24/25 y
+  divisor 4), 8E1 y el RTS/CTS automático; enciende el chip por sus
+  patillas como `h5_btrtl_open` («enable» y «device-wake» a 0, 100 ms, a 1,
+  500 ms). Sin IOAPIC ni DMA: lo que llega se recoge cuando BT.BIN pregunta
+  (con el RTS/CTS, el chip espera con la cola de 64 llena). Para
+  `usbbt.cas` es un adaptador más (`0BDA:8723`, `hc` FFh): clases 4 (los
+  octetos), 5 (la velocidad) y 6 (reiniciar el chip).
+- **BT.BIN** (`h5.c`, `rtl.c`): el H5 (SLIP, la cabecera con su suma, los
+  fiables con ventana 4 y otra vez a los 250 ms, SYNC/CONFIG y el reinicio
+  del par); la Realtek de ROM (LMP 8723h, revisión 000Bh), su ROM (FC6Dh),
+  **`rtl8723bs_fw.bin` y `rtl8723bs_config-OBDA8723.bin` de `\FIRMWARE`**
+  (de linux-firmware, carpeta `rtl_bt`: se pueden repartir con su licencia,
+  pero no son libres, así que **no van con Hispa-Pentium**), la velocidad de
+  su configuración (la de linux-firmware: **1.500.000 baudios con RTS/CTS**,
+  FC17h) y el parche de su ROM con la configuración detrás, a trozos de 252
+  (FC20h). Luego, lo de siempre (reset, buscar, emparejar, HID).
+- **La coexistencia con el Wi-Fi** (los dos van por la misma antena):
+  WIFI.BIN mira cada 2 s la DATO_BT del núcleo y, con el Bluetooth
+  encendido, reparte la antena como `HalBtc8723b1Ant.c` de Linux: la PTA
+  (948h), la tabla 0 sin nada conectado, y con un teclado o un ratón la
+  tabla 5 y el PS-TDMA 6 (H2C 60h); sin Bluetooth, la antena es del Wi-Fi
+  como hasta ahora (`radio_rtl.c`, `rtl_coex`).
+
+**Bluetooth-2 (29/11, el Acer de verdad no encontraba nada)**: el firmware
+cargaba y el Bluetooth arrancaba, pero al buscar no oía nada (ni el ratón
+BLE de Carlos), con el Wi-Fi y sin él. Faltaba lo que Linux hace desde el
+Wi-Fi al empezar con el Bluetooth (`halbtc8723b1ant_SetAntPath` con
+`bInitHwCfg`): **«BT TRx Mask on»**, el registro 3Ch de la radio del
+Bluetooth a 15h por el buzón del firmware del Wi-Fi (H2C 67h, el valor y
+luego la dirección), además de la llave de la antena (GNT_BT, 76Eh, 67h,
+39h, 974h, 944h, 930h) y el canal del Wi-Fi (H2C 66h). El Bluetooth lo
+pierde cada vez que se le reinicia por su patilla, así que WIFI.BIN lo
+manda cada vez que el Bluetooth aparece (la DATO_BT). Al buscar o
+emparejar, el Bluetooth va primero (`ActionBtInquiry`); con
+**`btantena`** en la línea del cargador, la antena fija para el Bluetooth
+(`BTC_ANT_PATH_BT`, como `IpsNotify`: 948h 280h con la antena en S1); y al
+pararse el Wi-Fi, la antena se queda para el Bluetooth. Sin WIFI.BIN nadie
+puede hacerlo (los registros son del lado del Wi-Fi, por SDIO). La
+búsqueda: 5 s de BLE solo y luego también la de siempre. BT.LOG apunta el
+resultado de cada orden, los sucesos y anuncios BLE que llegan al buscar,
+la antena (WIFI.BIN la dice al núcleo con la 249) y, de los mandos de
+juegos, su descriptor HID (todavía no van al núcleo). Memoria:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth-2/` (la entrada 5, la antena
+fija).
+
+**Bluetooth-3 y 4 (29/11, el Acer ya oye; fallaba conectar y emparejar)**:
+el ratón BLE daba 3Eh al conectar (ahora: 7,5-30 ms, 4 s de supervisión,
+1,5 s para que WIFI.BIN deje la antena fija al emparejar sin red, y otra
+vez tras un 3Eh) y luego no contestaba al SMP: **los ACL por LE iban con la
+frontera 10 («start flushable», la de BR/EDR)**; por LE es la 00, como
+Linux, con los búferes de LE Read Buffer Size (2002h). Además se contestan
+la petición de parámetros de L2CAP por LE (CID 5, 12h → 13h y 2013h), las
+preguntas a nuestro GATT (con un error), el Security Request (empareja) y
+se piden los rasgos y la versión del otro; BT.LOG apunta cada ACL por LE.
+Los anuncios: una línea por aparato y búsqueda, con su tipo (dirigido, sin
+conexión...) y cuántos. Los mandos: el SDP pide todo el rango y mira todos
+los registros (y, si no se deja recorrer, busca 0206h y 1124h a ojo); si no
+dice HID pero es un periférico, sus canales HID igual (como Linux); y van al
+núcleo como los USB (la 244 con la clase 3: `Usbhid.bt_alta_mando`; el
+informe sencillo de Switch, 3Fh, con su descriptor). **«Probar mandos»**
+(`BT /MANDO`, Configuración > Mandos de juego): cada mando del núcleo en
+vivo (botones que se rellenan, palancas, cruceta, gatillos). Con red, al
+buscar o emparejar, por turnos con el PS-TDMA 20 (con la tabla 7 sola se
+perdía la red) y, al acabar, la llave de la antena entera otra vez.
+
+**BLE (BT.BIN 0.2, `le.c`, `aes.c`)**: los ratones y teclados de bajo
+consumo, con cualquier adaptador: conectar (LE Create Connection), el SMP
+de antes (LE Legacy: el que saben todos y el único de la RTL8723BS, que es
+Bluetooth 4.0): **Just Works** con los ratones y, con un teclado, **el
+código de 6 cifras en grande para teclearlo en él**; cifrar, guardar su LTK
+(`BT.INI`, «AparatoLE=», cifrada como las de siempre), el GATT del servicio
+HID (1812h) con **el protocolo de arranque** (2A4Eh = 0; las entradas 2A22h
+y 2A33h y sus avisos) y lo que mandan, al núcleo como un teclado o ratón
+más. Los emparejados se conectan solos en cuanto se anuncian (la lista de
+aceptados del adaptador, como BlueZ).
+
+**(Bluetooth-5) El protocolo de informes por BLE, como hogp de Linux**: el
+GATT apunta en BT.LOG la tabla de características del servicio HID (asas,
+UUID y permisos), busca los descriptores de cada «Report» (2A4Dh) y de las
+entradas de arranque (CCCD 2902h, Report Reference 2908h), lee las Report
+Reference (número e «de entrada/salida/rasgos») y **el mapa de informes
+(2A4Bh) entero, con Read Blob** mientras llega lleno. Con mapa (de ratón,
+de mando, o sin entrada de arranque), **el protocolo de informes**
+(2A4Eh = 1) y los avisos de **todas** las Report de entrada; al núcleo, con
+su mapa, y cada informe con su número delante (ejes de 16 bits, rueda...);
+sin mapa, el de arranque como antes. Las 20 primeras notificaciones, a
+BT.LOG (asa y octetos). (El «BT5.0 Mouse» del Acer no mandaba nada por la
+entrada de arranque.)
+
+**(Bluetooth-5) Los mandos que vuelven**: nada corta un aparato emparejado y
+cifrado por «quedarse a medias» (era el corte del mando a los 77 s, motivo
+16h: lo cortaba BT.BIN a los 25 s de no llegar a «listo»); en cuanto manda
+informes por su canal de interrupciones, está listo. Si se conecta él (se
+despierta) y en 1 s no abre sus canales HID, **se abren desde aquí** (como
+una consola); si los pedimos los dos a la vez, vale el suyo y el nuestro se
+cierra. BT.LOG apunta cada señal L2CAP que llega. «Es un mando» se vuelve a
+saber de su descriptor o su clase al volver de BT.INI. El núcleo pone
+057E:2009 al del informe 3Fh de Switch y «Probar mandos» escribe el nombre
+de cada botón conocido (B, A, Y, X, L, R, ZL, ZR, -, +, palancas, Home,
+Captura; y los del DualShock 4) y llena del todo las barras de los gatillos
+digitales (ZL, ZR). Buscando sin red, la antena fija para el Bluetooth
+(con un mando conectado y la antena por turnos no llegaba ni un anuncio
+BLE); BT.LOG dice el estado y si la antena está fija de verdad (bit 8 de la
+249, desde WIFI.BIN).
+
+Probarlo: `castel/pruebas.sh`, **parte 64 (`SOLO=btuart`,
+`pruebas_btuart.sh`)**: `build/bt_prueba` con la RTL8723BS de mentira
+(`tests/bt/h5_sim.c`: el H5, la velocidad, el firmware de mentira
+comprobado octeto a octeto, paquetes perdidos) y los BLE del modelo;
+acpi_sim con `tests/acpi/acer-bt.asl` (de la DSDT de verdad); QEMU con
+ACPI (`\UART.TXT`) y sin ACPI con **`btserie=2F8`** (la UART es el COM2,
+que va a `build/uart_bt`, la RTL8723BS de mentira con el modelo detrás):
+firmware, buscar, emparejar el ratón, el teclado (lo que teclea llega a la
+consola) y el ratón BLE; y un `\UART.TXT` malo. La memoria de prueba:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth/`.
+
+**(MANDOS-1) «Probar mandos» con dibujo y «Configurar mando»**
+(`bt/mando.c`, `amandos.cas`, `usbhid.cas`): la ventana enseña el mando en
+un dibujo nuestro, con tres a elegir: «estilo PlayStation» (cruz, círculo,
+cuadrado y triángulo; L1, R1, L2, R2; Share y Options; las palancas a la
+misma altura), «estilo Xbox» (A, B, X, Y; LB, RB, LT, RT; View y Menu; la
+palanca izquierda arriba y la cruceta abajo) y «sencillo» (la cruceta y
+botones numerados, sin palancas ni gatillos). Lo pulsado se rellena oscuro
+con el borde grueso (no solo el color). El asistente: primero una pantalla
+de casillas grandes (con la palomita o la X) de lo que tiene el mando
+(cruceta, L y R, gatillos, los del centro, Home, palancas 0/1/2) y luego un
+paso por control con su nombre según el dibujo («Pulse ARRIBA en la
+cruceta», «Pulse el Triángulo (el de arriba)», «Mueva la palanca izquierda
+hacia la DERECHA», «Hunda la palanca derecha»...): lo pedido parpadea con
+un recuadro grueso en el dibujo; al tocarlo, se tacha en la lista, se marca
+en el dibujo y se pasa solo al siguiente. «Saltar», «Mi mando no tiene más»
+(acaba y guarda; lo que falta, «no tiene»), «Volver a empezar» y «Qué
+tiene». Se guarda (la 250, 8: solo BT.BIN o el administrador) en
+`\HISPA\MANDOS.INI` (la escribe el núcleo; por VID:PID, o por la dirección
+en Bluetooth: BT.BIN se la dice al núcleo con la 244, 4) y el núcleo la
+aplica a ese mando desde entonces: los juegos ven los botones siempre en el
+orden de dentro, tipo Xbox (A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3,
+Home, Captura; X/Y y Rx/Ry las palancas, Z y Rz los gatillos). El DualShock
+4 y el mando de Switch (también el 3Fh por Bluetooth) vienen configurados
+de fábrica; la 250, 6 da el mando tal cual y la 250, 7 su configuración.
+BT.LOG: los ACL por BLE y los «aviso de...» (GATT), solo los 20 primeros
+de cada enlace y luego cuántos cada 10 s; las desconexiones que corta este
+equipo dicen por qué («Desconectado de ...: lo ha pedido el usuario
+(olvidarlo)», al apagar el Bluetooth o al olvidar: el 16h que se ha pedido
+no es un fallo). El ratón BLE del Acer («BT5.0 Mouse»: 5 botones, X e Y de
+12 bits con signo juntas en 3 octetos, la rueda) está en el modelo, en QEMU
+y en la prueba del analizador (`nucleo32/i2chid/reales.txt`, con lo que
+mandaba de verdad: `00 01F0FF` +1/−1, `00 02E0FF` +2/−2, `00 FFAFFF`
+−1/−6). La batería por I2C: las dos lecturas (la carga
+llena y la DesignCapacity) a ARRANQUE.TXT cada vez que cambian.
+
 ### Lo que falta
 
-- **Etapa 2 b: los ratones y teclados BLE** (HID sobre GATT): ya se ven al
-  buscar; falta conectar por LE (LE_Create_Connection), SMP (el
-  emparejamiento de LE: con «LE Secure Connections» la clave P-256 y el
-  DHKey los hace el adaptador —LE_Read_Local_P-256_Public_Key,
-  LE_Generate_DHKey— y el AES, LE_Encrypt, así que en el anfitrión basta
-  con AES-CMAC hecho sobre LE_Encrypt), cifrar (LE_Start_Encryption, con la
-  LTK guardada en BT.INI), ATT/GATT (buscar el servicio 0x1812, el «Report
-  Map» 0x2A4B —el mismo descriptor de siempre, a hiddesc.cas—, los
-  «Report» 0x2A4D con sus CCCD y el «Protocol Mode» 0x2A4E) y las
-  notificaciones al núcleo por la misma 244.
-- Los Intel de la versión en TLV (AX200, AX210/211...) y los Realtek con su
-  firmware; el sonido (A2DP), los mandos; las luces del teclado por
-  Bluetooth (SET_REPORT por el canal de control).
+- LE Secure Connections; un MTU mayor que 23 para el GATT.
+- Los mandos XInput por USB (el núcleo aún no los lleva: no son HID).
+- Los Intel de la versión en TLV (AX200, AX210/211...); el sonido (A2DP,
+  con SBC: AVDTP y la mezcla del sonido del sistema), los mandos; las luces
+  del teclado por Bluetooth (SET_REPORT por el canal de control).
+- El Bluetooth de la UART: la interrupción (la 39 del IOAPIC) y el DMA de
+  LPSS; dormir el chip («device-wake» a 0) y despertarlo por «host-wake».
 - Un icono en la bandeja.
 
 ## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
