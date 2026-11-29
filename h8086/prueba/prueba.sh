@@ -583,7 +583,7 @@ for megas in 8 64; do
   pantalla k12
   esta k12 'C:\>' "$megas megas: arranca del disco duro: "
   esta k12 "Parametros: desde $megas megas" "$megas megas: "
-  esta k12 "3 archivos, " "$megas megas: "
+  esta k12 "4 archivos, " "$megas megas (con CONFIG86.BIN, de FORMATEA /S): "
   apaga
 done
 }
@@ -607,7 +607,8 @@ if espera s2 "Sistema transferido a C:." 30; then ok "SISTEMA C: /A acaba"; else
 escribe "dir c:"
 pantalla s3
 esta s3 "CARTA.TXT" "lo que había en C: sigue ahí: "
-esta s3 "3 archivos, " ""
+esta s3 "CONFIG86.BIN" "SISTEMA copia también CONFIG86.BIN (0.17): "
+esta s3 "4 archivos, " ""
 apaga
 QMAS=
 if fsck.fat -n $T/b.img > $T/fsck.txt 2>&1; then ok "fsck.fat da por bueno el disquete"; else ko "fsck.fat encuentra errores en el disquete"; cat $T/fsck.txt; fi
