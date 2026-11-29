@@ -12838,6 +12838,28 @@ Lo que se hace:
   tabla 5 y el PS-TDMA 6 (H2C 60h); sin Bluetooth, la antena es del Wi-Fi
   como hasta ahora (`radio_rtl.c`, `rtl_coex`).
 
+**Bluetooth-2 (29/11, el Acer de verdad no encontraba nada)**: el firmware
+cargaba y el Bluetooth arrancaba, pero al buscar no oía nada (ni el ratón
+BLE de Carlos), con el Wi-Fi y sin él. Faltaba lo que Linux hace desde el
+Wi-Fi al empezar con el Bluetooth (`halbtc8723b1ant_SetAntPath` con
+`bInitHwCfg`): **«BT TRx Mask on»**, el registro 3Ch de la radio del
+Bluetooth a 15h por el buzón del firmware del Wi-Fi (H2C 67h, el valor y
+luego la dirección), además de la llave de la antena (GNT_BT, 76Eh, 67h,
+39h, 974h, 944h, 930h) y el canal del Wi-Fi (H2C 66h). El Bluetooth lo
+pierde cada vez que se le reinicia por su patilla, así que WIFI.BIN lo
+manda cada vez que el Bluetooth aparece (la DATO_BT). Al buscar o
+emparejar, el Bluetooth va primero (`ActionBtInquiry`); con
+**`btantena`** en la línea del cargador, la antena fija para el Bluetooth
+(`BTC_ANT_PATH_BT`, como `IpsNotify`: 948h 280h con la antena en S1); y al
+pararse el Wi-Fi, la antena se queda para el Bluetooth. Sin WIFI.BIN nadie
+puede hacerlo (los registros son del lado del Wi-Fi, por SDIO). La
+búsqueda: 5 s de BLE solo y luego también la de siempre. BT.LOG apunta el
+resultado de cada orden, los sucesos y anuncios BLE que llegan al buscar,
+la antena (WIFI.BIN la dice al núcleo con la 249) y, de los mandos de
+juegos, su descriptor HID (todavía no van al núcleo). Memoria:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth-2/` (la entrada 5, la antena
+fija).
+
 **BLE (BT.BIN 0.2, `le.c`, `aes.c`)**: los ratones y teclados de bajo
 consumo, con cualquier adaptador: conectar (LE Create Connection), el SMP
 de antes (LE Legacy: el que saben todos y el único de la RTL8723BS, que es
