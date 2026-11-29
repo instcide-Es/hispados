@@ -1962,6 +1962,7 @@ int servicio_wifi(void)
 		escribe_archivo("WIFI.LOG", "", 0, 0);
 	else
 		hl_log(2, "---- WIFI.BIN otra vez en este arranque (lo de antes, arriba) ----\n");
+		rtl_relanzada = 1;	/* (0.8.15) la RTL8723BS, apagada de verdad antes de volver a encenderla */
 	if (!otra_vez && !simulada)
 		pon_en_lo_instalado();
 	/* el montón del controlador: 2 MB de memoria física seguida */

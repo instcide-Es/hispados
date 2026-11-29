@@ -350,6 +350,12 @@ int rtl_busca(void)
 	return 1;
 }
 
+/* (0.8.15) no es el primer WIFI.BIN de este arranque: el de antes apagó
+ * el chip y, al volver, la RTL8723BS del Acer quedaba sorda (0 redes, ningún
+ * aviso de la SDIO). La patilla que la enciende, a 0 bastante rato (300 ms)
+ * antes de subirla: apagada de verdad */
+int rtl_relanzada;
+
 /* repetir lo que hicieron los _PS0 (la memoria y las patillas), con sus esperas */
 static void enciende_como_acpi(void)
 {
@@ -367,7 +373,11 @@ static void enciende_como_acpi(void)
 		else
 			*(volatile u32 *)(r + o) = gpio_val[i];
 		hl_log(2, "rtl: %08X := %0*X%s\n", gpio_dir[i], gpio_bits[i] / 4, gpio_val[i], gpio_ms[i] ? " y una espera" : "");
-		hl_udelay(1000 * (gpio_ms[i] ? gpio_ms[i] : 1));
+		if (rtl_relanzada && gpio_ms[i] && !(gpio_val[i] & 1) && gpio_ms[i] < 300) {
+			hl_log(2, "rtl: (otra vez en este arranque) la patilla, a 0 durante 300 ms: el chip, apagado de verdad\n");
+			hl_udelay(300000);
+		} else
+			hl_udelay(1000 * (gpio_ms[i] ? gpio_ms[i] : 1));
 	}
 	hl_udelay(50000);
 }

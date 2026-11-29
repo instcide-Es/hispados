@@ -23,6 +23,7 @@ int rtl_arranca(const struct sdio_plat *p, struct radio **r);
 int rtl_enciende(void);				/* el firmware, el MAC, el BB y la radio */
 void rtl_cuentas(d32 *bien, d32 *mal, int *vel);
 void rtl_resumen(void);
+extern int rtl_relanzada;	/* (0.8.15) no es el primer WIFI.BIN de este arranque */
 void rtl_recupera(void);	/* (0.8.15) conectado y sin recibir: el aviso y la cola, otra vez */
 /* para las pruebas: cuántas veces ha fallado la E/S y el canal puesto */
 extern int rtl_fallos_es, rtl_canal;
