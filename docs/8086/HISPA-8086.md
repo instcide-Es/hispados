@@ -20,16 +20,20 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 Versión 0.17.
 
 **Lo nuevo en la 0.17**, para quien lo usa: **lo que lee CONFIG.SYS va
-aparte del núcleo**, en `CONFIG86.BIN` (569 octetos), y así el núcleo baja a
-15.999 octetos y deja sitio para lo que venga. El núcleo lo carga en lo alto
+aparte del núcleo**, en `CONFIG86.BIN` (575 octetos), y así el núcleo se
+queda en 16.095 octetos con sitio para lo que venga. El núcleo lo carga en lo alto
 de su segmento (`CFG_ORG`, FA00h) solo si hay un CONFIG.SYS; CONFIG86.BIN
 guarda los `DEVICE=` y el núcleo los carga después. Sin CONFIG86.BIN el
-sistema arranca igual, sin leer CONFIG.SYS, y lo dice. FORMATEA /S, SISTEMA
-e INSTALAR lo copian con el núcleo. Y tres arreglos más de la segunda vuelta
+sistema arranca igual, sin leer CONFIG.SYS, y lo dice; y si está cortado o es
+de otro núcleo (no trae la cabecera «C86» con el sello de este), tampoco se
+ejecuta: se dice y se arranca igual. FORMATEA /S, SISTEMA e INSTALAR lo copian
+con el núcleo. INSTALAR encima de otro sistema, tras guardar su CONFIG.SYS en
+CONFIG.BAK, lo quita (sus `DEVICE=`, HIMEM, EMM386..., no son para Hispa-8086). Y tres arreglos más de la segunda vuelta
 de la auditoría: si la FAT no se puede leer es un error (N3), un directorio
 con un grupo malo ya no toca FAT[0] al crecer (N4), y crear un archivo
 (INT 21h/3Ch) sin fichas libres ya no lo deja vacío (N5). La batería de la
-0.17: BATERIA_017.
+0.17: 1010 comprobaciones en 70 partes, todas bien, y las seis de
+Hispa-BASIC contra lo esperado, también bien.
 
 **Lo de la 0.16**, para quien lo usa: **los arreglos de la segunda
 vuelta de la auditoría** (29-11-2026). INSTALAR, si se instala encima de un C:
@@ -215,8 +219,8 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): COMPROBACIONES_017 comprobaciones en
-  QEMU, en PARTES_017 partes (con las de PLUMA, CUENTAS, los juegos,
+- **Prueba automática** (`make -C h8086 prueba`): 1010 comprobaciones en
+  QEMU, en setenta partes (con las de PLUMA, CUENTAS, los juegos,
   INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
   (`prueba/partes_16.sh`) y las de los
   controladores de DOS y la red, `prueba/partes_drivers.sh`; unas hora y cuarto) (y la batería entera se pasa también con el
@@ -971,8 +975,13 @@ las tablas más grandes y por debajo de FFE0h). En la primera pasada guarda los
 `DEVICE=` (en `dv_lineas`) y el núcleo los carga después, en la segunda.
 `config86.asm` usa las rutinas y las variables del núcleo por su nombre: el
 Makefile saca sus valores del mapa de NASM (`sim86.py`, que escribe
-`nucleo_sim.inc`), y no deja pasar un CONFIG86.BIN que no quepa. Sin
-CONFIG86.BIN, el sistema arranca sin leer CONFIG.SYS y dice
+`nucleo_sim.inc`), y no deja pasar un CONFIG86.BIN que no quepa. Empieza por
+un salto de 3 octetos, «C86» y un sello (`CFG_SELLO`, de nucleo.asm, que sale
+de dónde están lo último del núcleo y algunas de las rutinas y variables que
+usa la pieza, y de la versión): el núcleo solo lo ejecuta si se ha leído sin
+error, mide al menos 8 octetos y trae la cabecera y el sello de este núcleo. Si
+no, dice `CONFIG86.BIN no es de este núcleo: no se lee CONFIG.SYS.` y arranca
+igual. Sin CONFIG86.BIN, el sistema arranca sin leer CONFIG.SYS y dice
 `Sin CONFIG86.BIN: no se lee CONFIG.SYS.`
 
 ## Pasar archivos (PASAR)
