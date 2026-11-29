@@ -169,7 +169,9 @@ f3C:
         jc .arch
         ret
 .arch:
-        call f_ruta_nombre
+        call h_libre                ; (auditoría vuelta 2, N5) antes de vaciar
+        jc f_error                  ; nada, que haya ficha (si no, error 4 y el
+        call f_ruta_nombre          ; archivo ya estaba a 0)
         jc f_error
         mov ax, [r_dir]
         call dir_busca
