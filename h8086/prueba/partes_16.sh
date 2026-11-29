@@ -17,3 +17,34 @@ apaga
 if mdir -i $T/a.img ::DOCS/HOLA.COM > /dev/null 2>&1 && mdir -i $T/a.img ::HOLA.COM > /dev/null 2>&1 && fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then
   ok "N1: desde fuera, DOCS\\HOLA.COM y HOLA.COM con su nombre, y fsck.fat sin errores"; else ko "N1: un nombre se ha cambiado a «.» o «..», o la FAT está mal"; mdir -i $T/a.img ::; cat $T/fsck.txt; fi
 }
+
+# ---- N2: INSTALAR «encima» de otro sistema: lo dice y pregunta; y guarda el
+# AUTOEXEC.BAT y el CONFIG.SYS de C: en .BAK (hace falta antes «instalar») ----
+p_auditoria2_instalar() {
+echo "== Hispa-8086: auditoría 2, N2: INSTALAR encima de un MS-DOS avisa, y guarda su AUTOEXEC.BAT y su CONFIG.SYS =="
+[ -f $T/hd_instalado.img ] || { ko "hace falta antes la parte instalar"; return; }
+cp $IMG_REAL/hispa8086-360.img $T/a.img
+cp $T/hd_instalado.img $T/hd.img
+local H="$T/hd.img@@32256"
+printf 'REM el AUTOEXEC.BAT de MS-DOS\r\n' > $T/AUTO.MSD; printf 'FILES=30\r\n' > $T/CONF.MSD; printf 'io' > $T/IO.SYS
+mcopy -o -i "$H" $T/AUTO.MSD ::AUTOEXEC.BAT && mcopy -o -i "$H" $T/CONF.MSD ::CONFIG.SYS && mcopy -o -i "$H" $T/IO.SYS ::IO.SYS \
+  && mattrib -i "$H" +h +s ::IO.SYS || ko "N2: no se ha podido preparar el MS-DOS de mentira en C:"
+mdel -i "$H" ::AUTOEXEC.BAK ::CONFIG.BAK 2> /dev/null
+arranca $T/a.img 486 $T/hd.img
+# «N» (encima) y otra tecla: no se toca nada
+escribe "limpiar"; escribe "instalar"; sleep 2; tecla n; sleep 1
+pantalla w0
+esta w0 "C: arranca ya otro sistema (MS-DOS, FreeDOS...)." "N2: con un IO.SYS en C:, avisa de que ese sistema dejará de arrancar: "
+tecla x; sleep 1
+pantalla w1
+esta w1 "No se ha tocado nada." "N2: y con otra tecla, lo deja: "
+# «N» y «S»: encima, con las copias de seguridad
+escribe "limpiar"; escribe "instalar"; sleep 2; tecla n; sleep 1; tecla s
+if espera w2 "¿Instalar también la Oficina (Pluma y Cuentas)? (S/N)" 150; then ok "N2: con «S», instala encima"; else ko "N2: INSTALAR encima no llega a la Oficina"; fi
+tecla n; sleep 1; tecla n; sleep 1; tecla n
+espera w3 "Hispa-8086 está instalado en el disco duro." 30 > /dev/null
+apaga
+if cmp -s <(mtype -i "$H" ::AUTOEXEC.BAK) $T/AUTO.MSD && cmp -s <(mtype -i "$H" ::CONFIG.BAK) $T/CONF.MSD && mdir -a -i "$H" ::IO.SYS > /dev/null 2>&1; then
+  ok "N2: desde fuera, AUTOEXEC.BAK y CONFIG.BAK son los de antes, octeto a octeto, e IO.SYS sigue"
+else ko "N2: las copias de seguridad no están como deben"; mdir -a -i "$H" :: 2> /dev/null | head -20; fi
+}
