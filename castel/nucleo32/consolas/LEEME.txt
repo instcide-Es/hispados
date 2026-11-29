@@ -1,0 +1,45 @@
+LAS CONSOLAS DE HISPA-PENTIUM: HISPA-NES E HISPA-SYSTEM
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Dos emuladores propios, escritos desde cero a partir de la documentación
+pública del hardware (los mismos de Hispa-386, pasados a C): Hispa-Nes, para
+los cartuchos de la NES (.NES, formato iNES), e Hispa-System, para los de la
+Master System (.SMS, y los .SG de la consola anterior). Están en Inicio >
+Todos los programas > Juegos. Las ROM comerciales no van con ellos: use sus
+propios volcados.
+
+Vienen con juegos nuestros: Cometas (HISPA1.NES) y Buzo (BUZO.SMS), y con
+MANDOS.NES y MANDOS.SMS, que pintan el mando y encienden cada botón que se
+pulsa (para ver que el mando llega a la consola).
+
+ABRIR UN CARTUCHO
+  Archivo > Abrir cartucho... (Ctrl+O). Arriba están las unidades (C:, D:,
+  la memoria USB...): elija una, baje por las carpetas con dos clics o con
+  Intro y abra el cartucho. La vez siguiente empieza en la última carpeta.
+  La partida de los cartuchos con pila se guarda en un .SAV al lado de la ROM
+  (si allí no se puede escribir, en la carpeta de ajustes del usuario).
+
+EN PAUSA
+  Al abrir un cartucho corre un segundo y se queda en pausa: cualquier tecla,
+  un clic en la imagen o un botón del mando siguen. P (o Home en el mando)
+  para y sigue. Se para sola, callada, si se abre un menú o se pasa a otra
+  ventana.
+
+LA IMAGEN
+  Ver > Tamaño x1 a x4, o F11 a pantalla completa (la mayor escala entera que
+  quepa; Esc o F11 vuelven). En Hispa-System, Ver > NTSC (60) o PAL (50).
+
+TECLAS (se cambian en Mandos > Teclas y botones del mando)
+  Hispa-Nes: flechas, X = A, Z = B, Mayús = Select, Intro = Start.
+  Hispa-System: flechas, Z = botón 1, X = botón 2, Intro = Pausa.
+  P pausa, F2 reiniciar, F11 pantalla completa, F1 la ayuda.
+
+MANDOS (USB y Bluetooth)
+  Cualquier mando que tenga el sistema (Configuración > Mandos de juego para
+  probarlo). La cruceta o la palanca izquierda mueven.
+  Pro Controller: A o X = A (botón 2), B o Y = B (botón 1), - = Select,
+  + = Start (o Pausa), Home = parar y seguir.
+  DualShock 4: Círculo o Triángulo = A, Cruz o Cuadrado = B, Share, Options,
+  PS = parar y seguir.
+  Otros: los botones 1 a 4 (como en Hispa-386). Con dos mandos, el segundo
+  es el jugador 2.
