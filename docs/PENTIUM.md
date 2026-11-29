@@ -13594,13 +13594,17 @@ Quedaba **el touchpad de la base, a trompicones** (un ratón USB iba fino). Es
 el Synaptics 06CB:2968 por USB (interfaz 1, de ratón de arranque), un
 **touchpad de precisión** (PTP): su descriptor tiene el informe 2, de ratón
 relativo, y el 3, los dedos (digitalizador 0D:05, X de 0 a 1051, Y de 0 a
-571, cuántos dedos, el botón) con el «modo de entrada» (0D:52) en la
-característica 3. Iba en el protocolo de arranque: 3 octetos, a tirones.
+571, el tiempo de escaneo, cuántos dedos, el botón); el «modo de entrada»
+(0D:52) va en la característica 4 (en su colección 0D:0E, «Device
+Configuration»); la 8 lleva «Contact Count Maximum» y «Pad Type», y la 7, el
+certificado de Synaptics. Iba en el protocolo de arranque: 3 octetos, a
+tirones.
 
 Ahora, como Windows y Linux (`usbhid.cas`, `prepara_ptp`): si un ratón USB es
 un touchpad de precisión, **el protocolo de informes** (SET_PROTOCOL 1) y
-**el modo de entrada a 3** (SET_REPORT de la característica:
-`Hiddesc.pon_modo_usb`); y sus dedos (el primero, cuántos y el botón:
+antes, como Windows, **la característica 8** (GET_REPORT: cuántos dedos como
+mucho), y **el modo de entrada a 3** (SET_REPORT de la característica en la
+que esté, la 4 en el de la Acer: `Hiddesc.pon_modo_usb`); y sus dedos (el primero, cuántos y el botón:
 `Hiddesc.botones_toque`) van **al mismo analizador que los Synaptics PS/2**
 (`touchpad.cas` por `Raton.tp_de_usb`): la aceleración suave, tocar para hacer
 clic (con dos dedos, el secundario; con tres, el del medio), dos dedos para la
@@ -13615,8 +13619,10 @@ que da sin nada listo) son «aún no hay informe» (ni malos ni apuntados más d
 dos veces).
 
 La prueba (la parte 65, la 7): un touchpad de precisión de mentira por
-usb-redir (`tests/tools/usbmando.py ptp`, el descriptor de uno como el de la
-base): le llegan el SET_PROTOCOL y el SET_REPORT; un dedo a la derecha mueve
+usb-redir (`tests/tools/usbmando.py ptp`, con **el descriptor del de verdad**,
+sacado del ARRANQUE.TXT de la Acer: sus 256 primeros octetos de 379, con sus
+colecciones cerradas): le llegan el SET_PROTOCOL, el GET_REPORT de la 8 y el
+SET_REPORT del modo en la 4; un dedo a la derecha mueve
 la flecha y un toque con dos dedos saca el menú del tapiz.
 
 ### Lo que falta

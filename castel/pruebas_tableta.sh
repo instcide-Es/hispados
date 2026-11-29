@@ -189,15 +189,16 @@ mira "(TABLETA-3) quitar la base no deja fallos de las tuberías de su teclado (
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
 # ---- 7. (TABLETA-4) el touchpad de precisión de la base (06CB:2968): uno de mentira por
-# usb-redir (tests/tools/usbmando.py ptp); el modo de entrada a 3, un dedo que va a la
+# usb-redir (tests/tools/usbmando.py ptp, con el descriptor del de verdad); el modo de entrada a 3, un dedo que va a la
 # derecha (la flecha se mueve) y un toque con dos dedos (el botón secundario: el menú del tapiz)
 local RP=""
-for i in 0 1 2 3 4 5 6 7 8; do x=$((300 + i * 60)); RP="$RP rep 0303$(printf '00%02x%02x2c0101' $((x & 255)) $((x >> 8)))00"; done
+# (los dedos como los da el de verdad: 03 TT XXXX YYYY SSSS NN BB)
+for i in 0 1 2 3 4 5 6 7 8; do x=$((300 + i * 60)); RP="$RP rep 0303$(printf '%02x%02x2c01%02x0001' $((x & 255)) $((x >> 8)) $i)00"; done
 cp $X/d.img $X/t7.img
 rm -f $X/redir7
 # shellcheck disable=SC2086
-USBMANDO_VE=$X/vivo7 USBMANDO_LOG=$X/ptp.log python3 -I $R/tests/tools/usbmando.py $X/redir7 ptp espera "touchpad de precisi" wait 4 $RP rep 0300002c022c010000 wait 1 \
-  rep 03030058025802020000 wait 0.06 rep 03000058025802000000 wait 3 > $X/ptp.mlog 2>&1 &
+USBMANDO_VE=$X/vivo7 USBMANDO_LOG=$X/ptp.log python3 -I $R/tests/tools/usbmando.py $X/redir7 ptp espera "touchpad de precisi" wait 4 $RP rep 03002c022c0110000000 wait 1 \
+  rep 0303580258022000020000 wait 0.06 rep 0300580258022100000000 wait 3 > $X/ptp.mlog 2>&1 &
 sleep 0.5
 SERIE_VIVA=$X/vivo7 CAPTURAS=$G DISCO=$X/t7.img MODULOS= MEMORIA=128 ARRANQUE="escritorio registro" \
   QEMU_MAS="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$X/redir7,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0" $N/probar.sh $X/SEMILLA.BIN \
@@ -206,8 +207,8 @@ wait
 tr -d '\r' < $X/p7.sal > $X/p7.txt
 S=$X/p7.txt
 mira "el touchpad de precisión USB (06CB:2968): el protocolo de informes y el modo de entrada a 3 (los dedos)" \
-  "usb: touchpad de precisión (aparato [0-9]*, 06CB:2968): X hasta 1051, Y hasta 571; el modo de entrada (informe 3) a 3"
-if grep -q "control 21 0b 0001 0001\|control 21 0b 0001 0000" $X/ptp.log 2> /dev/null && grep -q "control 21 09 0303" $X/ptp.log; then ok "(lo que le llega: SET_PROTOCOL 1 y el SET_REPORT de la característica 3)"; else ko "lo que le llega al touchpad: $(grep -m4 'control 21' $X/ptp.log 2> /dev/null | tr '\n' ' ')"; fi
+  "usb: touchpad de precisión (aparato [0-9]*, 06CB:2968): X hasta 1051, Y hasta 571; el modo de entrada (informe 4) a 3" "la característica 8 dice 5 dedos como mucho"
+if grep -q "control 21 0b 0001 0001" $X/ptp.log 2> /dev/null && grep -q "control a1 01 0308" $X/ptp.log && grep -q "control 21 09 0304 0001 2" $X/ptp.log; then ok "(lo que le llega, como de Windows: SET_PROTOCOL 1, GET_REPORT de la característica 8 y el SET_REPORT del modo de entrada, en la 4, a 3)"; else ko "lo que le llega al touchpad: $(grep -m4 'control 21' $X/ptp.log 2> /dev/null | tr '\n' ' ')"; fi
 mira "los informes de los dedos, contados (y cuántos en un segundo)" "el touchpad de precisión: 12 informes de los dedos (hasta [0-9]* en un segundo) y 0 de ratón"
 miracap "un dedo a la derecha mueve la flecha; dos dedos, el botón secundario: el menú del tapiz, más a la derecha que el centro" tab-touchpad texto 450 300 800 330 "Configuración"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
