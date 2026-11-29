@@ -4106,7 +4106,7 @@ módulo Escritorio
                     caso 7:
                         ; (TABLETA) la forma de uso, a Tableta
                         anota(AJ_FORMA, 1, cierto)
-                        forma_vista := 1
+                        forma_uso_vista := 1
                         pasa_a_tableta()
                     caso 8:
                         ; (TABLETA) girar a mano (el acelerómetro ya no la mueve)
@@ -4304,7 +4304,7 @@ módulo Escritorio
         ; (TABLETA) la forma de uso, o el tamaño del modo tableta
         si forma_del_panel <> 0xFFFFFFFF entonces
             forma_del_panel := 0xFFFFFFFF
-            forma_vista := 0xFFFFFFFF
+            forma_uso_vista := 0xFFFFFFFF
             vigila_forma()
         fin
         si Tecladop.letra_t <> ajuste_leído(AJ_LETRA_TABLETA) entonces
@@ -4445,7 +4445,7 @@ módulo Escritorio
     ;  (TABLETA) El modo tableta (tableta.cas) y la forma de uso
     ; -------------------------------------------------------------------------
     variable arranque_forma: nat32              ; cuándo se leyeron los ajustes (para no preguntar antes de ver los teclados USB)
-    variable forma_vista: nat32 = 0xFFFFFFFF    ; la forma de uso de la última vez
+    variable forma_uso_vista: nat32 = 0xFFFFFFFF    ; la forma de uso de la última vez ((0.8.16) no «forma_vista»: esa es la del puntero, de Ventanas)
     variable con_teclado_antes: bool = cierto   ; la última vez había teclado
     variable preguntado: bool                   ; ya se ha preguntado (desde que se quitó el teclado)
     variable automático_tableta: bool           ; se pasó a tableta en Automático (al volver el teclado, se vuelve)
@@ -4559,10 +4559,10 @@ módulo Escritorio
         con := teclado_estable()
         Tecladop.hay_físico := con
         f := ajuste_leído(AJ_FORMA)
-        si f <> forma_vista entonces
-            forma_vista := f
+        si f <> forma_uso_vista entonces
+            forma_uso_vista := f
             tomar_consola()
-            imprimir2("escritorio: la forma de uso: %s (teclado: %s)\n", nat32(nombre_forma(f)), nat32(sí_no(con)))
+            imprimir2("escritorio: la forma de uso: %s (teclado: %s)\n", nat32(nombre_forma_uso(f)), nat32(sí_no(con)))
             soltar_consola()
             preguntado := falso
             si f = 0 entonces
@@ -4608,7 +4608,7 @@ módulo Escritorio
         fin
     fin
 
-    función nombre_forma(f: nat32): puntero a byte
+    función nombre_forma_uso(f: nat32): puntero a byte
         si f = 0 entonces devolver "Escritorio" fin
         si f = 1 entonces devolver "Tableta" fin
         devolver "Automático"
@@ -4678,7 +4678,7 @@ módulo Escritorio
                 soltar_consola()
             caso P_ESCRITORIO:
                 anota(AJ_FORMA, 0, cierto)
-                forma_vista := 0
+                forma_uso_vista := 0
                 pasa_a_escritorio()
             caso P_APAGAR: apaga(falso)
             caso P_REINICIAR: apaga(cierto)
