@@ -753,4 +753,4 @@ x_copia:
         mov [es:di+7], ah
         ret
 
-m_sin_a20   db "Sin la puerta A20: el sistema, en la memoria baja.", 10, 0
+m_sin_a20   db "Sin A20: en la memoria baja.", 10, 0
