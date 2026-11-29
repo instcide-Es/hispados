@@ -967,7 +967,7 @@ static void vigila_trafico(void)
 		b_ant = bien;
 		t_ult = ahora;
 	}
-	if (ahora - t_rx >= 10 * hzz) {
+	if (cond && cond->cuentas && ahora - t_rx >= 10 * hzz) {	/* (con una radio de verdad que cuente lo que oye) */
 		avisos++;
 		hl_log(1, "AVISO: conectado y en 10 s no ha entrado nada por la radio (ni las balizas; %u veces): se intenta que vuelva a oír\n", avisos);
 		if (cond && cond->resumen)
