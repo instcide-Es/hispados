@@ -210,6 +210,15 @@ módulo Usbbt
         devolver con_uart y no ads[0].usado
     fin
 
+    ; (BT-UART) la DATO_BT (usuario.cas): el estado | los teclados y ratones
+    ; Bluetooth << 8 | 1 << 16 si es el de la UART
+    público función dato_bt(): nat32
+        variable r: nat32
+        r := estado_bt ob (Usbhid.bt_hay() << 8)
+        si usa_uart() entonces r := r ob 0x10000 fin
+        devolver r
+    fin
+
     ; ¿hay con qué hablar?
     función hay_adaptador(): bool
         devolver ads[0].usado o con_uart

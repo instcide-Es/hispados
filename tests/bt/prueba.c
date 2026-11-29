@@ -522,19 +522,12 @@ static void prueba_intel(void)
 static void escribe_fw_rtl(int sin_cfg)
 {
 	static u8 f[20000];
-	u8 cfg[64];
-	int n = 0, i, l1 = 1200, l2 = 3010, o1, o2;
-	static const u8 cfg_real[64] = {
-		0x55, 0xab, 0x23, 0x87, 0x3a, 0x00, 0x2b, 0x00, 0x06, 0x00, 0x00, 0x00, 0xaa, 0xbb, 0xcc, 0xf4,
-		0x00, 0x03, 0x01, 0x00, 0x00, 0xf8, 0x00, 0x02, 0x85, 0x00, 0x27, 0x00, 0x01, 0x67, 0x0c, 0x00,
-		0x10, 0x02, 0x80, 0x92, 0x04, 0x50, 0xc5, 0xea, 0x19, 0xe1, 0x1b, 0xf1, 0xaf, 0x5f, 0x01, 0xa4,
-		0x0b, 0xdf, 0x01, 0x01, 0x01, 0xfe, 0x00, 0x01, 0x01, 0xe3, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00 };
+	/* (la configuración, de mentira: la forma de la de linux-firmware —su
+	 * firma, su largo y sus entradas—, con la de la UART, 000Ch, a 1.500.000
+	 * baudios (04928002h) y RTS/CTS) */
+	static const u8 cfg[] = { 0x55, 0xab, 0x23, 0x87, 0x20, 0x00, 0x2b, 0x00, 0x06, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x0c, 0x00, 0x10, 0x02, 0x80, 0x92, 0x04, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x04, 0x09, 0x0a, 0x0b, 0xe3, 0x01, 0x01, 0x00 };
+	int ncfg = sizeof cfg, n = 0, i, l1 = 1200, l2 = 3010, o1, o2;
 
-	/* (la configuración: la forma de la de linux-firmware, con la UART a
-	 * 1.500.000 baudios (04928002h) y RTS/CTS; el resto, de mentira) */
-	memcpy(cfg, cfg_real, 64);
-	for (i = 39; i < 46; i++)
-		cfg[i] = i * 3;
 	memcpy(f, "Realtech", 8), n = 8;
 	f[n++] = 0x2e, f[n++] = 0x46, f[n++] = 0x5d, f[n++] = 0x36;	/* la versión */
 	f[n++] = 2, f[n++] = 0;					/* 2 parches */
@@ -551,7 +544,7 @@ static void escribe_fw_rtl(int sin_cfg)
 	f[n++] = 0x51, f[n++] = 0x04, f[n++] = 0xfd, f[n++] = 0x77;
 	escribe("rtl8723bs_fw.bin", f, n);
 	if (!sin_cfg)
-		escribe("rtl8723bs_config-OBDA8723.bin", cfg, 64);
+		escribe("rtl8723bs_config-OBDA8723.bin", cfg, ncfg);
 }
 
 static void prueba_uart(void)
@@ -575,7 +568,7 @@ static void prueba_uart(void)
 	ua_reinicios = 0;
 	mira(bt_arranca(0x0BDA, 0x8723) == 0 && bt.listo, "con su firmware (de mentira): arranca");
 	mira(ua_reinicios == 1 && h5s_enlazado, "el chip, reiniciado por sus patillas, y el enlace H5");
-	mira(h5s_firmware_bien && h5s_trozos == (1200 * 0 + 3010 + 64) / 252 + 1,
+	mira(h5s_firmware_bien && h5s_trozos == (3010 + 38) / 252 + 1,
 	     "el firmware: el parche de su ROM (la 1: chip_id 2) con la versión detrás y la configuración, a trozos de 252 (FC20h), en orden");
 	mira(h5s_baudios == 1500000 && ua_baudios == 1500000 && ua_flujo, "la velocidad de la configuración (FC17h): el chip y la UART, a 1.500.000 baudios con RTS/CTS");
 	mira(bt.fabricante_lmp == 93 && bt.lmp_sub == 0x365d, "luego, el reset de siempre: la Realtek (93) con la versión del firmware");

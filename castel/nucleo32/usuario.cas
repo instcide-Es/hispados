@@ -755,8 +755,7 @@ módulo Usuario
             caso DATO_BT:
                 ; (BT-UART) WIFI.BIN, para repartir la antena con el Bluetooth del mismo chip
                 si no hay_servicio_bt() entonces devolver 0 fin
-                si Usbbt.usa_uart() entonces devolver estado_bt ob (Usbhid.bt_hay() << 8) ob 0x10000 fin
-                devolver estado_bt ob (Usbhid.bt_hay() << 8)
+                devolver dato_bt()
         fin
         devolver NO_VALE
     fin
