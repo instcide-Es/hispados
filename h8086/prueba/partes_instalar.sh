@@ -60,6 +60,7 @@ if fsck.fat -n $T/part.img > $T/fsck.txt 2>&1 && cmp -s <(mtype -i $T/part.img :
    && cmp -s <(mtype -i $T/part.img ::JUEGOS/MARCIANA.COM) <(mtype -i $T/j.img ::MARCIANA.COM) && cmp -s <(mtype -i $T/part.img ::MENU.COM) build/MENU.COM; then
   ok "desde fuera: C:, sin errores, con el sistema, C:\\OFICINA y C:\\JUEGOS"; else ko "C: no ha quedado como se esperaba"; cat $T/fsck.txt; mdir -/ -i $T/part.img :: | head -40; fi
 if mtype -i $T/part.img ::AUTOEXEC.BAT | grep -q '^TECLADO' && mtype -i $T/part.img ::AUTOEXEC.BAT | grep -q '^MENU'; then ok "C:\\AUTOEXEC.BAT pone el teclado español y el menú"; else ko "C:\\AUTOEXEC.BAT: $(mtype -i $T/part.img ::AUTOEXEC.BAT | tr '\r\n' '  ')"; fi
+if cmp -s <(mtype -i $T/part.img ::CONFIG86.BIN) build/CONFIG86.BIN && cmp -s <(mtype -i $T/part.img ::NUCLEO86.SYS) build/NUCLEO86.SYS; then ok "C:\\CONFIG86.BIN, con el núcleo (0.17): INSTALAR lo copia"; else ko "INSTALAR no ha dejado CONFIG86.BIN en C:"; fi
 cp $T/hd.img $T/hd_instalado.img
 # arrancar de C:: el menú, con lo que hay instalado
 arranca_duro $T/hd.img 486
@@ -101,9 +102,15 @@ if espera p2 "Hispa-8086 está instalado en el disco duro." 30; then ok "sin Ofi
 apaga
 duro_part $T/hd.img
 if fsck.fat -n $T/part.img > $T/fsck.txt 2>&1 && ! mdir -i $T/part.img ::OFICINA > /dev/null 2>&1 && ! mdir -i $T/part.img ::JUEGOS > /dev/null 2>&1 && ! mtype -i $T/part.img ::AUTOEXEC.BAT | grep -q '^MENU'; then ok "desde fuera: C: formateada otra vez, sin Oficina, Juegos ni menú"; else ko "C: no ha quedado como se esperaba"; mdir -i $T/part.img ::; fi
+if cmp -s <(mtype -i $T/part.img ::CONFIG86.BIN) build/CONFIG86.BIN; then ok "y con C:\\CONFIG86.BIN (0.17)"; else ko "C: formateada otra vez, sin CONFIG86.BIN"; fi
+# (0.17) con un CONFIG.SYS en C:, el CONFIG86.BIN que ha dejado INSTALAR lo lee
+printf 'DEVICE=\\DISCORAM.SYS 64\r\n' > $T/CONFIG.SYS
+mcopy -o -i $T/hd.img@@$((63 * 512)) $T/CONFIG.SYS ::
 arranca_duro $T/hd.img 486
 pantalla q0
 esta q0 "Teclado español." "arranca de C: con el teclado español: "
 esta q0 'C:\>' "y sin menú, en la línea de órdenes: "
+esta q0 "DISCORAM: disco en memoria de 64 K" "y lee su CONFIG.SYS con el CONFIG86.BIN de INSTALAR (0.17): "
+noesta q0 "Sin CONFIG86.BIN" ""
 apaga
 }
