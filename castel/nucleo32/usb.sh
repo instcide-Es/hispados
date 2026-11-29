@@ -86,6 +86,9 @@
 # instalado; con ACPI, «fichaequipo»: aprende \I2C.TXT y deja las tablas en
 # X:\EQUIPO, sin MSDM ni SLIC; el intérprete de órdenes; X o Y al revés; y lo
 # instalado con el núcleo de la memoria) y un RED.INI con Registro=SI.
+# (CONSOLAS) Con CONSOLAS=1, Hispa-Nes, Hispa-System e Hispa-Spectrum
+# (nucleo32/consolas) en \JUEGOS y sus accesos en \MENU (la memoria de prueba
+# de las consolas; sin ninguna ROM del Spectrum).
 # (BT-UART, 0.8.16) Con PRUEBA_BT_UART=1 (y INSTALADO_SDHCI), la del Bluetooth
 # del Acer One 10 (la RTL8723BS por la HSUART de LPSS): como la de la
 # pantalla táctil (sin ACPI, el escritorio de la memoria, que lee \UART.TXT y
@@ -210,6 +213,18 @@ python3 -I $RAIZ/tools/asm6502.py $RAIZ/nes/hispa1/hispa1.s $W/sn/HISPA1.NES > /
 python3 -I $RAIZ/tools/mkhvp.py $RAIZ/programas/hispasms.asm $W/sn/HISPASMS.HVP > /dev/null
 python3 -I $RAIZ/tools/asmz80.py $RAIZ/sms/buzo/buzo.s $W/sn/BUZO.SMS > /dev/null
 cp $W/sn/HISPANES.HVP $W/sn/HISPA1.NES $W/sn/HISPASMS.HVP $W/sn/BUZO.SMS $W/m/JUEGOS/
+# (CONSOLAS) con CONSOLAS=1, Hispa-Nes, Hispa-System e Hispa-Spectrum de Hispa-Pentium (programas en C,
+# nucleo32/consolas: los mandos USB y Bluetooth del núcleo): en \JUEGOS, con los cartuchos
+# nuestros en \JUEGOS\NES y \JUEGOS\SMS, y sus accesos (Inicio > Juegos) en \MENU
+if [ -n "${CONSOLAS:-}" ]; then
+  JUEGOS_CARPETA='\JUEGOS' JUEGOS_ICONOS='\MENU' bash $AQUI/consolas/hacer.sh $W/co/BIN > /dev/null
+  mkdir -p $W/m/MENU $W/m/JUEGOS/NES $W/m/JUEGOS/SMS $W/m/JUEGOS/ZX
+  cp $W/co/BIN/*.BIN $W/m/JUEGOS/
+  cp $W/co/BIN/NES/* $W/m/JUEGOS/NES/
+  cp $W/co/BIN/SMS/* $W/m/JUEGOS/SMS/
+  cp $W/co/BIN/ZX/* $W/m/JUEGOS/ZX/
+  cp $W/co/*.MNU $W/co/*.ICP $W/m/MENU/
+fi
 mkdir -p $W/m/boot/grub
 { cat <<'G'
 set timeout=8

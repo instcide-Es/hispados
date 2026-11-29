@@ -13052,6 +13052,175 @@ llena y la DesignCapacity) a ARRANQUE.TXT cada vez que cambian.
   LPSS; dormir el chip («device-wake» a 0) y despertarlo por «host-wake».
 - Un icono en la bandeja.
 
+## 14 duotricies. Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (rama pentium-consolas, «(CONSOLAS)»)
+
+*29/11/2026. Carlos: «Añade Nes y System a Pentium».* Los dos emuladores de
+Hispa-386 (docs/HISPANES.md y docs/HISPASMS.md), que en Pentium solo corrían
+como módulos de Hispa Ventanas en HVPRUN (sin mandos), son ahora **programas
+nativos en C**: `HISPANES.BIN` e `HISPASMS.BIN`, en Inicio › Todos los programas
+› Juegos, cada uno con su icono (un mando dibujado aquí, sin marcas). Lo que
+cuenta: **los mandos del núcleo** (USB y Bluetooth, la 250, 5), con el Pro
+Controller de Carlos por Bluetooth (el informe 3Fh de Switch).
+
+### Cómo está hecho (`castel/nucleo32/consolas/`)
+
+- **Las consolas**, traducidas a C de nuestro ensamblador de 386, sin llamadas al
+  sistema ni malloc (se compilan igual para Pentium y como programa de Linux):
+  `nes.c` (el 6502 con sus ciclos y las no oficiales, la imagen por líneas con el
+  objeto 0 en su punto, el sonido entero, los cartuchos 0, 1, 2, 3, 4, 7 y 66) y
+  `z80.c` + `psg.c` + `sms.c` (el Z80 entero, el VDP en modo 4 y los del TMS9918,
+  el SN76489, los mapeadores de Sega y de Codemasters, PAL). Las dos con la
+  interfaz de `consola.h` (cargar, reiniciar, un cuadro con los botones, la
+  imagen en 32 bits, las muestras a la frecuencia que se pida, la RAM con pila).
+  Son **las mismas, instrucción a instrucción**: la traza de cada instrucción
+  (registros, banderas y tiempo) y la memoria de Cometas, CPUTEST y las MAPTEST
+  son las del núcleo de 386, y las imágenes de Cometas y de Buzo, las guardadas
+  punto por punto. (Una diferencia: el ruido del PSG de 386 sale siempre a la
+  velocidad más rápida por un `shl ecx, cl` con ECX = 20h en
+  `programas/comun/psg.inc`; en C está bien. Queda por arreglar en 386.)
+- **La ventana** (`frontal.c`, compilado dos veces: `-DNES` y `-DSMS`), sobre el
+  marco de los juegos (`../juegos/juego.c`, que gana `jg_ventana`, `jg_lienzo` y
+  `de437` en `dibujo.c`), con su propio bucle:
+  - **empieza en pausa** (corre un segundo y «En pausa»: cualquier tecla, un clic
+    en la imagen o un botón del mando siguen; P, o Home/PS en el mando, para y
+    sigue) y **se para sola y callada** cuando el teclado no es suyo (la 182, 7:
+    un menú abierto, un diálogo, otra ventana);
+  - **la imagen a escala entera** (Ver › Tamaño x1 a x4; F11, pantalla completa
+    con la mayor que quepa, centrada; Esc vuelve), subida entera en cada cuadro y
+    compuesta justo tras el retrazo (la 250, 2, con «componer»): **sin
+    parpadeos**. Con un retrazo de verdad a menos de un 1,5 % de la consola, un
+    cuadro por refresco y el sonido a la par; si no (por UEFI, el Acer), por el
+    reloj de microsegundos (la 250, 0): 60,099 cuadros por segundo la NES; 59,922
+    la Master System, o 49,701 en PAL (Ver › PAL);
+  - **el sonido**, un canal del servicio de sonido a 44.100 Hz, siempre unos
+    60 ms por delante, sin esperar nunca; parado, la cola se vacía;
+  - **el teclado** por la 181 (las pulsadas de verdad), con los nombres del
+    teclado español (la Ñ, la Ç, «Mayús»...) y **elegibles**: Mandos › Teclas y
+    botones del mando (clic en una y pulsar la nueva);
+  - **los mandos** (la 250, 5; con dos, el segundo es el jugador 2): la cruceta o
+    la palanca izquierda; los botones según el mando (por su sitio: el de abajo
+    y el de la izquierda hacen de B / botón 1, el de la derecha y el de arriba de
+    A / botón 2): el **Pro Controller** (057E:2009, B/Y, A/X, «-» Select, «+»
+    Start, Home pausa), el **DualShock 4** (Cruz/Cuadrado, Círculo/Triángulo,
+    Share, Options, PS) y cualquier otro como en Hispa-386 (los botones 1 a 4);
+    elegibles también, por mando (`Mando057E2009=` en los ajustes). Como se
+    leen por la API del núcleo, lo que haga el asistente «Configurar mando» con
+    `\HISPA\MANDOS.INI` les llegará solo;
+  - **Abrir cartucho** (Ctrl+O): un diálogo propio con **las unidades** arriba
+    (C:, D:, la memoria USB...), las carpetas y los `.NES` (`.SMS` y `.SG`), con
+    sus nombres largos; empieza en la última carpeta (`Carpeta=` de los ajustes)
+    o en la de los cartuchos; **no hay ninguna ruta fija** (las ROM de Carlos,
+    en D:\ROMS\NES y D:\ROMS\SMS, se buscan desde ahí);
+  - **los .SAV** al lado del cartucho, dos segundos tras el último cambio (o a
+    los treinta), al cambiar de cartucho y al cerrar; si allí no se puede
+    escribir (la zona protegida: Cometas en `\HISPA\JUEGOS\NES`), en la
+    carpeta de ajustes del usuario;
+  - **los ajustes**, `HISPANES.INI` e `HISPASMS.INI` en `\AJUSTES\JUEGOS` (o la
+    carpeta del usuario), como los récords de los juegos.
+- **Los cartuchos nuestros**: Cometas (`HISPA1.NES`), Buzo (`BUZO.SMS`) y dos
+  nuevos, **`MANDOS.NES`** y **`MANDOS.SMS`** (`prueba/mandos_nes.s` y
+  `mandos_sms.s`): pintan los mandos de la consola y cada botón pulsado sale en
+  blanco (para ver que el mando llega; las pruebas comparan su imagen).
+- Para las pruebas: `/GUION=ruta` (los botones por cuadros, sin pausa; «N
+  suma» dice el CRC32 de la imagen y «N para» la deja quieta y dice dónde está
+  en la pantalla), F12 (el estado por el puerto serie), `/MIRA=dir,...` (la RAM
+  de la consola en el estado), `/MUDO`, `/X1`...`/X4`, `/COMPLETA`, `/RELOJ`.
+
+### Hispa-Spectrum (`HISPAZX.BIN`): el ZX Spectrum 48K y 128K
+
+Nuevo, escrito aquí desde la documentación pública del ordenador (el mapa de
+la memoria y de los puertos, la ULA y su temporización) y de los formatos
+públicos de sus archivos; el procesador es el Z80 de Hispa-System (`z80.c`).
+`zx.c` + `ay.c` (el AY-3-8912, desde su hoja de datos), con la interfaz de
+`consola.h`, y el mismo `frontal.c` con `-DZX`:
+
+- **48K y 128K**: 312 líneas de 224 ciclos (o 311 de 228), la interrupción al
+  principio del cuadro; la paginación de 7FFDh (banco en C000h, la pantalla
+  del banco 5 o 7, la ROM 0 o 1 y el cerrojo); el **AY** por FFFDh y BFFDh;
+  el **borde** por líneas; el altavoz (EAR y MIC). **La contención de la
+  ULA**: en las 192 líneas de la imagen, los primeros 128 ciclos de cada
+  una, un acceso a la memoria lenta (4000h-7FFFh, y en el 128K los bancos
+  impares en C000h) o a un puerto de la ULA espera 6, 5, 4, 3, 2, 1, 0, 0
+  según el ciclo, desde el 14.335 (o 14.361). `z80.c` gana para ello
+  `z80_lento[]` y `z80_contiende` (en Hispa-System, todo a cero: las trazas
+  siguen siendo las de 386). El momento de cada acceso dentro de la
+  instrucción se estima (el código en su ciclo 0; los demás, de 3 en 3).
+- **Los archivos**: `.Z80` (versiones 1, 2 y 3, comprimidos o no), `.SNA` (48K
+  y 128K), y las cintas `.TAP` y `.TZX` (los bloques de datos; las demás
+  piezas del TZX se saltan) con **carga rápida**: una trampa en LD-BYTES
+  (0556h de la ROM del BASIC) copia cada bloque de una vez (`z80_trampa` en
+  `z80.c`); al poner la cinta se teclea solo `LOAD ""` (48K) o Intro (el
+  cargador del 128K).
+- **Las ROM de Sinclair/Amstrad NO van** en el proyecto ni en el paquete. La
+  primera vez se piden (un aviso y el diálogo de abrir, que busca `.ROM`):
+  vale la carpeta de la elegida, con `48.rom` y `128-0.rom` + `128-1.rom` (o
+  `128.rom` de 32 KB); se recuerda (`Roms=` en `HISPAZX.INI`; Archivo › Dónde
+  están las ROM). Sin ROM, el programa lo dice y no se cuelga. No hay ROM
+  libre de recambio: no se ha encontrado ninguna con una licencia clara y
+  compatible con la GPL.
+- **El teclado del Spectrum sobre el español**: cada letra y número en su
+  sitio, Mayús = CAPS SHIFT, Control (y Alt Gr) = SYMBOL SHIFT; Retroceso,
+  las flechas, «,» «.» «-» «+» con lo que piden. **F1**, una ventanita con
+  las 40 teclas y lo que se pulsa para cada una. Por eso aquí la pausa es
+  **F5** y abrir, **F3** (la P y Ctrl+O son del Spectrum).
+- **El mando como joystick**: Kempston (puerto 1Fh), Sinclair 1 (6 a 0) o de
+  cursores (5 a 8 y 0), en Mandos, **guardado por programa**
+  (`JoyNOMBRE.Z80=` en los ajustes). Los botones, como en las otras (la
+  250, 5; `\HISPA\MANDOS.INI` les llega igual).
+- Archivo › Encender un 48K o un 128K: el BASIC de la ROM del usuario.
+- Los programas nuestros, para probar sin nada comercial: `prueba/zx_prueba48.s`
+  y `zx_prueba128.s` (con `zx_comun.s`: una casilla que se mueve con O y P, el
+  Kempston y los joysticks de teclas; el fuego cambia el borde; el de 128K
+  mira los ocho bancos y suena por el AY), `zx_tiempo.s` (la contención) y
+  dos ROM **FALSAS** de prueba, `zx_rom.s` y `zx_rom0.s` (sin BASIC: la
+  interrupción, un LD-BYTES que falla y un cargador de cinta), solo para las
+  pruebas. `prueba/zx_haz.py` los empaqueta en `.Z80` (1, 2 y 3), `.SNA`,
+  `.TAP` y `.TZX`.
+
+### El paquete «consolas» 1.0
+
+Tipo juegos, sin firmar: `\HISPA\JUEGOS\HISPANES.BIN`, `HISPASMS.BIN` e
+`HISPAZX.BIN`, los cartuchos en `\HISPA\JUEGOS\NES` y `SMS`, `PRUEBA48.Z80` y
+`PRUEB128.Z80` en `\HISPA\JUEGOS\ZX` (ninguna ROM), los accesos e iconos en
+`\HISPA\MENU` y `\HISPA\JUEGOS\CONSOLAS.TXT` (`consolas/LEEME.txt`).
+`consolas/paquete.sh SALIDA`. En una memoria de prueba: `CONSOLAS=1
+nucleo32/usb.sh` (en `\JUEGOS` y `\MENU`).
+
+### Probarlo
+
+`SOLO=consolas castel/pruebas.sh` (la parte 65, `castel/pruebas_consolas.sh`): en
+el anfitrión, con ASan y UBSan, `prueba/nes_pruebas.sh` y `prueba/sms_pruebas.sh`
+(CPUTEST, las MAPTEST, la traza de 386, nestest si está bajado; la prueba nuestra
+del Z80 `prueba/z80_prueba.s` con sus 78 sumas, que son las del Z80 de 386,
+VDPTEST, TMSTEST, MAPTEST, zexdoc y zexall si están; Cometas y Buzo punto por
+punto; el sonido; PAL); hacer.sh y el paquete; y en QEMU: el menú Inicio con
+los dos y sus iconos; Cometas y Buzo con el guion de 386 (la suma de cada imagen
+es la del anfitrión y lo que se ve en la pantalla es esa imagen, punto por
+punto); el sonido por la tarjeta sin cortes; un DualShock 4 de mentira
+(`tests/tools/usbmando.py`) con MANDOS.NES, MANDOS.SMS y la nave de Cometas; la
+pausa sola con un menú; Abrir cartucho; la Ñ como tecla de A; F11; el .SAV; y
+sin el servicio de sonido. Hispa-Spectrum: en el anfitrión,
+`prueba/zx_pruebas.sh` (los formatos dan la misma imagen, los ocho bancos, el
+teclado y los tres joysticks, la duración del cuadro y la contención con
+`zx_tiempo.s`, el altavoz y el AY, los errores en español, ninguna `.rom` en
+el proyecto); en QEMU, con las ROM falsas: la primera vez pide las ROM (el
+aviso y el diálogo) y las recuerda, la P del teclado español mueve la casilla,
+F1, PRUEB128.Z80 con el guion (las sumas del anfitrión y la pantalla punto
+por punto), el AY por la tarjeta sin cortes, el DualShock 4 de mentira como
+Kempston y el joystick guardado por programa.
+
+### Lo que falta
+
+- Probarlo en el Acer One 10 con el Pro Controller por Bluetooth (la memoria
+  `Pruebas/Pendientes/Acer-One-10/Consolas-1/`), y Hispa-Spectrum con las ROM
+  y los `.z80` de Carlos (Yie Ar Kung-Fu, 128K).
+- Hispa-Spectrum: la carga de las cintas «a la antigua» (los pulsos, para
+  los cargadores protegidos que no pasan por LD-BYTES); el +2A/+3; el bus
+  flotante; guardar instantáneas.
+- Abrir un `.NES` o `.SMS` con dos clics desde Mi equipo (la asociación).
+- Guardar el estado en cualquier momento; más cartuchos de NES (9, 10, 11, 71);
+  la Game Gear.
+
 ## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
 
 Carlos, en la tableta (Acer One 10), el 27/11/2026: «He abierto 20 ventanas de

@@ -142,6 +142,7 @@ TIPO_POR_NOMBRE = {
     'escudo': 'seguridad', 'escbase': 'seguridad', 'escmes': 'seguridad', 'escdia': 'seguridad',
     'sonido': 'multimedia', 'mirador': 'multimedia', 'reproduc': 'multimedia', 'pintura': 'multimedia',     # (REPRODUCTOR) reproduc, (OFICINA2) pintura
     'juegos': 'juegos',     # (JUEGOS2)
+    'consolas': 'juegos',   # (CONSOLAS)
     'clicgest': 'terceros',
 }
 
@@ -819,6 +820,19 @@ OPCIONALES = [
       for j in ('BLOQUES', 'ROMPEMUR', 'PINBALL', 'CULEBRA', 'MINAS', 'SOLITARI', 'TRAGABOL', 'ALMACEN')
       for o, d, e in (('BIN', 'JUEGOS', 'BIN'), ('', 'MENU', 'MNU'), ('', 'MENU', 'ICP'))]
      + [('JUEGOS.TXT', r'\HISPA\JUEGOS\LEEME.TXT')]),
+    # (CONSOLAS) Hispa-Nes, Hispa-System e Hispa-Spectrum (castel/nucleo32/consolas/paquete.sh; tipo
+    # «juegos»): los emuladores, en C, con sus cartuchos nuestros en \HISPA\JUEGOS\NES y SMS y los
+    # programas de prueba del Spectrum en \HISPA\JUEGOS\ZX. NINGUNA ROM del Spectrum (las pone el usuario).
+    # Los mandos, por la 250, 5 (base 0.8.15; sin ella, solo el teclado)
+    ('consolas', '1.0', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
+     'base >= 0.8.4',
+     [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
+      for j in ('HISPANES', 'HISPASMS', 'HISPAZX')
+      for o, d, e in (('BIN', 'JUEGOS', 'BIN'), ('', 'MENU', 'MNU'), ('', 'MENU', 'ICP'))]
+     + [('BIN/NES/' + r, '\\HISPA\\JUEGOS\\NES\\' + r) for r in ('HISPA1.NES', 'MANDOS.NES')]
+     + [('BIN/SMS/' + r, '\\HISPA\\JUEGOS\\SMS\\' + r) for r in ('BUZO.SMS', 'MANDOS.SMS')]
+     + [('BIN/ZX/' + r, '\\HISPA\\JUEGOS\\ZX\\' + r) for r in ('PRUEBA48.Z80', 'PRUEB128.Z80')]
+     + [('CONSOLAS.TXT', r'\HISPA\JUEGOS\CONSOLAS.TXT')]),
     # (CORREO) Correo, el cliente de correo (castel/nucleo32/correo/paquete.sh; tipo «internet»). El
     # secreto de \HISPA\CORREO y el STARTTLS llegan con el base y el tls de la 0.8.7
     # (PARPADEO) 1.0.1: sin parpadeo (el lienzo propio, un vuelco; nada por el ratón que solo pasa); comprim y mirador 1.0.1, tampoco repintan por él
