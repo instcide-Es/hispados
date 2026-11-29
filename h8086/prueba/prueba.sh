@@ -507,7 +507,7 @@ escribe "limpiar"; escribe "copiar hola.com c:"; sleep 2; escribe "copiar leeme.
 pantalla k5
 esta k5 "NUCLEO86.SYS" "C: recién formateado, con el sistema: "
 esta k5 "COMMAND.COM" ""
-esta k5 "4 archivos, " ""
+esta k5 "5 archivos, " "(con CONFIG86.BIN, 0.17) "
 apaga
 if [ "$(fila_part $T/hd.img 1)" = "80 04 63 39249 55aa" ]; then ok "la tabla, desde fuera: activa, tipo 04, del sector 63 al final"; else ko "la tabla de particiones no es la esperada: $(fila_part $T/hd.img 1)"; fi
 dd if=$T/hd.img of=$T/part.img bs=512 skip=63 2> /dev/null
@@ -522,7 +522,7 @@ esta k6 "Hispa-8086 0.16 - de la familia Hispa-DOS" "ARRANCA DEL DISCO DURO, sin
 esta k6 'C:\>' "y se queda en C:: "
 escribe "limpiar"; escribe "dir"; escribe "hola desde el duro"; escribe "mostrar leeme.txt"
 pantalla k7
-esta k7 "4 archivos, " "DIR en C:, arrancado de él: "
+esta k7 "5 archivos, " "DIR en C:, arrancado de él (con CONFIG86.BIN, 0.17): "
 esta k7 "Parametros: desde el duro" "ejecuta programas: "
 esta k7 "en español." "MOSTRAR: "
 escribe "limpiar"; escribe "creardir datos"; escribe "copiar leeme.txt datos"; sleep 2; escribe "dir datos"

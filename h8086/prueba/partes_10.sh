@@ -130,7 +130,7 @@ esta i1 ".                  <DIR>  05-03-1999 07:08" "la de un directorio, la de
 if [ "$(grep -c 'VIEJO.COM            206  02-04-1987 09:30' $T/i1.txt)" = 3 ]; then ok "COPIAR y XCOPIAR conservan la fecha del original (INT 21h/57h)"; else ko "las copias no conservan la fecha"; fi
 escribe "limpiar"; escribe "dir /w"
 pantalla i2
-esta i2 "NUCLEO86.SYS    COMMAND.COM     PASAR.COM       FORMATEA.COM    SISTEMA.COM" "DIR /W, cinco por línea: "
+esta i2 "NUCLEO86.SYS    CONFIG86.BIN    COMMAND.COM     PASAR.COM       FORMATEA.COM" "DIR /W, cinco por línea (con CONFIG86.BIN, 0.17): "
 esta i2 "[DD]" "con los directorios entre corchetes: "
 escribe "limpiar"; escribe "dir /p"
 pantalla i3
