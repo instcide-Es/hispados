@@ -40,6 +40,23 @@ interrupcion1:
 .n0:
         cmp al, 8
         jne .x
+        ; (N11) gasta 300 octetos de pila, como algunos de verdad: con la
+        ; pila del programa que escribe, se la pisaría
+        push cx
+        push di
+        push es
+        sub sp, 300
+        mov di, sp
+        push ss
+        pop es
+        mov cx, 300
+        mov al, 0xAA
+        cld
+        rep stosb
+        add sp, 300
+        pop es
+        pop di
+        pop cx
         mov si, mensaje
 .l:
         mov al, [cs:si]

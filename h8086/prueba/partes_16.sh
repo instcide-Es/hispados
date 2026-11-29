@@ -55,7 +55,7 @@ p_auditoria2_device() {
 echo "== Hispa-8086: auditoría 2, N8: DEVICE= con dos cabeceras, la segunda sin instalar =="
 cp $IMG/hispa8086-1440.img $T/a.img
 printf 'DEVICE=\\DOSCAB.SYS\r\n' > $T/CONFIG.SYS
-mcopy -o -i $T/a.img $T/CONFIG.SYS build/DOSCAB.SYS ::
+mcopy -o -i $T/a.img $T/CONFIG.SYS build/DOSCAB.SYS build/PILA.COM ::
 arranca $T/a.img 486
 pantalla d0
 esta d0 "CONFIG.SYS: el controlador no se ha instalado: " "N8: la segunda cabecera no se instala, y se dice: "
@@ -63,5 +63,10 @@ escribe "limpiar"; escribe "eco hola > doscab1"; sleep 2; escribe "eco sigue"
 pantalla d1
 esta d1 "DOSCAB1: me han escrito" "N8: la primera sigue viva (su memoria no se ha dado a COMMAND.COM): "
 esta d1 "sigue" "N8: y el sistema sigue: "
+# N11 (y el 21): el controlador, sobre la pila del núcleo, no sobre la del programa
+mcopy -o -i $T/a.img build/PILA.COM :: 2> /dev/null
+escribe "limpiar"; escribe "pila"; sleep 2
+pantalla d2
+esta d2 "PILA: la marca, intacta" "N11: un controlador que gasta 300 octetos de pila no pisa la de un programa con 160: "
 apaga
 }
