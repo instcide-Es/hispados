@@ -955,6 +955,25 @@ int ofi_principal(const char *args)
 			ui_fin();
 			return 2;
 		}
+		/* [0.13.0, U2] como uid 0 en una ventana del escritorio con cuentas
+		 * (VENTANAS lo ha arrancado así): lo escrito en la ventana lo puede
+		 * haber puesto otro programa de la sesión (la memoria compartida);
+		 * otra vez la contraseña, en la pantalla de VENTANAS */
+		{
+			char q[160];
+
+			snprintf(q, sizeof q, "%s %s (%s, «%s», %s)", modo == 1 ? "borrar todo el disco" : "instalar en lo libre de",
+				 dk->nombre, que_disco(dk), dk->modelo, tm);
+			if (ui_confirma_admin(q) == 0) {
+				ui_pantalla("No se ha instalado");
+				ui_texto("Sin la contraseña de un administrador: no se ha tocado nada del disco.");
+				ui_dice("sin la contraseña de un administrador: nada tocado");
+				if (!con_args)
+					ui_espera("Pulse Intro para salir.");
+				ui_fin();
+				return 2;
+			}
+		}
 		ui_dice("confirmado: «%s» (%s, %s)", conf, dk->nombre, modo == 1 ? "todo el disco" : "solo lo libre");
 	}
 	/* ---- el primer usuario ---- */

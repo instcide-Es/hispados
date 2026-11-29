@@ -19,4 +19,8 @@ void ui_progreso(int tanto, const char *f, ...);	/* de 0 a 100 */
 void ui_espera(const char *f, ...);		/* hasta Intro (o un clic en «Aceptar») */
 void ui_dice(const char *f, ...);		/* solo por la salida («PROGRAMA: ...») */
 void ui_fin(void);
+/* [0.13.0, U2] con HISPA_CONFIRMA (arrancado como uid 0 por VENTANAS): pide a
+ * VENTANAS la contraseña de un administrador para QUÉ («borrar todo el disco
+ * nvme0»); 1 sí, 0 no; -1 si no lo ha arrancado así (no se pregunta) */
+int ui_confirma_admin(const char *que);
 #endif

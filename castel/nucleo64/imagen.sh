@@ -87,6 +87,11 @@ if [ "${WEB:-0}" = 1 ]; then
   fi
 fi
 fi
+# [0.13.0, SB-2] con FIRMA=, la lista de la unidad (el nombre y el SHA-256 de
+# cada archivo, y de HISPA64.SIM), dentro de HISPA64.BIN: antes de hacer
+# HISPA64.INS (lleva el núcleo) y de firmarlo. El núcleo no deja entrar en la
+# unidad lo que no está en ella o no es igual
+if [ -n "${FIRMA:-}" ]; then python3 -I "$AQUI/lista.py" "$S/HISPA64.BIN" "$S/prog" "$S/HISPA64.SIM" > /dev/null; fi
 # [etapa 12] lo que INSTALAR necesita y no está en la unidad (el núcleo, el
 # GRUB del disco, el de la BIOS): HISPA64.INS, otro módulo de la unidad
 "$AQUI/programas/instalar/hazins.sh" "$S" "$S/prog/HISPA64.INS"
@@ -108,6 +113,12 @@ if [ -n "${FIRMA:-}" ]; then
 else
   rm -f "$S/prog/FIRMAS.TAR" "$S"/prog/*.sig
 fi
+# [0.13.0] los de menos de 1 MB, juntos en HISPA64.PAQ (un solo módulo de
+# más de 1 MB): GRUB 2.12 pone los módulos de multiboot2 desde la dirección
+# 0 y, con muchos pequeños, llenaba lo de debajo de 640 KB, donde luego pone
+# su trampolín (el CD por UEFI paraba; sección 33). El núcleo los saca a la
+# unidad en memoria uno a uno, con su nombre. PAQUETE=0, sueltos
+if [ "${PAQUETE:-1}" = 1 ]; then python3 -I "$AQUI/paquete.py" "$S/prog" > /dev/null; fi
 # [adelgaza] con WEB=1 (o COMPRIMIR=1; COMPRIMIR=0, no), los de más de 256 KB,
 # comprimidos con xz (NOMBRE.xz): GRUB los abre al cargarlos (xzio) y el
 # núcleo los recibe tal cual, con su nombre de siempre. El CD y el disco
@@ -152,6 +163,9 @@ $MODS2  boot
 CFG
 else
   entrada() {   # TÍTULO LÍNEA
+    # ([0.13.0, SB-2] con FIRMA=, sin las de escribir en los discos ni las de
+    # prueba: este grub.cfg va firmado con la misma clave que lo instalado)
+    if [ -n "${FIRMA:-}" ]; then case " $2" in *" escribir"*|*" prueba="*) return 0 ;; esac; fi
     printf '  menuentry "%s" {\n    multiboot2 /boot/HISPA64.BIN %s\n    module2 /boot/HISPA64.SIM HISPA64.SIM\n%s    boot\n  }\n' "$1" "$2" "$MODS2"
   }
   {

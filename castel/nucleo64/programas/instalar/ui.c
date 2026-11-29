@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 #include <termios.h>
 #include "so.h"
 #include "texto.h"
@@ -444,6 +445,25 @@ static int pide_(const char *pregunta, char *d, int cabe, int oculta)
 			d[n] = 0;
 		}
 	}
+}
+
+int ui_confirma_admin(const char *que)
+{
+	const char *e = getenv("HISPA_CONFIRMA");
+	char t[200], r = 0;
+	int a, b, n;
+
+	if (!e || sscanf(e, "%d,%d", &a, &b) != 2 || a < 3 || b < 3)
+		return -1;
+	ui_texto("Falta la contraseña de un administrador: la pide Hispa-64 en su pantalla (no en esta ventana).");
+	ui_dice("pide la contraseña de un administrador a VENTANAS: %s", que);
+	n = snprintf(t, sizeof t, "%s\n", que);
+	if (n <= 0 || n >= (int)sizeof t || write(a, t, (size_t)n) != n)
+		return 0;
+	while ((n = (int)read(b, &r, 1)) < 0 && errno == EINTR)
+		;
+	ui_dice("la contraseña de un administrador: %s", n == 1 && r == 'S' ? "bien" : "no");
+	return n == 1 && r == 'S';
 }
 
 int ui_pide(const char *pregunta, char *d, int cabe)

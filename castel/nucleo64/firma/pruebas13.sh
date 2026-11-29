@@ -26,8 +26,9 @@
 #   - INSTALAR desde la imagen firmada en un NVMe vacío: las .sig, el GRUB
 #     firmado, firmado.cfg, efi.cfg, modulos-firmado.cfg, id.env y el
 #     grubenv de la EFI; lo instalado arranca con Secure Boot (con el
-#     local.cfg firmado con la clave del usuario), y con el núcleo de la
-#     copia A cambiado, no.
+#     local.env firmado con la clave del usuario; [SB-2] HOLA firmado,
+#     puesto encima de ADMIN: el núcleo no lo deja entrar en la unidad), y
+#     con el núcleo de la copia A cambiado, no.
 # Como mucho una máquina de QEMU a la vez.
 if ! declare -f ok > /dev/null; then
   # (sola)
@@ -124,13 +125,13 @@ tar xOf "$SB13/prog/HISPA64.INS" GRUBX64.EFI > "$E13/GRUBX64.EFI" 2> /dev/null
 # shellcheck disable=SC2046
 if [ -f "$I13" ] && sbverify --cert "$K13/db.crt" "$SB13/BOOTX64.EFI" > /dev/null 2>&1 && sbverify --cert "$K13/db.crt" "$E13/GRUBX64.EFI" > /dev/null 2>&1 \
    && mtype -i "$I13@@1M" ::EFI/BOOT/BOOTX64.EFI | cmp -s - "$SB13/BOOTX64.EFI" \
-   && [ "$n13" = "$ns13" ] && [ -f "$SB13/prog/FIRMAS.TAR" ] && tar tf "$SB13/prog/FIRMAS.TAR" | grep -q '^sig/HISPA64.BIN.sig$' \
+   && [ "$n13" = "$ns13" ] && python3 -I "$AQUI/paquete.py" --saca "$SB13/prog/HISPA64.PAQ" FIRMAS.TAR > "$E13/FIRMAS.TAR" && tar tf "$E13/FIRMAS.TAR" | grep -q '^sig/HISPA64.BIN.sig$' \
    && "$FD13/firma.sh" "$K13" comprueba $(ls "$SB13/prog" | grep -v '\.sig$' | sed "s|^|$SB13/prog/|") "$SB13/HISPA64.BIN" "$SB13/HISPA64.SIM" "$SB13/grub.cfg" "$SB13/modulos-firmado.cfg" 2> "$E13/comp.txt" \
    && grep -q '^::/boot/grub/grub.cfg.sig$' "$E13/esp.txt" && grep -q '^::/boot/HISPA64.BIN.sig$' "$E13/esp.txt" \
    && [ "$(grep -c '^::/boot/prog/.*\.sig$' "$E13/esp.txt")" = "$ns13" ] \
    && ! grep -qiE '\.key$|secring|private-keys|pubring' "$E13/esp.txt" && ! grep -aq 'PRIVATE KEY' "$I13" \
    && grep -q -- '--unrestricted {$' "$SB13/grub.cfg"; then
-  ok "[etapa 13] imagen.sh con FIRMA=: BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS, firmados con la db (sbverify); $ns13 .sig de $n13 programas, el núcleo, HISPA64.SIM y grub.cfg, todas buenas (gpg); FIRMAS.TAR en la unidad; ninguna clave privada en la imagen"
+  ok "[etapa 13] imagen.sh con FIRMA=: BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS, firmados con la db (sbverify); $ns13 .sig de $n13 programas, el núcleo, HISPA64.SIM y grub.cfg, todas buenas (gpg); FIRMAS.TAR en la unidad (en HISPA64.PAQ); ninguna clave privada en la imagen"
 else ko "[etapa 13] la imagen firmada no es como debe ($n13 programas, $ns13 .sig): $(head -3 "$E13/comp.txt" | paste -sd ' ')"; fi
 DI13="-drive file=$E13/d.img,format=raw,if=virtio"
 # ---- 3. con Secure Boot, hasta el intérprete ----
@@ -203,11 +204,19 @@ if [ $c = 85 ] && hay13 "$E13/i1.txt" "^INSTALAR: con Secure Boot: las firmas" &
    && [ "$nsa13" -gt 10 ] && [ $(( na13 - nsa13 )) = "$nsa13" ] && ! grep -q 'FIRMAS.TAR' "$E13/sis.txt"; then
   ok "[etapa 13] INSTALAR desde la imagen firmada (en un NVMe vacío): el GRUB firmado en \\EFI\\HISPA64 y \\EFI\\BOOT (sbverify), efi.cfg y el grubenv con el número de serie, firmado.cfg, id.env, el núcleo, HISPA64.SIM y $nsa13 programas en /boot/A, cada uno con su .sig, y modulos-firmado.cfg"
 else ko "[etapa 13] INSTALAR desde la imagen firmada no deja lo que debe (código $c; $na13 en prog, $nsa13 .sig): $(s13 "$E13/i1.txt" | grep -aE '^INSTALAR: (MAL|con Secure|instalado)|parado' | tail -3 | paste -sd '|')"; fi
-# lo de este equipo (local.cfg, firmado con la clave del usuario): el intérprete, sin esperar, sin las pruebas
-printf 'set timeout=0\nset default=1\nset local_args="sinpruebas sinred"\n' > "$E13/local.cfg"
-"$FD13/firma.sh" "$K13" sig "$E13/local.cfg"
-mcopy -o -i "$D13@@$s13o" "$E13/local.cfg" ::boot/grub/local.cfg
-mcopy -o -i "$D13@@$s13o" "$E13/local.cfg.sig" ::boot/grub/local.cfg.sig
+# lo de este equipo (local.env, un bloque de entorno firmado con la clave del
+# usuario: [0.13.0, SB-2] solo local_args, local_timeout y local_default, y
+# mirados): el intérprete, sin esperar, sin las pruebas
+rm -f "$E13/local.env"; grub-editenv "$E13/local.env" create
+grub-editenv "$E13/local.env" set local_timeout=0 local_default=1 local_args="sinpruebas sinred"
+"$FD13/firma.sh" "$K13" sig "$E13/local.env"
+mcopy -o -i "$D13@@$s13o" "$E13/local.env" ::boot/grub/local.env
+mcopy -o -i "$D13@@$s13o" "$E13/local.env.sig" ::boot/grub/local.env.sig
+# [0.13.0, SB-2] y un programa firmado puesto con el nombre de otro: HOLA
+# (con su .sig, buena) encima de ADMIN. GRUB lo carga (la firma vale); el
+# núcleo no lo deja entrar en la unidad (no es el ADMIN de su lista)
+mtype -i "$D13@@$s13o" ::boot/A/prog/HOLA > "$E13/hola.bin"; mtype -i "$D13@@$s13o" ::boot/A/prog/HOLA.sig > "$E13/hola.sig"
+mcopy -o -i "$D13@@$s13o" "$E13/hola.bin" ::boot/A/prog/ADMIN; mcopy -o -i "$D13@@$s13o" "$E13/hola.sig" ::boot/A/prog/ADMIN.sig
 arr13 "$E13/a1.txt" "$NV13" "$SB_C" "$SB_V" "^/> " 'salir{intro}' 300; c=$?
 # y con el núcleo de la copia A cambiado
 mtype -i "$D13@@$s13o" ::boot/A/HISPA64.BIN > "$E13/n.bin"

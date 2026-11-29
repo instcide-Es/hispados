@@ -205,6 +205,20 @@ static char args_luego[1024];		/* los programas de la línea: al entrar */
  * vale, VENTANAS arranca el programa como uid 0 */
 static int ent_admin;
 static char ent_luego[300];
+/* [0.13.0, U2] lo que destruye, otra vez con la contraseña: a lo que arranca
+ * como uid 0 (lanza_root), VENTANAS le da dos tubos (el 3, para pedir; el 4,
+ * para la respuesta; HISPA_CONFIRMA=3,4): antes de borrar un disco, INSTALAR
+ * pide aquí la contraseña de un administrador, que se escribe en la pantalla
+ * de VENTANAS (no en la ventana: las teclas de la ventana van por la memoria
+ * compartida, que pueden escribir todos los programas de la sesión), y la
+ * respuesta va por el tubo, que solo tiene VENTANAS. ent_admin = 2 */
+#define N_CONF 4
+static struct {
+	pid_t pid;
+	int pide, responde;
+} conf[N_CONF];
+static int conf_sel = -1;		/* el de conf que espera ahora la contraseña */
+static char conf_que[160];		/* lo que va a hacer (lo dice él) */
 static int intenta_salir(void);
 static void pinta_entrada(void);
 static void ent_intenta_entrar(void);
@@ -1333,6 +1347,8 @@ static void ent_elige(int k)
 				*q = ' ';
 		if (!cu[k].admin)
 			fmt(ent_aviso, sizeof ent_aviso, "Hace falta un administrador.");
+		else if (ent_admin == 2)
+			fmt(ent_aviso, sizeof ent_aviso, "%s va a %s.", o, conf_que);
 		else
 			fmt(ent_aviso, sizeof ent_aviso, "Para «%s» (como uid 0).", o);
 	}
@@ -1475,8 +1491,20 @@ static void abre_admin(const char *ruta)
 	di("como administrador: pide la contraseña de «%s» para %s", cu[ent_sel].nombre, ruta);
 }
 
+static void conf_responde(char r)
+{
+	if (conf_sel >= 0 && conf[conf_sel].pid) {
+		if (write(conf[conf_sel].responde, &r, 1) != 1)
+			di("la respuesta a %d no ha llegado", (int)conf[conf_sel].pid);
+		di("confirmar como administrador: %s (proceso %d)", r == 'S' ? "sí" : "no", (int)conf[conf_sel].pid);
+	}
+	conf_sel = -1;
+}
+
 static void sal_admin(void)
 {
+	if (ent_admin == 2 && conf_sel >= 0)
+		conf_responde('N');
 	ent_admin = 0;
 	entrada = 0;
 	ent_luego[0] = 0;
@@ -1488,10 +1516,11 @@ static void sal_admin(void)
 /* el programa de la unidad, como uid 0 (VENTANAS lo es), con un entorno fijo */
 static void lanza_root(const char *ruta_)
 {
-	static char *ent[] = { "HOME=/casa", "USER=root", "LOGNAME=root", "PATH=/", NULL };
+	static char *ent[] = { "HOME=/casa", "USER=root", "LOGNAME=root", "PATH=/", "HISPA_CONFIRMA=3,4", NULL };
 	char ruta[300], *arg, *argv[8];
 	pid_t h;
-	int n = 1;
+	int n = 1, a[2] = { -1, -1 }, b[2] = { -1, -1 }, k;
+	posix_spawn_file_actions_t fa;
 
 	copia(ruta, ruta_, sizeof ruta);
 	argv[0] = ruta;
@@ -1500,10 +1529,110 @@ static void lanza_root(const char *ruta_)
 		argv[n++] = arg;
 	}
 	argv[n] = NULL;
-	if (posix_spawn(&h, ruta, NULL, NULL, argv, ent))
+	/* ([0.13.0, U2] los dos tubos: a, de él a VENTANAS; b, al revés) */
+	for (k = 0; k < N_CONF && conf[k].pid; k++)
+		;
+	if (k == N_CONF || pipe2(a, O_CLOEXEC) || pipe2(b, O_CLOEXEC)) {
+		di("no se puede arrancar %s: sin tubos para confirmar", ruta);
+		if (a[0] >= 0) {
+			close(a[0]);
+			close(a[1]);
+		}
+		return;
+	}
+	fcntl(a[0], F_SETFL, O_NONBLOCK);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, a[1], 3);
+	posix_spawn_file_actions_adddup2(&fa, b[0], 4);
+	if (posix_spawn(&h, ruta, &fa, NULL, argv, ent)) {
 		di("no se puede arrancar %s", ruta);
-	else
+		close(a[0]);
+		close(b[1]);
+	} else {
 		di("arranca %s (proceso %d, como uid 0)", ruta, (int)h);
+		conf[k].pid = h;
+		conf[k].pide = a[0];
+		conf[k].responde = b[1];
+	}
+	posix_spawn_file_actions_destroy(&fa);
+	close(a[1]);
+	close(b[0]);
+}
+
+/* [0.13.0, U2] lo que piden los de lanza_root (en cada vuelta): «QUÉ\n» abre
+ * la pantalla de la contraseña; el tubo cerrado (se ha acabado), fuera */
+static void mira_confirmaciones(void)
+{
+	int k;
+
+	for (k = 0; k < N_CONF; k++) {
+		char t[160];
+		ssize_t r;
+
+		if (!conf[k].pid)
+			continue;
+		r = read(conf[k].pide, t, sizeof t - 1);
+		if (r < 0)
+			continue;
+		if (r == 0) {
+			if (conf_sel == k) {
+				conf_sel = -1;
+				if (ent_admin == 2)
+					sal_admin();
+			}
+			close(conf[k].pide);
+			close(conf[k].responde);
+			conf[k].pid = 0;
+			continue;
+		}
+		t[r] = 0;
+		if (strchr(t, '\n'))
+			*strchr(t, '\n') = 0;
+		if (entrada || conf_sel >= 0) {
+			char n = 'N';
+
+			di("confirmar como administrador: ya hay otra cosa en pantalla: no (proceso %d)", (int)conf[k].pid);
+			if (write(conf[k].responde, &n, 1) != 1)
+				di("la respuesta a %d no ha llegado", (int)conf[k].pid);
+			continue;
+		}
+		lee_cuentas();
+		{
+			int j, m = 0;
+
+			for (j = 0; j < n_cu; j++)
+				m += cu[j].admin && cu[j].clave[0];
+			if (!m) {
+				char n = 'N';
+
+				if (write(conf[k].responde, &n, 1) != 1)
+					di("la respuesta a %d no ha llegado", (int)conf[k].pid);
+				continue;
+			}
+		}
+		conf_sel = k;
+		copia(conf_que, t, sizeof conf_que);
+		fmt(ent_luego, sizeof ent_luego, "/%s", "INSTALAR");
+		ent_admin = 2;
+		entrada = 1;
+		ent_sel = 0;
+		{
+			int j;
+
+			if (sesion >= 0 && ses.admin)
+				for (j = 0; j < n_cu; j++)
+					if (cu[j].uid == ses.uid)
+						ent_sel = j;
+			if (!cu[ent_sel].admin || !cu[ent_sel].clave[0])
+				for (j = 0; j < n_cu; j++)
+					if (cu[j].admin && cu[j].clave[0]) {
+						ent_sel = j;
+						break;
+					}
+		}
+		ent_elige(ent_sel);
+		di("confirmar como administrador: pide la contraseña de «%s» (proceso %d va a %s)", cu[ent_sel].nombre, (int)conf[k].pid, conf_que);
+	}
 }
 
 static void ent_intenta(void)
@@ -1524,6 +1653,12 @@ static void ent_intenta(void)
 			dana_todo();
 			compone_lo_danado();
 			sleep(3);
+			return;
+		}
+		if (ent_admin == 2) {
+			di("confirmar como administrador: bien («%s»)", a->nombre);
+			conf_responde('S');
+			sal_admin();
 			return;
 		}
 		copia(ruta, ent_luego, sizeof ruta);
@@ -2363,6 +2498,7 @@ int ofi_principal(const char *args)
 
 			hubo += lee_sucesos();
 			mira_huecos();
+			mira_confirmaciones();		/* [0.13.0, U2] */
 			if ((int)(t / 60) != reloj_min) {
 				reloj_min = (int)(t / 60);
 				dana(AN - 90, AL - BARRA, 90, BARRA);

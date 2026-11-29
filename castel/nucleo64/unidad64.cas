@@ -91,6 +91,25 @@ módulo Unidad64
         devolver -1
     fin
 
+    ; [0.13.0, SB-2] quita el archivo i (los de después bajan uno; al
+    ; arrancar, antes de que nadie los abra)
+    público función quita_archivo(i: nat32)
+        variable k, j: nat32
+        si i >= n_archivos entonces devolver fin
+        k := i
+        mientras k + 1 < n_archivos hacer
+            pon_m64(tabla + nat64(k) * 8, m64(tabla + nat64(k + 1) * 8))
+            pon_m64(tabla + 2048 + nat64(k) * 8, m64(tabla + 2048 + nat64(k + 1) * 8))
+            j := 0
+            mientras j < LARGO_NOMBRE hacer
+                pon_m8(nat64(nombre_de(k)) + nat64(j), l8(nat64(nombre_de(k + 1)) + nat64(j)))
+                j := j + 1
+            fin
+            k := k + 1
+        fin
+        n_archivos := n_archivos - 1
+    fin
+
     público función nombre_de(i: nat32): puntero a byte
         devolver puntero(marcos_n[i div POR_MARCO] + nat64(i mod POR_MARCO) * LARGO_NOMBRE)
     fin

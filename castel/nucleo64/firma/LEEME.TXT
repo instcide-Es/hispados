@@ -171,11 +171,22 @@ pero GRUB lo comprueba antes de usarlo (solo deja elegir entre lo firmado):
   - Windows, al lado: con Secure Boot, GRUB no arranca Windows (no está
     firmado con su clave). Se arranca desde el menú de arranque del
     firmware (F8 en el ASUS, F12 en el ThinkPad): «Windows Boot Manager».
-  - /boot/grub/local.cfg (lo de este equipo: timeout, default,
-    local_args): con Secure Boot solo se lee si va firmado:
-        castel/nucleo64/firma/firma.sh CARPETA_DE_LA_CLAVE sig local.cfg
-    y se copian local.cfg y local.cfg.sig a /boot/grub de la partición
-    HISPA64.
+  - /boot/grub/local.env (lo de este equipo): un bloque de entorno de
+    GRUB, firmado, con local_timeout (0 a 99), local_default (0 a 9) y
+    local_args (solo sinpruebas, sinred, sinwifi, sinsmp, sinpcid, sinusb,
+    sini2c, sinmsix, sinmsi, sinmusl, sinsonido, cmos=utc, ocioso=hlt y
+    latido; con otra cosa, nada). Se hace así:
+        grub-editenv local.env create
+        grub-editenv local.env set local_timeout=0 local_args="sinred"
+        castel/nucleo64/firma/firma.sh CARPETA_DE_LA_CLAVE sig local.env
+    y se copian local.env y local.env.sig a /boot/grub de la partición
+    HISPA64. (Hasta la 0.13.0 era local.cfg, que se leía entero: valía
+    cualquier archivo firmado con la clave. Ya no se lee.)
+  - La imagen firmada no lleva en el menú las entradas de escribir en los
+    discos ni las de prueba; y el núcleo lleva dentro la lista de la
+    unidad (el nombre y el SHA-256 de cada programa): lo que no está en
+    ella, o no es igual, no entra en la unidad (un programa firmado de
+    otra versión, o copiado encima de ADMIN, ya no vale).
   - ACTUALIZAR: el sistema nuevo tiene que estar hecho con FIRMA= y la
     MISMA clave (catalogo64.py sistema desde esa SALIDA lleva las .sig y
     modulos-firmado.cfg). Si no lo está, la copia nueva no arranca y, al

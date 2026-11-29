@@ -75,6 +75,7 @@ módulo Hispa64
     importar PrMusl64
     importar Hda64, Disp64, Casa64, Suspende64
     importar Instala64
+    importar Sha256
     importar Acpica64
     importar Registro64
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
@@ -372,8 +373,11 @@ módulo Hispa64
         prepara_montón()
         ; los nombres de las funciones: el módulo que tenga la forma de HISPA64.SIM
         i := 0
+        lee_lista()                     ; [SB-2] (con la lista, HISPA64.SIM tiene que estar en ella)
         mientras i < módulos y cuántos = 0 hacer
-            pon(virt(mod_ini[i]), mod_fin[i] - mod_ini[i])
+            si lista_n = 0 o (mismo_nombre(mod_nombre[i], nat64(dirección("HISPA64.SIM"))) y en_la_lista(mod_nombre[i], virt(mod_ini[i]), mod_fin[i] - mod_ini[i])) entonces
+                pon(virt(mod_ini[i]), mod_fin[i] - mod_ini[i])
+            fin
             si cuántos > 0 entonces
                 sim := i
                 sim_índice := i
@@ -516,13 +520,158 @@ módulo Hispa64
 
     ; ---- [etapa 4] los programas ----
     ; los módulos del cargador (menos el de los nombres), a la unidad en memoria
-    función unidad()
+    ; [0.13.0] un paquete de programas (HISPA64.PAQ, de paquete.py): los
+    ; programas pequeños de la imagen, juntos en un módulo de más de 1 MB.
+    ; GRUB (2.12) pone los módulos de multiboot2 desde la dirección 0, y con
+    ; muchos pequeños llenaba lo de debajo de 640 KB, donde luego quiere su
+    ; trampolín de 32 bits: el CD por UEFI paraba en «#UD» en 0x1014 (sección
+    ; 33). La forma: «H64PAQ1\n», el número de archivos (32 bits), 4 ceros, y
+    ; de cada uno 64 octetos (el nombre en 48, con su 0; dónde empieza, desde
+    ; el principio del paquete, y cuánto ocupa, de 64 bits); los datos, cada
+    ; uno desde el principio de una página (mmap sin copiar)
+    constante PAQ_FIRMA = 0x0A31514150343648
+    público variable paq_archivos: nat32
+
+    función es_paquete(i: nat32): bool
+        variable d, n: nat64
+        n := mod_fin[i] - mod_ini[i]
+        si n < 16 entonces devolver falso fin
+        d := virt(mod_ini[i])
+        si l64(d) <> PAQ_FIRMA entonces devolver falso fin
+        devolver 16 + nat64(l32(d + 8)) * 64 <= n
+    fin
+
+    función añade_paquete(i: nat32)
+        variable d, n, e, ini, lon: nat64
+        variable k, cuenta: nat32
+        d := virt(mod_ini[i])
+        n := mod_fin[i] - mod_ini[i]
+        cuenta := l32(d + 8)
+        k := 0
+        mientras k < cuenta hacer
+            e := d + 16 + nat64(k) * 64
+            ini := l64(e + 48)
+            lon := l64(e + 56)
+            ; (el nombre, con su 0 dentro de los 48; los datos, dentro del paquete)
+            si l8(e + 47) = 0 y l8(e) <> 0 y ini yb 4095 = 0 y ini <= n y lon <= n - ini entonces
+                añade_archivo(mod_ini[i] + ini, mod_ini[i] + ini + lon, e)
+                paq_archivos := paq_archivos + 1
+            sino
+                escribir("  el paquete de programas: la entrada ", k, " está mal; no se usa\n")
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; [0.13.0, SB-2] la lista de la unidad: con FIRMA=, imagen.sh (lista.py)
+    ; escribe aquí, en HISPA64.BIN y antes de firmarlo, el nombre y el SHA-256
+    ; de cada archivo de la unidad (y de HISPA64.SIM). Con la lista, un
+    ; archivo que no está o que no es igual no entra en la unidad: un
+    ; programa firmado de otra versión, o copiado con otro nombre (encima de
+    ; ADMIN), ya no vale. Sin lista (lo de las pruebas y lo de siempre, sin
+    ; firmar), todo entra. La forma: tras la marca (32 octetos), el número de
+    ; entradas (32 bits) y 28 ceros; cada entrada, 80 octetos: el nombre en 48
+    ; (con su 0) y los 32 del SHA-256. HISPA64.INS (lleva el núcleo dentro) y
+    ; FIRMAS.TAR (las firmas) no pueden ir en ella: lo suyo lo comprueba GRUB
+    ; al arrancar lo instalado
+    constante LISTA_MÁX = 400
+    público variable lista_n, lista_malos: nat32
+
+    función lista_dir(): nat64
+        variable r: nat64
+        ensamblador
+            jmp .h64_lista_fin
+        .h64_lista:
+            db "HISPA64: LA LISTA DE LA UNIDAD", 0, 0
+            times 32032 db 0                ; (32 + 400 * 80)
+        .h64_lista_fin:
+            mov rax, .h64_lista
+            mov {r}, rax
+        fin
+        devolver r
+    fin
+
+    función mismo_nombre(a: nat64, b: nat64): bool
         variable i: nat32
         i := 0
-        mientras i < módulos hacer
-            si cuántos = 0 o i <> sim_índice entonces añade_archivo(mod_ini[i], mod_fin[i], mod_nombre[i]) fin
+        mientras i < 48 hacer
+            si l8(a + i) <> l8(b + i) entonces devolver falso fin
+            si l8(a + i) = 0 entonces devolver cierto fin
             i := i + 1
         fin
+        devolver falso
+    fin
+
+    ; ¿vale el archivo «nombre» (virtual, con su 0), de d (virtual) y n octetos?
+    función en_la_lista(nombre: nat64, d: nat64, n: nat64): bool
+        variable l, e, r: nat64
+        variable k, i: nat32
+        variable h: arreglo [32] de byte
+        l := lista_dir()
+        si lista_n = 0 entonces devolver cierto fin
+        si mismo_nombre(nombre, nat64(dirección("HISPA64.INS"))) o mismo_nombre(nombre, nat64(dirección("FIRMAS.TAR"))) entonces devolver cierto fin
+        k := 0
+        mientras k < lista_n hacer
+            e := l + 64 + nat64(k) * 80
+            si mismo_nombre(nombre, e) entonces
+                Sha256.empezar()
+                r := 0
+                ; (de 1 GB en 1 GB: añadir cuenta en 32 bits)
+                mientras n - r > 0x40000000 hacer
+                    Sha256.añadir(puntero(d + r), 0x40000000)
+                    r := r + 0x40000000
+                fin
+                Sha256.añadir(puntero(d + r), nat32(n - r))
+                Sha256.acabar_octetos(dirección(h[0]))
+                i := 0
+                mientras i < 32 hacer
+                    si h[i] <> l8(e + 48 + i) entonces devolver falso fin
+                    i := i + 1
+                fin
+                devolver cierto
+            fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; (al principio: cuántas entradas trae la lista)
+    función lee_lista()
+        variable l: nat64
+        l := lista_dir()
+        lista_n := l32(l + 32)
+        si lista_n > LISTA_MÁX entonces lista_n := 0 fin
+    fin
+
+    función unidad()
+        variable i, n0: nat32
+        variable nom: nat64
+        i := 0
+        mientras i < módulos hacer
+            n0 := n_archivos
+            si es_paquete(i) entonces
+                añade_paquete(i)
+            sino si cuántos = 0 o i <> sim_índice entonces
+                añade_archivo(mod_ini[i], mod_fin[i], mod_nombre[i])
+            fin
+            i := i + 1
+            ; [SB-2] lo que no está en la lista (o no es igual), fuera
+            si lista_n > 0 entonces
+                mientras n0 < n_archivos hacer
+                    nom := nat64(nombre_de(n0))
+                    si en_la_lista(nom, dónde(n0), cuánto(n0)) entonces
+                        n0 := n0 + 1
+                    sino
+                        lista_malos := lista_malos + 1
+                        escribir("Unidad en memoria: «")
+                        escribe_texto(nom)
+                        escribir("» no está en la lista firmada del núcleo, o no es igual: no se usa\n")
+                        quita_archivo(n0)
+                    fin
+                fin
+            fin
+        fin
+        si lista_n > 0 entonces escribir("Unidad en memoria: la lista firmada del núcleo (", lista_n, " archivos, SHA-256): ", n_archivos, " bien, ", lista_malos, " fuera\n") fin
     fin
 
     ; ---- [etapa 5] los discos y los archivos ----

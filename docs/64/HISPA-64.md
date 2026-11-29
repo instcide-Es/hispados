@@ -6520,16 +6520,15 @@ Arreglado, cada uno con su prueba:
 - **U2, el resto**: las colas de sucesos de todas las ventanas siguen en el
   bloque común (`/dev/shm/hispa-ventanas`), que leen y escriben todos los
   programas de la sesión: uno puede leer lo que se teclea en otra ventana
-  o meter teclas en la de un programa de uid 0 (INSTALAR, tras la
-  contraseña: sus «BORRAR»/«INSTALAR»). Hace falta una cola por ventana que
-  solo abra su proceso (un `memfd`/`socketpair` heredado) y el bloque común
-  de solo leer; mientras, INSTALAR y ACTUALIZAR como uid 0 en una ventana
-  deberían volver a pedir la contraseña (a VENTANAS) antes de borrar.
-- **SB-2** (diseño): la firma no ata contenido, nombre y versión (vuelta
-  atrás; un programa firmado copiado sobre `prog/ADMIN`). Una lista
-  `NOMBRE SHA-256 VERSIÓN` hecha al construir, con su hash en HISPA64.BIN,
-  y el núcleo que no registra un módulo que no case; `local.cfg` como un
-  bloque de entorno firmado.
+  o meter teclas en la de otro. Hace falta una cola por ventana que solo
+  abra su proceso (un `memfd`/`socketpair` heredado) y el bloque común de
+  solo leer. Lo de mientras (INSTALAR como uid 0 vuelve a pedir la
+  contraseña a VENTANAS antes de borrar), hecho: ver «Lo que faltaba»,
+  abajo. ACTUALIZAR no lo pide (no borra nada del usuario: escribe la otra
+  copia, firmada).
+- **SB-2, el resto**: la vuelta atrás de un núcleo firmado entero (con su
+  lista y sus programas: hace falta un contador, SBAT o `minima=` del
+  catálogo, SB-6). Lo demás de SB-2, hecho: ver «Lo que faltaba».
 - **U6, en el núcleo**: con `sistema=` y cuentas, no atender `sincasa`,
   `escribir` ni `prueba=` (hoy lo frena GRUB cerrado; con otra memoria USB
   y sin cifrar el disco, nada lo frena).
@@ -6573,7 +6572,9 @@ se piden con `avoid_efi_bootservices = 1`; el trampolín
 (`grub_relocator32_boot`, `lib/i386/relocator.c`) se pide después, entre
 0x1000 y 0x9A000, «lo más abajo», con `avoid_efi_bootservices = 0`. Es un
 fallo de GRUB (los dos trozos acaban en el mismo sitio), que depende de
-cómo le quede la memoria. **Es lo primero de la 0.13.2**: la entrada de 64
+cómo le quede la memoria. (**Arreglado** antes de cerrar la 0.13.0, sin
+tocar GRUB ni la entrada: los programas pequeños, juntos en un módulo de
+más de 1 MB; ver «Lo que faltaba», abajo. Lo que se pensaba entonces:) la entrada de 64
 bits de UEFI en la cabecera de multiboot2 (las etiquetas 7 «servicios de
 arranque» y 9 «entrada EFI amd64»: GRUB salta con `grub_relocator64_efi_boot`
 y no usa el trampolín de 32 bits; el núcleo llama él a ExitBootServices,
@@ -6622,3 +6623,68 @@ escritorio; los dos CD por la BIOS, hasta el escritorio, y por UEFI, hasta
 el intérprete (por UEFI el GRUB de grub-mkrescue no encuentra modo de
 pantalla: el CD no tiene escritorio; ya era así). Ni firmware de Wi-Fi ni
 claves dentro.
+
+### Lo que faltaba (29/11/2026, después): el CD por UEFI, SB-2 y U2
+
+**El CD por UEFI (el fallo de GRUB), arreglado sin tocar GRUB**: con la
+depuración del relocator de GRUB (`set debug=relocator`) se ve que los
+módulos pequeños llenan **toda** la memoria de debajo de 640 KB (de 0x1000
+a 0x9F046, uno tras otro), y luego el trampolín de 32 bits, que tiene que
+ir entre 0x1000 y 0x9A000, ya no cabe: GRUB lo pone igual encima de un
+módulo. `paquete.py` (en `imagen.sh`, después de las firmas de la unidad)
+junta los programas de menos de 1 MB en **HISPA64.PAQ**, un solo módulo
+que pasa siempre de 1 MB (con ceros al final si hace falta): no cabe abajo.
+La forma, sencilla: «H64PAQ1\n», cuántos, y de cada uno el nombre (48
+octetos), dónde empieza y cuánto ocupa; los datos, cada uno desde el
+principio de una página (la unidad hace mmap sin copiar). El núcleo
+(`añade_paquete`) los pone en la unidad en memoria uno a uno, con su
+nombre: para lo de después todo es como antes. Por la BIOS, igual. Con
+`PAQUETE=0`, sueltos. HISPA64.SIM (77 KB) sigue suelto (es lo primero que
+mira el núcleo). En el CD de la batería: el trampolín, otra vez en su
+sitio, y el CD por UEFI arranca y acaba («todo en orden», el código 85).
+INSTALAR y ACTUALIZAR siguen copiando los programas uno a uno (lo
+instalado los carga sueltos: el fallo podría volver ahí con muchos
+programas pequeños; lo siguiente es que INSTALAR también los junte).
+
+**SB-2: la lista de la unidad, dentro del núcleo firmado**. Con `FIRMA=`,
+`imagen.sh` (`lista.py`) escribe en HISPA64.BIN, antes de hacer
+HISPA64.INS y de firmarlo, el nombre y el SHA-256 de cada archivo de la
+unidad y de HISPA64.SIM (hasta 400, 80 octetos cada uno, en un hueco de
+32 KB del código con su marca). El núcleo (`en_la_lista`, con `Sha256` de
+nucleo32) no deja entrar en la unidad lo que no está o no es igual:
+«Unidad en memoria: «ADMIN» no está en la lista firmada del núcleo, o no
+es igual: no se usa». Un programa firmado de otra versión, o copiado con
+su .sig encima de ADMIN, ya no vale. Sin lista (lo de siempre, sin firmar,
+y las pruebas por multiboot), todo entra. HISPA64.INS (lleva el núcleo
+dentro) y FIRMAS.TAR (las firmas) no pueden ir en ella; lo suyo lo
+comprueba GRUB al arrancar lo instalado. Y:
+
+- `local.cfg` ya no se lee: lo de cada equipo va en **`/boot/grub/local.env`**,
+  un bloque de entorno de `grub-editenv`, firmado (`load_env` sin
+  `--skip-sig`), y solo `local_args` (de una lista: sinpruebas, sinred,
+  sinwifi, sinsmp, sinpcid, sinusb, sini2c, sinmsix, sinmsi, sinmusl,
+  sinsonido, cmos=utc, ocioso=hlt, latido), `local_timeout` (0 a 99) y
+  `local_default` (0 a 9), mirados con `regexp`. Antes valía cualquier
+  archivo firmado con la clave, como el `grub.cfg` de la memoria USB.
+- La imagen firmada no lleva las entradas de escribir en los discos ni las
+  de prueba (`escribir`, `prueba=`): su `grub.cfg` va firmado con la misma
+  clave que lo instalado.
+
+La prueba (`firma/pruebas13.sh`, lo instalado con Secure Boot): HOLA, con
+su .sig buena, puesto encima de ADMIN en `/boot/A/prog`: GRUB lo carga (la
+firma vale) y el núcleo lo deja fuera («N bien, 1 fuera»); el local.env
+firmado da «sinpruebas sinred» en la línea. Con 6 archivos y uno cambiado
+por multiboot: «4 bien, 1 fuera».
+
+**U2, lo de mientras**: a lo que VENTANAS arranca como uid 0 («Instalar…»
+con la contraseña de un administrador) le da dos tubos (el 3 y el 4;
+`HISPA_CONFIRMA=3,4`). Cuando INSTALAR ya tiene escrito «BORRAR» o
+«INSTALAR» (en su ventana: eso lo puede haber puesto otro programa de la
+sesión), pide por el 3 la contraseña de un administrador; VENTANAS abre su
+pantalla de entrada («INSTALAR va a borrar todo el disco nvme1 (...)»), con
+las teclas de event0, y contesta por el 4, que solo tiene él. Mala: nada
+(y 3 s); Esc: «sin la contraseña de un administrador: nada tocado». Sin
+cuentas (o en el intérprete), como antes. La prueba: el escritorio con
+cuentas, con un NVMe vacío de 4 GB: «Instalar…», el disco, «Usar el disco
+entero», BORRAR, la pantalla de VENTANAS, Esc: el disco, sin tocar.
+

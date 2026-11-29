@@ -1339,6 +1339,8 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # partición EFI y la de pruebas, a la vista; un programa arrancado desde el disco
   "$AQUI/imagen.sh" "$T/uefi5" prueba "apagar escribir dir=/sata0p1 programa=/sata0p1/boot/prog/HOLACAS" > "$T/img5.txt" 2>&1 \
     || ko "imagen.sh (etapa 5) no hace la imagen: $(tail -2 "$T/img5.txt" | paste -sd ' ')"
+  # ([0.13.0] HOLACAS va en HISPA64.PAQ: suelto en \boot\prog, para arrancarlo desde el disco)
+  mcopy -o -i "$T/uefi5/hispa64.img@@1M" "$T/prog/HOLACAS" ::boot/prog/HOLACAS
   rm -f "$T/uefi5.txt"; cp $OVMF_V "$T/vars5.fd"
   timeout 300 qemu-system-x86_64 -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/vars5.fd" \
     -drive file="$T/uefi5/hispa64.img",if=none,id=b0,format=raw -device ide-hd,drive=b0,bus=ide.0 -m 512 -smp 4 \
@@ -3207,10 +3209,13 @@ def manda(ev):
     f.write(json.dumps({"execute": "input-send-event", "arguments": {"events": ev}}) + '\n'); f.flush(); f.readline()
 manda([{"type": "abs", "data": {"axis": "x", "value": (int(sys.argv[2]) * 32767 + 1278) // 1279}},
        {"type": "abs", "data": {"axis": "y", "value": (int(sys.argv[3]) * 32767 + 798) // 799}}])
+# ([0.13.0, U2] y un NVMe vacío de 4 GB, para llegar a la confirmación de INSTALAR)
+rm -f "$E13/vacio.img"; truncate -s 4G "$E13/vacio.img"
 if len(sys.argv) > 4:
     time.sleep(0.15)
     for d in (True, False):
         manda([{"type": "btn", "data": {"button": "left", "down": d}}]); time.sleep(0.15)
+  -drive file="$E13/vacio.img",if=none,id=n1,format=raw -device nvme,drive=n1,serial=vacio13 \
 PY
   sleep 0.4
 }
@@ -3236,15 +3241,21 @@ if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 150; then
     && sleep 1 && raton13 50 783 clic && sleep 0.5 && raton13 "${x13:-130}" "${y13:-532}" clic && espera13 $S "^VENTANAS: como administrador: pide la contraseña de «anamaria»" 30 2 \
     && sleep 1 && teclas13 "$PW13{intro}" && espera13 $S "^VENTANAS: como administrador: bien («anamaria»): /INSTALAR=--ventana como uid 0$" 30 \
     && espera13 $S "^VENTANAS: arranca /INSTALAR (proceso [0-9]*, como uid 0)$" 10 \
-    && espera13 $S "INSTALAR: \(elegir: ¿En qué disco\|MAL: no hay ningún disco donde instalar\)" 30 && sleep 1 && foto13 instalar \
-    && ! hay $S "INSTALAR: hace falta ser administrador" && bien13=1
+    && espera13 $S "^INSTALAR: elegir: ¿En qué disco" 30 && sleep 1 && foto13 instalar && teclas13 '1{intro}' \
+    && espera13 $S "^INSTALAR: elegir: ¿Qué se hace" 20 && sleep 1 && teclas13 '1{intro}' \
+    && espera13 $S "^INSTALAR: pregunta: Para seguir" 20 && sleep 1 && teclas13 'BORRAR{intro}' \
+    && espera13 $S "^INSTALAR: pide la contraseña de un administrador a VENTANAS: borrar todo el disco nvme1 " 20 \
+    && espera13 $S "^VENTANAS: confirmar como administrador: pide la contraseña de «anamaria» (proceso [0-9]* va a borrar todo el disco nvme1 " 20 \
+    && sleep 1 && foto13 confirma && teclas13 '{esc}' && espera13 $S "^VENTANAS: confirmar como administrador: no (proceso [0-9]*)$" 10 \
+    && espera13 $S "^INSTALAR: sin la contraseña de un administrador: nada tocado$" 10 \
+    && ! hay $S "INSTALAR: hace falta ser administrador" && [ "$(head -c 4194304 "$E13/vacio.img" | tr -d '\0' | wc -c)" = 0 ] && bien13=1
 fi
 sleep 1; python3 -I -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(b'system_powerdown\n')" "$E13/mon.sock" 2> /dev/null
 fin13 60; c=$?
 read -r e13a <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-entrada.ppm" 420 200 440 400 F4F5F7 2> /dev/null)"
 if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
-  ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600)"
-else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: elegir|parado' | tail -6 | paste -sd '|')"; fi
-rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi"
+  ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
+else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
+rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
