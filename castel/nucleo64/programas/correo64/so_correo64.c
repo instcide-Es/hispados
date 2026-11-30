@@ -183,10 +183,13 @@ int c64_carpeta_config(const char *nombre, char *d, int cabe)
 	const char *h = getenv("HOME");
 	char c[400];
 
-	if (h && h[0] && access(h, W_OK) == 0) {
+	/* (sin casa, o con HOME=/ como en la consola sin usuarios: /tmp) */
+	if (h && h[0] && strcmp(h, "/") && access(h, W_OK) == 0) {
 		snprintf(c, sizeof c, "%s/.config", h);
 		mkdir(c, 0700);
 		snprintf(d, (size_t)cabe, "%s/%s", c, nombre);
+		if (mkdir(d, 0700) && errno != EEXIST)
+			snprintf(d, (size_t)cabe, "/tmp/%s-%u", nombre, (unsigned)getuid());
 	} else
 		snprintf(d, (size_t)cabe, "/tmp/%s-%u", nombre, (unsigned)getuid());
 	if (mkdir(d, 0700) && errno != EEXIST)
@@ -221,7 +224,7 @@ int so_carpeta_documentos(char *d, int cabe)
 	const char *h = getenv("HOME");
 	char t[300];
 
-	if (h && h[0] && access(h, W_OK) == 0) {
+	if (h && h[0] && strcmp(h, "/") && access(h, W_OK) == 0) {
 		snprintf(t, sizeof t, "%s/Documentos", h);
 		if (so_haz_carpeta(t) == 0) {
 			snprintf(d, (size_t)cabe, "%s", t);

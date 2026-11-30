@@ -117,5 +117,36 @@ assert "Hola, Luis: ñandú, barra \\ y arroba @." in t, t
     ok "$tema: escrito con el teclado español (ñ, \\ y @ por el monitor) y enviado por SMTP con TLS: el asunto y el texto llegan tal cual"
   else ko "$tema: lo enviado no llega bien: $(tail -1 "$W/eml-$tema.txt"); $(grep -E '^correo: (enviado|escribiendo)' <<< "$v" | tail -2 | paste -sd '|')"; fi
 done
+# ---- la Agenda: una cita con «ñ \ @» escrita por el teclado, el vigía y su aviso, la ventana ----
+agenda() {   # TEMA
+  local tema=$1 se=$W/serie-agenda-$1.txt m=$W/mon-a$1.sock i op="" cuando dia
+  [ "$tema" = oscuro ] && op="=--oscuro"
+  rm -f "$se" "$m"; cp $OVMF_V "$W/vars.fd"
+  # shellcheck disable=SC2086
+  timeout $(( 600 * F )) qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+    -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
+    -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$se" \
+    -monitor unix:"$m",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+  QPID=$!
+  espera() { for i in $(seq 1 $(( $2 * 5 * F ))); do serie "$se" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }
+  teclas() { python3 -I "$N64/programas/teclas.py" "$m" "$@" 2> /dev/null; sleep 0.3; }
+  foto() { python3 -I "$N64/pantallazo.py" foto "$m" "$W/$1.ppm" 2> /dev/null; convert "$W/$1.ppm" "$S/$1.png" 2> /dev/null; }
+  espera "^/.*> " 150 || return 1
+  sleep 1
+  dia=$(date +%d/%m/%Y); cuando=$(date -d "+3 min" +%H:%M)
+  teclas "AGENDA --orden nueva \"Junta: ñ \\ @ ($tema)\" $dia $cuando 60 2{intro}"; sleep 2
+  teclas "AGENDA --orden lista $dia{intro}"; espera "Junta: ñ" 60
+  teclas "VENTANAS AGENDA=--vigia AGENDA$op{intro}"; espera "^agenda: lista\|ventana nueva «.*Agenda" 120
+  sleep $(( 4 * F )); foto "agenda-mes-$tema"
+  espera "VENTANAS: aviso de Agenda" $(( 200 )) && { sleep 1.5; foto "agenda-aviso-$tema"; }
+  kill "$QPID" 2> /dev/null; wait "$QPID" 2> /dev/null; QPID=""
+}
+for tema in claro oscuro; do
+  agenda $tema; v=$(serie "$W/serie-agenda-$tema.txt"); cp "$W/serie-agenda-$tema.txt" "$S/" 2> /dev/null
+  if grep -qF "Junta: ñ \\ @ ($tema)" <<< "$v"; then ok "$tema: la Agenda guarda la cita escrita con el teclado español («Junta: ñ \\ @»)"
+  else ko "$tema: la cita no sale bien: $(grep -iE 'agenda|junta' <<< "$v" | tail -3 | paste -sd '|')"; fi
+  if grep -q "VENTANAS: aviso de Agenda" <<< "$v"; then ok "$tema: el vigía de la Agenda avisa (la notificación fija de VENTANAS): $(grep -m1 -o 'aviso de Agenda.*' <<< "$v" | cut -c1-120)"
+  else ko "$tema: el vigía no avisa: $(grep -iE 'vig|aviso' <<< "$v" | tail -3 | paste -sd '|')"; fi
+done
 echo "$BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]

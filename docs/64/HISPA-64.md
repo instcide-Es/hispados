@@ -7039,8 +7039,39 @@ barra y «No molestar» (el campo ya está en el protocolo).
 
 ### La Agenda 64
 
-En `castel/nucleo64/programas/agenda64/` (reescrita en C desde la de
-Castel de Pentium): ver su LEEME y la sección de abajo.
+En `castel/nucleo64/programas/agenda64/` (unas 8.200 líneas en C, reescrita
+desde la de Castel de Pentium: `agcomun`, `agics`, `agnucleo`, `agventa`,
+`agvigia`, `festivos.cas`), sobre la oficina de hoy:
+
+- **Vistas** Día, Semana, Mes, Próximos y Contactos, con la cinta (Agenda,
+  Ver, Contactos), claro y oscuro y la letra a la escala. Por el
+  daltonismo: cada calendario con su **símbolo** además del color; HOY con
+  un recuadro grueso y la palabra; los festivos con un banderín dibujado y
+  los cumpleaños con un pastel; los fondos de las citas, ajustados hasta
+  4,5:1.
+- **Citas** con repetición (RRULE: diaria, semanal con días, mensual —«el
+  último viernes», «el primer lunes»—, anual; hasta una fecha o tantas
+  veces; «Quitar esta vez»), aviso, calendario y notas. Los **festivos** de
+  Pentium (nacionales, de la comunidad, locales: 2026 de Cataluña y
+  Albinyana).
+- **Contactos** (vCard 3.0, uno por archivo en `$HOME/.config/contactos/`,
+  conservando lo que no se entiende, como PHOTO): ficha y búsqueda; los
+  cumpleaños salen en el calendario; el Correo completa las direcciones con
+  ellos.
+- **Sincronizar con el móvil** por **CalDAV y CardDAV** con el servidor que
+  elija el usuario (descubre solo los calendarios y la libreta; por ETag en
+  los dos sentidos; conflictos: gana lo más nuevo y lo perdido se guarda en
+  `conflictos/`; la contraseña solo va al servidor de la cuenta, nunca tras
+  una redirección a otro sitio; `http://` solo en la red de casa).
+- **Avisos aunque esté cerrada**: `AGENDA --vigia` (lo lanza VENTANAS al
+  entrar) con notificaciones fijas «Posponer 10 min» y «Hecho»; al
+  arrancar, lo que se pasó con el equipo apagado.
+- Órdenes: `AGENDA --orden proximos|lista|importa|exporta|festivos|cuenta|sincroniza|contactos|nueva|calendarios`.
+- Falta: las zonas horarias que no son UTC ni Madrid, BYSETPOS, RDATE,
+  RANGE=THISANDFUTURE, más de una alarma por cita y editar una sola vez de
+  una serie.
+- Pruebas: `agenda64/pruebas_agenda64.sh` (con `pruebas/servidor_dav.py`,
+  CalDAV y CardDAV de prueba en Python): 40 bien y 0 mal, con ASan y UBSan.
 
 ### Cómo se prueba
 
