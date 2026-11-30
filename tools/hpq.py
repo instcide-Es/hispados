@@ -838,8 +838,10 @@ OPCIONALES = [
     # (CONSOLAS) Hispa-Nes, Hispa-System e Hispa-Spectrum (castel/nucleo32/consolas/paquete.sh; tipo
     # «juegos»): los emuladores, en C, con sus cartuchos nuestros en \HISPA\JUEGOS\NES y SMS y los
     # programas de prueba del Spectrum en \HISPA\JUEGOS\ZX. NINGUNA ROM del Spectrum (las pone el usuario).
-    # Los mandos, por la 250, 5 (base 0.8.15; sin ella, solo el teclado)
-    ('consolas', '1.0', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
+    # Los mandos, por la 250, 5 (base 0.8.15; sin ella, solo el teclado). (CONSOLAS-RÁPIDAS) 1.1: el
+    # contador de cuadros (F9), la pantalla completa estirada y la medida al registro (250/9 y 250/10:
+    # con una base de antes, sin el tiempo de componer ni el registro)
+    ('consolas', '1.1', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
      'base >= 0.8.4',
      [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
       for j in ('HISPANES', 'HISPASMS', 'HISPAZX')

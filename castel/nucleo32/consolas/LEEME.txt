@@ -28,12 +28,15 @@ EN PAUSA
 
 LA IMAGEN
   Ver > Tamaño x1 a x4, o F11 a pantalla completa (la mayor escala entera que
-  quepa; Esc o F11 vuelven). En Hispa-System, Ver > NTSC (60) o PAL (50).
+  quepa, centrada; Esc o F11 vuelven; o Ver > Pantalla completa estirada, que
+  la llena con su proporción). En Hispa-System, Ver > NTSC (60) o PAL (50).
+  F9 (Ver > Contador de cuadros): las imágenes por segundo y lo que tarda cada
+  una (también al registro del arranque, ARRANQUE.TXT).
 
 TECLAS (se cambian en Mandos > Teclas y botones del mando)
   Hispa-Nes: flechas, X = A, Z = B, Mayús = Select, Intro = Start.
   Hispa-System: flechas, Z = botón 1, X = botón 2, Intro = Pausa.
-  P pausa, F2 reiniciar, F11 pantalla completa, F1 la ayuda.
+  P pausa, F2 reiniciar, F11 pantalla completa, F9 el contador, F1 la ayuda.
 
 MANDOS (USB y Bluetooth)
   Cualquier mando que tenga el sistema (Configuración > Mandos de juego para

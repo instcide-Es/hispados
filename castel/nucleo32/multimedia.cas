@@ -48,11 +48,21 @@
 ;    EBX = 8  (MANDOS-1) la configuración nueva del mando ECX (EDX: 33
 ;             números; el último, bit 0: quitarla) y a MANDOS.INI: solo BT.BIN
 ;             o el modo administrador (amandos.cas)
+;    EBX = 9  (CONSOLAS-RÁPIDAS) CÓMO VA LA PANTALLA, a ECX (8 números): lo
+;             que tardó el último «componer ya» (250/2 con el bit 0) en ciclos
+;             del TSC (el programa los pasa a µs con su rdtsc), el mayor desde
+;             la pregunta anterior, 1 si la pantalla tiene
+;             escritura combinada (combina.cas), cómo (Combina.C_*), el tipo de
+;             los MTRR del firmware, los trozos compuestos, los que se han
+;             ahorrado por estar tapados, y el ancho << 16 ob el alto  -> 1
+;    EBX = 10 (CONSOLAS-RÁPIDAS) APUNTAR EN EL REGISTRO del arranque
+;             (ARRANQUE.TXT) el texto ECX de EDX octetos (hasta 240; una línea;
+;             entre todos los programas, hasta 8 KB)       -> 1, o 0 si no cabe
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Multimedia
 
-    importar Cpu, Tareas, Paginas, Mmreloj, Ventanas, Video, Multiboot, Registro, Usbhid
+    importar Cpu, Tareas, Paginas, Mmreloj, Ventanas, Video, Multiboot, Registro, Usbhid, Combina     ; (CONSOLAS-RÁPIDAS) Combina
 
     constante NO_VALE = 0xFFFFFFF9
     constante M_RELOJ = 0
@@ -363,6 +373,37 @@ módulo Multimedia
         devolver n
     fin
 
+    ; (CONSOLAS-RÁPIDAS) una línea de un programa al registro del arranque:
+    ; sin caracteres de control (una línea), con su final; hasta 8 KB entre
+    ; todos (el registro es de 48 KB y es para el arranque)
+    constante CABE_PROGRAMAS = 8192
+    variable de_programas: nat32
+    función al_registro(t: puntero a byte, n: nat32): nat32
+        variable l: arreglo [244] de byte
+        variable i, k: nat32
+        variable c: byte
+        si de_programas + n + 2 > CABE_PROGRAMAS entonces devolver 0 fin
+        k := 0
+        i := 0
+        mientras i < n hacer
+            c := t[i]
+            si c = 0 entonces
+                i := n
+            sino
+                si c < 32 entonces c := 32 fin
+                l[k] := c
+                k := k + 1
+                i := i + 1
+            fin
+        fin
+        mientras k > 0 y l[k - 1] = 32 hacer k := k - 1 fin
+        l[k] := 10
+        l[k + 1] := 0
+        de_programas := de_programas + k + 2
+        apunta_solo(dirección(l[0]))
+        devolver 1
+    fin
+
     ; -------------------------------------------------------------------------
     ;  La llamada 250 (usuario.cas)
     ; -------------------------------------------------------------------------
@@ -406,6 +447,26 @@ módulo Multimedia
                 ; (MANDOS-1) su nombre y su configuración (48 + 128 octetos)
                 si no puede(b, 176, cierto) entonces devolver NO_VALE fin
                 devolver config_de(a, puntero(b))
+            caso 9:
+                ; (CONSOLAS-RÁPIDAS) cómo va la pantalla
+                si no puede(a, 32, cierto) entonces devolver NO_VALE fin
+                p := puntero(a)
+                p[0] := ciclos_componer
+                p[1] := ciclos_componer_máx
+                ciclos_componer_máx := 0
+                p[2] := 0
+                si Combina.combinada() entonces p[2] := 1 fin
+                p[3] := Combina.cómo
+                p[4] := Combina.tipo_firmware
+                p[5] := composiciones
+                p[6] := tapados
+                p[7] := 0
+                si Video.hay_pantalla entonces p[7] := (nat32(Video.pantalla.ancho) << 16) ob nat32(Video.pantalla.alto) fin
+                devolver 1
+            caso 10:
+                ; (CONSOLAS-RÁPIDAS) una línea al registro del arranque
+                si b = 0 o b > 240 o no puede(a, b, falso) entonces devolver NO_VALE fin
+                devolver al_registro(puntero(a), b)
         fin
         devolver NO_VALE
     fin

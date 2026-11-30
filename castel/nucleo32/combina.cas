@@ -1,0 +1,390 @@
+; =============================================================================
+;  combina.cas - (CONSOLAS-RÁPIDAS) la memoria de la pantalla, con escritura
+;  combinada (WC) en vez de sin caché (UC).
+;
+;  La memoria de la pantalla (el «framebuffer» que deja el GOP de UEFI o la
+;  VBE) está fuera de la RAM, en la tarjeta (o en la RAM robada de la gráfica
+;  integrada). Cómo la escribe el procesador lo dicen dos cosas: los MTRR (los
+;  pone el firmware: casi siempre dejan esa zona «sin caché», UC, el tipo por
+;  defecto de lo que no es RAM) y la PAT (por cada página). Hasta la 0.8.16 la
+;  pantalla iba en páginas normales (PAT 0, WB), así que mandaba el MTRR: UC.
+;  Con UC cada escritura de 4 octetos es un viaje suelto por el bus: un Atom
+;  (el Z3735F del Acer One 10) da del orden de 100 MB/s, y una pantalla de 800
+;  x 600 a 32 bits son 1,9 MB por cuadro: más de 16 ms solo en escribirla. En
+;  una ventana pequeña no se nota; a pantalla completa los emuladores perdían
+;  cuadros. Con escritura combinada el procesador junta las escrituras en
+;  líneas de 64 octetos y las manda de una vez: decenas de veces más rápido.
+;
+;  Cómo se pone (como Linux):
+;   1. con PAT (casi todos desde el Pentium III): la entrada 1 de la PAT pasa
+;      de WT a WC y las páginas de la pantalla llevan PWT (bits_pantalla). PAT
+;      WC con un MTRR UC da WC. Menos en los Intel de la familia 6 antes del
+;      Core 2 (modelo < 15: Pentium III, Pentium M, Core Duo), que tienen una
+;      errata (PAT WC con MTRR UC puede quedarse en UC): en esos,
+;   2. un MTRR variable libre de tipo WC sobre la pantalla, si la zona no la
+;      toca ningún otro MTRR (si un MTRR UC la cubre, no se puede: UC gana) y
+;      está alineada a su tamaño (potencia de dos).
+;  Nunca se lee de la pantalla (leer de WC es tan lento como de UC): todo se
+;  compone en la RAM (el doble búfer de ventanas.cas) y solo se escribe.
+;
+;  Para las pruebas y por si un equipo se porta mal, en la línea del cargador:
+;  «pantalla=uc» (sin caché a la fuerza, como un firmware que no ayuda: para
+;  medir) y «pantalla=wb» (como hasta la 0.8.16: lo que digan los MTRR).
+;  Lo que se ha hecho se apunta en el registro del arranque (ARRANQUE.TXT).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Combina
+
+    importar Registro, Formato
+
+    ; ---- cómo ha quedado la pantalla (para el registro y la llamada 250/9) ----
+    público constante C_SIN_MIRAR = 0
+    público constante C_PAT = 1                 ; WC por la PAT
+    público constante C_MTRR = 2                ; WC por un MTRR puesto aquí
+    público constante C_YA_WC = 3               ; los MTRR del firmware ya la daban WC
+    público constante C_UC_FORZADO = 4          ; «pantalla=uc»
+    público constante C_COMO_ANTES = 5          ; «pantalla=wb»: lo que digan los MTRR
+    público constante C_NO_SE_PUEDE = 6         ; ni PAT ni MTRR: lo del firmware
+
+    público variable bits_pantalla: nat32       ; los bits de las páginas de la pantalla: 8 (PWT, la entrada 1 de la PAT: WC), 0x18 (UC), 0
+    público variable cómo: nat32                ; C_*
+    público variable tipo_firmware: nat32 = 0xFF    ; el tipo de los MTRR en la pantalla, antes de tocar nada (0 UC, 1 WC, 4 WT, 5 WP, 6 WB; 0xFE mezclados)
+
+    variable hay_pat, hay_mtrr, pat_vale, intel: bool
+    variable familia, modelo, forzado, ancho_físico: nat32
+    variable lo, hi: nat32                      ; lo que da rdmsr
+    variable r: arreglo [4] de nat32            ; lo que da cpuid
+    variable mirada: bool
+    variable renglón: arreglo [320] de byte
+    variable trozo: arreglo [80] de byte
+    variable datos: arreglo [3] de nat32
+
+    constante F_NORMAL = 0
+    constante F_UC = 1
+    constante F_WB = 2
+
+    constante MSR_PAT = 0x277
+    constante MSR_MTRRCAP = 0xFE
+    constante MSR_MTRR_DEF = 0x2FF
+    constante MSR_MTRR_BASE = 0x200
+    ; WB, WC, UC-, UC, WB, WT, UC-, UC: la de siempre con la entrada 1 en WC
+    constante PAT_LO = 0x00070106
+    constante PAT_HI = 0x00070406
+
+    función cpuid(hoja: nat32)
+        ensamblador
+            push ebx
+            mov eax, {hoja}
+            xor ecx, ecx
+            db 0x0F, 0xA2               ; cpuid
+            mov {r}, eax
+            mov {r+4}, ebx
+            mov {r+8}, ecx
+            mov {r+12}, edx
+            pop ebx
+        fin
+    fin
+
+    función rdmsr(m: nat32)
+        ensamblador
+            mov ecx, {m}
+            db 0x0F, 0x32               ; rdmsr
+            mov {lo}, eax
+            mov {hi}, edx
+        fin
+    fin
+
+    función wrmsr(m: nat32, a: nat32, d: nat32)
+        ensamblador
+            mov ecx, {m}
+            mov eax, {a}
+            mov edx, {d}
+            db 0x0F, 0x30               ; wrmsr
+        fin
+    fin
+
+    ; la caché apagada (CR0.CD), vaciada, y la TLB también: lo que pide Intel
+    ; para cambiar la PAT o los MTRR. Con las interrupciones tapadas: da las
+    ; banderas de antes, para encender().
+    función apagar_caché(): nat32
+        ensamblador
+            pushfd
+            cli
+            mov eax, cr0
+            or eax, 0x40000000          ; CD
+            and eax, 0xDFFFFFFF         ; NW a 0
+            mov cr0, eax
+            db 0x0F, 0x09               ; wbinvd
+            mov eax, cr3
+            mov cr3, eax
+            pop eax
+        fin
+    fin
+
+    función encender_caché(antes: nat32)
+        ensamblador
+            db 0x0F, 0x09               ; wbinvd
+            mov eax, cr3
+            mov cr3, eax
+            mov eax, cr0
+            and eax, 0x9FFFFFFF         ; CD y NW a 0
+            mov cr0, eax
+            mov eax, {antes}
+            push eax
+            popfd
+        fin
+    fin
+
+    ; mira el procesador y, con PAT que valga, la pone (antes de poner a la
+    ; vista la pantalla). «modo»: 0 lo normal, 1 «pantalla=uc», 2 «pantalla=wb».
+    ; Después de encender la paginación.
+    público función prepara(modo: nat32)
+        variable v1, v2, v3: nat32
+        forzado := modo
+        cpuid(0)
+        v1 := r[1]
+        v2 := r[3]
+        v3 := r[2]
+        intel := v1 = 0x756E6547 y v2 = 0x49656E69 y v3 = 0x6C65746E
+        cpuid(1)
+        familia := (r[0] >> 8) yb 0xF
+        modelo := ((r[0] >> 4) yb 0xF) ob (((r[0] >> 16) yb 0xF) << 4)
+        hay_pat := r[3] yb 0x10000 <> 0
+        hay_mtrr := r[3] yb 0x1000 <> 0
+        ancho_físico := 36
+        cpuid(0x80000000)
+        si r[0] >= 0x80000008 y r[0] < 0x8000FFFF entonces
+            cpuid(0x80000008)
+            ancho_físico := r[0] yb 0xFF
+            si ancho_físico < 32 o ancho_físico > 52 entonces ancho_físico := 36 fin
+        fin
+        ; (la errata de los Intel de la familia 6 de antes del Core 2)
+        pat_vale := hay_pat y no (intel y familia = 6 y modelo < 15)
+        si forzado = F_UC entonces
+            ; la entrada 3 (PCD y PWT): UC sea cual sea el MTRR (la de siempre)
+            bits_pantalla := 0x18
+            cómo := C_UC_FORZADO
+        sino si forzado = F_WB entonces
+            bits_pantalla := 0
+            cómo := C_COMO_ANTES
+        sino si pat_vale entonces
+            v1 := apagar_caché()
+            wrmsr(MSR_PAT, PAT_LO, PAT_HI)
+            encender_caché(v1)
+            bits_pantalla := 8
+            cómo := C_PAT
+        sino
+            bits_pantalla := 0
+            cómo := C_SIN_MIRAR
+        fin
+    fin
+
+    ; ---- los MTRR ----
+    ; ¿están encendidos? (si no, todo es UC)
+    función mtrr_encendidos(): bool
+        si no hay_mtrr entonces devolver falso fin
+        rdmsr(MSR_MTRR_DEF)
+        devolver lo yb 0x800 <> 0
+    fin
+
+    función cuántos_mtrr(): nat32
+        si no hay_mtrr entonces devolver 0 fin
+        rdmsr(MSR_MTRRCAP)
+        devolver lo yb 0xFF
+    fin
+
+    ; los bits altos de la dirección física que caben (por encima de los 32)
+    función máscara_alta(): nat32
+        si ancho_físico <= 32 entonces devolver 0 fin
+        si ancho_físico >= 64 entonces devolver 0xFFFFFFFF fin
+        devolver (1 << (ancho_físico - 32)) - 1
+    fin
+
+    ; el tipo que dan los MTRR variables a la dirección física (a_hi:a_lo);
+    ; 0xFF si ninguno la toca, 0xFE si la tocan varios que no casan
+    función tipo_variable(a_hi: nat32, a_lo: nat32): nat32
+        variable n, i, t, k, m_lo, m_hi: nat32
+        n := cuántos_mtrr()
+        t := 0xFF
+        i := 0
+        mientras i < n hacer
+            rdmsr(MSR_MTRR_BASE + 2 * i + 1)
+            m_lo := lo
+            m_hi := hi
+            si m_lo yb 0x800 <> 0 entonces
+                rdmsr(MSR_MTRR_BASE + 2 * i)
+                si (a_lo yb m_lo yb 0xFFFFF000) = (lo yb m_lo yb 0xFFFFF000) y (a_hi yb m_hi) = (hi yb m_hi) entonces
+                    k := lo yb 0xFF
+                    si t = 0xFF entonces
+                        t := k
+                    sino si t <> k entonces
+                        si t = 0 o k = 0 entonces
+                            t := 0
+                        sino si (t = 6 y k = 4) o (t = 4 y k = 6) entonces
+                            t := 4
+                        sino
+                            t := 0xFE
+                        fin
+                    fin
+                fin
+            fin
+            i := i + 1
+        fin
+        devolver t
+    fin
+
+    ; el tipo de toda la zona (de 4 K en 4 K): el de los MTRR (o el de por
+    ; defecto); 0xFE si no es el mismo en toda ella. En «tocada», si algún
+    ; MTRR variable toca la zona.
+    función tipo_zona(a_hi: nat32, a_lo: nat32, octetos: nat32, ref tocada: bool): nat32
+        variable p, t, k, def: nat32
+        tocada := falso
+        si no mtrr_encendidos() entonces devolver 0 fin
+        rdmsr(MSR_MTRR_DEF)
+        def := lo yb 0xFF
+        t := 0xFF
+        p := 0
+        mientras p < octetos hacer
+            k := tipo_variable(a_hi, (a_lo yb 0xFFFFF000) + p)
+            si k <> 0xFF entonces tocada := cierto sino k := def fin
+            si t = 0xFF entonces t := k sino si t <> k entonces t := 0xFE fin
+            p := p + 4096
+        fin
+        devolver t
+    fin
+
+    función nombre_tipo(t: nat32): puntero a byte
+        según t
+            caso 0: devolver "UC (sin caché)"
+            caso 1: devolver "WC (escritura combinada)"
+            caso 4: devolver "WT"
+            caso 5: devolver "WP"
+            caso 6: devolver "WB (con caché)"
+            caso 0xFE: devolver "mezclados"
+        fin
+        devolver "?"
+    fin
+
+    ; un MTRR variable WC sobre la zona, si se puede: falso (y por qué, a «motivo»)
+    función pon_mtrr_wc(a_hi: nat32, a_lo: nat32, octetos: nat32, ref motivo: puntero a byte): bool
+        variable n, i, libre, tam, b: nat32
+        variable tocada: bool
+        si no hay_mtrr entonces
+            motivo := "el procesador no tiene MTRR"
+            devolver falso
+        fin
+        rdmsr(MSR_MTRRCAP)
+        si lo yb 0x400 = 0 entonces
+            motivo := "los MTRR de este procesador no dan WC"
+            devolver falso
+        fin
+        tipo_zona(a_hi, a_lo, octetos, tocada)
+        si tocada entonces
+            motivo := "ya hay un MTRR del firmware sobre la pantalla (y UC gana a WC)"
+            devolver falso
+        fin
+        ; la potencia de dos que la cubre, y alineada a ella
+        tam := 4096
+        mientras tam < octetos y tam < 0x40000000 hacer tam := tam << 1 fin
+        si a_lo yb (tam - 1) <> 0 entonces
+            motivo := "la pantalla no empieza en un múltiplo de su tamaño"
+            devolver falso
+        fin
+        n := cuántos_mtrr()
+        libre := 0xFFFFFFFF
+        i := 0
+        mientras i < n y libre = 0xFFFFFFFF hacer
+            rdmsr(MSR_MTRR_BASE + 2 * i + 1)
+            si lo yb 0x800 = 0 entonces libre := i fin
+            i := i + 1
+        fin
+        si libre = 0xFFFFFFFF entonces
+            motivo := "no queda ningún MTRR libre"
+            devolver falso
+        fin
+        b := apagar_caché()
+        rdmsr(MSR_MTRR_DEF)
+        wrmsr(MSR_MTRR_DEF, lo yb 0xFFFFF7FF, hi)          ; (apagados mientras)
+        wrmsr(MSR_MTRR_BASE + 2 * libre, a_lo ob 1, a_hi yb máscara_alta())
+        wrmsr(MSR_MTRR_BASE + 2 * libre + 1, ((0 - tam) yb 0xFFFFF000) ob 0x800, máscara_alta())
+        wrmsr(MSR_MTRR_DEF, lo ob 0x800, hi)
+        encender_caché(b)
+        devolver cierto
+    fin
+
+    ; la pantalla (física a_hi:a_lo, «octetos») se va a poner a la vista: lo
+    ; que dicen de ella los MTRR, al registro, y si no hay PAT que valga, un
+    ; MTRR WC. Una vez (la primera pantalla que se pone).
+    público función pantalla(a_hi: nat32, a_lo: nat32, octetos: nat32)
+        variable tocada: bool
+        variable motivo: puntero a byte
+        si mirada entonces devolver fin
+        mirada := cierto
+        motivo := ""
+        datos[0] := a_hi
+        datos[1] := a_lo
+        datos[2] := (octetos + 1023) div 1024
+        tipo_firmware := tipo_zona(a_hi, a_lo, octetos, tocada)
+        si no hay_mtrr entonces tipo_firmware := 0xFF fin
+        si cómo = C_SIN_MIRAR entonces
+            si tipo_firmware = 1 entonces
+                cómo := C_YA_WC
+            sino si pon_mtrr_wc(a_hi, a_lo, octetos, motivo) entonces
+                cómo := C_MTRR
+            sino
+                cómo := C_NO_SE_PUEDE
+            fin
+        fin
+        si a_hi = 0 entonces
+            datos[0] := a_lo
+            datos[1] := datos[2]
+            formatear(renglón, 240, "pantalla: la memoria de la pantalla (0x%08X, %u KB): ", dirección(datos[0]))
+        sino
+            formatear(renglón, 240, "pantalla: la memoria de la pantalla (0x%X%08X, %u KB): ", dirección(datos[0]))
+        fin
+        si hay_mtrr entonces
+            añade("los MTRR del firmware la dan ")
+            añade(nombre_tipo(tipo_firmware))
+        sino
+            añade("sin MTRR")
+        fin
+        datos[0] := familia
+        datos[1] := modelo
+        formatear(trozo, 80, "; el procesador, de la familia %u, modelo %02Xh", dirección(datos[0]))
+        añade(trozo)
+        si no hay_pat entonces añade(", sin PAT") fin
+        si hay_pat y no pat_vale entonces añade(", con la errata de la PAT (antes del Core 2)") fin
+        según cómo
+            caso C_PAT: añade(": escritura combinada (WC) por la PAT\n")
+            caso C_MTRR: añade(": escritura combinada (WC) por un MTRR\n")
+            caso C_YA_WC: añade(": ya era de escritura combinada (WC)\n")
+            caso C_UC_FORZADO: añade(": SIN CACHÉ a la fuerza (pantalla=uc, para medir)\n")
+            caso C_COMO_ANTES: añade(": como hasta la 0.8.16, lo de los MTRR (pantalla=wb)\n")
+            si no:
+                añade(": sin escritura combinada (")
+                añade(motivo)
+                añade(")\n")
+        fin
+        apunta0(renglón)
+    fin
+
+    ; añade un texto al renglón de pantalla() (si cabe)
+    función añade(t: puntero a byte)
+        variable n, i: nat32
+        n := 0
+        mientras renglón[n] <> 0 hacer n := n + 1 fin
+        i := 0
+        mientras t[i] <> 0 y n + 1 < 320 hacer
+            renglón[n] := t[i]
+            n := n + 1
+            i := i + 1
+        fin
+        renglón[n] := 0
+    fin
+
+    ; ¿se escribe rápido en la pantalla? (para la llamada 250/9)
+    público función combinada(): bool
+        devolver cómo = C_PAT o cómo = C_MTRR o cómo = C_YA_WC
+    fin
+
+fin Combina.

@@ -20,6 +20,8 @@ nuevo dice «no hay» y se hace lo de siempre.
 | **Sucesos con hora** | una cola de teclado, ratón y mando, cada uno con su hora en µs | 250/4; la 35 con el bit 1 |
 | **Muestras sonadas** | lo que ha salido de verdad por el DAC de cada canal | 192, `C_SONADOS` (8) |
 | **Mandos** | el estado de los mandos USB HID (hasta 4) | 250/5 |
+| **Cómo va la pantalla** | lo que tardó el último «componer ya» (ciclos del TSC), si la pantalla es de escritura combinada (WC) y cómo | 250/9 |
+| **Al registro** | una línea de un programa en el registro del arranque (ARRANQUE.TXT), hasta 240 octetos; 8 KB entre todos | 250/10 |
 | **Superficie** | memoria, ancho, alto, octetos por línea (stride) y formato | `HispaDXPantalla 0` (HXPANT) |
 | **Hilos** | crear, esperar y despertar | 183 a 185 (solo programas de Windows) |
 

@@ -388,6 +388,8 @@ módulo Grafico
     ; el rectángulo (ox, oy, ancho, alto) de «origen» va a (dx, dy) de
     ; «destino», recortado a los dos. Si son el mismo lienzo y se pisan, sale
     ; bien igual (así se desplaza lo que hay en una ventana).
+    público variable copia_antigua: bool        ; (CONSOLAS-RÁPIDAS) «componer=antes» en la línea del cargador: como hasta la 0.8.16 (para medir)
+
     público función copiar_lienzo(ref destino: Lienzo, dx: ent32, dy: ent32, ref origen: Lienzo, ox: ent32, oy: ent32, ancho: ent32, alto: ent32)
         variable d, q: puntero a nat32
         variable j: ent32
@@ -418,7 +420,12 @@ módulo Grafico
         si ancho <= 0 o alto <= 0 entonces devolver fin
         d := destino.puntos + (dy * destino.salto + dx)
         q := origen.puntos + (oy * origen.salto + ox)
-        si d <= q entonces
+        ; (CONSOLAS-RÁPIDAS) desde el final solo si se pisan de verdad (el
+        ; mismo lienzo, más abajo o a la derecha): «rep movsd» hacia atrás
+        ; (std) no tiene el camino rápido de las cadenas, y la pantalla (y el
+        ; doble búfer, y lo de los programas) siempre está por encima de lo
+        ; que se le copia: iba todo hacia atrás, punto a punto
+        si d <= q o (d >= q + ((alto - 1) * origen.salto + ancho) y no copia_antigua) entonces
             para j desde 1 hasta alto hacer
                 copia_fila(d, q, ancho)
                 d := d + destino.salto
@@ -432,6 +439,48 @@ módulo Grafico
                 copia_fila_atrás(d, q, ancho)
                 d := d - destino.salto
                 q := q - origen.salto
+            fin
+        fin
+    fin
+
+    ; (CONSOLAS-RÁPIDAS) lo mismo, oscurecido (k < 256) por el camino: se lee
+    ; del origen y se escribe una vez en el destino. Para la pantalla con el
+    ; brillo bajado (ventanas.cas): oscurecerla allí mismo era leer de la
+    ; pantalla, y leer de ella (sin caché o con escritura combinada) es
+    ; lentísimo. Lienzos distintos.
+    público función copiar_oscurecido(ref destino: Lienzo, dx: ent32, dy: ent32, ref origen: Lienzo, ox: ent32, oy: ent32, ancho: ent32, alto: ent32, k: nat32)
+        variable d, q: puntero a nat32
+        variable i, j: ent32
+        si ox < 0 entonces
+            ancho := ancho + ox
+            dx := dx - ox
+            ox := 0
+        fin
+        si oy < 0 entonces
+            alto := alto + oy
+            dy := dy - oy
+            oy := 0
+        fin
+        si dx < 0 entonces
+            ancho := ancho + dx
+            ox := ox - dx
+            dx := 0
+        fin
+        si dy < 0 entonces
+            alto := alto + dy
+            oy := oy - dy
+            dy := 0
+        fin
+        si ox + ancho > origen.ancho entonces ancho := origen.ancho - ox fin
+        si oy + alto > origen.alto entonces alto := origen.alto - oy fin
+        si dx + ancho > destino.ancho entonces ancho := destino.ancho - dx fin
+        si dy + alto > destino.alto entonces alto := destino.alto - dy fin
+        si ancho <= 0 o alto <= 0 entonces devolver fin
+        para j desde 0 hasta alto - 1 hacer
+            d := destino.puntos + ((dy + j) * destino.salto + dx)
+            q := origen.puntos + ((oy + j) * origen.salto + ox)
+            para i desde 0 hasta ancho - 1 hacer
+                d[i] := mezcla(0, q[i], k)
             fin
         fin
     fin

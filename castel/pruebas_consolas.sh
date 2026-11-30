@@ -32,7 +32,7 @@
 # a $Y/NOMBRE.txt
 consola() {
   local n=$1; shift
-  SERIE_VIVA=$Y/viva CAPTURAS=$G ESCRIBE=1 DISCO=$Y/c.img MEMORIA=${CMEM:-128} MODULOS= ARRANQUE="escritorio" \
+  SERIE_VIVA=$Y/viva CAPTURAS=$G ESCRIBE=1 DISCO=$Y/c.img MEMORIA=${CMEM:-128} MODULOS= ARRANQUE="escritorio${CARR:+ $CARR}" \
     QEMU_MAS="${CQEMU:--audiodev wav,id=snd0,path=$Y/$n.wav -device intel-hda -device hda-duplex,audiodev=snd0}" \
     $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":doble 40 190" ":pausa 3" "$@" > $Y/$n.sal 2>&1
   tr -d '\r' < $Y/$n.sal > $Y/$n.txt
@@ -102,6 +102,35 @@ sys.exit(0 if s == sys.argv[7] else 1)
 PY
 }
 
+# (CONSOLAS-RÁPIDAS) lo mismo, con la imagen estirada (a pantalla completa,
+# con su proporción): cada punto de la consola es el primero de la pantalla
+# que sale de él (las tablas de frontal.c: la columna d sale de d*an/AN)
+pantalla_estirada_es() {   # CAPTURA PREFIJO AN AL
+  local l x y w h r
+  l=$(grep -a "^$2: parada en el cuadro" $S | tail -n 1)
+  x=$(echo "$l" | sed -n 's/.*la imagen en \([0-9]*\),\([0-9]*\) de la pantalla, x[0-9] (\([0-9]*\)x\([0-9]*\)).*/\1/p')
+  y=$(echo "$l" | sed -n 's/.*la imagen en \([0-9]*\),\([0-9]*\) de la pantalla, x[0-9] (\([0-9]*\)x\([0-9]*\)).*/\2/p')
+  w=$(echo "$l" | sed -n 's/.*la imagen en \([0-9]*\),\([0-9]*\) de la pantalla, x[0-9] (\([0-9]*\)x\([0-9]*\)).*/\3/p')
+  h=$(echo "$l" | sed -n 's/.*la imagen en \([0-9]*\),\([0-9]*\) de la pantalla, x[0-9] (\([0-9]*\)x\([0-9]*\)).*/\4/p')
+  r=$(grep -a "^$2: cuadro [0-9]* suma [0-9A-F]* rgb" $S | tail -n 1 | sed 's/.* rgb //')
+  [ -n "$x" ] && [ -n "$r" ] && [ -f $G/$1.ppm ] && python3 -I - $G/$1.ppm $x $y $w $h $3 $4 $r <<'PY'
+import sys, zlib, re
+d = open(sys.argv[1], 'rb').read(); m = re.match(rb'P6\s+(\d+)\s+(\d+)\s+\d+\s', d)
+W = int(m.group(1)); p = d[m.end():]
+x, y, w, h, an, al = (int(v) for v in sys.argv[2:8])
+q = bytearray()
+for f in range(al):
+    fy = (f * h + al - 1) // al
+    for c in range(an):
+        cx = (c * w + an - 1) // an
+        o = ((y + fy) * W + x + cx) * 3
+        q += p[o:o + 3]
+s = '%08X' % zlib.crc32(bytes(q))
+print('%s (%dx%d en %d,%d)' % (s, w, h, x, y))
+sys.exit(0 if s == sys.argv[8] else 1)
+PY
+}
+
 # ¿sin cortes? Del WAV de QEMU: tras el último silencio de un segundo o más
 # antes de que empiece, en los 4 s siguientes, las ventanas de 10 ms
 # calladas; no más que las del anfitrión (RAW, 16 bits a HZ) más un 2 %
@@ -155,9 +184,9 @@ if JUEGOS_CARPETA='\JUEGOS' JUEGOS_ICONOS='\MENU' bash $K/hacer.sh $Y/c/BIN > $Y
    && [ -s $Y/c/BIN/HISPAZX.BIN ] && [ -s $Y/c/HISPAZX.ICP ] && [ -s $Y/c/BIN/ZX/PRUEB128.Z80 ] && ! find $Y/c -iname '*.rom' | grep -q .; then
   ok "hacer.sh: HISPANES.BIN ($(stat -c %s $Y/c/BIN/HISPANES.BIN) octetos), HISPASMS.BIN ($(stat -c %s $Y/c/BIN/HISPASMS.BIN)) e HISPAZX.BIN ($(stat -c %s $Y/c/BIN/HISPAZX.BIN)), para el Pentium (sin CMOV ni FCOMI), sus accesos e iconos y lo nuestro (Cometas, Buzo, MANDOS.NES, MANDOS.SMS, PRUEBA48.Z80 y PRUEB128.Z80), sin ninguna ROM"
 else ko "hacer.sh no hace las consolas: $(tail -n 3 $Y/hacer.txt)"; return; fi
-if bash $K/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=consolas 1.0 CONSOLAS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=consolas juegos" $Y/paq/CATALOGO.LIN \
+if bash $K/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=consolas 1.1 CONSOLAS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=consolas juegos" $Y/paq/CATALOGO.LIN \
    && [ "$(python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ | grep -c ' bien$')" = 16 ] && ! python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ | grep -qi '\.rom'; then
-  ok "paquete.sh: el paquete «consolas» 1.0 (de tipo juegos, sin firmar): los tres en \\HISPA\\JUEGOS, lo nuestro en NES, SMS y ZX (sin ninguna ROM), los accesos e iconos en \\HISPA\\MENU y el LEEME"
+  ok "paquete.sh: el paquete «consolas» 1.1 (de tipo juegos, sin firmar): los tres en \\HISPA\\JUEGOS, lo nuestro en NES, SMS y ZX (sin ninguna ROM), los accesos e iconos en \\HISPA\\MENU y el LEEME"
 else ko "paquete.sh: $(tail -n 2 $Y/paq.txt) $(python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ 2>&1 | tail -n 3)"; fi
 # las sumas del anfitrión: Cometas (nes/h1_*.pgm), Buzo (sms/e_b_*.pgm) y MANDOS con unos botones
 local s_h1t s_h1j s_h1d s_bt s_bj s_bd s_mn s_ms
@@ -280,6 +309,7 @@ rm -f $Y/h1.sav; mcopy -n -i $Y/c.img ::JUEGOS/NES/HISPA1.SAV $Y/h1.sav 2> /dev/
 if [ -f $Y/h1.sav ] && [ "$(stat -c %s $Y/h1.sav)" = 8192 ] && [ "$(xxd -l 8 -p $Y/h1.sav)" = "484e310000000200" ]; then
   ok "la partida guardada: HISPA1.SAV (8 KB) al lado del cartucho, con la mejor puntuación (20) de Cometas"
 else ko "HISPA1.SAV: $( [ -f $Y/h1.sav ] && xxd -l 8 -p $Y/h1.sav) $(grep -a 'partida guardada' $S)"; fi
+parte_consolas_rapidas
 # sin el servicio de sonido: en silencio, y sin fallar
 cp $Y/c.img $Y/k.img
 mdel -i $Y/c.img ::SONIDO.BIN
@@ -289,6 +319,55 @@ cp $Y/k.img $Y/c.img
 parte_consolas_zx
 if ! cat $Y/*.txt 2> /dev/null | grep -aq "excepción\|^\*\*\*"; then ok "las consolas: ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; cat $Y/*.txt | grep -a "excepción\|^\*\*\*" | head -4 | sed 's/^/        /'; fi
+}
+
+# ---- (CONSOLAS-RÁPIDAS) la pantalla completa, tan fluida como la ventana ----
+# (los emuladores perdían cuadros a pantalla completa en el Acer One 10: la
+# pantalla iba sin caché (UC) y el compositor copiaba hacia atrás y de más;
+# combina.cas, ventanas.cas, grafico.cas)
+parte_consolas_rapidas() {
+local x
+# 1. con PAT y MTRR (un Core 2 de QEMU): la pantalla con escritura combinada
+# por la PAT; «pantalla=mide» (lo que cuesta escribirla); Buzo a pantalla
+# completa con el contador (/FPS) 15 s (900 cuadros, sin pararse): la
+# medida, al puerto serie y al registro
+printf '0 0\r\n900 para\r\n' > $Y/G_RAP.TXT
+mcopy -o -i $Y/c.img $Y/G_RAP.TXT ::
+CARR="pantalla=mide" CQEMU="-cpu core2duo -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0" \
+  consola rap1 ":escribe \\juegos\\hispasms /guion=\\g_rap.txt /fps /completa" ":tecla ret" ":hasta 60 1 hispasms: medida:" ":pausa 1" ":captura cr1"
+mira "la pantalla con escritura combinada (WC) por la PAT (un Core 2 de QEMU; los MTRR de SeaBIOS la dan UC), y dicho en el registro" \
+  "^pantalla: la memoria de la pantalla (0xFD000000, 1875 KB): los MTRR del firmware la dan UC (sin caché); el procesador, de la familia 6, modelo 0Fh: escritura combinada (WC) por la PAT$"
+mira "«pantalla=mide»: lo que cuesta escribir la pantalla entera sin caché y con escritura combinada, en la RAM y leerla" \
+  "^pantalla: medida (800 x 600, 1875 KB): escribirla entera sin caché (UC) [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); como queda [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); en la RAM [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); leerla [0-9]*,[0-9] ms$"
+mira "el contador (/FPS): a pantalla completa, x3 centrada (768 x 576 en 800 x 600), las imágenes por segundo y lo que tarda cada parte; la pantalla, WC" \
+  "^hispasms: medida: pantalla completa x3 (768x576 en 800x600): [0-9]* img/s, [0-9]* c/s; por imagen [0-9]*,[0-9] ms (emular [0-9]*,[0-9], pintar [0-9]*,[0-9], subir [0-9]*,[0-9], componer [0-9]*,[0-9]; la mejor [0-9]*,[0-9], la peor [0-9]*,[0-9]); pantalla WC por la PAT$"
+miracap "el contador en la esquina, a pantalla completa (las imágenes por segundo, los cuadros, los ms y WC)" cr1 texto 0 0 500 40 "img/s" texto 0 0 500 40 "WC"
+# 2. a pantalla completa, sin el contador: lo que se ve es la imagen a x3 (el
+# compositor ya no copia el tapiz debajo de una ventana que lo tapa todo)
+consola rap2 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr2"
+if grep -aq "^hispasms: parada en el cuadro [0-9]*; la imagen en 16,12 de la pantalla, x3 (768x576)" $S && x=$(pantalla_es cr2 hispasms 256 192); then
+  ok "a pantalla completa: Buzo a x3 (768 x 576), centrado en 800 x 600, punto por punto como en el anfitrión (suma $x)"
+else ko "a pantalla completa, la imagen no es la de la consola a x3: $x $(grep -a 'parada en el cuadro' $S | tail -n 1)"; fi
+miracap "a pantalla completa, los bordes negros (escalado entero centrado)" cr2 rgb 4 300 000000 8 rgb 795 300 000000 8 rgb 400 4 000000 8 rgb 400 595 000000 8
+# 3. estirada (/ESTIRAR, Ver > Pantalla completa estirada): 800 x 600, con su
+# proporción, por las tablas (cada punto de la consola donde le toca)
+consola rap3 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa /estirar" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr3"
+if x=$(pantalla_estirada_es cr3 hispasms 256 192); then ok "estirada: Buzo llena la pantalla (800 x 600, la misma proporción) y cada punto es el de la consola (suma $x)"
+else ko "estirada: la imagen no es la de la consola: $x $(grep -a 'parada en el cuadro' $S | tail -n 1)"; fi
+# 4. sin caché a la fuerza y como hasta la 0.8.16 («pantalla=uc componer=antes»,
+# para medir): lo mismo en la pantalla (las copias hacia atrás siguen bien)
+CARR="pantalla=uc componer=antes" consola rap4 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr4"
+if grep -aq "^pantalla: la memoria de la pantalla .*SIN CACHÉ a la fuerza" $S && x=$(pantalla_es cr4 hispasms 256 192); then
+  ok "«pantalla=uc componer=antes» (sin caché y como antes, para medir): la misma imagen (suma $x)"
+else ko "«pantalla=uc componer=antes»: $x $(grep -a 'pantalla: la memoria' $S)"; fi
+# 5. un procesador con la errata de la PAT (un Pentium III de QEMU): por un
+# MTRR; con el de SeaBIOS (UC) encima, no se puede, y lo dice (y sigue igual)
+CQEMU="-cpu pentium3 -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0" \
+  consola rap5 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr5"
+if grep -aq "^pantalla: la memoria de la pantalla (0xFD000000, 1875 KB): los MTRR del firmware la dan UC (sin caché); el procesador, de la familia 6, modelo 07h, con la errata de la PAT (antes del Core 2): sin escritura combinada (ya hay un MTRR del firmware sobre la pantalla (y UC gana a WC))$" $S \
+   && x=$(pantalla_es cr5 hispasms 256 192); then
+  ok "un Pentium III (la errata de la PAT): lo intenta por un MTRR, dice por qué no se puede, y la imagen es la misma (suma $x)"
+else ko "el Pentium III: $x $(grep -a 'pantalla: la memoria' $S)"; fi
 }
 
 # ---- (Hispa-Spectrum) en QEMU, con las ROM FALSAS de prueba y nuestros programas ----

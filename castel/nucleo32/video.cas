@@ -48,7 +48,7 @@
 ; =============================================================================
 módulo Video
 
-    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato, Letra, Mem32     ; (UEFI) Formato; (TÁCTIL 2) Letra, Mem32
+    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato, Letra, Mem32, Combina, Mmreloj, Registro     ; (UEFI) Formato; (TÁCTIL 2) Letra, Mem32; (CONSOLAS-RÁPIDAS) Combina, Mmreloj, Registro
 
     constante VBE_ÍNDICE = 0x1CE
     constante VBE_DATO = 0x1CF
@@ -282,11 +282,12 @@ módulo Video
             or eax, 0x10                        ; PSE: las páginas de 4 MB
             mov cr4, eax
         fin
+        Combina.pantalla(alta, base, GRÁFICOS_TABLAS * 0x400000 - (base yb 0x3FFFFF))     ; (CONSOLAS-RÁPIDAS) la PAT o un MTRR, y al registro
         dir := puntero(directorio_núcleo)
         f := base yb 0xFFC00000
         para i desde 0 hasta GRÁFICOS_TABLAS - 1 hacer
             ; (PS, escribir, presente; los bits 32-39 de la dirección, en 13-20)
-            d := (f + i * 0x400000) ob (alta << 13) ob 0x83
+            d := (f + i * 0x400000) ob (alta << 13) ob 0x83 ob bits_pantalla    ; (CONSOLAS-RÁPIDAS) con escritura combinada (combina.cas)
             dir[(GRÁFICOS_INICIO >> 22) + i] := d
         fin
         poner_cr3(leer_cr3())
@@ -297,9 +298,12 @@ módulo Video
         variable v: nat32
         si vista_alta entonces devolver cierto fin      ; (UEFI) ya está, con páginas de 4 MB
         si octetos > GRÁFICOS_TABLAS * 0x400000 entonces devolver falso fin
+        Combina.pantalla(0, física, octetos)           ; (CONSOLAS-RÁPIDAS) la PAT o un MTRR, y al registro
         v := 0
         mientras v < octetos + (física yb 0xFFF) hacer
-            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR) entonces devolver falso fin
+            ; (CONSOLAS-RÁPIDAS) con escritura combinada (WC; combina.cas): sin
+            ; ella, la del firmware, casi siempre sin caché (UC)
+            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR ob bits_pantalla) entonces devolver falso fin
             v := v + PÁGINA
         fin
         poner_cr3(leer_cr3())
@@ -652,6 +656,140 @@ módulo Video
         fin
         ; (si no es de 32 bits, a la de verdad)
         si giro_pantalla = 0 entonces volcar(0, yy, l.ancho, banda) fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (CONSOLAS-RÁPIDAS) Lo que cuesta escribir la pantalla
+    ; -------------------------------------------------------------------------
+    ; «pantalla=mide» en la línea del cargador (la memoria de prueba del Acer):
+    ; al poner el modo, se mide (en ciclos del TSC, la mejor de tres veces)
+    ; cuánto se tarda en escribir la pantalla entera sin caché (UC) y con
+    ; escritura combinada (WC), hacia delante y hacia atrás, y lo mismo en la
+    ; RAM; y en leerla. Lo que había en ella se vuelve a poner tal cual (no se
+    ; ve nada). Al registro del arranque (ARRANQUE.TXT).
+    función tsc(): nat32
+        ensamblador
+            db 0x0F, 0x31               ; rdtsc
+        fin
+    fin
+
+    función copia_cruda(d: nat32, org: nat32, n: nat32, atrás: bool): nat32
+        variable t0: nat32
+        t0 := tsc()
+        si atrás entonces
+            ensamblador
+                mov ecx, {n}
+                mov edi, {d}
+                mov esi, {org}
+                lea edi, [edi+ecx*4-4]
+                lea esi, [esi+ecx*4-4]
+                std
+                rep movsd
+                cld
+            fin
+        sino
+            ensamblador
+                mov ecx, {n}
+                mov edi, {d}
+                mov esi, {org}
+                rep movsd
+            fin
+        fin
+        devolver tsc() - t0
+    fin
+
+    ; la mejor de tres
+    función mejor_copia(d: nat32, org: nat32, n: nat32, atrás: bool): nat32
+        variable i, c, m: nat32
+        m := 0xFFFFFFFF
+        para i desde 1 hasta 3 hacer
+            c := copia_cruda(d, org, n, atrás)
+            si c < m entonces m := c fin
+        fin
+        devolver m
+    fin
+
+    ; las páginas de la pantalla, con esos bits (0x18 UC, 8 WC con la PAT)
+    función pon_bits_pantalla(octetos: nat32, bits: nat32)
+        variable v: nat32
+        v := 0
+        mientras v < octetos + (pantalla_física yb 0xFFF) hacer
+            mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (pantalla_física yb 0xFFFFF000) + v, ESCRIBIR ob bits)
+            v := v + PÁGINA
+        fin
+        poner_cr3(leer_cr3())
+    fin
+
+    público función mide_pantalla()
+        variable n, octetos, décima, fb, c, d, f: nat32
+        variable copia, otra: puntero a byte
+        variable r: arreglo [10] de nat32
+        si no hay_pantalla o lienzo_aparte <> nulo o vista_alta o giro_pantalla <> 0 entonces
+            apunta0("pantalla: medida: no se mide (no es la pantalla de verdad de 32 bits por punto)\n")
+            devolver
+        fin
+        décima := ciclos_por_tic() div 100     ; ciclos en una décima de ms
+        si décima = 0 entonces
+            apunta0("pantalla: medida: no se mide (sin TSC)\n")
+            devolver
+        fin
+        n := pantalla.salto * nat32(pantalla.alto)       ; puntos (con lo que sobra de cada fila)
+        octetos := n * 4
+        copia := reservar(octetos)
+        otra := reservar(octetos)
+        si copia = nulo o otra = nulo entonces
+            si copia <> nulo entonces liberar(copia) fin
+            si otra <> nulo entonces liberar(otra) fin
+            apunta0("pantalla: medida: no hay memoria\n")
+            devolver
+        fin
+        fb := nat32(pantalla.puntos)
+        ; leerla (una vez: lo que había), y en la RAM, de una a otra
+        r[0] := copia_cruda(nat32(copia), fb, n, falso)
+        r[1] := mejor_copia(nat32(otra), nat32(copia), n, falso)
+        r[2] := mejor_copia(nat32(otra), nat32(copia), n, cierto)
+        ; escribirla sin caché (la entrada 3 de la PAT: PCD y PWT)
+        pon_bits_pantalla(octetos, 0x18)
+        r[3] := mejor_copia(fb, nat32(copia), n, falso)
+        r[4] := mejor_copia(fb, nat32(copia), n, cierto)
+        ; y como queda (con escritura combinada si la hay)
+        pon_bits_pantalla(octetos, bits_pantalla)
+        r[5] := mejor_copia(fb, nat32(copia), n, falso)
+        r[6] := mejor_copia(fb, nat32(copia), n, cierto)
+        liberar(copia)
+        liberar(otra)
+        ; en décimas de ms
+        para c desde 0 hasta 6 hacer r[c] := r[c] div décima fin
+        d := r[3]
+        f := r[5]
+        r[7] := 0
+        si f > 0 entonces r[7] := d div f fin
+        imprimir_medida(dirección(r[0]), octetos)
+    fin
+
+    función imprimir_medida(r: puntero a nat32, octetos: nat32)
+        variable q: arreglo [18] de nat32
+        variable i: nat32
+        q[0] := nat32(pantalla.ancho)
+        q[1] := nat32(pantalla.alto)
+        q[2] := octetos div 1024
+        ; escribirla: sin caché, hacia delante y hacia atrás; como queda; en la RAM; leerla
+        q[3] := r[3] div 10
+        q[4] := r[3] mod 10
+        q[5] := r[4] div 10
+        q[6] := r[4] mod 10
+        q[7] := r[5] div 10
+        q[8] := r[5] mod 10
+        q[9] := r[6] div 10
+        q[10] := r[6] mod 10
+        q[11] := r[1] div 10
+        q[12] := r[1] mod 10
+        q[13] := r[2] div 10
+        q[14] := r[2] mod 10
+        q[15] := r[0] div 10
+        q[16] := r[0] mod 10
+        apunta("pantalla: medida (%u x %u, %u KB): escribirla entera sin caché (UC) %u,%u ms (hacia atrás %u,%u); como queda %u,%u ms (hacia atrás %u,%u)", dirección(q[0]))
+        apunta("; en la RAM %u,%u ms (hacia atrás %u,%u); leerla %u,%u ms\n", dirección(q[11]))
     fin
 
 fin Video.

@@ -226,8 +226,14 @@ static int sonido_si = 1;
 static int pal;				/* (SMS) 50 Hz */
 static int diseno_sucio = 1, imagen_nueva;
 static int img_x, img_y, img_e;	/* dónde va la imagen en LZ y a qué escala */
+static int img_an, img_al;		/* (CONSOLAS-RÁPIDAS) lo que ocupa (con «estirar», no es la escala por la consola) */
+static int estirar;			/* (CONSOLAS-RÁPIDAS) a pantalla completa: estirada (con su proporción) en vez de a escala entera */
+static int contador;			/* (CONSOLAS-RÁPIDAS) el contador de cuadros (F9) */
+static int tabla_x[2048];		/* (CONSOLAS-RÁPIDAS) estirada: de qué columna de la consola sale cada una */
+static int tabla_y[2048];		/* y cada fila */
 static u32 cuadro_n;			/* los emulados desde que se abrió el cartucho */
 static u32 por_segundo, cuenta_seg, seg_desde;
+static int cuadro_nuevo;		/* (CONSOLAS-RÁPIDAS) hay una imagen nueva de la consola (para contar las que se ven) */
 static char muestra_ruta[MAX_RUTA];
 static char carpeta_cartuchos[MAX_RUTA];
 
@@ -548,6 +554,8 @@ static void lee_ajustes(void)
 	escala = LIMITA(rec_entero("Tamano", 2), 1, 4);
 	sonido_si = rec_entero("Sonido", 1) != 0;
 	pal = rec_entero("PAL", 0) != 0;
+	estirar = rec_entero("Estirar", 0) != 0;	/* (CONSOLAS-RÁPIDAS) */
+	contador = rec_entero("Contador", 0) != 0;
 	md_cruceta_palanca = rec_entero("Palanca", 1) != 0;
 	for (i = 0; i < N_BOTONES; i++) {
 		char c[16];
@@ -564,6 +572,8 @@ static void guarda_ajustes(void)
 	rec_poner_entero("Tamano", escala);
 	rec_poner_entero("Sonido", sonido_si);
 	rec_poner_entero("PAL", pal);
+	rec_poner_entero("Estirar", estirar);	/* (CONSOLAS-RÁPIDAS) */
+	rec_poner_entero("Contador", contador);
 	rec_poner_entero("Palanca", md_cruceta_palanca);
 	for (i = 0; i < N_BOTONES; i++) {
 		char c[16];
@@ -1101,6 +1111,7 @@ static void un_cuadro(void)
 	cuadro_n++;
 	cuenta_seg++;
 	imagen_nueva = 1;
+	cuadro_nuevo = 1;
 	sonido_dar();
 	if (con_guion) {
 		int k;
@@ -1115,7 +1126,8 @@ static void un_cuadro(void)
 					guion_parado = 1;
 					memset(d, 0, sizeof d);
 					sc(SC_VENTANAS_W32, 4, jg_ventana(), (u32)d);
-					serie("%s: parada en el cuadro %u; la imagen en %d,%d de la pantalla, x%d\n", PRE, (unsigned)cuadro_n, d[0] + img_x, d[1] + img_y, img_e);
+					serie("%s: parada en el cuadro %u; la imagen en %d,%d de la pantalla, x%d (%dx%d)\n", PRE, (unsigned)cuadro_n, d[0] + img_x, d[1] + img_y, img_e,
+					      img_an, img_al);	/* (CONSOLAS-RÁPIDAS) lo que ocupa: estirada, no es la escala */
 				}
 			}
 	}
@@ -1148,6 +1160,141 @@ static void emula(void)
 	}
 }
 
+/* ------------------------------------------------------------ (CONSOLAS-RÁPIDAS) el contador
+ * Lo que tarda cada imagen que se ve, por partes: emular (la consola), pintar
+ * (a escala, en el lienzo del programa), subir (a la ventana: la llamada 34,
+ * con la copia del núcleo) y componer (del núcleo a la pantalla, tras el
+ * refresco: la 250/9). Con F9 (o /FPS) se ve: en la barra de abajo o, a
+ * pantalla completa, en la esquina. Y va al puerto serie y al registro del
+ * arranque (ARRANQUE.TXT, la 250/10), para poder medir en un PC de verdad. */
+static u32 m_img;			/* en el segundo que va: las imágenes, y lo que han tardado (ciclos del TSC) */
+static u64 m_emu, m_pinta, m_subir, m_comp, m_peor, m_mejor = ~0ull;
+static u64 tsc_seg, us_seg;		/* el TSC y el reloj en µs al empezar el segundo (para pasar ciclos a µs) */
+static u32 v_img, v_cps, v_emu, v_pinta, v_subir, v_comp, v_peor, v_mejor;	/* los del último segundo (µs por imagen) */
+static u32 pant[8];			/* la 250/9: cómo va la pantalla */
+static int pant_vale = 1;
+static u32 reg_desde, reg_seg;		/* (en tics) desde cuándo está así; el último al registro */
+static int reg_modo = -1, reg_dichas;
+
+static void decimas(char *d, int cabe, u32 us)
+{
+	snprintf(d, (size_t)cabe, "%u,%u", (unsigned)(us / 1000), (unsigned)(us % 1000 / 100));
+}
+
+static const char *nombre_pantalla(void)
+{
+	if (!pant_vale)
+		return "?";
+	switch (pant[3]) {
+	case 1: return "WC por la PAT";
+	case 2: return "WC por un MTRR";
+	case 3: return "WC del firmware";
+	case 4: return "UC a la fuerza";
+	case 5: return "la del firmware";
+	case 6: return "sin WC";
+	}
+	return "?";
+}
+
+static void mira_pantalla(void)
+{
+	if (pant_vale && (ES_ERROR(sc(SC_MM, 9, (u32)pant, 0))))
+		pant_vale = 0;
+}
+
+/* lo del contador, corto (para la pantalla) */
+static void texto_contador(char *t, int cabe)
+{
+	char ms[16];
+
+	decimas(ms, sizeof ms, v_emu + v_pinta + v_subir + v_comp);
+	snprintf(t, (size_t)cabe, "%u img/s · %u c/s · %s ms · %s", (unsigned)v_img, (unsigned)v_cps, ms,
+		 pant_vale ? (pant[2] ? "WC" : "UC") : "?");
+}
+
+/* la medida entera: al puerto serie y, con «al_registro», a ARRANQUE.TXT */
+static void di_medida(int al_registro)
+{
+	char t[260], a[16], b[16], c[16], d[16], e[16], f[16], g[40], h[16];
+
+	decimas(a, sizeof a, v_emu + v_pinta + v_subir + v_comp);
+	decimas(b, sizeof b, v_emu);
+	decimas(c, sizeof c, v_pinta);
+	decimas(d, sizeof d, v_subir);
+	decimas(e, sizeof e, v_comp);
+	decimas(f, sizeof f, v_peor);
+	decimas(h, sizeof h, v_mejor);
+	if (jg_completa && estirar)
+		snprintf(g, sizeof g, "pantalla completa estirada");
+	else
+		snprintf(g, sizeof g, "%s x%d", jg_completa ? "pantalla completa" : "ventana", img_e);
+	snprintf(t, sizeof t, "%s: medida: %s (%dx%d en %dx%d): %u img/s, %u c/s; por imagen %s ms (emular %s, pintar %s, subir %s, componer %s; la mejor %s, la peor %s); pantalla %s",
+		 PRE, g, img_an, img_al, LZ.an, LZ.al, (unsigned)v_img, (unsigned)v_cps, a, b, c, d, e, h, f, nombre_pantalla());
+	serie("%s\n", t);
+	if (al_registro)
+		sc(SC_MM, 10, (u32)t, (u32)MIN(strlen(t), 240));
+}
+
+/* cada segundo: lo de ese segundo, y si toca, al registro */
+static void segundo_contador(int corre)
+{
+	int modo = (jg_completa ? 1 : 0) + (jg_completa && estirar ? 2 : 0) + img_e * 4;
+	u32 ahora = jg_tics();
+
+	u64 tsc = rdtsc(), us = reloj_us();
+	u64 por_ms = us > us_seg && tsc > tsc_seg ? (tsc - tsc_seg) * 1000 / (us - us_seg) : 0;	/* ciclos por ms */
+
+	tsc_seg = tsc;
+	us_seg = us;
+	mira_pantalla();
+	v_img = m_img;
+	v_cps = por_segundo;
+	if (m_img && por_ms) {
+		/* (en el TSC: el reloj en µs puede ir de tic en tic en una máquina virtual) */
+		v_emu = (u32)(m_emu * 1000 / por_ms / m_img);
+		v_pinta = (u32)(m_pinta * 1000 / por_ms / m_img);
+		v_subir = (u32)(m_subir * 1000 / por_ms / m_img);
+		v_comp = (u32)(m_comp * 1000 / por_ms / m_img);
+		v_peor = (u32)(m_peor * 1000 / por_ms);
+		v_mejor = (u32)(m_mejor * 1000 / por_ms);
+	} else
+		v_emu = v_pinta = v_subir = v_comp = v_peor = v_mejor = 0;
+	m_img = m_emu = m_pinta = m_subir = m_comp = m_peor = 0;
+	m_mejor = ~0ull;
+	if (!corre || (con_guion && !arg_hay("/FPS"))) {
+		reg_modo = -1;
+		return;
+	}
+	if (modo != reg_modo) {
+		reg_modo = modo;
+		reg_desde = ahora;
+		reg_seg = 0;
+		return;
+	}
+	/* a los 5 s de estar así y luego cada 30 s (al registro); con el
+	 * contador o /FPS, cada 5 s al puerto serie */
+	if (ahora - reg_desde >= 5u * jg_hz && (!reg_seg || ahora - reg_seg >= 30u * jg_hz)) {
+		reg_seg = ahora;
+		di_medida(reg_dichas++ < 40);
+	} else if ((contador || arg_hay("/FPS")) && (ahora - reg_desde) / jg_hz % 5 == 0)
+		di_medida(0);
+}
+
+static void pinta_contador(void)
+{
+	char t[96];
+	int an, x = 6, y = 6;
+
+	if (!contador || !jg_completa)
+		return;
+	texto_contador(t, sizeof t);
+	an = ancho_texto(t, 1) + 12;
+	lz_rect(&LZ, x, y, an, 22, 0x101418);
+	lz_marco(&LZ, x, y, an, 22, 0x60A0FF);
+	lz_texto(&LZ, x + 6, y + 3, t, 0xFFFF80, 1);
+	jg_sucio(x, y, an, 22);
+}
+
 /* ------------------------------------------------------------ pintar */
 #define C_FONDO 0x101418
 #define C_ESTADO 0xE2E8F0
@@ -1163,8 +1310,29 @@ static void diseno(void)
 	if (e < 1)
 		e = 1;
 	img_e = e;
-	img_x = (an - C->an * e) / 2;
-	img_y = arriba + (al - C->al * e) / 2;
+	img_an = C->an * e;
+	img_al = C->al * e;
+	if (jg_completa && estirar) {
+		/* (CONSOLAS-RÁPIDAS) lo más grande que quepa con su proporción; las
+		 * columnas y las filas, en tablas (nada de dividir por cada punto) */
+		int i;
+
+		if ((long)an * C->al <= (long)al * C->an) {
+			img_an = an;
+			img_al = (int)((long)C->al * an / C->an);
+		} else {
+			img_al = al;
+			img_an = (int)((long)C->an * al / C->al);
+		}
+		img_an = MIN(img_an, 2048);
+		img_al = MIN(img_al, 2048);
+		for (i = 0; i < img_an; i++)
+			tabla_x[i] = (int)((long)i * C->an / img_an);
+		for (i = 0; i < img_al; i++)
+			tabla_y[i] = (int)((long)i * C->al / img_al);
+	}
+	img_x = (an - img_an) / 2;
+	img_y = arriba + (al - img_al) / 2;
 	if (img_x < 0)
 		img_x = 0;
 	if (img_y < arriba)
@@ -1200,7 +1368,9 @@ static void pinta_estado(void)
 		return;
 	lz_rect(&LZ, 0, y, LZ.an, ALTO_ESTADO, C_ESTADO);
 	lz_rect(&LZ, 0, y, LZ.an, 1, 0xB8C2D0);
-	if (md_jugador[0] >= 0)
+	if (contador)
+		texto_contador(m, sizeof m);	/* (CONSOLAS-RÁPIDAS) F9 */
+	else if (md_jugador[0] >= 0)
 		snprintf(m, sizeof m, "%s%s · %u c/s", nombre_mando(md[md_jugador[0]], t, sizeof t), md_jugador[1] >= 0 ? " y otro" : "", (unsigned)por_segundo);
 	else
 		snprintf(m, sizeof m, "Teclado · %u c/s", (unsigned)por_segundo);
@@ -1218,6 +1388,29 @@ static void pinta_imagen(void)
 {
 	const u32 *o = C->imagen();
 	int y, x, k, e = img_e, an = C->an;
+
+	if (img_an != C->an * e || img_al != C->al * e) {
+		/* (CONSOLAS-RÁPIDAS) estirada: cada fila de la consola se pinta una
+		 * vez con la tabla de las columnas, y las filas que se repiten se
+		 * copian de la de arriba */
+		int ya = -1;
+
+		for (y = 0; y < img_al; y++) {
+			u32 *d = LZ.p + (size_t)(img_y + y) * LZ.paso + img_x;
+
+			if (tabla_y[y] == ya)
+				memcpy(d, d - LZ.paso, (size_t)img_an * 4);
+			else {
+				const u32 *f = o + (size_t)tabla_y[y] * an;
+
+				for (x = 0; x < img_an; x++)
+					d[x] = f[tabla_x[x]];
+				ya = tabla_y[y];
+			}
+		}
+		jg_sucio(img_x, img_y, img_an, img_al);
+		return;
+	}
 
 	for (y = 0; y < C->al; y++) {
 		u32 *d = LZ.p + (size_t)(img_y + y * e) * LZ.paso + img_x;
@@ -1243,7 +1436,7 @@ static void pinta_imagen(void)
 
 static void pinta_sin_cartucho(void)
 {
-	int an = C->an * img_e, al = C->al * img_e;
+	int an = img_an, al = img_al;
 
 	lz_rect(&LZ, img_x, img_y, an, al, 0);
 #ifdef ZX
@@ -1259,7 +1452,7 @@ static void pinta_sin_cartucho(void)
 
 static void pinta_pausa(void)
 {
-	int an = C->an * img_e, al = C->al * img_e, w = MIN(an - 16, 420);
+	int an = img_an, al = img_al, w = MIN(an - 16, 420);
 
 	lz_mezcla(&LZ, img_x, img_y, an, al, 0, 110);
 	jg_cartel(&LZ, img_x + (an - w) / 2, img_y, w, al, "En pausa", "Pulse una tecla o haga clic (o un botón del mando) para seguir.");
@@ -1278,10 +1471,14 @@ static void pinta(void)
 			pinta_imagen();
 			if (pausa_usuario)
 				pinta_pausa();
+			if (cuadro_nuevo)
+				m_img++;	/* (CONSOLAS-RÁPIDAS) una imagen nueva que se ve */
+			cuadro_nuevo = 0;
 		} else
 			pinta_sin_cartucho();
 		imagen_nueva = 0;
 		pinta_estado();
+		pinta_contador();
 	}
 }
 
@@ -2008,6 +2205,21 @@ static void dialogo_teclas(void)
 }
 
 /* ------------------------------------------------------------ los menús */
+#ifdef SMS
+#define OP_ESTIRAR 11		/* (CONSOLAS-RÁPIDAS) en Ver, tras NTSC y PAL */
+#else
+#define OP_ESTIRAR 8
+#endif
+
+/* (CONSOLAS-RÁPIDAS) F9: el contador, sí o no (se recuerda) */
+static void cambia_contador(void)
+{
+	contador = !contador;
+	guarda_ajustes();
+	pon_menus();
+	diseno_sucio = 1;
+}
+
 static char op_archivo[300], op_ver[400];
 static const char *menus_op[4];
 
@@ -2019,11 +2231,14 @@ static void pon_menus(void)
 	snprintf(op_archivo, sizeof op_archivo, "Abrir cartucho...   Ctrl+O|%s|-|Reiniciar   F2|Pausa o continuar   P|-|Salir", MUESTRA_NOMBRE);
 #endif
 #ifdef SMS
-	snprintf(op_ver, sizeof op_ver, "%sTamaño x1|%sTamaño x2|%sTamaño x3|%sTamaño x4|Pantalla completa   F11|-|%sSonido|-|%sNTSC (60 cuadros por segundo)|%sPAL (50 cuadros por segundo)",
-		 escala == 1 ? "» " : "", escala == 2 ? "» " : "", escala == 3 ? "» " : "", escala == 4 ? "» " : "", sonido_si ? "» " : "", pal ? "" : "» ", pal ? "» " : "");
+	snprintf(op_ver, sizeof op_ver, "%sTamaño x1|%sTamaño x2|%sTamaño x3|%sTamaño x4|Pantalla completa   F11|-|%sSonido|-|%sNTSC (60 cuadros por segundo)|%sPAL (50 cuadros por segundo)"
+		 "|-|%sPantalla completa estirada|%sContador de cuadros   F9",
+		 escala == 1 ? "» " : "", escala == 2 ? "» " : "", escala == 3 ? "» " : "", escala == 4 ? "» " : "", sonido_si ? "» " : "", pal ? "" : "» ", pal ? "» " : "",
+		 estirar ? "» " : "", contador ? "» " : "");
 #else
-	snprintf(op_ver, sizeof op_ver, "%sTamaño x1|%sTamaño x2|%sTamaño x3|%sTamaño x4|Pantalla completa   F11|-|%sSonido",
-		 escala == 1 ? "» " : "", escala == 2 ? "» " : "", escala == 3 ? "» " : "", escala == 4 ? "» " : "", sonido_si ? "» " : "");
+	snprintf(op_ver, sizeof op_ver, "%sTamaño x1|%sTamaño x2|%sTamaño x3|%sTamaño x4|Pantalla completa   F11|-|%sSonido|-|%sPantalla completa estirada|%sContador de cuadros   F9",
+		 escala == 1 ? "» " : "", escala == 2 ? "» " : "", escala == 3 ? "» " : "", escala == 4 ? "» " : "", sonido_si ? "» " : "",
+		 estirar ? "» " : "", contador ? "» " : "");
 #endif
 	menus_op[0] = op_archivo;
 	menus_op[1] = op_ver;
@@ -2125,7 +2340,7 @@ static void ayuda_teclas(void)
 		   "Cada tecla, la misma letra o número del teclado español; CAPS SHIFT es Mayús y SYMBOL SHIFT, Control (o Alt Gr). "
 		   "Retroceso borra (Caps+0); las flechas son Caps+5, 6, 7 y 8; «,» «.» «-» y «+», con Symbol Shift.\n"
 		   "El mando hace de joystick (Mandos: Kempston, Sinclair 1 o cursores; se recuerda para cada programa). "
-		   "F5 pausa, F2 reinicia, F11 pantalla completa, F3 abre. Esc o un clic: seguir.",
+		   "F5 pausa, F2 reinicia, F11 pantalla completa, F9 contador, F3 abre. Esc o un clic: seguir.",
 		   0xE5E7EB, 1, 18);
 	jg_sucio(x0, y0, an, al);
 	jg_subir();
@@ -2156,7 +2371,7 @@ static void ayuda_teclas(void)
 		 "Mando (USB o Bluetooth): la cruceta o la palanca izquierda; en el Pro Controller, A o X hacen de A, B o Y de B, «-» Select, «+» Start y Home para y sigue. "
 		 "En el DualShock 4, Círculo o Triángulo de A, Cruz o Cuadrado de B, Share y Options. Con otros, los botones 1 a 4 (como en Hispa-386). "
 		 "Mandos > Teclas y botones del mando, para cambiarlos.\n\n"
-		 "P: pausa. F2: reiniciar. F11: pantalla completa. Ctrl+O: abrir un cartucho.",
+		 "P: pausa. F2: reiniciar. F11: pantalla completa. F9: contador de cuadros. Ctrl+O: abrir un cartucho.",
 		 b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
 #else
 	snprintf(t, sizeof t,
@@ -2164,7 +2379,7 @@ static void ayuda_teclas(void)
 		 "Mando (USB o Bluetooth): la cruceta o la palanca izquierda; en el Pro Controller, B o Y hacen de botón 1, A o X de botón 2, «+» o «-» de Pausa y Home para y sigue. "
 		 "En el DualShock 4, Cruz o Cuadrado el 1, Círculo o Triángulo el 2, Options la Pausa. Con otros, los botones 1 a 4 (como en Hispa-386). "
 		 "Mandos > Teclas y botones del mando, para cambiarlos.\n\n"
-		 "P: pausa de Hispa-System. F2: reiniciar. F11: pantalla completa. Ctrl+O: abrir un cartucho.",
+		 "P: pausa de Hispa-System. F2: reiniciar. F11: pantalla completa. F9: contador de cuadros. Ctrl+O: abrir un cartucho.",
 		 b[0], b[1], b[2], b[3], b[4], b[5], b[6]);
 #endif
 	parada = 1;
@@ -2271,6 +2486,12 @@ static void elegido(int m, int o)
 			guarda_ajustes();
 			pon_menus();
 		}
+		else if (o == OP_ESTIRAR) {
+			estirar = !estirar;	/* (CONSOLAS-RÁPIDAS) */
+			guarda_ajustes();
+			pon_menus();
+		} else if (o == OP_ESTIRAR + 1)
+			cambia_contador();
 #ifdef SMS
 		else if ((o == 8 && pal) || (o == 9 && !pal)) {
 			pal = o == 9;
@@ -2355,7 +2576,7 @@ static void suceso(const struct suceso *s)
 			jg_menu_en(x, y, 0);
 			return;
 		}
-		if (pausa_usuario && x >= img_x && y >= img_y && x < img_x + C->an * img_e && y < img_y + C->al * img_e)
+		if (pausa_usuario && x >= img_x && y >= img_y && x < img_x + img_an && y < img_y + img_al)
 			pausa_o_sigue();
 		return;
 	}
@@ -2376,6 +2597,10 @@ static void suceso(const struct suceso *s)
 		}
 		if (k == 0x13B) {	/* F1 */
 			ayuda_teclas();
+			return;
+		}
+		if (k == 0x143) {	/* F9: el contador de cuadros (CONSOLAS-RÁPIDAS) */
+			cambia_contador();
 			return;
 		}
 #ifdef ZX
@@ -2485,6 +2710,10 @@ int principal(void)
 		escala = 3;
 	if (arg_hay("/X4"))
 		escala = 4;
+	if (arg_hay("/FPS"))
+		contador = 1;	/* (CONSOLAS-RÁPIDAS) el contador, sin guardarlo */
+	if (arg_hay("/ESTIRAR"))
+		estirar = 1;
 	arg_texto("/MIRA=", r, sizeof r);
 	{
 		const char *p = r;
@@ -2544,6 +2773,9 @@ int principal(void)
 	seg_desde = jg_tics();
 	while (!jg_salir) {
 		int corre;
+		u64 t0, t1;			/* (CONSOLAS-RÁPIDAS) el contador (ciclos del TSC) */
+		u64 t_emu = 0, t_pinta = 0, t_subir = 0, t_comp = 0;
+		int vista = 0;
 
 		while (sc(SC_SUCESO, jg_ventana(), (u32)&s, 0) == 1) {
 			suceso(&s);
@@ -2586,7 +2818,9 @@ int principal(void)
 			quieta_antes = quieta;
 		}
 		if (corre) {
+			t0 = rdtsc();
 			emula();
+			t_emu = rdtsc() - t0;
 			if (cuadros_inicio && cuadro_n >= (u32)cuadros_inicio) {
 				cuadros_inicio = 0;
 				pausa_usuario = 1;
@@ -2607,10 +2841,19 @@ int principal(void)
 			cuenta_seg = 0;
 			seg_desde = jg_tics();
 			imagen_nueva = 1;
+			segundo_contador(corre);	/* (CONSOLAS-RÁPIDAS) */
 		}
-		if (diseno_sucio || imagen_nueva)
+		t0 = rdtsc();
+		if (diseno_sucio || imagen_nueva) {
+			u32 antes = m_img;
+
 			pinta();
+			vista = m_img != antes;
+		}
+		t1 = rdtsc();
+		t_pinta = t1 - t0;
 		jg_subir();
+		t_subir = rdtsc() - t1;
 		if (corre && refresco_vale) {
 			u32 q = sc(SC_MM, 2, 1, 0);
 
@@ -2618,8 +2861,25 @@ int principal(void)
 				refresco_vale = 0;
 				sincronizado = 0;
 			}
+			/* (CONSOLAS-RÁPIDAS) lo que ha tardado el núcleo en componer */
+			if (vista && pant_vale) {
+				mira_pantalla();
+				t_comp = pant_vale ? pant[0] : 0;
+			}
 		} else
 			sc(SC_DORMIR, 1, 0, 0);
+		if (vista) {
+			u64 todo = t_emu + t_pinta + t_subir + t_comp;
+
+			m_emu += t_emu;
+			m_pinta += t_pinta;
+			m_subir += t_subir;
+			m_comp += t_comp;
+			if (todo > m_peor)
+				m_peor = todo;
+			if (todo < m_mejor)
+				m_mejor = todo;
+		}
 	}
 	sav_guardar();
 	rec_guardar();
