@@ -1689,7 +1689,7 @@ módulo NtfsEsc
 
     ; el registro n, sin usar en $MFT:$BITMAP
     función suelta_reg(v: nat32, n: nat32): bool
-        si n < PRIMER_REG y n >= 16 entonces devolver cierto fin   ; (los del sistema que no son de nadie: no)
+        si n < 24 entonces devolver cierto fin  ; (los del sistema y los reservados: nunca)
         devolver pon_bit_reg(v, n, falso)
     fin
 
