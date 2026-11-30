@@ -3810,6 +3810,11 @@ módulo NtfsEsc
         fin
         pon32(fn + 56, a)
         pon32(fn + 60, 0)
+        ; (un punto de análisis: su etiqueta, también aquí, como hace Windows)
+        si busca(s, AT_ANÁLISIS, "", 0, k, off) entonces
+            b := reg(s, k)
+            si b[off + 8] = 0 y p32(b + off + 16) >= 4 entonces pon32(fn + 60, p32(b + off + p16(b + off + 20))) fin
+        fin
         devolver cierto
     fin
 
