@@ -216,6 +216,9 @@ int pregunta(const char *titulo, const char *texto, const char *b1, const char *
 	int an = ui_esc(480), n, bw = ui_esc(150), x, nb = b3 ? 3 : b2 ? 2 : 1, i;
 	const char *bs[3] = { b1, b2, b3 };
 
+	U = lz_ui_alto();
+	H = ui_alto_control();
+
 	for (i = 0; i < nb; i++) {
 		int w = c64_ancho(bs[i], TX_NEGRITA, 0) + ui_esc(32);
 
@@ -242,6 +245,9 @@ void aviso(const char *titulo, const char *texto)
 static int pide(const char *titulo, const char *texto, char *t, int cabe, int oculto)
 {
 	int an = ui_esc(460), n, r;
+
+	U = lz_ui_alto();
+	H = ui_alto_control();
 
 	n = parte(texto, an - ui_esc(40), texto_partido, sizeof texto_partido);
 	nuevo(titulo, an, ui_esc(16) + n * U + ui_esc(10) + H + ui_esc(20) + H + ui_esc(16));
