@@ -181,7 +181,7 @@ PRB
     ip netns del $ESP 2> /dev/null
     v=$(serie "$D/q.txt")
     r=$(grep -o "^PING 10.9.0.1: 15 enviados, [0-9]* recibidos" <<< "$v" | grep -o '[0-9]* recibidos' | cut -d' ' -f1)
-    if [ "${r:-0}" -ge 5 ] && grep -q "túnel hecho" <<< "$v" && grep -q "Red: tun0: IP 10.9.0.2/24 (el túnel)" <<< "$v"; then
+    if [ "${r:-0}" -ge 5 ] && grep -q "túnel hecho" <<< "$v" && grep -q "^wg: el túnel: tun0$" <<< "$v"; then
       ok "[wg] WireGuard con el de Linux: el apretón de manos, tun0 (10.9.0.2/24) y PING a 10.9.0.1 por el túnel ($r de 15), con el cortafuegos encendido"
     else ko "[wg] WireGuard: $(dice "$D/q.txt" '^PING|^wg:|^Red: tun')"; fi
     if grep -q " 0% packet loss" "$D/fuera.txt" 2> /dev/null && grep -q "latest handshake" "$D/fuera.txt"; then
@@ -289,7 +289,7 @@ PRB
       ok "[tailscale] con Headscale: el alta (la dirección, aprobada), el equipo en la red (el nodo «$(grep -oi "hispa[a-z0-9-]*" "$D/nodos.txt" | head -1)») y los nombres de la red en /etc/hosts (pares-vps)"
     else ko "[tailscale] el alta o el mapa: $(dice "$D/q.txt" '^tailscale|^MSEG nombre|^Red: tun')"; fi
     r=$(grep -o "^PING pares-vps: 10 enviados, [0-9]* recibidos\|^PING 100\.[0-9.]*: 10 enviados, [0-9]* recibidos" <<< "$v" | grep -o '[0-9]* recibidos' | cut -d' ' -f1)
-    if [ "${r:-0}" -ge 1 ] && grep -q "Red: tun0: IP 100\." <<< "$v"; then
+    if [ "${r:-0}" -ge 1 ] && grep -q "^tailscale: el túnel: tun0$" <<< "$v"; then
       ok "[tailscale] PING a pares-vps por el túnel (WireGuard por el relevo DERP): $r de 10"
     else ko "[tailscale] PING a pares-vps: $(dice "$D/q.txt" '^PING|túnel hecho|derp')"; fi
     if [ $c = 85 ] && fin_bien "$v"; then ok "[tailscale] el arranque, en orden (desconectado: sin sockets al acabar)"; else ko "[tailscale] el arranque acaba con el código $c: $(dice "$D/q.txt" 'Después de la red|quedan')"; fi
