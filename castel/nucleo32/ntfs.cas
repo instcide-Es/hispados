@@ -1,7 +1,9 @@
 ; =============================================================================
-;  ntfs.cas - el sistema de archivos NTFS (el de Windows), de SOLO LECTURA
-;  en esta versión. Escrito desde cero con la documentación pública del
-;  formato (no lleva nada de ntfs-3g, de Linux ni de ReactOS).
+;  ntfs.cas - el sistema de archivos NTFS (el de Windows): leerlo. Escribir
+;  lo hace ntfsesc.cas (NTFS-ESCRITURA; docs/NTFS.md); aquí, al montar, se
+;  mira si se puede (vols[v].ro: sucio, en hibernación, el diario a medias...).
+;  Escrito desde cero con la documentación pública del formato (no lleva
+;  nada de ntfs-3g, de Linux ni de ReactOS).
 ;
 ;  Lo usa fat.cas, como exfat.cas: un volumen NTFS es uno más de los suyos
 ;  (con «ext» = EXT_NTFS) y lo de cada archivo abierto se guarda aquí, en la
@@ -24,8 +26,7 @@
 ;     se abren (DENEGADO, con su motivo);
 ;   - un volumen sucio o en hibernación (Windows apagado con el «inicio
 ;     rápido») se monta igual, de solo lectura, y se dice.
-;  Toda escritura se niega: PROTEGIDO, con el motivo «NTFS: solo lectura en
-;  esta versión» (fat.cas lo deja para texto_error).
+;  (Hasta NTFS-ESCRITURA, toda escritura se negaba; ahora la hace ntfsesc.cas.)
 ;
 ;  Un disco hecho para romper no cuelga ni se sale: cada tamaño, sitio y
 ;  longitud de un registro, un atributo, un run o una entrada de índice se
