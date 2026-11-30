@@ -69,7 +69,7 @@
 ; =============================================================================
 módulo Win32
 
-    importar Cpu, Tareas, Paginas, Marcos, Consola, Ventanas, Raton, Mem32, Cdrom, Discos, Unidades, Monton
+    importar Cpu, Tareas, Paginas, Marcos, Consola, Ventanas, Raton, Mem32, Cdrom, Discos, Unidades, Monton, Cuentas     ; (AUDITORÍA FABLE A2) Cuentas: del_escritorio
 
     constante NO_VALE = 0xFFFFFFF9              ; (los de usuario.cas)
     constante SIN_MEMORIA = 0xFFFFFFFA
@@ -131,7 +131,7 @@ módulo Win32
             si no usuario_puede(actual.cr3, d, 32, cierto) entonces devolver NO_VALE fin
         fin
         p := puntero(d)
-        suya := dueño_de_activa() = actual.id
+        suya := dueño_del_teclado() = actual.id     ; (AUDITORÍA FABLE A1) no con la ventanita de la contraseña encima
         b := sin_interrupciones()
         para i desde 0 hasta 7 hacer
             si suya entonces
@@ -413,7 +413,9 @@ módulo Win32
         según n
             caso 180: devolver w_memoria(a, b, c = 1)
             caso 181: devolver w_teclas(a, b)
-            caso 182: devolver w_ventana(a, b, c)
+            caso 182:
+                si no del_escritorio() entonces devolver 0xFFFFFFF0 fin     ; (AUDITORÍA FABLE A2) DENEGADO
+                devolver w_ventana(a, b, c)
             caso 183: devolver w_hilos(a, b)     ; (JUEGOS)
             caso 184: devolver w_espera(a, b, c)
             caso 185: devolver w_despierta(a, b)

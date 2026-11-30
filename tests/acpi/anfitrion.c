@@ -397,6 +397,12 @@ void entrada_c(long *pila)
 			di("I2CTXT{\n");
 			escribe(t, m);
 			di("}I2CTXT\n");
+			/* (BT-UART) y lo de \UART.TXT */
+			m = uart_texto(t, sizeof t);
+			vuelca_registro();
+			di("UARTTXT{\n");
+			escribe(t, m);
+			di("}UARTTXT\n");
 		}
 	}
 	if (con_hp >= 0) {

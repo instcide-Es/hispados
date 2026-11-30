@@ -24,7 +24,7 @@ typedef uint8_t u8;
 typedef int8_t s8;
 typedef int32_t s32;
 
-#define BT_VERSION "0.1"
+#define BT_VERSION "0.2"
 
 /* ---- las llamadas del núcleo (usbbt.cas) ---- */
 #define SC_BT_APUNTARSE 240	/* (solo BT.BIN) -> 0 */
@@ -40,14 +40,21 @@ typedef int32_t s32;
 #define TR_ORDEN 1		/* una orden HCI, por el extremo 0 (control) */
 #define TR_ACL 2		/* datos ACL, por el extremo a granel de salida */
 #define TR_ORDEN_GRANEL 3	/* (Intel, en el cargador) una orden por el de granel */
+#define TR_UART 4		/* (BT-UART) los octetos, tal cual, a la UART */
+#define TR_UART_VELOCIDAD 5	/* (BT-UART) dos palabras: los baudios y RTS/CTS (0/1) */
+#define TR_UART_REINICIA 6	/* (BT-UART) el chip, de nuevo por sus patillas; la UART a 115200 */
 #define DE_INTERRUPCION 1	/* lo que llega: los sucesos */
 #define DE_GRANEL 2		/* los datos ACL (o, con un Intel en su cargador, sucesos) */
+#define DE_UART 3		/* (BT-UART) los octetos de la UART, tal cual */
+#define HC_UART 0xFF		/* (BT-UART) en bt_info.hc: el adaptador es el de la UART */
 
 #define HID_ALTA 1
 #define HID_INFORME 2
 #define HID_BAJA 3
+#define HID_NOMBRE 4		/* (MANDOS-1) quién es el mando: «BT 0123456789AB su nombre», para MANDOS.INI */
 #define HID_TECLADO 1
 #define HID_RATON 2
+#define HID_MANDO 3		/* (Bluetooth-4) un mando de juegos: su descriptor y sus informes, como los USB */
 
 /* el estado, para el núcleo (la 245: el Administrador de dispositivos) */
 #define BTE_NADA 0
@@ -129,6 +136,8 @@ void bt_hid(int op, int ranura, int clase, const u8 *d, int n);
 void bt_azar(void *d, u32 n);
 void bt_guarda(void);			/* los emparejados han cambiado: a BT.INI */
 void bt_estado_cambia(void);		/* para el núcleo (la 245) */
+void bt_dice_antena(const char *cuando);	/* (Bluetooth-3) la antena, a BT.LOG */
+int bt_antena(u32 v[9]);		/* (Bluetooth-2) la antena de la RTL8723BS, de WIFI.BIN (la 249): -1 si no se sabe */
 void bt_a_437(char *d, const u8 *s, int n, int cabe);	/* un nombre que llega (UTF-8), como lo enseñan las ventanas */
 #ifdef HL_PENTIUM_BT
 #define formatear bt_formatear
@@ -162,11 +171,23 @@ struct aparato {
 	/* conectado */
 	u16 handle;
 	u8 conectado, cifrado, entrante, estado;
+	const char *por_que;		/* (MANDOS-1) si lo cortamos aquí: por qué (para BT.LOG: «lo ha pedido el usuario»...) */
+	u32 acl_dichos, acl_callados, avisos_callados;	/* (MANDOS-1) los ACL por BLE apuntados (los 20 primeros) y los callados desde el último resumen; lo mismo los avisos GATT */
 	u8 quiere_emparejar;		/* lo ha pedido la ventana */
 	int r_tec, r_rat;		/* las ranuras del núcleo (HID) del teclado y del ratón, o -1 */
 	u8 protocolo;			/* 0: el de arranque; 1: el de informes (con su descriptor) */
 	u32 desde;			/* el tic en que empezó lo de ahora */
 	u8 intentos;
+	/* (BLE, le.c) */
+	u8 mando;			/* (Bluetooth-2) un mando de juegos (su descriptor) */
+	u8 le_adv;			/* (Bluetooth-4) los tipos de anuncio vistos (bit 0 ADV_IND, 1 DIRECT, 2 SCAN_IND, 3 NONCONN, 4 SCAN_RSP, 5 extendido) */
+	u16 n_anuncios;			/* (Bluetooth-4) en esta búsqueda */
+	u8 le_con;			/* la conexión es BLE */
+	u8 le_clave;			/* emparejado por BLE: tiene su LTK */
+	u8 le_ltk[16], le_rand[8];
+	u16 le_ediv;
+	u8 le_paso;			/* el del GATT */
+	u16 g_ini, g_fin, g_cur, h_proto, h_kb, h_ms, h_cccd;	/* el servicio HID y sus asas */
 };
 extern struct aparato aparatos[MAX_APARATOS];
 
@@ -186,6 +207,7 @@ struct bt_pila {
 	u16 revision, lmp_sub, fabricante_lmp;
 	u8 rasgos[8];			/* LMP features (página 0) */
 	u16 acl_mtu, acl_max;		/* Read_Buffer_Size */
+	u16 le_mtu, le_max;		/* (Bluetooth-4) LE Read Buffer Size (0: los del ACL) */
 	int acl_libres;
 	int ordenes_libres;		/* Num_HCI_Command_Packets */
 	u16 vid, pid;
@@ -197,6 +219,7 @@ struct bt_pila {
 	int em, em_aparato;
 	u32 em_codigo, em_tecleados, em_desde;
 	int simulado;			/* (las pruebas) */
+	int uart;			/* (BT-UART) el adaptador va por la UART, con el H5 (h5.c) */
 };
 extern struct bt_pila bt;
 
@@ -228,6 +251,7 @@ void l2_conectado(struct aparato *a);
 void l2_desconectado(struct aparato *a);
 void l2_cifrado(struct aparato *a);		/* ya se puede abrir lo que esperaba */
 void l2_llega(struct aparato *a, const u8 *d, int n);	/* un paquete L2CAP entero */
+int l2_abre_hid(struct aparato *a);		/* (Bluetooth-5) los canales HID que el aparato no haya abierto */
 void l2_empieza_hid(struct aparato *a);	/* SDP (si hace falta) y luego los canales HID */
 void l2_vuelta(void);
 void l2_reinicia(void);
@@ -235,6 +259,40 @@ void l2_corta_hid(struct aparato *a, int unplug);
 
 /* intel.c: lo de los adaptadores de Intel antes del reset (0: listo; -1: no se puede) */
 int intel_prepara(u16 pid);
+
+/* (BT-UART) la UART, para h5.c (los pone la plataforma: servicio.c con las
+ * llamadas del núcleo, uartbt.cas; las pruebas, su RTL8723BS de mentira) */
+int ua_envia(const u8 *d, int n);	/* los que han ido (-1: no hay UART) */
+int ua_recibe(u8 *d, int cabe, u32 espera);	/* lo que haya (espera como tr_recibe) */
+int ua_velocidad(u32 baudios, int flujo);
+int ua_reinicia(void);
+/* h5.c: el HCI de 3 hilos por la UART (como tr_envia y tr_recibe) */
+void h5_inicia(void);
+int h5_enlaza(u32 tics);		/* SYNC y CONFIG: 0 si el enlace está activo */
+int h5_activo(void);
+int h5_envia(int clase, const u8 *d, int n);
+int h5_recibe(u8 *d, int cabe, int *de, u32 espera);
+void h5_cuenta(u32 *enviados, u32 *recibidos, u32 *reenvios, u32 *malos);
+/* rtl.c: la Realtek RTL8723BS por la UART antes del reset (su firmware) */
+int rtl_prepara(u16 pid);
+
+/* (BLE) le.c: conectar, el SMP, el GATT del servicio HID */
+int le_empareja(struct aparato *a);
+void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
+void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
+void le_suceso(const u8 *p, int l);	/* (Bluetooth-4) los demás subsucesos LE */
+void le_cifrado(struct aparato *a, int bien);
+int le_desconectado(struct aparato *a, int motivo);	/* 1 si lo vuelve a intentar */
+int le_llega(struct aparato *a, u16 cid, const u8 *d, int n);
+int le_olvida(struct aparato *a);
+void le_vuelta(void);
+void le_orden_falla(u16 op);		/* (Command Status con fallo) */
+/* lo de hci.c y l2cap.c que usa le.c */
+void bt_em(int em, struct aparato *a, u32 codigo);
+void bt_aviso(const char *t);
+void bt_fallo(struct aparato *a, const char *por);
+int l2_ranura_libre(void);
+void bt_dice_mando(struct aparato *a, int r);	/* (MANDOS-1) al núcleo, quién es el mando de la ranura r */
 
 /* el registro de los paquetes (BT.LOG con «Registro=TODO»), sin claves */
 extern int bt_registro_todo;

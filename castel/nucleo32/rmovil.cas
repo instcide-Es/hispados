@@ -183,8 +183,12 @@ módulo Rmovil
         si r < 24 entonces devolver 0 fin
         si le32(d + 12) <> 0 entonces devolver 0 fin               ; el estado: no lo sabe
         n := le32(d + 16)
-        of := le32(d + 20) + 8
-        si of + n > r o n > 1024 entonces devolver 0 fin
+        of := le32(d + 20)
+        ; (0.8.15, Fable M5) sin sumas que den la vuelta: lo que diga el móvil,
+        ; dentro de lo que ha llegado
+        si of > r o r - of < 8 entonces devolver 0 fin
+        of := of + 8
+        si n > 1024 o n > r - of entonces devolver 0 fin
         si n > cabe entonces n := cabe fin
         copiar_memoria(destino, d + of, n)
         devolver n
@@ -264,13 +268,15 @@ módulo Rmovil
         mientras p + 44 <= n y n_tramas < MAX_TRAMAS hacer
             t := le32(dirección(ent[p]))
             l := le32(dirección(ent[p + 4]))
-            si t <> R_PAQUETE o l < 44 o p + l > n entonces
+            si t <> R_PAQUETE o l < 44 o l > n - p entonces      ; (Fable M5: sin dar la vuelta)
                 si t <> R_PAQUETE o l <> 0 entonces tiradas_m := tiradas_m + 1 fin
                 devolver
             fin
-            of := le32(dirección(ent[p + 8])) + 8
+            of := le32(dirección(ent[p + 8]))
             dl := le32(dirección(ent[p + 12]))
-            si of >= 44 y of + dl <= l y dl >= 14 y dl <= 1518 entonces
+            ; (0.8.15, Fable M5) el desplazamiento y el largo, sin sumas que den la vuelta
+            si of < l y l - of >= 8 entonces of := of + 8 sino of := 0 fin
+            si of >= 44 y dl <= l - of y dl >= 14 y dl <= 1518 entonces
                 tramas_ini[n_tramas] := p + of
                 tramas_largo[n_tramas] := dl
                 n_tramas := n_tramas + 1

@@ -217,7 +217,10 @@ cuarta parte, los discos y el USB).
 | `ahci.cas` (Ahci) | Los **discos SATA** de una controladora **AHCI**: los puertos, IDENTIFY, leer y escribir por **DMA** con **LBA de 48 bits** (sección 7). |
 | `discos.cas` (Discos) | **Los discos, sean de la clase que sean** (IDE, SATA, USB): una tabla, y leer, escribir y asentar sin saber qué hay debajo. Lleva el **permiso de escritura** de cada disco. |
 | `fat.cas` (Fat) | El **sistema de archivos FAT12/16/32**, para leer y escribir, con **varios volúmenes montados a la vez**: abrir por la ruta, leer, escribir, cortar, borrar, cambiar de nombre, hacer y borrar carpetas, los nombres largos, los clusters libres (sección 7). |
-| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. |
+| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. (NTFS-EXFAT) También los NTFS y exFAT (la clase 07 del MBR). |
+| `exfat.cas` (Exfat) | (NTFS-EXFAT) El sistema de archivos **exFAT**, de leer y escribir: el arranque, la FAT, el mapa de bits, la tabla de mayúsculas, los conjuntos de entradas con sus sumas, las cadenas sin FAT y los tamaños de 64 bits; lo llama `fat.cas` (sección 14 quinquetricies). |
+| `ntfs.cas` (Ntfs) | (NTFS-EXFAT) El sistema de archivos **NTFS**, de solo lectura: la MFT con sus correcciones, los atributos y sus runs, `$ATTRIBUTE_LIST`, los índices B+, LZNT1, los dispersos; lo llama `fat.cas` (sección 14 quinquetricies). |
+| `nombres.cas` (Nombres) | (NTFS-EXFAT) Lo común de los nombres de exFAT y NTFS: la página 437 y Unicode (las 128 letras de arriba, ida y vuelta), el nombre 8+3 de un nombre largo y las fechas de NTFS. |
 | `usbbase.cas`, `xhci.cas`, `ehci.cas`, `uhci.cas`, `usb.cas` | **El USB** (sección 11): las controladoras **xHCI** (USB 3), **EHCI** (USB 2.0) y **UHCI** (USB 1.1), quitárselas a la BIOS, y **enumerar** lo que hay enchufado, también detrás de **concentradores**. |
 | `usbhid.cas` (Usbhid) | Los **teclados y ratones USB** (y los paneles táctiles que se presentan como ratón): le dan a `consola.cas` y a `raton.cas` lo mismo que los PS/2. |
 | `usbalm.cas` (Usbalm) | Las **memorias USB** (almacenamiento «solo a granel», órdenes SCSI): un disco más para `discos.cas`. |
@@ -245,6 +248,9 @@ cuarta parte, los discos y el USB).
 | `emergente.cas` (Emergente) | Los **menús emergentes**: el del botón secundario y el que cuelga de una barra de menús. |
 | `terminal.cas` (Terminal) | Los **terminales**: dos tubos para que una ventana tenga dentro al intérprete de órdenes y a sus programas. |
 | `escritorio.cas` (Escritorio) | El **escritorio**: el tapiz y sus **iconos**, la barra de tareas, el menú Inicio, el reloj, los cuadros (apagar, configuración, «Acerca de»), los menús del botón secundario, y la tarea que lo mueve todo. |
+| `tableta.cas` (Tableta) | (TABLETA) **El modo tableta**: la pantalla de inicio con iconos grandes por páginas y carpetas, la barra de arriba (la hora, la batería, el Wi-Fi, el Bluetooth) con sus ajustes rápidos, la de abajo (Atrás, Inicio, Abiertas), las tarjetas de lo abierto y «¿Pasar a modo tableta?» (sección 14 tertricies). |
+| `tecladop.cas` (Tecladop) | (TABLETA) Lo del núcleo para **el teclado en pantalla** (TECLADO.BIN): el campo de texto con el foco, su ventana al pie y las teclas que mete en la cola (las llamadas 260 a 263). |
+| `letragrande.cas` (LetraGrande) | (TABLETA) La letra «muy grande» del modo tableta (DejaVu, renglón de 44 puntos), ya rasterizada; la hace `hazletrasuave.py`, como `letrasuave.cas`. |
 | `organiza.cas` (Organiza) | (ICONOS) **Dónde van los iconos del tapiz**: la zona de trabajo (sin la barra ni el dock), la rejilla, organizarlos (por nombre, tipo, tamaño o fecha), la organización automática, la cuadrícula, las páginas si no caben, `ICONOS.INI` y los archivos de la carpeta ESCRITOR (sección 10, «Los iconos del tapiz»). |
 | `red.cas` (Red) | **La red**, lo que pone el núcleo (sección 14): el cartero entre los programas y el servicio de red (`RED.BIN`) —y el servicio TLS (`TLS.BIN`), con la llamada 99—, y lo que solo el servicio de red puede pedir: los puertos, memoria física seguida para el DMA, los registros de la tarjeta y su interrupción. |
 
@@ -265,7 +271,11 @@ Y, para el anillo 3 (`modelo usuario`, CASTEL32.md §1), también en Castel:
 | `llamadas.cas` (Llamadas) | — | El **módulo de las llamadas al sistema** para los programas: `tecla`, `leer_línea` (con su historia), `abrir`, `crear`, `leer`, `escribir_archivo`, `mover`, `cortar`, `cerrar`, `borrar`, `renombrar`, `crear_carpeta`, `cambiar_carpeta`, `redirigir`, `entrada`, `lanzar`, `esperar`, `argumentos`, `dato`, `más_memoria`...; y las **ventanas** (`ventana`, `suceso`, `rectángulo`, `degradado`, `texto`, `mapa`...), los **menús** (`menú`), el **portapapeles** (`al_portapapeles`, `del_portapapeles`) y los terminales. Un programa lo importa y no escribe ni una `int 0x80`. |
 | `barramenu.cas` (Barramenu) | — | La **barra de menús** de una ventana (Archivo, Edición, Ayuda): pintarla, saber qué rótulo se ha pulsado y abrir su menú. |
 | `sha256.cas` (Sha256) | — | El resumen **SHA-256** (FIPS 180-4): `empezar`, `añadir`, `acabar` (sección 13). |
-| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). |
+| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). (DISCOS, 0.8.16) Las tablas de particiones y la FAT32, de `particiones.cas`. |
+| `uformat.cas` | `FORMATEA.BIN` | (DISCOS, 0.8.16) **FORMATEAR X:**: FAT16 o FAT32, la etiqueta, rápido o completo (sección 14 quatertricies). |
+| `uparti.cas` | `PARTICIO.BIN` | (DISCOS, 0.8.16) **PARTICIONES**: las tablas MBR y GPT de los discos; crear, borrar, la activa, una tabla nueva (sección 14 quatertricies). |
+| `particiones.cas` (Particiones) | (módulo) | (DISCOS, 0.8.16) Lo común de INSTALAR, Mi equipo, FORMATEAR y PARTICIONES: leer y cambiar la tabla (MBR y GPT, con su CRC-32), el formato FAT16 y FAT32 a pasos (para la barra) y lo de las órdenes. |
+| `udprueba.cas` | `DPRUEBA.BIN` | (DISCOS) Solo para las pruebas (parte 67): el cerrojo del núcleo sobre un disco tomado. |
 | `upaquete.cas` | `PAQUETES.BIN` | **PAQUETES**: instala, actualiza y quita paquetes `.HPQ`, con sus dependencias, sus sumas y deshaciendo lo que quede a medias (sección 13). |
 | `uactual.cas` | `ACTUALIZ.BIN` | La ventana **«Programas y actualizaciones»** del escritorio: la de PAQUETES (sección 13). |
 | `uasiste.cas` | `ASISTE.BIN` | El **asistente del primer arranque** de un sistema instalado (sección 12). |
@@ -395,6 +405,18 @@ la pila del núcleo de la tarea que corre.
   envuelve en `tomar_consola()` y `soltar_consola()` (antes tapaba las
   interrupciones). Leer el teclado también va con cerrojo: si varias tareas leen,
   esperan en fila.
+- **(0.8.15) Un cerrojo por línea** (`consola.cas`, `coge_línea` y
+  `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
+  escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
+  en tic) mientras el dueño esté en la cola para correr, no haya tenido el
+  procesador 0,25 s desde que escribió en ella y no haya pasado 1,5 s (0,1 s si espera: el disco, una tecla). Vale para
+  todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
+  (el compilador, en `modelo núcleo`, manda `castel_salida` a
+  `C_salida_gancho` si está puesto). No espera nunca con las interrupciones
+  tapadas (una excepción, una interrupción), sin tareas ni en la ociosa. Antes, por el puerto serie,
+  «escritorio: paso: la horACPI: tablas cargadas...»: las pruebas que buscan
+  una línea (el Termómetro) fallaban de vez en cuando. La parte 8 lo prueba con
+  BUCLE.BIN «lineas»: dos programas, 300 líneas cada uno, en cinco trozos.
 - **Ctrl+C acaba los programas en marcha.** Cuando el teclado lo ve, marca los
   programas del anillo 3 (menos los que han dicho que lo atienden ellos: un
   intérprete de órdenes) para acabar, y despierta a los que dormían o esperaban
@@ -801,6 +823,11 @@ al menos el intérprete, el Bloc de notas y la Consola.
   archivo** (su tamaño y su primer cluster) se pone al día **al cerrarlo** (o al
   cortarlo), como en el DOS: si se apaga con un archivo a medio escribir, quedan
   clusters sueltos que `fsck` recoge, pero nada cruzado.
+
+**exFAT y NTFS** (desde la rama pentium-ntfs-exfat, «(NTFS-EXFAT)»): si un
+volumen no es FAT, `fat.cas` mira si es exFAT (`exfat.cas`, de leer y escribir)
+o NTFS (`ntfs.cas`, de solo lectura) y lo monta igual, con su letra; en el MBR,
+la clase 07. Lo cuenta la sección 14 quinquetricies.
 
 **Los nombres largos (VFAT)**, al leer: los trozos de nombre largo que van delante
 de una entrada se juntan (comprobando su número y la suma del nombre corto) y se
@@ -5319,6 +5346,134 @@ VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
 183/2 y 182/3; PC 174/1 hasta el tope de 2 h): los fallos son líneas de la
 serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
 con el VPS cargado por otras sesiones.
+
+**La 0.8.15** (28-29/11, rama `pentium-0815`, sobre la 0.8.14): los parches
+de Claude 1 sobre la 0.8.14 (**P8**: escribir en todo el sistema y cambiar
+las cuentas, solo con el modo administrador; la 157 con su motivo, el de
+instalar solo para PAQUETES y el de las cuentas para USUARIOS.BIN; **P6**: los
+secretos de cada usuario en `AJUSTES\NAVEGA`, `SSH` y `CORREO`, de su dueño
+Y de su programa, con la mudanza a prueba de cortes), la rama
+`pentium-multimedia` (`mmreloj.cas`, `multimedia.cas`, la llamada 250, los
+mandos USB; parte **63**, `SOLO=multimedia`), lo de Pentium de `cd-musica`
+(el CD de música de verdad; parte **62**, `SOLO=cdmusica`; y, del ASUS,
+Mi equipo dentro del CD: «Pista 01.cda»... con su duración, y el
+Reproductor desde la pista), el **cerrojo por línea** de la salida del
+núcleo y la **vuelta 3 de la auditoría** (`\I2C.TXT`, `\SDIO.TXT` y
+`\SDHCI.TXT`: solo de ACPI.BIN y de la unidad del sistema, y sus
+direcciones solo en zonas de aparatos que no sean de otro; el modo HID
+acotado; la 239 «PAQUETES», solo de PAQUETES; la ventana única por el sello;
+la visita, sin portapapeles, tapiz, USB ni CD) y «Dejar entrar a Claude» sin
+un administrador con contraseña (la ventanita del núcleo, motivo 3). Las
+pruebas del Termómetro esperan a lo que toca («t:espera ...») en vez de
+tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Lo del Acer One 10 de
+verdad: el giro de la pantalla del lado que toca, la salud y los ciclos de la
+batería por I2C, apagar sin ACPI por el PM1_CNT del chipset de Intel
+(`energia.cas`, la base de ACPI del 00:1F.0 + 04h) y, en WIFI.BIN, el
+tráfico cada 5 s en WIFI.LOG, el aviso si deja de oír, el WIFI.LOG de antes
+en WIFIANT.LOG, volver a la red con un RED.BIN nuevo y el chip apagado de
+verdad al relanzarlo. La revisión de Fable: los pedidos copiados una vez
+(250,4, 134, 64/65, 34), el teclado de quien lo tiene (la contraseña del modo
+administrador), la visita y otros usuarios fuera del escritorio del dueño,
+los hijos de lo que se acaba, los programas de la raíz (\HISPA antes; los
+\*.BIN de la raíz, de nadie) y las carpetas con secretos sellados (ni
+renombrar ni borrar); y sus medios M1 (DESCARGA.BIN escribe en
+`PAQUETES\BAJADAS` solo si lo lanza PAQUETES: lanzado por otro, sin su
+sello), M2, M3 (un servicio no hereda el modo administrador de quien lo
+despierta), M4, M5 (RNDIS: el desplazamiento y el largo de lo que dice el
+móvil, sin sumas que den la vuelta) y M7 en lo que quedaba (los sectores en
+crudo, la 64/65, para INSTALAR solo con el modo administrador pedido:
+`admin_elevado`, no el tipo de cuenta; los renglones de SSH y de los
+túneles, SOLO_ADMIN, siguen mirando el tipo de cuenta: para la 0.8.16). De la consola remota (R5 y el 8 de
+la vuelta 3): el saludo y el intercambio de SSHD /REMOTA, en 20 s (antes 60)
+y quien no llega cuenta como un fallo de su origen; 32 fichas de origen
+(antes 8) y, con todas en pausa, la que llega no echa a ninguna (entra ya en
+pausa). Y `registro.cas` sin renglón del módulo: dos tareas que apuntaban a
+la vez (con el cerrojo por líneas, la primera puede esperar a media línea)
+escribían en el mismo, y se perdía una línea (en las pruebas, «el
+acelerómetro, derecha» del Acer de mentira). De la batería en el PC (con el
+anfitrión cargado): en AC'97, la posición de la DMA con el CIV leído otra
+vez tras el PICB (si cambiaba de trozo entre los dos, iba un trozo hacia
+atrás); el retrazo de la VGA medido hasta tres veces antes de ir a ritmo
+fijo; el Termómetro 1.2.2, cuyo resumen del envío dice el motivo del
+archivo que no ha ido (antes, el del último: «un error (200: )»); y el
+Navegador, que compila con GCC 14 o más (lo que faltaba por declarar). Y un arreglo de la rama multimedia: a un HID que no es
+de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
+el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
+0.8.15), red 0.8.15, reproduc 1.1, equipo 0.9.7, sonido 1.1, win32 1.4 y termo 1.2.2. Quedan para la
+0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
+flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
+su simulador), su medio M6 (la red de la visita: decidir qué puede, porque
+Claude la usa) y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
+el tope de `\REMOTA` y los hijos de la visita al acabar. La pausa para
+todos tras tres códigos erróneos desde cualquier sitio (un bajo de R5) se
+queda a propósito: sin ella, el código de 6 cifras se podría tantear desde
+muchas IP a la vez.
+
+**La 0.8.16** (29/11, rama `pentium-0816`, sobre la 0.8.15, que no se
+publicó sola: Carlos, «júntalo todo»). Junta `acer-bluetooth` (el Bluetooth
+de la UART del Acer, BLE y Mandos-1, sección 14 tricies), `pentium-consolas`
+(Hispa-Nes, Hispa-System e Hispa-Spectrum, el paquete consolas 1.0: sección
+14 duotricies), `pentium-tableta` (el modo tableta, TECLADO.BIN, la base y su
+touchpad de precisión: 14 tertricies), `explorador-discos` (formatear y
+particionar, la llamada 251: 14 quatertricies) y `pentium-ntfs-exfat` (NTFS de
+solo lectura y exFAT, la 252: 14 quinquetricies). Lo que se ha hecho al
+juntar: las partes de las pruebas, renumeradas (65 la tableta, 66 las
+consolas, 67 los discos, 68 NTFS y exFAT; la 63 sigue siendo la multimedia) y
+`SOLO=8` (lo de `SOLO=32` sin las de la 0.8, para repartir la batería en el
+PC); el acelerómetro de mentira con lo de las dos ramas (las «derechas» antes
+de girar, de la 0.8.15, y la ventana casi plana de la Tableta-3); los
+sectores en crudo (64/65) con la copia única del pedido (Fable C1) y
+`admin_elevado` (M7) de la 0.8.15, y **sin el modo administrador, solo un
+sector y solo los de las tablas** (`se_lee_sin_admin`: el primero, lo de antes
+de la primera partición de un MBR, la cabecera y las entradas de una GPT y su
+copia del final, y el primero de cada partición; la rama dejaba leer los 34
+primeros y los 34 últimos de cualquier disco, y en un MBR o un disco sin tabla
+eso son archivos de un volumen; ni la visita de la consola remota);
+TECLADO.BIN, que la rama solo hacía para sus pruebas, en los medios
+(`sistema.sh`, como BT.BIN) y en la base; «¿Pasar a modo tableta?» se quita
+sola cuando ya hay teclado y ratón (con un ratón que llega después, el primer
+clic caía en «Sí»: la parte del USB en caliente); «Forma de uso» en
+Configuración solo cuando hace falta, como el Bluetooth y los mandos (con una
+pantalla táctil I2C o USB, un acelerómetro, la Tableta elegida o en tableta
+ahora: `panel_forma`), así un PC de mesa sigue con el Panel de tres filas de
+siempre (con ella siempre, se movía todo 48 puntos y fallaban las pruebas de
+la pantalla, de Programas y de los dispositivos); las consolas en el grupo
+«Todos los juegos»; y **CASTEL32**: un texto va en la lista de los datos por
+su etiqueta T_n y no por su sitio en la tabla de los textos (`tablas.cas`,
+`dato()`): con las letras del modo tableta en el núcleo (unos 700 K de bloques
+«ensamblador», que CASTEL32 guarda como textos, ahora al 89 %) el sitio pasaba
+de 7FFFh, se tomaba por una global y el texto no salía (T_40 sin definir); el
+tope de la prueba del gasto, 95 % para los textos y 60 % para el árbol (lo que
+falta: las referencias de 32 bits o las letras fuera del núcleo). Y **ENSAMB32**
+(`montador.cas`): las etiquetas con nombre, en 512 K si hay memoria (en el DOS,
+ENSAMBLA sigue con sus 192 K): con este núcleo, «demasiadas etiquetas». Lo
+que salió con la batería: la forma de uso del escritorio se llamaba
+`forma_vista` y `nombre_forma`, como la del puntero de Ventanas y Cursores, y
+las tapaba (el puerto serie decía «puntero: forma 2 (Automático)»): ahora
+`forma_uso_vista` y `nombre_forma_uso`; al apagar o reiniciar, el escritorio
+no espera a la ventana del teclado en pantalla (TECLADO.BIN no atiende
+«cerrar»: con él en la base, apagar se quedaba en «Estos programas no se han
+cerrado»); las consolas leen los mandos configurados (MANDOS-1) en el orden de
+dentro, tipo Xbox, por su sitio (el Círculo del DualShock 4 daba la B de la
+NES); y en las pruebas, el Cuadrado del DualShock 4 es la X (la multimedia),
+48 archivos en M: y `SOLO=8` solo con la octava. Y en la batería del PC: «Forma de uso» en la
+columna del Panel (PANEL.BIN) también solo si hace falta (`AJ_HAY_FORMA`, el
+ajuste 38 de solo leer, con `Preferencias.forma_hace_falta`: con ella siempre,
+el Tabulador llevaba a otro sitio); la diferencia con la hora de Internet,
+redondeada (`Zonas.texto_diferencia`: dos días justos salían «1 d 23 h»); y,
+en las pruebas, el saludo de SSH del cortafuegos con 12 s por intento y
+PRUEBA.BIN («ruido») con un rato entre línea y línea (en un anfitrión rápido,
+el primero acababa antes de que corriera el segundo). En el PC no hay
+`mkntfs`: la parte 68 (NTFS y exFAT) se queda sin la partición NTFS en QEMU y
+no cuadra; en el VPS, 78/0. Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
+(los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
+pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4, reproduc 1.1, sonido
+1.1, win32 1.4 y termo 1.2.2). Agenda, comprim, juegos, mirador, pdf y tls
+cambian solo por la biblioteca común recompilada (llamadas.cas): se quedan
+los publicados.
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
@@ -12782,22 +12937,369 @@ verdad, de unos 600 K, irá más rápido en el USB de verdad, pero hay que
 medirlo), los adaptadores por EHCI y UHCI, Realtek (sin su firmware
 `rtl_bt`, con el de su ROM) y los clones de CSR.
 
+### El Bluetooth de la UART: la RTL8723BS del Acer One 10 («(BT-UART)», 0.8.16, rama `acer-bluetooth`)
+
+Carlos: «el Bluetooth será lo que más use en la tableta Acer». La Realtek
+RTL8723BS lleva el Wi-Fi por SDIO y el Bluetooth **por la HSUART 1 de LPSS
+en modo ACPI**, no por USB, con el **HCI de 3 hilos (H5)** y el firmware de
+Realtek, como en Linux (`hci_h5.c` y `btrtl.c`). Lo que dice la DSDT del
+Acer (la del 28/11, `EQUIPO\DSDT.BIN`):
+
+- `\_SB.URT1`: `80860F0A` `_UID 1`, su zona de 4 K (la pone la BIOS en la
+  GNVS: `U10A`), la `Interrupt` 39 (nivel, baja), los `FixedDMA` 2 y 3, su
+  `_PS0` (el PSAT de su región KEYS, en `U11A + 84h`: D0) y `_STA` según
+  `L13D`. La 2 (`URT2`, `_UID 2`, IRQ 40, DMA 4/5) lleva el GPS (`BCM4752`).
+- Dentro de `URT1`, dos Bluetooth según `WIBT`: **`BTH1` `OBDA8723`** (la
+  Realtek, `WIBT = 1`) con `UartSerialBusV2` a **115200 baudios, paridad par
+  y RTS/CTS**, y tres GPIO por este orden: **GpioIo 25 de `GPO1`** (NCORE,
+  «device-wake»), **GpioIo 24 de `GPO1`** («enable») y **GpioInt 17 de
+  `GPO2`** (SUS, flanco alto: «host-wake»); y `BTH0` `BCM2E67` (Broadcom,
+  `WIBT = 2`), que en el Acer no está.
+
+Lo que se hace:
+
+- **ACPI.BIN** (`acpi/pentium/uart.c`) aprende la HSUART (su zona, BAR1,
+  IRQ, DMA, lo que escribe su `_PS0` en la memoria, 800h y 804h) y su
+  Bluetooth (velocidad, paridad, flujo y el PAD_VAL de cada GPIO, con la
+  tabla de `sdio.c`) y lo deja en **`\UART.TXT`** (`uart=`, `mem=`,
+  `espera=`, `bt=`), solo si su `_STA` dice que está.
+- **El núcleo sin ACPI** (`uartbt.cas`), con el criterio de la auditoría de
+  `\I2C.TXT`: solo de la unidad del sistema y de este equipo, solo lo
+  escribe ACPI.BIN (`permisos.cas`), la UART alineada y en la zona de un
+  aparato, `mem=` solo en su zona y la página de detrás, las patillas solo
+  PAD_VAL de la GPIO de Bay Trail, 2 s de esperas como mucho; si no, «NO se
+  escribe». Pone la DesignWare en marcha (804h suelto, 820h, 808h si no
+  tiene RTS/CTS automático), **el reloj M/N de 100 MHz** como
+  `byt_set_termios` (115200: 9216/15625 y divisor 32; 1.500.000: 24/25 y
+  divisor 4), 8E1 y el RTS/CTS automático; enciende el chip por sus
+  patillas como `h5_btrtl_open` («enable» y «device-wake» a 0, 100 ms, a 1,
+  500 ms). Sin IOAPIC ni DMA: lo que llega se recoge cuando BT.BIN pregunta
+  (con el RTS/CTS, el chip espera con la cola de 64 llena). Para
+  `usbbt.cas` es un adaptador más (`0BDA:8723`, `hc` FFh): clases 4 (los
+  octetos), 5 (la velocidad) y 6 (reiniciar el chip).
+- **BT.BIN** (`h5.c`, `rtl.c`): el H5 (SLIP, la cabecera con su suma, los
+  fiables con ventana 4 y otra vez a los 250 ms, SYNC/CONFIG y el reinicio
+  del par); la Realtek de ROM (LMP 8723h, revisión 000Bh), su ROM (FC6Dh),
+  **`rtl8723bs_fw.bin` y `rtl8723bs_config-OBDA8723.bin` de `\FIRMWARE`**
+  (de linux-firmware, carpeta `rtl_bt`: se pueden repartir con su licencia,
+  pero no son libres, así que **no van con Hispa-Pentium**), la velocidad de
+  su configuración (la de linux-firmware: **1.500.000 baudios con RTS/CTS**,
+  FC17h) y el parche de su ROM con la configuración detrás, a trozos de 252
+  (FC20h). Luego, lo de siempre (reset, buscar, emparejar, HID).
+- **La coexistencia con el Wi-Fi** (los dos van por la misma antena):
+  WIFI.BIN mira cada 2 s la DATO_BT del núcleo y, con el Bluetooth
+  encendido, reparte la antena como `HalBtc8723b1Ant.c` de Linux: la PTA
+  (948h), la tabla 0 sin nada conectado, y con un teclado o un ratón la
+  tabla 5 y el PS-TDMA 6 (H2C 60h); sin Bluetooth, la antena es del Wi-Fi
+  como hasta ahora (`radio_rtl.c`, `rtl_coex`).
+
+**Bluetooth-2 (29/11, el Acer de verdad no encontraba nada)**: el firmware
+cargaba y el Bluetooth arrancaba, pero al buscar no oía nada (ni el ratón
+BLE de Carlos), con el Wi-Fi y sin él. Faltaba lo que Linux hace desde el
+Wi-Fi al empezar con el Bluetooth (`halbtc8723b1ant_SetAntPath` con
+`bInitHwCfg`): **«BT TRx Mask on»**, el registro 3Ch de la radio del
+Bluetooth a 15h por el buzón del firmware del Wi-Fi (H2C 67h, el valor y
+luego la dirección), además de la llave de la antena (GNT_BT, 76Eh, 67h,
+39h, 974h, 944h, 930h) y el canal del Wi-Fi (H2C 66h). El Bluetooth lo
+pierde cada vez que se le reinicia por su patilla, así que WIFI.BIN lo
+manda cada vez que el Bluetooth aparece (la DATO_BT). Al buscar o
+emparejar, el Bluetooth va primero (`ActionBtInquiry`); con
+**`btantena`** en la línea del cargador, la antena fija para el Bluetooth
+(`BTC_ANT_PATH_BT`, como `IpsNotify`: 948h 280h con la antena en S1); y al
+pararse el Wi-Fi, la antena se queda para el Bluetooth. Sin WIFI.BIN nadie
+puede hacerlo (los registros son del lado del Wi-Fi, por SDIO). La
+búsqueda: 5 s de BLE solo y luego también la de siempre. BT.LOG apunta el
+resultado de cada orden, los sucesos y anuncios BLE que llegan al buscar,
+la antena (WIFI.BIN la dice al núcleo con la 249) y, de los mandos de
+juegos, su descriptor HID (todavía no van al núcleo). Memoria:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth-2/` (la entrada 5, la antena
+fija).
+
+**Bluetooth-3 y 4 (29/11, el Acer ya oye; fallaba conectar y emparejar)**:
+el ratón BLE daba 3Eh al conectar (ahora: 7,5-30 ms, 4 s de supervisión,
+1,5 s para que WIFI.BIN deje la antena fija al emparejar sin red, y otra
+vez tras un 3Eh) y luego no contestaba al SMP: **los ACL por LE iban con la
+frontera 10 («start flushable», la de BR/EDR)**; por LE es la 00, como
+Linux, con los búferes de LE Read Buffer Size (2002h). Además se contestan
+la petición de parámetros de L2CAP por LE (CID 5, 12h → 13h y 2013h), las
+preguntas a nuestro GATT (con un error), el Security Request (empareja) y
+se piden los rasgos y la versión del otro; BT.LOG apunta cada ACL por LE.
+Los anuncios: una línea por aparato y búsqueda, con su tipo (dirigido, sin
+conexión...) y cuántos. Los mandos: el SDP pide todo el rango y mira todos
+los registros (y, si no se deja recorrer, busca 0206h y 1124h a ojo); si no
+dice HID pero es un periférico, sus canales HID igual (como Linux); y van al
+núcleo como los USB (la 244 con la clase 3: `Usbhid.bt_alta_mando`; el
+informe sencillo de Switch, 3Fh, con su descriptor). **«Probar mandos»**
+(`BT /MANDO`, Configuración > Mandos de juego): cada mando del núcleo en
+vivo (botones que se rellenan, palancas, cruceta, gatillos). Con red, al
+buscar o emparejar, por turnos con el PS-TDMA 20 (con la tabla 7 sola se
+perdía la red) y, al acabar, la llave de la antena entera otra vez.
+
+**BLE (BT.BIN 0.2, `le.c`, `aes.c`)**: los ratones y teclados de bajo
+consumo, con cualquier adaptador: conectar (LE Create Connection), el SMP
+de antes (LE Legacy: el que saben todos y el único de la RTL8723BS, que es
+Bluetooth 4.0): **Just Works** con los ratones y, con un teclado, **el
+código de 6 cifras en grande para teclearlo en él**; cifrar, guardar su LTK
+(`BT.INI`, «AparatoLE=», cifrada como las de siempre), el GATT del servicio
+HID (1812h) con **el protocolo de arranque** (2A4Eh = 0; las entradas 2A22h
+y 2A33h y sus avisos) y lo que mandan, al núcleo como un teclado o ratón
+más. Los emparejados se conectan solos en cuanto se anuncian (la lista de
+aceptados del adaptador, como BlueZ).
+
+**(Bluetooth-5) El protocolo de informes por BLE, como hogp de Linux**: el
+GATT apunta en BT.LOG la tabla de características del servicio HID (asas,
+UUID y permisos), busca los descriptores de cada «Report» (2A4Dh) y de las
+entradas de arranque (CCCD 2902h, Report Reference 2908h), lee las Report
+Reference (número e «de entrada/salida/rasgos») y **el mapa de informes
+(2A4Bh) entero, con Read Blob** mientras llega lleno. Con mapa (de ratón,
+de mando, o sin entrada de arranque), **el protocolo de informes**
+(2A4Eh = 1) y los avisos de **todas** las Report de entrada; al núcleo, con
+su mapa, y cada informe con su número delante (ejes de 16 bits, rueda...);
+sin mapa, el de arranque como antes. Las 20 primeras notificaciones, a
+BT.LOG (asa y octetos). (El «BT5.0 Mouse» del Acer no mandaba nada por la
+entrada de arranque.)
+
+**(Bluetooth-5) Los mandos que vuelven**: nada corta un aparato emparejado y
+cifrado por «quedarse a medias» (era el corte del mando a los 77 s, motivo
+16h: lo cortaba BT.BIN a los 25 s de no llegar a «listo»); en cuanto manda
+informes por su canal de interrupciones, está listo. Si se conecta él (se
+despierta) y en 1 s no abre sus canales HID, **se abren desde aquí** (como
+una consola); si los pedimos los dos a la vez, vale el suyo y el nuestro se
+cierra. BT.LOG apunta cada señal L2CAP que llega. «Es un mando» se vuelve a
+saber de su descriptor o su clase al volver de BT.INI. El núcleo pone
+057E:2009 al del informe 3Fh de Switch y «Probar mandos» escribe el nombre
+de cada botón conocido (B, A, Y, X, L, R, ZL, ZR, -, +, palancas, Home,
+Captura; y los del DualShock 4) y llena del todo las barras de los gatillos
+digitales (ZL, ZR). Buscando sin red, la antena fija para el Bluetooth
+(con un mando conectado y la antena por turnos no llegaba ni un anuncio
+BLE); BT.LOG dice el estado y si la antena está fija de verdad (bit 8 de la
+249, desde WIFI.BIN).
+
+Probarlo: `castel/pruebas.sh`, **parte 64 (`SOLO=btuart`,
+`pruebas_btuart.sh`)**: `build/bt_prueba` con la RTL8723BS de mentira
+(`tests/bt/h5_sim.c`: el H5, la velocidad, el firmware de mentira
+comprobado octeto a octeto, paquetes perdidos) y los BLE del modelo;
+acpi_sim con `tests/acpi/acer-bt.asl` (de la DSDT de verdad); QEMU con
+ACPI (`\UART.TXT`) y sin ACPI con **`btserie=2F8`** (la UART es el COM2,
+que va a `build/uart_bt`, la RTL8723BS de mentira con el modelo detrás):
+firmware, buscar, emparejar el ratón, el teclado (lo que teclea llega a la
+consola) y el ratón BLE; y un `\UART.TXT` malo. La memoria de prueba:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth/`.
+
+**(MANDOS-1) «Probar mandos» con dibujo y «Configurar mando»**
+(`bt/mando.c`, `amandos.cas`, `usbhid.cas`): la ventana enseña el mando en
+un dibujo nuestro, con tres a elegir: «estilo PlayStation» (cruz, círculo,
+cuadrado y triángulo; L1, R1, L2, R2; Share y Options; las palancas a la
+misma altura), «estilo Xbox» (A, B, X, Y; LB, RB, LT, RT; View y Menu; la
+palanca izquierda arriba y la cruceta abajo) y «sencillo» (la cruceta y
+botones numerados, sin palancas ni gatillos). Lo pulsado se rellena oscuro
+con el borde grueso (no solo el color). El asistente: primero una pantalla
+de casillas grandes (con la palomita o la X) de lo que tiene el mando
+(cruceta, L y R, gatillos, los del centro, Home, palancas 0/1/2) y luego un
+paso por control con su nombre según el dibujo («Pulse ARRIBA en la
+cruceta», «Pulse el Triángulo (el de arriba)», «Mueva la palanca izquierda
+hacia la DERECHA», «Hunda la palanca derecha»...): lo pedido parpadea con
+un recuadro grueso en el dibujo; al tocarlo, se tacha en la lista, se marca
+en el dibujo y se pasa solo al siguiente. «Saltar», «Mi mando no tiene más»
+(acaba y guarda; lo que falta, «no tiene»), «Volver a empezar» y «Qué
+tiene». Se guarda (la 250, 8: solo BT.BIN o el administrador) en
+`\HISPA\MANDOS.INI` (la escribe el núcleo; por VID:PID, o por la dirección
+en Bluetooth: BT.BIN se la dice al núcleo con la 244, 4) y el núcleo la
+aplica a ese mando desde entonces: los juegos ven los botones siempre en el
+orden de dentro, tipo Xbox (A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3,
+Home, Captura; X/Y y Rx/Ry las palancas, Z y Rz los gatillos). El DualShock
+4 y el mando de Switch (también el 3Fh por Bluetooth) vienen configurados
+de fábrica; la 250, 6 da el mando tal cual y la 250, 7 su configuración.
+BT.LOG: los ACL por BLE y los «aviso de...» (GATT), solo los 20 primeros
+de cada enlace y luego cuántos cada 10 s; las desconexiones que corta este
+equipo dicen por qué («Desconectado de ...: lo ha pedido el usuario
+(olvidarlo)», al apagar el Bluetooth o al olvidar: el 16h que se ha pedido
+no es un fallo). El ratón BLE del Acer («BT5.0 Mouse»: 5 botones, X e Y de
+12 bits con signo juntas en 3 octetos, la rueda) está en el modelo, en QEMU
+y en la prueba del analizador (`nucleo32/i2chid/reales.txt`, con lo que
+mandaba de verdad: `00 01F0FF` +1/−1, `00 02E0FF` +2/−2, `00 FFAFFF`
+−1/−6). La batería por I2C: las dos lecturas (la carga
+llena y la DesignCapacity) a ARRANQUE.TXT cada vez que cambian.
+
 ### Lo que falta
 
-- **Etapa 2 b: los ratones y teclados BLE** (HID sobre GATT): ya se ven al
-  buscar; falta conectar por LE (LE_Create_Connection), SMP (el
-  emparejamiento de LE: con «LE Secure Connections» la clave P-256 y el
-  DHKey los hace el adaptador —LE_Read_Local_P-256_Public_Key,
-  LE_Generate_DHKey— y el AES, LE_Encrypt, así que en el anfitrión basta
-  con AES-CMAC hecho sobre LE_Encrypt), cifrar (LE_Start_Encryption, con la
-  LTK guardada en BT.INI), ATT/GATT (buscar el servicio 0x1812, el «Report
-  Map» 0x2A4B —el mismo descriptor de siempre, a hiddesc.cas—, los
-  «Report» 0x2A4D con sus CCCD y el «Protocol Mode» 0x2A4E) y las
-  notificaciones al núcleo por la misma 244.
-- Los Intel de la versión en TLV (AX200, AX210/211...) y los Realtek con su
-  firmware; el sonido (A2DP), los mandos; las luces del teclado por
-  Bluetooth (SET_REPORT por el canal de control).
+- LE Secure Connections; un MTU mayor que 23 para el GATT.
+- Los mandos XInput por USB (el núcleo aún no los lleva: no son HID).
+- Los Intel de la versión en TLV (AX200, AX210/211...); el sonido (A2DP,
+  con SBC: AVDTP y la mezcla del sonido del sistema), los mandos; las luces
+  del teclado por Bluetooth (SET_REPORT por el canal de control).
+- El Bluetooth de la UART: la interrupción (la 39 del IOAPIC) y el DMA de
+  LPSS; dormir el chip («device-wake» a 0) y despertarlo por «host-wake».
 - Un icono en la bandeja.
+
+## 14 duotricies. Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (rama pentium-consolas, «(CONSOLAS)»)
+
+*29/11/2026. Carlos: «Añade Nes y System a Pentium».* Los dos emuladores de
+Hispa-386 (docs/HISPANES.md y docs/HISPASMS.md), que en Pentium solo corrían
+como módulos de Hispa Ventanas en HVPRUN (sin mandos), son ahora **programas
+nativos en C**: `HISPANES.BIN` e `HISPASMS.BIN`, en Inicio › Todos los programas
+› Juegos, cada uno con su icono (un mando dibujado aquí, sin marcas). Lo que
+cuenta: **los mandos del núcleo** (USB y Bluetooth, la 250, 5), con el Pro
+Controller de Carlos por Bluetooth (el informe 3Fh de Switch).
+
+### Cómo está hecho (`castel/nucleo32/consolas/`)
+
+- **Las consolas**, traducidas a C de nuestro ensamblador de 386, sin llamadas al
+  sistema ni malloc (se compilan igual para Pentium y como programa de Linux):
+  `nes.c` (el 6502 con sus ciclos y las no oficiales, la imagen por líneas con el
+  objeto 0 en su punto, el sonido entero, los cartuchos 0, 1, 2, 3, 4, 7 y 66) y
+  `z80.c` + `psg.c` + `sms.c` (el Z80 entero, el VDP en modo 4 y los del TMS9918,
+  el SN76489, los mapeadores de Sega y de Codemasters, PAL). Las dos con la
+  interfaz de `consola.h` (cargar, reiniciar, un cuadro con los botones, la
+  imagen en 32 bits, las muestras a la frecuencia que se pida, la RAM con pila).
+  Son **las mismas, instrucción a instrucción**: la traza de cada instrucción
+  (registros, banderas y tiempo) y la memoria de Cometas, CPUTEST y las MAPTEST
+  son las del núcleo de 386, y las imágenes de Cometas y de Buzo, las guardadas
+  punto por punto. (Una diferencia: el ruido del PSG de 386 sale siempre a la
+  velocidad más rápida por un `shl ecx, cl` con ECX = 20h en
+  `programas/comun/psg.inc`; en C está bien. Queda por arreglar en 386.)
+- **La ventana** (`frontal.c`, compilado dos veces: `-DNES` y `-DSMS`), sobre el
+  marco de los juegos (`../juegos/juego.c`, que gana `jg_ventana`, `jg_lienzo` y
+  `de437` en `dibujo.c`), con su propio bucle:
+  - **empieza en pausa** (corre un segundo y «En pausa»: cualquier tecla, un clic
+    en la imagen o un botón del mando siguen; P, o Home/PS en el mando, para y
+    sigue) y **se para sola y callada** cuando el teclado no es suyo (la 182, 7:
+    un menú abierto, un diálogo, otra ventana);
+  - **la imagen a escala entera** (Ver › Tamaño x1 a x4; F11, pantalla completa
+    con la mayor que quepa, centrada; Esc vuelve), subida entera en cada cuadro y
+    compuesta justo tras el retrazo (la 250, 2, con «componer»): **sin
+    parpadeos**. Con un retrazo de verdad a menos de un 1,5 % de la consola, un
+    cuadro por refresco y el sonido a la par; si no (por UEFI, el Acer), por el
+    reloj de microsegundos (la 250, 0): 60,099 cuadros por segundo la NES; 59,922
+    la Master System, o 49,701 en PAL (Ver › PAL);
+  - **el sonido**, un canal del servicio de sonido a 44.100 Hz, siempre unos
+    60 ms por delante, sin esperar nunca; parado, la cola se vacía;
+  - **el teclado** por la 181 (las pulsadas de verdad), con los nombres del
+    teclado español (la Ñ, la Ç, «Mayús»...) y **elegibles**: Mandos › Teclas y
+    botones del mando (clic en una y pulsar la nueva);
+  - **los mandos** (la 250, 5; con dos, el segundo es el jugador 2): la cruceta o
+    la palanca izquierda; los botones según el mando (por su sitio: el de abajo
+    y el de la izquierda hacen de B / botón 1, el de la derecha y el de arriba de
+    A / botón 2): el **Pro Controller** (057E:2009, B/Y, A/X, «-» Select, «+»
+    Start, Home pausa), el **DualShock 4** (Cruz/Cuadrado, Círculo/Triángulo,
+    Share, Options, PS) y cualquier otro como en Hispa-386 (los botones 1 a 4);
+    elegibles también, por mando (`Mando057E2009=` en los ajustes). Como se
+    leen por la API del núcleo, lo que haga el asistente «Configurar mando» con
+    `\HISPA\MANDOS.INI` les llegará solo;
+  - **Abrir cartucho** (Ctrl+O): un diálogo propio con **las unidades** arriba
+    (C:, D:, la memoria USB...), las carpetas y los `.NES` (`.SMS` y `.SG`), con
+    sus nombres largos; empieza en la última carpeta (`Carpeta=` de los ajustes)
+    o en la de los cartuchos; **no hay ninguna ruta fija** (las ROM de Carlos,
+    en D:\ROMS\NES y D:\ROMS\SMS, se buscan desde ahí);
+  - **los .SAV** al lado del cartucho, dos segundos tras el último cambio (o a
+    los treinta), al cambiar de cartucho y al cerrar; si allí no se puede
+    escribir (la zona protegida: Cometas en `\HISPA\JUEGOS\NES`), en la
+    carpeta de ajustes del usuario;
+  - **los ajustes**, `HISPANES.INI` e `HISPASMS.INI` en `\AJUSTES\JUEGOS` (o la
+    carpeta del usuario), como los récords de los juegos.
+- **Los cartuchos nuestros**: Cometas (`HISPA1.NES`), Buzo (`BUZO.SMS`) y dos
+  nuevos, **`MANDOS.NES`** y **`MANDOS.SMS`** (`prueba/mandos_nes.s` y
+  `mandos_sms.s`): pintan los mandos de la consola y cada botón pulsado sale en
+  blanco (para ver que el mando llega; las pruebas comparan su imagen).
+- Para las pruebas: `/GUION=ruta` (los botones por cuadros, sin pausa; «N
+  suma» dice el CRC32 de la imagen y «N para» la deja quieta y dice dónde está
+  en la pantalla), F12 (el estado por el puerto serie), `/MIRA=dir,...` (la RAM
+  de la consola en el estado), `/MUDO`, `/X1`...`/X4`, `/COMPLETA`, `/RELOJ`.
+
+### Hispa-Spectrum (`HISPAZX.BIN`): el ZX Spectrum 48K y 128K
+
+Nuevo, escrito aquí desde la documentación pública del ordenador (el mapa de
+la memoria y de los puertos, la ULA y su temporización) y de los formatos
+públicos de sus archivos; el procesador es el Z80 de Hispa-System (`z80.c`).
+`zx.c` + `ay.c` (el AY-3-8912, desde su hoja de datos), con la interfaz de
+`consola.h`, y el mismo `frontal.c` con `-DZX`:
+
+- **48K y 128K**: 312 líneas de 224 ciclos (o 311 de 228), la interrupción al
+  principio del cuadro; la paginación de 7FFDh (banco en C000h, la pantalla
+  del banco 5 o 7, la ROM 0 o 1 y el cerrojo); el **AY** por FFFDh y BFFDh;
+  el **borde** por líneas; el altavoz (EAR y MIC). **La contención de la
+  ULA**: en las 192 líneas de la imagen, los primeros 128 ciclos de cada
+  una, un acceso a la memoria lenta (4000h-7FFFh, y en el 128K los bancos
+  impares en C000h) o a un puerto de la ULA espera 6, 5, 4, 3, 2, 1, 0, 0
+  según el ciclo, desde el 14.335 (o 14.361). `z80.c` gana para ello
+  `z80_lento[]` y `z80_contiende` (en Hispa-System, todo a cero: las trazas
+  siguen siendo las de 386). El momento de cada acceso dentro de la
+  instrucción se estima (el código en su ciclo 0; los demás, de 3 en 3).
+- **Los archivos**: `.Z80` (versiones 1, 2 y 3, comprimidos o no), `.SNA` (48K
+  y 128K), y las cintas `.TAP` y `.TZX` (los bloques de datos; las demás
+  piezas del TZX se saltan) con **carga rápida**: una trampa en LD-BYTES
+  (0556h de la ROM del BASIC) copia cada bloque de una vez (`z80_trampa` en
+  `z80.c`); al poner la cinta se teclea solo `LOAD ""` (48K) o Intro (el
+  cargador del 128K).
+- **Las ROM de Sinclair/Amstrad NO van** en el proyecto ni en el paquete. La
+  primera vez se piden (un aviso y el diálogo de abrir, que busca `.ROM`):
+  vale la carpeta de la elegida, con `48.rom` y `128-0.rom` + `128-1.rom` (o
+  `128.rom` de 32 KB); se recuerda (`Roms=` en `HISPAZX.INI`; Archivo › Dónde
+  están las ROM). Sin ROM, el programa lo dice y no se cuelga. No hay ROM
+  libre de recambio: no se ha encontrado ninguna con una licencia clara y
+  compatible con la GPL.
+- **El teclado del Spectrum sobre el español**: cada letra y número en su
+  sitio, Mayús = CAPS SHIFT, Control (y Alt Gr) = SYMBOL SHIFT; Retroceso,
+  las flechas, «,» «.» «-» «+» con lo que piden. **F1**, una ventanita con
+  las 40 teclas y lo que se pulsa para cada una. Por eso aquí la pausa es
+  **F5** y abrir, **F3** (la P y Ctrl+O son del Spectrum).
+- **El mando como joystick**: Kempston (puerto 1Fh), Sinclair 1 (6 a 0) o de
+  cursores (5 a 8 y 0), en Mandos, **guardado por programa**
+  (`JoyNOMBRE.Z80=` en los ajustes). Los botones, como en las otras (la
+  250, 5; `\HISPA\MANDOS.INI` les llega igual).
+- Archivo › Encender un 48K o un 128K: el BASIC de la ROM del usuario.
+- Los programas nuestros, para probar sin nada comercial: `prueba/zx_prueba48.s`
+  y `zx_prueba128.s` (con `zx_comun.s`: una casilla que se mueve con O y P, el
+  Kempston y los joysticks de teclas; el fuego cambia el borde; el de 128K
+  mira los ocho bancos y suena por el AY), `zx_tiempo.s` (la contención) y
+  dos ROM **FALSAS** de prueba, `zx_rom.s` y `zx_rom0.s` (sin BASIC: la
+  interrupción, un LD-BYTES que falla y un cargador de cinta), solo para las
+  pruebas. `prueba/zx_haz.py` los empaqueta en `.Z80` (1, 2 y 3), `.SNA`,
+  `.TAP` y `.TZX`.
+
+### El paquete «consolas» 1.0
+
+Tipo juegos, sin firmar: `\HISPA\JUEGOS\HISPANES.BIN`, `HISPASMS.BIN` e
+`HISPAZX.BIN`, los cartuchos en `\HISPA\JUEGOS\NES` y `SMS`, `PRUEBA48.Z80` y
+`PRUEB128.Z80` en `\HISPA\JUEGOS\ZX` (ninguna ROM), los accesos e iconos en
+`\HISPA\MENU` y `\HISPA\JUEGOS\CONSOLAS.TXT` (`consolas/LEEME.txt`).
+`consolas/paquete.sh SALIDA`. En una memoria de prueba: `CONSOLAS=1
+nucleo32/usb.sh` (en `\JUEGOS` y `\MENU`).
+
+### Probarlo
+
+`SOLO=consolas castel/pruebas.sh` (la parte 66, `castel/pruebas_consolas.sh`): en
+el anfitrión, con ASan y UBSan, `prueba/nes_pruebas.sh` y `prueba/sms_pruebas.sh`
+(CPUTEST, las MAPTEST, la traza de 386, nestest si está bajado; la prueba nuestra
+del Z80 `prueba/z80_prueba.s` con sus 78 sumas, que son las del Z80 de 386,
+VDPTEST, TMSTEST, MAPTEST, zexdoc y zexall si están; Cometas y Buzo punto por
+punto; el sonido; PAL); hacer.sh y el paquete; y en QEMU: el menú Inicio con
+los dos y sus iconos; Cometas y Buzo con el guion de 386 (la suma de cada imagen
+es la del anfitrión y lo que se ve en la pantalla es esa imagen, punto por
+punto); el sonido por la tarjeta sin cortes; un DualShock 4 de mentira
+(`tests/tools/usbmando.py`) con MANDOS.NES, MANDOS.SMS y la nave de Cometas; la
+pausa sola con un menú; Abrir cartucho; la Ñ como tecla de A; F11; el .SAV; y
+sin el servicio de sonido. Hispa-Spectrum: en el anfitrión,
+`prueba/zx_pruebas.sh` (los formatos dan la misma imagen, los ocho bancos, el
+teclado y los tres joysticks, la duración del cuadro y la contención con
+`zx_tiempo.s`, el altavoz y el AY, los errores en español, ninguna `.rom` en
+el proyecto); en QEMU, con las ROM falsas: la primera vez pide las ROM (el
+aviso y el diálogo) y las recuerda, la P del teclado español mueve la casilla,
+F1, PRUEB128.Z80 con el guion (las sumas del anfitrión y la pantalla punto
+por punto), el AY por la tarjeta sin cortes, el DualShock 4 de mentira como
+Kempston y el joystick guardado por programa.
+
+### Lo que falta
+
+- Probarlo en el Acer One 10 con el Pro Controller por Bluetooth (la memoria
+  `Pruebas/Pendientes/Acer-One-10/Consolas-1/`), y Hispa-Spectrum con las ROM
+  y los `.z80` de Carlos (Yie Ar Kung-Fu, 128K).
+- Hispa-Spectrum: la carga de las cintas «a la antigua» (los pulsos, para
+  los cargadores protegidos que no pasan por LD-BYTES); el +2A/+3; el bus
+  flotante; guardar instantáneas.
+- Abrir un `.NES` o `.SMS` con dos clics desde Mi equipo (la asociación).
+- Guardar el estado en cualquier momento; más cartuchos de NES (9, 10, 11, 71);
+  la Game Gear.
 
 ## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
 
@@ -12841,6 +13343,614 @@ bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
   viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
 
 Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
+## 14 tertricies. El modo tableta y el teclado en pantalla (rama pentium-tableta, «(TABLETA)»)
+
+Carlos, el 29/11/2026, con la Acer One 10 (una 2 en 1 con su teclado y su
+touchpad acoplables): «Con el dedo va a ser muy raro hacerlo todo y el
+teclado virtual va a ser una locura. ¿Creamos otra interfaz seleccionable
+tipo Android? El usuario decide cuál le va mejor: el teclado de la tablet y
+el touchpad, o teclado y ratón Bluetooth, o, fuera de casa y cara al
+público, el modo tableta». Es otra forma de usar el mismo sistema, de diseño
+propio (nada de Android ni de su aspecto), con los mismos programas.
+
+| | |
+|---|---|
+| ![La pantalla de inicio del modo tableta](pentium/tableta-inicio.png) | ![Los ajustes rápidos](pentium/tableta-ajustes.png) |
+| ![Abiertas: una tarjeta por programa](pentium/tableta-abiertas.png) | ![«¿Pasar a modo tableta?»](pentium/tableta-pregunta.png) |
+| ![El teclado en pantalla, con la ventana subida](pentium/tableta-teclado.png) | ![Manteniendo la a: á à ä â ª](pentium/tableta-variantes.png) |
+| ![Girada 90 grados, de pie](pentium/tableta-girada.png) | ![El teclado en pantalla, en vertical](pentium/teclado-vertical.png) |
+| ![La letra «Muy grande»](pentium/tableta-muy-grande.png) | |
+
+### La forma de uso
+
+**Configuración › «Forma de uso»** (un icono nuevo del Panel de control;
+`PANEL /FORMA`): tres botones grandes (el elegido, con su borde grueso y
+«(elegido)»):
+
+- **Escritorio**, el de siempre;
+- **Tableta**;
+- **Automático** (el de fábrica): con un teclado de verdad (el del 8042 de un
+  portátil, uno USB —el acoplable de la Acer lo es— o uno Bluetooth) y un
+  ratón o un touchpad, el escritorio; sin teclado, el cuadro grande
+  **«¿Pasar a modo tableta?»** (Sí / No, seguir en el escritorio / No volver
+  a preguntar), como en los 2 en 1. Se pregunta una vez cada vez que se quita
+  el teclado; si se pasó a tableta por eso y vuelve el teclado, se vuelve al
+  escritorio solo («Teclado conectado: el escritorio»).
+
+El cambio es **en caliente**, sin reiniciar: las ventanas pasan a pantalla
+completa y vuelven a como estaban (`Ventanas.pon_tableta`). Lo elegido se
+guarda en `PANEL.INI` (`forma_de_uso=0|1|2`, `tableta_no_preguntar=1`); y
+también desde el propio modo: «Al escritorio» de los ajustes rápidos pone la
+forma de uso en Escritorio, y «Pasar a modo tableta» del menú del tapiz, en
+Tableta. En la misma sección: el **tamaño de la letra y los iconos** del
+modo tableta (Normal, Grande, Muy grande: `tableta_letra=`) y el teclado en
+pantalla (**el corrector** y **la corrección automática**, cada uno sí o no:
+`teclado_corrector=`, `teclado_autocorrige=`). Las claves de la llamada 174:
+`AJ_FORMA` (32) a `AJ_EN_TABLETA` (37, solo leer: si va en tableta ahora).
+
+### Lo que se ve
+
+- **La pantalla de inicio**, a pantalla completa (es el tapiz: los programas
+  van por encima): los programas con **iconos grandes** en rejilla, por
+  **páginas** y agrupados como el menú Inicio (Accesorios, Oficina, Internet,
+  Multimedia, Juegos, Sistema, Seguridad, Desarrollo, Programas de Windows,
+  de terceros y Otros: una página o más por carpeta, con su nombre arriba y
+  «(2 de 3)» si tiene varias). Se pasa de página **deslizando el dedo** a los
+  lados o con las dos **flechas grandes** de los lados; abajo, un punto por
+  página (el de la de ahora, **relleno y más grande**). Tocar un icono lo abre.
+  La medida: la unidad «u» es lo corto de la pantalla por 15/136 (en una de 10
+  pulgadas, lo corto mide unos 136 mm: u = 15 mm; en la Acer, 88 puntos; a
+  800 x 600, 66); el icono mide u (Normal), 1,25 u (Grande) o 1,5 u (Muy
+  grande), y su celda, algo más, con el nombre en dos renglones.
+- **La barra de arriba**: a la izquierda, lo que se ve (el título de la
+  ventana de delante, o «Inicio»); a la derecha, el Wi-Fi (las rayitas llenas,
+  las de la señal; huecas, las demás), «BT» (y «BT (con)» con algo
+  conectado), la batería («80 %», «(carga)» con el cable, y la pila llena
+  hasta lo que queda) y la hora. **Tocarla despliega los ajustes rápidos**, en
+  botones grandes: Wi-Fi (abre su ventana), Bluetooth (la suya), **Brillo**
+  (100, 75 o 50 %: se oscurece lo que se ve; la luz de la pantalla la lleva
+  el firmware), **- Volumen** y **+ Volumen**, **Giro** (automático o
+  bloqueado, con acelerómetro), **Girar ya** (90 grados más, a mano: para
+  cuando el sensor no va; deja el giro bloqueado), **Teclado** (el teclado en
+  pantalla, aunque haya uno de verdad o no haya campo), **Configuración**,
+  **Al escritorio** y **Apagar** (que pregunta: Apagar, Reiniciar o
+  Cancelar). Lo que está puesto va **relleno de blanco, con la letra oscura,
+  un borde amarillo grueso y su texto** («Conectado», «Automático», «A la
+  vista»): no solo el color.
+- **La barra de abajo**, fija, con tres botones grandes (dibujo y nombre;
+  desde Tableta-2, cuatro: también «Teclado»):
+  **Atrás** (cierra lo de encima: los ajustes, las abiertas, el teclado en
+  pantalla, un menú; si no, pide cerrar la ventana de delante —el programa
+  puede preguntar si guarda—; y en la pantalla de inicio, a la primera
+  página), **Inicio** (recoge todas las ventanas: la pantalla de inicio; el
+  logo del teclado hace lo mismo) y **Abiertas**: cada programa abierto en una
+  **tarjeta grande** con su título y su miniatura (lo que tiene dentro,
+  reducido); el de delante, con un borde amarillo grueso. Tocar la tarjeta lo
+  trae; la **X grande** (blanca sobre rojo, con su borde), o **deslizar la
+  tarjeta a un lado**, lo cierra; «Cerrar todas», arriba.
+- **Los programas, a pantalla completa y sin marco** (ni título ni botones
+  pequeños: `Ventanas.TABLETA`), entre las dos barras; su nombre va en la de
+  arriba. Los cuadros (FIJA: «¿Guardar?», Configuración) siguen siendo
+  cuadros, en el centro. Al volver al escritorio, cada ventana vuelve a su
+  sitio y su medida (y la que estaba maximizada, maximizada).
+- **Los gestos**: tocar (un clic), **mantener** el dedo 0,8 s (el botón
+  secundario: el menú de lo que hay debajo), **arrastrar** (en un programa a
+  pantalla completa, **lo desplaza**: cada 24 puntos de dedo, un paso de la
+  rueda, a lo alto y a los lados; en la pantalla de inicio y en las tarjetas,
+  deslizar) y deslizar entre páginas. Con el dedo no se ve la flecha (con un
+  ratón, sí). La pantalla táctil de la Acer (i2chid.cas) y las USB (un
+  digitalizador con «tocando»: `usbhid.cas`, `Raton.toque_de_fuera`; y, con
+  «tabletausb» en la línea del cargador, la tableta de QEMU, para las pruebas)
+  marcan el arrastre del dedo (`Raton.toque_arrastre`, en cada cambio de los
+  botones) y el gestor lo hace rueda (`empieza_rodar`, `rueda_de_dedo`).
+- **El giro**: con el acelerómetro (lo de la 0.8.15: `vigila_giro`), o «Girar
+  ya», **las dos barras, la pantalla de inicio, las ventanas a pantalla
+  completa y el teclado en pantalla se rehacen a la medida girada**
+  (`Tableta.recoloca`, `Tecladop.recoloca_pantalla`): en vertical, los
+  ajustes en dos columnas, una tarjeta por fila y el teclado más alto. En el
+  escritorio, el menú del tapiz tiene ahora **«Girar la pantalla 90 grados»**
+  (y «Pasar a modo tableta»).
+
+### El teclado en pantalla (TECLADO.BIN, `castel/nucleo32/teclado`)
+
+Un programa del anillo 3 en C (como Pluma 2), con la biblioteca de la
+oficina: **el corrector de Pluma** (`oficina/comun/orto.c`, el mismo
+DICCIO.DAT) y las letras DejaVu. Lo lanza el escritorio al arrancar (solo el
+de la carpeta del sistema: `cargar_servicio`; es el único que puede teclear)
+y se queda esperando: **sale solo al tocar un campo de texto y se va al
+terminar** (el foco en otra cosa, Atrás u «Ocultar»). **Si hay un teclado de
+verdad, no sale** (salvo «Teclado» en los ajustes rápidos). Sale en los dos
+modos (también en el escritorio de una tableta sin su teclado).
+
+- La **distribución española QWERTY con la Ñ**, teclas grandes (unos 10 mm
+  de alto en una de 10 pulgadas; más con la letra Grande y Muy grande), en
+  horizontal y en vertical. **Mayús**: una vez (la letra siguiente), dos
+  seguidas fijas («BLOQ», con su raya); puesta, rellena y con borde grueso y
+  «MAYÚS». Abajo: «123», **la @ y la \ a la vista**, el espacio, «,» «.» e
+  Intro. «123»: los números y los signos (@ # € % & - + ( ) / * " ' : ; ! ?
+  \ _); «#+=»: ~ | ^ ` { } [ ] < > ¡ ¿ º ª $ ° « » = ç · ½ y las flechas
+  ◀ ▶ (mover el cursor).
+- **Los acentos, manteniendo la tecla** (las que tienen un puntito arriba a la
+  derecha): a → á à ä â ª; e → é è ë ê €; i → í ï ì î; o → ó ò ö ô º; u → ú
+  ü ù û; n → ñ; c → ç; \ → |; «,» → ;; «.» → : …; «"» → « »; ! → ¡; ? → ¿;
+  - → _; € → $. Salen en una fila encima de la tecla; se toca la que se quiere.
+- **No tapa el campo**: el programa dice dónde está su campo con el foco (la
+  llamada 260: `controles.cas` lo hace solo en `volcar()`, así que vale para
+  todos los programas con controles; el Bloc y la Consola dicen el renglón del
+  cursor) y, con el teclado a la vista, **la ventana sube** lo justo para que
+  el campo quede encima (`Ventanas.mira_subida`); al irse el teclado, baja.
+- **La barra de las palabras**, encima del teclado: **tres propuestas
+  grandes** de la palabra que se escribe (las correcciones del corrector y
+  **completar** la palabra: `orto_completa`, nuevo en `orto.c`, las palabras
+  del diccionario que empiezan por lo tecleado, las más cortas primero);
+  tocar una la pone **con un espacio**. A la derecha, «Ocultar».
+- **La corrección automática**, al pulsar el espacio, un signo o Intro, **solo
+  de lo muy seguro**: dos letras vecinas trocadas («qeu» → «que»), solo las
+  tildes («telefono» → «teléfono») o una sola propuesta. Lo que lleva
+  mayúsculas por dentro («aÑo») o cifras no se toca, ni lo que ya es una
+  palabra («ano», «estas»). **Se deshace** con la tecla de borrar justo
+  después o tocando «Deshacer: qeu» en la barra; la palabra queda como se
+  escribió y **se aprende** (no se vuelve a corregir): va a las palabras del
+  usuario, **`\DOCUMENT\PROPIAS.TXT`, las mismas de Pluma** (lo que se
+  aprende en uno vale en el otro: se vuelven a leer al cambiar de campo).
+- **La mayúscula al empezar una frase** (al empezar el campo, tras «. », «? »,
+  «! » o Intro) y **el doble espacio: punto y espacio**.
+- Todo eso se apaga en Configuración › Forma de uso (el corrector; la
+  corrección automática).
+
+**La pieza común del corrector**: lo que hacía Pluma con el diccionario
+(buscar DICCIO.DAT en `\HISPA\PLUMA`, `\OFICINA`, la raíz...) y con
+PROPIAS.TXT (leerlo, aprender una palabra y guardarla) se ha sacado de
+`pluma/orto_pluma.c` a **`oficina/comun/orto_usuario.c`** (`orto_inicia_sistema`,
+`orto_relee_propias`, `orto_aprende`): Pluma y el teclado usan lo mismo,
+sin copias.
+
+**Las llamadas** (`tecladop.cas`, `usuario.cas`):
+
+| Llamada | Quién | Lo que hace |
+|---|---|---|
+| 260 | cualquier programa | el campo de texto con el foco de una ventana suya: EBX la ventana; ECX, un puntero a x, y, ancho y alto (de lo de dentro), o 0 si ya no hay (`Llamadas.campo_de_texto`) |
+| 261 | cualquiera | el estado, en 24 enteros (ECX): si hay campo con el foco en la ventana activa y dónde está en la pantalla, lo que mide la pantalla, si va en tableta, si hay un teclado de verdad, los «Teclado» y los «Atrás» pedidos, los cambios de campo, el tamaño de la letra, el alto de la barra de abajo, el giro... |
+| 262 | solo TECLADO.BIN | una tecla (EBX: la letra en la 437 de Hispa o una TECLA_...), a la cola del teclado (`Consola.tecla_en_pantalla`) |
+| 263 | solo TECLADO.BIN | su ventana: EBX = 0, hacerla (ECX, el alto); 1, enseñarla o esconderla; 2, otro alto. Al pie, a lo ancho, sin marco y por delante; nunca es la activa (las teclas siguen yendo al programa del campo) |
+
+### Cómo está hecho
+
+- `tableta.cas`, en el núcleo: lo pinta todo con la letra suavizada
+  (`letrasuave.cas` para Normal y Grande; `letragrande.cas`, nueva, para Muy
+  grande: DejaVu en el renglón de 44, la hace `hazletrasuave.py`), en
+  ventanas del núcleo sin marco y por delante (las dos barras, los ajustes,
+  las abiertas, la pregunta); la pantalla de inicio, en el tapiz (le llega por
+  la ventana del fondo del escritorio). Lo que pide (abrir un programa, apagar,
+  girar, volver al escritorio) lo deja en `pedido` y lo hace el escritorio
+  (`atiende_tableta`); la lista de los programas, por carpetas, es la del menú
+  Inicio (`Inicio.lista_tableta`).
+- `ventanas.cas`: la bandera **TABLETA** (sin marco y a pantalla completa
+  entre `arriba_tableta` y `alto_barra`), `pon_tableta` (todas, en caliente;
+  las nuevas, al hacerse), la subida para el teclado, el desplazamiento con el
+  dedo, las miniaturas y el **brillo** (`atenuar`, al pasar a la pantalla).
+- `escritorio.cas`: `vigila_forma` (cada segundo: la forma de uso, si hay
+  teclado y ratón, la pregunta), `pasa_a_tableta` y `pasa_a_escritorio` (la
+  barra de tareas y el dock, fuera o dentro), `lanza_teclado`.
+- Los registros, por el puerto serie: «tableta: icono NOMBRE en (X, Y)»,
+  «tableta: ajuste NOMBRE en (X, Y)», «tableta: campo de texto en...»,
+  «teclado: tecla NOMBRE X Y»... (las pruebas tocan ahí: `probar.sh`
+  `:tocaicono`, `:tocaen`, `:tocatecla`).
+
+### Las pruebas (la parte 65, `SOLO=tableta`, `castel/pruebas_tableta.sh`)
+
+1. El teclado en el anfitrión (`teclado/prueba.c` con `tp_anfitrion.c`: un
+   campo de mentira; ASan y UBSan): «año\@ áéí» sin el corrector (los acentos,
+   manteniendo); «qeu tal estas» → «Que tal estas» con él; las propuestas
+   («Qu» → Que, Qui, Qué); deshacer (borrar justo después y «Deshacer»); el
+   doble espacio; «aÑo» sin tocar; «telefono,» → «Teléfono,»; las páginas; y
+   sus capturas (letras, variantes y en vertical).
+2. QEMU, Forma de uso = Tableta, con la tableta de QEMU como pantalla táctil
+   (`tabletausb`; probar.sh la toca por QMP: `:toca`, `:mantiene`,
+   `:desliza`...): la pantalla de inicio; tocar un icono abre el Bloc a
+   pantalla completa y sin marco; Abiertas y su X; deslizar de página;
+   arrastrar el dedo desplaza un programa; los ajustes rápidos; «Girar ya»
+   (600 x 800, con todo a la medida); «Al escritorio» en caliente (y
+   PANEL.INI).
+3. QEMU, Automático y sin 8042 (sin teclado): la pregunta; Sí; enchufar un
+   teclado USB (`device_add usb-kbd`): el escritorio; quitarlo: la pregunta
+   otra vez; «No volver a preguntar» (y PANEL.INI).
+4. QEMU, el teclado en pantalla sin teclado de verdad: sale al tocar el campo
+   de CAMPOS.BIN (`ucampos.cas`, «Prueba del teclado en pantalla»: el campo
+   abajo del todo), la ventana sube, «año\@ áéí» tecla a tecla (y las tildes
+   manteniendo); con el corrector, «qeu tal estas» → «Que tal estas» y las
+   propuestas; y el escritorio girado 90 grados desde el menú del tapiz.
+
+### Tableta-2: lo que dijo la Acer de verdad (29/11, «(TABLETA-2)»)
+
+| | |
+|---|---|
+| ![Pluma 2: tocar el documento saca el teclado, con la base puesta](pentium/tableta-pluma.png) | ![En la base: derecha, con la barra abajo](pentium/tableta-base.png) |
+
+La primera prueba en la Acer (Tableta-1): Atrás, Inicio, Abiertas y el brillo,
+bien. Lo que no:
+
+- **El teclado en pantalla no salía en Pluma.** Dos causas, las dos
+  arregladas: (a) con la base puesta hay un teclado de verdad y no salía; ahora,
+  **en el modo tableta, sale al tocar un campo con el dedo aunque haya teclado**
+  (como Windows en modo tableta: la llamada 261 dice, en el 19, si lo último ha
+  sido un dedo; en el escritorio sigue sin salir con teclado), y se esconde al
+  teclear en el de verdad. Y en la barra de abajo hay un **cuarto botón,
+  «Teclado»**, para sacarlo y quitarlo a mano (con el teclado a la vista va
+  relleno de blanco, con borde amarillo y «Teclado (sí)»). (b) El área de
+  escribir de Pluma no es un campo de `controles.cas` y no avisaba: ahora
+  **tocar donde el programa pone la «I» de escribir** (la forma del puntero
+  P_TEXTO, la llamada 177: Pluma, Cuentas, el Navegador...) **es un campo**: el
+  gestor lo mira un momento después del toque (`mira_campo_auto`: el programa
+  pone la forma al ver la flecha ahí) y lo toma como el campo de esa ventana
+  (el renglón tocado, a lo ancho), salvo que el programa diga el suyo con la
+  260.
+- **Los ajustes rápidos solo se cerraban con Atrás.** Ahora son como un menú:
+  **tocar fuera** los cierra (y ese toque no hace nada más:
+  `Ventanas.emergente_traga`), **tocar otra vez la barra de arriba** también, y
+  **deslizar hacia arriba** los recoge. Los menús emergentes y las listas
+  desplegables ya se cerraban tocando fuera.
+- **Al ponerla en la base, la pantalla seguía girada** (la barra de tareas en
+  vertical, a la derecha). Ahora el teclado de la base cuenta cuando lleva **2 s
+  igual** (los contactos rebotan: `teclado_estable`) y entonces: «**base
+  acoplada**» o «**base quitada**» en el puerto serie y en ARRANQUE.TXT (que se
+  guarda al momento); con la base, **la pantalla vuelve a 0 grados** (el
+  tamaño, la barra de tareas abajo, el tapiz: todo a 800 x 600 o lo que mida) y
+  **el acelerómetro no la mueve** (inclinada en la base dice cosas raras; a
+  mano, «Girar ya» o el menú del tapiz, sí); y en Automático, vuelve el
+  escritorio.
+- **La base no se veía al volver a ponerla** (el ARRANQUE.TXT de Carlos: el
+  concentrador 05E3:0608 en el puerto 2 del xHCI, con el teclado y touchpad
+  06CB:2968; al quitarla, «se desenchufa», bien; al ponerla, nada). Ahora
+  `usbcal.cas` mira también **los puertos del xHCI con algo enchufado y sin
+  aparato aunque no avisen** (sin el aviso de cambio, CSC): a los 2 s, se
+  enumera («usb: el puerto N tiene algo enchufado que no ha avisado (intento
+  K): se enumera»; hasta 8 veces, cada 3 s); y lo que se enchufa tiene que
+  seguir enchufado 150 ms más antes de enumerarlo (los rebotes).
+- **ARRANQUE.TXT se cortaba**: el registro era de 12.000 letras y se llenaba
+  (acababa en «i2c»); ahora es de 48.000, y el escritorio lo vuelve a guardar
+  cada 30 s si ha crecido (y en cada «base acoplada / quitada»).
+
+Las pruebas (la parte 65): la 3 gira la tableta 90 grados antes de enchufar
+el teclado USB (QEMU, `device_add usb-kbd`): «base acoplada», 0 grados, el
+escritorio con la barra abajo (su captura) y ARRANQUE.TXT con las dos líneas;
+la 5, nueva: **Pluma** con el 8042 (un teclado de verdad, como la base):
+tocar el documento saca el teclado en pantalla y se escribe; «Teclado» lo
+quita y lo saca; los ajustes se cierran tocando fuera, tocando la barra y
+deslizando; y la 6, la base como en la Acer (un concentrador USB en el xHCI
+con el teclado detrás): puesta, quitada y puesta otra vez, «base acoplada»
+las dos veces. 49 bien, 0 mal. Los programas de la oficina de Hispa-386
+(los .HVP, en HVPRUN) no dicen dónde se escribe: con ellos, el botón
+«Teclado».
+
+### Tableta-3: el giro nervioso, los toques y las tuberías (29/11, «(TABLETA-3)»)
+
+Con Tableta-2 la base ya va (quitarla y ponerla, dos veces: «base acoplada»
+y «base quitada»). El ARRANQUE.TXT de la Acer dijo tres cosas más:
+
+- **El giro, nervioso**: el acelerómetro saltaba sin parar entre «plana»,
+  «derecha» y «girada 270 grados» con lecturas casi iguales (X -3 Y -30 Z -50
+  frente a X -3 Y -34 Z -57). Ahora `acel.cas` lee cada cuarto de segundo con
+  **histéresis**: para quedar «plana» hace falta menos de 24 de lado (3/8 de
+  g) y para dejar de estarlo, más de 40; para pasar de de pie a tumbada (o al
+  revés), el otro eje tiene que ser vez y media mayor (unos 56 grados en vez
+  de 45: **22 grados de banda muerta**); y **la postura nueva tiene que
+  mantenerse 1 s** (cuatro lecturas). «Plana» no cambia el giro: se queda el
+  último. Al registro, solo lo que de verdad cambia la pantalla («... (estable
+  1 s)»); el escritorio gira en cuanto se lo dice.
+- **Los toques**: muchos «mantenido: el botón secundario» y luego «2 s sin
+  saber del dedo». Se perdía el informe de levantar el dedo: los informes más
+  largos que lo que se lee (el máximo de su descriptor, o lo que cabe) se
+  tiraban como «malos», y con ellos los de soltar. Ahora **lo leído se mira**
+  (el primer dedo va al principio: «i2c-hid: informe de N octetos (se leen M):
+  se mira lo leído», las 4 primeras veces); solo es malo un largo de menos de
+  2 (y se apuntan sus primeros octetos, las 8 primeras veces). Con el dedo
+  puesto llega un informe cada pocos ms: **si en 150 ms no llega ninguno, el
+  dedo se ha levantado** (antes, 2 s; si era un toque, su clic). **Mantener**:
+  0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s y el 2,5 % de la
+  pantalla: 32 puntos en la Acer). Lo mismo para las pantallas táctiles USB.
+- **Las tuberías**: «0 informes de teclados y ratones, 9 fallos de sus
+  tuberías» a los 30 s, tras quitar la base. Eran los fallos de la tubería del
+  teclado desde que se desenchufa hasta que usbcal.cas lo ve (medio segundo):
+  ahora, al soltarlo, se descuentan los que llevaba seguidos desde su última
+  lectura buena.
+
+Las pruebas: la parte 61 (`pruebas_tactil.sh`, «tactilsim=acer»: de 4 a 12 s
+el acelerómetro de mentira salta como el de la Acer; ni un giro de más) y la
+65 (la base en el xHCI: a los 30 s, 0 fallos de las tuberías).
+
+### Tableta-4: el touchpad de la base (29/11, «(TABLETA-4)»)
+
+Con Tableta-3, Carlos: «Todo genial» (el giro estable, los toques y la base).
+Quedaba **el touchpad de la base, a trompicones** (un ratón USB iba fino). Es
+el Synaptics 06CB:2968 por USB (interfaz 1, de ratón de arranque), un
+**touchpad de precisión** (PTP): su descriptor tiene el informe 2, de ratón
+relativo, y el 3, los dedos (digitalizador 0D:05, X de 0 a 1051, Y de 0 a
+571, el tiempo de escaneo, cuántos dedos, el botón); el «modo de entrada»
+(0D:52) va en la característica 4 (en su colección 0D:0E, «Device
+Configuration»); la 8 lleva «Contact Count Maximum» y «Pad Type», y la 7, el
+certificado de Synaptics. Iba en el protocolo de arranque: 3 octetos, a
+tirones.
+
+Ahora, como Windows y Linux (`usbhid.cas`, `prepara_ptp`): si un ratón USB es
+un touchpad de precisión, **el protocolo de informes** (SET_PROTOCOL 1) y
+antes, como Windows, **la característica 8** (GET_REPORT: cuántos dedos como
+mucho), y **el modo de entrada a 3** (SET_REPORT de la característica en la
+que esté, la 4 en el de la Acer: `Hiddesc.pon_modo_usb`); y sus dedos (el primero, cuántos y el botón:
+`Hiddesc.botones_toque`) van **al mismo analizador que los Synaptics PS/2**
+(`touchpad.cas` por `Raton.tp_de_usb`): la aceleración suave, tocar para hacer
+clic (con dos dedos, el secundario; con tres, el del medio), dos dedos para la
+rueda, los bordes y «quieto mientras se escribe», con lo de Configuración >
+Ratón > Touchpad. Sus medidas se pasan a las de un Synaptics (4000 de ancho,
+Y hacia arriba). Si no acepta el modo, va como un ratón (y lo dice).
+ARRANQUE.TXT, a los 30 s: «el touchpad de precisión: N informes de los dedos
+(hasta M en un segundo) y K de ratón».
+
+Y lo de la FocalTech: los largos sin sentido (1, 12288, 51200, 65295...: lo
+que da sin nada listo) son «aún no hay informe» (ni malos ni apuntados más de
+dos veces).
+
+La prueba (la parte 65, la 7): un touchpad de precisión de mentira por
+usb-redir (`tests/tools/usbmando.py ptp`, con **el descriptor del de verdad**,
+sacado del ARRANQUE.TXT de la Acer: sus 256 primeros octetos de 379, con sus
+colecciones cerradas): le llegan el SET_PROTOCOL, el GET_REPORT de la 8 y el
+SET_REPORT del modo en la 4; un dedo a la derecha mueve
+la flecha y un toque con dos dedos saca el menú del tapiz.
+
+### Lo que falta
+
+- El brillo de verdad (la luz de la pantalla): sin ACPI no se sabe mover; es
+  oscurecer lo que se ve.
+- Varios dedos (pellizcar para agrandar, dos dedos para desplazar): la
+  pantalla de la Acer da dos dedos; se lee el primero.
+- La mayúscula al empezar sabe lo que se ha escrito con el teclado en
+  pantalla, no lo que ya había en el campo.
+
+## 14 quatertricies. Formatear y particionar (rama explorador-discos, «(DISCOS)», la 0.8.16)
+
+Carlos, el 29/11/2026: crear particiones y formatear memorias USB, tarjetas SD y
+discos dentro del explorador, como en Windows, y desde la Consola.
+
+- **Mi equipo.** El botón secundario en una unidad lleva «Formatear...» y
+  «Particiones...» (y Herramientas, «Discos y particiones...»). *Formatear*: el
+  sistema de archivos (FAT32, o FAT16 hasta 2 GB; exFAT y NTFS no, porque el
+  núcleo no los escribe), la etiqueta, «Formato rápido» (sin él, cada sector se
+  escribe a cero y se lee: los que fallan quedan como malos en la FAT) y la
+  barra. Si la unidad tiene algo, se dice en rojo («Se borrará todo lo que hay
+  en X:») y hay que escribir BORRAR para «Empezar». *Particiones*: el disco (un
+  desplegable con todos), su tabla (MBR o GPT, o en blanco, o un volumen sin
+  tabla), cada partición (desde, tamaño, lo que lleva: FAT12/16/32, NTFS, exFAT
+  u otra clase; su etiqueta y su unidad) y los trozos sin usar; «Crear...» en
+  uno de ellos (el tamaño en MB, el formato y la etiqueta: la crea y le da
+  formato), «Borrar...» (con BORRAR escrito), «Formatear...», «Hacerla activa»
+  (MBR) y «Tabla MBR nueva» / «Tabla GPT nueva» en un disco sin particiones (si
+  es un volumen sin tabla, con BORRAR). Nunca se cambia el tamaño de una
+  partición.
+- **La Consola.** `FORMATEAR X: [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE] [/COMPLETO]`
+  y `PARTICIONES [n [CREAR [MB] [/FAT16|/FAT32] [/ETIQUETA:X] | BORRAR k | ACTIVA k
+  | TABLA MBR|GPT]]` (FORMATEA.BIN y PARTICIO.BIN: el intérprete deja en ocho
+  letras los nombres largos, como DESCARGAR). Lo mismo que Mi equipo, con S/N o
+  BORRAR escrito.
+- **La seguridad, en el núcleo (la llamada 251).** Para escribir, un programa
+  «toma» el disco (251, 2): solo en modo administrador (la 157: el núcleo lo
+  pregunta; con usuarios, solo un administrador, con su contraseña), nunca el
+  disco de la unidad del sistema, ni uno con un sistema en su raíz (la memoria
+  de arranque), ni un CD o una imagen, ni uno desde el que hay una imagen
+  montada, ni sin «escritura»; y no con archivos abiertos en él. Al tomarlo, lo
+  pendiente de sus unidades va al disco y se desmontan (las ventanas reciben
+  EV_UNIDADES); desde ahí, en él solo escribe esa tarea (`Discos.ocupado`: lo
+  mira `escribir_sectores`, así que ni la FAT, ni INSTALAR, ni otro programa
+  en modo administrador). Al soltarlo (251, 3), o si la tarea acaba sin
+  soltarlo, el núcleo mira otra vez su tabla y monta lo que haya; la unidad que
+  empieza donde empezaba una de antes, con su letra (`Unidades.vuelve_a_montar`).
+  Sin el modo administrador se leen las tablas, de sector en sector: el
+  primero (el MBR, o el de arranque de un volumen sin tabla), lo de antes de la
+  primera partición de un MBR, la cabecera y las entradas de una GPT (antes de
+  su primer sector usable) y su copia del final (después del último), y el
+  primero de cada partición: para ver las particiones; nada de dentro de un
+  volumen. (Integración 0.8.16: antes valían los 34 primeros y los 34 últimos
+  de cualquier disco, y en un MBR o un disco sin tabla eso es de los archivos
+  de un volumen; ni la visita de la consola remota, y el pedido se copia una
+  vez, como en la 0.8.15.) 251, 0: dónde empieza la unidad de una letra; 251, 1:
+  ¿se puede?, con el motivo (AD_...); y `Info_unidad.relleno[1]` lleva su disco
+  (más uno).
+- **Lo común** (`particiones.cas`): leer la tabla (lo que tenía INSTALAR, que ahora
+  lo usa de aquí, con la misma FAT32), los trozos sin usar alineados a 1 MB, la
+  GPT con sus dos copias y su CRC-32 (128 entradas de 128 octetos; una GPT de
+  otra medida se ve, pero no se cambia), los identificadores del pozo del azar,
+  la clase del MBR que va con el formato (0Ch FAT32, 0Eh FAT16), y el formato
+  FAT16 (4 reservados, 512 entradas en la raíz, los clusters de la tabla de
+  Microsoft) y FAT32 (el de INSTALAR; de 32 GB arriba, clusters de 32 K).
+
+Las pruebas: la parte 67 (`SOLO=discos`, `castel/pruebas_discos.sh`), con
+fsck.fat, mtools, sfdisk y sgdisk.
+
+## 14 quinquetricies. NTFS y exFAT (rama pentium-ntfs-exfat, «(NTFS-EXFAT)»)
+
+Carlos, el 29/11/2026: leer NTFS (los discos de Windows) y leer y escribir exFAT
+(las tarjetas SD y las memorias USB de 64 GB en adelante), como unidades más, en el
+Explorador, en Mi equipo y en la Consola.
+
+Todo está escrito desde cero con la documentación pública de los dos formatos (la
+norma de exFAT que publica Microsoft; para NTFS, lo que se sabe de su formato en
+disco); no lleva nada de ntfs-3g, de Linux ni de ReactOS.
+
+### Cómo está hecho
+
+`fat.cas` sigue llevando los archivos abiertos de todos los volúmenes (los
+manejadores, el cerrojo, la posición). Un volumen que no es FAT (`es_volumen`
+falso) se prueba con `Exfat.monta` y, si no, con `Ntfs.monta` (`monta_ext`); en su
+ficha queda `ext` = `EXT_EXFAT` o `EXT_NTFS`, y la clase, **64** (exFAT: «FAT64») o
+**7** (NTFS: su clase en el MBR). Cada llamada pública de `fat.cas` (abrir, leer,
+escribir, cortar, las entradas de una carpeta, borrar, cambiar de nombre, los
+atributos, las carpetas, los clusters libres, «quitar con seguridad», los trozos
+de un archivo para las imágenes de disco) mira `ext` lo primero y se lo pasa a
+`exfat.cas` o a `ntfs.cas`, que guardan lo de cada archivo abierto en **su ficha
+del mismo número que el manejador**. `nombres.cas` es lo común: las 128 letras de
+arriba de la página 437, ida y vuelta con Unicode; una letra que no está sale como
+«_» (una mayúscula con acento que la 437 no tiene, Á, Í, Ó, Ú..., su minúscula), y
+al buscar un nombre, un «_» vale por una letra que no está en la 437 (así se abre lo
+que se ve); el nombre 8+3 de cada nombre largo (DOCUME~1.TXT, como Windows: por él
+también se abre); y las fechas de NTFS (cientos de nanosegundos desde 1601) en el
+formato de la FAT.
+
+`unidades.cas` solo cambia en la clase 07 del MBR (la GPT ya probaba todas sus
+particiones) y en que la unidad del sistema nunca es exFAT ni NTFS (el sistema lo
+arranca GRUB, de una FAT). Así, las particiones NTFS y exFAT **se montan solas al
+arrancar y al enchufar** (la memoria USB en caliente pasa por el mismo
+`monta_disco`), con las letras de siempre.
+
+**exFAT** (`exfat.cas`):
+
+- El arranque: «EXFAT   », los 53 octetos a cero, los tamaños y los sitios (que
+  caben, que la FAT cabe, que el montón de clusters no se sale), y **la suma de los
+  11 primeros sectores** (si no cuadra, se monta de solo lectura). Sectores de 512
+  a 4096 (todo se lleva en los de 512 del disco).
+- La raíz: el **mapa de bits** (el que manda: un cluster está en uso si su bit está
+  a 1), la **tabla de mayúsculas** (comprimida: 0xFFFF y un número son tantas
+  letras que se quedan como están; se guardan las 0x600 primeras, con su suma) y la
+  etiqueta.
+- Las carpetas: **conjuntos de entradas** de archivo (0x85), flujo (0xC0) y nombre
+  (0xC1, 15 letras de UTF-16 cada una), con **su suma**; un conjunto con la suma
+  mal, o con una secundaria crítica que no se conoce, no se ve.
+- Las cadenas **sin FAT** (NoFatChain: los clusters, seguidos) y con FAT. El
+  **tamaño de 64 bits**: los programas ven los primeros 4 GB de un archivo más
+  grande (la llamada de mover va en 32 bits) y su tamaño, 4 GB menos 17 octetos; en
+  `Entrada.tamaño` va 0xFFFFFFFF y en `Entrada.cluster` los 32 bits de arriba (el
+  Explorador dice «4 GB o más»). Un archivo así no se abre para escribir (sí para
+  vaciarlo: PARA_CREAR), con el motivo «mide más de 4 GB». Lo que pasa de
+  ValidDataLength se lee a cero (y al abrirlo para escribir, se pone a cero de
+  verdad).
+- Escribir: crear (con nombres largos, acentos y ñ: los que no valen son los de
+  control y `" * / : < > ? \ |`, y los que acaban en punto o espacio), escribir,
+  alargar, cortar, borrar, cambiar de nombre (también de mayúsculas, y a otra
+  carpeta: en exFAT las carpetas no llevan «..»), las carpetas y los atributos. Un
+  archivo nuevo va **sin FAT** mientras sus clusters vayan seguidos; si el siguiente
+  está ocupado, su cadena **pasa a la FAT** entera. El mapa de bits, la FAT, la suma
+  del conjunto y la del nombre (con la tabla de mayúsculas del volumen) quedan
+  siempre bien. Una carpeta que se llena crece un cluster (a cero) y su conjunto lo
+  dice; la raíz, por la FAT.
+- **Sucio**: antes de cambiar nada se pone el bit de VolumeFlags (en el sector de
+  arranque; no va en su suma) y se asienta; al acabar cada cosa, si no queda nada
+  abierto para escribir, todo va al disco, se quita y se pone PercentInUse. Si ya
+  estaba sucio al montarlo, se deja, para que Windows lo revise (Mi equipo lo dice).
+- De solo lectura: TexFAT (dos FAT), una revisión que no es la 1.x, MediaFailure, la
+  tabla de mayúsculas o la suma del arranque mal, o un volumen que dice ser más
+  grande que su disco.
+
+**NTFS** (`ntfs.cas`), de **solo lectura**:
+
+- El arranque («NTFS    », sectores de 512 a 4096, clusters de hasta 2 MB, los
+  registros de la MFT de 1 K a 4 K y los de índice hasta 16 K) y la **MFT**, con
+  sus trozos (los de `$MFT`, también por su `$ATTRIBUTE_LIST`). Cada registro FILE e
+  INDX, con sus **correcciones de secuencia** (cada 512 octetos, los dos últimos
+  han de ser el número de secuencia y se cambian por los de verdad; si no cuadra,
+  el registro está roto y no vale).
+- Los **atributos residentes y no residentes**, con sus **data runs** (la longitud
+  y el desplazamiento con signo, de 1 a 8 octetos; los dispersos, sin
+  desplazamiento) y **`$ATTRIBUTE_LIST`**: un atributo que está en otro registro, o
+  partido en varios (un archivo muy partido o con muchos nombres).
+- `$FILE_NAME`: los nombres largos en UTF-16; los del espacio de nombres **DOS** (los
+  8+3 que Windows hace de más) no se enseñan, pero se puede abrir por ellos;
+  `$STANDARD_INFORMATION` (los atributos de DOS) y `$DATA`.
+- Las carpetas: el índice `$I30`, **`$INDEX_ROOT` y los registros INDX de
+  `$INDEX_ALLOCATION`** (con su `$BITMAP`). Se busca **bajando por el árbol B+**
+  (comparando como el índice: en mayúsculas, con `$UpCase`, letra a letra) y, si
+  así no está, uno a uno (por si la tabla de mayúsculas no es la de siempre, y para
+  los nombres con «_» o «~»). La lista de una carpeta va bloque a bloque (la raíz y
+  cada INDX en uso), sin los archivos del sistema (`$MFT`...).
+- **Comprimidos** (LZNT1, por unidades de 16 clusters: una unidad con todos sus
+  clusters va tal cual; sin ninguno, a cero; si no, comprimida, trozo a trozo de
+  4096) y **dispersos** se leen bien; lo que pasa de lo inicializado, a cero.
+- Los **cifrados** (EFS) se ven en la lista pero no se abren: DENEGADO, y el
+  programa dice «está cifrado (EFS, de Windows): no se puede abrir».
+- Un volumen **sucio** (`$Volume`) o **en hibernación** (`\hiberfil.sys` empieza
+  por «hibr»: Windows apagado con el «inicio rápido») se monta igual, de solo
+  lectura, y se dice (al arrancar, en Mi equipo y en sus propiedades).
+- Toda escritura se niega: PROTEGIDO, con el motivo **«NTFS: solo lectura en esta
+  versión»**.
+
+**El motivo** (la llamada **252**): cuando el error no lo dice todo, `fat.cas`
+apunta el motivo (de qué tarea y con qué error); `Llamadas.texto_error` lo pide
+(`motivo_del_error`) si el error es PROTEGIDO o DENEGADO, y dice «NTFS: solo
+lectura en esta versión», «está cifrado (EFS...)» o «mide más de 4 GB...». Así lo
+dicen todos los programas que usan `texto_error` (COPY, TYPE, Mi equipo...) sin
+cambiarlos; con un núcleo de antes, la 252 da error y sale el texto de siempre.
+
+**Robustez y seguridad.** Un disco hecho a propósito para romper no puede colgar
+ni corromper el núcleo: cada tamaño, desplazamiento y longitud (del arranque, de un
+registro, de un atributo, de un run, de una entrada de índice, de un conjunto de
+entradas) se mira antes de usarlo; ningún sector fuera del volumen (ni del disco);
+las cadenas de la FAT no pasan de los clusters del volumen (un bucle se corta); una
+carpeta exFAT, de 256 MB como mucho; el árbol de un índice, 24 niveles; una lista
+de atributos, 16 K; las rutas, 64 trozos; un LZNT1 que no tiene sentido, error. Se
+ha probado con discos estropeados al azar (`fsprueba/estropea.py`).
+
+**Lo que se ve.** Al arrancar: «disco 0: ..., NTFS (de solo lectura), exFAT
+(SATA).» y «unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT)»; al
+enchufar una memoria, «recién enchufado, W: (exFAT)». En Mi equipo, debajo de lo
+libre, «NTFS, solo lectura» o «exFAT» (y «en hibernación» si lo está); en sus
+propiedades, «Sistema de archivos: NTFS (de solo lectura en esta versión)» o
+«exFAT», y si estaba sucio o en hibernación. `Info_unidad.clase` es 64 o 7, y
+`relleno[0]`, 1 si estaba sucio y 2 si en hibernación. La orden `disco` de la
+consola del núcleo dice «sistema de archivos: exFAT...».
+
+**Formatear en exFAT** (para cuando se junte con la rama explorador-discos): lo
+que hace falta está en `fsprueba/exfat.py haz` (la misma cuenta del tamaño de la
+FAT y del montón alineado a su cluster, el mapa de bits, la tabla de mayúsculas
+comprimida con su suma, la raíz con el mapa, la tabla y la etiqueta, y las dos
+regiones de arranque de 12 sectores con su suma); pasarlo a `particiones.cas`
+es escribir esos sectores con `escribir_disco`, como su FAT32, y la clase 07 en el
+MBR (en la GPT, «Microsoft basic data»). Clusters: 4 K hasta 256 MB, 32 K hasta
+32 GB y 128 K por encima (los de Windows).
+
+### Las pruebas
+
+La parte 68 (`SOLO=ntfsexfat`, `castel/pruebas_ntfsexfat.sh`):
+
+1. **En Linux, con corre32** (`nucleo32/fsprueba`: `exfat.cas`, `ntfs.cas` y
+   `nombres.cas` con un `Discos` de mentira, sobre un archivo de imagen; el
+   programa `fsprueba.cas` lo lee todo con su CRC-32 a trozos de 60000 y de 3001, y
+   escribe, borra, cambia de nombre...). En el VPS no hay mkfs.exfat ni fsck.exfat
+   (y no se instala nada): **`fsprueba/exfat.py`** hace los volúmenes exFAT y los
+   comprueba como un fsck (la suma del arranque, la tabla de mayúsculas, cada
+   conjunto y su nombre, las cadenas, ningún cluster de dos, el mapa de bits justo,
+   limpio). NTFS, con mkntfs y ntfs-3g (`fsprueba/hazntfs.py`: ñ y acentos, 2000
+   archivos en una carpeta, comprimidos, disperso, `$ATTRIBUTE_LIST` con 41
+   nombres para un archivo, uno «cifrado» con la marca puesta a mano, sucio, en
+   hibernación, en una partición, clusters de 512 a 64 K). `fsprueba/compara.py`
+   compara lo leído con lo que hay. Y discos estropeados al azar: ni se cuelga ni
+   se sale.
+2. **En QEMU**: un disco SATA con una partición NTFS y otra exFAT de 6 GB con un
+   archivo de 4,7 GB: las dos se montan con su letra; **FSMIRA** (`ufsmira.cas`,
+   solo para las pruebas) lo lee todo por las llamadas de siempre y cuadra; lo de
+   al lado de los 4 GB se lee bien; escribir en NTFS da «NTFS: solo lectura en esta
+   versión»; COPY (de lo comprimido y lo disperso de NTFS a exFAT), MD, REN, DEL,
+   ECHO y 300 archivos a una carpeta nueva, y `exfat.py` lo da por sano y con lo
+   escrito.
+3. Una memoria USB exFAT **enchufada en marcha**: W:, se lee y se escribe, y
+   quitada con seguridad, sana.
+4. Un disco estropeado: el núcleo sigue.
+5. Sin «escritura»: en exFAT no se escribe ni un sector.
+
+### La memoria de prueba (Acer One 10)
+
+`tools/mkprueba_ntfs_exfat.sh`: la memoria de siempre (`usb.sh` con
+`PRUEBA_NTFS_EXFAT=1` y las SD/eMMC del Acer, `INSTALADO_SDHCI`), con
+«escritura=usb» (en la SD y el eMMC no se escribe) y, detrás, una partición NTFS y
+otra exFAT de prueba ya llenas, y FSMIRA.BIN. Sus entradas: el escritorio sin
+ACPI, el intérprete de órdenes y el escritorio sin mirar el eMMC ni la SD. Va a
+`Pruebas/Pendientes/Acer-One-10/NTFS-exFAT` con su LEEME.TXT.
+
+### Lo que falta
+
+- Escribir en NTFS.
+- Leer más allá de los 4 GB de un archivo (hace falta una llamada de mover de 64
+  bits) y escribir en uno de más de 4 GB.
+- Formatear en exFAT (arriba: lo que hace falta).
+- NTFS: los flujos con nombre (ADS), los puntos de reanálisis (los enlaces y las
+  uniones de Windows se ven como lo que son, sin seguirlos) y las cuotas.
 
 ## 15. Las pruebas
 

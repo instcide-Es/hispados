@@ -120,4 +120,24 @@ S=$X/usa.txt
 mira "(RTL8723BS) y en el arranque siguiente, sin ACPI: WIFI.BIN lee \\SDIO.TXT (de este equipo), repite las escrituras y va a la controladora aprendida" \
   "^wifi: rtl: .SDIO\.TXT (lo aprendido de ACPI en este equipo): la controladora SDIO en FEB00000, el chip: OBDA8723; 3 escrituras para encenderla (y el chip)$" \
   "^wifi: rtl: FED0E168 := [0-9A-F]\{8\}" "^wifi: rtl: la controladora SDIO, en FEB00000 (de ACPI (.SDIO\.TXT))"
+# (AUDITORÍA V3) un \SDIO.TXT malo: una escritura en la memoria (la del
+# núcleo) y otra en el APIC: no se hacen (las de la patilla, sí); y con la
+# controladora en el APIC, no se usa nada
+cp $X/u.img $X/um.img
+{ tr -d '\r' < $X/sdio2.txt; printf 'mem=00100000 DEADBEEF 32\ngpio=FEE000B0 00000000 32\n'; } | sed 's/$/\r/' > $X/SDIOMAL.TXT
+mcopy -o -i $X/um.img $X/SDIOMAL.TXT ::SDIO.TXT
+UM=$(echo "$U" | sed "s|$X/u.img|$X/um.img|")
+ESCRIBE=1 MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sinacpi" QEMU_MAS="$UM" $AQUI/nucleo32/probar.sh "" "ipconfig" ":pausa 10" salir apagar > $X/um.sal 2>&1
+tr -d '\r' < $X/um.sal > $X/um.txt
+S=$X/um.txt
+mira "(auditoría) un \\SDIO.TXT con escrituras en la memoria y en el APIC: no se hacen; las de la patilla, sí" \
+  "rtl: .SDIO\.TXT: 00100000 := DEADBEEF: NO se escribe" "rtl: .SDIO\.TXT: FEE000B0 := 00000000: NO se escribe" "^wifi: rtl: FED0E168 := [0-9A-F]\{8\}"
+if ! grep -q "^wifi: rtl: 00100000 := \|^wifi: rtl: FEE000B0 := " $S; then ok "(auditoría) ni DEADBEEF en la memoria ni nada en el APIC"; else ko "(auditoría) WIFI.BIN ha escrito lo del \\SDIO.TXT malo"; fi
+{ tr -d '\r' < $X/sdio2.txt | sed 's/^sdio=FEB00000/sdio=FEE00000/'; } | sed 's/$/\r/' > $X/SDIOMAL2.TXT
+mcopy -o -i $X/um.img $X/SDIOMAL2.TXT ::SDIO.TXT
+ESCRIBE=1 MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sinacpi" QEMU_MAS="$UM" $AQUI/nucleo32/probar.sh "" "ipconfig" ":pausa 10" salir apagar > $X/um2.sal 2>&1
+tr -d '\r' < $X/um2.sal > $X/um2.txt
+S=$X/um2.txt
+mira "(auditoría) y con la controladora en el APIC (sdio=FEE00000; en la memoria la para el núcleo: la 95 no da la RAM): no se usa nada de él" "rtl: .SDIO\.TXT: la controladora en FEE00000 / FEB01000 no es la zona de un aparato"
+if ! grep -q "^wifi: rtl: FED0E168 := " $S; then ok "(auditoría) y no se repite ninguna escritura"; else ko "(auditoría) con la controladora mala, se escribe igual"; fi
 }

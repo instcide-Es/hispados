@@ -177,9 +177,12 @@ PY
     "^Copia guardada en C:.USUARIOS.BIBLIO2.DOCUMENT.INFDISP.TXT (para mandarla a mano, si hace falta)\.$"
   f=$(ls $I/a/datos/informes/*.TXT 2> /dev/null | head -n 1)
   saca $Y/e.img USUARIOS/BIBLIO2/DOCUMENT/INFDISP.TXT $Y/copia.txt
+  # (0.8.15) la copia es la del último envío (aquí, el tercero: el 413) y el
+  # servidor guarda el primero: si entre uno y otro cambia el minuto, la
+  # línea «Fecha:» es distinta (en el PC cargado, 08:16 y 08:17); lo demás, igual
   if [ -n "$f" ] && [ "$(ls $I/a/datos/informes | wc -l)" = 1 ] && [[ $(basename $f) =~ ^20[0-9]{6}-[0-9]{6}-[0-9A-F]{4}_Hispa-Pruebas-Portatil-X1\.TXT$ ]] \
      && iconv -f UTF-8 -t UTF-8 $f > /dev/null 2>&1 && head -n 1 $f | grep -q '^Hispa-Pentium: informe de los dispositivos que fallan.$' && grep -q 'Versión: 1\.0' $f \
-     && [ "$(grep -c $'\r$' $f)" = "$(wc -l < $f)" ] && [ -s $Y/copia.txt ] && cmp -s $f $Y/copia.txt && grep -q 'conexión TLS: TLSv1.2' $Y/tls/tls.txt; then
+     && [ "$(grep -c $'\r$' $f)" = "$(wc -l < $f)" ] && [ -s $Y/copia.txt ] && cmp -s <(grep -v '^Fecha: ' $f) <(grep -v '^Fecha: ' $Y/copia.txt) && grep -q 'conexión TLS: TLSv1.2' $Y/tls/tls.txt; then
     ok "lo que llega al servidor de prueba (por TLS 1.2): UTF-8 con \\r\\n, en informes/<número>_Hispa-Pruebas-Portatil-X1.TXT, y la copia de los Documentos de Biblio2, igual octeto a octeto"
   else ko "lo que llega al servidor: $(ls $I/a/datos/informes 2> /dev/null | tr '\n' ' ') $(tail -n 2 $Y/tls/tls.txt 2> /dev/null | tr '\n' ' ') (copia: $(stat -c %s $Y/copia.txt 2> /dev/null))"; fi
   # se buscan a propósito: ni en lo enseñado ni en lo que llega

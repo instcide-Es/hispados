@@ -14,6 +14,8 @@
 #define STDERR_FILENO 2
 int access(const char *, int); int unlink(const char *); int rmdir(const char *); int close(int);
 ssize_t read(int, void *, size_t); ssize_t write(int, const void *, size_t); off_t lseek(int, off_t, int);
+/* (las de apoyo.c; libnsutils las llama: con GCC 14 o más, sin declarar no compila) */
+ssize_t pread(int, void *, size_t, off_t); ssize_t pwrite(int, const void *, size_t, off_t);
 char *getcwd(char *, size_t); int chdir(const char *); int isatty(int);
 pid_t getpid(void); unsigned sleep(unsigned); int usleep(unsigned);
 int ftruncate(int, off_t); long sysconf(int); int fsync(int);

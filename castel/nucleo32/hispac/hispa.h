@@ -212,4 +212,27 @@ void h_titulo(u32 v, const char *t);
 /* la página 437 y el UTF-8 */
 int h_utf8_de_437(u8 c, char *d);	/* los octetos (1 a 3) */
 int h_437_de_unicode(u32 u);		/* la letra, o '?' */
+/* ---- (MULTIMEDIA) la API multimedia del sistema: la llamada 250
+ * (castel/nucleo32/multimedia.cas, docs/MULTIMEDIA.md). Con un núcleo de
+ * antes (sin ella), lo de los tics ---- */
+#define SC_MULTIMEDIA 250
+typedef struct { u32 hora_lo, hora_hi, clase, valor, valor2, seq; } h_suceso_mm;	/* clase: bits 0-15 la clase, 16-31 el código */
+typedef struct { u32 desde, caben; h_suceso_mm *d; u32 perdidos; } h_pide_mm;		/* desde: 0xFFFFFFFF, desde ahora */
+enum { HMM_TECLA = 1, HMM_RATON = 2, HMM_RUEDA = 3, HMM_MANDO_EJE = 4, HMM_MANDO_BOTON = 5, HMM_MANDO_CRUCETA = 6 };
+static inline u64 h_reloj_us(void)
+{
+	u32 v[2] = {0, 0};
+	if (ES_ERROR(sc(SC_MULTIMEDIA, 0, (u32)v, 0)))
+		return (u64)h_tics() * 10000;
+	return ((u64)v[1] << 32) | v[0];
+}
+static inline void h_dormir_us(u32 us)
+{
+	if (ES_ERROR(sc(SC_MULTIMEDIA, 1, us, 0)))
+		h_dormir((us + 9999) / 10000);
+}
+/* esperar al refresco (y, con componer, sacar ya lo pintado): 1 retrazo de verdad, 2 ritmo fijo */
+static inline u32 h_refresco(int componer) { return sc(SC_MULTIMEDIA, 2, componer ? 1 : 0, 0); }
+static inline int h_info_refresco(u32 *d6) { return sc(SC_MULTIMEDIA, 3, (u32)d6, 0) == 1; }
+static inline u32 h_sucesos_mm(h_pide_mm *p) { u32 r = sc(SC_MULTIMEDIA, 4, (u32)p, 0); return ES_ERROR(r) ? 0 : r; }
 #endif

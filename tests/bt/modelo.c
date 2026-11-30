@@ -147,7 +147,7 @@ static struct remoto {
 	u8 clave[16];
 	int con_clave;
 	/* la conexión */
-	int conectado, cifrado, sale_el;	/* sale_el: la ha pedido él (se ha despertado) */
+	int conectado, cifrado, sale_el, no_abre;	/* no_abre: (Bluetooth-5) al despertarse, no abre sus canales HID */	/* sale_el: la ha pedido él (se ha despertado) */
 	u16 handle;
 	struct canal_r c[MAX_CANAL];
 	int protocolo;
@@ -156,7 +156,20 @@ static struct remoto {
 	u8 ens[1024];
 	int ens_n, ens_quiere;
 	u16 cid_sig;
+	/* (BLE) el SMP (de esclavo) y el GATT del servicio HID */
+	int le_kb;				/* es el teclado (con el código) */
+	u8 le_preq[7], le_pres[7], le_tk[16], le_srand[16], le_mconf[16], le_stk[16];
+	int le_smp, le_tk_listo;		/* 1 la petición llegada, 2 la confirmación del anfitrión llegada, 3 su aleatorio, 4 con la STK */
+	u8 le_ltk[16], le_rand[8];
+	u16 le_ediv;
+	int le_con_ltk;				/* emparejado por BLE */
+	int le_cccd, le_proto, le_cccd_rep, le_blobs;
+	int sdp_mal;				/* (Bluetooth-3) su SDP no dice HID (los mandos baratos) */
 } rem[N_REMOTOS];
+static void att_r(struct remoto *r, const u8 *d, int n);
+static void smp_r(struct remoto *r, const u8 *d, int n);
+void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
+void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
 
 static struct remoto *por_dir(const u8 *d)
 {
@@ -245,7 +258,7 @@ static void anuncio_le(struct remoto *r)
 	memcpy(p + n, r->dir, 6), n += 6;
 	k = n++;
 	p[n++] = 2, p[n++] = 0x01, p[n++] = 0x06;
-	p[n++] = 3, p[n++] = 0x19, p[n++] = 0xC2, p[n++] = 0x03;	/* apariencia: ratón */
+	p[n++] = 3, p[n++] = 0x19, p[n++] = r->le_kb ? 0xC1 : 0xC2, p[n++] = 0x03;	/* apariencia: teclado o ratón */
 	p[n++] = 3, p[n++] = 0x03, p[n++] = 0x12, p[n++] = 0x18;	/* HID */
 	p[n++] = 1 + strlen(r->nombre), p[n++] = 0x09;
 	memcpy(p + n, r->nombre, strlen(r->nombre)), n += strlen(r->nombre);
@@ -379,6 +392,30 @@ static void abre_el(struct remoto *r, u16 psm)
 /* SDP: lo de su registro HID, partido de 100 en 100 (para que haga falta seguir) */
 static int registro(struct remoto *r, u8 *d)
 {
+	if (r->sdp_mal == 1) {
+		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
+		return 2;
+	}
+	if (r->sdp_mal == 2) {
+		/* (Bluetooth-4) un registro con un identificador de 32 bits (0A) por
+		 * delante, que no se deja recorrer, y luego 0001h (1124h) y 0206h */
+		static const u8 desc[] = {
+			0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x3F, 0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
+			0x95, 0x10, 0x81, 0x02, 0x05, 0x01, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42, 0x75, 0x04,
+			0x95, 0x01, 0x81, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00, 0x27, 0xFF, 0xFF, 0x00, 0x00, 0x75,
+			0x10, 0x95, 0x04, 0x81, 0x02, 0xC0 };
+		int n = 0, k, s1, s2, s3, s4;
+		d[n++] = 0x35, s1 = n++;		/* la lista */
+		d[n++] = 0x35, s2 = n++;		/* el registro */
+		d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
+		d[n++] = 0x09, d[n++] = 0x00, d[n++] = 0x01, d[n++] = 0x35, d[n++] = 3, d[n++] = 0x19, d[n++] = 0x11, d[n++] = 0x24;
+		d[n++] = 0x09, d[n++] = 0x02, d[n++] = 0x06, d[n++] = 0x35, s3 = n++, d[n++] = 0x35, s4 = n++;
+		d[n++] = 0x08, d[n++] = 0x22, d[n++] = 0x25, d[n++] = sizeof desc;
+		for (k = 0; k < (int)sizeof desc; k++)
+			d[n++] = desc[k];
+		d[s4] = n - s4 - 1, d[s3] = n - s3 - 1, d[s2] = n - s2 - 1, d[s1] = n - s1 - 1;
+		return n;
+	}
 	int n = 0, k, ini, ini2;
 
 	if (!r->hid) {
@@ -562,6 +599,18 @@ static void l2_del_anfitrion(struct remoto *r, const u8 *d, int n)
 		return;
 	}
 	d += 4;
+	if (r->le) {
+		/* (BLE) el ATT y el SMP */
+		if (cid == 4)
+			att_r(r, d, l);
+		else if (cid == 6)
+			smp_r(r, d, l);
+		else if (cid == 5 && l >= 6 && d[0] == 0x13 && d[1] == 0x33 && !d[4])
+			mod_le_param++;	/* (Bluetooth-4) aceptada */
+		else
+			fallo("BLE: un canal que no es el ATT ni el SMP", cid);
+		return;
+	}
 	if (cid == 1) {
 		senales(r, d, l);
 		return;
@@ -622,6 +671,24 @@ int mod_teclea_codigo(int i, u32 codigo)
 
 	if (!r->esperando)
 		return -1;
+	if (r->le) {
+		/* (BLE) el código, tecleado: su TK; y ya puede mandar su confirmación */
+		u8 o[17], m[16];
+		int k;
+		memset(r->le_tk, 0, 16);
+		r->le_tk[0] = codigo, r->le_tk[1] = codigo >> 8, r->le_tk[2] = codigo >> 16;
+		r->le_tk_listo = 1;
+		r->esperando = 0;
+		if (r->le_smp == 2) {
+			for (k = 0; k < 16; k++)
+				r->le_srand[k] = rand();
+			smp_c1(r->le_tk, r->le_srand, r->le_preq, r->le_pres, 0, mi_dir, 1, r->dir, m);
+			o[0] = 0x03;
+			memcpy(o + 1, m, 16);
+			manda_l2(r, 6, o, 17);
+		}
+		return 0;
+	}
 	memcpy(p, r->dir, 6);
 	if (r->ssp) {
 		p[6] = 0;		/* empieza */
@@ -748,6 +815,377 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 }
 
 /* ============================================================== una orden */
+
+/* ================================================== (BLE) el ratón y el teclado BLE */
+void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
+void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
+int mod_le_emparejados, mod_le_falla, mod_le_param;
+/* (Bluetooth-5) el ratón BLE como el «BT5.0 Mouse» del Acer: además de la
+ * entrada de arranque, su mapa de informes (que se lee entero con Read Blob) y
+ * una «Report» de entrada (2A4Dh) con su CCCD y su Report Reference; manda
+ * por ella (con el protocolo de informes) los ejes de 16 bits y la rueda */
+int mod_le_informes;
+#define H_REP_DECL 0x0009
+#define H_REP 0x000A
+#define H_REP_CCCD 0x000B
+#define H_REP_REF 0x000C
+static const u8 mapa_ble[] = {
+	0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00,
+	0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x03, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
+	0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08,
+	0x95, 0x01, 0x81, 0x06, 0xC0, 0xC0
+};
+/* (MANDOS-1) el ratón BLE de verdad del Acer («BT5.0 Mouse»): su informe 1,
+ * de 6 octetos (5 botones; X e Y de 12 bits con signo, en 3 octetos; la
+ * rueda y el desplazamiento de lado) y el 3, de consumo */
+int mod_le_acer;
+static const u8 mapa_acer[] = {
+	0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00, 0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00,
+	0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02, 0x95, 0x01, 0x75, 0x03, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31,
+	0x16, 0x01, 0xF8, 0x26, 0xFF, 0x07, 0x75, 0x0C, 0x95, 0x02, 0x81, 0x06, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08,
+	0x95, 0x01, 0x81, 0x06, 0x05, 0x0C, 0x0A, 0x38, 0x02, 0x81, 0x06, 0xC0, 0xC0,
+	0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x03, 0x75, 0x10, 0x95, 0x02, 0x15, 0x01, 0x26, 0xFF, 0x02, 0x19, 0x01, 0x2A,
+	0xFF, 0x02, 0x81, 0x00, 0xC0
+};
+#define MAPA (mod_le_acer ? mapa_acer : mapa_ble)
+#define MAPA_N (mod_le_acer ? (int)sizeof mapa_acer : (int)sizeof mapa_ble)
+int mod_le_mapa_n(void) { return MAPA_N; }
+static u16 handle_caido = 0xFFFF;		/* (Bluetooth-3) el de la conexión que no llegó a hacerse */
+static int le_pendiente, le_lista;		/* la LE Create Connection del anfitrión: 1 a uno, 2 con la lista */
+static int le_quien;				/* (a uno) a cuál */
+static u8 le_wl[8][7];
+static int n_wl;
+#define P_LE_CONN 11
+#define P_LE_PARAM 12
+
+/* las asas del GATT de los dos (las mismas): el servicio HID de 0001 a 0008 */
+#define H_SERV 0x0001
+#define H_PROTO 0x0003
+#define H_ENTRADA 0x0005
+#define H_CCCD 0x0006
+#define H_MAPA 0x0008
+
+static void le_conn_complete(struct remoto *r, int st)
+{
+	u8 p[19];
+
+	memset(p, 0, sizeof p);
+	p[0] = 0x01;
+	p[1] = st;
+	if (!st) {
+		r->handle = siguiente_handle++;
+		r->conectado = 1;
+		r->cifrado = 0;
+		r->ens_n = r->ens_quiere = 0;
+		r->le_smp = 0;
+		r->le_cccd = 0;
+		r->protocolo = -1;
+		pon16(p + 2, r->handle);
+		p[5] = 0x01;
+		memcpy(p + 6, r->dir, 6);
+	}
+	pon16(p + 12, 0x0006);
+	pon16(p + 16, 0x01F4);
+	le_pendiente = 0;
+	ev(0x3E, p, 19);
+}
+
+static void smp_r(struct remoto *r, const u8 *d, int n)
+{
+	u8 o[17], m[16];
+
+	if (n < 1)
+		return;
+	switch (d[0]) {
+	case 0x01:		/* Pairing Request */
+		if (n != 7) {
+			fallo("SMP: Pairing Request con el largo mal", n);
+			return;
+		}
+		if (!r->emparejable && !r->le_con_ltk) {
+			o[0] = 0x05, o[1] = 0x05;	/* Pairing Not Supported */
+			manda_l2(r, 6, o, 2);
+			return;
+		}
+		if (!(d[6] & 0x01))
+			fallo("SMP: el anfitrión no pide la LTK del aparato (la de reconectar)", d[6]);
+		memcpy(r->le_preq, d, 7);
+		/* la respuesta: el ratón, sin nada; el teclado, solo teclado (y MITM) */
+		o[0] = 0x02, o[1] = r->le_kb ? 0x02 : 0x03, o[2] = 0, o[3] = r->le_kb ? 0x05 : 0x01, o[4] = 16, o[5] = 0, o[6] = 0x01;
+		memcpy(r->le_pres, o, 7);
+		manda_l2(r, 6, o, 7);
+		memset(r->le_tk, 0, 16);
+		r->le_tk_listo = !r->le_kb;
+		r->le_smp = 1;
+		r->esperando = r->le_kb;
+		return;
+	case 0x03:		/* Pairing Confirm del anfitrión: el nuestro (con el código ya tecleado) */
+		if (r->le_smp != 1 || n != 17) {
+			fallo("SMP: Pairing Confirm fuera de sitio", r->le_smp);
+			return;
+		}
+		memcpy(r->le_mconf, d + 1, 16);
+		r->le_smp = 2;
+		if (r->le_tk_listo) {
+			for (int i = 0; i < 16; i++)
+				r->le_srand[i] = rand();
+			smp_c1(r->le_tk, r->le_srand, r->le_preq, r->le_pres, 0, mi_dir, 1, r->dir, m);
+			o[0] = 0x03;
+			memcpy(o + 1, m, 16);
+			manda_l2(r, 6, o, 17);
+		}
+		return;
+	case 0x04:		/* Pairing Random del anfitrión */
+		if (r->le_smp != 2 || n != 17) {
+			fallo("SMP: Pairing Random fuera de sitio", r->le_smp);
+			return;
+		}
+		smp_c1(r->le_tk, d + 1, r->le_preq, r->le_pres, 0, mi_dir, 1, r->dir, m);
+		if (memcmp(m, r->le_mconf, 16)) {
+			o[0] = 0x05, o[1] = 0x04;	/* Confirm Value Failed */
+			manda_l2(r, 6, o, 2);
+			r->le_smp = 0;
+			fprintf(stderr, "modelo: SMP: la confirmación del anfitrión no cuadra (¿el código mal tecleado?)\n");
+			return;
+		}
+		smp_s1(r->le_tk, r->le_srand, d + 1, r->le_stk);
+		o[0] = 0x04;
+		memcpy(o + 1, r->le_srand, 16);
+		manda_l2(r, 6, o, 17);
+		r->le_smp = 3;
+		return;
+	case 0x05:
+		r->le_smp = 0;
+		return;
+	}
+	fallo("SMP: algo que el aparato no espera", d[0]);
+}
+
+/* el GATT: el servicio HID con el modo de protocolo, la entrada de arranque
+ * (2A22h el teclado, 2A33h el ratón) con su CCCD y el mapa de informes */
+static void att_error(struct remoto *r, u8 op, u16 h, u8 cod)
+{
+	u8 o[5] = { 0x01, op, h, h >> 8, cod };
+
+	manda_l2(r, 4, o, 5);
+}
+
+static void att_r(struct remoto *r, const u8 *d, int n)
+{
+	u8 o[64];
+	u16 a, b, t;
+	int k = 0, inf = mod_le_informes && !r->le_kb;
+	u16 ult = inf ? H_REP_REF : H_MAPA;
+
+	if (n < 1)
+		return;
+	a = n >= 3 ? le16(d + 1) : 0;
+	b = n >= 5 ? le16(d + 3) : 0;
+	t = n >= 7 ? le16(d + 5) : 0;
+	switch (d[0]) {
+	case 0x02:
+		o[0] = 0x03, o[1] = 23, o[2] = 0;
+		manda_l2(r, 4, o, 3);
+		return;
+	case 0x10:		/* Read By Group Type: los servicios */
+		if (t != 0x2800) {
+			att_error(r, 0x10, a, 0x10);
+			return;
+		}
+		if (a > H_SERV) {
+			att_error(r, 0x10, a, 0x0A);
+			return;
+		}
+		o[0] = 0x11, o[1] = 6;
+		pon16(o + 2, H_SERV), pon16(o + 4, ult), pon16(o + 6, 0x1812);
+		manda_l2(r, 4, o, 8);
+		return;
+	case 0x08:		/* Read By Type: las características */
+		if (t != 0x2803) {
+			att_error(r, 0x08, a, 0x0A);
+			return;
+		}
+		if (!r->cifrado) {
+			att_error(r, 0x08, a, 0x05);	/* (sin cifrar, no: como los de verdad) */
+			return;
+		}
+		o[k++] = 0x09, o[k++] = 7;
+		if (a <= 0x0002 && b >= 0x0002)
+			pon16(o + k, 0x0002), o[k + 2] = 0x06, pon16(o + k + 3, H_PROTO), pon16(o + k + 5, 0x2A4E), k += 7;
+		if (a <= 0x0004 && b >= 0x0004)
+			pon16(o + k, 0x0004), o[k + 2] = 0x12, pon16(o + k + 3, H_ENTRADA), pon16(o + k + 5, r->le_kb ? 0x2A22 : 0x2A33), k += 7;
+		if (a <= 0x0007 && b >= 0x0007)
+			pon16(o + k, 0x0007), o[k + 2] = 0x02, pon16(o + k + 3, H_MAPA), pon16(o + k + 5, 0x2A4B), k += 7;
+		if (inf && a <= H_REP_DECL && b >= H_REP_DECL)
+			pon16(o + k, H_REP_DECL), o[k + 2] = 0x12, pon16(o + k + 3, H_REP), pon16(o + k + 5, 0x2A4D), k += 7;
+		if (k == 2)
+			att_error(r, 0x08, a, 0x0A);
+		else
+			manda_l2(r, 4, o, k);
+		return;
+	case 0x04:		/* Find Information */
+		o[k++] = 0x05, o[k++] = 1;
+		for (t = a; t <= b && t <= ult && k + 4 <= 22; t++) {
+			u16 u = t == 0x0001 ? 0x2800 : t == 0x0002 || t == 0x0004 || t == 0x0007 || t == H_REP_DECL ? 0x2803 : t == H_PROTO ? 0x2A4E :
+				t == H_ENTRADA ? (r->le_kb ? 0x2A22 : 0x2A33) : t == H_CCCD || t == H_REP_CCCD ? 0x2902 : t == H_REP ? 0x2A4D :
+				t == H_REP_REF ? 0x2908 : 0x2A4B;
+			pon16(o + k, t), pon16(o + k + 2, u), k += 4;
+		}
+		if (k == 2)
+			att_error(r, 0x04, a, 0x0A);
+		else
+			manda_l2(r, 4, o, k);
+		return;
+	case 0x52:		/* Write Command: el modo de protocolo */
+		if (a == H_PROTO && n >= 4 && r->cifrado)
+			r->le_proto = d[3];
+		return;
+	case 0x12:		/* Write Request: el CCCD */
+		if (!r->cifrado) {
+			att_error(r, 0x12, a, 0x05);
+			return;
+		}
+		if (a == H_CCCD && n >= 5) {
+			r->le_cccd = le16(d + 3) & 1;
+			r->protocolo = r->le_cccd ? r->le_proto : -1;
+			if (automatico && r->le_cccd && !r->le_kb)
+				programa(P_MUEVE, r - rem, 150);	/* (QEMU: «la persona» lo mueve) */
+			o[0] = 0x13;
+			manda_l2(r, 4, o, 1);
+			return;
+		}
+		if (inf && a == H_REP_CCCD && n >= 5) {
+			r->le_cccd_rep = le16(d + 3) & 1;
+			r->protocolo = r->le_cccd_rep ? r->le_proto : -1;
+			if (automatico && r->le_cccd_rep)
+				programa(P_MUEVE, r - rem, 150);
+			o[0] = 0x13;
+			manda_l2(r, 4, o, 1);
+			return;
+		}
+		att_error(r, 0x12, a, 0x03);
+		return;
+	case 0x0A:
+		if (a == H_PROTO && r->cifrado) {
+			o[0] = 0x0B, o[1] = r->le_proto;
+			manda_l2(r, 4, o, 2);
+			return;
+		}
+		if (inf && r->cifrado && (a == H_MAPA || a == H_REP_REF)) {
+			o[0] = 0x0B;
+			if (a == H_REP_REF) {
+				o[1] = 1, o[2] = 1;	/* (el informe 1, de entrada) */
+				manda_l2(r, 4, o, 3);
+			} else {
+				memcpy(o + 1, MAPA, 22);
+				manda_l2(r, 4, o, 23);
+			}
+			return;
+		}
+		att_error(r, 0x0A, a, r->cifrado ? 0x02 : 0x05);
+		return;
+	case 0x0C:		/* Read Blob: el resto del mapa */
+		if (inf && r->cifrado && a == H_MAPA && n >= 5 && b <= MAPA_N) {
+			int m = MAPA_N - b > 22 ? 22 : MAPA_N - b;
+			o[0] = 0x0D;
+			memcpy(o + 1, MAPA + b, m);
+			r->le_blobs++;
+			manda_l2(r, 4, o, 1 + m);
+			return;
+		}
+		att_error(r, 0x0C, a, r->cifrado ? 0x07 : 0x05);
+		return;
+	}
+	fallo("ATT: una petición que el aparato no sabe", d[0]);
+}
+
+/* LE Start Encryption: con la STK del emparejamiento o con su LTK */
+static void le_cifra(const u8 *p, int l)
+{
+	struct remoto *r = por_handle(le16(p));
+	u8 o[16];
+	int bien = 0, ahora_emp = 0;
+	static const u8 cero[10];
+
+	if (!r || !r->le) {
+		fallo("LE Start Encryption sin una conexión BLE", le16(p));
+		return;
+	}
+	if (r->le_smp == 3 && !memcmp(p + 2, cero, 10) && !memcmp(p + 12, r->le_stk, 16))
+		bien = ahora_emp = 1;
+	else if (r->le_con_ltk && le16(p + 10) == r->le_ediv && !memcmp(p + 2, r->le_rand, 8) && !memcmp(p + 12, r->le_ltk, 16))
+		bien = 1;
+	o[0] = bien ? 0 : 0x06;
+	pon16(o + 1, r->handle);
+	o[3] = bien;
+	ev(0x08, o, 4);
+	if (!bien) {
+		fprintf(stderr, "modelo: BLE: «%s»: el anfitrión cifra con una clave que no es la suya\n", r->nombre);
+		return;
+	}
+	r->cifrado = 1;
+	if (ahora_emp) {
+		/* el reparto de claves: la LTK, y su EDIV y su Rand */
+		u8 c[17];
+		int i;
+		for (i = 0; i < 16; i++)
+			r->le_ltk[i] = rand();
+		for (i = 0; i < 8; i++)
+			r->le_rand[i] = rand();
+		r->le_ediv = rand();
+		c[0] = 0x06;
+		memcpy(c + 1, r->le_ltk, 16);
+		manda_l2(r, 6, c, 17);
+		c[0] = 0x07;
+		pon16(c + 1, r->le_ediv);
+		memcpy(c + 3, r->le_rand, 8);
+		manda_l2(r, 6, c, 11);
+		r->le_con_ltk = 1;
+		r->le_smp = 0;
+		r->esperando = 0;
+		r->emparejable = 0;
+		mod_le_emparejados++;
+		mod_cambio_claves++;
+		fprintf(stderr, "modelo: BLE: «%s» emparejado (su LTK, dada)\n", r->nombre);
+	}
+}
+
+/* la LE Create Connection del anfitrión: a uno o con la lista */
+static void le_crea(const u8 *p, int l)
+{
+	int i, k;
+
+	if (le_pendiente) {
+		fallo("LE Create Connection con otra pendiente", 0);
+		return;
+	}
+	le_lista = p[4];
+	le_pendiente = 1;
+	le_quien = -1;
+	if (!le_lista) {
+		struct remoto *r = por_dir(p + 6);
+		if (r && r->le && r->encendido && (r->emparejable || r->le_con_ltk) && !r->conectado) {
+			le_quien = r - rem;
+			programa(P_LE_CONN, le_quien, 20);
+		}
+		return;
+	}
+	/* (con la lista: el primero de ella que se anuncie; mod_despierta) */
+	for (i = 0; i < N_REMOTOS; i++)
+		for (k = 0; k < n_wl; k++)
+			if (rem[i].le && !memcmp(le_wl[k] + 1, rem[i].dir, 6) && rem[i].encendido && rem[i].sale_el == 3 && !rem[i].conectado) {
+				le_quien = i;
+				programa(P_LE_CONN, i, 20);
+				return;
+			}
+}
+
+int mod_le_cifrado(int i) { return rem[i].conectado && rem[i].cifrado; }
+int mod_le_avisos(int i) { return rem[i].conectado && rem[i].le_cccd; }
+int mod_le_avisos_informe(int i) { return rem[i].conectado && rem[i].le_cccd_rep; }
+int mod_le_blobs(int i) { return rem[i].le_blobs; }
+int mod_le_protocolo(int i) { return rem[i].le_proto; }
+
 static void orden(const u8 *d, int n, int por_granel)
 {
 	u16 op = le16(d);
@@ -828,10 +1266,69 @@ static void orden(const u8 *d, int n, int por_granel)
 	case 0x0C01: case 0x0C45: case 0x0C24: case 0x0C18: case 0x080F: case 0x0C6D: case 0x2001: case 0x200B:
 		cc0(op);
 		return;
+	/* (BLE) conectar, la lista de aceptados, cifrar */
+	case 0x200D:
+		cs(op, 0);
+		le_crea(p, l);
+		return;
+	case 0x200E:
+		cc0(op);
+		if (le_pendiente) {
+			quita(P_LE_CONN);
+			{
+				struct remoto x;
+				memset(&x, 0, sizeof x);
+				le_conn_complete(&x, 0x02);
+			}
+		}
+		return;
+	case 0x2010:
+		n_wl = 0;
+		cc0(op);
+		return;
+	/* (Bluetooth-4) los búferes de LE (27 octetos, 8 a la vez, como la
+	 * RTL8723BS), los rasgos y la versión del otro, cambiar los parámetros */
+	case 0x2002:
+		o[0] = 0, o[1] = 27, o[2] = 0, o[3] = 8;
+		cc(op, o, 4);
+		return;
+	case 0x2016:
+	case 0x2013:
+		cs(op, 0);
+		if ((r = por_handle(le16(p)))) {
+			u8 q[12];
+			memset(q, 0, sizeof q);
+			q[0] = op == 0x2016 ? 0x04 : 0x03;
+			q[2] = r->handle, q[3] = r->handle >> 8;
+			if (op == 0x2016)
+				q[4] = 0x01;
+			else
+				memcpy(q + 4, p + 4, 6);	/* (el intervalo, la latencia y la supervisión pedidos) */
+			ev(0x3E, q, op == 0x2016 ? 12 : 10);
+		}
+		return;
+	case 0x041D:
+		cs(op, 0);
+		if ((r = por_handle(le16(p)))) {
+			u8 q[8] = { 0, r->handle, r->handle >> 8, 6, 93, 0, 0x01, 0x00 };
+			ev(0x0C, q, 8);
+		}
+		return;
+	case 0x2011:
+		if (n_wl < 8)
+			memcpy(le_wl[n_wl++], p, 7);
+		cc0(op);
+		return;
+	case 0x2019:
+		cs(op, 0);
+		le_cifra(p, l);
+		return;
 	case 0x200C:
 		le_scan = p[0];
 		if (le_scan && rem[R_BLE].encendido)
 			programa(P_LE, R_BLE, 30);
+		if (le_scan && rem[R_BLE_TECLADO].encendido)
+			programa(P_LE, R_BLE_TECLADO, 50);
 		cc0(op);
 		return;
 	case 0x0401:
@@ -1038,10 +1535,14 @@ static void acl(const u8 *d, int n)
 	pon16(e + 3, 1);
 	ev(0x13, e, 5);
 	if (!r) {
+		if (h == handle_caido)
+			return;	/* (lo que salió antes de enterarse del 3Eh: normal) */
 		fallo("ACL a una conexión que no hay", h);
 		return;
 	}
-	if (pb == 2) {
+	if (r->le && pb != 0 && pb != 1)
+		fallo("ACL por LE con la frontera de BR/EDR (10): un LE solo admite 00 («start non-flushable»)", pb);
+	if (pb == 2 || (r->le && pb == 0)) {
 		if (l < 2)
 			return;
 		r->ens_quiere = 4 + le16(d + 4);
@@ -1102,6 +1603,29 @@ void mod_tic(u32 t)
 				programa(P_LE, pend[i].r, 100);
 			}
 			break;
+		case P_LE_PARAM:
+			/* (Bluetooth-4) el ratón pide otros parámetros, como los de verdad */
+			if (r->conectado && r->le) {
+				u8 q[12] = { 0x12, 0x33, 8, 0, 0x06, 0, 0x0C, 0, 0, 0, 0xC8, 0 };
+				manda_l2(r, 5, q, 12);
+			}
+			break;
+		case P_LE_CONN:
+			if (le_pendiente && !r->conectado) {
+				le_conn_complete(r, 0);
+				if (pend[i].r == R_BLE && !mod_le_falla)
+					programa(P_LE_PARAM, R_BLE, 5);
+				if (mod_le_falla > 0) {
+					/* (Bluetooth-3) como en el Acer: conecta y a los 80 ms, 3Eh */
+					u8 o[4];
+					mod_le_falla--;
+					r->conectado = 0;
+					handle_caido = r->handle;
+					o[0] = 0, o[1] = r->handle, o[2] = r->handle >> 8, o[3] = 0x3E;
+					ev(0x05, o, 4);
+				}
+			}
+			break;
 		case P_TECLEA_CODIGO:
 			fprintf(stderr, "modelo: la persona teclea el código en «%s»\n", r->nombre);
 			mod_teclea_codigo(pend[i].r, r->codigo);
@@ -1133,8 +1657,13 @@ void mod_tic(u32 t)
 		case P_MUEVE:
 			if (r->conectado && r->cifrado && r->protocolo >= 0) {
 				static int k;
+				/* (MANDOS-1) el ratón del Acer: lo que mandaba de verdad (+1 -1, +2 -2, -1 -6) */
+				static const short ax[6] = { 1, 2, -1, 300, -300, 0 }, ay[6] = { -1, -2, -6, 200, -200, 0 };
 				if (k < 6) {
-					mod_mueve(pend[i].r, 10, 5, k == 4 ? 1 : 0, k == 5 ? 1 : 0);
+					if (mod_le_acer && rem[pend[i].r].le)
+						mod_mueve(pend[i].r, ax[k], ay[k], k == 4 ? 1 : 0, k == 5 ? 1 : 0);
+					else
+						mod_mueve(pend[i].r, 10, 5, k == 4 ? 1 : 0, k == 5 ? 1 : 0);
 					mod_movido++;
 					k++;
 					programa(P_MUEVE, pend[i].r, 10);
@@ -1146,7 +1675,10 @@ void mod_tic(u32 t)
 			}
 			break;
 		case P_DESPIERTA:
-			if (!r->conectado && r->con_clave) {
+			if (r->le && r->le_con_ltk && !r->conectado) {
+				fprintf(stderr, "modelo: «%s» se despierta y se anuncia (BLE)\n", r->nombre);
+				mod_despierta(pend[i].r);
+			} else if (!r->conectado && r->con_clave) {
 				if (scan_enable & 2) {
 					fprintf(stderr, "modelo: «%s» se despierta (una tecla) y se conecta solo\n", r->nombre);
 					mod_despierta(pend[i].r);
@@ -1162,7 +1694,10 @@ void mod_tic(u32 t)
 		if (r->conectado && r->sale_el == 1) {
 			/* (como los de verdad: lo pide en cuanto se conecta, antes de cifrar) */
 			r->sale_el = 2;
-			abre_el(r, 0x11);
+			if (!r->no_abre)
+				abre_el(r, 0x11);
+			else
+				fprintf(stderr, "modelo: «%s» se ha conectado solo y espera a que el anfitrión abra sus canales HID\n", r->nombre);
 		}
 	}
 }
@@ -1180,6 +1715,20 @@ void mod_despierta(int i)
 	u8 o[10];
 
 	r->encendido = 1;
+	if (r->le) {
+		/* (BLE) se anuncia: si el anfitrión espera con su lista, se conecta */
+		int k;
+		if (!r->le_con_ltk || r->conectado)
+			return;
+		r->sale_el = 3;
+		if (le_pendiente && le_lista)
+			for (k = 0; k < n_wl; k++)
+				if (!memcmp(le_wl[k] + 1, r->dir, 6)) {
+					le_quien = i;
+					programa(P_LE_CONN, i, 20);
+				}
+		return;
+	}
 	if (!r->con_clave || r->conectado || !(scan_enable & 2))
 		return;
 	memcpy(o, r->dir, 6);
@@ -1201,6 +1750,14 @@ int mod_tecla(int i, u8 mods, u8 uso)
 	u8 d[10] = { 0xA1, 0x01, mods, 0, uso, 0, 0, 0, 0, 0 };
 	int c = canal_int(r);
 
+	if (r->le) {
+		/* (BLE) una notificación de la entrada de arranque del teclado */
+		u8 q[11] = { 0x1B, H_ENTRADA, 0, mods, 0, uso, 0, 0, 0, 0, 0 };
+		if (!r->conectado || !r->cifrado || !r->le_cccd || !r->le_kb)
+			return -1;
+		manda_l2(r, 4, q, 11);
+		return 0;
+	}
 	if (!c || !r->cifrado)
 		return -1;
 	manda_l2(r, c, d, 10);
@@ -1213,6 +1770,27 @@ int mod_mueve(int i, int dx, int dy, int b, int rueda)
 	u8 d[6] = { 0xA1, 0x02, b, dx, dy, rueda };
 	int c = canal_int(r);
 
+	if (r->le) {
+		/* (BLE) una notificación de la entrada de arranque del ratón */
+		u8 q[6] = { 0x1B, H_ENTRADA, 0, b, dx, dy };
+		if (r->conectado && r->cifrado && r->le_cccd_rep && r->le_proto == 1 && !r->le_kb) {
+			u8 w[9] = { 0x1B, H_REP, 0, b, dx, dx >> 8, dy, dy >> 8, rueda };
+			if (mod_le_acer) {
+				/* (los 12 bits de X y los de Y, juntos en 3 octetos) */
+				w[4] = dx & 0xFF;
+				w[5] = ((dx >> 8) & 0x0F) | (dy & 0x0F) << 4;
+				w[6] = (dy >> 4) & 0xFF;
+				w[7] = rueda;
+				w[8] = 0;
+			}
+			manda_l2(r, 4, w, 9);
+			return 0;
+		}
+		if (!r->conectado || !r->cifrado || !r->le_cccd || r->le_kb)
+			return -1;
+		manda_l2(r, 4, q, 6);
+		return 0;
+	}
 	if (!c || !r->cifrado)
 		return -1;
 	manda_l2(r, c, d, r->protocolo == 1 ? 6 : 5);
@@ -1220,6 +1798,21 @@ int mod_mueve(int i, int dx, int dy, int b, int rueda)
 }
 
 int mod_en_cargador(void) { return cargador; }
+
+void mod_mando_sdp(int i, int modo) { rem[i].sdp_mal = modo; }
+void mod_no_abre(int i, int si) { rem[i].no_abre = si; }
+
+int mod_mando(int i, u16 b, int cruceta, u16 lx, u16 ly)
+{
+	struct remoto *r = &rem[i];
+	u8 d[13] = { 0xA1, 0x3F, b, b >> 8, cruceta, lx, lx >> 8, ly, ly >> 8, 0x00, 0x80, 0x00, 0x80 };
+	int c = canal_int(r);
+
+	if (!c || !r->cifrado)
+		return -1;
+	manda_l2(r, c, d, 13);
+	return 0;
+}
 
 void mod_auto(const char *t)
 {
@@ -1232,6 +1825,11 @@ void mod_auto(const char *t)
 		mod_emparejable(R_TECLADO, 1);
 	if (!rem[R_RATON].con_clave)
 		mod_emparejable(R_RATON, 1);
+	/* (BLE) el ratón BLE: a emparejar, o (ya emparejado) despierto al rato */
+	if (rem[R_BLE].le_con_ltk)
+		programa(P_DESPIERTA, R_BLE, 900);
+	else
+		mod_emparejable(R_BLE, 1);
 }
 
 int mod_guarda(const char *a)
@@ -1244,6 +1842,10 @@ int mod_guarda(const char *a)
 	for (i = 0; i < N_REMOTOS; i++) {
 		fwrite(&rem[i].con_clave, sizeof(int), 1, f);
 		fwrite(rem[i].clave, 16, 1, f);
+		fwrite(&rem[i].le_con_ltk, sizeof(int), 1, f);	/* (BLE) */
+		fwrite(rem[i].le_ltk, 16, 1, f);
+		fwrite(rem[i].le_rand, 8, 1, f);
+		fwrite(&rem[i].le_ediv, 2, 1, f);
 	}
 	fclose(f);
 	return 0;
@@ -1259,6 +1861,11 @@ int mod_lee(const char *a)
 	for (i = 0; i < N_REMOTOS; i++) {
 		if (fread(&rem[i].con_clave, sizeof(int), 1, f) != 1 || fread(rem[i].clave, 16, 1, f) != 1)
 			break;
+		if (fread(&rem[i].le_con_ltk, sizeof(int), 1, f) != 1 || fread(rem[i].le_ltk, 16, 1, f) != 1 || fread(rem[i].le_rand, 8, 1, f) != 1 ||
+		    fread(&rem[i].le_ediv, 2, 1, f) != 1)
+			break;
+		if (rem[i].le_con_ltk)
+			rem[i].emparejable = 0;
 		if (rem[i].con_clave)
 			rem[i].emparejable = 0;
 	}
@@ -1298,6 +1905,15 @@ void mod_inicia(int clase, const char *carpeta)
 	pon_remoto(R_ANTIGUO, "Teclado antiguo", 0x04, 0x000540, 2, 0, 1, 1, 0, desc_teclado, sizeof desc_teclado);
 	pon_remoto(R_BLE, "Ratón BLE", 0x05, 0, 3, 0, 0, 0, 0, 0, 0);
 	rem[R_BLE].le = 1;
+	pon_remoto(R_BLE_TECLADO, "Teclado BLE", 0x06, 0, 2, 0, 0, 0, 0, 0, 0);
+	rem[R_BLE_TECLADO].le = 1;
+	rem[R_BLE_TECLADO].le_kb = 1;
+	pon_remoto(R_MANDO, "Pro Controller", 0x07, 0x002508, 3, 1, 1, 0, 0, 0, 0);
+	rem[R_MANDO].sdp_mal = 1;
+	mod_le_falla = 0;
+	mod_le_informes = 0;
+	mod_le_acer = 0;
+	le_pendiente = 0, n_wl = 0;
 	free(fw_esperado);
 	fw_esperado = 0;
 	fw_n = fw_llegado = 0;

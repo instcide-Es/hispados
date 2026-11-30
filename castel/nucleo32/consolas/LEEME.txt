@@ -1,0 +1,67 @@
+LAS CONSOLAS DE HISPA-PENTIUM: HISPA-NES, HISPA-SYSTEM E HISPA-SPECTRUM
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Tres emuladores propios, escritos desde cero a partir de la documentación
+pública del hardware: Hispa-Nes, para los cartuchos de la NES (.NES, formato
+iNES), e Hispa-System, para los de la Master System (.SMS, y los .SG de la
+consola anterior), los mismos de Hispa-386 pasados a C; e Hispa-Spectrum,
+para el ZX Spectrum 48K y 128K (.Z80, .SNA, .TAP y .TZX). Están en Inicio >
+Todos los programas > Juegos. Las ROM comerciales no van con ellos: use sus
+propios volcados.
+
+Vienen con juegos nuestros: Cometas (HISPA1.NES) y Buzo (BUZO.SMS), y con
+MANDOS.NES y MANDOS.SMS, que pintan el mando y encienden cada botón que se
+pulsa (para ver que el mando llega a la consola).
+
+ABRIR UN CARTUCHO
+  Archivo > Abrir cartucho... (Ctrl+O). Arriba están las unidades (C:, D:,
+  la memoria USB...): elija una, baje por las carpetas con dos clics o con
+  Intro y abra el cartucho. La vez siguiente empieza en la última carpeta.
+  La partida de los cartuchos con pila se guarda en un .SAV al lado de la ROM
+  (si allí no se puede escribir, en la carpeta de ajustes del usuario).
+
+EN PAUSA
+  Al abrir un cartucho corre un segundo y se queda en pausa: cualquier tecla,
+  un clic en la imagen o un botón del mando siguen. P (o Home en el mando)
+  para y sigue. Se para sola, callada, si se abre un menú o se pasa a otra
+  ventana.
+
+LA IMAGEN
+  Ver > Tamaño x1 a x4, o F11 a pantalla completa (la mayor escala entera que
+  quepa; Esc o F11 vuelven). En Hispa-System, Ver > NTSC (60) o PAL (50).
+
+TECLAS (se cambian en Mandos > Teclas y botones del mando)
+  Hispa-Nes: flechas, X = A, Z = B, Mayús = Select, Intro = Start.
+  Hispa-System: flechas, Z = botón 1, X = botón 2, Intro = Pausa.
+  P pausa, F2 reiniciar, F11 pantalla completa, F1 la ayuda.
+
+MANDOS (USB y Bluetooth)
+  Cualquier mando que tenga el sistema (Configuración > Mandos de juego para
+  probarlo). La cruceta o la palanca izquierda mueven.
+  Pro Controller: A o X = A (botón 2), B o Y = B (botón 1), - = Select,
+  + = Start (o Pausa), Home = parar y seguir.
+  DualShock 4: Círculo o Triángulo = A, Cruz o Cuadrado = B, Share, Options,
+  PS = parar y seguir.
+  Otros: los botones 1 a 4 (como en Hispa-386). Con dos mandos, el segundo
+  es el jugador 2.
+
+HISPA-SPECTRUM (ZX SPECTRUM 48K Y 128K)
+  Las ROM del Spectrum no son libres y no vienen con Hispa-Spectrum. La
+  primera vez las pide: ponga las suyas en una carpeta (por ejemplo
+  D:\ROMS\ZX): 48.rom (16 KB) para el 48K y, para el 128K, 128-0.rom y
+  128-1.rom (16 KB cada una) o 128.rom (las dos juntas, 32 KB). Elija una
+  de ellas en la ventana y se recordará la carpeta (Archivo > Dónde están
+  las ROM... para cambiarla).
+  Archivo > Abrir... (F3): instantáneas .Z80 (versiones 1, 2 y 3) y .SNA,
+  y cintas .TAP y .TZX (carga rápida: se teclea solo LOAD "" en el 48K o
+  se elige el cargador en el 128K). Archivo > Encender un 48K o un 128K
+  deja el BASIC de su ROM.
+  El teclado del Spectrum está sobre el español: cada letra y número en su
+  sitio; CAPS SHIFT es Mayús y SYMBOL SHIFT, Control (o Alt Gr); Retroceso
+  borra y las flechas mueven el cursor. F1 enseña una ventanita con el
+  teclado del Spectrum y lo que hay que pulsar. F5 pausa, F2 reinicia.
+  El mando hace de joystick: Mandos > Kempston, Sinclair 1 (6, 7, 8, 9 y
+  0) o de cursores (5, 6, 7, 8 y 0). Se recuerda para cada programa.
+  Vienen dos programas nuestros de prueba: PRUEBA48.Z80 y PRUEB128.Z80
+  (una casilla que se mueve con el mando, O y P; el de 128K suena por el
+  chip AY).

@@ -21,6 +21,8 @@
 #     cdrom.cas lo pide otra vez en crudo y suena igual.
 #  4. En el escritorio: Mi equipo enseña «CD de música (3 pistas)» y dos clics
 #     lo abren en el Reproductor, que suena.
+#  5. (0.8.15) Dentro del CD, en Mi equipo: «Pista 01.cda»... con su duración
+#     (nada de la carpeta de antes); Intro en una: el Reproductor, desde ella.
 
 parte_cdmusica() {
 echo "== (CD-MÚSICA) Hispa-Pentium: un CD de música de verdad (por USB, con usbredir): Mi equipo y el Reproductor =="
@@ -74,7 +76,7 @@ for v in "normal::READ CD lba=[0-9]* n=1 clase=1 campos=10" "sin-cdda:--sin-cdda
   usbcd
   MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes \
     QEMU_MAS="-audiodev wav,id=snd0,path=$Y/$n.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" "reproduce /cd /volumen 100" ":pausa 30" > $Y/$n.sal 2>&1
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" "reproduce /cd /volumen 100" ":pausa 45" > $Y/$n.sal 2>&1
   kill $PID 2> /dev/null; wait $PID 2> /dev/null
   tr -d '\r' < $Y/$n.sal > $Y/$n.txt
   cp $Y/lector.log $Y/lector_$n.log
@@ -84,8 +86,8 @@ for v in "normal::READ CD lba=[0-9]* n=1 clase=1 campos=10" "sin-cdda:--sin-cdda
       "^  pista  1: desde el sector      0,  0:08 (de sonido)$" "^  pista  3: desde el sector   1050,  0:05 (de sonido)$" \
       "^Extracción digital (READ CD, 2352 octetos por sector): BIEN" "^Tarjeta de sonido (SONIDO.BIN): a 48000 Hz"
   fi
-  # (READ(10) del 17 es de la BIOS de QEMU, que busca El Torito)
-  if grep -q "$l" $Y/lector.log && ! grep -v "READ lba=17$" $Y/lector.log | grep -q "READ lba="; then
+  # (lo de antes de mirar el CD, READ lba=17 al enchufarlo, no es del sonido)
+  if grep -q "$l" $Y/lector.log && ! sed -n '/READ TOC/,$p' $Y/lector.log | grep -q "READ lba="; then
     ok "$n: el sonido, con READ CD ($(grep -m1 -o "$l" $Y/lector.log)$([ $n = sin-cdda ] && echo "; y luego, en crudo: $(grep -c 'clase=0 campos=F8' $Y/lector.log) sectores"))"
   else ko "$n: lo pedido al lector: $(grep "READ" $Y/lector.log | head -3 | tr '\n' ' ')"; fi
   s=$(python3 -I $Q/mide_tono.py $Y/$n.wav 440:660 523:784 880:1320 2>&1)
@@ -97,12 +99,51 @@ lector || { ko "lector_usb.py no arranca"; return; }
 usbcd
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="-audiodev wav,id=snd0,path=$Y/escritorio.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 490 158" ":pausa 9" ":captura cdm_repro" ":pausa 14" > $Y/escritorio.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":captura cdm_equipo" ":doble 560 162" ":pausa 10" ":captura cdm_repro0" ":pausa 6" ":captura cdm_repro" ":pausa 6" ":captura cdm_repro2" ":pausa 12" > $Y/escritorio.sal 2>&1
 kill $PID 2> /dev/null; wait $PID 2> /dev/null
-miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 515 133 525 143 "CD de música (D:)" texto 515 151 525 161 "CD de música (3 pistas)"
-tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
-S=$Y/escritorio.txt
-mira "dos clics en él lo abren en el Reproductor, con las tres pistas" "^escritorio: lanzo .EQUIPO.BIN" "^unica: en marcha REPRODUC.BIN" "^reproductor: ventana [0-9]*x[0-9]*; 3 canciones"
+# (QEMU pone su lector IDE, C:, sin disco: el CD de música, D:, es el segundo)
+miracap "Mi equipo enseña el CD de música con sus pistas" cdm_equipo negrita 210 130 790 300 "CD de música (D:)" texto 210 130 790 300 "CD de música (3 pistas)"
+# (0.8.15) el Reproductor abierto con la pista: su ventana se llama
+# «Reproductor - Pista N» (la que suena: según lo deprisa que vaya el
+# anfitrión, la 1, la 2 o la 3; vale cualquiera de las tres capturas) y dice
+# por el puerto serie que tiene las tres. (La lista no se puede mirar en la
+# captura: el Reproductor pinta con sus letras DejaVu de 12, que
+# mira_captura.py no conoce; antes se buscaban con la letra del sistema y no
+# casaba nunca)
+cdm_tres() {
+  local c n
+  tr -d '\r' < $Y/escritorio.sal | grep -q "^reproductor: ventana [0-9]*x[0-9]*; 3 canciones" || { echo "el Reproductor no dice «3 canciones»" > $G/cap.txt; return 1; }
+  for c in cdm_repro0 cdm_repro cdm_repro2; do
+    [ -f $G/$c.ppm ] || continue
+    for n in 1 2 3; do cap $G/$c.ppm negrita 20 25 400 60 "Reproductor - Pista $n" && return 0; done
+  done
+  return 1
+}
+if cdm_tres; then ok "dos clics en él lo abren en el Reproductor, con las tres pistas («Reproductor - Pista N» y «3 canciones»)"
+else ko "dos clics en él lo abren en el Reproductor, con las tres pistas:"; sed 's/^/        /' $G/cap.txt | head -6; fi
 s=$(python3 -I $Q/mide_tono.py $Y/escritorio.wav 440:660 523:784 880:1320 2>&1)
 case "$s" in BIEN*) ok "y suena: las tres pistas ($s)" ;; *) ko "el escritorio: lo grabado: $s" ;; esac
+# ---- 4. (0.8.15) Mi equipo, dentro del CD de música: sus pistas, como archivos ----
+# (el ASUS, 28/11: al ir al CD de música no pasaba nada y se quedaban los
+# archivos de la carpeta de antes). Primero una carpeta con archivos (M:, la de los módulos),
+# luego D: por la dirección (Ctrl+L): las pistas «Pista 01.cda»... con su
+# duración, nada de lo de antes; y Intro en la segunda: el Reproductor, desde ella
+: > $Y/lector.log
+lector || { ko "lector_usb.py no arranca"; return; }
+usbcd
+CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
+  QEMU_MAS="-audiodev wav,id=snd0,path=$Y/pista.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":tecla ctrl-l" ":escribe m:" ":tecla ret" ":pausa 3" ":captura cdm_m" \
+  ":tecla ctrl-l" ":escribe d:" ":tecla ret" ":pausa 3" ":captura cdm_pistas" ":tecla right" ":tecla ret" ":pausa 9" ":captura cdm_desde" ":pausa 12" > $Y/pistas.sal 2>&1
+kill $PID 2> /dev/null; wait $PID 2> /dev/null
+miracap "Mi equipo, en D: (el CD de música): sus pistas como archivos, con la duración de cada una" cdm_pistas \
+  texto 200 60 790 540 "Pista 01.cda" texto 200 60 790 540 "Pista 02.cda" texto 200 60 790 540 "Pista 03.cda" texto 200 60 790 540 "0:08" texto 200 60 790 540 "0:05"
+miracap "antes, M: (los módulos), con sus archivos" cdm_m texto 200 60 790 540 "EQUIPO.BIN" texto 200 60 790 540 "SONIDO.BIN"
+miracap "y en D:, nada de lo que se veía antes (M:, con EQUIPO.BIN y SONIDO.BIN)" cdm_pistas notexto 200 60 790 540 "SONIDO.BIN" notexto 200 60 790 540 "EQUIPO.BIN"
+s=$(python3 -I $Q/mide_tono.py $Y/pista.wav 523:784 880:1320 2>&1)
+l=$(python3 -I $Q/mide_tono.py $Y/pista.wav 440:660 2>&1)
+case "$s" in
+  BIEN*) case "$l" in BIEN*) ko "Intro en la pista 2: suena también la 1 ($l)" ;; *) ok "Intro en «Pista 02.cda»: el Reproductor toca el CD desde la pista 2 (la 1 no suena: $s)" ;; esac ;;
+  *) ko "Intro en la pista 2: lo grabado: $s" ;;
+esac
 }

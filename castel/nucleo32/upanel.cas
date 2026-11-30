@@ -19,6 +19,10 @@
 ;    PANEL /ENERGIA      apagar la pantalla, la batería baja, el botón de encendido
 ;    PANEL /PERSONALIZA  el tema de los colores, el tapiz (o una imagen, con
 ;                        el Mirador) y el dock
+;    PANEL /FORMA        (TABLETA) la forma de uso: Escritorio, Tableta o
+;                        Automático (sin teclado, pregunta si pasa a tableta);
+;                        el tamaño de la letra del modo tableta, y el teclado
+;                        en pantalla: el corrector y la corrección automática
 ;
 ;  Cada cosa se cambia al momento: el núcleo la pone y la guarda en
 ;  PANEL.INI (la llamada 174, panelaj.cas), y la vuelve a poner al arrancar.
@@ -41,8 +45,9 @@ módulo UPanel
     constante S_RED = 3
     constante S_ENERGÍA = 4
     constante S_PERSONALIZA = 5
-    constante N_SECCIONES = 6
-    constante S_PUNTERO = 6                     ; (PUNTEROS) Ratón > Puntero (no va en la columna: se llega desde Ratón)
+    constante S_FORMA = 6                       ; (TABLETA) la forma de uso
+    constante N_SECCIONES = 7
+    constante S_PUNTERO = 7                     ; (PUNTEROS) Ratón > Puntero (no va en la columna: se llega desde Ratón)
     constante ID_PUNTERO = 90                   ; (PUNTEROS) el botón «Puntero...» de Ratón
 
     ; ---- los controles ----
@@ -87,6 +92,11 @@ módulo UPanel
     constante ID_TP_ESCRIBIR = 75
     constante ID_TP_VELOCIDAD = 76
     constante ID_TP_ZONA = 77
+    constante ID_FORMA = 81                     ; (TABLETA) 81, 82 y 83: Escritorio, Tableta, Automático
+    constante ID_PREGUNTAR = 84
+    constante ID_LETRA_T = 85                   ; 85, 86 y 87: normal, grande, muy grande
+    constante ID_CORRECTOR = 88
+    constante ID_AUTOCORRIGE = 89
 
     constante DOBLES = "Muy r\xA0pido (0,2 s)|R\xA0pido (0,3 s)|Normal (0,45 s)|Lento (0,6 s)|Muy lento (0,9 s)"
     constante RUEDAS = "3 renglones (como siempre)|6 renglones|9 renglones|12 renglones|15 renglones"
@@ -458,6 +468,7 @@ módulo UPanel
             caso S_RED: devolver "Red y Wi-Fi"
             caso S_ENERGÍA: devolver "Energ\xA1a"
             caso S_PUNTERO: devolver "Rat\xA2n > Puntero"
+            caso S_FORMA: devolver "Forma de uso"      ; (TABLETA)
         fin
         devolver "Personalizaci\xA2n"
     fin
@@ -469,8 +480,17 @@ módulo UPanel
             caso S_TECLADO: devolver IP_TECLADO
             caso S_RED: devolver IP_RED
             caso S_ENERGÍA: devolver IP_ENERGÍA
+            caso S_FORMA: devolver IP_PANTALLA          ; (TABLETA)
         fin
         devolver IP_PERSONALIZA
+    fin
+
+    ; (0.8.16) las secciones de la columna: «Forma de uso» (la última) solo
+    ; si hace falta (una pantalla táctil...: AJ_HAY_FORMA) o si es la de ahora;
+    ; en un PC de mesa, las seis de siempre (y el Tabulador, como siempre)
+    función n_secciones(): nat32
+        si sección = S_FORMA o ajuste(AJ_HAY_FORMA) = 1 entonces devolver N_SECCIONES fin
+        devolver N_SECCIONES - 1
     fin
 
     ; la columna de la izquierda: las secciones (la de ahora, con su borde grueso)
@@ -481,7 +501,7 @@ módulo UPanel
         al := LT * 2 + 8 * E
         caja(0, 0, sx - LA div 2, abajo, 0xDCE6F2)
         yy := 2 * LA div 2
-        para k desde 0 hasta N_SECCIONES - 1 hacer
+        para k desde 0 hasta n_secciones() - 1 hacer
             si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces      ; (PUNTEROS) en Puntero, Ratón elegido
                 caja(LA div 2, yy, an, al, C_AZUL)
                 caja(LA div 2 + 3 * E + 1, yy + 3 * E + 1, an - 6 * E - 2, al - 6 * E - 2, C_AZUL_CLARO)
@@ -674,6 +694,63 @@ módulo UPanel
         desplegable(ID_BLOQ_NUM, sx, yy, an * 2 div 3, "Bloq Num al arrancar", BLOQ_NUMS, elegida(ID_BLOQ_NUM), falso)
     fin
 
+    ; (TABLETA) la forma de uso: tres botones grandes (el elegido, con su
+    ; borde grueso y «(elegido)»: no solo el color), lo de preguntar, el
+    ; tamaño del modo tableta y el teclado en pantalla
+    función botón_elegido(id: nat32, x: ent32, yy: ent32, t: puntero a byte, elegido: bool): ent32
+        variable r: arreglo [64] de byte
+        copiar(r, t)
+        si elegido entonces concatenar(r, " (elegido)") fin
+        si elegido entonces caja(x - 3 * E, yy - 3 * E, ancho_botón(r) + 6 * E, alto_botón() + 6 * E, C_TINTA) fin
+        devolver botón(id, x, yy, r, elegido, falso)
+    fin
+
+    función pinta_forma(yy: ent32, abajo: ent32)
+        variable f, k: nat32
+        variable x: ent32
+        f := ajuste(AJ_FORMA)
+        negrita(sx, yy, "\xA8C\xA2mo prefiere usar el equipo?", C_TINTA)
+        yy := yy + LT + 3 * E
+        x := sx + 3 * E
+        x := x + botón_elegido(ID_FORMA, x, yy, "Escritorio", f = 0) + LA + 6 * E
+        x := x + botón_elegido(ID_FORMA + 1, x, yy, "Tableta", f = 1) + LA + 6 * E
+        botón_elegido(ID_FORMA + 2, x, yy, "Autom\xA0tico", f = 2)
+        yy := yy + alto_botón() + 5 * E
+        según nat16(f)
+            caso 0: Controles.texto(sx, yy, "Escritorio: la barra de tareas, las ventanas y el rat\xA2n (o el touchpad)", C_SUAVE)
+            caso 1: Controles.texto(sx, yy, "Tableta: los programas a pantalla completa, iconos grandes y el teclado en pantalla", C_SUAVE)
+            si no: Controles.texto(sx, yy, "Autom\xA0tico: con teclado, el escritorio; sin teclado, pregunta si pasa a tableta", C_SUAVE)
+        fin
+        yy := yy + LT + 2 * E
+        si ajuste(AJ_EN_TABLETA) = 1 entonces Controles.texto(sx, yy, "Ahora: en modo tableta", C_TINTA) sino Controles.texto(sx, yy, "Ahora: en el escritorio", C_TINTA) fin
+        yy := yy + LT + 3 * E
+        si f = 2 entonces
+            casilla(ID_PREGUNTAR, sx, yy, "Preguntar al quitar el teclado si pasa a tableta", ajuste(AJ_NO_PREGUNTAR) = 0)
+            yy := yy + LT + 4 * E
+        fin
+        caja(sx, yy, ancho - sx - LA, 1, C_BORDE)
+        yy := yy + 3 * E
+        negrita(sx, yy, "Tama\xA4o de la letra y los iconos en modo tableta", C_TINTA)
+        yy := yy + LT + 3 * E
+        k := ajuste(AJ_LETRA_TABLETA)
+        x := sx + 3 * E
+        x := x + botón_elegido(ID_LETRA_T, x, yy, "Normal", k = 0) + LA + 6 * E
+        x := x + botón_elegido(ID_LETRA_T + 1, x, yy, "Grande", k = 1) + LA + 6 * E
+        botón_elegido(ID_LETRA_T + 2, x, yy, "Muy grande", k = 2)
+        yy := yy + alto_botón() + 6 * E
+        caja(sx, yy, ancho - sx - LA, 1, C_BORDE)
+        yy := yy + 3 * E
+        negrita(sx, yy, "El teclado en pantalla", C_TINTA)
+        yy := yy + LT + 3 * E
+        casilla(ID_CORRECTOR, sx, yy, "Corrector: proponer palabras encima del teclado", ajuste(AJ_CORRECTOR) = 1)
+        yy := yy + LT + 3 * E
+        si ajuste(AJ_CORRECTOR) = 1 entonces
+            casilla(ID_AUTOCORRIGE, sx, yy, "Corregir solo lo muy seguro (al pulsar el espacio o un signo)", ajuste(AJ_AUTOCORRIGE) = 1)
+            yy := yy + LT + 3 * E
+        fin
+        Controles.texto(sx, yy, "Las palabras que no deja corregir las aprende (las de Pluma: \\DOCUMENT\\PROPIAS.TXT)", C_SUAVE)
+    fin
+
     función pinta_red(yy: ent32, abajo: ent32)
         variable ip, e, p, k: nat32
         variable t: arreglo [80] de byte
@@ -841,6 +918,7 @@ módulo UPanel
                 caso S_RED: pinta_red(yy, abajo)
                 caso S_ENERGÍA: pinta_energía(yy, abajo)
                 caso S_PUNTERO: pinta_puntero_panel(sx, yy, abajo)      ; (PUNTEROS)
+                caso S_FORMA: pinta_forma(yy, abajo)                    ; (TABLETA)
                 si no: pinta_personaliza(yy, abajo)
             fin
             ; (PUNTEROS) en Ratón, abajo: «Puntero...»; en Puntero, volver a Ratón
@@ -896,7 +974,7 @@ módulo UPanel
         variable v: nat32
         variable r: nat32
         variable volver: bool
-        si id >= ID_SECCIÓN y id < ID_SECCIÓN + N_SECCIONES entonces
+        si id >= ID_SECCIÓN y id < ID_SECCIÓN + n_secciones() entonces
             a_sección(id - ID_SECCIÓN)
             devolver
         fin
@@ -960,6 +1038,11 @@ módulo UPanel
                     copiar(aviso, "En el Mirador: abra la imagen y elija \xAEUsar como fondo de escritorio\xAF")
                 fin
             caso ID_DOCK: pon(AJ_DOCK, 1 - ajuste(AJ_DOCK))
+            caso ID_FORMA, ID_FORMA + 1, ID_FORMA + 2: pon(AJ_FORMA, id - ID_FORMA)     ; (TABLETA)
+            caso ID_PREGUNTAR: pon(AJ_NO_PREGUNTAR, 1 - ajuste(AJ_NO_PREGUNTAR))
+            caso ID_LETRA_T, ID_LETRA_T + 1, ID_LETRA_T + 2: pon(AJ_LETRA_TABLETA, id - ID_LETRA_T)
+            caso ID_CORRECTOR: pon(AJ_CORRECTOR, 1 - ajuste(AJ_CORRECTOR))
+            caso ID_AUTOCORRIGE: pon(AJ_AUTOCORRIGE, 1 - ajuste(AJ_AUTOCORRIGE))
         fin
     fin
 
@@ -978,7 +1061,7 @@ módulo UPanel
         fin
         si c = TECLA_CTRL_TAB o c = TECLA_CTRL_MAYÚS_TAB entonces
             si sección = S_PUNTERO entonces sección := S_RATÓN fin      ; (PUNTEROS) Puntero va con Ratón
-            si no pregunta_salto entonces a_sección(otra_pestaña(sección, N_SECCIONES, 0, c = TECLA_CTRL_TAB)) fin
+            si no pregunta_salto entonces a_sección(otra_pestaña(sección, n_secciones(), 0, c = TECLA_CTRL_TAB)) fin
             devolver
         fin
         k := clase_de(foco)
@@ -1004,9 +1087,9 @@ módulo UPanel
             devolver
         fin
         ; en la columna de la izquierda, arriba y abajo: la sección
-        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + N_SECCIONES y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
+        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + n_secciones() y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
             si c = TECLA_ARRIBA y foco > ID_SECCIÓN entonces foco := foco - 1 fin
-            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + N_SECCIONES entonces foco := foco + 1 fin
+            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + n_secciones() entonces foco := foco + 1 fin
             a_sección(foco - ID_SECCIÓN)
             devolver
         fin
@@ -1049,6 +1132,7 @@ módulo UPanel
             si iguales_sin_caja(p, "/ENERGIA") entonces sección := S_ENERGÍA fin
             si iguales_sin_caja(p, "/PERSONALIZA") entonces sección := S_PERSONALIZA fin
             si iguales_sin_caja(p, "/PUNTERO") entonces sección := S_PUNTERO fin      ; (PUNTEROS)
+            si iguales_sin_caja(p, "/FORMA") entonces sección := S_FORMA fin          ; (TABLETA)
         fin
         zonas_texto[0] := 0
         para k desde 0 hasta N_ZONAS - 1 hacer

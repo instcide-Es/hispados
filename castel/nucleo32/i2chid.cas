@@ -113,6 +113,7 @@ módulo I2chid
     variable giro: nat32                        ; «tactil=»: 1 cambia X e Y, 2 da la vuelta a X, 4 a Y
     variable teclas_guion: nat32 = 0xFFFFFFFF   ; («tactilsim») las teclas al empezar
     público variable informes, malos, fallos: nat32
+    público variable largos, soltados_sin_aviso, basura: nat32  ; (TABLETA-3) los informes más largos que lo que se lee (se miran igual); los dedos levantados sin su informe
     variable tps: arreglo [MAX_TP] de Tp
     variable en_marcha: bool
     variable ent: arreglo [CABE_ENTRADA] de byte
@@ -390,7 +391,10 @@ módulo I2chid
         dd[3] := tps[ti].dis.rueda_bits
         apunta("i2c-hid:   el ratón: informe %u, %u botones, X e Y de %u bits, rueda de %u bits\n", dd)
         ; el modo de entrada, a «ratón»
-        si tps[ti].dis.modo y tps[ti].dis.modo_largo <= 16 entonces
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
             llenar(z, 16, 0)
             n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)
             r := manda(fichas[k], c, buf, n)
@@ -422,6 +426,10 @@ módulo I2chid
 
     ; (TÁCTIL) la ficha k es una pantalla táctil (su controladora c): el
     ; modo del dispositivo a 2 (varios dedos) y en marcha
+    función modo_cabe(ref d: Diseño): bool
+        devolver d.modo y d.modo_largo >= 1 y d.modo_largo <= 16 y d.modo_bits >= 1 y d.modo_bits <= 32 y d.modo_bit + d.modo_bits <= d.modo_largo * 8
+    fin
+
     función pon_táctil(k: nat32, ti: nat32, c: nat32): bool
         variable z: arreglo [16] de byte
         variable n, r: nat32
@@ -435,7 +443,10 @@ módulo I2chid
         sino
             apunta("i2c-hid:   la pantalla táctil: informe %u, X de 0 a %u e Y de 0 a %u (%u bits)\n", dd)
         fin
-        si tps[ti].dis.modo y tps[ti].dis.modo_largo <= 16 entonces
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
             llenar(z, 16, 0)
             z[tps[ti].dis.modo_bit >> 3] := 2
             n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)
@@ -522,9 +533,15 @@ módulo I2chid
         variable dx, dy, ux, uy: nat32
         si x > t.x0 entonces dx := x - t.x0 sino dx := t.x0 - x fin
         si yy > t.y0 entonces dy := yy - t.y0 sino dy := t.y0 - yy fin
-        ux := t.dis.t_x_máx div 40 + 1          ; el 2,5 % de lo ancho y de lo alto
-        uy := t.dis.t_y_máx div 40 + 1
+        ; (TABLETA-3) unos 10 puntos de la pantalla (antes, el 2,5 %: 32 en la Acer)
+        ux := t.dis.t_x_máx * 10 div nat32(mayor_que_uno(pantalla.ancho)) + 1
+        uy := t.dis.t_y_máx * 10 div nat32(mayor_que_uno(pantalla.alto)) + 1
         devolver dx > ux o dy > uy
+    fin
+
+    función mayor_que_uno(n: ent32): ent32
+        si n < 1 entonces devolver 1 fin
+        devolver n
     fin
 
     ; (TÁCTIL) un informe de la pantalla táctil
@@ -559,7 +576,9 @@ módulo I2chid
                 ; se mueve: arrastrar, con el principal pulsado desde donde tocó
                 t.arrastra := cierto
                 arrastres := arrastres + 1
+                toque_arrastre := cierto            ; (TABLETA) es un arrastre del dedo
                 a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                toque_arrastre := falso
                 a_la_flecha(t, x, yy, BOTÓN_IZQUIERDO)
             fin
             t.xa := x
@@ -596,7 +615,8 @@ módulo I2chid
     ; del que no se sabe nada en 2 s, soltado
     función mira_mantener(ref t: Tp)
         si no t.abajo entonces devolver fin
-        si no t.arrastra y no t.derecho y tics - t.t0 >= 80 entonces
+        ; (TABLETA-3) mantener: 0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s)
+        si no t.arrastra y no t.derecho y tics - t.t0 >= 60 entonces
             t.derecho := cierto
             secundarios := secundarios + 1
             a_la_flecha(t, t.x0, t.y0, BOTÓN_DERECHO)
@@ -607,10 +627,22 @@ módulo I2chid
                 apunta("i2c-hid: pantalla táctil: mantenido: el botón secundario en (%d, %d)\n", dd)
             fin
         fin
-        si tics - t.visto > 200 entonces
+        ; (TABLETA-3) con el dedo puesto, la pantalla manda un informe cada pocos
+        ; ms: si en 150 ms no llega ninguno, el dedo se ha levantado (se ha
+        ; perdido el informe de soltar). Antes eran 2 s, y mientras tanto saltaba
+        ; el botón secundario
+        si tics - t.visto > 15 entonces
             t.abajo := falso
-            si t.arrastra entonces a_la_flecha(t, t.xa, t.ya, 0) fin
-            apunta0("i2c-hid: pantalla táctil: 2 s sin saber del dedo: se da por soltado\n")
+            soltados_sin_aviso := soltados_sin_aviso + 1
+            si t.arrastra entonces
+                a_la_flecha(t, t.xa, t.ya, 0)
+            sino si no t.derecho entonces
+                ; (era un toque: un clic donde se tocó)
+                clics := clics + 1
+                a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                a_la_flecha(t, t.x0, t.y0, 0)
+            fin
+            si soltados_sin_aviso <= 5 entonces apunta0("i2c-hid: pantalla táctil: 150 ms sin saber del dedo: se da por levantado\n") fin
         fin
     fin
 
@@ -742,9 +774,26 @@ módulo I2chid
                         fin
                         largo := nat32(ent[0]) ob (nat32(ent[1]) << 8)
                         si largo = 0 o largo = 0xFFFF entonces romper fin
-                        si largo < 2 o largo > tps[i - 1].máx entonces
-                            malos := malos + 1
+                        ; (TABLETA-4) la FocalTech, sin nada listo, da largos basura (1,
+                        ; 12288, 51200, 65295...): no hay informe (sin contarlo como malo;
+                        ; al registro, solo las dos primeras veces)
+                        si largo < 2 o largo > 4 * tps[i - 1].máx + 64 entonces
+                            basura := basura + 1
+                            si basura <= 2 entonces apunta2("i2c-hid: largo sin sentido (%u, empieza por %04Xh): aún no hay informe\n", largo, nat32(ent[2]) ob (nat32(ent[3]) << 8)) fin
                             romper
+                        fin
+                        si largo < 2 entonces
+                            malos := malos + 1
+                            si malos <= 8 entonces apunta3("i2c-hid: informe malo: largo %u (se leen %u); empieza por %08Xh\n", largo, tps[i - 1].máx, nat32(ent[0]) ob (nat32(ent[1]) << 8) ob (nat32(ent[2]) << 16) ob (nat32(ent[3]) << 24)) fin
+                            romper
+                        fin
+                        si largo > tps[i - 1].máx entonces
+                            ; (TABLETA-3) más largo de lo que se ha leído (el máximo de su
+                            ; descriptor, o lo que cabe aquí): lo leído vale (el primer dedo
+                            ; va al principio). Antes se tiraba: se perdían los de soltar
+                            largos := largos + 1
+                            si largos <= 4 entonces apunta2("i2c-hid: informe de %u octetos (se leen %u): se mira lo leído\n", largo, tps[i - 1].máx) fin
+                            largo := tps[i - 1].máx
                         fin
                         llega(tps[i - 1], puntero(nat32(dirección(ent[2]))), largo - 2)
                         j := j + 1

@@ -72,6 +72,78 @@ u32 sys_cerrar_ventana(u32 v) { return sc(33, v, 0, 0); }
 u32 sys_titulo(u32 v, const char *t) { return sc(36, v, LIN(t), 0); }
 u32 sys_suceso(u32 v, Suceso *s) { return sc(35, v, LIN(s), 0); }
 
+/* ---- (MULTIMEDIA) la llamada 250 ---- */
+int sys_mm(void)
+{
+	static int hay = -1;
+	if (hay < 0)
+		hay = !ES_ERROR(sc(250, 0, 0, 0));
+	return hay;
+}
+u64 sys_reloj_us(void)
+{
+	u32 v[2];
+	sc(250, 0, LIN(v), 0);
+	return ((u64)v[1] << 32) | v[0];
+}
+void sys_dormir_us(u32 us)
+{
+	u32 n = gc_suelta_todo();
+	sc(250, 1, us, 0);
+	gc_retoma(n);
+}
+u32 sys_refresco(int componer)
+{
+	u32 n, r;
+	if (!sys_mm())
+		return 0;
+	n = gc_suelta_todo();
+	r = sc(250, 2, componer ? 1 : 0, 0);
+	gc_retoma(n);
+	return ES_ERROR(r) ? 0 : r;
+}
+u32 sys_info_refresco(u32 *d)
+{
+	if (!sys_mm())
+		return 0;
+	return sc(250, 3, LIN(d), 0) == 1;
+}
+u32 sys_sucesos_mm(u32 *desde, SucesoMM *d, u32 caben, u32 *perdidos)
+{
+	u32 p[4], r;
+	if (!sys_mm())
+		return 0;
+	p[0] = *desde;
+	p[1] = caben;
+	p[2] = LIN(d);
+	p[3] = 0;
+	r = sc(250, 4, LIN(p), 0);
+	if (ES_ERROR(r))
+		return 0;
+	*desde = p[0];
+	if (perdidos)
+		*perdidos = p[3];
+	return r;
+}
+u32 sys_suceso_hora(u32 v, Suceso *s, u64 *hora_us)
+{
+	u32 t[6], r;
+	if (!sys_mm()) {
+		r = sys_suceso(v, s);
+		*hora_us = (u64)sys_tics() * 10000;
+		return r;
+	}
+	r = sc(35, v, LIN(t), 2);
+	if (r == 1) {
+		s->clase = t[0];
+		s->a = t[1];
+		s->b = t[2];
+		s->c = t[3];
+		*hora_us = ((u64)t[5] << 32) | t[4];
+	}
+	return r;
+}
+
 static Orden ord;
 u32 sys_mapa(u32 v, i32 x, i32 y, i32 an, i32 al, const u32 *puntos)
 {

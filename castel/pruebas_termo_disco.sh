@@ -48,12 +48,12 @@ termo_discos() {
   cp $Y/termo.img $Y/d.img
   mdel -i $Y/d.img@@1M ::TERMO/INFORME.TXT > /dev/null 2>&1
   TQ_HASTA=td_informe_hecho TQ_TOPE=600 TQ_ACPI="-drive file=$D/ide.img,format=raw,if=ide,index=0 -device ahci,id=ah -drive file=$D/sata.img,format=raw,if=none,id=sa -device ide-hd,drive=sa,bus=ah.0,serial=SATA1234ABCD -drive file=$D/nvme.img,format=raw,if=none,id=nv -device nvme,drive=nv,serial=NVME5678WXYZ" \
-    termo_qemu $Y/d.img td1 300 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "60:$C" "60:o /b 0x71 91" "72:$C" "72:o /b 0x71 50"
+    termo_qemu $Y/d.img td1 300 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "60:$C" "60:o /b 0x71 91" "61:espera termo: fin de la carga a los" "72:$C" "72:o /b 0x71 50"
   s1=$(cat $D/ide.img $D/sata.img $D/nvme.img | sha256sum)
   if [ "$s0" = "$s1" ]; then ok "(DISCOS) los tres discos de dentro (IDE, SATA y NVMe), sin un solo octeto cambiado"; else ko "(DISCOS) ¡se ha escrito en un disco de dentro!"; fi
   mira "(DISCOS) la tarea hija TERMO.BIN /DISCO mira los tres discos (el NVMe lo pone en marcha nvme.cas, solo para leer) y acaba" \
     "termo: discos: Mirando los discos de dentro (solo leer)" "termo: discos: disco 3 de 3 (QEMU NVMe Ctrl): su salud" \
-    "termo: discos: Hecho: 3 discos: 1 BIEN, 2 BIEN, 3 BIEN"
+    "termo: discos: Hecho: 3 discos: 1 \(BIEN\|ATENCIÓN\), 2 BIEN, 3 BIEN"
   mira "(DISCOS) con la prueba de esfuerzo, la lectura de los discos espera (y sigue al acabar)" \
     "termo: discos: en pausa mientras dura la prueba de esfuerzo" "termo: suceso: Discos: Hecho: 3 discos"
   I=$D/INFORME.TXT
@@ -68,8 +68,18 @@ termo_discos() {
   td_falta() { [ -s $I ] || f=" (INFORME.TXT vacío o no está)$f"; if grep -q '^DISCOS' $I; then sed -n '/^DISCOS/,/^Sectores\|^  Sectores/p' $I; else echo "(sin «DISCOS»; lo que hay:)"; head -n 8 $I; fi | head -n 20 | sed 's/^/        /'; }
   local f=
   td_hay +1 '^DISCOS (solo se leen'; td_hay 1 '^  Disco 1: QEMU HARDDISK (IDE, 67 MB)'; td_hay 1 '^  Disco 2: QEMU HARDDISK (SATA, 67 MB), serie \.\.\.ABCD'
-  td_hay 1 '^  Disco 3: QEMU NVMe Ctrl (NVMe, SSD, 67 MB), serie \.\.\.WXYZ'; td_hay 3 '^    Salud: BIEN\.'
-  if [ -z "$f" ]; then ok "(DISCOS) INFORME.TXT, «DISCOS»: los tres, con su clase, su tamaño, la serie recortada y «Salud: BIEN» en palabras"
+  td_hay 1 '^  Disco 3: QEMU NVMe Ctrl (NVMe, SSD, 67 MB), serie \.\.\.WXYZ'
+  # (0.8.15) el IDE de QEMU va en PIO: con el anfitrión ocupado (otras pruebas
+  # a la vez) alguna lectura de 64 K pasa de medio segundo, y el Termómetro lo
+  # dice bien («ATENCIÓN: se ha atascado»). Solo para el disco 1, y solo eso:
+  # 1 o 2 atascos y ningún otro motivo (ni errores ni reintentos, abajo); el
+  # SATA y el NVMe, BIEN siempre
+  local ide
+  ide=$(sed -n '/^  Disco 1: /,/^  Disco 2: /p' $I | grep '^    Salud: ')
+  if echo "$ide" | grep -q '^    Salud: ATENCIÓN\. En la prueba de lectura se ha atascado [12] ve[zc]e*s* (más de medio segundo para leer 64 K; la peor, [0-9]* ms)\.$'; then
+    td_hay 2 '^    Salud: BIEN\.'; echo "        (td1: el IDE, en PIO, con el anfitrión ocupado: «${ide#    }»)"
+  else td_hay 3 '^    Salud: BIEN\.'; fi
+  if [ -z "$f" ]; then ok "(DISCOS) INFORME.TXT, «DISCOS»: los tres, con su clase, su tamaño, la serie recortada y «Salud: BIEN» en palabras (el IDE, en PIO, puede atascarse con el anfitrión ocupado: solo eso)"
   else ko "(DISCOS) INFORME.TXT, «DISCOS»: falta$f"; td_falta; fi
   f=
   td_hay 2 '^    SMART: .*horas encendido; .*encendidos; .*reasignados 0, pendientes 0, incorregibles 0, CRC del cable 0; el disco dice de sí: bien\.'

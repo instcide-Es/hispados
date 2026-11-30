@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Preferencias
 
-    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro     ; (TOUCHPAD) los dos últimos
+    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro, I2chid, Acel     ; (TOUCHPAD) Touchpad y Registro; (0.8.16) I2chid y Acel: forma_hace_falta
 
     ; ---- las claves de la llamada 174 (las mismas en llamadas.cas) ----
     público constante AJ_RATÓN_VELOCIDAD = 1    ; 1 (lenta) a 10 (rápida); 5, como llega
@@ -61,7 +61,15 @@ módulo Preferencias
     público constante AJ_TP_ZONA = 29           ; el ancho del borde, en % (4 a 20; 8)
     público constante AJ_TP_HAY = 30            ; (solo leer) el touchpad: 0 ninguno, 1 Synaptics, 2 Synaptics como ratón, 3 ALPS, 4 Elantech
     público constante AJ_TP_GRABA = 31          ; (cualquiera) grabar lo que llega N segundos (1 a 60); 0: guardarlo en TOUCHPAD.TXT; al leer, lo que queda (0: nada); 1000 + octeto: inyectarlo (tp_simulado)
-    constante MAX_AJ = 32
+    ; (TABLETA) la forma de uso: el escritorio o el modo tableta (tableta.cas)
+    público constante AJ_FORMA = 32             ; 0 Escritorio, 1 Tableta, 2 Automático (sin teclado, pregunta si pasa a tableta)
+    público constante AJ_NO_PREGUNTAR = 33      ; 1: en Automático, no volver a preguntar (se queda como esté)
+    público constante AJ_LETRA_TABLETA = 34     ; el tamaño de la letra y los iconos del modo tableta y del teclado en pantalla: 0 normal, 1 grande, 2 muy grande
+    público constante AJ_CORRECTOR = 35         ; 1: el teclado en pantalla propone palabras (el corrector de Pluma)
+    público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro (al pulsar el espacio o un signo)
+    público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
+    público constante AJ_HAY_FORMA = 38         ; (0.8.16; solo leer) 1: «Forma de uso» hace falta (forma_hace_falta)
+    constante MAX_AJ = 39
     público constante SOLO_LEER = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9              ; (los de usuario.cas)
     constante DENEGADO = 0xFFFFFFF0
@@ -83,12 +91,24 @@ módulo Preferencias
     público variable tapiz_de_ahora: nat32      ; lo pone el escritorio (3: una imagen)
     público variable dock_de_ahora: nat32 = 1   ; lo pone el escritorio (el dock no se puede importar aquí: va en círculo)
     público variable leídas: bool               ; ya se ha leído PANEL.INI
+    público variable forma_del_panel: nat32 = 0xFFFFFFFF   ; (TABLETA) la forma de uso que se acaba de elegir (la pone el escritorio)
+    público variable en_tableta_ahora: bool     ; (TABLETA) lo pone el escritorio
+
+    ; (TABLETA; 0.8.16) «Forma de uso» (en Configuración y en el Panel), con lo
+    ; que la hace falta, como el Bluetooth y los mandos: con una pantalla táctil
+    ; (I2C o USB) o un acelerómetro, o si ya se usa (Tableta elegida, o en
+    ; tableta ahora); en un PC de mesa, el Panel de siempre
+    público función forma_hace_falta(): bool
+        si I2chid.táctiles > 0 o Usbhid.hay_táctil() o Acel.acel_hay entonces devolver cierto fin
+        devolver valores[AJ_FORMA] = 1 o en_tableta_ahora
+    fin
 
     variable valores: arreglo [MAX_AJ] de nat32
     variable mínimos: arreglo [MAX_AJ] de nat32
     variable máximos: arreglo [MAX_AJ] de nat32
     variable nombres: arreglo [MAX_AJ] de puntero a byte    ; en PANEL.INI (nulo: no se guarda ahí)
     público variable presentes: nat32           ; (bits) las claves que estaban en PANEL.INI
+    público variable presentes2: nat32          ; (TABLETA) y las de la 32 en adelante (bit k - 32)
     variable ntp: arreglo [160] de byte         ; la línea «ntp=» de PANEL.INI, tal cual
     variable texto_ini: arreglo [1536] de byte      ; (TOUCHPAD) antes 1024
     variable ruta: arreglo [24] de byte
@@ -140,6 +160,13 @@ módulo Preferencias
         clave(AJ_TP_ZONA, "touchpad_zona", 4, 20, 8)
         clave(AJ_TP_HAY, nulo, 1, 0, 0)                       ; (no se puede poner)
         clave(AJ_TP_GRABA, nulo, 0, 1255, 0)
+        clave(AJ_FORMA, "forma_de_uso", 0, 2, 2)             ; (TABLETA)
+        clave(AJ_NO_PREGUNTAR, "tableta_no_preguntar", 0, 1, 0)
+        clave(AJ_LETRA_TABLETA, "tableta_letra", 0, 2, 0)
+        clave(AJ_CORRECTOR, "teclado_corrector", 0, 1, 1)
+        clave(AJ_AUTOCORRIGE, "teclado_autocorrige", 0, 1, 1)
+        clave(AJ_EN_TABLETA, nulo, 1, 0, 0)                  ; (no se puede poner)
+        clave(AJ_HAY_FORMA, nulo, 1, 0, 0)                   ; (0.8.16; no se puede poner)
         ntp[0] := 0
         pon_tema(0)
     fin
@@ -246,6 +273,9 @@ módulo Preferencias
             caso AJ_TP_VELOCIDAD: tp_velocidad := v
             caso AJ_TP_ESCRIBIR: tp_pausa := v
             caso AJ_TP_ZONA: tp_zona := v
+            caso AJ_FORMA, AJ_LETRA_TABLETA:         ; (TABLETA) lo pone el escritorio
+                si k = AJ_FORMA entonces forma_del_panel := v fin
+                cambios := cambios + 1
         fin
     fin
 
@@ -265,6 +295,12 @@ módulo Preferencias
             caso AJ_RED: devolver preferir_red
             caso AJ_TP_HAY: devolver tp_tipo             ; (TOUCHPAD)
             caso AJ_TP_GRABA: devolver quedan_grabando()
+            caso AJ_EN_TABLETA:                     ; (TABLETA)
+                si en_tableta_ahora entonces devolver 1 fin
+                devolver 0
+            caso AJ_HAY_FORMA:                      ; (0.8.16)
+                si forma_hace_falta() entonces devolver 1 fin
+                devolver 0
         fin
         devolver valores[k]
     fin
@@ -382,6 +418,7 @@ módulo Preferencias
         variable línea: arreglo [180] de byte
         leídas := cierto
         presentes := 0
+        presentes2 := 0
         si del_sistema = NINGUNA entonces devolver 0 fin
         pon_ruta()
         m := abrir_archivo(del_sistema, ruta, PARA_LEER)
@@ -411,7 +448,7 @@ módulo Preferencias
                             v := número_de(dirección(línea[longitud(nombres[k]) + 1]))
                             si v >= mínimos[k] y v <= máximos[k] entonces
                                 valores[k] := v
-                                presentes := presentes ob (nat32(1) << k)
+                                si k < 32 entonces presentes := presentes ob (nat32(1) << k) sino presentes2 := presentes2 ob (nat32(1) << (k - 32)) fin
                             fin
                         fin
                     fin
@@ -419,7 +456,7 @@ módulo Preferencias
             fin
         fin
         ; y se pone (el tapiz lo mira el escritorio: la línea del cargador va antes)
-        para k desde 1 hasta MAX_AJ - 1 hacer
+        para k desde 1 hasta 31 hacer
             si presentes yb (nat32(1) << k) <> 0 y k <> AJ_TAPIZ entonces aplica(k) fin
         fin
         ; la repetición del teclado y Bloq Num, siempre (como dice el Panel)

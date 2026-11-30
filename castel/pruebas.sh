@@ -295,11 +295,22 @@
 #      a 800 x 600, ninguno en la barra ni en el dock (mira_iconos.py); organizar por
 #      nombre, tipo, tamaño y fecha; arrastrar; la cuadrícula, la automática, el teclado,
 #      ICONOS.INI; cambiar la medida en marcha; 47 a 640 x 480, en dos páginas; sin dock.
+#  68. (NTFS-EXFAT, SOLO=ntfsexfat) NTFS de solo lectura y exFAT de leer y escribir
+#      (pruebas_ntfsexfat.sh): en Linux, con corre32 (nucleo32/fsprueba), volúmenes de
+#      exfat.py (el mkfs y el fsck de aquí) y de mkntfs y ntfs-3g (ñ y acentos, 2000
+#      archivos, LZNT1, dispersos, $ATTRIBUTE_LIST, EFS, sucio, en hibernación) y
+#      estropeados al azar; en QEMU, NTFS y exFAT de 6 GB (un archivo de 4,7 GB) en un
+#      disco SATA, FSMIRA, COPY/MD/REN/DEL en exFAT, una memoria USB exFAT en caliente.
 #  53. (SDHCI, SOLO=sdhci) Las tarjetas SD y el eMMC (pruebas_sdhci.sh): la sdhci-pci de
 #      QEMU con su tarjeta: leer y escribir por ADMA2 y por PIO, SDSC y SDHC, GPT, la
 #      norma 2.00 y la 3.00, sin tarjeta, sin permiso; el modo ACPI con una SSDT de
 #      prueba (ACPI.BIN, la llamada 160), dada a mano y aprendida (\SDHCI.TXT); e
 #      INSTALAR en la tarjeta SD. (El eMMC no: la QEMU de aquí no lo tiene.)
+#  67. (DISCOS, SOLO=discos) Formatear y particionar (pruebas_discos.sh): la llamada 251
+#      (tomar y soltar un disco), FORMATEAR, PARTICIONES y Mi equipo, con memorias USB y
+#      discos SATA de imagen: FAT16 y FAT32 (fsck.fat, mtools), MBR y GPT (sfdisk, sgdisk),
+#      el disco del sistema y la memoria de arranque, sin administrador, un usuario normal,
+#      el cerrojo del núcleo (DPRUEBA.BIN) y los cuadros de Mi equipo con capturas.
 #  50. (TOUCHPAD, SOLO=touchpad) El touchpad (pruebas_touchpad.sh): touchpad.cas con
 #      paquetes Synaptics hechos a mano (RATON /ANALIZA con corre32: mover, tocar, doble
 #      toque, arrastrar, el borde derecho, dos dedos, la palma, al escribir, descolocados);
@@ -324,6 +335,27 @@
 #      Acer); sin ACPI, con «tactilsim» (la DesignWare de mentira, registro a registro, con
 #      una pantalla FocalTech en 38h): tocar, mantener y arrastrar en el escritorio; «i2c=»;
 #      la batería por GenericSerialBus (acpi_sim) y el Administrador de dispositivos.
+#  65. (TABLETA, SOLO=tableta) El modo tableta y el teclado en pantalla (pruebas_tableta.sh):
+#      el teclado en el anfitrión (la distribución, las variantes, el corrector, deshacer);
+#      en QEMU con la tableta de QEMU como pantalla táctil: la pantalla de inicio, abrir y
+#      cerrar con las barras, deslizar, los ajustes rápidos, girar 90 grados, pasar al
+#      escritorio en caliente, Automático sin teclado (la pregunta, enchufar y quitar un
+#      teclado USB) y el teclado en pantalla escribiendo «año\@ áéí» y «qeu tal estas».
+#  64. (BT-UART, SOLO=btuart) El Bluetooth de la UART del Acer One 10 (pruebas_btuart.sh): la
+#      RTL8723BS por la HSUART de LPSS con el H5 y su firmware (de mentira): la pila en el
+#      anfitrión contra tests/bt/h5_sim.c, \UART.TXT con acpi_sim y en QEMU (la SSDT
+#      tests/acpi/acer-bt.asl) y, sin ACPI, con «btserie=2F8» y build/uart_bt en el COM2:
+#      el firmware, buscar, emparejar y teclear; un \UART.TXT malo.
+#  66. (CONSOLAS, SOLO=consolas) Hispa-Nes, Hispa-System e Hispa-Spectrum en C (pruebas_consolas.sh): los
+#      núcleos en el anfitrión (CPUTEST, MAPTEST, Cometas y Buzo punto por punto como en 386,
+#      la prueba del Z80 con las sumas del de 386, VDPTEST, TMSTEST, PAL, el sonido); el
+#      paquete «consolas»; en QEMU: el menú Inicio, los guiones de Cometas y Buzo con las
+#      sumas del anfitrión y la pantalla punto por punto, el sonido sin cortes, el mando
+#      USB de mentira (MANDOS.NES y MANDOS.SMS, la nave de Cometas), la pausa sola, Abrir
+#      cartucho, la Ñ como tecla de A, la pantalla completa, el .SAV y sin sonido. Hispa-Spectrum
+#      (con ROM FALSAS de prueba y programas nuestros): los formatos, los bancos, la contención, los
+#      joysticks y el AY en el anfitrión; en QEMU, pedir y recordar las ROM, el teclado, F1, el guion
+#      con las sumas y la pantalla, el AY sin cortes, el mando como Kempston y el joystick por programa.
 #  32. (MIRADOR, SOLO=mirador) El Mirador (MIRADOR.BIN): PNG, BMP, JPG, GIF
 #  41. (PLUMA32, SOLO=pluma) Pluma 2 (PLUMA.BIN, el procesador de textos de 32 bits en C
 #      portable: nucleo32/oficina; pruebas_pluma.sh): formatos, PDF, RTF, corrector, la
@@ -436,6 +468,12 @@
 #      menú Inicio y el dock: una sola ventana, delante (y la minimizada, otra vez a
 #      la vista); 30 Blocs de notas: 16 y el aviso del tope; y dos PAQUETES a la
 #      vez: el segundo espera al primero (el cerrojo con nombre, la llamada 239).
+#  63. (MULTIMEDIA, SOLO=multimedia) La API multimedia (docs/MULTIMEDIA.md;
+#      pruebas_multimedia.sh): MMPRUEBA.EXE con HD Audio y la VGA con retrazo
+#      de verdad, y con AC'97 y sin él (ritmo fijo de 60 Hz): el reloj en µs,
+#      Sleep(1) de 1 ms, el cursor de DirectSound al ritmo de lo que suena,
+#      Flip y WaitForVerticalBlank esperando al refresco, y la hora de las
+#      teclas (DirectInput y GetMessageTime) como se pulsaron.
 #  43. (AGENDA, SOLO=agenda) La Agenda (AGENDA.BIN; pruebas_agenda.sh): las
 #      repeticiones frente a python-dateutil, el cambio de hora, un .ICS de
 #      Google de ida y vuelta, los cumpleaños de una vCard, los festivos (la
@@ -444,6 +482,7 @@
 #      posponer, la repetición semanal, el Reloj y la bandeja.
 #   SOLO=errores ./pruebas.sh     solo la primera parte (no arranca QEMU)
 #   SOLO=32 ./pruebas.sh          la primera, la octava y la novena (lo de 32 bits)
+#   SOLO=8 ./pruebas.sh           (0.8.16) la primera y la octava (lo de SOLO=32 sin las de la 0.8, la novena ni la décima)
 #   SOLO=06 ./pruebas.sh          la primera y la novena (lo nuevo de Hispa-Pentium 0.6)
 #   SOLO=07 ./pruebas.sh          la primera y la décima (instalar en el disco: la 0.7)
 #   SOLO=08 ./pruebas.sh          la primera y las de la 0.8 (de la undécima a la decimocuarta)
@@ -485,6 +524,7 @@
 #   SOLO=correo ./pruebas.sh      la primera y la 42 (CORREO: el cliente de correo; pruebas_correo.sh)
 #   SOLO=termo ./pruebas.sh       la primera y la 46 (TERMO: el Termómetro y su memoria USB; pruebas_termo.sh)
 #   SOLO=unica ./pruebas.sh       la primera y la 60 (VENTANA-ÚNICA: una sola ventana, el tope y PAQUETES de uno en uno; pruebas_unica.sh)
+#   SOLO=multimedia ./pruebas.sh  la primera y la 63 (MULTIMEDIA: el reloj en µs, dormir fino, el refresco, los sucesos con hora y lo sonado; pruebas_multimedia.sh)
 #   SOLO=agenda ./pruebas.sh      la primera y la 43 (AGENDA: la Agenda; pruebas_agenda.sh)
 #   SOLO=cuentas ./pruebas.sh     la primera y la 44 (CUENTAS32: Cuentas 2; pruebas_cuentas.sh)
 #   SOLO=pintura ./pruebas.sh     la primera y la 45 (PINTURA32: Pintura 2; pruebas_pintura.sh)
@@ -492,6 +532,8 @@
 #   SOLO=compat ./pruebas.sh      la primera y la 49 ((COMPAT) el Asistente de compatibilidad; pruebas_compat.sh)
 #   SOLO=touchpad ./pruebas.sh    la primera y la 50 (TOUCHPAD: el touchpad; pruebas_touchpad.sh)
 #   SOLO=sdhci ./pruebas.sh       la primera y la 53 (SDHCI: las tarjetas SD y el eMMC; pruebas_sdhci.sh)
+#   SOLO=discos ./pruebas.sh      la primera y la 67 (DISCOS: formatear y particionar; pruebas_discos.sh)
+#   SOLO=ntfsexfat ./pruebas.sh   la primera y la 68 (NTFS-EXFAT: NTFS de solo lectura y exFAT; pruebas_ntfsexfat.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
 #   SOLO=rtl ./pruebas.sh         la primera y la 57 (RTL8723BS: el Wi-Fi por SDIO de las tabletas; pruebas_rtl.sh; RTL_FW=rtl8723bs_nic.bin)
@@ -499,6 +541,9 @@
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
+#   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
+#   SOLO=btuart ./pruebas.sh      la primera y la 64 (BT-UART: el Bluetooth de la UART del Acer One 10; pruebas_btuart.sh)
+#   SOLO=consolas ./pruebas.sh    la primera y la 66 (CONSOLAS: Hispa-Nes, Hispa-System e Hispa-Spectrum en C, con los mandos; pruebas_consolas.sh)
 #   SOLO=16 ./pruebas.sh          de la primera a la séptima (sin arrancar el núcleo de Hispa-Pentium)
 #   SOLO=castel32 ./pruebas.sh    la primera y la decimoquinta (CASTEL32: corre32, Hispa-Pentium y HW32)
 #   SOLO=castel64 ./pruebas.sh    la primera y la 23 (CASTEL64: Castel para x86-64, en Linux, y Hispa-64; pruebas64.sh)
@@ -513,7 +558,7 @@ set -u
 AQUI=$(dirname "$(readlink -f "$0")")
 H=$AQUI/../h8086
 # los programas de usuario de Hispa-Pentium (usuario.cas y llamadas.cas son módulos)
-USU="$AQUI/nucleo32/uinstala.cas $AQUI/nucleo32/uasiste.cas $AQUI/nucleo32/uhola.cas $AQUI/nucleo32/umalo.cas $AQUI/nucleo32/ucli.cas $AQUI/nucleo32/ueco.cas $AQUI/nucleo32/uordenes.cas $AQUI/nucleo32/uprueba.cas $AQUI/nucleo32/uescribe.cas $AQUI/nucleo32/ubucle.cas $AQUI/nucleo32/ubloc.cas $AQUI/nucleo32/uconsola.cas $AQUI/nucleo32/uequipo.cas $AQUI/nucleo32/udisposi.cas $AQUI/nucleo32/upaquete.cas $AQUI/nucleo32/uactual.cas $AQUI/nucleo32/ucuentas.cas"
+USU="$AQUI/nucleo32/uinstala.cas $AQUI/nucleo32/uasiste.cas $AQUI/nucleo32/uformat.cas $AQUI/nucleo32/uparti.cas $AQUI/nucleo32/uhola.cas $AQUI/nucleo32/umalo.cas $AQUI/nucleo32/ucli.cas $AQUI/nucleo32/ueco.cas $AQUI/nucleo32/uordenes.cas $AQUI/nucleo32/uprueba.cas $AQUI/nucleo32/uescribe.cas $AQUI/nucleo32/ubucle.cas $AQUI/nucleo32/ubloc.cas $AQUI/nucleo32/uconsola.cas $AQUI/nucleo32/uequipo.cas $AQUI/nucleo32/udisposi.cas $AQUI/nucleo32/upaquete.cas $AQUI/nucleo32/uactual.cas $AQUI/nucleo32/ucuentas.cas"
 # y los de la red (la 0.8): el servicio, RED.BIN, y sus programas (con sus
 # módulos: rbase, rtarjeta, ryukon, rpila, rtcp y redes); van en su tanda
 RED_USU="$AQUI/nucleo32/ured.cas $AQUI/nucleo32/uipconf.cas $AQUI/nucleo32/uping.cas $AQUI/nucleo32/udescarg.cas $AQUI/nucleo32/uredwifi.cas"
@@ -556,6 +601,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
 . $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
+. $AQUI/pruebas_consolas.sh        # (CONSOLAS) la parte 66, como parte_consolas
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
 . $AQUI/pruebas_oficina.sh         # (OFICINA2) la parte 40, como parte_oficina
 . $AQUI/pruebas_correo.sh          # (CORREO) la parte 42, como parte_correo
@@ -563,6 +609,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_informe.sh         # (INFORME-DISP) la parte 19 bis, como informe_disp
 . $AQUI/pruebas_uefi.sh            # (UEFI) la parte 48, como parte_uefi
 . $AQUI/pruebas_agenda.sh          # (AGENDA) la parte 43, como parte_agenda
+. $AQUI/pruebas_multimedia.sh      # (MULTIMEDIA) la parte 63, como parte_multimedia
 . $AQUI/pruebas_cuentas.sh         # (CUENTAS32) la parte 44, como parte_cuentas
 . $AQUI/pruebas_pintura.sh         # (PINTURA32) la parte 45, como parte_pintura
 . $AQUI/pruebas_cortes.sh          # (CORTES) la parte 37, como parte_cortes
@@ -570,12 +617,16 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
 . $AQUI/pruebas_touchpad.sh        # (TOUCHPAD) la parte 50, como parte_touchpad
 . $AQUI/pruebas_sdhci.sh           # (SDHCI) la parte 53, como parte_sdhci
+. $AQUI/pruebas_discos.sh          # (DISCOS) la parte 67, como parte_discos
+. $AQUI/pruebas_ntfsexfat.sh       # (NTFS-EXFAT) la parte 68, como parte_ntfsexfat
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
+. $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_movil.sh           # (MÓVIL) la parte 55, como parte_movil
 . $AQUI/pruebas_bt.sh              # (BLUETOOTH) la parte 56, como parte_bt
+. $AQUI/pruebas_btuart.sh          # (BT-UART) la parte 64, como parte_btuart
 . $AQUI/pruebas_redusb.sh          # (RTL8153) la parte 59, como parte_redusb
 . $AQUI/pruebas64.sh               # [CASTEL64] la parte 23 (CASTEL64), como la función parte23
 
@@ -599,8 +650,11 @@ if grep -q "^    público constante VERSIÓN_TEXTO = \"$VERSION_BASE\"$" $AQUI/n
 else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.py"; fi
 # SOLO=caliente, paquetes, red o acpi: la primera parte y solo esa de la 0.8;
 # SOLO=08, la primera y todas las de la 0.8 (como SOLO=32, que las lleva también)
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|cdmusica) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
-parte08() { case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
+# (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
+# para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
+if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
   echo "== $nok bien, $fail mal =="
@@ -1535,6 +1589,18 @@ mira "al cortar, el núcleo lo recoge todo: ni archivos abiertos ni tareas de m�
 if [ -n "$m1" ] && [ "$(echo $m1 | awk '{print $1}')" = "$(echo $m1 | awk '{print $2}')" ] && [ "$(grep -c '^ *[0-9]*  [A-Za-z.-]*  *[a-z]*  *[03]  ' $S)" = 6 ]; then
   ok "y la memoria vuelve entera ($m1 marcos libres antes y después)"
 else ko "tras Ctrl+C queda memoria o tareas sin recoger: «$m1»"; grep -A6 "^> tareas" $S | sed 's/^/        /'; fi
+# (0.8.15) el cerrojo por líneas de la salida del núcleo (consola.cas): dos
+# programas a la vez (BUCLE.BIN «lineas» lanza otro) escriben 300 líneas cada
+# uno, cada línea en cinco llamadas con un rato entre medias; por el puerto
+# serie, ni una mezclada (antes: «lineas lineas A n=B n=12 fin»...)
+cp $P/d16.img $I
+DISCO=$I $AQUI/nucleo32/probar.sh "" ordenes "bucle lineas" ":hasta 240 1 bucle: lineas hechas" apagar > $P/lineas.sal 2>&1
+S=$P/lineas.sal
+na=$(grep -a -c '^lineas A n=[0-9]* fin$' $S); nb=$(grep -a -c '^lineas B n=[0-9]* fin$' $S)
+nm=$(grep -a 'lineas' $S | grep -a -v -c '^lineas [AB] n=[0-9]* fin$\|^C:.>bucle lineas$\|^bucle: lineas hechas$')
+if [ "$na" = 300 ] && [ "$nb" = 300 ] && [ "$nm" = 0 ] && grep -a -q '^bucle: lineas hechas$' $S; then
+  ok "(0.8.15) el cerrojo por líneas: dos programas a la vez, 300 líneas cada uno en cinco trozos: las 600, enteras, ni una mezclada"
+else ko "(0.8.15) las líneas de dos programas a la vez se mezclan: A $na, B $nb de 300; mezcladas $nm"; grep -a 'lineas' $S | grep -a -v '^lineas [AB] n=[0-9]* fin$' | head -n 4 | sed 's/^/        /'; fi
 
 # ---- el teclado español y los nombres largos ----
 echo "== Hispa-Pentium: el teclado español (acentos con tecla muerta, ñ, ç, ¿ ¡) y los nombres largos (VFAT) =="
@@ -1676,7 +1742,7 @@ miracap "el botón de cerrar acaba el Bloc de notas (sin cambios pendientes): ni
   notexto 180 150 260 180 "NOTAS.TXT - Bloc de notas" notexto 100 570 200 582 "NOTAS.TXT - Blo" notexto 180 120 220 140 "Configuración"
 miracap "«Apagar el equipo»: el cuadro con Apagar, Reiniciar, Cerrar sesión y Cancelar (MENÚ)" e14 negrita 170 190 180 200 "Apagar el equipo" \
   negrita 196 315 204 323 Apagar negrita 304 315 312 323 Reiniciar negrita 548 315 556 323 Cancelar
-mira "«Apagar» apaga (el núcleo acaba con su código)" "^escritorio: apagar" "^\[código 5\]"
+mira "«Apagar» apaga (el núcleo acaba con su código)" "^\(> \)\?escritorio: apagar" "^\[código 5\]"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda la sesión del escritorio, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado durante la sesión del escritorio:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 fsck.fat -n $G/e.img > $G/fsck.txt 2>&1
@@ -1727,7 +1793,7 @@ else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | se
 CAPTURAS=$G DISCO=$P/d16.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 2" ":doble 60 186" ":pausa 4" ":doble 150 140" ":raton 400 300" ":captura b1" ":tecla ctrl-c" \
   ":clicd 300 75" ":captura b2" ":clic 320 188" ":pausa 1" ":captura b3" ":clicd 180 585" ":captura b4" ":clic 200 421" ":pausa 1" ":captura b5" ":arrastra 743 523 643 423" \
   ":pausa 1" ":captura b6" ":clic 40 585" ":clic 80 176" ":pausa 2" ":tecla ctrl-v" ":captura b7" ":clicd 300 75" ":clic 320 221" ":pausa 1" ":captura b8" ":doble 60 40" ":pausa 2" \
-  ":captura b9" ":doble 330 160" ":pausa 1" ":raton 600 440" ":captura b10" ":doble 356 310" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
+  ":captura b9" ":doble 330 160" ":pausa 1" ":raton 600 440" ":captura b10" ":doble 452 310" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
 S=$G/menus2.sal
 mira "dos clics en el icono «Consola» la abren" "escritorio: lanzo .CONSOLA.BIN (la tarea [0-9]*)"
 miracap "en la Consola, dos clics seleccionan una palabra de lo que hay en la pantalla" b1 rgb 97 133 $RES rgb 206 146 $RES nrgb 213 133 $RES texto 92 128 100 136 "Hispa-Pentium:"
@@ -1743,7 +1809,7 @@ miracap "«Cerrar», en el menú de la ventana, la cierra: ni ventana ni botón 
   negrita 140 90 152 98 "NOTAS.TXT - Bloc de notas"
 miracap "dos clics en «Mi equipo»: el explorador, con la unidad C: (el disco FAT16) en su mosaico y lo que tiene libre" b9 negrita 30 10 40 20 "Mi equipo" \
   negrita 265 133 275 143 "HISPA (C:)" texto 313 151 323 161 "libres de"
-miracap "dos clics en la unidad: sus archivos y sus carpetas" b10 negrita 30 10 40 20 "C:\\" texto 316 322 326 332 LEEME.TXT texto 428 166 438 176 VACIA
+miracap "dos clics en la unidad: sus archivos y sus carpetas" b10 negrita 30 10 40 20 "C:\\" texto 428 322 438 332 LEEME.TXT texto 540 166 550 176 AZAR.SEM texto 428 166 438 176 VACIA
 miracap "y dos clics en un texto lo abren con el Bloc de notas" b11 negrita 198 142 206 150 "\\LEEME.TXT - Bloc de notas" \
   texto 178 224 186 232 "Hispa-Pentium: un núcleo de 32 bits escrito en Castel."
 miracap "«Acerca de Hispa-Pentium», desde el menú del tapiz: la versión y la licencia" b12 negrita 206 158 214 166 "Acerca de Hispa-Pentium" negrita 276 196 284 204 "Hispa-Pentium $VERSION_BASE" \
@@ -1942,7 +2008,7 @@ fi   # SOLO=06, SOLO=07
 G=$P/graf
 N=$P/n06
 mkdir -p $G $N
-if [ "${SOLO:-}" != 07 ] && [ "${SOLO:-}" != 08 ]; then
+if [ "${SOLO:-}" != 07 ] && [ "${SOLO:-}" != 08 ] && [ -z "${SIN08:-}" ]; then   # (0.8.16) SOLO=8, sin ella (la hace SOLO=06)
 echo "== Hispa-Pentium 0.6: los discos SATA (AHCI), las unidades con letra, el permiso de escritura por disco =="
 hechos=1
 for c in 16 32 mbr; do
@@ -2214,8 +2280,9 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     monu quit 0.5; wait $QPID 2> /dev/null; QPID=
     tr -d '\r' < $N/gsin.sal | iconv -f CP437 -t UTF-8 > $N/gsin.txt
     S=$N/gsin.txt
-    # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT
-    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 45 archivos que ha traído el cargador hacen de unidad M:" $S \
+    # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT;
+    # (0.8.16) 48, con FORMATEA y PARTICIO (DISCOS) y TECLADO (TABLETA)
+    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 48 archivos que ha traído el cargador hacen de unidad M:" $S \
       && grep -q "escritorio: lanzo .BLOC.BIN" $S; then
       ok "la entrada «sin tocar el USB, los discos ni la red»: ni una línea de USB ni de discos, la unidad del sistema es M: (en memoria) y de ella se lanza el Bloc de notas"
     else ko "la entrada «sin tocar el USB ni los discos» no arranca como la 0.5:"; sed 's/^/        /' $S | head -10; fi
@@ -2284,7 +2351,7 @@ fi   # SOLO=07
 # del disco (GRUB en el MBR y en el hueco de delante de la partición) y el
 # asistente del primer arranque (uasiste.cas). Lo que se instala (el núcleo,
 # los programas, BOOT.IMG y CORE.IMG) sale de la memoria USB que hace usb.sh.
-if [ "${SOLO:-}" != 08 ]; then
+if [ "${SOLO:-}" != 08 ] && [ -z "${SIN08:-}" ]; then   # (0.8.16) SOLO=8, sin ella (la hacen SOLO=06 y 07)
 echo "== Hispa-Pentium 0.7: instalar en el disco duro (INSTALAR), arrancar de él y el asistente del primer arranque =="
 if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/grub/i386-pc ] && command -v parted > /dev/null; then
 Z=$P/n07
@@ -3089,13 +3156,15 @@ mira "un usuario normal ve los grupos, pero no los instala ni los quita (solo un
 
 # 8. la ventana «Programas y actualizaciones» (ACTUALIZ.BIN), desde el menú
 # Inicio («Actualizar»): la lista, instalar (con lo que necesita) y quitar con
-# sus botones; por debajo, PAQUETES
+# sus botones; por debajo, PAQUETES. (AUDITORÍA P8) Ana (la de HISPA.INI) es
+# administradora sin contraseña: al instalar y al quitar, el núcleo pregunta
+# con su botón («Sí, dárselo»: S e Intro)
 cp $Q/sis.img $Q/s8.img
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\nmodo=800x600\r\n' > $Q/HISPA.INI
 mcopy -i $Q/s8.img $F/ACTUALIZ.BIN $Q/HISPA.INI ::HISPA/
 CAPTURAS=$G ESCRIBE=1 SATA=$Q/s8.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$Q/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
-  $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":captura pq0" ":clic 300 338" ":pausa 4" ":captura pq1" ":clic 200 236" ":clic 199 471" ":pausa 5" ":captura pq2" \
-  ":clic 200 216" ":clic 310 471" ":pausa 4" ":captura pq3" ":clic 600 471" ":pausa 4" ":captura pq4" ":clic 661 71" ":pausa 3" ":captura pq5" > $Q/ventana.sal 2>&1
+  $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":captura pq0" ":clic 300 338" ":pausa 4" ":captura pq1" ":clic 200 236" ":clic 199 471" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pq2" \
+  ":clic 200 216" ":clic 310 471" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 4" ":captura pq3" ":clic 600 471" ":pausa 4" ":captura pq4" ":clic 661 71" ":pausa 3" ":captura pq5" > $Q/ventana.sal 2>&1
 miracap "el menú Inicio trae «Actualizar» (en la columna de la derecha): abre la ventana «Programas y actualizaciones»" pq0 negrita 256 330 264 338 Actualizar
 miracap "la ventana: lo instalado (base 0.7) y lo del catálogo de la memoria USB, con su firma buena (choque, letras, saludo: «(no)» instalados), cada uno con su versión y lo que es; y el botón «Buscar novedades»" pq1 \
   negrita 150 90 154 94 "Programas y actualizaciones" texto 150 109 154 113 'Los paquetes, de X:\PAQUETES\' negrita 112 163 116 167 base \
@@ -3363,10 +3432,10 @@ mcopy -i $Q/s5.img $Q/HISPA.INI ::HISPA/ && mcopy -i $Q/s5.img $Q/PRUEBA.MNU ::H
 CAPTURAS=$G ESCRIBE=1 SATA=$Q/s5.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$Q/usb2.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
   $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":captura pg0" ":clic 592 326" ":pausa 5" ":raton 790 300" ":captura pg1" \
   ":tecla down" ":tecla delete" ":pausa 1" ":captura pg2" ":tecla esc" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg3" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 5" ":captura pg6" \
+  ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg6" \
   ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":escribe juego" ":pausa 1" ":captura pg7" ":tecla ret" ":tecla down" ":clic 720 374" ":pausa 5" ":captura pg8" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
-  ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 5" ":captura pg13" \
+  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
+  ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg13" \
   ":tecla end" ":tecla up" ":tecla delete" ":pausa 1" ":captura pg14" ":tecla tab" ":tecla ret" ":pausa 4" ":captura pg15" > $Q/ventana.sal 2>&1
 miracap "Configuración (el Panel de control) trae «Programas»" pg0 negrita 140 80 160 95 "Configuración" negrita 550 341 560 351 "Programas"
 miracap "«Programas...» abre la ventana en «Instaladas (9)» (con las otras pestañas y su cuenta), la búsqueda con su lupa, el árbol por tipos, la ficha, los botones y lo libre en el disco" pg1 \
@@ -3425,7 +3494,7 @@ CAPTURAS=$G ESCRIBE=1 SATA=$Q/sg.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEM
   $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 1" ":clic 592 326" ":pausa 5" ":raton 300 260" ":pausa 1" ":captura gr0" \
   ":monitor mouse_move 0 0 -1" ":pausa 1" ":captura gr1" ":monitor mouse_move 0 0 1" ":pausa 1" ":captura gr1b" \
   ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":tecla down" ":raton 790 300" ":pausa 1" ":captura gr2" ":tecla right" ":pausa 1" ":captura gr3" \
-  ":clic 720 374" ":pausa 6" ":captura gr4" ":tecla esc" ":raton 790 300" ":pausa 1" ":captura gr5" ":clic 720 403" ":pausa 1" ":captura gr6" ":tecla tab" ":tecla ret" ":pausa 6" ":captura gr7" > $Q/grupos.sal 2>&1
+  ":clic 720 374" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 6" ":captura gr4" ":tecla esc" ":raton 790 300" ":pausa 1" ":captura gr5" ":clic 720 403" ":pausa 1" ":captura gr6" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 6" ":captura gr7" > $Q/grupos.sal 2>&1
 miracap "la rueda en «Programas y actualizaciones» (no la atendía): sobre el árbol de «Instaladas», un paso abajo, tres renglones (Sistema ya no se ve arriba)" gr1 \
   notexto 20 160 630 185 "Sistema" notexto 20 160 630 185 "base"
 miracap "y un paso arriba, otra vez como estaba" gr1b negrita 20 160 200 195 "[-] Sistema"
@@ -3688,7 +3757,7 @@ for u in ubloc:BLOC uconsola:CONSOLA uordenes:ORDENES uhola:HOLA; do
 done
 SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
 # la CMOS de la batería: cmosq REGISTRO VALOR (órdenes del monitor para probar.sh)
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 mapfile -t PUESTA < <(cmosq 60 37; cmosq 61 02; cmosq 62 00)
 # (con la máquina en marcha, parada un momento: que ni el núcleo, que lee
 # su reloj de la CMOS, ni el servicio cambien el registro entre las dos)
@@ -3724,7 +3793,7 @@ miracap "«Apagar» con el Bloc de notas sin guardar: el Bloc pregunta y el escr
   negrita 100 100 700 500 "Estos programas no se han cerrado:" texto 100 100 700 500 "(espera una respuesta)" negrita 100 100 700 500 "Forzar el cierre"
 mira "«Forzar el cierre»: se cierran los programas, se vacían los discos y el servicio apaga por ACPI (S5: _PTS, el modo ACPI, SLP_EN) y QEMU termina" \
   "^escritorio: se fuerza el cierre de la tarea [0-9]* (.*Bloc de notas" \
-  "^escritorio: apagar" "^energía: apagar (S5) por el servicio de ACPI" "^ACPI: preparar S5 (._S5, _PTS, _SST): AE_OK" \
+  "^\(> \)\?escritorio: apagar" "^energía: apagar (S5) por el servicio de ACPI" "^ACPI: preparar S5 (._S5, _PTS, _SST): AE_OK" \
   "^ACPI: modo ACPI (SMI_CMD B2h <- F1h): AE_OK" "^\[código 0\]"
 if ! grep -q "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S; then ok "ni una excepción del núcleo ni un error de ACPICA en toda la sesión"
 else ko "hay excepciones o errores de ACPICA:"; grep "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S | head -4 | sed 's/^/        /'; fi
@@ -3745,6 +3814,15 @@ mira "ICH9 (QEMU q35): «Apagar» apaga por ACPI (SMI_CMD B2h <- 02h) y QEMU ter
 S=$Y/q35reiniciar.sal
 mira "ICH9: «Reiniciar» por el registro de reinicio de la FADT (E/S CF9h <- 0Fh)" \
   "^ACPI: para reiniciar: el registro de la FADT (E/S CF9h) <- Fh" "^energía: reiniciar por el registro de la FADT" "^\[código 0\]"
+# 3b. (0.8.15) ICH9 SIN ACPI («sinacpi», como el Acer One 10, que con ACPI se
+# congela; y su FADT de «hardware reducido» no trae PM1a_CNT): se apaga por el
+# PM1_CNT del chipset (la base de ACPI del 00:1F.0 + 04h), y ARRANQUE lo dice
+MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio sinacpi" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":hasta 90 1 escritorio: en marcha" ":pausa 6" ":clic 40 585" ":pausa 1" \
+  ":clic 360 545" ":pausa 1" ":clic 275 327" ":hasta 60 1 apagar (S5) por el PM1_CNT" ":pausa 3" > $Y/q35sin.sal 2>&1
+S=$Y/q35sin.sal
+mira "(0.8.15) ICH9 sin ACPI («sinacpi»): «Apagar» apaga por el PM1_CNT del chipset de Intel (00:1F.0, la base de ACPI + 04h) y QEMU termina; el arranque dice cómo" \
+  "^apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h, S5)$" "^\(> \)\?escritorio: apagar" \
+  "^energía: apagar (S5) por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI 0600h + 04h)$" "^\[código 0\]"
 # 4. sin ACPI (-machine acpi=off; -no-acpi ya no está en QEMU 10): el servicio lo dice, no hay pila y «Apagar» es lo de antes (en QEMU, su puerto de pruebas)
 CAPTURAS=$G MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="-machine acpi=off" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":captura a7" \
   ":clic 40 585" ":clic 360 545" ":clic 275 327" ":pausa 2" > $Y/sinacpi.sal 2>&1
@@ -4133,7 +4211,7 @@ for u in udisposi:DISPOSIT uequipo:EQUIPO uordenes:ORDENES ured:RED; do
     || ko "${u%%:*}.cas no compila"
 done
 SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 mapfile -t PUESTA < <(cmosq 60 37; cmosq 61 03; cmosq 62 00)
 rm -f $Y/mem.img $Y/sata.img
 mkfs.fat -C -F 16 -n MEMORIA $Y/mem.img 32768 > /dev/null
@@ -5544,7 +5622,7 @@ módulo UFalso
         dice("la memoria física de ACPI (la 151)", sc(151, 0, 4096, 0))
         dice("poner el reloj del sistema (la 67)", sc(67, (20 << 9) ob (1 << 5) ob 1, 0, 0))   ; (0.8.5) atrasarlo al 1/1/2000
         dice("el sello de otra tarea (la 158)", sc(158, 1, 0, 0))
-        pedido[0] := 0
+        pedido[0] := 4096                       ; ((DISCOS) de dentro del volumen: las tablas y el primero de cada partición, sí)
         pedido[1] := 1
         pedido[2] := nat32(dirección(sector[0]))
         dice("leer el disco en crudo (la 64)", sc(64, 0, nat32(dirección(pedido[0])), 0))
@@ -5560,6 +5638,11 @@ módulo UFalso
         dice("borrar la carpeta \\HISPA\\PAQUETES", borrar_carpeta("\\HISPA\\PAQUETES"))
         dice("ocultar \\HISPA\\RED.BIN", poner_atributos("\\HISPA\\RED.BIN", 2))
         abre("poner un ORDENES.BIN en la raíz", crear("\\ORDENES.BIN"))
+        abre("poner un I2C.TXT en la raíz", crear("\\I2C.TXT"))        ; (AUDITORÍA V3)
+        abre("poner un SDHCI.TXT en la raíz", crear("\\SDHCI.TXT"))
+        abre("poner un SDIO.TXT en la raíz", crear("\\SDIO.TXT"))
+        abre("poner un AGENDA.BIN en la raíz", crear("\\AGENDA.BIN"))     ; (AUDITORÍA FABLE A4)
+        dice("tomar el cerrojo PAQUETES (la 239)", sc(239, 0, nat32("PAQUETES"), 0))
         abre("leer \\HISPA\\WIFI.INI", abrir("\\HISPA\\WIFI.INI"))
         abre("leer \\HISPA\\TLS.SEM", abrir("\\HISPA\\TLS.SEM"))
         abre("leer \\HISPA\\HISPA.INI", abrir("\\HISPA\\HISPA.INI"))
@@ -5595,7 +5678,7 @@ if [ $hechos = 1 ]; then
   ESCRIBE=1 SATA=$X/s1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000 -device usb-ehci,id=u -drive id=mu,file=$X/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
     "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
-    "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 4" \
+    "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
     "ipconfig" ":pausa 8" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
     "admin" ":pausa 1" "s" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt
@@ -5611,7 +5694,9 @@ if [ $hechos = 1 ]; then
     "^falso: escribir \\\\HISPA\\\\NUCLEO.BIN: no (acceso denegado" "^falso: escribir \\\\HISPA.\\\\NUCLEO.BIN: no (acceso denegado" "^falso: escribir .hisp.\\\\nucleo.bin: no (acceso denegado" \
     "^falso: abrir \\\\HISPA\\\\RED.BIN para escribir: no (acceso denegado" "^falso: borrar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: cambiar el nombre de \\\\HISPA\\\\RED.BIN: no (acceso denegado" \
     "^falso: llevarse \\\\HISPA\\\\RED.BIN a la raíz: no (acceso denegado" "^falso: meter un archivo en \\\\HISPA: no (acceso denegado" "^falso: hacer la carpeta \\\\HISPA\\\\NUEVA: no (acceso denegado" \
-    "^falso: borrar la carpeta \\\\HISPA\\\\PAQUETES: no (acceso denegado" "^falso: ocultar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: poner un ORDENES.BIN en la raíz: no (acceso denegado"
+    "^falso: borrar la carpeta \\\\HISPA\\\\PAQUETES: no (acceso denegado" "^falso: ocultar \\\\HISPA\\\\RED.BIN: no (acceso denegado" "^falso: poner un ORDENES.BIN en la raíz: no (acceso denegado" \
+    "^falso: poner un I2C.TXT en la raíz: no (acceso denegado" "^falso: poner un SDHCI.TXT en la raíz: no (acceso denegado" "^falso: poner un SDIO.TXT en la raíz: no (acceso denegado" "^falso: poner un AGENDA.BIN en la raíz: no (acceso denegado" \
+    "^falso: tomar el cerrojo PAQUETES (la 239): no (acceso denegado" "permisos: el cerrojo PAQUETES es solo de PAQUETES"
   mira "ni leer los secretos (WIFI.INI, TLS.SEM) ni el disco en crudo (64); lo que no es secreto (HISPA.INI) sí se lee, y los datos del usuario (C:\\DOCUMENT) se escriben" \
     "^falso: leer \\\\HISPA\\\\WIFI.INI: no (acceso denegado" "^falso: leer \\\\HISPA\\\\TLS.SEM: no (acceso denegado" "^falso: leer el disco en crudo (la 64): no (acceso denegado" \
     "^falso: leer \\\\HISPA\\\\HISPA.INI: SE PUEDE$" "^falso: escribir \\\\DOCUMENT\\\\NOTA.TXT: SE PUEDE$"
@@ -5842,10 +5927,12 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   # saludo («SSH-2.0»), del lado de aquí; y lo que apunta RED.BIN
   if $AQUI/nucleo32/disco.sh $E/cf.img 32 red tls ssh escudo > $E/cfdisco.txt 2>&1; then
     saludo() {   # intenta cada 2 s durante $1 s: «sí» si alguna vez llega el saludo de SSH
-      local k r=no
-      for k in $(seq $(($1 / 2))); do
+      # (0.8.16) durante $1 s, cada intento con 12 s para el saludo (con 3, en el PC
+      # cargado, SSHD no llegaba a mandarlo: «la conexión se ha cortado» en su lado)
+      local r=no fin=$((SECONDS + $1))
+      while [ $SECONDS -lt $fin ]; do
         sleep 2
-        if timeout 3 bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; head -c 7 <&3" 2> /dev/null | grep -q 'SSH-2.0'; then r=sí; break; fi
+        if timeout 12 bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; head -c 7 <&3" 2> /dev/null | grep -q 'SSH-2.0'; then r=sí; break; fi
       done
       echo $r
     }
@@ -6396,6 +6483,7 @@ if parte08 reproductor; then parte_reproductor; else echo "  (SOLO=${SOLO08:-$SO
 # ------------- 62. (CD-MÚSICA) un CD de música de verdad (pruebas_cdmusica.sh)
 if parte08 cdmusica; then parte_cdmusica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el CD de música)"; fi
 if parte08 juegos; then parte_juegos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los juegos)"; fi     # (JUEGOS2)
+if parte08 consolas; then parte_consolas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las consolas)"; fi     # (CONSOLAS) la 66
 if parte08 pluma; then parte_pluma; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pluma 2)"; fi   # (PLUMA32) la 41
 # ---------------------------------------- 40. (OFICINA2) la oficina 1.1 en HVPRUN
 if parte08 oficina; then parte_oficina; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la oficina 1.1)"; fi
@@ -6403,6 +6491,7 @@ if parte08 correo; then parte_correo; else echo "  (SOLO=${SOLO08:-$SOLO}: sin C
 if parte08 termo; then parte_termo; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Termómetro)"; fi   # (TERMO) la 46
 if parte08 uefi; then parte_uefi; else echo "  (SOLO=${SOLO08:-$SOLO}: sin UEFI)"; fi   # (UEFI) la 48
 if parte08 agenda; then parte_agenda; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la Agenda)"; fi   # (AGENDA) la parte 43
+if parte08 multimedia; then parte_multimedia; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la API multimedia)"; fi   # (MULTIMEDIA) la parte 63
 if parte08 cuentas; then parte_cuentas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Cuentas 2)"; fi   # (CUENTAS32) la 44
 if parte08 pintura; then parte_pintura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pintura 2)"; fi   # (PINTURA32) la 45
 if parte08 cortes; then parte_cortes; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los cortes de la red)"; fi   # (CORTES)
@@ -6413,6 +6502,10 @@ if parte08 compat; then parte_compat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin e
 if parte08 touchpad; then parte_touchpad; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el touchpad)"; fi
 # ------------------------- 53. (SDHCI) las tarjetas SD y el eMMC (pruebas_sdhci.sh)
 if parte08 sdhci; then parte_sdhci; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las tarjetas SD)"; fi
+# ------------------------- 67. (DISCOS) formatear y particionar (pruebas_discos.sh)
+if parte08 discos; then parte_discos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin formatear ni particionar)"; fi
+# ------------------------- 68. (NTFS-EXFAT) NTFS de solo lectura y exFAT (pruebas_ntfsexfat.sh)
+if parte08 ntfsexfat; then parte_ntfsexfat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin NTFS ni exFAT)"; fi
 # ------------------------- 57. (RTL8723BS) el Wi-Fi por SDIO de las tabletas (pruebas_rtl.sh)
 if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-Fi por SDIO)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)
@@ -6421,10 +6514,14 @@ if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: s
 if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los touchpads HID sobre I2C)"; fi
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)
 if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la pantalla táctil del Acer One 10)"; fi
+# ------------------------- 65. (TABLETA) el modo tableta y el teclado en pantalla (pruebas_tableta.sh)
+if parte08 tableta; then parte_tableta; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el modo tableta)"; fi
 # ------------------------- 55. (MÓVIL) el móvil por USB (pruebas_movil.sh)
 if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el móvil por USB)"; fi
 # ------------------------- 56. (BLUETOOTH) el Bluetooth (pruebas_bt.sh)
 if parte08 bt; then parte_bt; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Bluetooth)"; fi
+# ------------------------- 64. (BT-UART) el Bluetooth de la UART del Acer One 10 (pruebas_btuart.sh)
+if parte08 btuart; then parte_btuart; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Bluetooth de la UART)"; fi
 # ------------------------- 59. (RTL8153) la red por USB de cable (pruebas_redusb.sh)
 if parte08 redusb; then parte_redusb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la red por USB de cable)"; fi
 # ------------------------- 60. (VENTANA-ÚNICA) una sola ventana, el tope y PAQUETES de uno en uno (pruebas_unica.sh)

@@ -67,6 +67,10 @@ EOF
     "ratón: informe 2, 2 botones en el bit 0, X en el 8, Y en el 16, de 8 bits; rueda en el 0, de 0 bits; 3 octetos"
   en_orden $X/reales.sal "la pantalla táctil ELAN del XPS 9360 (945 octetos, con Push y Pop): ni ratón ni modo; es una pantalla táctil (Touch Screen, 4)" \
     "descriptor: 945 octetos, 6 informes" "ratón: no" "modo: no" "digitalizador: 4"
+  en_orden $X/reales.sal "(MANDOS-1) el ratón BLE del Acer («BT5.0 Mouse», 98 octetos): 5 botones, X e Y de 12 bits con signo juntas en 3 octetos, la rueda; lo que mandaba de verdad (+1 -1, +2 -2, -1 -6), los 5 botones, el -2048 y la rueda; el informe 3 (consumo) no es del ratón" \
+    "descriptor: 98 octetos, 2 informes" "ratón: informe 1, 5 botones en el bit 0, X en el 8, Y en el 20, de 12 bits; rueda en el 32, de 8 bits; 6 octetos" \
+    "informe: dx=1 dy=-1 botones=0 rueda=0" "informe: dx=2 dy=-2 botones=0 rueda=0" "informe: dx=-1 dy=-6 botones=0 rueda=0" \
+    "informe: dx=0 dy=0 botones=31 rueda=-1" "informe: dx=-2048 dy=0 botones=4 rueda=1" "informe: no es del ratón"
   en_orden $X/sint.sal "los informes del ELAN: lo movido (con signo), los botones y la rueda; otro identificador o corto, no es del ratón" \
     "informe: dx=5 dy=-5 botones=1 rueda=1" "informe: dx=-128 dy=127 botones=2 rueda=-1" "informe: no es del ratón" "informe: no es del ratón"
   en_orden $X/sint.sal "el descriptor HID de 30 octetos: bien (04F3:300B, sus registros) y los que no valen (la versión, todo FFh, corto, el largo, sin descriptor de informe)" \

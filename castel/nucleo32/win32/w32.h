@@ -114,6 +114,19 @@ void sys_serie(const char *t);
 u32 sys_atender_corte(int si);
 u32 sys_hay_corte(void);
 u32 sys_terminal_hay(void);
+/* (MULTIMEDIA) la llamada 250 del núcleo (castel/nucleo32/multimedia.cas,
+ * docs/MULTIMEDIA.md): la hora en µs, dormir fino, el refresco de la pantalla
+ * y los sucesos de entrada con su hora. Con un núcleo de antes (sin ella),
+ * sys_mm() da 0 y lo demás hace lo de siempre */
+typedef struct { u32 hora_lo, hora_hi, clase, valor, valor2, seq; } SucesoMM;
+enum { MM_TECLA = 1, MM_RATON = 2, MM_RUEDA = 3, MM_MANDO_EJE = 4, MM_MANDO_BOTON = 5, MM_MANDO_CRUCETA = 6 };
+int sys_mm(void);
+u64 sys_reloj_us(void);
+void sys_dormir_us(u32 us);
+u32 sys_refresco(int componer);		/* 1: retrazo de verdad; 2: ritmo fijo; 0: no hay la llamada */
+u32 sys_info_refresco(u32 *d);		/* 6 números: banderas, periodo, Hz x 100, último (2), fila */
+u32 sys_sucesos_mm(u32 *desde, SucesoMM *d, u32 caben, u32 *perdidos);
+u32 sys_suceso_hora(u32 v, Suceso *s, u64 *hora_us);	/* como sys_suceso, con la hora del suceso */
 
 /* libc.c */
 void *memcpy(void *d, const void *o, size_t n);

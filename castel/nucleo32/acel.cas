@@ -86,39 +86,92 @@ módulo Acel
         devolver "?"
     fin
 
-    ; la tarea: cada medio segundo
+    ; (TABLETA-3) la postura de una lectura, con histéresis respecto de la de
+    ; ahora («antes»): plana si lo de los lados es poco (para dejar de estar
+    ; plana hace falta más que para quedarse); de un lado a otro, solo si el
+    ; eje nuevo pasa al otro en vez y media (unos 56 grados en lugar de 45: 22
+    ; de banda muerta alrededor de la diagonal)
+    variable plana_ahora: bool
+    función postura(ax: ent32, ay: ent32, antes: nat32): nat32
+        variable mx, my, m: ent32
+        mx := absoluto(ax)
+        my := absoluto(ay)
+        m := mx
+        si my > m entonces m := my fin
+        si plana_ahora entonces
+            si m < 40 entonces devolver 360 fin
+        sino
+            si m < 24 entonces devolver 360 fin
+        fin
+        ; de pie (0 o 180): sigue de pie salvo que X pase a Y en vez y media
+        si antes = 0 o antes = 180 entonces
+            si mx * 2 >= my * 3 entonces
+                si ax > 0 entonces devolver 90 fin
+                devolver 270
+            fin
+            si ay < 0 entonces devolver 0 fin
+            devolver 180
+        fin
+        ; tumbada (90 o 270): lo mismo al revés
+        si antes = 90 o antes = 270 entonces
+            si my * 2 >= mx * 3 entonces
+                si ay < 0 entonces devolver 0 fin
+                devolver 180
+            fin
+            si ax > 0 entonces devolver 90 fin
+            devolver 270
+        fin
+        ; (aún sin postura: la del eje mayor)
+        si my >= mx entonces
+            si ay < 0 entonces devolver 0 fin
+            devolver 180
+        fin
+        si ax > 0 entonces devolver 90 fin
+        devolver 270
+    fin
+
+    ; la tarea: cada cuarto de segundo. (TABLETA-3) La pantalla solo cambia
+    ; cuando la postura nueva se mantiene 1 s (cuatro lecturas seguidas);
+    ; «plana» no la cambia (se queda la última); y al registro, solo los
+    ; cambios de verdad (antes, cada salto entre «plana» y «derecha»)
+    variable candidata, veces_igual: nat32
     función atiende(nada: nat32)
         variable base, g: nat32
         base := 2
         si chip = KIONIX entonces base := 6 fin
         si chip = MEMSIC entonces base := 3 fin
+        candidata := 0xFFFFFFFF
         mientras cierto hacer
             si lee(base, 6) entonces
                 acel_lecturas := acel_lecturas + 1
                 acel_ax := con_signo(buf[alto])
                 acel_ay := con_signo(buf[2 + alto])
                 acel_az := con_signo(buf[4 + alto])
-                si absoluto(acel_ax) < 32 y absoluto(acel_ay) < 32 entonces
-                    g := 360
-                sino si absoluto(acel_ay) >= absoluto(acel_ax) entonces
-                    si acel_ay < 0 entonces g := 0 sino g := 180 fin
-                sino
-                    si acel_ax > 0 entonces g := 90 sino g := 270 fin
-                fin
+                g := postura(acel_ax, acel_ay, acel_giro)
+                plana_ahora := g = 360
                 dd[0] := nat32(acel_ax)
                 dd[1] := nat32(acel_ay)
                 dd[2] := nat32(acel_az)
                 dd[3] := nat32(qué_giro(g))
                 formatear(acel_detalle, 80, "X %d, Y %d, Z %d (1 g = 64): %s", dd)
-                si g <> acel_giro entonces
-                    acel_giro := g
-                    apunta("acelerómetro: X %d, Y %d, Z %d (1 g = 64): la pantalla, %s\n", dd)
+                si g = 360 entonces
+                    candidata := 0xFFFFFFFF      ; (plana: no cambia nada)
+                sino si g <> candidata entonces
+                    candidata := g
+                    veces_igual := 1
+                sino si veces_igual < 100 entonces
+                    veces_igual := veces_igual + 1
+                fin
+                si candidata <> 0xFFFFFFFF y veces_igual >= 4 y candidata <> acel_giro entonces
+                    acel_giro := candidata
+                    dd[3] := nat32(qué_giro(acel_giro))
+                    apunta("acelerómetro: X %d, Y %d, Z %d (1 g = 64): la pantalla, %s (estable 1 s)\n", dd)
                 fin
             sino
                 acel_fallos := acel_fallos + 1
                 si acel_fallos = 1 o acel_fallos = 100 entonces apunta1("acelerómetro: no contesta (%u veces)\n", acel_fallos) fin
             fin
-            dormir(50)
+            dormir(25)
         fin
     fin
 

@@ -28,7 +28,7 @@
 ; =============================================================================
 módulo Raton
 
-    importar Cpu, Pozo, Tareas, Consola, Registro, Formato, Textos32, Multiboot, Touchpad     ; (PS2) Registro: la línea del 8042; (TOUCHPAD) Tareas, Consola, Formato, Textos32, Multiboot, Touchpad; (sin8042) Multiboot, Textos32
+    importar Cpu, Pozo, Tareas, Consola, Registro, Formato, Textos32, Multiboot, Touchpad, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de cada movimiento; (PS2) Registro: la línea del 8042; (TOUCHPAD) Tareas, Consola, Formato, Textos32, Multiboot, Touchpad; (sin8042) Multiboot, Textos32
 
     constante DATOS = 0x60
     constante ESTADO = 0x64
@@ -40,7 +40,14 @@ módulo Raton
     público tipo Clic = estructura              ; un cambio de botones
         x, ye: ent32                            ; dónde estaba la flecha
         botones: nat32                          ; cómo quedan
+        hora: nat32                             ; (MULTIMEDIA) cuándo (µs, los 32 bits bajos)
+        toque: bool                             ; (TABLETA) es el principio de un arrastre del dedo (la pantalla táctil)
     fin
+    ; (TABLETA) la pantalla táctil (i2chid.cas, usbhid.cas): el botón que se
+    ; pulsa ahora es el de un arrastre del dedo (el modo tableta lo hace
+    ; desplazar); y lo último que ha movido la flecha es un dedo (sin flecha)
+    público variable toque_arrastre: bool
+    público variable último_toque: bool
 
     público variable hay_ratón: bool
     público variable hay_ratón_usb: bool        ; hay un ratón USB (lo dice usbhid.cas)
@@ -49,6 +56,7 @@ módulo Raton
     público variable ratón_botones: nat32       ; los que están pulsados
     público variable movido_x, movido_y: ent32  ; (JUEGOS) lo que se ha movido de verdad (sin topar con el borde), desde siempre
     público variable paquetes: nat32            ; los movimientos que han llegado
+    público variable hora_movido: nat32         ; (MULTIMEDIA) cuándo llegó el último movimiento (µs, los 32 bits bajos)
     variable ancho, alto: ent32                 ; hasta dónde llega
     variable trozo: arreglo [4] de byte
     variable cuántos: nat32
@@ -354,6 +362,7 @@ módulo Raton
             para i desde 0 hasta tp_n_cambios - 1 hacer movido(0, 0, botones_de(tp_cambios[i])) fin
         fin
         rueda := rueda + tp_rueda
+        si tp_rueda <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(tp_rueda), 0) fin    ; (MULTIMEDIA)
         rueda_h := rueda_h + tp_rueda_h
         tp_recogido()
     fin
@@ -378,7 +387,7 @@ módulo Raton
     público función tp_pulso()
         variable b: nat32
         b := sin_interrupciones()
-        si modo_tp o tp_simulado entonces
+        si modo_tp o tp_simulado o tp_usb entonces
             mira_teclas()
             tp_reloj(tics)
             aplica_tp()
@@ -389,6 +398,22 @@ módulo Raton
             cap_hecha := cierto
         fin
         reponer(b)
+    fin
+
+    ; (TABLETA-4) un touchpad de precisión USB (usbhid.cas: el 06CB:2968 de la
+    ; base de la Acer), con los dedos ya leídos: al mismo analizador que los
+    ; Synaptics PS/2 (touchpad.cas: la aceleración suave, tocar para hacer
+    ; clic, dos dedos para la rueda, los bordes). x e y, ya en sus medidas
+    ; (tp_x_mín...); z, la presión (0: sin dedo); w, el ancho (0: dos dedos)
+    público variable tp_usb: bool
+    público función tp_de_usb(x: ent32, yy: ent32, z: ent32, w: ent32, b: nat32)
+        variable k: nat32
+        k := sin_interrupciones()
+        mira_teclas()
+        tp_paquete(x, yy, z, w, b, tics)
+        aplica_tp()
+        último_toque := falso
+        reponer(k)
     fin
 
     ; (TOUCHPAD) un octeto de RATON /INYECTA, como si llegara del touchpad (solo con «tp_simulado»)
@@ -519,6 +544,12 @@ módulo Raton
     ; tapadas.
     función movido(dx: ent32, dy: ent32, botones: nat32)
         paquetes := paquetes + 1
+        si dx <> 0 o dy <> 0 entonces último_toque := falso fin     ; (TABLETA) lo relativo es un ratón (o el touchpad): con flecha
+        ; (MULTIMEDIA) a la cola de los sucesos con hora (lo movido y los botones como quedan)
+        si dx <> 0 o dy <> 0 o botones <> ratón_botones entonces
+            apunta_crudo(S_RATÓN, botones, nat32(dx), nat32(dy))
+            hora_movido := crudos[(seq_crudo - 1) yb (MAX_CRUDOS - 1)].hora_lo
+        fin
         movido_x := movido_x + dx               ; (JUEGOS) para los juegos: el ratón relativo
         movido_y := movido_y + dy
         ratón_x := ratón_x + dx
@@ -533,6 +564,8 @@ módulo Raton
                 cola[cola_ent mod COLA].x := ratón_x
                 cola[cola_ent mod COLA].ye := ratón_y
                 cola[cola_ent mod COLA].botones := ratón_botones
+                cola[cola_ent mod COLA].hora := hora_movido      ; (MULTIMEDIA)
+                cola[cola_ent mod COLA].toque := toque_arrastre  ; (TABLETA)
                 cola_ent := cola_ent + 1
             fin
         fin
@@ -544,6 +577,7 @@ módulo Raton
         variable b: nat32
         b := sin_interrupciones()
         rueda := rueda + n
+        si n <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(n), 0) fin    ; (MULTIMEDIA)
         reponer(b)
     fin
 
@@ -575,6 +609,7 @@ módulo Raton
         variable b: nat32
         si ancho = 0 entonces devolver fin      ; (aún no hay escritorio)
         b := sin_interrupciones()
+        si dx <> 0 o dy <> 0 entonces último_toque := falso fin      ; (TABLETA) un ratón: con flecha
         movido(escala(dx, resto_x), escala(dy, resto_y), botones_de(botones))     ; (PANEL)
         reponer(b)
     fin
@@ -622,6 +657,7 @@ módulo Raton
                         dx := ent32(trozo[3] yb 0x0F)
                         si dx >= 8 entonces dx := dx - 16 fin
                         rueda := rueda - dx
+                        si dx <> 0 entonces apunta_crudo(S_RUEDA, 0, nat32(0 - dx), 0) fin    ; (MULTIMEDIA)
                     fin
                 sino
                     paquetes := paquetes + 1
@@ -638,14 +674,92 @@ módulo Raton
     público función ratón_absoluto(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, botones: nat32)
         variable b: nat32
         variable px, py: ent32
-        si ancho = 0 o x_tope = 0 o y_tope = 0 entonces devolver fin
+        si ancho = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver fin     ; ((AUDITORÍA V3) sin dividir por 0)
         px := ent32((x * nat32(ancho)) div (x_tope + 1))
         py := ent32((yy * nat32(alto)) div (y_tope + 1))
         b := sin_interrupciones()
         ratón_x := px
         ratón_y := py
+        último_toque := cierto                  ; (TABLETA)
         movido(0, 0, botones)
         reponer(b)
+    fin
+
+    ; (TABLETA) una pantalla táctil USB (o la tableta de QEMU, usb-tablet: un
+    ; puntero absoluto con botones), como la de i2chid.cas: tocar y soltar
+    ; sin moverse, un clic; mantener 0,8 s sin moverse, el botón secundario;
+    ; tocar y moverse, arrastrar (con toque_arrastre: el modo tableta lo hace
+    ; desplazar). Lo que se mantiene lo mira toque_pulso() (el escritorio)
+    variable dedo_abajo, dedo_arrastra, dedo_derecho: bool
+    variable dedo_t0: nat32
+    variable dedo_x0, dedo_y0, dedo_xa, dedo_ya: ent32
+    público variable dedo_toques, dedo_clics, dedo_secundarios, dedo_arrastres: nat32
+
+    función dedo_a(px: ent32, py: ent32, botones: nat32)
+        variable b: nat32
+        b := sin_interrupciones()
+        ratón_x := px
+        ratón_y := py
+        si ratón_x >= ancho entonces ratón_x := ancho - 1 fin
+        si ratón_y >= alto entonces ratón_y := alto - 1 fin
+        último_toque := cierto
+        movido(0, 0, botones)
+        reponer(b)
+    fin
+
+    público función toque_de_fuera(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, tocando: bool)
+        variable px, py, u: ent32
+        si ancho = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver fin
+        si x > x_tope entonces x := x_tope fin
+        si yy > y_tope entonces yy := y_tope fin
+        px := ent32((x * nat32(ancho)) div (x_tope + 1))
+        py := ent32((yy * nat32(alto)) div (y_tope + 1))
+        si tocando entonces
+            si no dedo_abajo entonces
+                dedo_abajo := cierto
+                dedo_arrastra := falso
+                dedo_derecho := falso
+                dedo_t0 := tics
+                dedo_x0 := px
+                dedo_y0 := py
+                dedo_toques := dedo_toques + 1
+                dedo_a(px, py, 0)
+            sino si dedo_arrastra entonces
+                dedo_a(px, py, BOTÓN_IZQUIERDO)
+            sino si no dedo_derecho entonces
+                u := 10                         ; (TABLETA-3) unos 10 puntos
+                si px - dedo_x0 > u o dedo_x0 - px > u o py - dedo_y0 > u o dedo_y0 - py > u entonces
+                    dedo_arrastra := cierto
+                    dedo_arrastres := dedo_arrastres + 1
+                    toque_arrastre := cierto
+                    dedo_a(dedo_x0, dedo_y0, BOTÓN_IZQUIERDO)
+                    toque_arrastre := falso
+                    dedo_a(px, py, BOTÓN_IZQUIERDO)
+                fin
+            fin
+            dedo_xa := px
+            dedo_ya := py
+        sino si dedo_abajo entonces
+            dedo_abajo := falso
+            si dedo_arrastra entonces
+                dedo_a(dedo_xa, dedo_ya, 0)
+            sino si no dedo_derecho entonces
+                dedo_clics := dedo_clics + 1
+                dedo_a(dedo_x0, dedo_y0, BOTÓN_IZQUIERDO)
+                dedo_a(dedo_x0, dedo_y0, 0)
+            fin
+        fin
+    fin
+
+    ; (TABLETA) mantener el dedo sin moverlo 0,8 s: el botón secundario
+    público función toque_pulso()
+        si no dedo_abajo o dedo_arrastra o dedo_derecho entonces devolver fin
+        si tics - dedo_t0 >= 60 entonces      ; (TABLETA-3) 0,6 s
+            dedo_derecho := cierto
+            dedo_secundarios := dedo_secundarios + 1
+            dedo_a(dedo_x0, dedo_y0, BOTÓN_DERECHO)
+            dedo_a(dedo_x0, dedo_y0, 0)
+        fin
     fin
 
     ; (TÁCTIL) ¿hay ya escritorio (la flecha sabe hasta dónde llega)?
@@ -664,6 +778,8 @@ módulo Raton
         c.x := cola[cola_sal mod COLA].x
         c.ye := cola[cola_sal mod COLA].ye
         c.botones := cola[cola_sal mod COLA].botones
+        c.hora := cola[cola_sal mod COLA].hora           ; (MULTIMEDIA)
+        c.toque := cola[cola_sal mod COLA].toque         ; (TABLETA)
         cola_sal := cola_sal + 1
         reponer(b)
         devolver cierto

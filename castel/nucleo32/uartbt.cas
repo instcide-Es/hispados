@@ -1,0 +1,564 @@
+; =============================================================================
+;  uartbt.cas - (BT-UART) el Bluetooth por la UART de las tabletas Bay Trail:
+;  la Realtek RTL8723BS (el Acer One 10) lleva el Wi-Fi por SDIO y el
+;  Bluetooth por la HSUART 1 de LPSS en «modo ACPI» (80860F0A: una UART
+;  DesignWare, compatible 16550, con sus registros de 4 en 4 octetos y su
+;  reloj M/N), con el HCI de 3 hilos (H5). Aquí, solo el transporte: poner la
+;  UART en marcha, encender el chip por sus patillas y llevar los octetos; el
+;  H5, el firmware de Realtek y todo el HCI son de BT.BIN (nucleo32/bt/h5.c y
+;  rtl.c), como el USB (usbbt.cas): para él es un adaptador más.
+;
+;  Lo que hace falta lo aprende un arranque con ACPI (acpi/pentium/uart.c) en
+;  \UART.TXT de la unidad del sistema (solo lo escribe ACPI.BIN: permisos.cas):
+;    uart=UID REGISTROS BAR1 IRQ DMA_TX DMA_RX 800h 804h RUTA
+;    mem=DIRECCION VALOR BITS / espera=ms     (lo que hizo su _PS0: el PSAT a D0)
+;    bt=UID _HID BAUDIOS PARIDAD FLUJO DESPIERTA ENCIENDE AVISA MODO RUTA
+;  (las tres últimas, los registros PAD_VAL de las patillas «device-wake»,
+;  «enable» y «host-wake» de la GPIO de Bay Trail). Con el mismo criterio que
+;  \I2C.TXT (la auditoría de Claude 1): solo de la unidad del sistema y de
+;  este equipo; la UART, alineada y en la zona de un aparato (por encima del
+;  primer MB, por debajo del IOAPIC y fuera de la memoria del mapa); «mem=»
+;  solo en la zona de la UART y la página de detrás (su configuración PCI),
+;  alineadas y 16 como mucho; las patillas, solo PAD_VAL de la GPIO de Bay
+;  Trail (FED0C000h-FED0EFFFh); las esperas, 2 s en total. Lo que no, «NO se
+;  escribe» en el registro.
+;
+;  Poner en marcha (como Linux: acpi_lpss.c, lpss_uart_setup; 8250_lpss.c,
+;  byt_set_termios; hci_h5.c, h5_btrtl_open): lo de su _PS0, el reinicio de
+;  LPSS suelto (804h), la interrupción del TX de LPSS tapada (820h), las
+;  colas (FIFO) y el reloj M/N (800h, de 100 MHz) para cada velocidad; el
+;  chip, con «enable» y «device-wake» a 0, 100 ms, a 1 y 500 ms. Sin IOAPIC
+;  ni DMA: los octetos que llegan se recogen cuando BT.BIN pregunta (la 243,
+;  muy seguido); con el control de flujo (RTS/CTS automático de la
+;  DesignWare), el chip espera cuando la cola de 64 está llena.
+;
+;  Para las pruebas en QEMU: «btserie=2F8» en la línea del cargador (o 3E8,
+;  2E8): la UART es ese puerto serie (un 16550 de QEMU, por puertos, que va
+;  a un programa del anfitrión que hace de RTL8723BS: tests/bt/h5_sim.c), sin
+;  tocar la memoria ni las patillas; sin \UART.TXT, una Realtek OBDA8723 a
+;  115200 baudios con paridad par.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Uartbt
+
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, Energia
+
+    público variable ub_hay: bool                  ; un Bluetooth por la UART, en marcha (lo lleva BT.BIN)
+    público variable ub_uid: nat32                 ; la HSUART (1)
+    público variable ub_hid: arreglo [16] de byte  ; el del chip (OBDA8723)
+    público variable ub_baudios: nat32             ; la velocidad de ahora
+    público variable ub_flujo: bool                ; RTS/CTS de ahora
+    público variable ub_errores: nat32             ; los octetos con error (paridad, trama, desbordada)
+    variable base, base1, irq, b_baudios, b_paridad, b_flujo: nat32
+    variable pad_despierta, pad_enciende, pad_avisa: nat32
+    variable regs: nat32                        ; la zona, a la vista (0: por puertos)
+    variable puerto: nat32                      ; (btserie) el puerto serie
+    variable cola_tx: nat32                     ; lo que cabe en la cola de salida
+    variable texto: arreglo [2048] de byte
+    variable dd: arreglo [8] de nat32
+    variable palabra_: arreglo [48] de byte
+    variable escrituras, esperado: nat32
+    variable z_pag, z_m: nat32
+
+    ; los registros del 16550 (en la DesignWare, de 4 en 4 octetos)
+    constante R_DATOS = 0
+    constante R_IER = 1
+    constante R_FCR = 2
+    constante R_LCR = 3
+    constante R_MCR = 4
+    constante R_LSR = 5
+    constante R_USR = 31                        ; (DesignWare) ocupada
+    constante R_CPR = 61                        ; (DesignWare) lo que lleva: la cola y el RTS/CTS automático
+    ; los privados de LPSS (octetos desde la zona)
+    constante P_RELOJ = 0x800
+    constante P_REINICIO = 0x804
+    constante P_GENERAL = 0x808
+    constante P_TX_INT = 0x820
+
+    ; -------------------------------------------------------------------------
+    ;  Leer \UART.TXT
+    ; -------------------------------------------------------------------------
+    función número(ref p: puntero a byte, b: nat32): nat32
+        variable n, c: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        n := 0
+        mientras cierto hacer
+            c := p[0]
+            si c >= '0' y c <= '9' entonces
+                n := n * b + c - '0'
+            sino si b = 16 y c >= 'A' y c <= 'F' entonces
+                n := n * 16 + c - 'A' + 10
+            sino si b = 16 y c >= 'a' y c <= 'f' entonces
+                n := n * 16 + c - 'a' + 10
+            sino
+                devolver n
+            fin
+            p := p + 1
+        fin
+        devolver n
+    fin
+
+    función palabra_de(ref p: puntero a byte, d: puntero a byte, cabe: nat32)
+        variable i: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        i := 0
+        mientras p[0] > ' ' hacer
+            si i + 1 < cabe entonces
+                d[i] := p[0]
+                i := i + 1
+            fin
+            p := p + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; (la zona de un aparato: zona_de_aparato de multiboot.cas, la de la
+    ; auditoría: por encima del primer MB, por debajo del IOAPIC y fuera de la
+    ; memoria del mapa)
+
+    ; ¿es el PAD_VAL de una patilla de la GPIO de Bay Trail? (SCORE, NCORE, SUS)
+    función es_patilla(d: nat32): bool
+        devolver d >= 0xFED0C000 y d < 0xFED0F000 y d yb 0xF = 8
+    fin
+
+    ; ¿se puede escribir ahí lo que dice «mem=»? Solo en la zona de la UART y
+    ; la página de detrás (la de su configuración PCI, la región KEYS de su
+    ; _PS0, cuando ACPI no da la segunda zona) o en su segunda zona
+    función se_puede_escribir(d: nat32, bits: nat32): bool
+        si d yb ((bits div 8) - 1) <> 0 entonces devolver falso fin
+        si base <> 0 y d >= base y d < base + 0x2000 entonces devolver cierto fin
+        si base1 <> 0 y d >= base1 y d < base1 + 0x1000 entonces devolver cierto fin
+        devolver falso
+    fin
+
+    función escribe(d: nat32, v: nat32, bits: nat32)
+        variable m: nat32
+        variable q: puntero a nat32
+        variable q16: puntero a nat16
+        variable q8: puntero a byte
+        dd[0] := d
+        dd[1] := v
+        dd[2] := bits
+        si no se_puede_escribir(d, bits) entonces
+            apunta("uart: (\\UART.TXT) %08Xh := %08Xh (%u bits): NO se escribe: no es de la zona de la UART\n", dd)
+            devolver
+        fin
+        si escrituras >= 16 entonces
+            apunta("uart: (\\UART.TXT) %08Xh := %08Xh (%u bits): NO se escribe: ya van demasiadas\n", dd)
+            devolver
+        fin
+        escrituras := escrituras + 1
+        si puerto <> 0 entonces
+            apunta("uart: (\\UART.TXT) %08Xh := %08Xh (%u bits): no se escribe («btserie»: la UART es el puerto serie)\n", dd)
+            devolver
+        fin
+        si z_m <> 0 y z_pag = d yb 0xFFFFF000 entonces
+            m := z_m
+        sino
+            m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
+            si m = 0 entonces devolver fin
+            z_pag := d yb 0xFFFFF000
+            z_m := m
+        fin
+        si bits = 8 entonces
+            q8 := puntero(m + (d yb 0xFFF))
+            valor(q8) := byte(v yb 0xFF)
+        sino si bits = 16 entonces
+            q16 := puntero(m + (d yb 0xFFE))
+            valor(q16) := nat16(v yb 0xFFFF)
+        sino
+            q := puntero(m + (d yb 0xFFC))
+            valor(q) := v
+        fin
+        apunta("uart: (\\UART.TXT) %08Xh := %08Xh (%u bits, como lo hizo su _PS0)\n", dd)
+    fin
+
+    ; \UART.TXT de la unidad u: da 1 si se ha leído y es de este equipo
+    función lee_de(u: nat32): bool
+        variable m, n, a, b: nat32
+        variable p: puntero a byte
+        si u = NINGUNA o unidades[u].clase <> U_FAT entonces devolver falso fin
+        m := abrir_archivo(u, "\\UART.TXT", PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := leer_archivo(m, texto, 2047)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR entonces devolver falso fin
+        texto[n] := 0
+        p := buscar(texto, "equipo=")
+        si p = nulo entonces
+            apunta1("uart: %c:\\UART.TXT no dice «equipo=»: no se usa\n", unidades[u].letra)
+            devolver falso
+        fin
+        p := p + 7
+        a := número(p, 16)
+        b := número(p, 16)
+        dd[0] := unidades[u].letra
+        dd[1] := a
+        dd[2] := b
+        dd[3] := pci_leer(0, 0)
+        dd[4] := pci_leer(0, 0x2C)
+        si a <> dd[3] o b <> dd[4] entonces
+            apunta("uart: %c:\\UART.TXT es de otro equipo (dice %08X %08X; este es %08X %08X): no se usa\n", dd)
+            devolver falso
+        fin
+        apunta("uart: uso %c:\\UART.TXT (la UART de LPSS y su Bluetooth, aprendidos en un arranque con ACPI: %08X %08X)\n", dd)
+        devolver cierto
+    fin
+
+    ; las líneas de \UART.TXT: la UART y el Bluetooth (falso si no hay los dos)
+    función usa_texto(): bool
+        variable p, q: puntero a byte
+        variable u, a, b, c, buid: nat32
+        variable hay_uart, hay_bt: bool
+        hay_uart := falso
+        hay_bt := falso
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "uart=") y no hay_uart entonces
+                q := p + 5
+                u := número(q, 10)
+                a := número(q, 16)
+                b := número(q, 16)
+                c := número(q, 10)
+                dd[0] := u
+                dd[1] := a
+                dd[2] := b
+                dd[3] := c
+                si a = 0 o a yb 0xFFF <> 0 o b yb 0xFFF <> 0 o no zona_de_aparato(a, 0x2000) o (b <> 0 y no zona_de_aparato(b, 0x1000)) entonces
+                    apunta("uart: (\\UART.TXT) la HSUART %u en %08Xh / %08Xh no es la zona de un aparato: no se usa\n", dd)
+                sino
+                    ub_uid := u
+                    base := a
+                    base1 := b
+                    irq := c
+                    hay_uart := cierto
+                    apunta("uart: (\\UART.TXT) la HSUART %u de LPSS: registros en %08Xh, BAR1 %08Xh, IRQ %u\n", dd)
+                fin
+            sino si empieza_por(p, "bt=") y no hay_bt entonces
+                q := p + 3
+                buid := número(q, 10)
+                palabra_de(q, palabra_, 16)
+                copiar_hasta(dirección(ub_hid[0]), palabra_, 16)
+                b_baudios := número(q, 10)
+                b_paridad := número(q, 10)
+                b_flujo := número(q, 10)
+                pad_despierta := número(q, 16)
+                pad_enciende := número(q, 16)
+                pad_avisa := número(q, 16)
+                hay_bt := cierto
+                dd[0] := nat32(dirección(ub_hid[0]))
+                dd[1] := buid
+                dd[2] := b_baudios
+                dd[3] := b_paridad
+                dd[4] := pad_enciende
+                dd[5] := pad_despierta
+                apunta("uart: (\\UART.TXT) el Bluetooth %s en la HSUART %u: %u baudios, paridad %u; «enable» en %08Xh, «device-wake» en %08Xh\n", dd)
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+        si no hay_uart o no hay_bt entonces
+            apunta0("uart: (\\UART.TXT) no dice la UART y su Bluetooth: no se usa\n")
+            devolver falso
+        fin
+        ; las patillas: solo las de la GPIO de Bay Trail
+        si pad_despierta <> 0 y no es_patilla(pad_despierta) entonces
+            apunta1("uart: (\\UART.TXT) «device-wake» en %08Xh: NO se escribe: no es una patilla de la GPIO de Bay Trail\n", pad_despierta)
+            pad_despierta := 0
+        fin
+        si pad_enciende <> 0 y no es_patilla(pad_enciende) entonces
+            apunta1("uart: (\\UART.TXT) «enable» en %08Xh: NO se escribe: no es una patilla de la GPIO de Bay Trail\n", pad_enciende)
+            pad_enciende := 0
+        fin
+        si pad_avisa <> 0 y no es_patilla(pad_avisa) entonces pad_avisa := 0 fin
+        ; lo que hizo su _PS0 en la memoria
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "mem=") entonces
+                q := p + 4
+                a := número(q, 16)
+                b := número(q, 16)
+                c := número(q, 10)
+                si c <> 8 y c <> 16 entonces c := 32 fin
+                si a <> 0 entonces escribe(a, b, c) fin
+            sino si empieza_por(p, "espera=") entonces
+                q := p + 7
+                a := número(q, 10)
+                si a > 0 y a < 1000 y esperado + a <= 2000 entonces
+                    esperado := esperado + a
+                    dormir((a + 9) div 10)
+                fin
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La UART
+    ; -------------------------------------------------------------------------
+    función lee(r: nat32): nat32
+        variable q: puntero a nat32
+        si regs = 0 entonces devolver lee_puerto(puerto + r, 1) fin
+        q := puntero(regs + r * 4)
+        devolver valor(q)
+    fin
+
+    función pon(r: nat32, v: nat32)
+        variable q: puntero a nat32
+        si regs = 0 entonces
+            escribe_puerto(puerto + r, 1, v yb 0xFF)
+            devolver
+        fin
+        q := puntero(regs + r * 4)
+        valor(q) := v
+    fin
+
+    función priv(r: nat32): nat32
+        variable q: puntero a nat32
+        si regs = 0 entonces devolver 0 fin
+        q := puntero(regs + r)
+        devolver valor(q)
+    fin
+
+    función pon_priv(r: nat32, v: nat32)
+        variable q: puntero a nat32
+        si regs = 0 entonces devolver fin
+        q := puntero(regs + r)
+        valor(q) := v
+    fin
+
+    función mcd(a: nat32, b: nat32): nat32
+        variable t: nat32
+        mientras b <> 0 hacer
+            t := a mod b
+            a := b
+            b := t
+        fin
+        devolver a
+    fin
+
+    ; la velocidad (y la paridad de \UART.TXT, 8 bits, 1 de parada) y el
+    ; control de flujo. En la DesignWare de LPSS, el reloj M/N (de 100 MHz),
+    ; como byt_set_termios de Linux: fuart = baudios × 16, acercado a los
+    ; 100 MHz por una potencia de 2 (que es el divisor), y M/N = fuart / 100 MHz
+    público función ub_velocidad(b: nat32, rtscts: bool): bool
+        variable fuart, k, m, n, g, div_, lcr, i: nat32
+        si b < 1200 o b > 4000000 entonces devolver falso fin
+        si regs <> 0 entonces
+            fuart := b * 16
+            k := 1
+            mientras fuart * k * 2 <= 100000000 hacer k := k * 2 fin
+            fuart := fuart * k
+            div_ := k
+            m := fuart
+            n := 100000000
+            g := mcd(m, n)
+            m := m div g
+            n := n div g
+            mientras m > 32767 o n > 32767 hacer
+                m := m >> 1
+                n := n >> 1
+            fin
+            si m = 0 entonces m := 1 fin
+            pon_priv(P_RELOJ, (m << 1) ob (n << 16))
+            pon_priv(P_RELOJ, (m << 1) ob (n << 16) ob 1 ob 0x80000000)
+        sino
+            ; (btserie) el 16550 de QEMU: 1,8432 MHz
+            div_ := 115200 div b
+            si div_ = 0 entonces div_ := 1 fin
+        fin
+        ; (la DesignWare no deja cambiar el LCR ocupada: se espera a que acabe)
+        i := 0
+        mientras regs <> 0 y lee(R_USR) yb 1 <> 0 y i < 100000 hacer i := i + 1 fin
+        lcr := 0x03                             ; 8 bits, 1 de parada
+        si b_paridad = 2 entonces lcr := lcr ob 0x18 fin       ; par
+        si b_paridad = 1 entonces lcr := lcr ob 0x08 fin       ; impar
+        pon(R_LCR, lcr ob 0x80)
+        pon(R_DATOS, div_ yb 0xFF)
+        pon(R_IER, (div_ >> 8) yb 0xFF)
+        pon(R_LCR, lcr)
+        ; DTR y RTS; con RTS/CTS, el automático (AFE)
+        si rtscts entonces pon(R_MCR, 0x23) sino pon(R_MCR, 0x03) fin
+        ub_baudios := b
+        ub_flujo := rtscts
+        dd[0] := b
+        dd[1] := div_
+        dd[2] := m
+        dd[3] := n
+        si regs <> 0 entonces
+            si rtscts entonces apunta("uart: la UART del Bluetooth, a %u baudios (divisor %u, reloj M/N %u/%u), con RTS/CTS\n", dd)
+            sino apunta("uart: la UART del Bluetooth, a %u baudios (divisor %u, reloj M/N %u/%u), sin control de flujo\n", dd) fin
+        sino
+            apunta2("uart: (btserie) el puerto serie, a %u baudios (divisor %u)\n", b, div_)
+        fin
+        devolver cierto
+    fin
+
+    función patilla(d: nat32, v: nat32)
+        variable m, x: nat32
+        variable q: puntero a nat32
+        si d = 0 o puerto <> 0 entonces devolver fin
+        m := mapear_aparato(d yb 0xFFFFF000, 0x1000)
+        si m = 0 entonces devolver fin
+        q := puntero(m + (d yb 0xFFC))
+        ; (byt_gpio_direction_output: salida, con su nivel, en una escritura)
+        x := valor(q)
+        x := (x yb nob 0x7) ob (v yb 1)
+        valor(q) := x
+    fin
+
+    ; el chip, de nuevo (como h5_btrtl_open): las dos patillas a 0, 100 ms,
+    ; a 1, y 500 ms para que despierte; la UART, a 115200 baudios sin control
+    ; de flujo (así empieza siempre la Realtek), con las colas vacías
+    público función ub_reinicia()
+        si no ub_hay entonces devolver fin
+        pon(R_IER, 0)
+        pon(R_FCR, 0x07)                        ; las colas, vacías y en marcha
+        ub_velocidad(115200, falso)
+        si pad_enciende <> 0 o pad_despierta <> 0 entonces
+            patilla(pad_enciende, 0)
+            patilla(pad_despierta, 0)
+            dormir(10)
+            patilla(pad_enciende, 1)
+            patilla(pad_despierta, 1)
+            dormir(50)
+            apunta2("uart: el Bluetooth, encendido de nuevo («enable» %08Xh y «device-wake» %08Xh: a 0, 100 ms, a 1 y 500 ms)\n", pad_enciende, pad_despierta)
+        sino si puerto = 0 entonces
+            apunta0("uart: el Bluetooth no tiene patillas en \\UART.TXT: no se le reinicia\n")
+        fin
+        pon(R_FCR, 0x07)
+        mientras lee(R_LSR) yb 1 <> 0 hacer lee(R_DATOS) fin
+    fin
+
+    ; manda n octetos (con la cola de salida llena, espera; 50 ms sin sitio:
+    ; lo que ha ido)
+    público función ub_envía(p: puntero a byte, n: nat32): nat32
+        variable i, k, t0, vueltas: nat32
+        si no ub_hay entonces devolver 0 fin
+        i := 0
+        mientras i < n hacer
+            t0 := tics
+            vueltas := 0
+            mientras lee(R_LSR) yb 0x20 = 0 hacer
+                vueltas := vueltas + 1
+                si vueltas > 1000 entonces
+                    si tics - t0 > 5 entonces devolver i fin
+                    ceder()
+                    vueltas := 0
+                fin
+            fin
+            k := 0
+            mientras k < cola_tx y i < n hacer
+                pon(R_DATOS, p[i])
+                i := i + 1
+                k := k + 1
+            fin
+        fin
+        devolver i
+    fin
+
+    ; recoge lo que haya llegado (sin esperar), hasta «cabe»
+    público función ub_recoge(p: puntero a byte, cabe: nat32): nat32
+        variable n, s: nat32
+        si no ub_hay entonces devolver 0 fin
+        n := 0
+        mientras n < cabe hacer
+            s := lee(R_LSR)
+            si s yb 1 = 0 entonces romper fin
+            si s yb 0x0E <> 0 entonces ub_errores := ub_errores + 1 fin
+            p[n] := byte(lee(R_DATOS) yb 0xFF)
+            n := n + 1
+        fin
+        devolver n
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Al arrancar
+    ; -------------------------------------------------------------------------
+    función en_marcha(): bool
+        variable v, c: nat32
+        si puerto <> 0 entonces
+            regs := 0
+            cola_tx := 16
+            ; (¿hay un 16550 ahí? el registro de prueba)
+            pon(7, 0x5A)
+            si lee(7) <> 0x5A entonces
+                apunta1("uart: (btserie) no hay un puerto serie en %Xh\n", puerto)
+                devolver falso
+            fin
+        sino
+            regs := mapear_aparato(base, 0x1000)
+            si regs = 0 entonces
+                apunta1("uart: no se puede ver la zona de la HSUART (%08Xh)\n", base)
+                devolver falso
+            fin
+            ; LPSS: fuera del reinicio (la función y el APB); la interrupción
+            ; del TX de LPSS, tapada; sin el RTS/CTS automático, el RTS a mano
+            v := priv(P_REINICIO)
+            si v yb 3 <> 3 entonces
+                apunta1("uart: el reinicio de LPSS (804h) estaba en %Xh: se suelta\n", v)
+                pon_priv(P_REINICIO, v ob 3)
+                dormir(1)
+            fin
+            pon_priv(P_TX_INT, priv(P_TX_INT) ob 2)
+            c := lee(R_CPR)
+            si c yb 0x10 = 0 entonces pon_priv(P_GENERAL, priv(P_GENERAL) ob 8) fin
+            cola_tx := ((c >> 16) yb 0xFF) * 16
+            si cola_tx < 16 o cola_tx > 256 entonces cola_tx := 16 fin
+            si lee(R_LSR) = 0xFF y lee(R_LCR) = 0xFF entonces
+                apunta1("uart: la HSUART en %08Xh no contesta (todo FFh)\n", base)
+                devolver falso
+            fin
+            dd[0] := ub_uid
+            dd[1] := base
+            dd[2] := c
+            dd[3] := cola_tx
+            apunta("uart: la HSUART %u (DesignWare de LPSS, zona en %08Xh; CPR %08Xh: cola de %u) en marcha\n", dd)
+        fin
+        ub_hay := cierto
+        ub_reinicia()
+        devolver cierto
+    fin
+
+    ; al arrancar (con las unidades montadas): da cierto si hay un Bluetooth
+    ; por la UART para BT.BIN
+    público función recuerda(): bool
+        variable p: puntero a byte
+        variable leído: bool
+        si buscar(línea_del_cargador(), "sinbt") <> nulo o buscar(línea_del_cargador(), "sinuart") <> nulo entonces devolver falso fin
+        p := buscar(línea_del_cargador(), "btserie=")
+        si p <> nulo entonces
+            p := p + 8
+            puerto := número(p, 16)
+            si puerto <> 0x2F8 y puerto <> 0x3E8 y puerto <> 0x2E8 entonces
+                apunta1("uart: «btserie=%X»: solo 2F8, 3E8 o 2E8 (el 3F8 es el del registro)\n", puerto)
+                devolver falso
+            fin
+        fin
+        leído := lee_de(del_sistema)
+        si leído entonces leído := usa_texto() fin
+        si no leído entonces
+            si puerto = 0 entonces
+                ; (solo en los Bay Trail y Cherry Trail, que es donde hace falta)
+                si pci_leer(0, 0) = 0x0F008086 o pci_leer(0, 0) = 0x22808086 entonces
+                    apunta0("uart: sin \\UART.TXT: el Bluetooth de la UART (la RTL8723BS) lo aprende un arranque con ACPI\n")
+                fin
+                devolver falso
+            fin
+            copiar(dirección(ub_hid[0]), "OBDA8723")
+            b_baudios := 115200
+            b_paridad := 2
+            b_flujo := 1
+            ub_uid := 0
+        fin
+        si puerto <> 0 entonces apunta1("uart: («btserie») el Bluetooth, por el puerto serie %Xh (las pruebas)\n", puerto) fin
+        si no empieza_por(dirección(ub_hid[0]), "OBDA") entonces
+            apunta1("uart: el Bluetooth %s no es una Realtek: no se sabe llevar todavía\n", nat32(dirección(ub_hid[0])))
+            devolver falso
+        fin
+        devolver en_marcha()
+    fin
+
+fin Uartbt.

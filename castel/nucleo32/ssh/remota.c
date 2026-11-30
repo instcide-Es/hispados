@@ -74,7 +74,7 @@ struct origen {
 	u32 ip, fallos, pausa_hasta, pausa_s, visto;
 	int en_pausa, avisado;
 };
-#define N_ORIGENES 8
+#define N_ORIGENES 32	/* (0.8.15, R5) antes 8: con 9 IP se desalojaba una en pausa */
 static struct origen origenes[N_ORIGENES];
 static u32 ip_ahora;			/* la de la conexión que se atiende */
 static int echar, cerrar, echado;
@@ -178,8 +178,19 @@ static struct origen *origen_de(u32 ip)
 	for (i = 0; i < N_ORIGENES; i++)
 		if (!origenes[i].en_pausa && (k < 0 || origenes[i].visto < origenes[k].visto))
 			k = i;
-	if (k < 0)
-		k = 0;
+	if (k < 0) {
+		/* (0.8.15, R5) todas en pausa: la que llega no echa a ninguna (antes,
+		 * la 0: su pausa se olvidaba); entra en una de sobra, ya en pausa */
+		static struct origen sobra;
+		memset(&sobra, 0, sizeof sobra);
+		sobra.ip = ip;
+		sobra.visto = h_tics();
+		sobra.en_pausa = 1;
+		sobra.avisado = 1;
+		sobra.pausa_s = 30;
+		sobra.pausa_hasta = h_tics() + 30 * h_hz;
+		return &sobra;
+	}
 	memset(&origenes[k], 0, sizeof origenes[k]);
 	origenes[k].ip = ip;
 	return &origenes[k];
@@ -672,6 +683,18 @@ static int busca_yo(struct ficha_u *f)
 	return 0;
 }
 
+/* (0.8.15) ¿hay algún administrador con contraseña? */
+static int hay_admin_con_clave(void)
+{
+	struct ficha_u f;
+	u32 i;
+
+	for (i = 0; i < 16 && sc(SC_USUARIOS, 1, i, (u32)&f) == 1; i++)
+		if (f.admin && f.con_clave)
+			return 1;
+	return 0;
+}
+
 /* comprueba el nombre y la contraseña (en la página 437) de un administrador */
 static int vale_admin(const char *nom437, const char *cla437)
 {
@@ -828,11 +851,29 @@ int remota_principal(const char *args)
 	 * ventana (la comprueba el núcleo); sin usuarios (no hay contraseñas),
 	 * que lo confirme el que está delante en la ventanita del núcleo: sin
 	 * el modo administrador heredado, la 157 se lo pregunta a él */
-	if (con_usuarios()) {
+	if (con_usuarios() && hay_admin_con_clave()) {
 		if (pide_admin_ventana())
 			con_adm = 1;
 		else {
 			h_apunta("remota: no la abre un administrador");
+			sc(SC_CERRAR_VENTANA, v, 0, 0);
+			return 1;
+		}
+	} else if (con_usuarios()) {
+		/* (0.8.15) con usuarios, pero sin un administrador con contraseña
+		 * (solo usuarios normales, como el HP Mini con Biblio2, o un
+		 * administrador sin ella, como el Acer): no hay contraseña que
+		 * pedir; lo confirma quien está delante de la pantalla, en la
+		 * ventanita del núcleo (la 157 con el motivo 3: solo SSHD /REMOTA, sin
+		 * dar el modo administrador). Antes: «la contraseña no es esa» y
+		 * nadie podía abrirla */
+		u32 r;
+
+		texto(16, 60, "Confirme en la ventanita del sistema que quiere abrirla.", TINTA);
+		h_apunta("remota: sin un administrador con contraseña: pide la confirmación del núcleo");
+		r = sc(SC_ADMIN, 0, 3, 0);
+		if (r != 1) {
+			h_apunta("remota: no se ha confirmado: no se abre");
 			sc(SC_CERRAR_VENTANA, v, 0, 0);
 			return 1;
 		}

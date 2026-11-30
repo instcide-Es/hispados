@@ -1,0 +1,161 @@
+; =============================================================================
+;  amandos.cas - (MANDOS-1) \HISPA\MANDOS.INI: la configuración de cada mando
+;  de juegos (cada control del orden de dentro, tipo Xbox, y de dónde sale
+;  en el informe de ese mando: usbhid.cas, «configs»).
+;
+;  La hace el asistente «Configurar mando» de «Probar mandos» (BT /MANDO) y
+;  la da con la llamada 250, 8 (ECX: el mando, de 0 a 3; EDX: 33 números,
+;  los 32 de su configuración y, en el último, el bit 0 para quitarla y
+;  volver a la de fábrica). Solo BT.BIN (su sello) o el modo administrador.
+;  La escribe solo el núcleo (la zona protegida: permisos.cas), en \HISPA o,
+;  sin instalar, en la raíz de la memoria. Se lee al arrancar el escritorio;
+;  los mandos que ya estén se configuran entonces, y los que lleguen después,
+;  al llegar.
+;
+;  El archivo, un mando por línea:
+;    Mando=USB 054C:09CC|101,102,100,103,104,105,206,208,...   (32, en hexadecimal)
+;    Mando=BT 0123456789AB Pro Controller|...                 (por su dirección)
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Amandos
+
+    importar Tareas, Fat, Unidades, Usbhid, Permisos, Textos32, Formato, Consola, Registro
+
+    constante NO_VALE = 0xFFFFFFF9
+    constante DENEGADO = 0xFFFFFFF0
+
+    variable ruta: arreglo [40] de byte
+    variable texto: arreglo [8192] de byte
+    variable renglón: arreglo [300] de byte
+
+    función pon_ruta()
+        si instalado() entonces copiar(ruta, "\\HISPA\\MANDOS.INI") sino copiar(ruta, "\\MANDOS.INI") fin
+    fin
+
+    función cifra_hex(c: byte): nat32
+        si c >= '0' y c <= '9' entonces devolver c - '0' fin
+        si c >= 'A' y c <= 'F' entonces devolver c - 'A' + 10 fin
+        si c >= 'a' y c <= 'f' entonces devolver c - 'a' + 10 fin
+        devolver 0xFF
+    fin
+
+    ; una línea «Mando=nombre|h,h,...» a la configuración i
+    función una_línea(i: nat32): bool
+        variable j, k, n, v, c: nat32
+        si no empieza_por(dirección(renglón[0]), "Mando=") entonces devolver falso fin
+        j := 6
+        k := 0
+        mientras renglón[j] <> 0 y renglón[j] <> '|' hacer
+            si k < 47 entonces
+                configs[i].ident[k] := renglón[j]
+                k := k + 1
+            fin
+            j := j + 1
+        fin
+        configs[i].ident[k] := 0
+        si renglón[j] <> '|' o k = 0 entonces devolver falso fin
+        j := j + 1
+        para n desde 0 hasta N_FUENTES - 1 hacer configs[i].f[n] := 0 fin
+        n := 0
+        mientras n < N_FUENTES y renglón[j] <> 0 hacer
+            v := 0
+            c := cifra_hex(renglón[j])
+            mientras c <> 0xFF hacer
+                v := v * 16 + c
+                j := j + 1
+                c := cifra_hex(renglón[j])
+            fin
+            configs[i].f[n] := v
+            n := n + 1
+            si renglón[j] = ',' entonces j := j + 1 sino si renglón[j] <> 0 entonces devolver falso fin
+        fin
+        devolver n >= 26
+    fin
+
+    ; al arrancar el escritorio: las de MANDOS.INI (sin archivo, ninguna)
+    público función lee_mandos()
+        variable m, n, i, j, k: nat32
+        para k desde 0 hasta MAX_CONFIGS - 1 hacer configs[k].usado := falso fin
+        k := 0
+        si del_sistema <> NINGUNA entonces
+            pon_ruta()
+            m := abrir_archivo(del_sistema, ruta, PARA_LEER)
+            si m < PRIMER_ERROR entonces
+                n := leer_archivo(m, texto, 8191)
+                cerrar_archivo(m)
+                si n >= PRIMER_ERROR entonces n := 0 fin
+                texto[n] := 0
+                i := 0
+                mientras texto[i] <> 0 hacer
+                    j := 0
+                    mientras texto[i] <> 0 y texto[i] <> '\n' hacer
+                        si texto[i] <> '\r' y j < 299 entonces
+                            renglón[j] := texto[i]
+                            j := j + 1
+                        fin
+                        i := i + 1
+                    fin
+                    si texto[i] = '\n' entonces i := i + 1 fin
+                    renglón[j] := 0
+                    si k < MAX_CONFIGS y una_línea(k) entonces
+                        configs[k].usado := cierto
+                        k := k + 1
+                    fin
+                fin
+            fin
+        fin
+        apunta1("mandos: %u configurados (MANDOS.INI)\n", k)
+        reaplica()
+    fin
+
+    público función guarda_mandos(): bool
+        variable m, n, i, j: nat32
+        variable d: arreglo [2] de nat32
+        si del_sistema = NINGUNA o no escribible(del_sistema) entonces devolver falso fin
+        copiar(texto, "; los mandos de juegos: de dónde sale cada control (Probar mandos > Configurar mando; lo escribe el núcleo)\r\n")
+        n := longitud(texto)
+        para i desde 0 hasta MAX_CONFIGS - 1 hacer
+            si configs[i].usado y n + 300 < 8192 entonces
+                copiar(dirección(texto[n]), "Mando=")
+                n := n + 6
+                copiar(dirección(texto[n]), dirección(configs[i].ident[0]))
+                n := longitud(texto)
+                texto[n] := '|'
+                n := n + 1
+                para j desde 0 hasta N_FUENTES - 1 hacer
+                    d[0] := configs[i].f[j]
+                    si j + 1 < N_FUENTES entonces
+                        n := n + formatear(dirección(texto[n]), 12, "%X,", dirección(d[0]))
+                    sino
+                        n := n + formatear(dirección(texto[n]), 12, "%X\r\n", dirección(d[0]))
+                    fin
+                fin
+            fin
+        fin
+        texto[n] := 0
+        pon_ruta()
+        m := abrir_archivo(del_sistema, ruta, PARA_CREAR)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        i := escribir_archivo(m, texto, n)
+        cerrar_archivo(m)
+        devolver i = n
+    fin
+
+    ; la llamada 250, 8 (usuario.cas ya ha mirado la memoria: 33 números en p)
+    público función cambia_mando(k: nat32, p: nat32): nat32
+        variable f: puntero a nat32
+        si no actual.admin y actual.sello <> SELLO_BT entonces
+            imprimir1("permisos: acceso denegado a configurar un mando (%s)\n", nat32(actual.nombre))
+            devolver DENEGADO
+        fin
+        f := puntero(p)
+        si no pon_config(k, f, f[32] yb 1 <> 0) entonces devolver NO_VALE fin
+        si no guarda_mandos() entonces
+            apunta1("mandos: MANDOS.INI no se puede guardar (el mando de juegos %u: ¿disco de solo lectura?)\n", k + 1)
+            devolver 1
+        fin
+        apunta1("mandos: MANDOS.INI guardado (el mando de juegos %u)\n", k + 1)
+        devolver 0
+    fin
+
+fin Amandos.

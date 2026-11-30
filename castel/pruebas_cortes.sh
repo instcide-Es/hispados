@@ -311,7 +311,7 @@ cp $K/sis.img $K/s4.img
 mcopy -i $K/s4.img $K/HISPA.INI ::HISPA/ && mcopy -i $K/s4.img $K/ORIGEN.TXT ::HISPA/PAQUETES/
 rm -f $K/relojes.txt
 CAPTURAS=$G RELOJ_A=$K/relojes.txt ESCRIBE=1 SATA=$K/s4.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 4" \
-  ":clic 40 585" ":pausa 1" ":clic 330 308" ":pausa 6" ":tecla ctrl-tab" ":pausa 1" ":captura k1" ":tecla down" ":tecla ret" ":pausa 12" ":captura k2" \
+  ":clic 40 585" ":pausa 1" ":clic 330 308" ":pausa 6" ":tecla ctrl-tab" ":pausa 1" ":captura k1" ":tecla down" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 12" ":captura k2" \
   ":reloj cancela" ":tecla esc" ":pausa 3" ":captura k3" ":tecla down" ":pausa 1" ":captura k4" ":clic 40 585" ":pausa 1" ":clic 216 537" ":pausa 6" > $K/s4.sal 2>&1
 S=$K/s4.sal
 t0=$(awk '/^cancela / {print $2}' $K/relojes.txt)

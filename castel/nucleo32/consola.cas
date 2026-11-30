@@ -23,7 +23,7 @@
 ; =============================================================================
 módulo Consola
 
-    importar Cpu, Tareas, Pozo
+    importar Cpu, Tareas, Pozo, Mmreloj         ; (MULTIMEDIA) Mmreloj: la hora de cada tecla
 
     constante TECLADO = 0x60
 
@@ -64,6 +64,8 @@ módulo Consola
     constante DIÉRESIS = 4
 
     público variable teclas: nat32              ; las teclas (letras) que han llegado
+    público variable teclas_físicas: nat32      ; (TABLETA) las pulsadas en un teclado de verdad (PS/2, USB o Bluetooth)
+    público variable teclas_pantalla: nat32     ; (TABLETA) las del teclado en pantalla
     ; con el entorno gráfico en marcha, las teclas son suyas: las saca con
     ; saca_tecla() y las reparte entre las ventanas; quien lee de la consola
     ; se queda esperando, y Ctrl+C es una tecla más
@@ -71,6 +73,8 @@ módulo Consola
     constante COLA = 64
     variable cola: arreglo [COLA] de nat16
     variable cola_ent, cola_sal: nat32
+    variable cola_hora: arreglo [COLA] de nat32 ; (MULTIMEDIA) cuándo llegó cada una (µs, los 32 bits bajos)
+    público variable hora_tecla: nat32          ; (MULTIMEDIA) la de la última que ha dado saca_tecla()
     variable mayúsculas, control, alt_gr, extendida, bloqueo: bool
     variable alt: bool                          ; el Alt de la izquierda (para el escritorio: Alt+letra)
     variable alt_tab: bool                      ; (MENÚ) se ha pulsado Alt+Tab y aún no se ha soltado Alt
@@ -121,6 +125,7 @@ módulo Consola
     función a_la_cola(c: nat32)
         si cola_ent - cola_sal < COLA entonces
             cola[cola_ent mod COLA] := c
+            cola_hora[cola_ent mod COLA] := ahora_us()     ; (MULTIMEDIA)
             cola_ent := cola_ent + 1
             teclas := teclas + 1
         fin
@@ -239,6 +244,7 @@ módulo Consola
         fin
         ; [WIN32] el mapa de las teclas pulsadas
         si código <> 0xE0 entonces apunta_tecla(código, extendida) fin
+        si código < 0x80 entonces teclas_físicas := teclas_físicas + 1 fin     ; (TABLETA) de un teclado de verdad
         era_extendida := extendida
         extendida := código = 0xE0
         si código = 0xE0 entonces
@@ -309,6 +315,7 @@ módulo Consola
             ; (MENÚ) Alt+F4 lo atiende el escritorio: el mapa de las teclas
             ; ([WIN32]) no la apunta, o el programa de Windows siguiente la
             ; vería «pulsada entremedias» y se cerraría
+            si pulsadas[0x3E >> 5] yb (nat32(1) << (0x3E yb 31)) <> 0 entonces apunta_crudo(S_TECLA, 0x3E, 0, 0) fin   ; (MULTIMEDIA)
             pulsadas[0x3E >> 5] := pulsadas[0x3E >> 5] yb nob (nat32(1) << (0x3E yb 31))
             pulsadas_antes[0x3E >> 5] := pulsadas_antes[0x3E >> 5] yb nob (nat32(1) << (0x3E yb 31))
             a_la_cola(TECLA_ALT_F4)                     ; (MENÚ) Alt+F4
@@ -398,9 +405,12 @@ módulo Consola
             k := k + 128
         fin
         si código yb 0x80 = 0 entonces
+            ; (MULTIMEDIA) a la cola de los sucesos con hora, si cambia (la repetición, no)
+            si pulsadas[k >> 5] yb (1 << (k yb 31)) = 0 entonces apunta_crudo(S_TECLA, k, 1, 0) fin
             pulsadas[k >> 5] := pulsadas[k >> 5] ob (1 << (k yb 31))
             pulsadas_antes[k >> 5] := pulsadas_antes[k >> 5] ob (1 << (k yb 31))
         sino
+            si pulsadas[k >> 5] yb (1 << (k yb 31)) <> 0 entonces apunta_crudo(S_TECLA, k, 0, 0) fin
             pulsadas[k >> 5] := pulsadas[k >> 5] yb nob (1 << (k yb 31))
         fin
     fin
@@ -411,6 +421,22 @@ módulo Consola
         ruido(R_TECLADO, c)                     ; (USUARIOS) el pozo del azar
         llega_código(c)
         sacar_puerto(PIC1, FIN_INT)
+    fin
+
+    ; (TABLETA) una tecla del teclado en pantalla (TECLADO.BIN, la llamada
+    ; 262): ya hecha (la letra en la 437 de Hispa, o una TECLA_...), a la cola
+    público función tecla_en_pantalla(c: nat32)
+        variable b: nat32
+        b := sin_interrupciones()
+        a_la_cola(c)
+        teclas_pantalla := teclas_pantalla + 1
+        reponer(b)
+    fin
+
+    ; (TABLETA) ¿hay un 8042 con teclado? (un portátil; en una tableta Bay
+    ; Trail o un Mac, su puerto da FFh)
+    público función hay_8042(): bool
+        devolver no sin_8042 y meter_puerto(0x64) <> 0xFF
     fin
 
     ; un código de rastreo que llega de un teclado USB (usbhid.cas)
@@ -433,6 +459,7 @@ módulo Consola
 
     público función prepara_consola()
         pon_puerta(33, nat32(dirección(teclado)), PUERTA_NÚCLEO)
+        pon_gancho()                            ; (0.8.15) el cerrojo por líneas de la salida
     fin
 
     ; qué teclado es: el español (cierto) o el de EE. UU. (falso)
@@ -559,6 +586,7 @@ módulo Consola
         c := 0
         si cola_sal <> cola_ent entonces
             c := cola[cola_sal mod COLA]
+            hora_tecla := cola_hora[cola_sal mod COLA]     ; (MULTIMEDIA)
             cola_sal := cola_sal + 1
         fin
         reponer(b)
@@ -633,16 +661,132 @@ módulo Consola
         fin
     fin
 
-    ; escribe n letras seguidas, sin que se cuele lo de otra tarea
+    ; -------------------------------------------------------------------------
+    ;  (0.8.15) Un cerrojo por línea en la salida del núcleo (el puerto serie y
+    ;  la pantalla de texto)
+    ; -------------------------------------------------------------------------
+    ; Antes, lo que escribían dos tareas a la vez se mezclaba a media línea
+    ; («escritorio: paso: la horACPI: tablas cargadas...»): el núcleo escribe
+    ; letra a letra y el reloj le cambia de tarea en cualquier sitio, y un
+    ; programa escribe a veces una línea en varias llamadas («red: » y lo
+    ; demás). Las pruebas que buscan una línea por el puerto serie (el
+    ; Termómetro, sobre todo) fallaban de vez en cuando por eso.
+    ; Ahora la línea a medias tiene dueño (línea_de): quien empieza a escribir
+    ; la coge y la suelta con su «\n»; otra tarea que quiera escribir espera
+    ; (dormir, de tic en tic) mientras el dueño esté en la cola para correr y,
+    ; desde que escribió en ella, no haya tenido el procesador LÍNEA_TOPE tics
+    ; (un programa que escribe «Calculando... », calcula y luego «hecho»: los
+    ; demás no esperan más que eso) ni hayan pasado LÍNEA_PARED tics (el dueño
+    ; de fondo, sin turno mientras otras corren). No se espera nunca: con las
+    ; interrupciones tapadas (una interrupción, una excepción, un trozo que no
+    ; se puede cortar), sin tareas (el arranque) ni la tarea ociosa; si el
+    ; dueño está dormido o esperando (una pregunta sin «\n», «Contraseña: »,
+    ; que espera una tecla, o el disco a media línea), solo LÍNEA_BLOQUEADA
+    ; tics: luego se escribe sin más, como antes.
+    ; Todo lo que escribe el núcleo (escribir, imprimir...) pasa por aquí: el
+    ; compilador (modelo núcleo) manda castel_salida a C_salida_gancho si está
+    ; puesto (prepara_consola); lo de los programas, por escribir_trozo
+    ; (Quien deja una línea a medias y se pone a calcular no para a los demás
+    ; más de LÍNEA_TOPE tics de su procesador; quien la escribe a trozos
+    ; seguidos, la acaba antes. Los tics son del reloj de la pared: en QEMU con
+    ; el anfitrión ocupado, en uno corre mucho menos programa)
+    ; (25 tics: con el PC de las pruebas muy cargado, 5 no le daban al
+    ; escritorio para acabar «escritorio: paso: ...» y se colaba ACPI.BIN)
+    constante LÍNEA_TOPE = 25                   ; 0,25 s de procesador sin acabarla: la línea a medias ya no es suya
+    constante LÍNEA_PARED = 150                 ; ni tras 1,5 s (aunque no haya tenido el procesador)
+    constante LÍNEA_BLOQUEADA = 10              ; y si el dueño espera (el disco), 0,1 s
+    variable línea_de: puntero a Tarea          ; quien tiene una línea a medias (nulo: nadie)
+    variable línea_tic: nat32                   ; cuándo escribió en ella por última vez
+    variable línea_usados: nat32                ; y sus tics de procesador entonces
+    público variable líneas_esperadas: nat32    ; cuántas veces se ha esperado a la línea de otro
+
+    ; ¿tiene otra tarea una línea a medias, y la va a acabar enseguida? (con las
+    ; interrupciones tapadas)
+    función línea_ajena(): bool
+        si línea_de = nulo o línea_de = actual entonces devolver falso fin
+        si línea_de.estado = LIBRE o línea_de.estado = ACABADA entonces devolver falso fin
+        ; (dormido o esperando: una pregunta sin «\n» que espera una tecla, o el
+        ; disco a media línea: un rato corto)
+        si línea_de.estado <> LISTA entonces devolver tics - línea_tic < LÍNEA_BLOQUEADA fin
+        devolver línea_de.tics_usados - línea_usados < LÍNEA_TOPE y tics - línea_tic < LÍNEA_PARED
+    fin
+
+    ; antes de escribir: espera a que acabe la línea de otro (si se puede
+    ; esperar) y la línea pasa a ser de la que escribe (público: la llamada 61,
+    ; solo al puerto serie, usuario.cas)
+    público función coge_línea()
+        variable b: nat32
+        b := sin_interrupciones()
+        si b yb 0x200 <> 0 y puede_esperar() entonces
+            si línea_ajena() entonces líneas_esperadas := líneas_esperadas + 1 fin
+            mientras línea_ajena() hacer
+                reponer(b)
+                dormir(1)
+                b := sin_interrupciones()
+            fin
+            línea_de := actual
+            línea_tic := tics
+            línea_usados := actual.tics_usados
+        fin
+        reponer(b)
+    fin
+
+    ; después de escribir: con «\n» al final, la línea se suelta
+    público función suelta_línea(p: puntero a byte, n: nat32)
+        variable b: nat32
+        b := sin_interrupciones()
+        si línea_de = actual y actual <> nulo entonces
+            si n > 0 y p[n - 1] = '\n' entonces
+                línea_de := nulo
+            sino
+                línea_tic := tics
+                línea_usados := actual.tics_usados
+            fin
+        fin
+        reponer(b)
+    fin
+
+    ; las letras, al puerto serie y a la pantalla, sin pasar por el gancho
+    función salida_directa(p: puntero a byte, n: nat32)
+        ensamblador
+            mov esi, {p}
+            mov ecx, {n}
+            call castel_salida_directa
+        fin
+    fin
+
+    ; el gancho del compilador (castel_salida, C_salida_gancho): todo lo que
+    ; escribe el núcleo
+    función salida_por_líneas(p: puntero a byte, n: nat32)
+        si n = 0 entonces devolver fin
+        coge_línea()
+        salida_directa(p, n)
+        suelta_línea(p, n)
+    fin
+
+    función pon_gancho()
+        variable g: nat32
+        g := nat32(dirección(salida_por_líneas))
+        ensamblador
+            mov eax, {g}
+            mov [C_salida_gancho], eax
+        fin
+    fin
+
+    ; escribe n letras seguidas, sin que se cuele lo de otra tarea (ni a
+    ; media línea: (0.8.15) la línea, antes que la pantalla)
     público función escribir_trozo(p: puntero a byte, n: nat32)
         variable i: nat32
+        si n = 0 entonces devolver fin
+        coge_línea()
         tomar(cerrojo_pantalla)
         i := 0
         mientras i < n hacer
-            si p[i] = 8 entonces retroceder() sino escribir_car(p[i]) fin
+            si p[i] = 8 entonces retroceder() sino salida_directa(dirección(p[i]), 1) fin
             i := i + 1
         fin
         soltar(cerrojo_pantalla)
+        suelta_línea(p, n)
     fin
 
     ; la pantalla en blanco y el cursor arriba (por el puerto serie no va nada)

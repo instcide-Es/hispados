@@ -184,6 +184,10 @@ int sdhci_busca(struct pe_sdhci *f, int cabe);
  * GPIO de Bay Trail) y lo aprendido, a \SDIO.TXT (acpi/pentium/sdio.c);
  * con «sinsdio», no se toca */
 void sdio_aprende(void *h, struct pe_sdhci *f);
+/* (BT-UART) las UART de LPSS en modo ACPI (80860F0A) y su Bluetooth (OBDA8723:
+ * la Realtek RTL8723BS), a \\UART.TXT (acpi/pentium/uart.c) */
+int uart_texto(char *t, int cabe);
+int uart_aprende(void);	/* 1: \\UART.TXT escrito entero */
 extern int sdhci_sin_sdio;
 
 #endif

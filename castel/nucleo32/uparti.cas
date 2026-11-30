@@ -1,0 +1,338 @@
+; =============================================================================
+;  uparti.cas - (DISCOS, 0.8.16) PARTICIO.BIN, la orden PARTICIONES del
+;  intérprete (con ocho letras, como en el DOS): las tablas de particiones de
+;  los discos, como el «Particiones...» de Mi equipo (los dos, con
+;  particiones.cas).
+;
+;    PARTICIONES                     los discos, con sus particiones
+;    PARTICIONES n                   las del disco n: la tabla (MBR o GPT), cada
+;                                    partición (dónde, cuánto, qué lleva, su
+;                                    etiqueta y su unidad) y lo que queda sin usar
+;    PARTICIONES n CREAR [MB] [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE]
+;                                    una partición nueva en lo que queda sin usar
+;                                    (sin MB, el trozo entero), con su formato
+;    PARTICIONES n BORRAR k          quita la partición k (se escribe BORRAR)
+;    PARTICIONES n ACTIVA k          (MBR) la k pasa a ser la de arranque
+;    PARTICIONES n TABLA MBR|GPT     una tabla nueva, en un disco sin particiones
+;
+;  Nunca se cambia de tamaño una partición. Para cambiar algo hace falta el
+;  modo administrador; el disco del sistema y la memoria de arranque no se
+;  tocan (lo dice el núcleo). Al acabar, el sistema mira el disco otra vez y
+;  sus unidades están, sin reiniciar.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UParti
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Mem32, Formato, Particiones
+
+    variable args: arreglo [200] de byte
+    variable pal: arreglo [64] de byte
+    variable etiqueta: arreglo [16] de byte
+    variable t1, t2, t3: arreglo [16] de byte
+    variable dd: arreglo [8] de nat32
+    variable di: Info_disco
+
+    función ayuda()
+        escribir("PARTICIONES                  los discos y sus particiones\n")
+        escribir("PARTICIONES n                las del disco n, con lo que queda sin usar\n")
+        escribir("PARTICIONES n CREAR [MB] [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE]\n")
+        escribir("                             una nueva (sin MB: todo el trozo sin usar), con formato\n")
+        escribir("PARTICIONES n BORRAR k       quita la partición k (se pierde lo que tiene)\n")
+        escribir("PARTICIONES n ACTIVA k       (MBR) la de arranque\n")
+        escribir("PARTICIONES n TABLA MBR|GPT  una tabla nueva, en un disco sin particiones\n")
+        escribir("Para cambiar algo hace falta el modo administrador. Nunca se cambia el tamaño de\n")
+        escribir("una partición, y el disco del sistema y la memoria de arranque no se tocan.\n")
+    fin
+
+    ; una línea por partición k (desde 1), con su unidad
+    función enseña_parte(d: nat32, k: nat32)
+        variable l: nat32
+        variable p: puntero a Parte
+        p := dirección(partes[k - 1])
+        tamaño_de(p.inicio, t1)
+        tamaño_de(p.sectores, t2)
+        dd[0] := k
+        si p.activa entonces dd[1] := nat32("*") sino dd[1] := nat32(" ") fin
+        dd[2] := nat32(dirección(t1[0]))
+        dd[3] := nat32(dirección(t2[0]))
+        dd[4] := nat32(nombre_contenido(partes[k - 1]))
+        dd[5] := nat32(dirección(p.etiqueta[0]))
+        imprimir("  %2u %s desde %8s %9s  %-24s %-11s", dd)
+        l := letra_en(d, p.inicio)
+        si l <> 0 entonces imprimir1(" %c:", l) fin
+        escribir("\n")
+    fin
+
+    ; lo del disco d: si con_detalle, una línea por partición y los trozos sin usar
+    función enseña_disco(d: nat32, con_detalle: bool)
+        variable k, r: nat32
+        tamaño_de(di.sectores, t1)
+        dd[0] := d + 1
+        dd[1] := nat32(nombre_medio(di.clase))
+        dd[2] := nat32(dirección(di.modelo[0]))
+        dd[3] := nat32(dirección(t1[0]))
+        imprimir("Disco %u  %-4s  %-28s %10s", dd)
+        r := se_puede_administrar(d)
+        si r = AD_SISTEMA entonces
+            escribir("  (el del sistema: no se toca)")
+        sino si r = AD_ARRANQUE entonces
+            escribir("  (la memoria de arranque: no se toca)")
+        sino si r = AD_SIN_PERMISO entonces
+            escribir("  (de solo lectura)")
+        fin
+        escribir("\n")
+        si en_blanco entonces
+            escribir("  En blanco: sin tabla de particiones.\n")
+        sino si sin_tabla y entero_fat <> 0 entonces
+            dd[0] := entero_fat
+            dd[1] := nat32(dirección(entero_etiqueta[0]))
+            imprimir("  Sin tabla de particiones: el disco entero es un volumen FAT%u %s\n", dd)
+        sino si sin_tabla entonces
+            escribir("  Sin tabla de particiones (no se sabe lo que tiene).\n")
+        sino
+            si es_gpt entonces escribir("  Tabla GPT") sino escribir("  Tabla MBR") fin
+            dd[0] := n_partes
+            si n_partes = 1 entonces escribir(", 1 partición") sino imprimir(", %u particiones", dd) fin
+            si es_gpt y gpt_rara entonces escribir(" (de las que no se saben cambiar)") fin
+            escribir("\n")
+        fin
+        si no con_detalle entonces devolver fin
+        para k desde 1 hasta n_partes hacer enseña_parte(d, k) fin
+        para k desde 1 hasta n_huecos hacer
+            tamaño_de(huecos[k - 1].inicio, t1)
+            tamaño_de(huecos[k - 1].sectores, t2)
+            dd[0] := nat32(dirección(t1[0]))
+            dd[1] := nat32(dirección(t2[0]))
+            imprimir("     sin usar desde %8s %9s\n", dd)
+        fin
+    fin
+
+    función mira(d: nat32): bool
+        si no info_disco(d, di) entonces devolver falso fin
+        mira_volúmenes := cierto
+        analiza(d, di.sectores)
+        devolver cierto
+    fin
+
+    ; ¿se puede cambiar el disco d? (si no, lo dice)
+    función se_puede(d: nat32): bool
+        variable r: nat32
+        r := se_puede_administrar(d)
+        si r = 0 entonces devolver cierto fin
+        dd[0] := d + 1
+        dd[1] := nat32(texto_administrar(r))
+        imprimir("No se puede cambiar el disco %u: %s.\n", dd)
+        devolver falso
+    fin
+
+    ; toma el disco (en modo administrador); falso, con su aviso, si no
+    función toma(d: nat32): bool
+        variable r: nat32
+        si no con_administrador() entonces devolver falso fin
+        r := tomar_disco(d)
+        si r = 0 entonces devolver cierto fin
+        dd[0] := d + 1
+        dd[1] := nat32(texto_administrar(r))
+        imprimir("No se puede cambiar el disco %u: %s.\n", dd)
+        devolver falso
+    fin
+
+    ; lo suelta y dice cómo ha quedado
+    función suelta(d: nat32, r: nat32): byte
+        soltar_disco(d)
+        si r <> P_BIEN entonces
+            imprimir1("No se ha podido: %s.\n", nat32(texto_p(r)))
+            devolver 1
+        fin
+        escribir("Hecho. El disco queda así:\n")
+        si mira(d) entonces enseña_disco(d, cierto) fin
+        devolver 0
+    fin
+
+    ; la k (desde 1) de la palabra n; 0 si no es un número
+    función número_de(n: nat32): nat32
+        variable k: nat32
+        si no palabra(args, n, pal, 64) entonces devolver 0 fin
+        si no texto_a_natural(pal, k) entonces devolver 0 fin
+        devolver k
+    fin
+
+    función crear(d: nat32): byte
+        variable i, mb, fat, h, r, sectores, k: nat32
+        etiqueta[0] := 0
+        mb := 0
+        fat := 0
+        i := 2
+        mientras palabra(args, i, pal, 64) hacer
+            a_mayúsculas(pal)
+            si iguales(pal, "/FAT16") entonces
+                fat := 16
+            sino si iguales(pal, "/FAT32") entonces
+                fat := 32
+            sino si empieza_por(pal, "/ETIQUETA:") entonces
+                copiar_hasta(etiqueta, dirección(pal[10]), 16)
+            sino si texto_a_natural(pal, k) y k > 0 entonces
+                mb := k
+            sino
+                imprimir1("No sé qué es «%s» (PARTICIONES /? dice cómo se usa).\n", nat32(dirección(pal[0])))
+                devolver 1
+            fin
+            i := i + 1
+        fin
+        si no etiqueta_once(etiqueta, t3) entonces
+            escribir("La etiqueta no vale: hasta 11 letras, sin * ? . , ; : / \\ | + = < > [ ] \".\n")
+            devolver 1
+        fin
+        si sin_tabla entonces
+            escribir("El disco no tiene tabla de particiones: antes, PARTICIONES n TABLA MBR (o GPT).\n")
+            devolver 1
+        fin
+        ; el trozo sin usar: el primero donde quepa (o el mayor)
+        h := 0xFFFFFFFF
+        para k desde 1 hasta n_huecos hacer
+            si h = 0xFFFFFFFF y (mb = 0 o huecos[k - 1].sectores >= mb * 2048) entonces h := k - 1 fin
+        fin
+        si en_blanco y h = 0xFFFFFFFF y (mb = 0 o mb * 2048 + ALINEA <= di.sectores) entonces h := 0 fin
+        si h = 0xFFFFFFFF entonces
+            escribir("No hay tanto espacio sin usar en el disco.\n")
+            devolver 1
+        fin
+        si en_blanco entonces sectores := di.sectores - ALINEA sino sectores := huecos[h].sectores fin
+        si mb <> 0 y mb * 2048 < sectores entonces sectores := mb * 2048 fin
+        sectores := sectores - sectores mod ALINEA
+        si fat = 0 entonces fat := formato_propuesto(sectores) fin
+        r := formato_vale(fat, sectores)
+        si r <> P_BIEN entonces
+            dd[0] := fat
+            dd[1] := nat32(texto_p(r))
+            imprimir("No se puede: con FAT%u, %s.\n", dd)
+            devolver 1
+        fin
+        tamaño_de(sectores, t1)
+        dd[0] := nat32(dirección(t1[0]))
+        dd[1] := d + 1
+        dd[2] := fat
+        imprimir("Una partición nueva de %s en el espacio sin usar del disco %u, con formato FAT%u.\n", dd)
+        escribir("Lo que ya hay en el disco no se toca.\n")
+        si no confirma_sí("¿Crearla?") entonces devolver 1 fin
+        si no toma(d) entonces devolver 1 fin
+        si en_blanco entonces h := 0 fin
+        r := crea_parte(d, di.sectores, h, sectores, fat)
+        si r = P_BIEN entonces
+            k := 0
+            si no es_gpt entonces k := nueva_número fin
+            r := formatea_contando(d, nueva_inicio, nueva_sectores, fat, etiqueta, falso, k)
+        fin
+        devolver suelta(d, r)
+    fin
+
+    función principal(): byte
+        variable d, k, r, ord: nat32
+        variable con_gpt: bool
+        argumentos(args, 200)
+        si palabra(args, 0, pal, 64) y (iguales(pal, "/?") o iguales_sin_caja(pal, "/AYUDA")) entonces
+            ayuda()
+            devolver 0
+        fin
+        ; sin nada: todos los discos
+        si no palabra(args, 0, pal, 64) entonces
+            k := 0
+            para d desde 0 hasta 7 hacer
+                si mira(d) entonces
+                    enseña_disco(d, cierto)
+                    k := k + 1
+                fin
+            fin
+            si k = 0 entonces escribir("No hay ningún disco.\n") fin
+            devolver 0
+        fin
+        d := número_de(0)
+        si d = 0 entonces
+            ayuda()
+            devolver 1
+        fin
+        d := d - 1
+        si no mira(d) entonces
+            imprimir1("No hay disco %u (PARTICIONES dice los que hay).\n", d + 1)
+            devolver 1
+        fin
+        si no palabra(args, 1, pal, 64) entonces
+            enseña_disco(d, cierto)
+            devolver 0
+        fin
+        a_mayúsculas(pal)
+        si iguales(pal, "CREAR") entonces
+            si no se_puede(d) entonces devolver 1 fin
+            devolver crear(d)
+        fin
+        si iguales(pal, "BORRAR") entonces
+            k := número_de(2)
+            si k = 0 o k > n_partes entonces
+                escribir("¿Qué partición? (PARTICIONES n dice sus números.)\n")
+                devolver 1
+            fin
+            si no se_puede(d) entonces devolver 1 fin
+            enseña_disco(d, falso)
+            enseña_parte(d, k)
+            dd[0] := k
+            dd[1] := d + 1
+            imprimir("ATENCION: se va a borrar la partición %u del disco %u, y se perderá todo lo que hay en ella.\n", dd)
+            si no confirma_borrar() entonces devolver 1 fin
+            si no toma(d) entonces devolver 1 fin
+            r := borra_parte(d, di.sectores, k - 1)
+            devolver suelta(d, r)
+        fin
+        si iguales(pal, "ACTIVA") entonces
+            k := número_de(2)
+            si k = 0 o k > n_partes entonces
+                escribir("¿Qué partición? (PARTICIONES n dice sus números.)\n")
+                devolver 1
+            fin
+            si es_gpt entonces
+                escribir("En una tabla GPT no hay partición activa.\n")
+                devolver 1
+            fin
+            si no se_puede(d) entonces devolver 1 fin
+            si no toma(d) entonces devolver 1 fin
+            r := pon_activa(d, di.sectores, k - 1)
+            devolver suelta(d, r)
+        fin
+        si iguales(pal, "TABLA") entonces
+            si no palabra(args, 2, pal, 64) entonces
+                escribir("¿Qué tabla? PARTICIONES n TABLA MBR, o GPT.\n")
+                devolver 1
+            fin
+            a_mayúsculas(pal)
+            si iguales(pal, "GPT") entonces
+                con_gpt := cierto
+            sino si iguales(pal, "MBR") entonces
+                con_gpt := falso
+            sino
+                escribir("¿Qué tabla? PARTICIONES n TABLA MBR, o GPT.\n")
+                devolver 1
+            fin
+            si n_partes > 0 entonces
+                escribir("El disco tiene particiones: la tabla solo se cambia en un disco sin ninguna\n(bórrelas antes con PARTICIONES n BORRAR k).\n")
+                devolver 1
+            fin
+            si no se_puede(d) entonces devolver 1 fin
+            enseña_disco(d, falso)
+            si sin_tabla entonces
+                dd[0] := d + 1
+                imprimir("ATENCION: el disco %u tiene algo (sin tabla): se perderá todo lo que hay en él.\n", dd)
+                si no confirma_borrar() entonces devolver 1 fin
+            sino
+                si con_gpt entonces r := nat32("¿Poner una tabla GPT nueva y vacía?") sino r := nat32("¿Poner una tabla MBR nueva y vacía?") fin
+                si no confirma_sí(puntero(r)) entonces devolver 1 fin
+            fin
+            si no toma(d) entonces devolver 1 fin
+            r := tabla_nueva(d, di.sectores, con_gpt)
+            devolver suelta(d, r)
+        fin
+        imprimir1("No sé qué es «%s» (PARTICIONES /? dice cómo se usa).\n", nat32(dirección(pal[0])))
+        devolver 1
+    fin
+
+fin UParti.

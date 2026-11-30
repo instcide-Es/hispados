@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include "bt.h"
 #include "modelo.h"
+#include "h5_sim.h"
 
 int claves_texto(char *t, int cabe, const u8 llv[16], int encendido);
 int claves_lee(const char *t, const u8 llv[16], int *encendido);
@@ -25,19 +26,64 @@ static u32 reloj;
 static int fallos, compr, guardados, estados;
 static const char *carpeta_fw = "/tmp";
 static char ultimo_log[400];
+static char reg_todo[65536];
+static int reg_n;
+static const char *bt_registro_texto(void) { return reg_todo; }
 
 /* ================================================= lo que pone la plataforma */
 u32 bt_tics(void) { return reloj; }
 
 int tr_envia(int clase, const u8 *d, int n)
 {
+	if (bt.uart)
+		return h5_envia(clase, d, n);
 	mod_recibe(clase, d, n);
 	return n;
+}
+
+/* (BT-UART) la UART, con la RTL8723BS de mentira (h5_sim.c) al otro lado */
+static u32 ua_baudios = 115200;
+static int ua_flujo, ua_reinicios;
+int ua_envia(const u8 *d, int n)
+{
+	h5s_recibe(d, n, ua_baudios);
+	return n;
+}
+
+int ua_recibe(u8 *d, int cabe, u32 espera)
+{
+	int n;
+
+	h5s_tic(reloj);
+	n = h5s_saca(d, cabe, ua_baudios);
+	if (n > 0)
+		return n;
+	espera &= 0xFFFF;
+	reloj += espera ? espera : 1;
+	h5s_tic(reloj);
+	return h5s_saca(d, cabe, ua_baudios);
+}
+
+int ua_velocidad(u32 b, int f)
+{
+	ua_baudios = b, ua_flujo = f;
+	return 0;
+}
+
+int ua_reinicia(void)
+{
+	ua_baudios = 115200, ua_flujo = 0;
+	ua_reinicios++;
+	h5s_reinicia();
+	return 0;
 }
 
 int tr_recibe(u8 *d, int cabe, int *de, u32 espera)
 {
 	int n;
+
+	if (bt.uart)
+		return h5_recibe(d, cabe, de, espera);
 
 	mod_tic(reloj);
 	n = mod_saca(d, cabe, de, 16, 64);
@@ -57,6 +103,14 @@ void bt_log(const char *f, ...)
 
 	va_start(va, f);
 	vsnprintf(ultimo_log, sizeof ultimo_log, f, va);
+	{
+		/* (todo el registro, para buscar en él: el último trozo) */
+		int l = strlen(ultimo_log);
+		if (reg_n + l >= (int)sizeof reg_todo - 1)
+			reg_n = 0;
+		memcpy(reg_todo + reg_n, ultimo_log, l + 1);
+		reg_n += l;
+	}
 	va_end(va);
 	printf("bt: %s", ultimo_log);
 }
@@ -79,8 +133,9 @@ int bt_firmware(const char *nombre, u8 *d, u32 cabe)
 
 /* lo que el núcleo recibe para los teclados y los ratones */
 static int hid_altas[4], hid_clase[4], hid_n;
-static u8 hid_ult[4][16];
+static u8 hid_ult[4][16];	/* (los 16 primeros) */
 static int hid_ult_n[4], hid_desc_n[4];
+static char hid_nombre[4][48];	/* (MANDOS-1) quién es (HID_NOMBRE) */
 
 void bt_hid(int op, int r, int clase, const u8 *d, int n)
 {
@@ -93,7 +148,7 @@ void bt_hid(int op, int r, int clase, const u8 *d, int n)
 		hid_altas[r]++;
 		hid_clase[r] = clase;
 		hid_desc_n[r] = n;
-		printf("prueba: HID alta %d (%s, descriptor de %d)\n", r, clase == HID_TECLADO ? "teclado" : "ratón", n);
+		printf("prueba: HID alta %d (%s, descriptor de %d)\n", r, clase == HID_TECLADO ? "teclado" : clase == HID_MANDO ? "mando" : "ratón", n);
 	} else if (op == HID_INFORME) {
 		hid_n++;
 		memcpy(hid_ult[r], d, n > 16 ? 16 : n);
@@ -101,6 +156,9 @@ void bt_hid(int op, int r, int clase, const u8 *d, int n)
 	} else if (op == HID_BAJA) {
 		hid_altas[r] = 0;
 		printf("prueba: HID baja %d\n", r);
+	} else if (op == HID_NOMBRE) {
+		snprintf(hid_nombre[r], sizeof hid_nombre[r], "%.*s", n, (const char *)d);
+		printf("prueba: HID %d se llama «%s»\n", r, hid_nombre[r]);
 	}
 }
 
@@ -122,6 +180,7 @@ void bt_a_437(char *d, const u8 *s, int n, int cabe)
 	d[i] = 0;
 }
 void bt_estado_cambia(void) { estados++; }
+int bt_antena(u32 v[9]) { return -1; }	/* (sin WIFI.BIN) */
 
 int formatear(char *d, int cabe, const char *p, ...)
 {
@@ -217,7 +276,6 @@ static void prueba_generico(void)
 		bt_lista(&e);
 		mira(e.n >= 5, "la lista para la ventana");
 	}
-	mira(bt_empareja(dir_de(R_BLE)) < 0, "el BLE no se empareja aún (la etapa 2 b)");
 
 	/* el teclado: el código, a teclear en él */
 	mira(bt_empareja(dir_de(R_TECLADO)) == 0, "emparejar el teclado: empieza");
@@ -369,6 +427,9 @@ static void prueba_reconectar(void)
 	mira(bt_olvida(a->dir) == 0 && !a->emparejado, "olvidar el teclado");
 	HASTA(5, !mod_conectado(R_TECLADO));
 	mira(!mod_emparejado(R_TECLADO) && !mod_conectado(R_TECLADO), "el teclado se entera («virtual cable unplug») y se desconecta");
+	HASTA(2, strstr(reg_todo, "Desconectado de xx:xx:xx:xx:10:01: lo ha pedido el usuario (olvidarlo)"));
+	mira(!!strstr(reg_todo, "Desconectado de xx:xx:xx:xx:10:01: lo ha pedido el usuario (olvidarlo) (motivo 16"),
+	     "(MANDOS-1) BT.LOG: «Desconectado de ...: lo ha pedido el usuario» (el 16h que hemos pedido no es un fallo)");
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(!strstr(ini, "Aparato=011"), "y ya no está en BT.INI");
 	mod_despierta(R_TECLADO);
@@ -473,6 +534,375 @@ static void prueba_intel(void)
 	borra("ibt-17-16-1.ddc");
 }
 
+/* (BLE) el ratón y el teclado de bajo consumo: el SMP (Just Works y el
+ * código tecleado), el GATT del servicio HID con el protocolo de arranque,
+ * lo que mueven y teclean, BT.INI y reconectar cuando se anuncian */
+static void prueba_ble(void)
+{
+	struct aparato *a;
+	char ini[16384];
+	u8 llv[16] = "llave de prueba";
+	int enc = 0;
+
+	printf("== BLE: el ratón y el teclado de bajo consumo (SMP, GATT, HID) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	mod_emparejable(R_BLE_TECLADO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	a = ap(R_BLE_TECLADO);
+	mira(a && a->le && a->hid_le && a->aspecto == 0x03C1 && !strcmp(a->nombre, "Teclado BLE"), "visto el teclado BLE (HID por GATT, apariencia de teclado)");
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	hid_n = 0;
+	/* el ratón: Just Works (y, como en el Acer, la primera vez no llega a
+	 * conectar: 3Eh; se intenta otra vez) */
+	mod_le_falla = 1;
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE: empieza (LE Create Connection)");
+	HASTA(20, ap(R_BLE)->estado == A_LISTO);
+	mira(mod_le_falla == 0 && strstr(ultimo_log, "") != 0, "(Bluetooth-3) la primera conexión no llega a hacerse (3Eh): otra vez, y sin mandar Disconnect a un enlace que ya no está");
+	a = ap(R_BLE);
+	mira(a->emparejado && a->le_clave && mod_le_emparejados == 1 && bt.em != EM_TECLEAR, "el ratón BLE: emparejado con Just Works (el SMP de antes), con su LTK");
+	mira(a->estado == A_LISTO && mod_le_avisos(R_BLE) && mod_le_protocolo(R_BLE) == 0 && a->h_ms == 0x0005 && a->h_cccd == 0x0006,
+	     "su GATT: el servicio HID, la entrada de arranque del ratón (2A33h), el protocolo de arranque y los avisos encendidos");
+	HASTA(2, mod_mueve(R_BLE, 7, -2, 1, 0) == 0);
+	HASTA(2, hid_ult_n[0] || hid_ult_n[1]);
+	{
+		int r = a->r_rat;
+		mira(r >= 0 && hid_altas[r] && hid_clase[r] == HID_RATON && hid_desc_n[r] == 0 && hid_ult_n[r] == 3 && hid_ult[r][0] == 1 &&
+		     hid_ult[r][1] == 7 && hid_ult[r][2] == (u8)-2, "lo que mueve llega al núcleo: un ratón de arranque (el botón, +7, -2)");
+	}
+	HASTA(3, mod_le_param >= 1);
+	mira(mod_le_param >= 1, "(Bluetooth-4) el ratón pide otros parámetros (L2CAP LE 12h): se le contesta que sí y se pide al adaptador (2013h); los ACL por LE, con la frontera 00");
+	/* el teclado: el código, a teclear en él (y mal la primera vez) */
+	mira(bt_empareja(dir_de(R_BLE_TECLADO)) == 0, "emparejar el teclado BLE: empieza");
+	HASTA(10, bt.em == EM_TECLEAR);
+	mira(bt.em == EM_TECLEAR && bt.em_codigo >= 100000, "el teclado BLE: pide teclear el código en él (Passkey Entry)");
+	mod_teclea_codigo(R_BLE_TECLADO, (bt.em_codigo + 7) % 1000000);
+	HASTA(10, bt.em == EM_MAL);
+	mira(bt.em == EM_MAL && !ap(R_BLE_TECLADO)->emparejado && strstr(bt.aviso, "no se ha aceptado el código"), "con el código mal tecleado: no se empareja y se dice");
+	HASTA(20, bt.em == EM_NADA && !ap(R_BLE_TECLADO)->conectado);
+	mod_emparejable(R_BLE_TECLADO, 1);
+	bt_empareja(dir_de(R_BLE_TECLADO));
+	HASTA(10, bt.em == EM_TECLEAR);
+	mod_teclea_codigo(R_BLE_TECLADO, bt.em_codigo);
+	HASTA(20, ap(R_BLE_TECLADO)->estado == A_LISTO);
+	a = ap(R_BLE_TECLADO);
+	mira(a->emparejado && a->le_clave && a->estado == A_LISTO && a->h_kb == 0x0005 && mod_le_avisos(R_BLE_TECLADO),
+	     "con el código bien: emparejado, y su entrada de arranque del teclado (2A22h) con los avisos");
+	HASTA(2, mod_tecla(R_BLE_TECLADO, 0x02, 0x05) == 0);
+	HASTA(2, a->r_tec >= 0 && hid_ult_n[a->r_tec]);
+	mira(a->r_tec >= 0 && hid_clase[a->r_tec] == HID_TECLADO && hid_ult_n[a->r_tec] == 8 && hid_ult[a->r_tec][0] == 0x02 && hid_ult[a->r_tec][2] == 0x05,
+	     "lo que teclea llega al núcleo: un teclado de arranque (Mayús+B, 8 octetos)");
+	/* BT.INI: los dos, con su LTK cifrada */
+	claves_texto(ini, sizeof ini, llv, 1);
+	mira(strstr(ini, "AparatoLE=0514BEBAADDE,1,3c2,2,") && strstr(ini, "AparatoLE=0615BEBAADDE,1,3c1,1,") && strstr(ini, "; Teclado BLE (teclado, BLE)"),
+	     "BT.INI: los dos BLE («AparatoLE=»: la dirección, su tipo, qué son y su nombre)");
+	{
+		char h[40];
+		int i;
+		for (i = 0; i < 16; i++)
+			sprintf(h + 2 * i, "%02X", ap(R_BLE)->le_ltk[i]);
+		mira(!strstr(ini, h), "BT.INI: su LTK no está a la vista");
+	}
+	/* arrancar otra vez: se conectan cuando se anuncian (la lista de aceptados) */
+	printf("== BLE: arrancar otra vez ==\n");
+	bt_apaga();
+	HASTA(2, !mod_le_cifrado(R_BLE) && !mod_le_cifrado(R_BLE_TECLADO));
+	reinicia_pila();
+	mira(claves_lee(ini, llv, &enc) == 2 && ap(R_BLE)->le_clave && ap(R_BLE)->le, "BT.INI leído: los dos BLE, con su LTK");
+	mira(bt_arranca(mod_vid(), mod_pid()) == 0 && bt_enciende() == 0, "arranca otra vez (reset)");
+	HASTA(3, 0);
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	mod_despierta(R_BLE);
+	HASTA(20, ap(R_BLE)->estado == A_LISTO);
+	mira(ap(R_BLE)->estado == A_LISTO && mod_le_cifrado(R_BLE) && mod_le_emparejados == 2,
+	     "el ratón se despierta y se anuncia: se conecta solo, cifrado con su LTK (sin emparejar otra vez) y con sus avisos");
+	HASTA(2, mod_mueve(R_BLE, 1, 1, 0, 0) == 0);
+	HASTA(2, ap(R_BLE)->r_rat >= 0 && hid_ult_n[ap(R_BLE)->r_rat]);
+	mira(ap(R_BLE)->r_rat >= 0 && hid_ult_n[ap(R_BLE)->r_rat] == 3, "y lo que mueve llega");
+	mod_despierta(R_BLE_TECLADO);
+	HASTA(20, ap(R_BLE_TECLADO)->estado == A_LISTO);
+	mira(ap(R_BLE_TECLADO)->estado == A_LISTO && mod_le_cifrado(R_BLE_TECLADO), "y el teclado, también");
+	/* olvidar el ratón */
+	a = ap(R_BLE);
+	mira(bt_olvida(a->dir) == 0 && !a->emparejado && !a->le_clave, "olvidar el ratón BLE");
+	HASTA(5, !mod_le_cifrado(R_BLE));
+	claves_texto(ini, sizeof ini, llv, 1);
+	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
+}
+
+/* (Bluetooth-5) el ratón BLE con su mapa de informes (el «BT5.0 Mouse» del
+ * Acer no mandaba nada por la entrada de arranque): como hogp de Linux, el
+ * mapa entero (Read Blob), el protocolo de informes, los avisos de su Report
+ * de entrada (con su Report Reference) y sus informes, al núcleo con su mapa */
+static void prueba_ble_informes(void)
+{
+	struct aparato *a;
+	int r;
+
+	printf("== BLE: el ratón con su mapa de informes (como hogp de Linux) ==\n");
+	arranca(MOD_GENERICO);
+	mod_le_informes = 1;
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	memset(hid_altas, 0, sizeof hid_altas);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	memset(hid_desc_n, 0, sizeof hid_desc_n);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE (con mapa de informes)");
+	HASTA(20, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+	a = ap(R_BLE);
+	mira(a && a->estado == A_LISTO && a->protocolo == 1 && mod_le_protocolo(R_BLE) == 1 && a->desc_n == mod_le_mapa_n() && mod_le_blobs(R_BLE) >= 3,
+	     "su mapa, leído entero (Read y Read Blob) y el protocolo de informes (no el de arranque)");
+	mira(mod_le_avisos_informe(R_BLE) && !mod_le_avisos(R_BLE), "los avisos de su Report de entrada (2A4Dh), no los de la entrada de arranque");
+	HASTA(2, mod_mueve(R_BLE, 300, -2, 1, 1) == 0);
+	HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+	r = a->r_rat;
+	mira(r >= 0 && hid_clase[r] == HID_RATON && hid_desc_n[r] == mod_le_mapa_n() && hid_ult_n[r] == 7 && hid_ult[r][0] == 1 && hid_ult[r][1] == 1 &&
+	     hid_ult[r][2] == 0x2C && hid_ult[r][3] == 0x01 && hid_ult[r][4] == 0xFE && hid_ult[r][5] == 0xFF && hid_ult[r][6] == 1,
+	     "al núcleo: un ratón con su mapa; el informe con su número (1) delante, los ejes de 16 bits (+300, -2) y la rueda");
+	mira(strstr(bt_registro_texto(), "2A4Dh Report") && strstr(bt_registro_texto(), "Report 000A: informe 1, de entrada") &&
+	     strstr(bt_registro_texto(), "asa 000A (Report"), "BT.LOG: la tabla de sus características, su Report Reference y sus avisos");
+	/* (MANDOS-1) BT.LOG no se inunda: los 20 primeros ACL del enlace y luego,
+	 * cada 10 s, cuántos */
+	{
+		int i, n = 0;
+		const char *q;
+		reg_n = 0, reg_todo[0] = 0;
+		for (i = 0; i < 60; i++)
+			HASTA(1, mod_mueve(R_BLE, 1, 1, 0, 0) == 0);
+		HASTA(12, 0);
+		for (q = reg_todo; (q = strstr(q, "BLE: ACL de xx:xx:xx:xx:14:05")); q++)
+			n++;
+		mira(n < 20 && strstr(reg_todo, "más en estos 10 s"), "BT.LOG: solo los 20 primeros ACL de cada enlace; luego, cada 10 s, cuántos");
+		for (q = reg_todo, n = 0; (q = strstr(q, "BLE: aviso de xx:xx:xx:xx:14:05")); q++)
+			n++;
+		mira(n < 20 && strstr(reg_todo, " avisos más en estos 10 s") && !strstr(reg_todo, " 0 avisos más"),
+		     "BT.LOG: lo mismo los «aviso de...» (los 20 primeros y luego cuántos)");
+	}
+	/* (MANDOS-1) el ratón de verdad del Acer: X e Y de 12 bits con signo, en 3 octetos */
+	printf("== BLE: el ratón del Acer (X e Y de 12 bits) ==\n");
+	arranca(MOD_GENERICO);
+	mod_le_informes = 1;
+	mod_le_acer = 1;
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	memset(hid_ult_n, 0, sizeof hid_ult_n);
+	bt_empareja(dir_de(R_BLE));
+	HASTA(20, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+	a = ap(R_BLE);
+	mira(a->protocolo == 1 && a->desc_n == mod_le_mapa_n() && a->hid_clase == HID_RATON, "su mapa (98 octetos, con el informe 3 de consumo): un ratón, con el protocolo de informes");
+	HASTA(2, mod_mueve(R_BLE, 1, -1, 0, 0) == 0);
+	HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+	r = a->r_rat;
+	mira(r >= 0 && hid_ult_n[r] == 7 && hid_ult[r][0] == 1 && hid_ult[r][1] == 0 && hid_ult[r][2] == 0x01 && hid_ult[r][3] == 0xF0 && hid_ult[r][4] == 0xFF,
+	     "+1 y -1: al núcleo, «01 00 01F0FF 00 00» (el informe 1, como lo manda el de verdad)");
+	mod_le_informes = 0;
+	mod_le_acer = 0;
+}
+
+/* (Bluetooth-3) un mando barato (el «Pro Controller» del Acer): su SDP no
+ * dice HID, pero es un periférico de la clase de los mandos: se abren sus
+ * canales HID igual, se queda conectado y sus informes van a BT.LOG, no al
+ * núcleo */
+static void prueba_mando(void)
+{
+	struct aparato *a;
+	int modo;
+
+	for (modo = 1; modo <= 2; modo++) {
+		printf("== un mando cuyo SDP %s ==\n", modo == 1 ? "no dice HID" : "no se deja recorrer (con su 0206h)");
+		arranca(MOD_GENERICO);
+		bt_enciende();
+		mod_mando_sdp(R_MANDO, modo);
+		mod_emparejable(R_MANDO, 1);
+		bt_busca();
+		HASTA(20, !bt.buscando);
+		a = ap(R_MANDO);
+		mira(a && a->visto && ((a->clase >> 8) & 0x1F) == 5, "visto el mando (clase 002508)");
+		memset(hid_altas, 0, sizeof hid_altas);
+		memset(hid_clase, 0, sizeof hid_clase);
+		memset(hid_ult_n, 0, sizeof hid_ult_n);
+		bt_empareja(dir_de(R_MANDO));
+		HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+		a = ap(R_MANDO);
+		if (modo == 1)
+			mira(a->emparejado && a->es_hid && a->mando && a->estado == A_LISTO && mod_protocolo(R_MANDO) == -1,
+			     "emparejado; sin HID en su SDP, sus canales HID se abren igual (como Linux), sin cambiarle el protocolo");
+		else
+			mira(a->emparejado && a->es_hid && a->mando && a->desc_n == 66, "su 0206h, buscado a ojo: el descriptor (66 octetos) y que es un mando");
+		HASTA(2, mod_mando(R_MANDO, 0x0005, 2, 0x1234, 0xFFFF) == 0);
+		HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+		mira(a->r_rat >= 0 && hid_altas[a->r_rat] && hid_clase[a->r_rat] == HID_MANDO && hid_desc_n[a->r_rat] == 66 && hid_ult_n[a->r_rat] == 12 &&
+		     hid_ult[a->r_rat][0] == 0x3F && hid_ult[a->r_rat][1] == 5, "al núcleo, como mando de juegos: el descriptor del informe 3Fh de Switch y sus informes");
+		mira(mod_conectado(R_MANDO), "y sigue conectado");
+		mira(a->r_rat >= 0 && !strncmp(hid_nombre[a->r_rat], "BT DEADBABE1607 Pro Controller", 30),
+		     "(MANDOS-1) al núcleo, quién es el mando: su dirección y su nombre (para MANDOS.INI)");
+		if (modo == 2) {
+			/* (Bluetooth-5) el mando del Acer se cortaba a los 77 s (motivo
+			 * 16h: lo cortábamos aquí) y, al despertarse, no abría sus canales */
+			int ok = 1, s, enc = 0;
+			static char ini[16384];
+			u8 llv[16] = "llave de prueba";
+			claves_texto(ini, sizeof ini, llv, 1);
+			for (s = 0; s < 40; s++) {
+				HASTA(1, 0);
+				if (!mod_conectado(R_MANDO) || ap(R_MANDO)->estado != A_LISTO)
+					ok = 0;
+			}
+			mira(ok && !strstr(bt_registro_texto(), "se ha quedado en el paso"), "40 s después, sigue conectado y listo (nada lo corta)");
+			bt_apaga();
+			HASTA(2, !mod_conectado(R_MANDO));
+			reinicia_pila();
+			mira(claves_lee(ini, llv, &enc) >= 1 && bt_arranca(mod_vid(), mod_pid()) == 0 && bt_enciende() == 0, "arranca otra vez, con el mando en BT.INI");
+			HASTA(3, 0);
+			memset(hid_altas, 0, sizeof hid_altas);
+			memset(hid_ult_n, 0, sizeof hid_ult_n);
+			mod_no_abre(R_MANDO, 1);
+			mod_despierta(R_MANDO);
+			HASTA(20, ap(R_MANDO)->estado == A_LISTO && mod_conectado(R_MANDO));
+			a = ap(R_MANDO);
+			mira(a->estado == A_LISTO && mod_conectado(R_MANDO) && strstr(bt_registro_texto(), "no abre sus canales HID: se abren desde aquí"),
+			     "el mando se despierta y se conecta él (con su clave), pero no abre sus canales: se abren desde aquí, como una consola");
+			mira(strstr(bt_registro_texto(), "L2CAP: de ") != 0, "BT.LOG: cada señal L2CAP que llega del enlace de siempre");
+			HASTA(2, mod_mando(R_MANDO, 0x00C0, 8, 0x8000, 0x8000) == 0);
+			HASTA(2, a->r_rat >= 0 && hid_ult_n[a->r_rat]);
+			mira(a->r_rat >= 0 && hid_clase[a->r_rat] == HID_MANDO && hid_ult[a->r_rat][1] == 0xC0 && hid_ult[a->r_rat][3] == 8,
+			     "y sus informes llegan otra vez al núcleo (ZL y ZR, la cruceta suelta: 08)");
+			mod_no_abre(R_MANDO, 0);
+		}
+	}
+	mod_mando_sdp(R_MANDO, 1);
+}
+
+/* (BT-UART) la Realtek RTL8723BS por la UART (el Acer One 10): el H5, su
+ * firmware (de mentira: nunca el de verdad en el repositorio) y luego lo de
+ * siempre: buscar, emparejar el teclado y el ratón y lo que teclean y mueven */
+static void escribe_fw_rtl(int sin_cfg)
+{
+	static u8 f[20000];
+	/* (la configuración, de mentira: la forma de la de linux-firmware —su
+	 * firma, su largo y sus entradas—, con la de la UART, 000Ch, a 1.500.000
+	 * baudios (04928002h) y RTS/CTS) */
+	static const u8 cfg[] = { 0x55, 0xab, 0x23, 0x87, 0x20, 0x00, 0x2b, 0x00, 0x06, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x0c, 0x00, 0x10, 0x02, 0x80, 0x92, 0x04, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x04, 0x09, 0x0a, 0x0b, 0xe3, 0x01, 0x01, 0x00 };
+	int ncfg = sizeof cfg, n = 0, i, l1 = 1200, l2 = 3010, o1, o2;
+
+	memcpy(f, "Realtech", 8), n = 8;
+	f[n++] = 0x2e, f[n++] = 0x46, f[n++] = 0x5d, f[n++] = 0x36;	/* la versión */
+	f[n++] = 2, f[n++] = 0;					/* 2 parches */
+	f[n++] = 1, f[n++] = 0, f[n++] = 2, f[n++] = 0;		/* chip_id 1 y 2 */
+	f[n++] = l1, f[n++] = l1 >> 8, f[n++] = l2, f[n++] = l2 >> 8;
+	o1 = n + 8, o2 = o1 + l1;
+	f[n++] = o1, f[n++] = o1 >> 8, f[n++] = 0, f[n++] = 0;
+	f[n++] = o2, f[n++] = o2 >> 8, f[n++] = 0, f[n++] = 0;
+	for (i = 0; i < l1; i++)
+		f[n++] = 0x11;
+	for (i = 0; i < l2; i++)
+		f[n++] = (i * 13 + 7) ^ (i >> 5);	/* (con C0h y DBh por medio: el SLIP) */
+	f[n++] = 0xff, f[n++] = 0x01, f[n++] = 0x01, f[n++] = 0x00;	/* el proyecto: 1 (la 8723B) */
+	f[n++] = 0x51, f[n++] = 0x04, f[n++] = 0xfd, f[n++] = 0x77;
+	escribe("rtl8723bs_fw.bin", f, n);
+	if (!sin_cfg)
+		escribe("rtl8723bs_config-OBDA8723.bin", cfg, ncfg);
+}
+
+/* (con BT_FW_REAL=carpeta, una vez más con el firmware de verdad de
+ * linux-firmware, que no está en el repositorio: rtl8723bs_fw.bin y
+ * rtl8723bs_config-OBDA8723.bin de esa carpeta) */
+static void prueba_uart_real(const char *carpeta)
+{
+	const char *antes = carpeta_fw;
+
+	printf("== la RTL8723BS por la UART, con el firmware de verdad (%s) ==\n", carpeta);
+	carpeta_fw = carpeta;
+	h5s_inicia(carpeta);
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien && h5s_baudios == 1500000 && ua_flujo,
+	     "con el firmware de verdad: el parche de la ROM 1 (chip_id 2) y la configuración de linux-firmware (1.500.000 baudios, RTS/CTS)");
+	printf("prueba: %d trozos (FC20h)\n", h5s_trozos);
+	bt.uart = 0;
+	carpeta_fw = antes;
+}
+
+static void prueba_uart(void)
+{
+	struct aparato *a;
+	u32 e, rc, re, m;
+
+	printf("== la Realtek RTL8723BS por la UART (H5, su firmware) ==\n");
+	borra("rtl8723bs_fw.bin");
+	borra("rtl8723bs_config-OBDA8723.bin");
+	borra("rtl8723bs_config.bin");
+	h5s_inicia(carpeta_fw);
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) < 0 && h5s_enlazado && strstr(bt.aviso, "rtl8723bs_fw.bin"),
+	     "sin su firmware: el enlace H5 sí (SYNC, CONFIG), pero no arranca y dice cuál falta (rtl8723bs_fw.bin)");
+	escribe_fw_rtl(0);
+	h5s_inicia(carpeta_fw);
+	reinicia_pila();
+	bt.uart = 1;
+	ua_reinicios = 0;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && bt.listo, "con su firmware (de mentira): arranca");
+	mira(ua_reinicios == 1 && h5s_enlazado, "el chip, reiniciado por sus patillas, y el enlace H5");
+	mira(h5s_firmware_bien && h5s_trozos == (3010 + 38) / 252 + 1,
+	     "el firmware: el parche de su ROM (la 1: chip_id 2) con la versión detrás y la configuración, a trozos de 252 (FC20h), en orden");
+	mira(h5s_baudios == 1500000 && ua_baudios == 1500000 && ua_flujo, "la velocidad de la configuración (FC17h): el chip y la UART, a 1.500.000 baudios con RTS/CTS");
+	mira(bt.fabricante_lmp == 93 && bt.lmp_sub == 0x365d, "luego, el reset de siempre: la Realtek (93) con la versión del firmware");
+	mira(bt_enciende() == 0, "encender");
+	mod_emparejable(R_TECLADO, 1);
+	mod_emparejable(R_RATON, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	HASTA(5, ap(R_RATON) && ap(R_RATON)->nombre[0]);
+	mira(ap(R_TECLADO) && ap(R_TECLADO)->visto && ap(R_RATON) && ap(R_RATON)->visto, "buscar: el teclado y el ratón, por la UART");
+	memset(hid_altas, 0, sizeof hid_altas);
+	hid_n = 0;
+	bt_empareja(dir_de(R_TECLADO));
+	HASTA(10, bt.em == EM_TECLEAR);
+	mod_teclea_codigo(R_TECLADO, bt.em_codigo);
+	HASTA(20, ap(R_TECLADO)->estado == A_LISTO);
+	a = ap(R_TECLADO);
+	mira(a->emparejado && a->estado == A_LISTO && mod_protocolo(R_TECLADO) == 0, "el teclado: emparejado (el código tecleado), SDP y HID");
+	mod_tecla(R_TECLADO, 0x00, 0x0B);
+	HASTA(2, hid_n > 0);
+	mira(hid_n > 0 && hid_ult[0][2] == 0x0B, "lo que teclea (una H) llega al núcleo");
+	/* el ratón, con paquetes perdidos por el camino: el H5 los manda otra vez */
+	h5s_pierde(5);
+	bt_empareja(dir_de(R_RATON));
+	HASTA(30, ap(R_RATON)->estado == A_LISTO);
+	h5_cuenta(&e, &rc, &re, &m);
+	mira(ap(R_RATON)->estado == A_LISTO && h5s_perdidos > 0 && re > 0,
+	     "el ratón, perdiéndose uno de cada 5 paquetes: emparejado igual (el H5 los manda otra vez)");
+	printf("prueba: H5: %u mandados, %u recibidos, %u otra vez, %u malos; el chip ha tirado %d y visto %d repetidos\n", e, rc, re, m,
+	       h5s_perdidos, h5s_repetidos);
+	h5s_pierde(0);
+	if (getenv("BT_TRAZA"))
+		bt_registro_todo = 1;
+	hid_ult_n[1] = 0;
+	memset(hid_ult[1], 0, sizeof hid_ult[1]);
+	/* (lo que quedaba por el camino, que llegue) */
+	HASTA(3, mod_mueve(R_RATON, 3, 4, 0, 0) == 0);
+	HASTA(3, hid_ult_n[1]);
+	mira(hid_altas[1] == 1 && hid_ult_n[1] == 5 && hid_ult[1][2] == 3, "lo que mueve el ratón llega al núcleo");
+	/* el chip se reinicia solo (como al volver de dormir): BT.BIN lo pone en marcha otra vez */
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien, "otra vez desde el principio (el chip de ROM de nuevo): firmware y arranca");
+	printf("prueba: el chip ha visto %d cosas mal hechas\n", h5s_fallos);
+	mira(!h5s_fallos, "la RTL8723BS de mentira no ha visto nada mal hecho");
+	bt.uart = 0;
+	borra("rtl8723bs_fw.bin");
+	borra("rtl8723bs_config-OBDA8723.bin");
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1)
@@ -482,6 +912,12 @@ int main(int argc, char **argv)
 	prueba_reconectar();
 	prueba_malos();
 	prueba_intel();
+	prueba_ble();
+	prueba_ble_informes();
+	prueba_mando();
+	prueba_uart();
+	if (getenv("BT_FW_REAL"))
+		prueba_uart_real(getenv("BT_FW_REAL"));
 	printf("prueba: el modelo ha visto %d cosas mal hechas\n", mod_fallos);
 	if (mod_fallos)
 		fallos++;

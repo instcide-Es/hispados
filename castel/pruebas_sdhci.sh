@@ -130,6 +130,19 @@ ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhci
 S=$X/recuerda.sal
 mira "SDHCI: y en el arranque siguiente, SIN ACPI.BIN («sinacpi», como el Acer One 10), la controladora aprendida sale desde el principio" \
   "^sdhci: la de $base, aprendida de ACPI en otro arranque (.SDHCI.TXT)$" "^disco [0-9]: tarjeta SD QEMU! (SDSC), 64 MB, C: (FAT32) (SD; de ACPI)\.$" "^un velero bergantín\.$"
+# (AUDITORÍA V3) un \SDHCI.TXT malo (de este equipo): una controladora en la
+# memoria (la del núcleo), otra en el APIC y otra en la zona de la tarjeta
+# gráfica (un aparato del PCI que no es una SD): ninguna se usa; la buena, sí
+cp $X/usb.img $X/usbmalo.img
+{ grep '^equipo=' $X/sdhci.txt | tr -d '\r'; printf '00200000 46 sd\nFEE00000 46 sd\nFD000000 46 sd\n%s 46 sd\n' "$base"; } | sed 's/$/\r/' > $X/SDHCIMAL.TXT
+mcopy -o -i $X/usbmalo.img $X/SDHCIMAL.TXT ::SDHCI.TXT
+UM="-device qemu-xhci,id=u -drive id=mu,file=$X/usbmalo.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu"
+ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci sinacpi" QEMU_MAS="$UM" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  "type c:\\textos\\pirata.txt" salir apagar > $X/malo.sal 2>&1
+S=$X/malo.sal
+mira "(auditoría) un \\SDHCI.TXT con la memoria, el APIC y la zona de la gráfica: ninguna se usa (ni se escribe en ellas); la de verdad, sí" \
+  "^sdhci: 00200000 (.SDHCI\.TXT) no es la zona de un aparato: no se usa$" "^sdhci: FEE00000 (.SDHCI\.TXT) no es la zona de un aparato: no se usa$" \
+  "^sdhci: FD000000 (.SDHCI\.TXT) no es la zona de un aparato: no se usa$" "^sdhci: la de $base, aprendida de ACPI en otro arranque (.SDHCI\.TXT)$" "^un velero bergantín\.$"
 # (0.8.10, el Acer One 10 con «sinacpi»: ARRANQUE.TXT no decía nada de
 # \SDHCI.TXT) lo que se hace con él queda siempre en el registro
 saca $X/usb.img ARRANQUE.TXT $X/arranque2.txt

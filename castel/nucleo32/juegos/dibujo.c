@@ -475,6 +475,35 @@ int a437(const char *t, char *d, int cabe)
 	return n;
 }
 
+/* (CONSOLAS) la página 437 a UTF-8 (con la tabla de la letra: la misma de a437) */
+int de437(const char *t, char *d, int cabe)
+{
+	const unsigned char *s = (const unsigned char *)t;
+	int n = 0;
+
+	while (*s && n < cabe - 1) {
+		u32 u = *s < 128 ? *s : uni437[*s];
+
+		s++;
+		if (u < 0x80)
+			d[n++] = (char)u;
+		else if (u < 0x800) {
+			if (n + 2 > cabe - 1)
+				break;
+			d[n++] = (char)(0xC0 | (u >> 6));
+			d[n++] = (char)(0x80 | (u & 0x3F));
+		} else {
+			if (n + 3 > cabe - 1)
+				break;
+			d[n++] = (char)(0xE0 | (u >> 12));
+			d[n++] = (char)(0x80 | ((u >> 6) & 0x3F));
+			d[n++] = (char)(0x80 | (u & 0x3F));
+		}
+	}
+	d[n] = 0;
+	return n;
+}
+
 static void letra(lienzo *l, int x, int y, unsigned char ch, u32 c, int e)
 {
 	const unsigned char *g = letra8x16 + ch * 16;

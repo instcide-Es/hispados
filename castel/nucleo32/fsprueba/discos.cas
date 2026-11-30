@@ -1,0 +1,78 @@
+; =============================================================================
+;  fsprueba/discos.cas - (NTFS-EXFAT) un Discos de mentira para probar
+;  exfat.cas y ntfs.cas en Linux, con corre32 (sin QEMU): el «disco» es un
+;  archivo de imagen, que se lee y se escribe por las llamadas de archivos.
+;  Lo usa fsprueba.sh (copia aquí exfat.cas, ntfs.cas y nombres.cas, para
+;  que importen este y no el del núcleo).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Discos
+
+    importar Llamadas
+
+    público constante SECTOR = 512
+    público constante MAX_DISCOS = 8
+
+    público tipo Disco = estructura
+        hay: bool
+        escribible: bool
+        sectores: nat32
+        m: nat32
+    fin
+    público variable discos: arreglo [MAX_DISCOS] de Disco
+    público variable leídos, escritos, fallos: nat32
+    público variable mal_desde: nat32 = 0xFFFFFFFF    ; (para probar los fallos del disco) desde este sector, todo falla
+
+    público función abre_imagen(d: nat32, ruta: puntero a byte, para_escribir: bool): bool
+        variable m: nat32
+        si para_escribir entonces m := abrir_para(ruta, PARA_ESCRIBIR) sino m := abrir(ruta) fin
+        si es_error(m) entonces devolver falso fin
+        discos[d].hay := cierto
+        discos[d].m := m
+        discos[d].escribible := para_escribir
+        discos[d].sectores := largo_de(m) div 512
+        devolver cierto
+    fin
+
+    función vale(d: nat32, lba: nat32, n: nat32): bool
+        si d >= MAX_DISCOS entonces devolver falso fin
+        si lba >= mal_desde entonces
+            fallos := fallos + 1
+            devolver falso
+        fin
+        devolver discos[d].hay y lba < discos[d].sectores y n <= discos[d].sectores - lba
+    fin
+
+    público función leer_sectores(d: nat32, lba: nat32, n: nat32, destino: puntero a byte): bool
+        si no vale(d, lba, n) entonces
+            fallos := fallos + 1
+            devolver falso
+        fin
+        si lba >= 0x400000 entonces devolver falso fin          ; (las posiciones, de 31 bits)
+        si mover(discos[d].m, ent32(lba * 512), DESDE_INICIO) <> lba * 512 entonces devolver falso fin
+        si leer(discos[d].m, destino, n * 512) <> n * 512 entonces devolver falso fin
+        leídos := leídos + n
+        devolver cierto
+    fin
+
+    público función escribir_sectores(d: nat32, lba: nat32, n: nat32, origen: puntero a byte): bool
+        si no vale(d, lba, n) entonces
+            fallos := fallos + 1
+            devolver falso
+        fin
+        si no discos[d].escribible entonces devolver falso fin
+        si mover(discos[d].m, ent32(lba * 512), DESDE_INICIO) <> lba * 512 entonces devolver falso fin
+        si escribir_archivo(discos[d].m, origen, n * 512) <> n * 512 entonces devolver falso fin
+        escritos := escritos + n
+        devolver cierto
+    fin
+
+    público función asentar(d: nat32): bool
+        devolver d < MAX_DISCOS y discos[d].hay y discos[d].escribible
+    fin
+
+    público función se_puede_escribir(d: nat32): bool
+        devolver d < MAX_DISCOS y discos[d].hay y discos[d].escribible
+    fin
+
+fin Discos.

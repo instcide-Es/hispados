@@ -33,6 +33,7 @@ int schedule_run(void);
 bool letra_inicia(const char *carpeta);
 void letra_fin(void);
 void letra_pinta(nsfb_t *fb, const plot_font_style_t *s, int x, int y, const char *t, size_t n);
+int letra_base(const plot_font_style_t *s, int alto);
 extern struct gui_layout_table *surf_tabla_letras;
 extern struct gui_utf8_table *surf_tabla_utf8;
 
@@ -40,6 +41,7 @@ extern struct gui_utf8_table *surf_tabla_utf8;
 extern struct gui_file_table *surf_tabla_archivos;
 extern struct gui_fetch_table *surf_tabla_pedir;
 extern char surf_carpeta[260];        /* la del programa (sin \ al final) */
+extern char surf_datos[260];          /* (AUDITORÍA P6) la de las galletas y el almacén (en Pentium con usuarios, la de cada uno) */
 char *surf_recurso(const char *nombre);   /* la ruta de un recurso (malloc) o NULL */
 
 /* red.c: http y https con WSOCK32 y HSPTLS (el http.c del Navegador) */

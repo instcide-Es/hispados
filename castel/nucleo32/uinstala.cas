@@ -30,7 +30,7 @@ módulo Instala
 
     modelo usuario
 
-    importar Llamadas, Textos32, Mem32, Formato
+    importar Llamadas, Textos32, Mem32, Formato, Particiones   ; (DISCOS, 0.8.16) las tablas y la FAT32, en particiones.cas (con Mi equipo, FORMATEAR y PARTICIONES)
 
     ; ---- los colores (los de la pantalla de texto: el fondo, arriba) ----
     constante AZUL = 0x17                       ; gris claro sobre azul: el texto
@@ -41,36 +41,22 @@ módulo Instala
     constante BARRA = 0x1E
 
     constante MAX_DISCOS = 8
-    constante MAX_PARTES = 16
     constante MAX_ARCHIVOS = 192                ; (eran 48; 80 con SSH, SSHD, WG, TAILSCAL y sus paquetes; [WIN32] 96, con las DLL y los ejemplos de Windows; 0.8.5: 192, que con el Wi-Fi, el sonido y los accesorios son 98)
     constante MIN_MB = 64                       ; lo menos que mide la partición
     constante MAX_SECTORES = 67108864           ; lo más: 32 GB (una FAT32 mayor tarda mucho en repasarse)
-    constante ALINEA = 2048                     ; las particiones, a 1 MB
-    constante RESERVADOS = 32
+    ; (ALINEA, 1 MB, y RESERVADOS, 32: los de particiones.cas)
     constante TROZO = 65536                     ; lo que se lee y se escribe de una vez (128 sectores)
     constante MAX_TABLA = 65536                 ; los clusters que se pueden ocupar al instalar
 
     ; ---- lo que se sabe de cada disco ----
-    tipo Parte = estructura
-        inicio, sectores: nat32
-        clase: nat32                            ; la del MBR (o la de la GPT, traducida)
-        activa: bool
-    fin
     variable info: arreglo [MAX_DISCOS] de Info_disco
     variable hay: arreglo [MAX_DISCOS] de bool
     variable candidatos: arreglo [MAX_DISCOS] de nat32   ; los discos que se ofrecen
     variable n_candidatos: nat32
 
-    ; ---- el disco que se está mirando (analiza) ----
-    variable partes: arreglo [MAX_PARTES] de Parte
-    variable n_partes: nat32
-    variable es_gpt: bool
-    variable en_blanco: bool                    ; su primer sector está a cero
-    variable sin_tabla: bool                    ; no tiene tabla de particiones (y no está en blanco)
-    variable hueco_inicio, hueco_sectores: nat32        ; el mayor trozo sin usar
-    variable ranura: nat32                      ; un sitio libre en la tabla (4: no hay)
-    variable primera_parte: nat32               ; dónde empieza la primera partición
-    variable mbr: arreglo [512] de byte
+    ; ---- el disco que se está mirando (analiza, de particiones.cas: partes,
+    ; n_partes, es_gpt, en_blanco, sin_tabla, hueco_inicio, hueco_sectores,
+    ; ranura, primera_parte y mbr) ----
     variable mbr_viejo: arreglo [512] de byte
 
     ; ---- lo que se va a hacer ----
@@ -199,17 +185,7 @@ módulo Instala
         fin
     fin
 
-    ; el tamaño de n sectores, para enseñarlo, en t («1500 MB», «120 GB»)
-    función tamaño_de(sectores: nat32, t: puntero a byte)
-        variable d: arreglo [1] de nat32
-        d[0] := sectores div 2048
-        si d[0] >= 20480 entonces
-            d[0] := d[0] div 1024
-            formatear(t, 16, "%u GB", d)
-        sino
-            formatear(t, 16, "%u MB", d)
-        fin
-    fin
+    ; (el tamaño de n sectores, para enseñarlo, es tamaño_de, de particiones.cas)
 
     ; se acaba: el equipo se reinicia (y si no se deja, el programa acaba)
     función fuera()
@@ -270,195 +246,14 @@ módulo Instala
     ; -------------------------------------------------------------------------
     ;  Los discos y sus particiones
     ; -------------------------------------------------------------------------
-    función palabra32(p: puntero a byte): nat32
-        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
-    fin
+    ; (palabra32, pon32, pon16, nombre_clase, clase_gpt, analiza y
+    ; nombre_medio: los de particiones.cas, los mismos de Mi equipo)
 
-    función pon32(p: puntero a byte, v: nat32)
-        p[0] := v yb 0xFF
-        p[1] := (v >> 8) yb 0xFF
-        p[2] := (v >> 16) yb 0xFF
-        p[3] := (v >> 24) yb 0xFF
-    fin
-
-    función pon16(p: puntero a byte, v: nat32)
-        p[0] := v yb 0xFF
-        p[1] := (v >> 8) yb 0xFF
-    fin
-
-    ; cómo se llama una clase de partición
-    función nombre_clase(c: nat32): puntero a byte
-        según c
-            caso 0x01: devolver "FAT12"
-            caso 0x04, 0x06, 0x0E: devolver "FAT16"
-            caso 0x0B, 0x0C: devolver "FAT32"
-            caso 0x07: devolver "NTFS o exFAT (Windows)"
-            caso 0x05, 0x0F, 0x85: devolver "extendida (con unidades lógicas)"
-            caso 0x27: devolver "recuperación de Windows"
-            caso 0x82: devolver "Linux (intercambio)"
-            caso 0x83: devolver "Linux"
-            caso 0x8E: devolver "Linux (LVM)"
-            caso 0xA5, 0xA6, 0xA9: devolver "BSD"
-            caso 0xAF: devolver "Mac OS"
-            caso 0xEF: devolver "arranque EFI"
-            caso 0xEE: devolver "tabla GPT"
-            caso 0x100: devolver "reservada de Windows"
-            caso 0x101: devolver "arranque de GRUB"
-        fin
-        devolver "de otra clase"
-    fin
-
-    ; la clase de una partición de una tabla GPT (por el principio de su
-    ; identificador), traducida a las del MBR
-    función clase_gpt(g: nat32): nat32
-        según g
-            caso 0xC12A7328: devolver 0xEF
-            caso 0xEBD0A0A2: devolver 0x07
-            caso 0xE3C9E316: devolver 0x100
-            caso 0xDE94BBA4: devolver 0x27
-            caso 0x0FC63DAF: devolver 0x83
-            caso 0x0657FD6D: devolver 0x82
-            caso 0xE6D6D379: devolver 0x8E
-            caso 0x21686148: devolver 0x101
-            caso 0x48465300, 0x7C3457EF: devolver 0xAF
-        fin
-        devolver 0xFF
-    fin
-
-    función añade_parte(inicio: nat32, sectores: nat32, clase: nat32, activa: bool)
-        si n_partes >= MAX_PARTES entonces devolver fin
-        partes[n_partes].inicio := inicio
-        partes[n_partes].sectores := sectores
-        partes[n_partes].clase := clase
-        partes[n_partes].activa := activa
-        n_partes := n_partes + 1
-    fin
-
-    ; las particiones de una tabla GPT
-    función mira_gpt(d: nat32)
-        variable lba, cuántas, mide, n, i, primero, último: nat32
-        variable e: puntero a byte
-        si no leer_disco(d, 1, 1, trozo) entonces devolver fin
-        si palabra32((trozo)) <> 0x20494645 o palabra32((trozo + 4)) <> 0x54524150 entonces devolver fin
-        lba := palabra32((trozo + 72))
-        cuántas := palabra32((trozo + 80))
-        mide := palabra32((trozo + 84))
-        si mide < 128 o mide > 512 o 512 mod mide <> 0 o palabra32((trozo + 76)) <> 0 entonces devolver fin
-        si cuántas > 128 entonces cuántas := 128 fin
-        n := 0
-        mientras n < cuántas hacer
-            i := n mod (512 div mide)
-            si i = 0 entonces
-                si no leer_disco(d, lba + n div (512 div mide), 1, trozo) entonces devolver fin
-            fin
-            e := (trozo + i * mide)
-            si palabra32(e) <> 0 o palabra32(e + 4) <> 0 o palabra32(e + 8) <> 0 o palabra32(e + 12) <> 0 entonces
-                primero := palabra32(e + 32)
-                último := palabra32(e + 40)
-                si palabra32(e + 36) <> 0 o palabra32(e + 44) <> 0 entonces último := 0xFFFFFFFE fin
-                añade_parte(primero, último - primero + 1, clase_gpt(palabra32(e)), falso)
-            fin
-            n := n + 1
-        fin
-    fin
-
-    ; mira el disco d: su tabla de particiones (en «partes», por orden de
-    ; sitio en el disco), si está en blanco, y su mayor trozo sin usar
-    función analiza(d: nat32)
-        variable i, j, c, ini, n, cursor, fin_, total: nat32
-        variable p: Parte
-        variable cero: bool
-        n_partes := 0
-        es_gpt := falso
-        en_blanco := falso
-        sin_tabla := falso
-        hueco_inicio := 0
-        hueco_sectores := 0
-        ranura := 4
-        primera_parte := 0xFFFFFFFF
-        si no leer_disco(d, 0, 1, mbr) entonces
-            sin_tabla := cierto
-            devolver
-        fin
-        cero := cierto
-        para i desde 0 hasta 511 hacer
-            si mbr[i] <> 0 entonces cero := falso fin
-        fin
-        total := info[d].sectores
-        si cero entonces
-            en_blanco := cierto
-        sino si mbr[510] <> 0x55 o mbr[511] <> 0xAA o (mbr[0] = 0xEB y mbr[11] = 0 y mbr[12] = 2 y mbr[21] >= 0xF0) entonces
-            ; sin tabla: otra cosa, o un volumen que ocupa el disco entero
-            sin_tabla := cierto
-        sino
-            para i desde 0 hasta 3 hacer
-                c := mbr[446 + i * 16 + 4]
-                ini := palabra32(dirección(mbr[446 + i * 16 + 8]))
-                n := palabra32(dirección(mbr[446 + i * 16 + 12]))
-                si c = 0 o n = 0 entonces
-                    si ranura = 4 entonces ranura := i fin
-                sino si c = 0xEE entonces
-                    es_gpt := cierto
-                sino
-                    añade_parte(ini, n, c, mbr[446 + i * 16] = 0x80)
-                fin
-            fin
-            si es_gpt entonces
-                n_partes := 0
-                mira_gpt(d)
-            fin
-        fin
-        ; por orden de sitio
-        para i desde 1 hasta n_partes hacer
-            para j desde 1 hasta n_partes - 1 hacer
-                si partes[j].inicio < partes[j - 1].inicio entonces
-                    p.inicio := partes[j].inicio
-                    p.sectores := partes[j].sectores
-                    p.clase := partes[j].clase
-                    p.activa := partes[j].activa
-                    partes[j].inicio := partes[j - 1].inicio
-                    partes[j].sectores := partes[j - 1].sectores
-                    partes[j].clase := partes[j - 1].clase
-                    partes[j].activa := partes[j - 1].activa
-                    partes[j - 1].inicio := p.inicio
-                    partes[j - 1].sectores := p.sectores
-                    partes[j - 1].clase := p.clase
-                    partes[j - 1].activa := p.activa
-                fin
-            fin
-        fin
-        si n_partes > 0 entonces primera_parte := partes[0].inicio fin
-        ; el mayor trozo sin usar (de 1 MB en adelante, a megas enteros)
-        si total < ALINEA * 2 entonces devolver fin
-        cursor := ALINEA
-        para i desde 0 hasta n_partes hacer
-            si i < n_partes entonces fin_ := partes[i].inicio sino fin_ := total fin
-            si fin_ > total entonces fin_ := total fin                      ; (una tabla que se sale del disco)
-            si es_gpt y i = n_partes entonces fin_ := total - ALINEA fin    ; (al final va la copia de la tabla)
-            fin_ := fin_ - fin_ mod ALINEA
-            si fin_ > cursor y fin_ - cursor > hueco_sectores entonces
-                hueco_inicio := cursor
-                hueco_sectores := fin_ - cursor
-            fin
-            si i < n_partes entonces
-                fin_ := partes[i].inicio + partes[i].sectores
-                si fin_ < partes[i].inicio entonces fin_ := 0xFFFFF800 fin
-                fin_ := redondear(fin_, ALINEA)
-                si fin_ > cursor entonces cursor := fin_ fin
-            fin
-        fin
+    ; mira el disco d (analiza): su tabla, si está en blanco y su mayor trozo
+    ; sin usar (hasta 32 GB: una FAT32 mayor tarda mucho en repasarse)
+    función analiza_disco(d: nat32)
+        analiza(d, info[d].sectores)
         si hueco_sectores > MAX_SECTORES entonces hueco_sectores := MAX_SECTORES fin
-    fin
-
-    función nombre_medio(c: nat32): puntero a byte
-        según c
-            caso MEDIO_IDE: devolver "IDE"
-            caso MEDIO_SATA: devolver "SATA"
-            caso MEDIO_USB: devolver "USB"
-            caso MEDIO_SD: devolver "SD"                ; (SDHCI)
-            caso MEDIO_EMMC: devolver "eMMC"
-        fin
-        devolver "?"
     fin
 
     ; busca los discos. Los que se ofrecen: los de dentro en los que el
@@ -520,7 +315,7 @@ módulo Instala
         fin
         para k desde 1 hasta n_candidatos hacer
             d := candidatos[k - 1]
-            analiza(d)
+            analiza_disco(d)
             si f < 21 entonces
                 color := BLANCO
                 si k - 1 = elegido entonces color := ELEGIDO fin
@@ -740,7 +535,7 @@ módulo Instala
             si no confirma_emmc() entonces devolver falso fin
         fin
         mientras cierto hacer
-            analiza(disco)
+            analiza_disco(disco)
             total := info[disco].sectores
             si total < MIN_MB * 2048 + ALINEA entonces
                 pantalla("El disco es demasiado pequeño")
@@ -1055,64 +850,19 @@ módulo Instala
         fin
     fin
 
-    ; el sector de arranque de la partición (no arranca: lo dice)
-    función sector_arranque(s: puntero a byte)
-        variable i: nat32
-        variable aviso: puntero a byte
-        variable código: puntero a byte
-        llenar(s, 512, 0)
-        s[0] := 0xEB
-        s[1] := 0x58
-        s[2] := 0x90
-        copiar_memoria(s + 3, "HISPAPEN", 8)
-        pon16(s + 11, 512)
-        s[13] := por_cluster
-        pon16(s + 14, RESERVADOS)
-        s[16] := 2
-        s[21] := 0xF8
-        pon16(s + 24, 63)
-        pon16(s + 26, 255)
-        pon32(s + 28, p_inicio)
-        pon32(s + 32, p_sectores)
-        pon32(s + 36, fat_sectores)
-        pon32(s + 44, 2)
-        pon16(s + 48, 1)
-        pon16(s + 50, 6)
-        s[64] := 0x80
-        s[66] := 0x29
-        pon32(s + 67, tics() xob (fecha << 16) xob hora)
-        copiar_memoria(s + 71, "HISPA      ", 11)
-        copiar_memoria(s + 82, "FAT32   ", 8)
-        ; (si se arranca de la partición y no del disco: un aviso, una
-        ; tecla y a probar con otro disco)
-        código := "\x0E\x1F\xBE\x77\x7C\xAC\x22\xC0\x74\x0B\x56\xB4\x0E\xBB\x07\x00\xCD\x10\x5E\xEB\xF0\x32\xE4\xCD\x16\xCD\x19\xEB\xFE"
-        copiar_memoria(s + 90, código, 29)
-        aviso := "Esta particion es la unidad de Hispa-Pentium: se arranca desde el disco.\r\nPulse una tecla...\r\n"
-        i := 0
-        mientras aviso[i] <> 0 hacer
-            s[119 + i] := aviso[i]
-            i := i + 1
-        fin
-        s[510] := 0x55
-        s[511] := 0xAA
+    ; el sector de arranque de la partición (no arranca: lo dice; el de
+    ; particiones.cas, con la medida de mide_fat)
+    función arranque_de_la_parte(s: puntero a byte)
+        sector_arranque(s, p_inicio, p_sectores, tics() xob (fecha << 16) xob hora, "HISPA      ", "Esta particion es la unidad de Hispa-Pentium: se arranca desde el disco.\r\nPulse una tecla...\r\n")
     fin
 
     ; calcula la FAT32 de la partición (p_sectores)
     función mide_fat()
-        variable megas: nat32
-        megas := p_sectores div 2048
-        si megas <= 260 entonces
-            por_cluster := 1
-        sino si megas <= 8192 entonces
-            por_cluster := 8
-        sino si megas <= 16384 entonces
-            por_cluster := 16
-        sino
-            por_cluster := 32
-        fin
-        fat_sectores := (p_sectores - RESERVADOS + 2 * por_cluster + 128 * por_cluster + 1) div (128 * por_cluster + 2)
-        datos_inicio := RESERVADOS + 2 * fat_sectores
-        clusters := (p_sectores - datos_inicio) div por_cluster
+        mide_fat32(p_sectores)                  ; (particiones.cas: la misma cuenta de siempre)
+        por_cluster := f_por_cluster
+        fat_sectores := f_fat_sectores
+        datos_inicio := f_datos_inicio
+        clusters := f_clusters
         carpeta_octetos := 4096
         si por_cluster * 512 > carpeta_octetos entonces carpeta_octetos := por_cluster * 512 fin
         carpeta_clusters := carpeta_octetos div (por_cluster * 512)
@@ -1674,7 +1424,7 @@ módulo Instala
             k := k + i
         fin
         ; el sector de arranque y el de información, con sus copias
-        sector_arranque(trozo)
+        arranque_de_la_parte(trozo)
         e := (trozo + 512)
         llenar(e, 512, 0)
         pon32(e, 0x41615252)

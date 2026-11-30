@@ -267,6 +267,39 @@ int main(int argc, char **argv)
 	w80211_estado(&i);
 	comprueba(i.estado == W_CONECTADO && entregadas == 1 && sim_renov_ptk >= 1 && sim_renov_gtk >= 1,
 		  "se renuevan las claves (de pares y de grupo) sin cortar");
+	/* (BT-UART) la coexistencia con el Bluetooth del chip: por turnos (la
+	 * PTA) con un teclado o un ratón conectados, y el Wi-Fi sigue */
+	comprueba(rtl_coex(2) == 2 && dijo("BT TRx Mask on") &&
+		  (dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000200, ") ||
+		   dijo("con un teclado o un ratón, por turnos y con PS-TDMA (tipo 6) (948h 00000080, ")) && dijo("6C0h 5A5A5A5A, 6C4h AAAA5A5A"),
+		  "con el Bluetooth y un teclado: la máscara de su radio (H2C 67h), la antena por turnos (PTA: 948h), la tabla 5 y el PS-TDMA 6");
+	comprueba(rtl_coex(4) == 4 && (dijo("FIJA para el Bluetooth («btantena») (948h 00000280, ") || dijo("FIJA para el Bluetooth («btantena») (948h 00000000, ")),
+		  "«btantena»: la antena fija para el Bluetooth (948h: su camino, como BTC_ANT_PATH_BT)");
+	{
+		/* (Bluetooth-5) para BT.LOG: el estado y si la antena está de verdad fija (bit 8) */
+		d32 v[8], w[8];
+		rtl_coex_regs(v);
+		rtl_coex(2);
+		rtl_coex_regs(w);
+		comprueba(v[0] == 0x104 && w[0] == 2, "lo que se le dice a BT.BIN: el estado y si la antena está fija de verdad (4 fija; 2 por turnos)");
+	}
+	/* (Bluetooth-4) con red: buscar no le da todo al Bluetooth (PS-TDMA 20) y,
+	 * al acabar, la llave de la antena vuelve entera */
+	comprueba(rtl_coex(6) == 6 && dijo("buscando, por turnos con PS-TDMA 20 (hay red)"), "con red, el Bluetooth busca por turnos con el PS-TDMA 20 (no la tabla 7 sola)");
+	rtl_coex(4);
+	rtl_coex(1);
+	{
+		const char *u = ultimo_registro[(n_registro - 1) % 64];
+		printf("    (la última: %s)", u);
+	comprueba(strstr(u, "encendido, la antena por turnos (PTA) (948h 00000200, 765h ") && strstr(u, "67h 2") && !strstr(u, "4Ch 006"),
+		  "de la antena fija a los turnos: 948h, 67h (bit 5) y 4Ch (bit 23) otra vez como deben");
+	}
+	rtl_coex(2);
+	entregadas = 0;
+	manda_arp();
+	corre(50);
+	comprueba(entregadas == 1, "y el Wi-Fi sigue (el ARP y su respuesta)");
+	comprueba(rtl_coex(0) == 0 && dijo("sin él, la antena para el Wi-Fi (948h 00000"), "sin el Bluetooth, la antena otra vez para el Wi-Fi");
 	comprueba(rtl_sim_quejas == 0, "el modelo no ha visto nada mal");
 	comprueba(rtl_fallos_es == 0, "ninguna orden de SDIO ha fallado");
 	rtl_resumen();

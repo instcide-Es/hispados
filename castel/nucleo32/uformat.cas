@@ -1,0 +1,195 @@
+; =============================================================================
+;  uformat.cas - (DISCOS, 0.8.16) FORMATEA.BIN, la orden FORMATEAR del
+;  intérprete (el nombre de más de ocho letras se queda en ocho, como en el
+;  DOS): da formato FAT16 o FAT32 a una unidad, como el «Formatear...» de Mi
+;  equipo (los dos, con particiones.cas).
+;
+;    FORMATEAR X: [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE] [/COMPLETO]
+;
+;  Sin /FAT16 ni /FAT32, el que tenía (o el que va con su tamaño). /COMPLETO:
+;  antes, cada sector se escribe a cero y se lee otra vez (los que fallan
+;  quedan como malos); si no, el rápido. exFAT no: el sistema no lo escribe.
+;  Nunca la unidad del sistema ni la memoria de arranque (lo dice el
+;  núcleo); hace falta el modo administrador (lo pregunta el núcleo), y si
+;  la unidad tiene algo, escribir BORRAR. Al acabar, la unidad está otra vez,
+;  con su letra, sin reiniciar.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UFormat
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Mem32, Formato, Particiones
+
+    variable args: arreglo [200] de byte
+    variable pal: arreglo [64] de byte
+    variable etiqueta: arreglo [16] de byte
+    variable t1, t2: arreglo [16] de byte
+    variable dd: arreglo [6] de nat32
+
+    función ayuda()
+        escribir("FORMATEAR X: [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE] [/COMPLETO]\n")
+        escribir("  Da formato a la unidad X: (una memoria USB, una tarjeta SD, un disco):\n")
+        escribir("  SE BORRA TODO LO QUE TIENE. FAT16 llega a 2 GB; FAT32, más allá.\n")
+        escribir("  /ETIQUETA:NOMBRE  el nombre de la unidad (hasta 11 letras)\n")
+        escribir("  /COMPLETO         antes, comprueba cada sector (tarda); si no, el rápido\n")
+        escribir("  Hace falta el modo administrador. Nunca la unidad del sistema.\n")
+    fin
+
+    función principal(): byte
+        variable i, letra, fat, d, inicio, sectores, número, r, k: nat32
+        variable completo, hay_fat: bool
+        variable u: Info_unidad
+        variable di: Info_disco
+        argumentos(args, 200)
+        letra := 0
+        fat := 0
+        completo := falso
+        etiqueta[0] := 0
+        hay_fat := falso
+        i := 0
+        mientras palabra(args, i, pal, 64) hacer
+            a_mayúsculas(pal)
+            si iguales(pal, "/?") o iguales(pal, "/AYUDA") entonces
+                ayuda()
+                devolver 0
+            sino si iguales(pal, "/FAT16") entonces
+                fat := 16
+            sino si iguales(pal, "/FAT32") entonces
+                fat := 32
+            sino si iguales(pal, "/EXFAT") o iguales(pal, "/NTFS") entonces
+                escribir("Este sistema no sabe escribir exFAT ni NTFS: solo FAT16 y FAT32.\n")
+                devolver 1
+            sino si iguales(pal, "/COMPLETO") entonces
+                completo := cierto
+            sino si empieza_por(pal, "/ETIQUETA:") entonces
+                copiar_hasta(etiqueta, dirección(pal[10]), 16)
+            sino si pal[0] <> '/' y pal[1] = ':' y pal[2] = 0 y letra = 0 entonces
+                letra := pal[0]
+            sino
+                imprimir1("No sé qué es «%s» (FORMATEAR /? dice cómo se usa).\n", nat32(dirección(pal[0])))
+                devolver 1
+            fin
+            i := i + 1
+        fin
+        si letra = 0 entonces
+            ayuda()
+            devolver 1
+        fin
+        si no etiqueta_once(etiqueta, t1) entonces
+            escribir("La etiqueta no vale: hasta 11 letras, sin * ? . , ; : / \\ | + = < > [ ] \".\n")
+            devolver 1
+        fin
+        si no unidad_de_letra(letra, u) entonces
+            imprimir1("No hay unidad %c:.\n", letra)
+            devolver 1
+        fin
+        si u.relleno[1] = 0 o u.clase = 1 o u.medio = MEDIO_MEMORIA entonces
+            imprimir1("%c: no es un disco: no se formatea.\n", letra)
+            devolver 1
+        fin
+        d := u.relleno[1] - 1
+        r := se_puede_administrar(d)
+        si r <> 0 entonces
+            dd[0] := letra
+            dd[1] := nat32(texto_administrar(r))
+            imprimir("No se puede formatear %c:: %s.\n", dd)
+            devolver 1
+        fin
+        si no info_disco(d, di) entonces
+            imprimir1("No se puede formatear %c:: el disco no está.\n", letra)
+            devolver 1
+        fin
+        ; dónde está y lo que mide
+        mira_volúmenes := cierto
+        analiza(d, di.sectores)
+        inicio := inicio_de_unidad(letra)
+        número := 0
+        sectores := 0
+        si es_error(inicio) entonces
+            imprimir1("No se puede formatear %c:: no se sabe dónde empieza.\n", letra)
+            devolver 1
+        fin
+        si inicio = 0 entonces
+            sectores := di.sectores              ; (el disco entero, sin tabla)
+        sino
+            para k desde 1 hasta n_partes hacer
+                si partes[k - 1].inicio = inicio entonces
+                    sectores := partes[k - 1].sectores
+                    si no es_gpt entonces número := partes[k - 1].número fin
+                fin
+            fin
+        fin
+        si sectores = 0 entonces
+            imprimir1("No se puede formatear %c:: no está en la tabla de particiones.\n", letra)
+            devolver 1
+        fin
+        si fat = 0 entonces
+            si u.clase = 16 o u.clase = 32 entonces fat := u.clase sino fat := formato_propuesto(sectores) fin
+            si formato_vale(fat, sectores) <> P_BIEN entonces fat := formato_propuesto(sectores) fin
+        fin
+        r := formato_vale(fat, sectores)
+        si r <> P_BIEN entonces
+            dd[0] := letra
+            dd[1] := fat
+            dd[2] := nat32(texto_p(r))
+            imprimir("No se puede dar formato FAT%u a %c:: %s.\n", dd)
+            devolver 1
+        fin
+        ; lo que se va a hacer, claro
+        tamaño_de(sectores, t2)
+        dd[0] := letra
+        dd[1] := nat32(dirección(u.etiqueta[0]))
+        dd[2] := nat32(nombre_medio(u.medio))
+        dd[3] := nat32(dirección(u.nombre[0]))
+        dd[4] := nat32(dirección(t2[0]))
+        si u.etiqueta[0] <> 0 entonces
+            imprimir("Unidad %c: «%s», %s %s, %s.\n", dd)
+        sino
+            dd[1] := dd[2]
+            dd[2] := dd[3]
+            dd[3] := dd[4]
+            imprimir("Unidad %c:, %s %s, %s.\n", dd)
+        fin
+        dd[0] := fat
+        dd[1] := nat32(dirección(etiqueta[0]))
+        si completo entonces dd[2] := nat32("completo: comprueba cada sector") sino dd[2] := nat32("rápido") fin
+        si etiqueta[0] <> 0 entonces imprimir("Formato: FAT%u, con la etiqueta «%s» (%s).\n", dd) sino imprimir("Formato: FAT%u, sin etiqueta (%s).\n", dd) fin
+        si con_archivos(letra) entonces
+            dd[0] := letra
+            dd[1] := nat32(dirección(t2[0]))
+            imprimir("ATENCION: se borrará todo lo que hay en %c: (%s). No se puede deshacer.\n", dd)
+            si no confirma_borrar() entonces devolver 1 fin
+        sino
+            si no confirma_sí("La unidad está vacía. ¿Formatearla?") entonces devolver 1 fin
+        fin
+        si no con_administrador() entonces devolver 1 fin
+        r := tomar_disco(d)
+        si r <> 0 entonces
+            dd[0] := letra
+            dd[1] := nat32(texto_administrar(r))
+            imprimir("No se puede formatear %c:: %s.\n", dd)
+            devolver 1
+        fin
+        r := formatea_contando(d, inicio, sectores, fat, etiqueta, completo, número)
+        k := soltar_disco(d)
+        si r <> P_BIEN entonces
+            dd[0] := letra
+            dd[1] := nat32(texto_p(r))
+            imprimir("No se ha podido formatear %c:: %s.\n", dd)
+            devolver 1
+        fin
+        si f_malos > 0 entonces imprimir1("%u clusters malos: apartados (no se usarán).\n", f_malos) fin
+        si unidad_de_letra(letra, u) entonces
+            dd[0] := letra
+            dd[1] := fat
+            dd[2] := u.libre_k
+            si u.libre_k = 0xFFFFFFFF entonces dd[2] := u.total_k fin
+            imprimir("Hecho: %c: tiene formato FAT%u, con %u K libres.\n", dd)
+        sino
+            imprimir1("Hecho (formato FAT%u), pero el sistema no ha vuelto a montar la unidad.\n", fat)
+        fin
+        devolver 0
+    fin
+
+fin UFormat.

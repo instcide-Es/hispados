@@ -37,8 +37,8 @@
 ;  se pone en marcha con CTRL_REG1 (1Bh) y da X, Y y Z desde 06h (el octeto
 ;  alto, el segundo; 1 g = 64): derecho (Y = -64) hasta 14 s después de
 ;  empezar el guion; luego girado (X = +64: la tableta, 90 grados a la
-;  derecha). A los 17 s, un toque en (1256, 745) de la pantalla táctil: con
-;  la pantalla girada 270 grados, el botón Inicio. Y en la I2C1, el medidor
+;  derecha). A los 17 s, un toque en (23, 54) de la pantalla táctil: con
+;  la pantalla girada 90 grados (0.8.15; antes 270), el botón Inicio. Y en la I2C1, el medidor
 ;  de la batería en 55h (órdenes de dos octetos, como las lee su _BST: 04h
 ;  3812 mV, 0Ch quedan 4197 mAh, 0Eh 6460 llena, 10h -300 mA).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -63,6 +63,8 @@ módulo Tactilsim
     público variable sim_acer: bool
     público variable sim_reinicios: nat32       ; las veces que se ha soltado el reinicio de la pantalla
     público variable sim_kx_lecturas: nat32     ; las lecturas de X, Y y Z del KXCJ9
+    variable kx_derechas: nat32                 ; (0.8.15) las que han dicho «derecha»
+    variable kx_girada_ms: nat32                ; (0.8.15) a los cuántos ms del guion dijo «girada» la primera vez (0: aún no)
     variable preparada: bool
     variable bus: nat32                         ; el _UID de la I2C de este acceso
     variable aparato: nat32                     ; a quién va la transferencia de ahora
@@ -166,8 +168,22 @@ módulo Tactilsim
         llenar(g, 6, 0)
         ms := 0
         si guion_empezado entonces ms := (tics - t0) * 10 fin
-        si guion_empezado y ms >= 14000 entonces
+        ; (0.8.15) se gira a los 14 s del guion, pero solo después de unas
+        ; cuantas lecturas «derecha»: con el anfitrión ocupado, el acelerómetro
+        ; podía empezar a leer ya pasados los 14 s y no ver nunca la derecha
+        si guion_empezado y ms >= 14000 y kx_derechas >= 4 entonces
             g[1] := 64                          ; X = +1 g: girada 90 grados
+            si kx_girada_ms = 0 entonces kx_girada_ms := ms fin
+        sino si guion_empezado y ms >= 4000 y ms < 12000 entonces
+            ; (TABLETA-3) lo que vio Carlos en la Acer: casi plana, saltando de una
+            ; lectura a otra (X -3; Y -30, -34 o -20; Z -50): la pantalla no se mueve
+            g[1] := 253
+            según sim_kx_lecturas mod 3
+                caso 0: g[3] := 226
+                caso 1: g[3] := 222
+                si no: g[3] := 236
+            fin
+            g[5] := 206
         sino
             g[3] := 192                         ; Y = -1 g (-64): derecha
         fin
@@ -177,6 +193,7 @@ módulo Tactilsim
         si r >= 0x06 y r <= 0x0B y kx_ctrl yb 0x80 <> 0 entonces
             para i desde r hasta 0x0B hacer resp[i - r] := g[i - 6] fin
             sim_kx_lecturas := sim_kx_lecturas + 1
+            si g[3] = 192 entonces kx_derechas := kx_derechas + 1 fin
         fin
     fin
 
@@ -191,6 +208,8 @@ módulo Tactilsim
             caso 0x0C: v := 4197
             caso 0x0E: v := 6460
             caso 0x10: v := 0xFED4
+            caso 0x3C: v := 7900                    ; (0.8.15) DesignCapacity: la de fábrica
+            caso 0x2A: v := 312                     ; (0.8.15) CycleCount: los ciclos de carga
             caso 0x1C: v := 65
         fin
         resp[0] := byte(v yb 0xFF)
@@ -228,9 +247,11 @@ módulo Tactilsim
             devolver cierto
         fin
         ; (TÁCTIL 2, «tactilsim=acer») con la pantalla ya girada, el botón Inicio
-        si sim_acer y ms >= 17000 y ms < 17150 entonces
-            x := 1256
-            yy := 745
+        ; (0.8.15) 3 s después de que el acelerómetro diga «girada» (a los 17 s si
+        ; va a su hora): el escritorio la gira cuando lo ha leído dos veces
+        si sim_acer y kx_girada_ms <> 0 y ms >= kx_girada_ms + 3000 y ms < kx_girada_ms + 3150 entonces
+            x := 23                             ; (0.8.15: la pantalla, girada 90, lo que dice el acelerómetro)
+            yy := 54
             devolver cierto
         fin
         devolver falso

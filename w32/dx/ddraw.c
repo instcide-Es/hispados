@@ -597,6 +597,11 @@ static HRESULT WINAPI S_Flip(CARA *c, CARA *co, u32 fl) {
   s->unico++;
   if (en_ventana(s)) return S_OK;
   presentar(d, s, 0, s->alto);
+  /* (MULTIMEDIA, docs/MULTIMEDIA.md) como en Windows, el cambio se ve en el
+   * refresco siguiente (salvo DDFLIP_NOVSYNC): en Hispa-Pentium, el sistema
+   * lo compone justo tras el retrazo (o a ritmo fijo, si no lo hay); en
+   * Hispa-486 la operación 8 no existe y no se espera */
+  if (!(fl & 8)) HispaDXPantalla(8, 0, 0, 0);
   return S_OK;
 }
 static HRESULT WINAPI S_GetAttachedSurface(CARA *c, u32 *caps, CARA **p) {
@@ -1046,8 +1051,21 @@ static HRESULT WINAPI D_GetGDISurface(CARA *c, CARA **p) {
   *p = cara_sup(d->prim, c->ver >= 7 ? 7 : c->ver >= 4 ? 4 : 1);
   return S_OK;
 }
-static HRESULT WINAPI D_GetMonitorFrequency(CARA *c, u32 *f) { (void)c; if (!f) return E_INVALIDARG; *f = 60; return S_OK; }
-static HRESULT WINAPI D_GetScanLine(CARA *c, u32 *l) { (void)c; if (!l) return E_INVALIDARG; *l = 0; return S_OK; }
+/* (MULTIMEDIA) el refresco, como lo dice el sistema (HispaDXPantalla 9) */
+static HRESULT WINAPI D_GetMonitorFrequency(CARA *c, u32 *f) {
+  HXREFRESCO r;
+  (void)c;
+  if (!f) return E_INVALIDARG;
+  *f = HispaDXPantalla(9, (u32)&r, 0, 0) == 1 && r.hz100 ? (r.hz100 + 50) / 100 : 60;
+  return S_OK;
+}
+static HRESULT WINAPI D_GetScanLine(CARA *c, u32 *l) {
+  HXREFRESCO r;
+  (void)c;
+  if (!l) return E_INVALIDARG;
+  *l = HispaDXPantalla(9, (u32)&r, 0, 0) == 1 ? r.fila : 0;
+  return S_OK;
+}
 static HRESULT WINAPI D_GetVerticalBlankStatus(CARA *c, int *b) { (void)c; if (!b) return E_INVALIDARG; *b = HispaDXPantalla(5, 0, 0, 0); return S_OK; }
 static HRESULT WINAPI D_Initialize(CARA *c, GUID *g) { (void)c; (void)g; return DDERR_ALREADYINITIALIZED; }
 static HRESULT WINAPI D_RestoreDisplayMode(CARA *c) {

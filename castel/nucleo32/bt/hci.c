@@ -126,6 +126,8 @@ const char *bt_clase_texto(u32 clase, u16 aspecto)
 		return "teclado";
 	if (aspecto == 0x03C2)
 		return "ratón";
+	if (aspecto == 0x03C3 || aspecto == 0x03C4)
+		return "mando de juegos";
 	if (aspecto >= 0x03C0 && aspecto <= 0x03CF)
 		return "aparato de entrada";
 	switch (mayor) {
@@ -333,12 +335,28 @@ int hci_acl(u16 h, const u8 *d, int n)
 {
 	u8 b[1100];
 	int primero = 1, k, mtu = bt.acl_mtu ? bt.acl_mtu : 27;
+	struct aparato *a = por_handle(h);
+	int le = a && a->le_con;
 
+	/* (Bluetooth-4) por BLE: los búferes de LE (si los da) y el principio de un
+	 * paquete con la frontera 00, «start non-flushable», como Linux: el 10
+	 * («flushable») de BR/EDR no vale en un enlace LE, y el ratón no recibía
+	 * nada (ni el Pairing Request) */
+	if (le && bt.le_mtu)
+		mtu = bt.le_mtu;
+	if (le && a->acl_dichos >= 20 && !bt_registro_todo)
+		a->acl_callados++;
+	else if (le) {
+		a->acl_dichos++;
+		bt_log("BLE: ACL a %s: CID %04X, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), n >= 4 ? d[2] | d[3] << 8 : 0,
+		       n, n > 4 ? d[4] : 0, n > 5 ? d[5] : 0, n > 6 ? d[6] : 0, n > 7 ? d[7] : 0, n > 8 ? d[8] : 0, n > 9 ? d[9] : 0, n > 10 ? d[10] : 0,
+		       n > 11 ? d[11] : 0);
+	}
 	if (mtu > 1024)
 		mtu = 1024;
 	while (n > 0) {
 		k = n > mtu ? mtu : n;
-		b[0] = h, b[1] = ((h >> 8) & 0x0F) | (primero ? 0x20 : 0x10);	/* PB: 10 el primero, 01 lo que sigue */
+		b[0] = h, b[1] = ((h >> 8) & 0x0F) | (primero ? (le ? 0x00 : 0x20) : 0x10);	/* PB: 10 el primero (LE: 00), 01 lo que sigue */
 		b[2] = k, b[3] = k >> 8;
 		memcpy(b + 4, d, k);
 		if (tr_envia(TR_ACL, b, 4 + k) < 0)
@@ -418,12 +436,13 @@ static void em_pon(int em, struct aparato *a, u32 codigo)
 	bt_estado_cambia();
 }
 
-static void desconecta(struct aparato *a, int motivo)
+static void desconecta(struct aparato *a, int motivo, const char *por)
 {
 	u8 p[3];
 
 	if (!a->conectado)
 		return;
+	a->por_que = por;
 	p[0] = a->handle, p[1] = a->handle >> 8, p[2] = motivo;
 	hci_manda(OP_DISCONNECT, p, 3);
 }
@@ -439,8 +458,13 @@ static void fallo_conexion(struct aparato *a, const char *por)
 		em_pon(EM_MAL, a, 0);
 	a->quiere_emparejar = 0;
 	a->estado = A_NADA;
-	desconecta(a, 0x13);
+	desconecta(a, 0x13, "no se ha podido emparejar");
 }
+
+/* (BLE) para le.c */
+void bt_em(int em, struct aparato *a, u32 codigo) { em_pon(em, a, codigo); }
+void bt_aviso(const char *t) { aviso(t); }
+void bt_fallo(struct aparato *a, const char *por) { fallo_conexion(a, por); }
 
 static void conecta(struct aparato *a)
 {
@@ -479,6 +503,51 @@ static void cifrado(struct aparato *a)
 }
 
 /* ============================================================== un suceso */
+/* (Bluetooth-2) lo que llega mientras se busca, para BT.LOG: los sucesos
+ * por su código, los subsucesos LE y los anuncios (y de cuántos aparatos) */
+static u32 b_ev[256], b_le[32], b_anuncios, b_ordenes_dichas;
+static u8 b_dirs[16][6];
+static int b_ndirs;
+static u32 b_inicio, b_inquiry_en;
+
+static void cuenta_anuncio(const u8 *dir)
+{
+	int i;
+
+	b_anuncios++;
+	for (i = 0; i < b_ndirs; i++)
+		if (!memcmp(b_dirs[i], dir, 6))
+			return;
+	if (b_ndirs < 16)
+		memcpy(b_dirs[b_ndirs++], dir, 6);
+}
+
+/* (Bluetooth-2) la antena de la RTL8723BS, como la dice WIFI.BIN */
+void bt_dice_antena(const char *cuando)
+{
+	u32 v[9];
+
+	if (!bt.uart)
+		return;
+	if (bt_antena(v) < 0 || v[8] == 0xFFFFFFFFu) {
+		bt_log("Antena (%s): el Wi-Fi (WIFI.BIN) no está en marcha o no la ha dicho: nadie pone la llave de la antena del chip ni la máscara de la radio del Bluetooth; los registros (948h, 765h, 67h, 4Ch) no se pueden leer desde aquí\n", cuando);
+		return;
+	}
+	{
+		/* (Bluetooth-5) el estado (bits 0-7) y si la antena está de verdad
+		 * fija para el Bluetooth (bit 8, desde WIFI.BIN) */
+		u32 e = v[0] & 0xFF, fija = (v[0] >> 8) & 1;
+		const char *q = e == 0 ? "sin Bluetooth: para el Wi-Fi" : e == 1 ? "encendido" : e == 2 ? "con un HID conectado" :
+				e == 3 ? "emparejando o conectando" : e == 4 ? "«btantena» (pedida en el cargador)" : e == 6 ? "buscando" : "?";
+		bt_log("Antena (%s, de WIFI.BIN hace %u,%02u s): estado %u (%s): la antena %s; 948h %08X, 765h %02X, 76Eh %02X, 67h %02X, 4Ch %08X, 6C0h %08X, 6C4h %08X\n",
+		       cuando, v[8] / 100, v[8] % 100, e, q, fija ? "FIJA para el Bluetooth" : e == 0 ? "para el Wi-Fi" : "por turnos (PTA)",
+		       v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+	}
+}
+
+/* el suceso LE Extended Advertising Report (0Dh, Bluetooth 5): como los otros */
+static void anuncio_ext(const u8 *p, int l);
+
 static void suceso(const u8 *s, int n)
 {
 	int ev = s[0], l = s[1], i;
@@ -488,6 +557,21 @@ static void suceso(const u8 *s, int n)
 
 	if (bt_registro_todo && ev != EV_NUM_COMP_PKTS)
 		bt_log("HCI suceso %02X (%u octetos)\n", ev, l);
+	if (bt.buscando || bt.buscando_le || b_inquiry_en) {
+		b_ev[ev]++;
+		if (ev == EV_LE_META && l >= 1)
+			b_le[p[0] & 31]++;
+	}
+	/* (Bluetooth-2) el resultado de cada orden, en BT.LOG: al arrancar y al buscar */
+	if ((ev == EV_CMD_COMPLETE && l >= 4) || (ev == EV_CMD_STATUS && l >= 4)) {
+		u16 op = ev == EV_CMD_COMPLETE ? le16(p + 1) : le16(p + 2);
+		u8 st = ev == EV_CMD_COMPLETE ? p[3] : p[0];
+		if (op && op != 0xFC20 && (b_ordenes_dichas < 60 || bt.buscando || bt.buscando_le || b_inquiry_en || st)) {
+			b_ordenes_dichas++;
+			bt_log("HCI: la orden %04X: %s %02X%s\n", op, ev == EV_CMD_COMPLETE ? "Command Complete" : "Command Status", st,
+			       st ? " (FALLA)" : "");
+		}
+	}
 	switch (ev) {
 	case EV_CMD_COMPLETE:
 		if (l < 3)
@@ -521,6 +605,7 @@ static void suceso(const u8 *s, int n)
 				bt.buscando = 0;
 				bt_estado_cambia();
 			}
+			le_orden_falla(op);	/* (BLE) */
 		}
 		saca_cola();
 		break;
@@ -550,6 +635,8 @@ static void suceso(const u8 *s, int n)
 			visto(p + 1, p[7], le24(p + 9), le16(p + 12), (s8)p[14], p + 15, l - 15);
 		break;
 	case EV_INQUIRY_COMPLETE:
+		if (b_inquiry_en)
+			break;		/* (aún no se ha empezado la de siempre) */
 		bt.buscando = 0;
 		bt_log("Búsqueda acabada\n");
 		bt_estado_cambia();
@@ -572,22 +659,39 @@ static void suceso(const u8 *s, int n)
 				int dl = p[j + 8];
 				if (j + 9 + dl + 1 > l)
 					break;
+				cuenta_anuncio(p + j + 2);
 				a = bt_aparato(p + j + 2, 1);
 				if (a) {
-					int nuevo = !a->visto;
-					a->le = 1, a->le_tipo = p[j + 1], a->visto = 1;
+					/* (Bluetooth-4) una línea por aparato y búsqueda (y otra si
+					 * su nombre llega luego, en la respuesta al escaneo), con el
+					 * tipo de anuncio; al acabar, cuántos de cada uno */
+					int nuevo = !a->visto, sin = !a->nombre[0];
+					u8 tipo = p[j] < 5 ? p[j] : 0;
+					if (tipo != 4)
+						a->le_tipo = p[j + 1];
+					a->le = 1, a->visto = 1;
+					a->le_adv |= 1 << tipo;
+					a->n_anuncios++;
 					a->rssi = (s8)p[j + 9 + dl];
 					mira_anuncio(a, p + j + 9, dl);
-					if (nuevo || (a->hid_le && !(a->sin_nombre & 0x80)))
-						bt_log("Visto por BLE: %s, %s%s%s%s (%d dBm)\n", bt_dir_corta(a->dir), bt_clase_texto(0, a->aspecto),
-						       a->nombre[0] ? ", " : "", a->nombre, a->hid_le ? ", HID por GATT" : "", a->rssi);
-					if (a->hid_le)
-						a->sin_nombre |= 0x80;
-					bt_estado_cambia();
+					if (nuevo || (sin && a->nombre[0]))
+						bt_log("Visto por BLE: %s, %s%s%s%s (apariencia %04Xh, dirección %s, %s, %d dBm)\n", bt_dir_corta(a->dir),
+						       bt_clase_texto(0, a->aspecto), a->nombre[0] ? ", " : "", a->nombre, a->hid_le ? ", HID por GATT" : "", a->aspecto,
+						       a->le_tipo ? "al azar" : "pública",
+						       tipo == 0 ? "ADV_IND: se puede conectar" : tipo == 1 ? "ADV_DIRECT_IND: dirigido a un equipo" :
+						       tipo == 2 ? "ADV_SCAN_IND: no se puede conectar" : tipo == 3 ? "ADV_NONCONN_IND: no se puede conectar" :
+						       "la respuesta al escaneo", a->rssi);
+					if (nuevo || (sin && a->nombre[0]))
+						bt_estado_cambia();
 				}
 				j += 10 + dl;
 			}
-		}
+		} else if (l >= 19 && p[0] == 0x01)
+			le_conectado(p, l);	/* (BLE) LE Connection Complete */
+		else if (l >= 2 && p[0] == 0x0D)
+			anuncio_ext(p, l);	/* (Bluetooth-2) LE Extended Advertising Report */
+		else if (l >= 1)
+			le_suceso(p, l);	/* (Bluetooth-4) los demás: Connection Update, Remote Features, Data Length... */
 		break;
 	case EV_CONN_REQUEST:
 		if (l < 10)
@@ -637,11 +741,22 @@ static void suceso(const u8 *s, int n)
 	case EV_DISCONN_COMPLETE:
 		if (l < 4 || !(a = por_handle(le16(p + 1) & 0x0FFF)))
 			break;
-		bt_log("Desconectado de %s (motivo %02X)\n", bt_dir_corta(a->dir), p[3]);
+		/* (MANDOS-1) si lo hemos cortado aquí (16h), por qué: «lo ha pedido el
+		 * usuario» no es un fallo */
+		if (p[3] == 0x16 && a->por_que)
+			bt_log("Desconectado de %s: %s (motivo 16: lo ha cortado este equipo)\n", bt_dir_corta(a->dir), a->por_que);
+		else
+			bt_log("Desconectado de %s (motivo %02X%s)\n", bt_dir_corta(a->dir), p[3],
+			       p[3] == 0x3E ? ": la conexión no ha llegado a hacerse" : p[3] == 0x08 ? ": se ha dejado de oír" :
+			       p[3] == 0x13 ? ": lo ha cortado el aparato (apagado o cerrado)" : p[3] == 0x16 ? ": lo ha cortado este equipo" : "");
+		a->por_que = 0;
 		l2_desconectado(a);
+		/* (Bluetooth-3) ya no hay enlace: nada de mandarle otra desconexión */
+		a->conectado = a->cifrado = 0;
+		if (a->le_con && le_desconectado(a, p[3]))
+			break;		/* (BLE: lo vuelve a intentar, tras un 3Eh) */
 		if (a->quiere_emparejar)
 			fallo_conexion(a, "se ha cortado");
-		a->conectado = a->cifrado = 0;
 		a->estado = A_NADA;
 		bt_estado_cambia();
 		break;
@@ -758,12 +873,12 @@ static void suceso(const u8 *s, int n)
 			if (p[0] == 0x06 && a->emparejado && !a->quiere_emparejar) {
 				/* (la clave ya no le vale: lo han emparejado con otro) */
 				aviso("Un aparato emparejado ya no reconoce la clave: emparéjelo otra vez");
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "ya no reconoce la clave");
 				a->estado = A_NADA;
 			} else if (a->quiere_emparejar)
 				fallo_conexion(a, p[0] == 0x05 || p[0] == 0x06 ? "no se ha aceptado el código" : p[0] == 0x18 ? "no deja emparejar" : "la autenticación no ha salido");
 			else {
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "la autenticación no ha salido");
 				a->estado = A_NADA;
 			}
 			break;
@@ -775,12 +890,16 @@ static void suceso(const u8 *s, int n)
 	case EV_ENCRYPT_CHANGE:
 		if (l < 4 || !(a = por_handle(le16(p + 1) & 0x0FFF)))
 			break;
+		if (a->le_con) {
+			le_cifrado(a, !p[0] && p[3]);	/* (BLE) */
+			break;
+		}
 		if (p[0] || !p[3]) {
 			bt_log("Cifrado con %s: no (%02X)\n", bt_dir_corta(a->dir), p[0]);
 			if (a->quiere_emparejar)
 				fallo_conexion(a, "no se ha podido cifrar");
 			else
-				desconecta(a, 0x05);
+				desconecta(a, 0x05, "no se ha podido cifrar");
 			break;
 		}
 		if (!a->cifrado) {
@@ -804,6 +923,15 @@ static void acl(const u8 *b, int n)
 
 	if (!a)
 		return;
+	/* (MANDOS-1) solo los 20 primeros de cada enlace (los avisos del ratón son
+	 * miles); luego, cada 10 s, cuántos (bt_vuelta) */
+	if (a->le_con && (a->acl_dichos < 20 || bt_registro_todo)) {
+		a->acl_dichos++;
+		bt_log("BLE: ACL de %s: frontera %u, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), pb, l,
+		       l > 0 ? b[4] : 0, l > 1 ? b[5] : 0, l > 2 ? b[6] : 0, l > 3 ? b[7] : 0, l > 4 ? b[8] : 0, l > 5 ? b[9] : 0, l > 6 ? b[10] : 0,
+		       l > 7 ? b[11] : 0);
+	} else if (a->le_con)
+		a->acl_callados++;
 	b += 4;
 	if (pb == 2 || pb == 0) {
 		/* el principio de un paquete L2CAP: su largo, en sus 2 primeros octetos */
@@ -827,6 +955,36 @@ static void acl(const u8 *b, int n)
 }
 
 /* ============================================================= arrancar */
+/* (Bluetooth-2) LE Extended Advertising Report: (tipo 2, tipo de dirección,
+ * dirección, PHY 1 y 2, SID, potencia, RSSI, intervalo 2, dirigida 1 + 6,
+ * largo y los datos) */
+static void anuncio_ext(const u8 *p, int l)
+{
+	int k, m = p[1], j = 2;
+	struct aparato *a;
+
+	for (k = 0; k < m && j + 24 <= l; k++) {
+		int dl = p[j + 23];
+		if (j + 24 + dl > l)
+			break;
+		cuenta_anuncio(p + j + 3);
+		a = bt_aparato(p + j + 3, 1);
+		if (a) {
+			int nuevo = !a->visto;
+			a->le = 1, a->le_tipo = p[j + 2] & 1, a->visto = 1;
+			a->le_adv |= 0x20;
+			a->n_anuncios++;
+			a->rssi = (s8)p[j + 13];
+			mira_anuncio(a, p + j + 24, dl);
+			if (nuevo)
+				bt_log("Visto por BLE (anuncio extendido): %s, %s%s%s%s (%d dBm)\n", bt_dir_corta(a->dir), bt_clase_texto(0, a->aspecto),
+				       a->nombre[0] ? ", " : "", a->nombre, a->hid_le ? ", HID por GATT" : "", a->rssi);
+			bt_estado_cambia();
+		}
+		j += 24 + dl;
+	}
+}
+
 static int orden_bien(u16 op, const void *p, int n, u8 *r, int cabe)
 {
 	int k = hci_espera(op, p, n, r, cabe, 300);
@@ -871,6 +1029,9 @@ int bt_arranca(u16 vid, u16 pid)
 	/* lo del fabricante antes del reset (Linux: hdev->setup, que va antes de hci_init) */
 	if (vid == 0x8087 && intel_prepara(pid) < 0)
 		return -1;
+	/* (BT-UART) la Realtek por la UART: el H5 y su firmware */
+	if (bt.uart && vid == 0x0BDA && rtl_prepara(pid) < 0)
+		return -1;
 	if (orden_bien(OP_RESET, 0, 0, r, sizeof r) < 0)
 		return -1;
 	if ((k = orden_bien(OP_READ_VERSION, 0, 0, r, sizeof r)) < 9)
@@ -893,6 +1054,7 @@ int bt_arranca(u16 vid, u16 pid)
 	if (!bt.acl_max)
 		bt.acl_max = 1;
 	bt.acl_libres = bt.acl_max;
+	bt.le_mtu = bt.le_max = 0;
 	ssp = bt.rasgos[6] & 0x08;
 	le = bt.rasgos[4] & 0x40;
 	bt_log("Sabe: %s%s%s%s; ACL de %u octetos (%u a la vez)\n", ssp ? "SSP" : "sin SSP (solo el PIN de antes)",
@@ -936,6 +1098,11 @@ int bt_arranca(u16 vid, u16 pid)
 		memset(p, 0, 8);
 		p[0] = 0x1F;
 		orden_bien(OP_LE_EVENT_MASK, p, 8, r, sizeof r);
+		/* (Bluetooth-4) los búferes de LE: si da 0, van por los del ACL */
+		if (orden_bien(0x2002, 0, 0, r, sizeof r) >= 4) {
+			bt.le_mtu = le16(r + 1), bt.le_max = r[3];
+			bt_log("BLE: búferes de LE: %u octetos (%u a la vez)%s\n", bt.le_mtu, bt.le_max, bt.le_mtu ? "" : ": los del ACL");
+		}
 	}
 	bt.listo = 1;
 	return 0;
@@ -962,11 +1129,12 @@ void bt_apaga(void)
 
 	if (!bt.listo)
 		return;
-	if (bt.buscando)
+	if (bt.buscando && !b_inquiry_en)
 		hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+	b_inquiry_en = 0;	/* (Bluetooth-2) la de siempre, si aún no había empezado, ya no */
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado && aparatos[i].conectado)
-			desconecta(&aparatos[i], 0x15);
+			desconecta(&aparatos[i], 0x15, "lo ha pedido el usuario (apagar el Bluetooth)");
 	/* (que salga lo de antes) */
 	{
 		u32 t0 = bt_tics();
@@ -991,25 +1159,40 @@ void bt_busca(void)
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado) {
 			aparatos[i].visto = 0;
+			aparatos[i].n_anuncios = 0;
+			aparatos[i].le_adv = 0;
 			aparatos[i].sin_nombre &= 0x7F;
 			if (aparatos[i].sin_nombre == 2)
 				aparatos[i].sin_nombre = 1;
 		}
-	p[0] = 0x33, p[1] = 0x8B, p[2] = 0x9E;	/* GIAC */
-	p[3] = 0x08;				/* 10,24 s */
-	p[4] = 0;
-	bt.buscando = 1;
-	bt.fin_busqueda = bt_tics() + 1500;
-	hci_manda(OP_INQUIRY, p, 5);
+	le_para();		/* (BLE) la conexión pendiente con los emparejados, fuera mientras busca */
+	memset(b_ev, 0, sizeof b_ev);
+	memset(b_le, 0, sizeof b_le);
+	b_anuncios = 0, b_ndirs = 0;
+	b_inicio = bt_tics();
+	bt_dice_antena("al empezar a buscar");
+	bt.fin_busqueda = bt_tics() + 1600;
 	if (bt.rasgos[4] & 0x40) {
-		/* y BLE a la vez: activo, cada 60 ms durante 30 ms */
+		/* (Bluetooth-2) primero BLE solo, 5 s (los ratones de hoy son solo
+		 * BLE: que no se reparta la radio con la búsqueda de siempre), y luego
+		 * los dos: activo, cada 60 ms durante 30 ms, a todos (sin lista de
+		 * aceptados) y sin quitar los repetidos (se cuentan) */
 		p[0] = 1, p[1] = 0x60, p[2] = 0, p[3] = 0x30, p[4] = 0, p[5] = 0, p[6] = 0;
 		hci_manda(OP_LE_SCAN_PARAM, p, 7);
-		p[0] = 1, p[1] = 1;
+		p[0] = 1, p[1] = 0;
 		hci_manda(OP_LE_SCAN_ENABLE, p, 2);
 		bt.buscando_le = 1;
+		bt.buscando = 1;
+		b_inquiry_en = bt_tics() + 500;
+	} else {
+		p[0] = 0x33, p[1] = 0x8B, p[2] = 0x9E;	/* GIAC */
+		p[3] = 0x08;				/* 10,24 s */
+		p[4] = 0;
+		bt.buscando = 1;
+		hci_manda(OP_INQUIRY, p, 5);
 	}
-	bt_log("Buscando aparatos (10 s)%s\n", bt.buscando_le ? ", también por BLE" : "");
+	bt_log("Buscando aparatos (10 s)%s\n", bt.buscando_le ? ": 5 s solo BLE y luego también los de siempre" : "");
+	bt_estado_cambia();
 	aviso("Buscando aparatos...");
 }
 
@@ -1053,18 +1236,23 @@ int bt_empareja(const u8 *dir)
 
 	if (!a || !bt.listo || !bt.encendido)
 		return -1;
-	if (a->le && !a->clase) {
-		aviso("Ese aparato es de Bluetooth de bajo consumo (BLE): emparejarlos llega en la etapa 2 b");
-		return -1;
-	}
 	if (bt.buscando) {
-		hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+		if (!b_inquiry_en)
+			hci_manda(OP_INQUIRY_CANCEL, 0, 0);
+		b_inquiry_en = 0;	/* (Bluetooth-2) la de siempre, si aún no había empezado, ya no */
 		bt.buscando = 0;
 	}
 	if (bt.buscando_le) {
 		u8 p[2] = { 0, 0 };
 		hci_manda(OP_LE_SCAN_ENABLE, p, 2);
 		bt.buscando_le = 0;
+	}
+	/* (BLE) uno de bajo consumo: le.c (el SMP y el GATT) */
+	if (a->le && !a->clase) {
+		if (a->conectado && !a->le_con)
+			return -1;
+		a->emparejado = 0;
+		return le_empareja(a);
 	}
 	if (a->emparejado) {
 		/* (emparejarlo otra vez: la clave de antes no vale) */
@@ -1115,9 +1303,11 @@ int bt_olvida(const u8 *dir)
 		return -1;
 	bt_log("Olvidar %s\n", bt_dir_corta(a->dir));
 	if (a->conectado) {
-		l2_corta_hid(a, 1);
-		desconecta(a, 0x13);
+		l2_corta_hid(a, !a->le_con);
+		desconecta(a, 0x13, "lo ha pedido el usuario (olvidarlo)");
 	}
+	if (a->le)
+		le_olvida(a);	/* (BLE) */
 	a->emparejado = 0;
 	a->es_hid = 0;
 	a->desc_n = 0;
@@ -1156,7 +1346,7 @@ static void sigue_reconectando(void)
 			return;
 	while (reconectando < MAX_APARATOS) {
 		struct aparato *a = &aparatos[reconectando++];
-		if (a->usado && a->emparejado && a->es_hid && !a->conectado && a->estado == A_NADA) {
+		if (a->usado && a->emparejado && a->es_hid && !a->conectado && a->estado == A_NADA && !(a->le && !a->clase)) {
 			bt_log("Reconectando con %s (%s)\n", bt_dir_corta(a->dir), nombre_de(a));
 			conecta(a);
 			return;
@@ -1175,7 +1365,14 @@ void bt_vuelta(void)
 	t = bt_tics();
 	if (!bt.listo)
 		return;
-	if (bt.buscando && (int)(t - bt.fin_busqueda) > 0) {
+	if (b_inquiry_en && (int)(t - b_inquiry_en) >= 0) {
+		/* (Bluetooth-2) la búsqueda de siempre, tras los 5 s de BLE solo */
+		u8 q[5] = { 0x33, 0x8B, 0x9E, 0x04, 0 };	/* GIAC, 5,12 s */
+		b_inquiry_en = 0;
+		bt_log("Búsqueda: 5 s de BLE solo, %u anuncios de %u aparatos; ahora también los de siempre (5 s)\n", b_anuncios, b_ndirs);
+		hci_manda(OP_INQUIRY, q, 5);
+	}
+	if (bt.buscando && !b_inquiry_en && (int)(t - bt.fin_busqueda) > 0) {
 		bt.buscando = 0;
 		bt_estado_cambia();
 	}
@@ -1184,20 +1381,83 @@ void bt_vuelta(void)
 		hci_manda(OP_LE_SCAN_ENABLE, p, 2);
 		bt.buscando_le = 0;
 		aviso("Búsqueda acabada");
+		{
+			/* (Bluetooth-2) lo que ha llegado mientras se buscaba */
+			char t2[300];
+			int k2 = 0, e;
+			for (e = 0; e < 256 && k2 < (int)sizeof t2 - 20; e++)
+				if (b_ev[e] && e != EV_LE_META)
+					k2 += formatear(t2 + k2, sizeof t2 - k2, " %02Xh x%u", e, b_ev[e]);
+			for (e = 0; e < 32 && k2 < (int)sizeof t2 - 20; e++)
+				if (b_le[e])
+					k2 += formatear(t2 + k2, sizeof t2 - k2, " 3Eh/%02Xh x%u", e, b_le[e]);
+			bt_log("Búsqueda: en %u s han llegado estos sucesos:%s; anuncios BLE: %u de %u aparatos%s\n", (bt_tics() - b_inicio) / 100,
+			       k2 ? t2 : " ninguno", b_anuncios, b_ndirs,
+			       !b_anuncios && !b_ev[EV_INQUIRY_RESULT] && !b_ev[EV_INQUIRY_RSSI] && !b_ev[EV_EXT_INQUIRY] ?
+			       " (NADA: la radio no oye; mire la antena y la máscara, abajo)" : "");
+			bt_dice_antena("al acabar de buscar");
+			for (e = 0; e < MAX_APARATOS; e++) {
+				struct aparato *x = &aparatos[e];
+				if (x->usado && x->le && x->n_anuncios)
+					bt_log("Búsqueda: %s %s%s%s: %u anuncios (%s%s%s%s%s%s)\n", bt_dir_corta(x->dir), x->nombre[0] ? "«" : "", x->nombre,
+					       x->nombre[0] ? "»" : "", x->n_anuncios, x->le_adv & 1 ? "ADV_IND " : "", x->le_adv & 2 ? "DIRIGIDO " : "",
+					       x->le_adv & 4 ? "SCAN_IND " : "", x->le_adv & 8 ? "NONCONN " : "", x->le_adv & 16 ? "SCAN_RSP " : "",
+					       x->le_adv & 32 ? "extendido" : "");
+			}
+		}
+		bt_estado_cambia();
 	}
 	pide_nombres();
 	sigue_reconectando();
+	le_vuelta();		/* (BLE) */
+	{
+		/* (MANDOS-1) cada 10 s, los ACL por BLE que no se han apuntado */
+		static u32 resumen;
+		if (t - resumen >= 1000) {
+			resumen = t;
+			for (i = 0; i < MAX_APARATOS; i++)
+				if (aparatos[i].usado && (aparatos[i].acl_callados || aparatos[i].avisos_callados)) {
+					bt_log("BLE: %s: %u ACL y %u avisos más en estos 10 s (sin apuntar uno a uno)\n", bt_dir_corta(aparatos[i].dir),
+					       aparatos[i].acl_callados, aparatos[i].avisos_callados);
+					aparatos[i].acl_callados = aparatos[i].avisos_callados = 0;
+				}
+		}
+	}
 	/* lo que se ha quedado a medias */
 	for (i = 0; i < MAX_APARATOS; i++) {
 		struct aparato *a = &aparatos[i];
 		if (!a->usado || a->estado == A_NADA || a->estado == A_LISTO)
 			continue;
+		/* (Bluetooth-5) se ha conectado él (un mando que se despierta), ya
+		 * está cifrado y en 1 s no ha abierto sus canales HID: se abren desde
+		 * aquí, como hace una consola */
+		if (a->conectado && a->cifrado && a->entrante && a->estado == A_HID && (int)(t - a->desde) > 100 &&
+		    (a->es_hid || ((a->clase >> 8) & 0x1F) == 5)) {
+			a->es_hid = 1;
+			if (l2_abre_hid(a))
+				bt_log("%s se ha conectado solo pero no abre sus canales HID: se abren desde aquí\n", bt_dir_corta(a->dir));
+			a->desde = t;
+			continue;
+		}
 		if ((int)(t - a->desde) > (a->quiere_emparejar ? 6000 : 2500)) {
 			bt_log("%s: se ha quedado en el paso %u\n", bt_dir_corta(a->dir), a->estado);
+			if (a->conectado && a->cifrado && a->emparejado && !a->quiere_emparejar) {
+				/* (Bluetooth-5) emparejado y cifrado: no se corta (era el corte
+				 * del mando, motivo 16h, «lo corta este equipo»); se queda
+				 * conectado y, si le falta algún canal HID, se le abre */
+				if (a->es_hid && l2_abre_hid(a)) {
+					a->desde = t;
+					continue;
+				}
+				bt_log("%s: se queda conectado (no se corta)\n", bt_dir_corta(a->dir));
+				a->estado = A_LISTO;
+				bt_estado_cambia();
+				continue;
+			}
 			if (a->quiere_emparejar)
 				fallo_conexion(a, "se ha pasado el tiempo");
 			else {
-				desconecta(a, 0x13);
+				desconecta(a, 0x13, "se había quedado a medias (sin emparejar)");
 				a->estado = A_NADA;
 			}
 		}

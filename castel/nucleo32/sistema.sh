@@ -27,7 +27,7 @@ python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT10.BIN 1024 768 32 
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT6.BIN 1024 600 32 > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT13.BIN 1366 768 32 > /dev/null
 MODULOS=
-for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI uinstala:INSTALAR uasiste:ASISTE ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED uraton:RATON; do
+for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI uinstala:INSTALAR uasiste:ASISTE uformat:FORMATEA uparti:PARTICIO ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED uraton:RATON; do
   f=${p%%:*}; N=${p##*:}
   python3 -I $AQUI/../ccastel.py $AQUI/$f.cas -o $W/$f.asm > /dev/null
   nasm -f bin $W/$f.asm -o $W/f/$N.BIN
@@ -89,6 +89,12 @@ done
 bash $AQUI/bt/hacer.sh $W/f/BT.BIN
 { cat $AQUI/bt/BT.TXT; echo "------------------------------------------------------------------------"; cat $AQUI/../../LICENSE; } | iconv -f UTF-8 -t CP437 | sed 's/$/\r/' > $W/i/BT.TXT
 MODULOS="$MODULOS  module /BT.BIN BT.BIN
+"
+# (TABLETA, 0.8.16) el teclado en pantalla (nucleo32/teclado: TECLADO.BIN, con el
+# corrector común de la oficina; el diccionario es el de Pluma o la oficina, si
+# están): lo lanza el escritorio desde la carpeta del sistema, igual que BT.BIN
+bash $AQUI/teclado/hacer.sh $W/f/TECLADO.BIN > /dev/null
+MODULOS="$MODULOS  module /TECLADO.BIN TECLADO.BIN
 "
 # lo que se instala en el disco: el núcleo (con el nombre que tendrá allí), los
 # programas, los textos del sistema instalado y el arranque del disco

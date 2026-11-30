@@ -137,14 +137,17 @@ if command -v convert > /dev/null && command -v identify > /dev/null; then
 	compara "$M/p_1bit.pcx" "" invertido
 	for f in "$M"/im_[28]*.pcx "$M"/im_32*.pcx "$M"/p_[248]*.pcx "$M"/im_*.bmp "$M"/b_*.bmp "$M"/im*.gif "$M"/im*.tga; do compara "$f"; done
 	for f in "$M"/im_*.ico "$M"/i_*.ico "$M"/i_*.cur; do compara "$f" "$(grande "$f")"; done
-	# (¿lleva un PNG el de 256? ¿y BMP los demás?)
-	python3 -I - "$M/im_256png.ico" "$M/im_32.ico" <<'PY' && ok "im_256png.ico lleva un PNG dentro e im_32.ico un BMP" || ko "los ICO de ImageMagick no llevan lo que se esperaba"
+	# (¿qué llevan dentro? El ImageMagick de antes, un PNG en el de 256 y un
+	# BMP en el de 32; el 7.1.2 del PC de las pruebas, BMP en los dos. Vale
+	# cualquiera: el PNG dentro de un ICO lo prueba también i_png.ico, hecho
+	# por haz_muestras.py, y el BMP, i_bmp1/4/8/24.ico)
+	python3 -I - "$M/im_256png.ico" "$M/im_32.ico" <<'PY' && ok "im_256png.ico e im_32.ico llevan dentro un PNG o un BMP" || ko "los ICO de ImageMagick no llevan lo que se esperaba"
 import sys, struct
 def dentro(r):
     d = open(r, 'rb').read()
     off = struct.unpack_from('<I', d, 18)[0]
     return d[off:off + 4]
-sys.exit(0 if dentro(sys.argv[1]) == b'\x89PNG' and dentro(sys.argv[2])[:4] == b'\x28\0\0\0' else 1)
+sys.exit(0 if all(dentro(r)[:4] in (b'\x28\0\0\0', b'\x89PNG') for r in sys.argv[1:]) else 1)
 PY
 else
 	aviso "sin ImageMagick (convert, identify): no se compara con él"
@@ -153,7 +156,7 @@ fi
 # ---- 3. el fuzz y las medidas enormes ----
 for g in "png:w_degradado.png w_pocos_alfa.png" "jpg:w_impar.jpg w_uno.jpg" "bmp:w_degradado.bmp w_impar.bmp im_8bits.bmp im_4bits.bmp b_rle8.bmp b_rle4.bmp" \
 	 "gif:w_pocos_alfa.gif w_impar.gif im_transp.gif" "pcx:w_impar.pcx w_pocos.pcx im_1bit.pcx p_4bits.pcx p_4planos.pcx p_8crudo.pcx p_24sobra.pcx im_32bits.pcx" \
-	 "ico:im_varias.ico im_256png.ico i_bmp4.ico i_bmp1.ico i_cur8.cur" "tga:im.tga im_rle.tga im_alfa_rle.tga"; do
+	 "ico:im_varias.ico im_256png.ico i_png.ico i_bmp4.ico i_bmp1.ico i_cur8.cur" "tga:im.tga im_rle.tga im_alfa_rle.tga"; do
 	fmt=${g%%:*}
 	lista=""
 	for f in ${g#*:}; do [ -f "$M/$f" ] && lista="$lista $M/$f"; done

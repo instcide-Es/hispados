@@ -218,12 +218,24 @@ módulo Permisos
         regla_admin("GRUB.CFG", B_ASISTE, falso)           ; (y el escritorio, que es el núcleo: la medida de la pantalla)
         regla_admin("GRUBENV", B_ACTUALIZ, falso)          ; (lo pone PAQUETES; ACTUALIZ da el núcleo nuevo por bueno)
         regla("PANTALLA.ENV", NADIE, falso)                ; (la escribe el escritorio)
+        ; (AUDITORÍA V3) lo aprendido de ACPI para arrancar sin ACPI: con él,
+        ; el núcleo escribe en las zonas de los aparatos. Solo ACPI.BIN (y
+        ; INSTALAR, que lo copia, y el modo administrador)
+        regla("I2C.TXT", B_ACPI, falso)
+        regla("SDIO.TXT", B_ACPI, falso)
+        regla("SDHCI.TXT", B_ACPI, falso)
         regla_admin("HISPA.INI", B_ASISTE, falso)          ; (y Configuración, del núcleo)
         regla("INICIO.INI", NADIE, falso)                  ; (pentium-menu: lo fijado en el menú Inicio; lo escribe el núcleo)
         regla("DOCK.INI", NADIE, falso)                    ; (el dock, del núcleo)
         regla("ATAJOS.INI", NADIE, falso)
+        ; (BT-UART) lo aprendido de ACPI para el Bluetooth de la UART sin ACPI:
+        ; con él, el núcleo escribe en la zona de la UART y en las patillas.
+        ; Solo ACPI.BIN (y INSTALAR, que lo copia, y el modo administrador),
+        ; como \I2C.TXT
+        regla("UART.TXT", B_ACPI, falso)
         regla("ICONOS.INI", NADIE, falso)                  ; (ICONOS) cómo se organizan los iconos del tapiz y dónde están: los escribe el núcleo
         regla("PANEL.INI", NADIE, falso)                   ; (PANEL) los ajustes del Panel de control: los escribe el núcleo (la llamada 174)
+        regla("MANDOS.INI", NADIE, falso)                  ; (MANDOS-1) la configuración de los mandos de juegos: la escribe el núcleo (la llamada 250, 8)
         regla("PUNTERO.INI", NADIE, falso)                 ; (PUNTEROS) el puntero del ratón: lo escribe el núcleo (la llamada 177)
         regla("FONDO.HPM", NADIE, falso)                   ; (MIRADOR) el tapiz con imagen: solo el núcleo (la llamada 172)
         regla("NUCLEO.BIN", NADIE, falso)
@@ -245,6 +257,7 @@ módulo Permisos
         regla("WIFI.INI", B_WIFI, cierto)                  ; las redes recordadas y sus claves
         regla("WIFI.LLV", B_WIFI, cierto)                  ; la llave que las cifra
         regla("WIFI.LOG", B_WIFI, falso)
+        regla("WIFIANT.LOG", B_WIFI, falso)               ; (0.8.15) el WIFI.LOG de la vez anterior
         regla("BT.INI", B_BT, cierto)                      ; (BLUETOOTH) los emparejados y sus claves
         regla("BT.LLV", B_BT, cierto)                      ; la llave que las cifra
         regla("BT.LOG", B_BT, falso)
@@ -392,10 +405,30 @@ módulo Permisos
     ; llaves de SSH: las lee SSHD). (En variables de la llamada, no del módulo:
     ; dos tareas pueden estar mirando a la vez)
     constante DE_USUARIO = 4
+    ; (AUDITORÍA P6) dentro de la carpeta de un usuario, los secretos de un
+    ; programa (AJUSTES\NAVEGA, AJUSTES\SSH, AJUSTES\CORREO y el CORREO de
+    ; antes): su dueño Y ese programa (su sello, en «sello_u»). Solo el dueño
+    ; dejaría a cualquier programa suyo (uno bajado de Internet) leer sus
+    ; galletas, sus contraseñas de correo o su llave de SSH
+    constante DE_USUARIO_SELLADA = 5
 
     ; lo que dice la tabla de la ruta entera «ruta» de la unidad u: LIBRE,
     ; PROTEGIDA (y, en «escriben» y «secreto», su renglón) o DUDOSA
-    función mira(u: nat32, ruta: puntero a byte, ref escriben: nat32, ref secreto: bool, ref solo_admin: bool): nat32
+    ; (AUDITORÍA P6) lo de detrás de la carpeta del usuario («\AJUSTES\NAVEGA\...»):
+    ; ¿es de los secretos de un programa? Su bit (B_*), o 0
+    función trozo_es(r: puntero a byte, p: puntero a byte): bool
+        variable n: nat32
+        n := longitud(p)
+        devolver empieza_por(r, p) y (r[n] = 0 o r[n] = '\\')
+    fin
+    función sello_de_ajustes(r: puntero a byte): nat32
+        si trozo_es(r, "\\AJUSTES\\NAVEGA") entonces devolver B_NAVEGA fin
+        si trozo_es(r, "\\AJUSTES\\SSH") entonces devolver B_SSH fin
+        si trozo_es(r, "\\AJUSTES\\CORREO") o trozo_es(r, "\\CORREO") entonces devolver B_CORREO fin
+        devolver 0
+    fin
+
+    función mira(u: nat32, ruta: puntero a byte, ref escriben: nat32, ref secreto: bool, ref solo_admin: bool, ref sello_u: nat32): nat32
         variable forma: arreglo [MAX_FORMA] de byte
         variable rel: puntero a byte
         variable en_hispa: bool
@@ -403,6 +436,7 @@ módulo Permisos
         escriben := NADIE
         secreto := falso
         solo_admin := falso
+        sello_u := 0
         si u >= MAX_UNIDADES o u <> del_sistema entonces devolver LIBRE fin
         si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver LIBRE fin
         ; (sin leer el disco si todos los trozos son de 8+3: casi siempre)
@@ -416,8 +450,10 @@ módulo Permisos
             i := 10
             mientras forma[i] <> 0 y forma[i] <> '\\' hacer i := i + 1 fin
             secreto := iguales(dirección(forma[i]), "\\AJUSTES\\AUTORIZA.TXT")
+            sello_u := sello_de_ajustes(dirección(forma[i]))     ; (AUDITORÍA P6)
             forma[i] := 0
             escriben := dueño_de_carpeta(dirección(forma[10]))
+            si sello_u <> 0 entonces devolver DE_USUARIO_SELLADA fin
             devolver DE_USUARIO
         fin
         en_hispa := falso
@@ -442,7 +478,23 @@ módulo Permisos
             i := i + 1
         fin
         si en_hispa entonces devolver PROTEGIDA fin
+        ; (AUDITORÍA FABLE A4) en un sistema instalado, los programas de la
+        ; raíz (\*.BIN, \*.HVP): nadie (el núcleo y PAQUETES lanzan los suyos
+        ; como «\AGENDA.BIN»; uno puesto ahí por cualquiera se colaba)
+        si con_hispa y no de_arranque y buscar_car(rel, '\\') = nulo y es_programa_suelto(rel) entonces
+            escriben := NADIE
+            devolver PROTEGIDA
+        fin
         devolver LIBRE
+    fin
+
+    función es_programa_suelto(r: puntero a byte): bool
+        variable n: nat32
+        n := longitud(r)
+        si n < 5 o r[n - 4] <> '.' entonces devolver falso fin
+        si r[n - 3] = 'B' y r[n - 2] = 'I' y r[n - 1] = 'N' entonces devolver cierto fin
+        si r[n - 3] = 'H' y r[n - 2] = 'V' y r[n - 1] = 'P' entonces devolver cierto fin
+        devolver falso
     fin
 
     ; -------------------------------------------------------------------------
@@ -506,12 +558,39 @@ módulo Permisos
         devolver es_programa(u, ruta, forma)
     fin
 
+    ; (AUDITORÍA FABLE A5) ¿es una carpeta con secretos sellados dentro (o la
+    ; del usuario, que las lleva)? \USUARIOS\<c>, \USUARIOS\<c>\AJUSTES, sus
+    ; NAVEGA, SSH y CORREO, y el CORREO de antes. Cambiarles el nombre o
+    ; borrarlas, solo el modo administrador: si no, un programa del usuario
+    ; renombraba AJUSTES y leía las galletas o la llave (P6 se saltaba)
+    público función carpeta_con_sellos(u: nat32, ruta: puntero a byte): bool
+        variable forma: arreglo [MAX_FORMA] de byte
+        variable i: nat32
+        variable r: puntero a byte
+        si u >= MAX_UNIDADES o u <> del_sistema o no Cuentas.hay_cuentas entonces devolver falso fin
+        si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        si no forma_sin_disco(ruta, forma, MAX_FORMA) entonces
+            si no forma_de_ruta(u, ruta, forma, MAX_FORMA) entonces devolver cierto fin   ; (dudosa: mejor que no)
+        fin
+        i := longitud(forma)
+        mientras i > 1 y forma[i - 1] = '\\' hacer
+            forma[i - 1] := 0
+            i := i - 1
+        fin
+        si no empieza_por(forma, "\\USUARIOS\\") entonces devolver falso fin
+        i := 10
+        mientras forma[i] <> 0 y forma[i] <> '\\' hacer i := i + 1 fin
+        r := dirección(forma[i])
+        si r[0] = 0 entonces devolver cierto fin                        ; (la del usuario)
+        devolver iguales(r, "\\AJUSTES") o iguales(r, "\\AJUSTES\\NAVEGA") o iguales(r, "\\AJUSTES\\SSH") o iguales(r, "\\AJUSTES\\CORREO") o iguales(r, "\\CORREO")
+    fin
+
     función es_programa(u: nat32, ruta: puntero a byte, forma: puntero a byte): bool
-        variable i, escriben, z: nat32
+        variable i, escriben, z, sello_u: nat32
         variable secreto, solo: bool
         i := longitud(forma)
         si i < 5 o forma[i - 4] <> '.' o forma[i - 3] <> 'B' o forma[i - 2] <> 'I' o forma[i - 1] <> 'N' entonces devolver falso fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         devolver (z = LIBRE o z = PROTEGIDA) y no secreto
     fin
 
@@ -529,22 +608,24 @@ módulo Permisos
     ; ¿puede la tarea que corre escribir (crear, borrar, cambiar de nombre...)
     ; en la ruta entera «ruta» de la unidad u?
     público función puede_escribir(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si actual.visita <> 0 entonces devolver visita_dice(u, ruta, cierto) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         si z = LIBRE entonces devolver cierto fin
         ; (USUARIOS) en su carpeta, su dueño
         si z = DE_USUARIO y actual.uid <> 0 y actual.uid = escriben entonces devolver cierto fin
+        si z = DE_USUARIO_SELLADA y actual.uid <> 0 y actual.uid = escriben y bit(actual.sello) yb sello_u <> 0 entonces devolver cierto fin   ; (AUDITORÍA P6)
         ; (USUARIOS) PAQUETES e INSTALAR, en toda la zona, si los lanza un
         ; administrador (o el sistema); los renglones de la configuración de
         ; SSH y de los túneles, igual; los demás, el programa del renglón
         ; (0.8.11, SIN-ADMIN) y PAQUETES de uno normal que pone al día lo
         ; firmado (Tarea.firmada: lo pide él con la llamada 200, 6, tras
         ; comprobar la firma y la serie del catálogo; solo PAQUETES)
-        si z = PROTEGIDA y bit(actual.sello) yb TODO_EL_SISTEMA <> 0 y (persona_admin(actual) o (actual.firmada y actual.sello = SELLO_PAQUETES)) entonces devolver cierto fin
+        ; (AUDITORÍA P8) admin_elevado (el modo administrador pedido), no persona_admin (solo el tipo de cuenta)
+        si z = PROTEGIDA y bit(actual.sello) yb TODO_EL_SISTEMA <> 0 y (admin_elevado(actual) o (actual.firmada y actual.sello = SELLO_PAQUETES)) entonces devolver cierto fin
         si z = PROTEGIDA y bit(actual.sello) yb escriben <> 0 y ((bit(actual.sello) yb SOLO_ADMIN = 0 y no solo) o persona_admin(actual)) entonces devolver cierto fin
         denegados := denegados + 1
         imprimir2("permisos: acceso denegado a %s para escribir (%s)\n", nat32(ruta), nat32(actual.nombre))
@@ -553,16 +634,17 @@ módulo Permisos
 
     ; ¿y leerla? (solo los secretos tienen dueño)
     público función puede_leer(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si actual.visita <> 0 entonces devolver visita_dice(u, ruta, falso) fin     ; (REMOTA-SEGURA)
         si no actual.usuario o actual.admin entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
         si z = LIBRE o z = USUARIOS_RAÍZ entonces devolver cierto fin
         si z = PROTEGIDA y (no secreto o bit(actual.sello) yb escriben <> 0) entonces devolver cierto fin
         ; (USUARIOS) lo de cada uno, su dueño; sus llaves de SSH, también SSHD
         si z = DE_USUARIO y actual.uid <> 0 y actual.uid = escriben entonces devolver cierto fin
+        si z = DE_USUARIO_SELLADA y actual.uid <> 0 y actual.uid = escriben y bit(actual.sello) yb sello_u <> 0 entonces devolver cierto fin   ; (AUDITORÍA P6)
         si z = DE_USUARIO y secreto y actual.sello = SELLO_SSHD entonces devolver cierto fin
         denegados := denegados + 1
         imprimir2("permisos: acceso denegado a %s para leer (%s)\n", nat32(ruta), nat32(actual.nombre))
@@ -572,12 +654,12 @@ módulo Permisos
     ; (USUARIOS) ¿puede la tarea que corre lanzar el programa de esa ruta? El
     ; de la carpeta de otro usuario, no (lo demás, como siempre)
     público función puede_lanzar(u: nat32, ruta: puntero a byte): bool
-        variable escriben, z: nat32
+        variable escriben, z, sello_u: nat32
         variable secreto, solo: bool
         si actual = nulo entonces devolver cierto fin
         si no actual.usuario o actual.admin o no Cuentas.hay_cuentas entonces devolver cierto fin
-        z := mira(u, ruta, escriben, secreto, solo)
-        si z = DE_USUARIO y (actual.uid = 0 o actual.uid <> escriben) entonces
+        z := mira(u, ruta, escriben, secreto, solo, sello_u)
+        si (z = DE_USUARIO o z = DE_USUARIO_SELLADA) y (actual.uid = 0 o actual.uid <> escriben) entonces
             denegados := denegados + 1
             imprimir2("permisos: acceso denegado a %s para lanzarlo (%s)\n", nat32(ruta), nat32(actual.nombre))
             devolver falso
@@ -600,6 +682,21 @@ módulo Permisos
             i := i + 1
         fin
         devolver SELLO_NINGUNO
+    fin
+
+    ; (AUDITORÍA V3) el sello de un programa del sistema por su nombre
+    ; («PANEL.BIN»: SELLO_PANEL; SELLO_NINGUNO si no es de la tabla)
+    público función sello_por_nombre(nombre: puntero a byte): nat32
+        variable forma: arreglo [MAX_FORMA] de byte
+        variable i: nat32
+        variable servicio: bool
+        i := 0
+        mientras nombre[i] <> 0 y i + 1 < MAX_FORMA hacer
+            forma[i] := mayúscula(nombre[i])
+            i := i + 1
+        fin
+        forma[i] := 0
+        devolver busca_programa(forma, servicio)
     fin
 
     ; el sello del programa que se carga de la ruta entera «ruta» de la

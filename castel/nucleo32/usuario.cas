@@ -130,6 +130,10 @@
 ;  209  (solo ARGON2.BIN, el que pone el núcleo) EBX = 0: el pedido, a ECX
 ;       (caben EDX); 1: el resumen (32 octetos de ECX)
 ;  210  ECX octetos de azar (hasta 256) del pozo del núcleo, a EBX -> ECX
+;  250  (MULTIMEDIA) la API multimedia del sistema (multimedia.cas,
+;       docs/MULTIMEDIA.md): EBX lo que se pide (0 la hora en µs; 1 dormir
+;       ECX µs; 2 esperar al refresco de la pantalla; 3 cómo es el refresco;
+;       4 los sucesos de entrada con su hora; 5 el estado de un mando USB)
 ;  (TERMO) 220 a 225: las temperaturas del procesador y de las zonas
 ;       térmicas de ACPI, para el Termómetro (TERMO.BIN): solo leer, de una
 ;       lista cerrada de registros (termo.cas)
@@ -164,7 +168,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop     ; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -174,7 +178,7 @@ módulo Usuario
     ; de las pruebas mira que sea la misma que la de hpq.py)
     ; (PANEL) la 0.8.7: el Panel de control y la hora por Internet
     ; (TOUCHPAD) la 0.8.9 (antes, 0.8.8)
-    público constante VERSIÓN_TEXTO = "0.8.14"
+    público constante VERSIÓN_TEXTO = "0.8.16"
     público constante SIGUE = 0xFFFFFF00        ; (esperar sin quedarse) la tarea no ha acabado todavía
 
     ; ---- más errores (los de los archivos, en fat.cas) ----
@@ -201,6 +205,7 @@ módulo Usuario
     público constante DATO_TERMINAL = 15        ; (REPRODUCTOR) 1 si la tarea escribe en un terminal (la Consola, SSH)
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj ha pillado corriendo a la tarea (lo que gasta)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión de verdad (VERSIÓN_TEXTO: el 7 de la 0.8.7)
+    público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
@@ -628,6 +633,52 @@ módulo Usuario
         devolver 0
     fin
 
+    ; (TABLETA) las llamadas 260 a 263: el teclado en pantalla (tecladop.cas)
+    variable campos_dichos: nat32
+    función atender_tableta(n: nat32, a: nat32, b: nat32): nat32
+        variable p: puntero a ent32
+        variable t: arreglo [24] de ent32
+        si no escritorio_en_marcha entonces devolver NO_VALE fin
+        según nat16(n)
+            caso 260:
+                si b = 0 entonces
+                    si pon_campo(a, actual.id, 0, 0, 0, 0) entonces devolver 0 fin
+                    devolver NO_VALE
+                fin
+                si no puede(b, 16, falso) entonces devolver NO_VALE fin
+                p := puntero(b)
+                si p[0] < -8192 o p[0] > 8192 o p[1] < -8192 o p[1] > 8192 o p[2] < 0 o p[2] > 8192 o p[3] < 0 o p[3] > 8192 entonces devolver NO_VALE fin
+                si no pon_campo(a, actual.id, p[0], p[1], p[2], p[3]) entonces devolver NO_VALE fin
+                ; (dónde queda en la pantalla, por el puerto serie: para las pruebas)
+                si campos_cambios <> campos_dichos y campo_activo(dirección(t[0])) entonces
+                    campos_dichos := campos_cambios
+                    imprimir4("tableta: campo de texto en (%d, %d), %d x %d\n", nat32(t[0] + t[2] div 2), nat32(t[1] + t[3] div 2), nat32(t[2]), nat32(t[3]))
+                fin
+                devolver 0
+            caso 261:
+                si no puede(b, 96, cierto) entonces devolver NO_VALE fin
+                estado(dirección(t[0]))
+                copiar_memoria(puntero(b), puntero(nat32(dirección(t[0]))), 96)
+                devolver 0
+        fin
+        ; lo demás, solo el teclado en pantalla (lo lanza el escritorio)
+        si tarea_teclado = 0 o actual.id <> tarea_teclado entonces devolver DENEGADO fin
+        si n = 262 entonces
+            si teclea(a) entonces devolver 0 fin
+            devolver NO_VALE
+        fin
+        según a
+            caso 0: devolver crea(actual.id, ent32(b))
+            caso 1:
+                enseña(b = 1)
+                devolver 0
+            caso 2:
+                si recoloca(ent32(b)) entonces devolver 0 fin
+                devolver NO_VALE
+        fin
+        devolver NO_VALE
+    fin
+
     función puede(inicio: nat32, n: nat32, para_escribir: bool): bool
         variable p: nat32
         si n > 0 y inicio >= PILA_INICIO y inicio < PILA_FINAL y inicio + n > inicio y inicio + n <= PILA_FINAL entonces
@@ -751,6 +802,10 @@ módulo Usuario
                 devolver 0
             caso DATO_MIS_TICS:
                 devolver actual.tics_usados                         ; (REPRODUCTOR)
+            caso DATO_BT:
+                ; (BT-UART) WIFI.BIN, para repartir la antena con el Bluetooth del mismo chip
+                si no hay_servicio_bt() entonces devolver 0 fin
+                devolver dato_bt()
         fin
         devolver NO_VALE
     fin
@@ -869,7 +924,9 @@ módulo Usuario
                     acaba_con_hijos(t, 0)
                     devolver 0
                 fin
-                devolver esperar(t)
+                r := esperar(t)
+                revisa_ocupados()                       ; (DISCOS) si tenía un disco tomado (Ctrl+C a FORMATEAR), el disco vuelve
+                devolver r
             caso 12:
                 si no puede(b, tamaño(Entrada), cierto) entonces devolver NO_VALE fin
                 si es_de_módulo(a) entonces devolver entrada_módulo(a, puntero(b), nulo) fin
@@ -916,6 +973,7 @@ módulo Usuario
             caso 170, 171:
                 devolver atender_explorador(n, a, b)
             caso 172:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) la visita no pone el tapiz (\HISPA\FONDO.HPM)
                 devolver atender_tapiz(a, b)             ; (MIRADOR) una imagen como tapiz
             caso 174:
                 devolver atender_ajuste(a, b)           ; (PANEL) los ajustes del Panel de control (preferencias.cas)
@@ -988,14 +1046,17 @@ módulo Usuario
                 devolver unidades[u].letra
             caso 43:
                 si no puede(b, tamaño(Info_unidad), cierto) entonces devolver NO_VALE fin
+                revisa_ocupados()                       ; (DISCOS) el que formateaba ha acabado: el disco, otra vez
                 devolver info_unidad(a, puntero(b))
             caso 60..68:
                 devolver atender_instalar(n, a, b, c)
             caso 130:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni quitar memorias USB
                 devolver Usbcal.quitar(a)
             caso 131:
                 devolver Unidades.cambios
             caso 132:
+                si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni expulsar el CD
                 devolver Cdcal.expulsar(a)                     ; (CD)
             caso 133:
                 ; (CD) montar una imagen de disco
@@ -1020,7 +1081,9 @@ módulo Usuario
                 si n = 156 y no actual.servicio entonces devolver NO_VALE fin  ; (PROTEGE)
                 devolver atender_dispositivos(n, a, b, c)
             caso 157:
-                devolver pide_admin(a)                  ; (PROTEGE) el modo administrador
+                devolver pide_admin(a, b)               ; (PROTEGE) el modo administrador ((AUDITORÍA P8) b, el motivo)
+            caso 251:
+                devolver atender_discos(a, b)           ; (DISCOS, 0.8.16) formatear y particionar (a: la orden; b: el disco o la letra)
             caso 159:
                 ; (I2CHID) el servicio de ACPI da un touchpad HID sobre I2C (0: ya están todos)
                 si no actual.servicio entonces devolver NO_VALE fin
@@ -1070,6 +1133,15 @@ módulo Usuario
                 ; se acaba (PAQUETES: dos a la vez, nunca)
                 args[0] := 0
                 si b = 0 o no texto_de_usuario(b, args, 16) o args[0] = 0 entonces devolver NO_VALE fin
+                ; (AUDITORÍA V3) la visita, ninguno; «PAQUETES», solo PAQUETES
+                ; (antes, cualquiera lo tomaba y paraba las actualizaciones media
+                ; hora); y el último hueco, para él (que no los llene otro)
+                si a = 0 y actual.visita <> 0 entonces devolver DENEGADO fin
+                si a = 0 y iguales_sin_caja(args, "PAQUETES") y actual.sello <> SELLO_PAQUETES entonces
+                    imprimir2("permisos: el cerrojo PAQUETES es solo de PAQUETES (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
+                si a = 0 y no iguales_sin_caja(args, "PAQUETES") y cerrojos_libres() <= 1 y dueño_cerrojo(args) = 0 entonces devolver SIN_MEMORIA fin
                 si a = 0 entonces devolver toma_cerrojo(args, actual.id) fin
                 si a = 1 entonces devolver suelta_cerrojo(args, actual.id) fin
                 si a = 2 entonces devolver dueño_cerrojo(args) fin
@@ -1088,8 +1160,23 @@ módulo Usuario
                 devolver atender_ram(a, b, c)          ; (RAM) la prueba de la memoria RAM del Termómetro (termoram.cas)
             caso 180..189:
                 devolver atender_win32(n, a, b, c)     ; [WIN32] los programas de Windows (win32.cas)
-            caso 240..248:
-                ; (BLUETOOTH) el Bluetooth (usbbt.cas); si no hay servicio y sí
+            caso 252:
+                ; (NTFS-EXFAT) por qué no se ha podido lo último (el error b):
+                ; MOTIVO_NTFS, MOTIVO_CIFRADO, MOTIVO_GRANDE, o 0
+                devolver motivo_para(b)
+            caso 250:
+                ; (MULTIMEDIA) la hora en µs, dormir fino, el refresco de la
+                ; pantalla y los sucesos con hora (multimedia.cas); (MANDOS-1)
+                ; la 8: la configuración nueva de un mando (amandos.cas)
+                si a = 8 entonces
+                    si no puede(c, 132, falso) entonces devolver NO_VALE fin
+                    devolver cambia_mando(b, c)
+                fin
+                devolver atender_multimedia(a, b, c)
+            caso 260..263:
+                devolver atender_tableta(n, a, b)       ; (TABLETA) el teclado en pantalla (tecladop.cas)
+            caso 240..249:
+                ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo
                 si n = 246 y quiere_bt() entonces lanza_bt() fin
                 devolver atender_bt(n, a, b, c)
@@ -1301,6 +1388,7 @@ módulo Usuario
         tomar_consola()
         imprimir1("\nEl núcleo pregunta: %s", nat32(actual.nombre))
         escribir(" pide el MODO ADMINISTRADOR: podrá cambiar y borrar los archivos del sistema (\\HISPA) y leer sus secretos.\n")
+        si motivo_admin <> 0 entonces imprimir1("    (%s.)\n", nat32(texto_del_motivo())) fin      ; (0.8.15) el motivo, también aquí
         escribir("    ¿Se lo da? Pulse S para sí; cualquier otra tecla, no: ")
         soltar_consola()
         c := leer_tecla()
@@ -1315,7 +1403,9 @@ módulo Usuario
         variable k: nat32
         variable x, yy: ent32
         copiar_hasta(opciones, actual.nombre, 200)
-        concatenar(opciones, " pide el modo administrador|(cambiar y borrar los archivos del sistema)|-|Sí, dárselo|No")
+        concatenar(opciones, " pide el modo administrador|")
+        concatenar(opciones, texto_del_motivo())
+        concatenar(opciones, "|-|Sí, dárselo|No")
         x := ent32(pantalla.ancho div 2) - 180
         yy := ent32(pantalla.alto div 2) - 70
         hay_respuesta := falso
@@ -1342,9 +1432,42 @@ módulo Usuario
         devolver buscar(línea_del_cargador(), "termo") <> nulo
     fin
 
-    función pide_admin(a: nat32): nat32
+    ; (AUDITORÍA P8) el motivo de la petición (la 157, b): el texto lo pone
+    ; el núcleo, no el programa (que no pueda pintar uno que engañe)
+    variable motivo_admin: nat32
+    función texto_del_motivo(): puntero a byte
+        según motivo_admin
+            caso 1: devolver "Para instalar hace falta la contraseña de un administrador"
+            caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
+            caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
+        fin
+        devolver "(cambiar y borrar los archivos del sistema)"
+    fin
+
+    ; (0.8.15) «Dejar entrar a Claude» sin un administrador con contraseña:
+    ; solo SSHD /REMOTA, solo con el escritorio y solo la persona de la
+    ; pantalla (la sesión), con «Sí, dárselo». 1 sí; 0 no; DENEGADO si no toca
+    función confirma_remota(): nat32
+        variable sí: bool
+        si actual.sello <> SELLO_SSHD o actual.visita <> 0 entonces devolver DENEGADO fin
+        si no escritorio_en_marcha o no hay_pantalla entonces devolver DENEGADO fin
+        si hay_cuentas y actual.uid <> sesión y actual.uid <> 0 entonces devolver DENEGADO fin
+        tomar(cerrojo_admin)
+        motivo_admin := 3
+        sí := pregunta_en_pantalla()
+        soltar(cerrojo_admin)
+        si sí entonces
+            imprimir1("permisos: «Dejar entrar a Claude», confirmado en la pantalla (la tarea %u)\n", actual.id)
+            devolver 1
+        fin
+        imprimir1("permisos: «Dejar entrar a Claude», no confirmado en la pantalla (la tarea %u)\n", actual.id)
+        devolver 0
+    fin
+
+    función pide_admin(a: nat32, b: nat32): nat32
         variable sí, con_clave: bool
         variable c: puntero a Cuenta
+        si b > 3 entonces b := 0 fin
         según a
             caso 1:
                 actual.admin := falso
@@ -1359,14 +1482,27 @@ módulo Usuario
                     devolver DENEGADO
                 fin
                 si actual.admin entonces devolver 1 fin
+                ; (0.8.15) el motivo 3: SSHD /REMOTA, en un equipo sin un
+                ; administrador con contraseña (sin usuarios, solo normales,
+                ; o administradores sin ella): lo confirma quien está delante de
+                ; la pantalla, con el botón; no da el modo administrador
+                si b = 3 entonces devolver confirma_remota() fin
                 ; (USUARIOS) solo un administrador, y con SU contraseña si la tiene
                 si hay_cuentas y no es_admin_uid(actual.uid) entonces
                     imprimir2("permisos: el modo administrador es solo para un administrador (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
                     devolver DENEGADO
                 fin
+                ; (0.8.15) el motivo de instalar, solo PAQUETES; el de las
+                ; cuentas, solo USUARIOS.BIN (que una copia de otra carpeta, que
+                ; se llama igual, no pida el modo con ese texto)
+                si (b = 1 y actual.sello <> SELLO_PAQUETES) o (b = 2 y actual.sello <> SELLO_USUARIOS) entonces
+                    imprimir2("permisos: ese motivo del modo administrador no es de %s (la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver DENEGADO
+                fin
                 c := de_id(actual.uid)
                 con_clave := hay_cuentas y c <> nulo y c.clave[0] <> 0
                 tomar(cerrojo_admin)
+                motivo_admin := b
                 si escritorio_en_marcha y hay_pantalla y (no hay_cuentas o actual.uid = sesión o actual.uid = 0) entonces
                     ; (el que está delante de la pantalla es el que lo pide)
                     si con_clave entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
@@ -1572,7 +1708,7 @@ módulo Usuario
     fin
 
     ; ---- la contraseña del modo administrador, en una ventanita del núcleo ----
-    constante CL_AN = 440
+    constante CL_AN = 540                    ; (AUDITORÍA P8) que quepa el motivo (58 letras)
     constante CL_AL = 200
     variable cl_clave: arreglo [128] de byte
     variable cl_n: nat32
@@ -1589,7 +1725,7 @@ módulo Usuario
         copiar_hasta(r, quién, 60)
         concatenar(r, " pide el modo administrador")
         texto_negrita(valor(l), 70, 14, r, 0x14294A)
-        texto(valor(l), 70, 34, "(cambiar y borrar los archivos del sistema)", 0x5A7396)
+        texto(valor(l), 70, 34, texto_del_motivo(), 0x5A7396)
         copiar_hasta(r, "Contraseña de ", 96)
         concatenar(r, dirección(c.nombre[0]))
         concatenar(r, ":")
@@ -1684,13 +1820,18 @@ módulo Usuario
     función pide_clave_en_texto(c: puntero a Cuenta, term: nat32): bool
         variable n, intentos: nat32
         variable sí: bool
-        variable r: arreglo [160] de byte
+        variable r: arreglo [256] de byte       ; (AUDITORÍA P8) con el motivo
         intentos := 0
         sí := falso
         mientras no sí y intentos < 3 hacer
             copiar_hasta(r, "\r\nEl núcleo pregunta: ", 160)
             concatenar(r, actual.nombre)
-            concatenar(r, " pide el MODO ADMINISTRADOR.\r\nContraseña de ")
+            concatenar(r, " pide el MODO ADMINISTRADOR.\r\n")
+            si motivo_admin <> 0 entonces
+                concatenar(r, texto_del_motivo())
+                concatenar(r, ".\r\n")
+            fin
+            concatenar(r, "Contraseña de ")
             concatenar(r, dirección(c.nombre[0]))
             concatenar(r, " (Esc: no): ")
             si term <> 0 entonces
@@ -1799,15 +1940,21 @@ módulo Usuario
     función atender_usuarios_201(): nat32
         variable c: puntero a Cuenta
         variable id, r: nat32
-        variable soy_admin: bool
+        variable soy_admin, elevado: bool
         si actual.sello <> SELLO_USUARIOS entonces devolver NO_VALE fin
         si no hay_cuentas entonces devolver NO_VALE fin        ; (sin sistema instalado no hay usuarios)
         pu.nombre[23] := 0
         si pu.n_clave > 127 o pu.n_vieja > 127 entonces devolver NO_VALE fin
         soy_admin := es_admin_uid(actual.uid)
+        ; (AUDITORÍA P8) crear, quitar y cambiar a otros, y la contraseña de
+        ; otro: un administrador CON el modo administrador (la 157). Sin él, como
+        ; uno normal (su imagen, su contraseña). Antes bastaba el tipo de cuenta:
+        ; un programa cualquiera de su sesión creaba administradores. La vía de
+        ; un equipo sin administrador (0.8.11) no pasa por aquí (entrada.cas)
+        elevado := soy_admin y actual.admin
         según nat16(pu.orden)
             caso PU_CREA:
-                si no soy_admin entonces devolver DENEGADO fin
+                si no elevado entonces devolver DENEGADO fin
                 si no nombre_vale(dirección(pu.nombre[0]), 0) entonces devolver YA_EXISTE fin
                 id := Cuentas.nueva(dirección(pu.nombre[0]), pu.admin <> 0, pu.imagen, pu.entra_solo <> 0)
                 si id = 0 entonces devolver LLENO fin
@@ -1829,7 +1976,7 @@ módulo Usuario
                 imprimir2("cuentas: %s da de alta a %s\n", nat32(actual.nombre), nat32(dirección(c.nombre[0])))
                 devolver id
             caso PU_QUITA:
-                si no soy_admin entonces devolver DENEGADO fin
+                si no elevado entonces devolver DENEGADO fin
                 c := de_id(pu.id)
                 si c = nulo entonces devolver NO_HAY fin
                 si pu.id = actual.uid o pu.id = sesión entonces devolver EN_USO fin
@@ -1843,8 +1990,8 @@ módulo Usuario
             caso PU_CAMBIA:
                 c := de_id(pu.id)
                 si c = nulo entonces devolver NO_HAY fin
-                si no soy_admin entonces
-                    ; (uno normal, solo su imagen)
+                si no elevado entonces
+                    ; (uno normal, o un administrador sin el modo: solo su imagen)
                     si pu.id <> actual.uid entonces devolver DENEGADO fin
                     si pu.imagen > MAX_IMAGEN entonces devolver NO_VALE fin
                     c.imagen := pu.imagen
@@ -1880,7 +2027,7 @@ módulo Usuario
                         fin
                         apunta_acierto()
                     fin
-                sino si no soy_admin entonces
+                sino si no elevado entonces
                     devolver DENEGADO
                 fin
                 si pu.n_clave > 0 y pu.n_clave < 4 entonces devolver NOMBRE_MALO fin     ; (demasiado corta)
@@ -2229,6 +2376,200 @@ módulo Usuario
         devolver cierto
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (DISCOS, 0.8.16) Formatear y particionar (la llamada 251): FORMATEAR,
+    ;  PARTICIONES (DISCOS.BIN) y Mi equipo. Un programa en modo administrador
+    ;  «toma» un disco: lo pendiente de sus unidades va al disco y se
+    ;  desmontan, y desde ahí solo él escribe en él (sector a sector, la 65);
+    ;  al «soltarlo», el núcleo mira otra vez su tabla y monta lo que haya,
+    ;  con las letras de antes, y lo dice a las ventanas (EV_UNIDADES). Nunca
+    ;  el disco del sistema, ni la memoria de arranque (con \ORDENES.BIN en
+    ;  su raíz), ni un CD o una imagen; y no con archivos abiertos en él.
+    ;    251, 0, letra       el sector donde empieza esa unidad (NO_HAY: no es de un disco)
+    ;    251, 1, disco       ¿se puede? 0, o por qué no (AD_...)
+    ;    251, 2, disco       tomarlo (modo administrador): 0, o por qué no
+    ;    251, 3, disco       soltarlo: las unidades que se han montado
+    ; -------------------------------------------------------------------------
+    constante AD_SISTEMA = 1                    ; lleva la unidad del sistema
+    constante AD_ARRANQUE = 2                   ; es la memoria de arranque (o lleva un sistema en su raíz)
+    constante AD_SIN_PERMISO = 3                ; no se puede escribir en él (sin «escritura»)
+    constante AD_CD = 4                         ; un CD, un DVD o una imagen montada
+    constante AD_NO_HAY = 5
+    constante AD_OCUPADO = 6                    ; lo tiene otro programa
+    constante AD_ABIERTOS = 7                   ; hay archivos abiertos en él
+    constante AD_NO_ADMIN = 8                   ; sin el modo administrador
+    constante AD_IMÁGENES = 9                   ; hay una imagen de disco montada desde él
+    variable letras_ocupado: arreglo [MAX_DISCOS] de arreglo [5] de byte
+    variable bases_ocupado: arreglo [MAX_DISCOS] de arreglo [4] de nat32
+    variable letras_quitadas: arreglo [5] de byte
+
+    función es_mío(d: nat32): bool
+        si d >= MAX_DISCOS o actual = nulo entonces devolver falso fin
+        devolver ocupado[d] <> 0 y ocupado[d] = actual.id
+    fin
+
+    ; ¿se puede formatear o particionar el disco d? (sin contar el modo administrador)
+    función se_puede_administrar(d: nat32): nat32
+        variable u, e: nat32
+        si d >= MAX_DISCOS entonces devolver AD_NO_HAY fin
+        si no discos[d].hay entonces devolver AD_NO_HAY fin
+        si discos[d].clase = DE_CD o discos[d].clase = DE_IMAGEN o discos[d].bloque <> SECTOR entonces devolver AD_CD fin
+        si ocupado[d] <> 0 y no es_mío(d) entonces devolver AD_OCUPADO fin
+        si del_sistema < MAX_UNIDADES entonces
+            si unidades[del_sistema].hay y unidades[del_sistema].clase = U_FAT y unidades[del_sistema].disco = d entonces devolver AD_SISTEMA fin
+        fin
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d y tiene_sistema(u) entonces devolver AD_ARRANQUE fin
+        fin
+        si no se_puede_escribir(d) entonces devolver AD_SIN_PERMISO fin
+        para e desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[e].hay y discos[e].clase = DE_IMAGEN entonces
+                si imágenes[discos[e].cuál].disco = d entonces devolver AD_IMÁGENES fin
+            fin
+        fin
+        devolver 0
+    fin
+
+    ; el que tenía un disco ha acabado sin soltarlo: se suelta
+    función revisa_ocupados()
+        variable d: nat32
+        variable t: puntero a Tarea
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si ocupado[d] <> 0 entonces
+                t := tarea_de(ocupado[d])
+                si t = nulo entonces
+                    suelta_disco(d)
+                sino si t.estado = ACABADA entonces
+                    suelta_disco(d)
+                fin
+            fin
+        fin
+    fin
+
+    función suelta_disco(d: nat32): nat32
+        variable n: nat32
+        ocupado[d] := 0
+        si no discos[d].hay entonces devolver 0 fin
+        asentar(d)
+        n := vuelve_a_montar(d, dirección(letras_ocupado[d][0]), dirección(bases_ocupado[d][0]))
+        imprimir2("discos: el disco %u, suelto: %u unidades\n", d, n)
+        a_todas(EV_UNIDADES)
+        devolver n
+    fin
+
+    ; ¿se puede leer ese sector del disco d sin el modo administrador? (0.8.16:
+    ; PARTICIONES y Mi equipo leen de uno en uno.) El primero (el MBR, o el
+    ; sector de arranque de un volumen que ocupa el disco entero: lo que lleva y
+    ; su etiqueta), el primero de cada partición (lo mismo), lo de antes de la
+    ; primera partición de un MBR y, en una GPT, su cabecera y sus entradas (lo
+    ; de antes de su primer sector usable) y su copia del final (lo de después
+    ; del último). Nada de dentro de un volumen: en un disco sin tabla, solo el
+    ; primero; en un MBR, el final del disco puede ser de la última partición
+    ; (archivos: antes se dejaba leer los 34 últimos de cualquier disco)
+    variable sec_tabla: arreglo [512] de byte
+    variable cerrojo_tabla: Cerrojo
+    función se_lee_sin_admin(d: nat32, lba: nat32, n: nat32): bool
+        variable i, k, ini, cuenta, cuántas, mide, primera, primero_gpt, último_gpt, sí: nat32
+        variable gpt: bool
+        si d >= MAX_DISCOS entonces devolver falso fin
+        si no discos[d].hay o discos[d].bloque <> SECTOR entonces devolver falso fin
+        si n <> 1 o lba >= discos[d].sectores entonces devolver falso fin
+        si lba = 0 entonces devolver cierto fin
+        sí := 0
+        gpt := falso
+        primera := 0xFFFFFFFF
+        tomar(cerrojo_tabla)
+        si leer_sectores(d, 0, 1, sec_tabla) y sec_tabla[510] = 0x55 y sec_tabla[511] = 0xAA entonces
+            ; (un volumen FAT en el disco entero no tiene tabla, aunque lo parezca)
+            si no (sec_tabla[0] = 0xEB y sec_tabla[11] = 0 y sec_tabla[12] = 2 y sec_tabla[21] >= 0xF0) entonces
+                para i desde 0 hasta 3 hacer
+                    ini := sec_tabla[446 + i * 16 + 8] ob (nat32(sec_tabla[446 + i * 16 + 9]) << 8) ob (nat32(sec_tabla[446 + i * 16 + 10]) << 16) ob (nat32(sec_tabla[446 + i * 16 + 11]) << 24)
+                    cuenta := sec_tabla[446 + i * 16 + 12] ob (nat32(sec_tabla[446 + i * 16 + 13]) << 8) ob (nat32(sec_tabla[446 + i * 16 + 14]) << 16) ob (nat32(sec_tabla[446 + i * 16 + 15]) << 24)
+                    si sec_tabla[446 + i * 16 + 4] = 0xEE entonces
+                        gpt := cierto
+                    sino si sec_tabla[446 + i * 16 + 4] <> 0 y cuenta <> 0 entonces
+                        si ini = lba entonces sí := 1 fin
+                        si ini < primera entonces primera := ini fin
+                    fin
+                fin
+                si no gpt y sí = 0 y primera <> 0xFFFFFFFF y lba < primera entonces sí := 1 fin
+            fin
+        fin
+        si gpt entonces
+            ; una GPT: la cabecera, las entradas (de 128 octetos, hasta 128) y el primero de cada partición
+            sí := 0
+            si leer_sectores(d, 1, 1, sec_tabla) y sec_tabla[0] = 'E' y sec_tabla[1] = 'F' y sec_tabla[2] = 'I' y sec_tabla[3] = ' ' y sec_tabla[4] = 'P' y sec_tabla[5] = 'A' y sec_tabla[6] = 'R' y sec_tabla[7] = 'T' entonces
+                primero_gpt := sec_tabla[40] ob (nat32(sec_tabla[41]) << 8) ob (nat32(sec_tabla[42]) << 16) ob (nat32(sec_tabla[43]) << 24)
+                último_gpt := sec_tabla[48] ob (nat32(sec_tabla[49]) << 8) ob (nat32(sec_tabla[50]) << 16) ob (nat32(sec_tabla[51]) << 24)
+                si (nat32(sec_tabla[44]) ob nat32(sec_tabla[45]) ob nat32(sec_tabla[46]) ob nat32(sec_tabla[47])) <> 0 entonces primero_gpt := 0 fin
+                si (nat32(sec_tabla[52]) ob nat32(sec_tabla[53]) ob nat32(sec_tabla[54]) ob nat32(sec_tabla[55])) <> 0 entonces último_gpt := 0xFFFFFFFF fin
+                ini := sec_tabla[72] ob (nat32(sec_tabla[73]) << 8) ob (nat32(sec_tabla[74]) << 16) ob (nat32(sec_tabla[75]) << 24)
+                cuántas := sec_tabla[80] ob (nat32(sec_tabla[81]) << 8)
+                mide := sec_tabla[84] ob (nat32(sec_tabla[85]) << 8)
+                si cuántas > 128 entonces cuántas := 128 fin
+                si lba < primero_gpt y primero_gpt <= 2048 entonces sí := 1 fin
+                si último_gpt < 0xFFFFFFFF y lba > último_gpt y discos[d].sectores - lba <= 34 entonces sí := 1 fin
+                si sí = 0 y mide = 128 y ini < 34 entonces
+                    k := 0
+                    mientras k < cuántas y sí = 0 hacer
+                        si k mod 4 = 0 entonces
+                            si no leer_sectores(d, ini + k div 4, 1, sec_tabla) entonces romper fin
+                        fin
+                        i := (k mod 4) * 128
+                        si (sec_tabla[i + 32] ob (nat32(sec_tabla[i + 33]) << 8) ob (nat32(sec_tabla[i + 34]) << 16) ob (nat32(sec_tabla[i + 35]) << 24)) = lba y sec_tabla[i + 36] = 0 y sec_tabla[i + 37] = 0 y sec_tabla[i + 38] = 0 y sec_tabla[i + 39] = 0 y (sec_tabla[i] ob sec_tabla[i + 1] ob sec_tabla[i + 2] ob sec_tabla[i + 3]) <> 0 entonces sí := 1 fin
+                        k := k + 1
+                    fin
+                fin
+            fin
+        fin
+        soltar(cerrojo_tabla)
+        devolver sí = 1
+    fin
+
+    función atender_discos(orden: nat32, x: nat32): nat32
+        variable u, d, r, n: nat32
+        revisa_ocupados()
+        d := x
+        según orden
+            caso 0:
+                ; (x es la letra)
+                u := por_letra(x)
+                si u = NINGUNA entonces devolver NO_HAY fin
+                si unidades[u].clase <> U_FAT entonces devolver NO_HAY fin
+                devolver volúmenes[u].base
+            caso 1:
+                devolver se_puede_administrar(d)
+            caso 2:
+                si actual.visita <> 0 o no actual.admin entonces
+                    imprimir2("permisos: formatear o particionar es solo en modo administrador (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                    devolver AD_NO_ADMIN
+                fin
+                r := se_puede_administrar(d)
+                si r <> 0 entonces devolver r fin
+                si es_mío(d) entonces devolver 0 fin
+                ; con archivos abiertos, no (se perderían)
+                n := 0
+                para u desde 0 hasta MAX_UNIDADES - 2 hacer
+                    si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces n := n + abiertos_en(u) fin
+                fin
+                si n > 0 entonces
+                    imprimir2("discos: el disco %u tiene %u archivos abiertos: no se toma\n", d, n)
+                    devolver AD_ABIERTOS
+                fin
+                ocupado[d] := actual.id
+                letras_y_sitios(d, dirección(letras_ocupado[d][0]), dirección(bases_ocupado[d][0]))
+                quita_disco(d, cierto, dirección(letras_quitadas[0]))
+                asentar(d)
+                a_todas(EV_UNIDADES)
+                imprimir2("discos: el disco %u, para %s: se va a formatear o particionar\n", d, nat32(actual.nombre))
+                devolver 0
+            caso 3:
+                si no es_mío(d) entonces devolver NO_VALE fin
+                devolver suelta_disco(d)
+        fin
+        devolver NO_VALE
+    fin
+
     ; un octeto, solo al puerto serie
     función al_serie(c: nat32)
         variable i: nat32
@@ -2240,6 +2581,7 @@ módulo Usuario
     ; lo del programa INSTALAR y el asistente del primer arranque (60 a 68)
     función atender_instalar(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable pd: puntero a Pedido_disco
+        variable cpd: Pedido_disco                ; (AUDITORÍA FABLE C1) la copia del pedido
         variable i: puntero a Info_disco
         variable p: puntero a byte
         variable vga: puntero a nat16
@@ -2265,9 +2607,11 @@ módulo Usuario
             caso 61:
                 si b > 512 o no puede(a, b, falso) entonces devolver NO_VALE fin
                 p := puntero(a)
+                coge_línea()                            ; (0.8.15) el cerrojo por líneas (consola.cas)
                 tomar_consola()
                 para k desde 1 hasta b hacer al_serie(p[k - 1]) fin
                 soltar_consola()
+                suelta_línea(p, b)
                 devolver b
             caso 62:
                 si escritorio_en_marcha o actual.terminal <> 0 entonces devolver NO_VALE fin
@@ -2312,16 +2656,30 @@ módulo Usuario
             caso 64, 65:
                 ; (PROTEGE) los sectores en crudo (se saltan la zona protegida y
                 ; los secretos): solo INSTALAR, o en modo administrador
-                si (actual.sello <> SELLO_INSTALAR o no persona_admin(actual)) y no actual.admin entonces devolver DENEGADO fin     ; ((USUARIOS) INSTALAR, si lo lanza un administrador)
+                ; ((USUARIOS) INSTALAR, si lo lanza un administrador; (0.8.15, Fable
+                ; M7) con el modo administrador pedido, no solo por el tipo de
+                ; cuenta: admin_elevado, como P8. Sin cuentas, como antes)
+                ; ((DISCOS, 0.8.16) sin él, leer un sector de las tablas de
+                ; particiones o el primero de una partición, sí: PARTICIONES y
+                ; Mi equipo; se_lee_sin_admin)
                 si no puede(b, tamaño(Pedido_disco), falso) entonces devolver NO_VALE fin
-                pd := puntero(b)
+                ; (AUDITORÍA FABLE C1) el pedido, copiado UNA vez: otro hilo del
+                ; programa lo podía cambiar entre comprobarlo y usarlo
+                copiar_memoria(puntero(nat32(dirección(cpd))), puntero(b), tamaño(Pedido_disco))
+                pd := dirección(cpd)
+                si (actual.sello <> SELLO_INSTALAR o no admin_elevado(actual)) y no actual.admin entonces
+                    si n = 65 o a >= MAX_DISCOS o actual.visita <> 0 entonces devolver DENEGADO fin
+                    si no se_lee_sin_admin(a, pd.lba, pd.n) entonces devolver DENEGADO fin
+                fin
                 si pd.n = 0 o pd.n > 128 o no puede(pd.datos, pd.n * SECTOR, n = 64) entonces devolver NO_VALE fin
                 si discos[a].bloque <> SECTOR entonces devolver NO_VALE fin   ; (CD)
                 si n = 64 entonces
                     si no leer_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
                     devolver 0
                 fin
-                si no se_puede_instalar(a) entonces devolver PROTEGIDO fin
+                ; (DISCOS, 0.8.16) o un disco que tiene este programa (la 251)
+                si no se_puede_instalar(a) y no es_mío(a) entonces devolver PROTEGIDO fin
+                si ocupado[a] <> 0 y no es_mío(a) entonces devolver PROTEGIDO fin
                 si unidades_de(a) <> 0 entonces desmonta_disco(a) fin
                 si no escribir_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
                 devolver 0
@@ -2417,7 +2775,11 @@ módulo Usuario
                             i.quitable := 2
                             i.relleno[0] := 1
                         fin
+                        ; (NTFS-EXFAT) exFAT (64) y NTFS (7); en relleno[0], si estaba
+                        ; sucio (1) o Windows en hibernación (2)
+                        si volúmenes[u].ext <> 0 entonces i.relleno[0] := volúmenes[u].aviso fin
                         i.medio := discos[d].clase
+                        i.relleno[1] := d + 1                   ; (DISCOS) su disco (desde 1; 0: un núcleo de antes)
                         si discos[d].clase = DE_IMAGEN entonces i.quitable := 2 fin      ; (CD) se desmonta con «Expulsar»
                         si escribible(u) entonces i.solo_lectura := 0 fin
                         si quitable(u) entonces i.quitable := 1 fin
@@ -2436,6 +2798,7 @@ módulo Usuario
             si discos[d].hay y unidades_de(d) = 0 entonces
                 si n = cuál entonces
                     i.medio := discos[d].clase
+                    i.relleno[1] := d + 1                       ; (DISCOS)
                     i.solo_lectura := 1
                     i.total_k := discos[d].sectores div 2
                     si discos[d].clase = DE_CD entonces
@@ -2465,6 +2828,12 @@ módulo Usuario
         si en_memoria(u) entonces devolver PROTEGIDO fin
         ; (PROTEGE) en la zona protegida, solo quien tiene permiso
         si no puede_escribir(u, ruta) entonces devolver DENEGADO fin
+        ; (AUDITORÍA FABLE A5) las carpetas con secretos sellados: ni cambiarles
+        ; el nombre ni borrarlas (salvo el modo administrador)
+        si n <> 23 y no actual.admin y carpeta_con_sellos(u, ruta) entonces
+            imprimir2("permisos: acceso denegado a cambiar o borrar %s (tiene secretos sellados; %s)\n", nat32(dirección(ruta[0])), nat32(actual.nombre))
+            devolver DENEGADO
+        fin
         según n
             caso 21: devolver borrar_archivo(u, ruta)
             caso 22:
@@ -2494,8 +2863,10 @@ módulo Usuario
                 devolver SOLO_LECTURA
             fin
             si b <> 0xFFFFFFFF y no puede_escribir(u, ruta) entonces devolver DENEGADO fin     ; (PROTEGE)
+            si b = 0xFFFFFFFF y actual.visita <> 0 y no puede_leer(u, ruta) entonces devolver DENEGADO fin    ; (AUDITORÍA V3) la visita: ni si existe
             devolver poner_atributos(u, ruta, b)
         fin
+        si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2) soltar archivos en el escritorio del dueño
         si no escritorio_en_marcha o no es_de(a, actual.id) o no puede(b, tamaño(Suelta), falso) entonces devolver NO_VALE fin
         s := puntero(b)
         x := s.x
@@ -2619,6 +2990,12 @@ módulo Usuario
     función atender_portapapeles(a: nat32, b: nat32, c: nat32): nat32
         variable m: puntero a byte
         variable r: nat32
+        ; (AUDITORÍA V3) la visita de la consola remota, ni leerlo ni ponerlo:
+        ; es el del dueño (si ha copiado una contraseña, la leía)
+        si actual.visita <> 0 entonces
+            imprimir2("permisos: el portapapeles no es para la visita de la consola remota (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+            devolver DENEGADO
+        fin
         según a
             caso 0:
                 si c > MAX_PORTAPAPELES o no puede(b, c, falso) entonces devolver NO_VALE fin
@@ -2663,6 +3040,7 @@ módulo Usuario
         variable ruta: arreglo [MAX_RUTA] de byte
         variable t: puntero a Tarea
         variable ord: puntero a Orden
+        variable cord: Orden                    ; (AUDITORÍA FABLE C1) la copia de la orden
         variable pm: puntero a PideMenú
         variable e: Evento
         variable p: puntero a nat32
@@ -2672,6 +3050,7 @@ módulo Usuario
             caso 32:
                 ; una ventana nueva: el nombre en a, lo que mide por dentro en b y c
                 si no escritorio_en_marcha entonces devolver NO_VALE fin
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 si no texto_de_usuario(a, nombre, MAX_TÍTULO) entonces devolver NO_VALE fin
                 si b > 2048 o c > 2048 entonces devolver NO_VALE fin
                 siguiente_sitio := (siguiente_sitio + 1) mod 6
@@ -2684,7 +3063,10 @@ módulo Usuario
             caso 34:
                 ; dibujar en la ventana a lo que dice la orden de b
                 si no puede(b, tamaño(Orden), falso) entonces devolver NO_VALE fin
-                ord := puntero(b)
+                ; (AUDITORÍA FABLE C1) la orden, copiada UNA vez (sus datos y su
+                ; largo no pueden cambiar entre comprobarlos y dibujar)
+                copiar_memoria(puntero(nat32(dirección(cord))), puntero(b), tamaño(Orden))
+                ord := dirección(cord)
                 según ord.op
                     caso OP_TEXTO, OP_TEXTO_FONDO, OP_NEGRITA:
                         si ord.n < 0 o ord.n > 4096 o no puede(nat32(ord.datos), nat32(ord.n), falso) entonces devolver NO_VALE fin
@@ -2695,19 +3077,30 @@ módulo Usuario
                 si dibujar(a, actual.id, valor(ord)) entonces devolver 0 fin
                 devolver NO_VALE
             caso 35:
-                ; el suceso siguiente de la ventana a, a b; con c = 1, lo espera
-                si no puede(b, tamaño(Evento), cierto) entonces devolver NO_VALE fin
+                ; el suceso siguiente de la ventana a, a b; con el bit 0 de c,
+                ; lo espera; (MULTIMEDIA) con el bit 1, detrás su hora en µs
+                ; (64 bits: 24 octetos en total)
+                si c > 3 entonces devolver NO_VALE fin
+                si c yb 2 <> 0 entonces
+                    si no puede(b, tamaño(Evento) + 8, cierto) entonces devolver NO_VALE fin
+                sino
+                    si no puede(b, tamaño(Evento), cierto) entonces devolver NO_VALE fin
+                fin
                 mientras cierto hacer
-                    si saca_evento(a, actual.id, e) entonces
+                    si saca_evento_hora(a, actual.id, e, r) entonces
                         p := puntero(b)
                         p[0] := e.clase
                         p[1] := e.a
                         p[2] := e.b
                         p[3] := e.c
+                        si c yb 2 <> 0 entonces
+                            p[4] := r
+                            p[5] := alto_de(r)
+                        fin
                         devolver 1
                     fin
                     si e.clase = 0xFFFFFFFF entonces devolver NO_VALE fin
-                    si c <> 1 o actual.matar entonces devolver 0 fin
+                    si c yb 1 = 0 o actual.matar entonces devolver 0 fin
                     dormir(1)
                 fin
             caso 36:
@@ -2747,6 +3140,7 @@ módulo Usuario
                 devolver r
             caso 39:
                 ; un menú emergente para la ventana a (suya), como dice lo de b
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 si no puede(b, tamaño(PideMenú), falso) entonces devolver NO_VALE fin
                 pm := puntero(b)
                 si no es_de(a, actual.id) o no texto_de_usuario(nat32(pm.opciones), opciones, 768) entonces devolver NO_VALE fin
@@ -2857,13 +3251,18 @@ módulo Usuario
                 si b = 1 o b = 2 entonces
                     si no puede(c, tamaño(Pide_sonido), falso) entonces devolver NO_VALE fin
                     p := puntero(c)
-                    si p.n = 0 o p.n > 64 entonces devolver NO_VALE fin
-                    si no puede(p.destino, p.n * SECTOR_SONIDO, cierto) entonces devolver NO_VALE fin
-                    si no leer_sonido(l, p.lba, p.n, puntero(p.destino), b = 2) entonces devolver MAL fin
+                    ; (AUDITORÍA FABLE C1) el pedido, copiado una vez (otro hilo lo podía cambiar entre mirar y usar)
+                    i := p.lba
+                    k := p.n
+                    q := puntero(nat32(p.destino))
+                    si k = 0 o k > 64 entonces devolver NO_VALE fin
+                    si no puede(nat32(q), k * SECTOR_SONIDO, cierto) entonces devolver NO_VALE fin
+                    si no leer_sonido(l, i, k, q, b = 2) entonces devolver MAL fin
                     devolver 0
                 fin
                 devolver NO_VALE
             caso 135:
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2)
                 ; el icono de la ventana a (suya) en la bandeja: b, un
                 ; Icono_programa sin «ventana» ni «dueño» (los puntos, la
                 ; ayuda y las opciones); b = 0, quitarlo. Los clics llegan a
@@ -3101,8 +3500,16 @@ módulo Usuario
             ; (PROTEGE) su sello, y el modo administrador de quien la lanza
             ; (si es un programa que lo tiene; el núcleo no lo da)
             t.sello := sello
+            ; (0.8.15, Fable M1) DESCARGA.BIN escribe en PAQUETES\BAJADAS solo si
+            ; lo lanza PAQUETES: lanzado por otro (la orden DESCARGAR, un
+            ; programa cualquiera), sin su sello; si no, cualquiera cambiaba lo
+            ; bajado entre la comprobación del SHA-256 y la instalación
+            si sello = SELLO_DESCARGA y (actual = nulo o actual.sello <> SELLO_PAQUETES) entonces t.sello := SELLO_NINGUNO fin
             t.servicio := servicio
             t.admin := actual <> nulo y actual.usuario y actual.admin
+            ; (0.8.15, Fable M3) un servicio (RED, TLS, SONIDO...) no hereda el
+            ; modo administrador de quien lo despierta: lo suyo lo da su sello
+            si servicio entonces t.admin := falso fin
             ; (USUARIOS) de quién es: de quien lo lanza (SSHD da el del que ha
             ; entrado por SSH: uid_hijo); lo que lanza el núcleo, del que está
             ; delante (en la pantalla de entrada, nadie: el sistema)
@@ -3143,6 +3550,10 @@ módulo Usuario
                 t.admin := falso
                 t.remota := cierto
             fin
+            ; (AUDITORÍA FABLE A3) quien lo lanza se está acabando («Echar» a la
+            ; visita, Ctrl+C) mientras se cargaba: el hijo se acaba con él (si
+            ; no, escapaba de acabar_visitas, que solo mira las que ya están)
+            si actual <> nulo y actual.usuario y actual.matar y no del_núcleo entonces t.matar := cierto fin
         fin
         reponer(b)
         si t = nulo entonces
@@ -3214,8 +3625,22 @@ módulo Usuario
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
             devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo)
         fin
-        m := abrir_archivo(u, ruta, PARA_LEER)
+        ; (AUDITORÍA FABLE A4) en un sistema instalado, «\AGENDA.BIN» (en la
+        ; raíz de la unidad del sistema) es antes el de \HISPA: la raíz la
+        ; escribe cualquiera, y el núcleo y PAQUETES lanzan así sus programas
+        ; (\PANEL.BIN, \AGENDA.BIN, \COMPAT.BIN, a veces con el modo administrador)
+        m := NO_HAY
         de_dónde := ruta                        ; (PROTEGE) de dónde se carga de verdad
+        si u = del_sistema y no en_memoria(u) y ruta[0] = '\\' y buscar_car(ruta + 1, '\\') = nulo y buscar_car(ruta, ':') = nulo y longitud(ruta) <= 13 entonces
+            copiar_hasta(en_hispa, "\\HISPA", 24)
+            concatenar(en_hispa, ruta)
+            m := abrir_archivo(u, en_hispa, PARA_LEER)
+            si m < PRIMER_ERROR entonces de_dónde := dirección(en_hispa[0]) sino m := NO_HAY fin
+        fin
+        si m = NO_HAY entonces
+            m := abrir_archivo(u, ruta, PARA_LEER)
+            de_dónde := ruta
+        fin
         si m = NO_HAY y del_sistema < MAX_UNIDADES y no en_memoria(del_sistema) entonces
             ; los programas de un sistema instalado en el disco están en su
             ; carpeta \HISPA: lo que no está donde se pide se busca allí

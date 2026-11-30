@@ -14,6 +14,8 @@
 ;                 disco montadas (.ISO, .IMG...), la primera libre.
 ;  Aquí se miran las particiones de cada disco (la tabla del MBR, y la GPT
 ;  de los discos de ahora) y se monta cada volumen FAT que haya (fat.cas);
+;  (NTFS-EXFAT) y los exFAT y NTFS (exfat.cas, ntfs.cas: los monta fat.cas
+;  si no es FAT; en el MBR, la clase 07), con su letra, igual que los FAT;
 ;  un disco sin tabla, entero, también vale. La unidad número n es el
 ;  volumen número n de fat.cas (la de memoria no tiene volumen).
 ;
@@ -50,6 +52,11 @@ módulo Unidades
     variable letra_interna: nat32 = 'C'
     variable letras_cd: arreglo [MAX_DISCOS] de byte   ; (CD) la letra de cada lector de CD o DVD
     variable en_caliente: bool                  ; montando una memoria enchufada en marcha (desde la W:)
+    ; (DISCOS, 0.8.16) las letras que tenían las unidades de un disco que se
+    ; ha formateado o particionado: al montarlo otra vez, vuelven a ser suyas
+    variable de_vuelta: arreglo [5] de byte
+    variable bases_vuelta: arreglo [5] de nat32         ; dónde empezaba cada una (su letra va con su sitio)
+    variable n_vuelta: nat32
     variable sistema_ido: bool                  ; la unidad del sistema se ha desenchufado
     público variable cambios: nat32             ; sube cada vez que aparece o desaparece una unidad
 
@@ -75,10 +82,24 @@ módulo Unidades
     ; prueba a montar lo que haya en el disco d desde el sector «inicio»
     función prueba(d: nat32, inicio: nat32, partición: nat32): bool
         variable u, l: nat32
+        variable de_antes: bool
+        si ocupado[d] <> 0 entonces devolver falso fin      ; (DISCOS) se está formateando
         u := libre()
         si u = NINGUNA entonces devolver falso fin
         l := 0
-        si discos[d].clase = DE_USB entonces
+        ; (DISCOS) al volver a montarlo tras formatearlo, la letra que tenía
+        ; la unidad que empezaba en ese sitio
+        de_antes := falso
+        para u desde 1 hasta n_vuelta hacer
+            si bases_vuelta[u - 1] = inicio y de_vuelta[u - 1] <> 0 y por_letra(de_vuelta[u - 1]) = NINGUNA entonces
+                l := de_vuelta[u - 1]
+                de_antes := cierto
+            fin
+        fin
+        u := libre()
+        si de_antes entonces
+            l := l
+        sino si discos[d].clase = DE_USB entonces
             l := letra_usb()
             si l = 0 entonces devolver falso fin
         sino si discos[d].clase = DE_CD o discos[d].clase = DE_IMAGEN entonces
@@ -185,7 +206,7 @@ módulo Unidades
             t := clases[i]
             si t = 0xEE entonces
                 devolver mira_gpt(d)
-            sino si t = 0x01 o t = 0x04 o t = 0x06 o t = 0x0B o t = 0x0C o t = 0x0E o t = 0xEF entonces
+            sino si t = 0x01 o t = 0x04 o t = 0x06 o t = 0x0B o t = 0x0C o t = 0x0E o t = 0xEF o t = 0x07 entonces     ; ((NTFS-EXFAT) 07: NTFS o exFAT)
                 si inicios[i] <> 0 y prueba(d, inicios[i], i + 1) entonces hechas := hechas + 1 fin
             fin
         fin
@@ -248,6 +269,7 @@ módulo Unidades
         si u >= MAX_UNIDADES entonces devolver falso fin
         si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
         si discos[unidades[u].disco].clase = DE_CD o discos[unidades[u].disco].clase = DE_IMAGEN entonces devolver falso fin   ; (CD) (el CD de instalar es M:)
+        si volúmenes[u].ext <> 0 entonces devolver falso fin          ; (NTFS-EXFAT) el sistema va en FAT (lo arranca GRUB)
         m := abrir_archivo(u, "\\ORDENES.BIN", PARA_LEER)
         si m >= PRIMER_ERROR entonces m := abrir_archivo(u, "\\HISPA\\ORDENES.BIN", PARA_LEER) fin
         si m >= PRIMER_ERROR entonces devolver falso fin
@@ -333,6 +355,42 @@ módulo Unidades
                 fin
             fin
         fin
+        devolver n
+    fin
+
+    ; (DISCOS, 0.8.16) dónde empieza cada unidad del disco d, y su letra (hasta
+    ; 4: en «letras», acabadas en 0, y en «bases»), antes de formatearlo
+    público función letras_y_sitios(d: nat32, letras: puntero a byte, bases: puntero a nat32)
+        variable u, n: nat32
+        n := 0
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d y n < 4 entonces
+                letras[n] := unidades[u].letra
+                bases[n] := volúmenes[u].base
+                n := n + 1
+            fin
+        fin
+        letras[n] := 0
+    fin
+
+    ; (DISCOS, 0.8.16) el disco d se ha formateado o particionado (la llamada
+    ; 251): se miran otra vez sus particiones y se montan sus volúmenes; el que
+    ; empieza donde empezaba uno de antes, con su letra (las de letras_y_sitios);
+    ; los nuevos, con las de siempre (una memoria USB, de la W: hacia abajo).
+    ; Da cuántas.
+    público función vuelve_a_montar(d: nat32, letras: puntero a byte, bases: puntero a nat32): nat32
+        variable n, i: nat32
+        i := 0
+        mientras i < 4 y letras[i] <> 0 hacer
+            de_vuelta[i] := letras[i]
+            bases_vuelta[i] := bases[i]
+            i := i + 1
+        fin
+        n_vuelta := i
+        en_caliente := d < MAX_DISCOS y discos[d].clase = DE_USB
+        n := monta_disco(d)
+        en_caliente := falso
+        n_vuelta := 0
         devolver n
     fin
 
