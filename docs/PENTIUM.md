@@ -5539,8 +5539,21 @@ de la prueba) se para por su PID exacto solo si es mayor que 1 y su
 antes, `kill` a lo que dijera el archivo del PID. Ningún guion del repositorio
 mata por nombre ni hacia arriba. Suben base y consola 0.8.17 (la Consola:
 `CONSOLA orden` hace esa orden con `ORDENES /K`, para el icono de instalar),
-equipo 0.9.9 (NTFS de escribir; si no, el motivo), paquetes 1.9.3 y consolas
-1.1.
+equipo 0.9.9 (NTFS de escribir; si no, el motivo), paquetes 1.9.3, consolas
+1.1 y pdf 1.0.1. Lo que salió con la batería en el PC (14 partes a la vez):
+**Hispa-PDF**, AES-256 (R6): el «hash 2.B» se paraba con `e[n-1] <= ronda - 32`
+contando las rondas desde 0, una de menos que la norma (ISO 32000-2,
+7.6.4.3.4; pdf.js, qpdf): cuando ese octeto era justo (rondas - 32) aquí se
+seguía, y uno de cada veinte PDF cifrados no lo abría qpdf («invalid
+password»: 16 de 300; ahora 0 de 300). Lo cifrado con la 1.0 se sigue
+abriendo (`hash_r6` con r = 7, la manera de antes, si la buena no casa), y
+la parte de Hispa-PDF cifra cien veces y los mira con qpdf. Y la prueba de
+SSHD espera a que el puerto serie diga que escucha en el 22 (`SERIE_VIVA`,
+como la del cortafuegos) y no a que QEMU abra el puerto en 600 s: con este
+núcleo y el PC cargado, compilar pasaba de ahí («Connection refused»). Agenda,
+bloc, comprim, ejemplos, juegos, mirador, red y tls cambian solo por los
+textos nuevos de `llamadas.cas` (los motivos de NTFS): se quedan los
+publicados.
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
