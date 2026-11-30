@@ -160,6 +160,44 @@ SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X sdhcisinpci sinacpi" QEM
 S=$X/noesta.sal
 mira "SDHCI: sin \\SDHCI.TXT (la memoria grabada otra vez), lo dice: «no está en X:»" "^sdhci: .SDHCI.TXT no está en X: (lo aprende un arranque con ACPI.BIN)$"
 
+# (BAY-TRAIL, 30/11) la memoria PUBLICADA en una tableta Bay Trail con LPSS en
+# modo ACPI (el Acer One 10: «tabletasim» y «sdhcisinpci» lo hacen en QEMU):
+# sin nada aprendido y SIN «sinacpi», ACPI.BIN arranca solo para aprender
+# («acpiaprende»), la tarjeta sale en ese mismo arranque, X:\SDHCI.TXT queda
+# escrito y el servicio se para; en el arranque siguiente, sin ACPI desde el
+# principio (como «sinacpi») con lo aprendido
+cp $X/usb2.img $X/usbt.img
+UT="-device qemu-xhci,id=u -drive id=mu,file=$X/usbt.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu"
+ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci tabletasim" QEMU_MAS="$UT -acpitable file=$X/sdhci2.aml" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  "type c:\\textos\\pirata.txt" salir apagar > $X/tab1.sal 2>&1
+S=$X/tab1.sal
+mira "(Bay Trail) la tableta sin lo aprendido y sin «sinacpi»: ACPI.BIN solo para aprender; la tarjeta (de ACPI) sale en ese mismo arranque y el servicio se para" \
+  "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) sin lo aprendido de este equipo: el servicio de ACPI lo aprende en este arranque y se para" \
+  "^ACPI: «acpiaprende»: solo aprender lo de esta tableta y acabar$" "^ACPI: «acpiaprende»: aprendido; el servicio de ACPI se para" \
+  "^acpi: aprendido (1 controladoras SD/eMMC); el servicio de ACPI, parado: se sigue sin ACPI$" \
+  "^disco [0-9]: tarjeta SD QEMU! (SDSC), 64 MB, C: (FAT32) (SD; de ACPI)\.$" "^un velero bergantín\.$"
+saca $X/usbt.img SDHCI.TXT $X/sdhcit.txt
+if grep -q "^$base 46 sd"$'\r'"$" $X/sdhcit.txt && ! grep -q "ACPI: apm\|ACPI: SALUD" $S; then ok "(Bay Trail) y deja X:\\SDHCI.TXT aprendido (sin quedarse leyendo la batería)"
+else ko "(Bay Trail) no deja X:\\SDHCI.TXT:"; cat $X/sdhcit.txt 2> /dev/null | sed 's/^/        /'; fi
+ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X registro sdhcisinpci tabletasim" QEMU_MAS="$UT -acpitable file=$X/sdhci2.aml" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 42" "type c:\\textos\\pirata.txt" salir apagar > $X/tab2.sal 2>&1
+S=$X/tab2.sal
+mira "(Bay Trail) y en el arranque siguiente (la misma línea, sin «sinacpi»), sin ACPI desde el principio con lo aprendido" \
+  "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) con lo aprendido en X: " "^sdhci: la de $base, aprendida de ACPI en otro arranque (.SDHCI.TXT)$" \
+  "^disco [0-9]: tarjeta SD QEMU! (SDSC), 64 MB, C: (FAT32) (SD; de ACPI)\.$" "^un velero bergantín\.$"
+if ! grep -q "el servicio de ACPI (ACPI.BIN) en marcha" $S; then ok "(Bay Trail) ni se pone en marcha ACPI.BIN"; else ko "(Bay Trail) con lo aprendido se pone en marcha ACPI.BIN"; fi
+saca $X/usbt.img ARRANQUE.TXT $X/arrt0.txt; iconv -f CP437 -t UTF-8 $X/arrt0.txt | tr -d '\r' > $X/arrt.txt
+if grep -q "^== resumen: lo encontrado (y lo que falta) ==" $X/arrt.txt && grep -q "^  ACPI: tableta Bay Trail/Cherry Trail: sin ACPI, con lo aprendido" $X/arrt.txt \
+  && grep -q "^  disco [0-9] (SD): tarjeta SD QEMU! (SDSC), 64 MB" $X/arrt.txt && grep -q "^  FALTA el eMMC" $X/arrt.txt && grep -q "^  FALTA la pantalla táctil" $X/arrt.txt \
+  && grep -q "^== fin del resumen ==" $X/arrt.txt; then
+  ok "(Bay Trail) X:\\ARRANQUE.TXT acaba con el resumen: lo encontrado (la SD) y lo que falta (el eMMC, la pantalla táctil...)"
+else ko "(Bay Trail) ARRANQUE.TXT sin el resumen:"; sed -n '/== resumen/,/== fin/p' $X/arrt.txt | sed 's/^/        /' | head -20; fi
+ESCRIBE=1 SD=$I MODULOS= ARRANQUE="ordenes escritura=usb unidad=X sdhcisinpci" QEMU_MAS="$UT -acpitable file=$X/sdhci2.aml" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  salir apagar > $X/tab3.sal 2>&1
+S=$X/tab3.sal
+if ! grep -q "^acpi: tableta" $S && grep -q "el servicio de ACPI (ACPI.BIN) en marcha" $S; then ok "(Bay Trail) en un equipo que no es una tableta Bay Trail (sin «tabletasim»), ACPI como siempre"
+else ko "(Bay Trail) un PC normal se toma por tableta:"; grep "acpi" $S | head -4 | sed 's/^/        /'; fi
+
 # ---- 5. INSTALAR en la tarjeta SD ----
 if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/grub/i386-pc ]; then
   # (SDHCI_USB=imagen: una memoria ya hecha por usb.sh, para no hacerla otra vez)
@@ -276,8 +314,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   # como la entrada Instalar de la memoria del Acer One 10)
   mdel -i $X/usb3.img ::SDHCI.TXT
   I=$X/inst4.img; rm -f $I; truncate -s 512M $I
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-    ":tecla ret" ":texto u1" ":tecla ret" ":texto u2" ":tecla ret" ":pausa 6" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto u1" ":tecla ret" ":texto u2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
   S=$X/inst4.sal
   dd if=$I of=$X/vol4.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg4.txt; mcopy -n -i $X/vol4.img ::HISPA/GRUB.CFG $X/cfg4.txt > /dev/null 2>&1
@@ -285,6 +323,61 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     && grep -q "^instalar: las controladoras SD/eMMC de la línea del cargador, en el GRUB.CFG: sdhci=$basei$" $S; then
     ok "INSTALAR sin \\SDHCI.TXT y con « sdhci=$basei» en su línea: lo instalado la lleva en la suya (y arranca sin ACPI; con «registro», heredado, deja C:\\ARRANQUE.TXT)"
   else ko "INSTALAR no pasa « sdhci=...» de su línea a lo instalado:"; grep -n "NUCLEO.BIN" $X/cfg4.txt | sed 's/^/        /' | head -6; grep "^instalar:" $S | sed 's/^/        /' | head -6; fi
+  # (BAY-TRAIL, 30/11) la entrada Instalar de la memoria PUBLICADA («instalar
+  # unidad=M», sin «sinacpi» ni « sdhci=») en la tableta: (a) con lo aprendido
+  # en X: por un arranque normal (\SDHCI.TXT, \I2C.TXT, \UART.TXT): el núcleo
+  # lo lee de X: (la del sistema es M:), ve el disco y le pasa a INSTALAR
+  # «sinacpi»; lo aprendido va a lo instalado; (b) sin nada aprendido:
+  # ACPI.BIN lo aprende en ese arranque y «sdhci=» llega a lo instalado
+  printf '; prueba\r\nequipo=12378086 11001AF4\r\ni2c=1 prueba\r\n' > $X/i2c5.txt; printf '; prueba\r\nequipo=12378086 11001AF4\r\nuart=prueba\r\n' > $X/uart5.txt
+  # (dónde pone SeaBIOS la controladora con la memoria en el xHCI)
+  I=$X/inst5.img; rm -f $I; truncate -s 512M $I
+  SD=$I SATA=$X/sata.img MODULOS= QEMU_MAS="$U3" ARRANQUE=sinacpi $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN sdhci apagar > $X/dondej.sal 2>&1
+  basej=$(sed -n 's/^sdhci: controladora en \([0-9A-F]*\) (PCI).*/\1/p' $X/dondej.sal | head -1); basej=${basej:-FEBF1000}
+  printf '; Hispa-Pentium: las controladoras SD/eMMC que ha dicho ACPI en este equipo (sdacpi.cas)\r\nequipo=12378086 11001AF4\r\n%s 46 sd\r\n' $basej > $X/sdhci5.txt
+  mcopy -o -i $X/usb3.img $X/sdhci5.txt ::SDHCI.TXT; mcopy -o -i $X/usb3.img $X/i2c5.txt ::I2C.TXT; mcopy -o -i $X/usb3.img $X/uart5.txt ::UART.TXT
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto v1" ":tecla ret" ":texto v2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto v3" ":tecla ret" > $X/inst5.sal 2>&1
+  S=$X/inst5.sal
+  dd if=$I of=$X/vol5.img bs=512 skip=2048 conv=sparse status=none
+  rm -f $X/cfg5.txt; mcopy -n -i $X/vol5.img ::HISPA/GRUB.CFG $X/cfg5.txt > /dev/null 2>&1
+  if grep -q "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) con lo aprendido en X: " $S && grep -q "^sdhci: la de $basej, aprendida de ACPI en otro arranque" $S \
+    && grep -q "Hispa-Pentium está instalado" $X/v3.txt && grep -q "^instalar: «sinacpi» en la línea del cargador" $S \
+    && grep -q "multiboot /HISPA/NUCLEO.BIN escritorio escritura sinacpi sdhci=$basej$" $X/cfg5.txt \
+    && cmp -s <(mcopy -n -i $X/vol5.img ::I2C.TXT - 2> /dev/null) $X/i2c5.txt && cmp -s <(mcopy -n -i $X/vol5.img ::UART.TXT - 2> /dev/null) $X/uart5.txt; then
+    ok "(Bay Trail) Instalar de la memoria publicada, con lo aprendido en X:: ve la tarjeta, lo instalado arranca sin ACPI con « sdhci=...» y lleva \\I2C.TXT y \\UART.TXT"
+  else ko "(Bay Trail) Instalar de la memoria publicada no usa lo aprendido en X::"; grep "^acpi:\|^sdhci:\|^instalar:" $S | sed 's/^/        /' | head -10; grep -n "NUCLEO.BIN" $X/cfg5.txt | sed 's/^/        /' | head -4; fi
+  mdel -i $X/usb3.img ::SDHCI.TXT ::I2C.TXT ::UART.TXT
+  python3 -I $AQUI/../tests/acpi/hazsdhci.py $basej $X/sdhci5.aml
+  I=$X/inst6.img; rm -f $I; truncate -s 512M $I
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3,$X/ACPI.BIN QEMU_MAS="$U3 -acpitable file=$X/sdhci5.aml" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto w1" ":tecla ret" ":texto w2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto w3" ":tecla ret" > $X/inst6.sal 2>&1
+  S=$X/inst6.sal
+  dd if=$I of=$X/vol6.img bs=512 skip=2048 conv=sparse status=none
+  rm -f $X/cfg6.txt; mcopy -n -i $X/vol6.img ::HISPA/GRUB.CFG $X/cfg6.txt > /dev/null 2>&1
+  if grep -q "^ACPI: «acpiaprende»: aprendido" $S && grep -q "Hispa-Pentium está instalado" $X/w3.txt && grep -q "^instalar: las controladoras SD/eMMC de la línea del cargador, en el GRUB.CFG: sdhci=$basej$" $S \
+    && grep -q "multiboot /HISPA/NUCLEO.BIN escritorio escritura sinacpi sdhci=$basej$" $X/cfg6.txt; then
+    ok "(Bay Trail) Instalar de la memoria publicada sin nada aprendido: ACPI.BIN lo aprende al instalar, se instala en la tarjeta y lo instalado lleva « sdhci=...» y «sinacpi»"
+  else ko "(Bay Trail) Instalar sin nada aprendido no ve o no pasa la tarjeta:"; grep "^acpi:\|^ACPI: «\|^sdhci:\|^instalar:" $S | sed 's/^/        /' | head -10; grep -n "NUCLEO.BIN" $X/cfg6.txt | sed 's/^/        /' | head -4; fi
+  # (BAY-TRAIL) «Instalar Hispa-Pentium» desde el escritorio: INSTALAR deja
+  # instalar=1 en X:\INSTALAR.ENV y reinicia; el GRUB.CFG de la memoria
+  # (usb.sh) arranca entonces solo la entrada de instalar y lo vuelve a 0
+  if grep -q '^menuentry "Instalar Hispa-Pentium 0.8 en el disco duro" --id instalar {$' <(mcopy -n -i $G/usb.img@@1M ::boot/grub/grub.cfg - 2> /dev/null) \
+    && [ "$(mcopy -n -i $G/usb.img@@1M ::INSTALAR.ENV - 2> /dev/null | wc -c)" = 1024 ]; then
+    cp $G/usb.img $X/usbins.img
+    { printf '# GRUB Environment Block\ninstalar=1\n'; head -c 1024 /dev/zero | tr '\0' '#'; } | head -c 1024 > $X/ins.env
+    mcopy -o -i $X/usbins.img@@1M $X/ins.env ::INSTALAR.ENV
+    rm -f $X/mon $X/ins.sal; truncate -s 300M $X/insd.img
+    qemu-system-i386 -nic none -m 256 -display none -monitor unix:$X/mon,server,nowait -serial file:$X/ins.sal -no-reboot -device qemu-xhci,id=u \
+      -drive file=$X/usbins.img,format=raw,if=none,id=m -device usb-storage,bus=u.0,drive=m,bootindex=1 \
+      -device ahci,id=sata -drive id=dsata,file=$X/insd.img,format=raw,if=none -device ide-hd,drive=dsata,bus=sata.0,bootindex=2 > /dev/null 2>&1 &
+    local qp=$! k
+    for ((k = 0; k < 120; k++)); do grep -qa "^instalar: bienvenida" $X/ins.sal 2> /dev/null && break; sleep 0.5; done
+    printf 'quit\n' | socat - UNIX-CONNECT:$X/mon > /dev/null 2>&1; sleep 0.5; kill $qp 2> /dev/null; wait $qp 2> /dev/null
+    if grep -qa "^instalar: bienvenida" $X/ins.sal && mcopy -n -i $X/usbins.img@@1M ::INSTALAR.ENV - 2> /dev/null | grep -qa "^instalar=0"; then
+      ok "(Bay Trail) con instalar=1 en X:\\INSTALAR.ENV (lo deja INSTALAR desde el escritorio), la memoria arranca sola el instalador y lo vuelve a poner a 0"
+    else ko "(Bay Trail) X:\\INSTALAR.ENV no lleva al instalador:"; tail -n 5 $X/ins.sal | sed 's/^/        /'; mcopy -n -i $X/usbins.img@@1M ::INSTALAR.ENV - 2> /dev/null | head -2 | sed 's/^/        /'; fi
+  else ko "(Bay Trail) la memoria (usb.sh) no trae la entrada «--id instalar» ni X:\\INSTALAR.ENV"; fi
 else
   echo "  (sin root o sin grub-install para PC no se prueba INSTALAR en la tarjeta SD)"
 fi

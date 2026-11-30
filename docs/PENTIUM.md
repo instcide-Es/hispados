@@ -1001,6 +1001,40 @@ equipo**, el núcleo usa esas direcciones desde el principio, con ACPI.BIN o
 sin él (`sinacpi`, `instalar`). En otro equipo no se usa («es de otro
 equipo»): no se tocan direcciones que allí serán otra cosa.
 
+**Sin entradas raras (BAY-TRAIL, 30/11).** La memoria publicada de la 0.8.16
+no veía el eMMC del Acer al instalar: lo aprendido solo lo dejaban las
+entradas «CON ACPI» de las memorias de prueba. Ahora el núcleo, en una
+**tableta Bay Trail/Cherry Trail con LPSS en modo ACPI** (el puente 8086:0F00
+o 8086:2280 y ninguna SD/eMMC en el PCI: el Medion, con las suyas en el PCI,
+no lo es), decide solo (`Sdacpi.decide`, con las unidades ya montadas):
+
+- **sin lo aprendido de este equipo** (`\SDHCI.TXT`, `\I2C.TXT` o `\UART.TXT` con
+  su `equipo=`): ACPI.BIN arranca **solo para aprender** (`acpiaprende`):
+  primero las SD/eMMC (la llamada 160: el eMMC y la SD salen ya, y
+  `\SDHCI.TXT` queda guardado aunque el equipo se pare luego), luego las I2C
+  y la HSUART (a sus `.TXT`, sin darle al núcleo los HID por la 159), y
+  **acaba** (`LL_PARA`); el núcleo lo espera (hasta 60 s), añade «sinacpi» a
+  su copia de la línea del cargador (`Multiboot.añade_a_la_línea`: todo lo
+  que la mira va a una, INSTALAR incluido) y pone en marcha la pantalla
+  táctil, el acelerómetro, la batería y el Bluetooth de lo aprendido;
+- **con lo aprendido**: «sinacpi» desde el principio, sin ACPI.BIN;
+- «conacpi» en la línea: el servicio de ACPI de siempre; «tabletasim»: las
+  pruebas, en QEMU (parte 53).
+
+Instalando («instalar unidad=M»), lo aprendido se lee de la memoria de
+arranque X: (`Unidades.de_lo_aprendido`), y si no hay nada se aprende en
+ese mismo arranque; a INSTALAR le llegan «sinacpi» y «sdhci=...», y
+`\I2C.TXT` y `\UART.TXT` van a lo instalado con `\SDHCI.TXT` y `\SDIO.TXT`.
+Desde el escritorio de la memoria (o del CD), el icono **«Instalar
+Hispa-Pentium»** (tapiz y menú Inicio; `accesos.cas`, si está
+`\INSTALAR.ICP`) abre la Consola con INSTALAR (`CONSOLA.BIN INSTALAR` →
+`ORDENES /K`), que pregunta y deja `instalar=1` en `X:\INSTALAR.ENV`; el
+`grub.cfg` de la memoria lo lee, lo vuelve a 0 y arranca la entrada
+`--id instalar`. Desde el CD, o con una memoria de antes, dice exactamente
+qué hacer. Y `ARRANQUE.TXT` acaba (a los 40 s) con **el resumen**: lo
+encontrado y, en una tableta, lo que FALTA (el eMMC, la pantalla táctil, el
+acelerómetro, la batería, el Bluetooth, el Wi-Fi).
+
 **INSTALAR** ofrece las tarjetas SD y el eMMC como cualquier disco de dentro,
 con lo que son debajo de su nombre: «(tarjeta SD: se puede instalar aquí sin
 tocar el eMMC)» y, en amarillo, «(eMMC: el disco de dentro de la tableta;

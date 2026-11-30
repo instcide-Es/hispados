@@ -697,7 +697,7 @@ módulo I2cacpi
             ; arranque, X:, o lo instalado, C:), donde \I2C.TXT es solo de
             ; ACPI.BIN (permisos.cas); antes, también de la X: o de la C: si no
             ; eran la del sistema, donde lo escribe cualquiera
-            si no lee_de(del_sistema) entonces
+            si no lee_de(de_lo_aprendido()) entonces
                 ; (solo en los Bay Trail y Cherry Trail, que es donde hace falta)
                 si pci_leer(0, 0) = 0x0F008086 o pci_leer(0, 0) = 0x22808086 entonces
                     apunta0("i2c: sin \\I2C.TXT: la pantalla táctil (y las I2C de modo ACPI) las aprende un arranque con ACPI\n")

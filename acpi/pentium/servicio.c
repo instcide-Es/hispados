@@ -1103,6 +1103,20 @@ static const char *tiene(const char *t, const char *p)
 	return 0;
 }
 
+/* (SDHCI) las controladoras SD/eMMC de «modo ACPI», al núcleo (la 160), y la
+ * ficha vacía al final (el núcleo guarda \SDHCI.TXT) */
+static void sd_todas(const char *args)
+{
+	static struct pe_sdhci sd[SDHCI_MAX];
+	int k, m;
+
+	sdhci_sin_sdio = tiene(args, "sinsdio") != 0;	/* (RTL8723BS) */
+	m = sdhci_busca(sd, SDHCI_MAX);
+	for (k = 0; k < m; k++)
+		sc(SC_SDHCI, (u32)&sd[k], 0, 0);
+	sc(SC_SDHCI, 0, 0, 0);
+}
+
 int servicio_principal(void)
 {
 	static char args[256];
@@ -1110,6 +1124,7 @@ int servicio_principal(void)
 	u32 fin, orden, cada = 10;
 	int n, preparado = 0;
 	u32 vistas = 0xFFFFFFFFu, fase = 0xFFFFFFFFu;
+	int aprende;
 
 	sc(SC_CORTE, 1, 0, 0);		/* Ctrl+C no acaba con el servicio */
 	ec_espera_activa_us = 50;	/* (TERMO) esperar al EC durmiendo, no dando vueltas */
@@ -1132,6 +1147,12 @@ int servicio_principal(void)
 		mq_traza = al_archivo && !tiene(args, "acpisintraza");	/* (TERMO) \ACPIESC.TXT */
 	}
 	detalle = tiene(args, "acpidetalle") != 0;
+	/* (BAY-TRAIL, 30/11) «acpiaprende»: lo pide el núcleo en las tabletas Bay
+	 * Trail y Cherry Trail sin lo aprendido (el Acer One 10 se congela, o se
+	 * queda sin USB, con el servicio en marcha): solo aprender (las SD/eMMC,
+	 * las I2C, la HSUART y la SDIO, a sus .TXT; los discos, por la llamada
+	 * 160) y acabar, sin quedarse leyendo la batería ni las temperaturas */
+	aprende = tiene(args, "acpiaprende") != 0;
 	/* (HPRADIO) RADIOHP.TXT del arranque de antes, fuera */
 	if (!tiene(args, "sinhpradio"))
 		hp_radio_borra();
@@ -1186,10 +1207,18 @@ int servicio_principal(void)
 		n = nucleo_llamada(LL_PASO, 0);
 		if (!preparado && tarea_quieta()) {
 			preparado = 1;
+			/* (BAY-TRAIL) aprendiendo, lo primero los discos (el eMMC y la SD):
+			 * el núcleo los usa ya y guarda \SDHCI.TXT (si el equipo se para
+			 * luego, eso al menos queda); luego las I2C y la UART */
+			if (aprende) {
+				reg("ACPI: «acpiaprende»: solo aprender lo de esta tableta y acabar\n");
+				if (!tiene(args, "sinsdhci"))
+					sd_todas(args);
+			}
 			if (apm.fase != FASE_ERROR || mq_rsdp()) {
 				prepara_energia();
 				/* (HPRADIO) los HP: el Wi-Fi, encendido por la BIOS (WMI 1Bh) */
-				if (!tiene(args, "sinhpradio"))
+				if (!tiene(args, "sinhpradio") && !aprende)
 					hp_radio(tiene(args, "hpradiosolover") != 0);
 			}
 			reg("ACPI: SMBIOS en %08Xh\n", mq_smbios());	/* (UEFI) */
@@ -1206,9 +1235,12 @@ int servicio_principal(void)
 				static struct pe_i2chid tp[I2CHID_MAX];
 				int k, m = i2chid_busca(tp, I2CHID_MAX);
 
-				for (k = 0; k < m; k++)
-					sc(SC_I2CHID, (u32)&tp[k], 0, 0);
-				sc(SC_I2CHID, 0, 0, 0);
+				/* (aprendiendo, el núcleo los pone de \I2C.TXT, sin ACPI) */
+				if (!aprende) {
+					for (k = 0; k < m; k++)
+						sc(SC_I2CHID, (u32)&tp[k], 0, 0);
+					sc(SC_I2CHID, 0, 0, 0);
+				}
 				aprendido = lpss_aprende(tp, m);
 			}
 			/* (BT-UART) la HSUART de LPSS y su Bluetooth (la RTL8723BS de
@@ -1229,15 +1261,18 @@ int servicio_principal(void)
 				}
 			}
 			/* (SDHCI) las controladoras SD/eMMC de «modo ACPI», para el núcleo
-			 * (llamada 160): el eMMC y la microSD de las tabletas Bay Trail */
-			if (!tiene(args, "sinsdhci")) {
-				static struct pe_sdhci sd[SDHCI_MAX];
-				sdhci_sin_sdio = tiene(args, "sinsdio") != 0;	/* (RTL8723BS) */
-				int k, m = sdhci_busca(sd, SDHCI_MAX);
-
-				for (k = 0; k < m; k++)
-					sc(SC_SDHCI, (u32)&sd[k], 0, 0);
-				sc(SC_SDHCI, 0, 0, 0);
+			 * (llamada 160): el eMMC y la microSD de las tabletas Bay Trail
+			 * (aprendiendo, ya se han dicho, las primeras) */
+			if (!aprende && !tiene(args, "sinsdhci"))
+				sd_todas(args);
+			/* (BAY-TRAIL) aprendido: el controlador embebido, avisado, y fuera
+			 * (el núcleo espera a que acabe esta tarea) */
+			if (aprende) {
+				reg("ACPI: «acpiaprende»: aprendido; el servicio de ACPI se para (el núcleo sigue sin ACPI)\n");
+				vacia_registro(1);
+				nucleo_llamada(LL_PARA, 0);
+				vacia_registro(1);
+				return 0;
 			}
 		}
 		/* (dispositivos) una vez, con la tarea quieta y ya leída la batería */

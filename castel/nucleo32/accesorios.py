@@ -100,6 +100,19 @@ def icono_caract():
     return p
 
 
+def icono_instalar():
+    """(BAY-TRAIL) «Instalar Hispa-Pentium» (el tapiz de la memoria USB y
+    del CD): un disco duro con una flecha verde que entra en él"""
+    p = lienzo()
+    rect(p, 3, 18, 26, 11, 0x374151)         # el disco
+    rect(p, 4, 19, 24, 9, 0x9CA3AF)
+    rect(p, 21, 25, 4, 2, 0x22C55E)          # su luz
+    rect(p, 13, 2, 6, 10, 0x15803D)          # la flecha
+    for k in range(6):
+        rect(p, 10 + k, 11 + k, 12 - 2 * k, 1, 0x15803D)
+    return p
+
+
 def guarda_icp(nombre, p):
     with open(nombre, 'wb') as f:
         f.write(b'HPIC' + struct.pack('<II', LADO, LADO))
@@ -114,7 +127,8 @@ def main():
     raiz = '--raiz' in sys.argv
     tapiz = '--escritorio' in sys.argv
     os.makedirs(d, exist_ok=True)
-    iconos = {'CALC.ICP': icono_calc(), 'RELOJ.ICP': icono_reloj(), 'CARACT.ICP': icono_caract()}
+    iconos = {'CALC.ICP': icono_calc(), 'RELOJ.ICP': icono_reloj(), 'CARACT.ICP': icono_caract(),
+              'INSTALAR.ICP': icono_instalar()}
     for n, p in iconos.items():
         guarda_icp(os.path.join(d, n), p)
     for base, nombre, prog, ico in ACCESOS:

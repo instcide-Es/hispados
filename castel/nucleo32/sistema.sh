@@ -152,6 +152,11 @@ cp $W/w32/MENU/NAVES.MNU $W/i/
 # programas): sus .MNU y sus iconos (nucleo32/accesorios.py), a \HISPA\MENU
 # del sistema instalado, como NAVES.MNU
 python3 -I $AQUI/accesorios.py $W/acc
+# (BAY-TRAIL) el icono de «Instalar Hispa-Pentium» (accesos.cas: el tapiz de
+# la memoria y del CD), en la raíz y como módulo (el CD: la unidad M:)
+cp $W/acc/INSTALAR.ICP $W/f/
+MODULOS="$MODULOS  module /INSTALAR.ICP INSTALAR.ICP
+"
 for n in CALC.MNU RELOJ.MNU CARACTER.MNU CALC.ICP RELOJ.ICP CARACT.ICP; do
   cp $W/acc/$n $W/i/
   INSTALA="$INSTALA  module /INSTALA/$n $n
