@@ -951,10 +951,12 @@ static int ancho_mando(const fila *f)
 	return 0;
 }
 
-static void pinta_opciones(lienzo *l, const fila *f, int k, int x, int y, int h)
+/* los botones de elegir; con «ancho», pasan al renglón de abajo si no caben.
+ * Da cuántos renglones (sin pintar si l es NULL) */
+static int pinta_opciones(lienzo *l, const fila *f, int k, int x, int y, int h, int ancho)
 {
 	const char *o = f->opciones;
-	int i = 0, r = ui_esc(6), en;
+	int i = 0, r = ui_esc(6), en, x0 = x, filas = 1;
 	char t[64], e[80];
 
 	while (o && *o) {
@@ -968,6 +970,17 @@ static void pinta_opciones(lienzo *l, const fila *f, int k, int x, int y, int h)
 		else
 			copia(e, t, sizeof e);
 		w = lz_ui_ancho_negrita(t) + lz_ui_ancho_negrita("\xe2\x9c\x93 ") + ui_esc(24);
+		if (ancho && x > x0 && x + w > x0 + ancho) {
+			x = x0;
+			y += h + ui_esc(6);
+			filas++;
+		}
+		if (!l) {
+			x += w + ui_esc(6);
+			i++;
+			o = z ? z + 1 : o + n;
+			continue;
+		}
 		en = encima_que == Z_OPCION && encima_cual == k * 16 + i;
 		lz_redondeado(l, x, y, w, h, r, sel ? UI_PULSADO : en ? UI_ENCIMA : UI_BLANCO);
 		lz_marco_redondeado(l, x, y, w, h, r, sel ? UI_ACENTO : UI_RAYA_FUERTE);
@@ -981,6 +994,7 @@ static void pinta_opciones(lienzo *l, const fila *f, int k, int x, int y, int h)
 		i++;
 		o = z ? z + 1 : o + n;
 	}
+	return filas;
 }
 
 static void pinta_fila(lienzo *l, int k, int x, int *py, int an, int pinta)
@@ -1014,6 +1028,8 @@ static void pinta_fila(lienzo *l, int k, int x, int *py, int an, int pinta)
 		h = h_txt + ui_esc(28);
 		if (debajo)
 			h += hm + ui_esc(10);
+		if (debajo && f->tipo == F_OPCIONES)
+			h += (pinta_opciones(NULL, f, k, 0, 0, hm, an - ui_esc(36)) - 1) * (hm + ui_esc(6));
 		f->debajo = debajo;
 	}
 	if (h < hm + ui_esc(28))
@@ -1063,7 +1079,7 @@ static void pinta_fila(lienzo *l, int k, int x, int *py, int an, int pinta)
 			zona_pon(mx, y, mando, h, Z_DESLIZA, k);
 			break;
 		case F_OPCIONES:
-			pinta_opciones(l, f, k, mx, cy, hm);
+			pinta_opciones(l, f, k, mx, cy, hm, f->debajo ? an - ui_esc(36) : 0);
 			break;
 		case F_BOTON:
 			pz_boton(l, mx, cy, hm, -1, f->boton, 0, encima_que == Z_BOTON && encima_cual == k, f->apagado);

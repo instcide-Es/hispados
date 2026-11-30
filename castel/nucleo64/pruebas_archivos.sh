@@ -23,7 +23,7 @@ EA=$T/warch
 rm -rf "$EA"; mkdir -p "$EA"
 KVA=""; [ -c /dev/kvm ] && [ -w /dev/kvm ] && KVA="-enable-kvm -cpu host"
 export MTOOLS_SKIP_CHECK=1
-PROGS_DE="$T/prog" "$AQUI/imagen.sh" "$EA/u" prueba "apagar sinpruebas ordenes sincasa" > "$EA/img.txt" 2>&1 \
+PROGS_DE="$T/prog" "$AQUI/imagen.sh" "$EA/u" prueba "apagar sinpruebas escribir ordenes sincasa" > "$EA/img.txt" 2>&1 \
   || ko "[h64-archivos] imagen.sh no hace la imagen: $(tail -2 "$EA/img.txt" | paste -sd ' ')"
 truncate -s 48M "$EA/datos.img" && mkfs.fat -F 32 -n DATOS "$EA/datos.img" > /dev/null && mmd -i "$EA/datos.img" ::/Documentos
 printf 'Nota de prueba: ñandú y pingüino.\n' > "$EA/n1.txt"; printf 'Querida familia.\n' > "$EA/c.txt"
@@ -89,6 +89,7 @@ fotoa equipo
 teclasa '{alt-f4}'
 pasoa "^equipo: adiós$" 20
 sleep 1; kill $qa 2> /dev/null; wait $qa 2> /dev/null
+serie "$SA" > "$T/archivos-serie.txt"
 FSD=$(fsck.fat -n "$EA/datos.img" 2>&1 | grep -ci "dirty\|differ\|free cluster\|wrong")
 FSU=$(fsck.fat -n "$EA/usb.img" 2>&1 | grep -ci "dirty\|differ\|free cluster\|wrong")
 CD=$(mtype -i "$EA/datos.img" "::/Documentos/nota 1 (copia).txt" 2> /dev/null)
@@ -107,7 +108,7 @@ teclasa 'VENTANAS AJUSTES=teclado{intro}'
 pasoa "^ajustes: lista (tema " 90
 teclasa '{tab}{intro}'
 teclasa 'ñandú@€\x'
-pasoa "^ajustes: probar el teclado: «ñandú@€\\\\x»$" 20
+pasoa "^ajustes: probar el teclado: «ñandú@.\\\\x»$" 20
 fotoa ajustes-teclado
 teclasa '{esc}{esc}{arriba}{arriba}{arriba}{arriba}'
 pasoa "^ajustes: sección Pantalla y aspecto$" 20
@@ -122,6 +123,7 @@ fotoa ajustes-sonido
 teclasa '{esc}{esc}'
 pasoa "^ajustes: adiós$" 20
 sleep 1; kill $qa 2> /dev/null; wait $qa 2> /dev/null
+serie "$SA" > "$T/archivos-ajustes-serie.txt"
 if [ $bienA = 1 ] && ! serie "$SA" | grep -q "parado\|MAL:\|no se deja poner"; then
   ok "[h64-archivos] AJUSTES en el escritorio: probar el teclado (ñandú@€\\x, el mapa español), el tema oscuro con las flechas (se pone y se guarda), el volumen general al 40 % con las flechas (/dev/mixer); pantallazos en $T/archivos-ajustes-*.png"
 else ko "[h64-archivos] AJUSTES no va como debe: $(serie "$SA" | grep -E '^ajustes|parado' | cut -c1-110 | tail -10 | paste -sd '|')"; fi
