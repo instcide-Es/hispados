@@ -268,7 +268,9 @@ static int corre(const char *nombre, const char *a1, char *d, int cabe)
 	pid_t h;
 	d[0] = 0;
 	ruta_prog(nombre, r, sizeof r);
-	if (pipe(t) < 0)
+	/* (con O_CLOEXEC: un servicio que la orden deje suelto no se queda con la
+	 * tubería, y la lectura acaba cuando acaba la orden) */
+	if (pipe2(t, O_CLOEXEC) < 0)
 		return -1;
 	h = fork();
 	if (h < 0)

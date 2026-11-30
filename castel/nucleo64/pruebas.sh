@@ -3321,7 +3321,8 @@ t7() {   # NOMBRE ORDEN...
 SEGP=$AQUI/programas/seguridad/pruebas
 t7 seguridad bash "$SEGP/pruebas_seguridad.sh" "$T"
 t7 SEGURIDAD bash "$SEGP/capturas_seguridad.sh" "$T/capseg"
-t7 Escudo env HISPA64="$T" bash "$SEGP/escudo.sh" "$T/escudo"
+t7 Escudo bash "$SEGP/escudo.sh" "$T/escudo"
+t7 Escudo bash "$SEGP/escudo_qemu.sh" "$T/escudoq" "$T"
 t7 SSH env HISPA64="$T" bash "$SEGP/ssh.sh" "$T/ssh"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

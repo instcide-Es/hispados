@@ -151,6 +151,12 @@ void h_apunta(const char *f, ...)
 	va_start(va, f);
 	n = vformatear(l, sizeof l, f, va);
 	va_end(va);
+	/* (lo de Pentium que dice su nombre: aquí, el de 64) */
+	if (!strncmp(l, "Hispa-Pentium: ", 15)) {
+		memmove(l + 10, l + 15, n - 15 + 1);
+		memcpy(l, "Hispa-64: ", 10);
+		n -= 5;
+	}
 	if (h_registro_largo + n + 2 > CABE_REG) {
 		memmove(h_registro, h_registro + CABE_REG / 2, h_registro_largo - CABE_REG / 2);
 		h_registro_largo -= CABE_REG / 2;
