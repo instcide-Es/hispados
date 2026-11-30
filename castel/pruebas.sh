@@ -572,6 +572,16 @@ T=$(mktemp -d)
 QPID=
 acaba() { [ -n "$QPID" ] && kill $QPID 2>/dev/null; [ -n "${VER:-}" ] && { rm -rf /tmp/castel-pruebas; cp -r $T /tmp/castel-pruebas; }; rm -rf $T; }
 trap acaba EXIT
+# (0.8.17, la norma de matar) el sshd de OpenSSH de una prueba (se va al fondo
+# solo: no es hijo de esta), por su PID exacto y nunca por nombre: solo si es
+# mayor que 1 y es ese sshd, con la configuración de esa prueba ($2)
+mata_sshd() {
+  local p; p=$(cat "$1" 2> /dev/null)
+  case $p in ''|*[!0-9]*) return ;; esac
+  [ "$p" -gt 1 ] || return
+  tr '\0' ' ' < /proc/$p/cmdline 2> /dev/null | grep -q -F -- "$2" || return
+  kill "$p" 2> /dev/null
+}
 fail=0
 nok=0
 ok() { echo "  OK   $1"; nok=$((nok + 1)); }
@@ -4438,7 +4448,7 @@ else echo "  (Tailscale: hace falta root, ip netns, tailscaled y HEADSCALE=el bi
 if ! cat $R/*.txt | grep -q "excepción\|\*\*\*"; then ok "en todos esos arranques, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; cat $R/*.txt | grep "excepción\|\*\*\*" | head -3 | sed 's/^/        /'; fi
 else ko "no se ha podido hacer el disco de las pruebas de SSH: $(tail -n 1 $R/disco.txt)"; fi
-[ -s $R/sshd/sshd.pid ] && kill "$(cat $R/sshd/sshd.pid)" 2> /dev/null
+mata_sshd $R/sshd/sshd.pid $R/sshd/config
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin SSH, WireGuard ni Tailscale)"
 fi   # ssh

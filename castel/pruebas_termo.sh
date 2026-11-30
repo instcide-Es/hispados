@@ -936,7 +936,7 @@ pausa 3
 EOF
   python3 -I $AQUI/nucleo32/termo/pruebas/conduce.py $H $H/guion.txt -- qemu-system-x86_64 $cpu -nic user,model=e1000 -m 512 -display none -no-reboot \
     -acpitable file=$Y/termo.aml -device qemu-xhci -drive file=$H/termo.img,format=raw,if=none,id=u -device usb-storage,drive=u,bootindex=1 > $H/conduce.err 2>&1
-  [ -s $H/sshd.pid ] && kill "$(cat $H/sshd.pid)" 2> /dev/null
+  mata_sshd $H/sshd.pid $H/config
   mcopy -n -i $H/termo.img@@1M ::TERMO/SSH/GRABA.BIN $H/graba.bin 2> /dev/null
   tr -d '\r' < $H/serie.txt | iconv -f CP437 -t UTF-8 > $H/serie8.txt 2> /dev/null
   S=$H/serie8.txt
