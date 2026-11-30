@@ -4,6 +4,8 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <sys/vfs.h>
 #include "dk.h"
 
 enum { P_INFO = 1, P_TOMA, P_PERMITE, P_ESCRIBE, P_CEROS, P_LEE, P_SUELTA, P_ESTADO };
@@ -35,6 +37,32 @@ int dk_info(dk_ficha *f, int cabe)
 
 	if (vale(r))
 		return -1;
+	/* (NTFS, h64-discos sección 37) por qué es de solo leer: el motivo de
+	 * statfs, en f_spare[0] (Ntfs64.texto_motivo) */
+	{
+		int i;
+
+		for (i = 0; i < (int)r; i++) {
+			struct statfs st;
+			long m;
+			const char *t = NULL;
+
+			if (strcmp(f[i].fs, "NTFS") || !f[i].ruta[0] || statfs(f[i].ruta, &st))
+				continue;
+			m = ((long *)&st)[11];	/* (el octeto 88: f_spare[0]) */
+			switch (m) {
+			case 1: t = "algo que Hispa-64 no entiende"; break;
+			case 4: t = "no se cerró bien (sucio): que lo revise Windows"; break;
+			case 5: t = "Windows está en hibernación o con el inicio rápido"; break;
+			case 6: t = "el diario de Windows tiene cambios sin pasar"; break;
+			case 9: t = "una versión o forma de NTFS que no se escribe"; break;
+			case 10: t = "demasiado troceado"; break;
+			case 12: t = "el disco no es de escribir"; break;
+			}
+			if (t)
+				snprintf(f[i].motivo, sizeof f[i].motivo, "%s", t);
+		}
+	}
 	return (int)r;
 }
 

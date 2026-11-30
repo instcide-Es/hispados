@@ -7107,3 +7107,125 @@ en cada partición.
   (tanda 2).
 - Los iconos de disco, memoria, candado, carpeta y archivo están en
   `discos.c`: pasarlos a `comun/iconos.c` al juntar con `h64-oficina`.
+
+---
+
+## 37. NTFS de leer y escribir (h64-discos, 30/11/2026)
+
+Carlos: «NTFS no hay que descuidarlo porque lo necesitamos». Es el NTFS de
+leer y escribir de Hispa-Pentium (rama `ntfs-escritura`, `docs/NTFS.md`)
+llevado a Hispa-64 **con el mismo diseño y la misma seguridad** (lo que
+dice su sección 6), escrito en Castel de 64 bits. Todo desde cero con la
+documentación pública del formato; el código de ntfs-3g (GPL-2.0+) se ha
+estudiado para entender el formato (como en Pentium), sin copiar nada; nada
+de Microsoft.
+
+### Los módulos
+
+| Archivo | Qué |
+|---|---|
+| `ntfs64.cas` (Ntfs64) | montar (las medidas, la MFT, `$Volume`, `$UpCase` entera, los libres de `$Bitmap`), leer (los atributos residentes y no residentes, los dispersos, `$ATTRIBUTE_LIST`, LZNT1), buscar y listar las carpetas (el árbol B de `$I30`), y al montar, decidir si se puede escribir (`vols[v].ro`: 0 o el motivo) |
+| `ntfses64.cas` (NtfsEs64) | escribir: crear, escribir, alargar, cortar, borrar y renombrar archivos y carpetas (el de `ntfsesc.cas`: los registros en la memoria con sus extensiones, la lista de atributos, las listas de trozos, `$Bitmap`, `$MFT:$BITMAP` y la MFT que crece, el árbol B que se parte y se rehace, las vistas de `$Extend`) |
+| `vfs64.cas` | la clase `FS_NTFS` (de Ntfs64) en cada operación; `statfs` con `NTFS_SB_MAGIC` y el motivo de solo leer en `f_spare[0]`; el montaje: FAT, exFAT y, si no, NTFS |
+| `discos64.cas` | `cb_escribe_ya`: escribir por la caché y esos bloques, ya en el disco (el orden de las escrituras de NTFS) |
+| `pruebas_ntfs64.sh`, `programas/ntfsprb.c`, `programas/ntfs/` | las pruebas (abajo); en `programas/ntfs/`, `ntfsmira.py`, `juez.sh`, `azarntfs.py` y `hazntfs64.py` son copias de `nucleo32/fsprueba` de la rama `ntfs-escritura` (44df1a0f; `hazntfs64.py` con `--prueba`, `juez.sh` sin el CRC de los de más de 200 MB, que ntfsmira no lee enteros), y `esperado64.py`, lo que tiene que quedar |
+
+### Lo que cambia de Pentium a 64
+
+- **Los volúmenes son montajes del VFS** (`/nvme0p3`, `/sata0p2`, `/usb0p1`...)
+  y cada archivo, un `Nodo`: su clave es su registro de la MFT más 1 (la raíz,
+  0: el registro 5). Lo abierto lo lleva el VFS; lo que Pentium guardaba en
+  sus fichas va al nodo: lo que mide, la hora, el trozo de la última lectura
+  (y la generación del volumen: si se ha escrito, se tira) y las marcas de
+  escribir (`Nodo.válido`). Hasta 8 volúmenes NTFS a la vez.
+- **Posiciones y tamaños de 64 bits**: se leen y se **escriben** archivos de
+  más de 4 GB (Pentium solo los leía). Los sectores del volumen, de 64 bits
+  (más de 2 TB); los clusters, de 32 (hasta 2^32: 16 TB con los de 4 K).
+- **Los huecos grandes, dispersos**: escribir más allá del final o alargar
+  con `ftruncate` deja un hueco disperso si es de 1 MB o más (la marca de
+  disperso en `$DATA`, con su cabecera de 72 octetos y lo que ocupa de
+  verdad, y el atributo 0x200 en `$STANDARD_INFORMATION`, como hace
+  ntfs-3g): escribir en la posición 6 GB de un archivo nuevo no escribe 6 GB
+  de ceros ni pide 6 GB de disco.
+- **Los nombres, en UTF-8** (en el disco, UTF-16 con las parejas de fuera del
+  plano básico; una mitad suelta, que Windows deja poner, va y vuelve igual),
+  sin mirar mayúsculas con la tabla `$UpCase` **entera** del volumen (se trae
+  al montar: 128 K por volumen), no solo Latin-1. Los nombres de DOS (8+3) no
+  se ven (los nombres cortos de mentira de Pentium, `DOCUME~1`, y su motivo
+  11, sobran en 64). Un nombre que en UTF-8 pasa de 255 octetos no se lista
+  (como Linux: NAME_MAX). Al crear: los de Windows (sin `" * / : < > ? \ |`,
+  sin acabar en punto o espacio, ni CON, PRN, AUX, NUL, COM1..., LPT1...:
+  EINVAL); más de 255 letras, ENAMETOOLONG.
+- **El orden de las escrituras**: en 64 todo pasa por la caché de bloques,
+  que escribe cuando quiere (el vaciador, a los 5 s). Lo de NTFS va por
+  `cb_escribe_ya`: cada escritura, a su sitio en el disco en el momento y en
+  el orden de `NTFS.md` §2 (lo que se ocupa antes que lo que lo usa; los
+  datos antes que el registro; las extensiones antes que el base; al crear,
+  el registro antes que su entrada; al borrar, la entrada primero). Asentar
+  (la marca de sucio puesta, y la quitada) es `cb_vacía`: la caché y la del
+  disco, vaciadas.
+- **La marca de sucio**, como en Pentium: puesta (y asentada) antes del
+  primer cambio de cada operación, y quitada al acabar si nada ha ido mal y
+  **no queda nada abierto y escrito** en el volumen (los nodos con
+  `NV_ESCRITO`: lo de cerrarlos —soltar los clusters de más, la hora, sus
+  entradas en las carpetas al día— se hace al soltar el último, o en fsync,
+  sync y al apagar, que lo dejan todo limpio). Lo que pide el VFS es una
+  operación entera, con su mutex.
+- **Borrar un archivo abierto**, como Linux (lo pide la prueba de ARCHIVOS):
+  sus nombres salen de las carpetas en el momento y su registro (y sus
+  clusters), al soltarlo el último. Si se va la luz en medio, chkdsk ve un
+  registro en uso sin nombres y lo recoge.
+- **El nombre de un archivo con varios** (enlaces duros): el VFS dice qué
+  nodo y en qué carpeta; por qué nombre se llegó a él lo apunta Ntfs64 en
+  cada búsqueda (las 8 últimas), y es el que sale al borrar o renombrar.
+- **La lista de una carpeta** (getdents64) sigue el orden del índice y el
+  último nombre que dio (como Pentium), por la galleta de cada vuelta: si se
+  borra o se crea mientras se lista, no se salta ni se repite nada. «.» y
+  «..», delante.
+- **Las fechas en UTC**: el reloj del sistema de Hispa-64 ya es UTC
+  (`Hora64.real_ns`: el CMOS se lee con su zona, `cmos=utc` si va en UTC, y
+  NTP lo pone en hora); NTFS guarda UTC: se escribe tal cual, sin pasar por la
+  zona (Pentium tenía que pasar la hora de aquí a UTC). Al leer, `stat` da la
+  de `$STANDARD_INFORMATION` en segundos de Unix.
+
+### Cuándo no se escribe (lo mismo que Pentium)
+
+Se monta igual, de solo leer, y se dice por qué: en el arranque
+(`/sata0p1: NTFS 3.1 «Datos», ...; de solo leer: no se cerró bien (sucio):
+que lo revise Windows`) y por **statfs** (abajo). Sucio (`VOLUME_IS_DIRTY` o
+Windows a medias con algo: 0x4036), en hibernación («hibr» en
+`\hiberfil.sys`, o uno de menos de 4 K), el diario (`$LogFile`) sin vaciar,
+`$MFTMirr` distinto, versión que no es la 3.1, registros que no son de 1 o 4
+K, clusters de más de 64 K, índices de menos de 1 K, un volumen más grande
+que su disco; y en 64, el disco sin «escribir» en la línea de órdenes. El
+diario no se toca nunca. Un archivo cifrado (EFS) no se abre (EACCES); uno
+comprimido (LZNT1) se lee y no se cambia (EPERM); un punto de análisis
+(enlace de Windows, OneDrive) no se escribe (EPERM); los del sistema
+(registros 0 a 23 y lo de `$Extend`), tampoco (EPERM).
+
+**Cómo lo lee una ventana** (la de «Discos»): `statfs(ruta)` de cualquier
+cosa del volumen da `f_type` = 0x5346544E (NTFS), `f_flags` con ST_RDONLY (1)
+si es de solo leer, y en **`f_spare[0]`** (el octeto 88 de la `struct
+statfs` de Linux x86-64) el motivo: 0 se puede escribir; 1 algo que no se
+entiende; 4 sucio («no se cerró bien: que lo revise Windows»; también si algo
+ha fallado a medias escribiendo y se ha dejado sucio); 5 en hibernación o con
+el «inicio rápido»; 6 el diario con cambios sin pasar; 9 una versión o forma
+de NTFS que no se escribe; 10 demasiado troceado; 12 el disco no se escribe
+(sin «escribir»). Los textos, en `Ntfs64.texto_motivo`. En los que no son
+NTFS, 0.
+
+### Límites (además de los de Pentium, NTFS.md §4)
+
+- 8 volúmenes NTFS montados a la vez; hasta 2^32 clusters; los libres se
+  cuentan al montar si `$Bitmap` es de hasta 8 MB (64 M clusters: 256 GB con
+  los de 4 K); si es más grande, se cuentan la primera vez que se escribe.
+- No se formatea en NTFS ni se ponen al día `$UsnJrnl` ni las cuotas (como
+  Pentium). No se cambian los atributos de DOS (Pentium sí, con su llamada;
+  en 64 no hay quien lo pida).
+- Lo de POSIX (NTFS.md §6): `stat` con lo que mide y la hora de su último
+  cambio (la misma para las tres, como FAT en el VFS), y `rename` que solo
+  cambia las mayúsculas, **sí**. Los permisos y el dueño (con `$Secure` o los
+  EA de WSL), los enlaces simbólicos (los puntos de análisis se leen como lo
+  que tengan en `$DATA`), el número de nombres en `st_nlink` y el espacio de
+  nombres POSIX (dos nombres que solo cambian en mayúsculas en una carpeta),
+  **no**: el VFS no tiene dónde ponerlos aún.

@@ -3314,5 +3314,8 @@ NUCLEO="$T/HISPA64.BIN" BIEN=$BIEN MAL=$MAL "$AQUI/pruebas_discos64.sh" "$T/disc
 grep -v "^== " "$T/discos.txt"
 read -r b_ m_ <<< "$(sed -n 's/^== DISCOS: \([0-9]*\) bien, \([0-9]*\) mal ==$/\1 \2/p' "$T/discos.txt")"
 if [ -n "$b_" ]; then BIEN=$b_; MAL=$m_; else ko "[h64-discos] pruebas_discos64.sh no ha acabado: $(tail -2 "$T/discos.txt" | paste -sd ' ')"; fi
+# [h64-discos] NTFS de leer y escribir (sección 37): pruebas_ntfs64.sh, con este núcleo
+"$AQUI/pruebas_ntfs64.sh" "$T" > "$T/ntfs64.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ntfs64.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ntfs64.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ntfs64.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
