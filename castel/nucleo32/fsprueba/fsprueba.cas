@@ -380,8 +380,13 @@ módulo FsPrueba
             cierra(14)
             imprimir1("corta: %X\n", r)
         sino si empieza_por(q, "borra:") entonces
-            si es_ntfs entonces r := NtfsEsc.borra(0, q + 6) sino r := Exfat.borra(0, q + 6) fin
-            imprimir3("borra %s: %X motivo %u\n", nat32(q + 6), r, mot())
+            si es_ntfs entonces
+                r := NtfsEsc.borra(0, q + 6)
+                imprimir3("borra %s: %X motivo %u\n", nat32(q + 6), r, mot())
+            sino
+                r := Exfat.borra(0, q + 6)
+                imprimir2("borra %s: %X\n", nat32(q + 6), r)
+            fin
         sino si empieza_por(q, "md:") entonces
             si es_ntfs entonces r := NtfsEsc.crea_carpeta(0, q + 3) sino r := Exfat.crea_carpeta(0, q + 3) fin
             imprimir2("md %s: %X\n", nat32(q + 3), r)
