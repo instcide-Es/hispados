@@ -488,13 +488,15 @@ módulo Pty64
         sino si c = cc(t, VSUSP) y c <> 0 entonces s := SIGTSTP
         fin
         si s = 0 entonces devolver falso fin
-        eco_control(t, c)
+        ; (sin NOFLSH, lo que entraba y lo que salía, fuera, como Linux; luego el eco)
         si lflag(t) yb NOFLSH = 0 entonces
             t.lin_n := 0
             t.cur := 0
             t.hist_ver := 0
             t.listo_n := 0
+            t.sal_n := 0
         fin
+        eco_control(t, c)
         si canónico(t) y con_eco(t) entonces sal_post(t, 10) fin
         t.esc := 0
         t.pend_quiere := 0
@@ -560,7 +562,7 @@ módulo Pty64
             si t.lin_n = 0 entonces t.fin_archivo := 1 sino da_línea(t, falso) fin
             devolver
         fin
-        si c = 10 o c = 13 entonces
+        si c = 10 entonces
             da_línea(t, cierto)
             devolver
         fin
@@ -649,19 +651,27 @@ módulo Pty64
         devolver t
     fin
 
-    ; (con el cerrojo de t) ¿se suelta ya? (sin nadie de ningún lado)
+    ; (con el cerrojo de t) ¿se suelta ya? (sin nadie de ningún lado). El
+    ; orden de los cerrojos es la tabla y luego la terminal (abre_esclavo,
+    ; abre_tty_de): se suelta la de t, se toman los dos en ese orden y se
+    ; mira otra vez (entre medias, otro la puede haber abierto: la revisión
+    ; de DeepSeek, 30/11)
     función suelta_si(t: puntero a Pty, b: nat64)
         variable libre: bool
-        variable bt: nat64
+        variable bt, b2: nat64
         libre := t.maestros = 0 y t.esclavos = 0 y t.usos = 0
         suelta(dirección(t.cerrojo), b)
+        si no libre entonces devolver fin
+        bt := toma(dirección(tabla_cerrojo))
+        b2 := toma(dirección(t.cerrojo))
+        libre := t.maestros = 0 y t.esclavos = 0 y t.usos = 0 y t.n < MAX_PTY y ptys[t.n] = nat64(t)
         si libre entonces
-            bt := toma(dirección(tabla_cerrojo))
-            si t.n < MAX_PTY y ptys[t.n] = nat64(t) entonces
-                ptys[t.n] := 0
-                abiertas := abiertas - 1
-            fin
-            suelta(dirección(tabla_cerrojo), bt)
+            ptys[t.n] := 0
+            abiertas := abiertas - 1
+        fin
+        suelta(dirección(t.cerrojo), b2)
+        suelta(dirección(tabla_cerrojo), bt)
+        si libre entonces
             libera(puntero(t.sal))
             libera(puntero(nat64(t)))
         fin
@@ -776,6 +786,10 @@ módulo Pty64
         fin
         b := toma(dirección(t.cerrojo))
         suelta(dirección(tabla_cerrojo), bt)
+        si t.maestros = 0 o t.colgada <> 0 entonces
+            suelta(dirección(t.cerrojo), b)
+            devolver falso                      ; (colgada: la consola)
+        fin
         t.esclavos := t.esclavos + 1
         suelta(dirección(t.cerrojo), b)
         obj := nat64(t)
@@ -811,10 +825,6 @@ módulo Pty64
             fin
         sino
             si t.esclavos > 0 entonces t.esclavos := t.esclavos - 1 fin
-        fin
-        si t.maestros = 0 y t.esclavos = 0 y t.usos = 0 entonces
-            suelta_si(t, b)
-            devolver
         fin
         t.usos := t.usos + 1
         suelta(dirección(t.cerrojo), b)
@@ -1301,7 +1311,7 @@ módulo Pty64
         variable n: nat64
         ceros_mem(k, 144)
         pon_m64(k + 16, 1)
-        pon_m32(k + 24, 0x2000 ob 0x1B6)        ; S_IFCHR, 0666 (en Linux, 0620 para pts)
+        si clase = F_PTY_M entonces pon_m32(k + 24, 0x2000 ob 0x1B6) sino pon_m32(k + 24, 0x2000 ob 0x190) fin     ; S_IFCHR: 0666 /dev/ptmx, 0620 /dev/pts/N
         si clase = F_PTY_M entonces
             pon_m64(k + 40, 0x502)
         sino

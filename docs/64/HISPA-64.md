@@ -7151,8 +7151,22 @@ Oficina 64 (`h64-oficina`, que se ha juntado en esta rama: `tema.h`, `ui.c`,
   campana y la lista de hoy. Las capturas, para Carlos, en
   `Pruebas/Pendientes/Capturas/Terminal-64/`.
 
+- **DeepSeek de abogado del diablo** (`pty64.cas`): una carrera de verdad
+  (soltar la terminal mientras otro la abría por `/dev/tty`: ahora se mira
+  otra vez con los dos cerrojos, en su orden), SIGHUP al cerrar el maestro
+  aunque no quede nadie, vaciar lo que sale con Ctrl+C (sin NOFLSH), el CR
+  sin ICRNL ya no da la línea y `/dev/pts/N` con 0620, como Linux.
+  Contrastado con el código; lo demás que dijo es lo de las sesiones
+  (abajo) o detalles sin efecto (EFAULT al leer).
+
 ### Lo que queda
 
+- **Las sesiones de verdad**: el núcleo no guarda la sesión de cada proceso
+  (`setsid` pone el grupo; `getsid` da el grupo), así que la terminal de
+  control se apunta por el grupo del que la toma, y `/dev/tty` mira primero
+  los descriptores 0, 1 y 2. Va para el Terminal y los intérpretes; para
+  control de trabajos completo hará falta el campo de la sesión (es de
+  `procesos.cas`: con la 0.13.3 o `h64-estable`).
 - Juntar `vt64.c` con el `vt.c` de Pentium (que SSH.BIN y el Terminal usen
   uno) cuando llegue la junta de Pentium 0.8.16; el cliente SSH dentro del
   Terminal (el plan, tanda 7).
