@@ -2570,20 +2570,11 @@ módulo NtfsEsc
             fin
             rl_n[R_ÍNDICE] := 0
         fin
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces
-            fallo := cierto
-            devolver NINGUNO
-        fin
-        r := reg(s, kb)
-        si r[offb + 8] <> 0 entonces
-            motivo := MOTIVO_TROCEADO           ; (un $BITMAP de índice no residente: no se cambia aquí)
-            devolver NINGUNO
-        fin
-        ; los bloques que hay
+        ; los bloques que hay; el primero libre
         n := (rl_vcns(R_ÍNDICE) << vols[v].cbits) div vols[v].indx_tam
-        vo := offb + p16(r + offb + 20)
         b := 0
-        mientras b < n y b < p32(r + offb + 16) * 8 y r[vo + (b >> 3)] yb (1 << (b yb 7)) <> 0 hacer b := b + 1 fin
+        mientras b < n y b < ibm_tam(s) * 8 y ibm_bit(s, b) hacer b := b + 1 fin
+        si fallo entonces devolver NINGUNO fin
         si b >= n entonces
             ; crece: un cuarto más (de 1 a 16 bloques)
             nuevos := n div 4
@@ -2595,38 +2586,138 @@ módulo NtfsEsc
             si no rl_escribe(R_ÍNDICE, s, AT_ÍNDICE, "$I30", 0, bytes, 0, bytes) entonces devolver NINGUNO fin
             n := bytes div vols[v].indx_tam
             ; $BITMAP: un bit por bloque, en octetos de 8 en 8
-            si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces
-                fallo := cierto
-                devolver NINGUNO
-            fin
-            r := reg(s, kb)
             i := ((n + 63) div 64) * 8
-            si i > p32(r + offb + 16) entonces
-                si no estira_valor(r, offb, i) entonces
-                    motivo := MOTIVO_TROCEADO
+            si i > ibm_tam(s) entonces
+                si no ibm_crece(s, i) entonces
+                    si motivo = 0 entonces motivo := MOTIVO_TROCEADO fin
                     fallo := cierto
                     devolver NINGUNO
                 fin
             fin
-            inos[s].cambio[kb] := cierto
-            vo := offb + p16(r + offb + 20)
         fin
-        r[vo + (b >> 3)] := r[vo + (b >> 3)] ob (1 << (b yb 7))
-        inos[s].cambio[kb] := cierto
+        si no ibm_pon(s, b, cierto) entonces devolver NINGUNO fin
         devolver b
     fin
 
-    ; el bloque b, sin usar en $BITMAP (en la memoria)
+    ; el bloque b, sin usar en $BITMAP
     función suelta_bloque(s: nat32, b: nat32): bool
-        variable kb, offb, vo: nat32
+        si b >= ibm_tam(s) * 8 entonces devolver falso fin
+        devolver ibm_pon(s, b, falso)
+    fin
+
+    ; ---- el $BITMAP del índice ($I30): residente (en el registro) o no (en clusters) ----
+    ; lo que mide (octetos; 0 si no está)
+    función ibm_tam(s: nat32): nat32
+        variable kb, offb: nat32
+        variable r: puntero a byte
+        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver 0 fin
+        r := reg(s, kb)
+        si r[offb + 8] = 0 entonces devolver p32(r + offb + 16) fin
+        si p32(r + offb + 52) <> 0 entonces devolver 0 fin
+        devolver p32(r + offb + 48)
+    fin
+
+    ; el sector (del volumen) donde está el octeto i de un $BITMAP no residente
+    ; (sus trozos, en R_LISTA)
+    función ibm_sector(s: nat32, i: nat32): nat32
+        variable lcn, q, v: nat32
+        v := inos[s].v
+        si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces
+            fallo := cierto
+            devolver NINGUNO
+        fin
+        si no rl_lcn_de(R_LISTA, i >> vols[v].cbits, lcn, q) o lcn = NINGUNO entonces
+            fallo := cierto
+            devolver NINGUNO
+        fin
+        devolver sec_de(v, lcn, i yb (cs(v) - 1))
+    fin
+
+    ; ¿está en uso el bloque b?
+    función ibm_bit(s: nat32, b: nat32): bool
+        variable kb, offb, sec: nat32
         variable r: puntero a byte
         si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver falso fin
         r := reg(s, kb)
-        si r[offb + 8] <> 0 o b >= p32(r + offb + 16) * 8 entonces devolver falso fin
-        vo := offb + p16(r + offb + 20)
-        r[vo + (b >> 3)] := r[vo + (b >> 3)] yb (nob (1 << (b yb 7)))
-        inos[s].cambio[kb] := cierto
+        si r[offb + 8] = 0 entonces devolver r[offb + p16(r + offb + 20) + (b >> 3)] yb (1 << (b yb 7)) <> 0 fin
+        ; (no residente: su sector; el último leído se guarda)
+        sec := ibm_sector(s, b >> 3)
+        si sec = NINGUNO entonces devolver cierto fin
+        si ibm_s <> sec o ibm_v <> inos[s].v entonces
+            si no lee_sec(inos[s].v, sec, 1, ibm_buf) entonces devolver cierto fin
+            ibm_s := sec
+            ibm_v := inos[s].v
+        fin
+        devolver ibm_buf[(b >> 3) yb 511] yb (1 << (b yb 7)) <> 0
+    fin
+    variable ibm_buf: arreglo [512] de byte
+    variable ibm_s: nat32 = 0xFFFFFFFF
+    variable ibm_v: nat32 = 0xFFFFFFFF
+
+    ; pone (o quita) el bit del bloque b
+    función ibm_pon(s: nat32, b: nat32, uno: bool): bool
+        variable kb, offb, sec, vo, m: nat32
+        variable r: puntero a byte
+        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        r := reg(s, kb)
+        m := 1 << (b yb 7)
+        si r[offb + 8] = 0 entonces
+            vo := offb + p16(r + offb + 20) + (b >> 3)
+            si uno entonces r[vo] := r[vo] ob m sino r[vo] := r[vo] yb (nob m) fin
+            inos[s].cambio[kb] := cierto
+            devolver cierto
+        fin
+        sec := ibm_sector(s, b >> 3)
+        si sec = NINGUNO entonces devolver falso fin
+        si no lee_sec(inos[s].v, sec, 1, ibm_buf) entonces devolver falso fin
+        si uno entonces ibm_buf[(b >> 3) yb 511] := ibm_buf[(b >> 3) yb 511] ob m sino ibm_buf[(b >> 3) yb 511] := ibm_buf[(b >> 3) yb 511] yb (nob m) fin
+        si no escribe_sec(inos[s].v, sec, 1, ibm_buf) entonces devolver falso fin
+        ibm_s := sec
+        ibm_v := inos[s].v
         devolver cierto
+    fin
+
+    ; el $BITMAP del índice crece hasta «bytes» (lo nuevo, a cero)
+    función ibm_crece(s: nat32, bytes: nat32): bool
+        variable kb, offb, v, tam, asig, x, i, sec: nat32
+        variable r: puntero a byte
+        v := inos[s].v
+        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver falso fin
+        r := reg(s, kb)
+        si r[offb + 8] = 0 entonces
+            si estira_valor(r, offb, bytes) entonces
+                inos[s].cambio[kb] := cierto
+                devolver cierto
+            fin
+            motivo := MOTIVO_TROCEADO
+            devolver falso
+        fin
+        tam := p32(r + offb + 48)
+        asig := p32(r + offb + 40)
+        si p32(r + offb + 52) <> 0 o p32(r + offb + 60) <> 0 entonces devolver falso fin
+        si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces devolver falso fin
+        ; (los clusters que falten, a cero)
+        si bytes > asig entonces
+            x := clusters_para(v, 0, bytes)
+            i := rl_n[R_LISTA]
+            si no alarga_rl(v, R_LISTA, x, x) entonces devolver falso fin
+            asig := rl_vcns(R_LISTA) << vols[v].cbits
+        fin
+        ; lo que pasa de lo que medía, a cero en el disco
+        i := tam
+        mientras i < bytes hacer
+            sec := ibm_sector(s, i)
+            si sec = NINGUNO entonces devolver falso fin
+            si no lee_sec(v, sec, 1, ibm_buf) entonces devolver falso fin
+            llenar(dirección(ibm_buf[i yb 511]), 512 - (i yb 511), 0)
+            si no escribe_sec(v, sec, 1, ibm_buf) entonces devolver falso fin
+            i := (i + 512) yb (nob 511)
+        fin
+        ibm_s := NINGUNO
+        devolver rl_escribe(R_LISTA, s, AT_BITMAP, "$I30", 0, bytes, 0, bytes)
     fin
 
     ; parte las entradas de tnodo (tl octetos, con la del final) en dos: las
@@ -2851,22 +2942,15 @@ módulo NtfsEsc
 
     ; los bloques en uso del índice (según $BITMAP), al pozo
     función llena_pozo(s: nat32): bool
-        variable kb, offb, vo, n, b: nat32
-        variable r: puntero a byte
+        variable kb, offb, n, b: nat32
         pozo_n := 0
         pozo_i := 0
         si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver cierto fin
-        r := reg(s, kb)
-        si r[offb + 8] <> 0 entonces
-            motivo := MOTIVO_TROCEADO
-            devolver falso
-        fin
         si no idx_trozos(s) entonces devolver falso fin
         n := (rl_vcns(R_ÍNDICE) << vols[inos[s].v].cbits) div vols[inos[s].v].indx_tam
-        vo := offb + p16(r + offb + 20)
         b := 0
-        mientras b < n y b < p32(r + offb + 16) * 8 hacer
-            si r[vo + (b >> 3)] yb (1 << (b yb 7)) <> 0 entonces
+        mientras b < n y b < ibm_tam(s) * 8 hacer
+            si ibm_bit(s, b) entonces
                 si pozo_n >= 4096 entonces
                     motivo := MOTIVO_TROCEADO
                     devolver falso
@@ -2949,6 +3033,16 @@ módulo NtfsEsc
             fin
         fin
         si busca(s, AT_BITMAP, "$I30", 0, k, off) entonces
+            si reg(s, k)[off + 8] <> 0 entonces
+                ; (no residente: sus clusters, para soltar)
+                si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces devolver falso fin
+                i := 0
+                mientras i < rl_n[R_LISTA] hacer
+                    si no suelta_luego(rl_lcn[R_LISTA][i], rl_len[R_LISTA][i]) entonces devolver falso fin
+                    i := i + 1
+                fin
+                si no busca(s, AT_BITMAP, "$I30", 0, k, off) entonces devolver falso fin
+            fin
             quita(reg(s, k), off)
             inos[s].cambio[k] := cierto
             si inos[s].n > 1 entonces inos[s].relista := cierto fin
@@ -3401,6 +3495,7 @@ módulo NtfsEsc
         motivo := 0
         fallo := falso
         Ntfs.fallo := falso
+        ibm_s := NINGUNO
         si evs[v].roto entonces
             motivo := MOTIVO_SUCIO
             devolver PROTEGIDO
