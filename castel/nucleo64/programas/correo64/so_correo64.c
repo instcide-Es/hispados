@@ -320,11 +320,12 @@ static int renglon_plano(int fd, char *b, int cabe)
 		if (poll(&q, 1, 15000) != 1 || read(fd, &c, 1) != 1)
 			return -1;
 		b[k++] = c;
-		if (c == '\n')
-			break;
+		if (c == '\n') {
+			b[k] = 0;
+			return k;
+		}
 	}
-	b[k] = 0;
-	return k;
+	return -1;		/* (un renglón de más de lo que cabe: no se sigue) */
 }
 
 static int hay_mas(int fd)

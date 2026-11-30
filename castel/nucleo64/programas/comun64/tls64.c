@@ -264,6 +264,30 @@ static unsigned char *lee_todo(const char *ruta, size_t *n)
 	return b;
 }
 
+/* el archivo de las autoridades del usuario, para añadir: sin seguir enlaces
+ * y solo si es suyo (en /tmp, sin casa, otro podría haberlo puesto antes) */
+static FILE *abre_propias(const char *ruta)
+{
+	int fd = open(ruta, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
+	struct stat st;
+
+	if (fd < 0)
+		return NULL;
+	if (fstat(fd, &st) || st.st_uid != getuid() || !S_ISREG(st.st_mode) || (st.st_mode & 022)) {
+		close(fd);
+		return NULL;
+	}
+	return fdopen(fd, "a");
+}
+
+/* ¿se puede leer como del usuario? (suyo, no un enlace, sin escritura de otros) */
+static int es_propio(const char *ruta)
+{
+	struct stat st;
+
+	return !lstat(ruta, &st) && S_ISREG(st.st_mode) && st.st_uid == getuid() && !(st.st_mode & 022);
+}
+
 int tls64_autoridades(const char *ruta)
 {
 	size_t n;
@@ -307,7 +331,7 @@ static void anclas_inicia(void)
 		memcpy(anclas, TAs, sizeof TAs);
 		n_anclas = TAs_NUM;
 	}
-	if (propias(r, sizeof r))
+	if (propias(r, sizeof r) && es_propio(r))
 		tls64_autoridades(r);
 	e = getenv("HISPA_CA");
 	if (e && e[0])
@@ -499,6 +523,9 @@ tls64 *tls64_abre(int fd, const char *nombre, int plazo_ms, int *codigo, char *e
 		return NULL;
 	}
 	anclas_inicia();
+	free(rech);		/* (el rechazado es solo el de esta conexión) */
+	rech = NULL;
+	n_rech = 0;
 	t->fd = fd;
 	e = &t->cc.eng;
 	br_ssl_client_zero(&t->cc);
@@ -586,7 +613,7 @@ int tls64_envia(tls64 *t, const void *d, size_t n)
 		n -= k;
 	}
 	br_ssl_engine_flush(e, 0);
-	return bomba(t, BR_SSL_SENDAPP | BR_SSL_RECVAPP, 30000, 30000) < 0 && (br_ssl_engine_current_state(e) & BR_SSL_CLOSED) ? TLS64_E_CORTADA : 0;
+	return bomba(t, BR_SSL_SENDAPP | BR_SSL_RECVAPP, 30000, 30000) < 0 ? TLS64_E_CORTADA : 0;
 }
 
 int tls64_pendiente(tls64 *t)
@@ -599,15 +626,17 @@ int tls64_recibe(tls64 *t, void *d, size_t cabe, int espera_ms)
 	br_ssl_engine_context *e = &t->cc.eng;
 	unsigned char *b;
 	size_t k;
-	int r = bomba(t, BR_SSL_RECVAPP, espera_ms, espera_ms > 60000 ? espera_ms : 60000);
+	/* (el plazo de lo que falta de un registro ya empezado, siempre más que la espera) */
+	int r = bomba(t, BR_SSL_RECVAPP, espera_ms, espera_ms + 60000);
 
 	if (r == TLS64_ESPERA)
 		return r;
 	if (r < 0) {
-		/* cerrado bien (close_notify) o el otro ha cerrado: 0 */
-		if (t->cerrado || br_ssl_engine_last_error(e) == BR_ERR_OK)
+		/* cerrado bien (close_notify) o el otro ha cerrado: 0; un plazo
+		 * cumplido a medias o un error, error */
+		if (t->cerrado || ((br_ssl_engine_current_state(e) & BR_SSL_CLOSED) && br_ssl_engine_last_error(e) == BR_ERR_OK))
 			return 0;
-		return r;
+		return r < 0 ? r : TLS64_E_CORTADA;
 	}
 	b = br_ssl_engine_recvapp_buf(e, &k);
 	if (k > cabe)
@@ -684,14 +713,13 @@ int tls64_importa(const char *ruta)
 		free(b);
 		return -1;
 	}
-	f = fopen(propias(r, sizeof r), "a");
+	f = abre_propias(propias(r, sizeof r));
 	if (!f || fwrite(b, 1, n, f) != n) {
 		if (f)
 			fclose(f);
 		free(b);
 		return -1;
 	}
-	fchmod(fileno(f), 0600);
 	if (n && b[n - 1] != '\n')
 		fputc('\n', f);
 	free(b);
@@ -710,10 +738,9 @@ int tls64_confia(const char *ruta)
 		return -1;
 	if (!ruta)
 		ruta = propias(r, sizeof r);
-	f = fopen(ruta, "a");
+	f = abre_propias(ruta);
 	if (!f)
 		return -1;
-	fchmod(fileno(f), 0600);
 	fputs("-----BEGIN CERTIFICATE-----\n", f);
 	for (i = 0; i < n_rech; i += 3) {
 		unsigned v = (unsigned)rech[i] << 16 | (i + 1 < n_rech ? (unsigned)rech[i + 1] << 8 : 0) | (i + 2 < n_rech ? rech[i + 2] : 0);

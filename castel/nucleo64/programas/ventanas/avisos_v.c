@@ -34,6 +34,7 @@ static struct {
 } avz_v[AVV_MAX_VISTAS];
 static int avz_mas;			/* los que no caben */
 static int avz_arrancado = -2;		/* la sesión para la que se han lanzado los de fondo */
+static void avz_sanea(av_aviso *a);
 
 /* (las rayas y los polígonos del lienzo van en dieciseisavos de punto) */
 static void avz_ln(lienzo *l_, int x0, int y0, int x1, int y1, int g, u32 c)
@@ -285,6 +286,7 @@ static void avisos_mira(void)
 			av_aviso *a = &avz->a[i];
 
 			if (a->estado == AV_NUEVO) {
+				avz_sanea(a);
 				a->estado = AV_VISTO;
 				avz_hasta[i] = a->fijo ? 0 : ahora + 8;
 				if (avz_es_suyo(a)) {
@@ -312,6 +314,10 @@ static void avisos_pinta(void)
 
 	if (!avz || avz == MAP_FAILED || entrada)
 		return;
+	hv_toma(&avz->cerrojo);
+	for (i = 0; i < avz_n_vistas; i++)
+		avz_sanea(&avz->a[avz_v[i].k]);
+	hv_suelta(&avz->cerrojo);
 	for (i = 0; i < avz_n_vistas; i++) {
 		av_aviso *a = &avz->a[avz_v[i].k];
 		int x = avz_v[i].x, y = avz_v[i].y, an = avz_v[i].an, al = avz_v[i].al, u = lz_ui_alto(), ty;
@@ -363,16 +369,39 @@ static void avisos_pinta(void)
  * hacer que se arranque otra cosa, como ADMIN o INSTALAR, con un clic) */
 static int avz_vale_orden(const char *o)
 {
+	/* los programas, sin nada detrás; y las dos órdenes de los avisos de la
+	 * Agenda (posponer y hecho: números y letras de un UID). Nada más: así
+	 * un aviso no puede hacer que se importe una autoridad (--importa) ni
+	 * se abra un archivo cualquiera */
 	static const char *const vale[] = { "/CORREO", "/AGENDA", "/PLUMA", "/CUENTAS", "/NOTAS", "/NAVEGADOR", "/REDWIFI" };
 	unsigned i;
+	const char *p;
 
-	for (i = 0; i < sizeof vale / sizeof vale[0]; i++) {
-		size_t n = strlen(vale[i]);
-
-		if (!strncmp(o, vale[i], n) && (o[n] == 0 || o[n] == '='))
+	for (i = 0; i < sizeof vale / sizeof vale[0]; i++)
+		if (!strcmp(o, vale[i]))
 			return 1;
-	}
-	return 0;
+	if (strncmp(o, "/AGENDA=--pospon=", 17) && strncmp(o, "/AGENDA=--hecho=", 16))
+		return 0;
+	for (p = strchr(o + 9, '=') + 1; *p; p++)
+		if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '-' || *p == '_' ||
+		      *p == '.' || *p == '@' || *p == '='))
+			return 0;
+	return 1;
+}
+
+/* las cadenas de un aviso, acabadas en su sitio (las escribe cualquiera) */
+static void avz_sanea(av_aviso *a)
+{
+	int j;
+
+	a->programa[sizeof a->programa - 1] = 0;
+	a->clave[sizeof a->clave - 1] = 0;
+	a->titulo[sizeof a->titulo - 1] = 0;
+	a->texto[sizeof a->texto - 1] = 0;
+	for (j = 0; j < 2; j++)
+		a->boton[j][sizeof a->boton[j] - 1] = 0;
+	for (j = 0; j < 3; j++)
+		a->orden[j][sizeof a->orden[j] - 1] = 0;
 }
 
 static int avisos_pulsa(int x, int y)
@@ -384,6 +413,7 @@ static int avisos_pulsa(int x, int y)
 	for (i = 0; i < avz_n_vistas; i++) {
 		av_aviso *a = &avz->a[avz_v[i].k];
 		const char *orden = NULL;
+		char copia_o[200], tit[96];
 
 		if (x < avz_v[i].x || x >= avz_v[i].x + avz_v[i].an || y < avz_v[i].y || y >= avz_v[i].y + avz_v[i].al)
 			continue;
@@ -397,13 +427,17 @@ static int avisos_pulsa(int x, int y)
 			orden = j < 2 ? a->orden[j] : a->orden[2];
 			di("aviso «%s»: %s%s%s", a->titulo, j < 2 ? "el botón «" : "un clic", j < 2 ? a->boton[j] : "", j < 2 ? "»" : "");
 		}
+		/* la orden, copiada con el cerrojo (y luego se mira y se lanza la copia) */
 		hv_toma(&avz->cerrojo);
+		avz_sanea(a);
+		copia(copia_o, orden ? orden : "", sizeof copia_o);
+		copia(tit, a->titulo, sizeof tit);
 		a->estado = AV_QUITADO;
 		hv_suelta(&avz->cerrojo);
-		if (orden && orden[0] && avz_vale_orden(orden))
-			lanza(orden);
-		else if (orden && orden[0])
-			di("aviso «%s»: «%s» no se lanza (no es un programa de la casa)", a->titulo, orden);
+		if (copia_o[0] && avz_vale_orden(copia_o))
+			lanza(copia_o);
+		else if (copia_o[0])
+			di("aviso «%s»: «%s» no se lanza (no es una orden de las de los avisos)", tit, copia_o);
 		avz_dana();
 		return 1;
 	}
