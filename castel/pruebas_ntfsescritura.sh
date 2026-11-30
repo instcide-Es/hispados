@@ -91,8 +91,8 @@ if $J $X/a.img > $X/c.juez 2>&1 && [ "$(grep -c '^A .Mil quinientos.archivo núm
   ok "NTFS, 850 borrados: sano para los jueces, y quedan los 800 que tenían que quedar"
 else ko "NTFS, 850 borrados: no está bien:"; sed 's/^/        /' $X/c.juez | head -8; fi
 S=$X/d.sal
-ntfs a.img 'borramuchos:\Mil quinientos=1500' 'rd:\Mil quinientos' > $S
-mira "NTFS: borrar los que quedan de una carpeta de 1500 y la carpeta" "^borramuchos: 1500, 700 mal$" "^rd .Mil quinientos: 0$"
+ntfs a.img 'borralista:\Mil quinientos' 'rd:\Mil quinientos' > $S
+mira "NTFS: borrar los 800 que quedan de una carpeta mientras se lista (como DEL *.*: la lista sigue por nombre, aunque el índice se rehaga) y la carpeta" "^borralista: 800 borrados, 0 mal$" "^rd .Mil quinientos: 0$"
 if $J $X/a.img > $X/d.juez 2>&1; then ok "NTFS, la carpeta vaciada y borrada: sano para los jueces"; else ko "NTFS, la carpeta vaciada: no está bien:"; sed 's/^/        /' $X/d.juez | head -8; fi
 # 1c. otras formas: clusters de 512 y de 64 K, registros de 4 K, en una partición
 for c in "512:--cluster 512" "65536:--cluster 65536" "reg4k:--sector 4096" "part:--inicio 2048"; do

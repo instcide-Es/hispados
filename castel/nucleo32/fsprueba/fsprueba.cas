@@ -274,6 +274,33 @@ módulo FsPrueba
         imprimir2("borramuchos: %u, %u mal\n", n, malos)
     fin
 
+    función borra_listando(c: puntero a byte)
+        variable m, tam, atr, pos, n, r, hechos, malos: nat32
+        variable carpeta: bool
+        variable nombre: arreglo [1100] de byte
+        m := abre(c, PARA_LEER, 13, tam, carpeta, atr)
+        si es_error(m) entonces
+            imprimir1("borralista: error %X\n", m)
+            devolver
+        fin
+        hechos := 0
+        malos := 0
+        pos := 0
+        mientras cierto hacer
+            n := entrada(13, pos)
+            si es_error(n) o n = 0 entonces romper fin
+            si ent[13] yb 0x10 = 0 entonces
+                copiar(nombre, c)
+                concatenar(nombre, "\\")
+                concatenar(nombre, largo)
+                si es_ntfs entonces r := NtfsEsc.borra(0, nombre) sino r := Exfat.borra(0, nombre) fin
+                si r = 0 entonces hechos := hechos + 1 sino malos := malos + 1 fin
+            fin
+        fin
+        cierra(13)
+        imprimir2("borralista: %u borrados, %u mal\n", hechos, malos)
+    fin
+
     función orden(q: puntero a byte)
         variable m, tam, atr, r, c, l, pos, n: nat32
         variable carpeta: bool
@@ -376,6 +403,9 @@ módulo FsPrueba
             ; muchos:CARPETA=N : N archivos pequeños nuevos en esa carpeta
             parte_igual(q + 7)
             muchos(número(ruta2))
+        sino si empieza_por(q, "borralista:") entonces
+            ; borralista:CARPETA - como DEL CARPETA\*.*: lista la carpeta y, mientras, borra cada archivo
+            borra_listando(q + 11)
         sino si empieza_por(q, "borramuchos:") entonces
             parte_igual(q + 12)
             borra_muchos(número(ruta2))
