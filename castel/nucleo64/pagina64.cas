@@ -51,6 +51,11 @@ módulo Pagina64
 
     público variable raíz: nat64                ; la PML4 en uso (física)
     público variable tablas: nat32              ; las tablas de páginas pedidas
+    ; [estable] las mismas, por zonas (según la dirección para la que se
+    ; pidieron): 0 el mapa directo, 1 los dispositivos, 2 los grandes del
+    ; montón, 3 los descriptores, 4 las pilas, 5 lo demás (el núcleo)
+    público variable tablas_zona: arreglo [6] de nat32
+    público variable disp_usado: nat64          ; lo gastado de la zona de los dispositivos (octetos)
     público variable hay_pat: bool
     público variable dm_1g, dm_2m, dm_4k: nat32 ; las páginas del mapa directo, por tamaños
     público variable quitado: nat64             ; el tamaño de lo último que ha quitado desmapea
@@ -151,7 +156,19 @@ módulo Pagina64
     fin
 
     ; una tabla nueva, a cero (física); si no hay memoria, se para
-    función nueva(): nat64
+    función zona_de(v: nat64): nat32
+        variable z: nat64
+        z := (v >> 40) yb 0xFF
+        si v >> 47 = 0 entonces devolver 5 fin
+        si z < 0xC0 entonces devolver 0 fin
+        si z < 0xC8 entonces devolver 1 fin
+        si z < 0xD0 entonces devolver 2 fin
+        si z < 0xE0 entonces devolver 3 fin
+        si z < 0xF0 entonces devolver 4 fin
+        devolver 5
+    fin
+
+    función nueva(v: nat64): nat64
         variable f: nat64
         variable t: puntero a nat64
         variable i: nat32
@@ -167,6 +184,8 @@ módulo Pagina64
             i := i + 1
         fin
         tablas := tablas + 1
+        i := zona_de(v)
+        tablas_zona[i] := tablas_zona[i] + 1
         devolver f
     fin
 
@@ -187,7 +206,7 @@ módulo Pagina64
             e := t[índice(v, n)]
             si e yb PRESENTE = 0 entonces
                 si no crea entonces devolver nulo fin
-                e := nueva() ob PRESENTE ob ESCRIBIR
+                e := nueva(v) ob PRESENTE ob ESCRIBIR
                 t[índice(v, n)] := e
             sino si e yb GRANDE <> 0 entonces
                 devolver nulo
@@ -274,12 +293,44 @@ módulo Pagina64
         si derribo <> 0 entonces llama2(derribo, v, n) fin
     fin
 
+    ; [estable] las n páginas de 4 KB desde v, fuera de la TLB de TODOS los
+    ; procesadores, también de este (más de 32: la TLB entera, con lo global);
+    ; sin ningún cerrojo tomado. Con las interrupciones quitadas de principio a
+    ; fin: el hilo no cambia de procesador entre vaciar la de este y avisar a
+    ; los demás. (Antes: «desmapea_aquí» varias veces y luego «avisa_tlb»: si
+    ; el hilo cambiaba de procesador a medias, el segundo se quedaba con las
+    ; primeras páginas en su TLB —«avisa_tlb» no vacía la del que avisa—, y el
+    ; sitio de una pila se vuelve a usar)
+    público función vacía_tlb(v: nat64, n: nat64)
+        variable b, i: nat64
+        b := sin_ints()
+        si n > 32 entonces
+            ensamblador
+                mov rax, cr4
+                mov rcx, rax
+                and rcx, -129
+                mov cr4, rcx
+                mov cr4, rax
+                mov rax, cr3
+                mov cr3, rax
+            fin
+        sino
+            i := 0
+            mientras i < n hacer
+                invlpg(v + (i << 12))
+                i := i + 1
+            fin
+        fin
+        si derribo <> 0 entonces llama2(derribo, v, n) fin
+        restaura(b)
+    fin
+
     ; quita la página de v de las tablas y de la TLB de todos los procesadores
     ; (sin ningún cerrojo tomado); devuelve su física (o nob 0), como desmapea_aquí
     público función desmapea(v: nat64): nat64
         variable r: nat64
         r := desmapea_aquí(v)
-        si r <> nob nat64(0) entonces avisa_tlb(v, 1) fin
+        si r <> nob nat64(0) entonces vacía_tlb(v, 1) fin
         devolver r
     fin
 
@@ -339,7 +390,7 @@ módulo Pagina64
             f[k] := desmapea_aquí(base + nat64(k) * K4)
             k := k + 1
         fin
-        avisa_tlb(base, PÁGINAS_PILA)
+        vacía_tlb(base, PÁGINAS_PILA)       ; ([estable] también la de este: el sitio se vuelve a usar)
         k := 0
         mientras k < PÁGINAS_PILA hacer
             si f[k] <> nob nat64(0) entonces devuelve(f[k]) fin
@@ -433,6 +484,7 @@ módulo Pagina64
             fin
         fin
         próx_disp := (v + G1 - 1) yb (nob nat64(G1 - 1))
+        disp_usado := próx_disp - 0xFFFFC00000000000
         devolver v0 + (f yb 4095)
     fin
 
@@ -489,7 +541,7 @@ módulo Pagina64
     ; (mapea_directo con cada trozo de RAM)
     público función empieza_núcleo()
         variable v, fl: nat64
-        raíz := nueva()
+        raíz := nueva(0)
         v := abajo(k_ini)
         mientras v < arriba(k_fin) hacer
             si (v < k_tablas o v >= k_tablas + TABLAS_ARRANQUE) y (v < k_guarda o v >= k_pila) entonces

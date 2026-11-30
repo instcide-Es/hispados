@@ -1123,7 +1123,7 @@ módulo Procesos
                 f[j] := desmapea_aquí(v + d + j * 4096)
                 j := j + 1
             fin
-            avisa_tlb(v + d, j)
+            vacía_tlb(v + d, j)                ; ([estable] también la de este: el sitio se vuelve a usar)
             k := 0
             mientras k < j hacer
                 si f[k] <> nob nat64(0) entonces

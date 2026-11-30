@@ -474,6 +474,7 @@ if [ $c = 85 ] && hay $S "^Hispa-64 0.13.2 ─ Copyright (C) 2026 Carlos Sanz y 
    && hay $S "^Páginas: de 4 KB, puesta, leída, quitada y puesta en otro marco (la TLB, al día); de 2 MB, también; de 1 GB, no (el procesador no las tiene)$" \
    && hay $S "^  el código del núcleo, sin escribir: sí; los datos, sin ejecutar: sí; la guarda de la pila, sin poner: sí$" \
    && hay $S "^Montón: 2000 reservas y liberaciones al azar .*, comprobadas; al acabar, 0 en uso y la memoria física, la de antes" \
+   && hay $S "^Montón: los sitios de los grandes se vuelven a usar: 1800 bloques .* en sitios ya usados; en la segunda mitad, la zona (.*) crece [0-9]* KB y las tablas de páginas, [01]$" \
    && hay $S "Punto de parada (int3) número 1 .*: atendido, sigue." && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "por multiboot con 128 MB: en la mitad alta, «$(serie $S | grep '^Memoria:')», sin la identidad, las páginas de 4 KB y 2 MB, el montón y «todo en orden» (código 42)"
 else ko "por multiboot con 128 MB no dice lo que debe (código $c): $(serie $S | grep -E 'Memoria:|Páginas|Montón|parado' | paste -sd ' ')"; fi
@@ -2820,7 +2821,7 @@ arr12 "$E12/g1.txt" "$US12" "$E12/varss.fd" "VENTANAS: en marcha" "" -nic none; 
 arr12 "$E12/g2.txt" "$US12" "$E12/varss.fd" "VENTANAS: en marcha" "" -nic none; c2=$?
 read -r a12 b12 <<< "$(parte12 "$ST12" 3)"
 if [ $c = 0 ] && [ $c2 = 0 ] && hay "$E12/g1.txt" "^Casa: la partición usb0p3 crece hasta el final de la memoria USB: de [0-9,]* MB a 1,[0-9] GB$" \
-   && hay "$E12/g1.txt" "^Casa: el FAT32 crece hasta llenar la partición: de [0-9,]* MB a 1,[0-9] GB$" && ! hay "$E12/g2.txt" " crece " \
+   && hay "$E12/g1.txt" "^Casa: el FAT32 crece hasta llenar la partición: de [0-9,]* MB a 1,[0-9] GB$" && ! hay "$E12/g2.txt" "^Casa: .* crece " \
    && hay "$E12/g2.txt" "^Casa: /casa es usb0p3 (FAT32, 1,[0-9] GB, .*montada 2 veces$" && sgdisk -v "$ST12" 2>&1 | grep -q '^No problems found' \
    && [ "$b12" = $(( 2 * 1024 * 2048 - 34 )) ] && fsck12 "$ST12" 3 && python3 -I "$HC" --mira "$E12/p.part" | grep -q 'cerrada bien, montada 2 veces'; then
   ok "[etapa 12] la casa crece hasta llenar la memoria USB (la imagen de 512 MB en una de 2 GB): «$(s12 "$E12/g1.txt" | grep '^Casa: la partición' | cut -c7-)»; «$(s12 "$E12/g1.txt" | grep '^Casa: el FAT32' | cut -c7-)»; la GPT, bien (sgdisk -v) y con su copia al final; la vez siguiente, nada; fsck.fat, bien"
@@ -3328,8 +3329,8 @@ if [ -c /dev/kvm ] && [ -x "$T/progweb/NAVEGADOR" ] && [ -x "$T/prog/PLUMA" ] &&
     if grep -q '^U2 bien ' "$T/agu-u2.txt"; then
       ok "[estable, U2] un programa no ve la ventana de otro: NOTAS, por su socket y su bloque (hv.h); MVENTANAS, nada en los huecos del bloque común ni los búferes de los demás por su nombre"
     else ko "[estable, U2] MVENTANAS ve algo de otro o no sale: $(tail -1 "$T/agu-u2.txt" | cut -c1-400)"; fi
-    # (sin suspender: tras S3, Control no llega —sección 37, «Lo que queda»—; S3 tiene su prueba)
-    $AG soak "$T/uefi-agu/hispa64.img" "$T/agu-s" --mem 2048 --smp 4 --linea rapido --minutos "${AGUANTE_MIN:-8}" --sins3 > "$T/agu-s.txt" 2>&1
+    # (suspendiendo otra vez: el 8042 se repone al volver de S3: sección 37, «Lo que quedaba, hecho»)
+    $AG soak "$T/uefi-agu/hispa64.img" "$T/agu-s" --mem 2048 --smp 4 --linea rapido --minutos "${AGUANTE_MIN:-8}" > "$T/agu-s.txt" 2>&1
     if grep -q '^AGUANTE bien ' "$T/agu-s.txt"; then
       ok "[estable] aguante, ${AGUANTE_MIN:-8} minutos: $(grep -o '^AGUANTE bien .*' "$T/agu-s.txt" | sed 's/^AGUANTE bien //' | cut -c1-500)"
     else ko "[estable] aguante: $(grep -E '^AGUANTE|MAL' "$T/agu-s.txt" | tail -4 | cut -c1-300 | paste -sd '|')"; fi

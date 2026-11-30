@@ -339,6 +339,14 @@ def estado(l):
     if 'sonido' not in d:
         r['sonido'] = None
     r['cache_b'] = int(d['caché'].split('/')[0]) if 'caché' in d else 0
+    # las tablas de páginas del núcleo por zonas (el mapa directo, los
+    # dispositivos, los grandes del montón, los descriptores, las pilas, lo
+    # demás) y la zona de los grandes: lo gastado (KB), los pedidos, los que
+    # han ido a un sitio ya usado, los sitios libres y los perdidos
+    r['tz'] = [int(x) for x in d['tz'].split('/')] if 'tz' in d else None
+    z = d.get('zona', '0KB/0/0/0/0').split('/')
+    r['zona_kb'], r['grandes'], r['sitios_usados'] = int(z[0][:-2]), int(z[1]), int(z[2]) if len(z) > 2 else 0
+    r['disp_gb'] = int(d.get('disp', '0G').rstrip('G'))
     oc = d.get('ocioso', '-')
     if '/' not in oc and oc.count(',') > 1:
         # (la primera Estado64 los separaba con comas: «99,7,99,8»: de dos en dos)
@@ -734,12 +742,15 @@ def soak(args):
                  'cache_mb': round(e['cache_b'] * 4 / 1024, 1),
                  'sin_cache_mb': round((e['usada_kb'] - e['cache_b'] * 4) / 1024, 1),
                  'hilos': e['hilos'], 'abiertos': e['abiertos'], 'procesos': e['procesos'], 'pilas': e['pilas'],
+                 'tablas': e['tablas'], 'tablas_us': e['tablas_us'], 'tz': e['tz'], 'zona_kb': e['zona_kb'],
+                 'grandes': e['grandes'], 'sitios_usados': e['sitios_usados'], 'disp_gb': e['disp_gb'],
                  'shm': e['shm'], 'unix': e['unix'], 'socks': e['socks'], 'tubos': e['tubos'], 'tmp_p': e['tmp_p'],
                  'hora_deriva_s': deriva, 'qemu_rss_mb': q.rss_mb(),
                  'programas': {k: [(x[1], x[2], x[3]) for x in v] for k, v in pr.items()}}
             res['vueltas'].append(v)
             di(f'vuelta {vuelta} ({v["s"]} s, {"+".join(hecho)}): {v["usada_mb"]} MB ({v["cache_mb"]} de la caché), montón {v["monton_kb"]} KB/{v["monton_b"]} b, '
-               f'hilos {v["hilos"]}, abiertos {v["abiertos"]}, procesos {v["procesos"]}, shm {v["shm"]}, hora {deriva:+d} s')
+               f'hilos {v["hilos"]}, abiertos {v["abiertos"]}, procesos {v["procesos"]}, shm {v["shm"]}, hora {deriva:+d} s; '
+               f'tablas {v["tablas"]} {v["tz"]}, zona {v["zona_kb"] // 1024} MB ({v["grandes"]} grandes, {v["sitios_usados"]} en sitios usados), disp {v["disp_gb"]} G')
             with open(os.path.join(sal, 'aguante.json'), 'w') as f:
                 json.dump(res, f, indent=1, ensure_ascii=False)
     except Fallo as x:
@@ -783,7 +794,12 @@ def juicio(res):
         xs = [v['t'] / 3600 for v in vs]
         # (la memoria, sin la caché de bloques: crece con lo que se lee y se guarda, hasta su tope)
         for k, lim in (('sin_cache_mb', 8.0), ('monton_kb', 512.0), ('hilos', 1.0), ('abiertos', 2.0), ('procesos', 0.5),
-                       ('shm', 0.5), ('unix', 0.5), ('socks', 0.5), ('tubos', 0.5), ('pilas', 1.0)):
+                       ('shm', 0.5), ('unix', 0.5), ('socks', 0.5), ('tubos', 0.5), ('pilas', 1.0),
+                       # las tablas de páginas del núcleo (4 KB cada una) y la zona de los
+                       # grandes del montón (y la de los dispositivos, de GB en GB): con el
+                       # mismo uso una vuelta tras otra, no crecen (la fuga de la 0.13.2:
+                       # 7.000 tablas por hora, y la zona, 14 GB por hora)
+                       ('tablas', 64.0), ('zona_kb', 32768.0), ('disp_gb', 0.5)):
             p = pendiente(xs, [v[k] for v in vs])
             r[k + '_por_hora'] = round(p, 2)
             r[k] = (vs[0][k], vs[-1][k])

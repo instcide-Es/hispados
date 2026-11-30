@@ -7,6 +7,11 @@
 ;   - Los grandes, en páginas propias en la zona del montón (0xFFFFC80000000000),
 ;     con una página sin poner detrás (quien escriba de más, falla en el acto);
 ;     al liberarlos se quitan de las tablas y sus marcos vuelven a Fisica64.
+;     [estable] Su sitio en la zona (de 2, 4, 8... páginas: la potencia de dos
+;     en la que cabe con su guarda) se vuelve a usar para otro del mismo
+;     tamaño cuando la TLB de todos los procesadores se ha vaciado después de
+;     quitarlo: la zona y sus tablas de páginas ya no crecen con el uso, solo
+;     con lo más que haya habido a la vez de cada tamaño.
 ;  Cada bloque lleva delante una cabecera de 16 octetos (la marca, el tamaño
 ;  pedido y una comprobación que depende de su dirección) y detrás del tamaño
 ;  pedido, 8 octetos de guarda; lo liberado se llena con 0xDD (los primeros 16
@@ -38,15 +43,42 @@ módulo Monton64
     ; procesador; los demás aún pueden tenerlos en la suya), que se devuelven
     ; de una vez cuando se juntan muchas (vacía_cuarentena: un solo aviso de
     ; vaciar la TLB, entera, para todas). Hasta entonces siguen contando como
-    ; del montón (páginas). La zona de los bloques grandes no se reutiliza:
-    ; una entrada vieja en la TLB de otro solo llega a una física en
-    ; cuarentena, nunca a la de otro.
+    ; del montón (páginas). El sitio de cada uno en la zona no se vuelve a
+    ; usar hasta después de ese vaciado ([estable], abajo): una entrada vieja
+    ; en la TLB de otro solo llega a una física en cuarentena, nunca a la de
+    ; otro.
     constante CUARENTENA = 2048             ; (8 MB como mucho)
     constante GRANDE_YA = 128               ; los de más páginas (512 KB), sin cuarentena (con su propio aviso)
     variable cua: arreglo [CUARENTENA] de nat64
     variable cua_n: nat64
     variable cua_cerrojo: nat64
     público variable cuarentenas: nat64     ; las veces que se ha vaciado
+    ; [estable] Los sitios de la zona de los grandes, que se vuelven a usar.
+    ; Antes no se reutilizaba nunca una dirección (así una entrada vieja de
+    ; la TLB de otro procesador nunca llegaba a otro bloque): cada bloque
+    ; grande iba más adelante, con tablas de páginas nuevas que no se
+    ; devuelven (la prueba de aguante: cada tubería, cada socket, cada
+    ; tabla... 2 tablas por segundo con la oficina y el navegador, 7 MB en un
+    ; cuarto de hora, sin fin; y la zona, 8 TB, se gasta). Ahora cada bloque
+    ; ocupa un sitio de 2^k páginas (el menor en el que cabe con su página de
+    ; guarda), y los sitios liberados de cada tamaño esperan en una fila:
+    ;   - los de la cuarentena (hasta GRANDE_YA páginas) llevan «vez»: el
+    ;     número del vaciado de la TLB de todos (tlb_ini) que tiene que haber
+    ;     acabado (tlb_hechas) para poder usarlo: uno empezado después de
+    ;     quitar sus páginas de las tablas;
+    ;   - los mayores, que vacían la TLB de todos al liberarse, ya (vez 0).
+    ; Los nodos de las filas (32 octetos: el sitio, la vez, el siguiente), en
+    ; páginas propias que se quedan (cuentan en «páginas»). Los de más de
+    ; 2^(CLASES_G-1) páginas (4 GB) no se reutilizan (no los hay).
+    constante CLASES_G = 21
+    variable g_primero, g_último: arreglo [CLASES_G] de nat64
+    variable nodos_libres: nat64
+    variable tlb_ini, tlb_hechas: nat64
+    público variable zona_usada: nat64      ; lo gastado de la zona de los grandes (octetos)
+    público variable grandes_n: nat64       ; los grandes pedidos (desde el arranque)
+    público variable sitios_usados: nat64   ; los que han ido a un sitio ya usado antes
+    público variable sitios_libres: nat64   ; los sitios que esperan en las filas ahora
+    público variable sitios_perdidos: nat64 ; los que no se han podido guardar (sin memoria para el nodo)
 
     función l32(d: nat64): nat32
         variable p: puntero a nat32
@@ -136,14 +168,86 @@ módulo Monton64
         devolver cierto
     fin
 
+    ; [estable] la clase del sitio para p páginas (con la de guarda): el menor
+    ; k con 2^k >= p (CLASES_G o más: sin clase)
+    función clase_g(p: nat64): nat32
+        variable k: nat32
+        k := 1
+        mientras k < CLASES_G y (nat64(1) << k) < p hacer k := k + 1 fin
+        devolver k
+    fin
+
+    ; (con el cerrojo) un sitio de la clase k que ya se pueda usar; 0 si no hay
+    función sitio_toma(k: nat32): nat64
+        variable n, v: nat64
+        n := g_primero[k]
+        si n = 0 o l64(n + 8) > tlb_hechas entonces devolver 0 fin
+        v := l64(n)
+        g_primero[k] := l64(n + 16)
+        si g_primero[k] = 0 entonces g_último[k] := 0 fin
+        p64(n + 16, nodos_libres)
+        nodos_libres := n
+        sitios_libres := sitios_libres - 1
+        sitios_usados := sitios_usados + 1
+        devolver v
+    fin
+
+    ; (con el cerrojo) el sitio v de la clase k, a su fila: para cuando haya
+    ; acabado el vaciado «vez» de la TLB de todos (0: ya, y delante)
+    función sitio_deja(k: nat32, v: nat64, vez: nat64)
+        variable n, f, i: nat64
+        si k >= CLASES_G entonces devolver fin
+        si nodos_libres = 0 entonces
+            f := pide()
+            si f = 0 entonces
+                sitios_perdidos := sitios_perdidos + 1
+                devolver
+            fin
+            páginas := páginas + 1
+            i := 0
+            mientras i < 4096 hacer
+                p64(virt(f) + i + 16, nodos_libres)
+                nodos_libres := virt(f) + i
+                i := i + 32
+            fin
+        fin
+        n := nodos_libres
+        nodos_libres := l64(n + 16)
+        p64(n, v)
+        p64(n + 8, vez)
+        sitios_libres := sitios_libres + 1
+        si vez = 0 o g_primero[k] = 0 entonces
+            p64(n + 16, g_primero[k])
+            g_primero[k] := n
+            si g_último[k] = 0 entonces g_último[k] := n fin
+        sino
+            p64(n + 16, 0)
+            p64(g_último[k] + 16, n)
+            g_último[k] := n
+        fin
+    fin
+
     ; un bloque grande: en páginas propias, con una sin poner detrás. En la
     ; primera, el tamaño pedido (8 octetos), 8 sin usar y la cabecera; devuelve
     ; dónde está la cabecera (o 0)
     función reserva_grande(n: nat64): nat64
         variable pág, i, f, v: nat64
+        variable k: nat32
         pág := (n + 2 * CABECERA + 8 + 4095) >> 12
-        v := próx_grande
-        próx_grande := próx_grande + ((pág + 1) << 12)
+        ; ([estable] un sitio ya usado de su tamaño, si lo hay; si no, uno nuevo)
+        k := clase_g(pág + 1)
+        v := 0
+        si k < CLASES_G entonces v := sitio_toma(k) fin
+        si v = 0 entonces
+            v := próx_grande
+            si k < CLASES_G entonces
+                próx_grande := próx_grande + (nat64(4096) << k)
+            sino
+                próx_grande := próx_grande + ((pág + 1) << 12)
+            fin
+            zona_usada := próx_grande - (nat64(0xFFFFC800) << 32)
+        fin
+        grandes_n := grandes_n + 1
         i := 0
         mientras i < pág hacer
             f := pide()
@@ -155,6 +259,7 @@ módulo Monton64
                     devuelve(desmapea_aquí(v + (i << 12)))
                 fin
                 si f <> 0 entonces devuelve(f) fin
+                sitio_deja(k, v, 0)             ; (el sitio, para otro)
                 devolver 0
             fin
             i := i + 1
@@ -237,7 +342,7 @@ módulo Monton64
     ; [etapa 10 g] lo mismo, y cuántas páginas ha devuelto (sin memoria para un
     ; programa: antes de cerrarlo, lo de la cuarentena, que puede ser hasta 8 MB)
     público función vacía_cuarentena_n(): nat64
-        variable b, k, j, total: nat64
+        variable b, k, j, total, vez: nat64
         variable f: arreglo [256] de nat64
         total := 0
         mientras cierto hacer
@@ -248,10 +353,18 @@ módulo Monton64
                 f[k] := cua[nat32(cua_n)]
                 k := k + 1
             fin
+            ; ([estable] el número de este vaciado: los sitios de lo que ya
+            ; estaba en la cuarentena esperan a uno de este número o menor)
+            si k > 0 entonces
+                tlb_ini := tlb_ini + 1
+                vez := tlb_ini
+            fin
             suelta(dirección(cua_cerrojo), b)
             si k = 0 entonces devolver total fin
             total := total + k
-            avisa_tlb(0, 1000)                  ; (más de 32: la TLB entera, también lo global)
+            ; (la TLB entera, también lo global, de todos: también la de este,
+            ; que puede no ser el que quitó las páginas)
+            vacía_tlb(0, 1000)
             cuarentenas := cuarentenas + 1
             j := 0
             mientras j < k hacer
@@ -260,12 +373,13 @@ módulo Monton64
             fin
             b := toma(dirección(cerrojo))
             páginas := páginas - k
+            si vez > tlb_hechas entonces tlb_hechas := vez fin
             suelta(dirección(cerrojo), b)
         fin
     fin
 
     público función libera(p: puntero a byte)
-        variable b, d, n, pág, i, k, j: nat64
+        variable b, d, n, pág, i, k, j, vez: nat64
         variable fís: arreglo [GRANDE_YA] de nat64
         variable c: nat32
         si p = nulo entonces devolver fin
@@ -313,7 +427,7 @@ módulo Monton64
                         fís[k] := desmapea_aquí(d - CABECERA + ((i + k) << 12))
                         k := k + 1
                     fin
-                    avisa_tlb(d - CABECERA + (i << 12), k)
+                    vacía_tlb(d - CABECERA + (i << 12), k)      ; ([estable] también la de este)
                     j := 0
                     mientras j < k hacer
                         si fís[j] <> nob nat64(0) entonces devuelve(fís[j]) fin
@@ -321,6 +435,10 @@ módulo Monton64
                     fin
                     i := i + k
                 fin
+                ; ([estable] su sitio, para otro: nadie lo tiene ya en su TLB)
+                b := toma(dirección(cerrojo))
+                sitio_deja(clase_g(pág + 1), d - CABECERA, 0)
+                suelta(dirección(cerrojo), b)
                 devolver
             fin
             ; (lo de la cuarentena sigue siendo del montón hasta que se devuelve)
@@ -341,12 +459,17 @@ módulo Monton64
                         cua_n := cua_n + 1
                         i := i + 1
                     fin
+                    vez := tlb_ini + 1          ; ([estable] el vaciado que se las lleve, o uno de después)
                     suelta(dirección(cua_cerrojo), b)
                     romper
                 fin
                 suelta(dirección(cua_cerrojo), b)
                 vacía_cuarentena()
             fin
+            ; ([estable] su sitio, para otro, cuando ese vaciado haya acabado)
+            b := toma(dirección(cerrojo))
+            sitio_deja(clase_g(pág + 1), d - CABECERA, vez)
+            suelta(dirección(cerrojo), b)
             devolver
         sino
             si l32(d) <> USADO o l64(d + 8) <> sello(d) entonces

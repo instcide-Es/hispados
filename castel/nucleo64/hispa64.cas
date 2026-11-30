@@ -1088,6 +1088,7 @@ módulo Hispa64
 
     ; [etapa 11 a] (Suspende64.s3_aparatos) de vuelta de S3: los aparatos otra vez
     función reanuda_aparatos()
+        suelta_todo()                   ; ([estable] el teclado: nada pulsado, y sus LED)
         si reanuda_pantalla() entonces escribir("Suspender: la pantalla (la de Bochs), otra vez en su modo (", dispi_visto[0], " x ", dispi_visto[1], ", ", dispi_visto[2], " bits; ", dispi_visto[3], ")\n") fin
         repinta_fb()
         si nv_n_ctl + sa_n_ctl > 0 entonces escribir("Suspender: los discos, otra vez: ", nvme_reanuda(), " de ", nv_n_ctl, " NVMe y ", ahci_reanuda(), " de ", sa_n_discos, " SATA\n") fin
@@ -1736,6 +1737,7 @@ módulo Hispa64
         variable r, t0: nat64
         prepara_tty()
         si no prepara_teclas() entonces mal6("no se pone en marcha el hilo del teclado") fin
+        traza_teclas := tiene("teclado=traza")
         escribir("Consola: una terminal (modo canónico con eco y edición de línea, y crudo), ")
         si hay() entonces escribir("de ", columnas, " x ", filas) sino escribir("por el puerto serie") fin
         escribir("; el teclado, con el mapa español (PS/2 y HID)\n")
@@ -2003,6 +2005,7 @@ módulo Hispa64
         ; las pruebas de la memoria de cada arranque (cortas)
         prueba_páginas()
         prueba_montón(2000, 64)
+        si no tiene("sinpruebas") entonces prueba_sitios(600) fin      ; [estable]
         si tiene("prueba=monton") entonces prueba_montón(100000, 1000) fin
         agranda_registro()              ; [etapa 10 e] el registro del arranque, a 1 MB del montón (después de su prueba)
         ; [etapa 3] los demás procesadores y el planificador
@@ -2044,6 +2047,7 @@ módulo Hispa64
         si no tiene("sins3") y tic_va entonces
             s3_aparatos := nat64(dirección(reanuda_aparatos))
             s3_traza := tiene("s3=traza")
+            sin_8042 := tiene("s3=sin8042")         ; ([estable] para ver el fallo de antes: el 8042, sin reponer)
             sin_mtrr := tiene("s3=sinmtrr")
             si prepara_suspender() entonces
                 escribir("Suspender: se puede (\\_S3 y la FACS; ", n_cpus, " procesadores; la tapa o el menú Inicio)\n")

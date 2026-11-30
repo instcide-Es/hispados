@@ -39,6 +39,7 @@ módulo Teclas64
     público variable leds_cambio: nat32         ; sube cada vez que cambian los LED
     público variable teclas_n: nat64            ; las teclas pulsadas (de las dos entradas)
     público variable hid_n: nat64               ; las que han llegado por tecla_hid
+    público variable traza_teclas: bool         ; [estable] «teclado=traza»: cada código, por el puerto serie
     variable leds: nat32
     variable cola: arreglo [LARGO_COLA] de nat32
     variable cola_pon, cola_toma: nat32
@@ -359,6 +360,27 @@ módulo Teclas64
         fin
     fin
 
+    ; [estable] (al volver de S3: Hispa64.reanuda_aparatos) todo suelto: los
+    ; modificadores (y su soltar, a /dev/input/event0: VENTANAS lleva los
+    ; suyos), el 0xE0 o 0xE1 a medias, el acento muerto y la repetición: lo que
+    ; estaba pulsado al dormirse el equipo no se suelta nunca (su código de
+    ; soltar no llega). Y los LED, otra vez (el teclado vuelve con ellos
+    ; apagados): al PS/2 aquí; el de USB los mira con leds_cambio
+    público función suelta_todo()
+        variable b: nat32
+        e0 := falso
+        e1 := 0
+        muerta := 0
+        rep_uso := 0
+        b := 0
+        mientras b < 8 hacer
+            si mods yb (nat32(1) << b) <> 0 entonces suceso_tecla(0xE0 + b, 0) fin
+            b := b + 1
+        fin
+        mods := 0
+        cambia_leds(0)
+    fin
+
     ; ---- una tecla (un uso de HID), pulsada ----
     función pulsa(uso: nat32)
         variable ctrl, mayús, altgr, alt: bool
@@ -545,6 +567,13 @@ módulo Teclas64
         mientras cierto hacer
             rearma(dirección(hay))
             mientras de_la_cola(x) hacer
+                si traza_teclas entonces
+                    si x yb DE_HID <> 0 entonces escribir("Teclado: (HID ") sino escribir("Teclado: (PS/2 ") fin
+                    hex(nat64(x yb 0x1FF))
+                    escribir("; mods ")
+                    hex(nat64(mods))
+                    escribir(")\n")
+                fin
                 si x yb DE_HID <> 0 entonces una_tecla(x yb 0xFF, x yb PULSADA <> 0, cierto) sino código_ps2(x) fin
             fin
             si rep_uso <> 0 entonces

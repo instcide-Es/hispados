@@ -50,8 +50,9 @@ módulo Estado64
         variable i, n: nat32
         variable cp: puntero a Cpu
         variable nm: puntero a byte
-        ; (con el mutex de la consola de los programas: sus líneas no se meten
-        ; en medio de estas, ni al revés)
+        ; (con el mutex de la consola de los programas, línea a línea: sus
+        ; líneas no se meten en medio de estas, ni al revés; y nadie espera
+        ; más de lo que tarda una por el puerto serie)
         cierra_mutex(dirección(Sistema.consola_m))
         t := tsc()
         dt := t - ant_tsc
@@ -85,7 +86,10 @@ módulo Estado64
         escribir(" cambios=", c, " futex=", Futex64.esperas - ant_futex, " sondeo=", Sondeo64.avisos - ant_avisos)
         ant_futex := Futex64.esperas
         ant_avisos := Sondeo64.avisos
-        escribir(" sucesos=", sucesos_dados, " sonido=", hda_octetos, "\n")
+        escribir(" sucesos=", sucesos_dados, " sonido=", hda_octetos)
+        escribir(" tz=", tablas_zona[0], "/", tablas_zona[1], "/", tablas_zona[2], "/", tablas_zona[3], "/", tablas_zona[4], "/", tablas_zona[5])
+        escribir(" zona=", zona_usada div 1024, "KB/", grandes_n, "/", sitios_usados, "/", sitios_libres, "/", sitios_perdidos, " disp=", disp_usado >> 30, "G\n")
+        abre_mutex(dirección(Sistema.consola_m))
         ant_tsc := t
         ; cada proceso
         n := foto_procesos(dirección(pids[0]), dirección(nombres[0]), dirección(págs[0]), dirección(hilos_[0]), dirección(fdt[0]), dirección(fdc[0]), MAX_P)
@@ -100,10 +104,11 @@ módulo Estado64
         i := 0
         mientras i < n hacer
             nm := dirección(nombres[i * 16])
+            cierra_mutex(dirección(Sistema.consola_m))
             escribir("ESTADO-P n=", veces, " pid=", pids[i], " nombre=", nm, " rss=", págs[i] * 4, "KB hilos=", hilos_[i], " fds=", fds[i], "\n")
+            abre_mutex(dirección(Sistema.consola_m))
             i := i + 1
         fin
-        abre_mutex(dirección(Sistema.consola_m))
         veces := veces + 1
     fin
 
