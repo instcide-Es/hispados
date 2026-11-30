@@ -1810,6 +1810,8 @@ int ofi_principal(const char *args)
 	char a[400], *p;
 	int n;
 
+	ap_mira_args(args);
+
 	copia(a, args ? args : "", sizeof a);
 	if (empieza(a, "--teclas ")) {
 		p = a + 9;

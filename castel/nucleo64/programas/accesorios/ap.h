@@ -60,6 +60,8 @@ typedef struct {
 } ap_estado;
 extern ap_estado A;
 
+/* «--oscuro» o «--claro» en los argumentos: ese tema esta vez (OFI_TEMA) */
+void ap_mira_args(const char *args);
 /* lo primero: el tema y la letra, la ventana (an x al, a la escala de la
  * letra) y su lienzo. 0 si no se puede */
 int ap_inicia(const char *prog, const char *nombre, int an, int al);

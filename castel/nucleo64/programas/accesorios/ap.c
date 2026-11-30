@@ -29,6 +29,14 @@ int ap_cara_mono(int negrita)
 	return letra_cara(FAM_MONO, negrita, 0, &f);
 }
 
+void ap_mira_args(const char *args)
+{
+	if (args && busca(args, "--oscuro"))
+		setenv("OFI_TEMA", "oscuro", 1);
+	else if (args && busca(args, "--claro"))
+		setenv("OFI_TEMA", "claro", 1);
+}
+
 int ap_inicia(const char *prog, const char *nombre, int an, int al)
 {
 	int pa, pal;

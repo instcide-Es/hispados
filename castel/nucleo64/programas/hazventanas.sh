@@ -11,6 +11,9 @@
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   DICCIO.DAT [Oficina 64] el diccionario del corrector de Pluma y Cuentas
+#   CALCULADORA, RELOJ, CARACTERES, BLOC, LECTOR, DEJAVU.TTF  [accesorios 64]
+#              los accesorios, el Bloc de notas y el Lector de PDF
+#              (accesorios/hazaccesorios.sh)
 #   PDF        [etapa 11 a] Hispa-PDF (castel/nucleo32/pdf, tal cual): la orden PDF
 #   IMPRIMIR   [etapa 11 a] imprimir por IPP, sin CUPS (imprimir/imprimir.c)
 #   INSTALAR, ACTUALIZAR  [etapa 12] instalar en el disco y actualizar
@@ -149,4 +152,8 @@ HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
 # [etapa 13] USUARIOS, ADMIN y ENTRAR (usuarios/hazusuarios.sh)
 HECHOS="$HECHOS$("$AQUI/usuarios/hazusuarios.sh" "$S" | tail -1 | cut -d: -f2)"
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
+# [accesorios 64] la Calculadora, el Reloj, el Mapa de caracteres, el Bloc de
+# notas y el Lector de PDF (accesorios/hazaccesorios.sh: ya sin lo de depurar;
+# y DEJAVU.TTF, la DejaVu Sans entera, si no estaba)
+if [ "${SIN_OFICINA:-0}" != 1 ]; then HECHOS="$HECHOS$("$AQUI/accesorios/hazaccesorios.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
 echo "hechos: $HECHOS"

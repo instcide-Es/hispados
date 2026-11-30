@@ -1522,6 +1522,8 @@ int ofi_principal(const char *args)
 	int n;
 	struct tm m;
 
+	ap_mira_args(args);
+
 	copia(a, args ? args : "", sizeof a);
 	if (empieza(a, "--vigia"))
 		return vigia();

@@ -164,11 +164,18 @@ static struct {
 	{ "Navegador (páginas web)", "/NAVEGADOR" },
 	{ "Pluma (textos)", "/PLUMA" },
 	{ "Cuentas (hojas de cálculo)", "/CUENTAS" },
-	{ "Notas (bloc de notas)", "/NOTAS" },
+	/* [accesorios 64] el Lector de PDF y el Bloc de notas (programas/lector, programas/bloc) */
+	{ "Lector de PDF", "/LECTOR" },
+	{ "Bloc de notas", "/BLOC" },
+	{ "Notas (las rápidas)", "/NOTAS" },
+	/* [accesorios 64] (programas/accesorios) */
+	{ "Calculadora", "/CALCULADORA" },
+	{ "Reloj y calendario", "/RELOJ" },
+	{ "Mapa de caracteres", "/CARACTERES" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
 };
-#define N_PROGS 5
+#define N_PROGS 10
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
