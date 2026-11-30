@@ -82,7 +82,7 @@ corre equipo claro "$T/g1.txt" "$T/s1.txt" "$T/w/casa/Documentos"
 S=$(cat "$T/s1.txt")
 W=$T/w
 if grep -q "^equipo: renombrado «.*/Carpeta nueva» → «.*/Facturas 2026»$" <<< "$S" && [ -f "$W/casa/Documentos/Facturas 2026/cuotas.csv" ] \
-   && grep -q "^equipo: hecho: Copiando (bien; 1 de 1, 21 octetos; 0 errores)$" <<< "$S"; then
+   && grep -q "^equipo: hecho: Copiando (bien; 1 de 1, 20 octetos; 0 errores)$" <<< "$S"; then
   ok "carpeta nueva con el nombre escrito (Ctrl+Mayús+N), buscar al escribir, Ctrl+C y Ctrl+V a otra carpeta"
 else ko "carpeta nueva / copiar: $(grep -E 'renombrado|hecho' <<< "$S" | paste -sd '|')"; fi
 if grep -q "^equipo: aviso: Deshecho: 1 vuelve de la Papelera.$" <<< "$S" && [ -f "$W/casa/Documentos/nota 1.txt" ] \
