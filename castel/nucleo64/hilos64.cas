@@ -1315,8 +1315,10 @@ módulo Hilos64
         ; fuera. Se dice y nada más: el tic entra al salir de aquí)
         si tic_pendiente() entonces
             c.sin_atender := c.sin_atender + 1
-            si suma_atómica(dirección(sin_atender_dichos), 1) < 4 entonces
-                escribir("(El vigilante: el procesador ", c.número, " ha estado ", edad div 1000000, " ms sin atender las interrupciones: su tic estaba esperando.)\n")
+            ; (se dice desde medio segundo: menos pasa al escribir mucho por
+            ; el puerto serie con las interrupciones quitadas, en una máquina virtual)
+            si edad >= 500000000 y suma_atómica(dirección(sin_atender_dichos), 1) < 4 entonces
+                escribir("(El vigilante: el procesador ", c.número, " ha estado ", edad div 1000000, " ms sin atender las interrupciones (las tenía quitadas, o el anfitrión de la máquina virtual no le daba su hilo): su tic estaba esperando.)\n")
             fin
             devolver
         fin

@@ -1662,8 +1662,8 @@ red9() {   # SALIDA NIC CPUS LÍNEA [dns]: arranca con RED.PRB y el cliente del 
   fi
   for f in "$T"/prog/*; do m="$m,$f"; done
   # [etapa 10] la red por USB: usb-net (CDC-ECM) detrás de un xHCI
-  local nicq="-nic user,model=$nic,hostfwd=tcp:127.0.0.1:$((17000 + n))-:7000"
-  [ "$nic" = usb-net ] && nicq="-device qemu-xhci,id=xhci -netdev user,id=u0,hostfwd=tcp:127.0.0.1:$((17000 + n))-:7000 -device usb-net,netdev=u0,bus=xhci.0"
+  local nicq="-nic user,model=$nic,hostfwd=tcp:127.0.0.1:$((${PUERTO9:-17000} + n))-:7000"
+  [ "$nic" = usb-net ] && nicq="-device qemu-xhci,id=xhci -netdev user,id=u0,hostfwd=tcp:127.0.0.1:$((${PUERTO9:-17000} + n))-:7000 -device usb-net,netdev=u0,bus=xhci.0"
   rm -f "$s" "$s.eco"
   # [etapa 10 h] el cliente del eco, solo cuando el invitado ya escucha (su
   # «ECO: escuchando» en el puerto serie). Antes se conectaba desde el
@@ -1686,7 +1686,7 @@ while True:
     x = s.recv(65536)
     if not x: break
     r += x
-sys.exit(0 if r == d else 1)' "$((17000 + n))" 2> /dev/null && { echo bien > "$s.eco"; break; }; sleep 1; done ) &
+sys.exit(0 if r == d else 1)' "$((${PUERTO9:-17000} + n))" 2> /dev/null && { echo bien > "$s.eco"; break; }; sleep 1; done ) &
   local cli=$!
   (cd "$R9" && timeout 300 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m" -append "apagar sinmusl $l" -display none -serial file:"$s" \
     -monitor none $DBG -no-reboot -m 512 -machine q35 -smp "$n" -rtc base="${RTC9:-localtime}" \
