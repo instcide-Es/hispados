@@ -864,14 +864,15 @@ módulo NtfsEsc
             si no bm_trae(v, c) entonces devolver falso fin
             i := (c >> 3) yb 511
             m := 1 << (c yb 7)
+            ; (la cuenta de libres de ntfs.cas, al día, si se sabe)
+            si vols[v].libres <> NINGUNO entonces
+                si uno y bbuf[i] yb m = 0 y vols[v].libres > 0 entonces vols[v].libres := vols[v].libres - 1 fin
+                si no uno y bbuf[i] yb m <> 0 entonces vols[v].libres := vols[v].libres + 1 fin
+            fin
             si uno entonces bbuf[i] := bbuf[i] ob m sino bbuf[i] := bbuf[i] yb (nob m) fin
             bbuf_sucio := cierto
             c := c + 1
             n := n - 1
-        fin
-        si vols[v].libres <> NINGUNO entonces
-            ; (la cuenta de libres, se rehace la próxima vez)
-            vols[v].libres := NINGUNO
         fin
         devolver cierto
     fin
