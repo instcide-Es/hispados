@@ -55,6 +55,16 @@ ESPECIALES['ctrl-esc'] = 'ctrl-esc'
 ESPECIALES['ctrl-mas'] = 'ctrl-bracket_right'
 ESPECIALES['ctrl-menos'] = 'ctrl-slash'
 ESPECIALES['ctrl-0'] = 'ctrl-0'
+# [h64-terminal] los atajos del Terminal (Control y Mayús con una letra), Impr Pant
+# (sola, con Alt y con Mayús) y las de mover por lo guardado
+for c in 'abcdefghijklmnopqrstuvwxyz':
+    ESPECIALES[f'ctrl-mayus-{c}'] = f'ctrl-shift-{c}'
+ESPECIALES['impr'] = 'print'
+ESPECIALES['alt-impr'] = 'alt-print'
+ESPECIALES['mayus-impr'] = 'shift-print'
+ESPECIALES['mayus-repag'] = 'shift-pgup'
+ESPECIALES['mayus-avpag'] = 'shift-pgdn'
+ESPECIALES['ctrl-tab'] = 'ctrl-tab'
 
 
 def una(c):

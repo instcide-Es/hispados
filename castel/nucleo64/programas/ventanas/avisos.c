@@ -678,6 +678,8 @@ int avisos_barra(lienzo *l, int x1, int y)
 	for (k = 0; k < n_hist; k++)
 		sin_ver += !hist[k].visto;
 	x = x1 - 8 - t - (sin_ver ? 14 : 0);
+	if (camp_x0 != x - 4)		/* (dónde está: lo usan las pruebas) */
+		di("avisos: la campana en x=%d y=%d", x + t / 2, cy);
 	camp_x0 = x - 4;
 	camp_x1 = x1 - 4;
 	if (lista_abierta)

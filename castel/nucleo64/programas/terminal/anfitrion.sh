@@ -43,5 +43,5 @@ compila "$AQUI/terminal.c"
 gcc $BF -o "$SAL" $OBJS "$O/letras_dejavu.o" -lm
 # la prueba del emulador
 # shellcheck disable=SC2086
-gcc -std=gnu11 $BF $W -I"$AQUI" -o "$(dirname "$SAL")/vt64_prueba" "$AQUI/vt64_prueba.c" "$AQUI/vt64.c"
+gcc -std=gnu11 $BF $W -I"$AQUI" -o "$(dirname "$SAL")/vt64_prueba" "$AQUI/vt64_prueba.c" "$AQUI/vt64.c" -lm
 echo "anfitrion.sh: $SAL"
