@@ -343,27 +343,28 @@ mira "el contador (/FPS): a pantalla completa, x3 centrada (768 x 576 en 800 x 6
   "^hispasms: medida: pantalla completa x3 (768x576 en 800x600): [0-9]* img/s, [0-9]* c/s; por imagen [0-9]*,[0-9] ms (emular [0-9]*,[0-9], pintar [0-9]*,[0-9], subir [0-9]*,[0-9], componer [0-9]*,[0-9]; la mejor [0-9]*,[0-9], la peor [0-9]*,[0-9]); pantalla WC por la PAT$"
 miracap "el contador en la esquina, a pantalla completa (las imágenes por segundo, los cuadros, los ms y WC)" cr1 texto 0 0 500 40 "img/s" texto 0 0 500 40 "WC"
 # 2. a pantalla completa, sin el contador: lo que se ve es la imagen a x3 (el
-# compositor ya no copia el tapiz debajo de una ventana que lo tapa todo)
-consola rap2 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr2"
+# compositor ya no copia el tapiz debajo de una ventana que lo tapa todo); la
+# flecha, a la esquina (abajo a la derecha: fuera de la imagen)
+consola rap2 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":raton 799 599" ":pausa 1" ":captura cr2"
 if grep -aq "^hispasms: parada en el cuadro [0-9]*; la imagen en 16,12 de la pantalla, x3 (768x576)" $S && x=$(pantalla_es cr2 hispasms 256 192); then
   ok "a pantalla completa: Buzo a x3 (768 x 576), centrado en 800 x 600, punto por punto como en el anfitrión (suma $x)"
 else ko "a pantalla completa, la imagen no es la de la consola a x3: $x $(grep -a 'parada en el cuadro' $S | tail -n 1)"; fi
 miracap "a pantalla completa, los bordes negros (escalado entero centrado)" cr2 rgb 4 300 000000 8 rgb 795 300 000000 8 rgb 400 4 000000 8 rgb 400 595 000000 8
 # 3. estirada (/ESTIRAR, Ver > Pantalla completa estirada): 800 x 600, con su
 # proporción, por las tablas (cada punto de la consola donde le toca)
-consola rap3 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa /estirar" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr3"
+consola rap3 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa /estirar" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":raton 799 599" ":pausa 1" ":captura cr3"
 if x=$(pantalla_estirada_es cr3 hispasms 256 192); then ok "estirada: Buzo llena la pantalla (800 x 600, la misma proporción) y cada punto es el de la consola (suma $x)"
 else ko "estirada: la imagen no es la de la consola: $x $(grep -a 'parada en el cuadro' $S | tail -n 1)"; fi
 # 4. sin caché a la fuerza y como hasta la 0.8.16 («pantalla=uc componer=antes»,
 # para medir): lo mismo en la pantalla (las copias hacia atrás siguen bien)
-CARR="pantalla=uc componer=antes" consola rap4 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr4"
+CARR="pantalla=uc componer=antes" consola rap4 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":raton 799 599" ":pausa 1" ":captura cr4"
 if grep -aq "^pantalla: la memoria de la pantalla .*SIN CACHÉ a la fuerza" $S && x=$(pantalla_es cr4 hispasms 256 192); then
   ok "«pantalla=uc componer=antes» (sin caché y como antes, para medir): la misma imagen (suma $x)"
 else ko "«pantalla=uc componer=antes»: $x $(grep -a 'pantalla: la memoria' $S)"; fi
 # 5. un procesador con la errata de la PAT (un Pentium III de QEMU): por un
 # MTRR; con el de SeaBIOS (UC) encima, no se puede, y lo dice (y sigue igual)
 CQEMU="-cpu pentium3 -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0" \
-  consola rap5 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":pausa 1" ":captura cr5"
+  consola rap5 ":escribe \\juegos\\hispasms /guion=\\g_sms.txt /completa" ":tecla ret" ":hasta 60 1 parada en el cuadro" ":raton 799 599" ":pausa 1" ":captura cr5"
 if grep -aq "^pantalla: la memoria de la pantalla (0xFD000000, 1875 KB): los MTRR del firmware la dan UC (sin caché); el procesador, de la familia 6, modelo 07h, con la errata de la PAT (antes del Core 2): sin escritura combinada (ya hay un MTRR del firmware sobre la pantalla (y UC gana a WC))$" $S \
    && x=$(pantalla_es cr5 hispasms 256 192); then
   ok "un Pentium III (la errata de la PAT): lo intenta por un MTRR, dice por qué no se puede, y la imagen es la misma (suma $x)"
