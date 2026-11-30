@@ -281,6 +281,8 @@ módulo NtfsEsc
     ; número de secuencia nuevo). Si es de los que copia $MFTMirr, también allí.
     función escribe_r(v: nat32, n: nat32, b: puntero a byte): bool
         variable k, s, t: nat32
+        ; (lo que se ha ocupado, al disco antes que lo que lo usa)
+        si no bm_guarda() o no mb_guarda() entonces devolver falso fin
         t := vols[v].reg_tam
         copiar_memoria(wbuf, b, t)
         si no pon_correcciones(wbuf, t) entonces
@@ -2407,6 +2409,7 @@ módulo NtfsEsc
     función guarda_bloque(s: nat32, b: nat32, buf: puntero a byte): bool
         variable v, x, OA, lcn, q, t: nat32
         v := inos[s].v
+        si no bm_guarda() o no mb_guarda() entonces devolver falso fin
         t := vols[v].indx_tam
         si no idx_trozos(s) entonces devolver falso fin
         pon32(buf + 16, vcn_de_bloque(v, b))
