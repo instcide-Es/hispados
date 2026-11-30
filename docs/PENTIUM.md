@@ -219,7 +219,8 @@ cuarta parte, los discos y el USB).
 | `fat.cas` (Fat) | El **sistema de archivos FAT12/16/32**, para leer y escribir, con **varios volúmenes montados a la vez**: abrir por la ruta, leer, escribir, cortar, borrar, cambiar de nombre, hacer y borrar carpetas, los nombres largos, los clusters libres (sección 7). |
 | `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. (NTFS-EXFAT) También los NTFS y exFAT (la clase 07 del MBR). |
 | `exfat.cas` (Exfat) | (NTFS-EXFAT) El sistema de archivos **exFAT**, de leer y escribir: el arranque, la FAT, el mapa de bits, la tabla de mayúsculas, los conjuntos de entradas con sus sumas, las cadenas sin FAT y los tamaños de 64 bits; lo llama `fat.cas` (sección 14 quinquetricies). |
-| `ntfs.cas` (Ntfs) | (NTFS-EXFAT) El sistema de archivos **NTFS**, de solo lectura: la MFT con sus correcciones, los atributos y sus runs, `$ATTRIBUTE_LIST`, los índices B+, LZNT1, los dispersos; lo llama `fat.cas` (sección 14 quinquetricies). |
+| `ntfs.cas` (Ntfs) | (NTFS-EXFAT) El sistema de archivos **NTFS**, leerlo: la MFT con sus correcciones, los atributos y sus runs, `$ATTRIBUTE_LIST`, los índices B+, LZNT1, los dispersos; lo llama `fat.cas` (sección 14 quinquetricies). (NTFS-ESCRITURA) Al montar, si se puede escribir (sucio, hibernación, el diario, `$MFTMirr`). |
+| `ntfsesc.cas` (NtfsEsc) | (NTFS-ESCRITURA) **Escribir en NTFS**: crear, escribir, cortar, borrar, cambiar de nombre, carpetas; los índices (árbol B), `$Bitmap` y la MFT que crecen, las listas de atributos; el volumen «sucio» mientras hay algo a medias. Ver [NTFS.md](NTFS.md). |
 | `nombres.cas` (Nombres) | (NTFS-EXFAT) Lo común de los nombres de exFAT y NTFS: la página 437 y Unicode (las 128 letras de arriba, ida y vuelta), el nombre 8+3 de un nombre largo y las fechas de NTFS. |
 | `usbbase.cas`, `xhci.cas`, `ehci.cas`, `uhci.cas`, `usb.cas` | **El USB** (sección 11): las controladoras **xHCI** (USB 3), **EHCI** (USB 2.0) y **UHCI** (USB 1.1), quitárselas a la BIOS, y **enumerar** lo que hay enchufado, también detrás de **concentradores**. |
 | `usbhid.cas` (Usbhid) | Los **teclados y ratones USB** (y los paneles táctiles que se presentan como ratón): le dan a `consola.cas` y a `raton.cas` lo mismo que los PS/2. |
@@ -13840,6 +13841,12 @@ Las pruebas: la parte 67 (`SOLO=discos`, `castel/pruebas_discos.sh`), con
 fsck.fat, mtools, sfdisk y sgdisk.
 
 ## 14 quinquetricies. NTFS y exFAT (rama pentium-ntfs-exfat, «(NTFS-EXFAT)»)
+
+> (NTFS-ESCRITURA, 30/11/2026, rama `ntfs-escritura`) **NTFS ya se escribe**
+> (`ntfsesc.cas`): crear, escribir, borrar, cambiar de nombre, carpetas, con el
+> volumen marcado sucio mientras hay algo a medias y nunca en un volumen sucio, en
+> hibernación o con el diario a medias. Todo, en [NTFS.md](NTFS.md); las pruebas, la
+> parte 69 (`SOLO=ntfsescritura`). Lo de abajo, «de solo lectura», es de antes.
 
 Carlos, el 29/11/2026: leer NTFS (los discos de Windows) y leer y escribir exFAT
 (las tarjetas SD y las memorias USB de 64 GB en adelante), como unidades más, en el

@@ -26,7 +26,7 @@
 ; =============================================================================
 módulo Preferencias
 
-    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro, I2chid, Acel     ; (TOUCHPAD) Touchpad y Registro; (0.8.16) I2chid y Acel: forma_hace_falta
+    importar Tareas, Fat, Unidades, Raton, Ventanas, Consola, Usbhid, Red, Permisos, Grafico, Textos32, Formato, Touchpad, Registro, I2chid, Acel, Fecha     ; (NTFS-ESCRITURA) Fecha: la zona horaria; (TOUCHPAD) Touchpad y Registro; (0.8.16) I2chid y Acel: forma_hace_falta
 
     ; ---- las claves de la llamada 174 (las mismas en llamadas.cas) ----
     público constante AJ_RATÓN_VELOCIDAD = 1    ; 1 (lenta) a 10 (rápida); 5, como llega
@@ -316,7 +316,15 @@ módulo Preferencias
         si k = 0 o k >= MAX_AJ entonces devolver fin
         si v < mínimos[k] o v > máximos[k] entonces devolver fin
         valores[k] := v
+        zona_a_fecha()
         si guardar y nombres[k] <> nulo entonces guarda_preferencias() fin
+    fin
+
+    ; (NTFS-ESCRITURA) la zona horaria y el verano, a Fecha: el núcleo los
+    ; necesita para pasar a UTC (y de UTC) las fechas de NTFS
+    función zona_a_fecha()
+        Fecha.zona := valores[AJ_HORA_ZONA]
+        Fecha.con_verano := valores[AJ_HORA_VERANO] = 1
     fin
 
     ; ¿puede la tarea de ahora cambiar ese ajuste?
@@ -389,6 +397,7 @@ módulo Preferencias
         fin
         si v < mínimos[k] o v > máximos[k] entonces devolver NO_VALE fin
         valores[k] := v
+        zona_a_fecha()
         aplica(k)
         si nombres[k] <> nulo entonces guarda_preferencias() fin
         devolver ajuste(k)
@@ -462,6 +471,7 @@ módulo Preferencias
         ; la repetición del teclado y Bloq Num, siempre (como dice el Panel)
         aplica(AJ_TECLADO_RITMO)
         aplica(AJ_BLOQ_NUM)
+        zona_a_fecha()
         tomar_consola()
         imprimir1("panel: los ajustes del Panel de control (%s)\n", nat32(dirección(ruta[0])))
         soltar_consola()

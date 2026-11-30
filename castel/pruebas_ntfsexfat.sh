@@ -3,7 +3,8 @@
 # que lee este archivo («.»): la función parte_ntfsexfat, con los ayudantes de
 # pruebas.sh (ok, ko, mira) y sus carpetas ($AQUI, $P).
 #
-# NTFS de solo lectura (nucleo32/ntfs.cas) y exFAT de leer y escribir
+# NTFS de leer (nucleo32/ntfs.cas; lo de escribir, ntfsesc.cas, en la parte 69:
+# pruebas_ntfsescritura.sh) y exFAT de leer y escribir
 # (nucleo32/exfat.cas), como unidades más:
 #   1. en Linux, con corre32 (nucleo32/fsprueba: los dos módulos con un
 #      Discos de mentira, sobre un archivo de imagen): exFAT hecho con
@@ -18,8 +19,8 @@
 #      (fsprueba/estropea.py): ni se cuelga ni se sale;
 #   2. en QEMU: un disco SATA con una partición NTFS y otra exFAT de 6 GB (con
 #      un archivo de 4,7 GB): las dos se montan solas, con su letra; FSMIRA
-#      (ufsmira.cas) lo lee todo y cuadra; escribir en NTFS da «NTFS: solo
-#      lectura en esta versión»; COPY, MD, REN, DEL y ECHO en exFAT, y
+#      (ufsmira.cas) lo lee todo y cuadra; escribir en NTFS va (desde
+#      NTFS-ESCRITURA); COPY, MD, REN, DEL y ECHO en exFAT, y
 #      exfat.py lo da por sano y con lo escrito;
 #   3. una memoria USB exFAT enchufada en marcha: su letra (W:), y se lee;
 #   4. un disco estropeado: el núcleo sigue;
@@ -93,8 +94,8 @@ if [ $hay_ntfs = 1 ]; then
   $C "$(printf '%s' "h.img|ntfs|2048|ro|info|escribe:\\Año nuevo.txt|lee:\\disperso.bin@5242880#8|arbol" | iconv -f UTF-8 -t CP437)" > $X/salh.txt 2>&1
   iconv -f CP437 -t UTF-8 $X/salh.txt > $X/salh.u8
   S=$X/salh.u8
-  mira "NTFS en una partición, con clusters de 512, sucio y en hibernación (Windows con el «inicio rápido»): se monta igual, de solo lectura, y lo dice; escribir, no (con su motivo)" \
-    "^info: .*, ro 1, estado 3$" "^escribe .*: FFFFFFF5 motivo 1$" "^lee 8: 6ABA382E$"
+  mira "NTFS en una partición, con clusters de 512, sucio y en hibernación (Windows con el «inicio rápido»): se monta igual, de solo lectura, y lo dice; escribir, no (con su motivo: en hibernación)" \
+    "^info: .*, ro 5, estado 3$" "^escribe .*: FFFFFFF5 motivo 5$" "^lee 8: 6ABA382E$"
   if python3 -I $F/compara.py $X/esph.txt $X/salh.txt > $X/cmph.txt; then ok "NTFS sucio y en hibernación: todo se lee ($(tail -1 $X/cmph.txt))"; else ko "NTFS sucio: no cuadra:"; head -5 $X/cmph.txt | sed 's/^/        /'; fi
   python3 -I $F/hazntfs.py $X/g.img 200 $X/espg.txt --pequeño --cluster 65536 > /dev/null 2>&1
   $C "g.img|ntfs|0|ro|arbol" > $X/salg.txt 2>&1
@@ -158,7 +159,7 @@ ESCRIBE=1 SATA=$X/q.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $A
 S=$X/q.sal                      # (probar.sh ya lo da en UTF-8)
 if [ $hay_ntfs = 1 ]; then
   mira "QEMU, un disco SATA con una partición NTFS y otra exFAT de 6 GB: las dos se montan solas, con su letra (C: y D:), y se dice lo que son" \
-    "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS (de solo lectura), exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT) M: (en memoria)"
+    "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS, exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT) M: (en memoria)"
 else
   mira "QEMU, un disco SATA con una partición vacía (sin mkntfs) y otra exFAT de 6 GB: la exFAT se monta sola, con su letra (C:), y se dice lo que es" \
     "^disco 0: QEMU HARDDISK, [0-9]* MB, .*exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, exFAT) M: (en memoria)"
@@ -174,8 +175,9 @@ else ko "QEMU, exFAT: no cuadra:"; head -5 $X/cmpqx.txt | sed 's/^/        /'; f
 mira "QEMU, exFAT: un archivo de 4,7 GB (el tamaño de 64 bits): se ve, se lee hasta los 4 GB (lo de al lado de los 4 GB, bien) y no se deja abrir para escribir, con su motivo" \
   "^G .Grande.grande.bin|4294967295" "^fsmira: leídos 15 desde 4294967264: 7940588C" "^fsmira: leídos 25 desde 0: " "^fsmira: $LX:.grande.grande.bin: mide más de 4 GB: se puede leer (lo primero), pero no cambiar$"
 if [ $hay_ntfs = 1 ]; then
-  mira "QEMU, NTFS: escribir da «NTFS: solo lectura en esta versión» (abrir para escribir, COPY a C:); el cifrado (EFS), «está cifrado»" \
-    "^fsmira: c:.pequeño.txt: NTFS: solo lectura en esta versión$" "^No puedo crear c:.x.txt: NTFS: solo lectura en esta versión\.$" "está cifrado (EFS, de Windows): no se puede abrir"
+  mira "QEMU, NTFS (desde NTFS-ESCRITURA, de leer y escribir): abrir para escribir y COPY a C: (de exFAT a NTFS) van; el cifrado (EFS), «está cifrado»" \
+    "^fsmira: se ha abierto para escribir$" "^M:.>copy d:.María.txt c:.x.txt$" "está cifrado (EFS, de Windows): no se puede abrir"
+  ! grep -q "^No puedo crear c:.x.txt" $X/q.sal || ko "QEMU, NTFS: COPY a C: no ha ido: $(grep '^No puedo crear c:.x.txt' $X/q.sal)"
 fi
 dd if=$X/q.img of=$X/qx2.vol bs=512 skip=$EX count=$((6144 * 2048)) conv=sparse status=none
 python3 -I $F/exfat.py mira $X/qx2.vol --arbol > $X/qx2.mira; r=$?

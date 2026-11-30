@@ -22,6 +22,10 @@ módulo Discos
     público variable discos: arreglo [MAX_DISCOS] de Disco
     público variable leídos, escritos, fallos: nat32
     público variable mal_desde: nat32 = 0xFFFFFFFF    ; (para probar los fallos del disco) desde este sector, todo falla
+    ; (NTFS-ESCRITURA) un corte de luz: tras estas escrituras, las demás no
+    ; llegan al disco (y quien escribe no se entera, como en un corte de verdad)
+    público variable corte_tras: nat32 = 0xFFFFFFFF
+    público variable escrituras: nat32             ; (las veces que se ha escrito: para saber dónde cortar)
 
     público función abre_imagen(d: nat32, ruta: puntero a byte, para_escribir: bool): bool
         variable m: nat32
@@ -61,6 +65,11 @@ módulo Discos
             devolver falso
         fin
         si no discos[d].escribible entonces devolver falso fin
+        escrituras := escrituras + 1
+        si corte_tras <> 0xFFFFFFFF entonces
+            si corte_tras = 0 entonces devolver cierto fin
+            corte_tras := corte_tras - 1
+        fin
         si mover(discos[d].m, ent32(lba * 512), DESDE_INICIO) <> lba * 512 entonces devolver falso fin
         si escribir_archivo(discos[d].m, origen, n * 512) <> n * 512 entonces devolver falso fin
         escritos := escritos + n

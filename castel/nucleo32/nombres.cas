@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo Nombres
 
-    importar Mem32, Textos32
+    importar Mem32, Textos32, Fecha, Zonas
 
     constante NINGUNO = 0xFFFFFFFF
 
@@ -202,6 +202,32 @@ módulo Nombres
         parte(alto, b, 1000)
         si alto <> 0 entonces devolver 0xFFFFFFFF fin
         devolver b
+    fin
+
+    ; (NTFS-ESCRITURA) NTFS guarda la hora en UTC; aquí se ve la de la zona del
+    ; sistema (Fecha.zona, con su horario de verano si lo lleva): unos
+    ; segundos desde el 1/1/1980 en UTC, en la hora de aquí
+    público función utc_a_local(s: nat32): nat32
+        variable d: ent32
+        si s = 0 o s = 0xFFFFFFFF entonces devolver s fin
+        si s >= 631152000 entonces
+            d := Zonas.desfase(Fecha.zona, s - 631152000, Fecha.con_verano)
+        sino
+            d := Zonas.base_zona(Fecha.zona) * 60
+        fin
+        si d < 0 y nat32(0 - d) >= s entonces devolver 1 fin
+        devolver nat32(ent32(s) + d)
+    fin
+
+    ; y al revés: unos segundos desde el 1/1/2000 en la hora de aquí, en UTC
+    ; (en la hora que se repite al acabar el verano, se toma la de verano)
+    público función local_a_utc(s: nat32): nat32
+        variable b, d: ent32
+        b := Zonas.base_zona(Fecha.zona) * 60
+        d := Zonas.desfase(Fecha.zona, nat32(ent32(s) - b - 3600), Fecha.con_verano)
+        si d < 0 entonces devolver s + nat32(0 - d) fin
+        si nat32(d) > s entonces devolver 0 fin
+        devolver s - nat32(d)
     fin
 
     función bisiesto(a: nat32): bool

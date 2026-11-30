@@ -1,0 +1,49 @@
+; =============================================================================
+;  fsprueba/monton.cas - (NTFS-ESCRITURA) un Monton de mentira para probar
+;  ntfsesc.cas en Linux, con corre32: la memoria se pide al «sistema» (más
+;  memoria); lo que se suelta se guarda y se vuelve a dar si cabe.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Monton
+
+    importar Llamadas
+
+    variable suelto: arreglo [8] de puntero a byte
+    variable suelto_tam: arreglo [8] de nat32
+
+    público función reservar(n: nat32): puntero a byte
+        variable p: puntero a byte
+        variable i: nat32
+        n := (n + 15) yb 0xFFFFFFF0
+        para i desde 0 hasta 7 hacer
+            si suelto[i] <> nulo y suelto_tam[i] >= n entonces
+                p := suelto[i]
+                suelto[i] := nulo
+                devolver p
+            fin
+        fin
+        p := más_memoria(n + 16)
+        si p = nulo entonces devolver nulo fin
+        p[0] := n
+        p[1] := n >> 8
+        p[2] := n >> 16
+        p[3] := n >> 24
+        devolver p + 16
+    fin
+
+    público función liberar(p: puntero a byte): bool
+        variable i, n: nat32
+        variable q: puntero a byte
+        q := p - 16
+        n := q[0] ob (nat32(q[1]) << 8) ob (nat32(q[2]) << 16) ob (nat32(q[3]) << 24)
+        para i desde 0 hasta 7 hacer
+            si suelto[i] = nulo entonces
+                suelto[i] := p
+                suelto_tam[i] := n
+                devolver cierto
+            fin
+        fin
+        devolver cierto
+    fin
+
+fin Monton.

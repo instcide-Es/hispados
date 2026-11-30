@@ -55,8 +55,8 @@ módulo UOrdenes
     variable cruda: arreglo [LÍNEA] de byte         ; la del archivo de órdenes, sin tocar
     variable trabajo: arreglo [LÍNEA] de byte       ; la que se está haciendo
     variable orden: arreglo [80] de byte
-    variable ruta: arreglo [LÍNEA + 16] de byte
-    variable ruta2: arreglo [LÍNEA + 16] de byte
+    variable ruta: arreglo [LÍNEA + MAX_LARGO + 16] de byte      ; (NTFS-ESCRITURA) con sitio para un nombre largo
+    variable ruta2: arreglo [LÍNEA + MAX_LARGO + 16] de byte
     variable aquí: arreglo [LÍNEA] de byte          ; la carpeta de trabajo
     variable carpeta: arreglo [LÍNEA] de byte
     variable patrón: arreglo [16] de byte
@@ -572,13 +572,15 @@ módulo UOrdenes
                 no_puedo("abrir", carpeta, m)
                 devolver
             fin
-            mientras entrada(m, e) hacer
+            ; (NTFS-ESCRITURA) con el nombre largo: en NTFS el corto (DOCUME~1.TXT)
+            ; no es único y llevaría a otro archivo
+            mientras entrada_larga(m, e, largo) hacer
                 si e.atributos yb (CARPETA ob OCULTO) = 0 y casa(patrón, dirección(e.nombre[0])) entonces
                     copiar(ruta, carpeta)
-                    concatenar(ruta, dirección(e.nombre[0]))
+                    concatenar(ruta, largo)
                     copiar(ruta2, destino)
                     si no es_barra(ruta2[longitud(ruta2) - 1]) entonces concatenar(ruta2, "\\") fin
-                    concatenar(ruta2, dirección(e.nombre[0]))
+                    concatenar(ruta2, largo)
                     imprimir1("%s\n", nat32(dirección(ruta[0])))
                     si copia(ruta, ruta2) entonces hechos := hechos + 1 fin
                     si corte() entonces romper fin
@@ -615,10 +617,10 @@ módulo UOrdenes
             devolver
         fin
         hechos := 0
-        mientras entrada(m, e) hacer
+        mientras entrada_larga(m, e, largo) hacer     ; (NTFS-ESCRITURA) con el nombre largo
             si e.atributos yb (CARPETA ob OCULTO) = 0 y casa(patrón, dirección(e.nombre[0])) entonces
                 copiar(ruta, carpeta)
-                concatenar(ruta, dirección(e.nombre[0]))
+                concatenar(ruta, largo)
                 r := borrar(ruta)
                 si es_error(r) entonces no_puedo("borrar", ruta, r) sino hechos := hechos + 1 fin
             fin

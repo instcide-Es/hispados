@@ -20,7 +20,7 @@
 ; =============================================================================
 módulo Fat
 
-    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs     ; (NTFS-EXFAT) Exfat, Ntfs
+    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs, NtfsEsc     ; (NTFS-EXFAT) Exfat, Ntfs; (NTFS-ESCRITURA) NtfsEsc
 
     ; ---- lo que devuelven las funciones cuando no puede ser ----
     público constante NO_HAY = 0xFFFFFFFF       ; no existe ese archivo
@@ -69,7 +69,7 @@ módulo Fat
     público constante CLASE_EXFAT = 64          ; su Volumen.clase (el de Info_unidad): «FAT64»
     público constante CLASE_NTFS = 7            ; (la clase de su partición en el MBR)
     ; por qué no se ha podido (lo dice texto_error, con la llamada 252)
-    público constante MOTIVO_NTFS = 1           ; NTFS: solo lectura en esta versión
+    público constante MOTIVO_NTFS = 1           ; NTFS: no se puede cambiar (algo que no se entiende); 4 a 10: los de ntfs.cas
     público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS (NTFS): no se abre
     público constante MOTIVO_GRANDE = 3         ; de más de 4 GB (exFAT): no se abre para escribir
 
@@ -1316,6 +1316,10 @@ módulo Fat
         sino si abiertos[m].ext = EXT_EXFAT entonces
             r := Exfat.corta(m, abiertos[m].posición)           ; (NTFS-EXFAT)
             abiertos[m].tamaño := Exfat.tamaño_de(m)
+        sino si abiertos[m].ext = EXT_NTFS entonces
+            r := NtfsEsc.corta(m, abiertos[m].posición)         ; (NTFS-ESCRITURA)
+            apunta_motivo(r, NtfsEsc.motivo)
+            abiertos[m].tamaño := NtfsEsc.tamaño_de(m)
         sino
             elige(abiertos[m].vol)
             fallo := falso
@@ -1409,7 +1413,7 @@ módulo Fat
             si abiertos[i].ext = EXT_EXFAT entonces
                 si no Exfat.cierra(i) entonces fallo := cierto fin
             sino
-                Ntfs.cierra(i)
+                si no NtfsEsc.cierra(i) entonces fallo := cierto fin       ; (NTFS-ESCRITURA)
             fin
             abiertos[i].usado := falso
             abiertos[i].escribe := falso
@@ -1439,7 +1443,7 @@ módulo Fat
         sino si m < MAX_ABIERTOS y abiertos[m].usado y abiertos[m].perdido y abiertos[m].dueño = actual.id entonces
             ; (el de un volumen que se ha ido: solo se suelta)
             si abiertos[m].ext = EXT_EXFAT entonces Exfat.suelta_ficha(m) fin
-            si abiertos[m].ext = EXT_NTFS entonces Ntfs.cierra(m) fin
+            si abiertos[m].ext = EXT_NTFS entonces NtfsEsc.suelta_ficha(m) fin
             abiertos[m].usado := falso
             abiertos[m].perdido := falso
             r := 0
@@ -1460,7 +1464,7 @@ módulo Fat
                 si abiertos[i].usado y abiertos[i].dueño = dueño entonces
                     si abiertos[i].perdido entonces
                         si abiertos[i].ext = EXT_EXFAT entonces Exfat.suelta_ficha(i) fin
-                        si abiertos[i].ext = EXT_NTFS entonces Ntfs.cierra(i) fin
+                        si abiertos[i].ext = EXT_NTFS entonces NtfsEsc.suelta_ficha(i) fin
                         abiertos[i].usado := falso
                         abiertos[i].perdido := falso
                     sino
@@ -2071,6 +2075,7 @@ módulo Fat
             ; (NTFS-EXFAT) lo pendiente de exFAT, al disco, y el volumen, limpio
             n := abiertos_en(v)
             si volúmenes[v].ext = EXT_EXFAT entonces Exfat.retira(v) fin
+            si volúmenes[v].ext = EXT_NTFS entonces NtfsEsc.retira(v) fin       ; (NTFS-ESCRITURA) lo pendiente, y limpio
         sino si volúmenes[v].montado y no volúmenes[v].iso entonces
             elige(v)
             fallo := falso
@@ -2099,7 +2104,7 @@ módulo Fat
         fin
         si volúmenes[v].iso entonces olvida_iso(v) fin                ; (CD)
         si volúmenes[v].ext = EXT_EXFAT entonces Exfat.olvida(v) fin  ; (NTFS-EXFAT)
-        si volúmenes[v].ext = EXT_NTFS entonces Ntfs.olvida(v) fin
+        si volúmenes[v].ext = EXT_NTFS entonces NtfsEsc.olvida(v) fin    ; (NTFS-ESCRITURA) (y Ntfs.olvida)
         volúmenes[v].iso := falso
         volúmenes[v].ext := 0
         volúmenes[v].montado := falso
@@ -2283,8 +2288,10 @@ módulo Fat
         sino si Ntfs.monta(v, d, inicio, dirección(volúmenes[v].etiqueta[0]), cl, sc) entonces
             volúmenes[v].ext := EXT_NTFS
             volúmenes[v].clase := CLASE_NTFS
-            volúmenes[v].solo_leer := cierto
-            volúmenes[v].aviso := Ntfs.estado(v)
+            ; (NTFS-ESCRITURA) de leer y escribir, salvo si está sucio, en
+            ; hibernación, con el diario sin vaciar...: el motivo, arriba en el aviso
+            volúmenes[v].solo_leer := Ntfs.solo_lectura(v) <> 0
+            volúmenes[v].aviso := Ntfs.estado(v) ob ((Ntfs.solo_lectura(v) yb 15) << 4)
         sino
             devolver
         fin
@@ -2339,8 +2346,9 @@ módulo Fat
     función abre_en_ext(v: nat32, ruta: puntero a byte, modo: nat32): nat32
         variable i, r, tam, atr: nat32
         variable carpeta: bool
-        si modo <> PARA_LEER y volúmenes[v].ext = EXT_NTFS entonces
-            apunta_motivo(PROTEGIDO, MOTIVO_NTFS)
+        si modo <> PARA_LEER y volúmenes[v].ext = EXT_NTFS y volúmenes[v].solo_leer entonces
+            ; (NTFS-ESCRITURA) por qué no
+            apunta_motivo(PROTEGIDO, NtfsEsc.motivo_ro(v))
             devolver PROTEGIDO
         fin
         si modo <> PARA_LEER y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
@@ -2357,8 +2365,8 @@ módulo Fat
                 r := Exfat.abre(v, ruta, modo, i, tam, carpeta, atr)
                 apunta_motivo(r, Exfat.motivo)
             sino
-                r := Ntfs.abre(v, ruta, modo, i, tam, carpeta, atr)
-                apunta_motivo(r, Ntfs.motivo)
+                r := NtfsEsc.abre(v, ruta, modo, i, tam, carpeta, atr)          ; (NTFS-ESCRITURA)
+                apunta_motivo(r, NtfsEsc.motivo)
             fin
             si r = 0 entonces
                 abiertos[i].carpeta := carpeta
@@ -2396,16 +2404,26 @@ módulo Fat
         si abiertos[m].ext = EXT_EXFAT entonces
             r := Exfat.lee(m, abiertos[m].posición, destino, n)
         sino
-            r := Ntfs.lee(m, abiertos[m].posición, destino, n)
+            r := NtfsEsc.lee(m, abiertos[m].posición, destino, n)
         fin
         si r < PRIMER_ERROR entonces abiertos[m].posición := abiertos[m].posición + r fin
         devolver r
     fin
 
-    ; escribe en el abierto m (de un volumen exFAT), con el cerrojo tomado
+    ; escribe en el abierto m (de un volumen exFAT o NTFS), con el cerrojo tomado
     función escribe_en_ext(m: nat32, origen: puntero a byte, n: nat32): nat32
         variable r: nat32
-        si abiertos[m].ext <> EXT_EXFAT entonces devolver PROTEGIDO fin
+        si abiertos[m].ext = EXT_NTFS entonces
+            ; (NTFS-ESCRITURA)
+            r := NtfsEsc.escribe(m, abiertos[m].posición, origen, n)
+            apunta_motivo(r, NtfsEsc.motivo)
+            si r < PRIMER_ERROR entonces
+                abiertos[m].posición := abiertos[m].posición + r
+                si r = 0 y n > 0 entonces r := DISCO_LLENO fin
+            fin
+            abiertos[m].tamaño := NtfsEsc.tamaño_de(m)
+            devolver r
+        fin
         r := Exfat.escribe(m, abiertos[m].posición, origen, n)
         si r < PRIMER_ERROR entonces
             abiertos[m].posición := abiertos[m].posición + r
@@ -2431,8 +2449,23 @@ módulo Fat
                 si r = 0 entonces devolver atr fin
                 devolver r
             fin
-            apunta_motivo(PROTEGIDO, MOTIVO_NTFS)
-            devolver PROTEGIDO
+            ; (NTFS-ESCRITURA) borrar, cambiar de nombre, los atributos, las carpetas
+            si volúmenes[v].solo_leer entonces
+                apunta_motivo(PROTEGIDO, NtfsEsc.motivo_ro(v))
+                devolver PROTEGIDO
+            fin
+            si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+            tomar(cerrojo)
+            según nat16(qué)
+                caso 0: r := NtfsEsc.borra(v, ruta)
+                caso 1: r := NtfsEsc.renombra(v, ruta, ruta2)
+                caso 2: r := NtfsEsc.atributos(v, ruta, nuevos)
+                caso 3: r := NtfsEsc.crea_carpeta(v, ruta)
+                si no: r := NtfsEsc.borra_carpeta(v, ruta)
+            fin
+            apunta_motivo(r, NtfsEsc.motivo)
+            soltar(cerrojo)
+            devolver r
         fin
         si (qué <> 2 o nuevos <> 0xFFFFFFFF) y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
