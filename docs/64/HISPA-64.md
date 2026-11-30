@@ -270,7 +270,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
-| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34). Queda: UEFI de 32 bits, el cargador propio | — |
+| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
@@ -6826,3 +6826,140 @@ caliente; salía también en las baterías de la 0.13.0 (una de cada dos). Lo
 de fondo, **para la 0.13.2**: la entrada de UEFI de 64 bits en la cabecera
 de multiboot2 (las etiquetas 7 y 9) o un GRUB propio con el relocator
 arreglado.
+
+## 35. Hispa-64 0.13.2 (30/11/2026): la entrada de UEFI de 64 bits y lo que quedaba de la revisión
+
+Una de arreglos, sin etapa nueva. Lo del cuelgue de VirtualBox con 4
+procesadores (el vigilante y el latido, el apartado 2 del informe de Fable)
+va aparte, en la rama `h64-4cpu`: aquí no se toca.
+
+### El fallo de GRUB, de fondo: pedir memoria con los servicios de arranque ya cerrados
+
+Lo de las secciones 33 y 34 («#UD» en 0x1014 en el CD; «#GP» en 0x10D0 en
+lo instalado, en la prueba del núcleo nuevo que no arranca) **no era el
+trampolín pisado**. Reproducido fuera de la batería (un disco como el
+instalado: la partición EFI con el GRUBX64.EFI de HISPA64.INS y su grub.cfg
+corto, la del sistema con las copias A y B de la etapa 12, `probar=1`,
+`-nic none`: falla siempre, 8 de 8; con la red, no), con la memoria volcada
+desde el monitor de QEMU en el momento del fallo (`pmemsave`) y la pila de
+GRUB seguida por sus marcos (las direcciones, con los símbolos de
+`kernel.img` y de los `.mod` de `/usr/lib/grub/x86_64-efi`):
+
+    grub_relocator32_boot → grub_relocator_alloc_chunk_align → malloc_in_range
+      → grub_calloc → grub_memalign → (el montón, lleno: crece)
+      → grub_efi_find_mmap_size → grub_efi_allocate_any_pages
+      → grub_efi_allocate_pages_real → call [BootServices + 0x28]
+
+Para entonces GRUB ya ha llamado a `ExitBootServices` (lo hace al hacer la
+información de multiboot2, en `grub_multiboot2_make_mbi`, antes del
+relocator de 32 bits): la tabla del sistema ya no tiene servicios de
+arranque (`R12 = 0` en el volcado), la llamada lee la dirección 0x28 (un
+cero) y salta a 0; el procesador corre los ceros (`add [rax], al`, con RAX
+fuera de la memoria) hasta lo primero que no lo es, en 0x1000: un módulo en
+la 0.13.0 («#UD» en 0x1014) y la información de multiboot2 en la 0.13.1
+(«#GP» en 0x10D0 o 0x1105). Que pase o no depende de si al montón de GRUB le
+queda sitio para los arreglos de `malloc_in_range` (lo que se ha cargado,
+la tarjeta de red del firmware...): de ahí que «fuese de cómo le quedaba la
+memoria». Es un fallo de GRUB 2.12 (su montón que crece, de la 2.12, y el
+relocator, que pide memoria después de cerrar los servicios). Juntar los
+módulos (HISPA64.PAQ) y rellenar HISPA64.SIM cambiaban la memoria y
+escondían el fallo, no lo quitaban.
+
+**El arreglo: la entrada de UEFI de 64 bits de multiboot2** (las etiquetas 7,
+«no cierres los servicios de arranque», y 9, «la entrada de 64 bits»; las
+dos en la cabecera de `ccastel.py`, modelo hispa64). Con ellas GRUB carga lo
+mismo pero **no cierra los servicios** y salta con `grub_relocator64_efi_boot`
+(lo que usa Xen): todo lo que pide, lo pide con ellos abiertos. La entrada
+(`C_efi64`, el trozo `hispa64_efi` de `ccastel.py`):
+
+1. guarda la información de multiboot2 y busca las etiquetas 12 (la tabla
+   del sistema) y 20 (la imagen de GRUB);
+2. `GetMemoryMap` en `C_efi_mapa` (16 KB en los datos del núcleo: no se
+   borra con lo de sin valor inicial) y `ExitBootServices` con su llave
+   (hasta 8 veces, si el mapa ha cambiado entre medias);
+3. deja el mapa como la etiqueta 17 de GRUB, quita las interrupciones y
+   PCIDE, pasa al modo protegido de 32 bits (un descriptor de código de 32
+   bits nuevo en `C_gdt`, el 0x18; `retfq`), quita la paginación y el modo
+   largo, y sigue en `C_arranque` con la magia de multiboot2, como si viniera
+   del GRUB de siempre.
+
+Con esa entrada GRUB no da ni el mapa de memoria (la etiqueta 6) ni el de
+UEFI (la 17): el núcleo (`lee_mb2`) hace los dos del que ha leído
+(`mapa_de_efi`, los tipos como GRUB en `mmap/efi/mmap.c`, los trozos
+seguidos del mismo tipo juntos). El mapa sale igual que el de GRUB
+(comparados línea a línea en QEMU). La línea del cargador lo dice: «con UEFI
+de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra
+el núcleo)»; si no se pudieran cerrar, «MAL: no se han podido cerrar...».
+Por la BIOS y por `-kernel` (multiboot), nada cambia: GRUB de la BIOS no
+mira las dos etiquetas y la entrada de 32 bits es la de siempre. (Por UEFI
+de 32 bits, que no es objetivo, GRUB i386-efi tampoco cerraría los
+servicios: habría que hacerlo en 32 bits.)
+
+En la reproducción: el núcleo nuevo como copia A y como B el núcleo roto de
+la prueba (también con las etiquetas 7 y 9, como los de Hispa-64): 3 de 3,
+GRUB prueba la B, triple fallo, reinicio, «ranura=A vuelta=B», sin ninguna
+excepción. En la batería, la prueba del núcleo nuevo que no arranca, bien
+(abajo). HISPA64.PAQ y el relleno de HISPA64.SIM se quedan (no estorban:
+son menos módulos).
+
+### Las líneas de la consola, ya sin mezclar (`tty64.cas`)
+
+Lo de la sección 34 («Las líneas de la consola, mezcladas»): en la primera
+pasada entera de la 0.13.2 salió en la prueba de imprimir del navegador
+(«Red: ethN0A:V EIGPAvD6 OfRe: lca0 :c:asa...»: la línea de NAVEGADOR y la
+de la IPv6 del núcleo, letra a letra). Lo de un programa va por
+`tty_escribe` → `a_consola` → `escribir_car` (una letra cada vez, sin el
+cerrojo de la línea) y lo del núcleo por `escribir` (con él). Ahora
+`tty_escribe`, después del cerrojo de la consola (el orden del núcleo: los
+avisos de Procesos toman ese y luego escriben), toma también el de la línea
+(`C_linea`, con la pila de aquí de dueño: lo anidado entra). Lo que hizo
+quitarlo en la 0.13.1 (con 4 procesadores y sin KVM, un escribir del núcleo
+con las interrupciones quitadas esperaba más de 2 s y otro procesador paraba
+el sistema por la TLB) no puede pasar: aquí se espera como mucho 200.000
+vueltas, y si el que lo tiene no lo suelta (un hilo del núcleo que se ha
+quedado sin procesador a mitad de un escribir), se sigue sin él, como antes.
+Probado con 4 procesadores con KVM y sin él (TCG, `-cpu max`): todo en orden.
+La prueba del Wi-Fi del escritorio sigue aceptando las dos formas.
+
+### Lo que quedaba de la revisión de seguridad
+
+| N.º | El arreglo | La prueba |
+|---|---|---|
+| U6 (el resto, en el núcleo) | con `sistema=` (lo instalado), `tiene()` no atiende `sincasa`, `escribir` ni `prueba=...`, y lo dice («(lo instalado no atiende «sincasa», «escribir» ni «prueba=»: son para las pruebas)») | la etapa 12: el `local.cfg` de lo instalado lleva `sincasa prueba=gp`; la casa sigue y no hay #GP |
+| F5 (IPv6, la tabla de las fichas) | lo que llega a una dirección sin ficha no es nuestro: ni se apunta ni se apunta el origen (`busca_ficha`); al llenarse, se recicla la más vieja que no use ningún socket con 1 s sin verse (era 1 min), mirando solo las 8 más viejas | las de IPv6 (MRED6, ping6) |
+| F6 (los anuncios de router) | con sus vidas (`pref6_hasta`, `puerta6_hasta`, `dns6_hasta`): otro anuncio no cambia el prefijo, el router ni el DNS mientras valgan; el mismo los alarga; un router con vida 0 se quita; lo que se deja ya no queda fijo (`suelta_ficha`) | las de IPv6 |
+| SB-4 | WIFID, con cuentas (`/casa/.hispa/usuarios`), toma el firmware solo de `/casa/firmware`, `/sistema/firmware` y la unidad | las del Wi-Fi |
+| F23 | con cuentas, WIFID no usa `/tmp/wifi` (las PMK y WIFI.LOG) | las del Wi-Fi |
+| F18 | `/dev/energia` de escribir (apagar, suspender, el brillo), con cuentas, solo uid 0 (VENTANAS); leer, todos | MUSUARIOS ids: «[seguridad] F18» como 1001 |
+| W1 (una parte) | la 610 no deja escribir las BAR (0x10 a 0x27) ni la ROM (0x30) del aparato tomado | las del Wi-Fi |
+| F11, F12 (`wifi/nucleo/wpa.c`) | un EAPOL-Key de grupo antes de tener la PTK, fuera; el MIC, comparado en tiempo constante | las del Wi-Fi (también lo usan Hispa-386/486/Pentium) |
+
+**Lo que sigue abierto**: U2, el resto (las colas de sucesos de cada
+ventana, fuera del bloque común: rehacer cómo hablan VENTANAS y los
+programas); SB-2, el resto (la vuelta atrás de un núcleo firmado entero:
+SBAT o `minima=`); SB-3 (lockdown); U5, el resto (una cuenta normal sin
+contraseña); W1 de fondo (WIFID con un uid propio) y W2, W3; F7 (el
+Navegador y `/tmp/web`: hay que rehacerlo en el PC de Albinyana); y los bajos.
+
+### Cómo se ha probado (la 0.13.2)
+
+La batería entera (`pruebas.sh`, KVM en el servidor, con `nice`; tres
+pasadas): la última, **199 bien y 0 mal de 199** (1 h 55 min). En las de
+antes: la prueba del «modelo de núcleo» contaba las direcciones físicas de
+la entrada de UEFI como etiquetas en registros de 32 bits (ahora no cuenta
+las «X-0xFFFFFFFF80000000»), y la de imprimir del navegador, las líneas
+mezcladas (arriba). Lo nuevo en las pruebas: las de UEFI miran que la línea
+del cargador diga «por su entrada de 64 bits: los servicios de arranque los
+cierra el núcleo»; el núcleo roto de la etapa 12 lleva las etiquetas 7 y 9
+(con una entrada de 64 bits que también da el triple fallo), y la prueba de
+la vuelta atrás sale bien; lo instalado, con `sincasa prueba=gp` en la línea
+(U6); MUSUARIOS, F18. Además, en QEMU con 4 procesadores, con KVM y sin él
+(TCG): todo en orden.
+
+### Las imágenes
+
+En `/root/FTP/HispaDOS/Pruebas/Pendientes/VirtualBox/Hispa64-0132/`, con su
+LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
+gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
+QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
+cargador; el teclado español (ñ, \ y @).

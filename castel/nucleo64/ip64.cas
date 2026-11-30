@@ -1025,13 +1025,25 @@ módulo Ip64
         devolver 0
     fin
 
-    ; RA (134): el prefijo (SLAAC), el router, el MTU y el DNS
+    ; [0.13.2, F6] hasta cuándo vale lo anunciado con una vida de v segundos
+    ; (0xFFFFFFFF: para siempre)
+    función vale_hasta(ahora: nat64, v: nat64): nat64
+        si v >= 0xFFFFFFFF entonces devolver nob nat64(0) fin
+        devolver ahora + v * 1000000000
+    fin
+
+    ; RA (134): el prefijo (SLAAC), el router, el MTU y el DNS. [0.13.2, F6 de
+    ; la revisión] Con sus vidas: lo que se tiene no lo cambia otro anuncio
+    ; mientras valga (otro router de la red, o uno falso, no se queda con
+    ; la ruta ni con el DNS), lo mismo lo alarga, un router con vida 0 se
+    ; quita, y lo que se deja ya no queda fijo en la tabla de las fichas.
     función entra_ra(i: nat32, src: nat64, d: nat64, n: nat32)
         variable x: puntero a Ifz
-        variable op, k, l: nat32
-        variable q: nat64
+        variable op, k, l, f: nat32
+        variable q, ahora: nat64
         variable t: arreglo [16] de byte
         variable nueva: bool
+        ahora := ahora_ns()
         x := ifz(i)
         si n < 16 o x.ip6_ll = 0 entonces devolver fin
         ra_rx := ra_rx + 1
@@ -1049,31 +1061,56 @@ módulo Ip64
                 ; el prefijo, con la marca A: la dirección es él y el identificador de la MAC
                 copia_k(nat64(dirección(t[0])), q + 16, 8)
                 eui64(x, nat64(dirección(t[8])))
-                si x.ip6_gl = 0 o no iguales16(dir_de(x.ip6_gl), nat64(dirección(t[0]))) entonces
-                    x.ip6_gl := ficha_de(nat64(dirección(t[0])))
-                    fija_ficha(x.ip6_gl)
-                    copia_k(nat64(dirección(x.pref6[0])), q + 16, 16)
-                    x.pref6_n := 64
-                    nueva := cierto
+                si x.ip6_gl <> 0 y iguales16(dir_de(x.ip6_gl), nat64(dirección(t[0]))) entonces
+                    x.pref6_hasta := vale_hasta(ahora, nat64(be32(q + 4)))
+                sino si x.ip6_gl = 0 o ahora >= x.pref6_hasta entonces
+                    f := ficha_de(nat64(dirección(t[0])))
+                    si f <> 0 entonces
+                        si x.ip6_gl <> 0 entonces suelta_ficha(x.ip6_gl) fin
+                        x.ip6_gl := f
+                        fija_ficha(x.ip6_gl)
+                        copia_k(nat64(dirección(x.pref6[0])), q + 16, 16)
+                        x.pref6_n := 64
+                        x.pref6_hasta := vale_hasta(ahora, nat64(be32(q + 4)))
+                        nueva := cierto
+                    fin
                 fin
             sino si k = 5 y l = 8 entonces
                 si be32(q + 4) >= 1280 y be32(q + 4) <= MTU entonces x.mtu6 := be32(q + 4) fin
             sino si k = 25 y l >= 24 y be32(q + 4) <> 0 entonces
-                si x.dns6 = 0 o no iguales16(dir_de(x.dns6), q + 8) entonces
-                    x.dns6 := ficha_de(q + 8)
-                    fija_ficha(x.dns6)
-                    nueva := cierto
+                si x.dns6 <> 0 y iguales16(dir_de(x.dns6), q + 8) entonces
+                    x.dns6_hasta := vale_hasta(ahora, nat64(be32(q + 4)))
+                sino si x.dns6 = 0 o ahora >= x.dns6_hasta entonces
+                    f := ficha_de(q + 8)
+                    si f <> 0 entonces
+                        si x.dns6 <> 0 entonces suelta_ficha(x.dns6) fin
+                        x.dns6 := f
+                        fija_ficha(x.dns6)
+                        x.dns6_hasta := vale_hasta(ahora, nat64(be32(q + 4)))
+                        nueva := cierto
+                    fin
                 fin
             fin
             op := op + l
         fin
-        ; el router, si su vida no es 0
+        ; el router, si su vida no es 0 (con vida 0, el que lo era deja de serlo)
         si be16(d + 6) <> 0 entonces
-            si x.puerta6 = 0 o no iguales16(dir_de(x.puerta6), src) entonces
-                x.puerta6 := ficha_de(src)
-                fija_ficha(x.puerta6)
-                nueva := cierto
+            si x.puerta6 <> 0 y iguales16(dir_de(x.puerta6), src) entonces
+                x.puerta6_hasta := vale_hasta(ahora, nat64(be16(d + 6)))
+            sino si x.puerta6 = 0 o ahora >= x.puerta6_hasta entonces
+                f := ficha_de(src)
+                si f <> 0 entonces
+                    si x.puerta6 <> 0 entonces suelta_ficha(x.puerta6) fin
+                    x.puerta6 := f
+                    fija_ficha(x.puerta6)
+                    x.puerta6_hasta := vale_hasta(ahora, nat64(be16(d + 6)))
+                    nueva := cierto
+                fin
             fin
+        sino si x.puerta6 <> 0 y iguales16(dir_de(x.puerta6), src) entonces
+            suelta_ficha(x.puerta6)
+            x.puerta6 := 0
+            nueva := cierto
         fin
         si nueva entonces
             cambios := cambios + 1
@@ -1172,6 +1209,8 @@ módulo Ip64
             devolver
         fin
         si t = 133 entonces devolver fin                     ; (RS: no somos router)
+        ; ([0.13.2, F5] lo de otra dirección que no es nuestra, sin apuntar nada)
+        si no multidifusión(dst) y busca_ficha(dst) = 0 entonces devolver fin
         de := ficha_de(src)
         si de = 0 entonces devolver fin
         si t = 128 entonces
@@ -1180,7 +1219,7 @@ módulo Ip64
                 si i = 0 entonces devolver fin
                 a := ifz(i).ip6_ll
             sino
-                a := ficha_de(dst)
+                a := busca_ficha(dst)
             fin
             si a = 0 entonces devolver fin
             cu := sitio_datos() + 8
@@ -1189,7 +1228,7 @@ módulo Ip64
         sino si t = 129 entonces
             ; la respuesta a un ping: al «ping socket» de ICMPv6 de ese identificador
             si multidifusión(dst) entonces devolver fin
-            a := ficha_de(dst)
+            a := busca_ficha(dst)
             id := be16(d + 4)
             s := sock_dgram(58, a, id, de, 0)
             si s <> nulo entonces a_socket(s, de, 0, d, n) fin
@@ -1249,9 +1288,12 @@ módulo Ip64
             devolver
         fin
         si multidifusión(dst) entonces devolver fin
+        ; ([0.13.2, F5] a una dirección que no tiene ficha no es nuestra: ni se
+        ; apunta, ni se apunta el origen)
+        a := busca_ficha(dst)
+        si a = 0 entonces devolver fin
         de := ficha_de(src)
-        a := ficha_de(dst)
-        si de = 0 o a = 0 entonces devolver fin
+        si de = 0 entonces devolver fin
         si nh = 17 entonces
             entra_udp(i, h, 40, de, a, d, l)
         sino si nh = 6 entonces

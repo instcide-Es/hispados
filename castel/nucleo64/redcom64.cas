@@ -57,6 +57,8 @@ módulo Redcom64
         pref6: arreglo [16] de byte
         pref6_n, mtu6, rs_veces: nat32
         rs_próximo, ra_veces: nat64
+        ; [0.13.2, F6] hasta cuándo valen (ns de ahora_ns) el prefijo, el router y el DNS de IPv6
+        pref6_hasta, puerta6_hasta, dns6_hasta: nat64
     fin
 
     público variable ifzs: arreglo [MAX_IFZ] de Ifz
@@ -429,10 +431,16 @@ módulo Redcom64
     ; bits (buscar la conexión, el puerto, la suma de la cabecera falsa)
     ; vale para las dos, con un solo camino. Las de las interfaces, fijas;
     ; las demás se reciclan, la más vieja, cuando ningún socket la usa y
-    ; lleva un minuto sin verse.
+    ; lleva un segundo sin verse. ([0.13.2, F5 de la revisión] Era un minuto:
+    ; con 1.024 orígenes nuevos por minuto desde fuera, la tabla se llenaba y
+    ; IPv6 dejaba de ir, y cada paquete la recorría entera mirando los
+    ; sockets con el cerrojo. Ahora se miran solo las 8 más viejas, y lo que
+    ; llega a una dirección que no es nuestra ni siquiera se apunta:
+    ; busca_ficha.)
     público constante FICHA = 0xF0000000
     público constante MAX_D6 = 1024
-    constante D6_VIEJA = 60000000000            ; (ns) lo que tiene que llevar sin verse para reciclarla
+    constante D6_VIEJA = 1000000000             ; (ns) lo que tiene que llevar sin verse para reciclarla
+    constante D6_MIRA = 8                       ; las más viejas que se miran, como mucho, para reciclar una
     variable d6: arreglo [MAX_D6] de arreglo [16] de byte
     variable d6_uso: arreglo [MAX_D6] de nat64
     variable d6_fija: arreglo [MAX_D6] de byte
@@ -466,7 +474,7 @@ módulo Redcom64
     ; la ficha de los 16 octetos de d (la que ya tenía, o una nueva); 0 si no cabe
     público función ficha_de(d: nat64): nat32
         variable b, ahora, viejo: nat64
-        variable k, cand: nat32
+        variable k, j, cand, intento: nat32
         variable a0, a1: nat64
         a0 := m64(d)
         a1 := m64(d + 8)
@@ -485,16 +493,24 @@ módulo Redcom64
             k := d6_n
             d6_n := d6_n + 1
         sino
-            ; (la más vieja que no sea fija ni la use nadie)
+            ; (la más vieja que no sea fija ni la use nadie: de las D6_MIRA más
+            ; viejas; la que usa un socket pasa a ser de ahora, y la siguiente)
             cand := 0xFFFFFFFF
-            viejo := nob nat64(0)
-            k := 0
-            mientras k < MAX_D6 hacer
-                si d6_fija[k] = 0 y ahora - d6_uso[k] > D6_VIEJA y d6_uso[k] < viejo y no usada(FICHA + k) entonces
-                    viejo := d6_uso[k]
-                    cand := k
+            intento := 0
+            mientras cand = 0xFFFFFFFF y intento < D6_MIRA hacer
+                viejo := nob nat64(0)
+                j := 0xFFFFFFFF
+                k := 0
+                mientras k < MAX_D6 hacer
+                    si d6_fija[k] = 0 y d6_uso[k] < viejo entonces
+                        viejo := d6_uso[k]
+                        j := k
+                    fin
+                    k := k + 1
                 fin
-                k := k + 1
+                si j = 0xFFFFFFFF o ahora - viejo <= D6_VIEJA entonces romper fin
+                si usada(FICHA + j) entonces d6_uso[j] := ahora sino cand := j fin
+                intento := intento + 1
             fin
             si cand = 0xFFFFFFFF entonces
                 d6_sin_sitio := d6_sin_sitio + 1
@@ -514,6 +530,31 @@ módulo Redcom64
     ; (las de las interfaces) que no se recicle
     público función fija_ficha(f: nat32)
         si es_ficha(f) entonces d6_fija[f yb 0xFFFFFF] := 1 fin
+    fin
+
+    ; [0.13.2, F6] la que ya no es del router, del DNS o de la interfaz: se puede reciclar
+    público función suelta_ficha(f: nat32)
+        si es_ficha(f) entonces d6_fija[f yb 0xFFFFFF] := 0 fin
+    fin
+
+    ; [0.13.2, F5] la ficha de los 16 octetos de d si ya la tiene (sin apuntar una nueva); 0 si no
+    público función busca_ficha(d: nat64): nat32
+        variable b, a0, a1: nat64
+        variable k: nat32
+        a0 := m64(d)
+        a1 := m64(d + 8)
+        b := toma(dirección(d6_cerrojo))
+        k := 0
+        mientras k < d6_n hacer
+            si m64(nat64(dirección(d6[k][0]))) = a0 y m64(nat64(dirección(d6[k][0])) + 8) = a1 entonces
+                d6_uso[k] := ahora_ns()
+                suelta(dirección(d6_cerrojo), b)
+                devolver FICHA + k
+            fin
+            k := k + 1
+        fin
+        suelta(dirección(d6_cerrojo), b)
+        devolver 0
     fin
 
     ; ¿son iguales los 16 octetos de a y b?

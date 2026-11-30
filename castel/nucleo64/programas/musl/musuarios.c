@@ -126,6 +126,17 @@ static int s_disp(void)
 	return falla(open("/dev/input/event0", O_RDONLY), EACCES) && falla(open("/dev/fb0", O_RDWR), EACCES);
 }
 
+/* [0.13.2, F18] /dev/energia: leer, sí (la batería); escribir (apagar,
+ * suspender, el brillo), EACCES */
+static int s_energia(void)
+{
+	int fd = open("/dev/energia", O_RDONLY), ok = fd >= 0;
+
+	if (fd >= 0)
+		close(fd);
+	return ok && falla(open("/dev/energia", O_WRONLY), EACCES) && falla(open("/dev/energia", O_RDWR), EACCES);
+}
+
 static int s_hora(void)
 {
 	struct timespec t;
@@ -224,6 +235,7 @@ static void seguridad(void)
 	int est, fd;
 
 	mira(en_hijo(1001, s_disp), "[seguridad] F1: /dev/input/event0 y /dev/fb0, a uid 1001: EACCES (el teclado y la pantalla, solo VENTANAS)");
+	mira(en_hijo(1001, s_energia), "[seguridad] F18: /dev/energia, a uid 1001: leer, sí; escribir (apagar, suspender, el brillo), EACCES");
 	clock_gettime(CLOCK_REALTIME, &t);
 	mira(en_hijo(1001, s_hora) && clock_settime(CLOCK_REALTIME, &t) == 0, "[seguridad] F8: clock_settime a uid 1001, EPERM; a uid 0, vale");
 	fd = open("/dev/shm/seg-raiz", O_RDWR | O_CREAT, 0666);

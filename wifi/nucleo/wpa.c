@@ -627,6 +627,7 @@ static void wpa_snonce(struct wpa *w)
 int wpa_eapol(struct wpa *w, const o8 *e, int n, o8 *sal)
 {
 	o8 mic[20], copia[512], datos[256];
+	int mic_mal;
 	const o8 *kck;
 	int info, nd, i, r;
 
@@ -685,11 +686,24 @@ int wpa_eapol(struct wpa *w, const o8 *e, int n, o8 *sal)
 	 * la TPTK; lo demás (el 3 repetido, la clave de grupo), con la puesta */
 	if (!w->paso || n > (int)sizeof(copia))
 		return 0;
+	/* [Hispa-64 0.13.2, F11 de la revisión] uno de grupo antes de tener la
+	 * PTK se comprobaría con la KCK aún a cero (y fijaría el contador de
+	 * repetición: cortaría el acuerdo): fuera */
+	if (!(info & KI_PAR) && !w->ptk_puesta)
+		return 0;
 	kck = (info & KI_PAR) && (w->paso == 1 || w->renovando) ? w->tptk : w->ptk;
 	memcpy(copia, e, n);
 	memset(copia + 81, 0, 16);
 	hmac_sha1(kck, 16, copia, 99 + nd, mic);
-	if (memcmp(mic, e + 81, 16) != 0) {
+	{
+		/* (F12: el MIC, comparado en tiempo constante) */
+		int k, dif = 0;
+
+		for (k = 0; k < 16; k++)
+			dif |= mic[k] ^ e[81 + k];
+		mic_mal = dif != 0;
+	}
+	if (mic_mal) {
 		/* no se corta: puede no venir del punto de acceso (cualquiera puede
 		 * mandar un mensaje así). Se cuenta, y si el acuerdo no acaba, se dice */
 		w->fallos_mic++;

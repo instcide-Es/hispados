@@ -80,7 +80,7 @@ módulo Hispa64
     importar Registro64
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
 
-    constante VERSIÓN = "0.13.1"
+    constante VERSIÓN = "0.13.2"
     constante MB1 = 0x2BADB002
     constante MB2 = 0x36D76289
     constante MAX_MÓDULOS = 128                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65)
@@ -145,15 +145,51 @@ módulo Hispa64
     fin
 
     ; ¿está esa palabra, entera, en la línea de órdenes?
+    ; [0.13.2, U6 de la revisión] lo instalado («sistema=», lo que escribe
+    ; INSTALAR) no atiende «sincasa» (todo uid 0, sin entrar), «escribir» ni
+    ; «prueba=...»: quien edita la línea en GRUB (o arranca este núcleo con
+    ; otro GRUB y otra línea) no se salta las cuentas. Son para las pruebas y
+    ; la memoria USB, no para un disco con usuarios.
+    función de_prueba(pal: puntero a byte): bool
+        si pal[0] = 'p' y pal[1] = 'r' y pal[2] = 'u' y pal[3] = 'e' y pal[4] = 'b' y pal[5] = 'a' y pal[6] = '=' entonces devolver cierto fin
+        devolver iguales(pal, "sincasa") o iguales(pal, "escribir")
+    fin
+
+    función iguales(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y a[i] = b[i] hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
     función tiene(pal: puntero a byte): bool
+        si de_prueba(pal) y en_la_línea("sistema=") entonces devolver falso fin
+        devolver en_la_línea(pal)
+    fin
+
+    ; ¿está la palabra (o el principio de «nombre=valor», con su «=») en la línea?
+    función en_la_línea(pal: puntero a byte): bool
         variable i, j: nat32
+        variable n: nat32
+        n := 0
+        mientras pal[n] <> 0 hacer n := n + 1 fin
         i := 0
         mientras línea[i] <> 0 hacer
             si i = 0 o línea[i - 1] = ' ' entonces
                 j := 0
                 mientras pal[j] <> 0 y línea[i + j] = pal[j] hacer j := j + 1 fin
-                si pal[j] = 0 y (línea[i + j] = 0 o línea[i + j] = ' ') entonces devolver cierto fin
+                si pal[j] = 0 y (línea[i + j] = 0 o línea[i + j] = ' ' o (n > 0 y pal[n - 1] = '=')) entonces devolver cierto fin
             fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    función hay_prueba(): bool
+        variable i: nat32
+        i := 0
+        mientras línea[i] <> 0 hacer
+            si (i = 0 o línea[i - 1] = ' ') y línea[i] = 'p' y línea[i + 1] = 'r' y línea[i + 2] = 'u' y línea[i + 3] = 'e' y línea[i + 4] = 'b' y línea[i + 5] = 'a' y línea[i + 6] = '=' entonces devolver cierto fin
             i := i + 1
         fin
         devolver falso
@@ -176,11 +212,106 @@ módulo Hispa64
         módulos := módulos + 1
     fin
 
+    ; [0.13.2] la entrada de UEFI de 64 bits (C_efi64 de ccastel.py; sección 35
+    ; de HISPA-64.md): 0, no se ha entrado por ella; 2, el núcleo ha cerrado
+    ; los servicios de arranque (y el mapa de UEFI está en C_efi_mapa, como la
+    ; etiqueta 17); 3, no ha podido (se sigue igual)
+    público variable efi_propio: nat32
+    variable mapa_hecho: arreglo [16 + 24 * 600] de byte   ; la etiqueta 6, hecha del mapa de UEFI
+
+    función lee_efi_propio(): nat32
+        ensamblador
+            mov eax, [C_efi_propio]
+        fin
+    fin
+
+    función dir_efi_mapa(): nat64
+        ensamblador
+            mov rax, C_efi_mapa
+        fin
+    fin
+
+    función pon32(d: nat64, v: nat32)
+        variable p: puntero a nat32
+        p := puntero(d)
+        valor(p) := v
+    fin
+
+    función pon64(d: nat64, v: nat64)
+        variable p: puntero a nat64
+        p := puntero(d)
+        valor(p) := v
+    fin
+
+    ; el tipo de multiboot2 de uno de UEFI (como GRUB, mmap/efi/mmap.c): lo del
+    ; cargador, lo de los servicios de arranque y lo libre, disponible (1); lo
+    ; de ACPI, 3 y 4; lo estropeado, 5; el código de tiempo de ejecución, 20
+    ; (el «código del firmware» de GRUB); la persistente, 7; lo demás (los
+    ; datos de tiempo de ejecución, MMIO...), reservado (2)
+    función tipo_de_efi(t: nat32): nat32
+        según t
+            caso 1, 2, 3, 4, 7: devolver 1
+            caso 9: devolver 3
+            caso 10: devolver 4
+            caso 8: devolver 5
+            caso 5: devolver 20
+            caso 14: devolver 7
+            si no: devolver 2
+        fin
+    fin
+
+    ; la etiqueta 6 (el mapa de memoria) del mapa de UEFI d (en la forma de la
+    ; 17), con los trozos seguidos del mismo tipo juntos, en mapa_hecho
+    función mapa_de_efi(d: nat64): nat64
+        variable e, fin_, m, b, l, ub, ul: nat64
+        variable ds, k, t, ut: nat32
+        ds := l32(d + 8)
+        m := nat64(dirección(mapa_hecho[0]))
+        pon32(m, 6)
+        pon32(m + 8, 24)
+        pon32(m + 12, 0)
+        si ds < 40 entonces
+            pon32(m + 4, 16)
+            devolver m
+        fin
+        e := d + 16
+        fin_ := d + nat64(l32(d + 4))
+        k := 0
+        ut := 0
+        ub := 0
+        ul := 0
+        mientras e + nat64(ds) <= fin_ hacer
+            t := tipo_de_efi(l32(e))
+            b := l64(e + 8)
+            l := l64(e + 24) * 4096
+            si l > 0 entonces
+                si k > 0 y t = ut y ub + ul = b entonces
+                    ul := ul + l
+                    pon64(m + 16 + nat64(k - 1) * 24 + 8, ul)
+                sino si k < 600 entonces
+                    pon64(m + 16 + nat64(k) * 24, b)
+                    pon64(m + 16 + nat64(k) * 24 + 8, l)
+                    pon32(m + 16 + nat64(k) * 24 + 16, t)
+                    pon32(m + 16 + nat64(k) * 24 + 20, 0)
+                    k := k + 1
+                    ut := t
+                    ub := b
+                    ul := l
+                fin
+            fin
+            e := e + nat64(ds)
+        fin
+        pon32(m + 4, 16 + k * 24)
+        devolver m
+    fin
+
     ; las etiquetas de multiboot2: de 8 en 8 octetos, hasta la de tipo 0 (todo,
     ; por el mapa directo: la información está en la memoria física)
     función lee_mb2()
         variable d, fin_: nat64
         variable t, n: nat32
+        variable con17: bool
+        con17 := falso
         d := virt(nat64(info))
         info_largo := nat64(l32(d))
         fin_ := d + info_largo
@@ -209,13 +340,24 @@ módulo Hispa64
                 caso 12:
                     con_uefi := 64
                     efi_st := l64(d + 8)            ; [etapa 12] la tabla del sistema de UEFI (Instala64)
-                caso 17: mapa_efi(d)                ; [etapa 12] el mapa de UEFI: lo de tiempo de ejecución
+                caso 17:
+                    mapa_efi(d)                     ; [etapa 12] el mapa de UEFI: lo de tiempo de ejecución
+                    con17 := cierto
                 caso 14: si rsdp = 0 entonces rsdp := d + 8 fin
                 caso 15:
                     rsdp := d + 8
                     rsdp_v2 := cierto
             fin
             d := d + ((nat64(n) + 7) yb (nob nat64(7)))
+        fin
+        ; [0.13.2] por la entrada de UEFI de 64 bits GRUB no da ni el mapa (la
+        ; 6) ni el de UEFI (la 17): los dos, del que ha leído el núcleo al
+        ; cerrar los servicios de arranque
+        efi_propio := lee_efi_propio()
+        si efi_propio = 2 entonces
+            d := dir_efi_mapa()
+            si mapa = 0 entonces mapa := mapa_de_efi(d) fin
+            si no con17 entonces mapa_efi(d) fin
         fin
     fin
 
@@ -523,9 +665,12 @@ módulo Hispa64
     ; [0.13.0] un paquete de programas (HISPA64.PAQ, de paquete.py): los
     ; programas pequeños de la imagen, juntos en un módulo de más de 1 MB.
     ; GRUB (2.12) pone los módulos de multiboot2 desde la dirección 0, y con
-    ; muchos pequeños llenaba lo de debajo de 640 KB, donde luego quiere su
-    ; trampolín de 32 bits: el CD por UEFI paraba en «#UD» en 0x1014 (sección
-    ; 33). La forma: «H64PAQ1\n», el número de archivos (32 bits), 4 ceros, y
+    ; muchos pequeños llenaba lo de debajo de 640 KB: el CD por UEFI paraba en
+    ; «#UD» en 0x1014 (sección 33). ([0.13.2] La causa de fondo era otra: GRUB
+    ; pedía memoria a UEFI después de cerrar sus servicios y saltaba a la
+    ; dirección 0, y lo primero que no era cero, abajo, paraba; arreglado con
+    ; la entrada de UEFI de 64 bits, sección 35. El paquete se queda: son
+    ; menos módulos que cargar.) La forma: «H64PAQ1\n», el número de archivos (32 bits), 4 ceros, y
     ; de cada uno 64 octetos (el nombre en 48, con su 0; dónde empieza, desde
     ; el principio del paquete, y cuánto ocupa, de 64 bits); los datos, cada
     ; uno desde el principio de una página (mmap sin copiar)
@@ -1751,11 +1896,16 @@ módulo Hispa64
         escribir("Cargador: ")
         si cargador[0] <> 0 entonces escribir(cargador, ", ") fin
         si magia = MB2 entonces escribir("multiboot2") sino si magia = MB1 entonces escribir("multiboot") sino escribir("¿?") fin
-        si con_uefi = 64 entonces escribir(", con UEFI de 64 bits")
+        si con_uefi = 64 y efi_propio = 2 entonces escribir(", con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)")
+        sino si con_uefi = 64 y efi_propio = 3 entonces escribir(", con UEFI de 64 bits (por su entrada de 64 bits; MAL: no se han podido cerrar los servicios de arranque)")
+        sino si con_uefi = 64 entonces escribir(", con UEFI de 64 bits")
         sino si con_uefi = 32 entonces escribir(", con UEFI de 32 bits")
         sino si magia = MB2 entonces escribir(", con la BIOS") fin
         escribir("\n")
         si línea[0] <> 0 entonces escribir("Línea de órdenes: ", línea, "\n") fin
+        si en_la_línea("sistema=") y (en_la_línea("sincasa") o en_la_línea("escribir") o hay_prueba()) entonces
+            escribir("  (lo instalado no atiende «sincasa», «escribir» ni «prueba=»: son para las pruebas)\n")
+        fin
         ; el procesador
         escribir("Procesador: ", nombre_limpio(), "\n")
         escribir("  ", fabricante, ", familia ", familia(), ", modelo ", modelo(), ", revisión ", revisión())

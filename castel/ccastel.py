@@ -5249,6 +5249,8 @@ class Generador64(Generador32):
         if pr.tret is T_NADA:
             sal.append('    xor eax, eax')
         sal.append('    jmp castel_salir')
+        if self.modelo + '_efi' in ARRANQUE64:  # [HISPA-64 0.13.2] la entrada de UEFI de 64 bits
+            sal += ARRANQUE64[self.modelo + '_efi'].strip('\n').split('\n')
         sal += vivos(codigo) + vivos(apoyo)
         sal += ['', '; ---- datos ----']
         if self.modelo == 'hispa64':            # [HISPA-64] los datos, en otra página (sin ejecutar)
@@ -5819,6 +5821,12 @@ C_multiboot2:
     dd 0
     dw 6, 0
     dd 8
+    dw 7, 0
+    dd 8
+    dw 9, 0
+    dd 12
+    dd C_efi64-0xFFFFFFFF80000000
+    dd 0
     dw 0, 0
     dd 8
 C_mb2_fin:
@@ -5826,12 +5834,15 @@ C_gdt:
     dd 0, 0
     dd 0x0000FFFF, 0x00AF9A00
     dd 0x0000FFFF, 0x00CF9200
+    dd 0x0000FFFF, 0x00CF9A00
 C_gdtr:
-    dw 23
+    dw 31
     dq C_gdt-0xFFFFFFFF80000000
 C_mb_magia:
     dd 0
 C_mb_info:
+    dd 0
+C_efi_propio:
     dd 0
 C_no64:
     db 13, 10, 'Hispa-64: el procesador no es de 64 bits. Use Hispa-Pentium.', 13, 10, 0
@@ -5949,7 +5960,137 @@ C_alto:
     mov rsp, C_pila_fin
     xor ebp, ebp
 """,
+    'hispa64_efi': r"""
+; [0.13.2] la entrada de UEFI de 64 bits (las etiquetas 7 y 9 de multiboot2;
+; docs/64/HISPA-64.md, sección 35). GRUB salta aquí en modo largo, con las
+; tablas de páginas del firmware (la identidad) y SIN cerrar los servicios de
+; arranque: los cierra el núcleo (GetMemoryMap y ExitBootServices). Así GRUB
+; no pide memoria con ellos ya cerrados (GRUB 2.12, en el camino de 32 bits,
+; hace crecer su montón con AllocatePages después de ExitBootServices: la
+; tabla de los servicios ya es nula, salta a la dirección 0 y corre lo que
+; haya en la memoria baja). El mapa de UEFI queda en C_efi_mapa como la
+; etiqueta 17 de GRUB; luego, al modo protegido de 32 bits sin paginación, y
+; a C_arranque como desde GRUB. RAX: la magia; RBX: la información de
+; multiboot2 (por debajo de 4 GB). C_efi_propio: 2, cerrados; 3, no se ha podido.
+bits 64
+C_efi64:
+    cld
+    mov edi, C_mb_info-0xFFFFFFFF80000000
+    mov [rdi], ebx
+    mov edi, C_efi_propio-0xFFFFFFFF80000000
+    mov dword [rdi], 1
+; las etiquetas: la 12 (la tabla del sistema) y la 20 (la imagen de GRUB)
+    mov esi, ebx
+    add rsi, 8
+    xor r12d, r12d
+    xor r13d, r13d
+.etq:
+    mov eax, [rsi]
+    test eax, eax
+    jz .etq_ya
+    cmp eax, 12
+    jne .no12
+    mov r12, [rsi+8]
+.no12:
+    cmp eax, 20
+    jne .no20
+    mov r13, [rsi+8]
+.no20:
+    mov eax, [rsi+4]
+    add eax, 7
+    and eax, 0xFFFFFFF8
+    add rsi, rax
+    jmp .etq
+.etq_ya:
+    test r12, r12
+    jz .mal
+    mov r14, [r12+0x60]
+    and rsp, 0xFFFFFFFFFFFFFFF0
+    mov r15d, 8
+.mapa:
+    mov ebx, C_efi_var-0xFFFFFFFF80000000
+    mov qword [rbx], 16384
+    sub rsp, 48
+    lea rax, [rbx+24]
+    mov [rsp+32], rax
+    mov rcx, rbx
+    mov edx, C_efi_mapa+16-0xFFFFFFFF80000000
+    lea r8, [rbx+8]
+    lea r9, [rbx+16]
+    call [r14+0x38]
+    add rsp, 48
+    test rax, rax
+    jnz .mal
+    sub rsp, 32
+    mov rcx, r13
+    mov rdx, [rbx+8]
+    call [r14+0xE8]
+    add rsp, 32
+    test rax, rax
+    jz .cerrados
+    dec r15d
+    jnz .mapa
+.mal:
+    mov edi, C_efi_propio-0xFFFFFFFF80000000
+    mov dword [rdi], 3
+    jmp .a32
+.cerrados:
+    mov edi, C_efi_mapa-0xFFFFFFFF80000000
+    mov dword [rdi], 17
+    mov eax, [rbx]
+    add eax, 16
+    mov [rdi+4], eax
+    mov eax, [rbx+16]
+    mov [rdi+8], eax
+    mov eax, [rbx+24]
+    mov [rdi+12], eax
+    mov edi, C_efi_propio-0xFFFFFFFF80000000
+    mov dword [rdi], 2
+; al modo protegido de 32 bits (el código 0x18 de C_gdt), sin paginación ni modo largo
+.a32:
+    cli
+    mov rax, cr4
+    and eax, 0xFFFDFFFF
+    mov cr4, rax
+    mov eax, C_gdtr-0xFFFFFFFF80000000
+    lgdt [rax]
+    mov esp, C_pila_fin-0xFFFFFFFF80000000
+    push 0x18
+    mov eax, C_efi32-0xFFFFFFFF80000000
+    push rax
+    db 0x48, 0xCB
+bits 32
+C_efi32:
+    mov ax, 0x10
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    mov ss, ax
+    mov eax, cr0
+    and eax, 0x7FFFFFFF
+    mov cr0, eax
+    mov ecx, 0xC0000080
+    rdmsr
+    and eax, 0xFFFFFEFF
+    wrmsr
+    mov eax, cr4
+    and eax, 0xFFFFEFDF
+    mov cr4, eax
+    mov ebx, [C_mb_info-0xFFFFFFFF80000000]
+    mov eax, 0x36D76289
+    jmp C_arranque
+bits 64
+""",
     'hispa64_datos': r"""
+; [0.13.2] lo de la entrada de UEFI (C_efi64): lo que devuelve GetMemoryMap
+; (el largo, la llave, el largo de cada uno y la versión) y el mapa, como la
+; etiqueta 17 de GRUB (tipo, largo, largo de cada uno, versión y el mapa)
+    align 16, db 0
+C_efi_var:
+    dq 0, 0, 0, 0
+C_efi_mapa:
+    times 16400 db 0
     align 4096, db 0
 _datos_fin:
 

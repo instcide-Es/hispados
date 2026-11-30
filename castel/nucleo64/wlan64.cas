@@ -232,6 +232,9 @@ módulo Wlan64
 
     función pci_pon_(r: nat32, v: nat32): ent64
         si tomado = NADA o r > 0xFFC entonces devolver EINVAL fin
+        ; [0.13.2, W1 de la revisión] las BAR (0x10 a 0x27) y la ROM (0x30), no:
+        ; movidas, la tarjeta (con DMA) caería encima de otra cosa
+        si (r >= 0x10 y r <= 0x27) o (r >= 0x30 y r <= 0x33) entonces devolver EPERM fin
         pon_conf(tomado, r yb 0xFFC, v)
         devolver 0
     fin

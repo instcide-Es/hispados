@@ -183,7 +183,8 @@ else
 fi
 # el «modelo de núcleo» de direcciones: ninguna etiqueta en un registro de 32
 # bits en lo de 64 (a_lea_alto: «lea rsi, [T_3]»); solo en el arranque de 32
-n32=$(sed -n '/^bits 64/,$p' "$T/hispa64.asm" | grep -cE '^ +mov e(ax|bx|cx|dx|si|di), [A-Z_]')
+# ([0.13.2] menos las físicas, «X-0xFFFFFFFF80000000»: las de la entrada de UEFI de 64 bits, C_efi64)
+n32=$(sed -n '/^bits 64/,$p' "$T/hispa64.asm" | grep -E '^ +mov e(ax|bx|cx|dx|si|di), [A-Z_]' | grep -cv -- '-0xFFFFFFFF80000000$')
 nlea=$(grep -cE '^    lea r(ax|bx|cx|dx|si|di), \[[A-Z_]' "$T/hispa64.asm")
 if [ "$n32" = 0 ] && [ "$nlea" -gt 100 ] && grep -q '^org 0xFFFFFFFF80100000$' "$T/hispa64.asm"; then
   ok "el «modelo de núcleo» (en 0xFFFFFFFF80100000): $nlea direcciones con «lea r.., [etiqueta]», ninguna en un registro de 32 bits en lo de 64"
@@ -355,7 +356,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.1 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.2 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -396,7 +397,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.1 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.2 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -466,7 +467,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.13.1 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.13.2 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -1213,7 +1214,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.1, etapa 13 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.2, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1277,7 +1278,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.13.1 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.13.2 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -1347,7 +1348,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     -display none -serial file:"$T/uefi5.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
   S="$T/uefi5.txt"
   read -r i2 f2 <<< "$(sgdisk -i 2 "$T/uefi5/hispa64.img" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
-  if [ $c = 85 ] && hay $S "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" && hay $S "^    sata0p1: 80,0 MB, desde el sector 2048, EFI$" \
+  if [ $c = 85 ] && hay $S "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" && hay $S "^    sata0p1: 80,0 MB, desde el sector 2048, EFI$" \
      && hay $S "^  /sata0p1: FAT32 «HISPA64», " && hay $S "^  /sata0p2: FAT32 «PRUEBAS», " \
      && hay $S "^        BOOTX64.EFI ([0-9]* octetos)$" && hay $S "^      HISPA64.BIN ([0-9]* octetos)$" \
      && hay $S "^ARCHIVOS: 1 disco de prueba (1 escrito); todo bien" \
@@ -1389,7 +1390,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     rm -f "$T/cd-uefi.txt"; cp $OVMF_V "$T/vars3.fd"
     timeout 300 qemu-system-x86_64 -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/vars3.fd" \
       -cdrom "$T/cd/hispa64-cd.iso" -m 256 -smp 4 -display none -serial file:"$T/cd-uefi.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
-    if [ $c = 85 ] && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" <<< "$(serie "$T/cd-uefi.txt")" && e4_bien "$T/cd-uefi.txt" 4; then
+    if [ $c = 85 ] && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$(serie "$T/cd-uefi.txt")" && e4_bien "$T/cd-uefi.txt" 4; then
       ok "el CD por UEFI (OVMF, q35, 4 procesadores): «$(serie "$T/cd-uefi.txt" | grep '^Cargador')», los programas y «todo en orden»"
     else ko "el CD por UEFI no arranca bien (código $c): $(serie "$T/cd-uefi.txt" | grep -E '^Cargador|parado' | paste -sd ' ') $(e4_dice "$T/cd-uefi.txt")"; fi
   else ko "no se hace el CD: $(tail -2 "$T/cd.txt" | paste -sd ' ')"; fi
@@ -2122,7 +2123,7 @@ PY
     timeout 300 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -smp 2 -m 1G -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
       -drive if=pflash,format=raw,file="$T/kvm-vars.fd" -drive file="$T/uefi/hispa64.img",format=raw,if=virtio,snapshot=on -display none -serial file:"$T/kvm3.txt" \
       -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
-    if [ $c = 85 ] && hay "$T/kvm3.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" && hay "$T/kvm3.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
+    if [ $c = 85 ] && hay "$T/kvm3.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" && hay "$T/kvm3.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
       ok "etapa 11, con KVM por UEFI (OVMF y GRUB, el disco de la imagen): todo en orden"
     else ko "etapa 11, con KVM por UEFI no sale (código $c): $(serie "$T/kvm3.txt" | grep -E 'Cargador|Doble|parado|  MAL|todo en orden' | head -5 | paste -sd '|')"; fi
   fi
@@ -2522,7 +2523,9 @@ fsck12() { saca12 "$1" "$2" "$E12/p.part" && fsck.fat -n "$E12/p.part" > "$E12/f
 pon_local12() {   # IMAGEN NÚMERO
   local a b
   read -r a b <<< "$(parte12 "$1" "$2")"
-  printf 'set timeout=0\nset default=1\nset local_args="sinpruebas"\n' > "$E12/local.cfg"
+  # ([0.13.2, U6] y «sincasa prueba=gp»: lo instalado no los atiende; si los
+  # atendiera, no habría casa y pararía con un #GP)
+  printf 'set timeout=0\nset default=1\nset local_args="sinpruebas sincasa prueba=gp"\n' > "$E12/local.cfg"
   mcopy -o -i "$1@@$(( a * 512 ))" "$E12/local.cfg" ::boot/grub/local.cfg
 }
 # INSTALAR por multiboot (sin UEFI), en el intérprete: SALIDA TECLAS [opciones de QEMU]
@@ -2582,11 +2585,12 @@ cp $OVMF_V "$E12/vars1.fd"
 arr12 "$E12/a1.txt" "$NV12" "$E12/vars1.fd" "^/> " 'salir{intro}' -nic none -global ICH9-LPC.disable_s3=0; c=$?
 # shellcheck disable=SC2086
 arr12 "$E12/a2.txt" "$NV12" bios "^/> " 'salir{intro}' -nic none; c2=$?
-if [ $c = 0 ] && [ $c2 = 0 ] && hay "$E12/a1.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits$" && hay "$E12/a2.txt" "^Cargador: GRUB .*, multiboot2, con la BIOS$" \
+if [ $c = 0 ] && [ $c2 = 0 ] && hay "$E12/a1.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" && hay "$E12/a2.txt" "^Cargador: GRUB .*, multiboot2, con la BIOS$" \
    && hay "$E12/a1.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia A$" && hay "$E12/a2.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia A$" \
    && hay "$E12/a1.txt" "^Casa: /casa es nvme0p4 (FAT32, " && hay "$E12/a1.txt" "^Suspender: se puede " && hay "$E12/a2.txt" "^Casa: /casa es nvme0p4 (FAT32, " \
-   && hay "$E12/a1.txt" "^Casa: cerrada bien" && hay "$E12/a2.txt" "^Casa: cerrada bien"; then
-  ok "[etapa 12] lo instalado arranca solo, sin la memoria: por UEFI (\\EFI\\BOOT\\BOOTX64.EFI del disco) y por la BIOS (GRUB en la MBR y en su partición); «$(s12 "$E12/a1.txt" | grep '^Sistema: instalado' | cut -c10-)»; la casa, nvme0p4; con la casa en el disco, «Suspender: se puede»"
+   && hay "$E12/a1.txt" "^Casa: cerrada bien" && hay "$E12/a2.txt" "^Casa: cerrada bien" \
+   && hay "$E12/a1.txt" "^  (lo instalado no atiende «sincasa», «escribir» ni «prueba=»: son para las pruebas)$" && ! hay "$E12/a1.txt" "^Prueba: leer de 0x0000800000000000"; then
+  ok "[etapa 12] lo instalado arranca solo, sin la memoria: por UEFI (\\EFI\\BOOT\\BOOTX64.EFI del disco, por la entrada de 64 bits de multiboot2: los servicios de arranque los cierra el núcleo) y por la BIOS (GRUB en la MBR y en su partición); «$(s12 "$E12/a1.txt" | grep '^Sistema: instalado' | cut -c10-)»; la casa, nvme0p4; con la casa en el disco, «Suspender: se puede»; [0.13.2, U6] con «sincasa prueba=gp» en la línea, la casa sigue y no hay #GP"
 else ko "[etapa 12] lo instalado no arranca solo (códigos $c y $c2): $(s12 "$E12/a1.txt" | grep -E '^Sistema|^Casa|^Suspender|^Cargador|error|parado' | head -5 | paste -sd '|') || $(s12 "$E12/a2.txt" | grep -E '^Sistema|^Casa|^Cargador|error|parado' | head -4 | paste -sd '|')"; fi
 # 3. desde el escritorio de la memoria USB (UEFI), con el ratón: en el espacio libre de un disco con Windows (GPT)
 hazwin12() {   # IMAGEN gpt|mbr: 4 GB con un Windows de mentira y espacio libre
@@ -2723,7 +2727,7 @@ if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no 
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.1; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.2; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
@@ -2759,6 +2763,8 @@ else ko "[etapa 12] el corte a mitad de actualizar no sale como debe (cortado $c
 arr12 "$E12/c3.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" 'salir{intro}' -nic none; c0=$?
 cat > "$E12/roto.asm" <<'ASM'
 ; un núcleo de multiboot2 que no arranca: un triple fallo nada más entrar
+; ([0.13.2] con la cabecera de los de Hispa-64: también la entrada de UEFI de
+; 64 bits, las etiquetas 7 y 9, por donde GRUB salta sin cerrar los servicios)
 bits 32
 org 0x100000
 inicio:
@@ -2767,6 +2773,10 @@ inicio:
   dd 24, inicio, inicio, fin_carga, fin_carga
   dw 3, 0
   dd 12, entrada, 0
+  dw 7, 0
+  dd 8
+  dw 9, 0
+  dd 12, entrada64, 0
   dw 0, 0
   dd 8
 cab_fin:
@@ -2775,8 +2785,14 @@ entrada:
   lidt [idt_nula]
   int3
   hlt
+bits 64
+entrada64:
+  cli
+  lidt [idt_nula]
+  int3
+  hlt
 idt_nula: dw 0
-  dd 0
+  dq 0
 fin_carga:
 ASM
 nasm -f bin "$E12/roto.asm" -o "$E12/ROTO.BIN"
@@ -3153,8 +3169,8 @@ else ko "[etapa 13] MUSUARIOS ids no sale bien: $(sed -n '/ADMIN MUSUARIOS ids/,
 # [etapa 13, la revisión de seguridad] lo de MUSUARIOS ids al final, con
 # hijos de uid 1001 y 1002: F1, F8, U2/F2, U1, F3 y F4; y ADMIN enseña la orden
 s13seg=$(grep -c '^  bien: \[seguridad\] ' <<< "$v13"); s13mal=$(grep -c '^  MAL:  \[seguridad\] ' <<< "$v13")
-if [ "$s13seg" -ge 7 ] && [ "$s13mal" = 0 ] && grep -q '^ADMIN: la orden entera: «MUSUARIOS ids»$' <<< "$v13"; then
-  ok "[etapa 13] la seguridad (la revisión de Fable), como 1001 y 1002: el teclado y la pantalla (/dev/input/event0, /dev/fb0), EACCES (F1); la hora, EPERM (F8); la memoria compartida con dueño (U2/F2); un enlace llamado ADMIN no da euid 0 (U1); SO_PEERCRED de verdad (F3); los sockets con ruta en la casa de otro, EACCES (F4); ADMIN enseña la orden entera (U3) ($s13seg de $s13seg)"
+if [ "$s13seg" -ge 8 ] && [ "$s13mal" = 0 ] && grep -q '^ADMIN: la orden entera: «MUSUARIOS ids»$' <<< "$v13" && grep -q '^  bien: \[seguridad\] F18: ' <<< "$v13"; then
+  ok "[etapa 13] la seguridad (la revisión de Fable), como 1001 y 1002: el teclado y la pantalla (/dev/input/event0, /dev/fb0), EACCES (F1); /dev/energia de escribir, EACCES (F18, la 0.13.2); la hora, EPERM (F8); la memoria compartida con dueño (U2/F2); un enlace llamado ADMIN no da euid 0 (U1); SO_PEERCRED de verdad (F3); los sockets con ruta en la casa de otro, EACCES (F4); ADMIN enseña la orden entera (U3) ($s13seg de $s13seg)"
 else ko "[etapa 13] la seguridad no sale bien ($s13seg bien, $s13mal mal): $(grep -E '\[seguridad\]|^ADMIN: la orden' <<< "$v13" | grep -v '^  bien' | head -5 | paste -sd '|')"; fi
 # 5. ADMIN con la contraseña mala: nada; INSTALAR sin ser administrador (la 600) y con ADMIN
 if hay $S "^ADMIN: contraseña mala (de anamaria): no se hace nada$" && hay $S "^ADMIN: la contraseña no es esa: no se ha hecho nada.$" \

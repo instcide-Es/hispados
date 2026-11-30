@@ -1163,6 +1163,18 @@ static void pon_carpeta(const char *c)
 		snprintf(carpetas_fw[n_carpetas++], sizeof carpetas_fw[0], "%s", c);
 }
 
+/* [0.13.2, SB-4 y F23 de la revisión] ¿hay cuentas de usuario? (la base de
+ * USUARIOS: entonces lo de las demás particiones y /tmp lo puede poner cualquiera) */
+static int hay_cuentas(void)
+{
+	long f = s_open("/casa/.hispa/usuarios", O_RDONLY, 0);
+
+	if (f < 0)
+		return 0;
+	s_close(f);
+	return 1;
+}
+
 static void haz_carpetas(void)
 {
 	static char b[4096];
@@ -1172,6 +1184,13 @@ static void haz_carpetas(void)
 	n_carpetas = 0;
 	pon_carpeta("/casa/firmware");
 	pon_carpeta("/sistema/firmware");
+	/* con cuentas, solo esas dos (y la unidad): el firmware lo analiza este
+	 * servicio, de uid 0 y con DMA; el de una memoria USB o de otra partición
+	 * lo pondría cualquiera */
+	if (hay_cuentas()) {
+		pon_carpeta("");
+		return;
+	}
 	/* cada partición montada (/nvme0p1, /usb0p1...): la EFI y la memoria USB */
 	f = s_open("/", O_RDONLY | O_DIRECTORY, 0);
 	if (f >= 0) {
@@ -1592,7 +1611,9 @@ int inicio(long *sp)
 	/* la carpeta de lo suyo: la casa (si se puede escribir) o /tmp */
 	s_mkdir("/casa/.hispa", 0700);
 	s_mkdir("/casa/.hispa/wifi", 0700);
-	if (mira_carpeta("/casa/.hispa/wifi"))
+	if (mira_carpeta("/casa/.hispa/wifi") || hay_cuentas())
+		/* (con cuentas, nunca /tmp: las claves de las redes y WIFI.LOG
+		 * quedarían donde todos leen, o un enlace de otro las llevaría a otra parte) */
 		snprintf(carpeta, sizeof carpeta, "/casa/.hispa/wifi");
 	else {
 		s_mkdir("/tmp/wifi", 0700);

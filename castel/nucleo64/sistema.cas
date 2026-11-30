@@ -518,6 +518,12 @@ módulo Sistema
             libera(t)
             devolver EACCES
         fin
+        ; [0.13.2, F18 de la revisión] y /dev/energia, de escribir (apagar,
+        ; suspender, el brillo): solo uid 0 (VENTANAS); leer, todos
+        si dc = F_ENERGIA y us_n > 0 y p.euid <> 0 y marcas_ yb O_ACCESO <> 0 entonces
+            libera(t)
+            devolver EACCES
+        fin
         si dc <> 0 entonces
             fd := fd_libre(p, 0)
             si fd < 0 entonces
@@ -1779,7 +1785,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, "hispa64")
-        pon_texto(dirección(t[0]), 130, "0.13.1")
+        pon_texto(dirección(t[0]), 130, "0.13.2")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
