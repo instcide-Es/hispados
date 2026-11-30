@@ -159,6 +159,24 @@ static int espera_tun(int f, unsigned char *d, int proto, int tipo, int ms)
 	}
 }
 
+/* el primer segmento de TCP hacia el puerto «a_p» de 10.77.0.2 (los SYN y ACK
+ * de antes, que se repiten porque nadie los confirma, no cuentan) */
+static int espera_tcp_a(int f, unsigned char *d, int a_p, int ms)
+{
+	struct timespec t0, t1;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (;;) {
+		int pasa, n;
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		pasa = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+		if (pasa >= ms)
+			return 0;
+		n = espera_tun(f, d, 6, -1, ms - pasa);
+		if (n >= 40 && (d[22] << 8 | d[23]) == a_p)
+			return n;
+	}
+}
+
 static int eco(int f, int id, unsigned char *r)
 {
 	unsigned char p[64];
@@ -361,19 +379,19 @@ static int prueba_cortafuegos(void)
 	bind(l, (struct sockaddr *)&a, sizeof a);
 	listen(l, 4);
 	syn(f, 40001, 7000);
-	n = espera_tun(f, r, 6, -1, 1200);
+	n = espera_tcp_a(f, r, 40001, 1200);
 	mira(n == 0, "un SYN al puerto 7000 (escucha, sin regla): no pasa (ni RST)");
 	mira(escribe_cf("abrir=7000/tcp:tunel\n") == 0, "abrir=7000/tcp:tunel");
 	syn(f, 40002, 7000);
-	n = espera_tun(f, r, 6, -1, 1500);
+	n = espera_tcp_a(f, r, 40002, 1500);
 	mira(n >= 40 && (r[33] & 0x12) == 0x12, "con la regla, el SYN pasa: SYN y ACK por el túnel");
 	mira(escribe_cf("abrir=7000/tcp:local\n") == 0, "la regla, cambiada a «local» (10.77.0.2 es de la misma subred)");
 	syn(f, 40003, 7000);
-	n = espera_tun(f, r, 6, -1, 1500);
+	n = espera_tcp_a(f, r, 40003, 1500);
 	mira(n >= 40 && (r[33] & 0x12) == 0x12, "«local», de la misma subred: pasa");
 	mira(escribe_cf("cerrar=7000/tcp\n") == 0, "cerrar=7000/tcp");
 	syn(f, 40004, 7000);
-	mira(espera_tun(f, r, 6, -1, 1000) == 0, "cerrado otra vez: no pasa");
+	mira(espera_tcp_a(f, r, 40004, 1000) == 0, "cerrado otra vez: no pasa");
 	close(l);
 	/* UDP: lo no pedido, no; la respuesta a lo que ha salido, sí */
 	s = udp_sock(5001);
