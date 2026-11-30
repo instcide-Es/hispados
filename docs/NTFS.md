@@ -190,6 +190,15 @@ escribe Hispa-Pentium se lo damos a jueces de fuera (`nucleo32/fsprueba/juez.sh`
 - ntfs-3g: `ntfsfix -n`, `ntfsresize --check` (los clusters, uno a uno) y montarlo con
   ntfs-3g y leerlo todo: tiene que ver lo mismo que ntfsmira.
 
+Además, `fsprueba/azarntfs.py` hace órdenes al azar (crear, añadir, cortar, alargar con
+hueco, borrar, cambiar de nombre, carpetas) y lo que tiene que quedar: lo que queda es
+justo eso, archivo a archivo (su CRC), y sano para los jueces.
+
+**La lista de una carpeta** (`Ntfs.entrada`) va en el orden del índice (el de Windows) y
+sigue por el último nombre que dio, no por dónde estaba: así `DEL *.TXT` (que borra
+mientras lista) o copiar dentro de la carpeta que se está listando no se saltan nada
+aunque el índice se parta o se rehaga.
+
 chkdsk de Windows, en el PC de Albinyana: no ha podido ser (en su WSL está apagada la
 «interop», `/etc/wsl.conf`: sin `cmd.exe`; y conectar un VHD pide ser administrador). Para
 cuando se pueda: `fsprueba/hazvhd.py` hace de una imagen un VHD fijo (la imagen y el pie
