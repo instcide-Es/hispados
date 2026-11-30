@@ -161,6 +161,14 @@ for i in 1 2 3 4; do
 done
 if [ $malos = 0 ]; then ok "NTFS, 4 x 900 órdenes al azar (crear, añadir, cortar, alargar, borrar, cambiar de nombre, carpetas; clusters de 4 K y de 512): queda justo lo que tiene que quedar, y sano para los jueces"
 else ko "NTFS, órdenes al azar: $malos de 4 mal"; fi
+# 1f ter. las fechas: NTFS las guarda en UTC; aquí se ven en la hora de la zona del sistema
+rm -f $X/t.img; truncate -s 16M $X/t.img; mkntfs -F -Q -q $X/t.img > /dev/null 2>&1
+S=$X/t.sal
+$C "t.img|ntfs|0|rw|pon:\\invierno.txt=corto.txt|hora:20260715120000|pon:\\verano.txt=corto.txt|zona:1=1|hora:20261129123456|pon:\\canarias.txt=corto.txt|zona:6=0|pon:\\utc.txt=corto.txt|zona:0=1|arbol" > $S 2>&1
+for f in invierno verano canarias utc; do echo "$f: $(ntfsinfo -F /$f.txt $X/t.img 2>/dev/null | grep -m1 'File Altered Time')" >> $S; done
+mira "NTFS, las fechas en UTC: con Madrid, las 12:34:56 del 29/11 se guardan como las 11:34:56 UTC y las 12:00 del 15/7 (verano) como las 10:00; con Canarias y con UTC, como las 12:34:56; y al leerlas, otra vez en la hora de Madrid" \
+  "^invierno: .*Nov 29 11:34:56 2026 UTC$" "^verano: .*Jul 15 10:00:00 2026 UTC$" "^canarias: .*Nov 29 12:34:56 2026 UTC$" "^utc: .*Nov 29 12:34:56 2026 UTC$" \
+  "^A .invierno.txt|.*|645C5D7D$" "^A .verano.txt|.*|60005CEF$" "^A .canarias.txt|.*|6C5C5D7D$"
 # 1g. estropeados al azar, montados para escribir: ni se cuelga ni se sale
 cp --sparse=always $X/a0.img $X/z0.img
 malos=0

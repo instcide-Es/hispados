@@ -2,8 +2,14 @@
 ; 29/11/2026 a las 12:34:56 (como la guarda la FAT)
 ; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 módulo Fecha
+    ; (NTFS-ESCRITURA) la zona y el verano, como los del núcleo; y la hora, que
+    ; las pruebas pueden cambiar («hora:» de fsprueba)
+    público variable zona: nat32 = 0
+    público variable con_verano: bool = cierto
+    público variable f_mentira: nat32 = 0x5D7D        ; (el 29/11/2026)
+    público variable h_mentira: nat32 = 0x645C        ; (las 12:34:56)
     público función ahora(ref fecha: nat32, ref hora: nat32)
-        fecha := ((2026 - 1980) << 9) ob (11 << 5) ob 29
-        hora := (12 << 11) ob (34 << 5) ob 28
+        fecha := f_mentira
+        hora := h_mentira
     fin
 fin Fecha.

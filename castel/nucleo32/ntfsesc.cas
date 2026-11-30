@@ -19,7 +19,7 @@
 ; =============================================================================
 módulo NtfsEsc
 
-    importar Discos, Mem32, Textos32, Nombres, Fecha, Ntfs, Monton
+    importar Discos, Mem32, Textos32, Nombres, Fecha, Ntfs, Monton, Zonas
 
     ; (los mismos números que en fat.cas)
     constante NO_HAY = 0xFFFFFFFF
@@ -3427,41 +3427,21 @@ módulo NtfsEsc
 
     ; la hora de ahora, en hora_lo y hora_hi
     función pon_hora()
-        variable f, h, a, me, d, días, i, s, hi, lo, h2, l2: nat32
-        variable antes: arreglo [12] de nat32
+        variable f, h, a, me, d, s, hi, lo, h2, l2: nat32
         ahora(f, h)
         a := 1980 + (f >> 9)
         me := (f >> 5) yb 15
         d := f yb 31
         si me < 1 o me > 12 entonces me := 1 fin
         si d < 1 entonces d := 1 fin
-        antes[0] := 0
-        antes[1] := 31
-        antes[2] := 59
-        antes[3] := 90
-        antes[4] := 120
-        antes[5] := 151
-        antes[6] := 181
-        antes[7] := 212
-        antes[8] := 243
-        antes[9] := 273
-        antes[10] := 304
-        antes[11] := 334
-        ; los días desde el 1/1/1601
-        días := 0
-        i := 1601
-        mientras i < a hacer
-            días := días + 365
-            si (i mod 4 = 0 y i mod 100 <> 0) o i mod 400 = 0 entonces días := días + 1 fin
-            i := i + 1
-        fin
-        días := días + antes[me - 1] + d - 1
-        si me > 2 y ((a mod 4 = 0 y a mod 100 <> 0) o a mod 400 = 0) entonces días := días + 1 fin
-        s := ((h >> 11) yb 31) * 3600 + ((h >> 5) yb 63) * 60 + (h yb 31) * 2
-        mul32(días, 86400, hi, lo)
+        si a < 2000 entonces a := 2000 fin
+        ; la hora del reloj (la de aquí) en segundos desde el 1/1/2000, en UTC
+        s := Zonas.días_de(a, me, d) * 86400 + ((h >> 11) yb 31) * 3600 + ((h >> 5) yb 63) * 60 + (h yb 31) * 2
+        s := local_a_utc(s)
+        ; más lo de 1601 a 2000 (145731 días), por 10.000.000
+        mul32(145731, 86400, hi, lo)
         lo := lo + s
         si lo < s entonces hi := hi + 1 fin
-        ; por 10.000.000
         mul32(lo, 10000000, h2, l2)
         hora_lo := l2
         hora_hi := h2 + hi * 10000000

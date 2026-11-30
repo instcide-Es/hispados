@@ -14,6 +14,12 @@ módulo Fecha
 
     importar Cpu
 
+    ; (NTFS-ESCRITURA) la zona horaria del sistema (la tabla de zonas.cas) y si
+    ; lleva el horario de verano: las pone preferencias.cas (el Panel de
+    ; control) para que el núcleo pase a UTC lo que guarda en UTC (NTFS)
+    público variable zona: nat32 = 0            ; (Europa/Madrid, como el Panel por omisión)
+    público variable con_verano: bool = cierto
+
     función cmos(r: nat32): nat32
         sacar_puerto(0x70, r)
         devolver meter_puerto(0x71)

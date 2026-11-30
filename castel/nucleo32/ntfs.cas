@@ -1735,15 +1735,15 @@ módulo Ntfs
                     e[27] := h_tam_alto >> 24
                 fin
                 ; las fechas: la del cambio (16), la del acceso (32) y la de creación (8)
-                fecha_fat(segundos_ntfs(p32(dirección(h_clave[20])), p32(dirección(h_clave[16]))), fe, ho)
+                fecha_fat(utc_a_local(segundos_ntfs(p32(dirección(h_clave[20])), p32(dirección(h_clave[16])))), fe, ho)
                 e[20] := fe
                 e[21] := fe >> 8
                 e[22] := ho
                 e[23] := ho >> 8
-                fecha_fat(segundos_ntfs(p32(dirección(h_clave[36])), p32(dirección(h_clave[32]))), fe, ho)
+                fecha_fat(utc_a_local(segundos_ntfs(p32(dirección(h_clave[36])), p32(dirección(h_clave[32])))), fe, ho)
                 e[14] := fe
                 e[15] := fe >> 8
-                fecha_fat(segundos_ntfs(p32(dirección(h_clave[12])), p32(dirección(h_clave[8]))), fe, ho)
+                fecha_fat(utc_a_local(segundos_ntfs(p32(dirección(h_clave[12])), p32(dirección(h_clave[8])))), fe, ho)
                 e[28] := fe
                 e[29] := fe >> 8
                 e[30] := ho

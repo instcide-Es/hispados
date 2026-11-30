@@ -166,10 +166,12 @@ ORDENES (la Consola) copia y borra con comodines por el nombre largo.
 mkntfs o ntfs-3g), un `$STANDARD_INFORMATION` de 48 y un `$SECURITY_DESCRIPTOR` propio
 con «todos, todo» (el mismo que pone ntfs-3g). No se añade nada a `$Secure`.
 
-**Las fechas**: las del reloj del PC (la hora de aquí, como la FAT), en cientos de
-nanosegundos desde 1601. Windows las da por UTC (salen con la diferencia de la zona):
-el núcleo no sabe la zona (la lleva el Panel); `ntfs.cas` las lee igual, así que aquí
-se ven bien.
+**Las fechas**: NTFS las guarda en UTC (cientos de nanosegundos desde 1601). El reloj
+del PC lleva la hora de aquí (como la FAT); al escribir se pasa a UTC y al leer se vuelve
+a la de aquí, con la zona horaria del sistema y su horario de verano (las del Panel de
+control: `preferencias.cas` las deja en `Fecha.zona` y `Fecha.con_verano`; la cuenta,
+la de `zonas.cas`, como el resto de Hispa-Pentium; `Nombres.utc_a_local` y
+`local_a_utc`). En la hora que se repite al acabar el verano se toma la de verano.
 
 ## 4. Límites
 

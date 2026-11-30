@@ -18,7 +18,7 @@ módulo FsPrueba
 
     modelo usuario
 
-    importar Llamadas, Discos, Exfat, Ntfs, NtfsEsc, Nombres, Formato, Textos32, Mem32
+    importar Llamadas, Discos, Exfat, Ntfs, NtfsEsc, Nombres, Formato, Textos32, Mem32, Fecha
 
     variable args: arreglo [8192] de byte
     variable es_ntfs: bool
@@ -301,6 +301,18 @@ módulo FsPrueba
         imprimir2("borralista: %u borrados, %u mal\n", hechos, malos)
     fin
 
+    función dígitos(t: puntero a byte, n: nat32): nat32
+        variable i, v: nat32
+        v := 0
+        para i desde 0 hasta n - 1 hacer v := v * 10 + (t[i] - '0') fin
+        devolver v
+    fin
+
+    función hora_mentira()
+        Fecha.f_mentira := ((dígitos(dirección(ruta[0]), 4) - 1980) << 9) ob (dígitos(dirección(ruta[4]), 2) << 5) ob dígitos(dirección(ruta[6]), 2)
+        Fecha.h_mentira := (dígitos(dirección(ruta[8]), 2) << 11) ob (dígitos(dirección(ruta[10]), 2) << 5) ob (dígitos(dirección(ruta[12]), 2) div 2)
+    fin
+
     función orden(q: puntero a byte)
         variable m, tam, atr, r, c, l, pos, n: nat32
         variable carpeta: bool
@@ -414,6 +426,15 @@ módulo FsPrueba
         sino si empieza_por(q, "borramuchos:") entonces
             parte_igual(q + 12)
             borra_muchos(número(ruta2))
+        sino si empieza_por(q, "zona:") entonces
+            ; zona:N=V - la zona horaria del sistema (la de zonas.cas) y si lleva el verano
+            parte_igual(q + 5)
+            Fecha.zona := número(ruta)
+            Fecha.con_verano := número(ruta2) = 1
+        sino si empieza_por(q, "hora:") entonces
+            ; hora:AAAAMMDDhhmmss - la hora del reloj de mentira (la de aquí)
+            copiar(ruta, q + 5)
+            hora_mentira()
         sino si iguales(q, "escritos") entonces
             imprimir1("escritos: %u\n", escrituras)
         sino si empieza_por(q, "corte:") entonces
