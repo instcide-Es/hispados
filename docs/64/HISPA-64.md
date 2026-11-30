@@ -7079,6 +7079,35 @@ desde la de Castel de Pentium: `agcomun`, `agics`, `agnucleo`, `agventa`,
   pasa como «[Correo 64] en el anfitrión»), contra el servidor de pruebas
   del Correo de Pentium (`correo/pruebas/servidor_correo.py`: IMAP, SMTP y
   POP3 con su raíz de prueba; en su grupo, parado con `kill -- -PGID`).
+  **14 bien y 0 mal**: IMAP con TLS y con STARTTLS, SMTP, los certificados
+  de otra raíz y de otro nombre rechazados, ninguna clave sin cifrar, el
+  aviso de la bandeja, la ventana en claro (1280 × 800) y en oscuro
+  (1920 × 1080), el borrador guardado solo con «ñ», «\» y «@», recuperado
+  y enviado (el asunto, el texto y el HTML con `<b>`), sin ASan ni UBSan.
 - `correo64/pruebas/qemu_correo64.sh PROGRAMAS SALIDA`: en Hispa-64 de
-  verdad (QEMU, UEFI, la red de usuario), con el teclado español por el
-  monitor.
+  verdad (QEMU, UEFI, la red de usuario; en el PC de Albinyana, sin KVM),
+  **10 bien y 0 mal**, en claro y en oscuro: la autoridad importada de un
+  disco aparte, la cuenta por TLS (BearSSL) desde Hispa-64, la ventana, la
+  **notificación del correo nuevo** (el anfitrión manda un correo, la
+  bandeja lo ve por IDLE, VENTANAS lo enseña), escribir con el **teclado
+  español** por el monitor (ñ, \ y @) y enviar (llega tal cual); la Agenda:
+  una cita escrita por el teclado y el **aviso fijo del vigía** («Posponer
+  10 min», «Hecho»).
+- DeepSeek de abogado del diablo (TLS, avisos, STARTTLS): arreglado lo que
+  se confirmó en el código (las autoridades del usuario sin seguir enlaces
+  ni de otro dueño en /tmp; el certificado rechazado, solo el de esa
+  conexión; una espera cumplida a medias ya no pasa por un cierre limpio;
+  los avisos copian la orden con el cerrojo, acaban sus cadenas y solo
+  lanzan los programas solos y las dos órdenes de la Agenda: un aviso no
+  puede hacer `CORREO --importa-autoridad`).
+- `imagen.sh` y `instalar/hazins.sh` quitan `efi_uga` si GRUB no lo trae
+  (GRUB 2.14 del PC de Albinyana).
+- Capturas para Carlos: `Pruebas/Pendientes/Capturas/Correo-64/` y
+  `Agenda-64/` (las de QEMU y las del anfitrión).
+
+Lo que queda: la lista de las notificaciones de hoy y «No molestar» en la
+barra (tanda 1); la tarjeta de los avisos va siempre en claro (VENTANAS aún
+no lee el tema); el campo oculto de `ui.c` (el Correo y la Agenda ponen los
+puntos ellos mismos); Escudo para los adjuntos cuando llegue a Hispa-64;
+OAuth2; el HTML por Ladybird sin scripts (ahora, el visor propio de
+`html.c`).
