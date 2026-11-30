@@ -15,6 +15,7 @@
 #                                 se compilan en build/ la primera vez)
 #   SONAR, *.WAV, MMEZCLA         [adelgaza] el sonido (hazsonido.sh)
 #   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
+#   MMANDOS                       [juegos] la prueba de los mandos de juegos (juegos/mmandos.c)
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -49,6 +50,11 @@ if command -v gcc > /dev/null && command -v ld > /dev/null; then
 fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazsonido.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [juegos] MMANDOS, la prueba de los mandos de juegos (con «mandosim»; sin SDL: el
+# resto de los juegos va en su paquete, juegos/hazjuegos.sh)
+if [ "${SIN_MUSL:-0}" != 1 ] && [ -x "$(dirname "$C")/build/musl/bin/musl-gcc" ]; then
+  "$(dirname "$C")/build/musl/bin/musl-gcc" -std=gnu11 -O2 -static -o "$S/MMANDOS" "$AQUI/juegos/mmandos.c" "$AQUI/juegos/mandos_ini.c" && MUSL="$MUSL MMANDOS"
+fi
 # [etapa 11 b] ACPICA en el núcleo (acpi/hispa64/hacer.sh): ACPICA64.BIN
 ACPICA=""
 if command -v gcc > /dev/null && command -v ld > /dev/null && [ "${SIN_ACPICA:-0}" != 1 ]; then

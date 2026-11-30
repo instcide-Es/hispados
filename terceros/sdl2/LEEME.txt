@@ -1,0 +1,17 @@
+SDL 2.32.10 (Simple DirectMedia Layer) de Sam Lantinga y colaboradores
+(https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz,
+SHA-256 del tar.gz: 5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165),
+licencia zlib: ver LICENSE.txt (compatible con la GPL). Solo lo que se
+compila para Hispa-64 (241 archivos de include/ y src/: los que piden los
+que están en la lista de castel/nucleo64/programas/juegos/hazsdl.sh, mirado
+con «gcc -MM»), más include/SDL_config_minimal.h, LICENSE.txt y
+README-SDL.txt; SHA256SUMS, la suma de cada archivo. Sin cambios.
+
+Lo de Hispa-64 no está aquí sino en castel/nucleo64/programas/juegos/sdl/: la
+configuración (SDL_config.h) y los drivers del vídeo (las ventanas de
+VENTANAS), del sonido (/dev/dsp) y de los mandos (/dev/input/js*). hazsdl.sh
+copia estas fuentes a build/sdl2-obj/arbol, pone allí su SDL_config.h y
+apunta los tres drivers en las listas de SDL (una línea en SDL_video.c,
+SDL_audio.c y SDL_joystick.c y en sus cabeceras) y quita las prioridades de
+los hilos (SDL_systhread.c). Lo usan las consolas, los juegos, JUEGOS y
+MANDOS del paquete «juegos» (docs/64/HISPA-64.md, «Los juegos»).

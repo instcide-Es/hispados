@@ -158,6 +158,12 @@
 #     de cada uno (EACCES), Argon2id (RFC 9106), la entrada en la consola
 #     (ENTRAR) y en el escritorio, USUARIOS, ADMIN, la llamada 600 negada, la
 #     casa de antes al primer usuario y el corte de luz a mitad (al final).
+#   - [juegos] los mandos de juegos (MMANDOS, con mandos simulados: «mandosim»)
+#     y, al final, la imagen con el paquete «juegos» en el escritorio (MJUEGOS:
+#     MSDL —SDL 2 con sus drivers, el mando como GameController, el teclado,
+#     los cuadros por segundo en la ventana y a pantalla completa, el sonido sin
+#     cortes—, las tres consolas con su guion —lo dibujado, igual que en el
+#     anfitrión—, SERPIENTE y LADRILLOS).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -2444,11 +2450,17 @@ kill $PIP1 $PIP2 $PIP3 $PIP4 2> /dev/null; wait $PIP1 $PIP2 $PIP3 $PIP4 2> /dev/
 # de la tarjeta; 4 procesadores, y con KVM si lo hay)
 KVMS=""; [ -w /dev/kvm ] && KVMS="-enable-kvm -cpu host"
 # shellcheck disable=SC2086
-mb1 "apagar sinred mezcla" "$T/emz.txt" 512 -machine q35 -smp 4 $KVMS -audiodev wav,id=snd0,path="$SON/mezcla.wav",out.frequency=48000 -device intel-hda -device hda-output,audiodev=snd0; c=$?
+mb1 "apagar sinred mezcla mandosim" "$T/emz.txt" 512 -machine q35 -smp 4 $KVMS -audiodev wav,id=snd0,path="$SON/mezcla.wav",out.frequency=48000 -device intel-hda -device hda-output,audiodev=snd0; c=$?
 if [ $c = 85 ] && hay "$T/emz.txt" "^MMEZCLA: todo bien (24 pruebas)$" && hay "$T/emz.txt" "^MSONIDO: todo bien (15 pruebas)$" \
    && python3 -I "$AQUI/oyemezcla.py" "$SON/mezcla.wav" > "$SON/mezcla.txt" 2>&1 && hay "$T/emz.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "la mezcla del sonido (intel-hda, 4 procesadores$([ -n "$KVMS" ] && echo ", KVM")): dos programas y SONAR a la vez ($(grep -o 'hijo al 80 %: 1000 Hz a [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$') de 7.200; el aviso, $(grep -o 'AVISO.WAV): [0-9]*' "$SON/mezcla.txt" | grep -o '[0-9]*$')); sin cortes; la saturación, $(grep -o 'saturadas (32.767 o -32.768): [0-9]* de [0-9]*' "$SON/mezcla.txt" | cut -d: -f2 | sed 's/^ //') muestras sin dar la vuelta; $(serie "$T/emz.txt" | grep -o 'GETODELAY: [0-9]* y, [0-9]* ms después, [0-9]* (baja [0-9]*; en ese tiempo suenan [0-9]*)' | head -1)"
 else ko "la mezcla del sonido no sale (código $c): $(serie "$T/emz.txt" | grep -E '^MMEZCLA|^MSONIDO|MAL|parado|GETODELAY' | paste -sd '|') $(grep -E '^MAL' "$SON/mezcla.txt" 2> /dev/null | paste -sd '|')"; fi
+# [juegos] los mandos de juegos (MMANDOS, con «mandosim», en el mismo arranque):
+# mandos simulados con los descriptores de un DualShock 4 y de un mando
+# genérico; /dev/input/js*, MANDOS.INI, enchufar y desenchufar
+if hay "$T/emz.txt" "^MMANDOS: todo bien (33 pruebas)$" && hay "$T/emz.txt" "^Mandos: 3 mandos vistos, [0-9]* informes, [0-9]* sucesos dados, 0 perdidos$"; then
+  ok "[juegos] los mandos de juegos (MMANDOS, mandos simulados): el DualShock 4 con la configuración de fábrica (cruz = A...) y uno genérico tal cual y con MANDOS.INI (el de Hispa-Pentium); /dev/input/js0 y js1 (JSIOCGAXES, JSIOCGBUTTONS, JSIOCGNAME, el estado al abrir), poll, 100 informes seguidos sin perder ninguno, desenchufar (ENODEV, POLLERR); $(serie "$T/emz.txt" | grep -o 'del informe al programa (poll): [0-9]* µs como mucho')"
+else ko "[juegos] los mandos de juegos no van: $(serie "$T/emz.txt" | grep -E '^MMANDOS|^Mandos: [0-9]|  MAL' | tail -5 | paste -sd '|')"; fi
 # ---- [etapa 12] instalar en el disco y actualizar (docs/64/HISPA-64.md, sección 29) ----
 # INSTALAR (programas/instalar): en el intérprete, con las teclas, en un NVMe
 # vacío (una confirmación mal escrita no toca nada; luego «BORRAR» y el
@@ -3295,5 +3307,87 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# ---- [juegos] los juegos (docs/64/HISPA-64.md, «Los juegos») ----
+# La imagen con el paquete «juegos» (JUEGOS=1: SDL 2, las consolas, los
+# juegos; y, en la de las pruebas, MSDL, MJUEGOS, los guiones y la ROM FALSA
+# de Hispa-Spectrum) por UEFI, 4 procesadores (con KVM si lo hay), intel-hda
+# grabando; en el escritorio, MJUEGOS, uno tras otro:
+#   MSDL: los drivers de SDL (vídeo, sonido y mandos), el renderer por
+#   software, un mando simulado como GameController (y que se va), el
+#   teclado (las teclas del monitor de QEMU: pulsadas, soltadas y el texto
+#   con la ñ), los cuadros por segundo en la ventana y a pantalla completa
+#   (el pantallazo: sin la barra) y el la de 440 Hz sin cortes (oyejuegos.py);
+#   Hispa-Nes, Hispa-System e Hispa-Spectrum con su guion: lo que dibujan, las
+#   mismas sumas que las consolas en el anfitrión (nes_nativo, sms_nativo y
+#   zx_nativo con el mismo guion); Hispa-Nes pasa a pantalla completa (F11)
+#   a mitad (el pantallazo: la imagen x3 centrada, sin la barra);
+#   SERPIENTE y LADRILLOS (a pantalla completa) jugando solos;
+#   MANDOS («Configurar mando») con un mando simulado (MINYECTA hace lo que
+#   pide el asistente): los 26 controles, MANDOS.INI y el núcleo.
+J=$T/juegos; rm -rf "$J"; mkdir -p "$J/host"
+if JUEGOS=1 "$AQUI/imagen.sh" "$J/img" prueba "apagar sinpruebas sincasa ordenes mandosim escritorio juego=MJUEGOS" > "$J/img.txt" 2>&1; then
+  KO=$C/nucleo32/consolas; JO=$(dirname "$C")/build/juegos-obj
+  gcc -std=gnu11 -O2 -w -o "$J/host/nes_nativo" "$KO/prueba/nes_nativo.c" "$KO/nes.c" \
+    && gcc -std=gnu11 -O2 -w -o "$J/host/sms_nativo" "$KO/prueba/sms_nativo.c" "$KO/sms.c" "$KO/z80.c" "$KO/psg.c" \
+    && gcc -std=gnu11 -O2 -w -o "$J/host/zx_nativo" "$KO/prueba/zx_nativo.c" "$KO/zx.c" "$KO/z80.c" "$KO/ay.c"
+  # las sumas del anfitrión: «CONSOLA CUADRO SUMA» (la de los números de color de cada punto, como la de frontal_sdl.c)
+  crc_pgm() { python3 -I -c 'import sys,zlib; d=open(sys.argv[1],"rb").read(); c=[];i=0
+while len(c)<4:
+  while d[i:i+1].isspace(): i+=1
+  j=i
+  while not d[j:j+1].isspace(): j+=1
+  c.append(d[i:j]); i=j
+print("%08X" % (zlib.crc32(d[i+1:]) & 0xFFFFFFFF))' "$1"; }
+  : > "$J/esperadas.txt"
+  for n in $(cat "$JO/nes.sumas"); do head -c "$n" "$JO/nes.bin" > "$J/host/g.bin"; "$J/host/nes_nativo" "$J/img/prog/HISPA1.NES" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPANES: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  for n in $(cat "$JO/sms.sumas"); do head -c "$n" "$JO/sms.bin" > "$J/host/g.bin"; "$J/host/sms_nativo" "$J/img/prog/BUZO.SMS" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPASMS: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  for n in $(cat "$JO/zx.sumas"); do head -c "$n" "$JO/zx.bin" > "$J/host/g.bin"; ZX_ROM48="$J/img/prog/48.ROM" "$J/host/zx_nativo" "$J/img/prog/PRUEBA48.Z80" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPAZX: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  SJ=$J/serie.txt; cp $OVMF_V "$J/vars.fd"
+  # shellcheck disable=SC2086
+  timeout 400 qemu-system-x86_64 -machine q35 -m 1024 -smp 4 $KVMS -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+    -drive if=pflash,format=raw,file="$J/vars.fd" -drive file="$J/img/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
+    -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -audiodev wav,id=snd0,path="$J/son.wav",out.frequency=48000 -device intel-hda -device hda-output,audiodev=snd0 \
+    -display none -serial file:"$SJ" -monitor unix:"$J/mon.sock",server,nowait $DBG -no-reboot -nic none > /dev/null 2>&1 &
+  qj=$!
+  esperaj() { local i; for i in $(seq 1 $(( $2 * 5 ))); do serie "$SJ" | grep -q "$1" && return 0; kill -0 $qj 2> /dev/null || return 1; sleep 0.2; done; return 1; }
+  fotoj() { python3 -I "$AQUI/pantallazo.py" foto "$J/mon.sock" "$J/$1.ppm" 2> /dev/null; }
+  bienj=1
+  pasoj() { if ! esperaj "$1" "$2"; then bienj=0; echo "  ([juegos] no llega «$1»)"; fi; }
+  pasoj "^MSDL: a pantalla completa$" 200 && sleep 2 && fotoj msdl
+  pasoj "^MSDL: teclas, ahora$" 60 && sleep 1 && python3 -I "$AQUI/programas/teclas.py" "$J/mon.sock" 'añ{izq}' 2> /dev/null
+  pasoj "^MSDL: \(todo bien\|[0-9]* MAL\)" 60
+  pasoj "^HISPANES: cuadro 300 suma" 120 && sleep 0.5 && python3 -I "$AQUI/programas/teclas.py" "$J/mon.sock" '{f11}' 2> /dev/null
+  pasoj "a pantalla completa (1280x800)" 30 && sleep 2 && fotoj nes
+  pasoj "^MINYECTA: pulse Intro en MANDOS$" 150 && sleep 1 && python3 -I "$AQUI/programas/teclas.py" "$J/mon.sock" '{intro}' 2> /dev/null
+  pasoj "^MINYECTA: \(bien\|MAL\)" 60 && sleep 1 && fotoj mandos && python3 -I "$AQUI/programas/teclas.py" "$J/mon.sock" '{esc}' 2> /dev/null
+  pasoj "^MJUEGOS: fin$" 60
+  sleep 1; kill $qj 2> /dev/null; wait $qj 2> /dev/null
+  vj=$(serie "$SJ")
+  # las sumas de las consolas, las del anfitrión
+  sumas_mal=""
+  while IFS= read -r l; do grep -qxF -- "$l" <<< "$vj" || sumas_mal="$sumas_mal|$l"; done < "$J/esperadas.txt"
+  # los cuadros por segundo («de A a B por segundo, K tarde ... el peor de M ms»)
+  fps() { grep "^$1" <<< "$vj" | grep -o 'de [0-9]* a [0-9]* por segundo, [0-9]* tarde.*el peor de [0-9]* ms' | head -1; }
+  fps_v=$(grep -A0 '^MSDL: en la ventana' <<< "$vj" | grep -o 'de [0-9]* a [0-9]* por segundo, [0-9]* tarde')
+  fps_c=$(grep '^MSDL: a pantalla completa, ' <<< "$vj" | grep -o 'de [0-9]* a [0-9]* por segundo, [0-9]* tarde')
+  minimo() { grep -o 'de [0-9]*' <<< "$1" | head -1 | cut -d' ' -f2; }
+  oyej=$(python3 -I "$AQUI/oyejuegos.py" "$J/son.wav" 2>&1)
+  cortes_n=$(grep -o 'el sonido: [0-9]* bloques de 512 muestras a 48000 Hz, [0-9]* cortes' <<< "$vj" | head -1 | grep -o '[0-9]* cortes' | cut -d' ' -f1)
+  # los pantallazos: MSDL a pantalla completa (el verde hasta abajo: sin la barra) y Hispa-Nes x3 centrada (negro a los lados y abajo)
+  vm=$(python3 -I "$AQUI/pantallazo.py" cuenta "$J/msdl.ppm" 0 766 1280 34 00A000 8 2> /dev/null)
+  nn=$(python3 -I "$AQUI/pantallazo.py" oscuros "$J/nes.ppm" 0 766 1280 34 30 2> /dev/null)
+  ni=$(python3 -I "$AQUI/pantallazo.py" oscuros "$J/nes.ppm" 256 40 768 720 30 2> /dev/null)
+  if [ $bienj = 1 ] && grep -q "^MSDL: todo bien (12 pruebas)$" <<< "$vj" && grep -q "^MSDL: SDL 2.32.10; el vídeo «hispa64», el sonido «hispa64»$" <<< "$vj" \
+     && grep -q "^MSDL: tecla A pulsada$" <<< "$vj" && grep -q "^MSDL: [0-9]* sucesos de teclas; el texto: «añ»$" <<< "$vj" \
+     && [ -z "$sumas_mal" ] && [ "${vm:-0}" -gt 40000 ] && [ "${nn:-0}" -gt 40000 ] && [ "${ni:-552960}" -lt 552960 ] \
+     && [ "$(minimo "$fps_v")" -ge 50 ] 2> /dev/null && [ "$(minimo "$fps_c")" -ge 40 ] 2> /dev/null \
+     && grep -q "^SERPIENTE: en total" <<< "$vj" && grep -q "^LADRILLOS: en total" <<< "$vj" && ! grep -q "parado\|MJUEGOS: no arranca" <<< "$vj" \
+     && grep -q "^MINYECTA: bien" <<< "$vj" && grep -q "^MANDOS: Guardado: «USB 1234:5678», configurado (26 controles)$" <<< "$vj"; then
+    ok "[juegos] SDL 2 y las consolas en el escritorio (UEFI$([ -n "$KVMS" ] && echo ", KVM")): MSDL (vídeo, sonido y mandos «hispa64»; el DualShock 4 simulado como GameController; las teclas con la ñ); en la ventana $fps_v, a pantalla completa $fps_c (sin la barra: $vm puntos verdes en su sitio); el sonido: $cortes_n cortes contados por el núcleo; lo grabado: $oyej; Hispa-Nes, Hispa-System e Hispa-Spectrum (con la ROM falsa de prueba), lo dibujado igual que en el anfitrión ($(wc -l < "$J/esperadas.txt") sumas); Hispa-Nes a pantalla completa con F11; $(fps HISPANES); SERPIENTE $(fps SERPIENTE); LADRILLOS $(fps LADRILLOS); «Configurar mando» (MANDOS) con un mando simulado sin configurar: los 26 controles, en MANDOS.INI y en el núcleo (MINYECTA)"
+  else ko "[juegos] los juegos no van: $bienj; sumas mal: ${sumas_mal#|}; ventana «$fps_v», completa «$fps_c»; pantallazos $vm/$nn/$ni; $(grep -E '^MSDL: (MAL|todo|[0-9]* MAL)|^MJUEGOS|^MINYECTA|^MANDOS: Guardado|parado' <<< "$vj" | tail -6 | paste -sd '|')"; fi
+  # el sonido sin cortes (aparte: con el equipo cargado, QEMU se queda sin procesador y la tarjeta sin datos)
+  if [ "${cortes_n:-1}" = 0 ]; then ok "[juegos] el sonido de SDL sin cortes (el núcleo cuenta 0 en su voz; lo grabado: $oyej)"
+  else ko "[juegos] el sonido de SDL con cortes: ${cortes_n:-?} en su voz (lo grabado: $oyej; la carga del servidor: $(cut -d' ' -f1-3 /proc/loadavg))"; fi
+else ko "[juegos] imagen.sh no hace la imagen con los juegos: $(tail -2 "$J/img.txt" | paste -sd ' ')"; fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

@@ -46,6 +46,17 @@ enum { HV_LIBRE, HV_TOMADA, HV_LISTA, HV_VIVA, HV_CERRADA };
 #define HV_P_PUNTERO 32
 #define HV_P_CIERRA 64
 #define HV_P_SUCIO 128
+/* [juegos] (SDL: los juegos y las consolas) */
+#define HV_P_CRUDAS 256			/* quiere también las teclas tal cual (HV_SO_CRUDA) */
+#define HV_P_COMPLETA 512		/* a pantalla completa (sin marco ni barra) */
+#define HV_P_VENTANA 1024		/* de la pantalla completa, a su ventana de antes */
+
+/* [juegos] un suceso más: una tecla tal cual, pulsada o soltada (tecla: el
+ * código de Linux, KEY_*; veces: 1 pulsada, 0 soltada, 2 repetida), a la
+ * ventana activa que lo ha pedido con HV_P_CRUDAS (además de SO_TECLA) */
+#define HV_SO_CRUDA 100
+/* [juegos] la forma del puntero sin puntero (los juegos) */
+#define HV_FORMA_OCULTO 99
 
 /* un suceso: como so_suceso (oficina/comun/so.h) */
 typedef struct {

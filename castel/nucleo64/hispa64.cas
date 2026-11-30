@@ -73,7 +73,7 @@ módulo Hispa64
     importar Tty64, Teclas64
     importar I2chid64
     importar PrMusl64
-    importar Hda64, Disp64, Casa64, Suspende64
+    importar Hda64, Disp64, Casa64, Suspende64, Mandos64
     importar Instala64
     importar Sha256
     importar Acpica64
@@ -1758,6 +1758,7 @@ módulo Hispa64
         variable r: nat64
         variable v: arreglo [210] de byte
         variable orden: arreglo [230] de byte
+        variable k: nat32
         ; [etapa 8] con «escritorio» en la línea: antes, el escritorio (VENTANAS);
         ; al salir de él, el intérprete
         si tiene("escritorio") y busca_archivo("VENTANAS") >= 0 entonces
@@ -1772,7 +1773,22 @@ módulo Hispa64
                 fin
                 p := lanza(dirección(orden[0]))
             sino
-                p := lanza("VENTANAS")
+                ; [juegos] con «juego=PROGRAMA=ARG=ARG...», el escritorio con
+                ; ese programa (las pruebas de los juegos: HISPANES, MSDL...);
+                ; con comas, varios (VENTANAS los arranca uno tras otro)
+                valor_de("juego=", dirección(v[0]))
+                si v[0] <> 0 entonces
+                    k := 0
+                    mientras v[k] <> 0 hacer
+                        si v[k] = ',' entonces v[k] := ' ' fin
+                        k := k + 1
+                    fin
+                    copia_texto(dirección(orden[0]), "VENTANAS ", 220)
+                    junta(dirección(orden[0]), dirección(v[0]), 220)
+                    p := lanza(dirección(orden[0]))
+                sino
+                    p := lanza("VENTANAS")
+                fin
             fin
             si p <> nulo entonces
                 mientras no ha_acabado(p) y no botón hacer duerme_ms(20) fin
@@ -2004,6 +2020,7 @@ módulo Hispa64
         con_ladybird := tiene("ladybird")      ; [etapa 10 g]
         medidas := tiene("medidas")             ; [etapa 10 f]
         con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA
+        mandos_sim := tiene("mandosim")         ; [juegos] los mandos simulados (MMANDOS y las pruebas de los juegos)
         si no tiene("sinpruebas") y no tiene("sinmusl") y tic_va entonces pruebas_musl() fin
         ; [etapa 13] el Wi-Fi: el servicio WIFID, si hay una tarjeta conocida (o «wifi=simula|chip|chip4313|edu»)
         si no tiene("sinred") y no tiene("sinwifi") y tic_va entonces

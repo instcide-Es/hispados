@@ -34,6 +34,7 @@
 # QEMU con el código 42): lo usa pruebas.sh.
 # [etapa 10 h] PROGS_DE=CARPETA: los programas de la unidad, los de esa
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
+# [juegos] JUEGOS=1: con el paquete «juegos» (programas/juegos/hazjuegos.sh).
 # [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
 # sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
 # [etapa 13] FIRMA=CARPETA (la clave de firma/hazclave.sh: fuera del
@@ -69,6 +70,13 @@ if [ -n "${PROGS_DE:-}" ]; then
   cp -l "$PROGS_DE"/* "$S/prog/" 2> /dev/null || cp "$PROGS_DE"/* "$S/prog/"
 else
 "$AQUI/programas/hazlos.sh" "$S/prog" > /dev/null
+# [juegos] con JUEGOS=1, el paquete «juegos» (programas/juegos/hazjuegos.sh:
+# SDL 2, las consolas, SERPIENTE, LADRILLOS, JUEGOS y MANDOS; en la imagen de
+# las pruebas, también MMANDOS, MSDL y la ROM falsa de Hispa-Spectrum)
+if [ "${JUEGOS:-0}" = 1 ]; then
+  if [ "$MODO" = prueba ] || [ "${BATERIA:-0}" = 1 ]; then PRUEBAS=1 "$AQUI/programas/juegos/hazjuegos.sh" "$S/prog" > /dev/null
+  else "$AQUI/programas/juegos/hazjuegos.sh" "$S/prog" > /dev/null; fi
+fi
 # [etapa 10 g] con WEB=1, también LibJS y Ladybird sin ventana (hazweb.sh: unos
 # 490 MB más en la unidad; el disco, de 1,25 GB; hacen falta 3 GB de memoria)
 if [ "${WEB:-0}" = 1 ]; then
@@ -82,6 +90,8 @@ if [ "${WEB:-0}" = 1 ]; then
       WIFID WIFI REDWIFI
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
+    # [juegos] (con JUEGOS=1) el paquete «juegos»
+    USUARIO="$USUARIO JUEGOS MANDOS HISPANES HISPASMS HISPAZX SERPIENTE LADRILLOS HISPA1.NES MANDOS.NES BUZO.SMS MANDOS.SMS PRUEBA48.Z80 PRUEB128.Z80 JUEGOS.TTF "
     for f in "$S"/prog/*; do
       n=$(basename "$f")
       case "$n" in lib*.so*) continue ;; esac

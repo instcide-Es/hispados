@@ -272,6 +272,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
 | 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
+| — | Los juegos (en paralelo) | **la base, hecha (30/11, rama `h64-juegos`)**: los mandos USB HID en el núcleo (`/dev/input/js*`, MANDOS.INI de Hispa-Pentium), SDL 2 con vídeo, sonido y mandos propios, Hispa-Nes, Hispa-System e Hispa-Spectrum, SERPIENTE, LADRILLOS, JUEGOS y «Configurar mando», en el paquete «juegos» (sección 36). Quedan los mandos XInput, OpenGL, el tic de una vez | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -6963,3 +6964,248 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+## 36. Los juegos, la base (30/11/2026, rama h64-juegos)
+
+(Rama `h64-juegos`, desde la 0.13.2, en paralelo con la 0.13.3, la etapa 14
+y la de estabilidad: para juntarla después.) El encargo de Carlos: **«un
+sistema liviano y estable tanto para oficinas como para juegos»**. La
+oficina ya estaba; los juegos, casi sin hacer. Esto es la base: los mandos
+en el núcleo, SDL 2 y las tres consolas de Hispa-Pentium, con dos juegos
+nuestros para probarlo todo, en un paquete aparte.
+
+### Las decisiones
+
+- **Los mandos, en el núcleo, como en Hispa-Pentium** (`mandos64.cas`,
+  nuevo; Usbhid64 solo le pasa el descriptor de informe y cada informe: tres
+  ganchos). El analizador de los mandos (`analiza_mando` y `lee_mando` de
+  `hiddesc.cas`: los ejes X, Y, Z, Rx, Ry, Rz, deslizador y dial, la cruceta y
+  los botones del primer informe que los lleva) y **la configuración de
+  MANDOS.INI tal cual** (`usbhid.cas` y `amandos.cas` de la 0.8.16: las 32
+  «fuentes» del orden de dentro, el de los mandos tipo Xbox —0 A, 1 B, 2 X, 3
+  Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 View, 9 Menu, 10 L3, 11 R3, 12 Home, 13
+  Captura, 14–17 la cruceta, 18–25 las palancas—; 100h + n el botón n, 200h
+  + 2k (+1 al revés) el eje k, 300h + d la cruceta) y la de fábrica del
+  DualShock 4 y del mando Pro de Switch. **El mismo archivo**: un mando
+  configurado en Hispa-Pentium vale en Hispa-64 (MANDOS lee el
+  `\HISPA\MANDOS.INI` o el `\MANDOS.INI` de Hispa-Pentium de cualquier disco
+  si no hay uno propio, y escribe el propio, en `$HOME/.config/MANDOS.INI`,
+  con CRLF: se puede copiar de uno a otro).
+- **La interfaz, la de joystick de Linux** (`/dev/input/js0` a `js3`), no
+  evdev: es la más sencilla que entienden SDL y los programas de siempre (la
+  `struct js_event` de 8 octetos —el tiempo en ms, el valor, el tipo y el
+  número—, el estado al abrir con `JS_EVENT_INIT`, `JSIOCGVERSION`,
+  `JSIOCGAXES`, `JSIOCGBUTTONS`, `JSIOCGNAME`; read que espera o EAGAIN, poll;
+  el mando que se va: ENODEV y POLLERR). **Siempre 8 ejes**: 0 y 1 la palanca
+  izquierda, 2 LT, 3 y 4 la derecha, 5 RT, 6 y 7 la cruceta (de -32767 a
+  32767, arriba negativo, como Linux). Configurado, 14 botones en el orden de
+  dentro (así todos los juegos ven el botón de abajo como A); sin
+  configurar, el mando tal cual. Y **`/dev/input/mandos`**, lo propio (ioctl):
+  el estado de cada mando tal cual y con su configuración (para «Configurar
+  mando»), poner y quitar configuraciones y, **solo con `mandosim` en la
+  línea del núcleo, mandos simulados**: un descriptor de informe de verdad y
+  sus informes, que siguen el mismo camino que los del USB (QEMU no tiene
+  mandos USB; así se prueba todo menos el cable). La clase de archivo, la 24
+  (`F_MANDO`: deja sitio a las que vengan en las otras ramas).
+- **SDL 2.32.10** (zlib), en `terceros/sdl2` (solo los 241 archivos que se
+  compilan, mirado con `gcc -MM`), con **tres drivers nuestros**
+  (`programas/juegos/sdl/`) y sin tocar las fuentes de SDL (`hazsdl.sh` las
+  copia a `build/` y apunta los drivers en sus listas, una línea cada uno):
+  - **el vídeo, «hispa64»**: cada SDL_Window es una ventana de VENTANAS; **los
+    puntos de la ventana son la memoria compartida misma** (`/dev/shm/hv-…`):
+    SDL pinta ahí (`SDL_GetWindowSurface` y el renderer por software) y
+    `SDL_UpdateWindowSurface` solo dice el rectángulo sucio: ninguna copia de
+    más en el programa. El teclado tal cual (las teclas pulsadas y soltadas,
+    con la tabla de Linux de SDL) y el texto (las letras ya hechas con el mapa
+    español: SDL_TEXTINPUT), el ratón, la rueda, el foco, cerrar, el tamaño, la
+    pantalla completa y el puntero escondido. Sin OpenGL (el renderer por
+    software de SDL);
+  - **el sonido, «hispa64»**: `/dev/dsp` (cada programa, una voz de la mezcla
+    del núcleo) con **poca latencia**: el núcleo respeta ahora
+    `SNDCTL_DSP_SETFRAGMENT` como tope de lo que va por delante (antes la
+    aceptaba sin hacer nada: un programa que escribe sin parar llenaba el
+    anillo entero, más de medio segundo); SDL pide 4 bloques (con 512
+    muestras a 48 kHz, unos 43 ms). Y `SNDCTL_DSP_GETERROR`, nuevo: los
+    cortes de esa voz (las veces que la tarjeta la ha alcanzado), que cuenta
+    Hda64;
+  - **los mandos, «hispa64»**: `/dev/input/js*` y `/dev/input/mandos`; la
+    cruceta, un «hat» de SDL; configurado, el driver le da a
+    SDL_GameController la correspondencia (la misma para todos: el orden de
+    dentro), con su firma propia en el GUID (la «h» minúscula era la de hidapi
+    de SDL, que le ponía la suya y los botones salían cambiados);
+  - estática y compartida: los programas del paquete usan
+    `libSDL2-2.0.so.0` (973 KB) con ld-musl, como las bibliotecas de Ladybird;
+    `ESTATICOS=1`, cada uno con su copia.
+- **VENTANAS, lo justo para los juegos** (`hv.h`, `ventanas.c`): tres
+  peticiones nuevas —`HV_P_CRUDAS` (la ventana quiere también las teclas tal
+  cual: el suceso `HV_SO_CRUDA`, con el código de Linux, pulsada, soltada o
+  repetida), `HV_P_COMPLETA` y `HV_P_VENTANA` (a pantalla completa: sin marco
+  ni barra; la de arriba del todo tapa la pantalla y **el tapiz ni se copia**)—,
+  la forma del puntero `HV_FORMA_OCULTO`, el búfer de otro tamaño que pide el
+  programa (SDL_SetWindowSize: la ventana se pone a él, solo en las de SDL),
+  «Juegos» en el menú Inicio (si está el paquete) y, al empezar, `MANDOS
+  --carga` (MANDOS.INI al núcleo).
+- **Las consolas, las de Hispa-Pentium tal cual** (`castel/nucleo32/consolas`:
+  nes.c, sms.c, zx.c, z80.c, psg.c, ay.c), con **su ventana nueva**
+  (`programas/juegos/consolas/frontal_sdl.c`, como `frontal.c` en
+  Hispa-Pentium; se compila con -DNES, -DSMS y -DZX): la imagen **a escala
+  entera copiando filas enteras** (`jg_escala`: la fila se hace una vez y se
+  copia e-1 veces con memcpy) en la memoria de la ventana; a pantalla
+  completa (F11) la mayor escala que quepa, centrada; al ritmo de cada
+  consola por el reloj del núcleo; el sonido con `SDL_QueueAudio`, unos 60 ms
+  por delante, **corrigiendo la frecuencia que se le pide a la consola** (como
+  mucho un 0,5 %) según lo que haya en la cola, para que el reloj de la
+  consola y el de la tarjeta no se separen; los mandos por su sitio, como en
+  Hispa-Pentium (el de abajo y el de la izquierda, B en la NES y botón 1 en la
+  Master System; el de la derecha y el de arriba, A y botón 2; Home pausa);
+  el teclado español del Spectrum; abrir con una lista de las carpetas y los
+  archivos (con el teclado o el mando); los .SAV; las ROM del Spectrum, las
+  del usuario (se piden la primera vez y se recuerda su carpeta). En pausa,
+  10 vueltas por segundo en vez de 60 (sin gastar el procesador).
+- **Los juegos nuestros**, para probar SDL de punta a punta: **SERPIENTE** (el
+  teclado, la cruceta, los pitidos, la mejor puntuación en
+  `$HOME/.config`) y **LADRILLOS** (el ratón, la palanca analógica, a escala
+  libre en la ventana o a pantalla completa). Los de terceros que se pensaron
+  (SuperTux, OpenTTD...) pesan decenas de MB: quedan para cuando haya un
+  catálogo de paquetes de juegos.
+- **JUEGOS**, la lista (Inicio › Juegos): recuadros grandes que se eligen con el
+  teclado, el ratón o el mando, para jugar desde el sofá; y **MANDOS**,
+  «Configurar mando», el asistente de Hispa-Pentium: pide cada control (pulsar
+  o mover; Tab, el mando no lo tiene), lo apunta en MANDOS.INI y se lo da al
+  núcleo.
+- **En un paquete aparte**, no en la base: `hazjuegos.sh` (y `imagen.sh` con
+  `JUEGOS=1`; `catalogo64.py paquete` lo hace .H64P). En la base solo van el
+  módulo del núcleo y MMANDOS (la prueba, 66 KB).
+- **La letra**: SANS.TTF de `terceros/dejavu` (la DejaVu recortada, 38 KB), con
+  stb_truetype, en `JUEGOS.TTF`.
+
+### Lo que pidió el coordinador: la pantalla completa lenta de Pentium
+
+En Hispa-Pentium (el Acer) las consolas van fluidas en una ventana y pierden
+cuadros a pantalla completa. Aquí se ha mirado desde el principio:
+
+- **la pantalla, con escritura combinada**: sí, en Hispa-64 (`Pagina64`: la
+  PAT 1, WC; `mapea_dispo` de /dev/fb0 con `combinada()`); no falta;
+- **escalar**: a escala entera, una fila hecha y copiada con memcpy, sin
+  tocar punto a punto más que una vez;
+- **las copias**: el programa pinta en la memoria compartida (ninguna copia
+  suya); el compositor copia la ventana a su búfer de atrás (una) y de ahí a
+  la pantalla (otra, a la memoria con WC); a pantalla completa, el tapiz ya
+  no se copia antes (era otra copia entera de la pantalla en cada cuadro);
+- **el retrazo**: no se espera (el GOP no lo da); cada cuadro, a su hora por
+  el reloj;
+- **medido**, con la cuenta de los cuadros por segundo (en la barra de la
+  consola, «59 c/s», y por stderr cada segundo y al acabar): en QEMU con KVM
+  y el servidor muy cargado (otras ramas compilando: carga de 8 a 10 en 4
+  núcleos), **lo mismo en la ventana que a pantalla completa**: MSDL 59–60
+  c/s en los dos (640×400 y 1280×800), Hispa-Nes 59–60 con el cambio a
+  pantalla completa a mitad.
+
+### Lo que se ha visto del núcleo (para la 0.13.3 y la de estabilidad)
+
+- **El tic es de 10 ms**: `nanosleep` y los plazos despiertan en el tic
+  siguiente. Para 60 cuadros por segundo, `jg_espera_hasta` duerme mientras
+  quedan más de 11 ms y el resto cede el procesador (`sched_yield`). Va (59–60
+  c/s), pero cuesta procesador y, con el equipo cargado, un 5–10 % de los
+  cuadros llega más de 8 ms tarde (se recuperan: la cuenta es por la hora,
+  no por cuadros). **Lo que arreglaría esto de fondo**: dormir con el
+  temporizador de una vez (TSC-deadline o el APIC en modo de una vez) hasta
+  el que antes tenga que despertar, no al tic. No se ha tocado (es del
+  planificador y del reloj: la 0.13.3).
+- **El write de /dev/dsp** espera de 5 en 5 ms (en realidad, al tic), y el read
+  de `/dev/input/js*` de 4 en 4 (SDL no espera: lee sin esperar cada
+  cuadro). Con un despertar de verdad (una espera que se señala al llegar el
+  informe o al sonar un bloque) irían mejor.
+- La llamada 143 (`sched_getparam`): SDL la usaba para la prioridad del hilo
+  del sonido; ahora no la usa (`hazsdl.sh`), pero cualquier programa que la
+  pida la verá con ENOSYS.
+
+### Qué hay
+
+| Archivo | Qué |
+|---|---|
+| `mandos64.cas` (nuevo) | los mandos: el descriptor, los informes, la configuración (MANDOS.INI y la de fábrica), /dev/input/js0..3, /dev/input/mandos, los simulados |
+| `usbhid64.cas` | un mando (ni teclado, ni ratón, ni tableta, protocolo 0) se le pasa a Mandos64 (la clase H_MANDO) |
+| `disp64.cas` | `F_MANDO` (la 24) en open, read, ioctl, poll, stat; `/dev/dsp`: SNDCTL_DSP_SETFRAGMENT de verdad (el tope) y SNDCTL_DSP_GETERROR |
+| `hda64.cas` | los cortes de cada voz (`hda_vacías_de`) |
+| `hispa64.cas`, `prmusl64.cas` | `mandosim`; `juego=PROGRAMA=ARG...` (el escritorio con ese programa; con comas, varios); MMANDOS en las pruebas |
+| `programas/ventanas/hv.h`, `ventanas.c` | las teclas tal cual, la pantalla completa, el puntero escondido, el tamaño que pide el programa, «Juegos» en el menú Inicio, `MANDOS --carga` |
+| `programas/juegos/mandos.h`, `mandos_ini.c` | la interfaz de los mandos para los programas; MANDOS.INI |
+| `programas/juegos/sdl/` | la configuración de SDL y sus drivers: vídeo, sonido y mandos |
+| `programas/juegos/hazsdl.sh` | SDL 2: `libSDL2-2.0.so.0` y `libSDL2.a` |
+| `programas/juegos/comun/juego.c`, `juego.h` | lo común: la letra, escalar, los mandos, los pitidos, los cuadros por segundo, esperar a la hora |
+| `programas/juegos/consolas/frontal_sdl.c` | HISPANES, HISPASMS e HISPAZX |
+| `programas/juegos/serpiente.c`, `ladrillos.c`, `lista.c`, `mandos.c` | SERPIENTE, LADRILLOS, JUEGOS y MANDOS |
+| `programas/juegos/mmandos.c`, `msdl.c`, `mjuegos.c`, `guion.py` | las pruebas |
+| `programas/juegos/hazjuegos.sh`, `imagen.sh` (`JUEGOS=1`), `programas/hazlos.sh` (MMANDOS) | el paquete «juegos» |
+| `oyejuegos.py` | los cortes en lo que graba QEMU |
+| `terceros/sdl2` | SDL 2.32.10 (solo lo que se compila) |
+| `castel/nucleo32/consolas` | las consolas de Hispa-Pentium (de la rama pentium-0816, tal cual) |
+
+El paquete «juegos» (sin las pruebas): `libSDL2-2.0.so.0` 973 KB; HISPANES 137
+KB, HISPASMS 88 KB, HISPAZX 100 KB, SERPIENTE, LADRILLOS, JUEGOS y MANDOS unos
+50 KB cada uno; los cartuchos y programas nuestros (HISPA1.NES, MANDOS.NES,
+BUZO.SMS, MANDOS.SMS, PRUEBA48.Z80, PRUEB128.Z80) y JUEGOS.TTF: **1,7 MB** en
+total (estáticos, cada programa pesaba unos 950 KB: 6,6 MB).
+
+### Cómo se ha probado
+
+- **MMANDOS** (`mandosim`; en la batería, en el arranque de la mezcla del
+  sonido): 33 pruebas con un DualShock 4 simulado (su descriptor de verdad: la
+  configuración de fábrica, cruz = A, los gatillos, la cruceta en diagonal)
+  y un mando genérico barato (DragonRise 0079:0006, con la X repetida en el
+  descriptor: tal cual, y con un MANDOS.INI escrito como lo escribe
+  Hispa-Pentium, leído, puesto en el núcleo, escrito y vuelto a leer); el
+  estado al abrir; del informe al programa, menos de 0,1 ms (poll); 100
+  informes seguidos sin perder ninguno; desenchufar (lo que quedaba se lee;
+  luego ENODEV y POLLERR); otro mando en el mismo sitio.
+- **En el escritorio** (la imagen con `JUEGOS=1`, UEFI, 4 procesadores, KVM,
+  intel-hda grabando; MJUEGOS los corre uno tras otro):
+  - **MSDL**: los tres drivers, el renderer por software (rectángulos y una
+    textura que cambia cada cuadro), un DualShock 4 simulado que llega a SDL
+    como GameController (A, el eje X, RT, la cruceta a la derecha) y se va,
+    el teclado (el monitor de QEMU: «añ» y la flecha: la A pulsada y soltada,
+    el texto «añ»), 4 s en la ventana y 4 a pantalla completa (el
+    pantallazo: el verde de la ventana llega hasta abajo, sin la barra), el la
+    de 440 Hz sonando todo el rato;
+  - **las tres consolas con su guion** (`guion.py`): lo que dibujan, cuadro a
+    cuadro, **las mismas sumas que nes_nativo, sms_nativo y zx_nativo en el
+    anfitrión** con el mismo guion (Cometas, Buzo y PRUEBA48.Z80 con la ROM
+    FALSA de prueba: 14 sumas); Hispa-Nes pasa a pantalla completa con F11
+    a mitad (el pantallazo: la imagen ×3, centrada, negro abajo);
+  - SERPIENTE y LADRILLOS (a pantalla completa) jugando solos.
+- Lo medido (con el servidor cargado, de 8 a 10): MSDL 59–60 c/s en la
+  ventana y a pantalla completa; Hispa-Nes y Hispa-System 59–60, Hispa-Spectrum
+  49–50 (el suyo es de 50); SERPIENTE y LADRILLOS 59–60. **El sonido**: 0 o 1
+  cortes contados por el núcleo en cada programa (SNDCTL_DSP_GETERROR), y en
+  lo grabado por QEMU, 0 cortes en los 17 s del la de MSDL (sin el primer y
+  el último segundo, los de abrir y cerrar). Con 3 bloques por delante (32
+  ms) en vez de 4, y con el servidor así de cargado, lo grabado tenía
+  decenas de huecos de 30–50 ms: QEMU se queda sin procesador más que eso.
+- Una segunda opinión (DeepSeek) sobre el diseño: lo de la interfaz de joystick,
+  bien; avisó de la latencia de 125 ms que tenía la cola de las consolas
+  (bajada a 60 con la corrección de la frecuencia), de la deriva entre los
+  relojes (corregida) y del tic de 10 ms (arriba); y de que, con el
+  programa pintando en la misma memoria que lee el compositor, se puede ver
+  un cuadro a medias (abajo: queda).
+
+### Lo que queda (y más adelante)
+
+- **Probarlo con mandos de verdad en el taller** (el DualShock 4 y el mando Pro
+  de Carlos, por USB): en QEMU no hay mandos USB (los simulados siguen el
+  mismo camino desde el descriptor, pero no el del cable). Lo primero que hay
+  que mirar: «Mandos: mando de juegos 1 (USB ...)» en la consola.
+- **Los mandos XInput** (Xbox 360 y los compatibles: la mayoría de los mandos
+  de PC de hoy) no son HID: hace falta su clase (FFh/5Dh/01, informes de 20
+  octetos fijos). Y el mando Pro de Switch por USB pide su saludo
+  (0x80 0x02...) para mandar informes completos; por Bluetooth, Hispa-64 aún
+  no tiene Bluetooth.
+- **Un cuadro a medias**: el programa pinta en la memoria que lee el
+  compositor; si coinciden, puede verse un instante la mitad de un cuadro y
+  la mitad del anterior. Lo de fondo: dos búferes por ventana y cambiar de uno
+  a otro al presentar (otra petición de hv.h).
+- **El tic de 10 ms** (arriba): dormir al temporizador de una vez.
+- La vibración de los mandos, los LED, los sensores; el sonido de grabar.
+- OpenGL (Mesa con llvmpipe o el driver de la etapa 14): para los juegos en 3D.
+- Más juegos: un catálogo de paquetes de juegos libres (que no engorden la
+  imagen: cada uno, su paquete).
