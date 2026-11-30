@@ -423,13 +423,21 @@ VERSION_0815 = '0.8.15'
 # órdenes FORMATEAR y PARTICIONES) en la base, e INSTALAR con particiones.cas.
 # Sube equipo (0.9.8: «Formatear...» y «Particiones...» en Mi equipo)
 VERSION_0816 = '0.8.16'
+# (0.8.17, 30/11/2026) la rama pentium-0817: PAQUETES pasa a Internet si la
+# carpeta \PAQUETES encontrada sola trae la firma mala (acer-firma); la pantalla
+# con escritura combinada por la PAT (combina.cas) y componer sin lo tapado
+# (consolas-rapidas); Bay Trail sin ACPI con eMMC, SD, I2C y UART aprendidos
+# solos e INSTALAR con clics (bay-trail-emmc); NTFS de leer y escribir con las
+# fechas en UTC (ntfs-escritura)
+VERSION_0817 = '0.8.17'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
     # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
     # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
     # (0.8.16) y el Bluetooth de la UART, los mandos (MANDOS.INI), el modo tableta, formatear y particionar
-    ('base', VERSION_0816, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.17) y NTFS de escribir, la PAT, Bay Trail sin ACPI e INSTALAR con clics
+    ('base', VERSION_0817, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -441,7 +449,8 @@ SISTEMA = [
     # (TABLETA, 0.8.16) 1.0.2: el renglón del cursor, al núcleo (el teclado en pantalla sale para él)
     ('bloc', '1.0.2', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
     # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
-    ('consola', VERSION_0816, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
+    # (BAY-TRAIL, 0.8.17) «CONSOLA orden»: el intérprete hace esa orden y sigue (ORDENES /K; el icono «Instalar Hispa-Pentium»)
+    ('consola', VERSION_0817, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
     # (explorador, dispositivos) el explorador de archivos, sus miniaturas y el Administrador de dispositivos
     # (REPRODUCTOR) la 0.9.3: la música (.MP3, .OGG, .FLAC, .WAV, .CUE...) se abre con el Reproductor si está
     # (0.8.8) la 0.9.4: una sola «Editar con Pintura» (Pintura 2 o, sin ella, la de la oficina)
@@ -449,7 +458,8 @@ SISTEMA = [
     # (0.8.12) 0.9.6: (INFORME-DISP) «Enviar informe de los dispositivos que fallan» (DISPOSIT.BIN)
     # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
     # (DISCOS, 0.8.16) 0.9.8: «Formatear...» y «Particiones...» (con la llamada 251: pide la base 0.8.16)
-    ('equipo', '0.9.8', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0816, [
+    # (NTFS-ESCRITURA, 0.8.17) 0.9.9: NTFS de leer y escribir; si no, por qué (sucio, hibernación, el diario a medias)
+    ('equipo', '0.9.9', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0816, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     ('ejemplos', VERSION_0816, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
@@ -482,7 +492,8 @@ SISTEMA = [
     # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
     # (0.8.15) 1.9.2: (AUDITORÍA P8) un administrador sin el modo administrador pone al día lo
     # firmado sin pedir nada; instalar, quitar, reparar o /FORZAR piden su contraseña (la 157)
-    ('paquetes', '1.9.2', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (ACER-FIRMA, 0.8.17) 1.9.3: la carpeta \PAQUETES encontrada sola con la firma mala no deja sin actualizaciones: se mira en Internet
+    ('paquetes', '1.9.3', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
