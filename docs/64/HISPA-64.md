@@ -6963,3 +6963,293 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+## 37. Liviano y estable: las medidas, la prueba de aguante y lo arreglado (30/11/2026, rama h64-estable)
+
+(Rama `h64-estable`, desde la 0.13.2 (`hispa64`, d9f23464), en paralelo con
+la 0.13.3 (el remedio de los 4 procesadores), la etapa 14 (NVIDIA) y los
+juegos: para juntarla después. No toca `hilos64.cas`, `apic64.cas`,
+`reloj64.cas`, `sinc64.cas`, `smp64.cas` ni `ccastel.py`.)
+
+El objetivo de Carlos: «un sistema liviano y estable tanto para oficinas como
+para juegos». Aquí, medirlo con números y arreglar de fondo lo que salga.
+
+### Cómo se mide
+
+- **Estado64** (`estado64.cas`, nuevo): con `estado=N` en la línea, un hilo
+  del núcleo escribe por el puerto serie, cada N segundos, una línea
+  `ESTADO` con lo de todo el sistema (los marcos libres, el montón del
+  núcleo en bloques, KB y páginas, las tablas de páginas, las pilas, los
+  espacios, los procesos, los hilos, lo abierto, las tuberías, los sockets
+  de Unix y de red, /dev/shm, /tmp, la caché de bloques, el reposo de cada
+  procesador en el rato, los cambios de hilo, las esperas de futex, los
+  avisos de Sondeo64 y los sucesos del teclado y el ratón) y una `ESTADO-P`
+  por proceso (su pid, su nombre, sus páginas, sus hilos y sus
+  descriptores). Sin `estado=`, nada: ni el hilo. Las líneas van enteras
+  (con el mutex de la consola de los programas: `Sistema.consola_m`, ahora
+  público). Los descriptores y las páginas de cada proceso se leen con
+  `lee_con_red` (Smp64): un proceso que acaba suelta sus tablas antes de
+  quedar «terminado», y la primera versión paró el núcleo leyendo una tabla
+  ya quitada (un fallo de página en `foto_procesos`, al cerrar el
+  Navegador).
+- **aguante.py** (`castel/nucleo64/aguante/`, nuevo; solo Python, QEMU, OVMF
+  y mtools): copia la imagen del usuario (`WEB=1 imagen.sh`), le pone un
+  grub.cfg de una entrada con la línea que se diga y la arranca en QEMU por
+  UEFI, con KVM, q35, la tableta USB, el sonido (ich9-intel-hda, sin salida)
+  y la red de usuario de QEMU (virtio-net); las páginas las da el propio
+  aguante.py desde el anfitrión (10.0.2.2: una «pesada» de 2,2 MB con 400
+  tarjetas con SVG, una tabla de 1.500 filas, rejilla de CSS y 3.000 párrafos
+  hechos con JavaScript; otra ligera; y 2 MB de datos para CURL). Mueve el
+  ratón y teclea por QMP y el monitor (`teclas.py`, el teclado español).
+  - `aguante.py medir IMAGEN SALIDA [--mem MB] [--smp N] [--linea ...]`: el
+    arranque (el firmware, GRUB, el núcleo hasta «VENTANAS: en marcha»), la
+    memoria usada en reposo, con Pluma y Cuentas abiertos y con el Navegador
+    en la página pesada; el procesador en reposo (el de QEMU en el
+    anfitrión, de /proc, y el ocioso de Hispa-64, de Estado64), los cambios
+    de hilo y las esperas de futex por segundo.
+  - `aguante.py soak IMAGEN SALIDA --minutos M`: vueltas de uso, en orden al
+    azar (con semilla): Pluma (escribir con ñ y ü, guardar en la casa con un
+    nombre nuevo, Alt+F4), Cuentas (12, 30, =A1*A2+1, =SUMA(A1:A3), guardar,
+    Alt+F4), el Navegador (la página pesada por la red, la rueda, Ctrl+T con
+    la otra, Ctrl+W, Alt+F4); cada tres vueltas, la consola (salir del
+    escritorio, SONAR /AVISO.WAV, CURL de 2 MB, PING, y VENTANAS otra vez); y
+    cada cuatro, suspender (S3, del menú Inicio) y reanudar (QMP
+    `system_wakeup`). Cada paso con su plazo (si no llega, «colgado»). Al
+    acabar cada vuelta, con todo cerrado, el estado: y al final, la recta de
+    cada cosa por hora (sin la primera vuelta: lo que se llena una vez),
+    con su límite (la memoria, 8 MB/h; el montón, 512 KB/h; los hilos, lo
+    abierto, los procesos, /dev/shm, los sockets, las tuberías, las pilas:
+    nada), y la hora de Hispa-64 frente a la del anfitrión (que no se vaya
+    más de 2 s). «AGUANTE bien|MAL» y aguante.json.
+  - `aguante.py u2 IMAGEN SALIDA`: la prueba de U2 (abajo).
+  - `aguante.sh [HORAS] [IMAGEN]`: la larga (3 horas si no se dice), aparte
+    de la batería. No en el servidor los martes y jueves de 16:30 a 21:00.
+
+### Lo que se ha visto y arreglado
+
+Lo que salió al medir (la 0.13.2 con Estado64, KVM, 2 GB, 4 procesadores, en
+reposo en el escritorio): **325 cambios de hilo por segundo y 68 esperas de
+futex por segundo sin hacer nada**, el ocioso al 99,5 % y QEMU al 7,3 % de un
+procesador del anfitrión; **304 MB usados en reposo**, de ellos 64 de la
+caché de bloques (toda, desde el arranque) y unos 216 de la unidad en
+memoria (los programas y las bibliotecas del navegador, que GRUB carga
+siempre); del núcleo al escritorio, 9 a 10 s, casi la mitad en las pruebas
+del arranque; y el RequestServer pidiendo `sendfile` (la 40, sin hacer). Lo
+arreglado:
+
+| Qué | Antes | El arreglo |
+|---|---|---|
+| VENTANAS en reposo | daba una vuelta cada 10 ms (un futex con plazo): leer /dev/input/event0, mirar los 32 huecos, los tubos de confirmar, la hora... 100 veces por segundo | **duerme en `poll()`** hasta que pasa algo: el teclado y el ratón (/dev/input/event0), el socket de cada programa (U2, abajo), los tubos de confirmar y, para los programas de antes, un tubo al que un hilo pasa el futex común (`hilo_aviso`: como mucho 500 veces por segundo aunque un programa lo suba sin parar); y como mucho hasta el minuto siguiente (el reloj de la barra) o 2 s (la batería y el Wi-Fi); 1 s si hay ventanas de programas de antes (si siguen vivos: antes, cada 64 vueltas). Si no se puede crear el hilo, como antes |
+| `/dev/input/event0` en poll, select, epoll y read | no despertaba a nadie: quien esperaba en él miraba de 10 en 10 ms (Sistema.espera_hasta, Disp64.lee_sucesos) | `Disp64.sin()` (el final de cada suceso entero) llama a `Sondeo64.avisa()`; poll y epoll ya no ponen el plazo de 10 ms por él (sí por /dev/dsp y los demás, que no avisan), y read espera con `espera_cambio`. Se llama con el cerrojo del ratón tomado: Sondeo64 toma el suyo y el del planificador, que nunca se toman antes que ese. Además, el teclado y el ratón llegan antes a los programas (lo de los juegos) |
+| El hilo principal del núcleo | miraba cada 20 ms si el escritorio o el intérprete habían acabado (50 veces por segundo) | `Procesos.espera_fin(p, 250)`: lo despierta el final del proceso (`hijos_espera`); el botón de encendido, como mucho 250 ms tarde |
+| El hilo «pantalla» | volcaba la consola cada 20 ms, también con el escritorio (sin nada que volcar) | con un programa en la pantalla (`modo_gráfico`), cada 250 ms; en la consola, como antes |
+| El hilo «suspender» | miraba cada 100 ms si se pedía suspender | espera en un `Suceso` (`Acpica64.suceso_suspender`): `pide_suspensión()` (la tapa, el menú, la prueba) lo despierta ya |
+| El hilo de la red | una vuelta cada 50 ms siempre (los plazos de TCP, ARP, DHCP, IPv6 y el enlace) | cada 50 ms si hay conexiones TCP con plazos (`Ip64.tcp_con_plazos`, de `tcp_tic`); si no, cada 500 ms (lo de ARP, DHCP, IPv6 y el enlace ya era de 500 ms o más); lo que llega y un `connect` (`avisa_red`) despiertan antes |
+| Los cambios de hilo en reposo | **325 por segundo** | **56 por segundo** (y las esperas de futex, de 68 a 1) |
+| La caché de bloques | sus 16.384 páginas (64 MB) pedidas al arrancar, aunque no se leyese nada | **crece al usarse** (`Discos64.caja_nueva`, en `trae`: una nueva antes que echar otra, hasta el máximo de antes: 1/16 de la memoria libre, de 1 a 64 MB); al arrancar, 16. `cb_máx`, lo más; `cb_n`, las que hay. Las pruebas que miran que la memoria vuelva a ser la de antes (PrMusl64, PrProc64) cuentan sus páginas |
+| Las pruebas del arranque en el escritorio de cada día | cada arranque: medir el tic contra el HPET y el CMOS (hasta 3 s esperando a que cambie su segundo), los cien hilos, dormir, las prioridades, el montón, los programas... | **`rapido`** en la línea es `sinpruebas sinmedir` (`Hispa64.tiene`): en la primera entrada del menú de GRUB de la imagen, en las del escritorio de lo instalado (INSTALAR) y en la del Wi-Fi y la del Navegador. Para el taller, al final del menú, «el escritorio con las pruebas del arranque» (sin `rapido`). Los números de las entradas de siempre no cambian (las pruebas eligen por número) |
+| Suspender y volver | al volver de S3, «Se apaga el equipo»: el estado del botón de encendido (PWRBTN_STS) que ha despertado al equipo —y el que finge QEMU con `system_wakeup`— lo tomaba la SCI como «apagar» (el intérprete de `hispa64.cas` acababa con el botón). Lo vio la prueba de aguante (la de la batería de S3 arranca con «apagar» y no lo notaba). En un portátil de verdad, despertar con el botón lo apagaba | `Suspende64.suspende`: PWRBTN_STS y WAK_STS, borrados (PM1a y PM1b) antes de dejar entrar la SCI; y, ya de vuelta, lo que ACPICA haya contado de ese botón, visto (`Acpica64.olvida_botones`), y `botón`, como estaba antes de dormir |
+| La red tras suspender | solo las Intel se ponían en marcha otra vez (`in_reanuda`); con una Realtek (la del Toshiba) o virtio-net (QEMU, VirtualBox), tras volver de S3, sin red (lo vio la prueba de aguante: «Unable to resolve host» después de suspender) | `rt_reanuda` (Rtl64: `pon_tarjeta(i, de_vuelta)`, lo mismo que al arrancar con la memoria de antes) y `vi_reanuda` (Virtio64: reiniciada, lo pedido, las colas de antes a cero y los búferes de recibir otra vez), con `red_m` tomado; desde `reanuda_aparatos`: «Suspender: la red, otra vez: 1 de 1 virtio-net» |
+| sendfile (40) | ENOSYS: el RequestServer de Ladybird no podía servir lo de su caché de HTTP («error reading a cached HTTP response»: la imagen de hispados.es no salía la segunda vez) | **`Sistema.sendfile_`**: por un búfer de 64 KB puesto en la memoria del programa, con `lee` y `escribe` de siempre (cualquier clase de descriptor); con desplazamiento, como pread (y lo pone al día); sin él, la posición avanza solo lo escrito de verdad |
+
+**U2, el resto (la revisión de seguridad), hecho: cada programa con su
+socket y su bloque.** Las colas de sucesos (las teclas) de todas las
+ventanas estaban en el bloque común (`/dev/shm/hispa-ventanas`), que leen y
+escriben todos los programas; y los puntos de cada ventana, en
+`/dev/shm/hv-PID-N`, que abre cualquiera del mismo usuario. Ahora (hv.h):
+
+- A cada programa que arranca VENTANAS (todos los que tienen ventana: los del
+  menú, los de la línea, INSTALAR y ACTUALIZAR como uid 0) le da **dos
+  descriptores suyos**, el 10 y el 11 (`HISPA_VENTANAS=10,11,MARCA`): un
+  **socket de Unix (SOCK_SEQPACKET)**, el suyo con VENTANAS, y un **memfd
+  sellado** (`hv_bloque`: una marca, la de la variable, y 8 huecos de ventana
+  con su cola de sucesos y su futex) que solo tienen él y VENTANAS.
+  `so_hispa64.c` los mira al abrir la primera ventana (que el 11 sea un
+  memfd del tamaño justo con la marca de la variable y el 10 un socket
+  SEQPACKET: un nieto que herede la variable sin los descriptores no se
+  confunde) y les pone FD_CLOEXEC. Lo del hijo va por encima del 64 en
+  VENTANAS (`F_DUPFD_CLOEXEC`) antes de dup2: si no, el bloque de uno podía
+  caer en el 10 y el primer dup2 lo pisaba (el segundo programa salía «por lo
+  común»; se vio así).
+- **Los puntos**, en un memfd del programa, sellado para que no encoja ni
+  crezca (F_SEAL_SHRINK, GROW y SEAL), que se le pasa a VENTANAS por el
+  socket (SCM_RIGHTS) con `{HV_M_BUFER, ranura, gen, ancho, alto}`; VENTANAS
+  mira los sellos (`F_GET_SEALS`) y el tamaño antes de ponerlo (de solo
+  leer), con MSG_CMSG_CLOEXEC, y cierra los descriptores de más.
+- **Avisar** a VENTANAS: un mensaje `HV_M_AVISO` por el socket (sin esperar:
+  si la cola está llena, ya tiene algo que mirar). **Cuando el programa
+  acaba**, el socket se cierra y VENTANAS quita sus ventanas enseguida.
+- VENTANAS **no se fía de nada de lo que lee de la memoria compartida**: lo
+  puesto en cada cola es suyo (`ven.pon`: el `ev_toma` del programa solo
+  puede dar «la cola, llena»), el tamaño de los búferes, del mensaje (de 1 a
+  8.192 de lado), el menú emergente, copiado con su límite, el rectángulo
+  sucio, recortado a la ventana, y el cerrojo de lo sucio (y el del
+  portapapeles en los programas), con un límite de vueltas
+  (`hv_toma_hasta`): un programa que no lo suelte ya no cuelga a VENTANAS.
+  De los programas de antes, VENTANAS solo abre o borra `/hv-PID-N` con el
+  pid del dueño (antes, el nombre que dijese el hueco, como uid 0), y mira
+  que la memoria sea del tamaño dicho antes de ponerla.
+- **Los programas de antes** (el Navegador hecho en el PC de Albinyana:
+  incluye `so_hispa64.c`) siguen con los huecos del bloque común, que se
+  queda para ellos, el tamaño de la pantalla y el portapapeles (que es de
+  toda la sesión, como en cualquier sistema). Al rehacer el Navegador en el
+  PC con este `so_hispa64.c`, pasa solo a lo suyo (su `ventana.c` usa
+  `V[v].h`, que ahora apunta a su ranura). Hasta entonces, lo que se teclea
+  en el Navegador lo podría leer otro programa de la sesión.
+- La prueba: **MVENTANAS** (`programas/ventanas/mventanas.c`), el programa
+  «malo»: mira los huecos del bloque común y prueba a abrir los búferes de
+  los demás por su nombre. Con NOTAS abierta: «huecos de otros en lo común:
+  0; búferes de otros abiertos: 0; el suyo: sí» (`aguante.py u2`). VENTANAS
+  dice de cada ventana si va «por su socket: solo suya» o «en el bloque
+  común».
+
+
+### Las cifras (antes y después)
+
+Con aguante.py medir, por UEFI con KVM, en el servidor (4 procesadores,
+**cargado**: tres baterías de Hispa-64 a la vez, la carga entre 7 y 12): por
+eso lo de QEMU en el anfitrión y lo de encender varían mucho de una vez a
+otra (con 1 procesador salió al revés); lo de dentro de Hispa-64 (el
+ocioso, los cambios de hilo, los futex, la memoria) no depende de eso.
+«Antes»: la 0.13.2 con Estado64 (nada más), su primera entrada
+(«escritorio»); «después»: esta rama, su primera entrada («escritorio
+rapido»). Encender: desde que arranca QEMU (OVMF tarda de 10 a 20 s aquí, y
+GRUB de 20 a 30 en leer los 61 MB de la unidad).
+
+| | 2 GB, 4 proc.: antes | después | 4 GB, 4 proc.: antes | después | 2 GB, 2 proc.: antes | después | 2 GB, 1 proc.: antes | después |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Encender hasta el escritorio (s; el firmware y GRUB, aparte) | 34,1 | 29,6 | 33,0 | 30,9 | 37,2 | 27,6 | 33,6 | 28,6 |
+| Del núcleo al escritorio (s) | 8,3 | 3,0 | 8,0 | 3,4 | 8,6 | 3,1 | 7,8 | 3,1 |
+| Memoria usada en reposo (MB) | 304,3 | 240,6 | 308,4 | 244,7 | 304,0 | 240,3 | 303,8 | 240,1 |
+| Con Pluma y Cuentas abiertos (MB) | 319,6 | 256,1 | 323,7 | 260,2 | 319,3 | 255,7 | 319,1 | 255,6 |
+| Con el Navegador en la página pesada (MB) | — | 633,1 | 689,9 | 634,6 | 679,7 | 623,9 | 675,3 | 612,1 |
+| Cargar la página pesada (s) | — | 22,4 | 21,9 | 23,7 | 19,3 | 19,4 | 22,2 | 22,7 |
+| Ocioso en reposo (Hispa-64, %) | 99,5 | 99,6 | 99,6 | 99,6 | 99,1 | 99,2 | 98,6 | 98,5 |
+| Cambios de hilo por segundo en reposo | 329 | 56 | 332 | 56 | 292 | 55 | 234 | 49 |
+| Esperas de futex por segundo en reposo | 68 | 1 | 68 | 1 | 60 | 1 | 51 | 1 |
+| QEMU en el anfitrión en reposo (% de un procesador) | 6,8 | 5,6 | 11,6 | 6,6 | 9,3 | 9,2 | 2,3 | 5,4 |
+| QEMU con Pluma y Cuentas (%) | 7,2 | 5,7 | 8,3 | 8,2 | 7,0 | 8,4 | 2,7 | 5,2 |
+| QEMU con el Navegador quieto (%) | — | 11,0 | 11,5 | 7,4 | 10,2 | 12,8 | 4,0 | 6,7 |
+
+- **La imagen**: el CD, 79.618.048 → 79.632.384 octetos (lo mismo); el .vdi,
+  75.501.568 (lo mismo); la unidad (lo de GRUB), 63,0 MB con xz (216 MB
+  abiertos), lo mismo: la ligereza de aquí no quita nada.
+- **Lo instalado**: lo mismo que la imagen más la casa (INSTALAR no cambia
+  de tamaño).
+- **La prueba de aguante corta** (la de la batería) y la larga: abajo.
+
+
+### La batería (30/11, en el servidor)
+
+`pruebas.sh` entera, con nice, en 215 minutos (con otras tres baterías de
+Hispa-64 a la vez en los 4 procesadores del servidor: la carga entre 7 y
+12): **187 bien, 15 mal**. De los 15:
+
+- 13 son de tiempos (los mismos que dan, a la vez y en el mismo servidor,
+  las baterías de la 0.13.3 y de su junta, que no llevan nada de esta rama):
+  los tics que no llegan y lo que mide el reloj de ACPI sin HPET, las de 8
+  procesadores y `-cpu max` (TCG), MRELOJ (dos lecturas del reloj a más de 5
+  ms: «una lectura, 128.218 ns por musl» —la vCPU parada desde fuera—), el
+  sonido con TCG (cortes), el CD por UEFI y las de KVM con 1 y 4
+  procesadores (los mismos tics).
+- «[etapa 12] la casa no crece en la memoria USB como debe»: lo que dice
+  Hispa-64 está bien (la partición y el FAT32 crecen a 1,8 GB, «cerrada
+  bien», montada 2 veces) y lo que falla es lo de fuera (sgdisk, fsck o
+  hazcasa.py --mira); la imagen se borra al acabar y no se ha podido mirar.
+  Puede ser la caché de bloques que crece al usarse (la casa crece en un
+  arranque con muchos bloques del diario a la vez); **por mirar antes de
+  juntar**: esa prueba sola, con el servidor tranquilo.
+- «[estable] aguante»: la vuelta 2 suspende y, de vuelta, Control no llega
+  (ver «Lo que queda»); desde entonces la de la batería no suspende
+  (`--sins3`; S3 tiene su prueba). Con eso, en la imagen de la batería:
+  «AGUANTE bien» en 10 minutos (8 vueltas, 0 pasos mal; de la 4 a la 8, los procesos, los hilos, los descriptores, el montón, /dev/shm, los sockets, las tuberías y las pilas, iguales; la hora, de -2 a -1 s; la memoria sin la caché, 251 → 253 MB: las tablas de páginas, abajo).
+
+Lo de esta rama, en la batería, bien: medir («el escritorio a los 6,6 s
+desde el núcleo; en reposo, 237 MB, el ocioso al 99,2 %, 56 cambios de hilo
+por segundo»), U2 (MVENTANAS), el escritorio con cuentas de la etapa 13
+(INSTALAR como uid 0 por su socket, la confirmación en la pantalla de
+VENTANAS), las de la etapa 8 (Pluma, Cuentas, NOTAS), el Navegador de la
+10 h y la 10 i (de los de antes, por el bloque común), S3 de la 11 a, la
+caché de bloques en las de los discos, la red y TCP.
+
+### Lo que queda
+
+- **Las tablas de páginas del núcleo crecen sin parar (una fuga; lo más
+  importante de lo que queda).** Lo vio la prueba de aguante (sin
+  suspender, 15 minutos): `tablas=` de Estado64, de 303 a 2.051 (7 MB más),
+  con los procesos, los hilos, los descriptores, el montón y /tmp iguales
+  al acabar cada vuelta. La causa: la zona de los bloques grandes del
+  montón (`Monton64.reserva_grande`) no se reutiliza nunca (a propósito:
+  así una entrada vieja de la TLB de otro procesador nunca llega a otro
+  bloque), y cada bloque grande nuevo va más adelante con tablas nuevas que
+  no se devuelven: con el navegador, unos 100 MB de direcciones por vuelta,
+  una tabla cada 2 MB. Con días encendido y navegando, cientos de MB, y la
+  zona (8 TB) se acaba. Probado fuera de la rama (sin la batería: no entra):
+  guardar el sitio de cada grande liberado y reutilizarlo cuando la TLB de
+  todos se ha vaciado después (`cuarentenas` sube), juntando los seguidos:
+  la mitad de crecimiento (de 2,1 a 1,2 tablas por segundo), no cero, porque
+  al juntar uno pendiente con uno ya listo, el junto sigue pendiente
+  mientras se siga liberando. Lo de fondo: dos listas (pendientes y
+  listos), los pendientes pasan a listos (juntándose) en cada
+  `vacía_cuarentena_n`; o devolver las tablas vacías a la cuarentena (que ya
+  vacía la TLB de todos antes de devolver nada). Y un Estado64 que lo diga:
+  `grandes=MB/huecos/usados/cuarentenas`.
+- **Tras suspender, Control no llega** (Ctrl+T, Ctrl+L, Ctrl+G llegan como
+  la letra sola, en el Navegador y en Cuentas: lo vio la prueba de aguante,
+  en QEMU, en todas las vueltas con S3; sin S3, nunca). Las letras sí. No es
+  de esta rama (la 0.13.2 suspende igual), pero no está arreglado: soltar
+  los modificadores de Teclas64 al volver (probado: no basta) no lo cura.
+  Hay que mirar el 8042 al volver de S3 (el byte de órdenes, la
+  traducción, lo que manda el teclado de QEMU al despertar) con la traza de
+  los códigos («prueba=teclado» después de suspender). Por eso la prueba de
+  aguante de la batería no suspende más que en sus vueltas de S3, y la
+  larga se ha hecho con `--sins3`.
+- **Ctrl y el Navegador de antes**: el Navegador (hecho en el PC) mira
+  Control con `so_control()` (el nivel de ahora, del bloque común), no con
+  el suceso: si tarda más de lo que se tiene pulsado, Ctrl+tecla le llega
+  sin Control. Al rehacerlo con `so_hispa64.c` de U2, que use `mods` del
+  suceso.
+- **Estado64 y la consola de los programas**: las líneas ESTADO toman el
+  mutex de la consola mientras se escriben todas (unos 150 ms por el puerto
+  serie a 115.200 baudios): un programa que escribe espera ese rato. Mejor
+  línea a línea (hecho y probado fuera de la rama, sin la batería).
+- **La unidad perezosa (lo que más pesa en la memoria).** GRUB carga siempre los 25 módulos
+  (61 MB con xz, 216 MB abiertos) y se quedan en la memoria: de los 240 MB
+  usados en reposo, unos 216 son la unidad, y casi todo es del navegador
+  (liblagom-web 84 MB, libh64terceros 48 MB, las otras liblagom 52 MB...),
+  se abra o no. Y en QEMU, GRUB tarda 27 s en leerlos (con el servidor
+  cargado; sin comprimir, 217 MB, no es más rápido: 32 s; lo que cuesta es
+  leer, no descomprimir). Lo de fondo: que GRUB cargue solo lo del
+  escritorio y la oficina, y el núcleo traiga lo del navegador del disco
+  (sin comprimir, en la partición del sistema) a la unidad la primera vez
+  que se arranque NAVEGADOR (con la lista firmada de SB-2, comprobando su
+  SHA-256). Desde un CD (el núcleo no lee CD), como ahora. Unos 150 MB
+  menos en reposo y unos 20 s menos al encender, en QEMU.
+- **El tic sin ocioso.** En reposo, cada procesador sigue con su tic de 100
+  por segundo (400 por segundo con 4): QEMU sigue entre el 5 y el 8 % de un
+  procesador del anfitrión (con el servidor cargado) con Hispa-64 al 99,5 %
+  ocioso. Lo de fondo: parar el tic del procesador ocioso hasta el próximo
+  plazo (como NO_HZ_IDLE de Linux): en `apic64.cas` y `hilos64.cas`, que no
+  se tocan en esta rama (los junta la 0.13.3); después de juntarla.
+- **Lo que aún despierta en reposo** (56 cambios de hilo por segundo): el
+  vigía del USB (10 veces por segundo, con MSI-X), el hilo «acpi» (4: los
+  avisos de ACPICA; con la SCI se podría esperar a ella), la pantalla (4),
+  el hilo principal (4), la red (2), el vaciador y la casa (1 y 1).
+- **U2 del todo**: rehacer el Navegador en el PC de Albinyana con este
+  `so_hispa64.c` (pasa solo a su socket y su bloque); entonces, quitar los
+  huecos del bloque común para los programas (y el hilo del futex de
+  VENTANAS).
+- **La prueba larga**: aquí, con el servidor cargado (otras tres baterías a
+  la vez), la más larga que ha salido entera es de 16 minutos sin suspender
+  (`--sins3`): 12 vueltas (Pluma, Cuentas y el Navegador cada una, y la
+  consola cada tres), sin un paso mal ni nada colgado; los procesos, los
+  hilos, los descriptores, el montón del núcleo (6.749 KB, 64 bloques),
+  /dev/shm, los sockets, las tuberías, las pilas y /tmp, iguales de la vuelta
+  4 a la 12; la hora, a -2 s todo el rato (no se va); la memoria, unos 9 MB
+  más (41 MB por hora en la recta: las tablas de páginas, arriba). `aguante.sh 8` en el PC de
+  Albinyana (sin el servidor cargado) y en el taller, en un equipo de
+  verdad (con «estado=30» en la línea: el puerto serie, si lo hay).
+- Las líneas ESTADO, con el escritorio, van enteras; en la consola de texto
+  se meten en lo que se teclea (el eco de la terminal no pasa por el mutex
+  de la consola): con «estado=», mejor desde el escritorio.
+
