@@ -27,6 +27,10 @@ S=$1; O=$2
 [ -n "$S" ] && [ -n "$O" ] && [ -f "$S/HISPA64.BIN" ] && [ -f "$S/HISPA64.SIM" ] || { echo "uso: hazins.sh CARPETA SALIDA (con CARPETA/HISPA64.BIN y HISPA64.SIM)" >&2; exit 2; }
 W=$(mktemp -d "$S/.ins.XXXXXX")
 MODS_EFI="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search search_fs_uuid search_fs_file loadenv chain xzio"
+# [h64-archivos] sin los módulos que no trae el GRUB de este equipo (efi_uga no está en GRUB 2.14)
+if [ -d /usr/lib/grub/x86_64-efi ]; then
+  M0=""; for m in $MODS_EFI; do [ -f "/usr/lib/grub/x86_64-efi/$m.mod" ] && M0="$M0 $m"; done; MODS_EFI=${M0# }
+fi
 if [ -n "${FIRMA:-}" ]; then
   # shellcheck disable=SC2086
   "$(dirname "$(dirname "$AQUI")")/firma/firma.sh" "$FIRMA" grub "$W/GRUBX64.EFI" /EFI/HISPA64 $MODS_EFI
