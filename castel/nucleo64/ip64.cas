@@ -1736,14 +1736,26 @@ módulo Ip64
         devolver falso
     fin
 
+    ; [estable] los sockets TCP con plazos (ni cerrados ni escuchando): los cuenta Tcp64.tcp_tic
+    público variable tcp_con_plazos: nat32
+
     función hilo_de_red(nada: nat64)
         variable plazo: nat64
         mientras cierto hacer
             rearma(dirección(red_suceso))
             vuelta()
             vueltas := vueltas + 1
-            ; (con interrupciones, los plazos de TCP, ARP y DHCP van de 50 en 50 ms)
-            si mirando() entonces plazo := 10000000 sino plazo := 50000000 fin
+            ; (con interrupciones, los plazos de TCP van de 50 en 50 ms; [estable]
+            ; sin conexiones TCP vivas, los de ARP, DHCP, IPv6 y el enlace son de
+            ; 500 ms o más: cada 500 ms (2 vueltas por segundo en reposo, no 20).
+            ; Lo que llega y un connect nuevo despiertan antes: avisa_red)
+            si mirando() entonces
+                plazo := 10000000
+            sino si tcp_con_plazos > 0 entonces
+                plazo := 50000000
+            sino
+                plazo := 500000000
+            fin
             espera_plazo(dirección(red_suceso), plazo)
         fin
     fin

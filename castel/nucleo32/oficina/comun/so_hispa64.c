@@ -10,6 +10,10 @@
  * carpeta de escribir), «C:» es la casa y «C:\DOCUMENT», su carpeta
  * Documentos; y se imprime con IMPRIMIR (IPP, sin CUPS). La ventana es un hueco del
  * servidor y sus puntos, una memoria compartida (/dev/shm/hv-PID-N).
+ * [estable, U2] Si VENTANAS lo ha arrancado (HV_ENTORNO: hv.h), la ventana
+ * es una ranura de su bloque (un memfd que solo tienen él y VENTANAS), los
+ * puntos, un memfd sellado que se le pasa por el socket, y se avisa por el
+ * socket: nadie más ve sus teclas ni sus puntos.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +29,8 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include "so.h"
 #include "texto.h"
@@ -416,8 +422,105 @@ static struct {
 	int an, al;
 	size_t largo;
 	char buf[48];
+	int ranura;		/* [estable, U2] la de hv_bloque, o -1 (un hueco de los de antes) */
 } V[MAX_V + 1];
 static int n_bufs;
+
+/* [estable, U2] lo propio con VENTANAS: su socket y su bloque (hv.h) */
+#ifndef F_ADD_SEALS
+#define F_ADD_SEALS 1033
+#define F_SEAL_SEAL 1
+#define F_SEAL_SHRINK 2
+#define F_SEAL_GROW 4
+#endif
+static int hv_sock = -1;
+static hv_bloque *blq;
+static int v2_mirado;
+
+static void conecta_v2(void)
+{
+	const char *e;
+	int s, m, ti;
+	unsigned long long marca;
+	struct stat st;
+	socklen_t l = sizeof ti;
+	hv_bloque *b;
+
+	if (v2_mirado)
+		return;
+	v2_mirado = 1;
+	e = getenv(HV_ENTORNO);
+	if (!e)
+		return;
+	if (sscanf(e, "%d,%d,%llx", &s, &m, &marca) != 3) {
+		fprintf(stderr, "(%s no vale: «%s»; la ventana, por lo común)\n", HV_ENTORNO, e);
+		return;
+	}
+	/* (un nieto que haya heredado la variable sin los descriptores: lo que
+	 * tenga en esos números no es esto) */
+	if (fstat(m, &st) || st.st_size != (off_t)sizeof(hv_bloque) ||
+	    getsockopt(s, SOL_SOCKET, SO_TYPE, &ti, &l) || ti != SOCK_SEQPACKET) {
+		fprintf(stderr, "(%s: el %d o el %d no son los de VENTANAS; la ventana, por lo común)\n", HV_ENTORNO, s, m);
+		return;
+	}
+	b = mmap(0, sizeof *b, PROT_READ | PROT_WRITE, MAP_SHARED, m, 0);
+	if (b == MAP_FAILED)
+		return;
+	if (b->magia != HV_MAGIA2 || b->marca != marca) {
+		fprintf(stderr, "(%s: el bloque no es el suyo; la ventana, por lo común)\n", HV_ENTORNO);
+		munmap(b, sizeof *b);
+		return;
+	}
+	close(m);
+	fcntl(s, F_SETFD, FD_CLOEXEC);
+	blq = b;
+	hv_sock = s;
+}
+
+static int manda_msg(u32 tipo, int ranura, u32 gen, int an, int al, int fd)
+{
+	hv_msg m;
+	struct iovec io;
+	struct msghdr mh;
+	union {
+		struct cmsghdr c;
+		char b[CMSG_SPACE(sizeof(int))];
+	} u;
+
+	memset(&m, 0, sizeof m);
+	m.tipo = tipo;
+	m.ranura = ranura;
+	m.gen = gen;
+	m.an = an;
+	m.al = al;
+	io.iov_base = &m;
+	io.iov_len = sizeof m;
+	memset(&mh, 0, sizeof mh);
+	mh.msg_iov = &io;
+	mh.msg_iovlen = 1;
+	if (fd >= 0) {
+		struct cmsghdr *c;
+
+		memset(&u, 0, sizeof u);
+		mh.msg_control = u.b;
+		mh.msg_controllen = sizeof u.b;
+		c = CMSG_FIRSTHDR(&mh);
+		c->cmsg_level = SOL_SOCKET;
+		c->cmsg_type = SCM_RIGHTS;
+		c->cmsg_len = CMSG_LEN(sizeof(int));
+		memcpy(CMSG_DATA(c), &fd, sizeof fd);
+	}
+	/* (el aviso, sin esperar: si la cola está llena, VENTANAS ya tiene algo
+	 * que mirar; el búfer, esperando: no se puede perder) */
+	for (;;) {
+		ssize_t r = sendmsg(hv_sock, &mh, MSG_NOSIGNAL | (fd < 0 ? MSG_DONTWAIT : 0));
+
+		if (r >= 0)
+			return 1;
+		if (errno != EINTR)
+			return fd < 0 && errno == EAGAIN;
+	}
+}
 
 static int conecta(void)
 {
@@ -439,6 +542,10 @@ static int conecta(void)
 
 static void avisa(void)
 {
+	if (hv_sock >= 0) {
+		manda_msg(HV_M_AVISO, 0, 0, 0, 0, -1);
+		return;
+	}
 	__sync_fetch_and_add(&ctl->aviso, 1);
 	hv_despierta(&ctl->aviso);
 }
@@ -459,6 +566,41 @@ static int pon_bufer(int v, int an, int al)
 	int fd;
 	u32 *p;
 
+	if (V[v].ranura >= 0) {
+		/* [estable, U2] un memfd, sellado (VENTANAS no lo pone si no) y por el socket */
+		fd = (int)syscall(SYS_memfd_create, "hv", 3 /* MFD_CLOEXEC | MFD_ALLOW_SEALING */);
+		if (fd < 0)
+			return 0;
+		if (ftruncate(fd, (off_t)l) || fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)) {
+			close(fd);
+			return 0;
+		}
+		p = mmap(0, l, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		if (p == MAP_FAILED) {
+			close(fd);
+			return 0;
+		}
+		for (size_t i = 0; i < (size_t)an * al; i++)
+			p[i] = 0xF4F4F4;
+		if (!manda_msg(HV_M_BUFER, V[v].ranura, V[v].h->gen + 1, an, al, fd)) {
+			close(fd);
+			munmap(p, l);
+			return 0;
+		}
+		close(fd);
+		if (V[v].px)
+			munmap(V[v].px, V[v].largo);
+		V[v].px = p;
+		V[v].an = an;
+		V[v].al = al;
+		V[v].largo = l;
+		V[v].buf[0] = 0;
+		V[v].h->buf[0] = 0;
+		V[v].h->an = an;
+		V[v].h->al = al;
+		__sync_fetch_and_add(&V[v].h->gen, 1);
+		return 1;
+	}
 	fmt(nombre, sizeof nombre, "/hv-%d-%d", (int)getpid(), ++n_bufs);
 	fd = shm_open(nombre, O_CREAT | O_EXCL | O_RDWR, 0600);
 	if (fd < 0)
@@ -517,12 +659,32 @@ int so_ventana(const char *titulo, int an, int al)
 		an = ctl->libre_an;
 	if (al > ctl->libre_al - 30)
 		al = ctl->libre_al - 30;
-	for (i = 0; i < HV_MAX; i++)
-		if (__sync_bool_compare_and_swap(&ctl->v[i].estado, HV_LIBRE, HV_TOMADA))
-			break;
-	if (i >= HV_MAX)
-		return 0;
-	V[v].h = &ctl->v[i];
+	conecta_v2();
+	V[v].ranura = -1;
+	if (blq) {
+		/* [estable, U2] una ranura de su bloque (LIBRE: VENTANAS ya la ha soltado) */
+		for (i = 0; i < HV_RANURAS; i++) {
+			int k, usada = 0;
+
+			for (k = 1; k <= MAX_V; k++)
+				if (V[k].h == &blq->v[i])
+					usada = 1;
+			if (!usada && blq->v[i].estado == HV_LIBRE)
+				break;
+		}
+		if (i >= HV_RANURAS)
+			return 0;
+		blq->v[i].estado = HV_TOMADA;
+		V[v].h = &blq->v[i];
+		V[v].ranura = i;
+	} else {
+		for (i = 0; i < HV_MAX; i++)
+			if (__sync_bool_compare_and_swap(&ctl->v[i].estado, HV_LIBRE, HV_TOMADA))
+				break;
+		if (i >= HV_MAX)
+			return 0;
+		V[v].h = &ctl->v[i];
+	}
 	memset((void *)&V[v].h->pide, 0, sizeof(hv_ventana) - offsetof(hv_ventana, pide));
 	V[v].h->pid = getpid();
 	copia(V[v].h->titulo, titulo, sizeof V[v].h->titulo);
@@ -566,7 +728,8 @@ void so_cierra_ventana(int v)
 	pide(v, HV_P_CIERRA);
 	if (V[v].px) {
 		munmap(V[v].px, V[v].largo);
-		shm_unlink(V[v].buf);
+		if (V[v].buf[0])
+			shm_unlink(V[v].buf);
 	}
 	memset(&V[v], 0, sizeof V[v]);
 }
@@ -595,6 +758,7 @@ void so_pantalla_entera(int *an, int *al)
 
 void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso)
 {
+	int tomado;
 	hv_ventana *h;
 	int f;
 
@@ -620,7 +784,7 @@ void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso)
 		return;
 	for (f = 0; f < al; f++)
 		memcpy(V[v].px + (size_t)(y + f) * V[v].an + x, px + (size_t)f * paso, (size_t)an * 4);
-	hv_toma(&h->s_cerrojo);
+	tomado = hv_toma_hasta(&h->s_cerrojo, 50000000);	/* ([estable] con límite) */
 	if (h->sx1 <= h->sx0 || h->sy1 <= h->sy0) {
 		h->sx0 = x;
 		h->sy0 = y;
@@ -632,7 +796,8 @@ void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso)
 		if (x + an > h->sx1) h->sx1 = x + an;
 		if (y + al > h->sy1) h->sy1 = y + al;
 	}
-	hv_suelta(&h->s_cerrojo);
+	if (tomado)
+		hv_suelta(&h->s_cerrojo);
 	pide(v, HV_P_SUCIO);
 }
 
@@ -696,7 +861,9 @@ void so_al_portapapeles(const char *t, u32 n)
 		return;
 	if (n >= HV_PAPEL)
 		n = HV_PAPEL - 1;
-	hv_toma(&ctl->p_cerrojo);
+	/* ([estable] con límite: otro programa puede no soltarlo nunca) */
+	if (!hv_toma_hasta(&ctl->p_cerrojo, 50000000))
+		return;
 	memcpy(ctl->papel, t, n);
 	ctl->papel[n] = 0;
 	ctl->p_n = n;
@@ -707,14 +874,21 @@ char *so_del_portapapeles(u32 *n)
 {
 	char *d;
 
+	u32 l;
+
 	if (!conecta() || !ctl->p_n)
 		return NULL;
-	hv_toma(&ctl->p_cerrojo);
-	d = so_pide(ctl->p_n + 1);
+	if (!hv_toma_hasta(&ctl->p_cerrojo, 50000000))
+		return NULL;
+	/* ([estable] lo que dice el bloque común, acotado: lo escribe cualquiera) */
+	l = ctl->p_n;
+	if (l >= HV_PAPEL)
+		l = HV_PAPEL - 1;
+	d = so_pide(l + 1);
 	if (d) {
-		memcpy(d, ctl->papel, ctl->p_n);
-		d[ctl->p_n] = 0;
-		*n = ctl->p_n;
+		memcpy(d, ctl->papel, l);
+		d[l] = 0;
+		*n = l;
 	}
 	hv_suelta(&ctl->p_cerrojo);
 	return d;

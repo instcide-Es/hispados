@@ -24,6 +24,23 @@
  *    «pide»: el servidor los toma con un intercambio atómico.
  * Si un programa acaba sin cerrar su ventana, el servidor lo ve (kill con
  * la señal 0 da ESRCH) y la quita.
+ *
+ * [estable, U2] (docs/64/HISPA-64.md, sección 37) Lo de arriba lo ve y lo
+ * cambia cualquier programa: las teclas de otra ventana, también. Ahora, a
+ * los programas que arranca VENTANAS (todos los que tienen ventana) les da
+ * dos descriptores suyos, el 10 y el 11 (HV_ENTORNO=«10,11,MARCA»):
+ *  - un socket de Unix (SOCK_SEQPACKET), el suyo con VENTANAS: por él avisa
+ *    (un hv_msg HV_M_AVISO, en vez del futex común) y manda los puntos de
+ *    cada ventana (HV_M_BUFER: un memfd suyo, sellado para que no encoja ni
+ *    crezca, con SCM_RIGHTS); y cuando se cierra (el programa acaba),
+ *    VENTANAS quita sus ventanas enseguida;
+ *  - un memfd de VENTANAS, sellado (hv_bloque): sus HV_RANURAS huecos de
+ *    ventana, con su cola de sucesos, que solo tienen él y VENTANAS.
+ * Lo común (/dev/shm/hispa-ventanas) queda para el tamaño de la pantalla,
+ * el portapapeles y los programas hechos antes (el Navegador hecho en el
+ * PC, hasta que se rehaga con este so_hispa64.c: usa los huecos de antes).
+ * VENTANAS no se fía de lo que lee de la memoria compartida (los tamaños,
+ * los textos, los cerrojos: con límite).
  */
 #ifndef HV_H
 #define HV_H
@@ -93,12 +110,49 @@ typedef struct {
 	hv_ventana v[HV_MAX];
 } hv_control;
 
+/* [estable, U2] lo de cada programa que arranca VENTANAS */
+#define HV_ENTORNO "HISPA_VENTANAS"
+#define HV_FD_SOCK 10
+#define HV_FD_BLOQUE 11
+#define HV_MAGIA2 0x32564848u		/* «HHV2» */
+#define HV_RANURAS 8
+typedef struct {
+	uint32_t magia, version;
+	uint64_t marca;			/* la de HV_ENTORNO: que el bloque es el suyo */
+	uint32_t nada[12];
+	hv_ventana v[HV_RANURAS];
+} hv_bloque;
+
+#define HV_M_AVISO 1
+#define HV_M_BUFER 2			/* con un memfd (SCM_RIGHTS): los puntos de una ranura */
+typedef struct {
+	uint32_t tipo;
+	int32_t ranura;
+	uint32_t gen;
+	int32_t an, al;
+} hv_msg;
+#define HV_LADO_MAX 8192		/* (lo más que se acepta de ancho o de alto) */
+
 /* ---- lo atómico y los futex, entre procesos ---- */
 static inline int hv_toma(volatile uint32_t *c)
 {
 	while (__sync_lock_test_and_set(c, 1))
 		while (*c)
 			__builtin_ia32_pause();
+	return 1;
+}
+
+/* [estable] con límite: el otro lado puede ser un programa que no lo suelta
+ * nunca (o que lo ha puesto a 1 a propósito); 0 si no se ha tomado */
+static inline int hv_toma_hasta(volatile uint32_t *c, unsigned vueltas)
+{
+	while (__sync_lock_test_and_set(c, 1)) {
+		while (*c) {
+			if (!vueltas--)
+				return 0;
+			__builtin_ia32_pause();
+		}
+	}
 	return 1;
 }
 

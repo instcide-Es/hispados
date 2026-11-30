@@ -3295,5 +3295,44 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# [estable] (docs/64/HISPA-64.md, sección 37) la ligereza y el aguante, con
+# aguante/aguante.py, por UEFI con KVM, 2 GB y 4 procesadores, con el núcleo
+# con «estado=5» (Estado64: la memoria, el montón, los procesos, los hilos,
+# los descriptores y el reposo de cada procesador, por el puerto serie):
+#  - medir: el escritorio de cada día («rapido»), en reposo (el ocioso de
+#    Hispa-64, del 98 % o más; VENTANAS ya no da 100 vueltas por segundo:
+#    los cambios de hilo, pocos), con Pluma y Cuentas, y con el Navegador en
+#    una página pesada que da el anfitrión (por la red de QEMU);
+#  - U2: un programa (MVENTANAS) no ve nada de la ventana de otro (NOTAS);
+#  - soak, unos minutos (AGUANTE_MIN, 8 si no se dice; el largo, aparte:
+#    aguante/aguante.sh): Pluma, Cuentas y el Navegador abiertos y cerrados,
+#    la consola (SONAR, CURL, PING) y el escritorio otra vez, suspender y
+#    reanudar: sin fugas del núcleo ni de los programas (la memoria, el montón,
+#    los hilos, los descriptores...), nada colgado y la hora en su sitio.
+if [ -c /dev/kvm ] && [ -x "$T/progweb/NAVEGADOR" ] && [ -x "$T/prog/PLUMA" ] && [ -x "$T/prog/MVENTANAS" ] && [ -f $OVMF_C ]; then
+  rm -rf "$T/pagu" && mkdir -p "$T/pagu"
+  for f in VENTANAS ORDENES NOTAS PLUMA CUENTAS REDWIFI MVENTANAS SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV CURL PING DEJAVU.TTF ACPICA64.BIN ld-musl-x86_64.so.1 libstdc++.so.6 libgcc_s.so.1; do
+    [ -e "$T/prog/$f" ] && ln -f "$T/prog/$f" "$T/pagu/$f"
+  done
+  for f in NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe; do ln -f "$T/progweb/$f" "$T/pagu/$f"; done
+  for f in "$T"/progweb/lib*.so*; do ln -f "$f" "$T/pagu/"; done
+  if WEB=1 PROGS_DE="$T/pagu" "$AQUI/imagen.sh" "$T/uefi-agu" prueba "escritorio rapido" > "$T/img-agu.txt" 2>&1; then
+    AG="python3 -I $AQUI/aguante/aguante.py"
+    $AG medir "$T/uefi-agu/hispa64.img" "$T/agu-m" --mem 2048 --smp 4 --linea rapido > "$T/agu-m.txt" 2>&1
+    am=$(grep -o '^MEDIDA .*' "$T/agu-m.txt" | sed 's/^MEDIDA //')
+    av() { python3 -I -c "import json,sys;m=json.loads(sys.argv[1]);print(eval(sys.argv[2], {}, m))" "$am" "$1" 2> /dev/null; }
+    if [ "$(av "bien")" = True ] && [ "$(av "reposo['ocioso_pct'] >= 98")" = True ] && [ "$(av "reposo['cambios_s'] < 200")" = True ]; then
+      ok "[estable] medir (UEFI, KVM, 2 GB, 4 procesadores, «rapido»): el escritorio a los $(av escritorio_s) s de encender ($(av nucleo_a_escritorio_s) s desde el núcleo); en reposo, $(av usada_reposo_mb) MB usados, el ocioso de Hispa-64 al $(av "reposo['ocioso_pct']") %, $(av "reposo['cambios_s']") cambios de hilo por segundo y QEMU al $(av "reposo['qemu_pct']") % en el anfitrión; con Pluma y Cuentas, $(av usada_oficina_mb) MB; con el Navegador en la página pesada, $(av usada_navegador_mb) MB (cargada en $(av pesada_s) s)"
+    else ko "[estable] medir no sale como debe: $(av "fallo" 2> /dev/null) $(head -c 600 <<< "$am")"; fi
+    $AG u2 "$T/uefi-agu/hispa64.img" "$T/agu-u2" --linea rapido > "$T/agu-u2.txt" 2>&1
+    if grep -q '^U2 bien ' "$T/agu-u2.txt"; then
+      ok "[estable, U2] un programa no ve la ventana de otro: NOTAS, por su socket y su bloque (hv.h); MVENTANAS, nada en los huecos del bloque común ni los búferes de los demás por su nombre"
+    else ko "[estable, U2] MVENTANAS ve algo de otro o no sale: $(tail -1 "$T/agu-u2.txt" | cut -c1-400)"; fi
+    $AG soak "$T/uefi-agu/hispa64.img" "$T/agu-s" --mem 2048 --smp 4 --linea rapido --minutos "${AGUANTE_MIN:-8}" > "$T/agu-s.txt" 2>&1
+    if grep -q '^AGUANTE bien ' "$T/agu-s.txt"; then
+      ok "[estable] aguante, ${AGUANTE_MIN:-8} minutos: $(grep -o '^AGUANTE bien .*' "$T/agu-s.txt" | sed 's/^AGUANTE bien //' | cut -c1-500)"
+    else ko "[estable] aguante: $(grep -E '^AGUANTE|MAL' "$T/agu-s.txt" | tail -4 | cut -c1-300 | paste -sd '|')"; fi
+  else ko "[estable] imagen.sh no hace la imagen del aguante: $(tail -2 "$T/img-agu.txt" | paste -sd ' ')"; fi
+fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

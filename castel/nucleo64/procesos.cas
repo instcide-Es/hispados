@@ -1185,6 +1185,46 @@ módulo Procesos
         devolver falso
     fin
 
+    ; [estable] (Estado64, «estado=N») lo de cada proceso vivo de la tabla, hasta
+    ; máx: el pid, el nombre (16 letras), dónde está la cuenta de las páginas
+    ; puestas de su espacio, los hilos y dónde están sus descriptores (la tabla de clases y cuántos caben:
+    ; los cuenta Estado64 con lee_con_red, porque un proceso que acaba suelta
+    ; sus tablas antes de quedar «terminado»). Con procs_cerrojo: ninguno se
+    ; suelta mientras; lo de cada uno se lee sin su cerrojo (es una foto)
+    público función foto_procesos(pids: puntero a nat64, nombres: puntero a byte, págs: puntero a nat64, hilos_: puntero a nat64, fdt: puntero a nat64, fdc: puntero a nat64, máx: nat32): nat32
+        variable i, j, n: nat32
+        variable b: nat64
+        variable q: puntero a Proceso
+        variable e: puntero a Espacio
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC y n < máx hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.zombi = 0 y q.terminado = 0 y q.saliendo = 0 entonces
+                    pids[n] := q.id
+                    j := 0
+                    mientras j < 15 y q.nombre[j] <> 0 hacer
+                        nombres[n * 16 + j] := q.nombre[j]
+                        j := j + 1
+                    fin
+                    nombres[n * 16 + j] := 0
+                    e := puntero(q.espacio)
+                    ; (dónde está la cuenta de sus páginas: el espacio se suelta al acabar)
+                    si e <> nulo y q.prestado = 0 entonces págs[n] := nat64(dirección(e.páginas)) sino págs[n] := 0 fin
+                    hilos_[n] := q.n_hilos
+                    fdt[n] := nat64(q.fd_clase)
+                    fdc[n] := q.fd_cap
+                    n := n + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
     ; (con procs_cerrojo) saca p, si está
     función saca_de_tabla(p: puntero a Proceso)
         variable i: nat32
@@ -3708,6 +3748,19 @@ módulo Procesos
     ; ¿ha acabado ya p (que arrancó el núcleo)?
     público función ha_acabado(p: puntero a Proceso): bool
         devolver p.terminado <> 0
+    fin
+
+    ; [estable] espera a que acabe p, como mucho ms (sin soltarlo): lo despierta
+    ; el final de cualquier proceso (hijos_espera), no una vuelta cada 20 ms
+    público función espera_fin(p: puntero a Proceso, ms: nat64)
+        variable b: nat64
+        b := toma(dirección(hijos_espera.cerrojo))
+        si p.terminado = 0 entonces
+            duerme_en_hasta(dirección(hijos_espera), ahora_ns() + ms * 1000000)
+            toma_sin(dirección(hijos_espera.cerrojo))
+        fin
+        sal_de(dirección(hijos_espera))
+        suelta(dirección(hijos_espera.cerrojo), b)
     fin
 
     ; espera a que acabe p y lo suelta; el código con el que ha acabado (como en

@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Suspende64
 
-    importar Cifras64, Es64, Cpu64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Gdt64, Acpi64, Reloj64, Apic64, Hilos64, Smp64, Entradas, Pci64, Hora64, Vdso64, Discos64, Nodos64, Vfs64, Acpica64, Pant64, Casa64
+    importar Cifras64, Es64, Cpu64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Gdt64, Acpi64, Reloj64, Apic64, Hilos64, Sinc64, Smp64, Entradas, Pci64, Hora64, Vdso64, Discos64, Nodos64, Vfs64, Acpica64, Pant64, Casa64
 
     público constante V_S3 = 0xF3
 
@@ -626,9 +626,12 @@ módulo Suspende64
         devolver n
     fin
 
+    ; ([estable] espera a que se pida: Acpica64.pide_suspensión lo despierta;
+    ; antes miraba cada 100 ms, 10 veces por segundo para nada)
     función hilo_(arg: nat64)
         mientras cierto hacer
-            duerme_ms(100)
+            rearma(dirección(suceso_suspender))
+            si no pide_suspender entonces espera_plazo(dirección(suceso_suspender), 2000000000) fin
             si pide_suspender entonces
                 pide_suspender := falso
                 suspende()
@@ -637,6 +640,8 @@ módulo Suspende64
     fin
 
     ; suspender ya (en el procesador 0); cierto si ha vuelto
+    variable botón_antes: bool                 ; [estable] (suspende) el botón de encendido, antes de dormir
+
     público función suspende(): bool
         variable i, k: nat32
         variable b, t0: nat64
@@ -665,6 +670,7 @@ módulo Suspende64
         si congelados + 1 < n_en_marcha entonces escribir("Suspender: ¡solo ", congelados, " de ", n_en_marcha - 1, " procesadores se han parado!\n") fin
         escribir("Suspender: a dormir (S3, SLP_TYP ", slp_a, "); ", congelados, " procesadores parados\n")
         con_tic := tic_va
+        botón_antes := botón
         para_tic()
         b := sin_ints()
         mono_antes := ahora_ns()
@@ -685,6 +691,13 @@ módulo Suspende64
             sale8(0xA1, 0xFF)
             pon_io()
             pon_pci()
+            ; ([estable] el botón que lo ha despertado —y QEMU, que lo finge al
+            ; despertar con system_wakeup— no es «apagar»: PWRBTN_STS (y
+            ; WAK_STS), borrados antes de dejar entrar la SCI. Antes, al
+            ; volver se apagaba el equipo: «Se apaga el equipo», lo vio la
+            ; prueba de aguante)
+            sale16(pm1a_evt, 0x8100)
+            si pm1b_evt <> 0 entonces sale16(pm1b_evt, 0x8100) fin
             dormido_ms := (segundos_cmos() - cmos_antes) * 1000
             tras_s3(mono_antes)
             pon_real_ns(real_ns() + dormido_ms * 1000000)
@@ -692,6 +705,12 @@ módulo Suspende64
         si con_tic entonces pon_tic() fin
         restaura(b)
         despierta_acpica()
+        ; ([estable] y lo que ACPICA haya contado de ese botón, visto; y si no
+        ; estaba pulsado antes de dormir, no lo está)
+        si bien entonces
+            olvida_botones()
+            si no botón_antes entonces botón := falso fin
+        fin
         si bien entonces
             escribir("Suspender: de vuelta (unos ", dormido_ms div 1000, " s dormido)\n")
             reanuda_aparatos()

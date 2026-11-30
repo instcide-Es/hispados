@@ -79,6 +79,7 @@ módulo Hispa64
     importar Acpica64
     importar Registro64
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
+    importar Estado64
 
     constante VERSIÓN = "0.13.2"
     constante MB1 = 0x2BADB002
@@ -162,8 +163,16 @@ módulo Hispa64
         devolver a[i] = b[i]
     fin
 
+    ; [estable] «rapido» (el escritorio de cada día: la primera entrada del
+    ; menú de GRUB, en la imagen y en lo instalado) es como «sinpruebas
+    ; sinmedir»: sin las pruebas del arranque (los hilos, dormir, el montón,
+    ; los programas...) ni medir el tic contra el HPET y el CMOS (hasta 3 s
+    ; esperando a que cambie su segundo). Lo mismo que antes, solo que sin
+    ; comprobarlo cada vez: para el taller, la entrada «con las pruebas del
+    ; arranque», sin «rapido»
     función tiene(pal: puntero a byte): bool
         si de_prueba(pal) y en_la_línea("sistema=") entonces devolver falso fin
+        si (iguales(pal, "sinpruebas") o iguales(pal, "sinmedir")) y en_la_línea("rapido") entonces devolver cierto fin
         devolver en_la_línea(pal)
     fin
 
@@ -829,9 +838,9 @@ módulo Hispa64
         si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)
         si no prepara_bloques(tiene("escribir"), no tiene("sintmp")) entonces escribir("  sin memoria para la caché de bloques\n") fin
-        escribir("  la caché de bloques: ", cb_n, " bloques de 4 KB (")
-        tamaño_legible(nat64(cb_n) * 4096)
-        escribir("), con escritura diferida (a los 5 s, o al vaciar)\n")
+        escribir("  la caché de bloques: hasta ", cb_máx, " bloques de 4 KB (")
+        tamaño_legible(nat64(cb_máx) * 4096)
+        escribir("; crece al usarse), con escritura diferida (a los 5 s, o al vaciar)\n")
         escribe_discos()
         prepara_vfs()
         ; [etapa 12] el sistema instalado (/sistema: «sistema=ID ranura=A»), antes de la casa
@@ -870,6 +879,21 @@ módulo Hispa64
     fin
 
     ; el valor de «nombre=valor» de la línea de órdenes, en t (vacío si no está)
+    ; [estable] el número de «nombre=N» (0 si no está o no es un número)
+    función número_de(nombre: puntero a byte): nat64
+        variable v: arreglo [210] de byte
+        variable n: nat64
+        variable i: nat32
+        valor_de(nombre, dirección(v[0]))
+        n := 0
+        i := 0
+        mientras v[i] >= '0' y v[i] <= '9' y i < 9 hacer
+            n := n * 10 + nat64(v[i] - '0')
+            i := i + 1
+        fin
+        devolver n
+    fin
+
     función valor_de(nombre: puntero a byte, t: puntero a byte)
         variable i, j, k: nat32
         t[0] := 0
@@ -1084,7 +1108,7 @@ módulo Hispa64
         fin
         v0 := veces
         s0 := real_s()
-        pide_suspender := cierto
+        pide_suspensión()
         t0 := ahora_ns()
         mientras veces = v0 y ahora_ns() - t0 < 120000000000 hacer duerme_ms(50) fin
         si veces = v0 entonces
@@ -1775,7 +1799,8 @@ módulo Hispa64
                 p := lanza("VENTANAS")
             fin
             si p <> nulo entonces
-                mientras no ha_acabado(p) y no botón hacer duerme_ms(20) fin
+                ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
+                mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
                 si botón entonces devolver cierto fin
                 r := espera_proceso(p)
                 escribir("El escritorio ha acabado (código ", r, ").\n")
@@ -1790,7 +1815,7 @@ módulo Hispa64
             escribir("No se ha podido arrancar el intérprete de órdenes: ", motivo, "\n")
             devolver falso
         fin
-        mientras no ha_acabado(p) y no botón hacer duerme_ms(20) fin
+        mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
         si botón entonces devolver cierto fin
         r := espera_proceso(p)
         escribir("El intérprete de órdenes ha acabado (código ", r, ").\n")
@@ -2053,6 +2078,8 @@ módulo Hispa64
         ; [etapa 11 a] prueba=bateriabaja (sin «apagar»): con el intérprete o el
         ; escritorio ya en marcha, la batería de mentira baja al 9 % y luego al 2 %
         si tiene("prueba=bateriabaja") entonces crea(nat64(dirección(hilo_batería_baja)), 0, "prueba-bateria", NORMAL, CUALQUIERA) fin
+        ; [estable] «estado=N»: el estado del sistema cada N s por el puerto serie (Estado64)
+        si tic_va entonces prepara_estado(número_de("estado=")) fin
         en_marcha()
         devolver 0
     fin

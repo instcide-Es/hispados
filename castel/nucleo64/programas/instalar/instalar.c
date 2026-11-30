@@ -233,11 +233,13 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 {
 	size_t l = 0;
 	const char *ent[][2] = {
-		{ "Hispa-64 $ver: el escritorio", "escritorio" },
+		/* ([estable] «rapido»: sin las pruebas del arranque; con ellas, la última) */
+		{ "Hispa-64 $ver: el escritorio", "escritorio rapido" },
 		{ "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)", "" },
-		{ "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)", "escritorio sinred" },
-		{ "Hispa-64: con un solo procesador (si se queda al encender los demás)", "escritorio sinsmp" },
-		{ "Hispa-64: la hora del CMOS en UTC (si la hora sale cambiada)", "escritorio cmos=utc" },
+		{ "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)", "escritorio rapido sinred" },
+		{ "Hispa-64: con un solo procesador (si se queda al encender los demás)", "escritorio rapido sinsmp" },
+		{ "Hispa-64: la hora del CMOS en UTC (si la hora sale cambiada)", "escritorio rapido cmos=utc" },
+		{ "Hispa-64: el escritorio con las pruebas del arranque (para el taller)", "escritorio" },
 	};
 	int k;
 

@@ -72,7 +72,8 @@ módulo Discos64
         diario: nat32               ; [etapa 11 a] 1: sucio y del diario (solo lo escribe la confirmación)
     fin
     variable cajas: puntero a Caja
-    público variable cb_n: nat32                ; cuántas
+    público variable cb_n: nat32                ; cuántas (con su página)
+    público variable cb_máx: nat32              ; [estable] cuántas puede llegar a tener (crece al usarse)
     variable cubo: arreglo [CUBOS] de nat32
     variable manilla: nat32
     variable cb_mutex: Mutex
@@ -498,8 +499,12 @@ módulo Discos64
     fin
 
     ; prepara la caché con n bloques (de 4 KB)
+    ; [estable] las cajas de n (la cuenta, aquí), pero sus páginas solo las de
+    ; las primeras 16: las demás, al hacer falta (trae: una nueva antes que
+    ; echar otra), hasta n. Antes, las 16.384 (64 MB) al arrancar, aunque no
+    ; se leyese nada del disco
     función prepara_caché(n: nat32): bool
-        variable i: nat32
+        variable i, ya: nat32
         variable c: puntero a Caja
         cajas := puntero(nat64(reserva(nat64(n) * tamaño(Caja))))
         si cajas = nulo entonces devolver falso fin
@@ -508,8 +513,11 @@ módulo Discos64
             cubo[i] := NADA
             i := i + 1
         fin
+        cb_máx := n
+        ya := n
+        si ya > 16 entonces ya := 16 fin
         i := 0
-        mientras i < n hacer
+        mientras i < ya hacer
             c := caja(i)
             c.fís := pide()
             si c.fís = 0 entonces romper fin
@@ -520,7 +528,30 @@ módulo Discos64
             i := i + 1
         fin
         cb_n := i
+        si cb_n < ya entonces cb_máx := cb_n fin
         devolver cb_n >= 16
+    fin
+
+    ; [estable] (con el mutex) una caja más, con su página, si aún cabe y hay
+    ; memoria; NADA si no (y entonces se usa una de las que hay)
+    función caja_nueva(): nat32
+        variable c: puntero a Caja
+        variable f: nat64
+        si cb_n >= cb_máx entonces devolver NADA fin
+        f := pide()
+        si f = 0 entonces
+            cb_máx := cb_n              ; (sin memoria: no se intenta más)
+            devolver NADA
+        fin
+        c := caja(cb_n)
+        c.fís := f
+        c.disco := NADA
+        c.sig := NADA
+        c.usado := 0
+        c.sucio_desde := 0
+        c.diario := 0
+        cb_n := cb_n + 1
+        devolver cb_n - 1
     fin
 
     función quita_del_cubo(i: nat32)
@@ -583,28 +614,34 @@ módulo Discos64
             i := c.sig
         fin
         cb_fallos := cb_fallos + 1
-        ; una caja: la primera sin usar desde la última vuelta del reloj
+        ; ([estable] una nueva, si aún crece) o una: la primera sin usar desde
+        ; la última vuelta del reloj
         vueltas := 0
-        mientras cierto hacer
-            i := manilla
-            manilla := manilla + 1
-            si manilla >= cb_n entonces manilla := 0 fin
+        i := caja_nueva()
+        si i <> NADA entonces
             c := caja(i)
-            si c.disco = NADA entonces romper fin
-            ; [etapa 11 a] las del diario no se escriben en su sitio: solo al
-            ; confirmar. Si no hay otras (tres vueltas sin ninguna), se confirma
-            ; ya, a medias de una operación (y al arrancar se comprobará)
-            si c.diario <> 0 entonces
-                vueltas := vueltas + 1
-                si vueltas > cb_n * 3 entonces
-                    dj_medias := cierto
-                    si no confirma_() entonces devolver NADA fin
-                    vueltas := 0
+        sino
+            mientras cierto hacer
+                i := manilla
+                manilla := manilla + 1
+                si manilla >= cb_n entonces manilla := 0 fin
+                c := caja(i)
+                si c.disco = NADA entonces romper fin
+                ; [etapa 11 a] las del diario no se escriben en su sitio: solo al
+                ; confirmar. Si no hay otras (tres vueltas sin ninguna), se confirma
+                ; ya, a medias de una operación (y al arrancar se comprobará)
+                si c.diario <> 0 entonces
+                    vueltas := vueltas + 1
+                    si vueltas > cb_n * 3 entonces
+                        dj_medias := cierto
+                        si no confirma_() entonces devolver NADA fin
+                        vueltas := 0
+                    fin
+                sino
+                    si c.usado = 0 entonces romper fin
+                    c.usado := 0
+                    vueltas := vueltas + 1
                 fin
-            sino
-                si c.usado = 0 entonces romper fin
-                c.usado := 0
-                vueltas := vueltas + 1
             fin
         fin
         si c.disco <> NADA entonces

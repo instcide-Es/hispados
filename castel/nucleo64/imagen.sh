@@ -36,6 +36,8 @@
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
 # [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
 # sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
+# [estable] NUCLEO_DE=CARPETA: el núcleo (HISPA64.BIN y HISPA64.SIM) de esa
+# carpeta, sin hacerlo (para probar los programas sin esperar a NASM).
 # [etapa 13] FIRMA=CARPETA (la clave de firma/hazclave.sh: fuera del
 # repositorio): la imagen para arrancar con Secure Boot sin shim
 # (firma/LEEME.TXT). BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS, firmados con
@@ -52,6 +54,11 @@ C=$(dirname "$AQUI")
 S=$1; MODO=${2:-}; LINEA=${3-apagar}
 [ -n "$S" ] || { echo "uso: imagen.sh SALIDA [prueba]" >&2; exit 2; }
 mkdir -p "$S"
+if [ -n "${NUCLEO_DE:-}" ]; then
+  # [estable] el núcleo ya hecho de esa carpeta (HISPA64.BIN y HISPA64.SIM de
+  # otro imagen.sh): para probar los programas sin esperar a NASM
+  cp "$NUCLEO_DE/HISPA64.BIN" "$NUCLEO_DE/HISPA64.SIM" "$S/"
+else
 python3 -I "$C/ccastel.py" "$AQUI/hispa64.cas" -o "$S/hispa64.asm" -I "$C/nucleo32" > /dev/null
 # (el mapa de NASM, con una línea delante: los mismos octetos)
 { echo "[map symbols $S/hispa64.map]"; cat "$S/hispa64.asm"; } > "$S/hispa64m.asm"
@@ -62,6 +69,7 @@ python3 -I "$AQUI/simbolos.py" "$S/hispa64.map" "$S/HISPA64.SIM"
 # que mira el núcleo), y GRUB 2.12 no lo pone debajo de 640 KB, donde va su
 # trampolín (sección 33; el núcleo para en el primer cero)
 [ "$(stat -c %s "$S/HISPA64.SIM")" -lt 1052672 ] && truncate -s 1052672 "$S/HISPA64.SIM"
+fi
 # los programas de la unidad en memoria, y sus líneas de module2
 if [ -n "${PROGS_DE:-}" ]; then
   # [etapa 10 h] los programas de esa carpeta, ya hechos (pruebas.sh: la del navegador con ventana)
@@ -185,16 +193,16 @@ terminal_output console serial
 set gfxpayload=keep
 if cpuid -l; then
 CFG
-    entrada "Hispa-64 0.13.2 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
+    entrada "Hispa-64 0.13.2 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"
     entrada "Hispa-64: la hora del CMOS en UTC (si la hora sale una o dos horas cambiada)" "cmos=utc"
     entrada "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)" "sinred"
-    entrada "Hispa-64: el escritorio sin el Wi-Fi (si se queda al poner en marcha la tarjeta Wi-Fi)" "escritorio sinwifi"
+    entrada "Hispa-64: el escritorio sin el Wi-Fi (si se queda al poner en marcha la tarjeta Wi-Fi)" "escritorio rapido sinwifi"
     entrada "Hispa-64: el USB sin MSI ni MSI-X (si el teclado o el ratón USB no van)" "sinmsix sinmsi"
     entrada "Hispa-64: sin las pruebas de musl (si se queda en ellas)" "sinmusl"
-    [ "${WEB:-0}" = 1 ] && entrada "Hispa-64: el escritorio con el Navegador (Ladybird con ventana; con la red)" "escritorio navegador"
+    [ "${WEB:-0}" = 1 ] && entrada "Hispa-64: el escritorio con el Navegador (Ladybird con ventana; con la red)" "escritorio rapido navegador"
     [ "${WEB:-0}" = 1 ] && entrada "Hispa-64: con las pruebas de Ladybird al arrancar (LibJS, MJS, unos 3 minutos; y el navegador sin ventana, MWEB)" "ladybird"
     entrada "Hispa-64: sin USB (si se queda al mirar el USB)" "sinusb"
     entrada "Hispa-64: sin touchpad I2C (si se queda al buscarlo)" "sini2c"
@@ -209,6 +217,8 @@ CFG
     entrada "Hispa-64: la prueba larga del montón (100.000 reservas)" "prueba=monton"
     entrada "Hispa-64: prueba de un doble fallo (desbordar la pila, a propósito)" "prueba=doble"
     entrada "Hispa-64: prueba de un fallo de página del núcleo (a propósito)" "prueba=pagina"
+    # ([estable] la primera, «rapido»: sin las pruebas del arranque; esta, con ellas)
+    entrada "Hispa-64: el escritorio con las pruebas del arranque (para el taller: lo comprueba todo al empezar)" "escritorio"
     cat <<'CFG'
 else
   menuentry "Este procesador no es de 64 bits: Hispa-64 no puede arrancar aquí (use Hispa-Pentium)" {

@@ -588,6 +588,7 @@ módulo Tcp64
         s.t_retx := ahora_ns() + s.rto
         s.retx_n := 0
         tcp_abiertas := tcp_abiertas + 1
+        avisa_red()             ; ([estable] que el hilo de la red pase a mirar de 50 en 50 ms)
     fin
 
     público función tcp_escucha(s: puntero a Sock, máx: nat32)
@@ -1284,16 +1285,22 @@ módulo Tcp64
     fin
 
     función tcp_tic()
-        variable i: nat32
+        variable i, n: nat32
         si traza y ahora_ns() >= próxima_traza entonces
             próxima_traza := ahora_ns() + 2000000000
             escribe_traza()
         fin
         i := 0
+        n := 0
         mientras i < MAX_SOCK hacer
-            si socks[i] <> 0 y sock(i).tipo_ = S_STREAM entonces tic_de(sock(i)) fin
+            si socks[i] <> 0 y sock(i).tipo_ = S_STREAM entonces
+                tic_de(sock(i))
+                ; ([estable] los que tienen plazos: el hilo de la red va de 50 en 50 ms si hay alguno)
+                si socks[i] <> 0 y sock(i).estado <> T_CERRADO y sock(i).estado <> T_ESCUCHA entonces n := n + 1 fin
+            fin
             i := i + 1
         fin
+        tcp_con_plazos := n
     fin
 
     ; (al leer el programa) si la ventana se ha abierto bastante, se dice
