@@ -50,7 +50,7 @@
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Casa64, Sinc64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Casa64, Sinc64, Pty64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -123,7 +123,12 @@ módulo Sistema
 
     ; [etapa 9] ¿es de las nuevas? (sockets, eventfd, timerfd, /dev/urandom, los textos)
     función es_nueva(c: nat32): bool
-        devolver c = F_SOCKET o c = F_UNIX o es_objeto(c)
+        devolver c = F_SOCKET o c = F_UNIX o es_objeto(c) o es_pty(c)
+    fin
+
+    ; [h64-terminal] ¿es de una terminal virtual? (Pty64: el maestro o el esclavo)
+    función es_pty(c: nat32): bool
+        devolver c = F_PTY_M o c = F_PTY_E
     fin
 
     ; ¿es fd un archivo abierto del programa?
@@ -324,6 +329,9 @@ módulo Sistema
             si pos >= 0 entonces devolver ESPIPE fin
             devolver tty_lee(p, v, n)
         fin
+        ; [h64-terminal] las terminales virtuales
+        si p.fd_clase[nat32(fd)] = F_PTY_M entonces devolver lee_maestro(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si p.fd_clase[nat32(fd)] = F_PTY_E entonces devolver lee_esclavo(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 7] las tuberías (y epoll, que no se lee)
         si p.fd_clase[nat32(fd)] = F_EPOLL entonces devolver EINVAL fin
         si p.fd_clase[nat32(fd)] = F_TUBO_E entonces devolver EBADF fin
@@ -382,6 +390,9 @@ módulo Sistema
             abre_mutex(dirección(consola_m))
             devolver r
         fin
+        ; [h64-terminal] las terminales virtuales
+        si p.fd_clase[nat32(fd)] = F_PTY_M entonces devolver escribe_maestro(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si p.fd_clase[nat32(fd)] = F_PTY_E entonces devolver escribe_esclavo(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 7] las tuberías (y epoll, que no se escribe)
         si p.fd_clase[nat32(fd)] = F_EPOLL entonces devolver EINVAL fin
         si p.fd_clase[nat32(fd)] = F_TUBO_L entonces devolver EBADF fin
@@ -492,6 +503,50 @@ módulo Sistema
         devolver mismo(t, "/dev/tty") o mismo(t, "/dev/console") o mismo(t, "/dev/tty0") o mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")
     fin
 
+    ; [h64-terminal] abrir una terminal virtual (Pty64): el descriptor, el
+    ; error, o ENOENT_PTY si la ruta no es de las suyas
+    constante ENOENT_PTY = -100000
+    función abre_pty_(p: puntero a Proceso, t: puntero a byte, marcas_: nat64): ent64
+        variable n, obj: nat64
+        variable clase: nat32
+        variable fd: ent32
+        variable err: ent64
+        n := 0
+        obj := 0
+        si es_ptmx(t) entonces
+            clase := F_PTY_M
+        sino si es_pts(t, n) entonces
+            clase := F_PTY_E
+        sino si mismo(t, "/dev/tty") entonces
+            clase := F_PTY_E
+            n := nob nat64(0)
+        sino
+            devolver ENOENT_PTY
+        fin
+        fd := fd_libre(p, 0)
+        si fd < 0 entonces devolver EMFILE fin
+        si clase = F_PTY_M entonces
+            err := abre_maestro(p, obj)
+        sino si n = nob nat64(0) entonces
+            ; (/dev/tty: la del proceso; si no está en ninguna, la consola)
+            si no abre_tty_de(p, obj) entonces
+                devuelve_fd(p, fd)
+                devolver ENOENT_PTY
+            fin
+            err := 0
+        sino
+            err := abre_esclavo(p, n, marcas_ yb 0x100 <> 0, obj)      ; (O_NOCTTY)
+        fin
+        si err < 0 entonces
+            devuelve_fd(p, fd)
+            devolver err
+        fin
+        si marcas_ yb O_CLOEXEC <> 0 entonces p.fd_cloexec[nat32(fd)] := 1 sino p.fd_cloexec[nat32(fd)] := 0 fin
+        si marcas_ yb O_NONBLOCK <> 0 entonces p.fd_nobloq[nat32(fd)] := 1 sino p.fd_nobloq[nat32(fd)] := 0 fin
+        llena_fd(p, fd, clase, obj)
+        devolver ent64(fd)
+    fin
+
     función abre(p: puntero a Proceso, dirfd: ent64, ruta: nat64, marcas_: nat64): ent64
         variable t, base: puntero a byte
         variable err: ent64
@@ -501,6 +556,13 @@ módulo Sistema
         variable a: puntero a Abierto
         t := ruta_de(p, ruta, err)
         si t = nulo entonces devolver err fin
+        ; [h64-terminal] las terminales virtuales: /dev/ptmx, /dev/pts/N y
+        ; /dev/tty de un proceso que está en una (Pty64)
+        err := abre_pty_(p, t, marcas_)
+        si err <> ENOENT_PTY entonces
+            libera(t)
+            devolver err
+        fin
         ; [etapa 6] la consola: /dev/tty y /dev/console
         si es_consola(t) entonces
             libera(t)
@@ -775,6 +837,9 @@ módulo Sistema
             pon_m32(nat64(dirección(st[0])) + 24, 0x8000 ob 0x180)
             pon_m64(nat64(dirección(st[0])) + 40, 0)
             r := 0
+        sino si es_pty(p.fd_clase[nat32(fd)]) entonces
+            stat_pty(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], nat64(dirección(st[0])))      ; [h64-terminal]
+            r := 0
         sino si p.fd_clase[nat32(fd)] = F_SOCKET entonces
             ceros_mem(nat64(dirección(st[0])), 144)
             stat_sock(nat64(dirección(st[0])), p.fd_obj[nat32(fd)])
@@ -813,11 +878,19 @@ módulo Sistema
         variable t, base: puntero a byte
         variable err: ent64
         variable st: arreglo [18] de nat64
+        variable npts: nat64
         t := ruta_de(p, ruta, err)
         si t = nulo entonces devolver err fin
         si es_consola(t) entonces
             libera(t)
             stat_consola(nat64(dirección(st[0])))
+            si no copia_a(p, v, nat64(dirección(st[0])), 144) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        ; [h64-terminal] /dev/ptmx y /dev/pts/N
+        si es_ptmx(t) o es_pts(t, npts) entonces
+            si es_ptmx(t) entonces stat_pty(F_PTY_M, 0, nat64(dirección(st[0]))) sino stat_pty(F_PTY_E, 0, nat64(dirección(st[0]))) fin
+            libera(t)
             si no copia_a(p, v, nat64(dirección(st[0])), 144) entonces devolver EFAULT fin
             devolver 0
         fin
@@ -1842,6 +1915,7 @@ módulo Sistema
             si hay_datos() entonces devolver ev yb 0x145 fin
             devolver ev yb 0x104
         fin
+        si es_pty(p.fd_clase[nat32(fd)]) entonces devolver listo_pty(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)]) yb (ev ob 0x18) fin      ; [h64-terminal]
         ; [etapa 7] las tuberías (POLLHUP y POLLERR, aunque no se pidan)
         si es_tubo(p.fd_clase[nat32(fd)]) entonces
             devolver tubo_listo(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)]) yb (ev ob 0x18)
@@ -2611,6 +2685,8 @@ módulo Sistema
                     fin
                 sino si p.fd_clase[nat32(a1)] = F_CONSOLA entonces
                     r := tty_ioctl(p, a2 yb 0xFFFFFFFF, a3)
+                sino si es_pty(p.fd_clase[nat32(a1)]) entonces
+                    r := ioctl_pty(p, p.fd_clase[nat32(a1)], p.fd_obj[nat32(a1)], a2 yb 0xFFFFFFFF, a3)     ; [h64-terminal]
                 sino si p.fd_clase[nat32(a1)] = F_SOCKET entonces
                     r := ioctl_sock(p, a1, a2, a3)
                 sino si p.fd_clase[nat32(a1)] = F_UNIX entonces
@@ -3056,6 +3132,8 @@ módulo Sistema
             otro_sock(d)
         sino si clase = F_UNIX entonces
             otro_unix(d)
+        sino si es_pty(nat32(clase)) entonces
+            otro_pty(clase, d)                  ; [h64-terminal]
         sino si es_objeto(nat32(clase)) entonces
             otro_objeto(clase, d)
         sino si es_de_disp(nat32(clase)) entonces
@@ -3074,6 +3152,8 @@ módulo Sistema
             cierra_sock(d)
         sino si clase = F_UNIX entonces
             cierra_unix(d)
+        sino si es_pty(nat32(clase)) entonces
+            cierra_pty(clase, d)                ; [h64-terminal]
         sino si es_objeto(nat32(clase)) entonces
             cierra_objeto(clase, d)
         sino si es_de_disp(nat32(clase)) entonces

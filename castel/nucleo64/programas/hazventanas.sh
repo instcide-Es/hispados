@@ -8,6 +8,8 @@
 #   VENTANAS   el servidor de ventanas y el escritorio (ventanas/ventanas.c)
 #   NOTAS      el bloc de notas (ventanas/notas.c)
 #   REDWIFI    [etapa 13] la ventana del Wi-Fi (wifi/redwifi.c)
+#   TERMINAL, CAPTURA, AVISA  [h64-terminal] el Terminal, la captura de
+#              pantalla y las notificaciones (hazterminal.sh)
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   DICCIO.DAT [Oficina 64] el diccionario del corrector de Pluma y Cuentas
@@ -64,8 +66,12 @@ fi
 INC="$INC -I$AQUI/usuarios"
 compila "$V/ventanas.c" "$O/ventanas.o"
 compila "$V/notas.c" "$O/notas.o"
+# [h64-terminal] las notificaciones y la captura de pantalla (en VENTANAS)
+compila "$V/avisos.c" "$O/avisos.o"
+compila "$V/captura_v.c" "$O/captura_v.o"
+compila "$OFI/comun/avisa.c" "$O/avisa.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
+"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/avisos.o" "$O/captura_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
 HECHOS="VENTANAS NOTAS"
@@ -144,6 +150,8 @@ if [ "${SIN_OFICINA:-0}" != 1 ]; then
   "$M" -static -o "$S/IMPRIMIR" "$O/imprimir.o" $HPO "$O/hpdf_fuentesc.o" "$O/hpdf_so_sinmain.o" $TLS -lm
   HECHOS="$HECHOS PDF IMPRIMIR"
 fi
+# [h64-terminal] TERMINAL, CAPTURA y AVISA (hazterminal.sh, con estos objetos)
+HECHOS="$HECHOS$("$AQUI/hazterminal.sh" "$S" | tail -1 | cut -d: -f2)"
 # [etapa 12] INSTALAR y ACTUALIZAR (instalar/hazinstalar.sh, con estos objetos)
 HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
 # [etapa 13] USUARIOS, ADMIN y ENTRAR (usuarios/hazusuarios.sh)

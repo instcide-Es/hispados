@@ -1,0 +1,23 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/ventanas/avisos.h - Hispa-64: las notificaciones en
+ * VENTANAS (avisos.c; el lado de los programas, oficina/comun/avisa.h). */
+#ifndef AVISOS_H
+#define AVISOS_H
+#include "lienzo.h"
+
+/* lo primero (el socket «\0hispa-avisos»); «dana» vuelve a componer un
+ * rectángulo de la pantalla; an x al la pantalla y «barra» lo alto de la barra */
+void avisos_inicia(void (*dana)(int x, int y, int an, int al), int an, int al, int barra);
+/* (en cada vuelta) recibe los avisos nuevos y quita los que caducan */
+void avisos_mira(void);
+/* (al componer) los globos y la lista de hoy */
+void avisos_pinta(lienzo *l);
+/* (al pintar la barra) la campana a la izquierda de x1: da su izquierda */
+int avisos_barra(lienzo *l, int x1, int y);
+/* un clic: 1 si era de los avisos (un globo, la lista o la campana) */
+int avisos_pulsa(int x, int y);
+/* Esc: 1 si ha cerrado la lista */
+int avisos_esc(void);
+/* (las pruebas) cuántos hay hoy y cuántos sin ver */
+int avisos_hoy(void);
+#endif

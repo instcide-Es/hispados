@@ -123,6 +123,7 @@ módulo PrMusl64
         si busca_archivo("MRED") >= 0 entonces corre("MRED", 0) fin            ; [etapa 9] los sockets por 127.0.0.1, eventfd, timerfd, el azar
         si busca_archivo("MRED6") >= 0 entonces corre("MRED6", 0) fin          ; [etapa 10 c] IPv6 por ::1
         si busca_archivo("MUNIX") >= 0 entonces corre("MUNIX", 0) fin          ; [etapa 10 d] AF_UNIX, SCM_RIGHTS y memfd
+        si busca_archivo("MPTY") >= 0 entonces corre("MPTY", 0) fin            ; [h64-terminal] las terminales virtuales
         si busca_archivo("MCASA") >= 0 entonces corre("MCASA", 0) fin          ; [etapa 11 a] la casa (/casa), si la hay
         si busca_archivo("MENERGIA") >= 0 entonces corre("MENERGIA", 0) fin    ; [etapa 11 a] /dev/energia
         si busca_archivo("MPOSIX") >= 0 entonces corre("MPOSIX", 0) fin        ; [etapa 10 g] enlaces, descriptores, memfd, madvise, mremap, EDEADLK
