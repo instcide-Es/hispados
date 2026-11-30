@@ -54,6 +54,11 @@ módulo Discos64
     variable dk_esc_parte: arreglo [MAX_DISCOS] de bool              ; [etapa 11 a] esa partición sola, de escribir (la casa)
     variable dk_algo_esc: arreglo [MAX_DISCOS] de bool               ; [etapa 11 a] (los de abajo) alguna partición suya lo es
     variable dk_tabla: arreglo [MAX_DISCOS] de nat32                 ; (los de abajo) 0 ninguna, 1 MBR, 2 GPT, 3 un volumen sin tabla
+    ; [h64-archivos] las memorias USB en marcha: el disco que se ha quitado
+    ; (muerto por usb_muere) y si algún montaje lo usa aún (Vfs64: dk_usa); un
+    ; hueco muerto, quitado y sin montaje se vuelve a dar a otro (nuevo_disco)
+    variable dk_quitado: arreglo [MAX_DISCOS] de bool
+    variable dk_usado: arreglo [MAX_DISCOS] de bool
     público variable dk_errores: nat64
     ; [etapa 10 d] el disco en memoria (/tmp): sus páginas (0: aún sin escribir, ceros)
     variable mem_págs: nat64
@@ -127,11 +132,50 @@ módulo Discos64
         fin
     fin
 
+    ; [h64-archivos] ¿lo tiene aún algo (no se ha quitado, o lo usa un montaje)?
+    función aún_usado(k: nat32): bool
+        devolver no dk_quitado[k] o dk_usado[k]
+    fin
+
+    ; [h64-archivos] ¿se puede volver a dar el hueco d? (uno quitado en marcha,
+    ; sin montajes; si es de abajo, también sus particiones)
+    función reusable(d: nat32): bool
+        variable k: nat32
+        si dk_clase[d] <> D_MUERTA o no dk_quitado[d] o dk_usado[d] entonces devolver falso fin
+        si dk_padre[d] = d entonces
+            k := 0
+            mientras k < n_dk hacer
+                si k <> d y dk_padre[k] = d y (dk_clase[k] <> D_MUERTA o aún_usado(k)) entonces devolver falso fin
+                k := k + 1
+            fin
+        fin
+        devolver cierto
+    fin
+
     función nuevo_disco(clase: nat32, índice: nat32, sector: nat32, sectores: nat64): nat32
-        variable d: nat32
-        si n_dk >= MAX_DISCOS entonces devolver NADA fin
-        d := n_dk
-        n_dk := n_dk + 1
+        variable d, k: nat32
+        ; [h64-archivos] primero, el hueco de una memoria USB ya quitada
+        ; (las particiones, antes que su disco: el de abajo, el último)
+        d := NADA
+        k := 0
+        mientras k < n_dk y d = NADA hacer
+            si dk_padre[k] <> k y reusable(k) entonces d := k fin
+            k := k + 1
+        fin
+        k := 0
+        mientras k < n_dk y d = NADA hacer
+            si reusable(k) entonces d := k fin
+            k := k + 1
+        fin
+        si d = NADA entonces
+            si n_dk >= MAX_DISCOS entonces devolver NADA fin
+            d := n_dk
+            n_dk := n_dk + 1
+        fin
+        dk_quitado[d] := falso
+        dk_usado[d] := falso
+        dk_tabla[d] := 0
+        dk_núm[d] := 0
         dk_clase[d] := clase
         dk_índice[d] := índice
         dk_sector[d] := sector
@@ -486,6 +530,86 @@ módulo Discos64
         si dk_clase[d] = D_SATA entonces devolver sata_vacía(dk_índice[d]) fin
         si dk_clase[d] = D_USB entonces devolver usb_vacía(dk_índice[d]) fin
         devolver cierto
+    fin
+
+    ; ---- [h64-archivos] las memorias USB enchufadas en marcha ----
+    ; da de alta la memoria k de Usbalm64 (recién enchufada): su disco de
+    ; abajo («usbK»), de escribir si «escribe», y su tabla (las particiones
+    ; «usbKpN»); el disco, o NADA
+    público función alta_usb(k: nat32, escribe: bool): nat32
+        variable d: nat32
+        d := nuevo_disco(D_USB, k, usb_sector(k), usb_sectores(k))
+        si d = NADA entonces devolver NADA fin
+        pon_nombre(d, "usb", 0, 0)
+        añade_número(d, k)
+        dk_escribe[d] := escribe
+        lee_tabla(d)
+        devolver d
+    fin
+
+    ; el disco de abajo de la memoria k (NADA si no lo tiene)
+    público función disco_usb(k: nat32): nat32
+        variable d: nat32
+        d := 0
+        mientras d < n_dk hacer
+            si dk_clase[d] = D_USB y dk_índice[d] = k y dk_padre[d] = d entonces devolver d fin
+            d := d + 1
+        fin
+        devolver NADA
+    fin
+
+    ; la memoria del disco de abajo d se ha desenchufado: lo de la caché, fuera
+    ; (también lo sucio: ya no se puede escribir), y el disco y sus
+    ; particiones, muertos (lo que se les pida falla: EIO). Los huecos se
+    ; vuelven a dar cuando ningún montaje los usa (dk_suelta)
+    público función usb_muere(d: nat32)
+        variable i, k: nat32
+        variable c: puntero a Caja
+        d := dk_padre[d]
+        cierra_mutex(dirección(cb_mutex))
+        i := 0
+        mientras i < cb_n hacer
+            c := caja(i)
+            si c.disco = d entonces
+                si c.sucio_desde <> 0 entonces cb_sucios := cb_sucios - 1 fin
+                quita_del_cubo(i)
+                c.disco := NADA
+                c.sucio_desde := 0
+                c.diario := 0
+            fin
+            i := i + 1
+        fin
+        k := 0
+        mientras k < n_dk hacer
+            si k = d o (dk_padre[k] = d y dk_clase[k] = D_PARTE) entonces
+                dk_clase[k] := D_MUERTA
+                dk_sectores[k] := 0
+                dk_escribe[k] := falso
+                dk_esc_parte[k] := falso
+                dk_quitado[k] := cierto
+            fin
+            k := k + 1
+        fin
+        abre_mutex(dirección(cb_mutex))
+    fin
+
+    ; [h64-archivos] (Vfs64) un montaje usa el disco d, o ya no (sin, se puede
+    ; volver a dar el hueco si se ha quitado)
+    público función dk_usa(d: nat32, sí: bool)
+        si d < MAX_DISCOS entonces dk_usado[d] := sí fin
+    fin
+
+    ; [h64-archivos] ¿es d (o su disco de abajo) una memoria USB?
+    público función de_quita_y_pon(d: nat32): bool
+        devolver dk_clase[dk_padre[d]] = D_USB
+    fin
+
+    ; [h64-archivos] expulsar el disco de abajo de d (una memoria USB): al
+    ; disco lo suyo, y START STOP UNIT
+    público función dk_expulsa(d: nat32): bool
+        d := dk_padre[d]
+        si dk_clase[d] <> D_USB entonces devolver falso fin
+        devolver usb_expulsa(dk_índice[d])
     fin
 
     ; ---- la caché ----

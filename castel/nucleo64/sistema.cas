@@ -2428,6 +2428,36 @@ módulo Sistema
         devolver 0
     fin
 
+    ; [h64-archivos] umount2(ruta, marcas): expulsar (Vfs64.vfs_desmonta). Las
+    ; marcas que no sean MNT_FORCE (1) ni MNT_DETACH (2) ni UMOUNT_NOFOLLOW
+    ; (8), EINVAL; MNT_FORCE y MNT_DETACH no se hacen: como sin ellas
+    función desmonta_(p: puntero a Proceso, ruta: nat64, marcas: nat64): ent64
+        variable t, base: puntero a byte
+        variable err: ent64
+        si marcas yb nob nat64(0xB) <> 0 entonces devolver EINVAL fin
+        t := ruta_de(p, ruta, err)
+        si t = nulo entonces devolver err fin
+        si t[0] = 0 entonces
+            libera(t)
+            devolver ENOENT
+        fin
+        base := nulo
+        si t[0] <> '/' entonces base := dirección(p.dir_actual[0]) fin
+        err := vfs_desmonta(base, t, p.euid)
+        libera(t)
+        devolver err
+    fin
+
+    ; [h64-archivos] FS_IOC_GETFSLABEL (los 256 octetos de la etiqueta, a v)
+    función etiqueta_(p: puntero a Proceso, fd: nat64, v: nat64): ent64
+        variable e: arreglo [32] de nat64
+        variable r: ent64
+        r := vfs_etiqueta(abierto(p, fd), nat64(dirección(e[0])))
+        si r < 0 entonces devolver r fin
+        si no copia_a(p, v, nat64(dirección(e[0])), 256) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
     función fstatfs_(p: puntero a Proceso, fd: nat64, v: nat64): ent64
         variable st: arreglo [15] de nat64
         variable i: nat32
@@ -2617,6 +2647,9 @@ módulo Sistema
                     r := ioctl_unix(p, a1, a2, a3)
                 sino si es_de_disp(p.fd_clase[nat32(a1)]) entonces
                     r := ioctl_disp(p, p.fd_clase[nat32(a1)], p.fd_obj[nat32(a1)], a2, a3)
+                sino si p.fd_clase[nat32(a1)] = F_ARCHIVO y a2 yb 0xFFFFFFFF = 0x81009431 entonces
+                    ; [h64-archivos] FS_IOC_GETFSLABEL: la etiqueta del volumen
+                    r := etiqueta_(p, a1, a3)
                 sino si p.fd_clase[nat32(a1)] = F_TUBO_L y a2 yb 0xFFFFFFFF = 0x541B entonces
                     ; FIONREAD
                     lím := tubo_cuánto(p.fd_obj[nat32(a1)])
@@ -2775,6 +2808,7 @@ módulo Sistema
             caso 204: r := afinidad_(p, a2, a3)
             caso 99: r := sysinfo_(p, a1)
             caso 309: r := getcpu_(p, a1, a2)                  ; [etapa 10 g] getcpu (y __vdso_getcpu, sin llamar)
+            caso 166: r := desmonta_(p, a1, a2)                ; [h64-archivos] umount2: expulsar una memoria USB
             caso 137: r := statfs_(p, a1, a2)                  ; [etapa 10 g] statfs y fstatfs
             caso 138: r := fstatfs_(p, a1, a2)
             ; [etapa 10 g] chmod, fchmod y fchmodat: en FAT no hay permisos (como

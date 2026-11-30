@@ -2034,8 +2034,16 @@ módulo Vfs64
     ; ---- montar ----
     función nuevo_montaje(ruta: puntero a byte, disco: nat32): nat32
         variable m: nat32
-        si n_montajes >= MAX_MONTAJES entonces devolver 0xFFFFFFFF fin
-        m := n_montajes
+        ; [h64-archivos] primero, el hueco de uno ya soltado (una memoria USB
+        ; expulsada o quitada); los quitados con archivos abiertos, cuando ya no
+        ; los tiene nadie
+        recoge_muertos()
+        m := 1
+        mientras m < n_montajes y (mm(m).en_uso <> 0 o mm(m).raíz <> 0 o muerto[m]) hacer m := m + 1 fin
+        si m >= n_montajes entonces
+            si n_montajes >= MAX_MONTAJES entonces devolver 0xFFFFFFFF fin
+            m := n_montajes
+        fin
         ceros_k(nat64(dirección(montajes[m])), tamaño(Montaje))
         copia_texto(dirección(montajes[m].ruta[0]), ruta, 32)
         montajes[m].disco := disco
@@ -2074,16 +2082,22 @@ módulo Vfs64
         si fat_monta(m) entonces
             fat_etiqueta(m)
             si no escribible(d) entonces montajes[m].solo_leer := 1 fin
-            montajes[m].en_uso := 1
-            n_montajes := n_montajes + 1
+            ocupa(m, d)
             devolver m
         fin
         si ex_monta(m) entonces
-            montajes[m].en_uso := 1
-            n_montajes := n_montajes + 1
+            ocupa(m, d)
             devolver m
         fin
         devolver 0xFFFFFFFF
+    fin
+
+    ; [h64-archivos] el montaje m, ya en uso (con el disco d)
+    función ocupa(m: nat32, d: nat32)
+        montajes[m].en_uso := 1
+        muerto[m] := falso
+        dk_usa(d, cierto)
+        si m = n_montajes entonces n_montajes := n_montajes + 1 fin
     fin
 
     ; [etapa 12] (Instala64) los volúmenes del disco de abajo d: los de antes,
@@ -2113,11 +2127,21 @@ módulo Vfs64
 
     público función escribe_montajes()
         variable m: nat32
-        variable x: puntero a Montaje
         m := 0
         mientras m < n_montajes hacer
-            x := mm(m)
-            escribir("  ", x.ruta, ": ")
+            si mm(m).en_uso <> 0 entonces
+                escribir("  ")
+                escribe_montaje(m)
+            fin
+            m := m + 1
+        fin
+    fin
+
+    ; [h64-archivos] una línea: la ruta, qué es y cuánto
+    función escribe_montaje(m: nat32)
+        variable x: puntero a Montaje
+        x := mm(m)
+            escribir(x.ruta, ": ")
             según nat16(x.clase)
                 caso FS_UNIDAD: escribir("la unidad en memoria (", n_archivos, " archivos), de solo leer\n")
                 caso FS_FAT, FS_EXFAT:
@@ -2134,8 +2158,188 @@ módulo Vfs64
                     fin
                     si x.solo_leer <> 0 entonces escribir("; de solo leer\n") sino escribir("; de leer y escribir\n") fin
             fin
+    fin
+
+    ; ---- [h64-archivos] las memorias USB enchufadas en marcha, y expulsar ----
+    ; Un montaje «muerto» es el de una memoria quitada sin expulsar que aún
+    ; tenía archivos abiertos: ya no se ve (en_uso 0) y lo que se le pide da
+    ; EIO; su hueco (y el de su disco) se suelta cuando ya nadie lo tiene.
+    variable muerto: arreglo [MAX_MONTAJES] de bool
+
+    ; (con el mutex del VFS) suelta el montaje m: su raíz, lo de exFAT, y el
+    ; disco queda sin él
+    función libera_montaje(m: nat32)
+        variable r: nat64
+        r := mm(m).raíz
+        mm(m).raíz := 0
+        mm(m).en_uso := 0
+        muerto[m] := falso
+        si r <> 0 entonces suelta_nodo(nodo(r)) fin
+        si mm(m).clase = FS_EXFAT y mm(m).mayús <> 0 entonces
+            libera(puntero(mm(m).mayús))
+            mm(m).mayús := 0
+        fin
+        si mm(m).disco <> 0xFFFFFFFF entonces dk_usa(mm(m).disco, falso) fin
+    fin
+
+    ; ¿lo tiene alguien? (algún nodo suyo en uso, o su raíz abierta)
+    función ocupado(m: nat32): bool
+        si nodos_de(m) > 0 entonces devolver cierto fin
+        devolver mm(m).raíz <> 0 y nodo(mm(m).raíz).refs > 1
+    fin
+
+    ; (con el mutex) los muertos que ya no tiene nadie, soltados
+    función recoge_muertos()
+        variable m: nat32
+        m := 1
+        mientras m < n_montajes hacer
+            si muerto[m] y no ocupado(m) entonces libera_montaje(m) fin
             m := m + 1
         fin
+    fin
+
+    ; los volúmenes del disco de abajo d (una memoria recién enchufada),
+    ; montados; cuántos
+    público función vfs_monta_disco(d: nat32): nat32
+        variable k, m, n: nat32
+        cierra_vfs()
+        n := 0
+        si tabla_dk(d) = 3 o tabla_dk(d) = 0 entonces
+            m := monta_uno(d)
+            si m <> 0xFFFFFFFF entonces
+                escribir("Discos: montado ")
+                escribe_montaje(m)
+                n := n + 1
+            fin
+        sino
+            k := 0
+            mientras k < n_dk hacer
+                si es_parte(k) y padre_dk(k) = d entonces
+                    m := monta_uno(k)
+                    si m <> 0xFFFFFFFF entonces
+                        escribir("Discos: montado ")
+                        escribe_montaje(m)
+                        n := n + 1
+                    fin
+                fin
+                k := k + 1
+            fin
+        fin
+        abre_vfs()
+        devolver n
+    fin
+
+    ; la memoria del disco de abajo d se ha quitado sin expulsar (Discos64 ya
+    ; la ha dado por muerta): sus montajes, fuera; cuántos
+    público función vfs_quita_disco(d: nat32): nat32
+        variable m, n, k: nat32
+        cierra_vfs()
+        n := 0
+        m := 1
+        mientras m < n_montajes hacer
+            si mm(m).en_uso <> 0 y mm(m).disco <> 0xFFFFFFFF y padre_dk(mm(m).disco) = d entonces
+                mm(m).en_uso := 0
+                escribir("Discos: ", mm(m).ruta, " fuera (la memoria se ha quitado sin expulsarla")
+                si ocupado(m) entonces
+                    k := nodos_de(m)
+                    muerto[m] := cierto
+                    escribir("; ", k, " archivos o carpetas abiertos: darán EIO)\n")
+                sino
+                    libera_montaje(m)
+                    escribir(")\n")
+                fin
+                n := n + 1
+            fin
+            m := m + 1
+        fin
+        abre_vfs()
+        devolver n
+    fin
+
+    ; umount2: expulsar el montaje de la ruta (su raíz): lo suyo, al disco; y
+    ; si es el último de una memoria USB, la memoria se para (ya se puede
+    ; quitar). EINVAL si no es la raíz de un montaje; EBUSY si algo suyo está
+    ; abierto (o es la casa, o /tmp); EPERM si no es de una memoria USB y no
+    ; lo pide uid 0; EIO si no se puede escribir lo suyo (sigue montado)
+    público función vfs_desmonta(base: puntero a byte, ruta: puntero a byte, euid: nat64): ent64
+        variable t: puntero a byte
+        variable m, k, d: nat32
+        variable r: ent64
+        variable queda: bool
+        t := reserva(LARGO_RUTA)
+        si t = nulo entonces devolver ENOMEM fin
+        si no normaliza_e(base, ruta, t, cierto, r) entonces
+            libera(t)
+            devolver r
+        fin
+        cierra_vfs()
+        m := 0xFFFFFFFF
+        k := 1
+        mientras k < n_montajes y m = 0xFFFFFFFF hacer
+            si mm(k).en_uso <> 0 y largo(dirección(mm(k).ruta[0])) > 1 y mismo_sin_mayúsculas(dirección(mm(k).ruta[0]), t) entonces m := k fin
+            k := k + 1
+        fin
+        r := 0
+        si m = 0xFFFFFFFF o mm(m).disco = 0xFFFFFFFF entonces
+            r := EINVAL
+        sino si m = casa_montaje o de_memoria(m) entonces
+            r := EBUSY
+        sino si no de_quita_y_pon(mm(m).disco) y euid <> 0 entonces
+            r := EPERM
+        sino si ocupado(m) entonces
+            r := EBUSY
+        fin
+        si r = 0 entonces
+            d := mm(m).disco
+            si mm(m).solo_leer = 0 entonces
+                si fs_vacía(m) < 0 entonces r := EIO fin
+            fin
+            si r = 0 y cb_vacía(d) < 0 entonces r := EIO fin
+            si r = 0 entonces
+                escribir("Discos: expulsado ", mm(m).ruta)
+                libera_montaje(m)
+                cb_olvida(d)
+                ; ¿era el último de su memoria?
+                queda := falso
+                k := 1
+                mientras k < n_montajes hacer
+                    si (mm(k).en_uso <> 0 o muerto[k]) y mm(k).disco <> 0xFFFFFFFF y padre_dk(mm(k).disco) = padre_dk(d) entonces queda := cierto fin
+                    k := k + 1
+                fin
+                si de_quita_y_pon(d) y no queda entonces
+                    si dk_expulsa(d) entonces escribir("; la memoria ", nombre_dk(padre_dk(d)), " parada: ya se puede quitar\n") sino escribir("; ya se puede quitar la memoria ", nombre_dk(padre_dk(d)), "\n") fin
+                sino
+                    escribir("\n")
+                fin
+            fin
+        fin
+        abre_vfs()
+        libera(t)
+        devolver r
+    fin
+
+    ; FS_IOC_GETFSLABEL: la etiqueta del volumen de lo abierto a (en UTF-8,
+    ; con su 0; «» si no tiene), en k (256 octetos del núcleo)
+    público función vfs_etiqueta(a: puntero a Abierto, k: nat64): ent64
+        variable x: puntero a Montaje
+        variable i: nat32
+        variable c: nat32
+        ceros_k(k, 256)
+        cierra_vfs()
+        x := mm(nodo(a.nodo).montaje)
+        si x.clase <> FS_FAT y x.clase <> FS_EXFAT entonces
+            abre_vfs()
+            devolver -25                            ; ENOTTY
+        fin
+        i := 0
+        mientras i < 11 y x.etiqueta[i] <> 0 hacer
+            c := nat32(x.etiqueta[i])
+            si c < 32 o c > 126 entonces c := '_' fin
+            pon_m8(k + nat64(i), c)
+            i := i + 1
+        fin
+        abre_vfs()
+        devolver 0
     fin
 
 fin Vfs64.

@@ -43,7 +43,9 @@ módulo Usbalm64
     fin
 
     variable mems: arreglo [MAX_MEMORIAS] de Memoria
-    público variable ua_n_discos: nat32
+    público variable ua_n_discos: nat32         ; ([h64-archivos] hasta dónde hay huecos usados: con las de en marcha, puede haber sueltos en medio)
+    variable ua_sig: nat32                      ; [h64-archivos] el hueco por el que empezar a buscar (por turnos: uno soltado no se vuelve a usar enseguida)
+    variable ua_nueva: nat32                    ; [h64-archivos] la última que ha dado de alta «mira»
     público variable ua_órdenes, ua_fallos, ua_reinicios: nat64
     público variable ua_leídos, ua_escritos: nat64     ; sectores
 
@@ -163,9 +165,15 @@ módulo Usbalm64
         e := busca_ext(a, i, 2, cierto)
         s := busca_ext(a, i, 2, falso)
         si e = U_NINGUNO o s = U_NINGUNO entonces devolver falso fin
-        k := 0
-        mientras k < MAX_MEMORIAS y mems[k].hay hacer k := k + 1 fin
-        si k >= MAX_MEMORIAS entonces devolver falso fin
+        ; ([h64-archivos] el primer hueco libre desde ua_sig, por turnos: el de
+        ; una memoria recién quitada no se da enseguida a otra)
+        vueltas := 0
+        k := ua_sig
+        mientras vueltas < MAX_MEMORIAS y (mems[k].hay o mems[k].sobres <> 0) hacer
+            k := (k + 1) mod MAX_MEMORIAS
+            vueltas := vueltas + 1
+        fin
+        si vueltas >= MAX_MEMORIAS entonces devolver falso fin
         ceros(nat64(dirección(mems[k])), tamaño(Memoria))
         mems[k].aparato := ai
         mems[k].interfaz := a.interfaces[i].número
@@ -223,7 +231,9 @@ módulo Usbalm64
         si mems[k].sector <> 512 y mems[k].sector <> 4096 y mems[k].sector <> 2048 entonces devolver suéltala(k) fin
         mems[k].hay := cierto
         a.dueño := DE_ALM
-        ua_n_discos := ua_n_discos + 1
+        si k + 1 > ua_n_discos entonces ua_n_discos := k + 1 fin
+        ua_sig := (k + 1) mod MAX_MEMORIAS
+        ua_nueva := k
         devolver cierto
     fin
 
@@ -296,6 +306,66 @@ módulo Usbalm64
         fin
     fin
 
+    ; [h64-archivos] una memoria enchufada en marcha (el aparato i, recién
+    ; enumerado): su número, o 0xFFFFFFFF si no es una memoria (o no se deja)
+    público función alm_nuevo(i: nat32): nat32
+        variable j: nat32
+        variable a: puntero a Aparato
+        a := aparato(i)
+        si a = nulo o no a.usado o a.dueño <> DE_NADIE entonces devolver 0xFFFFFFFF fin
+        j := 0
+        mientras j < a.n_interfaces hacer
+            si mira(i, j) entonces devolver ua_nueva fin
+            j := j + 1
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; [h64-archivos] la memoria del aparato i (0xFFFFFFFF: ninguna)
+    público función alm_de(i: nat32): nat32
+        variable k: nat32
+        k := 0
+        mientras k < ua_n_discos hacer
+            si mems[k].hay y mems[k].aparato = i entonces devolver k fin
+            k := k + 1
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; [h64-archivos] la memoria k ya no la usa nadie (Discos64 la ha dado por
+    ; muerta): sus páginas, fuera, y el hueco, libre. Con su mutex: quien
+    ; estuviera esperándolo ve luego que se ha ido (usb_es y usb_vacía lo
+    ; miran otra vez dentro)
+    público función alm_suelta(k: nat32)
+        si k >= MAX_MEMORIAS o no mems[k].hay entonces devolver fin
+        cierra_mutex(dirección(mems[k].m))
+        mems[k].ida := cierto
+        mems[k].hay := falso
+        si mems[k].sobres <> 0 entonces suelta_página(mems[k].sobres) fin
+        si mems[k].de_paso <> 0 entonces suelta_página(mems[k].de_paso) fin
+        mems[k].sobres := 0
+        mems[k].de_paso := 0
+        abre_mutex(dirección(mems[k].m))
+    fin
+
+    ; [h64-archivos] expulsar (START STOP UNIT con LoEj, sin Start): la
+    ; memoria se para y ya se puede quitar. Las que no saben, dicen que no: da igual
+    público función usb_expulsa(k: nat32): bool
+        variable r: nat32
+        si k >= ua_n_discos o usb_ida(k) entonces devolver falso fin
+        cierra_mutex(dirección(mems[k].m))
+        si mems[k].ida o no mems[k].hay entonces
+            abre_mutex(dirección(mems[k].m))
+            devolver falso
+        fin
+        pon_orden(k, 0x1B)
+        pon_b(k, 4, 0x02)
+        r := orden(k, 6, 0, 0, falso)
+        si r = 1 entonces pregunta_fallo(k) fin
+        abre_mutex(dirección(mems[k].m))
+        devolver r = 0
+    fin
+
     función rw(k: nat32, lba: nat64, n: nat32, fís: nat64, escribe: bool): bool
         variable código, r: nat32
         variable octetos: nat32
@@ -340,6 +410,11 @@ módulo Usbalm64
         máx := POR_ORDEN div mems[k].sector
         bien := cierto
         cierra_mutex(dirección(mems[k].m))
+        ; ([h64-archivos] mientras se esperaba el mutex, la han podido quitar)
+        si mems[k].ida o no mems[k].hay entonces
+            abre_mutex(dirección(mems[k].m))
+            devolver falso
+        fin
         mientras n > 0 y bien hacer
             trozo := n
             si trozo > máx entonces trozo := máx fin
@@ -388,6 +463,10 @@ módulo Usbalm64
         variable r: nat32
         si k >= ua_n_discos o usb_ida(k) entonces devolver falso fin
         cierra_mutex(dirección(mems[k].m))
+        si mems[k].ida o no mems[k].hay entonces
+            abre_mutex(dirección(mems[k].m))
+            devolver falso
+        fin
         pon_orden(k, 0x35)
         r := orden(k, 10, 0, 0, falso)
         si r = 1 entonces pregunta_fallo(k) fin
