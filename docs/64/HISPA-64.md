@@ -7247,3 +7247,48 @@ lista, cierra); Ctrl+F, Buscar.
 | `programas/equipo/pruebas_anfitrion.sh` | las pruebas en Linux |
 | `pruebas_archivos.sh` | las pruebas en el escritorio (QEMU por UEFI); las dos las llama `pruebas.sh` |
 | `programas/ventanas/ventanas.c` | «Archivos» y «Ajustes» en el menú Inicio; el volumen guardado al entrar |
+
+### Cómo se ha probado
+
+- **En Linux, con ASan y UBSan** (`programas/equipo/pruebas_anfitrion.sh`:
+  la ventana de mentira de la oficina con su guion, una casa y dos
+  «volúmenes» de mentira con `EQUIPO_RAIZ`, y `EQUIPO_ESPERA` para que lo de
+  fondo acabe antes de cada suceso): la carpeta nueva con su nombre, buscar
+  al escribir, copiar y pegar a otra carpeta, la Papelera (Supr, Ctrl+Z y
+  restaurar desde ella con Mayús+F10: `files/` e `info/` vacías después),
+  arrastrar y soltar (en el mismo disco se mueve; a la memoria de la barra
+  lateral, se copia), buscar en las de dentro (3 hallados), Equipo y Ctrl+E;
+  en AJUSTES, el teclado (ñandú@€\x), cambiar la contraseña (los tres campos
+  por la entrada de USUARIOS, de mentira) y Buscar «oscu» con el tema oscuro
+  guardado en `~/.config/oficina/ajustes.txt`; **12 bien y 0 mal**, sin
+  quejas de ASan, UBSan ni fugas.
+- **En el escritorio de Hispa-64** (`pruebas_archivos.sh`, QEMU q35 por UEFI
+  con la tableta USB, en el PC de Albinyana): ARCHIVOS en /sata1/Documentos
+  (buscar al escribir, la copia en la misma carpeta, la Papelera del
+  volumen, Ctrl+Z), **una memoria USB enchufada en marcha** (device_add) que
+  sale sola, pegar en ella, **Ctrl+E la expulsa** («la memoria usb0 parada:
+  ya se puede quitar») y se quita (device_del); desde el anfitrión, fsck.fat
+  sin quejas en los dos discos, las copias con mtools y `.Trash-0/info`
+  vacía; AJUSTES: probar el teclado, el tema oscuro y el volumen al 40 % con
+  las flechas (/dev/mixer): **2 bien y 0 mal**.
+- Los pantallazos de QEMU (1280 × 800, claro y oscuro: `capturas_archivos.sh`)
+  y los de Linux, en la carpeta de Carlos
+  (`Pruebas/Pendientes/Capturas/Archivos-64` y `Ajustes-64`).
+
+### Lo que queda
+
+- Arrastrar **entre programas** (de Archivos a Correo, a Pluma): pide el
+  protocolo de VENTANAS (tanda 1, «Arrastrar y soltar»); hoy se arrastra
+  dentro de Archivos y entre sus pestañas, y se copia de una ventana de
+  Archivos a otra por el portapapeles.
+- **Abrir un .ZIP como carpeta** y la vista previa de un PDF (cuando estén
+  `comprim` y el lector de PDF de 64).
+- Que **el tema y la letra cambien al momento en los programas ya abiertos**
+  (hoy, los que se abren después): el aspecto del sistema en VENTANAS
+  (tanda 1).
+- **Cambiar la zona horaria** desde Ajustes (Canarias, Lisboa...): el núcleo
+  la toma de la línea de arranque (`zona=`) y no tiene llamada para
+  cambiarla; la resolución, que la pone el firmware. Poner la hora a mano.
+- Ajustes del ratón y del touchpad (la velocidad, el doble clic, para
+  zurdos, el puntero de Pentium): pide que VENTANAS los lea.
+- Las capturas a 1920 × 1080: el OVMF de las pruebas da 1280 × 800.
