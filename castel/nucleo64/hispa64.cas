@@ -78,6 +78,7 @@ módulo Hispa64
     importar Sha256
     importar Acpica64
     importar Registro64
+    importar Informe64                  ; [h64-real] el informe de los dispositivos
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
 
     constante VERSIÓN = "0.13.2"
@@ -1869,6 +1870,7 @@ módulo Hispa64
 
     función principal(): byte
         variable temprana: bool
+        variable s_teclado: nat32
         ensamblador
             mov eax, [C_mb_magia]
             mov {magia}, eax
@@ -2039,6 +2041,28 @@ módulo Hispa64
             pon_color(7, 0)
         fin
         si fallos + fallos_proc + fallos_disco + fallos6 + fallos7 + fallos9 + fallos_acpica = 0 entonces registro("(el arranque, entero)") fin   ; [etapa 10 e]
+        ; [h64-real] «informe» (la entrada del menú «Informe de los dispositivos»):
+        ; el informe, a INFORME.TXT y ARRANQUE.TXT de la memoria USB (Informe64),
+        ; y a esperar el botón de encendido (con «apagar», las pruebas: se apaga)
+        si tiene("informe") o tiene("informe=rapido") entonces
+            si tiene("informe=rapido") entonces s_teclado := 3 sino s_teclado := 30 fin
+            si hay_fb entonces
+                haz_informe(VERSIÓN, con_uefi, nombre_limpio(), fb_ancho, fb_alto, nat32(fb_bpp), s_teclado)
+            sino
+                haz_informe(VERSIÓN, con_uefi, nombre_limpio(), 0, 0, 0, s_teclado)
+            fin
+            si apagar_al_fallar entonces
+                al_apagar(cierto)
+                si Informe64.hecho entonces devolver 42 fin
+                devolver 43
+            fin
+            mientras no botón hacer duerme_ms(50) fin
+            escribir("\nBotón de encendido pulsado: se apaga el equipo.\n")
+            al_apagar(cierto)
+            apaga_todo()
+            escribir("No se ha podido apagar: mantenga pulsado el botón.\n")
+            mientras cierto hacer duerme_ms(1000) fin
+        fin
         al_apagar(falso)
         ; [etapa 6] con «ordenes» (las pruebas): el intérprete, y al salir, se apaga
         si apagar_al_fallar y tiene("ordenes") entonces

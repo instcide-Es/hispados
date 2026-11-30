@@ -1,0 +1,1011 @@
+; =============================================================================
+;  informe64.cas - Hispa-64 (docs/64/HISPA-64.md, sección 36): el informe de
+;  los dispositivos, para la primera prueba en un equipo de verdad. Con
+;  «informe» en la línea de órdenes (la entrada del menú «Informe de los
+;  dispositivos»), al acabar el arranque:
+;
+;   1. quién es el equipo: el fabricante, el modelo y la BIOS (SMBIOS: la
+;      tabla de configuración de UEFI o la zona 0xF0000 de la BIOS; sin el
+;      número de serie ni el UUID);
+;   2. cada aparato PCI, con qué controlador de Hispa-64 lo ha tomado (o
+;      «FALTA»), cada aparato USB (con su dueño) y lo que declaran las tablas
+;      de ACPI (los _HID de la DSDT y las SSDT, leídos sin AML);
+;   3. las pruebas sin riesgo: la pantalla, los discos (solo leer: el
+;      primer bloque de cada uno), la red (espera un poco a DHCP si hay
+;      cable), el Wi-Fi, un pitido por el altavoz, la batería y, si quien
+;      está delante quiere, el teclado (ñ, \ y @) y el touchpad;
+;   4. lo guarda en INFORME.TXT (solo ese trozo) y en ARRANQUE.TXT (todo el
+;      arranque) de la partición de pruebas de la memoria USB de la que ha
+;      arrancado (la que Windows enseña como «PRUEBAS»), con Registro64:
+;      nunca en los discos de dentro, que siguen de solo leer;
+;   5. dice «Ya está, puede apagar» y espera al botón de encendido.
+;
+;  El informe es lo que se escribe entre el principio y el final (el registro
+;  del arranque, Registro64): así sirve también lo que ya saben decir los
+;  demás módulos (los discos, la batería...). Lo que escriban otros hilos a
+;  la vez (la red, el Wi-Fi) puede quedar dentro: también informa.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Informe64
+
+    importar Cifras64, Es64, Pagina64, Monton64, Hilos64, Reloj64, Pci64, Acpi64, Registro64, Instala64, Pant64, PorCpu64
+    importar Usb64, Xhci64, Ahci64, Nvme64, Hda64, Wlan64, Redcom64, I2c64, I2chid64, Teclas64, Raton64, Tty64
+    importar Acpica64, Discos64, Usbhid64, Usbalm64, Usbred64
+
+    constante MAX_HID = 120
+    constante LARGO_HID = 12
+
+    ; lo de SMBIOS (solo lo que no identifica a la persona: ni serie ni UUID)
+    variable sm_fab, sm_modelo, sm_versión, sm_familia: arreglo [64] de byte
+    variable sm_placa_fab, sm_placa: arreglo [64] de byte
+    variable sm_bios, sm_bios_v, sm_bios_f: arreglo [64] de byte
+    variable sm_versión_smbios: nat32
+    variable sm_dónde: puntero a byte
+
+    ; los _HID de ACPI (distintos) y cuántas veces
+    variable hids: arreglo [MAX_HID] de arreglo [LARGO_HID] de byte
+    variable hid_veces: arreglo [MAX_HID] de nat32
+    variable n_hids: nat32
+
+    ; las cuentas para el resumen
+    variable pci_falta, usb_falta, acpi_falta: nat32
+    variable faltan: arreglo [1024] de byte    ; «lo que falta», en una línea
+
+    público variable hecho: bool               ; (para las pruebas) se ha hecho y guardado
+
+    ; ---- ayudas ----
+    función ihex2(v: nat32)
+        variable d: nat32
+        d := (v >> 4) yb 15
+        si d < 10 entonces escribir_car('0' + d) sino escribir_car('A' + d - 10) fin
+        d := v yb 15
+        si d < 10 entonces escribir_car('0' + d) sino escribir_car('A' + d - 10) fin
+    fin
+
+    función ihex4(v: nat32)
+        ihex2((v >> 8) yb 0xFF)
+        ihex2(v yb 0xFF)
+    fin
+
+    función ilargo(s: puntero a byte): nat32
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 hacer i := i + 1 fin
+        devolver i
+    fin
+
+    ; ¿empieza «s» por «p»?
+    función iempieza(s: puntero a byte, p: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras p[i] <> 0 hacer
+            si s[i] <> p[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    función iigual(s: puntero a byte, p: puntero a byte): bool
+        devolver iempieza(s, p) y s[ilargo(p)] = 0
+    fin
+
+    ; apunta «t» en la lista de lo que falta (si cabe y no está ya)
+    función ifalta(t: puntero a byte)
+        variable n, l, i: nat32
+        n := ilargo(dirección(faltan[0]))
+        l := ilargo(t)
+        ; (¿ya está?)
+        i := 0
+        mientras i + l <= n hacer
+            si iempieza(dirección(faltan[i]), t) entonces devolver fin
+            i := i + 1
+        fin
+        si n + l + 3 >= 1024 entonces devolver fin
+        si n > 0 entonces
+            faltan[n] := ';'
+            faltan[n + 1] := ' '
+            n := n + 2
+        fin
+        i := 0
+        mientras i < l hacer
+            faltan[n + i] := t[i]
+            i := i + 1
+        fin
+        faltan[n + l] := 0
+    fin
+
+    función ititulo(t: puntero a byte)
+        pon_color(14, 0)
+        escribir("\n== ", t, " ==\n")
+        pon_color(7, 0)
+    fin
+
+    ; ---- SMBIOS ----
+    ; la cadena número k (desde 1) de la estructura «e» (parte fija de «l»
+    ; octetos), sin pasar de «hasta»: solo lo imprimible, sin espacios al final
+    función cadena_sm(e: nat64, l: nat32, k: nat32, tope: nat64, d: puntero a byte)
+        variable p: nat64
+        variable i, n, c: nat32
+        d[0] := 0
+        si k = 0 entonces devolver fin
+        p := e + nat64(l)
+        i := 1
+        mientras i < k hacer
+            mientras p < tope y m8(p) <> 0 hacer p := p + 1 fin
+            p := p + 1
+            si p >= tope o m8(p) = 0 entonces devolver fin
+            i := i + 1
+        fin
+        n := 0
+        mientras p < tope y m8(p) <> 0 y n < 62 hacer
+            c := m8(p)
+            si c >= 32 y c < 127 entonces
+                d[n] := byte(c)
+                n := n + 1
+            fin
+            p := p + 1
+        fin
+        mientras n > 0 y d[n - 1] = ' ' hacer n := n - 1 fin
+        d[n] := 0
+    fin
+
+    ; recorre la tabla de estructuras (física «f», de «largo» octetos)
+    función lee_estructuras(f: nat64, largo: nat64)
+        variable t, p, q, fin_: nat64
+        variable te, l, k: nat32
+        si f = 0 o largo < 4 entonces devolver fin
+        si largo > 262144 entonces largo := 262144 fin
+        t := mapea_disp(f, largo, sin_caché())
+        p := t
+        fin_ := t + largo
+        k := 0
+        mientras p + 4 <= fin_ y k < 512 hacer
+            te := m8(p)
+            l := m8(p + 1)
+            si l < 4 o p + nat64(l) > fin_ entonces romper fin
+            si te = 0 y l >= 9 entonces
+                cadena_sm(p, l, m8(p + 4), fin_, dirección(sm_bios[0]))
+                cadena_sm(p, l, m8(p + 5), fin_, dirección(sm_bios_v[0]))
+                cadena_sm(p, l, m8(p + 8), fin_, dirección(sm_bios_f[0]))
+            sino si te = 1 y l >= 8 entonces
+                cadena_sm(p, l, m8(p + 4), fin_, dirección(sm_fab[0]))
+                cadena_sm(p, l, m8(p + 5), fin_, dirección(sm_modelo[0]))
+                cadena_sm(p, l, m8(p + 6), fin_, dirección(sm_versión[0]))
+                si l >= 0x1B entonces cadena_sm(p, l, m8(p + 0x1A), fin_, dirección(sm_familia[0])) fin
+            sino si te = 2 y l >= 6 entonces
+                si sm_placa[0] = 0 entonces
+                    cadena_sm(p, l, m8(p + 4), fin_, dirección(sm_placa_fab[0]))
+                    cadena_sm(p, l, m8(p + 5), fin_, dirección(sm_placa[0]))
+                fin
+            sino si te = 127 entonces
+                romper
+            fin
+            ; la siguiente: después de las cadenas (acaban con dos ceros)
+            q := p + nat64(l)
+            mientras q + 1 < fin_ y (m8(q) <> 0 o m8(q + 1) <> 0) hacer q := q + 1 fin
+            p := q + 2
+            k := k + 1
+        fin
+    fin
+
+    ; una entrada («_SM3_» o «_SM_») en la dirección virtual «e»
+    función lee_entrada(e: nat64): bool
+        si m32(e) = 0x334D535F y m8(e + 4) = '_' entonces
+            sm_versión_smbios := (m8(e + 7) << 8) ob m8(e + 8)
+            lee_estructuras(m64(e + 0x10), nat64(m32(e + 0x0C)))
+            devolver cierto
+        fin
+        si m32(e) = 0x5F4D535F entonces
+            sm_versión_smbios := (m8(e + 6) << 8) ob m8(e + 7)
+            lee_estructuras(nat64(m32(e + 0x18)), nat64(m16(e + 0x16)))
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    función lee_smbios()
+        variable v, ct, n, i, g1, g2, f, e: nat64
+        variable tres, dos: nat64
+        sm_dónde := "no se ha encontrado"
+        tres := 0
+        dos := 0
+        ; con UEFI: la tabla de configuración de la tabla del sistema
+        si efi_st <> 0 entonces
+            v := mapea_disp(efi_st, 0x80, sin_caché())
+            si m64(v) = 0x5453595320494249 entonces
+                n := m64(v + 0x68)
+                ct := m64(v + 0x70)
+                si n > 64 entonces n := 64 fin
+                si ct <> 0 y n > 0 entonces
+                    v := mapea_disp(ct, n * 24, sin_caché())
+                    i := 0
+                    mientras i < n hacer
+                        g1 := m64(v + i * 24)
+                        g2 := m64(v + i * 24 + 8)
+                        f := m64(v + i * 24 + 16)
+                        si g1 = 0x4A2C9794F2FD1544 y g2 = 0x94E320CFBBE52E99 entonces tres := f fin
+                        si g1 = 0x11D32D88EB9D2D31 y g2 = 0x4DC13F279000169A entonces dos := f fin
+                        i := i + 1
+                    fin
+                fin
+            fin
+            si tres <> 0 entonces
+                e := mapea_disp(tres, 32, sin_caché())
+                si lee_entrada(e) entonces
+                    sm_dónde := "UEFI, SMBIOS 3"
+                    devolver
+                fin
+            fin
+            si dos <> 0 entonces
+                e := mapea_disp(dos, 32, sin_caché())
+                si lee_entrada(e) entonces
+                    sm_dónde := "UEFI, SMBIOS 2"
+                    devolver
+                fin
+            fin
+        fin
+        ; con la BIOS: de 16 en 16 por la zona de 0xF0000 a 0xFFFFF
+        v := mapea_disp(0xF0000, 0x10000, sin_caché())
+        i := 0
+        mientras i + 32 <= 0x10000 hacer
+            si m32(v + i) = 0x334D535F y m8(v + i + 4) = '_' entonces
+                si lee_entrada(v + i) entonces
+                    sm_dónde := "BIOS, SMBIOS 3"
+                    devolver
+                fin
+            fin
+            i := i + 16
+        fin
+        i := 0
+        mientras i + 32 <= 0x10000 hacer
+            si m32(v + i) = 0x5F4D535F entonces
+                si lee_entrada(v + i) entonces
+                    sm_dónde := "BIOS, SMBIOS 2"
+                    devolver
+                fin
+            fin
+            i := i + 16
+        fin
+    fin
+
+    función escribe_equipo(versión: puntero a byte, uefi: nat32, cpu: puntero a byte)
+        escribir("Hispa-64 ", versión, ": informe de los dispositivos\n")
+        escribir("  Fabricante: ", sm_fab, "\n")
+        escribir("  Modelo: ", sm_modelo)
+        si sm_versión[0] <> 0 y no iigual(dirección(sm_versión[0]), "Not Applicable") y no iigual(dirección(sm_versión[0]), "1.0") entonces escribir(" (", sm_versión, ")") fin
+        si sm_familia[0] <> 0 entonces escribir("; familia: ", sm_familia) fin
+        escribir("\n")
+        si sm_placa[0] <> 0 entonces escribir("  Placa: ", sm_placa_fab, " ", sm_placa, "\n") fin
+        si sm_bios[0] <> 0 entonces escribir("  BIOS: ", sm_bios, ", versión ", sm_bios_v, ", de ", sm_bios_f, "\n") fin
+        escribir("  SMBIOS: ", sm_dónde)
+        si sm_versión_smbios <> 0 entonces escribir(" (", sm_versión_smbios >> 8, ".", sm_versión_smbios yb 0xFF, ")") fin
+        escribir("\n")
+        escribir("  Arranque: ")
+        si uefi = 64 entonces escribir("UEFI de 64 bits") sino si uefi = 32 entonces escribir("UEFI de 32 bits") sino escribir("BIOS (o CSM)") fin
+        escribir("\n  Procesador: ", cpu, " (", n_cpus, " procesadores en marcha)\n")
+    fin
+
+    ; ---- PCI: qué controlador ha tomado cada aparato ----
+    ; ¿es de una red (cable, USB o Wi-Fi) que está en marcha? Su número de interfaz, o 0
+    función red_de(i: nat32): nat32
+        variable k: nat32
+        k := 1
+        mientras k < n_ifz hacer
+            si ifzs[k].pci = i y ifzs[k].clase <> T_USB y ifzs[k].clase <> T_WLAN entonces devolver k fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; ¿es una Wi-Fi que lleva WIFID?
+    función wifi_conocida(f: nat32, a: nat32): bool
+        si f = 0x8086 y (a = 0x095A o a = 0x095B o a = 0x3165 o a = 0x3166) entonces devolver cierto fin
+        si f = 0x168C y (a = 0x002B o a = 0x002A o a = 0x002E o a = 0x0029 o a = 0x002D o a = 0x0024 o a = 0x0023 o a = 0x0027 o a = 0x002C) entonces devolver cierto fin
+        si f = 0x14E4 y (a = 0x4353 o a = 0x4357 o a = 0x4727 o a = 0x0576 o a = 0xA8D8) entonces devolver cierto fin
+        devolver falso
+    fin
+
+    ; el controlador del aparato i (escribe y dice si falta algo que haga falta)
+    función controlador_pci(i: nat32)
+        variable c, cs, pr, f, a, k, bdf: nat32
+        c := clase_de(i) >> 16
+        cs := (clase_de(i) >> 8) yb 0xFFFF
+        pr := clase_de(i) yb 0xFF
+        f := fab_de(i)
+        a := apa_de(i)
+        bdf := (bus_de(i) << 16) ob (disp_de(i) << 11) ob (fun_de(i) << 8)
+        escribir(" -> ")
+        k := red_de(i)
+        si k <> 0 entonces
+            escribir("la red ", dirección(ifzs[k].nombre[0]), " (", dirección(ifzs[k].tarjeta[0]), ")")
+            devolver
+        fin
+        si cs = 0x0108 entonces
+            si nv_n_ctl > 0 entonces
+                escribir("nvme64 (NVMe): ", nv_n_discos, " discos en total")
+            sino
+                escribir("FALTA: nvme64 no la ha puesto en marcha")
+                si nv_motivo <> nulo entonces escribir(" (", nv_motivo, ")") fin
+                pci_falta := pci_falta + 1
+                ifalta("el disco NVMe")
+            fin
+            devolver
+        fin
+        si cs = 0x0106 entonces
+            si sa_n_ctl > 0 entonces
+                escribir("ahci64 (SATA): ", sa_n_discos, " discos y ", sa_atapi, " lectores de CD/DVD en total (los CD/DVD, sin controlador)")
+            sino
+                escribir("FALTA: ahci64 no la ha puesto en marcha")
+                si sa_motivo <> nulo entonces escribir(" (", sa_motivo, ")") fin
+                pci_falta := pci_falta + 1
+                ifalta("los discos SATA")
+            fin
+            devolver
+        fin
+        si cs = 0x0101 entonces
+            escribir("FALTA: discos IDE (Hispa-64 lleva AHCI y NVMe; mire en la BIOS si el SATA se puede poner en AHCI)")
+            pci_falta := pci_falta + 1
+            ifalta("discos IDE")
+            devolver
+        fin
+        si cs = 0x0104 entonces
+            escribir("FALTA: RAID (Intel RST/VMD): en la BIOS, ponga el disco en AHCI")
+            pci_falta := pci_falta + 1
+            ifalta("disco en modo RAID/RST")
+            devolver
+        fin
+        si cs = 0x0C03 entonces
+            si pr = 0x30 entonces
+                si xh_n > 0 entonces
+                    escribir("xhci64 (USB 3): ", xh_n, " controladoras en marcha en total")
+                sino
+                    escribir("FALTA: xhci64 no la ha puesto en marcha")
+                    si xh_motivo <> nulo entonces escribir(" (", xh_motivo, ")") fin
+                    pci_falta := pci_falta + 1
+                    ifalta("el USB (xHCI)")
+                fin
+            sino si pr = 0x40 entonces
+                escribir("no hace falta (USB4: lo enchufado va por el xHCI)")
+            sino
+                escribir("ninguno (USB 1/2 antiguo: Hispa-64 lleva solo xHCI)")
+            fin
+            devolver
+        fin
+        si cs = 0x0403 entonces
+            si hay_hda y hda_pci = i entonces
+                escribir("hda64 (HD Audio), el códec ")
+                ihex4(hda_códec >> 16)
+                escribir(":")
+                ihex4(hda_códec yb 0xFFFF)
+            sino si hay_hda entonces
+                escribir("ninguno (el sonido va por la otra: hda64 lleva una)")
+            sino
+                escribir("FALTA: hda64 no la ha puesto en marcha")
+                si hda_motivo <> nulo entonces escribir(" (", hda_motivo, ")") fin
+                pci_falta := pci_falta + 1
+                ifalta("el sonido (HD Audio)")
+            fin
+            devolver
+        fin
+        si cs = 0x0401 o cs = 0x0480 entonces
+            si f = 0x8086 entonces
+                escribir("FALTA: el sonido es el DSP de Intel (SOF): Hispa-64 no lo lleva")
+                ifalta("el sonido (DSP de Intel, SOF)")
+            sino
+                escribir("FALTA: sonido sin controlador")
+                ifalta("el sonido")
+            fin
+            pci_falta := pci_falta + 1
+            devolver
+        fin
+        si c = 3 entonces
+            si f = 0x10DE entonces
+                escribir("FALTA: NVIDIA (la pantalla va por la otra gráfica, con el GOP; la rama h64-nvidia)")
+                pci_falta := pci_falta + 1
+                ifalta("la gráfica NVIDIA")
+            sino
+                escribir("la pantalla del firmware (GOP o VBE), sin controlador propio ni aceleración")
+            fin
+            devolver
+        fin
+        si c = 2 entonces
+            si wifi_conocida(f, a) entonces
+                escribir("WIFID (Wi-Fi)")
+                si wl_arrancado entonces escribir(": en marcha") sino escribir(": no se ha puesto en marcha") fin
+            sino si cs = 0x0280 entonces
+                escribir("FALTA: esta Wi-Fi no la lleva Hispa-64")
+                pci_falta := pci_falta + 1
+                ifalta("la Wi-Fi")
+            sino
+                escribir("FALTA: esta tarjeta de red no la lleva Hispa-64 (o no se ha puesto en marcha)")
+                pci_falta := pci_falta + 1
+                ifalta("la red por cable")
+            fin
+            devolver
+        fin
+        si busca_i2c(bdf) <> NINGUNA_I2C entonces
+            escribir("i2c64 (I2C de Intel LPSS)")
+            devolver
+        fin
+        si f = 0x10EC y (a = 0x5227 o a = 0x5229 o a = 0x522A o a = 0x5249 o a = 0x524A o a = 0x525A o a = 0x5260 o a = 0x5261) entonces
+            escribir("FALTA: el lector de tarjetas de Realtek")
+            pci_falta := pci_falta + 1
+            ifalta("el lector de tarjetas")
+            devolver
+        fin
+        si cs = 0x0805 entonces
+            escribir("FALTA: el lector de tarjetas SD (SDHCI)")
+            pci_falta := pci_falta + 1
+            ifalta("el lector de tarjetas")
+            devolver
+        fin
+        si c = 6 entonces
+            escribir("puente (no necesita controlador)")
+            devolver
+        fin
+        si cs = 0x0C05 o cs = 0x0780 o c = 5 o c = 8 o c = 0x11 o cs = 0x0C80 o cs = 0x0C08 o cs = 0x0C09 o c = 0x10 entonces
+            escribir("no hace falta para usar el equipo")
+            devolver
+        fin
+        si c = 0x0D entonces
+            escribir("FALTA: inalámbrico (Bluetooth...) sin controlador")
+            pci_falta := pci_falta + 1
+            ifalta("Bluetooth")
+            devolver
+        fin
+        si cs = 0x0480 o cs = 0x0400 entonces
+            escribir("FALTA: la cámara o el vídeo (sin controlador)")
+            pci_falta := pci_falta + 1
+            ifalta("la cámara")
+            devolver
+        fin
+        escribir("ninguno")
+    fin
+
+    función lista_pci()
+        variable i: nat32
+        ititulo("PCI: los aparatos y su controlador")
+        escribir(pci_n, " funciones PCI\n")
+        i := 0
+        mientras i < pci_n hacer
+            escribir("  ")
+            Pci64.escribe_bdf(i)
+            escribir(" ")
+            ihex4(fab_de(i))
+            escribir(":")
+            ihex4(apa_de(i))
+            escribir(" ")
+            Pci64.escribe_clase(clase_de(i) >> 16, (clase_de(i) >> 8) yb 0xFF, clase_de(i) yb 0xFF)
+            controlador_pci(i)
+            escribir("\n")
+            i := i + 1
+        fin
+    fin
+
+    ; ---- USB ----
+    función qué_clase_usb(c: nat32): puntero a byte
+        según nat16(c)
+            caso 1: devolver "sonido"
+            caso 2: devolver "comunicaciones (CDC)"
+            caso 3: devolver "HID (teclado, ratón...)"
+            caso 6: devolver "imágenes"
+            caso 7: devolver "impresora"
+            caso 8: devolver "almacenamiento"
+            caso 9: devolver "concentrador"
+            caso 0x0A: devolver "datos de CDC"
+            caso 0x0B: devolver "tarjeta inteligente"
+            caso 0x0E: devolver "cámara (vídeo)"
+            caso 0x10: devolver "audio y vídeo"
+            caso 0xE0: devolver "inalámbrico (Bluetooth)"
+            caso 0xEF: devolver "varias"
+            caso 0xFF: devolver "propia del fabricante"
+            si no: devolver "otra"
+        fin
+    fin
+
+    función lista_usb()
+        variable i, k, c, n: nat32
+        variable a: puntero a Aparato
+        ititulo("USB: los aparatos y su controlador")
+        n := 0
+        i := 0
+        mientras i < MAX_APARATOS hacer
+            a := aparatos[i]
+            si a <> nulo entonces
+                si a.usado y no a.ido entonces
+                    n := n + 1
+                    escribir("  ")
+                    ihex4(a.fabricante)
+                    escribir(":")
+                    ihex4(a.producto)
+                    escribir(" «", dirección(a.hecho[0]), " ", dirección(a.nombre[0]), "» ")
+                    según nat16(a.velocidad)
+                        caso V_BAJA: escribir("(1,5 Mbit/s)")
+                        caso V_PLENA: escribir("(12 Mbit/s)")
+                        caso V_ALTA: escribir("(480 Mbit/s)")
+                        caso V_SÚPER: escribir("(5 Gbit/s o más)")
+                        si no: escribir("(¿?)")
+                    fin
+                    ; la clase: la del aparato, o las de sus interfaces
+                    c := a.clase
+                    escribir(", ")
+                    si c <> 0 y c <> 0xEF entonces
+                        escribir(qué_clase_usb(c))
+                    sino
+                        k := 0
+                        mientras k < a.n_interfaces y k < MAX_INTERFACES hacer
+                            si k > 0 entonces escribir(" + ") fin
+                            escribir(qué_clase_usb(a.interfaces[k].clase))
+                            si c = 0 entonces c := a.interfaces[k].clase fin
+                            k := k + 1
+                        fin
+                    fin
+                    escribir(" -> ")
+                    según nat16(a.dueño)
+                        caso DE_HID: escribir("usbhid64 (teclado, ratón o tableta)")
+                        caso DE_ALM: escribir("usbalm64 (memoria o disco USB)")
+                        caso DE_HUB: escribir("concentrador (usb64)")
+                        caso DE_RED: escribir("usbred64 (red por USB)")
+                        si no:
+                            si a.fabricante = 0x8087 o c = 0xE0 entonces
+                                escribir("FALTA: Bluetooth")
+                                ifalta("Bluetooth")
+                            sino si c = 0x0E entonces
+                                escribir("FALTA: la cámara")
+                                ifalta("la cámara")
+                            sino si a.fabricante = 0x06CB o a.fabricante = 0x27C6 o a.fabricante = 0x138A o a.fabricante = 0x04F3 entonces
+                                escribir("FALTA: (¿el lector de huellas?)")
+                                ifalta("el lector de huellas")
+                            sino
+                                escribir("FALTA: ningún controlador lo ha tomado")
+                            fin
+                            usb_falta := usb_falta + 1
+                    fin
+                    escribir("\n")
+                fin
+            fin
+            i := i + 1
+        fin
+        escribir(n, " aparatos USB (", xh_n, " controladoras xHCI); ", uh_teclados, " teclados, ", uh_ratones, " ratones y ", uh_tabletas, " tabletas USB; ", ua_n_discos, " memorias USB; ", ur_n, " redes por USB\n")
+    fin
+
+    ; ---- ACPI: los _HID de las tablas (sin AML: «Name (_HID, ...)») ----
+    función apunta_hid(t: puntero a byte)
+        variable i, k: nat32
+        i := 0
+        mientras i < n_hids hacer
+            si iigual(dirección(hids[i][0]), t) entonces
+                hid_veces[i] := hid_veces[i] + 1
+                devolver
+            fin
+            i := i + 1
+        fin
+        si n_hids >= MAX_HID entonces devolver fin
+        k := 0
+        mientras t[k] <> 0 y k < LARGO_HID - 1 hacer
+            hids[n_hids][k] := t[k]
+            k := k + 1
+        fin
+        hids[n_hids][k] := 0
+        hid_veces[n_hids] := 1
+        n_hids := n_hids + 1
+    fin
+
+    función letra_hex(v: nat32): byte
+        si v < 10 entonces devolver byte('0' + v) fin
+        devolver byte('A' + v - 10)
+    fin
+
+    ; una tabla (virtual «v», con su cabecera de 36 octetos)
+    función busca_hids(v: nat64)
+        variable l, i, k, w, b2, b3, c: nat32
+        variable p: nat64
+        variable t: arreglo [LARGO_HID] de byte
+        variable bien: bool
+        si v = 0 entonces devolver fin
+        l := m32(v + 4)
+        si l < 40 o l > 0x400000 entonces devolver fin
+        i := 36
+        mientras i + 10 < l hacer
+            p := v + nat64(i)
+            ; NameOp (0x08) «_HID»
+            si m8(p) = 0x08 y m32(p + 1) = 0x4449485F entonces
+                si m8(p + 5) = 0x0D entonces
+                    ; una cadena
+                    k := 0
+                    bien := cierto
+                    mientras k < LARGO_HID - 1 y i + 6 + k < l hacer
+                        c := m8(p + 6 + nat64(k))
+                        si c = 0 entonces romper fin
+                        si c < 32 o c > 126 entonces bien := falso fin
+                        t[k] := byte(c)
+                        k := k + 1
+                    fin
+                    t[k] := 0
+                    si bien y k > 0 entonces apunta_hid(dirección(t[0])) fin
+                sino si m8(p + 5) = 0x0C entonces
+                    ; un identificador EISA comprimido
+                    w := (m8(p + 6) << 8) ob m8(p + 7)
+                    b2 := m8(p + 8)
+                    b3 := m8(p + 9)
+                    t[0] := byte(((w >> 10) yb 31) + 0x40)
+                    t[1] := byte(((w >> 5) yb 31) + 0x40)
+                    t[2] := byte((w yb 31) + 0x40)
+                    t[3] := letra_hex(b2 >> 4)
+                    t[4] := letra_hex(b2 yb 15)
+                    t[5] := letra_hex(b3 >> 4)
+                    t[6] := letra_hex(b3 yb 15)
+                    t[7] := 0
+                    apunta_hid(dirección(t[0]))
+                fin
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; qué es (y quién lo lleva en Hispa-64); «*» delante: falta y se apunta
+    función qué_hid(h: puntero a byte): puntero a byte
+        si iigual(h, "PNP0C0A") entonces devolver "la batería (ACPICA)" fin
+        si iigual(h, "ACPI0003") entonces devolver "el cargador (ACPICA)" fin
+        si iigual(h, "PNP0C0D") entonces devolver "la tapa (ACPICA)" fin
+        si iigual(h, "PNP0C0C") entonces devolver "el botón de encendido (ACPICA)" fin
+        si iigual(h, "PNP0C0E") entonces devolver "el botón de reposo" fin
+        si iigual(h, "PNP0C09") entonces devolver "el controlador embebido (ACPICA)" fin
+        si iigual(h, "PNP0303") o iigual(h, "PNP030B") o iigual(h, "PNP0320") entonces devolver "el teclado PS/2 (teclas64)" fin
+        si iigual(h, "PNP0F13") o iigual(h, "PNP0F03") o iigual(h, "PNP0F0E") entonces devolver "*el ratón PS/2" fin
+        si iempieza(h, "LEN0") o iempieza(h, "LEN2") entonces devolver "*del ThinkPad (el TrackPoint o sus teclas)" fin
+        si iigual(h, "PNP0C50") o iigual(h, "ACPI0C50") entonces devolver "HID por I2C (i2chid64)" fin
+        si iempieza(h, "ELAN") o iempieza(h, "SYNA") o iempieza(h, "ALPS") o iempieza(h, "MSFT0001") o iempieza(h, "FTE") o iempieza(h, "GXTP") o iempieza(h, "PIXA") entonces devolver "el touchpad (i2chid64)" fin
+        si iigual(h, "INT33D5") o iigual(h, "INTC1051") o iigual(h, "INTC1054") o iigual(h, "INTC1070") o iigual(h, "INTC1078") entonces devolver "*los botones de Intel HID" fin
+        si iigual(h, "PNP0A08") o iigual(h, "PNP0A03") entonces devolver "la raíz de PCI" fin
+        si iigual(h, "PNP0B00") o iigual(h, "PNP0B01") o iigual(h, "PNP0B02") entonces devolver "el reloj CMOS" fin
+        si iigual(h, "PNP0103") entonces devolver "el HPET" fin
+        si iigual(h, "PNP0100") entonces devolver "el 8254" fin
+        si iigual(h, "PNP0000") o iigual(h, "PNP0200") o iigual(h, "PNP0800") o iigual(h, "PNP0C04") o iigual(h, "PNP0C01") o iigual(h, "PNP0C02") entonces devolver "de la placa (no hace falta)" fin
+        si iigual(h, "PNP0C14") entonces devolver "WMI (no hace falta)" fin
+        si iigual(h, "PNP0C0B") entonces devolver "un ventilador" fin
+        si iigual(h, "ACPI0007") o iigual(h, "ACPI0010") o iigual(h, "ACPI000C") entonces devolver "los procesadores" fin
+        si iigual(h, "ACPI0008") entonces devolver "el sensor de luz" fin
+        si iigual(h, "ACPI000E") entonces devolver "el reloj de despertar" fin
+        si iigual(h, "MSFT0101") entonces devolver "el TPM" fin
+        si iigual(h, "USBC000") o iigual(h, "PNP0CA0") entonces devolver "USB-C (UCSI)" fin
+        si iigual(h, "SMO8800") o iigual(h, "SMO8810") entonces devolver "el acelerómetro" fin
+        si iigual(h, "INT3400") o iigual(h, "INT3403") o iigual(h, "INTC1040") o iigual(h, "INTC1041") o iigual(h, "INTC1042") o iigual(h, "INTC1043") o iigual(h, "INTC1046") o iigual(h, "INTC1048") entonces devolver "las temperaturas de Intel (DPTF)" fin
+        si iigual(h, "INT3472") entonces devolver "la cámara (su sensor)" fin
+        si iigual(h, "INT33A1") o iigual(h, "INT0E0C") entonces devolver "energía de Intel" fin
+        si iigual(h, "INT344B") o iigual(h, "INT3450") o iigual(h, "INT34BB") o iigual(h, "INT34C5") o iigual(h, "INT345D") o iigual(h, "INTC1055") o iigual(h, "INTC1056") o iigual(h, "INTC1057") entonces devolver "los GPIO de Intel" fin
+        si iigual(h, "ATK0100") o iigual(h, "ATK4002") o iigual(h, "ASUS2018") entonces devolver "las teclas de ASUS" fin
+        si iigual(h, "INT3F0D") entonces devolver "el vigilante de Intel" fin
+        si iigual(h, "PNP0D80") entonces devolver "de Windows (no hace falta)" fin
+        si iigual(h, "PNP0C0F") entonces devolver "un enlace de interrupciones de PCI" fin
+        si iigual(h, "PNP0A05") o iigual(h, "PNP0A06") entonces devolver "un bus de E/S (no hace falta)" fin
+        si iigual(h, "ACPI0006") entonces devolver "un bloque de sucesos (GPE)" fin
+        si iigual(h, "PNP0400") o iigual(h, "PNP0401") entonces devolver "el puerto paralelo (no hace falta)" fin
+        si iigual(h, "PNP0500") o iigual(h, "PNP0501") entonces devolver "un puerto serie (no hace falta)" fin
+        si iigual(h, "QEMU0002") entonces devolver "de QEMU (fw_cfg)" fin
+        si iigual(h, "PNP0C0B") entonces devolver "un ventilador" fin
+        devolver ""
+    fin
+
+    función lista_acpi()
+        variable i: nat32
+        variable q: puntero a byte
+        ititulo("ACPI: lo que declaran las tablas (los _HID)")
+        n_hids := 0
+        busca_hids(Acpi64.tabla(0x54445344, 0))       ; «DSDT»
+        i := 0
+        mientras i < 64 y Acpi64.tabla(0x54445353, i) <> 0 hacer   ; «SSDT»
+            busca_hids(Acpi64.tabla(0x54445353, i))
+            i := i + 1
+        fin
+        escribir(n_hids, " distintos (en la DSDT y ", i, " SSDT)\n")
+        i := 0
+        mientras i < n_hids hacer
+            escribir("  ", hids[i])
+            si hid_veces[i] > 1 entonces escribir(" (x", hid_veces[i], ")") fin
+            q := qué_hid(dirección(hids[i][0]))
+            si q[0] = '*' entonces
+                escribir(": FALTA: ", dirección(q[1]))
+                acpi_falta := acpi_falta + 1
+                ifalta(dirección(q[1]))
+            sino si q[0] <> 0 entonces
+                escribir(": ", q)
+            fin
+            escribir("\n")
+            i := i + 1
+        fin
+        escribir("Touchpads por I2C en marcha: ", touchpads, " (", vistas, " controladoras I2C de Intel vistas)\n")
+    fin
+
+    ; ---- los discos: solo leer ----
+    función prueba_discos()
+        variable d, n, bien: nat32
+        variable b: puntero a byte
+        ititulo("Discos (solo leer: el primer bloque de cada uno)")
+        escribe_discos()
+        b := reserva(4096)
+        si b = nulo entonces devolver fin
+        n := 0
+        bien := 0
+        d := 0
+        mientras d < n_dk hacer
+            si clase_dk(d) = D_NVME o clase_dk(d) = D_SATA o clase_dk(d) = D_USB entonces
+                n := n + 1
+                escribir("  ", nombre_dk(d), ": ")
+                si octetos_dk(d) >= 4096 y cb_lee(d, 0, nat64(b), 4096) entonces
+                    bien := bien + 1
+                    escribir("leído bien")
+                sino
+                    escribir("MAL: no se puede leer")
+                fin
+                si escribible(d) entonces escribir(" (se puede escribir)") sino escribir(" (de solo leer)") fin
+                escribir("\n")
+            fin
+            d := d + 1
+        fin
+        libera(b)
+        escribir("Discos: ", bien, " de ", n, " leídos bien (NVMe ", nv_n_discos, ", SATA ", sa_n_discos, ", USB ", ua_n_discos, ")\n")
+    fin
+
+    ; ---- la red ----
+    función prueba_red()
+        variable k, con_enlace, con_ip: nat32
+        variable t0: nat64
+        variable f: puntero a Ifz
+        ititulo("Red")
+        ; con cable y sin IP todavía, hasta 20 s más para DHCP
+        t0 := ahora_ns()
+        mientras ahora_ns() - t0 < 20000000000 hacer
+            con_enlace := 0
+            con_ip := 0
+            k := 1
+            mientras k < n_ifz hacer
+                si ifzs[k].enlace <> 0 entonces con_enlace := con_enlace + 1 fin
+                si ifzs[k].enlace <> 0 y ifzs[k].ip <> 0 entonces con_ip := con_ip + 1 fin
+                k := k + 1
+            fin
+            si con_enlace = 0 o con_ip = con_enlace entonces romper fin
+            duerme_ms(250)
+        fin
+        si n_ifz <= 1 entonces escribir("  ninguna tarjeta de red en marcha\n") fin
+        k := 1
+        mientras k < n_ifz hacer
+            f := ifz(k)
+            escribir("  ", dirección(f.nombre[0]), ": ", dirección(f.tarjeta[0]))
+            si f.enlace <> 0 entonces escribir(", enlace a ", f.velocidad, " Mbit/s") sino escribir(", sin enlace (¿sin cable?)") fin
+            si f.ip <> 0 entonces
+                escribir(", IP ")
+                escribe_ip(f.ip)
+                escribir(" (DHCP: sí)")
+            sino si f.enlace <> 0 entonces
+                escribir(", sin IP (DHCP no ha contestado)")
+            fin
+            escribir("; ", f.rx_paq, " tramas recibidas, ", f.tx_paq, " enviadas, ", f.rx_err + f.tx_err, " errores, ", f.interrupciones, " interrupciones\n")
+            k := k + 1
+        fin
+        escribir("Wi-Fi: ")
+        si wl_arrancado entonces
+            escribir("el servicio WIFID en marcha")
+            si serv_pid <> 0 entonces escribir(" (apuntado)") sino escribir(" (sin apuntarse todavía: mire «WIFI» en ARRANQUE.TXT)") fin
+            escribir("; ", wl_tx, " tramas enviadas, ", wl_rx, " recibidas\n")
+        sino
+            escribir("no se ha puesto en marcha (ninguna tarjeta conocida, o sin red)\n")
+        fin
+    fin
+
+    ; ---- el sonido: un pitido corto ----
+    función prueba_sonido()
+        variable v, i, n, hecho_, t0, antes, f: nat64
+        variable b: puntero a byte
+        variable s: ent64
+        ititulo("Sonido")
+        si no hay_hda entonces
+            escribir("  sin HD Audio en marcha: no se toca nada\n")
+            devolver
+        fin
+        escribir("  HD Audio, el códec ")
+        ihex4(hda_códec >> 16)
+        escribir(":")
+        ihex4(hda_códec yb 0xFFFF)
+        escribir(", ", hda_pines_n, " salidas\n")
+        ; 0,6 s a 880 Hz, a la mitad de fuerza (48 kHz, estéreo, 16 bits)
+        n := 28800
+        b := reserva(n * 4)
+        si b = nulo entonces devolver fin
+        i := 0
+        mientras i < n hacer
+            ; (una onda triangular: sin armónicos chillones), de ±6000
+            f := (i * 880) mod 48000
+            si f < 24000 entonces s := ent64(f) * 4 - 48000 sino s := 48000 - (ent64(f) - 24000) * 4 fin
+            s := s div 8
+            ; los primeros y los últimos 10 ms, suaves
+            si i < 480 entonces s := s * ent64(i) div 480 fin
+            si n - i < 480 entonces s := s * ent64(n - i) div 480 fin
+            pon_m16(nat64(b) + i * 4, nat32(s) yb 0xFFFF)
+            pon_m16(nat64(b) + i * 4 + 2, nat32(s) yb 0xFFFF)
+            i := i + 1
+        fin
+        v := hda_abre()
+        si v = 0 entonces
+            escribir("  MAL: no se ha podido abrir una voz\n")
+            libera(b)
+            devolver
+        fin
+        antes := hda_octetos
+        hecho_ := 0
+        t0 := ahora_ns()
+        mientras hecho_ < n * 4 y ahora_ns() - t0 < 3000000000 hacer
+            hecho_ := hecho_ + hda_mete(v, nat64(b) + hecho_, n * 4 - hecho_)
+            si hecho_ < n * 4 entonces duerme_ms(10) fin
+        fin
+        hda_cierra(v)
+        libera(b)
+        escribir("  Pitido de 0,6 s tocado: ", hecho_, " de ", n * 4, " octetos entraron en la tarjeta (", hda_octetos - antes, ")")
+        si hda_sin_datos > 0 entonces escribir("; la tarjeta se ha quedado sin datos ", hda_sin_datos, " veces") fin
+        escribir("\n  (Si no se ha oído, dígalo: el informe no lo puede saber.)\n")
+    fin
+
+    ; ---- la batería ----
+    función prueba_batería()
+        ititulo("Batería, cargador, tapa y brillo")
+        si en_marcha_acpica entonces
+            lee_ya()
+            escribe_estado()
+            si est.tapa_hay <> 0 entonces
+                escribir("  la tapa: ")
+                si est.tapa <> 0 entonces escribir("abierta") sino escribir("cerrada") fin
+                escribir("\n")
+            fin
+        sino
+            escribir("  ACPICA no está en marcha: no se sabe\n")
+        fin
+    fin
+
+    ; ---- el teclado y el touchpad: si hay alguien delante ----
+    ; de UTF-8 a la página 437 de la consola, en «d» (hasta n)
+    función a_letras(s: puntero a byte, l: nat32, d: puntero a byte, n: nat32): nat32
+        variable i, k, u: nat32
+        i := 0
+        k := 0
+        mientras i < l y k + 1 < n hacer
+            u := s[i]
+            si u < 0x80 entonces
+                i := i + 1
+            sino si u yb 0xE0 = 0xC0 y i + 1 < l entonces
+                u := ((u yb 0x1F) << 6) ob (s[i + 1] yb 0x3F)
+                i := i + 2
+            sino si u yb 0xF0 = 0xE0 y i + 2 < l entonces
+                u := ((u yb 0x0F) << 12) ob ((s[i + 1] yb 0x3F) << 6) ob (s[i + 2] yb 0x3F)
+                i := i + 3
+            sino
+                u := '?'
+                i := i + 1
+            fin
+            si u = 10 o u = 13 entonces romper fin
+            si u >= 32 entonces
+                d[k] := byte(a_437(u))
+                k := k + 1
+            fin
+        fin
+        d[k] := 0
+        devolver k
+    fin
+
+    función tiene_letra(s: puntero a byte, c: nat32): bool
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 hacer
+            si s[i] = c entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    función prueba_teclado(segundos: nat32)
+        variable r: arreglo [256] de byte
+        variable l: arreglo [128] de byte
+        variable basura: arreglo [64] de byte
+        variable n, k, quedan, antes_s: nat32
+        variable t0, teclas0, rel0, abs0, clics0: nat64
+        variable fin_línea: bool
+        ititulo("Teclado y touchpad (si hay alguien delante; si no, se sigue solo)")
+        ; lo que hubiera ya en la consola, fuera
+        mientras saca_núcleo(dirección(basura[0]), 64) > 0 hacer fin
+        teclas0 := teclas_n
+        rel0 := ptr_relativos
+        abs0 := ptr_absolutos
+        clics0 := ptr_clics
+        pon_color(15, 1)
+        escribir("\n  Si quiere: escriba  ñ \\ @  (la eñe, la barra invertida y la arroba) y pulse Intro;\n")
+        escribir("  y mueva el dedo por el touchpad. Si no, espere: se sigue solo.\n")
+        pon_color(7, 0)
+        n := 0
+        fin_línea := falso
+        t0 := ahora_ns()
+        antes_s := 0xFFFFFFFF
+        mientras ahora_ns() - t0 < nat64(segundos) * 1000000000 y no fin_línea hacer
+            k := saca_núcleo(dirección(r[n]), 255 - n)
+            mientras k > 0 hacer
+                si r[n] = 10 o r[n] = 13 entonces fin_línea := cierto fin
+                n := n + 1
+                k := k - 1
+            fin
+            quedan := segundos - nat32((ahora_ns() - t0) div 1000000000)
+            si quedan <> antes_s y (quedan mod 10 = 0 o quedan <= 3) entonces
+                antes_s := quedan
+                escribir("  (quedan ", quedan, " s)\n")
+            fin
+            duerme_ms(50)
+        fin
+        a_letras(dirección(r[0]), n, dirección(l[0]), 128)
+        escribir("Teclado: ", teclas_n - teclas0, " teclas pulsadas")
+        si teclas_n - teclas0 = 0 entonces escribir(" (nadie ha escrito: no se sabe)") fin
+        escribir("; teclados USB: ", uh_teclados, " (el PS/2, si lo hay, también cuenta)\n")
+        si n > 0 entonces
+            escribir("  ha escrito: «", l, "»")
+            escribir("; ñ ")
+            si tiene_letra(dirección(l[0]), 0xA4) entonces escribir("BIEN") sino escribir("no está") fin
+            escribir(", \\ ")
+            si tiene_letra(dirección(l[0]), 92) entonces escribir("BIEN") sino escribir("no está") fin
+            escribir(", @ ")
+            si tiene_letra(dirección(l[0]), 64) entonces escribir("BIEN") sino escribir("no está") fin
+            escribir("\n")
+        fin
+        escribir("Puntero: ", ptr_relativos - rel0, " movimientos relativos (ratón o touchpad), ", ptr_absolutos - abs0, " absolutos (tableta), ", ptr_clics - clics0, " clics")
+        escribir("; touchpads por I2C: ", touchpads, "; ratones USB: ", uh_ratones, "\n")
+    fin
+
+    ; ---- el informe entero ----
+    ; «versión», «uefi» (0, 32 o 64) y «cpu», de Hispa64; «pantalla» (ancho,
+    ; alto, bits; ancho 0: sin pantalla gráfica); «segundos» del teclado
+    público función haz_informe(versión: puntero a byte, uefi: nat32, cpu: puntero a byte, ancho: nat32, alto: nat32, bits: nat32, segundos: nat32): bool
+        variable de_oct: nat64
+        variable g1, g2: bool
+        pci_falta := 0
+        usb_falta := 0
+        acpi_falta := 0
+        faltan[0] := 0
+        lee_smbios()
+        de_oct := largo_registro()
+        pon_color(14, 0)
+        escribir("\n=====================================================================\n")
+        pon_color(7, 0)
+        escribe_equipo(versión, uefi, cpu)
+        escribir("  Pantalla: ")
+        si ancho <> 0 entonces escribir(ancho, " x ", alto, ", ", bits, " bits por punto (la del firmware)\n") sino escribir("sin pantalla gráfica\n") fin
+        lista_pci()
+        lista_usb()
+        lista_acpi()
+        prueba_discos()
+        prueba_red()
+        prueba_batería()
+        prueba_sonido()
+        prueba_teclado(segundos)
+        ititulo("Resumen")
+        escribir("Sin controlador: ", pci_falta, " aparatos PCI, ", usb_falta, " USB y ", acpi_falta, " cosas de ACPI\n")
+        si faltan[0] <> 0 entonces escribir("Falta: ", faltan, "\n") sino escribir("No falta nada de lo que se ha mirado.\n") fin
+        escribir("(Hispa-64 ", versión, ". Este archivo no lleva números de serie; la MAC y los nombres de las redes, solo en ARRANQUE.TXT.)\n")
+        ; a la memoria USB: INFORME.TXT (esto) y ARRANQUE.TXT (todo)
+        g1 := guarda_trozo(de_oct, "/INFORME.TXT")
+        g2 := guarda_registro(cierto, "(el informe de los dispositivos, hecho)")
+        hecho := g1 y g2
+        escribir("\n")
+        si hecho entonces
+            pon_color(10, 0)
+            escribir("=====================================================================\n")
+            escribir("  Ya está, puede apagar (pulse el botón de encendido).\n")
+            escribir("  Mande los archivos INFORME.TXT y ARRANQUE.TXT de la memoria USB:\n")
+            escribir("  en Windows, la unidad llamada PRUEBAS (aquí, ", reg_guardado, ").\n")
+            escribir("=====================================================================\n")
+        sino
+            pon_color(12, 0)
+            escribir("=====================================================================\n")
+            escribir("  Ya está, pero NO se ha podido guardar en la memoria USB.\n")
+            escribir("  Haga una foto de la pantalla y apague (botón de encendido).\n")
+            escribir("=====================================================================\n")
+        fin
+        pon_color(7, 0)
+        devolver hecho
+    fin
+
+fin Informe64.

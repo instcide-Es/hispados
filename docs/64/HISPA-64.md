@@ -6963,3 +6963,109 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+---
+
+## 36. El primer arranque en el taller: el informe de los dispositivos (rama `h64-real`, 30/11/2026)
+
+Hispa-64 no había arrancado nunca en un equipo de verdad. La primera prueba
+del taller (el ASUS GL553VD y el ThinkPad E14 Gen 5) tiene que dar el máximo
+de información con el mínimo esfuerzo de Carlos: grabar, arrancar, esperar y
+mandar un archivo. Lo nuevo va en archivos propios (para juntarlo sin
+choques con las otras ramas de 64) y no toca ni el planificador, ni el APIC,
+ni el reloj.
+
+### La entrada «informe» (`informe64.cas`, Informe64)
+
+Con «informe» en la línea de órdenes, al acabar el arranque de siempre (las
+pruebas incluidas), el núcleo:
+
+1. **Quién es el equipo**: SMBIOS (de la tabla de configuración de UEFI, la
+   de SMBIOS 3 o la 2; por la BIOS, de la zona 0xF0000): el fabricante, el
+   modelo, su versión y familia, la placa y la BIOS. **Sin el número de
+   serie ni el UUID** (no se leen). El arranque (UEFI de 64 bits o BIOS), el
+   procesador y la pantalla.
+2. **PCI**: cada función, con su clase en español y **qué controlador de
+   Hispa-64 la ha tomado** (la tarjeta de red por la interfaz que la lleva,
+   `Ifz.pci`; NVMe, AHCI, xHCI, HD Audio por `hda_pci`, las I2C de LPSS por
+   `busca_i2c`, el Wi-Fi que lleva WIFID) o «FALTA: ...» (la NVIDIA, el DSP
+   de Intel/SOF, las Wi-Fi que no se llevan, los lectores de tarjetas...).
+3. **USB**: cada aparato (fabricante:producto, su nombre, la velocidad, la
+   clase del aparato o de sus interfaces) y su dueño (usbhid64, usbalm64,
+   usbred64, concentrador) o lo que falta (Bluetooth, la cámara, el lector
+   de huellas).
+4. **ACPI**: los `_HID` de la DSDT y las SSDT, leídos sin AML («Name (_HID,
+   cadena)» o el identificador EISA comprimido), distintos y con cuántas
+   veces, y qué son (la batería, la tapa, el botón, el EC, el teclado PS/2,
+   el touchpad por I2C...) o «FALTA» (el ratón PS/2 o el TrackPoint, los
+   botones de Intel HID).
+5. **Las pruebas sin riesgo**: los discos (la lista de Discos64 y el primer
+   bloque de cada uno, **solo leer**); la red (con cable y sin IP, hasta 20 s
+   más para DHCP; sin la MAC); el Wi-Fi (WIFID); la batería, el cargador, la
+   tapa y el brillo (ACPICA); **un pitido** de 0,6 s (880 Hz, triangular, a
+   un quinto de la fuerza) por la mezcla de Hda64; y **el teclado y el
+   touchpad**, si hay alguien delante: 30 s para escribir «ñ \ @» e Intro
+   (dice BIEN para cada una) y lo que se ha movido el puntero; si no hay
+   nadie, sigue solo.
+6. **El resumen**: cuántos aparatos PCI, USB y de ACPI no tienen controlador
+   y la lista de lo que falta.
+7. Lo guarda en la **partición de pruebas de la memoria USB** de la que ha
+   arrancado (la que Windows enseña como «PRUEBAS»): `INFORME.TXT` (solo el
+   informe) y `ARRANQUE.TXT` (todo el arranque). Los discos de dentro siguen
+   de solo leer. Dice «Ya está, puede apagar» y espera al botón de encendido
+   (con «apagar», las pruebas, se apaga solo: 42 si se ha guardado).
+
+El informe es el trozo del registro del arranque (Registro64) entre el
+principio y el final: así vale lo que ya escriben los demás módulos (la lista
+de los discos, el estado de ACPICA). Registro64 tiene dos funciones nuevas,
+`largo_registro` y `guarda_trozo` (`guarda_en` toma ahora desde dónde y el
+nombre del archivo); Tty64, `saca_núcleo` (lo que haya escrito en la
+consola, desde el núcleo y sin esperar). «informe=rapido» (las pruebas): 3 s
+para el teclado en vez de 30.
+
+### La memoria USB también por la BIOS (`biosboot.py`, `BIOS=1`)
+
+La memoria de `imagen.sh` arrancaba solo por UEFI. Con `BIOS=1`, una
+partición más, la 4 (de arranque de BIOS, `ef02`, sectores 34 a 2047,
+delante de la EFI: las demás no cambian de número), con el `core.img` de
+GRUB i386-pc, y su `boot.img` en la MBR protectora (los 440 primeros
+octetos; la tabla y la firma se quedan), como lo hace INSTALAR: dónde está
+el core.img (0x5C), sin el salto que mira la unidad (0x66) y la lista de sus
+sectores en su primer sector. El core.img busca la partición EFI de **esta**
+memoria por una marca al azar (`/boot/H64Uxxxxxxxx.ID`) y lee el mismo
+`grub.cfg`. Sin montar nada ni grub-install.
+
+### Lo pequeño que habría fallado seguro
+
+- **Por la BIOS no había pantalla**: el `grub.cfg` ponía `gfxpayload=keep`
+  también con la BIOS, donde GRUB está en modo texto: el núcleo arrancaba
+  sin pantalla gráfica (solo el puerto serie, que un portátil no tiene).
+  Ahora, por la BIOS, `gfxpayload=auto` (lo que pide la cabecera del núcleo:
+  32 bits por punto); por UEFI, como antes. Vale también para el CD.
+- La entrada «informe de los dispositivos» en el menú de siempre (detrás de
+  la del escritorio); con `INFORME=1`, la primera (la de las memorias del
+  taller).
+- `FIRMWARE=CARPETA`: el firmware no libre (el del Wi-Fi Intel, con su
+  licencia) a la carpeta `firmware` de la partición de pruebas, donde ya lo
+  busca WIFID. Solo en las memorias de prueba, nunca en el repositorio.
+- `SOLO_USB=1`: sin el disco de VirtualBox ni el CD.
+
+### Las piezas de cada equipo (lo que tiene Hispa-64, del inventario del taller)
+
+| Pieza | ASUS GL553VD | ThinkPad E14 Gen 5 |
+|---|---|---|
+| Pantalla | GOP (Intel HD 630 `8086:591B`): sí; la GTX 1050 `10DE:1C8D`, no (h64-nvidia) | GOP (Iris Xe `8086:A7A1`): sí |
+| Disco | AHCI `8086:A103`: sí (ahci64); el DVD, se ve, sin leer | NVMe SM2263 `1D79:2263`: sí (nvme64) |
+| USB | xHCI `8086:A12F`: sí | 2 xHCI `8086:51ED`, `A71E`: sí |
+| Teclado | USB interno ITE `0B05:1854`: sí (usbhid64) | 8042 PS/2: sí (teclas64) |
+| Touchpad | ELAN1200 por I2C-HID (LPSS `8086:A160`, 120 MHz): sí (i2c64, i2chid64; sin su GpioInt: mirando) | ELAN06C6 por I2C-HID (LPSS `51E8`-`51EB`, 133 MHz): sí; el TrackPoint (PS/2): no |
+| Sonido | HD Audio `8086:A171` + ALC235: sí (hda64) | DSP de Intel (SOF) `8086:51CA`: **no** |
+| Red por cable | RTL8111H `10EC:8168` rev. 15: sí (rtl64, con lo de la 8168G+) | Intel I219 `8086:0DC6`: sí (intel64) |
+| Wi-Fi | Intel 7265 `8086:095A`: sí (WIFID, radio_iwl, con `iwlwifi-7265D-29.ucode`) | Intel AX211 (CNVi) `8086:51F1`: **no** (se reconoce) |
+| Bluetooth | Intel `8087:0A2A`: **no** | Intel (USB): **no** |
+| ACPI: EC, batería, cargador, tapa, brillo | sí (ACPICA) | sí (ACPICA) |
+| Suspender | S3, si lo declara (`\_S3`) | probablemente solo S0ix (moderno): no |
+| Cámara, lector de tarjetas | UVC `13D3:5654`, RTS5229 `10EC:5229`: **no** | cámara USB, huellas: **no** |
+
+Todo «sí» está probado solo en QEMU/VirtualBox (o contra un modelo del
+chip): el informe dirá qué va de verdad.
