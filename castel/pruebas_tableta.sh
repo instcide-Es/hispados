@@ -213,10 +213,12 @@ mira "los informes de los dedos, contados (y cuántos en un segundo)" "el touchp
 miracap "un dedo a la derecha mueve la flecha; dos dedos, el botón secundario: el menú del tapiz, más a la derecha que el centro" tab-touchpad texto 450 300 800 330 "Configuración"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
-# el escritorio girado 90 grados (el menú del tapiz), con teclado y ratón
+# el escritorio girado 90 grados (el menú del tapiz), con la pantalla táctil y sin
+# acelerómetro ((0.8.16) en un PC de mesa, sin pantalla táctil, el menú del tapiz es el
+# de siempre, sin «Girar la pantalla 90 grados»: mantener el dedo es el botón secundario)
 cp $X/d.img $X/g.img
-CAPTURAS=$G DISCO=$X/g.img MODULOS= MEMORIA=128 ARRANQUE="escritorio" $N/probar.sh $X/SEMILLA.BIN \
-  ":pausa 8" ":clicd 400 300" ":pausa 1" ":captura tab-menu-tapiz" ":clic 430 457" ":pausa 4" ":captura esc-girada" > $X/g.sal 2>&1
+CAPTURAS=$G DISCO=$X/g.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 8" ":mantiene 400 300 1.2" ":pausa 1" ":captura tab-menu-tapiz" ":toca 430 457" ":pausa 4" ":captura esc-girada" > $X/g.sal 2>&1
 tr -d '\r' < $X/g.sal > $X/g.txt
 S=$X/g.txt
 mira "el escritorio, girado 90 grados desde el menú del tapiz (sin acelerómetro)" "^escritorio: la pantalla, girada 90 grados (600 x 800)$"
