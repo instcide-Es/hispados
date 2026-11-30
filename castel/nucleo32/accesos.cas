@@ -127,6 +127,26 @@ módulo Accesos
         devolver puntero(p)
     fin
 
+    ; (BAY-TRAIL, 30/11) sin instalar (la memoria USB), lo de los paquetes está en
+    ; la raíz y no en \HISPA (los .MNU dicen \HISPA\NAVEGA\NAVEGA.BIN; en la
+    ; memoria publicada de la 0.8.16, «No se puede abrir \HISPA\NAVEGA\NAVEGA.BIN»):
+    ; si la ruta empieza por \HISPA\ y así no está, sin \HISPA
+    función sin_hispa(r: puntero a byte)
+        variable m, i: nat32
+        si instalado() o no empieza_por(r, "\\HISPA\\") entonces devolver fin
+        m := abrir_archivo(del_sistema, r, PARA_LEER)
+        si m < PRIMER_ERROR entonces
+            cerrar_archivo(m)
+            devolver
+        fin
+        i := 0
+        mientras r[i + 6] <> 0 hacer
+            r[i] := r[i + 6]
+            i := i + 1
+        fin
+        r[i] := 0
+    fin
+
     ; un .MNU de la carpeta «carpeta» (con su barra al final)
     función lee_uno(carpeta: puntero a byte, archivo: puntero a byte)
         variable m, n, k: nat32
@@ -141,12 +161,16 @@ módulo Accesos
         texto[n] := 0
         k := n_accesos
         si no valor_de("nombre", accesos[k].nombre, 32) o no valor_de("programa", accesos[k].programa, 80) entonces devolver fin
+        sin_hispa(accesos[k].programa)          ; (BAY-TRAIL) sin instalar: \HISPA\X es \X
         valor_de("argumentos", accesos[k].argumentos, 80)
         valor_de("tipo", accesos[k].clase_menú, 32)           ; (MENÚ)
         copiar_hasta(accesos[k].mnu, archivo, 16)
         accesos[k].en_escritorio := valor_de("escritorio", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S')
         accesos[k].icono := nulo
-        si valor_de("icono", valor_, 80) entonces accesos[k].icono := lee_icono(valor_) fin
+        si valor_de("icono", valor_, 80) entonces
+            sin_hispa(valor_)
+            accesos[k].icono := lee_icono(valor_)
+        fin
         ; (VENTANA-ÚNICA) «unica=si»: de una sola ventana
         si valor_de("unica", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S') entonces apunta_acceso(dirección(accesos[k].programa[0]), dirección(accesos[k].argumentos[0])) fin
         n_accesos := n_accesos + 1

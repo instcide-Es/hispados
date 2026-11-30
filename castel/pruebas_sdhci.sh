@@ -186,7 +186,7 @@ mira "(Bay Trail) y en el arranque siguiente (la misma línea, sin «sinacpi»),
   "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) con lo aprendido en X: " "^sdhci: la de $base, aprendida de ACPI en otro arranque (.SDHCI.TXT)$" \
   "^disco [0-9]: tarjeta SD QEMU! (SDSC), 64 MB, C: (FAT32) (SD; de ACPI)\.$" "^un velero bergantín\.$"
 if ! grep -q "el servicio de ACPI (ACPI.BIN) en marcha" $S; then ok "(Bay Trail) ni se pone en marcha ACPI.BIN"; else ko "(Bay Trail) con lo aprendido se pone en marcha ACPI.BIN"; fi
-saca $X/usbt.img ARRANQUE.TXT $X/arrt.txt
+saca $X/usbt.img ARRANQUE.TXT $X/arrt0.txt; iconv -f CP437 -t UTF-8 $X/arrt0.txt | tr -d '\r' > $X/arrt.txt
 if grep -q "^== resumen: lo encontrado (y lo que falta) ==" $X/arrt.txt && grep -q "^  ACPI: tableta Bay Trail/Cherry Trail: sin ACPI, con lo aprendido" $X/arrt.txt \
   && grep -q "^  disco [0-9] (SD): tarjeta SD QEMU! (SDSC), 64 MB" $X/arrt.txt && grep -q "^  FALTA el eMMC" $X/arrt.txt && grep -q "^  FALTA la pantalla táctil" $X/arrt.txt \
   && grep -q "^== fin del resumen ==" $X/arrt.txt; then
@@ -314,8 +314,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   # como la entrada Instalar de la memoria del Acer One 10)
   mdel -i $X/usb3.img ::SDHCI.TXT
   I=$X/inst4.img; rm -f $I; truncate -s 512M $I
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-    ":tecla ret" ":texto u1" ":tecla ret" ":texto u2" ":tecla ret" ":pausa 6" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M sinacpi registro sdhci=$basei" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto u1" ":tecla ret" ":texto u2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto u3" ":tecla ret" > $X/inst4.sal 2>&1
   S=$X/inst4.sal
   dd if=$I of=$X/vol4.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg4.txt; mcopy -n -i $X/vol4.img ::HISPA/GRUB.CFG $X/cfg4.txt > /dev/null 2>&1
@@ -336,8 +336,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   basej=$(sed -n 's/^sdhci: controladora en \([0-9A-F]*\) (PCI).*/\1/p' $X/dondej.sal | head -1); basej=${basej:-FEBF1000}
   printf '; Hispa-Pentium: las controladoras SD/eMMC que ha dicho ACPI en este equipo (sdacpi.cas)\r\nequipo=12378086 11001AF4\r\n%s 46 sd\r\n' $basej > $X/sdhci5.txt
   mcopy -o -i $X/usb3.img $X/sdhci5.txt ::SDHCI.TXT; mcopy -o -i $X/usb3.img $X/i2c5.txt ::I2C.TXT; mcopy -o -i $X/usb3.img $X/uart5.txt ::UART.TXT
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-    ":tecla ret" ":texto v1" ":tecla ret" ":texto v2" ":tecla ret" ":pausa 6" ":texto v3" ":tecla ret" > $X/inst5.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3 QEMU_MAS="$U3" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto v1" ":tecla ret" ":texto v2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto v3" ":tecla ret" > $X/inst5.sal 2>&1
   S=$X/inst5.sal
   dd if=$I of=$X/vol5.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg5.txt; mcopy -n -i $X/vol5.img ::HISPA/GRUB.CFG $X/cfg5.txt > /dev/null 2>&1
@@ -350,8 +350,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
   mdel -i $X/usb3.img ::SDHCI.TXT ::I2C.TXT ::UART.TXT
   python3 -I $AQUI/../tests/acpi/hazsdhci.py $basej $X/sdhci5.aml
   I=$X/inst6.img; rm -f $I; truncate -s 512M $I
-  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3,$X/ACPI.BIN QEMU_MAS="$U3 -acpitable file=$X/sdhci5.aml" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" \
-    ":tecla ret" ":texto w1" ":tecla ret" ":texto w2" ":tecla ret" ":pausa 6" ":texto w3" ":tecla ret" > $X/inst6.sal 2>&1
+  CAPTURAS=$X ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS=$INST3,$X/ACPI.BIN QEMU_MAS="$U3 -acpitable file=$X/sdhci5.aml" ARRANQUE="instalar unidad=M tabletasim sdhcisinpci" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 120 1 instalar: bienvenida" ":pausa 1" \
+    ":tecla ret" ":texto w1" ":tecla ret" ":texto w2" ":tecla ret" ":hasta 180 1 instalar: terminado" ":pausa 1" ":texto w3" ":tecla ret" > $X/inst6.sal 2>&1
   S=$X/inst6.sal
   dd if=$I of=$X/vol6.img bs=512 skip=2048 conv=sparse status=none
   rm -f $X/cfg6.txt; mcopy -n -i $X/vol6.img ::HISPA/GRUB.CFG $X/cfg6.txt > /dev/null 2>&1

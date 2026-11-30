@@ -273,7 +273,7 @@ módulo Unidades
         si del_sistema <> NINGUNA y del_sistema < MAX_UNIDADES y unidades[del_sistema].clase = U_FAT entonces devolver del_sistema fin
         si buscar(línea_del_cargador(), "instalar") = nulo entonces devolver del_sistema fin
         x := por_letra('X')
-        si x <> NINGUNA y tiene_sistema(x) entonces devolver x fin
+        si x <> NINGUNA y x < MAX_UNIDADES y unidades[x].clase = U_FAT entonces devolver x fin
         devolver del_sistema
     fin
 
