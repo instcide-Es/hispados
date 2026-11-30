@@ -642,6 +642,8 @@ void pz_recorte_vuelve(lienzo *l, const int *g)
 }
 
 /* ---- el campo de una línea ---- */
+static int alante_letra_(const char *t, int i);
+
 static int ancho_n(const char *t, int n)
 {
 	char b[1024];
@@ -663,9 +665,47 @@ void cm_pon(campo *c, const char *t)
 	c->desp = 0;
 }
 
+/* (un campo secreto se pinta con un punto por letra: un campo de mentira
+ * con los puntos, y el cursor en su sitio) */
+static void cm_pinta_secreto(lienzo *l, campo *c, int x, int y, int an, int al)
+{
+	campo d;
+	int i = 0, k = 0, cur = 0, anc = 0;
+
+	memset(&d, 0, sizeof d);
+	while (c->t[i] && k < (int)sizeof d.t - 4) {
+		if (i == c->cur)
+			cur = k;
+		if (i == c->ancla)
+			anc = k;
+		i = alante_letra_(c->t, i);
+		memcpy(d.t + k, "\xe2\x80\xa2", 3);
+		k += 3;
+	}
+	if (i == c->cur)
+		cur = k;
+	if (i == c->ancla)
+		anc = k;
+	d.t[k] = 0;
+	d.cur = cur;
+	d.ancla = anc;
+	d.foco = c->foco;
+	d.pista = c->pista;
+	cm_pinta(l, &d, x, y, an, al);
+	c->x = x;
+	c->y = y;
+	c->an = an;
+	c->al = al;
+}
+
 void cm_pinta(lienzo *l, campo *c, int x, int y, int an, int al)
 {
 	int pad = ui_esc(8), base = y + (al - lz_ui_alto()) / 2 + lz_ui_base(), xc, a, b, guarda[4];
+
+	if (c->secreto) {
+		cm_pinta_secreto(l, c, x, y, an, al);
+		return;
+	}
 
 	c->x = x;
 	c->y = y;
@@ -707,6 +747,12 @@ static int atras_letra(const char *t, int i)
 	while (i > 0 && ((u8)t[i] & 0xC0) == 0x80)
 		i--;
 	return i;
+}
+
+static int alante_letra(const char *t, int i);
+static int alante_letra_(const char *t, int i)
+{
+	return alante_letra(t, i);
 }
 
 static int alante_letra(const char *t, int i)
@@ -799,6 +845,8 @@ int cm_tecla(campo *c, const so_suceso *s)
 		c->cur = n;
 		return 2;
 	}
+	if ((t == 3 || t == 24) && c->secreto)
+		return 0;
 	if (t == 3 || t == 24) {	/* Ctrl+C, Ctrl+X */
 		int a = c->ancla < c->cur ? c->ancla : c->cur, b = c->ancla < c->cur ? c->cur : c->ancla;
 
@@ -847,6 +895,11 @@ int cm_dentro(const campo *c, int x, int y)
 void cm_raton(campo *c, int x, int veces, int arrastra)
 {
 	int pad = ui_esc(8), rx = x - c->x - pad + c->desp, i = 0, n = (int)largo(c->t);
+
+	if (c->secreto) {
+		c->cur = c->ancla = n;
+		return;
+	}
 
 	while (i < n) {
 		int j = alante_letra(c->t, i), m = (ancho_n(c->t, i) + ancho_n(c->t, j)) / 2;

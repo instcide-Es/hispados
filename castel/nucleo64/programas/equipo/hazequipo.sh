@@ -40,7 +40,7 @@ else
   LF="-static"
 fi
 mkdir -p "$O" "$S"
-INC="-I$OFI/comun -I$AQUI -I$AQUI/../ventanas -I$AQUI/../wifi -I$AQUI/../usuarios -I$R/terceros/stb -I$R/terceros/miniz"
+INC="-I$OFI/comun -I$AQUI -I$AQUI/../ajustes -I$AQUI/../ventanas -I$AQUI/../wifi -I$AQUI/../usuarios -I$R/terceros/stb -I$R/terceros/miniz"
 [ -f "$O/letras_dejavu.c" ] && [ "$O/letras_dejavu.c" -nt "$OFI/comun/haz_letras.py" ] || python3 -I "$OFI/comun/haz_letras.py" "$R/terceros/dejavu" "$O/letras_dejavu.c"
 OBJS=""
 # compila FUENTE.c OBJETO [-w]
@@ -77,7 +77,7 @@ if [ -f "$AQUI/../ajustes/ajustes.c" ]; then
     AJO="$AJO $O/aj_$c.o"
   done
   # shellcheck disable=SC2086
-  "$CC" $LF -o "$S/$( [ "${1:-}" = --anfitrion ] && echo ajustes || echo AJUSTES)" $AJO "$O/piezas.o" $BASE -lm -lpthread
+  "$CC" $LF -o "$S/$( [ "${1:-}" = --anfitrion ] && echo ajustes || echo AJUSTES)" $AJO "$O/piezas.o" "$O/ops.o" $BASE -lm -lpthread
   HECHOS="$HECHOS AJUSTES"
 fi
 if [ "${1:-}" != --anfitrion ]; then

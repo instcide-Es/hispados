@@ -1329,6 +1329,9 @@ static void nombre_vol(volumen *v)
 		return;
 	}
 	switch (v->clase) {
+	case VO_CASA:
+		snprintf(v->nombre, sizeof v->nombre, "La casa (los documentos)");
+		break;
 	case VO_USB:
 		snprintf(v->nombre, sizeof v->nombre, "Memoria USB");
 		break;

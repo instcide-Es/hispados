@@ -1373,6 +1373,18 @@ void eq_suelta_en(sitio s, int copiar)
 }
 
 /* ---- expulsar ---- */
+/* el aparato de un volumen: «usb0p2» -> «usb0» */
+static void disp_base(const char *d, char *b)
+{
+	int n = (int)strlen(d), k = n;
+
+	copia(b, d, 64);
+	while (k > 0 && d[k - 1] >= '0' && d[k - 1] <= '9')
+		k--;
+	if (k > 0 && k < n && d[k - 1] == 'p' && k - 1 > 0 && d[k - 2] >= '0' && d[k - 2] <= '9')
+		b[k - 1] = 0;
+}
+
 void eq_expulsa(int k)
 {
 	volumen v;
@@ -1394,7 +1406,28 @@ void eq_expulsa(int k)
 			eq_ve(E.P[i], L_EQUIPO, NULL, 1);
 	previa_quita();
 	mi_olvida();
-	e = vo_expulsa(&v);
+	/* (una memoria con varios volúmenes, /usb0p1 y /usb0p2: se expulsan
+	 * todos; el núcleo la para con el último) */
+	{
+		char base[64], b2[64];
+		int j, otros = 0;
+
+		disp_base(v.dispositivo, base);
+		e = 0;
+		for (j = 0; j < E.nvol && !e; j++) {
+			disp_base(E.vol[j].dispositivo, b2);
+			if (j != k && !strcmp(base, b2) && E.vol[j].clase == VO_USB) {
+				for (i = 0; i < E.np; i++)
+					if (E.P[i]->lugar == L_CARPETA && eq_dentro_de(E.P[i]->ruta, E.vol[j].ruta))
+						eq_ve(E.P[i], L_EQUIPO, NULL, 1);
+				e = vo_expulsa(&E.vol[j]);
+				otros++;
+			}
+		}
+		if (!e)
+			e = vo_expulsa(&v);
+		(void)otros;
+	}
 	if (!e) {
 		fmt(t, sizeof t, "Ya se puede quitar «%s» con seguridad.", v.nombre);
 		eq_avisa(PI_USB, t);
@@ -2051,7 +2084,7 @@ void eq_menu_eleccion(u32 et, int op)
 				     "Atajos: Intro abre; Retroceso sube; F2 cambia el nombre;\n"
 				     "Supr a la Papelera (Mayús+Supr, del todo); Ctrl+C, Ctrl+X, Ctrl+V;\n"
 				     "Ctrl+Z deshace; Ctrl+A todo; Ctrl+T pestaña nueva; Ctrl+W la cierra;\n"
-				     "Ctrl+F busca; Ctrl+L la ruta; Ctrl+H los ocultos; Ctrl+1, 2, 3 las vistas;\n"
+				     "Ctrl+F busca; Ctrl+L la ruta; Ctrl+H los ocultos; Ctrl+E expulsa;\nCtrl+1, 2, 3 las vistas; "
 				     "Espacio, la vista previa; Ctrl+Intro, las propiedades.\n\n"
 				     "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.");
 			break;

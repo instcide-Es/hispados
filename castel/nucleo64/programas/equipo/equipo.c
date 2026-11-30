@@ -471,6 +471,20 @@ static int tecla_lista(const so_suceso *s)
 			else
 				return 2;
 			return 1;
+		case 5:	/* Ctrl+E: expulsar (la memoria elegida en Equipo, o en la que se está) */
+		{
+			int v = -1;
+
+			if (p->lugar == L_EQUIPO && p->foco >= 0 && p->foco < p->n_vis)
+				v = vo_de(E.vol, E.nvol, p->l.e[p->vis[p->foco]].ruta);
+			else if (p->lugar == L_CARPETA)
+				v = vo_de(E.vol, E.nvol, p->ruta);
+			if (v >= 0 && E.vol[v].clase == VO_USB)
+				eq_expulsa(v);
+			else
+				eq_avisa(PI_USB, "Ctrl+E expulsa una memoria USB o una tarjeta: elíjala en Equipo, o entre en ella.");
+			return 1;
+		}
 		case 6:	/* Ctrl+F */
 			E.zona = Z_BUSCA;
 			return 1;

@@ -47,6 +47,7 @@ typedef struct {
 	int desp;		/* lo que se ha corrido a la izquierda (puntos) */
 	int foco;
 	const char *pista;	/* lo que se lee en gris si está vacío («Buscar») */
+	int secreto;		/* (las contraseñas) se ve un punto por letra */
 	int x, y, an, al;	/* (lo pone cm_pinta) */
 } campo;
 void cm_pon(campo *c, const char *t);	/* el texto, todo elegido */
