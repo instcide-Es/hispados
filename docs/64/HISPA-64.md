@@ -7104,3 +7104,17 @@ mientras el Mirador hacía sus miniaturas y arrancaba los ayudantes en
 varios hilos). Repetida, no salió. La serie, en
 `Capturas/Mirador-64/serie/qemu-heic-claro-parada-TLB.serie.txt`: para
 quien lleve el planificador y el APIC (0.13.3) o `h64-estable`.
+
+**La batería entera** (`pruebas.sh`, en el PC de Albinyana, con 24 hilos y
+sin KVM: QEMU emula; el PC, a carga 20–30 por las otras ramas): **180 bien y
+12 mal**, en 3 h. Los 11 de fuera de la multimedia son del PC y no de la
+rama (salen igual en las baterías de las otras ramas allí): el trampolín
+(NASM 3.01 frente al 2.16 del servidor), cinco plazos cumplidos (código 124)
+o tics que no llegan con QEMU emulando, la red por USB y TCP con
+`red=ambos`, la Broadcom de mentira, la clave de `hazclave.sh` (gpg) y
+Secure Boot. La multimedia: en el anfitrión, Mirador 18, Pintura 42 y
+Reproductor 22, sin ningún mal; dentro de Hispa-64, el Mirador dio con la
+parada de la TLB de arriba (con QEMU emulando y el PC cargado). Con el
+servidor tranquilo y KVM, 3 de 3 bien (la HEIC en 150–301 ms). La parada
+solo ha salido con el equipo muy cargado (los procesadores de QEMU sin
+turno más de 2 s); aun así, queda apuntada para el núcleo.
