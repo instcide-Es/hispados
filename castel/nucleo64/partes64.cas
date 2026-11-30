@@ -358,10 +358,14 @@ módulo Partes64
         b := a + sectores_dk(k)
         i := 0
         mientras i < n_prot hacer
-            si prot_ini[i] = a y prot_fin[i] = b entonces devolver prot_ok[i] o prot_esc[i] fin
+            si prot_ini[i] = a y prot_fin[i] = b entonces
+                si prot_esc[i] entonces devolver cierto fin
+                si no prot_ok[i] entonces devolver falso fin
+                i := n_prot     ; (permitida: de escribir si se ha escrito en ella, como una nueva)
+            fin
             i := i + 1
         fin
-        ; (una partición nueva: de escribir si se ha escrito algo en ella, el formato)
+        ; (una partición nueva, o la permitida: de escribir si se ha escrito algo en ella, el formato)
         i := 0
         mientras i < n_hechas hacer
             si hecha_ini[i] < b y hecha_fin[i] > a entonces devolver cierto fin

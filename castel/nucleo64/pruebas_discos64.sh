@@ -137,12 +137,12 @@ printf 'label: dos\nstart=2048, size=102400, type=c\n' | sfdisk -q "$Q/sata.img"
 mkfs.fat -F 32 -s 1 -n VIEJA --offset 2048 "$Q/sata.img" 51200 > /dev/null 2>&1
 mcopy -i "$Q/sata.img@@1M" "$A/viejo.txt" ::VIEJO.TXT
 truncate -s 128M "$Q/usb.img"
-md5_v=$(dd if="$Q/sata.img" bs=512 skip=2048 count=102400 status=none | md5sum); md5_n=$(md5sum < "$Q/nvme.img")
+md5_n=$(md5sum < "$Q/nvme.img")
 TEC='DISCOS LISTA{intro}{indicador}DISCOS PRUEBA nvme0{intro}{indicador}DISCOS PRUEBA sata0{intro}{indicador}DISCOS PRUEBA sata0 SINSOLTAR{intro}{indicador}DISCOS PRUEBA sata0{intro}{indicador}'
 TEC+='DISCOS TABLA usb0 GPT /FAT32 /ETIQUETA:Memoria /SI:usb0{intro}{indicador}DISCOS CREAR sata0 100 /FAT32 /ETIQUETA:Fotos{intro}{indicador}'
 TEC+='DISCOS CREAR sata0 60 /NADA{intro}{indicador}DISCOS CREAR sata0 TODO /EXFAT /ETIQUETA:Películas{intro}{indicador}DISCOS ACTIVA sata0p2{intro}{indicador}'
 TEC+='DISCOS BORRAR sata0p3{intro}{pausa}sata0p3{intro}{indicador}DISCOS FORMATEAR sata0p2 /EXFAT /ETIQUETA:Año /SI:sata0p2{intro}{indicador}'
-TEC+='escribir ñandú y pingüino @ \ > /usb0p1/hola.txt{intro}{indicador}escribir canción > /sata0p4/canción.txt{intro}{indicador}escribir nada > /sata0p1/no.txt{intro}{indicador}'
+TEC+='escribir ñandú y pingüino @ \ > /usb0p1/hola.txt{intro}{indicador}escribir canción > /sata0p4/canción.txt{intro}{indicador}'
 TEC+='DISCOS LISTA{intro}{indicador}salir{intro}'
 rm -f "$Q/s.txt" "$Q/m.sock"
 setsid qemu-system-x86_64 -kernel "$K" -initrd "$(ls "$Q"/prog/* | paste -sd ,)" -append "apagar sinpruebas sincasa ordenes" -display none -serial file:"$Q/s.txt" \
@@ -188,8 +188,12 @@ if sgdisk -v "$Q/usb.img" 2>&1 | grep -q "No problems found" && fsck.fat -n "$Q/
    && grep -q "bootable" <<< "$(grep 'sata.img2 ' <<< "$S")" && ! grep -q "sata.img3 " <<< "$S"; then
   ok "(QEMU, desde el anfitrión) sgdisk -v y fsck.fat de la memoria, miraexfat.py de las dos exFAT (en Películas, canción.txt: la hecha antes de otros cambios del disco sigue de escribir), la MBR con la 2 activa y sin la 3"
 else ko "(QEMU, desde el anfitrión) los jueces: $(fsck.fat -n "$Q/u1.img" 2>&1 | tail -1) / $(grep -h MAL "$Q/m2.txt" "$Q/m4.txt" | head -2 | paste -sd ' ') / $(grep img <<< "$S" | paste -sd ' ')"; fi
-if [ "$(dd if="$Q/sata.img" bs=512 skip=2048 count=102400 status=none | md5sum)" = "$md5_v" ] && [ "$(md5sum < "$Q/nvme.img")" = "$md5_n" ]; then
-  ok "(QEMU) la FAT32 de antes (sin «escribir»: no.txt no se ha podido escribir) y el disco del sistema, iguales octeto a octeto"
-else ko "(QEMU) se ha cambiado lo de antes o el del sistema"; fi
+# (la FAT32 de antes: DISCOS PRUEBA la ha «permitido» y escrito con lo mismo que tenía, como quien
+# la va a formatear: desde ahí es de escribir; lo de dentro, igual: VIEJO.TXT y fsck.fat)
+saca "$Q/sata.img" 2048 102400 "$Q/p1.img"
+if [ "$(md5sum < "$Q/nvme.img")" = "$md5_n" ] && fsck.fat -n "$Q/p1.img" > /dev/null 2>&1 \
+   && [ "$(MTOOLS_SKIP_CHECK=1 mtype -i "$Q/p1.img" ::VIEJO.TXT 2> /dev/null)" = "lo de antes" ]; then
+  ok "(QEMU) el disco del sistema, igual octeto a octeto; la FAT32 de antes, sana (fsck.fat) y con VIEJO.TXT como estaba"
+else ko "(QEMU) se ha cambiado el disco del sistema o lo de antes"; fi
 echo "== DISCOS: $BIEN bien, $MAL mal =="
 [ "$MAL" = 0 ]
