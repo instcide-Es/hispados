@@ -7085,3 +7085,165 @@ servidor, con carga 20 en 4 núcleos; se pasa al juntar).
 - El volumen general no se guarda (lo pondrá Ajustes al entrar).
 - Que el vigía monte en otro hilo (hoy el teclado USB espera lo que tarda en
   montar, unos cientos de ms).
+
+## [h64-archivos] Archivos y Ajustes (30/11/2026)
+
+La tanda 2 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64:
+el **«Mi equipo»** de Pentium (`castel/nucleo32/uequipo.cas`, 4.887 líneas
+de Castel) pasa a ser **Archivos** (el programa EQUIPO de la unidad), y el
+**Panel de control** (`upanel.cas`, `panelaj.cas`, `panelpun.cas`) pasa a
+ser **Ajustes** (AJUSTES). No se traducen línea a línea: se escriben otra
+vez en C sobre la biblioteca de la oficina (`oficina/comun`: `lienzo`,
+`letras`, `ui` y **el tema de hoy de la Oficina 64**, `tema.h` y `hoy.c`, de
+la rama `h64-oficina`, juntada en esta), con lo que ya tenía Pentium y lo
+que pide el PC de hoy.
+
+### Las decisiones
+
+- **Un solo estilo para los dos**: `programas/equipo/piezas.c` (nuevo) trae
+  lo que les faltaba a `ui.c` para programas de sistema: los **iconos del
+  sistema** de una tinta y un acento (carpetas con lo suyo encima, cada
+  clase de archivo con su dibujo y, en grande, **su extensión escrita en la
+  hoja**: «PDF», «XLSX»; discos, memoria USB, tarjeta, casa, Papelera...),
+  un **campo de una línea** (UTF-8, con la ñ, @, € y \, elegir con Mayús y el
+  ratón, copiar y pegar; y **secreto**, con un punto por letra, para las
+  contraseñas), el botón, el **interruptor con «Sí»/«No» escrito**, el
+  **deslizador con su número**, la barra de progreso y la fila de la barra
+  lateral (la elegida, en negrita y con una raya del acento). Todo mide con
+  `ui_esc`: crece con la letra. Va en archivos nuevos para no tocar
+  `ui.c` (es de `h64-oficina`); al juntar las ramas puede pasar a
+  `oficina/comun`.
+- **Nada solo por el color** (Carlos es daltónico): lo elegido lleva fondo y
+  borde; lo que va a recibir lo arrastrado, un borde grueso; el orden de una
+  columna, una flecha; lo cortado y lo oculto, el icono aclarado; al lado del
+  ratón, al arrastrar, **escrito** «copiar aquí (+)» o «mover aquí (→)»; los
+  avisos, con su icono y su texto; la batería y la señal del Wi-Fi, en
+  número.
+- **Lo largo, en hilos** (pthreads de musl): copiar, mover, la Papelera,
+  borrar, restaurar y vaciar (`ops.c`, un hilo por trabajo, que pregunta a
+  la ventana lo que haga falta y espera); buscar en las carpetas de dentro;
+  medir una carpeta; las miniaturas (un hilo con su cola). **La ventana no
+  se para nunca**: mira cómo van cada 150 ms.
+- **La Papelera, la de freedesktop.org** (la de Linux): `~/.local/share/Trash`
+  en el volumen de la casa y `.Trash-UID` en la raíz de cada otro volumen (la
+  memoria USB lleva la suya: tirar no copia nada a otro disco), con su
+  `.trashinfo` (de dónde era y cuándo). Restaurar lo pone donde estaba (y si
+  ya hay otro, pregunta).
+- **Los volúmenes, por lo que ya da el núcleo**: las carpetas de «/» con otro
+  `st_dev`, `statfs` (lo que mide, lo libre, FAT12/16/32 por el número de
+  cúmulos como dice la norma, exFAT, y NTFS en cuanto `h64-discos` lo lea:
+  `NTFS_SB_MAGIC`) y su etiqueta con **FS_IOC_GETFSLABEL**. **Expulsar** es
+  `sync` y `umount2` de cada volumen de la memoria (el núcleo la para con el
+  último). Lo del núcleo (las memorias en caliente, `umount2`, la etiqueta y
+  `/dev/mixer`) está en la sección de arriba.
+- **Formatear y NTFS, con su sitio**: el menú de un disco lleva
+  «Formatear…», que llama a FORMATEAR con la ruta del volumen si está en la
+  unidad (si no, sale en gris); lo hará el encargo de discos.
+- **Ajustes, sin mandos de mentira**: lo que el sistema aún no sabe hacer no
+  se ofrece como si se pudiera; se dice (la resolución la pone el firmware;
+  sin brillo de ACPI, el deslizador sale apagado y lo explica).
+- **Lo que pide ser administrador pasa por ADMIN** (`ADMIN --ventana`, que
+  pide la contraseña en su ventanita): poner en hora (NTP), crear cuentas,
+  ACTUALIZAR e INSTALAR. Cambiar la contraseña propia es de cada uno: los
+  tres campos secretos van a `USUARIOS clave` por su entrada (nunca se
+  guardan; el búfer se pone a cero).
+- **El volumen general se guarda** en `~/.config/sonido.txt` y **VENTANAS lo
+  pone al entrar** (o al arrancar sin cuentas): el núcleo lo deja al 100 %.
+
+### Qué hace
+
+**ARCHIVOS** (`EQUIPO [CARPETA]`, `EQUIPO /PAPELERA`, `EQUIPO /EQUIPO`,
+`EQUIPO /ABRIR RUTA`; en el menú Inicio, «Archivos»):
+
+- **pestañas** (Ctrl+T, Ctrl+W, Ctrl+Tab), cada una con su historia (Atrás,
+  Adelante, Subir);
+- **la ruta en migas** («Casa › Documentos › Cartas», con «…» delante si no
+  cabe; cada una se pulsa y se le suelta encima lo arrastrado), que se
+  escribe con un clic o Ctrl+L (también `~`, «casa», «equipo», «papelera»);
+- **Buscar al escribir**: lo de la carpeta se filtra con cada letra (sin
+  mayúsculas ni tildes: «cancion» halla «Canción»); con Intro, también en
+  las de dentro, en un hilo, lo hallado según sale, con la carpeta de cada
+  uno («Casa › Documentos»); empezar a escribir en la lista ya busca;
+- **la barra lateral**: Casa, Documentos, Descargas, Imágenes, Música,
+  Vídeos (las que hay), la Papelera (llena o vacía, por el dibujo), Equipo y
+  los discos y memorias, con **expulsar** al lado de las USB;
+- **tres vistas** (Ctrl+1, 2, 3): **iconos** con las **miniaturas** de las
+  imágenes (PNG, JPEG, GIF, BMP: stb_image; hechas en un hilo y guardadas en
+  `~/.cache/miniaturas`), **lista** y **detalles** (Nombre, Tamaño, Clase,
+  Modificado; en la Papelera, «Estaba en» y «Borrado»; al buscar, «En la
+  carpeta»; un clic en la cabecera ordena y la flecha dice hacia dónde); el
+  orden es el **natural** («nota 2» antes que «nota 10»);
+- **la vista previa** (Espacio): la imagen en grande con lo que mide en
+  puntos, o el principio de un texto;
+- **elegir**: Control, Mayús, el recuadro (la lista corre si se sale),
+  Ctrl+A, las flechas (con Mayús);
+- **arrastrar y soltar** en una carpeta, en las migas, en la barra lateral
+  (también a la Papelera) y en otra pestaña: en el mismo disco se mueve, a
+  otro se copia; con Control, siempre copia;
+- **copiar, cortar y pegar** por el portapapeles de VENTANAS (de una ventana
+  de Archivos a otra), con **la barra de progreso abajo**: lo que va, de
+  cuánto, cuánto queda y un botón de cancelar; «¿Reemplazar?» con los dos
+  tamaños y fechas, «Mantener los dos», «Saltar» y «Hacer lo mismo con los
+  demás»; pegar en la misma carpeta da «nombre (copia).ext»; las fechas se
+  conservan;
+- **la Papelera**: Supr (Mayús+Supr, del todo, con pregunta), restaurar,
+  borrar del todo, vaciar; si no se puede (un disco de solo leer), pregunta
+  si se borra del todo;
+- **deshacer** (Ctrl+Z, y el botón «Deshacer» del aviso): mover, cambiar el
+  nombre, la Papelera, copiar (las copias, a la Papelera), la carpeta nueva;
+- **carpeta nueva** (Ctrl+Mayús+N) y **documento de texto nuevo**, con el
+  nombre para escribir al momento; **cambiar el nombre** (F2) en su sitio,
+  con el nombre elegido sin la extensión;
+- **propiedades** (Ctrl+Intro o el menú): de un archivo (la clase, dónde, el
+  tamaño en octetos, la fecha, los permisos, lo que mide una imagen); de una
+  carpeta o de varios, **medido en un hilo mientras se mira** («midiendo…»);
+  de un disco, la etiqueta, el sistema de archivos, lo usado con su barra,
+  y «Expulsar»;
+- **Abrir** con lo suyo (Notas, Pluma, Cuentas, el Navegador para las webs y
+  las imágenes, Sonar para los WAV) y **«Abrir con…»** con «abrir siempre los
+  .x con este» (`~/.config/equipo/asociaciones.txt`);
+- **Equipo**: los discos de dentro y, aparte, las memorias USB y tarjetas, en
+  tarjetas con lo libre en una barra y en letra («3,2 GB libres de 7,4 GB»;
+  casi llenos, en negrita); **las que se enchufan y se quitan en marcha salen
+  y se van solas** (con un aviso y «Abrir»); **expulsar** (el botón, el menú o
+  Ctrl+E): «Ya se puede quitar «KINGSTON» con seguridad», o por qué no
+  (algo abierto: EBUSY); quitar sin expulsar lleva las pestañas que la
+  miraban a Equipo;
+- **el menú del botón derecho** (también Mayús+F10) y el menú ☰ (pestaña
+  nueva, deshacer, los ocultos —Ctrl+H—, ordenar, vaciar la Papelera, los
+  atajos);
+- la carpeta que cambia por fuera se pone al día sola.
+
+**AJUSTES** (`AJUSTES [pantalla|red|sonido|fecha|teclado|usuarios|energia|actualizaciones|acerca]`;
+en el menú Inicio, «Ajustes»): una ventana con **Buscar** arriba a la
+izquierda (por el nombre, por lo que hace o por palabras: «oscuro»,
+«batería», «contraseña»; lo hallado sale con su sección, «Pantalla y
+aspecto › Aspecto», y las secciones sin nada se aclaran) y las secciones:
+
+| Sección | Qué |
+|---|---|
+| Pantalla y aspecto | la resolución; **claro u oscuro** y **el tamaño de la letra** (automática, 14, 16, 20, 24), al momento y guardados (`~/.config/oficina/ajustes.txt`, los de la Oficina 64); el brillo |
+| Red y Wi-Fi | cada tarjeta con su enlace, IP y MAC; el Wi-Fi con su red, **la señal en dBm y en rayas**, el canal y la tarjeta; «Elegir red…» (REDWIFI), «Desconectar» |
+| Sonido | **el volumen general** (/dev/mixer) con su número, silencio (vuelve al de antes), probar (AVISO.WAV); se guarda y VENTANAS lo pone al entrar |
+| Fecha y hora | el reloj en grande y la fecha en letra; la zona (Europa/Madrid) y si es horario de verano o de invierno (UTC+1/+2); **cuándo cambia la hora** («pasa al horario de verano el domingo 28 de marzo de 2027»); poner en hora por Internet (NTP, como administrador) |
+| Teclado | el español (lo que tiene) y **un sitio para probarlo** (ñ, @, €, \) |
+| Usuarios | las cuentas (de `USUARIOS lista`), **cambiar mi contraseña** (campos con puntos), añadir una cuenta (con administrador o no) |
+| Energía y batería | lo que queda, si carga, los minutos; el brillo; suspender |
+| Actualizaciones | la versión; «Buscar actualizaciones…» (ACTUALIZAR) o «Instalar en el disco…» (INSTALAR) |
+| Acerca de este equipo | el procesador (CPUID), los procesadores en marcha, la memoria, la pantalla, los discos con lo libre |
+
+Todo se lleva con el teclado: arriba y abajo por las secciones, Tab o Intro
+al contenido, las flechas cambian las opciones y los deslizadores (de 5 en
+5), Espacio o Intro los interruptores y los botones, Esc vuelve (y, en la
+lista, cierra); Ctrl+F, Buscar.
+
+| Archivo | Qué |
+|---|---|
+| `programas/equipo/piezas.c`, `piezas.h` | las piezas comunes de los dos (arriba) |
+| `programas/equipo/ops.c`, `ops.h` | las carpetas, los trabajos en hilos, la Papelera, los volúmenes, buscar, medir, las miniaturas |
+| `programas/equipo/equipo.c`, `eq_pinta.c`, `eq_hace.c`, `eq.h` | ARCHIVOS: la ventana y los sucesos, el dibujo, lo que se hace |
+| `programas/ajustes/ajustes.c` | AJUSTES |
+| `programas/equipo/hazequipo.sh` | los dos, para Hispa-64 (musl) y para Linux (`--anfitrion`, con ASan); lo llama `hazventanas.sh` |
+| `programas/equipo/pruebas_anfitrion.sh` | las pruebas en Linux |
+| `pruebas_archivos.sh` | las pruebas en el escritorio (QEMU por UEFI); las dos las llama `pruebas.sh` |
+| `programas/ventanas/ventanas.c` | «Archivos» y «Ajustes» en el menú Inicio; el volumen guardado al entrar |
