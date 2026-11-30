@@ -1867,7 +1867,12 @@ int ofi_principal(const char *args)
 	A.menu = "Copiar el número (Ctrl+C)|Pegar un número (Ctrl+V)|Copiar el historial o la cinta|Acerca de la Calculadora";
 	limpia_todo();
 	conv_pon_mag(0);
-	dice("calculadora: lista (%dx%d), modo %s, tema %s", A.l.an, A.l.al, pestanas[modo].nombre, ui_t->nombre);
+	{
+		char nom[40];
+
+		ui_sin_amp(pestanas[modo].nombre, nom, sizeof nom, NULL);
+		dice("calculadora: lista (%dx%d), modo %s, tema %s", A.l.an, A.l.al, nom, ui_t->nombre);
+	}
 	while (!A.sale) {
 		if (!ap_espera(&s, 0)) {
 			if (A.sucio)
