@@ -5926,23 +5926,37 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   # conexión llega desde 10.0.2.2, la red local). Lo que se mira: si llega su
   # saludo («SSH-2.0»), del lado de aquí; y lo que apunta RED.BIN
   if $AQUI/nucleo32/disco.sh $E/cf.img 32 red tls ssh escudo > $E/cfdisco.txt 2>&1; then
-    saludo() {   # intenta cada 2 s durante $1 s: «sí» si alguna vez llega el saludo de SSH
-      # (0.8.16) durante $1 s, cada intento con 12 s para el saludo (con 3, en el PC
-      # cargado, SSHD no llegaba a mandarlo: «la conexión se ha cortado» en su lado)
-      local r=no fin=$((SECONDS + $1))
+    saludo() {   # $1 s de intentos, uno cada 2 s, al puerto $2: «sí» si alguna vez llega el saludo de SSH
+      # (0.8.16) cada intento, con 12 s para el saludo (con 3, en el PC cargado,
+      # SSHD no llegaba a mandarlo: «la conexión se ha cortado» en su lado). Y
+      # los $1 s se cuentan desde que RED.BIN dice por el puerto serie ($3, el
+      # de SERIE_VIVA) que escucha en el 22: antes se contaban 240 s desde
+      # antes de lanzar probar.sh, que primero compila el núcleo, y solo eso
+      # ya son 4 minutos con el núcleo de la 0.8.16 (NASM, 207.000 líneas): en
+      # el PC de Albinyana los intentos se acababan («Connection refused», aún
+      # sin QEMU) antes de que el sistema arrancara, y ni una conexión llegaba
+      local r=no fin=$((SECONDS + 900))
+      until grep -a -q 'red: tcp: escuchando en el puerto 22' "$3" 2> /dev/null; do
+        [ $SECONDS -lt $fin ] || { echo no; return; }
+        sleep 1
+      done
+      fin=$((SECONDS + $1))
       while [ $SECONDS -lt $fin ]; do
         sleep 2
         if timeout 12 bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; head -c 7 <&3" 2> /dev/null | grep -q 'SSH-2.0'; then r=sí; break; fi
       done
       echo $r
     }
+    # el núcleo, compilado una vez para las tres (probar.sh "" lo compila cada vez)
+    python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $E/semilla.asm > /dev/null 2>&1 && nasm -f bin $E/semilla.asm -o $E/SEMILLA.BIN
     # a) sin CORTAFUE.INI: lo de fábrica deja entrar a SSH desde la red local
     PH=$((40000 + RANDOM % 20000))
-    ( saludo 240 $PH > $E/cfa.host ) &
+    rm -f $E/cfa.viva
+    ( saludo 50 $PH $E/cfa.viva > $E/cfa.host ) &
     FUERA=$!
     cp $E/cf.img $E/cfa.img
-    DISCO=$E/cfa.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
-      $AQUI/nucleo32/probar.sh "" ":pausa 3" "sshd /encender" ":pausa 70" "escudo /cortafuegos" ":pausa 3" > $E/cfa.sal 2>&1
+    SERIE_VIVA=$E/cfa.viva DISCO=$E/cfa.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
+      $AQUI/nucleo32/probar.sh $E/SEMILLA.BIN ":pausa 3" "sshd /encender" ":pausa 70" "escudo /cortafuegos" ":pausa 3" > $E/cfa.sal 2>&1
     wait $FUERA
     tr -d '\r' < $E/cfa.sal > $E/cfa.txt
     S=$E/cfa.txt
@@ -5951,13 +5965,14 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
     [ "$(cat $E/cfa.host)" = sí ] && ok "y la conexión desde la red local entra (llega el saludo de SSHD)" || ko "con lo de fábrica, la conexión a SSH no entra"
     # b) con «regla=tcp 22 nadie»: no entra, sin contestar, y se apunta
     PH=$((40000 + RANDOM % 20000))
-    ( saludo 240 $PH > $E/cfb.host ) &
+    rm -f $E/cfb.viva
+    ( saludo 50 $PH $E/cfb.viva > $E/cfb.host ) &
     FUERA=$!
     cp $E/cf.img $E/cfb.img
     printf 'activo=si\r\nping=red\r\navisar=si\r\nregla=tcp 22 nadie\r\n' > $E/CORTAFUE.INI
     mcopy -o -i $E/cfb.img $E/CORTAFUE.INI ::ESCUDO/CORTAFUE.INI
-    DISCO=$E/cfb.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
-      $AQUI/nucleo32/probar.sh "" ":pausa 3" "sshd /encender" ":pausa 70" "escudo /cortafuegos" ":pausa 3" > $E/cfb.sal 2>&1
+    SERIE_VIVA=$E/cfb.viva DISCO=$E/cfb.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
+      $AQUI/nucleo32/probar.sh $E/SEMILLA.BIN ":pausa 3" "sshd /encender" ":pausa 70" "escudo /cortafuegos" ":pausa 3" > $E/cfb.sal 2>&1
     wait $FUERA
     tr -d '\r' < $E/cfb.sal > $E/cfb.txt
     S=$E/cfb.txt
@@ -5972,7 +5987,7 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
     printf 'activo=si\r\nping=red\r\navisar=si\r\n' > $E/CORTAFUE.INI
     mcopy -o -i $E/cfc.img $E/CORTAFUE.INI ::ESCUDO/CORTAFUE.INI
     CAPTURAS=$G ESCRIBE=1 DISCO=$E/cfc.img ARRANQUE="escritorio escritura" MODULOS= QEMU_MAS="-nic user,model=e1000" \
-      $AQUI/nucleo32/probar.sh "" ":pausa 5" ":doble 62 185" ":pausa 3" "sshd /encender" ":pausa 12" ":captura ef1" ":tecla ret" ":pausa 6" \
+      $AQUI/nucleo32/probar.sh $E/SEMILLA.BIN ":pausa 5" ":doble 62 185" ":pausa 3" "sshd /encender" ":pausa 12" ":captura ef1" ":tecla ret" ":pausa 6" \
       ":clic 720 585" ":pausa 3" ":clic 420 146" ":pausa 3" ":captura ef2" > $E/cfc.sal 2>&1
     tr -d '\r' < $E/cfc.sal > $E/cfc.txt
     S=$E/cfc.txt
