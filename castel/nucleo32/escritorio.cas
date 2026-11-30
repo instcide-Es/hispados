@@ -4061,8 +4061,12 @@ módulo Escritorio
                                 abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Girar la pantalla sola|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
                             sino si acel_hay entonces
                                 abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Bloquear el giro de la pantalla|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
-                            sino
+                            sino si forma_hace_falta() entonces
                                 abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
+                            sino
+                                ; (0.8.16) en un PC de mesa (sin pantalla táctil ni acelerómetro), el
+                                ; menú de siempre, como «Forma de uso» en Configuración
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
                             fin
                         fin
                     sino si k >= 0 entonces
