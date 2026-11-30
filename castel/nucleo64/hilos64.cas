@@ -53,7 +53,10 @@ módulo Hilos64
     público constante MUERTO = 4
     público constante CUANTO = 2                ; tics de cada turno (20 ms)
     público constante V_PLAN = 0xF2             ; el aviso de «replanifica»
-    público constante V_SOCORRO = 0xF3          ; [0.13.2] «tu tic no llega: haz lo del tic» (el vigilante)
+    ; (los avisos entre procesadores: 0xF1 la TLB, Smp64; 0xF2 replanificar; 0xF3 congelarse para S3, Suspende64)
+    público constante V_SOCORRO = 0xF4          ; [0.13.2] «tu tic no llega: haz lo del tic» (el vigilante)
+    ; [0.13.2] sin socorros: mientras los demás están parados a propósito (Suspende64: S3)
+    público variable sin_socorro: bool
     constante GRANO_HZ = 10000                  ; [etapa 10 c] 100 µs: lo que corre uno antes de que otro de su prioridad le pase por delante
     público constante CUALQUIERA = 0xFFFFFFFF   ; (crea) en cualquier procesador
 
@@ -1121,7 +1124,7 @@ módulo Hilos64
                 si al_dejar_tsc <> 0 entonces llama0(al_dejar_tsc) fin
             fin
         fin
-        si n_cpus < 2 entonces devolver fin
+        si n_cpus < 2 o sin_socorro entonces devolver fin
         k := 0
         mientras k < n_cpus hacer
             oc := cpu(k)
@@ -1305,6 +1308,7 @@ módulo Hilos64
         variable ahora, edad: nat64
         eoi()
         c := yo()
+        si sin_socorro o c.tic_ns = 0 entonces devolver fin
         ahora := ahora_ns()
         edad := 0
         si ahora > c.tic_ns entonces edad := ahora - c.tic_ns fin

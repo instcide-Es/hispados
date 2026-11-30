@@ -933,7 +933,7 @@ módulo Hispa64
         variable v0, t0, s0: nat64
         variable i: nat32
         si no sabe entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender, y no se sabe suspender aquí\n")
             devolver
         fin
@@ -943,7 +943,7 @@ módulo Hispa64
         t0 := ahora_ns()
         mientras veces = v0 y ahora_ns() - t0 < 120000000000 hacer duerme_ms(50) fin
         si veces = v0 entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender: no ha vuelto\n")
             devolver
         fin
@@ -953,7 +953,7 @@ módulo Hispa64
         i := prueba_procesadores()
         escribir("Prueba de suspender: de vuelta; un hilo en cada procesador: ", i, " de ", n_cpus, "; dormir 200 ms: ", (ahora_ns() - t0) div 1000000 - 0, " ms con lo de los hilos; la hora real, ", real_s() - s0, " s más\n")
         si i <> n_cpus o aps_vueltos + 1 <> nat32(n_en_marcha) entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender: no todos los procesadores han vuelto\n")
         fin
         duerme_ms(4000)             ; (para el pantallazo de la prueba)
@@ -1129,6 +1129,32 @@ módulo Hispa64
         duerme_ms(300)
         escribir("prueba=tscdesfase: el TSC del procesador ", último(), ", 3 s por detrás; el reloj del núcleo, ahora: ")
         si con_tsc entonces escribir("el TSC\n") sino escribir("el de siempre (ha dejado el TSC)\n") fin
+    fin
+
+    función prueba_ticfin()
+        variable i: nat32
+        variable rea, t0: nat64
+        variable c: puntero a Cpu
+        t0 := tics_tapados
+        pon_atómico(dirección(tapa_tic_en), (nob nat64(0)) - 1)
+        duerme_ms(600)
+        rea := 0
+        i := 1
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            rea := rea + c.rearmes
+            i := i + 1
+        fin
+        pon_atómico(dirección(tapa_tic_en), 0)
+        escribir("prueba=ticfin: ", tics_tapados - t0, " temporizadores tapados al final del arranque; puestos otra vez por el socorro: ", rea, "\n")
+        si tics_tapados - t0 = 0 o rea < tics_tapados - t0 entonces
+            pon_color(12, 0)
+            escribir("  MAL: el socorro no pone otra vez los temporizadores tapados\n")
+            pon_color(7, 0)
+            fallos6 := fallos6 + 1
+        fin
+        duerme_ms(300)
+        cuenta_vigilante()
     fin
 
     ; [0.13.2] lo que ha visto el vigilante (sección 35)
@@ -1976,6 +2002,11 @@ módulo Hispa64
             fin
             si tiene("prueba=suspender") entonces prueba_suspender() fin
         fin
+        ; [0.13.2] (prueba=ticfin) el temporizador de los demás, tapado al
+        ; final del arranque, con todo ya puesto (el vector de S3 de
+        ; Suspende64 era el mismo que el del socorro: el avisado se quedaba
+        ; congelado; salió en la batería, en suspender y en INSTALAR)
+        si tiene("prueba=ticfin") y tic_va y n_en_marcha > 1 entonces prueba_ticfin() fin
         si fallos + fallos_proc + fallos_disco + fallos6 + fallos7 + fallos9 + fallos_acpica > 0 entonces
             pon_color(12, 0)
             escribir("Hispa-64 etapa 11: con fallos (los «MAL» de arriba).\n")

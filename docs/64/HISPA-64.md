@@ -6950,6 +6950,28 @@ temporizador). Los tics avanzan y «pant» no: el hilo «pantalla». «dormidos
   partidos entre dos líneas de caché (8 de las colas del planificador,
   `Pagina64.cerrojo`...) a 0; `cerrojos.py` lo comprueba en la batería.
 
+- **Las pruebas del arranque, con un procesador reservado**: con 2
+  procesadores en VirtualBox (uno para los hilos) la de la TLB de un espacio
+  se quedaba para siempre (su lector, interactivo y dando vueltas, pasaba al
+  único con hilos y no dejaba correr al principal) y la de los CUENTA daba
+  «MAL»; las dos y la de la TLB de los demás cuentan ya sin el reservado.
+
+- **El vector del socorro** era el 0xF3, el mismo que el de congelarse para
+  S3 (`Suspende64.V_S3`, que se pone al final del arranque): desde entonces
+  un socorro dejaba congelado al avisado. Salió en la primera batería
+  entera (suspender: «2 de 4 procesadores»; INSTALAR junto a Windows: el NMI
+  del vigilante en `congela_este`). Ahora es el 0xF4, no hay socorros
+  mientras los demás están parados para S3 (`sin_socorro`), y
+  `prueba=ticfin` tapa los temporizadores al final del arranque.
+
+Lo que ha salido de paso y no se ha tocado: el socorro enseña que un
+procesador pasa a veces de 100 a 220 ms sin atender interrupciones mientras
+se escriben por el puerto serie los mensajes de los programas que fallan
+(MALO, 11 a la vez), con las interrupciones quitadas (se cuenta siempre; se
+dice en la pantalla solo desde medio segundo); y «sin los N tics que no han
+llegado» puede salir con un número enorme (una resta de `c.perdidos`, que
+puede bajar: solo es el texto de la prueba).
+
 Lo que no se ha tocado: `Hispa64.carga` (los tantos por ciento de
 «ocupado») resta el TSC de dos procesadores (solo es lo que se enseña); y
 el temporizador sigue siendo periódico (de un solo disparo no cambia nada

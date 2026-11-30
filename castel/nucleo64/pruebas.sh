@@ -591,6 +591,12 @@ for p in ticap:3 tic0:1; do
     ok "[0.13.2] prueba=$q: $k temporizadores tapados; otro procesador lo ve, avisa (el socorro) y se ponen otra vez ($nv dichos): las pruebas de los hilos, bien"
   else ko "[0.13.2] prueba=$q no sale (código $c): $(serie $S | grep -E 'igilante|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
 done
+# lo mismo al final del arranque, con todo puesto (el vector del socorro no es de nadie más)
+mb1 "apagar sinmusl sinred prueba=ticfin" "$T/ticfin.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/ticfin.txt
+if [ $c = 85 ] && hay $S "^prueba=ticfin: 3 temporizadores tapados al final del arranque; puestos otra vez por el socorro: [3-9]" && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.2] prueba=ticfin: 3 temporizadores tapados al final del arranque (con Suspende64 ya puesto): el socorro los pone otra vez"
+else ko "[0.13.2] prueba=ticfin no sale (código $c): $(serie $S | grep -E 'ticfin|igilante|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
 # uno de cada tres avisos de replanificar, perdido
 mb1 "apagar sinmusl prueba=sinipi" "$T/sinipi.txt" 256 -machine q35 -smp 4; c=$?
 S=$T/sinipi.txt

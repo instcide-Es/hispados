@@ -639,6 +639,7 @@ módulo Suspende64
     ; suspender ya (en el procesador 0); cierto si ha vuelto
     público función suspende(): bool
         variable i, k: nat32
+        variable cs: puntero a Cpu
         variable b, t0: nat64
         variable bien: bool
         si no sabe entonces devolver falso fin
@@ -658,6 +659,7 @@ módulo Suspende64
             gu[i].llegó := 0
             i := i + 1
         fin
+        sin_socorro := cierto                   ; [0.13.2] parados a propósito: que el vigilante no les mande socorros
         si n_en_marcha > 1 entonces ipi_a_los_demás(0x4000 ob V_S3) fin
         t0 := ahora_ns()
         mientras cuenta_congelados() + 1 < n_en_marcha y ahora_ns() - t0 < 2000000000 hacer pausa() fin
@@ -713,6 +715,14 @@ módulo Suspende64
             fin
             i := i + 1
         fin
+        ; [0.13.2] los socorros, otra vez (cada uno, desde su primer tic)
+        i := 1
+        mientras i < n_cpus hacer
+            cs := cpu(i)
+            cs.tic_ns := 0
+            i := i + 1
+        fin
+        sin_socorro := falso
         abre_vfs()
         si bien entonces
             veces := veces + 1
