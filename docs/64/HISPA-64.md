@@ -7071,3 +7071,35 @@ memoria por una marca al azar (`/boot/H64Uxxxxxxxx.ID`) y lee el mismo
 
 Todo «sí» está probado solo en QEMU/VirtualBox (o contra un modelo del
 chip): el informe dirá qué va de verdad.
+
+### Cómo se ha probado (30/11 y 1/12/2026)
+
+- **En QEMU, la memoria de verdad** (el `grub.cfg` del usuario, arrancando
+  desde una memoria USB en el xHCI, con un teclado USB, HD Audio y e1000e):
+  por UEFI (OVMF) y por la BIOS (SeaBIOS, q35): el informe entero, el pitido
+  (115.200 de 115.200 octetos en la tarjeta), «ñ\@» tecleado con el mapa
+  español (teclas.py: «ñ BIEN, \ BIEN, @ BIEN»), INFORME.TXT y ARRANQUE.TXT
+  en `/usb0p2` y «Ya está, puede apagar» en la pantalla (pantallazo); con un
+  NVMe con número de serie, que no sale en el informe. Por la BIOS sin AHCI
+  ni USB (pc con IDE: Hispa-64 no lleva IDE), «NO se ha podido guardar...
+  haga una foto» y apaga con 43, como debe.
+- **pruebas.sh**: las dos nuevas («[h64-real] el informe de los
+  dispositivos por UEFI» y «la memoria USB arranca por la BIOS»), bien.
+- **La batería entera**: en el servidor (carga 15-29, seis baterías de otras
+  ramas a la vez) llegó a 149 bien y 17 mal antes de pasarla al PC de
+  Albinyana; en el PC (con el GRUB 2.12 y el NASM 2.16 del servidor en una
+  carpeta propia, porque el del PC es GRUB 2.14 sin `efi_uga.mod` y NASM
+  3.01), **182 bien y 8 mal de 190**. Ninguno de los mal toca lo de esta
+  rama: los de 8 procesadores y `-cpu max` (MRELOJ, el `wait_for` de MCXX,
+  HIJOS con 8: tiempos con la máquina cargada; fallan igual hoy en las
+  baterías de otras ramas), y tres del PC que en el servidor salen bien o
+  son de sus herramientas (las tablas del ASUS y la red RNDIS con QEMU 10.2,
+  `hazclave.sh` con su gpg) y el Wi-Fi simulado (un plazo de 90 s).
+
+### La memoria de la primera prueba en el taller
+
+`Pruebas/Pendientes/ASUS-GL553V/Hispa64-1/` y `ThinkPad-E14/Hispa64-1/`
+(la misma imagen, 512 MB, en zip de 18 MB; `INFORME=1 BIOS=1 COMPRIMIR=1
+SOLO_USB=1 FIRMWARE=...` con los programas de la 0.13.2): el firmware de la
+Intel 7265 (`iwlwifi-7265D-29.ucode`) y su licencia en `firmware` de la
+partición PRUEBAS. Sustituye a `Hispa-64-primer-arranque` (0.13.0).
