@@ -1,0 +1,208 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# pruebas_ntfsescritura.sh - (NTFS-ESCRITURA) la parte 69 de pruebas.sh
+# (SOLO=ntfsescritura), que lee este archivo («.»): la función
+# parte_ntfsescritura, con los ayudantes de pruebas.sh (ok, ko, mira) y sus
+# carpetas ($AQUI, $P).
+#
+# NTFS de leer y escribir (nucleo32/ntfsesc.cas). Lo que escribe se lo damos
+# a jueces de fuera: fsprueba/juez.sh (ntfsmira.py, el nuestro, que lo mira
+# todo; y ntfs-3g: ntfsfix -n, ntfsresize --check y montarlo y leerlo todo).
+#   1. en Linux, con corre32 (fsprueba): volúmenes de mkntfs y ntfs-3g
+#      (hazntfs.py) con clusters de 4 K, de 512 y de 64 K, registros de 4 K
+#      y en una partición: crear con nombres largos con ñ y acentos, escribir,
+#      añadir, cortar, alargar con hueco, borrar, cambiar de nombre (a otra
+#      carpeta, de mayúsculas, una carpeta entera), carpetas, miles de
+#      archivos en una carpeta (el árbol B se parte) y borrarlos (se
+#      rehace), la MFT que crece, un archivo con 41 nombres (lista de
+#      atributos, registros de extensión), uno muy troceado, uno disperso
+#      (se llenan sus huecos), uno de 5 GB (se lee, se cambia de nombre, se
+#      borra; escribir, no), el disco lleno; y lo que no: comprimidos,
+#      cifrados, sucio, en hibernación, el diario a medias (sin tocar un
+#      solo octeto); y discos estropeados al azar, para escribir;
+#   2. cortes de luz (con corre32: tras N escrituras, las demás no llegan):
+#      el volumen se queda «sucio», lo que ya estaba cerrado sigue entero y
+#      no hay clusters cruzados (ntfsfix lo procesa y ntfs-3g lo lee);
+#   3. en QEMU: un disco SATA con una partición NTFS: COPY, MD, REN, DEL,
+#      ECHO > en C:, y quitar con seguridad: limpio y sano; QEMU matado a
+#      mitad de una copia: sucio, y lo copiado antes, entero.
+parte_ntfsescritura() {
+echo "== Hispa-Pentium: NTFS de leer y escribir (NTFS-ESCRITURA) =="
+local X=$P/ntfsescritura F=$AQUI/nucleo32/fsprueba S C J r i n c t malos
+rm -rf $X; mkdir -p $X/fs
+if ! command -v mkntfs > /dev/null || ! command -v ntfs-3g > /dev/null || ! command -v fusermount > /dev/null; then
+  echo "  (sin mkntfs o ntfs-3g: no se prueba; instale ntfs-3g y fuse3)"; return
+fi
+J=$F/juez.sh
+# ---- 1. en Linux, con corre32 ----
+cp $F/*.cas $AQUI/nucleo32/exfat.cas $AQUI/nucleo32/ntfs.cas $AQUI/nucleo32/ntfsesc.cas $AQUI/nucleo32/nombres.cas $X/fs/
+if ! (cd $X/fs && nice python3 -I $AQUI/ccastel.py fsprueba.cas -I $AQUI/nucleo32 -o fs.asm > c.txt 2>&1 && nice nasm -f bin fs.asm -o FSPRUEBA.BIN); then
+  ko "fsprueba no compila: $(head -3 $X/fs/c.txt)"; return
+fi
+cp $X/fs/FSPRUEBA.BIN $X/
+C="$AQUI/corre32/corre32.sh -C $X $X/FSPRUEBA.BIN"
+# (las órdenes, en UTF-8 aquí; a fsprueba, en la 437)
+# (en un archivo: los argumentos de un programa no pasan de 512 octetos)
+ntfs() { local img=$1; shift; printf '%s\n' "$@" | iconv -f UTF-8 -t CP437 > $X/ordenes.txt; $C "$img|ntfs|${INI:-0}|rw|@ordenes.txt" 2>&1 | iconv -f CP437 -t UTF-8; }
+head -c 300000 /dev/urandom > $X/nuevo.bin; printf 'hola\r\n' > $X/corto.txt
+head -c 3000000 /dev/urandom > $X/tres.bin
+python3 -I - "$X" > $X/crc.txt <<'EOF'
+import sys, zlib
+x = sys.argv[1]
+n = open(x + '/nuevo.bin', 'rb').read()
+print('%08X %08X %08X %08X' % (zlib.crc32(n), zlib.crc32('Feliz año, señora\r\n'.encode() + n), zlib.crc32(n[:1000] + bytes(49000) + b'X'), zlib.crc32(open(x + '/tres.bin', 'rb').read())))
+EOF
+read -r c1 c2 c3 c4 < $X/crc.txt
+# 1a. lo de cada día, con clusters de 4 K
+nice python3 -I $F/hazntfs.py $X/a.img 128 $X/espa.txt --pequeño --sin-cifrado > /dev/null 2>&1 || { ko "hazntfs.py no hace el NTFS"; return; }
+cp --sparse=always $X/a.img $X/a0.img
+S=$X/a.sal
+ntfs a.img 'info' 'pon:\Canción de cuna para dormir a los niños.txt=nuevo.bin' 'md:\Carpeta nueva' 'pon:\Carpeta nueva\otro.bin=nuevo.bin' \
+  'añade:\Año nuevo.txt=nuevo.bin' 'borra:\grande.bin' 'ren:\Año nuevo.txt=\Documentos\Año viejo, con un nombre muy largo de verdad.txt' \
+  'ren:\pequeño.txt=\PEQUEÑO.TXT' 'ren:\Carpeta nueva=\Documentos\Carpeta movida' 'corta:\Documentos\Carpeta movida\otro.bin=1000' \
+  'hueco:\Documentos\Carpeta movida\otro.bin=50000' 'md:\borrame' 'rd:\borrame' 'rd:\Documentos' 'atr:\PEQUEÑO.TXT=1' 'borra:\PEQUEÑO.TXT' \
+  'escribe:\Comprimidos\texto.txt' 'pon:\Tres megas.bin=tres.bin' 'pon:\NOMBRE.TXT=corto.txt' 'pon:\con:dos puntos.txt=corto.txt' 'pon:\CON=corto.txt' \
+  'borra:\Enlaces\otro nombre más largo todavía para el mismo archivo 05.txt' \
+  'ren:\Enlaces\otro nombre más largo todavía para el mismo archivo 07.txt=\Enlace movido.txt' \
+  'añade:\Enlaces\original con un nombre bastante largo.txt=nuevo.bin' 'añade:\partido.bin=nuevo.bin' 'hueco:\disperso.bin=3000000' 'info' > $S
+mira "NTFS de 4 K, escribir (en Linux): crear con nombres largos con ñ y acentos, carpetas, añadir, borrar, cambiar de nombre (a otra carpeta, de mayúsculas, una carpeta entera), cortar, alargar con hueco; lo que no se puede, no (con su motivo)" \
+  "^info: .*, ro 0, estado 0$" "^pon .Canción de cuna para dormir a los niños.txt: 300000 octetos$" "^md .Carpeta nueva: 0$" "^ren .Carpeta nueva .Documentos.Carpeta movida: 0$" \
+  "^corta: 0$" "^hueco: 1$" "^rd .Documentos: FFFFFFF4$" "^borra .PEQUEÑO.TXT: FFFFFFF5" "^escribe .Comprimidos.texto.txt: FFFFFFF5 motivo 7$" \
+  "^pon .Tres megas.bin: 3000000 octetos$" "^pon .NOMBRE.TXT: 6 octetos$" "^pon .con:dos puntos.txt: error FFFFFFF3$" "^pon .CON: error FFFFFFF3$" \
+  "^borra .Enlaces.otro nombre más largo todavía para el mismo archivo 05.txt: 0 motivo 0$" "^ren .Enlaces.otro nombre más largo todavía para el mismo archivo 07.txt .Enlace movido.txt: 0$" \
+  "^pon .partido.bin: 300000 octetos$"
+if $J $X/a.img > $X/a.juez 2>&1; then
+  if grep -q "^A .Documentos.Año viejo, con un nombre muy largo de verdad.txt|300021|$c2$" $X/a.img.juez.mira && grep -q "^A .Canción de cuna para dormir a los niños.txt|300000|$c1$" $X/a.img.juez.mira \
+     && grep -q "^A .Documentos.Carpeta movida.otro.bin|50001|$c3$" $X/a.img.juez.mira && grep -q "^A .Tres megas.bin|3000000|$c4$" $X/a.img.juez.mira \
+     && ! grep -q "grande.bin\|borrame" $X/a.img.juez.mira && grep -q "^A .PEQUEÑO.TXT|19|" $X/a.img.juez.mira && grep -q "^A .Enlace movido.txt|302300|" $X/a.img.juez.mira; then
+    ok "NTFS de 4 K, escribir: los jueces (ntfsmira, ntfsfix -n, ntfsresize --check y ntfs-3g) lo dan por sano y limpio, y con lo escrito ($(head -1 $X/a.juez | cut -d, -f1-3))"
+  else ko "NTFS de 4 K, escribir: sano, pero lo escrito no está bien:"; grep "Año viejo\|Canción\|otro.bin\|Tres megas\|Enlace movido" $X/a.img.juez.mira | head -6 | sed 's/^/        /'; fi
+else ko "NTFS de 4 K, escribir: los jueces no lo dan por bueno:"; sed 's/^/        /' $X/a.juez | head -8; fi
+# 1b. miles de archivos en una carpeta: el árbol B se parte; borrarlos: se rehace; la MFT crece
+S=$X/b.sal
+ntfs a.img 'md:\Mil quinientos' 'muchos:\Mil quinientos=1500' 'muchos:\Muchos=400' > $S
+mira "NTFS: 1500 archivos nuevos en una carpeta (el índice, un árbol B que se parte una y otra vez; la MFT crece) y 400 en una que hizo ntfs-3g (con su lista de atributos no residente)" "^muchos: 1500, 0 mal$" "^muchos: 400, 0 mal$"
+if $J $X/a.img > $X/b.juez 2>&1 && [ "$(grep -c '^A .Mil quinientos.archivo número' $X/a.img.juez.mira)" = 1500 ]; then
+  ok "NTFS, 1900 archivos nuevos: sanos para los jueces y todos con su contenido ($(head -1 $X/b.juez | cut -d, -f1-2))"
+else ko "NTFS, 1900 archivos nuevos: no está bien:"; sed 's/^/        /' $X/b.juez | head -8; fi
+S=$X/c.sal
+ntfs a.img 'borramuchos:\Mil quinientos=700' 'borramuchos:\Muchos=150' > $S
+mira "NTFS: borrar 850 archivos (los impares y luego los pares: hojas que se quedan vacías, entradas de los nodos de dentro: el índice se rehace)" "^borramuchos: 700, 0 mal$" "^borramuchos: 150, 0 mal$"
+if $J $X/a.img > $X/c.juez 2>&1 && [ "$(grep -c '^A .Mil quinientos.archivo número' $X/a.img.juez.mira)" = 800 ]; then
+  ok "NTFS, 850 borrados: sano para los jueces, y quedan los 800 que tenían que quedar"
+else ko "NTFS, 850 borrados: no está bien:"; sed 's/^/        /' $X/c.juez | head -8; fi
+S=$X/d.sal
+ntfs a.img 'borramuchos:\Mil quinientos=1500' 'rd:\Mil quinientos' > $S
+mira "NTFS: borrar los que quedan de una carpeta de 1500 y la carpeta" "^borramuchos: 1500, 700 mal$" "^rd .Mil quinientos: 0$"
+if $J $X/a.img > $X/d.juez 2>&1; then ok "NTFS, la carpeta vaciada y borrada: sano para los jueces"; else ko "NTFS, la carpeta vaciada: no está bien:"; sed 's/^/        /' $X/d.juez | head -8; fi
+# 1c. otras formas: clusters de 512 y de 64 K, registros de 4 K, en una partición
+for c in "512:--cluster 512" "65536:--cluster 65536" "reg4k:--sector 4096" "part:--inicio 2048"; do
+  n=${c%%:*}; t=${c#*:}
+  nice python3 -I $F/hazntfs.py $X/f$n.img 128 $X/espf.txt --pequeño --sin-cifrado $t > /dev/null 2>&1 || { ko "hazntfs.py $t no hace el NTFS"; continue; }
+  INI=0; [ $n = part ] && INI=2048
+  S=$X/f$n.sal
+  INI=$INI ntfs f$n.img 'md:\Mil' 'muchos:\Mil=600' 'muchos:\Muchos=200' 'pon:\a.bin=nuevo.bin' 'añade:\partido.bin=nuevo.bin' 'borramuchos:\Mil=600' 'rd:\Mil' 'borramuchos:\Muchos=100' 'corta:\a.bin=5000' 'hueco:\disperso.bin=7000000' 'pon:\Tres megas.bin=tres.bin' > $S
+  if grep -q "^muchos: 600, 0 mal$" $S && grep -q "^borramuchos: 600, 0 mal$" $S && grep -q "^rd .Mil: 0$" $S && grep -q "^hueco: 1$" $S \
+     && $J $X/f$n.img --inicio $INI > $X/f$n.juez 2>&1 && grep -q "^A .Tres megas.bin|3000000|$c4$" $X/f$n.img.juez.mira; then
+    ok "NTFS $t: 800 archivos, borrarlos, troceado, disperso: sano para los jueces ($(head -1 $X/f$n.juez | cut -d, -f3))"
+  else ko "NTFS $t: no está bien:"; grep -v "^ok\|: 0$" $S | head -4 | sed 's/^/        /'; sed 's/^/        /' $X/f$n.juez 2>/dev/null | head -6; fi
+done
+# 1d. un archivo de 5 GB (disperso): se lee lo primero, se cambia de nombre y se borra; escribir, no
+nice python3 -I $F/hazntfs.py $X/e.img 64 $X/espe.txt --pequeño --sin-cifrado --enorme > /dev/null 2>&1
+S=$X/e.sal
+ntfs e.img 'lee:\enorme.bin@4294967264#15' 'escribe:\enorme.bin' 'ren:\enorme.bin=\Documentos\enorme renombrado.bin' 'borra:\Documentos\enorme renombrado.bin' 'pon:\enorme.bin=corto.txt' > $S
+mira "NTFS: un archivo de 5 GB (disperso): se lee hasta los 4 GB, no se abre para escribir (con su motivo), se cambia de nombre y se borra" \
+  "^lee 15: 7940588C$" "^escribe .enorme.bin: FFFFFFF5 motivo 3$" "^ren .enorme.bin .Documentos.enorme renombrado.bin: 0$" "^borra .Documentos.enorme renombrado.bin: 0 motivo 0$" "^pon .enorme.bin: 6 octetos$"
+if $J $X/e.img > $X/e.juez 2>&1; then ok "NTFS, el de 5 GB borrado: sano para los jueces"; else ko "NTFS, el de 5 GB: no está bien:"; sed 's/^/        /' $X/e.juez | head -6; fi
+# 1e. el disco lleno: lo que quepa, y sano; y luego, borrado
+nice python3 -I $F/hazntfs.py $X/l.img 16 $X/espl.txt --pequeño --sin-cifrado > /dev/null 2>&1
+head -c 20000000 /dev/urandom > $X/veinte.bin
+S=$X/l.sal
+ntfs l.img 'pon:\no cabe.bin=veinte.bin' 'libres' > $S
+mira "NTFS: un archivo que no cabe (20 MB en un disco de 16): se escribe lo que cabe y se dice" "pon: el disco se ha llenado" "^libres: "
+if $J $X/l.img > $X/l.juez 2>&1; then ok "NTFS, el disco lleno: sano para los jueces"; else ko "NTFS, el disco lleno: no está bien:"; sed 's/^/        /' $X/l.juez | head -6; fi
+ntfs l.img 'borra:\no cabe.bin' 'pon:\cabe.bin=nuevo.bin' > $S
+if grep -q "^pon .cabe.bin: 300000 octetos$" $S && $J $X/l.img > $X/l2.juez 2>&1; then ok "NTFS, tras el disco lleno: se borra, se vuelve a escribir y sigue sano"; else ko "NTFS, tras el disco lleno: no está bien:"; cat $S $X/l2.juez | head -6 | sed 's/^/        /'; fi
+# 1f. lo que no se escribe: sucio, en hibernación, el diario a medias; ni un octeto
+for c in "sucio:--sucio:4" "hiberna:--hiberna:5" "diario:--diario:6"; do
+  n=${c%%:*}; t=$(echo $c | cut -d: -f2); m=${c##*:}
+  nice python3 -I $F/hazntfs.py $X/r$n.img 32 $X/espr.txt --pequeño --sin-cifrado $t > /dev/null 2>&1
+  cp $X/r$n.img $X/r$n.0
+  S=$X/r$n.sal
+  ntfs r$n.img 'info' 'escribe:\Año nuevo.txt' 'md:\nada' 'borra:\pequeño.txt' 'pon:\nuevo.txt=corto.txt' > $S
+  if grep -q "^info: .*, ro $m, " $S && grep -q "^escribe .Año nuevo.txt: FFFFFFF5 motivo $m$" $S && grep -q "^md .nada: FFFFFFF5$" $S && cmp -s $X/r$n.img $X/r$n.0; then
+    ok "NTFS $t: de solo lectura, con su motivo ($m), y no se escribe ni un octeto"
+  else ko "NTFS $t: no está bien:"; head -5 $S | sed 's/^/        /'; cmp $X/r$n.img $X/r$n.0 | head -1 | sed 's/^/        /'; fi
+done
+nice python3 -I $F/hazntfs.py $X/rl.img 32 $X/espr.txt --pequeño --sin-cifrado --diario-limpio > /dev/null 2>&1
+S=$X/rl.sal
+ntfs rl.img 'info' 'pon:\nuevo.txt=corto.txt' > $S
+mira "NTFS con el diario de Windows limpio (sus páginas de reinicio, sin clientes): se escribe" "^info: .*, ro 0, " "^pon .nuevo.txt: 6 octetos$"
+# 1g. estropeados al azar, montados para escribir: ni se cuelga ni se sale
+cp --sparse=always $X/a0.img $X/z0.img
+malos=0
+for i in $(seq 1 10); do
+  python3 -I $F/estropea.py $X/z0.img $X/z.img $i 40 --zonas 0-1,24-40000
+  timeout 300 $C "z.img|ntfs|0|rw|info|pon:\\nuevo-$i.bin=nuevo.bin|md:\\Carpeta $i|muchos:\\Muchos=30|borramuchos:\\Muchos=30|borra:\\grande.bin|arbol" > $X/z.sal 2>&1; c=$?
+  case $c in 0|1|3) ;; *) malos=$((malos + 1)); echo "        (semilla $i: código $c)" ;; esac
+done
+if [ $malos = 0 ]; then ok "NTFS estropeado al azar (40 octetos en el arranque, la MFT y las carpetas, 10 veces), para escribir: ni se cuelga ni se sale"
+else ko "NTFS estropeado: $malos veces se ha colgado o se ha salido"; fi
+
+# ---- 2. cortes de luz ----
+nice python3 -I $F/hazntfs.py $X/k.img 64 $X/espk.txt --pequeño --sin-cifrado > /dev/null 2>&1
+ntfs k.img 'pon:\Confirmado.bin=nuevo.bin' 'md:\Ya estaba' 'pon:\Ya estaba\también.bin=tres.bin' > /dev/null
+cp --sparse=always $X/k.img $X/k0.img
+$J $X/k0.img > /dev/null 2>&1
+grep "^A " $X/k0.img.juez.mira | sort > $X/k0.antes
+# (cuántas escrituras hace lo que se va a cortar)
+printf '%s\n' 'pon:\Nuevo durante el corte.bin=tres.bin' 'muchos:\Muchos=60' 'borramuchos:\Muchos=60' 'ren:\Confirmado.bin=\Ya estaba\Movido.bin' 'borra:\grande.bin' 'añade:\partido.bin=nuevo.bin' | iconv -f UTF-8 -t CP437 > $X/ordk.txt
+local total
+cp --sparse=always $X/k0.img $X/kc.img
+total=$($C "kc.img|ntfs|0|rw|@ordk.txt|escritos" 2>/dev/null | grep "^escritos:" | cut -d' ' -f2)
+malos=0; n=0
+for t in 1 2 3 5 9 17 40 90 200 450 900 1500 2500 4000 6000; do
+  [ -n "$total" ] && [ $t -ge $total ] && continue
+  cp --sparse=always $X/k0.img $X/kc.img
+  $C "kc.img|ntfs|0|rw|corte:$t|@ordk.txt" > /dev/null 2>&1
+  n=$((n + 1))
+  python3 -I $F/ntfsmira.py $X/kc.img --arbol --sucio-vale > $X/kc.mira 2>&1
+  # lo de antes, entero (salvo lo que se estaba cambiando: Confirmado, partido, grande, Muchos)
+  grep "^A " $X/kc.mira | sort > $X/kc.ahora
+  r=$(comm -23 <(grep -v "Confirmado.bin\|partido.bin\|grande.bin\|Muchos" $X/k0.antes) $X/kc.ahora | head -3)
+  if ! grep -q "SUCIO" $X/kc.mira || grep -q "cruzado" $X/kc.mira || [ -n "$r" ] || ! ntfsfix -n $X/kc.img 2>&1 | grep -q "processed successfully"; then
+    malos=$((malos + 1)); echo "        (corte tras $t escrituras: $(tail -1 $X/kc.mira); $(echo $r | head -c 120))"
+  fi
+done
+if [ $malos = 0 ] && [ $n -gt 5 ]; then ok "NTFS, cortes de luz ($n, de las $total escrituras de crear, escribir, borrar y cambiar de nombre): siempre sucio, sin clusters cruzados, lo que ya estaba cerrado, entero; ntfsfix lo procesa"
+else ko "NTFS, cortes de luz: $malos de $n mal"; fi
+
+# ---- 3. en QEMU ----
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }
+for u in uordenes:ORDENES ufsmira:FSMIRA; do
+  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${u%%:*}.cas -o $X/x.asm > /dev/null && nasm -f bin $X/x.asm -o $X/${u##*:}.BIN || { ko "${u%%:*}.cas no compila"; return; }
+done
+nice python3 -I $F/hazntfs.py $X/qn.img 64 $X/espq.txt --pequeño --sin-cifrado --inicio 2048 > /dev/null 2>&1
+head -c 4000000 /dev/urandom > $X/q4.bin
+local ORD=() k=1
+ord_ne() { ORD+=("$1" ":hasta ${2:-120} $((k + 1)) M:\\\\>"); k=$((k + 1)); }
+ORD=(":hasta 60 1 M:\\\\>")
+ord_ne "md c:\\Carpeta-ñandú"; ord_ne "copy c:\\pequeño.txt c:\\Carpeta-ñandú\\Pequeño-con-acento.txt"; ord_ne "echo Querida señora: ¿qué tal está? > c:\\María.txt"
+ord_ne "copy c:\\Comprimidos\\mezcla.txt c:\\mezcla.txt"; ord_ne "ren c:\\mezcla.txt Mezcla-renombrada.txt"; ord_ne "del c:\\grande.bin"
+ord_ne "md c:\\muchos2"; ord_ne "copy c:\\Muchos\\*.txt c:\\muchos2" 900; ord_ne "dir c:\\"; ord_ne "type c:\\María.txt"
+ESCRIBE=1 SATA=$X/qn.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${ORD[@]}" salir "quitar c" ":pausa 2" apagar > $X/q.sal 2>&1
+S=$X/q.sal
+mira "QEMU, un disco SATA con una partición NTFS: se monta para escribir (C:, sin «de solo lectura»), y COPY, MD, REN, DEL, ECHO > y COPY de 300 archivos a una carpeta nueva" \
+  "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS)" "Querida señora: ¿qué tal está?"
+if $J $X/qn.img --inicio 2048 > $X/q.juez 2>&1 && grep -q "^A .Carpeta-ñandú.Pequeño-con-acento.txt|19|" $X/qn.img.juez.mira && grep -q "^A .María.txt|" $X/qn.img.juez.mira \
+   && grep -q "^A .Mezcla-renombrada.txt|" $X/qn.img.juez.mira && ! grep -q "grande.bin" $X/qn.img.juez.mira && [ "$(grep -c '^A .muchos2.' $X/qn.img.juez.mira)" = 300 ]; then
+  ok "QEMU, NTFS escrito por el núcleo y quitado con seguridad: limpio y sano para los jueces, con todo lo escrito ($(head -1 $X/q.juez | cut -d, -f1-2))"
+else ko "QEMU, NTFS escrito: no está bien:"; sed 's/^/        /' $X/q.juez | head -8; fi
+# QEMU matado a mitad de una copia
+nice python3 -I $F/hazntfs.py $X/qk.img 64 $X/espq.txt --pequeño --sin-cifrado --inicio 2048 > /dev/null 2>&1
+ESCRIBE=1 SATA=$X/qk.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" \
+  "copy c:\\Año nuevo.txt c:\\Antes del corte.txt" ":hasta 60 2 M:\\\\>" "md c:\\copias" ":hasta 60 3 M:\\\\>" "copy c:\\Muchos\\*.txt c:\\copias" ":pausa 6" ":monitor quit" > $X/qk.sal 2>&1
+python3 -I $F/ntfsmira.py $X/qk.img --inicio 2048 --arbol --sucio-vale > $X/qk.mira 2>&1
+if grep -q "SUCIO" $X/qk.mira && ! grep -q "cruzado" $X/qk.mira && grep -q "^A .Antes del corte.txt|21|" $X/qk.mira && grep -q "^A .Año nuevo.txt|21|" $X/qk.mira; then
+  ok "QEMU matado a mitad de una copia: el volumen se queda sucio (Windows lo revisará), sin clusters cruzados, y lo copiado antes, entero ($(grep -c '^A .copias.' $X/qk.mira) copiados del todo o a medias)"
+else ko "QEMU matado: no está bien:"; tail -4 $X/qk.mira | sed 's/^/        /'; fi
+}

@@ -37,12 +37,20 @@ def main():
     hiberna = bandera('--hiberna')
     sin_cifrado = bandera('--sin-cifrado')
     pequeño = bandera('--pequeño')
+    # (NTFS-ESCRITURA) --diario: el diario de Windows con cambios sin pasar;
+    # --diario-limpio: con sus páginas de reinicio, limpio; --enorme: un
+    # archivo disperso de 5 GB; --sector N: sectores de N (con 4096, los
+    # registros de la MFT son de 4 K)
+    diario = bandera('--diario')
+    diario_limpio = bandera('--diario-limpio')
+    enorme = bandera('--enorme')
+    sector = int(opcion('--sector', '512'))
     imagen, mb, esperado = a[0], int(a[1]), a[2]
     random.seed(2026)
     vol = imagen + '.vol'
     with open(vol, 'wb') as f:
         f.truncate(mb * 1024 * 1024)
-    subprocess.run(['mkntfs', '-F', '-Q', '-q', '-c', str(cluster), '-L', 'Datos de María', vol], check=True,
+    subprocess.run(['mkntfs', '-F', '-Q', '-q', '-c', str(cluster), '-s', str(sector), '-L', 'Datos de María', vol], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     m = tempfile.mkdtemp(prefix='hazntfs')
     subprocess.run(['ntfs-3g', '-o', 'compression,streams_interface=windows', vol, m], check=True)
@@ -93,6 +101,13 @@ def main():
                     os.path.join(m, 'Enlaces/otro nombre más largo todavía para el mismo archivo %02d.txt' % k))
         if not sin_cifrado:
             escribe('secreto cifrado.txt', b'esto no se ve' * 10)
+        if enorme:
+            with open(os.path.join(m, 'enorme.bin'), 'wb') as f:
+                f.write(b'INICIO DEL ENORME\r\n')
+                f.seek(0xFFFFFFE0)
+                f.write(b'CERCA DE 4 GB!!!MAS ALLA DE 4 GB')
+                f.seek(5 * 1024 * 1024 * 1024 - 4)
+                f.write(b'FIN.')
         if hiberna:
             escribe('hiberfil.sys', b'hibr' + bytes(8188))
         # lo esperado
@@ -148,6 +163,39 @@ def main():
         if sucio:
             f.seek(mft + 3 * reg)
             parchea(3, 0x70, 8, 0x00010000)     # (los flags, en el octeto 10: los 16 bits de arriba de esa palabra)
+        if diario or diario_limpio:
+            # las dos páginas de reinicio de $LogFile (el registro 2): «RSTR»,
+            # con un cliente en uso (sucio) o con la marca de limpio
+            f.seek(mft + 2 * reg)
+            r = f.read(reg)
+            r = bytearray(r)
+            off = struct.unpack_from('<H', r, 20)[0]
+            lcn = None
+            while True:
+                t, l = struct.unpack_from('<II', r, off)
+                if t == 0xFFFFFFFF:
+                    break
+                if t == 0x80 and r[off + 8]:
+                    mp = off + struct.unpack_from('<H', r, off + 32)[0]
+                    h = r[mp]; nl, no = h & 15, h >> 4
+                    lcn = int.from_bytes(r[mp + 1 + nl:mp + 1 + nl + no], 'little', signed=True)
+                off += l
+            for k in (0, 1):
+                pg = bytearray(b'\xff' * 4096)
+                pg[0:4] = b'RSTR'
+                struct.pack_into('<HHQIIHhh', pg, 4, 0x1E, 9, 0, 4096, 4096, 0x30, 1, 1)
+                ra = 0x30
+                cur = 0x1000 + k
+                struct.pack_into('<QHHHHHHI', pg, ra, cur, 1, 0xFFFF, 0xFFFF if diario_limpio else 0, 2 if diario_limpio else 0, 0x40, 0, 4096)
+                pg[ra + 24:ra + 0x40 + 160] = bytes(0x40 + 160 - 24)
+                # las correcciones: el número 1 al final de cada 512; lo de antes, a su sitio
+                usn = 1
+                struct.pack_into('<H', pg, 0x1E, usn)
+                for i in range(1, 9):
+                    pg[0x1E + i * 2:0x1E + i * 2 + 2] = pg[i * 512 - 2:i * 512]
+                    struct.pack_into('<H', pg, i * 512 - 2, usn)
+                f.seek(lcn * cs + k * 4096)
+                f.write(pg)
     # la imagen: el volumen, tal cual o tras una tabla MBR (clase 07)
     if inicio:
         with open(imagen, 'wb') as f:

@@ -379,6 +379,8 @@ módulo FsPrueba
         sino si empieza_por(q, "borramuchos:") entonces
             parte_igual(q + 12)
             borra_muchos(número(ruta2))
+        sino si iguales(q, "escritos") entonces
+            imprimir1("escritos: %u\n", escrituras)
         sino si empieza_por(q, "corte:") entonces
             ; corte:N : a partir de ahora, el disco falla tras N escrituras más (un corte de luz)
             corte_tras := número(q + 6)
@@ -407,6 +409,33 @@ módulo FsPrueba
         sino
             imprimir1("ERROR orden desconocida: %s\n", nat32(q))
             errores := errores + 1
+        fin
+    fin
+
+    ; (NTFS-ESCRITURA) las órdenes de un archivo (una por línea): los
+    ; argumentos de un programa no pasan de 512 octetos
+    variable lineas: arreglo [32768] de byte
+    función de_archivo(ruta_: puntero a byte)
+        variable h, n, i, ini: nat32
+        h := abrir(ruta_)
+        si es_error(h) entonces
+            imprimir1("ERROR no está %s\n", nat32(ruta_))
+            errores := errores + 1
+            devolver
+        fin
+        n := leer(h, lineas, 32767)
+        cerrar(h)
+        si es_error(n) entonces devolver fin
+        lineas[n] := 0
+        ini := 0
+        i := 0
+        mientras i <= n hacer
+            si lineas[i] = 10 o lineas[i] = 13 o lineas[i] = 0 entonces
+                lineas[i] := 0
+                si i > ini entonces orden(dirección(lineas[ini])) fin
+                ini := i + 1
+            fin
+            i := i + 1
         fin
     fin
 
@@ -451,7 +480,9 @@ módulo FsPrueba
                 devolver 1
             fin
         fin
-        para i desde 4 hasta n - 1 hacer orden(trozos[i]) fin
+        para i desde 4 hasta n - 1 hacer
+            si trozos[i][0] = '@' entonces de_archivo(trozos[i] + 1) sino orden(trozos[i]) fin
+        fin
         si errores > 0 entonces
             imprimir1("errores: %u\n", errores)
             devolver 3

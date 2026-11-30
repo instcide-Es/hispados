@@ -64,12 +64,14 @@ def runs(a, que):
         nl, no = h & 15, h >> 4
         if nl == 0 or nl > 8 or no > 8 or p + 1 + nl + no > len(a):
             raise ValueError('%s: un run que no vale' % que)
-        l = int.from_bytes(a[p + 1:p + 1 + nl], 'little')
-        if l == 0:
-            raise ValueError('%s: un run de 0 clusters' % que)
+        l = int.from_bytes(a[p + 1:p + 1 + nl], 'little', signed=True)
+        if l <= 0:
+            raise ValueError('%s: un run de %d clusters (la longitud va con signo: el bit de arriba, a 0)' % (que, l))
         if no:
             d = int.from_bytes(a[p + 1 + nl:p + 1 + nl + no], 'little', signed=True)
             lc += d
+            if lc < 0:
+                raise ValueError('%s: un run en un LCN negativo' % que)
             r.append((vcn, lc, l))
         else:
             r.append((vcn, None, l))

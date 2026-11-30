@@ -225,9 +225,17 @@ módulo Llamadas
 
     ; (NTFS-EXFAT) por qué no ha podido ser lo último que ha fallado, si el
     ; núcleo tiene algo más que decir que el error (la llamada 252)
-    público constante MOTIVO_NTFS = 1           ; NTFS: solo lectura en esta versión
+    público constante MOTIVO_NTFS = 1           ; NTFS: no se puede cambiar (algo que no se entiende)
     público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS: no se abre
-    público constante MOTIVO_GRANDE = 3         ; exFAT, de más de 4 GB: no se abre para escribir
+    público constante MOTIVO_GRANDE = 3         ; de más de 4 GB: no se abre para escribir
+    ; (NTFS-ESCRITURA) por qué un volumen NTFS (o uno de sus archivos) no se cambia
+    público constante MOTIVO_SUCIO = 4          ; no se cerró bien: que lo revise Windows
+    público constante MOTIVO_HIBERNA = 5        ; Windows en hibernación o con el «inicio rápido»
+    público constante MOTIVO_DIARIO = 6         ; el diario de Windows tiene cambios sin pasar
+    público constante MOTIVO_COMPRIMIDO = 7     ; comprimido por Windows
+    público constante MOTIVO_ESPECIAL = 8       ; un enlace o un archivo especial de Windows
+    público constante MOTIVO_FORMATO = 9        ; una versión o forma de NTFS que aquí no se escribe
+    público constante MOTIVO_TROCEADO = 10      ; demasiado troceado
     público función motivo_del_error(e: nat32): nat32
         variable m: nat32
         m := llamada(252, 0, e, 0)
@@ -240,7 +248,14 @@ módulo Llamadas
         ; (NTFS-EXFAT) lo que dice el núcleo, si dice algo
         si e = PROTEGIDO o e = DENEGADO entonces
             según nat16(motivo_del_error(e))
-                caso MOTIVO_NTFS: devolver "NTFS: solo lectura en esta versión"
+                caso MOTIVO_NTFS: devolver "NTFS: este disco no se puede cambiar"
+                caso MOTIVO_SUCIO: devolver "NTFS: no se cerró bien; se lee, pero no se cambia hasta que lo revise Windows (chkdsk)"
+                caso MOTIVO_HIBERNA: devolver "NTFS: Windows está en hibernación (el «inicio rápido»); se lee, pero no se cambia: apague Windows del todo"
+                caso MOTIVO_DIARIO: devolver "NTFS: Windows dejó cambios a medias en su diario; se lee, pero no se cambia hasta abrirlo en Windows"
+                caso MOTIVO_COMPRIMIDO: devolver "está comprimido por Windows (NTFS): se lee, pero no se cambia"
+                caso MOTIVO_ESPECIAL: devolver "es un enlace o un archivo especial de Windows (NTFS): no se cambia desde aquí"
+                caso MOTIVO_FORMATO: devolver "NTFS de una versión o forma que aquí solo se lee"
+                caso MOTIVO_TROCEADO: devolver "NTFS: el archivo está demasiado troceado para cambiarlo desde aquí"
                 caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
                 caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"
             fin

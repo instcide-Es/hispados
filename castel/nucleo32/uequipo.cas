@@ -500,7 +500,11 @@ módulo UEquipo
     ; (NTFS-EXFAT) lo que se dice de una unidad exFAT o NTFS, debajo de lo libre
     función texto_sistema(ref u: Info_unidad): puntero a byte
         si u.clase = 7 entonces
-            si u.relleno[0] yb 2 <> 0 entonces devolver "NTFS, solo lectura (Windows en hibernaci\xA2n)" fin
+            ; (NTFS-ESCRITURA) de leer y escribir; si no, por qué (el motivo, en la mitad de arriba de relleno[0])
+            si u.solo_lectura = 0 entonces devolver "NTFS" fin
+            si u.relleno[0] yb 2 <> 0 o u.relleno[0] >> 4 = 5 entonces devolver "NTFS, solo lectura (Windows en hibernaci\xA2n)" fin
+            si u.relleno[0] yb 1 <> 0 o u.relleno[0] >> 4 = 4 entonces devolver "NTFS, solo lectura (no se cerr\xA2 bien)" fin
+            si u.relleno[0] >> 4 = 6 entonces devolver "NTFS, solo lectura (Windows lo dej\xA2 a medias)" fin
             devolver "NTFS, solo lectura"
         fin
         si u.solo_lectura <> 0 entonces devolver "exFAT (de solo lectura)" fin
@@ -2803,10 +2807,13 @@ módulo UEquipo
                 pon_prop(texto_)
                 si us[u].letra <> 0 entonces
                     d[0] := us[u].clase
-                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino si us[u].clase = 7 entonces pon_prop("Sistema de archivos: NTFS (de solo lectura en esta versi\xA2n)") sino si us[u].clase = 64 entonces pon_prop("Sistema de archivos: exFAT") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
+                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino si us[u].clase = 7 entonces pon_prop("Sistema de archivos: NTFS") sino si us[u].clase = 64 entonces pon_prop("Sistema de archivos: exFAT") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
                     ; (NTFS-EXFAT) si no se cerró bien
                     si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 2 <> 0 entonces pon_prop("Windows est\xA0 en hibernaci\xA2n (el \xAEinicio r\xA0pido\xAF): se lee, pero no se toca") fin
                     si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 3 = 1 entonces pon_prop("No se cerr\xA2 bien (est\xA0 \xAEsucio\xAF): conviene repararlo en Windows") fin
+                    ; (NTFS-ESCRITURA) Windows dejó cambios a medias en su diario
+                    si us[u].clase = 7 y us[u].relleno[0] >> 4 = 6 entonces pon_prop("Windows dej\xA2 cambios a medias: se lee, pero no se toca (\xA0bralo antes en Windows)") fin
+                    si us[u].clase = 7 y us[u].relleno[0] >> 4 = 9 entonces pon_prop("Una versi\xA2n o forma de NTFS que aqu\xA1 solo se lee") fin
                     tamaño_k(us[u].total_k, t)
                     pon_prop3("Capacidad: %s", nat32(dirección(t[0])))
                     si us[u].libre_k <> 0xFFFFFFFF entonces

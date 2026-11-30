@@ -288,15 +288,25 @@ módulo NtfsEsc
             devolver falso
         fin
         pon16(b + p16(b + 4), p16(dirección(wbuf[p16(b + 4)])))         ; (el número nuevo, también en b)
-        k := 0
-        mientras k < t hacer
-            s := sec_reg(v, n, k)
-            si s = NINGUNO entonces
-                fallo := cierto
-                devolver falso
+        ; (de una vez si sus sectores van seguidos, que es lo normal: así un
+        ; corte de luz difícilmente lo deja a medias; si queda a medias, las
+        ; correcciones de secuencia lo delatan)
+        s := sec_reg(v, n, 0)
+        k := 512
+        mientras k < t y s <> NINGUNO y sec_reg(v, n, k) = s + (k >> 9) hacer k := k + 512 fin
+        si s <> NINGUNO y k >= t entonces
+            si no escribe_sec(v, s, t >> 9, wbuf) entonces devolver falso fin
+        sino
+            k := 0
+            mientras k < t hacer
+                s := sec_reg(v, n, k)
+                si s = NINGUNO entonces
+                    fallo := cierto
+                    devolver falso
+                fin
+                si no escribe_sec(v, s, 1, dirección(wbuf[k])) entonces devolver falso fin
+                k := k + 512
             fin
-            si no escribe_sec(v, s, 1, dirección(wbuf[k])) entonces devolver falso fin
-            k := k + 512
         fin
         si n < vols[v].mirr_regs entonces
             si no escribe_sec(v, sec_de(v, vols[v].mirr_lcn, 0) + ((n * t) >> 9), t >> 9, wbuf) entonces devolver falso fin
@@ -1123,7 +1133,7 @@ módulo NtfsEsc
         i := i0
         mientras i < rl_n[r] hacer
             l := rl_len[r][i]
-            nl := octetos_sin_signo(l)
+            nl := octetos_con_signo(l)                ; (con signo: ntfs-3g y Windows no quieren el bit de arriba)
             no_ := 0
             si rl_lcn[r][i] <> NINGUNO entonces
                 x := rl_lcn[r][i] - lc
@@ -2358,15 +2368,21 @@ módulo NtfsEsc
             devolver falso
         fin
         pon16(buf + p16(buf + 4), p16(dirección(wbuf[p16(buf + 4)])))
-        x := 0
-        mientras x < t hacer
-            OA := b * t + x
-            si no rl_lcn_de(R_ÍNDICE, OA >> vols[v].cbits, lcn, q) o lcn = NINGUNO entonces
-                fallo := cierto
-                devolver falso
+        ; (de una vez, si sus clusters van seguidos)
+        OA := b * t
+        si rl_lcn_de(R_ÍNDICE, OA >> vols[v].cbits, lcn, q) y lcn <> NINGUNO y q << vols[v].cbits >= t - (OA yb (cs(v) - 1)) y q <= 0xFFFF entonces
+            si no escribe_sec(v, sec_de(v, lcn, OA yb (cs(v) - 1)), t >> 9, wbuf) entonces devolver falso fin
+        sino
+            x := 0
+            mientras x < t hacer
+                OA := b * t + x
+                si no rl_lcn_de(R_ÍNDICE, OA >> vols[v].cbits, lcn, q) o lcn = NINGUNO entonces
+                    fallo := cierto
+                    devolver falso
+                fin
+                si no escribe_sec(v, sec_de(v, lcn, OA yb (cs(v) - 1)), 1, dirección(wbuf[x])) entonces devolver falso fin
+                x := x + 512
             fin
-            si no escribe_sec(v, sec_de(v, lcn, OA yb (cs(v) - 1)), 1, dirección(wbuf[x])) entonces devolver falso fin
-            x := x + 512
         fin
         si nodo_b = b entonces nodo_b := NINGUNO fin
         op_escrito := cierto
@@ -3923,6 +3939,16 @@ módulo NtfsEsc
         devolver it_n = 0
     fin
 
+    variable respeta_d: nat32 = 0xFFFFFFFF     ; (al cambiar de nombre) el nombre nuevo, en esta carpeta, no se quita
+    función es_el_nuevo(fv: puntero a byte): bool
+        variable i: nat32
+        si respeta_d = NINGUNO o p32(fv) <> respeta_d o fv[64] <> nom_n o fv[65] <> nom_esp entonces devolver falso fin
+        para i desde 0 hasta nom_n - 1 hacer
+            si p16(fv + 66 + i * 2) <> nom_u[i] entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
     ; quita de la carpeta de la casilla S_DIR (la d) los nombres del archivo
     ; de la casilla S_ARCH que dice comp (y su pareja de DOS o de Win32), y
     ; del registro. Deja cuántos nombres le quedan. Da 0 o el error.
@@ -3940,7 +3966,7 @@ módulo NtfsEsc
             mientras atr_vale(b, off, vols[v].reg_tam) hacer
                 si p32(b + off) = AT_NOMBRE y b[off + 8] = 0 entonces
                     fv := b + off + p16(b + off + 20)
-                    si p32(fv) = d y p16(fv + 4) = 0 y es_comp(v, fv) entonces
+                    si p32(fv) = d y p16(fv + 4) = 0 y es_comp(v, fv) y no es_el_nuevo(fv) entonces
                         esp := fv[65]
                         romper
                     fin
@@ -3962,7 +3988,7 @@ módulo NtfsEsc
                 mientras atr_vale(b, off, vols[v].reg_tam) hacer
                     si p32(b + off) = AT_NOMBRE y b[off + 8] = 0 entonces
                         fv := b + off + p16(b + off + 20)
-                        si p32(fv) = d y p16(fv + 4) = 0 y (es_comp(v, fv) o ((esp = 1 o esp = 2) y (fv[65] = 1 o fv[65] = 2) y fv[65] <> esp)) entonces
+                        si p32(fv) = d y p16(fv + 4) = 0 y no es_el_nuevo(fv) y (es_comp(v, fv) o ((esp = 1 o esp = 2) y (fv[65] = 1 o fv[65] = 2) y fv[65] <> esp)) entonces
                             nl := fv[64]
                             para i desde 0 hasta nl - 1 hacer u[i] := p16(fv + 66 + i * 2) fin
                             r := idx_quita(S_DIR, dirección(u[0]), nl)
@@ -4223,7 +4249,24 @@ módulo NtfsEsc
         si r = 0 y fallo entonces r := MAL fin
         si r = 0 entonces r := idx_mete(s2, el) fin
         si r = 0 y no guarda(s2) entonces r := MAL fin
-        ; 2. fuera los nombres viejos (de la carpeta y del registro)
+        ; 2. el nombre nuevo, también en el registro (por un momento tiene
+        ; los dos: si se va la luz, es un archivo con dos nombres, no uno sin ninguno)
+        si r = 0 entonces
+            bl := hace_res(abuf, AT_NOMBRE, "", fl)
+            copiar_memoria(dirección(abuf[24]), dirección(fn[0]), fl)
+            abuf[22] := 1
+            si no mete_donde_quepa(S_ARCH, bl) entonces
+                r := MAL
+                fallo := cierto
+            fin
+        fin
+        si r = 0 entonces
+            pon16(reg(S_ARCH, 0) + 18, p16(reg(S_ARCH, 0) + 18) + 1)
+            toca_registro(S_ARCH)
+            inos[S_ARCH].cambio[0] := cierto
+            si no guarda(S_ARCH) entonces r := MAL fin
+        fin
+        ; 3. fuera los nombres viejos (de la carpeta y del registro; el nuevo, no)
         si r = 0 entonces
             copiar_memoria(comp, comp_viejo, comp_viejo_n + 1)
             comp_n := comp_viejo_n
@@ -4231,29 +4274,42 @@ módulo NtfsEsc
                 ; (la misma carpeta: se vuelve a leer, ya con la entrada nueva)
                 r := carga(S_DIR, v, d1)
             fin
+            respeta_d := d2
             si r = 0 entonces r := quita_nombres(v, d1, quedan) fin
-        fin
-        ; 3. el nombre nuevo, en el registro
-        si r = 0 entonces
-            bl := hace_res(abuf, AT_NOMBRE, "", fl)
-            copiar_memoria(dirección(abuf[24]), dirección(fn[0]), fl)
-            abuf[22] := 1
-            si mete(v, reg(S_ARCH, 0), abuf, bl) = NINGUNO entonces
-                r := MAL
-                fallo := cierto
-            fin
+            respeta_d := NINGUNO
         fin
         si r = 0 entonces
-            si inos[S_ARCH].n > 1 entonces inos[S_ARCH].relista := cierto fin
-            pon16(reg(S_ARCH, 0) + 18, quedan + 1)
-            toca_registro(S_ARCH)
-            inos[S_ARCH].cambio[0] := cierto
             si no guarda(S_ARCH) entonces r := MAL fin
         fin
         si r <> 0 entonces deshaz(v) fin
         acaba(v)
         si r = 0 y fallo entonces r := MAL fin
         devolver r
+    fin
+
+    ; mete el atributo de abuf (l octetos) en el archivo de la casilla s: en
+    ; el registro base si cabe; si no, en una extensión (o en una nueva)
+    función mete_donde_quepa(s: nat32, l: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < inos[s].n hacer
+            si libre_en(reg(s, k)) >= l entonces
+                si mete(inos[s].v, reg(s, k), abuf, l) <> NINGUNO entonces
+                    inos[s].cambio[k] := cierto
+                    si inos[s].n > 1 entonces inos[s].relista := cierto fin
+                    devolver cierto
+                fin
+            fin
+            k := k + 1
+        fin
+        ; (nueva_ext usa abuf: se guarda)
+        copiar_memoria(tbuf, abuf, l)
+        k := nueva_ext(s)
+        si k = NINGUNO entonces devolver falso fin
+        si mete(inos[s].v, reg(s, k), tbuf, l) = NINGUNO entonces devolver falso fin
+        inos[s].cambio[k] := cierto
+        inos[s].relista := cierto
+        devolver cierto
     fin
 
     ; la fecha del registro (la de cambio del registro, en $STANDARD_INFORMATION), a ahora
