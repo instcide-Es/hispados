@@ -17,8 +17,19 @@ int asa_an, asa_al;
 int asa_encima, asa_mx, asa_my;		/* (PINTURA32) */
 
 #define MARGEN 14
-#define FONDO_VISTA 0xB9C3CF
 #define REGLA 18
+#ifdef OFI_HOY
+/* [Pintura 64] con el tema de hoy: la mesa del tema alrededor del lienzo,
+ * las reglas con su tinta; y lo que se ve, la suma de las capas (capas.h) */
+#include "capas.h"
+#define FONDO_VISTA (ui_hoy() ? ui_t->mesa : 0xB9C3CFu)
+#define TINTA_REGLA (ui_hoy() ? UI_TINTA_GRIS : 0x3A4656u)
+#define RAYA_REGLA (ui_hoy() ? UI_TINTA_GRIS : 0x5A6676u)
+#else
+#define FONDO_VISTA 0xB9C3CF
+#define TINTA_REGLA 0x3A4656
+#define RAYA_REGLA 0x5A6676
+#endif
 
 static const int zooms[] = { 125, 250, 333, 500, 667, 1000, 1500, 2000, 3000, 4000, 6000, 8000, 12000, 16000, 24000, 32000 };
 #define NZ ((int)(sizeof zooms / sizeof zooms[0]))
@@ -284,6 +295,9 @@ void vista_pinta(lienzo *L, int x0, int y0, int x1, int y1)
 	const caja_texto *t = &P.tx;
 	int rejilla = P.ver_rejilla && P.zoom >= 4000;
 	u32 sin = P.c2 & 0xFFFFFF;
+#ifdef OFI_HOY
+	int simple = capas_simple();
+#endif
 
 	if (x0 < VI.x)
 		x0 = VI.x;
@@ -336,7 +350,11 @@ void vista_pinta(lienzo *L, int x0, int y0, int x1, int y1)
 				d[c] = FONDO_VISTA;
 				continue;
 			}
+#ifdef OFI_HOY
+			p = simple ? fila[ix] : capas_punto(ix, iy);
+#else
 			p = fila[ix];
+#endif
 			if (en_flota && ix >= s->x && ix < s->x + s->flotante.an) {
 				u32 q = s->flotante.p[(size_t)(iy - s->y) * s->flotante.an + (ix - s->x)];
 
@@ -428,7 +446,7 @@ static void cifra(lienzo *L, int x, int y, const char *t)
 {
 	int cara = letra_cara(FAM_SANS, 0, 0, NULL);
 
-	lz_texto(L, cara, 9 * 4, 0, x, y, t, 0x3A4656);
+	lz_texto(L, cara, 9 * 4, 0, x, y, t, TINTA_REGLA);
 }
 
 void regla_pinta(lienzo *L, int arriba, int x, int y, int an, int al, int raton)
@@ -472,9 +490,9 @@ void regla_pinta(lienzo *L, int arriba, int x, int y, int an, int al, int raton)
 		int s = arriba ? vista_de_lamina_x(v) : vista_de_lamina_y(v), mayor = v % paso == 0, l = mayor ? al - 3 : al / 3;
 
 		if (arriba)
-			lz_raya_v(L, s, y + al - 1 - (mayor ? al - 2 : al / 3), mayor ? al - 2 : al / 3, 0x5A6676);
+			lz_raya_v(L, s, y + al - 1 - (mayor ? al - 2 : al / 3), mayor ? al - 2 : al / 3, RAYA_REGLA);
 		else
-			lz_raya_h(L, x + an - 1 - (mayor ? an - 2 : an / 3), s, mayor ? an - 2 : an / 3, 0x5A6676);
+			lz_raya_h(L, x + an - 1 - (mayor ? an - 2 : an / 3), s, mayor ? an - 2 : an / 3, RAYA_REGLA);
 		(void)l;
 		if (mayor) {
 			char t[16];

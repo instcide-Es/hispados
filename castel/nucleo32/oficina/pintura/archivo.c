@@ -9,6 +9,10 @@
 #include "formatos.h"
 #include "operaciones.h"
 #include "pdfsal.h"
+#ifdef OFI_HOY
+#include "capas.h"
+#include "hoy.h"
+#endif
 
 #define MAX_ARCHIVO (64u << 20)
 
@@ -87,6 +91,10 @@ int pin_abre(const char *ruta)
 	lam_suelta(&P.img);
 	P.img = n;
 	his_lamina(&P.img, 1);
+#ifdef OFI_HOY
+	/* [Pintura 64] una imagen de una capa; un .ORA, con las suyas */
+	capas_inicia();
+#endif
 	copia(P.ruta, ruta, sizeof P.ruta);
 	/* el formato: el de dentro (o el de la extensión: TGA) */
 	d = so_lee_archivo(ruta, &k, 64, &e);
@@ -94,6 +102,15 @@ int pin_abre(const char *ruta)
 	so_suelta(d);
 	if (!P.formato)
 		P.formato = fi_por_extension(ruta);
+#ifdef OFI_HOY
+	if (P.formato == FI_ORA) {
+		u8 *o = so_lee_archivo(ruta, &k, MAX_ARCHIVO, &e);
+
+		if (o && capas_ora_lee(o, k, err, sizeof err))
+			dice("pintura: las capas de %s no se leen (%s): solo la imagen sumada", sin_carpeta(ruta), err);
+		so_suelta(o);
+	}
+#endif
 	P.cambiado = 0;
 	P.dx = P.dy = 0;
 	P.zoom = 1000;
@@ -117,6 +134,10 @@ int pin_abre(const char *ruta)
 	pin_aviso("Abierta %s (%s, %d x %d%s)", sin_carpeta(ruta), fi_nombre(P.formato), P.img.an, P.img.al,
 		  fi_hay_transparencia(P.img.p, P.img.an, P.img.al) ? ", con transparencia" : "");
 	dice("pintura: abierto %s (%s, %d x %d)", sin_carpeta(ruta), fi_nombre(P.formato), P.img.an, P.img.al);
+#ifdef OFI_HOY
+	if (capas_n() > 1)
+		dice("pintura: con %d capas (la activa, %d)", capas_n(), capas_activa() + 1);
+#endif
 	return 0;
 }
 
@@ -161,13 +182,54 @@ int pin_guarda(const char *ruta, int formato)
 {
 	char err[300], r[600];
 
+	const lamina *im = &P.img;
+#ifdef OFI_HOY
+	lamina plana = { 0 };
+#endif
+
 	herr_fija();
 	copia(r, ruta, sizeof r);
 	pin_ruta_con_ext(r, sizeof r, formato);
-	if (pin_guarda_lamina(&P.img, r, formato, P.calidad, err, sizeof err)) {
+#ifdef OFI_HOY
+	/* [Pintura 64] en .ORA, con las capas; en los demás, lo que se ve */
+	if (formato == FI_ORA) {
+		bufer b = { 0 };
+
+		if (capas_ora_escribe(&b) || b.mal) {
+			buf_suelta(&b);
+			dlg_aviso("No se puede guardar", "No hay memoria para guardar las capas.");
+			return -1;
+		}
+		if (escribe_archivo(r, &b, err, sizeof err)) {
+			buf_suelta(&b);
+			dlg_aviso("No se puede guardar", err);
+			return -1;
+		}
+		dice("pintura: guardado %s (ORA, %d capas, %d x %d, %u octetos)", sin_carpeta(r), capas_n(), P.img.an, P.img.al, b.n);
+		buf_suelta(&b);
+		goto guardada;
+	}
+	if (!capas_simple()) {
+		if (!capas_plana(&plana)) {
+			dlg_aviso("No se puede guardar", "No hay memoria para juntar las capas.");
+			return -1;
+		}
+		im = &plana;
+	}
+#endif
+	if (pin_guarda_lamina(im, r, formato, P.calidad, err, sizeof err)) {
+#ifdef OFI_HOY
+		lam_suelta(&plana);
+#endif
 		dlg_aviso("No se puede guardar", err);
 		return -1;
 	}
+#ifdef OFI_HOY
+	lam_suelta(&plana);
+guardada:
+	if (ui_hoy())
+		rec_quita();	/* (guardada: la copia de recuperación sobra) */
+#endif
 	copia(P.ruta, r, sizeof P.ruta);
 	P.formato = formato;
 	P.cambiado = 0;
@@ -176,6 +238,12 @@ int pin_guarda(const char *ruta, int formato)
 		pin_aviso("Guardada %s (JPG no tiene transparencia: lo transparente va en blanco)", sin_carpeta(r));
 	else if ((formato == FI_PCX) && fi_hay_transparencia(P.img.p, P.img.an, P.img.al))
 		pin_aviso("Guardada %s (PCX no tiene transparencia: lo transparente va en blanco)", sin_carpeta(r));
+#ifdef OFI_HOY
+	else if (capas_n() > 1 && formato != FI_ORA)
+		pin_aviso("Guardada %s (%s: las %d capas, juntas; para guardarlas por separado, .ORA)", sin_carpeta(r), fi_nombre(formato), capas_n());
+	else if (formato == FI_WEBP)
+		pin_aviso("Guardada %s (WebP %s, %d x %d)", sin_carpeta(r), P.calidad > 100 ? "sin pérdida" : "con pérdida", P.img.an, P.img.al);
+#endif
 	else
 		pin_aviso("Guardada %s (%s, %d x %d)", sin_carpeta(r), fi_nombre(formato), P.img.an, P.img.al);
 	return 0;
@@ -198,7 +266,21 @@ int pin_pdf(const char *ruta)
 		if (!iguales(e, "PDF"))
 			anade(r, ".pdf", sizeof r);
 	}
+#ifdef OFI_HOY
+	{
+		lamina pl;
+
+		if (!capas_plana(&pl)) {
+			dlg_aviso("No se puede exportar", "No hay memoria para pasar la imagen a PDF.");
+			return -1;
+		}
+		ok = fi_escribe(&png, pl.p, pl.an, pl.al, FI_PNG, 0, err, sizeof err);
+		lam_suelta(&pl);
+	}
+	if (ok || png.mal) {
+#else
 	if (fi_escribe(&png, P.img.p, P.img.an, P.img.al, FI_PNG, 0, err, sizeof err) || png.mal) {
+#endif
 		buf_suelta(&png);
 		dlg_aviso("No se puede exportar", "No hay memoria para pasar la imagen a PDF.");
 		return -1;
@@ -261,7 +343,20 @@ int pin_fondo(void)
 		ch = 1;
 	cx = (P.img.an - cw) / 2;
 	cy = (P.img.al - ch) / 2;
+#ifdef OFI_HOY
+	{
+		lamina pl;
+
+		r = capas_plana(&pl);
+		if (r) {
+			r = lam_trozo(&trozo, &pl, cx, cy, cw, ch);
+			lam_suelta(&pl);
+		}
+	}
+	if (!r) {
+#else
 	if (!lam_trozo(&trozo, &P.img, cx, cy, cw, ch)) {
+#endif
 		dlg_aviso("Pintura", "No hay memoria para hacer el fondo.");
 		return -1;
 	}

@@ -5,7 +5,12 @@
 #include "so.h"
 #include "texto.h"
 
-enum { FI_NADA, FI_PNG, FI_JPG, FI_BMP, FI_GIF, FI_PCX, FI_ICO, FI_TGA };
+enum { FI_NADA, FI_PNG, FI_JPG, FI_BMP, FI_GIF, FI_PCX, FI_ICO, FI_TGA,
+	/* [Pintura 64] solo con OFI_HOY (formatos_hoy.c y capas.c): WebP (leer
+	 * y escribir), AVIF y HEIC (leer), OpenRaster (las capas) */
+	FI_WEBP, FI_AVIF, FI_HEIC, FI_ORA };
+/* en fi_escribe, la «calidad» de WebP sin pérdida */
+#define FI_SIN_PERDIDA 101
 #define FI_MAX_LADO 4096
 #define FI_MAX_PUNTOS (4096u * 4096u)
 
@@ -38,6 +43,14 @@ u32 *fi_lee(const u8 *d, u32 n, int pista, int *an, int *al, char *err, u32 cabe
  *  PCX: versión 5, RLE; sobre blanco; con 256 colores o menos, un plano de
  *       8 bits con la paleta del final; si no, tres planos de 8 bits. */
 int fi_escribe(bufer *b, const u32 *px, int an, int al, int f, int calidad, char *err, u32 cabe);
+
+#ifdef OFI_HOY
+/* [Pintura 64] formatos_hoy.c: WebP, AVIF y HEIC con la biblioteca de las
+ * imágenes de Hispa-64 (multimedia/comun/imagenes.h) */
+int fh_por_contenido(const u8 *d, u32 n);
+u32 *fh_lee(int f, const u8 *d, u32 n, int *an, int *al, char *err, u32 cabe);
+int fh_webp(bufer *b, const u32 *px, int an, int al, int calidad);
+#endif
 
 /* ¿hay algún punto que no sea opaco del todo? */
 int fi_hay_transparencia(const u32 *px, int an, int al);

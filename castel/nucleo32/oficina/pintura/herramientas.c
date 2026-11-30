@@ -8,6 +8,9 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "pintura.h"
+#ifdef OFI_HOY
+#include "capas.h"
+#endif
 #include "letras.h"
 #include "operaciones.h"
 
@@ -283,14 +286,25 @@ void sel_pega(const lamina *o, int x, int y, const char *que)
 		lamina n, antes;
 		int an = o->an > P.img.an ? o->an : P.img.an, al = o->al > P.img.al ? o->al : P.img.al;
 
-		if (!op_lienzo(&P.img, &n, an, al, P.c2)) {
-			pin_aviso("No hay memoria para agrandar el lienzo a %d x %d", an, al);
-			return;
+#ifdef OFI_HOY
+		/* [Pintura 64] con varias capas, todas crecen */
+		if (capas_n() > 1) {
+			if (!capas_lienzo(an, al, P.c2, "Agrandar el lienzo")) {
+				pin_aviso("No hay memoria para agrandar el lienzo a %d x %d", an, al);
+				return;
+			}
+		} else
+#endif
+		{
+			if (!op_lienzo(&P.img, &n, an, al, P.c2)) {
+				pin_aviso("No hay memoria para agrandar el lienzo a %d x %d", an, al);
+				return;
+			}
+			antes = P.img;
+			P.img = n;
+			his_lamina(&P.img, 0);
+			his_entera("Agrandar el lienzo", &antes);
 		}
-		antes = P.img;
-		P.img = n;
-		his_lamina(&P.img, 0);
-		his_entera("Agrandar el lienzo", &antes);
 		pin_cambio_imagen();
 		pin_aviso("El lienzo ha crecido a %d x %d para que quepa lo pegado", an, al);
 		x = y = 0;
@@ -971,14 +985,24 @@ void herr_sube(const so_suceso *s)
 		if (an != P.img.an || al != P.img.al) {
 			/* (PINTURA32) lo añadido, con el color 2; o transparente, si el
 			 * borrador está en «Deja transparente» */
-			if (!op_lienzo(&P.img, &n, an, al, P.borra_transparente ? 0x00000000u : P.c2)) {
-				dlg_aviso("Pintura", "No hay memoria para un lienzo tan grande.");
-				return;
+#ifdef OFI_HOY
+			if (capas_n() > 1) {
+				if (!capas_lienzo(an, al, P.borra_transparente ? 0x00000000u : P.c2, "Tamaño del lienzo")) {
+					dlg_aviso("Pintura", "No hay memoria para un lienzo tan grande.");
+					return;
+				}
+			} else
+#endif
+			{
+				if (!op_lienzo(&P.img, &n, an, al, P.borra_transparente ? 0x00000000u : P.c2)) {
+					dlg_aviso("Pintura", "No hay memoria para un lienzo tan grande.");
+					return;
+				}
+				antes = P.img;
+				P.img = n;
+				his_lamina(&P.img, 0);
+				his_entera("Tamaño del lienzo", &antes);
 			}
-			antes = P.img;
-			P.img = n;
-			his_lamina(&P.img, 0);
-			his_entera("Tamaño del lienzo", &antes);
 			P.cambiado = 1;
 			pin_cambio_imagen();
 			pin_aviso("Lienzo de %d x %d", an, al);

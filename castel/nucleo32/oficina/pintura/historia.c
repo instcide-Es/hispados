@@ -17,6 +17,10 @@ typedef struct {
 	u32 zn, crudo;
 	int tal_cual;
 	int zona[4];
+#ifdef OFI_HOY
+	int capa;		/* [Pintura 64] la capa del paso */
+	int doc, completo;	/* [Pintura 64] un paso del documento (capas.h) */
+#endif
 } paso_t;
 
 static lamina *L;
@@ -29,6 +33,12 @@ static int en_paso, perdido;
 static paso_t *pila;
 static int n_pila, cabe_pila, actual;
 static u32 tope = 48u << 20, gastado;
+#ifdef OFI_HOY
+static int capa_ahora;
+static u32 version_doc;		/* sube con cada cambio, deshacer y rehacer */
+static his_serializa_f f_serializa;
+static his_restaura_f f_restaura;
+#endif
 
 static void suelta_paso(paso_t *p)
 {
@@ -357,6 +367,9 @@ static int mete(paso_t *p)
 	}
 	pila[n_pila++] = *p;
 	actual = n_pila;
+#ifdef OFI_HOY
+	version_doc++;
+#endif
 	gastado += lo_que_gasta(p);
 	while (gastado > tope && actual > 1)
 		olvida_el_mas_viejo();
@@ -408,6 +421,9 @@ void his_acaba(const char *nombre)
 	}
 	p.n = n_toc;
 	p.crudo = n_toc * TB * 4;
+#ifdef OFI_HOY
+	p.capa = capa_ahora;
+#endif
 	suelta_baldosas();
 	p.z = comprime(buf, p.crudo, &p.zn, &p.tal_cual);
 	so_suelta(buf);
@@ -426,6 +442,9 @@ int his_entera(const char *nombre, lamina *antes)
 	memset(&p, 0, sizeof p);
 	copia(p.nombre, nombre, sizeof p.nombre);
 	p.entera = 1;
+#ifdef OFI_HOY
+	p.capa = capa_ahora;
+#endif
 	p.an = antes->an;
 	p.al = antes->al;
 	p.crudo = (u32)antes->an * (u32)antes->al * 4;
@@ -470,6 +489,51 @@ static int da_la_vuelta(paso_t *p, lamina *l, int *tamano, int zona[4])
 	int tal;
 
 	*tamano = 0;
+#ifdef OFI_HOY
+	if (p->doc) {
+		/* lo de ahora se guarda y lo guardado se pone */
+		u8 *viejo_doc = so_pide(p->crudo ? p->crudo : 1), *ahora;
+		u32 n_ahora = 0;
+
+		if (!viejo_doc)
+			return 0;
+		if (!descomprime(p, viejo_doc) || !f_serializa || !f_restaura) {
+			so_suelta(viejo_doc);
+			return 0;
+		}
+		ahora = f_serializa(p->completo, &n_ahora);
+		if (!ahora) {
+			so_suelta(viejo_doc);
+			return 0;
+		}
+		if (!f_restaura(viejo_doc, p->crudo, p->completo)) {
+			so_suelta(viejo_doc);
+			so_suelta(ahora);
+			return 0;
+		}
+		so_suelta(viejo_doc);
+		z = comprime(ahora, n_ahora, &zn, &tal);
+		so_suelta(ahora);
+		if (!z)
+			return 0;
+		gastado -= lo_que_gasta(p);
+		if (p->tal_cual)
+			so_suelta(p->z);
+		else
+			mz_free(p->z);
+		p->z = z;
+		p->zn = zn;
+		p->tal_cual = tal;
+		p->crudo = n_ahora;
+		gastado += lo_que_gasta(p);
+		*tamano = 1;
+		zona[0] = zona[1] = 0;
+		zona[2] = L->an;
+		zona[3] = L->al;
+		(void)l;
+		return 1;
+	}
+#endif
 	if (p->entera) {
 		lamina n;
 
@@ -557,6 +621,9 @@ int his_deshace(lamina *l, int *tamano, int zona[4])
 	if (!da_la_vuelta(&pila[actual - 1], l, tamano, zona))
 		return 0;
 	actual--;
+#ifdef OFI_HOY
+	version_doc++;
+#endif
 	return 1;
 }
 
@@ -569,6 +636,9 @@ int his_rehace(lamina *l, int *tamano, int zona[4])
 	if (!da_la_vuelta(&pila[actual], l, tamano, zona))
 		return 0;
 	actual++;
+#ifdef OFI_HOY
+	version_doc++;
+#endif
 	return 1;
 }
 
@@ -581,3 +651,64 @@ int his_pasos(void)
 {
 	return n_pila;
 }
+
+#ifdef OFI_HOY
+/* ---- [Pintura 64] las capas ---- */
+u32 his_version(void)
+{
+	return version_doc;
+}
+
+void his_capa(int c)
+{
+	capa_ahora = c;
+}
+
+int his_capa_deshace(void)
+{
+	return actual > 0 && !pila[actual - 1].doc ? pila[actual - 1].capa : -1;
+}
+
+int his_capa_rehace(void)
+{
+	return actual < n_pila && !pila[actual].doc ? pila[actual].capa : -1;
+}
+
+void his_documento_funciones(his_serializa_f s, his_restaura_f r)
+{
+	f_serializa = s;
+	f_restaura = r;
+}
+
+int his_documento(const char *nombre, int completo)
+{
+	paso_t p;
+	u8 *d;
+	u32 n = 0;
+
+	if (en_paso)
+		his_acaba("");
+	if (!f_serializa)
+		return 0;
+	d = f_serializa(completo, &n);
+	if (!d)
+		return 0;
+	memset(&p, 0, sizeof p);
+	copia(p.nombre, nombre, sizeof p.nombre);
+	p.doc = 1;
+	p.completo = completo;
+	p.capa = -1;
+	p.crudo = n;
+	p.z = comprime(d, n, &p.zn, &p.tal_cual);
+	so_suelta(d);
+	if (!p.z)
+		return 0;
+	p.zona[2] = L ? L->an : 0;
+	p.zona[3] = L ? L->al : 0;
+	if (!mete(&p)) {
+		suelta_paso(&p);
+		return 0;
+	}
+	return 1;
+}
+#endif

@@ -98,6 +98,7 @@ static int ultimo_paleta = -1;
 /* lo que hay que pintar */
 static int s_menus, s_barra, s_caja, s_reglas, s_paleta, s_estado, s_desp;
 static int zv[4];			/* la zona de la vista (en la pantalla) */
+static int panel_x_;			/* dónde acaba lo de la vista (y empieza el panel de las capas, en la de hoy) */
 static u32 tics_pintar, peor_pintar;
 
 /* la opción n de «a|b|c» */
@@ -115,6 +116,11 @@ static void opcion_de(const char *ops, int n, char *d, u32 cabe)
 		d[j++] = *ops++;
 	d[j] = 0;
 }
+
+#ifdef OFI_HOY
+static void abre_menu(int m);
+#include "ventana_hoy.inc"
+#endif
 
 /* ===================================================================== */
 /*  Lo pequeño                                                           */
@@ -316,6 +322,12 @@ static void arma_barra(void)
 		fmt(b->texto, sizeof b->texto, "%d,%d %%", P.zoom / 10, P.zoom % 10);
 	else
 		fmt(b->texto, sizeof b->texto, "%d %%", P.zoom / 10);
+#ifdef OFI_HOY
+	if (hoy()) {
+		arma_herr_hoy();
+		estado_cinta();
+	}
+#endif
 }
 
 /* ===================================================================== */
@@ -381,6 +393,14 @@ static void abre_menu(int m)
 	}
 	texto_menu(m, t, sizeof t, &g);
 	menu_abierto = m;
+#ifdef OFI_HOY
+	if (hoy()) {
+		abre_menu_hoy(m, t, g);
+		s_menus = 1;
+		P.sucio = 1;
+		return;
+	}
+#endif
 	so_menu(P.v, x0, ui_alto_menus(), t, g, (ETIQ_MENU + (u32)m) | CON_FLECHAS);
 	s_menus = 1;
 	P.sucio = 1;
@@ -391,17 +411,31 @@ static void abre_menu(int m)
 /* ===================================================================== */
 static void coloca(void)
 {
-	int y = ui_alto_menus();
+	int y = ui_alto_menus(), der = 0;
 
-	y_barra = P.ver_opciones ? y : -1000;
-	if (P.ver_opciones)
-		y += ui_alto_barra();
+#ifdef OFI_HOY
+	if (hoy()) {
+		/* la cinta (con lo de la herramienta en su pestaña) */
+		y = ui_cinta_alto(&cinta);
+		y_barra = -1000;
+		der = panel_an();
+	} else
+#endif
+	{
+		y_barra = P.ver_opciones ? y : -1000;
+		if (P.ver_opciones)
+			y += ui_alto_barra();
+	}
 	y_cuerpo = y;
 	y_estado = P.l.al - (P.ver_estado ? ui_alto_estado() : 0);
 	y_pal = y_estado - (P.ver_paleta ? PAL_AL : 0);
 	x_vista = (P.ver_caja ? CAJA : 0) + (P.ver_reglas ? regla_ancho() : 0);
 	y_vista = y_cuerpo + (P.ver_reglas ? regla_alto() : 0);
-	vista_coloca(x_vista, y_vista, P.l.an - x_vista - UI_DESP, y_pal - y_vista - UI_DESP);
+	panel_x_ = P.l.an - der;
+#ifdef OFI_HOY
+	panel_x = panel_x_;
+#endif
+	vista_coloca(x_vista, y_vista, panel_x_ - x_vista - UI_DESP, y_pal - y_vista - UI_DESP);
 	desp_v.x = VI.x + VI.an;
 	desp_v.y = VI.y;
 	desp_v.an = UI_DESP;
@@ -790,7 +824,7 @@ static void pinta_reglas(lienzo *L)
 	if (!P.ver_reglas)
 		return;
 	lz_rect(L, x_vista - regla_ancho(), y_cuerpo, regla_ancho(), regla_alto(), UI_FONDO);
-	regla_pinta(L, 1, x_vista, y_cuerpo, P.l.an - x_vista, regla_alto(), raton_x);
+	regla_pinta(L, 1, x_vista, y_cuerpo, panel_x_ - x_vista, regla_alto(), raton_x);
 	regla_pinta(L, 0, x_vista - regla_ancho(), y_vista, regla_ancho(), y_pal - y_vista, raton_y);
 }
 
@@ -808,13 +842,26 @@ void pin_pinta(void)
 	geo = P.l.an ^ P.l.al << 12 ^ y_vista << 24 ^ x_vista << 20;
 	if (todo || s_barra)
 		arma_barra();
+#ifdef OFI_HOY
+	if (hoy()) {
+		if (todo || s_menus || s_barra) {
+			ui_cinta_pinta(&P.l, 0, 0, P.l.an, &cinta, c_encima, c_pulsado, c_encima_p, c_encima_r, c_pulsado_r);
+			ui_cinta_dice(&cinta, "pintura");
+			if (!todo)
+				al_sistema(0, 0, P.l.an, ui_cinta_alto(&cinta));
+		}
+	} else {
+#endif
 	if (todo || s_menus) {
 		ui_barra_menus(&P.l, 0, 0, P.l.an, MENUS, menu_abierto, encima_menu);
 		lz_raya_h(&P.l, 0, ui_alto_menus() - 1, P.l.an, UI_RAYA);
 		if (!todo)
 			al_sistema(0, 0, P.l.an, ui_alto_menus());
 	}
-	if (P.ver_opciones && (todo || s_barra)) {
+#ifdef OFI_HOY
+	}
+#endif
+	if (P.ver_opciones && y_barra >= 0 && (todo || s_barra)) {
 		ui_barra(&P.l, 0, y_barra, P.l.an, barra, n_barra, encima_barra, pulsado_barra);
 		if (!todo)
 			al_sistema(0, y_barra, P.l.an, y_barra + ui_alto_barra());
@@ -825,6 +872,19 @@ void pin_pinta(void)
 			al_sistema(0, y_cuerpo, CAJA, y_pal);
 	}
 	if (todo) {
+#ifdef OFI_HOY
+		if (hoy()) {
+			/* (para las pruebas: dónde cae el punto 0, 0 de la imagen) */
+			static int ox_dicho = -99999, oy_dicho, zoom_dicho;
+
+			if (VI.ox != ox_dicho || VI.oy != oy_dicho || P.zoom != zoom_dicho) {
+				ox_dicho = VI.ox;
+				oy_dicho = VI.oy;
+				zoom_dicho = P.zoom;
+				dice("pintura: lienzo en x=%d y=%d (%d x %d, zoom %d); la paleta en y=%d", VI.ox, VI.oy, P.img.an, P.img.al, P.zoom / 10, y_pal);
+			}
+		}
+#endif
 		vista_pinta(&P.l, VI.x, VI.y, VI.x + VI.an, VI.y + VI.al);
 		pinta_desp(&P.l);
 	} else {
@@ -842,10 +902,18 @@ void pin_pinta(void)
 	if (P.ver_reglas && (todo || s_reglas)) {
 		pinta_reglas(&P.l);
 		if (!todo) {
-			al_sistema(x_vista - regla_ancho(), y_cuerpo, P.l.an, y_cuerpo + regla_alto());
+			al_sistema(x_vista - regla_ancho(), y_cuerpo, panel_x_, y_cuerpo + regla_alto());
 			al_sistema(x_vista - regla_ancho(), y_vista, x_vista, y_pal);
 		}
 	}
+#ifdef OFI_HOY
+	if (hoy() && ver_capas && (todo || s_capas)) {
+		pinta_panel(&P.l);
+		if (!todo)
+			al_sistema(panel_x, y_cuerpo, P.l.an, y_pal);
+	}
+	s_capas = 0;
+#endif
 	if (P.ver_paleta && (todo || s_paleta)) {
 		pinta_paleta(&P.l);
 		if (!todo)
@@ -899,6 +967,23 @@ void pin_aplica(int que, int a, int b, double g, const char *nombre)
 	} else
 		herr_fija();
 	memset(&n, 0, sizeof n);
+#ifdef OFI_HOY
+	/* [Pintura 64] con varias capas, lo que cambia la forma de la imagen
+	 * entera va a todas (los colores, solo a la activa) */
+	if (!s && capas_n() > 1 && que != A_INVIERTE && que != A_GRISES && que != A_BRILLO && que != A_LIMPIA) {
+		if (!capas_aplica_todas(que, a, b, g, nombre)) {
+			dlg_aviso("Pintura", "No hay memoria para hacerlo en todas las capas (o la imagen pasaría de 4096 x 4096 puntos).");
+			return;
+		}
+		if (que == A_RECORTA)
+			sel_nada();
+		pin_cambio_imagen();
+		pin_titulo();
+		pin_aviso("%s (las %d capas)", nombre, capas_n());
+		pin_repinta_todo();
+		return;
+	}
+#endif
 	{
 		lamina *o = s ? s : &P.img;
 
@@ -991,6 +1076,15 @@ static void deshaz(int rehaz)
 		char q[48];
 
 		copia(q, que, sizeof q);
+#ifdef OFI_HOY
+		/* [Pintura 64] el paso fue en otra capa: a ella */
+		{
+			int c = rehaz ? his_capa_rehace() : his_capa_deshace();
+
+			if (c >= 0 && c != capas_activa())
+				capas_elige(c);
+		}
+#endif
 		if (!(rehaz ? his_rehace(&P.img, &tam, z) : his_deshace(&P.img, &tam, z))) {
 			pin_aviso(rehaz ? "No hay nada que rehacer" : "No hay nada que deshacer");
 			return;
@@ -1281,6 +1375,10 @@ static void tecla(const so_suceso *s)
 	}
 	if (herr_tecla_caja(s))
 		return;
+#ifdef OFI_HOY
+	if (hoy() && tecla_capas(s))
+		return;
+#endif
 	if (ctrl && k >= 1 && k <= 26) {
 		switch (k + 'a' - 1) {
 		case 'u': pin_orden(O_NUEVO); return;
@@ -1417,8 +1515,29 @@ static void raton(const so_suceso *s)
 		else if (s->clase == SO_SUBE)
 			herr_sube(s);
 		s_barra = s->clase == SO_SUBE;
+#ifdef OFI_HOY
+		s_capas = s->clase == SO_SUBE;	/* (la miniatura de la capa) */
+#endif
 		return;
 	}
+#ifdef OFI_HOY
+	if (hoy()) {
+		if (s->y < ui_cinta_alto(&cinta)) {
+			sale_de_la_vista();
+			sale_panel();
+			raton_cinta(s);
+			return;
+		}
+		sale_cinta();
+		if (ver_capas && s->x >= panel_x && s->y >= y_cuerpo && s->y < y_pal) {
+			sale_de_la_vista();
+			pon_globo(NULL, 0, 0);
+			raton_panel(s);
+			return;
+		}
+		sale_panel();
+	} else
+#endif
 	/* la barra de menús */
 	if (s->y < ui_alto_menus()) {
 		int m = ui_menu_en(MENUS, 0, s->x, NULL);
@@ -1618,6 +1737,16 @@ static void rueda(const so_suceso *s)
 			P.sucio = 1;
 		return;
 	}
+#ifdef OFI_HOY
+	if (hoy() && ver_capas && s->x >= panel_x && s->y >= y_cuerpo && s->y < y_pal) {
+		panel_primera += s->pasos > 0 ? -1 : 1;
+		if (panel_primera < 0)
+			panel_primera = 0;
+		s_capas = 1;
+		P.sucio = 1;
+		return;
+	}
+#endif
 	if (s->mods & SO_CON_CONTROL) {
 		int z = P.zoom, i, n = s->pasos > 0 ? s->pasos : -s->pasos;
 
@@ -1675,6 +1804,23 @@ static void menu_elegido(const so_suceso *s)
 		elige_contexto(s->opcion);
 		return;
 	}
+#ifdef OFI_HOY
+	if (et == ETIQ_OPACIDAD) {
+		elige_opacidad(s->opcion);
+		return;
+	}
+	if (et == ETIQ_FUERA) {
+		ui_pestana *pe = &cinta.p[cinta.activa];
+
+		P.sucio = 1;
+		if (s->opcion >= 0 && s->opcion < 64) {
+			ui_boton *b = &pe->b[fuera_orden[s->opcion]];
+
+			pulsa_cinta(b, 0, cinta.x_fuera, cinta.y_fuera + cinta.al_botones - ui_esc(8));
+		}
+		return;
+	}
+#endif
 	if (et >= ETIQ_LISTA && et < ETIQ_LISTA + O_N) {
 		pulsado_barra = -1;
 		elige_de_lista((int)(et - ETIQ_LISTA), s->opcion);
@@ -1753,6 +1899,9 @@ static void lee_letras_usuario(void)
 
 static void limpia(void)
 {
+#ifdef OFI_HOY
+	capas_suelta();
+#endif
 	his_suelta();
 	lam_suelta(&P.img);
 	lam_suelta(&P.papel);
@@ -1767,7 +1916,23 @@ static void bucle(void)
 	so_suceso s;
 
 	while (!P.sale) {
-		int hay = so_lee_suceso(P.v, &s, !P.sucio && !herr_arrastrando());
+		int hay;
+
+#ifdef OFI_HOY
+		if (hoy() && !P.sucio && !herr_arrastrando() && !herr_quieto()) {
+			/* [Pintura 64] esperar hasta la copia siguiente (si hay algo que copiar) */
+			u32 v = his_version(), ms = rec_plazo(v, P.cambiado ? v ^ 0x80000000u : v);
+
+			if (ms == 0 && !P.cuadro && !his_en_paso()) {
+				copia_recupera();
+				continue;
+			}
+			hay = ms == 0xFFFFFFFFu || ms == 0 ? so_lee_suceso(P.v, &s, 1) : so_lee_suceso_plazo(P.v, &s, ms);
+			if (!hay)
+				continue;
+		} else
+#endif
+		hay = so_lee_suceso(P.v, &s, !P.sucio && !herr_arrastrando());
 
 		if (!hay) {
 			if (P.sucio)
@@ -1795,6 +1960,12 @@ static void bucle(void)
 		case SO_FOCO: pin_repinta_todo(); break;
 		case SO_SALE:
 			sale_de_la_vista();
+#ifdef OFI_HOY
+			if (hoy()) {
+				sale_cinta();
+				sale_panel();
+			}
+#endif
 			if (encima_barra >= 0 || encima_herr >= 0 || encima_pal >= 0 || encima_menu >= 0) {
 				encima_barra = encima_herr = encima_pal = encima_menu = -1;
 				pon_globo(NULL, 0, 0);
@@ -1826,7 +1997,14 @@ static void bucle(void)
 
 int pintura_ventana(const char *archivo)
 {
+#ifdef OFI_HOY
+	/* [Pintura 64] el tema y la letra de los ajustes (antes que la ventana) */
+	hoy_inicia("pintura");
+#endif
 	valores_de_siempre();
+#ifdef OFI_HOY
+	P.tam_ui = hoy_letra();
+#endif
 	lee_letras_usuario();
 	{
 		char u = so_unidad_sistema();
@@ -1844,6 +2022,9 @@ int pintura_ventana(const char *archivo)
 		return 1;
 	}
 	his_lamina(&P.img, 1);
+#ifdef OFI_HOY
+	capas_inicia();
+#endif
 	if (archivo && archivo[0])
 		pin_abre(archivo);
 	pin_titulo();
@@ -1851,7 +2032,21 @@ int pintura_ventana(const char *archivo)
 		pin_aviso("%s", herr_ayuda(P.herr));
 	pin_repinta_todo();
 	dice("pintura: lista (%dx%d)", P.l.an, P.l.al);
+#ifdef OFI_HOY
+	if (hoy()) {
+		static rec_pendiente rp;
+
+		dice("pintura: tema %s, letra %d", ui_t->nombre, hoy_letra_actual());
+		if (rec_busca(&rp))
+			dlg_recuperar(&rp);
+	}
+#endif
 	bucle();
+#ifdef OFI_HOY
+	/* (fuera sin guardar porque se ha dicho «No guardar», o guardada: la copia sobra) */
+	if (hoy() && !P.cambiado)
+		rec_quita();
+#endif
 	dice("pintura: adiós");
 	limpia();
 	so_cierra_ventana(P.v);
