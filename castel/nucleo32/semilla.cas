@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -1250,6 +1250,21 @@ módulo Semilla
         imprimir1("acpi: el servicio de ACPI (ACPI.BIN) en marcha, la tarea %u\n", t.id)
     fin
 
+    ; (CONSOLAS-RÁPIDAS) la PAT para la pantalla (combina.cas): «pantalla=uc»
+    ; (sin caché a la fuerza, para medir) o «pantalla=wb» (como hasta la 0.8.16)
+    función prepara_combinada()
+        ; («componer=antes»: las copias hacia atrás y sin saltarse lo tapado, como
+        ; hasta la 0.8.16; solo para medir lo que se gana)
+        Grafico.copia_antigua := buscar(línea_del_cargador(), "componer=antes") <> nulo
+        si buscar(línea_del_cargador(), "pantalla=uc") <> nulo entonces
+            Combina.prepara(1)
+        sino si buscar(línea_del_cargador(), "pantalla=wb") <> nulo entonces
+            Combina.prepara(2)
+        sino
+            Combina.prepara(0)
+        fin
+    fin
+
     función principal(): byte
         variable malo: puntero a nat32
         variable pse: puntero a nat32           ; (UEFI) pruebapse36
@@ -1269,6 +1284,7 @@ módulo Semilla
             escribir("*** no se puede encender la paginación. El núcleo se para.\n")
             devolver 12
         fin
+        prepara_combinada()                     ; (CONSOLAS-RÁPIDAS) la pantalla con escritura combinada (combina.cas)
         prepara_tareas()
         prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()

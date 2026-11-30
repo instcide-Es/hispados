@@ -185,6 +185,9 @@ módulo Ventanas
     público variable alto_barra: ent32          ; lo que ocupa abajo la barra de tareas (no lo tapa una maximizada)
     público variable alto_dock: ent32           ; (dock) lo que ocupa el dock encima de ella (DATO_ALTO_LIBRE)
     público variable composiciones: nat32       ; las veces que se ha recompuesto un trozo
+    público variable ciclos_componer: nat32     ; (CONSOLAS-RÁPIDAS) lo que ha tardado el último componer_ya (ciclos del TSC: el reloj en µs va de tic en tic en algunas máquinas virtuales)
+    público variable ciclos_componer_máx: nat32 ; (CONSOLAS-RÁPIDAS) el mayor desde que se preguntó (la 250/9)
+    público variable tapados: nat32             ; (CONSOLAS-RÁPIDAS) trozos que no han hecho falta (el tapiz o ventanas tapadas)
     público variable en_tapiz: bool             ; (MENÚ) lo último que se ha pulsado es el tapiz (Alt+F4: «Apagar el equipo»)
     ; (USUARIOS) la pantalla de entrada (entrada.cas): mientras está, va por
     ; delante de todas (también de las que se hagan luego) y se lleva todas
@@ -676,8 +679,12 @@ módulo Ventanas
     ; se cambia: eso lo hace el firmware)
     público variable atenuar: nat32 = 256
     función al_cristal(x: ent32, yy: ent32, ref origen: Lienzo, ox: ent32, oy: ent32, an: ent32, al: ent32)
-        copiar_lienzo(pantalla, x, yy, origen, ox, oy, an, al)
-        si atenuar < 256 entonces oscurecer(pantalla, x, yy, an, al, atenuar) fin
+        ; (CONSOLAS-RÁPIDAS) oscurecido por el camino: nunca se lee de la pantalla
+        si atenuar < 256 entonces
+            copiar_oscurecido(pantalla, x, yy, origen, ox, oy, an, al, atenuar)
+        sino
+            copiar_lienzo(pantalla, x, yy, origen, ox, oy, an, al)
+        fin
     fin
 
     ; un trozo recompuesto, a la pantalla: lo que no tapan las piezas, tal
@@ -786,9 +793,19 @@ módulo Ventanas
         ctrl_antes := c
     fin
 
+    ; (CONSOLAS-RÁPIDAS) ¿tapa la ventana todo el rectángulo, sin dejar ver
+    ; nada de debajo? (ni transparente ni por sus esquinas redondas)
+    función tapa_todo(ref v: Ventana, x: ent32, yy: ent32, an: ent32, al: ent32): bool
+        variable arriba: ent32
+        si no se_ve(v) o v.banderas yb TRASLÚCIDA <> 0 entonces devolver falso fin
+        arriba := v.py
+        si suelta(v) entonces arriba := v.py + RADIO fin
+        devolver x >= v.px y yy >= arriba y x + an <= v.px + v.ancho y yy + al <= v.py + v.alto
+    fin
+
     ; recompone lo sucio: al doble búfer y, de ahí, a la pantalla
     función componer()
-        variable i, k: nat32
+        variable i, k, primera: nat32
         variable x, yy, an, al: ent32
         variable cambió: bool
         construye_piezas()                      ; (PUNTEROS)
@@ -804,8 +821,25 @@ módulo Ventanas
             yy := sy[i]
             an := sa[i]
             al := sl[i]
-            copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
-            k := 0
+            ; (CONSOLAS-RÁPIDAS) desde la de más adelante que lo tapa todo: lo
+            ; de debajo (el tapiz, las otras) no se ve. A pantalla completa (un
+            ; juego, un emulador) es la mitad de lo que se copiaba
+            primera := 0
+            k := cuántas
+            mientras k > 0 hacer
+                k := k - 1
+                si tapa_todo(ventanas[orden[k]], x, yy, an, al) y no copia_antigua entonces
+                    primera := k + 1
+                    k := 0
+                fin
+            fin
+            si primera = 0 entonces
+                copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
+            sino
+                primera := primera - 1
+                tapados := tapados + 1
+            fin
+            k := primera
             mientras k < cuántas hacer
                 si se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
                 k := k + 1
@@ -2414,10 +2448,21 @@ módulo Ventanas
     ; (MULTIMEDIA) componer ya (lo que haya cambiado), sin esperar al pulso:
     ; desde la llamada 250, justo después del retrazo
     público función componer_ya()
+        variable t0: nat32
         tomar(cerrojo)
         sincro_tic := tics ob 1
+        t0 := tsc_bajo()
         componer()
+        ciclos_componer := tsc_bajo() - t0     ; (CONSOLAS-RÁPIDAS) para el contador de las consolas (la 250/9)
+        si ciclos_componer > ciclos_componer_máx entonces ciclos_componer_máx := ciclos_componer fin
         soltar(cerrojo)
+    fin
+
+    ; (CONSOLAS-RÁPIDAS) los 32 bits bajos del TSC
+    función tsc_bajo(): nat32
+        ensamblador
+            db 0x0F, 0x31               ; rdtsc
+        fin
     fin
 
     ; cambia de sitio y de medida una ventana (con marco, la medida es la de

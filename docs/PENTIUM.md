@@ -13257,7 +13257,7 @@ públicos de sus archivos; el procesador es el Z80 de Hispa-System (`z80.c`).
   pruebas. `prueba/zx_haz.py` los empaqueta en `.Z80` (1, 2 y 3), `.SNA`,
   `.TAP` y `.TZX`.
 
-### El paquete «consolas» 1.0
+### El paquete «consolas» 1.1
 
 Tipo juegos, sin firmar: `\HISPA\JUEGOS\HISPANES.BIN`, `HISPASMS.BIN` e
 `HISPAZX.BIN`, los cartuchos en `\HISPA\JUEGOS\NES` y `SMS`, `PRUEBA48.Z80` y
@@ -13288,6 +13288,45 @@ aviso y el diálogo) y las recuerda, la P del teclado español mueve la casilla,
 F1, PRUEB128.Z80 con el guion (las sumas del anfitrión y la pantalla punto
 por punto), el AY por la tarjeta sin cortes, el DualShock 4 de mentira como
 Kempston y el joystick guardado por programa.
+
+### La pantalla completa, tan fluida como la ventana (consolas 1.1)
+
+En el Acer One 10 (Atom Z3735F, GOP de 800 x 600) los emuladores perdían
+muchos cuadros a pantalla completa. Las causas, todas del sistema (valen
+también para el escritorio y los juegos de Windows):
+
+1. **La pantalla iba sin caché (UC).** Sus páginas eran normales (PAT 0), así
+   que mandaba el MTRR del firmware, que deja la memoria de la gráfica sin
+   caché: cada escritura de 4 octetos, un viaje suelto por el bus. Ahora
+   (`combina.cas`) la entrada 1 de la PAT es WC (escritura combinada, como
+   Linux) y la pantalla va con PWT; en los Intel de la familia 6 de antes del
+   Core 2 (la errata de la PAT), un MTRR variable WC si la zona no la toca otro
+   MTRR y está alineada. Lo que ha hecho, y lo que decían los MTRR, al
+   registro del arranque. Nunca se lee de la pantalla (el brillo bajado de
+   la tableta la leía: ahora se oscurece al copiar).
+2. **Las copias iban hacia atrás.** `copiar_lienzo` usaba `std; rep movsd`
+   siempre que el destino estaba por encima del origen, aunque fueran
+   lienzos distintos: la pantalla (0xE0000000) y el doble búfer (el montón)
+   siempre lo están, y lo de los programas (0x40000000) también. Hacia atrás
+   no hay camino rápido de las cadenas. Ahora, solo si se pisan de verdad.
+3. **Se componía lo tapado.** Cada trozo sucio copiaba el tapiz y todas las
+   ventanas; ahora empieza por la de más adelante que lo tapa entero (sin
+   transparencia ni esquinas): a pantalla completa, una copia en vez de dos.
+
+En las consolas (1.1): **F9** (o Ver > Contador de cuadros, o `/FPS`) enseña
+las imágenes por segundo, los cuadros de la consola, lo que tarda cada imagen y
+si la pantalla es WC; cada parte (emular, pintar, subir, componer: la 250/9)
+va al puerto serie y al registro del arranque (la 250/10), a los 5 s de
+cambiar de modo y luego cada 30 s. A pantalla completa la imagen va a escala
+entera, centrada con bordes negros (nítida y barata), o **estirada** con su
+proporción (Ver > Pantalla completa estirada, o `/ESTIRAR`), con tablas de
+columnas y filas (nada de dividir por punto).
+
+Para medir: `pantalla=mide` en la línea del cargador apunta lo que cuesta
+escribir la pantalla entera sin caché y con escritura combinada, hacia
+delante y hacia atrás, en la RAM y leerla (la mejor de tres, en el TSC);
+`pantalla=uc` la pone sin caché a la fuerza y `componer=antes` copia como
+hasta la 0.8.16 (`pantalla=wb`: lo que digan los MTRR).
 
 ### Lo que falta
 

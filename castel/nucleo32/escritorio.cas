@@ -4827,6 +4827,7 @@ módulo Escritorio
         con_imagen := p = nulo                  ; (MIRADOR) la imagen de FONDO.HPM, si la hay (y no se dice otro)
         tapiz_pedido := 0
         si no pon_modo(an, al, bits) entonces devolver 0 fin
+        si buscar(línea_del_cargador(), "pantalla=mide") <> nulo entonces mide_pantalla() fin     ; (CONSOLAS-RÁPIDAS) lo que cuesta escribirla (combina.cas)
         si no prepara_ventanas() entonces
             escribir("escritorio: no hay memoria para la pantalla\n")
             devolver 0
