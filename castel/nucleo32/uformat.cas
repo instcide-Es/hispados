@@ -8,7 +8,8 @@
 ;
 ;  Sin /FAT16 ni /FAT32, el que tenía (o el que va con su tamaño). /COMPLETO:
 ;  antes, cada sector se escribe a cero y se lee otra vez (los que fallan
-;  quedan como malos); si no, el rápido. exFAT no: el sistema no lo escribe.
+;  quedan como malos); si no, el rápido. exFAT y NTFS no (se leen y se
+;  escriben, pero el formato se lo da Windows).
 ;  Nunca la unidad del sistema ni la memoria de arranque (lo dice el
 ;  núcleo); hace falta el modo administrador (lo pregunta el núcleo), y si
 ;  la unidad tiene algo, escribir BORRAR. Al acabar, la unidad está otra vez,
@@ -58,7 +59,7 @@ módulo UFormat
             sino si iguales(pal, "/FAT32") entonces
                 fat := 32
             sino si iguales(pal, "/EXFAT") o iguales(pal, "/NTFS") entonces
-                escribir("Este sistema no sabe escribir exFAT ni NTFS: solo FAT16 y FAT32.\n")
+                escribir("FORMATEAR solo da formato FAT16 o FAT32 (en exFAT y NTFS se lee y se escribe, pero su formato lo da Windows).\n")
                 devolver 1
             sino si iguales(pal, "/COMPLETO") entonces
                 completo := cierto

@@ -391,10 +391,18 @@ módulo NtfsEsc
     ; hecho: su tipo, su nombre...), en su sitio por orden (tipo, nombre y, si
     ; no es residente, primer VCN); le da su número (instance). Da dónde ha
     ; quedado, o NINGUNO si no cabe.
+    ; (los arreglos grandes, fuera de la pila: la del núcleo es de 8 K, y todo va con el cerrojo de fat.cas)
+    variable mete_u: arreglo [256] de nat16
+    variable orden_l: arreglo [256] de nat32
+    variable fn_g: arreglo [600] de byte
+    variable fn_info: arreglo [64] de byte
+    variable u_g: arreglo [256] de nat16
+
     función mete(v: nat32, b: puntero a byte, a: puntero a byte, l: nat32): nat32
         variable off, t, ty, usado, nl, i: nat32
         variable c: ent32
-        variable u: arreglo [256] de nat16
+        variable u: puntero a nat16
+        u := dirección(mete_u[0])
         t := p32(b + 28)
         usado := p32(b + 24)
         si l > t - usado entonces devolver NINGUNO fin
@@ -607,8 +615,9 @@ módulo NtfsEsc
         variable k, OA, n, i, j, l, x, v, off: nat32
         variable c: ent32
         variable usados: nat32
-        variable orden: arreglo [256] de nat32  ; (dónde está cada entrada en lbuf)
+        variable orden: puntero a nat32         ; (dónde está cada entrada en lbuf)
         v := inos[s].v
+        orden := dirección(orden_l[0])
         ; ¿le quedan extensiones con algo dentro?
         usados := 0
         k := 1
@@ -3476,8 +3485,8 @@ módulo NtfsEsc
     ; carpeta d (en la casilla S_DIR). Deja su registro en f. Da 0 o el error.
     función crea(v: nat32, d: nat32, carpeta: bool, ref f: nat32): nat32
         variable sec, k, off, segid, l, fl, el, val, ri, d_sec, r: nat32
-        variable b, dr: puntero a byte
-        variable fn: arreglo [600] de byte
+        variable b, dr, fn: puntero a byte
+        fn := dirección(fn_g[0])
         ; ¿ya está? (sin distinguir mayúsculas)
         si idx_busca(S_DIR, dirección(nom_u[0]), nom_n, falso) entonces devolver YA_EXISTE fin
         si fallo entonces devolver MAL fin
@@ -3602,10 +3611,11 @@ módulo NtfsEsc
     ; $FILE_NAME (como hace Windows al cambiar el tamaño). Da 0 o el error.
     función al_día_nombres(): nat32
         variable k, off, d, r: nat32
-        variable b, fv: puntero a byte
-        variable fn: arreglo [64] de byte
-        variable u: arreglo [256] de nat16
+        variable b, fv, fn: puntero a byte
+        variable u: puntero a nat16
         variable nl, i: nat32
+        fn := dirección(fn_info[0])
+        u := dirección(u_g[0])
         si no info_repetida(S_ARCH, fn) entonces devolver MAL fin
         k := 0
         mientras k < inos[S_ARCH].n hacer
@@ -3615,14 +3625,14 @@ módulo NtfsEsc
                 si p32(b + off) = AT_NOMBRE y b[off + 8] = 0 entonces
                     fv := b + off + p16(b + off + 20)
                     ; (lo que mide, también en el $FILE_NAME del registro)
-                    si copiar_si_cambia(fv + 40, dirección(fn[40]), 16) entonces inos[S_ARCH].cambio[k] := cierto fin
+                    si copiar_si_cambia(fv + 40, fn + 40, 16) entonces inos[S_ARCH].cambio[k] := cierto fin
                     d := p32(fv)
                     nl := fv[64]
                     para i desde 0 hasta nl - 1 hacer u[i] := p16(fv + 66 + i * 2) fin
                     si d <> inos[S_ARCH].base entonces
                         r := carga(S_DIR, inos[S_ARCH].v, d)
                         si r = 0 entonces
-                            r := idx_pon_info(S_DIR, dirección(u[0]), nl, fn)
+                            r := idx_pon_info(S_DIR, u, nl, fn)
                             si r = 0 y no guarda(S_DIR) entonces r := MAL fin
                         fin
                         ; (un nombre que no está en su carpeta: lo arreglará chkdsk; no se para por él)
@@ -3955,8 +3965,9 @@ módulo NtfsEsc
     función quita_nombres(v: nat32, d: nat32, ref quedan: nat32): nat32
         variable k, off, r, esp, nl, i, quitados: nat32
         variable b, fv: puntero a byte
-        variable u: arreglo [256] de nat16
+        variable u: puntero a nat16
         variable hallado: bool
+        u := dirección(u_g[0])
         ; el nombre que se ha dicho: ¿de qué espacio?
         esp := NINGUNO
         k := 0
@@ -3991,7 +4002,7 @@ módulo NtfsEsc
                         si p32(fv) = d y p16(fv + 4) = 0 y no es_el_nuevo(fv) y (es_comp(v, fv) o ((esp = 1 o esp = 2) y (fv[65] = 1 o fv[65] = 2) y fv[65] <> esp)) entonces
                             nl := fv[64]
                             para i desde 0 hasta nl - 1 hacer u[i] := p16(fv + 66 + i * 2) fin
-                            r := idx_quita(S_DIR, dirección(u[0]), nl)
+                            r := idx_quita(S_DIR, u, nl)
                             si r <> 0 y r <> NO_HAY entonces devolver r fin
                             quita(b, off)
                             inos[S_ARCH].cambio[k] := cierto
@@ -4194,8 +4205,8 @@ módulo NtfsEsc
     público función renombra(v: nat32, vieja: puntero a byte, nueva: puntero a byte): nat32
         variable r, f, d1, d2, s2, quedan, fl, el, l, k, f_sec, d2_sec, bl: nat32
         variable carpeta, c2: bool
-        variable p, b: puntero a byte
-        variable fn: arreglo [600] de byte
+        variable p, b, fn: puntero a byte
+        fn := dirección(fn_g[0])
         r := puede(v)
         si r <> 0 entonces devolver r fin
         si no parte_ruta(vieja) entonces devolver PROTEGIDO fin
@@ -4236,15 +4247,15 @@ módulo NtfsEsc
         si no ensucia(v) entonces devolver MAL fin
         ; el $FILE_NAME nuevo (con lo de siempre del archivo)
         pon_hora()
-        fl := hace_fn(dirección(fn[0]), d2, d2_sec, carpeta, 0)
-        si no info_repetida(S_ARCH, dirección(fn[0])) entonces
+        fl := hace_fn(fn, d2, d2_sec, carpeta, 0)
+        si no info_repetida(S_ARCH, fn) entonces
             deshaz(v)
             acaba(v)
             devolver MAL
         fin
         ; 1. la entrada nueva, en la carpeta de destino
         r := 0
-        el := hace_entrada(f, f_sec, dirección(fn[0]), fl)
+        el := hace_entrada(f, f_sec, fn, fl)
         si idx_busca(s2, dirección(nom_u[0]), nom_n, cierto) entonces r := YA_EXISTE fin
         si r = 0 y fallo entonces r := MAL fin
         si r = 0 entonces r := idx_mete(s2, el) fin
@@ -4253,7 +4264,7 @@ módulo NtfsEsc
         ; los dos: si se va la luz, es un archivo con dos nombres, no uno sin ninguno)
         si r = 0 entonces
             bl := hace_res(abuf, AT_NOMBRE, "", fl)
-            copiar_memoria(dirección(abuf[24]), dirección(fn[0]), fl)
+            copiar_memoria(dirección(abuf[24]), fn, fl)
             abuf[22] := 1
             si no mete_donde_quepa(S_ARCH, bl) entonces
                 r := MAL
