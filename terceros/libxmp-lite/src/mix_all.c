@@ -32,7 +32,7 @@
  * and number of channels.
  */
 #define NEAREST_NEIGHBOR() do { \
-    smp_in = ((int16)sptr[pos] << 8); \
+    smp_in = ((int16)sptr[pos] * 256); \
 } while (0)
 
 #define NEAREST_NEIGHBOR_16BIT() do { \
@@ -40,8 +40,8 @@
 } while (0)
 
 #define LINEAR_INTERP() do { \
-    smp_l1 = ((int16)sptr[pos] << 8); \
-    smp_dt = ((int16)sptr[pos + 1] << 8) - smp_l1; \
+    smp_l1 = ((int16)sptr[pos] * 256); \
+    smp_dt = ((int16)sptr[pos + 1] * 256) - smp_l1; \
     smp_in = smp_l1 + (((frac >> 1) * smp_dt) >> (SMIX_SHIFT - 1)); \
 } while (0)
 

@@ -14,7 +14,7 @@
 # Ladybird (libs/hazimg.sh y libs/hazlibs.sh, en build/<nombre>-obj) se usan
 # tal cual y no se tocan nunca; las que no estén, en build/mm-h64/.
 # anfitrion: con el gcc del anfitrión (para las pruebas con ASan), en
-# build/mm-anf/; JPEG y zlib, las del sistema (-ljpeg -lz).
+# build/mm-anf/ (también JPEG y zlib: sin pedir nada al sistema).
 # Las tres últimas líneas: «de265: DE265 libde265.so.0» (las rutas: van en la
 # unidad, al lado de los programas), «inc: -I...» (las cabeceras) y «libs:
 # ...» (lo que hay que enlazar; sin libde265). Sin «make -j».
@@ -123,8 +123,7 @@ if [ ! -f "$DO/DE265" ] || [ "$DO/libde265.so.0" -nt "$DO/DE265" ] || [ "$AQUI/d
 fi
 echo "de265: $DO/DE265 $DO/libde265.so.0"
 INC="-I$WB/src -I$AV/include -I$DV/include -I$TE/libde265 -I$TE/stb"
-if [ "$MODO" = hispa64 ]; then
-  # ---- libjpeg-turbo y zlib (lo mismo que libs/hazimg.sh) ----
+  # ---- libjpeg-turbo y zlib (también en el anfitrión: no se cuenta con las del sistema) (lo mismo que libs/hazimg.sh) ----
   Z=$TE/zlib
   haz zlib libz.a "$Z/LEEME.txt" "-DHAVE_UNISTD_H -DHAVE_STDARG_H" "" \
     $(for f in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil; do echo "$Z/$f.c"; done)
@@ -142,7 +141,3 @@ if [ "$MODO" = hispa64 ]; then
   INC="$INC -I$Z -I$J/src -I$J/config"
   echo "inc: $INC"
   echo "libs: $L_libwebp $L_avif $L_dav1d $L_libjpeg $L_zlib -lm -pthread"
-else
-  echo "inc: $INC"
-  echo "libs: $L_libwebp $L_avif $L_dav1d -ljpeg -lz -lm -pthread"
-fi
