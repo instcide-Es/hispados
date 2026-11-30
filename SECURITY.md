@@ -13,7 +13,7 @@ Lo que escribas ahí solo lo ven los responsables del proyecto y tú. Hace falta
 
 Cuéntanos:
 
-1. qué sistema y qué versión (Hispa-8086 0.14, Hispa-386 0.9.30, Hispa-Pentium 0.8.12…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
+1. qué sistema y qué versión (Hispa-8086 0.17, Hispa-386 0.9.33, Hispa-Pentium 0.8.16, Hispa-64 0.13.2…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
 2. qué pasa y cómo se provoca (los pasos, o un archivo de prueba);
 3. qué consecuencias crees que tiene.
 
@@ -28,16 +28,18 @@ Cuéntanos:
 
 | Sistema | Versión con arreglos de seguridad |
 |---|---|
-| Hispa-8086 | la última publicada |
-| Hispa-386 e Hispa-486 | la última 0.9.x publicada (es una versión de pruebas) |
-| Hispa-Pentium | la última 0.8.x publicada (lo instalado se pone al día con «Actualizar todo») |
-| Hispa-64 | todavía en desarrollo: sin versión publicada |
+| Hispa-8086 | la última publicada (hoy, la 0.17) |
+| Hispa-386 e Hispa-486 | la última 0.9.x publicada (hoy, la 0.9.33, de pruebas; lo instalado se pone al día con `ACTUALIZAR`) |
+| Hispa-Pentium | la última 0.8.x publicada (hoy, la 0.8.16; lo instalado se pone al día con «Actualizar todo») |
+| Hispa-64 | la última de pruebas (hoy, la 0.13.2): los arreglos salen en la siguiente de pruebas; todavía no es para el uso diario |
+
+Las versiones anteriores no reciben arreglos: hay que pasar a la última.
 
 ## Contra qué protege cada sistema
 
 - **Hispa-8086, Hispa-386 e Hispa-486** son de un solo usuario, como MS-DOS: un programa puede hacerlo todo, y eso no es un fallo. Lo que sí se protege es lo que llega de fuera: la red, las páginas web, las actualizaciones y los archivos.
 - **Hispa-Pentium** tiene usuarios y permisos: un usuario normal no debería poder leer lo de otro ni cambiar el sistema. Sus actualizaciones van firmadas (Ed25519) y no se instala nada sin esa firma.
-- **Hispa-64** está en desarrollo y todavía no tiene usuarios.
+- **Hispa-64** (de pruebas) tiene ya varios usuarios con contraseña, actualizaciones firmadas y arranque seguro (Secure Boot) con su propia clave; como es de pruebas, puede tener fallos que aún no conocemos: no lo uses para guardar nada importante.
 
 ## Las descargas
 

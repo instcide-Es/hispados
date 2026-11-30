@@ -1,5 +1,15 @@
 # Hispa-Pentium — el núcleo de la gama XP, escrito en Castel
 
+> **Hoy (30/11/2026): Hispa-Pentium 0.8.16**, publicada el 30/11/2026 ([publicación](https://github.com/instcide-Es/hispados/releases/tag/hispa-pentium-0.8.16): CD y memoria USB, por BIOS o UEFI; lo instalado se pone al día con «Actualizar todo»). Trae también lo de la 0.8.15, que no salió sola.
+>
+> Lo nuevo de las últimas versiones, y dónde se cuenta en esta nota:
+>
+> - **0.8.16**: el Bluetooth por la UART de las tabletas (RTL8723BS, también BLE; sección 14 tricies), «Probar mandos» y «Configurar mando» (sección 14 tricies, «MANDOS-1»; y [MULTIMEDIA.md](MULTIMEDIA.md)), las consolas Hispa-Nes, Hispa-System e Hispa-Spectrum (sección 14 duotricies), el modo tableta y el teclado en pantalla (sección 14 tertricies), formatear y particionar (sección 14 quatertricies), exFAT y NTFS (sección 14 quinquetricies).
+> - **0.8.15**: la API multimedia (reloj fino, sucesos con su hora, posición real del sonido, retrazo, mandos USB: [MULTIMEDIA.md](MULTIMEDIA.md)), el CD de música en Mi equipo y el Reproductor, el giro, la batería y el apagado de las tabletas, y el modo administrador con contraseña.
+> - **0.8.13 y 0.8.14**: el Wi-Fi y la instalación de la tableta Acer One 10, su pantalla táctil y su giro, la red por un adaptador USB de cable (RTL8153), las descargas que siguen donde se cortaron, una sola ventana por programa y la ayuda a distancia más segura.
+>
+> Lo que sigue (0.8.17): lo que digan las pruebas de la 0.8.16 en el Acer One 10 y en el Compaq; luego, los touchpads I2C que faltan y el Wi-Fi Intel con WPA2 (sección 16 y [pentium/METAS.md](pentium/METAS.md)). Lo de abajo es el diario de cómo se ha hecho, versión a versión: las fechas y las versiones de cada párrafo son las de cuando se escribió.
+
 *18/11/2026; puesto al día el 20/11/2026 (la 0.8, todo junto: el disco SATA del ICH7, el USB en caliente, los paquetes, la red y apagar de verdad con la batería) y el 21/11/2026 (la 0.8.2: los controles de las ventanas; la 0.8.3: **el Navegador**, la web de hoy con NetSurf y JavaScript, con la rueda del ratón y el x87 de cada programa en el núcleo: sección 14 ter; y **Escudo, el antivirus y el cortafuegos**, con las firmas de ClamAV: sección 14 septies; y **el Wi-Fi**, `WIFI.BIN`, el núcleo Wi-Fi de Hispa-486 en el anillo 3: sección 14 octies). Hispa-Pentium es el miembro de la
 
 *18/11/2026; puesto al día el 20/11/2026 (la 0.8: la red). Hispa-Pentium es el miembro de la
@@ -14468,6 +14478,18 @@ colgado al apagar; y el Wi-Fi simulado que se va y vuelve con otra IP
 (sección 14 tervicies).
 
 ## 16. Por dónde seguir
+
+**A 30/11/2026 (después de la 0.8.16).** Lo siguiente es la **0.8.17**: lo que
+digan las pruebas de la 0.8.16 en el Acer One 10 (el Bluetooth, el modo tableta,
+los mandos y las consolas) y en el Compaq. Después, por este orden: el touchpad
+del Monovate (los del ASUS GL553V y del ThinkPad E14 ya van), conectar el Wi-Fi
+Intel con WPA2 (ya carga su firmware y encuentra las redes en el ASUS), escribir
+en NTFS, lo que pidan los juegos de Windows (excepciones de C++, MIDI) y AVX.
+Las metas de Carlos están en [pentium/METAS.md](pentium/METAS.md).
+
+Lo de debajo es la lista de antes, que se ha ido cumpliendo casi entera (UEFI
+desde la 0.8.9, formatear y particionar en la 0.8.16, la oficina de 32 bits, los
+usuarios, los hilos y SEH de WIN32...): se deja como historia.
 
 **AVX** (después de la 0.8.12, que trae el SSE con FXSAVE): XSAVE/XRSTOR con
 CR4.OSXSAVE y XCR0, la zona de cada tarea del tamaño de CPUID 0Dh, y la carga
