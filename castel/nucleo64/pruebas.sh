@@ -1382,8 +1382,8 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   else ko "[etapa 10 e] el registro del arranque no sale (código $c): $(serie "$T/ureg.txt" | grep -E '^Registro|parado|MAL' | paste -sd '|'); $(wc -c < "$T/ARRANQUE.TXT") octetos; $(fsck_dice)"; fi
   # [h64-real] el informe de los dispositivos (Informe64): la imagen con
   # BIOS=1 (arranca también por la BIOS) y «informe=rapido»; por UEFI (q35,
-  # 4 procesadores, el disco en SATA, la red e1000e) y por la BIOS (pc, el
-  # disco en IDE): INFORME.TXT en la de pruebas (UTF-8 con su marca y CRLF):
+  # 4 procesadores, el disco en SATA, la red e1000e) y por la BIOS (q35 con
+  # SeaBIOS, el disco en SATA): INFORME.TXT en la de pruebas (UTF-8 con su marca y CRLF):
   # el equipo de SMBIOS («QEMU», sin el número de serie), cada aparato PCI con
   # su controlador, los _HID de ACPI, los discos leídos, la red, el pitido,
   # el resumen; «Ya está, puede apagar»; y ARRANQUE.TXT, entero; fsck.fat, bien
@@ -1417,10 +1417,10 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     ok "[h64-real] el informe de los dispositivos por UEFI (q35, 4 procesadores, e1000e): INFORME.TXT ($(wc -l < "$T/INFORME.TXT") líneas, UTF-8 y CRLF) en la de pruebas: «$(sed '1s/^\xEF\xBB\xBF//' "$T/INFORME.TXT" | tr -d '\r' | grep -m1 '^  Modelo:' | sed 's/^  //')», $(sed '1s/^\xEF\xBB\xBF//' "$T/INFORME.TXT" | tr -d '\r' | grep -m1 '^  SMBIOS:' | sed 's/^  //'), PCI con sus controladores, los _HID de ACPI, los discos leídos, «$(tr -d '\r' < "$T/INFORME.TXT" | grep -m1 '^Sin controlador:')»; ARRANQUE.TXT entero; «Ya está, puede apagar»; fsck.fat, bien"
   else ko "[h64-real] el informe por UEFI no sale (código $c): $(serie "$T/uinf.txt" | grep -E 'Ya está|parado|MAL' | tail -3 | paste -sd '|'); $(tr -d '\r' < "$T/INFORME.TXT" 2> /dev/null | grep -E '^  (Fabricante|Arranque|SMBIOS)' | paste -sd '|'); $(fsck_dice)"; fi
   rm -f "$T/uinfb.txt"
-  timeout 400 qemu-system-x86_64 -machine pc -drive file="$T/uinf/hispa64.img",format=raw,if=ide -m 512 -smp 2 \
+  timeout 400 qemu-system-x86_64 -machine q35 -drive file="$T/uinf/hispa64.img",if=none,id=b0,format=raw -device ide-hd,drive=b0,bus=ide.0 -m 512 -smp 2 \
     -display none -serial file:"$T/uinfb.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
   if [ $c = 85 ] && grep -q "^Cargador: GRUB .*, multiboot2, con la BIOS$" <<< "$(serie "$T/uinfb.txt")" && informe_bien "$T/uinfb.txt" "BIOS (o CSM)"; then
-    ok "[h64-real] la memoria USB arranca por la BIOS (pc, IDE; boot.img en la MBR protectora y core.img en la partición 4, que busca su marca): «$(serie "$T/uinfb.txt" | grep '^Cargador')»; el informe otra vez: «$(tr -d '\r' < "$T/INFORME.TXT" | grep -m1 '^  SMBIOS:' | sed 's/^  //')»"
+    ok "[h64-real] la memoria USB arranca por la BIOS (q35 con SeaBIOS, SATA; boot.img en la MBR protectora y core.img en la partición 4, que busca su marca): «$(serie "$T/uinfb.txt" | grep '^Cargador')»; el informe otra vez: «$(tr -d '\r' < "$T/INFORME.TXT" | grep -m1 '^  SMBIOS:' | sed 's/^  //')»"
   else ko "[h64-real] la memoria por la BIOS no sale (código $c): $(serie "$T/uinfb.txt" | grep -E '^Cargador|Ya está|parado|MAL' | tail -3 | paste -sd '|'); $(tr -d '\r' < "$T/INFORME.TXT" 2> /dev/null | grep -E '^  (Arranque|SMBIOS)' | paste -sd '|')"; fi
   rm -f "$T/uinf/hispa64.img"
   # [etapa 4] el CD (grub-mkrescue): por BIOS (-cdrom) y por UEFI

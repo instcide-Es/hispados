@@ -915,10 +915,15 @@ módulo Informe64
         rel0 := ptr_relativos
         abs0 := ptr_absolutos
         clics0 := ptr_clics
+        escribir("\n")
         pon_color(15, 1)
-        escribir("\n  Si quiere: escriba  ñ \\ @  (la eñe, la barra invertida y la arroba) y pulse Intro;\n")
-        escribir("  y mueva el dedo por el touchpad. Si no, espere: se sigue solo.\n")
+        escribir("  Si quiere: escriba  ñ \\ @  (la eñe, la barra invertida y la arroba) y pulse Intro;")
         pon_color(7, 0)
+        escribir("\n")
+        pon_color(15, 1)
+        escribir("  y mueva el dedo por el touchpad. Si no, espere: se sigue solo.")
+        pon_color(7, 0)
+        escribir("\n")
         n := 0
         fin_línea := falso
         t0 := ahora_ns()

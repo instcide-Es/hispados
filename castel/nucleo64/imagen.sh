@@ -54,7 +54,7 @@
 # esa carpeta, a «firmware» de la partición de pruebas (el firmware no libre
 # del Wi-Fi, con su licencia: solo en las memorias de prueba, nunca en el
 # repositorio). SOLO_USB=1: sin el disco de VirtualBox ni el CD.
-# Por la BIOS la pantalla no se deja como está (sería la de texto): GRUB pone
+# Por la BIOS la pantalla no se deja «como está» (la consola de GRUB es de texto): GRUB pone
 # la que pide el núcleo (32 bits por punto); por UEFI, la del firmware.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
@@ -197,7 +197,7 @@ terminal_output console serial
 if [ "$grub_platform" = pc ]; then set gfxpayload=auto; else set gfxpayload=keep; fi
 if cpuid -l; then
 CFG
-    INF_T="Hispa-64: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
+    INF_T="Hispa-64 0.13.2: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
     [ "${INFORME:-0}" = 1 ] && entrada "$INF_T" "informe"
     entrada "Hispa-64 0.13.2 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"

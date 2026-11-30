@@ -7037,11 +7037,13 @@ memoria por una marca al azar (`/boot/H64Uxxxxxxxx.ID`) y lee el mismo
 
 ### Lo pequeño que habría fallado seguro
 
-- **Por la BIOS no había pantalla**: el `grub.cfg` ponía `gfxpayload=keep`
-  también con la BIOS, donde GRUB está en modo texto: el núcleo arrancaba
-  sin pantalla gráfica (solo el puerto serie, que un portátil no tiene).
-  Ahora, por la BIOS, `gfxpayload=auto` (lo que pide la cabecera del núcleo:
-  32 bits por punto); por UEFI, como antes. Vale también para el CD.
+- **La pantalla por la BIOS, sin depender de lo que deje GRUB**: el
+  `grub.cfg` ponía `gfxpayload=keep` también con la BIOS, donde la consola
+  de GRUB es de texto. En QEMU (SeaBIOS) GRUB pone igualmente el modo
+  gráfico que pide la cabecera del núcleo (1280 x 800 con «keep» y con
+  «auto»: comprobado), pero con «keep» eso depende de GRUB y del firmware;
+  ahora, por la BIOS, `gfxpayload=auto` (lo que pide el núcleo: 32 bits por
+  punto), y por UEFI, como antes. Vale también para el CD.
 - La entrada «informe de los dispositivos» en el menú de siempre (detrás de
   la del escritorio); con `INFORME=1`, la primera (la de las memorias del
   taller).
