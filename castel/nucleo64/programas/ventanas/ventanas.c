@@ -167,8 +167,10 @@ static struct {
 	{ "Notas (bloc de notas)", "/NOTAS" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
+	/* [h64-discos] los discos: particionar y formatear */
+	{ "Discos (particiones y formato)", "/DISCOS" },
 };
-#define N_PROGS 5
+#define N_PROGS 6
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)

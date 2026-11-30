@@ -3309,5 +3309,10 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# ---- [h64-discos] DISCOS: particionar y formatear (pruebas_discos64.sh, con este núcleo) ----
+NUCLEO="$T/HISPA64.BIN" BIEN=$BIEN MAL=$MAL "$AQUI/pruebas_discos64.sh" "$T/discos" > "$T/discos.txt" 2>&1
+grep -v "^== " "$T/discos.txt"
+read -r b_ m_ <<< "$(sed -n 's/^== DISCOS: \([0-9]*\) bien, \([0-9]*\) mal ==$/\1 \2/p' "$T/discos.txt")"
+if [ -n "$b_" ]; then BIEN=$b_; MAL=$m_; else ko "[h64-discos] pruebas_discos64.sh no ha acabado: $(tail -2 "$T/discos.txt" | paste -sd ' ')"; fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

@@ -38,6 +38,15 @@ int lee_sectores(const char *disco, uint64_t lba, uint32_t n, void *d);
 int escribe_sectores(uint64_t lba, uint32_t n, const void *d);	/* en el disco abierto */
 int ceros_sectores(uint64_t lba, uint64_t n);
 int estado_de(const char *clave, char *d, int cabe);	/* de la línea de H_ESTADO */
+/* [h64-discos] otro que lea y escriba los sectores (DISCOS: la llamada 602
+ * del núcleo, o imágenes en el anfitrión); NULL (lo de siempre), la 600.
+ * Devuelven 0 si va bien (y errno si no) */
+typedef struct {
+	int (*lee)(const char *disco, uint64_t lba, uint32_t n, void *d);
+	int (*escribe)(uint64_t lba, uint32_t n, const void *d);
+	int (*ceros)(uint64_t lba, uint64_t n);
+} h_es;
+extern const h_es *disco_es;
 
 /* ---- las particiones ---- */
 #define MAX_PARTES 128

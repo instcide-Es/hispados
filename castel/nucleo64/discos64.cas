@@ -60,6 +60,7 @@ módulo Discos64
     variable mem_cerrojo: nat64
     público variable mem_usadas: nat64
     público variable gpt_copia: nat32           ; cuántas GPT se han leído de la copia del final
+    público variable tomado1: nat32             ; [h64-discos] (Partes64) el disco de abajo que tiene DISCOS para cambiarlo, más uno (0: ninguno)
 
     ; ---- la caché ----
     tipo Caja = estructura
@@ -1153,7 +1154,24 @@ módulo Discos64
     función nueva_parte(d: nat32, n: nat32, ini: nat64, cuántos: nat64, tipo_: puntero a byte): bool
         variable p: nat32
         si cuántos = 0 o ini >= dk_sectores[d] o ini + cuántos > dk_sectores[d] o ini + cuántos < ini entonces devolver falso fin
-        p := nuevo_disco(D_PARTE, n, dk_sector[d], cuántos)
+        ; [h64-discos] la ranura de una partición muerta del mismo disco, si la
+        ; hay (relee_tabla: la tabla leída otra vez; DISCOS la cambia muchas
+        ; veces y las ranuras, 48, se acabarían). La caché es del disco de
+        ; abajo (no de la partición) y Vfs64.remonta_disco quita los montajes
+        ; de las de antes: nadie mira ya lo de esa ranura
+        p := 0
+        mientras p < n_dk y no (dk_clase[p] = D_MUERTA y dk_padre[p] = d) hacer p := p + 1 fin
+        si p < n_dk entonces
+            dk_clase[p] := D_PARTE
+            dk_índice[p] := n
+            dk_sector[p] := dk_sector[d]
+            dk_sectores[p] := cuántos
+            dk_escribe[p] := falso
+            dk_esc_parte[p] := falso
+            dk_algo_esc[p] := falso
+        sino
+            p := nuevo_disco(D_PARTE, n, dk_sector[d], cuántos)
+        fin
         si p = NADA entonces devolver falso fin
         dk_base[p] := ini
         dk_padre[p] := d

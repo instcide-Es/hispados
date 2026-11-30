@@ -46,11 +46,12 @@
 ;  [etapa 13] (sección 31) Quién es: 102, 104 a 108, 113 a 120, 122 y 123
 ;  (getuid... setresuid, setgroups, getgroups), como Linux (credencial_); la
 ;  600, solo con el uid efectivo 0; la 601, hispa_usuarios (Casa64).
+;  [h64-discos] La 602, hispa_discos (Partes64: DISCOS; INFO, de cualquiera).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Casa64, Sinc64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Casa64, Sinc64, Partes64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -2575,6 +2576,7 @@ módulo Sistema
             caso 600:                                                   ; [etapa 12] hispa_instala (Instala64: INSTALAR y ACTUALIZAR)
                 si p.euid <> 0 entonces r := EPERM sino r := hispa_instala(p, a1, a2, a3, a4, a5) fin     ; ([etapa 13] solo uid 0: ADMIN)
             caso 601: r := hispa_usuarios(p, a1, a2)                     ; [etapa 13] los usuarios (Casa64)
+            caso 602: r := hispa_discos(p, a1, a2, a3, a4, a5)         ; [h64-discos] DISCOS: particionar y formatear (Partes64; lo de uid 0 lo mira él)
             caso 610: r := hispa_wifi(p, a1, a2, a3, a4, a5)           ; [etapa 13] hispa_wifi (Wlan64: el servicio WIFID y la orden WIFI)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)

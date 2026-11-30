@@ -2111,6 +2111,37 @@ módulo Vfs64
         devolver n
     fin
 
+    ; [h64-discos] (Partes64) los volúmenes del disco de abajo d, fuera (sus
+    ; particiones y él mismo si es un volumen sin tabla; nadie los tiene
+    ; abiertos: lo mira quien llama, con todo ya escrito); cuántos
+    público función desmonta_disco(d: nat32): nat32
+        variable m, n: nat32
+        cierra_vfs()
+        n := 0
+        m := 1
+        mientras m < n_montajes hacer
+            si mm(m).en_uso <> 0 y mm(m).disco <> 0xFFFFFFFF entonces
+                si padre_dk(mm(m).disco) = d entonces
+                    mm(m).en_uso := 0
+                    n := n + 1
+                fin
+            fin
+            m := m + 1
+        fin
+        abre_vfs()
+        devolver n
+    fin
+
+    ; [h64-discos] (Partes64) el disco d entero, si es un volumen (sin tabla):
+    ; montado; cierto si se ha podido
+    público función monta_volumen(d: nat32): bool
+        variable m: nat32
+        cierra_vfs()
+        m := monta_uno(d)
+        abre_vfs()
+        devolver m <> 0xFFFFFFFF
+    fin
+
     público función escribe_montajes()
         variable m: nat32
         variable x: puntero a Montaje

@@ -52,7 +52,7 @@ módulo Instala64
     público variable sin_nvram: bool            ; «sinnvram»: nunca
 
     ; ---- el disco abierto para instalar ----
-    variable abierto: nat32                     ; el disco de abajo (NADA: ninguno)
+    público variable abierto: nat32             ; el disco de abajo (NADA: ninguno) ([h64-discos] público: lo mira Partes64)
     variable modo: nat32                        ; 1 todo, 2 solo lo libre
     variable n_prot: nat32
     variable prot_ini, prot_fin: arreglo [MAX_PROT] de nat64          ; (en «libre») lo de las particiones de antes, en sectores
@@ -328,7 +328,7 @@ módulo Instala64
 
     ; las marcas del disco de abajo d: 1 es del arranque (tiene /boot/HISPA64.BIN),
     ; 2 la casa, 4 con archivos abiertos, 8 abierto para instalar, 16 el sistema instalado
-    función marcas_de(d: nat32): nat32
+    público función marcas_de(d: nat32): nat32
         variable m, x: nat32
         x := 0
         m := 1
@@ -428,6 +428,7 @@ módulo Instala64
     función abre_(p: puntero a Proceso, nombre: nat64, modo_: nat64): ent64
         variable d, k, x: nat32
         si abierto <> NADA entonces devolver EBUSY fin
+        si tomado1 <> 0 entonces devolver EBUSY fin          ; [h64-discos] DISCOS está cambiando un disco
         si modo_ <> 1 y modo_ <> 2 entonces devolver EINVAL fin
         d := disco_de(p, nombre)
         si d = NADA o no de_abajo(d) entonces devolver ENOENT fin

@@ -781,7 +781,7 @@ módulo Exfat64
         variable r: puntero a Nodo
         variable e: arreglo [32] de byte
         variable p: nat64
-        variable k, j: nat32
+        variable k, j, q, u: nat32
         variable mapa_c, mapa_l, tabla_c, tabla_l: nat64
         variable tabla_s: nat32
         variable escribible_: bool
@@ -863,13 +863,28 @@ módulo Exfat64
             si e[0] = 0x83 y x.etiqueta[0] = 0 entonces
                 k := e[1]
                 si k > 11 entonces k := 11 fin
+                ; ([h64-discos] en UTF-8 mientras quepa en los 11 octetos: «Películas», «Año»;
+                ; lo de más de dos octetos, «_»)
                 j := 0
-                mientras j < k hacer
-                    x.etiqueta[j] := byte(l16(dirección(e[0]), 2 + j * 2))
-                    si l16(dirección(e[0]), 2 + j * 2) > 126 entonces x.etiqueta[j] := '_' fin
+                q := 0
+                mientras j < k y q < 11 hacer
+                    u := l16(dirección(e[0]), 2 + j * 2)
+                    si u < 128 entonces
+                        x.etiqueta[q] := byte(u)
+                        q := q + 1
+                    sino si u < 0x800 y q + 2 <= 11 entonces
+                        x.etiqueta[q] := byte(0xC0 ob (u >> 6))
+                        x.etiqueta[q + 1] := byte(0x80 ob (u yb 63))
+                        q := q + 2
+                    sino si u < 0x800 entonces
+                        romper
+                    sino
+                        x.etiqueta[q] := '_'
+                        q := q + 1
+                    fin
                     j := j + 1
                 fin
-                x.etiqueta[k] := 0
+                x.etiqueta[q] := 0
             sino si e[0] = 0x81 y mapa_c = 0 y e[1] yb 1 = 0 entonces
                 mapa_c := l32(dirección(e[0]), 20)
                 mapa_l := l64(dirección(e[0]), 24)

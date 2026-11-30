@@ -6963,3 +6963,147 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+---
+
+## 36. Discos: particionar y formatear (h64-discos, tanda 5, 30/11/2026)
+
+Lo pedido (el plan de llevar las herramientas de Pentium a 64, tanda 5):
+formatear y particionar como Hispa-Pentium 0.8.16 (MBR y GPT, crear, borrar,
+la activa, FAT32 y exFAT, nunca el disco del sistema, modo administrador),
+**mejorado**: una ventana «Discos» clara, con el mapa del disco y lo que hay
+en cada partición.
+
+### Las decisiones
+
+- **Un programa, DISCOS, con la ventana y la orden.** Sin argumentos (o con
+  `--ventana`), la ventana; con una orden, la consola (`DISCOS LISTA`,
+  `CREAR`, `FORMATEAR`, `BORRAR`, `ACTIVA`, `TABLA`: para la Consola, las
+  pruebas y quien prefiera escribir). En el menú Inicio, «Discos
+  (particiones y formato)».
+- **La ventana, con el estilo de hoy** (el de `h64-oficina`: `ui.c`,
+  `tema.h`, `hoy.c`, la barra sencilla con los rápidos y «Más ▾»; claro y
+  oscuro; la letra a la escala y con Ctrl++ y Ctrl+-). A la izquierda los
+  discos (la memoria USB, el SATA, el NVMe, cada uno con su icono y, el del
+  sistema, con un candado y «el del sistema» en letras); a la derecha el
+  **mapa** del elegido (cada partición con un ancho a su tamaño —con un
+  mínimo para leerla—, su formato, su tamaño y una barra de lo usado; lo sin
+  usar, **rayado**), la lista de sus particiones (formato, etiqueta, tamaño,
+  libre, dónde se ve) y abajo **lo que hay** en la elegida: lo usado (una
+  barra y en letras: «3,2 GB usados de 14,9 GB (21 %)») y lo de su raíz
+  (carpetas y archivos, con su tamaño). Nada se distingue solo por el color
+  (Carlos es daltónico): lo elegido lleva un borde grueso y una marca debajo
+  (en el mapa) o una raya a la izquierda y negrita (en la lista); lo sin
+  usar, rayado y dicho; lo del sistema, el candado y el texto. Teclado: ↑ ↓
+  la partición, Re Pág y Av Pág el disco, Intro crear o formatear, Supr
+  borrar, F5 mirar otra vez, F1 la ayuda, Esc cierra los cuadros.
+- **Lo que borra pide escribir el nombre** de lo que se borra (`usb0p1`,
+  `usb0`), como pide el plan («confirmación con el nombre»): el botón está
+  apagado hasta que el nombre es ese. En la consola, se pregunta (o
+  `/SI:nombre`).
+- **Formatos: FAT32 y exFAT.** FAT32 con el `formatea_fat32` de INSTALAR
+  (`instalar/disco.c`) y el cúmulo que pone Windows por el tamaño (512 o 4 K
+  hasta 8 GB, 8 K, 16 K, 32 K); exFAT escrito aquí (`discos/formato.c`) según
+  la norma de Microsoft: las dos zonas de arranque con su suma, la FAT con
+  las cadenas del mapa, de la tabla de mayúsculas y de la raíz, el mapa de
+  bits, la **tabla de mayúsculas de todo el plano básico** (comprimida como
+  la de Windows: `hazmayus.py`, con la de Unicode de Python, al compilar) y
+  la raíz con la etiqueta (11 letras de Unicode); el cúmulo de Windows (4 K
+  hasta 256 MB, 32 K hasta 32 GB, 128 K más). Lo que se propone: FAT32 hasta
+  32 GB (lo lee todo: Windows, Mac, teles y radios del coche), exFAT más
+  arriba (y siempre que se quiera: archivos de más de 4 GB). **NTFS no se
+  formatea** (como en Pentium: un mkntfs propio, sin chkdsk para juzgarlo, no
+  se arriesga); se lee y se escribe (sección siguiente).
+- **Particiones: alineadas a 1 MB, nunca se cambia el tamaño** de una que ya
+  está. GPT: 128 entradas, sus dos copias y su CRC-32 (`escribe_gpt` de
+  INSTALAR: las entradas de antes, octeto a octeto), clase «datos básicos»
+  y el nombre de la etiqueta. MBR: las cuatro primarias (las de antes, con
+  sus octetos: solo cambian la activa y la clase), la clase que va con el
+  formato (0Ch FAT32, 07h exFAT), la firma de disco al azar en una nueva;
+  las lógicas se ven y se formatean, pero no se crean ni se borran, y lo sin
+  usar de dentro de la extendida se dice y no se usa. «Tabla nueva» (GPT,
+  recomendada; o MBR para los equipos viejos) borra el disco entero, y con
+  «Hacer una partición con todo el disco» deja la memoria lista (lo de una
+  memoria USB nueva, de un paso).
+- **La seguridad, en el núcleo: la llamada 602** (`partes64.cas`, Partes64).
+  Cualquiera ve los discos (INFO: el nombre, el modelo, las particiones, dónde
+  está montada cada una, su formato, etiqueta, cúmulos y libres; nada de los
+  archivos). Para cambiar, el programa **toma** el disco: solo el uid
+  efectivo 0 (el modo administrador: si no lo es, la ventana lo dice y su
+  botón «Como administrador…» se abre otra vez por `ADMIN --ventana DISCOS`,
+  que pide la contraseña); **nunca el disco del sistema** (el del arranque,
+  con `/boot/HISPA64.BIN`; el de la casa; el del sistema instalado: EPERM),
+  ni uno con archivos abiertos (EBUSY), ni mientras INSTALAR tiene uno, ni
+  dos a la vez. Al tomarlo, todo lo pendiente va al disco y sus volúmenes se
+  desmontan; y **lo que había en sus particiones queda protegido**: el
+  núcleo no deja escribir dentro (EPERM, y lo dice en el registro) salvo en
+  la partición que el programa diga, **entera y exacta**, que va a formatear
+  (PERMITE); la tabla y lo sin usar, sí. Así, aunque DISCOS se equivoque en
+  una cuenta, nunca escribe en otra partición. Al **soltarlo**, el núcleo lee
+  otra vez la tabla y monta lo que haya: lo nuevo o formateado, **de
+  escribir** (como lo que instala INSTALAR, también sin «escribir» en la
+  línea: quien lo ha formateado lo quiere usar); lo demás, como estaba. Si
+  DISCOS se acaba sin soltarlo (se cierra, falla), lo suelta el núcleo
+  (`Procesos.al_acabar_discos`).
+- **Las ranuras de las particiones se vuelven a usar** (Discos64): al leer
+  otra vez una tabla, las particiones de antes quedan «muertas» y las nuevas
+  iban detrás; con 48 ranuras, cambiar muchas veces las tablas las acababa.
+  Ahora una nueva toma la de una muerta del mismo disco (la caché es del
+  disco de abajo y los montajes de las de antes ya se han quitado).
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `partes64.cas` | la llamada 602: INFO, TOMA, PERMITE, ESCRIBE, CEROS, LEE, SUELTA, ESTADO; lo protegido; soltarlo al acabar el programa |
+| `discos64.cas` | `tomado1` (el disco que tiene DISCOS: INSTALAR no lo abre); las ranuras de las particiones muertas, otra vez |
+| `instala64.cas` | `abierto` y `marcas_de`, públicos; no abre un disco mientras DISCOS tiene uno |
+| `vfs64.cas` | `desmonta_disco` y `monta_volumen` (un disco sin tabla) |
+| `procesos.cas` | el gancho `al_acabar_discos` |
+| `sistema.cas` | la 602 |
+| `programas/discos/` | DISCOS: `discos.c` (la ventana y la orden), `operar.c` (el mapa y las operaciones), `formato.c` (FAT32 y exFAT), `dk_hispa64.c` (la 602), `dk_anfitrion.c` (lo mismo sobre imágenes, para las pruebas en Linux), `hazmayus.py`, `haz.sh` (musl), `anfitrion.sh` (Linux, con ASan) |
+| `programas/instalar/disco.c` | quien lee y escribe los sectores se puede cambiar (`disco_es`: DISCOS pone la 602; INSTALAR sigue con la 600) |
+| `programas/ventanas/ventanas.c` | «Discos (particiones y formato)» en el menú Inicio |
+| `pruebas_discos64.sh` | las pruebas (abajo) |
+
+### Cómo se ha probado
+
+`castel/nucleo64/pruebas_discos64.sh` (también al final de `pruebas.sh`):
+
+- **En Linux** (`anfitrion.sh`, con ASan y UBSan), sobre imágenes: «Tabla
+  nueva» GPT con una FAT32 en una memoria vacía (`sgdisk -v` sin problemas,
+  `fsck.fat -n` bien); en un disco MBR con una FAT32 de antes, crear 100 MB
+  FAT32, 60 MB sin formato y el resto exFAT (`sfdisk -d`: alineadas a 1 MB,
+  las clases 0Ch y 07h), la activa, formatear a exFAT; `fsck.fat` y
+  `miraexfat.py` bien; borrar con otro nombre escrito no hace nada; lo de
+  antes y el disco del sistema, iguales octeto a octeto; y la ventana en claro
+  y en oscuro (8 capturas: los discos, el mapa, Formatear… con el nombre
+  escrito, Tabla nueva…), sin quejas de ASan ni UBSan.
+- **En QEMU** (q35, 2 procesadores, sin «escribir»): un NVMe del sistema (con
+  `/boot/HISPA64.BIN`), un SATA con MBR y una FAT32 de antes (con
+  VIEJO.TXT) y una memoria USB vacía por xHCI. La 602: el del sistema, EPERM
+  (y el registro lo dice); tomar dos veces, EBUSY; escribir en lo de antes
+  sin permiso, EPERM; la partición entera permitida, sí; más allá del final,
+  no; el programa que se acaba sin soltar el disco, suelto por el núcleo.
+  DISCOS por la consola: TABLA (la memoria, con su partición montada en
+  `/usb0p1`), CREAR (FAT32, sin formato, exFAT), ACTIVA, BORRAR (escribiendo
+  el nombre cuando lo pregunta), FORMATEAR (a exFAT, la etiqueta «Año»);
+  **sin «escribir», lo formateado se monta de escribir**: `hola.txt` en la
+  memoria con «ñandú y pingüino @ \» tecleado con el teclado español, y una
+  canción en la exFAT; la FAT32 de antes sigue de solo leer. Desde el
+  anfitrión: `sgdisk -v`, `fsck.fat`, `miraexfat.py` de las dos exFAT (con
+  el archivo escrito por Hispa-64), la MBR con la 2 activa y sin la 3, y lo
+  de antes y el disco del sistema, iguales octeto a octeto.
+
+### Lo que queda
+
+- Cambiar el tamaño de una partición (agrandar la última a lo sin usar, como
+  hace Casa64 con `gpt_agranda`, sería lo primero) y crear lógicas.
+- Formatear en NTFS (cuando haya un juez: chkdsk en el PC de Albinyana).
+- El formato completo (escribir y leer cada sector, marcando los malos) y una
+  barra de progreso: hoy, el rápido, que tarda poco.
+- Discos de sectores de 4 K (se ven, no se cambian: lo dice la ventana).
+- «Expulsar con seguridad» y avisar al enchufar una memoria: con Archivos
+  (tanda 2).
+- Los iconos de disco, memoria, candado, carpeta y archivo están en
+  `discos.c`: pasarlos a `comun/iconos.c` al juntar con `h64-oficina`.
