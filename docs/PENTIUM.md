@@ -5510,6 +5510,38 @@ paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4, reproduc 1.1, sonido
 cambian solo por la biblioteca común recompilada (llamadas.cas): se quedan
 los publicados.
 
+**La 0.8.17** (30/11, rama `pentium-0817`, sobre la 0.8.16 publicada,
+6153208c). Junta, en este orden: `acer-firma` (PAQUETES 1.9.3: la carpeta
+`\PAQUETES` que encuentra sola, una memoria o la SD, con la firma mala ya no
+deja al equipo sin actualizaciones: no se usa nada de ella y se mira en
+Internet; con `ORIGEN.TXT` o `/DESDE=`, como antes; lo que le pasó al Acer con
+la memoria de prueba de la 0.8.16), `fable-escudo-0816` (la prueba del
+cortafuegos cuenta desde que RED.BIN escucha en el 22, por `SERIE_VIVA`, y el
+núcleo se compila una vez para las tres pasadas), `consolas-rapidas` (la
+pantalla con escritura combinada por la PAT, `combina.cas`; `copiar_lienzo`
+hacia delante salvo si se pisan; componer sin lo tapado; el brillo sin leer
+la pantalla; consolas 1.1 con F9 y `/ESTIRAR`: sección 14 duotricies, «La
+pantalla completa, tan fluida como la ventana»), `bay-trail-emmc` (las
+tabletas Bay Trail aprenden solas el eMMC, la SD, las I2C y la UART sin
+ACPI; el icono «Instalar Hispa-Pentium» con `X:\INSTALAR.ENV`; el resumen al
+final de `ARRANQUE.TXT`; los iconos de los paquetes en la memoria sin
+instalar: sección 7, «Las tarjetas SD y el eMMC», «Sin entradas raras») y `ntfs-escritura` (NTFS de leer
+y escribir, `ntfsesc.cas`, con las fechas en UTC y la zona del sistema;
+partes 68 y 69, `SOLO=ntfsescritura`; [NTFS.md](NTFS.md)). Al juntar: un
+solo choque de verdad, la lista de `importar` de `semilla.cas` (las dos ramas
+añadían módulos: Combina y Grafico, y Acel; van los tres); `castel/pruebas.sh`
+y este documento se juntaron solos (lo de cada rama en su sitio: la parte 69
+y su `SOLO`, el `SERIE_VIVA` del cortafuegos y las dos comprobaciones de
+acer-firma). Y por la norma de matar procesos (30/11): el `sshd` de OpenSSH
+de las pruebas de SSH y del Termómetro (que se va al fondo solo y no es hijo
+de la prueba) se para por su PID exacto solo si es mayor que 1 y su
+`/proc/PID/cmdline` lleva la configuración de esa prueba (`mata_sshd`);
+antes, `kill` a lo que dijera el archivo del PID. Ningún guion del repositorio
+mata por nombre ni hacia arriba. Suben base y consola 0.8.17 (la Consola:
+`CONSOLA orden` hace esa orden con `ORDENES /K`, para el icono de instalar),
+equipo 0.9.9 (NTFS de escribir; si no, el motivo), paquetes 1.9.3 y consolas
+1.1.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
