@@ -33,6 +33,13 @@ while read -r c w; do
 	case "$c" in ""|\#*|cuentas/principal) continue;; esac
 	OBJS="$OBJS $O/$(echo $c | tr / _).o"
 done < "$LISTA"
+# ([Oficina 64] lo de fuentes_hoy.lst, que anfitrion.sh compila con OFI_HOY)
+if [ -f "$CU/fuentes_hoy.lst" ]; then
+	while read -r c w; do
+		case "$c" in ""|\#*) continue;; esac
+		OBJS="$OBJS $O/$(echo $c | tr / _).o"
+	done < "$CU/fuentes_hoy.lst"
+fi
 BF="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
 if gcc -std=gnu11 $BF -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -I$OFI/comun -I$CU -c $AQUI/prueba_dibujo.c -o $W/prueba_dibujo.o 2> $W/dibujo_cc.txt &&
    gcc $BF -o $W/prueba_dibujo $W/prueba_dibujo.o $OBJS $O/comun_so_anfitrion.o $O/letras_dejavu.o -lm 2>> $W/dibujo_cc.txt; then

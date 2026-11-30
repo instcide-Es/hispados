@@ -129,8 +129,13 @@ static int vacia(const celda *x)
 	return !x || (x->v.t == V_VACIO && !x->f);
 }
 
-/* [Oficina 64] lo de la pintada de ahora (el tema, el corrector) */
-static const trozo_hoja *T_ahora;
+/* [Oficina 64] lo de la pintada de ahora (el tema, el corrector): copiado,
+ * no un puntero (prepara también se usa fuera de cel_pinta: para medir) */
+static struct {
+	int tema, orto;
+	u32 fondo_auto, tinta_auto;
+} T_ahora_;
+static const typeof(T_ahora_) *T_ahora;
 
 /* un color de la letra o de un borde que no se leería sobre el fondo del
  * tema (el negro de un .XLSX en el oscuro): el del tema */
@@ -459,7 +464,11 @@ void cel_pinta(pintor *p, const trozo_hoja *t)
 				comb[n_comb++] = i;
 	}
 	/* 1. el fondo y la cuadrícula */
-	T_ahora = t;
+	T_ahora_.tema = t->tema;
+	T_ahora_.orto = t->orto;
+	T_ahora_.fondo_auto = t->fondo_auto;
+	T_ahora_.tinta_auto = t->tinta_auto;
+	T_ahora = &T_ahora_;
 	if (!t->sin_fondo)
 		p->rect(p, X0, Y0, X1 - X0, Y1 - Y0, blanco);
 	if (t->rejilla) {
