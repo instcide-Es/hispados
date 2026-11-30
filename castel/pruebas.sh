@@ -3268,6 +3268,15 @@ mira "la firma (Ed25519, en Castel): PAQUETES FIRMA dice si es buena; el catálo
 if [ "$(grep -c '^paquetes: la firma del catálogo NO es buena' $S)" = 2 ] && ! grep -q '^  instalado' $S && sano $Q/s9.img && [ "$(mdir -/ -b -i $Q/s9.img ::HISPA/PAQUETES 2> /dev/null | grep -v 'BAJADAS\|/SERIE.TXT$' | tr '\n' ' ')" = "::/HISPA/PAQUETES/BASE.PQI " ]; then    # ((USUARIOS) SERIE.TXT: la del catálogo bueno)
   ok "y con la firma mala, nada: ni de Internet ni de la carpeta (que trae CATALOGO.FIR); el disco sano, con lo de antes"
 else ko "con la firma mala se ha usado algo:"; lista_de $Q/s9.img | sed 's/^/        /' | head -10; fi
+# (ACER-FIRMA, 30/11: el Acer One 10 con la memoria de prueba puesta, cuyo
+# CATALOGO.FIR no era el de su CATALOGO.TXT) la memoria que PAQUETES encuentra
+# sola, con la firma mala: no se usa nada de ella, pero no deja al equipo
+# sin ponerse al día: se va a Internet. Con /DESDE= (pedida), no
+S=$Q/firma2.sal
+mira "(acer-firma) la memoria encontrada sola con la firma mala: no se usa, y se mira en Internet (antes: «Todo está al día» y no instalaba nada)" \
+  "^paquetes: no se usa la carpeta X:.PAQUETES. (su catálogo no lleva la firma buena): se mira en Internet$" "^Trayendo http://actualiza\.hispados\.es/pentium/CATALOGO\.TXT\.\.\.$"
+[ "$(grep -c '^paquetes: no se usa la carpeta' $Q/firma.sal)" = 1 ] && ok "(acer-firma) con /DESDE= (la carpeta pedida) o Internet, no se cambia de origen: solo la encontrada sola" || ko "(acer-firma) se ha cambiado de origen $(grep -c '^paquetes: no se usa la carpeta' $Q/firma.sal) veces (tenía que ser 1)"
+S=$Q/firma.sal
 
 # 10. el núcleo: un «base» que cambia \HISPA\NUCLEO.BIN deja el de antes en
 # NUCLEO.ANT, GRUBENV con «nuevo=1» (1.024 octetos, como lo quiere GRUB) y
