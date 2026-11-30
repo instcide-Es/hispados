@@ -232,13 +232,15 @@ ord_ne() { ORD+=("$1" ":hasta ${2:-120} $((k + 1)) M:\\\\>"); k=$((k + 1)); }
 ORD=(":hasta 60 1 M:\\\\>")
 ord_ne "md c:\\Carpeta-ñandú"; ord_ne "copy c:\\pequeño.txt c:\\Carpeta-ñandú\\Pequeño-con-acento.txt"; ord_ne "echo Querida señora: ¿qué tal está? > c:\\María.txt"
 ord_ne "copy c:\\Comprimidos\\mezcla.txt c:\\mezcla.txt"; ord_ne "ren c:\\mezcla.txt Mezcla-renombrada.txt"; ord_ne "del c:\\grande.bin"
-ord_ne "md c:\\muchos2"; ord_ne "copy c:\\Muchos\\*.txt c:\\muchos2" 900; ord_ne "dir c:\\"; ord_ne "type c:\\María.txt"
+ord_ne "md c:\\muchos2"; ord_ne "copy c:\\Muchos\\*.txt c:\\muchos2" 900; ord_ne "del c:\\Muchos\\*.txt" 900; ord_ne "rd c:\\Muchos"
+ord_ne "dir c:\\"; ord_ne "type c:\\María.txt"
 ESCRIBE=1 SATA=$X/qn.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${ORD[@]}" salir "quitar c" ":pausa 2" apagar > $X/q.sal 2>&1
 S=$X/q.sal
-mira "QEMU, un disco SATA con una partición NTFS: se monta para escribir (C:, sin «de solo lectura»), y COPY, MD, REN, DEL, ECHO > y COPY de 300 archivos a una carpeta nueva" \
+mira "QEMU, un disco SATA con una partición NTFS: se monta para escribir (C:, sin «de solo lectura»), y COPY, MD, REN, DEL, ECHO >, COPY *.TXT de 300 archivos de nombre largo a una carpeta nueva, DEL *.TXT y RD de la vacía" \
   "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS)" "Querida señora: ¿qué tal está?"
 if $J $X/qn.img --inicio 2048 > $X/q.juez 2>&1 && grep -q "^A .Carpeta-ñandú.Pequeño-con-acento.txt|19|" $X/qn.img.juez.mira && grep -q "^A .María.txt|" $X/qn.img.juez.mira \
-   && grep -q "^A .Mezcla-renombrada.txt|" $X/qn.img.juez.mira && ! grep -q "grande.bin" $X/qn.img.juez.mira && [ "$(grep -c '^A .muchos2.' $X/qn.img.juez.mira)" = 300 ]; then
+   && grep -q "^A .Mezcla-renombrada.txt|" $X/qn.img.juez.mira && ! grep -q "grande.bin\|^A .Muchos." $X/qn.img.juez.mira && [ "$(grep -c '^A .muchos2.archivo número' $X/qn.img.juez.mira)" = 300 ] \
+   && ! grep -q "^No puedo" $X/q.sal; then
   ok "QEMU, NTFS escrito por el núcleo y quitado con seguridad: limpio y sano para los jueces, con todo lo escrito ($(head -1 $X/q.juez | cut -d, -f1-2))"
 else ko "QEMU, NTFS escrito: no está bien:"; sed 's/^/        /' $X/q.juez | head -4; grep -c '^A .muchos2.' $X/qn.img.juez.mira | sed 's/^/        en muchos2: /'; grep "Pequeño-con\|María\|Mezcla\|grande" $X/qn.img.juez.mira | sed 's/^/        /'; grep "^No puedo\|^M:.>" $X/q.sal | tail -14 | sed 's/^/        /'; fi
 # QEMU matado a mitad de una copia

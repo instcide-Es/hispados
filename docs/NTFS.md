@@ -153,6 +153,14 @@ borrar o cambiar de nombre, se van el nombre dicho y su pareja (el DOS de un Win
 al revés). El número de nombres del registro (`link_count`) cuenta todos los
 `$FILE_NAME`, también los de DOS (como ntfs-3g y Windows).
 
+**Los nombres cortos**: aquí no se guardan nombres de DOS; los programas que solo saben
+de 8+3 ven uno sacado del largo (`DOCUME~1.TXT`, siempre `~1`: `ntfs.cas` los abre por
+él). Como no son únicos, para cambiar, borrar o cambiar de nombre por uno de esos (o por
+un nombre con `_` en vez de las letras que no están en la página 437) tiene que ser de
+un solo archivo de la carpeta; si es de varios, no se toca ninguno (PROTEGIDO, motivo 11:
+«use el nombre largo»; al crear, se hace un archivo nuevo con ese nombre tal cual). Y
+ORDENES (la Consola) copia y borra con comodines por el nombre largo.
+
 **La seguridad**: un archivo nuevo lleva el identificador de seguridad de su carpeta
 (`$STANDARD_INFORMATION` de 72 octetos) si ella lo tiene; si no (las carpetas que hizo
 mkntfs o ntfs-3g), un `$STANDARD_INFORMATION` de 48 y un `$SECURITY_DESCRIPTOR` propio
