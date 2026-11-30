@@ -483,6 +483,10 @@ static void maximiza(int i, int si)
 		manda_clase(i, SO_TAMANO, w->an, w->al);
 }
 
+static int lee_clientes(void);
+static u32 ms_ahora(void);
+static u32 lista_desde[MAX_CLI][HV_RANURAS];	/* [estable] (nueva) desde cuándo espera su búfer cada ranura LISTA */
+
 /* un hueco LISTA: el k de ctl->v (c = -1) o la ranura k del programa c */
 static void nueva(int c, int k)
 {
@@ -502,7 +506,35 @@ static void nueva(int c, int k)
 	w->hueco = c < 0 ? k : -1;
 	w->pid = c < 0 ? h->pid : cli[c].pid;
 	w->pon = h->ev_pon;
-	if (!mapea_bufer(w, h)) {
+	if (!mapea_bufer(w, h) && c >= 0) {
+		/* [estable] el búfer de un programa con socket llega por él
+		 * (HV_M_BUFER) justo antes de que ponga el hueco LISTA: si lo ha
+		 * hecho entre lee_clientes y mira_huecos de esta vuelta, aún no
+		 * se ha leído. Se lee ya; y si no está, el hueco se queda LISTA
+		 * para la vuelta siguiente (el mensaje despierta a poll), hasta
+		 * 3 s. Antes se daba el hueco por malo a la primera: el programa
+		 * se quedaba sin ventana para siempre (lo vio la prueba de
+		 * aguante, una vez de cada 700: «no se puede poner el búfer de
+		 * la ventana «Cuentas»», al dar el reloj el minuto en ese momento) */
+		u32 *desde = &lista_desde[c][k];
+
+		lee_clientes();
+		if (cli[c].sock < 0) {
+			*desde = 0;
+			return;
+		}
+		if (!mapea_bufer(w, h)) {
+			if (!*desde)
+				*desde = ms_ahora() | 1;
+			if (ms_ahora() - *desde < 3000)
+				return;
+			*desde = 0;
+			di("no se puede poner el búfer de la ventana «%s» (no llega por su socket)", h->titulo);
+			h->estado = HV_LIBRE;
+			return;
+		}
+		*desde = 0;
+	} else if (!w->px) {
 		di("no se puede poner el búfer de la ventana «%s» (%s)", h->titulo, h->buf);
 		h->estado = HV_LIBRE;
 		return;
@@ -656,7 +688,8 @@ static void mira_huecos(void)
 	}
 	for (c = 0; c < MAX_CLI; c++)
 		if (cli[c].sock >= 0)
-			for (k = 0; k < HV_RANURAS; k++)
+			/* ([estable] nueva puede leer su socket y ver que ha acabado) */
+			for (k = 0; k < HV_RANURAS && cli[c].sock >= 0; k++)
 				if (cli[c].b->v[k].estado == HV_LISTA)
 					nueva(c, k);
 	for (i = 0; i < HV_MAX; i++) {
@@ -1401,6 +1434,7 @@ static void cliente_fuera(int c)
 	munmap(cli[c].b, sizeof(hv_bloque));
 	close(cli[c].sock);
 	memset(&cli[c], 0, sizeof cli[c]);
+	memset(lista_desde[c], 0, sizeof lista_desde[c]);
 	cli[c].sock = -1;
 }
 
