@@ -191,8 +191,27 @@ escribe Hispa-Pentium se lo damos a jueces de fuera (`nucleo32/fsprueba/juez.sh`
   ntfs-3g y leerlo todo: tiene que ver lo mismo que ntfsmira.
 
 chkdsk de Windows, en el PC de Albinyana: no ha podido ser (en su WSL está apagada la
-«interop», `/etc/wsl.conf`: sin `cmd.exe`; y montar un VHD pide ser administrador). Queda
-para cuando Carlos lo pueda abrir en Windows (o con `[interop] enabled=true`).
+«interop», `/etc/wsl.conf`: sin `cmd.exe`; y conectar un VHD pide ser administrador). Para
+cuando se pueda: `fsprueba/hazvhd.py` hace de una imagen un VHD fijo (la imagen y el pie
+de 512 octetos) que Windows conecta sin más, y en el PC, en
+`~/ntfs-escritura/para-chkdsk/`, hay uno escrito por Hispa-Pentium con su `LEEME.txt`
+(conectarlo y `chkdsk X:` **sin /f**: solo mira).
+
+**Los cortes de luz**: con corre32, el disco de mentira (`fsprueba/discos.cas`) deja de
+escribir tras N escrituras (`corte:N`; quien escribe no se entera, como en un corte de
+verdad) en mitad de crear, escribir, borrar 60 archivos y cambiar de nombre. Siempre:
+el volumen queda sucio, ningún cluster cruzado, ntfsfix lo procesa y, montado con ntfs-3g,
+todo lo que ya estaba cerrado sigue entero; lo que se queda a medias es de lo que se
+estaba haciendo (un archivo nuevo sin su entrada: chkdsk lo devuelve a su carpeta; un
+bloque de índice que no llegó: chkdsk rehace el índice con los `$FILE_NAME`). En QEMU,
+apagado de golpe (`quit` del monitor) a mitad de una copia: lo mismo; ahí se ve también
+un bloque de índice escrito a medias (sus correcciones de secuencia lo delatan).
+
+Lo que no puede arreglar nadie sin diario: si se va la luz justo mientras se escribe el
+registro de un archivo que ya existía (al añadirle datos, al cerrarlo), y el disco deja
+ese registro a medias, chkdsk lo da por roto. Para que sea muy difícil, cada registro (1
+K o 4 K) y cada bloque de índice va al disco en una sola orden si sus sectores van
+seguidos (lo normal). ntfs-3g tiene el mismo límite.
 
 ## 6. Para Hispa-64
 
