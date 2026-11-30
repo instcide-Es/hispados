@@ -7126,10 +7126,32 @@ PDF cifrados no se guardan (se dice por qué).
 ### Cómo se ha probado
 
 - **En el anfitrión** (`programas/accesorios/pruebas_accesorios.sh`, con ASan
-  y UBSan; lo pasa la batería, en la etapa 8): RESULTADO_ANFITRION
+  y UBSan; lo pasa la batería, en la etapa 8): **20 bien y 0 mal**. Las
+  cuentas (0,1 + 0,2; la de bolsillo y la científica; el %, entre cero, sen
+  30°, 2^10, ³√27, Exp), el IVA y la cinta (12,345 + 7,25 = 19,60), el
+  conversor; los festivos (Cataluña 2026: 14; Madrid 2027) y los relojes del
+  mundo con su verano (Nueva York, Sídney y Santiago el 22/11/2026); una
+  alarma nueva con el teclado y el vigía que la hace sonar y se va; la cuenta
+  atrás que sigue el vigía; el cronómetro y sus vueltas (con «pasa» del
+  guion); buscar en el Mapa por «eñe», «U+20AC», «rightwards arrow», «alfa»;
+  en el Bloc, comparar, los colores de C, escribir con ñ, \, @ y € y guardar,
+  reemplazar todos con una expresión (\1), la copia a los 5 s, el cierre de
+  golpe y «Recuperar»; el Lector: rellenar el formulario con la tabla clásica
+  y con la de flujo (`qpdf --check` sin quejas y `pdftotext` lee el nombre con
+  tildes de su aspecto), el índice, buscar, la ventana. Salieron y se
+  arreglaron: el nombre del cuadro de guardar no se sustituía al escribir
+  (el foco iba a otro control), el vigía posponía la cuenta atrás con el
+  título de una alarma, un grupo de botones de opción se escribía antes de
+  tener su /V, los avisos de `longjmp` (-Wclobbered).
 - **En Hispa-64 de verdad** (la etapa 8 de `pruebas.sh`): la Calculadora y el
   Bloc desde el menú Inicio, con el teclado español del monitor de QEMU (12+30=
-  da 42; «Año ñ \ @ €» guardado en el disco FAT32). La batería: BATERIA_AQUI
+  da 42; «Año ñ \ @ €» guardado en el disco FAT32): pasado aparte, con lo
+  mismo que la etapa 8, en QEMU con KVM (todo bien, y el menú Inicio con las
+  nueve opciones y «Consola» en su sitio). La batería entera no se ha podido
+  pasar en verde: el VPS iba a carga 25-30 (producción) y en el PC de
+  Albinyana el usuario no puede abrir `/dev/kvm` (sin KVM, con TCG, las
+  pruebas de tiempos se pasan del plazo: 104 bien y 6 mal al pararla, ninguna
+  de los accesorios; y el trampolín, por su NASM más nuevo).
 - **Las capturas** para Carlos (`capturas_accesorios.sh`: QEMU, UEFI, 1280 × 800,
   claro y oscuro): `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Accesorios-64/`.
 
