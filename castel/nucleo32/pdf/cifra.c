@@ -558,12 +558,20 @@ static int prueba_dueno(pcifrado *c, const char *clave)
 	return prueba_usuario(c, u);
 }
 
-/* el «hash 2.B» de R6 (y el SHA-256 sencillo de R5) */
+/* el «hash 2.B» de R6 (y el SHA-256 sencillo de R5). Se para cuando van al
+ * menos 64 rondas y el último octeto de E no pasa de (rondas hechas - 32),
+ * como dice la norma (ISO 32000-2, 7.6.4.3.4) y hacen pdf.js, qpdf y poppler.
+ * (0.8.17) Hasta Hispa-PDF 1.0 se contaba una ronda de menos («ronda - 32»
+ * con ronda desde 0): cuando ese octeto era justo (rondas - 32), aquí se
+ * seguía y fuera no, y uno de cada veinte PDF cifrados con AES-256 no se abría
+ * fuera («invalid password» en qpdf). r = 7: R6 como hasta entonces, solo para
+ * abrir lo que se cifró así. */
 static void hash_r6(int r, const u8 *clave, u32 nc, const u8 *sal, const u8 *udatos, u32 nu, u8 sale[32])
 {
 	u8 k[64], *k1, *e;
 	u32 n, ronda, largo_k = 32, i;
 	u8 tmp[127 + 8 + 48];
+	int viejo;
 
 	memcpy(tmp, clave, nc);
 	memcpy(tmp + nc, sal, 8);
@@ -574,6 +582,7 @@ static void hash_r6(int r, const u8 *clave, u32 nc, const u8 *sal, const u8 *uda
 		memcpy(sale, k, 32);
 		return;
 	}
+	viejo = r == 7;
 	k1 = pide(64 * (127 + 64 + 48));
 	e = pide(64 * (127 + 64 + 48));
 	for (ronda = 0;; ronda++) {
@@ -599,7 +608,7 @@ static void hash_r6(int r, const u8 *clave, u32 nc, const u8 *sal, const u8 *uda
 		case 1: sha384(e, n, k); largo_k = 48; break;
 		default: sha512(e, n, k); largo_k = 64; break;
 		}
-		if (ronda >= 63 && e[n - 1] <= ronda - 32)
+		if (ronda >= 63 && e[n - 1] <= ronda + 1 - 32 - (viejo ? 1 : 0))
 			break;
 		if (ronda > 2000)
 			break;
@@ -621,30 +630,40 @@ static u32 clave_utf8(const char *clave, u8 *s)
 	return n;
 }
 
-static int prueba_r6(pcifrado *c, const char *clave)
+static int prueba_r6_como(pcifrado *c, int r, const u8 *pw, u32 n)
 {
-	u8 pw[128], h[32], iv[16];
-	u32 n = clave_utf8(clave, pw);
+	u8 h[32], iv[16];
 	aes_t a;
 
 	/* ¿la del dueño? */
-	hash_r6(c->r, pw, n, c->o + 32, c->u, 48, h);
+	hash_r6(r, pw, n, c->o + 32, c->u, 48, h);
 	if (memcmp(h, c->o, 32) == 0) {
-		hash_r6(c->r, pw, n, c->o + 40, c->u, 48, h);
+		hash_r6(r, pw, n, c->o + 40, c->u, 48, h);
 		aes_pon(&a, h, 256);
 		memset(iv, 0, 16);
 		cbc_descifra(&a, iv, c->oe, 32, c->clave, 0);
 		return 1;
 	}
-	hash_r6(c->r, pw, n, c->u + 32, NULL, 0, h);
+	hash_r6(r, pw, n, c->u + 32, NULL, 0, h);
 	if (memcmp(h, c->u, 32) == 0) {
-		hash_r6(c->r, pw, n, c->u + 40, NULL, 0, h);
+		hash_r6(r, pw, n, c->u + 40, NULL, 0, h);
 		aes_pon(&a, h, 256);
 		memset(iv, 0, 16);
 		cbc_descifra(&a, iv, c->ue, 32, c->clave, 0);
 		return 1;
 	}
 	return 0;
+}
+
+static int prueba_r6(pcifrado *c, const char *clave)
+{
+	u8 pw[128];
+	u32 n = clave_utf8(clave, pw);
+
+	if (prueba_r6_como(c, c->r, pw, n))
+		return 1;
+	/* (0.8.17) lo cifrado por Hispa-PDF 1.0 con la ronda de menos */
+	return c->r == 6 && prueba_r6_como(c, 7, pw, n);
 }
 
 static int copia_cadena(pdoc *d, pobj *dic, const char *k, u8 *dst, u32 cabe, u32 minimo)

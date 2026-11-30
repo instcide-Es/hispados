@@ -4364,8 +4364,14 @@ cp $R/d.img $R/a.img
 # (0.8.12) el puerto lo abre QEMU al arrancar, y antes probar.sh compila la
 # semilla (más de 2 min con la máquina cargada): hasta 600 s, no 120 (con 120
 # el ssh iba antes de que hubiera QEMU: «Connection refused», desde la 0.8.11)
-( for _ in $(seq 600); do sleep 1; timeout 2 bash -c "</dev/tcp/127.0.0.1/$PH" 2> /dev/null && break; done
-  sleep 20
+# (0.8.17) y ni eso: con el núcleo de la 0.8.17 (NTFS de escribir) y 14 partes
+# a la vez en el PC de Albinyana, compilar pasaba de los 600 s y el ssh iba
+# antes de que hubiera QEMU («Connection refused»). Ahora, como el cortafuegos
+# de Escudo: se espera a que el puerto serie (SERIE_VIVA) diga que SSHD
+# escucha en el 22 (hasta 1.800 s), y entonces 5 s
+rm -f $R/a.viva
+( for _ in $(seq 1800); do grep -a -q 'sshd: Hispa-Pentium: el servidor SSH, en el puerto 22' $R/a.viva 2> /dev/null && break; sleep 1; done
+  sleep 5
   timeout 60 ssh -p $PH -o StrictHostKeyChecking=no -o UserKnownHostsFile=$R/conocidos -o UpdateHostKeys=no -o IdentitiesOnly=yes -o BatchMode=yes -i $R/clave prueba@127.0.0.1 \
     "echo hola desde hispa" < /dev/null > $R/orden.txt 2>&1; echo "código $?" >> $R/orden.txt
   printf 'echo dentro de la consola\rver\rsalir\r' > $R/teclas.txt
@@ -4373,7 +4379,7 @@ cp $R/d.img $R/a.img
     prueba@127.0.0.1 < $R/teclas.txt > $R/tty.txt 2>&1
   echo "código $?" >> $R/tty.txt ) &
 FUERA=$!
-ESCRIBE=1 DISCO=$R/a.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
+SERIE_VIVA=$R/a.viva ESCRIBE=1 DISCO=$R/a.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
   $AQUI/nucleo32/probar.sh "" ":pausa 3" "sshd /encender" ":pausa 75" "sshd" ":pausa 2" > $R/a.sal 2>&1
 wait $FUERA
 tr -d '\r' < $R/a.sal > $R/a.txt
@@ -6444,6 +6450,15 @@ PY
     [ $m = 0 ] && ok "qpdf --check da por buenos los $(ls $V/a/*.pdf | wc -l) PDF que ha hecho (también los cifrados, con su contraseña)"
     r=$(qpdf --show-npages $V/a/s16.pdf 2> /dev/null; qpdf --show-npages $V/a/s1.pdf 2> /dev/null)
     [ -f $V/a/s6.pdf ] && ok "SEPARA: un archivo por página (S1.PDF ... S6.PDF)" || ko "SEPARA: no están sus archivos"
+    # (0.8.17) AES-256 (R6) cien veces: el «hash 2.B» se paraba una ronda tarde
+    # cuando el último octeto de E era justo (rondas - 32), y uno de cada veinte
+    # cifrados no lo abría qpdf («invalid password»; en la batería del PC, 30/11)
+    m=0
+    for _ in $(seq 100); do
+      $HP CIFRA $V/q/B.PDF /CLAVE=uno /DUENO=dos /CIFRADO=AES256 /SALIDA=$V/r6.pdf > /dev/null 2>&1
+      qpdf --check --password=uno $V/r6.pdf > /dev/null 2>&1 && qpdf --check --password=dos $V/r6.pdf > /dev/null 2>&1 || m=$((m + 1))
+    done
+    [ $m = 0 ] && ok "AES-256 (R6), cien cifrados con sus sales al azar: qpdf los abre todos, con la contraseña del usuario y con la del dueño" || ko "AES-256 (R6): qpdf no abre $m de 100"
   fi
   if command -v pdftotext > /dev/null; then
     t=$(pdftotext -upw uno -f 1 -l 1 $V/a/cAES256.pdf - 2> /dev/null | head -1)

@@ -799,7 +799,9 @@ OPCIONALES = [
         ('MENU/ESCUDO.MNU', r'\HISPA\MENU\ESCUDO.MNU'), ('MENU/ESCUDO.ICP', r'\HISPA\MENU\ESCUDO.ICP')]),
     # (PDF) Hispa-PDF (castel/nucleo32/pdf/paquete.sh): la orden PDF y su
     # ventana; del tipo «oficina» (en la 0.8.5: TIPOS de hpq.py y tipo_de)
-    ('pdf', '1.0', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+    # (0.8.17) 1.0.1: AES-256 (R6) con la norma: el «hash 2.B» se paraba una ronda tarde a veces y uno de
+    # cada veinte PDF cifrados no se abría fuera (qpdf: «invalid password»); lo cifrado así se sigue abriendo
+    ('pdf', '1.0.1', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
      'base >= 0.8.3', [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),
