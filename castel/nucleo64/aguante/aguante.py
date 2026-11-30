@@ -340,6 +340,10 @@ def estado(l):
         r['sonido'] = None
     r['cache_b'] = int(d['caché'].split('/')[0]) if 'caché' in d else 0
     oc = d.get('ocioso', '-')
+    if '/' not in oc and oc.count(',') > 1:
+        # (la primera Estado64 los separaba con comas: «99,7,99,8»: de dos en dos)
+        p = oc.split(',')
+        oc = '/'.join(f'{p[i]},{p[i + 1]}' for i in range(0, len(p) - 1, 2))
     r['ocioso'] = [None if x == '-' else float(x.replace(',', '.')) for x in oc.split('/')]
     r['cambios_s'] = None
     r['usada_kb'] = r['total_kb'] - r['libres_kb']
@@ -482,8 +486,10 @@ class Escritorio:
         # abre «buscar»: Esc y otra vez, hasta 3)
         for intento in range(3):
             d = self.q.n()
-            self.q.teclas('{ctrl-l}')
-            time.sleep(0.8)
+            # (Ctrl+T: la pestaña nueva tiene la barra con el foco, como en la
+            # prueba de la 10 h; si no, Ctrl+L)
+            self.q.teclas('{ctrl-t}' if intento == 0 else '{ctrl-l}')
+            time.sleep(1.2)
             self.q.teclas(f'{self.url}/pesada.html{{intro}}')
             if self.q.espera(rf'^NAVEGADOR: cargada {re.escape(self.url)}/pesada.html', 120 if intento == 2 else 60, d):
                 return
