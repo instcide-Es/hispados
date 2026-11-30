@@ -1,0 +1,2206 @@
+; =============================================================================
+;  ntfs64.cas - Hispa-64 (h64-discos): NTFS, el sistema de archivos de
+;  Windows: montarlo en el VFS, leerlo y, al montar, decidir si se puede
+;  escribir en él (vols[v].ro: 0, o el motivo). Escribir lo hace ntfses64.cas.
+;  Es ntfs.cas de Hispa-Pentium (rama ntfs-escritura, docs/NTFS.md) llevado a
+;  64 bits, con el mismo diseño: escrito desde cero con la documentación
+;  pública del formato (no lleva nada de ntfs-3g, de Linux ni de ReactOS).
+;  Lo que cambia en 64 (docs/64/HISPA-64.md, sección 36):
+;   - un volumen es un montaje del VFS (Nodos64, clase FS_NTFS): /nvme0p3,
+;     /sata0p2, /usb0p1...; cada archivo, un Nodo (su clave: su registro de la
+;     MFT; la raíz, 0, que es el 5), y lo abierto lo lleva el VFS;
+;   - las posiciones y los tamaños, de 64 bits (archivos de más de 4 GB); los
+;     sectores del volumen, de 64 bits (volúmenes de más de 2 TB); los
+;     clusters, de 32 bits (hasta 2^32 clusters: 16 TB con los de 4 K);
+;   - los nombres, en UTF-8 (UTF-16 en el disco, con las parejas de fuera del
+;     plano básico), sin mirar mayúsculas con la tabla $UpCase del volumen;
+;     los de DOS (8+3) no se enseñan;
+;   - se lee por la caché de bloques de Discos64 (cb_lee).
+;  Lo que se entiende (como en Pentium): el arranque, la MFT (con las
+;  correcciones de secuencia), los atributos residentes y no residentes (los
+;  «data runs», también dispersos), $ATTRIBUTE_LIST, $FILE_NAME,
+;  $STANDARD_INFORMATION, $DATA, las carpetas ($I30: $INDEX_ROOT y los INDX
+;  de $INDEX_ALLOCATION con su $BITMAP, por el árbol B+), los comprimidos
+;  (LZNT1) y los dispersos; los cifrados (EFS) se ven en la lista, pero no se
+;  abren (EACCES). Un volumen sucio, en hibernación o con el diario a medias
+;  se monta igual, de solo leer, y se dice por qué (statfs: f_spare[0]).
+;  Un disco hecho para romper no cuelga ni se sale: cada tamaño, sitio y
+;  longitud se mira antes de usarlo.
+;  Todo con el mutex del VFS (Nodos64).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Ntfs64
+
+    importar Cifras64, Es64, Monton64, Discos64, Nodos64
+
+    ; los errores de dentro (los de Pentium; nat32)
+    público constante NO_HAY = 0xFFFFFFFF
+    público constante MAL = 0xFFFFFFFC
+    público constante NO_CARPETA = 0xFFFFFFF1
+    ; (los de lee_valor, de 64 bits)
+    público constante MAL64 = 0xFFFFFFFFFFFFFFFC
+
+    ; por qué un volumen NTFS es de solo leer (statfs: f_spare[0]; los mismos
+    ; números que en Hispa-Pentium, más 12)
+    público constante MOTIVO_NTFS = 1           ; algo que no se entiende
+    público constante MOTIVO_CIFRADO = 2        ; (de un archivo) cifrado con EFS: no se abre
+    público constante MOTIVO_SUCIO = 4          ; no se cerró bien (sucio): que lo revise Windows
+    público constante MOTIVO_HIBERNA = 5        ; Windows en hibernación o con el «inicio rápido»
+    público constante MOTIVO_DIARIO = 6         ; el diario ($LogFile) tiene cambios sin pasar
+    público constante MOTIVO_COMPRIMIDO = 7     ; (de un archivo) comprimido: se lee, no se cambia
+    público constante MOTIVO_ESPECIAL = 8       ; (de un archivo) enlace o archivo especial de Windows
+    público constante MOTIVO_FORMATO = 9        ; una versión o una forma de NTFS que aquí no se escribe
+    público constante MOTIVO_TROCEADO = 10      ; demasiado troceado o con demasiados registros
+    público constante MOTIVO_DISCO = 12         ; el disco es de solo leer (arrancado sin «escribir»)
+
+    público constante FS_NTFS = 4               ; (la clase del montaje, después de las de Nodos64)
+    público constante VOLS = 8
+    público constante NINGUNO = 0xFFFFFFFF
+    público constante NINGUNO64 = 0xFFFFFFFFFFFFFFFF
+    constante MAYÚS = 0x600
+    público constante MAX_REG = 4096            ; lo más que mide un registro de la MFT
+    público constante MAX_INDX = 16384          ; y uno de índice
+    público constante MAX_LISTA = 16384         ; y una lista de atributos
+    público constante MAX_RUNS_MFT = 256        ; los trozos de la MFT que se guardan
+    constante MAX_UNIDAD = 65536                ; una unidad de compresión
+    constante MAX_HONDO = 24                    ; lo más que baja el árbol de un índice
+    constante TROZO_LEE = 1048576               ; lo más que se lee de una vez
+
+    público constante AT_INFO = 0x10            ; $STANDARD_INFORMATION
+    público constante AT_LISTA = 0x20           ; $ATTRIBUTE_LIST
+    público constante AT_NOMBRE = 0x30          ; $FILE_NAME
+    constante AT_VOL_NOMBRE = 0x60              ; $VOLUME_NAME
+    público constante AT_VOL_INFO = 0x70        ; $VOLUME_INFORMATION
+    público constante AT_DATOS = 0x80           ; $DATA
+    público constante AT_RAÍZ = 0x90            ; $INDEX_ROOT
+    público constante AT_ÍNDICE = 0xA0          ; $INDEX_ALLOCATION
+    público constante AT_BITMAP = 0xB0          ; $BITMAP
+
+    público tipo Vol = estructura
+        hay, sucio, hiberna: bool
+        mft_lista: bool                         ; la MFT tiene $ATTRIBUTE_LIST
+        m: nat32                                ; su montaje
+        disco: nat32                            ; el volumen (la partición) en Discos64
+        total: nat64                            ; sus sectores (de 512)
+        csh: nat32                              ; sectores (de 512) de un cluster: 1 << csh
+        cbits: nat32                            ; octetos de un cluster: 1 << cbits
+        clusters: nat32
+        reg_tam, indx_tam: nat32                ; lo que miden un registro de la MFT y uno de índice
+        regs: nat32                             ; los registros que tiene la MFT
+        runs: nat32                             ; los trozos de la MFT
+        libres: nat32                           ; (NINGUNO: no se sabe)
+        ro: nat32                               ; 0: se puede escribir; si no, el motivo de solo leer
+        mirr_lcn, mirr_regs: nat32              ; $MFTMirr: su primer cluster y los registros que copia
+        ver: nat32                              ; la versión de NTFS (mayor << 8 ob menor)
+        etiqueta: arreglo [96] de byte          ; el nombre del volumen (UTF-8)
+    fin
+    público variable vols: arreglo [VOLS] de Vol
+    variable mayús: arreglo [VOLS] de arreglo [MAYÚS] de nat16
+    ; la tabla de mayúsculas entera ($UpCase: 65536 letras), si ntfses64 la ha
+    ; traído para escribir (nulo: solo las de «mayús»)
+    público variable mayús_toda: arreglo [VOLS] de puntero a nat16
+    público variable mft_vcn: arreglo [VOLS] de arreglo [MAX_RUNS_MFT] de nat32
+    público variable mft_lcn: arreglo [VOLS] de arreglo [MAX_RUNS_MFT] de nat32
+    público variable mft_len: arreglo [VOLS] de arreglo [MAX_RUNS_MFT] de nat32
+    ; el volumen de cada montaje (más 1; 0: no es NTFS)
+    variable vol_m: arreglo [MAX_MONTAJES] de nat32
+    ; sube cada vez que se escribe algo en el volumen (lo de la memoria, a tirar)
+    público variable generación: arreglo [VOLS] de nat64
+    ; cuántas veces se ha montado cada hueco (ntfses64: lo suyo de un volumen
+    ; de antes no vale para el de ahora)
+    público variable vez: arreglo [VOLS] de nat32
+    ; los registros en la memoria de ntfses64 (sus casillas: 4 archivos de
+    ; hasta 12 registros de 4 K), del montón al montar el primer volumen en
+    ; el que se puede escribir (así, lo que ocupa no cambia luego)
+    público constante MEM_ESC = 196608
+    público variable mem_esc: puntero a byte
+
+    ; dónde va un trozo (para no tener que leer el registro en cada lectura)
+    público tipo Run = estructura
+        hay: bool
+        disperso: bool
+        vcn, len, lcn: nat32
+    fin
+    público variable run_suelto: Run            ; (el de quien no tiene otro)
+
+    ; dos registros de la MFT en la memoria (el del archivo y el de una extensión)
+    variable ra: arreglo [MAX_REG] de byte
+    variable ra_v: nat32 = 0xFFFFFFFF
+    variable ra_n: nat32 = 0xFFFFFFFF
+    variable rb: arreglo [MAX_REG] de byte
+    variable rb_v: nat32 = 0xFFFFFFFF
+    variable rb_n: nat32 = 0xFFFFFFFF
+    variable lista: arreglo [MAX_LISTA] de byte ; la lista de atributos del registro de ra
+    variable lista_v: nat32 = 0xFFFFFFFF
+    variable lista_n: nat32 = 0xFFFFFFFF
+    variable lista_tam: nat32
+    variable ibuf: arreglo [MAX_INDX] de byte   ; un registro de índice
+    variable ibuf_v: nat32 = 0xFFFFFFFF
+    variable ibuf_mft: nat32 = 0xFFFFFFFF
+    variable ibuf_k: nat32 = 0xFFFFFFFF
+    variable sbuf: arreglo [512] de byte
+    ; la unidad de compresión que se ha descomprimido (y la de su lectura)
+    variable ubuf: arreglo [4096] de byte
+    variable uc_k: nat32 = 0xFFFFFFFF
+    variable cbuf: arreglo [MAX_UNIDAD - 4096] de byte   ; los clusters comprimidos (y, al montar, para mirar)
+    variable c_tam: nat32
+    variable u_clase: nat32
+    variable u_v: nat32 = 0xFFFFFFFF
+    variable u_mft: nat32 = 0xFFFFFFFF
+    variable u_n: nat64 = 0xFFFFFFFFFFFFFFFF
+    público variable fallo: bool
+
+    ; lo de la última entrada de índice vista
+    público variable h_mft, h_mft_alto, h_flags, h_espacio, h_largo: nat32
+    público variable h_tam: nat64
+    público variable h_nombre: arreglo [256] de nat16
+    público variable h_clave: arreglo [128] de byte     ; los 66 primeros octetos de su $FILE_NAME
+    ; el nombre que se busca (en mayúsculas)
+    variable q_nombre: arreglo [256] de nat16
+    variable q_largo: nat32
+
+    ; lo que se sabe de un atributo (info_atr)
+    público variable a_res, a_comp, a_cifrado, a_disperso: bool
+    público variable a_tam, a_ini: nat64
+    público variable a_cu: nat32
+
+    ; -------------------------------------------------------------------------
+    ;  Lo de siempre
+    ; -------------------------------------------------------------------------
+    público función p16(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8)
+    fin
+
+    público función p32(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
+    fin
+
+    público función p64(p: puntero a byte): nat64
+        devolver nat64(p32(p)) ob (nat64(p32(p + 4)) << 32)
+    fin
+
+    ; n octetos a «con»
+    público función llenar(p: puntero a byte, n: nat64, con: nat32)
+        variable i: nat64
+        si con = 0 entonces
+            ceros_k(nat64(p), n)
+            devolver
+        fin
+        i := 0
+        mientras i < n hacer
+            p[i] := byte(con)
+            i := i + 1
+        fin
+    fin
+
+    ; copia n octetos (aunque se pisen: el «memmove» de C)
+    público función copiar_memoria(d: puntero a byte, de: puntero a byte, n: nat64)
+        si n = 0 o nat64(d) = nat64(de) entonces devolver fin
+        si nat64(d) > nat64(de) y nat64(d) < nat64(de) + n entonces
+            mientras n > 0 hacer
+                n := n - 1
+                d[n] := de[n]
+            fin
+            devolver
+        fin
+        copia_k(nat64(d), nat64(de), n)
+    fin
+
+    público función comparar_memoria(a: puntero a byte, b: puntero a byte, n: nat64): ent32
+        variable i: nat64
+        i := 0
+        mientras i < n hacer
+            si a[i] <> b[i] entonces devolver ent32(a[i]) - ent32(b[i]) fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    ; el largo de un texto acabado en 0
+    público función longitud(t: puntero a byte): nat32
+        devolver largo(t)
+    fin
+
+    público función upcase(v: nat32, u: nat32): nat32
+        variable t: puntero a nat16
+        t := mayús_toda[v]
+        si t <> nulo entonces devolver t[u yb 0xFFFF] fin
+        si u < MAYÚS entonces devolver mayús[v][u] fin
+        devolver u
+    fin
+
+    ; ¿es esa x una potencia de 2 (y su logaritmo, en b)?
+    público función log2(x: nat32, ref b: nat32): bool
+        b := 0
+        si x = 0 entonces devolver falso fin
+        mientras x yb 1 = 0 hacer
+            x := x >> 1
+            b := b + 1
+        fin
+        devolver x = 1
+    fin
+
+    ; ---- los nombres: UTF-8 <-> UTF-16 ----
+    ; el siguiente punto de t (UTF-8) desde i, a UTF-16 en u (1 o 2
+    ; unidades: las de fuera del plano básico, en pareja); cuántas (0: no es
+    ; UTF-8 bien hecho). Las mitades de pareja sueltas (que Windows deja
+    ; poner) vienen como tres octetos (ED A0..BF ..): así se vuelve al mismo
+    ; nombre que se leyó.
+    público función saca_u(t: puntero a byte, ref i: nat32, u: puntero a nat16): nat32
+        variable c, x: nat32
+        c := t[i]
+        si c < 0x80 entonces
+            u[0] := nat16(c)
+            i := i + 1
+            devolver 1
+        fin
+        si c >= 0xC2 y c <= 0xDF y t[i + 1] yb 0xC0 = 0x80 entonces
+            u[0] := nat16(((c yb 0x1F) << 6) ob (t[i + 1] yb 0x3F))
+            i := i + 2
+            devolver 1
+        fin
+        si c >= 0xE0 y c <= 0xEF y t[i + 1] yb 0xC0 = 0x80 y t[i + 2] yb 0xC0 = 0x80 entonces
+            x := ((c yb 0x0F) << 12) ob ((t[i + 1] yb 0x3F) << 6) ob (t[i + 2] yb 0x3F)
+            si x < 0x800 entonces devolver 0 fin
+            u[0] := nat16(x)
+            i := i + 3
+            devolver 1
+        fin
+        si c >= 0xF0 y c <= 0xF4 y t[i + 1] yb 0xC0 = 0x80 y t[i + 2] yb 0xC0 = 0x80 y t[i + 3] yb 0xC0 = 0x80 entonces
+            x := ((c yb 0x07) << 18) ob ((t[i + 1] yb 0x3F) << 12) ob ((t[i + 2] yb 0x3F) << 6) ob (t[i + 3] yb 0x3F)
+            si x < 0x10000 o x > 0x10FFFF entonces devolver 0 fin
+            x := x - 0x10000
+            u[0] := nat16(0xD800 + (x >> 10))
+            u[1] := nat16(0xDC00 + (x yb 0x3FF))
+            i := i + 4
+            devolver 2
+        fin
+        devolver 0
+    fin
+
+    ; un texto UTF-8 a UTF-16 (en u, que tiene sitio para «cabe»): cuántas
+    ; unidades, o NINGUNO si no es UTF-8 bien hecho o no cabe
+    público función a_u16(t: puntero a byte, u: puntero a nat16, cabe: nat32): nat32
+        variable i, n, k: nat32
+        variable w: arreglo [2] de nat16
+        i := 0
+        n := 0
+        mientras t[i] <> 0 hacer
+            k := saca_u(t, i, dirección(w[0]))
+            si k = 0 o n + k > cabe entonces devolver NINGUNO fin
+            u[n] := w[0]
+            si k = 2 entonces u[n + 1] := w[1] fin
+            n := n + k
+        fin
+        devolver n
+    fin
+
+    ; n unidades de UTF-16 a UTF-8 (en t, con sitio para «cabe» con su 0);
+    ; falso si no cabe
+    público función de_u16(u: puntero a nat16, n: nat32, t: puntero a byte, cabe: nat32): bool
+        variable i, k, c, d: nat32
+        k := 0
+        i := 0
+        mientras i < n hacer
+            c := u[i]
+            si c >= 0xD800 y c <= 0xDBFF y i + 1 < n y u[i + 1] >= 0xDC00 y u[i + 1] <= 0xDFFF entonces
+                d := 0x10000 + ((c - 0xD800) << 10) + (u[i + 1] - 0xDC00)
+                si k + 5 > cabe entonces devolver falso fin
+                t[k] := byte(0xF0 ob (d >> 18))
+                t[k + 1] := byte(0x80 ob ((d >> 12) yb 0x3F))
+                t[k + 2] := byte(0x80 ob ((d >> 6) yb 0x3F))
+                t[k + 3] := byte(0x80 ob (d yb 0x3F))
+                k := k + 4
+                i := i + 2
+            sino
+                si c < 0x80 entonces
+                    si c = 0 o k + 2 > cabe entonces devolver falso fin
+                    t[k] := byte(c)
+                    k := k + 1
+                sino si c < 0x800 entonces
+                    si k + 3 > cabe entonces devolver falso fin
+                    t[k] := byte(0xC0 ob (c >> 6))
+                    t[k + 1] := byte(0x80 ob (c yb 0x3F))
+                    k := k + 2
+                sino
+                    si k + 4 > cabe entonces devolver falso fin
+                    t[k] := byte(0xE0 ob (c >> 12))
+                    t[k + 1] := byte(0x80 ob ((c >> 6) yb 0x3F))
+                    t[k + 2] := byte(0x80 ob (c yb 0x3F))
+                    k := k + 3
+                fin
+                i := i + 1
+            fin
+        fin
+        t[k] := 0
+        devolver cierto
+    fin
+
+    ; ---- la hora de NTFS (cientos de ns desde 1601, en UTC) ----
+    público función a_unix(t: nat64): nat64
+        variable s: nat64
+        s := t div 10000000
+        si s < 11644473600 entonces devolver 0 fin
+        devolver s - 11644473600
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El disco
+    ; -------------------------------------------------------------------------
+    ; n sectores (de 512) del volumen, desde su sector «rel», a destino
+    público función lee_sec(v: nat32, rel: nat64, n: nat32, destino: puntero a byte): bool
+        si rel >= vols[v].total o nat64(n) > vols[v].total - rel entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si no cb_lee(vols[v].disco, rel * 512, nat64(destino), nat64(n) * 512) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; n octetos del volumen desde el octeto «o» (dentro de él), a destino
+    función lee_oct(v: nat32, x: nat64, n: nat64, destino: puntero a byte): bool
+        si x >= vols[v].total * 512 o n > vols[v].total * 512 - x entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si no cb_lee(vols[v].disco, x, nat64(destino), n) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; el sector del volumen del octeto «o» (de dentro) del cluster lcn
+    público función sec_de(v: nat32, lcn: nat32, oc: nat32): nat64
+        devolver (nat64(lcn) << vols[v].csh) + nat64(oc >> 9)
+    fin
+
+    ; las correcciones de secuencia de un registro (FILE o INDX) de n
+    ; octetos: cada 512, los dos últimos han de ser el número de secuencia,
+    ; y se cambian por los de verdad. Falso si no cuadra (un registro roto).
+    público función corrige(b: puntero a byte, n: nat32): bool
+        variable ofs, cuántos, usn, i: nat32
+        ofs := p16(b + 4)
+        cuántos := p16(b + 6)
+        si cuántos <> n div 512 + 1 o ofs < 8 o ofs yb 1 <> 0 o ofs + cuántos * 2 > 510 entonces devolver falso fin
+        usn := p16(b + ofs)
+        para i desde 1 hasta cuántos - 1 hacer
+            si p16(b + i * 512 - 2) <> usn entonces devolver falso fin
+            b[i * 512 - 2] := b[ofs + i * 2]
+            b[i * 512 - 1] := b[ofs + i * 2 + 1]
+        fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La MFT
+    ; -------------------------------------------------------------------------
+    ; el LCN del VCN vcn de la MFT (NINGUNO si no está)
+    público función lcn_mft(v: nat32, vcn: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < vols[v].runs hacer
+            si vcn >= mft_vcn[v][i] y vcn - mft_vcn[v][i] < mft_len[v][i] entonces devolver mft_lcn[v][i] + (vcn - mft_vcn[v][i]) fin
+            i := i + 1
+        fin
+        devolver NINGUNO
+    fin
+
+    ; el registro n de la MFT del volumen v, a b (corregido y comprobado)
+    público función lee_reg(v: nat32, n: nat32, b: puntero a byte): bool
+        variable k, lcn, usado, prim, cm: nat32
+        variable oc: nat64
+        si n >= vols[v].regs entonces
+            fallo := cierto
+            devolver falso
+        fin
+        cm := (1 << vols[v].cbits) - 1
+        k := 0
+        mientras k < vols[v].reg_tam hacer
+            oc := nat64(n) * nat64(vols[v].reg_tam) + nat64(k)
+            lcn := lcn_mft(v, nat32(oc >> vols[v].cbits))
+            si lcn = NINGUNO entonces
+                fallo := cierto
+                devolver falso
+            fin
+            si no lee_sec(v, sec_de(v, lcn, nat32(oc) yb cm), 1, b + k) entonces devolver falso fin
+            k := k + 512
+        fin
+        si b[0] <> 'F' o b[1] <> 'I' o b[2] <> 'L' o b[3] <> 'E' entonces devolver falso fin
+        si no corrige(b, vols[v].reg_tam) entonces devolver falso fin
+        usado := p32(b + 24)
+        prim := p16(b + 20)
+        si usado > vols[v].reg_tam o prim < 42 o prim + 8 > usado entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; el registro n a ra (si no está ya)
+    función trae_a(v: nat32, n: nat32): bool
+        si ra_v = v y ra_n = n entonces devolver cierto fin
+        ra_v := NINGUNO
+        si no lee_reg(v, n, dirección(ra[0])) entonces devolver falso fin
+        ra_v := v
+        ra_n := n
+        devolver cierto
+    fin
+
+    función trae_b(v: nat32, n: nat32): bool
+        si rb_v = v y rb_n = n entonces devolver cierto fin
+        rb_v := NINGUNO
+        si no lee_reg(v, n, dirección(rb[0])) entonces devolver falso fin
+        rb_v := v
+        rb_n := n
+        devolver cierto
+    fin
+
+    ; el atributo que hay en «off» del registro b: cierto si vale (y no es
+    ; el final). Comprueba sus medidas.
+    público función atr_vale(b: puntero a byte, off: nat32, tam: nat32): bool
+        variable usado, t, l, nl, no_, vl, vo: nat32
+        usado := p32(b + 24)
+        si usado > tam entonces devolver falso fin
+        si off + 8 > usado o off yb 7 <> 0 entonces devolver falso fin
+        t := p32(b + off)
+        si t = 0xFFFFFFFF entonces devolver falso fin
+        l := p32(b + off + 4)
+        si l < 24 o l yb 7 <> 0 o l > usado - off entonces devolver falso fin
+        nl := b[off + 9]
+        no_ := p16(b + off + 10)
+        si nl > 0 y (no_ + nl * 2 > l) entonces devolver falso fin
+        si b[off + 8] = 0 entonces
+            vl := p32(b + off + 16)
+            vo := p16(b + off + 20)
+            si vo > l o vl > l - vo entonces devolver falso fin
+        sino
+            si l < 64 entonces devolver falso fin
+            si p16(b + off + 32) >= l entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    ; ¿se llama así el atributo de «off»? (nombre: de letras ASCII; "" sin nombre)
+    público función nombre_es(b: puntero a byte, off: nat32, nombre: puntero a byte): bool
+        variable nl, no_, i: nat32
+        nl := b[off + 9]
+        no_ := p16(b + off + 10)
+        si nl <> longitud(nombre) entonces devolver falso fin
+        i := 0
+        mientras i < nl hacer
+            si p16(b + off + no_ + i * 2) <> nombre[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; busca en el registro b el atributo de esa clase y ese nombre cuyo
+    ; trozo lleva el VCN vcn (los residentes, el 0). Da su sitio, o NINGUNO.
+    público función busca_en_reg(b: puntero a byte, tam: nat32, tipo_: nat32, nombre: puntero a byte, vcn: nat32): nat32
+        variable off, vueltas: nat32
+        off := p16(b + 20)
+        vueltas := 0
+        mientras atr_vale(b, off, tam) y vueltas < 512 hacer
+            si p32(b + off) = tipo_ y nombre_es(b, off, nombre) entonces
+                si b[off + 8] = 0 entonces
+                    si vcn = 0 entonces devolver off fin
+                sino si p32(b + off + 20) = 0 y p32(b + off + 28) = 0 y vcn >= p32(b + off + 16) y vcn <= p32(b + off + 24) entonces
+                    devolver off
+                sino si p32(b + off + 20) = 0 y p32(b + off + 28) <> 0 y vcn >= p32(b + off + 16) entonces
+                    devolver off                ; (el último VCN, de más de 32 bits)
+                fin
+            fin
+            off := off + p32(b + off + 4)
+            vueltas := vueltas + 1
+        fin
+        devolver NINGUNO
+    fin
+
+    ; lee la lista de atributos del registro de ra (si la tiene) a «lista».
+    ; Falso si no la tiene (o no se puede leer: entonces, «fallo»).
+    función trae_lista(v: nat32): bool
+        variable off, n, k, lcn, len, vcn, cm: nat32
+        variable disperso: bool
+        variable pra: puntero a byte
+        pra := dirección(ra[0])
+        si lista_v = v y lista_n = ra_n y ra_v = v entonces devolver lista_tam > 0 fin
+        lista_v := NINGUNO
+        lista_tam := 0
+        off := busca_en_reg(pra, vols[v].reg_tam, AT_LISTA, "", 0)
+        si off = NINGUNO entonces
+            lista_v := v
+            lista_n := ra_n
+            devolver falso
+        fin
+        si ra[off + 8] = 0 entonces
+            n := p32(pra + off + 16)
+            si n > MAX_LISTA entonces
+                fallo := cierto
+                devolver falso
+            fin
+            copiar_memoria(dirección(lista[0]), pra + off + p16(pra + off + 20), n)
+        sino
+            ; (no residente: sus trozos, de cluster en cluster)
+            si p32(pra + off + 52) <> 0 o p32(pra + off + 48) > MAX_LISTA entonces
+                fallo := cierto
+                devolver falso
+            fin
+            n := p32(pra + off + 48)
+            cm := (1 << vols[v].cbits) - 1
+            k := 0
+            mientras k < n hacer
+                vcn := k >> vols[v].cbits
+                si no run_de(pra + off, vcn, lcn, len, disperso) entonces
+                    fallo := cierto
+                    devolver falso
+                fin
+                si disperso entonces
+                    llenar(dirección(sbuf[0]), 512, 0)
+                sino
+                    si no lee_sec(v, sec_de(v, lcn, k yb cm), 1, dirección(sbuf[0])) entonces devolver falso fin
+                fin
+                si n - k >= 512 entonces
+                    copiar_memoria(dirección(lista[k]), dirección(sbuf[0]), 512)
+                sino
+                    copiar_memoria(dirección(lista[k]), dirección(sbuf[0]), n - k)
+                fin
+                k := k + 512
+            fin
+        fin
+        lista_tam := n
+        lista_v := v
+        lista_n := ra_n
+        devolver n > 0
+    fin
+
+    ; el atributo (tipo_, nombre) del archivo n cuyo trozo lleva el VCN vcn:
+    ; en qué registro (ra o rb, en «b») y en qué sitio (en «off»). Mira la
+    ; lista de atributos si la hay.
+    público función busca_atr(v: nat32, n: nat32, tipo_: nat32, nombre: puntero a byte, vcn: nat32, ref b: puntero a byte, ref off: nat32): bool
+        variable i, l, t, ini, elegido, ref_lo, ref_hi, nl, no_, k: nat32
+        variable igual: bool
+        si no trae_a(v, n) entonces devolver falso fin
+        off := busca_en_reg(dirección(ra[0]), vols[v].reg_tam, tipo_, nombre, vcn)
+        si off <> NINGUNO entonces
+            b := dirección(ra[0])
+            devolver cierto
+        fin
+        si no trae_lista(v) entonces devolver falso fin
+        ; las entradas de la lista: la última de ese tipo y nombre que empieza en vcn o antes
+        elegido := NINGUNO
+        i := 0
+        mientras i + 26 <= lista_tam hacer
+            t := p32(dirección(lista[i]))
+            l := p16(dirección(lista[i + 4]))
+            si l < 26 o l > lista_tam - i entonces romper fin
+            si t = tipo_ entonces
+                nl := lista[i + 6]
+                no_ := lista[i + 7]
+                igual := nl = longitud(nombre) y no_ + nl * 2 <= l
+                k := 0
+                mientras igual y k < nl hacer
+                    si p16(dirección(lista[i + no_ + k * 2])) <> nombre[k] entonces igual := falso fin
+                    k := k + 1
+                fin
+                ini := p32(dirección(lista[i + 8]))
+                si igual y p32(dirección(lista[i + 12])) = 0 y ini <= vcn entonces elegido := i fin
+            fin
+            i := i + l
+        fin
+        si elegido = NINGUNO entonces devolver falso fin
+        ref_lo := p32(dirección(lista[elegido + 16]))
+        ref_hi := p16(dirección(lista[elegido + 20]))
+        si ref_hi <> 0 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si ref_lo = n entonces
+            devolver falso                      ; (ya se ha mirado el registro base)
+        fin
+        si no trae_b(v, ref_lo) entonces devolver falso fin
+        ; (la extensión ha de ser de este archivo)
+        si p32(dirección(rb[32])) <> n o p16(dirección(rb[36])) <> 0 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        off := busca_en_reg(dirección(rb[0]), vols[v].reg_tam, tipo_, nombre, vcn)
+        si off = NINGUNO entonces devolver falso fin
+        b := dirección(rb[0])
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los «data runs»
+    ; -------------------------------------------------------------------------
+    ; el trozo del atributo no residente «a» que lleva el VCN vcn: su LCN
+    ; (para ese VCN), cuántos clusters le quedan desde ahí y si es disperso.
+    ; Falso si no está (o los runs no tienen sentido).
+    público función run_de(a: puntero a byte, vcn: nat32, ref lcn: nat32, ref len: nat32, ref disperso: bool): bool
+        variable p, fin_, h, nl, no_, i, cur_vcn, l, l_hi, o_lo, o_hi, lc_lo, lc_hi, s, vueltas: nat32
+        si p32(a + 20) <> 0 entonces devolver falso fin
+        cur_vcn := p32(a + 16)
+        p := p16(a + 32)
+        fin_ := p32(a + 4)
+        lc_lo := 0
+        lc_hi := 0
+        vueltas := 0
+        mientras p < fin_ y vueltas < 65536 hacer
+            h := a[p]
+            si h = 0 entonces devolver falso fin
+            nl := h yb 0x0F
+            no_ := h >> 4
+            si nl = 0 o nl > 8 o no_ > 8 o p + 1 + nl + no_ > fin_ entonces devolver falso fin
+            ; la longitud (sin signo)
+            l := 0
+            l_hi := 0
+            para i desde 0 hasta nl - 1 hacer
+                si i < 4 entonces l := l ob (nat32(a[p + 1 + i]) << (i * 8)) sino l_hi := l_hi ob a[p + 1 + i] fin
+            fin
+            si l_hi <> 0 o l = 0 entonces devolver falso fin
+            ; el desplazamiento del LCN (con signo), desde el del trozo de antes
+            disperso := no_ = 0
+            si no disperso entonces
+                o_lo := 0
+                o_hi := 0
+                para i desde 0 hasta no_ - 1 hacer
+                    si i < 4 entonces o_lo := o_lo ob (nat32(a[p + 1 + nl + i]) << (i * 8)) sino o_hi := o_hi ob (nat32(a[p + 1 + nl + i]) << ((i - 4) * 8)) fin
+                fin
+                ; (el signo, a lo que falta)
+                si a[p + nl + no_] yb 0x80 <> 0 entonces
+                    si no_ < 4 entonces o_lo := o_lo ob (0xFFFFFFFF << (no_ * 8)) fin
+                    si no_ <= 4 entonces o_hi := 0xFFFFFFFF sino si no_ < 8 entonces o_hi := o_hi ob (0xFFFFFFFF << ((no_ - 4) * 8)) fin
+                fin
+                s := lc_lo + o_lo
+                si s < lc_lo entonces lc_hi := lc_hi + 1 fin
+                lc_hi := lc_hi + o_hi
+                lc_lo := s
+                si lc_hi <> 0 entonces devolver falso fin
+            fin
+            si vcn >= cur_vcn y vcn - cur_vcn < l entonces
+                len := l - (vcn - cur_vcn)
+                lcn := 0
+                si no disperso entonces
+                    lcn := lc_lo + (vcn - cur_vcn)
+                    si lc_lo + l < lc_lo entonces devolver falso fin
+                fin
+                devolver cierto
+            fin
+            si cur_vcn + l < cur_vcn entonces devolver falso fin
+            cur_vcn := cur_vcn + l
+            p := p + 1 + nl + no_
+            vueltas := vueltas + 1
+        fin
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Leer el valor de un atributo
+    ; -------------------------------------------------------------------------
+    ; lo que se sabe del atributo (tipo_, nombre) del archivo n (de su primer
+    ; trozo): a_res, a_tam, a_ini, a_comp, a_cu... Falso si no lo tiene.
+    público función info_atr(v: nat32, n: nat32, tipo_: nat32, nombre: puntero a byte): bool
+        variable b: puntero a byte
+        variable off, f: nat32
+        si no busca_atr(v, n, tipo_, nombre, 0, b, off) entonces devolver falso fin
+        f := p16(b + off + 12)
+        a_comp := f yb 0x00FF <> 0
+        a_cifrado := f yb 0x4000 <> 0
+        a_disperso := f yb 0x8000 <> 0
+        a_res := b[off + 8] = 0
+        a_cu := 0
+        si a_res entonces
+            a_tam := p32(b + off + 16)
+            a_ini := a_tam
+            a_comp := falso
+        sino
+            a_tam := p64(b + off + 48)
+            a_ini := p64(b + off + 56)
+            a_cu := p16(b + off + 34)
+            si a_comp y a_cu = 0 entonces a_comp := falso fin
+        fin
+        devolver cierto
+    fin
+
+    ; el trozo que lleva el VCN vcn del atributo (tipo_, nombre) del archivo
+    ; n, a r (si r ya lo tiene, no se lee nada)
+    público función trozo(v: nat32, n: nat32, tipo_: nat32, nombre: puntero a byte, vcn: nat32, ref r: Run): bool
+        variable b: puntero a byte
+        variable off, lcn, len: nat32
+        variable disperso: bool
+        si r.hay y vcn >= r.vcn y vcn - r.vcn < r.len entonces devolver cierto fin
+        r.hay := falso
+        si no busca_atr(v, n, tipo_, nombre, vcn, b, off) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si b[off + 8] = 0 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si no run_de(b + off, vcn, lcn, len, disperso) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si no disperso y (lcn >= vols[v].clusters o len > vols[v].clusters - lcn) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        r.hay := cierto
+        r.vcn := vcn
+        r.len := len
+        r.lcn := lcn
+        r.disperso := disperso
+        devolver cierto
+    fin
+
+    ; lee n octetos del valor del atributo (tipo_, nombre) del archivo f,
+    ; desde pos (sin comprimir: los clusters, tal cual), a destino. Lo que
+    ; pasa de lo inicializado, a cero. Da los leídos, o MAL64. (Lo mira info_atr antes.)
+    función lee_crudo(v: nat32, f: nat32, tipo_: nat32, nombre: puntero a byte, pos: nat64, destino: puntero a byte, n: nat64, ref r: Run): nat64
+        variable b: puntero a byte
+        variable off, vcn, dentro: nat32
+        variable hecho, k, ini, cs, queda: nat64
+        si a_res entonces
+            si no busca_atr(v, f, tipo_, nombre, 0, b, off) entonces devolver MAL64 fin
+            si pos >= a_tam entonces devolver 0 fin
+            si n > a_tam - pos entonces n := a_tam - pos fin
+            copiar_memoria(destino, b + off + p16(b + off + 20) + nat32(pos), n)
+            devolver n
+        fin
+        ini := a_ini
+        cs := nat64(1) << vols[v].cbits
+        hecho := 0
+        mientras hecho < n hacer
+            si pos >= ini entonces
+                llenar(destino + hecho, n - hecho, 0)
+                devolver n
+            fin
+            si (pos >> vols[v].cbits) >= 0xFFFFFFFF entonces devolver MAL64 fin
+            vcn := nat32(pos >> vols[v].cbits)
+            dentro := nat32(pos yb (cs - 1))
+            si no trozo(v, f, tipo_, nombre, vcn, r) entonces devolver MAL64 fin
+            k := n - hecho
+            si k > ini - pos entonces k := ini - pos fin
+            si k > TROZO_LEE entonces k := TROZO_LEE fin
+            ; (lo que queda del trozo desde aquí)
+            queda := (nat64(r.len - (vcn - r.vcn)) << vols[v].cbits) - nat64(dentro)
+            si k > queda entonces k := queda fin
+            si r.disperso entonces
+                llenar(destino + hecho, k, 0)
+            sino
+                si no lee_oct(v, (nat64(r.lcn + (vcn - r.vcn)) << vols[v].cbits) + nat64(dentro), k, destino + hecho) entonces devolver MAL64 fin
+            fin
+            hecho := hecho + k
+            pos := pos + k
+        fin
+        devolver hecho
+    fin
+
+    ; LZNT1: descomprime el trozo de cbuf que empieza en sp (su cabecera, h;
+    ; sus datos, «tam» octetos) a ubuf (4096 octetos; lo que falte, a cero).
+    ; Falso si los datos no tienen sentido.
+    función lznt1(sp: nat32, h: nat32, tam: nat32): bool
+        variable dp, fin_, marcas, bit, tok, p, lmask, dsh, i, l, d: nat32
+        llenar(dirección(ubuf[0]), 4096, 0)
+        fin_ := sp + tam
+        si h yb 0x8000 = 0 entonces
+            ; un trozo sin comprimir
+            si tam > 4096 entonces tam := 4096 fin
+            copiar_memoria(dirección(ubuf[0]), dirección(cbuf[sp]), tam)
+            devolver cierto
+        fin
+        dp := 0
+        mientras sp < fin_ hacer
+            marcas := cbuf[sp]
+            sp := sp + 1
+            bit := 0
+            mientras bit < 8 y sp < fin_ hacer
+                si marcas yb (1 << bit) = 0 entonces
+                    si dp >= 4096 entonces devolver falso fin
+                    ubuf[dp] := cbuf[sp]
+                    dp := dp + 1
+                    sp := sp + 1
+                sino
+                    si sp + 2 > fin_ entonces devolver falso fin
+                    tok := p16(dirección(cbuf[sp]))
+                    sp := sp + 2
+                    p := dp
+                    si p = 0 entonces devolver falso fin
+                    lmask := 0x0FFF
+                    dsh := 12
+                    i := p - 1
+                    mientras i >= 0x10 hacer
+                        lmask := lmask >> 1
+                        dsh := dsh - 1
+                        i := i >> 1
+                    fin
+                    l := (tok yb lmask) + 3
+                    d := (tok >> dsh) + 1
+                    si d > p o l > 4096 - p entonces devolver falso fin
+                    mientras l > 0 hacer
+                        ubuf[dp] := ubuf[dp - d]
+                        dp := dp + 1
+                        l := l - 1
+                    fin
+                fin
+                bit := bit + 1
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; cómo es la unidad de compresión u del atributo de datos del archivo
+    ; f: 0, toda a cero (dispersa); 1, sin comprimir (se lee tal cual); 2,
+    ; comprimida (sus clusters, en cbuf: c_tam octetos). MAL si no se puede.
+    función trae_unidad(v: nat32, f: nat32, u: nat64, ref r: Run): nat32
+        variable cu, cs, vcn0, k, hechos, c: nat32
+        si u_v = v y u_mft = f y u_n = u entonces devolver u_clase fin
+        u_v := NINGUNO
+        uc_k := NINGUNO
+        cu := 1 << a_cu
+        cs := 1 << vols[v].cbits
+        si a_cu > 8 o cs > MAX_UNIDAD div cu entonces      ; (los clusters de una unidad comprimida, menos que ella: caben en cbuf)
+            fallo := cierto
+            devolver MAL
+        fin
+        si u > nat64(0xFFFFFFFF >> a_cu) entonces devolver MAL fin
+        vcn0 := nat32(u) << a_cu
+        ; cuántos clusters de la unidad están (los de los trozos que no son dispersos)
+        hechos := 0
+        k := 0
+        mientras k < cu hacer
+            si no trozo(v, f, AT_DATOS, "", vcn0 + k, r) entonces
+                fallo := falso                  ; (más allá de los runs: lo que queda, disperso)
+                romper
+            fin
+            si r.disperso entonces romper fin
+            c := r.len - (vcn0 + k - r.vcn)
+            si c > cu - k entonces c := cu - k fin
+            hechos := hechos + c
+            k := k + c
+        fin
+        u_clase := 2
+        si hechos = cu entonces
+            u_clase := 1
+        sino si hechos = 0 entonces
+            u_clase := 0
+        sino
+            ; (los clusters que están, a cbuf: son los datos comprimidos)
+            k := 0
+            mientras k < hechos hacer
+                si no trozo(v, f, AT_DATOS, "", vcn0 + k, r) entonces devolver MAL fin
+                c := r.len - (vcn0 + k - r.vcn)
+                si c > hechos - k entonces c := hechos - k fin
+                si no lee_sec(v, sec_de(v, r.lcn + (vcn0 + k - r.vcn), 0), c << vols[v].csh, dirección(cbuf[k << vols[v].cbits])) entonces devolver MAL fin
+                k := k + c
+            fin
+            c_tam := hechos << vols[v].cbits
+        fin
+        u_v := v
+        u_mft := f
+        u_n := u
+        devolver u_clase
+    fin
+
+    ; el trozo j (de 4096) de la unidad comprimida que hay en cbuf, a ubuf
+    función trae_trozo_lz(j: nat32): bool
+        variable sp, i, h, tam: nat32
+        si uc_k = j entonces devolver cierto fin
+        uc_k := NINGUNO
+        sp := 0
+        i := 0
+        mientras cierto hacer
+            si sp + 2 > c_tam entonces
+                llenar(dirección(ubuf[0]), 4096, 0)    ; (más allá de lo que hay: a cero)
+                romper
+            fin
+            h := p16(dirección(cbuf[sp]))
+            si h = 0 entonces
+                llenar(dirección(ubuf[0]), 4096, 0)
+                romper
+            fin
+            tam := (h yb 0x0FFF) + 1
+            si tam > c_tam - sp - 2 entonces devolver falso fin
+            si i = j entonces
+                si no lznt1(sp + 2, h, tam) entonces devolver falso fin
+                romper
+            fin
+            sp := sp + 2 + tam
+            i := i + 1
+        fin
+        uc_k := j
+        devolver cierto
+    fin
+
+    ; lee n octetos del valor (tipo_, nombre) del archivo f, desde pos: sin
+    ; comprimir o comprimido. Da los leídos (hasta el final del valor), o MAL64.
+    público función lee_valor(v: nat32, f: nat32, tipo_: nat32, nombre: puntero a byte, pos: nat64, destino: puntero a byte, n: nat64, ref r: Run): nat64
+        variable tam, hecho, ocupa, u, dentro, k, inicio, r2: nat64
+        variable clase_: nat32
+        fallo := falso
+        si no info_atr(v, f, tipo_, nombre) entonces devolver MAL64 fin
+        tam := a_tam
+        si pos >= tam entonces devolver 0 fin
+        si n > tam - pos entonces n := tam - pos fin
+        si no a_comp entonces devolver lee_crudo(v, f, tipo_, nombre, pos, destino, n, r) fin
+        ocupa := nat64(1 << a_cu) << vols[v].cbits
+        hecho := 0
+        inicio := pos
+        mientras hecho < n hacer
+            u := pos div ocupa
+            dentro := pos mod ocupa
+            clase_ := trae_unidad(v, f, u, r)
+            si clase_ = MAL entonces devolver MAL64 fin
+            k := ocupa - dentro
+            si k > n - hecho entonces k := n - hecho fin
+            si clase_ = 0 entonces
+                llenar(destino + hecho, k, 0)
+            sino si clase_ = 1 entonces
+                r2 := lee_crudo(v, f, tipo_, nombre, pos, destino + hecho, k, r)
+                si r2 <> k entonces devolver MAL64 fin
+            sino
+                si k > 4096 - (dentro yb 4095) entonces k := 4096 - (dentro yb 4095) fin
+                si no trae_trozo_lz(nat32(dentro >> 12)) entonces
+                    fallo := cierto
+                    devolver MAL64
+                fin
+                copiar_memoria(destino + hecho, dirección(ubuf[nat32(dentro yb 4095)]), k)
+            fin
+            hecho := hecho + k
+            pos := pos + k
+        fin
+        ; (lo que pasa de lo inicializado, a cero)
+        si a_ini < inicio + hecho entonces
+            si a_ini > inicio entonces
+                llenar(destino + (a_ini - inicio), inicio + hecho - a_ini, 0)
+            sino
+                llenar(destino, hecho, 0)
+            fin
+        fin
+        devolver hecho
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los índices (las carpetas)
+    ; -------------------------------------------------------------------------
+    ; el registro k del índice $I30 de la carpeta f, a ibuf (comprobado). Falso
+    ; si no está en uso (su bit en $BITMAP) o no vale.
+    función trae_indx(v: nat32, f: nat32, k: nat32): bool
+        variable b: arreglo [8] de byte
+        variable r: nat64
+        variable ofs, l: nat32
+        si ibuf_v = v y ibuf_mft = f y ibuf_k = k entonces devolver cierto fin
+        ibuf_v := NINGUNO
+        ; ¿en uso?
+        si info_atr(v, f, AT_BITMAP, "$I30") entonces
+            r := lee_valor(v, f, AT_BITMAP, "$I30", nat64(k >> 3), dirección(b[0]), 1, run_suelto)
+            run_suelto.hay := falso
+            si r <> 1 entonces devolver falso fin
+            si b[0] yb (1 << (k yb 7)) = 0 entonces devolver falso fin
+        fin
+        r := lee_valor(v, f, AT_ÍNDICE, "$I30", nat64(k) * nat64(vols[v].indx_tam), dirección(ibuf[0]), nat64(vols[v].indx_tam), run_suelto)
+        run_suelto.hay := falso
+        si r <> nat64(vols[v].indx_tam) entonces devolver falso fin
+        si ibuf[0] <> 'I' o ibuf[1] <> 'N' o ibuf[2] <> 'D' o ibuf[3] <> 'X' entonces devolver falso fin
+        si no corrige(dirección(ibuf[0]), vols[v].indx_tam) entonces devolver falso fin
+        ; la cabecera del índice (en 24): sus entradas han de caber
+        ofs := p32(dirección(ibuf[24]))
+        l := p32(dirección(ibuf[28]))
+        si ofs < 16 o l > vols[v].indx_tam - 24 o ofs > l entonces devolver falso fin
+        ibuf_v := v
+        ibuf_mft := f
+        ibuf_k := k
+        devolver cierto
+    fin
+
+    ; la entrada de índice que hay en p (hasta «fin_»): ¿vale? Deja su
+    ; largo; «último», si es la del final (sin clave)
+    función entrada_vale(p: puntero a byte, queda: nat32, ref l: nat32, ref último: bool, ref hijo: bool): bool
+        variable kl, fl, nl: nat32
+        si queda < 16 entonces devolver falso fin
+        l := p16(p + 8)
+        kl := p16(p + 10)
+        fl := p32(p + 12)
+        si l < 16 o l yb 7 <> 0 o l > queda entonces devolver falso fin
+        último := fl yb 2 <> 0
+        hijo := fl yb 1 <> 0
+        si hijo y l < 24 entonces devolver falso fin
+        si no último entonces
+            si kl < 66 o 16 + kl > l entonces devolver falso fin
+            nl := p[16 + 64]
+            si 66 + nl * 2 > kl entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    ; la entrada de p (que vale y no es la última), a h_
+    función toma_entrada(p: puntero a byte)
+        variable i: nat32
+        h_mft := p32(p)
+        h_mft_alto := p16(p + 4)
+        copiar_memoria(dirección(h_clave[0]), p + 16, 66)
+        h_largo := p[16 + 64]
+        h_espacio := p[16 + 65]
+        h_flags := p32(p + 16 + 56)
+        h_tam := p64(p + 16 + 48)
+        i := 0
+        mientras i < h_largo hacer
+            h_nombre[i] := nat16(p16(p + 16 + 66 + i * 2))
+            i := i + 1
+        fin
+    fin
+
+    ; compara el nombre que se busca con el de la entrada de p, como el
+    ; índice (en mayúsculas, letra a letra): <0, 0 o >0
+    función compara(v: nat32, p: puntero a byte): ent32
+        variable nl, i, a, b: nat32
+        nl := p[16 + 64]
+        i := 0
+        mientras i < nl y i < q_largo hacer
+            a := q_nombre[i]
+            b := upcase(v, p16(p + 16 + 66 + i * 2))
+            si a < b entonces devolver -1 fin
+            si a > b entonces devolver 1 fin
+            i := i + 1
+        fin
+        si q_largo < nl entonces devolver -1 fin
+        si q_largo > nl entonces devolver 1 fin
+        devolver 0
+    fin
+
+    ; ¿es el de h_ el nombre que se busca? (sin mirar mayúsculas)
+    función es_el_buscado(v: nat32): bool
+        variable i: nat32
+        si h_largo <> q_largo entonces devolver falso fin
+        i := 0
+        mientras i < q_largo hacer
+            si upcase(v, h_nombre[i]) <> q_nombre[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; el nombre que se busca (UTF-8), a q_ (en mayúsculas). Falso si no vale.
+    público función pon_busca(v: nat32, t: puntero a byte): bool
+        variable i, n: nat32
+        n := a_u16(t, dirección(q_nombre[0]), 255)
+        si n = NINGUNO o n = 0 entonces devolver falso fin
+        i := 0
+        mientras i < n hacer
+            q_nombre[i] := nat16(upcase(v, q_nombre[i]))
+            i := i + 1
+        fin
+        q_largo := n
+        devolver cierto
+    fin
+
+    ; las entradas del índice de la carpeta f, en el «bloque» b (0: la raíz,
+    ; $INDEX_ROOT; k + 1: el registro INDX k): dónde empiezan (en «p») y
+    ; dónde acaban. Falso si ese bloque no está (o no vale).
+    función bloque(v: nat32, f: nat32, b: nat32, ref p: puntero a byte, ref fin_: nat32): bool
+        variable rb_: puntero a byte
+        variable off, vo, vl, ofs, l: nat32
+        si b = 0 entonces
+            si no busca_atr(v, f, AT_RAÍZ, "$I30", 0, rb_, off) entonces devolver falso fin
+            si rb_[off + 8] <> 0 entonces devolver falso fin
+            vo := p16(rb_ + off + 20)
+            vl := p32(rb_ + off + 16)
+            si vl < 32 entonces devolver falso fin
+            ofs := p32(rb_ + off + vo + 16)
+            l := p32(rb_ + off + vo + 20)
+            si ofs < 16 o l > vl - 16 o ofs > l entonces devolver falso fin
+            p := rb_ + off + vo + 16 + ofs
+            fin_ := l - ofs
+            devolver cierto
+        fin
+        si no trae_indx(v, f, b - 1) entonces devolver falso fin
+        ofs := p32(dirección(ibuf[24]))
+        l := p32(dirección(ibuf[28]))
+        p := dirección(ibuf[24 + ofs])
+        fin_ := l - ofs
+        devolver cierto
+    fin
+
+    ; cuántos registros INDX tiene la carpeta f
+    función registros_indx(v: nat32, f: nat32): nat32
+        si no info_atr(v, f, AT_ÍNDICE, "$I30") entonces
+            fallo := falso
+            devolver 0
+        fin
+        si a_tam div nat64(vols[v].indx_tam) > 0xFFFF entonces devolver 0xFFFF fin
+        devolver nat32(a_tam div nat64(vols[v].indx_tam))
+    fin
+
+    ; el registro INDX que dice el VCN de un hijo
+    público función indx_de_vcn(v: nat32, vcn: nat32): nat32
+        si vols[v].indx_tam >= (1 << vols[v].cbits) entonces
+            devolver vcn div (vols[v].indx_tam >> vols[v].cbits)
+        fin
+        devolver vcn div (vols[v].indx_tam >> 9)
+    fin
+
+    ; busca el nombre que hay en q_ en la carpeta f, bajando por el árbol;
+    ; si así no está, de entrada en entrada. Deja lo hallado en h_.
+    función busca_en(v: nat32, f: nat32): bool
+        variable b, hondo, l, oc, fin_, k, n: nat32
+        variable p: puntero a byte
+        variable último, hijo, sigue: bool
+        variable c: ent32
+        b := 0
+        hondo := 0
+        sigue := cierto
+        mientras sigue y hondo < MAX_HONDO hacer
+            sigue := falso
+            si no bloque(v, f, b, p, fin_) entonces romper fin
+            oc := 0
+            mientras oc < fin_ hacer
+                si no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces romper fin
+                si último entonces
+                    c := -1
+                sino
+                    c := compara(v, p + oc)
+                fin
+                si c = 0 entonces
+                    toma_entrada(p + oc)
+                    devolver cierto
+                fin
+                si c < 0 entonces
+                    si hijo entonces
+                        k := indx_de_vcn(v, p32(p + oc + l - 8))
+                        b := k + 1
+                        sigue := cierto
+                    fin
+                    romper
+                fin
+                oc := oc + l
+            fin
+            hondo := hondo + 1
+        fin
+        ; de uno en uno, todos los bloques
+        n := registros_indx(v, f)
+        b := 0
+        mientras b <= n hacer
+            si bloque(v, f, b, p, fin_) entonces
+                oc := 0
+                mientras oc < fin_ hacer
+                    si no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces romper fin
+                    si último entonces romper fin
+                    toma_entrada(p + oc)
+                    si es_el_buscado(v) entonces devolver cierto fin
+                    oc := oc + l
+                fin
+            fin
+            b := b + 1
+        fin
+        fallo := falso
+        devolver falso
+    fin
+
+    ; busca el nombre (UTF-8) en la carpeta f: 0 (y en h_ lo hallado) o un error
+    público función busca_nombre(v: nat32, f: nat32, nombre: puntero a byte): nat32
+        si no pon_busca(v, nombre) entonces devolver NO_HAY fin
+        fallo := falso
+        si no busca_en(v, f) entonces
+            si fallo entonces devolver MAL fin
+            devolver NO_HAY
+        fin
+        si h_mft_alto <> 0 entonces devolver MAL fin
+        devolver 0
+    fin
+
+    ; el registro de una ruta de letras ASCII desde la raíz («\\$Extend\\$ObjId»)
+    público función camina(v: nat32, ruta: puntero a byte, ref f: nat32, ref carpeta: bool): nat32
+        variable k, i, r: nat32
+        variable t: arreglo [64] de byte
+        f := 5
+        carpeta := cierto
+        i := 0
+        mientras cierto hacer
+            mientras ruta[i] = '\\' o ruta[i] = '/' hacer i := i + 1 fin
+            si ruta[i] = 0 entonces romper fin
+            k := 0
+            mientras ruta[i] <> 0 y ruta[i] <> '\\' y ruta[i] <> '/' y k < 63 hacer
+                t[k] := ruta[i]
+                k := k + 1
+                i := i + 1
+            fin
+            t[k] := 0
+            si no carpeta entonces devolver NO_CARPETA fin
+            r := busca_nombre(v, f, dirección(t[0]))
+            si r <> 0 entonces devolver r fin
+            f := h_mft
+            carpeta := h_flags yb 0x10000000 <> 0
+        fin
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Montar
+    ; -------------------------------------------------------------------------
+    ; añade a los trozos de la MFT los del atributo de datos «a» (de un registro)
+    función añade_runs_mft(v: nat32, a: puntero a byte): bool
+        variable vcn, último, lcn, len: nat32
+        variable disperso: bool
+        si a[8] = 0 entonces devolver falso fin
+        si p32(a + 20) <> 0 o p32(a + 28) <> 0 entonces devolver falso fin
+        vcn := p32(a + 16)
+        último := p32(a + 24)
+        mientras vcn <= último hacer
+            si no run_de(a, vcn, lcn, len, disperso) entonces devolver falso fin
+            si disperso o vols[v].runs >= MAX_RUNS_MFT o lcn >= vols[v].clusters o len > vols[v].clusters - lcn entonces devolver falso fin
+            mft_vcn[v][vols[v].runs] := vcn
+            mft_lcn[v][vols[v].runs] := lcn
+            mft_len[v][vols[v].runs] := len
+            vols[v].runs := vols[v].runs + 1
+            si vcn + len < vcn entonces devolver falso fin
+            vcn := vcn + len
+        fin
+        devolver cierto
+    fin
+
+    ; mira si el volumen d (de Discos64) es NTFS; si lo es, queda como el
+    ; volumen v (las medidas, la MFT, la etiqueta, si está sucio o en
+    ; hibernación, y si se puede escribir en él)
+    función monta_vol(v: nat32, d: nat32): bool
+        variable bps, bbits, spc, sbits, x, b2, off, i, n, h, vo, vl, vflags, k: nat32
+        variable t, m: nat64
+        variable de_más: bool
+        variable b: puntero a byte
+        variable pra, prb: puntero a byte
+        variable u16: arreglo [64] de nat16
+        variable cab: arreglo [8] de byte
+        variable carpeta: bool
+        pra := dirección(ra[0])
+        prb := dirección(rb[0])
+        vols[v].hay := falso
+        vols[v].etiqueta[0] := 0
+        fallo := falso
+        olvida_cachés(v)
+        si octetos_dk(d) < 512 * 64 entonces devolver falso fin
+        si no cb_lee(d, 0, nat64(dirección(sbuf[0])), 512) entonces devolver falso fin
+        si sbuf[3] <> 'N' o sbuf[4] <> 'T' o sbuf[5] <> 'F' o sbuf[6] <> 'S' o sbuf[7] <> ' ' entonces devolver falso fin
+        si sbuf[510] <> 0x55 o sbuf[511] <> 0xAA entonces devolver falso fin
+        bps := p16(dirección(sbuf[11]))
+        si no log2(bps, bbits) o bbits < 9 o bbits > 12 entonces devolver falso fin
+        spc := sbuf[13]
+        si spc > 0x80 entonces
+            si 256 - spc > 12 entonces devolver falso fin
+            spc := 1 << (256 - spc)
+        fin
+        si no log2(spc, sbits) entonces devolver falso fin
+        si bbits + sbits > 21 entonces devolver falso fin      ; (clusters de 2 MB como mucho)
+        vols[v].disco := d
+        vols[v].cbits := bbits + sbits
+        vols[v].csh := vols[v].cbits - 9
+        ; los sectores del volumen (en los de 512)
+        t := p64(dirección(sbuf[40]))
+        si t > (nat64(1) << 52) entonces devolver falso fin
+        vols[v].total := t << (bbits - 9)
+        de_más := falso
+        si vols[v].total > octetos_dk(d) div 512 entonces
+            vols[v].total := octetos_dk(d) div 512
+            de_más := cierto                    ; (dice ser más grande que su disco: no se escribe)
+        fin
+        si (vols[v].total >> vols[v].csh) > 0xFFFFFFF0 entonces devolver falso fin       ; (más de 2^32 clusters)
+        vols[v].clusters := nat32(vols[v].total >> vols[v].csh)
+        si vols[v].clusters < 16 entonces devolver falso fin
+        ; dónde está la MFT, y lo que miden sus registros y los de índice
+        m := p64(dirección(sbuf[48]))
+        si m >= nat64(vols[v].clusters) entonces devolver falso fin
+        x := sbuf[64]
+        si x >= 0x80 entonces
+            si 256 - x > 16 entonces devolver falso fin
+            vols[v].reg_tam := 1 << (256 - x)
+        sino
+            si x = 0 o x > 64 o vols[v].cbits > 12 entonces devolver falso fin
+            vols[v].reg_tam := x << vols[v].cbits
+        fin
+        si vols[v].reg_tam < 512 o vols[v].reg_tam > MAX_REG o no log2(vols[v].reg_tam, b2) entonces devolver falso fin
+        x := sbuf[68]
+        si x >= 0x80 entonces
+            si 256 - x > 16 entonces devolver falso fin
+            vols[v].indx_tam := 1 << (256 - x)
+        sino
+            si x = 0 o x > 64 o vols[v].cbits > 14 entonces devolver falso fin
+            vols[v].indx_tam := x << vols[v].cbits
+        fin
+        si vols[v].indx_tam < 512 o vols[v].indx_tam > MAX_INDX o no log2(vols[v].indx_tam, b2) entonces devolver falso fin
+        ; el registro 0 ($MFT), de donde dice el arranque: sus trozos
+        vols[v].runs := 1
+        mft_vcn[v][0] := 0
+        mft_lcn[v][0] := nat32(m)
+        mft_len[v][0] := (vols[v].reg_tam + (1 << vols[v].cbits) - 1) >> vols[v].cbits
+        vols[v].regs := 1
+        si no lee_reg(v, 0, pra) entonces devolver falso fin
+        off := busca_en_reg(pra, vols[v].reg_tam, AT_DATOS, "", 0)
+        si off = NINGUNO entonces devolver falso fin
+        si ra[off + 8] = 0 entonces devolver falso fin
+        vols[v].runs := 0
+        si no añade_runs_mft(v, pra + off) entonces devolver falso fin
+        si p64(pra + off + 48) div nat64(vols[v].reg_tam) > 0xFFFFFFF0 entonces devolver falso fin
+        n := nat32(p64(pra + off + 48) div nat64(vols[v].reg_tam))
+        ; (la MFT en varios registros: los trozos de los demás, por la lista)
+        vols[v].regs := n
+        ra_v := v
+        ra_n := 0
+        vols[v].mft_lista := falso
+        si trae_lista(v) entonces
+            vols[v].mft_lista := cierto         ; (la MFT en varios registros: no se la hace crecer)
+            i := 0
+            mientras i + 26 <= lista_tam hacer
+                si p16(dirección(lista[i + 4])) < 26 entonces romper fin
+                si p32(dirección(lista[i])) = AT_DATOS y lista[i + 6] = 0 y p32(dirección(lista[i + 16])) <> 0 y p16(dirección(lista[i + 20])) = 0 entonces
+                    si trae_b(v, p32(dirección(lista[i + 16]))) entonces
+                        off := busca_en_reg(prb, vols[v].reg_tam, AT_DATOS, "", p32(dirección(lista[i + 8])))
+                        si off <> NINGUNO y p32(dirección(rb[off + 16])) = p32(dirección(lista[i + 8])) y p32(dirección(lista[i + 8])) <> 0 entonces
+                            si no añade_runs_mft(v, prb + off) entonces devolver falso fin
+                        fin
+                    fin
+                fin
+                i := i + p16(dirección(lista[i + 4]))
+            fin
+        fin
+        si fallo entonces devolver falso fin
+        si vols[v].regs < 16 entonces devolver falso fin
+
+        ra_v := NINGUNO
+        rb_v := NINGUNO
+        lista_v := NINGUNO
+        vols[v].hay := cierto
+        vols[v].libres := NINGUNO
+        ; $Volume (el 3): su nombre y si está sucio
+        vols[v].sucio := falso
+        si busca_atr(v, 3, AT_VOL_NOMBRE, "", 0, b, off) entonces
+            si b[off + 8] = 0 entonces
+                vl := p32(b + off + 16) div 2
+                vo := p16(b + off + 20)
+                si vl > 32 entonces vl := 32 fin
+                k := 0
+                mientras k < vl hacer
+                    u16[k] := nat16(p16(b + off + vo + k * 2))
+                    k := k + 1
+                fin
+                si no de_u16(dirección(u16[0]), vl, dirección(vols[v].etiqueta[0]), 96) entonces vols[v].etiqueta[0] := 0 fin
+            fin
+        fin
+        vols[v].ver := 0
+        vflags := 0xFFFF
+        si busca_atr(v, 3, AT_VOL_INFO, "", 0, b, off) entonces
+            si b[off + 8] = 0 y p32(b + off + 16) >= 12 entonces
+                vflags := p16(b + off + p16(b + off + 20) + 10)
+                vols[v].sucio := vflags yb 1 <> 0
+                vols[v].ver := (nat32(b[off + p16(b + off + 20) + 8]) << 8) ob b[off + p16(b + off + 20) + 9]
+            fin
+        fin
+        fallo := falso
+        ; $UpCase (el 10): la tabla de mayúsculas (las primeras letras)
+        i := 0
+        mientras i < MAYÚS hacer
+            mayús[v][i] := nat16(i)
+            i := i + 1
+        fin
+        si lee_valor(v, 10, AT_DATOS, "", 0, puntero(dirección(mayús[v][0])), MAYÚS * 2, run_suelto) <> MAYÚS * 2 entonces
+            i := 0
+            mientras i < MAYÚS hacer
+                mayús[v][i] := nat16(i)
+                si (i >= 'a' y i <= 'z') o (i >= 0xE0 y i <= 0xFE y i <> 0xF7) entonces mayús[v][i] := nat16(i - 32) fin
+                i := i + 1
+            fin
+        fin
+        run_suelto.hay := falso
+        fallo := falso
+        ; ¿en hibernación? (\hiberfil.sys empieza por «hibr»)
+        vols[v].hiberna := falso
+        si camina(v, "\\hiberfil.sys", h, carpeta) = 0 y no carpeta entonces
+            si lee_valor(v, h, AT_DATOS, "", 0, dirección(cab[0]), 4, run_suelto) = 4 entonces
+                si (cab[0] ob 0x20) = 'h' y (cab[1] ob 0x20) = 'i' y (cab[2] ob 0x20) = 'b' y (cab[3] ob 0x20) = 'r' entonces vols[v].hiberna := cierto fin
+            fin
+        fin
+        run_suelto.hay := falso
+        fallo := falso
+        ; la raíz ha de poderse leer
+        si no info_atr(v, 5, AT_RAÍZ, "$I30") entonces
+            vols[v].hay := falso
+            devolver falso
+        fin
+        ; ¿se puede escribir en él? Si no, por qué
+        vols[v].ro := mira_escritura(v, vflags, de_más, bbits)
+        si vols[v].ro = 0 y no escribible(d) entonces vols[v].ro := MOTIVO_DISCO fin
+        run_suelto.hay := falso
+        fallo := falso
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  ¿Se puede escribir en el volumen?
+    ; -------------------------------------------------------------------------
+    ; ¿está limpio el diario ($LogFile, el registro 2)? Como manda la
+    ; documentación del formato: se buscan las dos páginas de reinicio
+    ; («RSTR», o «CHKD» si las ha tocado chkdsk) al principio del archivo (en
+    ; 0, 512, 1024... hasta 64 K); de la más nueva (la de mayor LSN), su zona
+    ; de reinicio dice si hay clientes en uso (y si no está marcada «limpia»,
+    ; Windows tiene cambios sin pasar). Todo a 0xFF: un diario vaciado (limpio).
+    ; Lo que no se entiende, por si acaso: sucio.
+    función diario_limpio(v: nat32): bool
+        variable ps, ro_, en_uso, fl, vistos: nat32
+        variable pos, r, lsn, mejor, tam: nat64
+        variable vacío, hay: bool
+        variable p: puntero a byte
+        si no info_atr(v, 2, AT_DATOS, "") entonces devolver falso fin
+        si a_res o a_tam < 8192 entonces devolver falso fin
+        tam := a_tam
+        vacío := cierto
+        hay := falso
+        vistos := 0
+        mejor := 0
+        en_uso := 0
+        fl := 0
+        pos := 0
+        u_v := NINGUNO                          ; (cbuf, para otra cosa)
+        p := dirección(cbuf[0])
+        mientras pos < tam y pos <= 65536 hacer
+            r := lee_valor(v, 2, AT_DATOS, "", pos, p, 512, run_suelto)
+            run_suelto.hay := falso
+            si r <> 512 entonces devolver falso fin
+            si p32(p) = 0xFFFFFFFF entonces
+                si no vacío entonces romper fin
+            sino
+                vacío := falso
+                si p[0] = 'R' y p[1] = 'C' y p[2] = 'R' y p[3] = 'D' entonces romper fin
+                si (p[0] = 'R' y p[1] = 'S' y p[2] = 'T' y p[3] = 'R') o (p[0] = 'C' y p[1] = 'H' y p[2] = 'K' y p[3] = 'D') entonces
+                    ; la página entera (de 512 a 16 K), con sus correcciones
+                    ps := p32(p + 16)
+                    si ps < 512 o ps > 16384 o ps yb (ps - 1) <> 0 entonces devolver falso fin
+                    si tam - pos >= nat64(ps) entonces
+                        r := lee_valor(v, 2, AT_DATOS, "", pos, p, nat64(ps), run_suelto)
+                        run_suelto.hay := falso
+                        si r <> nat64(ps) entonces devolver falso fin
+                        si no corrige(p, ps) entonces devolver falso fin
+                        ro_ := p16(p + 24)
+                        si ro_ < 32 o ro_ yb 7 <> 0 o ro_ + 16 > ps entonces devolver falso fin
+                        si p[0] = 'C' entonces lsn := p64(p + 8) sino lsn := p64(p + ro_) fin
+                        si no hay o lsn > mejor entonces
+                            mejor := lsn
+                            en_uso := p16(p + ro_ + 12)
+                            fl := p16(p + ro_ + 14)
+                        fin
+                        hay := cierto
+                        vistos := vistos + 1
+                        si vistos = 2 entonces romper fin
+                    sino
+                        devolver falso
+                    fin
+                fin
+            fin
+            si pos = 0 entonces pos := 512 sino pos := pos << 1 fin
+        fin
+        si vacío entonces devolver cierto fin
+        si no hay entonces devolver falso fin
+        devolver en_uso = 0xFFFF o fl yb 2 <> 0
+    fin
+
+    ; ¿son iguales los registros de $MFTMirr y los primeros de la MFT? (los
+    ; sectores tal cual). Deja dónde está y cuántos copia.
+    función espejo_igual(v: nat32): bool
+        variable k, n, s1, lcn, len, cm: nat32
+        variable b2: arreglo [512] de byte
+        variable disperso: bool
+        variable b: puntero a byte
+        variable off: nat32
+        ; cuántos: 4, o lo que quepa en un cluster si es más grande
+        n := 4
+        si (1 << vols[v].cbits) > 4 * vols[v].reg_tam entonces n := (1 << vols[v].cbits) div vols[v].reg_tam fin
+        vols[v].mirr_regs := n
+        si no busca_atr(v, 1, AT_DATOS, "", 0, b, off) entonces devolver falso fin
+        si b[off + 8] = 0 entonces devolver falso fin
+        si p64(b + off + 48) < nat64(n * vols[v].reg_tam) entonces devolver falso fin
+        si no run_de(b + off, 0, lcn, len, disperso) entonces devolver falso fin
+        si disperso o lcn >= vols[v].clusters entonces devolver falso fin
+        si (nat64(len) << vols[v].cbits) < nat64(n * vols[v].reg_tam) entonces devolver falso fin
+        vols[v].mirr_lcn := lcn
+        cm := (1 << vols[v].cbits) - 1
+        k := 0
+        mientras k < n * vols[v].reg_tam hacer
+            s1 := lcn_mft(v, k >> vols[v].cbits)
+            si s1 = NINGUNO entonces devolver falso fin
+            si no lee_sec(v, sec_de(v, s1, k yb cm), 1, dirección(sbuf[0])) entonces devolver falso fin
+            si no lee_sec(v, sec_de(v, lcn, 0) + nat64(k >> 9), 1, dirección(b2[0])) entonces devolver falso fin
+            si comparar_memoria(dirección(sbuf[0]), dirección(b2[0]), 512) <> 0 entonces devolver falso fin
+            k := k + 512
+        fin
+        devolver cierto
+    fin
+
+    ; 0 si se puede escribir en el volumen v; si no, por qué (MOTIVO_...).
+    ; Lo mismo que hace falta para que Windows lo dé por bueno.
+    función mira_escritura(v: nat32, vflags: nat32, de_más: bool, bbits: nat32): nat32
+        variable h: nat32
+        variable carpeta: bool
+        si vols[v].hiberna entonces devolver MOTIVO_HIBERNA fin
+        si vols[v].sucio entonces devolver MOTIVO_SUCIO fin
+        ; (los de Windows a medias: cambiar el diario de tamaño, ponerse al
+        ; día, borrar el diario de cambios, arreglar identificadores, chkdsk)
+        si vflags yb 0x4036 <> 0 entonces devolver MOTIVO_SUCIO fin
+        si vols[v].ver <> 0x0301 entonces devolver MOTIVO_FORMATO fin
+        si de_más o (vols[v].reg_tam <> 1024 y vols[v].reg_tam <> 4096) entonces devolver MOTIVO_FORMATO fin
+        si vols[v].cbits > 16 o vols[v].indx_tam < 1024 entonces devolver MOTIVO_FORMATO fin
+        si vols[v].clusters < 64 entonces devolver MOTIVO_FORMATO fin
+        ; (en hibernación también si \hiberfil.sys es tan pequeño que no se puede mirar: como ntfs-3g)
+        si camina(v, "\\hiberfil.sys", h, carpeta) = 0 y no carpeta entonces
+            si info_atr(v, h, AT_DATOS, "") y a_tam < 4096 entonces devolver MOTIVO_HIBERNA fin
+        fin
+        fallo := falso
+        si no diario_limpio(v) entonces devolver MOTIVO_DIARIO fin
+        fallo := falso
+        si no espejo_igual(v) entonces devolver MOTIVO_SUCIO fin
+        fallo := falso
+        devolver 0
+    fin
+
+    ; lo que se sabía del volumen v en la memoria ya no vale (ntfses64 ha
+    ; escrito): los registros, la lista, el índice, la unidad de compresión,
+    ; y los trozos que guardan los nodos (por la generación)
+    público función olvida_cachés(v: nat32)
+        si v < VOLS entonces generación[v] := generación[v] + 1 fin
+        ra_v := NINGUNO
+        rb_v := NINGUNO
+        lista_v := NINGUNO
+        ibuf_v := NINGUNO
+        u_v := NINGUNO
+        run_suelto.hay := falso
+    fin
+
+    ; los clusters libres: se cuentan en $Bitmap (el 6). Falso si no se puede.
+    público función cuenta_libres(v: nat32): bool
+        variable i, k, b, n: nat32
+        variable pos, r, tope: nat64
+        fallo := falso
+        u_v := NINGUNO                          ; (cbuf, para otra cosa)
+        n := 0
+        pos := 0
+        tope := (nat64(vols[v].clusters) + 7) div 8
+        mientras pos < tope hacer
+            r := lee_valor(v, 6, AT_DATOS, "", pos, dirección(cbuf[0]), 32768, run_suelto)
+            si r = MAL64 o r = 0 entonces
+                run_suelto.hay := falso
+                devolver falso
+            fin
+            i := 0
+            mientras nat64(i) < r hacer
+                b := cbuf[i]
+                si b <> 0xFF entonces
+                    k := 0
+                    mientras k < 8 hacer
+                        si b yb (1 << k) = 0 y (pos + nat64(i)) * 8 + nat64(k) < nat64(vols[v].clusters) entonces n := n + 1 fin
+                        k := k + 1
+                    fin
+                fin
+                i := i + 1
+            fin
+            pos := pos + r
+        fin
+        run_suelto.hay := falso
+        vols[v].libres := n
+        montaje(vols[v].m).libres := n
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo que pide el VFS
+    ; -------------------------------------------------------------------------
+    ; el volumen del montaje m (NINGUNO si no es NTFS)
+    público función vol_de(m: nat32): nat32
+        si m >= MAX_MONTAJES o vol_m[m] = 0 entonces devolver NINGUNO fin
+        devolver vol_m[m] - 1
+    fin
+
+    ; el registro de un nodo (la raíz, el 5)
+    ; (la clave de un nodo: su registro más 1; la raíz, 0: así el registro 0,
+    ; $MFT, no se confunde con ella)
+    público función mft_de(n: puntero a Nodo): nat32
+        si n.clave = 0 entonces devolver 5 fin
+        devolver nat32(n.clave - 1)
+    fin
+
+    ; ¿es NTFS el volumen del montaje m? Si lo es, queda montado (de solo
+    ; leer si no se puede escribir en él, con su motivo)
+    público función nt_monta(m: nat32): bool
+        variable v, d, k: nat32
+        variable x: puntero a Montaje
+        variable r: puntero a Nodo
+        x := montaje(m)
+        d := x.disco
+        si d = 0xFFFFFFFF o m >= MAX_MONTAJES entonces devolver falso fin
+        ; un hueco: uno sin usar, o uno cuyo montaje ya no está
+        v := 0
+        mientras v < VOLS hacer
+            si no vols[v].hay entonces romper fin
+            si montaje(vols[v].m).en_uso = 0 o montaje(vols[v].m).clase <> FS_NTFS o vol_m[vols[v].m] <> v + 1 entonces romper fin
+            v := v + 1
+        fin
+        si v >= VOLS entonces devolver falso fin
+        si vols[v].hay y vol_m[vols[v].m] = v + 1 entonces vol_m[vols[v].m] := 0 fin
+        si mayús_toda[v] <> nulo entonces
+            libera(puntero(nat64(mayús_toda[v])))
+            mayús_toda[v] := nulo
+        fin
+        vols[v].hay := falso
+        si no monta_vol(v, d) entonces
+            vols[v].hay := falso
+            fallo := falso
+            devolver falso
+        fin
+        r := nuevo_nodo(m, 0, N_CARPETA)
+        si r = nulo entonces
+            vols[v].hay := falso
+            devolver falso
+        fin
+        r.primero := 5
+        vez[v] := vez[v] + 1
+        vols[v].m := m
+        vol_m[m] := v + 1
+        x.raíz := nat64(r)
+        x.clase := FS_NTFS
+        x.oct_sector := 512
+        x.oct_cúmulo := nat64(1) << vols[v].cbits
+        x.cúmulos := nat64(vols[v].clusters)
+        x.libres := 0xFFFFFFFF
+        ; (la etiqueta del montaje: lo que quepa en 11 octetos, sin partir una letra)
+        k := 0
+        mientras vols[v].etiqueta[k] <> 0 y k < 11 hacer k := k + 1 fin
+        mientras k > 0 y vols[v].etiqueta[k] <> 0 y vols[v].etiqueta[k] yb 0xC0 = 0x80 hacer k := k - 1 fin
+        copiar_memoria(dirección(x.etiqueta[0]), dirección(vols[v].etiqueta[0]), k)
+        x.etiqueta[k] := 0
+        x.solo_leer := 0
+        si vols[v].ro <> 0 entonces x.solo_leer := 1 fin
+        ; los libres (si $Bitmap no es muy grande: hasta 64 M clusters, 8 MB)
+        si vols[v].clusters <= 0x4000000 entonces cuenta_libres(v) fin
+        ; la tabla de mayúsculas entera (128 K: también para buscar los
+        ; nombres sin mirar mayúsculas fuera de Latin-1) y, si se puede
+        ; escribir, la memoria de ntfses64
+        trae_mayús(v)
+        si vols[v].ro = 0 y mem_esc = nulo entonces mem_esc := reserva(MEM_ESC) fin
+        fallo := falso
+        devolver cierto
+    fin
+
+    ; la tabla de mayúsculas entera ($UpCase, el registro 10), a mayús_toda[v]
+    público función trae_mayús(v: nat32): bool
+        variable t: puntero a byte
+        variable r: nat64
+        si mayús_toda[v] <> nulo entonces devolver cierto fin
+        t := reserva(131072)
+        si t = nulo entonces devolver falso fin
+        r := lee_valor(v, 10, AT_DATOS, "", 0, t, 131072, run_suelto)
+        run_suelto.hay := falso
+        fallo := falso
+        si r <> 131072 entonces
+            libera(t)
+            devolver falso
+        fin
+        mayús_toda[v] := puntero(t)
+        devolver cierto
+    fin
+
+    ; el motivo de solo leer del montaje m (0: se puede escribir; no NTFS: 0)
+    público variable motivo_roto: nat32         ; (ntfses64) el motivo si algo ha fallado a medias
+    público función nt_motivo(m: nat32): nat32
+        variable v: nat32
+        v := vol_de(m)
+        si v = NINGUNO entonces devolver 0 fin
+        devolver vols[v].ro
+    fin
+
+    ; lo que dice el arranque del montaje m: «NTFS «Datos», ...»
+    ; un texto UTF-8 a la página 437 (la de la consola: lo que escribe el
+    ; núcleo va tal cual), con las letras del español; lo demás, «?»
+    función a_437(t: puntero a byte, d: puntero a byte, cabe: nat32)
+        variable i, k, n, c: nat32
+        variable u: arreglo [2] de nat16
+        i := 0
+        k := 0
+        mientras t[i] <> 0 y k + 1 < cabe hacer
+            n := saca_u(t, i, dirección(u[0]))
+            si n = 0 entonces
+                c := '?'
+                i := i + 1
+            sino
+                c := u[0]
+                si n = 2 entonces c := '?' fin
+            fin
+            si c >= 0x80 entonces
+                según nat16(c)
+                    caso 0xE1: c := 0xA0
+                    caso 0xE9: c := 0x82
+                    caso 0xED: c := 0xA1
+                    caso 0xF3: c := 0xA2
+                    caso 0xFA: c := 0xA3
+                    caso 0xF1: c := 0xA4
+                    caso 0xD1: c := 0xA5
+                    caso 0xFC: c := 0x81
+                    caso 0xDC: c := 0x9A
+                    caso 0xC9: c := 0x90
+                    caso 0xBF: c := 0xA8
+                    caso 0xA1: c := 0xAD
+                    caso 0xE7: c := 0x87
+                    caso 0xC7: c := 0x80
+                    caso 0xC1: c := 'A'
+                    caso 0xCD: c := 'I'
+                    caso 0xD3: c := 'O'
+                    caso 0xDA: c := 'U'
+                    si no: c := '?'
+                fin
+            fin
+            d[k] := byte(c)
+            k := k + 1
+        fin
+        d[k] := 0
+    fin
+
+    público función nt_escribe(m: nat32)
+        variable v: nat32
+        variable x: puntero a Montaje
+        variable t: arreglo [96] de byte
+        v := vol_de(m)
+        x := montaje(m)
+        escribir("NTFS ", vols[v].ver >> 8, ".", vols[v].ver yb 255)
+        si vols[v].etiqueta[0] <> 0 entonces
+            a_437(dirección(vols[v].etiqueta[0]), dirección(t[0]), 96)
+            escribir(" «", dirección(t[0]), "»")
+        fin
+        escribir(", ")
+        tamaño_legible(x.cúmulos * x.oct_cúmulo)
+        escribir(" en ", x.cúmulos, " clusters de ")
+        si x.oct_cúmulo < 1024 entonces escribir(x.oct_cúmulo, " octetos") sino escribir(x.oct_cúmulo div 1024, " KB") fin
+        si x.libres <> 0xFFFFFFFF entonces
+            escribir(", ")
+            tamaño_legible(x.libres * x.oct_cúmulo)
+            escribir(" libres")
+        fin
+        si vols[v].ro = 0 entonces
+            escribir("; de leer y escribir\n")
+        sino
+            escribir("; de solo leer: ", texto_motivo(vols[v].ro), "\n")
+        fin
+    fin
+
+    público función texto_motivo(r: nat32): puntero a byte
+        según nat16(r)
+            caso MOTIVO_SUCIO: devolver "no se cerró bien (sucio): que lo revise Windows"
+            caso MOTIVO_HIBERNA: devolver "Windows en hibernación o con el «inicio rápido»"
+            caso MOTIVO_DIARIO: devolver "el diario de Windows tiene cambios sin pasar"
+            caso MOTIVO_FORMATO: devolver "una versión o una forma de NTFS que aquí no se escribe"
+            caso MOTIVO_TROCEADO: devolver "demasiado troceado"
+            caso MOTIVO_DISCO: devolver "el disco no se escribe (sin «escribir»)"
+            caso MOTIVO_CIFRADO: devolver "cifrado (EFS)"
+            caso MOTIVO_COMPRIMIDO: devolver "comprimido"
+            caso MOTIVO_ESPECIAL: devolver "enlace o archivo especial de Windows"
+            si no: devolver "algo que no se entiende"
+        fin
+        devolver "algo que no se entiende"
+    fin
+
+    ; ---- los nodos ----
+    ; las últimas búsquedas (para saber por qué nombre se ha llegado a un
+    ; nodo: un archivo con varios nombres; ntfses64, al borrar y renombrar)
+    constante VISTOS = 8
+    tipo Visto = estructura
+        nodo: nat64
+        dir: nat32
+        n: nat32
+        u: arreglo [256] de nat16
+    fin
+    variable vistos: arreglo [VISTOS] de Visto
+    variable visto_i: nat32
+
+    público función apunta_visto_u(n: puntero a Nodo, dir: nat32, u: puntero a nat16, nl: nat32)
+        variable i: nat32
+        visto_i := (visto_i + 1) mod VISTOS
+        vistos[visto_i].nodo := nat64(n)
+        vistos[visto_i].dir := dir
+        vistos[visto_i].n := nl
+        i := 0
+        mientras i < nl hacer
+            vistos[visto_i].u[i] := u[i]
+            i := i + 1
+        fin
+    fin
+
+    función apunta_visto(n: puntero a Nodo, dir: nat32)
+        apunta_visto_u(n, dir, dirección(h_nombre[0]), h_largo)
+    fin
+
+    ; el nombre (UTF-16, en u) por el que se llegó al nodo n en la carpeta
+    ; dir la última vez; cuántas letras (0: no se sabe)
+    público función nombre_visto(n: puntero a Nodo, dir: nat32, u: puntero a nat16): nat32
+        variable k, i, j: nat32
+        k := 0
+        mientras k < VISTOS hacer
+            i := (visto_i + VISTOS - k) mod VISTOS
+            si vistos[i].nodo = nat64(n) y vistos[i].dir = dir y vistos[i].n > 0 entonces
+                j := 0
+                mientras j < vistos[i].n hacer
+                    u[j] := vistos[i].u[j]
+                    j := j + 1
+                fin
+                devolver vistos[i].n
+            fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; un nodo ya no es de nadie (Vfs64): lo que tenía apuntado, fuera
+    público función olvida_nodo(n: puntero a Nodo)
+        variable k: nat32
+        k := 0
+        mientras k < VISTOS hacer
+            si vistos[k].nodo = nat64(n) entonces vistos[k].nodo := 0 fin
+            k := k + 1
+        fin
+        k := 0
+        mientras k < CURSORES hacer
+            si cursores[k].nodo = nat64(n) entonces cursores[k].nodo := 0 fin
+            k := k + 1
+        fin
+    fin
+
+    ; lo del registro f del volumen v, al nodo n: carpeta o archivo, lo que
+    ; mide (el $DATA sin nombre), la hora de su último cambio, si está
+    ; cifrado (atrib 0x4000) o comprimido, sus atributos de DOS. Falso si no
+    ; es un archivo de verdad (un registro sin usar, una extensión).
+    público función llena_nodo(v: nat32, f: nat32, n: puntero a Nodo): bool
+        variable b: puntero a byte
+        variable off, fl: nat32
+        fallo := falso
+        si no trae_a(v, f) entonces devolver falso fin
+        si p16(dirección(ra[22])) yb 1 = 0 entonces devolver falso fin                  ; (un registro que no está en uso)
+        si p32(dirección(ra[32])) <> 0 o p16(dirección(ra[36])) <> 0 entonces devolver falso fin  ; (una extensión, no un archivo)
+        si p16(dirección(ra[22])) yb 2 <> 0 entonces n.clase := N_CARPETA sino n.clase := N_ARCHIVO fin
+        n.primero := f
+        fl := 0
+        n.mtime := 0
+        si busca_atr(v, f, AT_INFO, "", 0, b, off) entonces
+            si b[off + 8] = 0 y p32(b + off + 16) >= 36 entonces
+                fl := p32(b + off + p16(b + off + 20) + 32)
+                n.mtime := a_unix(p64(b + off + p16(b + off + 20) + 8))
+            fin
+        fin
+        n.atrib := fl
+        n.tamaño := 0
+        si n.clase = N_ARCHIVO entonces
+            si info_atr(v, f, AT_DATOS, "") entonces
+                n.tamaño := a_tam
+                si a_cifrado entonces n.atrib := n.atrib ob 0x4000 fin
+            sino si fallo entonces
+                devolver falso
+            fin
+        fin
+        fallo := falso
+        devolver cierto
+    fin
+
+    ; el nodo del registro f (con una referencia: el que ya hay en memoria,
+    ; o uno nuevo); nulo si no vale (en «err», por qué)
+    público función nodo_de_reg(m: nat32, f: nat32, ref err: ent64): puntero a Nodo
+        variable n: puntero a Nodo
+        variable v: nat32
+        variable clave: nat64
+        v := vol_de(m)
+        err := 0
+        clave := nat64(f) + 1
+        si f = 5 entonces clave := 0 fin
+        n := busca_nodo(m, clave)
+        si n <> nulo entonces devolver n fin
+        n := nuevo_nodo(m, clave, N_ARCHIVO)
+        si n = nulo entonces
+            err := ENOMEM
+            devolver nulo
+        fin
+        si no llena_nodo(v, f, n) entonces
+            n.borrado := 1
+            suelta_nodo(n)
+            err := EIO
+            devolver nulo
+        fin
+        devolver n
+    fin
+
+    público variable nt_error: ent64
+
+    ; busca «nombre» en la carpeta d: su nodo (con una referencia) o nulo (y
+    ; en nt_error, por qué)
+    público función nt_busca(m: nat32, d: puntero a Nodo, nombre: puntero a byte): puntero a Nodo
+        variable v, r, f: nat32
+        variable n: puntero a Nodo
+        nt_error := 0
+        v := vol_de(m)
+        si v = NINGUNO entonces
+            nt_error := EIO
+            devolver nulo
+        fin
+        f := mft_de(d)
+        r := busca_nombre(v, f, nombre)
+        si r = NO_HAY entonces
+            nt_error := ENOENT
+            devolver nulo
+        fin
+        si r <> 0 entonces
+            nt_error := EIO
+            devolver nulo
+        fin
+        f := h_mft
+        n := nodo_de_reg(m, f, nt_error)
+        si n <> nulo entonces apunta_visto(n, mft_de(d)) fin
+        devolver n
+    fin
+
+    ; lee del archivo n: cuántos octetos, o el error
+    público función nt_lee(m: nat32, n: puntero a Nodo, pos: nat64, a: nat64, cuánto_: nat64): ent64
+        variable v: nat32
+        variable r: Run
+        variable x: nat64
+        v := vol_de(m)
+        si v = NINGUNO entonces devolver EIO fin
+        si n.atrib yb 0x4000 <> 0 entonces devolver EACCES fin     ; (cifrado con EFS)
+        si pos >= n.tamaño o cuánto_ = 0 entonces devolver 0 fin
+        ; los trozos que tenía guardados el nodo (si el volumen no ha cambiado)
+        r.hay := falso
+        si n.n_cum = generación[v] + 1 entonces
+            r.hay := cierto
+            r.vcn := nat32(n.pista_idx)
+            r.len := nat32(n.pista_idx >> 32)
+            r.lcn := nat32(n.pista_cum)
+            r.disperso := (n.pista_cum >> 32) yb 1 <> 0
+        fin
+        x := lee_valor(v, mft_de(n), AT_DATOS, "", pos, puntero(a), cuánto_, r)
+        si r.hay entonces
+            n.pista_idx := nat64(r.vcn) ob (nat64(r.len) << 32)
+            n.pista_cum := nat64(r.lcn)
+            si r.disperso entonces n.pista_cum := n.pista_cum ob (nat64(1) << 32) fin
+            n.n_cum := generación[v] + 1
+        sino
+            n.n_cum := 0
+        fin
+        si x = MAL64 entonces devolver EIO fin
+        devolver ent64(x)
+    fin
+
+    ; ---- getdents64: la lista de una carpeta ----
+    ; Va en el orden del índice (el de Windows) y sigue por el último nombre
+    ; que dio, no por dónde estaba (como en Pentium): así, borrar mientras se
+    ; lista o copiar dentro de la carpeta que se lista no se salta nada aunque
+    ; el índice se parta o se rehaga. El cursor (el último nombre dado) se
+    ; guarda aquí, por el nodo y la galleta (2, 3, 4...; 0 y 1 son «.» y «..»).
+    constante CURSORES = 8
+    tipo Cursor = estructura
+        nodo: nat64
+        galleta: nat64
+        gen: nat64
+        n, b, oc: nat32
+        u: arreglo [256] de nat16
+        ; (lo de antes de la última entrada dada: si no cupo en lo que pidió
+        ; getdents64, el VFS vuelve a pedir la misma galleta)
+        p_galleta, p_gen: nat64
+        p_n, p_b, p_oc: nat32
+        p_u: arreglo [256] de nat16
+    fin
+    variable cursores: arreglo [CURSORES] de Cursor
+    variable cursor_i: nat32
+
+    ; el nombre del cursor c comparado con el de la entrada de p, como el
+    ; índice: por la tabla de mayúsculas; si son iguales así, el más corto
+    ; antes; si también, la primera letra distinta
+    función compara_cursor(v: nat32, c: puntero a Cursor, p: puntero a byte): ent32
+        variable nl, n, k, a, b: nat32
+        nl := p[16 + 64]
+        n := c.n
+        k := 0
+        mientras k < n y k < nl hacer
+            a := upcase(v, c.u[k])
+            b := upcase(v, p16(p + 16 + 66 + k * 2))
+            si a < b entonces devolver -1 fin
+            si a > b entonces devolver 1 fin
+            k := k + 1
+        fin
+        si n < nl entonces devolver -1 fin
+        si n > nl entonces devolver 1 fin
+        k := 0
+        mientras k < n hacer
+            a := c.u[k]
+            b := p16(p + 16 + 66 + k * 2)
+            si a < b entonces devolver -1 fin
+            si a > b entonces devolver 1 fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; la entrada que va detrás del cursor c (la primera, si no tiene: n =
+    ; NINGUNO) en la carpeta f, en el orden del índice, a h_. Falso si no hay
+    ; más (o si va mal: entonces, «fallo»).
+    función siguiente_entrada(v: nat32, f: nat32, c: puntero a Cursor): bool
+        variable b, oc, l, fin_, cand_b, cand_oc, hondo: nat32
+        variable p: puntero a byte
+        variable último, hijo: bool
+        si c.n <> NINGUNO y c.gen = generación[v] y c.b <> NINGUNO entonces
+            si bloque(v, f, c.b, p, fin_) entonces
+                oc := c.oc
+                si oc < fin_ y entrada_vale(p + oc, fin_ - oc, l, último, hijo) y no último y no hijo entonces
+                    oc := oc + l
+                    si oc < fin_ y entrada_vale(p + oc, fin_ - oc, l, último, hijo) y no último y no hijo entonces
+                        toma_entrada(p + oc)
+                        c.oc := oc
+                        devolver cierto
+                    fin
+                fin
+            fin
+            fallo := falso
+        fin
+        ; bajando desde la raíz
+        cand_b := NINGUNO
+        cand_oc := 0
+        b := 0
+        hondo := 0
+        mientras hondo < MAX_HONDO hacer
+            si no bloque(v, f, b, p, fin_) entonces
+                fallo := cierto
+                devolver falso
+            fin
+            oc := 0
+            mientras cierto hacer
+                si oc >= fin_ o no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces
+                    fallo := cierto
+                    devolver falso
+                fin
+                si último entonces
+                    si hijo entonces
+                        b := indx_de_vcn(v, p32(p + oc + l - 8)) + 1
+                        romper
+                    fin
+                    ; (el final de una hoja: la que quedó pendiente arriba, si la hay)
+                    si cand_b = NINGUNO entonces devolver falso fin
+                    si no bloque(v, f, cand_b, p, fin_) entonces
+                        fallo := cierto
+                        devolver falso
+                    fin
+                    toma_entrada(p + cand_oc)
+                    c.b := NINGUNO
+                    devolver cierto
+                fin
+                si c.n = NINGUNO o compara_cursor(v, c, p + oc) < 0 entonces
+                    si hijo entonces
+                        ; (esta, si en su hijo no hay ninguna mayor que el cursor)
+                        cand_b := b
+                        cand_oc := oc
+                        b := indx_de_vcn(v, p32(p + oc + l - 8)) + 1
+                        romper
+                    fin
+                    toma_entrada(p + oc)
+                    c.b := b
+                    c.oc := oc
+                    devolver cierto
+                fin
+                oc := oc + l
+            fin
+            hondo := hondo + 1
+        fin
+        fallo := cierto
+        devolver falso
+    fin
+
+    ; la siguiente entrada de la carpeta d desde la galleta (0: «.», 1: «..»,
+    ; luego las del índice, sin los nombres de DOS ni los archivos del
+    ; sistema); su nombre (UTF-8), si es carpeta y su número; falso al final
+    público función nt_lista(m: nat32, d: puntero a Nodo, ref galleta: nat64, nombre: puntero a byte, ref carpeta: bool, ref ino: nat64): bool
+        variable v, f, k, i, vueltas: nat32
+        variable c: puntero a Cursor
+        v := vol_de(m)
+        si v = NINGUNO entonces devolver falso fin
+        f := mft_de(d)
+        si galleta < 2 entonces
+            nombre[0] := '.'
+            nombre[1] := 0
+            si galleta = 1 entonces
+                nombre[1] := '.'
+                nombre[2] := 0
+            fin
+            carpeta := cierto
+            ino := nat64(f)
+            galleta := galleta + 1
+            devolver cierto
+        fin
+        ; el cursor de esta galleta (si no está: desde el principio, saltando)
+        c := nulo
+        k := 0
+        mientras k < CURSORES hacer
+            si cursores[k].nodo = nat64(d) y cursores[k].galleta = galleta entonces c := dirección(cursores[k]) fin
+            k := k + 1
+        fin
+        ; (la misma galleta otra vez: el cursor, como estaba antes)
+        k := 0
+        mientras c = nulo y k < CURSORES hacer
+            si cursores[k].nodo = nat64(d) y cursores[k].p_galleta = galleta entonces
+                c := dirección(cursores[k])
+                c.galleta := c.p_galleta
+                c.gen := c.p_gen
+                c.n := c.p_n
+                c.b := c.p_b
+                c.oc := c.p_oc
+                copiar_memoria(puntero(dirección(c.u[0])), puntero(dirección(c.p_u[0])), 512)
+            fin
+            k := k + 1
+        fin
+        si c = nulo entonces
+            cursor_i := (cursor_i + 1) mod CURSORES
+            c := dirección(cursores[cursor_i])
+            c.nodo := nat64(d)
+            c.n := NINGUNO
+            c.b := NINGUNO
+            c.gen := generación[v]
+            ; (una galleta de más de 2 sin cursor: las de antes, saltadas)
+            c.galleta := 2
+            c.p_galleta := 0
+        fin
+        ; lo de ahora, por si hay que volver
+        c.p_galleta := c.galleta
+        c.p_gen := c.gen
+        c.p_n := c.n
+        c.p_b := c.b
+        c.p_oc := c.oc
+        si c.n <> NINGUNO entonces copiar_memoria(puntero(dirección(c.p_u[0])), puntero(dirección(c.u[0])), nat64(c.n) * 2) fin
+        fallo := falso
+        vueltas := 0
+        mientras vueltas < 0x1000000 hacer
+            vueltas := vueltas + 1
+            si no siguiente_entrada(v, f, c) entonces
+                fallo := falso
+                c.nodo := 0
+                devolver falso
+            fin
+            ; el cursor, aquí
+            i := 0
+            mientras i < h_largo hacer
+                c.u[i] := h_nombre[i]
+                i := i + 1
+            fin
+            c.n := h_largo
+            c.gen := generación[v]
+            ; (sin los nombres de DOS, ni los archivos del sistema: $MFT...;
+            ; ni los que no caben en 255 octetos de UTF-8, como Linux)
+            si h_espacio <> 2 y (h_mft >= 24 o h_mft_alto <> 0) y de_u16(dirección(h_nombre[0]), h_largo, nombre, 256) entonces
+                c.galleta := c.galleta + 1
+                si c.galleta > galleta entonces
+                    carpeta := h_flags yb 0x10000000 <> 0
+                    ino := nat64(h_mft)
+                    galleta := c.galleta
+                    devolver cierto
+                fin
+            fin
+        fin
+        c.nodo := 0
+        devolver falso
+    fin
+
+fin Ntfs64.

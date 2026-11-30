@@ -741,6 +741,40 @@ módulo Discos64
         devolver n
     fin
 
+    ; [h64-discos, NTFS] como cb_escribe, y esos bloques, ya en el disco (sin
+    ; esperar al vaciador): Ntfs64 necesita que sus escrituras lleguen en su
+    ; orden (docs/64/HISPA-64.md, sección 36)
+    público función cb_escribe_ya(d: nat32, pos: nat64, de: nat64, n: nat64): bool
+        variable ab, i: nat32
+        variable b, b1: nat64
+        variable c: puntero a Caja
+        variable bien: bool
+        si n = 0 entonces devolver cierto fin
+        si no cb_escribe(d, pos, de, n) entonces devolver falso fin
+        ab := dk_padre[d]
+        pos := pos + dk_base[d] * dk_sector[ab]
+        b := pos div BLOQUE
+        b1 := (pos + n - 1) div BLOQUE
+        bien := cierto
+        cierra_mutex(dirección(cb_mutex))
+        mientras b <= b1 hacer
+            i := cubo[cubo_de(ab, b)]
+            mientras i <> NADA hacer
+                c := caja(i)
+                si c.disco = ab y c.bloque = b entonces
+                    si c.sucio_desde <> 0 y c.diario = 0 entonces
+                        si no escribe_caja(i) entonces bien := falso fin
+                    fin
+                    romper
+                fin
+                i := c.sig
+            fin
+            b := b + 1
+        fin
+        abre_mutex(dirección(cb_mutex))
+        devolver bien
+    fin
+
     ; fsync de lo que está en el disco d (o partición): todo lo suyo, al disco
     público función cb_vacía(d: nat32): ent64
         devolver vacía_(dk_padre[d], 0, cierto)

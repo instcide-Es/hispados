@@ -3309,5 +3309,8 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# [h64-discos] NTFS de leer y escribir (sección 36): pruebas_ntfs64.sh, con este núcleo
+"$AQUI/pruebas_ntfs64.sh" "$T" > "$T/ntfs64.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ntfs64.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ntfs64.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ntfs64.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

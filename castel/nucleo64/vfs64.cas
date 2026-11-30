@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo Vfs64
 
-    importar Cifras64, Es64, Monton64, Hilos64, Sinc64, Discos64, Unidad64, Nodos64, Fat64, Exfat64, Fisica64, Espacios
+    importar Cifras64, Es64, Monton64, Hilos64, Sinc64, Discos64, Unidad64, Nodos64, Fat64, Exfat64, Ntfs64, NtfsEs64, Fisica64, Espacios
 
     público constante O_ACCESO = 3
     público constante O_RDONLY = 0
@@ -98,6 +98,9 @@ módulo Vfs64
             caso FS_EXFAT:
                 n := ex_busca(m, d, nombre)
                 fs_error := ex_error
+            caso FS_NTFS:                                   ; [h64-discos] NTFS (sección 36)
+                n := nt_busca(m, d, nombre)
+                fs_error := nt_error
         fin
         si n = nulo y fs_error = 0 entonces fs_error := ENOENT fin
         devolver n
@@ -112,6 +115,7 @@ módulo Vfs64
                 devolver ent64(cuánto_)
             caso FS_FAT: devolver fat_lee(n.montaje, n, pos, a, cuánto_)
             caso FS_EXFAT: devolver ex_lee(n.montaje, n, pos, a, cuánto_)
+            caso FS_NTFS: devolver nt_lee(n.montaje, n, pos, a, cuánto_)
         fin
         devolver EIO
     fin
@@ -129,6 +133,7 @@ módulo Vfs64
         fin
         si n.refs = 1 y n.borrado <> 0 y mm(n.montaje).clase = FS_FAT entonces fat_suelta(n.montaje, n) fin
         si n.refs = 1 y mm(n.montaje).clase = FS_EXFAT entonces p := ex_suelta(n.montaje, n) fin
+        si n.refs = 1 y mm(n.montaje).clase = FS_NTFS entonces es_suelta(n.montaje, n) fin
         suelta_nodo(n)
         si p <> 0 entonces suelta(nodo(p)) fin
     fin
@@ -139,6 +144,9 @@ módulo Vfs64
         si mm(m).clase = FS_EXFAT entonces
             n := ex_crea(m, d, nombre, carpeta)
             fs_error := ex_error
+        sino si mm(m).clase = FS_NTFS entonces
+            n := es_crea(m, d, nombre, carpeta)
+            fs_error := es_error
         sino
             n := fat_crea(m, d, nombre, carpeta)
             fs_error := fat_error
@@ -149,31 +157,37 @@ módulo Vfs64
 
     función fs_escribe(n: puntero a Nodo, pos: nat64, de: nat64, cuánto_: nat64): ent64
         si mm(n.montaje).clase = FS_EXFAT entonces devolver ex_escribe(n.montaje, n, pos, de, cuánto_) fin
+        si mm(n.montaje).clase = FS_NTFS entonces devolver es_escribe(n.montaje, n, pos, de, cuánto_) fin
         devolver fat_escribe(n.montaje, n, pos, de, cuánto_)
     fin
 
     función fs_trunca(n: puntero a Nodo, t: nat64): ent64
         si mm(n.montaje).clase = FS_EXFAT entonces devolver ex_trunca(n.montaje, n, t) fin
+        si mm(n.montaje).clase = FS_NTFS entonces devolver es_trunca(n.montaje, n, t) fin
         devolver fat_trunca(n.montaje, n, t)
     fin
 
     función fs_vacía_carpeta(m: nat32, n: puntero a Nodo): bool
         si mm(m).clase = FS_EXFAT entonces devolver ex_vacía_carpeta(m, n) fin
+        si mm(m).clase = FS_NTFS entonces devolver es_vacía_carpeta(m, n) fin
         devolver fat_vacía_carpeta(m, n)
     fin
 
     función fs_borra(m: nat32, d: puntero a Nodo, n: puntero a Nodo): ent64
         si mm(m).clase = FS_EXFAT entonces devolver ex_borra(m, d, n) fin
+        si mm(m).clase = FS_NTFS entonces devolver es_borra(m, d, n) fin
         devolver fat_borra(m, d, n)
     fin
 
     función fs_renombra(m: nat32, d1: puntero a Nodo, n: puntero a Nodo, d2: puntero a Nodo, nombre: puntero a byte): ent64
         si mm(m).clase = FS_EXFAT entonces devolver ex_renombra(m, d1, n, d2, nombre) fin
+        si mm(m).clase = FS_NTFS entonces devolver es_renombra(m, d1, n, d2, nombre) fin
         devolver fat_renombra(m, d1, n, d2, nombre)
     fin
 
     función fs_vacía(m: nat32): ent64
         si mm(m).clase = FS_EXFAT entonces devolver ex_vacía(m) fin
+        si mm(m).clase = FS_NTFS entonces devolver es_vacía(m) fin
         devolver fat_vacía(m)
     fin
 
@@ -1078,7 +1092,7 @@ módulo Vfs64
         cierra_vfs()
         r := 0
         si nd.comp <> 0 entonces r := comp_vuelca_(nd) fin
-        si r = 0 y al_disco y (mm(nd.montaje).clase = FS_FAT o mm(nd.montaje).clase = FS_EXFAT) y mm(nd.montaje).solo_leer = 0 entonces
+        si r = 0 y al_disco y (mm(nd.montaje).clase = FS_FAT o mm(nd.montaje).clase = FS_EXFAT o mm(nd.montaje).clase = FS_NTFS) y mm(nd.montaje).solo_leer = 0 entonces
             si fs_vacía(nd.montaje) < 0 entonces r := EIO fin
         fin
         abre_vfs()
@@ -1196,7 +1210,7 @@ módulo Vfs64
         variable r: ent64
         variable m: nat32
         m := nodo(a.nodo).montaje
-        si (mm(m).clase <> FS_FAT y mm(m).clase <> FS_EXFAT) o mm(m).solo_leer <> 0 entonces devolver 0 fin
+        si (mm(m).clase <> FS_FAT y mm(m).clase <> FS_EXFAT y mm(m).clase <> FS_NTFS) o mm(m).solo_leer <> 0 entonces devolver 0 fin
         cierra_vfs()
         ; [etapa 10 h] lo de sus páginas compartidas, antes
         si nodo(a.nodo).comp <> 0 entonces comp_vuelca_(nodo(a.nodo)) fin
@@ -1221,7 +1235,7 @@ módulo Vfs64
         fin
         m := 0
         mientras m < n_montajes hacer
-            si mm(m).en_uso <> 0 y (mm(m).clase = FS_FAT o mm(m).clase = FS_EXFAT) y mm(m).solo_leer = 0 entonces
+            si mm(m).en_uso <> 0 y (mm(m).clase = FS_FAT o mm(m).clase = FS_EXFAT o mm(m).clase = FS_NTFS) y mm(m).solo_leer = 0 entonces
                 r := fs_vacía(m)
                 si r < 0 entonces t := -1 sino si t >= 0 entonces t := t + r fin
             fin
@@ -1463,6 +1477,7 @@ módulo Vfs64
         clase_fs := 0x858458F6                          ; RAMFS_MAGIC (la unidad en memoria)
         si mm(m).clase = FS_FAT entonces clase_fs := 0x4D44 fin            ; MSDOS_SUPER_MAGIC
         si mm(m).clase = FS_EXFAT entonces clase_fs := 0x2011BAB0 fin      ; EXFAT_SUPER_MAGIC
+        si mm(m).clase = FS_NTFS entonces clase_fs := 0x5346544E fin       ; NTFS_SB_MAGIC
         si de_memoria(m) entonces clase_fs := 0x01021994 fin               ; TMPFS_MAGIC
         oc := mm(m).oct_cúmulo
         si oc = 0 entonces oc := 4096 fin
@@ -1479,6 +1494,10 @@ módulo Vfs64
         p64(k + 64, 255)                            ; f_namelen
         p64(k + 72, oc)                             ; f_frsize
         si mm(m).solo_leer <> 0 entonces p64(k + 80, 1) fin           ; f_flags: ST_RDONLY
+        ; [h64-discos] NTFS: por qué es de solo leer (0: se puede escribir), en
+        ; f_spare[0] (los números de Ntfs64.MOTIVO_*: 4 sucio, 5 hibernación, 6
+        ; el diario, 9 la forma, 10 troceado, 12 el disco sin «escribir»)
+        si mm(m).clase = FS_NTFS entonces p64(k + 88, nat64(es_motivo(m))) fin
     fin
 
     público función vfs_fstatfs(a: puntero a Abierto, k: nat64): ent64
@@ -1527,6 +1546,7 @@ módulo Vfs64
         según nat16(x.clase)
             caso FS_FAT: devolver fat_lista(m, n, galleta, nombre, carpeta, ino)
             caso FS_EXFAT: devolver ex_lista(m, n, galleta, nombre, carpeta, ino)
+            caso FS_NTFS: devolver nt_lista(m, n, galleta, nombre, carpeta, ino)
             caso FS_UNIDAD:
                 ; «.», «..», los archivos y los montajes (sin el de «/»)
                 si galleta < 2 entonces
@@ -2083,6 +2103,11 @@ módulo Vfs64
             n_montajes := n_montajes + 1
             devolver m
         fin
+        si nt_monta(m) entonces                         ; [h64-discos] NTFS
+            montajes[m].en_uso := 1
+            n_montajes := n_montajes + 1
+            devolver m
+        fin
         devolver 0xFFFFFFFF
     fin
 
@@ -2133,6 +2158,7 @@ módulo Vfs64
                         escribir(" libres")
                     fin
                     si x.solo_leer <> 0 entonces escribir("; de solo leer\n") sino escribir("; de leer y escribir\n") fin
+                caso FS_NTFS: nt_escribe(m)
             fin
             m := m + 1
         fin
