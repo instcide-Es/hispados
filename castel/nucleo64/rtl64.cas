@@ -22,7 +22,7 @@
 ; =============================================================================
 módulo Rtl64
 
-    importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Apic64, Excep64, Hilos64, Pci64, Msi64, Redcom64, Prt64
+    importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Apic64, Excep64, Hilos64, Sinc64, Pci64, Msi64, Redcom64, Prt64
 
     constante G_VIEJA = 0
     constante G_EVL = 1
@@ -286,14 +286,17 @@ módulo Rtl64
     fin
 
     ; la pone en marcha
-    función pon_tarjeta(i: nat32): bool
+    ; [estable] con «de_vuelta» (de S3: rt_reanuda), lo mismo con lo de antes:
+    ; sin buscar la BAR ni la familia otra vez ni pedir memoria (los anillos y
+    ; los búferes de antes, con sus descriptores puestos otra vez)
+    función pon_tarjeta(i: nat32, de_vuelta: bool): bool
         variable k, v: nat32
         variable f: nat64
         variable n: puntero a byte
         aparato := i
         pon_d0(i)
         habilita(i, falso)
-        si no elige_bar(i) entonces
+        si no de_vuelta y no elige_bar(i) entonces
             rt_motivo := "no tiene ni registros en la memoria ni puertos"
             devolver falso
         fin
@@ -301,6 +304,7 @@ módulo Rtl64
             rt_motivo := "no contesta (sus registros dan FF)"
             devolver falso
         fin
+        si no de_vuelta entonces
         xid := (r32(R_TCR) >> 20) yb 0xFCF
         si ensayo entonces
             grupo := G_VIEJA
@@ -314,6 +318,7 @@ módulo Rtl64
             k := k + 1
         fin
         rt_familia[k] := 0
+        fin
         ; (las G en adelante, antes del reinicio, como rtl_hw_init_8168g)
         si grupo = G_G entonces
             w32(R_MISC, r32(R_MISC) ob 0x00080000)
@@ -350,21 +355,21 @@ módulo Rtl64
             k := k + 1
         fin
         ; los anillos y los búferes
-        desc := página()
+        si no de_vuelta entonces desc := página() fin
         si desc = 0 entonces
             rt_motivo := "no queda memoria"
             devolver falso
         fin
         k := 0
         mientras k < NRX hacer
-            si k yb 1 = 0 entonces
+            si k yb 1 = 0 y no de_vuelta entonces
                 f := página()
                 si f = 0 entonces
                     rt_motivo := "no queda memoria"
                     devolver falso
                 fin
             fin
-            rx_buf[k] := f + nat64(k yb 1) * 2048
+            si no de_vuelta entonces rx_buf[k] := f + nat64(k yb 1) * 2048 fin
             pon_m32(rx_desc(k) + 4, 0)
             pon_m64(rx_desc(k) + 8, rx_buf[k])
             v := OWN ob RXTAM
@@ -374,14 +379,14 @@ módulo Rtl64
         fin
         k := 0
         mientras k < NTX hacer
-            si k yb 1 = 0 entonces
+            si k yb 1 = 0 y no de_vuelta entonces
                 f := página()
                 si f = 0 entonces
                     rt_motivo := "no queda memoria"
                     devolver falso
                 fin
             fin
-            tx_buf[k] := f + nat64(k yb 1) * 2048
+            si no de_vuelta entonces tx_buf[k] := f + nat64(k yb 1) * 2048 fin
             v := 0
             si k = NTX - 1 entonces v := EOR fin
             pon_m32(tx_desc(k), v)
@@ -513,6 +518,20 @@ módulo Rtl64
     fin
 
     ; la tarjeta de Realtek que haya (la primera)
+    ; [estable] de vuelta de S3 (Hispa64.reanuda_aparatos): la tarjeta, como al
+    ; arrancar, con su memoria de antes y sin darla de alta otra vez; 1 si
+    ; vuelve. Antes no se hacía: tras suspender, sin red por cable (la
+    ; Realtek del Toshiba)
+    público función rt_reanuda(): nat32
+        variable bien: bool
+        si rt_n = 0 entonces devolver 0 fin
+        cierra_mutex(dirección(red_m))
+        bien := pon_tarjeta(aparato, cierto)
+        abre_mutex(dirección(red_m))
+        si bien entonces devolver 1 fin
+        devolver 0
+    fin
+
     público función prepara_rtl(con_ensayo: bool)
         variable i, a: nat32
         variable sí: bool
@@ -534,7 +553,7 @@ módulo Rtl64
                 escribe_bdf(i)
                 escribir(" 10EC:")
                 hex4(a)
-                si pon_tarjeta(i) entonces
+                si pon_tarjeta(i, falso) entonces
                     rt_n := 1
                     ifz_n := alta_ifz(T_RTL, 0, nat64(dirección(mac[0])), dirección(rt_familia[0]))
                     si ifz_n = 0xFFFFFFFF entonces

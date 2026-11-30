@@ -1093,6 +1093,9 @@ módulo Hispa64
         si nv_n_ctl + sa_n_ctl > 0 entonces escribir("Suspender: los discos, otra vez: ", nvme_reanuda(), " de ", nv_n_ctl, " NVMe y ", ahci_reanuda(), " de ", sa_n_discos, " SATA\n") fin
         si xh_n > 0 entonces escribir("Suspender: el USB, otra vez: ", usb_reanuda(), " de ", xh_n, " controladoras (lo enchufado, otra vez enumerado)\n") fin
         si in_n > 0 entonces escribir("Suspender: la red, otra vez: ", in_reanuda(), " de ", in_n, " tarjetas Intel\n") fin
+        ; ([estable] y las Realtek y virtio-net: antes, sin red tras volver)
+        si rt_n > 0 entonces escribir("Suspender: la red, otra vez: ", rt_reanuda(), " de ", rt_n, " Realtek\n") fin
+        si vi_n > 0 entonces escribir("Suspender: la red, otra vez: ", vi_reanuda(), " de ", vi_n, " virtio-net\n") fin
     fin
 
     ; [etapa 11 a] prueba=suspender: se suspende (QEMU: «system_wakeup» desde el

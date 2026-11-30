@@ -477,11 +477,20 @@ class Escritorio:
             self.paso(r'ventana nueva «.*Navegador', 90, d, 'el Navegador')
             self.paso(r'^NAVEGADOR: cargada ', 120, d, 'el Navegador (su página de inicio)')
             time.sleep(1)
-        d = self.q.n()
-        self.q.teclas('{ctrl-l}')
-        time.sleep(0.5)
-        self.q.teclas(f'{self.url}/pesada.html{{intro}}')
-        self.paso(rf'^NAVEGADOR: cargada {re.escape(self.url)}/pesada.html', 180, d, 'la página pesada')
+        # (Ctrl+L y la dirección; si el Ctrl+L no llega —QEMU con el servidor
+        # cargado: a veces se pierde— lo tecleado va a la página, y con «/»
+        # abre «buscar»: Esc y otra vez, hasta 3)
+        for intento in range(3):
+            d = self.q.n()
+            self.q.teclas('{ctrl-l}')
+            time.sleep(0.8)
+            self.q.teclas(f'{self.url}/pesada.html{{intro}}')
+            if self.q.espera(rf'^NAVEGADOR: cargada {re.escape(self.url)}/pesada.html', 120 if intento == 2 else 60, d):
+                return
+            self.q.teclas('{esc}')
+            self.q.teclas('{esc}')
+            time.sleep(1)
+        raise Fallo('la página pesada no llega (tres veces)')
 
     def navega_mas(self):
         self.q.raton(640, 450, rueda=8)
@@ -525,6 +534,21 @@ class Escritorio:
         self.q.teclas('VENTANAS{intro}')
         self.paso(r'^VENTANAS: en marcha', 60, d, 'el escritorio otra vez')
         time.sleep(2)
+
+    def limpia(self):
+        """(tras un fallo) Esc y Alt+F4 hasta que no quede nada abierto más que
+        VENTANAS (y el intérprete); cierto si se ha quedado limpio"""
+        self.q.teclas('{esc}')
+        for _ in range(6):
+            e = espera_estado(self.q)
+            if not e:
+                return False
+            otros = [n for n in procesos_de(self.q, e['n']) if n not in ('VENTANAS', 'ORDENES')]
+            if not otros:
+                return True
+            self.q.teclas('{alt-f4}')
+            time.sleep(4)
+        return False
 
     def asegura_escritorio(self):
         """(tras un fallo) si VENTANAS no está, se arranca otra vez desde el intérprete"""
@@ -688,10 +712,10 @@ def soak(args):
                     if not q.vivo or q.espera(r'se ha parado|\*\*\* Hispa-64', 0.1):
                         raise
                     # (lo que quede abierto, fuera: Esc y Alt+F4; y el escritorio, si no está)
-                    q.teclas('{esc}')
-                    q.teclas('{alt-f4}')
-                    time.sleep(3)
                     esc.asegura_escritorio()
+                    if not esc.limpia():
+                        res['fallos'].append({'vuelta': vuelta, 'paso': 'limpiar', 'que': 'queda algo abierto tras Alt+F4',
+                                              't': round(time.time() - q.t0)})
             # todo cerrado: el estado (lo que queda)
             time.sleep(4)
             e = espera_estado(q, 40)
