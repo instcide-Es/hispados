@@ -1,0 +1,103 @@
+; =============================================================================
+;  dispseg64.cas - Hispa-64, tanda 7 (seguridad y red): los dispositivos de
+;  la seguridad, para Disp64 (que solo tiene que mirar aquí: una línea en
+;  cada función suya), docs/64/HISPA-64.md, sección 37:
+;   - /dev/net/tun        el túnel (Tun64)
+;   - /dev/cortafuegos    el cortafuegos (Cortaf64)
+;   - /dev/escudo         los avisos para el antivirus (Vigia64)
+;  Las clases de archivo abierto, de la 40 a la 42 (lejos de las de las
+;  otras ramas: 20 en adelante).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo DispSeg64
+
+    importar Es64, Monton64, Procesos, Tun64, Cortaf64, Vigia64
+
+    público constante F_TUN = 40
+    público constante F_CORTAFUEGOS = 41
+    público constante F_ESCUDO = 42
+    constante EINVAL = -22
+    constante ENOTTY = -25
+    constante O_ACCESO = 3
+
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y a[i] = b[i] hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
+    público función es_disp_seg(t: puntero a byte): nat32
+        si igual(t, "/dev/net/tun") o igual(t, "/dev/tun") entonces devolver F_TUN fin
+        si igual(t, "/dev/cortafuegos") entonces devolver F_CORTAFUEGOS fin
+        si igual(t, "/dev/escudo") entonces devolver F_ESCUDO fin
+        devolver 0
+    fin
+
+    público función es_de_seg(clase: nat32): bool
+        devolver clase >= F_TUN y clase <= F_ESCUDO
+    fin
+
+    público función abre_seg(p: puntero a Proceso, c: nat32, marcas_: nat64, ref obj: nat64): ent64
+        si c = F_TUN entonces devolver tun_abre(p, obj) fin
+        si c = F_CORTAFUEGOS entonces devolver cf_abre(p, marcas_ yb O_ACCESO <> 0, obj) fin
+        si c = F_ESCUDO entonces devolver vg_abre(p, obj) fin
+        devolver EINVAL
+    fin
+
+    público función otro_seg(clase: nat64, d: nat64)
+        si d = 0 entonces devolver fin
+        si clase = F_TUN entonces tun_otro(d)
+        sino si clase = F_CORTAFUEGOS entonces cf_otro(d)
+        sino si clase = F_ESCUDO entonces vg_otro(d) fin
+    fin
+
+    público función cierra_seg(clase: nat64, d: nat64)
+        si d = 0 entonces devolver fin
+        si clase = F_TUN entonces tun_cierra(d)
+        sino si clase = F_CORTAFUEGOS entonces cf_cierra(d)
+        sino si clase = F_ESCUDO entonces vg_cierra(d) fin
+    fin
+
+    público función lee_seg(p: puntero a Proceso, clase: nat32, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        si clase = F_TUN entonces devolver tun_lee(p, d, v, n, sin_esperar) fin
+        si clase = F_CORTAFUEGOS entonces devolver cf_lee(p, d, v, n) fin
+        si clase = F_ESCUDO entonces devolver vg_lee(p, d, v, n, sin_esperar) fin
+        devolver EINVAL
+    fin
+
+    público función escribe_seg(p: puntero a Proceso, clase: nat32, d: nat64, v: nat64, n: nat64): ent64
+        si clase = F_TUN entonces devolver tun_escribe(p, d, v, n) fin
+        si clase = F_CORTAFUEGOS entonces devolver cf_escribe(p, v, n) fin
+        si clase = F_ESCUDO entonces devolver vg_escribe(p, v, n) fin
+        devolver EINVAL
+    fin
+
+    público función listo_seg(clase: nat32, d: nat64, ev: nat32): nat32
+        si clase = F_TUN entonces devolver tun_listo(d, ev) fin
+        si clase = F_ESCUDO entonces devolver vg_listo(d, ev) fin
+        devolver ev yb 0x45
+    fin
+
+    público función ioctl_seg(p: puntero a Proceso, clase: nat32, d: nat64, orden: nat64, arg: nat64): ent64
+        si clase = F_TUN entonces devolver tun_ioctl(p, d, orden, arg) fin
+        devolver ENOTTY
+    fin
+
+    ; la «struct stat» (en k, ya a cero): dispositivos de caracteres, como en Linux
+    público función stat_seg(clase: nat32, k: nat64)
+        pon_m64(k + 16, 1)
+        pon_m64(k + 56, 4096)
+        si clase = F_TUN entonces
+            pon_m32(k + 24, 0x2000 ob 0x1B6)
+            pon_m64(k + 40, (10 << 8) ob 200)
+        sino si clase = F_CORTAFUEGOS entonces
+            pon_m32(k + 24, 0x2000 ob 0x1A4)
+            pon_m64(k + 40, (10 << 8) ob 241)
+        sino
+            pon_m32(k + 24, 0x2000 ob 0x180)
+            pon_m64(k + 40, (10 << 8) ob 242)
+        fin
+    fin
+
+fin DispSeg64.

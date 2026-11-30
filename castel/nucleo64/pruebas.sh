@@ -158,6 +158,10 @@
 #     de cada uno (EACCES), Argon2id (RFC 9106), la entrada en la consola
 #     (ENTRAR) y en el escritorio, USUARIOS, ADMIN, la llamada 600 negada, la
 #     casa de antes al primer usuario y el corte de luz a mitad (al final).
+#   - [tanda 7] la seguridad y la red privada (programas/seguridad/pruebas):
+#     el túnel, el cortafuegos y los avisos del antivirus en el núcleo (MSEG);
+#     el cortafuegos por la tarjeta; WireGuard y Tailscale de verdad (contra
+#     Linux y Headscale); SEGURIDAD, el Escudo y SSH (al final).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -3295,5 +3299,29 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+
+# ---- [tanda 7] la seguridad y la red privada (docs/64/HISPA-64.md, sección 37) ----
+# Cada una, su guion (programas/seguridad/pruebas): sus líneas «bien» y «MAL»
+# cuentan aquí. En QEMU (pruebas_seguridad.sh): MSEG tun, cortafuegos y escudo
+# (lo del núcleo: /dev/net/tun, /dev/cortafuegos, /dev/escudo); el cortafuegos
+# por la e1000 (UDP de fuera sin pedirlo, no; con su regla, sí; DESCARGA, NTP y
+# el eco con él encendido); WireGuard contra el del núcleo Linux y Tailscale
+# contra Headscale (con root, ip netns, wg y tailscaled; si no, se dice y se
+# salta). En el anfitrión: SEGURIDAD (sus capturas en claro y oscuro y el
+# contraste), el Escudo y SSH (contra OpenSSH, y SSHD dentro de Hispa-64).
+t7() {   # NOMBRE ORDEN...
+  local n=$1 l; shift
+  while IFS= read -r l; do
+    case "$l" in
+      "  bien: "*) ok "[tanda 7] $n: ${l#  bien: }" ;;
+      "  MAL:  "*) ko "[tanda 7] $n: ${l#  MAL:  }" ;;
+    esac
+  done < <(nice "$@" 2>&1)
+}
+SEGP=$AQUI/programas/seguridad/pruebas
+t7 seguridad bash "$SEGP/pruebas_seguridad.sh" "$T"
+t7 SEGURIDAD bash "$SEGP/capturas_seguridad.sh" "$T/capseg"
+t7 Escudo env HISPA64="$T" bash "$SEGP/escudo.sh" "$T/escudo"
+t7 SSH env HISPA64="$T" bash "$SEGP/ssh.sh" "$T/ssh"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

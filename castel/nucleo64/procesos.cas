@@ -3407,6 +3407,19 @@ módulo Procesos
     ; señales atendidas vuelven a SIG_DFL (las ignoradas siguen ignoradas). Si
     ; algo falla antes de cambiar, el error (y el programa sigue como estaba);
     ; si no, el marco m pasa a ser el del principio del programa nuevo (0).
+    ; [tanda 7] el gancho del antivirus (Vigia64: /dev/escudo): f(p, ruta): bool,
+    ; antes de ejecutar lo que no es de la unidad; falso: no se ejecuta (EACCES)
+    público variable al_ejecutar: nat64
+
+    función llama_bool2(f: nat64, a: nat64, b: nat64): bool
+        ensamblador
+            push qword {b}
+            push qword {a}
+            mov rax, {f}
+            call rax
+        fin
+    fin
+
     público función ejecuta(p: puntero a Proceso, m: nat64, ruta_v: nat64, argv_v: nat64, envp_v: nat64): ent64
         variable t, abs: puntero a byte
         variable textos: puntero a byte
@@ -3455,6 +3468,14 @@ módulo Procesos
             libera(t)
             si err = -21 entonces devolver -13 fin           ; EACCES (una carpeta)
             devolver err
+        fin
+        ; [tanda 7] lo que no es de la unidad, al antivirus (si lo hay y lo pide, espera su veredicto)
+        si no de_unidad y al_ejecutar <> 0 entonces
+            si no llama_bool2(al_ejecutar, nat64(p), nat64(abs)) entonces
+                libera(puntero(buf))
+                libera(t)
+                devolver -13
+            fin
         fin
         ; el programa nuevo, en un proceso de paso (el de verdad sigue intacto)
         q := puntero(nat64(reserva(tamaño(Proceso))))

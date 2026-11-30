@@ -1,0 +1,345 @@
+; =============================================================================
+;  vigia64.cas - Hispa-64, tanda 7 (seguridad y red): /dev/escudo, los avisos
+;  del núcleo para el antivirus (ESCUDOD), como fanotify de Linux en sencillo
+;  (docs/64/HISPA-64.md, sección 37):
+;   - «E»: un archivo se ha cerrado después de escribirlo (la última
+;     referencia), o se ha renombrado (las descargas: el «.part» que pasa a
+;     ser el bueno): lo que se descarga, se copia de una memoria o se guarda;
+;   - «X»: se va a ejecutar (execve) un programa que no es de la unidad del
+;     sistema (los módulos de GRUB). Si el lector lo ha pedido
+;     («veredicto=si»), execve espera su respuesta («si ID» o «no ID»; con
+;     «no», EACCES) hasta 3 s; sin respuesta, corre (un antivirus colgado
+;     no deja el equipo sin poder arrancar nada).
+;  Leer da líneas enteras «TIPO ID PID UID RUTA\n» (ID: 0 en las «E»); «P N
+;  0 0 -» si se han perdido N (la cola: 256). Un solo lector a la vez y solo
+;  uid 0 (EBUSY, EACCES). Lo que hacen el propio lector y sus hijos no se
+;  avisa (su cuarentena, sus firmas).
+;  Los avisos llegan por ganchos (Procesos.al_ejecutar, Vfs64.al_escrito):
+;  Procesos y Vfs64 no pueden importar este módulo (los importa él).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Vigia64
+
+    importar Es64, Cerrojo, Monton64, Reloj64, Procesos, Vfs64, Sondeo64
+
+    constante EACCES = -13
+    constante EAGAIN = -11
+    constante EBUSY = -16
+    constante EFAULT = -14
+    constante EINVAL = -22
+    constante ENOMEM = -12
+    constante ERESTARTSYS = -512
+    constante COLA_N = 256
+    constante LARGO_L = 512                    ; lo que mide una línea, como mucho
+    constante MAX_ESPERAN = 32
+    constante PLAZO = 3000000000               ; lo que espera execve el veredicto (ns)
+
+    tipo Espera_v = estructura
+        id, respuesta: nat64                    ; respuesta: 0 aún nada, 1 sí, 2 no
+    fin
+
+    variable cola: nat64                       ; COLA_N líneas de LARGO_L (del montón, al abrir)
+    variable largo: arreglo [COLA_N] de nat32
+    variable ini, n: nat32
+    variable perdidos: nat64
+    variable cerrojo: nat64
+    público variable lector: nat64             ; el pid del que lee (0: nadie)
+    variable con_veredicto: bool
+    variable esperan: arreglo [MAX_ESPERAN] de Espera_v
+    variable id_sig: nat64
+    público variable vg_avisos, vg_negados, vg_sin_respuesta: nat64
+
+    ; ¿es del lector (o un hijo suyo)?
+    función suyo(p: puntero a Proceso): bool
+        devolver lector <> 0 y (p.id = lector o p.padre = lector)
+    fin
+
+    función pon_n(t: puntero a byte, ref k: nat32, u: nat64)
+        variable d: arreglo [24] de byte
+        variable i: nat32
+        d[0] := byte('0' + u mod 10)
+        u := u div 10
+        i := 1
+        mientras u <> 0 hacer
+            d[i] := byte('0' + u mod 10)
+            u := u div 10
+            i := i + 1
+        fin
+        mientras i > 0 hacer
+            i := i - 1
+            t[k] := d[i]
+            k := k + 1
+        fin
+    fin
+
+    ; una línea a la cola (con el cerrojo de la cola tomado)
+    función mete(tipo_: byte, id: nat64, pid: nat64, uid: nat64, ruta: puntero a byte): bool
+        variable t: puntero a byte
+        variable k, i: nat32
+        si cola = 0 entonces devolver falso fin
+        si n >= COLA_N entonces
+            perdidos := perdidos + 1
+            devolver falso
+        fin
+        t := puntero(cola + nat64((ini + n) mod COLA_N) * LARGO_L)
+        k := 0
+        t[k] := tipo_
+        k := k + 1
+        t[k] := ' '
+        k := k + 1
+        pon_n(t, k, id)
+        t[k] := ' '
+        k := k + 1
+        pon_n(t, k, pid)
+        t[k] := ' '
+        k := k + 1
+        pon_n(t, k, uid)
+        t[k] := ' '
+        k := k + 1
+        i := 0
+        mientras ruta[i] <> 0 y k < LARGO_L - 1 hacer
+            ; (un salto de línea en un nombre no rompe el formato)
+            si ruta[i] = 10 entonces t[k] := '?' sino t[k] := ruta[i] fin
+            k := k + 1
+            i := i + 1
+        fin
+        t[k] := 10
+        k := k + 1
+        largo[(ini + n) mod COLA_N] := k
+        n := n + 1
+        devolver cierto
+    fin
+
+    ; ---- los ganchos ----
+    ; (Vfs64.al_escrito) ruta se ha escrito y cerrado, o renombrado
+    función al_escrito(ruta: nat64)
+        variable p: puntero a Proceso
+        variable b: nat64
+        variable bien: bool
+        si lector = 0 entonces devolver fin
+        p := mío()
+        si p = nulo entonces devolver fin
+        si suyo(p) entonces devolver fin
+        b := toma(dirección(cerrojo))
+        bien := mete('E', 0, p.id, p.ruid, puntero(ruta))
+        suelta(dirección(cerrojo), b)
+        si bien entonces
+            vg_avisos := vg_avisos + 1
+            Sondeo64.avisa()
+        fin
+    fin
+
+    ; (Procesos.al_ejecutar) p va a ejecutar ruta (no es de la unidad): ¿puede?
+    función al_ejecutar(pp: nat64, ruta: nat64): bool
+        variable p: puntero a Proceso
+        variable b, id, límite: nat64
+        variable k: nat32
+        variable bien: bool
+        variable rt: puntero a byte
+        p := puntero(pp)
+        rt := puntero(ruta)
+        si lector = 0 o suyo(p) entonces devolver cierto fin
+        b := toma(dirección(cerrojo))
+        id_sig := id_sig + 1
+        id := id_sig
+        k := MAX_ESPERAN
+        si con_veredicto entonces
+            k := 0
+            mientras k < MAX_ESPERAN y esperan[k].id <> 0 hacer k := k + 1 fin
+            si k < MAX_ESPERAN entonces
+                esperan[k].id := id
+                esperan[k].respuesta := 0
+            fin
+        fin
+        bien := mete('X', id, p.id, p.ruid, puntero(ruta))
+        si no bien y k < MAX_ESPERAN entonces
+            esperan[k].id := 0
+            k := MAX_ESPERAN
+        fin
+        suelta(dirección(cerrojo), b)
+        si bien entonces
+            vg_avisos := vg_avisos + 1
+            Sondeo64.avisa()
+        fin
+        si k >= MAX_ESPERAN entonces devolver cierto fin
+        ; el veredicto: de 10 en 10 ms, hasta 3 s (como los sucesos del teclado)
+        límite := ahora_ns() + PLAZO
+        mientras esperan[k].respuesta = 0 y ahora_ns() < límite y lector <> 0 y no interrumpido(p) hacer
+            duerme_hasta(p, ahora_ns() + 10000000)
+        fin
+        b := toma(dirección(cerrojo))
+        bien := esperan[k].respuesta <> 2
+        si esperan[k].respuesta = 0 entonces vg_sin_respuesta := vg_sin_respuesta + 1 fin
+        esperan[k].id := 0
+        suelta(dirección(cerrojo), b)
+        si no bien entonces
+            vg_negados := vg_negados + 1
+            escribir("Escudo: no deja ejecutar ", rt, " (proceso ", p.id, ")\n")
+        fin
+        devolver bien
+    fin
+
+    ; ---- el dispositivo ----
+    público función vg_abre(p: puntero a Proceso, ref obj: nat64): ent64
+        variable b: nat64
+        variable c: nat64
+        obj := 0
+        si p.euid <> 0 entonces devolver EACCES fin
+        si cola = 0 entonces
+            c := nat64(reserva(COLA_N * LARGO_L))
+            si c = 0 entonces devolver ENOMEM fin
+        fin
+        b := toma(dirección(cerrojo))
+        si lector <> 0 y pid_vivo(lector) entonces
+            suelta(dirección(cerrojo), b)
+            si cola = 0 entonces libera(puntero(c)) fin
+            devolver EBUSY
+        fin
+        si cola = 0 entonces cola := c fin
+        lector := p.id
+        con_veredicto := falso
+        ini := 0
+        n := 0
+        perdidos := 0
+        suelta(dirección(cerrojo), b)
+        obj := nat64(reserva(8))
+        si obj = 0 entonces
+            lector := 0
+            devolver ENOMEM
+        fin
+        pon_m64(obj, 1)
+        escribir("Escudo: el proceso ", p.id, " lee los avisos del núcleo (/dev/escudo)\n")
+        devolver 0
+    fin
+
+    público función vg_otro(d: nat64)
+        suma_atómica(puntero(d), 1)
+    fin
+
+    público función vg_cierra(d: nat64)
+        variable b: nat64
+        variable k: nat32
+        si suma_atómica(puntero(d), nob nat64(0)) = 1 entonces
+            b := toma(dirección(cerrojo))
+            lector := 0
+            con_veredicto := falso
+            n := 0
+            ; los que esperan, que corran
+            k := 0
+            mientras k < MAX_ESPERAN hacer
+                si esperan[k].id <> 0 y esperan[k].respuesta = 0 entonces esperan[k].respuesta := 1 fin
+                k := k + 1
+            fin
+            suelta(dirección(cerrojo), b)
+            libera(puntero(d))
+        fin
+    fin
+
+    público función vg_listo(d: nat64, ev: nat32): nat32
+        variable r: nat32
+        r := ev yb 0x4
+        si n > 0 o perdidos > 0 entonces r := r ob (ev yb 0x41) fin
+        devolver r
+    fin
+
+    público función vg_lee(p: puntero a Proceso, d: nat64, v: nat64, cabe: nat64, sin_esperar: bool): ent64
+        variable tmp: puntero a byte
+        variable b, g, hecho: nat64
+        variable l, k: nat32
+        variable t: puntero a byte
+        si cabe < LARGO_L entonces devolver EINVAL fin
+        tmp := reserva(4 * LARGO_L)
+        si tmp = nulo entonces devolver ENOMEM fin
+        mientras cierto hacer
+            g := Sondeo64.gen
+            hecho := 0
+            b := toma(dirección(cerrojo))
+            si perdidos > 0 entonces
+                k := 0
+                tmp[k] := 'P'
+                k := k + 1
+                tmp[k] := ' '
+                k := k + 1
+                pon_n(tmp, k, perdidos)
+                copia_mem(nat64(tmp) + k, nat64(" 0 0 -\n"), 7)
+                hecho := nat64(k) + 7
+                perdidos := 0
+            fin
+            mientras n > 0 y hecho + LARGO_L <= 4 * LARGO_L y hecho + LARGO_L <= cabe hacer
+                l := largo[ini]
+                t := puntero(cola + nat64(ini) * LARGO_L)
+                copia_mem(nat64(tmp) + hecho, nat64(t), nat64(l))
+                hecho := hecho + nat64(l)
+                ini := (ini + 1) mod COLA_N
+                n := n - 1
+            fin
+            suelta(dirección(cerrojo), b)
+            si hecho > 0 entonces
+                si no copia_a(p, v, nat64(tmp), hecho) entonces
+                    libera(tmp)
+                    devolver EFAULT
+                fin
+                libera(tmp)
+                devolver ent64(hecho)
+            fin
+            si sin_esperar entonces
+                libera(tmp)
+                devolver EAGAIN
+            fin
+            si interrumpido(p) entonces
+                libera(tmp)
+                devolver ERESTARTSYS
+            fin
+            espera_cambio(p, g, nob nat64(0))
+        fin
+        devolver 0
+    fin
+
+    ; «veredicto=si|no», «si ID», «no ID» (una por línea)
+    público función vg_escribe(p: puntero a Proceso, v: nat64, cuánto: nat64): ent64
+        variable t: arreglo [256] de byte
+        variable i, j, k: nat32
+        variable id, b: nat64
+        variable resp: nat64
+        si cuánto > 255 entonces cuánto := 255 fin
+        si no copia_de(p, nat64(dirección(t[0])), v, cuánto) entonces devolver EFAULT fin
+        t[cuánto] := 0
+        i := 0
+        mientras i < nat32(cuánto) hacer
+            j := i
+            mientras t[j] <> 0 y t[j] <> 10 hacer j := j + 1 fin
+            t[j] := 0
+            si t[i] = 'v' y t[i + 10] = 's' y t[i + 11] = 'i' entonces           ; veredicto=si
+                con_veredicto := cierto
+            sino si t[i] = 'v' y t[i + 10] = 'n' y t[i + 11] = 'o' entonces      ; veredicto=no
+                con_veredicto := falso
+            sino si (t[i] = 's' y t[i + 1] = 'i' y t[i + 2] = ' ') o (t[i] = 'n' y t[i + 1] = 'o' y t[i + 2] = ' ') entonces
+                resp := 1
+                si t[i] = 'n' entonces resp := 2 fin
+                id := 0
+                k := i + 3
+                mientras t[k] >= '0' y t[k] <= '9' hacer
+                    id := id * 10 + nat64(t[k] - '0')
+                    k := k + 1
+                fin
+                b := toma(dirección(cerrojo))
+                k := 0
+                mientras k < MAX_ESPERAN hacer
+                    si esperan[k].id = id y id <> 0 entonces esperan[k].respuesta := resp fin
+                    k := k + 1
+                fin
+                suelta(dirección(cerrojo), b)
+            sino si t[i] <> 0 entonces
+                devolver EINVAL
+            fin
+            i := j + 1
+        fin
+        devolver ent64(cuánto)
+    fin
+
+    público función prepara_vigia()
+        Procesos.al_ejecutar := nat64(dirección(al_ejecutar))
+        Vfs64.al_escrito := nat64(dirección(al_escrito))
+    fin
+
+fin Vigia64.

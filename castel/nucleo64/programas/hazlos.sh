@@ -15,6 +15,9 @@
 #                                 se compilan en build/ la primera vez)
 #   SONAR, *.WAV, MMEZCLA         [adelgaza] el sonido (hazsonido.sh)
 #   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
+#   SEGURIDAD, WG, TAILSCALE,     [tanda 7] la seguridad y la red privada
+#   ESCUDO, ESCUDOD, SSH, SSHD,   (seguridad/hazseguridad.sh)
+#   MSEG
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -42,6 +45,9 @@ MUSL=""
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL=" $("$AQUI/hazmusl.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 8] los programas gráficos (VENTANAS, NOTAS, PLUMA, CUENTAS: hazventanas.sh)
 if [ "${SIN_MUSL:-0}" != 1 ] && [ "${SIN_VENTANAS:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazventanas.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [tanda 7] la seguridad y la red privada: SEGURIDAD, WG, TAILSCALE, MSEG, el
+# Escudo (ESCUDO, ESCUDOD) y SSH (SSH, SSHD): seguridad/hazseguridad.sh
+if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/seguridad/hazseguridad.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 13] el Wi-Fi: WIFID (el servicio, sin biblioteca) y WIFI (la orden, con musl): wifi/hazwifi.sh
 if command -v gcc > /dev/null && command -v ld > /dev/null; then
   "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null

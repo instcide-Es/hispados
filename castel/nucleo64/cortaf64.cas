@@ -1,0 +1,523 @@
+; =============================================================================
+;  cortaf64.cas - Hispa-64, tanda 7 (seguridad y red): el cortafuegos
+;  (docs/64/HISPA-64.md, sección 37). Mira lo que entra por las tarjetas y
+;  los túneles (nunca lo de «lo», 127.0.0.1) antes de que llegue a UDP, TCP
+;  o ICMP; con estado, como los de hoy:
+;   - TCP: lo que abre una conexión (SYN sin ACK) solo pasa a los puertos
+;     abiertos (las reglas); lo de las conexiones que ya hay, sí (las que
+;     abre este equipo hacia fuera vuelven con SYN y ACK);
+;   - UDP: pasa la respuesta a lo que ha salido de aquí (el puerto propio, la
+;     otra IP y su puerto, en los últimos 3 minutos: DNS, NTP, WireGuard...),
+;     DHCP (al puerto 68) y lo de los puertos abiertos;
+;   - ICMP: el «ping» (eco) solo si se deja; lo demás (las respuestas, «no se
+;     llega»...), sí; ICMPv6, lo de los vecinos y el router, siempre;
+;   - lo que entra por un túnel (Tailscale, WireGuard: Tun64), todo, si se
+;     confía en él (lo de siempre: es la red privada de uno).
+;  Las reglas: «abrir=PUERTO/tcp|udp:todos|local|tunel» (todos: de donde
+;  sea; local: de la red de casa —10/8, 172.16/12, 192.168/16, 169.254/16,
+;  la misma subred; en IPv6, fe80::/10, fc00::/7 y el mismo prefijo—; tunel:
+;  solo por un túnel), hasta 32.
+;  /dev/cortafuegos: leerlo da cómo está (una línea «clave=valor» por cosa,
+;  las reglas y los 8 últimos bloqueos); escribirle (solo uid 0) órdenes, una
+;  por línea: «activo=si|no», «ping=si|no», «tunel=confia|normal»,
+;  «abrir=22/tcp:local», «cerrar=22/tcp», «borrar» (todas las reglas). Lo
+;  pone al arrancar SEGURIDAD (lo guardado en /casa/.hispa/seguridad.txt).
+;  Sin nada, apagado (como hasta ahora); «cortafuegos» en la línea del
+;  núcleo, encendido (las pruebas).
+;  Todo con el cerrojo de la red (Redcom64.red_m): lo llama la pila con él.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Cortaf64
+
+    importar Es64, Cerrojo, Monton64, Reloj64, Sinc64, Procesos, Redcom64
+
+    constante EACCES = -13
+    constante EFAULT = -14
+    constante EINVAL = -22
+    constante ENOMEM = -12
+    público constante MAX_REGLAS = 32
+    constante MAX_SAL = 64
+    constante MAX_ÚLT = 8
+    constante VIDA_UDP = 180000000000          ; 3 minutos (ns)
+    público constante Á_TODOS = 1
+    público constante Á_LOCAL = 2
+    público constante Á_TÚNEL = 3
+
+    tipo Regla = estructura
+        puerto, proto, ámbito: nat32
+    fin
+    tipo Salida = estructura
+        l_puerto, r_id, r_puerto, usada: nat32
+        cuándo: nat64
+    fin
+    tipo Bloqueo = estructura
+        proto, de, de_puerto, a_puerto, ifz_n, v6: nat32
+        cuándo: nat64
+    fin
+
+    público variable cf_activo: bool
+    público variable cf_ping: bool
+    público variable cf_confía_túnel: bool
+    variable reglas: arreglo [MAX_REGLAS] de Regla
+    variable n_reglas: nat32
+    variable salidas: arreglo [MAX_SAL] de Salida
+    variable últimos: arreglo [MAX_ÚLT] de Bloqueo
+    variable n_últ: nat32
+    público variable cf_bloqueados, cf_pasados, cf_cambios: nat64
+
+    ; ---- lo que sale: la respuesta podrá entrar ----
+    ; (r_id: la IP de IPv4, o la ficha de la de IPv6)
+    público función cf_sale_udp(l_puerto: nat32, r_id: nat32, r_puerto: nat32)
+        variable i, viejo: nat32
+        variable ahora: nat64
+        ; (apagado, nada: lo de siempre, sin gastar; al encenderlo, lo que sale desde entonces)
+        si l_puerto = 0 o no cf_activo entonces devolver fin
+        ahora := ahora_ns()
+        viejo := 0
+        i := 0
+        mientras i < MAX_SAL hacer
+            si salidas[i].usada <> 0 y salidas[i].l_puerto = l_puerto y salidas[i].r_id = r_id y salidas[i].r_puerto = r_puerto entonces
+                salidas[i].cuándo := ahora
+                devolver
+            fin
+            si salidas[i].usada = 0 o salidas[i].cuándo < salidas[viejo].cuándo entonces viejo := i fin
+            i := i + 1
+        fin
+        salidas[viejo].usada := 1
+        salidas[viejo].l_puerto := l_puerto
+        salidas[viejo].r_id := r_id
+        salidas[viejo].r_puerto := r_puerto
+        salidas[viejo].cuándo := ahora
+    fin
+
+    función es_respuesta(l_puerto: nat32, r_id: nat32, r_puerto: nat32): bool
+        variable i: nat32
+        variable ahora: nat64
+        si r_id = 0 entonces devolver falso fin
+        ahora := ahora_ns()
+        i := 0
+        mientras i < MAX_SAL hacer
+            si salidas[i].usada <> 0 y salidas[i].l_puerto = l_puerto y salidas[i].r_id = r_id y salidas[i].r_puerto = r_puerto y ahora - salidas[i].cuándo < VIDA_UDP entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; ¿de la red de casa? (IPv4: de, el número; IPv6: src, sus 16 octetos)
+    función es_local(i: nat32, de: nat32, src: nat64): bool
+        variable x: puntero a Ifz
+        variable k: nat32
+        x := ifz(i)
+        si src = 0 entonces
+            si de >> 24 = 10 o (de >> 20) = 0xAC1 o (de >> 16) = 0xC0A8 o (de >> 16) = 0xA9FE entonces devolver cierto fin
+            si x.ip <> 0 y (de yb x.máscara) = (x.ip yb x.máscara) entonces devolver cierto fin
+            devolver falso
+        fin
+        si m8(src) = 0xFE y m8(src + 1) yb 0xC0 = 0x80 entonces devolver cierto fin
+        si m8(src) yb 0xFE = 0xFC entonces devolver cierto fin
+        si x.pref6_n = 64 entonces
+            k := 0
+            mientras k < 8 y m8(src + k) = nat32(x.pref6[k]) hacer k := k + 1 fin
+            si k = 8 entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    función abierto(i: nat32, proto: nat32, puerto: nat32, de: nat32, src: nat64): bool
+        variable k: nat32
+        k := 0
+        mientras k < n_reglas hacer
+            si reglas[k].puerto = puerto y reglas[k].proto = proto entonces
+                si reglas[k].ámbito = Á_TODOS entonces devolver cierto fin
+                si reglas[k].ámbito = Á_LOCAL y es_local(i, de, src) entonces devolver cierto fin
+                si reglas[k].ámbito = Á_TÚNEL y ifz(i).clase = T_TUN entonces devolver cierto fin
+            fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    función bloquea_(i: nat32, proto: nat32, de: nat32, src: nat64, de_p: nat32, a_p: nat32): bool
+        variable b: puntero a Bloqueo
+        cf_bloqueados := cf_bloqueados + 1
+        b := dirección(últimos[n_últ mod MAX_ÚLT])
+        n_últ := n_últ + 1
+        b.proto := proto
+        b.ifz_n := i
+        b.de_puerto := de_p
+        b.a_puerto := a_p
+        b.cuándo := ahora_ns()
+        si src = 0 entonces
+            b.de := de
+            b.v6 := 0
+        sino
+            ; (de la de IPv6, los 4 últimos octetos: basta para reconocerla)
+            b.de := (m8(src + 12) << 24) ob (m8(src + 13) << 16) ob (m8(src + 14) << 8) ob m8(src + 15)
+            b.v6 := 1
+        fin
+        devolver falso
+    fin
+
+    ; ¿pasa lo que ha entrado por la interfaz i? (i > 0). proto: 6, 17, 1 o
+    ; 58; de: la IP de IPv4 (src = 0) o, en IPv6, src: los 16 octetos del
+    ; origen y r_id: su ficha si ya la tiene (o 0); d, l: lo de detrás de la
+    ; cabecera de IP
+    público función cf_entra(i: nat32, proto: nat32, de: nat32, src: nat64, r_id: nat32, d: nat64, l: nat32): bool
+        variable a_p, de_p, t: nat32
+        si no cf_activo o i = 0 entonces devolver cierto fin
+        si ifz(i).clase = T_TUN y cf_confía_túnel entonces devolver cierto fin
+        si proto = 1 o proto = 58 entonces
+            si l < 1 entonces devolver cierto fin
+            t := m8(d)
+            si (proto = 1 y (t = 8 o t = 13)) o (proto = 58 y t = 128) entonces
+                si cf_ping entonces devolver cierto fin
+                devolver bloquea_(i, proto, de, src, 0, 0)
+            fin
+            devolver cierto
+        fin
+        si proto = 6 entonces
+            si l < 20 entonces devolver cierto fin
+            de_p := be16(d)
+            a_p := be16(d + 2)
+            ; (SYN sin ACK: abre una conexión)
+            si m8(d + 13) yb 0x12 = 0x02 entonces
+                si abierto(i, 6, a_p, de, src) entonces
+                    cf_pasados := cf_pasados + 1
+                    devolver cierto
+                fin
+                devolver bloquea_(i, 6, de, src, de_p, a_p)
+            fin
+            devolver cierto
+        fin
+        si proto = 17 entonces
+            si l < 8 entonces devolver cierto fin
+            de_p := be16(d)
+            a_p := be16(d + 2)
+            si a_p = 68 y de_p = 67 entonces devolver cierto fin           ; DHCP
+            si a_p = 546 y de_p = 547 entonces devolver cierto fin         ; DHCPv6
+            si src = 0 entonces
+                si es_respuesta(a_p, de, de_p) entonces devolver cierto fin
+            sino
+                si es_respuesta(a_p, r_id, de_p) entonces devolver cierto fin
+            fin
+            si abierto(i, 17, a_p, de, src) entonces
+                cf_pasados := cf_pasados + 1
+                devolver cierto
+            fin
+            devolver bloquea_(i, 17, de, src, de_p, a_p)
+        fin
+        devolver cierto
+    fin
+
+    ; ---- las reglas ----
+    función pon_regla(puerto: nat32, proto: nat32, ámbito: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < n_reglas hacer
+            si reglas[k].puerto = puerto y reglas[k].proto = proto entonces
+                reglas[k].ámbito := ámbito
+                devolver cierto
+            fin
+            k := k + 1
+        fin
+        si n_reglas >= MAX_REGLAS entonces devolver falso fin
+        reglas[n_reglas].puerto := puerto
+        reglas[n_reglas].proto := proto
+        reglas[n_reglas].ámbito := ámbito
+        n_reglas := n_reglas + 1
+        devolver cierto
+    fin
+
+    función quita_regla(puerto: nat32, proto: nat32)
+        variable k: nat32
+        k := 0
+        mientras k < n_reglas hacer
+            si reglas[k].puerto = puerto y reglas[k].proto = proto entonces
+                reglas[k].puerto := reglas[n_reglas - 1].puerto
+                reglas[k].proto := reglas[n_reglas - 1].proto
+                reglas[k].ámbito := reglas[n_reglas - 1].ámbito
+                n_reglas := n_reglas - 1
+                devolver
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; ¿empieza t (desde i) por «p»? (y avanza)
+    función tras(t: puntero a byte, ref i: nat32, p: puntero a byte): bool
+        variable j: nat32
+        j := 0
+        mientras p[j] <> 0 hacer
+            si t[i + j] <> p[j] entonces devolver falso fin
+            j := j + 1
+        fin
+        i := i + j
+        devolver cierto
+    fin
+
+    ; «22/tcp:local» (o «22/tcp», para cerrar) desde t[i]
+    función lee_puerto(t: puntero a byte, ref i: nat32, ref puerto: nat32, ref proto: nat32, ref ámbito: nat32): bool
+        variable v, c: nat32
+        v := 0
+        c := 0
+        mientras t[i] >= '0' y t[i] <= '9' y c < 5 hacer
+            v := v * 10 + nat32(t[i] - '0')
+            i := i + 1
+            c := c + 1
+        fin
+        si c = 0 o v = 0 o v > 65535 entonces devolver falso fin
+        puerto := v
+        proto := 6
+        si t[i] = '/' entonces
+            i := i + 1
+            si tras(t, i, "tcp") entonces proto := 6
+            sino si tras(t, i, "udp") entonces proto := 17
+            sino devolver falso fin
+        fin
+        ámbito := Á_TODOS
+        si t[i] = ':' entonces
+            i := i + 1
+            si tras(t, i, "todos") entonces ámbito := Á_TODOS
+            sino si tras(t, i, "local") entonces ámbito := Á_LOCAL
+            sino si tras(t, i, "tunel") entonces ámbito := Á_TÚNEL
+            sino devolver falso fin
+        fin
+        devolver t[i] = 0
+    fin
+
+    ; una orden (una línea, acabada en 0): falso si no se entiende
+    función orden_(t: puntero a byte): bool
+        variable i, puerto, proto, ámbito: nat32
+        i := 0
+        si tras(t, i, "activo=si") y t[i] = 0 entonces
+            si no cf_activo entonces escribir("Cortafuegos: encendido\n") fin
+            cf_activo := cierto
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "activo=no") y t[i] = 0 entonces
+            si cf_activo entonces escribir("Cortafuegos: apagado\n") fin
+            cf_activo := falso
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "ping=si") y t[i] = 0 entonces
+            cf_ping := cierto
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "ping=no") y t[i] = 0 entonces
+            cf_ping := falso
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "tunel=confia") y t[i] = 0 entonces
+            cf_confía_túnel := cierto
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "tunel=normal") y t[i] = 0 entonces
+            cf_confía_túnel := falso
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "borrar") y t[i] = 0 entonces
+            n_reglas := 0
+            devolver cierto
+        fin
+        i := 0
+        si tras(t, i, "abrir=") entonces
+            si no lee_puerto(t, i, puerto, proto, ámbito) entonces devolver falso fin
+            devolver pon_regla(puerto, proto, ámbito)
+        fin
+        i := 0
+        si tras(t, i, "cerrar=") entonces
+            si no lee_puerto(t, i, puerto, proto, ámbito) entonces devolver falso fin
+            quita_regla(puerto, proto)
+            devolver cierto
+        fin
+        devolver t[0] = 0 o t[0] = '#'
+    fin
+
+    ; ---- /dev/cortafuegos ----
+    público función cf_abre(p: puntero a Proceso, escribe: bool, ref obj: nat64): ent64
+        obj := 0
+        si escribe y p.euid <> 0 entonces devolver EACCES fin
+        obj := nat64(reserva(8))
+        si obj = 0 entonces devolver ENOMEM fin
+        pon_m64(obj, 2)                         ; (las referencias arriba y «ya leído» en el bit 0, como /dev/energia)
+        devolver 0
+    fin
+
+    público función cf_otro(d: nat64)
+        suma_atómica(puntero(d), 2)
+    fin
+
+    público función cf_cierra(d: nat64)
+        si suma_atómica(puntero(d), nob nat64(1)) yb (nob nat64(1)) = 2 entonces libera(puntero(d)) fin
+    fin
+
+    público función cf_escribe(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        variable t: puntero a byte
+        variable l: arreglo [96] de byte
+        variable i, j: nat64
+        variable bien: bool
+        si p.euid <> 0 entonces devolver EACCES fin
+        si n > 8192 entonces devolver EINVAL fin
+        t := reserva(n + 1)
+        si t = nulo entonces devolver ENOMEM fin
+        si no copia_de(p, nat64(t), v, n) entonces
+            libera(t)
+            devolver EFAULT
+        fin
+        t[n] := 0
+        bien := cierto
+        cierra_mutex(dirección(red_m))
+        i := 0
+        mientras i < n hacer
+            j := 0
+            mientras i < n y t[i] <> 10 hacer
+                si t[i] <> 13 y t[i] <> ' ' y j < 95 entonces
+                    l[j] := t[i]
+                    j := j + 1
+                fin
+                i := i + 1
+            fin
+            i := i + 1
+            l[j] := 0
+            si no orden_(dirección(l[0])) entonces bien := falso fin
+        fin
+        cf_cambios := cf_cambios + 1
+        abre_mutex(dirección(red_m))
+        libera(t)
+        si no bien entonces devolver EINVAL fin
+        devolver ent64(n)
+    fin
+
+    ; (lo de pon_t y pon_n de /dev/energia)
+    función pon_t(t: puntero a byte, ref k: nat32, a: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y k < 4000 hacer
+            t[k] := a[i]
+            k := k + 1
+            i := i + 1
+        fin
+    fin
+
+    función pon_n(t: puntero a byte, ref k: nat32, u: nat64)
+        variable d: arreglo [24] de byte
+        variable i: nat32
+        d[0] := byte('0' + u mod 10)
+        u := u div 10
+        i := 1
+        mientras u <> 0 hacer
+            d[i] := byte('0' + u mod 10)
+            u := u div 10
+            i := i + 1
+        fin
+        mientras i > 0 y k < 4000 hacer
+            i := i - 1
+            t[k] := d[i]
+            k := k + 1
+        fin
+    fin
+
+    función pon_ip(t: puntero a byte, ref k: nat32, ip: nat32)
+        pon_n(t, k, nat64(ip >> 24))
+        pon_t(t, k, ".")
+        pon_n(t, k, nat64((ip >> 16) yb 255))
+        pon_t(t, k, ".")
+        pon_n(t, k, nat64((ip >> 8) yb 255))
+        pon_t(t, k, ".")
+        pon_n(t, k, nat64(ip yb 255))
+    fin
+
+    función pon_proto(t: puntero a byte, ref k: nat32, proto: nat32)
+        si proto = 6 entonces pon_t(t, k, "tcp")
+        sino si proto = 17 entonces pon_t(t, k, "udp")
+        sino si proto = 1 entonces pon_t(t, k, "icmp")
+        sino pon_t(t, k, "icmp6") fin
+    fin
+
+    función si_no(t: puntero a byte, ref k: nat32, b: bool)
+        si b entonces pon_t(t, k, "si") sino pon_t(t, k, "no") fin
+    fin
+
+    público función cf_lee(p: puntero a Proceso, d: nat64, v: nat64, n: nat64): ent64
+        variable t: puntero a byte
+        variable k, i, j: nat32
+        variable b: puntero a Bloqueo
+        variable ahora: nat64
+        si m64(d) yb 1 <> 0 entonces devolver 0 fin
+        t := reserva(4096)
+        si t = nulo entonces devolver ENOMEM fin
+        k := 0
+        ahora := ahora_ns()
+        cierra_mutex(dirección(red_m))
+        pon_t(t, k, "activo=")
+        si_no(t, k, cf_activo)
+        pon_t(t, k, "\nping=")
+        si_no(t, k, cf_ping)
+        pon_t(t, k, "\ntunel=")
+        si cf_confía_túnel entonces pon_t(t, k, "confia") sino pon_t(t, k, "normal") fin
+        pon_t(t, k, "\nbloqueados=")
+        pon_n(t, k, cf_bloqueados)
+        pon_t(t, k, "\npasados=")
+        pon_n(t, k, cf_pasados)
+        pon_t(t, k, "\n")
+        i := 0
+        mientras i < n_reglas hacer
+            pon_t(t, k, "abrir=")
+            pon_n(t, k, nat64(reglas[i].puerto))
+            pon_t(t, k, "/")
+            pon_proto(t, k, reglas[i].proto)
+            si reglas[i].ámbito = Á_LOCAL entonces pon_t(t, k, ":local")
+            sino si reglas[i].ámbito = Á_TÚNEL entonces pon_t(t, k, ":tunel")
+            sino pon_t(t, k, ":todos") fin
+            pon_t(t, k, "\n")
+            i := i + 1
+        fin
+        ; los últimos bloqueos, del más nuevo al más viejo: «bloqueado=hace_s proto de:puerto>puerto interfaz»
+        j := 0
+        mientras j < MAX_ÚLT y j < n_últ hacer
+            b := dirección(últimos[(n_últ - 1 - j) mod MAX_ÚLT])
+            pon_t(t, k, "bloqueado=")
+            pon_n(t, k, (ahora - b.cuándo) div 1000000000)
+            pon_t(t, k, " ")
+            pon_proto(t, k, b.proto)
+            pon_t(t, k, " ")
+            si b.v6 <> 0 entonces pon_t(t, k, "[v6]...") fin
+            pon_ip(t, k, b.de)
+            pon_t(t, k, ":")
+            pon_n(t, k, nat64(b.de_puerto))
+            pon_t(t, k, ">")
+            pon_n(t, k, nat64(b.a_puerto))
+            pon_t(t, k, " ")
+            pon_t(t, k, dirección(ifz(b.ifz_n).nombre[0]))
+            pon_t(t, k, "\n")
+            j := j + 1
+        fin
+        abre_mutex(dirección(red_m))
+        si n < nat64(k) entonces
+            libera(t)
+            devolver EINVAL
+        fin
+        si no copia_a(p, v, nat64(t), nat64(k)) entonces
+            libera(t)
+            devolver EFAULT
+        fin
+        libera(t)
+        pon_m64(d, m64(d) ob 1)
+        devolver ent64(k)
+    fin
+
+    público función prepara_cortafuegos(encendido: bool)
+        cf_activo := encendido
+        cf_ping := cierto
+        cf_confía_túnel := cierto
+        n_reglas := 0
+        si encendido entonces escribir("Cortafuegos: encendido (la línea del núcleo)\n") fin
+    fin
+
+fin Cortaf64.

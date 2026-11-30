@@ -49,7 +49,7 @@
 ; =============================================================================
 módulo Disp64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64, DispSeg64
 
     público constante F_FB = 6                  ; las clases de archivo abierto (1 consola, 2 archivo, 3 y 4 tuberías, 5 epoll)
     público constante F_SUCESOS = 7
@@ -187,11 +187,11 @@ módulo Disp64
         si igual(t, "/dev/dsp") o igual(t, "/dev/audio") entonces devolver F_DSP fin
         si igual(t, "/dev/energia") entonces devolver F_ENERGIA fin
         si tras(t, "/dev/shm/") <> nulo entonces devolver F_SHM fin
-        devolver 0
+        devolver es_disp_seg(t)                         ; [tanda 7] /dev/net/tun, /dev/cortafuegos, /dev/escudo
     fin
 
     público función es_de_disp(clase: nat32): bool
-        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA
+        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA o es_de_seg(clase)
     fin
 
     ; ---- abrir y cerrar ----
@@ -201,6 +201,7 @@ módulo Disp64
         variable i: nat32
         variable b: nat64
         obj := 0
+        si es_de_seg(c) entonces devolver abre_seg(p, c, marcas_, obj) fin       ; [tanda 7]
         si c = F_FB entonces
             si no hay() o fb_física = 0 entonces devolver ENXIO fin
             devolver 0
@@ -243,6 +244,7 @@ módulo Disp64
     público función otro_disp(clase: nat64, d: nat64)
         variable l: puntero a Lector
         variable s: puntero a Shm
+        si es_de_seg(nat32(clase)) entonces otro_seg(clase, d) fin           ; [tanda 7]
         si clase = F_SUCESOS y d <> 0 entonces
             l := puntero(d)
             suma_atómica(dirección(l.refs), 1)
@@ -261,6 +263,7 @@ módulo Disp64
         variable l: puntero a Lector
         variable i: nat32
         variable b: nat64
+        si es_de_seg(nat32(clase)) entonces cierra_seg(clase, d) fin         ; [tanda 7]
         si clase = F_SUCESOS y d <> 0 entonces
             l := puntero(d)
             si suma_atómica(dirección(l.refs), nob nat64(0)) = 1 entonces
@@ -334,6 +337,7 @@ módulo Disp64
         si clase = F_CERO entonces devolver ceros_a(p, v, n) fin
         si clase = F_SUCESOS entonces devolver lee_sucesos(p, puntero(d), v, n, sin_esperar) fin
         si clase = F_ENERGIA entonces devolver lee_energía(p, d, v, n) fin
+        si es_de_seg(clase) entonces devolver lee_seg(p, clase, d, v, n, sin_esperar) fin      ; [tanda 7]
         devolver EINVAL
     fin
 
@@ -341,6 +345,7 @@ módulo Disp64
         si clase = F_NULO o clase = F_CERO entonces devolver ent64(n) fin
         si clase = F_DSP entonces devolver escribe_dsp(p, m64(d + 8), v, n, falso) fin
         si clase = F_ENERGIA entonces devolver orden_energía(p, v, n) fin
+        si es_de_seg(clase) entonces devolver escribe_seg(p, clase, d, v, n) fin              ; [tanda 7]
         devolver EINVAL
     fin
 
@@ -616,6 +621,7 @@ módulo Disp64
     ; (poll) lo listo: POLLIN 1, POLLOUT 4, POLLRDNORM 0x40, POLLWRNORM 0x100
     público función listo_disp(clase: nat32, d: nat64, ev: nat32): nat32
         variable l: puntero a Lector
+        si es_de_seg(clase) entonces devolver listo_seg(clase, d, ev) fin      ; [tanda 7]
         si clase = F_SUCESOS entonces
             l := puntero(d)
             si l.n > 0 entonces devolver ev yb 0x41 fin
@@ -632,6 +638,10 @@ módulo Disp64
     ; la «struct stat» (en k, ya a cero) de un dispositivo
     público función stat_disp(clase: nat32, d: nat64, k: nat64)
         variable s: puntero a Shm
+        si es_de_seg(clase) entonces
+            stat_seg(clase, k)                  ; [tanda 7]
+            devolver
+        fin
         pon_m64(k + 16, 1)
         pon_m64(k + 56, 4096)
         según clase
@@ -880,6 +890,7 @@ módulo Disp64
         variable t: puntero a byte
         variable i, largo: nat32
         orden := orden yb 0xFFFFFFFF
+        si es_de_seg(clase) entonces devolver ioctl_seg(p, clase, d, orden, arg) fin   ; [tanda 7]
         si clase = F_DSP entonces devolver ioctl_dsp(p, m64(d + 8), orden, arg) fin
         si clase = F_FB entonces
             si orden = 0x4600 entonces                                  ; FBIOGET_VSCREENINFO
