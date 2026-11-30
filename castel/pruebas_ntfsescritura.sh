@@ -144,6 +144,23 @@ nice python3 -I $F/hazntfs.py $X/rl.img 32 $X/espr.txt --pequeño --sin-cifrado 
 S=$X/rl.sal
 ntfs rl.img 'info' 'pon:\nuevo.txt=corto.txt' > $S
 mira "NTFS con el diario de Windows limpio (sus páginas de reinicio, sin clientes): se escribe" "^info: .*, ro 0, " "^pon .nuevo.txt: 6 octetos$"
+# 1f bis. órdenes al azar (fsprueba/azarntfs.py: crear, añadir, cortar, alargar,
+# borrar, cambiar de nombre, carpetas), con clusters de 4 K y de 512: lo que queda
+# ha de ser justo lo que dice el modelo, y sano para los jueces
+malos=0
+for i in 1 2 3 4; do
+  rm -f $X/az.img; truncate -s 64M $X/az.img
+  c=4096; [ $((i % 2)) = 0 ] && c=512
+  mkntfs -F -Q -q -c $c $X/az.img > /dev/null 2>&1
+  python3 -I $F/azarntfs.py $i 900 $X > /dev/null
+  iconv -f UTF-8 -t CP437 $X/azar.ord > $X/azar437.ord
+  $C "az.img|ntfs|0|rw|@azar437.ord" > /dev/null 2>&1
+  if ! $J $X/az.img > $X/az.juez 2>&1 || ! cmp -s <(sort $X/azar.esp) <(grep "^A " $X/az.img.juez.mira | sort); then
+    malos=$((malos + 1)); echo "        (semilla $i, clusters de $c: $(tail -1 $X/az.juez); $(diff <(sort $X/azar.esp) <(grep '^A ' $X/az.img.juez.mira | sort) | head -2 | tr '\n' ' '))"
+  fi
+done
+if [ $malos = 0 ]; then ok "NTFS, 4 x 900 órdenes al azar (crear, añadir, cortar, alargar, borrar, cambiar de nombre, carpetas; clusters de 4 K y de 512): queda justo lo que tiene que quedar, y sano para los jueces"
+else ko "NTFS, órdenes al azar: $malos de 4 mal"; fi
 # 1g. estropeados al azar, montados para escribir: ni se cuelga ni se sale
 cp --sparse=always $X/a0.img $X/z0.img
 malos=0
