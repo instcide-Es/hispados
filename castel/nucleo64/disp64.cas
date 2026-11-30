@@ -58,6 +58,7 @@ módulo Disp64
     público constante F_CERO = 10
     público constante F_DSP = 16                ; [etapa 11] /dev/dsp (las 11 a 15 son de Objet64)
     público constante F_ENERGIA = 19            ; [etapa 11 a] /dev/energia (la 17, los sockets de Unix; la 18, pidfd)
+    público constante F_MEZCLADOR = 24          ; [h64-archivos] /dev/mixer: el volumen general (OSS)
     público constante R_DISP = 3                ; (reg_ext) lo de un dispositivo puesto con mmap
     constante EV_SYN = 0
     constante EV_KEY = 1
@@ -186,12 +187,13 @@ módulo Disp64
         si igual(t, "/dev/zero") entonces devolver F_CERO fin
         si igual(t, "/dev/dsp") o igual(t, "/dev/audio") entonces devolver F_DSP fin
         si igual(t, "/dev/energia") entonces devolver F_ENERGIA fin
+        si igual(t, "/dev/mixer") entonces devolver F_MEZCLADOR fin
         si tras(t, "/dev/shm/") <> nulo entonces devolver F_SHM fin
         devolver 0
     fin
 
     público función es_de_disp(clase: nat32): bool
-        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA
+        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA o clase = F_MEZCLADOR
     fin
 
     ; ---- abrir y cerrar ----
@@ -207,6 +209,10 @@ módulo Disp64
         fin
         si c = F_NULO o c = F_CERO entonces devolver 0 fin
         si c = F_DSP entonces devolver abre_dsp(obj) fin
+        si c = F_MEZCLADOR entonces                 ; [h64-archivos] sin tarjeta, ENODEV
+            si no hay_hda entonces devolver -19 fin
+            devolver 0
+        fin
         si c = F_ENERGIA entonces
             ; (el objeto: 8 octetos, las referencias arriba y «ya leído» en el bit 0)
             obj := nat64(reserva(8))
@@ -653,6 +659,9 @@ módulo Disp64
             caso F_ENERGIA:
                 pon_m32(k + 24, 0x2000 ob 0x1B6)
                 pon_m64(k + 40, (10 << 8) ob 240)
+            caso F_MEZCLADOR:
+                pon_m32(k + 24, 0x2000 ob 0x1B6)
+                pon_m64(k + 40, (14 << 8) ob 0)
             caso F_SHM:
                 s := puntero(d)
                 pon_m32(k + 24, 0x8000 ob 0x180)
@@ -872,6 +881,26 @@ módulo Disp64
         fb_copias := fb_copias + 1
     fin
 
+    ; [h64-archivos] /dev/mixer (OSS): SOUND_MIXER_READ_VOLUME y _WRITE_VOLUME
+    ; (izquierda | derecha << 8, de 0 a 100: el volumen general, que va por
+    ; encima del de cada voz), y READ_DEVMASK, READ_STEREODEVS y READ_RECMASK
+    ; (solo el volumen; nada que grabar)
+    función ioctl_mezclador(p: puntero a Proceso, orden: nat64, arg: nat64): ent64
+        variable x: nat32
+        si orden = 0x80044DFE o orden = 0x80044DFB entonces x := 1           ; DEVMASK, STEREODEVS: SOUND_MIXER_VOLUME
+        sino si orden = 0x80044DFD o orden = 0x80044DFF o orden = 0x80044DFC entonces x := 0     ; RECMASK, RECSRC, CAPS
+        sino si orden = 0x80044D00 entonces x := hda_general_de()
+        sino si orden = 0xC0044D00 entonces
+            si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
+            hda_general(x yb 0xFF, (x >> 8) yb 0xFF)
+            x := hda_general_de()
+        sino
+            devolver EINVAL
+        fin
+        si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
     público función ioctl_disp(p: puntero a Proceso, clase: nat32, d: nat64, orden: nat64, arg: nat64): ent64
         variable k: arreglo [20] de nat64
         variable r: arreglo [4] de nat32
@@ -881,6 +910,7 @@ módulo Disp64
         variable i, largo: nat32
         orden := orden yb 0xFFFFFFFF
         si clase = F_DSP entonces devolver ioctl_dsp(p, m64(d + 8), orden, arg) fin
+        si clase = F_MEZCLADOR entonces devolver ioctl_mezclador(p, orden, arg) fin
         si clase = F_FB entonces
             si orden = 0x4600 entonces                                  ; FBIOGET_VSCREENINFO
                 info_var(nat64(dirección(k[0])))

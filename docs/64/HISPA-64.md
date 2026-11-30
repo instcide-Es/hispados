@@ -6963,3 +6963,125 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+---
+
+## [h64-archivos] Las memorias USB en caliente y expulsar (30/11/2026)
+
+Para el explorador Archivos (EQUIPO) y los Ajustes de la tanda 2: hasta ahora
+una memoria USB enchufada después de arrancar se enumeraba, pero su disco no
+salía hasta el arranque siguiente (sección 12, «Lo que queda»), y no había
+forma de quitarla con seguridad.
+
+### Las decisiones
+
+- **Enchufar**: el vigía USB, al enumerar un aparato nuevo, le pregunta a
+  Usbalm64 si es una memoria (INQUIRY, TEST UNIT READY, READ CAPACITY, como
+  al arrancar) y, si lo es, llama a **Caliente64**: el disco a Discos64
+  («usbK», con su tabla: «usbKpN») y sus volúmenes al VFS (/usbK o
+  /usbKpN), con lo que dicen por el puerto serie («Discos: se ha enchufado
+  usb0: …», «Discos: montado /usb0p1: FAT32 «USBFAT», …»). Lo hace el propio
+  vigía: las órdenes USB esperan recogiendo ellas mismas los sucesos de la
+  controladora, así que no se bloquea; mientras monta (unos cientos de ms),
+  el teclado y el ratón USB esperan. Vale igual para las tarjetas de los
+  lectores USB (son usb-storage). Detrás de un concentrador recién
+  enchufado, también.
+- **Las de en marcha se pueden escribir** sin «escribir» en la línea del
+  núcleo (alguien la ha enchufado para usarla; las que ya estaban al
+  arrancar siguen como antes). Con **`usbsololeer`**, de solo leer.
+- **Quitar sin expulsar**: el disco y sus particiones, muertos (D_MUERTA; lo
+  de la caché, también lo sucio, fuera: ya no se puede escribir, y así el
+  vaciador no se queda reintentando ni una caja mala estorba a otro disco);
+  sus montajes, fuera de «/»; lo que estuviera abierto da **EIO** y se
+  cierra bien. El aparato USB se suelta entero (antes, el de una memoria se
+  quedaba para siempre).
+- **Los huecos se vuelven a usar** (las memorias de Usbalm64, 8; los discos
+  de Discos64, 48; los montajes, 32): uno quitado se da a otro cuando ya no
+  lo usa nadie (un montaje muerto, cuando se cierra lo último suyo). Las
+  memorias, por turnos (la de un hueco recién soltado no se da enseguida a
+  otra: ni una espera rezagada puede ir al aparato nuevo), y usb_es y
+  usb_vacía vuelven a mirar dentro del mutex si la memoria sigue ahí.
+- **Expulsar es `umount2`** (la 166 de Linux) sobre la raíz del montaje: lo
+  suyo al disco (FSInfo o el VolumeDirty de exFAT, la caché de bloques de
+  ese disco, SYNCHRONIZE CACHE) y fuera del VFS; si era el último montaje de
+  esa memoria, **START STOP UNIT** con LoEj («la memoria usb0 parada: ya se
+  puede quitar»). Los errores, los de Linux: **EBUSY** con algo suyo
+  abierto (también su carpeta raíz), la casa o /tmp; **EINVAL** si no es la
+  raíz de un montaje (o con marcas que no sean MNT_FORCE, MNT_DETACH o
+  UMOUNT_NOFOLLOW, que se aceptan y no se hacen); **EPERM** si no es de una
+  memoria USB y no lo pide uid 0 (un usuario expulsa sus memorias, como con
+  udisks); **EIO** si no se puede escribir lo suyo (y sigue montado). No se
+  mira la carpeta actual de los procesos (Linux daría EBUSY): el que esté
+  dentro verá ENOENT. Expulsada, no se vuelve a montar sin quitarla y
+  ponerla.
+- **La etiqueta**: `ioctl(FS_IOC_GETFSLABEL)` (0x81009431) sobre cualquier
+  descriptor de un volumen FAT o exFAT: la etiqueta en 256 octetos («» si no
+  tiene; lo que no es ASCII, «_», como ya la guardaba exFAT). ENOTTY en lo
+  demás.
+- **El volumen general**: **/dev/mixer** de OSS: SOUND_MIXER_READ_VOLUME y
+  WRITE_VOLUME (izquierda | derecha << 8, de 0 a 100, lo de más se queda en
+  100), DEVMASK y STEREODEVS (solo el volumen), RECMASK, RECSRC y CAPS (0).
+  Multiplica la ganancia de cada voz en la mezcla de Hda64 (sin tocar el
+  volumen de cada una); vale para lo que se escribe desde ese momento. Sin
+  tarjeta, ENODEV al abrir. No se guarda: al arrancar, 100 (lo guardará
+  quien lo ponga: Ajustes).
+
+Lo que usa EQUIPO: los montajes son carpetas de «/» con otro st_dev; los de
+las memorias empiezan por «usb»; expulsar una memoria es `sync()` y
+`umount2` de cada uno de sus volúmenes (/usbKpN): la memoria se para con el
+último.
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `caliente64.cas` (nuevo) | lo de enchufar y quitar en marcha: el disco, sus volúmenes, lo que se dice; `usbsololeer` |
+| `usbvigia.cas` | los dos ganchos (al_alm_nuevo, al_alm_ida): una memoria enchufada (también detrás de un concentrador), y al quitarla, su disco fuera y el aparato soltado |
+| `usbalm64.cas` | alm_nuevo, alm_de, alm_suelta, usb_expulsa (START STOP UNIT); los huecos por turnos; el mutex mirado otra vez |
+| `discos64.cas` | alta_usb, disco_usb, usb_muere (la caché, fuera; muertos), dk_usa, de_quita_y_pon, dk_expulsa; nuevo_disco reutiliza los huecos quitados |
+| `vfs64.cas` | vfs_monta_disco, vfs_quita_disco, vfs_desmonta (umount2), vfs_etiqueta; los montajes muertos y sus huecos; escribe_montaje (una línea) |
+| `sistema.cas` | la llamada 166 (umount2) y FS_IOC_GETFSLABEL en ioctl |
+| `hda64.cas`, `disp64.cas` | /dev/mixer, el volumen general |
+| `hispa64.cas` | prepara_caliente después del VFS y la casa (no con `sinusb`) |
+| `programas/musl/mexpulsa.c`, `hazmusl.sh` | MEXPULSA, la prueba |
+| `pruebas_caliente.sh` (nuevo), `pruebas.sh` | la prueba con el monitor de QEMU (después de las del USB de la etapa 6) |
+
+### Cómo se ha probado
+
+`pruebas_caliente.sh` (lo lee `pruebas.sh` después de las del USB de la etapa
+6): por multiboot, q35, 2 procesadores, un xHCI vacío y una tarjeta HDA, sin
+«escribir»; en el intérprete, `MEXPULSA USBFAT USBEXFAT`, que pide por la
+salida lo que hay que enchufar o quitar, y la prueba lo hace con el monitor
+de QEMU (`device_add`/`device_del` de usb-storage; la tercera con
+`drive_add`):
+
+1. la FAT32 de hazusb.sh enchufada: «Discos: se ha enchufado usb0 … se puede
+   escribir», «montado /usb0p1»; otro st_dev, statfs de escribir, LEEME.TXT,
+   la etiqueta «USBFAT» (de la raíz y de un archivo; ENOTTY de la unidad en
+   memoria), NUEVO.TXT escrito; umount2 con él abierto y con la raíz abierta
+   (EBUSY), de «/» (EINVAL), de /tmp (EBUSY), de un archivo (EINVAL), con
+   marcas malas (EINVAL); cerrado, 0 («expulsado /usb0p1; la memoria usb0
+   parada»), ya no está en «/», stat ENOENT, otra vez EINVAL; quitada: sin
+   quejas;
+2. la exFAT (sin tabla, /usb1), la etiqueta «USBEXFAT», LEEME.TXT abierto y
+   quitada sin expulsar: «/usb1 fuera (…; 1 archivos o carpetas abiertos:
+   darán EIO)», leer da EIO, se cierra bien, stat ENOENT;
+3. la FAT32 otra vez, en otro hueco (/usb2p1): NUEVO.TXT sigue ahí (lo
+   escribió el umount2 de antes, sin fsync); expulsada otra vez;
+4. /dev/mixer: al 100 %, 50 y 80, leído, 150 se queda en 100, DEVMASK, EINVAL.
+
+**MEXPULSA: todo bien (35 pruebas)**; las tres «se ha quitado» y los tres
+desenchufados; el intérprete sigue y acaba bien; y desde el anfitrión,
+**fsck.fat sin quejas** de la memoria expulsada y NUEVO.TXT con mtools
+(«ñandú y pingüino»). Y la de la etapa 6 tal cual (las dos memorias al
+arrancar con «escribir», ARCHIVOS en las dos): **191 pruebas bien**, todo en
+orden, fsck.fat bien. La batería entera no se ha pasado en esta rama (el
+servidor, con carga 20 en 4 núcleos; se pasa al juntar).
+
+### Lo que queda
+
+- Volver a montar una memoria expulsada sin quitarla (hoy, quitar y poner).
+- La carpeta actual de un proceso dentro del montaje no frena umount2.
+- El volumen general no se guarda (lo pondrá Ajustes al entrar).
+- Que el vigía monte en otro hilo (hoy el teclado USB espera lo que tarda en
+  montar, unos cientos de ms).

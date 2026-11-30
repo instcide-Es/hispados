@@ -1,0 +1,64 @@
+; =============================================================================
+;  caliente64.cas - Hispa-64, [h64-archivos]: las memorias USB (y las tarjetas
+;  de los lectores USB, que son lo mismo) que se enchufan y se quitan en
+;  marcha (docs/64/HISPA-64.md, «Las memorias USB en caliente y expulsar»).
+;
+;  El vigía USB (Usbvigia) llama aquí, cuando el VFS ya está:
+;   - al enchufar una memoria (ya preparada por Usbalm64: INQUIRY, READ
+;     CAPACITY), su disco a Discos64 («usbK», con su tabla: «usbKpN») y sus
+;     volúmenes al VFS (/usbK o /usbKpN), y lo dice por el puerto serie. Las
+;     que se enchufan en marcha se pueden escribir (alguien la ha enchufado
+;     para usarla), salvo con «usbsololeer» en la línea del núcleo;
+;   - al quitarla sin expulsar, su disco muerto (lo de la caché, fuera) y sus
+;     montajes fuera del VFS (lo abierto da EIO); los huecos, a soltar.
+;  Expulsar es umount2 (Vfs64.vfs_desmonta), que no pasa por aquí.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Caliente64
+
+    importar Cifras64, Es64, Usbalm64, Usbvigia, Discos64, Vfs64
+
+    variable de_escribir: bool
+    público variable cal_enchufadas, cal_quitadas: nat64
+
+    ; la memoria k, recién enchufada (la llama el vigía USB)
+    función nueva_(k: nat64)
+        variable d, n: nat32
+        d := alta_usb(nat32(k), de_escribir)
+        si d = 0xFFFFFFFF entonces
+            escribir("Discos: la memoria USB ", k, " no cabe (demasiados discos)\n")
+            devolver
+        fin
+        cal_enchufadas := cal_enchufadas + 1
+        escribir("Discos: se ha enchufado ", nombre_dk(d), ": «", modelo_dk(d), "», ")
+        tamaño_legible(octetos_dk(d))
+        según nat16(tabla_dk(d))
+            caso 1: escribir(", tabla MBR")
+            caso 2: escribir(", tabla GPT")
+            caso 3: escribir(", sin tabla: un volumen entero")
+            si no: escribir(", sin tabla de particiones")
+        fin
+        si escribible(d) entonces escribir("; se puede escribir\n") sino escribir("; solo se lee\n") fin
+        n := vfs_monta_disco(d)
+        si n = 0 entonces escribir("Discos: ", nombre_dk(d), " no tiene ningún volumen que se sepa leer (FAT o exFAT)\n") fin
+    fin
+
+    ; la memoria k se ha quitado (sin expulsar, o después)
+    función ida_(k: nat64)
+        variable d: nat32
+        d := disco_usb(nat32(k))
+        si d = 0xFFFFFFFF entonces devolver fin
+        cal_quitadas := cal_quitadas + 1
+        usb_muere(d)
+        vfs_quita_disco(d)
+        escribir("Discos: se ha quitado ", nombre_dk(d), "\n")
+    fin
+
+    ; desde ahora, el vigía avisa (después de prepara_vfs y de la casa)
+    público función prepara_caliente(escribe: bool)
+        de_escribir := escribe
+        al_alm_ida := nat64(dirección(ida_))
+        al_alm_nuevo := nat64(dirección(nueva_))
+    fin
+
+fin Caliente64.

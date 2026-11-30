@@ -158,6 +158,10 @@
 #     de cada uno (EACCES), Argon2id (RFC 9106), la entrada en la consola
 #     (ENTRAR) y en el escritorio, USUARIOS, ADMIN, la llamada 600 negada, la
 #     casa de antes al primer usuario y el corte de luz a mitad (al final).
+#   - [h64-archivos] las memorias USB enchufadas en marcha (se montan solas),
+#     expulsar (umount2: EBUSY, EINVAL, START STOP UNIT), quitar sin expulsar
+#     con un archivo abierto (EIO), la etiqueta (FS_IOC_GETFSLABEL), con
+#     MEXPULSA y el monitor de QEMU (pruebas_caliente.sh).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -1013,6 +1017,8 @@ mb1 "apagar sinpruebas sinusb" "$T/e6n.txt" 256 -machine q35 -device qemu-xhci,i
 if [ $c = 85 ] && ! hay "$T/e6n.txt" "^xHCI:" && hay "$T/e6n.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "etapa 6, sinusb: el xHCI, sin tocar"
 else ko "etapa 6, sinusb, no sale (código $c)"; fi
+# [h64-archivos] las memorias USB enchufadas en marcha y expulsarlas (pruebas_caliente.sh)
+. "$AQUI/pruebas_caliente.sh"
 
 # ---- [etapa 6] HID: los descriptores (Hidesc64) e I2C-HID (Aml64, I2c64, I2chid64) ----
 # QEMU no tiene ni controladora I2C DesignWare ni HID sobre I2C, así que: los
