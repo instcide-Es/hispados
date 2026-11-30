@@ -140,9 +140,9 @@ static void cuadro_emparejar(int x0, int y0, int an, int al)
 	lz_rect_a(&L, x0, y0, an, al, 0, ui_t->oscuro ? 120 : 60);
 	x = x0 + U * 2, y = y0 + U * 2;
 	an -= U * 4;
-	al = U * 16;
+	al = U * 17;
 	if (e.em == EM_COMPARAR || e.em == EM_BIEN || e.em == EM_MAL)
-		al = U * 14;
+		al = U * 15;
 	lz_redondeado(&L, x, y, an, al, U / 2, ui_t->fondo2);
 	lz_marco_grueso(&L, x, y, an, al, 2, ui_t->raya_fuerte);
 	snprintf(t, sizeof t, "Emparejar con «%s»", e.em_nombre[0] ? e.em_nombre : "el aparato");

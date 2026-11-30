@@ -7067,8 +7067,22 @@ de 64 va aparte, en archivos nuevos.
 3. Otra vez: se reconectan solos y el teclado teclea.
 4. La clase `intel-rom` (8087:0A2A): su versión, sin parche, con la ROM.
 
-`capturas_bt64.sh` saca la ventana en claro y en oscuro (la lista y el
-código en grande) por UEFI con el mismo adaptador de mentira.
+5. El USB de siempre (un teclado y una tableta USB, sin adaptador): el
+   teclado español por el USB y ni BTD ni Bluetooth.
+
+Resultado (30/11/2026, VPS cargado: carga 20-25): **17 bien, 0 mal** (la pila
+en el anfitrión: 116 comprobaciones, 0 fallos; el modelo, 0 cosas mal hechas
+en los dos arranques). `capturas_bt64.sh` saca la ventana en claro y en
+oscuro (la lista y el código en grande) por UEFI con el mismo adaptador de
+mentira (con `IMAGEN=`, de una imagen ya hecha): en
+`Pruebas/Pendientes/Capturas/Bluetooth-64/`. La memoria del ASUS:
+`Pruebas/Pendientes/ASUS-GL553V/Hispa64-Bluetooth-1/` (la imagen de
+siempre de `imagen.sh`, sin el parche de Intel; arrancada en QEMU con la
+clase `intel-rom`: BTD, «sin parche: funciona con el de su ROM», encendido).
+
+Lo que se ha visto de paso: lo que escriben a la vez el núcleo y un programa
+por la consola se mezcla letra a letra (no es del Bluetooth; las pruebas
+miran BT.LOG para lo de antes del indicador).
 
 ### Los auriculares (A2DP con SBC): el diseño (queda por hacer)
 
