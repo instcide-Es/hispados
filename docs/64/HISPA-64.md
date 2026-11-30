@@ -6992,3 +6992,12 @@ bit de hipervisor, y el hilo de un procesador virtual parado desde fuera
 (`kill -STOP`) 0,5, 2 y 3 s durante las pruebas de los hilos: el arranque
 acaba bien y el vigilante dice qué procesadores han estado ese rato sin
 atender (los que esperaban al parado con las interrupciones quitadas).
+
+### La batería (30/11/2026)
+
+`pruebas.sh` entera, con KVM en el servidor y `nice`, sobre el último commit
+de la rama: **209 bien y 0 mal** (1 h 50 min), con 1, 2, 4 y 8 procesadores
+en las etapas 3, 4 y 7 y las diez pruebas nuevas ([0.13.2]). La primera
+pasada entera dio 206 bien y 2 mal: las dos, por el vector del socorro
+(arriba). La imagen de prueba para VirtualBox, en
+`Pendientes/VirtualBox/Hispa64-4CPU/` (el disco y el CD, con LEEME.TXT).
