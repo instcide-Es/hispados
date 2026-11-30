@@ -23,7 +23,7 @@ Nada de código cerrado de Microsoft.
 |---|---|
 | Crear archivos y carpetas (nombres de hasta 255 letras, con ñ y acentos) | Escribir en un volumen sucio, en hibernación o con el diario a medias |
 | Escribir, añadir, cortar y alargar (lo nuevo se lee a cero) | Cambiar archivos comprimidos (LZNT1) o cifrados (EFS): se leen |
-| Borrar archivos y carpetas vacías | Cambiar o borrar enlaces y archivos especiales de Windows (puntos de análisis: `$REPARSE_POINT`); borrar los que tienen identificador de objeto (`$OBJECT_ID`) |
+| Borrar archivos y carpetas vacías (también los que tienen identificador de objeto, `$OBJECT_ID`, y los enlaces de Windows, puntos de análisis `$REPARSE_POINT`: su entrada sale de `$Extend\$ObjId:$O` o de `$Extend\$Reparse:$R`) | Escribir en un punto de análisis (un enlace, un archivo de OneDrive o deduplicado): se dice por qué |
 | Cambiar de nombre (también de mayúsculas, y a otra carpeta; también carpetas enteras) | Escribir en archivos de más de 4 GB (las posiciones de las llamadas son de 32 bits): se leen sus primeros 4 GB, se cambian de nombre y se borran |
 | Los atributos de DOS (solo lectura, oculto, sistema, archivar) | Los archivos del sistema (los registros 0 a 23 y lo de `$Extend`) |
 | Archivos con varios nombres (*hard links*), con lista de atributos, muy troceados, dispersos (sus huecos se llenan), con flujos alternativos (se escribe el de siempre) | Formatear en NTFS (de momento, no) |
@@ -137,6 +137,10 @@ también, la primera letra distinta tal cual):
   de abajo arriba, con los nodos llenos, en los bloques que ya tenía (y los que falten);
   la raíz, la última; los bloques que sobran, sin usar. Si cabe todo en la raíz, la
   carpeta se queda sin bloques. Nunca queda un nodo con solo la entrada del final;
+- **las vistas de `$Extend`** (`$ObjId:$O`, los identificadores de objeto, y
+  `$Reparse:$R`, los puntos de análisis) son el mismo árbol B, con otra clave (números
+  de 32 bits, por orden: el GUID; la etiqueta y la referencia del archivo): al borrar un
+  archivo que está en ellas, su entrada se quita igual (si se rehace, se rehace);
 - lo que se repite del archivo en sus entradas (las fechas, lo que mide, los atributos)
   se pone al día al cerrarlo, en las entradas de **todos** sus nombres (como ntfs-3g), y
   lo que mide, también en sus `$FILE_NAME`.

@@ -220,10 +220,14 @@ def main():
                         break
                     f.write(t)
         os.remove(vol)
-        # el sector de arranque de NTFS dice dónde empieza (los «ocultos»)
+        # el sector de arranque de NTFS dice dónde empieza (los «ocultos»); y
+        # su copia, en el último sector del volumen, igual (ntfsfix las compara)
         with open(imagen, 'r+b') as f:
-            f.seek(inicio * 512 + 28)
-            f.write(struct.pack('<I', inicio))
+            f.seek(inicio * 512 + 40)
+            total = struct.unpack('<Q', f.read(8))[0]
+            for s_ in (0, total):
+                f.seek((inicio + s_) * 512 + 28)
+                f.write(struct.pack('<I', inicio))
     else:
         os.replace(vol, imagen)
 

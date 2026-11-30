@@ -2435,6 +2435,7 @@ módulo NtfsEsc
         fin
         si nodo_b = b entonces nodo_b := NINGUNO fin
         op_escrito := cierto
+        bloques_escritos := cierto
         devolver cierto
     fin
 
@@ -2637,6 +2638,55 @@ módulo NtfsEsc
         devolver b
     fin
 
+    ; que haya al menos n bloques sin usar en el índice (si no, crece; sin
+    ; ocupar ninguno). Falso si no se puede (el disco lleno).
+    función asegura_bloques(s: nat32, n: nat32): bool
+        variable v, b, libres, total, k: nat32
+        v := inos[s].v
+        k := 0
+        mientras k < 4 hacer
+            si no idx_trozos(s) entonces devolver falso fin
+            total := (rl_vcns(R_ÍNDICE) << vols[v].cbits) div vols[v].indx_tam
+            libres := 0
+            b := 0
+            mientras b < total y libres < n hacer
+                si b >= ibm_tam(s) * 8 o no ibm_bit(s, b) entonces libres := libres + 1 fin
+                b := b + 1
+            fin
+            si fallo entonces devolver falso fin
+            si libres >= n entonces devolver cierto fin
+            ; (que crezca: se cogen los libres que hay, uno más —ese ya hace
+            ; crecer el índice— y luego se sueltan todos)
+            tomados_n := 0
+            mientras tomados_n <= libres y tomados_n < 32 hacer
+                b := nuevo_bloque(s)
+                si b = NINGUNO entonces
+                    suelta_tomados(s)
+                    devolver falso
+                fin
+                tomados[tomados_n] := b
+                tomados_n := tomados_n + 1
+            fin
+            si no suelta_tomados(s) entonces devolver falso fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+    variable tomados: arreglo [32] de nat32
+    variable tomados_n: nat32
+    función suelta_tomados(s: nat32): bool
+        variable i: nat32
+        variable bien: bool
+        bien := cierto
+        i := 0
+        mientras i < tomados_n hacer
+            si no suelta_bloque(s, tomados[i]) entonces bien := falso fin
+            i := i + 1
+        fin
+        tomados_n := 0
+        devolver bien
+    fin
+
     ; el bloque b, sin usar en $BITMAP
     función suelta_bloque(s: nat32, b: nat32): bool
         si b >= ibm_tam(s) * 8 entonces devolver falso fin
@@ -2829,6 +2879,14 @@ módulo NtfsEsc
         v := inos[s].v
         hijo := NINGUNO
         nivel := hondo - 1
+        ; (si el índice ya tiene bloques: los que puedan hacer falta, libres
+        ; antes de tocar nada; así, si el disco está lleno, no se queda a medias)
+        si hondo > 1 entonces
+            si no asegura_bloques(s, hondo + 1) entonces
+                si fallo entonces devolver MAL fin
+                devolver DISCO_LLENO
+            fin
+        fin
         mientras cierto hacer
             b := camino_b[nivel]
             pos := camino_o[nivel]
@@ -3147,10 +3205,6 @@ módulo NtfsEsc
             fallo := cierto
             devolver MAL
         fin
-        si no llena_pozo(s) entonces
-            liberar(base_)
-            devolver PROTEGIDO
-        fin
         ; 3. ¿cabe todo en la raíz? entonces, sin bloques
         si raíz_cabe(s, total + 16) entonces
             tl := 0
@@ -3168,6 +3222,10 @@ módulo NtfsEsc
             si no escribe_nodo(s, RAÍZ, tnodo, tl, falso, falso) entonces devolver MAL fin
             si no quita_bloques(s) entonces devolver MAL fin
             devolver 0
+        fin
+        si no llena_pozo(s) entonces
+            liberar(base_)
+            devolver PROTEGIDO
         fin
         ; 4. de abajo arriba: cada nivel se parte en nodos llenos; entre uno
         ; y otro, una entrada sube (con el nodo de su izquierda como hijo)
@@ -3702,11 +3760,23 @@ módulo NtfsEsc
         el := hace_entrada(f, sec, fn, fl)
         si idx_busca(S_DIR, dirección(nom_u[0]), nom_n, cierto) entonces devolver YA_EXISTE fin
         si fallo entonces devolver MAL fin
+        bloques_escritos := falso
         r := idx_mete(S_DIR, el)
-        si r <> 0 entonces devolver r fin
+        si r <> 0 entonces
+            si no bloques_escritos y no fallo entonces
+                ; (no se ha podido, sin tocar el índice en el disco: el
+                ; registro, otra vez sin usar, y lo demás se deshace)
+                b := reg(S_ARCH, 0)
+                pon16(b + 22, 0)
+                pon16(b + 16, siguiente_sec(p16(b + 16)))
+                si escribe_r(v, f, b) entonces op_escrito := falso fin
+            fin
+            devolver r
+        fin
         si no guarda(S_DIR) entonces devolver MAL fin
         devolver 0
     fin
+    variable bloques_escritos: bool
 
     ; lo que se repite de un archivo en las entradas de sus carpetas (en fn:
     ; los octetos 8 a 63 de un $FILE_NAME): las fechas y los atributos de su
