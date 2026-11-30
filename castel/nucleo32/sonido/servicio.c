@@ -248,6 +248,7 @@ static void rellena(void)
 	delante = (w - pos) % ANILLO;
 	if (delante > ANILLO - guarda - objetivo) {
 		/* (se ha quedado atrás: desde un poco por delante de la tarjeta) */
+		mezcla_olvida();		/* (MULTIMEDIA) lo de antes ya ha sonado */
 		w = pos + ms_a_octetos(10);
 		z = w;
 		delante = ms_a_octetos(10);
@@ -261,6 +262,7 @@ static void rellena(void)
 		w += n;
 		delante += n;
 	}
+	mezcla_apunta(w);			/* (MULTIMEDIA) */
 	/* el silencio de detrás, solo lo que falta */
 	if ((i32)(z - w) < 0)
 		z = w;
@@ -301,6 +303,30 @@ static void orden(struct orden_sonido *o)
 		callado = 1;
 		break;
 	}
+}
+
+/* (MULTIMEDIA) lo que se le dice al núcleo en cada vuelta: el estado y,
+ * detrás (versión 2), lo que ya ha sonado de cada canal, mirando ahora por
+ * dónde va la DMA de la tarjeta (LPIB en HD Audio, CIV y PICB en AC'97, el
+ * contador del 8237 con la Sound Blaster) */
+static struct {
+	struct estado_sonido e;
+	u32 pendiente[MAX_CANALES], mezclado[MAX_CANALES];
+} informe;
+
+static u32 prepara_informe(void)
+{
+	memcpy(&informe.e, &estado, sizeof estado);
+	informe.e.version = 2;
+	memset(informe.pendiente, 0, sizeof informe.pendiente);
+	memset(informe.mezclado, 0, sizeof informe.mezclado);
+	if (anillo && !callado && !en_reposo) {
+		u32 pos = tarjeta.posicion() & ~(TRAMA - 1);
+
+		mezcla_sonados(w - (w - pos) % ANILLO, informe.pendiente, informe.mezclado);
+	} else
+		mezcla_sonados(w, informe.pendiente, informe.mezclado);
+	return (u32)&informe;
 }
 
 static int servicio(int arranque)
@@ -354,7 +380,7 @@ static int servicio(int arranque)
 	for (;;) {
 		int activo = mezcla_activa();
 
-		r = sc(SC_INTERCAMBIO, estado_cambiado ? (u32)&estado : 0, (u32)&para, activo || !en_reposo ? 1 : 20);
+		r = sc(SC_INTERCAMBIO, prepara_informe(), (u32)&para, activo || !en_reposo ? 1 : 20);	/* (MULTIMEDIA) siempre, con lo sonado */
 		estado_cambiado = 0;
 		if (ES_ERROR(r))
 			r = 0;
@@ -376,6 +402,7 @@ static int servicio(int arranque)
 				if (d > ANILLO / 2 || d < ms_a_octetos(3)) {
 					memset(anillo, 0, ANILLO);
 					en_reposo = 1;
+					mezcla_olvida();	/* (MULTIMEDIA) */
 				}
 			}
 		}

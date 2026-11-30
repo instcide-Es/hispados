@@ -311,6 +311,7 @@ int motor_prepara(motor *m, lista *l)
 	m->l = l;
 	m->v[0].cancion = m->v[1].cancion = -1;
 	m->oida = -1;
+	m->no_llega_cancion = -1;
 	m->velocidad = 1;
 	m->volumen = 80;
 	m->sin_huecos = 1;
@@ -385,7 +386,7 @@ static void mira_siguiente(motor *m)
 	voz *a = &m->v[m->va], *b = &m->v[!m->va];
 
 	if (b->cancion >= 0) {
-		if (b->cancion >= m->l->n || memcmp(&m->l->c[b->cancion].o, &b->d.o, sizeof(origen)))
+		if (b->cancion >= m->l->n || !mismo_origen(&m->l->c[b->cancion].o, &b->d.o))
 			olvida_siguiente(m);
 	}
 	if (b->cancion < 0 && a->lista && m->estado != M_PARADO) {
@@ -437,6 +438,19 @@ void motor_ciclo(motor *m, u32 presupuesto)
 	if (m->estado == M_SONANDO && !m->cebando && m->objetivo_ms < OBJETIVO_MAX && motor_cola_ms(m) < 120 && m->v[m->va].lista && !m->v[m->va].acabada) {
 		m->objetivo_ms += 200;
 		reg("la cola se ha quedado en %d ms: ahora, %d ms por delante", motor_cola_ms(m), m->objetivo_ms);
+	} else if (m->estado == M_SONANDO && !m->cebando && motor_cola_ms(m) < 60 && m->v[m->va].lista && !m->v[m->va].acabada &&
+		   ahora - m->t_corte >= 1000) {
+		/* (NO-LLEGA) ya va todo lo por delante que puede y aún así se vacía:
+		 * tres veces (con un segundo entre una y otra) en la misma canción */
+		m->t_corte = ahora;
+		if (m->no_llega_cancion != m->v[m->va].cancion) {
+			m->no_llega_cancion = m->v[m->va].cancion;
+			m->cortes = 0;
+		}
+		if (++m->cortes == 3) {
+			m->no_llega++;
+			reg("no llega: la cola se vacía con %d ms por delante (canción %d)", m->objetivo_ms, m->no_llega_cancion);
+		}
 	}
 	if (m->estado != M_SONANDO) {
 		/* aún así: abrir de a poco la que toca */
@@ -761,7 +775,7 @@ void motor_reordena(motor *m)
 		if (v->cancion < 0 || !v->abierta)
 			continue;
 		for (k = 0; k < m->l->n; k++)
-			if (!memcmp(&m->l->c[k].o, &v->d.o, sizeof(origen)))
+			if (mismo_origen(&m->l->c[k].o, &v->d.o))
 				break;
 		if (k < m->l->n)
 			nuevo[i] = k;

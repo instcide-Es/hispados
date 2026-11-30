@@ -2,10 +2,12 @@
 ;  Hispa-DOS DESCARGAR (en el disco DESCARGA.COM) - bajar un archivo por HTTP
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ;
-;  DESCARGAR [http://]servidor[:puerto]/ruta [archivo]
+;  DESCARGAR [/Y] [http://]servidor[:puerto]/ruta [archivo]
 ;  HTTP/1.0 sin cifrar, con barra de progreso; sigue hasta 4 redirecciones a
 ;  otra dirección http://. HTTPS (cifrado) todavía no. Esc para.
 ;  Si no se dice el archivo, se usa el último trozo de la ruta (en 8.3).
+;  Si el archivo ya existe, pregunta antes de sustituirlo (como MOVER y
+;  XCOPIAR); con /Y, no (para los archivos por lotes).
 ;  Necesita HSPRED (u otro packet driver). Ver docs/RED.md.
 ; =============================================================================
         cpu 386
@@ -28,14 +30,20 @@ start:
         je ayuda
         cmp byte [si], 13
         je uso
+        call opcion_y
+        cmp byte [si], 13
+        je uso
         mov di, url
         call palabra
         call blancos
+        call opcion_y
         cmp byte [si], 13
         je .sinarch
         mov di, archivo
         call palabra
         mov byte [arch_dado], 1
+        call blancos
+        call opcion_y
 .sinarch:
         call red_abrir
         jc error
@@ -49,6 +57,15 @@ start:
         jne .ad
         call nombre_de_ruta
 .ad:
+        ; ¿ya existe? Se pregunta antes de conectar (una vez por nombre)
+        call preguntar
+        jnc .seguir
+        mov si, m_nosust
+        call puts
+        call crlf
+        mov al, 1
+        jmp red_salir
+.seguir:
         ; el servidor
         mov si, m_buscando
         call puts
@@ -172,6 +189,20 @@ start:
         mov ah, 0x3E
         int 0x21
         mov word [fh], 0
+        ; ya entera: fuera el de antes y el temporal a su nombre
+        mov dx, archivo
+        mov ax, 0x4301
+        xor cx, cx
+        int 0x21
+        mov ah, 0x41
+        int 0x21
+        mov dx, tmparch
+        mov di, archivo
+        push ds
+        pop es
+        mov ah, 0x56
+        int 0x21
+        mov byte [creado], 0
         call crlf
         mov si, m_guardado
         call puts
@@ -220,6 +251,61 @@ blancos:
 .s:
         inc si
         jmp blancos
+
+; «/Y» en SI (con los blancos de detrás): no preguntar antes de sustituir
+opcion_y:
+        cmp byte [si], '/'
+        jne .r
+        mov al, [si+1]
+        and al, 0xDF
+        cmp al, 'Y'
+        jne .r
+        mov al, [si+2]
+        cmp al, ' '
+        ja .r
+        mov byte [opt_y], 1
+        add si, 2
+        call blancos
+.r:
+        ret
+
+; si «archivo» ya existe (y no es el que ya se dijo que sí, ni hay /Y),
+; «¿Sustituirlo?»: CF=1 si la respuesta es no
+preguntar:
+        cmp byte [opt_y], 0
+        jne .si
+        push ds
+        pop es
+        mov si, archivo
+        mov di, arch_si
+.cmp:
+        lodsb
+        scasb
+        jne .mira
+        test al, al
+        jnz .cmp
+        jmp .si                     ; el mismo de antes (una redirección)
+.mira:
+        mov dx, archivo
+        mov ax, 0x4300
+        int 0x21
+        jc .si                      ; no existe
+        mov si, m_existe1
+        call puts
+        mov si, archivo
+        call puts
+        mov si, m_existe2
+        call puts
+        call ask_yes
+        jc .r
+        mov si, archivo
+        mov di, arch_si
+        mov cx, 251
+        rep movsb
+.si:
+        clc
+.r:
+        ret
 
 ; copiar una palabra de SI a DI (hasta 250)
 palabra:
@@ -660,8 +746,11 @@ cabeceras:
         mov byte [h_estado], 2
         ret
 .bien:
-        ; crear el archivo
-        mov dx, archivo
+        ; crear el archivo: primero uno temporal (el nombre con .$$$); el que
+        ; hubiera con ese nombre solo se sustituye cuando la descarga ha
+        ; llegado entera (antes, si se cortaba la red, se perdía)
+        call nombre_tmp
+        mov dx, tmparch
         xor cx, cx
         mov ah, 0x3C
         int 0x21
@@ -806,11 +895,39 @@ borrar_arch:
         mov ah, 0x3E
         int 0x21
 .b:
-        mov dx, archivo
+        mov dx, tmparch
         mov ah, 0x41
         int 0x21
         mov byte [creado], 0
 .r:
+        ret
+
+; tmparch = archivo con la extensión .$$$ (en su misma carpeta)
+nombre_tmp:
+        mov si, archivo
+        mov di, tmparch
+        xor bx, bx                  ; BX = su «.» (0: sin extensión)
+.c:
+        lodsb
+        mov [di], al
+        cmp al, '.'
+        jne .s
+        mov bx, di
+.s:
+        cmp al, '\'
+        jne .s2
+        xor bx, bx
+.s2:
+        inc di
+        test al, al
+        jnz .c
+        dec di
+        test bx, bx
+        jz .p
+        mov di, bx
+.p:
+        mov dword [di], '.$$$'
+        mov byte [di+4], 0
         ret
 
 %include "util.inc"
@@ -818,10 +935,11 @@ borrar_arch:
 
 m_uso       db "Baja un archivo de un servidor web (HTTP) y lo guarda en el disco.", 13, 10
             db 13, 10
-            db "DESCARGAR [http://]servidor[:puerto]/ruta [archivo]", 13, 10
+            db "DESCARGAR [/Y] [http://]servidor[:puerto]/ruta [archivo]", 13, 10
             db 13, 10
             db "  archivo   dónde guardarlo (si no se dice: el nombre de la ruta, o", 13, 10
             db "            INDEX.HTM)", 13, 10
+            db "  /Y        si el archivo ya existe, sustituirlo sin preguntar", 13, 10
             db 13, 10
             db "Solo HTTP sin cifrar: las direcciones https:// (cifradas) todavía no", 13, 10
             db "funcionan, y hoy casi todas las páginas lo son (esas las baja HTTPS, del", 13, 10
@@ -852,6 +970,9 @@ m_nohttp    db "El servidor no contesta como un servidor web (HTTP).", 0
 m_servidor  db "El servidor contesta: "
 h_linea     times 72 db 0
 m_nocrea    db "No se puede crear el archivo.", 0
+m_existe1   db "Ya existe ", 0
+m_existe2   db ". ¿Sustituirlo? (S/N) ", 0
+m_nosust    db "No se ha descargado: el archivo sigue como estaba.", 0
 m_disco     db "No se puede escribir en el disco (¿está lleno?).", 0
 m_parado    db "El servidor ha dejado de enviar (30 segundos sin nada).", 0
 m_esc       db "Descarga interrumpida (Esc).", 0
@@ -877,7 +998,10 @@ nueva_url   resb 256
 host        resb 128
 ruta        resb 256
 archivo     resb 260
+tmparch     resb 264
 arch_dado   resb 1
+opt_y       resb 1
+arch_si     resb 251                ; el que ya se dijo que sí
 puerto      resw 1
 srv_ip      resd 1
 peti        resb 700

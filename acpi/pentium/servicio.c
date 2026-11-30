@@ -22,12 +22,20 @@
  *     reinicio lo hace el núcleo (el registro de la FADT, 8042, CF9h).
  *  4. El registro (lo que en Hispa-DOS es BATERIA.LOG) sale por el puerto
  *     serie y, con «registro», también a \ACPI.TXT de la unidad del sistema.
+ *  5. (TERMO) Solo si el Termómetro (TERMO.BIN) lo está pidiendo (la llamada
+ *     223 lo dice), cada 2 s y con la tarea quieta: _TMP de las zonas
+ *     térmicas (y una vez sus _CRT, _PSV, _HOT y _AC0), los ventiladores
+ *     (PNP0C0B: _FST, _STA, _PSC) y, una vez, lo que dice el SMBIOS (el
+ *     fabricante y el modelo del equipo, la placa, la BIOS). Solo se leen.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "acpi.h"
 #include "accommon.h"
 #include "pentium.h"
+#include "../../castel/nucleo32/termo/termo_acpi.h"	/* (TERMO) */
 
 int tarea_quieta(void);
+void hp_radio_borra(void);	/* (HPRADIO) hpradio.c */
+void hp_radio(int solo_ver);
 u32 mq_mide_tsc(void);
 extern u32 mq_puestos;
 
@@ -75,6 +83,13 @@ static void vacia_registro(int archivo)
 	}
 	if (m != 0xFFFFFFFFu)
 		sc(SC_CERRAR, m, 0, 0);
+}
+
+/* (TERMO) maquina.c, antes de apuntar una escritura del AML en \ACPIESC.TXT:
+ * lo que lleve el registro, ya a \ACPI.TXT (para ver en qué paso iba) */
+void mq_vacia_registro(void)
+{
+	vacia_registro(1);
 }
 
 /* ---- lo de apagar y reiniciar, de la FADT y de \_S5 ---- */
@@ -430,6 +445,652 @@ falla:
 	vacia_registro(0);
 }
 
+/* ---- (TERMO) las zonas térmicas, los ventiladores y el SMBIOS, para el
+ * Termómetro (TERMO.BIN, castel/nucleo32/termo/): la llamada 223 ---- */
+#define SC_TERMO 223
+/* (el núcleo copia TA_TAM octetos: los de detrás, a cero) */
+static union { struct termo_acpi t; char b[TA_TAM]; } ta_u;
+#define ta ta_u.t
+static ACPI_HANDLE ta_zh[TA_ZONAS], ta_fh[TA_VENT];
+static int ta_buscado;
+
+/* (si «estado» no es 0: lo que dijo ACPICA y lo que devolvió, para saber
+ * por qué no hay dato) */
+static int32_t ta_kelvin_de(ACPI_HANDLE h, const char *m, uint32_t *estado, int32_t *crudo)
+{
+	ACPI_BUFFER b;
+	ACPI_OBJECT o;
+	ACPI_STATUS s;
+	UINT64 v;
+
+	b.Length = sizeof o;
+	b.Pointer = &o;
+	s = AcpiEvaluateObjectTyped(h, (char *)m, NULL, &b, ACPI_TYPE_INTEGER);
+	if (estado)
+		*estado = s;
+	if (crudo)
+		*crudo = -1;
+	if (ACPI_FAILURE(s))
+		return TA_NO;
+	v = o.Integer.Value;
+	if (crudo)
+		*crudo = v > 0x7FFFFFFF ? 0x7FFFFFFF : (int32_t)v;
+	/* en décimas de kelvin; lo que no puede ser (0, basura), fuera */
+	if (v < 2000 || v > 4732)
+		return TA_NO;
+	return (int32_t)v - 2732;
+}
+
+static int32_t ta_kelvin(ACPI_HANDLE h, const char *m)
+{
+	return ta_kelvin_de(h, m, 0, 0);
+}
+
+static ACPI_STATUS ta_una_zona(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	ACPI_BUFFER b;
+	struct ta_zona *z;
+
+	(void)nivel; (void)ctx; (void)ret;
+	if (ta.nzonas >= TA_ZONAS)
+		return AE_CTRL_TERMINATE;
+	z = &ta.zona[ta.nzonas];
+	ta_zh[ta.nzonas++] = h;
+	b.Length = sizeof z->nombre;
+	b.Pointer = z->nombre;
+	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
+		pon_texto(z->nombre, "?", sizeof z->nombre);
+	z->crt = ta_kelvin(h, "_CRT");
+	z->psv = ta_kelvin(h, "_PSV");
+	z->hot = ta_kelvin(h, "_HOT");
+	z->ac0 = ta_kelvin(h, "_AC0");
+	z->tmp = TA_NO;
+	reg("ACPI: (TERMO) zona térmica %s: _CRT %d, _PSV %d, _HOT %d, _AC0 %d (décimas de grado)\n",
+	    z->nombre, z->crt, z->psv, z->hot, z->ac0);
+	return AE_OK;
+}
+
+static ACPI_STATUS ta_un_ventilador(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	ACPI_PNP_DEVICE_ID *hid;
+	ACPI_BUFFER b;
+	int es_vent;
+
+	(void)nivel; (void)ctx; (void)ret;
+	if (ta.nvent >= TA_VENT)
+		return AE_CTRL_TERMINATE;
+	if (ACPI_FAILURE(AcpiUtExecute_HID((ACPI_NAMESPACE_NODE *)h, &hid)))
+		return AE_OK;
+	es_vent = !strcmp(hid->String, "PNP0C0B");
+	ACPI_FREE(hid);
+	if (!es_vent)
+		return AE_OK;
+	b.Length = sizeof ta.vent[0].nombre;
+	b.Pointer = ta.vent[ta.nvent].nombre;
+	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
+		pon_texto(ta.vent[ta.nvent].nombre, "?", sizeof ta.vent[0].nombre);
+	reg("ACPI: (TERMO) ventilador %s\n", ta.vent[ta.nvent].nombre);
+	ta_fh[ta.nvent++] = h;
+	return AE_OK;
+}
+
+static void ta_lee_vent(int i)
+{
+	ACPI_BUFFER b;
+	ACPI_OBJECT *o;
+	ACPI_BUFFER e;
+	ACPI_OBJECT x;
+	struct ta_vent *v = &ta.vent[i];
+
+	v->velocidad = v->control = TA_NO;
+	v->encendido = -1;
+	b.Length = ACPI_ALLOCATE_BUFFER;
+	b.Pointer = NULL;
+	v->estado_fst = (uint16_t)AcpiEvaluateObjectTyped(ta_fh[i], "_FST", NULL, &b, ACPI_TYPE_PACKAGE);
+	v->estado_psc = 0;
+	if (ACPI_SUCCESS(v->estado_fst)) {
+		o = b.Pointer;
+		if (o->Package.Count >= 3 && o->Package.Elements[1].Type == ACPI_TYPE_INTEGER &&
+		    o->Package.Elements[2].Type == ACPI_TYPE_INTEGER) {
+			UINT64 c = o->Package.Elements[1].Integer.Value, r = o->Package.Elements[2].Integer.Value;
+
+			if (c <= 100)
+				v->control = (int32_t)c;
+			if (r < 0xFFFFFFFFull && r < 100000)
+				v->velocidad = (int32_t)r;
+			if (v->velocidad != TA_NO)
+				v->encendido = v->velocidad > 0;
+		}
+		ACPI_FREE(b.Pointer);
+	}
+	if (v->encendido < 0) {
+		e.Length = sizeof x;
+		e.Pointer = &x;
+		v->estado_psc = (uint16_t)AcpiEvaluateObjectTyped(ta_fh[i], "_PSC", NULL, &e, ACPI_TYPE_INTEGER);
+		if (ACPI_SUCCESS(v->estado_psc))
+			v->encendido = x.Integer.Value == 0;
+	}
+}
+
+/* (TERMO) los ASUS: \_SB.ATKD.WMNB (0, DSTS, {id, 0}) -> lo que dice el EC de
+ * ese «dispositivo» (como asus-wmi de Linux). Solo DSTS (0x53545344), que es
+ * leer; nunca DEVS (0x53564544), que escribe. ~0: no existe; sin el bit
+ * 0x00010000: no está. -1 si no vale */
+static ACPI_HANDLE ta_atkd;
+static u32 ta_asus_crudo;	/* lo último que ha contestado, tal cual (0xFFFFFFFF: el método falla) */
+
+static int64_t ta_asus(u32 id)
+{
+	ACPI_OBJECT a[3], r;
+	ACPI_OBJECT_LIST l = { 3, a };
+	ACPI_BUFFER b = { sizeof r, &r };
+	static u8 entrada[8];
+	u32 v;
+
+	entrada[0] = id, entrada[1] = id >> 8, entrada[2] = id >> 16, entrada[3] = id >> 24;
+	entrada[4] = entrada[5] = entrada[6] = entrada[7] = 0;
+	a[0].Type = ACPI_TYPE_INTEGER;
+	a[0].Integer.Value = 0;
+	a[1].Type = ACPI_TYPE_INTEGER;
+	a[1].Integer.Value = 0x53545344;	/* DSTS */
+	a[2].Type = ACPI_TYPE_BUFFER;
+	a[2].Buffer.Length = 8;
+	a[2].Buffer.Pointer = entrada;
+	ta_asus_crudo = 0xFFFFFFFFu;
+	if (ACPI_FAILURE(AcpiEvaluateObjectTyped(ta_atkd, "WMNB", &l, &b, ACPI_TYPE_INTEGER)))
+		return -1;
+	v = (u32)r.Integer.Value;
+	ta_asus_crudo = v;
+	if (v == 0xFFFFFFFEu || v == 0xFFFFFFFFu || !(v & 0x00010000))
+		return -1;
+	return v;
+}
+
+/* un ventilador de ASUS: r.p.m.; 0 si está parado (con el bit de «está» y 0,
+ * o, sin el bit, si alguna vez ha dado vueltas: en el GL553VD, el del CPU
+ * contesta así hasta que arranca); TA_NO, «no disponible» */
+static int32_t ta_asus_vent(u32 id, int *visto, uint32_t *crudo)
+{
+	int64_t v = ta_asus(id);
+
+	*crudo = ta_asus_crudo;
+	if (v >= 0 && (v & 0xFFFF) < 200) {
+		if (v & 0xFFFF)
+			*visto = 1;
+		return (int32_t)(v & 0xFFFF) * 100;
+	}
+	if (*visto && ta_asus_crudo != 0xFFFFFFFFu && ta_asus_crudo != 0xFFFFFFFEu)
+		return 0;
+	return TA_NO;
+}
+
+static void ta_lee_asus(void)
+{
+	static int visto_cpu, visto_gpu;
+	int64_t v;
+	u32 antes = ec_ignoradas;
+
+	ta.asus_vent_cpu = ta.asus_vent_gpu = ta.asus_temp = TA_NO;
+	if (!ta.asus_hay)
+		return;
+	ta.asus_vent_cpu = ta_asus_vent(0x00110013, &visto_cpu, &ta.asus_crudo_cpu);
+	ta.asus_vent_gpu = ta_asus_vent(0x00110014, &visto_gpu, &ta.asus_crudo_gpu);
+	v = ta_asus(0x00110011);
+	if (v >= 0 && (v & 0xFFFF) >= 2732 && (v & 0xFFFF) <= 4232)
+		ta.asus_temp = (int32_t)(v & 0xFFFF) - 2732;
+	if (ec_ignoradas != antes)
+		ta.asus_escribe = 1;
+}
+
+/* lo de un texto del SMBIOS (el número k de los de detrás de la ficha) */
+static void ta_texto_smbios(char *d, u32 cabe, const u8 *f, u32 k)
+{
+	const char *t = (const char *)f + f[1];
+	u32 i;
+
+	d[0] = 0;
+	if (k == 0)
+		return;
+	while (--k && *t)
+		t += strlen(t) + 1;
+	if (!*t)
+		return;
+	for (i = 0; i + 1 < cabe && t[i]; i++)
+		d[i] = (t[i] >= 32 && t[i] < 127) ? t[i] : '?';
+	d[i] = 0;
+	/* (sin los blancos del final) */
+	while (i > 0 && d[i - 1] == ' ')
+		d[--i] = 0;
+}
+
+static void ta_smbios(void)
+{
+	/* (UEFI) el punto de entrada: el que dice el núcleo («smbios=», por UEFI)
+	 * o el de F0000h-FFFFFh (mq_smbios, maquina.c) */
+	u32 pe = mq_smbios(), dir = 0, largo = 0;
+	const u8 *e = pe ? mq_mapa(pe, 32) : 0, *f, *fin;
+
+	ta.smbios = 2;		/* (mirado; 1 si se ha encontrado) */
+	if (!e)
+		return;
+	if (!memcmp((void *)e, "_SM3_", 5)) {
+		if (*(const u32 *)(e + 0x14) == 0) {
+			dir = *(const u32 *)(e + 0x10);
+			largo = *(const u32 *)(e + 0x0C);
+		} else
+			reg("ACPI: (TERMO) la tabla del SMBIOS 3 está por encima de los 4 GB (%X%08Xh): no se alcanza\n",
+			    *(const u32 *)(e + 0x14), *(const u32 *)(e + 0x10));
+	} else if (!memcmp((void *)e, "_SM_", 4)) {
+		largo = *(const u16 *)(e + 0x16);
+		dir = *(const u32 *)(e + 0x18);
+	} else if (!memcmp((void *)e, "_DMI_", 5)) {
+		largo = *(const u16 *)(e + 6);
+		dir = *(const u32 *)(e + 8);
+	} else
+		e = 0;
+	if (!e || !dir || !largo || largo > 0x10000) {
+		reg("ACPI: (TERMO) no se encuentra el SMBIOS\n");
+		return;
+	}
+	f = mq_mapa(dir, largo);
+	if (!f)
+		return;
+	fin = f + largo;
+	while (f + 4 <= fin && f[0] != 127 && f[1] >= 4) {
+		const u8 *s = f + f[1];
+
+		if (f[0] == 0 && f[1] >= 9) {
+			ta_texto_smbios(ta.bios, sizeof ta.bios, f, f[5]);
+			{
+				char fe[16];
+				u32 n = strlen(ta.bios);
+
+				ta_texto_smbios(fe, sizeof fe, f, f[8]);
+				if (fe[0] && n + strlen(fe) + 4 < sizeof ta.bios)
+					snprintf(ta.bios + n, sizeof ta.bios - n, " (%s)", fe);
+			}
+		} else if (f[0] == 1 && f[1] >= 8) {
+			ta_texto_smbios(ta.fabricante, sizeof ta.fabricante, f, f[4]);
+			ta_texto_smbios(ta.producto, sizeof ta.producto, f, f[5]);
+			ta_texto_smbios(ta.version_eq, sizeof ta.version_eq, f, f[6]);
+		} else if (f[0] == 2 && f[1] >= 6) {
+			ta_texto_smbios(ta.placa_fab, sizeof ta.placa_fab, f, f[4]);
+			ta_texto_smbios(ta.placa, sizeof ta.placa, f, f[5]);
+		}
+		/* los textos de detrás acaban con dos ceros */
+		while (s + 1 < fin && (s[0] || s[1]))
+			s++;
+		f = s + 2;
+	}
+	ta.smbios = 1;
+	reg("ACPI: (TERMO) SMBIOS: «%s» «%s», placa «%s» «%s», BIOS «%s»\n", ta.fabricante, ta.producto,
+	    ta.placa_fab, ta.placa, ta.bios);
+}
+
+/* (TERMO) lo que gasta (o carga) la batería ahora, en mW: de lo último que
+ * ha leído bateria.c de _BST (el ritmo; con mA, por el voltaje: el de ahora
+ * o, si no lo dice, el de diseño) */
+static void ta_lee_bateria(void)
+{
+	u32 i, mw = 0, est = 0;
+	int hay = 0;
+
+	for (i = 0; i < LL_NBAT; i++) {
+		const struct ll_bat *b = &estado.bat[i];
+		u32 vol = b->voltaje && b->voltaje != 0xFFFFFFFFu ? b->voltaje : b->voltaje_diseno;
+
+		if (!b->hay || !b->valida || !(b->estado & 3) || b->queda == 0xFFFFFFFFu)
+			continue;
+		est |= b->estado & 3;
+		if (b->ritmo == 0 || b->ritmo == 0xFFFFFFFFu || b->ritmo > 0x7FFFFFFF)	/* (0: no lo dice) */
+			continue;
+		if (b->unidad == 0)
+			mw += b->ritmo;
+		else if (vol && vol != 0xFFFFFFFFu && vol < 100000)
+			mw += (u32)((u64)b->ritmo * vol / 1000);
+		else
+			continue;
+		hay = 1;
+	}
+	ta.bat_estado = est;
+	ta.bat_mw = hay && mw < 1000000 ? (int32_t)mw : TA_NO;
+	ta.bat_mv = 0;
+	for (i = 0; i < LL_NBAT && !ta.bat_mv; i++)
+		if (estado.bat[i].hay && estado.bat[i].valida && estado.bat[i].voltaje && estado.bat[i].voltaje < 100000)
+			ta.bat_mv = estado.bat[i].voltaje;
+}
+
+/* (TERMO) a \TERMO\EQUIPO: las tablas ACPI tal cual y la lista PCI. Solo
+ * leer el equipo (la configuración PCI, sin tocar nada: sin medir las zonas,
+ * que pararía los aparatos un momento); las tablas no llevan datos
+ * personales. Una vez, la primera vez que el Termómetro pregunta */
+/* (0.8.12) la carpeta: \TERMO\EQUIPO (el Termómetro) o, con «fichaequipo» en
+ * la línea del cargador, también \EQUIPO (la memoria del Acer One 10: la
+ * pantalla táctil y el acelerómetro) */
+static const char *ta_carpeta = "\\TERMO\\EQUIPO";
+
+static int ta_archivo(const char *nombre, const void *d, u32 n)
+{
+	char r[48];
+	u32 m, w;
+
+	snprintf(r, sizeof r, "%s\\%s", ta_carpeta, nombre);
+	m = sc(SC_ABRIR, (u32)r, 2, 0);
+	if (ES_ERROR(m))
+		return 0;
+	w = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)d, n);
+	sc(SC_CERRAR, m, 0, 0);
+	return w == n;
+}
+
+static u32 ta_pci(u32 bus, u32 dis, u32 fun, u32 reg)
+{
+	return sc(SC_PCI, 0x80000000u | (bus << 16) | (dis << 11) | (fun << 8) | reg, 0, 4);
+}
+
+static void ta_equipo(void)
+{
+	static char t[24576];
+	ACPI_TABLE_HEADER *h;
+	u32 i, n = 0, nssdt = 0, bus, dis, fun, k;
+	char nombre[16];
+
+	ta.equipo_hecho = 1;
+	if (ta_carpeta[1] == 'T')
+		sc(SC_CREAR_CARPETA, (u32)"\\TERMO", 0, 0);
+	sc(SC_CREAR_CARPETA, (u32)ta_carpeta, 0, 0);
+	for (i = 0; i < 64; i++) {
+		if (ACPI_FAILURE(AcpiGetTableByIndex(i, &h)))
+			break;
+		if (!h || h->Length < sizeof *h || h->Length > 0x200000)
+			continue;
+		/* MSDM y SLIC llevan la licencia de Windows del equipo (la clave del
+		   producto): no se copian nunca (el equipo puede ser de otro) */
+		if (!memcmp(h->Signature, "MSDM", 4) || !memcmp(h->Signature, "SLIC", 4)) {
+			reg("ACPI: (TERMO) la tabla %c%c%c%c no se guarda: lleva la licencia de Windows\n", h->Signature[0], h->Signature[1], h->Signature[2], h->Signature[3]);
+			continue;
+		}
+		if (!memcmp(h->Signature, "SSDT", 4))
+			snprintf(nombre, sizeof nombre, "SSDT%u.BIN", ++nssdt);
+		else {
+			for (k = 0; k < 4; k++)
+				nombre[k] = (h->Signature[k] >= 'A' && h->Signature[k] <= 'Z') || (h->Signature[k] >= '0' && h->Signature[k] <= '9') ? h->Signature[k] : '_';
+			snprintf(nombre + 4, sizeof nombre - 4, ".BIN");
+		}
+		if (ta_archivo(nombre, h, h->Length))
+			n++;
+		else if (n == 0) {
+			ta.equipo_hecho = 2;
+			reg("ACPI: (TERMO) no se puede escribir en %s\n", ta_carpeta);
+			return;
+		}
+	}
+	ta.equipo_tablas = n;
+	/* la lista PCI: lo que dice cada aparato de sí mismo */
+	k = (u32)snprintf(t, sizeof t, "Lista PCI del equipo (Termómetro de Hispa-Pentium): bus:aparato.función, fabricante:producto, clase, y sus zonas\r\n"
+			  "(tal como están ahora: si el núcleo ha movido alguna por encima de los 4 GB, lo dice la línea «pci:» de INFORME.TXT)\r\n\r\n");
+	for (bus = 0; bus < 256 && k < sizeof t - 400; bus++)
+		for (dis = 0; dis < 32 && k < sizeof t - 400; dis++)
+			for (fun = 0; fun < 8 && k < sizeof t - 400; fun++) {
+				u32 id = ta_pci(bus, dis, fun, 0), cl, cab, b, nb, j;
+
+				if ((id & 0xFFFF) == 0xFFFF || (id & 0xFFFF) == 0) {
+					if (fun == 0)
+						break;
+					continue;
+				}
+				cl = ta_pci(bus, dis, fun, 8);
+				cab = (ta_pci(bus, dis, fun, 0x0C) >> 16) & 0xFF;
+				k += (u32)snprintf(t + k, sizeof t - k, "%02X:%02X.%u %04X:%04X clase %06X rev %02X cab %02X subsistema %08X\r\n", bus, dis, fun,
+						   id & 0xFFFF, id >> 16, cl >> 8, cl & 0xFF, cab, (cab & 0x7F) == 0 ? ta_pci(bus, dis, fun, 0x2C) : 0);
+				nb = (cab & 0x7F) == 0 ? 6 : (cab & 0x7F) == 1 ? 2 : 0;
+				for (j = 0; j < nb; j++) {
+					b = ta_pci(bus, dis, fun, 0x10 + j * 4);
+					if (!b)
+						continue;
+					if (b & 1)
+						k += (u32)snprintf(t + k, sizeof t - k, "    zona %u: puertos %04Xh\r\n", j, b & 0xFFFC);
+					else if ((b & 6) == 4 && j + 1 < nb) {
+						u32 hi = ta_pci(bus, dis, fun, 0x10 + (j + 1) * 4);
+
+						k += (u32)snprintf(t + k, sizeof t - k, "    zona %u: memoria de 64 bits %08X%08Xh%s%s\r\n", j, hi, b & 0xFFFFFFF0u,
+								   b & 8 ? ", prefetchable" : "", hi ? " (POR ENCIMA DE LOS 4 GB)" : "");
+						j++;
+					} else
+						k += (u32)snprintf(t + k, sizeof t - k, "    zona %u: memoria %08Xh%s\r\n", j, b & 0xFFFFFFF0u, b & 8 ? ", prefetchable" : "");
+				}
+				if ((cab & 0x7F) == 1) {
+					u32 bb = ta_pci(bus, dis, fun, 0x18), mv = ta_pci(bus, dis, fun, 0x20);
+
+					k += (u32)snprintf(t + k, sizeof t - k, "    puente: buses %u a %u; ventana de memoria %08Xh-%08Xh\r\n", (bb >> 8) & 0xFF, (bb >> 16) & 0xFF,
+							   (mv & 0xFFF0) << 16, (mv & 0xFFF00000u) | 0xFFFFF);
+				}
+				if (fun == 0 && !(cab & 0x80))
+					break;
+			}
+	if (ta_archivo("PCI.TXT", t, k))
+		ta.equipo_pci = 1;
+	reg("ACPI: (TERMO) en %s: %u tablas ACPI y la lista PCI%s\n", ta_carpeta, ta.equipo_tablas, ta.equipo_pci ? "" : " (NO)");
+}
+
+/* (0.8.12) «fichaequipo»: la ficha técnica en \EQUIPO (las tablas ACPI sin MSDM
+ * ni SLIC y PCI.TXT, como el Termómetro), sin tocar lo del Termómetro */
+static u32 ficha_equipo(void)
+{
+	u32 h = ta.equipo_hecho, n = ta.equipo_tablas, p = ta.equipo_pci, r;
+
+	ta_carpeta = "\\EQUIPO";
+	ta.equipo_tablas = 0;
+	ta_equipo();
+	r = ta.equipo_tablas;	/* (TÁCTIL 2) las tablas guardadas en \EQUIPO */
+	ta_carpeta = "\\TERMO\\EQUIPO";
+	ta.equipo_hecho = h;
+	ta.equipo_tablas = n;
+	ta.equipo_pci = p;
+	return r;
+}
+
+/* (TERMO) (NVIDIA) los puertos PCI Express del bus 0 en el ACPI (los de la
+ * gráfica: PEG0, RP01...) y su hijo de _ADR 0: qué objetos de energía tienen
+ * (sin llamarlos) y, para leer, el _PSC del hijo y el _STA del primer
+ * recurso de _PR0. Nunca _PS0, _ON, _OFF ni _DSM: encender o apagar la
+ * gráfica (Optimus) es cosa de su controlador */
+static uint8_t ta_peg_objetos(ACPI_HANDLE h)
+{
+	static const struct { const char *n; uint8_t b; } o[] = {
+		{ "_PR0", TA_PEG_PR0 }, { "_PR3", TA_PEG_PR3 }, { "_PS0", TA_PEG_PS0 }, { "_PS3", TA_PEG_PS3 },
+		{ "_DSM", TA_PEG_DSM }, { "_ON_", TA_PEG_ON }, { "_OFF", TA_PEG_OFF },
+	};
+	ACPI_HANDLE x;
+	uint8_t r = 0;
+	unsigned i;
+
+	for (i = 0; i < sizeof o / sizeof o[0]; i++)
+		if (ACPI_SUCCESS(AcpiGetHandle(h, (char *)o[i].n, &x)))
+			r |= o[i].b;
+	return r;
+}
+
+static int ta_adr(ACPI_HANDLE h, UINT64 *adr)
+{
+	ACPI_BUFFER e;
+	ACPI_OBJECT x;
+
+	e.Length = sizeof x;
+	e.Pointer = &x;
+	if (ACPI_FAILURE(AcpiEvaluateObjectTyped(h, "_ADR", NULL, &e, ACPI_TYPE_INTEGER)))
+		return 0;
+	*adr = x.Integer.Value;
+	return 1;
+}
+
+/* el _STA del primer recurso de energía de _PR0 de h: 1 encendido, 2 apagado, 0 no hay */
+static uint8_t ta_pr0_sta(ACPI_HANDLE h)
+{
+	ACPI_BUFFER b, e;
+	ACPI_OBJECT *o, x;
+	uint8_t r = 0;
+
+	b.Length = ACPI_ALLOCATE_BUFFER;
+	b.Pointer = NULL;
+	if (ACPI_FAILURE(AcpiEvaluateObjectTyped(h, "_PR0", NULL, &b, ACPI_TYPE_PACKAGE)))
+		return 0;
+	o = b.Pointer;
+	if (o->Package.Count >= 1 && o->Package.Elements[0].Type == ACPI_TYPE_LOCAL_REFERENCE && o->Package.Elements[0].Reference.Handle) {
+		e.Length = sizeof x;
+		e.Pointer = &x;
+		if (ACPI_SUCCESS(AcpiEvaluateObjectTyped(o->Package.Elements[0].Reference.Handle, "_STA", NULL, &e, ACPI_TYPE_INTEGER)))
+			r = (x.Integer.Value & 1) ? 1 : 2;
+	}
+	ACPI_FREE(b.Pointer);
+	return r;
+}
+
+static ACPI_HANDLE ult_padre;
+static int ult_raiz;
+
+static ACPI_STATUS ta_un_peg(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	ACPI_HANDLE padre, hijo = NULL, gpu = NULL;
+	ACPI_DEVICE_INFO *info;
+	ACPI_BUFFER b, e;
+	ACPI_OBJECT x;
+	UINT64 adr, a2;
+	struct ta_peg *p;
+	char ruta[48];
+	int raiz;
+	u32 dis, fun;
+
+	(void)nivel; (void)ctx; (void)ret;
+	if (ta.npeg >= sizeof ta.peg / sizeof ta.peg[0])
+		return AE_CTRL_TERMINATE;
+	if (!ta_adr(h, &adr) || adr == 0 || (adr >> 16) > 31 || (adr & 0xFFFF) > 7)
+		return AE_OK;
+	if (ACPI_FAILURE(AcpiGetParent(h, &padre)))
+		return AE_OK;
+	if (padre != ult_padre) {		/* (el mismo padre, PCI0, para casi todos: una vez) */
+		if (ACPI_FAILURE(AcpiGetObjectInfo(padre, &info)))
+			return AE_OK;
+		ult_padre = padre;
+		ult_raiz = (info->Flags & ACPI_PCI_ROOT_BRIDGE) != 0;
+		ACPI_FREE(info);
+	}
+	raiz = ult_raiz;
+	dis = (u32)(adr >> 16);
+	fun = (u32)(adr & 7);
+	/* (solo los puentes PCI-PCI del bus 0 que están) */
+	if (!raiz || (ta_pci(0, dis, fun, 0) & 0xFFFF) == 0xFFFF || ((ta_pci(0, dis, fun, 0x0C) >> 16) & 0x7F) != 1)
+		return AE_OK;
+	p = &ta.peg[ta.npeg++];
+	p->ap_fun = (uint8_t)(dis << 3 | fun);
+	p->puerto = ta_peg_objetos(h);
+	while (ACPI_SUCCESS(AcpiGetNextObject(ACPI_TYPE_DEVICE, h, hijo, &hijo)))
+		if (ta_adr(hijo, &a2) && a2 == 0) {
+			gpu = hijo;
+			break;
+		}
+	p->estado = 0x0F;
+	if (gpu) {
+		p->hijo = (uint8_t)(ta_peg_objetos(gpu) | TA_PEG_HAY);
+		if (p->hijo & TA_PEG_PS0) {
+			e.Length = sizeof x;
+			e.Pointer = &x;
+			if (ACPI_SUCCESS(AcpiEvaluateObjectTyped(gpu, "_PSC", NULL, &e, ACPI_TYPE_INTEGER)) && x.Integer.Value <= 3)
+				p->estado = (uint8_t)x.Integer.Value;
+		}
+		if (p->hijo & TA_PEG_PR0)
+			p->estado |= (uint8_t)(ta_pr0_sta(gpu) << 4);
+	}
+	if (!(p->estado & 0x30) && (p->puerto & TA_PEG_PR0))
+		p->estado |= (uint8_t)(ta_pr0_sta(h) << 4);
+	b.Length = sizeof ruta;
+	b.Pointer = ruta;
+	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
+		pon_texto(ruta, "?", sizeof ruta);
+	reg("ACPI: (TERMO) puerto PCI Express 00:%02X.%u = %s: objetos %02Xh, hijo %02Xh, _PSC %u, recurso _PR0 %u\n", dis, fun, ruta, p->puerto, p->hijo,
+	    p->estado & 0xF, p->estado >> 4);
+	return AE_OK;
+}
+
+static void ta_lee(void)
+{
+	u32 i;
+
+	if (!ta_buscado) {
+		ta_buscado = 1;
+		ta.version = TA_VERSION;
+		ta_smbios();
+		ta_equipo();			/* (TERMO) las tablas ACPI y la lista PCI, a \TERMO\EQUIPO */
+		if (apm.fase != FASE_ERROR || mq_rsdp()) {
+			AcpiWalkNamespace(ACPI_TYPE_THERMAL, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, ta_una_zona, NULL, NULL, NULL);
+			AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, ta_un_ventilador, NULL, NULL, NULL);
+			ec_solo_lectura = 1;	/* (TERMO) (NVIDIA) los puertos de las gráficas (solo leer) */
+			AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, ta_un_peg, NULL, NULL, NULL);
+			ec_solo_lectura = 0;
+		}
+		reg("ACPI: (TERMO) %u zonas térmicas y %u ventiladores\n", ta.nzonas, ta.nvent);
+		ta.asus_hay = ACPI_SUCCESS(AcpiGetHandle(ACPI_ROOT_OBJECT, "\\_SB.ATKD", &ta_atkd)) && ACPI_SUCCESS(AcpiGetHandle(ta_atkd, "WMNB", &(ACPI_HANDLE){ 0 }));
+		if (ta.asus_hay)
+			reg("ACPI: (TERMO) ASUS: \\_SB.ATKD.WMNB (se leen con DSTS los ventiladores y la temperatura)\n");
+	}
+	/* (TERMO) el EC, de solo lectura mientras tanto; y cuánto se tarda y por
+	 * qué falla cada zona, apuntado (la primera vez y cuando cambia) */
+	{
+		u64 t0 = mq_ahora_us();
+		u32 l0 = estado.ec_lecturas, f0 = estado.ec_fallos;
+		static uint32_t antes[TA_ZONAS];
+
+		ec_solo_lectura = 1;
+		for (i = 0; i < ta.nzonas; i++) {
+			struct ta_zona *z = &ta.zona[i];
+
+			/* (TERMO) la que falla, otra vez solo una vez por minuto: cada
+			 * intento cuesta interpretar el AML (en el HP Mini 5103, cinco
+			 * zonas con 3007h, AE_AML_UNINITIALIZED_ELEMENT, ocupaban el
+			 * procesador más de medio segundo cada vez) */
+			if (ta.lecturas > 0 && z->tmp == TA_NO && z->estado != 0 && ta.lecturas % 30 != 0)
+				continue;
+			z->tmp = ta_kelvin_de(ta_zh[i], "_TMP", &z->estado, &z->crudo);
+			if (z->tmp == TA_NO && (z->estado != antes[i] || ta.lecturas == 0))
+				reg("ACPI: (TERMO) %s._TMP sin dato: %s, devuelve %d\n", z->nombre, AcpiFormatException(z->estado), z->crudo);
+			antes[i] = z->tmp == TA_NO ? z->estado : 0xFFFFFFFFu;
+		}
+		for (i = 0; i < ta.nvent; i++)
+			if (ta.lecturas == 0 || ta.lecturas % 30 == 0 || (ta.vent[i].estado_fst == 0 || ta.vent[i].estado_psc == 0))
+				ta_lee_vent(i);		/* (los que no dan nada: una vez por minuto) */
+		ta_lee_asus();			/* (TERMO) los ASUS, por WMI (DSTS) */
+		ta_lee_bateria();		/* (TERMO) lo que gasta la batería (de lo último de _BST) */
+		ec_solo_lectura = 0;
+		ta.ec_hay = estado.ec_hay;
+		ta.ec_lecturas += estado.ec_lecturas - l0;
+		ta.ec_fallos += estado.ec_fallos - f0;
+		ta.ec_ignoradas = ec_ignoradas;
+		ta.ms_lectura = (uint32_t)((mq_ahora_us() - t0) / 1000);
+	}
+	ta.lecturas++;
+}
+
+/* en cada vuelta del bucle: se da lo último (y el núcleo dice si alguien
+ * lo quiere); si lo quieren, cada 2 s, se lee otra vez */
+static void ta_vuelta(void)
+{
+	static u64 ultima;
+	u64 ahora;
+
+	ta.version = TA_VERSION;
+	if (sc(SC_TERMO, (u32)&ta, 0, 1) != 1)
+		return;
+	ahora = mq_ahora_us();
+	/* cada 2 s; si leer cuesta mucho (más de 0,2 s), cada 10 s */
+	if (ultima && ahora - ultima < (ta.ms_lectura > 200 ? 9900000u : 1900000u))
+		return;
+	if (!tarea_quieta())
+		return;
+	ultima = ahora;
+	ta_lee();
+	sc(SC_TERMO, (u32)&ta, 0, 1);
+}
+
 /* ¿está «p» en lo que le dice el núcleo (la línea del cargador)? Da lo que
  * va detrás, o 0 */
 static const char *tiene(const char *t, const char *p)
@@ -451,6 +1112,7 @@ int servicio_principal(void)
 	u32 vistas = 0xFFFFFFFFu, fase = 0xFFFFFFFFu;
 
 	sc(SC_CORTE, 1, 0, 0);		/* Ctrl+C no acaba con el servicio */
+	ec_espera_activa_us = 50;	/* (TERMO) esperar al EC durmiendo, no dando vueltas */
 	/* el núcleo apunta qué tarea es el servicio justo después de lanzarlo:
 	 * hasta entonces (y para cualquier otro que lo lance), la 153 no vale */
 	for (n = 0; n < 100 && ES_ERROR(sc(SC_SERVICIO, 0, 0, 0)); n++)
@@ -464,12 +1126,36 @@ int servicio_principal(void)
 	n = sc(SC_ARGUMENTOS, (u32)args, sizeof args - 1, 0);
 	args[n < sizeof args ? n : 0] = 0;
 	al_archivo = tiene(args, "registro") != 0;
+	{
+		extern int mq_traza;
+
+		mq_traza = al_archivo && !tiene(args, "acpisintraza");	/* (TERMO) \ACPIESC.TXT */
+	}
 	detalle = tiene(args, "acpidetalle") != 0;
+	/* (HPRADIO) RADIOHP.TXT del arranque de antes, fuera */
+	if (!tiene(args, "sinhpradio"))
+		hp_radio_borra();
 	if ((p = tiene(args, "acpicada=")) != 0)
 		for (cada = 0; *p >= '0' && *p <= '9'; p++)
 			cada = cada * 10 + *p - '0';
 	if (cada < 1 || cada > 600)
 		cada = 10;
+	/* (UEFI) la RSDP, si la dice el núcleo (en hexadecimal) */
+	if ((p = tiene(args, "rsdp=")) != 0) {
+		u32 d = 0;
+
+		for (; (*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'F'); p++)
+			d = d * 16 + (u32)(*p <= '9' ? *p - '0' : *p - 'A' + 10);
+		mq_pon_rsdp(d);
+	}
+	/* (UEFI) y el SMBIOS (mq_smbios) */
+	if ((p = tiene(args, "smbios=")) != 0) {
+		u32 d = 0;
+
+		for (; (*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'F'); p++)
+			d = d * 16 + (u32)(*p <= '9' ? *p - '0' : *p - 'A' + 10);
+		mq_pon_smbios(d);
+	}
 	fin = sc(SC_MAS_MEMORIA, MONTON, 0, 0);
 	if (ES_ERROR(fin)) {
 		static const char m[] = "ACPI: no hay memoria para el servicio\n";
@@ -500,9 +1186,59 @@ int servicio_principal(void)
 		n = nucleo_llamada(LL_PASO, 0);
 		if (!preparado && tarea_quieta()) {
 			preparado = 1;
-			if (apm.fase != FASE_ERROR || mq_rsdp())
+			if (apm.fase != FASE_ERROR || mq_rsdp()) {
 				prepara_energia();
+				/* (HPRADIO) los HP: el Wi-Fi, encendido por la BIOS (WMI 1Bh) */
+				if (!tiene(args, "sinhpradio"))
+					hp_radio(tiene(args, "hpradiosolover") != 0);
+			}
+			reg("ACPI: SMBIOS en %08Xh\n", mq_smbios());	/* (UEFI) */
 			reg("ACPI: el núcleo ha puesto a la vista %u KB de memoria física\n", mq_puestos >> 10);
+			/* (TÁCTIL) las regiones GenericSerialBus por las I2C de modo ACPI
+			 * (la batería del Acer One 10) */
+			if (!tiene(args, "sini2c") && !tiene(args, "singsb"))
+				lpss_gsb();
+			/* (I2CHID) los touchpads HID sobre I2C, para el núcleo (llamada 159);
+			 * (TÁCTIL) y lo de las I2C de modo ACPI, a \I2C.TXT */
+			int aprendido = 0;
+
+			if (!tiene(args, "sini2c")) {
+				static struct pe_i2chid tp[I2CHID_MAX];
+				int k, m = i2chid_busca(tp, I2CHID_MAX);
+
+				for (k = 0; k < m; k++)
+					sc(SC_I2CHID, (u32)&tp[k], 0, 0);
+				sc(SC_I2CHID, 0, 0, 0);
+				aprendido = lpss_aprende(tp, m);
+			}
+			/* (BT-UART) la HSUART de LPSS y su Bluetooth (la RTL8723BS de
+			 * las tabletas Bay Trail), a \UART.TXT para el núcleo sin ACPI */
+			if (!tiene(args, "sinbt") && !tiene(args, "sinuart"))
+				uart_aprende();
+			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
+			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */
+			if (tiene(args, "fichaequipo")) {
+				u32 tablas = ficha_equipo();
+
+				i2c_lista();
+				/* (TÁCTIL 2) la entrada 2 de la memoria del Acer deja el equipo
+				 * sin USB: que diga, en grande, que ya se puede apagar */
+				if (aprendido && tablas) {
+					sc(SC_AVISO, (u32)"Ya est\xA0 aprendido:\napague con el bot\xA2n de encendido", 0, 0);
+					reg("ACPI: \\I2C.TXT y \\EQUIPO guardados: «Ya está aprendido: apague con el botón de encendido», en la pantalla\n");
+				}
+			}
+			/* (SDHCI) las controladoras SD/eMMC de «modo ACPI», para el núcleo
+			 * (llamada 160): el eMMC y la microSD de las tabletas Bay Trail */
+			if (!tiene(args, "sinsdhci")) {
+				static struct pe_sdhci sd[SDHCI_MAX];
+				sdhci_sin_sdio = tiene(args, "sinsdio") != 0;	/* (RTL8723BS) */
+				int k, m = sdhci_busca(sd, SDHCI_MAX);
+
+				for (k = 0; k < m; k++)
+					sc(SC_SDHCI, (u32)&sd[k], 0, 0);
+				sc(SC_SDHCI, 0, 0, 0);
+			}
 		}
 		/* (dispositivos) una vez, con la tarea quieta y ya leída la batería */
 		if (preparado == 1 && apm.fase != FASE_EMPEZANDO && apm.fase != FASE_ERROR && tarea_quieta()) {
@@ -517,6 +1253,7 @@ int servicio_principal(void)
 		}
 		if (preparado)
 			mira_boton();	/* (PANEL) */
+		ta_vuelta();			/* (TERMO) */
 		vacia_registro(1);
 		/* un tic de HSPACPI son 54,9 ms; uno de Hispa-Pentium, 10 */
 		n = n < 0 ? 100 : n * 11 / 2;

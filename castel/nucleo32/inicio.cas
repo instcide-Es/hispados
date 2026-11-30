@@ -679,7 +679,9 @@ módulo Inicio
                 ; cuando se usan, y siempre en Todos los programas > Accesorios
                 ; (PINTURA32, 0.8.8) y Pintura 2, del sistema, como la Pintura de la
                 ; oficina de antes: en Todos los programas > Multimedia
-                si progs[k].carpeta = C_ACCESORIOS o acaba_en_pintura(programa_de(i)) entonces progs[k].rango := SIN_RANGO sino rango := rango + 1 fin
+                ; (REMOTA, 0.8.13) y lo de Sistema («Dejar entrar a Claude», REMOTA.MNU del
+                ; paquete ssh 0.9), tampoco: dejaba fuera a Facturas; va en Sistema
+                si progs[k].carpeta = C_ACCESORIOS o progs[k].carpeta = C_SISTEMA o acaba_en_pintura(programa_de(i)) entonces progs[k].rango := SIN_RANGO sino rango := rango + 1 fin
             fin
             i := i + 1
         fin
@@ -1579,6 +1581,63 @@ módulo Inicio
     ; -------------------------------------------------------------------------
     ;  Fuera
     ; -------------------------------------------------------------------------
+    ; -------------------------------------------------------------------------
+    ;  (TABLETA) Lo mismo para la pantalla de inicio del modo tableta
+    ;  (tableta.cas): la lista de lo que hay, por carpetas
+    ; -------------------------------------------------------------------------
+    público constante N_CARPETAS_T = 11
+    ; las carpetas en el orden de la pantalla de inicio
+    público función carpeta_tableta(i: nat32): nat32
+        según nat16(i)
+            caso 0: devolver C_ACCESORIOS
+            caso 1: devolver C_OFICINA
+            caso 2: devolver C_INTERNET
+            caso 3: devolver C_MULTIMEDIA
+            caso 4: devolver C_JUEGOS
+            caso 5: devolver C_SISTEMA
+            caso 6: devolver C_SEGURIDAD
+            caso 7: devolver C_DESARROLLO
+            caso 8: devolver C_WINDOWS
+            caso 9: devolver C_TERCEROS
+        fin
+        devolver C_OTROS
+    fin
+
+    público función lista_tableta(): nat32
+        si no ini_leído entonces lee_ini() fin
+        hace_lista()
+        devolver n_progs
+    fin
+
+    público función nombre_de_carpeta(c: nat32): puntero a byte
+        devolver nombre_carpeta(c)
+    fin
+
+    ; (los de C_NINGUNA, como Apagar o la Ayuda, no van en ninguna)
+    público función carpeta_prog(k: nat32): nat32
+        si k >= n_progs entonces devolver C_NINGUNA fin
+        devolver progs[k].carpeta
+    fin
+
+    público función nombre_prog(k: nat32): puntero a byte
+        si k >= n_progs entonces devolver "" fin
+        devolver dirección(progs[k].nombre[0])
+    fin
+
+    público función prog_apagado(k: nat32): bool
+        devolver k >= n_progs o progs[k].apagado
+    fin
+
+    ; su icono, de «lado» puntos (el .ICP de 32 x 32, agrandado punto a punto)
+    público función icono_de_prog(ref l: Lienzo, x: ent32, yy: ent32, lado: ent32, k: nat32)
+        si k < n_progs entonces icono_prog(l, x, yy, lado, k) fin
+    fin
+
+    ; lo abre (lo hace el escritorio: hay_pedido)
+    público función lanza_de_tableta(k: nat32)
+        si k < n_progs entonces lanza_prog(k) fin
+    fin
+
     público función abre_inicio()
         si menú_abierto entonces devolver fin
         si no ini_leído entonces lee_ini() fin

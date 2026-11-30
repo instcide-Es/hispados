@@ -67,6 +67,12 @@ typedef struct {
 	u64 tramas_medidas;
 	int objetivo_ms;
 	int cebando;			/* (al empezar y tras buscar) la tarjeta en pausa hasta que haya cola */
+	/* (NO-LLEGA) la cola se queda vacía aunque ya va todo lo por delante que
+	 * puede (OBJETIVO_MAX): el procesador no da para decodificar esto en
+	 * tiempo real (un 486 con un MP3). Sube cada vez que pasa (la vista lo
+	 * dice); no_llega_cancion, en cuál */
+	int no_llega, no_llega_cancion, cortes;
+	u32 t_corte;
 	float *tmp1, *tmp2, *tmp3;
 	int tmp_n;
 	i16 *s16;

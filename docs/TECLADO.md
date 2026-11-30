@@ -9,6 +9,19 @@ Se engancha al aviso de teclado de la BIOS (INT 15h, AH=4Fh: la BIOS lo llama
 desde INT 09h con cada código de rastreo, al pulsar y al soltar). Puede cambiar
 ese código antes de que la BIOS lo procese.
 
+Las teclas le llegan por tres caminos, y en todos funciona igual:
+- **PS/2, o USB llevado por la BIOS** (su emulación): INT 09h -> INT 15h AH=4Fh.
+- **USB llevado por HSPUSB**: si hay 8042, HSPUSB mete el código en él (otra vez
+  INT 09h); si no (los Mac), se lo da por INT 2Fh AX=AD81h.
+- **UEFI, con HispaBIOS** (0.7): el firmware da el carácter de EE. UU.;
+  HispaBIOS vuelve a la tecla y se la da por INT 2Fh AX=AD81h (docs/HISPABIOS.md,
+  «El teclado español con HispaBIOS»). Ahí la tecla de la Ç y la de < > son la
+  misma para el firmware: las dos dan < y >; la ç sale con ´ y luego c.
+
+Al instalarse dice «Teclado: español (SP) instalado.» y dónde están la barra
+(AltGr + º), la @ (AltGr + 2) y la ç. Si no se puede instalar, lo dice en un
+recuadro grande. ´ y luego c da ç (y con Mayús, Ç) en cualquier equipo.
+
 ## Uso
 
 ```

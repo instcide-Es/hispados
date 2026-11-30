@@ -40,6 +40,7 @@ módulo Usb
         usado: bool
         aparato: nat32
         suyo: nat32                             ; su número para su controladora
+        granel: bool                            ; (MÓVIL) es de un extremo a granel (granel_abre)
     fin
 
     público variable aparatos: arreglo [MAX_APARATOS] de Aparato
@@ -55,9 +56,20 @@ módulo Usb
     constante MAX_FALLOS = 8
     tipo Fallo = estructura
         hc_clase, puerto_raíz, padre, puerto, velocidad, punto: nat32
+        código: nat32                           ; (UEFI) el del xHCI en ese paso (Xhci.último_código)
+        leídos: nat32                           ; (UEFI) los octetos que han llegado (o el error)
+        datos: arreglo [8] de byte              ; (UEFI) los 8 primeros de lo leído
+        luego_bien: bool                        ; (UEFI) al reintentarlo (otro reinicio del puerto), sí
+        paquete0, tt: nat32                     ; (UEFI) el paquete del extremo 0 con que se iba; el traductor (dir. y puerto)
     fin
     variable fallos: arreglo [MAX_FALLOS] de Fallo
     público variable n_fallos: nat32
+    ; (RTL8153) la red por USB de cable (CDC-ECM): con «sinredusb» en la línea
+    ; del cargador, no se busca otra configuración (la de siempre, la primera);
+    ; con «usbecm» (las pruebas: el usb-net de QEMU, que da RNDIS en la
+    ; primera), la de ECM aunque la primera sea de una clase que se atiende
+    público variable sin_red_usb: bool
+    público variable prefiere_ecm: bool
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
 
@@ -81,6 +93,7 @@ módulo Usb
         p[7] := n >> 8
         r := T_FALLO
         intentos := 0
+        si n <> 0 y pide yb 0x80 <> 0 entonces llenar(puntero(página + DATOS), 8, 0) fin      ; (UEFI) para ver luego lo que llega (solo si entra: si sale, son los datos)
         mientras r = T_FALLO y intentos < 3 hacer
             si a.hc_clase = HC_XHCI entonces
                 r := Xhci.control(a.hc, a, página, página + DATOS, n, pide yb 0x80 <> 0)
@@ -91,6 +104,7 @@ módulo Usb
             fin
             intentos := intentos + 1
         fin
+        último_r := r                           ; (UEFI)
         devolver r
     fin
 
@@ -162,6 +176,7 @@ módulo Usb
             tubos[t].usado := cierto
             tubos[t].aparato := i
             tubos[t].suyo := s
+            tubos[t].granel := falso
             si t = n_tubos entonces n_tubos := t + 1 fin
         sino si s <> 0xFFFFFFFF entonces
             cierra_suyo(i, s)
@@ -220,6 +235,100 @@ módulo Usb
         devolver Uhci.tubo_datos(aparatos[i].hc, tubos[t].suyo)
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (MÓVIL) Recibir a granel sin esperar (la red por el móvil, usbmovil.cas)
+    ; -------------------------------------------------------------------------
+    ; una tubería para el extremo a granel de entrada e del aparato i: lo que
+    ; se pide por ella (granel_pide) llega mientras tanto, y se mira luego
+    ; (granel_mira). En el xHCI es el anillo del extremo (como las de
+    ; interrupción); en el EHCI, una cola propia en la lista asíncrona; en la
+    ; UHCI, una tubería de la cadena con una fila de TD a granel (una por
+    ; controladora en las dos). Se cierra sola cuando el aparato se va (quita).
+    público función granel_abre(i: nat32, e: nat32): nat32
+        variable t, s: nat32
+        si i >= MAX_APARATOS entonces devolver NINGUNO fin
+        si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver NINGUNO fin
+        si aparatos[i].extremos[e].clase <> 2 o aparatos[i].extremos[e].número yb 0x80 = 0 entonces devolver NINGUNO fin
+        tomar(cerrojo)
+        si aparatos[i].hc_clase = HC_XHCI entonces
+            s := Xhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
+        sino si aparatos[i].hc_clase = HC_EHCI entonces
+            s := Ehci.asinc_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
+        sino
+            s := Uhci.asinc_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
+        fin
+        t := 0
+        mientras t < n_tubos y tubos[t].usado hacer t := t + 1 fin
+        si t >= MAX_TUBOS entonces t := NINGUNO fin
+        si s <> 0xFFFFFFFF y t <> NINGUNO entonces
+            tubos[t].usado := cierto
+            tubos[t].aparato := i
+            tubos[t].suyo := s
+            tubos[t].granel := cierto
+            si t = n_tubos entonces n_tubos := t + 1 fin
+        sino si s <> 0xFFFFFFFF entonces
+            cierra_de(i, s, cierto)
+            t := NINGUNO
+        fin
+        soltar(cerrojo)
+        devolver t
+    fin
+
+    ; pide n octetos (hasta 16 K, en «datos», dirección física de una zona
+    ; seguida que no cruce una frontera de 64 K) por la tubería a granel t
+    público función granel_pide(t: nat32, datos: nat32, n: nat32): bool
+        variable i: nat32
+        si t >= n_tubos entonces devolver falso fin
+        si no tubos[t].usado o no tubos[t].granel entonces devolver falso fin
+        i := tubos[t].aparato
+        si aparatos[i].ido entonces devolver falso fin
+        tomar(cerrojo)
+        si aparatos[i].hc_clase = HC_XHCI entonces
+            Xhci.tubo_pide_en(aparatos[i].hc, tubos[t].suyo, datos, n)
+        sino si aparatos[i].hc_clase = HC_EHCI entonces
+            Ehci.asinc_pide(aparatos[i].hc, tubos[t].suyo, datos, n)
+        sino
+            Uhci.asinc_pide(aparatos[i].hc, tubos[t].suyo, datos, n)
+        fin
+        soltar(cerrojo)
+        devolver cierto
+    fin
+
+    ; ¿ha llegado lo pedido por la tubería a granel t? Los octetos (de los n
+    ; pedidos; un paquete corto acaba antes), T_ESPERA si aún no, o T_FALLO
+    público función granel_mira(t: nat32, n: nat32): ent32
+        variable i: nat32
+        variable r: ent32
+        si t >= n_tubos entonces devolver T_FALLO fin
+        si no tubos[t].usado o no tubos[t].granel entonces devolver T_FALLO fin
+        i := tubos[t].aparato
+        si aparatos[i].ido entonces devolver T_FALLO fin
+        tomar(cerrojo)
+        si aparatos[i].hc_clase = HC_XHCI entonces
+            r := Xhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
+        sino si aparatos[i].hc_clase = HC_EHCI entonces
+            r := Ehci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
+        sino
+            r := Uhci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
+        fin
+        soltar(cerrojo)
+        devolver r
+    fin
+
+    ; cierra la tubería número s (de interrupción o, con «de_granel», a
+    ; granel) de la controladora del aparato i
+    función cierra_de(i: nat32, s: nat32, de_granel: bool)
+        si de_granel y aparatos[i].hc_clase = HC_EHCI entonces
+            Ehci.asinc_cierra(aparatos[i].hc, s)
+        sino si de_granel y aparatos[i].hc_clase = HC_XHCI entonces
+            Xhci.tubo_cierra(aparatos[i].hc, s)
+        sino si de_granel y aparatos[i].hc_clase = HC_UHCI entonces
+            Uhci.asinc_cierra(aparatos[i].hc, s)
+        sino
+            cierra_suyo(i, s)
+        fin
+    fin
+
     ; cierra la tubería número s de la controladora del aparato i
     función cierra_suyo(i: nat32, s: nat32)
         si aparatos[i].hc_clase = HC_XHCI entonces
@@ -258,7 +367,7 @@ módulo Usb
     ; apunta sus interfaces y sus extremos a granel y de interrupción
     función lee_configuración(ref a: Aparato, largo: nat32)
         variable p: puntero a byte
-        variable d, n, clase, interfaz: nat32
+        variable d, n, clase, interfaz, ext_ini: nat32
         variable vale: bool
         p := puntero(página + DATOS)
         a.configuración := p[5]
@@ -267,6 +376,7 @@ módulo Usb
         d := 0
         interfaz := 0
         vale := falso
+        ext_ini := 0
         mientras d + 2 <= largo y p[d] >= 2 y d + p[d] <= largo hacer
             si p[d + 1] = 4 y p[d] >= 9 entonces
                 ; una interfaz (solo su primera variante)
@@ -277,8 +387,20 @@ módulo Usb
                     a.interfaces[n].clase := p[d + 5]
                     a.interfaces[n].subclase := p[d + 6]
                     a.interfaces[n].protocolo := p[d + 7]
+                    a.interfaces[n].alterna := 0
                     interfaz := n
                     a.n_interfaces := n + 1
+                    ext_ini := a.n_extremos
+                sino si p[d + 3] = 1 y p[d + 5] = 0x0A y a.n_interfaces > 0 entonces
+                    ; (MÓVIL) la variante 1 de una interfaz de datos CDC (0Ah)
+                    ; cuya variante 0 no tiene extremos (la de NCM, la de ECM:
+                    ; se pasa a ella con SET_INTERFACE): sus extremos, sí
+                    n := a.n_interfaces - 1
+                    si a.interfaces[n].número = p[d + 2] y a.interfaces[n].clase = 0x0A y a.interfaces[n].alterna = 0 y a.n_extremos = ext_ini entonces
+                        vale := cierto
+                        a.interfaces[n].alterna := 1
+                        interfaz := n
+                    fin
                 fin
             sino si p[d + 1] = 5 y p[d] >= 7 y vale y a.n_extremos < MAX_EXTREMOS entonces
                 clase := p[d + 3] yb 3
@@ -298,10 +420,72 @@ módulo Usb
         fin
     fin
 
+    ; (RTL8153) ¿lleva la configuración leída (en la página, largo octetos)
+    ; una interfaz de CDC-ECM (02/06/00)?
+    función con_ecm(largo: nat32): bool
+        variable p: puntero a byte
+        variable d: nat32
+        p := puntero(página + DATOS)
+        d := 0
+        mientras d + 9 <= largo y p[d] >= 2 y d + p[d] <= largo hacer
+            si p[d + 1] = 4 y p[d + 5] = 2 y p[d + 6] = 6 entonces devolver cierto fin
+            d := d + p[d]
+        fin
+        devolver falso
+    fin
+
+    ; (RTL8153) ¿son todas sus interfaces de la clase «del fabricante» (FFh)?
+    función solo_del_fabricante(largo: nat32): bool
+        variable p: puntero a byte
+        variable d, n: nat32
+        p := puntero(página + DATOS)
+        d := 0
+        n := 0
+        mientras d + 9 <= largo y p[d] >= 2 y d + p[d] <= largo hacer
+            si p[d + 1] = 4 entonces
+                si p[d + 5] <> 0xFF entonces devolver falso fin
+                n := n + 1
+            fin
+            d := d + p[d]
+        fin
+        devolver n > 0
+    fin
+
+    ; (RTL8153) mira las demás configuraciones del aparato (hasta la 8.ª): la
+    ; primera con CDC-ECM queda en la página (y su índice, en conf_índice);
+    ; si no hay, se vuelve a leer la primera. Da lo leído (como haz_control)
+    función busca_ecm(ref a: Aparato, largo0: nat32): ent32
+        variable p: puntero a byte
+        variable k, largo: nat32
+        variable r: ent32
+        p := puntero(página + DATOS)
+        k := 1
+        mientras k < a.n_conf y k < 8 hacer
+            r := haz_control(a, 0x80, PIDE_DESCRIPTOR, 0x0200 ob k, 0, 9)
+            si r >= 9 entonces
+                largo := dato16(dirección(p[2]))
+                si largo > MAX_DATOS entonces largo := MAX_DATOS fin
+                r := haz_control(a, 0x80, PIDE_DESCRIPTOR, 0x0200 ob k, 0, largo)
+                si r >= 9 y con_ecm(nat32(r)) entonces
+                    a.conf_índice := k
+                    devolver r
+                fin
+            fin
+            k := k + 1
+        fin
+        ; (ninguna: la primera, como siempre)
+        r := haz_control(a, 0x80, PIDE_DESCRIPTOR, 0x0200, 0, largo0)
+        devolver r
+    fin
+
     ; el aparato de la ficha i no se deja enumerar: se apunta en qué paso
     ; (1: la dirección; 2 y 3: su descriptor; 4 y 5: su configuración; 6:
     ; los extremos; 7: ponerle la configuración). Da NINGUNO.
+    variable último_r: ent32                    ; (UEFI) lo que dio la última petición de enumera (para el registro)
+
     función no_se_deja(i: nat32, punto: nat32): nat32
+        variable k: nat32
+        variable p: puntero a byte
         ; (lo que se le haya dado, se suelta: la ranura del xHCI, la dirección)
         si aparatos[i].hc_clase = HC_XHCI entonces
             Xhci.quita_aparato(aparatos[i].hc, aparatos[i])
@@ -316,6 +500,16 @@ módulo Usb
             fallos[n_fallos].puerto := aparatos[i].puerto
             fallos[n_fallos].velocidad := aparatos[i].velocidad
             fallos[n_fallos].punto := punto
+            ; (UEFI) cómo ha acabado (el código del xHCI), cuánto ha llegado y lo primero
+            fallos[n_fallos].código := 0
+            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].código := Xhci.último_código fin
+            fallos[n_fallos].leídos := nat32(último_r)
+            p := puntero(página + DATOS)
+            para k desde 0 hasta 7 hacer fallos[n_fallos].datos[k] := p[k] fin
+            fallos[n_fallos].luego_bien := falso
+            fallos[n_fallos].paquete0 := aparatos[i].paquete0
+            fallos[n_fallos].tt := (aparatos[i].tt_dir << 8) ob aparatos[i].tt_puerto
+            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].tt := (aparatos[i].tt_ranura << 8) ob aparatos[i].tt_puerto fin
             n_fallos := n_fallos + 1
         fin
         devolver NINGUNO
@@ -352,6 +546,10 @@ módulo Usb
             caso V_SÚPER: aparatos[i].paquete0 := 512
             si no: aparatos[i].paquete0 := 8
         fin
+        ; (UEFI) en el xHCI, uno de velocidad plena empieza con 64 (como Linux):
+        ; se leen 8 octetos (un paquete corto si su extremo 0 es de 8) y luego
+        ; se le dice lo que diga él (Evaluate Context)
+        si hc_clase = HC_XHCI y velocidad = V_PLENA entonces aparatos[i].paquete0 := 64 fin
         si padre <> SIN_APARATO entonces
             aparatos[i].nivel := aparatos[padre].nivel + 1
             largo := puerto
@@ -375,6 +573,10 @@ módulo Usb
         ; la dirección
         si hc_clase = HC_XHCI entonces
             si no Xhci.nuevo_aparato(hc, aparatos[i]) entonces devolver no_se_deja(i, 1) fin
+            ; (UEFI) el rato que necesita el aparato después de su dirección (la
+            ; norma da 2 ms; con el EHCI ya se esperaban 10, con el xHCI nada,
+            ; y hay ratones y teclados de velocidad plena que no contestaban)
+            espera_ms(10)
         sino
             largo := toma_dir()
             si largo = 0 entonces devolver NINGUNO fin
@@ -400,6 +602,7 @@ módulo Usb
         aparatos[i].clase := p[4]
         aparatos[i].fabricante := dato16(dirección(p[8]))
         aparatos[i].producto := dato16(dirección(p[10]))
+        aparatos[i].n_conf := p[17]
         ; su configuración (la primera): cuánto mide, y entera
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0200, 0, 9)
         si r < 9 entonces devolver no_se_deja(i, 4) fin
@@ -407,6 +610,12 @@ módulo Usb
         si largo > MAX_DATOS entonces largo := MAX_DATOS fin
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0200, 0, largo)
         si r < 9 entonces devolver no_se_deja(i, 5) fin
+        ; (RTL8153) si la primera es solo «del fabricante» (la de Realtek, la de
+        ; su controlador r8152) y otra es de CDC-ECM, esa (como Hispa-64)
+        si aparatos[i].n_conf > 1 y no sin_red_usb y (prefiere_ecm o solo_del_fabricante(nat32(r))) y no con_ecm(nat32(r)) entonces
+            r := busca_ecm(aparatos[i], nat32(r))
+            si r < 9 entonces devolver no_se_deja(i, 5) fin
+        fin
         lee_configuración(aparatos[i], nat32(r))
         si hc_clase = HC_XHCI entonces
             si no Xhci.configura(hc, aparatos[i]) entonces devolver no_se_deja(i, 6) fin
@@ -458,7 +667,22 @@ módulo Usb
 
     ; hay algo en ese puerto del concentrador i: reiniciar el puerto, esperar
     ; a que acabe y enumerarlo. Da su número, o NINGUNO.
+    ; (UEFI) como enumera_o_reintenta, para el puerto de un concentrador: si
+    ; lo que hay no se deja (los aparatos del Bluetooth de los Mac, detrás de
+    ; su concentrador, tardan en estar listos), otro reinicio del puerto y otra vez
     función puerto_de_concentrador(i: nat32, puerto: nat32): nat32
+        variable r, n0: nat32
+        n0 := n_fallos
+        r := puerto_de_concentrador_una(i, puerto)
+        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        espera_ms(100)
+        r := puerto_de_concentrador_una(i, puerto)
+        si r <> NINGUNO entonces fallos[n0].luego_bien := cierto fin
+        si r = NINGUNO y n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
+        devolver r
+    fin
+
+    función puerto_de_concentrador_una(i: nat32, puerto: nat32): nat32
         variable p: puntero a byte
         variable r: ent32
         variable estado, v, vueltas: nat32
@@ -505,9 +729,46 @@ módulo Usb
                     caso HC_EHCI: v := Ehci.puerto_reinicia(hc, p)
                     si no: v := Uhci.puerto_reinicia(hc, p)
                 fin
-                si v <> 0 entonces enumera(hc_clase, hc, p, SIN_APARATO, 0, v) fin
+                si v <> 0 entonces enumera_o_reintenta(hc_clase, hc, p, v) fin       ; (UEFI)
             fin
         fin
+    fin
+
+    ; (UEFI) enumera lo del puerto p de la controladora; si no se deja, otro
+    ; reinicio del puerto, un rato, y otra vez (como Windows y Linux: hay
+    ; aparatos que la primera vez no contestan bien). En el registro queda el
+    ; primer fallo, con «luego sí» si a la segunda ha ido.
+    ; (0.8.10, el ASUS GL553VD: «en el puerto 2 (velocidad plena) no se deja
+    ; enumerar (paso 4)», que en el arranque de antes no salía) hasta dos
+    ; reintentos, el segundo tras medio segundo y con el reinicio más largo
+    ; que da tiempo a los aparatos lentos (como los dos esquemas y los
+    ; reintentos de hub_port_init de Linux)
+    función enumera_o_reintenta(hc_clase: nat32, hc: nat32, p: nat32, v: nat32): nat32
+        variable r, n0, vez: nat32
+        n0 := n_fallos
+        r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
+        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        vez := 1
+        mientras vez <= 2 hacer
+            si vez = 1 entonces espera_ms(100) sino espera_ms(500) fin
+            según hc_clase
+                caso HC_XHCI: v := Xhci.puerto_reinicia(hc, p)
+                caso HC_EHCI: v := Ehci.puerto_reinicia(hc, p)
+                si no: v := Uhci.puerto_reinicia(hc, p)
+            fin
+            si v = 0 entonces romper fin
+            si vez = 1 entonces espera_ms(50) sino espera_ms(200) fin
+            r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
+            si r <> NINGUNO entonces
+                si n_fallos > n0 entonces fallos[n0].luego_bien := cierto fin
+                romper
+            fin
+            vez := vez + 1
+        fin
+        ; (el mismo fallo, una vez; si a la segunda o la tercera ha ido, «luego sí»)
+        si n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
+        si r <> NINGUNO entonces devolver r fin
+        devolver NINGUNO
     fin
 
     ; busca las controladoras USB, las toma y enumera lo que haya
@@ -612,7 +873,7 @@ módulo Usb
             si no: v := Uhci.puerto_reinicia(hc, p)
         fin
         r := NINGUNO
-        si v <> 0 entonces r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v) fin
+        si v <> 0 entonces r := enumera_o_reintenta(hc_clase, hc, p, v) fin        ; (UEFI)
         soltar(cerrojo)
         devolver r
     fin
@@ -696,7 +957,7 @@ módulo Usb
         variable t: nat32
         para t desde 1 hasta n_tubos hacer
             si tubos[t - 1].usado y tubos[t - 1].aparato = i entonces
-                cierra_suyo(i, tubos[t - 1].suyo)
+                cierra_de(i, tubos[t - 1].suyo, tubos[t - 1].granel)     ; (MÓVIL)
                 tubos[t - 1].usado := falso
             fin
         fin
@@ -751,6 +1012,8 @@ módulo Usb
             apunta2(", en el puerto %u (%s)", aparatos[i].puerto_raíz, nat32(nombre_hc(aparatos[i].hc_clase)))
         fin
         si aparatos[i].es_concentrador entonces apunta1(": concentrador de %u puertos", aparatos[i].puertos) fin
+        ; (RTL8153) la configuración, si no es la primera (la de CDC-ECM): la n.ª
+        si aparatos[i].conf_índice <> 0 entonces apunta2("; configuración %u de %u", aparatos[i].conf_índice + 1, aparatos[i].n_conf) fin
         para k desde 1 hasta aparatos[i].n_interfaces hacer
             d[0] := aparatos[i].interfaces[k - 1].clase
             d[1] := aparatos[i].interfaces[k - 1].subclase
@@ -769,15 +1032,116 @@ módulo Usb
     fin
 
     ; dice las controladoras y los aparatos que hay, uno por línea
+    ; (UEFI) qué quiere decir el código con que acaba algo en el xHCI
+    función nombre_código(c: nat32): puntero a byte
+        según c
+            caso 0: devolver "no es del xHCI"
+            caso 1: devolver "bien"
+            caso 3: devolver "babble: más datos de los esperados"
+            caso 4: devolver "error de la transacción"
+            caso 5: devolver "error del TRB"
+            caso 6: devolver "STALL: el aparato dice que no"
+            caso 13: devolver "corto"
+            caso 0xFF: devolver "se pasó el tiempo"
+        fin
+        devolver "otro"
+    fin
+
     público función enseña()
-        variable c, i: nat32
+        variable c, i, k: nat32
         variable d: arreglo [4] de nat32
         c := 0
         mientras c < Xhci.cuántas hacer
             d[0] := pci_leer(xhcis[c].pci, 0) yb 0xFFFF
             d[1] := pci_leer(xhcis[c].pci, 0) >> 16
             d[2] := xhcis[c].puertos
-            apunta("usb: controladora xHCI %04X:%04X, %u puertos\n", d)
+            apunta("usb: controladora xHCI %04X:%04X, %u puertos", d)
+            si Xhci.traspaso[c] = 2 entonces apunta0(" (la BIOS no la soltaba: se le ha quitado)") fin
+            ; (TERMO) sus SMI tras el traspaso (USBLEGCTLSTS: los bits 0-15, a 0)
+            ; y, en las Intel, a quién van los puertos (XUSB2PR D0h y
+            ; USB3_PSSEN D8h; por la BIOS/CSM suelen quedar en el EHCI)
+            si Xhci.traspaso[c] <> 0 entonces apunta1("; traspaso de la BIOS hecho, SMI %08Xh", Xhci.legctl[c]) fin
+            si d[0] = 0x8086 entonces apunta2("; puertos USB 2 al xHCI %Xh, USB 3 %Xh", pci_leer(xhcis[c].pci, 0xD0), pci_leer(xhcis[c].pci, 0xD8)) fin
+            apunta0("\n")
+            c := c + 1
+        fin
+        ; (USB) las zonas de 64 bits que estaban por encima de los 4 GB
+        si movidas <> 0 entonces
+            d[0] := (movida_aparato >> 16) yb 0xFF
+            d[1] := (movida_aparato >> 11) yb 0x1F
+            d[2] := (movida_aparato >> 8) yb 7
+            d[3] := movida_alta
+            apunta("pci: la zona de memoria del %02X:%02X.%u estaba por encima de los 4 GB (%X", d)
+            d[0] := movida_baja
+            d[1] := movida_a
+            d[2] := movida_tam >> 10
+            d[3] := movidas
+            apunta("%08Xh): movida a %08Xh (%u K); movidas, %u\n", d)
+            ; (lo ocupado por encima de la RAM, para ver en un equipo de
+            ; verdad por qué ha ido ahí)
+            apunta0("pci: ocupado:")
+            i := 0
+            k := 0
+            mientras i < n_ocu y k < 24 hacer
+                si ocu_fin[i] > 0x10000000 entonces
+                    d[0] := ocu_base[i]
+                    d[1] := ocu_fin[i] - 1
+                    apunta(" %08X-%08X", d)
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+            apunta0("\n")
+        fin
+        si sin_mover <> 0 entonces
+            d[0] := (sin_mover_aparato >> 16) yb 0xFF
+            d[1] := (sin_mover_aparato >> 11) yb 0x1F
+            d[2] := (sin_mover_aparato >> 8) yb 7
+            d[3] := sin_mover_alta
+            apunta("pci: la zona del %02X:%02X.%u está por encima de los 4 GB (%Xh...) y no se ha podido mover debajo", d)
+            según sin_mover_por
+                caso 1: apunta0(": no es del bus 0")
+                caso 2: apunta0(": demasiado grande")
+                caso 3: apunta0(": no hay hueco libre")
+                caso 4: apunta0(": no se deja")
+            fin
+            apunta0("\n")
+        fin
+        ; (I2CHID) las zonas sin poner (a 0) a las que se ha dado dirección
+        si asignadas <> 0 entonces
+            d[0] := (asignada_aparato >> 16) yb 0xFF
+            d[1] := (asignada_aparato >> 11) yb 0x1F
+            d[2] := (asignada_aparato >> 8) yb 7
+            d[3] := asignada_reg
+            apunta("pci: la zona del %02X:%02X.%u (registro %02Xh", d)
+            d[0] := asignada_cruda
+            d[1] := asignada_alta
+            d[2] := asignada_a
+            d[3] := asignada_tam >> 10
+            apunta(": %08Xh, alta %Xh) estaba sin poner: puesta en %08Xh (%u K)", d)
+            apunta1("; puestas, %u\n", asignadas)
+        fin
+        si sin_asignar <> 0 entonces
+            d[0] := (sin_asignar_aparato >> 16) yb 0xFF
+            d[1] := (sin_asignar_aparato >> 11) yb 0x1F
+            d[2] := (sin_asignar_aparato >> 8) yb 7
+            apunta("pci: la zona del %02X:%02X.%u está sin poner y no se le ha podido dar dirección", d)
+            según sin_asignar_por
+                caso 1: apunta0(": no es del bus 0")
+                caso 2: apunta0(": demasiado grande")
+                caso 3: apunta0(": no hay hueco libre")
+                caso 4: apunta0(": no se deja")
+            fin
+            apunta0("\n")
+        fin
+        ; (USB) las xHCI que no se han podido poner en marcha, y en qué paso
+        c := 0
+        mientras c < Xhci.fallidas y c < Xhci.MAX_FALLIDAS hacer
+            d[0] := pci_leer(Xhci.fallida_pci[c], 0) yb 0xFFFF
+            d[1] := pci_leer(Xhci.fallida_pci[c], 0) >> 16
+            d[2] := nat32(Xhci.fallida_paso[c])
+            d[3] := Xhci.fallida_dato[c]
+            apunta("usb: controladora xHCI %04X:%04X NO se ha podido poner en marcha: %s (%08Xh)\n", d)
             c := c + 1
         fin
         c := 0
@@ -787,6 +1151,8 @@ módulo Usb
             d[2] := ehcis[c].puertos
             apunta("usb: controladora EHCI %04X:%04X, %u puertos", d)
             si ehcis[c].cedidos <> 0 entonces apunta1(" (%u cedidos a las compañeras: aparatos de USB 1.x)", ehcis[c].cedidos) fin
+            si Ehci.traspaso[c] = 2 entonces apunta0(" (la BIOS no la soltaba: se le ha quitado)") fin
+            si Ehci.traspaso[c] <> 0 entonces apunta1("; traspaso de la BIOS hecho, SMI %08Xh", Ehci.legctl[c]) fin
             apunta0("\n")
             c := c + 1
         fin
@@ -809,6 +1175,22 @@ módulo Usb
             si fallos[i - 1].padre <> SIN_APARATO entonces
                 apunta2(": puerto %u del concentrador %u", fallos[i - 1].puerto, fallos[i - 1].padre)
             fin
+            ; (UEFI) cómo ha acabado y lo que ha llegado, para saber qué pasa
+            si fallos[i - 1].hc_clase = HC_XHCI entonces
+                d[0] := fallos[i - 1].código
+                d[1] := nat32(nombre_código(fallos[i - 1].código))
+                apunta("; código xHCI %u (%s)", d)
+            fin
+            d[0] := fallos[i - 1].leídos
+            d[1] := fallos[i - 1].paquete0
+            d[2] := fallos[i - 1].tt >> 8
+            d[3] := fallos[i - 1].tt yb 0xFF
+            apunta("; dio %d; extremo 0 de %u; traductor %u, puerto %u", d)
+            para k desde 0 hasta 7 hacer
+                d[0] := fallos[i - 1].datos[k]
+                si k = 0 entonces apunta("; lo leído: %02X", d) sino apunta(" %02X", d) fin
+            fin
+            si fallos[i - 1].luego_bien entonces apunta0("; al reintentarlo, sí") fin
             apunta0("\n")
         fin
     fin

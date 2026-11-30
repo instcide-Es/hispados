@@ -228,13 +228,18 @@ módulo Zonas
             copiar(destino, "atrasado ")
             n := nat32(s)
         fin
-        si n >= 86400 entonces
-            d[0] := n div 86400
-            d[1] := (n mod 86400) div 3600
+        ; (0.8.16) en días y horas, a la hora más cercana; en horas y minutos,
+        ; al minuto más cercano (antes, truncado: con el reloj un pelo por
+        ; delante, dos días justos salían «1 d 23 h»)
+        si n >= 86400 - 1800 entonces
+            n := (n + 1800) div 3600
+            d[0] := n div 24
+            d[1] := n mod 24
             formatear(dirección(destino[longitud(destino)]), 28, "%u d %u h", d)
-        sino si n >= 3600 entonces
-            d[0] := n div 3600
-            d[1] := (n mod 3600) div 60
+        sino si n >= 3600 - 30 entonces
+            n := (n + 30) div 60
+            d[0] := n div 60
+            d[1] := n mod 60
             formatear(dirección(destino[longitud(destino)]), 28, "%u h %u min", d)
         sino si n >= 60 entonces
             d[0] := n div 60

@@ -6474,11 +6474,18 @@ escribir_car:
 """,
 }
 
-# modelo núcleo: la salida va al puerto serie (COM1) y a la pantalla de texto
+# modelo núcleo: la salida va al puerto serie (COM1) y a la pantalla de texto.
+# (0.8.15) Con C_salida_gancho puesto (la dirección de una función de Castel
+# con (puntero, octetos), p. ej. la del cerrojo por líneas de Hispa-Pentium,
+# consola.cas), la salida pasa por ella; castel_salida_directa, sin él
 APOYO_NUCLEO = {
     'castel_salida': r"""
-; castel_salida: escribe ECX octetos desde ESI (puerto serie y pantalla)
+; castel_salida: escribe ECX octetos desde ESI (puerto serie y pantalla); con
+; C_salida_gancho, por esa función: (ESI, ECX), con todo conservado
 castel_salida:
+    cmp dword [C_salida_gancho], 0
+    jne castel_salida_gancho
+castel_salida_directa:
     jecxz .fin
 .otra:
     lodsb
@@ -6486,6 +6493,19 @@ castel_salida:
     loop .otra
 .fin:
     ret
+castel_salida_gancho:
+    pushad
+    push ecx
+    push esi
+    mov eax, [C_salida_gancho]
+    call eax
+    popad
+    add esi, ecx
+    xor ecx, ecx
+    ret
+    align 4, db 0
+C_salida_gancho:
+    dd 0
 """,
     'castel_pon_car': r"""
 ; castel_pon_car: la letra de AL, al puerto serie COM1 y a la pantalla de texto
@@ -6642,6 +6662,28 @@ C_multiboot:
 ; sitio para pedirle al cargador un modo gráfico (clase, ancho, alto y bits
 ; por punto): a cero y sin su bandera, no se pide (nucleo32/modo_grafico.py)
     dd 0, 0, 0, 0
+; (UEFI) la cabecera multiboot2 (GRUB EFI: «multiboot2»): las mismas
+; direcciones y la misma entrada, y la pantalla que deje el firmware (GOP;
+; la etiqueta 5 es optativa: sin ancho ni alto, la que diga gfxpayload).
+; Mide 88 octetos; la suma, ya hecha: -(0xE85250D6 + 88)
+    align 8, db 0
+C_multiboot2:
+    dd 0xE85250D6, 0
+    dd 88
+    dd 0x17ADAED2
+    dw 2, 0
+    dd 24
+    dd C_multiboot2, C_ini, _datos_fin, _vacio_fin
+    dw 3, 0
+    dd 12
+    dd C_arranque
+    dd 0
+    dw 5, 1
+    dd 20
+    dd 0, 0, 32
+    dd 0
+    dw 0, 0
+    dd 8
 ; la tabla de descriptores: código (0x08) y datos (0x10), planos, de 4 GB
 C_gdt:
     dd 0, 0

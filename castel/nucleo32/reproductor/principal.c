@@ -71,10 +71,40 @@ int es_opcion(const char *a)
 	return a[0] == '/' && (so_separador() != '/' || !strchr(a + 1, '/'));
 }
 
+/* (CD-MÚSICA) «E:\PISTA05.CDA» (una pista de un CD de música, como la
+ * enseña Mi equipo): el número de la pista (y la letra); 0 si no es eso */
+int pista_cda(const char *a, char *letra)
+{
+	size_t n = strlen(a);
+	const char *p;
+	int num = 0;
+
+	if (n < 8 || !((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) || a[1] != ':' || (a[2] != '\\' && a[2] != '/'))
+		return 0;
+	if (!igual_sin_caja(a + n - 4, ".CDA"))
+		return 0;
+	for (p = a + 3; p < a + n - 4; p++)
+		if (*p >= '0' && *p <= '9')
+			num = num * 10 + (*p - '0');
+	if (num < 1 || num > 99)
+		return 0;
+	*letra = (char)mayus(a[0]);
+	return num;
+}
+
 /* añade lo que diga el argumento (un archivo, una carpeta, una lista, un CD) */
 int anade_argumento(lista *l, const char *a)
 {
 	int carpeta = 0;
+	char letra;
+
+	if (pista_cda(a, &letra)) {
+		/* (CD-MÚSICA) una pista: el CD entero (vista.c empieza por ella) */
+		so_toc t;
+
+		if (!so_cd_toc(letra, &t) && t.pistas)
+			return lista_anade_cd(l, letra, &t);
+	}
 
 	if (((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) && a[1] == ':' && !a[2]) {
 		/* una unidad: si es un CD de música, sus pistas */
@@ -178,6 +208,126 @@ static int prueba_cd(char letra, u32 lba, u32 n)
 		    b[i * 2352], b[i * 2352 + 1], b[i * 2352 + 11]);
 		so_dice(s);
 	}
+	return 0;
+}
+
+/* (CD-MÚSICA) /CD: espera (hasta un minuto) a que haya un CD de música en
+ * algún lector, apunta lo que ve en \CDMUSICA.LOG de la unidad del programa
+ * (los lectores, la tabla de las pistas y si la extracción digital va) y lo
+ * pone a sonar. Para probar el lector de un equipo (la memoria de prueba del
+ * ASUS): da la letra, o 0 si no hay ningún CD de música. */
+static so_archivo *cd_log;
+
+static void cd_apunta(const char *t)
+{
+	so_dice(t);
+	if (cd_log) {
+		char c[600];
+		int i, k = 0;
+
+		/* (en el archivo, con CR LF y en la página del sistema) */
+		so_de_utf8(t, c, sizeof c);
+		for (i = 0; c[i]; i++)
+			if (c[i] == '\n') {
+				if (k < i)
+					so_escribe(cd_log, c + k, (u32)(i - k));
+				so_escribe(cd_log, "\r\n", 2);
+				k = i + 1;
+			}
+		if (c[k])
+			so_escribe(cd_log, c + k, (u32)strlen(c + k));
+	}
+}
+
+static char espera_cd(void)
+{
+	char letras[8], t[300], ruta[MAX_RUTA];
+	static so_toc toc;
+	static u8 b[2352 * 13];
+	int n, i, k, vez;
+
+	so_carpeta_propia(ruta, sizeof ruta);
+	if (ruta[0] && ruta[1] == ':') {
+		ruta[3] = 0;
+		anade(ruta, sizeof ruta, "CDMUSICA.LOG");
+		cd_log = so_crea(ruta);
+	}
+	cd_apunta("REPRODUCE /CD: el Reproductor de Hispa-Pentium buscando un CD de música\n");
+	for (vez = 0; vez < 60; vez++) {
+		n = so_lectores_cd(letras, (int)sizeof letras);
+		if (vez == 0) {
+			fmt(t, sizeof t, "Lectores de CD o DVD: %d", n);
+			for (i = 0; i < n; i++) {
+				char x[8];
+
+				fmt(x, sizeof x, " %c:", letras[i]);
+				anade(t, sizeof t, x);
+			}
+			anade(t, sizeof t, "\n");
+			cd_apunta(t);
+		}
+		for (i = 0; i < n; i++) {
+			u32 t0, ms;
+			int bien;
+
+			if (so_cd_toc(letras[i], &toc) || !toc.pistas || (toc.pista[0].control & 4))
+				continue;
+			fmt(t, sizeof t, "CD de música en %c: %d pistas\n", letras[i], toc.pistas);
+			cd_apunta(t);
+			for (k = 0; k < toc.pistas; k++) {
+				u32 sec = toc.pista[k + 1].lba - toc.pista[k].lba;
+
+				fmt(t, sizeof t, "  pista %2u: desde el sector %6u, %2u:%02u (%s)\n", toc.pista[k].numero, toc.pista[k].lba,
+				    sec / 75 / 60, sec / 75 % 60, toc.pista[k].control & 4 ? "de datos" : "de sonido");
+				cd_apunta(t);
+			}
+			fmt(t, sizeof t, "  final del disco: sector %u\n", toc.pista[toc.pistas].lba);
+			cd_apunta(t);
+			/* la extracción digital: 13 sectores del principio de la pista 1 */
+			t0 = so_ms();
+			bien = !so_cd_lee(letras[i], toc.pista[0].lba, 13, b);
+			ms = so_ms() - t0;
+			if (bien) {
+				u32 j, distintos = 0;
+
+				for (j = 1; j < sizeof b; j++)
+					distintos += b[j] != b[0];
+				fmt(t, sizeof t, "Extracción digital (READ CD, 2352 octetos por sector): BIEN, 13 sectores en %u ms%s\n", ms,
+				    distintos ? "" : " (pero todo ceros: ¿un silencio al principio?)");
+			} else
+				fmt(t, sizeof t, "Extracción digital (READ CD): FALLA (el lector no la da: así no puede sonar)\n");
+			cd_apunta(t);
+			/* (el servicio de sonido puede no estar en marcha hasta que
+			 * alguien abre un canal: se abre uno y se cierra; hasta 10 s) */
+			for (k = 0; k < 20 && !so_hz_tarjeta(); k++) {
+				if (so_sonido_abre(44100)) {
+					u32 j;
+
+					for (j = 0; j < 10 && !so_hz_tarjeta(); j++)
+						so_duerme(200);
+					so_sonido_cierra();
+					break;
+				}
+				so_duerme(500);
+			}
+			if (so_hz_tarjeta())
+				fmt(t, sizeof t, "Tarjeta de sonido (SONIDO.BIN): a %u Hz. Ahora suena la pista 1: diga a Carlos si se oye.\n", so_hz_tarjeta());
+			else
+				fmt(t, sizeof t, "Tarjeta de sonido: NINGUNA (SONIDO.BIN no la ha encontrado): no puede sonar\n");
+			cd_apunta(t);
+			if (cd_log)
+				so_cierra(cd_log);
+			cd_log = NULL;
+			return letras[i];
+		}
+		if (vez == 0)
+			cd_apunta("Todavía no hay ningún CD de música (espero hasta un minuto: ponga el CD)...\n");
+		so_duerme(1000);
+	}
+	cd_apunta("No se ha encontrado ningún CD de música en un minuto.\n");
+	if (cd_log)
+		so_cierra(cd_log);
+	cd_log = NULL;
 	return 0;
 }
 
@@ -293,7 +443,7 @@ int principal(void)
 	static lista l;
 	char a[MAX_RUTA], eq[32] = "";
 	const char *p;
-	int volumen = 80, ventana = 0, medir = 0, fundido = 0;
+	int volumen = 80, ventana = 0, medir = 0, fundido = 0, con_cd = 0;
 	float velocidad = 1;
 
 	so_argumentos(args, sizeof args);
@@ -321,6 +471,8 @@ int principal(void)
 				ventana = 0;
 			else if (igual_sin_caja(a, "/MIDE"))
 				medir = 1;
+			else if (igual_sin_caja(a, "/CD"))
+				con_cd = 1;	/* (CD-MÚSICA) esperar un CD de música y tocarlo */
 			else if (igual_sin_caja(a, "/VOLUMEN")) {
 				p = trozo(p, a, sizeof a);
 				volumen = a_entero(a);
@@ -361,8 +513,9 @@ int principal(void)
 				fundido = a_entero(a);
 			} else if (igual_sin_caja(a, "/?") || igual_sin_caja(a, "/AYUDA")) {
 				so_dice("REPRODUCE [archivo|carpeta|lista|D:] ... [/ALEATORIO] [/REPITE] [/VOLUMEN n] [/EQ Rock]\n"
-					"          [/VELOCIDAD 1,5] [/FUNDIDO s] [/VENTANA] [/MIDE]\n"
+					"          [/VELOCIDAD 1,5] [/FUNDIDO s] [/VENTANA] [/MIDE] [/CD]\n"
 					"Suenan MP3, MP2, OGG, FLAC, WAV, MOD, XM, S3M, IT y los CD de música (y sus imágenes .CUE).\n"
+					"/CD: espera un CD de música, apunta lo que ve en \\CDMUSICA.LOG y lo toca.\n"
 					"Espacio: pausa. N y P: siguiente y anterior. Flechas: 10 s. + y -: volumen. Q: salir.\n");
 				return 0;
 			}
@@ -372,6 +525,23 @@ int principal(void)
 			anade_argumento(&l, a);
 		else {
 			/* (para la ventana: se le pasan tal cual) */
+		}
+	}
+	if (con_cd) {
+		/* (CD-MÚSICA) la letra del CD, delante de lo demás (sin el /CD) */
+		char letra = espera_cd(), nuevo[sizeof args];
+		char *q;
+
+		if (!letra)
+			return 1;
+		while ((q = strstr(args, "/CD")) || (q = strstr(args, "/cd")))
+			memmove(q, q + 3, strlen(q + 3) + 1);
+		fmt(nuevo, sizeof nuevo, "%c: %s", letra, args);
+		copia(args, sizeof args, nuevo);
+		if (!ventana || medir) {
+			char u[4] = { letra, ':', 0, 0 };
+
+			anade_argumento(&l, u);
 		}
 	}
 	if (ventana && !medir)

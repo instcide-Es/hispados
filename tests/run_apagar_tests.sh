@@ -450,10 +450,14 @@ for arq in 64 32; do
   cp "$U386" $T/u.img; tests/tools/sinmenu.sh $T/u.img > /dev/null
   printf '@ECHO OFF\r\nCOPY C:\\HISPADOS\\EQUIPO.COM C:\\COPIA.COM\r\nECHO escrito justo antes de apagar> C:\\ANTES.TXT\r\nAPAGAR\r\n' > $T/GUARDA.BAT
   mcopy -o -i $T/u.img@@$UOFF $T/GUARDA.BAT ::GUARDA.BAT
+  printf '@APAGAR /INFO\r\n' > $T/INFO.BAT
+  mcopy -o -i $T/u.img@@$UOFF $T/INFO.BAT ::INFO.BAT
   uarranca "$O" $Q
   espera 'C:\\>' 120 || ko "uefi$arq: no llega a C:\\>"
   sleep 1
-  orden 'APAGAR /INFO' 3
+  # (con HispaBIOS 0.7 lo de la línea serie también pasa por TECLADO SP, como
+  # el teclado del firmware: la «/» no llega como «/»; va en INFO.BAT)
+  orden 'INFO' 3
   orden 'GUARDA'
   if termina 30; then ok "uefi$arq: QEMU se apaga solo ($(segundos) s)"; else ko "uefi$arq: no se ha apagado"; fi
   cierra; uconsola

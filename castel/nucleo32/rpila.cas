@@ -482,6 +482,9 @@ módulo Rpila
             para i desde 0 hasta MAX_PING - 1 hacer
                 si pings[i].usado y pings[i].ip = de y pings[i].número = lee16(p + 6) entonces
                     t := ahora_us() - pings[i].salió
+                    ; (MÓVIL) el 8253 ya ha vuelto a empezar y su tic aún no ha
+                    ; llegado (ahora_us va unos ms atrás): salía «tiempo=4294961 ms»
+                    si t >= 0x80000000 entonces t := 0 fin
                     contestar(pings[i].hueco, pings[i].serie, t, 0, ttl, nulo, 0)
                     pings[i].usado := falso
                 fin
@@ -575,6 +578,12 @@ módulo Rpila
         u.n := u.n - n
     fin
 
+    ; (AUDITORÍA P3) se salta «n» octetos de la cola
+    función tira_de_cola(u: puntero a Puerto_udp, n: nat32)
+        u.sacados := (u.sacados + n) mod COLA_UDP
+        u.n := u.n - n
+    fin
+
     ; da lo primero de la cola a quien esperaba
     función udp_entrega(u: puntero a Puerto_udp)
         variable cab: arreglo [12] de byte
@@ -584,7 +593,14 @@ módulo Rpila
         ip := lee_ip(dirección(cab[0]))
         puerto := lee32(dirección(cab[4]))
         largo := lee32(dirección(cab[8]))
-        saca_de_cola(u, dirección(udp[0]), largo)
+        ; (AUDITORÍA P3) como mucho lo que cabe en «udp»; lo de más se tira
+        si largo > 1480 entonces
+            saca_de_cola(u, dirección(udp[0]), 1480)
+            tira_de_cola(u, largo - 1480)
+            largo := 1480
+        sino
+            saca_de_cola(u, dirección(udp[0]), largo)
+        fin
         dado := largo
         si dado > u.p_cabe entonces dado := u.p_cabe fin
         contestar(u.p_hueco, u.p_serie, dado, ip, puerto, dirección(udp[0]), dado)
@@ -604,13 +620,17 @@ módulo Rpila
             devolver
         fin
         si de = dns y ip_a = mi_ip y lee16(p) = 53 y a >= 0xC000 y a < 0xC100 entonces
-            entra_dns(p + 8, largo - 8)
+            entra_dns(p + 8, largo - 8, a)
             devolver
         fin
         para i desde 0 hasta MAX_UDP - 1 hacer
             u := dirección(udps[i])
             si u.usado y u.puerto = a entonces
                 largo := largo - 8
+                ; (AUDITORÍA P3) un datagrama de más de 1472 octetos no cabe en
+                ; «udp» (1480): por cable no llega (las tarjetas cortan a 1518),
+                ; pero sí por el Wi-Fi (hasta 2304) o por un túnel. Fuera
+                si largo > 1472 entonces devolver fin
                 si u.n + largo + 12 > COLA_UDP entonces devolver fin     ; (no cabe: fuera)
                 pon_ip(dirección(cab[0]), de)
                 pon32(dirección(cab[4]), lee16(p))
@@ -818,6 +838,7 @@ módulo Rpila
 
     función entra_dhcp(p: puntero a byte, n: nat32)
         variable i, clase_m, op, largo, ofrecida, srv, m, r, d, c: nat32
+        variable repetido: bool
         si n < 240 o p[0] <> 2 o lee32(p + 4) <> dhcp_xid o lee32(p + 236) <> 0x63825363 entonces devolver fin
         si comparar_memoria(p + 28, mac, 6) <> 0 entonces devolver fin
         ofrecida := lee_ip(p + 16)
@@ -857,6 +878,10 @@ módulo Rpila
             dhcp_manda(3)
             dhcp_próximo := ahora() + 200
         sino si clase_m = 5 y (dhcp_estado = D_PIDIENDO o dhcp_estado = D_HECHO) entonces
+            ; (0.8.10, el ASUS: las líneas de DHCP salían dos veces) un ACK
+            ; repetido (el de la petición mandada otra vez, o una renovación)
+            ; con lo mismo de antes no se dice otra vez
+            repetido := dhcp_estado = D_HECHO y ofrecida = ip_de_antes y r = puerta_de_antes
             ; (CORTES) ¿otra IP, u otra puerta, que las que se tenían?
             si ip_de_antes <> 0 y (ofrecida <> ip_de_antes o (r <> 0 y r <> puerta_de_antes)) entonces
                 red_cambió := cierto
@@ -879,7 +904,7 @@ módulo Rpila
             si c = 0 o c > 172800 entonces c := 172800 fin
             si c < 120 entonces c := 120 fin
             dhcp_próximo := ahora() + (c div 2) * 100
-            apunta_ip()
+            si no repetido entonces apunta_ip() fin
             ; que la red sepa quién somos (y quien la tenga ya, que conteste)
             arp(1, mi_ip, nulo)
             si puerta <> 0 entonces arp(1, puerta, nulo) fin
@@ -940,6 +965,7 @@ módulo Rpila
     tipo Pregunta = estructura
         usado: bool
         hueco, serie, id, límite, próximo, intentos: nat32
+        puerto: nat32                           ; (AUDITORÍA P4) de dónde sale, al azar (0xC000 a 0xC0FF)
         nombre: arreglo [128] de byte
     fin
     variable preguntas: arreglo [MAX_DNS] de Pregunta
@@ -980,7 +1006,7 @@ módulo Rpila
         pon16(dirección(dnsm[n]), 1)            ; A
         pon16(dirección(dnsm[n + 2]), 1)        ; IN
         n := n + 4
-        udp_enviar(dns, 0xC000 + (q.id yb 0xFF), 53, dirección(dnsm[0]), n)
+        udp_enviar(dns, q.puerto, 53, dirección(dnsm[0]), n)
         q.intentos := q.intentos + 1
         q.próximo := ahora() + 150
     fin
@@ -1016,8 +1042,17 @@ módulo Rpila
         q.usado := cierto
         q.hueco := hueco
         q.serie := serie
-        dns_id := dns_id + 1
-        q.id := ((ahora() yb 0xFF) << 8) ob ((dns_id * 8 + k) yb 0xFF)
+        ; (AUDITORÍA P4) el id (16 bits) y el puerto (8 bits) al azar, cada uno
+        ; por su lado: antes salían del reloj y de un contador, y quien
+        ; mandara respuestas falsas los adivinaba. El id, distinto del de las
+        ; otras preguntas en marcha
+        mientras cierto hacer
+            q.id := al_azar() yb 0xFFFF
+            i := 0
+            mientras i < MAX_DNS y (i = k o no preguntas[i].usado o preguntas[i].id <> q.id) hacer i := i + 1 fin
+            si i = MAX_DNS entonces romper fin
+        fin
+        q.puerto := 0xC000 + (al_azar() yb 0xFF)
         q.límite := ahora() + espera
         q.intentos := 0
         copiar_hasta(dirección(q.nombre[0]), nombre, 128)
@@ -1034,14 +1069,14 @@ módulo Rpila
         devolver n
     fin
 
-    función entra_dns(p: puntero a byte, n: nat32)
+    función entra_dns(p: puntero a byte, n: nat32, a_puerto: nat32)
         variable i, k, id, preguntas_n, respuestas, clase_m, largo, ip: nat32
         variable q: puntero a Pregunta
         si n < 12 entonces devolver fin
         id := lee16(p)
         q := nulo
         para k desde 0 hasta MAX_DNS - 1 hacer
-            si preguntas[k].usado y preguntas[k].id = id entonces q := dirección(preguntas[k]) fin
+            si preguntas[k].usado y preguntas[k].id = id y preguntas[k].puerto = a_puerto entonces q := dirección(preguntas[k]) fin
         fin
         si q = nulo entonces devolver fin
         si lee16(p + 2) yb 0x8000 = 0 entonces devolver fin

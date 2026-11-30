@@ -28,6 +28,7 @@ static inline uint32_t sc(uint32_t n, uint32_t a, uint32_t b, uint32_t c)
 #define SC_LARGO 13
 #define SC_ARGUMENTOS 14
 #define SC_DATO 15
+#define SC_USUARIOS 200  /* (AUDITORÍA P6) 4: la carpeta del usuario («\\USUARIOS\\<c>») */
 #define SC_MEMORIA 17
 #define SC_ESCRIBIR_ARCHIVO 18
 #define SC_MOVER 19

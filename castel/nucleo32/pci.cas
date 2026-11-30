@@ -9,7 +9,7 @@
 ; =============================================================================
 módulo Pci
 
-    importar Cpu
+    importar Cpu, Multiboot, Textos32
 
     constante DIRECCIÓN = 0xCF8
     constante DATOS = 0xCFC
@@ -155,15 +155,380 @@ módulo Pci
         devolver NO_HAY_PCI
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (USB) Las zonas de 64 bits por encima de los 4 GB. Los Intel nuevos (el
+    ;  ThinkPad E14 de Raptor Lake por UEFI, el Monovate de Tiger Lake por la
+    ;  BIOS) y OVMF ponen la zona de memoria del xHCI (y de otros) por encima
+    ;  de los 4 GB, donde el núcleo, de 32 bits y sin PAE, no llega: sin USB
+    ;  (ni teclado, ni ratón, ni la memoria X:). Se mueve debajo, a un hueco
+    ;  libre: fuera del mapa de memoria (lo libre y lo reservado, que es donde
+    ;  están la configuración PCIe, la memoria de la gráfica...), de las zonas
+    ;  de los demás aparatos y de las ventanas de los puentes, y por debajo de
+    ;  FC000000h (lo de más arriba es del chipset: el P2SB oculto en
+    ;  FD000000h, el PMC, el HPET, los APIC, la BIOS). Primero, justo encima
+    ;  de las zonas que ha puesto el firmware (que es donde reparte las de 32
+    ;  bits, dentro de la ventana del puente raíz); si no, de arriba abajo.
+    ;  Solo los aparatos del bus 0 (los del chipset: sin puente por medio, la
+    ;  dirección les llega sin más).
+    ;  (I2CHID) Y las zonas SIN PONER (a 0): los firmware de Tiger Lake y
+    ;  Raptor Lake (el Monovate 14.1, el ThinkPad E14 Gen 5) no les dan
+    ;  dirección a las controladoras I2C (LPSS) que no usan ellos; Linux se
+    ;  la da (pci_assign_unassigned_resources). Aquí igual: el mismo hueco
+    ;  libre, se pone y se apunta (asigna_zona).
+    ; -------------------------------------------------------------------------
+    constante MAX_OCUPADAS = 96
+    constante TECHO = 0xFC000000
+    público variable ocu_base, ocu_fin: arreglo [MAX_OCUPADAS] de nat32   ; (lo ocupado, visto al mover la última: para el registro)
+    público variable n_ocu: nat32
+    variable zonas_desde, zonas_hasta: nat32    ; lo que abarcan las zonas de 32 bits de los aparatos (lo que ha repartido el firmware)
+    público variable movidas: nat32             ; las zonas movidas debajo de los 4 GB
+    público variable movida_aparato, movida_alta, movida_baja, movida_a, movida_tam: nat32   ; la última
+    público variable sin_mover: nat32           ; las que estaban arriba y no se han podido mover
+    público variable sin_mover_aparato, sin_mover_alta, sin_mover_por: nat32   ; la última (por: 1 otro bus, 2 tamaño, 3 sin hueco, 4 no se deja)
+    público variable asignadas: nat32           ; las zonas sin poner (a 0) a las que se les ha dado dirección
+    público variable asignada_aparato, asignada_reg, asignada_cruda, asignada_alta, asignada_a, asignada_tam: nat32   ; la última (cruda: lo que decía el registro)
+    público variable sin_asignar: nat32         ; las que estaban sin poner y no se han podido poner
+    público variable sin_asignar_aparato, sin_asignar_por: nat32   ; la última (por: 1 otro bus, 2 tamaño, 3 sin hueco, 4 no se deja)
+
+    ; lo de un aparato (no del mapa): también cuenta para lo que abarcan
+    función ocupa_aparato(b: nat32, f: nat32)
+        si f <= b o b < 0x10000000 o f > TECHO entonces
+            ocupa(b, f)
+            devolver
+        fin
+        si zonas_desde = 0 o b < zonas_desde entonces zonas_desde := b fin
+        si f > zonas_hasta entonces zonas_hasta := f fin
+        ocupa(b, f)
+    fin
+
+    función ocupa(b: nat32, f: nat32)
+        si f <= b o n_ocu >= MAX_OCUPADAS entonces devolver fin
+        ocu_base[n_ocu] := b
+        ocu_fin[n_ocu] := f
+        n_ocu := n_ocu + 1
+    fin
+
+    ; lo que mide la zona del registro reg del aparato a (como Linux: con su
+    ; memoria apagada un momento y sin interrupciones). 0 si mide 4 GB o más
+    ; (o no se deja medir)
+    función mide_zona(a: nat32, reg: nat32, de64: bool): nat32
+        variable orden, lo, hi, t, th, ints: nat32
+        ints := sin_interrupciones()
+        orden := pci_leer16(a, PCI_ORDEN)
+        pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
+        lo := pci_leer(a, reg)
+        pci_escribir(a, reg, 0xFFFFFFFF)
+        t := pci_leer(a, reg) yb 0xFFFFFFF0
+        pci_escribir(a, reg, lo)
+        th := 0xFFFFFFFF
+        si de64 entonces
+            hi := pci_leer(a, reg + 4)
+            pci_escribir(a, reg + 4, 0xFFFFFFFF)
+            th := pci_leer(a, reg + 4)
+            pci_escribir(a, reg + 4, hi)
+        fin
+        pci_escribir16(a, PCI_ORDEN, orden)
+        reponer(ints)
+        si th <> 0xFFFFFFFF o t = 0 entonces devolver 0 fin
+        devolver (nob t) + 1
+    fin
+
+    ; (AUDITORÍA V3) ¿de qué aparato del PCI es la zona [base, base + largo)?
+    ; Su clase y subclase (0xCCSS: 0805 una controladora SD, 0C80 las de
+    ; LPSS), o 0xFFFFFFFF si no es de ninguno. Para lo que dice un archivo
+    ; del disco (\I2C.TXT, \SDHCI.TXT): que no sea la zona de otro aparato
+    ; (la del xHCI, la del AHCI: con DMA)
+    público función clase_de_la_zona(base: nat32, largo: nat32): nat32
+        variable a, cab, k, v, hi, b, f: nat32
+        a := pci_busca(0, 0, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            cab := pci_leer8(a, 0x0E) yb 0x7F
+            si cab = 0 entonces
+                k := 0
+                mientras k < 6 hacer
+                    v := pci_leer(a, PCI_BAR0 + k * 4)
+                    hi := 0
+                    si v yb 1 = 0 y (v yb 6) = 4 y k < 5 entonces hi := pci_leer(a, PCI_BAR0 + k * 4 + 4) fin
+                    si v yb 1 = 0 y hi = 0 y (v yb 0xFFFFFFF0) <> 0 entonces
+                        b := v yb 0xFFFFFFF0
+                        f := fin_de_zona(b, mide_zona(a, PCI_BAR0 + k * 4, (v yb 6) = 4))
+                        si base < f y base + largo > b entonces devolver (pci_leer(a, PCI_CLASE) >> 16) fin
+                    fin
+                    si v yb 1 = 0 y (v yb 6) = 4 entonces k := k + 1 fin
+                    k := k + 1
+                fin
+            fin
+            a := pci_busca(0, 0, a)
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; el final de la zona puesta en b, que mide t (0: no se sabe: hasta su
+    ; alineación, que es lo más que puede medir)
+    función fin_de_zona(b: nat32, t: nat32): nat32
+        si t = 0 entonces t := b yb (0 - b) fin
+        si t = 0 o b + t < b entonces devolver 0xFFFFFFFF fin
+        devolver b + t
+    fin
+
+    ; lo ocupado: el mapa de memoria, las zonas de los aparatos (menos la que
+    ; se mueve) y las ventanas de los puentes
+    función mira_ocupadas(propio: nat32, reg: nat32)
+        variable i, n, a, cab, k, v, hi, b, l, f: nat32
+        variable r: puntero a Región
+        n_ocu := 0
+        zonas_desde := 0
+        zonas_hasta := 0
+        n := regiones()
+        para i desde 0 hasta n hacer
+            si i < n entonces
+                r := región(i)
+                si r.base_alta = 0 entonces
+                    f := r.base + r.largo
+                    si r.largo_alto <> 0 o f < r.base entonces f := 0xFFFFFFFF fin
+                    ocupa(r.base, f)
+                fin
+            fin
+        fin
+        a := pci_busca(0, 0, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            cab := pci_leer8(a, 0x0E) yb 0x7F
+            n := 6
+            si cab = 1 entonces
+                n := 2
+                ; las ventanas de memoria del puente (la normal y la prefetchable, sus 32 bits bajos)
+                v := pci_leer(a, 0x20)
+                b := (v yb 0xFFF0) << 16
+                l := (v yb 0xFFF00000) ob 0xFFFFF
+                si l > b entonces ocupa_aparato(b, l + 1) fin
+                v := pci_leer(a, 0x24)
+                si pci_leer(a, 0x2C) = 0 entonces
+                    b := (v yb 0xFFF0) << 16
+                    l := (v yb 0xFFF00000) ob 0xFFFFF
+                    si l > b entonces ocupa_aparato(b, l + 1) fin
+                fin
+            sino si cab <> 0 entonces
+                n := 0
+            fin
+            k := 0
+            mientras k < n hacer
+                v := pci_leer(a, PCI_BAR0 + k * 4)
+                hi := 0
+                si v yb 1 = 0 y (v yb 6) = 4 y k + 1 < n entonces hi := pci_leer(a, PCI_BAR0 + k * 4 + 4) fin
+                si v yb 1 = 0 y hi = 0 y (v yb 0xFFFFFFF0) <> 0 y no (a = propio y PCI_BAR0 + k * 4 = reg) entonces
+                    ocupa_aparato(v yb 0xFFFFFFF0, fin_de_zona(v yb 0xFFFFFFF0, mide_zona(a, PCI_BAR0 + k * 4, (v yb 6) = 4)))
+                fin
+                si v yb 1 = 0 y (v yb 6) = 4 entonces k := k + 1 fin
+                k := k + 1
+            fin
+            a := pci_busca(0, 0, a)
+        fin
+    fin
+
+    función libre(b: nat32, t: nat32): bool
+        variable i: nat32
+        si b < 0x10000000 o b + t < b o b + t > TECHO entonces devolver falso fin
+        i := 0
+        mientras i < n_ocu hacer
+            si b < ocu_fin[i] y ocu_base[i] < b + t entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; un hueco libre debajo de los 4 GB para una zona de «t» octetos (ya
+    ; redondeado a 4 K o más) del registro «reg» del aparato a; 0 si no hay
+    función busca_hueco(a: nat32, reg: nat32, t: nat32): nat32
+        variable c, i, techo_ram, f: nat32
+        variable r: puntero a Región
+        mira_ocupadas(a, reg)
+        ; lo más alto de la memoria libre por debajo de los 4 GB
+        techo_ram := 0
+        para i desde 0 hasta regiones() hacer
+            si i < regiones() entonces
+                r := región(i)
+                si r.base_alta = 0 y r.clase = LIBRE y r.largo_alto = 0 entonces
+                    f := r.base + r.largo
+                    si f > r.base y f > techo_ram entonces techo_ram := f fin
+                fin
+            fin
+        fin
+        c := 0
+        ; 1. en un hueco entre las zonas que ha repartido el firmware: ahí
+        ; seguro que llega (está dentro de la ventana del puente raíz)
+        si zonas_hasta > zonas_desde entonces
+            f := (zonas_desde + t - 1) yb (0 - t)
+            mientras c = 0 y f <> 0 y f + t <= zonas_hasta hacer
+                si libre(f, t) entonces c := f sino f := f + t fin
+            fin
+            ; 2. justo encima de ellas
+            f := (zonas_hasta + t - 1) yb (0 - t)
+            mientras c = 0 y f <> 0 y f + t <= TECHO hacer
+                si libre(f, t) entonces c := f sino f := f + t fin
+            fin
+            ; 3. justo debajo
+            si zonas_desde >= t entonces f := (zonas_desde - t) yb (0 - t) sino f := 0 fin
+            mientras c = 0 y f > techo_ram y f >= 0x10000000 hacer
+                si libre(f, t) entonces c := f sino f := f - t fin
+            fin
+        fin
+        ; 4. si no hay ninguna (raro), de arriba abajo
+        si c = 0 entonces
+            f := (TECHO - t) yb (0 - t)
+            mientras c = 0 y f > techo_ram y f >= 0x10000000 hacer
+                si libre(f, t) entonces c := f sino f := f - t fin
+            fin
+        fin
+        devolver c
+    fin
+
+    ; pone la zona del registro reg del aparato en c (con la memoria del
+    ; aparato apagada un momento); cierto si se ha quedado puesta
+    función pon_zona(a: nat32, reg: nat32, lo: nat32, de64: bool, c: nat32): bool
+        variable orden: nat32
+        orden := pci_leer16(a, PCI_ORDEN)
+        pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
+        pci_escribir(a, reg, (lo yb 0xF) ob c)
+        si de64 entonces pci_escribir(a, reg + 4, 0) fin
+        pci_escribir16(a, PCI_ORDEN, orden)
+        si (pci_leer(a, reg) yb 0xFFFFFFF0) <> c entonces devolver falso fin
+        si de64 y pci_leer(a, reg + 4) <> 0 entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; mueve debajo de los 4 GB la zona de 64 bits del registro «reg» del
+    ; aparato a, que está arriba (alta: su parte alta). Da la nueva, o 0.
+    función baja_zona(a: nat32, reg: nat32, alta: nat32): nat32
+        variable lo, hi, t, c: nat32
+        sin_mover_aparato := a
+        sin_mover_alta := alta
+        si (a >> 16) yb 0xFF <> 0 entonces
+            sin_mover := sin_mover + 1
+            sin_mover_por := 1
+            devolver 0
+        fin
+        lo := pci_leer(a, reg)
+        hi := pci_leer(a, reg + 4)
+        t := mide_zona(a, reg, cierto)
+        si t = 0 o t > 0x4000000 entonces
+            sin_mover := sin_mover + 1
+            sin_mover_por := 2
+            devolver 0
+        fin
+        si t < 0x1000 entonces t := 0x1000 fin
+        c := busca_hueco(a, reg, t)
+        si c = 0 entonces
+            sin_mover := sin_mover + 1
+            sin_mover_por := 3
+            devolver 0
+        fin
+        si no pon_zona(a, reg, lo, cierto, c) entonces
+            sin_mover := sin_mover + 1
+            sin_mover_por := 4
+            devolver 0
+        fin
+        movidas := movidas + 1
+        movida_aparato := a
+        movida_alta := hi
+        movida_baja := lo yb 0xFFFFFFF0
+        movida_a := c
+        movida_tam := t
+        devolver c
+    fin
+
+    ; (I2CHID) la zona del registro «reg» del aparato a está sin poner (a
+    ; 0): se le da dirección, debajo de los 4 GB. Da cuál, o 0 (también si
+    ; el registro no tiene zona: no se deja medir).
+    función asigna_zona(a: nat32, reg: nat32): nat32
+        variable lo, hi, t, c: nat32
+        variable de64: bool
+        lo := pci_leer(a, reg)
+        de64 := (lo yb 6) = 4 y reg < PCI_BAR0 + 20
+        hi := 0
+        si de64 entonces hi := pci_leer(a, reg + 4) fin
+        t := mide_zona(a, reg, de64)
+        si t = 0 entonces devolver 0 fin           ; (no hay zona en ese registro)
+        sin_asignar_aparato := a
+        si (a >> 16) yb 0xFF <> 0 entonces
+            sin_asignar := sin_asignar + 1
+            sin_asignar_por := 1
+            devolver 0
+        fin
+        si t > 0x4000000 entonces
+            sin_asignar := sin_asignar + 1
+            sin_asignar_por := 2
+            devolver 0
+        fin
+        si t < 0x1000 entonces t := 0x1000 fin
+        c := busca_hueco(a, reg, t)
+        si c = 0 entonces
+            sin_asignar := sin_asignar + 1
+            sin_asignar_por := 3
+            devolver 0
+        fin
+        si no pon_zona(a, reg, lo, de64, c) entonces
+            sin_asignar := sin_asignar + 1
+            sin_asignar_por := 4
+            devolver 0
+        fin
+        asignadas := asignadas + 1
+        asignada_aparato := a
+        asignada_reg := reg
+        asignada_cruda := lo
+        asignada_alta := hi
+        asignada_a := c
+        asignada_tam := t
+        devolver c
+    fin
+
+    ; (pruebas) «pci=cero»: la zona 0 de las controladoras USB (clase 0C03),
+    ; a 0, como dejan los firmware de Tiger Lake las de las I2C; «pci=arriba»:
+    ; la de 64 bits, en lo alto (la parte alta a 1, como las del xHCI del
+    ; Monovate). Solo en QEMU: así se ve que se ponen solas y que el USB va.
+    variable probadas: arreglo [8] de nat32
+    variable n_probadas: nat32
+    función prueba_zona(a: nat32, n: nat32)
+        variable i, v, orden: nat32
+        si n <> 0 o (pci_leer(a, PCI_CLASE) >> 16) <> 0x0C03 entonces devolver fin
+        si buscar(línea_del_cargador(), "pci=") = nulo entonces devolver fin
+        para i desde 0 hasta n_probadas hacer
+            si i < n_probadas y probadas[i] = a entonces devolver fin
+        fin
+        si n_probadas < 8 entonces
+            probadas[n_probadas] := a
+            n_probadas := n_probadas + 1
+        fin
+        v := pci_leer(a, PCI_BAR0)
+        si v yb 1 <> 0 entonces devolver fin
+        orden := pci_leer16(a, PCI_ORDEN)
+        si buscar(línea_del_cargador(), "pci=cero") <> nulo entonces
+            pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
+            pci_escribir(a, PCI_BAR0, v yb 0xF)
+            si (v yb 6) = 4 entonces pci_escribir(a, PCI_BAR0 + 4, 0) fin
+            pci_escribir16(a, PCI_ORDEN, orden)
+        sino si buscar(línea_del_cargador(), "pci=arriba") <> nulo y (v yb 6) = 4 entonces
+            pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
+            pci_escribir(a, PCI_BAR0 + 4, 1)
+            pci_escribir16(a, PCI_ORDEN, orden)
+        fin
+    fin
+
     ; la dirección de memoria del registro base número n (0 a 5) del aparato;
-    ; 0 si es de puertos, no está puesta o cae por encima de los 4 GB
+    ; 0 si es de puertos o no tiene zona. (USB) Si es de 64 bits y está por
+    ; encima de los 4 GB, se mueve debajo (baja_zona); (I2CHID) si está sin
+    ; poner (a 0), se le da dirección (asigna_zona); 0 si no se puede.
     público función pci_memoria(a: nat32, n: nat32): nat32
-        variable v: nat32
+        variable v, hi: nat32
+        prueba_zona(a, n)
         v := pci_leer(a, PCI_BAR0 + n * 4)
         si v yb 1 <> 0 entonces devolver 0 fin
+        hi := 0
         si (v yb 6) = 4 y n < 5 entonces
-            si pci_leer(a, PCI_BAR0 + n * 4 + 4) <> 0 entonces devolver 0 fin
+            hi := pci_leer(a, PCI_BAR0 + n * 4 + 4)
+            si hi <> 0 entonces devolver baja_zona(a, PCI_BAR0 + n * 4, hi) fin
         fin
+        ; (I2CHID) sin poner: se le da dirección (asigna_zona)
+        si (v yb 0xFFFFFFF0) = 0 entonces devolver asigna_zona(a, PCI_BAR0 + n * 4) fin
         devolver v yb 0xFFFFFFF0
     fin
 

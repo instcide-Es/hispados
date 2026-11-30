@@ -35,6 +35,10 @@ int orto_bien(const u32 *p, u32 n);
 /* las propuestas (hasta max, ORTO_SUG a lo más): cada una acabada en 0, la
  * más probable primero, con las mayúsculas de la tecleada. Da cuántas */
 int orto_sugiere(const u32 *p, u32 n, u32 sug[][ORTO_LARGO + 1], int max);
+/* (TABLETA) completar: las palabras del diccionario que empiezan por lo
+ * tecleado (las más cortas primero; sin la tecleada), con sus mayúsculas.
+ * Da cuántas (hasta max, ORTO_SUG a lo más). Para el teclado en pantalla */
+int orto_completa(const u32 *p, u32 n, u32 sug[][ORTO_LARGO + 1], int max);
 /* lo más que ha andado la última búsqueda de propuestas (para medir) */
 u32 orto_pasos(void);
 

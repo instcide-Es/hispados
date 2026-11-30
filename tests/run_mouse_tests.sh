@@ -213,7 +213,7 @@ t_teclado() {
   caso "teclado con el ratón moviéndose"
   qemu g_teclado 60
   check "Vía directa (8042, IRQ 12). Ratón PS/2 con rueda (IntelliMouse) preparado."
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "REM abcdefghijklmnopqrstuvwxyz0123456789 ñáÑç"
   if grep -qE "paquetes=[1-9][0-9]+  descartes=0 " $T/log.txt; then echo "  OK   paquetes del ratón mientras se tecleaba, ninguno roto"; else echo "  FAIL paquetes del ratón mientras se tecleaba"; cfail=1; fi
   fin

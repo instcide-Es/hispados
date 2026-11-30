@@ -1,0 +1,98 @@
+; =============================================================================
+;  ucampos.cas - (TABLETA) CAMPOS.BIN, «Prueba del teclado en pantalla»: un
+;  programa de ventana (con controles.cas) con dos campos de texto, uno
+;  arriba y otro abajo del todo (el que tiene el foco al empezar: el teclado
+;  en pantalla lo taparía, y la ventana tiene que subir). Dice por el puerto
+;  serie lo que hay en el campo cada vez que cambia («campos: «...»») y los
+;  pasos de la rueda que le llegan (el dedo, en el modo tableta). Es lo que
+;  usan las pruebas (castel/pruebas_tableta.sh) y sirve para probar el
+;  teclado en pantalla en un equipo de verdad (la memoria del Acer).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UCampos
+
+    modelo usuario
+
+    importar Llamadas, Controles, Textos32, Formato
+
+    constante ID_ARRIBA = 1
+    constante ID_ABAJO = 2
+    constante ID_CERRAR = 3
+    variable tamaño_: nat32 = T_GRANDE
+    variable arriba: arreglo [80] de byte
+    variable abajo: arreglo [80] de byte
+    variable ruedas: ent32
+
+    función pinta()
+        variable vueltas: nat32
+        variable yy: ent32
+        variable t: arreglo [60] de byte
+        vueltas := 0
+        mientras vueltas < 2 hacer
+            empezar_controles()
+            caja(0, 0, ancho, alto, C_FONDO)
+            negrita(LA, 2 * E + LA div 2, "Prueba del teclado en pantalla", C_TINTA)
+            yy := 2 * E + LA div 2 + LT + 3 * E
+            yy := yy + campo(ID_ARRIBA, LA, yy, ancho - 2 * LA, "Arriba", arriba, falso) + 4 * E
+            formatear(t, 60, "La rueda (o el dedo): %d pasos", puntero(nat32(dirección(ruedas))))
+            Controles.texto(LA, yy, t, C_SUAVE)
+            Controles.texto(LA, yy + LT + E, "Toque el campo de abajo: el teclado en pantalla no debe taparlo", C_SUAVE)
+            botón(ID_CERRAR, ancho - ancho_botón("Cerrar") - LA, yy + 2 * LT + 3 * E, "Cerrar", falso, falso)
+            ; el de abajo, abajo del todo
+            campo(ID_ABAJO, LA, alto - LT * 3 - 6 * E, ancho - 2 * LA, "Abajo (escriba aqu\xA1)", abajo, falso)
+            si no asegurar_foco() entonces romper fin
+            vueltas := vueltas + 1
+        fin
+        volcar()
+    fin
+
+    función dice(t: puntero a byte)
+        escribir("campos: \xAE")
+        escribir(t)
+        escribir("\xAF\n")
+    fin
+
+    función principal(): byte
+        variable s: Suceso
+        variable id: nat32
+        si no preparar("Prueba del teclado en pantalla", tamaño_, falso) entonces
+            escribir("campos: hace falta el escritorio\n")
+            devolver 1
+        fin
+        arriba[0] := 0
+        abajo[0] := 0
+        foco := ID_ABAJO
+        pinta()
+        escribir("campos: en marcha\n")
+        mientras suceso(v, s, cierto) hacer
+            si s.clase = EV_TECLA entonces
+                si s.a = '\t' o s.a = TECLA_MAYÚS_TAB entonces
+                    pasar_foco(s.a = '\t')
+                sino si foco = ID_ARRIBA entonces
+                    si campo_tecla(arriba, 80, s.a) entonces dice(arriba) fin
+                sino si foco = ID_ABAJO entonces
+                    si campo_tecla(abajo, 80, s.a) entonces dice(abajo) fin
+                sino si s.a = '\n' y foco = ID_CERRAR entonces
+                    devolver 0
+                fin
+                pinta()
+            sino si s.clase = EV_RATÓN_BAJA y s.c yb BOTÓN_IZQUIERDO <> 0 entonces
+                id := control_en(ent32(s.a), ent32(s.b))
+                si id = ID_CERRAR entonces devolver 0 fin
+                si id <> 0 entonces foco := id fin
+                pinta()
+            sino si s.clase = EV_RUEDA entonces
+                si s.c yb 0x80 <> 0 entonces ruedas := ruedas - ent32(256 - (s.c yb 0xFF)) sino ruedas := ruedas + ent32(s.c yb 0xFF) fin
+                imprimir1("campos: rueda %d\n", nat32(ruedas))
+                pinta()
+            sino si s.clase = EV_TAMAÑO entonces
+                nuevo_tamaño(ent32(s.a), ent32(s.b), tamaño_)
+                pinta()
+            sino si s.clase = EV_CERRAR entonces
+                devolver 0
+            fin
+        fin
+        devolver 0
+    fin
+
+fin UCampos.

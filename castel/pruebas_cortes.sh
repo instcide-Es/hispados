@@ -21,6 +21,11 @@
 #     filter-buffer de QEMU que se queda las tramas), cortada a los 35 s.
 #  3. PAQUETES INSTALA un .HPQ de 3 MB de Internet con el enlace caído a
 #     mitad: sigue, comprueba el SHA-256 del catálogo e instala.
+#  3 bis. (PAQ-SIGUE) PAQUETES sigue donde se cortó: muchos cortes, el
+#     servidor sin Range, el octeto cambiado (manda el SHA-256 del
+#     catálogo firmado), lo bajado a medias la vez siguiente (.PAR y .PAS),
+#     el catálogo que cambia (lo de antes no vale) y lo bajado entero que no
+#     se llegó a instalar (no se baja otra vez).
 #  4. La ventana «Programas y actualizaciones»: «Cancelar» (Esc) con la
 #     descarga parada (el servidor callado) corta en menos de 2 s, la
 #     ventana responde y no queda nada a medias; y «Reiniciar» del menú
@@ -111,7 +116,7 @@ mcopy -i $K/d.img $K/f/TCPESP.BIN :: || hechos=0
 arranca_servidor() {
   [ -n "${SPID:-}" ] && { kill $SPID 2> /dev/null; wait $SPID 2> /dev/null; }
   rm -f $K/srv/puerto $K/srv/pedidos $K/srv/servidos
-  python3 -I $AQUI/nucleo32/servidor_cortes.py $K/srv $K/raiz > $K/srv.txt 2>&1 &
+  python3 -I $AQUI/nucleo32/servidor_cortes.py $K/srv ${1:-$K/raiz} > $K/srv.txt 2>&1 &
   SPID=$!
   for _ in $(seq 100); do [ -s $K/srv/puerto ] && break; sleep 0.1; done
   U=http://10.0.2.2:$(cat $K/srv/puerto 2> /dev/null)
@@ -142,6 +147,21 @@ if grep -q '^/rst/grande.bin bytes=[0-9]*-$' $K/srv/pedidos && grep -q '^/calla/
   && grep -q '^/norango/grande.bin bytes=' $K/srv/pedidos && [ "$(grep -c '^/cierra/grande.bin' $K/srv/pedidos)" = 2 ]; then
   ok "al servidor, el resto se le pide con «Range: bytes=N-» (y «If-Range»): una vez por corte"
 else ko "lo que se le pide al servidor no es lo que toca:"; sed 's/^/        /' $K/srv/pedidos; fi
+# (0.8.10, ESCMES.HPQ «al 12 %» en el HP Mini) DESCARGAR que no puede acabar
+# (el servidor corta y luego dice 503): lo bajado se queda en MUERE.PAR; la
+# vez siguiente, con la misma dirección, sigue desde ahí (Range e If-Range)
+cp $K/d.img $K/d1b.img
+ESCRIBE=1 DISCO=$K/d1b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "descargar $U/muere/grande.bin muere.bin" ":pausa 12" "dir muere.*" "descargar $U/muere/grande.bin muere.bin" ":pausa 10" "dir muere.*" > $K/d1b.sal 2>&1
+tr -d '\r' < $K/d1b.sal > $K/d1b.txt
+S=$K/d1b.txt
+mira "(0.8.10) sin poder acabar (cortada y luego 503): lo bajado queda en MUERE.PAR; la vez siguiente, se sigue desde ahí y acaba" \
+  "^DESCARGAR: no se ha bajado nada (el servidor ha dicho 503)\.$" "^DESCARGAR: lo bajado (1500000 octetos) queda en muere\.PAR: la próxima vez se sigue desde ahí\.$" \
+  "^DESCARGAR: se sigue con lo bajado otra vez (1500000 octetos, de muere\.PAR)\.$" "^Se sigue desde el octeto 1500000 (de 3000000)" "^Hecho: muere\.bin, 3000000 octetos"
+if [ "$(grep -c '^/muere/grande.bin bytes=1500000-$' $K/srv/pedidos)" = 2 ] && saca $K/d1b.img MUERE.BIN $K/x.bin && cmp -s $K/x.bin $K/srv/grande.bin \
+  && ! mdir -b -i $K/d1b.img 2> /dev/null | grep -qi 'MUERE\.PA[RI]'; then
+  ok "y lo bajado así es igual, octeto a octeto, al del servidor (el resto, pedido con Range las dos veces; sin .PAR ni .PAI al acabar)"
+else ko "seguir con el .PAR no da el archivo bueno:"; grep muere $K/srv/pedidos | sed 's/^/        /'; mdir -b -i $K/d1b.img 2> /dev/null | grep -i muere | sed 's/^/        /'; fi
 iguales=1
 for f in CIERRA RST NORANGO CALLA LENTO; do saca $K/d1.img $f.BIN $K/x.bin && cmp -s $K/x.bin $K/srv/grande.bin || { iguales=0; echo "        $f.BIN no es igual"; }; done
 sano $K/d1.img
@@ -194,6 +214,94 @@ if saca $K/s3.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT &
   ok "en el disco: \\DATOS\\GRANDE.DAT igual al del paquete, BAJADAS sin restos y el disco sano"
 else ko "lo instalado tras el corte no queda bien:"; mdir -/ -b -i $K/s3.img :: | sed 's/^/        /' | head -10; fi
 
+# 3 bis. (PAQ-SIGUE, Acer One 10 por Wi-Fi: «Actualizar todo» baja Escudo,
+# se corta y «tiene que empezar de 0 a descargar algo que ya tendría que
+# tener») PAQUETES sigue donde se cortó: el servidor que corta muchas veces
+# (cada 400 K: más cortes que intentos, pero avanzando), el que no deja
+# seguir (200 con todo), el que manda un octeto cambiado (el SHA-256 del
+# catálogo firmado manda: otra vez desde el principio), lo bajado a medias
+# que se sigue OTRA VEZ que se pide (.PAR con su .PAS), el .PAR que no vale
+# porque el catálogo ha cambiado (otra suma) y lo bajado entero que no se
+# llegó a instalar (otro no se pudo bajar): la próxima vez no se baja
+arranca_servidor
+cp $K/sis.img $K/s8.img
+ESCRIBE=1 SATA=$K/s8.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "paquetes instala grande /desde=$U/varias/pentium/" ":hasta 120 1 instalado grande 1" ":pausa 1" \
+  "paquetes instala grande2 /desde=$U/estropea/pentium/" ":hasta 120 1 instalado grande2 1" ":pausa 1" "paquetes lista" ":pausa 2" > $K/s8.sal 2>&1
+tr -d '\r' < $K/s8.sal > $K/s8.txt
+S=$K/s8.txt
+r=$(grep -c '^/varias/pentium/GRANDE.HPQ ' $K/srv/pedidos)
+mira "(PAQ-SIGUE) el servidor corta cada 400 K ($r pedidos): cada vez sigue desde donde iba (los intentos se cuentan sin avanzar), comprueba el SHA-256 e instala" \
+  "^Se sigue desde el octeto 2[0-9]* (de 3000[0-9]*)" "^Hecho: C:.HISPA.PAQUETES.BAJADAS.GRANDE\.HPQ, 3000[0-9]* octetos" "^  instalado grande 1\.0$"
+if [ "${r:-0}" -ge 7 ] && [ "$(grep '^/varias/pentium/GRANDE.HPQ ' $K/srv/pedidos | grep -c ' bytes=[0-9]*-$')" = $((r - 1)) ] && saca $K/s8.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT; then
+  ok "con $((r - 1)) cortes, el resto siempre con «Range: bytes=N-», y lo instalado igual, octeto a octeto, al del paquete"
+else ko "con el servidor que corta muchas veces no sale bien ($r pedidos):"; grep '^/varias' $K/srv/pedidos | sed 's/^/        /'; fi
+mira "(PAQ-SIGUE) el servidor manda un octeto cambiado (mide lo mismo): el SHA-256 del catálogo firmado manda: se borra, se baja otra vez desde el principio e instala" \
+  "^paquetes: lo bajado de GRANDE2\.HPQ no es lo del catálogo firmado (no mide lo mismo o su SHA-256 no es el suyo): se borra y se baja otra vez desde el principio$" "^  instalado grande2 1\.0$"
+if [ "$(grep -c '^/estropea/pentium/GRANDE2.HPQ -$' $K/srv/pedidos)" = 2 ] && saca $K/s8.img DATOS/GRANDE2.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE2.DAT \
+  && ! mdir -/ -b -i $K/s8.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | grep -q 'HPQ\|PAR\|PAI\|PAS' && sano $K/s8.img; then
+  ok "(dos veces entero, sin Range); lo instalado es el bueno; BAJADAS sin restos (ni .PAR, ni .PAI, ni .PAS) y el disco sano"
+else ko "tras el octeto cambiado no queda bien:"; grep '^/estropea' $K/srv/pedidos | sed 's/^/        /'; mdir -/ -b -i $K/s8.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | sed 's/^/        /'; fi
+# el que no deja seguir (no hace caso de Range: 200 con todo)
+cp $K/sis.img $K/s9.img
+ESCRIBE=1 SATA=$K/s9.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "paquetes instala grande /desde=$U/norango/pentium/" ":hasta 120 1 instalado grande 1" ":pausa 2" > $K/s9.sal 2>&1
+tr -d '\r' < $K/s9.sal > $K/s9.txt
+S=$K/s9.txt
+mira "(PAQ-SIGUE) el servidor no deja seguir (contesta 200 con todo): se empieza de nuevo, el SHA-256 cuadra e instala" \
+  "^DESCARGAR: el servidor no deja seguir desde donde iba (o el archivo ha cambiado): se empieza de nuevo\.$" "^  instalado grande 1\.0$"
+# lo bajado a medias, la vez siguiente; y el catálogo que cambia
+mkdir -p $K/raiz2 $K/f2
+cp $K/raiz/* $K/raiz2/
+arranca_servidor $K/raiz2
+cp $K/sis.img $K/s10.img
+ESCRIBE=1 SATA=$K/s10.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "paquetes instala grande /desde=$U/muere/pentium/" ":hasta 120 1 queda guardado" ":pausa 1" "dir c:\\hispa\\paquetes\\bajadas" ":pausa 1" \
+  "paquetes instala grande /desde=$U/muere/pentium/" ":hasta 120 1 instalado grande 1" ":pausa 1" \
+  "paquetes instala grande2 /desde=$U/muere/pentium/" ":hasta 120 2 queda guardado" ":pausa 2" > $K/s10.sal 2>&1
+tr -d '\r' < $K/s10.sal > $K/s10.txt
+S=$K/s10.txt
+mira "(PAQ-SIGUE) DESCARGA no puede acabar (cortada y luego 503): PAQUETES lo dice y lo bajado queda (GRANDE.PAR, con GRANDE.PAI y GRANDE.PAS)" \
+  "^paquetes: lo bajado de GRANDE\.HPQ (1,4 MB de 2,8 MB) queda guardado: al volver a probar, sigue donde se cortó$" "^GRANDE  *PAR  *1500[0-9]* " "^GRANDE  *PAS " "^GRANDE  *PAI "
+mira "(PAQ-SIGUE) la vez siguiente, «Sigue donde se cortó» (el mismo catálogo): el resto con Range, el SHA-256 cuadra e instala" \
+  "^Sigue donde se cortó: GRANDE\.HPQ (1,4 MB de 2,8 MB)$" "^DESCARGAR: se sigue con lo bajado otra vez (1500[0-9]* octetos, de C:.HISPA.PAQUETES.BAJADAS.GRANDE\.PAR)\.$" \
+  "^Se sigue desde el octeto 1500[0-9]* (de 3000[0-9]*)" "^  instalado grande 1\.0$"
+if [ "$(grep -c '^/muere/pentium/GRANDE.HPQ bytes=1500[0-9]*-$' $K/srv/pedidos)" = 2 ] && saca $K/s10.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT; then
+  ok "(el resto, pedido desde la mitad las dos veces) y lo instalado, igual octeto a octeto al del paquete"
+else ko "seguir con lo bajado otra vez no da el paquete bueno:"; grep '^/muere/pentium/GRANDE.HPQ' $K/srv/pedidos | sed 's/^/        /'; fi
+# el catálogo cambia (grande2 1.1, con otros datos): lo de antes no vale
+head -c 2600000 /dev/urandom > $K/f2/GRANDE2.DAT
+( cd $K/f2 && $HPQ crea $K/raiz2/GRANDE2.HPQ --nombre grande2 --version 1.1 --tipo herramientas --descripcion 'Otro grande (el nuevo)' GRANDE2.DAT='\DATOS\GRANDE2.DAT' \
+  && $HPQ catalogo $K/raiz2 --clave $K/prueba.key ) > $K/hpq2.txt 2>&1 || ko "no se ha podido hacer el catálogo nuevo: $(tail -n 2 $K/hpq2.txt)"
+: > $K/srv/pedidos
+ESCRIBE=1 SATA=$K/s10.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "paquetes instala grande2 /desde=$U/muere/pentium/" ":hasta 120 1 instalado grande2 1" ":pausa 1" "paquetes lista" ":pausa 2" > $K/s10b.sal 2>&1
+tr -d '\r' < $K/s10b.sal > $K/s10b.txt
+S=$K/s10b.txt
+mira "(PAQ-SIGUE) el catálogo cambia (grande2 1.1, otra suma): lo bajado a medias de antes no vale: se empieza de 0, y se instala el nuevo" \
+  "^paquetes: lo bajado a medias de GRANDE2\.HPQ no es lo que dice ahora el catálogo (otra suma): se empieza de 0$" "^  instalado grande2 1\.1$"
+if grep -q '^/muere/pentium/GRANDE2.HPQ -$' $K/srv/pedidos && ! grep -q '^/muere/pentium/GRANDE2.HPQ bytes=' $K/srv/pedidos && saca $K/s10.img DATOS/GRANDE2.DAT $K/x.bin && cmp -s $K/x.bin $K/f2/GRANDE2.DAT \
+  && ! mdir -/ -b -i $K/s10.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | grep -q 'HPQ\|PAR\|PAI\|PAS' && sano $K/s10.img; then
+  ok "(pedido entero, sin Range); lo instalado es el nuevo, octeto a octeto; BAJADAS sin restos y el disco sano"
+else ko "con el catálogo cambiado no queda bien:"; grep GRANDE2 $K/srv/pedidos | sed 's/^/        /'; mdir -/ -b -i $K/s10.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | sed 's/^/        /'; fi
+# lo bajado entero que no se llega a instalar (el otro no se ha podido bajar)
+arranca_servidor
+cp $K/sis.img $K/s11.img
+ESCRIBE=1 SATA=$K/s11.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
+  "paquetes instala grande grande2 /desde=$U/muere2/pentium/" ":hasta 120 1 queda guardado" ":pausa 2" "dir c:\\hispa\\paquetes\\bajadas" ":pausa 1" \
+  "paquetes instala grande grande2 /desde=$U/muere2/pentium/" ":hasta 120 1 instalado grande2 1" ":pausa 2" > $K/s11.sal 2>&1
+tr -d '\r' < $K/s11.sal > $K/s11.txt
+S=$K/s11.txt
+mira "(PAQ-SIGUE) grande se baja entero y grande2 no (cortado y luego 503): no se instala nada, pero lo bajado se guarda (GRANDE.PAR entero, con su .PAS)" \
+  "^paquetes: lo bajado de GRANDE2\.HPQ (1,1 MB de 2,3 MB) queda guardado: al volver a probar, sigue donde se cortó$" "^GRANDE  *PAR  *3000[0-9]* " "^GRANDE  *PAS " "^GRANDE2  *PAR  *1250[0-9]* "
+mira "(PAQ-SIGUE) la vez siguiente, grande no se baja otra vez (su SHA-256, el del catálogo) y grande2 sigue donde se cortó; los dos, instalados" \
+  "^Ya estaba bajado: GRANDE\.HPQ (mide lo que dice el catálogo y su SHA-256 es el suyo)$" "^Sigue donde se cortó: GRANDE2\.HPQ (1,1 MB de 2,3 MB)$" "^  instalado grande 1\.0$" "^  instalado grande2 1\.0$"
+if [ "$(grep -c '^/muere2/pentium/GRANDE.HPQ ' $K/srv/pedidos)" = 1 ] && [ "$(grep -c '^/muere2/pentium/GRANDE2.HPQ bytes=1250[0-9]*-$' $K/srv/pedidos)" = 2 ] \
+  && saca $K/s11.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT && saca $K/s11.img DATOS/GRANDE2.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE2.DAT \
+  && ! mdir -/ -b -i $K/s11.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | grep -q 'HPQ\|PAR\|PAI\|PAS' && sano $K/s11.img; then
+  ok "(GRANDE.HPQ pedido una sola vez en todo; GRANDE2.HPQ, el resto desde la mitad); los dos iguales a los suyos; BAJADAS sin restos y el disco sano"
+else ko "lo bajado y no instalado no se ha aprovechado:"; grep '^/muere2' $K/srv/pedidos | sed 's/^/        /'; mdir -/ -b -i $K/s11.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | sed 's/^/        /'; fi
+
 # 4. la ventana: «Cancelar» con la descarga parada (el servidor callado:
 # la mitad y nada) y «Reiniciar» en plena descarga parada
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\nmodo=800x600\r\n' > $K/HISPA.INI
@@ -203,7 +311,7 @@ cp $K/sis.img $K/s4.img
 mcopy -i $K/s4.img $K/HISPA.INI ::HISPA/ && mcopy -i $K/s4.img $K/ORIGEN.TXT ::HISPA/PAQUETES/
 rm -f $K/relojes.txt
 CAPTURAS=$G RELOJ_A=$K/relojes.txt ESCRIBE=1 SATA=$K/s4.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 4" \
-  ":clic 40 585" ":pausa 1" ":clic 330 308" ":pausa 6" ":tecla ctrl-tab" ":pausa 1" ":captura k1" ":tecla down" ":tecla ret" ":pausa 12" ":captura k2" \
+  ":clic 40 585" ":pausa 1" ":clic 330 308" ":pausa 6" ":tecla ctrl-tab" ":pausa 1" ":captura k1" ":tecla down" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 12" ":captura k2" \
   ":reloj cancela" ":tecla esc" ":pausa 3" ":captura k3" ":tecla down" ":pausa 1" ":captura k4" ":clic 40 585" ":pausa 1" ":clic 216 537" ":pausa 6" > $K/s4.sal 2>&1
 S=$K/s4.sal
 t0=$(awk '/^cancela / {print $2}' $K/relojes.txt)
@@ -280,7 +388,7 @@ mira "al volver, WIFI.BIN se conecta solo y se lo dice a RED.BIN: DHCP otra vez,
 mira "la IP cambia sin que se vaya el enlace (IPCONFIG /RENOVAR, y DHCP da otra): RED.BIN lo ve y corta lo de antes; lo nuevo va" \
   "^red: DHCP: la red ha cambiado (otra IP u otra puerta de enlace): las conexiones de antes se cortan$" "^red: DHCP: IP 192\.168\.77\.10," "^  Dirección IP  . . . . : 192\.168\.77\.10$"
 # (la contraseña del Wi-Fi sale con asteriscos: «\*\*\*» solo al principio de la línea)
-if ! grep -q "excepción\|^\*\*\*" $K/d1.sal $K/d2.sal $K/s3.sal $K/s4.sal $K/s5.sal $K/s6.sal $K/s7.sal $K/w.sal; then ok "ni una excepción del núcleo en toda la parte"
+if ! grep -q "excepción\|^\*\*\*" $K/d1.sal $K/d2.sal $K/s3.sal $K/s8.sal $K/s9.sal $K/s10.sal $K/s10b.sal $K/s11.sal $K/s4.sal $K/s5.sal $K/s6.sal $K/s7.sal $K/w.sal; then ok "ni una excepción del núcleo en toda la parte"
 else ko "hay excepciones:"; grep -h "excepción\|^\*\*\*" $K/*.sal | head -3 | sed 's/^/        /'; fi
 [ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/k[1-6].ppm "$GUARDA_CAPTURAS/"
 kill $SPID 2> /dev/null; wait $SPID 2> /dev/null

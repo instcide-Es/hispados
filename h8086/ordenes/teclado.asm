@@ -3,7 +3,9 @@
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ;
 ;       TECLADO         pone el teclado español (se queda en la memoria)
-;       TECLADO /N      vuelve al normal (el de la BIOS, el americano)
+;       TECLADO /N      vuelve al normal (el de la BIOS, el americano); lo
+;       TECLADO EE.UU.  mismo (el disquete de Hispa-8086 y lo instalado en C:
+;                       arrancan con el español: lo pone su AUTOEXEC.BAT)
 ;       TECLADO /9      lo pone por la interrupción del teclado (INT 9), como
 ;                       en un PC o un XT, aunque la BIOS sea de AT (para
 ;                       probar ese camino, o por si la BIOS no cumple)
@@ -322,6 +324,16 @@ instala:
         cmp al, ' '
         je .a
         mov byte [quitar], 0
+        mov ah, al                  ; TECLADO EE.UU. (o EEUU): como /N. Las
+        and ah, 0xDF                ; dos «E» (auditoría vuelta 2, N10: con
+        cmp ah, 'E'                 ; una sola, «TECLADO ESPAÑOL» quitaba
+        jne .barra                  ; el español)
+        mov ah, [si]
+        and ah, 0xDF
+        cmp ah, 'E'
+        je .q
+        jmp short .ya
+.barra:
         cmp al, '/'
         jne .ya
         cmp byte [si], '9'          ; /9: por INT 9 aunque la BIOS pregunte

@@ -19,6 +19,7 @@ static u32 ganancia[101];		/* 16.16 */
 static i16 seno[256];
 
 enum { V_LIBRE, V_CANAL, V_MEMORIA, V_ARCHIVO, V_TONO };
+#define HIST 16
 struct voz {
 	int clase;
 	u32 id, dueno;			/* (la 194) su número y su tarea */
@@ -33,6 +34,11 @@ struct voz {
 	u32 mem_n, mem_pos;
 	u32 fich, restan;		/* V_ARCHIVO */
 	u32 fase, fpaso, tramas, hechas;	/* V_TONO */
+	/* (MULTIMEDIA) V_CANAL: lo sacado del búfer para la mezcla (octetos del
+	 * canal) y, en cada vuelta del servicio, por dónde iba lo mezclado en el
+	 * anillo (w) y lo sacado entonces: así se sabe lo que ya ha sonado */
+	u32 cons;
+	u32 hw[HIST], hc[HIST], hn, hp;
 };
 static struct voz voces[MAX_VOCES];
 static int canales_con_datos;		/* algún canal del núcleo tiene muestras en su cola */
@@ -123,6 +129,7 @@ static int sig_trama(struct voz *v, i32 *l, i32 *r)
 		}
 		p = v->buf + v->pos;
 		v->pos += tb;
+		v->cons += tb;			/* (MULTIMEDIA) */
 	}
 	if (v->bits == 8) {
 		*l = ((i32)p[0] - 128) << 8;
@@ -424,4 +431,84 @@ void voces_de(u32 dueno)
 	for (j = 0; j < MAX_VOCES; j++)
 		if (voces[j].clase == V_ARCHIVO && voces[j].dueno == dueno)
 			suelta(&voces[j]);
+}
+
+/* ---- (MULTIMEDIA) lo ya sonado de los canales (docs/MULTIMEDIA.md) ---- */
+/* tras rellenar: lo mezclado llega hasta w (octetos del anillo, sin dar la
+ * vuelta) y cada voz de canal lleva sacado «cons» */
+void mezcla_apunta(u32 w)
+{
+	int j;
+
+	for (j = 0; j < MAX_VOCES; j++) {
+		struct voz *v = &voces[j];
+
+		if (v->clase != V_CANAL || !v->canal)
+			continue;
+		if (v->hn && v->hw[(v->hp + HIST - 1) % HIST] == w)
+			continue;
+		v->hw[v->hp] = w;
+		v->hc[v->hp] = v->cons;
+		v->hp = (v->hp + 1) % HIST;
+		if (v->hn < HIST)
+			v->hn++;
+	}
+}
+
+/* lo mezclado antes ya ha sonado todo (la tarjeta se ha quedado sin nada,
+ * o se ha vuelto a empezar más adelante) */
+void mezcla_olvida(void)
+{
+	int j;
+
+	for (j = 0; j < MAX_VOCES; j++)
+		voces[j].hn = 0;
+}
+
+/* lo que llevaba sacado la voz cuando lo mezclado iba por p */
+static u32 sacado_en(struct voz *v, u32 p)
+{
+	u32 k, i, nuevo = 0, hay = 0;
+
+	for (k = 0; k < v->hn; k++) {
+		i = (v->hp + HIST - 1 - k) % HIST;	/* del más nuevo al más viejo */
+		if ((i32)(p - v->hw[i]) >= 0) {
+			if (!k)
+				return v->cons;		/* lo último mezclado ya ha pasado */
+			{
+				u32 dw = v->hw[nuevo] - v->hw[i], dc = v->hc[nuevo] - v->hc[i];
+
+				if (!dw)
+					return v->hc[i];
+				return v->hc[i] + divide64((u64)(p - v->hw[i]) * dc, dw);
+			}
+		}
+		nuevo = i;
+		hay = 1;
+	}
+	if (hay)
+		return v->hc[nuevo];		/* (más viejo que todo lo apuntado) */
+	return v->cons;
+}
+
+/* de cada canal del núcleo: lo sacado de su cola y aún sin sonar
+ * (pendiente) y, de eso, lo ya mezclado; la tarjeta va por p (octetos del
+ * anillo, como w) */
+void mezcla_sonados(u32 p, u32 *pendiente, u32 *mezclado)
+{
+	int i, j;
+
+	for (i = 0; i < MAX_CANALES; i++) {
+		pendiente[i] = mezclado[i] = 0;
+		for (j = 0; j < MAX_VOCES; j++) {
+			struct voz *v = &voces[j];
+			u32 m;
+
+			if (v->clase != V_CANAL || v->canal != i + 1)
+				continue;
+			m = v->cons - sacado_en(v, p);
+			mezclado[i] = m;
+			pendiente[i] = (v->n > v->pos ? v->n - v->pos : 0) + m;
+		}
+	}
 }

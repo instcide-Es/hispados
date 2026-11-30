@@ -175,8 +175,29 @@ módulo Controles
     fin
 
     ; manda lo pintado a la ventana
+    ; (TABLETA) el campo de texto con el foco que se dijo al núcleo la última vez
+    variable campo_dicho: nat32
+    variable cd_x, cd_y, cd_an, cd_al: ent32
+
     público función volcar()
+        variable i: ent32
         mapa(v, 0, 0, ancho, alto, lz.puntos)
+        ; (TABLETA) si el foco está en un campo, se le dice al núcleo dónde (el
+        ; teclado en pantalla sale para él y la ventana sube si lo tapa)
+        i := índice(foco)
+        si i >= 0 y ctl[i].clase = K_CAMPO entonces
+            si campo_dicho <> foco o cd_x <> ctl[i].x o cd_y <> ctl[i].ye o cd_an <> ctl[i].an o cd_al <> ctl[i].al entonces
+                campo_dicho := foco
+                cd_x := ctl[i].x
+                cd_y := ctl[i].ye
+                cd_an := ctl[i].an
+                cd_al := ctl[i].al
+                campo_de_texto(v, cd_x, cd_y, cd_an, cd_al)
+            fin
+        sino si campo_dicho <> 0 entonces
+            campo_dicho := 0
+            campo_de_texto(v, 0, 0, 0, 0)
+        fin
     fin
 
     ; =========================================================================

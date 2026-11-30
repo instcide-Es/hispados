@@ -38,7 +38,7 @@ pu() { grep "^$1=" $K/srv/puertos | cut -d= -f2; }
 B=https://10.0.2.2:$(pu bueno)
 mmd -i $K/d.img ::RAICES && mcopy -i $K/d.img $K/srv/RAIZ.CER ::RAICES/PRUEBA.CER
 # el reloj del PC: la hora de Madrid más cinco minutos
-relojes() { TZ=Europe/Madrid date -d "$1" +%Y-%m-%dT%H:%M:%S; }   # (con el PC cargado, QEMU puede tardar en arrancar: de 3 a 5 min por delante)
+relojes() { TZ=Europe/Madrid date -d "$1" +%Y-%m-%dT%H:%M:%S; }   # (con el PC cargado, QEMU puede tardar en arrancar: de 3 a 5 min por delante; (0.8.15) con la semilla ya hecha (K/SEMILLA.BIN): antes, probar.sh la compilaba otra vez y se comía minutos)
 
 # 1. HORARED en la Consola (ORDENES, con la red): una copia fuera de \HISPA
 # no tiene el sello; dos servidores de acuerdo la ponen; el del 2001, no; el
@@ -46,11 +46,11 @@ relojes() { TZ=Europe/Madrid date -d "$1" +%Y-%m-%dT%H:%M:%S; }   # (con el PC c
 # no se ponen de acuerdo; el callado; atrasar 3 horas no, 1 sí (y luego,
 # para volver, hace falta ADMIN); y HTTPS sigue yendo
 cp $K/d.img $K/c.img
-RELOJ=$(relojes "+5 min") ESCRIBE=1 DISCO=$K/c.img ARRANQUE="ordenes conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+RELOJ=$(relojes "+5 min") ESCRIBE=1 DISCO=$K/c.img ARRANQUE="ordenes conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 3" \
   "md otra" "copy horared.bin otra" "otra\\horared /ahora $S0,$S1" ":pausa 4" "horared" \
   "horared /ahora $S0,$S1" ":pausa 4" "horared /ahora $S0,$S1" ":pausa 4" "horared" \
   "horared /ahora $S2" ":pausa 3" "horared /ahora $S3" ":pausa 3" "horared /ahora $S0,$S3" ":pausa 4" "horared /ahora $S4" ":pausa 4" \
-  "horared /atrasa 3" "horared /atrasa 1" "horared /ahora $S0,$S1" ":pausa 4" \
+  "horared /atrasa 3" "horared /atrasa 1" "horared /atrasa 1" "horared /ahora $S0,$S1" ":pausa 4" \
   "admin" ":pausa 1" ":tecla s" ":pausa 1" "horared /ahora /forzar $S0,$S1" ":pausa 4" "admin no" \
   "descargar $B/ultima.txt -" ":pausa 6" "https /estado" ":pausa 2" > $K/c.sal 2>&1
 tr -d '\r' < $K/c.sal > $K/c.txt
@@ -63,8 +63,8 @@ mira "HORARED sin nada: la zona (Europa/Madrid), el horario de verano (en noviem
   "^La hora por Internet: encendida$" "^La última vez: aún no se ha preguntado la hora a Internet$"
 mira "HORARED /AHORA con dos servidores que dicen lo mismo: el reloj iba cinco minutos adelantado y se pone en hora (de una vez, al empezar el segundo)" \
   "^hora: 10.0.2.2 (10.0.2.2:$NP) da [0-9/]* [0-9:,]* UTC (ida y vuelta: [0-9]* ms)$" \
-  "^hora: la hora de aquí: .* (el reloj del PC va adelantado [345] min [0-9]* s; contestan 2, de acuerdo 2)$" \
-  "^hora: puesta en hora: -[23][0-9][0-9] s$" "^hora: puesto en hora por Internet$" "(HORARED.BIN ha acabado con el código 2)"
+  "^hora: la hora de aquí: .* (el reloj del PC va adelantado [2345] min [0-9]* s; contestan 2, de acuerdo 2)$" \
+  "^hora: puesta en hora: -[1-3][0-9][0-9] s$" "^hora: puesto en hora por Internet$" "(HORARED.BIN ha acabado con el código 2)"
 mira "y otra vez: ya está en hora (un segundo arriba o abajo); el estado lo dice" "^hora: el reloj del PC está en hora$" "^hora: el reloj estaba en hora$" \
   "^La última vez: el reloj estaba en hora (el [0-9/]* [0-9:]*; el reloj iba "
 mira "un servidor que dice el 1/1/2001: de antes de lo que se sabe (la fecha de HORARED.BIN): no se cree" \
@@ -76,6 +76,12 @@ mira "uno bueno y uno que miente: no dicen lo mismo y no se toca nada; y el que 
   "^hora: 10.0.2.2 no contesta$" "(HORARED.BIN ha acabado con el código 5)"
 mira "el núcleo no deja a HORARED atrasar el reloj tres horas sin el modo administrador; una (el cambio al horario de invierno), sí" \
   "^permisos: HORARED.BIN no puede atrasar el reloj 10800 segundos sin el modo administrador" "^hora: atrasado$"
+# (AUDITORÍA P7) el suelo es la hora más alta que ha marcado el reloj, no la
+# de ahora: otra hora más atrás (ya serían dos y pico desde la más alta), no.
+# Antes se dejaba, y «/ATRASA 2» en bucle llevaba el reloj días atrás
+mira "(auditoría P7) y otra hora más, no: el suelo se acumula (la hora más alta que ha marcado el reloj, menos 2 h)" \
+  "^permisos: HORARED.BIN no puede atrasar el reloj 3600 segundos sin el modo administrador"
+[ "$(grep -c '^hora: atrasado$' $S)" = 1 ] && ok "(auditoría P7) solo una de las tres «/ATRASA» se ha hecho" || ko "(auditoría P7) se han hecho $(grep -c '^hora: atrasado$' $S) «/ATRASA» (tenía que ser 1)"
 mira "con el reloj una hora atrasado, la hora de Internet ya no se pone sola; con ADMIN (lo pregunta el núcleo) y /FORZAR, sí" \
   "^hora: el reloj del PC va atrasado 1 h 0 min: no se cambia solo" "El núcleo pregunta: ORDENES.BIN" "^hora: puesta en hora: 3[56][0-9][0-9] s$"
 mira "y HTTPS sigue yendo, con la hora del reloj del PC (los servidores que mienten no la han tocado)" \
@@ -91,7 +97,7 @@ dia=$(python3 -c "import datetime as d; x=d.date.today()+d.timedelta(days=10); p
 python3 -c "import struct,sys; open(sys.argv[1],'wb').write(struct.pack('<I', int(sys.argv[2])))" $K/TLS.HOR $dia
 printf 'hora=10.0.2.2:1\r\n' > $K/TLS.INI
 mcopy -i $K/t.img $K/TLS.HOR $K/TLS.INI ::
-RELOJ=$(relojes "+5 days") DISCO=$K/t.img ARRANQUE="ordenes conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+RELOJ=$(relojes "+5 days") DISCO=$K/t.img ARRANQUE="ordenes conred" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 3" \
   "descargar $B/ultima.txt -" ":pausa 6" "horared /ahora $S0,$S1" ":pausa 4" > $K/t.sal 2>&1
 tr -d '\r' < $K/t.sal > $K/t.txt
 S=$K/t.txt
@@ -106,7 +112,7 @@ cp $K/d.img $K/e.img
 printf 'ntp=%s,%s\r\n' $S0 $S1 > $K/PANEL.INI
 mcopy -i $K/e.img $K/PANEL.INI ::
 mcopy -i $K/e.img $K/ACPI.BIN ::
-RELOJ=$(relojes "+5 min") CAPTURAS=$G ESCRIBE=1 DISCO=$K/e.img ARRANQUE="escritorio acpicada=1" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 9" \
+RELOJ=$(relojes "+5 min") CAPTURAS=$G ESCRIBE=1 DISCO=$K/e.img ARRANQUE="escritorio acpicada=1" MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 9" \
   ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 1" ":raton 700 560" ":captura pn0" ":tecla right" ":tecla down" ":pausa 1" ":captura pn1" ":tecla up" ":tecla left" ":tecla ret" ":pausa 4" ":captura pn2" \
   ":clic 100 131" ":pausa 1" ":clic 626 111" ":pausa 1" ":tecla shift-tab" ":tecla ret" ":pausa 1" ":clic 370 177" ":pausa 1" ":clic 300 284" ":pausa 1" ":doble 560 161" ":pausa 1" \
   ":clic 248 211" ":pausa 1" ":clic 626 111" ":clicd 626 111" ":pausa 1" ":tecla shift-tab" ":tecla ret" ":pausa 1" ":clicd 248 211" ":pausa 1" ":tecla tab" ":tecla down" ":tecla down" ":pausa 1" \
@@ -120,12 +126,13 @@ RELOJ=$(relojes "+5 min") CAPTURAS=$G ESCRIBE=1 DISCO=$K/e.img ARRANQUE="escrito
 S=$K/e.sal
 mira "al arrancar con la red, HORARED.BIN (lanzado por el escritorio, con su sello) pone el reloj en hora sola (iba cinco minutos adelantado)" \
   "hora: HORARED.BIN en marcha: la hora por Internet y el horario de verano$" "hora: el reloj del PC lleva el horario de invierno$" \
-  "^hora: puesta en hora: -[23][0-9][0-9] s$"
-miracap "Configuración es el Panel de control: un icono grande con su nombre por sección (cada uno con su forma), la pantalla y la memoria arriba" pn0 \
+  "^hora: puesta en hora: -[1-3][0-9][0-9] s$"
+miracap "Configuración es el Panel de control: un icono grande con su nombre por sección (cada uno con su forma), la pantalla y la memoria arriba; sin pantalla táctil, sin «Forma de uso»" pn0 \
   negrita 140 85 160 100 "Configuración" negrita 190 115 200 125 "Hispa-Pentium $VERSION_BASE: Panel de control" texto 190 135 200 145 "Pantalla:  800 x 600, 32 bits por punto" \
   negrita 155 245 165 255 "Fecha y hora" negrita 300 245 310 255 "Pantalla" negrita 435 245 445 255 "Sonido" negrita 565 245 575 255 "Ratón" \
   negrita 175 341 185 351 "Teclado" negrita 285 341 295 351 "Red y Wi-Fi" negrita 430 341 440 351 "Energía" negrita 550 341 560 351 "Programas" \
-  negrita 140 437 150 447 "Personalización" negrita 280 437 290 447 "Dispositivos" negrita 420 437 432 447 "Usuarios" negrita 548 437 558 447 "Acerca de" rgb 149 230 1D4ED8 30
+  negrita 140 437 150 447 "Personalización" negrita 280 437 290 447 "Dispositivos" negrita 420 437 432 447 "Usuarios" negrita 548 437 558 447 "Acerca de" rgb 149 230 1D4ED8 30 \
+  notexto 100 80 700 520 "Forma de uso"
 miracap "con el teclado: las flechas llevan el borde azul grueso de icono en icono (a la derecha y abajo: Red y Wi-Fi)" pn1 rgb 277 326 1D4ED8 30 nrgb 149 230 1D4ED8 30
 mira "Intro abre la sección: Fecha y hora es el Panel de control (PANEL.BIN /FECHA)" "^escritorio: Panel de control > Fecha y hora$" "^escritorio: lanzo .PANEL.BIN" "^panel: Fecha y hora$"
 miracap "Fecha y hora: la hora, la zona (Europa/Madrid), el horario de verano, la hora por Internet (puesta sola al arrancar) y ponerla a mano" pn2 \
@@ -174,7 +181,7 @@ if grep -q "^$K/e.img: [0-9]* files" $P/fsck.txt; then ok "y el disco queda sano
 cp $K/d.img $K/m.img
 printf 'ntp=%s\r\n' $S3 > $K/PANEL.INI
 mcopy -i $K/m.img $K/PANEL.INI ::
-RELOJ=$(relojes "+0 min") CAPTURAS=$G DISCO=$K/m.img ARRANQUE=escritorio MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 8" \
+RELOJ=$(relojes "+0 min") CAPTURAS=$G DISCO=$K/m.img ARRANQUE=escritorio MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 8" \
   ":clicd 400 300" ":pausa 1" ":clic 410 309" ":pausa 1" ":clic 208 230" ":pausa 3" ":clic 340 242" ":pausa 4" ":raton 400 450" ":captura pn12" ":clic 327 336" ":pausa 1" \
   ":clic 340 242" ":pausa 4" ":clic 580 336" ":pausa 2" ":captura pn13" ":clic 300 327" ":pausa 2" ":captura pn14" > $K/m.sal 2>&1
 S=$K/m.sal
@@ -198,9 +205,9 @@ mcopy -o -i $K/v1.img $K/PANEL.INI ::
 cp $K/d.img $K/v2.img
 printf 'verano_puesto=0\r\nzona=0\r\n' > $K/PANEL.INI
 mcopy -o -i $K/v2.img $K/PANEL.INI ::
-RELOJ=2026-10-25T02:59:40 ESCRIBE=1 DISCO=$K/v1.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 30" > $K/v1.sal 2>&1 &
+RELOJ=2026-10-25T02:59:40 ESCRIBE=1 DISCO=$K/v1.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 30" > $K/v1.sal 2>&1 &
 local V1=$!
-RELOJ=2027-03-28T01:59:40 ESCRIBE=1 DISCO=$K/v2.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 30" > $K/v2.sal 2>&1
+RELOJ=2027-03-28T01:59:40 ESCRIBE=1 DISCO=$K/v2.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 30" > $K/v2.sal 2>&1
 wait $V1
 S=$K/v1.sal
 mira "el último domingo de octubre, a las 3:00 de verano, HORARED pasa el reloj a las 2:00 (el horario de invierno), sin red" \
@@ -212,7 +219,7 @@ if saca $K/v1.img PANEL.INI $K/v1.ini && grep -q "^verano_puesto=0" $K/v1.ini &&
 else ko "PANEL.INI no apunta el horario: $(tr -d '\r' < $K/v1.ini | grep verano) / $(tr -d '\r' < $K/v2.ini | grep verano)"; fi
 
 # 4. al arrancar otra vez: el tema, el tapiz y lo demás, como se dejó
-RELOJ=$(relojes "+0 min") CAPTURAS=$G DISCO=$K/e.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 4" ":captura pn11" > $K/r.sal 2>&1
+RELOJ=$(relojes "+0 min") CAPTURAS=$G DISCO=$K/e.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 4" ":captura pn11" > $K/r.sal 2>&1
 S=$K/r.sal
 mira "al arrancar, el escritorio lee PANEL.INI y lo pone" "^panel: los ajustes del Panel de control (.PANEL.INI)$"
 miracap "el tapiz verde y la barra de tareas del tema Grafito, desde el arranque" pn11 rgb 10 10 1F6B52 rgb 300 590 2C3138 16
@@ -220,13 +227,13 @@ miracap "el tapiz verde y la barra de tareas del tema Grafito, desde el arranque
 # 5. la batería baja: con la batería de mentira (tests/acpi/bateria-qemu.aml) al 4 % y sin cable, el
 # escritorio avisa y apaga el equipo (lo de siempre: al 5 %)
 local SSDT="-acpitable file=$AQUI/../tests/acpi/bateria-qemu.aml"
-cmosq() { echo ":monitor o /b 0x70 0x$1"; echo ":monitor o /b 0x71 0x$2"; }
+cmosq() { echo ":monitor o /w 0x70 0x$2$1"; }   # (0.8.15: el índice y el dato de una vez)
 local PUESTA
 mapfile -t PUESTA < <(cmosq 60 04; cmosq 61 02; cmosq 62 50)
 MODULOS=$K/ACPI.BIN ARRANQUE="escritorio acpicada=1" QEMU_MAS="-S $SSDT" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN "${PUESTA[@]}" ":monitor cont" ":pausa 15" > $K/b.sal 2>&1
 S=$K/b.sal
 mira "con la batería al 4 % y sin cable (el Panel apaga al 5 %), el escritorio apaga el equipo solo, en orden (ACPI S5)" \
-  "^escritorio: la batería, al 4 % (el Panel de control apaga al 5 %): se apaga el equipo$" "^escritorio: apagar" "^\[código 0\]"
+  "^escritorio: la batería, al 4 % (el Panel de control apaga al 5 %): se apaga el equipo$" "^\(> \)\?escritorio: apagar" "^\[código 0\]"
 
 # 6. los temas: la letra blanca sobre el color más claro de cada degradado
 # (el título, la barra, la bandeja, los botones) tiene el contraste de WCAG

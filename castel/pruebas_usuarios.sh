@@ -25,6 +25,16 @@
 #   4. SSH con los usuarios (OpenSSH de aquí, por QEMU): Bea con su
 #      contraseña entra y es Bea; con otra, no; Biblioteca (sin contraseña),
 #      no; Ana con la llave de su carpeta; SSHD /ENCENDER, solo un administrador.
+#   5. (0.8.11, SIN-ADMIN, el HP Mini de la asociación) un sistema instalado
+#      con un solo usuario, «Biblio2», normal, y ningún administrador: al
+#      arrancar (en texto) no entra solo, se ofrece crear uno; se crea
+#      «Carlos» (la contraseña dos veces) y entra; C:\HISPA, editable con
+#      ADMIN y su contraseña; no se degrada al único administrador; queda en
+#      USUARIOS.LOG. El arranque siguiente: Biblio2 (normal) pone al día lo
+#      instalado con el catálogo firmado (no con uno sin firma, ni con
+#      /FORZAR, ni instala); lee y copia C:\HISPA\WIFI.LOG. Con el
+#      escritorio: el aviso «Este equipo no tiene ningún administrador», F2,
+#      el formulario y el administrador creado.
 
 parte_usuarios() {
 echo "== Hispa-Pentium: los usuarios (la entrada, Argon2id, las carpetas), la serie del catálogo, el azar del núcleo y SSH con los usuarios =="
@@ -54,6 +64,10 @@ if [ -n "${a1:-}" ] && [ -n "${a2:-}" ] && [ "$a2" -gt "$a1" ] && [ "$a1" -ge 17
   ok "hpq.py firma: «serie=N» en la segunda línea del catálogo, dentro de lo firmado, y sube cada vez ($a1, $a2: como poco, los segundos desde 1970)"
 else ko "hpq.py firma: la serie no sube ($a1, $a2) o la firma no vale"; fi
 $HPQ catalogo $X/raiz/pentium/nuevo --clave $X/prueba.key --serie 100 > /dev/null && $HPQ firma $X/raiz/pentium/viejo $X/prueba.key --serie 50 > /dev/null || hechos=0
+# (SIN-ADMIN) NOTA 1.1 en otro catálogo firmado (serie 200), para que la ponga al día un usuario normal
+mkdir -p $X/raiz/pentium/n2 $X/f2 && printf 'la nota nueva\r\n' > $X/f2/NOTA.TXT
+( cd $X/f2 && $HPQ crea $X/raiz/pentium/n2/NOTA.HPQ --nombre nota --version 1.1 --descripcion 'Una nota' NOTA.TXT='\HISPA\NOTA.TXT' ) >> $X/hpq.txt 2>&1 || hechos=0
+$HPQ catalogo $X/raiz/pentium/n2 --clave $X/prueba.key --serie 200 > /dev/null || hechos=0
 # ---- los programas y los discos ----
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || hechos=0
 cp $AQUI/nucleo32/upaquete.cas $X/upaquete.cas
@@ -99,7 +113,10 @@ módulo UEspia
         abre("leer USUARIOS.TXT", abrir("\\HISPA\\USUARIOS.TXT"))
         abre("leer AZAR.SEM", abrir("\\HISPA\\AZAR.SEM"))
         abre("escribir en su carpeta", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\MIO.TXT"))
-        pedido[0] := 0
+        abre("leer el diagnóstico del Wi-Fi (WIFI.LOG)", abrir("\\HISPA\\WIFI.LOG"))
+        ; ((DISCOS, 0.8.16) un sector de dentro del volumen: los de las
+        ; tablas de particiones y el primero de cada una sí se leen)
+        pedido[0] := 4096
         pedido[1] := 1
         pedido[2] := nat32(dirección(sector[0]))
         dice("leer el disco en crudo (la 64)", sc(64, 0, nat32(dirección(pedido[0])), 0))
@@ -124,9 +141,10 @@ CAS
 python3 -I $AQUI/ccastel.py $X/uespia.cas -o $X/uespia.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/uespia.asm -o $X/ESPIA.BIN || hechos=0
 $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 && mcopy -n -i $X/vivo.img '::*.BIN' $X/v/ > /dev/null 2>&1 || hechos=0
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI
+printf 'wifi: un diagnóstico de prueba\r\n' > $X/WIFI.LOG
 mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null && mmd -i $X/sis.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT \
   && mcopy -i $X/sis.img $X/v/ORDENES.BIN $X/v/RED.BIN $X/v/IPCONFIG.BIN $X/v/DESCARGA.BIN $X/v/SSHD.BIN $X/v/ARGON2.BIN $X/v/HOLA.BIN \
-       $X/v/BLOC.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/PAQUETES.BIN $X/USUARIOS.BIN $X/HISPA.INI ::HISPA/ \
+       $X/v/BLOC.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/PAQUETES.BIN $X/USUARIOS.BIN $X/HISPA.INI $X/WIFI.LOG ::HISPA/ \
   && mcopy -i $X/sis.img $X/ESPIA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
 if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o los discos de las pruebas de los usuarios: $(tail -n 2 $X/disco.txt) $(tail -n 2 $X/hpq.txt)"; return; fi
 ok "el disco de las pruebas: un sistema de antes (HISPA.INI con «usuario=Ana», sin USUARIOS.TXT) con USUARIOS.BIN, ARGON2.BIN, PAQUETES (la clave de prueba), la red y SSHD"
@@ -136,10 +154,16 @@ for _ in $(seq 100); do [ -s $X/srv/puerto ] && break; sleep 0.1; done
 local U="http://10.0.2.2:$(cat $X/srv/puerto 2> /dev/null)/pentium"
 # ---- 1. el sistema de antes: sus usuarios nuevos ----
 cp $X/sis.img $X/s1.img
+# (AUDITORÍA P6) lo de antes, en \HISPA (de todos): las galletas del Navegador,
+# la llave del cliente SSH y el Correo. Al entrar Ana (la del HISPA.INI, la 1)
+# en la parte 2, el núcleo se lo mueve a su \USUARIOS\ANA\AJUSTES
+printf 'galletas de Ana\r\n' > $X/SURFGAL.TXT; printf 'llave de Ana 0123456789abcdef\r\n' > $X/ID_ED.SSH; printf '[cuenta]\r\nusuario=ana\r\n' > $X/CUENTAS.INI
+mmd -i $X/s1.img ::HISPA/NAVEGA ::HISPA/SSH ::HISPA/CORREO && mcopy -i $X/s1.img $X/SURFGAL.TXT ::HISPA/NAVEGA/ && mcopy -i $X/s1.img $X/ID_ED.SSH ::HISPA/SSH/ \
+  && mcopy -i $X/s1.img $X/CUENTAS.INI ::HISPA/CORREO/ || ko "(auditoría P6) no se han podido poner los secretos de antes en el disco"
 ESCRIBE=1 SATA=$X/s1.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usuarios" ":pausa 1" "usuarios /clave Ana" ":pausa 1" "uno2tres" "uno2tres" ":pausa 12" \
-  "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 4" \
-  "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" \
+  "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
+  "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" "ren \\usuarios\\ana\\ajustes otro" ":pausa 1" \
   "ipconfig" ":pausa 8" "paquetes catalogo /desde=$U/nuevo/" ":pausa 8" "paquetes catalogo /desde=$U/viejo/" ":pausa 8" > $X/t1.sal 2>&1
 tr -d '\r' < $X/t1.sal > $X/t1.txt
 S=$X/t1.txt
@@ -147,6 +171,8 @@ mira "un sistema de antes: su usuario (el de HISPA.INI) es administrador, sin co
   "^cuentas: el usuario de HISPA.INI (Ana), administrador, sin contraseña$" "^Entra Ana (sin contraseña)\.$" "^  Ana  administrador, sin contraseña, entra solo  (usted)$"
 mira "USUARIOS /CLAVE: su contraseña (resumida con Argon2id por ARGON2.BIN, 12 MB y 3 pasadas); entonces recibe su carpeta" \
   "^cuentas: Argon2id (12288 KB, 3 pasadas) en [0-9]* tics$" "^cuentas: contraseña de Ana cambiada (por USUARIOS.BIN)$" "^  Ana  administrador, con contraseña, carpeta .USUARIOS.ANA  (usted)$"
+mira "(auditoría Fable A5) ni Ana (sin el modo administrador) le cambia el nombre a su AJUSTES (lleva sus secretos sellados: P6 se saltaba así)" \
+  "^permisos: acceso denegado a cambiar o borrar .*[Aa][Jj][Uu][Ss][Tt][Ee][Ss] (tiene secretos sellados; ORDENES.BIN)$"
 mira "USUARIOS /NUEVO: Bea (normal, con contraseña) y Biblioteca (normal, sin contraseña, entra sola), cada una con su carpeta" \
   "^cuentas: USUARIOS.BIN da de alta a Bea$" "^  Bea  normal, con contraseña, carpeta .USUARIOS.BEA$" "^  Biblioteca  normal, sin contraseña, entra solo, carpeta .USUARIOS.BIBLIOTE$" \
   "^ANA  *<DIR>" "^BEA  *<DIR>" "^BIBLIOTE  *<DIR>"
@@ -170,10 +196,10 @@ cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" \
-  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
+  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
 S=$X/t2.txt
-mira "al arrancar entra sola Biblioteca (normal, sin contraseña)" "^cuentas: 3 usuarios (USUARIOS.TXT)$" "^Entra Biblioteca (sin contraseña)\.$" "^espia: soy el usuario 3; administrador: no$"
+mira "al arrancar entra sola Biblioteca (normal, sin contraseña)" "^cuentas: 3 usuarios (USUARIOS.TXT); administradores: 1$" "^Entra Biblioteca (sin contraseña)\.$" "^espia: soy el usuario 3; administrador: no$"
 mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni se lleva lo suyo, ni hace carpetas en \\USUARIOS, ni lanza un programa de Ana: acceso denegado" \
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
@@ -200,6 +226,37 @@ else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"
 cp $X/s2.img $X/s3.img
 ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" > $X/t3.sal 2>&1
 local sal3; sal3=$(tr -d '\r' < $X/t3.sal | sed -n 's/^espia: azar //p')
+# (AUDITORÍA P6) al entrar Ana, sus secretos de \HISPA, a su AJUSTES (y fuera
+# de \HISPA), apuntados en MIGRADO.TXT; y la Consola de Ana (sin el sello del
+# Navegador) no lee sus galletas
+mira "(auditoría P6) al entrar Ana, el núcleo le mueve lo de \\HISPA (las galletas, la llave de SSH, el Correo) a su AJUSTES" \
+  "^cuentas: movido .HISPA.NAVEGA.SURFGAL.TXT a .USUARIOS.ANA.AJUSTES.NAVEGA.SURFGAL.TXT$" "^cuentas: movido .HISPA.SSH.ID_ED.SSH a .USUARIOS.ANA.AJUSTES.SSH.ID_ED.SSH$" \
+  "^cuentas: movido .HISPA.CORREO.CUENTAS.INI a .USUARIOS.ANA.AJUSTES.CORREO.CUENTAS.INI$"
+if grep -qi "^permisos: acceso denegado a .*ajustes.navega.surfgal.txt para leer (ORDENES.BIN)" $S && ! grep -q "^galletas de Ana" $S; then
+  ok "(auditoría P6) y la Consola de Ana (ORDENES: no es el Navegador) no lee sus galletas, aunque sean de ella: acceso denegado (y no salen)"
+else ko "(auditoría P6) la Consola de Ana lee sus galletas, o no se dice: $(grep -i -E 'surfgal|galletas de Ana' $S | head -3 | paste -sd '|')"; fi
+if saca $X/s2.img USUARIOS/ANA/AJUSTES/NAVEGA/SURFGAL.TXT $X/gal.txt && cmp -s $X/gal.txt $X/SURFGAL.TXT \
+   && saca $X/s2.img USUARIOS/ANA/AJUSTES/SSH/ID_ED.SSH $X/ll.txt && cmp -s $X/ll.txt $X/ID_ED.SSH \
+   && saca $X/s2.img USUARIOS/ANA/AJUSTES/CORREO/CUENTAS.INI $X/cu.txt && cmp -s $X/cu.txt $X/CUENTAS.INI \
+   && ! mdir -i $X/s2.img ::HISPA/NAVEGA/SURFGAL.TXT > /dev/null 2>&1 && ! mdir -i $X/s2.img ::HISPA/SSH/ID_ED.SSH > /dev/null 2>&1 \
+   && ! mdir -i $X/s2.img ::HISPA/CORREO/CUENTAS.INI > /dev/null 2>&1 && saca $X/s2.img USUARIOS/ANA/AJUSTES/MIGRADO.TXT $X/mig.txt \
+   && [ "$(grep -c ' -> ' $X/mig.txt)" = 3 ] && ! mdir -i $X/s2.img ::USUARIOS/ANA/AJUSTES/MIGRA.TMP > /dev/null 2>&1 && sano $X/s2.img; then
+  ok "(auditoría P6) desde fuera: los tres, en \\USUARIOS\\ANA\\AJUSTES octeto a octeto, ninguno en \\HISPA, los tres en MIGRADO.TXT, sin MIGRA.TMP; el disco sano"
+else ko "(auditoría P6) lo movido no está como tiene que estar:"; mdir -/ -b -i $X/s2.img ::USUARIOS/ANA/AJUSTES 2> /dev/null | sed 's/^/        /' | head -10; fi
+# (AUDITORÍA P6) a prueba de cortes: el disco como si se hubiera ido la luz a
+# medias de mover (un MIGRA.TMP a medio copiar; la llave ya en su sitio pero
+# sin borrar la de antes; las galletas sin empezar). Al entrar Ana, se termina
+# sin perder nada
+cp $X/s1.img $X/sc.img
+mmd -i $X/sc.img ::USUARIOS/ANA/AJUSTES/SSH 2> /dev/null; printf 'a medias' > $X/MIGRA.TMP
+mcopy -o -i $X/sc.img $X/MIGRA.TMP ::USUARIOS/ANA/AJUSTES/ && mcopy -o -i $X/sc.img $X/ID_ED.SSH ::USUARIOS/ANA/AJUSTES/SSH/ || ko "(auditoría P6) no se ha podido hacer el disco cortado"
+ESCRIBE=1 SATA=$X/sc.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 8" "ordenes" ":pausa 2" "salir" ":pausa 2" > $X/tc.sal 2>&1
+if saca $X/sc.img USUARIOS/ANA/AJUSTES/SSH/ID_ED.SSH $X/ll2.txt && cmp -s $X/ll2.txt $X/ID_ED.SSH && ! mdir -i $X/sc.img ::HISPA/SSH/ID_ED.SSH > /dev/null 2>&1 \
+   && saca $X/sc.img USUARIOS/ANA/AJUSTES/NAVEGA/SURFGAL.TXT $X/gal2.txt && cmp -s $X/gal2.txt $X/SURFGAL.TXT && ! mdir -i $X/sc.img ::HISPA/NAVEGA/SURFGAL.TXT > /dev/null 2>&1 \
+   && ! mdir -i $X/sc.img ::USUARIOS/ANA/AJUSTES/MIGRA.TMP > /dev/null 2>&1 && sano $X/sc.img; then
+  ok "(auditoría P6) tras un corte a medias: MIGRA.TMP fuera, la llave que ya estaba se queda (y la de \\HISPA, fuera), las galletas se mueven; nada perdido y el disco sano"
+else ko "(auditoría P6) tras el corte, lo movido no ha quedado bien:"; mdir -/ -b -i $X/sc.img ::USUARIOS/ANA/AJUSTES 2> /dev/null | sed 's/^/        /' | head -10; fi
 # ---- 3. con el escritorio: la pantalla de entrada ----
 cp $X/s2.img $X/e.img
 saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $X/U2.TXT > $X/U3.TXT && mcopy -o -i $X/e.img $X/U3.TXT ::HISPA/USUARIOS.TXT
@@ -222,7 +279,7 @@ if python3 -I $AQUI/nucleo32/mira_iconos.py $S "usuario#1" 800 600 rejilla orden
   ok "al entrar Ana y al entrar Bea, sus iconos: en la zona (ni en la barra ni en el dock), en la rejilla y sin taparse"
 else ko "los iconos al entrar cada usuario:"; head -4 $X/mi.txt | sed 's/^/        /'; fi
 miracap "ADMIN en la Consola de Ana: la ventanita del núcleo pide SU contraseña (no un «Sí»)" ue5 \
-  negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" texto 190 280 420 300 "Contraseña de Ana:" negrita 380 360 470 400 "Aceptar"
+  negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" texto 190 280 420 300 "Contraseña de Ana:" negrita 320 360 470 400 "Aceptar"
 mira "con la contraseña de Ana, ORDENES (en su Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
 miracap "tras cerrar la sesión, otra vez la pantalla de entrada" ue3 negrita 300 70 500 110 "Elija su usuario"
 miracap "y el menú Inicio saluda a quien ha entrado: «Hola, Bea»" ue4 negrita 0 90 400 130 "Hola, Bea"
@@ -279,8 +336,70 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   S=$X/s_ana.txt
   mira "Ana, con la llave de su \\USUARIOS\\ANA\\AJUSTES\\AUTORIZA.TXT, entra y lee lo suyo" "^secreto de Ana$" "^código 0$"
 else echo "  (sin ssh de OpenSSH aquí: sin la prueba de SSH con los usuarios)"; fi
+# ---- 5. (SIN-ADMIN) un sistema con solo «Biblio2», normal, y ningún administrador ----
+cp $X/sis.img $X/n.img
+printf 'HISPA-USUARIOS 1\r\nu=1|N|0|1|BIBLIO2|Biblio2|\r\n' > $X/U5.TXT
+mmd -i $X/n.img ::PAQSIN && mcopy -i $X/n.img $X/U5.TXT ::HISPA/USUARIOS.TXT && mcopy -i $X/n.img $X/raiz/pentium/n2/CATALOGO.TXT $X/raiz/pentium/n2/NOTA.HPQ ::PAQSIN/
+ESCRIBE=1 SATA=$X/n.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "1" "Carlos" "clave1234" "clave1234" ":pausa 12" \
+  "echo Registro=SI > \\hispa\\red.ini" ":pausa 1" "admin" ":pausa 1" "clave1234" ":pausa 6" "echo Registro=SI > \\hispa\\red.ini" "type \\hispa\\red.ini" "admin no" ":pausa 1" \
+  "usuarios /tipo Carlos normal" ":pausa 2" "clave1234" ":pausa 6" "usuarios /lista" ":pausa 1" "type \\hispa\\usuarios.log" "ipconfig" ":pausa 8" "paquetes instala nota /desde=$U/viejo/" ":pausa 2" "clave1234" ":pausa 10" > $X/n1.sal 2>&1
+tr -d '\r' < $X/n1.sal > $X/n1.txt
+S=$X/n1.txt
+mira "(SIN-ADMIN) solo Biblio2, normal: el núcleo ve que no hay administrador, no deja entrar solo a nadie y ofrece crear uno (en la consola de verdad)" \
+  "^cuentas: 1 usuarios (USUARIOS.TXT); administradores: 0$" "^cuentas: este equipo no tiene ningún administrador con el que se pueda entrar" \
+  "^Este equipo no tiene ningún administrador: nadie puede cambiar el sistema" "^  1  crear un administrador nuevo$"
+mira "(SIN-ADMIN) se crea «Carlos» (la contraseña dos veces, con asteriscos; Argon2id) y entra; queda en el registro" \
+  "^Nombre del administrador: Carlos$" "^Su contraseña (al menos 4 letras): \*\*\*\*\*\*\*\*\*$" "^Otra vez: \*\*\*\*\*\*\*\*\*$" \
+  "^cuentas: no había ningún administrador: se crea «Carlos» (administrador, con contraseña) en la consola$" "^cuentas: entra Carlos (el usuario 2)$"
+mira "(SIN-ADMIN) C:\\HISPA: sin el modo administrador, no; con ADMIN y la contraseña de Carlos, sí (RED.INI con Registro=SI)" \
+  "permisos: acceso denegado a .*[Rr][Ee][Dd]\.[Ii][Nn][Ii] para escribir" "^permisos: modo administrador para ORDENES.BIN" "^Registro=SI$"
+mira "(SIN-ADMIN) al único administrador no se le hace normal; Biblio2 sigue normal y entrando sola; USUARIOS.LOG lo cuenta (con la fecha)" \
+  "^usuarios: No se puede: es usted, el que está dentro o el único administrador" "^  Carlos  administrador, con contraseña, carpeta .USUARIOS.CARLOS  (usted)$" \
+  "^  Biblio2  normal, sin contraseña, entra solo, carpeta .USUARIOS.BIBLIO2$" "^20[0-9-]* [0-9:]* no había ningún administrador: se crea «Carlos»"
+mira "(SIN-ADMIN) y el administrador instala (la NOTA 1.0, del catálogo firmado)" "^La firma del catálogo es buena" "nota 1\.0"
+if saca $X/n.img HISPA/USUARIOS.TXT $X/U6.TXT && grep -q '^u=1|N|0|1|BIBLIO2|Biblio2|' $X/U6.TXT && grep -q '^u=2|A|0|0|CARLOS|Carlos|argon2id\$12288\$3\$' $X/U6.TXT \
+   && saca $X/n.img HISPA/RED.INI $X/red5.ini && grep -q '^Registro=SI' $X/red5.ini && saca $X/n.img HISPA/NOTA.TXT $X/nota5.txt && sano $X/n.img; then
+  ok "(SIN-ADMIN) desde fuera: USUARIOS.TXT con Biblio2 (normal, entra sola) y Carlos (administrador, Argon2id); RED.INI con Registro=SI; la NOTA instalada; el disco sano"
+else ko "(SIN-ADMIN) el disco no queda como debe:"; sed 's/^/        /' $X/U6.TXT 2> /dev/null | head -4; fi
+cp $X/n.img $X/n2.img
+ESCRIBE=1 SATA=$X/n2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "copy \\hispa\\wifi.log \\usuarios\\biblio2\\document\\wifi.log" ":pausa 1" "ipconfig" ":pausa 8" \
+  "paquetes instala nota /desde=$U/n2/" ":pausa 6" "paquetes actualiza /forzar /desde=$U/n2/" ":pausa 6" "paquetes actualiza /desde=c:\\paqsin\\" ":pausa 6" \
+  "paquetes actualiza /desde=$U/n2/" ":pausa 10" "type \\hispa\\nota.txt" ":pausa 1" > $X/n2.sal 2>&1
+tr -d '\r' < $X/n2.sal > $X/n2.txt
+S=$X/n2.txt
+mira "(SIN-ADMIN) ya hay administrador: Biblio2 entra sola otra vez, normal; lee el diagnóstico del Wi-Fi (C:\\HISPA\\WIFI.LOG) y lo copia a lo suyo" \
+  "^cuentas: 2 usuarios (USUARIOS.TXT); administradores: 1$" "^Entra Biblio2 (sin contraseña)\.$" "^espia: soy el usuario 1; administrador: no$" \
+  "^espia: leer el diagnóstico del Wi-Fi (WIFI.LOG): SE PUEDE$"
+mira "(SIN-ADMIN) Biblio2 no instala, ni pone al día con /FORZAR, ni con un catálogo sin firma" \
+  "^paquetes: solo un administrador puede instalar, reparar o quitar programas" "^paquetes: un usuario normal pone al día lo instalado con el catálogo firmado, sin /FORZAR$" \
+  "^paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado$"
+mira "(SIN-ADMIN) pero SÍ pone al día lo instalado con el catálogo firmado (la NOTA 1.0 a la 1.1): el núcleo lo deja (la 200, 6)" \
+  "^Un usuario normal pone al día lo instalado con el catálogo firmado\.$" "^permisos: PAQUETES de Biblio2 pone al día lo del catálogo firmado" "^la nota nueva$"
+if saca $X/n2.img HISPA/NOTA.TXT $X/nota6.txt && grep -q "la nota nueva" $X/nota6.txt && saca $X/n2.img HISPA/PAQUETES/SERIE.TXT $X/serie6.txt && [ "$(tr -d '\r\n' < $X/serie6.txt)" = 200 ] \
+   && saca $X/n2.img USUARIOS/BIBLIO2/DOCUMENT/WIFI.LOG $X/wl6.txt && sano $X/n2.img; then
+  ok "(SIN-ADMIN) desde fuera: \\HISPA\\NOTA.TXT nuevo, SERIE.TXT con la 200, la copia de WIFI.LOG en los documentos de Biblio2; el disco sano"
+else ko "(SIN-ADMIN) la puesta al día del usuario normal no ha dejado el disco como debe"; fi
+# con el escritorio: el aviso y el formulario (F2)
+cp $X/sis.img $X/ne.img
+mcopy -i $X/ne.img $X/U5.TXT ::HISPA/USUARIOS.TXT
+CAPTURAS=$X ESCRIBE=1 SATA=$X/ne.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":captura ue7" ":tecla f2" ":pausa 1" ":escribe Carlos" ":tecla tab" ":escribe clave1234" ":tecla tab" ":escribe clave1234" \
+  ":pausa 1" ":captura ue8" ":tecla ret" ":pausa 8" ":tecla meta_l" ":pausa 2" ":captura ue9" > $X/ne.sal 2>&1
+tr -d '\r' < $X/ne.sal > $X/ne.txt
+S=$X/ne.txt
+miracap "(SIN-ADMIN) la pantalla de entrada sin administrador: el aviso arriba, «Crear un administrador (F2)», y Biblio2 debajo" ue7 \
+  negrita 20 70 500 100 "Este equipo no tiene ningún administrador." negrita 30 120 330 165 "Crear un administrador (F2)" negrita 300 240 500 400 "Biblio2"
+miracap "(SIN-ADMIN) F2: el formulario (el nombre, la contraseña dos veces con puntos, Crear y Volver)" ue8 \
+  negrita 200 180 500 210 "Crear un administrador" texto 205 250 600 290 "Carlos" negrita 200 420 330 470 "Crear"
+mira "(SIN-ADMIN) con el escritorio: no entra sola Biblio2; se crea Carlos (administrador) en la pantalla de entrada y entra" \
+  "entrada: este equipo no tiene administrador: se ofrece crear uno$" "cuentas: no había ningún administrador: se crea «Carlos» (administrador, con contraseña) en la pantalla de entrada$" \
+  "^entrada: se ha creado un administrador$" "^cuentas: entra Carlos (el usuario 2)$"
+miracap "(SIN-ADMIN) y el menú Inicio saluda al nuevo: «Hola, Carlos»" ue9 negrita 0 90 400 130 "Hola, Carlos"
+if grep -q "^cuentas: entra Biblio2" $S; then ko "(SIN-ADMIN) Biblio2 ha entrado sola sin administrador"; else ok "(SIN-ADMIN) y Biblio2 no ha entrado sola mientras no había administrador"; fi
 kill $SPID 2> /dev/null
 # (las quejas del núcleo empiezan por «*** »; los asteriscos de las contraseñas, no)
-if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
-else ko "el núcleo se ha quejado:"; cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
+if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
+else ko "el núcleo se ha quejado:"; cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
 }

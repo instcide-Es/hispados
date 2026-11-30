@@ -1,0 +1,163 @@
+; =============================================================================
+;  ufsmira.cas - (NTFS-EXFAT) un programa de prueba para pruebas.sh (la parte
+;  64, castel/pruebas_ntfsexfat.sh): mira por las llamadas de siempre lo que
+;  hay en una unidad (exFAT, NTFS o FAT), para compararlo con lo que tiene
+;  que haber.
+;     FSMIRA ARBOL X:\        cada archivo, con su tamaño y su CRC-32 (leído
+;                             a trozos de 32 K y, otra vez, de 3001)
+;     FSMIRA LEE RUTA POS N   el CRC-32 de N octetos desde POS (al final de
+;                             un archivo de más de 4 GB: lo que se ve)
+;     FSMIRA ESCRIBE RUTA     abrirlo para escribir: lo que dice el núcleo
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UFsmira
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Formato
+
+    variable args: arreglo [512] de byte
+    variable buf: arreglo [32768] de byte
+    variable tabla: arreglo [256] de nat32
+    variable errores, archivos: nat32
+
+    función hazcrc()
+        variable i, k, c: nat32
+        para i desde 0 hasta 255 hacer
+            c := i
+            para k desde 0 hasta 7 hacer
+                si c yb 1 <> 0 entonces c := 0xEDB88320 xob (c >> 1) sino c := c >> 1 fin
+            fin
+            tabla[i] := c
+        fin
+    fin
+
+    función crc(c: nat32, p: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            c := tabla[(c xob p[i]) yb 0xFF] xob (c >> 8)
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+    función crc_de(r: puntero a byte, trozo: nat32, ref leídos: nat32): nat32
+        variable m, n, c: nat32
+        leídos := 0
+        m := abrir(r)
+        si es_error(m) entonces devolver m fin
+        c := 0xFFFFFFFF
+        mientras cierto hacer
+            n := leer(m, buf, trozo)
+            si es_error(n) entonces
+                cerrar(m)
+                devolver n
+            fin
+            si n = 0 entonces romper fin
+            c := crc(c, buf, n)
+            leídos := leídos + n
+        fin
+        cerrar(m)
+        devolver c xob 0xFFFFFFFF
+    fin
+
+    función árbol(r: puntero a byte, hondo: nat32)
+        variable m, c1, c2, l1, l2: nat32
+        variable e: Entrada
+        variable largo: arreglo [256] de byte
+        variable mía: arreglo [512] de byte
+        variable d: arreglo [5] de nat32
+        si hondo > 10 entonces devolver fin
+        m := abrir(r)
+        si es_error(m) entonces
+            imprimir2("ERROR %s: %s\n", nat32(r), nat32(texto_error(m)))
+            errores := errores + 1
+            devolver
+        fin
+        mientras entrada_larga(m, e, largo) hacer
+            si no (largo[0] = '.' y (largo[1] = 0 o (largo[1] = '.' y largo[2] = 0))) entonces
+                copiar(mía, r)
+                si mía[longitud(mía) - 1] <> '\\' entonces concatenar(mía, "\\") fin
+                concatenar(mía, largo)
+                si e.atributos yb CARPETA <> 0 entonces
+                    árbol(mía, hondo + 1)
+                sino si e.tamaño >= 0xFFFFFFEF entonces
+                    ; (uno de 4 GB o más: no se lee entero, que no acaba)
+                    imprimir2("G \\%s|%u\n", nat32(dirección(mía[3])), e.tamaño)
+                sino
+                    c1 := crc_de(mía, 32768, l1)
+                    c2 := crc_de(mía, 3001, l2)
+                    d[0] := nat32(dirección(mía[3]))
+                    d[1] := e.tamaño
+                    d[2] := c1
+                    imprimir("A \\%s|%u|%08X\n", d)
+                    archivos := archivos + 1
+                    si c1 <> c2 o l1 <> l2 entonces
+                        imprimir1("ERROR los trozos no dan lo mismo: %s\n", nat32(dirección(mía[0])))
+                        errores := errores + 1
+                    fin
+                fin
+            fin
+        fin
+        cerrar(m)
+    fin
+
+    función principal(): byte
+        variable p: arreglo [4] de arreglo [160] de byte
+        variable i, m, pos, n, r: nat32
+        hazcrc()
+        argumentos(args, 512)
+        para i desde 0 hasta 3 hacer
+            p[i][0] := 0
+            palabra(args, i, dirección(p[i][0]), 160)
+        fin
+        a_mayúsculas(dirección(p[0][0]))
+        si iguales(dirección(p[0][0]), "ARBOL") entonces
+            árbol(dirección(p[1][0]), 0)
+            imprimir2("fsmira: %u archivos, %u errores\n", archivos, errores)
+        sino si iguales(dirección(p[0][0]), "LEE") entonces
+            texto_a_natural(dirección(p[2][0]), pos)
+            texto_a_natural(dirección(p[3][0]), n)
+            m := abrir(dirección(p[1][0]))
+            si es_error(m) entonces
+                imprimir1("fsmira: %s\n", nat32(texto_error(m)))
+                devolver 1
+            fin
+            imprimir1("fsmira: mide %u\n", largo_de(m))
+            ; (más allá de los 2 GB, en dos veces: la cuenta de mover va con signo)
+            si pos >= 0x80000000 entonces
+                r := mover(m, 0x7FFFFFFF, DESDE_INICIO)
+                r := mover(m, ent32(pos - 0x7FFFFFFF), DESDE_AQUÍ)
+            sino
+                r := mover(m, ent32(pos), DESDE_INICIO)
+            fin
+            si es_error(r) entonces
+                imprimir1("fsmira: no se puede ir ahí: %s\n", nat32(texto_error(r)))
+                cerrar(m)
+                devolver 1
+            fin
+            si n > 32768 entonces n := 32768 fin
+            r := leer(m, buf, n)
+            cerrar(m)
+            si es_error(r) entonces
+                imprimir1("fsmira: %s\n", nat32(texto_error(r)))
+                devolver 1
+            fin
+            buf[r] := 0
+            imprimir3("fsmira: leídos %u desde %u: %08X\n", r, pos, crc(0xFFFFFFFF, buf, r) xob 0xFFFFFFFF)
+        sino si iguales(dirección(p[0][0]), "ESCRIBE") entonces
+            m := abrir_para(dirección(p[1][0]), PARA_ESCRIBIR)
+            si es_error(m) entonces
+                imprimir2("fsmira: %s: %s\n", nat32(dirección(p[1][0])), nat32(texto_error(m)))
+            sino
+                escribir("fsmira: se ha abierto para escribir\n")
+                cerrar(m)
+            fin
+        sino
+            escribir("FSMIRA ARBOL X:\\ | LEE RUTA POS N | ESCRIBE RUTA\n")
+        fin
+        devolver 0
+    fin
+
+fin UFsmira.

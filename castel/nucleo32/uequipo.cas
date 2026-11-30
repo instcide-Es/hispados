@@ -23,7 +23,14 @@
 ;     en el árbol, en el tapiz (un acceso) y en el dock (fijar un programa,
 ;     o tirarlo a su Papelera);
 ;   - las unidades que aparecen y desaparecen en marcha (memorias USB, CD:
-;     EV_UNIDADES), y el permiso de escritura de cada una.
+;     EV_UNIDADES), y el permiso de escritura de cada una;
+;   - (DISCOS, 0.8.16) el botón secundario en una unidad: «Formatear...»
+;     (FAT16 o FAT32, la etiqueta, rápido o completo, con su barra) y
+;     «Particiones...» (también en Herramientas: la tabla MBR o GPT de cada
+;     disco, crear en lo que queda sin usar, borrar, la activa, una tabla
+;     nueva en un disco vacío); en modo administrador, con BORRAR escrito si
+;     se pierde algo, y nunca la unidad del sistema ni la memoria de arranque
+;     (particiones.cas, como FORMATEAR y PARTICIONES).
 ;
 ;    EQUIPO                 Mi equipo
 ;    EQUIPO C:\CARPETA      abre ahí (también sin la letra)
@@ -36,13 +43,14 @@ módulo UEquipo
 
     modelo usuario
 
-    importar Llamadas, Controles, Iconos, Exoper, Grafico, Textos32, Formato, Mem32
+    importar Llamadas, Controles, Iconos, Exoper, Grafico, Textos32, Formato, Mem32, Particiones   ; (DISCOS) Formatear y Particiones
 
     ; ---- dónde se está ----
     constante L_EQUIPO = 0
     constante L_CARPETA = 1
     constante L_PAPELERA = 2
     constante L_BUSCAR = 3
+    constante L_CD = 4                          ; (CD-MÚSICA) un CD de música: sus pistas, como archivos
 
     ; ---- las vistas ----
     constante V_MINIATURAS = 0
@@ -113,8 +121,10 @@ módulo UEquipo
     variable vista: nat32 = V_ICONOS
     variable ocultos: bool                      ; enseñar los ocultos y los de sistema
     variable aviso: arreglo [200] de byte
+    variable tipo_cd: arreglo [80] de byte     ; (CD-MÚSICA) «CD de música (N pistas)»
     variable abierto_m: ent32 = -1              ; el menú de la barra que está abierto
     variable menú_con_editar: bool              ; (OFICINA2) (PINTURA32) el del botón secundario lleva «Editar con Pintura»
+    variable menú_con_compat: bool              ; (COMPAT) el de un .EXE lleva «Comprobar compatibilidad»
     variable ancla: ent32                       ; desde dónde se elige con Mayús
 
     ; la historia (Atrás, Adelante)
@@ -166,6 +176,11 @@ módulo UEquipo
     constante D_ABRIR_CON = 5
     constante D_CONFIRMA = 6
     constante D_AYUDA = 7
+    constante D_FORMATEAR = 8                   ; (DISCOS) formatear una unidad (o una partición)
+    constante D_PROG_DISCO = 9                  ; (DISCOS) la barra del formato
+    constante D_PARTICIONES = 10                ; (DISCOS) las particiones de un disco
+    constante D_CREAR = 11                      ; (DISCOS) una partición nueva
+    constante D_BORRAR_ESCRITO = 12             ; (DISCOS) borrar una partición: escribir BORRAR
     variable cuadro: nat32
     variable cuadro_título: arreglo [80] de byte
     variable nombre_nuevo: arreglo [16] de byte
@@ -202,6 +217,33 @@ módulo UEquipo
     variable item_min: ent32 = -1
     variable tmp_min: arreglo [32] de byte
 
+    ; ---- (DISCOS) formatear y particionar ----
+    constante C_PELIGRO = 0xB91C1C              ; los avisos de que se pierde algo
+    variable fd_disco, fd_letra, fd_inicio, fd_sectores, fd_número: nat32
+    variable fd_fat: nat32                      ; 0: FAT32; 1: FAT16 (en el desplegable)
+    variable fd_opciones: arreglo [120] de byte
+    variable fd_etiqueta: arreglo [16] de byte
+    variable fd_escrito: arreglo [16] de byte   ; lo que se escribe para confirmar (BORRAR)
+    variable fd_rápido, fd_con_archivos, fd_desde_particiones: bool
+    variable fd_reemplaza: bool                 ; lo primero que se escriba en la etiqueta sustituye a la que hay
+    variable fd_qué: arreglo [160] de byte      ; lo que se va a formatear, dicho
+    variable fd_título: arreglo [40] de byte
+    variable pd_disco: nat32                    ; el disco que se ve en Particiones
+    variable pd_discos: arreglo [8] de nat32
+    variable pd_n, pd_elegido, pd_motivo: nat32
+    variable pd_opciones: arreglo [600] de byte
+    variable pd_tabla: arreglo [120] de byte    ; lo que dice de la tabla
+    variable pd_aviso: arreglo [160] de byte
+    variable pd_aviso_malo: bool
+    variable pd_info: Info_disco
+    variable gp: Rejilla                        ; las particiones y lo que queda sin usar
+    variable cr_mb: arreglo [12] de byte
+    variable cr_hueco, cr_fat: nat32
+    variable cr_etiqueta: arreglo [16] de byte
+    variable bo_parte: nat32                    ; (D_BORRAR_ESCRITO) la partición (desde 0); 0xFFFFFFFF: la tabla nueva sobre un volumen sin tabla
+    variable bo_gpt: bool
+    variable bo_texto: arreglo [240] de byte
+
     variable texto_: arreglo [300] de byte
     variable sale: bool
     variable zip_tarea: nat32                   ; (ZIP) Comprimidos haciendo un ZIP: al acabar, se vuelve a mirar la carpeta
@@ -233,6 +275,10 @@ módulo UEquipo
     ; los octetos, para leerlos: «123 bytes», «12 K», «3,4 MB»
     función tamaño_a_texto(n: nat32, destino: puntero a byte)
         variable d: arreglo [2] de nat32
+        si n = 0xFFFFFFFF entonces
+            copiar(destino, "4 GB o m\xA0s")     ; (NTFS-EXFAT) uno de exFAT o NTFS que no cabe en 32 bits
+            devolver
+        fin
         si n < 1024 entonces
             d[0] := n
             formatear(destino, 24, "%u bytes", d)
@@ -441,7 +487,7 @@ módulo UEquipo
             caso MEDIO_CD:
                 ; (CD) lo que hay en el lector
                 si u.clase <> 0 entonces devolver "CD o DVD" fin
-                si u.relleno[0] = 2 entonces devolver "CD o DVD: un CD de m\xA3sica (escucharlo, m\xA0s adelante)" fin
+                si u.relleno[0] = 2 entonces devolver texto_cd_música(u) fin      ; (CD-MÚSICA)
                 si u.relleno[0] = 3 entonces devolver "CD o DVD: el disco no se puede leer (no es ISO 9660)" fin
                 devolver "CD o DVD: sin disco"
             caso MEDIO_IMAGEN:
@@ -449,6 +495,30 @@ módulo UEquipo
                 devolver "Disco virtual (una imagen montada)"
         fin
         devolver "En memoria"
+    fin
+
+    ; (NTFS-EXFAT) lo que se dice de una unidad exFAT o NTFS, debajo de lo libre
+    función texto_sistema(ref u: Info_unidad): puntero a byte
+        si u.clase = 7 entonces
+            si u.relleno[0] yb 2 <> 0 entonces devolver "NTFS, solo lectura (Windows en hibernaci\xA2n)" fin
+            devolver "NTFS, solo lectura"
+        fin
+        si u.solo_lectura <> 0 entonces devolver "exFAT (de solo lectura)" fin
+        devolver "exFAT"
+    fin
+
+    ; (CD-MÚSICA) «CD de música (N pistas)», a tipo_cd
+    función texto_cd_música(ref u: Info_unidad): puntero a byte
+        variable d: arreglo [1] de nat32
+        d[0] := nat32(u.relleno[1])
+        si d[0] = 0 entonces
+            copiar(tipo_cd, "CD de m\xA3sica")
+        sino si d[0] = 1 entonces
+            copiar(tipo_cd, "CD de m\xA3sica (1 pista)")
+        sino
+            formatear(tipo_cd, 80, "CD de m\xA3sica (%u pistas)", d)
+        fin
+        devolver tipo_cd
     fin
 
     función nombre_unidad(ref u: Info_unidad, destino: puntero a byte)
@@ -467,7 +537,13 @@ módulo UEquipo
         según nat16(clase_unidad(u))
             caso IC_USB: formatear(destino, LARGO, "Memoria USB (%c:)", d)
             caso IC_CD:
-                si u.medio = MEDIO_IMAGEN entonces formatear(destino, LARGO, "CD virtual (%c:)", d) sino formatear(destino, LARGO, "CD (%c:)", d) fin
+                si u.medio = MEDIO_IMAGEN entonces
+                    formatear(destino, LARGO, "CD virtual (%c:)", d)
+                sino si u.clase = 0 y u.relleno[0] = 2 entonces
+                    formatear(destino, LARGO, "CD de m\xA3sica (%c:)", d)      ; (CD-MÚSICA)
+                sino
+                    formatear(destino, LARGO, "CD (%c:)", d)
+                fin
             caso IC_MEMORIA: formatear(destino, LARGO, "En memoria (%c:)", d)
             si no: formatear(destino, LARGO, "Disco local (%c:)", d)
         fin
@@ -536,6 +612,12 @@ módulo UEquipo
                 rejilla_columna(g, "Tama\xA4o", 10, cierto)
                 g.col_clave := 3
                 g.col_clave2 := 2
+            caso L_CD:
+                rejilla_columna(g, "Nombre", 0, falso)
+                rejilla_columna(g, "Duraci\xA2n", 10, cierto)
+                rejilla_columna(g, "Tipo", 22, falso)
+                g.col_clave := 1
+                g.col_clave2 := 1
             caso L_BUSCAR:
                 rejilla_columna(g, "Nombre", 0, falso)
                 rejilla_columna(g, "Carpeta", 20, falso)
@@ -598,6 +680,9 @@ módulo UEquipo
                     tamaño_a_texto(it.tamaño, t)
                     celda(g, r, 3, t)
                 fin
+            caso L_CD:
+                celda(g, r, 1, dirección(it.extra[0]))     ; (CD-MÚSICA) la duración
+                celda(g, r, 2, "Pista de CD de m\xA3sica")
             caso L_BUSCAR:
                 celda(g, r, 1, dirección(it.extra[0]))
                 si no it.carpeta entonces
@@ -803,6 +888,86 @@ módulo UEquipo
     fin
 
     ; vuelve a leer lo que hay donde se está
+    ; (CD-MÚSICA) las pistas del CD de música de la unidad de «ruta», como
+    ; archivos («Pista 01.cda», con su duración), como Windows. Si no hay
+    ; ninguna (sin disco, uno que no se lee...), nada: se ve «No hay nada en
+    ; el disco»; nunca lo que se veía antes
+    variable toc_: arreglo [808] de byte
+    función lee_cd()
+        variable i, n, ini, fin_, s, num: nat32
+        variable kk: ent32
+        variable it: puntero a Item
+        variable p: puntero a nat32
+        variable d: arreglo [3] de nat32
+        n_items := 0
+        llenar(toc_, 808, 0)
+        si ruta[0] <> 0 y no es_error(cd_pistas(nat32(ruta[0]), toc_)) entonces
+            p := puntero(nat32(dirección(toc_[0])))
+            n := p[0]
+            si n > 99 entonces n := 0 fin
+            i := 0
+            mientras i < n hacer
+                ; (cada pista: lba (4), control, número y dos de relleno)
+                si toc_[8 + i * 8 + 4] yb 4 = 0 entonces
+                    p := puntero(nat32(dirección(toc_[8 + i * 8])))
+                    ini := p[0]
+                    p := puntero(nat32(dirección(toc_[8 + (i + 1) * 8])))
+                    fin_ := p[0]
+                    s := 0
+                    si fin_ > ini entonces s := (fin_ - ini) div 75 fin
+                    num := nat32(toc_[8 + i * 8 + 5])
+                    kk := nuevo_item()
+                    si kk < 0 entonces romper fin
+                    it := item(kk)
+                    d[0] := num
+                    formatear(dirección(it.corto[0]), 13, "PISTA%02u.CDA", d)
+                    formatear(dirección(it.largo[0]), LARGO, "Pista %02u.cda", d)
+                    d[0] := s div 60
+                    d[1] := s mod 60
+                    formatear(dirección(it.extra[0]), 16, "%u:%02u", d)
+                    d[0] := nat32(ruta[0])
+                    d[1] := num
+                    formatear(dirección(it.ruta[0]), MAX_RUTA, "%c:\\PISTA%02u.CDA", d)
+                    it.tamaño := s
+                    it.clase := IC_MÚSICA
+                    it.atrib := 1                       ; (de solo lectura)
+                fin
+                i := i + 1
+            fin
+        fin
+        rehaz_rejilla()
+    fin
+
+    ; (CD-MÚSICA) ¿es la ruta (en mayúsculas) la raíz de un lector de CD sin
+    ; nada que se lea como archivos (un CD de música, sin disco...)?
+    función es_cd_sin_archivos(r: puntero a byte): bool
+        variable u: ent32
+        si r[0] = 0 o r[1] <> ':' o r[2] <> '\\' o r[3] <> 0 entonces devolver falso fin
+        u := unidad_de(r[0])
+        si u < 0 entonces devolver falso fin
+        devolver nat32(us[u].medio) = MEDIO_CD y us[u].clase = 0
+    fin
+
+    ; (CD-MÚSICA) ¿es la raíz de un lector de CD (tenga lo que tenga)?
+    función es_raíz_de_cd(r: puntero a byte): bool
+        variable u: ent32
+        si r[0] = 0 o r[1] <> ':' o r[2] <> '\\' o r[3] <> 0 entonces devolver falso fin
+        u := unidad_de(r[0])
+        devolver u >= 0 y nat32(us[u].medio) = MEDIO_CD
+    fin
+
+    ; lo que se dice de un lector sin nada que enseñar
+    función texto_cd_vacío(): puntero a byte
+        variable u: ent32
+        u := -1
+        si ruta[0] <> 0 entonces u := unidad_de(ruta[0]) fin
+        si u >= 0 y nat32(us[u].medio) = MEDIO_CD y us[u].clase = 0 entonces
+            si us[u].relleno[0] = 0 entonces devolver "No hay ning\xA3n disco en el lector." fin
+            si us[u].relleno[0] = 3 entonces devolver "El disco no se puede leer (no es ISO 9660)." fin
+        fin
+        devolver "No hay nada en el disco."
+    fin
+
     función relee()
         variable antes: ent32
         antes := g.sel
@@ -811,6 +976,7 @@ módulo UEquipo
             caso L_EQUIPO: lee_equipo()
             caso L_PAPELERA: lee_papelera()
             caso L_BUSCAR: busca()
+            caso L_CD: lee_cd()                         ; (CD-MÚSICA)
             si no: lee_carpeta()
         fin
         si antes >= 0 y antes < vistos() entonces g.sel := antes fin
@@ -856,6 +1022,7 @@ módulo UEquipo
         variable u: ent32
         variable nueva: arreglo [MAX_RUTA] de byte
         aviso[0] := 0
+        si l = L_CD entonces l := L_CARPETA fin    ; (CD-MÚSICA: Atrás y Adelante, por su ruta)
         si l = L_CARPETA entonces
             copiar_hasta(nueva, r, MAX_RUTA)
             a_mayúsculas(nueva)
@@ -872,11 +1039,21 @@ módulo UEquipo
             ; (sin la barra del final, salvo en la raíz)
             m := longitud(nueva)
             si m > 3 y nueva[m - 1] = '\\' entonces nueva[m - 1] := 0 fin
+            lee_unidades()                      ; ((CD-MÚSICA) lo que hay ahora en los lectores)
             u := unidad_de(nueva[0])
             si u < 0 entonces
                 d1(aviso, "No hay ninguna unidad %c:.", nueva[0])
                 devolver falso
             fin
+            ; (CD-MÚSICA) un lector sin archivos (un CD de música, sin disco, uno
+            ; que no se lee): sus pistas; antes no se podía abrir y se quedaba
+            ; lo de la carpeta de antes
+            si es_cd_sin_archivos(nueva) entonces
+                copiar(ruta, nueva)
+                l := L_CD
+            fin
+        fin
+        si l = L_CARPETA entonces
             m := abrir(nueva)
             si es_error(m) entonces
                 copiar(aviso, "No se puede abrir esa carpeta: ")
@@ -886,7 +1063,7 @@ módulo UEquipo
             cerrar(m)
             copiar(ruta, nueva)
             unidad(nueva[0])
-        sino
+        sino si l <> L_CD entonces
             ruta[0] := 0
         fin
         lugar := l
@@ -895,6 +1072,7 @@ módulo UEquipo
         si vistos() > 0 entonces g.sel := 0 sino g.sel := -1 fin
         pon_dirección()
         sincroniza_árbol()
+        si l = L_CD y vistos() = 0 entonces copiar(aviso, texto_cd_vacío()) fin     ; (CD-MÚSICA)
         ; (PROTEGE) la carpeta del sistema: se ve, pero no se cambia
         si l = L_CARPETA y es_del_sistema(ruta) y no es_admin() entonces
             copiar(aviso, "Carpeta del sistema: solo se puede mirar (para cambiarla: Herramientas > Modo administrador).")
@@ -1056,6 +1234,25 @@ módulo UEquipo
         refresca_árbol()
     fin
 
+    ; (CD-MÚSICA) el CD de música de esa letra, con el Reproductor (si está)
+    función abre_cd_música(letra: byte)
+        variable a: arreglo [4] de byte
+        a[0] := letra
+        a[1] := ':'
+        a[2] := 0
+        abre_cd_música_desde(a)
+    fin
+
+    ; (lo que se le da al Reproductor: «E:», el CD entero; «E:\PISTA05.CDA»,
+    ; el CD desde esa pista)
+    función abre_cd_música_desde(a: puntero a byte)
+        si no hay_programa("\\REPRODUC.BIN") entonces
+            copiar(aviso, "Es un CD de m\xA3sica: para escucharlo falta el Reproductor (el paquete \xABreproduc\xBB: Programas y actualizaciones).")
+        sino si es_error(lanzar_suelto("\\REPRODUC.BIN", a)) entonces
+            copiar(aviso, "No se puede abrir el Reproductor.")
+        fin
+    fin
+
     función abre_item(k: ent32)
         variable it: puntero a Item
         variable r: arreglo [MAX_RUTA] de byte
@@ -1069,7 +1266,7 @@ módulo UEquipo
             sino si it.unidad >= 0 y us[it.unidad].medio = MEDIO_CD y us[it.unidad].clase = 0 entonces
                 ; (CD) un lector sin disco que se pueda leer
                 si us[it.unidad].relleno[0] = 2 entonces
-                    copiar(aviso, "Es un CD de m\xA3sica: escucharlo, m\xA0s adelante.")
+                    abre_cd_música(us[it.unidad].letra)     ; (CD-MÚSICA) con el Reproductor
                 sino si us[it.unidad].relleno[0] = 3 entonces
                     copiar(aviso, "El disco no se puede leer (no es ISO 9660).")
                 sino
@@ -1082,6 +1279,11 @@ módulo UEquipo
         fin
         si lugar = L_PAPELERA entonces
             copiar(aviso, "Lo de la Papelera no se abre: Herramientas > Restaurar lo devuelve a su sitio.")
+            devolver
+        fin
+        si lugar = L_CD entonces
+            ; (CD-MÚSICA) una pista: el Reproductor, con el CD desde ella
+            abre_cd_música_desde(dirección(it.ruta[0]))
             devolver
         fin
         si it.carpeta entonces
@@ -1232,7 +1434,7 @@ módulo UEquipo
             fin
             devolver
         fin
-        si lugar <> L_CARPETA entonces devolver fin
+        si lugar <> L_CARPETA y lugar <> L_CD entonces devolver fin
         vueltas := 0
         mientras vueltas < 16 hacer
             ; el más largo que es de arriba (o el mismo)
@@ -1358,6 +1560,7 @@ módulo UEquipo
             caso V_LISTA: devolver 230
         fin
         si lugar = L_EQUIPO entonces devolver 250 fin
+        si lugar = L_CD entonces devolver 112 fin   ; (CD-MÚSICA) «Pista 01.cda» en un renglón y, debajo, la duración
         devolver 96
     fin
 
@@ -1533,7 +1736,7 @@ módulo UEquipo
                 ; (CD) un lector o una imagen: lo que tiene, o que no tiene disco
                 si us[it.unidad].clase = 0 entonces
                     si us[it.unidad].relleno[0] = 2 entonces
-                        corto_en(x + 54, yy + 22, "un CD de m\xA3sica", an - 58, tinta, falso)
+                        corto_en(x + 54, yy + 22, texto_cd_música(us[it.unidad]), an - 58, tinta, falso)      ; (CD-MÚSICA)
                     sino si us[it.unidad].relleno[0] = 3 entonces
                         corto_en(x + 54, yy + 22, "un disco que no se lee", an - 58, tinta, falso)
                     sino
@@ -1561,7 +1764,11 @@ módulo UEquipo
                     tamaño_k(us[it.unidad].total_k, t)
                     corto_en(x + 54, yy + 22, t, an - 58, tinta, falso)
                 fin
-                si us[it.unidad].solo_lectura <> 0 entonces corto_en(x + 54, yy + 38, "(de solo lectura)", an - 58, tinta, falso) fin
+                si us[it.unidad].clase = 7 o us[it.unidad].clase = 64 entonces
+                    corto_en(x + 54, yy + 38, texto_sistema(us[it.unidad]), an - 58, tinta, falso)     ; (NTFS-EXFAT)
+                sino si us[it.unidad].solo_lectura <> 0 entonces
+                    corto_en(x + 54, yy + 38, "(de solo lectura)", an - 58, tinta, falso)
+                fin
             sino si it.unidad >= 0 entonces
                 corto_en(x + 54, yy + 22, "sin nada que se pueda leer", an - 58, tinta, falso)
             sino
@@ -1606,6 +1813,11 @@ módulo UEquipo
             corto_en(x + 2, yy + cab + 17, dirección(it.largo[l1]), an - 4, tinta, falso)
             si es_cursor entonces Controles.borde(x - 1, yy + cab - 1, an + 2, 36, 1, C_TEXTO) fin
         fin
+        si lugar = L_CD y fondo_ = 1 entonces
+            ; (CD-MÚSICA) la duración, debajo del nombre
+            n := ent32(longitud(dirección(it.extra[0])))
+            corto_en(x + (an - n * 8) div 2, yy + cab + 17, dirección(it.extra[0]), an - 4, C_SUAVE, falso)
+        fin
         si it.atrib yb (OCULTO ob DE_SISTEMA) <> 0 entonces
             ; oculto: una raya de puntos debajo (además del gris)
             rect(x + 4, yy + cab - 3, an - 8, 1, 0x9CA3AF)
@@ -1618,6 +1830,7 @@ módulo UEquipo
         vacío := "Esta carpeta est\xA0 vac\xA1a."
         si lugar = L_PAPELERA entonces vacío := "La Papelera est\xA0 vac\xA1a." fin
         si lugar = L_BUSCAR entonces vacío := "No se ha encontrado nada con ese nombre." fin
+        si lugar = L_CD o (lugar = L_CARPETA y es_raíz_de_cd(ruta)) entonces vacío := texto_cd_vacío() fin     ; (CD-MÚSICA)
         si vista = V_DETALLES entonces
             rejilla(g, ID_CONTENIDO, cx, cy, can, cal, vacío)
         sino
@@ -1930,6 +2143,139 @@ módulo UEquipo
         botón(ID_D, dx + dan - ancho_botón("Cerrar") - 16, dy + dal - alto_botón() - 14, "Cerrar", cierto, falso)
     fin
 
+    ; ---- (DISCOS) los cuadros de formatear y particionar ----
+    función pinta_formatear()
+        variable yy, al, x: ent32
+        variable d: arreglo [3] de nat32
+        al := 330
+        si fd_con_archivos entonces al := al + 70 fin
+        marco_cuadro(580, al)
+        yy := dy + 38
+        corto_en(dx + 16, yy, fd_qué, dan - 32, C_TEXTO, cierto)
+        yy := yy + 26
+        yy := yy + desplegable(ID_D, dx + 16, yy, 300, "Sistema de archivos", fd_opciones, fd_fat, falso) + 8
+        yy := yy + campo(ID_D + 1, dx + 16, yy, 300, "Etiqueta (hasta 11 letras)", fd_etiqueta, falso) + 10
+        casilla(ID_D + 2, dx + 16, yy, "Formato r\xA0pido (sin \x82l, se comprueba cada sector: tarda)", fd_rápido)
+        yy := yy + alto_botón() + 4
+        corto_en(dx + 16, yy, "exFAT y NTFS no: el sistema solo escribe FAT.", dan - 32, C_SUAVE, falso)
+        yy := yy + 26
+        si fd_con_archivos entonces
+            d[0] := fd_letra
+            si fd_letra <> 0 entonces formatear(texto_, 200, "Se borrar\xA0 todo lo que hay en %c:. No se puede deshacer.", d) sino copiar(texto_, "Se borrar\xA0 todo lo que hay en esta partici\xA2n. No se puede deshacer.") fin
+            corto_en(dx + 16, yy, texto_, dan - 32, C_PELIGRO, cierto)
+            yy := yy + 24
+            yy := yy + campo(ID_D + 3, dx + 16, yy, 200, "Para seguir, escriba BORRAR", fd_escrito, falso) + 8
+        sino
+            corto_en(dx + 16, yy, "La unidad est\xA0 vac\xA1a.", dan - 32, C_SUAVE, falso)
+            yy := yy + 24
+        fin
+        yy := dy + dal - alto_botón() - 14
+        x := dx + dan - ancho_botón("Empezar") - ancho_botón("Cancelar") - 24
+        botón(ID_D + 4, x, yy, "Empezar", cierto, fd_con_archivos y no iguales_sin_caja(fd_escrito, "BORRAR"))
+        botón(ID_D + 5, dx + dan - ancho_botón("Cancelar") - 16, yy, "Cancelar", falso, falso)
+    fin
+
+    función pinta_prog_disco()
+        variable an, yy, lleno: ent32
+        variable porc: nat32
+        variable d: arreglo [1] de nat32
+        marco_cuadro(460, 150)
+        yy := dy + 40
+        corto_en(dx + 16, yy, "No quite el disco ni apague el equipo.", dan - 32, C_TEXTO, falso)
+        yy := yy + 26
+        an := dan - 32
+        porc := (f_hecho div 16) * 100 div (f_total div 16 + 1)
+        si porc > 100 entonces porc := 100 fin
+        rect(dx + 16, yy, an, 22, 0x1F3A5F)
+        rect(dx + 17, yy + 1, an - 2, 20, C_PAPEL)
+        lleno := ent32(porc) * (an - 2) div 100
+        si lleno > 0 entonces rect(dx + 17, yy + 1, lleno, 20, 0x2A8A3C) fin
+        d[0] := porc
+        formatear(texto_, 40, "%u %%", d)
+        rect(dx + dan div 2 - 26, yy + 3, 52, 16, C_PAPEL)
+        Controles.negrita(dx + dan div 2 - ent32(longitud(texto_)) * 4, yy + 3, texto_, C_TEXTO)
+    fin
+
+    función pinta_particiones()
+        variable yy, x, f: ent32
+        variable k: ent32
+        variable es_parte, es_hueco, libre: bool
+        marco_cuadro(660, 470)
+        yy := dy + 38
+        yy := yy + desplegable(ID_D, dx + 16, yy, dan - 32, "Disco", pd_opciones, pd_elegido, falso) + 8
+        corto_en(dx + 16, yy, pd_tabla, dan - 32, C_TEXTO, cierto)
+        yy := yy + 22
+        si pd_motivo <> 0 entonces
+            copiar(texto_, "No se puede cambiar: ")
+            concatenar(texto_, texto_administrar(pd_motivo))
+            concatenar(texto_, ".")
+            corto_en(dx + 16, yy, texto_, dan - 32, C_PELIGRO, falso)
+        fin
+        yy := yy + 22
+        rejilla(gp, ID_D + 1, dx + 16, yy, dan - 32, 200, "Sin particiones.")
+        yy := yy + 208
+        si pd_aviso[0] <> 0 entonces
+            si pd_aviso_malo entonces f := ent32(C_PELIGRO) sino f := ent32(0x2A8A3C) fin
+            corto_en(dx + 16, yy, pd_aviso, dan - 32, nat32(f), cierto)
+        fin
+        k := rejilla_elegido(gp)
+        es_parte := falso
+        es_hueco := falso
+        si k >= 0 entonces
+            es_parte := renglón(gp, k).id >= 1 y renglón(gp, k).id < 100
+            es_hueco := renglón(gp, k).id >= 100
+        fin
+        libre := pd_motivo = 0
+        yy := dy + dal - 2 * alto_botón() - 22
+        x := dx + 16
+        x := x + botón(ID_D + 2, x, yy, "Crear...", falso, no libre o no (es_hueco o en_blanco)) + 8
+        x := x + botón(ID_D + 3, x, yy, "Borrar...", falso, no libre o no es_parte) + 8
+        x := x + botón(ID_D + 4, x, yy, "Formatear...", falso, no libre o no es_parte) + 8
+        botón(ID_D + 5, x, yy, "Hacerla activa", falso, no libre o no es_parte o es_gpt o sin_tabla)
+        yy := yy + alto_botón() + 8
+        x := dx + 16
+        x := x + botón(ID_D + 6, x, yy, "Tabla MBR nueva", falso, no libre o n_partes > 0) + 8
+        botón(ID_D + 7, x, yy, "Tabla GPT nueva", falso, no libre o n_partes > 0)
+        botón(ID_D + 8, dx + dan - ancho_botón("Cerrar") - 16, yy, "Cerrar", cierto, falso)
+    fin
+
+    función pinta_crear()
+        variable yy: ent32
+        variable t1, t2: arreglo [16] de byte
+        variable d: arreglo [2] de nat32
+        marco_cuadro(520, 330)
+        yy := dy + 38
+        tamaño_de(huecos[cr_hueco].inicio, t1)
+        tamaño_de(huecos[cr_hueco].sectores, t2)
+        d[0] := nat32(dirección(t2[0]))
+        d[1] := nat32(dirección(t1[0]))
+        si en_blanco entonces
+            tamaño_de(pd_info.sectores, t2)
+            formatear(texto_, 200, "El disco est\xA0 en blanco (%s): lleva antes una tabla MBR.", d)
+        sino
+            formatear(texto_, 200, "Espacio sin usar: %s (desde %s). Lo dem\xA0s no se toca.", d)
+        fin
+        corto_en(dx + 16, yy, texto_, dan - 32, C_TEXTO, falso)
+        yy := yy + 26
+        yy := yy + campo(ID_D, dx + 16, yy, 160, "Tama\xA4o (MB)", cr_mb, falso) + 8
+        yy := yy + desplegable(ID_D + 1, dx + 16, yy, 300, "Sistema de archivos", "FAT32|FAT16 (hasta 2 GB)", cr_fat, falso) + 8
+        yy := yy + campo(ID_D + 2, dx + 16, yy, 300, "Etiqueta (hasta 11 letras)", cr_etiqueta, falso) + 8
+        yy := dy + dal - alto_botón() - 14
+        botón(ID_D + 3, dx + dan - ancho_botón("Crear") - ancho_botón("Cancelar") - 24, yy, "Crear", cierto, cr_mb[0] = 0)
+        botón(ID_D + 4, dx + dan - ancho_botón("Cancelar") - 16, yy, "Cancelar", falso, falso)
+    fin
+
+    función pinta_borrar_escrito()
+        variable yy: ent32
+        marco_cuadro(540, 250)
+        yy := dy + 38
+        yy := yy + Controles.párrafo(dx + 16, yy, dan - 32, bo_texto, C_PELIGRO, cierto, cierto) + 10
+        yy := yy + campo(ID_D, dx + 16, yy, 200, "Para seguir, escriba BORRAR", fd_escrito, falso) + 8
+        yy := dy + dal - alto_botón() - 14
+        botón(ID_D + 1, dx + dan - ancho_botón("Borrar") - ancho_botón("Cancelar") - 24, yy, "Borrar", cierto, no iguales_sin_caja(fd_escrito, "BORRAR"))
+        botón(ID_D + 2, dx + dan - ancho_botón("Cancelar") - 16, yy, "Cancelar", falso, falso)
+    fin
+
     función pinta()
         variable vueltas: nat32
         vueltas := 0
@@ -1946,6 +2292,11 @@ módulo UEquipo
                 caso D_ABRIR_CON: pinta_abrir_con()
                 caso D_CONFIRMA: pinta_confirma()
                 caso D_AYUDA: pinta_ayuda()
+                caso D_FORMATEAR: pinta_formatear()             ; (DISCOS)
+                caso D_PROG_DISCO: pinta_prog_disco()
+                caso D_PARTICIONES: pinta_particiones()
+                caso D_CREAR: pinta_crear()
+                caso D_BORRAR_ESCRITO: pinta_borrar_escrito()
             fin
             si no asegurar_foco() entonces romper fin
             vueltas := vueltas + 1
@@ -2452,7 +2803,10 @@ módulo UEquipo
                 pon_prop(texto_)
                 si us[u].letra <> 0 entonces
                     d[0] := us[u].clase
-                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
+                    si us[u].clase = 1 entonces pon_prop("Sistema de archivos: el del cargador") sino si us[u].clase = 9 entonces pon_prop("Sistema de archivos: ISO 9660 (de solo lectura)") sino si us[u].clase = 0 entonces pon_prop("Sin disco") sino si us[u].clase = 7 entonces pon_prop("Sistema de archivos: NTFS (de solo lectura en esta versi\xA2n)") sino si us[u].clase = 64 entonces pon_prop("Sistema de archivos: exFAT") sino pon_prop2("Sistema de archivos: FAT%u", d) fin
+                    ; (NTFS-EXFAT) si no se cerró bien
+                    si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 2 <> 0 entonces pon_prop("Windows est\xA0 en hibernaci\xA2n (el \xAEinicio r\xA0pido\xAF): se lee, pero no se toca") fin
+                    si (us[u].clase = 7 o us[u].clase = 64) y us[u].relleno[0] yb 3 = 1 entonces pon_prop("No se cerr\xA2 bien (est\xA0 \xAEsucio\xAF): conviene repararlo en Windows") fin
                     tamaño_k(us[u].total_k, t)
                     pon_prop3("Capacidad: %s", nat32(dirección(t[0])))
                     si us[u].libre_k <> 0xFFFFFFFF entonces
@@ -2958,9 +3312,9 @@ módulo UEquipo
             caso M_HERRAMIENTAS:
                 si lugar <> L_PAPELERA o no hay entonces grises := grises ob 2 fin
                 si es_admin() entonces
-                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Dejar el modo administrador", grises, k ob CON_FLECHAS)
+                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Dejar el modo administrador|-|Discos y particiones...", grises, k ob CON_FLECHAS)
                 sino
-                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Modo administrador...", grises, k ob CON_FLECHAS)
+                    menú(Controles.v, men_x(k), men_y(), "Vaciar la Papelera|Restaurar lo elegido|-|Las asociaciones (ASOCIA.TXT)|-|Modo administrador...|-|Discos y particiones...", grises, k ob CON_FLECHAS)
                 fin
             si no:
                 menú(Controles.v, men_x(k), men_y(), "Las teclas|Acerca del explorador", 0, k ob CON_FLECHAS)
@@ -2995,10 +3349,17 @@ módulo UEquipo
             grises := 0
             si no en_algo entonces grises := 1 ob 4 fin
             si primero_marcado() < 0 o item(primero_marcado()).unidad < 0 o us[item(primero_marcado()).unidad].quitable = 0 entonces grises := grises ob 2 fin
-            si en_algo y primero_marcado() >= 0 y item(primero_marcado()).unidad >= 0 y us[item(primero_marcado()).unidad].quitable = 2 entonces
-                menú(Controles.v, x, yy, "Abrir|Expulsar|Propiedades", grises, M_CONTEXTO)      ; (CD)
+            ; (DISCOS) «Formatear...» (una unidad de un disco) y «Particiones...» (su disco)
+            si no en_algo o primero_marcado() < 0 entonces
+                grises := grises ob 16 ob 32
             sino
-                menú(Controles.v, x, yy, "Abrir|Quitar con seguridad|Propiedades", grises, M_CONTEXTO)
+                si no se_formatea(item(primero_marcado()).unidad) entonces grises := grises ob 16 fin
+                si no de_disco(item(primero_marcado()).unidad) entonces grises := grises ob 32 fin
+            fin
+            si en_algo y primero_marcado() >= 0 y item(primero_marcado()).unidad >= 0 y us[item(primero_marcado()).unidad].quitable = 2 entonces
+                menú(Controles.v, x, yy, "Abrir|Expulsar|Propiedades|-|Formatear...|Particiones...", grises, M_CONTEXTO)      ; (CD)
+            sino
+                menú(Controles.v, x, yy, "Abrir|Quitar con seguridad|Propiedades|-|Formatear...|Particiones...", grises, M_CONTEXTO)
             fin
             devolver
         fin
@@ -3010,6 +3371,7 @@ módulo UEquipo
         si en_algo entonces
             grises := 0
             menú_con_editar := falso                ; (OFICINA2) (PINTURA32)
+            menú_con_compat := falso                ; (COMPAT)
             si no puede entonces grises := grises ob 8 ob 64 ob 128 ob 256 fin
             si item(primero_marcado()).carpeta entonces grises := grises ob 2 fin
             si no item(primero_marcado()).carpeta y es_imagen_de_disco(dirección(item(primero_marcado()).ruta[0])) entonces
@@ -3018,6 +3380,10 @@ módulo UEquipo
             sino si no item(primero_marcado()).carpeta y acaba_en(dirección(item(primero_marcado()).ruta[0]), ".ZIP") entonces
                 ; (ZIP) un .ZIP: también «Extraer todo...» (Comprimidos)
                 menú(Controles.v, x, yy, "Abrir|Abrir con...|-|Cortar|Copiar|-|Cambiar el nombre|Mandar a la Papelera|Borrar del todo|-|Propiedades|-|Comprimir en ZIP|Extraer todo...", grises ob (grises yb 8) * 512 ob (grises yb 8) * 1024, M_CONTEXTO)
+            sino si no item(primero_marcado()).carpeta y acaba_en(dirección(item(primero_marcado()).ruta[0]), ".EXE") entonces
+                ; (COMPAT) un programa de Windows: también «Comprobar compatibilidad» (el Asistente)
+                menú_con_compat := cierto
+                menú(Controles.v, x, yy, "Abrir|Abrir con...|-|Cortar|Copiar|-|Cambiar el nombre|Mandar a la Papelera|Borrar del todo|-|Propiedades|-|Comprimir en ZIP|Comprobar compatibilidad", grises ob (grises yb 8) * 512, M_CONTEXTO)
             sino si no item(primero_marcado()).carpeta y se_edita_con_pintura(dirección(item(primero_marcado()).ruta[0])) entonces
                 ; (OFICINA2) (PINTURA32) una imagen que sabe leer Pintura (la 2 o, sin ella, la de la oficina): también «Editar con Pintura»
                 menú_con_editar := cierto
@@ -3045,6 +3411,7 @@ módulo UEquipo
             abre_menú(k)
             devolver
         fin
+        si menú_disco(k, op) entonces devolver fin      ; (DISCOS) un desplegable de sus cuadros
         si op = SIN_ELEGIR entonces devolver fin
         aviso[0] := 0
         según k
@@ -3099,6 +3466,7 @@ módulo UEquipo
                     caso 1: restaura_elegidos()
                     caso 3: edita_asociaciones()
                     caso 5: cambia_admin()              ; (PROTEGE)
+                    caso 7: pide_particiones(-1)        ; (DISCOS)
                 fin
             caso M_AYUDA:
                 si op = 0 entonces
@@ -3112,6 +3480,8 @@ módulo UEquipo
                         caso 0: abre_elegidos()
                         caso 1: si es_de_expulsar() entonces expulsa_unidad() sino quita_memoria() fin     ; (CD)
                         caso 2: pide_propiedades()
+                        caso 4: si primero_marcado() >= 0 entonces pide_formatear(item(primero_marcado()).unidad) fin       ; (DISCOS)
+                        caso 5: si primero_marcado() >= 0 entonces pide_particiones(disco_de(item(primero_marcado()).unidad)) fin
                     fin
                 sino si lugar = L_PAPELERA entonces
                     según op
@@ -3130,7 +3500,7 @@ módulo UEquipo
                         caso 8: pide_borrar(cierto)
                         caso 10: pide_propiedades()
                         caso 12: comprime_elegidos()          ; (ZIP)
-                        caso 13: si menú_con_editar entonces edita_con_pintura() sino extrae_zip() fin     ; (ZIP) (OFICINA2) (PINTURA32)
+                        caso 13: si menú_con_compat entonces comprueba_compat() sino si menú_con_editar entonces edita_con_pintura() sino extrae_zip() fin     ; (ZIP) (OFICINA2) (PINTURA32) (COMPAT)
                     fin
                 fin
             caso M_FONDO:
@@ -3193,6 +3563,647 @@ módulo UEquipo
         si r = QUITADA entonces formatear(aviso, 200, "Ya puede quitar la memoria %c:.", d) sino si r = ES_DEL_SISTEMA entonces formatear(aviso, 200, "%c: es la memoria del sistema: no se puede quitar.", d) sino formatear(aviso, 200, "%c: no es una memoria USB que se pueda quitar.", d) fin
         relee_conservando()
         refresca_árbol()
+    fin
+
+    ; =========================================================================
+    ;  (DISCOS, 0.8.16) Formatear y particionar (particiones.cas)
+    ; =========================================================================
+    ; el disco (el número del núcleo) de la unidad us[u], o -1
+    función disco_de(u: ent32): ent32
+        si u < 0 entonces devolver -1 fin
+        si us[u].relleno[1] = 0 entonces devolver -1 fin
+        devolver ent32(us[u].relleno[1]) - 1
+    fin
+
+    ; ¿es la unidad us[u] de las que se formatean (de un disco, no un CD ni la memoria)?
+    función se_formatea(u: ent32): bool
+        si u < 0 entonces devolver falso fin
+        si us[u].letra = 0 o us[u].clase = 1 o us[u].clase = 9 entonces devolver falso fin
+        si us[u].medio = MEDIO_CD o us[u].medio = MEDIO_IMAGEN o us[u].medio = MEDIO_MEMORIA entonces devolver falso fin
+        devolver disco_de(u) >= 0
+    fin
+
+    función de_disco(u: ent32): bool
+        si u < 0 entonces devolver falso fin
+        si us[u].clase = 1 o us[u].clase = 9 entonces devolver falso fin
+        si us[u].medio = MEDIO_CD o us[u].medio = MEDIO_IMAGEN o us[u].medio = MEDIO_MEMORIA entonces devolver falso fin
+        devolver disco_de(u) >= 0
+    fin
+
+    ; las opciones de formato, con lo que no cabe dicho
+    función opciones_formato()
+        copiar(fd_opciones, "FAT32")
+        si formato_vale(32, fd_sectores) <> P_BIEN entonces concatenar(fd_opciones, " (no: es demasiado peque\xA4a)") fin
+        concatenar(fd_opciones, "|FAT16")
+        si formato_vale(16, fd_sectores) = P_GRANDE entonces concatenar(fd_opciones, " (no: pasa de 2 GB)") sino si formato_vale(16, fd_sectores) <> P_BIEN entonces concatenar(fd_opciones, " (no: es demasiado peque\xA4a)") fin
+    fin
+
+    ; prepara el cuadro de formatear para el trozo del disco fd_disco que ya
+    ; está en fd_inicio y fd_sectores (fd_número: su sitio en el MBR, o 0)
+    función abre_formatear(clase_ahora: nat32, etiqueta: puntero a byte)
+        variable t: arreglo [16] de byte
+        variable d: arreglo [5] de nat32
+        variable f: nat32
+        f := clase_ahora
+        si f <> 16 y f <> 32 entonces f := formato_propuesto(fd_sectores) fin
+        si formato_vale(f, fd_sectores) <> P_BIEN entonces f := formato_propuesto(fd_sectores) fin
+        si f = 16 entonces fd_fat := 1 sino fd_fat := 0 fin
+        opciones_formato()
+        copiar_hasta(fd_etiqueta, etiqueta, 12)
+        fd_reemplaza := cierto
+        fd_escrito[0] := 0
+        fd_rápido := cierto
+        tamaño_de(fd_sectores, t)
+        d[0] := fd_letra
+        d[1] := nat32(dirección(t[0]))
+        d[2] := nat32(nombre_medio(pd_info.clase))
+        d[3] := nat32(dirección(pd_info.modelo[0]))
+        si fd_letra <> 0 entonces
+            formatear(fd_qué, 160, "%c:, %s (%s %s)", d)
+            formatear(fd_título, 40, "Formatear %c:", d)
+        sino
+            formatear(fd_qué, 160, "Una partici\xA2n de %s (%s %s)", dirección(d[1]))
+            copiar(fd_título, "Formatear la partici\xA2n")
+        fin
+        abre_cuadro(D_FORMATEAR, fd_título)
+        foco := ID_D
+    fin
+
+    ; «Formatear...» en la unidad us[u]
+    función pide_formatear(u: ent32)
+        variable r, k, d: nat32
+        si no se_formatea(u) entonces
+            copiar(aviso, "Esta unidad no se puede formatear (no es un disco).")
+            devolver
+        fin
+        d := nat32(disco_de(u))
+        r := se_puede_administrar(d)
+        si r <> 0 entonces
+            d1(aviso, "No se puede formatear %c:: ", us[u].letra)
+            concatenar(aviso, texto_administrar(r))
+            concatenar(aviso, ".")
+            devolver
+        fin
+        si no info_disco(d, pd_info) entonces devolver fin
+        mira_volúmenes := cierto
+        analiza(d, pd_info.sectores)
+        fd_disco := d
+        fd_letra := us[u].letra
+        fd_inicio := inicio_de_unidad(fd_letra)
+        fd_sectores := 0
+        fd_número := 0
+        si es_error(fd_inicio) entonces devolver fin
+        si fd_inicio = 0 entonces
+            fd_sectores := pd_info.sectores
+        sino
+            para k desde 1 hasta n_partes hacer
+                si partes[k - 1].inicio = fd_inicio entonces
+                    fd_sectores := partes[k - 1].sectores
+                    si no es_gpt entonces fd_número := partes[k - 1].número fin
+                fin
+            fin
+        fin
+        si fd_sectores = 0 entonces
+            d1(aviso, "No se puede formatear %c:: no est\xA0 en la tabla de particiones.", fd_letra)
+            devolver
+        fin
+        fd_con_archivos := con_archivos(fd_letra)
+        fd_desde_particiones := falso
+        abre_formatear(us[u].clase, dirección(us[u].etiqueta[0]))
+    fin
+
+    ; el modo administrador (lo pregunta el núcleo); falso, con su aviso, si no
+    función administrador(destino: puntero a byte): bool
+        si es_admin() o pedir_admin() entonces devolver cierto fin
+        copiar(destino, "Hace falta el modo administrador (la contrase\xA4a de un administrador): no se ha tocado nada.")
+        devolver falso
+    fin
+
+    ; da formato con la barra (el disco, ya tomado). P_BIEN, o el error
+    función formatea_con_barra(inicio: nat32, sectores: nat32, fat: nat32, etiqueta: puntero a byte, completo: bool, número: nat32): nat32
+        variable r, t0: nat32
+        variable s: Suceso
+        variable cerrar_: bool
+        r := formatea_empieza(fd_disco, inicio, sectores, fat, etiqueta, completo, número)
+        si r <> P_BIEN entonces devolver r fin
+        abre_cuadro(D_PROG_DISCO, fd_título)
+        pinta()
+        cerrar_ := falso
+        t0 := tics()
+        mientras cierto hacer
+            r := formatea_paso()
+            si r <> F_SIGUE entonces romper fin
+            si tics() - t0 > 10 entonces
+                ; (lo que llegue mientras tanto: el tamaño; cerrar, al acabar)
+                mientras suceso(Controles.v, s, falso) hacer
+                    si s.clase = EV_TAMAÑO entonces nuevo_tamaño(ent32(s.a), ent32(s.b), T_NORMAL) fin
+                    si s.clase = EV_CERRAR entonces cerrar_ := cierto fin
+                fin
+                pinta()
+                t0 := tics()
+            fin
+        fin
+        si cerrar_ entonces sale := cierto fin
+        si r = F_MAL entonces devolver f_error fin
+        devolver P_BIEN
+    fin
+
+    ; «Empezar» en el cuadro de formatear
+    función acepta_formatear()
+        variable r, fat: nat32
+        variable once: arreglo [12] de byte
+        variable msj: arreglo [200] de byte
+        variable d: arreglo [3] de nat32
+        si fd_con_archivos y no iguales_sin_caja(fd_escrito, "BORRAR") entonces devolver fin
+        si fd_fat = 1 entonces fat := 16 sino fat := 32 fin
+        r := formato_vale(fat, fd_sectores)
+        si r <> P_BIEN entonces
+            d[0] := fat
+            d[1] := nat32(texto_p(r))
+            formatear(msj, 200, "No se puede dar formato FAT%u: %s.", d)
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        si no etiqueta_once(fd_etiqueta, once) entonces
+            fin_disco("La etiqueta no vale: hasta 11 letras, sin * ? . , ; : / \\ | + = < > [ ].", cierto)
+            devolver
+        fin
+        si no administrador(msj) entonces
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        r := tomar_disco(fd_disco)
+        si r <> 0 entonces
+            copiar(msj, "No se puede: ")
+            concatenar(msj, texto_administrar(r))
+            concatenar(msj, ".")
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        r := formatea_con_barra(fd_inicio, fd_sectores, fat, fd_etiqueta, no fd_rápido, fd_número)
+        soltar_disco(fd_disco)
+        d[0] := fd_letra
+        d[1] := fat
+        si r <> P_BIEN entonces
+            copiar(msj, "No se ha podido formatear: ")
+            concatenar(msj, texto_p(r))
+            concatenar(msj, ".")
+            fin_disco(msj, cierto)
+        sino si fd_letra <> 0 entonces
+            formatear(msj, 200, "Hecho: %c: tiene formato FAT%u.", d)
+            si f_malos > 0 entonces concatenar(msj, " Algunos sectores malos han quedado apartados.") fin
+            fin_disco(msj, falso)
+        sino
+            formatear(msj, 200, "Hecho: la partici\xA2n tiene formato FAT%u.", dirección(d[1]))
+            fin_disco(msj, falso)
+        fin
+    fin
+
+    ; acaba lo de un cuadro de discos: se dice cómo ha ido (en Particiones, si
+    ; se venía de ahí; si no, abajo) y se miran otra vez las unidades
+    función fin_disco(msj: puntero a byte, malo: bool)
+        lee_unidades()
+        si lugar = L_EQUIPO entonces relee() fin
+        refresca_árbol()
+        si fd_desde_particiones entonces
+            mira_disco()
+            copiar_hasta(pd_aviso, msj, 160)
+            pd_aviso_malo := malo
+            abre_cuadro(D_PARTICIONES, "Particiones")
+            foco := ID_D + 1
+        sino
+            cuadro := D_NADA
+            foco := ID_CONTENIDO
+            copiar_hasta(aviso, msj, 200)
+        fin
+    fin
+
+    ; «Particiones...»: el cuadro, con el disco d (-1: el primero)
+    función pide_particiones(d: ent32)
+        variable k: nat32
+        variable i: Info_disco
+        variable t: arreglo [16] de byte
+        variable dd: arreglo [4] de nat32
+        pd_n := 0
+        pd_opciones[0] := 0
+        pd_elegido := 0
+        para k desde 0 hasta 7 hacer
+            si info_disco(k, i) entonces
+                si pd_n > 0 entonces concatenar(pd_opciones, "|") fin
+                tamaño_de(i.sectores, t)
+                dd[0] := k + 1
+                dd[1] := nat32(nombre_medio(i.clase))
+                dd[2] := nat32(dirección(i.modelo[0]))
+                dd[3] := nat32(dirección(t[0]))
+                formatear(texto_, 120, "Disco %u: %s, %s, %s", dd)
+                concatenar(pd_opciones, texto_)
+                si d >= 0 y nat32(d) = k entonces pd_elegido := pd_n fin
+                pd_discos[pd_n] := k
+                pd_n := pd_n + 1
+            fin
+        fin
+        si pd_n = 0 entonces
+            copiar(aviso, "No hay ning\xA3n disco.")
+            devolver
+        fin
+        pd_disco := pd_discos[pd_elegido]
+        pd_aviso[0] := 0
+        fd_desde_particiones := cierto
+        mira_disco()
+        abre_cuadro(D_PARTICIONES, "Particiones")
+        foco := ID_D + 1
+    fin
+
+    ; un renglón de la rejilla de las particiones
+    función renglón_parte(id: nat32, n: puntero a byte, inicio: nat32, sectores: nat32, qué: puntero a byte, etiqueta: puntero a byte, letra: nat32)
+        variable k: ent32
+        variable t: arreglo [16] de byte
+        k := renglón_nuevo(gp, IC_DISCO, id)
+        si k < 0 entonces devolver fin
+        celda(gp, k, 0, n)
+        tamaño_de(inicio, t)
+        celda(gp, k, 1, t)
+        tamaño_de(sectores, t)
+        celda(gp, k, 2, t)
+        celda(gp, k, 3, qué)
+        celda(gp, k, 4, etiqueta)
+        t[0] := 0
+        si letra <> 0 entonces
+            t[0] := letra
+            t[1] := ':'
+            t[2] := 0
+        fin
+        celda(gp, k, 5, t)
+    fin
+
+    ; mira otra vez el disco pd_disco y llena la rejilla
+    función mira_disco()
+        variable k, h, id_antes: nat32
+        variable n: arreglo [8] de byte
+        variable dd: arreglo [2] de nat32
+        id_antes := rejilla_id(gp)
+        rejilla_nueva(gp, 40)
+        rejilla_vaciar(gp)
+        gp.con_iconos := falso
+        rejilla_columna(gp, "N\xA7", 4, falso)
+        rejilla_columna(gp, "Desde", 9, cierto)
+        rejilla_columna(gp, "Tama\xA4o", 9, cierto)
+        rejilla_columna(gp, "Lleva", 18, falso)
+        rejilla_columna(gp, "Etiqueta", 11, falso)
+        rejilla_columna(gp, "Unidad", 6, falso)
+        gp.orden_col := -1
+        si no info_disco(pd_disco, pd_info) entonces
+            copiar(pd_tabla, "El disco ya no est\xA0.")
+            rejilla_lista(gp)
+            devolver
+        fin
+        mira_volúmenes := cierto
+        analiza(pd_disco, pd_info.sectores)
+        pd_motivo := se_puede_administrar(pd_disco)
+        dd[0] := n_partes
+        si en_blanco entonces
+            copiar(pd_tabla, "En blanco: sin tabla de particiones (Crear le pone una MBR).")
+        sino si sin_tabla y entero_fat <> 0 entonces
+            dd[0] := entero_fat
+            formatear(pd_tabla, 120, "Sin tabla de particiones: el disco entero es un volumen FAT%u.", dd)
+        sino si sin_tabla entonces
+            copiar(pd_tabla, "Sin tabla de particiones (no se sabe lo que tiene).")
+        sino si es_gpt entonces
+            si n_partes = 1 entonces copiar(pd_tabla, "Tabla GPT, con 1 partici\xA2n.") sino formatear(pd_tabla, 120, "Tabla GPT, con %u particiones.", dd) fin
+            si gpt_rara entonces concatenar(pd_tabla, " (No se sabe cambiar.)") fin
+        sino
+            si n_partes = 1 entonces copiar(pd_tabla, "Tabla MBR, con 1 partici\xA2n (hasta 4; * la activa).") sino formatear(pd_tabla, 120, "Tabla MBR, con %u particiones (hasta 4; * la activa).", dd) fin
+        fin
+        ; las particiones y lo que queda sin usar, por orden de sitio
+        k := 0
+        h := 0
+        si sin_tabla y entero_fat <> 0 entonces renglón_parte(200, "-", 0, pd_info.sectores, "el disco entero", entero_etiqueta, letra_en(pd_disco, 0)) fin
+        mientras k < n_partes o h < n_huecos hacer
+            si k < n_partes y (h >= n_huecos o partes[k].inicio <= huecos[h].inicio) entonces
+                dd[0] := k + 1
+                si partes[k].activa entonces formatear(n, 8, "%u *", dd) sino formatear(n, 8, "%u", dd) fin
+                renglón_parte(k + 1, n, partes[k].inicio, partes[k].sectores, nombre_contenido(partes[k]), dirección(partes[k].etiqueta[0]), letra_en(pd_disco, partes[k].inicio))
+                k := k + 1
+            sino
+                renglón_parte(100 + h, "", huecos[h].inicio, huecos[h].sectores, "(sin usar)", "", 0)
+                h := h + 1
+            fin
+        fin
+        si en_blanco entonces
+            renglón_parte(100, "", ALINEA, pd_info.sectores - ALINEA, "(sin usar)", "", 0)
+        fin
+        rejilla_lista(gp)
+        si id_antes <> 0 entonces rejilla_elegir_id(gp, id_antes) fin
+    fin
+
+    ; lo elegido en la rejilla: su id (0 si nada)
+    función elegido_pd(): nat32
+        devolver rejilla_id(gp)
+    fin
+
+    ; «Crear...»
+    función pide_crear()
+        variable id, mb: nat32
+        variable dd: arreglo [1] de nat32
+        id := elegido_pd()
+        si en_blanco entonces
+            cr_hueco := 0
+            mb := (pd_info.sectores - ALINEA) div 2048
+        sino
+            si id < 100 o id >= 100 + n_huecos entonces devolver fin
+            cr_hueco := id - 100
+            mb := huecos[cr_hueco].sectores div 2048
+        fin
+        dd[0] := mb
+        formatear(cr_mb, 12, "%u", dd)
+        si formato_propuesto(mb * 2048) = 16 entonces cr_fat := 1 sino cr_fat := 0 fin
+        cr_etiqueta[0] := 0
+        pd_aviso[0] := 0
+        abre_cuadro(D_CREAR, "Una partici\xA2n nueva")
+        foco := ID_D
+        Controles.cursor := longitud(cr_mb)
+    fin
+
+    función acepta_crear()
+        variable mb, sectores, fat, r, k: nat32
+        variable once: arreglo [12] de byte
+        variable msj: arreglo [200] de byte
+        variable dd: arreglo [2] de nat32
+        si no texto_a_natural(cr_mb, mb) o mb = 0 entonces devolver fin
+        si en_blanco entonces sectores := pd_info.sectores - ALINEA sino sectores := huecos[cr_hueco].sectores fin
+        si mb * 2048 < sectores entonces sectores := mb * 2048 fin
+        sectores := sectores - sectores mod ALINEA
+        si cr_fat = 1 entonces fat := 16 sino fat := 32 fin
+        r := formato_vale(fat, sectores)
+        fd_desde_particiones := cierto
+        si r <> P_BIEN entonces
+            dd[0] := fat
+            dd[1] := nat32(texto_p(r))
+            formatear(msj, 200, "No se puede: con FAT%u, %s.", dd)
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        si no etiqueta_once(cr_etiqueta, once) entonces
+            fin_disco("La etiqueta no vale: hasta 11 letras, sin * ? . , ; : / \\ | + = < > [ ].", cierto)
+            devolver
+        fin
+        si no administrador(msj) entonces
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        r := tomar_disco(pd_disco)
+        si r <> 0 entonces
+            copiar(msj, "No se puede: ")
+            concatenar(msj, texto_administrar(r))
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        fd_disco := pd_disco
+        fd_letra := 0
+        copiar(fd_título, "Creando la partici\xA2n...")
+        r := crea_parte(pd_disco, pd_info.sectores, cr_hueco, sectores, fat)
+        si r = P_BIEN entonces
+            k := 0
+            si no es_gpt entonces k := nueva_número fin
+            r := formatea_con_barra(nueva_inicio, nueva_sectores, fat, cr_etiqueta, falso, k)
+        fin
+        soltar_disco(pd_disco)
+        si r = P_BIEN entonces
+            tamaño_de(sectores, once)
+            dd[0] := nat32(dirección(once[0]))
+            dd[1] := fat
+            formatear(msj, 200, "Hecho: una partici\xA2n nueva de %s, con formato FAT%u.", dd)
+            fin_disco(msj, falso)
+        sino
+            copiar(msj, "No se ha podido: ")
+            concatenar(msj, texto_p(r))
+            fin_disco(msj, cierto)
+        fin
+    fin
+
+    ; «Borrar...» (de la partición elegida): hay que escribir BORRAR
+    función pide_borrar_parte()
+        variable id, l: nat32
+        variable t: arreglo [16] de byte
+        variable dd: arreglo [4] de nat32
+        id := elegido_pd()
+        si id < 1 o id > n_partes entonces devolver fin
+        bo_parte := id - 1
+        tamaño_de(partes[bo_parte].sectores, t)
+        dd[0] := id
+        dd[1] := nat32(dirección(t[0]))
+        dd[2] := nat32(nombre_contenido(partes[bo_parte]))
+        formatear(bo_texto, 240, "Se va a borrar la partici\xA2n %u (%s, %s)", dd)
+        l := letra_en(pd_disco, partes[bo_parte].inicio)
+        si l <> 0 entonces
+            dd[0] := l
+            formatear(dirección(bo_texto[longitud(bo_texto)]), 60, ", la unidad %c:", dd)
+        fin
+        concatenar(bo_texto, ", y se perder\xA0 todo lo que hay en ella. No se puede deshacer.")
+        fd_escrito[0] := 0
+        pd_aviso[0] := 0
+        abre_cuadro(D_BORRAR_ESCRITO, "Borrar la partici\xA2n")
+        foco := ID_D
+    fin
+
+    ; «Tabla MBR nueva» o «Tabla GPT nueva» (un disco sin particiones; si es
+    ; un volumen sin tabla, se pierde: hay que escribir BORRAR)
+    función pide_tabla(con_gpt: bool)
+        si n_partes > 0 entonces devolver fin
+        bo_gpt := con_gpt
+        si sin_tabla entonces
+            bo_parte := 0xFFFFFFFF
+            si con_gpt entonces copiar(bo_texto, "El disco tiene algo sin tabla de particiones: con la tabla GPT nueva se perder\xA0 todo lo que hay en \x82l.") sino copiar(bo_texto, "El disco tiene algo sin tabla de particiones: con la tabla MBR nueva se perder\xA0 todo lo que hay en \x82l.") fin
+            fd_escrito[0] := 0
+            abre_cuadro(D_BORRAR_ESCRITO, "Una tabla nueva")
+            foco := ID_D
+            devolver
+        fin
+        haz_en_disco(3)
+    fin
+
+    ; lo que se hace de una vez en el disco de Particiones: 1, borrar bo_parte
+    ; (o, con 0xFFFFFFFF, la tabla nueva); 2, la activa; 3, la tabla nueva
+    función haz_en_disco(qué: nat32)
+        variable r, id: nat32
+        variable msj: arreglo [200] de byte
+        fd_desde_particiones := cierto
+        si no administrador(msj) entonces
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        id := elegido_pd()
+        r := tomar_disco(pd_disco)
+        si r <> 0 entonces
+            copiar(msj, "No se puede: ")
+            concatenar(msj, texto_administrar(r))
+            fin_disco(msj, cierto)
+            devolver
+        fin
+        si qué = 1 y bo_parte = 0xFFFFFFFF entonces qué := 3 fin
+        según qué
+            caso 1: r := borra_parte(pd_disco, pd_info.sectores, bo_parte)
+            caso 2: r := pon_activa(pd_disco, pd_info.sectores, id - 1)
+            si no: r := tabla_nueva(pd_disco, pd_info.sectores, bo_gpt)
+        fin
+        soltar_disco(pd_disco)
+        si r = P_BIEN entonces
+            según qué
+                caso 1: copiar(msj, "Hecho: la partici\xA2n ya no est\xA0.")
+                caso 2: copiar(msj, "Hecho: es la partici\xA2n activa (la de arranque).")
+                si no: si bo_gpt entonces copiar(msj, "Hecho: el disco tiene una tabla GPT nueva y vac\xA1a.") sino copiar(msj, "Hecho: el disco tiene una tabla MBR nueva y vac\xA1a.") fin
+            fin
+            fin_disco(msj, falso)
+        sino
+            copiar(msj, "No se ha podido: ")
+            concatenar(msj, texto_p(r))
+            fin_disco(msj, cierto)
+        fin
+    fin
+
+    ; «Formatear...» en Particiones (la elegida, tenga letra o no)
+    función pide_formatear_parte()
+        variable id, k: nat32
+        id := elegido_pd()
+        si id < 1 o id > n_partes entonces devolver fin
+        k := id - 1
+        fd_disco := pd_disco
+        fd_inicio := partes[k].inicio
+        fd_sectores := partes[k].sectores
+        fd_número := 0
+        si no es_gpt entonces fd_número := partes[k].número fin
+        fd_letra := letra_en(pd_disco, fd_inicio)
+        si fd_letra <> 0 entonces fd_con_archivos := con_archivos(fd_letra) sino fd_con_archivos := partes[k].fat <> 0 fin
+        ; (una que no es FAT, o que no se sabe leer: puede tener algo)
+        si partes[k].fat = 0 o partes[k].fat = 1 o partes[k].fat = 2 entonces fd_con_archivos := cierto fin
+        fd_desde_particiones := cierto
+        pd_aviso[0] := 0
+        abre_formatear(partes[k].fat, dirección(partes[k].etiqueta[0]))
+    fin
+
+    ; (DISCOS) Esc en un cuadro de discos: a Particiones, si se venía de ahí
+    función cierra_cuadro_disco()
+        si (cuadro = D_FORMATEAR y fd_desde_particiones) o cuadro = D_CREAR o cuadro = D_BORRAR_ESCRITO entonces
+            abre_cuadro(D_PARTICIONES, "Particiones")
+            foco := ID_D + 1
+            devolver
+        fin
+        cuadro := D_NADA
+        foco := ID_CONTENIDO
+    fin
+
+    ; las teclas en un cuadro de discos (cierto si eran suyas)
+    función tecla_disco(c: nat32): bool
+        si cuadro = D_FORMATEAR entonces
+            si foco = ID_D entonces
+                si c = '\n' o c = ' ' entonces abrir_desplegable(ID_D, fd_opciones) sino desplegable_tecla(fd_opciones, fd_fat, c) fin
+                devolver cierto
+            fin
+            si foco = ID_D + 1 entonces
+                ; (lo primero que se escribe sustituye a la etiqueta que había, como si estuviera elegida)
+                si fd_reemplaza y c >= ' ' y c < 0x100 entonces
+                    fd_etiqueta[0] := 0
+                    Controles.cursor := 0
+                fin
+                fd_reemplaza := falso
+                si c = '\n' entonces acepta_formatear() sino campo_tecla(fd_etiqueta, 12, c) fin
+                devolver cierto
+            fin
+            si foco = ID_D + 3 entonces
+                si c = '\n' entonces acepta_formatear() sino campo_tecla(fd_escrito, 8, c) fin
+                devolver cierto
+            fin
+        sino si cuadro = D_PARTICIONES entonces
+            si foco = ID_D entonces
+                si c = '\n' o c = ' ' entonces
+                    abrir_desplegable(ID_D, pd_opciones)
+                sino si desplegable_tecla(pd_opciones, pd_elegido, c) entonces
+                    pd_disco := pd_discos[pd_elegido]
+                    pd_aviso[0] := 0
+                    mira_disco()
+                fin
+                devolver cierto
+            fin
+            si foco = ID_D + 1 entonces
+                si c = TECLA_SUPR entonces pide_borrar_parte() sino rejilla_tecla(gp, c) fin
+                devolver cierto
+            fin
+        sino si cuadro = D_CREAR entonces
+            si foco = ID_D entonces
+                si c = '\n' entonces acepta_crear() sino número_tecla(cr_mb, 9, c, falso) fin
+                devolver cierto
+            fin
+            si foco = ID_D + 1 entonces
+                si c = '\n' o c = ' ' entonces abrir_desplegable(ID_D + 1, "FAT32|FAT16 (hasta 2 GB)") sino desplegable_tecla("FAT32|FAT16 (hasta 2 GB)", cr_fat, c) fin
+                devolver cierto
+            fin
+            si foco = ID_D + 2 entonces
+                si c = '\n' entonces acepta_crear() sino campo_tecla(cr_etiqueta, 12, c) fin
+                devolver cierto
+            fin
+        sino si cuadro = D_BORRAR_ESCRITO entonces
+            si foco = ID_D entonces
+                si c = '\n' entonces
+                    si iguales_sin_caja(fd_escrito, "BORRAR") entonces haz_en_disco(1) fin
+                sino
+                    campo_tecla(fd_escrito, 8, c)
+                fin
+                devolver cierto
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; los botones (y las casillas) de los cuadros de discos
+    función pulsa_disco(id: nat32)
+        según nat16(cuadro)
+            caso D_FORMATEAR:
+                si id = ID_D entonces abrir_desplegable(ID_D, fd_opciones) fin
+                si id = ID_D + 2 entonces fd_rápido := no fd_rápido fin
+                si id = ID_D + 4 entonces acepta_formatear() fin
+                si id = ID_D + 5 entonces cierra_cuadro_disco() fin
+            caso D_PARTICIONES:
+                si id = ID_D entonces abrir_desplegable(ID_D, pd_opciones) fin
+                si id = ID_D + 2 entonces pide_crear() fin
+                si id = ID_D + 3 entonces pide_borrar_parte() fin
+                si id = ID_D + 4 entonces pide_formatear_parte() fin
+                si id = ID_D + 5 entonces haz_en_disco(2) fin
+                si id = ID_D + 6 entonces pide_tabla(falso) fin
+                si id = ID_D + 7 entonces pide_tabla(cierto) fin
+                si id = ID_D + 8 entonces
+                    cuadro := D_NADA
+                    foco := ID_CONTENIDO
+                fin
+            caso D_CREAR:
+                si id = ID_D + 1 entonces abrir_desplegable(ID_D + 1, "FAT32|FAT16 (hasta 2 GB)") fin
+                si id = ID_D + 3 entonces acepta_crear() fin
+                si id = ID_D + 4 entonces cierra_cuadro_disco() fin
+            caso D_BORRAR_ESCRITO:
+                si id = ID_D + 1 y iguales_sin_caja(fd_escrito, "BORRAR") entonces haz_en_disco(1) fin
+                si id = ID_D + 2 entonces cierra_cuadro_disco() fin
+        fin
+    fin
+
+    ; lo elegido en un desplegable de un cuadro de discos (cierto si era suyo)
+    función menú_disco(k: nat32, op: nat32): bool
+        si cuadro = D_FORMATEAR y k = ID_D entonces
+            si op <> SIN_ELEGIR entonces fd_fat := op fin
+            devolver cierto
+        fin
+        si cuadro = D_PARTICIONES y k = ID_D entonces
+            si op <> SIN_ELEGIR y op < pd_n entonces
+                pd_elegido := op
+                pd_disco := pd_discos[pd_elegido]
+                pd_aviso[0] := 0
+                mira_disco()
+            fin
+            devolver cierto
+        fin
+        si cuadro = D_CREAR y k = ID_D + 1 entonces
+            si op <> SIN_ELEGIR entonces cr_fat := op fin
+            devolver cierto
+        fin
+        devolver falso
     fin
 
     función empieza_a_buscar()
@@ -3261,6 +4272,15 @@ módulo UEquipo
 
     función tecla_cuadro(c: nat32)
         variable k: nat32
+        ; (DISCOS) la barra del formato no tiene teclas; Esc en los otros, a Particiones si se venía de ahí
+        si cuadro = D_PROG_DISCO entonces devolver fin
+        si c = 27 y cuadro >= D_FORMATEAR entonces
+            cierra_cuadro_disco()
+            devolver
+        fin
+        si c <> '\t' y c <> TECLA_MAYÚS_TAB y cuadro >= D_FORMATEAR entonces
+            si tecla_disco(c) entonces devolver fin
+        fin
         si c = 27 entonces
             cuadro := D_NADA
             foco := ID_CONTENIDO
@@ -3316,6 +4336,8 @@ módulo UEquipo
                 fin
             caso D_AYUDA:
                 cuadro := D_NADA
+            caso D_FORMATEAR, D_PARTICIONES, D_CREAR, D_BORRAR_ESCRITO:
+                pulsa_disco(id)                         ; (DISCOS)
         fin
         si cuadro = D_NADA entonces foco := ID_CONTENIDO fin
     fin
@@ -3445,6 +4467,16 @@ módulo UEquipo
         si cuadro <> D_NADA entonces
             id := control_en(x, yy)
             si id = 0 entonces devolver fin
+            si cuadro = D_PARTICIONES y id = ID_D + 1 entonces
+                ; (DISCOS) la rejilla de las particiones (dos clics en un trozo sin usar: Crear)
+                foco := id
+                pd_aviso[0] := 0
+                si rejilla_clic(gp, x, yy) >= 0 y veces_ >= 2 entonces
+                    si elegido_pd() >= 100 entonces pide_crear() sino si elegido_pd() >= 1 entonces pide_formatear_parte() fin
+                fin
+                devolver
+            fin
+            si cuadro = D_PROG_DISCO entonces devolver fin
             si cuadro = D_ABRIR_CON y id = ID_D entonces
                 foco := id
                 si rejilla_clic(go, x, yy) >= 0 entonces
@@ -3682,6 +4714,21 @@ módulo UEquipo
         si es_error(t) entonces
             copiar(aviso, "No se ha podido abrir Pintura: ")
             concatenar(aviso, texto_error(t))
+        fin
+    fin
+
+    ; (COMPAT) «Comprobar compatibilidad»: el Asistente con ese programa (COMPAT.BIN, el paquete «compat»)
+    función comprueba_compat()
+        variable args: arreglo [MAX_RUTA + 4] de byte
+        variable k: ent32
+        menú_con_compat := falso
+        k := primero_marcado()
+        si k < 0 entonces devolver fin
+        copiar(args, "\"")
+        concatenar(args, dirección(item(k).ruta[0]))
+        concatenar(args, "\"")
+        si es_error(lanzar_suelto("\\COMPAT.BIN", args)) entonces
+            copiar(aviso, "Falta el Asistente de compatibilidad (el paquete \xABcompat\xBB: Programas y actualizaciones).")
         fin
     fin
 

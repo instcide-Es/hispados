@@ -17,6 +17,11 @@
  *                    silencio, y el tiempo pasa como si sonara.
  *   HispaDXTic       la función del programa (la mezcla y los temporizadores
  *                    de WINMM) a la que se llama al pedir mensajes y en Sleep.
+ * (MULTIMEDIA, docs/MULTIMEDIA.md) Con la llamada 250 del núcleo: el retrazo
+ * de verdad (o el ritmo fijo de 60 Hz, y dicho) en las operaciones 3, 5, 8
+ * y 9 de la pantalla; los sucesos de entrada con su hora (la 6 de la
+ * entrada) y la resolución que pide el programa (la 7: timeBeginPeriod); y
+ * lo que ya ha sonado por el DAC (la 5 del sonido).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "ventanas.h"
 #include "k32.h"
@@ -123,13 +128,23 @@ API(i32) HispaDXPantalla(i32 op, u32 a, u32 b, u32 c)
 		return 1;
 	case 2:                                   /* la paleta (en 32 bits no hace falta) */
 		return 1;
-	case 3:                                   /* esperar el retrazo */
+	case 3:                                   /* esperar el retrazo (y lo pintado, a la pantalla justo después) */
+	case 8: {                                 /* (MULTIMEDIA) presentar en el refresco siguiente: 1 de verdad, 2 a ritmo fijo */
+		u32 r;
 		if (juego) {
 			marca_caja();
 			presentar(juego);
 		}
-		sys_dormir(1);
-		return 1;
+		r = sys_refresco(juego != 0);
+		if (!r) {
+			/* (un núcleo sin la 250: lo de antes) */
+			if (op == 8)
+				return 0;
+			sys_dormir(1);
+			return 1;
+		}
+		return op == 8 ? (i32)r : 1;
+	}
 	case 4:                                   /* ¿la sigue teniendo? (lo que pinte, a la pantalla en la vuelta siguiente) */
 		if (!juego || !wnd((HWND)juego))
 			return 0;
@@ -137,8 +152,17 @@ API(i32) HispaDXPantalla(i32 op, u32 a, u32 b, u32 c)
 		return activa == juego || !activa;
 	case 5: {                                 /* ¿en el retrazo? */
 		static int v;
+		u32 d[6];
+		if (sys_info_refresco(d))
+			return (d[0] & 2) ? 1 : 0;
 		v = !v;
 		return v;
+	}
+	case 9: {                                 /* (MULTIMEDIA) cómo es el refresco: 6 números a «a» (docs/MULTIMEDIA.md) */
+		u32 *d = (u32 *)a;
+		if (!sys_info_refresco(d))
+			return 0;
+		return 1;
 	}
 	case 6:                                   /* cómo se ve: el modo y la caja */
 		memcpy(geo, (void *)a, sizeof geo);
@@ -255,9 +279,36 @@ API(u32) HispaDXEntrada(i32 op, u32 a, u32 b)
 		r[2] = d[2] & 7;
 		return 1;
 	}
-	case 2:                                   /* un mando: no hay */
-		(void)b;
-		return 0;
+	case 2: {                                 /* (MULTIMEDIA) un mando USB (la 250, 5): a, cuál (0xFF y 0xFE: el 0 y el 1 de WINMM); b, su estado como el de HSPJOY */
+		u32 d[16], k;
+		u8 *m = (u8 *)b;
+		static const u8 cruz[9] = { 1, 1 | 8, 8, 2 | 8, 2, 2 | 4, 4, 1 | 4, 0 };   /* arriba 1, abajo 2, izquierda 4, derecha 8 */
+		k = a >= 0xF0 ? 0xFF - a : a;
+		if (!b || !sys_mm() || ES_ERROR(sc(250, 5, k, LIN(d))) || !d[0])
+			return 0;
+		memset(m, 0, 32);
+		m[0] = 3;                         /* tipo: un mando USB */
+		m[1] = 1;                         /* presente */
+		m[2] = (u8)(d[1] > 6 ? 6 : d[1]);
+		m[3] = (u8)(d[2] > 16 ? 16 : d[2]);
+		for (k = 0; k < 6; k++)
+			m[8 + k] = (u8)(((i32)d[8 + k] + 32768) >> 8);
+		m[14] = cruz[d[7] > 8 ? 8 : d[7]];
+		m[16] = (u8)d[6];
+		m[17] = (u8)(d[6] >> 8);
+		return 1;
+	}
+	case 6: {                                 /* (MULTIMEDIA) los sucesos con hora: a, {desde, caben, adónde, perdidos}; con a = 0, ¿los hay? */
+		u32 *p = (u32 *)a;
+		if (!a)
+			return sys_mm() ? 1 : 0;
+		return sys_sucesos_mm(&p[0], (SucesoMM *)p[2], p[1], &p[3]);
+	}
+	case 7: {                                 /* (MULTIMEDIA) la resolución que pide el programa (timeBeginPeriod; 0: timeEndPeriod) */
+		extern u32 periodo_pedido;
+		periodo_pedido = a ? a : 10;
+		return sys_mm() ? 1 : 0;
+	}
 	case 5: {                                 /* (JUEGOS) lo movido de verdad (dx, dy), sin el borde */
 		extern BOOL WINAPI HispaRatonMovido(i32 *dx, i32 *dy);
 		i32 *r = (i32 *)a;
@@ -290,6 +341,8 @@ static int hay_canal(void)
 	return canal_snd != 0xFFFFFFFF;
 }
 static u32 cola_hasta;          /* (ms) cuándo acaba lo que se le ha dado (sin tarjeta) */
+static u32 dados_snd;           /* (MULTIMEDIA) los octetos que han entrado en el canal */
+#define C_SONADOS 8
 API(i32) HispaDXSonido(i32 op, u32 a, u32 b, u32 c)
 {
 	u32 ahora = sys_tics() * 10;
@@ -307,9 +360,12 @@ API(i32) HispaDXSonido(i32 op, u32 a, u32 b, u32 c)
 		switch (op) {
 		case 0:
 			return 3;                         /* «AC'97»: 48 kHz, 16 bits, estéreo */
-		case 1:                               /* un trozo: b octetos en a */
-			sc(SC_DAR, canal_snd, LIN(a), b);
+		case 1: {                             /* un trozo: b octetos en a */
+			u32 n = sc(SC_DAR, canal_snd, LIN(a), b);
+			if (!ES_ERROR(n))
+				dados_snd += n;
 			return 1;
+		}
 		case 2: {                             /* cuántos trozos caben sin esperar */
 			u32 n = sc(SC_CANAL, canal_snd, C_EN_COLA, 0);
 			if (ES_ERROR(n) || n >= EN_COLA_MAX)
@@ -319,6 +375,15 @@ API(i32) HispaDXSonido(i32 op, u32 a, u32 b, u32 c)
 		case 3:
 			sc(SC_CANAL, canal_snd, C_VACIAR, 0);
 			return 1;
+		case 5: {                             /* (MULTIMEDIA) lo sonado de verdad: a, {sonadas, dadas, hz} en tramas */
+			u32 *d = (u32 *)a, n = sc(SC_CANAL, canal_snd, C_SONADOS, 0);
+			if (ES_ERROR(n))
+				return 0;             /* (un núcleo o un SONIDO.BIN de antes) */
+			d[0] = n / 4;
+			d[1] = dados_snd / 4;
+			d[2] = 48000;
+			return 1;
+		}
 		}
 		return 0;
 	}

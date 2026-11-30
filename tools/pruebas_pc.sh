@@ -22,7 +22,7 @@ cd "${SRC:-$(dirname "$0")/..}"
 NOMBRE=${NOMBRE:-hispados}
 J=10
 if [ "${1:-}" = "-j" ]; then J=$2; shift 2; fi
-DEST=${1:-carlos@100.126.100.79}
+DEST=${1:-carlos@100.112.44.3}
 PORT=${2:-2222}
 KEY=${3:-/root/.ssh/id_ed25519_pc_albinyana}
 SSH="ssh -p $PORT -i $KEY -o BatchMode=yes -o ConnectTimeout=15 $DEST"
@@ -78,7 +78,7 @@ fi
 ok=0; fail=0
 for r in build/pc/*.rc; do
   n=${r%.rc}
-  o=$(grep -c '  OK ' $n.log); f=$(grep -c 'FAIL' $n.log)
+  o=$(grep -c '  OK ' $n.log); f=$(grep -cE '^[[:space:]]*FAIL' $n.log)  # (no «0 FAIL» de los resúmenes)
   ok=$((ok + o)); fail=$((fail + f))
   if [ "$f" -gt 0 ] || [ "$(cut -d' ' -f1 $r)" != 0 ]; then
     echo "  FALLA: $(cut -d' ' -f2- $r) ($o OK, $f FAIL)"

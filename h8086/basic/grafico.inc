@@ -160,7 +160,10 @@ pon_car_color:
         xor bh, bh
         mov bl, [v_attr]
         int 0x10
-        jmp sal_cx
+        pop cx
+        pop bx
+        pop ax
+        ret
 
 ; =============================================================================
 ;  Los puntos
@@ -196,7 +199,11 @@ punto:
 .x:
         pop es
         pop di
-        jmp sal_dx
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
 ; el color del punto (CX, DX): AL (0 fuera de la pantalla)
 lee_punto:
         push bx
@@ -418,7 +425,8 @@ sent_line_graf:
         mov cx, [v_g_x1]
         call recta_v
         mov cx, [v_g_x2]
-        jmp recta_v
+        call recta_v
+        ret
 .llena:
         mov ax, [v_g_y1]
         mov bx, [v_g_y2]
@@ -464,7 +472,11 @@ recta_h:
         inc cx
         cmp cx, bx
         jle .c
-        jmp sal_dx
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
 ; una vertical de v_g_y1 a v_g_y2 en CX
 recta_v:
         push ax
@@ -542,7 +554,13 @@ recta:
         add dx, [v_g_sy]
         jmp .b
 .fin:
-        jmp sal_di
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
 
 ; ---- CIRCLE (x,y), r [, color] (la elipse con el aspecto de la pantalla:
 ; en SCREEN 1, 5/6; en SCREEN 2, 5/12) ----
@@ -656,7 +674,13 @@ cuatro_rectas:
         call recta
         dec bx
         jnz .q
-        jmp sal_di
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
 
 ; los cuatro puntos (x0±CX, y0±AX) (los que se salen, punto los descarta)
 cuatro_puntos:
@@ -682,7 +706,12 @@ cuatro_puntos:
         mov cx, [v_g_x1]
         add cx, si
         call punto
-        jmp sal_si
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        ret
 ; la raíz entera de DX:AX (hasta 2^32): AX
 raiz32:
         push bx
@@ -1021,7 +1050,8 @@ d_salta_esp:
         jmp d_salta_esp
 .x:
         ret
-; AX por la escala (S: en cuartos; 0 = 4)
+; AX por la escala (S: en cuartos; 0 = 4). Si no cabe en 16 bits,
+; «Desbordamiento» (con IDIV, un S255U600 daba INT 0: el equipo colgado)
 d_escala:
         push dx
         push cx
@@ -1030,11 +1060,24 @@ d_escala:
         jnz .e
         mov cx, 4
 .e:
-        imul cx
-        mov cx, 4
-        idiv cx
+        imul cx                     ; DX:AX, entre 4 (hacia el cero, como
+        test dx, dx                 ; hacía IDIV)
+        jns .p
+        add ax, 3
+        adc dx, 0
+.p:
+        sar dx, 1
+        rcr ax, 1
+        sar dx, 1
+        rcr ax, 1
+        mov cx, dx                  ; ¿lo alto es solo el signo de AX?
+        cwd
+        cmp cx, dx
+        jne .desb
         pop cx
         pop dx
         ret
+.desb:
+        jmp err_desb
 d_dirs  db 'U', 0, -1, 'D', 0, 1, 'L', -1, 0, 'R', 1, 0
         db 'E', 1, -1, 'F', 1, 1, 'G', -1, 1, 'H', -1, -1, 0

@@ -23,6 +23,10 @@ u32 mq_es_lee(u32 puerto, u32 octetos);
 void mq_es_escribe(u32 puerto, u32 octetos, u32 valor);
 void *mq_mapa(ufis fisica, u32 tam);	/* memoria física -> puntero del núcleo */
 void mq_desmapa(void *p, u32 tam);
+/* (TERMO) lo que el AML va a escribir en la memoria física, antes de
+ * escribirlo (Hispa-Pentium lo apunta, para ver qué congela un equipo) */
+void mq_traza_mem(u32 fisica, u32 v, u32 bits);
+void mq_traza_lee(u32 fisica, u32 bits);	/* (y lo que va a leer: en un Bay Trail, leer un aparato apagado cuelga el equipo) */
 u64 mq_ahora_us(void);			/* microsegundos desde que arrancó el núcleo */
 void mq_espera_us(u32 us);		/* espera sin soltar el procesador */
 ufis mq_rsdp(void);			/* dirección física de la RSDP (0: no hay ACPI) */
@@ -53,6 +57,9 @@ int ec_prepara(void);			/* lo busca y pone su manejador (antes de los _INI) */
 void ec_reg(int conecta);		/* _REG (3, conecta) */
 void ec_eventos(void);			/* atiende los avisos pendientes (_Qxx) */
 void *ec_disp(void);
+extern int ec_solo_lectura;		/* (TERMO) 1: lo que se escriba en la región EC, no se escribe */
+extern unsigned int ec_ignoradas;
+extern unsigned int ec_espera_activa_us;	/* (TERMO) la espera activa al EC, antes de dormir */
 
 /* ---- bateria.c ---- */
 void bateria_tarea(void);		/* lo que hace la tarea: no vuelve */

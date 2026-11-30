@@ -10,7 +10,7 @@
 ;  cifrada (TLS 1.2) y el certificado del servidor se comprueba: si no vale,
 ;  no se baja nada y se dice por qué.
 ;  Acaba con 0 si lo ha bajado; 4 si el servidor dice que no lo tiene (404);
-;  1 con cualquier otro fallo.
+;  1 con cualquier otro fallo; (PAQ-SIGUE) 5 si eso mismo ya lo está bajando otro.
 ;  Con /AVANCE=ARCHIVO, cada 16 K reescribe en ARCHIVO una línea «llevados
 ;  total Bajando nombre» (total: 0 si el servidor no lo dice): así enseña la
 ;  barra la ventana de «Programas y actualizaciones» (PAQUETES se lo pide).
@@ -24,8 +24,26 @@
 ;  red (hasta 2 minutos cada vez) y se sigue desde donde iba, pidiendo el
 ;  resto («Range: bytes=N-», con «If-Range» para que sea el mismo archivo);
 ;  si el servidor no lo deja (contesta 200 con todo), se empieza de nuevo.
-;  Hasta 8 intentos (3, y 20 s de espera a la red, si aún no se ha bajado
-;  nada). Acaba con 3 si se ha cancelado.
+;  Hasta 5 intentos (3, y 20 s de espera a la red, si aún no se ha bajado
+;  nada), con «Reintentando (2 de 5)» en el avance. Acaba con 3 si se ha
+;  cancelado.
+;  (0.8.10, ESCMES.HPQ de 25 MB que se quedaba «al 12 %») Si no se puede
+;  acabar, lo bajado se queda en NOMBRE.PAR, y en NOMBRE.PAI la dirección y
+;  lo que dice qué archivo es (ETag, Last-Modified): la próxima vez que se
+;  pida LA MISMA dirección al mismo archivo, se sigue desde ahí («Range» con
+;  «If-Range»; si el servidor ya tiene otro, se empieza de nuevo). Quien lo
+;  usa (PAQUETES) comprueba la suma al final.
+;  (PAQ-SIGUE, Acer One 10: «Actualizar todo» empezaba de 0 lo que ya
+;  tendría que tener) Lo que llega se escribe desde el principio en
+;  NOMBRE.PAR (y NOMBRE.PAI se escribe en cuanto se sabe qué archivo es):
+;  si a DESCARGA se le acaba (se cierra la ventana, se va la luz), lo
+;  bajado sigue ahí; solo al acabar bien pasa a llamarse NOMBRE. El .PAR
+;  está abierto para escribir mientras se baja, y el disco no deja abrirlo
+;  otra vez, ni borrarlo ni cambiarle el nombre: si otro DESCARGA (otra
+;  ventana) quiere bajar lo mismo a la vez, no puede (acaba con 5 y lo
+;  dice). Los intentos (5) se cuentan sin avanzar: si entre corte y corte
+;  se ha bajado algo más, la cuenta vuelve a empezar (hasta 40 vueltas en
+;  total). En el avance, al seguir: «Sigue donde se cortó (N MB de M MB)».
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Udescarg
@@ -40,9 +58,10 @@ módulo Udescarg
     constante TROZO_ESPERA = 50                 ; se espera lo que llega de medio segundo en medio segundo
     constante ESPERA_RED = 12000                ; tics (2 min): lo que se espera a que vuelva la red
     constante ESPERA_RED_ANTES = 2000           ; (20 s, si aún no se ha bajado nada: sin red desde el principio, no se espera tanto)
-    constante MAX_INTENTOS = 8
+    constante MAX_INTENTOS = 5                  ; (0.8.10: eran 8; cada vez se espera más: 1, 2, 4, 8 y 15 s)
     constante CORTADO = 0xFFFFFFFE              ; lo que da una(): se ha cortado, y se puede volver a probar
     constante SIN_OCTETOS = 0xFFFFFFFD          ; (el error de llena: 30 s sin que llegue nada)
+    constante MAX_VUELTAS = 40                  ; (PAQ-SIGUE) intentos en total, aunque se avance entre corte y corte
 
     variable args: arreglo [600] de byte
     variable url: arreglo [512] de byte
@@ -68,6 +87,12 @@ módulo Udescarg
     variable creado, en_cuerpo: bool             ; ya se ha creado el archivo; se está copiando el cuerpo
     variable intentos: nat32
     variable falló_disco: bool
+    ; (PAQ-SIGUE)
+    variable url0: arreglo [512] de byte        ; la dirección pedida (antes de las redirecciones): la del .PAI
+    variable par_ruta: arreglo [128] de byte    ; NOMBRE.PAR: donde va lo que llega hasta que está entero
+    variable pai_ruta: arreglo [128] de byte    ; NOMBRE.PAI: qué es (la dirección, ETag y Last-Modified)
+    variable en_uso: bool                       ; el .PAR lo tiene abierto otro (otro DESCARGA bajando lo mismo)
+    variable qué_av: arreglo [100] de byte      ; lo que dice el avance: «Bajando» o «Sigue donde se cortó (...)»
 
     ; ---- la URL ----
     ; http[s]://nombre[:puerto][/camino]. Falso si no vale
@@ -176,7 +201,8 @@ módulo Udescarg
         si cerrada entonces devolver falso fin
         ; (CORTES) a trozos de medio segundo: entre uno y otro, ¿cancelar?;
         ; y 30 s sin un octeto, cortada
-        quieto := 0
+        ; (0.8.10) lo que pasa de verdad, por el reloj (no lo que se ha pedido esperar)
+        quieto := tics()
         mientras cierto hacer
             r := recibir(sock, buf, CABE, TROZO_ESPERA)
             si r <> TIEMPO entonces romper fin
@@ -185,8 +211,7 @@ módulo Udescarg
                 cerrada := cierto
                 devolver falso
             fin
-            quieto := quieto + TROZO_ESPERA
-            si quieto >= ESPERA entonces
+            si tics() - quieto >= ESPERA entonces
                 error_red := SIN_OCTETOS
                 cerrada := cierto
                 devolver falso
@@ -281,19 +306,51 @@ módulo Udescarg
     fin
 
     función di_avance()
-        di_avance_texto("Bajando")
+        di_avance_texto(qué_av)
+    fin
+
+    ; (PAQ-SIGUE) «12,3 MB» (o «850 K»)
+    función tamaño_texto(n: nat32, t: puntero a byte)
+        variable d: arreglo [2] de nat32
+        si n >= 1048576 entonces
+            d[0] := n div 1048576
+            d[1] := ((n mod 1048576) * 10) div 1048576
+            formatear(t, 24, "%u,%u MB", d)
+        sino
+            d[0] := (n + 1023) div 1024
+            formatear(t, 24, "%u K", d)
+        fin
+    fin
+
+    ; (PAQ-SIGUE) lo del avance al seguir: «Sigue donde se cortó (N MB de M MB)»
+    función pon_sigue(ya: nat32, total: nat32)
+        variable a: arreglo [24] de byte
+        variable b: arreglo [24] de byte
+        variable d: arreglo [2] de nat32
+        tamaño_texto(ya, a)
+        d[0] := nat32(dirección(a[0]))
+        si total > 0 entonces
+            tamaño_texto(total, b)
+            d[1] := nat32(dirección(b[0]))
+            formatear(qué_av, 100, "Sigue donde se cortó (%s de %s)", d)
+        sino
+            formatear(qué_av, 100, "Sigue donde se cortó (%s)", d)
+        fin
     fin
 
     ; (CORTES) con otro texto: «Sin red: esperando para seguir con»...
     función di_avance_texto(qué: puntero a byte)
-        variable m: nat32
+        variable m, i: nat32
         variable d: arreglo [4] de nat32
         variable x: arreglo [200] de byte
         si avance[0] = 0 entonces devolver fin
         d[0] := escritos
         d[1] := total_
         d[2] := nat32(qué)
-        d[3] := nat32(dirección(archivo[0]))
+        ; (PAQ-SIGUE) el nombre, sin la carpeta (en la ventana no cabe)
+        i := longitud(archivo)
+        mientras i > 0 y archivo[i - 1] <> '\\' y archivo[i - 1] <> ':' hacer i := i - 1 fin
+        d[3] := nat32(dirección(archivo[i]))
         formatear(x, 200, "%u %u %s %s\r\n", d)
         m := crear(avance)
         si es_error(m) entonces devolver fin
@@ -413,6 +470,8 @@ módulo Udescarg
             si es_error_red(sock) entonces
                 imprimir2("\nDESCARGAR: no hay conexión segura con %s: %s.\n", nat32(dirección(nombre[0])), nat32(texto_error_red(sock)))
                 si pasajero(sock) entonces devolver CORTADO fin  ; (CORTES)
+                ; (PAQ-SIGUE) a mitad (ya iba bien): el apretón de manos cortado, otra vez
+                si creado y sock = TLS_FALLO entonces devolver CORTADO fin
                 devolver 0
             fin
             info_segura(sock, línea, 100, r, largo)
@@ -491,6 +550,11 @@ módulo Udescarg
         largo := 0
         ubicación[0] := 0
         rango[0] := 0
+        si código = 200 entonces
+            ; (PAQ-SIGUE) las de este archivo (si no las trae, ninguna: no las de otro)
+            etiqueta[0] := 0
+            modificado[0] := 0
+        fin
         mientras lee_línea() hacer
             si línea[0] = 0 entonces romper fin
             p := cabecera("content-length:")
@@ -515,7 +579,7 @@ módulo Udescarg
         fin
         ; (CORTES) lo que contesta a «el resto»
         si a_rango entonces
-            si código = 416 y total_ > 0 y escritos = total_ entonces
+            si código = 416 y (total_ = 0 o escritos = total_) entonces
                 ; (ya estaba todo)
                 cerrar_conexión(sock)
                 devolver 200
@@ -528,10 +592,13 @@ módulo Udescarg
                     empieza_de_nuevo()
                     devolver CORTADO
                 fin
+                si total_ = 0 entonces total_ := tot_r fin         ; (0.8.10: seguido de un .PAR)
                 imprimir2("Se sigue desde el octeto %u (de %u)", escritos, total_)
+                pon_sigue(escritos, total_)                         ; (PAQ-SIGUE)
             sino si código = 200 entonces
                 escribir("DESCARGAR: el servidor no deja seguir desde donde iba (o el archivo ha cambiado): se empieza de nuevo.\n")
                 empieza_de_nuevo()
+                Textos32.copiar(qué_av, "Bajando")
             fin
         fin
         si código <> 200 y (código <> 206 o no a_rango) entonces
@@ -547,9 +614,15 @@ módulo Udescarg
                 devolver 0
             fin
             si no a_pantalla entonces
-                salida := crear(archivo)
+                ; (PAQ-SIGUE) lo que llega, a NOMBRE.PAR (abierto, nadie más lo toca)
+                salida := crear(par_ruta)
                 si es_error(salida) entonces
-                    imprimir2("DESCARGAR: no se puede crear %s: %s.\n", nat32(dirección(archivo[0])), nat32(texto_error(salida)))
+                    si salida = EN_USO entonces
+                        imprimir1("DESCARGAR: %s ya lo está bajando otro programa (¿otra ventana?): no se baja dos veces a la vez.\n", nat32(dirección(archivo[0])))
+                        en_uso := cierto
+                    sino
+                        imprimir2("DESCARGAR: no se puede crear %s: %s.\n", nat32(dirección(par_ruta[0])), nat32(texto_error(salida)))
+                    fin
                     cerrar_conexión(sock)
                     devolver 0
                 fin
@@ -561,10 +634,12 @@ módulo Udescarg
             total_ := 0
             si con_largo entonces total_ := largo fin
             próximo_avance := 16384
+            si no a_pantalla entonces escribe_pai() fin         ; (PAQ-SIGUE) ya se sabe qué es
         sino si código = 200 entonces
             ; (CORTES) otra vez desde el principio
             total_ := 0
             si con_largo entonces total_ := largo fin
+            escribe_pai()                                       ; (PAQ-SIGUE) (y es otro: su ETag)
         fin
         si avance[0] <> 0 entonces di_avance() fin
         en_cuerpo := cierto
@@ -604,6 +679,10 @@ módulo Udescarg
             fin
             si a_pantalla entonces devolver 0 fin
             si error_red = 0 o pasajero(error_red) entonces devolver CORTADO fin
+            ; (PAQ-SIGUE) con https, el corte a mitad de un registro cifrado
+            ; (TLS.BIN: «no se ha podido...»): otra vez, como un corte (lo que
+            ; se baja lo comprueba quien lo usa: PAQUETES, con su SHA-256)
+            si segura y error_red = TLS_FALLO entonces devolver CORTADO fin
             devolver 0
         fin
         si código = 206 entonces código := 200 fin
@@ -714,7 +793,7 @@ módulo Udescarg
     fin
 
     función principal(): byte
-        variable vueltas, código, empezó, s: nat32
+        variable vueltas, código, empezó, s, visto, total_vueltas: nat32
         variable dado: bool
         variable pal: arreglo [128] de byte
         variable d: arreglo [4] de nat32
@@ -751,9 +830,13 @@ módulo Udescarg
         fin
         dado := palabra(args, 1, pal, 128)
         a_pantalla := dado y iguales(pal, "-")
+        Textos32.copiar(url0, url)                  ; (PAQ-SIGUE)
+        Textos32.copiar(qué_av, "Bajando")
         empezó := tics()
         vueltas := 0
         intentos := 0
+        visto := 0
+        total_vueltas := 0
         mientras cierto hacer
             si no parte_url(url) entonces
                 imprimir1("DESCARGAR: la dirección no vale: %s\n", nat32(dirección(url[0])))
@@ -762,14 +845,23 @@ módulo Udescarg
             ; (CORTES) el archivo, el mismo aunque se vuelva a probar
             si no creado entonces
                 si dado entonces copiar_hasta(archivo, pal, 128) sino nombre_de_archivo() fin
+                con_extensión(par_ruta, ".PAR")                                 ; (PAQ-SIGUE)
+                con_extensión(pai_ruta, ".PAI")
+                si intentos = 0 y vueltas = 0 entonces sigue_a_medias() fin      ; (0.8.10)
+                si en_uso entonces devolver acaba(5) fin
             fin
             código := una()
             si cancelado entonces devolver acaba(3) fin
+            si en_uso entonces devolver acaba(5) fin
             ; (CORTES) cortada: cuando vuelva la red, otra vez (desde donde iba)
             si código = CORTADO entonces
+                ; (PAQ-SIGUE) con algo más bajado desde el último corte, la cuenta vuelve a empezar
+                si creado y escritos > visto entonces intentos := 0 fin
+                visto := escritos
                 intentos := intentos + 1
+                total_vueltas := total_vueltas + 1
                 ; (sin haber bajado nada aún, tres veces: el servidor que no está no se espera tanto)
-                si intentos >= MAX_INTENTOS o (no creado y intentos >= 3) entonces
+                si intentos >= MAX_INTENTOS o (no creado y intentos >= 3) o total_vueltas >= MAX_VUELTAS entonces
                     imprimir1("DESCARGAR: no se ha podido acabar (%u intentos).\n", intentos)
                     devolver acaba(1)
                 fin
@@ -777,7 +869,12 @@ módulo Udescarg
                     si cancelado entonces devolver acaba(3) fin
                     devolver acaba(1)
                 fin
-                imprimir1("Otra vez (el intento %u)...\n", intentos + 1)
+                imprimir2("Otra vez (el intento %u de %u)...\n", intentos + 1, MAX_INTENTOS)
+                ; (0.8.10) y en el avance (la ventana de PAQUETES), en vez de quedarse en el %
+                d[0] := intentos + 1
+                d[1] := MAX_INTENTOS
+                formatear(pal, 128, "Reintentando (%u de %u):", d)
+                di_avance_texto(pal)
                 seguir
             fin
             si código = 0 entonces devolver acaba(1) fin
@@ -803,7 +900,7 @@ módulo Udescarg
             si código = 404 entonces devolver acaba(4) fin
             devolver acaba(1)
         fin
-        acaba(0)
+        si acaba(0) <> 0 entonces devolver 1 fin               ; (PAQ-SIGUE) (no se ha podido poner con su nombre)
         s := tics() - empezó
         si s = 0 entonces s := 1 fin
         si no a_pantalla entonces
@@ -817,13 +914,131 @@ módulo Udescarg
         devolver 0
     fin
 
+    ; (0.8.10) NOMBRE.PAR / NOMBRE.PAI: el archivo con la extensión cambiada
+    función con_extensión(t: puntero a byte, ext: puntero a byte)
+        variable i, k: nat32
+        copiar_hasta(t, archivo, 120)
+        k := longitud(t)
+        i := k
+        mientras i > 0 y t[i - 1] <> '.' y t[i - 1] <> '\\' y t[i - 1] <> ':' hacer i := i - 1 fin
+        si i > 0 y t[i - 1] = '.' entonces t[i - 1] := 0 fin
+        concatenar(t, ext)
+    fin
+
+    ; (0.8.10) NOMBRE.PAI: la dirección pedida, su ETag y su Last-Modified
+    ; (PAQ-SIGUE) se escribe en cuanto se sabe qué archivo es, no al final
+    función escribe_pai()
+        variable x: arreglo [700] de byte
+        variable m: nat32
+        Textos32.copiar(x, url0)
+        concatenar(x, "\r\n")
+        concatenar(x, etiqueta)
+        concatenar(x, "\r\n")
+        concatenar(x, modificado)
+        concatenar(x, "\r\n")
+        m := crear(pai_ruta)
+        si no es_error(m) entonces
+            escribir_archivo(m, x, longitud(x))
+            cerrar(m)
+        fin
+    fin
+
+    ; (0.8.10) lo bajado a medias, para la próxima vez (PAQ-SIGUE: ya está
+    ; en el .PAR; el .PAI, otra vez, por si otro lo ha borrado)
+    función guarda_a_medias()
+        si escritos = 0 entonces
+            borrar(par_ruta)
+            borrar(pai_ruta)
+            devolver
+        fin
+        escribe_pai()
+        imprimir2("DESCARGAR: lo bajado (%u octetos) queda en %s: la próxima vez se sigue desde ahí.\n", escritos, nat32(dirección(par_ruta[0])))
+    fin
+
+    ; (0.8.10) ¿hay NOMBRE.PAR de esta misma dirección? Entonces se sigue con él
+    ; (PAQ-SIGUE) abierto para escribir: si lo tiene otro, «en uso» (y no se toca)
+    función sigue_a_medias()
+        variable x: arreglo [700] de byte
+        variable m, q, n, i, j: nat32
+        si a_pantalla entonces devolver fin
+        m := abrir_para(par_ruta, PARA_ESCRIBIR)
+        si es_error(m) entonces
+            si m = EN_USO entonces
+                imprimir1("DESCARGAR: %s ya lo está bajando otro programa (¿otra ventana?): no se baja dos veces a la vez.\n", nat32(dirección(archivo[0])))
+                en_uso := cierto
+            fin
+            devolver
+        fin
+        n := 0
+        q := abrir_para(pai_ruta, PARA_LEER)
+        si no es_error(q) entonces
+            n := leer(q, x, 699)
+            cerrar(q)
+            si es_error(n) entonces n := 0 fin
+        fin
+        x[n] := 0
+        ; la primera línea, la dirección
+        i := 0
+        mientras i < n y x[i] <> '\r' y x[i] <> '\n' hacer i := i + 1 fin
+        x[i] := 0
+        si n = 0 o no iguales(x, url0) entonces
+            ; (de otra dirección, o sin saber de cuál: no vale)
+            cerrar(m)
+            borrar(par_ruta)
+            borrar(pai_ruta)
+            devolver
+        fin
+        ; la segunda, la ETag; la tercera, Last-Modified
+        i := i + 2
+        j := i
+        mientras j < n y x[j] <> '\r' hacer j := j + 1 fin
+        x[j] := 0
+        si i < n entonces copiar_hasta(etiqueta, dirección(x[i]), 100) fin
+        i := j + 2
+        j := i
+        mientras j < n y x[j] <> '\r' hacer j := j + 1 fin
+        si j < 700 entonces x[j] := 0 fin
+        si i < n entonces copiar_hasta(modificado, dirección(x[i]), 64) fin
+        escritos := largo_de(m)
+        si escritos = 0 entonces
+            cerrar(m)
+            devolver
+        fin
+        mover(m, 0, DESDE_FINAL)
+        salida := m
+        creado := cierto
+        total_ := 0
+        próximo_punto := 32768
+        próximo_avance := 16384
+        pon_sigue(escritos, 0)
+        imprimir2("DESCARGAR: se sigue con lo bajado otra vez (%u octetos, de %s).\n", escritos, nat32(dirección(par_ruta[0])))
+    fin
+
     ; (CORTES) al acabar: el archivo, cerrado; si se ha cancelado, lo bajado a
     ; medias, borrado (que todo quede como estaba). Da el código
+    ; (PAQ-SIGUE) bien (0): el .PAR pasa a llamarse como toca; sin poder
+    ; acabar (1): se queda para la próxima vez; lo demás: fuera
     función acaba(c: nat32): byte
+        variable r: nat32
         si creado y no a_pantalla entonces
             cerrar(salida)
             escribir("\n")
-            si c = 3 entonces borrar(archivo) fin
+            si c = 0 entonces
+                borrar(archivo)
+                r := renombrar(par_ruta, archivo)
+                si es_error(r) entonces
+                    imprimir2("DESCARGAR: no se puede poner %s con su nombre: %s.\n", nat32(dirección(archivo[0])), nat32(texto_error(r)))
+                    c := 1
+                    guarda_a_medias()
+                sino
+                    borrar(pai_ruta)
+                fin
+            sino si c = 1 entonces
+                guarda_a_medias()                       ; (0.8.10)
+            sino
+                borrar(par_ruta)
+                borrar(pai_ruta)
+            fin
         fin
         creado := falso
         devolver byte(c)

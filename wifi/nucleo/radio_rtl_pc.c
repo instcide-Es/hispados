@@ -113,12 +113,14 @@ static const char *busca(const char *t, const char *p)
 	return NULL;
 }
 
-/* lee «nombre» de la unidad del sistema, de la X: o (0.8.12c: arrancado de
- * la memoria USB con el sistema instalado en el eMMC a la vista, el Acer One
- * 10) de la C:; 1 si es de este equipo */
+/* lee «nombre» de la unidad del sistema; 1 si es de este equipo.
+ * (AUDITORÍA V3) Solo de ahí, donde \SDIO.TXT es solo de ACPI.BIN (el
+ * núcleo, permisos.cas): antes también de la X: y de la C: (0.8.12c, el
+ * Acer arrancado de la memoria con lo instalado a la vista), donde lo
+ * escribe cualquiera, y con él WIFI.BIN escribía donde dijera */
 static int lee_de_este_equipo(const char *nombre, char *t, int cabe, const char **donde)
 {
-	static const char *const sitios[] = { "\\", "X:\\", "C:\\", NULL };
+	static const char *const sitios[] = { "\\", NULL };
 	char r[24];
 	const char *p;
 	d32 a, b;
@@ -146,6 +148,63 @@ static int lee_de_este_equipo(const char *nombre, char *t, int cabe, const char 
 		return 1;
 	}
 	return 0;
+}
+
+/* (AUDITORÍA V3) ¿es la zona de un aparato del PCI que no sea una
+ * controladora SD (clase 0805)? Las zonas de memoria de 32 bits de los
+ * aparatos de los buses 0 a 7 (sin medirlas: la página de su BAR y las que
+ * caben en su alineación, hasta 64 K: la de un xHCI, un AHCI) */
+static int de_otro_aparato(d32 d)
+{
+	int bus, df, k;
+
+	for (bus = 0; bus < 8; bus++)
+		for (df = 0; df < 256; df++) {
+			d32 id = hl_pci_lee(bus, df, 0), cl, b, t;
+
+			if (id == 0xffffffff || (id & 0xffff) == 0xffff || (hl_pci_lee(bus, df, 0x0c) >> 16 & 0x7f) != 0)
+				continue;
+			cl = hl_pci_lee(bus, df, 8) >> 16;
+			for (k = 0; k < 6; k++) {
+				b = hl_pci_lee(bus, df, 0x10 + 4 * k);
+				if ((b & 1) || !(b & ~0xFu))
+					continue;
+				b &= ~0xFu;
+				t = b & (0u - b);
+				if (t > 0x10000)
+					t = 0x10000;
+				if (t < 0x1000)
+					t = 0x1000;
+				if (d >= b && d - b < t && cl != 0x0805)
+					return 1;
+				if (((hl_pci_lee(bus, df, 0x10 + 4 * k) >> 1) & 3) == 2)
+					k++;
+			}
+		}
+	return 0;
+}
+
+/* ¿se puede escribir ahí lo de \SDIO.TXT? El GPIO de Bay Trail
+ * (FED0C000h-FED0EFFFh), el PMC (FED03000h-FED03FFFh) y las zonas de la
+ * controladora (la suya, la de detrás, con el PSAT, y la segunda) */
+static int sdio_se_puede(d32 d, d32 bits)
+{
+	if (d & (bits / 8 - 1))
+		return 0;
+	if (d >= 0xFED0C000u && d < 0xFED0F000u)
+		return 1;
+	if (d >= 0xFED03000u && d < 0xFED04000u)
+		return 1;
+	if (base && d >= base && d - base < 0x2000)
+		return 1;
+	if (base1 && d >= base1 && d - base1 < 0x1000)
+		return 1;
+	return 0;
+}
+
+static int sdio_zona_vale(d32 b)
+{
+	return b && !(b & 0xFFF) && b >= 0x100000 && b < 0xFEC00000u && !de_otro_aparato(b);
 }
 
 /* \SDIO.TXT (lo escribe ACPI.BIN: acpi/pentium/sdhci.c) */
@@ -187,6 +246,30 @@ static int de_sdio_txt(void)
 	}
 	if (!base)
 		return 0;
+	/* (AUDITORÍA V3) la controladora, en la zona de un aparato que no sea
+	 * otro; y las escrituras, solo en lo suyo, el GPIO y el PMC */
+	if (!sdio_zona_vale(base) || (base1 && !sdio_zona_vale(base1))) {
+		hl_log(0, "rtl: %sSDIO.TXT: la controladora en %08X / %08X no es la zona de un aparato (o es la de otro): no se usa\n", d, base, base1);
+		base = base1 = 0;
+		n_gpio = 0;
+		return 0;
+	}
+	{
+		int i, j = 0;
+
+		for (i = 0; i < n_gpio; i++) {
+			if (!sdio_se_puede(gpio_dir[i], gpio_bits[i])) {
+				hl_log(0, "rtl: %sSDIO.TXT: %08X := %08X: NO se escribe (no es del GPIO, del PMC ni de la controladora)\n", d, gpio_dir[i], gpio_val[i]);
+				continue;
+			}
+			gpio_dir[j] = gpio_dir[i];
+			gpio_val[j] = gpio_val[i];
+			gpio_bits[j] = gpio_bits[i];
+			gpio_ms[j] = gpio_ms[i] > 2000 ? 2000 : gpio_ms[i];
+			j++;
+		}
+		n_gpio = j;
+	}
 	hl_log(2, "rtl: %sSDIO.TXT (lo aprendido de ACPI en este equipo): la controladora SDIO en %08X%s%s; %d escrituras para encenderla (y el chip)\n",
 	       d, base, hijo[0] ? ", el chip: " : "", hijo, n_gpio);
 	origen = "ACPI (\\SDIO.TXT)";
@@ -267,6 +350,12 @@ int rtl_busca(void)
 	return 1;
 }
 
+/* (0.8.15) no es el primer WIFI.BIN de este arranque: el de antes apagó
+ * el chip y, al volver, la RTL8723BS del Acer quedaba sorda (0 redes, ningún
+ * aviso de la SDIO). La patilla que la enciende, a 0 bastante rato (300 ms)
+ * antes de subirla: apagada de verdad */
+int rtl_relanzada;
+
 /* repetir lo que hicieron los _PS0 (la memoria y las patillas), con sus esperas */
 static void enciende_como_acpi(void)
 {
@@ -275,8 +364,20 @@ static void enciende_como_acpi(void)
 	for (i = 0; i < n_gpio; i++) {
 		volatile u8 *r = ioremap(gpio_dir[i] & ~0xFFFu, 0x1000);
 		d32 o = gpio_dir[i] & 0xFFF;
+		int j, bajada = 0;
 		if (!r)
 			continue;
+		/* (0.8.15, Fable B3) otra vez en el arranque y la patilla solo se
+		 * sube (el SDIO.TXT del Acer: «gpio=FED0E008 1»): antes, a 0 durante
+		 * 300 ms, para que el chip vuelva de cero (si no, quedaba sordo) */
+		for (j = 0; j < i; j++)
+			if (gpio_dir[j] == gpio_dir[i] && !(gpio_val[j] & 1))
+				bajada = 1;
+		if (rtl_relanzada && gpio_bits[i] == 32 && (gpio_val[i] & 1) && !bajada) {
+			*(volatile u32 *)(r + o) = gpio_val[i] & ~1u;
+			hl_log(2, "rtl: (otra vez en este arranque) %08X := %08X durante 300 ms: el chip, apagado de verdad\n", gpio_dir[i], gpio_val[i] & ~1u);
+			hl_udelay(300000);
+		}
 		if (gpio_bits[i] == 8)
 			r[o] = gpio_val[i];
 		else if (gpio_bits[i] == 16)
@@ -284,7 +385,11 @@ static void enciende_como_acpi(void)
 		else
 			*(volatile u32 *)(r + o) = gpio_val[i];
 		hl_log(2, "rtl: %08X := %0*X%s\n", gpio_dir[i], gpio_bits[i] / 4, gpio_val[i], gpio_ms[i] ? " y una espera" : "");
-		hl_udelay(1000 * (gpio_ms[i] ? gpio_ms[i] : 1));
+		if (rtl_relanzada && gpio_ms[i] && !(gpio_val[i] & 1) && gpio_ms[i] < 300) {
+			hl_log(2, "rtl: (otra vez en este arranque) la patilla, a 0 durante 300 ms: el chip, apagado de verdad\n");
+			hl_udelay(300000);
+		} else
+			hl_udelay(1000 * (gpio_ms[i] ? gpio_ms[i] : 1));
 	}
 	hl_udelay(50000);
 }

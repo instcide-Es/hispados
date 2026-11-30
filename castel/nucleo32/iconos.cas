@@ -37,6 +37,7 @@ módulo Iconos
     público constante IC_BUSCAR = 17
     público constante IC_PAQUETE = 18           ; «Programas y actualizaciones»
     público constante IC_DISCO_SIN = 19         ; un disco sin nada que se pueda leer
+    público constante IC_MÚSICA = 20            ; (CD-MÚSICA) una pista de un CD de música (la hoja con una nota)
 
     constante BLANCO = 0xFFFFFF
     constante TRAZO = 0x2C4468                  ; el borde de casi todos (oscuro: se ve sobre claro y sobre azul)
@@ -298,6 +299,13 @@ módulo Iconos
             caso IC_DISCO_SIN: disco_duro(cierto)
             caso IC_USB: memoria_usb()
             caso IC_CD: cd()
+            caso IC_MÚSICA:
+                ; (CD-MÚSICA) la hoja con una nota (corchea) azul
+                hoja()
+                ci(12, 23, 4, 0x1D4ED8)
+                r(15, 9, 2, 14, 0x1D4ED8)
+                r(15, 9, 7, 2, 0x1D4ED8)
+                r(20, 9, 2, 6, 0x1D4ED8)
             caso IC_MEMORIA: memoria()
             caso IC_EQUIPO: equipo()
             caso IC_PAPELERA: papelera(falso)

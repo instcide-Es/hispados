@@ -405,6 +405,7 @@ static int espera_kex(struct ssh *s, const u8 **pl, u32 *n)
 		u32 ahora = h_tics();
 		if ((int)(s->limite - ahora) <= 0) {
 			formatear(s->error, sizeof s->error, "el intercambio de claves no acaba a tiempo");
+			s->a_destiempo = 1;
 			return -1;
 		}
 		r = paquete(s, pl, n, 50);
@@ -622,6 +623,7 @@ static int version_suya(struct ssh *s, char *v)
 		}
 		if ((int)(s->limite - h_tics()) <= 0) {
 			formatear(s->error, sizeof s->error, "la otra punta no dice su versión de SSH a tiempo");
+			s->a_destiempo = 1;
 			return -1;
 		}
 		r = llena(s, 50);
@@ -637,7 +639,7 @@ int ssh_empieza(struct ssh *s)
 	char *mia = s->servidor ? s->v_srv : s->v_cli, *suya = s->servidor ? s->v_cli : s->v_srv;
 	char l[64];
 
-	s->limite = h_tics() + 60 * h_hz;
+	s->limite = h_tics() + (s->plazo_saludo ? s->plazo_saludo : 60) * h_hz;
 	h_copia(mia, VERSION, 64);
 	formatear(l, sizeof l, "%s\r\n", mia);
 	if (ES_ERROR(h_enviar(s->sock, l, strlen(l)))) {

@@ -38,10 +38,13 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Usb, Usbhid, Usbalm, Usbcal, Cdcal, Cdrom, Registro, Usuario, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
+    variable args_instalar: arreglo [200] de byte         ; (0.8.12b) lo que se le pasa a INSTALAR.BIN
+    variable p_args: puntero a byte
+    variable k_args: nat32
     variable largo: nat32
     variable palabra1: arreglo [40] de byte
 
@@ -135,6 +138,15 @@ módulo Semilla
             mov {cs_}, eax
             mov {m}, ebp
         fin
+        ; (TERMO) el rdmsr «seguro» de termo.cas: el registro no está; se sigue detrás
+        si cs_ yb 3 = 0 y recupera(eip) <> 0 entonces
+            eip := recupera(eip)
+            ensamblador
+                mov eax, {eip}
+                mov [ebp+36], eax
+            fin
+            devolver
+        fin
         si a_su_despachador(m, 13, código, 0, cierto) entonces devolver fin   ; (JUEGOS, SEH)
         imprimir1("\n*** excepción 13: protección general (código %u)", código)
         no_sigue(cs_, eip, 13)
@@ -161,6 +173,17 @@ módulo Semilla
         si código yb 4 = 0 y atender_demanda(dir) entonces devolver fin
         ; un programa cuya pila baja a una página que aún no tiene: se le pone
         si código yb 5 = 4 y atender_pila(actual.cr3, dir, esp_u) entonces devolver fin
+        ; (AUDITORÍA P0) el núcleo toca una página del programa que otro hilo
+        ; suyo ha quitado mientras tanto: en vez de pararse todo, se le pone
+        ; una a cero, el núcleo acaba la llamada y el programa se acaba en
+        ; cuanto vuelva al anillo 3 (como con Ctrl+C)
+        si código yb 5 = 0 y actual <> nulo entonces
+            si atender_quitada(actual.cr3, dir) entonces
+                imprimir1("\n*** la tarea %u ha quitado una página que el núcleo estaba usando: se acaba\n", actual.id)
+                actual.matar := cierto
+                devolver
+            fin
+        fin
         ; (JUEGOS, SEH) un programa de Windows: a su despachador
         ensamblador
             mov {esp_u}, ebp
@@ -484,7 +507,55 @@ módulo Semilla
         lanza(palabra1, args)
     fin
 
+    ; (RTL8723BS, 0.8.12) ¿una tableta con el Wi-Fi por SDIO? Su Wi-Fi no es
+    ; una tarjeta de red del PCI (la clase 02), así que el escritorio no
+    ; ponía en marcha RED.BIN (ni WIFI.BIN) sin que un programa pidiera la
+    ; red. Como busca_tarjeta de rwifi.cas: la controladora SDIO de Bay
+    ; Trail (8086:0F15) o de Cherry Trail (8086:2295) en el PCI; o, con el
+    ; puente de Bay Trail (8086:0F00) o de Cherry Trail (8086:2280), lo
+    ; aprendido de ACPI (\SDIO.TXT en la unidad del sistema o en la X:) o
+    ; ninguna controladora SD en el PCI («modo ACPI», el Acer One 10)
+    función wifi_por_sdio(): bool
+        variable a, id, u, m: nat32
+        variable sd: bool
+        sd := falso
+        a := pci_busca(0x080500, 0xFFFF00, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            id := pci_leer(a, 0)
+            si id = 0x0F158086 o id = 0x22958086 entonces
+                apunta0("arranque: la controladora SDIO de una tableta en el PCI: la red (RED.BIN) se pone en marcha con el escritorio (el Wi-Fi por SDIO)\n")
+                devolver cierto
+            fin
+            sd := cierto
+            a := pci_busca(0x080500, 0xFFFF00, a)
+        fin
+        si no hay_pci() entonces devolver falso fin
+        id := pci_leer(0, 0)
+        si id <> 0x0F008086 y id <> 0x22808086 entonces devolver falso fin
+        u := del_sistema
+        si u = NINGUNA o unidades[u].clase <> U_FAT entonces u := por_letra('X') fin
+        si u <> NINGUNA y unidades[u].clase = U_FAT entonces
+            m := abrir_archivo(u, "\\SDIO.TXT", PARA_LEER)
+            si m < PRIMER_ERROR entonces
+                cerrar_archivo(m)
+                apunta0("arranque: \\SDIO.TXT (lo aprendido de ACPI): la red (RED.BIN) se pone en marcha con el escritorio (el Wi-Fi por SDIO)\n")
+                devolver cierto
+            fin
+        fin
+        si no sd entonces
+            apunta0("arranque: Bay Trail/Cherry Trail sin controladoras SD en el PCI (modo ACPI): la red (RED.BIN) se pone en marcha con el escritorio (el Wi-Fi por SDIO)\n")
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
     ; «quitar W»: quitar con seguridad la memoria USB de la unidad W:
+    ; (MÓVIL) una tarea del núcleo (usbmovil.cas la crea al llegar un móvil
+    ; por USB): pone en marcha el servicio de red si no lo está
+    función lanza_red_movil(nada: nat32)
+        lanza_red()
+    fin
+
     función orden_quitar()
         si no palabra(línea, 1, palabra1, 40) entonces
             escribir("¿qué unidad? (quitar W: quitar con seguridad la memoria USB de la unidad W:)\n")
@@ -511,8 +582,8 @@ módulo Semilla
                 sino
                     d[1] := unidades[u].disco
                     d[2] := nat32(nombre_de_clase(discos[unidades[u].disco].clase))
-                    d[3] := volúmenes[u].clase
-                    apunta(" %c: (disco %u, %s, FAT%u)", d)
+                    d[3] := nat32(nombre_clase(u))                  ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
+                    apunta(" %c: (disco %u, %s, %s)", d)
                 fin
             fin
         fin
@@ -550,15 +621,16 @@ módulo Semilla
             fin
         fin
         escribir(informe_ahci())
+        escribir(informe_sdhci())                       ; (SDHCI)
         u := del_sistema
         si u = NINGUNA o unidades[u].clase <> U_FAT entonces
             escribir("sistema de archivos: no hay (la unidad del sistema no es un disco con FAT)\n")
         sino
-            d[0] := volúmenes[u].clase
+            d[0] := nat32(nombre_clase(u))                      ; (NTFS-EXFAT)
             d[1] := volúmenes[u].base
             d[2] := volúmenes[u].clusters
             d[3] := volúmenes[u].sectores_cluster * SECTOR
-            imprimir("sistema de archivos: FAT%u, desde el sector %u, %u clusters de %u octetos", d)
+            imprimir("sistema de archivos: %s, desde el sector %u, %u clusters de %u octetos", d)
             libres := clusters_libres(u)
             si libres <> 0xFFFFFFFF entonces imprimir1(", %u libres", libres) fin
             imprimir3("\nsectores leídos: %u, escritos: %u; archivos abiertos: %u\n", Discos.sectores_leídos(), Discos.sectores_escritos(), cuántos_abiertos())
@@ -623,17 +695,32 @@ módulo Semilla
 
     ; una tarea que, al medio minuto de arrancar, apunta cómo van los
     ; teclados y los ratones USB (si llegan sus informes) y lo guarda
+    ; (TERMO) y, los dos primeros minutos, cada segundo que haya algo nuevo:
+    ; si el equipo se queda congelado (el Acer One 10), la última línea de
+    ; ARRANQUE.TXT dice hasta dónde llegó
     función registro_luego(nada: nat32)
-        dormir(30 * HZ)
-        enseña_estado()
-        guarda_registro()
+        variable s, visto: nat32
+        visto := registro_largo
+        s := 0
+        mientras s < 120 hacer
+            dormir(HZ)
+            s := s + 1
+            si s = 30 y teclados + ratones + I2c.cuántas <> 0 entonces
+                Usbhid.enseña_estado()
+                I2chid.enseña_estado()          ; (I2CHID)
+            fin
+            si registro_largo <> visto entonces
+                visto := registro_largo
+                guarda_registro()
+            fin
+        fin
     fin
 
     ; los discos y las unidades: los de dentro (IDE y SATA), las memorias
     ; USB y lo que haya traído el cargador. Dice lo que encuentra.
     función busca_discos()
         variable d, u, n, pedida: nat32
-        variable dd: arreglo [4] de nat32
+        variable dd: arreglo [6] de nat32
         ; en los discos solo se escribe si el cargador lo dice: «escritura»
         ; (en todos) o «escritura=usb» (solo en las memorias USB). En un PC
         ; de verdad, el disco es el del dueño.
@@ -653,20 +740,33 @@ módulo Semilla
         ; el USB: las controladoras, lo que hay enchufado, los teclados y
         ; ratones y las memorias (con «sinusb», se queda como lo dejó la BIOS)
         si buscar(línea_del_cargador(), "sinusb") = nulo entonces
+            Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
+            Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
+            Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
                 Usbhid.prepara()
                 enseña_descriptor()
+                Usbbt.prepara()                 ; (BLUETOOTH) los adaptadores (los lleva BT.BIN)
                 si Usbalm.prepara() <> 0 entonces busca_usb() fin
+                Usbmovil.prepara()                     ; (MÓVIL) el anclaje de USB de un móvil
+                ; («1 ratón», «2 ratones»: en singular o en plural)
                 dd[0] := teclados
-                dd[1] := ratones
-                dd[2] := Usbalm.cuántas
-                apunta("usb: %u teclados, %u ratones, %u memorias.\n", dd)
+                si teclados = 1 entonces dd[1] := nat32("teclado") sino dd[1] := nat32("teclados") fin
+                dd[2] := ratones
+                si ratones = 1 entonces dd[3] := nat32("ratón") sino dd[3] := nat32("ratones") fin
+                dd[4] := Usbalm.cuántas
+                si Usbalm.cuántas = 1 entonces dd[5] := nat32("memoria") sino dd[5] := nat32("memorias") fin
+                apunta("usb: %u %s, %u %s, %u %s.\n", dd)
                 ; y lo que se enchufe y se desenchufe a partir de ahora
                 Usbcal.prepara()
             fin
         fin
+        ; (I2CHID) las controladoras I2C (Intel LPSS): de ellas cuelgan los
+        ; touchpads HID sobre I2C, que dice luego ACPI.BIN (i2chid.cas); con
+        ; «sini2c», no se tocan
+        I2c.prepara()
         ; (CD) los lectores de CD y DVD (detrás de los discos y las memorias)
         si buscar(línea_del_cargador(), "sindisco") = nulo entonces busca_cd() fin
         n := 0
@@ -687,8 +787,10 @@ módulo Semilla
                 si unidades_de(d) = 0 entonces apunta0(", sin FAT") fin
                 para u desde 0 hasta MAX_UNIDADES - 1 hacer
                     si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
-                        apunta1(", FAT%u", volúmenes[u].clase)
-                        si no escribible(u) entonces n := n + 1 fin
+                        apunta1(", %s", nat32(nombre_clase(u)))         ; (NTFS-EXFAT) FAT32, exFAT, NTFS...
+                        si volúmenes[u].ext = EXT_NTFS entonces apunta0(" (de solo lectura)") fin
+                        si volúmenes[u].aviso yb 2 <> 0 entonces apunta0(" (Windows en hibernación: el «inicio rápido»)") sino si volúmenes[u].aviso yb 1 <> 0 entonces apunta0(" (sucio: no se cerró bien)") fin
+                        si no escribible(u) y no volúmenes[u].solo_leer entonces n := n + 1 fin      ; ((NTFS-EXFAT) NTFS es de solo lectura por ser NTFS: lo dice su línea)
                     fin
                 fin
                 si discos[d].clase <> DE_ATA entonces apunta1(" (%s)", nat32(nombre_de_clase(discos[d].clase))) fin
@@ -708,8 +810,23 @@ módulo Semilla
         pedida := 0
         si buscar(línea_del_cargador(), "unidad=") <> nulo entonces pedida := opción("unidad=") fin
         elige_sistema(pedida)
+        ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
+        ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
+        si buscar(línea_del_cargador(), "sindisco") = nulo entonces Sdacpi.recuerda() fin
+        ; (TÁCTIL) las I2C de modo ACPI (la pantalla táctil de las tabletas Bay
+        ; Trail) que aprendió ACPI.BIN en otro arranque (\I2C.TXT), o «i2c=»
+        I2cacpi.recuerda()
+        I2cacpi.pon_en_lo_instalado()    ; (TÁCTIL) la memoria de prueba del Acer: \PONTACTIL.TXT
+        ; (BT-UART) el Bluetooth de la UART de las tabletas Bay Trail (la
+        ; RTL8723BS del Acer: \UART.TXT, de un arranque con ACPI), para BT.BIN
+        si Uartbt.recuerda() entonces Usbbt.pon_uart() fin
         si unidad_en_memoria() entonces
             imprimir1("sin disco: los %u archivos que ha traído el cargador hacen de unidad M: (en memoria, de solo lectura).\n", módulos())
+        fin
+        ; (0.8.10, el Acer One 10 instalado en el eMMC) arrancado de un disco
+        ; que luego no se ve: lo más fácil es un eMMC o una SD de «modo ACPI»
+        si unidad_en_memoria() y arrancado_por_uefi() y buscar(línea_del_cargador(), "sindisco") = nulo entonces
+            escribir("arranque: no se ve ningún disco. Si el sistema está en el eMMC o en una tarjeta SD de una tableta (Bay Trail), el núcleo solo los ve por ACPI: arranque una vez con ACPI, o desde la memoria USB con \\SDHCI.TXT, o ponga «sdhci=...» en la línea del cargador (la dice \\SDHCI.TXT).\n")
         fin
         n := 0
         para u desde 0 hasta MAX_UNIDADES - 1 hacer
@@ -722,7 +839,7 @@ módulo Semilla
             si escribible(del_sistema) y tiene_sistema(del_sistema) entonces
                 guarda_registro()
                 ; y, al medio minuto, otra vez, con cómo van el teclado y el ratón
-                si teclados + ratones <> 0 entonces crear_tarea("registro", nat32(dirección(registro_luego)), 0) fin
+                crear_tarea("registro", nat32(dirección(registro_luego)), 0)
             fin
         fin
     fin
@@ -731,10 +848,403 @@ módulo Semilla
     ; batería. Si no está en la unidad del sistema, no pasa nada: se apaga
     ; como antes. Se le da la línea del cargador: con «registro», el suyo va
     ; a \ACPI.TXT; «acpicada=N», una lectura cada N segundos (10 si no).
+    ; (0.8.10, el Acer One 10) Bloq Num empieza apagado, como en Windows: el
+    ; firmware lo deja encendido y los teclados sin teclado numérico aparte
+    ; (el del dock, USB 06CB:2968) dan 4 5 6 1 2 3 0 en U I O J K L M. Lo
+    ; que dejó la BIOS (el bit 5 de 0x417) se recuerda para «como lo dejó el
+    ; firmware» del Panel de control (Teclado); por UEFI no se sabe. Al 8042,
+    ; la orden EDh (salvo «sin8042»); los USB, al ponerse en marcha
+    ; (usbhid.cas: SET_REPORT de las luces)
+    función bloq_num_al_arrancar()
+        variable p: puntero a byte
+        Consola.sin_8042 := buscar(línea_del_cargador(), "sin8042") <> nulo
+        si no arrancado_por_uefi() entonces
+            p := puntero(0x417)
+            Consola.num_firmware := p[0] yb 0x20 <> 0
+            si Consola.num_firmware entonces
+                apunta0("teclado: la BIOS deja Bloq Num encendido: se apaga (Panel de control > Teclado)\n")
+            sino
+                apunta0("teclado: la BIOS deja Bloq Num apagado\n")
+            fin
+        sino
+            apunta0("teclado: por UEFI no se sabe cómo deja el firmware Bloq Num: se apaga (Panel de control > Teclado)\n")
+        fin
+        pon_bloq_num(falso)
+    fin
+
+    ; (UEFI) la primera línea del registro del arranque: por dónde ha
+    ; arrancado (UEFI de 64 o 32 bits, o la BIOS/CSM), con qué pantalla, y la
+    ; línea del cargador (que dice qué entrada del menú de GRUB se eligió)
+    función apunta_arranque()
+        variable base, fila, an, al, bits: nat32
+        variable de64, hay: bool
+        variable d: arreglo [4] de nat32
+        hay := pantalla_del_cargador(base, fila, an, al, bits)
+        d[1] := an
+        d[2] := al
+        si arrancado_por_uefi() entonces
+            tabla_efi(de64)
+            d[0] := 32
+            si de64 entonces d[0] := 64 fin
+            ; (la del GOP aunque esté por encima de 4 GB: aquí aún no se ha
+            ; puesto a la vista, y pantalla_del_cargador no la daría)
+            si no hay y medida_del_cargador(an, al, bits) entonces
+                hay := cierto
+                d[1] := an
+                d[2] := al
+            fin
+            si hay entonces formatear(modo_arranque, 64, "por UEFI (%u bits, GOP %u x %u)", d) sino formatear(modo_arranque, 64, "por UEFI (%u bits, sin pantalla)", d) fin
+        sino si mb2() entonces
+            Textos32.copiar(modo_arranque, "por multiboot2 (sin UEFI)")
+        sino si hay entonces
+            d[0] := an
+            d[1] := al
+            formatear(modo_arranque, 64, "por la BIOS/CSM (VBE %u x %u)", d)
+        sino
+            Textos32.copiar(modo_arranque, "por la BIOS/CSM (modo texto)")
+        fin
+        d[0] := nat32(dirección(modo_arranque[0]))
+        d[1] := nat32(línea_del_cargador())
+        apunta("arranque: %s; la línea del cargador: %s\n", d)
+        ; (TERMO) el paso de línea de la pantalla (el Acer One 10: las frases
+        ; salían unas encima de otras): lo que da el cargador
+        si hay entonces
+            d[0] := fila
+            d[1] := an
+            d[2] := al
+            d[3] := bits
+            apunta("arranque: la pantalla del cargador: %u octetos por línea, %u x %u, %u bits\n", d)
+        fin
+    fin
+
+    ; (MWAIT, 0.8.9) ¿«mwait» en el reposo, con la pista más honda? Solo si
+    ; no hay nada que lo haga peligroso:
+    ;  - Intel (en AMD, «mwait» es C1, lo mismo que «hlt»);
+    ;  - no un Atom (Bay Trail se cuelga con C6: el Acer One 10, el Medion;
+    ;    los N455 del HP Mini y el Toshiba, por si acaso tampoco);
+    ;  - MONITOR/MWAIT (cpuid 1, ECX 3) y sus pistas (cpuid 5, ECX 0);
+    ;  - ARAT (cpuid 6, EAX 2: el temporizador del APIC local no se para en
+    ;    C3 y más hondo; el tic puede ser suyo, relojhpet.cas) y el TSC
+    ;    invariante (80000007h, EDX 8: lo usan el Termómetro y los tiempos);
+    ;  - no en una máquina virtual (el bit 31 de cpuid 1, ECX: VirtualBox
+    ;    puede tratar «mwait» como «nop» y gastar el procesador de verdad).
+    ; La pista: el C más hondo con subestados en cpuid 5, EDX (de 4 en 4
+    ; bits: C0, C1, C2...): ((C - 1) << 4) + (subestados - 1). Si el
+    ; firmware no deja tanto, el procesador lo rebaja solo.
+    ; «ocioso=hlt» en la línea del cargador: siempre «hlt»; «ocioso=mwait»
+    ; (las pruebas, en QEMU): «mwait» aunque no se cumpla lo de arriba
+    ; (con la pista de cpuid 5 si la hay; si no, 0, C1).
+    variable rc: arreglo [4] de nat32
+    función cpuid_s(hoja: nat32, sub: nat32)
+        ensamblador
+            push ebx
+            mov eax, {hoja}
+            mov ecx, {sub}
+            db 0x0F, 0xA2               ; cpuid
+            mov {rc}, eax
+            mov {rc+4}, ebx
+            mov {rc+8}, ecx
+            mov {rc+12}, edx
+            pop ebx
+        fin
+    fin
+
+    ; los Atom (Bonnell, Saltwell, Silvermont, Airmont, Goldmont, Tremont...)
+    función es_atom(m: nat32): bool
+        variable lista: arreglo [20] de nat32
+        variable i: nat32
+        lista[0] := 0x1C
+        lista[1] := 0x26
+        lista[2] := 0x27
+        lista[3] := 0x35
+        lista[4] := 0x36
+        lista[5] := 0x37
+        lista[6] := 0x4A
+        lista[7] := 0x4C
+        lista[8] := 0x4D
+        lista[9] := 0x5A
+        lista[10] := 0x5D
+        lista[11] := 0x5C
+        lista[12] := 0x5F
+        lista[13] := 0x7A
+        lista[14] := 0x86
+        lista[15] := 0x96
+        lista[16] := 0x9C
+        lista[17] := 0xBE
+        lista[18] := 0xAF
+        lista[19] := 0xB6
+        para i desde 0 hasta 19 hacer
+            si lista[i] = m entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    función mira_reposo()
+        variable máx, fam, modelo, ecx1, edx5, ecx5, c, n, sub, pista: nat32
+        variable intel, atom, arat, tsc_inv, virtual, forzado: bool
+        variable por: puntero a byte
+        si buscar(línea_del_cargador(), "ocioso=hlt") <> nulo entonces
+            apunta0("reposo: hlt (lo dice la línea del cargador: ocioso=hlt)\n")
+            devolver
+        fin
+        forzado := buscar(línea_del_cargador(), "ocioso=mwait") <> nulo
+        cpuid_s(0, 0)
+        máx := rc[0]
+        intel := rc[1] = 0x756E6547 y rc[3] = 0x49656E69 y rc[2] = 0x6C65746E
+        cpuid_s(1, 0)
+        ecx1 := rc[2]
+        fam := (rc[0] >> 8) yb 0xF
+        modelo := (rc[0] >> 4) yb 0xF
+        si fam = 6 o fam = 15 entonces modelo := modelo + (((rc[0] >> 16) yb 0xF) << 4) fin
+        atom := fam = 6 y es_atom(modelo)
+        virtual := (ecx1 >> 31) = 1
+        arat := falso
+        si máx >= 6 entonces
+            cpuid_s(6, 0)
+            arat := (rc[0] yb 4) <> 0
+        fin
+        cpuid_s(0x80000000, 0)
+        tsc_inv := falso
+        si rc[0] >= 0x80000007 entonces
+            cpuid_s(0x80000007, 0)
+            tsc_inv := (rc[3] yb 0x100) <> 0
+        fin
+        pista := 0
+        edx5 := 0
+        ecx5 := 0
+        si máx >= 5 y (ecx1 yb 8) <> 0 entonces
+            cpuid_s(5, 0)
+            ecx5 := rc[2]
+            edx5 := rc[3]
+            si (ecx5 yb 1) <> 0 entonces
+                c := 7
+                mientras c >= 1 hacer
+                    sub := (edx5 >> (c * 4)) yb 0xF
+                    si sub <> 0 entonces
+                        pista := ((c - 1) << 4) + (sub - 1)
+                        c := 0
+                    sino
+                        c := c - 1
+                    fin
+                fin
+            fin
+        fin
+        por := nulo
+        si (ecx1 yb 8) = 0 entonces por := "sin MONITOR/MWAIT"
+        sino si no intel entonces por := "no es Intel"
+        sino si atom entonces por := "un Atom"
+        sino si virtual entonces por := "una máquina virtual"
+        sino si máx < 5 o (ecx5 yb 1) = 0 entonces por := "sin las pistas de cpuid 5"
+        sino si no arat entonces por := "sin ARAT (el APIC local se pararía)"
+        sino si no tsc_inv entonces por := "sin TSC invariante"
+        sino si pista < 0x10 entonces por := "solo C1 (lo mismo que hlt)"
+        fin
+        si por <> nulo y no (forzado y (ecx1 yb 8) <> 0) entonces
+            apunta3("reposo: hlt (%s; familia %u, modelo %02Xh)\n", nat32(por), fam, modelo)
+            devolver
+        fin
+        pon_mwait(pista)
+        si por <> nulo entonces
+            apunta2("reposo: mwait con la pista %02Xh (C%u), FORZADO (ocioso=mwait)\n", pista, (pista >> 4) + 1)
+        sino
+            apunta3("reposo: mwait con la pista %02Xh (C%u; cpuid 5, EDX = %08Xh)\n", pista, (pista >> 4) + 1, edx5)
+        fin
+    fin
+
+    ; (PSTATE, 0.8.9) el estado P del procesador: Hispa-Pentium no lo ponía
+    ; nunca, y se quedaba el que dejara el firmware; en la Medion S2217 (Atom
+    ; Z3735F, Bay Trail, por UEFI de 32 bits) eran 499 MHz todo el rato, en
+    ; reposo y con carga (la nominal es 1,33 GHz). Al arrancar se pide la
+    ; nominal máxima (sin turbo: con la nominal pedida el turbo lo da el
+    ; procesador solo si puede), como Linux (intel_pstate), solo donde se sabe
+    ; hacer bien:
+    ;  - Intel con SpeedStep (cpuid 1, ECX 7) encendido por el firmware
+    ;    (IA32_MISC_ENABLE, 1A0h, bit 16) y sin HWP puesto (IA32_PM_ENABLE,
+    ;    770h, bit 0: entonces manda el procesador y PERF_CTL no vale);
+    ;  - Core de Nehalem en adelante (modelo 1Ah o más, no Atom): la nominal
+    ;    de MSR_PLATFORM_INFO (CEh, bits 15:8), a IA32_PERF_CTL (199h) bits
+    ;    15:8 (core_get_val de intel_pstate);
+    ;  - Silvermont (Bay Trail, 37h) y Airmont (Cherry Trail/Braswell, 4Ch):
+    ;    la máxima de 66Ah (bits 22:16) con su voltaje, el más alto de 66Bh
+    ;    (bits 22:16), en PERF_CTL bits 15:8 y 6:0 (atom_get_val de
+    ;    intel_pstate con la máxima: el voltaje es justo el «máximo»);
+    ;  - los demás (Atom viejos como el N455, AMD, máquinas virtuales sin
+    ;    SpeedStep), nada: lo dice y se queda la del firmware.
+    ; Cada lectura y escritura, con wrmsr_seguro/rdmsr_seguro (termo.cas): un
+    ; #GP no para el núcleo. Con valores raros (ratio < 4 o > 60, voltaje 0 o
+    ; al revés), nada. «sinpstate» en la línea del cargador lo quita. Solo el
+    ; procesador del sistema (el BSP): en estos Intel los núcleos van a la
+    ; misma frecuencia y manda la petición más alta; los AP que despierta el
+    ; Termómetro no piden nada (pendiente: que pidan lo mismo).
+    ; El registro dice «procesador: frecuencia puesta a X MHz (de Y)».
+    función bus_silvermont(): nat32             ; MHz x 10 (MSR_FSB_FREQ, CDh)
+        si no Termo.rdmsr_seguro(0xCD) entonces devolver 833 fin
+        según Termo.msr_lo yb 7
+            caso 0: devolver 833
+            caso 1: devolver 1000
+            caso 2: devolver 1333
+            caso 3: devolver 1167
+            caso 4: devolver 800
+        fin
+        devolver 833
+    fin
+
+    función mira_pstate()
+        variable fam, modelo, ecx1, antes, nueva, vid, bus, lo, hi: nat32
+        variable silver: bool
+        si buscar(línea_del_cargador(), "sinpstate") <> nulo entonces
+            apunta0("procesador: el estado P, el del firmware (lo dice la línea del cargador: sinpstate)\n")
+            devolver
+        fin
+        cpuid_s(0, 0)
+        si no (rc[1] = 0x756E6547 y rc[3] = 0x49656E69 y rc[2] = 0x6C65746E) y buscar(línea_del_cargador(), "pstate=prueba") = nulo entonces
+            apunta0("procesador: no es Intel; la frecuencia, la del firmware\n")
+            devolver
+        fin
+        cpuid_s(1, 0)
+        ecx1 := rc[2]
+        fam := (rc[0] >> 8) yb 0xF
+        modelo := ((rc[0] >> 4) yb 0xF) + (((rc[0] >> 16) yb 0xF) << 4)
+        ; «pstate=prueba» (solo QEMU, las pruebas): como si fuera un Core con
+        ; SpeedStep, para pasar por las lecturas y escrituras (y sus #GP)
+        si buscar(línea_del_cargador(), "pstate=prueba") <> nulo entonces
+            fam := 6
+            modelo := 0x3A
+            ecx1 := ecx1 ob 0x80
+        fin
+        si fam <> 6 o (ecx1 yb 0x80) = 0 entonces
+            apunta2("procesador: sin SpeedStep (familia %u, modelo %02Xh); la frecuencia, la del firmware\n", fam, modelo)
+            devolver
+        fin
+        silver := modelo = 0x37 o modelo = 0x4C
+        si no silver y (modelo < 0x1A o es_atom(modelo)) entonces
+            apunta1("procesador: modelo %02Xh: no sé ponerle el estado P; la frecuencia, la del firmware\n", modelo)
+            devolver
+        fin
+        si (no Termo.rdmsr_seguro(0x1A0) o (Termo.msr_lo yb 0x10000) = 0) y buscar(línea_del_cargador(), "pstate=prueba") = nulo entonces
+            apunta0("procesador: el firmware tiene apagado SpeedStep (1A0h, bit 16); la frecuencia, la suya\n")
+            devolver
+        fin
+        si Termo.rdmsr_seguro(0x770) y (Termo.msr_lo yb 1) <> 0 entonces
+            apunta0("procesador: con HWP encendido (770h): la frecuencia la lleva el procesador\n")
+            devolver
+        fin
+        si silver entonces bus := bus_silvermont() sino bus := 1000 fin
+        si modelo = 0x1A o modelo = 0x1E o modelo = 0x1F o modelo = 0x25 o modelo = 0x2C o modelo = 0x2E o modelo = 0x2F entonces bus := 1333 fin
+        antes := 0
+        si Termo.rdmsr_seguro(0x198) entonces antes := (Termo.msr_lo >> 8) yb 0xFF fin
+        vid := 0
+        si silver entonces
+            si no Termo.rdmsr_seguro(0x66A) entonces
+                apunta0("procesador: no se deja leer 66Ah; la frecuencia, la del firmware\n")
+                devolver
+            fin
+            nueva := (Termo.msr_lo >> 16) yb 0x7F
+            si no Termo.rdmsr_seguro(0x66B) entonces
+                apunta0("procesador: no se deja leer 66Bh; la frecuencia, la del firmware\n")
+                devolver
+            fin
+            vid := (Termo.msr_lo >> 16) yb 0x7F
+            si vid = 0 o vid < ((Termo.msr_lo >> 8) yb 0x7F) entonces
+                apunta1("procesador: el voltaje de 66Bh no es creíble (%08Xh); la frecuencia, la del firmware\n", Termo.msr_lo)
+                devolver
+            fin
+        sino
+            si no Termo.rdmsr_seguro(0xCE) entonces
+                apunta0("procesador: no se deja leer CEh; la frecuencia, la del firmware\n")
+                devolver
+            fin
+            nueva := (Termo.msr_lo >> 8) yb 0xFF
+        fin
+        si nueva = 0 y buscar(línea_del_cargador(), "pstate=prueba") <> nulo entonces nueva := 16 fin   ; (QEMU da 0)
+        si nueva < 4 o nueva > 60 entonces
+            apunta1("procesador: la nominal leída no es creíble (%u); la frecuencia, la del firmware\n", nueva)
+            devolver
+        fin
+        si no Termo.rdmsr_seguro(0x199) entonces
+            apunta0("procesador: no se deja leer 199h; la frecuencia, la del firmware\n")
+            devolver
+        fin
+        lo := (Termo.msr_lo yb 0xFFFF0000) ob (nueva << 8)
+        si silver entonces lo := (lo yb 0xFFFFFF80) ob vid fin
+        hi := Termo.msr_hi yb 0xFFFFFFFE           ; el bit 32 (sin turbo), apagado: el turbo, si puede
+        si no Termo.wrmsr_seguro(0x199, lo, hi) entonces
+            apunta0("procesador: no se deja escribir 199h; la frecuencia, la del firmware\n")
+            devolver
+        fin
+        apunta3("procesador: frecuencia puesta a %u MHz (de %u; ratio %u)\n", (nueva * bus + 5) div 10, (antes * bus + 5) div 10, nueva)
+    fin
+
+    ; (UEFI) el SMBIOS (lo que dice el equipo de sí mismo: el fabricante, el
+    ; modelo, la placa, la BIOS) no está en F0000h-FFFFFh sin BIOS: está en la
+    ; tabla de configuración de la tabla del sistema de EFI, con su GUID (el
+    ; de SMBIOS 3, F2FD1544-..., o el de SMBIOS 2, EB9D2D31-...). Da la
+    ; dirección física de su punto de entrada («_SM3_» o «_SM_»), o 0.
+    función smbios_uefi(): nat32
+        variable st, n, ct, salto, i, d3, d2: nat32
+        variable de64: bool
+        variable v, g: puntero a nat32
+        st := tabla_efi(de64)
+        si st = 0 entonces devolver 0 fin
+        v := puntero(mapear_aparato(st, 128))
+        si v = nulo entonces devolver 0 fin
+        si de64 entonces
+            n := v[26]
+            si v[27] <> 0 o v[29] <> 0 entonces devolver 0 fin
+            ct := v[28]
+            salto := 24
+        sino
+            n := v[16]
+            ct := v[17]
+            salto := 20
+        fin
+        si n = 0 o n > 64 o ct = 0 entonces devolver 0 fin
+        g := puntero(mapear_aparato(ct, n * salto))
+        si g = nulo entonces devolver 0 fin
+        d3 := 0
+        d2 := 0
+        para i desde 0 hasta n - 1 hacer
+            v := puntero(nat32(g) + i * salto)
+            si no de64 o v[5] = 0 entonces              ; (no por encima de 4 GB)
+                si v[0] = 0xF2FD1544 y v[1] = 0x4A2C9794 y v[2] = 0xBBE52E99 y v[3] = 0x94E320CF entonces d3 := v[4] fin
+                si v[0] = 0xEB9D2D31 y v[1] = 0x11D32D88 y v[2] = 0x9000169A y v[3] = 0x4DC13F27 entonces d2 := v[4] fin
+            fin
+        fin
+        ; (TERMO) si la tabla del SMBIOS 3 está por encima de 4 GB (su punto
+        ; de entrada «_SM3_» da 64 bits: +10h la dirección, +14h la parte
+        ; alta), ACPI.BIN no la alcanza: entonces, la del SMBIOS 2 si la hay
+        si d3 <> 0 y d2 <> 0 entonces
+            v := puntero(mapear_aparato(d3, 32))
+            si v <> nulo y v[5] <> 0 entonces devolver d2 fin
+        fin
+        si d3 <> 0 entonces devolver d3 fin
+        devolver d2
+    fin
+
     función arranca_acpi()
         variable t: puntero a Tarea
-        variable e: nat32
-        t := cargar_servicio("ACPI.BIN", línea_del_cargador(), e)      ; (PROTEGE) de la carpeta del sistema
+        variable e, sm: nat32
+        variable línea: arreglo [600] de byte
+        variable d: arreglo [3] de nat32
+        ; (UEFI) sin BIOS, la RSDP no está en su zona: la que ha copiado GRUB
+        ; (su dirección física), detrás de lo que dice el cargador; y el
+        ; SMBIOS, el de la tabla del sistema de EFI
+        si rsdp() <> 0 entonces
+            sm := smbios_uefi()
+            d[0] := nat32(línea_del_cargador())
+            d[1] := rsdp()
+            d[2] := sm
+            si sm <> 0 entonces
+                formatear(línea, 600, "%s rsdp=%08X smbios=%08X", d)
+                imprimir1("uefi: el SMBIOS, en 0x%08X (de la tabla del sistema de EFI)\n", sm)
+            sino
+                formatear(línea, 600, "%s rsdp=%08X", d)
+                escribir("uefi: la tabla del sistema de EFI no dice dónde está el SMBIOS\n")
+            fin
+            t := cargar_servicio("ACPI.BIN", línea, e)
+        sino
+            t := cargar_servicio("ACPI.BIN", línea_del_cargador(), e)      ; (PROTEGE) de la carpeta del sistema
+        fin
         si t = nulo entonces devolver fin
         pon_servicio_acpi(t)
         imprimir1("acpi: el servicio de ACPI (ACPI.BIN) en marcha, la tarea %u\n", t.id)
@@ -742,12 +1252,14 @@ módulo Semilla
 
     función principal(): byte
         variable malo: puntero a nat32
+        variable pse: puntero a nat32           ; (UEFI) pruebapse36
         prepara_gdt()
         prepara_excepciones()
         prepara_pic()
         prepara_reloj()
         carga_idt()
         escribir("Hispa-Pentium (semilla), un núcleo de 32 bits escrito en Castel\n")
+        apunta_arranque()                       ; (UEFI) la primera línea del registro: por dónde ha arrancado
         prepara_marcos(nat32(fin_programa()))
         si límite = 0 entonces
             escribir("*** el cargador no dice cuánta memoria hay. El núcleo se para.\n")
@@ -758,13 +1270,30 @@ módulo Semilla
             devolver 12
         fin
         prepara_tareas()
+        prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()
         prepara_usuario()
         prepara_escritorio()
         permitir_interrupciones()
+        bloq_num_al_arrancar()                  ; (0.8.10) Bloq Num, apagado
+        pinta_ahora()                           ; (UEFI) lo dicho hasta aquí, ya en la pantalla
+        mira_reloj()                            ; (UEFI) ¿cuenta el 8254? Si no, el HPET (relojhpet.cas)
+        mira_reposo()                           ; (MWAIT) «hlt» o «mwait» en la tarea ociosa
+        mira_pstate()                           ; (PSTATE) la frecuencia nominal del procesador
+        pinta_ahora()
         imprimir3("memoria: %u MB, %u marcos libres; paginación activa; %u programas de usuario.\n",
                   (límite + 0xFFFFF) div 0x100000, marcos_libres(), módulos())
         busca_discos()
+        pinta_ahora()                           ; (UEFI)
+        ; (UEFI, para las pruebas) «pruebapse36»: lo de poner a la vista la
+        ; pantalla de por encima de 4 GB, con la RAM de 4 GB (QEMU -m 5G):
+        ; se escribe CAFEBABE en 0x100001234 y la prueba lo mira desde fuera
+        si buscar(línea_del_cargador(), "pruebapse36") <> nulo y no arrancado_por_uefi() entonces
+            mapea_alta(1, 0)
+            pse := puntero(GRÁFICOS_INICIO + 0x1234)
+            valor(pse) := 0xCAFEBABE
+            imprimir1("pse36: escrito 0x%08X en 0x100001234 (por una página de 4 MB)\n", valor(pse))
+        fin
         ; si el cargador lo pide («ordenes» en su línea), el intérprete de
         ; órdenes del anillo 3, ya
         ; un sistema instalado en el disco: sus ajustes (\\HISPA\\HISPA.INI: el
@@ -772,7 +1301,17 @@ módulo Semilla
         lee_ajustes()
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
         si buscar(línea_del_cargador(), "teclado=us") <> nulo entonces pon_teclado(falso) fin
-        si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces arranca_acpi() fin
+        si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces
+            apunta0("arranque: paso: el servicio de ACPI (ACPI.BIN; su registro, en \\ACPI.TXT y lo que escribe en el equipo, en \\ACPIESC.TXT)\n")     ; (TERMO)
+            arranca_acpi()
+        sino si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces
+            ; (0.8.15) sin ACPI, cómo se apagará (en ARRANQUE.TXT)
+            si base_pm_intel() <> 0 entonces
+                apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
+            sino
+                apunta0("apagar: sin ACPI y sin un chipset de Intel conocido: al apagar, «Ya puede apagar el equipo»\n")
+            fin
+        fin
         ; o el escritorio (el entorno gráfico): esta consola se queda esperando
         ; (las teclas son de las ventanas; lo que diga el núcleo sale por el
         ; puerto serie)
@@ -781,18 +1320,43 @@ módulo Semilla
         ; (por el icono de la bandeja); si no, cuando un programa la pida
         ; (SONIDO) con «sinsonido», el servicio de sonido no se pone nunca
         si buscar(línea_del_cargador(), "sinsonido") <> nulo entonces sin_sonido := cierto fin
+        si buscar(línea_del_cargador(), "pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
         si buscar(línea_del_cargador(), "sinred") <> nulo entonces
             apagada := cierto
         sino si buscar(línea_del_cargador(), "conred") <> nulo entonces
             lanza_red()
-        sino si buscar(línea_del_cargador(), "escritorio") <> nulo y buscar(línea_del_cargador(), "instalar") = nulo y pci_busca(0x020000, 0xFF0000, NO_HAY_PCI) <> NO_HAY_PCI entonces
-            lanza_red()
+        sino si buscar(línea_del_cargador(), "escritorio") <> nulo y buscar(línea_del_cargador(), "instalar") = nulo y (pci_busca(0x020000, 0xFF0000, NO_HAY_PCI) <> NO_HAY_PCI o Usbmovil.aparato <> Usb.NINGUNO o wifi_por_sdio()) entonces
+            lanza_red()                         ; ((MÓVIL) o un móvil por USB; (RTL8723BS) o una tableta con el Wi-Fi por SDIO)
         fin
+        ; (MÓVIL) el móvil que se enchufe (o active el anclaje) en marcha pone
+        ; en marcha el servicio de red, si no lo está (salvo con «sinred»)
+        si no apagada y buscar(línea_del_cargador(), "instalar") = nulo entonces Usbmovil.lanzador := nat32(dirección(lanza_red_movil)) fin
         si buscar(línea_del_cargador(), "instalar") <> nulo entonces
             ; el programa que instala el sistema en el disco duro (la
-            ; pantalla es suya: esta consola espera a que acabe)
-            lanza("INSTALAR.BIN", nulo)
+            ; pantalla es suya: esta consola espera a que acabe). (0.8.12b, el
+            ; Acer One 10) Se le dice «sinacpi» si la línea del cargador lo
+            ; lleva (lo instalado arranca sin ACPI) y «sin8042» si el equipo no
+            ; tiene 8042 (su puerto 64h lee FFh: la entrada de emergencia de lo
+            ; instalado no puede dejar el USB, que es su teclado)
+            args_instalar[0] := 0
+            si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
+            si buscar(línea_del_cargador(), "registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
+            si buscar(línea_del_cargador(), "sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
+            ; y «sdhci=...» (las controladoras SD/eMMC de «modo ACPI» dadas a mano:
+            ; sin \SDHCI.TXT, lo instalado las lleva en su línea)
+            p_args := buscar(línea_del_cargador(), "sdhci=")
+            si p_args <> nulo entonces
+                k_args := longitud(args_instalar)
+                mientras k_args < 120 y p_args[0] > ' ' hacer
+                    args_instalar[k_args] := p_args[0]
+                    k_args := k_args + 1
+                    p_args := p_args + 1
+                fin
+                args_instalar[k_args] := 0
+            fin
+            si args_instalar[0] = 0 entonces lanza("INSTALAR.BIN", nulo) sino lanza("INSTALAR.BIN", dirección(args_instalar[0])) fin
         sino si buscar(línea_del_cargador(), "escritorio") <> nulo entonces
+            apunta0("arranque: paso: el escritorio\n")      ; (TERMO)
             arranca()
         sino si buscar(línea_del_cargador(), "ordenes") <> nulo entonces
             ordenes_de_usuario(cierto)          ; (USUARIOS) del que entre
@@ -818,7 +1382,7 @@ módulo Semilla
             sino si es("ayuda") entonces
                 escribir("órdenes: ayuda hora memoria mapa paginas monton tareas programas ejecutar N\n")
                 escribir("         toca turnos dormir estropear teclas fallo cero apagar\n")
-                escribir("         disco dir [CARPETA] lanzar PROGRAMA.BIN [ARGUMENTOS] ordenes\n")
+                escribir("         disco sdhci dir [CARPETA] lanzar PROGRAMA.BIN [ARGUMENTOS] ordenes\n")
                 escribir("         teclado es, teclado us, escritorio, usb, quitar UNIDAD\n")
             sino si es("hora") entonces
                 escribir("llevo ", tics div HZ, " segundos y ", tics mod HZ, " centésimas encendido\n")
@@ -844,6 +1408,8 @@ módulo Semilla
                 orden_ejecutar()
             sino si es("disco") entonces
                 orden_disco()
+            sino si es("sdhci") entonces
+                escribir(informe_sdhci())               ; (SDHCI) lo que ha visto sdhci.cas
             sino si iguales(palabra1, "dir") entonces
                 orden_dir()
             sino si iguales(palabra1, "lanzar") entonces
@@ -862,7 +1428,8 @@ módulo Semilla
                 escribir("teclado: el español\n")
             sino si es("usb") entonces
                 Usb.enseña()
-                enseña_estado()
+                Usbhid.enseña_estado()
+                I2chid.enseña_estado()
             sino si iguales(palabra1, "quitar") entonces
                 orden_quitar()
             sino si es("escritorio") entonces

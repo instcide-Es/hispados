@@ -1,0 +1,451 @@
+; =============================================================================
+;  unica.cas - (VENTANA-ÚNICA, 28/11/2026) los programas de una sola ventana,
+;  el tope de ventanas y los cerrojos con nombre de Hispa-Pentium.
+;
+;  Carlos, en la tableta (Acer One 10): «He abierto 20 ventanas de Wi-Fi y no
+;  sé cuántas de antivirus. No hay límite.» Cada clic en el icono de la red o
+;  en el del Escudo abría OTRA ventana del mismo programa. Ahora:
+;
+;   1. Los programas del sistema que no tiene sentido abrir dos veces (el
+;      Wi-Fi, la red, el Escudo, «Programas y actualizaciones», el Panel de
+;      control, el Administrador de dispositivos, el Termómetro, «Dejar
+;      entrar a Claude», la Agenda del reloj, el volumen...) son «de una sola
+;      ventana»: si ya están abiertos (el mismo programa con los mismos
+;      argumentos, o con los que diga su regla), lanzarlos otra vez trae su
+;      ventana delante (y la saca si estaba minimizada) en vez de abrir otra.
+;      Si se acaba de lanzar y aún no ha hecho su ventana (unos segundos), no
+;      se lanza otra: «se está abriendo». Es general: lo mira el núcleo al
+;      lanzar (el escritorio: el menú Inicio, el dock, la bandeja, los iconos,
+;      Ejecutar...; y la llamada 41, la de los programas que lanzan otro
+;      suelto: el Panel abre el Wi-Fi, ACTUALIZ abre PROGRAMA...), no cada
+;      programa. La lista de los del sistema está aquí (pon_del_sistema); un
+;      paquete puede decirlo de su acceso con «unica=si» en su .MNU
+;      (accesos.cas). Un programa que se lanza a sí mismo (el Termómetro, con
+;      /MIDE o /ENVIAR) no se para: lo suyo es lo suyo.
+;   2. Lo que sí puede tener varias (el Bloc de notas, Pluma, Mi equipo, la
+;      Consola...) sigue igual, pero con un tope: con TOPE_VENTANAS ventanas
+;      de programas abiertas, sin tareas libres de sobra o con poca memoria,
+;      no se lanza otro y se dice por qué, en español, en un aviso del
+;      escritorio (en vez de quedarse sin memoria a medias).
+;   3. Los cerrojos con nombre (la llamada 239): PAQUETES toma «PAQUETES»
+;      antes de tocar nada; si lo tiene otro (otra ventana, el Escudo
+;      trayendo sus firmas), espera a que acabe. El cerrojo es del núcleo y
+;      de la tarea que lo tomó: si esa tarea se acaba (aunque sea a la
+;      fuerza, o se corte la luz), deja de tenerlo; no queda un archivo de
+;      cerrojo viejo que lo bloquee para siempre.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Unica
+
+    importar Cpu, Tareas, Ventanas, Consola, Formato, Textos32, Marcos, Permisos, Cuentas     ; (AUDITORÍA V3) Permisos, Cuentas: el sello y el usuario
+
+    público constante TOPE_VENTANAS = 16        ; ventanas de programas a la vez, como mucho
+    constante TAREAS_DE_SOBRA = 4               ; las tareas que se dejan libres (servicios, hilos, el aviso)
+    constante VENTANAS_DE_SOBRA = 4             ; y las ventanas (el aviso, el menú Inicio y sus submenús)
+    constante MEMORIA_MÍNIMA = 2048             ; los marcos libres (8 MB) por debajo de los cuales no se lanza nada
+    constante ABRIENDO = 15 * HZ                ; lo que tiene un programa recién lanzado para hacer su ventana
+
+    ; cómo se comparan los argumentos de una regla con los de la tarea
+    constante JUSTOS = 0                        ; los mismos (sin mirar mayúsculas ni espacios de los lados)
+    constante CUALESQUIERA = 1                  ; da igual cuáles: una ventana del programa, con lo que sea
+    constante EMPIEZAN = 2                      ; los de la tarea empiezan por los de la regla («/VENTANA [pestaña]»)
+
+    constante MAX_REGLAS = 40
+    constante MAX_DEL_SISTEMA = 24              ; las primeras: las del sistema; detrás, las de los .MNU
+    tipo Regla = estructura
+        programa: arreglo [16] de byte          ; su nombre, sin carpeta («REDWIFI.BIN»)
+        args: arreglo [40] de byte
+        modo: nat32
+        ventana_de: arreglo [16] de byte        ; el programa que hace de verdad la ventana («ACTUALIZ» abre PROGRAMA), o «»
+    fin
+    variable reglas: arreglo [MAX_REGLAS] de Regla
+    variable n_reglas: nat32
+    variable n_sistema: nat32
+    variable preparadas: bool
+
+    ; los lanzados hace poco (para «se está abriendo»)
+    constante MAX_RECIENTES = 16
+    variable reciente_id: arreglo [MAX_RECIENTES] de nat32
+    variable reciente_tic: arreglo [MAX_RECIENTES] de nat32
+    variable sig_reciente: nat32
+
+    ; el último motivo de no lanzar (para el aviso) y el aviso que tiene que
+    ; dar el escritorio de un lanzamiento de la llamada 41 (desde un programa)
+    variable motivo: arreglo [160] de byte
+    variable pendiente: arreglo [160] de byte
+    variable hay_pendiente: bool
+    variable datos: arreglo [4] de nat32
+
+    ; -------------------------------------------------------------------------
+    ;  Las reglas
+    ; -------------------------------------------------------------------------
+    función pon(programa: puntero a byte, args: puntero a byte, modo: nat32, ventana_de: puntero a byte)
+        si n_reglas >= MAX_REGLAS entonces devolver fin
+        copiar_hasta(dirección(reglas[n_reglas].programa[0]), programa, 16)
+        copiar_hasta(dirección(reglas[n_reglas].args[0]), args, 40)
+        reglas[n_reglas].modo := modo
+        copiar_hasta(dirección(reglas[n_reglas].ventana_de[0]), ventana_de, 16)
+        n_reglas := n_reglas + 1
+    fin
+
+    ; los programas del sistema de una sola ventana
+    función pon_del_sistema()
+        n_reglas := 0
+        pon("REDWIFI.BIN", "", JUSTOS, "")                  ; el Wi-Fi (el icono de la red, el Panel)
+        pon("TAILSCAL.BIN", "/VENTANA", JUSTOS, "")         ; la red con el túnel (el icono de la red)
+        pon("ESCUDO.BIN", "/VENTANA", EMPIEZAN, "")         ; el Escudo (con o sin pestaña)
+        pon("PROGRAMA.BIN", "", CUALESQUIERA, "")           ; «Programas y actualizaciones» (con cualquier pestaña)
+        pon("ACTUALIZ.BIN", "", JUSTOS, "PROGRAMA.BIN")     ; (el dock y el menú lanzan ACTUALIZ, que abre PROGRAMA)
+        pon("PANEL.BIN", "", JUSTOS, "")                    ; el Panel de control: uno por página
+        pon("PANEL.BIN", "/FECHA", JUSTOS, "")
+        pon("PANEL.BIN", "/RATON", JUSTOS, "")
+        pon("PANEL.BIN", "/TECLADO", JUSTOS, "")
+        pon("PANEL.BIN", "/RED", JUSTOS, "")
+        pon("PANEL.BIN", "/ENERGIA", JUSTOS, "")
+        pon("PANEL.BIN", "/PERSONALIZA", JUSTOS, "")
+        pon("DISPOSIT.BIN", "", JUSTOS, "")                 ; el Administrador de dispositivos
+        pon("TERMO.BIN", "", JUSTOS, "")                    ; el Termómetro
+        pon("SSHD.BIN", "/REMOTA", JUSTOS, "")              ; «Dejar entrar a Claude»
+        pon("AGENDA.BIN", "", JUSTOS, "")                   ; la Agenda (el reloj de la bandeja)
+        pon("RELOJ.BIN", "", JUSTOS, "")                    ; el Reloj (Accesorios)
+        pon("SONIDO.BIN", "/BANDEJA", JUSTOS, "")           ; el volumen (el altavoz de la bandeja)
+        pon("SONIDO.BIN", "/VENTANA", JUSTOS, "")           ; Configuración de sonido
+        pon("BT.BIN", "/VENTANA", JUSTOS, "")               ; el Bluetooth
+        pon("USUARIOS.BIN", "", JUSTOS, "")                 ; los usuarios
+        n_sistema := n_reglas
+        preparadas := cierto
+    fin
+
+    función prepara()
+        si no preparadas entonces pon_del_sistema() fin
+    fin
+
+    ; (accesos.cas) se vuelven a leer los .MNU: fuera las reglas suyas
+    público función olvida_accesos()
+        prepara()
+        n_reglas := n_sistema
+    fin
+
+    ; (accesos.cas) un .MNU con «unica=si»: su programa, con sus argumentos,
+    ; es de una sola ventana
+    público función apunta_acceso(programa: puntero a byte, args: puntero a byte)
+        prepara()
+        si args = nulo entonces args := "" fin
+        pon(base(programa), args, JUSTOS, "")
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Comparar
+    ; -------------------------------------------------------------------------
+    ; lo de detrás de la última barra (o de la letra de la unidad)
+    función base(t: puntero a byte): puntero a byte
+        variable i: nat32
+        i := longitud(t)
+        mientras i > 0 y t[i - 1] <> '\\' y t[i - 1] <> ':' y t[i - 1] <> '/' hacer i := i - 1 fin
+        devolver dirección(t[i])
+    fin
+
+    función sin_espacios(t: puntero a byte): puntero a byte
+        si t = nulo entonces devolver "" fin
+        mientras valor(t) = ' ' o valor(t) = 9 hacer t := t + 1 fin
+        devolver t
+    fin
+
+    ; lo que mide sin los espacios del final
+    función largo_útil(t: puntero a byte): nat32
+        variable n: nat32
+        n := longitud(t)
+        mientras n > 0 y (t[n - 1] = ' ' o t[n - 1] = 9 o t[n - 1] = '\r' o t[n - 1] = '\n') hacer n := n - 1 fin
+        devolver n
+    fin
+
+    ; ¿los argumentos «a» (los de la tarea) van con los «r» (los de la regla)?
+    función van(a: puntero a byte, r: puntero a byte, modo: nat32): bool
+        variable na, nr, i: nat32
+        si modo = CUALESQUIERA entonces devolver cierto fin
+        a := sin_espacios(a)
+        r := sin_espacios(r)
+        na := largo_útil(a)
+        nr := largo_útil(r)
+        si modo = JUSTOS y na <> nr entonces devolver falso fin
+        si na < nr entonces devolver falso fin
+        i := 0
+        mientras i < nr hacer
+            si mayúscula(a[i]) <> mayúscula(r[i]) entonces devolver falso fin
+            i := i + 1
+        fin
+        ; (EMPIEZAN) detrás, nada o un espacio: «/VENTANA ANALIZAR», no «/VENTANAS»
+        si na > nr y a[nr] <> ' ' entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; la regla del programa «ruta» con los argumentos «args» (-1: ninguna)
+    función regla_de(ruta: puntero a byte, args: puntero a byte): ent32
+        variable i: nat32
+        variable b: puntero a byte
+        prepara()
+        b := base(ruta)
+        i := 0
+        mientras i < n_reglas hacer
+            si iguales_sin_caja(b, dirección(reglas[i].programa[0])) y van(args, dirección(reglas[i].args[0]), reglas[i].modo) entonces devolver ent32(i) fin
+            i := i + 1
+        fin
+        devolver -1
+    fin
+
+    ; ¿es la tarea t una de la regla k (o de su «ventana_de», con cualquier argumento)?
+    ; (AUDITORÍA V3) y que sea el de verdad: si el programa es del sistema,
+    ; con su sello (cargado de \HISPA); si no, del mismo usuario que lo pide.
+    ; Antes bastaba el nombre: un \USUARIOS\BOB\PANEL.BIN abierto recibía la
+    ; ventana al pulsar el Panel del menú (y podía pedir una contraseña)
+    función de_verdad(t: puntero a Tarea, nombre: puntero a byte, uid: nat32): bool
+        variable s: nat32
+        s := sello_por_nombre(nombre)
+        si s <> SELLO_NINGUNO entonces devolver t.sello = s fin
+        devolver t.uid = uid
+    fin
+
+    función de_la_regla(t: puntero a Tarea, k: nat32, uid: nat32): bool
+        si t.nombre = nulo entonces devolver falso fin
+        si iguales_sin_caja(t.nombre, dirección(reglas[k].programa[0])) y van(t.args, dirección(reglas[k].args[0]), reglas[k].modo) entonces devolver de_verdad(t, t.nombre, uid) fin
+        si reglas[k].ventana_de[0] <> 0 y iguales_sin_caja(t.nombre, dirección(reglas[k].ventana_de[0])) entonces devolver de_verdad(t, t.nombre, uid) fin
+        devolver falso
+    fin
+
+    función viva(t: puntero a Tarea): bool
+        devolver t.estado <> LIBRE y t.estado <> ACABADA y t.líder = nulo y t.usuario y no t.matar
+    fin
+
+    función es_reciente(id: nat32): bool
+        variable i: nat32
+        para i desde 0 hasta MAX_RECIENTES - 1 hacer
+            si reciente_id[i] = id y id <> 0 y tics - reciente_tic[i] < ABRIENDO entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; la ventana que se ve de la tarea id (con marco, mejor; 0: ninguna)
+    función ventana_de_tarea(id: nat32): nat32
+        variable i: nat32
+        variable sin_marco: nat32
+        sin_marco := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].dueño = id y ventanas[i].banderas yb OCULTA = 0 entonces
+                si ventanas[i].banderas yb SIN_MARCO = 0 entonces devolver ventanas[i].id fin
+                si sin_marco = 0 entonces sin_marco := ventanas[i].id fin
+            fin
+        fin
+        devolver sin_marco
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo de fuera
+    ; -------------------------------------------------------------------------
+    ; antes de lanzar «ruta» con «args» (lo pide la tarea «quien»; 0: el
+    ; escritorio): si es de una sola ventana y ya está abierto, trae su
+    ; ventana delante (y la saca si estaba minimizada) y da el número de su
+    ; tarea: no hay que lanzarlo. Si se acaba de lanzar y aún no tiene
+    ; ventana, también da su número (se está abriendo). 0: hay que lanzarlo.
+    público función ya_abierta(ruta: puntero a byte, args: puntero a byte, quien: nat32): nat32
+        variable k: ent32
+        variable i, v, uid: nat32
+        variable t, q: puntero a Tarea
+        si ruta = nulo entonces devolver 0 fin
+        k := regla_de(ruta, args)
+        si k < 0 entonces devolver 0 fin
+        uid := sesión                           ; (AUDITORÍA V3) el que lo pide: el de la pantalla o el de la tarea
+        si quien <> 0 entonces
+            q := tarea_de(quien)
+            si q <> nulo entonces uid := q.uid fin
+        fin
+        ; un programa que se lanza a sí mismo (otra forma suya): lo suyo es lo suyo
+        si quien <> 0 entonces
+            q := tarea_de(quien)
+            si q <> nulo y q.nombre <> nulo y iguales_sin_caja(q.nombre, base(ruta)) entonces devolver 0 fin
+        fin
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[i])
+            si viva(t) y t.id <> quien y de_la_regla(t, nat32(k), uid) entonces
+                v := ventana_de_tarea(t.id)
+                si v <> 0 entonces
+                    traer_ventana(v, t.id)
+                    tomar_consola()
+                    imprimir2("unica: %s ya está abierto (la tarea %u): su ventana, delante\n", nat32(base(ruta)), t.id)
+                    soltar_consola()
+                    devolver t.id
+                fin
+                si es_reciente(t.id) entonces
+                    tomar_consola()
+                    imprimir2("unica: %s se está abriendo (la tarea %u): no se lanza otro\n", nat32(base(ruta)), t.id)
+                    soltar_consola()
+                    devolver t.id
+                fin
+            fin
+        fin
+        devolver 0
+    fin
+
+    ; se ha lanzado la tarea t (para «se está abriendo»)
+    público función apunta_lanzada(t: puntero a Tarea)
+        reciente_id[sig_reciente] := t.id
+        reciente_tic[sig_reciente] := tics
+        sig_reciente := (sig_reciente + 1) mod MAX_RECIENTES
+        tomar_consola()
+        imprimir2("unica: en marcha %s (la tarea %u)\n", nat32(t.nombre), t.id)
+        soltar_consola()
+    fin
+
+    ; las ventanas de los programas que hay ahora (con marco, sin ocultar)
+    público función ventanas_de_programas(): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].dueño <> 0 y ventanas[i].banderas yb (SIN_MARCO ob OCULTA) = 0 entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+
+    función usadas(): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+
+    ; ¿se puede lanzar otro programa? Si no, falso, y el motivo (para un
+    ; aviso) en motivo_de_tope()
+    público función hay_sitio(): bool
+        variable n: nat32
+        n := ventanas_de_programas()
+        si n >= TOPE_VENTANAS o usadas() + VENTANAS_DE_SOBRA >= MAX_VENTANAS entonces
+            datos[0] := n
+            formatear(motivo, 160, "Hay demasiadas ventanas abiertas (%u). Cierre alguna para abrir otra.", datos)
+        sino si cuántas_tareas() + TAREAS_DE_SOBRA >= MAX_TAREAS entonces
+            datos[0] := cuántas_tareas()
+            formatear(motivo, 160, "Hay demasiados programas en marcha (%u). Cierre alguno para abrir otro.", datos)
+        sino si marcos_libres() < MEMORIA_MÍNIMA entonces
+            datos[0] := marcos_libres() div 256
+            formatear(motivo, 160, "Queda muy poca memoria (%u MB libres). Cierre algún programa para abrir otro.", datos)
+        sino
+            devolver cierto
+        fin
+        tomar_consola()
+        imprimir1("unica: tope: %s\n", nat32(dirección(motivo[0])))
+        soltar_consola()
+        devolver falso
+    fin
+
+    público función motivo_de_tope(): puntero a byte
+        devolver dirección(motivo[0])
+    fin
+
+    ; (la llamada 41) el escritorio dirá el motivo en un aviso
+    público función avisa_tope()
+        copiar_hasta(dirección(pendiente[0]), dirección(motivo[0]), 160)
+        hay_pendiente := cierto
+    fin
+
+    ; (escritorio.cas) el aviso pendiente, si lo hay (y deja de estarlo)
+    público función aviso_pendiente(destino: puntero a byte, cabe: nat32): bool
+        si no hay_pendiente entonces devolver falso fin
+        hay_pendiente := falso
+        copiar_hasta(destino, dirección(pendiente[0]), cabe)
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los cerrojos con nombre (la llamada 239)
+    ; -------------------------------------------------------------------------
+    constante MAX_CERROJOS = 8
+    variable c_nombre: arreglo [MAX_CERROJOS * 16] de byte
+    variable c_dueño: arreglo [MAX_CERROJOS] de nat32
+    variable c_negado: arreglo [MAX_CERROJOS] de nat32      ; el último que ha tenido que esperar (para decirlo una vez)
+    variable cerrojo_c: Cerrojo
+
+    función c_de(i: nat32): puntero a byte
+        devolver dirección(c_nombre[i * 16])
+    fin
+
+    ; ¿sigue viva la tarea id (la del proceso)?
+    función sigue(id: nat32): bool
+        variable t: puntero a Tarea
+        si id = 0 entonces devolver falso fin
+        t := tarea_de(id)
+        devolver t <> nulo y t.estado <> ACABADA
+    fin
+
+    ; el cerrojo «nombre» para la tarea id: 0 si es suyo (ya lo era, o lo
+    ; estaba de una que se ha acabado); si no, el número de la que lo tiene;
+    ; 0xFFFFFFFA (SIN_MEMORIA) si no quedan
+    ; (AUDITORÍA V3) cuántos huecos quedan (los de las tareas acabadas, libres)
+    público función cerrojos_libres(): nat32
+        variable i, n: nat32
+        tomar(cerrojo_c)
+        n := 0
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] <> 0 y no sigue(c_dueño[i]) entonces c_dueño[i] := 0 fin
+            si c_dueño[i] = 0 entonces n := n + 1 fin
+        fin
+        soltar(cerrojo_c)
+        devolver n
+    fin
+
+    público función toma_cerrojo(nombre: puntero a byte, id: nat32): nat32
+        variable i, libre, r: nat32
+        tomar(cerrojo_c)
+        libre := MAX_CERROJOS
+        r := 0xFFFFFFFA
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] <> 0 y no sigue(c_dueño[i]) entonces c_dueño[i] := 0 fin
+            si c_dueño[i] <> 0 y iguales_sin_caja(c_de(i), nombre) entonces
+                si c_dueño[i] = id entonces r := 0 sino r := c_dueño[i] fin
+                si r <> 0 y c_negado[i] <> id entonces
+                    c_negado[i] := id
+                    tomar_consola()
+                    imprimir3("unica: el cerrojo %s es de la tarea %u: la %u espera\n", nat32(c_de(i)), r, id)
+                    soltar_consola()
+                fin
+                soltar(cerrojo_c)
+                devolver r
+            fin
+            si c_dueño[i] = 0 y libre = MAX_CERROJOS entonces libre := i fin
+        fin
+        si libre < MAX_CERROJOS entonces
+            copiar_hasta(c_de(libre), nombre, 16)
+            c_dueño[libre] := id
+            c_negado[libre] := 0
+            r := 0
+            tomar_consola()
+            imprimir2("unica: el cerrojo %s, para la tarea %u\n", nat32(c_de(libre)), id)
+            soltar_consola()
+        fin
+        soltar(cerrojo_c)
+        devolver r
+    fin
+
+    ; lo suelta (si es suyo); da 0
+    público función suelta_cerrojo(nombre: puntero a byte, id: nat32): nat32
+        variable i: nat32
+        tomar(cerrojo_c)
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] = id y iguales_sin_caja(c_de(i), nombre) entonces c_dueño[i] := 0 fin
+        fin
+        soltar(cerrojo_c)
+        devolver 0
+    fin
+
+    ; quién lo tiene (0: nadie)
+    público función dueño_cerrojo(nombre: puntero a byte): nat32
+        variable i, r: nat32
+        tomar(cerrojo_c)
+        r := 0
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] <> 0 y sigue(c_dueño[i]) y iguales_sin_caja(c_de(i), nombre) entonces r := c_dueño[i] fin
+        fin
+        soltar(cerrojo_c)
+        devolver r
+    fin
+
+fin Unica.

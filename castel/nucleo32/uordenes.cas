@@ -22,6 +22,9 @@
 ;    ECHO texto            escribe el texto (ECHO. una línea en blanco)
 ;    REM                   un comentario (en los archivos .BAT)
 ;    PAUSE                 espera una tecla
+;    FORMATEAR X:          (DISCOS) da formato a una unidad: FORMATEA.BIN
+;    PARTICIONES [n]       (DISCOS) las particiones de los discos: PARTICIO.BIN
+;                          (las dos, programas: el nombre, con ocho letras)
 ;    ADMIN [NO]            (PROTEGE) el modo administrador: tocar los archivos
 ;                          del sistema (\HISPA); el núcleo lo pregunta en la
 ;                          pantalla. ADMIN NO lo deja
@@ -227,6 +230,8 @@ módulo UOrdenes
         escribir("  MONTAR [imagen] monta una imagen de CD o de disco (.ISO, .CUE, .IMG) como una\n")
         escribir("                  unidad más; sin nada, lo montado   DESMONTAR D:  la quita\n")
         escribir("  EXPULSAR D:     abre la bandeja del lector de CD o DVD (o desmonta la imagen)\n")
+        escribir("  FORMATEAR X:    da formato FAT16 o FAT32 a una unidad (FORMATEAR /? dice cómo)\n")
+        escribir("  PARTICIONES [n] las particiones de los discos: crear, borrar... (PARTICIONES /?)\n")
         escribir("  ESCRITORIO      pone en marcha el escritorio (el entorno gráfico)\n")
         escribir("  ADMIN [NO]      el modo administrador: poder cambiar los archivos del sistema\n")
         escribir("                  (\\HISPA); el sistema lo pregunta en la pantalla. ADMIN NO lo deja\n")
@@ -289,7 +294,7 @@ módulo UOrdenes
                     si u.clase = 9 entonces
                         imprimir1(": «%s»\n", d[2])
                     sino si u.relleno[0] = 2 entonces
-                        escribir(": un CD de música\n")
+                        imprimir1(": un CD de música (%u pistas)\n", nat32(u.relleno[1]))     ; (CD-MÚSICA)
                     sino si u.relleno[0] = 3 entonces
                         escribir(": un disco que no se puede leer\n")
                     sino

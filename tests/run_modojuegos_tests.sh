@@ -11,6 +11,8 @@
 #             la misma memoria libre; a mano se queda y son 15 KB menos)
 #   memoria   el disquete de uso eligiendo «Juegos», tal cual: HMA, memoria
 #             superior, EMS, BLASTER y la memoria convencional libre
+#   juegosse  (0.9.31) la 4.ª opción, «Juegos sin EMS», con HD Audio: HSPEMM
+#             NOEMS, VCPI sí, EMS no, y más de 600 000 octetos libres
 #   juegos    «Juegos» con HSPUSB llevando el USB (/F) en modo V86 (HSPEMM):
 #             memoria USB (leer, escribir, fsck), teclado y ratón USB y un
 #             mando (tests/tools/usbmando.py), con EMS y sonido a la vez
@@ -252,12 +254,13 @@ fi
 c_normal() {
   check "    1. Normal"
   check "    2. Juegos (memoria expandida EMS y la mayor memoria libre)"
+  check "    4. Juegos sin EMS (más memoria libre; para los que no piden EMS)"
   check "la marcada en:"
   check "HSPXMS 0.1: gestor XMS 3.0"
   nocheck "HSPEMM 0.1"
-  check "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS"
+  check "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS"
   check "HSPUSB 0.2 - USB nativo de Hispa-DOS (UHCI, OHCI, EHCI y xHCI)"
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "HSPRATON 0.1 - ratón de Hispa-DOS (INT 33h)"
   check "HSPJOY 0.1 - mandos de juego de Hispa-DOS"
   check "Sound Blaster 16 en 220h, IRQ 5, DMA 1 y 5"
@@ -274,17 +277,23 @@ c_normal() {
   # se quedaba en la memoria convencional, porque en «Normal» no hay memoria
   # superior, y les quitaba 13-15 KB a los juegos: Commander Keen 4 en el
   # Toshiba NB250). Cargado a mano ocupa 15088: 577872.
+  # 0.9.33: HSPCD 0.2 (el CD de música y la interfaz de MSCDEX) ocupa 4,6 KB
+  # más (8.832); y HSPSND se carga el primero (si no, con HSPCD más grande sus
+  # bloques de DMA cruzaban la frontera de 64 KB y perdía otros 12,8 KB):
+  # 585.424 libres; con HSPRED a mano, 570.336.
   n=$(libres)
   if [ -n "$n" ] && [ "$n" -ge $1 ]; then ok "memoria convencional libre con «Normal»$2: $n bytes"; else ko "memoria convencional libre con «Normal»$2: $n bytes (se esperaban $1 o más)"; fi
 }
 c_normal_sinred() {
-  c_normal 590000 " (sin tarjeta de red)"
+  c_normal 585000 " (sin tarjeta de red)"
   nocheck "controlador de paquetes en INT"
 }
+# (0.9.31: HSPRATON crece 32 octetos con el arreglo de 17h; con HSPRED
+# quedan 574.976: el límite de abajo, 574.500)
 c_normal_red() {
-  c_normal 590000 " (con tarjeta de red: HSPRED no se carga al arrancar)"
+  c_normal 585000 " (con tarjeta de red: HSPRED no se carga al arrancar)"
   n=$(grep -a 'bytes libres' $T/log.txt | sed -n 2p | tr -cd '0-9')
-  if [ -n "$n" ] && [ "$n" -ge 575000 ] && [ "$n" -lt 590000 ]; then ok "con HSPRED cargado a mano: $n bytes libres"; else ko "con HSPRED cargado a mano: $n bytes libres (se esperaban de 575000 a 590000)"; fi
+  if [ -n "$n" ] && [ "$n" -ge 569800 ] && [ "$n" -lt 585000 ]; then ok "con HSPRED cargado a mano: $n bytes libres"; else ko "con HSPRED cargado a mano: $n bytes libres (se esperaban de 569800 a 585000)"; fi
   check "Tarjeta Intel PRO/1000 (e1000)"
   check "controlador de paquetes en INT 60h"
   check "  HSPRED  "
@@ -317,9 +326,9 @@ fi
 c_memoria() {
   check "HSPEMM 0.1: EMS 4.0 y VCPI"
   check "marco de página en "
-  check "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS"
+  check "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS"
   check "HSPUSB 0.2 - USB nativo de Hispa-DOS (UHCI, OHCI, EHCI y xHCI)"
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "HSPRATON 0.1 - ratón de Hispa-DOS (INT 33h)"
   check "Sound Blaster 16 en 220h, IRQ 5, DMA 1 y 5"
   check "Bienvenido a Hispa-DOS. Escriba AYUDA para ver las órdenes."
@@ -352,6 +361,40 @@ if quiere memoria; then
     orden 'BIN\VCPITEST'
     orden 'SONAR /TONE 440 200'
     fin c_memoria
+  fi
+fi
+
+# ---- juegosse: (0.9.31) la 4.ª opción, «Juegos sin EMS», con HD Audio: el
+# marco de la EMS pasa a memoria superior y HSPSND (con la Sound Blaster
+# emulada, 56 KB) cabe arriba: más memoria libre que «Normal» y «Juegos»
+# (auditoría del 25/11/2026: 606 KB frente a 559 y 550) ----
+c_juegosse() {
+  check "CONFIG=JUEGOSSE"
+  check "HSPEMM 0.1"
+  nocheck "marco de página en "
+  check "Sound Blaster 16 emulada en 220h"
+  check "Bienvenido a Hispa-DOS. Escriba AYUDA para ver las órdenes."
+  check "VCPI test OK"
+  nocheck "EMS test OK"
+  nocheck "Error en CONFIG.SYS"
+  nocheck "Comando o nombre de archivo incorrecto"
+  n=$(libres)
+  if [ -n "$n" ] && [ "$n" -ge 600000 ]; then ok "memoria convencional libre con «Juegos sin EMS» y HD Audio: $n bytes"; else ko "memoria convencional libre con «Juegos sin EMS»: $n bytes (se esperaban 600000 o más)"; fi
+}
+if quiere juegosse; then
+  if [ ! -f $DISQ ]; then falta juegosse "$DISQ (make usb)"; else
+    caso "juegosse" $DISQ
+    mcopy -o -i $T/f.img $B/EMSTEST.COM $B/VCPITEST.COM ::BIN/
+    arranca -device intel-hda -device hda-duplex,audiodev=a0 -audiodev none,id=a0
+    espera 'Elija una opci'
+    printf '4\r' >&3
+    espera "$P"
+    orden 'MEM'
+    orden 'MEM /C'
+    orden 'SET'
+    orden 'BIN\EMSTEST'
+    orden 'BIN\VCPITEST'
+    fin c_juegosse
   fi
 fi
 
@@ -599,8 +642,12 @@ c_usb() {
       if [ $f = CONFIG.SYS ]; then
         if grep -q '^\[menu\]' $T/x && grep -q '^MENUITEM=JUEGOS,' $T/x && grep -q '^MENUDEFAULT=NORMAL,5' $T/x \
            && grep -q '^DOS=HIGH,UMB' $T/x && grep -q 'HSPEMM.SYS' $T/x; then ok "$f con menú en ${img%%@*}"; else ko "$f con menú en ${img%%@*}"; fi
+        # (0.9.31) la 4.ª opción, «Juegos sin EMS»: HSPEMM con NOEMS
+        if grep -q '^MENUITEM=JUEGOSSE,Juegos sin EMS' $T/x && grep -q '^\[juegosse\]' $T/x \
+           && sed -n '/^\[juegosse\]/,/^\[/p' $T/x | grep -q '^DEVICE=.*HSPEMM.SYS NOEMS'; then ok "$f con «Juegos sin EMS» (NOEMS) en ${img%%@*}"; else ko "$f con «Juegos sin EMS» en ${img%%@*}"; fi
       else
         if grep -q '%CONFIG%' $T/x && grep -q '^:JUEGOS' $T/x && grep -q '^LH .*HSPSND' $T/x; then ok "$f con %CONFIG% en ${img%%@*}"; else ko "$f con %CONFIG% en ${img%%@*}"; fi
+        if grep -q '^IF "%CONFIG%"=="JUEGOSSE" GOTO JUEGOS' $T/x; then ok "$f: JUEGOSSE va a :JUEGOS en ${img%%@*}"; else ko "$f: JUEGOSSE en ${img%%@*}"; fi
       fi
     done
   done

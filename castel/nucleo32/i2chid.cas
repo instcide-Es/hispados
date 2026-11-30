@@ -1,0 +1,884 @@
+; =============================================================================
+;  i2chid.cas - (I2CHID) los touchpads «HID sobre I2C», los de los portátiles
+;  de 2015 en adelante (ELAN, Synaptics, ALPS, FocalTech... por I2C, no por
+;  el PS/2): la norma «HID over I2C Protocol Specification» 1.0 de Microsoft.
+;
+;  Quién es y dónde está no lo dice el PCI sino ACPI: un dispositivo con
+;  _HID o _CID «PNP0C50» (o «ACPI0C50»), con un I2cSerialBus en su _CRS (la
+;  dirección del esclavo, la velocidad y de qué controladora cuelga: su
+;  ruta, \_SB.PCI0.I2C0) y su _DSM de HID-I2C (función 1: el registro del
+;  descriptor HID). Eso lo saca ACPI.BIN (acpi/pentium/i2chid.c), que lo
+;  manda con la llamada 159, una ficha por dispositivo y una vacía al final;
+;  entonces una tarea del núcleo, por cada uno (primero los que su _STA dice
+;  presentes; luego los demás, que ACPI.BIN no se presenta como Windows 8 y
+;  muchas DSDT esconden así el touchpad):
+;   1. pone su controladora (i2c.cas) a su velocidad, con SSCN/FMCN si los hay;
+;   2. lee el descriptor HID (30 octetos, en el registro del _DSM: se escribe
+;      el registro y se leen detrás, con repeated start);
+;   3. SET_POWER (encendido) y RESET; espera la contestación del RESET (un
+;      informe de largo 0) leyendo, sin la interrupción;
+;   4. lee el descriptor de informe y lo analiza (hiddesc.cas): el ratón
+;      (todo touchpad de precisión lo lleva) y, si lo tiene, el «modo de
+;      entrada», que se pone a 0: ratón (SET_REPORT de la característica);
+;   5. y luego, cada centésima, lee el registro de entrada (una lectura sin
+;      escribir antes, como manda la norma): dos octetos de largo y el
+;      informe. Si el largo es 0, no había nada (la norma lo pide así para
+;      las interrupciones compartidas: por eso se puede leer sin la GpioInt).
+;      Los del ratón van a raton.cas (como los de un ratón USB).
+;  Lo que pasa se apunta en el registro del arranque (ARRANQUE.TXT).
+;
+;  (TÁCTIL, el Acer One 10) Las pantallas táctiles HID sobre I2C (la
+;  FocalTech FTSC9999 del Acer, en la I2C4 de modo ACPI de su Bay Trail): su
+;  descriptor de informe dice una pantalla táctil (0D:04) con dedos
+;  (hiddesc.cas, lee_toque); el «modo del dispositivo» se pone a 2 (varios
+;  dedos, el de Windows). Cada toque mueve la flecha a ese punto (puntero
+;  absoluto, raton.cas: ratón_absoluto) y:
+;   - tocar y soltar sin moverse: un clic (el botón principal), donde se tocó;
+;   - mantener sin moverse 0,8 s: el botón secundario (el menú);
+;   - tocar y moverse: arrastrar (el principal pulsado hasta soltar).
+;  «tactil=» en la línea del cargador gira lo que da la pantalla, si no
+;  coincide con la imagen: «c» cambia X por Y; «x», «y», las da la vuelta
+;  (tactil=cy: girada 90 grados). Si se sabe su interrupción (la GpioInt, por
+;  la patilla de Bay Trail que aprende ACPI.BIN), se lee cuando la baja; y,
+;  por si acaso, cada 50 ms aunque no la baje.
+;  Sin ACPI, lo que hace falta lo da i2cacpi.cas (\I2C.TXT o «i2c=»).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo I2chid
+
+    importar Cpu, Tareas, Paginas, Registro, Textos32, Formato, Mem32, I2c, Hiddesc, Raton, Touchpad, Consola, Energia, Tactilsim, Multiboot, Video
+
+    ; la ficha que manda ACPI.BIN (la struct pe_i2chid de acpi/pentium/pentium.h:
+    ; si cambia una, la otra)
+    público tipo Ficha_i2c = estructura
+        versión: nat32                  ; 1
+        sta: nat32                      ; su _STA (bit 0: presente)
+        pci: nat32                      ; la controladora (como en CF8h); FFFFFFFFh no se sabe
+        adr: nat32                      ; su _ADR
+        esclavo, velocidad, diez: nat32 ; del I2cSerialBus: la dirección, Hz y si es de 10 bits
+        registro: nat32                 ; el del descriptor HID (_DSM); FFFFFFFFh no lo dice
+        ss_alto, ss_bajo, ss_ret: nat32 ; SSCN de la controladora (0: no hay)
+        fm_alto, fm_bajo, fm_ret: nat32 ; FMCN
+        gpio_pin, gpio_modo: nat32      ; su GpioInt (FFFFFFFFh: no tiene); aún no se usa
+        origen: nat32                   ; bit 0: el I2cSerialBus, de su ResourceTemplate (no del _CRS); bit 1: la controladora, por su nombre; bit 2: la de su padre (la de su I2cSerialBus no existe)
+        ruta: arreglo [48] de byte      ; \_SB.PCI0.I2C0.TPD0
+        hid: arreglo [16] de byte       ; su _HID (ELAN1200, SYNA2B31...)
+        cid: arreglo [16] de byte       ; su _CID
+        fuente: arreglo [48] de byte    ; la controladora, como la dice el _CRS
+        ; (TÁCTIL) desde la versión 2: la controladora de modo ACPI (Bay Trail)
+        base, base1: nat32              ; sus dos zonas (0: es del PCI)
+        irq: nat32                      ; su interrupción
+        uid: nat32                      ; su _UID (la I2C1 a la I2C7)
+        khz: nat32                      ; el reloj del bloque (0: el que diga su registro 800h)
+        sem: nat32                      ; su _SEM: 1, comparte el bus con la PUNIT (no se toca)
+        gpio_reg: nat32                 ; la patilla de la GpioInt: su registro (PAD_VAL de Bay Trail; 0: no se sabe)
+    fin
+    constante LARGO_V1 = 196
+
+    constante MAX_FICHAS = 8
+    constante MAX_TP = 4
+    constante CABE_ENTRADA = 256
+    constante CABE_INFORME = 2048
+
+    tipo Tp = estructura
+        usado: bool
+        f: nat32                        ; su ficha
+        c: nat32                        ; su controladora
+        hd: Desc_i2c
+        dis: Diseño
+        máx: nat32                      ; lo que se lee cada vez
+        repetidos: nat32                ; el mismo informe con movimiento, seguidos
+        sin_repetir: bool               ; (no hace caso de su interrupción: solo lo que cambia)
+        último: arreglo [16] de byte
+        último_n: nat32
+        ; (TÁCTIL) la pantalla táctil
+        táctil: bool
+        abajo, arrastra, derecho: bool
+        t0, visto: nat32                ; cuándo se tocó, y el último informe
+        x0, y0, xa, ya: nat32           ; dónde se tocó, y lo último
+        patilla: nat32                  ; lo que se ve del registro de su interrupción (0: no se sabe)
+        leído: nat32                    ; el tic de la última lectura
+        bajadas: nat32                  ; las veces que se ha visto su interrupción bajada
+    fin
+
+    público variable fichas: arreglo [MAX_FICHAS] de Ficha_i2c
+    público variable n_fichas: nat32
+    público variable touchpads: nat32           ; los que van
+    ; (TÁCTIL) las pantallas táctiles que van (también cuentan en «touchpads»)
+    público variable táctiles: nat32
+    público variable táctil_nombre: arreglo [48] de byte        ; «Pantalla táctil FocalTech»
+    público variable táctil_detalle: arreglo [80] de byte
+    público variable táctil_ficha: nat32 = 0xFFFFFFFF
+    público variable toques, clics, secundarios, arrastres: nat32
+    variable giro: nat32                        ; «tactil=»: 1 cambia X e Y, 2 da la vuelta a X, 4 a Y
+    variable teclas_guion: nat32 = 0xFFFFFFFF   ; («tactilsim») las teclas al empezar
+    público variable informes, malos, fallos: nat32
+    público variable largos, soltados_sin_aviso, basura: nat32  ; (TABLETA-3) los informes más largos que lo que se lee (se miran igual); los dedos levantados sin su informe
+    variable tps: arreglo [MAX_TP] de Tp
+    variable en_marcha: bool
+    variable ent: arreglo [CABE_ENTRADA] de byte
+    variable informe: arreglo [CABE_INFORME] de byte
+    variable buf: arreglo [64] de byte
+    variable hdb: arreglo [32] de byte          ; el descriptor HID que llega
+    variable dd: arreglo [10] de nat32
+    variable texto: arreglo [16] de byte
+    variable teclas_vistas, tecla_cuándo: nat32
+    ; (0.8.10, el Monovate) las controladoras en las que «otro mandaba en el
+    ; bus» (arbitraje perdido: sin resistencias de subida o las patillas sin
+    ; preparar, porque nadie la usa): en ellas no se prueba nada más
+    variable bus_perdido: arreglo [MAX_I2C] de bool
+
+    ; -------------------------------------------------------------------------
+    ;  Leer y escribir en el touchpad
+    ; -------------------------------------------------------------------------
+    ; lee n octetos de su registro «reg» (16 bits: se escribe, y detrás se lee)
+    función lee_reg(ref f: Ficha_i2c, c: nat32, reg: nat32, p: puntero a byte, n: nat32): nat32
+        buf[0] := byte(reg yb 0xFF)
+        buf[1] := byte(reg >> 8)
+        devolver transfiere(c, f.esclavo, f.diez <> 0, buf, 2, p, n)
+    fin
+
+    función manda(ref f: Ficha_i2c, c: nat32, p: puntero a byte, n: nat32): nat32
+        devolver transfiere(c, f.esclavo, f.diez <> 0, p, n, nulo, 0)
+    fin
+
+    ; una orden sin datos (SET_POWER, RESET)
+    función orden(ref f: Ficha_i2c, ref t: Tp, op: nat32, cuál: nat32): nat32
+        variable q: arreglo [8] de byte
+        variable n: nat32
+        n := pon_orden(q, t.hd.orden_reg, op, cuál, 0)
+        devolver manda(f, t.c, q, n)
+    fin
+
+    ; los octetos de «p», para el registro (como mucho «tope»)
+    función apunta_octetos(p: puntero a byte, n: nat32, tope: nat32)
+        variable i: nat32
+        i := 0
+        mientras i < n y i < tope hacer
+            si i mod 24 = 0 entonces apunta0("\n  ") fin
+            apunta1("%02X ", p[i])
+            i := i + 1
+        fin
+        si n > tope entonces apunta0("...") fin
+        apunta0("\n")
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Ponerlo en marcha
+    ; -------------------------------------------------------------------------
+    ; dice de quién se habla: «i2c-hid: touchpad \_SB...TPD0 (ELAN1200, dirección 15h, 400 kHz)»
+    función quién(ref f: Ficha_i2c)
+        dd[0] := nat32(dirección(f.ruta))
+        dd[1] := nat32(dirección(f.hid))
+        dd[2] := f.esclavo
+        dd[3] := f.velocidad div 1000
+        apunta("i2c-hid: touchpad %s (%s, dirección %02Xh, %u kHz", dd)
+    fin
+
+    ; el intento i de dónde está el descriptor HID: deja la dirección en
+    ; fichas[k].esclavo y el registro en cand_reg. Falso si ese no toca.
+    variable cand_reg, cand_dir, esclavo_acpi: nat32
+    función candidato(ref f: Ficha_i2c, i: nat32): bool
+        variable a, r: nat32
+        a := esclavo_acpi
+        r := f.registro
+        según i
+            caso 0:
+                ; (TÁCTIL 2) el 0000h también vale: es el de la FTSC9999 del Acer
+                ; (su _DSM devuelve Zero, y Linux y Windows leen ahí)
+                si r = 0xFFFFFFFF o r > 0xFFFF entonces devolver falso fin
+            caso 1: r := 0x0001
+            caso 2: r := 0x0020
+            caso 3:
+                a := 0x15
+                r := 0x0001
+            caso 4:
+                a := 0x2C
+                r := 0x0020
+            caso 5:
+                a := 0x20
+                r := 0x0020
+            caso 6:
+                a := 0x2C
+                r := 0x0001
+        fin
+        ; (lo que ya se ha probado no se repite)
+        si i > 0 y a = esclavo_acpi y r = f.registro entonces devolver falso fin
+        si i >= 3 y a = esclavo_acpi y (r = 0x0001 o r = 0x0020) entonces devolver falso fin
+        f.esclavo := a
+        cand_dir := a
+        cand_reg := r
+        devolver cierto
+    fin
+
+    ; (0.8.10) ¿hay ya un touchpad en marcha en la controladora c (y, si
+    ; a <> NINGUNA_I2C, en esa dirección)?
+    función ya_en_marcha(c: nat32, a: nat32): bool
+        variable i: nat32
+        para i desde 1 hasta MAX_TP hacer
+            si tps[i - 1].usado y tps[i - 1].c = c entonces
+                si a = NINGUNA_I2C o fichas[tps[i - 1].f].esclavo = a entonces devolver cierto fin
+            fin
+        fin
+        devolver falso
+    fin
+
+    función prueba(k: nat32): bool
+        variable c, r, i, n, reg, último, vacíos, contestan, vuelta: nat32
+        variable ti: nat32
+        variable z: arreglo [16] de byte
+        si touchpads >= MAX_TP entonces devolver falso fin
+        ti := touchpads
+        llenar(puntero(nat32(dirección(tps[ti]))), tamaño(Tp), 0)
+        tps[ti].f := k
+        quién(fichas[k])
+        ; su controladora
+        c := I2c.busca(fichas[k].pci)
+        si c = NINGUNA_I2C entonces
+            si fichas[k].pci = 0xFFFFFFFF entonces
+                apunta1("): no se sabe su controladora (%s)\n", nat32(dirección(fichas[k].fuente)))
+            sino
+                nombre_pci(fichas[k].pci, texto)
+                dd[0] := nat32(dirección(texto))
+                dd[1] := nat32(dirección(fichas[k].fuente))
+                apunta("): su controladora (%s, %s) no está en marcha\n", dd)
+            fin
+            devolver falso
+        fin
+        si bus_perdido[c] entonces
+            apunta0("): en su controladora otro mandaba en el bus; no se prueba\n")
+            devolver falso
+        fin
+        tps[ti].c := c
+        nombre_pci(fichas[k].pci, texto)
+        apunta1("; controladora %s", nat32(dirección(texto)))
+        si fichas[k].ss_alto <> 0 o fichas[k].fm_alto <> 0 entonces apunta0(", SSCN/FMCN de ACPI") fin
+        si fichas[k].sta yb 1 = 0 entonces apunta1(", su _STA dice %Xh: se prueba igual", fichas[k].sta) fin
+        si fichas[k].origen yb 1 <> 0 entonces apunta0(", la dirección de su ResourceTemplate") fin
+        si fichas[k].origen yb 2 <> 0 entonces apunta0(", la controladora por su nombre") fin
+        si fichas[k].origen yb 4 <> 0 entonces apunta0(", la controladora, su padre en ACPI") fin
+        si fichas[k].registro <> 0xFFFFFFFF entonces apunta1(", _DSM: %04Xh", fichas[k].registro) fin
+        apunta0(")\n")
+        esclavo_acpi := fichas[k].esclavo
+        configura(c, fichas[k].velocidad, fichas[k].ss_alto, fichas[k].ss_bajo, fichas[k].ss_ret, fichas[k].fm_alto, fichas[k].fm_bajo, fichas[k].fm_ret)
+        ; el descriptor HID: en la dirección y el registro que dice ACPI (el
+        ; del _DSM); si ahí no hay nada, en los de siempre (ELAN y FocalTech,
+        ; 15h y 0001h; Synaptics, 2Ch o 20h y 0020h): hay DSDT que no lo
+        ; deciden hasta saber cuál lleva (las de ASUS, por el CMOS)
+        r := DI_VACÍO
+        ; (0.8.10, el Monovate: TPD0 y TPL1 con _STA 0 en la I2C0 del
+        ; SYNA3602 hallaban en 2Ch el mismo touchpad y lo arrancaban otra
+        ; vez) con _STA 0 y ya un touchpad en marcha en esa controladora, solo
+        ; lo que dice ACPI, sin las direcciones de reserva
+        último := 6
+        si fichas[k].sta yb 1 = 0 y ya_en_marcha(c, NINGUNA_I2C) entonces
+            último := 2
+            apunta0("i2c-hid:   (ya hay un touchpad en marcha en esta controladora: sin las direcciones de reserva)\n")
+        fin
+        ; (TÁCTIL 2) si todo lo que contesta son ceros (o FFh), otra vuelta
+        ; medio segundo después (la pantalla puede no haber acabado de
+        ; arrancar tras su reinicio) y, si va a 400 kHz, a 100
+        vacíos := 0
+        contestan := 0
+        vuelta := 0
+        mientras vuelta < 2 hacer
+        si vuelta = 1 entonces
+            si r = DI_BIEN o vacíos = 0 o vacíos <> contestan entonces romper fin
+            dormir(50)
+            si fichas[k].velocidad > 100000 entonces
+                configura(c, 100000, fichas[k].ss_alto, fichas[k].ss_bajo, fichas[k].ss_ret, fichas[k].fm_alto, fichas[k].fm_bajo, fichas[k].fm_ret)
+                apunta0("i2c-hid:   todo lo leído son ceros: otra vez, medio segundo después y a 100 kHz\n")
+            sino
+                apunta0("i2c-hid:   todo lo leído son ceros: otra vez, medio segundo después\n")
+            fin
+        fin
+        vuelta := vuelta + 1
+        para i desde 0 hasta último hacer
+            si r <> DI_BIEN y no bus_perdido[c] y candidato(fichas[k], i) entonces
+                llenar(hdb, 30, 0)
+                n := lee_reg(fichas[k], c, cand_reg, hdb, 30)
+                dd[0] := cand_dir
+                dd[1] := cand_reg
+                si n <> I2C_BIEN entonces
+                    dd[2] := nat32(I2c.qué_fallo(n))
+                    dd[3] := i2cs[c].último_aborto
+                    apunta("i2c-hid:   el descriptor HID (%02Xh, registro %04Xh): %s (aborto %Xh)\n", dd)
+                    fichas[k].esclavo := esclavo_acpi
+                    si n = I2C_PERDIDO entonces
+                        bus_perdido[c] := cierto
+                        apunta0("i2c-hid:   otro mandaba en el bus: en esta controladora no se prueba nada más\n")
+                    fin
+                sino
+                    r := lee_desc_i2c(hdb, 30, tps[ti].hd)
+                    contestan := contestan + 1
+                    si r = DI_VACÍO entonces vacíos := vacíos + 1 fin
+                    dd[2] := nat32(qué_desc(r))
+                    apunta("i2c-hid:   el descriptor HID (%02Xh, registro %04Xh): %s", dd)
+                    si r = DI_BIEN entonces
+                        dd[0] := tps[ti].hd.fabricante
+                        dd[1] := tps[ti].hd.producto
+                        dd[2] := tps[ti].hd.revisión
+                        dd[3] := tps[ti].hd.informe_largo
+                        dd[4] := tps[ti].hd.entrada_máx
+                        apunta(": %04X:%04X, revisión %04Xh; descriptor de informe de %u octetos; informes de entrada de hasta %u\n", dd)
+                        fichas[k].registro := cand_reg
+                    sino
+                        apunta_octetos(hdb, 30, 30)
+                        fichas[k].esclavo := esclavo_acpi
+                    fin
+                fin
+            fin
+        fin
+        fin
+        si r <> DI_BIEN entonces devolver falso fin
+        ; (0.8.10) la misma pareja (controladora, dirección) no se arranca dos
+        ; veces: cada RESET deshace el modo del de antes y dos lectores se
+        ; quitan los informes
+        si ya_en_marcha(c, fichas[k].esclavo) entonces
+            apunta1("i2c-hid:   es el mismo touchpad que ya está en marcha (%02Xh, en esta controladora): no se arranca otra vez\n", fichas[k].esclavo)
+            fichas[k].esclavo := esclavo_acpi
+            devolver falso
+        fin
+        ; encenderlo y reiniciarlo; la contestación del RESET es un informe de largo 0
+        orden(fichas[k], tps[ti], OP_SET_POWER, 0)
+        dormir(1)
+        n := orden(fichas[k], tps[ti], OP_RESET, 0)
+        si n <> I2C_BIEN entonces apunta1("i2c-hid:   RESET: %s\n", nat32(I2c.qué_fallo(n))) fin
+        tps[ti].máx := tps[ti].hd.entrada_máx
+        si tps[ti].máx > CABE_ENTRADA entonces tps[ti].máx := CABE_ENTRADA fin
+        i := 0
+        r := 0
+        mientras i < 100 y r = 0 hacer
+            dormir(1)
+            si transfiere(c, fichas[k].esclavo, fichas[k].diez <> 0, nulo, 0, ent, tps[ti].máx) = I2C_BIEN entonces
+                si ent[0] = 0 y ent[1] = 0 entonces r := 1 fin
+            fin
+            i := i + 1
+        fin
+        si r = 0 entonces
+            apunta0("i2c-hid:   RESET: no contesta con el informe vacío en 1 s (se sigue)\n")
+        sino
+            apunta1("i2c-hid:   RESET: contestado en %u0 ms\n", i)
+        fin
+        ; el descriptor de informe
+        n := tps[ti].hd.informe_largo
+        si n > CABE_INFORME entonces n := CABE_INFORME fin
+        r := lee_reg(fichas[k], c, tps[ti].hd.informe_reg, informe, n)
+        si r <> I2C_BIEN entonces
+            apunta1("i2c-hid:   el descriptor de informe: %s\n", nat32(I2c.qué_fallo(r)))
+            devolver falso
+        fin
+        analiza(informe, n, tps[ti].dis)
+        apunta1("i2c-hid:   el descriptor de informe, %u octetos:", n)
+        apunta_octetos(informe, n, 240)
+        si tps[ti].dis.malo entonces apunta0("i2c-hid:   (el descriptor se acaba a medias)\n") fin
+        si tps[ti].dis.digitalizador = 5 entonces
+            apunta0("i2c-hid:   es un touchpad de precisión (Digitizer, Touch Pad)\n")
+        sino si tps[ti].dis.digitalizador = 4 entonces
+            apunta0("i2c-hid:   es una pantalla táctil (Digitizer, Touch Screen)\n")
+        fin
+        ; (TÁCTIL) una pantalla táctil (o, sin ratón, cualquier cosa con dedos)
+        si tps[ti].dis.táctil y (tps[ti].dis.digitalizador = 4 o no tps[ti].dis.ratón) entonces
+            devolver pon_táctil(k, ti, c)
+        fin
+        si no tps[ti].dis.ratón entonces
+            apunta0("i2c-hid:   no tiene informe de ratón (X e Y relativos): no se usa\n")
+            devolver falso
+        fin
+        dd[0] := tps[ti].dis.id
+        dd[1] := tps[ti].dis.n_botones
+        dd[2] := tps[ti].dis.eje_bits
+        dd[3] := tps[ti].dis.rueda_bits
+        apunta("i2c-hid:   el ratón: informe %u, %u botones, X e Y de %u bits, rueda de %u bits\n", dd)
+        ; el modo de entrada, a «ratón»
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
+            llenar(z, 16, 0)
+            n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)
+            r := manda(fichas[k], c, buf, n)
+            dd[0] := tps[ti].dis.modo_id
+            dd[1] := nat32(I2c.qué_fallo(r))
+            apunta("i2c-hid:   el modo de entrada (informe %u) a 0, ratón: %s\n", dd)
+        fin
+        tps[ti].usado := cierto
+        touchpads := touchpads + 1
+        hay_ratón_usb := cierto
+        apunta0("i2c-hid:   en marcha (leyendo cada 10 ms, sin su interrupción)\n")
+        devolver cierto
+    fin
+
+    ; (TÁCTIL) el fabricante, por las letras de su _HID
+    función marca_de(h: puntero a byte): puntero a byte
+        si empieza_por(h, "FTSC") o empieza_por(h, "FTE") entonces devolver "FocalTech" fin
+        si empieza_por(h, "ATML") entonces devolver "Atmel" fin
+        si empieza_por(h, "SIS") entonces devolver "SiS" fin
+        si empieza_por(h, "ELAN") entonces devolver "ELAN" fin
+        si empieza_por(h, "GDIX") entonces devolver "Goodix" fin
+        si empieza_por(h, "MSSL") entonces devolver "Silead" fin
+        si empieza_por(h, "SYNA") entonces devolver "Synaptics" fin
+        si empieza_por(h, "WCOM") entonces devolver "Wacom" fin
+        si empieza_por(h, "ILTK") entonces devolver "Ilitek" fin
+        si empieza_por(h, "HIMX") entonces devolver "Himax" fin
+        devolver ""
+    fin
+
+    ; (TÁCTIL) la ficha k es una pantalla táctil (su controladora c): el
+    ; modo del dispositivo a 2 (varios dedos) y en marcha
+    función modo_cabe(ref d: Diseño): bool
+        devolver d.modo y d.modo_largo >= 1 y d.modo_largo <= 16 y d.modo_bits >= 1 y d.modo_bits <= 32 y d.modo_bit + d.modo_bits <= d.modo_largo * 8
+    fin
+
+    función pon_táctil(k: nat32, ti: nat32, c: nat32): bool
+        variable z: arreglo [16] de byte
+        variable n, r: nat32
+        variable m: puntero a byte
+        dd[0] := tps[ti].dis.t_id
+        dd[1] := tps[ti].dis.t_x_máx
+        dd[2] := tps[ti].dis.t_y_máx
+        dd[3] := tps[ti].dis.t_x_bits
+        si tps[ti].dis.t_cuenta_bits <> 0 entonces
+            apunta("i2c-hid:   la pantalla táctil: informe %u, X de 0 a %u e Y de 0 a %u (%u bits), con el número de dedos\n", dd)
+        sino
+            apunta("i2c-hid:   la pantalla táctil: informe %u, X de 0 a %u e Y de 0 a %u (%u bits)\n", dd)
+        fin
+        ; (AUDITORÍA V3) el campo, dentro del informe, y el informe, dentro de
+        ; z (antes, con modo_largo 0, modo_bit podía llegar a unos 131072: un
+        ; aparato falso escribía 02h donde quisiera, por encima de la pila)
+        si modo_cabe(tps[ti].dis) entonces
+            llenar(z, 16, 0)
+            z[tps[ti].dis.modo_bit >> 3] := 2
+            n := pon_característica(buf, tps[ti].hd, tps[ti].dis.modo_id, z, tps[ti].dis.modo_largo)
+            r := manda(fichas[k], c, buf, n)
+            dd[0] := tps[ti].dis.modo_id
+            dd[1] := nat32(I2c.qué_fallo(r))
+            apunta("i2c-hid:   el modo del dispositivo (informe %u) a 2, varios dedos: %s\n", dd)
+        fin
+        tps[ti].táctil := cierto
+        tps[ti].usado := cierto
+        ; su interrupción: la patilla de Bay Trail (PAD_VAL, el bit 0 el nivel;
+        ; el 2, la entrada apagada), si se sabe y no es de las pruebas
+        si fichas[k].versión >= 2 y fichas[k].gpio_reg <> 0 y i2cs[c].simulada = 0 entonces
+            tps[ti].patilla := mapear_aparato(fichas[k].gpio_reg yb 0xFFFFF000, 0x1000)
+            si tps[ti].patilla <> 0 entonces tps[ti].patilla := tps[ti].patilla + (fichas[k].gpio_reg yb 0xFFF) fin
+        fin
+        touchpads := touchpads + 1
+        táctiles := táctiles + 1
+        táctil_ficha := k
+        hay_ratón_usb := cierto
+        m := marca_de(fichas[k].hid)
+        dd[0] := nat32(m)
+        dd[1] := nat32(dirección(fichas[k].hid))
+        si m[0] <> 0 entonces formatear(táctil_nombre, 48, "Pantalla táctil %s (%s)", dd) sino formatear(táctil_nombre, 48, "Pantalla táctil (%s)", dd) fin
+        nombre_pci(fichas[k].pci, texto)
+        dd[0] := nat32(dirección(texto))
+        dd[1] := fichas[k].esclavo
+        dd[2] := fichas[k].velocidad div 1000
+        dd[3] := tps[ti].dis.t_x_máx + 1
+        dd[4] := tps[ti].dis.t_y_máx + 1
+        formatear(táctil_detalle, 80, "HID sobre I2C: %s, dirección %02Xh, %u kHz; %u x %u puntos", dd)
+        dd[0] := nat32(dirección(táctil_nombre))
+        si tps[ti].patilla <> 0 entonces
+            dd[1] := fichas[k].gpio_reg
+            apunta("i2c-hid:   %s en marcha (su interrupción, la patilla de %08Xh; y cada 50 ms)\n", dd)
+        sino
+            apunta1("i2c-hid:   %s en marcha (leyendo cada 10 ms, sin su interrupción)\n", dd[0])
+        fin
+        devolver cierto
+    fin
+
+    ; (TÁCTIL) el punto (lógico) x, yy de la pantalla táctil a la flecha, con
+    ; esos botones (y el giro de «tactil=»)
+    función a_la_flecha(ref t: Tp, x: nat32, yy: nat32, botones: nat32)
+        variable mx, my, v: nat32
+        mx := t.dis.t_x_máx
+        my := t.dis.t_y_máx
+        si giro yb 2 <> 0 entonces x := mx - x fin
+        si giro yb 4 <> 0 entonces yy := my - yy fin
+        si giro yb 1 <> 0 entonces
+            v := x
+            x := yy
+            yy := v
+            v := mx
+            mx := my
+            my := v
+        fin
+        ; (TÁCTIL 2) la pantalla girada (Video.gira): el punto de la pantalla
+        ; de verdad, al de la girada
+        según nat16(giro_pantalla)
+            caso 90:
+                v := x
+                x := yy
+                yy := mx - v
+                v := mx
+                mx := my
+                my := v
+            caso 180:
+                x := mx - x
+                yy := my - yy
+            caso 270:
+                v := x
+                x := my - yy
+                yy := v
+                v := mx
+                mx := my
+                my := v
+        fin
+        ratón_absoluto(x, mx, yy, my, botones)
+    fin
+
+    ; (TÁCTIL) cuánto se ha movido el dedo desde que tocó (lo lógico)
+    función lejos(ref t: Tp, x: nat32, yy: nat32): bool
+        variable dx, dy, ux, uy: nat32
+        si x > t.x0 entonces dx := x - t.x0 sino dx := t.x0 - x fin
+        si yy > t.y0 entonces dy := yy - t.y0 sino dy := t.y0 - yy fin
+        ; (TABLETA-3) unos 10 puntos de la pantalla (antes, el 2,5 %: 32 en la Acer)
+        ux := t.dis.t_x_máx * 10 div nat32(mayor_que_uno(pantalla.ancho)) + 1
+        uy := t.dis.t_y_máx * 10 div nat32(mayor_que_uno(pantalla.alto)) + 1
+        devolver dx > ux o dy > uy
+    fin
+
+    función mayor_que_uno(n: ent32): ent32
+        si n < 1 entonces devolver 1 fin
+        devolver n
+    fin
+
+    ; (TÁCTIL) un informe de la pantalla táctil
+    función llega_toque(ref t: Tp, p: puntero a byte, n: nat32)
+        variable x, yy, dedos: nat32
+        variable tocando: bool
+        si no lee_toque(t.dis, p, n, tocando, x, yy, dedos) entonces devolver fin
+        ; (en el modo «híbrido», los que siguen a otro dicen 0 dedos: no valen)
+        si dedos = 0 y tocando entonces devolver fin
+        informes := informes + 1
+        t.visto := tics
+        si tocando entonces
+            si no t.abajo entonces
+                t.abajo := cierto
+                t.arrastra := falso
+                t.derecho := falso
+                t.t0 := tics
+                t.x0 := x
+                t.y0 := yy
+                toques := toques + 1
+                a_la_flecha(t, x, yy, 0)
+                si toques <= 20 entonces
+                    dd[0] := x
+                    dd[1] := yy
+                    dd[2] := nat32(ratón_x)
+                    dd[3] := nat32(ratón_y)
+                    apunta("i2c-hid: pantalla táctil: toca en (%u, %u): la flecha, a (%d, %d)\n", dd)
+                fin
+            sino si t.arrastra entonces
+                a_la_flecha(t, x, yy, BOTÓN_IZQUIERDO)
+            sino si no t.derecho y lejos(t, x, yy) entonces
+                ; se mueve: arrastrar, con el principal pulsado desde donde tocó
+                t.arrastra := cierto
+                arrastres := arrastres + 1
+                toque_arrastre := cierto            ; (TABLETA) es un arrastre del dedo
+                a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                toque_arrastre := falso
+                a_la_flecha(t, x, yy, BOTÓN_IZQUIERDO)
+            fin
+            t.xa := x
+            t.ya := yy
+        sino si t.abajo entonces
+            t.abajo := falso
+            si t.arrastra entonces
+                a_la_flecha(t, t.xa, t.ya, 0)
+                si arrastres <= 20 entonces
+                    dd[0] := t.x0
+                    dd[1] := t.y0
+                    dd[2] := t.xa
+                    dd[3] := t.ya
+                    dd[4] := nat32(ratón_x)
+                    dd[5] := nat32(ratón_y)
+                    apunta("i2c-hid: pantalla táctil: arrastra de (%u, %u) a (%u, %u): suelta en (%d, %d)\n", dd)
+                fin
+            sino si no t.derecho entonces
+                ; tocar y soltar: un clic donde se tocó
+                clics := clics + 1
+                a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                a_la_flecha(t, t.x0, t.y0, 0)
+                si clics <= 20 entonces
+                    dd[0] := nat32(ratón_x)
+                    dd[1] := nat32(ratón_y)
+                    dd[2] := tics - t.t0
+                    apunta("i2c-hid: pantalla táctil: un toque: clic en (%d, %d) (%u0 ms)\n", dd)
+                fin
+            fin
+        fin
+    fin
+
+    ; (TÁCTIL) cada vuelta: mantener sin moverse, el secundario; y un dedo
+    ; del que no se sabe nada en 2 s, soltado
+    función mira_mantener(ref t: Tp)
+        si no t.abajo entonces devolver fin
+        ; (TABLETA-3) mantener: 0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s)
+        si no t.arrastra y no t.derecho y tics - t.t0 >= 60 entonces
+            t.derecho := cierto
+            secundarios := secundarios + 1
+            a_la_flecha(t, t.x0, t.y0, BOTÓN_DERECHO)
+            a_la_flecha(t, t.x0, t.y0, 0)
+            si secundarios <= 20 entonces
+                dd[0] := nat32(ratón_x)
+                dd[1] := nat32(ratón_y)
+                apunta("i2c-hid: pantalla táctil: mantenido: el botón secundario en (%d, %d)\n", dd)
+            fin
+        fin
+        ; (TABLETA-3) con el dedo puesto, la pantalla manda un informe cada pocos
+        ; ms: si en 150 ms no llega ninguno, el dedo se ha levantado (se ha
+        ; perdido el informe de soltar). Antes eran 2 s, y mientras tanto saltaba
+        ; el botón secundario
+        si tics - t.visto > 15 entonces
+            t.abajo := falso
+            soltados_sin_aviso := soltados_sin_aviso + 1
+            si t.arrastra entonces
+                a_la_flecha(t, t.xa, t.ya, 0)
+            sino si no t.derecho entonces
+                ; (era un toque: un clic donde se tocó)
+                clics := clics + 1
+                a_la_flecha(t, t.x0, t.y0, BOTÓN_IZQUIERDO)
+                a_la_flecha(t, t.x0, t.y0, 0)
+            fin
+            si soltados_sin_aviso <= 5 entonces apunta0("i2c-hid: pantalla táctil: 150 ms sin saber del dedo: se da por levantado\n") fin
+        fin
+    fin
+
+    ; (TÁCTIL) ¿toca leerla? Con su interrupción (baja: tiene algo), o cada 50 ms
+    función toca_leer(ref t: Tp): bool
+        variable v: nat32
+        variable p: puntero a nat32
+        si no t.táctil o t.patilla = 0 entonces devolver cierto fin
+        si tics - t.leído >= 5 entonces devolver cierto fin
+        p := puntero(t.patilla)
+        v := valor(p)
+        si v yb 4 <> 0 entonces devolver cierto fin     ; (la entrada, apagada: no se sabe)
+        si v yb 1 = 0 entonces
+            t.bajadas := t.bajadas + 1
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los informes
+    ; -------------------------------------------------------------------------
+    ; ¿se está escribiendo? (lo de «quieto mientras se escribe» del Panel)
+    función escribiendo(): bool
+        si Consola.teclas <> teclas_vistas entonces
+            teclas_vistas := Consola.teclas
+            tecla_cuándo := tics
+        fin
+        si tp_pausa = 0 o teclas_vistas = 0 entonces devolver falso fin
+        devolver tics - tecla_cuándo < tp_pausa
+    fin
+
+    ; un informe que ha llegado (p: sin los dos octetos del largo)
+    función llega(ref t: Tp, p: puntero a byte, n: nat32)
+        variable dx, dy, r: ent32
+        variable b, i: nat32
+        variable igual: bool
+        si t.táctil entonces
+            llega_toque(t, p, n)
+            devolver
+        fin
+        si no lee_ratón(t.dis, p, n, dx, dy, b, r) entonces devolver fin
+        informes := informes + 1
+        ; el mismo informe, con movimiento, una y otra vez: el touchpad no deja
+        ; de dar el último aunque no tenga nada (le hace falta su interrupción)
+        igual := n = t.último_n y n <= 16
+        i := 0
+        mientras igual y i < n hacer
+            si p[i] <> t.último[i] entonces igual := falso fin
+            i := i + 1
+        fin
+        si n <= 16 entonces
+            para i desde 1 hasta n hacer t.último[i - 1] := p[i - 1] fin
+            t.último_n := n
+        fin
+        si igual y (dx <> 0 o dy <> 0 o r <> 0) entonces
+            t.repetidos := t.repetidos + 1
+            si t.repetidos = 30 y no t.sin_repetir entonces
+                t.sin_repetir := cierto
+                apunta0("i2c-hid: el touchpad repite el mismo informe sin parar: desde ahora solo cuenta lo que cambia (le haría falta su interrupción, la GpioInt)\n")
+            fin
+            si t.sin_repetir entonces devolver fin
+        sino
+            t.repetidos := 0
+        fin
+        si escribiendo() entonces
+            dx := 0
+            dy := 0
+            r := 0
+        fin
+        ratón_de_fuera(dx, dy, b yb 7)
+        si r <> 0 y r > -16 y r < 16 entonces ruedado(r) fin
+    fin
+
+    ; la tarea: los pone en marcha y luego lee lo que manden
+    función atiende(nada: nat32)
+        variable k, i, j, largo, r: nat32
+        variable q: puntero a byte
+        variable vez: nat32
+        ; primero los presentes, luego los demás (y uno por dirección y controladora)
+        para vez desde 0 hasta 1 hacer
+            para k desde 1 hasta n_fichas hacer
+                si (fichas[k - 1].sta yb 1 = 1) = (vez = 0) entonces
+                    j := 0
+                    para i desde 1 hasta touchpads hacer
+                        si fichas[tps[i - 1].f].pci = fichas[k - 1].pci y fichas[tps[i - 1].f].esclavo = fichas[k - 1].esclavo entonces j := 1 fin
+                    fin
+                    si j = 0 entonces prueba(k - 1) fin
+                fin
+            fin
+        fin
+        si touchpads = 0 entonces
+            apunta0("i2c-hid: ningún touchpad en marcha\n")
+            en_marcha := falso
+            devolver
+        fin
+        q := buscar(línea_del_cargador(), "tactil=")
+        si q <> nulo entonces
+            k := 7
+            mientras q[k] > ' ' y k < 11 hacer
+                si q[k] = 'c' entonces giro := giro ob 1 fin
+                si q[k] = 'x' entonces giro := giro ob 2 fin
+                si q[k] = 'y' entonces giro := giro ob 4 fin
+                k := k + 1
+            fin
+            si táctiles <> 0 entonces apunta1("i2c-hid: la pantalla táctil, girada como dice «tactil=» (%u: 1 cambia X e Y, 2 da la vuelta a X, 4 a Y)\n", giro) fin
+        fin
+        mientras cierto hacer
+            ; («tactilsim») el guion de la pantalla de mentira empieza con la primera tecla en el escritorio
+            si tactil_sim y no guion_empezado y táctiles <> 0 entonces
+                si teclas_guion = 0xFFFFFFFF y escritorio_listo() entonces teclas_guion := Consola.teclas fin
+                si teclas_guion <> 0xFFFFFFFF y Consola.teclas <> teclas_guion entonces
+                    empieza_guion()
+                    apunta0("i2c-hid: («tactilsim») una tecla: empieza el guion de la pantalla táctil de mentira\n")
+                fin
+            fin
+            para i desde 1 hasta MAX_TP hacer
+                si tps[i - 1].usado y tps[i - 1].táctil entonces mira_mantener(tps[i - 1]) fin
+                si tps[i - 1].usado y no toca_leer(tps[i - 1]) entonces seguir fin
+                si tps[i - 1].usado entonces tps[i - 1].leído := tics fin
+                si tps[i - 1].usado entonces
+                    ; (hasta cuatro seguidos, si tenía guardados)
+                    j := 0
+                    mientras j < 4 hacer
+                        r := transfiere(tps[i - 1].c, fichas[tps[i - 1].f].esclavo, fichas[tps[i - 1].f].diez <> 0, nulo, 0, ent, tps[i - 1].máx)
+                        si r <> I2C_BIEN entonces
+                            fallos := fallos + 1
+                            romper
+                        fin
+                        largo := nat32(ent[0]) ob (nat32(ent[1]) << 8)
+                        si largo = 0 o largo = 0xFFFF entonces romper fin
+                        ; (TABLETA-4) la FocalTech, sin nada listo, da largos basura (1,
+                        ; 12288, 51200, 65295...): no hay informe (sin contarlo como malo;
+                        ; al registro, solo las dos primeras veces)
+                        si largo < 2 o largo > 4 * tps[i - 1].máx + 64 entonces
+                            basura := basura + 1
+                            si basura <= 2 entonces apunta2("i2c-hid: largo sin sentido (%u, empieza por %04Xh): aún no hay informe\n", largo, nat32(ent[2]) ob (nat32(ent[3]) << 8)) fin
+                            romper
+                        fin
+                        si largo < 2 entonces
+                            malos := malos + 1
+                            si malos <= 8 entonces apunta3("i2c-hid: informe malo: largo %u (se leen %u); empieza por %08Xh\n", largo, tps[i - 1].máx, nat32(ent[0]) ob (nat32(ent[1]) << 8) ob (nat32(ent[2]) << 16) ob (nat32(ent[3]) << 24)) fin
+                            romper
+                        fin
+                        si largo > tps[i - 1].máx entonces
+                            ; (TABLETA-3) más largo de lo que se ha leído (el máximo de su
+                            ; descriptor, o lo que cabe aquí): lo leído vale (el primer dedo
+                            ; va al principio). Antes se tiraba: se perdían los de soltar
+                            largos := largos + 1
+                            si largos <= 4 entonces apunta2("i2c-hid: informe de %u octetos (se leen %u): se mira lo leído\n", largo, tps[i - 1].máx) fin
+                            largo := tps[i - 1].máx
+                        fin
+                        llega(tps[i - 1], puntero(nat32(dirección(ent[2]))), largo - 2)
+                        j := j + 1
+                    fin
+                fin
+            fin
+            dormir(1)
+        fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La llamada 159 (solo el servicio de ACPI): una ficha, o 0 al acabar
+    ; -------------------------------------------------------------------------
+    público función de_acpi(a: nat32): nat32
+        variable p: puntero a byte
+        si actual.id <> servicio_acpi() entonces devolver 0xFFFFFFF9 fin
+        si a = 0 entonces
+            si en_marcha o apagado entonces devolver 0 fin
+            si n_fichas = 0 entonces
+                apunta0("i2c-hid: ACPI no dice ningún dispositivo HID sobre I2C (PNP0C50)\n")
+                devolver 0
+            fin
+            si cuántas = 0 entonces
+                apunta1("i2c-hid: ACPI dice %u dispositivos HID sobre I2C, pero no hay controladora I2C en marcha\n", n_fichas)
+                devolver 0
+            fin
+            arranca_hid()
+            devolver 0
+        fin
+        si apagado o n_fichas >= MAX_FICHAS entonces devolver 0 fin
+        si no usuario_puede(actual.cr3, a, 4, falso) entonces devolver 0xFFFFFFF9 fin
+        p := puntero(a)
+        ; (TÁCTIL) la versión 1 (196 octetos) o la 2 (con la controladora de modo ACPI)
+        si p[0] = 1 entonces
+            si no usuario_puede(actual.cr3, a, LARGO_V1, falso) entonces devolver 0xFFFFFFF9 fin
+            llenar(puntero(nat32(dirección(fichas[n_fichas]))), tamaño(Ficha_i2c), 0)
+            copiar_memoria(puntero(nat32(dirección(fichas[n_fichas]))), puntero(a), LARGO_V1)
+        sino si p[0] = 2 entonces
+            si no usuario_puede(actual.cr3, a, tamaño(Ficha_i2c), falso) entonces devolver 0xFFFFFFF9 fin
+            copiar_memoria(puntero(nat32(dirección(fichas[n_fichas]))), puntero(a), tamaño(Ficha_i2c))
+        sino
+            devolver 0xFFFFFFF9
+        fin
+        fichas[n_fichas].ruta[47] := 0
+        fichas[n_fichas].hid[15] := 0
+        fichas[n_fichas].cid[15] := 0
+        fichas[n_fichas].fuente[47] := 0
+        nueva_lpss(n_fichas)
+        n_fichas := n_fichas + 1
+        devolver 0
+    fin
+
+    ; (TÁCTIL) la ficha k, de una controladora de modo ACPI (Bay Trail): la
+    ; pone en marcha (i2c.cas, pon_lpss) y la ficha pasa a decir su
+    ; pseudodirección
+    función nueva_lpss(k: nat32)
+        si fichas[k].versión < 2 o fichas[k].base = 0 o fichas[k].pci <> 0xFFFFFFFF entonces devolver fin
+        si pon_lpss(fichas[k].uid, fichas[k].base, fichas[k].base1, fichas[k].khz, fichas[k].sem) <> NINGUNA_I2C entonces
+            fichas[k].pci := PCI_ACPI + fichas[k].uid
+        fin
+    fin
+
+    ; (TÁCTIL) una ficha que no viene de ACPI.BIN (i2cacpi.cas: \I2C.TXT o «i2c=»)
+    público función añade_ficha(ref f: Ficha_i2c): bool
+        si apagado o en_marcha o n_fichas >= MAX_FICHAS entonces devolver falso fin
+        copiar_memoria(puntero(nat32(dirección(fichas[n_fichas]))), puntero(nat32(dirección(f))), tamaño(Ficha_i2c))
+        nueva_lpss(n_fichas)
+        n_fichas := n_fichas + 1
+        devolver cierto
+    fin
+
+    ; la tarea que los pone en marcha (una vez)
+    público función arranca_hid()
+        si en_marcha o n_fichas = 0 entonces devolver fin
+        si crear_tarea("i2c-hid", nat32(dirección(atiende)), 0) <> nulo entonces en_marcha := cierto fin
+    fin
+
+    ; (registro_luego) cómo va, al medio minuto
+    público función enseña_estado()
+        si touchpads = 0 entonces devolver fin
+        dd[0] := tics div 100
+        dd[1] := informes
+        dd[2] := malos
+        dd[3] := fallos
+        apunta("i2c-hid: a los %u s: %u informes del touchpad, %u malos, %u lecturas fallidas\n", dd)
+    fin
+
+fin I2chid.

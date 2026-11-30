@@ -1,6 +1,18 @@
 # Hoja de ruta / Roadmap
 
-Cada fase termina con pruebas automáticas en QEMU (`make test`) y, cuando toque, en hardware real.
+Esta es la hoja de ruta de **Hispa-386 e Hispa-486** (el núcleo compatible con MS-DOS 6.22), por fases. Cada fase termina con pruebas automáticas en QEMU (`make test`) y, cuando toque, en hardware real.
+
+**Dónde está cada sistema hoy (30/11/2026):**
+
+| Sistema | Versión publicada | Lo siguiente | Su plan |
+|---|---|---|---|
+| Hispa-8086 | 0.17 | PASAR por el puerto paralelo y un entorno en modo de texto | [docs/8086/HISPA-8086.md](8086/HISPA-8086.md) |
+| Hispa-386 | 0.9.33 (de pruebas) | Más comodidad en Hispa Ventanas y la oficina; red cifrada en las órdenes de DOS; nombres largos | este documento |
+| Hispa-486 | 0.9.33 (de pruebas) | Navegador completo con JavaScript, Direct3D y nombres largos | [docs/486/HISPA-486.md](486/HISPA-486.md) |
+| Hispa-Pentium | 0.8.16 | Lo que digan las pruebas de la 0.8.16 en las tabletas (0.8.17); touchpads I2C, Wi-Fi Intel con WPA2 | [docs/PENTIUM.md](PENTIUM.md) y [docs/pentium/METAS.md](pentium/METAS.md) |
+| Hispa-64 | 0.13.2 (de pruebas) | 4 procesadores en VirtualBox (0.13.3), la gráfica NVIDIA (etapa 14), juegos, oficina de 64 bits | [docs/64/HISPA-64.md](https://github.com/instcide-Es/hispados/blob/hispa64/docs/64/HISPA-64.md) (rama `hispa64`) |
+
+Después de Hispa-64 vendrá Hispa-ARM. El estado de todo, al día: [hispados.es/estado.html](https://hispados.es/estado.html). Las fases de abajo cuentan cómo se ha ido haciendo Hispa-386 y lo que le queda.
 
 ## 0.1 — Núcleo mínimo ✅
 
@@ -73,4 +85,4 @@ Herramientas previstas para el código Win16: **Open Watcom** (libre), que gener
 
 **Puente ya hecho: HispaBIOS** (una aplicación UEFI que hace de BIOS para arrancar Hispa-DOS tal cual en equipos sin CSM; va en `\EFI\BOOT` de la memoria USB). Ver [HISPABIOS.md](HISPABIOS.md): la 0.2 (18/11/2026) arregla la parada en un PC actual (la pila sin alinear en las llamadas al firmware), elige dónde poner la BIOS según la memoria baja que deje el firmware y, si algo falla, lo dice y guarda `HISPABIOS.LOG` en la memoria. Falta la prueba en ese equipo. La 0.4 (18/11/2026) da reloj a los equipos de Intel recientes, que traen el 8254 parado (Monovate 14.1): le quita el bloqueo y, si no, saca la IRQ 0 del HPET o del reloj CMOS.
 
-Muchos PCs modernos (más o menos desde 2020) ya no traen CSM (arranque de BIOS clásica). Acordado con Carlos (14/11/2026): **Hispa-DOS se queda con BIOS y CSM**, que es lo que tienen los equipos para los que existe; el arranque UEFI se hará **en Hispa 32**, de forma nativa (cargador UEFI propio y controladores propios de disco y pantalla), no con una BIOS prestada. Queda anotada como posible puente, sin compromiso, la opción de CSMWrap (SeaBIOS como CSM desde una aplicación UEFI), que obliga a quitar el Secure Boot y no funciona en todas las placas.
+Muchos PCs modernos (más o menos desde 2020) ya no traen CSM (arranque de BIOS clásica). Acordado con Carlos (14/11/2026): **Hispa-DOS se queda con BIOS y CSM**, que es lo que tienen los equipos para los que existe; el arranque UEFI se hará **en Hispa 32** (hoy, Hispa-Pentium, que desde la 0.8.9 ya arranca por UEFI de 64 y de 32 bits; e Hispa-64), de forma nativa (cargador UEFI propio y controladores propios de disco y pantalla), no con una BIOS prestada. Queda anotada como posible puente, sin compromiso, la opción de CSMWrap (SeaBIOS como CSM desde una aplicación UEFI), que obliga a quitar el Secure Boot y no funciona en todas las placas.

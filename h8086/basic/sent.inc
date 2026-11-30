@@ -469,7 +469,8 @@ lee_linea_cte:
         ret
 .otro:
         ; (por si viene como número normal)
-        jmp eval_ent
+        call eval_ent
+        ret
 
 ; ---- GOSUB ----
 sent_gosub:
@@ -1983,7 +1984,7 @@ a_palabra:
         mov cx, [di + AC_EXP]
         cmp cx, 16
         jg .mal
-        test cx, cx
+        cmp cx, 0
         jle .cero
         mov ax, [di + AC_M3]
         neg cx

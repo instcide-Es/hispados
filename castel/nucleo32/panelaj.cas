@@ -21,7 +21,7 @@ módulo Panelaj
     público constante AJ_TECLADO = 5            ; 0 EE. UU., 1 español, 2 latinoamericano
     público constante AJ_TECLADO_RETARDO = 6    ; 0 a 3: 250, 500, 750 o 1.000 ms
     público constante AJ_TECLADO_RITMO = 7      ; las letras por segundo al repetir (2 a 30)
-    público constante AJ_BLOQ_NUM = 8           ; Bloq Num al arrancar
+    público constante AJ_BLOQ_NUM = 8           ; Bloq Num al arrancar (0.8.10: 0 apagado; 1 encendido; 2 como lo dejó el firmware)
     público constante AJ_PANTALLA_APAGAR = 9    ; minutos sin tocar nada para apagar la pantalla (0: nunca)
     público constante AJ_BATERÍA_APAGAR = 10    ; % de batería (sin cable) al que se apaga el equipo (0: nunca)
     público constante AJ_BOTÓN = 11             ; el botón de encendido: 0 apagar, 1 preguntar, 2 nada
@@ -36,6 +36,24 @@ módulo Panelaj
     público constante AJ_HORA_ÚLTIMA = 20       ; la última puesta en hora por Internet (segundos desde el 1/1/2000)
     público constante AJ_HORA_ESTADO = 21       ; cómo fue (HORA_... de zonas.cas)
     público constante AJ_HORA_DESFASE = 22      ; lo que iba mal el reloj, en segundos (con signo)
+    ; (TOUCHPAD) el touchpad (preferencias.cas)
+    público constante AJ_TP_TOQUE = 23          ; 1: tocar para hacer clic
+    público constante AJ_TP_BORDE_V = 24        ; 1: el borde derecho, para desplazar
+    público constante AJ_TP_BORDE_H = 25        ; 1: el borde de abajo, a los lados
+    público constante AJ_TP_DOS_DEDOS = 26      ; 1: dos dedos, para desplazar
+    público constante AJ_TP_VELOCIDAD = 27      ; 1 a 10 (5)
+    público constante AJ_TP_ESCRIBIR = 28       ; no hacerle caso tras una tecla, en centésimas (0: siempre)
+    público constante AJ_TP_ZONA = 29           ; el ancho del borde, en % (4 a 20)
+    público constante AJ_TP_HAY = 30            ; (solo leer) 0 ninguno, 1 Synaptics, 2 Synaptics como ratón, 3 ALPS, 4 Elantech
+    público constante AJ_TP_GRABA = 31          ; grabar N segundos (1 a 60); 0, guardar TOUCHPAD.TXT; al leer, los que quedan; 1000 + octeto, inyectar (tp_simulado)
+    ; (TABLETA) la forma de uso y el teclado en pantalla
+    público constante AJ_FORMA = 32             ; 0 Escritorio, 1 Tableta, 2 Automático
+    público constante AJ_NO_PREGUNTAR = 33      ; 1: en Automático, no volver a preguntar
+    público constante AJ_LETRA_TABLETA = 34     ; 0 normal, 1 grande, 2 muy grande
+    público constante AJ_CORRECTOR = 35         ; 1: el teclado en pantalla propone palabras
+    público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro
+    público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
+    público constante AJ_HAY_FORMA = 38         ; (0.8.16; solo leer) 1: «Forma de uso» hace falta (una pantalla táctil...)
     público constante MAX_TEMAS = 6
     público constante SOLO_LEER = 0xFFFFFFFF
 

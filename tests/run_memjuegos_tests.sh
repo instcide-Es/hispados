@@ -232,7 +232,7 @@ c_hp() {
   check "memoria superior: 32 KB ( B000-B7FF)"
   arriba HSPDPMI
   arriba TECLADO
-  check "Teclado español instalado."
+  check "Teclado: español (SP) instalado."
   check "Remapeo de teclas de TECLAS.INI activo."
   check "SBPM terminado, fallos: 0"
 }

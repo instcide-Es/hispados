@@ -118,12 +118,13 @@ cp "$IMG" $T/f.img
 # sitio para los BMP grandes que se guardan (el disquete ya va lleno): fuera
 # los datos que Pintura no usa, sin tocar los módulos (la lista de accesos se
 # comprueba). Los dos que se guardan (COPIA.BMP y G2.BMP, 241 078 octetos)
-# piden unos 246 KB libres después de copiar los de prueba: se quita de sobra
+# piden unos 246 KB libres después de copiar los de prueba (HSPCD tampoco hace
+# falta: su CONFIG.SYS no lo carga; 0.9.33, HSPCD 0.2 ocupa 5 KB más): se quita de sobra
 # y se comprueba aquí, para que, si el disquete vuelve a crecer, la prueba lo
 # diga claro en vez de dar «No se ha podido guardar la imagen.»
 for f in ::HISPADOS/HISPA.WAV ::HISPADOS/JUEGOS/SMS/BUZO.SMS ::HISPADOS/JUEGOS/NES/HISPA1.NES ::HISPADOS/AUDICION.COM ::BIN/FSTEST.COM ::HISPADOS/EQUIPO.COM ::HISPADOS/HSPUSB.SYS \
     ::HISPADOS/HSPSND.COM ::HISPADOS/HSPRED.COM ::HISPADOS/CONFRED.COM ::HISPADOS/PING.COM ::HISPADOS/DESCARGA.COM ::HISPADOS/CONSOLA.COM ::HISPADOS/ACTUALIZ.COM \
-    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM; do
+    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM ::HISPADOS/HSPCD.SYS; do
   mdel -i $T/f.img $f > /dev/null 2>&1
 done
 mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
@@ -226,7 +227,7 @@ fi
   shot a18
   tecla tab spc; sleep 1                    # «No»
   shot a19
-  # ---- y salir de Hispa Ventanas con Pintura abierta ----
+  # ---- y salir de Hispa Ventanas con Pintura abierta (con cambios: pregunta) ----
   tecla ret; sleep 2.5
   arrastra 1 $(X 30) $(Y 30) $(X 90) $(Y 30)
   tecla alt-c ret; sleep 1                  # (y con la ventana de todos los colores)
@@ -234,6 +235,8 @@ fi
   aparca
   shot a20
   clic 756 13; sleep 1; tecla ret; sleep 2.5
+  shot a20p                                 # [0.9.31] con cambios: pregunta (WM_QUERYENDSESSION)
+  tecla tab spc; sleep 4                    # «No»: sale sin guardar
   shot a21
   send 'ECHO TRAS-SALIR'
   send 'BIN\XMSTEST' 2.5
@@ -241,7 +244,7 @@ fi
   mon quit
 } | run 240 -vga std
 
-check "Teclado español instalado."
+check "Teclado: español (SP) instalado."
 # -- el grupo: Pintura, con su nombre y su icono --
 chk $T/a1.ppm tam 800 600 marco 224 164 452 217 activa titulo 224 164 activa "Accesorios" \
   texto 262 343 0 8 fina "Pintura" px 284 304 1 "icono de Pintura: el marco de la hoja" \
@@ -314,6 +317,7 @@ chk $T/a20.ppm titulo 214 150 activa "Todos los colores" px 224 185 0 "el primer
   px 374 185 15 "el decimosexto: piedra" px 574 281 9 "el último del cubo: blanco" \
   px 650 161 4 "un clic en ella: primario, terracota" px 680 167 12 "y con el derecho: secundario, añil"
 # -- salida --
+chk $T/a20p.ppm busca 150 200 650 400 0 8 "La imagen tiene cambios sin guardar."
 chk $T/a21.ppm tam 720 400
 check "Hispa Ventanas ha terminado."
 check "TRAS-SALIR"
@@ -337,12 +341,13 @@ cp "$IMG" $T/f.img
 # sitio para los BMP grandes que se guardan (el disquete ya va lleno): fuera
 # los datos que Pintura no usa, sin tocar los módulos (la lista de accesos se
 # comprueba). Los dos que se guardan (COPIA.BMP y G2.BMP, 241 078 octetos)
-# piden unos 246 KB libres después de copiar los de prueba: se quita de sobra
+# piden unos 246 KB libres después de copiar los de prueba (HSPCD tampoco hace
+# falta: su CONFIG.SYS no lo carga; 0.9.33, HSPCD 0.2 ocupa 5 KB más): se quita de sobra
 # y se comprueba aquí, para que, si el disquete vuelve a crecer, la prueba lo
 # diga claro en vez de dar «No se ha podido guardar la imagen.»
 for f in ::HISPADOS/HISPA.WAV ::HISPADOS/JUEGOS/SMS/BUZO.SMS ::HISPADOS/JUEGOS/NES/HISPA1.NES ::HISPADOS/AUDICION.COM ::BIN/FSTEST.COM ::HISPADOS/EQUIPO.COM ::HISPADOS/HSPUSB.SYS \
     ::HISPADOS/HSPSND.COM ::HISPADOS/HSPRED.COM ::HISPADOS/CONFRED.COM ::HISPADOS/PING.COM ::HISPADOS/DESCARGA.COM ::HISPADOS/CONSOLA.COM ::HISPADOS/ACTUALIZ.COM \
-    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM; do
+    ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM ::HISPADOS/INSTALAR.COM ::HISPADOS/REVISAR.COM ::HISPADOS/HSPCD.SYS; do
   mdel -i $T/f.img $f > /dev/null 2>&1
 done
 mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS

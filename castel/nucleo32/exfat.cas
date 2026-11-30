@@ -1,0 +1,2025 @@
+; =============================================================================
+;  exfat.cas - el sistema de archivos exFAT (el de las tarjetas SD y las
+;  memorias USB de 64 GB en adelante), de leer y de escribir. Escrito desde
+;  cero con la norma que publica Microsoft («exFAT file system
+;  specification»).
+;
+;  Lo usa fat.cas, que lleva los archivos abiertos de todos los volúmenes:
+;  un volumen exFAT es uno más de los suyos (con «ext» = EXT_EXFAT en su
+;  ficha) y fat.cas pide aquí lo que hace falta. Lo de cada archivo abierto
+;  (su primer cluster, si va sin FAT, su tamaño de 64 bits, dónde está su
+;  conjunto de entradas) se guarda aquí, en la ficha del mismo número que
+;  su manejador en fat.cas. Todo se llama con el cerrojo de fat.cas tomado.
+;
+;  Lo que se entiende:
+;   - el sector de arranque (comprobado: su suma, los tamaños y los sitios),
+;     la FAT, el mapa de bits de los clusters (el que manda: un cluster está
+;     en uso si su bit está a 1) y la tabla de mayúsculas (comprimida, con
+;     su suma);
+;   - las carpetas: conjuntos de entradas de archivo (0x85), flujo (0xC0) y
+;     nombre (0xC1, 15 letras de UTF-16 cada una), con su suma; un conjunto
+;     con la suma mal no se ve (como manda la norma);
+;   - las cadenas sin FAT (NoFatChain: los clusters, seguidos) y con FAT; el
+;     tamaño de 64 bits (los archivos de más de 4 GB: los programas ven sus
+;     primeros 4 GB y no se pueden abrir para escribir, solo para vaciarlos);
+;     lo que va más allá de ValidDataLength se lee a cero.
+;  Al escribir: crear, escribir, alargar, cortar, borrar, cambiar de nombre
+;  (también de carpeta) y las carpetas. Un archivo nuevo va SIN FAT mientras
+;  sus clusters vayan seguidos; si no, se le hace la cadena en la FAT. El
+;  mapa de bits, la FAT y las sumas (la del conjunto y la del nombre) quedan
+;  siempre bien, y el volumen va marcado «sucio» (VolumeFlags) mientras hay
+;  algo a medias: se limpia al acabar (si ya lo estaba al montarlo, se deja,
+;  para que Windows lo revise). Lo que no se entiende (TexFAT, dos FAT, una
+;  revisión que no es la 1.x, la tabla de mayúsculas mal) se monta de solo
+;  lectura.
+;
+;  Un disco hecho para romper no cuelga ni se sale: todo tamaño, sitio y
+;  número de cluster se mira antes de usarlo; las cadenas no pasan de los
+;  clusters del volumen (un bucle en la FAT se corta); una carpeta, de 256 MB.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Exfat
+
+    importar Discos, Mem32, Textos32, Fecha, Nombres
+
+    ; (los mismos números que en fat.cas)
+    constante NO_HAY = 0xFFFFFFFF
+    constante MAL = 0xFFFFFFFC
+    constante DISCO_LLENO = 0xFFFFFFF8
+    constante YA_EXISTE = 0xFFFFFFF7
+    constante EN_USO = 0xFFFFFFF6
+    constante PROTEGIDO = 0xFFFFFFF5
+    constante NO_VACÍA = 0xFFFFFFF4
+    constante NOMBRE_MALO = 0xFFFFFFF3
+    constante ES_CARPETA = 0xFFFFFFF2
+    constante NO_CARPETA = 0xFFFFFFF1
+    constante PRIMER_ERROR = 0xFFFFFFF0
+    constante PARA_LEER = 0
+    constante PARA_ESCRIBIR = 1
+    constante PARA_CREAR = 2
+    constante PARA_AÑADIR = 3
+    constante SOLO_LECTURA = 0x01
+    constante CARPETA = 0x10
+    constante ARCHIVAR = 0x20
+
+    público constante MOTIVO_GRANDE = 3         ; (fat.cas) de más de 4 GB: no se abre para escribir
+
+    constante VOLS = 8                          ; (los de fat.cas: VOLÚMENES)
+    constante FICHAS = 16                       ; (los de fat.cas: MAX_ABIERTOS)
+    constante NINGUNO = 0xFFFFFFFF
+    constante MAYÚS = 0x600                     ; las letras de la tabla de mayúsculas que se guardan
+    constante MAX_SEC = 63                      ; lo más de entradas secundarias de un conjunto
+    constante MAX_CARPETA = 0x10000000          ; 256 MB: lo más que mide una carpeta
+    constante TOPE = 0xFFFFFFEF                 ; lo más que ve un programa de un archivo (fat.cas)
+    constante FIN = 0xFFFFFFFF                  ; el final de una cadena en la FAT
+    constante POR_ORDEN = 128                   ; los sectores de una lectura o escritura de golpe
+
+    tipo Vol = estructura
+        hay: bool
+        ro: bool                                ; de solo lectura (lo que no se entiende)
+        sucio_antes: bool                       ; ya estaba sucio al montarlo: no se limpia
+        sucio: bool                             ; se le ha puesto la marca de sucio
+        disco, base, total: nat32               ; el disco, dónde empieza y sus sectores (de 512)
+        csh: nat32                              ; sectores (de 512) de un cluster: 1 << csh
+        cbits: nat32                            ; octetos de un cluster: 1 << cbits
+        fat, fat_len: nat32                     ; la FAT (la activa): sector del volumen y cuántos
+        heap: nat32                             ; el sector del volumen del cluster 2
+        clusters: nat32                         ; ClusterCount (los hay del 2 al clusters + 1)
+        raíz, raíz_tam: nat32                   ; el primer cluster de la raíz y lo que mide
+        bm, bm_len: nat32                       ; el mapa de bits: su primer cluster y sus octetos
+        bm_ci, bm_cc: nat32                     ; por dónde va su cadena (cuál y qué cluster)
+        libres, pista: nat32
+        pct: nat32                              ; PercentInUse, como lo dejó quien lo montó
+    fin
+    variable vols: arreglo [VOLS] de Vol
+    variable mayús: arreglo [VOLS] de arreglo [MAYÚS] de nat16
+
+    ; una carpeta: su cadena, lo que mide y dónde está su conjunto (si no es la raíz)
+    tipo Dir = estructura
+        primero, tam: nat32
+        sin_fat, raíz: bool
+        ci, cc: nat32                           ; por dónde va su cadena
+        up_primero, up_tam, up_pos: nat32       ; la carpeta de arriba y dónde está en ella
+        up_sin_fat, up_raíz: bool
+    fin
+
+    ; un archivo o una carpeta abiertos (su número es el de su manejador en fat.cas)
+    tipo Ficha = estructura
+        usado, carpeta, escribe, cambiado, grande: bool
+        vol: nat32
+        primero: nat32
+        sin_fat: bool
+        tam, tam_alto, vdl, vdl_alto: nat32
+        atr: nat32
+        ci, cc: nat32                           ; por dónde va su cadena
+        d: Dir                                  ; la carpeta donde está su conjunto (o él mismo, una carpeta)
+        pos: nat32                              ; dónde está su conjunto en ella (NINGUNO: es la raíz)
+    fin
+    variable fichas: arreglo [FICHAS] de Ficha
+
+    ; los sectores en la memoria: uno de carpetas, uno de la FAT y uno del mapa de bits
+    variable sbuf: arreglo [512] de byte
+    variable sbuf_s: nat32 = 0xFFFFFFFF         ; (el sector del disco; y de qué disco)
+    variable sbuf_d: nat32 = 0xFFFFFFFF
+    variable fbuf: arreglo [512] de byte
+    variable fbuf_s: nat32 = 0xFFFFFFFF
+    variable fbuf_d: nat32 = 0xFFFFFFFF
+    variable fbuf_sucio: bool
+    variable bbuf: arreglo [512] de byte
+    variable bbuf_s: nat32 = 0xFFFFFFFF
+    variable bbuf_d: nat32 = 0xFFFFFFFF
+    variable bbuf_sucio: bool
+    variable xbuf: arreglo [512] de byte        ; un sector de datos
+    variable ceros: arreglo [4096] de byte
+    variable fallo: bool
+    público variable motivo: nat32              ; (fat.cas) por qué no se ha podido, si hay algo que decir
+
+    ; el último conjunto de entradas que se ha visto
+    variable h_set: arreglo [2048] de byte      ; (MAX_SEC + 1) * 32
+    variable h_pos, h_n: nat32                  ; dónde está y cuántas entradas tiene
+    variable h_nombre: arreglo [256] de nat16
+    variable h_largo: nat32
+    variable h_hueco: nat32                     ; el primer hueco de las entradas pedidas (NINGUNO: no hay)
+    variable h_fin: nat32                       ; dónde empieza el hueco del final de la carpeta
+    variable n437: arreglo [256] de byte        ; el nombre visto, en la 437
+    variable corto: arreglo [13] de byte
+    ; el nombre que se busca, en Unicode y con mayúsculas
+    variable q_nombre: arreglo [256] de nat16
+    variable q_437: arreglo [256] de byte
+    variable q_largo: nat32
+    variable q_corto: bool                      ; lleva «~»: también se mira el nombre corto
+
+    ; -------------------------------------------------------------------------
+    ;  Lo de siempre
+    ; -------------------------------------------------------------------------
+    función p16(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8)
+    fin
+
+    función p32(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
+    fin
+
+    función pon16(p: puntero a byte, v: nat32)
+        p[0] := v
+        p[1] := v >> 8
+    fin
+
+    función pon32(p: puntero a byte, v: nat32)
+        p[0] := v
+        p[1] := v >> 8
+        p[2] := v >> 16
+        p[3] := v >> 24
+    fin
+
+    función gira16(s: nat32): nat32
+        devolver ((s yb 1) << 15) ob (s >> 1)
+    fin
+
+    función gira32(s: nat32): nat32
+        devolver ((s yb 1) << 31) ob (s >> 1)
+    fin
+
+    función vale_cluster(v: nat32, c: nat32): bool
+        devolver c >= 2 y c - 2 < vols[v].clusters
+    fin
+
+    ; el sector del disco del sector «rel» del volumen (NINGUNO si se sale)
+    función absoluto(v: nat32, rel: nat32): nat32
+        si rel >= vols[v].total entonces
+            fallo := cierto
+            devolver NINGUNO
+        fin
+        devolver vols[v].base + rel
+    fin
+
+    ; el sector del volumen donde empieza el cluster c
+    función sector_cl(v: nat32, c: nat32): nat32
+        devolver vols[v].heap + ((c - 2) << vols[v].csh)
+    fin
+
+    ; el sector s (del disco) en sbuf
+    función trae(v: nat32, s: nat32): bool
+        si s = NINGUNO entonces devolver falso fin
+        si sbuf_s = s y sbuf_d = vols[v].disco entonces devolver cierto fin
+        sbuf_s := NINGUNO
+        si no leer_sectores(vols[v].disco, s, 1, sbuf) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        sbuf_s := s
+        sbuf_d := vols[v].disco
+        devolver cierto
+    fin
+
+    ; sbuf, a su sector
+    función guarda(v: nat32): bool
+        si sbuf_s = NINGUNO entonces devolver falso fin
+        si escribir_sectores(sbuf_d, sbuf_s, 1, sbuf) entonces devolver cierto fin
+        sbuf_s := NINGUNO
+        fallo := cierto
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La FAT y el mapa de bits
+    ; -------------------------------------------------------------------------
+    función fat_guarda()
+        si fbuf_sucio entonces
+            fbuf_sucio := falso
+            si no escribir_sectores(fbuf_d, fbuf_s, 1, fbuf) entonces fallo := cierto fin
+        fin
+    fin
+
+    función bm_guarda()
+        si bbuf_sucio entonces
+            bbuf_sucio := falso
+            si no escribir_sectores(bbuf_d, bbuf_s, 1, bbuf) entonces fallo := cierto fin
+        fin
+    fin
+
+    ; deja en fbuf el sector de la FAT con la entrada del cluster c
+    función fat_trae(v: nat32, c: nat32): bool
+        variable rel, s: nat32
+        rel := c >> 7
+        si rel >= vols[v].fat_len entonces
+            fallo := cierto
+            devolver falso
+        fin
+        s := absoluto(v, vols[v].fat + rel)
+        si s = NINGUNO entonces devolver falso fin
+        si fbuf_s = s y fbuf_d = vols[v].disco entonces devolver cierto fin
+        fat_guarda()
+        fbuf_s := NINGUNO
+        si no leer_sectores(vols[v].disco, s, 1, fbuf) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        fbuf_s := s
+        fbuf_d := vols[v].disco
+        devolver cierto
+    fin
+
+    función fat_de(v: nat32, c: nat32): nat32
+        si no fat_trae(v, c) entonces devolver 0xFFFFFFF7 fin
+        devolver p32(dirección(fbuf[(c yb 127) * 4]))
+    fin
+
+    función pon_fat(v: nat32, c: nat32, val: nat32)
+        si vols[v].ro entonces devolver fin
+        si no fat_trae(v, c) entonces devolver fin
+        pon32(dirección(fbuf[(c yb 127) * 4]), val)
+        fbuf_sucio := cierto
+    fin
+
+    ; el cluster número «índice» de una cadena (0 si se acaba antes, o va mal:
+    ; entonces, «fallo»). ci y cc: por dónde se iba (para no empezar cada vez)
+    función cluster_n(v: nat32, primero: nat32, sin_fat: bool, índice: nat32, ref ci: nat32, ref cc: nat32): nat32
+        variable n, pasos: nat32
+        si no vale_cluster(v, primero) entonces
+            fallo := cierto
+            devolver 0
+        fin
+        si índice >= vols[v].clusters entonces
+            fallo := cierto
+            devolver 0
+        fin
+        si sin_fat entonces
+            si primero - 2 + índice >= vols[v].clusters entonces
+                fallo := cierto
+                devolver 0
+            fin
+            devolver primero + índice
+        fin
+        si ci = NINGUNO o índice < ci o not_valido(v, cc) entonces
+            ci := 0
+            cc := primero
+        fin
+        pasos := 0
+        mientras ci < índice hacer
+            n := fat_de(v, cc)
+            si n = FIN entonces devolver 0 fin                 ; (se acaba)
+            si no vale_cluster(v, n) entonces
+                fallo := cierto
+                devolver 0
+            fin
+            cc := n
+            ci := ci + 1
+            pasos := pasos + 1
+            si pasos > vols[v].clusters entonces
+                fallo := cierto
+                devolver 0
+            fin
+        fin
+        devolver cc
+    fin
+
+    función not_valido(v: nat32, c: nat32): bool
+        devolver no vale_cluster(v, c)
+    fin
+
+    ; deja en bbuf el sector del mapa de bits del cluster c (y da su octeto dentro)
+    función bm_trae(v: nat32, c: nat32, ref oc: nat32): bool
+        variable i, sec, cl, s: nat32
+        i := (c - 2) >> 3
+        si i >= vols[v].bm_len entonces
+            fallo := cierto
+            devolver falso
+        fin
+        sec := i >> 9
+        cl := cluster_n(v, vols[v].bm, falso, sec >> vols[v].csh, vols[v].bm_ci, vols[v].bm_cc)
+        si cl = 0 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        s := absoluto(v, sector_cl(v, cl) + (sec yb ((1 << vols[v].csh) - 1)))
+        si s = NINGUNO entonces devolver falso fin
+        oc := i yb 511
+        si bbuf_s = s y bbuf_d = vols[v].disco entonces devolver cierto fin
+        bm_guarda()
+        bbuf_s := NINGUNO
+        si no leer_sectores(vols[v].disco, s, 1, bbuf) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        bbuf_s := s
+        bbuf_d := vols[v].disco
+        devolver cierto
+    fin
+
+    ; ¿está en uso el cluster c? (si el disco falla, sí: no se toca)
+    función en_uso(v: nat32, c: nat32): bool
+        variable oc: nat32
+        si no vale_cluster(v, c) entonces devolver cierto fin
+        si no bm_trae(v, c, oc) entonces devolver cierto fin
+        devolver bbuf[oc] yb (1 << ((c - 2) yb 7)) <> 0
+    fin
+
+    función pon_bit(v: nat32, c: nat32, uso: bool)
+        variable oc, m: nat32
+        si vols[v].ro o no vale_cluster(v, c) entonces devolver fin
+        si no bm_trae(v, c, oc) entonces devolver fin
+        m := 1 << ((c - 2) yb 7)
+        si uso entonces
+            si bbuf[oc] yb m = 0 y vols[v].libres <> NINGUNO y vols[v].libres > 0 entonces vols[v].libres := vols[v].libres - 1 fin
+            bbuf[oc] := bbuf[oc] ob m
+        sino
+            si bbuf[oc] yb m <> 0 y vols[v].libres <> NINGUNO entonces vols[v].libres := vols[v].libres + 1 fin
+            bbuf[oc] := bbuf[oc] yb (nob m)
+        fin
+        bbuf_sucio := cierto
+    fin
+
+    ; un cluster libre (desde la pista, dando la vuelta): 0 si no queda
+    función busca_libre(v: nat32): nat32
+        variable c, vistos, oc, b: nat32
+        c := vols[v].pista
+        si no vale_cluster(v, c) entonces c := 2 fin
+        vistos := 0
+        mientras vistos < vols[v].clusters hacer
+            si no bm_trae(v, c, oc) entonces devolver 0 fin
+            b := bbuf[oc]
+            si (c - 2) yb 7 = 0 y b = 0xFF y vistos + 8 <= vols[v].clusters y c + 8 - 2 <= vols[v].clusters entonces
+                c := c + 8
+                vistos := vistos + 8
+            sino
+                si b yb (1 << ((c - 2) yb 7)) = 0 entonces
+                    vols[v].pista := c + 1
+                    devolver c
+                fin
+                c := c + 1
+                vistos := vistos + 1
+            fin
+            si c - 2 >= vols[v].clusters entonces c := 2 fin
+        fin
+        devolver 0
+    fin
+
+    ; cuenta los clusters libres en el mapa de bits
+    función cuenta_libres(v: nat32)
+        variable c, oc, n, b, k: nat32
+        n := 0
+        c := 2
+        mientras c - 2 < vols[v].clusters hacer
+            si no bm_trae(v, c, oc) entonces devolver fin
+            b := bbuf[oc]
+            si (c - 2) yb 7 = 0 y c - 2 + 8 <= vols[v].clusters entonces
+                si b = 0 entonces
+                    n := n + 8
+                sino si b <> 0xFF entonces
+                    para k desde 0 hasta 7 hacer
+                        si b yb (1 << k) = 0 entonces n := n + 1 fin
+                    fin
+                fin
+                c := c + 8
+            sino
+                si b yb (1 << ((c - 2) yb 7)) = 0 entonces n := n + 1 fin
+                c := c + 1
+            fin
+        fin
+        vols[v].libres := n
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Sucio y limpio
+    ; -------------------------------------------------------------------------
+    ; pone (o quita) la marca de sucio en el sector de arranque (VolumeFlags,
+    ; el bit 1; y PercentInUse al quitarla). No van en la suma del arranque.
+    función marca(v: nat32, sucio: bool)
+        variable f, s: nat32
+        s := absoluto(v, 0)
+        si no trae(v, s) entonces devolver fin
+        f := p16(dirección(sbuf[106]))
+        si sucio entonces
+            f := f ob 2
+        sino
+            f := f yb (nob 2)
+            sbuf[112] := 0xFF
+            si vols[v].libres <> NINGUNO y vols[v].clusters > 0 y vols[v].libres <= vols[v].clusters entonces
+                si vols[v].clusters <= 40000000 entonces
+                    sbuf[112] := (vols[v].clusters - vols[v].libres) * 100 div vols[v].clusters
+                sino
+                    sbuf[112] := (vols[v].clusters - vols[v].libres) div (vols[v].clusters div 100)
+                fin
+            fin
+        fin
+        pon16(dirección(sbuf[106]), f)
+        guarda(v)
+        vols[v].sucio := sucio
+    fin
+
+    ; antes de cambiar algo del volumen
+    función ensucia(v: nat32)
+        si vols[v].sucio o vols[v].sucio_antes entonces devolver fin
+        marca(v, cierto)
+        asentar(vols[v].disco)
+    fin
+
+    ; al acabar de cambiar: lo pendiente, al disco; y si no queda nada abierto
+    ; para escribir en él, el volumen vuelve a estar limpio
+    función acaba(v: nat32)
+        variable i: nat32
+        fat_guarda()
+        bm_guarda()
+        si no vols[v].sucio entonces devolver fin
+        para i desde 0 hasta FICHAS - 1 hacer
+            si fichas[i].usado y fichas[i].vol = v y fichas[i].escribe entonces devolver fin
+        fin
+        asentar(vols[v].disco)
+        si fallo entonces devolver fin
+        marca(v, falso)
+        asentar(vols[v].disco)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Las carpetas
+    ; -------------------------------------------------------------------------
+    función upcase(v: nat32, u: nat32): nat32
+        si u < MAYÚS entonces devolver mayús[v][u] fin
+        devolver u
+    fin
+
+    función pon_raíz(v: nat32, ref d: Dir)
+        d.primero := vols[v].raíz
+        d.tam := vols[v].raíz_tam
+        d.sin_fat := falso
+        d.raíz := cierto
+        d.ci := NINGUNO
+        d.cc := 0
+        d.up_primero := 0
+        d.up_tam := 0
+        d.up_pos := NINGUNO
+        d.up_sin_fat := falso
+        d.up_raíz := falso
+    fin
+
+    ; el sector del disco donde está el octeto «pos» de la carpeta (NINGUNO:
+    ; se ha acabado; si va mal, además, «fallo»)
+    función dir_sector(v: nat32, ref d: Dir, pos: nat32): nat32
+        variable c: nat32
+        si pos >= d.tam o pos >= MAX_CARPETA entonces devolver NINGUNO fin
+        c := cluster_n(v, d.primero, d.sin_fat, pos >> vols[v].cbits, d.ci, d.cc)
+        si c = 0 entonces devolver NINGUNO fin
+        devolver absoluto(v, sector_cl(v, c) + ((pos >> 9) yb ((1 << vols[v].csh) - 1)))
+    fin
+
+    ; la entrada de la carpeta en «pos», a e (32 octetos). Falso si se ha acabado.
+    función lee_ent(v: nat32, ref d: Dir, pos: nat32, e: puntero a byte): bool
+        variable s: nat32
+        s := dir_sector(v, d, pos)
+        si s = NINGUNO entonces devolver falso fin
+        si no trae(v, s) entonces devolver falso fin
+        copiar_memoria(e, dirección(sbuf[pos yb 511]), 32)
+        devolver cierto
+    fin
+
+    ; escribe las n entradas de «set» en la carpeta, desde pos
+    función pon_ents(v: nat32, ref d: Dir, pos: nat32, set: puntero a byte, n: nat32): bool
+        variable k, s: nat32
+        k := 0
+        mientras k < n hacer
+            s := dir_sector(v, d, pos + k * 32)
+            si s = NINGUNO entonces
+                fallo := cierto
+                devolver falso
+            fin
+            si no trae(v, s) entonces devolver falso fin
+            copiar_memoria(dirección(sbuf[(pos + k * 32) yb 511]), set + k * 32, 32)
+            k := k + 1
+            ; (al pasar de sector, o al acabar: el sector, al disco)
+            si k = n o (pos + k * 32) yb 511 = 0 entonces
+                si no guarda(v) entonces devolver falso fin
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; la suma de un conjunto de n entradas (sin los octetos 2 y 3)
+    función suma_set(set: puntero a byte, n: nat32): nat32
+        variable i, s: nat32
+        s := 0
+        i := 0
+        mientras i < n * 32 hacer
+            si i <> 2 y i <> 3 entonces s := (gira16(s) + set[i]) yb 0xFFFF fin
+            i := i + 1
+        fin
+        devolver s
+    fin
+
+    ; la suma del nombre (de su forma en mayúsculas)
+    función suma_nombre(v: nat32, u: puntero a nat16, n: nat32): nat32
+        variable i, s, c: nat32
+        s := 0
+        para i desde 1 hasta n hacer
+            c := upcase(v, u[i - 1])
+            s := (gira16(s) + (c yb 0xFF)) yb 0xFFFF
+            s := (gira16(s) + (c >> 8)) yb 0xFFFF
+        fin
+        devolver s
+    fin
+
+    ; lee el conjunto que empieza en pos (una entrada 0x85) a h_set, y su
+    ; nombre a h_nombre. Falso si no vale (su suma, sus entradas...).
+    función lee_set(v: nat32, ref d: Dir, pos: nat32): bool
+        variable sec, k, nl, nn, i, t: nat32
+        si no lee_ent(v, d, pos, dirección(h_set[0])) entonces devolver falso fin
+        si h_set[0] <> 0x85 entonces devolver falso fin
+        sec := h_set[1]
+        si sec < 2 o sec > MAX_SEC entonces devolver falso fin
+        para k desde 1 hasta sec hacer
+            si no lee_ent(v, d, pos + k * 32, dirección(h_set[k * 32])) entonces devolver falso fin
+        fin
+        si h_set[32] <> 0xC0 entonces devolver falso fin
+        nl := h_set[32 + 3]
+        si nl = 0 entonces devolver falso fin
+        nn := (nl + 14) div 15
+        si nn + 1 > sec entonces devolver falso fin
+        para k desde 2 hasta sec hacer
+            t := h_set[k * 32]
+            si k <= nn + 1 entonces
+                si t <> 0xC1 entonces devolver falso fin
+            sino si t yb 0x80 = 0 o t yb 0x20 = 0 entonces
+                devolver falso                  ; (una secundaria crítica que no se conoce, o una que no está en uso)
+            fin
+        fin
+        si suma_set(dirección(h_set[0]), sec + 1) <> p16(dirección(h_set[2])) entonces devolver falso fin
+        para i desde 0 hasta nl - 1 hacer
+            h_nombre[i] := p16(dirección(h_set[64 + (i div 15) * 32 + 2 + (i mod 15) * 2]))
+        fin
+        h_largo := nl
+        h_n := sec + 1
+        h_pos := pos
+        devolver cierto
+    fin
+
+    ; prepara el nombre que se busca (t, n octetos de la 437)
+    función pon_busca(v: nat32, t: puntero a byte, n: nat32): bool
+        variable i: nat32
+        si n = 0 o n > 255 entonces devolver falso fin
+        q_corto := falso
+        para i desde 0 hasta n - 1 hacer
+            q_437[i] := t[i]
+            q_nombre[i] := upcase(v, de_437(t[i]))
+            si t[i] = '~' entonces q_corto := cierto fin
+        fin
+        q_437[n] := 0
+        q_largo := n
+        devolver cierto
+    fin
+
+    ; ¿es el de h_nombre el nombre que se busca?
+    función es_el_buscado(v: nat32): bool
+        variable i: nat32
+        variable bien: bool
+        si h_largo = q_largo entonces
+            bien := cierto
+            i := 0
+            mientras bien y i < q_largo hacer
+                si upcase(v, h_nombre[i]) <> q_nombre[i] entonces
+                    si no (q_437[i] = '_' y sin_437(h_nombre[i])) entonces bien := falso fin
+                fin
+                i := i + 1
+            fin
+            si bien entonces devolver cierto fin
+        fin
+        si q_corto entonces
+            de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
+            hazcorto(n437, corto)
+            devolver iguales_437(corto, q_437)
+        fin
+        devolver falso
+    fin
+
+    ; busca el nombre (t, n octetos) en la carpeta d. Si está, cierto (y lo
+    ; suyo en h_). Si no, deja en h_hueco dónde caben «necesita» entradas
+    ; seguidas (NINGUNO: no caben; h_fin, dónde empieza el hueco del final)
+    función busca_en(v: nat32, ref d: Dir, t: puntero a byte, n: nat32, necesita: nat32): bool
+        variable pos, hueco_ini, hueco_n, tipo_: nat32
+        variable e: arreglo [32] de byte
+        h_hueco := NINGUNO
+        h_fin := NINGUNO
+        si no pon_busca(v, t, n) entonces devolver falso fin
+        pos := 0
+        hueco_ini := NINGUNO
+        hueco_n := 0
+        mientras lee_ent(v, d, pos, dirección(e[0])) hacer
+            tipo_ := e[0]
+            si tipo_ = 0 entonces
+                ; el final: lo que queda de la carpeta está libre
+                si hueco_ini = NINGUNO entonces hueco_ini := pos fin
+                h_fin := hueco_ini
+                si h_hueco = NINGUNO y (d.tam - hueco_ini) div 32 >= necesita entonces h_hueco := hueco_ini fin
+                devolver falso
+            fin
+            si tipo_ yb 0x80 = 0 entonces
+                si hueco_ini = NINGUNO entonces
+                    hueco_ini := pos
+                    hueco_n := 0
+                fin
+                hueco_n := hueco_n + 1
+                si hueco_n >= necesita y h_hueco = NINGUNO entonces h_hueco := hueco_ini fin
+                pos := pos + 32
+            sino si tipo_ = 0x85 entonces
+                hueco_ini := NINGUNO
+                si lee_set(v, d, pos) entonces
+                    si es_el_buscado(v) entonces devolver cierto fin
+                    pos := pos + h_n * 32
+                sino
+                    si fallo entonces devolver falso fin
+                    pos := pos + 32
+                fin
+            sino
+                hueco_ini := NINGUNO
+                pos := pos + 32
+            fin
+        fin
+        ; (una carpeta llena hasta el final, sin entrada 0)
+        si hueco_ini <> NINGUNO entonces h_fin := hueco_ini sino h_fin := d.tam fin
+        devolver falso
+    fin
+
+    ; lo que dice el conjunto de h_set de su cadena
+    función set_primero(): nat32
+        devolver p32(dirección(h_set[32 + 20]))
+    fin
+
+    función set_sin_fat(): bool
+        devolver h_set[33] yb 2 <> 0
+    fin
+
+    función set_atr(): nat32
+        devolver p16(dirección(h_set[4]))
+    fin
+
+    ; la carpeta del conjunto de h_set (que está en d, en h_pos), a hijo
+    función entra(v: nat32, ref d: Dir, ref hijo: Dir)
+        hijo.primero := set_primero()
+        hijo.sin_fat := set_sin_fat()
+        hijo.tam := p32(dirección(h_set[32 + 24]))
+        si p32(dirección(h_set[32 + 28])) <> 0 o hijo.tam > MAX_CARPETA entonces hijo.tam := MAX_CARPETA fin
+        si hijo.primero = 0 entonces hijo.tam := 0 fin
+        hijo.raíz := falso
+        hijo.ci := NINGUNO
+        hijo.cc := 0
+        hijo.up_primero := d.primero
+        hijo.up_tam := d.tam
+        hijo.up_sin_fat := d.sin_fat
+        hijo.up_raíz := d.raíz
+        hijo.up_pos := h_pos
+    fin
+
+    ; la carpeta de arriba de d (donde está su conjunto), a up
+    función arriba(v: nat32, ref d: Dir, ref up: Dir)
+        up.primero := d.up_primero
+        up.tam := d.up_tam
+        up.sin_fat := d.up_sin_fat
+        up.raíz := d.up_raíz
+        si up.raíz entonces up.tam := vols[v].raíz_tam fin
+        up.ci := NINGUNO
+        up.cc := 0
+        up.up_pos := NINGUNO
+    fin
+
+    función es_barra(c: byte): bool
+        devolver c = '\\' o c = '/'
+    fin
+
+    ; recorre la ruta hasta la carpeta de su último trozo: d, la carpeta;
+    ; nombre y n, el último trozo (n = 0: la ruta es la raíz). Da 0 o un error.
+    función camina(v: nat32, ruta: puntero a byte, ref d: Dir, ref nombre: puntero a byte, ref n: nat32): nat32
+        variable p: puntero a byte
+        variable k, vueltas: nat32
+        variable hijo: Dir
+        pon_raíz(v, d)
+        p := ruta
+        si p[0] <> 0 y p[1] = ':' entonces p := p + 2 fin
+        n := 0
+        nombre := p
+        vueltas := 0
+        mientras cierto hacer
+            mientras es_barra(valor(p)) hacer p := p + 1 fin
+            si valor(p) = 0 entonces romper fin
+            k := 0
+            mientras p[k] <> 0 y no es_barra(p[k]) hacer k := k + 1 fin
+            si k = 1 y p[0] = '.' entonces
+                p := p + 1
+            sino
+                ; ¿es el último trozo?
+                si p[k] = 0 o (es_barra(p[k]) y sólo_barras(p + k)) entonces
+                    nombre := p
+                    n := k
+                    devolver 0
+                fin
+                vueltas := vueltas + 1
+                si vueltas > 64 entonces devolver NO_HAY fin
+                si no busca_en(v, d, p, k, 1) entonces
+                    si fallo entonces devolver MAL fin
+                    devolver NO_HAY
+                fin
+                si set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
+                entra(v, d, hijo)
+                copiar_memoria(puntero(dirección(d)), puntero(dirección(hijo)), tamaño(Dir))
+                p := p + k
+            fin
+        fin
+        devolver 0
+    fin
+
+    función sólo_barras(p: puntero a byte): bool
+        mientras valor(p) <> 0 hacer
+            si no es_barra(valor(p)) entonces devolver falso fin
+            p := p + 1
+        fin
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Dar y soltar clusters
+    ; -------------------------------------------------------------------------
+    ; da «cuántos» clusters más a la cadena (primero, sin_fat) que tiene
+    ; «tiene» (0: ninguno). Da cuántos ha podido dar. Si los nuevos no van
+    ; seguidos, la cadena pasa a ir por la FAT.
+    función crece(v: nat32, ref primero: nat32, ref sin_fat: bool, tiene: nat32, cuántos: nat32): nat32
+        variable último, nuevo, hechos, i, ci, cc: nat32
+        hechos := 0
+        último := 0
+        si tiene > 0 entonces
+            ci := NINGUNO
+            cc := 0
+            último := cluster_n(v, primero, sin_fat, tiene - 1, ci, cc)
+            si último = 0 entonces devolver 0 fin
+        fin
+        mientras hechos < cuántos hacer
+            nuevo := 0
+            si último <> 0 y vale_cluster(v, último + 1) entonces
+                si no en_uso(v, último + 1) entonces nuevo := último + 1 fin
+            fin
+            si nuevo = 0 entonces nuevo := busca_libre(v) fin
+            si nuevo = 0 o fallo entonces devolver hechos fin
+            pon_bit(v, nuevo, cierto)
+            si último = 0 entonces
+                primero := nuevo
+                sin_fat := cierto
+            sino
+                si sin_fat y nuevo <> último + 1 entonces
+                    ; ya no van seguidos: la cadena, a la FAT
+                    i := 0
+                    mientras i + 1 < tiene + hechos hacer
+                        pon_fat(v, primero + i, primero + i + 1)
+                        i := i + 1
+                    fin
+                    sin_fat := falso
+                fin
+                si no sin_fat entonces pon_fat(v, último, nuevo) fin
+            fin
+            si no sin_fat entonces pon_fat(v, nuevo, FIN) fin
+            último := nuevo
+            hechos := hechos + 1
+            si fallo entonces devolver hechos fin
+        fin
+        devolver hechos
+    fin
+
+    ; suelta los clusters de la cadena desde el número «desde» (los de antes
+    ; se quedan; el último de ellos, fin de cadena). «total»: los que tiene
+    ; (para una sin FAT)
+    función suelta(v: nat32, primero: nat32, sin_fat: bool, total: nat32, desde_: nat32)
+        variable c, n, pasos, ci, cc: nat32
+        si primero = 0 entonces devolver fin
+        si sin_fat entonces
+            n := desde_
+            mientras n < total y vale_cluster(v, primero + n) hacer
+                pon_bit(v, primero + n, falso)
+                n := n + 1
+            fin
+            devolver
+        fin
+        si desde_ = 0 entonces
+            c := primero
+        sino
+            ci := NINGUNO
+            cc := 0
+            n := cluster_n(v, primero, falso, desde_ - 1, ci, cc)
+            si n = 0 entonces devolver fin
+            c := fat_de(v, n)
+            pon_fat(v, n, FIN)
+        fin
+        pasos := 0
+        mientras vale_cluster(v, c) y pasos <= vols[v].clusters hacer
+            n := fat_de(v, c)
+            pon_bit(v, c, falso)
+            pon_fat(v, c, 0)
+            c := n
+            pasos := pasos + 1
+        fin
+    fin
+
+    ; el cluster c, a cero
+    función limpia_cl(v: nat32, c: nat32): bool
+        variable s, k, n: nat32
+        s := sector_cl(v, c)
+        n := 1 << vols[v].csh
+        mientras n > 0 hacer
+            k := n
+            si k > 8 entonces k := 8 fin
+            si absoluto(v, s + k - 1) = NINGUNO entonces devolver falso fin
+            si no escribir_sectores(vols[v].disco, vols[v].base + s, k, ceros) entonces
+                fallo := cierto
+                devolver falso
+            fin
+            s := s + k
+            n := n - k
+        fin
+        sbuf_s := NINGUNO
+        devolver cierto
+    fin
+
+    ; la carpeta d crece un cluster (a cero); si no es la raíz, su conjunto
+    ; (en la de arriba) lo dice. Da falso si no queda sitio.
+    función crece_dir(v: nat32, ref d: Dir): bool
+        variable tiene, viejo: nat32
+        variable sf: bool
+        variable up: Dir
+        si d.tam >= MAX_CARPETA - (1 << vols[v].cbits) entonces devolver falso fin
+        tiene := d.tam >> vols[v].cbits
+        viejo := d.primero
+        sf := d.sin_fat
+        si crece(v, d.primero, sf, tiene, 1) <> 1 entonces devolver falso fin
+        d.sin_fat := sf
+        d.ci := NINGUNO
+        si no limpia_cl(v, cluster_n(v, d.primero, d.sin_fat, tiene, d.ci, d.cc)) entonces devolver falso fin
+        d.tam := d.tam + (1 << vols[v].cbits)
+        si d.raíz entonces
+            vols[v].raíz_tam := d.tam
+            devolver cierto
+        fin
+        ; su conjunto, en la carpeta de arriba: el tamaño nuevo, la cadena
+        arriba(v, d, up)
+        si no lee_set(v, up, d.up_pos) entonces
+            fallo := cierto
+            devolver falso
+        fin
+        si p32(dirección(h_set[32 + 20])) <> viejo y viejo <> 0 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        h_set[33] := (h_set[33] yb (nob 2)) ob 1
+        si d.sin_fat entonces h_set[33] := h_set[33] ob 2 fin
+        pon32(dirección(h_set[32 + 20]), d.primero)
+        pon32(dirección(h_set[32 + 8]), d.tam)
+        pon32(dirección(h_set[32 + 12]), 0)
+        pon32(dirección(h_set[32 + 24]), d.tam)
+        pon32(dirección(h_set[32 + 28]), 0)
+        pon16(dirección(h_set[2]), suma_set(dirección(h_set[0]), h_n))
+        devolver pon_ents(v, up, d.up_pos, dirección(h_set[0]), h_n)
+    fin
+
+    ; ¿vale ese nombre (de la 437) para exFAT? Lo deja en Unicode en q_nombre
+    ; (sin pasar a mayúsculas: tal cual se guarda)
+    función nombre_vale(t: puntero a byte, n: nat32): bool
+        variable i, c: nat32
+        si n = 0 o n > 255 entonces devolver falso fin
+        si t[n - 1] = ' ' o t[n - 1] = '.' entonces devolver falso fin
+        si t[0] = ' ' entonces devolver falso fin
+        para i desde 0 hasta n - 1 hacer
+            c := t[i]
+            si c < 0x20 o c = '"' o c = '*' o c = '/' o c = ':' o c = '<' o c = '>' o c = '?' o c = '\\' o c = '|' o c = 0x7F entonces devolver falso fin
+            q_nombre[i] := de_437(c)
+        fin
+        q_largo := n
+        devolver cierto
+    fin
+
+    ; hace en h_set el conjunto de un archivo (o carpeta) nuevo con el
+    ; nombre de q_nombre (q_largo letras)
+    función hace_set(v: nat32, atr: nat32, primero: nat32, sin_fat: bool, tam: nat32)
+        variable nn, k, i, f, h, ts: nat32
+        nn := (q_largo + 14) div 15
+        h_n := 2 + nn
+        llenar(dirección(h_set[0]), h_n * 32, 0)
+        ahora(f, h)
+        ts := (f << 16) ob h
+        h_set[0] := 0x85
+        h_set[1] := 1 + nn
+        pon16(dirección(h_set[4]), atr)
+        pon32(dirección(h_set[8]), ts)
+        pon32(dirección(h_set[12]), ts)
+        pon32(dirección(h_set[16]), ts)
+        h_set[32] := 0xC0
+        h_set[33] := 1
+        si sin_fat entonces h_set[33] := 3 fin
+        h_set[35] := q_largo
+        pon16(dirección(h_set[36]), suma_nombre(v, dirección(q_nombre[0]), q_largo))
+        pon32(dirección(h_set[40]), tam)
+        pon32(dirección(h_set[52]), primero)
+        pon32(dirección(h_set[56]), tam)
+        para k desde 0 hasta nn - 1 hacer
+            h_set[64 + k * 32] := 0xC1
+            i := 0
+            mientras i < 15 y k * 15 + i < q_largo hacer
+                pon16(dirección(h_set[64 + k * 32 + 2 + i * 2]), q_nombre[k * 15 + i])
+                i := i + 1
+            fin
+        fin
+        pon16(dirección(h_set[2]), suma_set(dirección(h_set[0]), h_n))
+    fin
+
+    ; pone el conjunto de h_set (h_n entradas) en la carpeta d, en el hueco
+    ; que vio busca_en (creciendo la carpeta si hace falta). Deja en h_pos dónde.
+    función pon_set_nuevo(v: nat32, ref d: Dir): nat32
+        variable pos, vueltas: nat32
+        variable copia: arreglo [2048] de byte
+        variable n: nat32
+        n := h_n
+        copiar_memoria(dirección(copia[0]), dirección(h_set[0]), n * 32)
+        pos := h_hueco
+        si pos = NINGUNO entonces
+            pos := h_fin
+            si pos = NINGUNO entonces pos := d.tam fin
+            vueltas := 0
+            mientras (d.tam - pos) div 32 < n hacer
+                vueltas := vueltas + 1
+                si vueltas > 4 o no crece_dir(v, d) entonces
+                    si fallo entonces devolver MAL fin
+                    devolver DISCO_LLENO
+                fin
+            fin
+        fin
+        si no pon_ents(v, d, pos, dirección(copia[0]), n) entonces devolver MAL fin
+        copiar_memoria(dirección(h_set[0]), dirección(copia[0]), n * 32)
+        h_n := n
+        h_pos := pos
+        devolver 0
+    fin
+
+    ; tacha las n entradas del conjunto que está en pos (les quita el bit de en uso)
+    función tacha(v: nat32, ref d: Dir, pos: nat32, n: nat32): bool
+        variable k, s: nat32
+        k := 0
+        mientras k < n hacer
+            s := dir_sector(v, d, pos + k * 32)
+            si s = NINGUNO entonces devolver falso fin
+            si no trae(v, s) entonces devolver falso fin
+            sbuf[(pos + k * 32) yb 511] := sbuf[(pos + k * 32) yb 511] yb 0x7F
+            k := k + 1
+            si k = n o (pos + k * 32) yb 511 = 0 entonces
+                si no guarda(v) entonces devolver falso fin
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; ¿está abierto lo que tiene su conjunto en la carpeta d, en pos? (con
+    ; «escribiendo», solo si alguien lo tiene para escribir)
+    función abierto_en(v: nat32, ref d: Dir, pos: nat32, escribiendo: bool): bool
+        variable i: nat32
+        para i desde 0 hasta FICHAS - 1 hacer
+            si fichas[i].usado y fichas[i].vol = v y fichas[i].pos = pos y fichas[i].pos <> NINGUNO y fichas[i].d.primero = d.primero y (fichas[i].escribe o no escribiendo) entonces
+                si no fichas[i].carpeta entonces devolver cierto fin
+            fin
+            ; (una carpeta abierta: su conjunto es el de arriba)
+            si no escribiendo y fichas[i].usado y fichas[i].vol = v y fichas[i].carpeta y fichas[i].d.up_pos = pos y fichas[i].d.up_primero = d.primero y fichas[i].pos <> NINGUNO entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Montar
+    ; -------------------------------------------------------------------------
+    ; lee la tabla de mayúsculas (su cadena desde el cluster c, de «largo»
+    ; octetos, comprimida: 0xFFFF y un número son tantas letras que se quedan
+    ; como están). Falso si su suma no es «suma» (o no se puede leer).
+    función lee_mayús(v: nat32, c: nat32, largo: nat32, suma: nat32): bool
+        variable pos, s, ab, i, u, letra, tras, k, ci, cc, cl: nat32
+        variable fuera: bool
+        para i desde 0 hasta MAYÚS - 1 hacer mayús[v][i] := i fin
+        si largo < 2 o largo > 0x20000 entonces devolver falso fin
+        s := 0
+        letra := 0
+        tras := 0                               ; 1: lo siguiente es el número de 0xFFFF
+        ci := NINGUNO
+        cc := 0
+        pos := 0
+        fuera := falso
+        mientras pos < largo hacer
+            cl := cluster_n(v, c, falso, pos >> vols[v].cbits, ci, cc)
+            si cl = 0 entonces devolver falso fin
+            ab := absoluto(v, sector_cl(v, cl) + ((pos >> 9) yb ((1 << vols[v].csh) - 1)))
+            si no trae(v, ab) entonces devolver falso fin
+            k := 0
+            mientras k < 512 y pos < largo hacer
+                s := (gira32(s) + sbuf[k]) yb 0xFFFFFFFF
+                si k yb 1 = 1 entonces
+                    u := p16(dirección(sbuf[k - 1]))
+                    si tras = 1 entonces
+                        letra := letra + u
+                        tras := 0
+                    sino si u = 0xFFFF entonces
+                        tras := 1
+                    sino
+                        si letra < MAYÚS entonces mayús[v][letra] := u fin
+                        letra := letra + 1
+                    fin
+                fin
+                k := k + 1
+                pos := pos + 1
+            fin
+        fin
+        devolver s = suma
+    fin
+
+    ; mira si en el disco d, desde «inicio», hay un volumen exFAT; si lo hay,
+    ; queda como el volumen v. Deja su etiqueta (12 octetos, de la 437), sus
+    ; clusters y lo que mide cada uno (en sectores de 512); «ro»: de solo
+    ; lectura. Falso si no es exFAT (o no se entiende).
+    público función monta(v: nat32, d: nat32, inicio: nat32, etiqueta: puntero a byte, ref clusters: nat32, ref sc: nat32, ref ro: bool): bool
+        variable s, bps, spc, i, k, f, suma, pos, n, nf, alto, ab, t: nat32
+        variable e: arreglo [32] de byte
+        variable dr: Dir
+        variable hay_bm, hay_mayús: bool
+        variable u16: arreglo [11] de nat16
+        si v >= VOLS entonces devolver falso fin
+        vols[v].hay := falso
+        etiqueta[0] := 0
+        fallo := falso
+        sbuf_s := NINGUNO
+        fbuf_s := NINGUNO
+        bbuf_s := NINGUNO
+        fbuf_sucio := falso
+        bbuf_sucio := falso
+        si no leer_sectores(d, inicio, 1, sbuf) entonces devolver falso fin
+        si sbuf[510] <> 0x55 o sbuf[511] <> 0xAA entonces devolver falso fin
+        si sbuf[3] <> 'E' o sbuf[4] <> 'X' o sbuf[5] <> 'F' o sbuf[6] <> 'A' o sbuf[7] <> 'T' o sbuf[8] <> ' ' o sbuf[9] <> ' ' o sbuf[10] <> ' ' entonces devolver falso fin
+        para i desde 11 hasta 63 hacer
+            si sbuf[i] <> 0 entonces devolver falso fin
+        fin
+        bps := sbuf[108]
+        spc := sbuf[109]
+        si bps < 9 o bps > 12 o spc > 25 - bps entonces devolver falso fin
+        nf := sbuf[110]
+        si nf <> 1 y nf <> 2 entonces devolver falso fin
+        vols[v].disco := d
+        vols[v].base := inicio
+        vols[v].csh := bps - 9 + spc
+        vols[v].cbits := bps + spc
+        ; los sitios y los tamaños, en sectores de 512 (que no se pasen de 32 bits)
+        vols[v].total := 0xFFFFFFFF
+        si p32(dirección(sbuf[76])) = 0 y cabe_en_32(p32(dirección(sbuf[72])), bps - 9) entonces vols[v].total := p32(dirección(sbuf[72])) << (bps - 9) fin
+        si p32(dirección(sbuf[72])) = 0 y p32(dirección(sbuf[76])) = 0 entonces devolver falso fin
+        ; (que no pase del disco)
+        si inicio >= discos[d].sectores entonces devolver falso fin
+        si vols[v].total > discos[d].sectores - inicio entonces vols[v].total := discos[d].sectores - inicio fin
+        f := p32(dirección(sbuf[80]))
+        n := p32(dirección(sbuf[84]))
+        k := p32(dirección(sbuf[88]))
+        vols[v].clusters := p32(dirección(sbuf[92]))
+        vols[v].raíz := p32(dirección(sbuf[96]))
+        si no cabe_en_32(f, bps - 9) o no cabe_en_32(n, bps - 9) o no cabe_en_32(k, bps - 9) entonces devolver falso fin
+        si f < 24 o n = 0 entonces devolver falso fin
+        vols[v].fat := f << (bps - 9)
+        vols[v].fat_len := n << (bps - 9)
+        vols[v].heap := k << (bps - 9)
+        si vols[v].clusters = 0 o vols[v].clusters > 0xFFFFFFF5 entonces devolver falso fin
+        ; la FAT ha de caber (4 octetos por cluster, y los dos primeros)
+        si (vols[v].clusters + 2) div 128 + 1 > vols[v].fat_len + 1 entonces devolver falso fin
+        si vols[v].heap < vols[v].fat + vols[v].fat_len * nf entonces devolver falso fin
+        si vols[v].clusters > ((0xFFFFFFFF - vols[v].heap) >> vols[v].csh) entonces devolver falso fin
+        si vols[v].heap + (vols[v].clusters << vols[v].csh) > vols[v].total entonces
+            ; (un volumen que dice ser más grande que su disco: se monta de
+            ; solo lectura, hasta donde llega)
+            vols[v].ro := cierto
+        sino
+            vols[v].ro := falso
+        fin
+        f := p16(dirección(sbuf[106]))
+        si nf = 2 entonces
+            vols[v].ro := cierto                ; (TexFAT: dos FAT; se lee la activa)
+            si f yb 1 <> 0 entonces vols[v].fat := vols[v].fat + vols[v].fat_len fin
+        fin
+        si sbuf[105] <> 1 entonces vols[v].ro := cierto fin          ; (la revisión 1.x)
+        vols[v].sucio_antes := f yb 2 <> 0
+        vols[v].sucio := falso
+        si f yb 4 <> 0 entonces vols[v].ro := cierto fin             ; (MediaFailure)
+        vols[v].pct := sbuf[112]
+        ; la suma de los 11 primeros sectores, en el 12 (sin VolumeFlags ni PercentInUse)
+        suma := 0
+        para s desde 0 hasta 10 hacer
+            si no leer_sectores(d, inicio + (s << (bps - 9)), 1, xbuf) entonces devolver falso fin
+            para i desde 0 hasta 511 hacer
+                si s <> 0 o (i <> 106 y i <> 107 y i <> 112) entonces suma := (gira32(suma) + xbuf[i]) yb 0xFFFFFFFF fin
+            fin
+            ; (con sectores de más de 512, lo demás del sector)
+            si bps > 9 entonces
+                para t desde 1 hasta (1 << (bps - 9)) - 1 hacer
+                    si no leer_sectores(d, inicio + (s << (bps - 9)) + t, 1, xbuf) entonces devolver falso fin
+                    para i desde 0 hasta 511 hacer suma := (gira32(suma) + xbuf[i]) yb 0xFFFFFFFF fin
+                fin
+            fin
+        fin
+        si no leer_sectores(d, inicio + (11 << (bps - 9)), 1, xbuf) entonces devolver falso fin
+        si p32(dirección(xbuf[0])) <> suma entonces vols[v].ro := cierto fin
+        si no vale_cluster(v, vols[v].raíz) entonces devolver falso fin
+        vols[v].hay := cierto
+        vols[v].libres := NINGUNO
+        vols[v].pista := 2
+        vols[v].bm_ci := NINGUNO
+        vols[v].bm_cc := 0
+        ; lo que mide la raíz (su cadena, por la FAT)
+        n := 0
+        k := vols[v].raíz
+        mientras vale_cluster(v, k) y n < 0x10000000 >> vols[v].cbits hacer
+            n := n + 1
+            k := fat_de(v, k)
+        fin
+        si k <> FIN o n = 0 entonces
+            vols[v].hay := falso
+            devolver falso
+        fin
+        vols[v].raíz_tam := n << vols[v].cbits
+        ; la raíz: el mapa de bits, la tabla de mayúsculas y la etiqueta
+        pon_raíz(v, dr)
+        hay_bm := falso
+        hay_mayús := falso
+        pos := 0
+        mientras lee_ent(v, dr, pos, dirección(e[0])) y e[0] <> 0 hacer
+            si e[0] = 0x81 y no hay_bm y (e[1] yb 1 = 0 o nf = 2) entonces
+                vols[v].bm := p32(dirección(e[20]))
+                vols[v].bm_len := p32(dirección(e[24]))
+                si p32(dirección(e[28])) <> 0 entonces vols[v].bm_len := 0 fin
+                hay_bm := vale_cluster(v, vols[v].bm) y vols[v].bm_len >= (vols[v].clusters + 7) div 8
+            sino si e[0] = 0x82 y no hay_mayús entonces
+                hay_mayús := cierto
+                ; (el sector de la raíz que había en sbuf se pierde: luego se vuelve a leer)
+                alto := p32(dirección(e[28]))
+                si alto <> 0 o no lee_mayús(v, p32(dirección(e[20])), p32(dirección(e[24])), p32(dirección(e[4]))) entonces
+                    vols[v].ro := cierto
+                fin
+                fallo := falso
+            sino si e[0] = 0x83 entonces
+                k := e[1]
+                si k > 11 entonces k := 11 fin
+                para i desde 0 hasta 10 hacer u16[i] := p16(dirección(e[2 + i * 2])) fin
+                de_utf16(dirección(u16[0]), k, etiqueta, 12)
+            fin
+            pos := pos + 32
+            si pos >= 0x10000 entonces romper fin
+        fin
+        si no hay_bm entonces
+            vols[v].hay := falso
+            devolver falso
+        fin
+        si no hay_mayús entonces
+            ; (sin tabla: la de las letras latinas, y de solo lectura)
+            para i desde 0 hasta MAYÚS - 1 hacer
+                mayús[v][i] := i
+                si (i >= 'a' y i <= 'z') o (i >= 0xE0 y i <= 0xFE y i <> 0xF7) entonces mayús[v][i] := i - 32 fin
+            fin
+            vols[v].ro := cierto
+        fin
+        si fallo entonces
+            vols[v].hay := falso
+            devolver falso
+        fin
+        clusters := vols[v].clusters
+        sc := 1 << vols[v].csh
+        ro := vols[v].ro
+        devolver cierto
+    fin
+
+    ; ¿cabe x << sh en 32 bits? (sh, de 0 a 3)
+    función cabe_en_32(x: nat32, sh: nat32): bool
+        si sh = 0 entonces devolver cierto fin
+        devolver x >> (32 - sh) = 0
+    fin
+
+    ; ¿estaba sucio al montarlo? (no se cerró bien la última vez)
+    público función sucio(v: nat32): bool
+        si v >= VOLS entonces devolver falso fin
+        devolver vols[v].hay y vols[v].sucio_antes
+    fin
+
+    ; el volumen v ya no está: lo que hubiera de él en la memoria no vale
+    público función olvida(v: nat32)
+        variable i: nat32
+        si v >= VOLS entonces devolver fin
+        si vols[v].hay entonces
+            si sbuf_d = vols[v].disco entonces sbuf_s := NINGUNO fin
+            si fbuf_d = vols[v].disco entonces
+                fbuf_s := NINGUNO
+                fbuf_sucio := falso
+            fin
+            si bbuf_d = vols[v].disco entonces
+                bbuf_s := NINGUNO
+                bbuf_sucio := falso
+            fin
+        fin
+        vols[v].hay := falso
+        para i desde 0 hasta FICHAS - 1 hacer
+            si fichas[i].vol = v entonces fichas[i].usado := falso fin
+        fin
+    fin
+
+    ; «quitar con seguridad»: lo pendiente de los archivos abiertos para
+    ; escribir, al disco, y el volumen, limpio
+    público función retira(v: nat32)
+        variable i: nat32
+        si v >= VOLS entonces devolver fin
+        si no vols[v].hay entonces devolver fin
+        fallo := falso
+        para i desde 0 hasta FICHAS - 1 hacer
+            si fichas[i].usado y fichas[i].vol = v entonces
+                si fichas[i].escribe entonces pon_ficha(i) fin
+                fichas[i].escribe := falso
+            fin
+        fin
+        acaba(v)
+    fin
+
+    ; los clusters libres (con «pronto», si no se saben y el volumen es
+    ; grande, se calculan de PercentInUse, o NINGUNO)
+    público función libres(v: nat32, pronto: bool): nat32
+        si v >= VOLS entonces devolver NINGUNO fin
+        si no vols[v].hay entonces devolver NINGUNO fin
+        si vols[v].libres = NINGUNO entonces
+            si pronto y vols[v].clusters > 300000 entonces
+                si vols[v].pct <= 100 entonces devolver vols[v].clusters div 100 * (100 - vols[v].pct) fin
+                devolver NINGUNO
+            fin
+            fallo := falso
+            cuenta_libres(v)
+        fin
+        devolver vols[v].libres
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los archivos abiertos
+    ; -------------------------------------------------------------------------
+    ; lo que mide el archivo de la ficha i, para fat.cas (no más de TOPE)
+    público función tamaño_de(i: nat32): nat32
+        si i >= FICHAS entonces devolver 0 fin
+        si fichas[i].carpeta entonces devolver 0 fin
+        si fichas[i].tam_alto <> 0 o fichas[i].tam > TOPE entonces devolver TOPE fin
+        devolver fichas[i].tam
+    fin
+
+    ; los clusters que tiene un archivo de ese tamaño (de 64 bits)
+    función clusters_de(v: nat32, tam: nat32, alto: nat32): nat32
+        variable b, n: nat32
+        b := vols[v].cbits
+        n := (tam >> b) ob (alto << (32 - b))
+        si tam yb ((1 << b) - 1) <> 0 entonces n := n + 1 fin
+        devolver n
+    fin
+
+    ; la ficha i, con el conjunto de h_set (que está en la carpeta d, en h_pos)
+    función llena_ficha(i: nat32, v: nat32, ref d: Dir)
+        llenar(puntero(dirección(fichas[i])), tamaño(Ficha), 0)
+        fichas[i].vol := v
+        fichas[i].atr := set_atr()
+        fichas[i].carpeta := fichas[i].atr yb CARPETA <> 0
+        fichas[i].primero := set_primero()
+        fichas[i].sin_fat := set_sin_fat()
+        fichas[i].vdl := p32(dirección(h_set[32 + 8]))
+        fichas[i].vdl_alto := p32(dirección(h_set[32 + 12]))
+        fichas[i].tam := p32(dirección(h_set[32 + 24]))
+        fichas[i].tam_alto := p32(dirección(h_set[32 + 28]))
+        ; (lo válido no pasa de lo que mide)
+        si fichas[i].vdl_alto > fichas[i].tam_alto o (fichas[i].vdl_alto = fichas[i].tam_alto y fichas[i].vdl > fichas[i].tam) entonces
+            fichas[i].vdl := fichas[i].tam
+            fichas[i].vdl_alto := fichas[i].tam_alto
+        fin
+        si fichas[i].primero = 0 entonces
+            fichas[i].tam := 0
+            fichas[i].tam_alto := 0
+            fichas[i].vdl := 0
+            fichas[i].vdl_alto := 0
+        fin
+        fichas[i].grande := fichas[i].tam_alto <> 0 o fichas[i].tam > TOPE
+        fichas[i].ci := NINGUNO
+        fichas[i].pos := h_pos
+        si fichas[i].carpeta entonces
+            entra(v, d, fichas[i].d)
+        sino
+            copiar_memoria(puntero(dirección(fichas[i].d)), puntero(dirección(d)), tamaño(Dir))
+        fin
+    fin
+
+    ; pone al día el conjunto del archivo de la ficha i (su cadena, su
+    ; tamaño, la hora): al cerrarlo, al cortarlo
+    función pon_ficha(i: nat32)
+        variable v, f, h, ts: nat32
+        si no fichas[i].cambiado entonces devolver fin
+        v := fichas[i].vol
+        si no lee_set(v, fichas[i].d, fichas[i].pos) entonces
+            fallo := cierto
+            devolver
+        fin
+        h_set[33] := 1
+        si fichas[i].sin_fat y fichas[i].primero <> 0 entonces h_set[33] := 3 fin
+        pon32(dirección(h_set[32 + 8]), fichas[i].vdl)
+        pon32(dirección(h_set[32 + 12]), fichas[i].vdl_alto)
+        pon32(dirección(h_set[32 + 20]), fichas[i].primero)
+        pon32(dirección(h_set[32 + 24]), fichas[i].tam)
+        pon32(dirección(h_set[32 + 28]), fichas[i].tam_alto)
+        ahora(f, h)
+        ts := (f << 16) ob h
+        pon32(dirección(h_set[12]), ts)
+        pon32(dirección(h_set[16]), ts)
+        h_set[21] := 0
+        h_set[23] := 0
+        h_set[24] := 0
+        pon16(dirección(h_set[4]), p16(dirección(h_set[4])) ob ARCHIVAR)
+        pon16(dirección(h_set[2]), suma_set(dirección(h_set[0]), h_n))
+        si pon_ents(v, fichas[i].d, fichas[i].pos, dirección(h_set[0]), h_n) entonces fichas[i].cambiado := falso fin
+    fin
+
+    ; abre (o crea) lo de la ruta, en la ficha i. Da 0 (y su tamaño, si es
+    ; una carpeta y sus atributos) o un error.
+    público función abre(v: nat32, ruta: puntero a byte, modo: nat32, i: nat32, ref tam: nat32, ref carpeta: bool, ref atr: nat32): nat32
+        variable d: Dir
+        variable nombre: puntero a byte
+        variable n, r, total: nat32
+        si v >= VOLS o i >= FICHAS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        si modo <> PARA_LEER y vols[v].ro entonces devolver PROTEGIDO fin
+        fallo := falso
+        motivo := 0
+        r := camina(v, ruta, d, nombre, n)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces
+            ; la raíz
+            si modo <> PARA_LEER entonces devolver ES_CARPETA fin
+            llenar(puntero(dirección(fichas[i])), tamaño(Ficha), 0)
+            fichas[i].vol := v
+            fichas[i].carpeta := cierto
+            fichas[i].atr := CARPETA
+            copiar_memoria(puntero(dirección(fichas[i].d)), puntero(dirección(d)), tamaño(Dir))
+            fichas[i].pos := NINGUNO
+            fichas[i].usado := cierto
+            tam := 0
+            carpeta := cierto
+            atr := CARPETA
+            devolver 0
+        fin
+        si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces
+            si modo = PARA_LEER entonces
+                si abierto_en(v, d, h_pos, cierto) entonces devolver EN_USO fin
+                llena_ficha(i, v, d)
+            sino
+                si set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
+                si set_atr() yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
+                si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
+                llena_ficha(i, v, d)
+                si fichas[i].grande y modo <> PARA_CREAR entonces
+                    motivo := MOTIVO_GRANDE
+                    devolver PROTEGIDO
+                fin
+                ensucia(v)
+                fichas[i].escribe := cierto
+                si modo = PARA_CREAR entonces
+                    total := clusters_de(v, fichas[i].tam, fichas[i].tam_alto)
+                    suelta(v, fichas[i].primero, fichas[i].sin_fat, total, 0)
+                    fichas[i].primero := 0
+                    fichas[i].sin_fat := falso
+                    fichas[i].tam := 0
+                    fichas[i].tam_alto := 0
+                    fichas[i].vdl := 0
+                    fichas[i].vdl_alto := 0
+                    fichas[i].grande := falso
+                    fichas[i].cambiado := cierto
+                    pon_ficha(i)
+                    fichas[i].cambiado := cierto
+                sino si fichas[i].vdl < fichas[i].tam entonces
+                    ; lo que va más allá de lo válido, a cero de verdad (si
+                    ; no, al escribir se vería lo que hubiera en el disco)
+                    fichas[i].usado := cierto
+                    si escribe_en(i, fichas[i].vdl, nulo, fichas[i].tam - fichas[i].vdl) = MAL entonces
+                        fichas[i].usado := falso
+                        acaba(v)
+                        devolver MAL
+                    fin
+                fin
+                acaba(v)
+                si fallo entonces devolver MAL fin
+            fin
+        sino
+            si fallo entonces devolver MAL fin
+            si modo = PARA_LEER o modo = PARA_ESCRIBIR entonces devolver NO_HAY fin
+            si n = 1 y nombre[0] = '.' entonces devolver NOMBRE_MALO fin
+            si n = 2 y nombre[0] = '.' y nombre[1] = '.' entonces devolver NOMBRE_MALO fin
+            si no nombre_vale(nombre, n) entonces devolver NOMBRE_MALO fin
+            ensucia(v)
+            hace_set(v, ARCHIVAR, 0, falso, 0)
+            r := pon_set_nuevo(v, d)
+            si r <> 0 entonces
+                acaba(v)
+                devolver r
+            fin
+            llena_ficha(i, v, d)
+            fichas[i].escribe := cierto
+            fichas[i].usado := cierto
+            acaba(v)
+            si fallo entonces
+                fichas[i].usado := falso
+                devolver MAL
+            fin
+        fin
+        fichas[i].usado := cierto
+        tam := tamaño_de(i)
+        carpeta := fichas[i].carpeta
+        atr := fichas[i].atr
+        devolver 0
+    fin
+
+    ; lee hasta n octetos del archivo de la ficha i, desde pos. Da los leídos, o MAL.
+    público función lee(i: nat32, pos: nat32, destino: puntero a byte, n: nat32): nat32
+        variable v, hecho, c, dentro, k, s, válido, tam: nat32
+        si i >= FICHAS entonces devolver MAL fin
+        si no fichas[i].usado o fichas[i].carpeta entonces devolver MAL fin
+        v := fichas[i].vol
+        si no vols[v].hay entonces devolver MAL fin
+        fallo := falso
+        tam := tamaño_de(i)
+        si pos >= tam entonces devolver 0 fin
+        si n > tam - pos entonces n := tam - pos fin
+        válido := fichas[i].vdl
+        si fichas[i].vdl_alto <> 0 o válido > TOPE entonces válido := TOPE + 1 fin
+        hecho := 0
+        mientras hecho < n hacer
+            si pos >= válido entonces
+                ; más allá de lo válido: a cero
+                llenar(destino + hecho, n - hecho, 0)
+                devolver n
+            fin
+            c := cluster_n(v, fichas[i].primero, fichas[i].sin_fat, pos >> vols[v].cbits, fichas[i].ci, fichas[i].cc)
+            si c = 0 entonces devolver MAL fin
+            dentro := pos yb ((1 << vols[v].cbits) - 1)
+            s := absoluto(v, sector_cl(v, c) + (dentro >> 9))
+            si s = NINGUNO entonces devolver MAL fin
+            k := n - hecho
+            si k > válido - pos entonces k := válido - pos fin
+            si pos yb 511 = 0 y k >= 512 entonces
+                ; sectores enteros, derechos a destino (hasta el final del cluster)
+                k := k >> 9
+                si k > ((1 << vols[v].cbits) - dentro) >> 9 entonces k := ((1 << vols[v].cbits) - dentro) >> 9 fin
+                si k > POR_ORDEN entonces k := POR_ORDEN fin
+                si absoluto(v, s - vols[v].base + k - 1) = NINGUNO entonces devolver MAL fin
+                si no leer_sectores(vols[v].disco, s, k, destino + hecho) entonces devolver MAL fin
+                k := k << 9
+            sino
+                si no leer_sectores(vols[v].disco, s, 1, xbuf) entonces devolver MAL fin
+                si k > 512 - (pos yb 511) entonces k := 512 - (pos yb 511) fin
+                copiar_memoria(destino + hecho, dirección(xbuf[pos yb 511]), k)
+            fin
+            hecho := hecho + k
+            pos := pos + k
+        fin
+        devolver hecho
+    fin
+
+    ; escribe n octetos (de origen; nulo: ceros) en el archivo de la ficha i,
+    ; desde pos (si está más allá del final, lo de en medio, a cero). Da los
+    ; escritos (menos si el disco se llena), o MAL.
+    público función escribe(i: nat32, pos: nat32, origen: puntero a byte, n: nat32): nat32
+        variable v, r: nat32
+        si i >= FICHAS entonces devolver MAL fin
+        si no fichas[i].usado o fichas[i].carpeta o no fichas[i].escribe entonces devolver MAL fin
+        v := fichas[i].vol
+        si no vols[v].hay o vols[v].ro entonces devolver MAL fin
+        fallo := falso
+        ensucia(v)
+        si pos > fichas[i].tam entonces
+            r := escribe_en(i, fichas[i].tam, nulo, pos - fichas[i].tam)
+            si r = MAL o fichas[i].tam < pos entonces
+                acaba(v)
+                si r = MAL entonces devolver MAL fin
+                devolver 0
+            fin
+        fin
+        r := escribe_en(i, pos, origen, n)
+        fat_guarda()
+        bm_guarda()
+        devolver r
+    fin
+
+    ; (lo de escribe, sin mirar nada)
+    función escribe_en(i: nat32, pos: nat32, origen: puntero a byte, n: nat32): nat32
+        variable v, fin_, tiene, quiere, dados, cap, hecho, c, dentro, k, s, cs: nat32
+        variable sf: bool
+        v := fichas[i].vol
+        si n = 0 entonces devolver 0 fin
+        si pos > TOPE entonces devolver 0 fin
+        si n > TOPE - pos entonces n := TOPE - pos fin
+        cs := 1 << vols[v].cbits
+        fin_ := pos + n
+        tiene := clusters_de(v, fichas[i].tam, 0)
+        quiere := clusters_de(v, fin_, 0)
+        si quiere > tiene entonces
+            sf := fichas[i].sin_fat
+            dados := crece(v, fichas[i].primero, sf, tiene, quiere - tiene)
+            fichas[i].sin_fat := sf
+            fichas[i].ci := NINGUNO
+            fichas[i].cambiado := cierto
+            si fallo entonces devolver MAL fin
+            si tiene + dados = 0 entonces devolver 0 fin
+            cap := 0xFFFFFFFF
+            si tiene + dados <= (0xFFFFFFFF >> vols[v].cbits) entonces cap := (tiene + dados) << vols[v].cbits fin
+            si fin_ > cap entonces
+                si pos >= cap entonces devolver 0 fin
+                n := cap - pos
+                fin_ := cap
+            fin
+        fin
+        hecho := 0
+        mientras hecho < n hacer
+            c := cluster_n(v, fichas[i].primero, fichas[i].sin_fat, pos >> vols[v].cbits, fichas[i].ci, fichas[i].cc)
+            si c = 0 entonces devolver MAL fin
+            dentro := pos yb (cs - 1)
+            s := absoluto(v, sector_cl(v, c) + (dentro >> 9))
+            si s = NINGUNO entonces devolver MAL fin
+            k := n - hecho
+            si pos yb 511 = 0 y k >= 512 entonces
+                k := k >> 9
+                si k > (cs - dentro) >> 9 entonces k := (cs - dentro) >> 9 fin
+                si origen = nulo y k > 8 entonces k := 8 fin
+                si k > POR_ORDEN entonces k := POR_ORDEN fin
+                si absoluto(v, s - vols[v].base + k - 1) = NINGUNO entonces devolver MAL fin
+                si origen = nulo entonces
+                    si no escribir_sectores(vols[v].disco, s, k, ceros) entonces
+                        fallo := cierto
+                        devolver MAL
+                    fin
+                sino
+                    si no escribir_sectores(vols[v].disco, s, k, origen + hecho) entonces
+                        fallo := cierto
+                        devolver MAL
+                    fin
+                fin
+                k := k << 9
+            sino
+                ; un trozo de sector: se lee, se cambia y se escribe
+                si no leer_sectores(vols[v].disco, s, 1, xbuf) entonces
+                    fallo := cierto
+                    devolver MAL
+                fin
+                si k > 512 - (pos yb 511) entonces k := 512 - (pos yb 511) fin
+                si origen = nulo entonces
+                    llenar(dirección(xbuf[pos yb 511]), k, 0)
+                sino
+                    copiar_memoria(dirección(xbuf[pos yb 511]), origen + hecho, k)
+                fin
+                si no escribir_sectores(vols[v].disco, s, 1, xbuf) entonces
+                    fallo := cierto
+                    devolver MAL
+                fin
+            fin
+            hecho := hecho + k
+            pos := pos + k
+            si pos > fichas[i].tam entonces
+                fichas[i].tam := pos
+                fichas[i].vdl := pos
+                fichas[i].cambiado := cierto
+            fin
+        fin
+        si fichas[i].vdl < fichas[i].tam entonces fichas[i].vdl := fichas[i].tam fin
+        fichas[i].cambiado := cierto
+        devolver hecho
+    fin
+
+    ; deja el archivo de la ficha i con «nuevo» octetos (lo corta, o lo
+    ; alarga con ceros). Da 0, DISCO_LLENO o MAL.
+    público función corta(i: nat32, nuevo: nat32): nat32
+        variable v, tiene, queda, r: nat32
+        si i >= FICHAS entonces devolver MAL fin
+        si no fichas[i].usado o fichas[i].carpeta o no fichas[i].escribe entonces devolver MAL fin
+        v := fichas[i].vol
+        si no vols[v].hay o vols[v].ro entonces devolver MAL fin
+        fallo := falso
+        ensucia(v)
+        si nuevo > fichas[i].tam entonces
+            r := escribe_en(i, fichas[i].tam, nulo, nuevo - fichas[i].tam)
+            pon_ficha(i)
+            acaba(v)
+            si r = MAL o fallo entonces devolver MAL fin
+            si fichas[i].tam < nuevo entonces devolver DISCO_LLENO fin
+            devolver 0
+        fin
+        tiene := clusters_de(v, fichas[i].tam, 0)
+        queda := clusters_de(v, nuevo, 0)
+        si queda < tiene entonces suelta(v, fichas[i].primero, fichas[i].sin_fat, tiene, queda) fin
+        si queda = 0 entonces
+            fichas[i].primero := 0
+            fichas[i].sin_fat := falso
+        fin
+        fichas[i].tam := nuevo
+        fichas[i].vdl := nuevo
+        fichas[i].ci := NINGUNO
+        fichas[i].cambiado := cierto
+        pon_ficha(i)
+        acaba(v)
+        si fallo entonces devolver MAL fin
+        devolver 0
+    fin
+
+    ; cierra la ficha i: lo que haya cambiado, a su conjunto. Falso si falla el disco.
+    público función cierra(i: nat32): bool
+        variable v: nat32
+        si i >= FICHAS entonces devolver falso fin
+        si no fichas[i].usado entonces devolver cierto fin
+        v := fichas[i].vol
+        fallo := falso
+        si fichas[i].escribe y vols[v].hay entonces
+            pon_ficha(i)
+            fichas[i].escribe := falso
+            acaba(v)
+        fin
+        fichas[i].usado := falso
+        devolver no fallo
+    fin
+
+    ; la ficha i se suelta sin más (su volumen se ha ido)
+    público función suelta_ficha(i: nat32)
+        si i < FICHAS entonces fichas[i].usado := falso fin
+    fin
+
+    ; la entrada siguiente de la carpeta de la ficha i, desde pos: la deja
+    ; en e (una Entrada de fat.cas, 32 octetos) y su nombre largo en
+    ; nombre_largo (si no es nulo; caben «cabe»). Da 1, 0 si se han acabado, o MAL.
+    público función entrada(i: nat32, ref pos: nat32, e: puntero a byte, nombre_largo: puntero a byte, cabe: nat32): nat32
+        variable v, t: nat32
+        variable ent: arreglo [32] de byte
+        si i >= FICHAS entonces devolver MAL fin
+        si no fichas[i].usado o no fichas[i].carpeta entonces devolver MAL fin
+        v := fichas[i].vol
+        si no vols[v].hay entonces devolver MAL fin
+        fallo := falso
+        si fichas[i].d.raíz entonces fichas[i].d.tam := vols[v].raíz_tam fin
+        mientras lee_ent(v, fichas[i].d, pos, dirección(ent[0])) hacer
+            t := ent[0]
+            si t = 0 entonces devolver 0 fin
+            si t = 0x85 entonces
+                si lee_set(v, fichas[i].d, pos) entonces
+                    pos := pos + h_n * 32
+                    da_entrada(e)
+                    si nombre_largo <> nulo y cabe > 0 entonces copiar_hasta(nombre_largo, n437, cabe) fin
+                    devolver 1
+                fin
+                si fallo entonces devolver MAL fin
+            fin
+            pos := pos + 32
+        fin
+        si fallo entonces devolver MAL fin
+        devolver 0
+    fin
+
+    ; el conjunto de h_set, en e (una Entrada de fat.cas)
+    función da_entrada(e: puntero a byte)
+        variable ts: nat32
+        de_utf16(dirección(h_nombre[0]), h_largo, n437, 256)
+        hazcorto(n437, corto)
+        llenar(e, 32, 0)
+        copiar_hasta(e, corto, 13)
+        e[13] := set_atr() yb 0x37
+        ts := p32(dirección(h_set[16]))
+        pon16(e + 14, ts >> 16)                 ; (la fecha del último acceso)
+        si set_atr() yb CARPETA = 0 entonces
+            si p32(dirección(h_set[32 + 28])) <> 0 entonces
+                pon32(e + 16, 0xFFFFFFFF)
+            sino
+                pon32(e + 16, p32(dirección(h_set[32 + 24])))
+            fin
+            pon32(e + 24, p32(dirección(h_set[32 + 28])))     ; (los 32 bits altos del tamaño)
+        fin
+        ts := p32(dirección(h_set[12]))
+        pon16(e + 20, ts >> 16)
+        pon16(e + 22, ts)
+        ts := p32(dirección(h_set[8]))
+        pon32(e + 28, (ts >> 16) ob (ts << 16))
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Cambiar las carpetas
+    ; -------------------------------------------------------------------------
+    ; borra un archivo (carpeta = falso) o una carpeta vacía. Da 0, o por qué no.
+    función borra_en(v: nat32, ruta: puntero a byte, es_carpeta: bool): nat32
+        variable d, hijo: Dir
+        variable nombre: puntero a byte
+        variable n, r, pos, total: nat32
+        variable ent: arreglo [32] de byte
+        variable copia: arreglo [64] de byte
+        si v >= VOLS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        si vols[v].ro entonces devolver PROTEGIDO fin
+        fallo := falso
+        r := camina(v, ruta, d, nombre, n)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces
+            si es_carpeta entonces devolver PROTEGIDO fin
+            devolver ES_CARPETA
+        fin
+        si no busca_en(v, d, nombre, n, 1) entonces
+            si fallo entonces devolver MAL fin
+            devolver NO_HAY
+        fin
+        si es_carpeta y set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
+        si no es_carpeta y set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
+        si set_atr() yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
+        si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
+        copiar_memoria(dirección(copia[0]), dirección(h_set[0]), 64)
+        pos := h_pos
+        r := h_n
+        si es_carpeta entonces
+            ; ¿vacía?
+            entra(v, d, hijo)
+            n := 0
+            mientras lee_ent(v, hijo, n, dirección(ent[0])) y ent[0] <> 0 hacer
+                si ent[0] yb 0x80 <> 0 entonces devolver NO_VACÍA fin
+                n := n + 32
+            fin
+            si fallo entonces devolver MAL fin
+        fin
+        ensucia(v)
+        total := clusters_de(v, p32(dirección(copia[32 + 24])), p32(dirección(copia[32 + 28])))
+        si tacha(v, d, pos, r) entonces
+            suelta(v, p32(dirección(copia[32 + 20])), copia[33] yb 2 <> 0, total, 0)
+        fin
+        acaba(v)
+        si fallo entonces devolver MAL fin
+        devolver 0
+    fin
+
+    público función borra(v: nat32, ruta: puntero a byte): nat32
+        devolver borra_en(v, ruta, falso)
+    fin
+
+    público función borra_carpeta(v: nat32, ruta: puntero a byte): nat32
+        devolver borra_en(v, ruta, cierto)
+    fin
+
+    ; hace una carpeta nueva (vacía). Da 0, o por qué no.
+    público función crea_carpeta(v: nat32, ruta: puntero a byte): nat32
+        variable d: Dir
+        variable nombre: puntero a byte
+        variable n, r, c: nat32
+        variable sf: bool
+        si v >= VOLS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        si vols[v].ro entonces devolver PROTEGIDO fin
+        fallo := falso
+        r := camina(v, ruta, d, nombre, n)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces devolver YA_EXISTE fin
+        si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces devolver YA_EXISTE fin
+        si fallo entonces devolver MAL fin
+        si n <= 2 y nombre[0] = '.' y (n = 1 o nombre[1] = '.') entonces devolver NOMBRE_MALO fin
+        si no nombre_vale(nombre, n) entonces devolver NOMBRE_MALO fin
+        ensucia(v)
+        c := 0
+        sf := falso
+        si crece(v, c, sf, 0, 1) <> 1 entonces
+            acaba(v)
+            si fallo entonces devolver MAL fin
+            devolver DISCO_LLENO
+        fin
+        si no limpia_cl(v, c) entonces
+            suelta(v, c, sf, 1, 0)
+            acaba(v)
+            devolver MAL
+        fin
+        ; (pon_busca ha pasado a mayúsculas q_nombre: otra vez, tal cual)
+        nombre_vale(nombre, n)
+        hace_set(v, CARPETA, c, cierto, 1 << vols[v].cbits)
+        r := pon_set_nuevo(v, d)
+        si r <> 0 entonces suelta(v, c, sf, 1, 0) fin
+        acaba(v)
+        si r = 0 y fallo entonces r := MAL fin
+        devolver r
+    fin
+
+    ; los atributos (nuevos = 0xFFFFFFFF: solo se leen; si no, los de solo
+    ; lectura, oculto, sistema y archivo). Da los que quedan, o un error.
+    público función atributos(v: nat32, ruta: puntero a byte, nuevos: nat32): nat32
+        variable d: Dir
+        variable nombre: puntero a byte
+        variable n, r, a: nat32
+        si v >= VOLS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        si nuevos <> 0xFFFFFFFF y vols[v].ro entonces devolver PROTEGIDO fin
+        fallo := falso
+        r := camina(v, ruta, d, nombre, n)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces devolver PROTEGIDO fin
+        si no busca_en(v, d, nombre, n, 1) entonces
+            si fallo entonces devolver MAL fin
+            devolver NO_HAY
+        fin
+        a := set_atr()
+        si nuevos = 0xFFFFFFFF entonces devolver a yb 0x37 fin
+        ensucia(v)
+        a := (a yb (nob 0x27)) ob (nuevos yb 0x27)
+        pon16(dirección(h_set[4]), a)
+        pon16(dirección(h_set[2]), suma_set(dirección(h_set[0]), h_n))
+        pon_ents(v, d, h_pos, dirección(h_set[0]), h_n)
+        acaba(v)
+        si fallo entonces devolver MAL fin
+        devolver a yb 0x37
+    fin
+
+    ; cambia de nombre un archivo o una carpeta (también a otra carpeta). Da
+    ; 0, o por qué no.
+    público función renombra(v: nat32, vieja: puntero a byte, nueva: puntero a byte): nat32
+        variable d, d2: Dir
+        variable nombre, nombre2: puntero a byte
+        variable n, n2, r, pos, k, nn, viejo_n, i: nat32
+        variable viejo: arreglo [2048] de byte
+        variable misma: bool
+        si v >= VOLS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        si vols[v].ro entonces devolver PROTEGIDO fin
+        fallo := falso
+        r := camina(v, vieja, d, nombre, n)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces devolver PROTEGIDO fin
+        si no busca_en(v, d, nombre, n, 1) entonces
+            si fallo entonces devolver MAL fin
+            devolver NO_HAY
+        fin
+        si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
+        viejo_n := h_n
+        pos := h_pos
+        copiar_memoria(dirección(viejo[0]), dirección(h_set[0]), viejo_n * 32)
+        r := camina(v, nueva, d2, nombre2, n2)
+        si r <> 0 entonces devolver r fin
+        si n2 = 0 entonces devolver YA_EXISTE fin
+        ; una carpeta, no dentro de sí misma
+        si viejo[4] yb CARPETA <> 0 y (d2.primero = p32(dirección(viejo[32 + 20])) o dentro_de(nueva, vieja)) entonces devolver NOMBRE_MALO fin
+        misma := d.primero = d2.primero
+        si busca_en(v, d2, nombre2, n2, 2 + (n2 + 14) div 15) entonces
+            ; ya hay algo con ese nombre: vale solo si es el mismo (cambiarle las mayúsculas)
+            si no misma o h_pos <> pos entonces devolver YA_EXISTE fin
+            ; (buscar de nuevo el hueco, sin encontrarlo a él)
+            h_hueco := NINGUNO
+        fin
+        si fallo entonces devolver MAL fin
+        si n2 <= 2 y nombre2[0] = '.' y (n2 = 1 o nombre2[1] = '.') entonces devolver NOMBRE_MALO fin
+        si no nombre_vale(nombre2, n2) entonces devolver NOMBRE_MALO fin
+        ; el conjunto nuevo: lo de antes, con el nombre nuevo
+        nn := (q_largo + 14) div 15
+        h_n := 2 + nn
+        llenar(dirección(h_set[0]), h_n * 32, 0)
+        copiar_memoria(dirección(h_set[0]), dirección(viejo[0]), 64)
+        h_set[1] := 1 + nn
+        h_set[35] := q_largo
+        pon16(dirección(h_set[36]), suma_nombre(v, dirección(q_nombre[0]), q_largo))
+        para k desde 0 hasta nn - 1 hacer
+            h_set[64 + k * 32] := 0xC1
+            i := 0
+            mientras i < 15 y k * 15 + i < q_largo hacer
+                pon16(dirección(h_set[64 + k * 32 + 2 + i * 2]), q_nombre[k * 15 + i])
+                i := i + 1
+            fin
+        fin
+        pon16(dirección(h_set[2]), suma_set(dirección(h_set[0]), h_n))
+        ensucia(v)
+        si misma y h_n <= viejo_n entonces
+            ; en su sitio; lo que sobra del viejo, tachado
+            si pon_ents(v, d, pos, dirección(h_set[0]), h_n) y h_n < viejo_n entonces
+                tacha(v, d, pos + h_n * 32, viejo_n - h_n)
+            fin
+        sino
+            ; (si es en la misma carpeta, el hueco se vuelve a buscar sin el nombre)
+            si misma entonces
+                busca_hueco(v, d2, h_n)
+            fin
+            r := pon_set_nuevo(v, d2)
+            si r <> 0 entonces
+                acaba(v)
+                devolver r
+            fin
+            si misma entonces d.tam := d2.tam fin
+            tacha(v, d, pos, viejo_n)
+        fin
+        acaba(v)
+        si fallo entonces devolver MAL fin
+        devolver 0
+    fin
+
+    ; el hueco para n entradas en la carpeta d (a h_hueco y h_fin), sin buscar nombre
+    función busca_hueco(v: nat32, ref d: Dir, n: nat32)
+        variable copia: arreglo [2048] de byte
+        variable cn: nat32
+        cn := h_n
+        copiar_memoria(dirección(copia[0]), dirección(h_set[0]), cn * 32)
+        busca_en(v, d, "\x01", 1, n)            ; (un nombre que no puede estar)
+        copiar_memoria(dirección(h_set[0]), dirección(copia[0]), cn * 32)
+        h_n := cn
+    fin
+
+    ; ¿está la ruta a dentro de la b (o es ella)? (sin distinguir mayúsculas)
+    función dentro_de(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        si a[0] <> 0 y a[1] = ':' entonces a := a + 2 fin
+        si b[0] <> 0 y b[1] = ':' entonces b := b + 2 fin
+        mientras es_barra(valor(a)) hacer a := a + 1 fin
+        mientras es_barra(valor(b)) hacer b := b + 1 fin
+        i := 0
+        mientras b[i] <> 0 y mayús_437(a[i]) = mayús_437(b[i]) hacer i := i + 1 fin
+        devolver b[i] = 0 y (a[i] = 0 o es_barra(a[i]))
+    fin
+
+    ; (las imágenes de disco que se montan) dónde está en el disco el archivo
+    ; de esa ruta, en trozos seguidos (como Fat.trozos_archivo)
+    público función trozos(v: nat32, ruta: puntero a byte, inicios: puntero a nat32, cuentas: puntero a nat32, cabe: nat32, ref n: nat32, ref tam: nat32): nat32
+        variable d: Dir
+        variable nombre: puntero a byte
+        variable k, r, c, ci, cc, total, s, sc: nat32
+        variable sf: bool
+        n := 0
+        si v >= VOLS entonces devolver MAL fin
+        si no vols[v].hay entonces devolver MAL fin
+        fallo := falso
+        r := camina(v, ruta, d, nombre, n)
+        n := 0
+        si r <> 0 entonces devolver r fin
+        si no busca_en(v, d, nombre, k_de(nombre), 1) entonces
+            si fallo entonces devolver MAL fin
+            devolver NO_HAY
+        fin
+        si set_atr() yb CARPETA <> 0 entonces devolver ES_CARPETA fin
+        si p32(dirección(h_set[32 + 28])) <> 0 entonces devolver PROTEGIDO fin
+        tam := p32(dirección(h_set[32 + 24]))
+        si tam > TOPE entonces devolver PROTEGIDO fin
+        c := set_primero()
+        sf := set_sin_fat()
+        total := clusters_de(v, tam, 0)
+        sc := 1 << vols[v].csh
+        ci := NINGUNO
+        cc := 0
+        k := 0
+        mientras k < total hacer
+            c := cluster_n(v, set_primero(), sf, k, ci, cc)
+            si c = 0 entonces devolver MAL fin
+            s := vols[v].base + sector_cl(v, c)
+            si n > 0 y inicios[n - 1] + cuentas[n - 1] = s entonces
+                cuentas[n - 1] := cuentas[n - 1] + sc
+            sino si n >= cabe entonces
+                devolver 0xFFFFFFFD             ; (LLENO: demasiados trozos)
+            sino
+                inicios[n] := s
+                cuentas[n] := sc
+                n := n + 1
+            fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; lo que mide el último trozo de una ruta (hasta su barra o su final)
+    función k_de(p: puntero a byte): nat32
+        variable k: nat32
+        k := 0
+        mientras p[k] <> 0 y no es_barra(p[k]) hacer k := k + 1 fin
+        devolver k
+    fin
+
+fin Exfat.

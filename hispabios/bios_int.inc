@@ -794,7 +794,11 @@ k_sondear:
         je .tab
         cmp ax, 80h
         jb .ascii
-        ; letras del español (Unicode -> CP437)
+        ; letras del español (Unicode -> CP437). Si el firmware da letras que
+        ; el teclado de EE. UU. no tiene, ya lleva él la distribución del país:
+        ; desde ahora las teclas no se le pasan a TECLADO (k_keyb), que las
+        ; traduciría otra vez
+        mov byte [cs:k_local], 1
         mov si, k_uni
 .u:     cmp word [cs:si], 0
         je .f
@@ -810,15 +814,15 @@ k_sondear:
         cmp al, 20h
         jb .ctrl
         mov bh, [cs:k_scan + si - 20h]
-        jmp .poner
+        jmp .keyb
 .ctrl:  mov bh, 0                       ; Ctrl+letra: sin código de exploración
         jmp .poner
 .intro: mov bx, 1C0Dh
-        jmp .poner
+        jmp .keyb
 .retro: mov bx, 0E08h
-        jmp .poner
+        jmp .keyb
 .tab:   mov bx, 0F09h
-        jmp .poner
+        jmp .keyb
 .especial:                              ; teclas sin carácter
         cmp ax, 17h
         je .esc
@@ -831,11 +835,180 @@ k_sondear:
         mov bl, 0
         jmp .poner
 .esc:   mov bx, 011Bh
+.keyb:  call k_keyb                     ; (0.7) el teclado español: CF = 0, la
+        jnc .f                          ; ha puesto TECLADO
 .poner: call k_poner
 .f:     pop si
         pop bx
         pop eax
         ret
+
+; -----------------------------------------------------------------------------
+; k_keyb (0.7): la tecla, a TECLADO (KEYB de Hispa-DOS) como si viniera del
+; teclado de verdad. El firmware da el carácter ya traducido con la
+; distribución de EE. UU. (la suya), sin el código de la tecla y sin pasar por
+; INT 09h ni por INT 15h AH=4Fh, que es donde TECLADO cambia las teclas: con
+; HispaBIOS el teclado español no hacía nada (el ASUS GL553VD: «la Ñ no sale»).
+; Aquí se vuelve a la tecla del teclado (el carácter de EE. UU. dice cuál es:
+; «;» es la de la Ñ, «'» la del acento, «`» la de la º...) y se le da a
+; TECLADO por INT 2Fh AX=AD81h, que es por donde le llegan las del USB sin 8042
+; (HSPUSB): con Mayús, Ctrl y Alt en 40:17 (Mayús, por el carácter; Ctrl, Alt
+; y los bloqueos, los del firmware si da ReadKeyStrokeEx) y AltGr (Alt
+; derecho) con E0 38 antes y E0 B8 después, como el teclado de verdad.
+;   «\» y «|»: en el teclado de EE. UU. la tecla de «\» es la 2Bh (la Ç del
+;   español), pero los firmware dan también «\» con la tecla 56h (la de < y >
+;   del español, que EE. UU. no tiene): no se distinguen. Se toma la 56h, que
+;   es la que hace falta en la línea de órdenes (< y >); la ç sale con ´ + c.
+; BX = la tecla según EE. UU. (BH código, BL carácter) -> CF = 0: la ha puesto
+; TECLADO (o la ha tomado otro residente, como PROTECTO); CF = 1: póngala quien
+; llama (TECLADO no está, está en US, o la deja como viene). Conserva todo.
+; -----------------------------------------------------------------------------
+k_keyb:
+        cmp byte [cs:k_local], 0        ; (el firmware ya lleva el país)
+        jne .no
+        push eax
+        push bx
+        push cx
+        push dx
+        push ds
+        mov ax, 40h
+        mov ds, ax
+        cmp bl, '\'
+        je .menor
+        cmp bl, '|'
+        jne .c1
+.menor: mov bh, 56h
+.c1:    mov [cs:k_tec], bh
+        ; ---- los bloqueos, si el firmware los dice (quedan en 40:17) ----
+        mov al, [cs:T_TEC_TOG]
+        test al, 80h
+        jz .b9
+        and byte [17h], 8Fh
+        test al, 04h
+        jz .b1
+        or byte [17h], 40h              ; Bloq Mayús
+.b1:    test al, 02h
+        jz .b2
+        or byte [17h], 20h              ; Bloq Num
+.b2:    test al, 01h
+        jz .b9
+        or byte [17h], 10h              ; Bloq Despl
+.b9:    mov dh, [17h]                   ; (DH: 40:17 como estaba, con ellos)
+        ; ---- Mayús (DL, bits de 40:17): por el carácter. El firmware no la
+        ; dice en las teclas que ya la llevan («:» es Mayús + «;»: EDK II la
+        ; quita del estado); en las letras ya ha contado Bloq Mayús ----
+        xor dl, dl
+        mov al, bl
+        call k_mayus
+        jnc .d1
+        mov dl, 02h
+.d1:    mov al, bl
+        or al, 20h
+        cmp al, 'a'
+        jb .d2
+        cmp al, 'z'
+        ja .d2
+        test dh, 40h
+        jz .d2
+        xor dl, 02h
+.d2:    ; ---- Ctrl, Alt y AltGr (CH), los del firmware ----
+        xor ch, ch
+        mov eax, [cs:T_TEC_EST]
+        test eax, 80000000h             ; ¿el firmware dice el estado?
+        jz .e5
+        test al, 0Ch                    ; Ctrl
+        jz .e3
+        or dl, 04h
+.e3:    test al, 20h                    ; Alt izquierdo
+        jz .e4
+        or dl, 08h
+.e4:    test al, 10h                    ; Alt derecho = AltGr
+        jz .e5
+        mov ch, 1
+.e5:    mov al, [17h]
+        and al, 0F0h
+        or al, dl
+        mov [17h], al
+        ; ---- a TECLADO: (E0 38) la tecla, su soltar (E0 B8) ----
+        test ch, ch
+        jz .k1
+        mov cl, 38h
+        call k_ad81_e0
+.k1:    mov cl, [cs:k_tec]
+        call k_ad81
+        mov [cs:k_res], ax
+        mov cl, [cs:k_tec]
+        or cl, 80h
+        call k_ad81
+        test ch, ch
+        jz .k2
+        mov cl, 0B8h
+        call k_ad81_e0
+.k2:    mov al, [17h]                   ; Mayús, Ctrl y Alt, como estaban
+        and al, 0F0h
+        and dh, 0Fh
+        or al, dh
+        mov [17h], al
+        cmp word [cs:k_res], 4B01h      ; ¿atendida?
+        pop ds
+        pop dx
+        pop cx
+        pop bx
+        pop eax
+        je .si                          ; (ZF del cmp; los pop no lo tocan)
+.no:    stc
+        ret
+.si:    clc
+        ret
+; k_ad81: CL = código -> AX (4B01h: atendida); k_ad81_e0: E0h y luego CL
+k_ad81_e0:
+        push cx
+        mov cl, 0E0h
+        call k_ad81
+        pop cx
+k_ad81:
+        push bx
+        push cx
+        push dx
+        push si
+        push di
+        push bp
+        push es
+        mov bl, cl
+        mov ax, 0AD81h
+        int 2Fh
+        pop es
+        pop bp
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        ret
+; k_mayus: AL = carácter de EE. UU. -> CF = 1 si se escribe con Mayús
+k_mayus:
+        cmp al, 'A'
+        jb .tabla
+        cmp al, 'Z'
+        jbe .si
+.tabla: push si
+        mov si, k_conmay
+.t:     cmp byte [cs:si], 0
+        je .no
+        cmp [cs:si], al
+        je .si2
+        inc si
+        jmp .t
+.si2:   pop si
+.si:    stc
+        ret
+.no:    pop si
+        clc
+        ret
+k_conmay        db '~!@#$%^&*()_+{}|:"<>?', 0
+k_local         db 0                    ; 1: el firmware da ya las letras del país
+k_tec           db 0
+k_res           dw 0
 
 ; =============================================================================
 ;  INT 15h - sistema
@@ -844,9 +1017,9 @@ int15:
         sti
         call k_tics                     ; (por si la IRQ 0 no llega)
         cmp ax, 4842h                   ; 'HB': ¿es HispaBIOS? -> AX = 'hb',
-        jne .no_hb                      ; BX = versión (0.4), CF = 0
+        jne .no_hb                      ; BX = versión (0.7), CF = 0
         mov ax, 6862h
-        mov bx, 0006h
+        mov bx, 0007h
         jmp d_bien
 .no_hb:
         cmp ax, 4844h                   ; 'HD': los datos para depurar (HBLOG.COM)

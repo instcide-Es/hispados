@@ -33,7 +33,9 @@
 ;         datos; EDX, los octetos      -> los que han entrado en la cola
 ;    192  el canal EBX: ECX, la orden (C_CERRAR, C_VOLUMEN con EDX de 0 a
 ;         100, C_PAUSA con EDX 1 o 0, C_VACIAR, C_EN_COLA, C_ESPERAR,
-;         C_TOCADOS, C_CERRAR_AL_ACABAR). Una voz de la 194 vale para
+;         C_TOCADOS, C_CERRAR_AL_ACABAR; (MULTIMEDIA) C_SONADOS: los
+;         octetos del canal que ya han salido por el DAC, NO_HAY si el
+;         servicio no lo sabe). Una voz de la 194 vale para
 ;         C_CERRAR y C_ESPERAR
 ;    193  lo de todos: EBX, la orden (G_ESTADO, con ECX un Estado_sonido;
 ;         G_VOLUMEN y G_SILENCIO (EDX; 0xFFFFFFFF: solo preguntar; el
@@ -63,7 +65,7 @@
 ; =============================================================================
 módulo Sonido
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
 
     constante NO_HAY = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9
@@ -92,6 +94,7 @@ módulo Sonido
     público constante C_ESPERAR = 5
     público constante C_TOCADOS = 6
     público constante C_CERRAR_AL_ACABAR = 7
+    público constante C_SONADOS = 8             ; (MULTIMEDIA) los octetos del canal que ya han salido por el DAC
 
     ; las de todos (193)
     público constante G_ESTADO = 0
@@ -157,6 +160,22 @@ módulo Sonido
         lee, escribe: nat32                     ; lo sacado y lo metido (la cola: escribe - lee)
         cola: puntero a byte
         nombre: arreglo [16] de byte
+        ; (MULTIMEDIA) lo que ha salido de verdad por el DAC, según el
+        ; servicio (por dónde va la DMA: LPIB, CIV y PICB...): los octetos del
+        ; canal sonados cuando lo dijo, cuándo (µs) y hasta dónde puede llegar
+        ; sin más (lo ya mezclado); con_sonados, si el servicio lo dice
+        sonados, tope, hora_son: nat32
+        dado: nat32                             ; lo último que se le ha dicho al programa (nunca hacia atrás)
+        con_sonados: bool
+    fin
+
+    ; (MULTIMEDIA) detrás del Estado_sonido, con «versión» 2 o más, el
+    ; servicio dice de cada canal lo que tiene sacado de la cola y aún sin
+    ; sonar (pendiente) y, de eso, lo que ya está mezclado en la DMA (los dos
+    ; en octetos del canal): lo sonado es «lee - pendiente»
+    tipo Sonados_servicio = estructura
+        pendiente: arreglo [MAX_CANALES] de nat32
+        mezclado: arreglo [MAX_CANALES] de nat32
     fin
 
     variable canales: arreglo [MAX_CANALES] de Canal
@@ -276,6 +295,11 @@ módulo Sonido
                 k.al_acabar := 0
                 k.lee := 0
                 k.escribe := 0
+                k.sonados := 0                  ; (MULTIMEDIA)
+                k.tope := 0
+                k.hora_son := ahora_us()
+                k.dado := 0
+                k.con_sonados := falso
                 k.nombre[0] := 0
                 si actual.nombre <> nulo entonces copiar_hasta(dirección(k.nombre[0]), actual.nombre, 16) fin
                 k.dueño := actual.id
@@ -320,6 +344,32 @@ módulo Sonido
         devolver hecho
     fin
 
+    ; (MULTIMEDIA) los octetos del canal que ya han salido por el DAC, ahora:
+    ; lo que dijo el servicio y, desde entonces, lo que ha corrido a su ritmo
+    ; (sin pasar de lo ya mezclado). NO_HAY si el servicio no lo dice (uno de
+    ; antes de la 0.8.15)
+    función sonados_de(k: puntero a Canal): nat32
+        variable pasado, octps, n, b, son, tope, hora: nat32
+        b := sin_interrupciones()
+        son := k.sonados
+        tope := k.tope
+        hora := k.hora_son
+        reponer(b)
+        si no k.con_sonados entonces devolver NO_HAY fin
+        octps := k.hz * k.canales * (k.bits div 8)
+        pasado := ahora_us() - hora
+        si pasado > 1000000 entonces pasado := 1000000 fin
+        n := pasado * (octps div 1000) div 1000
+        si n > tope - son entonces n := tope - son fin
+        n := son + n
+        ; (en tramas enteras)
+        b := k.canales * (k.bits div 8)
+        si b > 1 entonces n := n - n mod b fin
+        si ent32(n - k.dado) < 0 entonces n := k.dado fin
+        k.dado := n
+        devolver n
+    fin
+
     función orden_canal(c: nat32, qué: nat32, v: nat32): nat32
         variable k: puntero a Canal
         variable i: nat32
@@ -348,6 +398,7 @@ módulo Sonido
                 devolver 0
             caso C_EN_COLA: devolver en_cola(k)
             caso C_TOCADOS: devolver k.lee
+            caso C_SONADOS: devolver sonados_de(k)
             caso C_ESPERAR:
                 i := 0
                 mientras k.dueño = actual.id y en_cola(k) > 0 y hay_servicio_sonido() y no actual.matar y i < 6000 hacer
@@ -569,6 +620,29 @@ módulo Sonido
         devolver v
     fin
 
+    ; (MULTIMEDIA) lo que dice el servicio de lo que ha sonado ya de cada canal
+    función apunta_sonados(s: puntero a Sonados_servicio)
+        variable i, b, h, son: nat32
+        variable k: puntero a Canal
+        h := ahora_us()
+        b := sin_interrupciones()
+        para i desde 0 hasta MAX_CANALES - 1 hacer
+            k := dirección(canales[i])
+            si k.dueño <> 0 entonces
+                son := k.lee - s.pendiente[i]
+                ; (nunca hacia atrás, ni más allá de lo sacado)
+                si s.pendiente[i] > k.lee entonces son := 0 fin
+                si k.con_sonados y ent32(son - k.sonados) < 0 entonces son := k.sonados fin
+                k.sonados := son
+                k.tope := son + s.mezclado[i]
+                si ent32(k.tope - k.lee) > 0 entonces k.tope := k.lee fin
+                k.hora_son := h
+                k.con_sonados := cierto
+            fin
+        fin
+        reponer(b)
+    fin
+
     función intercambio(a: nat32, b: nat32, espera: nat32): nat32
         variable p: puntero a Para_servicio
         variable i, n, bi: nat32
@@ -578,6 +652,9 @@ módulo Sonido
             e := puntero(a)
             si e.tarjeta <> estado_sonido.tarjeta o e.salida <> estado_sonido.salida o e.auriculares <> estado_sonido.auriculares entonces cambios_sonido := cambios_sonido + 1 fin
             copiar_memoria(puntero(dirección(estado_sonido)), puntero(a), tamaño(Estado_sonido))
+            si e.versión >= 2 y puede(a + tamaño(Estado_sonido), tamaño(Sonados_servicio), falso) entonces
+                apunta_sonados(puntero(a + tamaño(Estado_sonido)))     ; (MULTIMEDIA)
+            fin
             estado_sonido.nombre[47] := 0
             estado_sonido.códec[47] := 0
             estado_sonido.detalle[79] := 0

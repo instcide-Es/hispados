@@ -689,8 +689,8 @@ módulo Dock
         dock_an := an
         dock_al := al
         apartado := falso
-        si v_dock <> 0 entonces mostrar(v_dock, visible) fin
-        si visible entonces alto_dock := ALTO_RESERVADO sino alto_dock := 0 fin
+        si v_dock <> 0 entonces mostrar(v_dock, visible y no en_tableta) fin   ; (TABLETA) en el modo tableta no hay dock
+        si visible y no en_tableta entonces alto_dock := ALTO_RESERVADO sino alto_dock := 0 fin
     fin
 
     ; al arrancar el escritorio (después de la barra de tareas): la ventana,
@@ -937,7 +937,7 @@ módulo Dock
     función aparta()
         variable px, pan, abajo: ent32
         variable encima, cerca, quiere_ver: bool
-        si v_dock = 0 o no visible entonces devolver fin
+        si v_dock = 0 o no visible o en_tableta entonces devolver fin
         px := dock_x + (dock_an - ancho_panel) div 2
         pan := ancho_panel
         abajo := dock_y + ETIQUETA + PANEL + MARGEN       ; (la barra de tareas empieza aquí)

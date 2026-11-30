@@ -1,0 +1,23 @@
+SHSUCDX 3.09 (2-9-2022), de John H. McCoy (v1.4b) y Jason Hood. Del paquete
+«shsucdx» de FreeDOS 1.3 (base), tal cual:
+https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/repositories/1.3/base/shsucdx.zip
+SHA-256 del zip: 9e88aeafeb6ff008f3fb5f793c74197143ec0b1c48e772a631a744c51408b930
+(y SHA256SUMS: la de cada archivo).
+
+Licencia: NO es GPL. Es «Freeware»: DOC/SHSUCDX/SHSUCDX.TXT dice
+«Copyright 2006-2020 Jason Hood. Freeware.» y el fuente (SOURCE/SHSUCDX/
+SOURCES.ZIP, shsucdx.nsm), «SHSUCDX is a copyright reserved, free use
+program. (c) John H. McCoy, 1994 - 2000 Sam Houston St. Univ.». FreeDOS lo
+reparte así. No va en el repositorio de Hispa-DOS (no es GPL): lo baja
+tests/thirdparty/fetch_drivers.sh, que comprueba el SHA-256 del zip, y
+tools/mkprueba_cd.sh lo pone en la memoria de prueba tal cual, con su
+documentación y sus fuentes (\CD\FREEDOS).
+
+Qué es: el sustituto libre de MSCDEX: un redirector (INT 2Fh 11xxh) que pone
+una letra al CD a partir del driver del lector (/D:NOMBRE). Como MSCDEX, lee
+la SDA del DOS en «segmento de la lista de listas:320h», como en MS-DOS 4-6;
+en Hispa-DOS esa zona es código, así que se espera que NO funcione (por eso
+existe HSPCDX.SYS). Está aquí solo para comparar con HSPCDX en la memoria
+USB de prueba tools/mkprueba_cd.sh. No va en las imágenes normales.
+Copyright de SHSUCDX: de sus autores. Este texto: Copyright (C) 2026 Carlos
+Sanz y contribuidores. GPL-2.0 o posterior.

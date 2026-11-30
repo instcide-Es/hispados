@@ -109,6 +109,10 @@ void *mq_mapa(ufis fisica, u32 tam)
 	return (void *)(v + (fisica - pag));
 }
 void mq_desmapa(void *p, u32 tam) { }
+/* (TERMO, de Hispa-Pentium: la traza de lo que el AML lee y escribe en la
+ * memoria física, \ACPIESC.TXT) aquí no se guarda */
+void mq_traza_mem(u32 fisica, u32 v, u32 bits) { }
+void mq_traza_lee(u32 fisica, u32 bits) { }
 
 /* ---- el reloj ---- */
 u64 mq_ahora_us(void)
