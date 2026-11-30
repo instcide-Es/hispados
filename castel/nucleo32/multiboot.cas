@@ -255,7 +255,7 @@ módulo Multiboot
 
     ; lo que se le ha dicho al núcleo al arrancarlo (en QEMU, -append "..."):
     ; un texto, vacío si no se ha dicho nada
-    público función línea_del_cargador(): puntero a byte
+    función línea_original(): puntero a byte
         variable p: nat32
         si mb2() entonces
             p := etiqueta(E_LÍNEA)
@@ -264,6 +264,46 @@ módulo Multiboot
         fin
         si no hay_multiboot() o info().banderas yb 4 = 0 entonces devolver "" fin
         devolver puntero(info().línea)
+    fin
+
+    ; (BAY-TRAIL) una copia de la línea, en el núcleo, a la que el propio
+    ; núcleo puede añadir palabras (añade_a_la_línea): en las tabletas Bay
+    ; Trail con lo aprendido, « sinacpi» (Sdacpi.decide); así todo lo que
+    ; mira la línea (ACPI, la pantalla táctil, INSTALAR...) va a una
+    constante CABE_LÍNEA = 1200
+    variable línea_copia: arreglo [CABE_LÍNEA] de byte
+    variable línea_hecha: bool
+
+    público función línea_del_cargador(): puntero a byte
+        variable orig: puntero a byte
+        variable i: nat32
+        si no línea_hecha entonces
+            orig := línea_original()
+            i := 0
+            mientras i < CABE_LÍNEA - 100 y orig[i] <> 0 hacer
+                línea_copia[i] := orig[i]
+                i := i + 1
+            fin
+            línea_copia[i] := 0
+            línea_hecha := cierto
+        fin
+        devolver dirección(línea_copia[0])
+    fin
+
+    ; añade t (« sinacpi») al final de la línea del cargador, si cabe
+    público función añade_a_la_línea(t: puntero a byte)
+        variable l, i: nat32
+        variable p: puntero a byte
+        p := línea_del_cargador()
+        l := 0
+        mientras p[l] <> 0 hacer l := l + 1 fin
+        i := 0
+        mientras t[i] <> 0 y l + 1 < CABE_LÍNEA hacer
+            línea_copia[l] := t[i]
+            l := l + 1
+            i := i + 1
+        fin
+        línea_copia[l] := 0
     fin
 
     ; ---- la pantalla gráfica ----

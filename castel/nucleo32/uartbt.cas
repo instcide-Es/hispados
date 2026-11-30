@@ -537,7 +537,7 @@ módulo Uartbt
                 devolver falso
             fin
         fin
-        leído := lee_de(del_sistema)
+        leído := lee_de(de_lo_aprendido())          ; (BAY-TRAIL) instalando, de X:
         si leído entonces leído := usa_texto() fin
         si no leído entonces
             si puerto = 0 entonces

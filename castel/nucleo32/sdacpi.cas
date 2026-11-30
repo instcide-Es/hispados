@@ -138,6 +138,7 @@ módulo Sdacpi
         variable emmc: bool
         si f = nulo entonces
             si nuevas <> 0 o n_sabidas <> 0 entonces guarda() fin
+            fin_de_acpi := cierto               ; (BAY-TRAIL) lo último que da ACPI.BIN al aprender
             devolver 0
         fin
         si f.versión <> VERSIÓN_FICHA entonces devolver 0xFFFFFFF9 fin
@@ -206,7 +207,7 @@ módulo Sdacpi
         ; en la unidad del sistema ((AUDITORÍA V3) solo ahí: es donde
         ; \SDHCI.TXT es solo de ACPI.BIN, permisos.cas; antes, si no era FAT,
         ; también de la X:, donde lo escribe cualquiera)
-        u := del_sistema
+        u := de_lo_aprendido()                  ; (BAY-TRAIL) instalando, la memoria X:
         si u = NINGUNA o unidades[u].clase <> U_FAT entonces devolver 0 fin     ; (sin disco: nada que decir)
         m := abrir_archivo(u, "\\SDHCI.TXT", PARA_LEER)
         si m >= PRIMER_ERROR entonces
@@ -266,6 +267,109 @@ módulo Sdacpi
         fin
         si líneas = 0 entonces apunta0("sdhci: \\SDHCI.TXT no trae ninguna controladora\n") fin
         devolver hechas
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (BAY-TRAIL, 30/11) Las tabletas Bay Trail y Cherry Trail con LPSS en
+    ;  «modo ACPI» (el Acer One 10): su eMMC, su SD, sus I2C (la pantalla
+    ;  táctil, el acelerómetro, la batería), la HSUART del Bluetooth y la SDIO
+    ;  del Wi-Fi no están en el PCI: solo los dice ACPI. Y con el servicio de
+    ;  ACPI en marcha el Acer se congela (o se queda sin USB) al poco. La
+    ;  memoria publicada no veía el eMMC al instalar: lo aprendido
+    ;  (\SDHCI.TXT, \I2C.TXT, \UART.TXT, \SDIO.TXT) solo lo dejaban las
+    ;  entradas «CON ACPI» de las memorias de prueba. Ahora, solo:
+    ;   - sin lo aprendido de este equipo: ACPI.BIN arranca «para aprender»
+    ;     («acpiaprende»): lo aprende todo, lo guarda (si se puede escribir)
+    ;     y se para; el núcleo lo usa en ese mismo arranque (los discos, por
+    ;     la llamada 160; lo demás, de los .TXT) y sigue sin ACPI;
+    ;   - con lo aprendido: sin ACPI desde el principio (como «sinacpi»).
+    ;  «conacpi» en la línea del cargador: el servicio de ACPI de siempre.
+    ;  «tabletasim»: (las pruebas, en QEMU) como si fuera una de ellas.
+    ; -------------------------------------------------------------------------
+    público constante T_NADA = 0                ; no es una de ellas (o se ha dicho qué hacer)
+    público constante T_APRENDIDO = 1           ; tableta con lo aprendido: sin ACPI
+    público constante T_APRENDER = 2            ; tableta sin lo aprendido: ACPI.BIN solo para aprender
+    público variable tableta: nat32             ; lo decidido
+    público variable fin_de_acpi: bool          ; ACPI.BIN ha dado ya su última ficha SD/eMMC (la vacía)
+    variable leído: arreglo [1200] de byte
+
+    ; ¿es una tableta Bay Trail o Cherry Trail con las SD/eMMC en «modo
+    ; ACPI»? (el puente principal 8086:0F00 o 8086:2280 y ninguna SD/eMMC
+    ; en el PCI: el Medion S2217, con las suyas en el PCI, no lo es)
+    público función es_tableta_lpss(): bool
+        variable a: nat32
+        a := pci_leer(0, 0)
+        si a <> 0x0F008086 y a <> 0x22808086 y buscar(línea_del_cargador(), "tabletasim") = nulo entonces devolver falso fin
+        si buscar(línea_del_cargador(), "sdhcisinpci") = nulo y pci_busca(0x080500, 0xFFFF00, NO_HAY_PCI) <> NO_HAY_PCI entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; ¿lleva la unidad u el archivo nombre aprendido en ESTE equipo?
+    público función del_equipo(u: nat32, nombre: puntero a byte): bool
+        variable m, n, a, b: nat32
+        variable p: puntero a byte
+        si u = NINGUNA o u >= MAX_UNIDADES entonces devolver falso fin
+        si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        m := abrir_archivo(u, nombre, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := leer_archivo(m, leído, 1199)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR entonces devolver falso fin
+        leído[n] := 0
+        p := buscar(leído, "equipo=")
+        si p = nulo entonces devolver falso fin
+        p := p + 7
+        a := número(p, 16)
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        b := número(p, 16)
+        equipo(m, n)
+        devolver a = m y b = n
+    fin
+
+    ; decide (con las unidades ya montadas, antes de recuerda()) qué se hace
+    ; con ACPI en una tableta: T_APRENDIDO añade « sinacpi» a la línea
+    público función decide(): nat32
+        variable u: nat32
+        tableta := T_NADA
+        si buscar(línea_del_cargador(), "sinacpi") <> nulo o buscar(línea_del_cargador(), "conacpi") <> nulo entonces devolver T_NADA fin
+        si buscar(línea_del_cargador(), "sindisco") <> nulo entonces devolver T_NADA fin
+        si no es_tableta_lpss() entonces devolver T_NADA fin
+        u := de_lo_aprendido()
+        si del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT") entonces
+            tableta := T_APRENDIDO
+            añade_a_la_línea(" sinacpi")
+            apunta1("acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) con lo aprendido en %c: (\\SDHCI.TXT, \\I2C.TXT, \\UART.TXT): sin el servicio de ACPI, como «sinacpi» («conacpi» para usarlo)\n", unidades[u].letra)
+        sino
+            tableta := T_APRENDER
+            apunta0("acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) sin lo aprendido de este equipo: el servicio de ACPI lo aprende en este arranque y se para (luego, sin ACPI)\n")
+        fin
+        devolver tableta
+    fin
+
+    ; «sdhci=BASE[:e],...» (las controladoras SD/eMMC aprendidas en este
+    ; arranque, o leídas de \SDHCI.TXT), para INSTALAR: vacío si no hay
+    público función línea_sdhci(d: puntero a byte, cabe: nat32)
+        variable i, k: nat32
+        variable x: arreglo [2] de nat32
+        d[0] := 0
+        si n_sabidas = 0 o cabe < 40 entonces devolver fin
+        copiar(d, "sdhci=")
+        para i desde 1 hasta n_sabidas hacer
+            k := longitud(d)
+            si k + 14 >= cabe entonces devolver fin
+            x[0] := sabidas_base[i - 1]
+            si i > 1 entonces
+                formatear(dirección(d[k]), cabe - k, ",%08X", x)
+            sino
+                formatear(dirección(d[k]), cabe - k, "%08X", x)
+            fin
+            si sabidas_emmc[i - 1] entonces concatenar(d, ":e") fin
+        fin
+    fin
+
+    ; cuántas controladoras SD/eMMC de «modo ACPI» se usan (aprendidas o dichas)
+    público función cuántas_sabidas(): nat32
+        devolver n_sabidas
     fin
 
 fin Sdacpi.

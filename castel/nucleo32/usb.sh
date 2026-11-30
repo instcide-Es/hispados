@@ -263,6 +263,18 @@ if [ -f /PANTALLA.ENV ]; then
     set modo="${pantalla}x32,${pantalla},800x600x32,800x600,auto"
   fi
 fi
+# (BAY-TRAIL) «Instalar Hispa-Pentium» desde el escritorio de la memoria
+# (INSTALAR, uinstala.cas): deja instalar=1 en \INSTALAR.ENV y reinicia; el
+# arranque siguiente es el de instalar (y se vuelve a poner a 0)
+if [ -f /INSTALAR.ENV ]; then
+  load_env -f /INSTALAR.ENV instalar
+  if [ "$instalar" = 1 ]; then
+    set instalar=0
+    save_env -f /INSTALAR.ENV instalar
+    set default=instalar
+    echo "Hispa-Pentium: arranca el instalador (pedido desde el escritorio)"
+  fi
+fi
 G
   # el rótulo, el núcleo, lo que se le dice y, si hace falta, el modo que
   # se le pide a GRUB (después de «multiboot», que pone el de la cabecera)
@@ -502,6 +514,11 @@ G
   printf 'menuentry "Instalar Hispa-Pentium 0.8 en el disco duro" {\n  multiboot /SEMILLA.BIN instalar unidad=M%s\n%s  boot\n}\n' "${INSTALAR_MAS:+ $INSTALAR_MAS}" "$INSTALA"
   [ -n "$EFI_PLAT" ] && echo fi         # (UEFI)
 } > $W/m/boot/grub/grub.cfg
+# (BAY-TRAIL) las entradas de instalar (la de UEFI y la de la BIOS), con su
+# nombre para «set default=instalar»; y \INSTALAR.ENV (1024 octetos, como
+# los de GRUB: save_env escribe en su sitio)
+sed -i 's/^\(menuentry "Instalar Hispa-Pentium 0\.8 en el disco duro[^"]*"\) {$/\1 --id instalar {/' $W/m/boot/grub/grub.cfg
+{ printf '# GRUB Environment Block\ninstalar=0\n'; head -c 1024 /dev/zero | tr '\0' '#'; } | head -c 1024 > $W/m/INSTALAR.ENV
 grub-install --target=i386-pc --boot-directory=$W/m/boot --modules="part_msdos fat multiboot all_video videoinfo read echo" $L > $W/grub.txt 2>&1 || { cat $W/grub.txt; exit 1; }
 # (UEFI) el GRUB EFI, en \EFI\BOOT, y lo que hay que saber
 if [ -n "$EFI_PLAT" ]; then

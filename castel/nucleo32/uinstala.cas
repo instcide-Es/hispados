@@ -1225,6 +1225,14 @@ módulo Instala
         devolver falso
     fin
 
+    ; (BAY-TRAIL) lo aprendido de ACPI en este equipo, en la raíz de la
+    ; memoria: \SDHCI.TXT y \SDIO.TXT y, desde el 30/11, \I2C.TXT (la pantalla
+    ; táctil, el acelerómetro, la batería) y \UART.TXT (el Bluetooth): lo
+    ; instalado lo tiene desde el primer arranque, sin volver a aprenderlo
+    función es_aprendido(n: puntero a byte): bool
+        devolver iguales(n, "SDHCI.TXT") o iguales(n, "SDIO.TXT") o iguales(n, "I2C.TXT") o iguales(n, "UART.TXT")
+    fin
+
     ; (0.8.12b, el Acer One 10) lo que hay en la memoria USB (X:) y el
     ; cargador no trae: \SDHCI.TXT y \SDIO.TXT (lo aprende ahí un arranque
     ; con ACPI; antes solo se instalaban si venían como módulo, y lo instalado
@@ -1238,7 +1246,7 @@ módulo Instala
             mientras n_archivos < MAX_ARCHIVOS y entrada(m, e) hacer
                 si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 entonces
                     para i desde 0 hasta 12 hacer nombres[n_archivos][i] := mayúscula(e.nombre[i]) fin
-                    si (iguales(nombres[n_archivos], "SDHCI.TXT") o iguales(nombres[n_archivos], "SDIO.TXT")) y no ya_en_la_lista(nombres[n_archivos]) entonces
+                    si es_aprendido(nombres[n_archivos]) y no ya_en_la_lista(nombres[n_archivos]) entonces
                         tamaños[n_archivos] := e.tamaño
                         orígenes[n_archivos] := DE_X
                         dd[0] := nat32(dirección(nombres[n_archivos][0]))
@@ -1405,6 +1413,8 @@ módulo Instala
             ; (RTL8723BS, 0.8.12) y \SDIO.TXT (lo que aprendió ACPI.BIN del Wi-Fi
             ; por SDIO): WIFI.BIN y el núcleo lo buscan en la raíz del sistema
             si iguales(nombres[i - 1], "SDIO.TXT") y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
+            ; (BAY-TRAIL) y \I2C.TXT y \UART.TXT (el núcleo los lee de la raíz)
+            si (iguales(nombres[i - 1], "I2C.TXT") o iguales(nombres[i - 1], "UART.TXT")) y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
         fin
         letras_en(10, 12, AZUL, ' ', 60)
         haz_cfg()
@@ -1488,12 +1498,101 @@ módulo Instala
         fuera()
     fin
 
-    función principal(): byte
-        variable i: nat32
-        si dato(DATO_ESCRITORIO) = 1 entonces
-            escribir("INSTALAR se usa arrancando de la memoria USB, con la entrada «Instalar Hispa-Pentium en el disco duro».\n")
+    ; (BAY-TRAIL, 30/11: en el Acer, desde la Consola, «INSTALAR se usa
+    ; arrancando de la memoria USB...» y nada más) INSTALAR desde el
+    ; escritorio (el icono «Instalar Hispa-Pentium», o la Consola): el
+    ; instalador necesita el equipo entero (la pantalla de texto, los discos
+    ; de dentro sin nada montado), así que se pide a GRUB que el próximo
+    ; arranque de la memoria sea el de instalar (X:\INSTALAR.ENV, instalar=1:
+    ; el GRUB.CFG de la memoria lo lee y lo vuelve a poner a 0) y se reinicia.
+    ; Lo aprendido del equipo (el eMMC, la SD, «sinacpi») ya está en la
+    ; memoria: el instalador lo usa solo. Si no se puede (el CD, una memoria
+    ; de antes), se dice exactamente qué hacer
+    variable env: arreglo [1100] de byte
+    variable resp: arreglo [16] de byte
+
+    función memoria_sabe_instalar(): bool
+        variable m, n: nat32
+        m := abrir("X:\\BOOT\\GRUB\\GRUB.CFG")
+        si es_error(m) entonces devolver falso fin
+        n := 0
+        mientras n < TROZO - 1 hacer
+            i_leídos := leer(m, dirección(trozo[n]), TROZO - 1 - n)
+            si es_error(i_leídos) o i_leídos = 0 entonces romper fin
+            n := n + i_leídos
+        fin
+        cerrar(m)
+        trozo[n] := 0
+        devolver buscar(trozo, "INSTALAR.ENV") <> nulo y buscar(trozo, "--id instalar") <> nulo
+    fin
+    variable i_leídos: nat32
+
+    función a_mano()
+        escribir("\nPara instalar Hispa-Pentium en el disco duro (o en el eMMC de una tableta):\n")
+        si es_cd entonces
+            escribir("  1. Reinicie el equipo con el CD dentro (en las tabletas y algunos portátiles,\n")
+        sino
+            escribir("  1. Reinicie el equipo con esta memoria USB puesta (en las tabletas y algunos portátiles,\n")
+        fin
+        escribir("     mantenga pulsada F12 al encenderlo y elija la memoria o el CD).\n")
+        escribir("  2. En el menú que sale, baje con las flechas hasta\n")
+        escribir("     «Instalar Hispa-Pentium 0.8 en el disco duro» y pulse INTRO.\n")
+        escribir("  3. Siga lo que dice la pantalla: elija el disco y confirme.\n")
+    fin
+
+    función desde_el_escritorio(): byte
+        variable m, n: nat32
+        escribir("Instalar Hispa-Pentium en el disco duro\n")
+        escribir("=======================================\n")
+        trozo := más_memoria(TROZO)
+        i_leídos := abrir("MEDIO.TXT")
+        si no es_error(i_leídos) y trozo <> nulo entonces
+            es_cd := leer(i_leídos, trozo, 16) = 4 y trozo[0] = 'C' y trozo[1] = 'D'
+            cerrar(i_leídos)
+        fin
+        si es_cd o trozo = nulo o no memoria_sabe_instalar() entonces
+            a_mano()
             devolver 1
         fin
+        m := abrir_para("X:\\INSTALAR.ENV", PARA_ESCRIBIR)
+        si es_error(m) entonces
+            a_mano()
+            devolver 1
+        fin
+        escribir("El instalador necesita el equipo para él solo: el equipo se REINICIA y\n")
+        escribir("arranca él solo el instalador desde esta memoria USB (no la quite).\n")
+        escribir("Lo que ya sabe de este equipo (sus discos, como el eMMC de una tableta)\n")
+        escribir("lo usa solo. Si al reiniciar arranca otro sistema (Windows), apague y\n")
+        escribir("arranque otra vez desde la memoria (en las tabletas, con F12): el\n")
+        escribir("instalador saldrá solo.\n\n")
+        escribir("¿Reiniciar ahora para instalar? (S/N): ")
+        resp[0] := 0
+        leer_línea(resp, 15)
+        si resp[0] <> 'S' y resp[0] <> 's' entonces
+            cerrar(m)
+            escribir("No se reinicia. Cuando quiera, vuelva a abrir «Instalar Hispa-Pentium».\n")
+            devolver 0
+        fin
+        llenar(env, 1024, '#')
+        copiar(env, "# GRUB Environment Block\ninstalar=1\n")
+        env[longitud(env)] := '#'
+        n := escribir_archivo(m, env, 1024)
+        cerrar(m)
+        si n <> 1024 entonces
+            escribir("\nNo se ha podido escribir en la memoria USB (X:\\INSTALAR.ENV).\n")
+            a_mano()
+            devolver 1
+        fin
+        registra("instalar: desde el escritorio: X:\\INSTALAR.ENV con instalar=1; se reinicia\n")
+        escribir("\nReiniciando...\n")
+        reiniciar()
+        escribir("El equipo no se ha reiniciado: reinícielo usted (el instalador saldrá solo).\n")
+        devolver 1
+    fin
+
+    función principal(): byte
+        variable i: nat32
+        si dato(DATO_ESCRITORIO) = 1 entonces devolver desde_el_escritorio() fin
         trozo := más_memoria(TROZO)
         tabla := puntero(más_memoria(MAX_TABLA * 4))
         si trozo = nulo o tabla = nulo entonces

@@ -71,6 +71,20 @@ if saca $X/d.img UART.TXT $X/uart.txt && tr -d '\r' < $X/uart.txt > $X/uart2.txt
   ok "\\UART.TXT en el disco: el equipo, la UART y el Bluetooth"
 else ko "\\UART.TXT no está o no es como debe: $(head -c 400 $X/uart2.txt 2> /dev/null)"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# (BAY-TRAIL, 30/11) la memoria publicada en el Acer (sin «sinacpi» ni nada
+# aprendido; «tabletasim»: como si fuera una tableta Bay Trail): ACPI.BIN solo
+# para aprender, deja \UART.TXT e \I2C.TXT y acaba; el núcleo, sin ACPI, usa
+# lo aprendido en ese mismo arranque
+cp $X/d.img $X/t.img; mdel -i $X/t.img ::UART.TXT ::I2C.TXT 2> /dev/null
+ESCRIBE=1 DISCO=$X/t.img MODULOS= ARRANQUE="ordenes escritura registro tabletasim" QEMU_MAS="-acpitable file=$R/tests/acpi/acer-real.aml -acpitable file=$R/tests/acpi/acer-bt.aml" \
+  $AQUI/nucleo32/probar.sh $K ":pausa 3" salir apagar > $X/t.sal 2>&1
+tr -d '\r' < $X/t.sal > $X/t.txt
+S=$X/t.txt
+mira "(Bay Trail) sin nada aprendido: ACPI.BIN aprende la UART y las I2C del Acer, acaba, y el núcleo los usa ya, sin ACPI" \
+  "^acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) sin lo aprendido de este equipo" "^ACPI: «acpiaprende»: aprendido; el servicio de ACPI se para" \
+  "^ACPI: UART: lo aprendido, en .UART\.TXT" "^uart: uso C:.UART\.TXT (la UART de LPSS y su Bluetooth" "^i2c: (.I2C\.TXT)"
+if saca $X/t.img UART.TXT $X/uartt.txt && saca $X/t.img I2C.TXT $X/i2ct.txt && ! grep -q "excepción\|\*\*\*" $S; then ok "(Bay Trail) \\UART.TXT e \\I2C.TXT, en el disco del sistema; sin excepciones"
+else ko "(Bay Trail) no deja \\UART.TXT o \\I2C.TXT (o hay excepciones)"; fi
 
 # ---- 3. SIN ACPI, «btserie=2F8»: la RTL8723BS de mentira en el COM2 ----
 python3 -I - $X/fw <<'EOF'

@@ -43,6 +43,7 @@ módulo UConsola
     constante M_AYUDA = 2
     constante M_CONTEXTO = 100
 
+    variable orden_k: arreglo [128] de byte      ; (BAY-TRAIL) «/K orden» para el intérprete
     variable v: nat32
     variable letras: arreglo [CELDAS] de byte   ; lo que hay en la pantalla
     variable cx, cy: ent32                      ; dónde va el cursor
@@ -449,7 +450,17 @@ módulo UConsola
             dormir(300)
             devolver 1
         fin
-        hijo := lanzar("\\ORDENES.BIN", nulo)
+        ; (BAY-TRAIL) «CONSOLA orden» (el icono «Instalar Hispa-Pentium»:
+        ; CONSOLA.BIN INSTALAR): el intérprete hace esa orden y sigue («/K»)
+        orden_k[0] := 0
+        si argumentos(dirección(orden_k[3]), 120) > 0 y orden_k[3] <> 0 entonces
+            orden_k[0] := '/'
+            orden_k[1] := 'K'
+            orden_k[2] := ' '
+            hijo := lanzar("\\ORDENES.BIN", dirección(orden_k[0]))
+        sino
+            hijo := lanzar("\\ORDENES.BIN", nulo)
+        fin
         si es_error(hijo) entonces
             texto(v, MARGEN, ARRIBA, "No se puede lanzar ORDENES.BIN:", TINTA)
             texto(v, MARGEN, ARRIBA + ALTO_LETRA, texto_error(hijo), TINTA)

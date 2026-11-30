@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video     ; (UEFI) Textouefi, Relojhpet, Video
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Acel     ; (UEFI) Textouefi, Relojhpet, Video; (BAY-TRAIL) Acel
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -709,11 +709,88 @@ módulo Semilla
                 Usbhid.enseña_estado()
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
+            si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
             si registro_largo <> visto entonces
                 visto := registro_largo
                 guarda_registro()
             fin
         fin
+    fin
+
+    ; (BAY-TRAIL, 30/11) al final de ARRANQUE.TXT (a los 40 s), la lista de lo
+    ; encontrado y, en una tableta Bay Trail/Cherry Trail, lo que FALTA de lo
+    ; que llevan (el eMMC, la SD, la pantalla táctil, el acelerómetro, la
+    ; batería, el Bluetooth, el Wi-Fi, la base USB)
+    función resumen_equipo()
+        variable d, n_emmc, n_sd: nat32
+        variable tab: bool
+        variable dd: arreglo [4] de nat32
+        tab := Sdacpi.es_tableta_lpss()
+        apunta0("== resumen: lo encontrado (y lo que falta) ==\n")
+        si tab entonces
+            según Sdacpi.tableta
+                caso Sdacpi.T_APRENDER: apunta0("  ACPI: tableta Bay Trail/Cherry Trail: aprendido en este arranque, y sin ACPI\n")
+                caso Sdacpi.T_APRENDIDO: apunta0("  ACPI: tableta Bay Trail/Cherry Trail: sin ACPI, con lo aprendido\n")
+            si no:
+                apunta0("  ACPI: tableta Bay Trail/Cherry Trail: lo que diga la línea del cargador\n")
+            fin
+        fin
+        n_emmc := 0
+        n_sd := 0
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[d].hay entonces
+                dd[0] := d
+                dd[1] := nat32(nombre_de_clase(discos[d].clase))
+                dd[2] := nat32(dirección(discos[d].modelo[0]))
+                dd[3] := discos[d].sectores div 2048
+                apunta("  disco %u (%s): %s, %u MB\n", dd)
+                si discos[d].clase = DE_EMMC entonces n_emmc := n_emmc + 1 fin
+                si discos[d].clase = DE_SD entonces n_sd := n_sd + 1 fin
+            fin
+        fin
+        si tab y n_emmc = 0 entonces apunta0("  FALTA el eMMC (el disco de dentro de la tableta)\n") fin
+        si tab y n_sd = 0 entonces apunta0("  (sin tarjeta SD: la ranura vacía, o no se ve)\n") fin
+        apunta2("  USB: %u teclados, %u ratones\n", teclados, ratones)
+        si tab y teclados = 0 entonces apunta0("  (sin teclado USB: la base no está puesta, o no se ve)\n") fin
+        apunta2("  I2C: %u controladoras; %u touchpads\n", I2c.cuántas, I2chid.touchpads)
+        si I2chid.táctiles <> 0 entonces
+            apunta1("  pantalla táctil: %s\n", nat32(dirección(I2chid.táctil_nombre[0])))
+        sino si tab entonces
+            apunta0("  FALTA la pantalla táctil\n")
+        fin
+        si Acel.acel_hay entonces
+            apunta1("  acelerómetro (girar la pantalla): %s\n", nat32(dirección(Acel.acel_nombre[0])))
+        sino si tab entonces
+            apunta0("  FALTA el acelerómetro (girar la pantalla)\n")
+        fin
+        si Energia.pila_i2c entonces
+            apunta0("  batería: por la I2C (el medidor), sin ACPI\n")
+        sino si servicio_acpi_vivo() y hay_energía entonces
+            apunta0("  batería: por ACPI\n")
+        sino si tab entonces
+            apunta0("  FALTA la batería\n")
+        fin
+        si Uartbt.ub_hay entonces
+            apunta1("  Bluetooth: por la UART (%s)\n", nat32(dirección(Uartbt.ub_hid[0])))
+        sino si Usbbt.n_adaptadores <> 0 entonces
+            apunta1("  Bluetooth: %u adaptadores USB\n", Usbbt.n_adaptadores)
+        sino si tab entonces
+            apunta0("  FALTA el Bluetooth (de la UART)\n")
+        fin
+        si Red.servicio_wifi <> nulo entonces
+            apunta0("  Wi-Fi: WIFI.BIN en marcha (lo suyo, en WIFI.LOG)\n")
+        sino si tab entonces
+            apunta0("  FALTA el Wi-Fi (WIFI.BIN no está en marcha: sin firmware en \\FIRMWARE, o sin red)\n")
+        fin
+        si servicio_acpi_vivo() entonces
+            apunta0("  apagar: por ACPI\n")
+        sino si base_pm_intel() <> 0 entonces
+            apunta0("  apagar: sin ACPI, por el PM1_CNT del chipset de Intel\n")
+        sino
+            apunta0("  apagar: «Ya puede apagar el equipo» (sin ACPI ni chipset conocido)\n")
+        fin
+        si tab entonces apunta0("  brillo: el de la imagen, en el menú de la tableta (25 %, 50 %, 75 %, 100 %)\n") fin
+        apunta0("== fin del resumen ==\n")
     fin
 
     ; los discos y las unidades: los de dentro (IDE y SATA), las memorias
@@ -810,6 +887,10 @@ módulo Semilla
         pedida := 0
         si buscar(línea_del_cargador(), "unidad=") <> nulo entonces pedida := opción("unidad=") fin
         elige_sistema(pedida)
+        ; (BAY-TRAIL) una tableta con LPSS en modo ACPI (el Acer One 10): con lo
+        ; aprendido, sin ACPI (« sinacpi» a la línea); sin ello, ACPI.BIN lo
+        ; aprende en este arranque (aprende_con_acpi)
+        Sdacpi.decide()
         ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
         ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
         si buscar(línea_del_cargador(), "sindisco") = nulo entonces Sdacpi.recuerda() fin
@@ -1221,6 +1302,45 @@ módulo Semilla
         devolver d2
     fin
 
+    ; (BAY-TRAIL) la tableta sin lo aprendido: ACPI.BIN «para aprender»
+    ; («acpiaprende»: las SD/eMMC, las I2C, la HSUART y la SDIO, a sus .TXT
+    ; de la unidad del sistema; los discos, ya, por la llamada 160) y se
+    ; para; aquí se espera (hasta 60 s) y se sigue sin ACPI: la pantalla
+    ; táctil, el acelerómetro, la batería y el Bluetooth, de lo aprendido
+    función aprende_con_acpi()
+        variable i: nat32
+        variable t: puntero a Tarea
+        apunta0("arranque: paso: el servicio de ACPI, solo para aprender lo de esta tableta («acpiaprende»; luego se para)\n")
+        añade_a_la_línea(" acpiaprende")
+        arranca_acpi()
+        ; (los discos los dice lo primero: Sdacpi.fin_de_acpi; luego las I2C
+        ; y la UART, y acaba solo) hasta 60 s; si no, se le acaba
+        i := 0
+        mientras i < 6000 y servicio_acpi_vivo() hacer
+            dormir(1)
+            i := i + 1
+        fin
+        si servicio_acpi_vivo() entonces
+            t := tarea_de(servicio_acpi())
+            si t <> nulo entonces acabar_tarea(t) fin
+            apunta0("acpi: el servicio de ACPI no ha acabado de aprender a tiempo: se para\n")
+        fin
+        si Sdacpi.fin_de_acpi entonces
+            apunta1("acpi: aprendido (%u controladoras SD/eMMC); el servicio de ACPI, parado: se sigue sin ACPI\n", Sdacpi.cuántas_sabidas())
+        fin
+        añade_a_la_línea(" sinacpi")
+        ; lo aprendido, ya (sin ACPI): las I2C (la pantalla táctil, el
+        ; acelerómetro, la batería) y el Bluetooth de la UART
+        I2cacpi.recuerda()
+        si Uartbt.recuerda() entonces Usbbt.pon_uart() fin
+        si base_pm_intel() <> 0 entonces
+            apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
+        fin
+        si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
+            si escribible(del_sistema) y tiene_sistema(del_sistema) entonces guarda_registro() fin
+        fin
+    fin
+
     función arranca_acpi()
         variable t: puntero a Tarea
         variable e, sm: nat32
@@ -1301,7 +1421,9 @@ módulo Semilla
         lee_ajustes()
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
         si buscar(línea_del_cargador(), "teclado=us") <> nulo entonces pon_teclado(falso) fin
-        si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces
+        si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
+            aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI
+        sino si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces
             apunta0("arranque: paso: el servicio de ACPI (ACPI.BIN; su registro, en \\ACPI.TXT y lo que escribe en el equipo, en \\ACPIESC.TXT)\n")     ; (TERMO)
             arranca_acpi()
         sino si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces
@@ -1353,6 +1475,10 @@ módulo Semilla
                     p_args := p_args + 1
                 fin
                 args_instalar[k_args] := 0
+            sino
+                ; (BAY-TRAIL) o las aprendidas (en este arranque, o de X:\SDHCI.TXT):
+                ; lo instalado en el eMMC lo lleva en su línea
+                Sdacpi.línea_sdhci(dirección(args_instalar[longitud(args_instalar)]), 120 - longitud(args_instalar))
             fin
             si args_instalar[0] = 0 entonces lanza("INSTALAR.BIN", nulo) sino lanza("INSTALAR.BIN", dirección(args_instalar[0])) fin
         sino si buscar(línea_del_cargador(), "escritorio") <> nulo entonces

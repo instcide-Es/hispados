@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -1120,7 +1120,11 @@ módulo Dispositivos
         Textos32.copiar(uno.pnp, "ACPI")
         Textos32.copiar(uno.nombre, "Sistema ACPI (apagar, reiniciar y la batería)")
         Textos32.copiar(uno.controlador, "ACPI.BIN")
-        si pedido("sinacpi") entonces
+        si Sdacpi.tableta <> Sdacpi.T_NADA entonces
+            ; (BAY-TRAIL) la tableta: ACPI solo para aprender lo suyo
+            uno.estado := EST_APAGADO
+            Textos32.copiar(uno.detalle, "tableta Bay Trail: sin ACPI, con lo que aprendió de ACPI")
+        sino si pedido("sinacpi") entonces
             uno.estado := EST_APAGADO
             Textos32.copiar(uno.detalle, "«sinacpi» en la línea del cargador")
         sino si no servicio_acpi_vivo() entonces

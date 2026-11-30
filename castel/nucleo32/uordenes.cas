@@ -1049,6 +1049,14 @@ módulo UOrdenes
         fin
         escribir("\nHispa-Pentium: intérprete de órdenes (un programa del anillo 3, la tarea ", mi_tarea(), ").\n")
         escribir("Escriba AYUDA para ver las órdenes.\n")
+        ; (BAY-TRAIL) «ORDENES /K orden»: hace esa orden y sigue (la Consola
+        ; con argumentos: el icono «Instalar Hispa-Pentium»)
+        si na > 3 y cruda[0] = '/' y (cruda[1] = 'K' o cruda[1] = 'k') y cruda[2] = ' ' entonces
+            Textos32.copiar(línea, dirección(cruda[3]))
+            petición()
+            imprimir1("%s\n", nat32(dirección(línea[0])))
+            haz(línea)
+        fin
         mientras no acabar hacer
             si lote <> NINGUNO entonces
                 ; la línea siguiente del archivo de órdenes (Ctrl+C lo deja)

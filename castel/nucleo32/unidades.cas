@@ -31,7 +31,7 @@
 ; =============================================================================
 módulo Unidades
 
-    importar Discos, Fat, Multiboot, Tareas
+    importar Discos, Fat, Multiboot, Tareas, Textos32
 
     público constante MAX_UNIDADES = 8          ; (las de fat.cas: VOLÚMENES)
     público constante NINGUNA = 0xFFFFFFFF
@@ -260,6 +260,21 @@ módulo Unidades
                 si unidades[u].hay y del_sistema = NINGUNA entonces del_sistema := u fin
             fin
         fin
+    fin
+
+    ; (BAY-TRAIL) dónde está lo aprendido de ACPI en este equipo (\SDHCI.TXT,
+    ; \I2C.TXT, \UART.TXT): en la unidad del sistema (solo ahí lo escribe
+    ; ACPI.BIN: permisos.cas). Instalando («instalar»), la del sistema es la
+    ; M: (lo que trae el cargador, en memoria): entonces, la memoria USB de
+    ; arranque (X:, con el sistema), donde lo dejó un arranque normal de esa
+    ; misma memoria (antes, INSTALAR no veía el eMMC del Acer One 10)
+    público función de_lo_aprendido(): nat32
+        variable x: nat32
+        si del_sistema <> NINGUNA y del_sistema < MAX_UNIDADES y unidades[del_sistema].clase = U_FAT entonces devolver del_sistema fin
+        si buscar(línea_del_cargador(), "instalar") = nulo entonces devolver del_sistema fin
+        x := por_letra('X')
+        si x <> NINGUNA y tiene_sistema(x) entonces devolver x fin
+        devolver del_sistema
     fin
 
     ; ¿tiene esa unidad (un volumen FAT) el intérprete de órdenes en su raíz?

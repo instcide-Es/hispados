@@ -218,6 +218,7 @@ módulo Permisos
         regla_admin("GRUB.CFG", B_ASISTE, falso)           ; (y el escritorio, que es el núcleo: la medida de la pantalla)
         regla_admin("GRUBENV", B_ACTUALIZ, falso)          ; (lo pone PAQUETES; ACTUALIZ da el núcleo nuevo por bueno)
         regla("PANTALLA.ENV", NADIE, falso)                ; (la escribe el escritorio)
+        regla("INSTALAR.ENV", B_INSTALAR, falso)           ; (BAY-TRAIL) el arranque siguiente de la memoria, el de instalar: INSTALAR desde el escritorio
         ; (AUDITORÍA V3) lo aprendido de ACPI para arrancar sin ACPI: con él,
         ; el núcleo escribe en las zonas de los aparatos. Solo ACPI.BIN (y
         ; INSTALAR, que lo copia, y el modo administrador)
