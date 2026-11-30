@@ -256,7 +256,9 @@ nice python3 -I $F/hazntfs.py $X/qk.img 64 $X/espq.txt --pequeño --sin-cifrado 
 ESCRIBE=1 SATA=$X/qk.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" \
   "copy c:\\pequeño.txt c:\\Antes-del-corte.txt" ":hasta 60 2 M:\\\\>" "md c:\\copias" ":hasta 60 3 M:\\\\>" "copy c:\\Muchos\\*.txt c:\\copias" ":pausa 2" ":monitor quit" > $X/qk.sal 2>&1
 python3 -I $F/ntfsmira.py $X/qk.img --inicio 2048 --arbol --sucio-vale > $X/qk.mira 2>&1
-if grep -q "SUCIO" $X/qk.mira && ! grep -q "cruzado" $X/qk.mira && grep -q "^A .Antes-del-corte.txt|19|" $X/qk.mira && grep -q "^A .Año nuevo.txt|21|" $X/qk.mira; then
-  ok "QEMU matado a mitad de una copia: el volumen se queda sucio (Windows lo revisará), sin clusters cruzados, y lo copiado antes, entero ($(grep -c '^A .copias.' $X/qk.mira) copiados del todo o a medias)"
+# (entre un archivo y el siguiente el volumen está limpio de verdad: si el corte cae ahí, ha de estar sano del todo)
+if { grep -q "SUCIO" $X/qk.mira || grep -q "limpio, 0 errores" $X/qk.mira; } && ! grep -q "cruzado" $X/qk.mira && grep -q "^A .Antes-del-corte.txt|19|" $X/qk.mira && grep -q "^A .Año nuevo.txt|21|" $X/qk.mira; then
+  if grep -q "SUCIO" $X/qk.mira; then t="el volumen se queda sucio (Windows lo revisará)"; else t="cayó entre dos archivos: limpio y sano del todo"; fi
+  ok "QEMU matado a mitad de una copia: $t, sin clusters cruzados, y lo copiado antes, entero ($(grep -c '^A .copias.' $X/qk.mira) copiados del todo o a medias)"
 else ko "QEMU matado: no está bien:"; grep "^MAL\|ntfsmira:" $X/qk.mira | head -6 | sed 's/^/        /'; grep "Antes-del-corte\|Año nuevo" $X/qk.mira | sed 's/^/        /'; grep "^M:.>\|No puedo" $X/qk.sal | tail -4 | sed 's/^/        /'; fi
 }
