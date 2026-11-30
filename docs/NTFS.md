@@ -26,12 +26,12 @@ Nada de código cerrado de Microsoft.
 | Borrar archivos y carpetas vacías (también los que tienen identificador de objeto, `$OBJECT_ID`, y los enlaces de Windows, puntos de análisis `$REPARSE_POINT`: su entrada sale de `$Extend\$ObjId:$O` o de `$Extend\$Reparse:$R`) | Escribir en un punto de análisis (un enlace, un archivo de OneDrive o deduplicado): se dice por qué |
 | Cambiar de nombre (también de mayúsculas, y a otra carpeta; también carpetas enteras) | Escribir en archivos de más de 4 GB (las posiciones de las llamadas son de 32 bits): se leen sus primeros 4 GB, se cambian de nombre y se borran |
 | Los atributos de DOS (solo lectura, oculto, sistema, archivar) | Los archivos del sistema (los registros 0 a 23 y lo de `$Extend`) |
-| Archivos con varios nombres (*hard links*), con lista de atributos, muy troceados, dispersos (sus huecos se llenan), con flujos alternativos (se escribe el de siempre) | Formatear en NTFS (de momento, no) |
+| Archivos con varios nombres (*hard links*), con lista de atributos, muy troceados, dispersos (sus huecos se llenan), con flujos alternativos (se escribe el de siempre) | Formatear en NTFS (de momento, no: FORMATEAR y Mi equipo dan FAT16 o FAT32; un mkntfs propio pide `$UpCase`, `$Secure`, `$AttrDef` y `$Extend` hechos aquí, y sin chkdsk para juzgarlo no se ha querido arriesgar) |
 
 Los motivos van por la llamada 252 (los mismos números en `ntfs.cas`,
 `llamadas.cas` y `fat.cas`): 4 sucio, 5 hibernación, 6 diario, 7 comprimido, 8
-especial, 9 versión o forma que no se escribe, 10 demasiado troceado (y 2 cifrado, 3
-más de 4 GB). Mi equipo dice «NTFS» si se puede escribir, o «NTFS, solo lectura (…)»
+especial, 9 versión o forma que no se escribe, 10 demasiado troceado, 11 un nombre
+corto de varios archivos (y 2 cifrado, 3 más de 4 GB). Mi equipo dice «NTFS» si se puede escribir, o «NTFS, solo lectura (…)»
 con el porqué; el arranque (`disco 0: …, NTFS (SATA)`) dice «(de solo lectura)» solo
 si lo es.
 
