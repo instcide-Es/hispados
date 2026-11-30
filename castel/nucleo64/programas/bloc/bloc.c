@@ -1642,7 +1642,17 @@ static void dlg_abre(void)
 	ap_cuadro_abre(ah_cuadro(&dlg), al_dlg);
 	A.al_cambiar = al_cambiar_dlg;
 	if (dlg.guardar)
-		dlg.q.foco = 7;	/* el nombre */
+		{
+			/* el foco, en el nombre, todo elegido: lo que se escribe lo sustituye */
+			int k;
+
+			for (k = 0; k < dlg.q.n; k++)
+				if (dlg.q.c[k].tipo == UC_CAMPO) {
+					dlg.q.foco = k;
+					dlg.q.c[k].ancla = 0;
+					dlg.q.c[k].cursor = (int)utf8_cuenta(dlg.q.c[k].valor, largo(dlg.q.c[k].valor));
+				}
+		}
 }
 
 static void pide_archivo(int modo)

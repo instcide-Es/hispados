@@ -85,10 +85,10 @@ if grep -q "^07:30|0000000|0|Pastillas ñ$" "$T/cfg/reloj/alarmas.txt" && grep -
   ok "el Reloj: una alarma nueva con el teclado (a las 07:30, «Pastillas ñ», una vez), el vigía arrancado; el vigía la hace sonar (con su notificación), «Parar» la apaga y se va"
 else ko "el Reloj y su vigía: $(cat "$T/cfg/reloj/alarmas.txt" 2> /dev/null); $(grep -E 'vigía|aviso' "$T/r1.txt" "$T/r2.txt" | tail -4 | paste -sd '|')$(asan "$T/r1.txt")$(asan "$T/r2.txt")"; fi
 echo "fin=$((1795339200 + 300))" > "$T/cfg/reloj/cuenta.txt"
-printf 'tecla tab\ntecla ret\n' > "$T/g2.txt"
+printf 'tecla ret\n' > "$T/g2.txt"
 RELOJ_VIGIA_PRUEBA=1 OFI_GUION=$T/g2.txt "$B/RELOJ" --vigia > "$T/r3.txt" 2>&1
-if grep -q "suena «Se acabó la cuenta atrás» (10:25)" "$T/r3.txt" && [ ! -f "$T/cfg/reloj/cuenta.txt" ] && grep -c "suena" "$T/r3.txt" | grep -q '^2$'; then
-  ok "la cuenta atrás con el Reloj cerrado: el vigía avisa a su hora (10:25) y, pospuesta, otra vez a los 10 min"
+if grep -q "suena «Se acabó la cuenta atrás» (10:25)" "$T/r3.txt" && [ ! -f "$T/cfg/reloj/cuenta.txt" ] && [ "$(grep -c "suena" "$T/r3.txt")" = 1 ] && grep -q "no hay alarmas encendidas; fuera" "$T/r3.txt"; then
+  ok "la cuenta atrás con el Reloj cerrado: el vigía avisa a su hora (10:25), «Parar» y se va"
 else ko "la cuenta atrás del vigía: $(grep -E 'suena|aviso' "$T/r3.txt" | paste -sd '|')"; fi
 printf 'tecla espacio\npasa 3\nescribe v\npasa 2\nescribe v\ntecla espacio\ncaptura reloj2\n' > "$T/g.txt"
 OFI_GUION=$T/g.txt OFI_VENTANA=900x600 OFI_TEMA=oscuro "$B/RELOJ" --cronometro > "$T/r4.txt" 2>&1

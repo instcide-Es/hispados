@@ -363,7 +363,7 @@ static int vigia(void)
 
 			ap_local(siguiente, &l);
 			if (pos_t && siguiente == pos_t) {
-				fmt(tit, sizeof tit, "Alarma: %s", pos_nombre);
+				copia(tit, pos_nombre, sizeof tit);
 				pos_t = 0;
 			} else if (tc && siguiente == tc) {
 				copia(tit, "Se acabó la cuenta atrás", sizeof tit);
@@ -375,7 +375,7 @@ static int vigia(void)
 			r = avisa(empieza(tit, "Se acabó") ? AVISO_ARENA : AVISO_CAMPANA, tit, txt, "Parar", "Posponer 10 min", 600, 1);
 			if (r == 1) {
 				pos_t = ap_ahora() + 600;
-				copia(pos_nombre, empieza(tit, "Alarma: ") ? tit + 8 : tit, sizeof pos_nombre);
+				copia(pos_nombre, tit, sizeof pos_nombre);
 				dice("reloj: vigía: pospuesta 10 min");
 			}
 			/* las de una vez, apagadas */
