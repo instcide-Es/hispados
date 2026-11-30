@@ -6826,3 +6826,147 @@ caliente; salía también en las baterías de la 0.13.0 (una de cada dos). Lo
 de fondo, **para la 0.13.2**: la entrada de UEFI de 64 bits en la cabecera
 de multiboot2 (las etiquetas 7 y 9) o un GRUB propio con el relocator
 arreglado.
+
+## 35. El cuelgue de VirtualBox con 4 procesadores (30/11/2026, rama h64-4cpu)
+
+Con 4 procesadores en VirtualBox (anfitrión Windows 11 con Hyper-V; tipo
+«Other/Unknown 64-bit», EFI) el arranque se quedaba quieto justo al empezar
+la prueba de las prioridades (la línea de «Despertar en bucle» a medio
+dibujar); con 1 o 2, bien; en QEMU, nunca.
+
+### La causa más probable: de VirtualBox, no del núcleo
+
+Leído en el código de VirtualBox (ramas 7.0, 7.1 y 7.2), **sin comprobar
+todavía en el equipo de Carlos**:
+
+- `TM.cpp` (TMR3Init): `pVM->tm.s.idTimerCpu = pVM->cCpus - 1; /* The last
+  CPU. */`. Las colas de temporizadores de toda la máquina (el temporizador
+  del APIC de **todos** los procesadores virtuales y el reloj «virtual
+  sync», del que sale el temporizador de ACPI) las ejecuta solo el hilo del
+  **último** procesador virtual (`TMR3TimerQueuesDo` vuelve sin hacer nada
+  en los demás).
+- Con Hyper-V en el anfitrión (NEM), ese hilo está dentro de
+  `WHvRunVirtualProcessor` sin plazo. Para sacarlo hace falta un aviso con
+  POKE (`WHvCancelRunVirtualProcessor`). Lo manda el temporizador del
+  anfitrión cada 10 ms, **pero solo si la bandera `VMCPU_FF_TIMER` no estaba
+  ya puesta**; y los otros procesadores virtuales, al sondear
+  (`tmTimerPollInternal`: al entrar o salir de `hlt`, tras cada salida),
+  ponen esa bandera **sin avisar a nadie**. Si uno la pone antes que el
+  temporizador del anfitrión, nadie saca al último de su bucle: no corren
+  las colas, a ningún procesador le llega su tic, la hora se para y los que
+  están en `hlt` no despiertan. Si el último sale por su cuenta (E/S, `hlt`,
+  un acceso a su APIC), atiende las colas y todo sigue: por eso solo falla
+  cuando el último procesador se queda en un **bucle sin salidas**.
+- Es justo lo que hace `prueba_prioridades`: cuatro hilos que no paran,
+  fijos en el último procesador, con los demás en `hlt`. Y con más
+  procesadores en reposo hay más que sondean (con 1 no hay ninguno).
+- El APIC lo emula VirtualBox (en NEM, xAPIC: «X2APIC is not supported by
+  the WinHvPlatform API»); con el proveedor de paravirtualización «None» (el
+  de «Other») no hay bit de hipervisor en CPUID, y con varios procesadores
+  no se enseña MONITOR/MWAIT (la tarea ociosa va con `hlt`).
+- Hay una incidencia abierta que lo describe igual (github.com/VirtualBox/
+  virtualbox, n.º 1003): se descongela al pausar y reanudar la máquina o al
+  hacer clic en su ventana.
+
+Certeza: alta de que el defecto existe en VirtualBox y de que la prueba lo
+provoca; **media** de que sea lo que ve Carlos, hasta que lo pruebe (la
+entrada 2 del menú de la imagen de prueba es el arranque sin el remedio).
+
+### El remedio: el último procesador de VirtualBox, sin hilos
+
+En VirtualBox (el OEM de las tablas de ACPI empieza por «VBOX») y con 2
+procesadores o más, el de APIC más alto se queda **reservado**
+(`Hilos64.reserva_cpu`, `Cpu.reservado`): solo su tarea ociosa y las
+interrupciones. En `hlt` sale al anfitrión cada vez y atiende los
+temporizadores. `elige_cpu` no lo elige, no roba, lo que tuviera en su cola
+pasa a los demás (`vacía_cola`), y un hilo que se pide fijo allí queda sin
+fijar. Se dice al arrancar («VirtualBox: el último procesador (el N) se
+queda sin hilos...»). `vbox=todos`: sin esto; `vbox=si`: forzado (las
+pruebas). Con 2 procesadores en VirtualBox queda uno para los hilos.
+
+No es un parche que esconda un fallo del núcleo: es un defecto del
+anfitrión que desde dentro no se puede evitar de otra forma (con los tics
+parados no hay quien avise a nadie), y solo se aplica allí.
+
+### El latido, por filas
+
+`latido` en la línea del núcleo: arriba a la derecha, una fila general y
+una por procesador, dibujadas **desde el tic de cualquiera** (cada 10 de
+los suyos; el que encuentre libre `lat_cerrojo`, con `intenta`: nadie
+espera), con lo que cada uno apunta de sí mismo en su tic:
+
+    LATIDO hora N ms pant N dormidos N (+N ms) reloj KVM|TSC|HPET|ACPI dibuja Pk n N
+    P0 tic N hace N ms NOMBRE#id [R] cola N camb N perd N soc N rea N avp N lvt HHHHH ccr N
+    BUCLE: un hilo lleva N s dando vueltas en Pk (por su TSC, sin tic); tics de Pk: N
+
+`hace`: ms desde su último tic, según el que dibuja (en rojo desde 100 ms);
+`R`: en reposo; `cola`: listos en la suya; `camb`: cambios de hilo; `perd`:
+tics que no llegaron a su hora (por el TSC); `soc`, `rea`: socorros y
+temporizadores puestos otra vez; `avp`: avisos de replanificar recibidos;
+`lvt`, `ccr`: su temporizador. La fila BUCLE la dibuja el propio hilo que no
+para (`Pant64.marca_bucle`, cada 4 millones de vueltas, una vez por
+segundo), solo con el TSC y la memoria de la pantalla.
+
+Cómo leer la foto si se queda quieto: todas las filas con «hace» pequeño y
+BUCLE contando decenas de segundos: los tics han dejado de llegar a todos a
+la vez y el núcleo sigue vivo (es lo de VirtualBox). Una fila en rojo: a ese
+procesador no le llega su tic (su `lvt` y `ccr` dicen cómo está su
+temporizador). Los tics avanzan y «pant» no: el hilo «pantalla». «dormidos
+(VENCIDO hace N ms)»: no se despierta a los dormidos.
+
+### Lo arreglado en el núcleo (los defectos reales, se vean o no en VirtualBox)
+
+- **El vigilante, en el tic de todos** (antes, solo el 0 miraba a los demás
+  y el 1 al 0):
+  - *el socorro*: cada uno apunta la hora de su tic; el que ve que a otro
+    no le llega desde hace 100 ms le manda un aviso (`V_SOCORRO`, 0xF3). El
+    avisado mira el IRR: si su tic **estaba esperando**, no se ha perdido
+    (es él quien llevaba ese rato sin atender interrupciones: se dice y
+    nada más); si no, hace lo del tic y, con el temporizador tapado o
+    parado (o desde 300 ms), **lo pone otra vez** y lo dice;
+  - *la hora por detrás en un procesador* (más de 1 ms por detrás de la que
+    ya ha leído otro, leída de nuevo en el momento): su TSC no va como el
+    de los demás; el reloj del núcleo **deja el TSC** (`Reloj64.deja_tsc`,
+    sin ir hacia atrás) y el vDSO lo sabe. La prueba de Smp64 al encender
+    solo veía el desfase de ese momento;
+  - la hora parada (la misma medio segundo de tics después) y un dormido
+    vencido hace más de 1 s: se dicen.
+- **`roba` mira todas las colas**, de la más larga a la más corta: antes
+  solo la más larga, y si en esa todos eran fijos (los cuatro de la prueba)
+  no se llevaba nada de las demás.
+- **Aviso a uno en reposo** cuando el que corría vuelve a su cola
+  (`avisa_a_uno_ocioso`): antes solo se enteraba con su propio tic.
+- **Las comparaciones de TSC entre procesadores**: `turno_gastado` (si la
+  resta no tiene sentido, mira el tic); el límite de `despierta`, con la
+  hora del núcleo (antes, una parada falsa posible al cambiar de procesador).
+- **La tarea ociosa recoge con las interrupciones puestas** (soltar una pila
+  avisa de vaciar la TLB y espera).
+- **El aviso de vaciar la TLB se repite** cada 100 ms sin contestar y el
+  sistema se para a los 10 s, no a los 2.
+- **El puerto serie que no vacía** se da por ausente a la primera letra que
+  agota la espera (`castel_pon_car`, en los dos compiladores).
+- **Las variables de módulo de 8 octetos o más, alineadas a 8** («modelo
+  hispa64», en ccastel.py y en el compilador en Castel): de 147 cerrojos
+  partidos entre dos líneas de caché (8 de las colas del planificador,
+  `Pagina64.cerrojo`...) a 0; `cerrojos.py` lo comprueba en la batería.
+
+Lo que no se ha tocado: `Hispa64.carga` (los tantos por ciento de
+«ocupado») resta el TSC de dos procesadores (solo es lo que se enseña); y
+el temporizador sigue siendo periódico (de un solo disparo no cambia nada
+de lo de arriba: en VirtualBox los temporizadores de todos los atiende el
+mismo hilo).
+
+### Las pruebas
+
+`prueba=ticap` y `prueba=tic0` (el temporizador de los demás, o del que
+arranca, tapado en su próximo tic), `prueba=sinipi` (uno de cada tres
+avisos de replanificar, tirado), `reloj=tsc prueba=tscdesfase` (el TSC de un
+procesador 3 s por detrás para el reloj; escribirlo de verdad con el MSR
+0x10 no sirve en KVM: lo iguala al momento), `-machine q35,x-oem-id=VBOX`
+con 4 y 2 procesadores y `vbox=todos`; todas en la batería, con el latido
+en el pantallazo y `cerrojos.py`. A mano (QEMU con KVM, 4 procesadores):
+identificadores de APIC no seguidos (0, 1, 2, 4 y 0, 1, 2, 4, 5, 6), sin el
+bit de hipervisor, y el hilo de un procesador virtual parado desde fuera
+(`kill -STOP`) 0,5, 2 y 3 s durante las pruebas de los hilos: el arranque
+acaba bien y el vigilante dice qué procesadores han estado ese rato sin
+atender (los que esperaban al parado con las interrupciones quitadas).
