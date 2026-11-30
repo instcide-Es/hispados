@@ -1634,16 +1634,25 @@ void mod_tic(u32 t)
 			/* «auto_texto», letra a letra: pulsa y suelta */
 			if (r->conectado && r->cifrado && r->protocolo >= 0) {
 				static int k;
-				int c = auto_texto[k];
+				int c = (u8)auto_texto[k];
 				u8 uso = c >= 'a' && c <= 'z' ? 4 + c - 'a' : c >= '1' && c <= '9' ? 0x1E + c - '1' : c == '0' ? 0x27 :
 					 c == ' ' ? 0x2C : c == '\n' ? 0x28 : c == '/' ? 0x24 : 0;
+				u8 mods = c == '/' ? 0x02 : 0;
+				/* (Hispa-64) con el teclado español: la ñ (UTF-8 C3 B1: la tecla
+				 * 0x33), @ (AltGr+2) y \ (AltGr+º, la 0x35) */
+				if (c == 0xC3 && (u8)auto_texto[k + 1] == 0xB1)
+					uso = 0x33, k++;
+				else if (c == '@')
+					uso = 0x1F, mods = 0x40;
+				else if (c == '\\')
+					uso = 0x35, mods = 0x40;
 				if (!c) {
 					k = 0;
 					fprintf(stderr, "modelo: la persona ha tecleado «%s» en «%s»\n", auto_texto, r->nombre);
 					break;
 				}
 				/* (la barra, Mayús+7 en el teclado español) */
-				mod_tecla(pend[i].r, c == '/' ? 0x02 : 0, uso);
+				mod_tecla(pend[i].r, mods, uso);
 				mod_tecleado++;
 				programa(P_SUELTA, pend[i].r, 4);
 				k++;

@@ -1,0 +1,867 @@
+; =============================================================================
+;  usbbt64.cas - Hispa-64, el Bluetooth (docs/64/HISPA-64.md, sección 37):
+;  lo del núcleo.
+;
+;  El Bluetooth no está en el núcleo: lo lleva un programa, BTD (el servicio
+;  Bluetooth, programas/bt: la pila de Hispa-Pentium, castel/nucleo32/bt,
+;  con musl, en el anillo 3: un fallo suyo acaba con él, no con el sistema).
+;  Aquí está solo el transporte, HCI por USB (la clase E0/01/01 de la norma
+;  Bluetooth: las órdenes por el extremo 0, con la petición de clase 0x20; los
+;  sucesos por el extremo de interrupción de entrada; los datos ACL por los
+;  dos a granel; el Intel 8087:0A2A de la Wireless 7265 del ASUS GL553VD es
+;  uno de estos), y lo que el servicio necesita del núcleo, por las
+;  **llamadas 620 a 629** (las mismas que las 240 a 248 de Hispa-Pentium,
+;  usbbt.cas, con los argumentos de Linux: rdi, rsi, rdx):
+;    620  apuntarse como el servicio (solo el administrador: el BTD que
+;         lanza el núcleo, uid 0)                              -> 0
+;    621  el adaptador rdi: lo que se sabe de él (struct bt_info, 16 octetos,
+;         a rsi)                                               -> cuántos hay
+;    622  mandar: rdi la clase (1 una orden por el extremo 0; 2 datos ACL por
+;         el de granel; 3 una orden por el de granel: los Intel en su
+;         cargador), rsi los octetos, rdx cuántos (hasta 1024) -> los que han ido
+;    623  recibir: lo siguiente que ha llegado (un trozo tal cual lo da el
+;         USB: lo junta BTD), a rdi (caben rsi); si no hay nada, se espera
+;         hasta rdx milésimas                -> n | de << 16 (1 interrupción,
+;                                               2 granel); 0 nada; ENODEV
+;    624  los teclados, ratones y mandos: rdi la orden (1 alta, 2 un informe,
+;         3 baja, 4 el nombre de un mando) | la ranura (0 a 3) << 8 | la
+;         clase (1 teclado, 2 ratón, 3 mando) << 16; rsi y rdx, el
+;         descriptor de informe (alta) o el informe: los teclados y ratones,
+;         a Teclas64 y Raton64 por Hidesc64, como los USB (el mapa español);
+;         los mandos, a Mandos64 (/dev/input/jsN, como los USB)
+;    625  cómo está (rdi: el estado | los bits de «buscando» << 8...; rsi:
+;         un texto de hasta 80): para la orden BT y la ventana
+;    626  (cualquiera) pedir al servicio: rdi el pedido (struct bt_pedido: su
+;         primera palabra la pone el núcleo, 1 si quien pide es
+;         administrador; la segunda, el largo, hasta 256), rsi adónde la
+;         respuesta, rdx cuánto cabe (hasta 4096). Espera hasta 10 s
+;                                                    -> los octetos de la respuesta
+;    627  (el servicio) el pedido siguiente, a rdi (264 octetos), esperando
+;         hasta rsi milésimas                        -> su largo (0: ninguno)
+;    628  (el servicio) contestar: rdi los octetos, rsi cuántos
+;    629  (cualquiera) cómo está, del núcleo: rdi 8 de 64 bits (el servicio,
+;         los adaptadores, el estado, los teclados, ratones y mandos
+;         Bluetooth, los informes, los trozos perdidos); rsi (si no es 0),
+;         el texto del servicio (84 octetos)
+;
+;  El servicio lo lanza un hilo del núcleo («bt») cuando hay un adaptador y
+;  no hay servicio (al arrancar y al enchufarse uno; «sinbt» en la línea del
+;  núcleo: nada). Si el servicio se acaba, sus teclados y ratones se sueltan
+;  (lo pulsado, soltado) y los programas que esperaban, sin respuesta; el
+;  hilo lo vuelve a lanzar (como mucho tres veces seguidas).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Usbbt64
+
+    importar Cifras64, Es64, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Xhci64, Usb64, Procesos, Unidad64, Hidesc64, Teclas64, Raton64, Mandos64
+
+    constante EPERM = -1
+    constante EINTR = -4
+    constante ENOMEM = -12
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ETIMEDOUT = -110
+    constante NADA = 0xFFFFFFFF
+    constante MAX_BT = 2
+    constante COLA = 32768
+    constante MAX_PEDIDO = 256
+    constante MAX_RESPUESTA = 4096
+    constante N_RANURAS = 4
+
+    público constante BTE_NADA = 0
+    público constante BTE_SIN_ADAPTADOR = 1
+    público constante BTE_APAGADO = 2
+    público constante BTE_ENCENDIDO = 3
+    público constante BTE_FALLO = 4
+
+    tipo Adaptador = estructura
+        usado: bool
+        aparato, interfaz: nat32
+        e_int, e_ent, e_sal: nat32              ; sus extremos (los índices en el Aparato)
+        n_int, n_ent: nat32                     ; lo que se pide de cada vez (su paquete)
+        p_int, p_ent: bool                      ; hay un pedido en marcha
+        página: nat64                           ; (física) lo que llega: la interrupción en 0, el granel en 2048
+        sale: nat64                             ; (física) lo que sale por el granel
+        fallos: nat32
+    fin
+
+    ; un teclado, ratón o mando Bluetooth (la ranura que da BTD)
+    tipo Ranura = estructura
+        hay: bool
+        clase: nat32                            ; 1 teclado, 2 ratón, 3 mando
+        arranque: bool                          ; el protocolo de arranque (sin descriptor)
+        d: Diseño
+        antes: arreglo [8] de byte              ; (teclado) el informe anterior
+        mando: nat32                            ; (mando) su número en Mandos64 + 1 (0: no se lleva)
+        informe: arreglo [64] de byte
+    fin
+
+    variable ads: arreglo [MAX_BT] de Adaptador
+    variable rans: arreglo [N_RANURAS] de Ranura
+    público variable bt_adaptadores: nat32
+    público variable bt_cambios: nat32          ; sube al enchufarse o irse uno
+    público variable sin_bt: bool
+    variable listo: bool
+    variable m_bt: Mutex                        ; los adaptadores y la cola
+    variable llega: Suceso                      ; algo ha llegado (o hay un pedido)
+    ; lo que ha llegado: trozos [de][n bajo][n alto][los octetos]
+    variable cola: arreglo [COLA] de byte
+    variable c_ini, c_fin: nat32
+    público variable bt_perdidos, bt_informes, bt_trozos: nat64
+    público variable bt_teclados, bt_ratones, bt_mandos: nat32
+
+    ; el servicio
+    público variable bt_serv: nat64             ; su pid (0: ninguno)
+    variable serv_veces, lanzado_ns: nat64
+    variable seguidas: nat32                    ; las veces seguidas que se ha lanzado sin que se apunte
+    variable puede_lanzar: bool
+    variable hilo_bt: puntero a Hilo
+    público variable bt_estado: nat32
+    variable bt_texto: arreglo [84] de byte
+    público variable bt_registro: arreglo [210] de byte     ; «btlog=CARPETA» (lo pone Hispa64): BT.LOG también ahí
+
+    ; los pedidos de los programas
+    variable ped_m: Mutex
+    variable ped_hecho, ped_hay: Suceso
+    variable ped_estado: nat32                  ; 0 nada, 1 puesto, 2 leído por el servicio, 3 contestado
+    variable ped_in, ped_out: nat64
+    variable ped_in_n, ped_out_n: nat32
+    público variable bt_pedidos: nat64
+
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    función ap(k: nat32): puntero a Aparato
+        devolver aparato(ads[k].aparato)
+    fin
+
+    función hay_adaptador(): bool
+        devolver ads[0].usado y no ap(0).ido
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los adaptadores, entre lo que ha enumerado usb64.cas
+    ; -------------------------------------------------------------------------
+    ; el aparato i, ¿es un adaptador Bluetooth? (una interfaz E0/01/01 con un
+    ; extremo de interrupción de entrada y dos a granel)
+    función mira(i: nat32): bool
+        variable a: puntero a Aparato
+        variable k, n, ei, ee, es: nat32
+        a := aparato(i)
+        si a = nulo o no a.usado o a.ido o a.dueño <> DE_NADIE entonces devolver falso fin
+        k := 0
+        mientras k < a.n_interfaces hacer
+            si a.interfaces[k].clase = 0xE0 y a.interfaces[k].subclase = 1 y a.interfaces[k].protocolo = 1 entonces
+                ei := busca_ext(a, k, 3, cierto)
+                ee := busca_ext(a, k, 2, cierto)
+                es := busca_ext(a, k, 2, falso)
+                si ei = U_NINGUNO o ee = U_NINGUNO o es = U_NINGUNO entonces
+                    escribir("Bluetooth: USB ")
+                    escribe_sitio(i)
+                    escribir(" es un adaptador Bluetooth, pero le faltan extremos: no se usa\n")
+                    devolver falso
+                fin
+                n := 0
+                mientras n < MAX_BT y ads[n].usado hacer n := n + 1 fin
+                si n >= MAX_BT entonces devolver falso fin
+                ceros(nat64(dirección(ads[n])), tamaño(Adaptador))
+                ads[n].página := página_de(a.ctl)
+                ads[n].sale := página_de(a.ctl)
+                si ads[n].página = 0 o ads[n].sale = 0 entonces devolver falso fin
+                ads[n].aparato := i
+                ads[n].interfaz := a.interfaces[k].número
+                ads[n].e_int := ei
+                ads[n].e_ent := ee
+                ads[n].e_sal := es
+                ads[n].n_int := a.ext[ei].paquete
+                si ads[n].n_int > 64 o ads[n].n_int = 0 entonces ads[n].n_int := 64 fin
+                ads[n].n_ent := a.ext[ee].paquete
+                si ads[n].n_ent > 1024 o ads[n].n_ent = 0 entonces ads[n].n_ent := 1024 fin
+                a.ext[ei].otro_aviso := nat64(dirección(llega))
+                a.ext[ee].otro_aviso := nat64(dirección(llega))
+                a.dueño := DE_BT
+                ads[n].usado := cierto
+                bt_adaptadores := bt_adaptadores + 1
+                bt_cambios := bt_cambios + 1
+                c_ini := 0
+                c_fin := 0
+                escribir("Bluetooth: USB ")
+                escribe_sitio(i)
+                escribir(" ")
+                hex4u(a.fabricante)
+                escribir(":")
+                hex4u(a.producto)
+                si a.nombre[0] <> 0 entonces escribir(" «", a.nombre, "»") fin
+                escribir(" es un adaptador Bluetooth (E0/01/01; sucesos por el extremo de interrupción de ", ads[n].n_int, " octetos): lo lleva el servicio BTD\n")
+                señala(dirección(llega))
+                devolver cierto
+            fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; (el vigía USB, al arrancar) los adaptadores ya enumerados
+    público función prepara_bt(sin: bool)
+        variable i: nat32
+        sin_bt := sin
+        si sin_bt entonces devolver fin
+        ped_in := nat64(reserva(MAX_PEDIDO + 8))
+        ped_out := nat64(reserva(MAX_RESPUESTA))
+        si ped_in = 0 o ped_out = 0 entonces
+            sin_bt := cierto
+            devolver
+        fin
+        listo := cierto
+        i := 0
+        mientras i < MAX_APARATOS hacer
+            mira(i)
+            i := i + 1
+        fin
+    fin
+
+    ; (el vigía USB) se ha enchufado el aparato i
+    público función bt_nuevo(i: nat32)
+        si no listo entonces devolver fin
+        cierra_mutex(dirección(m_bt))
+        mira(i)
+        abre_mutex(dirección(m_bt))
+    fin
+
+    ; (el vigía USB) el aparato i se va: si era el adaptador, sin él (el
+    ; Aparato se queda, marcado, hasta que el servicio no lo use: lo suelta
+    ; Usbvigia en el próximo cambio)
+    público función bt_se_va(i: nat32)
+        variable k: nat32
+        si no listo entonces devolver fin
+        cierra_mutex(dirección(m_bt))
+        k := 0
+        mientras k < MAX_BT hacer
+            si ads[k].usado y ads[k].aparato = i entonces
+                ads[k].usado := falso
+                bt_adaptadores := bt_adaptadores - 1
+                bt_cambios := bt_cambios + 1
+                escribir("Bluetooth: el adaptador se ha desenchufado\n")
+                ; (el siguiente, el primero)
+                si k = 0 y ads[1].usado entonces
+                    Usb64.copia(nat64(dirección(ads[0])), nat64(dirección(ads[1])), tamaño(Adaptador))
+                    ads[1].usado := falso
+                fin
+            fin
+            k := k + 1
+        fin
+        abre_mutex(dirección(m_bt))
+        señala(dirección(llega))
+    fin
+
+    ; (el vigía USB) ¿se puede soltar ya el aparato i? (nadie lo usa aquí)
+    público función bt_lo_usa(i: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < MAX_BT hacer
+            si ads[k].usado y ads[k].aparato = i entonces devolver cierto fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo que llega (con m_bt)
+    ; -------------------------------------------------------------------------
+    función usado_cola(): nat32
+        devolver (c_fin + COLA - c_ini) mod COLA
+    fin
+
+    función mete(de: nat32, p: nat64, n: nat32)
+        variable i: nat32
+        si n = 0 entonces devolver fin
+        si usado_cola() + n + 4 >= COLA - 1 entonces
+            bt_perdidos := bt_perdidos + 1
+            devolver
+        fin
+        cola[c_fin] := byte(de)
+        c_fin := (c_fin + 1) mod COLA
+        cola[c_fin] := byte(n yb 0xFF)
+        c_fin := (c_fin + 1) mod COLA
+        cola[c_fin] := byte(n >> 8)
+        c_fin := (c_fin + 1) mod COLA
+        i := 0
+        mientras i < n hacer
+            cola[c_fin] := byte(m8(p + nat64(i)))
+            c_fin := (c_fin + 1) mod COLA
+            i := i + 1
+        fin
+        bt_trozos := bt_trozos + 1
+    fin
+
+    ; mira los dos extremos de entrada del primer adaptador
+    función sondea()
+        variable a: puntero a Aparato
+        variable r: ent32
+        si no hay_adaptador() entonces devolver fin
+        a := ap(0)
+        si no ads[0].p_int entonces
+            u_pide_informe(a, ads[0].e_int, ads[0].página, ads[0].n_int)
+            ads[0].p_int := cierto
+        sino
+            r := u_informe(a, ads[0].e_int, ads[0].n_int)
+            si r <> -3 entonces
+                ads[0].p_int := falso
+                si r > 0 entonces mete(1, virt(ads[0].página), nat32(r)) sino ads[0].fallos := ads[0].fallos + 1 fin
+                u_pide_informe(a, ads[0].e_int, ads[0].página, ads[0].n_int)
+                ads[0].p_int := cierto
+            fin
+        fin
+        si no ads[0].p_ent entonces
+            u_pide_informe(a, ads[0].e_ent, ads[0].página + 2048, ads[0].n_ent)
+            ads[0].p_ent := cierto
+        sino
+            r := u_informe(a, ads[0].e_ent, ads[0].n_ent)
+            si r <> -3 entonces
+                ads[0].p_ent := falso
+                si r > 0 entonces mete(2, virt(ads[0].página) + 2048, nat32(r)) sino ads[0].fallos := ads[0].fallos + 1 fin
+                si r = T_PARADA entonces quita_parada(a, ads[0].e_ent) fin
+                u_pide_informe(a, ads[0].e_ent, ads[0].página + 2048, ads[0].n_ent)
+                ads[0].p_ent := cierto
+            fin
+        fin
+    fin
+
+    ; saca un trozo a t (caben «cabe»): n | de << 16, o 0
+    función saca(t: puntero a byte, cabe: nat32): nat32
+        variable de, n, i: nat32
+        si c_ini = c_fin entonces devolver 0 fin
+        de := nat32(cola[c_ini])
+        n := nat32(cola[(c_ini + 1) mod COLA]) ob (nat32(cola[(c_ini + 2) mod COLA]) << 8)
+        c_ini := (c_ini + 3) mod COLA
+        i := 0
+        mientras i < n hacer
+            si i < cabe entonces t[i] := cola[c_ini] fin
+            c_ini := (c_ini + 1) mod COLA
+            i := i + 1
+        fin
+        si n > cabe entonces n := cabe fin
+        devolver n ob (de << 16)
+    fin
+
+    función recibe_(p: puntero a Proceso, v: nat64, cabe: nat64, ms: nat64): ent64
+        variable t: arreglo [2048] de byte
+        variable r: nat32
+        variable t0, fin_, ahora: nat64
+        si cabe = 0 entonces devolver EINVAL fin
+        si cabe > 2048 entonces cabe := 2048 fin
+        si ms > 10000 entonces ms := 10000 fin
+        t0 := ahora_ns()
+        fin_ := t0 + ms * 1000000
+        mientras cierto hacer
+            rearma(dirección(llega))
+            cierra_mutex(dirección(m_bt))
+            sondea()
+            r := saca(dirección(t[0]), nat32(cabe))
+            abre_mutex(dirección(m_bt))
+            si r <> 0 entonces
+                si no copia_a(p, v, nat64(dirección(t[0])), nat64(r yb 0xFFFF)) entonces devolver EFAULT fin
+                devolver ent64(r)
+            fin
+            si no hay_adaptador() entonces devolver ENODEV fin
+            ahora := ahora_ns()
+            si ahora >= fin_ entonces devolver 0 fin
+            ; (con interrupciones avisa el xHCI; si no, el vigía lo mira cada 10 ms)
+            si fin_ - ahora > 10000000 entonces espera_plazo(dirección(llega), 10000000) sino espera_plazo(dirección(llega), fin_ - ahora) fin
+            si interrumpido(p) entonces devolver EINTR fin
+        fin
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo que sale
+    ; -------------------------------------------------------------------------
+    función envía_(p: puntero a Proceso, clase: nat64, v: nat64, n: nat64): ent64
+        variable a: puntero a Aparato
+        variable r: ent32
+        si n = 0 o n > 1024 entonces devolver EINVAL fin
+        cierra_mutex(dirección(m_bt))
+        si no hay_adaptador() entonces
+            abre_mutex(dirección(m_bt))
+            devolver ENODEV
+        fin
+        a := ap(0)
+        si clase = 1 entonces
+            ; HCI: la petición de clase al aparato (bmRequestType 0x20), como btusb
+            si no copia_de(p, de_control(a), v, n) entonces
+                abre_mutex(dirección(m_bt))
+                devolver EFAULT
+            fin
+            r := u_control(a, 0x20, 0, 0, 0, nat32(n))
+        sino si clase = 2 o clase = 3 entonces
+            si no copia_de(p, virt(ads[0].sale), v, n) entonces
+                abre_mutex(dirección(m_bt))
+                devolver EFAULT
+            fin
+            r := u_granel(a, ads[0].e_sal, ads[0].sale, nat32(n), 1000)
+            si r = T_PARADA entonces quita_parada(a, ads[0].e_sal) fin
+        sino
+            abre_mutex(dirección(m_bt))
+            devolver EINVAL
+        fin
+        abre_mutex(dirección(m_bt))
+        si r < 0 entonces
+            ads[0].fallos := ads[0].fallos + 1
+            devolver EINVAL
+        fin
+        devolver ent64(n)
+    fin
+
+    ; struct bt_info: fabricante, producto, versión, aparato (16 bits), cambios
+    ; (32), velocidad, hc, interfaz, resto (8)
+    función info_(p: puntero a Proceso, i: nat64, v: nat64): ent64
+        variable t: arreglo [16] de byte
+        variable a: puntero a Aparato
+        variable k: nat32
+        ceros(nat64(dirección(t[0])), 16)
+        k := nat32(i)
+        si k < MAX_BT y ads[k].usado entonces
+            a := ap(k)
+            pon_m16(nat64(dirección(t[0])), a.fabricante)
+            pon_m16(nat64(dirección(t[2])), a.producto)
+            pon_m16(nat64(dirección(t[4])), a.versión)
+            pon_m16(nat64(dirección(t[6])), ads[k].aparato)
+            pon_m32(nat64(dirección(t[8])), bt_cambios)
+            t[12] := byte(a.velocidad)
+            t[13] := 3                          ; (el xHCI)
+            t[14] := byte(ads[k].interfaz)
+        fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 16) entonces devolver EFAULT fin
+        devolver ent64(bt_adaptadores)
+    fin
+
+    función pon_m16(d: nat64, v: nat32)
+        pon_m8(d, v yb 0xFF)
+        pon_m8(d + 1, (v >> 8) yb 0xFF)
+    fin
+
+    función pon_m32(d: nat64, v: nat32)
+        pon_m16(d, v yb 0xFFFF)
+        pon_m16(d + 2, v >> 16)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los teclados, ratones y mandos Bluetooth (la 624)
+    ; -------------------------------------------------------------------------
+    función tecla(uso: nat32, pulsada: bool)
+        tecla_hid(uso, pulsada)
+    fin
+
+    ; lo que ha cambiado del teclado de la ranura r (t: los modificadores y, desde el 2, hasta 6 teclas)
+    función teclas_cambian(r: nat32, t: puntero a byte)
+        variable k, j, u: nat32
+        variable está: bool
+        k := 0
+        mientras k < 8 hacer
+            si ((nat32(t[0]) xob nat32(rans[r].antes[0])) >> k) yb 1 <> 0 entonces tecla(0xE0 + k, (nat32(t[0]) >> k) yb 1 <> 0) fin
+            k := k + 1
+        fin
+        k := 2
+        mientras k < 8 hacer
+            u := nat32(rans[r].antes[k])
+            si u > 3 entonces
+                está := falso
+                j := 2
+                mientras j < 8 hacer
+                    si nat32(t[j]) = u entonces está := cierto fin
+                    j := j + 1
+                fin
+                si no está entonces tecla(u, falso) fin
+            fin
+            k := k + 1
+        fin
+        k := 2
+        mientras k < 8 hacer
+            u := nat32(t[k])
+            si u > 3 entonces
+                está := falso
+                j := 2
+                mientras j < 8 hacer
+                    si nat32(rans[r].antes[j]) = u entonces está := cierto fin
+                    j := j + 1
+                fin
+                si no está entonces tecla(u, cierto) fin
+            fin
+            k := k + 1
+        fin
+        k := 0
+        mientras k < 8 hacer
+            rans[r].antes[k] := t[k]
+            k := k + 1
+        fin
+    fin
+
+    función con_signo8(v: nat32): ent32
+        si v >= 128 entonces devolver ent32(v) - 256 fin
+        devolver ent32(v)
+    fin
+
+    función informe(r: nat32, n: nat32)
+        variable t: arreglo [8] de byte
+        variable k, mods, cuántas, b, ax, ay: nat32
+        variable dx, dy, rueda, pan: ent32
+        variable p: puntero a byte
+        p := dirección(rans[r].informe[0])
+        bt_informes := bt_informes + 1
+        si rans[r].clase = 1 entonces
+            k := 0
+            mientras k < 8 hacer
+                t[k] := 0
+                k := k + 1
+            fin
+            si rans[r].arranque entonces
+                si n < 3 o nat32(p[2]) = 1 entonces devolver fin       ; (las «demasiadas teclas»)
+                k := 0
+                mientras k < 8 y k < n hacer
+                    t[k] := p[k]
+                    k := k + 1
+                fin
+            sino
+                si no lee_teclado(rans[r].d, p, n, mods, dirección(t[2]), cuántas) entonces devolver fin
+                t[0] := byte(mods)
+            fin
+            teclas_cambian(r, dirección(t[0]))
+        sino si rans[r].clase = 2 entonces
+            si rans[r].arranque entonces
+                si n < 3 entonces devolver fin
+                rueda := 0
+                si n >= 4 entonces rueda := con_signo8(nat32(p[3])) fin
+                ratón_mueve(con_signo8(nat32(p[1])), con_signo8(nat32(p[2])), rueda, nat32(p[0]) yb 7, 1)
+            sino si rans[r].d.absoluto y no rans[r].d.ratón entonces
+                si lee_absoluto(rans[r].d, p, n, ax, ay, b, rueda) entonces
+                    ratón_absoluto(ax, ay, nat32(rans[r].d.ax_máx - rans[r].d.ax_mín), nat32(rans[r].d.ay_máx - rans[r].d.ay_mín), rueda, b)
+                fin
+            sino
+                si lee_ratón(rans[r].d, p, n, dx, dy, b, rueda, pan) entonces ratón_mueve(dx, dy, rueda, b, 1) fin
+            fin
+        sino si rans[r].clase = 3 y rans[r].mando <> 0 entonces
+            mando_informe(rans[r].mando - 1, p, n)
+        fin
+    fin
+
+    ; la ranura r se va: lo pulsado, soltado
+    función baja(r: nat32)
+        variable t: arreglo [8] de byte
+        variable k: nat32
+        si no rans[r].hay entonces devolver fin
+        si rans[r].clase = 1 entonces
+            k := 0
+            mientras k < 8 hacer
+                t[k] := 0
+                k := k + 1
+            fin
+            teclas_cambian(r, dirección(t[0]))
+            bt_teclados := bt_teclados - 1
+            escribir("Bluetooth: un teclado (ranura ", r, ") se ha ido\n")
+        sino si rans[r].clase = 2 entonces
+            ratón_mueve(0, 0, 0, 0, 1)
+            bt_ratones := bt_ratones - 1
+            escribir("Bluetooth: un ratón (ranura ", r, ") se ha ido\n")
+        sino
+            si rans[r].mando <> 0 entonces mando_se_va(rans[r].mando - 1) fin
+            bt_mandos := bt_mandos - 1
+        fin
+        rans[r].hay := falso
+    fin
+
+    función alta(r: nat32, clase: nat32, d: puntero a byte, n: nat32)
+        baja(r)
+        ceros(nat64(dirección(rans[r])), tamaño(Ranura))
+        rans[r].clase := clase
+        rans[r].arranque := cierto
+        si clase = 3 entonces
+            rans[r].mando := mando_nuevo(0, 0, d, n, falso)
+            bt_mandos := bt_mandos + 1
+            rans[r].hay := cierto
+            escribir("Bluetooth: un mando de juegos (ranura ", r, ")")
+            si rans[r].mando <> 0 entonces escribir(": /dev/input/js", rans[r].mando - 1, "\n") sino escribir(": su descriptor no es el de un mando\n") fin
+            devolver
+        fin
+        si n > 0 y analiza(d, n, rans[r].d) y no rans[r].d.malo y (rans[r].d.teclado o rans[r].d.ratón o rans[r].d.absoluto) entonces
+            rans[r].arranque := falso
+        fin
+        rans[r].hay := cierto
+        si clase = 1 entonces bt_teclados := bt_teclados + 1 sino bt_ratones := bt_ratones + 1 fin
+        escribir("Bluetooth: un ")
+        si clase = 1 entonces escribir("teclado") sino escribir("ratón") fin
+        escribir(" (ranura ", r, "), ")
+        si rans[r].arranque entonces escribir("con el protocolo de arranque\n") sino escribir("con el protocolo de informes (su descriptor, ", n, " octetos)\n") fin
+    fin
+
+    función hid_(p: puntero a Proceso, op: nat64, v: nat64, n: nat64): ent64
+        variable d: arreglo [1024] de byte
+        variable r, clase: nat32
+        r := nat32((op >> 8) yb 0xFF)
+        clase := nat32((op >> 16) yb 0xFF)
+        si r >= N_RANURAS o n > 1024 entonces devolver EINVAL fin
+        si n > 0 y no copia_de(p, nat64(dirección(d[0])), v, n) entonces devolver EFAULT fin
+        según nat16(op yb 0xFF)
+            caso 1:
+                si clase < 1 o clase > 3 entonces devolver EINVAL fin
+                alta(r, clase, dirección(d[0]), nat32(n))
+            caso 2:
+                si no rans[r].hay entonces devolver EINVAL fin
+                si n > 64 entonces n := 64 fin
+                Usb64.copia(nat64(dirección(rans[r].informe[0])), nat64(dirección(d[0])), n)
+                informe(r, nat32(n))
+            caso 3: baja(r)
+            caso 4:
+                ; (el nombre de un mando: «BT 0123456789AB su nombre», para MANDOS.INI) al registro
+                si n > 0 entonces
+                    d[n - 1] := 0
+                    escribir("Bluetooth: el mando de la ranura ", r, " es «", dirección(d[0]), "»\n")
+                fin
+            si no: devolver EINVAL
+        fin
+        devolver 0
+    fin
+
+    función bajas()
+        variable r: nat32
+        r := 0
+        mientras r < N_RANURAS hacer
+            baja(r)
+            r := r + 1
+        fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El servicio y los pedidos
+    ; -------------------------------------------------------------------------
+    función es_servicio(p: puntero a Proceso): bool
+        devolver bt_serv <> 0 y p.id = bt_serv
+    fin
+
+    función suelta_servicio(por: puntero a byte)
+        si bt_serv = 0 entonces devolver fin
+        escribir("Bluetooth: el servicio (", bt_serv, ") ", por, ": sus teclados y ratones, sueltos\n")
+        bt_serv := 0
+        bt_estado := BTE_NADA
+        bt_texto[0] := 0
+        bajas()
+        si ped_estado = 1 o ped_estado = 2 entonces ped_estado := 0 fin
+        señala(dirección(ped_hecho))
+    fin
+
+    función mira_servicio()
+        si bt_serv <> 0 y no pid_vivo(bt_serv) entonces suelta_servicio("ha acabado") fin
+    fin
+
+    función apunta_(p: puntero a Proceso): ent64
+        si no es_admin(p) entonces devolver EPERM fin
+        mira_servicio()
+        si bt_serv <> 0 y bt_serv <> p.id entonces devolver EBUSY fin
+        bt_serv := p.id
+        serv_veces := serv_veces + 1
+        seguidas := 0
+        bt_estado := BTE_SIN_ADAPTADOR
+        rearma(dirección(ped_hecho))
+        cierra_mutex(dirección(m_bt))
+        c_ini := 0
+        c_fin := 0
+        abre_mutex(dirección(m_bt))
+        devolver 0
+    fin
+
+    función estado_(p: puntero a Proceso, e: nat64, v: nat64): ent64
+        bt_estado := nat32(e yb 0xFFFFFFFF)
+        bt_texto[0] := 0
+        si v <> 0 y Procesos.texto_de(p, dirección(bt_texto[0]), v, 80) < 0 entonces devolver EFAULT fin
+        bt_texto[80] := 0
+        devolver 0
+    fin
+
+    función siguiente_(p: puntero a Proceso, v: nat64, ms: nat64): ent64
+        variable t0: nat64
+        si ms > 10000 entonces ms := 10000 fin
+        t0 := ahora_ns()
+        mientras ped_estado <> 1 y ahora_ns() - t0 < ms * 1000000 hacer
+            espera_plazo(dirección(ped_hay), 10000000)
+            rearma(dirección(ped_hay))
+            si interrumpido(p) entonces devolver EINTR fin
+        fin
+        si ped_estado <> 1 entonces devolver 0 fin
+        si no copia_a(p, v, ped_in, nat64(ped_in_n)) entonces devolver EFAULT fin
+        ped_estado := 2
+        devolver ent64(ped_in_n)
+    fin
+
+    función contesta_(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        si ped_estado <> 2 entonces devolver EINVAL fin
+        si n > MAX_RESPUESTA entonces n := MAX_RESPUESTA fin
+        si n > 0 y no copia_de(p, ped_out, v, n) entonces devolver EFAULT fin
+        ped_out_n := nat32(n)
+        ped_estado := 3
+        señala(dirección(ped_hecho))
+        devolver 0
+    fin
+
+    ; (cualquiera) un pedido al servicio: espera su respuesta (10 s)
+    función pide_(p: puntero a Proceso, v: nat64, vr: nat64, cabe: nat64): ent64
+        variable cab: arreglo [8] de byte
+        variable largo: nat32
+        variable t0: nat64
+        variable r: ent64
+        si no copia_de(p, nat64(dirección(cab[0])), v, 8) entonces devolver EFAULT fin
+        largo := m32(nat64(dirección(cab[4])))
+        si largo < 16 o largo > MAX_PEDIDO entonces devolver EINVAL fin
+        si cabe > MAX_RESPUESTA entonces cabe := MAX_RESPUESTA fin
+        cierra_mutex(dirección(ped_m))
+        mira_servicio()
+        si bt_serv = 0 entonces
+            abre_mutex(dirección(ped_m))
+            devolver ENODEV
+        fin
+        si no copia_de(p, ped_in, v, nat64(largo)) entonces
+            abre_mutex(dirección(ped_m))
+            devolver EFAULT
+        fin
+        ; (lo pone el núcleo, no el programa: si quien pide es administrador)
+        si es_admin(p) entonces pon_m32(ped_in, 1) sino pon_m32(ped_in, 0) fin
+        ped_in_n := largo
+        rearma(dirección(ped_hecho))
+        ped_estado := 1
+        bt_pedidos := bt_pedidos + 1
+        señala(dirección(ped_hay))
+        señala(dirección(llega))
+        t0 := ahora_ns()
+        mientras ped_estado <> 3 y bt_serv <> 0 y ahora_ns() - t0 < 10000000000 hacer
+            espera_plazo(dirección(ped_hecho), 100000000)
+            rearma(dirección(ped_hecho))
+            si interrumpido(p) entonces
+                ped_estado := 0
+                abre_mutex(dirección(ped_m))
+                devolver EINTR
+            fin
+            si ped_estado <> 3 entonces mira_servicio() fin
+        fin
+        si ped_estado <> 3 entonces
+            r := ETIMEDOUT
+            si ped_estado = 1 entonces r := EBUSY fin         ; (el servicio no lo ha cogido: está poniendo en marcha el adaptador)
+            ped_estado := 0
+            abre_mutex(dirección(ped_m))
+            si bt_serv = 0 entonces devolver ENODEV fin
+            devolver r
+        fin
+        ped_estado := 0
+        si nat64(ped_out_n) > cabe entonces ped_out_n := nat32(cabe) fin
+        r := ent64(ped_out_n)
+        si ped_out_n > 0 y no copia_a(p, vr, ped_out, nat64(ped_out_n)) entonces r := EFAULT fin
+        abre_mutex(dirección(ped_m))
+        devolver r
+    fin
+
+    función nucleo_(p: puntero a Proceso, v: nat64, vt: nat64): ent64
+        variable t: arreglo [8] de nat64
+        mira_servicio()
+        t[0] := bt_serv
+        t[1] := nat64(bt_adaptadores)
+        t[2] := nat64(bt_estado)
+        t[3] := nat64(bt_teclados)
+        t[4] := nat64(bt_ratones)
+        t[5] := nat64(bt_mandos)
+        t[6] := bt_informes
+        t[7] := bt_perdidos
+        si v <> 0 y no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        si vt <> 0 y no copia_a(p, vt, nat64(dirección(bt_texto[0])), 84) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; las llamadas 620 a 629
+    público función hispa_bt(p: puntero a Proceso, n: nat64, a: nat64, b: nat64, c: nat64): ent64
+        si sin_bt o no listo entonces devolver ENODEV fin
+        si n = 626 entonces devolver pide_(p, a, b, c) fin
+        si n = 629 entonces devolver nucleo_(p, a, b) fin
+        si n = 620 entonces devolver apunta_(p) fin
+        mira_servicio()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(n)
+            caso 621: devolver info_(p, a, b)
+            caso 622: devolver envía_(p, a, b, c)
+            caso 623: devolver recibe_(p, a, b, c)
+            caso 624: devolver hid_(p, a, b, c)
+            caso 625: devolver estado_(p, a, b)
+            caso 627: devolver siguiente_(p, a, b)
+            caso 628: devolver contesta_(p, a, b)
+        fin
+        devolver EINVAL
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El hilo «bt»: lanza BTD cuando hay un adaptador y no hay servicio
+    ; -------------------------------------------------------------------------
+    función añade(t: puntero a byte, k: nat32, s: puntero a byte): nat32
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 y k < 250 hacer
+            t[k] := s[i]
+            k := k + 1
+            i := i + 1
+        fin
+        t[k] := 0
+        devolver k
+    fin
+
+    función lanza_btd()
+        variable pr: puntero a Proceso
+        variable orden: arreglo [256] de byte
+        variable k: nat32
+        si busca_archivo("BTD") < 0 entonces
+            escribir("Bluetooth: hay un adaptador, pero no está el servicio BTD en la unidad\n")
+            seguidas := 99
+            devolver
+        fin
+        k := añade(dirección(orden[0]), 0, "BTD --serie")
+        si bt_registro[0] <> 0 entonces
+            k := añade(dirección(orden[0]), k, " --registro=")
+            k := añade(dirección(orden[0]), k, dirección(bt_registro[0]))
+        fin
+        pr := lanza(dirección(orden[0]))
+        si pr = nulo entonces
+            escribir("Bluetooth: no se ha podido arrancar el servicio BTD: ", motivo, "\n")
+            seguidas := seguidas + 1
+            devolver
+        fin
+        seguidas := seguidas + 1
+        lanzado_ns := ahora_ns()
+        escribir("Bluetooth: el servicio («", dirección(orden[0]), "») en marcha\n")
+    fin
+
+    función hilo_(arg: nat64)
+        mientras cierto hacer
+            duerme_ms(500)
+            mira_servicio()
+            si puede_lanzar y bt_serv = 0 y bt_adaptadores > 0 y seguidas < 3 y (lanzado_ns = 0 o ahora_ns() - lanzado_ns > 5000000000) entonces
+                lanza_btd()
+            fin
+        fin
+    fin
+
+    ; (Hispa64, con los procesos ya en marcha) lanza BTD si hay un adaptador, y
+    ; el hilo que lo vuelve a lanzar (al enchufarse uno, o si se acaba)
+    público función arranca_bt()
+        si sin_bt o no listo entonces devolver fin
+        puede_lanzar := cierto
+        si bt_adaptadores > 0 entonces lanza_btd() fin
+        hilo_bt := crea(nat64(dirección(hilo_)), 0, "bt", NORMAL, CUALQUIERA)
+    fin
+
+    ; (USB) una línea con lo de Bluetooth del aparato i, o nada
+    público función escribe_bt(i: nat32)
+        si bt_lo_usa(i) entonces escribir("; Bluetooth (HCI por USB, del servicio BTD)") fin
+    fin
+
+fin Usbbt64.

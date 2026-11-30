@@ -167,8 +167,10 @@ static struct {
 	{ "Notas (bloc de notas)", "/NOTAS" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
+	/* [Bluetooth] la ventana del Bluetooth (BLUETOOTH; sección 37) */
+	{ "Bluetooth", "/BLUETOOTH" },
 };
-#define N_PROGS 5
+#define N_PROGS 6
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)

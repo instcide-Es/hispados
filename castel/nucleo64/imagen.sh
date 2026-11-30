@@ -79,7 +79,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS PLUMA CUENTAS DICCIO.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
-      WIFID WIFI REDWIFI
+      WIFID WIFI REDWIFI BTD BT BLUETOOTH
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
     for f in "$S"/prog/*; do
