@@ -7,7 +7,7 @@
 # claro y en oscuro: la lista después de buscar, y el código de emparejar
 # en grande (el teclado). Deja SALIDA/bluetooth-lista.png,
 # -lista-oscuro.png, -codigo.png y -codigo-oscuro.png. PROGRAMAS: los de
-# hazlos.sh. QEMU y usbredir_bt, en su grupo (setsid), parados con
+# hazlos.sh (con IMAGEN=hispa64.img, esa, ya hecha: su primera entrada, cambiada). QEMU y usbredir_bt, en su grupo (setsid), parados con
 # «kill -- -GRUPO».
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -18,8 +18,18 @@ OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
 serie() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
 gcc -std=gnu11 -O2 -w -I"$R/tests/bt" -o "$W/usbredir_bt" "$R/tests/bt/usbredir_bt.c" "$R/tests/bt/modelo.c" "$R/castel/nucleo32/bt/aes.c" || exit 1
-PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa sinred" > "$W/img.txt" 2>&1 \
-  || { echo "capturas: imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; exit 1; }
+export MTOOLS_SKIP_CHECK=1
+if [ -n "${IMAGEN:-}" ]; then
+  # (una imagen ya hecha por imagen.sh, la del usuario: su primera entrada, la de
+  # las pruebas, sin esperar; el disco, copiado sin los ceros)
+  mkdir -p "$W/img" && cp --sparse=always "$IMAGEN" "$W/img/hispa64.img"
+  mtype -i "$W/img/hispa64.img@@1M" ::boot/grub/grub.cfg | tr -d '\r' > "$W/grub.cfg"
+  sed -i '0,/multiboot2 \/boot\/HISPA64.BIN escritorio$/s//multiboot2 \/boot\/HISPA64.BIN apagar sinpruebas escribir ordenes sincasa sinred/; s/^set timeout=5$/set timeout=0/' "$W/grub.cfg"
+  mcopy -o -i "$W/img/hispa64.img@@1M" "$W/grub.cfg" ::boot/grub/grub.cfg
+else
+  PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa sinred" > "$W/img.txt" 2>&1 \
+    || { echo "capturas: imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; exit 1; }
+fi
 KVM=""; [ -c /dev/kvm ] && KVM="-enable-kvm -cpu host"
 espera() {   # PATRÓN SEGUNDOS
   local i
