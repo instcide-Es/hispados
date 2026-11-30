@@ -1,0 +1,47 @@
+El Mirador de Hispa-64 (el paquete «multimedia»)
+================================================
+
+El visor de fotos. Copyright (C) 2026 Carlos Sanz y contribuidores.
+GPL-2.0 o posterior (el programa entero, con libde265 dentro: GPL-3.0; ver
+abajo).
+
+  MIRADOR [--oscuro|--claro] [--galeria] [--datos] [--sin-animacion] [FOTO | CARPETA]
+
+Lee JPEG, PNG, GIF (también los animados), BMP, TGA, PSD, PNM, WebP
+(también los animados), AVIF (también las secuencias) y HEIC/HEIF (las
+fotos de los móviles, también las hechas de trozos, como las de los iPhone).
+
+  - La galería (G, o el primer botón): la carpeta en miniaturas, con las
+    carpetas de dentro y «Subir» (Retroceso). Las miniaturas se hacen en
+    otro hilo: la ventana no se para. Intro o dos clics abren.
+  - La foto: ajustada a la ventana (A; las pequeñas, sin agrandar) o al
+    100 % (1). La rueda del ratón acerca y aleja donde está la flecha, con
+    una animación corta (+ y - también); arrastrar mueve. Al alejar se ve
+    suave (la media de los puntos); al acercar, suave hasta el 400 % y luego
+    los puntos tal cual, para mirar de cerca.
+  - Girar: R (a la derecha) y Mayús+R. Las fotos que la cámara hizo de lado
+    se enseñan derechas solas (EXIF; irot e imir en HEIC y AVIF).
+  - Abajo, la tira de las miniaturas de la carpeta: un clic abre.
+  - Las flechas: la foto anterior y la siguiente (Inicio y Fin: la primera
+    y la última).
+  - Pase de diapositivas (F5): a pantalla completa, una cada 4 segundos con
+    fundido; Espacio para y sigue; Esc acaba.
+  - Pantalla completa: F11, Intro o dos clics; Esc vuelve.
+  - Los datos de la foto (I): lo que mide, el formato, lo que ocupa, y de la
+    cámara (EXIF): la cámara, el objetivo, la fecha, la exposición, la
+    distancia focal, el flash y el lugar (GPS).
+  - ☰: el aspecto claro u oscuro (para todos los programas de la oficina),
+    la letra más grande o más pequeña, la tira de miniaturas, Acerca de.
+
+Nada se distingue solo por el color: lo elegido va con un marco grueso y su
+nombre en negrita, los botones encendidos con una raya debajo.
+
+Lo de otros que lleva dentro (todo libre; las licencias enteras, en
+terceros/ del código fuente):
+  libjpeg-turbo 3.2.1 (BSD, IJG y zlib), libwebp 1.6.0 (BSD-3), libavif 1.4.2
+  (BSD-2) con dav1d 1.5.4 (BSD-2), zlib, stb_image y stb_image_write (dominio
+  público o MIT), las letras DejaVu (licencia de Bitstream Vera), y
+  libde265 1.1.3 (LGPL-3.0 o posterior), que descodifica el HEVC de las
+  fotos HEIC. Por libde265, el programa entero se reparte con la GPL-3.0
+  (una de las «posteriores» de nuestra GPL-2.0); las fuentes, todas en el
+  código.

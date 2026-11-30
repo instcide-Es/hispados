@@ -158,6 +158,12 @@
 #     de cada uno (EACCES), Argon2id (RFC 9106), la entrada en la consola
 #     (ENTRAR) y en el escritorio, USUARIOS, ADMIN, la llamada 600 negada, la
 #     casa de antes al primer usuario y el corte de luz a mitad (al final).
+#   - [multimedia] al final, el paquete «multimedia» (programas/multimedia):
+#     en el anfitrión con ASan (el Mirador, Pintura y el Reproductor, sus
+#     pruebas.sh) y dentro de Hispa-64 (prueba_multimedia.sh: la imagen con
+#     MULTIMEDIA=1, el Mirador con una foto HEIC, la galería y las
+#     miniaturas, Pintura y el Reproductor con su ventana). SIN_MULTIMEDIA=1
+#     se la salta.
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -3309,5 +3315,15 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# ---- [multimedia] el Mirador, Pintura y el Reproductor (docs/64/HISPA-64.md, «La multimedia de Hispa-64») ----
+if [ "${SIN_MULTIMEDIA:-0}" != 1 ]; then
+  MMT=$T/multimedia; rm -rf "$MMT"; mkdir -p "$MMT"
+  if nice "$AQUI/programas/multimedia/pruebas.sh" "$MMT/anf" > "$MMT/anf.txt" 2>&1; then
+    ok "[multimedia] en el anfitrión (ASan y UBSan): $(grep '^== ' "$MMT/anf.txt" | grep -v 'en el anfitrión' | sed 's/^== //' | paste -sd ';' | sed 's/;/; /g')"
+  else ko "[multimedia] en el anfitrión: $(grep 'MAL\|^== ' "$MMT/anf.txt" | head -6 | cut -c1-160 | paste -sd '|')"; fi
+  if nice "$AQUI/prueba_multimedia.sh" "$MMT/h64" > "$MMT/h64.txt" 2>&1; then
+    ok "[multimedia] en Hispa-64 (UEFI, 4 procesadores$([ -w /dev/kvm ] && echo ", KVM")): $(grep '  bien:' "$MMT/h64.txt" | sed 's/^  bien: //' | cut -c1-170 | paste -sd ';' | sed 's/;/; /g')"
+  else ko "[multimedia] en Hispa-64: $(grep 'MAL' "$MMT/h64.txt" | head -4 | cut -c1-200 | paste -sd '|')"; fi
+fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

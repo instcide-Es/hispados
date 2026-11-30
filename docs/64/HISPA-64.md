@@ -272,6 +272,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
 | 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
+| — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección «La multimedia de Hispa-64»). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -6963,3 +6964,75 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+## La multimedia de Hispa-64 (30/11/2026, rama `h64-multimedia`)
+
+*(Sección sin número: la junta le pondrá el suyo, detrás de la de los juegos.)*
+
+Lo que pidió Carlos: llevar a Hispa-64 el Mirador, Pintura y el Reproductor
+de Hispa-Pentium (los paquetes `mirador`, `pintura` y `reproduc` de
+`pentium-0816`), **mejorados**, con el aspecto de la Oficina 64. Van en el
+paquete «multimedia» (`castel/nucleo64/programas/multimedia/`), que se hace
+con `hazmultimedia.sh` (cada programa con su `haz64.sh`) y entra en la imagen
+con `MULTIMEDIA=1` (`imagen.sh`, como `JUEGOS=1`); en el menú Inicio, si
+están: «Mirador (fotos)», «Pintura (dibujo)» y «Reproductor (música, radio y
+vídeo)».
+
+### Las decisiones
+
+- **El aspecto, el de la Oficina 64** (la rama `h64-oficina`, juntada aquí
+  en su `1036cb6b`): `oficina/comun` (`tema.h`, `ui.c`, `hoy.c`, la cinta en
+  Pintura; la «barra sencilla» —los botones y un menú ☰— en el Mirador y el
+  Reproductor), el claro y el oscuro de los ajustes de cada usuario, la letra
+  a la escala. Los colores, solo los del tema; el contraste de lo que pinta
+  cada programa, medido (`--contraste` en el Mirador). Nada solo por el
+  color: lo elegido con un marco grueso y en negrita, lo encendido con una
+  raya debajo.
+- **Compilado con el compilador cruzado** (`build/cruzado`, estático), con
+  `multimedia/comun/oficina64.sh` (lo común de los tres `haz64.sh`).
+- **Las imágenes de hoy, una sola biblioteca** (`multimedia/comun/imagenes.c`,
+  para los tres): JPEG con libjpeg-turbo (descomprimido ya a 1/2, 1/4 u 1/8
+  para las miniaturas; también CMYK), PNG, GIF animado, BMP, TGA, PSD y PNM
+  con stb_image (sus funciones `static`: no chocan con las de Pintura), WebP
+  con libwebp (también los animados; las miniaturas, ya pequeñas al
+  descodificar), AVIF con libavif y dav1d (también las secuencias), y **HEIC**
+  con `heif.c` (el contenedor HEIF, nuestro: `meta`, `iinf`, `iloc`, `iref`,
+  `iprp`, `idat`; las rejillas de los iPhone, la transparencia «auxl», `clap`,
+  `irot` e `imir`, los colores de `colr nclx` o del HEVC, el EXIF) y
+  **libde265 1.1.3** para el HEVC (un descodificador por trozo, los trozos en
+  4 hilos). Escribir: PNG (stb_image_write con zlib), JPEG (libjpeg-turbo) y
+  WebP (con y sin pérdida). Las bibliotecas que ya hizo Ladybird
+  (`build/<nombre>-obj`) se usan tal cual y no se tocan; libde265 y las que
+  falten, en `build/mm-h64` (`multimedia/comun/hazlibs.sh hispa64`); las del
+  anfitrión, en `build/mm-anf` (`hazlibs.sh anfitrion`).
+- **libde265 es LGPL-3.0 o posterior**: con nuestro «GPL-2.0 o posterior», el
+  programa entero (estático) se reparte con la GPL-3.0, que es una de las
+  «posteriores»; las fuentes, todas en `terceros/libde265` (lo dice su
+  LEEME y el del Mirador). No hay descodificador de HEVC libre con licencia
+  más abierta (el de FFmpeg es LGPL-2.1, pero no se puede sacar suelto).
+- **EXIF**, nuestro (`multimedia/comun/exif.c`): la cámara, el objetivo, la
+  fecha, la exposición, la distancia focal, el flash y el GPS, con cada
+  desplazamiento comprobado.
+- **Sin SDL**: el sonido del Reproductor va por `/dev/dsp` (OSS) directo, sin
+  pasar por SDL 2 (lo de `h64-juegos`); aprovecha el `SNDCTL_DSP_SETFRAGMENT`
+  de verdad que trae esa rama, sin depender de él.
+
+### El Mirador (`multimedia/mirador`)
+
+`MIRADOR [--oscuro|--claro] [--galeria] [--datos] [--sin-animacion] [FOTO | CARPETA]`.
+Lo nuevo respecto al de Pentium: la **carpeta como galería** (G: miniaturas
+en cuadrícula, las carpetas de dentro y «Subir»; las miniaturas en otro hilo,
+primero las que se ven), la **tira de miniaturas** debajo de la foto, el
+**zoom suave** (la rueda donde está la flecha, con una animación corta; al
+alejar, la media de los puntos por capas a la mitad, a la cuarta parte...,
+con el bilineal; al acercar, bilineal hasta el 400 % y luego los puntos tal
+cual), **girar** (y la orientación de la cámara, sola), el **pase de
+diapositivas** con fundido (F5), la pantalla completa (F11), los **datos de
+la foto** (I: EXIF y el archivo), y los formatos de hoy (WebP, AVIF, HEIC).
+Lo que hace, por la serie: «mirador: ...» (`lista`, `imagen`, `miniaturas`,
+`zoom`...).
+
+La pantalla completa es la ventana maximizada sin la barra ni la tira: la de
+verdad (sin el marco ni la barra de tareas) vendrá con la de `h64-juegos`
+(`completa()` de VENTANAS). «Usar como fondo de escritorio» no está: VENTANAS
+aún no tiene fondo (`so_fondo_escritorio` da -1 en Hispa-64).

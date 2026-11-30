@@ -1,0 +1,21 @@
+libde265 1.1.3 (https://github.com/strukturag/libde265), de Dirk Farin y
+struktur AG: el descodificador de H.265/HEVC en C++. Licencia LGPL-3.0 o
+posterior (COPYING; el texto de la biblioteca en libde265/COPYING).
+  libde265-1.1.3.tar.gz  (github.com/strukturag/libde265, la versión v1.1.3)
+  SHA-256: 554228bd17788c99a7e63b37ab5634722190e6e2bf60c1dcb01cef328e133905
+
+Lo usa Hispa-64 para las fotos HEIC/HEIF de los móviles (el Mirador y
+Pintura: castel/nucleo64/programas/multimedia/comun/heif.c, nuestro, lee el
+contenedor HEIF y le da a libde265 el HEVC de cada trozo). Aquí va solo la
+carpeta libde265/ (la biblioteca, con lo de x86: SSE4.1 elegido al
+arrancar según el procesador, y AVX2), sin dec265, sherlock265 ni el
+codificador; de265-version.h, hecho a mano de de265-version.h.in (lo que
+haría CMake); sin otros cambios. Se compila con
+castel/nucleo64/programas/multimedia/comun/hazlibs.sh.
+
+La licencia: LGPL-3.0 o posterior es compatible con nuestro «GPL-2.0 o
+posterior» si el conjunto (un programa estático con libde265 dentro) se
+reparte con la GPL-3.0, que es una de las «posteriores»: el código de
+Hispa-64 sigue siendo GPL-2.0 o posterior y el programa entero con
+libde265, GPL-3.0. Las fuentes están todas aquí (lo que pide la LGPL para
+volver a enlazar).
