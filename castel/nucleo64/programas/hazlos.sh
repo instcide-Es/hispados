@@ -15,6 +15,7 @@
 #                                 se compilan en build/ la primera vez)
 #   SONAR, *.WAV, MMEZCLA         [adelgaza] el sonido (hazsonido.sh)
 #   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
+#   NVIDIAD                       [etapa 14] el servicio de la NVIDIA (nvidia/haznvidia.sh)
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -47,6 +48,8 @@ if command -v gcc > /dev/null && command -v ld > /dev/null; then
   "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null
   MUSL="$MUSL WIFID"; [ -f "$S/WIFI" ] && MUSL="$MUSL WIFI"
 fi
+# [etapa 14] la NVIDIA: NVIDIAD (el servicio, de momento la sonda; con musl): nvidia/haznvidia.sh
+if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/nvidia/haznvidia.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazsonido.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 11 b] ACPICA en el núcleo (acpi/hispa64/hacer.sh): ACPICA64.BIN

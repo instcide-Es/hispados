@@ -3295,5 +3295,74 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+
+# [etapa 14] la NVIDIA (sección 36): NVIDIAD, la sonda (QEMU no tiene
+# ninguna NVIDIA: la GA106 de mentira de programas/nvidia/nv_sim.c y el
+# aparato «edu» para la llamada 620)
+echo "-- [etapa 14] la NVIDIA --"
+E14=$T/e14; rm -rf "$E14"; mkdir -p "$E14/fw" "$E14/u"
+KV14=""; [ -w /dev/kvm ] && KV14="-enable-kvm -cpu host"
+PN=$(dirname "$C")/build/nvidia/prueba_nvidia
+s14() { serie "$1" | grep -E '^NVIDIA|^nvidia: (RESUMEN|SIMULADA|NVIDIAD|==)|^edu:|MAL|parado' | cut -c1-150 | paste -sd '|' | cut -c1-1500; }
+# en el anfitrión: la sonda contra la GA106 de mentira (y sus variantes); con NV_FW=, el firmware de verdad
+if [ -x "$PN" ] && "$PN" > "$E14/anf.txt" 2>&1 && "$PN" --escribe-fw "$E14/fw" && "$PN" --escribe-rom "$E14/sim.rom"; then
+  ok "[etapa 14] en el anfitrión: $(tail -1 "$E14/anf.txt") (la GA106, apagada, la GP107 del ASUS, la VBIOS mala, sin el firmware, el GSP ya en marcha, TU116, AD106; solo la sombra de la ROM se escribe, y como estaba)$( [ -n "${NV_FW:-}" ] && echo ' (con el firmware de verdad)')"
+else ko "[etapa 14] prueba_nvidia: $(tail -3 "$E14/anf.txt" | paste -sd ' ')"; fi
+if [ -x "$T/prog/NVIDIAD" ] && file "$T/prog/NVIDIAD" | grep -q 'ELF 64-bit LSB executable, x86-64.*statically linked'; then
+  ok "[etapa 14] NVIDIAD en la unidad ($(stat -c %s "$T/prog/NVIDIAD") octetos, ELF64 estático con musl)"
+else ko "[etapa 14] falta NVIDIAD en la unidad"; fi
+# sin NVIDIA (la prueba del «edu» del Wi-Fi, sin «nvidia=»): no se arranca nada
+if [ -f "$T/e13w/edu.txt" ] && ! hay "$T/e13w/edu.txt" "^NVIDIA" && ! hay "$T/e13w/edu.txt" "^nvidia:"; then
+  ok "[etapa 14] sin NVIDIA en el PCI (y sin «nvidia=»): NVIDIAD no se arranca y no dice nada"
+else ko "[etapa 14] sin NVIDIA, algo de la NVIDIA sale: $(s14 "$T/e13w/edu.txt")"; fi
+# la llamada 620 con el «edu»: buscarla, tomarla (con la memoria), sus registros (los de fuera de su BAR, no), no mover sus BAR, la orden siempre con la memoria, los nombres de los archivos; al acabar, la orden PCI como estaba
+timeout 120 qemu-system-x86_64 $KV14 -kernel "$T/HISPA64.BIN" -initrd "$T/prog/NVIDIAD" -append "apagar sinmusl sinpruebas sinwifi nvidia=edu" -display none -serial file:"$E14/edu.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -nic none -device edu > /dev/null 2>&1; c=$?
+o14=$(serie "$E14/edu.txt" | grep -o '^NVIDIA: el servicio toma el aparato PCI 00:0[0-9a-f].0 (1234:11E8; la orden PCI [0-9A-F]*)$' | grep -o 'PCI [0-9A-F]*)$' | tr -d ')' | cut -d' ' -f2)
+if [ $c = 85 ] && [ -n "$o14" ] && hay "$E14/edu.txt" "^edu: la identidad del aparato (registro 0): 010000ED$" && hay "$E14/edu.txt" "^edu: los registros de fuera de su BAR: -1$" \
+   && hay "$E14/edu.txt" "^edu: mover su BAR0: -1$" && hay "$E14/edu.txt" "^edu: la orden a 0: 0, y queda 0002 (con la memoria)$" && hay "$E14/edu.txt" "^edu: guardar «nv.txt»: -22$" \
+   && hay "$E14/edu.txt" "^edu: todo bien$" && hay "$E14/edu.txt" "^NVIDIA: NVIDIAD ha acabado con el código 0 " \
+   && hay "$E14/edu.txt" "^NVIDIA: el servicio (1) ha acabado: la orden PCI del aparato, como estaba ($o14)$"; then
+  ok "[etapa 14] la llamada 620 con el aparato «edu» de QEMU: buscarlo y tomarlo (con la memoria, sin «bus master»), su identidad por la BAR0, los registros de fuera de su BAR y mover sus BAR, no; la orden, siempre con la memoria (es la pantalla); los nombres de los archivos; al acabar, la orden PCI como estaba ($o14)"
+else ko "[etapa 14] la llamada 620 con el «edu» (código $c): $(s14 "$E14/edu.txt")"; fi
+# la sonda entera contra la GA106 de mentira, con el firmware de mentira en la unidad
+m14="$T/prog/NVIDIAD"; for f in "$E14"/fw/*; do m14="$m14,$f"; done
+timeout 120 qemu-system-x86_64 $KV14 -kernel "$T/HISPA64.BIN" -initrd "$m14" -append "apagar sinmusl sinpruebas sinwifi nvidia=simula" -display none -serial file:"$E14/sim.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -nic none > /dev/null 2>&1; c=$?
+if [ $c = 85 ] && hay "$E14/sim.txt" "^nvidia: PMC_BOOT_0 = 176000A1: chip 176 (GA106), revisión A1; familia Ampere$" && hay "$E14/sim.txt" "^nvidia: Memoria de la tarjeta (VRAM): 12288 MB$" \
+   && hay "$E14/sim.txt" "^nvidia: VBIOS: 256 KB en 3 imágenes; la suma de la primera, bien$" && hay "$E14/sim.txt" "^nvidia: VBIOS: el BIT en 00600; la versión 94.06.2f.00.4a$" \
+   && hay "$E14/sim.txt" "se le puede pedir FRTS (0x15)$" && hay "$E14/sim.txt" "^nvidia: FWSEC: el fusible (8241E0) = 00000001: vale la firma 2 de las 2$" \
+   && [ "$(serie "$E14/sim.txt" | grep -c '^nvidia: Firmware: .*-535.113.01.bin (/[a-z_]*-535.113.01.bin), [0-9]* octetos')" = 4 ] \
+   && hay "$E14/sim.txt" "^nvidia: RESUMEN: GA106 (Ampere), 12288 MB; VBIOS 94.06.2f.00.4a bien; FWSEC listo para FRTS; firmware GSP bien; el GSP parado; WPR2 sin poner.$" \
+   && hay "$E14/sim.txt" "^nvidia: SIMULADA: 2 escrituras en la tarjeta, 0 fuera de la sombra de la ROM; la sombra, como estaba; la PROM leída 0 veces con la sombra puesta$" \
+   && hay "$E14/sim.txt" "^NVIDIA: NVIDIAD ha acabado con el código 0 "; then
+  ok "[etapa 14] la sonda dentro de Hispa-64 contra la GA106 de mentira (nvidia=simula): los 6 pasos (el chip, 12 GB, la VBIOS con sus 3 imágenes y el BIT, FWSEC v3 con su DMEMMAPPER y la firma de su fusible, los falcon, los 4 archivos del firmware desde la unidad), solo la sombra de la ROM escrita y como estaba"
+else ko "[etapa 14] la sonda con la GA106 de mentira (código $c): $(s14 "$E14/sim.txt")"; fi
+# «sinnvidia»: nunca
+timeout 120 qemu-system-x86_64 $KV14 -kernel "$T/HISPA64.BIN" -initrd "$m14" -append "apagar sinmusl sinpruebas sinwifi sinnvidia nvidia=simula" -display none -serial file:"$E14/sin.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -nic none > /dev/null 2>&1; c=$?
+if [ $c = 85 ] && ! hay "$E14/sin.txt" "^NVIDIA" && ! hay "$E14/sin.txt" "^nvidia:"; then
+  ok "[etapa 14] con «sinnvidia», NVIDIAD no se arranca"
+else ko "[etapa 14] «sinnvidia» (código $c): $(s14 "$E14/sin.txt")"; fi
+# la memoria de la prueba, por UEFI: «nvidia=simula,prueba,apagar registro»: NVIDIA.TXT y NVBIOS.ROM
+# guardados en la partición PRUEBAS (con ARRANQUE.TXT), y el equipo se apaga solo (por ACPI)
+mkdir -p "$E14/uprog"; cp "$T/prog/NVIDIAD" "$E14"/fw/* "$E14/uprog/"
+if [ -f $OVMF_C ] && PROGS_DE="$E14/uprog" "$AQUI/imagen.sh" "$E14/u" prueba "sinmusl sinpruebas sinwifi registro nvidia=simula,prueba,apagar" > "$E14/img.txt" 2>&1; then
+  cp $OVMF_V "$E14/vars.fd"
+  timeout 300 qemu-system-x86_64 $KV14 -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$E14/vars.fd" \
+    -drive file="$E14/u/hispa64.img",if=none,id=b0,format=raw -device ide-hd,drive=b0,bus=ide.0 -m 512 -smp 2 \
+    -display none -serial file:"$E14/u.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
+  read -r p14 q14 <<< "$(sgdisk -i 2 "$E14/u/hispa64.img" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mtype -i "$E14/u/hispa64.img@@$((p14 * 512))" ::/NVIDIA.TXT > "$E14/NVIDIA.TXT" 2> /dev/null
+  mtype -i "$E14/u/hispa64.img@@$((p14 * 512))" ::/ARRANQUE.TXT > "$E14/ARRANQUE.TXT" 2> /dev/null
+  mcopy -o -i "$E14/u/hispa64.img@@$((p14 * 512))" ::/NVBIOS.ROM "$E14/NVBIOS.ROM" 2> /dev/null
+  if [ $c = 0 ] && hay "$E14/u.txt" "^Se apaga el equipo.$" && grep -q $'^RESUMEN: GA106 (Ampere), 12288 MB; .*WPR2 sin poner.\r$' "$E14/NVIDIA.TXT" \
+     && grep -q $'NVIDIAD: la sonda acaba (hasta el paso 6 de 6, 0 fallo(s)).\r$' "$E14/NVIDIA.TXT" && grep -q 'La VBIOS entera (256 KB), guardada en NVBIOS.ROM' "$E14/NVIDIA.TXT" \
+     && cmp -s "$E14/NVBIOS.ROM" "$E14/sim.rom" && grep -q 'la prueba de la NVIDIA, acabada' "$E14/ARRANQUE.TXT" && grep -q '^nvidia: == paso 6 de 6' "$E14/ARRANQUE.TXT" \
+     && fsck_bien "$E14/u/hispa64.img" "$p14" $(( q14 - p14 + 1 )); then
+    ok "[etapa 14] la memoria de la prueba (UEFI, nvidia=simula,prueba,apagar): NVIDIA.TXT ($(wc -l < "$E14/NVIDIA.TXT") líneas, CRLF), NVBIOS.ROM (la VBIOS, octeto a octeto) y ARRANQUE.TXT en la partición PRUEBAS; el equipo se apaga solo (ACPI); fsck.fat, bien"
+  else ko "[etapa 14] la memoria de la prueba (código $c): $(s14 "$E14/u.txt"); NVIDIA.TXT $(wc -c < "$E14/NVIDIA.TXT" 2> /dev/null) octetos, NVBIOS.ROM $(wc -c < "$E14/NVBIOS.ROM" 2> /dev/null); $(fsck_dice)"; fi
+else ko "[etapa 14] imagen.sh no hace la imagen de la prueba: $(tail -2 "$E14/img.txt" | paste -sd ' ')"; fi
+rm -f "$E14/u/hispa64.img"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

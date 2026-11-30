@@ -6963,3 +6963,193 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+## 36. La etapa 14: la NVIDIA, de Turing en adelante (30/11/2026; empezada)
+
+La etapa 14 del plan (la tabla de la sección 3; lo apuntado en la 20):
+**un driver de verdad para las gráficas de NVIDIA de 2018 en adelante**
+(Turing: RTX 20 y GTX 16; Ampere: RTX 30; Ada: RTX 40), a partir de
+`open-gpu-kernel-modules` de NVIDIA y de nouveau (las dos, MIT: se
+estudian y se escriben otra vez, con su aviso de licencia), con el firmware
+GSP de linux-firmware. **El banco de pruebas: la RTX 3060 (Ampere, GA106,
+12 GB) del PC de Albinyana**, arrancando Hispa-64 desde una memoria USB.
+Según la norma de Carlos (solo drivers de lo que hay en el taller), de
+Turing en adelante solo está la 3060; la GTX 1050 (GP107) del ASUS y las
+GTX 970M (GM204) del GT80 son de antes y **no son de esta etapa** (la
+sonda las reconoce, lo dice y no sigue).
+
+### Las decisiones
+
+- **Cómo es una NVIDIA de hoy.** Desde Turing, la tarjeta lleva su propio
+  procesador, el **GSP** (un RISC-V), que corre el «RM» de NVIDIA (el
+  *resource manager*: casi todo lo que antes hacía el driver). El lado del
+  sistema es fino: **arrancar el GSP** (con su firmware, firmado por
+  NVIDIA) y **hablarle por RPC** (dos colas de mensajes en la memoria del
+  sistema). Es lo que hacen `open-gpu-kernel-modules` (el módulo abierto
+  de NVIDIA) y nouveau con «r535». Se porta eso, no lo de antes del GSP.
+- **El arranque del GSP, como nouveau (`nvkm/subdev/gsp/r535.c`)**, en este
+  orden: (1) la **VBIOS** de la tarjeta (de la PROM) y, dentro, **FWSEC**
+  (un programa firmado de NVIDIA para los falcon); (2) **FWSEC-FRTS** en el
+  falcon del GSP: prepara la **WPR2**, la memoria protegida de la tarjeta
+  donde irá el GSP-RM; (3) el firmware GSP (`gsp-535.113.01.bin`: un ELF de
+  RISC-V de 38 MB) en la memoria del sistema, con su **tabla radix3**, los
+  argumentos de libos y las colas; (4) el **booter** (`booter_load`) en el
+  falcon **SEC2**: comprueba las firmas, copia el GSP-RM a la WPR2 y lo
+  arranca; (5) esperar a que el GSP diga que está (`INIT_DONE`) y
+  preguntarle (`GET_GSP_STATIC_INFO`). Para pararlo, `booter_unload`.
+- **La versión del firmware: la 535.113.01** (la de nouveau, en
+  linux-firmware: `nvidia/ga102/gsp/`, a la que apuntan ga103/4/6/7; la
+  570.144 también está: más adelante). Los mensajes del RPC cambian de una
+  versión a otra: se porta la de la 535.113.01 y se exige esa (la sonda lo
+  mira: `.fwversion` del ELF y el SHA-256 de cada archivo).
+- **El firmware no es libre** (redistribuible tal cual: LICENCE.nvidia):
+  **nunca va en el repositorio ni en las imágenes publicadas**. Lo pone el
+  usuario en la carpeta `firmware` de la memoria USB, de cualquier
+  partición, o en `/casa/firmware` (con cuentas de usuario, solo
+  `/casa/firmware`, `/sistema/firmware` y la unidad, como WIFID), con su
+  nombre de linux-firmware, suelto o en `firmware/nvidia/ga106/gsp/`. En
+  las memorias de prueba de Carlos sí va, con LICENCE.nvidia al lado (como
+  el de Realtek en las del Acer).
+- **El driver, en un programa: NVIDIAD** (`programas/nvidia`), como el
+  Wi-Fi (WIFID): el código de NVIDIA es grande y de otros; un fallo es del
+  servicio y no del sistema; y se prueba en Linux tal cual (la misma sonda,
+  contra una tarjeta de mentira). **El núcleo pone lo que no puede hacer un
+  programa** (la **llamada 620**, `nvidia64.cas`): el PCI, ver los
+  registros de las BAR de la tarjeta (sin caché), la memoria para el DMA
+  (en la 14 b), guardar los archivos de la prueba, y soltar la tarjeta si
+  el servicio se acaba. Lo de la pantalla (Disp64, el compositor, las
+  ventanas) no cambia: en la 14 c solo cambiará **dónde** está la pantalla
+  y su tamaño (un modo puesto por el RM en vez del del GOP).
+- **La tarjeta es la pantalla.** En el PC de Albinyana la 3060 es la única
+  gráfica (el Xeon no tiene), y la pantalla del GOP está en su BAR1. Por
+  eso, a diferencia del Wi-Fi, **al tomarla nunca se le quita la memoria**
+  (la orden PCI se queda con el bit 1 aunque el servicio lo pida), ni se
+  le pone «bus master» mientras no haga falta, y al acabar el servicio la
+  orden vuelve a como estaba.
+- **Primero mirar, luego tocar.** La primera pieza (esta tanda) es una
+  **sonda que solo lee**: la única escritura es el bit 0 de 0x088050 (la
+  «sombra» de la ROM: el espejo del registro 0x50 de la configuración PCI,
+  lo mismo que hace nouveau para leer la PROM), y vuelve a como estaba. Lo
+  que diga en la 3060 (y la VBIOS entera que guarda) es con lo que se
+  programa la 14 b: contra la VBIOS de verdad, en el anfitrión, antes de
+  tocar la tarjeta.
+- **El riesgo de la 14 b** (nouveau y la segunda opinión de DeepSeek): si
+  FWSEC o el booter fallan a medias, la WPR2 puede quedarse puesta y **un
+  reinicio en caliente no basta**: hay que apagar del todo (y quitar la
+  corriente unos segundos) antes de volver a Windows. Por eso la sonda
+  mira antes de nada que la WPR2 esté sin poner y el RISC-V del GSP
+  parado, y la 14 b no seguirá si no.
+
+### Las tandas (lo que queda de la etapa, por orden)
+
+| Tanda | Qué | Cómo se ve en la 3060 |
+|---|---|---|
+| **14 a** (esta) | la llamada 620; NVIDIAD como sonda: la tarjeta, su memoria, la VBIOS y FWSEC, los falcon, el firmware; la memoria de la prueba | NVIDIA.TXT: «RESUMEN: … listo para FRTS … firmware GSP bien» |
+| 14 b | el DMA (memoria del sistema para el GSP: .fwimage en páginas sueltas con su radix3, las colas, libos; «bus master»); FWSEC-FRTS (la WPR2); el booter; las colas del RPC; `INIT_DONE`; preguntarle al GSP; pararlo (booter_unload) | «el GSP contesta: NVIDIA GeForce RTX 3060, 12288 MB» |
+| 14 c | la pantalla por el RM (las cabezas, los conectores DP/HDMI, el EDID; cambiar de modo, el cursor); la pantalla en la VRAM por la BAR1 | el escritorio en la resolución del monitor, sin el GOP |
+| 14 d | copiar con el motor de copia (CE) por un canal del RM: el compositor, más rápido | lo mismo, más deprisa |
+| (otra etapa) | 3D y cálculo (Vulkan con NVK de Mesa), el vídeo (NVDEC) | — |
+
+En cada tanda, el simulador crece con ella: en la 14 b, un falcon de
+mentira que «corre» FWSEC (pone la WPR2) y un GSP de mentira que contesta
+por las colas, contra los que se prueba el protocolo en el anfitrión y en
+QEMU antes de la prueba en la 3060.
+
+### Qué hace (la 14 a)
+
+| Archivo | Qué |
+|---|---|
+| `nvidia64.cas` (nuevo) | la llamada 620; arrancar NVIDIAD si hay una NVIDIA de la clase 03 (o con `nvidia=simula` o `nvidia=edu`) y esperarlo (60 s como mucho); `sinnvidia` |
+| `registro64.cas` | `guarda_archivo`: otro archivo al lado de ARRANQUE.TXT (NVIDIA.TXT, NVBIOS.ROM), en la misma partición, de escribir solo el rato de guardarlo |
+| `sistema.cas`, `hispa64.cas` | la llamada 620; `nvidia=`; con `nvidia=…,apagar`, apagar el equipo al acabar la sonda (20 s después, por si se quiere hacer una foto) |
+| `wlan64.cas` | `pon_en` (poner memoria física en un programa), pública: la usa también Nvidia64 |
+| `programas/nvidia/nv.h`, `nv_chip.c` | los chips (Turing, Ampere, Ada; y los de antes que hay en el taller, para decirlo); los pasos 1, 2 y 4: PMC_BOOT_0 y PMC_BOOT_42, la VRAM (0x1183A4; en Turing, 0x100CE0), la «VGA workspace» (0x625F04) y dónde iría FRTS, la WPR2 (0x1FA824/8), el GSP (0x110000) y el SEC2 (0x840000; en Turing, 0x087000) |
+| `programas/nvidia/nv_vbios.c` | el paso 3: la PROM (BAR0 + 0x300000), de imagen en imagen, con la sombra quitada y puesta; las imágenes (PCIR, NPDE; la «D» de tipo 0xE0), el BIT, la versión, la tabla de los falcon (BIT 'p'), **FWSEC** (v2 o v3), su DMEMMAPPER y la firma que vale con el fusible (0x8241C0) |
+| `programas/nvidia/nv_fw.c` | el paso 5: buscar y leer los 4 archivos del firmware, su SHA-256 (los de linux-firmware, dentro), el ELF del GSP (`.fwimage`, `.fwversion`, `.fwsignature_ga10x`), el booter (`nvfw_bin_hdr`, `nvfw_hs_header_v2`, `nvfw_hs_load_header_v2`) y el cargador de RISC-V (`RM_RISCV_UCODE_DESC`) |
+| `programas/nvidia/nv_sonda.c` | los 6 pasos, por orden, diciendo cuál empieza (y NVIDIAD lo guarda) antes de hacerlo; el resumen |
+| `programas/nvidia/nv_sim.c` | la tarjeta de mentira: la GA106 (y apagada, GP107, la VBIOS mala, TU116, AD106, el GSP ya en marcha), con una VBIOS hecha con la forma de las de verdad; lleva la cuenta de lo que se escribe; y el firmware de mentira |
+| `programas/nvidia/nvidiad.c` | NVIDIAD (con musl, estático): la busca (si hay varias, la que tiene la pantalla del GOP), dice su PCI (el enlace PCIe, la energía), la toma, sus BAR, la BAR0 a la vista, la sonda; `--prueba`: NVIDIA.TXT y NVBIOS.ROM a la memoria; `--simula`, `--edu` |
+| `programas/nvidia/prueba_nvidia.c` | las pruebas en el anfitrión (y `NV_FW=`, `NV_ROM=`) |
+| `programas/nvidia/haznvidia.sh` | NVIDIAD y prueba_nvidia (desde `hazlos.sh`) |
+
+**La llamada 620** (`hispa_nvidia`): 1 apuntarse (el administrador; uno);
+2 leer la configuración PCI; 3 escribir la del aparato tomado (ni sus BAR
+ni su ROM; la orden, siempre con la memoria); 4 la NVIDIA k-ésima; 5
+tomarla (solo NVIDIA de la clase 03, o el «edu» con `nvidia=edu`); 6 ver
+sus registros (dentro de una BAR suya, 64 MB como mucho, sin caché); 7 lo
+que mide la BAR k; 8 guardar un archivo en la memoria de la prueba (de
+nombre `NV…`, 2 MB como mucho; sin nombre, ARRANQUE.TXT); 9 (cualquiera) el
+estado; 10 dónde está la pantalla del GOP.
+
+**Lo que dice** (cada línea, a la pantalla con «nvidia: » delante, a
+ARRANQUE.TXT y, con `--prueba`, a NVIDIA.TXT):
+
+    == paso 1 de 6: quién es (PMC_BOOT_0) ==
+    PMC_BOOT_0 = 176000A1: chip 176 (GA106), revisión A1; familia Ampere
+    == paso 2 de 6: su memoria (la VRAM, la WPR2) ==
+    Memoria de la tarjeta (VRAM): 12288 MB
+    WPR2: sin poner (00000000 00000000), como debe estar antes de arrancar el GSP
+    == paso 3 de 6: la VBIOS (de la PROM) y FWSEC ==
+    VBIOS: el BIT en 00600; la versión 94.06.2f.00.4a
+    FWSEC: el DMEMMAPPER en DMEM+100: «DMAP» v3, …: se le puede pedir FRTS (0x15)
+    FWSEC: el fusible (8241E0) = 00000001: vale la firma 2 de las 2
+    == paso 4 de 6: los falcon (el GSP y el SEC2) ==
+    == paso 5 de 6: el firmware GSP (535.113.01) ==
+    Firmware: gsp-535.113.01.bin (…), 38061600 octetos, SHA-256 e30231ec0d317021...: el de linux-firmware
+    == paso 6 de 6: el resumen ==
+    RESUMEN: GA106 (Ampere), 12288 MB; VBIOS … bien; FWSEC listo para FRTS; firmware GSP bien; el GSP parado; WPR2 sin poner.
+
+(La VBIOS va antes que los falcon: es lo que más vale tener, y los
+registros de los falcon son los de más riesgo si estuvieran apagados.)
+
+### Cómo se prueba sin la tarjeta
+
+QEMU no tiene ninguna NVIDIA (ni hay cómo poner un aparato PCI con el
+fabricante 10DE sin pasar una de verdad). Por eso, tres niveles:
+
+- **En el anfitrión** (`prueba_nvidia`): la sonda entera contra la GA106 de
+  mentira (sus registros y una VBIOS con la misma forma que las de
+  verdad: la x86 con el BIT, la EFI y la «D» con FWSEC v3), y sus
+  variantes; que solo se escribe la sombra de la ROM y como estaba, y que
+  la PROM se lee con la sombra quitada (si no, la de mentira da basura).
+  Con `NV_FW=carpeta`, el firmware de verdad (sus SHA-256 y cabeceras); con
+  `NV_ROM=NVBIOS.ROM`, **la VBIOS que mande Carlos**: la 14 b se programa
+  contra ella.
+- **En QEMU**: `nvidia=simula` (la sonda dentro de Hispa-64, con el
+  firmware de mentira en la unidad); `nvidia=edu` (la llamada 620 con el
+  aparato «edu» de QEMU: tomarlo, sus registros, lo que no se deja, la
+  orden PCI como estaba al acabar); sin NVIDIA (nada); `sinnvidia`; y la
+  memoria de la prueba por UEFI (`nvidia=simula,prueba,apagar registro`:
+  NVIDIA.TXT, NVBIOS.ROM y ARRANQUE.TXT en la partición PRUEBAS, y el
+  equipo que se apaga solo).
+- **En la 3060**: una prueba corta guiada (la memoria Hispa64-NVIDIA-1):
+  enchufar, arrancar desde la memoria, esperar a que se apague sola y
+  mandar NVIDIA.TXT.
+
+### Cómo se ha probado
+
+`prueba_nvidia` en el servidor: 27 bien, 0 mal (con `NV_FW=` y el firmware
+de verdad de linux-firmware, 29: los SHA-256 y las cabeceras). En QEMU, las
+seis pruebas nuevas de `pruebas.sh` («[etapa 14] la NVIDIA», al final).
+La batería entera: ver abajo.
+
+### La prueba en el PC de Albinyana
+
+`/root/FTP/HispaDOS/Pruebas/Pendientes/PC-Albinyana/Hispa64-NVIDIA-1/`: la
+memoria USB (con el firmware GSP 535.113.01 y LICENCE.nvidia en
+`firmware\`, solo en esta memoria de prueba) y un LEEME.TXT corto. La
+primera entrada del menú (la que arranca sola) es `nvidia=prueba,apagar
+registro sinsmp sinwifi sinpruebas`: un solo procesador (el Xeon tiene 28
+hilos y aquí no se prueba eso), sin el Wi-Fi ni las pruebas, la sonda, los
+archivos a la partición PRUEBAS y el equipo se apaga solo. Lo que se pide a
+Carlos: NVIDIA.TXT (y, si puede, NVBIOS.ROM y ARRANQUE.TXT) de la unidad
+PRUEBAS de la memoria.
+
+### Lo que queda
+
+- La 14 b (el GSP), la 14 c (la pantalla) y la 14 d (la copia), por orden;
+  la 3D y el cálculo, en otra etapa.
+- Las interrupciones de la tarjeta (MSI-X) para el servicio: en la 14 b,
+  con un «suceso» del núcleo que lo despierte (hasta entonces, mirando).
+- La 570.144 del firmware (la de Linux 6.16 en adelante): cuando haga
+  falta (Blackwell no lo tiene en la 535).

@@ -1,0 +1,343 @@
+; =============================================================================
+;  nvidia64.cas - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36): la
+;  tarjeta gráfica NVIDIA (de Turing en adelante), lo del núcleo.
+;
+;  El driver no está en el núcleo: lo lleva un programa, NVIDIAD (el servicio
+;  de la NVIDIA, programas/nvidia), como el Wi-Fi (WIFID). En esta primera
+;  tanda NVIDIAD es la sonda: quién es la tarjeta, cómo está, su VBIOS (y
+;  FWSEC dentro) y el firmware GSP, sin tocar nada (solo el bit de la sombra
+;  de la ROM, y como estaba). Lo que necesita del núcleo, por la **llamada
+;  620** (hispa_nvidia):
+;   - apuntarse como el servicio (uno, del administrador);
+;   - leer la configuración PCI y escribir la del aparato tomado (sin mover
+;     sus BAR ni su ROM; y sin quitarle la memoria: es la pantalla);
+;   - buscar las NVIDIA (de la clase 03: pantalla o 3D) y tomar una; ver sus
+;     registros (solo dentro de sus BAR: sin caché) y lo que miden sus BAR;
+;   - guardar sus archivos (NVIDIA.TXT, NVBIOS.ROM) al lado de ARRANQUE.TXT,
+;     en la memoria USB de la que ha arrancado (y ARRANQUE.TXT, otra vez):
+;     si el equipo se queda colgado en un paso, el archivo dice en cuál;
+;   - dónde está la pantalla del firmware (la del GOP: en la BAR1 de la
+;     tarjeta).
+;  Al acabar el servicio, la orden PCI del aparato vuelve a como estaba (NO
+;  se le quita la memoria, como al Wi-Fi: la pantalla del GOP está en ella).
+;  Sin NVIDIA en el PCI no se arranca nada (salvo «nvidia=simula», la
+;  tarjeta de mentira dentro de NVIDIAD, y «nvidia=edu», el aparato «edu» de
+;  QEMU para probar la llamada). «sinnvidia»: nunca.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Nvidia64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64
+
+    constante NADA = 0xFFFFFFFF
+    constante EPERM = -1
+    constante ENOENT = -2
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ENOMEM = -12
+    constante GUARDA_MÁX = 2097152              ; lo más de un archivo (la VBIOS: 1 MB)
+    constante ESPERA_NS = 60000000000           ; lo que se espera a la sonda al arrancar (60 s)
+
+    público variable nv_pid: nat64              ; el servicio apuntado (0: ninguno)
+    variable tomado: nat32                      ; el aparato PCI (índice de Pci64), o NADA
+    variable orden_antes: nat32                 ; su orden PCI (registro 4) antes de tomarlo
+    variable con_edu: bool                      ; «nvidia=edu»: el aparato de pruebas de QEMU vale
+    público variable nv_arrancado: bool         ; el núcleo ha lanzado NVIDIAD en este arranque
+    variable nv_veces: nat64                    ; las veces que se ha apuntado un servicio
+    público variable nv_guardados: nat64        ; los archivos guardados en la memoria
+
+    función es_servicio(p: puntero a Proceso): bool
+        devolver nv_pid <> 0 y p.id = nv_pid
+    fin
+
+    ; el servicio se ha acabado: la orden PCI del aparato, como estaba
+    función suelta_nv(por: puntero a byte)
+        si tomado <> NADA entonces
+            pon_conf(tomado, 4, orden_antes yb 0xFFFF)
+            escribir("NVIDIA: el servicio (", nv_pid, ") ", por, ": la orden PCI del aparato, como estaba (")
+            hex4(orden_antes yb 0xFFFF)
+            escribir(")\n")
+            tomado := NADA
+        fin
+        nv_pid := 0
+    fin
+
+    función mira_nv()
+        si nv_pid <> 0 y no pid_vivo(nv_pid) entonces suelta_nv("ha acabado") fin
+    fin
+
+    ; ¿es de las que puede tomar? (NVIDIA de la clase 03; o el «edu» con nvidia=edu)
+    función vale(i: nat32): bool
+        si fab_de(i) = 0x10DE y (clase_de(i) >> 16) = 0x03 entonces devolver cierto fin
+        devolver con_edu y fab_de(i) = 0x1234 y apa_de(i) = 0x11E8
+    fin
+
+    ; ---- la llamada 620 ----
+    ; 1 apuntarse; 2 leer la configuración PCI (bus, dispositivo << 3 |
+    ; función, registro); 3 escribirla (la del tomado: registro, valor); 4 la
+    ; NVIDIA k-ésima (k) -> bus << 8 | dispositivo << 3 | función; 5 tomarla
+    ; (bus, dispositivo << 3 | función); 6 ver registros (física, tamaño) ->
+    ; dirección; 7 la BAR k del tomado (k, puntero a 2 nat64: física y
+    ; tamaño); 8 guardar un archivo en la memoria USB de pruebas (puntero al
+    ; nombre, o 0: ARRANQUE.TXT; puntero, octetos); 9 (los programas) el
+    ; estado (puntero a 4 nat64); 10 la pantalla del firmware (puntero a 4
+    ; nat64: física, ancho, alto, salto)
+    público función hispa_nvidia(p: puntero a Proceso, op: nat64, a: nat64, b: nat64, c: nat64, d: nat64): ent64
+        si op = 1 entonces devolver apunta_nv(p) fin
+        si op = 9 entonces devolver estado_nv(p, a) fin
+        mira_nv()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(op yb 0xFFFF)
+            caso 2: devolver lee_nv(nat32(a), nat32(b), nat32(c))
+            caso 3: devolver pon_nv(nat32(a), nat32(b))
+            caso 4: devolver busca_nv(a)
+            caso 5: devolver toma_nv(nat32(a), nat32(b))
+            caso 6: devolver mapea_nv(p, a, b)
+            caso 7: devolver bar_nv(p, a, b)
+            caso 8: devolver guarda_nv(p, a, b, c)
+            caso 10: devolver pantalla_nv(p, a)
+            si no: devolver EINVAL
+        fin
+    fin
+
+    función apunta_nv(p: puntero a Proceso): ent64
+        si no es_admin(p) entonces devolver EPERM fin
+        mira_nv()
+        si nv_pid <> 0 y nv_pid <> p.id entonces devolver EBUSY fin
+        nv_pid := p.id
+        nv_veces := nv_veces + 1
+        devolver 0
+    fin
+
+    función lee_nv(bus: nat32, df: nat32, r: nat32): ent64
+        si r > 0xFFC entonces devolver EINVAL fin
+        si ecam <> 0 y (bus < bus_ini o bus > bus_fin) entonces devolver ent64(0xFFFFFFFF) fin
+        si bus > 255 o df > 255 entonces devolver ent64(0xFFFFFFFF) fin
+        devolver ent64(lee32(bus, df >> 3, df yb 7, r))
+    fin
+
+    función pon_nv(r: nat32, v: nat32): ent64
+        si tomado = NADA o r > 0xFFC entonces devolver EINVAL fin
+        ; ni las BAR (0x10 a 0x27) ni la ROM (0x30): movidas, la tarjeta caería encima de otra cosa
+        si (r >= 0x10 y r <= 0x27) o (r >= 0x30 y r <= 0x33) entonces devolver EPERM fin
+        ; la orden: siempre con la memoria (la pantalla del GOP está en la tarjeta)
+        si r yb 0xFFC = 4 entonces v := (v yb 0xFFFF) ob 2 fin
+        pon_conf(tomado, r yb 0xFFC, v)
+        devolver 0
+    fin
+
+    función busca_nv(k: nat64): ent64
+        variable i: nat32
+        variable n: nat64
+        n := 0
+        i := 0
+        mientras i < pci_n hacer
+            si vale(i) entonces
+                si n = k entonces devolver ent64((nat64(bus_de(i)) << 8) ob (nat64(disp_de(i)) << 3) ob nat64(fun_de(i))) fin
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        devolver ENODEV
+    fin
+
+    función busca_bdf(bus: nat32, df: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < pci_n hacer
+            si bus_de(i) = bus y disp_de(i) = df >> 3 y fun_de(i) = df yb 7 entonces devolver i fin
+            i := i + 1
+        fin
+        devolver NADA
+    fin
+
+    ; la toma: con la memoria (si no la tenía), sin tocar lo demás (ni «bus
+    ; master» ni las interrupciones: la sonda no hace DMA)
+    función toma_nv(bus: nat32, df: nat32): ent64
+        variable i: nat32
+        i := busca_bdf(bus, df)
+        si i = NADA entonces devolver ENODEV fin
+        si no vale(i) entonces devolver EPERM fin
+        si tomado <> NADA y tomado <> i entonces pon_conf(tomado, 4, orden_antes yb 0xFFFF) fin
+        si tomado <> i entonces orden_antes := conf(i, 4) yb 0xFFFF fin
+        tomado := i
+        si orden_antes yb 2 = 0 entonces pon_conf(i, 4, orden_antes ob 2) fin
+        escribir("NVIDIA: el servicio toma el aparato PCI ")
+        escribe_bdf(i)
+        escribir(" (")
+        hex4(fab_de(i))
+        escribir(":")
+        hex4(apa_de(i))
+        escribir("; la orden PCI ")
+        hex4(orden_antes)
+        escribir(")\n")
+        devolver 0
+    fin
+
+    ; los registros [f, f + l): solo dentro de una BAR de memoria del tomado (64 MB como mucho)
+    función mapea_nv(p: puntero a Proceso, f: nat64, l: nat64): ent64
+        variable k: nat32
+        variable bf, bl, ini: nat64
+        si tomado = NADA entonces devolver EINVAL fin
+        ini := f yb (nob nat64(4095))
+        l := arriba(f + l) - ini
+        si l = 0 o l > 0x4000000 entonces devolver EINVAL fin
+        k := 0
+        mientras k < 6 hacer
+            bf := bar_mem(tomado, k)
+            bl := bar_largo(tomado, k)
+            si bf <> 0 y ini >= (bf yb (nob nat64(4095))) y ini + l <= arriba(bf + bl) entonces
+                devolver pon_en(p, ini, l, COMPARTIDA ob ESCRIBIR ob bit_nx() ob DISPOSITIVO ob PCD ob PWT)
+            fin
+            k := k + 1
+        fin
+        devolver EPERM
+    fin
+
+    función bar_nv(p: puntero a Proceso, k: nat64, v: nat64): ent64
+        variable t: arreglo [2] de nat64
+        si tomado = NADA o k >= 6 entonces devolver EINVAL fin
+        t[0] := bar_mem(tomado, nat32(k))
+        t[1] := 0
+        si t[0] <> 0 entonces t[1] := bar_largo(tomado, nat32(k)) fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 16) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; un nombre de archivo que valga: NV..., de 3 a 12 letras (A-Z, 0-9, «.», «_», «-»)
+    función nombre_bien(t: puntero a byte): bool
+        variable i: nat32
+        si t[0] <> 'N' o t[1] <> 'V' entonces devolver falso fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            si no ((t[i] >= 'A' y t[i] <= 'Z') o (t[i] >= '0' y t[i] <= '9') o t[i] = '.' o t[i] = '_' o t[i] = '-') entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver i >= 3 y i <= 12
+    fin
+
+    función guarda_nv(p: puntero a Proceso, vn: nat64, v: nat64, n: nat64): ent64
+        variable nom: arreglo [16] de byte
+        variable k: puntero a byte
+        variable r: ent64
+        si vn = 0 entonces
+            si guarda_registro(cierto, "(sigue: la sonda de la NVIDIA)") entonces devolver 0 fin
+            devolver ENODEV
+        fin
+        si texto_de(p, dirección(nom[0]), vn, 16) < 0 entonces devolver EFAULT fin
+        nom[15] := 0
+        si no nombre_bien(dirección(nom[0])) entonces devolver EINVAL fin
+        si n = 0 o n > GUARDA_MÁX entonces devolver EINVAL fin
+        k := reserva(n)
+        si k = nulo entonces devolver ENOMEM fin
+        si no copia_de(p, nat64(k), v, n) entonces
+            libera(k)
+            devolver EFAULT
+        fin
+        r := guarda_archivo(dirección(nom[0]), nat64(k), n)
+        libera(k)
+        si r = ent64(n) entonces nv_guardados := nv_guardados + 1 fin
+        devolver r
+    fin
+
+    función pantalla_nv(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [4] de nat64
+        t[0] := fb_física
+        t[1] := 0
+        t[2] := 0
+        t[3] := 0
+        si hay() entonces
+            t[1] := nat64(ancho_puntos())
+            t[2] := nat64(alto_puntos())
+            t[3] := nat64(pant_salto())
+        fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 32) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; [0] el servicio (su pid o 0), [1] el aparato tomado (bus << 8 | df, o -1), [2] las veces que se ha apuntado, [3] los archivos guardados
+    función estado_nv(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [4] de nat64
+        mira_nv()
+        t[0] := nv_pid
+        t[1] := nob nat64(0)
+        si tomado <> NADA entonces t[1] := (nat64(bus_de(tomado)) << 8) ob (nat64(disp_de(tomado)) << 3) ob nat64(fun_de(tomado)) fin
+        t[2] := nv_veces
+        t[3] := nv_guardados
+        si no copia_a(p, v, nat64(dirección(t[0])), 32) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; ¿está «trozo» en t?
+    función tiene_trozo(t: puntero a byte, trozo: puntero a byte): bool
+        variable i, j: nat32
+        i := 0
+        mientras t[i] <> 0 hacer
+            j := 0
+            mientras trozo[j] <> 0 y t[i + j] = trozo[j] hacer j := j + 1 fin
+            si trozo[j] = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; ---- al arrancar ----
+    ; (Hispa64, después del Wi-Fi) lanza NVIDIAD si hay una NVIDIA (de la
+    ; clase 03), o con «nvidia=simula|edu» (las pruebas), y lo espera (60 s
+    ; como mucho: la sonda tarda uno o dos). «nvidia=prueba»: NVIDIAD guarda
+    ; NVIDIA.TXT y NVBIOS.ROM en la memoria; con «apagar» además (p. ej.
+    ; «nvidia=prueba,apagar»), devuelve cierto: Hispa64 apaga el equipo.
+    público función arranca_nvidia(modo: puntero a byte): bool
+        variable i, n: nat32
+        variable orden: arreglo [72] de byte
+        variable pr: puntero a Proceso
+        variable t0, c: nat64
+        tomado := NADA
+        con_edu := modo[0] = 'e' y modo[1] = 'd' y modo[2] = 'u' y modo[3] = 0
+        n := 0
+        i := 0
+        mientras i < pci_n hacer
+            si fab_de(i) = 0x10DE y (clase_de(i) >> 16) = 0x03 entonces n := n + 1 fin
+            i := i + 1
+        fin
+        si n = 0 y modo[0] = 0 entonces devolver falso fin
+        si n > 0 entonces escribir("NVIDIA: ", n, " tarjeta(s) de NVIDIA en el PCI\n") fin
+        si busca_archivo("NVIDIAD") < 0 entonces
+            escribir("NVIDIA: no está el servicio NVIDIAD en la unidad\n")
+            devolver falso
+        fin
+        copia_k(nat64(dirección(orden[0])), nat64("NVIDIAD"), 8)
+        si modo[0] <> 0 entonces
+            orden[7] := ' '
+            orden[8] := '-'
+            orden[9] := '-'
+            i := 0
+            mientras modo[i] <> 0 y i < 56 hacer
+                orden[10 + i] := modo[i]
+                i := i + 1
+            fin
+            orden[10 + i] := 0
+        fin
+        pr := lanza(dirección(orden[0]))
+        si pr = nulo entonces
+            escribir("NVIDIA: no se ha podido arrancar NVIDIAD: ", motivo, "\n")
+            devolver falso
+        fin
+        nv_arrancado := cierto
+        escribir("NVIDIA: el servicio («", dirección(orden[0]), "») en marcha\n")
+        t0 := ahora_ns()
+        mientras no ha_acabado(pr) y ahora_ns() - t0 < ESPERA_NS hacer duerme_ms(50) fin
+        si no ha_acabado(pr) entonces
+            escribir("NVIDIA: NVIDIAD sigue después de 60 s: se sigue arrancando sin esperarlo\n")
+        sino
+            t0 := (ahora_ns() - t0) div 1000000
+            c := espera_proceso(pr)
+            escribir("NVIDIA: NVIDIAD ha acabado con el código ", c, " (en ", t0, " ms)\n")
+            mira_nv()
+        fin
+        devolver tiene_trozo(modo, "apagar")
+    fin
+
+fin Nvidia64.
