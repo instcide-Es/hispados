@@ -111,7 +111,23 @@ static int coincide(const car_t *c, const char *q, u32 cq, u32 hex, int con_hex)
 			return p[k] == 0 || p[k] == ' ' ? 50 : 40;
 	if (busca(n, q))
 		return 20;
-	return busca(c->en, q) ? 10 : 0;
+	if (busca(c->en, q))
+		return 10;
+	{
+		/* las palabras de siempre, también en el nombre inglés («flecha»: arrow) */
+		static const char *const es_en[][2] = {
+			{ "flecha", "arrow" }, { "circulo", "circle" }, { "cuadrado", "square" }, { "triangulo", "triangle" },
+			{ "estrella", "star" }, { "corazon", "heart" }, { "rombo", "diamond" }, { "mano", "hand" }, { "cara", "face" },
+			{ "nota", "note" }, { "moneda", "currency" }, { "fraccion", "fraction" }, { "raya", "dash" }, { "linea", "line" },
+			{ "punto", "dot" }, { "cruz", "cross" }, { "marca", "mark" }, { "tilde", "acute" }, { "dieresis", "diaeresis" },
+		};
+		u32 i;
+
+		for (i = 0; i < sizeof es_en / sizeof es_en[0]; i++)
+			if (empieza(q, es_en[i][0]) && busca(c->en, es_en[i][1]))
+				return 5;
+	}
+	return 0;
 }
 
 static void filtra(void)
@@ -492,7 +508,7 @@ static void pinta_detalle(void)
 		html(c->cp, val[2], sizeof val[2]);
 		como_teclado(c->cp, val[3], sizeof val[3]);
 		if (!val[3][0])
-			copia(val[3], "(no está en el teclado: cópiela)", sizeof val[3]);
+			copia(val[3], "no está: cópiela", sizeof val[3]);
 		for (k = 0; k < 4; k++) {
 			lz_ui(l, x, y + lz_ui_base(), et[k], UI_TINTA_GRIS);
 			lz_recorte(l, x + ui_esc(78), y, w - ui_esc(78), U + 4);
