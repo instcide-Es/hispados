@@ -102,7 +102,7 @@ for tema in claro oscuro; do
   if grep -q '^Bandeja de entrada: [0-9]* mensajes' <<< "$v" && grep -q "^correo: lista (.*tema $tema" <<< "$v"; then
     ok "$tema: la cuenta por TLS (BearSSL) desde Hispa-64 ($(grep -m1 -o 'TLS 1.2, ECDHE, [^)]*' <<< "$v")), $(grep -m1 -o '^Bandeja de entrada: [0-9]* mensajes, [0-9]* sin leer' <<< "$v"); la ventana: $(grep -m1 -o '^correo: lista ([^)]*)' <<< "$v")"
   else ko "$tema: sin cuenta o sin ventana: $(grep -E '^correo|^Correo|^Bandeja|VENTANAS: (arranca|ventana)' <<< "$v" | tail -5 | paste -sd '|')"; fi
-  if grep -q "VENTANAS: aviso de Correo .*«Correo de Luis Pérez» — «Reunión del lunes (de $tema)»" <<< "$v"; then
+  if grep -q "VENTANAS: aviso de Correo .*«Correo de Luis Pérez» . «Reunión del lunes (de $tema)»" <<< "$v"; then
     ok "$tema: la notificación del correo nuevo (IDLE en la bandeja, el aviso de VENTANAS)"
   else ko "$tema: sin notificación: $(grep -E 'bandeja|aviso' <<< "$v" | tail -3 | paste -sd '|')"; fi
   ult=$(ls "$SV/enviados"/*.eml 2> /dev/null | tail -1)

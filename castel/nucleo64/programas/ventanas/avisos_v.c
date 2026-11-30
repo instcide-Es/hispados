@@ -86,7 +86,7 @@ static int avz_alto(const av_aviso *a)
 	int u = lz_ui_alto(), h = 14 + u + 2 + u + 4;
 
 	if (a->texto[0])
-		h += 2 * u;
+		h += (lz_ui_ancho(a->texto) > AVV_AN - 56 - 16 ? 2 : 1) * u;	/* (dos renglones solo si hacen falta) */
 	if (a->boton[0][0] || a->boton[1][0])
 		h += u + 18;
 	return h + 10;
