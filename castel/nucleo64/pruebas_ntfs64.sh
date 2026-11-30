@@ -23,6 +23,7 @@
 #      una copia de 300 archivos: el volumen, sucio; ntfsfix lo procesa,
 #      ningún cluster cruzado; todo lo ya cerrado, entero; y arrancado otra
 #      vez, Hispa-64 lo monta de solo leer («sucio») sin cambiar un octeto.
+# NTFS_QEMU: más opciones de QEMU (en el PC de Albinyana, «-accel kvm»).
 # Los procesos de QEMU van en su propio grupo (setsid) y se paran con
 # kill -- -GRUPO (norma-matar: nunca por nombre).
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -68,10 +69,10 @@ corre() {
   for f in "$P"/az*.bin "$P/azar.ord"; do [ -s "$f" ] && m="$m,$f"; done
   rm -f "$s"
   setsid nice -n 10 timeout "${PLAZO:-2400}" qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m" -append "$l" -display none \
-    -serial file:"$s" -monitor none -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -nic none -m 512 "$@" > /dev/null 2>&1 &
+    -serial file:"$s" -monitor none -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -nic none -m 512 ${NTFS_QEMU:-} "$@" > /dev/null 2>&1 &
   local q=$!
   ps -o pgid= -p $q | tr -d ' ' > "$s.pgid"
-  wait $q
+  wait $q 2> /dev/null
 }
 # los volúmenes (de hazntfs64.py): IMAGEN MB opciones...
 haz() { local i=$1 mb=$2; shift 2; nice python3 -I "$F/hazntfs64.py" "$N/img/$i.img" "$mb" "$N/img/$i.esp" --inicio 2048 --prueba "$@" > /dev/null 2>&1; }
@@ -115,11 +116,11 @@ if [ "$(md5sum "$N/w/sucio.img" "$N/w/hiberna.img" "$N/w/diario.img" | cut -d' '
 else ko "un volumen de solo leer ha cambiado"; fi
 # los escritos: los jueces (ntfsmira y ntfs-3g), y lo esperado
 E="python3 -I $F/esperado64.py"
-IGN="--ignora \\Prueba\ de\ Hispa-64 --ignora \\ULTIMO.TXT --ignora \\secreto\ cifrado.txt --ignora \\punto\ de\ análisis.txt"
+IGN=(--ignora '\Prueba de Hispa-64' --ignora '\ULTIMO.TXT' --ignora '\secreto cifrado.txt' --ignora '\punto de análisis.txt')
 juez() {   # IMAGEN ESPERADO [más para compara]: los jueces y lo esperado (lo que ve ntfs-3g)
   local i=$1 e=$2; shift 2
   bash "$F/juez.sh" "$i" --inicio 2048 > "$i.salida" 2>&1 || return 1
-  eval $E compara "$e" "$i.juez.ntfs3g" $IGN "$@" > "$i.compara" 2>&1
+  $E compara "$e" "$i.juez.ntfs3g" "${IGN[@]}" "$@" > "$i.compara" 2>&1
 }
 malos=""
 $E hecho "$N/img/ntfs1.esp" "$N/ntfs1.esperado" && $E hecho "$N/img/ntfs4k.esp" "$N/ntfs4k.esperado" --sin-enorme \
@@ -128,7 +129,7 @@ cat "$N/img/vacio.esp" "$P/azar.esp" > "$N/vacio.esperado"
 juez "$N/w/ntfs1.img" "$N/ntfs1.esperado" || malos="$malos ntfs1"
 juez "$N/w/ntfs4k.img" "$N/ntfs4k.esperado" || malos="$malos ntfs4k"
 juez "$N/w/ntfs512.img" "$N/ntfs512.esperado" || malos="$malos ntfs512"
-juez "$N/w/vacio.img" "$N/vacio.esperado" --ignora "\\Prueba NTFS" || malos="$malos vacio"
+juez "$N/w/vacio.img" "$N/vacio.esperado" --ignora '\Prueba NTFS' || malos="$malos vacio"
 if [ -z "$malos" ]; then
   ok "los 4 escritos, con los jueces: ntfsmira (limpios, 0 errores: $(grep -h '^ntfsmira' "$N"/w/*.img.juez | cut -d, -f3 | paste -sd ',' | sed 's/,/ y/g')), ntfsfix -n, ntfsresize --check y ntfs-3g (lo lee todo y ve lo mismo que ntfsmira)"
   ok "lo que ve ntfs-3g es lo esperado, archivo a archivo (CRC): $(tail -1 "$N"/w/ntfs1.img.compara | cut -d' ' -f1) en el de 4 K (también el de 7 GB y enorme.bin, escrito más allá de 4 GB), $(tail -1 "$N"/w/ntfs512.img.compara | cut -d' ' -f1) en el de 512, $(tail -1 "$N"/w/ntfs4k.img.compara | cut -d' ' -f1) en el de registros de 4 K, y lo de las 326 órdenes al azar ($(tail -1 "$N"/w/vacio.img.compara | cut -d' ' -f1) en el NVMe)"
@@ -139,9 +140,9 @@ fi
 serie $S | sed -n '/^ARBOL \/sata0p1$/,/^FIN ARBOL$/p' > "$N/h-sata0.a"
 serie $S | sed -n '/^ARBOL \/nvme0p1$/,/^FIN ARBOL$/p' > "$N/h-nvme0.a"
 serie $S | sed -n '/^ARBOL \/sata2p1$/,/^FIN ARBOL$/p' > "$N/h-sata2.a"
-if eval $E compara "$N/ntfs1.esperado" "$N/h-sata0.a" $IGN --grandes-sin-crc > "$N/h-sata0.c" 2>&1 \
-   && eval $E compara "$N/ntfs512.esperado" "$N/h-sata2.a" $IGN --grandes-sin-crc > "$N/h-sata2.c" 2>&1 \
-   && eval $E compara "$N/vacio.esperado" "$N/h-nvme0.a" $IGN --ignora "\\Prueba\ NTFS" > "$N/h-nvme0.c" 2>&1; then
+if $E compara "$N/ntfs1.esperado" "$N/h-sata0.a" "${IGN[@]}" --grandes-sin-crc > "$N/h-sata0.c" 2>&1 \
+   && $E compara "$N/ntfs512.esperado" "$N/h-sata2.a" "${IGN[@]}" --grandes-sin-crc > "$N/h-sata2.c" 2>&1 \
+   && $E compara "$N/vacio.esperado" "$N/h-nvme0.a" "${IGN[@]}" --ignora '\Prueba NTFS' > "$N/h-nvme0.c" 2>&1; then
   ok "lo que lee Hispa-64 (NTFSPRB arbol: los comprimidos LZNT1, los dispersos, los de muchos nombres), lo esperado: $(tail -1 "$N/h-sata0.c" | cut -d' ' -f1) + $(tail -1 "$N/h-sata2.c" | cut -d' ' -f1) + $(tail -1 "$N/h-nvme0.c" | cut -d' ' -f1) archivos"
 else ko "lo que lee Hispa-64 no es lo esperado: $(cat "$N"/h-*.c | grep -v '^[0-9]* archivos' | head -5 | paste -sd '|')"; fi
 
@@ -161,11 +162,9 @@ $E copia $((k + 1)) "$N/corte.esperado"
 if [ -n "$k" ] && [ "$k" -ge 60 ] && [ "$k" -lt 299 ] && bash "$F/juez.sh" "$N/w/corte.img" --inicio 2048 --sucio-vale > "$N/corte.juez" 2>&1; then
   sano=1
 else sano=0; fi
-if [ -n "$k" ] && [ "$k" -ge 60 ] && [ "$k" -lt 299 ] && grep -q "el volumen está marcado sucio\|, sucio, " "$N/w/corte.img.juez.mira" \
+if [ -n "$k" ] && [ "$k" -ge 60 ] && [ "$k" -lt 299 ] && grep -qi "^ntfsmira: .*, sucio, " "$N/w/corte.img.juez.mira" \
    && grep -q "processed successfully" "$N/w/corte.img.juez.fix" && ! grep -qi "cruzad" "$N/w/corte.img.juez.mira" \
-   && $E compara "$N/corte.esperado" "$N/w/corte.img.juez.ntfs3g" --ignora "\\Copia\\archivo $(printf %04d $((k + 1)))" --ignora "\\HISPA64.PRB" \
-        --ignora "\\LEEME.TXT" --ignora "\\PATRON.BIN" --ignora "\\Carpeta con" --ignora "\\Año" --ignora "\\Documentos" --ignora "\\Muchos" \
-        --ignora "\\grande.bin" --ignora "\\Comprimidos" --ignora "\\disperso.bin" --ignora "\\partido.bin" --ignora "\\Enlaces" --ignora "\\pequeño" > "$N/corte.compara" 2>&1; then
+   && $E compara "$N/corte.esperado" "$N/w/corte.img.juez.ntfs3g" --ignora "\\Copia\\archivo $(printf %04d $((k + 1)))" --solo '\Copia\' > "$N/corte.compara" 2>&1; then
   ok "el corte de luz (QEMU matado de golpe tras cerrar el archivo $k de 300): el volumen, sucio; ntfsfix lo procesa, ntfsmira sin clusters cruzados$([ $sano = 1 ] && echo ', sano del todo para los jueces'); los $((k + 1)) ya cerrados, enteros (ntfs-3g)"
 else ko "el corte de luz (tras el $k): $(grep -h '^MAL\|^ntfsmira' "$N/w/corte.img.juez.mira" 2> /dev/null | head -4 | paste -sd '|') $(tail -2 "$N/w/corte.img.juez.fix" 2> /dev/null | paste -sd ' ') $(grep -v '^[0-9]* archivos' "$N/corte.compara" 2> /dev/null | head -3 | paste -sd '|')"; fi
 # y arrancado otra vez: de solo leer (sucio), sin cambiar un octeto

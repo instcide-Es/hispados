@@ -135,11 +135,18 @@ def main():
                 r = '\\' + os.path.relpath(p, m).replace('/', '\\')
                 if n == 'punto de análisis.txt':
                     continue
-                d = open(p, 'rb').read()
-                crc = '%08X' % (zlib.crc32(d) & 0xFFFFFFFF)
+                # (a trozos: enorme.bin mide 5 GB)
+                c, tam = 0, 0
+                with open(p, 'rb') as f:
+                    while True:
+                        t = f.read(1 << 22)
+                        if not t:
+                            break
+                        c = zlib.crc32(t, c); tam += len(t)
+                crc = '%08X' % (c & 0xFFFFFFFF)
                 if n == 'secreto cifrado.txt':
                     crc = 'FFFFFFF0'
-                sal.append('A %s|%d|%s' % (r, len(d), crc))
+                sal.append('A %s|%d|%s' % (r, tam, crc))
         open(esperado, 'w', encoding='utf-8').write('\n'.join(sal) + '\n')
         if not sin_cifrado:
             st = os.stat(os.path.join(m, 'secreto cifrado.txt'))
@@ -233,11 +240,13 @@ def main():
         # el sector de arranque de NTFS dice dónde empieza (los «ocultos»); y
         # su copia, en el último sector del volumen, igual (ntfsfix las compara)
         with open(imagen, 'r+b') as f:
+            f.seek(inicio * 512 + 11)
+            bps = struct.unpack('<H', f.read(2))[0]      # (h64: con sectores de 4096, la copia va en el último de 4096)
             f.seek(inicio * 512 + 40)
             total = struct.unpack('<Q', f.read(8))[0]
             for s_ in (0, total):
-                f.seek((inicio + s_) * 512 + 28)
-                f.write(struct.pack('<I', inicio))
+                f.seek(inicio * 512 + s_ * bps + 28)
+                f.write(struct.pack('<I', inicio * 512 // bps))
     else:
         os.replace(vol, imagen)
 

@@ -33,16 +33,24 @@ for raiz, dirs, archs in os.walk(m):
         p = os.path.join(raiz, n)
         r = '\\' + os.path.relpath(p, m).replace('/', '\\')
         try:
-            d = open(p, 'rb').read()
-            print('A %s|%d|%08X' % (r, len(d), zlib.crc32(d) & 0xFFFFFFFF))
+            c, t = 0, 0
+            with open(p, 'rb') as f:          # (a trozos: los de 5 y 7 GB)
+                while True:
+                    d = f.read(1 << 22)
+                    if not d:
+                        break
+                    c = zlib.crc32(d, c); t += len(d)
+            print('A %s|%d|%08X' % (r, t, c & 0xFFFFFFFF))
         except OSError as e:
             print('A %s|ERROR %s' % (r, e.strerror))
 PY
   fusermount -u $M
   # (de los de más de 200 MB, ntfsmira no saca el CRC: solo el tamaño)
   sin_crc() { awk -F'|' 'BEGIN{OFS="|"} { if ($2+0 > 209715200) $3="-"; print }'; }
-  grep "^A " $J.mira | sin_crc | sort > $J.a
-  sin_crc < $J.ntfs3g | sort > $J.b
+  # (y sin los dos especiales que hace hazntfs a mano: el «cifrado» y el punto
+  # de análisis, que según la versión de ntfs-3g no se leen)
+  grep "^A " $J.mira | sin_crc | grep -v '^A .\(secreto cifrado\|punto de análisis\).txt|' | sort > $J.a
+  sin_crc < $J.ntfs3g | grep -v '^A .\(secreto cifrado\|punto de análisis\).txt|' | sort > $J.b
   if ! cmp -s $J.a $J.b; then mal=1; echo "ntfs-3g no ve lo mismo:" >> $J; diff $J.a $J.b | head -6 >> $J; fi
   echo "ntfs-3g: $(wc -l < $J.ntfs3g) archivos leídos" >> $J
 else

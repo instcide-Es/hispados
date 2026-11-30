@@ -10,7 +10,7 @@ prueba después de las pruebas de Hispa-64, y compararlo.
   esperado64.py compara ESPERADO VISTO [--ignora PREFIJO]... [--grandes-sin-crc]
       VISTO: «A ruta|tamaño|CRC» (el de ntfs-3g, el de ntfsmira o el de
       NTFSPRB arbol, con %XX). Lo que falta, lo que sobra y lo que no cuadra;
-      sale con 0 si todo cuadra. Con --grandes-sin-crc, de los de más de 200 MB
+      sale con 0 si todo cuadra (--solo PREFIJO: solo lo de ahí). Con --grandes-sin-crc, de los de más de 200 MB
       solo el tamaño (ntfsmira y NTFSPRB no los leen enteros).
   esperado64.py copia N SALIDA
       lo que deja «NTFSPRB copia RUTA N» (archivos 0..N-1 de 64 KB).
@@ -105,11 +105,11 @@ def lee(arch):
     return r
 
 
-def compara(esp, visto, ignora, grandes):
+def compara(esp, visto, ignora, grandes, solo=None):
     e = lee(esp)
     v = lee(visto)
     def fuera(r):
-        return any(r.startswith(p) for p in ignora)
+        return any(r.startswith(p) for p in ignora) or (solo is not None and not r.startswith(solo))
     mal = 0
     for r in sorted(e):
         if fuera(r):
@@ -136,4 +136,5 @@ if __name__ == '__main__':
         copia(int(a[1]), a[2])
     elif a[0] == 'compara':
         ign = [a[i + 1] for i in range(len(a)) if a[i] == '--ignora']
-        sys.exit(1 if compara(a[1], a[2], ign, '--grandes-sin-crc' in a) else 0)
+        solo = a[a.index('--solo') + 1] if '--solo' in a else None
+        sys.exit(1 if compara(a[1], a[2], ign, '--grandes-sin-crc' in a, solo) else 0)
