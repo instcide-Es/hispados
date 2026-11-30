@@ -60,10 +60,25 @@ if [ -n "${NUCLEO_DE:-}" ]; then
   cp "$NUCLEO_DE/HISPA64.BIN" "$NUCLEO_DE/HISPA64.SIM" "$S/"
 else
 python3 -I "$C/ccastel.py" "$AQUI/hispa64.cas" -o "$S/hispa64.asm" -I "$C/nucleo32" > /dev/null
+# [estable] lo de NASM, guardado por el SHA-256 del ensamblador (y la versión
+# de NASM) en build/nucleo64-nasm: la batería hace unas 24 imágenes con el
+# mismo núcleo, y NASM tarda minutos con el servidor cargado. Los mismos
+# octetos: lo que sale de NASM solo depende de eso. (NASM_CACHE=0: sin ella)
+NC=$(dirname "$C")/build/nucleo64-nasm
+CLAVE=$( { cat "$S/hispa64.asm"; nasm -v; } | sha256sum | cut -c1-32)
+if [ "${NASM_CACHE:-1}" = 1 ] && [ -f "$NC/$CLAVE/HISPA64.BIN" ] && [ -f "$NC/$CLAVE/hispa64.map" ]; then
+  cp "$NC/$CLAVE/HISPA64.BIN" "$NC/$CLAVE/hispa64.map" "$S/"
+else
 # (el mapa de NASM, con una línea delante: los mismos octetos)
 { echo "[map symbols $S/hispa64.map]"; cat "$S/hispa64.asm"; } > "$S/hispa64m.asm"
 nasm -f bin "$S/hispa64m.asm" -o "$S/HISPA64.BIN"
 rm -f "$S/hispa64m.asm"
+if [ "${NASM_CACHE:-1}" = 1 ]; then
+  mkdir -p "$NC/$CLAVE.t" && cp "$S/HISPA64.BIN" "$S/hispa64.map" "$NC/$CLAVE.t/" && rm -rf "$NC/$CLAVE" && mv "$NC/$CLAVE.t" "$NC/$CLAVE"
+  # (las 8 últimas)
+  ls -1dt "$NC"/*/ 2> /dev/null | tail -n +9 | xargs -r rm -rf
+fi
+fi
 python3 -I "$AQUI/simbolos.py" "$S/hispa64.map" "$S/HISPA64.SIM"
 # [0.13.0] HISPA64.SIM, con ceros hasta pasar de 1 MB: suelto (es lo primero
 # que mira el núcleo), y GRUB 2.12 no lo pone debajo de 640 KB, donde va su

@@ -738,7 +738,15 @@ def pendiente(xs, ys):
 
 def juicio(res):
     """¿hay fugas? (con lo de la primera vuelta fuera: cachés que se llenan una vez)"""
+    # (desde la vuelta de después de la primera con la consola: desde entonces
+    # el escritorio es hijo del intérprete, uno más de los procesos y los
+    # hilos, y no una fuga; si no la hay, sin la primera: lo que se llena una vez)
     vs = res['vueltas'][1:]
+    for i, v in enumerate(res['vueltas']):
+        if 'consola' in v['pasos']:
+            if len(res['vueltas']) - i - 1 >= 4:
+                vs = res['vueltas'][i + 1:]
+            break
     r = {'vueltas': len(res['vueltas']), 'fallos': len(res['fallos'])}
     malo = []
     if len(vs) >= 4:
