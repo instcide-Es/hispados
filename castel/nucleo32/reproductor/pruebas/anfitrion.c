@@ -9,6 +9,9 @@
  *   repro duracion ARCHIVO                  la duración rápida
  *   repro fuzz ARCHIVO                      lo pasa por todo (para el fuzz: que no reviente)
  *   repro dsp                               el ecualizador, el remuestreador y la velocidad con tonos
+ *   repro codifica FORMATO CALIDAD ENTRADA SALIDA   (COPIAR-CD) un WAV de CD (o PCM en crudo) a
+ *                                           mp3|shine|flac|ogg|wav (CALIDAD: kbps, 0 = VBR, nivel...); y lo que tarda
+ *   repro principal ARGUMENTOS...           como la orden REPRODUCE (REPRODUCE /COPIAR...: REPRO_CD y REPRO_TOC)
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +23,8 @@
 #include "../motor.h"
 #include "../util.h"
 #include "../vista.h"
+#include "../cod.h"
+#include <time.h>
 
 void anfitrion_argumentos(int argc, char **argv);
 
@@ -286,8 +291,95 @@ static void prueba_dsp(void)
 	es_suelta(&e);
 }
 
+/* (COPIAR-CD) codificar un archivo con los codificadores de «Copiar el CD» */
+static int codifica(const char *formato, int calidad, const char *ent, const char *sal)
+{
+	FILE *f = fopen(ent, "rb");
+	cod_calidad q;
+	cod_etiquetas e;
+	codificador c;
+	so_archivo *a;
+	static i16 b[2 * 4410];
+	size_t n;
+	u32 total;
+	clock_t t0;
+	double seg;
+	long largo;
+
+	if (!f)
+		return 1;
+	fseek(f, 0, SEEK_END);
+	largo = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	{
+		char cab[4];
+
+		if (fread(cab, 1, 4, f) == 4 && !memcmp(cab, "RIFF", 4))
+			fseek(f, 44, SEEK_SET), largo -= 44;
+		else
+			fseek(f, 0, SEEK_SET);
+	}
+	total = (u32)(largo / 4);
+	if (!strcmp(formato, "flac"))
+		cod_calidad_omision(&q, CF_FLAC), q.nivel_flac = calidad;
+	else if (!strcmp(formato, "ogg"))
+		cod_calidad_omision(&q, CF_OGG), q.calidad_ogg = calidad;
+	else if (!strcmp(formato, "wav"))
+		cod_calidad_omision(&q, CF_WAV);
+	else {
+		cod_calidad_omision(&q, CF_MP3);
+		q.kbps = calidad;
+		if (!strcmp(formato, "shine"))
+			q.motor_mp3 = MP3_SHINE;
+		if (getenv("REPRO_LAME_Q"))
+			q.lame_q = atoi(getenv("REPRO_LAME_Q"));
+		if (getenv("REPRO_VBR"))
+			q.vbr = atoi(getenv("REPRO_VBR"));
+	}
+	memset(&e, 0, sizeof e);
+	strcpy(e.titulo, "Tono de prueba");
+	strcpy(e.artista, "Hispa-DOS");
+	strcpy(e.album, "Disco de pruebas");
+	strcpy(e.anyo, "2026");
+	strcpy(e.genero, "Pruebas");
+	e.pista = 1;
+	e.pistas = 3;
+	a = so_crea(sal);
+	if (!a)
+		return 1;
+	if (cod_abre(&c, &q, a, &e, total)) {
+		fprintf(stderr, "no se abre: %s\n", c.error);
+		return 1;
+	}
+	t0 = clock();
+	while ((n = fread(b, 4, 4410, f)) > 0)
+		if (cod_da(&c, b, (u32)n)) {
+			fprintf(stderr, "falla: %s\n", c.error);
+			return 1;
+		}
+	if (cod_acaba(&c)) {
+		fprintf(stderr, "falla al acabar: %s\n", c.error);
+		return 1;
+	}
+	seg = (double)(clock() - t0) / CLOCKS_PER_SEC;
+	cod_suelta(&c);
+	so_cierra(a);
+	fclose(f);
+	printf("codifica: %u tramas (%.1f s de sonido) en %.2f s: %.1f veces lo que dura\n", total, total / 44100.0, seg,
+	       seg > 0 ? total / 44100.0 / seg : 0);
+	return 0;
+}
+
+int principal(void);
+
 int main(int argc, char **argv)
 {
+	if (argc >= 6 && !strcmp(argv[1], "codifica"))
+		return codifica(argv[2], atoi(argv[3]), argv[4], argv[5]);
+	if (argc >= 2 && !strcmp(argv[1], "principal")) {
+		anfitrion_argumentos(argc - 1, argv + 1);
+		return principal();
+	}
 	anfitrion_argumentos(argc, argv);
 	if (argc >= 4 && !strcmp(argv[1], "decodifica"))
 		return decodifica(argv[2], argv[3], -1);

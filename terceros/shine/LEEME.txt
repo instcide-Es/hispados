@@ -1,0 +1,9 @@
+shine 3.1.1 de Gabriel Bouvigne, Pete Everett, Romain Beauxis y colaboradores
+(https://github.com/toots/shine; el tar.gz de
+https://github.com/toots/shine/archive/refs/tags/3.1.1.tar.gz, SHA-256
+565b87867d6f8e6616a236445d194e36f4daa9b4e7af823fcf5010af7610c49e), licencia
+LGPL-2.0: ver COPYING. Solo src/lib/ (en lib/). Sin cambios. Lo usa «Copiar el
+CD» del Reproductor de Hispa-Pentium (castel/nucleo32/reproductor/cshine.c, el
+único archivo que lo nombra): el MP3 «rápido» para los equipos más lentos
+(coma fija). Como LAME: en sus propios objetos, se puede cambiar y volver a
+enlazar (hacer.sh).

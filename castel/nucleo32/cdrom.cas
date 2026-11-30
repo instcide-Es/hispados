@@ -17,6 +17,9 @@
 ;                              el sonido de los CD de música, 2352 octetos
 ;                              por sector (leer_toc y leer_sonido: la
 ;                              llamada 134, para el Reproductor y para WIN32)
+;    (COPIAR-CD) READ TOC con el formato 5: el CD-Text (los nombres del
+;                              disco y de las pistas, si el disco los lleva y
+;                              el lector los da: leer_cdtext)
 ;
 ;  mira_disco() dice qué hay en el lector (CD_VACÍO, CD_DATOS, CD_MÚSICA)
 ;  y apunta si se ha cambiado el disco desde la última vez (el lector lo
@@ -419,6 +422,38 @@ módulo Cdrom
         si no bien entonces fallos_cd := fallos_cd + 1 fin
         soltar(cerrojo)
         devolver bien
+    fin
+
+    ; (COPIAR-CD) READ TOC con el formato 5: el CD-Text, sus paquetes de 18
+    ; octetos (sin la cabecera de 4), a destino (como mucho «cabe»). Da
+    ; cuántos octetos; 0 si el disco no lo lleva o el lector no lo da (los
+    ; más dicen «petición no válida», 05/24).
+    público constante MAX_CDTEXT = 9216          ; 512 paquetes: los 8 bloques (idiomas) de lo normal
+    variable resp_texto: arreglo [9220] de byte
+    público función leer_cdtext(l: nat32, destino: puntero a byte, cabe: nat32): nat32
+        variable n, pide: nat32
+        variable bien: bool
+        si l >= MAX_LECTORES entonces devolver 0 fin
+        si no lectores[l].hay entonces devolver 0 fin
+        pide := 9220
+        si pide > lo_más(l) entonces pide := lo_más(l) fin
+        tomar(cerrojo)
+        llenar(resp_texto, 9220, 0)
+        prepara(0x43)
+        cdb[2] := 5                                     ; formato 5: CD-Text
+        cdb[7] := pide >> 8
+        cdb[8] := pide yb 0xFF
+        bien := orden(l, pide, resp_texto)
+        soltar(cerrojo)
+        si no bien entonces devolver 0 fin
+        n := (nat32(resp_texto[0]) << 8) ob resp_texto[1]
+        si n < 2 + 18 entonces devolver 0 fin
+        n := n - 2
+        si n > pide - 4 entonces n := pide - 4 fin
+        n := n - n mod 18
+        si n > cabe entonces n := cabe - cabe mod 18 fin
+        copiar_memoria(destino, puntero(nat32(dirección(resp_texto)) + 4), n)
+        devolver n
     fin
 
 fin Cdrom.

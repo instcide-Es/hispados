@@ -27,6 +27,7 @@ int printf(const char *, ...);
 int sprintf(char *, const char *, ...);
 int snprintf(char *, size_t, const char *, ...);
 int vsnprintf(char *, size_t, const char *, va_list);
+int vfprintf(FILE *, const char *, va_list);
 int remove(const char *);
 int fileno(FILE *);
 #endif

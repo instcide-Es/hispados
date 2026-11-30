@@ -89,7 +89,9 @@
 ;       pistas (una Toc_cd de cdrom.cas, 808 octetos) a EDX; 1, leer
 ;       sectores de sonido (EDX: una Pide_sonido, el lba, cuántos —hasta 64—
 ;       y adónde; 2352 octetos cada uno); 2, igual pero en crudo (sin mirar
-;       la clase del sector) -> 0; NO_HAY, no es un lector; MAL, no se lee
+;       la clase del sector) -> 0; NO_HAY, no es un lector; MAL, no se lee;
+;       3 (COPIAR-CD), el CD-Text (READ TOC formato 5): EDX, una Pide_sonido
+;       con n = lo que cabe en «adónde» -> los octetos (paquetes de 18), 0 si no hay
 ;  135  el icono de la ventana EBX (suya) en la bandeja: ECX, 16 x 16 puntos,
 ;       la ayuda (48) y las opciones de su menú (160, con «|»); 0, quitarlo.
 ;       Un clic llega a la ventana como EV_BANDEJA (a = SIN_ELEGIR), y lo
@@ -3227,7 +3229,8 @@ módulo Usuario
                 ; el CD de música del lector de la letra a: b = 0, la tabla de
                 ; las pistas (una Toc_cd) a c; b = 1, leer sectores de sonido
                 ; (una Pide_sonido en c: 2352 octetos cada uno); b = 2, igual
-                ; pero sin mirar la clase del sector (en crudo). Con a = 0,
+                ; pero sin mirar la clase del sector (en crudo); b = 3, el
+                ; CD-Text (COPIAR-CD). Con a = 0,
                 ; el primer lector que haya (el CD de sonido de los juegos:
                 ; WINMM.DLL, por HispaCDAudio de WIN32.BIN; una sola llamada
                 ; del CD de música para el Reproductor y para WIN32)
@@ -3259,6 +3262,18 @@ módulo Usuario
                     si no puede(nat32(q), k * SECTOR_SONIDO, cierto) entonces devolver NO_VALE fin
                     si no leer_sonido(l, i, k, q, b = 2) entonces devolver MAL fin
                     devolver 0
+                fin
+                si b = 3 entonces
+                    ; (COPIAR-CD) el CD-Text: una Pide_sonido en c (n, lo que cabe
+                    ; en destino, en octetos): da los octetos (paquetes de 18), 0 si no hay
+                    si no puede(c, tamaño(Pide_sonido), falso) entonces devolver NO_VALE fin
+                    p := puntero(c)
+                    k := p.n
+                    q := puntero(nat32(p.destino))
+                    si k < 18 entonces devolver NO_VALE fin
+                    si k > MAX_CDTEXT entonces k := MAX_CDTEXT fin
+                    si no puede(nat32(q), k, cierto) entonces devolver NO_VALE fin
+                    devolver leer_cdtext(l, q, k)
                 fin
                 devolver NO_VALE
             caso 135:

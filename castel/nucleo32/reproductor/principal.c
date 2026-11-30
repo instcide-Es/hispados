@@ -5,6 +5,12 @@
  *   REPRODUCE [archivo|carpeta|lista.m3u|D:] ... [/ALEATORIO] [/REPITE]
  *             [/VOLUMEN n] [/EQ nombre] [/VELOCIDAD 1,5] [/FUNDIDO s]
  *             [/VENTANA] [/MIDE]
+ *   REPRODUCE /COPIAR [D:] [/FORMATO MP3|FLAC|OGG|WAV] [/CALIDAD 192|V2|5]
+ *             [/MOTOR LAME|SHINE] [/PISTAS 1,3-5] [/DESTINO carpeta]
+ *             [/SEGURA] [/SINRED] [/CDDB servidor[:puerto]]
+ *
+ *   (COPIAR-CD) copia el CD de música a MP3 (u otro formato) en
+ *   Música\Artista\Disco (copiar.c); Q o Esc lo cancela.
  *
  *   Espacio pausa; N o flecha abajo, la siguiente; P o flecha arriba, la
  *   anterior; las flechas izquierda y derecha, 10 segundos atrás o adelante;
@@ -17,6 +23,7 @@
 #include "motor.h"
 #include "util.h"
 #include "vista.h"
+#include "copiar.h"
 
 static char args[1100];
 
@@ -331,6 +338,214 @@ static char espera_cd(void)
 	return 0;
 }
 
+/* ---- (COPIAR-CD) REPRODUCE /COPIAR ---- */
+typedef struct {
+	char letra;
+	int formato, motor, segura, sin_red, esfuerzo;
+	char calidad[16], pistas[200], destino[MAX_RUTA], cddb[80];
+} pide_copia;
+
+/* «1,3-5» -> las marcadas (por el número de la pista) */
+static void marca_pistas(copia_cd *c, const char *p)
+{
+	int i;
+
+	for (i = 0; i < c->n; i++)
+		c->marcada[i] = 0;
+	while (*p) {
+		int a = a_entero(p), b = a;
+
+		while (*p >= '0' && *p <= '9')
+			p++;
+		if (*p == '-') {
+			p++;
+			b = a_entero(p);
+			while (*p >= '0' && *p <= '9')
+				p++;
+		}
+		for (i = 0; i < c->n; i++)
+			if (c->numero[i] >= a && c->numero[i] <= b)
+				c->marcada[i] = 1;
+		while (*p && (*p < '0' || *p > '9'))
+			p++;
+	}
+}
+
+static const char *resultado_de(int r)
+{
+	switch (r) {
+	case PI_BIEN: return "bien";
+	case PI_MAL: return "CON FALLOS";
+	case PI_SALTADA: return "no copiada";
+	}
+	return "-";
+}
+
+static int copiar_consola(pide_copia *pc)
+{
+	static copia_cd c;
+	char t[400], nom[128], aviso[160];
+	int i, de, vez;
+	u32 antes_ms = 0;
+	char letra = pc->letra;
+
+	if (!letra) {
+		char l[8];
+
+		for (vez = 0; vez < 30 && !letra; vez++) {
+			int n = so_lectores_cd(l, (int)sizeof l), k;
+			so_toc toc;
+
+			for (k = 0; k < n && !letra; k++)
+				if (!so_cd_toc(l[k], &toc) && toc.pistas)
+					letra = l[k];
+			if (!letra) {
+				if (vez == 0)
+					so_dice("REPRODUCE /COPIAR: esperando un CD de música...\n");
+				so_duerme(1000);
+			}
+		}
+		if (!letra) {
+			so_dice("REPRODUCE /COPIAR: no hay ningún CD de música en los lectores.\n");
+			return 1;
+		}
+	}
+	if (copia_prepara(&c, letra)) {
+		fmt(t, sizeof t, "REPRODUCE /COPIAR: %c: %s.\n", letra, c.error);
+		so_dice(t);
+		return 1;
+	}
+	cod_calidad_omision(&c.q, pc->formato);
+	if (pc->formato == CF_MP3)
+		c.q.kbps = 0;
+	if (pc->motor == MP3_SHINE) {
+		c.q.motor_mp3 = MP3_SHINE;
+		c.q.kbps = 192;
+	}
+	if (pc->calidad[0]) {
+		const char *q = pc->calidad;
+
+		if (pc->formato == CF_MP3) {
+			if (mayus(q[0]) == 'V')
+				c.q.kbps = 0, c.q.vbr = q[1] ? a_entero(q + 1) : 2;
+			else
+				c.q.kbps = a_entero(q);
+		} else if (pc->formato == CF_FLAC)
+			c.q.nivel_flac = a_entero(q);
+		else if (pc->formato == CF_OGG)
+			c.q.calidad_ogg = a_entero(q);
+	}
+	if (pc->esfuerzo >= 0)
+		c.q.lame_q = pc->esfuerzo;
+	c.segura = pc->segura;
+	if (pc->destino[0])
+		copia(c.raiz, sizeof c.raiz, pc->destino);
+	if (pc->cddb[0]) {
+		char *dp = strchr(pc->cddb, ':');
+
+		if (dp) {
+			*dp = 0;
+			c.puerto = (u32)a_entero(dp + 1);
+		}
+		copia(c.servidor, sizeof c.servidor, pc->cddb);
+	}
+	if (pc->pistas[0])
+		marca_pistas(&c, pc->pistas);
+	if (!pc->sin_red)
+		so_dice("REPRODUCE /COPIAR: buscando los nombres del disco...\n");
+	de = copia_nombres(&c, !pc->sin_red, aviso, sizeof aviso);
+	fmt(t, sizeof t, "CD de música en %c: %d pistas, %08x. Nombres: %s%s%s\n", letra, c.n, c.discid,
+	    de == NOM_CDTEXT ? "del CD-Text" : de == NOM_GNUDB ? "de gnudb.org" : "no hay (Pista 01...)", aviso[0] ? "; " : "", aviso);
+	so_dice(t);
+	reg("%s", t);
+	if (c.info.anyo[0])
+		fmt(t, sizeof t, "Disco: %s / %s (%s)\n", copia_artista(&c), copia_album(&c), c.info.anyo);
+	else
+		fmt(t, sizeof t, "Disco: %s / %s\n", copia_artista(&c), copia_album(&c));
+	so_dice(t);
+	for (i = 0; i < c.n; i++) {
+		char tiempo[16];
+
+		copia_titulo(&c, i, nom, sizeof nom);
+		a_tiempo(c.sectores[i] / 75, tiempo, sizeof tiempo);
+		fmt(t, sizeof t, "  [%c] %02d  %s  %s\n", c.marcada[i] ? 'X' : ' ', c.numero[i], tiempo, nom);
+		so_dice(t);
+	}
+	cod_nombre(&c.q, nom, sizeof nom);
+	fmt(t, sizeof t, "Formato: %s%s\n", nom, c.segura ? "; lectura segura (cada tramo, dos veces)" : "");
+	so_dice(t);
+	reg("%s", t);
+	if (copia_empieza(&c)) {
+		fmt(t, sizeof t, "REPRODUCE /COPIAR: %s.\n", c.error);
+		so_dice(t);
+		return 1;
+	}
+	{
+		char u[MAX_RUTA];
+
+		so_a_utf8(c.carpeta, u, sizeof u);
+		fmt(t, sizeof t, "En: %s\n", u);
+		so_dice(t);
+	}
+	while (copia_paso(&c, 250)) {
+		int k = so_tecla();
+
+		if (k == 'q' || k == 'Q' || k == 27 || k == 3) {
+			copia_cancela(&c);
+			break;
+		}
+		if (so_ms() - antes_ms >= 500) {
+			char q[16] = "--:--";
+			u32 s = copia_queda_s(&c);
+
+			if (s)
+				a_tiempo(s, q, sizeof q);
+			{
+				int marcadas = 0, j;
+
+				for (j = 0; j < c.n; j++)
+					marcadas += c.marcada[j];
+				fmt(t, sizeof t, "\rPista %02d (%d de %d): %3u %%   Total: %3u %%   Queda: %s   ", c.numero[c.actual], c.hechas + 1, marcadas,
+				    copia_va_pista(&c) / 10, copia_va_total(&c) / 10, q);
+			}
+			so_dice(t);
+			antes_ms = so_ms();
+		}
+	}
+	so_dice("\n");
+	for (i = 0; i < c.n; i++) {
+		char u[MAX_RUTA];
+
+		if (c.resultado[i] == PI_SALTADA && !c.marcada[i])
+			continue;
+		copia_ruta_de(&c, i, u, sizeof u);
+		if (c.malos_pista[i])
+			fmt(t, sizeof t, "  %02d: %s (%u sectores sin arreglo): %s\n", c.numero[i], resultado_de(c.resultado[i]), c.malos_pista[i], base_de(u));
+		else
+			fmt(t, sizeof t, "  %02d: %s: %s\n", c.numero[i], resultado_de(c.resultado[i]), base_de(u));
+		so_dice(t);
+		reg("%s", t);
+	}
+	{
+		u32 ms = so_ms() - c.t0, seg = c.hechos_sect / 75;
+
+		fmt(t, sizeof t, "COPIAR: %s. %u s de sonido en %u,%u s (%u,%u veces lo que dura); leer %u ms, codificar %u ms; sectores releídos %u, dudosos %u, sin arreglo %u\n",
+		    c.estado == CO_ACABADO ? "hecho" : c.estado == CO_CANCELADO ? "cancelado" : c.error, seg, ms / 1000, ms / 100 % 10,
+		    ms ? (u32)((u64)seg * 1000 / ms) : 0, ms ? (u32)((u64)seg * 10000 / ms % 10) : 0, c.ms_leer, c.ms_codificar, c.reintentos, c.dudosos, c.malos);
+		so_dice(t);
+		reg("%s", t);
+		if (c.ms_codificar) {
+			fmt(t, sizeof t, "COPIAR: el codificador solo: %u,%u veces lo que dura\n", (u32)((u64)seg * 1000 / c.ms_codificar),
+			    (u32)((u64)seg * 10000 / c.ms_codificar % 10));
+			so_dice(t);
+			reg("%s", t);
+		}
+	}
+	i = c.estado == CO_ACABADO ? 0 : 1;
+	copia_suelta(&c);
+	return i;
+}
+
 static void linea_estado(motor *m, char *t, int cabe)
 {
 	char a[16], b[16], nom[200];
@@ -443,7 +658,8 @@ int principal(void)
 	static lista l;
 	char a[MAX_RUTA], eq[32] = "";
 	const char *p;
-	int volumen = 80, ventana = 0, medir = 0, fundido = 0, con_cd = 0;
+	int volumen = 80, ventana = 0, medir = 0, fundido = 0, con_cd = 0, copiar = 0;
+	static pide_copia pc = { .esfuerzo = -1 };
 	float velocidad = 1;
 
 	so_argumentos(args, sizeof args);
@@ -473,6 +689,29 @@ int principal(void)
 				medir = 1;
 			else if (igual_sin_caja(a, "/CD"))
 				con_cd = 1;	/* (CD-MÚSICA) esperar un CD de música y tocarlo */
+			else if (igual_sin_caja(a, "/COPIAR"))
+				copiar = 1;	/* (COPIAR-CD) */
+			else if (igual_sin_caja(a, "/SEGURA"))
+				pc.segura = 1;
+			else if (igual_sin_caja(a, "/SINRED"))
+				pc.sin_red = 1;
+			else if (igual_sin_caja(a, "/FORMATO")) {
+				p = trozo(p, a, sizeof a);
+				pc.formato = igual_sin_caja(a, "FLAC") ? CF_FLAC : igual_sin_caja(a, "OGG") ? CF_OGG : igual_sin_caja(a, "WAV") ? CF_WAV : CF_MP3;
+			} else if (igual_sin_caja(a, "/MOTOR")) {
+				p = trozo(p, a, sizeof a);
+				pc.motor = igual_sin_caja(a, "SHINE") ? MP3_SHINE : MP3_LAME;
+			} else if (igual_sin_caja(a, "/CALIDAD"))
+				p = trozo(p, pc.calidad, sizeof pc.calidad);
+			else if (igual_sin_caja(a, "/PISTAS"))
+				p = trozo(p, pc.pistas, sizeof pc.pistas);
+			else if (igual_sin_caja(a, "/DESTINO"))
+				p = siguiente_ruta(p, pc.destino, sizeof pc.destino);
+			else if (igual_sin_caja(a, "/ESFUERZO")) {
+				p = trozo(p, a, sizeof a);
+				pc.esfuerzo = a_entero(a);
+			} else if (igual_sin_caja(a, "/CDDB"))
+				p = trozo(p, pc.cddb, sizeof pc.cddb);
 			else if (igual_sin_caja(a, "/VOLUMEN")) {
 				p = trozo(p, a, sizeof a);
 				volumen = a_entero(a);
@@ -516,9 +755,18 @@ int principal(void)
 					"          [/VELOCIDAD 1,5] [/FUNDIDO s] [/VENTANA] [/MIDE] [/CD]\n"
 					"Suenan MP3, MP2, OGG, FLAC, WAV, MOD, XM, S3M, IT y los CD de música (y sus imágenes .CUE).\n"
 					"/CD: espera un CD de música, apunta lo que ve en \\CDMUSICA.LOG y lo toca.\n"
+					"REPRODUCE /COPIAR [D:] [/FORMATO MP3|FLAC|OGG|WAV] [/CALIDAD 192|V2|5] [/MOTOR LAME|SHINE]\n"
+					"          [/PISTAS 1,3-5] [/DESTINO carpeta] [/SEGURA] [/SINRED] [/CDDB servidor:puerto]\n"
+					"/COPIAR: copia el CD de música a MP3 (u otro formato) en Música\\Artista\\Disco. Q: cancelar.\n"
 					"Espacio: pausa. N y P: siguiente y anterior. Flechas: 10 s. + y -: volumen. Q: salir.\n");
 				return 0;
 			}
+			continue;
+		}
+		if (copiar) {
+			/* (COPIAR-CD) la letra del lector */
+			if (((a[0] >= 'A' && a[0] <= 'Z') || (a[0] >= 'a' && a[0] <= 'z')) && a[1] == ':')
+				pc.letra = (char)mayus(a[0]);
 			continue;
 		}
 		if (!ventana || medir)
@@ -527,6 +775,8 @@ int principal(void)
 			/* (para la ventana: se le pasan tal cual) */
 		}
 	}
+	if (copiar)
+		return copiar_consola(&pc);
 	if (con_cd) {
 		/* (CD-MÚSICA) la letra del CD, delante de lo demás (sin el /CD) */
 		char letra = espera_cd(), nuevo[sizeof args];

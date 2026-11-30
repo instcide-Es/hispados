@@ -5,7 +5,8 @@
 # Reproductor»): el C portable de esta carpeta con so_pentium.c, minimp3
 # (CC0), stb_vorbis y dr_flac (dominio público), libxmp-lite (MIT) y
 # stb_image (terceros/stb), y las letras DejaVu ya hechas puntos
-# (haz_letras.c, en el anfitrión), enlazado para 0x40000000 como programa del
+# (haz_letras.c, en el anfitrión); y para «Copiar el CD» (COPIAR-CD), LAME y
+# shine (LGPL), libvorbis y libogg (BSD); enlazado para 0x40000000 como programa del
 # anillo 3. -march=i586 y nada de CMOV ni FCOMI (el Pentium de verdad y el
 # Atom). Los objetos, en build/reproductor-pentium/ (solo lo que ha
 # cambiado). Necesita gcc (con -m32), nasm, ld y objcopy. Sin «make -j».
@@ -21,7 +22,7 @@ BF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -fno-strict-aliasing -Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types
     -nostdinc -isystem $(gcc -m32 -print-file-name=include) -I$AQUI/inc -I$AQUI -I$T/minimp3 -I$T/stb_vorbis -I$T/dr_flac -I$T/stb
     -I$T/libxmp-lite/include/libxmp-lite -DREPRO_PENTIUM"
-CABECERAS="$AQUI/so.h $AQUI/decod.h $AQUI/util.h $AQUI/lista.h $AQUI/motor.h $AQUI/dsp.h $AQUI/etiquetas.h $AQUI/vista.h"
+CABECERAS="$AQUI/so.h $AQUI/decod.h $AQUI/util.h $AQUI/lista.h $AQUI/motor.h $AQUI/dsp.h $AQUI/etiquetas.h $AQUI/vista.h $AQUI/cod.h $AQUI/copiar.h"
 objeto() {
   local f=$1 o=$2 h hacer=
   shift 2
@@ -53,7 +54,28 @@ for f in dmp3 dvorbis dflac dmod; do
   objeto $AQUI/$f.c $O/$f.o -w
   OBJ="$OBJ $O/$f.o"
 done
-for f in util decod etiquetas lista dsp motor dibujo vista imagen principal so_pentium; do
+# (COPIAR-CD) los codificadores de otros, cada uno en lo suyo: LAME 3.100 y
+# shine 3.1.1 (LGPL-2.0+: se pueden cambiar por otros cambiando terceros/ y
+# volviendo a enlazar; solo cmp3.c y cshine.c los nombran), libvorbis 1.3.7 y
+# libogg 1.3.5 (BSD). Sin el decodificador de LAME (mpglib_interface.c).
+for f in $T/lame/libmp3lame/*.c; do
+  case $f in */mpglib_interface.c) continue ;; esac
+  objeto $f $O/lame_$(basename $f .c).o -w -I$AQUI/cod -I$T/lame/include -I$T/lame/libmp3lame -DHAVE_CONFIG_H
+  OBJ="$OBJ $O/lame_$(basename $f .c).o"
+done
+for f in $T/shine/lib/*.c; do
+  objeto $f $O/shine_$(basename $f .c).o -w -I$T/shine/lib
+  OBJ="$OBJ $O/shine_$(basename $f .c).o"
+done
+for f in $T/libvorbis/lib/*.c $T/libogg/src/*.c; do
+  objeto $f $O/vorbis_$(basename $f .c).o -w -I$AQUI/cod -I$T/libvorbis/include -I$T/libvorbis/lib -I$T/libogg/include
+  OBJ="$OBJ $O/vorbis_$(basename $f .c).o"
+done
+objeto $AQUI/cmp3.c $O/cmp3.o -Wall -I$T/lame/include
+objeto $AQUI/cshine.c $O/cshine.o -Wall -I$T/shine/lib
+objeto $AQUI/cvorbis.c $O/cvorbis.o -Wall -I$AQUI/cod -I$T/libvorbis/include -I$T/libogg/include
+OBJ="$OBJ $O/cmp3.o $O/cshine.o $O/cvorbis.o"
+for f in util decod etiquetas lista dsp motor dibujo vista imagen principal so_pentium cod cflac copiar cddb; do
   [ -f $AQUI/$f.c ] || continue
   objeto $AQUI/$f.c $O/$f.o -Wall -Wno-unused-function
   OBJ="$OBJ $O/$f.o"

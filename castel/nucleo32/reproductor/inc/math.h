@@ -9,13 +9,15 @@ double fmod(double, double);
 double cos(double); double sin(double); float cosf(float); float sinf(float);
 double atan(double); double atan2(double, double);
 double exp(double); float expf(float);
-double log(double); float logf(float); double log10(double);
+double log(double); float logf(float); double log10(double); float log10f(float);
+double rint(double); double acos(double);
 double ldexp(double, int); float ldexpf(float, int);
 double frexp(double, int *);
 double modf(double, double *);
 double round(double);
 long lrintf(float);
 #define M_PI 3.14159265358979323846
+#define M_LN2 0.69314718055994530942
 #define HUGE_VAL __builtin_huge_val()
 #define INFINITY __builtin_inff()
 #define NAN __builtin_nanf("")

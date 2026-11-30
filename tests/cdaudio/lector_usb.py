@@ -18,6 +18,8 @@
 # las contesta lector_iscsi.orden_scsi (las mismas, con la misma imagen).
 #
 # Uso: lector_usb.py IMAGEN.BIN --puerto N [--registro ARCHIVO] [--sin-cdda]
+#                    [--cdtext ...] [--rayas ...] [--ruido ...] (COPIAR-CD: los
+#                    de lector_iscsi.py)
 #   QEMU: -chardev socket,id=cdu,host=127.0.0.1,port=N
 #         -device qemu-xhci,id=u -device usb-redir,chardev=cdu,bus=u.0
 import argparse
@@ -259,8 +261,11 @@ def main():
     a.add_argument('--puerto', type=int, required=True)
     a.add_argument('--registro')
     a.add_argument('--sin-cdda', action='store_true')
+    a.add_argument('--cdtext')
+    a.add_argument('--rayas')
+    a.add_argument('--ruido')
     o = a.parse_args()
-    d = L.Disco(o.imagen, o.sin_cdda)
+    d = L.Disco(o.imagen, o.sin_cdda, o.cdtext, o.rayas, o.ruido)
     f = open(o.registro, 'a', buffering=1) if o.registro else sys.stderr
     cerrojo = threading.Lock()
 

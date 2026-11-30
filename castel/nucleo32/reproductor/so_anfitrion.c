@@ -16,6 +16,9 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <poll.h>
 #include "so.h"
 
 void *so_pide(size_t n) { return n > 0x30000000u ? NULL : malloc(n ? n : 1); }	/* (como en Pentium: lo enorme, que no) */
@@ -342,10 +345,36 @@ int so_cd_toc(char letra, so_toc *t)
 	return 0;
 }
 
+/* (COPIAR-CD) los rayones de mentira: REPRO_CD_RAYAS=«lba:veces,...» (ese
+ * sector falla las primeras veces que se lee) y REPRO_CD_RUIDO=«lba:veces,...»
+ * (sale con otros octetos las primeras veces, sin fallar: lo que solo se ve
+ * leyendo dos veces) */
+static struct { u32 lba, veces, falla; } rayas[64];
+static int n_rayas = -1;
+
+static void lee_rayas(const char *var, int falla)
+{
+	const char *p = getenv(var);
+
+	while (p && *p && n_rayas < 64) {
+		rayas[n_rayas].lba = (u32)atoi(p);
+		p = strchr(p, ':');
+		if (!p)
+			break;
+		rayas[n_rayas].veces = (u32)atoi(p + 1);
+		rayas[n_rayas].falla = (u32)falla;
+		n_rayas++;
+		p = strchr(p, ',');
+		if (p)
+			p++;
+	}
+}
+
 int so_cd_lee(char letra, u32 lba, u32 n, void *d)
 {
 	FILE *f = fopen(getenv("REPRO_CD"), "rb");
 	size_t k;
+	int i;
 
 	(void)letra;
 	if (!f)
@@ -353,7 +382,95 @@ int so_cd_lee(char letra, u32 lba, u32 n, void *d)
 	fseeko(f, (off_t)lba * 2352, SEEK_SET);
 	k = fread(d, 2352, n, f);
 	fclose(f);
+	if (n_rayas < 0) {
+		n_rayas = 0;
+		lee_rayas("REPRO_CD_RAYAS", 1);
+		lee_rayas("REPRO_CD_RUIDO", 0);
+	}
+	for (i = 0; i < n_rayas; i++)
+		if (rayas[i].lba >= lba && rayas[i].lba < lba + n && rayas[i].veces) {
+			rayas[i].veces--;
+			if (rayas[i].falla)
+				return -1;
+			{
+				u8 *q = (u8 *)d + (rayas[i].lba - lba) * 2352;
+				u32 j;
+
+				for (j = 0; j < 2352; j += 7)
+					q[j] ^= (u8)(0x55 + rayas[i].veces + j);
+			}
+		}
 	return k == n ? 0 : -1;
+}
+
+/* (COPIAR-CD) el CD-Text: REPRO_CDTEXT=archivo con los paquetes de 18 */
+int so_cd_texto(char letra, u8 *d, u32 cabe)
+{
+	FILE *f;
+	size_t k;
+
+	(void)letra;
+	if (!getenv("REPRO_CDTEXT") || !(f = fopen(getenv("REPRO_CDTEXT"), "rb")))
+		return 0;
+	k = fread(d, 1, cabe, f);
+	fclose(f);
+	return (int)(k - k % 18);
+}
+
+/* ---- la red: TCP de la biblioteca de C ---- */
+int so_red_conecta(const char *servidor, u32 puerto, u32 espera_ms, char *error, int cabe)
+{
+	struct addrinfo pista, *r = NULL, *p;
+	char pu[16];
+	int s = -1;
+
+	(void)espera_ms;
+	memset(&pista, 0, sizeof pista);
+	pista.ai_family = AF_UNSPEC;
+	pista.ai_socktype = SOCK_STREAM;
+	snprintf(pu, sizeof pu, "%u", puerto);
+	if (getaddrinfo(servidor, pu, &pista, &r)) {
+		if (error)
+			snprintf(error, (size_t)cabe, "no se encuentra el servidor");
+		return -1;
+	}
+	for (p = r; p; p = p->ai_next) {
+		s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+		if (s < 0)
+			continue;
+		if (!connect(s, p->ai_addr, p->ai_addrlen))
+			break;
+		close(s);
+		s = -1;
+	}
+	freeaddrinfo(r);
+	if (s < 0 && error)
+		snprintf(error, (size_t)cabe, "el servidor no contesta");
+	return s < 0 ? -1 : s + 1;
+}
+
+int so_red_envia(int c, const void *d, u32 n)
+{
+	return send(c - 1, d, n, 0) == (ssize_t)n ? 0 : -1;
+}
+
+int so_red_recibe(int c, void *d, u32 cabe, u32 espera_ms)
+{
+	struct pollfd p;
+	ssize_t k;
+
+	p.fd = c - 1;
+	p.events = POLLIN;
+	if (poll(&p, 1, (int)espera_ms) <= 0)
+		return -2;
+	k = recv(c - 1, d, cabe, 0);
+	return k < 0 ? -1 : (int)k;
+}
+
+void so_red_cierra(int c)
+{
+	if (c > 0)
+		close(c - 1);
 }
 
 int so_cd_expulsa(char letra) { (void)letra; return 0; }

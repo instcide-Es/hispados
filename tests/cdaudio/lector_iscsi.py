@@ -25,7 +25,19 @@
 # Con --sin-cdda el lector no acepta READ CD con la clase «CD-DA» (05/24/00),
 # como algunos lectores de verdad: así se prueba la vuelta en crudo.
 #
+# (COPIAR-CD) Para «Copiar el CD» del Reproductor:
+#   --cdtext "Disco|Artista|Título 1|Título 2|..."  el disco lleva CD-Text
+#       (READ TOC formato 5: los paquetes de 18 octetos, con su CRC); sin
+#       esto, READ TOC formato 5 dice «campo no válido» (05/24), como un
+#       lector con un disco sin CD-Text;
+#   --rayas "lba:veces,..."  esos sectores fallan (03/11/05, «no se puede
+#       leer», un rayón) las primeras «veces» que se piden;
+#   --ruido "lba:veces,..."  esos sectores salen con otros octetos las
+#       primeras «veces», sin decir nada (lo que tapan los lectores de verdad:
+#       solo se ve leyendo dos veces).
+#
 # Uso: lector_iscsi.py IMAGEN.BIN --puerto N [--registro ARCHIVO] [--sin-cdda]
+#                      [--cdtext ...] [--rayas ...] [--ruido ...]
 #   QEMU: -drive file=iscsi://127.0.0.1:N/iqn.2026-11.es.hispados:cd/0,if=none,id=cdm
 #         -device usb-bot,id=bot -device scsi-generic,bus=bot.0,drive=cdm
 import argparse
@@ -40,8 +52,61 @@ SECTOR = 2352
 IQN = 'iqn.2026-11.es.hispados:cd'
 
 
+def crc_cdtext(d):
+    c = 0
+    for b in d:
+        c ^= b << 8
+        for _ in range(8):
+            c = ((c << 1) ^ 0x1021) & 0xFFFF if c & 0x8000 else (c << 1) & 0xFFFF
+    return c ^ 0xFFFF
+
+
+def haz_cdtext(texto):
+    """«Disco|Artista|T1|T2...» -> los paquetes de CD-Text (bloque 0, ISO-8859-1)"""
+    partes = texto.split('|')
+    disco, artista, titulos = partes[0], partes[1], partes[2:]
+    paquetes = []
+    sec = 0
+    for tipo, textos in ((0x80, [disco] + titulos), (0x81, [artista] + [artista] * len(titulos))):
+        flujo = b''
+        empieza = []   # (posición en el flujo, pista)
+        for pista, t in enumerate(textos):
+            empieza.append((len(flujo), pista))
+            flujo += t.encode('latin-1', 'replace') + b'\0'
+        for i in range(0, len(flujo), 12):
+            trozo = flujo[i:i + 12].ljust(12, b'\0')
+            # la pista del primer texto que hay en el paquete (o del que sigue), y la posición en él
+            pista = max(p for (q, p) in empieza if q <= i)
+            pos = min(i - max(q for (q, p) in empieza if q <= i), 15)
+            cab = bytes([tipo, pista, sec & 0xFF, pos])
+            cuerpo = cab + trozo
+            c = crc_cdtext(cuerpo)
+            paquetes.append(cuerpo + bytes([c >> 8, c & 0xFF]))
+            sec += 1
+    # el de los tamaños (8F): el juego de letras ISO-8859-1 (0), la primera y la última pista
+    info = bytes([0, 1, len(titulos)]) + bytes(33)
+    for k in range(3):
+        cuerpo = bytes([0x8F, k, sec & 0xFF, 0]) + info[k * 12:k * 12 + 12]
+        c = crc_cdtext(cuerpo)
+        paquetes.append(cuerpo + bytes([c >> 8, c & 0xFF]))
+        sec += 1
+    return b''.join(paquetes)
+
+
+def lee_veces(t):
+    r = {}
+    for x in (t or '').split(','):
+        if ':' in x:
+            a, b = x.split(':')
+            r[int(a)] = int(b)
+    return r
+
+
 class Disco:
-    def __init__(self, ruta, sin_cdda):
+    def __init__(self, ruta, sin_cdda, cdtext=None, rayas=None, ruido=None):
+        self.cdtext = haz_cdtext(cdtext) if cdtext else b''
+        self.rayas = lee_veces(rayas)
+        self.ruido = lee_veces(ruido)
         with open(ruta, 'rb') as f:
             self.datos = f.read()
         self.sectores = len(self.datos) // SECTOR
@@ -208,6 +273,9 @@ def orden_scsi(d, cdb, datos_salida, reg):
                 m, s, f = msf(l)
                 cuerpo += bytes([1, 0x10, 0, n, 0, 0, 0, 0, m, s, f])
             r = struct.pack('>H', 2 + len(cuerpo)) + bytes([1, 1]) + cuerpo
+        elif fmt == 5 and d.cdtext:
+            # (COPIAR-CD) el CD-Text
+            r = struct.pack('>H', 2 + len(d.cdtext)) + bytes([0, 0]) + d.cdtext
         else:
             falla(5, 0x24)
         return r[:lon()]
@@ -283,7 +351,21 @@ def orden_scsi(d, cdb, datos_salida, reg):
             falla(5, 0x21)
         if not (que & 0xF8):
             return b''
-        return d.datos[lba * SECTOR:(lba + n) * SECTOR]
+        # (COPIAR-CD) los rayones y el ruido de mentira
+        for x in range(lba, lba + n):
+            if d.rayas.get(x, 0) > 0:
+                d.rayas[x] -= 1
+                reg('  RAYA en %d (quedan %d)' % (x, d.rayas[x]))
+                falla(3, 0x11, 5)
+        r = bytearray(d.datos[lba * SECTOR:(lba + n) * SECTOR])
+        for x in range(lba, lba + n):
+            if d.ruido.get(x, 0) > 0:
+                d.ruido[x] -= 1
+                reg('  RUIDO en %d (quedan %d)' % (x, d.ruido[x]))
+                o = (x - lba) * SECTOR
+                for j in range(0, SECTOR, 7):
+                    r[o + j] ^= (0x55 + d.ruido[x] + j) & 0xFF
+        return bytes(r)
     if op == 0x46:
         reg('GET CONFIGURATION')
         return (struct.pack('>IHH', 4, 0, 0x0008))[:lon()]
@@ -509,8 +591,11 @@ def main():
     a.add_argument('--puerto', type=int, default=3260)
     a.add_argument('--registro')
     a.add_argument('--sin-cdda', action='store_true')
+    a.add_argument('--cdtext')
+    a.add_argument('--rayas')
+    a.add_argument('--ruido')
     o = a.parse_args()
-    d = Disco(o.imagen, o.sin_cdda)
+    d = Disco(o.imagen, o.sin_cdda, o.cdtext, o.rayas, o.ruido)
     f = open(o.registro, 'a', buffering=1) if o.registro else sys.stderr
     cerrojo = threading.Lock()
 

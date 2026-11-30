@@ -26,7 +26,19 @@ for f in $XMPL; do gcc $CF -w -DLIBXMP_CORE_PLAYER -DLIBXMP_STATIC -c $X/loaders
 gcc -O2 -I$T/stb -o $O/haz_letras $AQUI/haz_letras.c -lm
 $O/haz_letras $T/dejavu/SANS.TTF $T/dejavu/SANSN.TTF > $O/letras.c
 gcc $CF -w -c $O/letras.c -o $O/letras.o
-for f in util decod dmp3 dvorbis dflac dwav dmod etiquetas lista dsp motor dibujo imagen vista principal so_anfitrion; do
+# (COPIAR-CD) los codificadores de otros: LAME y shine (LGPL), libvorbis y libogg (BSD)
+for f in $T/lame/libmp3lame/*.c; do
+  case $f in */mpglib_interface.c) continue ;; esac
+  gcc $CF -w -I$AQUI/cod -I$T/lame/include -I$T/lame/libmp3lame -DHAVE_CONFIG_H -c $f -o $O/lame_$(basename $f .c).o
+done
+for f in $T/shine/lib/*.c; do gcc $CF -w -I$T/shine/lib -c $f -o $O/shine_$(basename $f .c).o; done
+for f in $T/libvorbis/lib/*.c $T/libogg/src/*.c; do
+  gcc $CF -w -I$AQUI/cod -I$T/libvorbis/include -I$T/libvorbis/lib -I$T/libogg/include -c $f -o $O/vorbis_$(basename $f .c).o
+done
+gcc $CF -Wall -I$T/lame/include -c $AQUI/cmp3.c -o $O/cmp3.o
+gcc $CF -Wall -I$T/shine/lib -c $AQUI/cshine.c -o $O/cshine.o
+gcc $CF -Wall -I$AQUI/cod -I$T/libvorbis/include -I$T/libogg/include -c $AQUI/cvorbis.c -o $O/cvorbis.o
+for f in util decod dmp3 dvorbis dflac dwav dmod etiquetas lista dsp motor dibujo imagen vista principal so_anfitrion cod cflac copiar cddb; do
   [ -f $AQUI/$f.c ] || continue
   gcc $CF -Wall -Wno-unused-function -c $AQUI/$f.c -o $O/$f.o
 done

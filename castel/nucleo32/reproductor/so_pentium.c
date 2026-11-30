@@ -297,6 +297,7 @@ int sprintf(char *d, const char *f, ...)
 	return k;
 }
 int printf(const char *f, ...) { (void)f; return 0; }
+int vfprintf(FILE *f, const char *x, va_list va) { (void)f; (void)x; (void)va; return 0; }	/* (COPIAR-CD) LAME */
 int remove(const char *r) { (void)r; return -1; }
 int fileno(FILE *f) { (void)f; return -1; }
 void abort(void) { llamada(2, 255, 0, 0); for (;;) ; }
@@ -431,6 +432,7 @@ double fabs(double x) { return x < 0 ? -x : x; }
 float fabsf(float x) { return x < 0 ? -x : x; }
 long lrintf(float x) { return (long)redondea(x, 0); }
 double round(double x) { return x < 0 ? -floor(-x + 0.5) : floor(x + 0.5); }
+double rint(double x) { return redondea(x, 0); }	/* (COPIAR-CD) libvorbis */
 
 double fmod(double x, double y)
 {
@@ -453,6 +455,7 @@ double log(double x)
 }
 float logf(float x) { return (float)log(x); }
 double log10(double x) { return log(x) * 0.43429448190325182765; }
+float log10f(float x) { return (float)log10(x); }	/* (COPIAR-CD) LAME */
 
 static double exp2_(double x)
 {
@@ -516,6 +519,7 @@ double atan2(double y, double x)
 	return r;
 }
 double atan(double x) { return atan2(x, 1); }
+double acos(double x) { return atan2(sqrt(1 - x * x), x); }	/* (COPIAR-CD) libvorbis */
 double ldexp(double x, int e)
 {
 	double r, k = e;
@@ -1313,6 +1317,120 @@ int so_cd_lee_crudo(char letra, u32 lba, u32 n, void *d)
 }
 
 int so_cd_expulsa(char letra) { return llamada(132, (u8)letra, 0, 0) == 0 ? 0 : -1; }
+
+int so_cd_texto(char letra, u8 *d, u32 cabe)
+{
+	pide_cdda p;
+	u32 r;
+
+	p.lba = 0;
+	p.n = cabe;
+	p.destino = d;
+	r = llamada(134, (u8)letra, 3, (u32)&p);
+	return ES_ERROR(r) || r > cabe ? 0 : (int)r;
+}
+
+/* =================================================================== la red (la llamada 90, RED.BIN) */
+#define SC_RED 90
+#define O_RESOLVER 2
+#define O_CONECTAR 4
+#define O_ENVIAR 5
+#define O_RECIBIR 6
+#define O_CERRAR 7
+#define RED_TIEMPO 0xFFFFFFEBu
+#define ES_ERROR_RED(r) ((u32)(r) >= 0xFFFFFFE0u)
+#define MAX_DATOS_RED 8192
+static u32 cab_red[8];
+
+static u32 pide_red(u32 orden, u32 a, u32 b, u32 c, const void *datos, u32 largo, void *dest, u32 cabe)
+{
+	cab_red[0] = orden, cab_red[1] = a, cab_red[2] = b, cab_red[3] = c;
+	cab_red[4] = cab_red[5] = cab_red[6] = 0;
+	cab_red[7] = largo;
+	if (largo && dest && dest != datos)
+		memcpy(dest, datos, largo);
+	return llamada(SC_RED, (u32)cab_red, (u32)(dest ? dest : (void *)datos), cabe);
+}
+
+static u32 tics_de(u32 ms)
+{
+	if (!hz_reloj)
+		so_ms();
+	return (ms * hz_reloj + 999) / 1000;
+}
+
+int so_red_conecta(const char *servidor, u32 puerto, u32 espera_ms, char *error, int cabe)
+{
+	char nom[128];
+	u32 n = (u32)strlen(servidor), r;
+
+	if (error && cabe)
+		error[0] = 0;
+	if (!n || n > 63)
+		return -1;
+	r = pide_red(O_RESOLVER, 0, 0, 0, servidor, n, nom, sizeof nom);
+	if (r == 0xFFFFFFECu || r == 0xFFFFFFEDu) {
+		/* (aún sin dirección IP: la red se está poniendo en marcha) unos segundos */
+		int i;
+
+		for (i = 0; i < 40; i++) {
+			u32 ip, e = llamada(97, (u32)&ip, 0, 0);
+
+			if (e != 3 && e != 2)
+				break;		/* (ni «buscando» ni «sin cable») */
+			so_duerme(200);
+		}
+		r = pide_red(O_RESOLVER, 0, 0, 0, servidor, n, nom, sizeof nom);
+	}
+	if (r != 0) {
+		if (error)
+			fmt(error, cabe, "%s", r == 0xFFFFFFEFu ? "no hay red" : r == 0xFFFFFFE9u ? "no se encuentra el servidor" : "no hay red (o no hay dirección IP)");
+		return -1;
+	}
+	r = pide_red(O_CONECTAR, cab_red[1], puerto, tics_de(espera_ms ? espera_ms : 10000), NULL, 0, NULL, 0);
+	if (ES_ERROR_RED(r)) {
+		if (error)
+			fmt(error, cabe, "%s", r == RED_TIEMPO ? "el servidor no contesta" : "no se llega al servidor");
+		return -1;
+	}
+	return (int)(r + 1);
+}
+
+int so_red_envia(int c, const void *d, u32 n)
+{
+	const u8 *p = d;
+
+	while (n) {
+		u32 k = n > MAX_DATOS_RED ? MAX_DATOS_RED : n;
+		u32 r = pide_red(O_ENVIAR, (u32)(c - 1), 0, 0, p, k, NULL, 0);
+
+		if (ES_ERROR_RED(r) || r == 0)
+			return -1;
+		p += r;
+		n -= r;
+	}
+	return 0;
+}
+
+int so_red_recibe(int c, void *d, u32 cabe, u32 espera_ms)
+{
+	u32 r;
+
+	if (cabe > MAX_DATOS_RED)
+		cabe = MAX_DATOS_RED;
+	r = pide_red(O_RECIBIR, (u32)(c - 1), espera_ms ? tics_de(espera_ms) : 0, 0, NULL, 0, d, cabe);
+	if (r == RED_TIEMPO)
+		return -2;
+	if (ES_ERROR_RED(r))
+		return -1;
+	return (int)r;
+}
+
+void so_red_cierra(int c)
+{
+	if (c > 0)
+		pide_red(O_CERRAR, (u32)(c - 1), 0, 0, NULL, 0, NULL, 0);
+}
 
 /* =================================================================== las ventanas */
 struct orden { u32 op; int x, y, ancho, alto; u32 tinta, tinta2; const void *datos; int n; };
