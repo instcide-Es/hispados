@@ -58,10 +58,11 @@ int ap_inicia(const char *prog, const char *nombre, int an, int al)
 	an = ui_esc(an);
 	al = ui_esc(al);
 	so_pantalla(&pa, &pal);
-	if (pa > 0 && an > pa)
-		an = pa;
-	if (pal > 0 && al > pal)
-		al = pal;
+	/* (con el marco y el título de la ventana, que pone VENTANAS) */
+	if (pa > 0 && an > pa - 16)
+		an = pa - 16;
+	if (pal > 0 && al > pal - 40)
+		al = pal - 40;
 	A.v = so_ventana(nombre, an, al);
 	if (!A.v)
 		return 0;
