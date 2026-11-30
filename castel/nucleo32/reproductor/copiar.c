@@ -9,8 +9,8 @@
  *   - Si la lectura falla (un rayón: el núcleo ya lo ha intentado dos veces),
  *     esos sectores se leen de uno en uno, hasta 20 veces cada uno, y vale
  *     el primero que sale igual en dos lecturas; si nunca salen dos iguales,
- *     el más repetido no hay: se queda la última lectura buena (o silencio,
- *     si no salió ninguna) y la pista se marca como «con fallos».
+ *     se queda la última lectura buena (o silencio, si no salió ninguna) y
+ *     la pista se marca como «con fallos».
  *   - Con «Lectura segura», además, cada tramo se lee dos veces (con un
  *     sector lejano en medio, para que el lector no dé lo de su caché) y los
  *     sectores que no salen iguales se tratan como los rayones. Es más

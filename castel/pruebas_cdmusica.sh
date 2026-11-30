@@ -147,3 +147,166 @@ case "$s" in
   *) ko "Intro en la pista 2: lo grabado: $s" ;;
 esac
 }
+
+# ---------------------------------------------------------------------------
+# (COPIAR-CD) la parte 62 bis (SOLO=08 SOLO08=copiarcd): «Copiar el CD» del
+# Reproductor (copiar.c, docs/MULTIMEDIA.md), con el mismo lector de CD por
+# USB (lector_usb.py) y un CD de tonos de 45 s (20 + 15 + 10). Lo copiado
+# queda en el disco C: (una imagen FAT32 con ESCRIBE=1), se saca con mtools y
+# lo mira tests/cdaudio/mira_copia.py: decodificado con nuestros
+# decodificadores (el Reproductor del anfitrión, el mismo C) y con ffmpeg (si
+# está), frente a lo que hay en la imagen del CD.
+#  1. FLAC, con CD-Text en el disco y dos rayones que se arreglan releyendo:
+#     idéntico bit a bit; los nombres y las etiquetas, los del CD-Text.
+#  2. FLAC con «lectura segura» y ruido que el lector no dice: se ve al leer
+#     dos veces y se arregla: idéntico.
+#  3. MP3 (LAME, VBR V2, lo de por omisión) con los nombres de gnudb.org (uno
+#     de mentira, tests/cdaudio/cddb_falso.py, por la red de QEMU: guestfwd a
+#     10.0.2.100:8880): la SNR, la duración exacta, las etiquetas.
+#  4. OGG Vorbis (calidad 6) y MP3 con shine (192): la SNR.
+#  5. En el escritorio: la pestaña «Copiar el CD» (Tab), Intro, y las capturas
+#     (antes, copiando y al acabar).
+# Lo que tarda cada codificador en QEMU (sin KVM; con COPIARCD_KVM=1, con KVM:
+# para medir) sale en las líneas «velocidad».
+parte_copiarcd() {
+echo "== (COPIAR-CD) Hispa-Pentium: «Copiar el CD» del Reproductor (MP3, FLAC, OGG; CD-Text, gnudb, lectura fiable) =="
+local Y=$P/copiarcd Q=$AQUI/../tests/cdaudio PL PID s l S v n REPRO M TIT ACEL=
+mkdir -p "${Y:?}" $G
+rm -rf "${Y:?}"/m_* "${Y:?}"/*.log
+export MTOOLS_SKIP_CHECK=1
+[ -n "${COPIARCD_KVM:-}" ] && ACEL="-accel kvm"
+python3 -I $Q/haz_cd.py $Y/TONOS.BIN 20 15 10 || { ko "haz_cd.py no hace el CD de prueba"; return; }
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Y/semilla.asm > /dev/null && nasm -f bin $Y/semilla.asm -o $Y/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }
+for u in uordenes:ORDENES uequipo:EQUIPO; do
+  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${u%%:*}.cas -o $Y/${u%%:*}.asm > /dev/null && nasm -f bin $Y/${u%%:*}.asm -o $Y/${u##*:}.BIN || { ko "${u%%:*}.cas no compila"; return; }
+done
+bash $AQUI/nucleo32/reproductor/hacer.sh $Y/REPRODUC.BIN > $Y/hacer.txt 2>&1 || { ko "hacer.sh no hace REPRODUC.BIN: $(tail -n 2 $Y/hacer.txt)"; return; }
+REPRO=$Y/repro
+bash $AQUI/nucleo32/reproductor/anfitrion.sh $REPRO > $Y/anfitrion.txt 2>&1 || { ko "anfitrion.sh no hace el Reproductor del anfitrión: $(tail -n 2 $Y/anfitrion.txt)"; return; }
+bash $AQUI/nucleo32/sonido/hacer.sh $Y > /dev/null 2>&1 || { ko "no se hace SONIDO.BIN"; return; }
+TIT="La primera|Segunda canción|Ñandú final"
+# el lector (en un puerto libre), en su propio grupo de procesos: se para con kill -- -PGID
+cc_lector() {
+  PL=$((20000 + RANDOM % 20000))
+  : > $Y/lector.log
+  setsid python3 -I $Q/lector_usb.py $Y/TONOS.BIN --puerto $PL --registro $Y/lector.log "$@" > $Y/lector.err 2>&1 &
+  PID=$!
+  local i
+  for i in $(seq 50); do grep -q "en 127.0.0.1:$PL" $Y/lector.log 2> /dev/null && return 0; sleep 0.1; done
+  return 1
+}
+cc_para() {
+  [ -n "${PID:-}" ] && [ "$PID" -gt 1 ] && { kill -- -$PID 2> /dev/null || kill $PID 2> /dev/null; }
+  wait $PID 2> /dev/null
+  PID=
+}
+local USBCD
+cc_usbcd() { USBCD="-chardev socket,id=cdu,host=127.0.0.1,port=$PL -device qemu-xhci,id=u -device usb-redir,chardev=cdu,bus=u.0"; }
+cc_disco() { rm -f "${Y:?}/d.img"; $AQUI/nucleo32/disco.sh $Y/d.img 32 red > $Y/disco.txt 2>&1 || { ko "no se hace el disco de prueba: $(tail -n 2 $Y/disco.txt)"; return 1; }; }
+cc_saca() { rm -rf "${Y:?}/${1:?}"; mkdir -p "$Y/$1"; mcopy -s -n -i $Y/d.img ::MUSICA "$Y/$1/" > /dev/null 2>&1; }
+cc_copia() {   # cc_copia NOMBRE «orden REPRODUCE» [más para QEMU]: lo que dice, en $Y/NOMBRE.txt
+  local nom=$1 ord=$2 mas=${3:-}
+  ESCRIBE=1 DISCO=$Y/d.img MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes QEMU_MAS="$ACEL $USBCD $mas" \
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "$ord" ":hasta 900 1 COPIAR: " ":pausa 2" > $Y/$nom.sal 2>&1
+  tr -d '\r' < $Y/$nom.sal > $Y/$nom.txt
+}
+cc_velocidad() {   # lo que dice el resumen: lo que tarda todo y el codificador solo
+  local t c
+  t=$(grep -o "COPIAR: hecho\. .*veces lo que dura)" $Y/$1.txt | head -1 | sed 's/.*(\([0-9,]*\) veces.*/\1/')
+  c=$(grep -o "el codificador solo: [0-9,]* veces" $Y/$1.txt | head -1 | grep -o "[0-9,]*")
+  echo "todo, $t veces lo que dura; el codificador solo, $c"
+}
+cc_carpeta() { find "$Y/$1" -type d -name "$2" | head -1; }
+# ---- 1. FLAC, CD-Text y rayones ----
+cc_disco || return
+cc_lector --cdtext "Tonos de prueba|Orquesta Hispa|$TIT" --rayas "30:2,1700:1" || { ko "lector_usb.py no arranca: $(cat $Y/lector.err)"; return; }
+cc_usbcd
+cc_copia flac "reproduce /copiar /formato flac /destino c:\\musica /sinred"
+cc_para
+S=$Y/flac.txt
+mira "REPRODUCE /COPIAR: los nombres del CD-Text y las tres pistas, en FLAC" "Nombres: del CD-Text" "^Disco: Orquesta Hispa / Tonos de prueba$" \
+  "^  \[X\] 01  00:20  La primera$" "^  \[X\] 03  00:10  Ñandú final$" "^Formato: FLAC nivel 5 (sin pérdida)$" "COPIAR: hecho\."
+if grep -q "RAYA en 30" $Y/lector.log && grep -q "COPIAR: hecho.*sectores releídos [1-9][0-9]*, dudosos [1-9][0-9]*, sin arreglo 0" $Y/flac.txt; then
+  ok "los rayones (el lector falla en los sectores 30 y 1700): se releen de uno en uno y se arreglan ($(grep -o 'sectores releídos.*' $Y/flac.txt | head -1))"
+else ko "los rayones: $(grep -o 'COPIAR: .*' $Y/flac.txt | head -1)"; fi
+cc_saca m_flac
+M=$(cc_carpeta m_flac "Tonos de prueba")
+s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --titulos "$TIT" --artista "Orquesta Hispa" --disco "Tonos de prueba" 2>&1)
+echo "$s" > $Y/mira_flac.txt
+n=$(echo "$s" | grep -c "^pista [123] \(propio\|ffmpeg\): idéntico$")
+l=$(echo "$s" | grep -c "^etiquetas [123] .*BIEN$")
+if [ -n "$M" ] && [ "$n" -ge 3 ] && [ "$l" -ge 3 ] && ! echo "$s" | grep -q "DISTINTO\|NO ESTÁ\|MAL"; then
+  ok "en C:\\MUSICA\\Orquesta Hispa\\Tonos de prueba, «01 - La primera.flac»...: decodificadas, idénticas al CD bit a bit ($n comprobaciones: nuestro decodificador$(command -v ffmpeg > /dev/null && echo ' y ffmpeg')) y con sus etiquetas"
+else ko "lo copiado en FLAC: $(echo "$s" | grep -v archivo | head -6 | tr '\n' ' ')"; fi
+ok "velocidad, FLAC nivel 5 en QEMU$([ -n "$ACEL" ] && echo ' (KVM)'): $(cc_velocidad flac)"
+# ---- 2. FLAC con lectura segura y ruido ----
+cc_disco || return
+cc_lector --ruido "100:1,1300:2" || { ko "lector_usb.py no arranca"; return; }
+cc_usbcd
+cc_copia segura "reproduce /copiar /formato flac /segura /destino c:\\musica /sinred"
+cc_para
+cc_saca m_segura
+M=$(cc_carpeta m_segura "CD *")
+s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO 2>&1)
+echo "$s" > $Y/mira_segura.txt
+n=$(echo "$s" | grep -c "^pista [123] propio: idéntico$")
+if grep -q "RUIDO en 100" $Y/lector.log && grep -q "COPIAR: hecho.*dudosos [1-9][0-9]*, sin arreglo 0" $Y/segura.txt && [ "$n" -ge 3 ]; then
+  ok "lectura segura: el ruido que el lector no dice (sectores 100 y 1300) se ve al leer dos veces y se arregla: idéntico ($(grep -o 'dudosos [0-9]*' $Y/segura.txt | head -1)); sin nombres: «Artista desconocido\\CD xxxxxxxx», «01 - Pista 01.flac»"
+else ko "lectura segura: $(grep -o 'COPIAR: .*' $Y/segura.txt | head -1); $(echo "$s" | grep -v archivo | head -3 | tr '\n' ' ')"; fi
+ok "velocidad, FLAC con lectura segura: $(cc_velocidad segura)"
+# ---- 3. MP3 (LAME) con los nombres de gnudb (el de mentira, por la red de QEMU) ----
+cc_disco || return
+cc_lector || { ko "lector_usb.py no arranca"; return; }
+cc_usbcd
+printf '#!/bin/sh\nexec python3 -I %s/cddb_falso.py --stdio --registro %s/cddb.log --disco "Banda de Pruebas / Los Tonos|2026|Electronica|Cuatrocientos cuarenta|Do mayor|La aguda"\n' "$Q" "$Y" > $Y/cddb.sh
+chmod +x $Y/cddb.sh
+cc_copia mp3 "reproduce /copiar /destino c:\\musica /cddb 10.0.2.100:8880" "-nic user,model=e1000,guestfwd=tcp:10.0.2.100:8880-cmd:$Y/cddb.sh"
+cc_para
+S=$Y/mp3.txt
+mira "con red: los nombres de gnudb.org (CDDBP: hello, proto 6, query y read)" "Nombres: de gnudb.org" "^Disco: Banda de Pruebas / Los Tonos (2026)$" \
+  "^  \[X\] 02  00:15  Do mayor$" "^Formato: MP3 VBR V2 (LAME)$" "COPIAR: hecho\."
+if grep -q "discid bien" $Y/cddb.log 2> /dev/null; then ok "el identificador del disco que manda (el de FreeDB) es el que calcula el servidor ($(grep -o 'discid bien ([0-9a-f]*' $Y/cddb.log | head -1 | cut -d'(' -f2))"
+else ko "el identificador del disco: $(grep discid $Y/cddb.log 2> /dev/null | head -1)"; fi
+cc_saca m_mp3
+M=$(cc_carpeta m_mp3 "Los Tonos")
+s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --titulos "Cuatrocientos cuarenta|Do mayor|La aguda" --artista "Banda de Pruebas" --disco "Los Tonos" 2>&1)
+echo "$s" > $Y/mira_mp3.txt
+v=$(echo "$s" | grep "^pista [123] \(propio\|ffmpeg\): snr=" | awk '{ split($4, a, "="); if (min == "" || a[2] + 0 < min + 0) min = a[2] } END { print min }')
+l=$(echo "$s" | grep "^pista [123] \(propio\|ffmpeg\): snr=" | grep -vc "dur=+0ms")
+if [ -n "$v" ] && awk "BEGIN { exit !($v >= 30) }" && [ "$l" = 0 ] && [ "$(echo "$s" | grep -c '^etiquetas [123] .*BIEN$')" -ge 3 ]; then
+  ok "MP3 (LAME VBR V2): decodificado (nuestro decodificador$(command -v ffmpeg > /dev/null && echo ' y ffmpeg')), la SNR más baja $v dB, la duración exacta (la cabecera de LAME) y las etiquetas ID3v2.3"
+else ko "MP3: SNR «$v»; $(echo "$s" | grep -v archivo | head -6 | tr '\n' ' ')"; fi
+ok "velocidad, MP3 LAME VBR V2: $(cc_velocidad mp3)"
+# ---- 4. OGG Vorbis y shine ----
+for v in "ogg:/formato ogg:OGG Vorbis calidad 6:20" "shine:/motor shine:MP3 192 kbps (shine):10"; do
+  n=${v%%:*}; l=${v#*:}; l=${l%%:*}; s=${v#*:*:}; s=${s%%:*}; S=${v##*:}
+  cc_disco || return
+  cc_lector || { ko "lector_usb.py no arranca"; return; }
+  cc_usbcd
+  cc_copia $n "reproduce /copiar $l /destino c:\\musica /sinred"
+  cc_para
+  cc_saca m_$n
+  M=$(cc_carpeta m_$n "CD *")
+  l=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --pistas 1,3 2>&1)
+  echo "$l" > $Y/mira_$n.txt
+  M=$(echo "$l" | grep "^pista [13] \(propio\|ffmpeg\): snr=" | awk '{ split($4, a, "="); if (min == "" || a[2] + 0 < min + 0) min = a[2] } END { print min }')
+  if grep -q "^Formato: $s" $Y/$n.txt && [ -n "$M" ] && awk "BEGIN { exit !($M >= $S) }"; then
+    ok "$s: decodificado, la SNR más baja $M dB (se pide $S); velocidad: $(cc_velocidad $n)"
+  else ko "$s: SNR «$M»; $(grep -o 'COPIAR: .*' $Y/$n.txt | head -1); $(echo "$l" | grep -v archivo | head -3 | tr '\n' ' ')"; fi
+done
+# ---- 5. en el escritorio: la pestaña «Copiar el CD» ----
+cc_disco || return
+cc_lector --cdtext "Tonos de prueba|Orquesta Hispa|$TIT" || { ko "lector_usb.py no arranca"; return; }
+cc_usbcd
+CAPTURAS=$G ESCRIBE=1 DISCO=$Y/d.img MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
+  QEMU_MAS="$ACEL -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":doble 560 162" ":pausa 10" \
+  ":tecla tab" ":tecla tab" ":tecla tab" ":tecla tab" ":pausa 6" ":captura cop_lista" ":tecla ret" ":pausa 3" ":captura cop_copiando" \
+  ":hasta 900 1 copiar: acabado" ":pausa 2" ":captura cop_hecho" > $Y/escritorio.sal 2>&1
+cc_para
+tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
+n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")
+if grep -q "copiar: empieza (3 pistas marcadas" $Y/escritorio.txt && grep -q "copiar: acabado" $Y/escritorio.txt && [ "$n" = 3 ]; then
+  ok "en la ventana: Tab hasta «Copiar el CD», Intro: copia las tres (MP3) en \\MUSICA\\Orquesta Hispa\\Tonos de prueba (capturas cop_lista, cop_copiando y cop_hecho)"
+else ko "en la ventana: $(grep 'copiar:' $Y/escritorio.txt | head -3 | tr '\n' ' '); $n MP3 en el disco"; fi
+}
