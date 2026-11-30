@@ -673,6 +673,16 @@ static int sim_enviar(const o8 *t, int n, int vel)
 	} else if (sub == 0xc0) {
 		s.autenticada = s.asociada = 0;
 		s.paso = 0;
+	} else if ((sub & 0x0c) == 0x08 && !s.asociada && (t[1] & 3) == 1) {
+		/* (0.13.3) datos de una estación que no está asociada: la de antes
+		 * de un corte (CORTES) que no se ha dado cuenta (el corte, de lo que
+		 * tarda en darla por perdida o menos: lo de la última baliza no
+		 * llega a T_PERDIDA). Como un punto de acceso de verdad, se la echa
+		 * («Class 3 frame received from nonassociated STA», el motivo 7,
+		 * como hostapd), y se vuelve a conectar; antes se tiraban sin más y
+		 * se quedaba «conectada» y sin red para siempre */
+		memcpy(s.sta, t + 10, 6);
+		echar(7);
 	} else if (sub == 0x08 && s.asociada && (t[1] & 3) == 1) {
 		int tipo, cab = 24;
 		memcpy(c, t, n);

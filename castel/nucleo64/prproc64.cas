@@ -134,9 +134,12 @@ módulo PrProc64
         variable n, k: nat32
         variable h: arreglo [2] de nat64
         variable c: puntero a Cpu
-        si n_en_marcha < 2 entonces devolver fin
+        ; ([0.13.3] sin contar el reservado, que no lleva hilos: en VirtualBox,
+        ; el último. Con uno solo para los hilos, el lector, interactivo y
+        ; dando vueltas, no dejaría correr a este)
+        si n_en_marcha < 2 + reservados entonces devolver fin
         n := 1
-        si n_en_marcha >= 3 entonces n := 2 fin
+        si n_en_marcha >= 3 + reservados entonces n := 2 fin
         e_prueba := crea_espacio()
         f := pide()
         si e_prueba = nulo o f = 0 entonces
@@ -281,7 +284,7 @@ módulo PrProc64
             lista_cpus(cpus)
             escribir("; en ", ms_desde(t0), " ms\n")
             si no bien entonces mal("los CUENTA a la vez") fin
-            si n_en_marcha > 1 y cpus yb (cpus - 1) = 0 entonces mal("los CUENTA han ido todos en un solo procesador") fin
+            si n_en_marcha > 1 + reservados y cpus yb (cpus - 1) = 0 entonces mal("los CUENTA han ido todos en un solo procesador") fin     ; ([0.13.3] sin contar el reservado)
         fin
         ; los malos
         si busca_archivo("MALO") >= 0 entonces

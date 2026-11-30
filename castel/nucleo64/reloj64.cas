@@ -54,6 +54,7 @@ módulo Reloj64
     variable pm_suma: nat64
     variable cuenta0: nat64
     variable cerrojo: nat64                 ; [etapa 3] el reloj de ACPI se suma en pm_suma: de uno en uno
+    variable cerrojo_deja: nat64            ; [0.13.3] deja_tsc, de uno en uno
     ; [etapa 10 f] el reloj del núcleo con el TSC
     público constante TSC_NO = 0
     público constante TSC_INVARIANTE = 1
@@ -192,7 +193,8 @@ módulo Reloj64
     fin
 
     público función ahora_ns(): nat64
-        variable c, t, u: nat64
+        variable t, u: nat64
+        variable cp: puntero a Cpu
         si con_pv entonces
             t := lee_pv() + pv_desfase
             mientras cierto hacer
@@ -206,15 +208,53 @@ módulo Reloj64
         fin
         si con_tsc entonces
             t := tsc()
+            ; ([0.13.3] prueba=tscdesfase: el TSC de un procesador, por detrás)
+            si prueba_desfase_cpu <> 0 entonces
+                cp := yo()
+                si cp.número + 1 = prueba_desfase_cpu entonces t := t - prueba_desfase_tsc fin
+            fin
             ; (un procesador que lo lea un poco por detrás del que lo puso: el
             ; mismo instante; la prueba de Smp64 dice que no pasa)
             si t <= tsc0 entonces devolver ns0 fin
             devolver ns0 + tsc_a_ns(t - tsc0)
         fin
+        devolver de_siempre() + sin_tsc_desfase
+    fin
+
+    ; la hora con el reloj de siempre (el HPET o el de ACPI)
+    función de_siempre(): nat64
+        variable c: nat64
         c := cuenta() - cuenta0
         si fuente = HPET entonces devolver muldiv(c, hpet_periodo, 1000000) fin
         si fuente = PM entonces devolver muldiv(c, 1000000000, 3579545) fin
         devolver 0
+    fin
+
+    ; [0.13.3] (el vigilante de Hilos64, sin interrupciones) el TSC de un
+    ; procesador no va como el de los demás (la hora leída en uno, por detrás
+    ; de la ya leída en otro): el reloj del núcleo deja el TSC y sigue con el
+    ; de siempre, desde «mín» (la hora más alta que ha visto el vigilante:
+    ; no vuelve atrás). La prueba de Smp64 al encender cada uno solo ve el
+    ; desfase que haya en ese momento; en una máquina virtual puede salir
+    ; después (VirtualBox con Hyper-V pone el TSC de cada procesador virtual
+    ; uno detrás de otro al reanudar)
+    público variable tsc_dejado: nat64          ; las veces (0 o 1)
+    público variable prueba_desfase_cpu: nat32  ; (prueba=tscdesfase) el procesador + 1, y cuánto
+    público variable prueba_desfase_tsc: nat64
+    variable sin_tsc_desfase: nat64
+    público función deja_tsc(mín: nat64)
+        variable b, base: nat64
+        b := toma(dirección(cerrojo_deja))
+        si con_tsc y fuente <> NINGUNO entonces
+            base := de_siempre()
+            si mín > base entonces sin_tsc_desfase := mín - base sino sin_tsc_desfase := 0 fin
+            ensamblador
+                db 0x0F, 0xAE, 0xF0         ; mfence
+            fin
+            con_tsc := falso
+            tsc_dejado := tsc_dejado + 1
+        fin
+        suelta(dirección(cerrojo_deja), b)
     fin
 
     público función espera_us(us: nat64)

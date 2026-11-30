@@ -64,6 +64,21 @@ módulo PorCpu64
         ; que se miró, y cuántas veces seguidas sin moverse; y cuántas veces
         ; seguidas ocioso con hilos en su cola
         vigía_tics, vigía_quieto, vigía_ocioso, vigía_cambios: nat64
+        ; [0.13.3] (el cuelgue de VirtualBox con 4 procesadores, sección 36)
+        reservado: nat32            ; 1: sin hilos (solo su tarea ociosa y las interrupciones): el último de VirtualBox
+        avisa_ocioso: nat32         ; (planifica) ha dejado en su cola uno que podría llevarse otro que esté en reposo
+        tic_ns: nat64               ; la hora del núcleo en su último tic (o socorro)
+        socorro_ns: nat64           ; la última vez que otro le avisó porque su tic no llegaba
+        socorros: nat64             ; cuántas veces ha hecho de tic el aviso de otro
+        rearmes: nat64              ; cuántas veces se ha puesto otra vez su temporizador
+        avisos_plan: nat64          ; los avisos de replanificar que le han llegado
+        sin_atender: nat64          ; las veces que el socorro ha encontrado su tic esperando (las interrupciones quitadas un rato largo)
+        ; lo que enseña el latido de este procesador (lo apunta él en su tic)
+        lat_lvt, lat_ccr: nat32     ; su temporizador: la entrada (LVT) y la cuenta
+        lat_hilo, lat_ocioso: nat32 ; el hilo que corría (su número) y si era la tarea ociosa
+        lat_if: nat32               ; (socorro) cómo estaba su temporizador cuando le avisaron: la LVT
+        lat_nada: nat32
+        lat_nombre: arreglo [16] de byte
     fin
 
     variable bsp: Cpu alineado 64           ; (en su línea de la caché)

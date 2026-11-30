@@ -1102,6 +1102,7 @@ módulo Programa
         sl("    call F_principal")
         si f_tret(pr) = T_NADA entonces sl("    xor eax, eax") fin
         sl("    jmp castel_salir")
+        s(l64_arranque_efi())                   ; [HISPA-64 0.13.3] la entrada de UEFI de 64 bits (en hispa64)
         código_de(prog)
         m_ := 0
         mientras m_ + 1 < n_modulos hacer
@@ -1151,6 +1152,9 @@ módulo Programa
                                 s("    alignb ")
                                 s_nat(nb(nm))
                                 s("\n")
+                            sino si es_hispa64 y ttam(s_a(r)) >= 8 entonces
+                                ; [0.13.3] lo de 8 octetos o más, a 8 (los cerrojos, enteros en su línea de caché)
+                                s("    alignb 8\n")
                             fin
                             etq_nombre('G', m_, na(nm), t)
                             s(t)

@@ -5,7 +5,7 @@
  * el punto de acceso de mentira de wifi/nucleo/sim.c (búsqueda, asociación,
  * acuerdo de 4 pasos, DHCP por la clave de grupo, ARP, eco, renovación de la
  * clave de grupo y de la de pares, contraseña equivocada, tramas perdidas,
- * expulsión, pérdida de la red y reconexión) y una descarga larga (25 MB)
+ * expulsión, pérdida de la red y reconexión, un corte corto) y una descarga larga (25 MB)
  * con las claves renovándose cada pocos segundos y una expulsión a mitad.
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -19,7 +19,7 @@ static unsigned long reloj = 1000;
 static int fallos, hechas, charla;
 static o8 ultima[1600];
 static int ultima_n, entregadas;
-extern int sim_renovar_grupo, sim_echar, sim_silencio;
+extern int sim_renovar_grupo, sim_echar, sim_silencio, sim_ausente;
 extern int sim_renovar_pares, sim_vieja_tras_4, sim_snonce_repetido, sim_renov_ptk, sim_renov_gtk;
 extern long sim_chorro_sig, sim_chorro_fin;
 extern int sim_pierde_4;
@@ -407,6 +407,25 @@ static void gestion(void)
 	comprueba(espera_estado(W_CONECTADO, 12000), "cuando vuelve, reconecta");
 	w80211_estado(&i);
 	comprueba(i.reconexiones == 2, "cuenta las reconexiones");
+
+	/* (0.13.3) un corte más corto de lo que tarda en darla por perdida: la
+	 * estación no se entera, y el punto de acceso ya no la tiene; al mandar
+	 * algo, la echa (motivo 7) y se vuelve a conectar sola */
+	sim_ausente = 1;
+	corre(3000);
+	sim_ausente = 0;
+	corre(300);
+	w80211_estado(&i);
+	comprueba(i.estado == W_CONECTADO, "un corte corto (3 s): la estación no se entera");
+	manda_arp();
+	corre(100);
+	w80211_estado(&i);
+	comprueba(i.estado != W_CONECTADO && i.fallo == W_F_EXPULSADO, "al mandar, el punto de acceso la echa (no está asociada: motivo 7)");
+	comprueba(espera_estado(W_CONECTADO, 12000), "y se vuelve a conectar sola");
+	entregadas = 0;
+	manda_arp();
+	corre(50);
+	comprueba(entregadas == 1, "y la red vuelve a ir");
 
 	/* tramas perdidas: reintenta la autenticación y la asociación */
 	w80211_desconectar();

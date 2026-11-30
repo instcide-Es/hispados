@@ -80,7 +80,7 @@ módulo Hispa64
     importar Registro64
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
 
-    constante VERSIÓN = "0.13.2"
+    constante VERSIÓN = "0.13.3"
     constante MB1 = 0x2BADB002
     constante MB2 = 0x36D76289
     constante MAX_MÓDULOS = 128                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65)
@@ -1078,7 +1078,7 @@ módulo Hispa64
         variable v0, t0, s0: nat64
         variable i: nat32
         si no sabe entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender, y no se sabe suspender aquí\n")
             devolver
         fin
@@ -1088,7 +1088,7 @@ módulo Hispa64
         t0 := ahora_ns()
         mientras veces = v0 y ahora_ns() - t0 < 120000000000 hacer duerme_ms(50) fin
         si veces = v0 entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender: no ha vuelto\n")
             devolver
         fin
@@ -1098,7 +1098,7 @@ módulo Hispa64
         i := prueba_procesadores()
         escribir("Prueba de suspender: de vuelta; un hilo en cada procesador: ", i, " de ", n_cpus, "; dormir 200 ms: ", (ahora_ns() - t0) div 1000000 - 0, " ms con lo de los hilos; la hora real, ", real_s() - s0, " s más\n")
         si i <> n_cpus o aps_vueltos + 1 <> nat32(n_en_marcha) entonces
-            fallos := fallos + 1
+            fallos6 := fallos6 + 1
             escribir("  MAL: prueba=suspender: no todos los procesadores han vuelto\n")
         fin
         duerme_ms(4000)             ; (para el pantallazo de la prueba)
@@ -1158,6 +1158,7 @@ módulo Hispa64
         prepara_azar()
         valor_de("zona=", dirección(v[0]))
         prepara_hora(dirección(v[0]), tiene("cmos=utc"), tiene("cmos=quieto"))
+        al_dejar_tsc := nat64(dirección(vdso_sin_tsc))     ; [0.13.3]
     fin
 
     función etapa9()
@@ -1222,6 +1223,110 @@ módulo Hispa64
         fin
     fin
 
+    ; [0.13.3] ¿es VirtualBox? (el OEM de sus tablas de ACPI: «VBOX  »)
+    variable reservado_vb: nat32
+    función es_virtualbox(): bool
+        devolver oem[0] = 'V' y oem[1] = 'B' y oem[2] = 'O' y oem[3] = 'X'
+    fin
+
+    ; [0.13.3] En VirtualBox, el último procesador virtual (el de APIC más
+    ; alto) se deja sin hilos: su EMT es el que ejecuta las colas de
+    ; temporizadores de toda la máquina (TM: idTimerCpu = cCpus - 1), y con
+    ; Hyper-V en el anfitrión (NEM) nadie lo saca de un bucle del invitado que
+    ; no sale nunca (los tics de todos y el reloj se quedan parados: el
+    ; cuelgue de la 0.11.3 con 4 procesadores, sección 36). En reposo (hlt)
+    ; sale cada vez y los atiende. Devuelve su número, o 0xFFFFFFFF
+    función reserva_el_de_virtualbox(forzar: bool, nunca: bool): nat32
+        variable i, k: nat32
+        variable c, m: puntero a Cpu
+        si nunca o no (forzar o es_virtualbox()) o n_en_marcha < 2 entonces devolver 0xFFFFFFFF fin
+        k := 0xFFFFFFFF
+        i := 0
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            si c.en_marcha <> 0 entonces
+                si k = 0xFFFFFFFF entonces
+                    k := i
+                sino
+                    m := cpu(k)
+                    si c.apic > m.apic entonces k := i fin
+                fin
+            fin
+            i := i + 1
+        fin
+        si k = 0xFFFFFFFF entonces devolver k fin
+        si no reserva_cpu(k) entonces devolver 0xFFFFFFFF fin
+        devolver k
+    fin
+
+    ; [0.13.3] (prueba=tscdesfase) el TSC del último procesador, 3 s por
+    ; detrás para el reloj del núcleo, como si la máquina virtual lo hubiera
+    ; dejado desfasado después de las pruebas del arranque. (Escribirlo de
+    ; verdad, el MSR 0x10, no sirve en KVM: lo vuelve a igualar al momento;
+    ; el desfase se resta en Reloj64.ahora_ns)
+    función desfasa_tsc()
+        si no con_tsc entonces
+            escribir("prueba=tscdesfase: el reloj del núcleo no va con el TSC (falta reloj=tsc)\n")
+            devolver
+        fin
+        prueba_desfase_cpu := último() + 1
+        prueba_desfase_tsc := tsc_hz * 3
+        duerme_ms(300)
+        escribir("prueba=tscdesfase: el TSC del procesador ", último(), ", 3 s por detrás; el reloj del núcleo, ahora: ")
+        si con_tsc entonces escribir("el TSC\n") sino escribir("el de siempre (ha dejado el TSC)\n") fin
+    fin
+
+    función prueba_ticfin()
+        variable i: nat32
+        variable rea, t0: nat64
+        variable c: puntero a Cpu
+        t0 := tics_tapados
+        pon_atómico(dirección(tapa_tic_en), (nob nat64(0)) - 1)
+        duerme_ms(600)
+        rea := 0
+        i := 1
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            rea := rea + c.rearmes
+            i := i + 1
+        fin
+        pon_atómico(dirección(tapa_tic_en), 0)
+        escribir("prueba=ticfin: ", tics_tapados - t0, " temporizadores tapados al final del arranque; puestos otra vez por el socorro: ", rea, "\n")
+        si tics_tapados - t0 = 0 o rea < tics_tapados - t0 entonces
+            pon_color(12, 0)
+            escribir("  MAL: el socorro no pone otra vez los temporizadores tapados\n")
+            pon_color(7, 0)
+            fallos6 := fallos6 + 1
+        fin
+        duerme_ms(300)
+        cuenta_vigilante()
+    fin
+
+    ; [0.13.3] lo que ha visto el vigilante (sección 36)
+    función cuenta_vigilante()
+        variable i: nat32
+        variable soc, rea, sa: nat64
+        variable c: puntero a Cpu
+        sa := 0
+        soc := 0
+        rea := 0
+        i := 0
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            soc := soc + c.socorros
+            rea := rea + c.rearmes
+            sa := sa + c.sin_atender
+            i := i + 1
+        fin
+        escribir("Vigilante [0.13.3]: ", soc, " socorros (un tic que no llegaba: ", rea, " temporizadores puestos otra vez; ", vigilante_socorros, " avisos mandados); la hora: ", vigilante_tsc, " veces por detrás en un procesador, ", vigilante_parada, " parada, ", vigilante_atrás, " hacia atrás")
+        si tsc_dejado <> 0 entonces escribir(" (el reloj del núcleo ha dejado el TSC)") fin
+        escribir("; ", vigilante_tarde, " dormidos tarde\n")
+        escribir("  avisos de replanificar: ", avisos_plan_mandados, " (", avisos_robar, " de «llévate uno de mi cola»")
+        si pierde_avisos entonces escribir("; prueba=sinipi: ", avisos_tirados, " tirados") fin
+        si tics_tapados <> 0 entonces escribir("; temporizadores tapados por la prueba: ", tics_tapados) fin
+        escribir("); ", sa, " veces un procesador más de 100 ms sin atender interrupciones; ", tlb_reenvíos, " avisos de la TLB repetidos\n")
+    fin
+
     función etapa3()
         variable n: nat32
         tsc_antes := tsc()
@@ -1236,6 +1341,9 @@ módulo Hispa64
         n := nat32(n_en_marcha)
         ; [etapa 10 f] el reloj del núcleo, con el TSC si vale y no va hacia atrás entre ellos
         si tsc_vale <> TSC_NO y (tsc_saltos = 0 o tsc_vale = TSC_PV) entonces pasa_a_tsc() fin
+        ; [0.13.3] las pruebas de lo que puede fallar en una máquina virtual
+        pierde_avisos := tiene("prueba=sinipi")
+        reservado_vb := reserva_el_de_virtualbox(tiene("vbox=si"), tiene("vbox=todos"))
         pon_color(14, 0)
         escribir("Procesadores: ", n)
         si n = 1 entonces escribir(" en marcha (APIC") sino escribir(" en marcha (APIC") fin
@@ -1252,6 +1360,14 @@ módulo Hispa64
             escribir(") y ", n_e, " eficientes (E: APIC")
             lista_apic(0x20)
             escribir(")\n")
+        fin
+        ; [0.13.3]
+        si reservado_vb <> 0xFFFFFFFF entonces
+            escribir("  VirtualBox: el último procesador (el ", reservado_vb, ") se queda sin hilos, solo con su tarea ociosa y las interrupciones. Su hilo en el anfitrión es el que lleva los temporizadores de toda la máquina virtual y, con Hyper-V en el anfitrión, si se queda en un bucle sin salir, se paran los de todos: los tics y la hora (vbox=todos: sin esto)\n")
+        sino si es_virtualbox() entonces
+            escribir("  VirtualBox: todos los procesadores llevan hilos")
+            si tiene("vbox=todos") entonces escribir(" (vbox=todos)") fin
+            escribir("\n")
         fin
         ; [etapa 10 f]
         escribir("  el reloj del núcleo: ")
@@ -1286,7 +1402,19 @@ módulo Hispa64
         sino si no tic_va entonces
             escribir("(Sin el tic no hay turnos ni se despierta a los dormidos: sin las pruebas de los hilos.)\n")
         sino
+            ; [0.13.3] (las pruebas) el temporizador de los demás (ticap) o
+            ; del que arranca (tic0), tapado en su próximo tic, como si se perdiera
+            si tiene("prueba=ticap") entonces
+                pon_atómico(dirección(tapa_tic_en), (nob nat64(0)) - 1)
+                duerme_ms(200)
+            fin
+            si tiene("prueba=tic0") entonces
+                pon_atómico(dirección(tapa_tic_en), 1)
+                duerme_ms(200)
+            fin
+            si tiene("prueba=tscdesfase") entonces desfasa_tsc() fin
             pruebas_smp()
+            cuenta_vigilante()
         fin
         carga()
     fin
@@ -2024,6 +2152,11 @@ módulo Hispa64
             fin
             si tiene("prueba=suspender") entonces prueba_suspender() fin
         fin
+        ; [0.13.3] (prueba=ticfin) el temporizador de los demás, tapado al
+        ; final del arranque, con todo ya puesto (el vector de S3 de
+        ; Suspende64 era el mismo que el del socorro: el avisado se quedaba
+        ; congelado; salió en la batería, en suspender y en INSTALAR)
+        si tiene("prueba=ticfin") y tic_va y n_en_marcha > 1 entonces prueba_ticfin() fin
         si fallos + fallos_proc + fallos_disco + fallos6 + fallos7 + fallos9 + fallos_acpica > 0 entonces
             pon_color(12, 0)
             escribir("Hispa-64 etapa 11: con fallos (los «MAL» de arriba).\n")

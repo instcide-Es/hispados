@@ -270,7 +270,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
-| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35). Queda: UEFI de 32 bits, el cargador propio | — |
+| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35); la 0.13.3, el cuelgue de VirtualBox con 4 procesadores (el último, sin hilos), el vigilante en el tic de todos y el latido (sección 36). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
@@ -6831,7 +6831,8 @@ arreglado.
 
 Una de arreglos, sin etapa nueva. Lo del cuelgue de VirtualBox con 4
 procesadores (el vigilante y el latido, el apartado 2 del informe de Fable)
-va aparte, en la rama `h64-4cpu`: aquí no se toca.
+va aparte, en la rama `h64-4cpu`: aquí no se toca (se junta en la 0.13.3,
+sección 36).
 
 ### El fallo de GRUB, de fondo: pedir memoria con los servicios de arranque ya cerrados
 
@@ -6963,3 +6964,274 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+## 36. Hispa-64 0.13.3 (30/11/2026): el cuelgue de VirtualBox con 4 procesadores
+
+Hecho en la rama `h64-4cpu` (sobre la 0.13.1) y juntado con la 0.13.2 en la
+0.13.3 (al final de la sección, cómo).
+
+Con 4 procesadores en VirtualBox (anfitrión Windows 11 con Hyper-V; tipo
+«Other/Unknown 64-bit», EFI) el arranque se quedaba quieto justo al empezar
+la prueba de las prioridades (la línea de «Despertar en bucle» a medio
+dibujar); con 1 o 2, bien; en QEMU, nunca.
+
+### La causa más probable: de VirtualBox, no del núcleo
+
+Leído en el código de VirtualBox (ramas 7.0, 7.1 y 7.2), **sin comprobar
+todavía en el equipo de Carlos**:
+
+- `TM.cpp` (TMR3Init): `pVM->tm.s.idTimerCpu = pVM->cCpus - 1; /* The last
+  CPU. */`. Las colas de temporizadores de toda la máquina (el temporizador
+  del APIC de **todos** los procesadores virtuales y el reloj «virtual
+  sync», del que sale el temporizador de ACPI) las ejecuta solo el hilo del
+  **último** procesador virtual (`TMR3TimerQueuesDo` vuelve sin hacer nada
+  en los demás).
+- Con Hyper-V en el anfitrión (NEM), ese hilo está dentro de
+  `WHvRunVirtualProcessor` sin plazo. Para sacarlo hace falta un aviso con
+  POKE (`WHvCancelRunVirtualProcessor`). Lo manda el temporizador del
+  anfitrión cada 10 ms, **pero solo si la bandera `VMCPU_FF_TIMER` no estaba
+  ya puesta**; y los otros procesadores virtuales, al sondear
+  (`tmTimerPollInternal`: al entrar o salir de `hlt`, tras cada salida),
+  ponen esa bandera **sin avisar a nadie**. Si uno la pone antes que el
+  temporizador del anfitrión, nadie saca al último de su bucle: no corren
+  las colas, a ningún procesador le llega su tic, la hora se para y los que
+  están en `hlt` no despiertan. Si el último sale por su cuenta (E/S, `hlt`,
+  un acceso a su APIC), atiende las colas y todo sigue: por eso solo falla
+  cuando el último procesador se queda en un **bucle sin salidas**.
+- Es justo lo que hace `prueba_prioridades`: cuatro hilos que no paran,
+  fijos en el último procesador, con los demás en `hlt`. Y con más
+  procesadores en reposo hay más que sondean (con 1 no hay ninguno).
+- El APIC lo emula VirtualBox (en NEM, xAPIC: «X2APIC is not supported by
+  the WinHvPlatform API»); con el proveedor de paravirtualización «None» (el
+  de «Other») no hay bit de hipervisor en CPUID, y con varios procesadores
+  no se enseña MONITOR/MWAIT (la tarea ociosa va con `hlt`).
+- Hay una incidencia abierta que lo describe igual (github.com/VirtualBox/
+  virtualbox, n.º 1003): se descongela al pausar y reanudar la máquina o al
+  hacer clic en su ventana.
+
+Certeza: alta de que el defecto existe en VirtualBox y de que la prueba lo
+provoca; **media** de que sea lo que ve Carlos, hasta que lo pruebe (la
+entrada 2 del menú de la imagen de prueba es el arranque sin el remedio).
+
+### El remedio: el último procesador de VirtualBox, sin hilos
+
+En VirtualBox (el OEM de las tablas de ACPI empieza por «VBOX») y con 2
+procesadores o más, el de APIC más alto se queda **reservado**
+(`Hilos64.reserva_cpu`, `Cpu.reservado`): solo su tarea ociosa y las
+interrupciones. En `hlt` sale al anfitrión cada vez y atiende los
+temporizadores. `elige_cpu` no lo elige, no roba, lo que tuviera en su cola
+pasa a los demás (`vacía_cola`), y un hilo que se pide fijo allí queda sin
+fijar. Se dice al arrancar («VirtualBox: el último procesador (el N) se
+queda sin hilos...»). `vbox=todos`: sin esto; `vbox=si`: forzado (las
+pruebas). Con 2 procesadores en VirtualBox queda uno para los hilos.
+
+No es un parche que esconda un fallo del núcleo: es un defecto del
+anfitrión que desde dentro no se puede evitar de otra forma (con los tics
+parados no hay quien avise a nadie), y solo se aplica allí.
+
+### El latido, por filas
+
+`latido` en la línea del núcleo: arriba a la derecha, una fila general y
+una por procesador, dibujadas **desde el tic de cualquiera** (cada 10 de
+los suyos; el que encuentre libre `lat_cerrojo`, con `intenta`: nadie
+espera), con lo que cada uno apunta de sí mismo en su tic:
+
+    LATIDO hora N ms pant N dormidos N (+N ms) reloj KVM|TSC|HPET|ACPI dibuja Pk n N
+    P0 tic N hace N ms NOMBRE#id [R] cola N camb N perd N soc N rea N avp N lvt HHHHH ccr N
+    BUCLE: un hilo lleva N s dando vueltas en Pk (por su TSC, sin tic); tics de Pk: N
+
+`hace`: ms desde su último tic, según el que dibuja (en rojo desde 100 ms);
+`R`: en reposo; `cola`: listos en la suya; `camb`: cambios de hilo; `perd`:
+tics que no llegaron a su hora (por el TSC); `soc`, `rea`: socorros y
+temporizadores puestos otra vez; `avp`: avisos de replanificar recibidos;
+`lvt`, `ccr`: su temporizador. La fila BUCLE la dibuja el propio hilo que no
+para (`Pant64.marca_bucle`, cada 4 millones de vueltas, una vez por
+segundo), solo con el TSC y la memoria de la pantalla.
+
+Cómo leer la foto si se queda quieto: todas las filas con «hace» pequeño y
+BUCLE contando decenas de segundos: los tics han dejado de llegar a todos a
+la vez y el núcleo sigue vivo (es lo de VirtualBox). Una fila en rojo: a ese
+procesador no le llega su tic (su `lvt` y `ccr` dicen cómo está su
+temporizador). Los tics avanzan y «pant» no: el hilo «pantalla». «dormidos
+(VENCIDO hace N ms)»: no se despierta a los dormidos.
+
+### Lo arreglado en el núcleo (los defectos reales, se vean o no en VirtualBox)
+
+- **El vigilante, en el tic de todos** (antes, solo el 0 miraba a los demás
+  y el 1 al 0):
+  - *el socorro*: cada uno apunta la hora de su tic; el que ve que a otro
+    no le llega desde hace 100 ms le manda un aviso (`V_SOCORRO`, 0xF3). El
+    avisado mira el IRR: si su tic **estaba esperando**, no se ha perdido
+    (es él quien llevaba ese rato sin atender interrupciones: se dice y
+    nada más); si no, hace lo del tic y, con el temporizador tapado o
+    parado (o desde 300 ms), **lo pone otra vez** y lo dice;
+  - *la hora por detrás en un procesador* (más de 1 ms por detrás de la que
+    ya ha leído otro, leída de nuevo en el momento): su TSC no va como el
+    de los demás; el reloj del núcleo **deja el TSC** (`Reloj64.deja_tsc`,
+    sin ir hacia atrás) y el vDSO lo sabe. La prueba de Smp64 al encender
+    solo veía el desfase de ese momento;
+  - la hora parada (la misma medio segundo de tics después) y un dormido
+    vencido hace más de 1 s: se dicen.
+- **`roba` mira todas las colas**, de la más larga a la más corta: antes
+  solo la más larga, y si en esa todos eran fijos (los cuatro de la prueba)
+  no se llevaba nada de las demás.
+- **Aviso a uno en reposo** cuando el que corría vuelve a su cola
+  (`avisa_a_uno_ocioso`): antes solo se enteraba con su propio tic.
+- **Las comparaciones de TSC entre procesadores**: `turno_gastado` (si la
+  resta no tiene sentido, mira el tic); el límite de `despierta`, con la
+  hora del núcleo (antes, una parada falsa posible al cambiar de procesador).
+- **La tarea ociosa recoge con las interrupciones puestas** (soltar una pila
+  avisa de vaciar la TLB y espera).
+- **El aviso de vaciar la TLB se repite** cada 100 ms sin contestar y el
+  sistema se para a los 10 s, no a los 2.
+- **El puerto serie que no vacía** se da por ausente a la primera letra que
+  agota la espera (`castel_pon_car`, en los dos compiladores).
+- **Las variables de módulo de 8 octetos o más, alineadas a 8** («modelo
+  hispa64», en ccastel.py y en el compilador en Castel): de 147 cerrojos
+  partidos entre dos líneas de caché (8 de las colas del planificador,
+  `Pagina64.cerrojo`...) a 0; `cerrojos.py` lo comprueba en la batería.
+
+- **Las pruebas del arranque, con un procesador reservado**: con 2
+  procesadores en VirtualBox (uno para los hilos) la de la TLB de un espacio
+  se quedaba para siempre (su lector, interactivo y dando vueltas, pasaba al
+  único con hilos y no dejaba correr al principal) y la de los CUENTA daba
+  «MAL»; las dos y la de la TLB de los demás cuentan ya sin el reservado.
+
+- **El vector del socorro** era el 0xF3, el mismo que el de congelarse para
+  S3 (`Suspende64.V_S3`, que se pone al final del arranque): desde entonces
+  un socorro dejaba congelado al avisado. Salió en la primera batería
+  entera (suspender: «2 de 4 procesadores»; INSTALAR junto a Windows: el NMI
+  del vigilante en `congela_este`). Ahora es el 0xF4, no hay socorros
+  mientras los demás están parados para S3 (`sin_socorro`), y
+  `prueba=ticfin` tapa los temporizadores al final del arranque.
+
+Lo que ha salido de paso y no se ha tocado: el socorro enseña que un
+procesador pasa a veces de 100 a 220 ms sin atender interrupciones mientras
+se escriben por el puerto serie los mensajes de los programas que fallan
+(MALO, 11 a la vez), con las interrupciones quitadas (se cuenta siempre; se
+dice en la pantalla solo desde medio segundo); y «sin los N tics que no han
+llegado» puede salir con un número enorme (una resta de `c.perdidos`, que
+puede bajar: solo es el texto de la prueba).
+
+Lo que no se ha tocado: `Hispa64.carga` (los tantos por ciento de
+«ocupado») resta el TSC de dos procesadores (solo es lo que se enseña); y
+el temporizador sigue siendo periódico (de un solo disparo no cambia nada
+de lo de arriba: en VirtualBox los temporizadores de todos los atiende el
+mismo hilo).
+
+### Las pruebas
+
+`prueba=ticap` y `prueba=tic0` (el temporizador de los demás, o del que
+arranca, tapado en su próximo tic), `prueba=sinipi` (uno de cada tres
+avisos de replanificar, tirado), `reloj=tsc prueba=tscdesfase` (el TSC de un
+procesador 3 s por detrás para el reloj; escribirlo de verdad con el MSR
+0x10 no sirve en KVM: lo iguala al momento), `-machine q35,x-oem-id=VBOX`
+con 4 y 2 procesadores y `vbox=todos`; todas en la batería, con el latido
+en el pantallazo y `cerrojos.py`. A mano (QEMU con KVM, 4 procesadores):
+identificadores de APIC no seguidos (0, 1, 2, 4 y 0, 1, 2, 4, 5, 6), sin el
+bit de hipervisor, y el hilo de un procesador virtual parado desde fuera
+(`kill -STOP`) 0,5, 2 y 3 s durante las pruebas de los hilos: el arranque
+acaba bien y el vigilante dice qué procesadores han estado ese rato sin
+atender (los que esperaban al parado con las interrupciones quitadas).
+
+### La batería de la rama (30/11/2026)
+
+`pruebas.sh` entera, con KVM en el servidor y `nice`, sobre el último commit
+de la rama: **209 bien y 0 mal** (1 h 50 min), con 1, 2, 4 y 8 procesadores
+en las etapas 3, 4 y 7 y las diez pruebas nuevas (las de «[0.13.3]», que en la rama se llamaban «[0.13.2]»). La primera
+pasada entera dio 206 bien y 2 mal: las dos, por el vector del socorro
+(arriba). La imagen de prueba para VirtualBox, en
+`Pendientes/VirtualBox/Hispa64-4CPU/` (el disco y el CD, con LEEME.TXT).
+
+### La 0.13.3: las dos ramas juntas
+
+`h64-4cpu` (sobre la 0.13.1) juntada con la 0.13.2 (sección 35). Lo que
+chocaba y cómo se ha dejado:
+
+- **Las dos «sección 35»**: la de la 0.13.2 se queda como 35 y esta pasa a
+  36 (también en los comentarios del código que la nombraban). Lo de la rama
+  decía «[0.13.2]» (se hizo a la vez): ahora «[0.13.3]», que es donde entra.
+- **`imagen.sh`**: la entrada del escritorio, la de la 0.13.3 (por omisión,
+  y con el remedio de VirtualBox, que es automático con el OEM «VBOX» de
+  ACPI); las dos de la prueba de los 4 procesadores, delante, solo con
+  `MENU4CPU=1` (imágenes de prueba).
+- **`ccastel.py`**: la entrada de UEFI de 64 bits de la 0.13.2 y las
+  variables de módulo alineadas a 8 y el puerto serie que no vacía
+  (`C_serie_no`) de la rama no se pisan. El texto de `hispa64_efi` pasaba de
+  los 2.900 octetos que caben en una línea de ENSAMB64: la explicación va
+  ahora en un comentario de Python delante.
+- **El compilador en Castel, otra vez igual que `ccastel.py`** (con el núcleo
+  entero, CASTEL32 con corre32: el mismo ensamblador, letra a letra). Estaba
+  roto desde antes de juntar: la 0.13.2 no había vuelto a hacer
+  `compilador/32/apoyo64.cas` (y `haz_apoyo.py` no conocía `hispa64_efi`) ni
+  `Programa.escribe64` ponía la entrada de UEFI; y desde la etapa 13,
+  `Gen64.llama_escribir` no ponía `castel_linea_ini`/`castel_linea_fin`
+  alrededor de cada `escribir` (el cerrojo de la línea). Arreglados los tres
+  (`l64_arranque_efi`, también en el Gen64 vacío del CASTEL de 16 bits) y
+  `apoyo64.cas` hecho otra vez con `haz_apoyo.py`. Sigue sin ir, de antes:
+  ENSAMB64 con el núcleo entero («demasiadas etiquetas»: el Montador tiene
+  128 K para los nombres, compartido con el ENSAMBLA de 16 bits) y CASTEL64
+  en Linux con los nombres largos de `nucleo64/` (solo lee 8.3).
+- **`tty64.cas`** (el cerrojo de la línea en `tty_escribe`, de la 0.13.2) y
+  el socorro de la rama: sin choque de texto; los dos juntos, en la batería.
+- **`hispa64.cas`** (`lee_mb2` de la 0.13.2; el procesador reservado, el
+  vigilante y las pruebas nuevas de la rama) y **`pruebas.sh`** (las pruebas
+  de los dos lados, `PUERTO9`, el pantallazo con el latido y `-smp 2`): se
+  juntan sin choque; la versión, 0.13.3 en todas.
+
+### La batería de la 0.13.3 (en el ThinkPad E14, 30/11-1/12/2026)
+
+`pruebas.sh` entera en el E14 (WSL2, KVM, NASM 2.16 y QEMU 8.2, como el
+servidor; `nice`). La primera pasada de lo juntado dio **205 bien y 4
+mal**; cada fallo, repetido solo, varias veces:
+
+- **La red por USB (usb-net, 2 procesadores)**: «el CMOS va 3 s del reloj»
+  (vale de -1 a 2). Es del E14: en WSL2 la hora del sistema da un salto de
+  +2,93 s cada 35 s (`systemd-resolved: Clock change detected`, medido con
+  `time.time() - time.monotonic()`), y el reloj de QEMU (el CMOS, con la
+  hora del anfitrión) salta con ella mientras el HPET y el TSC del invitado
+  no. Hubo un salto a las 22:24:30, durante la prueba. Sola, 5 de 5 bien en
+  el E14 (0, 0, 0, 2 y 0 s) y 3 de 3 en el servidor (0, 0 y 1 s); en el
+  servidor, ningún salto. No toca nada de la 0.13.3: el vigilante no dejó
+  el TSC (0 veces) y sin el OEM «VBOX» no se reserva ningún procesador.
+- **Junto a Windows en MBR**: en el E14 no está `mkntfs` (ntfs-3g): el
+  Windows de mentira no es NTFS, INSTALAR no lo ve y GRUB queda sin la
+  entrada «Windows». En el servidor, bien. La prueba lo dice ahora cuando
+  falta («FALTA mkntfs»). La parada de 10 min de esa pasada fue la prueba
+  anterior (INSTALAR desde el escritorio, que salió bien): QEMU no se apagó
+  con el botón y esperó al plazo de 600 s; coincide con un salto de la hora
+  del E14 (22:40:20) y no se ha repetido (en la última pasada, «Se apaga el
+  equipo» al momento).
+- **El Wi-Fi simulado**: de verdad, de la prueba y del punto de acceso de
+  mentira, no del núcleo de la 0.13.3. El corte de la prueba (8 s) es lo
+  mismo que tarda la estación en dar la red por perdida (`T_PERDIDA`, 8 s
+  desde lo último oído): si lo último había llegado justo antes del corte,
+  no se enteraba; el punto de acceso, al volver, ya no la tenía asociada y
+  tiraba sus tramas sin decir nada, y se quedaba «conectada» y sin red. En
+  el E14, 1 de cada 2. Arreglado de fondo en dos sitios: `wifi/nucleo/sim.c`
+  echa (motivo 7, «Class 3 frame received from nonassociated STA», como
+  hostapd) a la estación no asociada que manda datos, y ella se vuelve a
+  conectar sola; y `Wlan64` recuerda que el enlace se ha caído (`wl_cayó`)
+  hasta que lo mira la pila, que lo miraba cada medio segundo y se perdía
+  las caídas más cortas (la reconexión enseguida): ahora siempre pide otra
+  vez la IP por DHCP. En `tests/wifi/prueba_wifi.c`, el corte corto (3 s:
+  no se entera, al mandar la echan, vuelve; con el `sim.c` de antes, 2
+  fallos). Después, 10 de 10 bien en el E14 (6 por la echada y 4 por la
+  pérdida).
+- **hazclave.sh** («0, 0»): la copia del E14 no tiene `.git`, y la prueba
+  de «dentro de un repositorio, no» usaba la carpeta de las fuentes (quedó
+  una clave en `firma/no-clave` de la copia: borrada). Ahora la prueba hace
+  un repositorio de usar y tirar (`git init` en la carpeta de trabajo); en
+  el E14 y en el servidor, bien.
+
+Y de paso, en la segunda pasada: **`prueba=ticap`** salió mal una vez
+porque los avisos del vigilante de tres procesadores a la vez se mezclaban
+en una línea (el cerrojo de la línea es de cada `escribir`, y el aviso iba
+en tres): ahora cada aviso del vigilante va en un solo `escribir`. También
+la prueba del trampolín acepta 66/67 en los dos órdenes (`pref6667`).
+
+La última pasada, con todo eso: **207 bien y 2 mal** (1 h 2 min), los dos
+del E14: el de MBR (sin `mkntfs`) y el tic de la etapa 2 con «q35» y 4
+procesadores («entre dos cambios del segundo del CMOS: 47 tics»: arrancó a
+las 23:54:43 y la hora del E14 saltó a las 23:54:48). Las demás de la
+0.13.3 (ticap, tic0, ticfin, sinipi, tscdesfase, VBOX con 4 y 2), bien.

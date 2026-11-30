@@ -45,6 +45,10 @@
 # (las firmas y los grub.cfg firmados para el disco: INSTALAR los copia); las
 # entradas del menú, --unrestricted. El CD no va firmado. Sin FIRMA, todo
 # como antes.
+# [0.13.3] MENU4CPU=1 (solo para imágenes de prueba): delante, las dos entradas
+# de la prueba del cuelgue de VirtualBox con 4 procesadores (con el latido, y
+# lo mismo con «vbox=todos», sin el remedio). En las normales no hace falta:
+# el remedio (el último procesador, sin hilos) va solo con el OEM «VBOX» de ACPI.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -174,7 +178,7 @@ else
   }
   {
     cat <<'CFG'
-# Hispa-64 0.13.2 (etapa 13). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa-64 0.13.3 (etapa 13). Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set timeout=5
 set default=0
 insmod xzio
@@ -185,7 +189,13 @@ terminal_output console serial
 set gfxpayload=keep
 if cpuid -l; then
 CFG
-    entrada "Hispa-64 0.13.2 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
+    # [0.13.3] MENU4CPU=1 (solo imágenes de prueba): delante, las dos de la prueba del cuelgue de VirtualBox con 4 procesadores.
+    # En las normales, la de por omisión ya lleva el remedio (es automático con el OEM «VBOX» de ACPI).
+    if [ "${MENU4CPU:-0}" = 1 ]; then
+      entrada "1. PRUEBA DE LOS 4 PROCESADORES: el escritorio, con el latido (las filas de arriba a la derecha)" "escritorio latido"
+      entrada "2. LO MISMO SIN EL REMEDIO DE VIRTUALBOX (para comprobar la causa: lo esperado es que se quede quieto; foto)" "escritorio latido vbox=todos"
+    fi
+    entrada "Hispa-64 0.13.3 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"

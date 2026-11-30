@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo Pant64
 
-    importar Letra, Cerrojo, Excep64, Hilos64, Sinc64, Es64, PorCpu64
+    importar Letra, Cerrojo, Excep64, Hilos64, Sinc64, Es64, PorCpu64, Reloj64
 
     constante CASILLAS = 65000
     constante MAX_FILAS = 2048
@@ -543,8 +543,13 @@ módulo Pant64
     fin
 
     ; [0.13.1] desde el tic del procesador 0, cada 10 tics (Hilos64.al_tic_pantalla)
+    ; [0.13.3] ahora desde el tic de todos (cada uno, cada 10 de los suyos): el
+    ; latido lo dibuja el primero que llegue; el vigilante de la pantalla, el 0
     función tic_pantalla(t: nat64)
+        variable c: puntero a Cpu
         si con_latido y abierta y no modo_gráfico entonces latido() fin
+        c := yo()
+        si c.número <> 0 entonces devolver fin
         si t mod 100 <> 0 entonces devolver fin
         si con_hilo y hay_algo y no modo_gráfico y parada_de = 0 y pant_vueltas = vig_vueltas entonces
             vig_quieto := vig_quieto + 1
@@ -591,61 +596,218 @@ módulo Pant64
         fin
     fin
 
-    ; [0.13.1] el latido: «c0:N c1:N ... v:N», arriba a la derecha (las cifras de abajo)
-    función latido()
-        variable t: arreglo [96] de byte
-        variable n, k, i, x: nat32
-        variable v: nat64
-        variable d: arreglo [24] de byte
-        n := 0
-        k := 0
-        mientras k < n_cpus y k < 8 y n < 80 hacer
-            t[n] := 'c'
-            t[n + 1] := byte('0' + k)
-            t[n + 2] := ':'
-            n := n + 3
-            v := cpu(k).tics mod 10000
-            i := 0
-            d[0] := '0'
-            si v = 0 entonces i := 1 fin
-            mientras v > 0 hacer
-                d[i] := byte('0' + v mod 10)
-                v := v div 10
-                i := i + 1
-            fin
-            mientras i > 0 hacer
-                i := i - 1
-                t[n] := d[i]
-                n := n + 1
-            fin
-            t[n] := ' '
-            n := n + 1
-            k := k + 1
+    ; [0.13.3] el latido: una fila por procesador, arriba a la derecha,
+    ; dibujada desde el tic (sin el hilo «pantalla», sin esperar ningún
+    ; cerrojo y sin tocar el texto de la consola). La dibuja cualquier
+    ; procesador al que le llegue su tic (cada 10 de los suyos; el que
+    ; encuentre libre lat_cerrojo), con lo que cada uno apunta de sí mismo en
+    ; su tic (Hilos64.apunta_latido). Si en una foto todo está parado:
+    ;   - la fila de un procesador con «hace» grande (en rojo desde 100 ms):
+    ;     a ese no le llega su tic (su temporizador: lvt y ccr; «soc» y «rea»:
+    ;     los avisos de socorro de los demás y las veces que se ha puesto otra vez);
+    ;   - todas con «hace» pequeño y nada se mueve: los tics han dejado de
+    ;     llegar a todos a la vez (nadie dibuja ya): es de fuera del núcleo
+    ;     (la máquina virtual). Si hay un hilo dando vueltas, la fila BUCLE
+    ;     (marca_bucle: la dibuja él, sin tic, con el TSC) sigue contando;
+    ;   - los tics llegan y «pant» no avanza: es el hilo «pantalla»; si
+    ;     «dormidos» tiene uno vencido hace mucho, no se les despierta.
+    ; Las columnas: tic (los que lleva), hace (ms desde el último, según el
+    ; que dibuja), el hilo que corría (su nombre y número; R: en reposo), cola
+    ; (hilos listos en la suya), camb (cambios de hilo), perd (tics que no
+    ; llegaron a su hora, por el TSC), soc, rea, avp (avisos de replanificar
+    ; recibidos), lvt y ccr (su temporizador).
+    variable lat_cerrojo: nat64
+    variable lt: arreglo [200] de byte
+    variable ln: nat32
+    público variable latidos: nat64             ; las veces que se ha dibujado
+
+    función lt_c(ch: byte)
+        si ln < 190 entonces
+            lt[ln] := ch
+            ln := ln + 1
         fin
-        t[n] := 'v'
-        t[n + 1] := ':'
-        n := n + 2
-        v := pant_vueltas mod 100000
+    fin
+
+    función lt_t(t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y i < 80 hacer
+            lt_c(t[i])
+            i := i + 1
+        fin
+    fin
+
+    función lt_n(v: nat64)
+        variable d: arreglo [24] de byte
+        variable i: nat32
         i := 0
         d[0] := '0'
         si v = 0 entonces i := 1 fin
-        mientras v > 0 hacer
+        mientras v > 0 y i < 20 hacer
             d[i] := byte('0' + v mod 10)
             v := v div 10
             i := i + 1
         fin
         mientras i > 0 hacer
             i := i - 1
-            t[n] := d[i]
-            n := n + 1
+            lt_c(d[i])
         fin
-        si ancho < (n + 1) * 8 entonces devolver fin
-        x := ancho - (n + 1) * 8
+    fin
+
+    función lt_h(v: nat64)
+        variable i, x: nat32
+        i := 5
+        mientras i > 0 hacer
+            i := i - 1
+            x := nat32((v >> nat64(i * 4)) yb 15)
+            si x < 10 entonces lt_c(byte('0' + x)) sino lt_c(byte('A' + x - 10)) fin
+        fin
+    fin
+
+    ; la fila «fila» del latido, con lo que hay en lt (hasta «ancho_l» letras, rellena con blancos)
+    función lt_dibuja(fila: nat32, tinta: byte, fondo: byte)
+        variable w, x, k: nat32
+        variable ch: byte
+        w := ancho div 8
+        si w > 112 entonces w := 112 fin
+        si w < 20 o alto < (fila + 1) * 16 entonces devolver fin
+        x := ancho - w * 8
         k := 0
-        mientras k < n hacer
-            letra_en(x + k * 8, 0, t[k], punto(14), punto(1))
+        mientras k < w hacer
+            si k < ln entonces ch := lt[k] sino ch := ' ' fin
+            si ch < 32 o ch > 126 entonces ch := '?' fin
+            letra_en(x + k * 8, fila * 16, ch, punto(tinta), punto(fondo))
             k := k + 1
         fin
+    fin
+
+    función latido()
+        variable k, nd: nat32
+        variable c, yo_: puntero a Cpu
+        variable ahora, prim, hace: nat64
+        si no intenta(dirección(lat_cerrojo)) entonces devolver fin
+        yo_ := yo()
+        ahora := yo_.tic_ns
+        latidos := latidos + 1
+        ln := 0
+        lt_t("LATIDO hora ")
+        lt_n(ahora div 1000000)
+        lt_t(" ms pant ")
+        lt_n(pant_vueltas)
+        si mira_dormidos(nd, prim) entonces
+            lt_t(" dormidos ")
+            lt_n(nat64(nd))
+            si nd > 0 entonces
+                si prim >= ahora entonces
+                    lt_t(" (+")
+                    lt_n((prim - ahora) div 1000000)
+                sino
+                    lt_t(" (VENCIDO hace ")
+                    lt_n((ahora - prim) div 1000000)
+                fin
+                lt_t(" ms)")
+            fin
+        fin
+        lt_t(" reloj ")
+        si con_pv entonces lt_t("KVM") sino si con_tsc entonces lt_t("TSC") sino si fuente = HPET entonces lt_t("HPET") sino lt_t("ACPI") fin
+        lt_t(" dibuja P")
+        lt_n(nat64(yo_.número))
+        lt_t(" n ")
+        lt_n(latidos)
+        lt_dibuja(0, 14, 1)
+        k := 0
+        mientras k < n_cpus y k < 8 hacer
+            c := cpu(k)
+            ln := 0
+            lt_c('P')
+            lt_n(nat64(k))
+            si c.en_marcha = 0 entonces
+                lt_t(" sin encender")
+                lt_dibuja(k + 1, 7, 1)
+            sino
+                hace := 0
+                si ahora > c.tic_ns entonces hace := (ahora - c.tic_ns) div 1000000 fin
+                lt_t(" tic ")
+                lt_n(c.tics)
+                lt_t(" hace ")
+                lt_n(hace)
+                lt_t(" ms ")
+                lt_t(dirección(c.lat_nombre[0]))
+                lt_c('#')
+                lt_n(nat64(c.lat_hilo))
+                si c.lat_ocioso <> 0 entonces lt_t(" R") fin
+                si c.reservado <> 0 entonces lt_t(" (reservado)") fin
+                lt_t(" cola ")
+                lt_n(cola_de(k))
+                lt_t(" camb ")
+                lt_n(c.cambios)
+                lt_t(" perd ")
+                lt_n(c.perdidos)
+                lt_t(" soc ")
+                lt_n(c.socorros)
+                lt_t(" rea ")
+                lt_n(c.rearmes)
+                lt_t(" avp ")
+                lt_n(c.avisos_plan)
+                lt_t(" lvt ")
+                lt_h(nat64(c.lat_lvt))
+                lt_t(" ccr ")
+                lt_n(nat64(c.lat_ccr))
+                si hace >= 100 entonces lt_dibuja(k + 1, 15, 4) sino lt_dibuja(k + 1, 14, 1) fin
+            fin
+            k := k + 1
+        fin
+        suelta_sin(dirección(lat_cerrojo))
+    fin
+
+    ; [0.13.3] la fila BUCLE del latido: la dibuja un hilo que da vueltas sin
+    ; parar (los de la prueba de las prioridades: cada 4 millones de vueltas
+    ; llama aquí), sin tic y sin salir al anfitrión: solo con el TSC de su
+    ; procesador (el hilo es fijo) y la memoria de la pantalla, una vez por
+    ; segundo. Si los tics dejan de llegar a todos (las demás filas, quietas)
+    ; y esta sigue contando, el núcleo sigue vivo y lo que falta viene de fuera
+    variable bucle_t0, bucle_s: nat64
+    público función marca_bucle()
+        variable t, seg: nat64
+        variable c: puntero a Cpu
+        variable b: nat64
+        si no con_latido o no abierta o modo_gráfico o tsc_hz = 0 entonces devolver fin
+        t := tsc()
+        si bucle_t0 = 0 entonces
+            bucle_t0 := t
+            bucle_s := 0
+            devolver
+        fin
+        seg := (t - bucle_t0) div tsc_hz
+        si seg > 100000 entonces
+            ; (otro procesador, con otro TSC: se empieza otra vez)
+            bucle_t0 := t
+            bucle_s := 0
+            devolver
+        fin
+        si seg = bucle_s entonces devolver fin
+        bucle_s := seg
+        b := sin_ints()
+        si intenta(dirección(lat_cerrojo)) entonces
+            c := yo()
+            ln := 0
+            lt_t("BUCLE: un hilo lleva ")
+            lt_n(seg)
+            lt_t(" s dando vueltas en P")
+            lt_n(nat64(c.número))
+            lt_t(" (por su TSC, sin tic); tics de P")
+            lt_n(nat64(c.número))
+            lt_t(": ")
+            lt_n(c.tics)
+            lt_dibuja(n_cpus + 1, 15, 2)
+            suelta_sin(dirección(lat_cerrojo))
+        fin
+        restaura(b)
+    fin
+
+    ; [0.13.3] (al acabar la prueba) la cuenta del bucle, a cero para la siguiente
+    público función fin_bucle()
+        bucle_t0 := 0
     fin
 
     ; en marcha el hilo (después del planificador); si no se puede, se sigue dibujando al momento

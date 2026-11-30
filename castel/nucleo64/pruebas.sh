@@ -189,6 +189,11 @@ nlea=$(grep -cE '^    lea r(ax|bx|cx|dx|si|di), \[[A-Z_]' "$T/hispa64.asm")
 if [ "$n32" = 0 ] && [ "$nlea" -gt 100 ] && grep -q '^org 0xFFFFFFFF80100000$' "$T/hispa64.asm"; then
   ok "el «modelo de núcleo» (en 0xFFFFFFFF80100000): $nlea direcciones con «lea r.., [etiqueta]», ninguna en un registro de 32 bits en lo de 64"
 else ko "el «modelo de núcleo» no sale: $n32 etiquetas en registros de 32 bits, $nlea con lea"; fi
+# [0.13.3] los cerrojos y las palabras atómicas de módulo, alineados a 8 y enteros en su línea de caché
+cj=$(python3 -I "$AQUI/cerrojos.py" "$T/hispa64.map" "$AQUI" 2> /dev/null | head -1)
+if grep -q "^palabras atómicas/cerrojos de módulo: [0-9]\{3,\} ; sin alinear a 8: 0 ; PARTIDAS entre dos líneas de caché: 0$" <<< "$cj"; then
+  ok "[0.13.3] los cerrojos de módulo: $(echo "$cj" | grep -o '[0-9]*' | head -1), todos alineados a 8 y ninguno partido entre dos líneas de caché (cerrojos.py)"
+else ko "[0.13.3] hay cerrojos sin alinear o partidos: $cj"; fi
 if python3 -I "$C/ensambla.py" "$T/hispa64.asm" -o "$T/HISPA64.PY" > /dev/null 2>&1 && cmp -s "$T/HISPA64.BIN" "$T/HISPA64.PY"; then
   ok "ensambla.py da los mismos octetos que NASM"
 else ko "ensambla.py no da lo mismo que NASM"; fi
@@ -199,10 +204,14 @@ if [ -n "${CASTEL64:-}" ] && [ -n "${ENSAMB64:-}" ]; then
   else ko "CASTEL64 o ENSAMB64 no dan lo mismo: $(head -2 "$T/c64.txt" | paste -sd ' ')"; fi
 fi
 
-# [etapa 3] el trampolín: los octetos de smp64.cas, los que saca NASM de trampolin.asm
+# [etapa 3] el trampolín: los octetos de smp64.cas, los que saca NASM de trampolin.asm.
+# Los prefijos 0x66 (operando) y 0x67 (dirección) juntos valen igual en los dos
+# órdenes: NASM 2.16 pone «66 67» y NASM 3.01 «67 66». Para comparar, los dos
+# lados se dejan con «66 67» (pref6667), y no da un fallo falso con NASM 3.
+pref6667() { sed -E ':a; s/(^| )67 66( |$)/\166 67\2/; ta'; }
 if nasm -f bin "$AQUI/trampolin.asm" -o "$T/tramp.bin" 2> /dev/null \
-   && [ "$(od -An -v -tx1 "$T/tramp.bin" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//')" = \
-        "$(sed -n '/; <trampolín>/,/; <\/trampolín>/p' "$AQUI/smp64.cas" | grep -o '0x[0-9A-F][0-9A-F]' | sed 's/0x//' | tr 'A-F' 'a-f' | paste -sd ' ')" ] \
+   && [ "$(od -An -v -tx1 "$T/tramp.bin" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//' | pref6667)" = \
+        "$(sed -n '/; <trampolín>/,/; <\/trampolín>/p' "$AQUI/smp64.cas" | grep -o '0x[0-9A-F][0-9A-F]' | sed 's/0x//' | tr 'A-F' 'a-f' | paste -sd ' ' | pref6667)" ] \
    && grep -q "constante LARGO_TRAMPOLÍN = $(stat -c %s "$T/tramp.bin")$" "$AQUI/smp64.cas"; then
   ok "el trampolín de los demás procesadores (16, 32 y 64 bits): los $(stat -c %s "$T/tramp.bin") octetos de smp64.cas son los de trampolin.asm (NASM)"
 else ko "los octetos del trampolín de smp64.cas no son los de trampolin.asm (NASM)"; fi
@@ -356,7 +365,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.2 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.3 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -397,7 +406,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.2 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.13.3 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -467,7 +476,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.13.2 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.13.3 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -556,6 +565,56 @@ mb1 "apagar sinpruebas sinsmp" "$T/sinsmp.txt" 256 -machine q35 -smp 4; c=$?
 if [ $c = 85 ] && hay "$T/sinsmp.txt" "^Procesadores: 1 en marcha (APIC 0) (sinsmp: los demás, apagados)$" && hay "$T/sinsmp.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "sinsmp: con 4 en la MADT, solo el que arranca (los demás, apagados)"
 else ko "sinsmp no sale (código $c): $(serie "$T/sinsmp.txt" | grep -E '^Procesadores|parado' | paste -sd ' ')"; fi
+# [0.13.3] el cuelgue de VirtualBox con 4 procesadores (sección 36). En
+# VirtualBox (el OEM de las tablas de ACPI, «VBOX»: x-oem-id de QEMU) el
+# último procesador se queda sin hilos; con vbox=todos, no
+for n in 4 2; do
+  mb1 "apagar sinmusl" "$T/vbox$n.txt" 256 -machine q35,x-oem-id=VBOX -smp $n; c=$?
+  S=$T/vbox$n.txt; u=$((n - 1))
+  if [ $c = 85 ] && hay $S "^ACPI: .* de «VBOX" && hay $S "^  VirtualBox: el último procesador (el $u) se queda sin hilos" \
+     && hay $S "^Reparto: .* $u: 0 % (todos han trabajado)$" && hay $S "^Prioridades: en el procesador $((u - 1))," \
+     && hay $S "^Despertar en bucle: .* en el procesador $((u - 1)): despierta 1000 veces" \
+     && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+    ok "[0.13.3] en VirtualBox (ACPI de «VBOX»), con $n procesadores: el último (el $u) se queda sin hilos (0 % del reparto) y las pruebas de los hilos pasan en los demás"
+  else ko "[0.13.3] VirtualBox con $n procesadores no sale (código $c): $(serie $S | grep -E '^  VirtualBox|^Reparto|MAL|parado' | cut -c1-160 | paste -sd ' ')"; fi
+done
+mb1 "apagar sinmusl vbox=todos" "$T/vboxt.txt" 256 -machine q35,x-oem-id=VBOX -smp 4; c=$?
+S=$T/vboxt.txt
+if [ $c = 85 ] && hay $S "^  VirtualBox: todos los procesadores llevan hilos (vbox=todos)$" && hay $S "^Prioridades: en el procesador 3," && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.3] vbox=todos: en VirtualBox, todos los procesadores con hilos"
+else ko "[0.13.3] vbox=todos no sale (código $c): $(serie $S | grep -E '^  VirtualBox|MAL|parado' | cut -c1-160 | paste -sd ' ')"; fi
+# el temporizador de los demás procesadores (ticap) o del que arranca (tic0),
+# tapado: otro lo ve (100 ms), le avisa (el socorro) y se pone otra vez
+for p in ticap:3 tic0:1; do
+  q=${p%%:*}; k=${p##*:}
+  mb1 "apagar sinmusl prueba=$q" "$T/$q.txt" 256 -machine q35 -smp 4; c=$?
+  S=$T/$q.txt
+  nv=$(serie $S | grep -c "^(El vigilante: al procesador [0-3] no le llega su tic desde hace [0-9]* ms; su temporizador: tapado. Otro procesador le ha avisado: se pone otra vez.)$")
+  if [ $c = 85 ] && hay $S "temporizadores tapados por la prueba: $k); " && [ "$nv" -ge 1 ] \
+     && [ "$(serie $S | grep -o '^Vigilante \[0.13.3\]: [0-9]* socorros (un tic que no llegaba: [0-9]*' | grep -o '[0-9]*$')" -ge $k ] \
+     && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+    ok "[0.13.3] prueba=$q: $k temporizadores tapados; otro procesador lo ve, avisa (el socorro) y se ponen otra vez ($nv dichos): las pruebas de los hilos, bien"
+  else ko "[0.13.3] prueba=$q no sale (código $c): $(serie $S | grep -E 'igilante|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
+done
+# lo mismo al final del arranque, con todo puesto (el vector del socorro no es de nadie más)
+mb1 "apagar sinmusl sinred prueba=ticfin" "$T/ticfin.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/ticfin.txt
+if [ $c = 85 ] && hay $S "^prueba=ticfin: 3 temporizadores tapados al final del arranque; puestos otra vez por el socorro: [3-9]" && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.3] prueba=ticfin: 3 temporizadores tapados al final del arranque (con Suspende64 ya puesto): el socorro los pone otra vez"
+else ko "[0.13.3] prueba=ticfin no sale (código $c): $(serie $S | grep -E 'ticfin|igilante|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
+# uno de cada tres avisos de replanificar, perdido
+mb1 "apagar sinmusl prueba=sinipi" "$T/sinipi.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/sinipi.txt
+if [ $c = 85 ] && hay $S "prueba=sinipi: [1-9][0-9]* tirados); " && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.3] prueba=sinipi: con uno de cada tres avisos de replanificar perdido ($(serie $S | grep -o 'prueba=sinipi: [0-9]* tirados')), las pruebas de los hilos, bien"
+else ko "[0.13.3] prueba=sinipi no sale (código $c): $(serie $S | grep -E 'igilante|avisos de|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
+# el TSC de un procesador, 3 s por detrás: el vigilante lo ve y el reloj deja el TSC
+mb1 "apagar sinmusl reloj=tsc prueba=tscdesfase" "$T/tscdes.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/tscdes.txt
+if [ $c = 85 ] && hay $S "^(El vigilante: el procesador 3 lee la hora [0-9]* us por detrás de la que ya ha leído otro: su TSC no va como el de los demás; el reloj del núcleo deja el TSC.)$" \
+   && hay $S "^prueba=tscdesfase: .* el reloj del núcleo, ahora: el de siempre (ha dejado el TSC)$" && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.3] prueba=tscdesfase: el TSC de un procesador 3 s por detrás: el vigilante lo dice, el reloj del núcleo deja el TSC y las pruebas de los hilos, bien"
+else ko "[0.13.3] prueba=tscdesfase no sale (código $c): $(serie $S | grep -E 'igilante|tscdesfase|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
 # el teclado (las teclas, desde el monitor de QEMU), el botón de encendido y apagar por ACPI
 con_monitor() {   # PRUEBA SALIDA ESPERA ORDEN... (las órdenes, al ver ESPERA por el puerto serie)
   local p=$1 s=$2 e=$3 q c; shift 3
@@ -1214,7 +1273,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.2, etapa 13 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.13.3, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1278,7 +1337,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.13.2 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.13.3 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -1395,11 +1454,11 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     else ko "el CD por UEFI no arranca bien (código $c): $(serie "$T/cd-uefi.txt" | grep -E '^Cargador|parado' | paste -sd ' ') $(e4_dice "$T/cd-uefi.txt")"; fi
   else ko "no se hace el CD: $(tail -2 "$T/cd.txt" | paste -sd ' ')"; fi
   # la pantalla: sin «apagar» se queda parado con todo escrito; un pantallazo
-  "$AQUI/imagen.sh" "$T/uefi-p" prueba "sinmusl" > "$T/img2.txt" 2>&1
+  "$AQUI/imagen.sh" "$T/uefi-p" prueba "sinmusl latido" > "$T/img2.txt" 2>&1   # ([0.13.3] con el latido: sus filas, abajo)
   rm -f "$T/pant.txt" "$T/mon.sock" "$T/pantalla.ppm"; cp $OVMF_V "$T/vars2.fd"
   timeout 120 qemu-system-x86_64 -machine q35 -m 256 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$T/vars2.fd" -drive file="$T/uefi-p/hispa64.img",format=raw,if=virtio \
-    -display none -serial file:"$T/pant.txt" -monitor unix:"$T/mon.sock",server,nowait -no-reboot -nic none > /dev/null 2>&1 &
+    -display none -serial file:"$T/pant.txt" -monitor unix:"$T/mon.sock",server,nowait -no-reboot -nic none -smp 2 > /dev/null 2>&1 &
   q=$!
   for _ in $(seq 1 90); do grep -q "^/> " "$T/pant.txt" 2> /dev/null && break; sleep 1; done
   sleep 1
@@ -1411,6 +1470,15 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
       ok "la consola se ve en la pantalla del GOP ($an x $al), con escritura combinada: $am puntos amarillos («Memoria: ...»), $gr grises (el texto) y $ve verdes («todo en orden»); en $T/pantalla.png"
     else ko "la pantalla no tiene la consola ($an x $al: $am amarillos, $gr grises, $ve verdes; $T/pantalla.png)"; fi
   else ko "no se ha podido sacar el pantallazo"; fi
+  # [0.13.3] el latido: arriba a la derecha, una fila general y una por
+  # procesador (2), dibujadas desde el tic: letras amarillas sobre azul
+  if [ -s "$T/pantalla.ppm" ] && [ "${an:-0}" -ge 900 ]; then
+    az=$(python3 -I "$AQUI/pantallazo.py" cuenta "$T/pantalla.ppm" $((an - 896)) 0 896 48 0000AA 8)
+    aml=$(python3 -I "$AQUI/pantallazo.py" cuenta "$T/pantalla.ppm" $((an - 896)) 0 896 48 FFFF55 8)
+    if [ "${az:-0}" -gt 25000 ] && [ "${aml:-0}" -gt 2000 ]; then
+      ok "[0.13.3] el latido se ve arriba a la derecha (3 filas con 2 procesadores: $az puntos azules y $aml amarillos), dibujado desde el tic"
+    else ko "[0.13.3] el latido no se ve en la pantalla ($az azules y $aml amarillos arriba a la derecha; $T/pantalla.png)"; fi
+  else ko "[0.13.3] el latido: sin pantallazo (o de menos de 900 puntos de ancho)"; fi
   # [etapa 8] la pantalla para los programas, las ventanas y la oficina (por
   # UEFI: sin el GOP no hay /dev/fb0): MDISP con los sucesos del teclado y de
   # la tableta; VENTANAS con NOTAS (guarda en un disco exFAT), arrastrar una
@@ -1605,8 +1673,8 @@ red9() {   # SALIDA NIC CPUS LÍNEA [dns]: arranca con RED.PRB y el cliente del 
   fi
   for f in "$T"/prog/*; do m="$m,$f"; done
   # [etapa 10] la red por USB: usb-net (CDC-ECM) detrás de un xHCI
-  local nicq="-nic user,model=$nic,hostfwd=tcp:127.0.0.1:$((17000 + n))-:7000"
-  [ "$nic" = usb-net ] && nicq="-device qemu-xhci,id=xhci -netdev user,id=u0,hostfwd=tcp:127.0.0.1:$((17000 + n))-:7000 -device usb-net,netdev=u0,bus=xhci.0"
+  local nicq="-nic user,model=$nic,hostfwd=tcp:127.0.0.1:$((${PUERTO9:-17000} + n))-:7000"
+  [ "$nic" = usb-net ] && nicq="-device qemu-xhci,id=xhci -netdev user,id=u0,hostfwd=tcp:127.0.0.1:$((${PUERTO9:-17000} + n))-:7000 -device usb-net,netdev=u0,bus=xhci.0"
   rm -f "$s" "$s.eco"
   # [etapa 10 h] el cliente del eco, solo cuando el invitado ya escucha (su
   # «ECO: escuchando» en el puerto serie). Antes se conectaba desde el
@@ -1629,7 +1697,7 @@ while True:
     x = s.recv(65536)
     if not x: break
     r += x
-sys.exit(0 if r == d else 1)' "$((17000 + n))" 2> /dev/null && { echo bien > "$s.eco"; break; }; sleep 1; done ) &
+sys.exit(0 if r == d else 1)' "$((${PUERTO9:-17000} + n))" 2> /dev/null && { echo bien > "$s.eco"; break; }; sleep 1; done ) &
   local cli=$!
   (cd "$R9" && timeout 300 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m" -append "apagar sinmusl $l" -display none -serial file:"$s" \
     -monitor none $DBG -no-reboot -m 512 -machine q35 -smp "$n" -rtc base="${RTC9:-localtime}" \
@@ -2700,7 +2768,7 @@ if [ $c = 85 ] && [ $c2 = 0 ] && [ "$MA12" = "$MD12" ] && hay "$E12/m1.txt" "^IN
    && fsck12 "$M12W" 3 && fsck12 "$M12W" 4 && hay "$E12/m2.txt" "^Cargador: GRUB .*, con la BIOS$" && hay "$E12/m2.txt" "^Sistema: instalado en sata0p3 (/sistema), la copia A$" \
    && grep -q 'set root=(hd0,msdos1)' "$E12/grubm.cfg" && grep -q 'chainloader +1' "$E12/grubm.cfg"; then
   ok "[etapa 12] junto a Windows en un disco MBR, por la BIOS: las dos de Windows, la firma del disco y sus entradas, iguales; dos primarias nuevas y GRUB en la MBR y detrás; arranca solo (con «Windows» en el menú: chainloader +1)"
-else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c2; Windows $( [ "$MA12" = "$MD12" ] && echo igual || echo CAMBIADO)): $(s12 "$E12/m1.txt" | grep -E '^INSTALAR: (MAL|la tabla|instalado)' | paste -sd '|') || $(s12 "$E12/m2.txt" | grep -E '^Sistema|^Cargador|error' | head -3 | paste -sd '|')"; fi
+else ko "[etapa 12] junto a Windows en MBR no hace lo que debe (códigos $c y $c2; Windows $( [ "$MA12" = "$MD12" ] && echo igual || echo CAMBIADO))$(command -v mkntfs > /dev/null || echo '; FALTA mkntfs (ntfs-3g) en este equipo: el Windows de mentira no es NTFS, INSTALAR no lo ve y GRUB queda sin «Windows»'): $(s12 "$E12/m1.txt" | grep -E '^INSTALAR: (MAL|la tabla|instalado)' | paste -sd '|') || $(s12 "$E12/m2.txt" | grep -E '^Sistema|^Cargador|error' | head -3 | paste -sd '|')"; fi
 # 5. ACTUALIZAR, en el NVMe instalado (1): el catálogo firmado, la descarga que sigue, la copia B, un paquete
 SV12=$E12/srv; mkdir -p "$SV12" "$E12/srvmal" "$E12/srvviejo" "$E12/srv2" "$E12/srv3"
 CT12="python3 -I $IN/catalogo64.py"
@@ -2727,7 +2795,7 @@ if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no 
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.2; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.13.3; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado

@@ -113,6 +113,10 @@ módulo Gen64
         devolver nulo
     fin
 
+    público función l64_arranque_efi(): puntero a byte
+        devolver nulo
+    fin
+
     público función l64_arranque_datos(): puntero a byte
         devolver nulo
     fin

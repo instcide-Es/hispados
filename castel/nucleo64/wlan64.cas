@@ -56,6 +56,11 @@ módulo Wlan64
     variable wl_ifz: nat32                      ; su interfaz (wlan0), o NADA
     variable wl_enlace_: nat32
     variable wl_vel: nat32
+    ; [0.13.3] el enlace se ha caído desde la última vez que lo miró la pila
+    ; (cada medio segundo): una caída corta (echada y vuelta a conectar en
+    ; menos de eso) no se pierde, y la pila pide otra vez la IP (DHCP). Antes
+    ; dependía de cuándo mirara: a veces sí y a veces no
+    variable wl_cayó: nat32
     público variable wl_señal: ent32            ; (dBm)
     público variable wl_arrancado: bool         ; el núcleo ha lanzado WIFID en este arranque
     variable serv_veces: nat64                  ; cuántas veces se ha apuntado un servicio
@@ -160,6 +165,10 @@ módulo Wlan64
     público función wl_enlace(k: nat32, ref vel: nat32): bool
         mira_servicio()
         vel := wl_vel
+        si wl_cayó <> 0 entonces
+            wl_cayó := 0
+            devolver falso
+        fin
         devolver wl_enlace_ <> 0 y serv_pid <> 0
     fin
 
@@ -368,6 +377,7 @@ módulo Wlan64
         si wl_ifz = NADA entonces devolver EINVAL fin
         wl_vel := v
         wl_señal := s
+        si e = 0 y wl_enlace_ <> 0 entonces wl_cayó := 1 fin
         si e <> 0 entonces wl_enlace_ := 1 sino wl_enlace_ := 0 fin
         avisa_red()
         devolver 0

@@ -1374,6 +1374,9 @@ módulo Gen64
         variable tm: ent16
         variable c: N64
         variable signo: bool
+        ; [HISPA-64 0.13.3] la línea entera, sin que se meta en medio lo de otro
+        ; procesador (castel_linea_ini/fin, como ccastel.py desde la etapa 13)
+        si es_hispa64 entonces em("call castel_linea_ini") fin
         x := nb(e)
         mientras x <> 0 hacer
             a := nb(x)
@@ -1414,6 +1417,7 @@ módulo Gen64
             fin
             x := nsig(x)
         fin
+        si es_hispa64 entonces em("call castel_linea_fin") fin
     fin
 
     ; la memoria «por párrafos»: párrafo * 16 + desplazamiento, en RAX
@@ -1543,6 +1547,13 @@ módulo Gen64
     ; [HISPA-64] la segunda parte de lo que va delante (en hispa64, que es largo), o nada
     público función l64_arranque2(): puntero a byte
         si es_hispa64 entonces devolver ARRANQUE_HISPA64_2 fin
+        devolver ""
+    fin
+
+    ; [HISPA-64 0.13.3] la entrada de UEFI de 64 bits (en hispa64, detrás de
+    ; «jmp castel_salir», como en ccastel.py), o nada
+    público función l64_arranque_efi(): puntero a byte
+        si es_hispa64 entonces devolver ARRANQUE_HISPA64_EFI fin
         devolver ""
     fin
 

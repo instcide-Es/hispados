@@ -49,6 +49,10 @@ módulo Apic64
     público variable sci_gsi: nat32
     público variable botón: bool                ; se ha pulsado el botón de encendido
     público variable al_tic: nat64              ; [etapa 3] lo que se hace en cada tic (Hilos64)
+    ; [0.13.3] (las pruebas: prueba=ticap, prueba=tic0) un bit por procesador:
+    ; en su próximo tic, tapa su temporizador (una vez), como si se perdiera
+    público variable tapa_tic_en: nat64
+    público variable tics_tapados: nat64
 
     ; ---- el APIC local ----
     público función apic_lee(r: nat32): nat32
@@ -271,6 +275,15 @@ módulo Apic64
         variable t, d, p, n: nat64
         c := yo()
         c.tics := c.tics + 1
+        si tapa_tic_en <> 0 y c.número < 64 entonces
+            t := tapa_tic_en
+            si (t >> nat64(c.número)) yb 1 <> 0 entonces
+                si cambia_si(dirección(tapa_tic_en), t, t yb (nob (nat64(1) << nat64(c.número)))) entonces
+                    apic_pon(0x320, 0x10000 ob V_TIC)
+                    suma_atómica(dirección(tics_tapados), 1)
+                fin
+            fin
+        fin
         ; [etapa 11 b] si el procesador ha estado parado desde fuera (en una
         ; máquina virtual, el anfitrión cargado no le da su hilo), los tics del
         ; temporizador de ese rato se juntan en uno (el APIC no guarda más de
@@ -428,6 +441,32 @@ módulo Apic64
         c.tsc_tic := 0
         tic_va := cierto
         devolver cierto
+    fin
+
+    ; [0.13.3] el temporizador de este procesador, como está: su entrada (LVT:
+    ; el bit 16, tapado; el 17, periódico) y lo que le queda de cuenta
+    público función mira_tic(ref lvt: nat32, ref ccr: nat32)
+        lvt := apic_lee(0x320)
+        ccr := apic_lee(0x390)
+    fin
+
+    ; [0.13.3] ¿está el tic de este procesador esperando a que se le atienda?
+    ; (el bit de V_TIC en el IRR: ha llegado con las interrupciones quitadas)
+    público función tic_pendiente(): bool
+        devolver (apic_lee(0x200 + (V_TIC >> 5) * 0x10) >> (V_TIC yb 31)) yb 1 <> 0
+    fin
+
+    ; [0.13.3] (con las interrupciones quitadas) pone otra vez el temporizador
+    ; de este procesador: cuando su tic no llega y otro se lo avisa (Hilos64:
+    ; el socorro). Lo que el TSC diga de los tics perdidos empieza de nuevo
+    público función rearma_tic()
+        variable c: puntero a Cpu
+        si no tic_va o por_10ms < 10 entonces devolver fin
+        apic_pon(0x3E0, 3)
+        apic_pon(0x320, 0x20000 ob V_TIC)
+        apic_pon(0x380, por_10ms * 100 div HZ)
+        c := yo()
+        c.tsc_tic := 0
     fin
 
     público función para_tic()

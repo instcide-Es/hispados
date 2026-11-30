@@ -1461,7 +1461,11 @@ class Generador:
             etq = self.mod.etiqueta('G', nm)
             self.globales[nm] = Var(t, ('', etq, 0))
             if d.ini is None:
-                al = [f"    alignb {d.alin}"] if d.alin else []
+                # [0.13.3] en «modelo hispa64», lo de 8 octetos o más, alineado a 8 si no se
+                # dice otra cosa: un cerrojo o una cuenta atómica («xchg», «lock
+                # xadd») partidos entre dos líneas de caché bloquean el bus entero
+                alin = d.alin or (8 if self.modelo == 'hispa64' and t.tam >= 8 else 0)
+                al = [f"    alignb {alin}"] if alin else []
                 self.bss.append(Trozo(etq, al + [f"{etq}: resb {t.tam}"], self.mod.principal))
             else:
                 self.datos.append(Trozo(etq, [f"{etq}: " + self.dato_inicial(t, d.ini)], self.mod.principal))
@@ -5481,10 +5485,15 @@ castel_salida:
 ; castel_pon_car: la letra de AL, al puerto serie COM1 (si no está, no se
 ; espera: se da por perdida) y a la función de C_consola, si la hay, que la
 ; recibe como su parámetro (una función de Castel: lo quita ella). Lo conserva todo.
+; [0.13.3] Si el puerto no vacía en las 100.000 lecturas de una letra (uno
+; que no lee nadie: una tubería sin lector en una máquina virtual), se da por
+; ausente desde entonces (C_serie_no): antes se esperaba eso en cada letra.
 castel_pon_car:
     push rdx
     push rcx
     push rax
+    cmp byte [C_serie_no], 0
+    jne .sin
     mov edx, 0x3FD
     mov ecx, 100000
 .espera:
@@ -5493,11 +5502,16 @@ castel_pon_car:
     jnz .va
     dec ecx
     jnz .espera
+    mov byte [C_serie_no], 1
+    jmp .sin
 .va:
     pop rax
     push rax
     mov edx, 0x3F8
     out dx, al
+.sin:
+    pop rax
+    push rax
     cmp qword [C_consola], 0
     je .fin
     push rbx
@@ -5960,18 +5974,23 @@ C_alto:
     mov rsp, C_pila_fin
     xor ebp, ebp
 """,
+    # [0.13.2] la entrada de UEFI de 64 bits (las etiquetas 7 y 9 de multiboot2;
+    # docs/64/HISPA-64.md, sección 35). GRUB salta aquí en modo largo, con las
+    # tablas de páginas del firmware (la identidad) y SIN cerrar los servicios de
+    # arranque: los cierra el núcleo (GetMemoryMap y ExitBootServices). Así GRUB
+    # no pide memoria con ellos ya cerrados (GRUB 2.12, en el camino de 32 bits,
+    # hace crecer su montón con AllocatePages después de ExitBootServices: la
+    # tabla de los servicios ya es nula, salta a la dirección 0 y corre lo que
+    # haya en la memoria baja). El mapa de UEFI queda en C_efi_mapa como la
+    # etiqueta 17 de GRUB; luego, al modo protegido de 32 bits sin paginación, y
+    # a C_arranque como desde GRUB. RAX: la magia; RBX: la información de
+    # multiboot2 (por debajo de 4 GB). C_efi_propio: 2, cerrados; 3, no se ha podido.
+    # [0.13.3] la explicación, aquí y no en el texto: ENSAMB64 no lee líneas de
+    # más de 12.000 letras y el texto de cada trozo va en una sola línea «db»
+    # del compilador en Castel (por debajo de 2.900 octetos, como 'hispa64').
     'hispa64_efi': r"""
-; [0.13.2] la entrada de UEFI de 64 bits (las etiquetas 7 y 9 de multiboot2;
-; docs/64/HISPA-64.md, sección 35). GRUB salta aquí en modo largo, con las
-; tablas de páginas del firmware (la identidad) y SIN cerrar los servicios de
-; arranque: los cierra el núcleo (GetMemoryMap y ExitBootServices). Así GRUB
-; no pide memoria con ellos ya cerrados (GRUB 2.12, en el camino de 32 bits,
-; hace crecer su montón con AllocatePages después de ExitBootServices: la
-; tabla de los servicios ya es nula, salta a la dirección 0 y corre lo que
-; haya en la memoria baja). El mapa de UEFI queda en C_efi_mapa como la
-; etiqueta 17 de GRUB; luego, al modo protegido de 32 bits sin paginación, y
-; a C_arranque como desde GRUB. RAX: la magia; RBX: la información de
-; multiboot2 (por debajo de 4 GB). C_efi_propio: 2, cerrados; 3, no se ha podido.
+; [0.13.2] la entrada de UEFI de 64 bits (etiquetas 7 y 9 de multiboot2;
+; docs/64/HISPA-64.md, sección 35; lo explica ccastel.py, ARRANQUE64)
 bits 64
 C_efi64:
     cld
@@ -6107,6 +6126,8 @@ C_pila_fin:
 C_consola:
     resb 8
 C_linea:
+    resb 8
+C_serie_no:
     resb 8
 """,
 }
