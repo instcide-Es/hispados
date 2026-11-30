@@ -10,6 +10,7 @@
 # (» de cada uno y saca el pantallazo; deja SALIDA/qemu-*.png y la serie de
 # cada uno (.serie.txt). Con KVM si lo hay. La resolución, la de OVMF
 # (1280 x 800); ANxAL la cambia si se puede (-device VGA,xres=,yres=).
+# IMAGEN=hispa64.img: una imagen ya hecha (MULTIMEDIA=1, «prueba»), sin hacerla.
 # Los procesos: QEMU con setsid, en su grupo, y se para con kill -- -PGID.
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -21,8 +22,13 @@ OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
 serie() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
 export MTOOLS_SKIP_CHECK=1
+if [ -n "${IMAGEN:-}" ] && [ -f "$IMAGEN" ]; then
+  # (IMAGEN=hispa64.img: una ya hecha con MULTIMEDIA=1 y «prueba», p. ej. en el PC de Albinyana)
+  mkdir -p "$W/img" && cp "$IMAGEN" "$W/img/hispa64.img"
+else
 MULTIMEDIA=1 nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa" > "$W/img.txt" 2>&1 \
   || { echo "capturas: imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; exit 1; }
+fi
 # el disco de los datos
 nice python3 -I "$MM/mirador/pruebas/haz_fotos.py" "$W/fotos" > /dev/null 2>&1 || { echo "capturas: haz_fotos.py falla"; exit 1; }
 rm -rf "$W/fotos/esperadas" "$W/fotos/paisaje.ppm"

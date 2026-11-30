@@ -7041,3 +7041,47 @@ La pantalla completa es la ventana maximizada sin la barra ni la tira: la de
 verdad (sin el marco ni la barra de tareas) vendrá con la de `h64-juegos`
 (`completa()` de VENTANAS). «Usar como fondo de escritorio» no está: VENTANAS
 aún no tiene fondo (`so_fondo_escritorio` da -1 en Hispa-64).
+
+### Pintura 64 (`oficina/pintura` con `OFI_HOY`, y `multimedia/pintura/haz64.sh`)
+
+Pintura 2 de Pentium, con lo de hoy solo al compilar para 64 (la de Pentium
+se ve y se comporta igual; sus pruebas siguen pasando): la **cinta**
+(Archivo, Herramienta, Imagen, Capas, Ver; los rápidos), el tema claro y
+oscuro, las **capas** (panel a la derecha: ojo, miniatura, nombre,
+opacidad; nueva, duplicar, borrar, subir, bajar, combinar, aplanar; la
+activa se ve por la forma, la oculta con el ojo tachado y «(oculta)»), el
+**deshacer sin límite** que también deshace lo de las capas, **OpenRaster**
+(.ORA: las capas en un ZIP, el estándar de GIMP y Krita; también la copia
+del guardado automático), **WebP** (abrir y guardar, con calidad o sin
+pérdida), abrir AVIF y HEIC, y el guardado automático con «Recuperar una
+imagen». Archivos nuevos: `capas.c`, `formatos_hoy.c`, `ventana_hoy.inc`,
+`fuentes_hoy.lst`.
+
+### El Reproductor 64 (`multimedia/reproductor`)
+
+El motor de Pentium tal cual (MP3 y MP2, OGG Vorbis, FLAC, WAV, MOD, XM, S3M,
+IT; sin huecos, fundido, ReplayGain, el ecualizador) con una cara nueva
+sobre `oficina/comun` («barra sencilla») y lo de hoy: **biblioteca por
+carátulas**, **listas**, **radio por Internet** (MP3 y Ogg Vorbis, los
+metadatos ICY, http y https con el programa CURL de Hispa-64 por un tubo),
+**podcasts** (RSS: escuchar en directo o bajar, escuchados y nuevos),
+**vídeo** MPEG-1 con MP2 (pl_mpeg, MIT), y el CD de música con los ioctl de
+Linux sobre `/dev/sr0` (dirá «sin lectores» hasta que el núcleo 64 lea
+ATAPI). El motor y lo nuevo van en un objeto con solo los `rpx_*` a la vista
+(`ld -r` y `objcopy -G`): sus `so_*` no chocan con los de la oficina y el
+código de Pentium no se toca. El sonido por `/dev/dsp` sin SDL. En
+`terceros/libxmp-lite/src/mix_all.c`, «`<< 8`» de un negativo pasa a
+«`* 256`» (UBSan; el mismo resultado).
+
+### Cómo se ha probado
+
+En el anfitrión con ASan y UBSan (`multimedia/pruebas.sh`, en el PC de
+Albinyana): Mirador 19 bien de 19 (y `imagenes.c` 19 de 19: JPEG, PNG, GIF,
+WebP, AVIF y HEIC comparados con lo esperado —la HEIC en rejilla con irot a
+40,6 dB—, EXIF, escribir, las orientaciones, el fuzz de 420 archivos),
+Pintura 64 41 de 42 y luego 42 de 42 (lo que fallaba era la prueba de los
+ICO con el ImageMagick 7 del PC: traída la de `pentium-0816`), Reproductor
+22 de 22 (MP3, OGG, FLAC, WAV, ADPCM y MOD iguales muestra a muestra al motor
+de Pentium; la radio con un servidor de prueba; los podcasts; el vídeo
+frente a ffmpeg; el contraste). Las capturas, en
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/{Mirador,Pintura,Reproductor}-64/`.
