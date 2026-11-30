@@ -24,23 +24,23 @@ PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir
 truncate -s 48M "$W/fat.img" && mkfs.fat -F 32 -n DATOS "$W/fat.img" > /dev/null && mmd -i "$W/fat.img" ::/DOCUMENT
 python3 -I "$AQUI/programas/lector/haz_prueba_pdf.py" "$W/alta.pdf" && mcopy -i "$W/fat.img" "$W/alta.pdf" ::/DOCUMENT/alta.pdf
 mcopy -i "$W/fat.img" "$AQUI/programas/bloc/difer.c" ::/DOCUMENT/difer.c
-KVM=""; [ -c /dev/kvm ] && KVM="-enable-kvm -cpu host"
+KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 nb=0; nm=0
 foto() {   # PROGRAMA ARGUMENTOS NOMBRE: arranca, espera «prog: lista» y saca el pantallazo
   local prog=$1 arg=$2 nom=$3 lp i q
   lp=$(echo "$prog" | tr A-Z a-z)
   rm -f "$W/s.txt" "$W/m.sock"; cp $OVMF_V "$W/vars.fd"
   # shellcheck disable=SC2086
-  setsid timeout 300 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+  setsid timeout 600 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -drive file="$W/fat.img",format=raw,if=none,id=d1,snapshot=on -device ide-hd,drive=d1,bus=ide.1 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$W/s.txt" \
     -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
   q=$!
-  for i in $(seq 1 600); do serie "$W/s.txt" | grep -q "^/.*> " && break; sleep 0.2; done
+  for i in $(seq 1 1500); do serie "$W/s.txt" | grep -q "^/.*> " && break; sleep 0.2; done
   sleep 1
   python3 -I "$AQUI/programas/teclas.py" "$W/m.sock" "VENTANAS $prog$arg{intro}" 2> /dev/null
-  for i in $(seq 1 600); do serie "$W/s.txt" | grep -q "^$lp: lista (" && break; sleep 0.2; done
+  for i in $(seq 1 1500); do serie "$W/s.txt" | grep -q "^$lp: lista (" && break; sleep 0.2; done
   sleep 4
   python3 -I "$AQUI/pantallazo.py" foto "$W/m.sock" "$W/$nom.ppm" 2> /dev/null
   sleep 1
