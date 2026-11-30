@@ -590,6 +590,14 @@ class Escritorio:
         estado_q = r.get('return', {}).get('status', '?')
         self.q.qmp('system_wakeup')
         self.paso(r'(?i)(reanuda|de vuelta|despierta)', 60, d, 'reanudar')
+        # todo en marcha y, si el USB se ha enumerado otra vez (la tableta: «se ha
+        # desenchufado» y luego «se ha enchufado»), ya de vuelta. Sin esperarla, lo
+        # que se manda al ratón a medias se pierde en QEMU (al reiniciarse la
+        # tableta, QEMU olvida su posición: el clic llegaba en 0,0 y el menú no
+        # se abría; se vio en el PC, más rápido que el servidor)
+        self.paso(r'^Suspender: todo en marcha otra vez', 60, d, 'reanudar del todo')
+        if self.q.espera(r'^USB: se ha desenchufado', 2, d):
+            self.paso(r'^USB: se ha enchufado', 30, d, 'la tableta USB, de vuelta')
         time.sleep(3)
         return estado_q
 
