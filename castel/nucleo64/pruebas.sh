@@ -1400,7 +1400,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
       && grep -q "^  Arranque: $2$" <<< "$A" && grep -q "^  SMBIOS: .*, SMBIOS [23] (" <<< "$A" \
       && grep -q "^  00:00.0 8086:.* -> puente (no necesita controlador)$" <<< "$A" \
       && grep -q " -> la pantalla del firmware (GOP o VBE), sin controlador propio ni aceleración$" <<< "$A" \
-      && grep -q "^  PNP0C0C\(\| (x[0-9]*)\): el botón de encendido (ACPICA)$" <<< "$A" \
+      && grep -q "^  PNP0A08: la raíz de PCI$" <<< "$A" \
       && grep -q "^Discos: [1-9][0-9]* de [1-9][0-9]* leídos bien" <<< "$A" && ! grep -q "MAL: no se puede leer" <<< "$A" \
       && grep -q "^== Resumen ==$" <<< "$A" && grep -q "^Sin controlador: [0-9]* aparatos PCI" <<< "$A" \
       && ! grep -qi "serial\|serie: [0-9A-F]\{6\}" <<< "$(grep -E '^  (Fabricante|Modelo|Placa|BIOS):' <<< "$A")" \
