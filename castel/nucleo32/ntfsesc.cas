@@ -1818,11 +1818,20 @@ módulo NtfsEsc
                 fallo := cierto
                 devolver falso
             fin
-            si lcn = NINGUNO entonces
-                fallo := cierto
-                devolver falso
-            fin
             dentro := pos yb (cs(v) - 1)
+            si lcn = NINGUNO entonces
+                ; (un hueco disperso: si se ponen ceros, ya los tiene; si no, no se puede)
+                si origen <> nulo entonces
+                    fallo := cierto
+                    devolver falso
+                fin
+                si quedan > (0xFFFFFFFF >> vols[v].cbits) entonces devolver cierto fin
+                k := (quedan << vols[v].cbits) - dentro
+                si k >= n entonces devolver cierto fin
+                pos := pos + k
+                n := n - k
+                seguir
+            fin
             s := sec_de(v, lcn, dentro)
             si pos yb 511 <> 0 o n < 512 entonces
                 ; (un trozo de sector: se lee, se cambia y se escribe)
