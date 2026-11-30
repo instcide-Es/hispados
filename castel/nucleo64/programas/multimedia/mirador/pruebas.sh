@@ -16,6 +16,7 @@
 # Dice «bien»/«MAL» de cada cosa y acaba con «== Mirador 64: N bien, M mal».
 # Sin «make -j».
 set -u
+[ -n "${MM_DE265:-}" ] || export MM_DE265=$("$(dirname "$(readlink -f "$0")")/../comun/hazlibs.sh" anfitrion 2> /dev/null | grep "^de265: " | cut -d" " -f2)   # [licencia] el ayudante de HEIC (aparte)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 T=${1:-$(mktemp -d)}
 CAP=${2:-}
@@ -143,6 +144,14 @@ if hay "^mirador: diapositivas, cada 4 s" "$T/g3.out" && hay "^mirador: diaposit
 else ko "las diapositivas: $(grep 'diapositiva\|completa' "$T/g3.out" | paste -sd '|')"; fi
 pd=$(punto "$T/cap/diapos.ppm" 4 4)
 if [ "$pd" = "000000" ]; then ok "a pantalla completa, sin la barra: negro alrededor de la foto"; else ko "la pantalla completa: arriba a la izquierda $pd"; fi
+# [licencia] libde265 va aparte (el ayudante DE265 con libde265.so.0): el
+# Mirador no la lleva dentro, y sin el ayudante lo dice (sin romperse)
+if ! nm "$M" 2> /dev/null | grep -qi 'de265'; then ok "el Mirador no lleva libde265 dentro (va en el ayudante DE265, con libde265.so.0: la LGPL se cumple y el Mirador sigue siendo GPL-2.0 o posterior)"
+else ko "el Mirador lleva libde265 dentro: $(nm "$M" | grep -i -m2 de265 | paste -sd '|')"; fi
+printf 'cerrar\n' > "$T/g7.txt"
+( cd "$T" && MM_DE265=/no/esta OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g7.txt OFI_CAPTURAS=$T/cap OFI_VENTANA=1280x800 timeout 60 "$M" --sin-animacion "$F/sola.heic" > "$T/g7.out" 2>&1 )
+if hay "falta el ayudante DE265" "$T/g7.out" && ! hay "ERROR: AddressSanitizer" "$T/g7.out"; then ok "sin el ayudante DE265, la foto HEIC dice «$(grep -m1 -o 'falta el ayudante DE265[^)]*)' "$T/g7.out")» y no se rompe nada"
+else ko "sin el ayudante: $(grep -m2 'sola.heic\|ERROR' "$T/g7.out" | paste -sd '|')"; fi
 # el oscuro: elegido en el menú (☰ y «Aspecto oscuro»), guardado: la vez siguiente, oscuro
 cat > "$T/g4.txt" <<'EOF'
 clic 1254 22

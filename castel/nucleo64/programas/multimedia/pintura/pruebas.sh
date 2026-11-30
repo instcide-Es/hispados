@@ -28,6 +28,7 @@
 # Dice «bien: ...» o «MAL: ...» de cada cosa y acaba en
 # «== Pintura 64: N bien, M mal». Sin «make -j».
 set -u
+[ -n "${MM_DE265:-}" ] || export MM_DE265=$("$(dirname "$(readlink -f "$0")")/../comun/hazlibs.sh" anfitrion 2> /dev/null | grep "^de265: " | cut -d" " -f2)   # [licencia] el ayudante de HEIC (aparte)
 AQUI=$(dirname "$(readlink -f "$0")")
 R=$(readlink -f "$AQUI/../../../../..")
 PINC=$R/castel/nucleo32/oficina/pintura

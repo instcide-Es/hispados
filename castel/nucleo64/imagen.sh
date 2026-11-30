@@ -87,7 +87,7 @@ if [ "${WEB:-0}" = 1 ]; then
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
     # [multimedia] (con MULTIMEDIA=1) el paquete «multimedia»
-    USUARIO="$USUARIO MIRADOR PINTURA REPRODUC "
+    USUARIO="$USUARIO MIRADOR PINTURA REPRODUC DE265 libde265.so.0 "
     for f in "$S"/prog/*; do
       n=$(basename "$f")
       case "$n" in lib*.so*) continue ;; esac

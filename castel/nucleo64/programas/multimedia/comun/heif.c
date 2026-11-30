@@ -1,7 +1,8 @@
 /* heif.c - Hispa-64, multimedia: leer las fotos HEIC/HEIF (heif.h). El
  * contenedor lo leemos aquí (cada caja comprobada contra lo que mide: un
- * archivo roto o malo no hace leer fuera) y el HEVC lo descodifica libde265
- * (terceros/libde265, LGPL-3.0 o posterior), un descodificador por trozo y
+ * archivo roto o malo no hace leer fuera) y el HEVC lo descodifica el
+ * ayudante DE265 (de265ayuda.c, con libde265 —LGPL-3.0 o posterior— como
+ * biblioteca compartida: aquí no va), un ayudante por hilo y
  * los trozos repartidos entre varios hilos.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdlib.h>
@@ -10,7 +11,10 @@
 #include <pthread.h>
 #include <unistd.h>
 #include "heif.h"
-#include "libde265/de265.h"
+#include <errno.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 
 #define MAX_ITEMS 4096
 #define MAX_PROPS 4096
@@ -428,27 +432,150 @@ typedef struct {
 	int hay;		/* lo dice «colr» */
 } colores;
 
-/* el item hvc1 (sus NAL con lo de hvcC delante) a an x al puntos 0xAARRGGBB;
- * con «gris», solo Y (para la transparencia: en los cuatro canales). 0 bien */
-static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32_t **px, int *an, int *al)
+/* ---- el ayudante DE265 (de265ayuda.c): libde265 va en él, como biblioteca
+ * compartida, y no en nuestros programas (que siguen siendo GPL-2.0 o
+ * posterior). Se le habla por un socketpair (su descriptor 3) ---- */
+typedef struct {
+	pid_t pid;
+	int fd;
+} ayudante;
+
+static int ruta_ayudante(char *d, size_t cabe)
+{
+	const char *e = getenv("MM_DE265");
+	char yo[600];
+	ssize_t n;
+
+	if (e && e[0] && !access(e, X_OK)) {
+		snprintf(d, cabe, "%s", e);
+		return 0;
+	}
+	/* al lado del programa (en Hispa-64, la unidad: /DE265) */
+	n = readlink("/proc/self/exe", yo, sizeof yo - 1);
+	if (n > 0) {
+		char *b;
+
+		yo[n] = 0;
+		if ((b = strrchr(yo, '/'))) {
+			b[1] = 0;
+			snprintf(d, cabe, "%sDE265", yo);
+			if (!access(d, X_OK))
+				return 0;
+		}
+	}
+	snprintf(d, cabe, "/DE265");
+	return access(d, X_OK) ? -1 : 0;
+}
+
+static int abre_ayudante(ayudante *a)
+{
+	extern char **environ;
+	char r[700];
+	char *argv[2];
+	int sv[2];
+	posix_spawn_file_actions_t fa;
+
+	a->pid = -1;
+	a->fd = -1;
+	if (ruta_ayudante(r, sizeof r) || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv))
+		return -1;
+	argv[0] = r;
+	argv[1] = NULL;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, sv[1], 3);	/* (dup2 quita el CLOEXEC del 3) */
+	if (posix_spawn(&a->pid, r, &fa, NULL, argv, environ)) {
+		posix_spawn_file_actions_destroy(&fa);
+		close(sv[0]);
+		close(sv[1]);
+		a->pid = -1;
+		return -1;
+	}
+	posix_spawn_file_actions_destroy(&fa);
+	close(sv[1]);
+	a->fd = sv[0];
+	return 0;
+}
+
+static void cierra_ayudante(ayudante *a)
+{
+	if (a->fd >= 0)
+		close(a->fd);	/* (lee el final y se acaba) */
+	if (a->pid > 0)
+		waitpid(a->pid, NULL, 0);	/* (solo él: nuestro hijo) */
+	a->fd = -1;
+	a->pid = -1;
+}
+
+static int manda(int fd, const void *d, size_t n)
+{
+	const uint8_t *p = d;
+
+	while (n) {
+		ssize_t r = send(fd, p, n, MSG_NOSIGNAL);
+
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return -1;
+		p += r;
+		n -= (size_t)r;
+	}
+	return 0;
+}
+
+static int recibe(int fd, void *d, size_t n)
+{
+	uint8_t *p = d;
+
+	while (n) {
+		ssize_t r = recv(fd, p, n, 0);
+
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return -1;
+		p += r;
+		n -= (size_t)r;
+	}
+	return 0;
+}
+
+/* añade un NAL (su largo, u32, y él) a la petición */
+static int pon_nal(uint8_t **b, uint32_t *n, uint32_t *cabe, const uint8_t *d, uint32_t l)
+{
+	if (*n + 4 + l > *cabe) {
+		uint32_t nc = *cabe ? *cabe : 65536;
+		uint8_t *q;
+
+		while (nc < *n + 4 + l)
+			nc *= 2;
+		if (nc > 256u * 1024 * 1024 || !(q = realloc(*b, nc)))
+			return -1;
+		*b = q;
+		*cabe = nc;
+	}
+	memcpy(*b + *n, &l, 4);
+	memcpy(*b + *n + 4, d, l);
+	*n += 4 + l;
+	return 0;
+}
+
+/* el item hvc1 (sus NAL con lo de hvcC delante) a an x al puntos 0xAARRGGBB,
+ * descodificado por el ayudante; con «gris», solo Y (para la transparencia:
+ * en los cuatro canales). 0 bien */
+static int hevc_item(heif *h, const item *t, const colores *cl, int gris, ayudante *a, uint32_t **px, int *an, int *al)
 {
 	propiedad *hc = prop_de(h, t, "hvcC");
-	de265_decoder_context *ctx;
-	const de265_image *img;
-	uint32_t n = 0, i, lsz;
-	uint8_t *d;
+	uint32_t n = 0, i, lsz, pn = 0, pcabe = 0;
+	uint8_t *d, *pet = NULL, *planos = NULL;
+	int32_t res[11];
 	lector l;
-	int mas = 1, r = -1, k, narr;
+	int r = -1, k, narr;
 
-	if (!hc || hc->fin - hc->ini < 23)
+	if (!hc || hc->fin - hc->ini < 23 || a->fd < 0)
 		return -1;
 	if (!(d = datos_item(h, t, &n)))
 		return -1;
-	if (!(ctx = de265_new_decoder())) {
-		free(d);
-		return -1;
-	}
-	de265_set_parameter_bool(ctx, DE265_DECODER_PARAM_SUPPRESS_FAULTY_PICTURES, 0);
 	/* hvcC: los VPS, SPS y PPS */
 	l.d = h->d;
 	l.n = hc->fin;
@@ -464,11 +591,10 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 		for (j = 0; j < nn && !l.mal; j++) {
 			uint32_t len = r16(&l);
 
-			if (l.p + len > l.n) {
+			if (l.p + len > l.n || pon_nal(&pet, &pn, &pcabe, h->d + l.p, len)) {
 				l.mal = 1;
 				break;
 			}
-			de265_push_NAL(ctx, h->d + l.p, (int)len, 0, NULL);
 			l.p += len;
 		}
 	}
@@ -479,38 +605,47 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 		for (j = 0; j < lsz; j++)
 			len = len << 8 | d[i + j];
 		i += lsz;
-		if (len > n - i)
+		if (len > n - i || pon_nal(&pet, &pn, &pcabe, d + i, len))
 			break;
-		de265_push_NAL(ctx, d + i, (int)len, 0, NULL);
 		i += len;
 	}
 	free(d);
-	de265_flush_data(ctx);
-	while (mas) {
-		de265_error e = de265_decode(ctx, &mas);
-
-		if (e != DE265_OK && e != DE265_ERROR_WAITING_FOR_INPUT_DATA)
-			break;
-		if (de265_peek_next_picture(ctx))
-			break;
+	if (manda(a->fd, "H265", 4) || manda(a->fd, &pn, 4) || manda(a->fd, pet, pn)) {
+		free(pet);
+		return -1;
 	}
-	img = de265_get_next_picture(ctx);
-	if (img) {
-		int w = de265_get_image_width(img, 0), hh = de265_get_image_height(img, 0);
-		int bd = de265_get_bits_per_pixel(img, 0), bdc = bd;
-		de265_chroma cf = de265_get_chroma_format(img);
-		int sy, scb = 0, scr = 0, x, y, sx = 1, sv = 1;
-		const uint8_t *py = de265_get_image_plane(img, 0, &sy), *pb = NULL, *pr = NULL;
-		int matriz = cl->hay ? cl->matriz : de265_get_image_matrix_coefficients(img);
-		int completo = cl->hay ? cl->completo : de265_get_image_full_range_flag(img);
+	free(pet);
+	{
+		char m[4];
+
+		if (recibe(a->fd, m, 4) || memcmp(m, "R265", 4) || recibe(a->fd, res, sizeof res))
+			return -1;
+	}
+	if (res[0] == 0) {
+		int w = res[1], hh = res[2], cf = res[3], bd = res[4], bdc = res[5], can = res[8], cal = res[9];
+		int b = bd > 8 ? 2 : 1, bc = bdc > 8 ? 2 : 1, x, y, sx = 1, sv = 1;
+		size_t ty, tc;
+		const uint8_t *py, *pb = NULL, *pr = NULL;
+		int matriz = cl->hay ? cl->matriz : res[7];
+		int completo = cl->hay ? cl->completo : res[6];
 		double kr = 0.299, kb = 0.114, kg, maxv, ymin, yesc, cmed, cesc;
 
-		if (cf != de265_chroma_mono && !gris) {
-			pb = de265_get_image_plane(img, 1, &scb);
-			pr = de265_get_image_plane(img, 2, &scr);
-			bdc = de265_get_bits_per_pixel(img, 1);
-			sx = cf == de265_chroma_444 ? 1 : 2;
-			sv = cf == de265_chroma_420 ? 2 : 1;
+		/* (lo que diga el ayudante, comprobado: no se fía de él) */
+		if (w <= 0 || hh <= 0 || w > MM_MAX_LADO || hh > MM_MAX_LADO || bd < 8 || bd > 16 || bdc < 8 || bdc > 16 || cf < 0 || cf > 3
+		    || can < 0 || cal < 0 || can > w || cal > hh || (cf && (can < (w + 1) / 2 || cal < (hh + 1) / 2)))
+			return -1;
+		ty = (size_t)w * hh * b;
+		tc = cf ? (size_t)can * cal * bc : 0;
+		if (!(planos = malloc(ty + 2 * tc + 1)) || recibe(a->fd, planos, ty + 2 * tc)) {
+			free(planos);
+			return -1;
+		}
+		py = planos;
+		if (cf && !gris) {
+			pb = planos + ty;
+			pr = planos + ty + tc;
+			sx = cf == 3 ? 1 : 2;
+			sv = cf == 1 ? 2 : 1;
 		}
 		if (matriz == 1)
 			kr = 0.2126, kb = 0.0722;
@@ -527,8 +662,7 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 		}
 		cmed = 1 << (bdc - 1);
 		cesc = completo ? 1.0 / ((1 << bdc) - 1) : 1.0 / (224 << (bdc - 8));
-		if (w > 0 && hh > 0 && w <= MM_MAX_LADO && hh <= MM_MAX_LADO && bd >= 8 && bd <= 16 && py && (gris || cf == de265_chroma_mono || (pb && pr))
-		    && (*px = malloc((size_t)w * hh * 4))) {
+		if ((*px = malloc((size_t)w * hh * 4))) {
 			for (y = 0; y < hh; y++) {
 				uint32_t *o = *px + (size_t)y * w;
 
@@ -536,10 +670,10 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 					double Y, Cb = 0, Cr = 0, R, G, B;
 					int ri, gi, bi;
 
-					if (bd > 8)
-						Y = ((const uint16_t *)(py + (size_t)y * sy))[x];
+					if (b == 2)
+						Y = ((const uint16_t *)py)[(size_t)y * w + x];
 					else
-						Y = py[(size_t)y * sy + x];
+						Y = py[(size_t)y * w + x];
 					if (gris) {
 						int v = (int)(Y * 255.0 / maxv + 0.5);
 
@@ -551,12 +685,16 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 					if (pb) {
 						int cx = x / sx, cy = y / sv;
 
-						if (bdc > 8) {
-							Cb = ((const uint16_t *)(pb + (size_t)cy * scb))[cx];
-							Cr = ((const uint16_t *)(pr + (size_t)cy * scr))[cx];
+						if (cx >= can)
+							cx = can - 1;
+						if (cy >= cal)
+							cy = cal - 1;
+						if (bc == 2) {
+							Cb = ((const uint16_t *)pb)[(size_t)cy * can + cx];
+							Cr = ((const uint16_t *)pr)[(size_t)cy * can + cx];
 						} else {
-							Cb = pb[(size_t)cy * scb + cx];
-							Cr = pr[(size_t)cy * scr + cx];
+							Cb = pb[(size_t)cy * can + cx];
+							Cr = pr[(size_t)cy * can + cx];
 						}
 						Cb = (Cb - cmed) * cesc;
 						Cr = (Cr - cmed) * cesc;
@@ -577,9 +715,8 @@ static int hevc_item(heif *h, const item *t, const colores *cl, int gris, uint32
 			*al = hh;
 			r = 0;
 		}
-		de265_release_next_picture(ctx);
+		free(planos);
 	}
-	de265_free_decoder(ctx);
 	return r;
 }
 
@@ -601,6 +738,12 @@ typedef struct {
 static void *hilo_rejilla(void *a)
 {
 	rejilla *g = a;
+	ayudante ay;
+
+	if (abre_ayudante(&ay)) {
+		__sync_fetch_and_add(&g->fallos, 1);
+		return NULL;
+	}
 
 	for (;;) {
 		int k, w, hh, x0, y0, y, cw;
@@ -613,7 +756,7 @@ static void *hilo_rejilla(void *a)
 		if (k >= g->n)
 			break;
 		t = busca_item(g->h, g->ids[k]);
-		if (!t || strcmp(t->tipo, "hvc1") || hevc_item(g->h, t, g->cl, g->gris, &px, &w, &hh)) {
+		if (!t || strcmp(t->tipo, "hvc1") || hevc_item(g->h, t, g->cl, g->gris, &ay, &px, &w, &hh)) {
 			__sync_fetch_and_add(&g->fallos, 1);
 			continue;
 		}
@@ -632,6 +775,7 @@ static void *hilo_rejilla(void *a)
 				memcpy(g->lienzo + (size_t)(y0 + y) * g->an + x0, px + (size_t)y * w, (size_t)cw * 4);
 		free(px);
 	}
+	cierra_ayudante(&ay);
 	return NULL;
 }
 
@@ -714,7 +858,16 @@ static int lee_imagen(heif *h, const item *t, const colores *cl, int gris, uint3
 	if (nivel > 2)
 		return -1;
 	if (!strcmp(t->tipo, "hvc1"))
-		return hevc_item(h, t, cl, gris, px, an, al);
+	{
+		ayudante ay;
+		int r;
+
+		if (abre_ayudante(&ay))
+			return -3;
+		r = hevc_item(h, t, cl, gris, &ay, px, an, al);
+		cierra_ayudante(&ay);
+		return r;
+	}
 	if (!strcmp(t->tipo, "grid"))
 		return grid_item(h, t, cl, gris, px, an, al);
 	return -1;
@@ -869,7 +1022,12 @@ int heif_lee(const uint8_t *d, uint32_t n, mm_imagen *im, char *err, int cabe)
 		goto fin;
 	}
 	if (lee_imagen(&h, t, &cl, 0, &px, &an, &al, 0)) {
-		falla(&h, "no se puede descodificar el HEVC de la foto HEIC");
+		char ra[700];
+
+		if (ruta_ayudante(ra, sizeof ra))
+			falla(&h, "falta el ayudante DE265 (el que lee el HEVC de las fotos HEIC)");
+		else
+			falla(&h, "no se puede descodificar el HEVC de la foto HEIC");
 		goto fin;
 	}
 	/* clap: el recorte limpio (centrado) */

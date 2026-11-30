@@ -6,7 +6,8 @@
 #   libwebp 1.6.0        terceros/libwebp        (leer, escribir, animadas)
 #   dav1d 1.5.4          terceros/dav1d          (AV1, en C)
 #   libavif 1.4.2        terceros/libavif        (AVIF, con dav1d)
-#   libde265 1.1.3       terceros/libde265       (HEVC, para HEIC: heif.c)
+#   libde265 1.1.3       terceros/libde265       (HEVC, para HEIC: aparte, en
+#                        libde265.so.0 y el ayudante DE265; ver abajo)
 #   libjpeg-turbo 3.2.1  terceros/libjpeg-turbo  (JPEG; sin SIMD)
 #   zlib 1.4             terceros/zlib           (para escribir PNG)
 # hispa64: con el compilador cruzado (build/cruzado); las que ya ha hecho
@@ -14,8 +15,9 @@
 # tal cual y no se tocan nunca; las que no estén, en build/mm-h64/.
 # anfitrion: con el gcc del anfitrión (para las pruebas con ASan), en
 # build/mm-anf/; JPEG y zlib, las del sistema (-ljpeg -lz).
-# Las dos últimas líneas: «inc: -I...» (las cabeceras) y «libs: ...» (lo que
-# hay que enlazar, con -lstdc++ y -lm). Sin «make -j».
+# Las tres últimas líneas: «de265: DE265 libde265.so.0» (las rutas: van en la
+# unidad, al lado de los programas), «inc: -I...» (las cabeceras) y «libs:
+# ...» (lo que hay que enlazar; sin libde265). Sin «make -j».
 set -e
 MODO=${1:?uso: hazlibs.sh hispa64|anfitrion}
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -104,6 +106,22 @@ haz de265 libde265.a "$TE/libde265/LEEME.txt" "" "$DEF" \
        image-io image intrapred md5 motion nal-parser nal pps quality refpic sao scan sei slice sps threads transform util visualize vps vui; do echo "$DE/$f.cc"; done) \
   "$DE/x86/sse.cc" "$DE/x86/sse-motion.cc@-msse4.1" "$DE/x86/sse-dct.cc@-msse4.1" "$DE/x86/sse-intrapred.cc@-msse4.1" "$DE/x86/sse-deblk.cc@-msse4.1" \
   "$DE/x86/transform-avx2.cc@-mavx2"
+# [licencia] libde265 NO va dentro de nuestros programas: como biblioteca
+# compartida (libde265.so.0, sustituible: lo que pide la LGPL-3.0) y el
+# ayudante DE265 (de265ayuda.c, enlazado con ella), al que heif.c le habla
+# por un socket. Así el Mirador, Pintura y el Reproductor siguen siendo
+# GPL-2.0 o posterior. (libstdc++, dentro de la .so: solo pide la de C)
+DO=$(dirname "$L_de265")
+if [ ! -f "$DO/libde265.so.0" ] || [ "$L_de265" -nt "$DO/libde265.so.0" ]; then
+  nice "$CXX" -shared -o "$DO/libde265.so.0" -Wl,-soname,libde265.so.0 -Wl,--whole-archive "$L_de265" -Wl,--no-whole-archive \
+    -static-libstdc++ -static-libgcc -pthread || { echo "hazlibs.sh: no se hace libde265.so.0" >&2; exit 1; }
+fi
+if [ ! -f "$DO/DE265" ] || [ "$DO/libde265.so.0" -nt "$DO/DE265" ] || [ "$AQUI/de265ayuda.c" -nt "$DO/DE265" ]; then
+  RP=""; [ "$MODO" = anfitrion ] && RP="-Wl,-rpath,$DO"
+  # shellcheck disable=SC2086
+  nice "$CC" -O2 -Wall -o "$DO/DE265" "$AQUI/de265ayuda.c" -I"$TE/libde265" "$DO/libde265.so.0" $RP || { echo "hazlibs.sh: no se hace DE265" >&2; exit 1; }
+fi
+echo "de265: $DO/DE265 $DO/libde265.so.0"
 INC="-I$WB/src -I$AV/include -I$DV/include -I$TE/libde265 -I$TE/stb"
 if [ "$MODO" = hispa64 ]; then
   # ---- libjpeg-turbo y zlib (lo mismo que libs/hazimg.sh) ----
@@ -123,8 +141,8 @@ if [ "$MODO" = hispa64 ]; then
   haz libjpeg libjpeg.a "$J/LEEME.txt" "-I$J/config -I$J/src" "" $(for f in $JS; do echo "$J/src/$f.c"; done) $(for f in $JW; do echo "$J/src/wrapper/$f.c"; done)
   INC="$INC -I$Z -I$J/src -I$J/config"
   echo "inc: $INC"
-  echo "libs: $L_libwebp $L_avif $L_dav1d $L_de265 $L_libjpeg $L_zlib -lstdc++ -lm -pthread"
+  echo "libs: $L_libwebp $L_avif $L_dav1d $L_libjpeg $L_zlib -lm -pthread"
 else
   echo "inc: $INC"
-  echo "libs: $L_libwebp $L_avif $L_dav1d $L_de265 -ljpeg -lz -lstdc++ -lm -pthread"
+  echo "libs: $L_libwebp $L_avif $L_dav1d -ljpeg -lz -lm -pthread"
 fi

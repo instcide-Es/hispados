@@ -13,9 +13,10 @@ codificador; de265-version.h, hecho a mano de de265-version.h.in (lo que
 haría CMake); sin otros cambios. Se compila con
 castel/nucleo64/programas/multimedia/comun/hazlibs.sh.
 
-La licencia: LGPL-3.0 o posterior es compatible con nuestro «GPL-2.0 o
-posterior» si el conjunto (un programa estático con libde265 dentro) se
-reparte con la GPL-3.0, que es una de las «posteriores»: el código de
-Hispa-64 sigue siendo GPL-2.0 o posterior y el programa entero con
-libde265, GPL-3.0. Las fuentes están todas aquí (lo que pide la LGPL para
-volver a enlazar).
+La licencia: libde265 NO se enlaza dentro de nuestros programas (que son
+GPL-2.0 o posterior). Va como biblioteca compartida aparte, libde265.so.0
+(con su libstdc++ dentro: solo pide la biblioteca de C), y la usa solo el
+ayudante DE265 (multimedia/comun/de265ayuda.c), un programa aparte al que
+heif.c le habla por un socket. Lo que pide la LGPL-3.0: las fuentes, aquí, y
+que la biblioteca se pueda cambiar por otra: basta con poner otra
+libde265.so.0 (la misma API) en la unidad.

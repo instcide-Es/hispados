@@ -6999,17 +6999,22 @@ vídeo)».
   con `heif.c` (el contenedor HEIF, nuestro: `meta`, `iinf`, `iloc`, `iref`,
   `iprp`, `idat`; las rejillas de los iPhone, la transparencia «auxl», `clap`,
   `irot` e `imir`, los colores de `colr nclx` o del HEVC, el EXIF) y
-  **libde265 1.1.3** para el HEVC (un descodificador por trozo, los trozos en
-  4 hilos). Escribir: PNG (stb_image_write con zlib), JPEG (libjpeg-turbo) y
+  **libde265 1.1.3** para el HEVC, en el ayudante DE265 (abajo; los trozos,
+  en 4 hilos con un ayudante cada uno). Escribir: PNG (stb_image_write con zlib), JPEG (libjpeg-turbo) y
   WebP (con y sin pérdida). Las bibliotecas que ya hizo Ladybird
   (`build/<nombre>-obj`) se usan tal cual y no se tocan; libde265 y las que
   falten, en `build/mm-h64` (`multimedia/comun/hazlibs.sh hispa64`); las del
   anfitrión, en `build/mm-anf` (`hazlibs.sh anfitrion`).
-- **libde265 es LGPL-3.0 o posterior**: con nuestro «GPL-2.0 o posterior», el
-  programa entero (estático) se reparte con la GPL-3.0, que es una de las
-  «posteriores»; las fuentes, todas en `terceros/libde265` (lo dice su
-  LEEME y el del Mirador). No hay descodificador de HEVC libre con licencia
-  más abierta (el de FFmpeg es LGPL-2.1, pero no se puede sacar suelto).
+- **libde265 es LGPL-3.0 o posterior, y va aparte**: ni el Mirador ni Pintura
+  ni el Reproductor la llevan dentro (siguen siendo GPL-2.0 o posterior). Va
+  como biblioteca compartida, `libde265.so.0` (sustituible: lo que pide la
+  LGPL), con un ayudante pequeño, **DE265** (`multimedia/comun/de265ayuda.c`,
+  dinámico con ld-musl): `heif.c` le pasa los NAL de cada trozo por un
+  `socketpair` (su descriptor 3; `send` con `MSG_NOSIGNAL`) y recibe los
+  planos Y, Cb y Cr (lo que dice se comprueba: no se fía de él); los colores
+  los pasa `heif.c`. Un ayudante por hilo en las rejillas. Sin DE265, las HEIC
+  dicen «falta el ayudante DE265» y lo demás va. `hazmultimedia.sh` deja
+  `DE265` y `libde265.so.0` en la unidad (con `MULTIMEDIA=1`).
 - **EXIF**, nuestro (`multimedia/comun/exif.c`): la cámara, el objetivo, la
   fecha, la exposición, la distancia focal, el flash y el GPS, con cada
   desplazamiento comprobado.

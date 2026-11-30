@@ -1446,7 +1446,7 @@ static void abre_menu(int x, int y)
 static void acerca(void)
 {
 	dice("mirador: Mirador de Hispa-64 (JPEG, PNG, GIF, BMP, TGA, PSD, PNM, WebP, AVIF y HEIC)");
-	snprintf(ayuda_txt, sizeof ayuda_txt, "Mirador de Hispa-64 — Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (con libde265: GPL-3.0)");
+	snprintf(ayuda_txt, sizeof ayuda_txt, "Mirador de Hispa-64 — Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (las fotos HEIC, con el ayudante DE265 y libde265, LGPL-3.0)");
 	sucio = 1;
 }
 

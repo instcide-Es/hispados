@@ -2,8 +2,7 @@ El Mirador de Hispa-64 (el paquete «multimedia»)
 ================================================
 
 El visor de fotos. Copyright (C) 2026 Carlos Sanz y contribuidores.
-GPL-2.0 o posterior (el programa entero, con libde265 dentro: GPL-3.0; ver
-abajo).
+GPL-2.0 o posterior.
 
   MIRADOR [--oscuro|--claro] [--galeria] [--datos] [--sin-animacion] [FOTO | CARPETA]
 
@@ -41,7 +40,15 @@ terceros/ del código fuente):
   libjpeg-turbo 3.2.1 (BSD, IJG y zlib), libwebp 1.6.0 (BSD-3), libavif 1.4.2
   (BSD-2) con dav1d 1.5.4 (BSD-2), zlib, stb_image y stb_image_write (dominio
   público o MIT), las letras DejaVu (licencia de Bitstream Vera), y
-  libde265 1.1.3 (LGPL-3.0 o posterior), que descodifica el HEVC de las
-  fotos HEIC. Por libde265, el programa entero se reparte con la GPL-3.0
-  (una de las «posteriores» de nuestra GPL-2.0); las fuentes, todas en el
-  código.
+  y nada más.
+
+Las fotos HEIC: el HEVC de dentro lo descodifica libde265 1.1.3 (LGPL-3.0 o
+posterior), que NO va dentro del Mirador: va aparte, como biblioteca
+compartida (libde265.so.0, en la unidad), con un ayudante pequeño, DE265
+(castel/nucleo64/programas/multimedia/comun/de265ayuda.c, GPL-2.0 o
+posterior), al que el Mirador le pasa el HEVC por un socket y que le
+devuelve los planos de la imagen. Así el Mirador sigue siendo GPL-2.0 o
+posterior, y la LGPL se cumple: libde265.so.0 se puede cambiar por otra
+(la misma API de libde265) sin tocar nada más. Sin DE265, todo va menos las
+HEIC, que dicen «falta el ayudante DE265». Las fuentes de libde265, enteras,
+en terceros/libde265.
