@@ -595,9 +595,11 @@ class Escritorio:
         # que se manda al ratón a medias se pierde en QEMU (al reiniciarse la
         # tableta, QEMU olvida su posición: el clic llegaba en 0,0 y el menú no
         # se abría; se vio en el PC, más rápido que el servidor)
-        self.paso(r'^Suspender: todo en marcha otra vez', 60, d, 'reanudar del todo')
-        if self.q.espera(r'^USB: se ha desenchufado', 2, d):
-            self.paso(r'^USB: se ha enchufado', 30, d, 'la tableta USB, de vuelta')
+        # (sin «^»: lo que escribe el núcleo al volver se mezcla a veces con una
+        # línea ESTADO, que sale a la vez por el puerto serie)
+        self.paso(r'Suspender: todo en marcha otra vez', 60, d, 'reanudar del todo')
+        if self.q.espera(r'USB: se ha desenchufado', 2, d):
+            self.paso(r'USB: se ha enchufado', 30, d, 'la tableta USB, de vuelta')
         time.sleep(3)
         return estado_q
 
