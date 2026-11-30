@@ -7085,3 +7085,22 @@ ICO con el ImageMagick 7 del PC: traída la de `pentium-0816`), Reproductor
 de Pentium; la radio con un servidor de prueba; los podcasts; el vídeo
 frente a ffmpeg; el contraste). Las capturas, en
 `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/{Mirador,Pintura,Reproductor}-64/`.
+
+Dentro de Hispa-64 (`prueba_multimedia.sh`; la imagen hecha en el PC de
+Albinyana con `MULTIMEDIA=1`, 6 bien de 6): MIRADOR con la foto HEIC en
+rejilla (el ayudante DE265 en 4 hilos; el pantallazo con los colores en su
+sitio), las miniaturas de la carpeta, la galería y abrir desde ella; PINTURA
+y REPRODUC con su ventana de hoy. Los tiempos: en el PC, sin KVM (su usuario
+no puede abrir `/dev/kvm`: QEMU emula), la HEIC tarda 7,3 s y las 8
+miniaturas 10,6 s; en el servidor con KVM, 159–281 ms y 504–553 ms (en el
+anfitrión, con ASan, 72 ms y 238 ms). Los binarios, sin símbolos: MIRADOR
+2,4 MB, PINTURA 2,7 MB, REPRODUC 3,0 MB, DE265 16 KB y libde265.so.0.
+
+**Una parada del núcleo** (no es de la multimedia, pero la saca): en una
+de las capturas (el servidor a carga 25, 4 procesadores con KVM) Hispa-64 se
+paró con «un procesador no contesta al aviso de vaciar su TLB»
+(`Smp64.derriba_espacio` ← `Espacios.quita_rango` ← `Sistema.desmapea_`,
+mientras el Mirador hacía sus miniaturas y arrancaba los ayudantes en
+varios hilos). Repetida, no salió. La serie, en
+`Capturas/Mirador-64/serie/qemu-heic-claro-parada-TLB.serie.txt`: para
+quien lleve el planificador y el APIC (0.13.3) o `h64-estable`.
