@@ -141,7 +141,7 @@ pantalla p2
 esta p2 "Hispa-8086 versión 0.17" "VER: "
 escribe "limpiar"; escribe "dir *.sys"; escribe "dir h*.*"; escribe "dir c*.com"; escribe "dir"
 pantalla p2
-esta p2 "26 archivos, " "DIR (con CONFIG86.BIN, 0.17): "
+esta p2 "27 archivos, " "DIR (con CONFIG86.BIN, 0.17, y VELOCIDA.COM): "
 escribe "limpiar"; escribe "dir *.sys"; escribe "dir h*.*"; escribe "dir c*.com"
 pantalla p2
 esta p2 "NUCLEO86.SYS" "DIR: "
@@ -758,6 +758,7 @@ apaga
 . prueba/partes_16.sh
 . prueba/partes_instalar.sh
 . prueba/partes_drivers.sh
+. prueba/partes_velocidad.sh
 PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes"
 PARTES="$PARTES pluma pluma_grande pluma_oficina"     # (PLUMA, del disquete de Oficina)
 PARTES="$PARTES cuentas cuentas_pantalla cuentas_ordenar cuentas_grande fat_sectores"     # (CUENTAS, del disquete de Oficina)
@@ -766,6 +767,7 @@ PARTES="$PARTES espanol instalar instalar2"     # (el teclado español al arranc
 PARTES="$PARTES auditoria1 auditoria_cuentas auditoria_editar auditoria_pasar auditoria_entorno auditoria_pluma auditoria_basic auditoria_revisar auditoria_bpb auditoria_ruta auditoria_sistema auditoria_xcopiar auditoria_cuentas2 auditoria_save auditoria_bajos"     # (los arreglos de la auditoría de la 0.14)
 PARTES="$PARTES auditoria2_nombres auditoria2_instalar auditoria2_device auditoria2_abierto auditoria2_ordenes auditoria2_dirmalo auditoria2_fichas cfg86 cfg86_malo"     # (los arreglos de la segunda vuelta de la auditoría: prueba/partes_16.sh)
 PARTES="$PARTES drivers drivers_ansi drivers_red drivers_raton drivers_srdisk"     # (los controladores de DOS y la red: prueba/partes_drivers.sh)
+PARTES="$PARTES velocidad"     # (VELOCIDA, la velocidad real del equipo: prueba/partes_velocidad.sh)
 [ -n "${MAS_SH:-}" ] && . "$MAS_SH"     # (para probar a mano: más partes, de otro archivo)
 for parte in ${SOLO:-$PARTES}; do p_$parte; done
 n_ok=$(grep -c '^  OK' $T/salida.txt); n_fail=$(grep -c '^  FAIL' $T/salida.txt)

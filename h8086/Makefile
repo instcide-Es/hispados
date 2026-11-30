@@ -88,6 +88,11 @@ $(B)/TECLADO.COM: ordenes/teclado.asm | $(B)
 $(B)/DISCORAM.SYS: ordenes/discoram.asm | $(B)
 	$(CP437) $< $(B)/gen/discoram.asm && $(NASM) -f bin -o $@ $(B)/gen/discoram.asm
 
+# VELOCIDA, la velocidad real del equipo (ordenes/velocida.asm; las
+# referencias del XT las saca prueba/velocidad_xt.py)
+$(B)/VELOCIDA.COM: ordenes/velocida.asm | $(B)
+	$(CP437) $< $(B)/gen/velocida.asm && $(NASM) -f bin -l $(B)/gen/velocida.lst -o $@ $(B)/gen/velocida.asm
+
 $(B)/MAS.COM: ordenes/mas.asm | $(B)
 	$(CP437) $< $(B)/gen/mas.asm && $(NASM) -f bin -o $@ $(B)/gen/mas.asm
 
@@ -164,7 +169,7 @@ $(B)/PAQUETE.COM: prueba/paquete.asm | $(B)
 $(B)/LEEME.TXT: LEEME.TXT | $(B)
 	$(CP437) $< $(B)/gen/leeme.tmp && sed 's/$$/\r/' $(B)/gen/leeme.tmp > $@
 
-ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/CONFIG86.BIN $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/INSTALAR.COM $(B)/MENU.COM $(B)/BASIC.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
+ARCHIVOS = $(B)/NUCLEO86.SYS $(B)/CONFIG86.BIN $(B)/COMMAND.COM $(B)/PASAR.COM $(B)/FORMATEA.COM $(B)/SISTEMA.COM $(B)/PARTIR.COM $(B)/MAS.COM $(B)/ORDENAR.COM $(B)/REVISAR.COM $(B)/ETIQUETA.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/XCOPIAR.COM $(B)/DISCORAM.SYS $(B)/EDITAR.COM $(B)/TECLADO.COM $(B)/INSTALAR.COM $(B)/MENU.COM $(B)/BASIC.COM $(B)/VELOCIDA.COM $(B)/HOLA.COM $(B)/ARCH.COM $(B)/EXE.EXE $(B)/LEEME.TXT AUTOEXEC.BAT prueba/LOTE.BAT
 
 # el disquete: se le da formato (mformat rellena la BPB), se le pone nuestro
 # sector de arranque conservando esa BPB, y se copian los archivos
