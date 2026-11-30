@@ -4,7 +4,7 @@
 # en Hispa-64 de verdad (QEMU, q35, UEFI, 1280 x 800, la tableta USB, la red
 # de usuario: el anfitrión es 10.0.2.2), contra el servidor de pruebas del
 # Correo en el anfitrión (en su grupo: setsid, y kill -- -PGID al acabar).
-# En el intérprete: CORREO --importa-autoridad /CA.PEM, la cuenta (IMAP y
+# En el intérprete: CORREO --importa-autoridad /sata1/CA.PEM (un disco FAT aparte), la cuenta (IMAP y
 # SMTP con TLS) y «al-dia»; luego «VENTANAS CORREO=--bandeja CORREO»: la
 # lista, un mensaje, buscar, el aviso del correo nuevo (lo manda el
 # anfitrión: IDLE y la notificación del escritorio) y escribir con el
@@ -40,11 +40,17 @@ trap para EXIT
 [ -s "$SV/puertos" ] || { ko "el servidor de pruebas no arranca"; echo "$BIEN bien, $MAL mal"; exit 1; }
 eval "$(sed 's/^/P_/' "$SV/puertos")"
 # la imagen: los programas y la autoridad de prueba en la unidad
-mkdir -p "$W/prog"; cp "$P"/* "$W/prog/"; cp "$SV/raiz.pem" "$W/prog/CA.PEM"
+mkdir -p "$W/prog"; cp "$P"/* "$W/prog/"
+# la autoridad de prueba (nueva en cada vuelta), en un disco FAT aparte: /sata1/CA.PEM
+truncate -s 34M "$W/ca.img" && mkfs.fat -F 32 -n CA "$W/ca.img" > /dev/null && MTOOLS_SKIP_CHECK=1 mcopy -i "$W/ca.img" "$SV/raiz.pem" ::/CA.PEM
 export MTOOLS_SKIP_CHECK=1
+# (IMAGEN=hispa64.img: una ya hecha con estos programas y CA.PEM, p. ej. en
+# otro equipo sin los módulos de GRUB; si no, imagen.sh)
+if [ -n "${IMAGEN:-}" ]; then mkdir -p "$W/img"; cp "$IMAGEN" "$W/img/hispa64.img"; else
 PROGS_DE="$W/prog" nice "$N64/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa" > "$W/img.txt" 2>&1 \
   || { ko "imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; echo "$BIEN bien, $MAL mal"; exit 1; }
-KVM=""; [ -c /dev/kvm ] && KVM="-enable-kvm -cpu host"
+fi
+KVM=""; F=4; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host" && F=1   # (sin KVM, los plazos por 4)
 envia_anfitrion() {   # ASUNTO: luis manda un correo a ana (desde el anfitrión, con el Correo de Linux si está)
   python3 -I - "$P_smtps" "$SV/raiz.pem" "$1" <<'PY'
 import smtplib, ssl, sys
@@ -61,30 +67,31 @@ arranca() {   # TEMA: arranca Hispa-64 y hace todo; deja los pantallazos
   [ "$tema" = oscuro ] && op="=--oscuro"
   rm -f "$se" "$m" "$q"; cp $OVMF_V "$W/vars.fd"
   # shellcheck disable=SC2086
-  timeout 600 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+  timeout $(( 600 * F )) qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
+    -drive file="$W/ca.img",format=raw,if=none,id=d1,snapshot=on -device ide-hd,drive=d1,bus=ide.1 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$se" \
     -monitor unix:"$m",server,nowait -qmp unix:"$q",server,nowait -no-reboot -nic user,model=e1000 -rtc base=localtime > /dev/null 2>&1 &
   QPID=$!
-  espera() { for i in $(seq 1 $(( $2 * 5 ))); do serie "$se" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }
+  espera() { for i in $(seq 1 $(( $2 * 5 * F ))); do serie "$se" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }
   teclas() { python3 -I "$N64/programas/teclas.py" "$m" "$@" 2> /dev/null; sleep 0.3; }
   foto() { python3 -I "$N64/pantallazo.py" foto "$m" "$W/$1.ppm" 2> /dev/null; convert "$W/$1.ppm" "$S/$1.png" 2> /dev/null; }
   espera "^/.*> " 150 || return 1
   sleep 1
-  teclas "CORREO --importa-autoridad /CA.PEM{intro}"; espera "autoridades de /CA.PEM" 60
+  teclas "CORREO --importa-autoridad /sata1/CA.PEM{intro}"; espera "autoridades de /sata1/CA.PEM" 60
   teclas "CORREO --orden cuenta ana@prueba.test secreta1 10.0.2.2 $P_imaps tls 10.0.2.2 $P_smtps tls{intro}"; espera "^Cuenta 1: ana@prueba.test" 60
   teclas "CORREO --orden al-dia{intro}"; espera "^Bandeja de entrada: [0-9]* mensajes" 120 || return 1
   teclas "VENTANAS CORREO=--bandeja CORREO$op{intro}"; espera "^correo: lista (" 120 || return 1
   espera "bandeja: mirando" 60
-  sleep 4; foto "correo-lista-$tema"
-  teclas "{abajo}"; sleep 3; foto "correo-mensaje-$tema"
+  sleep $(( 4 * F )); foto "correo-lista-$tema"
+  teclas "{abajo}"; sleep $(( 3 * F )); foto "correo-mensaje-$tema"
   teclas "{ctrl-b}"; sleep 0.5; teclas "caso 4"; sleep 2; foto "correo-busca-$tema"; teclas "{esc}"; sleep 1
   envia_anfitrion "Reunión del lunes (de $tema)" > "$W/envia-$tema.txt" 2>&1
   espera "VENTANAS: aviso de Correo" 120 && { sleep 1.5; foto "correo-aviso-$tema"; }
   teclas "{ctrl-n}"; espera "^correo: escribiendo" 30
   sleep 1
   teclas "luis@prueba.test{tab}Año nuevo: ñ \\ @ ($tema){tab}Hola, Luis: ñandú, barra \\ y arroba @."
-  sleep 7; foto "correo-escribir-$tema"
+  sleep $(( 7 * F )); foto "correo-escribir-$tema"
   teclas "{ctrl-e}"; espera "^correo: enviado" 60
   sleep 2; foto "correo-enviado-$tema"
   kill "$QPID" 2> /dev/null; wait "$QPID" 2> /dev/null; QPID=""
