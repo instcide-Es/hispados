@@ -18,6 +18,8 @@
  *   tamano AN AL             la ventana cambia de tamaño
  *   captura NOMBRE           la ventana, a OFI_CAPTURAS/NOMBRE.ppm
  *   marca TEXTO              lo dice (para saber por dónde va)
+ *   pasa N                   [Oficina 64] el reloj (so_tics) adelanta N segundos
+ *                            (y un plazo de so_lee_suceso_plazo se cumple)
  *   cerrar                   el botón de cerrar
  *
  * Al acabarse el guion, cerrar (tres veces lo más; luego se acaba).
@@ -281,12 +283,15 @@ int so_argumentos(char *d, int cabe)
 	return (int)largo(d);
 }
 
+static u32 adelanto;	/* [Oficina 64] lo que ha adelantado «pasa» */
+static int pasa_pendiente;
+
 u32 so_tics(void)
 {
 	struct timespec t;
 
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+	return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000) + adelanto;
 }
 
 u32 so_hz(void)
@@ -634,6 +639,12 @@ static int lee_guion(void)
 			captura(l + 8);
 			continue;
 		}
+		if (empieza(l, "pasa ")) {
+			adelanto += (u32)atoi(l + 5) * 1000u;
+			pasa_pendiente = 1;
+			fprintf(stderr, "pasa: %s s\n", l + 5);
+			return 1;
+		}
 		if (empieza(l, "marca ")) {
 			fprintf(stderr, "marca: %s\n", l + 6);
 			continue;
@@ -676,6 +687,23 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 	if (s->clase == SO_TECLA || s->clase == SO_BAJA)
 		mods_ahora = s->mods;
 	return 1;
+}
+
+/* [Oficina 64] aquí no se espera de verdad: un «pasa» del guion cumple el plazo */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms)
+{
+	int r;
+
+	(void)ms;
+	if (pasa_pendiente) {
+		pasa_pendiente = 0;
+		memset(s, 0, sizeof *s);
+		return 0;
+	}
+	r = so_lee_suceso(v, s, 1);
+	if (!r)
+		pasa_pendiente = 0;
+	return r;
 }
 
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta)

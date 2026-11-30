@@ -670,6 +670,32 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 	return 1;
 }
 
+/* [Oficina 64] esperar un suceso, con un plazo */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms)
+{
+	u32 t0 = so_tics();
+
+	for (;;) {
+		hv_ventana *h;
+		u32 visto, pasado;
+
+		if (v < 1 || v > MAX_V || !V[v].h)
+			return 0;
+		h = V[v].h;
+		visto = h->ev_aviso;
+		if (h->ev_toma != h->ev_pon)
+			return so_lee_suceso(v, s, 0);
+		pasado = so_tics() - t0;
+		if (pasado >= ms) {
+			memset(s, 0, sizeof *s);
+			return 0;
+		}
+		if (ctl->servidor > 0 && kill(ctl->servidor, 0) && errno == ESRCH)
+			return so_lee_suceso(v, s, 1);
+		hv_espera(&h->ev_aviso, visto, (int)(ms - pasado > 1000 ? 1000 : ms - pasado));
+	}
+}
+
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta)
 {
 	hv_ventana *h;

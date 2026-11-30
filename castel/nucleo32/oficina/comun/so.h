@@ -133,6 +133,10 @@ void so_pantalla(int *an, int *al);
 void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso);
 /* el suceso siguiente (1; 0 si no hay). Con «espera», hasta que llegue uno */
 int so_lee_suceso(int v, so_suceso *s, int espera);
+/* [Oficina 64] como so_lee_suceso con «espera», pero hasta «ms»
+ * milésimas como mucho (0 si no llega ninguno): para el guardado
+ * automático. Solo en Hispa-64 y en el anfitrión (con OFI_HOY) */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms);
 /* un menú emergente del sistema: las opciones (UTF-8) separadas por «|», «-»
  * es una raya; un bit por opción en gris. Lo elegido llega como SO_MENU */
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta);

@@ -443,25 +443,54 @@ int vs_en(int x, int y, u32 *f, u32 *c, int *i)
 static void rotulo(lienzo *l, int x, int y, int an, int al, const char *t, int elegido, int todo)
 {
 	u32 fondo = todo ? 0x9DB4D6 : elegido ? 0xC9D6EA : 0xE9EDF3;
-	int w = lz_ui_ancho(t);
+	int w = lz_ui_ancho(t), hoy = ui_hoy();
 
 	if (an <= 0 || al <= 0)
 		return;
+	if (hoy)
+		fondo = todo ? ui_mezcla(ui_t->cabecera_elegida, UI_ACENTO, 60) : elegido ? ui_t->cabecera_elegida : ui_t->cabecera;
 	lz_rect(l, x, y, an, al, fondo);
-	lz_raya_v(l, x + an - 1, y, al, 0xA8B3C4);
-	lz_raya_h(l, x, y + al - 1, an, 0xA8B3C4);
+	lz_raya_v(l, x + an - 1, y, al, hoy ? UI_RAYA : 0xA8B3C4);
+	lz_raya_h(l, x, y + al - 1, an, hoy ? UI_RAYA : 0xA8B3C4);
 	if (elegido) {
 		/* (hundido y en negrita: no solo el color) */
-		lz_raya_h(l, x, y, an, 0x7A8699);
-		lz_raya_v(l, x, y, al, 0x7A8699);
+		if (hoy) {
+			/* (de hoy: una raya gruesa del acento en el lado de las celdas) */
+			if (an > al)
+				lz_rect(l, x, y + al - 3, an, 3, UI_ACENTO);
+			else
+				lz_rect(l, x + an - 3, y, 3, al, UI_ACENTO);
+		} else {
+			lz_raya_h(l, x, y, an, 0x7A8699);
+			lz_raya_v(l, x, y, al, 0x7A8699);
+		}
 	}
 	lz_recorte(l, x + 1, y, an - 2, al);
 	if (elegido)
-		lz_ui_negrita(l, x + (an - lz_ui_ancho_negrita(t)) / 2, y + (al - lz_ui_alto()) / 2 + lz_ui_base(), t, 0x101820);
+		lz_ui_negrita(l, x + (an - lz_ui_ancho_negrita(t)) / 2, y + (al - lz_ui_alto()) / 2 + lz_ui_base(), t, hoy ? ui_t->cabecera_tinta : 0x101820);
 	else
-		lz_ui(l, x + (an - w) / 2, y + (al - lz_ui_alto()) / 2 + lz_ui_base(), t, 0x2A3442);
+		lz_ui(l, x + (an - w) / 2, y + (al - lz_ui_alto()) / 2 + lz_ui_base(), t, hoy ? ui_t->cabecera_tinta : 0x2A3442);
 	lz_sin_recorte(l);
 }
+
+/* [Oficina 64] el tema en las celdas (celdas.h) y el corrector */
+static void pon_tema(trozo_hoja *t)
+{
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		t->tema = 1;
+		t->fondo_auto = ui_t->celda;
+		t->tinta_auto = ui_t->celda_tinta;
+		t->color_rejilla = ui_t->rejilla;
+		t->orto = cu_orto_al_escribir;
+	}
+#else
+	(void)t;
+#endif
+}
+
+/* lo que marca (lo elegido, la activa): el azul oscuro de siempre o el acento del tema */
+#define MARCA (ui_hoy() ? UI_ACENTO : 0x1B3A6B)
 
 static void marco(lienzo *l, int x, int y, int an, int al, int g, u32 c)
 {
@@ -561,6 +590,7 @@ static void cuarto(pintor *p, lienzo *l, u32 f0, u32 c0, int x, int y, int x1, i
 	t.rejilla = !h->sin_rejilla;
 	t.comentarios = 1;
 	t.color_rejilla = 0xD4D9E1;
+	pon_tema(&t);
 	for (s = 0, f = f0; f < CU_FILAS && y + s < y1; f++)
 		s += hj_alto(h, f) * e;
 	t.f1 = f > f0 ? f - 1 : f0;
@@ -597,8 +627,8 @@ static void pinta_editor(lienzo *l)
 	if (x + an > C.g.cx + C.g.can)
 		an = C.g.cx + C.g.can - x;
 	lz_recorte(l, C.g.cx, C.g.cy, C.g.can, C.g.cal);
-	lz_rect(l, x, y, an, al, 0xFFFFFF);
-	marco(l, x - 1, y - 1, an + 2, al + 2, 2, 0x1B3A6B);
+	lz_rect(l, x, y, an, al, ui_hoy() ? ui_t->celda : 0xFFFFFF);
+	marco(l, x - 1, y - 1, an + 2, al + 2, 2, MARCA);
 	{
 		int base = y + al - 4 - (al > 24 ? (al - 20) / 2 : 0);
 
@@ -615,7 +645,7 @@ static void pinta_editor(lienzo *l)
 			so_suelta(p0);
 			so_suelta(p1);
 		}
-		lz_texto(l, cara, tam, falsas, x + 3, base, t, 0x101820);
+		lz_texto(l, cara, tam, falsas, x + 3, base, t, ui_hoy() ? ui_t->celda_tinta : 0x101820);
 		/* el cursor */
 		for (i = 0; i < (int)C.ed_cur && i < (int)C.ed_n; i++) {
 			char b[8];
@@ -628,7 +658,7 @@ static void pinta_editor(lienzo *l)
 			xc = x + 3 + (p0 ? lz_ancho(cara, tam, falsas, p0) : 0);
 			so_suelta(p0);
 		}
-		lz_rect(l, xc, y + 2, 2, al - 4, 0x101820);
+		lz_rect(l, xc, y + 2, 2, al - 4, ui_hoy() ? ui_t->celda_tinta : 0x101820);
 	}
 	lz_sin_recorte(l);
 	so_suelta(t);
@@ -664,7 +694,7 @@ void vs_pinta(lienzo *l)
 	int x1 = C.g.cx + C.g.can, y1 = C.g.cy + C.g.cal;
 
 	pt_de_lienzo(&p, l);
-	lz_rect(l, C.g.x, C.g.y, C.g.an, C.g.al, 0xFFFFFF);
+	lz_rect(l, C.g.x, C.g.y, C.g.an, C.g.al, ui_hoy() ? ui_t->celda : 0xFFFFFF);
 	/* las celdas: los cuatro cuartos */
 	cuarto(&p, l, 0, 0, C.g.cx, C.g.cy, C.g.fx, C.g.fy);
 	cuarto(&p, l, 0, h->vista_c, C.g.fx, C.g.cy, x1, C.g.fy);
@@ -702,11 +732,11 @@ void vs_pinta(lienzo *l)
 		if ((int)k == C.grafico) {
 			/* elegido: el marco y los cuadraditos de las esquinas (el de abajo a la derecha, el tamaño) */
 			lz_recorte(l, C.g.cx, C.g.cy, C.g.can, C.g.cal);
-			marco(l, gx - 1, gy - 1, gan + 2, gal + 2, 2, 0x1B3A6B);
-			lz_rect(l, gx - 3, gy - 3, 7, 7, 0x1B3A6B);
-			lz_rect(l, gx + gan - 4, gy - 3, 7, 7, 0x1B3A6B);
-			lz_rect(l, gx - 3, gy + gal - 4, 7, 7, 0x1B3A6B);
-			lz_rect(l, gx + gan - 7, gy + gal - 7, 9, 9, 0x1B3A6B);
+			marco(l, gx - 1, gy - 1, gan + 2, gal + 2, 2, MARCA);
+			lz_rect(l, gx - 3, gy - 3, 7, 7, MARCA);
+			lz_rect(l, gx + gan - 4, gy - 3, 7, 7, MARCA);
+			lz_rect(l, gx - 3, gy + gal - 4, 7, 7, MARCA);
+			lz_rect(l, gx + gan - 7, gy + gal - 7, 9, 9, MARCA);
 			lz_rect(l, gx + gan - 5, gy + gal - 5, 5, 5, 0xFFFFFF);
 			lz_sin_recorte(l);
 		}
@@ -745,25 +775,26 @@ void vs_pinta(lienzo *l)
 				t.rejilla = !h->sin_rejilla;
 				t.comentarios = 1;
 				t.color_rejilla = 0xD4D9E1;
+				pon_tema(&t);
 				pt_recorte(&q, ax, ay, aan, aal);
 				cel_pinta(&q, &t);
 				pt_vuelve(&q);
 			}
 		}
-		marco(l, x - 1, y - 1, an + 2, al + 2, 3, 0x1B3A6B);
+		marco(l, x - 1, y - 1, an + 2, al + 2, 3, MARCA);
 		if (vs_celda_rect(h->cur_f, h->cur_c, &ax, &ay, &aan, &aal) && (sel.f0 != sel.f1 || sel.c0 != sel.c1))
-			marco(l, ax, ay, aan, aal, 1, 0x1B3A6B);
+			marco(l, ax, ay, aan, aal, 1, MARCA);
 		/* el cuadradito de rellenar */
 		if (!C.editando && vs_celda_rect(sel.f1, sel.c1, &ax, &ay, &aan, &aal)) {
-			lz_rect(l, ax + aan - 4, ay + aal - 4, 8, 8, 0xFFFFFF);
-			lz_rect(l, ax + aan - 3, ay + aal - 3, 6, 6, 0x1B3A6B);
+			lz_rect(l, ax + aan - 4, ay + aal - 4, 8, 8, ui_hoy() ? ui_t->celda : 0xFFFFFF);
+			lz_rect(l, ax + aan - 3, ay + aal - 3, 6, 6, MARCA);
 		}
 		lz_sin_recorte(l);
 	}
 	/* lo que se rellena arrastrando, o adonde se mueve */
 	if ((C.arrastra == AR_RELLENO || C.arrastra == AR_MOVER) && rect_rango(C.arr_r, &x, &y, &an, &al)) {
 		lz_recorte(l, C.g.cx, C.g.cy, C.g.can, C.g.cal);
-		marco_trazos(l, x - 1, y - 1, an + 2, al + 2, 0x101820, 0);
+		marco_trazos(l, x - 1, y - 1, an + 2, al + 2, ui_hoy() ? ui_t->celda_tinta : 0x101820, 0);
 		lz_sin_recorte(l);
 	}
 	/* lo cortado: un marco de trazos */
@@ -773,7 +804,7 @@ void vs_pinta(lienzo *l)
 
 		if (op_recorte_cortado(&r, &hid) && hid == h->id && rect_rango(r, &x, &y, &an, &al)) {
 			lz_recorte(l, C.g.cx, C.g.cy, C.g.can, C.g.cal);
-			marco_trazos(l, x - 1, y - 1, an + 2, al + 2, 0x101820, (int)(so_tics() / 4));
+			marco_trazos(l, x - 1, y - 1, an + 2, al + 2, ui_hoy() ? ui_t->celda_tinta : 0x101820, (int)(so_tics() / 4));
 			lz_sin_recorte(l);
 		}
 	}
@@ -790,9 +821,9 @@ void vs_pinta(lienzo *l)
 	}
 	/* las rayas de lo inmovilizado */
 	if (h->inm_c)
-		lz_rect(l, C.g.fx - 1, C.g.cy, 2, C.g.cal, 0x26313F);
+		lz_rect(l, C.g.fx - 1, C.g.cy, 2, C.g.cal, ui_hoy() ? ui_t->celda_tinta : 0x26313F);
 	if (h->inm_f)
-		lz_rect(l, C.g.cx, C.g.fy - 1, C.g.can, 2, 0x26313F);
+		lz_rect(l, C.g.cx, C.g.fy - 1, C.g.can, 2, ui_hoy() ? ui_t->celda_tinta : 0x26313F);
 	/* la celda que se corrige */
 	pinta_editor(l);
 	/* los rótulos */

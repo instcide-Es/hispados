@@ -1,0 +1,6 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# La Oficina 64 (la de hoy: docs/64/HISPA-64.md, «La Oficina 64»): lo que se
+# añade a fuentes.lst en Hispa-64 y en el anfitrión (con -DOFI_HOY); en
+# Hispa-Pentium (hacer.sh) no va: allí no hay POSIX ni cinta.
+comun/cinta
+comun/hoy

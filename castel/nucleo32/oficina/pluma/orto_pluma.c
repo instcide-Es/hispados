@@ -7,6 +7,9 @@
 #include "ventana.h"
 #include "orto.h"
 #include "texto.h"
+#ifdef OFI_HOY
+#include "hoy.h"
+#endif
 
 static char propias[80];
 
@@ -18,6 +21,21 @@ void pl_orto_inicia(void)
 		"%c:\\HISPADOS\\PROGS\\DICCIO.DAT", NULL };
 	int i;
 
+#ifdef OFI_HOY
+	/* [Oficina 64] el diccionario de la unidad y las palabras propias de la
+	 * oficina (las mismas para Pluma y Cuentas: hoy.h) */
+	if (ui_hoy()) {
+		(void)r;
+		(void)u;
+		(void)sitios;
+		(void)i;
+		if (hoy_carga_diccionario())
+			hoy_lee_propias();
+		else
+			dice("pluma: sin diccionario: no se revisa la ortografía");
+		return;
+	}
+#endif
 	for (i = 0; sitios[i] && !orto_hay(); i++) {
 		fmt(r, sizeof r, sitios[i], u);
 		if (orto_carga_archivo(r))
@@ -100,6 +118,15 @@ void pl_orto_anade(const u32 *pal, u32 n)
 	u32 m;
 	char *t;
 
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		(void)m;
+		(void)t;
+		if (hoy_anade_propia(pal, n))
+			pl_aviso("No se ha podido guardar la palabra en %s", hoy_propias());
+		return;
+	}
+#endif
 	if (orto_propia(pal, n))
 		return;
 	t = orto_propias(&m);

@@ -144,6 +144,13 @@ void dlg_aviso(const char *titulo, const char *t);
 void dlg_imprimir(void);	/* [Hispa-64, etapa 11 a] por IPP (IMPRIMIR) o a PDF */
 #endif
 void dlg_guardar_cambios(int orden);
+#ifdef OFI_HOY
+#include "hoy.h"
+/* [Oficina 64] la copia de recuperación de otra vez: preguntar, y abrirla */
+void dlg_recuperar(const rec_pendiente *r);
+void cu_recupera(rec_pendiente *r);
+extern int cu_orto_al_escribir;
+#endif
 void dlg_abrir(int modo);	/* 0 abrir, 1 guardar como, 2 exportar a PDF */
 void dlg_formato_celdas(int pestana);
 void dlg_buscar(int reemplazar);

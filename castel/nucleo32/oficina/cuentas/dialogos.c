@@ -264,6 +264,47 @@ void dlg_aviso(const char *titulo, const char *t)
 	dice("cuentas: aviso «%s»: %s", titulo, t);
 }
 
+#ifdef OFI_HOY
+/* [Oficina 64] una copia que quedó de otra vez: ¿abrirla? */
+#define B_TIRAR 4
+static rec_pendiente rec_p;
+static char rec_txt[700];
+
+static void al_recuperar(int id)
+{
+	if (id == B_ACEPTAR)
+		cu_recupera(&rec_p);
+	else if (id == B_TIRAR) {
+		rec_descarta(&rec_p);
+		cu_aviso("Copia tirada");
+	} else
+		cu_aviso("La copia sigue guardada: se ofrecerá la próxima vez");
+}
+
+void dlg_recuperar(const rec_pendiente *r)
+{
+	int an;
+	char t[400];
+
+	rec_p = *r;
+	fmt(t, sizeof t, "Cuentas guardó una copia de «%s» %s,", r->titulo[0] ? r->titulo : "un libro", r->cuando);
+	fmt(rec_txt, sizeof rec_txt, "%s\npero el libro no llegó a guardarse (se cerró antes). ¿Quiere abrirla?", t);
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	an = lz_ui_ancho("pero el libro no llegó a guardarse (se cerró antes). ¿Quiere abrirla?") + 60;
+	if (lz_ui_ancho(t) + 60 > an)
+		an = lz_ui_ancho(t) + 60;
+	if (an < 3 * (H * 6) + 60)
+		an = 3 * (H * 6) + 60;
+	nuevo_cuadro("Recuperar un libro", an, U * 3 + H + 44);
+	texto(20, 16, Q.an - 40, U * 2, rec_txt);
+	boton(B_ACEPTAR, 12, Q.al - H - 12, H * 6, "&Abrir la copia", 1);
+	boton(B_CANCELAR, 24 + H * 6, Q.al - H - 12, H * 5, "A&hora no", 0)->cancela = 1;
+	boton(B_TIRAR, Q.an - H * 5 - 12, Q.al - H - 12, H * 5, "&Tirarla", 0);
+	abre(al_recuperar);
+}
+#endif
+
 #define B_NO_GUARDAR 3
 static char pregunta[300];
 

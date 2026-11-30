@@ -1543,6 +1543,18 @@ PY
      && mdir -b -i "$T/e8fat.img" ::/DOCUMENT 2> /dev/null | grep -qi 'libro' && fsck.fat -n "$T/e8fat.img" > /dev/null 2>&1; then
     ok "etapa 8, la oficina de Hispa-Pentium con so_hispa64.c: Pluma 2 (desde el menú Inicio; escrito y guardado en FAT32: DOCUMENT/carta.PLU, $(mdir -i "$T/e8fat.img" ::/DOCUMENT/carta.PLU 2> /dev/null | grep -i carta | awk '{print $3}') octetos), Cuentas 2 (12, 30 y =A1*A2+1; guardado: $(mdir -b -i "$T/e8fat.img" ::/DOCUMENT | grep -i libro | sed 's|.*/||')), Alt+F4; fsck.fat sin quejas"
   else ko "etapa 8, Pluma o Cuentas no hacen lo que deben: página $n_plu, letra $n_plt, celdas $n_cue; $(grep -E '^pluma|^cuentas|parado' <<< "$V8" | tail -6 | paste -sd '|'); $(mdir -b -i "$T/e8fat.img" ::/DOCUMENT 2>&1 | paste -sd ' ')"; fi
+  # [Oficina 64] en Hispa-64, la oficina de hoy: la cinta, el tema claro y el
+  # diccionario de la unidad (docs/64/HISPA-64.md, «La Oficina 64»)
+  if grep -q "^pluma: tema claro, letra 14" <<< "$V8" && grep -q "^pluma: cinta: y=" <<< "$V8" && grep -q "^pluma: diccionario /DICCIO.DAT" <<< "$V8" \
+     && grep -q "^cuentas: tema claro" <<< "$V8" && grep -q "^cuentas: cinta: y=" <<< "$V8"; then
+    ok "[Oficina 64] Pluma y Cuentas con el aspecto de hoy en Hispa-64 (la cinta: $(grep -m1 -o '^pluma: cinta: .*' <<< "$V8" | sed 's/^pluma: cinta: //' | cut -c1-80)...; el tema claro, la letra 14) y el corrector con /DICCIO.DAT"
+  else ko "[Oficina 64] Pluma y Cuentas sin el aspecto de hoy: $(grep -E '^(pluma|cuentas): (tema|cinta|diccionario|sin diccionario)' <<< "$V8" | head -4 | paste -sd '|')"; fi
+  # [Oficina 64] en el anfitrión (Linux, ASan y UBSan): los temas y su contraste, la
+  # cinta, el corrector, el guardado automático y la recuperación, el PDF al
+  # momento, el oscuro de Cuentas, y el clásico sin pedir nada (oficina/pruebas_hoy.sh)
+  if nice bash "$AQUI/../nucleo32/oficina/pruebas_hoy.sh" "$T/oficina64" > "$T/oficina64.txt" 2>&1; then
+    ok "[Oficina 64] en el anfitrión: $(tail -1 "$T/oficina64.txt" | sed 's/^== //') (los temas con el contraste de las WCAG, la cinta, el corrector, el guardado automático y la recuperación en Pluma y Cuentas, el PDF al momento, el oscuro, el clásico de Hispa-Pentium)"
+  else ko "[Oficina 64] en el anfitrión: $(grep 'MAL' "$T/oficina64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/oficina64.txt")"; fi
   # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; el CMOS en hora local), no la UTC
   RB8=$(grep -o '^VENTANAS: la barra: el reloj, las [0-9][0-9]:[0-9][0-9]$' <<< "$V8" | head -1 | grep -o '[0-9:]*$')
   RV8=0

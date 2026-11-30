@@ -21,6 +21,13 @@ typedef struct {
 	int comentarios;	/* la marca de los que tienen comentario (en la pantalla) */
 	int sin_fondo;		/* (no pintar el blanco de debajo) */
 	u32 color_rejilla;
+	/* [Oficina 64] con «tema», las celdas sin relleno van del fondo y la
+	 * tinta del tema (las del oscuro: oscuras, con la letra clara; lo de un
+	 * color propio que no se leería, con la tinta); con «orto», las faltas
+	 * de ortografía de las celdas de texto, subrayadas (solo en la pantalla) */
+	int tema;
+	u32 fondo_auto, tinta_auto;
+	int orto;
 } trozo_hoja;
 void cel_pinta(pintor *p, const trozo_hoja *t);
 
