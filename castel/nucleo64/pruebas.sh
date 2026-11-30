@@ -415,6 +415,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MRED: todo bien (126 pruebas)$" <<< "$v" && grep -q "^Programa «MRED»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MRED6: todo bien (25 pruebas)$" <<< "$v" && grep -q "^Programa «MRED6»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MUNIX: todo bien (95 pruebas)$" <<< "$v" && grep -q "^Programa «MUNIX»: acaba con el código 0, como debe" <<< "$v" \
+    && grep -q "^MPTY: todo bien (57 pruebas)$" <<< "$v" && grep -q "^Programa «MPTY»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^  SCM_RIGHTS a otro proceso (una tubería, un eventfd y un memfd hechos después del fork), MSG_CTRUNC; SCM_CREDENTIALS; memfd compartido y sus sellos; 300 pasados$" <<< "$v" \
     && grep -q "^  /tmp: 100 KB escritos, leídos y borrados; pwritev, preadv, pwritev2, preadv2 y fchown; /proc/self/exe; close_range$" <<< "$v" && grep -q "^  /tmp: FAT16 «TMP», 31,9 MB en 8179 cúmulos de 4 KB, .*; de leer y escribir$" <<< "$v" \
     && { [ -z "$MPX" ] || { grep -q "^MPOSIX: todo bien (138 pruebas)$" <<< "$v" && grep -q "^Programa «MPOSIX»: acaba con el código 0, como debe" <<< "$v" && mismas "$MPX" "$v"; }; } \
@@ -3309,5 +3310,15 @@ if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
   ok "[etapa 13] el escritorio con cuentas (UEFI): la pantalla de entrada (3; $e13a puntos de su caja); la contraseña mala, no (y 2 s); la buena (con ñ, €, @ y \\, la de la consola), entra; la cabecera del menú Inicio (con su nombre, si cabe al lado de «Instalar…» y «Suspender»); NOTAS como ella (uid 1000); «Cerrar la sesión» (y lo que le quedaba, acabado con kill(-1) como ella: U4), la entrada otra vez; carolinamaria pone su primera contraseña y entra; «Instalar…»: la contraseña de la administradora la pide VENTANAS en su pantalla (no pasa por la memoria de las ventanas: U2); la mala, nada; Esc, nada; la buena, INSTALAR como uid 0 (ve los discos: la llamada 600); [0.13.0, U2] con «BORRAR» escrito en su ventana, la contraseña otra vez, en la pantalla de VENTANAS (por el tubo que solo tiene VENTANAS); Esc: nada tocado"
 else ko "[etapa 13] el escritorio con cuentas no va (código $c, $bien13, caja $e13a): $(s13 $S | grep -E '^VENTANAS: (pantalla|entra|contraseña|menú Inicio:|arranca|sesión|la contraseña)|^ADMIN|^INSTALAR: (elegir|pregunta|pide|sin la)|^VENTANAS: confirmar|parado' | tail -6 | paste -sd '|')"; fi
 rm -f "$D13" "$D13B" "$E13"/*.part "$E13/u/hispa64.img" "$E13/u/hispa64.vdi" "$E13/vacio.img"
+# [h64-terminal] el Terminal, las terminales virtuales, la captura de pantalla y
+# las notificaciones (docs/64/HISPA-64.md, «El Terminal...»): en el anfitrión
+# (programas/terminal/pruebas_terminal.sh, con ASan y UBSan) y en QEMU con el
+# escritorio, en claro y en oscuro (capturas_terminal.sh: las capturas, en $T/terminal-cap)
+if nice bash "$AQUI/programas/terminal/pruebas_terminal.sh" "$T/terminal-anf" > "$T/terminal-anf.txt" 2>&1; then
+  ok "[h64-terminal] en el anfitrión: $(tail -1 "$T/terminal-anf.txt" | sed 's/^== //') (vt64, MPTY en Linux, el TERMINAL en claro y oscuro, los avisos)"
+else ko "[h64-terminal] en el anfitrión: $(grep 'MAL' "$T/terminal-anf.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/terminal-anf.txt")"; fi
+if [ -x "$T/prog/TERMINAL" ] && nice bash "$AQUI/capturas_terminal.sh" "$T/prog" "$T/terminal-cap" > "$T/terminal-qemu.txt" 2>&1; then
+  ok "[h64-terminal] en QEMU: $(tail -1 "$T/terminal-qemu.txt" | sed 's/^== //') (el teclado español por el Terminal hasta AVISA, pestañas, buscar, Impr Pant, Alt+Impr Pant, una zona, la lista de los avisos; claro y oscuro)"
+else ko "[h64-terminal] en QEMU: $(grep 'MAL' "$T/terminal-qemu.txt" 2> /dev/null | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/terminal-qemu.txt" 2> /dev/null)"; fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

@@ -6963,3 +6963,206 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+---
+
+## El Terminal, las terminales virtuales, la captura de pantalla y las notificaciones (h64-terminal, 30/11/2026)
+
+Lo que el plan de los ports de Hispa-64 (tanda 1 y 2) pide como piezas del
+sistema que Pentium no tenía: el **Terminal** (con lo que le faltaba al
+núcleo: las **terminales virtuales**, `/dev/ptmx` y `/dev/pts`), la
+**captura de pantalla** y las **notificaciones**. Con el estilo de la
+Oficina 64 (`h64-oficina`, que se ha juntado en esta rama: `tema.h`, `ui.c`,
+`hoy.c`); lo nuevo, en archivos nuevos.
+
+### Las terminales virtuales (`pty64.cas`)
+
+- **Con los números y las formas de Linux x86-64**, para que musl
+  (`posix_openpt`, `grantpt`, `unlockpt`, `ptsname`, `openpty`) y los
+  programas de siempre vayan tal cual: abrir `/dev/ptmx` da el lado del
+  terminal (el «maestro», la clase 30 de los descriptores) con su número N
+  (`TIOCGPTN`), cerrado hasta `unlockpt` (`TIOCSPTLCK`); `/dev/pts/N` es el
+  del programa (el «esclavo», la clase 31), y **solo lo abre el usuario que
+  hizo la terminal** (o uid 0). Hasta 64 a la vez.
+- **La disciplina de línea, como Linux**: ICRNL, INLCR, IGNCR; ISIG (Ctrl+C
+  manda SIGINT, Ctrl+\ SIGQUIT y Ctrl+Z SIGTSTP **al grupo de delante**,
+  `TIOCSPGRP`; nunca a todos); el modo canónico con eco (ECHO, ECHOE,
+  ECHOCTL: «^C»), Retroceso de una letra entera de UTF-8, Ctrl+U, Ctrl+W,
+  Ctrl+D (el fin del archivo); el modo crudo con VMIN y VTIME; OPOST y ONLCR
+  (lo que escribe el programa, «\n» como «\r\n»). **Y la edición de la
+  consola de Hispa-64** (la de `tty64.cas`): las flechas mueven el cursor por
+  la línea, Inicio, Fin y Supr, y arriba y abajo traen las 16 de antes; así
+  ORDENES (que no edita la línea: la edita el núcleo) se usa igual en la
+  consola y en el Terminal. En Linux eso es cosa de cada intérprete; los
+  programas que quieren lo suyo (vim, less) ponen el modo crudo.
+- **El tamaño** (`TIOCSWINSZ`, `TIOCGWINSZ`, filas, columnas y puntos) y
+  SIGWINCH al grupo de delante cuando cambia. **La terminal de control**:
+  `TIOCSCTTY`, o abrir el esclavo sin O_NOCTTY siendo el primero de su
+  grupo; **`/dev/tty`**, en un proceso con un esclavo en el 0, el 1 o el 2 (o
+  de esa sesión), es esa terminal, y si no, la consola, como antes.
+- **Colgar**: cerrar el maestro manda SIGHUP (y SIGCONT) al grupo de delante;
+  el esclavo lee 0 y escribir da EIO. Cerrar el último esclavo hace que
+  leer del maestro dé EIO y `poll` POLLHUP: así sabe el Terminal que el
+  intérprete ha acabado. La terminal se suelta cuando no la tiene nadie.
+- Lo que va del programa al terminal, de 64 KB en 64 KB, como una tubería
+  (escribir espera, o EAGAIN con O_NONBLOCK); `poll`, `select` y `epoll`
+  despiertan por `Sondeo64`. `FIONREAD`, `TIOCOUTQ`, `TCFLSH`, `TIOCGSID`,
+  `TIOCSIG` (del maestro), `TIOCPKT` (solo apagado); `fstat` y `stat`, de
+  carácter (5, 2 y 136, N).
+- En `sistema.cas`, solo los enganches (abrir, leer, escribir, `ioctl`,
+  `fstat`, `stat`, `poll`, `fcntl`, `dup` y cerrar); lo demás, en el módulo.
+  `teclas64.cas`: PetSis (0x54, lo que manda el teclado PS/2 con Alt+Impr
+  Pant) es Impr Pant, como en Linux.
+
+### El Terminal (`programas/terminal/`)
+
+- **Pestañas**, cada una con su terminal virtual y su ORDENES (o el
+  programa de `-e`): la activa, más clara, con la raya del acento arriba y
+  el nombre en negrita (**no solo por el color**); «+» abre otra y «×» la
+  cierra; Ctrl+Mayús+T y Ctrl+Mayús+W, Ctrl+Tab y Ctrl+RePág/AvPág. El título
+  de la pestaña, el que pida el programa (OSC 0 y 2). Si el intérprete acaba
+  con 0, se cierra su pestaña (con la última, la ventana); si no, lo dice
+  en la pestaña, e Intro abre otra.
+- **xterm-256color** con `vt64.c`, que **sale del de SSH.BIN de Pentium
+  0.8.16** (`castel/nucleo32/ssh/vt.c`, tomado de la rama `pentium-0816`: lo
+  que se entiende es lo mismo, lo que piden Claude Code, htop, vim, less, mc
+  y tmux) con lo que le faltaba para un terminal con pestañas: una
+  estructura por pestaña (sin nada estático), cualquier tamaño (hasta 1000 x
+  500), **lo que sube guardado** (10.000 líneas, cada una sin los blancos del
+  final, sabiendo si sigue en la de abajo para copiarla entera; ED 3 lo
+  borra), el ratón para los programas (1000, 1002, 1003 y 1006) y el texto
+  de las líneas (copiar y buscar). **Juntar los dos** (que SSH.BIN use
+  `vt64.c`) queda para cuando la junta traiga Pentium 0.8.16.
+- **La letra del sistema de ancho fijo** (DejaVu Sans Mono, con negrita y
+  cursiva) a la escala de la pantalla (la de la interfaz más un punto);
+  Ctrl++ y Ctrl+- (y Control con la rueda) la cambian y Ctrl+0 la deja como
+  estaba; se guarda en `$HOME/.config/terminal/ajustes.txt`. **Las cajas, los
+  bloques y el Braille se dibujan** (casan a cualquier tamaño: los marcos de
+  mc y las gráficas de htop); lo demás, con la letra (y su respaldo).
+- **Claro y oscuro**: el de la Oficina 64 (`hoy.c`, el mismo ajuste para
+  todo; desde el menú se cambia). Cada tema con sus 16 colores
+  (`paletas.h`): **todos con 4,5:1 o más contra su fondo** (el peor del
+  claro, 4,63:1; del oscuro, 5,68:1; la tinta, 16,2:1 y 14,5:1), medido por
+  `vt64_prueba.c` con la fórmula de las WCAG.
+- **Copiar y pegar**: arrastrar elige (doble clic, la palabra; triple, la
+  línea entera, con lo que envuelve el ancho; Mayús+clic, hasta ahí; con
+  Mayús, aunque el programa quiera el ratón); lo elegido se ve **en vídeo
+  inverso** (por la luz, no por el tono); Ctrl+Mayús+C y Ctrl+Mayús+V, el
+  menú del botón derecho y el del «☰»; el botón del centro pega. El pegado
+  entre corchetes (2004) si el programa lo pide; lo largo va por una cola.
+- **El desplazamiento largo**: la rueda, Mayús+RePág/AvPág, Mayús+Inicio/Fin
+  y la barra de la derecha; abajo, un aviso de lo que queda por debajo
+  («↓ 120 líneas más abajo»); escribir vuelve abajo. En la otra pantalla
+  (less, vim) sin ratón, la rueda manda flechas.
+- **Buscar** (Ctrl+Mayús+F, o la lupa): en todo lo guardado, **sin mirar las
+  tildes** («orden» encuentra «órdenes»; la ñ sí cuenta) y, si se pide
+  («Aa»), las mayúsculas; cada resultado con un recuadro y el de ahora con
+  uno grueso y una raya debajo (**no solo por el color**), «N de M»; Intro y
+  Mayús+Intro, el anterior y el siguiente; mira también lo que va llegando.
+- **Sin parpadeos**: el cursor no parpadea (sin el teclado, solo su marco);
+  la campana no suena: el título de la pestaña lleva «♪» un momento.
+- `TERMINAL [--claro|--oscuro] [--dir CARPETA] [-e PROGRAMA ARG...]`; en el
+  menú Inicio, «Terminal (órdenes)».
+
+### La captura de pantalla (`ventanas/captura_v.c`, `programas/captura/`)
+
+- **Impr Pant**, la pantalla entera; **Alt+Impr Pant**, la ventana activa
+  (con su marco); **Mayús+Impr Pant**, una zona: la pantalla se queda quieta
+  y más oscura, la zona se elige arrastrando (clara, con un borde de trazos
+  blancos y negros que se ve sobre cualquier fondo, y lo que mide escrito,
+  «400 × 220»); Esc no hace nada e Intro se lleva la pantalla entera. **Sin
+  el puntero.**
+- VENTANAS deja lo capturado en una memoria compartida (`/dev/shm/
+  hispa-captura-…`: «HCA1», el ancho, el alto y los puntos) y arranca
+  **CAPTURA** como el usuario que ha entrado: hace el PNG (miniz), lo guarda
+  en **`$HOME/Imágenes`** (sin casa de usuario, `/casa/Imágenes`) como
+  «Captura de pantalla AAAA-MM-DD a las HH.MM.SS.png» (sin pisar ninguna),
+  lo pone en **el portapapeles de las imágenes** y **avisa** (una
+  notificación con el nombre y lo que mide).
+- **El portapapeles de las imágenes** (`comun/papel_imagen.c`, nuevo: el de
+  los textos es el de VENTANAS): `/dev/shm/hispa-papel-imagen` («HPI1», el
+  ancho, el alto, cuándo y los puntos); `papel_imagen_pon` y
+  `papel_imagen_toma`, para Pintura (pegar una captura) y lo que pegue
+  imágenes.
+
+### Las notificaciones (`comun/avisa.c`, `ventanas/avisos.c`, AVISA)
+
+- **Un API pequeño para cualquier programa** (`comun/avisa.h`):
+  `avisa(programa, icono, título, texto)` y, con hasta dos botones,
+  `avisa_con_botones(...)` y `avisa_respuesta(fd, ms)` (1 o 2 el botón, 0 si
+  se cierra sin elegir). **Por un socket de Unix de datagramas con nombre
+  abstracto** («\0hispa-avisos»), no por el protocolo de las ventanas: así
+  no depende de él (lo está cambiando `h64-estable`, U2), lo usa cualquier
+  programa aunque no tenga ventana (Escudo, ACTUALIZAR, el Wi-Fi, una
+  orden), y VENTANAS contesta los botones a quien avisó. El mensaje, en
+  texto («HAV1», «clave=valor» por línea: el programa, el icono, el título,
+  el texto, los botones, el tema del usuario), hasta 2 KB. Sin escritorio,
+  `avisa` da -1 y el programa sigue.
+- **Los iconos, cada uno con su forma** (no dependen del color): el círculo
+  con la «i», el visto bueno, el triángulo con «!», el octógono con la «×»,
+  el sobre, el calendario, la flecha a la bandeja, las esquinas de un
+  recorte, la pila, el reloj y el escudo.
+- **En VENTANAS**: un globo abajo a la derecha, encima de la barra (hasta
+  tres, uno sobre otro), con el borde de la Oficina 64, el icono, el
+  programa y la hora («ahora», «hace 3 min»), el título en negrita, el texto
+  en tres renglones como mucho y los botones (el principal, relleno); la «×»
+  o un clic lo quitan; se va solo a los 7 s (con botones, a los 20 s).
+  **La campana de la barra** lleva **en cifras** los que no se han visto y
+  abre **la lista de hoy** (con «Borrar todos» y **«No molestar»**, una
+  casilla con su visto bueno: con ella no salen globos, pero se apuntan, y
+  la campana sale tachada). Claro u oscuro, el del usuario que avisa.
+- **AVISA**, para las órdenes y los guiones: `AVISA [-i ICONO] [-p
+  PROGRAMA] [-b BOTÓN1 [-b BOTÓN2]] TÍTULO [TEXTO...]` (con botones, espera
+  y dice cuál; el código de salida es el botón).
+- **Para juntar con `h64-oficina`**: el plan ponía las notificaciones en
+  `comun/avisa.c` con el protocolo de VENTANAS; están en `comun/avisa.c`,
+  pero por su socket (arriba, por qué). El aviso de la batería de VENTANAS
+  (el de la etapa 11 a) puede pasar a ser uno de estos.
+
+### Cómo se ha probado
+
+- **El arranque (MPTY, con las pruebas de musl)**: `programas/musl/mpty.c`,
+  57 pruebas en Hispa-64 (51 en Linux: las mismas menos las de editar con
+  las flechas, que son de Hispa-64): `posix_openpt`, `unlockpt` (EIO antes),
+  `ptsname`, `isatty`, `stat` y `fstat`, termios de siempre, el eco, ICRNL,
+  Retroceso de la ñ, Ctrl+U, Ctrl+W, Ctrl+D, las flechas, Inicio, Fin, Supr
+  y la historia, OPOST, el modo crudo (Ctrl+C sin ISIG), VMIN 0,
+  O_NONBLOCK, `poll`, FIONREAD, el tamaño; un hijo con `setsid` y su
+  terminal de control: `/dev/tty`, Ctrl+C (SIGINT) y SIGWINCH a su grupo,
+  256 KB sin perder nada, EIO y POLLHUP al acabar; cerrar el maestro; 40
+  terminales a la vez. En QEMU: 57 de 57.
+- **En el anfitrión** (`programas/terminal/pruebas_terminal.sh`, con ASan y
+  UBSan): `vt64_prueba` (33 pruebas: lo guardado, envolver, ED 3, la otra
+  pantalla, el tamaño, SGR, UTF-8 y letras anchas, DA1 y DSR, las teclas, el
+  pegado, el ratón, el contraste de los dos temas); MPTY en Linux; el
+  TERMINAL con la ventana de mentira y ORDENES de verdad en una terminal de
+  Linux, en claro y en oscuro (escribir con ñ, buscar, elegir con doble clic,
+  copiar, pegar, otra pestaña, la letra, otro tamaño, la rueda; el fondo del
+  tema en las capturas); y `avisos_prueba` (avisa.c y avisos.c por el socket
+  de verdad: los globos, los botones y su respuesta, la lista de hoy).
+- **En QEMU** (`capturas_terminal.sh`, UEFI, q35, 1280 x 800, la tableta USB
+  y el teclado español por el monitor), en claro y en oscuro: «VENTANAS
+  TERMINAL»; escribir con ñ, tildes, @, \ y # y **que llegue igual a un
+  programa** (`AVISA` desde el Terminal: el aviso llega a VENTANAS con «ñ @ \
+  # € áéíóú ü»: el teclado, el Terminal, la terminal virtual, ORDENES y el
+  socket, de una vez); otra pestaña; buscar; Impr Pant (el PNG en
+  `/casa/Imágenes`, el portapapeles y el globo), Alt+Impr Pant (la ventana),
+  Mayús+Impr Pant con una zona arrastrada con la tableta (400 x 220); la
+  campana y la lista de hoy. Las capturas, para Carlos, en
+  `Pruebas/Pendientes/Capturas/Terminal-64/`.
+
+### Lo que queda
+
+- Juntar `vt64.c` con el `vt.c` de Pentium (que SSH.BIN y el Terminal usen
+  uno) cuando llegue la junta de Pentium 0.8.16; el cliente SSH dentro del
+  Terminal (el plan, tanda 7).
+- Volver a acomodar lo guardado al cambiar de ancho (hoy no se reparte: como
+  xterm); los enlaces (OSC 8) y el portapapeles por OSC 52; el protocolo de
+  teclado de kitty.
+- El control de trabajos del núcleo (parar con Ctrl+Z: hoy SIGTSTP llega,
+  pero parar no para, como en la consola); SIGTTIN y SIGTTOU.
+- Los ajustes del aspecto del sistema (`$HOME/.config/aspecto.txt`, del plan):
+  `avisa.c` ya lo mira primero; VENTANAS pinta los avisos con el tema de
+  quien avisa.
+- Probar en el ASUS y el E14 (la tecla Impr Pant de cada uno y el touchpad
+  para elegir la zona).

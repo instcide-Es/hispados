@@ -18,6 +18,8 @@ int avisos_barra(lienzo *l, int x1, int y);
 int avisos_pulsa(int x, int y);
 /* Esc: 1 si ha cerrado la lista */
 int avisos_esc(void);
-/* (las pruebas) cuántos hay hoy y cuántos sin ver */
+/* (las pruebas) cuántos hay hoy; y dónde está el botón b (1 o 2) del globo
+ * g (0 el de abajo): 0 si no lo hay */
 int avisos_hoy(void);
+int avisos_boton_xy(int g, int b, int *x, int *y);
 #endif

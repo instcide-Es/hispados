@@ -21,7 +21,7 @@ else
 fi
 BF="$BF -DOFI_HOY"
 W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-function -Wno-missing-field-initializers"
-INC="-I$OFI/comun -I$AQUI -I$RAIZ/terceros/miniz -I$RAIZ/terceros/stb"
+INC="-I$OFI/comun -I$AQUI -I$AQUI/../ventanas -I$RAIZ/terceros/miniz -I$RAIZ/terceros/stb"
 OBJS=""
 compila() {   # FUENTE.c [-w]
 	local c=$1 w=$W o
@@ -41,6 +41,13 @@ compila "$AQUI/terminal.c"
 [ -f "$O/letras_dejavu.o" ] || gcc -std=gnu11 $BF -w -I"$OFI/comun" -c "$O/letras_dejavu.c" -o "$O/letras_dejavu.o"
 # shellcheck disable=SC2086
 gcc $BF -o "$SAL" $OBJS "$O/letras_dejavu.o" -lm
+# la prueba de las notificaciones (avisa.c y avisos.c, con lo de pintar de la oficina)
+compila "$OFI/comun/avisa.c"
+compila "$AQUI/../ventanas/avisos.c"
+compila "$AQUI/../ventanas/avisos_prueba.c"
+# shellcheck disable=SC2086
+gcc $BF -o "$(dirname "$SAL")/avisos_prueba" "$O/ventanas_avisos_prueba.o" "$O/ventanas_avisos.o" "$O/comun_avisa.o" "$O/comun_texto.o" \
+  "$O/comun_ttf.o" "$O/comun_lienzo.o" "$O/comun_letras.o" "$O/comun_so_anfitrion.o" "$O/letras_dejavu.o" -lm
 # la prueba del emulador
 # shellcheck disable=SC2086
 gcc -std=gnu11 $BF $W -I"$AQUI" -o "$(dirname "$SAL")/vt64_prueba" "$AQUI/vt64_prueba.c" "$AQUI/vt64.c" -lm

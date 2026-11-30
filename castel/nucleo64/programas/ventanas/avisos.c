@@ -773,6 +773,28 @@ int avisos_pulsa(int x, int y)
 	return 0;
 }
 
+int avisos_boton_xy(int g, int b, int *px, int *py)
+{
+	int bx, k;
+	const aviso *a;
+
+	coloca_globos();
+	if (g < 0 || g >= N_GLOBOS || globo[g].k < 0 || b < 1 || b > 2)
+		return 0;
+	a = &hist[globo[g].k];
+	bx = AN - GLOBO_AN - 12 + GLOBO_AN - 14;
+	for (k = 0; k < b; k++) {
+		if (!a->boton[k][0])
+			return 0;
+		bx -= boton_an(a->boton[k]);
+		if (k < b - 1)
+			bx -= 8;
+	}
+	*px = bx + 4;
+	*py = globo[g].y + globo[g].al - 12 - 15;
+	return 1;
+}
+
 int avisos_esc(void)
 {
 	if (!lista_abierta)
