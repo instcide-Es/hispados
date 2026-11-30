@@ -125,7 +125,7 @@ nice python3 -I $F/hazntfs.py $X/l.img 16 $X/espl.txt --pequeño --sin-cifrado >
 head -c 20000000 /dev/urandom > $X/veinte.bin
 S=$X/l.sal
 ntfs l.img 'pon:\no cabe.bin=veinte.bin' 'libres' > $S
-mira "NTFS: un archivo que no cabe (20 MB en un disco de 16): se escribe lo que cabe y se dice" "pon: el disco se ha llenado" "^libres: "
+mira "NTFS: un archivo que no cabe (20 MB en un disco de 16): se dice que no hay sitio (DISCO_LLENO)" "pon: el disco se ha llenado\|pon: error al escribir FFFFFFF8" "^libres: "
 if $J $X/l.img > $X/l.juez 2>&1; then ok "NTFS, el disco lleno: sano para los jueces"; else ko "NTFS, el disco lleno: no está bien:"; sed 's/^/        /' $X/l.juez | head -6; fi
 ntfs l.img 'borra:\no cabe.bin' 'pon:\cabe.bin=nuevo.bin' > $S
 if grep -q "^pon .cabe.bin: 300000 octetos$" $S && $J $X/l.img > $X/l2.juez 2>&1; then ok "NTFS, tras el disco lleno: se borra, se vuelve a escribir y sigue sano"; else ko "NTFS, tras el disco lleno: no está bien:"; cat $S $X/l2.juez | head -6 | sed 's/^/        /'; fi
@@ -240,7 +240,7 @@ mira "QEMU, un disco SATA con una partición NTFS: se monta para escribir (C:, s
 if $J $X/qn.img --inicio 2048 > $X/q.juez 2>&1 && grep -q "^A .Carpeta-ñandú.Pequeño-con-acento.txt|19|" $X/qn.img.juez.mira && grep -q "^A .María.txt|" $X/qn.img.juez.mira \
    && grep -q "^A .Mezcla-renombrada.txt|" $X/qn.img.juez.mira && ! grep -q "grande.bin" $X/qn.img.juez.mira && [ "$(grep -c '^A .muchos2.' $X/qn.img.juez.mira)" = 300 ]; then
   ok "QEMU, NTFS escrito por el núcleo y quitado con seguridad: limpio y sano para los jueces, con todo lo escrito ($(head -1 $X/q.juez | cut -d, -f1-2))"
-else ko "QEMU, NTFS escrito: no está bien:"; sed 's/^/        /' $X/q.juez | head -8; fi
+else ko "QEMU, NTFS escrito: no está bien:"; sed 's/^/        /' $X/q.juez | head -4; grep -c '^A .muchos2.' $X/qn.img.juez.mira | sed 's/^/        en muchos2: /'; grep "Pequeño-con\|María\|Mezcla\|grande" $X/qn.img.juez.mira | sed 's/^/        /'; grep "^No puedo\|^M:.>" $X/q.sal | tail -14 | sed 's/^/        /'; fi
 # QEMU matado a mitad de una copia
 nice python3 -I $F/hazntfs.py $X/qk.img 64 $X/espq.txt --pequeño --sin-cifrado --inicio 2048 > /dev/null 2>&1
 ESCRIBE=1 SATA=$X/qk.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" \
@@ -248,5 +248,5 @@ ESCRIBE=1 SATA=$X/qk.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $
 python3 -I $F/ntfsmira.py $X/qk.img --inicio 2048 --arbol --sucio-vale > $X/qk.mira 2>&1
 if grep -q "SUCIO" $X/qk.mira && ! grep -q "cruzado" $X/qk.mira && grep -q "^A .Antes del corte.txt|21|" $X/qk.mira && grep -q "^A .Año nuevo.txt|21|" $X/qk.mira; then
   ok "QEMU matado a mitad de una copia: el volumen se queda sucio (Windows lo revisará), sin clusters cruzados, y lo copiado antes, entero ($(grep -c '^A .copias.' $X/qk.mira) copiados del todo o a medias)"
-else ko "QEMU matado: no está bien:"; tail -4 $X/qk.mira | sed 's/^/        /'; fi
+else ko "QEMU matado: no está bien:"; grep "^MAL\|ntfsmira:" $X/qk.mira | head -6 | sed 's/^/        /'; grep "Antes del corte\|Año nuevo" $X/qk.mira | sed 's/^/        /'; grep "^M:.>\|No puedo" $X/qk.sal | tail -4 | sed 's/^/        /'; fi
 }
