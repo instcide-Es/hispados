@@ -3317,5 +3317,8 @@ if [ -n "$b_" ]; then BIEN=$b_; MAL=$m_; else ko "[h64-discos] pruebas_discos64.
 # [h64-discos] NTFS de leer y escribir (sección 37): pruebas_ntfs64.sh, con este núcleo
 "$AQUI/pruebas_ntfs64.sh" "$T" > "$T/ntfs64.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ntfs64.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ntfs64.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ntfs64.txt")))
+# [Bluetooth] el Bluetooth (sección 38): pruebas_bt64.sh, con este núcleo ($T/HISPA64.BIN)
+"$AQUI/pruebas_bt64.sh" "$T" 2>&1 | tee "$T/bt64.txt"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/bt64.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/bt64.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

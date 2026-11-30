@@ -169,8 +169,10 @@ static struct {
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
 	/* [h64-discos] los discos: particionar y formatear */
 	{ "Discos (particiones y formato)", "/DISCOS" },
+	/* [Bluetooth] la ventana del Bluetooth (BLUETOOTH; sección 38) */
+	{ "Bluetooth", "/BLUETOOTH" },
 };
-#define N_PROGS 6
+#define N_PROGS 7
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)

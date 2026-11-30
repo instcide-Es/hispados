@@ -1,0 +1,1096 @@
+; =============================================================================
+;  mandos64.cas - Hispa-64, los juegos: los mandos de juegos (HID genéricos:
+;  joystick, mando, multieje; docs/64/HISPA-64.md, sección «Los juegos»).
+;
+;  Lo de Hispa-Pentium 0.8.16 (hiddesc.cas, analiza_mando y lee_mando;
+;  usbhid.cas y amandos.cas, la configuración de MANDOS.INI) pasado a 64
+;  bits, en un módulo aparte (Usbhid64 solo le pasa el descriptor de informe
+;  y los informes):
+;
+;   - el descriptor de informe dice dónde van los ejes (X, Y, Z, Rx, Ry, Rz,
+;     deslizador y dial), la cruceta y los botones (del primer informe que
+;     los lleva, dentro de la colección de un mando);
+;   - **la configuración de cada mando**, la de Hispa-Pentium tal cual (el
+;     mismo MANDOS.INI: un mando configurado vale en los dos): para cada
+;     control del orden de dentro (el de los mandos tipo Xbox: 0 A, 1 B, 2 X,
+;     3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 View, 9 Menu, 10 L3, 11 R3, 12 Home, 13
+;     Captura; 14 a 17 la cruceta; 18 a 21 la palanca izquierda; 22 a 25 la
+;     derecha; 31, el dibujo), de dónde sale en el informe: 0 no lo tiene;
+;     100h + n, el botón n; 200h + 2k (+1: al revés), el eje k; 300h + d, la
+;     cruceta hacia d (0 arriba, 2 derecha, 4 abajo, 6 izquierda). Las de
+;     MANDOS.INI las da el programa MANDOS (al arrancar el escritorio y desde
+;     «Configurar mando»); sin ella, la de fábrica de los conocidos
+;     (DualShock 4, mando Pro de Switch); si no, tal cual;
+;   - **/dev/input/js0 a js3**, la interfaz de joystick de Linux (la «struct
+;     js_event» de 8 octetos: el tiempo en ms, el valor, el tipo —1 botón, 2
+;     eje, 80h el estado al abrir— y el número; JSIOCGVERSION, JSIOCGAXES,
+;     JSIOCGBUTTONS, JSIOCGNAME). Siempre 8 ejes: 0 y 1 la palanca izquierda,
+;     2 el gatillo izquierdo (LT), 3 y 4 la derecha, 5 el gatillo derecho
+;     (RT), 6 y 7 la cruceta (de -32767 a 32767, arriba negativo, como Linux).
+;     Configurado, 14 botones en el orden de dentro; sin configurar, los del
+;     mando tal cual y sus ejes X, Y, Z, Rx, Ry, Rz en 0 a 5;
+;   - **/dev/input/mandos**, lo propio (ioctl): el estado de cada mando tal
+;     cual y con su configuración (para «Configurar mando»), poner o quitar
+;     una configuración, y, con «mandosim» en la línea del núcleo (las
+;     pruebas: QEMU no tiene mandos USB), **un mando simulado**: con su
+;     descriptor de informe (el de un mando de verdad) y sus informes, que
+;     siguen el mismo camino que los del USB.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Mandos64
+
+    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Hilos64, Procesos, Hidesc64
+
+    público constante MAX_MANDOS = 4
+    constante MAX_EJES = 8
+    constante N_FUENTES = 32
+    constante MAX_CONFIGS = 16
+    constante MAX_USOS_M = 16
+    constante MAX_ID_M = 16
+    constante MAX_LECT = 16
+    constante LARGO_COLA = 256
+    constante ENOENT = -2
+    constante EAGAIN = -11
+    constante ENOMEM = -12
+    constante EPERM = -1
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ENOTTY = -25
+    constante ERESTARTSYS = -512
+
+    ; dónde va cada cosa del mando en su informe
+    tipo Diseño_mando = estructura
+        mando: bool
+        con_id: bool
+        id: nat32
+        n_ejes: nat32                   ; el más alto + 1 (los que no hay: eje_bits 0)
+        eje_bit, eje_bits: arreglo [MAX_EJES] de nat32
+        eje_mín, eje_máx: arreglo [MAX_EJES] de ent32
+        cruceta_bit, cruceta_bits: nat32        ; 0 bits: sin cruceta
+        cruceta_mín, cruceta_máx: ent32
+        botones_bit, n_botones: nat32   ; (hasta 32)
+        largo: nat32                    ; los octetos que hacen falta (sin el identificador)
+    fin
+
+    tipo Config_mando = estructura
+        usado: bool
+        ident: arreglo [48] de byte
+        f: arreglo [N_FUENTES] de nat32
+    fin
+
+    tipo Mando = estructura
+        presente: bool
+        simulado: bool
+        gen: nat64                              ; sube cada vez que se enchufa uno en este sitio
+        fabricante, producto: nat32
+        dm: Diseño_mando
+        ident: arreglo [48] de byte             ; «USB 054C:09CC»
+        ; lo que da tal cual (para «Configurar mando»)
+        c_ejes: arreglo [MAX_EJES] de ent32
+        c_botones, c_cruceta: nat32
+        ; su configuración
+        mapa: arreglo [N_FUENTES] de nat32
+        con_mapa: nat32                         ; 0 sin configurar (tal cual); 1 la de MANDOS.INI; 2 la de fábrica
+        ; lo que ven los programas (/dev/input/jsN)
+        n_botones: nat32
+        ejes: arreglo [MAX_EJES] de ent32
+        botones: nat32
+        dichos: arreglo [MAX_EJES] de ent32     ; lo último que se ha dado de cada eje
+        informes, sucesos: nat64
+    fin
+
+    ; un /dev/input/jsN (o /dev/input/mandos, con k = 0xFF) abierto
+    tipo Lector_js = estructura
+        refs: nat64
+        k: nat64
+        gen: nat64
+        ini, n, perdidos: nat64
+        ev: arreglo [LARGO_COLA] de nat64       ; struct js_event: 8 octetos
+    fin
+
+    variable mandos: arreglo [MAX_MANDOS] de Mando
+    variable configs: arreglo [MAX_CONFIGS] de Config_mando
+    variable lectores: arreglo [MAX_LECT] de nat64
+    variable cerrojo_m: nat64
+    variable gen_m: nat64
+    público variable mandos_sim: bool           ; «mandosim»: se pueden simular mandos (las pruebas)
+    público variable mandos_vistos, mandos_informes, mandos_sucesos, mandos_perdidos: nat64
+
+    ; ---- lo de los descriptores (como Hidesc64, para los mandos) ----
+    variable bits_m: arreglo [MAX_ID_M] de nat32
+    variable ids_m: arreglo [MAX_ID_M] de nat32
+    variable n_ids_m: nat32
+
+    función copia_k(a: nat64, de: nat64, n: nat64)
+        variable i: nat64
+        variable xa, ya: puntero a byte
+        xa := puntero(a)
+        ya := puntero(de)
+        i := 0
+        mientras i < n hacer
+            xa[i] := ya[i]
+            i := i + 1
+        fin
+    fin
+
+    función ceros(p: puntero a byte, n: nat64)
+        variable i: nat64
+        i := 0
+        mientras i < n hacer
+            p[i] := 0
+            i := i + 1
+        fin
+    fin
+
+    función sitio_m(id: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n_ids_m hacer
+            si ids_m[i] = id entonces devolver i fin
+            i := i + 1
+        fin
+        si n_ids_m >= MAX_ID_M entonces devolver MAX_ID_M - 1 fin
+        i := n_ids_m
+        ids_m[i] := id
+        bits_m[i] := 0
+        n_ids_m := n_ids_m + 1
+        devolver i
+    fin
+
+    función con_signo_m(dato: nat32, largo: nat32): ent32
+        si largo = 1 y dato >= 0x80 entonces devolver ent32(dato) - 256 fin
+        si largo = 2 y dato >= 0x8000 entonces devolver ent32(dato) - 65536 fin
+        devolver ent32(dato)
+    fin
+
+    función hasta_bit(ref m: Diseño_mando, b: nat32)
+        si (b + 7) >> 3 > m.largo entonces m.largo := (b + 7) >> 3 fin
+    fin
+
+    ; recorre el descriptor de informe y llena «m» con el primer mando que
+    ; haya (dentro de su colección de aplicación). Da si lo hay.
+    público función analiza_mando(p: puntero a byte, n: nat32, ref m: Diseño_mando): bool
+        variable i, cabeza, largo, clase, etiqueta_, dato, k, u, s, bit, e: nat32
+        variable página, tamaño_, cuenta, id, n_usos, uso_mín, uso_máx, dentro, nivel: nat32
+        variable mín, máx: ent32
+        variable usos: arreglo [MAX_USOS_M] de nat32
+        variable hay_mín: bool
+        ceros(puntero(nat64(dirección(m))), tamaño(Diseño_mando))
+        n_ids_m := 0
+        página := 0
+        tamaño_ := 0
+        cuenta := 0
+        id := 0
+        n_usos := 0
+        uso_mín := 0
+        uso_máx := 0
+        hay_mín := falso
+        mín := 0
+        máx := 0
+        dentro := 0
+        nivel := 0
+        s := sitio_m(0)
+        i := 0
+        mientras i < n hacer
+            cabeza := p[i]
+            si cabeza = 0xFE entonces
+                si i + 2 >= n entonces romper fin
+                i := i + 3 + p[i + 1]
+                seguir
+            fin
+            largo := cabeza yb 3
+            si largo = 3 entonces largo := 4 fin
+            clase := (cabeza >> 2) yb 3
+            etiqueta_ := cabeza >> 4
+            si i + 1 + largo > n entonces romper fin
+            dato := 0
+            k := 1
+            mientras k <= largo hacer
+                dato := dato ob (nat32(p[i + k]) << ((k - 1) * 8))
+                k := k + 1
+            fin
+            si clase = 1 entonces
+                según nat16(etiqueta_)
+                    caso 0: página := dato
+                    caso 1: mín := con_signo_m(dato, largo)
+                    caso 2: máx := con_signo_m(dato, largo)
+                    caso 7: tamaño_ := dato
+                    caso 9: cuenta := dato
+                    caso 8:
+                        id := dato
+                        m.con_id := cierto
+                        s := sitio_m(id)
+                fin
+            sino si clase = 2 entonces
+                si largo = 4 entonces u := dato sino u := (página << 16) ob dato fin
+                si etiqueta_ = 0 y n_usos < MAX_USOS_M entonces
+                    usos[n_usos] := u
+                    n_usos := n_usos + 1
+                sino si etiqueta_ = 1 entonces
+                    uso_mín := u
+                    hay_mín := cierto
+                sino si etiqueta_ = 2 entonces
+                    uso_máx := u
+                fin
+            sino si clase = 0 entonces
+                si tamaño_ > 32 o cuenta > 4096 entonces romper fin
+                si etiqueta_ = 10 entonces
+                    nivel := nivel + 1
+                    si dentro = 0 y no m.mando y dato = 1 y n_usos > 0 y (usos[0] = 0x10004 o usos[0] = 0x10005 o usos[0] = 0x10008) entonces dentro := nivel fin
+                sino si etiqueta_ = 12 entonces
+                    si dentro <> 0 y nivel = dentro entonces
+                        dentro := 0
+                        si m.n_ejes > 0 o m.n_botones > 0 entonces m.mando := cierto fin
+                    fin
+                    si nivel > 0 entonces nivel := nivel - 1 fin
+                sino si etiqueta_ = 8 entonces
+                    bit := bits_m[s]
+                    si dentro <> 0 y no m.mando y dato yb 3 = 2 y (m.id = id o (m.n_ejes = 0 y m.n_botones = 0 y m.cruceta_bits = 0)) entonces
+                        k := 0
+                        mientras k < cuenta hacer
+                            u := 0
+                            si k < n_usos entonces
+                                u := usos[k]
+                            sino si hay_mín entonces
+                                u := uso_mín + k
+                                si u > uso_máx y uso_máx >= uso_mín entonces u := 0 fin
+                            sino si n_usos > 0 entonces
+                                u := usos[n_usos - 1]
+                            fin
+                            si u >= 0x10030 y u <= 0x10037 y tamaño_ >= 2 entonces
+                                e := u - 0x10030
+                                si m.eje_bits[e] = 0 entonces
+                                    hasta_bit(m, bit + (k + 1) * tamaño_)
+                                    m.eje_bit[e] := bit + k * tamaño_
+                                    m.eje_bits[e] := tamaño_
+                                    m.eje_mín[e] := mín
+                                    m.eje_máx[e] := máx
+                                    si máx < mín entonces m.eje_máx[e] := ent32((nat64(1) << tamaño_) - 1) fin
+                                    si e + 1 > m.n_ejes entonces m.n_ejes := e + 1 fin
+                                    m.id := id
+                                fin
+                            sino si u = 0x10039 y m.cruceta_bits = 0 y tamaño_ <= 8 entonces
+                                hasta_bit(m, bit + (k + 1) * tamaño_)
+                                m.cruceta_bit := bit + k * tamaño_
+                                m.cruceta_bits := tamaño_
+                                m.cruceta_mín := mín
+                                m.cruceta_máx := máx
+                                m.id := id
+                            sino si u >> 16 = 9 y tamaño_ = 1 y m.n_botones < 32 entonces
+                                si m.n_botones = 0 entonces m.botones_bit := bit + k fin
+                                si m.botones_bit + m.n_botones = bit + k entonces
+                                    m.n_botones := m.n_botones + 1
+                                    hasta_bit(m, bit + k + 1)
+                                fin
+                                m.id := id
+                            fin
+                            k := k + 1
+                        fin
+                    fin
+                    bits_m[s] := bits_m[s] + cuenta * tamaño_
+                fin
+                n_usos := 0
+                hay_mín := falso
+            fin
+            i := i + 1 + largo
+        fin
+        si dentro <> 0 y (m.n_ejes > 0 o m.n_botones > 0) entonces m.mando := cierto fin
+        devolver m.mando
+    fin
+
+    ; un informe del mando: los ejes (de -32768 a 32767), los botones (bit 0
+    ; el primero) y la cruceta (de 0 a 7 desde arriba, a derechas; 8: en el
+    ; centro). Falso si no es su informe o viene corto.
+    función lee_mando(ref m: Diseño_mando, p: puntero a byte, n: nat32, ejes: puntero a ent32, ref botones: nat32, ref cruceta: nat32): bool
+        variable k, r: nat32
+        variable rango: nat64
+        variable v, mn: ent32
+        si no m.mando entonces devolver falso fin
+        si m.con_id entonces
+            si n = 0 o p[0] <> m.id entonces devolver falso fin
+            p := puntero(nat64(p) + 1)
+            n := n - 1
+        fin
+        si n < m.largo entonces devolver falso fin
+        k := 0
+        mientras k < MAX_EJES hacer
+            ejes[k] := 0
+            si m.eje_bits[k] <> 0 entonces
+                mn := m.eje_mín[k]
+                si mn < 0 entonces v := campo(p, m.eje_bit[k], m.eje_bits[k]) sino v := ent32(campo_sin(p, m.eje_bit[k], m.eje_bits[k])) fin
+                rango := nat64(ent64(m.eje_máx[k]) - ent64(mn))
+                si v < mn entonces v := mn fin
+                si v > m.eje_máx[k] entonces v := m.eje_máx[k] fin
+                si rango = 0 entonces
+                    ejes[k] := 0
+                sino
+                    ejes[k] := ent32(ent64(nat64(ent64(v) - ent64(mn)) * 65535 div rango) - 32768)
+                fin
+            fin
+            k := k + 1
+        fin
+        botones := 0
+        si m.n_botones > 0 entonces botones := campo_sin(p, m.botones_bit, m.n_botones) fin
+        cruceta := 8
+        si m.cruceta_bits <> 0 entonces
+            v := ent32(campo_sin(p, m.cruceta_bit, m.cruceta_bits))
+            si v >= m.cruceta_mín y v <= m.cruceta_máx y m.cruceta_máx > m.cruceta_mín entonces
+                r := nat32(m.cruceta_máx - m.cruceta_mín) + 1
+                si r <> 0 entonces cruceta := nat32(v - m.cruceta_mín) * 8 div r fin
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; ---- la configuración (la de Hispa-Pentium, usbhid.cas) ----
+    función de_fábrica(fab: nat32, prod: nat32, f: puntero a nat32): bool
+        variable i: nat32
+        i := 0
+        mientras i < N_FUENTES hacer
+            f[i] := 0
+            i := i + 1
+        fin
+        si fab = 0x054C y (prod = 0x05C4 o prod = 0x09CC o prod = 0x0BA0) entonces
+            ; DualShock 4: cuadrado, cruz, círculo, triángulo, L1, R1, L2, R2,
+            ; Share, Options, L3, R3, PS y el panel; X e Y, la palanca
+            ; izquierda; Z y Rz, la derecha; Rx y Ry, los gatillos
+            f[0] := 0x101
+            f[1] := 0x102
+            f[2] := 0x100
+            f[3] := 0x103
+            f[6] := 0x206
+            f[7] := 0x208
+            f[22] := 0x204
+            f[23] := 0x205
+            f[24] := 0x20A
+            f[25] := 0x20B
+            f[31] := 0x21F
+        sino si fab = 0x057E y prod = 0x2009 entonces
+            ; el mando Pro de Switch: por su sitio, el de abajo (B) es la A de dentro
+            f[0] := 0x100
+            f[1] := 0x101
+            f[2] := 0x102
+            f[3] := 0x103
+            f[6] := 0x106
+            f[7] := 0x107
+            f[22] := 0x206
+            f[23] := 0x207
+            f[24] := 0x208
+            f[25] := 0x209
+            f[31] := 0x121F
+        sino
+            devolver falso
+        fin
+        f[4] := 0x104
+        f[5] := 0x105
+        i := 8
+        mientras i <= 13 hacer
+            f[i] := 0x100 + i
+            i := i + 1
+        fin
+        f[14] := 0x300
+        f[15] := 0x304
+        f[16] := 0x306
+        f[17] := 0x302
+        f[18] := 0x200
+        f[19] := 0x201
+        f[20] := 0x202
+        f[21] := 0x203
+        devolver cierto
+    fin
+
+    ; cuánto está pulsado (o movido) lo que dice f: de -32768 a 32767
+    función valor_de(f: nat32, ejes: puntero a ent32, b: nat32, c: nat32): ent32
+        variable d, dist: nat32
+        variable v: ent32
+        si f >> 8 = 1 entonces
+            si (b >> (f yb 31)) yb 1 <> 0 entonces devolver 32767 fin
+            devolver -32768
+        fin
+        si f >> 8 = 2 entonces
+            v := ejes[(f >> 1) yb 7]
+            si f yb 1 <> 0 entonces
+                si v = -32768 entonces devolver 32767 fin
+                devolver 0 - v
+            fin
+            devolver v
+        fin
+        si f >> 8 = 3 entonces
+            si c >= 8 entonces devolver -32768 fin
+            d := f yb 7
+            dist := (c + 8 - d) yb 7
+            si dist <= 1 o dist = 7 entonces devolver 32767 fin
+        fin
+        devolver -32768
+    fin
+
+    función pulsado(f: nat32, ejes: puntero a ent32, b: nat32, c: nat32): bool
+        devolver f <> 0 y valor_de(f, ejes, b, c) > 16384
+    fin
+
+    función eje_de(más: nat32, menos: nat32, ejes: puntero a ent32, b: nat32, c: nat32): ent32
+        variable v: ent32
+        si más >> 8 = 2 entonces devolver valor_de(más, ejes, b, c) fin
+        si menos >> 8 = 2 entonces
+            v := valor_de(menos, ejes, b, c)
+            si v = -32768 entonces devolver 32767 fin
+            devolver 0 - v
+        fin
+        si pulsado(más, ejes, b, c) entonces devolver 32767 fin
+        si pulsado(menos, ejes, b, c) entonces devolver -32768 fin
+        devolver 0
+    fin
+
+    ; la cruceta (de 0 a 7, 8 en el centro) en los ejes 6 y 7
+    función cruceta_a_ejes(c: nat32, s: puntero a ent32)
+        s[6] := 0
+        s[7] := 0
+        si c >= 8 entonces devolver fin
+        si c >= 1 y c <= 3 entonces s[6] := 32767 fin
+        si c >= 5 y c <= 7 entonces s[6] := -32767 fin
+        si c = 7 o c = 0 o c = 1 entonces s[7] := -32767 fin
+        si c >= 3 y c <= 5 entonces s[7] := 32767 fin
+    fin
+
+    ; lo que ven los programas del mando k, con lo que da tal cual
+    función salida(k: nat32, ejes: puntero a ent32, b: nat32, c: nat32, s: puntero a ent32, ref nb: nat32)
+        variable i, h: nat32
+        variable arr, aba, izq, der: bool
+        si mandos[k].con_mapa = 0 entonces
+            i := 0
+            mientras i < 6 hacer
+                s[i] := ejes[i]
+                i := i + 1
+            fin
+            cruceta_a_ejes(c, s)
+            nb := b
+            devolver
+        fin
+        nb := 0
+        i := 0
+        mientras i <= 13 hacer
+            si pulsado(mandos[k].mapa[i], ejes, b, c) entonces nb := nb ob (nat32(1) << i) fin
+            i := i + 1
+        fin
+        arr := pulsado(mandos[k].mapa[14], ejes, b, c)
+        aba := pulsado(mandos[k].mapa[15], ejes, b, c)
+        izq := pulsado(mandos[k].mapa[16], ejes, b, c)
+        der := pulsado(mandos[k].mapa[17], ejes, b, c)
+        h := 8
+        si arr y der entonces h := 1
+        sino si der y aba entonces h := 3
+        sino si aba y izq entonces h := 5
+        sino si izq y arr entonces h := 7
+        sino si arr entonces h := 0
+        sino si der entonces h := 2
+        sino si aba entonces h := 4
+        sino si izq entonces h := 6 fin
+        s[0] := eje_de(mandos[k].mapa[18], mandos[k].mapa[19], ejes, b, c)
+        s[1] := eje_de(mandos[k].mapa[20], mandos[k].mapa[21], ejes, b, c)
+        s[2] := valor_de(mandos[k].mapa[6], ejes, b, c)
+        s[3] := eje_de(mandos[k].mapa[22], mandos[k].mapa[23], ejes, b, c)
+        s[4] := eje_de(mandos[k].mapa[24], mandos[k].mapa[25], ejes, b, c)
+        s[5] := valor_de(mandos[k].mapa[7], ejes, b, c)
+        si mandos[k].mapa[6] = 0 entonces s[2] := -32768 fin
+        si mandos[k].mapa[7] = 0 entonces s[5] := -32768 fin
+        cruceta_a_ejes(h, s)
+    fin
+
+    función misma_ident(a: puntero a byte, b: puntero a byte): bool
+        variable i, tope: nat32
+        tope := 47
+        si a[0] = 'B' y a[1] = 'T' y a[2] = ' ' entonces tope := 15 fin
+        i := 0
+        mientras i < tope hacer
+            si a[i] <> b[i] entonces devolver falso fin
+            si a[i] = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; (con el cerrojo) la configuración del mando k: la de MANDOS.INI, la de fábrica o ninguna
+    función busca_config(k: nat32)
+        variable i, j: nat32
+        mandos[k].con_mapa := 0
+        i := 0
+        mientras i < MAX_CONFIGS hacer
+            si mandos[k].con_mapa = 0 y configs[i].usado y misma_ident(dirección(configs[i].ident[0]), dirección(mandos[k].ident[0])) entonces
+                j := 0
+                mientras j < N_FUENTES hacer
+                    mandos[k].mapa[j] := configs[i].f[j]
+                    j := j + 1
+                fin
+                mandos[k].con_mapa := 1
+            fin
+            i := i + 1
+        fin
+        si mandos[k].con_mapa = 0 y de_fábrica(mandos[k].fabricante, mandos[k].producto, dirección(mandos[k].mapa[0])) entonces
+            mandos[k].con_mapa := 2
+        fin
+        si mandos[k].con_mapa = 0 entonces mandos[k].n_botones := mandos[k].dm.n_botones sino mandos[k].n_botones := 14 fin
+        si mandos[k].n_botones = 0 entonces mandos[k].n_botones := 1 fin
+    fin
+
+    función dice_config(k: nat32)
+        escribir("Mandos: el mando de juegos ", k + 1, " (", dirección(mandos[k].ident[0]), "): ")
+        si mandos[k].con_mapa = 1 entonces escribir("con su configuración (MANDOS.INI)")
+        sino si mandos[k].con_mapa = 2 entonces escribir("con la configuración de fábrica")
+        sino escribir("sin configurar: tal cual (Configurar mando)") fin
+        escribir("\n")
+    fin
+
+    ; ---- los sucesos (struct js_event) a las colas de los que leen ----
+    función js(tiempo: nat64, valor_: ent32, tipo_: nat32, número: nat32): nat64
+        devolver (tiempo yb 0xFFFFFFFF) ob ((nat64(nat32(valor_)) yb 0xFFFF) << 32) ob (nat64(tipo_ yb 0xFF) << 48) ob (nat64(número yb 0xFF) << 56)
+    fin
+
+    ; (con el cerrojo) uno a todos los que leen el mando k
+    función mete(k: nat32, e: nat64)
+        variable i: nat32
+        variable l: puntero a Lector_js
+        i := 0
+        mientras i < MAX_LECT hacer
+            si lectores[i] <> 0 entonces
+                l := puntero(lectores[i])
+                si l.k = nat64(k) y l.gen = mandos[k].gen entonces
+                    si l.n < LARGO_COLA entonces
+                        l.ev[(l.ini + l.n) mod LARGO_COLA] := e
+                        l.n := l.n + 1
+                        mandos_sucesos := mandos_sucesos + 1
+                    sino
+                        l.perdidos := l.perdidos + 1
+                        mandos_perdidos := mandos_perdidos + 1
+                    fin
+                fin
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; (con el cerrojo) lo que ven los programas ha cambiado: los sucesos
+    función cambia(k: nat32, s: puntero a ent32, nb: nat32)
+        variable i: nat32
+        variable t: nat64
+        variable dif: ent32
+        t := ahora_ns() div 1000000
+        i := 0
+        mientras i < 32 hacer
+            si ((nb xob mandos[k].botones) >> i) yb 1 <> 0 entonces
+                mete(k, js(t, ent32((nb >> i) yb 1), 1, i))
+                mandos[k].sucesos := mandos[k].sucesos + 1
+            fin
+            i := i + 1
+        fin
+        mandos[k].botones := nb
+        i := 0
+        mientras i < MAX_EJES hacer
+            mandos[k].ejes[i] := s[i]
+            dif := s[i] - mandos[k].dichos[i]
+            si dif < 0 entonces dif := 0 - dif fin
+            ; (lo que tiembla una palanca en reposo, fuera; los extremos y el centro, siempre)
+            si s[i] <> mandos[k].dichos[i] y (dif >= 96 o s[i] = 0 o s[i] >= 32767 o s[i] <= -32767) entonces
+                mete(k, js(t, s[i], 2, i))
+                mandos[k].dichos[i] := s[i]
+                mandos[k].sucesos := mandos[k].sucesos + 1
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; ---- los mandos que llegan, sus informes y los que se van ----
+    función pon_ident(k: nat32, pre: puntero a byte, fab: nat32, prod: nat32)
+        variable i, j, d: nat32
+        variable h: puntero a byte
+        h := "0123456789ABCDEF"
+        i := 0
+        mientras pre[i] <> 0 y i < 8 hacer
+            mandos[k].ident[i] := pre[i]
+            i := i + 1
+        fin
+        j := 0
+        mientras j < 4 hacer
+            d := (fab >> ((3 - j) * 4)) yb 15
+            mandos[k].ident[i] := h[d]
+            i := i + 1
+            j := j + 1
+        fin
+        mandos[k].ident[i] := ':'
+        i := i + 1
+        j := 0
+        mientras j < 4 hacer
+            d := (prod >> ((3 - j) * 4)) yb 15
+            mandos[k].ident[i] := h[d]
+            i := i + 1
+            j := j + 1
+        fin
+        mandos[k].ident[i] := 0
+    fin
+
+    ; un aparato con este descriptor de informe: si es un mando, se le da un
+    ; sitio (su número + 1); 0 si no lo es o ya hay 4
+    variable dm_nuevo: Diseño_mando
+
+    público función mando_nuevo(fab: nat32, prod: nat32, desc: puntero a byte, n: nat32, simulado: bool): nat32
+        variable k, i: nat32
+        variable b: nat64
+        variable s: arreglo [MAX_EJES] de ent32
+        b := toma(dirección(cerrojo_m))
+        si no analiza_mando(desc, n, dm_nuevo) entonces
+            suelta(dirección(cerrojo_m), b)
+            devolver 0
+        fin
+        k := 0
+        mientras k < MAX_MANDOS y mandos[k].presente hacer k := k + 1 fin
+        si k >= MAX_MANDOS entonces
+            suelta(dirección(cerrojo_m), b)
+            escribir("Mandos: ya hay ", MAX_MANDOS, " mandos: este no se usa\n")
+            devolver 0
+        fin
+        gen_m := gen_m + 1
+        ceros(puntero(nat64(dirección(mandos[k]))), tamaño(Mando))
+        mandos[k].gen := gen_m
+        copia_k(nat64(dirección(mandos[k].dm)), nat64(dirección(dm_nuevo)), tamaño(Diseño_mando))
+        mandos[k].fabricante := fab
+        mandos[k].producto := prod
+        mandos[k].simulado := simulado
+        si simulado entonces pon_ident(k, "USB ", fab, prod) sino pon_ident(k, "USB ", fab, prod) fin
+        mandos[k].c_cruceta := 8
+        busca_config(k)
+        ; (en reposo: los ejes en el centro, la cruceta suelta)
+        i := 0
+        mientras i < MAX_EJES hacer
+            s[i] := 0
+            i := i + 1
+        fin
+        si mandos[k].con_mapa <> 0 entonces
+            s[2] := -32768
+            s[5] := -32768
+        fin
+        i := 0
+        mientras i < MAX_EJES hacer
+            mandos[k].ejes[i] := s[i]
+            mandos[k].dichos[i] := s[i]
+            i := i + 1
+        fin
+        mandos[k].presente := cierto
+        mandos_vistos := mandos_vistos + 1
+        suelta(dirección(cerrojo_m), b)
+        escribir("Mandos: mando de juegos ", k + 1, " (", dirección(mandos[k].ident[0]))
+        si simulado entonces escribir(", simulado") fin
+        escribir("): ", mandos[k].dm.n_ejes, " ejes, ", mandos[k].dm.n_botones, " botones")
+        si mandos[k].dm.cruceta_bits <> 0 entonces escribir(", con cruceta") fin
+        escribir("; /dev/input/js", k, "\n")
+        dice_config(k)
+        devolver k + 1
+    fin
+
+    ; un informe del mando k (de su tubería de interrupción, o simulado)
+    público función mando_informe(k: nat32, p: puntero a byte, n: nat32)
+        variable e: arreglo [MAX_EJES] de ent32
+        variable s: arreglo [MAX_EJES] de ent32
+        variable b, c, nb, i: nat32
+        variable f: nat64
+        si k >= MAX_MANDOS entonces devolver fin
+        f := toma(dirección(cerrojo_m))
+        si mandos[k].presente y lee_mando(mandos[k].dm, p, n, dirección(e[0]), b, c) entonces
+            mandos[k].informes := mandos[k].informes + 1
+            mandos_informes := mandos_informes + 1
+            i := 0
+            mientras i < MAX_EJES hacer
+                mandos[k].c_ejes[i] := e[i]
+                i := i + 1
+            fin
+            mandos[k].c_botones := b
+            mandos[k].c_cruceta := c
+            salida(k, dirección(e[0]), b, c, dirección(s[0]), nb)
+            cambia(k, dirección(s[0]), nb)
+        fin
+        suelta(dirección(cerrojo_m), f)
+    fin
+
+    ; el mando k se ha ido (los que lo leían reciben ENODEV)
+    público función mando_se_va(k: nat32)
+        variable b: nat64
+        si k >= MAX_MANDOS entonces devolver fin
+        b := toma(dirección(cerrojo_m))
+        mandos[k].presente := falso
+        suelta(dirección(cerrojo_m), b)
+        escribir("Mandos: el mando de juegos ", k + 1, " se ha ido\n")
+    fin
+
+    ; ---- /dev/input/js0..3 y /dev/input/mandos ----
+    ; ¿es una ruta de aquí? 1 sí
+    público función es_mando(t: puntero a byte): bool
+        variable i: nat32
+        variable q: puntero a byte
+        q := "/dev/input/"
+        i := 0
+        mientras q[i] <> 0 hacer
+            si t[i] <> q[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        si t[i] = 'j' y t[i + 1] = 's' y t[i + 2] >= '0' y t[i + 2] <= '3' y t[i + 3] = 0 entonces devolver cierto fin
+        q := "mandos"
+        mientras q[i - 11] <> 0 hacer
+            si t[i] <> q[i - 11] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver t[i] = 0
+    fin
+
+    ; el estado al abrir (JS_EVENT_INIT), con el cerrojo
+    función estado_inicial(l: puntero a Lector_js)
+        variable k, i: nat32
+        variable t: nat64
+        k := nat32(l.k)
+        t := ahora_ns() div 1000000
+        i := 0
+        mientras i < mandos[k].n_botones y l.n < LARGO_COLA hacer
+            l.ev[l.n] := js(t, ent32((mandos[k].botones >> i) yb 1), 0x81, i)
+            l.n := l.n + 1
+            i := i + 1
+        fin
+        i := 0
+        mientras i < MAX_EJES y l.n < LARGO_COLA hacer
+            l.ev[l.n] := js(t, mandos[k].ejes[i], 0x82, i)
+            l.n := l.n + 1
+            i := i + 1
+        fin
+    fin
+
+    público función abre_mando(t: puntero a byte, ref obj: nat64): ent64
+        variable l: puntero a Lector_js
+        variable k, i: nat32
+        variable b: nat64
+        obj := 0
+        k := 0xFF
+        si t[11] = 'j' entonces k := t[13] - '0' fin
+        l := puntero(nat64(reserva(tamaño(Lector_js))))
+        si l = nulo entonces devolver ENOMEM fin
+        l.refs := 1
+        l.k := nat64(k)
+        l.ini := 0
+        l.n := 0
+        l.perdidos := 0
+        l.gen := 0
+        b := toma(dirección(cerrojo_m))
+        si k <> 0xFF entonces
+            si no mandos[k].presente entonces
+                suelta(dirección(cerrojo_m), b)
+                libera(puntero(nat64(l)))
+                devolver ENODEV
+            fin
+            l.gen := mandos[k].gen
+            estado_inicial(l)
+        fin
+        i := 0
+        mientras i < MAX_LECT y lectores[i] <> 0 hacer i := i + 1 fin
+        si i < MAX_LECT entonces lectores[i] := nat64(l) fin
+        suelta(dirección(cerrojo_m), b)
+        si i >= MAX_LECT entonces
+            libera(puntero(nat64(l)))
+            devolver EBUSY
+        fin
+        obj := nat64(l)
+        devolver 0
+    fin
+
+    público función otro_mando(d: nat64)
+        variable l: puntero a Lector_js
+        si d = 0 entonces devolver fin
+        l := puntero(d)
+        suma_atómica(dirección(l.refs), 1)
+    fin
+
+    público función cierra_mando(d: nat64)
+        variable l: puntero a Lector_js
+        variable i: nat32
+        variable b: nat64
+        si d = 0 entonces devolver fin
+        l := puntero(d)
+        si suma_atómica(dirección(l.refs), nob nat64(0)) <> 1 entonces devolver fin
+        b := toma(dirección(cerrojo_m))
+        i := 0
+        mientras i < MAX_LECT hacer
+            si lectores[i] = d entonces lectores[i] := 0 fin
+            i := i + 1
+        fin
+        suelta(dirección(cerrojo_m), b)
+        libera(puntero(d))
+    fin
+
+    ; ¿sigue su mando? (con el cerrojo)
+    función vivo(l: puntero a Lector_js): bool
+        devolver l.k < MAX_MANDOS y mandos[l.k].presente y mandos[l.k].gen = l.gen
+    fin
+
+    ; read: sucesos enteros de 8 octetos; espera si no hay (salvo O_NONBLOCK)
+    público función lee_mando_js(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable tmp: arreglo [64] de nat64
+        variable l: puntero a Lector_js
+        variable cuántos, i, b: nat64
+        variable va: bool
+        l := puntero(d)
+        si l.k >= MAX_MANDOS entonces devolver EINVAL fin
+        si n < 8 entonces devolver EINVAL fin
+        mientras cierto hacer
+            b := toma(dirección(cerrojo_m))
+            va := vivo(l)
+            cuántos := l.n
+            si cuántos > 64 entonces cuántos := 64 fin
+            si cuántos > n div 8 entonces cuántos := n div 8 fin
+            i := 0
+            mientras i < cuántos hacer
+                tmp[i] := l.ev[(l.ini + i) mod LARGO_COLA]
+                i := i + 1
+            fin
+            l.ini := (l.ini + cuántos) mod LARGO_COLA
+            l.n := l.n - cuántos
+            suelta(dirección(cerrojo_m), b)
+            si cuántos > 0 entonces
+                si no copia_a(p, v, nat64(dirección(tmp[0])), cuántos * 8) entonces devolver EFAULT fin
+                devolver ent64(cuántos * 8)
+            fin
+            si no va entonces devolver ENODEV fin
+            si sin_esperar entonces devolver EAGAIN fin
+            si interrumpido(p) entonces devolver ERESTARTSYS fin
+            duerme_hasta(p, ahora_ns() + 4000000)
+        fin
+        devolver 0
+    fin
+
+    ; (poll) POLLIN si hay algo o si el mando se ha ido (read da ENODEV); POLLERR 8
+    público función listo_mando(d: nat64, ev: nat32): nat32
+        variable l: puntero a Lector_js
+        l := puntero(d)
+        si l.k >= MAX_MANDOS entonces devolver ev yb 0x104 fin
+        si l.n > 0 entonces devolver ev yb 0x41 fin
+        si no vivo(l) entonces devolver (ev yb 0x41) ob 8 fin
+        devolver 0
+    fin
+
+    función copia_texto(p: puntero a Proceso, arg: nat64, t: puntero a byte, largo: nat32): ent64
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 hacer i := i + 1 fin
+        i := i + 1
+        si i > largo entonces i := largo fin
+        si no copia_a(p, arg, nat64(t), nat64(i)) entonces devolver EFAULT fin
+        devolver ent64(i)
+    fin
+
+    ; el estado del mando k para /dev/input/mandos (300 octetos: hm_estado, mandos.h)
+    función pon_estado(k: nat32, r: puntero a nat32)
+        variable i: nat32
+        variable q: puntero a byte
+        i := 0
+        mientras i < 75 hacer
+            r[i] := 0
+            i := i + 1
+        fin
+        r[0] := k
+        si k >= MAX_MANDOS o no mandos[k].presente entonces devolver fin
+        r[1] := 1
+        si mandos[k].simulado entonces r[2] := 1 fin
+        r[3] := mandos[k].fabricante
+        r[4] := mandos[k].producto
+        r[5] := mandos[k].con_mapa
+        r[6] := mandos[k].dm.n_ejes
+        r[7] := mandos[k].dm.n_botones
+        si mandos[k].dm.cruceta_bits <> 0 entonces r[8] := 1 fin
+        i := 0
+        mientras i < MAX_EJES hacer
+            si mandos[k].dm.eje_bits[i] <> 0 entonces r[9] := r[9] ob (nat32(1) << i) fin
+            r[10 + i] := nat32(mandos[k].c_ejes[i])
+            r[60 + i] := nat32(mandos[k].ejes[i])
+            i := i + 1
+        fin
+        r[18] := mandos[k].c_botones
+        r[19] := mandos[k].c_cruceta
+        i := 0
+        mientras i < N_FUENTES hacer
+            r[20 + i] := mandos[k].mapa[i]
+            i := i + 1
+        fin
+        q := puntero(nat64(dirección(r[52])))
+        i := 0
+        mientras i < 27 hacer
+            q[i] := mandos[k].ident[i]
+            i := i + 1
+        fin
+        r[59] := nat32(mandos[k].informes)
+        r[68] := mandos[k].botones
+        r[69] := mandos[k].n_botones
+        r[70] := nat32(mandos[k].sucesos)
+        r[71] := nat32(mandos[k].gen)               ; (el «reservado[0]» de hm_estado: cambia con cada mando que llega)
+    fin
+
+    ; poner (o quitar) una configuración: hm_config (180 octetos: la
+    ; identidad, 48; las 32 fuentes; quitar)
+    función pon_config(c: puntero a byte): ent64
+        variable i, j, libre: nat32
+        variable f: puntero a nat32
+        variable b: nat64
+        si c[0] = 0 entonces devolver EINVAL fin
+        c[47] := 0
+        f := puntero(nat64(c) + 48)
+        b := toma(dirección(cerrojo_m))
+        libre := MAX_CONFIGS
+        i := 0
+        mientras i < MAX_CONFIGS hacer
+            si configs[i].usado y misma_ident(dirección(configs[i].ident[0]), c) entonces configs[i].usado := falso fin
+            i := i + 1
+        fin
+        si f[32] = 0 entonces
+            i := 0
+            mientras i < MAX_CONFIGS y libre = MAX_CONFIGS hacer
+                si no configs[i].usado entonces libre := i fin
+                i := i + 1
+            fin
+            si libre = MAX_CONFIGS entonces
+                suelta(dirección(cerrojo_m), b)
+                devolver EBUSY
+            fin
+            i := 0
+            mientras i < 48 hacer
+                configs[libre].ident[i] := c[i]
+                i := i + 1
+            fin
+            j := 0
+            mientras j < N_FUENTES hacer
+                configs[libre].f[j] := f[j]
+                j := j + 1
+            fin
+            configs[libre].usado := cierto
+        fin
+        ; los que ya están, con la nueva (lo pulsado, suelto)
+        i := 0
+        mientras i < MAX_MANDOS hacer
+            si mandos[i].presente y misma_ident(dirección(mandos[i].ident[0]), c) entonces
+                busca_config(i)
+                suelta_todo(i)
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(cerrojo_m), b)
+        i := 0
+        mientras i < MAX_MANDOS hacer
+            si mandos[i].presente y misma_ident(dirección(mandos[i].ident[0]), c) entonces dice_config(i) fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    ; (con el cerrojo) todo suelto y en reposo (al cambiar de configuración)
+    función suelta_todo(k: nat32)
+        variable s: arreglo [MAX_EJES] de ent32
+        variable i: nat32
+        i := 0
+        mientras i < MAX_EJES hacer
+            s[i] := 0
+            i := i + 1
+        fin
+        si mandos[k].con_mapa <> 0 entonces
+            s[2] := -32768
+            s[5] := -32768
+        fin
+        cambia(k, dirección(s[0]), 0)
+    fin
+
+    público función ioctl_mando(p: puntero a Proceso, d: nat64, orden: nat64, arg: nat64): ent64
+        variable l: puntero a Lector_js
+        variable r: arreglo [76] de nat32
+        variable c: arreglo [512] de byte
+        variable x: nat32
+        variable b: nat64
+        variable q: puntero a nat32
+        l := puntero(d)
+        orden := orden yb 0xFFFFFFFF
+        si l.k < MAX_MANDOS entonces
+            b := toma(dirección(cerrojo_m))
+            si no vivo(l) entonces
+                suelta(dirección(cerrojo_m), b)
+                devolver ENODEV
+            fin
+            suelta(dirección(cerrojo_m), b)
+            si orden = 0x80046A01 entonces                              ; JSIOCGVERSION
+                x := 0x020100
+                si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+                devolver 0
+            fin
+            si orden = 0x80016A11 o orden = 0x80016A12 entonces          ; JSIOCGAXES, JSIOCGBUTTONS
+                si orden = 0x80016A11 entonces x := MAX_EJES sino x := mandos[l.k].n_botones fin
+                si no copia_a(p, arg, nat64(dirección(x)), 1) entonces devolver EFAULT fin
+                devolver 0
+            fin
+            si (orden yb 0xC000FFFF) = 0x80006A13 entonces              ; JSIOCGNAME(largo)
+                devolver copia_texto(p, arg, dirección(mandos[l.k].ident[0]), (orden >> 16) yb 0x3FFF)
+            fin
+            si orden = 0x80046A21 o orden = 0x40246A21 o orden = 0x80246A22 entonces devolver 0 fin       ; (JSIOCSCORR/GCORR: nada)
+            devolver ENOTTY
+        fin
+        ; /dev/input/mandos
+        si orden = 0x6801 entonces                                      ; el estado del mando (arg: hm_estado, con k)
+            si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
+            b := toma(dirección(cerrojo_m))
+            pon_estado(x, dirección(r[0]))
+            suelta(dirección(cerrojo_m), b)
+            si no copia_a(p, arg, nat64(dirección(r[0])), 300) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si orden = 0x6802 entonces                                      ; una configuración (hm_config)
+            si no copia_de(p, nat64(dirección(c[0])), arg, 180) entonces devolver EFAULT fin
+            devolver pon_config(dirección(c[0]))
+        fin
+        si orden = 0x6806 entonces                                      ; todas fuera (antes de leer MANDOS.INI)
+            b := toma(dirección(cerrojo_m))
+            x := 0
+            mientras x < MAX_CONFIGS hacer
+                configs[x].usado := falso
+                x := x + 1
+            fin
+            x := 0
+            mientras x < MAX_MANDOS hacer
+                si mandos[x].presente entonces
+                    busca_config(x)
+                    suelta_todo(x)
+                fin
+                x := x + 1
+            fin
+            suelta(dirección(cerrojo_m), b)
+            devolver 0
+        fin
+        ; lo de simular (solo con «mandosim»)
+        si orden = 0x6803 o orden = 0x6804 o orden = 0x6805 entonces
+            si no mandos_sim entonces devolver EPERM fin
+            si orden = 0x6805 entonces                                  ; quitar el simulado k
+                si arg >= MAX_MANDOS o no mandos[arg].simulado entonces devolver EINVAL fin
+                mando_se_va(nat32(arg))
+                devolver 0
+            fin
+            si orden = 0x6803 entonces                                  ; uno nuevo: fab, prod, largo, descriptor (hasta 500)
+                si no copia_de(p, nat64(dirección(c[0])), arg, 512) entonces devolver EFAULT fin
+                q := puntero(nat64(dirección(c[0])))
+                si q[2] = 0 o q[2] > 500 entonces devolver EINVAL fin
+                x := mando_nuevo(q[0] yb 0xFFFF, q[1] yb 0xFFFF, puntero(nat64(dirección(c[12]))), q[2], cierto)
+                si x = 0 entonces devolver EINVAL fin
+                devolver ent64(x - 1)
+            fin
+            ; un informe: k, largo, los datos (hasta 64)
+            si no copia_de(p, nat64(dirección(c[0])), arg, 72) entonces devolver EFAULT fin
+            q := puntero(nat64(dirección(c[0])))
+            si q[0] >= MAX_MANDOS o no mandos[q[0]].simulado o q[1] > 64 entonces devolver EINVAL fin
+            mando_informe(q[0], puntero(nat64(dirección(c[8]))), q[1])
+            devolver 0
+        fin
+        devolver ENOTTY
+    fin
+
+    público función escribe_mandos_resumen()
+        escribir("Mandos: ", mandos_vistos, " mandos vistos, ", mandos_informes, " informes, ", mandos_sucesos, " sucesos dados, ", mandos_perdidos, " perdidos\n")
+    fin
+
+fin Mandos64.

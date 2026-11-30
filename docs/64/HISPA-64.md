@@ -7229,3 +7229,144 @@ NTFS, 0.
   que tengan en `$DATA`), el número de nombres en `st_nlink` y el espacio de
   nombres POSIX (dos nombres que solo cambian en mayúsculas en una carpeta),
   **no**: el VFS no tiene dónde ponerlos aún.
+## 38. El Bluetooth (h64-discos, tanda 6; 30/11/2026)
+
+El paquete «bluetoot» de Hispa-Pentium, llevado a Hispa-64 como en Pentium:
+el núcleo solo pone el **transporte** (HCI por USB) y la pila entera va en un
+**servicio de usuario**, `BTD`, en el anillo 3 (un fallo suyo acaba con él,
+no con el sistema: el núcleo suelta sus teclados y ratones y lo vuelve a
+lanzar). La pila es la de Hispa-Pentium **tal cual** (`castel/nucleo32/bt`:
+`hci.c`, `l2cap.c`, `le.c`, `intel.c`, `claves.c`, `aes.c`; la pila «no sabe
+dónde corre», `bt.h`), traída idéntica de la rama `pentium-0816`
+(6153208c) con sus pruebas (`tests/bt/`) y su núcleo de 32 (`usbbt.cas`); lo
+de 64 va aparte, en archivos nuevos.
+
+### Lo del núcleo: `usbbt64.cas` y las llamadas 620 a 629
+
+- **Los adaptadores**: cada aparato USB con una interfaz **E0/01/01** (la
+  clase de la norma Bluetooth) y sus tres extremos (interrupción de
+  entrada, granel de entrada y de salida) se queda para el Bluetooth
+  (`Usb64.DE_BT`; el vigía USB no lo suelta mientras se usa). El Intel
+  **8087:0A2A** de la Wireless 7265 del ASUS GL553VD es uno de estos (no
+  hace falta nada más: es el chip del taller para 64).
+- **Lo que llega**: un pedido siempre en marcha en cada extremo de entrada
+  (del tamaño de su paquete, como btusb); al acabar, el xHCI señala el
+  suceso del Bluetooth (`Ext.otro_aviso`, como la red por USB) y lo que ha
+  llegado va a una cola de trozos `[de][largo][octetos]` (32 KB) que lee el
+  servicio con la **623** (esperando hasta lo que diga, en ms). Lo junta la
+  pila, como en Pentium.
+- **Lo que sale** (**622**): las órdenes por el extremo 0 con la petición de
+  clase (bmRequestType 0x20), los datos ACL por el de granel (y las órdenes
+  de un Intel en su cargador, también por el de granel).
+- **Los teclados, ratones y mandos** (**624**): lo que manda la pila va al
+  núcleo **como si fuera USB**: los teclados con el protocolo de arranque
+  (lo que cambia del informe, tecla a tecla, a `Teclas64.tecla_hid`: el
+  **mapa español**, ñ, \ y @ con AltGr); los ratones por su descriptor
+  (`Hidesc64.analiza` y `lee_ratón`, o `lee_absoluto`) o el de arranque, a
+  `Raton64`; los **mandos** a `Mandos64` (`mando_nuevo`, `mando_informe`,
+  `mando_se_va`: /dev/input/jsN, como los USB). `mandos64.cas` es el de la
+  rama `h64-juegos` (a98aa383), traído **idéntico** para poder llamarlo;
+  /dev/input/js y SDL llegan al juntar esa rama (su `disp64.cas`).
+- **El servicio**: se apunta con la **620** (solo el administrador: el
+  `BTD --serie` que lanza el hilo «bt» del núcleo cuando hay un adaptador y
+  no hay servicio; tres veces seguidas como mucho); dice cómo está con la
+  **625**; atiende los pedidos de los programas (**626**, de cualquiera:
+  el núcleo pone si quien pide es administrador; **627** y **628**, del
+  servicio). La **629** da a cualquiera lo del núcleo (el servicio, los
+  adaptadores, el estado, los teclados, ratones y mandos, los informes).
+  «sinbt» en la línea del núcleo: nada; «btlog=CARPETA»: BT.LOG también ahí.
+
+### Lo de los programas: `programas/bt/` (con musl)
+
+- **BTD** (`servicio64.c`): la capa de la plataforma de la pila (el reloj
+  en centésimas, el USB por las llamadas, el azar con getrandom, los
+  nombres en UTF-8) y el bucle del servicio de Pentium. Lo suyo en
+  `/casa/.hispa/bt` (sin casa, en `/tmp/bt`: no se recuerda): **BT.INI**
+  (los emparejados, BR/EDR y BLE, con la clave cifrada y firmada:
+  XChaCha20-Poly1305 de Monocypher con la llave del equipo, **BT.LLV**),
+  **BT.LOG** (sin claves ni códigos, con las direcciones recortadas a sus
+  dos últimos octetos; con «--serie», también por la consola: las pruebas y
+  ARRANQUE.TXT). Al arrancar, BT.INI y **reconectar** a los emparejados.
+- **El firmware de Intel** (los `ibt-*` de linux-firmware: se puede repartir
+  pero no es libre) **no va en el repositorio** ni en el sistema: se busca
+  donde busca el suyo WIFID (`/casa/firmware`, `/sistema/firmware`, la
+  carpeta `firmware` y `EFI/HISPA64/firmware` de cada partición si no hay
+  cuentas, y la unidad). El **0A2A funciona con lo de su ROM** si falta su
+  parche (`ibt-hw-37.8.*.bseq`), y BT.LOG lo dice («sin parche: funciona con
+  el de su ROM»). En el VPS no está (no hay linux-firmware): la memoria del
+  ASUS va sin él.
+- **BT**, la orden (`bt.c`): `BT` (cómo está, los aparatos y lo del núcleo),
+  `BT buscar`, `BT emparejar N|dirección`, `BT conectar N`, `BT olvidar N`,
+  `BT encender|apagar`, `BT ventana` (y con «/BUSCAR»..., como en Pentium).
+  Emparejar y olvidar piden ser administrador.
+- **BLUETOOTH**, la ventana (`ventana64.c`, en el menú Inicio): con el
+  **estilo de hoy** de la oficina (`tema.h` claro y oscuro, la letra a la
+  escala de la pantalla, `ui.c`, los iconos de una tinta): la runa,
+  «Bluetooth» y el interruptor **con su palabra** (Encendido / Apagado; la
+  bola a un lado, rellena, o al otro, hueca), los botones (Buscar aparatos,
+  Emparejar, Conectar, Olvidar: lo apagado, con el texto aclarado y sin
+  borde fuerte), la lista con el **icono por su forma** (teclado, ratón,
+  mando, auriculares, teléfono, ordenador: `iconos_bt.c`, aparte para no
+  tocar `iconos.c`; al juntar pueden pasar allí), el nombre en negrita y
+  cómo está **en palabras**; el elegido con un borde grueso y una barra; y
+  al emparejar, un cuadro con **el código en grande** (las cifras ya
+  tecleadas, en negrita, subrayadas y con «✓») o, al comparar, el número y
+  «Sí, es el mismo» / «No». Nada solo por el color. Teclas: arriba/abajo,
+  Intro (emparejar o conectar), F5 (buscar), Supr (olvidar), S/N, Esc.
+  «--oscuro»/«--claro», o el de `~/.config/oficina/ajustes.txt`.
+
+### Las pruebas: `pruebas_bt64.sh` (lo llama `pruebas.sh` al final)
+
+1. En Linux, `bt_prueba`: la pila contra el modelo (`tests/bt/modelo.c`):
+   buscar, SSP (código tecleado, Just Works, comparar), el PIN de antes, SDP,
+   HID, BLE con SMP y el GATT de HID, BT.INI, reconectar, olvidar, los Intel.
+2. En QEMU (multiboot, la casa en NVMe), el adaptador de mentira por
+   usb-redir (`tests/bt/usbredir_bt.c`; QEMU ya no tiene
+   «usb-bt-dongle»): el núcleo lo ve y lanza BTD; BT buscar; emparejar el
+   teclado (el código lo teclea «la persona» del modelo), el ratón (Just
+   Works, por su descriptor) y el ratón BLE; lo que teclea el teclado llega
+   a la consola **con el mapa español** (`eco año@x\y`: el modelo teclea
+   ahora la ñ, AltGr+2 y AltGr+º); BT.LOG sin el código; BT.INI.
+3. Otra vez: se reconectan solos y el teclado teclea.
+4. La clase `intel-rom` (8087:0A2A): su versión, sin parche, con la ROM.
+
+5. El USB de siempre (un teclado y una tableta USB, sin adaptador): el
+   teclado español por el USB y ni BTD ni Bluetooth.
+
+Resultado (30/11/2026, VPS cargado: carga 20-25): **17 bien, 0 mal** (la pila
+en el anfitrión: 116 comprobaciones, 0 fallos; el modelo, 0 cosas mal hechas
+en los dos arranques). `capturas_bt64.sh` saca la ventana en claro y en
+oscuro (la lista y el código en grande) por UEFI con el mismo adaptador de
+mentira (con `IMAGEN=`, de una imagen ya hecha): en
+`Pruebas/Pendientes/Capturas/Bluetooth-64/`. La memoria del ASUS:
+`Pruebas/Pendientes/ASUS-GL553V/Hispa64-Bluetooth-1/` (la imagen de
+siempre de `imagen.sh`, sin el parche de Intel; arrancada en QEMU con la
+clase `intel-rom`: BTD, «sin parche: funciona con el de su ROM», encendido).
+
+Lo que se ha visto de paso: lo que escriben a la vez el núcleo y un programa
+por la consola se mezcla letra a letra (no es del Bluetooth; las pruebas
+miran BT.LOG para lo de antes del indicador).
+
+### Los auriculares (A2DP con SBC): el diseño (queda por hacer)
+
+No ha dado tiempo en esta tanda; así se hará:
+- **SDP**: buscar en el aparato el registro de «Audio Sink» (0x110B) y su
+  PSM de AVDTP (0x0019); en la ventana, el icono de auriculares ya sale por
+  su clase (mayor 4).
+- **AVDTP** (en `l2cap.c`, un canal más, como los de HID): DISCOVER, GET
+  CAPABILITIES (buscar un SEP de sumidero con SBC), SET CONFIGURATION (44,1
+  o 48 kHz, estéreo conjunto, 16 bloques, 8 subbandas, «loudness», el
+  bitpool que diga el aparato, entre 2 y 53), OPEN (y el segundo canal
+  L2CAP, el de los datos), START; SUSPEND y CLOSE al acabar.
+- **SBC propio** (escrito desde cero, `sbc.c`, con prueba en el anfitrión):
+  el banco de análisis de 8 subbandas (polifase de 80 coeficientes; el
+  prototipo, diseñado aquí con una ventana), los factores de escala, el
+  reparto de bits («loudness» y SNR, como dice la norma), la cuantificación
+  y la cabecera con su CRC-8 (polinomio 0x1D); las tramas, en paquetes RTP
+  (cabecera de 12 octetos y uno con cuántas tramas) del tamaño del MTU del
+  canal, al ritmo del reloj (no del ACL: con los créditos del controlador).
+- **La salida**: un aparato nuevo del sonido de Hispa-64 que la mezcla
+  (`/dev/dsp`, Hda64) pueda elegir como salida («Auriculares Bluetooth»):
+  la mezcla le da a BTD lo mezclado (una cola en el núcleo, por una llamada
+  nueva: las 620 a 629 ya están usadas; habrá que pedir otro número), con un retardo fijo de unos
+  150 ms; y al cortarse, de vuelta al altavoz.
