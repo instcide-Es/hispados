@@ -5479,10 +5479,15 @@ castel_salida:
 ; castel_pon_car: la letra de AL, al puerto serie COM1 (si no está, no se
 ; espera: se da por perdida) y a la función de C_consola, si la hay, que la
 ; recibe como su parámetro (una función de Castel: lo quita ella). Lo conserva todo.
+; [0.13.2] Si el puerto no vacía en las 100.000 lecturas de una letra (uno
+; que no lee nadie: una tubería sin lector en una máquina virtual), se da por
+; ausente desde entonces (C_serie_no): antes se esperaba eso en cada letra.
 castel_pon_car:
     push rdx
     push rcx
     push rax
+    cmp byte [C_serie_no], 0
+    jne .sin
     mov edx, 0x3FD
     mov ecx, 100000
 .espera:
@@ -5491,11 +5496,16 @@ castel_pon_car:
     jnz .va
     dec ecx
     jnz .espera
+    mov byte [C_serie_no], 1
+    jmp .sin
 .va:
     pop rax
     push rax
     mov edx, 0x3F8
     out dx, al
+.sin:
+    pop rax
+    push rax
     cmp qword [C_consola], 0
     je .fin
     push rbx
@@ -5966,6 +5976,8 @@ C_pila_fin:
 C_consola:
     resb 8
 C_linea:
+    resb 8
+C_serie_no:
     resb 8
 """,
 }

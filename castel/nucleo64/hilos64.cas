@@ -53,6 +53,7 @@ módulo Hilos64
     público constante MUERTO = 4
     público constante CUANTO = 2                ; tics de cada turno (20 ms)
     público constante V_PLAN = 0xF2             ; el aviso de «replanifica»
+    público constante V_SOCORRO = 0xF3          ; [0.13.2] «tu tic no llega: haz lo del tic» (el vigilante)
     constante GRANO_HZ = 10000                  ; [etapa 10 c] 100 µs: lo que corre uno antes de que otro de su prioridad le pase por delante
     público constante CUALQUIERA = 0xFFFFFFFF   ; (crea) en cualquier procesador
 
@@ -124,8 +125,14 @@ módulo Hilos64
     variable difuntos_cerrojo: nat64
     variable próximo_id: nat64
     público variable va: bool                   ; el planificador está en marcha
+    público variable reservados: nat64          ; [0.13.2] los procesadores sin hilos (reserva_cpu)
     público variable en_parada: bool            ; [etapa 10 f] el sistema se ha parado (Registro64 guarda ARRANQUE.TXT): sin cambiar de hilo
     público variable creados, acabados_n, robados, expropiaciones, avisos_despertar: nat64
+    ; [0.13.2] los avisos de replanificar: los mandados, los de «llévate uno de
+    ; mi cola», y (prueba=sinipi) los tirados a propósito
+    público variable avisos_plan_mandados, avisos_robar, avisos_tirados: nat64
+    público variable pierde_avisos: bool
+    variable pierde_cuenta: nat64
     ; el reposo
     público variable con_mwait: bool
     público variable pista_mwait: nat32
@@ -259,29 +266,44 @@ módulo Hilos64
         devolver nulo
     fin
 
-    ; robar de otro (el de la cola más larga), sin esperar por su cerrojo
+    ; robar de otro (el de la cola más larga), sin esperar por su cerrojo.
+    ; [0.13.2] Si en esa no hay nada que llevarse (todos fijos: los cuatro que
+    ; no paran de la prueba de las prioridades) o su cerrojo está tomado, la
+    ; siguiente más larga, hasta mirarlas todas: antes se miraba solo la más
+    ; larga, y uno suelto en la cola de otro procesador se quedaba allí hasta
+    ; que le tocase el turno. El procesador reservado no roba
     función roba(yo_n: nat32): puntero a Hilo
         variable k, mejor: nat32
-        variable más: nat64
+        variable más, vistas: nat64
         variable h: puntero a Hilo
         variable c: puntero a Cpu
-        mejor := CUALQUIERA
-        más := 0
-        k := 0
-        mientras k < n_cpus hacer
-            c := cpu(k)
-            si k <> yo_n y c.en_marcha <> 0 y cola_n[k] > más entonces
-                más := cola_n[k]
-                mejor := k
+        c := cpu(yo_n)
+        si c.reservado <> 0 entonces devolver nulo fin
+        vistas := 0
+        mientras cierto hacer
+            mejor := CUALQUIERA
+            más := 0
+            k := 0
+            mientras k < n_cpus y k < 64 hacer
+                c := cpu(k)
+                si k <> yo_n y c.en_marcha <> 0 y cola_n[k] > más y (vistas >> nat64(k)) yb 1 = 0 entonces
+                    más := cola_n[k]
+                    mejor := k
+                fin
+                k := k + 1
             fin
-            k := k + 1
+            si mejor = CUALQUIERA entonces devolver nulo fin
+            vistas := vistas ob (nat64(1) << nat64(mejor))
+            si intenta(dirección(cola_cerrojo[mejor])) entonces
+                h := saca(mejor, cierto)
+                suelta_sin(dirección(cola_cerrojo[mejor]))
+                si h <> nulo entonces
+                    robados := robados + 1
+                    devolver h
+                fin
+            fin
         fin
-        si mejor = CUALQUIERA entonces devolver nulo fin
-        si no intenta(dirección(cola_cerrojo[mejor])) entonces devolver nulo fin
-        h := saca(mejor, cierto)
-        suelta_sin(dirección(cola_cerrojo[mejor]))
-        si h <> nulo entonces robados := robados + 1 fin
-        devolver h
+        devolver nulo
     fin
 
     ; ---- el planificador ----
@@ -304,7 +326,59 @@ módulo Hilos64
             c.anterior := 0
         fin
         suelta_sin(dirección(cola_cerrojo[c.número]))
+        si c.avisa_ocioso <> 0 entonces
+            c.avisa_ocioso := 0
+            avisa_a_uno_ocioso(c)
+        fin
+        si c.reservado <> 0 y cola_n[c.número] > 0 entonces vacía_cola(c) fin
         si acabó entonces avisa_fin(p) fin
+    fin
+
+    ; [0.13.2] (tras_cambio, sin interrupciones) el que corría aquí ha vuelto
+    ; a esta cola (se le acabó el turno o le pasó otro por delante) y no es
+    ; fijo: si hay un procesador en reposo, se le avisa para que se lo lleve
+    ; (roba). Antes solo se enteraba con su propio tic (hasta 10 ms; y nunca,
+    ; si su tic no llega)
+    función avisa_a_uno_ocioso(m: puntero a Cpu)
+        variable k: nat32
+        variable c: puntero a Cpu
+        k := 0
+        mientras k < n_cpus hacer
+            c := cpu(k)
+            si k <> m.número y c.en_marcha <> 0 y c.reservado = 0 y c.parado = 0 y c.ocioso <> 0 y cola_n[k] = 0 entonces
+                avisos_robar := avisos_robar + 1
+                manda_plan(c)
+                devolver
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; [0.13.2] (sin interrupciones) los hilos que hayan quedado en la cola de
+    ; un procesador reservado, a los demás
+    función vacía_cola(c: puntero a Cpu)
+        variable h: puntero a Hilo
+        mientras cierto hacer
+            toma_sin(dirección(cola_cerrojo[c.número]))
+            h := saca(c.número, falso)
+            suelta_sin(dirección(cola_cerrojo[c.número]))
+            si h = nulo entonces devolver fin
+            h.fija := 0
+            encola(h)
+        fin
+    fin
+
+    ; [0.13.2] el aviso de replanificar al procesador c (todos pasan por aquí:
+    ; prueba=sinipi tira uno de cada tres, como si se perdieran)
+    función manda_plan(c: puntero a Cpu)
+        avisos_plan_mandados := avisos_plan_mandados + 1
+        si pierde_avisos entonces
+            si suma_atómica(dirección(pierde_cuenta), 1) mod 3 = 2 entonces
+                avisos_tirados := avisos_tirados + 1
+                devolver
+            fin
+        fin
+        ipi(c.apic, 0x4000 ob V_PLAN)
     fin
 
     ; (tras_cambio) p ha acabado y ha dejado su procesador: acabado := 1 y los que
@@ -352,10 +426,18 @@ módulo Hilos64
             h.estado := LISTO
             mete(c.número, h)
         fin
-        n := saca(c.número, falso)
-        si n = nulo entonces n := roba(c.número) fin
-        si n = nulo entonces
-            si h.estado = CORRIENDO entonces n := h sino n := hilo(c.ociosa) fin
+        si c.reservado <> 0 entonces
+            ; [0.13.2] el reservado solo lleva su tarea ociosa: lo que tuviera
+            ; se queda en su cola y el que entra lo reparte (tras_cambio)
+            n := hilo(c.ociosa)
+        sino
+            n := saca(c.número, falso)
+            si n = nulo entonces n := roba(c.número) fin
+            si n = nulo entonces
+                si h.estado = CORRIENDO entonces n := h sino n := hilo(c.ociosa) fin
+            fin
+            ; [0.13.2] el que corría se queda en la cola: que se lo lleve uno en reposo
+            si n <> h y h.estado = LISTO y h.fija = 0 y n_cpus > 1 entonces c.avisa_ocioso := 1 fin
         fin
         si n = h entonces
             h.estado := CORRIENDO
@@ -405,14 +487,14 @@ módulo Hilos64
         si h.fija <> 0 entonces devolver h.fija - 1 fin
         si h.cpu < n_cpus entonces
             c := cpu(h.cpu)
-            si c.en_marcha <> 0 y c.ocioso <> 0 y cola_n[h.cpu] = 0 entonces devolver h.cpu fin
+            si c.en_marcha <> 0 y c.reservado = 0 y c.ocioso <> 0 y cola_n[h.cpu] = 0 entonces devolver h.cpu fin
         fin
         ; uno en reposo (en los híbridos, del tipo que le va)
         cand := CUALQUIERA
         k := 0
         mientras k < n_cpus hacer
             c := cpu(k)
-            si c.en_marcha <> 0 y c.ocioso <> 0 y cola_n[k] = 0 entonces
+            si c.en_marcha <> 0 y c.reservado = 0 y c.ocioso <> 0 y cola_n[k] = 0 entonces
                 si cand = CUALQUIERA entonces cand := k
                 sino si prefiere(k, h.prioridad) y no prefiere(cand, h.prioridad) entonces cand := k fin
             fin
@@ -425,7 +507,7 @@ módulo Hilos64
         k := 0
         mientras k < n_cpus hacer
             c := cpu(k)
-            si c.en_marcha <> 0 entonces
+            si c.en_marcha <> 0 y c.reservado = 0 entonces
                 carga := cola_n[k] * 2
                 si c.ocioso = 0 entonces carga := carga + 1 fin
                 si k = h.cpu entonces
@@ -443,9 +525,15 @@ módulo Hilos64
 
     ; [etapa 10 c] ¿el que corre en c ha tenido ya su parte del turno? (100 µs:
     ; uno de su misma prioridad que se despierta le pasa por delante)
+    ; [0.13.2] c puede ser otro procesador y su TSC no tiene por qué ir como
+    ; el de este (en una máquina virtual, cada uno con su desfase): si la
+    ; resta no tiene sentido (negativa, o de más de 1 s), se mira el tic
     función turno_gastado(c: puntero a Cpu): bool
+        variable d: nat64
         si tsc_hz = 0 entonces devolver c.cuanto > 0 fin
-        devolver tsc() - c.turno_tsc >= tsc_hz div GRANO_HZ
+        d := tsc() - c.turno_tsc
+        si d > tsc_hz entonces devolver c.cuanto > 0 fin
+        devolver d >= tsc_hz div GRANO_HZ
     fin
 
     ; avisa al procesador t de que tiene un hilo nuevo en su cola. [etapa
@@ -468,11 +556,11 @@ módulo Hilos64
         cur := hilo(c.hilo)
         si c.ocioso <> 0 o c.hilo = c.ociosa o h.prioridad < cur.prioridad entonces
             c.expropiar := 1
-            ipi(c.apic, 0x4000 ob V_PLAN)
+            manda_plan(c)
         sino si h.prioridad = cur.prioridad y c.expropiar = 0 y turno_gastado(c) entonces
             c.expropiar := 1
             avisos_despertar := avisos_despertar + 1
-            ipi(c.apic, 0x4000 ob V_PLAN)
+            manda_plan(c)
         fin
     fin
 
@@ -530,16 +618,26 @@ módulo Hilos64
 
     ; despierta un hilo que duerme (devuelve falso si no dormía)
     público función despierta(h: puntero a Hilo): bool
-        variable t0: nat64
+        variable t0, n: nat64
         variable t: puntero a byte
         si no cambia_si(dirección(h.estado), DURMIENDO, LISTO) entonces devolver falso fin
         ; (puede estar aún dejando su procesador: hasta que lo deje, a nadie más)
         ; [etapa 10 d] con un límite: dejarlo son microsegundos; si en 5 s no
         ; lo ha dejado, algo va mal y se dice (antes se quedaba aquí sin más)
-        t0 := tsc()
+        ; [0.13.2] con la hora del núcleo (la misma en todos), mirada cada
+        ; 4096 vueltas: antes, con el TSC; desde interrumpe se llama con las
+        ; interrupciones puestas, se puede cambiar de procesador a mitad, y
+        ; con el TSC del nuevo por detrás la resta salía enorme (una parada
+        ; falsa)
+        t0 := 0
+        n := 0
         mientras h.en_cpu <> 0 hacer
             pausa()
-            si tsc_hz > 0 y tsc() - t0 > tsc_hz * 5 entonces
+            n := n + 1
+            si n yb 0xFFF = 0 entonces
+                si t0 = 0 entonces t0 := ahora_ns() fin
+            fin
+            si n yb 0xFFF = 0 y ahora_ns() - t0 > 5000000000 entonces
                 detén_ini("un hilo despertado no deja su procesador")
                 t := puntero(h.nombre)
                 escribir("El hilo «", t, "» (", h.id, ") sigue en el procesador ", h.cpu, " 5 s después de dormirse.\n")
@@ -608,7 +706,7 @@ módulo Hilos64
         h.qué_hace := f
         h.arg := arg
         si fija <> CUALQUIERA y fija < n_cpus entonces
-            si cpu(fija).en_marcha <> 0 entonces h.fija := fija + 1 fin
+            si cpu(fija).en_marcha <> 0 y cpu(fija).reservado = 0 entonces h.fija := fija + 1 fin
         fin
         h.cpu := CUALQUIERA
         prepara_pila(h, nat64(dirección(arranque_hilo)))
@@ -936,16 +1034,14 @@ módulo Hilos64
     fin
 
     ; (en el tic) los dormidos a los que ya les toca, despiertos
-    función despierta_vencidos()
+    función despierta_vencidos(ahora: nat64)
         variable lista: arreglo [32] de nat64
         variable n, i: nat32
-        variable ahora: nat64
         variable h: puntero a Hilo
         variable otra: bool
         otra := cierto
         mientras otra hacer
             si no intenta(dirección(reloj_cerrojo)) entonces devolver fin
-            ahora := ahora_ns()
             n := 0
             mientras reloj_prim <> 0 y n < 32 y hilo(reloj_prim).despertar <= ahora hacer
                 h := hilo(reloj_prim)
@@ -974,43 +1070,121 @@ módulo Hilos64
     ; quedaba quieto sin decir nada: la 0.11.3 en VirtualBox con 4
     ; procesadores, sección 21). Y uno ocioso con hilos en su cola durante 2 s
     ; (un aviso de replanificar perdido): se dice y se le avisa otra vez.
+    ; [0.13.2] Además, en el tic de todos (sección 35):
+    ;   - el socorro: cada uno apunta la hora de su tic (c.tic_ns); el que ve
+    ;     que a otro no le llega desde hace 100 ms le manda un aviso (V_SOCORRO,
+    ;     como mucho uno cada 10 ms a cada uno), y el avisado hace lo del tic
+    ;     y mira cómo está su temporizador: si está tapado o parado, o lleva
+    ;     300 ms sin dar el tic, lo pone otra vez y lo dice. Un tic
+    ;     que se pierde (el temporizador del APIC de uno en reposo, en una
+    ;     máquina virtual) ya no deja a ese procesador sin turnos;
+    ;   - la hora, la misma para todos: si un procesador la lee por detrás de
+    ;     lo que ya ha leído otro (más de 1 ms), su TSC no va como el de los
+    ;     demás: se dice y el reloj del núcleo deja el TSC (Reloj64.deja_tsc);
+    ;   - la hora parada (la misma en dos miradas, medio segundo después) y un
+    ;     dormido que tenía que haber despertado hace más de 1 s: se dice.
+    ; El NMI cuenta también los socorros: uno al que le llegan los avisos de
+    ; los demás no está con las interrupciones quitadas.
     público variable vigilante_nmi, vigilante_avisos, vigilante_atrás: nat64
+    público variable vigilante_socorros, vigilante_parada, vigilante_tarde, vigilante_tsc: nat64
     variable vigía_hora: nat64
+    variable vigía_máx: nat64               ; [0.13.2] la hora más alta leída en un tic por cualquiera
     variable vigilante_hecho: nat64
     constante VIGÍA_TICS = 50
+    constante SOCORRO_NS = 100000000        ; sin tic desde hace 100 ms: se le avisa (menos, en una máquina virtual cargada, pasa sin que falle nada)
+    constante SOCORRO_REARMA = 300000000    ; y desde hace 300 ms (o con el temporizador tapado o parado): se pone otra vez
+    constante SOCORRO_CADA = 10000000       ; como mucho, un aviso cada 10 ms a cada uno
+    ; [0.13.2] lo que hace Reloj64/Hora64 cuando se deja el TSC (el vDSO, al día): al_dejar_tsc()
+    público variable al_dejar_tsc: nat64
 
-    función vigila(c: puntero a Cpu)
+    ; [0.13.2] (en el tic de cada uno) la hora, la misma para todos; y el socorro
+    función vigila_todos(c: puntero a Cpu, ahora: nat64)
         variable k: nat32
         variable oc: puntero a Cpu
-        variable ahora: nat64
+        variable u, edad: nat64
+        u := vigía_máx
+        si ahora > u entonces
+            cambia_si(dirección(vigía_máx), u, ahora)
+        sino si u - ahora > 1000000 y u - ahora_ns() < (nat64(1) << 62) y u - ahora_ns() > 1000000 entonces
+            ; (otro procesador ya había leído una hora más de 1 ms posterior a
+            ; la de este AHORA MISMO: se lee otra vez, que entre leerla al
+            ; principio del tic y mirar aquí el anfitrión puede haberle
+            ; quitado el procesador un rato, y eso no es un desfase)
+            ahora := ahora_ns()
+            si suma_atómica(dirección(vigilante_tsc), 1) < 3 entonces
+                escribir("(El vigilante: el procesador ", c.número, " lee la hora ", (u - ahora) div 1000, " us por detrás de la que ya ha leído otro")
+                si con_tsc entonces escribir(": su TSC no va como el de los demás; el reloj del núcleo deja el TSC") fin
+                escribir(".)\n")
+            fin
+            si con_tsc entonces
+                deja_tsc(u)
+                si al_dejar_tsc <> 0 entonces llama0(al_dejar_tsc) fin
+            fin
+        fin
+        si n_cpus < 2 entonces devolver fin
+        k := 0
+        mientras k < n_cpus hacer
+            oc := cpu(k)
+            si k <> c.número y oc.en_marcha <> 0 y oc.parado = 0 y oc.tic_ns <> 0 y ahora > oc.tic_ns entonces
+                edad := ahora - oc.tic_ns
+                u := oc.socorro_ns
+                si edad >= SOCORRO_NS y (ahora < u o ahora - u >= SOCORRO_CADA) entonces
+                    si cambia_si(dirección(oc.socorro_ns), u, ahora) entonces
+                        suma_atómica(dirección(vigilante_socorros), 1)
+                        ipi(oc.apic, 0x4000 ob V_SOCORRO)
+                    fin
+                fin
+            fin
+            k := k + 1
+        fin
+    fin
+
+    función vigila(c: puntero a Cpu, ahora: nat64)
+        variable k: nat32
+        variable oc: puntero a Cpu
+        variable d: nat64
         si c.número > 1 entonces devolver fin
         si c.tics mod VIGÍA_TICS <> 0 entonces devolver fin
-        ; (el 0, también la hora: que nunca vaya hacia atrás)
+        ; (el 0, también la hora: que nunca vaya hacia atrás, ni se pare; y los dormidos)
         si c.número = 0 entonces
-            ahora := ahora_ns()
             si ahora < vigía_hora entonces
                 vigilante_atrás := vigilante_atrás + 1
                 si vigilante_atrás <= 3 entonces escribir("(El vigilante: la hora del núcleo ha ido ", (vigía_hora - ahora) div 1000000, " ms hacia atrás.)\n") fin
+            sino si ahora = vigía_hora y ahora <> 0 entonces
+                vigilante_parada := vigilante_parada + 1
+                si vigilante_parada <= 3 entonces escribir("(El vigilante: la hora del núcleo está parada: la misma, ", ahora div 1000000, " ms, medio segundo de tics después.)\n") fin
             fin
             vigía_hora := ahora
+            si intenta(dirección(reloj_cerrojo)) entonces
+                d := 0
+                si reloj_prim <> 0 entonces
+                    si hilo(reloj_prim).despertar + 1000000000 < ahora entonces d := ahora - hilo(reloj_prim).despertar fin
+                fin
+                suelta_sin(dirección(reloj_cerrojo))
+                si d <> 0 entonces
+                    vigilante_tarde := vigilante_tarde + 1
+                    si vigilante_tarde <= 3 entonces escribir("(El vigilante: hay un hilo dormido que tenía que haber despertado hace ", d div 1000000, " ms.)\n") fin
+                fin
+            fin
         fin
         si n_cpus < 2 entonces devolver fin
         k := 0
         mientras k < n_cpus hacer
             oc := cpu(k)
             si k <> c.número y (c.número = 0 o k = 0) y oc.en_marcha <> 0 y oc.parado = 0 entonces
-                si oc.tics = oc.vigía_tics entonces oc.vigía_quieto := oc.vigía_quieto + 1 sino oc.vigía_quieto := 0 fin
-                oc.vigía_tics := oc.tics
+                ; ([0.13.2] los socorros cuentan: atiende interrupciones)
+                si oc.tics + oc.socorros = oc.vigía_tics entonces oc.vigía_quieto := oc.vigía_quieto + 1 sino oc.vigía_quieto := 0 fin
+                oc.vigía_tics := oc.tics + oc.socorros
                 si oc.vigía_quieto >= 10 y vigilante_hecho = 0 entonces
                     vigilante_hecho := 1
                     vigilante_nmi := vigilante_nmi + 1
-                    motivo_nmi := "El vigilante: este procesador lleva 5 s sin atender su tic (las interrupciones quitadas: un cerrojo o una espera que no acaba). Lo que hacía:"
+                    motivo_nmi := "El vigilante: este procesador lleva 5 s sin atender su tic ni los avisos de los demás (las interrupciones quitadas: un cerrojo o una espera que no acaba). Lo que hacía:"
                     ipi(oc.apic, 0x4400)
                 fin
                 ; (sin cambiar de hilo entre una mirada y otra: uno al que se
                 ; acaba de dar un hilo en este mismo tic, con el aviso aún de
                 ; camino, no cuenta)
-                si oc.ocioso <> 0 y cola_n[k] > 0 y oc.cambios = oc.vigía_cambios entonces oc.vigía_ocioso := oc.vigía_ocioso + 1 sino oc.vigía_ocioso := 0 fin
+                si oc.ocioso <> 0 y oc.reservado = 0 y cola_n[k] > 0 y oc.cambios = oc.vigía_cambios entonces oc.vigía_ocioso := oc.vigía_ocioso + 1 sino oc.vigía_ocioso := 0 fin
                 oc.vigía_cambios := oc.cambios
                 si oc.vigía_ocioso >= 4 entonces
                     oc.vigía_ocioso := 0
@@ -1023,11 +1197,43 @@ módulo Hilos64
         fin
     fin
 
+    función llama0(f: nat64)
+        ensamblador
+            mov rax, {f}
+            call rax
+        fin
+    fin
+
+    ; [0.13.2] lo que enseña el latido de este procesador: el hilo que corre
+    ; (su número y su nombre) y cómo está su temporizador
+    función apunta_latido(c: puntero a Cpu)
+        variable h: puntero a Hilo
+        variable t: puntero a byte
+        variable i, lvt, ccr: nat32
+        si c.hilo = 0 entonces devolver fin
+        h := hilo(c.hilo)
+        c.lat_hilo := h.id
+        si c.hilo = c.ociosa entonces c.lat_ocioso := 1 sino c.lat_ocioso := 0 fin
+        t := puntero(h.nombre)
+        i := 0
+        si t <> nulo entonces
+            mientras i < 15 y t[i] <> 0 hacer
+                c.lat_nombre[i] := t[i]
+                i := i + 1
+            fin
+        fin
+        c.lat_nombre[i] := 0
+        mira_tic(lvt, ccr)
+        c.lat_lvt := lvt
+        c.lat_ccr := ccr
+    fin
+
     ; ---- lo que hace cada tic (Apic64.al_tic: con las interrupciones quitadas) ----
     función tic_hilos()
         variable c: puntero a Cpu
         variable h: puntero a Hilo
         variable u: bool
+        variable ahora: nat64
         c := yo()
         c.cuanto := c.cuanto + 1
         ; [etapa 11] el tiempo de procesador del que corre (en el programa si
@@ -1041,11 +1247,17 @@ módulo Hilos64
                 si u entonces llama2(al_tic_proceso, nat64(h), 1) sino llama2(al_tic_proceso, nat64(h), 0) fin
             fin
         fin
-        ; (el reloj de ACPI se va sumando: hay que leerlo antes de que dé la vuelta)
-        si c.número = 0 y c.tics yb 63 = 0 entonces ahora_ns() fin
-        si reloj_prim <> 0 entonces despierta_vencidos() fin
-        si c.número = 0 y al_tic_pantalla <> 0 y c.tics mod 10 = 0 entonces llama1(al_tic_pantalla, c.tics) fin
-        vigila(c)
+        ; [0.13.2] la hora, una vez por tic (el reloj de ACPI se va sumando:
+        ; hay que leerlo antes de que dé la vuelta), para los dormidos y el vigilante
+        ahora := ahora_ns()
+        c.tic_ns := ahora
+        si reloj_prim <> 0 entonces despierta_vencidos(ahora) fin
+        vigila_todos(c, ahora)
+        si al_tic_pantalla <> 0 y c.tics mod 10 = 0 entonces
+            apunta_latido(c)
+            llama1(al_tic_pantalla, c.tics)
+        fin
+        vigila(c, ahora)
         si c.hilo <> c.ociosa y (c.cuanto >= CUANTO o c.expropiar <> 0) entonces
             si c.expropiar <> 0 entonces expropiaciones := expropiaciones + 1 fin
             planifica()
@@ -1057,10 +1269,45 @@ módulo Hilos64
         variable c: puntero a Cpu
         eoi()
         c := yo()
+        c.avisos_plan := c.avisos_plan + 1
         si c.hilo <> c.ociosa entonces
             si c.expropiar <> 0 entonces expropiaciones := expropiaciones + 1 fin
             planifica()
         fin
+    fin
+
+    ; [0.13.2] el socorro: otro procesador ha visto que a este no le llega su
+    ; tic (100 ms). Se hace lo del tic y se mira cómo está su temporizador: si
+    ; está tapado o parado, o van 300 ms, se pone otra vez (y se dice, las
+    ; primeras veces)
+    público variable socorro_lvt, socorro_ccr: nat32    ; (lo último visto, para lo que se cuenta)
+    variable rearmes_dichos: nat64
+    interrupción función aviso_socorro()
+        variable c: puntero a Cpu
+        variable lvt, ccr: nat32
+        variable ahora, edad: nat64
+        eoi()
+        c := yo()
+        ahora := ahora_ns()
+        edad := 0
+        si ahora > c.tic_ns entonces edad := ahora - c.tic_ns fin
+        ; (el tic ha llegado mientras venía el aviso: nada)
+        si edad < SOCORRO_NS div 2 entonces devolver fin
+        c.socorros := c.socorros + 1
+        mira_tic(lvt, ccr)
+        c.lat_if := lvt
+        socorro_lvt := lvt
+        socorro_ccr := ccr
+        si lvt yb 0x10000 <> 0 o ccr = 0 o edad >= SOCORRO_REARMA entonces
+            si suma_atómica(dirección(rearmes_dichos), 1) < 4 entonces
+                escribir("(El vigilante: al procesador ", c.número, " no le llega su tic desde hace ", edad div 1000000, " ms; su temporizador: ")
+                si lvt yb 0x10000 <> 0 entonces escribir("tapado") sino si ccr = 0 entonces escribir("parado (la cuenta, a cero)") sino escribir("contando (", ccr, "), sin dar la interrupción") fin
+                escribir(". Otro procesador le ha avisado: se pone otra vez.)\n")
+            fin
+            rearma_tic()
+            c.rearmes := c.rearmes + 1
+        fin
+        tic_hilos()
     fin
 
     ; ---- la tarea ociosa ----
@@ -1090,8 +1337,16 @@ módulo Hilos64
         variable b, t0: nat64
         c := yo()
         mientras cierto hacer
-            recoge()
+            ; [0.13.2] recoger, con las interrupciones puestas (soltar una pila
+            ; avisa a los demás de vaciar su TLB y espera hasta 2 s: antes, sin
+            ; atender nada mientras tanto; la tarea ociosa entra con ellas quitadas)
+            si difuntos <> 0 entonces
+                enciende()
+                recoge()
+                apaga()
+            fin
             b := sin_ints()
+            si c.reservado <> 0 y cola_n[c.número] > 0 entonces vacía_cola(c) fin
             planifica()
             pon_atómico(dirección(c.ocioso), 1)
             si cola_n[c.número] = 0 y c.expropiar = 0 entonces
@@ -1209,8 +1464,66 @@ módulo Hilos64
         c.hilo := nat64(p)
         c.ociosa := nat64(oc)
         pon_vector(V_PLAN, nat64(dirección(aviso_plan)))
+        pon_vector(V_SOCORRO, nat64(dirección(aviso_socorro)))
         va := cierto
         al_tic := nat64(dirección(tic_hilos))
+        devolver cierto
+    fin
+
+    ; [0.13.2] el procesador k se queda sin hilos (solo su tarea ociosa y las
+    ; interrupciones): lo que tenga pasa a los demás. Con uno solo, no
+    público función reserva_cpu(k: nat32): bool
+        variable c, m: puntero a Cpu
+        variable b: nat64
+        variable n, i: nat32
+        si k >= n_cpus entonces devolver falso fin
+        n := 0
+        i := 0
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            si i <> k y c.en_marcha <> 0 y c.reservado = 0 entonces n := n + 1 fin
+            i := i + 1
+        fin
+        si n = 0 entonces devolver falso fin
+        c := cpu(k)
+        si c.en_marcha = 0 entonces devolver falso fin
+        b := sin_ints()
+        pon_atómico(dirección(reservados), reservados + 1)
+        c.reservado := 1
+        c.expropiar := 1
+        m := yo()
+        si m.número = k entonces
+            restaura(b)
+            planifica()
+        sino
+            ipi(c.apic, 0x4000 ob V_PLAN)
+            restaura(b)
+        fin
+        devolver cierto
+    fin
+
+    ; [0.13.2] (el latido) los hilos en la cola del procesador k
+    público función cola_de(k: nat32): nat64
+        si k >= 64 entonces devolver 0 fin
+        devolver cola_n[k]
+    fin
+
+    ; [0.13.2] (el latido, sin esperar: desde el tic) cuántos dormidos hay con
+    ; plazo y cuándo vence el primero (0 si no hay); falso si el cerrojo está tomado
+    público función mira_dormidos(ref cuántos: nat32, ref primero: nat64): bool
+        variable x: nat64
+        variable n: nat32
+        si no intenta(dirección(reloj_cerrojo)) entonces devolver falso fin
+        n := 0
+        primero := 0
+        x := reloj_prim
+        si x <> 0 entonces primero := hilo(x).despertar fin
+        mientras x <> 0 y n < 999 hacer
+            n := n + 1
+            x := hilo(x).sig_reloj
+        fin
+        suelta_sin(dirección(reloj_cerrojo))
+        cuántos := n
         devolver cierto
     fin
 

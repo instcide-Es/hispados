@@ -302,6 +302,12 @@ módulo Hora64
         devolver nat64(ent64(ahora_ns()) + desfase)
     fin
 
+    ; [0.13.2] (Hilos64.al_dejar_tsc) el reloj del núcleo ha dejado el TSC: el
+    ; vDSO de los programas, al día (desde ahora piden la hora al núcleo)
+    público función vdso_sin_tsc()
+        vdso_al_día(nat64(desfase))
+    fin
+
     ; [etapa 10 f] REALTIME - MONOTONIC (para el vDSO)
     público función desfase_ns(): nat64
         devolver nat64(desfase)
