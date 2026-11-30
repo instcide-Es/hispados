@@ -310,8 +310,6 @@ class CPU:
         self.sobre = None
         self.nbytes = 0
         rep = None
-        t_ini = None
-        ip0 = self.ip
         # los prefijos
         while True:
             op = self.lee_ip()
@@ -322,8 +320,7 @@ class CPU:
                 rep = op
                 continue
             break
-        res = self.ejecuta(op, rep)
-        return res
+        self.ejecuta(op, rep)
 
     def tiempo(self, nbytes, ciclos, lecturas=0, escrituras=0, salto=False, tras_lect=None):
         """lleva el tiempo de la instrucción que se acaba de ejecutar:
