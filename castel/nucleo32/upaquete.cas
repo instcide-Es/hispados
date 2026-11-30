@@ -175,6 +175,9 @@ módulo UPaquetes
     ; ---- de dónde y el catálogo ----
     variable origen: arreglo [RUTA] de byte     ; una carpeta («X:\PAQUETES\») o una URL («http://.../»)
     variable es_red: bool
+    ; (ACER-FIRMA, 30/11) el origen lo ha encontrado PAQUETES solo (una
+    ; carpeta \PAQUETES de una memoria o de un disco), no ORIGEN.TXT ni /DESDE=
+    variable origen_solo: bool
     variable cat: puntero a byte                ; CATALOGO.TXT entero
     variable cat_n: nat32
     variable cat_mirado, hay_catálogo: bool
@@ -887,6 +890,7 @@ módulo UPaquetes
                         si existe(r) entonces
                             r[12] := 0
                             pon_origen(r)
+                            origen_solo := cierto       ; (ACER-FIRMA)
                             devolver
                         fin
                     fin
@@ -1469,25 +1473,37 @@ módulo UPaquetes
         variable w: arreglo [24] de byte
         si cat_mirado entonces devolver hay_catálogo fin
         cat_mirado := cierto
-        cat_porqué := 1
-        si no trae("CATALOGO.TXT", r) entonces devolver falso fin
-        m := abrir(r)
-        si es_error(m) entonces devolver falso fin
-        cat_porqué := 2
-        n := 0
-        mientras n < MAX_CATÁLOGO hacer
-            k := leer(m, cat + n, MAX_CATÁLOGO - n)
-            si es_error(k) o k = 0 entonces romper fin
-            n := n + k
+        mientras cierto hacer
+            cat_porqué := 1
+            si no trae("CATALOGO.TXT", r) entonces devolver falso fin
+            m := abrir(r)
+            si es_error(m) entonces devolver falso fin
+            cat_porqué := 2
+            n := 0
+            mientras n < MAX_CATÁLOGO hacer
+                k := leer(m, cat + n, MAX_CATÁLOGO - n)
+                si es_error(k) o k = 0 entonces romper fin
+                n := n + k
+            fin
+            cerrar(m)
+            cat[n] := 0
+            si no empieza_por(cat, "HPQ-CATALOGO 1") entonces
+                imprimir1("paquetes: %s no es un catálogo de paquetes\n", pt(r))
+                devolver falso
+            fin
+            cat_porqué := 3
+            si firma_del_catálogo(n) entonces romper fin
+            ; (ACER-FIRMA, 30/11: el Acer One 10 con la memoria de prueba
+            ; puesta) la carpeta \PAQUETES que PAQUETES ha encontrado solo (una
+            ; memoria USB, la tarjeta SD...) trae un catálogo con la firma mala
+            ; (o que no se entiende): no se usa nada de ella, pero tampoco se
+            ; queda el equipo sin poder ponerse al día: el de Internet. Con
+            ; ORIGEN.TXT o /DESDE=, no: lo ha pedido quien lo usa
+            si no origen_solo o es_red entonces devolver falso fin
+            imprimir1("paquetes: no se usa la carpeta %s (su catálogo no lleva la firma buena): se mira en Internet\n", pt(origen))
+            origen_solo := falso
+            pon_origen(URL_POR_DEFECTO)
         fin
-        cerrar(m)
-        cat[n] := 0
-        si no empieza_por(cat, "HPQ-CATALOGO 1") entonces
-            imprimir1("paquetes: %s no es un catálogo de paquetes\n", pt(r))
-            devolver falso
-        fin
-        cat_porqué := 3
-        si no firma_del_catálogo(n) entonces devolver falso fin
         ; cada línea, un texto aparte (los fines de línea, a 0)
         para k desde 1 hasta n hacer
             si cat[k - 1] = '\r' o cat[k - 1] = '\n' entonces cat[k - 1] := 0 fin
