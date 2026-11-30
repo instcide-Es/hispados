@@ -66,6 +66,7 @@ módulo NtfsEsc
     constante MAX_HONDO = 16                    ; lo más que baja el árbol de un índice al escribir
 
     constante MOTIVO_GRANDE = 3                 ; (fat.cas) de más de 4 GB: se lee, no se cambia
+    constante MOTIVO_AMBIGUO = 11               ; ese nombre corto (o con «_») es de varios archivos: no se sabe cuál
 
     constante AT_INFO = 0x10
     constante AT_LISTA = 0x20
@@ -3649,6 +3650,83 @@ módulo NtfsEsc
         devolver camina(v, ruta, f, carpeta)
     fin
 
+    ; el archivo de la ruta, para cambiarlo o borrarlo: como busca_archivo,
+    ; pero si se ha hallado por un nombre corto de mentira (con «~»: aquí no
+    ; se guardan, se sacan del largo y no son únicos) o con «_» por letras
+    ; que no están en la 437, solo si es uno solo el que casa en su carpeta
+    ; (si no, se cambiaría uno cualquiera: PROTEGIDO, con su motivo). Usa la
+    ; casilla S_DIR (luego se vuelve a traer la carpeta).
+    función resuelve(v: nat32, ruta: puntero a byte, ref f: nat32, ref carpeta: bool): nat32
+        variable r, d, i, uno, n: nat32
+        variable c: bool
+        variable raro, exacto: bool
+        r := busca_archivo(v, ruta, f, carpeta)
+        si r <> 0 entonces devolver r fin
+        raro := falso
+        para i desde 0 hasta comp_n - 1 hacer
+            si comp[i] = '~' o comp[i] = '_' entonces raro := cierto fin
+        fin
+        si no raro entonces devolver 0 fin
+        Ntfs.fallo := falso
+        si camina(v, ruta_p, d, c) <> 0 o no c entonces devolver 0 fin
+        si carga(S_DIR, v, d) <> 0 entonces devolver MAL fin
+        n := cuenta_casan(S_DIR, uno, exacto)
+        si fallo entonces devolver MAL fin
+        si exacto o n <= 1 entonces devolver 0 fin
+        motivo := MOTIVO_AMBIGUO
+        devolver PROTEGIDO
+    fin
+
+    ; cuántos archivos distintos de la carpeta de la casilla s casan con comp
+    ; (como es_comp); deja el primero y si alguno se llama así, tal cual
+    función cuenta_casan(s: nat32, ref uno: nat32, ref exacto: bool): nat32
+        variable b, total, n, l, oc: nat32
+        variable p: puntero a byte
+        variable último, hijo: bool
+        n := 0
+        uno := NINGUNO
+        exacto := falso
+        total := 0
+        si busca(s, AT_ÍNDICE, inom(), 0, b, l) entonces
+            si no idx_trozos(s) entonces devolver 0 fin
+            total := (rl_vcns(R_ÍNDICE) << vols[inos[s].v].cbits) div vols[inos[s].v].indx_tam
+        fin
+        ; la raíz (RAÍZ) y los bloques en uso
+        b := RAÍZ
+        mientras cierto hacer
+            si b = RAÍZ o (b < ibm_tam(s) * 8 y ibm_bit(s, b)) entonces
+                si no entradas(s, b, p, l) entonces devolver n fin
+                oc := 0
+                mientras oc < l y ent_vale(p + oc, l - oc, total_e, último, hijo) y no último hacer
+                    si es_comp(inos[s].v, p + oc + 16) entonces
+                        si es_exacto(inos[s].v, p + oc + 16) entonces exacto := cierto fin
+                        si uno = NINGUNO entonces
+                            uno := p32(p + oc)
+                            n := 1
+                        sino si p32(p + oc) <> uno entonces
+                            n := n + 1
+                        fin
+                    fin
+                    oc := oc + total_e
+                fin
+            fin
+            si b = RAÍZ entonces b := 0 sino b := b + 1 fin
+            si b >= total entonces romper fin
+        fin
+        devolver n
+    fin
+    variable total_e: nat32
+
+    ; ¿se llama así, tal cual (sin distinguir mayúsculas, sin «_» por letras)?
+    función es_exacto(v: nat32, fn: puntero a byte): bool
+        variable i: nat32
+        si fn[64] <> comp_n entonces devolver falso fin
+        para i desde 0 hasta comp_n - 1 hacer
+            si upcase(v, p16(fn + 66 + i * 2)) <> upcase(v, de_437(comp[i])) entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
     ; hace en fn el $FILE_NAME de nom_u (en la carpeta d, con su secuencia),
     ; con la hora de ahora. Da lo que mide.
     función hace_fn(fn: puntero a byte, d: nat32, d_sec: nat32, carpeta: bool, atr: nat32): nat32
@@ -3922,7 +4000,12 @@ módulo NtfsEsc
         r := puede(v)
         si r <> 0 entonces devolver r fin
         si no parte_ruta(ruta) entonces devolver ES_CARPETA fin
-        r := busca_archivo(v, ruta, f, carpeta)
+        r := resuelve(v, ruta, f, carpeta)
+        si r = PROTEGIDO y modo <> PARA_ESCRIBIR entonces
+            ; (un nombre corto que es de varios: se hace uno nuevo, con ese nombre tal cual)
+            r := NO_HAY
+            motivo := 0
+        fin
         existe := r = 0
         si r <> 0 y r <> NO_HAY entonces devolver r fin
         si existe entonces
@@ -4290,7 +4373,7 @@ módulo NtfsEsc
         r := puede(v)
         si r <> 0 entonces devolver r fin
         si no parte_ruta(ruta) entonces devolver ES_CARPETA fin
-        r := busca_archivo(v, ruta, f, carpeta)
+        r := resuelve(v, ruta, f, carpeta)
         si r <> 0 entonces devolver r fin
         si carpeta y no es_carpeta entonces devolver ES_CARPETA fin
         si no carpeta y es_carpeta entonces devolver NO_CARPETA fin
@@ -4427,7 +4510,7 @@ módulo NtfsEsc
         r := puede(v)
         si r <> 0 entonces devolver r fin
         si no parte_ruta(ruta) entonces devolver PROTEGIDO fin
-        r := busca_archivo(v, ruta, f, carpeta)
+        r := resuelve(v, ruta, f, carpeta)
         si r <> 0 entonces devolver r fin
         si del_sistema(f, 0) entonces devolver PROTEGIDO fin
         r := carga(S_ARCH, v, f)
@@ -4484,7 +4567,7 @@ módulo NtfsEsc
         r := puede(v)
         si r <> 0 entonces devolver r fin
         si no parte_ruta(vieja) entonces devolver PROTEGIDO fin
-        r := busca_archivo(v, vieja, f, carpeta)
+        r := resuelve(v, vieja, f, carpeta)
         si r <> 0 entonces devolver r fin
         si abierto(v, f, falso) entonces devolver EN_USO fin
         r := trae_carpeta(S_DIR, v, d1)
