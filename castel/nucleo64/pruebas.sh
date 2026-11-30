@@ -1524,8 +1524,10 @@ PY
   ycab8=$(serie "$S8" | grep -o '^VENTANAS: menú Inicio: la cabecera en y=[0-9]*' | head -1 | grep -o '[0-9]*$')
   n_men=$(r cuenta "$T/e8-inicio.ppm" 5 $(( ${ycab8:-550} + 1 )) 298 40 2E7D32 6)
   n_plu=$(r cuenta "$T/e8-pluma.ppm" 240 170 780 500 FFFFFF)        # la página de Pluma
-  n_plt=$(r oscuros "$T/e8-pluma.ppm" 320 255 600 30)              # lo escrito en ella
-  n_cue=$(r oscuros "$T/e8-cuentas.ppm" 56 186 86 58)               # las cifras de A1 a A3
+  # ([Oficina 64] con la cinta, la primera línea de Pluma queda en y=246..261 y
+  # las filas 1 a 3 de Cuentas en y=174..233: capturas_oficina.sh)
+  n_plt=$(r oscuros "$T/e8-pluma.ppm" 320 236 600 40)              # lo escrito en ella
+  n_cue=$(r oscuros "$T/e8-cuentas.ppm" 56 172 90 62)               # las cifras de A1 a A3
   n_con=$(r cuenta "$T/e8-consola.ppm" 0 0 1280 800 AAAAAA)         # la consola, otra vez
   n_cls=$(r cuenta "$T/e8-cls.ppm" 0 0 1280 800 AAAAAA)             # tras cls: «/> » y el cursor
   n_cur=$(r cuenta "$T/e8-cls.ppm" 24 14 8 2 AAAAAA)                # el cursor: una raya debajo de la casilla 3 de la primera fila
