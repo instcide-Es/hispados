@@ -1151,6 +1151,9 @@ módulo Programa
                                 s("    alignb ")
                                 s_nat(nb(nm))
                                 s("\n")
+                            sino si es_hispa64 y ttam(s_a(r)) >= 8 entonces
+                                ; [0.13.2] lo de 8 octetos o más, a 8 (los cerrojos, enteros en su línea de caché)
+                                s("    alignb 8\n")
                             fin
                             etq_nombre('G', m_, na(nm), t)
                             s(t)

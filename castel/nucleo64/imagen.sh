@@ -185,6 +185,11 @@ terminal_output console serial
 set gfxpayload=keep
 if cpuid -l; then
 CFG
+    # [0.13.2, h64-4cpu] MENU4CPU=1: delante, las dos de la prueba del cuelgue de VirtualBox con 4 procesadores
+    if [ "${MENU4CPU:-0}" = 1 ]; then
+      entrada "1. PRUEBA DE LOS 4 PROCESADORES: el escritorio, con el latido (las filas de arriba a la derecha)" "escritorio latido"
+      entrada "2. LO MISMO SIN EL REMEDIO DE VIRTUALBOX (para comprobar la causa: lo esperado es que se quede quieto; foto)" "escritorio latido vbox=todos"
+    fi
     entrada "Hispa-64 0.13.1 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""

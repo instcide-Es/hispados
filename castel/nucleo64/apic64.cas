@@ -450,6 +450,12 @@ módulo Apic64
         ccr := apic_lee(0x390)
     fin
 
+    ; [0.13.2] ¿está el tic de este procesador esperando a que se le atienda?
+    ; (el bit de V_TIC en el IRR: ha llegado con las interrupciones quitadas)
+    público función tic_pendiente(): bool
+        devolver (apic_lee(0x200 + (V_TIC >> 5) * 0x10) >> (V_TIC yb 31)) yb 1 <> 0
+    fin
+
     ; [0.13.2] (con las interrupciones quitadas) pone otra vez el temporizador
     ; de este procesador: cuando su tic no llega y otro se lo avisa (Hilos64:
     ; el socorro). Lo que el TSC diga de los tics perdidos empieza de nuevo

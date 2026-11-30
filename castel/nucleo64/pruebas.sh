@@ -188,6 +188,11 @@ nlea=$(grep -cE '^    lea r(ax|bx|cx|dx|si|di), \[[A-Z_]' "$T/hispa64.asm")
 if [ "$n32" = 0 ] && [ "$nlea" -gt 100 ] && grep -q '^org 0xFFFFFFFF80100000$' "$T/hispa64.asm"; then
   ok "el «modelo de núcleo» (en 0xFFFFFFFF80100000): $nlea direcciones con «lea r.., [etiqueta]», ninguna en un registro de 32 bits en lo de 64"
 else ko "el «modelo de núcleo» no sale: $n32 etiquetas en registros de 32 bits, $nlea con lea"; fi
+# [0.13.2] los cerrojos y las palabras atómicas de módulo, alineados a 8 y enteros en su línea de caché
+cj=$(python3 -I "$AQUI/cerrojos.py" "$T/hispa64.map" "$AQUI" 2> /dev/null | head -1)
+if grep -q "^palabras atómicas/cerrojos de módulo: [0-9]\{3,\} ; sin alinear a 8: 0 ; PARTIDAS entre dos líneas de caché: 0$" <<< "$cj"; then
+  ok "[0.13.2] los cerrojos de módulo: $(echo "$cj" | grep -o '[0-9]*' | head -1), todos alineados a 8 y ninguno partido entre dos líneas de caché (cerrojos.py)"
+else ko "[0.13.2] hay cerrojos sin alinear o partidos: $cj"; fi
 if python3 -I "$C/ensambla.py" "$T/hispa64.asm" -o "$T/HISPA64.PY" > /dev/null 2>&1 && cmp -s "$T/HISPA64.BIN" "$T/HISPA64.PY"; then
   ok "ensambla.py da los mismos octetos que NASM"
 else ko "ensambla.py no da lo mismo que NASM"; fi
@@ -555,6 +560,50 @@ mb1 "apagar sinpruebas sinsmp" "$T/sinsmp.txt" 256 -machine q35 -smp 4; c=$?
 if [ $c = 85 ] && hay "$T/sinsmp.txt" "^Procesadores: 1 en marcha (APIC 0) (sinsmp: los demás, apagados)$" && hay "$T/sinsmp.txt" "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "sinsmp: con 4 en la MADT, solo el que arranca (los demás, apagados)"
 else ko "sinsmp no sale (código $c): $(serie "$T/sinsmp.txt" | grep -E '^Procesadores|parado' | paste -sd ' ')"; fi
+# [0.13.2] el cuelgue de VirtualBox con 4 procesadores (sección 35). En
+# VirtualBox (el OEM de las tablas de ACPI, «VBOX»: x-oem-id de QEMU) el
+# último procesador se queda sin hilos; con vbox=todos, no
+for n in 4 2; do
+  mb1 "apagar sinmusl" "$T/vbox$n.txt" 256 -machine q35,x-oem-id=VBOX -smp $n; c=$?
+  S=$T/vbox$n.txt; u=$((n - 1))
+  if [ $c = 85 ] && hay $S "^ACPI: .* de «VBOX" && hay $S "^  VirtualBox: el último procesador (el $u) se queda sin hilos" \
+     && hay $S "^Reparto: .* $u: 0 % (todos han trabajado)$" && hay $S "^Prioridades: en el procesador $((u - 1))," \
+     && hay $S "^Despertar en bucle: .* en el procesador $((u - 1)): despierta 1000 veces" \
+     && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+    ok "[0.13.2] en VirtualBox (ACPI de «VBOX»), con $n procesadores: el último (el $u) se queda sin hilos (0 % del reparto) y las pruebas de los hilos pasan en los demás"
+  else ko "[0.13.2] VirtualBox con $n procesadores no sale (código $c): $(serie $S | grep -E '^  VirtualBox|^Reparto|MAL|parado' | cut -c1-160 | paste -sd ' ')"; fi
+done
+mb1 "apagar sinmusl vbox=todos" "$T/vboxt.txt" 256 -machine q35,x-oem-id=VBOX -smp 4; c=$?
+S=$T/vboxt.txt
+if [ $c = 85 ] && hay $S "^  VirtualBox: todos los procesadores llevan hilos (vbox=todos)$" && hay $S "^Prioridades: en el procesador 3," && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.2] vbox=todos: en VirtualBox, todos los procesadores con hilos"
+else ko "[0.13.2] vbox=todos no sale (código $c): $(serie $S | grep -E '^  VirtualBox|MAL|parado' | cut -c1-160 | paste -sd ' ')"; fi
+# el temporizador de los demás procesadores (ticap) o del que arranca (tic0),
+# tapado: otro lo ve (100 ms), le avisa (el socorro) y se pone otra vez
+for p in ticap:3 tic0:1; do
+  q=${p%%:*}; k=${p##*:}
+  mb1 "apagar sinmusl prueba=$q" "$T/$q.txt" 256 -machine q35 -smp 4; c=$?
+  S=$T/$q.txt
+  nv=$(serie $S | grep -c "^(El vigilante: al procesador [0-3] no le llega su tic desde hace [0-9]* ms; su temporizador: tapado. Otro procesador le ha avisado: se pone otra vez.)$")
+  if [ $c = 85 ] && hay $S "temporizadores tapados por la prueba: $k); " && [ "$nv" -ge 1 ] \
+     && [ "$(serie $S | grep -o '^Vigilante \[0.13.2\]: [0-9]* socorros (un tic que no llegaba: [0-9]*' | grep -o '[0-9]*$')" -ge $k ] \
+     && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+    ok "[0.13.2] prueba=$q: $k temporizadores tapados; otro procesador lo ve, avisa (el socorro) y se ponen otra vez ($nv dichos): las pruebas de los hilos, bien"
+  else ko "[0.13.2] prueba=$q no sale (código $c): $(serie $S | grep -E 'igilante|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
+done
+# uno de cada tres avisos de replanificar, perdido
+mb1 "apagar sinmusl prueba=sinipi" "$T/sinipi.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/sinipi.txt
+if [ $c = 85 ] && hay $S "prueba=sinipi: [1-9][0-9]* tirados); " && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.2] prueba=sinipi: con uno de cada tres avisos de replanificar perdido ($(serie $S | grep -o 'prueba=sinipi: [0-9]* tirados')), las pruebas de los hilos, bien"
+else ko "[0.13.2] prueba=sinipi no sale (código $c): $(serie $S | grep -E 'igilante|avisos de|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
+# el TSC de un procesador, 3 s por detrás: el vigilante lo ve y el reloj deja el TSC
+mb1 "apagar sinmusl reloj=tsc prueba=tscdesfase" "$T/tscdes.txt" 256 -machine q35 -smp 4; c=$?
+S=$T/tscdes.txt
+if [ $c = 85 ] && hay $S "^(El vigilante: el procesador 3 lee la hora [0-9]* us por detrás de la que ya ha leído otro: su TSC no va como el de los demás; el reloj del núcleo deja el TSC.)$" \
+   && hay $S "^prueba=tscdesfase: .* el reloj del núcleo, ahora: el de siempre (ha dejado el TSC)$" && ! hay $S "MAL:" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "[0.13.2] prueba=tscdesfase: el TSC de un procesador 3 s por detrás: el vigilante lo dice, el reloj del núcleo deja el TSC y las pruebas de los hilos, bien"
+else ko "[0.13.2] prueba=tscdesfase no sale (código $c): $(serie $S | grep -E 'igilante|tscdesfase|MAL|parado' | cut -c1-200 | paste -sd ' ')"; fi
 # el teclado (las teclas, desde el monitor de QEMU), el botón de encendido y apagar por ACPI
 con_monitor() {   # PRUEBA SALIDA ESPERA ORDEN... (las órdenes, al ver ESPERA por el puerto serie)
   local p=$1 s=$2 e=$3 q c; shift 3
@@ -1394,11 +1443,11 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     else ko "el CD por UEFI no arranca bien (código $c): $(serie "$T/cd-uefi.txt" | grep -E '^Cargador|parado' | paste -sd ' ') $(e4_dice "$T/cd-uefi.txt")"; fi
   else ko "no se hace el CD: $(tail -2 "$T/cd.txt" | paste -sd ' ')"; fi
   # la pantalla: sin «apagar» se queda parado con todo escrito; un pantallazo
-  "$AQUI/imagen.sh" "$T/uefi-p" prueba "sinmusl" > "$T/img2.txt" 2>&1
+  "$AQUI/imagen.sh" "$T/uefi-p" prueba "sinmusl latido" > "$T/img2.txt" 2>&1   # ([0.13.2] con el latido: sus filas, abajo)
   rm -f "$T/pant.txt" "$T/mon.sock" "$T/pantalla.ppm"; cp $OVMF_V "$T/vars2.fd"
   timeout 120 qemu-system-x86_64 -machine q35 -m 256 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$T/vars2.fd" -drive file="$T/uefi-p/hispa64.img",format=raw,if=virtio \
-    -display none -serial file:"$T/pant.txt" -monitor unix:"$T/mon.sock",server,nowait -no-reboot -nic none > /dev/null 2>&1 &
+    -display none -serial file:"$T/pant.txt" -monitor unix:"$T/mon.sock",server,nowait -no-reboot -nic none -smp 2 > /dev/null 2>&1 &
   q=$!
   for _ in $(seq 1 90); do grep -q "^/> " "$T/pant.txt" 2> /dev/null && break; sleep 1; done
   sleep 1
@@ -1410,6 +1459,15 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
       ok "la consola se ve en la pantalla del GOP ($an x $al), con escritura combinada: $am puntos amarillos («Memoria: ...»), $gr grises (el texto) y $ve verdes («todo en orden»); en $T/pantalla.png"
     else ko "la pantalla no tiene la consola ($an x $al: $am amarillos, $gr grises, $ve verdes; $T/pantalla.png)"; fi
   else ko "no se ha podido sacar el pantallazo"; fi
+  # [0.13.2] el latido: arriba a la derecha, una fila general y una por
+  # procesador (2), dibujadas desde el tic: letras amarillas sobre azul
+  if [ -s "$T/pantalla.ppm" ] && [ "${an:-0}" -ge 900 ]; then
+    az=$(python3 -I "$AQUI/pantallazo.py" cuenta "$T/pantalla.ppm" $((an - 896)) 0 896 48 0000AA 8)
+    aml=$(python3 -I "$AQUI/pantallazo.py" cuenta "$T/pantalla.ppm" $((an - 896)) 0 896 48 FFFF55 8)
+    if [ "${az:-0}" -gt 25000 ] && [ "${aml:-0}" -gt 2000 ]; then
+      ok "[0.13.2] el latido se ve arriba a la derecha (3 filas con 2 procesadores: $az puntos azules y $aml amarillos), dibujado desde el tic"
+    else ko "[0.13.2] el latido no se ve en la pantalla ($az azules y $aml amarillos arriba a la derecha; $T/pantalla.png)"; fi
+  else ko "[0.13.2] el latido: sin pantallazo (o de menos de 900 puntos de ancho)"; fi
   # [etapa 8] la pantalla para los programas, las ventanas y la oficina (por
   # UEFI: sin el GOP no hay /dev/fb0): MDISP con los sucesos del teclado y de
   # la tableta; VENTANAS con NOTAS (guarda en un disco exFAT), arrastrar una

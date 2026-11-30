@@ -72,6 +72,7 @@ módulo PorCpu64
         socorros: nat64             ; cuántas veces ha hecho de tic el aviso de otro
         rearmes: nat64              ; cuántas veces se ha puesto otra vez su temporizador
         avisos_plan: nat64          ; los avisos de replanificar que le han llegado
+        sin_atender: nat64          ; las veces que el socorro ha encontrado su tic esperando (las interrupciones quitadas un rato largo)
         ; lo que enseña el latido de este procesador (lo apunta él en su tic)
         lat_lvt, lat_ccr: nat32     ; su temporizador: la entrada (LVT) y la cuenta
         lat_hilo, lat_ocioso: nat32 ; el hilo que corría (su número) y si era la tarea ociosa

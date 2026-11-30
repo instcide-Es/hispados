@@ -1134,8 +1134,9 @@ módulo Hispa64
     ; [0.13.2] lo que ha visto el vigilante (sección 35)
     función cuenta_vigilante()
         variable i: nat32
-        variable soc, rea: nat64
+        variable soc, rea, sa: nat64
         variable c: puntero a Cpu
+        sa := 0
         soc := 0
         rea := 0
         i := 0
@@ -1143,6 +1144,7 @@ módulo Hispa64
             c := cpu(i)
             soc := soc + c.socorros
             rea := rea + c.rearmes
+            sa := sa + c.sin_atender
             i := i + 1
         fin
         escribir("Vigilante [0.13.2]: ", soc, " socorros (un tic que no llegaba: ", rea, " temporizadores puestos otra vez; ", vigilante_socorros, " avisos mandados); la hora: ", vigilante_tsc, " veces por detrás en un procesador, ", vigilante_parada, " parada, ", vigilante_atrás, " hacia atrás")
@@ -1151,7 +1153,7 @@ módulo Hispa64
         escribir("  avisos de replanificar: ", avisos_plan_mandados, " (", avisos_robar, " de «llévate uno de mi cola»")
         si pierde_avisos entonces escribir("; prueba=sinipi: ", avisos_tirados, " tirados") fin
         si tics_tapados <> 0 entonces escribir("; temporizadores tapados por la prueba: ", tics_tapados) fin
-        escribir(")\n")
+        escribir("); ", sa, " veces un procesador más de 100 ms sin atender interrupciones; ", tlb_reenvíos, " avisos de la TLB repetidos\n")
     fin
 
     función etapa3()

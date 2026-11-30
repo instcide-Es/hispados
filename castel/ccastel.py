@@ -1461,7 +1461,11 @@ class Generador:
             etq = self.mod.etiqueta('G', nm)
             self.globales[nm] = Var(t, ('', etq, 0))
             if d.ini is None:
-                al = [f"    alignb {d.alin}"] if d.alin else []
+                # [0.13.2] en «modelo hispa64», lo de 8 octetos o más, alineado a 8 si no se
+                # dice otra cosa: un cerrojo o una cuenta atómica («xchg», «lock
+                # xadd») partidos entre dos líneas de caché bloquean el bus entero
+                alin = d.alin or (8 if self.modelo == 'hispa64' and t.tam >= 8 else 0)
+                al = [f"    alignb {alin}"] if alin else []
                 self.bss.append(Trozo(etq, al + [f"{etq}: resb {t.tam}"], self.mod.principal))
             else:
                 self.datos.append(Trozo(etq, [f"{etq}: " + self.dato_inicial(t, d.ini)], self.mod.principal))

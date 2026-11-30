@@ -1173,8 +1173,8 @@ módulo Hilos64
             oc := cpu(k)
             si k <> c.número y (c.número = 0 o k = 0) y oc.en_marcha <> 0 y oc.parado = 0 entonces
                 ; ([0.13.2] los socorros cuentan: atiende interrupciones)
-                si oc.tics + oc.socorros = oc.vigía_tics entonces oc.vigía_quieto := oc.vigía_quieto + 1 sino oc.vigía_quieto := 0 fin
-                oc.vigía_tics := oc.tics + oc.socorros
+                si oc.tics + oc.socorros + oc.sin_atender = oc.vigía_tics entonces oc.vigía_quieto := oc.vigía_quieto + 1 sino oc.vigía_quieto := 0 fin
+                oc.vigía_tics := oc.tics + oc.socorros + oc.sin_atender
                 si oc.vigía_quieto >= 10 y vigilante_hecho = 0 entonces
                     vigilante_hecho := 1
                     vigilante_nmi := vigilante_nmi + 1
@@ -1214,10 +1214,26 @@ módulo Hilos64
         h := hilo(c.hilo)
         c.lat_hilo := h.id
         si c.hilo = c.ociosa entonces c.lat_ocioso := 1 sino c.lat_ocioso := 0 fin
-        t := puntero(h.nombre)
+        ; (el nombre de los hilos del núcleo es un texto del núcleo; el de los
+        ; de un programa puede estar en memoria que ya no existe: de esos, lo
+        ; que lleva el propio hilo, comm, o «programa»)
         i := 0
-        si t <> nulo entonces
-            mientras i < 15 y t[i] <> 0 hacer
+        si h.usuario = 0 entonces
+            t := puntero(h.nombre)
+            si t <> nulo entonces
+                mientras i < 15 y t[i] <> 0 hacer
+                    c.lat_nombre[i] := t[i]
+                    i := i + 1
+                fin
+            fin
+        sino si h.comm[0] <> 0 entonces
+            mientras i < 15 y h.comm[i] <> 0 hacer
+                c.lat_nombre[i] := h.comm[i]
+                i := i + 1
+            fin
+        sino
+            t := "programa"
+            mientras t[i] <> 0 hacer
                 c.lat_nombre[i] := t[i]
                 i := i + 1
             fin
@@ -1282,6 +1298,7 @@ módulo Hilos64
     ; primeras veces)
     público variable socorro_lvt, socorro_ccr: nat32    ; (lo último visto, para lo que se cuenta)
     variable rearmes_dichos: nat64
+    variable sin_atender_dichos: nat64
     interrupción función aviso_socorro()
         variable c: puntero a Cpu
         variable lvt, ccr: nat32
@@ -1293,6 +1310,16 @@ módulo Hilos64
         si ahora > c.tic_ns entonces edad := ahora - c.tic_ns fin
         ; (el tic ha llegado mientras venía el aviso: nada)
         si edad < SOCORRO_NS div 2 entonces devolver fin
+        ; (su tic está esperando: no se ha perdido; es este procesador el que
+        ; llevaba ese rato con las interrupciones quitadas, o parado desde
+        ; fuera. Se dice y nada más: el tic entra al salir de aquí)
+        si tic_pendiente() entonces
+            c.sin_atender := c.sin_atender + 1
+            si suma_atómica(dirección(sin_atender_dichos), 1) < 4 entonces
+                escribir("(El vigilante: el procesador ", c.número, " ha estado ", edad div 1000000, " ms sin atender las interrupciones: su tic estaba esperando.)\n")
+            fin
+            devolver
+        fin
         c.socorros := c.socorros + 1
         mira_tic(lvt, ccr)
         c.lat_if := lvt
