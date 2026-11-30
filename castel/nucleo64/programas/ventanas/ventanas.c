@@ -167,8 +167,11 @@ static struct {
 	{ "Notas (bloc de notas)", "/NOTAS" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
+	/* [Correo y Agenda 64] (correo64/, agenda64/) */
+	{ "Correo", "/CORREO" },
+	{ "Agenda (calendario y contactos)", "/AGENDA" },
 };
-#define N_PROGS 5
+#define N_PROGS 7
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
@@ -1070,6 +1073,9 @@ static void pinta_puntero(void)
 		}
 }
 
+/* [Correo y Agenda 64] las notificaciones (avisos_v.c) */
+#include "avisos_v.c"
+
 static void compone(int x, int y, int an, int al)
 {
 	int k, f;
@@ -1108,6 +1114,7 @@ static void compone(int x, int y, int an, int al)
 	if (emerg >= 0)
 		pinta_emerg();
 	pinta_aviso();			/* [etapa 11 a] */
+	avisos_pinta();			/* [Correo y Agenda 64] */
 	pinta_puntero();
 	lz_sin_recorte(&L);
 	r[0] = (u32)x;
@@ -1959,6 +1966,8 @@ static void pulsa(int b)
 		}
 		cierra_emerg(-1);
 	}
+	if (b == 1 && avisos_pulsa(x, y))	/* [Correo y Agenda 64] un clic en una notificación */
+		return;
 	if (aviso_visible()) {		/* [etapa 11 a] un clic en el aviso lo quita */
 		int ax_, ay_;
 
@@ -2499,6 +2508,7 @@ int ofi_principal(const char *args)
 			hubo += lee_sucesos();
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
+			avisos_mira();			/* [Correo y Agenda 64] */
 			if ((int)(t / 60) != reloj_min) {
 				reloj_min = (int)(t / 60);
 				dana(AN - 90, AL - BARRA, 90, BARRA);

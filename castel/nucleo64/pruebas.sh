@@ -1557,6 +1557,19 @@ PY
   if nice bash "$AQUI/../nucleo32/oficina/pruebas_hoy.sh" "$T/oficina64" > "$T/oficina64.txt" 2>&1; then
     ok "[Oficina 64] en el anfitrión: $(tail -1 "$T/oficina64.txt" | sed 's/^== //') (los temas con el contraste de las WCAG, la cinta, el corrector, el guardado automático y la recuperación en Pluma y Cuentas, el PDF al momento, el oscuro, el clásico de Hispa-Pentium)"
   else ko "[Oficina 64] en el anfitrión: $(grep 'MAL' "$T/oficina64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/oficina64.txt")"; fi
+  # [Correo y Agenda 64] en el anfitrión (Linux, ASan y UBSan): el motor del
+  # Correo con TLS de BearSSL contra el servidor de pruebas, la bandeja y su
+  # aviso, la ventana de hoy (recibir, leer, buscar, escribir con ñ, \ y @,
+  # el borrador que se guarda solo y se recupera, enviar); y la Agenda
+  # (agenda64/pruebas_agenda64.sh: .ICS, festivos, CalDAV y CardDAV, el vigía)
+  if nice bash "$AQUI/programas/correo64/pruebas/pruebas_correo64.sh" "$T/correo64" > "$T/correo64.txt" 2>&1; then
+    ok "[Correo 64] en el anfitrión: $(tail -1 "$T/correo64.txt")"
+  else ko "[Correo 64] en el anfitrión: $(grep 'MAL' "$T/correo64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/correo64.txt")"; fi
+  if [ -x "$AQUI/programas/agenda64/pruebas_agenda64.sh" ]; then
+    if nice bash "$AQUI/programas/agenda64/pruebas_agenda64.sh" "$T/agenda64" > "$T/agenda64.txt" 2>&1; then
+      ok "[Agenda 64] en el anfitrión: $(tail -1 "$T/agenda64.txt")"
+    else ko "[Agenda 64] en el anfitrión: $(grep 'MAL' "$T/agenda64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/agenda64.txt")"; fi
+  fi
   # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; el CMOS en hora local), no la UTC
   RB8=$(grep -o '^VENTANAS: la barra: el reloj, las [0-9][0-9]:[0-9][0-9]$' <<< "$V8" | head -1 | grep -o '[0-9:]*$')
   RV8=0

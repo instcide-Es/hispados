@@ -6963,3 +6963,91 @@ LEEME.TXT: el disco para VirtualBox (VDI), la memoria USB (comprimida en
 gzip) y el CD, hechas con `COMPRIMIR=1` como las de la 0.13.1. Probadas en
 QEMU (UEFI, 4 procesadores): hasta el escritorio, con la línea nueva del
 cargador; el teclado español (ñ, \ y @).
+
+---
+
+## 37. Correo y Agenda 64 (30/11/2026, rama `h64-correo`, tanda 3 del plan de las herramientas)
+
+Lo pidió Carlos (tanda 3 de `PLAN.md`): el Correo y la Agenda de
+Hispa-Pentium en Hispa-64, **mejorados** y con el estilo de hoy de
+`h64-oficina` (la rama sale de `hispa64` con `h64-oficina` juntada: la
+cinta, el tema claro y oscuro, la letra a la escala).
+
+### El Correo 64
+
+**El código.** El motor del Correo de Hispa-Pentium (`castel/nucleo32/correo`:
+IMAP con IDLE, SMTP, POP3, MIME, el HTML sin JavaScript, el almacén para
+leer sin red, la bandeja de salida, la autoconfiguración, la libreta) se usa
+**tal cual, sin tocar ni una línea**; lo de Hispa-64 va aparte, en
+`castel/nucleo64/programas/correo64/`:
+
+- `renombra.h` y `desrenombra.h`: el `so.h` del Correo y el de la oficina
+  tienen funciones con el mismo nombre y otros argumentos (`so_lee_archivo`,
+  `so_ahora`, `so_duerme`...; y `utf8_pon`, `utf8_cuenta` y `utf8_a_437`
+  de `juegos.c` y `texto.c`). El motor se compila con `-include renombra.h`
+  y sus llamadas al sistema pasan a ser `cso_*`; la ventana incluye el motor
+  con los nombres cambiados y luego la oficina con los suyos.
+- `so_correo64.c`: lo del sistema del motor con POSIX; las conexiones, con
+  `comun64/tls64.c` y el STARTTLS hecho aquí (como TLS.BIN en Pentium: lo
+  que llegue detrás del «sí» se corta). La carpeta, `$HOME/.config/correo`
+  (0700; sin casa, `/tmp/correo-UID`).
+- `comun64/tls64.c` (nuevo, para el Correo, la Agenda y los que vengan): TCP
+  con plazo (IPv4 e IPv6) y TLS 1.2 con BearSSL (el perfil de DESCARGA e
+  IMPRIMIR), las anclas de `w32/tls/anclas.h` y las del usuario
+  (`$HOME/.config/autoridades.pem`): **«Confiar en este certificado»** (un
+  servidor de casa con su certificado propio: se enseña la huella SHA-256 y
+  de quién dice ser) y `CORREO --importa-autoridad X.pem`. Un certificado de
+  otro nombre no se acepta nunca.
+- La ventana de hoy (`ventana64.c`, `vista64.c`, `redacta64.c`,
+  `cuadros64.c`) sobre la biblioteca de la oficina con `OFI_HOY`.
+- `bandeja64.c`: `CORREO --bandeja`, sin ventana: IDLE (o cada `cada_min`)
+  y la notificación del correo nuevo.
+
+**Lo que mejora respecto al de Pentium:**
+
+| | Pentium | Correo 64 |
+|---|---|---|
+| Aspecto | 8 × 16, colores fijos | la cinta (Correo, Ver, Cuentas y los rápidos), claro y oscuro, DejaVu a la escala; nada solo por el color: lo no leído con un punto y en negrita, lo elegido con su raya, el número de no leídos en una pastilla con borde |
+| Carpetas | de la cuenta abierta | las de todas las cuentas a la izquierda, con los nombres de las especiales en español (Sent → Enviados...) |
+| Lista | una fila | dos renglones (quién y cuándo; los iconos y el asunto); por **conversaciones** (una fila por hilo con cuántos lleva, y la conversación entera a la derecha) |
+| Buscar | en el servidor | **al momento**, mientras se escribe, en todas las carpetas de la cuenta (lo guardado: vale sin red; sin tildes ni mayúsculas) |
+| Leer | | el HTML con su formato (negritas, títulos, listas, citas con su raya, tablas, las imágenes de dentro), los avisos como tarjetas con icono y texto, los adjuntos como fichas |
+| Adjuntos | por Escudo | se abren con el programa que toca (Pluma, Cuentas, Notas, el Navegador, la Agenda, el Correo); los programas (.exe, .sh, .js, .docm...) **nunca** se abren: se guardan avisando; con el botón derecho, a Documentos |
+| Escribir | marcas (*negrita*) | **con formato de verdad** (negrita Ctrl+N, cursiva Ctrl+K, subrayado Ctrl+S, listas y citas) que va en HTML sencillo y en texto; o solo texto; completar las direcciones con la libreta y los contactos de la Agenda |
+| Borradores | a mano | **se guardan solos** en el equipo a los 5 s (`hoy.c`): tras un cierre de golpe, «Recuperar un mensaje» al abrir; Ctrl+G, en Borradores del servidor |
+| Correo nuevo | un aviso propio | la **notificación del escritorio** (abajo a la derecha, con «Leer»), también con el Correo cerrado |
+| Seguridad | lo mismo | las imágenes de fuera, solo si se piden (y los píxeles espía, nunca); los enlaces engañosos con «⚠» y, al pulsarlos, adónde llevan; el remitente que no cuadra; solo se abren enlaces http(s) y mailto |
+
+### Las notificaciones del escritorio (para todos)
+
+`ventanas/avisos.h` (el protocolo: `/dev/shm/hispa-avisos`, con su cerrojo y
+el futex de `hv_control`), `comun64/avisa.c` (pedirlas: `avisa()`,
+`avisa_quita()`) y `ventanas/avisos_v.c` (dentro de `ventanas.c` con un
+`#include` y cuatro llamadas: mirar, pintar, el clic y nada más). Tarjetas
+planas abajo a la derecha (encima de la barra y del aviso de la batería),
+la más nueva abajo, como mucho 3 y «+N más»; el icono de una tinta (sobre,
+calendario, campana, escudo), el programa, el título, dos renglones y hasta
+dos botones; las fijas (las citas) se quedan hasta que se pulsan, las otras
+se van a los 8 s. Cada botón lleva una orden que VENTANAS lanza como el
+usuario (`/AGENDA=--pospon=...`), así vale aunque el programa ya no esté;
+**solo programas de la casa** (CORREO, AGENDA, PLUMA, CUENTAS, NOTAS,
+NAVEGADOR, REDWIFI): la memoria de los avisos la puede escribir cualquiera.
+Al entrar alguien, VENTANAS lanza `CORREO --bandeja` (si tiene correo) y
+`AGENDA --vigia` (si tiene agenda). El Inicio tiene Correo y Agenda.
+Falta para la tanda 1 (se junta con lo común): la lista de las de hoy en la
+barra y «No molestar» (el campo ya está en el protocolo).
+
+### La Agenda 64
+
+En `castel/nucleo64/programas/agenda64/` (reescrita en C desde la de
+Castel de Pentium): ver su LEEME y la sección de abajo.
+
+### Cómo se prueba
+
+- `correo64/pruebas/pruebas_correo64.sh` (Linux, ASan y UBSan; la batería lo
+  pasa como «[Correo 64] en el anfitrión»), contra el servidor de pruebas
+  del Correo de Pentium (`correo/pruebas/servidor_correo.py`: IMAP, SMTP y
+  POP3 con su raíz de prueba; en su grupo, parado con `kill -- -PGID`).
+- `correo64/pruebas/qemu_correo64.sh PROGRAMAS SALIDA`: en Hispa-64 de
+  verdad (QEMU, UEFI, la red de usuario), con el teclado español por el
+  monitor.

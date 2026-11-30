@@ -148,5 +148,7 @@ fi
 HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
 # [etapa 13] USUARIOS, ADMIN y ENTRAR (usuarios/hazusuarios.sh)
 HECHOS="$HECHOS$("$AQUI/usuarios/hazusuarios.sh" "$S" | tail -1 | cut -d: -f2)"
+# [Correo y Agenda 64] CORREO y AGENDA (correo64/hazcorreo.sh)
+HECHOS="$HECHOS$("$AQUI/correo64/hazcorreo.sh" "$S" | tail -1 | cut -d: -f2)"
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 echo "hechos: $HECHOS"
