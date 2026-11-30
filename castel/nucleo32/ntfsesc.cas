@@ -2217,10 +2217,24 @@ módulo NtfsEsc
         hijo := p32(p + 12) yb 1 <> 0
         si hijo y l < 24 entonces devolver falso fin
         si no último entonces
+            si idx_vista <> 0 entonces
+                ; (una vista: la clave, de 4 en 4 octetos; los datos, dentro)
+                si kl = 0 o kl yb 3 <> 0 o 16 + kl > l entonces devolver falso fin
+                si p16(p) + p16(p + 2) > l entonces devolver falso fin
+                devolver cierto
+            fin
             si kl < 66 o 16 + kl > l entonces devolver falso fin
             si 66 + p[16 + 64] * 2 > kl entonces devolver falso fin
         fin
         devolver cierto
+    fin
+
+    ; ---- qué índice: el de una carpeta ($I30) o una vista de $Extend ($O de $ObjId, $R de $Reparse) ----
+    variable idx_vista: nat32                   ; 0: $I30; 1: $O; 2: $R
+    función inom(): puntero a byte
+        si idx_vista = 1 entonces devolver "$O" fin
+        si idx_vista = 2 entonces devolver "$R" fin
+        devolver "$I30"
     fin
 
     ; el VCN del hijo de la entrada de p (de l octetos)
@@ -2240,6 +2254,27 @@ módulo NtfsEsc
     ; iguales sin distinguir mayúsculas.
     función compara_clave(v: nat32, u: puntero a nat16, nl: nat32, e: puntero a byte, ref up_igual: bool): ent32
         variable el, i, a, c: nat32
+        variable q: puntero a byte
+        si idx_vista <> 0 entonces
+            ; (una vista: números de 32 bits, uno a uno; nl, en letras de 16 bits)
+            q := puntero(u)
+            el := p16(e + 10) div 4
+            i := 0
+            mientras i < nl div 2 y i < el hacer
+                a := p32(q + i * 4)
+                c := p32(e + 16 + i * 4)
+                si a <> c entonces
+                    up_igual := falso
+                    si a < c entonces devolver -1 fin
+                    devolver 1
+                fin
+                i := i + 1
+            fin
+            up_igual := nl div 2 = el
+            si nl div 2 < el entonces devolver -1 fin
+            si nl div 2 > el entonces devolver 1 fin
+            devolver 0
+        fin
         el := e[16 + 64]
         i := 0
         mientras i < nl y i < el hacer
@@ -2273,13 +2308,18 @@ módulo NtfsEsc
     ; dónde está el atributo (off) y su valor (val, desde el registro)
     función raíz(s: nat32, ref k: nat32, ref off: nat32, ref val: nat32): bool
         variable b: puntero a byte
-        si no busca(s, AT_RAÍZ, "$I30", 0, k, off) entonces
+        si no busca(s, AT_RAÍZ, inom(), 0, k, off) entonces
             fallo := cierto
             devolver falso
         fin
         b := reg(s, k)
         val := off + p16(b + off + 20)
-        si p32(b + off + 16) < 32 o p32(b + val) <> AT_NOMBRE o p32(b + val + 4) <> 1 entonces
+        si p32(b + off + 16) < 32 entonces
+            fallo := cierto
+            devolver falso
+        fin
+        ; ($I30: de $FILE_NAME, por nombre; las vistas $O y $R: sin atributo, por números de 32 bits)
+        si (idx_vista = 0 y (p32(b + val) <> AT_NOMBRE o p32(b + val + 4) <> 1)) o (idx_vista <> 0 y (p32(b + val) <> 0 o p32(b + val + 4) <> 0x13)) entonces
             fallo := cierto
             devolver falso
         fin
@@ -2292,8 +2332,8 @@ módulo NtfsEsc
         si ri_s = s entonces devolver cierto fin
         ri_s := NINGUNO
         rl_n[R_ÍNDICE] := 0
-        si busca(s, AT_ÍNDICE, "$I30", 0, k, off) entonces
-            si no rl_lee(R_ÍNDICE, s, AT_ÍNDICE, "$I30") entonces
+        si busca(s, AT_ÍNDICE, inom(), 0, k, off) entonces
+            si no rl_lee(R_ÍNDICE, s, AT_ÍNDICE, inom()) entonces
                 fallo := cierto
                 devolver falso
             fin
@@ -2544,22 +2584,20 @@ módulo NtfsEsc
     ; usar de $INDEX_ALLOCATION (si no hay, crece; si no existe, se hace, con
     ; su $BITMAP). Queda en uso en $BITMAP. Da cuál, o NINGUNO.
     función nuevo_bloque(s: nat32): nat32
-        variable v, k, off, kb, offb, n, b, bytes, cl, i, vo, nuevos: nat32
+        variable v, k, off, kb, offb, n, b, bytes, cl, i, vo, nuevos, nl: nat32
         variable r: puntero a byte
         variable u: arreglo [8] de byte
         v := inos[s].v
         si no idx_trozos(s) entonces devolver NINGUNO fin
-        si no busca(s, AT_ÍNDICE, "$I30", 0, k, off) entonces
+        si no busca(s, AT_ÍNDICE, inom(), 0, k, off) entonces
             ; (la primera vez: $INDEX_ALLOCATION vacío y $BITMAP de 8 octetos)
-            pon16(dirección(u[0]), '$')
-            pon16(dirección(u[2]), 'I')
-            pon16(dirección(u[4]), '3')
-            pon16(dirección(u[6]), '0')
-            si no pon_nr_vacío(s, 0, AT_ÍNDICE, dirección(u[0]), 4, 0) entonces
-                si no busca_hueco_nr(s, AT_ÍNDICE, dirección(u[0]), 4, 0) entonces devolver NINGUNO fin
+            nl := longitud(inom())
+            para i desde 1 hasta nl hacer pon16(dirección(u[(i - 1) * 2]), inom()[i - 1]) fin
+            si no pon_nr_vacío(s, 0, AT_ÍNDICE, dirección(u[0]), nl, 0) entonces
+                si no busca_hueco_nr(s, AT_ÍNDICE, dirección(u[0]), nl, 0) entonces devolver NINGUNO fin
             fin
-            si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces
-                n := hace_res(abuf, AT_BITMAP, "$I30", 8)
+            si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces
+                n := hace_res(abuf, AT_BITMAP, inom(), 8)
                 si mete(v, reg(s, 0), abuf, n) = NINGUNO entonces
                     motivo := MOTIVO_TROCEADO
                     fallo := cierto
@@ -2583,7 +2621,7 @@ módulo NtfsEsc
             cl := (nuevos * vols[v].indx_tam + cs(v) - 1) >> vols[v].cbits
             si no alarga_rl(v, R_ÍNDICE, rl_vcns(R_ÍNDICE) + cl, rl_vcns(R_ÍNDICE) + cl) entonces devolver NINGUNO fin
             bytes := rl_vcns(R_ÍNDICE) << vols[v].cbits
-            si no rl_escribe(R_ÍNDICE, s, AT_ÍNDICE, "$I30", 0, bytes, 0, bytes) entonces devolver NINGUNO fin
+            si no rl_escribe(R_ÍNDICE, s, AT_ÍNDICE, inom(), 0, bytes, 0, bytes) entonces devolver NINGUNO fin
             n := bytes div vols[v].indx_tam
             ; $BITMAP: un bit por bloque, en octetos de 8 en 8
             i := ((n + 63) div 64) * 8
@@ -2610,7 +2648,7 @@ módulo NtfsEsc
     función ibm_tam(s: nat32): nat32
         variable kb, offb: nat32
         variable r: puntero a byte
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver 0 fin
+        si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces devolver 0 fin
         r := reg(s, kb)
         si r[offb + 8] = 0 entonces devolver p32(r + offb + 16) fin
         si p32(r + offb + 52) <> 0 entonces devolver 0 fin
@@ -2622,7 +2660,7 @@ módulo NtfsEsc
     función ibm_sector(s: nat32, i: nat32): nat32
         variable lcn, q, v: nat32
         v := inos[s].v
-        si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces
+        si no rl_lee(R_LISTA, s, AT_BITMAP, inom()) entonces
             fallo := cierto
             devolver NINGUNO
         fin
@@ -2637,7 +2675,7 @@ módulo NtfsEsc
     función ibm_bit(s: nat32, b: nat32): bool
         variable kb, offb, sec: nat32
         variable r: puntero a byte
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver falso fin
+        si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces devolver falso fin
         r := reg(s, kb)
         si r[offb + 8] = 0 entonces devolver r[offb + p16(r + offb + 20) + (b >> 3)] yb (1 << (b yb 7)) <> 0 fin
         ; (no residente: su sector; el último leído se guarda)
@@ -2658,7 +2696,7 @@ módulo NtfsEsc
     función ibm_pon(s: nat32, b: nat32, uno: bool): bool
         variable kb, offb, sec, vo, m: nat32
         variable r: puntero a byte
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces
+        si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces
             fallo := cierto
             devolver falso
         fin
@@ -2685,7 +2723,7 @@ módulo NtfsEsc
         variable kb, offb, v, tam, asig, x, i, sec: nat32
         variable r: puntero a byte
         v := inos[s].v
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver falso fin
+        si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces devolver falso fin
         r := reg(s, kb)
         si r[offb + 8] = 0 entonces
             si estira_valor(r, offb, bytes) entonces
@@ -2698,7 +2736,7 @@ módulo NtfsEsc
         tam := p32(r + offb + 48)
         asig := p32(r + offb + 40)
         si p32(r + offb + 52) <> 0 o p32(r + offb + 60) <> 0 entonces devolver falso fin
-        si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces devolver falso fin
+        si no rl_lee(R_LISTA, s, AT_BITMAP, inom()) entonces devolver falso fin
         ; (los clusters que falten, a cero)
         si bytes > asig entonces
             x := clusters_para(v, 0, bytes)
@@ -2717,7 +2755,7 @@ módulo NtfsEsc
             i := (i + 512) yb (nob 511)
         fin
         ibm_s := NINGUNO
-        devolver rl_escribe(R_LISTA, s, AT_BITMAP, "$I30", 0, bytes, 0, bytes)
+        devolver rl_escribe(R_LISTA, s, AT_BITMAP, inom(), 0, bytes, 0, bytes)
     fin
 
     ; parte las entradas de tnodo (tl octetos, con la del final) en dos: las
@@ -2945,7 +2983,7 @@ módulo NtfsEsc
         variable kb, offb, n, b: nat32
         pozo_n := 0
         pozo_i := 0
-        si no busca(s, AT_BITMAP, "$I30", 0, kb, offb) entonces devolver cierto fin
+        si no busca(s, AT_BITMAP, inom(), 0, kb, offb) entonces devolver cierto fin
         si no idx_trozos(s) entonces devolver falso fin
         n := (rl_vcns(R_ÍNDICE) << vols[inos[s].v].cbits) div vols[inos[s].v].indx_tam
         b := 0
@@ -3018,7 +3056,7 @@ módulo NtfsEsc
     ; quita $INDEX_ALLOCATION y $BITMAP del índice (sus clusters, para soltar)
     función quita_bloques(s: nat32): bool
         variable k, off, i: nat32
-        si busca(s, AT_ÍNDICE, "$I30", 0, k, off) entonces
+        si busca(s, AT_ÍNDICE, inom(), 0, k, off) entonces
             si no idx_trozos(s) entonces devolver falso fin
             i := 0
             mientras i < rl_n[R_ÍNDICE] hacer
@@ -3026,22 +3064,22 @@ módulo NtfsEsc
                 i := i + 1
             fin
             ; (todos sus trozos de registro)
-            mientras busca_cualquiera(s, AT_ÍNDICE, "$I30", k, off) hacer
+            mientras busca_cualquiera(s, AT_ÍNDICE, inom(), k, off) hacer
                 quita(reg(s, k), off)
                 inos[s].cambio[k] := cierto
                 si inos[s].n > 1 entonces inos[s].relista := cierto fin
             fin
         fin
-        si busca(s, AT_BITMAP, "$I30", 0, k, off) entonces
+        si busca(s, AT_BITMAP, inom(), 0, k, off) entonces
             si reg(s, k)[off + 8] <> 0 entonces
                 ; (no residente: sus clusters, para soltar)
-                si no rl_lee(R_LISTA, s, AT_BITMAP, "$I30") entonces devolver falso fin
+                si no rl_lee(R_LISTA, s, AT_BITMAP, inom()) entonces devolver falso fin
                 i := 0
                 mientras i < rl_n[R_LISTA] hacer
                     si no suelta_luego(rl_lcn[R_LISTA][i], rl_len[R_LISTA][i]) entonces devolver falso fin
                     i := i + 1
                 fin
-                si no busca(s, AT_BITMAP, "$I30", 0, k, off) entonces devolver falso fin
+                si no busca(s, AT_BITMAP, inom(), 0, k, off) entonces devolver falso fin
             fin
             quita(reg(s, k), off)
             inos[s].cambio[k] := cierto
@@ -3496,6 +3534,7 @@ módulo NtfsEsc
         fallo := falso
         Ntfs.fallo := falso
         ibm_s := NINGUNO
+        idx_vista := 0
         si evs[v].roto entonces
             motivo := MOTIVO_SUCIO
             devolver PROTEGIDO
@@ -4173,10 +4212,6 @@ módulo NtfsEsc
         si del_sistema(f, d) entonces devolver PROTEGIDO fin
         r := carga(S_ARCH, v, f)
         si r <> 0 entonces devolver r fin
-        si tiene(S_ARCH, AT_ANÁLISIS) o tiene(S_ARCH, AT_OBJETO) entonces
-            motivo := MOTIVO_ESPECIAL
-            devolver PROTEGIDO
-        fin
         si busca(S_ARCH, AT_INFO, "", 0, k, off) entonces
             b := reg(S_ARCH, k)
             si p32(b + off + p16(b + off + 20) + 32) yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
@@ -4193,12 +4228,68 @@ módulo NtfsEsc
             si quedan > 0 entonces
                 si no guarda(S_ARCH) entonces r := MAL fin
             sino
-                r := libera_archivo(v)
+                ; (su identificador de objeto y su punto de análisis, fuera de los índices de $Extend)
+                r := quita_de_vistas(v, f)
+                si r = 0 entonces r := libera_archivo(v) fin
             fin
         fin
         si r <> 0 entonces deshaz(v) fin
         acaba(v)
         si r = 0 y fallo entonces r := MAL fin
+        devolver r
+    fin
+
+    ; si el archivo de la casilla S_ARCH (el registro f) tiene identificador de
+    ; objeto ($OBJECT_ID) o es un punto de análisis ($REPARSE_POINT), su
+    ; entrada sale del índice $O de \$Extend\$ObjId o del $R de \$Extend\$Reparse
+    variable clave_v: arreglo [16] de byte
+    función quita_de_vistas(v: nat32, f: nat32): nat32
+        variable k, off, vo, r: nat32
+        variable b: puntero a byte
+        si busca(S_ARCH, AT_OBJETO, "", 0, k, off) entonces
+            b := reg(S_ARCH, k)
+            si p32(b + off + 16) < 16 entonces devolver MAL fin
+            copiar_memoria(clave_v, b + off + p16(b + off + 20), 16)
+            r := quita_de_vista(v, 1, "\\$Extend\\$ObjId", 8)
+            si r <> 0 entonces devolver r fin
+        fin
+        si busca(S_ARCH, AT_ANÁLISIS, "", 0, k, off) entonces
+            b := reg(S_ARCH, k)
+            vo := off + p16(b + off + 20)
+            si b[off + 8] = 0 entonces
+                si p32(b + off + 16) < 4 entonces devolver MAL fin
+                copiar_memoria(clave_v, b + vo, 4)
+            sino
+                ; (no residente: su etiqueta, de los datos)
+                si lee_valor(v, f, AT_ANÁLISIS, "", 0, clave_v, 4, Ntfs.fichas[FICHAS - 1].r) <> 4 entonces
+                    Ntfs.fichas[FICHAS - 1].r.hay := falso
+                    devolver MAL
+                fin
+                Ntfs.fichas[FICHAS - 1].r.hay := falso
+            fin
+            pon32(dirección(clave_v[4]), f)
+            pon16(dirección(clave_v[8]), 0)
+            pon16(dirección(clave_v[10]), p16(reg(S_ARCH, 0) + 16))
+            r := quita_de_vista(v, 2, "\\$Extend\\$Reparse", 6)
+            si r <> 0 entonces devolver r fin
+        fin
+        devolver 0
+    fin
+
+    función quita_de_vista(v: nat32, vista: nat32, ruta: puntero a byte, nl: nat32): nat32
+        variable r, x: nat32
+        variable carpeta: bool
+        Ntfs.fallo := falso
+        r := camina(v, ruta, x, carpeta)
+        si r = NO_HAY entonces devolver 0 fin           ; (sin ese índice: nada que quitar)
+        si r <> 0 entonces devolver r fin
+        r := carga(S_DIR2, v, x)
+        si r <> 0 entonces devolver r fin
+        idx_vista := vista
+        r := idx_quita(S_DIR2, puntero(dirección(clave_v[0])), nl)
+        si r = NO_HAY entonces r := 0 fin              ; (no estaba: chkdsk no lo echará en falta)
+        si r = 0 y no guarda(S_DIR2) entonces r := MAL fin
+        idx_vista := 0
         devolver r
     fin
 

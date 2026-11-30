@@ -473,6 +473,86 @@ def main():
                 err('archivo %d: su carpeta %d no existe' % (b, p)); continue
             if not any(r == b and n == nombre and e == esp for (r, n, e, x) in entradas_de.get(p, [])):
                 err('archivo %d: «%s» no está en el índice de su carpeta %d' % (b, ''.join(map(chr, nombre)), p))
+    # las vistas de $Extend: $ObjId:$O (los identificadores de objeto) y $Reparse:$R
+    def vista(rec, nombre_idx):
+        """las entradas (clave, datos) de un índice de vista, en orden (comprobado)"""
+        que = 'registro %d, índice %s' % (rec, nombre_idx)
+        ats = archivo.get(rec, [])
+        raiz = None
+        rl = []
+        bmv = None
+        for (n, o, t, nm, nr, a) in ats:
+            if t == 0x90 and nm == nombre_idx:
+                raiz = a[u16(a, 20):u16(a, 20) + u32(a, 16)]
+            if t == 0xA0 and nm == nombre_idx:
+                rl += runs(a, que)
+            if t == 0xB0 and nm == nombre_idx:
+                bmv = (lee_valor(runs(a, que), 0, u64(a, 48)) if nr else a[u16(a, 20):u16(a, 20) + u32(a, 16)])
+        if raiz is None:
+            return None
+        out = []
+        vistos_b = set()
+        def nodo(ents, hondo):
+            p = 0
+            while p + 16 <= len(ents):
+                l, kl, fl = u16(ents, p + 8), u16(ents, p + 10), u32(ents, p + 12)
+                if l < 16 or l % 8 or p + l > len(ents):
+                    err('%s: entrada de %d octetos' % (que, l)); return
+                if fl & 1:
+                    vcn = u64(ents, p + l - 8)
+                    bl = vcn // (v.indx // v.cs) if v.indx >= v.cs else vcn // (v.indx // 512)
+                    if bl in vistos_b:
+                        err('%s: el bloque %d dos veces' % (que, bl)); return
+                    vistos_b.add(bl)
+                    if bmv is None or not (bmv[bl >> 3] >> (bl & 7)) & 1:
+                        err('%s: el bloque %d libre en su $BITMAP' % (que, bl))
+                    try:
+                        blq = corrige(lee_valor(rl, bl * v.indx, v.indx), v.indx, que)
+                        nodo(blq[24 + u32(blq, 24):24 + u32(blq, 28)], hondo + 1)
+                    except ValueError as e:
+                        err('%s: %s' % (que, e))
+                if fl & 2:
+                    return
+                out.append((ents[p + 16:p + 16 + kl], ents[p + u16(ents, p):p + u16(ents, p) + u16(ents, p + 2)]))
+                p += l
+        nodo(raiz[16 + u32(raiz, 16):16 + u32(raiz, 20)], 0)
+        claves = [struct.unpack('<%dI' % (len(k) // 4), k) for (k, d) in out]
+        for i in range(1, len(claves)):
+            if claves[i - 1] >= claves[i]:
+                err('%s: fuera de orden' % que)
+        return out
+    extend = {''.join(map(chr, n)): r for (r, n, e, x) in entradas_de.get(11, [])}
+    objs = {}
+    reps = {}
+    for b, ats in archivo.items():
+        for (n, o, t, nm, nr, a) in ats:
+            if t == 0x40 and not nr:
+                objs[bytes(a[u16(a, 20):u16(a, 20) + 16])] = b
+            if t == 0xC0:
+                tag = u32(a, u16(a, 20)) if not nr else None
+                reps[b] = tag
+    if '$ObjId' in extend:
+        ents = vista(extend['$ObjId'], '$O') or []
+        vistos_o = set()
+        for (k, d) in ents:
+            ref = u64(d, 0) & 0xFFFFFFFFFFFF if len(d) >= 8 else None
+            if objs.get(bytes(k)) != ref:
+                err('$ObjId: un identificador apunta al registro %s, que no lo tiene' % ref)
+            vistos_o.add(bytes(k))
+        for g, b in objs.items():
+            if g not in vistos_o:
+                err('archivo %d: su identificador de objeto no está en $ObjId' % b)
+    if '$Reparse' in extend:
+        ents = vista(extend['$Reparse'], '$R') or []
+        vistos_r = set()
+        for (k, d) in ents:
+            tag, ref = u32(k, 0), u64(k, 4) & 0xFFFFFFFFFFFF
+            if ref not in reps or (reps[ref] is not None and reps[ref] != tag):
+                err('$Reparse: una entrada apunta al registro %d, que no es un punto de análisis (o no de esa clase)' % ref)
+            vistos_r.add(ref)
+        for b in reps:
+            if b not in vistos_r:
+                err('archivo %d: es un punto de análisis y no está en $Reparse' % b)
     # la marca de sucio
     sucio = False
     for (n, o, t, nm, nr, a) in archivo.get(3, []):

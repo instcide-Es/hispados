@@ -44,6 +44,7 @@ def main():
     diario = bandera('--diario')
     diario_limpio = bandera('--diario-limpio')
     enorme = bandera('--enorme')
+    vistas = bandera('--vistas')        # uno con identificador de objeto y uno que es un punto de análisis
     sector = int(opcion('--sector', '512'))
     imagen, mb, esperado = a[0], int(a[1]), a[2]
     random.seed(2026)
@@ -101,6 +102,12 @@ def main():
                     os.path.join(m, 'Enlaces/otro nombre más largo todavía para el mismo archivo %02d.txt' % k))
         if not sin_cifrado:
             escribe('secreto cifrado.txt', b'esto no se ve' * 10)
+        if vistas:
+            escribe('con identificador.txt', b'tiene $OBJECT_ID\r\n')
+            os.setxattr(os.path.join(m, 'con identificador.txt'), 'system.ntfs_object_id', bytes(range(1, 17)))
+            escribe('punto de análisis.txt', b'tiene $REPARSE_POINT\r\n')
+            d = b'datos de prueba'
+            os.setxattr(os.path.join(m, 'punto de análisis.txt'), 'system.ntfs_reparse_data', struct.pack('<IHH', 0x00000099, len(d), 0) + bytes(range(16)) + d)
         if enorme:
             with open(os.path.join(m, 'enorme.bin'), 'wb') as f:
                 f.write(b'INICIO DEL ENORME\r\n')
@@ -116,6 +123,8 @@ def main():
             for n in archs:
                 p = os.path.join(raiz, n)
                 r = '\\' + os.path.relpath(p, m).replace('/', '\\')
+                if n == 'punto de análisis.txt':
+                    continue
                 d = open(p, 'rb').read()
                 crc = '%08X' % (zlib.crc32(d) & 0xFFFFFFFF)
                 if n == 'secreto cifrado.txt':
