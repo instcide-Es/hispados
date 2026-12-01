@@ -10368,3 +10368,94 @@ No ha dado tiempo en esta tanda; así se hará:
   la mezcla le da a BTD lo mezclado (una cola en el núcleo, por una llamada
   nueva: las 620 a 629 ya están usadas; habrá que pedir otro número), con un retardo fijo de unos
   150 ms; y al cortarse, de vuelta al altavoz.
+
+## 52. Hispa-64 0.14 (01/12/2026): todas las ramas de estos días, juntas
+
+La 0.14 junta en `hispa64` (sobre la 0.13.3, 7f18f67c) las ramas de los
+encargos del 30/11 y el 01/12, en este orden (rama `h64-014`, un commit de
+junta por rama con sus choques en el mensaje):
+
+| Rama | Lo que trae | Sección |
+|---|---|---|
+| `h64-junta-pentium` | Hispa-Pentium 0.8.16 (hispados-0.9) dentro de hispa64: un solo `castel/nucleo32` para las dos gamas | 5 |
+| `h64-estable` | la fuga de las tablas de páginas, el 8042 tras S3, U2, `aguante.py`, `Estado64`, `sendfile` (la 40) | 37 |
+| `h64-oficina` | el tema de hoy (claro y oscuro) y la cinta en Pluma y Cuentas | 38 |
+| `h64-archivos` (con `h64-archivos-nucleo`) | ARCHIVOS y AJUSTES; las memorias USB en caliente, expulsar (`umount2`, la 166), `/dev/mixer` | 39, 40 |
+| `h64-terminal` | las terminales virtuales (`pty64`), TERMINAL, CAPTURA y las notificaciones | 41 |
+| `h64-correo` | Correo 64 y Agenda 64 (CalDAV y CardDAV) | 42 |
+| `h64-accesorios` | Calculadora, Reloj, Mapa de caracteres, Bloc 64 y el Lector de PDF | 43 |
+| `h64-multimedia` | el Mirador (WebP, AVIF, HEIC), Pintura con capas y el Reproductor | 44 |
+| `h64-seguridad` | `tun64`, el cortafuegos, el vigía del Escudo, WireGuard y Tailscale en C, SSH y SSHD, ESCUDO | 45 |
+| `h64-juegos` | los mandos (`mandos64`), SDL 2, Hispa-Nes, Hispa-System, Hispa-Spectrum, SERPIENTE, LADRILLOS | 46 |
+| `h64-real` | el informe de los dispositivos (`informe64`), arrancar también por la BIOS | 47 |
+| `h64-nvidia` | la etapa 14a: `nvidia64`, NVIDIAD (la sonda de solo leer); solo el código y el diseño | 48 |
+| `h64-discos` (con `h64-discos-ntfs` y `h64-discos-bt`) | DISCOS (particionar y formatear), NTFS de leer y escribir, el Bluetooth (BTD, BT, BLUETOOTH) | 49, 50, 51 |
+
+### Los choques y lo decidido
+
+- **Las notificaciones, en una.** Había tres: la de `h64-terminal`
+  (`oficina/comun/avisa.c` por el socket abstracto «\0hispa-avisos» y
+  `ventanas/avisos.c`: los globos, la campana, la lista de hoy y «No
+  molestar»), la de `h64-correo` (`comun64/avisa.c` y `ventanas/avisos_v.c`,
+  por memoria compartida, con botones que lanzan una orden y avisos fijos) y
+  la ventanita propia de `h64-accesorios`. Se queda la primera, con lo bueno
+  de las otras: los avisos **fijos** (no se van solos y salen también con
+  «No molestar»: las citas y las alarmas), la **clave** (uno nuevo con la
+  misma sustituye al de antes; «HAV1Q» la quita), las **órdenes** del clic
+  y de cada botón, que VENTANAS lanza como el usuario aunque el que avisó
+  ya no esté (solo las de una lista: los programas de la casa y «posponer»
+  y «hecho» de la Agenda; cualquiera puede mandar un aviso), el **sonido**
+  al llegar y «insiste» (otra vez cada 5 s, hasta 12), **quién lo manda**
+  (SO_PASSCRED: con alguien dentro, solo lo suyo y lo del sistema, uid 0; al
+  entrar otro, la lista empieza de cero) y un clic en la lista de hoy abre
+  lo suyo. Lo usan Correo (la bandeja), Agenda (el vigía), Reloj (las
+  alarmas y la cuenta atrás: el vigía espera el botón; la ventana no se
+  queda parada), Escudo (ESCUDOD, al poner algo en cuarentena; un clic abre
+  Seguridad) y Captura. Los programas de fondo del que entra (la bandeja
+  del Correo, el vigía de la Agenda y, nuevo, el del Reloj) los lanza
+  VENTANAS (`de_fondo`). Fuera `comun64/avisa.c`, `comun64/avisa.h` y
+  `ventanas/avisos_v.c`. Las pruebas: `avisos_prueba` (18, con ASan: lo de
+  antes y los fijos, la clave, quitar, las órdenes y la orden que no vale),
+  las de Correo y Agenda con `AVISA_ARCHIVO` (el icono, por su nombre) y las
+  del Reloj con un VENTANAS de mentira en Python (`AVISA_NOMBRE`).
+- **Las llamadas al sistema.** El Bluetooth (`h64-discos`) usa la 620 a la
+  629 y la NVIDIA usaba la 620: la NVIDIA pasa a la **630**. Las de Hispa-64
+  propias, por decenas (cada servicio la suya):
+
+  | Llamada | Qué | De |
+  |---|---|---|
+  | 600 | `hispa_instala`: INSTALAR y ACTUALIZAR | etapa 12 |
+  | 601 | `hispa_usuarios`: los usuarios | etapa 13 |
+  | 602 | `hispa_discos`: DISCOS, particionar y formatear (`partes64`) | `h64-discos` |
+  | 610 | `hispa_wifi`: WIFID y WIFI | etapa 13 |
+  | 620 a 629 | `hispa_bt`: BTD, BT y BLUETOOTH (`usbbt64`; las 240 a 248 de Pentium) | `h64-discos` |
+  | 630 | `hispa_nvidia`: NVIDIAD (`nvidia64`) | `h64-nvidia` |
+
+  Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
+  (`umount2`, `h64-archivos`).
+- **Las clases de descriptor** (lo abierto): `/dev/mixer` (`h64-archivos`)
+  tenía la 24, la misma que los mandos (`h64-juegos`): pasa a la **25**. Las
+  demás no se pisan: 1 a 19 las de antes, 24 los mandos, 25 el mezclador,
+  30 y 31 las terminales virtuales, 40 a 42 la seguridad (TUN, el
+  cortafuegos, el Escudo), 98 «apartado».
+- **El menú Inicio**: `N_PROGS` se cuenta solo (`sizeof`; cada rama lo
+  cambiaba a mano) y, con los 23 programas, las filas se encogen lo justo
+  (de 40 a 26 puntos) para caber en 768 de alto; la consola sigue abajo, en
+  su sitio.
+- **GRUB sin `efi_uga`** (`imagen.sh`, `hazins.sh`): una sola versión, la de
+  `h64-archivos` (fuera cualquier módulo que no traiga el GRUB del equipo).
+- La imagen del usuario (`WEB=1`) quitaba lo que no estaba en su lista: se
+  añaden EQUIPO, AJUSTES, CORREO, AGENDA, NVIDIAD, BTD, BT y BLUETOOTH (y lo
+  de `MULTIMEDIA=1`, que se había quedado fuera al juntar).
+- Pluma (`orto_pluma.c`, `ventana.c`): las dos cosas (el diccionario de la
+  oficina de hoy y `orto_usuario` de Pentium; el puntero y la cinta).
+  Correo 64 con los punteros de Pentium 0.8.16: `SO_P_FLECHA` y `SO_P_TEXTO`
+  del `so.h` del Correo, fuera antes de la oficina (`desrenombra.h`).
+- `disp64.cas` (los mandos, el mezclador y la seguridad), `usbvigia.cas` (la
+  memoria en caliente y el adaptador Bluetooth), `hispa64.cas` y
+  `sistema.cas` (las importaciones; BTD y NVIDIAD al arrancar),
+  `ventanas.c` (la pantalla completa de los juegos con la `nueva(c, k)` de
+  estable, la seguridad y los mandos al arrancar): las dos cosas.
+- HISPA-64.md: las secciones de las ramas, numeradas por orden de llegada
+  (36 a 51; las de archivos y seguridad habían quedado mezcladas línea a
+  línea y se han rehecho de sus ramas).
