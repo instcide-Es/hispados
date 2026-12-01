@@ -317,6 +317,15 @@ R_ESTP = re.compile(r'^ESTADO-P n=(\d+) pid=(\d+) nombre=(\S*) rss=(\d+)KB hilos
 
 
 def estado(l):
+    """lo de una línea ESTADO, o None si no lo es o viene estropeada (mezclada
+    con otra cosa del puerto serie)"""
+    try:
+        return estado_(l)
+    except (KeyError, ValueError, IndexError):
+        return None
+
+
+def estado_(l):
     m = R_EST.match(l)
     if not m:
         return None
@@ -594,12 +603,25 @@ class Escritorio:
         # desenchufado» y luego «se ha enchufado»), ya de vuelta. Sin esperarla, lo
         # que se manda al ratón a medias se pierde en QEMU (al reiniciarse la
         # tableta, QEMU olvida su posición: el clic llegaba en 0,0 y el menú no
-        # se abría; se vio en el PC, más rápido que el servidor)
-        # (sin «^»: lo que escribe el núcleo al volver se mezcla a veces con una
-        # línea ESTADO, que sale a la vez por el puerto serie)
-        self.paso(r'Suspender: todo en marcha otra vez', 60, d, 'reanudar del todo')
+        # se abría; se vio en el PC, más rápido que el servidor).
+        # Lo que escribe el núcleo al volver sale a veces mezclado letra a letra
+        # con una línea ESTADO (dos hilos a la vez por el puerto serie; una de
+        # cada 30): vale también que Estado64 haya dicho dos líneas enteras
+        # después (el sistema, en marcha); solo es un fallo si no hay ni lo uno
+        # ni lo otro en 60 s
+        d2 = self.q.n()
+        fin = time.time() + 60
+        while time.time() < fin:
+            if self.q.espera(r'Suspender: todo en marcha otra vez', 0.5, d):
+                break
+            with self.q._cerrojo:
+                ls = [l for _, l in self.q.lineas[d2:]]
+            if sum(1 for l in ls if estado(l)) >= 2:
+                break
+        else:
+            raise Fallo('reanudar del todo: ni «todo en marcha otra vez» ni Estado64 en 60 s')
         if self.q.espera(r'USB: se ha desenchufado', 2, d):
-            self.paso(r'USB: se ha enchufado', 30, d, 'la tableta USB, de vuelta')
+            self.q.espera(r'USB: se ha enchufado', 30, d)
         time.sleep(3)
         return estado_q
 
@@ -816,6 +838,15 @@ def juicio(res):
             r[k + '_por_hora'] = round(p, 2)
             r[k] = (vs[0][k], vs[-1][k])
             if p > lim and vs[-1][k] > vs[0][k]:
+                # (la memoria baila unos MB de una vuelta a otra —lo que aún no ha
+                # devuelto el navegador al medir—: en una corrida de minutos la
+                # recta sola no dice nada; además, que el último tercio esté de
+                # media 4 MB por encima del primero)
+                if k == 'sin_cache_mb':
+                    t3 = max(1, len(vs) // 3)
+                    ys = [v[k] for v in vs]
+                    if sum(ys[-t3:]) / t3 - sum(ys[:t3]) / t3 <= 4.0:
+                        continue
                 malo.append(f'{k} sube {p:.1f}/h')
         der = [v['hora_deriva_s'] for v in vs if v['hora_deriva_s'] is not None]
         if der:

@@ -7172,47 +7172,245 @@ VENTANAS), las de la etapa 8 (Pluma, Cuentas, NOTAS), el Navegador de la
 10 h y la 10 i (de los de antes, por el bloque común), S3 de la 11 a, la
 caché de bloques en las de los discos, la red y TCP.
 
+### Lo que quedaba, hecho (30/11, por la noche)
+
+Los tres fallos que quedaron apuntados, con su causa de fondo:
+
+**1. La fuga: las tablas de páginas del núcleo crecían sin parar.** Medido
+por zonas (Estado64 dice ahora `tz=`: las tablas del núcleo según la zona
+para la que se pidieron —el mapa directo, los dispositivos, los grandes del
+montón, los descriptores, las pilas, lo demás—; `zona=`: lo gastado de la
+zona de los grandes, los pedidos, los que han ido a un sitio ya usado, los
+sitios libres y los perdidos; y `disp=`: lo gastado de la zona de los
+dispositivos): en la 0.13.2 con la rama, cada vuelta del aguante (Pluma,
+Cuentas y el Navegador) pide unos 7.500 bloques grandes al montón del núcleo
+(las tuberías, los sockets, las tablas...), 304 MB de direcciones, y **las
+152 tablas nuevas de cada vuelta son todas de esa zona** (de 143 a 295; las
+de las otras cinco zonas, quietas: 9, 18, 30, 5 y 7). Era toda la fuga: ni
+las tablas intermedias, ni mmap/munmap de los programas (sus tablas son de
+su espacio y se devuelven con él), ni las pilas de los hilos (sus sitios ya
+se reutilizaban). Y dos más pequeñas, de la zona de los dispositivos: la
+tabla de MSI-X de cada aparato se ponía otra vez en cada `pon_msix` (el
+xHCI, al volver de S3) y dos veces más en Suspende64 (al guardar y al
+reponer): un GB de zona y dos tablas cada vez. El arreglo:
+
+- **Monton64: los sitios se vuelven a usar.** Cada bloque grande ocupa un
+  sitio de 2^k páginas (el menor en el que cabe con su página de guarda; la
+  zona es de 8 TB: redondear no cuesta memoria, solo direcciones), y los
+  sitios liberados de cada tamaño esperan en una fila (los nodos, de 32
+  octetos, en páginas propias del montón). Un sitio se da a otro bloque solo
+  cuando **la TLB de todos los procesadores se ha vaciado después de quitar
+  sus páginas**: los de la cuarentena llevan el número del vaciado que se
+  lleva sus marcos (`tlb_ini`, puesto con el cerrojo de la cuarentena) y
+  valen cuando ha acabado uno de ese número o mayor (`tlb_hechas`); los de
+  más de 128 páginas, que ya vaciaban la TLB al liberarse, enseguida. Sin
+  juntar ni partir sitios (lo que dejaba a medias el intento de antes: uno
+  pendiente junto a uno listo dejaba pendiente el conjunto): la zona y sus
+  tablas crecen solo hasta lo más que haya habido a la vez de cada tamaño.
+  Las tablas vacías no se devuelven (son las de ese máximo).
+- **Pagina64.vacía_tlb(v, n)**: la TLB de todos, **también la del que
+  llama**, con las interrupciones quitadas de principio a fin. `avisa_tlb`
+  solo vacía la de los demás, y quien quitaba varias páginas con
+  `desmapea_aquí` y avisaba al final podía cambiar de procesador a medias:
+  el segundo se quedaba con las primeras en su TLB. Con sitios que se
+  vuelven a usar eso es memoria pisada, y ya lo era (aunque muy difícil de
+  ver) con las pilas de los hilos y las tablas de descriptores, cuyos sitios
+  se reutilizaban: `desmapea`, `pila_suelta`, `suelta_trozo_fd` y el montón
+  usan ahora `vacía_tlb`. (No toca Smp64: `derriba` ya atiende los avisos de
+  otros mientras espera, con las interrupciones quitadas.)
+- **Msi64.tabla_msix(i)**: la tabla de MSI-X de cada aparato, puesta una vez
+  y guardada; la usan `pon_msix` y Suspende64.
+- **Quien lo vigila**: en cada arranque con pruebas, `PrMem64.prueba_sitios`
+  (1.800 bloques de 20 KB, 64 KB y 600 KB escritos y liberados: en la segunda
+  mitad la zona crece 0 KB y las tablas, 0; «1634 en sitios ya usados»; la
+  batería lo mira en la de 128 MB); y la prueba de aguante juzga ahora las
+  tablas del núcleo (64 por hora como mucho), la zona de los grandes (32 MB
+  por hora) y la de los dispositivos (nada).
+- **Los números** (el mismo aguante, 2 GB y 4 procesadores, en el servidor):
+
+  | | antes | después |
+  |---|---:|---:|
+  | Tablas de páginas del núcleo tras la vuelta 1 | 465 | 360 |
+  | Tras la vuelta 2 | 617 | 362 |
+  | Por vuelta, asentado | +152 | 0 a +3 (más programas a la vez) |
+  | Zona de los grandes gastada por vuelta | 304 MB | 1 MB o menos |
+  | Bloques grandes en sitios ya usados | 0 | el 96 % (41.365 de 42.985 a la vuelta 7) |
+
+**2. Tras suspender (S3), Control no llegaba.** Con la traza nueva
+(«teclado=traza»: cada código que llega, por el puerto serie) se ve que no
+era Control: **al volver de S3 el teclado PS/2 mandaba el juego 2 de códigos
+a pelo** (Ctrl+T: `14 2C F0 2C F0 14`, en vez de `1D 14 94 9D`), y Teclas64
+entiende el juego 1: Ctrl (0x14) es la «t», y cada tecla, otra, dos veces.
+La traducción al juego 1 la hace el 8042 (el bit 6 de su byte de órdenes),
+la deja puesta el firmware al arrancar y **en el camino de vuelta de S3 el
+firmware no toca el 8042**: en QEMU (`system_wakeup` reinicia los aparatos)
+vuelve sin ella, y en los equipos cuyo 8042 pierde la corriente en S3,
+igual. Como hace Linux (`i8042_controller_resume`): `Suspende64` lee el
+byte de órdenes antes de dormir (con las interrupciones quitadas y los
+demás procesadores parados: nadie más lee el 0x60) y lo repone al volver,
+con el teclado puesto y mandando (0xAE y 0xF4): «Suspender: el teclado
+PS/2, otra vez: el byte de órdenes del 8042, 0x67». Además,
+`Teclas64.suelta_todo()` al volver: los modificadores, sueltos (lo que
+estaba pulsado al dormirse no se suelta nunca), el 0xE0 a medias y la
+repetición, fuera, y los LED, otra vez. «s3=sin8042» deja ver el fallo de
+antes. Probado dos suspensiones seguidas, con y sin el arreglo: Ctrl+T, «a»,
+«ñ» y «@» dan los mismos códigos antes y después. El aguante de la batería
+vuelve a suspender (sin `--sins3`). Del teclado USB no era: en QEMU el
+teclado del aguante es el PS/2 (la tableta sí es USB, y vuelve enumerada).
+
+**3. «[etapa 12] la casa no crece en la memoria USB».** Repetida sola, falla
+siempre y por lo mismo, y **no era Hispa-64, sino la prueba**: miraba que la
+segunda vez no saliese « crece » en ninguna línea, y lo encontraba en la
+línea nueva de esta rama, «la caché de bloques: hasta 15269 bloques de 4 KB
+(59,6 MB; **crece al usarse**)». La casa crece bien (la partición y el
+FAT32 a 1,8 GB; sgdisk, fsck.fat y hazcasa.py --mira, sin quejas; la segunda
+vez, nada). Ahora mira solo las líneas de «Casa:». Sola, con el núcleo de
+ahora: bien.
+
+**Estado64, línea a línea**: el mutex de la consola de los programas se
+toma y se suelta en cada línea ESTADO (un programa que escribe espera lo
+que tarda una, no todas).
+
+**Lo que sacó la prueba de aguante larga (y arreglado):**
+
+- **VENTANAS: un programa se quedaba sin ventana, una vez de cada 700.** A
+  la hora y media (vuelta 67, la ventana número 700 más o menos): «VENTANAS:
+  no se puede poner el búfer de la ventana «Cuentas» ()», y Cuentas, en
+  marcha pero sin ventana. Una carrera de lo de U2: el programa manda sus
+  puntos por el socket (HV_M_BUFER) y enseguida pone el hueco LISTA; si lo
+  hace justo entre `lee_clientes` y `mira_huecos` de una vuelta de VENTANAS
+  (aquí, despierta por el minuto del reloj), VENTANAS ve el hueco LISTA sin
+  haber leído aún el mensaje, y lo daba por malo para siempre. Ahora `nueva`
+  lee el socket en el acto y, si aún no está, deja el hueco LISTA para la
+  vuelta siguiente (hasta 3 s).
+- **aguante.py y la tableta USB tras S3**: al volver de S3 el USB se enumera
+  otra vez; lo que la prueba mandaba al ratón a medias, QEMU lo daba en 0,0
+  (al reiniciarse la tableta olvida su posición) y el menú no se abría. Solo
+  en el PC, más rápido que el servidor. La prueba espera ahora a «todo en
+  marcha otra vez» y a «USB: se ha enchufado». No es de Hispa-64.
+
+**El PC de Albinyana (para las baterías y la prueba larga) y GRUB 2.14.** El
+PC lleva Ubuntu 26.04: GRUB 2.14, QEMU 10.2, OVMF 2025.11 y NASM 3.01 (el
+servidor: GRUB 2.12, QEMU 8.2 y NASM 2.16.01). Dos cosas:
+
+- GRUB 2.14 ya no trae `efi_uga`: imagen.sh y hazins.sh lo quitan de la
+  lista si no está.
+- **El BOOTX64.EFI hecho con ese GRUB 2.14 se cae en OVMF (#PF) si la
+  máquina tiene un xHCI con algo enchufado** (la tableta USB de la prueba):
+  «X64 Exception Type - 0E», nada más empezar GRUB. Con el GRUB 2.12 del
+  servidor en la misma imagen, bien. No es de Hispa-64 (GRUB no llega a
+  cargar el núcleo), pero **las imágenes que se publican hay que hacerlas
+  con GRUB 2.12** (las del servidor) hasta mirarlo. En el PC, las pruebas
+  de esta rama corren con el GRUB 2.12 del servidor puesto encima en un
+  espacio de montajes propio (sin tocar el PC).
+
+**La prueba de aguante larga, con todo lo de arriba** (`aguante.py soak`, 3
+horas, en el PC de Albinyana con KVM, 2 GB y 4 procesadores, suspendiendo
+cada cuatro vueltas): **138 vueltas en 184 minutos** (Pluma, Cuentas y el
+Navegador cada una; la consola 46 veces; **34 suspensiones**), sin nada
+colgado ni parado.
+
+| | vuelta 1 | vuelta 4 | vuelta 69 | vuelta 138 |
+|---|---:|---:|---:|---:|
+| Memoria usada sin la caché (MB) | 254,1 | 249,8 | 255,5 | 249,4 |
+| Tablas de páginas del núcleo | 364 | 368 | 370 | 372 |
+| Zona de los grandes gastada (MB) | 79 | 83 | 88 | 91 |
+| Bloques grandes pedidos (en sitios ya usados) | 9.589 | 32.784 | 547.327 | 1.095.644 (1.093.249: el 99,8 %) |
+| Montón del núcleo (KB) | 6.738 | 6.749 | 6.749 | 6.749 |
+| Hilos, procesos, pilas | 14, 1, 31 | 15, 2, 32 | 15, 2, 32 | 15, 2, 32 |
+| Abiertos, /dev/shm, tuberías, sockets | 0, 1, 1, 0 | igual | igual | igual |
+| Zona de los dispositivos (GB) | 9 | 9 | 9 | 9 |
+
+Las rectas, por hora (de la vuelta 4 a la 138): la memoria, -0,0 MB; el
+montón, 0; los hilos, los procesos, lo abierto, /dev/shm, las tuberías, los
+sockets y las pilas, 0; **las tablas de páginas del núcleo, 1,2 por hora**
+(antes, unas 7.000 con el mismo uso); la zona de los grandes, 2,3 MB por
+hora (tamaños que aún no se habían pedido a la vez). El juicio dice «MAL»
+por tres pasos (de unos 600) y por la hora:
+
+- **El Navegador se cierra solo, 2 veces de 138** (vueltas 68 y 138): justo
+  después de «cargada https://hispados.es/», al abrir la pestaña nueva
+  (Ctrl+T), su ventana se va («la cierra el programa») y todos sus procesos
+  acaban, sin una línea del núcleo (no es un fallo de página ni falta de
+  memoria: esos se dicen) ni de Ladybird (solo «WebContent: Handling message
+  while connection closed: DidLoseCompositor» de sus dos WebContent). Es el
+  Navegador de antes (el hecho en el PC, por el bloque común). **Sin
+  aclarar**: abajo, en lo que queda.
+- **Una espera de la prueba** (vuelta 122): «todo en marcha otra vez» salió
+  mezclado letra a letra con una línea ESTADO (el hilo de suspender y el de
+  Estado64 escribiendo a la vez por el puerto serie; 1 de 31). No es un
+  fallo de Hispa-64: aguante.py da ahora por bueno también que Estado64
+  siga diciendo líneas enteras, y `estado()` no se fía de una línea
+  estropeada.
+- **La hora se va tras suspender: 6 s en 34 suspensiones** (de -3 a -9 s
+  frente al anfitrión; sin suspender, quieta). Al volver se suma lo dormido
+  en segundos enteros del CMOS: cada vez se gana o se pierde hasta un
+  segundo, y se acumula. Pequeño, pero de verdad: abajo.
+
+Y dos arreglos más del juicio, que en un equipo rápido daba fugas que no
+hay: el aguante de la batería hace al menos 9 vueltas (con 6 en 8 minutos no
+había cuatro después de la de la consola, y contaba como fuga el escritorio
+que pasa a ser hijo del intérprete); y la recta de la memoria, en corridas
+de minutos, solo cuenta si el último tercio está 4 MB por encima del primero
+(baila 3 MB de una vuelta a otra). Las dos corridas largas de antes (91 y 71
+minutos, 68 y 54 vueltas, cortadas para arreglar lo de VENTANAS y lo de la
+prueba): lo mismo, las tablas de 362 a 370 y de 364 a 371.
+
+**La batería** (pruebas.sh entera, en el PC de Albinyana, 1 h 55 min): **186
+bien, 16 mal**; con el aguante de la batería repetido después con su
+arreglo, bien (9 vueltas, 0 pasos mal, las tablas 368 → 368). Ninguno de los
+16 es de carga (en el PC no hay prisa: las de tiempos del servidor —los tics,
+MRELOJ, el sonido con TCG, las de 8 procesadores— salen todas bien) **ni del
+núcleo**: 15 son del PC (otra NASM, otro QEMU, otro OVMF que el servidor),
+los mismos que dan allí las baterías de las otras ramas, y 1 del juicio de
+la prueba:
+
+| Qué | Por qué (en el PC) |
+|---|---|
+| los octetos del trampolín no son los de NASM | NASM 3.01 (el servidor, 2.16.01) |
+| I2C-HID con las tablas del ASUS (124) | con QEMU 10.2 y esos `-acpitable`, «no se encuentra la RSDP» |
+| 3 por UEFI con `-cpu max` (TCG) | QEMU 10.2 |
+| la red por USB | QEMU 10.2 da la MAC 52:54:00:12:34:56; la prueba espera la 40:54... de QEMU 8.2 |
+| suspender (S3), código 1 | QEMU 10.2 se cae o no arranca con el teclado y la tableta USB a la vez en el xHCI; **con el teclado USB solo, repetida a mano: bien** (código 85, de vuelta, los 4 procesadores, el disco de la casa) |
+| el escritorio con cuentas (139) | QEMU 10.2 se cae (SIGSEGV de QEMU) |
+| INSTALAR desde el escritorio, sin la memoria, el núcleo que no arranca, la casa crece en la memoria USB | OVMF 2025.11 no arranca del disco USB («BdsDxe: failed to load Boot0002 UEFI QEMU USB HARDDRIVE») y arranca lo otro; la de la casa, **sola en el servidor con QEMU 8.2: bien** |
+| por UEFI, la casa de la imagen (124) | el firmware no llega a arrancar nada (ni «BdsDxe»); repetida a mano, unas veces arranca y otras no, con la misma imagen (sana: fsck.fat y sgdisk, bien) |
+| hazclave.sh y lo instalado con Secure Boot | las herramientas de firma del PC |
+| [estable] aguante | el juicio, con 6 vueltas (arreglado: arriba) |
+
+Queda por pasar la batería en el servidor (QEMU 8.2, GRUB 2.12 y NASM
+2.16.01, los de siempre) cuando esté libre: allí se vio ya, sola, la de la
+casa, y el aguante de 25 minutos con S3 (10 vueltas, bien).
+
+
 ### Lo que queda
 
-- **Las tablas de páginas del núcleo crecen sin parar (una fuga; lo más
-  importante de lo que queda).** Lo vio la prueba de aguante (sin
-  suspender, 15 minutos): `tablas=` de Estado64, de 303 a 2.051 (7 MB más),
-  con los procesos, los hilos, los descriptores, el montón y /tmp iguales
-  al acabar cada vuelta. La causa: la zona de los bloques grandes del
-  montón (`Monton64.reserva_grande`) no se reutiliza nunca (a propósito:
-  así una entrada vieja de la TLB de otro procesador nunca llega a otro
-  bloque), y cada bloque grande nuevo va más adelante con tablas nuevas que
-  no se devuelven: con el navegador, unos 100 MB de direcciones por vuelta,
-  una tabla cada 2 MB. Con días encendido y navegando, cientos de MB, y la
-  zona (8 TB) se acaba. Probado fuera de la rama (sin la batería: no entra):
-  guardar el sitio de cada grande liberado y reutilizarlo cuando la TLB de
-  todos se ha vaciado después (`cuarentenas` sube), juntando los seguidos:
-  la mitad de crecimiento (de 2,1 a 1,2 tablas por segundo), no cero, porque
-  al juntar uno pendiente con uno ya listo, el junto sigue pendiente
-  mientras se siga liberando. Lo de fondo: dos listas (pendientes y
-  listos), los pendientes pasan a listos (juntándose) en cada
-  `vacía_cuarentena_n`; o devolver las tablas vacías a la cuarentena (que ya
-  vacía la TLB de todos antes de devolver nada). Y un Estado64 que lo diga:
-  `grandes=MB/huecos/usados/cuarentenas`.
-- **Tras suspender, Control no llega** (Ctrl+T, Ctrl+L, Ctrl+G llegan como
-  la letra sola, en el Navegador y en Cuentas: lo vio la prueba de aguante,
-  en QEMU, en todas las vueltas con S3; sin S3, nunca). Las letras sí. No es
-  de esta rama (la 0.13.2 suspende igual), pero no está arreglado: soltar
-  los modificadores de Teclas64 al volver (probado: no basta) no lo cura.
-  Hay que mirar el 8042 al volver de S3 (el byte de órdenes, la
-  traducción, lo que manda el teclado de QEMU al despertar) con la traza de
-  los códigos («prueba=teclado» después de suspender). Por eso la prueba de
-  aguante de la batería no suspende más que en sus vueltas de S3, y la
-  larga se ha hecho con `--sins3`.
+- **El Navegador se cierra solo al abrir una pestaña (2 de 138 vueltas).**
+  Sin mensaje de nadie: una señal con su acción de siempre (SIGPIPE,
+  SIGTERM, abort) no se dice en ninguna parte. Lo primero: que el núcleo lo
+  pueda decir («traza=senales»: qué programa acaba, con qué señal o código),
+  y la prueba de aguante con eso; y rehacer el Navegador con el
+  `so_hispa64.c` de U2 (va aún por el bloque común).
+- **La hora tras suspender**: en vez de sumar los segundos enteros del CMOS
+  cada vez (el error se acumula: 6 s en 34 suspensiones), acotar la hora
+  con el CMOS al volver (la relación entre la hora y el CMOS de la primera
+  suspensión: lo sumado no puede irse más de 1 s de ella), o esperar al
+  cambio de segundo; y deshacer esa relación cuando NTP o el usuario pongan
+  la hora.
+- **El puerto serie, letra a letra**: lo que escriben dos hilos del núcleo a
+  la vez se mezcla (Estado64 y el de suspender). Un cerrojo por línea en
+  `escribir` del núcleo (o que Estado64 calle mientras se suspende).
+- **Las tablas de páginas vacías no se devuelven**: con los sitios que se
+  vuelven a usar ya no crecen con el uso (1,2 por hora), pero las de un
+  pico (muchos bloques grandes a la vez) se quedan.
+- **GRUB 2.14 y un xHCI**: el BOOTX64.EFI hecho con GRUB 2.14 se cae en OVMF
+  (arriba). Las imágenes, con GRUB 2.12 hasta mirarlo.
+- **La batería en el servidor**, con sus herramientas de siempre (arriba).
 - **Ctrl y el Navegador de antes**: el Navegador (hecho en el PC) mira
   Control con `so_control()` (el nivel de ahora, del bloque común), no con
   el suceso: si tarda más de lo que se tiene pulsado, Ctrl+tecla le llega
   sin Control. Al rehacerlo con `so_hispa64.c` de U2, que use `mods` del
   suceso.
-- **Estado64 y la consola de los programas**: las líneas ESTADO toman el
-  mutex de la consola mientras se escriben todas (unos 150 ms por el puerto
-  serie a 115.200 baudios): un programa que escribe espera ese rato. Mejor
-  línea a línea (hecho y probado fuera de la rama, sin la batería).
 - **La unidad perezosa (lo que más pesa en la memoria).** GRUB carga siempre los 25 módulos
   (61 MB con xz, 216 MB abiertos) y se quedan en la memoria: de los 240 MB
   usados en reposo, unos 216 son la unidad, y casi todo es del navegador
