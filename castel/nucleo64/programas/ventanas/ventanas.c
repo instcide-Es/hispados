@@ -209,6 +209,9 @@ static struct {
 	/* [h64-archivos] el explorador de archivos y los ajustes del sistema */
 	{ "Archivos (documentos y discos)", "/EQUIPO" },
 	{ "Ajustes (el sistema)", "/AJUSTES" },
+	/* [Correo y Agenda 64] (correo64/, agenda64/) */
+	{ "Correo", "/CORREO" },
+	{ "Agenda (calendario y contactos)", "/AGENDA" },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
@@ -1228,6 +1231,9 @@ static void pinta_puntero(void)
 				lz_punto(&L, px_ + c, py_ + f, 0xFFFFFF);
 		}
 }
+
+/* [Correo y Agenda 64] las notificaciones (avisos_v.c) */
+#include "avisos_v.c"
 
 static void compone(int x, int y, int an, int al)
 {
@@ -2408,6 +2414,8 @@ static void pulsa(int b)
 		}
 		cierra_emerg(-1);
 	}
+	if (b == 1 && avisos_pulsa(x, y))	/* [Correo y Agenda 64] un clic en una notificación */
+		return;
 	if (aviso_visible()) {		/* [etapa 11 a] un clic en el aviso lo quita */
 		int ax_, ay_;
 
