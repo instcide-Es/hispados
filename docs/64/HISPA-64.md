@@ -7095,6 +7095,19 @@ en cada partición.
   el archivo escrito por Hispa-64), la MBR con la 2 activa y sin la 3, y lo
   de antes y el disco del sistema, iguales octeto a octeto.
 
+**La batería entera** (`pruebas.sh`, con NTFS y Bluetooth ya juntos), en el PC
+de Albinyana (KVM, `HILOS=8`, 1/12/2026): **223 bien y 15 mal**. Las tres
+partes de esta rama, todas bien (DISCOS 16, NTFS y Bluetooth enteras). Los 15
+son del PC y no de la rama: el trampolín (el PC tiene NASM 3.01, que saca otros
+octetos que la 2.16 del servidor); GRUB 2.14 (sin `exit` en lo firmado, y lo
+instalado por UEFI que no pasa de OVMF: etapa 12 y Secure Boot de la 13; por la
+BIOS, lo mismo instalado arranca bien); gnupg (`hazclave.sh`); y plazos
+cumplidos con el PC a carga 40 (I2C-HID, la casa por UEFI, S3, la red por USB,
+el escritorio con cuentas y el del Wi-Fi). Para que hubiera imágenes en el PC,
+`imagen.sh` y `instalar/hazins.sh` ya no piden `efi_uga` si el GRUB no lo trae
+(GRUB 2.14 lo ha quitado). La etapa 12 y la 13, otra vez en el servidor al
+juntar.
+
 ### Lo que queda
 
 - Cambiar el tamaño de una partición (agrandar la última a lo sin usar, como
