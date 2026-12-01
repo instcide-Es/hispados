@@ -237,6 +237,24 @@ módulo Rbase
     público variable registro_largo: nat32
     variable renglón: arreglo [160] de byte
 
+    ; (0.8.18) lo mismo que apunta(), pero solo al registro (IPCONFIG /TODO y
+    ; RED.LOG), sin sacarlo por el puerto serie: para lo que se apunta cada
+    ; poco a medias de una descarga (por el puerto serie se cuela en la línea
+    ; de lo que se está tecleando)
+    público función apunta_callado(t: puntero a byte)
+        variable n: nat32
+        n := 0
+        mientras t[n] <> 0 hacer n := n + 1 fin
+        si registro_largo + n + 2 > CABE_REG entonces
+            copiar_memoria(dirección(registro[0]), dirección(registro[CABE_REG div 2]), registro_largo - CABE_REG div 2)
+            registro_largo := registro_largo - CABE_REG div 2
+        fin
+        copiar_memoria(dirección(registro[registro_largo]), t, n)
+        registro_largo := registro_largo + n
+        registro[registro_largo] := '\n'
+        registro_largo := registro_largo + 1
+    fin
+
     público función apunta(t: puntero a byte)
         variable n: nat32
         n := 0
@@ -265,6 +283,16 @@ módulo Rbase
         al_serie(línea_serie)
     fin
     variable línea_serie: arreglo [512] de byte
+
+    público función apunta4_callado(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32, d: nat32)
+        variable datos: arreglo [4] de nat32
+        datos[0] := a
+        datos[1] := b
+        datos[2] := c
+        datos[3] := d
+        formatear(renglón, 160, plantilla, datos)
+        apunta_callado(renglón)
+    fin
 
     público función apunta4(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32, d: nat32)
         variable datos: arreglo [4] de nat32

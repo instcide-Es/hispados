@@ -590,6 +590,9 @@ QPID=
 acaba() { [ -n "$QPID" ] && kill $QPID 2>/dev/null; [ -n "${VER:-}" ] && { rm -rf /tmp/castel-pruebas; cp -r $T /tmp/castel-pruebas; }; [ -n "${VER_A:-}" ] && { mkdir -p "$VER_A"; rm -rf "$VER_A/${SOLO_DE_VER:-todo}"; cp -r $T "$VER_A/${SOLO_DE_VER:-todo}"; }; rm -rf $T; }
 SOLO_DE_VER=${SOLO:-todo}
 trap acaba EXIT
+# (0.8.18) el núcleo de las sesiones de probar.sh, compilado una sola vez en
+# toda la batería (probar.sh, CACHE_NUCLEO): la parte 8 lo compilaba unas 60 veces
+export CACHE_NUCLEO=$T/nucleo-hecho
 # (0.8.17, la norma de matar) el sshd de OpenSSH de una prueba (se va al fondo
 # solo: no es hijo de esta), por su PID exacto y nunca por nombre: solo si es
 # mayor que 1 y es ese sshd, con la configuración de esa prueba ($2)

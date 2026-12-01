@@ -1102,9 +1102,13 @@ static void vigila_trafico(void)
 		if (i.rx != rx_ant || i.tx != tx_ant)
 			hl_log(2, "tráfico: 802.11 recibidas %u (+%u), enviadas %u (+%u), fallos %u; la radio, tramas %u (+%u), malas %u; señal %d dBm\n",
 			       i.rx, i.rx - rx_ant, i.tx, i.tx - tx_ant, i.tx_err, (unsigned)bien, (unsigned)(bien - b_ant), (unsigned)mal, i.senal);
-		if (i.rx - rx_ant >= 200)
-			hl_log(2, "ritmo: en %u s, %u vueltas, %u intercambios con RED.BIN (%u tramas a la red, %u de vuelta), %u esperas de un tic; la cola llena %u veces, perdidas %u; el mayor rato sin mirar la tarjeta, %u ms (%u de más de 5 ms)\n",
-			       (ahora - t_ult) / hzz, r_vueltas, r_cambios, r_a_red, r_de_red, r_esperas, r_llena, perdidas, r_hueco / 1000, r_huecos5);
+		if (i.rx - rx_ant >= 200) {
+			/* (en dos líneas: el registro corta las de más de 200 letras) */
+			hl_log(2, "ritmo: en %u s, %u vueltas, %u intercambios con RED.BIN (%u tramas a la red, %u de vuelta), %u esperas de un tic\n",
+			       (ahora - t_ult) / hzz, r_vueltas, r_cambios, r_a_red, r_de_red, r_esperas);
+			hl_log(2, "ritmo: la cola llena %u veces, perdidas %u; el mayor rato sin mirar la tarjeta, %u ms (%u de más de 5 ms)\n",
+			       r_llena, perdidas, r_hueco / 1000, r_huecos5);
+		}
 		if (i.rx - rx_ant >= 200 && cond && cond->enciende == rtl_enciende)
 			rtl_ritmo();
 		r_vueltas = r_cambios = r_a_red = r_de_red = r_esperas = r_llena = r_hueco = r_huecos5 = 0;
@@ -2177,8 +2181,23 @@ int servicio_wifi(void)
 	for (;;) {
 		struct pedido *p = (struct pedido *)pedido;
 		int hubo = 0, k, espera;
-		static u32 t_trafico;
+		static u32 t_trafico, t_vuelta, paso_us;
 		static int con_trafico;
+
+		/* (0.8.18) con tráfico pero sin tramas en las últimas vueltas, no se
+		 * da una vuelta entera (mirar la tarjeta, el intercambio con
+		 * RED.BIN) cada vez que toca el turno: se espera «paso_us» cediendo
+		 * (mirar una tarjeta SDIO son cuatro órdenes: en cada turno se
+		 * llevaría el procesador que necesitan RED.BIN y quien descarga; en
+		 * un equipo lento la descarga iría más despacio que antes). El paso
+		 * empieza en medio milisegundo y se dobla en cada vuelta sin tramas
+		 * hasta 4 ms (la cola de 16 K de la RTL8723BS aguanta 4 ms hasta a
+		 * 32 Mbit/s); en cuanto hay tramas, otra vez sin esperar */
+		if (con_trafico && quietas > 2 && micros() - t_vuelta < paso_us) {
+			sc(250, 1, 0, 0);
+			continue;
+		}
+		t_vuelta = micros();
 
 		/* (RTL8723BS) la tableta sin la controladora del SDIO a la vista, o
 		 * con el chip apagado: ACPI.BIN, si está, la aprende y lo enciende
@@ -2256,10 +2275,14 @@ int servicio_wifi(void)
 		 * tramas en los últimos 50 ms, se cede el procesador (a RED.BIN, a
 		 * quien descarga...) y se vuelve a mirar enseguida; sin tráfico,
 		 * como siempre: de tic en tic */
-		if (hubo)
+		if (hubo) {
 			t_trafico = micros(), con_trafico = 1;
-		else if (con_trafico && micros() - t_trafico > 50000)
-			con_trafico = 0;
+			paso_us = 0;
+		} else {
+			if (con_trafico && micros() - t_trafico > 50000)
+				con_trafico = 0;
+			paso_us = paso_us < 500 ? 500 : paso_us >= 2000 ? 4000 : paso_us * 2;
+		}
 		espera = quietas > 2 && !con_trafico;
 		r_vueltas++;
 		if (espera)

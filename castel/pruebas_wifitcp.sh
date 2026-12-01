@@ -96,7 +96,9 @@ S=$K/c.txt
 mira "(WIFI-TCP) 3 MB con el aire a 2 Mbit/s con el reloj de verdad (el punto de acceso manda aunque el servicio no esté mirando): la descarga acaba, y DESCARGA dice lo que ha esperado a la red y lo que ha tardado el disco" \
   "SIM: tcp: el aire, a 2000 kbit/s con el reloj de verdad" "SIM: tcp: servidos 3000000 octetos en " "Hecho: g.bin, 3000000 octetos en [0-9,]* s ([0-9]* K/s; la red [0-9]*,[0-9] s, el disco [0-9]*,[0-9] s)\.$"
 mira "(WIFI-TCP) WIFI.BIN apunta su ritmo en una descarga: las vueltas, los intercambios con RED.BIN, las esperas de un tic y el mayor rato sin mirar la tarjeta" \
-  "wifi: ritmo: en [0-9]* s, [0-9]* vueltas, [0-9]* intercambios con RED.BIN ([0-9]* tramas a la red, [0-9]* de vuelta), [0-9]* esperas de un tic; la cola llena [0-9]* veces, perdidas [0-9]*; el mayor rato sin mirar la tarjeta, [0-9]* ms ([0-9]* de más de 5 ms)"
+  "wifi: ritmo: en [0-9]* s, [0-9]* vueltas, [0-9]* intercambios con RED.BIN ([0-9]* tramas a la red, [0-9]* de vuelta), [0-9]* esperas de un tic$" \
+  "wifi: ritmo: la cola llena [0-9]* veces, perdidas [0-9]*; el mayor rato sin mirar la tarjeta, [0-9]* ms ([0-9]* de más de 5 ms)$" \
+  "wifi: rtl: la cola de recepción: [0-9]* miradas, [0-9]* con algo ([0-9]* sin aviso de la controladora), [0-9]* avisos; la mayor lectura, [0-9]* octetos$"
 if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S \
   && saca $K/c.img G.BIN $K/c.bin && cmp -s $K/c.bin $K/3.bin; then
   ok "(WIFI-TCP) sin un corte ni una queja del modelo, y lo bajado (a trozos de 32 K al disco) es lo que se mandó (3.000.000 octetos)"

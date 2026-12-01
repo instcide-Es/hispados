@@ -827,6 +827,12 @@ módulo Rtcp
                 sino
                     ; desordenado, o repetido: que diga otra vez por dónde vamos
                     c_fuera := c_fuera + 1
+                    ; (0.8.18) si había un ACK dejado para el final de la
+                    ; tanda, sale antes y aparte: así este es un ACK REPETIDO
+                    ; de verdad (la otra punta cuenta tres repetidos para
+                    ; mandar otra vez lo que falta; si el primero «avanza»,
+                    ; le falta uno y se queda esperando a su plazo)
+                    si c.ack_debe > 0 entonces manda_ack(c) fin
                     manda_ack(c)
                     sale_lo_que_haya(c)
                     devolver

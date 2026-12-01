@@ -2015,8 +2015,9 @@ void rtl_recupera(void)
 /* (0.8.18) cómo va la cola de recepción (con el «ritmo» del servicio, en una descarga) */
 void rtl_ritmo(void)
 {
-	hl_log(2, "rtl: la cola de recepción: %u miradas, %u con algo (%u de ellas sin aviso de la controladora), %u avisos; la mayor lectura, %u octetos; %u lecturas; mandadas %u (sin sitio %u); errores de E/S %u\n",
-	       n_sondeos, n_con_algo, n_sin_aviso, n_avisos, rx_mayor, rx_tramas_leidas, tx_bien, tx_sin_sitio, sd.errores);
+	hl_log(2, "rtl: la cola de recepción: %u miradas, %u con algo (%u sin aviso de la controladora), %u avisos; la mayor lectura, %u octetos\n",
+	       n_sondeos, n_con_algo, n_sin_aviso, n_avisos, rx_mayor);
+	hl_log(2, "rtl: %u lecturas; mandadas %u (sin sitio %u); errores de E/S %u\n", rx_tramas_leidas, tx_bien, tx_sin_sitio, sd.errores);
 }
 
 void rtl_resumen(void)

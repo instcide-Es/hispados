@@ -449,7 +449,7 @@ módulo Ured
                         registro_vueltas := 0
                         ; (0.8.18) cómo va TCP, si en estos 2 s han llegado más de 100 segmentos con datos
                         si Rtcp.c_datos - tcp_dicho >= 100 entonces
-                            apunta4("TCP: %u segmentos con datos (%u desordenados o repetidos, tirados; %u sin sitio entero), %u ACK mandados", Rtcp.c_datos, Rtcp.c_fuera, Rtcp.c_sin_sitio, Rtcp.c_acks)
+                            apunta4_callado("TCP: %u segmentos con datos (%u desordenados o repetidos, tirados; %u sin sitio entero), %u ACK mandados", Rtcp.c_datos, Rtcp.c_fuera, Rtcp.c_sin_sitio, Rtcp.c_acks)
                         fin
                         tcp_dicho := Rtcp.c_datos
                         Rwifi.guarda_registro()

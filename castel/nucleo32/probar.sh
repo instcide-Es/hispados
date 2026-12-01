@@ -67,15 +67,27 @@ QPID=
 trap '[ -n "$QPID" ] && kill $QPID 2>/dev/null; rm -rf $T' EXIT
 BIN=${1:-}
 [ $# -gt 0 ] && shift
+# (0.8.18) Con CACHE_NUCLEO=carpeta, el núcleo y esos tres programas se
+# compilan una vez y se guardan ahí: las veces siguientes se cogen hechos
+# (los fuentes no cambian a medias de una batería). Sin esto, cada sesión de
+# pruebas.sh sin núcleo (87 en pruebas.sh; unas 60 en la parte 8) lo compilaba
+# otra vez: uno o dos minutos cada una con el equipo cargado, y la parte 8 no
+# cabía en su tope de tiempo.
+compila_a() {    # fuente.cas salida: compilado (o cogido de CACHE_NUCLEO)
+  local f=$1 o=$2 c=${CACHE_NUCLEO:-}
+  if [ -n "$c" ] && [ -f "$c/$(basename $o)" ]; then cp "$c/$(basename $o)" $o; return 0; fi
+  python3 -I $AQUI/../ccastel.py $AQUI/$f -o $o.asm > /dev/null || return 1
+  nasm -f bin $o.asm -o $o || return 1
+  if [ -n "$c" ]; then mkdir -p "$c" && cp $o "$c/$(basename $o).$$" && mv "$c/$(basename $o).$$" "$c/$(basename $o)"; fi
+  return 0
+}
 if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
-  python3 -I $AQUI/../ccastel.py $AQUI/semilla.cas -o $T/semilla.asm > /dev/null || exit 1
-  nasm -f bin $T/semilla.asm -o $T/SEMILLA.BIN || exit 1
+  compila_a semilla.cas $T/SEMILLA.BIN || exit 1
   BIN=$T/SEMILLA.BIN
   if [ -z "${MODULOS+x}" ]; then
     MODULOS=
     for u in uhola umalo ucli; do
-      python3 -I $AQUI/../ccastel.py $AQUI/$u.cas -o $T/$u.asm > /dev/null || exit 1
-      nasm -f bin $T/$u.asm -o $T/$u.bin || exit 1
+      compila_a $u.cas $T/$u.bin || exit 1
       MODULOS=$MODULOS${MODULOS:+,}$T/$u.bin
     done
   fi
