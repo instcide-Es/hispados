@@ -127,16 +127,30 @@ static int limite_cpu(void)
 	return TM.tjmax ? TM.tjmax * 10 : 1000;
 }
 
-/* 0 fresco, 1 templado, 2 caliente, 3 muy caliente (lim: el suyo, en décimas) */
+/* 0 fresco, 1 templado, 2 caliente, 3 muy caliente. «lim»: de qué es (los
+ * L_*) o la TjMax del procesador (en décimas); los umbrales de cada cosa */
+#define L_GPU (-1)
+#define L_SATA (-2)
+#define L_NVME (-3)
 static int estado_de(int t, int lim)
 {
+	int a, b, c;
+
 	if (t == TM_NO)
 		return -1;
-	if (t >= lim - 100)
+	if (lim == L_GPU)
+		a = 600, b = 780, c = 880;	/* la gráfica: hasta 90 °C trabajando */
+	else if (lim == L_SATA)
+		a = 450, b = 550, c = 600;	/* los SATA: de 0 a 60 °C (lo que dicen los fabricantes) */
+	else if (lim == L_NVME)
+		a = 550, b = 700, c = 800;	/* los NVMe: se frenan hacia los 80 °C */
+	else
+		a = 600, b = lim - 200, c = lim - 100;	/* el procesador: a 20 y a 10 °C de su TjMax */
+	if (t >= c)
 		return 3;
-	if (t >= lim - 250 || t >= 850)
+	if (t >= b)
 		return 2;
-	if (t >= 600)
+	if (t >= a)
 		return 1;
 	return 0;
 }
@@ -264,6 +278,17 @@ static void tarjeta(lienzo *l, int x, int y, int an, int al, const char *titulo,
 		parrafo(l, x + ui_esc(14), y + ui_esc(40) + alto * 2 + ui_esc(44), an - ui_esc(28), abajo, UI_TINTA_GRIS, 0);
 }
 
+/* el disco más caliente (o el primero) */
+static int disco_k_caliente(void)
+{
+	int i, k = 0;
+
+	for (i = 1; i < TM.n_disco; i++)
+		if (TM.d[i].temp != TM_NO && (TM.d[k].temp == TM_NO || TM.d[i].temp > TM.d[k].temp))
+			k = i;
+	return k;
+}
+
 static int disco_mas_caliente(void)
 {
 	int i, t = TM_NO;
@@ -298,16 +323,18 @@ static void pinta_resumen(lienzo *l, int x, int y, int an, int al)
 	/* la gráfica */
 	if (TM.n_gpu) {
 		snprintf(t, sizeof t, "%s", TM.g[0].nombre);
-		tarjeta(l, x + 2 * m + ta, yy, ta, th, "Gráfica", TM.g[0].temp, 1000, t, TM.g[0].porque);
+		tarjeta(l, x + 2 * m + ta, yy, ta, th, "Gráfica", TM.g[0].temp, L_GPU, t, TM.g[0].porque);
 	} else
-		tarjeta(l, x + 2 * m + ta, yy, ta, th, "Gráfica", TM_NO, 1000, NULL, TM.gpu_no_hay[0] ? TM.gpu_no_hay : "No hay gráfica NVIDIA (la integrada no tiene sensor propio).");
+		tarjeta(l, x + 2 * m + ta, yy, ta, th, "Gráfica", TM_NO, L_GPU, NULL, TM.gpu_no_hay[0] ? TM.gpu_no_hay : "No hay gráfica NVIDIA (la integrada no tiene sensor propio).");
 	/* el disco */
 	if (TM.n_disco) {
-		snprintf(t, sizeof t, "%s: %s", TM.d[0].nombre, di_salud_texto(TM.d[0].d.salud));
-		tarjeta(l, x + 3 * m + 2 * ta, yy, ta, th, "Disco", disco_mas_caliente(), TM.d[0].clase == 2 ? 800 : 650, t,
+		int k = disco_k_caliente();
+
+		snprintf(t, sizeof t, "Salud: %s · %.28s", TM.d[k].leido ? di_salud_texto(TM.d[k].d.salud) : "sin leer", TM.d[k].nombre);
+		tarjeta(l, x + 3 * m + 2 * ta, yy, ta, th, "Disco", disco_mas_caliente(), TM.d[k].clase == 2 ? L_NVME : L_SATA, t,
 			TM.d[0].leido ? "El disco no dice su temperatura." : "Su salud (SMART) solo la da el sistema al administrador.");
 	} else
-		tarjeta(l, x + 3 * m + 2 * ta, yy, ta, th, "Disco", TM_NO, 700, NULL, "No hay discos SATA ni NVMe.");
+		tarjeta(l, x + 3 * m + 2 * ta, yy, ta, th, "Disco", TM_NO, L_SATA, NULL, "No hay discos SATA ni NVMe.");
 	/* la batería: su salud en grande (no es una temperatura) */
 	{
 		int bx = x + 4 * m + 3 * ta, s = tm_bat_salud(), b = lz_ui_base(), alto = lz_ui_alto();
@@ -401,11 +428,11 @@ static void pinta_grafica(lienzo *l, int x, int y, int an, int al)
 		parrafo(l, x + m, yy, an - 2 * m, TM.gpu_no_hay[0] ? TM.gpu_no_hay : "No hay ninguna gráfica NVIDIA en este equipo. La integrada (Intel o AMD) va con el procesador: su calor es el del procesador.", UI_TINTA, 0);
 		return;
 	}
-	tarjeta(l, x + m, yy, (an - 3 * m) / 2, ui_esc(150), "Gráfica", TM.g[0].temp, 1000, TM.g[0].nombre, TM.g[0].porque);
+	tarjeta(l, x + m, yy, (an - 3 * m) / 2, ui_esc(180), "Gráfica", TM.g[0].temp, L_GPU, TM.g[0].nombre, TM.g[0].porque);
 	parrafo(l, x + 2 * m + (an - 3 * m) / 2, yy, (an - 3 * m) / 2,
 		"Se lee el sensor de la tarjeta (el registro de temperatura de su BAR0), sin escribir nada: ni se enciende el sensor si está apagado, ni se despierta la tarjeta si duerme (Optimus). Más de 90 °C con la gráfica trabajando es mucho: mire los ventiladores y el polvo.",
 		UI_TINTA_GRIS, 0);
-	yy += ui_esc(150) + m;
+	yy += ui_esc(180) + m;
 	gr_pinta(l, &g_vivo, x + m, yy, an - 2 * m, y + al - yy - m);
 }
 
@@ -1115,7 +1142,7 @@ static void prueba_segundo(void)
 static void mira_calor(void)
 {
 	int lim = TM.tjmax ? (TM.tjmax - 8) * 10 : 900, gpu = TM.n_gpu && TM.g[0].temp != TM_NO && TM.g[0].temp >= 900;
-	int dis = disco_mas_caliente() != TM_NO && disco_mas_caliente() >= 700, cpu = TM.t_max != TM_NO && TM.t_max >= lim;
+	int dis = TM.n_disco && estado_de(disco_mas_caliente(), TM.d[disco_k_caliente()].clase == 2 ? L_NVME : L_SATA) >= 3, cpu = TM.t_max != TM_NO && TM.t_max >= lim;
 	char t[300], g[24];
 
 	if (cpu || gpu || dis)

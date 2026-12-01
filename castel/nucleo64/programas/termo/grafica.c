@@ -286,7 +286,7 @@ void gr_pinta(lienzo *l, const grafica *g, int x, int y, int an, int al)
 		} else
 			lz_ui(l, gx + gan - lz_ui_ancho("ahora"), gy + gal + base + 4, "ahora", UI_TINTA_GRIS);
 		tiempo(t, sizeof t, g->segundos * (V - 1));
-		if (n_max > 1 && !g->izquierda) {
+		if (n_max > V / 5 && !g->izquierda) {
 			tiempo(t, sizeof t, g->segundos * (n_max - 1));
 			lz_ui(l, gx + gan - (int)((long)gan * (n_max - 1) / (V - 1)), gy + gal + base + 4, t, UI_TINTA_GRIS);
 		}

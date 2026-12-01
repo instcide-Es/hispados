@@ -307,7 +307,7 @@ static void mira_procesador(void)
 			}
 			close(fd);
 		}
-		TM.tjmax = TM.amd_metodo == 1 || TM.amd_metodo == 4 ? 95 : 90;
+		TM.tjmax = !TM.amd_metodo ? 0 : TM.amd_metodo == 1 || TM.amd_metodo == 4 ? 95 : 90;
 		if (!TM.amd_metodo)
 			snprintf(TM.no_hay, sizeof TM.no_hay, "No se encuentra el sensor de este AMD (ni en PCI 0:18.3 ni por el SMN). En una máquina virtual es lo normal.");
 	} else

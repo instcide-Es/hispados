@@ -12,6 +12,9 @@
 #   3. El Navegador de siempre (desde el menú Inicio) con la demo, los
 #      listados (/socios) y la tesorería (/tesoreria), escritos en la barra
 #      (Ctrl+L, con el teclado español): una captura de cada uno.
+# Hace falta que clicgest.es se resuelva a su IP pública (en el VPS de
+# ClicGest, el DNS da 127.0.0.1: dentro de QEMU es el propio Hispa-64, «Sin
+# conexión»: allí no vale; en el E14 o el PC, sí).
 # ClicGest no se toca: si algo no se ve bien, es de Ladybird o de Hispa-64;
 # lo que dice NAVEGADOR (las páginas cargadas, los títulos) queda en
 # SALIDA/clicgest.serie.txt. Dice «clicgest: N bien, M mal». QEMU, con
@@ -91,7 +94,7 @@ if [ -n "$yn" ]; then
       n0=$(cuantas "^NAVEGADOR: cargada $2\$")
       teclas "{ctrl-l}" "$1{intro}"
       local i; for i in $(seq 1 600); do [ "$(cuantas "^NAVEGADOR: cargada $2\$")" -gt "$n0" ] && break; sleep 0.2; done
-      if [ "$(cuantas "^NAVEGADOR: cargada $2\$")" -gt "$n0" ]; then sleep 5; foto "$3"; ok "el Navegador: $1 ($(serie "$SN" | grep '^NAVEGADOR: título' | tail -1 | cut -c1-120))"
+      if [ "$(cuantas "^NAVEGADOR: cargada $2\$")" -gt "$n0" ] && ! serie "$SN" | grep '^NAVEGADOR: título' | tail -1 | grep -q 'Sin conexión'; then sleep 5; foto "$3"; ok "el Navegador: $1 ($(serie "$SN" | grep '^NAVEGADOR: título' | tail -1 | cut -c1-120))"
       else ko "el Navegador: $1 no llega a $2: $(serie "$SN" | grep -E '^NAVEGADOR' | tail -3 | cut -c1-160 | paste -sd '|')"; fi
     }
     ir "clicgest.es/demo" "https://clicgest.es/dashboard" clicgest-navegador-panel
