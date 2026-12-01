@@ -36,7 +36,10 @@ fi
 for p in MIRADOR PINTURA REPRODUC; do
   [ -f "$W/img/prog/$p" ] && echo "  ($p: $(stat -c %s "$W/img/prog/$p") octetos)"
 done
-nice python3 -I "$MM/mirador/pruebas/haz_fotos.py" "$W/fotos" > /dev/null 2>&1 || { ko "haz_fotos.py falla"; fin; }
+# [0.14] FOTOS_DE=CARPETA: las fotos de haz_fotos.py ya hechas en otro equipo
+# (el E14 no tiene ImageMagick ni ffmpeg, y sin root no se instalan)
+if [ -n "${FOTOS_DE:-}" ] && [ -d "$FOTOS_DE" ]; then mkdir -p "$W/fotos" && cp -r "$FOTOS_DE"/. "$W/fotos/"
+else nice python3 -I "$MM/mirador/pruebas/haz_fotos.py" "$W/fotos" > /dev/null 2>&1 || { ko "haz_fotos.py falla"; fin; }; fi
 rm -rf "$W/fotos/esperadas" "$W/fotos/paisaje.ppm"
 NF=$(ls "$W/fotos" | wc -l)
 truncate -s 96M "$W/fat.img" && mkfs.fat -F 32 -n DATOS "$W/fat.img" > /dev/null
