@@ -626,6 +626,41 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
   if [ -f $G/$c.ppm ] && cap $G/$c.ppm "$@"; then ok "$que"; else ko "$que:"; sed 's/^/        /' $G/cap.txt | head -6; [ -f $G/$c.ppm ] || echo "        (no hay captura $c)"; fi
 }
 
+# (0.8.18) lo que «:busca» de probar.sh no ha encontrado en la pantalla (y las
+# órdenes del ratón que por eso no se han hecho) es un fallo de la sesión $S
+mirabuscas() {
+  if grep -q "^probar.sh: " $S; then ko "$1: no se ha encontrado en la pantalla lo que había que pulsar:"; grep "^probar.sh: " $S | head -6 | sed 's/^/        /'
+  else ok "$1: todo lo que había que pulsar estaba en la pantalla (se busca por su nombre, no por puntos fijos)"; fi
+}
+# (0.8.18) el orden y la rejilla de los iconos del explorador, sin puntos
+# fijos: esos nombres están en la captura (en la zona $ZEX) en ese orden de
+# lectura (por filas, de izquierda a derecha), con los rótulos centrados en
+# columnas a 96 puntos y en filas a 78 (las celdas de la vista de iconos)
+miraorden() {
+  local que=$1 c=$2 n a=(); shift 2
+  for n in "$@"; do a+=(texto $ZEX "$n"); done
+  # shellcheck disable=SC2086
+  if [ -f $G/$c.ppm ] && python3 -I $AQUI/nucleo32/mira_captura.py -d $G/$c.ppm "${a[@]}" > $G/orden.txt 2>&1 && python3 -I - $G/orden.txt "$@" > $G/orden2.txt 2>&1 <<'PY'
+import re, sys
+donde = {}
+for l in open(sys.argv[1], encoding='utf-8'):
+    m = re.match(r'«(.*)» en \((\d+),(\d+)\)', l)
+    if m:
+        donde[m.group(1)] = (int(m.group(2)) + 4 * len(m.group(1)), int(m.group(3)))
+p = [donde[n] for n in sys.argv[2:]]
+mal = []
+for (n1, a), (n2, b) in zip(zip(sys.argv[2:], p), zip(sys.argv[3:], p[1:])):
+    if not (b[1] > a[1] or (b[1] == a[1] and b[0] > a[0])):
+        mal.append('%s (%d,%d) no va antes que %s (%d,%d)' % (n1, a[0], a[1], n2, b[0], b[1]))
+for n, q in zip(sys.argv[2:], p):
+    if (q[0] - p[0][0]) % 96 or (q[1] - p[0][1]) % 78:
+        mal.append('%s (%d,%d) no cae en la rejilla de 96 x 78 de %s (%d,%d)' % (n, q[0], q[1], sys.argv[2], p[0][0], p[0][1]))
+print('\n'.join(mal))
+sys.exit(1 if mal else 0)
+PY
+  then ok "$que"; else ko "$que:"; cat $G/orden.txt $G/orden2.txt 2> /dev/null | grep -v "^«" | head -6 | sed 's/^/        /'; fi
+}
+
 . $AQUI/pruebas32.sh               # la parte 15 (CASTEL32), como la función parte15
 . $AQUI/pruebas_zipvisor.sh        # (ZIP) (MIRADOR) las partes 31 y 32, como parte_zip y parte_mirador
 . $AQUI/pruebas_usuarios.sh        # (USUARIOS) la parte 38, como parte_usuarios
@@ -1827,10 +1862,11 @@ miracap "el portapapeles es del sistema: lo copiado en el Bloc de notas (con el 
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda esa sesión, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 # la Consola: seleccionar y copiar; el menú de una ventana (en el título y en la barra); Mi equipo; Acerca de
+ZEX="210 120 790 470"      # (0.8.18) donde el explorador (a 800 x 600) enseña lo que hay en la carpeta
 CAPTURAS=$G DISCO=$P/d16.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 2" ":doble 60 186" ":pausa 4" ":doble 150 140" ":raton 400 300" ":captura b1" ":tecla ctrl-c" \
   ":clicd 300 75" ":captura b2" ":clic 320 188" ":pausa 1" ":captura b3" ":clicd 180 585" ":captura b4" ":clic 200 421" ":pausa 1" ":captura b5" ":arrastra 743 523 643 423" \
   ":pausa 1" ":captura b6" ":clic 40 585" ":clic 80 176" ":pausa 2" ":tecla ctrl-v" ":captura b7" ":clicd 300 75" ":clic 320 221" ":pausa 1" ":captura b8" ":doble 60 40" ":pausa 2" \
-  ":captura b9" ":doble 330 160" ":pausa 1" ":raton 600 440" ":captura b10" ":doble 452 310" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
+  ":captura b9" ":busca U 210 120 790 470 negrita HISPA (C:)" ":doble @U" ":pausa 1" ":raton 400 488" ":captura b10" ":busca L 210 120 790 470 LEEME.TXT" ":doble @L+0-30" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
 S=$G/menus2.sal
 mira "dos clics en el icono «Consola» la abren" "escritorio: lanzo .CONSOLA.BIN (la tarea [0-9]*)"
 miracap "en la Consola, dos clics seleccionan una palabra de lo que hay en la pantalla" b1 rgb 97 133 $RES rgb 206 146 $RES nrgb 213 133 $RES texto 92 128 100 136 "Hispa-Pentium:"
@@ -1846,9 +1882,12 @@ miracap "«Cerrar», en el menú de la ventana, la cierra: ni ventana ni botón 
   negrita 140 90 152 98 "NOTAS.TXT - Bloc de notas"
 miracap "dos clics en «Mi equipo»: el explorador, con la unidad C: (el disco FAT16) en su mosaico y lo que tiene libre" b9 negrita 30 10 40 20 "Mi equipo" \
   negrita 265 133 275 143 "HISPA (C:)" texto 313 151 323 161 "libres de"
-miracap "dos clics en la unidad: sus archivos y sus carpetas" b10 negrita 30 10 40 20 "C:\\" texto 428 322 438 332 LEEME.TXT texto 540 166 550 176 AZAR.SEM texto 428 166 438 176 VACIA
-miracap "y dos clics en un texto lo abren con el Bloc de notas" b11 negrita 198 142 206 150 "\\LEEME.TXT - Bloc de notas" \
+# (0.8.18) los archivos, donde estén (la zona de los iconos del explorador: $ZEX): uno más en el disco de prueba no cambia la prueba
+miracap "dos clics en la unidad: sus archivos y sus carpetas" b10 negrita 30 10 40 20 "C:\\" texto $ZEX LEEME.TXT texto $ZEX AZAR.SEM texto $ZEX VACIA
+miraorden "en iconos: las carpetas delante y los archivos por su nombre, en su rejilla" b10 LARGOS TEXTOS VACIA AZAR.SEM BLOC.BIN HOLA.BIN LEEME.TXT LOTE.BAT
+miracap "y dos clics en un texto (en su icono) lo abren con el Bloc de notas" b11 negrita 198 142 206 150 "\\LEEME.TXT - Bloc de notas" \
   texto 178 224 186 232 "Hispa-Pentium: un núcleo de 32 bits escrito en Castel."
+mirabuscas "Mi equipo desde el tapiz"
 miracap "«Acerca de Hispa-Pentium», desde el menú del tapiz: la versión y la licencia" b12 negrita 206 158 214 166 "Acerca de Hispa-Pentium" negrita 276 196 284 204 "Hispa-Pentium $VERSION_BASE" \
   texto 196 294 204 302 "Copyright (C) 2026 Carlos Sanz y contribuidores."
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda esa sesión, ni una excepción ni una queja del núcleo"
@@ -1891,19 +1930,33 @@ open(g + '/CASA.BMP', 'wb').write(bmp)
 open(g + '/PAISAJE.JPG', 'wb').write(base64.b64decode('/9j/4AAQSkZJRgABAQAAAAAAAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAgADADASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAYH/8QAFhAAAwAAAAAAAAAAAAAAAAAAABRh/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAYFB//EABcRAQEBAQAAAAAAAAAAAAAAAAATFGH/2gAMAwEAAhEDEQA/ANQfofpKP0P04rgWkVW/Q/SUfofowEVW/Q/SUfofowEUo/Q/SUfofpa4ONWKrfofpKP0P0YOEVW/Q/SUfofowcIv/9k='))
 PY
 mcopy -i $G/ex.img $G/CASA.BMP $G/FLOR.PNG $G/PAISAJE.JPG ::FOTOS/
+# (0.8.18) y cuatro textos detrás de las imágenes: siete en FOTOS, en dos filas (cinco y dos), para el recuadro
+for n in R1 S2 T3 U4; do printf 'texto %s\r\n' $n > $G/$n.TXT; mcopy -i $G/ex.img $G/$n.TXT ::FOTOS/; done
 miniat=no
 if bash $AQUI/nucleo32/miniat/hacer.sh $G/MINIAT.BIN > $G/miniat.txt 2>&1; then mcopy -i $G/ex.img $G/MINIAT.BIN ::; miniat=si; fi
-SES=(":pausa 2" ":captura ex1" ":doble 60 40" ":pausa 3" ":captura ex2" ":doble 330 160" ":pausa 2" ":raton 600 440" ":captura ex3"
+# (0.8.18) Los archivos y las carpetas se buscan en la pantalla por su nombre
+# («:busca» de probar.sh) y se pulsa donde están: antes iban por puntos fijos,
+# y con un archivo más en el disco de prueba (LARGOS, la 0.8.8) todo caía en
+# el de al lado (se copiaba HOLA.BIN en vez de LEEME.TXT, y de ahí 11 fallos).
+# El recuadro y Control+clic, en FOTOS, que es de esta prueba (tres imágenes
+# y cuatro textos, en dos filas: Control+clic elige CASA.BMP y FLOR.PNG; el
+# recuadro, de debajo de S2.TXT, el último de la primera fila, a la izquierda
+# de CASA.BMP, los siete). Unas veces se pulsa en el rótulo («@L») y otras en
+# el icono, que está 30 puntos más arriba («@L+0-30»). Lo que «:busca» no
+# encuentre es un fallo (mirabuscas), y el orden y la rejilla de los iconos se
+# miran aparte (miraorden).
+SES=(":pausa 2" ":captura ex1" ":doble 60 40" ":pausa 3" ":captura ex2" ":busca U $ZEX negrita HISPA (C:)" ":doble @U" ":pausa 2" ":raton 400 488" ":captura ex3"
  ":tecla alt-v" ":tecla down down down down ret" ":pausa 1" ":captura ex4"
  ":tecla ret" ":pausa 1" ":tecla alt-v" ":tecla down ret" ":pausa 6" ":captura ex5"
  ":tecla alt-v" ":tecla down down ret" ":tecla backspace" ":pausa 1"
- ":clic 452 310" ":tecla ctrl-c" ":doble 548 155" ":pausa 1" ":tecla ctrl-v" ":pausa 2" ":raton 600 440" ":captura ex6"
- ":clic 260 160" ":tecla f2" ":pausa 1" ":captura ex7" ":escribe NUEVO.TXT" ":tecla ret" ":pausa 1" ":tecla f7" ":pausa 1" ":captura ex8"
- ":tecla ret" ":pausa 1" ":raton 600 440" ":captura ex9" ":clic 260 160" ":tecla delete" ":pausa 2" ":raton 600 440" ":captura ex10"
- ":clic 84 280" ":pausa 2" ":raton 600 440" ":captura ex11" ":clic 260 160" ":tecla alt-h" ":tecla down down ret" ":pausa 2" ":captura ex12"
- ":tecla f4" ":escribe C:\\" ":tecla ret" ":pausa 1" ":clicd 452 310" ":pausa 1" ":captura ex13" ":tecla esc"
- ":clic 260 260" ":ctrlclic 356 260" ":pausa 1" ":captura ex14" ":arrastra 600 455 380 290" ":pausa 1" ":captura ex15"
- ":clic 452 310" ":arrastra 452 310 120 540" ":pausa 2" ":clic 260 410" ":arrastra 260 410 400 535" ":pausa 2" ":captura ex16"
+ ":raton 400 488" ":busca L $ZEX LEEME.TXT" ":clic @L+0-30" ":tecla ctrl-c" ":busca V $ZEX VACIA" ":doble @V+0-30" ":pausa 1" ":tecla ctrl-v" ":pausa 2" ":raton 400 488" ":captura ex6"
+ ":busca N $ZEX LEEME.TXT" ":clic @N" ":tecla f2" ":pausa 1" ":captura ex7" ":escribe NUEVO.TXT" ":tecla ret" ":pausa 1" ":tecla f7" ":pausa 1" ":captura ex8"
+ ":tecla ret" ":pausa 1" ":raton 400 488" ":captura ex9" ":busca C $ZEX CARPETA" ":clic @C" ":tecla delete" ":pausa 2" ":raton 400 488" ":captura ex10"
+ ":busca P 10 120 205 470 Papelera" ":clic @P" ":pausa 2" ":raton 400 488" ":captura ex11" ":busca C $ZEX CARPETA" ":clic @C" ":tecla alt-h" ":tecla down down ret" ":pausa 2" ":captura ex12"
+ ":tecla f4" ":escribe C:\\" ":tecla ret" ":pausa 1" ":raton 400 488" ":busca L $ZEX LEEME.TXT" ":clicd @L" ":pausa 1" ":captura ex13" ":tecla esc"
+ ":busca F $ZEX FOTOS" ":doble @F" ":pausa 2" ":raton 400 488" ":busca A $ZEX CASA.BMP" ":busca B $ZEX FLOR.PNG" ":busca S $ZEX S2.TXT" ":clic @A+0-30" ":ctrlclic @B" ":pausa 1" ":raton 400 488" ":captura ex14"
+ ":arrastra @S+40+118 @A-40-50" ":pausa 1" ":raton 400 488" ":captura ex15" ":tecla backspace" ":pausa 2"
+ ":busca L $ZEX LEEME.TXT" ":clic @L" ":arrastra @L+0-30 120 540" ":pausa 2" ":raton 400 488" ":busca M $ZEX MINIAT.BIN" ":clic @M" ":arrastra @M 400 535" ":pausa 2" ":captura ex16"
  ":tecla f3" ":escribe pir" ":tecla ret" ":pausa 3" ":captura ex17" ":tecla meta_l-d" ":pausa 1" ":doble 176 420" ":pausa 3" ":captura ex18" ":arrastra 292 530 400 530" ":pausa 1"
  ":clicd 320 530" ":pausa 1" ":captura ex19" ":clic 380 513" ":pausa 1" ":captura ex20")
 CAPTURAS=$G ESCRIBE=1 DISCO=$G/ex.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" "${SES[@]}" > $G/explorador.sal 2>&1
@@ -1911,26 +1964,29 @@ S=$G/explorador.sal
 miracap "el dock: centrado abajo, encima de la barra de tareas, con el borde del panel" ex1 rgb 400 504 0F3F8A 20 negrita 30 570 46 580 Inicio
 miracap "«Mi equipo» es el explorador: el árbol (Mi equipo), la unidad C: en su mosaico, con lo libre, y la Papelera" ex2 negrita 30 10 40 20 "Mi equipo" \
   negrita 265 133 275 143 "HISPA (C:)" negrita 515 133 525 143 "CD (D:)" texto 515 151 525 161 "sin disco" negrita 265 195 275 205 Papelera texto 313 151 323 161 "libres de" texto 48 127 58 137 "Mi equipo"
-miracap "dos clics en la unidad: sus carpetas y sus archivos, en iconos, y lo libre en la barra de estado" ex3 texto 236 166 246 176 FOTOS \
-  texto 412 322 422 332 LEEME.TXT texto 687 475 697 485 "Libre:"
+miracap "dos clics en la unidad: sus carpetas y sus archivos, en iconos, y lo libre en la barra de estado" ex3 texto $ZEX FOTOS \
+  texto $ZEX LEEME.TXT texto 687 475 697 485 "Libre:"
+miraorden "en iconos: las carpetas delante y los archivos por su nombre, en su rejilla (cinco por fila)" ex3 FOTOS LARGOS TEXTOS VACIA AZAR.SEM BLOC.BIN HOLA.BIN LEEME.TXT LOTE.BAT MALO.BIN
 miracap "la vista de detalles: la rejilla de los controles, con su nombre, su tamaño, su tipo y su fecha (las carpetas, delante)" ex4 \
-  negrita 221 127 231 137 Nombre negrita 629 127 639 137 Modificado texto 477 177 487 187 Carpeta texto 477 249 487 259 Programa
+  negrita 221 127 231 137 Nombre negrita 629 127 639 137 Modificado texto 477 177 487 187 Carpeta texto 470 140 490 470 Programa
 if [ $miniat = si ]; then
   miracap "las miniaturas (MINIAT.BIN, con stb_image): un BMP, un PNG y un JPG en pequeño, con su nombre" ex5 texto 344 204 354 214 FLOR.PNG \
     texto 444 204 454 214 PAISAJE.JPG rgb 381 170 FF7A33 24 rgb 270 150 FFFFFF 10 nrgb 493 170 FFFFFF 30
 else ko "no se ha podido hacer MINIAT.BIN (¿gcc con -m32?): $(tail -n 1 $G/miniat.txt)"; fi
-miracap "copiar (Ctrl+C) en una carpeta y pegar (Ctrl+V) en otra: el archivo, y «Hecho» en la barra de estado" ex6 texto 220 166 230 176 LEEME.TXT \
+miracap "copiar (Ctrl+C) en una carpeta y pegar (Ctrl+V) en otra: el archivo, y «Hecho» en la barra de estado" ex6 texto $ZEX LEEME.TXT \
   texto 159 475 169 485 "copiados 1"
 miracap "F2: el cuadro para cambiar el nombre, con el que tiene" ex7 negrita 187 170 197 180 Cambiar texto 194 225 204 235 LEEME.TXT texto 191 253 201 263 "Hasta 8 letras"
 miracap "F7: la carpeta nueva, con su nombre (CARPETA)" ex8 texto 194 225 204 235 CARPETA
-miracap "el nombre cambiado y la carpeta nueva, en la carpeta" ex9 texto 228 166 238 176 CARPETA texto 316 166 326 176 NUEVO.TXT
-miracap "Supr manda lo elegido a la Papelera (y lo dice)" ex10 texto 220 166 230 176 NUEVO.TXT notexto 210 160 400 180 CARPETA texto 207 475 217 485 Papelera
-miracap "la Papelera, en el árbol: lo que se ha tirado" ex11 negrita 30 10 40 20 Papelera texto 228 166 238 176 CARPETA
+miracap "el nombre cambiado y la carpeta nueva, en la carpeta" ex9 texto $ZEX CARPETA texto $ZEX NUEVO.TXT
+miracap "Supr manda lo elegido a la Papelera (y lo dice)" ex10 texto $ZEX NUEVO.TXT notexto $ZEX CARPETA texto 207 475 217 485 Papelera
+miracap "la Papelera, en el árbol: lo que se ha tirado" ex11 negrita 30 10 40 20 Papelera texto $ZEX CARPETA
 miracap "Herramientas > Restaurar lo elegido: lo devuelve a su sitio, y la Papelera queda vacía" ex12 texto 217 135 227 145 "La Papelera est"
-miracap "el botón secundario en un archivo: Abrir, Abrir con..., Mandar a la Papelera, Propiedades..." ex13 texto 461 338 471 348 "Abrir con..." \
-  texto 461 452 471 462 "Mandar a la Papelera" texto 461 509 471 519 Propiedades
-miracap "Control y un clic eligen dos" ex14 texto 111 475 121 485 "2 elegidos"
-miracap "y un recuadro con el ratón, los que toca" ex15 texto 111 475 121 485 "7 elegidos"
+miracap "el botón secundario en un archivo: Abrir, Abrir con..., Mandar a la Papelera, Propiedades..." ex13 texto 100 40 790 580 "Abrir con..." \
+  texto 100 40 790 580 "Mandar a la Papelera" texto 100 40 790 580 Propiedades
+# (en FOTOS son «7 elementos»: la barra de estado empieza lo elegido un poco antes que con «23 elementos»)
+miracap "Control y un clic eligen dos" ex14 texto 90 475 125 485 "2 elegidos"
+miracap "y un recuadro con el ratón, los que toca (los siete de FOTOS, en dos filas)" ex15 texto 90 475 125 485 "7 elegidos"
+mirabuscas "el explorador"
 mira "arrastrar un archivo al tapiz deja en él un acceso" "^escritorio: un acceso nuevo en el tapiz: C:.LEEME.TXT"
 # (ICONOS) soltado debajo de la zona de los iconos (a la altura del dock), el acceso va a la celda libre más cercana (120, 392), detrás de la ventana
 mira "el acceso, en la zona de los iconos: a la celda libre más cercana (no a la altura del dock)" "escritorio: iconos (acceso nuevo): .* LEEME.TXT@120,392/1;"
@@ -2002,8 +2058,20 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     # (SSH, TAILSCALE: SSH, SSHD, WG y TAILSCAL también van como módulos; (SONIDO) y SONIDO.BIN con sus cuatro .WAV: 31;
     # (PANEL) y PANEL.BIN y HORARED.BIN: 41; USUARIOS, ARGON2 y RATON: 44; (BLUETOOTH) y BT.BIN: 45,
     # los mismos que la entrada «sin tocar el USB» de la 06)
+    # (0.8.18) La cuenta ya no va puesta a mano (decía 45 y eran 49: cada
+    # programa nuevo la dejaba vieja): son los módulos de la primera entrada
+    # de BIOS del menú de GRUB de la propia memoria, que han de estar todos
+    # en ella, sin repetir y sin bajar de los 45 que ya había
+    MTOOLS_SKIP_CHECK=1 mtype -i $G/usb.img@@1M ::/boot/grub/grub.cfg > $G/grub.cfg 2> /dev/null
+    awk '/^  multiboot \//{n++} n==1 && /^  module \//{print $2}' $G/grub.cfg > $G/modulos.txt
+    nmod=$(grep -c "" $G/modulos.txt)
+    MTOOLS_SKIP_CHECK=1 mdir -b -i $G/usb.img@@1M :: 2> /dev/null | tr -d '\r' | sed 's|^::/||' > $G/raiz.txt
+    faltan=$(sed 's|^/||' $G/modulos.txt | grep -v -x -F -f $G/raiz.txt | tr '\n' ' ')
+    if [ "$nmod" -ge 45 ] && [ -z "$faltan" ] && [ "$(sort $G/modulos.txt | uniq -d | wc -l)" = 0 ]; then
+      ok "el menú de GRUB de la memoria USB da al núcleo $nmod módulos (los programas y lo suyo), todos en la memoria y ninguno repetido"
+    else ko "los módulos del menú de GRUB de la memoria USB no cuadran: $nmod (¿menos de 45?); no están en la memoria: ${faltan:-ninguno}; repetidos: $(sort $G/modulos.txt | uniq -d | tr '\n' ' ')"; fi
     mira "la memoria USB con GRUB (usb.sh): arranca el núcleo que pide el modo gráfico, con los programas también como módulos (M:) y la memoria como unidad X:" \
-      "^memoria: 64 MB, .* 45 programas de usuario" "^unidades: M: (en memoria) X: (disco 0, USB, FAT16); la del sistema, X:" \
+      "^memoria: 64 MB, .* $nmod programas de usuario" "^unidades: M: (en memoria) X: (disco 0, USB, FAT16); la del sistema, X:" \
       "^escritorio: en marcha, 800 x 600 con 32 bits por punto (el modo lo ha dejado puesto el cargador)"
     miracap "y el escritorio sale en el modo que ha puesto GRUB: la barra, el menú Inicio y el documento que ha venido como módulo" u1 tam 800 600 \
       negrita 30 570 46 580 Inicio negrita 46 155 54 163 "Bloc de notas" negrita 256 159 264 167 "Mis documentos"
@@ -2024,12 +2092,21 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     mira "la memoria USB, con la entrada de 1024 x 600: GRUB pone ese modo (el de la cabecera de esa copia del núcleo) y el escritorio sale a esa medida" \
       "^escritorio: en marcha, 1024 x 600 con 32 bits por punto (el modo lo ha dejado puesto el cargador)"
     miracap "y se ve entero: la barra abajo y los iconos" u3 tam 1024 600 negrita 30 570 46 580 Inicio texto 24 50 32 58 "Mi equipo"
+    # (0.8.18) «escritura=usb unidad=X registro»: la prueba pedía 7 líneas
+    # justas y, desde que el mismo grub.cfg lleva también el menú de UEFI
+    # (multiboot2), son 14. Ahora: las 7 del menú de BIOS (las seis del
+    # escritorio menos la de «sin tocar», el intérprete y la consola), las
+    # mismas en el de UEFI, y ni una entrada que arranque de la memoria sin
+    # ello (salvo la de «sin tocar el USB» y la de instalar)
     MTOOLS_SKIP_CHECK=1 mtype -i $G/usb.img@@1M ::/boot/grub/grub.cfg > $G/grub.cfg 2> /dev/null
+    nb=$(grep -c "^  multiboot /.*escritura=usb unidad=X registro" $G/grub.cfg)
+    nu=$(grep -c "^  multiboot2 /.*escritura=usb unidad=X registro" $G/grub.cfg)
+    sin=$(grep "^  multiboot2* /" $G/grub.cfg | grep -v "escritura=usb unidad=X registro" | grep -v -c " sindisco \| instalar ")
     if grep -q "a la medida de la pantalla" $G/grub.cfg && grep -q "^  set gfxpayload=auto$" $G/grub.cfg && grep -q "^  videoinfo$" $G/grub.cfg \
       && [ "$(grep -c "^  multiboot /ESCRIT" $G/grub.cfg)" = 6 ] && grep -q "multiboot /ESCRIT13.BIN" $G/grub.cfg \
-      && [ "$(grep -c "escritura=usb unidad=X registro" $G/grub.cfg)" = 7 ] && grep -q "multiboot /ESCRIT8.BIN escritorio sindisco sinusb sinred sinacpi$" $G/grub.cfg; then
-      ok "el menú de GRUB: el escritorio a 800 x 600, «a la medida de la pantalla» (gfxpayload=auto), a 1024 x 600, 1366 x 768 y 1024 x 768, uno sin tocar el USB ni los discos, y los modos de vídeo de la BIOS (videoinfo); las demás, con «escritura=usb unidad=X registro»"
-    else ko "el menú de GRUB de la memoria USB no trae las entradas nuevas"; fi
+      && [ "$nb" = 7 ] && [ "$nu" = "$nb" ] && [ "$sin" = 0 ] && grep -q "multiboot /ESCRIT8.BIN escritorio sindisco sinusb sinred sinacpi$" $G/grub.cfg; then
+      ok "el menú de GRUB: el escritorio a 800 x 600, «a la medida de la pantalla» (gfxpayload=auto), a 1024 x 600, 1366 x 768 y 1024 x 768, uno sin tocar el USB ni los discos, y los modos de vídeo de la BIOS (videoinfo); las demás ($nb de BIOS y $nu de UEFI), con «escritura=usb unidad=X registro»"
+    else ko "el menú de GRUB de la memoria USB no trae las entradas que tocan (con «escritura=usb unidad=X registro»: $nb de BIOS y $nu de UEFI; sin ello y sin deber: $sin)"; fi
   else ko "usb.sh no puede hacer la imagen: $(tail -n 1 $G/usb.txt)"; fi
 else
   echo "  (sin root o sin grub-install para PC no se prueba la memoria USB con GRUB)"
