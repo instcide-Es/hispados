@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo PrMusl64
 
-    importar Cifras64, Pant64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Sistema, Futex64, Tubos64, Disp64, Redcom64, Hda64, Unix64, Discos64
+    importar Cifras64, Pant64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Sistema, Futex64, Tubos64, Disp64, Redcom64, Hda64, Unix64, Discos64, Mandos64
 
     público variable fallos7: nat32
     público variable medidas: bool              ; [etapa 10 f] «medidas»: lo que llevan execve, los fallos de página y las llamadas
@@ -85,6 +85,12 @@ módulo PrMusl64
         escribir("; RDSEED: ")
         si con_rdseed entonces escribir("sí") sino escribir("no") fin
         escribir("\n")
+        ; [juegos] (antes que lo demás: va también sin los programas de musl de prueba)
+        ; [juegos] los mandos de juegos (/dev/input/js*, con mandos simulados: «mandosim»)
+        si mandos_sim y busca_archivo("MMANDOS") >= 0 entonces
+            corre("MMANDOS", 0)
+            escribe_mandos_resumen()
+        fin
         si busca_archivo("MHOLA") < 0 entonces
             escribir("(Sin los programas de musl en la unidad: sin sus pruebas.)\n")
             devolver

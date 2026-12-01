@@ -691,6 +691,7 @@ módulo Hda64
         hay_ant: nat64
         dados: nat64                            ; los octetos suyos aceptados desde que se abrió
         bloques: nat64                          ; (GETOPTR) los bloques ya contados
+        vacías: nat64                           ; [juegos] las veces que la tarjeta la ha alcanzado (un corte: SNDCTL_DSP_GETERROR)
     fin
     variable voces: arreglo [MAX_VOCES] de Voz
     variable acc: nat64                         ; (del núcleo) las sumas: ANILLO div 2 de 32 bits con signo
@@ -861,6 +862,20 @@ módulo Hda64
         voces[n - 1].vol_i := i
         voces[n - 1].vol_d := d
     fin
+    ; [juegos] los cortes de la voz «n» (SNDCTL_DSP_GETERROR: play_underruns)
+    público función hda_vacías_de(n: nat64): nat64
+        variable x: nat64
+        si n = 0 o n > MAX_VOCES entonces devolver 0 fin
+        cierra_mutex(dirección(m))
+        si en_marcha entonces
+            al_día()
+            voz_al_día(voz(n - 1))
+        fin
+        x := voces[n - 1].vacías
+        abre_mutex(dirección(m))
+        devolver x
+    fin
+
     público función hda_volumen_de(n: nat64): nat32
         si n = 0 o n > MAX_VOCES entonces devolver 0 fin
         devolver nat32(voces[n - 1].vol_i ob (voces[n - 1].vol_d << 8))
@@ -870,6 +885,8 @@ módulo Hda64
     ; se ha quedado atrás (la tarjeta ya ha pasado por donde iba), empieza
     ; ADELANTO por delante de la tarjeta
     función voz_al_día(v: puntero a Voz)
+        ; [juegos] (la tarjeta la ha alcanzado sonando: un corte de esta voz)
+        si v.gen = gen_flujo y v.dados > 0 y v.pos < leído + GUARDA entonces v.vacías := v.vacías + 1 fin
         si v.gen <> gen_flujo o v.pos < leído + GUARDA entonces
             v.gen := gen_flujo
             v.pos := leído + ADELANTO

@@ -36,6 +36,7 @@
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
 # [multimedia] MULTIMEDIA=1: con el paquete «multimedia» (el Mirador, Pintura y
 # el Reproductor: programas/multimedia/hazmultimedia.sh).
+# [juegos] JUEGOS=1: con el paquete «juegos» (programas/juegos/hazjuegos.sh).
 # [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
 # sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
 # [estable] NUCLEO_DE=CARPETA: el núcleo (HISPA64.BIN y HISPA64.SIM) de esa
@@ -100,6 +101,13 @@ else
 "$AQUI/programas/hazlos.sh" "$S/prog" > /dev/null
 # [multimedia] con MULTIMEDIA=1, el paquete «multimedia» (MIRADOR, PINTURA, REPRODUC)
 if [ "${MULTIMEDIA:-0}" = 1 ]; then "$AQUI/programas/multimedia/hazmultimedia.sh" "$S/prog" > /dev/null; fi
+# [juegos] con JUEGOS=1, el paquete «juegos» (programas/juegos/hazjuegos.sh:
+# SDL 2, las consolas, SERPIENTE, LADRILLOS, JUEGOS y MANDOS; en la imagen de
+# las pruebas, también MMANDOS, MSDL y la ROM falsa de Hispa-Spectrum)
+if [ "${JUEGOS:-0}" = 1 ]; then
+  if [ "$MODO" = prueba ] || [ "${BATERIA:-0}" = 1 ]; then PRUEBAS=1 "$AQUI/programas/juegos/hazjuegos.sh" "$S/prog" > /dev/null
+  else "$AQUI/programas/juegos/hazjuegos.sh" "$S/prog" > /dev/null; fi
+fi
 # [etapa 10 g] con WEB=1, también LibJS y Ladybird sin ventana (hazweb.sh: unos
 # 490 MB más en la unidad; el disco, de 1,25 GB; hacen falta 3 GB de memoria)
 if [ "${WEB:-0}" = 1 ]; then
@@ -117,6 +125,8 @@ if [ "${WEB:-0}" = 1 ]; then
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
     # [multimedia] (con MULTIMEDIA=1) el paquete «multimedia»
     USUARIO="$USUARIO MIRADOR PINTURA REPRODUC DE265 libde265.so.0 "
+    # [juegos] (con JUEGOS=1) el paquete «juegos»
+    USUARIO="$USUARIO JUEGOS MANDOS HISPANES HISPASMS HISPAZX SERPIENTE LADRILLOS HISPA1.NES MANDOS.NES BUZO.SMS MANDOS.SMS PRUEBA48.Z80 PRUEB128.Z80 JUEGOS.TTF "
     for f in "$S"/prog/*; do
       n=$(basename "$f")
       case "$n" in lib*.so*) continue ;; esac

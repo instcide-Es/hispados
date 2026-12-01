@@ -151,6 +151,9 @@ typedef struct {
 	int rx, ry, ran, ral;		/* para restaurar */
 	char titulo[160];
 	int pid;
+	int crudas;			/* [juegos] quiere las teclas tal cual (HV_SO_CRUDA) */
+	int completa;			/* [juegos] a pantalla completa */
+	int cx, cy, can, cal;		/* [juegos] para volver de la pantalla completa */
 } ven;
 static ven W[HV_MAX];
 static int orden_[HV_MAX], n_orden;	/* de abajo arriba */
@@ -225,6 +228,8 @@ static struct {
 	{ "Reproductor (música, radio y vídeo)", "/REPRODUC" },
 	/* [tanda 7] la seguridad: el cortafuegos, el Escudo, SSH y Tailscale (SEGURIDAD) */
 	{ "Seguridad", "/SEGURIDAD=--ventana" },
+	/* [juegos] los juegos y las consolas (el paquete «juegos»: JUEGOS los elige) */
+	{ "Juegos", "/JUEGOS" },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
@@ -345,6 +350,13 @@ static void dana_todo(void)
 /* el marco entero de la ventana (con el título y el borde) */
 static void marco(ven *w, int *x, int *y, int *an, int *al)
 {
+	if (w->completa) {		/* [juegos] sin marco */
+		*x = w->x;
+		*y = w->y;
+		*an = w->an;
+		*al = w->al;
+		return;
+	}
 	*x = w->x - BORDE;
 	*y = w->y - TITULO;
 	*an = w->an + 2 * BORDE;
@@ -509,6 +521,51 @@ static void maximiza(int i, int si)
 	dana_ventana(i);
 	if (w->an != w->ban || w->al != w->bal)
 		manda_clase(i, SO_TAMANO, w->an, w->al);
+}
+
+/* [juegos] a pantalla completa (sin marco ni barra), o de vuelta */
+static void completa(int i, int si)
+{
+	ven *w = &W[i];
+
+	dana_ventana(i);
+	if (si && !w->completa) {
+		w->cx = w->x;
+		w->cy = w->y;
+		w->can = w->an;
+		w->cal = w->al;
+		w->x = 0;
+		w->y = 0;
+		w->an = AN;
+		w->al = AL;
+		w->completa = 1;
+		w->min = 0;
+		arriba_del_todo(i);
+		pon_foco(i);
+		di("«%s», a pantalla completa (%dx%d)", w->titulo, AN, AL);
+	} else if (!si && w->completa) {
+		w->x = w->cx;
+		w->y = w->cy;
+		w->an = w->can;
+		w->al = w->cal;
+		w->completa = 0;
+		di("«%s», en su ventana (%dx%d)", w->titulo, w->an, w->al);
+		dana_todo();
+	}
+	dana_ventana(i);
+	if (w->an != w->ban || w->al != w->bal)
+		manda_clase(i, SO_TAMANO, w->an, w->al);
+}
+
+/* [juegos] la de arriba del todo, si está a pantalla completa (y no minimizada): su número, o -1 */
+static int completa_arriba(void)
+{
+	int i;
+
+	if (!n_orden)
+		return -1;
+	i = orden_[n_orden - 1];
+	return W[i].completa && !W[i].min ? i : -1;
 }
 
 static int lee_clientes(void);
@@ -740,8 +797,23 @@ static void mira_huecos(void)
 		}
 		if ((p & HV_P_BUFER) || h->gen != w->gen) {
 			mapea_bufer(w, h);
+			/* [juegos] un búfer de otro tamaño que no viene de SO_TAMANO (el
+			 * programa cambia su ventana: SDL_SetWindowSize): la ventana, a él */
+			if ((p & HV_P_CRUDAS) || w->crudas) {
+				if (!w->max && !w->completa && (w->ban != w->an || w->bal != w->al)) {
+					dana_ventana(i);
+					w->an = w->ban;
+					w->al = w->bal;
+				}
+			}
 			dana_ventana(i);
 		}
+		if (p & HV_P_CRUDAS)		/* [juegos] */
+			w->crudas = 1;
+		if (p & HV_P_COMPLETA)
+			completa(i, 1);
+		if (p & HV_P_VENTANA)
+			completa(i, 0);
 		if (p & HV_P_MAXIMIZA)
 			maximiza(i, 1);
 		if (p & HV_P_CENTRA) {
@@ -812,6 +884,8 @@ static void pinta_ventana(int i)
 	u32 ct = act ? C_TITULO_ACT : C_TITULO_INACT, cl = act ? 0xFFFFFF : 0x30343A;
 
 	marco(w, &x, &y, &an, &al);
+	if (w->completa)		/* [juegos] sin marco ni título */
+		goto dentro;
 	/* el marco y el título */
 	lz_rect(&L, x, y, an, TITULO, ct);
 	lz_marco(&L, x, y, an, al, act ? C_BORDE_ACT : C_BORDE_INACT);
@@ -831,6 +905,7 @@ static void pinta_ventana(int i)
 	}
 	for (f = 0; f < 3; f++)
 		boton_titulo(x + an - (3 - f) * BOTON - 4, y + 1, f, cl);
+dentro:
 	/* lo de dentro: el búfer del programa */
 	if (w->px) {
 		int van = w->ban < w->an ? w->ban : w->an, val = w->bal < w->al ? w->bal : w->al;
@@ -848,7 +923,7 @@ static void pinta_ventana(int i)
 		lz_rect(&L, w->x, w->y, w->an, w->al, C_FONDO_VENTANA);
 	}
 	/* la esquina de cambiar el tamaño: tres rayitas */
-	if (!w->max)
+	if (!w->max && !w->completa)
 		for (f = 0; f < 3; f++)
 			lz_linea(&L, (w->x + w->an - 3 - f * 4) * 16, (w->y + w->al - 2) * 16, (w->x + w->an - 2) * 16, (w->y + w->al - 3 - f * 4) * 16, 16, 0x80868E);
 }
@@ -1250,12 +1325,14 @@ static void pinta_puntero(void)
 
 static void compone(int x, int y, int an, int al)
 {
-	int k, f;
+	int k, f, ca;
 	u32 r[4];
 
 	lz_recorte(&L, x, y, an, al);
-	for (f = y; f < y + al; f++)
-		memcpy(atras + (size_t)f * PASO + x, tapiz + (size_t)f * AN + x, (size_t)an * 4);
+	ca = entrada ? -1 : completa_arriba();
+	if (ca < 0)		/* ([juegos] a pantalla completa, el tapiz no se ve: no se copia) */
+		for (f = y; f < y + al; f++)
+			memcpy(atras + (size_t)f * PASO + x, tapiz + (size_t)f * AN + x, (size_t)an * 4);
 	if (entrada) {
 		/* [etapa 13] la pantalla de entrada: el tapiz, la caja y el puntero */
 		pinta_entrada();
@@ -1268,7 +1345,7 @@ static void compone(int x, int y, int an, int al)
 		ioctl(fb, FBIO_HISPA_COPIA, r);
 		return;
 	}
-	for (k = 0; k < n_orden; k++) {
+	for (k = ca >= 0 ? n_orden - 1 : 0; k < n_orden; k++) {
 		ven *w = &W[orden_[k]];
 		int mx, my, man, mal;
 
@@ -1279,6 +1356,21 @@ static void compone(int x, int y, int an, int al)
 			continue;
 		pinta_ventana(orden_[k]);
 	}
+	if (ca >= 0) {		/* [juegos] a pantalla completa: sin barra ni avisos; el puntero, si lo quiere */
+		if (inicio_abierto)
+			pinta_inicio();
+		if (emerg >= 0)
+			pinta_emerg();
+		if (forma_puntero != HV_FORMA_OCULTO)
+			pinta_puntero();
+		lz_sin_recorte(&L);
+		r[0] = (u32)x;
+		r[1] = (u32)y;
+		r[2] = (u32)an;
+		r[3] = (u32)al;
+		ioctl(fb, FBIO_HISPA_COPIA, r);
+		return;
+	}
 	if (y + al > AL - BARRA)
 		pinta_barra();
 	if (inicio_abierto)
@@ -1288,7 +1380,7 @@ static void compone(int x, int y, int an, int al)
 	pinta_aviso();			/* [etapa 11 a] */
 	avisos_pinta(&L);		/* [h64-terminal] */
 	captura_pinta(&L);
-	if (!captura_sin_puntero())
+	if (!captura_sin_puntero() && forma_puntero != HV_FORMA_OCULTO)	/* [juegos] */
 		pinta_puntero();
 	lz_sin_recorte(&L);
 	r[0] = (u32)x;
@@ -2437,7 +2529,7 @@ static void pulsa(int b)
 	}
 	if (b == 1 && avisos_pulsa(x, y))	/* [Correo y Agenda 64] un clic en una notificación */
 		return;
-	if (aviso_visible()) {		/* [etapa 11 a] un clic en el aviso lo quita */
+	if (aviso_visible() && completa_arriba() < 0) {		/* [etapa 11 a] un clic en el aviso lo quita */
 		int ax_, ay_;
 
 		caja_aviso(&ax_, &ay_);
@@ -2457,7 +2549,7 @@ static void pulsa(int b)
 		if (y >= AL - BARRA && x < 100)
 			return;
 	}
-	if (y >= AL - BARRA) {
+	if (y >= AL - BARRA && completa_arriba() < 0) {	/* ([juegos] a pantalla completa no hay barra) */
 		if (x < 100) {
 			abre_inicio();
 			return;
@@ -2647,6 +2739,17 @@ static void tecla(int codigo, int valor)
 {
 	int abajo = valor != 0;
 	u32 t = 0;
+
+	/* [juegos] tal cual, a la activa que lo ha pedido (los juegos: pulsada y soltada) */
+	if (foco >= 0 && W[foco].crudas && !entrada && !inicio_abierto && emerg < 0) {
+		hv_suceso s;
+
+		memset(&s, 0, sizeof s);
+		s.clase = HV_SO_CRUDA;
+		s.tecla = (u32)codigo;
+		s.veces = valor;
+		manda(foco, s);
+	}
 
 	switch (codigo) {
 	case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: shift = abajo; return;
@@ -3066,6 +3169,9 @@ int ofi_principal(const char *args)
 		if (!posix_spawn(&h, sa[0], NULL, NULL, sa, environ))
 			di("la seguridad: SEGURIDAD --arranque (proceso %d)", (int)h);
 	}
+	/* [juegos] la configuración de los mandos (MANDOS.INI), al núcleo */
+	if (access("/MANDOS", X_OK) == 0)
+		lanza("/MANDOS=--carga");
 	/* [etapa 13] con cuentas, antes la entrada (y los programas de la línea, al entrar) */
 	abre_entrada();
 	if (entrada) {

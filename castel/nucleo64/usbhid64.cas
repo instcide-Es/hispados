@@ -16,12 +16,13 @@
 ; =============================================================================
 módulo Usbhid64
 
-    importar Cifras64, Es64, Fisica64, Monton64, Hilos64, Xhci64, Usb64, Raton64, Hidesc64, Teclas64
+    importar Cifras64, Es64, Fisica64, Monton64, Hilos64, Xhci64, Usb64, Raton64, Hidesc64, Teclas64, Mandos64
 
     público constante MAX_HID = 8
     público constante H_TECLADO = 1
     público constante H_RATÓN = 2
     público constante H_TABLETA = 3
+    público constante H_MANDO = 4               ; [juegos] un mando de juegos (Mandos64)
 
     tipo Hid = estructura
         hay: bool
@@ -34,9 +35,11 @@ módulo Usbhid64
         antes: arreglo [8] de byte  ; (teclado) los modificadores y las teclas del informe anterior
         d: Diseño                   ; lo que dice su descriptor de informe
         leds: nat32                 ; (teclado) los LED puestos
+        mando: nat32                ; [juegos] (H_MANDO) su número en Mandos64
     fin
 
     variable hids: arreglo [MAX_HID] de Hid
+    variable desc_largo: nat32                  ; [juegos] lo que ha medido el último descriptor de informe leído
     público variable uh_teclados, uh_ratones, uh_tabletas, uh_informes, uh_teclas, uh_fallos: nat64
     público variable uh_última: nat32           ; el último uso de tecla pulsado (para las pruebas)
 
@@ -190,6 +193,8 @@ módulo Usbhid64
             teclado_informe(h, n)
         sino si hids[h].clase = H_RATÓN entonces
             si lee_ratón(hids[h].d, p, n, dx, dy, b, rueda, pan) entonces ratón_mueve(dx, dy, rueda, b, 1) fin
+        sino si hids[h].clase = H_MANDO entonces
+            mando_informe(hids[h].mando, p, n)              ; [juegos]
         sino si hids[h].clase = H_TABLETA entonces
             si lee_absoluto(hids[h].d, p, n, ax, ay, b, rueda) entonces
                 ratón_absoluto(ax, ay, nat32(hids[h].d.ax_máx - hids[h].d.ax_mín), nat32(hids[h].d.ay_máx - hids[h].d.ay_mín), rueda, b)
@@ -203,8 +208,10 @@ módulo Usbhid64
         variable r: ent32
         largo := a.interfaces[i].largo_informe
         si largo = 0 o largo > 2048 entonces largo := 2048 fin
+        desc_largo := 0
         r := u_control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, hids[h].número, largo)
         si r <= 0 entonces devolver falso fin
+        desc_largo := nat32(r)
         si no analiza(puntero(de_control(a)), nat32(r), hids[h].d) entonces devolver falso fin
         devolver no hids[h].d.malo
     fin
@@ -247,6 +254,19 @@ módulo Usbhid64
             hids[k].hay := cierto
             a.dueño := DE_HID
             devolver cierto
+        fin
+        ; [juegos] ni teclado ni ratón ni tableta: un mando de juegos, si su
+        ; descriptor lo dice (Mandos64: /dev/input/jsN)
+        si a.interfaces[i].protocolo = 0 y desc_largo > 0 entonces
+            hids[k].mando := mando_nuevo(a.fabricante, a.producto, puntero(de_control(a)), desc_largo, falso)
+            si hids[k].mando <> 0 entonces
+                hids[k].mando := hids[k].mando - 1
+                hids[k].clase := H_MANDO
+                u_control(a, 0x21, 0x0A, 0, hids[k].número, 0)            ; SET_IDLE
+                hids[k].hay := cierto
+                a.dueño := DE_HID
+                devolver cierto
+            fin
         fin
         ; si no, el protocolo de arranque
         si a.interfaces[i].subclase = 1 y a.interfaces[i].protocolo = 1 entonces
@@ -296,6 +316,7 @@ módulo Usbhid64
         mientras k < MAX_HID hacer
             si hids[k].hay y hids[k].aparato = ai entonces
                 hids[k].hay := falso
+                si hids[k].clase = H_MANDO entonces mando_se_va(hids[k].mando) fin          ; [juegos]
                 suelta_página(hids[k].página)
                 aparato(ai).dueño := DE_NADIE
             fin
@@ -343,6 +364,7 @@ módulo Usbhid64
                     caso H_TECLADO: escribir("teclado")
                     caso H_RATÓN: escribir("ratón")
                     caso H_TABLETA: escribir("tableta")
+                    caso H_MANDO: escribir("mando de juegos")
                 fin
                 si hids[k].arranque entonces
                     escribir(" (protocolo de arranque)")
