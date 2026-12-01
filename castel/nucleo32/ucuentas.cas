@@ -44,6 +44,7 @@ módulo UCuentas
     constante ID_QUITAR_CLAVE = 13
     constante ID_CREAR = 14
     constante ID_CERRAR = 15
+    constante ID_VER = 16                       ; (CLAVES, 0.8.17) «Mostrar la contraseña»
     constante TIPOS = "Administrador|Normal"
     constante IMÁGENES = "1 (azul)|2 (verde)|3 (naranja)|4 (morado)|5 (rosa)|6 (turquesa)|7 (oliva)|8 (teja)|9 (pizarra)|10 (ocre)"
     constante MAX_U = 16
@@ -57,6 +58,7 @@ módulo UCuentas
     variable tipo_: nat32                       ; 0: administrador; 1: normal
     variable imagen: nat32
     variable solo: bool
+    variable ver: bool                          ; (CLAVES, 0.8.17) las contraseñas, en claro
     variable clave1: arreglo [64] de byte
     variable clave2: arreglo [64] de byte
     variable vieja: arreglo [64] de byte
@@ -225,9 +227,10 @@ módulo UCuentas
             casilla(ID_SOLO, x2 + LA, y2, "Entra solo al encender (sin contraseña)", solo)
             y2 := yy + 2 * (alto_caja() + LT + 6 * E) + 2 * LT + 12 * E + 6 * E
             si nuevo entonces
-                y2 := y2 + campo(ID_CLAVE1, x2 + LA, y2, (w - 3 * LA) div 2, "Contraseña (o nada)", clave1, cierto)
-                campo(ID_CLAVE2, x2 + 2 * LA + (w - 3 * LA) div 2, y2 - alto_caja() - LT - 2 * E, (w - 3 * LA) div 2, "Otra vez", clave2, cierto)
-                y2 := y2 + 4 * E
+                y2 := y2 + campo(ID_CLAVE1, x2 + LA, y2, (w - 3 * LA) div 2, "Contraseña (o nada)", clave1, no ver)
+                campo(ID_CLAVE2, x2 + 2 * LA + (w - 3 * LA) div 2, y2 - alto_caja() - LT - 2 * E, (w - 3 * LA) div 2, "Otra vez", clave2, no ver)
+                y2 := y2 + 2 * E
+                y2 := y2 + mostrar_clave(ID_VER, x2 + LA, y2, ver, foco = ID_CLAVE1 o foco = ID_CLAVE2) + 3 * E
                 botón(ID_CREAR, x2 + LA, y2, "Crear", cierto, falso)
             sino si elegida < n_fichas entonces
                 botón(ID_GUARDAR, x2 + LA, y2, "Guardar cambios", cierto, falso)
@@ -235,16 +238,17 @@ módulo UCuentas
                 y2 := y2 + alto_botón() + 6 * E
                 ; la contraseña
                 si es_mía y fichas[elegida].con_clave <> 0 entonces
-                    y2 := recuadro(x2, y2, w, 2 * (alto_caja() + LT + 6 * E) + alto_botón() + LT + 12 * E, "La contraseña")
+                    y2 := recuadro(x2, y2, w, 2 * (alto_caja() + LT + 6 * E) + alto_botón() + 2 * LT + 16 * E, "La contraseña")
                 sino
-                    y2 := recuadro(x2, y2, w, (alto_caja() + LT + 6 * E) + alto_botón() + LT + 12 * E, "La contraseña")
+                    y2 := recuadro(x2, y2, w, (alto_caja() + LT + 6 * E) + alto_botón() + 2 * LT + 16 * E, "La contraseña")
                 fin
                 si es_mía y fichas[elegida].con_clave <> 0 entonces
-                    y2 := y2 + campo(ID_VIEJA, x2 + LA, y2, w - 2 * LA, "La de ahora", vieja, cierto) + 4 * E
+                    y2 := y2 + campo(ID_VIEJA, x2 + LA, y2, w - 2 * LA, "La de ahora", vieja, no ver) + 4 * E
                 fin
-                y2 := y2 + campo(ID_CLAVE1, x2 + LA, y2, (w - 3 * LA) div 2, "La nueva", clave1, cierto)
-                campo(ID_CLAVE2, x2 + 2 * LA + (w - 3 * LA) div 2, y2 - alto_caja() - LT - 2 * E, (w - 3 * LA) div 2, "Otra vez", clave2, cierto)
-                y2 := y2 + 4 * E
+                y2 := y2 + campo(ID_CLAVE1, x2 + LA, y2, (w - 3 * LA) div 2, "La nueva", clave1, no ver)
+                campo(ID_CLAVE2, x2 + 2 * LA + (w - 3 * LA) div 2, y2 - alto_caja() - LT - 2 * E, (w - 3 * LA) div 2, "Otra vez", clave2, no ver)
+                y2 := y2 + 2 * E
+                y2 := y2 + mostrar_clave(ID_VER, x2 + LA, y2, ver, foco = ID_CLAVE1 o foco = ID_CLAVE2 o foco = ID_VIEJA) + 3 * E
                 botón(ID_PONER_CLAVE, x2 + LA, y2, "Poner la contraseña", falso, no es_mía y no soy_admin)
                 si fichas[elegida].con_clave <> 0 entonces botón(ID_QUITAR_CLAVE, x2 + LA + ancho_botón("Poner la contraseña") + 2 * LA, y2, "Quitarla", falso, no es_mía y no soy_admin) fin
             fin
@@ -292,6 +296,8 @@ módulo UCuentas
                 abrir_desplegable(ID_IMAGEN, IMÁGENES)
             caso ID_SOLO:
                 si soy_admin entonces solo := no solo fin
+            caso ID_VER:
+                ver := no ver
             caso ID_NUEVO:
                 nuevo := cierto
                 nombre[0] := 0
@@ -365,9 +371,9 @@ módulo UCuentas
         k := clase_de(foco)
         si k = K_CAMPO entonces
             si foco = ID_NOMBRE y soy_admin entonces campo_tecla(nombre, 21, c) fin
-            si foco = ID_CLAVE1 entonces campo_tecla(clave1, 64, c) fin
-            si foco = ID_CLAVE2 entonces campo_tecla(clave2, 64, c) fin
-            si foco = ID_VIEJA entonces campo_tecla(vieja, 64, c) fin
+            si foco = ID_CLAVE1 entonces clave_tecla(clave1, 64, c) fin        ; ((CLAVES) Ctrl+V pega)
+            si foco = ID_CLAVE2 entonces clave_tecla(clave2, 64, c) fin
+            si foco = ID_VIEJA entonces clave_tecla(vieja, 64, c) fin
             si c = '\n' entonces
                 si nuevo entonces hace(ID_CREAR) sino si foco = ID_NOMBRE entonces hace(ID_GUARDAR) sino hace(ID_PONER_CLAVE) fin
             fin

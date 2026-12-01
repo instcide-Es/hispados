@@ -1,0 +1,60 @@
+; =============================================================================
+;  campoclave.cas - (CLAVES, 0.8.17) lo común de las casillas de contraseña
+;  de los programas (el asistente del primer arranque, Configuración ›
+;  Usuarios, el Wi-Fi, Hispa-PDF...; Controles.campo_clave las pinta en las
+;  ventanas de controles). Carlos, en el Acer: «a la hora de poner el wifi,
+;  no sé qué contraseña estoy poniendo». Toda casilla de contraseña:
+;    - «Mostrar la contraseña»: una casilla con su aspa (no depende del color)
+;      que la enseña en claro o con puntos;
+;    - el aviso «Bloq Mayús está puesto» (en palabras, con su borde), si lo
+;      está, mientras se escribe en ella;
+;    - pegar con Ctrl+V (la primera línea del portapapeles).
+;  La pantalla de entrada (entrada.cas) es del núcleo y no enseña nunca la
+;  contraseña: allí no hay «Mostrar».
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo CampoClave
+
+    importar Llamadas, Textos32, Mem32
+
+    público constante CTRL_V = 22               ; Ctrl+V, como llega a los programas
+    público constante MOSTRAR = "Mostrar la contraseña"
+    público constante AVISO_MAYÚS = "Bloq Mayús está puesto"
+
+    ; ¿está puesto Bloq Mayús? (un núcleo de antes de la 0.8.17 da un error: no)
+    público función bloq_mayús_puesto(): bool
+        devolver dato(DATO_BLOQ_MAYÚS) = 1
+    fin
+
+    ; pega en t (caben «cabe» octetos con el 0), en «pos» (que avanza), la
+    ; primera línea del portapapeles (sin letras de control). Da cuántas
+    ; letras ha puesto
+    público función pega(t: puntero a byte, cabe: nat32, ref pos: nat32): nat32
+        variable buf: arreglo [260] de byte
+        variable i, j, n, k, puestas: nat32
+        n := del_portapapeles(buf, 256)
+        si n > 256 entonces n := 256 fin
+        buf[n] := 0
+        puestas := 0
+        k := longitud(t)
+        si pos > k entonces pos := k fin
+        i := 0
+        mientras buf[i] <> 0 y buf[i] <> '\n' y buf[i] <> '\r' y k + 1 < cabe hacer
+            si buf[i] >= ' ' y buf[i] <> 127 entonces
+                j := k + 1
+                mientras j > pos hacer
+                    t[j] := t[j - 1]
+                    j := j - 1
+                fin
+                t[pos] := buf[i]
+                pos := pos + 1
+                k := k + 1
+                puestas := puestas + 1
+            fin
+            i := i + 1
+        fin
+        llenar(buf, 260, 0)
+        devolver puestas
+    fin
+
+fin CampoClave.

@@ -59,6 +59,7 @@ módulo UHpdf
     constante ID_PÁGINAS = 13
     constante ID_CLAVE_ABRIR = 14
     constante ID_VALE = 15
+    constante ID_VER_CLAVE = 16                 ; (CLAVES, 0.8.17) «Mostrar la contraseña»
     constante COMPRESIONES = "No|Sin perder calidad|Calidad media (fotos m\xA0s peque\xA4as)|Calidad baja (lo m\xA0s peque\xA4o)"
 
     tipo Archivo = estructura
@@ -119,6 +120,7 @@ módulo UHpdf
     ; el de la contraseña de abrir
     variable clave_de: nat32
     variable clave_t: arreglo [64] de byte
+    variable ver_clave: bool                    ; (CLAVES, 0.8.17) la contraseña de abrir, en claro
     ; ver en grande
     variable grande: puntero a nat32
     variable g_an, g_al: nat32
@@ -671,8 +673,8 @@ módulo UHpdf
         caja(0, zona_y(), ancho, zona_alto(), C_FONDO)
         copiar(t, dirección(arch[clave_de].ruta[0]))
         concatenar(t, " lleva contrase\xA4a")
-        y2 := recuadro(16, yy, 520, alto_caja() + LT + alto_botón() + 40, t)
-        y2 := y2 + campo(ID_CLAVE_ABRIR, 32, y2, 300, "La contrase\xA4a", clave_t, cierto) + 10
+        y2 := recuadro(16, yy, 520, alto_caja() + 2 * LT + alto_botón() + 52, t)
+        y2 := y2 + campo_clave(ID_CLAVE_ABRIR, ID_VER_CLAVE, 32, y2, 300, "La contrase\xA4a", clave_t, ver_clave) + 10
         botón(ID_VALE, 32, y2, "Abrir", cierto, falso)
         botón(ID_CANCELAR, 32 + ancho_botón("Abrir") + 12, y2, "Quitarlo de la lista", falso, falso)
     fin
@@ -1091,6 +1093,7 @@ módulo UHpdf
     función hace(id: nat32)
         variable r: ent32
         según id
+            caso ID_VER_CLAVE: ver_clave := no ver_clave
             caso ID_H: abre_cuadro(falso)
             caso ID_H + 1: abre_guardar(0)
             caso ID_H + 2: gira(270)
@@ -1184,9 +1187,9 @@ módulo UHpdf
             sino si foco = ID_RUTA entonces
                 si c = '\n' entonces guarda() sino campo_tecla(salida, MAX_RUTA, c) fin
             sino si foco = ID_CLAVE entonces
-                si c = '\n' entonces guarda() sino campo_tecla(clave_nueva, 64, c) fin
+                si c = '\n' entonces guarda() sino clave_tecla(clave_nueva, 64, c) fin
             sino si foco = ID_CLAVE_ABRIR entonces
-                si c = '\n' entonces hace(ID_VALE) sino campo_tecla(clave_t, 64, c) fin
+                si c = '\n' entonces hace(ID_VALE) sino clave_tecla(clave_t, 64, c) fin
             fin
         sino si k = K_LISTA entonces
             rejilla_tecla(g, c)

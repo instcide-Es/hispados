@@ -1595,6 +1595,8 @@ módulo Semilla
     ; entre (con «entra_solo», el que entra solo, sin preguntar); al acabar
     ; (SALIR), sale (salvo si ha puesto en marcha el escritorio)
     función ordenes_de_usuario(entra_solo: bool)
+        ; (CLAVES, 0.8.17) lo instalado, la primera vez y sin escritorio: el primer usuario (administrador, con contraseña)
+        si instalado() y no hay_ajustes y (no hay_cuentas o implícitas) entonces primer_usuario_en_texto() fin
         si hay_cuentas y sesión = 0 entonces entra_en_texto(entra_solo) fin
         lanza("ORDENES.BIN", nulo)
         si hay_cuentas y no escritorio_en_marcha entonces cierra_sesión_de_cuentas() fin

@@ -122,6 +122,11 @@ módulo Consola
     ; -------------------------------------------------------------------------
     ;  El teclado
     ; -------------------------------------------------------------------------
+    ; (CLAVES, 0.8.17) ¿está puesto Bloq Mayús? (las casillas de contraseña lo avisan)
+    público función bloq_mayús(): bool
+        devolver bloqueo
+    fin
+
     función a_la_cola(c: nat32)
         si cola_ent - cola_sal < COLA entonces
             cola[cola_ent mod COLA] := c

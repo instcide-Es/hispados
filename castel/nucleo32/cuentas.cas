@@ -569,6 +569,17 @@ módulo Cuentas
         devolver c = nulo o c.id = salvo
     fin
 
+    ; (CLAVES, 0.8.17) sin ninguna cuenta (en la memoria; el archivo no se
+    ; toca): el primer usuario de lo instalado (Usuario.crea_primer_usuario)
+    público función vacía_cuentas()
+        variable i: nat32
+        para i desde 0 hasta MAX_CUENTAS - 1 hacer llenar(puntero(nat32(dirección(cuentas[i]))), tamaño(Cuenta), 0) fin
+        hay_cuentas := falso
+        implícitas := falso
+        sig_id := 1
+        cambios_cuentas := cambios_cuentas + 1
+    fin
+
     ; uno nuevo (sin contraseña aún: usuario.cas la pone luego). Su número,
     ; o 0 si no cabe
     público función nueva(nombre: puntero a byte, admin: bool, imagen: nat32, entra_solo: bool): nat32

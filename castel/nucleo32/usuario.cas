@@ -205,6 +205,7 @@ módulo Usuario
     público constante DATO_TERMINAL = 15        ; (REPRODUCTOR) 1 si la tarea escribe en un terminal (la Consola, SSH)
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj ha pillado corriendo a la tarea (lo que gasta)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión de verdad (VERSIÓN_TEXTO: el 7 de la 0.8.7)
+    público constante DATO_BLOQ_MAYÚS = 19      ; (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (el aviso de las casillas de contraseña)
     público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
@@ -806,6 +807,9 @@ módulo Usuario
                 ; (BT-UART) WIFI.BIN, para repartir la antena con el Bluetooth del mismo chip
                 si no hay_servicio_bt() entonces devolver 0 fin
                 devolver dato_bt()
+            caso DATO_BLOQ_MAYÚS:
+                si bloq_mayús() entonces devolver 1 fin
+                devolver 0
         fin
         devolver NO_VALE
     fin
@@ -1563,6 +1567,7 @@ módulo Usuario
     constante PU_QUITA = 2
     constante PU_CAMBIA = 3
     constante PU_CLAVE = 4
+    constante PU_PRIMERO = 5                    ; (CLAVES, 0.8.17) solo ASISTE.BIN: el primer usuario, administrador
 
     variable cerrojo_argon: Cerrojo
     variable cerrojo_cuentas: Cerrojo
@@ -1941,6 +1946,24 @@ módulo Usuario
         variable c: puntero a Cuenta
         variable id, r: nat32
         variable soy_admin, elevado: bool
+        ; (CLAVES, 0.8.17) el asistente del primer arranque (su sello) crea el
+        ; primer usuario, administrador, con su contraseña (o sin ella, si lo
+        ; ha elegido): solo mientras el sistema no tiene USUARIOS.TXT
+        si pu.orden = PU_PRIMERO entonces
+            si actual.sello <> SELLO_ASISTE entonces devolver DENEGADO fin
+            pu.nombre[23] := 0
+            si pu.n_clave > 127 entonces devolver NO_VALE fin
+            r := crea_primer_usuario(dirección(pu.nombre[0]), dirección(pu.clave[0]), pu.n_clave, pu.entra_solo <> 0, "en el asistente del primer arranque", falso)
+            según r
+                caso RP_HECHO: devolver 0
+                caso RP_YA_HAY: devolver EN_USO
+                caso RP_NOMBRE: devolver YA_EXISTE
+                caso RP_CORTA: devolver NOMBRE_MALO
+                caso RP_ARGON: devolver MAL
+                caso RP_SIN_SISTEMA: devolver NO_VALE
+            fin
+            devolver PROTEGIDO
+        fin
         si actual.sello <> SELLO_USUARIOS entonces devolver NO_VALE fin
         si no hay_cuentas entonces devolver NO_VALE fin        ; (sin sistema instalado no hay usuarios)
         pu.nombre[23] := 0
@@ -2158,6 +2181,94 @@ módulo Usuario
         formatear(t, 160, "no había ningún administrador: «%s» pasa a serlo (con su contraseña) %s", dirección(dd_ra[0]))
         apunta_usuarios_log(t)
         devolver RA_HECHO
+    fin
+
+    ; =========================================================================
+    ;  (CLAVES, 0.8.17) EL PRIMER USUARIO. Al primer arranque de lo instalado
+    ;  (sin USUARIOS.TXT todavía), el asistente (ASISTE.BIN, con el
+    ;  escritorio, por la 201) o la consola de texto (entrada.cas, sin
+    ;  escritorio) crean el primer usuario: ADMINISTRADOR, con la contraseña
+    ;  que ha escrito dos veces (al menos MIN_CLAVE_PRIMERO letras) o, si lo
+    ;  ha elegido a sabiendas, sin ella (y entonces puede entrar solo al
+    ;  encender). Antes de la 0.8.17 solo se preguntaba el nombre: el usuario
+    ;  de HISPA.INI quedaba administrador sin contraseña y entrando solo
+    ;  (Carlos, en el Acer: «nunca me preguntó la contraseña»).
+    ;  Solo si aún no hay USUARIOS.TXT: después, Configuración › Usuarios.
+    ; =========================================================================
+    público constante MIN_CLAVE_PRIMERO = 6
+    público constante RP_HECHO = 0
+    público constante RP_YA_HAY = 1             ; ya hay usuarios (USUARIOS.TXT)
+    público constante RP_NOMBRE = 2
+    público constante RP_CORTA = 3
+    público constante RP_ARGON = 4              ; sin ARGON2.BIN no se resume
+    público constante RP_DISCO = 5
+    público constante RP_SIN_SISTEMA = 6        ; no está instalado
+
+    ; «nombre», con la contraseña (n letras; n = 0: sin ella). «utf8»: la
+    ; contraseña viene en UTF-8 (si no, en la página 437). Da RP_...
+    público función crea_primer_usuario(nombre: puntero a byte, clave: puntero a byte, n: nat32, entra_solo: bool, dónde: puntero a byte, utf8: bool): nat32
+        variable id: nat32
+        variable c: puntero a Cuenta
+        variable t: arreglo [200] de byte
+        si no instalado() entonces devolver RP_SIN_SISTEMA fin
+        si n > 0 y n < MIN_CLAVE_PRIMERO entonces devolver RP_CORTA fin
+        tomar(cerrojo_cuentas)
+        ; (las de HISPA.INI, de un sistema de antes o del asistente, no
+        ; cuentan: son «implícitas», aún sin escribir)
+        si hay_cuentas y no implícitas entonces
+            soltar(cerrojo_cuentas)
+            devolver RP_YA_HAY
+        fin
+        vacía_cuentas()
+        si no nombre_vale(nombre, 0) entonces
+            carga_cuentas()
+            soltar(cerrojo_cuentas)
+            devolver RP_NOMBRE
+        fin
+        id := Cuentas.nueva(nombre, cierto, 0, entra_solo y n = 0)
+        c := de_id(id)
+        si c = nulo entonces
+            carga_cuentas()
+            soltar(cerrojo_cuentas)
+            devolver RP_DISCO
+        fin
+        si n > 0 y no pon_clave(c, clave, n, utf8) entonces
+            carga_cuentas()
+            soltar(cerrojo_cuentas)
+            devolver RP_ARGON
+        fin
+        si no guarda_cuentas() entonces
+            carga_cuentas()
+            soltar(cerrojo_cuentas)
+            devolver RP_DISCO
+        fin
+        soltar(cerrojo_cuentas)
+        dd_ra[0] := nat32(dirección(c.nombre[0]))
+        si n > 0 entonces
+            dd_ra[1] := nat32("con contraseña")
+        sino si c.entra_solo entonces
+            dd_ra[1] := nat32("SIN contraseña, entra solo al encender")
+        sino
+            dd_ra[1] := nat32("SIN contraseña")
+        fin
+        dd_ra[2] := nat32(dónde)
+        formatear(t, 200, "primer usuario: «%s», administrador, %s (%s)", dirección(dd_ra[0]))
+        apunta_usuarios_log(t)
+        devolver RP_HECHO
+    fin
+
+    ; lo que ha pasado, en palabras
+    público función texto_rp(r: nat32): puntero a byte
+        según r
+            caso RP_HECHO: devolver "Hecho."
+            caso RP_YA_HAY: devolver "Este equipo ya tiene usuarios: se cambian en Configuración, Usuarios."
+            caso RP_NOMBRE: devolver "Ese nombre no vale (de 1 a 20 letras, sin «|», «\\» ni «/»)."
+            caso RP_CORTA: devolver "La contraseña es demasiado corta (al menos 6 letras)."
+            caso RP_ARGON: devolver "No se puede resumir la contraseña: falta ARGON2.BIN."
+            caso RP_DISCO: devolver "No se puede guardar en el disco (¿arrancado sin escritura?)."
+            caso RP_SIN_SISTEMA: devolver "El sistema no está instalado en el disco."
+        fin
+        devolver "No se ha podido."
     fin
 
     ; lo que ha pasado, en palabras (para la pantalla y la consola)

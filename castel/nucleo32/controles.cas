@@ -31,7 +31,7 @@
 ; =============================================================================
 módulo Controles
 
-    importar Llamadas, Grafico, Letra, LetraSuave, Textos32, Iconos
+    importar Llamadas, Grafico, Letra, LetraSuave, Textos32, Iconos, CampoClave
 
     ; ---- los colores ----
     público constante C_FONDO = 0xE9EDF2
@@ -797,6 +797,49 @@ módulo Controles
         fin
         apuntar(id, K_CAMPO, x, yy, an, al)
         devolver yy + al - y0
+    fin
+
+    ; (CLAVES, 0.8.17) una casilla de contraseña: el campo (con «*» o en
+    ; claro, si «ver»), debajo la casilla «Mostrar la contraseña» (id_ver: el
+    ; programa cambia «ver» al pulsarla) y, si el foco está en el campo y
+    ; Bloq Mayús está puesto, el aviso al lado (en palabras, con su borde:
+    ; no solo el color). Las teclas, con clave_tecla (pega con Ctrl+V). Da
+    ; lo que ocupa de alto. (La pantalla de entrada no la usa: allí no se
+    ; enseña nunca.)
+    público función campo_clave(id: nat32, id_ver: nat32, x: ent32, yy: ent32, an: ent32, rótulo: puntero a byte, t: puntero a byte, ver: bool): ent32
+        variable al: ent32
+        al := campo_de(id, x, yy, an, rótulo, t, no ver, falso)
+        devolver al + 2 * E + mostrar_clave(id_ver, x, yy + al + 2 * E, ver, foco = id)
+    fin
+
+    ; (CLAVES, 0.8.17) la casilla «Mostrar la contraseña» (id_ver) y, si
+    ; «escribiendo» (el foco está en una de las casillas de contraseña) y Bloq
+    ; Mayús está puesto, el aviso al lado. Para cuando hay dos casillas (la
+    ; contraseña y «Otra vez») y una sola «Mostrar». Da lo que ocupa de alto
+    público función mostrar_clave(id_ver: nat32, x: ent32, yy: ent32, ver: bool, escribiendo: bool): ent32
+        variable an_c: ent32
+        an_c := casilla(id_ver, x, yy, MOSTRAR, ver)
+        si escribiendo y bloq_mayús_puesto() entonces aviso_mayús(x + an_c + 2 * LA, yy) fin
+        devolver LT + E
+    fin
+
+    ; (CLAVES, 0.8.17) el aviso «Bloq Mayús está puesto» (con su borde: no
+    ; solo el color), en x, yy. Da lo que ocupa de ancho
+    público función aviso_mayús(x: ent32, yy: ent32): ent32
+        caja(x, yy - E, ancho_texto(AVISO_MAYÚS) + LA, LT + 2 * E, C_NARANJA)
+        caja(x + E, yy, ancho_texto(AVISO_MAYÚS) + LA - 2 * E, LT, C_NARANJA_CLARO)
+        texto(x + LA div 2, yy, AVISO_MAYÚS, C_TINTA)
+        devolver ancho_texto(AVISO_MAYÚS) + LA
+    fin
+
+    ; (CLAVES, 0.8.17) una tecla en una casilla de contraseña: Ctrl+V pega
+    ; (la primera línea del portapapeles); lo demás, como campo_tecla
+    público función clave_tecla(t: puntero a byte, cabe: nat32, c: nat32): bool
+        si c = CTRL_V entonces
+            pega(t, cabe, cursor)
+            devolver cierto
+        fin
+        devolver campo_tecla(t, cabe, c)
     fin
 
     ; lo mismo, con el rótulo a la izquierda (en «an_rótulo» puntos): ocupa

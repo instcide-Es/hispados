@@ -2,55 +2,86 @@
 ;  uasiste.cas - ASISTE.BIN: el asistente del primer arranque de un
 ;  Hispa-Pentium instalado en el disco. Lo lanza el escritorio cuando el
 ;  sistema está instalado (en \HISPA) y aún no tiene sus ajustes
-;  (\HISPA\HISPA.INI). En una ventana corta pregunta el nombre del usuario y
-;  el del equipo, la fecha y la hora (las pone en el reloj del PC), el
-;  teclado (español o de EE. UU.) y la medida de la pantalla; lo guarda en
-;  HISPA.INI, cambia la línea «set modo=» del menú de arranque del disco
-;  (\HISPA\GRUB.CFG: la medida se pone al arrancar) y le dice al núcleo que
-;  lea los ajustes: el menú Inicio saluda ya con el nombre.
+;  (\HISPA\HISPA.INI). En una ventana corta pregunta el nombre del usuario,
+;  (CLAVES, 0.8.17) su contraseña (dos veces), el nombre del equipo, la
+;  fecha y la hora (las pone en el reloj del PC), el teclado (español o de
+;  EE. UU.) y la medida de la pantalla; lo guarda en HISPA.INI, cambia la
+;  línea «set modo=» del menú de arranque del disco (\HISPA\GRUB.CFG: la
+;  medida se pone al arrancar) y le dice al núcleo que lea los ajustes: el
+;  menú Inicio saluda ya con el nombre.
+;
+;  (CLAVES, 0.8.17) EL PRIMER USUARIO ES EL ADMINISTRADOR, CON CONTRASEÑA.
+;  Antes solo se preguntaba el nombre y quedaba administrador sin contraseña
+;  y entrando solo (Carlos, en el Acer: «nunca me preguntó la contraseña de
+;  la cuenta de administración»). Ahora: la contraseña dos veces (al menos 6
+;  letras; avisa si no son iguales), «Mostrar la contraseña» (una casilla con
+;  su aspa: no depende del color), el aviso de Bloq Mayús, Ctrl+V pega, y el
+;  teclado en pantalla sale en las casillas de escribir (la tableta). Sin
+;  contraseña se puede, a sabiendas: la casilla «Sin contraseña» dice que
+;  cualquiera que encienda el equipo podrá cambiarlo todo, y solo entonces
+;  vale «Entrar solo al encender». Lo crea el núcleo (la llamada 201,
+;  PU_PRIMERO, solo con el sello de ASISTE.BIN y mientras no haya
+;  USUARIOS.TXT; la contraseña la resume ARGON2.BIN con Argon2id). Luego la
+;  pantalla de entrada pide esa contraseña.
+;
 ;  Se maneja con el ratón o con el teclado: Tab pasa de una casilla a otra,
-;  el espacio (o las flechas) cambia el teclado y la pantalla, Intro acepta.
-;  Si se cierra sin aceptar, vuelve a salir en el arranque siguiente.
+;  el espacio (o las flechas) cambia el teclado, la pantalla y las casillas
+;  de marcar, Intro acepta. Si se cierra sin aceptar, vuelve a salir en el
+;  arranque siguiente.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Asiste
 
     modelo usuario
 
-    importar Llamadas, Textos32, Mem32, Formato
+    importar Llamadas, Textos32, Mem32, Formato, CampoClave
 
-    constante ANCHO = 470
-    constante ALTO = 380
+    constante ANCHO = 600
+    constante ALTO = 486
     constante PAPEL = 0xF1F6FD
     constante TINTA = 0x14294A
     constante SUAVE = 0x5A7396
     constante RESALTE = 0x2F74D0
     constante ROJO = 0xB02A1E
+    constante NARANJA = 0xB45309
+    constante NARANJA_CLARO = 0xFEF3C7
     constante X_CASILLA = 196
+    constante X_HORA = 316                      ; la hora, en la fila de la fecha
     constante ALTO_CASILLA = 24
-    constante RENGLÓN = 34
-    constante PRIMERA = 74                      ; la fila de la primera casilla
+    constante MIN_CLAVE = 6                     ; (como Usuario.MIN_CLAVE_PRIMERO)
 
-    ; ---- las casillas ----
+    ; ---- las casillas (en el orden del tabulador) ----
     constante C_NOMBRE = 0
-    constante C_EQUIPO = 1
-    constante C_FECHA = 2
-    constante C_HORA = 3
-    constante C_TECLADO = 4
-    constante C_PANTALLA = 5
-    constante C_ACEPTAR = 6
-    constante CASILLAS = 7
+    constante C_CLAVE1 = 1
+    constante C_CLAVE2 = 2
+    constante C_VER = 3                         ; «Mostrar la contraseña»
+    constante C_SIN = 4                         ; «Sin contraseña»
+    constante C_SOLO = 5                        ; «Entrar solo al encender»
+    constante C_EQUIPO = 6
+    constante C_FECHA = 7
+    constante C_HORA = 8
+    constante C_TECLADO = 9
+    constante C_PANTALLA = 10
+    constante C_ACEPTAR = 11
+    constante CASILLAS = 12
     constante MODOS = 6
 
     variable v: nat32
     variable nombre: arreglo [24] de byte
+    variable clave1: arreglo [72] de byte
+    variable clave2: arreglo [72] de byte
     variable equipo: arreglo [24] de byte = "HISPA"
     variable fecha: arreglo [16] de byte
     variable hora: arreglo [16] de byte
+    variable ver: bool                          ; las contraseñas, en claro
+    variable sin_clave: bool                    ; «Sin contraseña» (a sabiendas)
+    variable solo: bool                         ; «Entrar solo al encender» (solo sin contraseña)
+    variable con_clave_hecho: bool              ; (la pantalla del final) se ha puesto contraseña
+    variable mayús_visto: bool                  ; el aviso de Bloq Mayús, como está pintado
     variable español: bool
     variable modo: nat32                        ; 0: 800 x 600 ... 5: la del monitor
     variable casilla: nat32
-    variable aviso: arreglo [80] de byte
+    variable aviso: arreglo [100] de byte
     variable hecho: bool                        ; ya se ha guardado: la pantalla del final
     variable fecha_tocada: bool
     variable texto_cfg: arreglo [8300] de byte
@@ -58,6 +89,7 @@ módulo Asiste
     variable ini: arreglo [200] de byte
     variable dd: arreglo [6] de nat32
     variable ln: arreglo [100] de byte
+    variable p: Pedido_usuario
 
     función ancho_modo(m: nat32): nat32
         según m
@@ -85,6 +117,8 @@ módulo Asiste
     función texto_de(c: nat32): puntero a byte
         según c
             caso C_NOMBRE: devolver nombre
+            caso C_CLAVE1: devolver clave1
+            caso C_CLAVE2: devolver clave2
             caso C_EQUIPO: devolver equipo
             caso C_FECHA: devolver fecha
             caso C_HORA: devolver hora
@@ -92,38 +126,167 @@ módulo Asiste
         devolver nulo
     fin
 
+    función es_de_escribir(c: nat32): bool
+        devolver texto_de(c) <> nulo
+    fin
+
+    función es_clave(c: nat32): bool
+        devolver c = C_CLAVE1 o c = C_CLAVE2
+    fin
+
+    ; lo que cabe escrito
     función cabe_en(c: nat32): nat32
         según c
             caso C_NOMBRE: devolver 20
+            caso C_CLAVE1: devolver 63
+            caso C_CLAVE2: devolver 63
             caso C_EQUIPO: devolver 15
             caso C_FECHA: devolver 10
         fin
         devolver 5
     fin
 
+    ; lo que se ve de ancho (en letras)
+    función se_ven(c: nat32): nat32
+        si es_clave(c) entonces devolver 22 fin
+        devolver cabe_en(c)
+    fin
+
     función fila_de(c: nat32): ent32
-        devolver ent32(PRIMERA + c * RENGLÓN)
+        según c
+            caso C_NOMBRE: devolver 74
+            caso C_CLAVE1: devolver 106
+            caso C_CLAVE2: devolver 138
+            caso C_VER: devolver 172
+            caso C_SIN: devolver 202
+            caso C_SOLO: devolver 244
+            caso C_EQUIPO: devolver 278
+            caso C_FECHA: devolver 312
+            caso C_HORA: devolver 312
+            caso C_TECLADO: devolver 346
+            caso C_PANTALLA: devolver 380
+        fin
+        devolver ALTO - 48
+    fin
+
+    función x_de(c: nat32): ent32
+        si c = C_HORA entonces devolver X_HORA fin
+        si c = C_SIN o c = C_SOLO entonces devolver 24 fin
+        devolver X_CASILLA
+    fin
+
+    función ancho_de(c: nat32): ent32
+        devolver ent32(se_ven(c) * 8 + 22)
+    fin
+
+    ; ¿se puede marcar «Entrar solo al encender»? (solo sin contraseña)
+    función solo_vale(): bool
+        devolver sin_clave
     fin
 
     ; -------------------------------------------------------------------------
     ;  Pintar
     ; -------------------------------------------------------------------------
+    ; una casilla de marcar (14 x 14, con su aspa si está marcada: no depende
+    ; del color); «apagada»: en gris (no se puede marcar ahora)
+    función pinta_marca(x: ent32, yy: ent32, marcada: bool, apagada: bool)
+        variable borde: nat32
+        borde := TINTA
+        si apagada entonces borde := 0x9DB4D4 fin
+        rectángulo(v, x, yy, 16, 16, borde)
+        si apagada entonces rectángulo(v, x + 2, yy + 2, 12, 12, 0xE6ECF4) sino rectángulo(v, x + 2, yy + 2, 12, 12, 0xFFFFFF) fin
+        si marcada entonces
+            línea(v, x + 4, yy + 4, x + 11, yy + 11, TINTA)
+            línea(v, x + 5, yy + 4, x + 12, yy + 11, TINTA)
+            línea(v, x + 11, yy + 4, x + 4, yy + 11, TINTA)
+            línea(v, x + 12, yy + 4, x + 5, yy + 11, TINTA)
+        fin
+    fin
+
+    ; los puntos de una contraseña escondida (un círculo por letra)
+    función pinta_puntos(x: ent32, yy: ent32, n: nat32, cabe: nat32)
+        variable i: nat32
+        si n > cabe entonces n := cabe fin
+        para i desde 1 hasta n hacer
+            redondeado(v, x + ent32(i - 1) * 8 + 1, yy + 5, 6, 6, 3, TINTA, TINTA)
+        fin
+    fin
+
+    ; el aviso de Bloq Mayús, a la derecha de «Mostrar la contraseña» (en
+    ; palabras y con su borde)
+    función pinta_mayús()
+        variable yy: ent32
+        yy := fila_de(C_VER)
+        rectángulo(v, 380, yy - 4, ANCHO - 388, 26, PAPEL)
+        mayús_visto := es_clave(casilla) y no hecho y bloq_mayús_puesto()
+        si mayús_visto entonces
+            rectángulo(v, 382, yy - 3, 196, 24, NARANJA)
+            rectángulo(v, 384, yy - 1, 192, 20, NARANJA_CLARO)
+            texto(v, 390, yy + 1, AVISO_MAYÚS, TINTA)
+        fin
+    fin
+
+    ; (TABLETA) el teclado en pantalla sale para la casilla de escribir que
+    ; tiene el foco (y se esconde en las demás)
+    función dice_campo()
+        si no hecho y es_de_escribir(casilla) entonces
+            campo_de_texto(v, x_de(casilla), fila_de(casilla), ancho_de(casilla), ALTO_CASILLA)
+        sino
+            campo_de_texto(v, 0, 0, 0, 0)
+        fin
+    fin
+
     función pinta_casilla(c: nat32)
-        variable yy, an: ent32
+        variable yy, an, x: ent32
         variable t: puntero a byte
         variable borde: nat32
+        variable n, ini: nat32
+        variable apagada: bool
         yy := fila_de(c)
+        x := x_de(c)
         borde := 0x9DB4D4
         si c = casilla entonces borde := RESALTE fin
-        si c <= C_HORA entonces
-            an := ent32(cabe_en(c) * 8 + 22)
-            rectángulo(v, X_CASILLA - 2, yy - 2, 250, ALTO_CASILLA + 4, PAPEL)
-            rectángulo(v, X_CASILLA, yy, an, ALTO_CASILLA, 0xFFFFFF)
-            marco(v, X_CASILLA, yy, an, ALTO_CASILLA, borde)
-            si c = casilla entonces marco(v, X_CASILLA - 1, yy - 1, an + 2, ALTO_CASILLA + 2, borde) fin
+        si es_de_escribir(c) entonces
+            an := ancho_de(c)
+            apagada := es_clave(c) y sin_clave
+            rectángulo(v, x - 2, yy - 2, an + 4, ALTO_CASILLA + 4, PAPEL)
+            si apagada entonces rectángulo(v, x, yy, an, ALTO_CASILLA, 0xE6ECF4) sino rectángulo(v, x, yy, an, ALTO_CASILLA, 0xFFFFFF) fin
+            marco(v, x, yy, an, ALTO_CASILLA, borde)
+            si c = casilla entonces marco(v, x - 1, yy - 1, an + 2, ALTO_CASILLA + 2, borde) fin
             t := texto_de(c)
-            texto(v, X_CASILLA + 6, yy + 4, t, TINTA)
-            si c = casilla entonces rectángulo(v, X_CASILLA + 7 + ent32(longitud(t)) * 8, yy + 4, 2, 16, TINTA) fin
+            n := longitud(t)
+            ; lo que no cabe, por la izquierda (se ve el final, donde se escribe)
+            ini := 0
+            si n > se_ven(c) - 1 entonces ini := n - (se_ven(c) - 1) fin
+            si es_clave(c) y no ver entonces
+                pinta_puntos(x + 6, yy + 4, n - ini, se_ven(c) - 1)
+            sino
+                texto(v, x + 6, yy + 4, t + ini, TINTA)
+            fin
+            si c = casilla entonces rectángulo(v, x + 7 + ent32(n - ini) * 8, yy + 4, 2, 16, TINTA) fin
+            si c = C_CLAVE1 y sin_clave entonces texto(v, x + an + 8, yy + 4, "(sin contraseña)", SUAVE) sino si es_clave(c) entonces rectángulo(v, x + an + 4, yy, ANCHO - (x + an + 4) - 4, ALTO_CASILLA, PAPEL) fin
+        sino si c = C_VER o c = C_SIN o c = C_SOLO entonces
+            rectángulo(v, x - 3, yy - 3, 360, 22, PAPEL)
+            si c = C_SIN entonces rectángulo(v, x - 3, yy - 3, ANCHO - x, 42, PAPEL) fin
+            si c = C_VER entonces
+                pinta_marca(x, yy, ver, sin_clave)
+                texto(v, x + 24, yy, MOSTRAR, TINTA)
+                si c = casilla entonces marco(v, x - 3, yy - 3, 24 + 8 * 21 + 8, 22, RESALTE) fin
+            sino si c = C_SIN entonces
+                pinta_marca(x, yy, sin_clave, falso)
+                texto(v, x + 24, yy, "Sin contraseña: cualquiera que encienda el equipo", TINTA)
+                texto(v, x + 24, yy + 18, "podrá cambiarlo todo (no se aconseja)", ROJO)
+                si c = casilla entonces marco(v, x - 3, yy - 3, 24 + 8 * 49 + 8, 40, RESALTE) fin
+            sino
+                apagada := no solo_vale()
+                pinta_marca(x, yy, solo y solo_vale(), apagada)
+                si apagada entonces
+                    texto(v, x + 24, yy, "Entrar solo al encender (solo sin contraseña)", SUAVE)
+                sino
+                    texto(v, x + 24, yy, "Entrar solo al encender (sin elegir usuario)", TINTA)
+                fin
+                si c = casilla entonces marco(v, x - 3, yy - 3, 24 + 8 * 45 + 8, 22, RESALTE) fin
+            fin
         sino si c = C_TECLADO entonces
             rectángulo(v, X_CASILLA - 2, yy - 2, 262, ALTO_CASILLA + 4, PAPEL)
             si c = casilla entonces marco(v, X_CASILLA - 1, yy - 1, 258, ALTO_CASILLA + 2, borde) fin
@@ -157,11 +320,16 @@ módulo Asiste
             redondeado(v, ANCHO - 130, ALTO - 46, 108, 30, 6, 0x5FA6F2, 0x2C6FD0)
             texto_negrita(v, ANCHO - 104, ALTO - 39, "Aceptar", 0xFFFFFF)
         fin
+        si c = casilla o es_clave(c) entonces pinta_mayús() fin
     fin
 
     función pinta_aviso()
-        rectángulo(v, 16, ALTO - 44, ANCHO - 156, 32, PAPEL)
-        si aviso[0] <> 0 entonces texto(v, 20, ALTO - 38, aviso, ROJO) fin
+        rectángulo(v, 16, ALTO - 48, ANCHO - 156, 36, PAPEL)
+        si aviso[0] <> 0 entonces
+            ; (con su borde: no solo el color)
+            marco(v, 16, ALTO - 48, ANCHO - 156, 34, ROJO)
+            texto(v, 22, ALTO - 39, aviso, ROJO)
+        fin
     fin
 
     función pinta_cabeza(t: puntero a byte, t2: puntero a byte)
@@ -182,27 +350,39 @@ módulo Asiste
             concatenar(ln, nombre)
             concatenar(ln, "!")
             texto_negrita(v, 24, 90, ln, TINTA)
-            texto(v, 24, 122, "Sus datos están guardados en C:\\HISPA\\HISPA.INI.", TINTA)
-            texto(v, 24, 150, "La fecha, la hora y el teclado ya están puestos.", TINTA)
-            texto(v, 24, 178, "La medida de la pantalla se pone al arrancar: si la", TINTA)
-            texto(v, 24, 198, "ha cambiado, la verá la próxima vez que encienda.", TINTA)
-            texto(v, 24, 238, "En el menú Inicio están el Bloc de notas, la Consola", SUAVE)
-            texto(v, 24, 258, "y Mi equipo.", SUAVE)
+            texto(v, 24, 122, "Usted es el administrador de este equipo.", TINTA)
+            si con_clave_hecho entonces
+                texto(v, 24, 142, "Al encender se le pedirá su contraseña.", TINTA)
+            sino si solo entonces
+                texto(v, 24, 142, "Sin contraseña: entra solo al encender.", ROJO)
+            sino
+                texto(v, 24, 142, "Sin contraseña.", ROJO)
+            fin
+            texto(v, 24, 172, "Sus datos están guardados en C:\\HISPA\\HISPA.INI.", TINTA)
+            texto(v, 24, 192, "La fecha, la hora y el teclado ya están puestos.", TINTA)
+            texto(v, 24, 220, "La medida de la pantalla se pone al arrancar: si la", TINTA)
+            texto(v, 24, 240, "ha cambiado, la verá la próxima vez que encienda.", TINTA)
+            texto(v, 24, 278, "En el menú Inicio están el Bloc de notas, la Consola", SUAVE)
+            texto(v, 24, 298, "y Mi equipo; los usuarios, en Configuración.", SUAVE)
             redondeado(v, ANCHO - 132, ALTO - 48, 112, 34, 7, 0x123F85, 0x123F85)
             redondeado(v, ANCHO - 130, ALTO - 46, 108, 30, 6, 0x5FA6F2, 0x2C6FD0)
             texto_negrita(v, ANCHO - 104, ALTO - 39, "Empezar", 0xFFFFFF)
+            dice_campo()
             devolver
         fin
         pinta_cabeza("Bienvenido a Hispa-Pentium", "Unos datos para dejarlo a su gusto")
         texto(v, 24, fila_de(C_NOMBRE) + 4, "Su nombre:", TINTA)
+        texto(v, 24, fila_de(C_CLAVE1) + 4, "Contraseña:", TINTA)
+        texto(v, 24, fila_de(C_CLAVE2) + 4, "Otra vez:", TINTA)
         texto(v, 24, fila_de(C_EQUIPO) + 4, "Nombre del equipo:", TINTA)
-        texto(v, 24, fila_de(C_FECHA) + 4, "Fecha (día/mes/año):", TINTA)
-        texto(v, 24, fila_de(C_HORA) + 4, "Hora (horas:minutos):", TINTA)
+        texto(v, 24, fila_de(C_FECHA) + 4, "Fecha y hora:", TINTA)
+        texto(v, X_HORA - 12, fila_de(C_FECHA) + 4, "a", SUAVE)
         texto(v, 24, fila_de(C_TECLADO) + 4, "Teclado:", TINTA)
         texto(v, 24, fila_de(C_PANTALLA) + 4, "Pantalla:", TINTA)
         para c desde 0 hasta CASILLAS - 1 hacer pinta_casilla(c) fin
         texto(v, 24, fila_de(C_PANTALLA) + 34, "Tab: otra casilla   Espacio: cambiar   Intro: aceptar", SUAVE)
         pinta_aviso()
+        dice_campo()
     fin
 
     ; -------------------------------------------------------------------------
@@ -325,9 +505,56 @@ módulo Asiste
         devolver guarda("\\HISPA\\GRUB.CFG", nuevo_cfg)
     fin
 
+    ; las contraseñas, fuera de la memoria
+    función olvida_claves()
+        llenar(clave1, 72, 0)
+        llenar(clave2, 72, 0)
+        llenar(dirección(p.clave[0]), 128, 0)
+    fin
+
+    ; (CLAVES) el primer usuario, administrador, con su contraseña (el
+    ; núcleo: la 201, PU_PRIMERO). Falso (con su aviso) si no se ha podido
+    función crea_usuario(): bool
+        variable r, n: nat32
+        llenar(puntero(nat32(dirección(p))), tamaño(Pedido_usuario), 0)
+        p.orden := PU_PRIMERO
+        copiar_hasta(dirección(p.nombre[0]), nombre, 21)
+        n := 0
+        si no sin_clave entonces
+            n := longitud(clave1)
+            copiar_memoria(dirección(p.clave[0]), clave1, n)
+        fin
+        p.n_clave := n
+        p.admin := 1
+        si sin_clave y solo entonces p.entra_solo := 1 fin
+        r := pedir_usuarios(p)
+        llenar(puntero(nat32(dirección(p))), tamaño(Pedido_usuario), 0)
+        si no es_error(r) entonces
+            con_clave_hecho := n > 0
+            escribir("asistente: el primer usuario (", nombre, "), administrador")
+            si n > 0 entonces escribir(", con contraseña\n") sino si solo entonces escribir(", sin contraseña, entra solo\n") sino escribir(", sin contraseña\n") fin
+            devolver cierto
+        fin
+        si r = EN_USO entonces
+            ; (ya tiene usuarios: se llama otra vez al asistente; se cambian en Configuración)
+            escribir("asistente: este equipo ya tiene usuarios (USUARIOS.TXT): no se crea otro\n")
+            con_clave_hecho := falso
+            devolver cierto
+        fin
+        según r
+            caso YA_EXISTE: Textos32.copiar(aviso, "Ese nombre no vale (sin «|», «\\» ni «/»).")
+            caso NOMBRE_MALO: Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 6).")
+            caso MAL: Textos32.copiar(aviso, "No se puede resumir la contraseña (ARGON2.BIN).")
+            caso PROTEGIDO: Textos32.copiar(aviso, "No se puede guardar en el disco (C:\\HISPA).")
+            si no: Textos32.copiar(aviso, "No se ha podido crear el usuario.")
+        fin
+        escribir("asistente: no se ha podido crear el primer usuario (", texto_error(r), ")\n")
+        devolver falso
+    fin
+
     ; Aceptar: se comprueba, se guarda y se pone. Falso (con su aviso) si no vale.
     función acepta(): bool
-        variable f, h: nat32
+        variable f, h, i: nat32
         limpia(nombre)
         limpia(equipo)
         si nombre[0] = 0 entonces
@@ -335,12 +562,44 @@ módulo Asiste
             casilla := C_NOMBRE
             devolver falso
         fin
+        i := 0
+        mientras nombre[i] <> 0 hacer
+            si nombre[i] = '|' o nombre[i] = '\\' o nombre[i] = '/' entonces
+                Textos32.copiar(aviso, "El nombre no puede llevar «|», «\\» ni «/».")
+                casilla := C_NOMBRE
+                devolver falso
+            fin
+            i := i + 1
+        fin
+        si no sin_clave entonces
+            si clave1[0] = 0 entonces
+                Textos32.copiar(aviso, "Escriba su contraseña dos veces (o «Sin contraseña»).")
+                casilla := C_CLAVE1
+                devolver falso
+            fin
+            si longitud(clave1) < MIN_CLAVE entonces
+                Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 6 letras).")
+                casilla := C_CLAVE1
+                devolver falso
+            fin
+            si no iguales(clave1, clave2) entonces
+                Textos32.copiar(aviso, "Las dos contraseñas no son iguales.")
+                llenar(clave2, 72, 0)
+                casilla := C_CLAVE2
+                devolver falso
+            fin
+        fin
         si equipo[0] = 0 entonces Textos32.copiar(equipo, "HISPA") fin
         si no lee_fecha(f, h) entonces
             Textos32.copiar(aviso, "La fecha o la hora no valen (25/12/2026 y 18:30).")
             casilla := C_FECHA
             devolver falso
         fin
+        ; (CLAVES) el usuario antes que HISPA.INI: si no se puede, el
+        ; asistente sigue (y vuelve a salir en el arranque siguiente); nunca
+        ; queda un administrador sin la contraseña que se ha escrito
+        si no crea_usuario() entonces devolver falso fin
+        olvida_claves()
         si fecha_tocada entonces poner_reloj(f, h) fin
         poner_teclado(español)
         dd[0] := nat32(dirección(nombre[0]))
@@ -372,6 +631,31 @@ módulo Asiste
             poner_teclado(español)
         sino si c = C_PANTALLA entonces
             si atrás entonces modo := (modo + MODOS - 1) mod MODOS sino modo := (modo + 1) mod MODOS fin
+        sino si c = C_VER entonces
+            si no sin_clave entonces ver := no ver fin
+            pinta_casilla(C_CLAVE1)
+            pinta_casilla(C_CLAVE2)
+        sino si c = C_SIN entonces
+            sin_clave := no sin_clave
+            si sin_clave entonces
+                ; (sin contraseña: lo de antes, entrar solo, salvo que se quite)
+                olvida_claves()
+                ver := falso
+                solo := cierto
+            sino
+                solo := falso
+            fin
+            pinta_casilla(C_CLAVE1)
+            pinta_casilla(C_CLAVE2)
+            pinta_casilla(C_VER)
+            pinta_casilla(C_SOLO)
+        sino si c = C_SOLO entonces
+            si solo_vale() entonces
+                solo := no solo
+            sino
+                Textos32.copiar(aviso, "Con contraseña no se entra solo: marque antes «Sin contraseña».")
+                pinta_aviso()
+            fin
         fin
     fin
 
@@ -381,31 +665,58 @@ módulo Asiste
         casilla := c
         pinta_casilla(antes)
         pinta_casilla(casilla)
+        dice_campo()
+    fin
+
+    ; se escribe en una contraseña: ya no es «sin contraseña»
+    función escribe_clave()
+        si sin_clave entonces
+            sin_clave := falso
+            solo := falso
+            pinta_casilla(C_SIN)
+            pinta_casilla(C_SOLO)
+            pinta_casilla(C_VER)
+            pinta_casilla(C_CLAVE1)
+            pinta_casilla(C_CLAVE2)
+        fin
     fin
 
     ; da cierto cuando hay que acabar
     función tecla_pulsada(c: nat32): bool
         variable t: puntero a byte
-        variable n: nat32
+        variable n, k: nat32
         si hecho entonces devolver c = '\n' o c = ' ' o c = 27 fin
         si c = '\t' o c = TECLA_ABAJO entonces
             a_casilla((casilla + 1) mod CASILLAS)
-        sino si c = TECLA_ARRIBA entonces
+        sino si c = TECLA_MAYÚS_TAB o c = TECLA_ARRIBA entonces
             a_casilla((casilla + CASILLAS - 1) mod CASILLAS)
         sino si c = '\n' entonces
             aviso[0] := 0
             si acepta() entonces hecho := cierto fin
             pinta_todo()
-        sino si casilla <= C_HORA entonces
+        sino si es_de_escribir(casilla) entonces
             t := texto_de(casilla)
             n := longitud(t)
+            si es_clave(casilla) entonces escribe_clave() fin
             si c = 8 entonces
                 si n > 0 entonces t[n - 1] := 0 fin
-            sino si c >= ' ' y c < 0x100 y c <> '=' y n < cabe_en(casilla) entonces
+            sino si c = CTRL_V entonces
+                ; (CLAVES) pegar (la primera línea del portapapeles; en el
+                ; nombre y el equipo, sin «=»)
+                k := n
+                pega(t, cabe_en(casilla) + 1, k)
+                si no es_clave(casilla) entonces
+                    k := 0
+                    mientras t[k] <> 0 hacer
+                        si t[k] = '=' entonces t[k] := '-' fin
+                        k := k + 1
+                    fin
+                fin
+            sino si c >= ' ' y c < 0x100 y (c <> '=' o es_clave(casilla)) y n < cabe_en(casilla) entonces
                 t[n] := c
                 t[n + 1] := 0
             fin
-            si casilla >= C_FECHA entonces fecha_tocada := cierto fin
+            si casilla = C_FECHA o casilla = C_HORA entonces fecha_tocada := cierto fin
             pinta_casilla(casilla)
         sino si casilla = C_ACEPTAR entonces
             si c = ' ' entonces devolver tecla_pulsada('\n') fin
@@ -425,14 +736,17 @@ módulo Asiste
         fin
         si hecho entonces devolver falso fin
         para c desde 0 hasta C_PANTALLA hacer
-            si yy >= fila_de(c) - 2 y yy < fila_de(c) + ALTO_CASILLA + 2 y x >= X_CASILLA - 2 entonces
-                a_casilla(c)
-                si c = C_TECLADO entonces
-                    si (x < X_CASILLA + 120) <> español entonces cambia(c, falso) fin
-                    pinta_casilla(c)
-                sino si c = C_PANTALLA entonces
-                    cambia(c, falso)
-                    pinta_casilla(c)
+            si yy >= fila_de(c) - 3 y yy < fila_de(c) + ALTO_CASILLA + 2 y x >= x_de(c) - 3 y (c <> C_FECHA o x < X_HORA - 14) y (c <> C_HORA o x >= X_HORA - 14) entonces
+                si c = C_SIN o (c <> C_SOLO y c <> C_VER) o x < x_de(c) + 400 entonces
+                    a_casilla(c)
+                    si c = C_TECLADO entonces
+                        si (x < X_CASILLA + 120) <> español entonces cambia(c, falso) fin
+                        pinta_casilla(c)
+                    sino si c = C_PANTALLA o c = C_VER o c = C_SIN o c = C_SOLO entonces
+                        cambia(c, falso)
+                        pinta_casilla(c)
+                    fin
+                    devolver falso
                 fin
             fin
         fin
@@ -441,7 +755,7 @@ módulo Asiste
 
     función principal(): byte
         variable s: Suceso
-        variable f, h: nat32
+        variable f, h, visto: nat32
         v := ventana("Bienvenido a Hispa-Pentium", ANCHO, ALTO)
         si es_error(v) entonces
             escribir("asistente: no hay escritorio (o no hay memoria para la ventana)\n")
@@ -469,17 +783,29 @@ módulo Asiste
         fin
         escribir("asistente: el primer arranque\n")
         pinta_todo()
-        mientras suceso(v, s, cierto) hacer
-            si s.clase = EV_TECLA entonces
-                si tecla_pulsada(s.a) entonces devolver 0 fin
-            sino si s.clase = EV_RATÓN_BAJA entonces
-                si clic(ent32(s.a), ent32(s.b)) entonces devolver 0 fin
-            sino si s.clase = EV_TAMAÑO entonces
-                pinta_todo()
-            sino si s.clase = EV_CERRAR entonces
-                devolver 0
+        visto := tics()
+        mientras cierto hacer
+            si suceso(v, s, falso) entonces
+                si s.clase = EV_TECLA entonces
+                    si tecla_pulsada(s.a) entonces romper fin
+                sino si s.clase = EV_RATÓN_BAJA entonces
+                    si clic(ent32(s.a), ent32(s.b)) entonces romper fin
+                sino si s.clase = EV_TAMAÑO entonces
+                    pinta_todo()
+                sino si s.clase = EV_CERRAR entonces
+                    romper
+                fin
+            sino
+                dormir(5)
+                ; (Bloq Mayús no manda tecla: se mira cada cuarto de segundo)
+                si tics() - visto >= 25 entonces
+                    visto := tics()
+                    si (es_clave(casilla) y no hecho y bloq_mayús_puesto()) <> mayús_visto entonces pinta_mayús() fin
+                fin
             fin
         fin
+        olvida_claves()
+        campo_de_texto(v, 0, 0, 0, 0)
         devolver 0
     fin
 

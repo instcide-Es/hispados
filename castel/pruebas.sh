@@ -2411,6 +2411,12 @@ instalado() {
   done
   rm -f $Z/f.bin; mcopy -n -i $Z/vol.img ::LEEME.TXT $Z/f.bin > /dev/null 2>&1; cmp -s $Z/f.bin $K/LEEME.TXT || { bien=0; echo "distinto: LEEME.TXT de la raíz" >> $Z/fsck.txt; }
   if [ "${2:-}" = usb ]; then
+    # ((CLAVES, 0.8.17) ARGON2.BIN, el que resume las contraseñas, y USUARIOS.BIN, en \HISPA: sin
+    # él, «cuentas: no se puede poner en marcha ARGON2.BIN» y no se pone la contraseña del asistente)
+    for f in ARGON2.BIN USUARIOS.BIN; do
+      rm -f $Z/f.bin $Z/o.bin; mcopy -n -i $G/usb.img@@1M ::$f $Z/o.bin > /dev/null 2>&1; mcopy -n -i $Z/vol.img ::HISPA/$f $Z/f.bin > /dev/null 2>&1
+      { [ -s $Z/o.bin ] && cmp -s $Z/f.bin $Z/o.bin; } || { bien=0; echo "distinto o sin instalar: $f" >> $Z/fsck.txt; }
+    done
     # (instalado desde la memoria USB: si lleva la oficina, HVPRUN.BIN en \HISPA y lo suyo en \OFICINA)
     if mcopy -n -i $G/usb.img@@1M ::OFICINA/PLUMA.HVP $Z/o.bin > /dev/null 2>&1; then
       rm -f $Z/f.bin; mcopy -n -i $Z/vol.img ::OFICINA/PLUMA.HVP $Z/f.bin > /dev/null 2>&1; cmp -s $Z/f.bin $Z/o.bin || { bien=0; echo "distinto: OFICINA/PLUMA.HVP" >> $Z/fsck.txt; }
@@ -2641,21 +2647,29 @@ for hc in xhci ehci; do
   espera_a "asistente: el primer arranque" 50 $Z/a$hc.sal; sleep 1.5
   monz "screendump $G/a1$hc.ppm" 0.6
   if [ $hc = xhci ]; then
-    # el nombre, el del equipo, la hora (las 07:45), el teclado como está y la pantalla a 1024 x 600
-    teclas shift-c a r l o s tab backspace backspace backspace backspace backspace shift-t o s h i b a tab tab backspace backspace backspace backspace backspace 0 7 shift-dot 4 5 tab tab right
+    # el nombre, (CLAVES) la contraseña dos veces («clave12»), Tab por «Mostrar», «Sin contraseña» y
+    # «Entrar solo», el del equipo, la hora (las 07:45), el teclado como está y la pantalla a 1024 x 600
+    teclas shift-c a r l o s tab c l a v e 1 2 tab c l a v e 1 2 tab tab tab tab backspace backspace backspace backspace backspace shift-t o s h i b a tab tab backspace backspace backspace backspace backspace 0 7 shift-dot 4 5 tab tab right
     monz "screendump $G/a2$hc.ppm" 0.6
-    teclas ret; sleep 2
+    teclas ret; sleep 8
+    # la pantalla de entrada pide la contraseña que se acaba de poner: una mala no, la buena sí
+    monz "screendump $G/a5$hc.ppm" 0.6
+    teclas m a l a ret; sleep 6; teclas c l a v e 1 2 ret; sleep 6
     monz "screendump $G/a3$hc.ppm" 0.6
     teclas ret; sleep 1
     monz "mouse_move -360 285" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 1
     monz "screendump $G/a4$hc.ppm" 0.6
   else
-    # con el ratón: clic en «de EE. UU.», se teclea el nombre (con el teclado de EE. UU. ya puesto) y clic en Aceptar
-    monz "mouse_move 30 12" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 0.6
-    monz "mouse_move -100 -136" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 0.6
+    # con el ratón: (CLAVES) clic en «Sin contraseña» (a sabiendas; con ella, «Entrar solo al encender»
+    # se marca), clic en «de EE. UU.», se teclea el nombre (con el teclado de EE. UU. ya puesto) y clic
+    # en Aceptar. (La ventana, por dentro, empieza en 88, 86; la flecha, en el centro: 400, 300; los
+    # saltos, de 127 como mucho)
+    monz "mouse_move -127 -2" 0.2; monz "mouse_move -127 -2" 0.2; monz "mouse_move -26 0" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 0.6
+    monz "mouse_move 103 48" 0.2; monz "mouse_move 103 48" 0.2; monz "mouse_move 104 49" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 0.6
+    monz "mouse_move -34 -88" 0.2; monz "mouse_move -33 -88" 0.2; monz "mouse_move -33 -89" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 0.6
     teclas shift-a n a shift-semicolon
     monz "screendump $G/a2$hc.ppm" 0.6
-    monz "mouse_move 150 266" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 2
+    monz "mouse_move 87 121" 0.2; monz "mouse_move 87 121" 0.2; monz "mouse_move 86 122" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 3
     monz "screendump $G/a3$hc.ppm" 0.6
   fi
   monz quit 0.5; wait $QPID 2> /dev/null; QPID=
@@ -2667,25 +2681,34 @@ for hc in xhci ehci; do
   mira "$que: el primer arranque desde el disco: el núcleo lo lee (C:, FAT32), el escritorio a 800 x 600 y el asistente (de \\HISPA)" \
     "^disco 0: QEMU HARDDISK, 2048 MB, FAT32 (SATA)\.$" "^escritorio: en marcha, 800 x 600 con 32 bits por punto (el modo lo ha dejado puesto el cargador)" \
     "^escritorio: lanzo .HISPA.ASISTE.BIN" "asistente: el primer arranque$"
-  miracap "$que: el asistente del primer arranque, en su ventana: el nombre, el equipo, la fecha y la hora, el teclado y la pantalla" a1$hc \
-    negrita 114 64 122 72 "Bienvenido a Hispa-Pentium" texto 112 164 120 172 "Su nombre:" texto 290 198 298 206 "HISPA" texto 112 266 120 274 "Hora (horas:minutos):" \
-    texto 292 334 300 342 "800 x 600" negrita 454 427 462 435 "Aceptar"
+  miracap "$que: el asistente del primer arranque, en su ventana: el nombre, (CLAVES) la contraseña dos veces con «Mostrar la contraseña» y «Sin contraseña», el equipo, la fecha y la hora, el teclado y la pantalla" a1$hc \
+    negrita 114 64 122 72 "Bienvenido a Hispa-Pentium" texto 112 164 120 172 "Su nombre:" texto 100 186 140 206 "Contraseña:" texto 100 220 140 238 "Otra vez:" \
+    texto 280 250 330 270 "Mostrar la contraseña" texto 130 280 170 300 "Sin contraseña: cualquiera que encienda el equipo" \
+    texto 280 360 300 380 "HISPA" texto 100 394 130 412 "Fecha y hora:" texto 282 462 302 480 "800 x 600" negrita 570 520 600 545 "Aceptar"
   volumen $Z/d$hc.img 2048; sano=$?
   rm -f $Z/ini.txt $Z/cfg.txt; mcopy -n -i $Z/vol.img ::HISPA/HISPA.INI $Z/ini.txt > /dev/null 2>&1; mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1
   if [ $hc = xhci ]; then
-    miracap "el asistente, con el teclado: el nombre, el equipo, la hora y la pantalla (Tab de casilla en casilla; la flecha cambia la medida)" a2$hc \
-      texto 290 164 298 172 "Carlos" texto 290 198 298 206 "Toshiba" texto 290 266 298 274 "07:45" texto 292 334 300 342 "1024 x 600"
-    miracap "al aceptar: «Todo listo», con el saludo; y el reloj de la barra ya marca la hora puesta (el reloj del PC)" a3$hc \
-      negrita 154 98 162 106 "Todo listo" negrita 112 176 120 184 "¡Hola, Carlos!" negrita 454 427 462 435 "Empezar" negrita 740 570 760 584 "07:45"
+    miracap "el asistente, con el teclado: el nombre, la contraseña (con puntos), el equipo, la hora y la pantalla (Tab de casilla en casilla; la flecha cambia la medida)" a2$hc \
+      texto 290 164 298 172 "Carlos" texto 280 360 300 380 "Toshiba" texto 400 394 420 412 "07:45" texto 282 462 302 480 "1024 x 600"
+    if grep -q "^asistente: el primer usuario (Carlos), administrador, con contraseña$" $S && grep -q "cuentas: primer usuario: «Carlos», administrador, con contraseña (en el asistente del primer arranque)$" $S \
+      && grep -q "^entrada: contraseña que no vale$" $S && grep -q "^cuentas: entra Carlos (el usuario 1)$" $S; then
+      ok "(CLAVES) el primer usuario es el administrador, con la contraseña escrita dos veces (Argon2id); la pantalla de entrada la pide: una mala no entra, la buena sí"
+    else ko "(CLAVES) el asistente no crea el administrador con contraseña, o la entrada no la pide:"; grep "asistente:\|cuentas:\|entrada:" $S | sed 's/^/        /' | head -8; fi
+    miracap "(CLAVES) tras aceptar, la pantalla de entrada: «Contraseña de Carlos»" a5$hc negrita 100 200 700 400 "Contraseña de Carlos:"
+    miracap "al entrar: «Todo listo», con el saludo y «Usted es el administrador»; y el reloj de la barra ya marca la hora puesta (el reloj del PC)" a3$hc \
+      negrita 154 98 162 106 "Todo listo" negrita 112 176 120 184 "¡Hola, Carlos!" texto 100 200 400 220 "Usted es el administrador de este equipo." negrita 570 520 600 545 "Empezar" negrita 740 570 760 584 "07:45"
     miracap "el menú Inicio saluda con el nombre («Hola, Carlos») y dice la versión; LEEME.TXT, en los documentos" a4$hc \
       negrita 54 104 62 112 "Hola, Carlos" texto 54 122 62 130 "Hispa-Pentium, versión $VERSION_BASE" negrita 256 159 264 167 "Mis documentos" texto 38 246 46 254 Naves
     if grep -q "asistente: guardado HISPA.INI (Carlos, Toshiba)$" $S && [ "$(tr -d '\r' < $Z/ini.txt | tr '\n' '|')" = "[hispa]|usuario=Carlos|equipo=Toshiba|teclado=es|modo=1024x600|" ] \
-      && grep -q "^set modo=1024x600x32,1024x600,auto$" $Z/cfg.txt && [ "$(grep -c '^set modo=' $Z/cfg.txt)" = 1 ] && [ $sano = 0 ]; then
-      ok "lo guardado: C:\\HISPA\\HISPA.INI (usuario, equipo, teclado y modo) y la medida de la pantalla en el menú de arranque (GRUB.CFG); el disco, sano"
+      && grep -q "^set modo=1024x600x32,1024x600,auto$" $Z/cfg.txt && [ "$(grep -c '^set modo=' $Z/cfg.txt)" = 1 ] && [ $sano = 0 ] \
+      && mcopy -n -i $Z/vol.img ::HISPA/USUARIOS.TXT - 2> /dev/null | grep -q '^u=1|A|0|0|CARLOS|Carlos|argon2id\$12288\$3\$[0-9a-f]\{32\}\$[0-9a-f]\{64\}'; then
+      ok "lo guardado: C:\\HISPA\\HISPA.INI (usuario, equipo, teclado y modo), la medida de la pantalla en el menú de arranque (GRUB.CFG) y (CLAVES) USUARIOS.TXT con Carlos, administrador, con su contraseña resumida (Argon2id); el disco, sano"
     else ko "el asistente no deja bien HISPA.INI o GRUB.CFG:"; cat $Z/ini.txt | sed 's/^/        /'; grep "set modo" $Z/cfg.txt | sed 's/^/        /'; sed 's/^/        /' $Z/fsck.txt | head -4; grep "asistente:" $S | sed 's/^/        /' | head -4; echo "        (fsck: $sano)"; fi
     # el segundo arranque: ya sin asistente, a 1024 x 600 y con el saludo
     desde_disco $Z/d$hc.img $Z/b$hc.sal
     espera_a "escritorio: en marcha" 50 $Z/b$hc.sal; sleep 3
+    # ((CLAVES) la pantalla de entrada: su contraseña)
+    espera_a "entrada: la pantalla de entrada" 20 $Z/b$hc.sal; sleep 1; teclas c l a v e 1 2 ret; sleep 6
     monz "mouse_move -472 285" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 1
     monz "screendump $G/b1$hc.ppm" 0.6
     monz quit 0.5; wait $QPID 2> /dev/null; QPID=
@@ -2695,9 +2718,13 @@ for hc in xhci ehci; do
       ok "el segundo arranque: sin asistente, el escritorio a 1024 x 600 (la medida elegida, puesta por GRUB) y el menú Inicio con el saludo"
     else ko "el segundo arranque no sale como se dejó:"; grep "escritorio" $S | sed 's/^/        /' | head -4; sed 's/^/        /' $G/cap.txt | head -4; fi
   else
-    miracap "el asistente, con el ratón: clic en «de EE. UU.» cambia el teclado en el momento (la tecla de la eñe da «:»), y clic en Aceptar" a2$hc \
-      texto 290 164 298 172 "Ana:"
-    miracap "y queda «Todo listo» con su saludo" a3$hc negrita 154 98 162 106 "Todo listo" negrita 112 176 120 184 "¡Hola, Ana:!"
+    miracap "el asistente, con el ratón: (CLAVES) clic en «Sin contraseña» (las contraseñas, apagadas; «Entrar solo al encender», marcado), clic en «de EE. UU.» cambia el teclado en el momento (la tecla de la eñe da «:»), y clic en Aceptar" a2$hc \
+      texto 290 164 298 172 "Ana:" texto 380 186 520 210 "(sin contraseña)" texto 130 322 170 340 "Entrar solo al encender (sin elegir usuario)"
+    miracap "y queda «Todo listo» con su saludo (sin contraseña: entra sola, como ha elegido)" a3$hc negrita 154 98 162 106 "Todo listo" negrita 112 176 120 184 "¡Hola, Ana:!" texto 100 220 450 240 "Sin contraseña: entra solo al encender."
+    if grep -q "^asistente: el primer usuario (Ana:), administrador, sin contraseña, entra solo$" $S && grep -q "^cuentas: entra Ana: (el usuario 1)$" $S \
+      && mcopy -n -i $Z/vol.img ::HISPA/USUARIOS.TXT - 2> /dev/null | grep -q '^u=1|A|0|1|ANA|Ana:|.$'; then
+      ok "(CLAVES) sin contraseña, a sabiendas: Ana:, administradora, sin contraseña y entrando sola (USUARIOS.TXT)"
+    else ko "(CLAVES) el asistente sin contraseña no deja la cuenta como se ha elegido:"; grep "asistente:\|cuentas:" $S | sed 's/^/        /' | head -6; mcopy -n -i $Z/vol.img ::HISPA/USUARIOS.TXT - 2> /dev/null | sed 's/^/        /'; fi
     if grep -q "asistente: guardado HISPA.INI (Ana:, HISPA)$" $S && grep -q "^teclado=us" $Z/ini.txt && grep -q "^modo=800x600" $Z/ini.txt && grep -q "^set modo=800x600x32,800x600,auto$" $Z/cfg.txt; then
       ok "lo guardado con el ratón: el teclado de EE. UU. y la pantalla como estaba"
     else ko "el asistente, con el ratón, no guarda lo elegido:"; cat $Z/ini.txt | sed 's/^/        /'; fi
@@ -6323,14 +6350,18 @@ if grep -q "conectando con «HispaPrueba» (\.\.\.:00:04" $S; then ko "al arranc
 # arranca QEMU: con la máquina cargada, a los 8 s aún no estaba y el clic iba a nadie)
 cp $Wf/d.img $Wf/v.img
 CAPTURAS=$G MEMORIA=64 DISCO=$Wf/v.img ARRANQUE="escritorio conred" MODULOS= $AQUI/nucleo32/probar.sh "" ":hasta 120 1 escritorio: paso: en marcha" ":pausa 8" ":captura wf1" ":clic 720 583" ":pausa 4" ":captura wf2" \
-  ":clic 300 187" ":pausa 1" ":clic 227 347" ":escribe clave de prueba" ":pausa 1" ":captura wf3" ":clic 150 397" ":pausa 8" ":captura wf4" > $Wf/esc.sal 2>&1
+  ":clic 300 187" ":pausa 1" ":clic 227 347" ":escribe clave de prueba" ":pausa 1" ":captura wf3" ":tecla caps_lock" ":pausa 1" ":captura wf3c" ":tecla caps_lock" \
+  ":tecla tab" ":tecla spc" ":pausa 1" ":captura wf3b" ":clic 150 397" ":pausa 8" ":captura wf4" > $Wf/esc.sal 2>&1
 S=$Wf/esc.sal
 mira "el escritorio: RED.BIN y WIFI.BIN en marcha; un clic en el icono de la red abre la ventana del Wi-Fi (REDWIFI.BIN), y se conecta desde ella" \
   "^red: la red va por el Wi-Fi$" "^escritorio: lanzo .REDWIFI.BIN" "^wifi: 802.11: CONECTADO a «HispaPrueba»$" "red: DHCP: IP 192.168.77.10"
 miracap "el icono del Wi-Fi sin conectar: las cuatro rayitas huecas y un aspa (la forma, no solo el color)" wf1 rgb 727 584 4F9BE6 rgb 712 586 4F9BE6 rgb 711 574 14336A
 miracap "la ventana del Wi-Fi: cómo está, las redes (con la señal y la seguridad) y «Usar»" wf2 negrita 135 85 150 100 "Wi-Fi: sin conectar" \
   negrita 100 125 120 145 "Redes a la vista" texto 160 155 175 170 "Vecina vieja" texto 160 178 175 195 "HispaPrueba" texto 530 178 560 195 "WPA2" negrita 100 438 120 455 "Usar:"
-miracap "la contraseña, con asteriscos (y la red elegida, en azul con su flecha)" wf3 texto 108 336 120 355 "************" notexto 100 330 350 360 "clave" rgb 400 190 1D4ED8
+miracap "la contraseña, con asteriscos (y la red elegida, en azul con su flecha); (CLAVES) al lado, «Mostrar la contraseña» sin marcar" wf3 texto 108 336 120 355 "************" notexto 100 330 350 360 "clave" rgb 400 190 1D4ED8 \
+  texto 270 330 330 360 "Mostrar la contraseña"
+miracap "(CLAVES) con Bloq Mayús puesto: «Bloq Mayús está puesto», junto al rótulo de la contraseña (con su borde)" wf3c texto 180 300 420 335 "Bloq Mayús está puesto"
+miracap "(CLAVES) Tab y Espacio en «Mostrar la contraseña»: se ve lo escrito («clave de prueba»: Carlos, en el Acer, «no sé qué contraseña estoy poniendo»)" wf3b texto 100 330 260 360 "clave de prueba"
 miracap "conectada: arriba «Conectado a», la señal, el canal y la IP; en la lista, «conectada»; y en la bandeja, las cuatro rayitas llenas" wf4 negrita 135 85 150 100 "Conectado a" \
   texto 210 103 230 118 "dBm, canal 6; IP 192.168.77.10" texto 580 178 600 195 "conectada" rgb 727 584 FFFFFF rgb 712 586 FFFFFF
 # Configuración (el menú del tapiz) > Red y Wi-Fi (PANEL: el Panel de control,

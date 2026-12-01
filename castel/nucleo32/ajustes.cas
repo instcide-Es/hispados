@@ -17,7 +17,7 @@
 ; =============================================================================
 módulo Ajustes
 
-    importar Fat, Unidades, Consola
+    importar Fat, Unidades, Consola, Textos32
 
     público constante MAX_NOMBRE = 24
     público variable usuario: arreglo [MAX_NOMBRE] de byte
@@ -75,6 +75,31 @@ módulo Ajustes
         si saca("teclado=", t, 8) entonces pon_teclado(t[0] <> 'u') fin
         hay_ajustes := cierto
         devolver cierto
+    fin
+
+    ; (CLAVES, 0.8.17) el primer arranque en la consola de texto (sin el
+    ; asistente del escritorio: entrada.cas): HISPA.INI con el nombre, el
+    ; equipo «HISPA» y el teclado que hay. Falso si no se puede escribir
+    público función guarda_ajustes_primeros(nombre: puntero a byte): bool
+        variable m, n, k: nat32
+        variable t: arreglo [120] de byte
+        si no instalado() entonces devolver falso fin
+        copiar(t, "[hispa]\r\nusuario=")
+        n := longitud(t)
+        k := 0
+        mientras nombre[k] <> 0 y n < 100 hacer
+            t[n] := nombre[k]
+            n := n + 1
+            k := k + 1
+        fin
+        t[n] := 0
+        si teclado_español() entonces concatenar(t, "\r\nequipo=HISPA\r\nteclado=es\r\n") sino concatenar(t, "\r\nequipo=HISPA\r\nteclado=us\r\n") fin
+        m := abrir_archivo(del_sistema, "\\HISPA\\HISPA.INI", PARA_CREAR)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := longitud(t)
+        k := escribir_archivo(m, t, n)
+        cerrar_archivo(m)
+        devolver k = n
     fin
 
 fin Ajustes.

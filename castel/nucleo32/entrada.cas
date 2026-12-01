@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Entrada
 
-    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Textos32, Formato, Mem32
+    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Ajustes, Fat, Unidades, Textos32, Formato, Mem32
 
     público constante E_SIGUE = 0               ; (lo que dice atiende_entrada)
     público constante E_DENTRO = 1              ; ha entrado alguien
@@ -718,6 +718,94 @@ módulo Entrada
                     llenar(clave, 128, 0)
                 fin
             fin
+        fin
+        devolver 0
+    fin
+
+    ; (CLAVES, 0.8.17) ¿dice que sí? (S, s o Sí)
+    función dice_sí(w: puntero a byte): bool
+        devolver w[0] = 'S' o w[0] = 's'
+    fin
+
+    ; (CLAVES, 0.8.17) EL PRIMER ARRANQUE EN LA CONSOLA DE TEXTO: lo instalado
+    ; sin HISPA.INI ni usuarios, arrancado sin escritorio (la entrada de
+    ; modo texto del menú del disco). Lo mismo que el asistente del
+    ; escritorio, en texto: el nombre y la contraseña dos veces (al menos 6
+    ; letras; el teclado español: ñ, \, @...), o sin contraseña si se dice
+    ; que sí a sabiendas, y entonces si entra solo al encender. Crea HISPA.INI
+    ; y el primer usuario, ADMINISTRADOR (Usuario.crea_primer_usuario), y
+    ; entra. Da su número (0 si no se ha hecho)
+    público función primer_usuario_en_texto(): nat32
+        variable nombre: arreglo [40] de byte
+        variable w: arreglo [8] de byte
+        variable solo: bool
+        variable r, i: nat32
+        variable cu: puntero a Cuenta
+        si no instalado() o hay_ajustes o (hay_cuentas y no implícitas) entonces devolver 0 fin
+        escribir("entrada: el primer arranque de lo instalado, en la consola de texto: el primer usuario\n")
+        escribir("\nBienvenido a Hispa-Pentium. Es el primer arranque del sistema instalado.\n")
+        escribir("Vamos a crear su usuario: será el ADMINISTRADOR del equipo (el que puede\n")
+        escribir("instalar programas y cambiar el sistema).\n")
+        mientras cierto hacer
+            escribir("\nSu nombre (de 1 a 20 letras): ")
+            lee_línea_texto(nombre, MAX_NOMBRE_C)
+            ; (sin los espacios de los lados)
+            i := longitud(nombre)
+            mientras i > 0 y nombre[i - 1] = ' ' hacer
+                i := i - 1
+                nombre[i] := 0
+            fin
+            i := 0
+            mientras nombre[i] = ' ' hacer i := i + 1 fin
+            si i > 0 entonces copiar(nombre, dirección(nombre[i])) fin
+            si nombre[0] = 0 o no nombre_vale(nombre, 0) entonces
+                imprimir1("%s\n", nat32(texto_rp(RP_NOMBRE)))
+                seguir
+            fin
+            solo := falso
+            si bloq_mayús() entonces escribir("(Ojo: Bloq Mayús está puesto.)\n") fin
+            escribir("Su contraseña (al menos 6 letras; Intro sola: sin contraseña): ")
+            si no lee_clave_texto(0, c1, 128, n1) entonces
+                limpia_formulario()
+                seguir
+            fin
+            si n1 = 0 entonces
+                escribir("SIN contraseña, cualquiera que encienda el equipo podrá cambiarlo todo\n")
+                escribir("(no se aconseja). ¿Seguro que no quiere contraseña? (S/N): ")
+                lee_línea_texto(w, 8)
+                si no dice_sí(w) entonces seguir fin
+                escribir("¿Entrar solo al encender, sin elegir usuario? (S/N): ")
+                lee_línea_texto(w, 8)
+                solo := dice_sí(w)
+            sino si n1 < MIN_CLAVE_PRIMERO entonces
+                imprimir1("%s\n", nat32(texto_rp(RP_CORTA)))
+                limpia_formulario()
+                seguir
+            sino
+                escribir("Otra vez, para comprobarla: ")
+                si no lee_clave_texto(0, c2, 128, n2) o n1 <> n2 o comparar_memoria(c1, c2, n1) <> 0 entonces
+                    escribir("Las dos contraseñas no son iguales. Otra vez.\n")
+                    limpia_formulario()
+                    seguir
+                fin
+            fin
+            si no guarda_ajustes_primeros(nombre) entonces
+                imprimir1("%s\n", nat32(texto_rp(RP_DISCO)))
+                limpia_formulario()
+                devolver 0
+            fin
+            lee_ajustes()
+            si n1 > 0 entonces escribir("Un momento (se resume la contraseña)...\n") fin
+            r := crea_primer_usuario(nombre, c1, n1, solo, "en la consola de texto", falso)
+            limpia_formulario()
+            imprimir1("%s\n", nat32(texto_rp(r)))
+            cu := por_nombre(nombre)
+            si r = RP_HECHO y cu <> nulo entonces
+                imprimir1("Hecho: %s es el administrador de este equipo.\n", nat32(dirección(cu.nombre[0])))
+                abre_sesión(cu.id)
+                devolver cu.id
+            fin
+            si r <> RP_NOMBRE y r <> RP_CORTA entonces devolver 0 fin
         fin
         devolver 0
     fin

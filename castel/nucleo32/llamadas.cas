@@ -132,6 +132,7 @@ módulo Llamadas
     público constante DATO_ALTO_LIBRE = 14      ; (explorador) lo alto de la pantalla sin la barra de tareas ni el dock
     público constante DATO_TERMINAL = 15        ; (REPRODUCTOR) 1 si el programa escribe en un terminal (la Consola, SSH)
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj lo ha pillado corriendo (lo que gasta)
+    público constante DATO_BLOQ_MAYÚS = 19      ; (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (un núcleo de antes da un error: no se avisa)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión (el 7 de la 0.8.7; un núcleo de antes da un error)
 
     público constante SIGUE = 0xFFFFFF00        ; lo que da acabada() si la tarea no ha acabado
@@ -334,6 +335,7 @@ módulo Llamadas
     público constante PU_QUITA = 2
     público constante PU_CAMBIA = 3
     público constante PU_CLAVE = 4
+    público constante PU_PRIMERO = 5            ; (CLAVES, 0.8.17) solo ASISTE.BIN: el primer usuario, administrador (mientras no hay USUARIOS.TXT)
 
     ; cuántos usuarios hay (0: ninguno, el sistema sin instalar: todo como antes)
     público función hay_usuarios(): nat32

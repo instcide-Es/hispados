@@ -25,7 +25,7 @@ módulo UredWifi
 
     modelo usuario
 
-    importar Llamadas, Controles, Textos32, Formato, Mem32
+    importar Llamadas, Controles, Textos32, Formato, Mem32, CampoClave
 
     ; ---- las órdenes de WIFI.BIN (wifi.h) ----
     constante WO_ESTADO = 1
@@ -80,6 +80,7 @@ módulo UredWifi
     constante ID_USAR = 10                      ; 10, 11 y 12: Automático, Cable, Wi-Fi
     constante ID_CERRAR = 13
     constante ID_RECORDAR = 14
+    constante ID_VER = 15                       ; (CLAVES, 0.8.17) «Mostrar la contraseña»
 
     variable est: Estado_wifi
     variable hay_servicio: bool
@@ -89,6 +90,7 @@ módulo UredWifi
     variable primera: ent32                     ; la primera de la lista que se ve
     variable clave: arreglo [72] de byte
     variable autom: bool = cierto
+    variable ver_clave: bool                    ; (CLAVES, 0.8.17) la contraseña, en claro
     variable recordar: bool = cierto            ; «Recordar la red» (si no, no se guarda en WIFI.INI)
     variable aviso: arreglo [160] de byte
     variable preferir: nat32 = 0xFF
@@ -750,7 +752,12 @@ módulo UredWifi
             fin
             yy := yy + lista_al + 4 * E
             ; la contraseña y conectar sola
-            yy := yy + campo(ID_CLAVE, LA, yy, 30 * LA, "Contraseña (si la pide)", clave, cierto) + 4 * E
+            ; ((CLAVES, 0.8.17) con «Mostrar la contraseña» al lado, el aviso de
+            ; Bloq Mayús junto al rótulo y Ctrl+V: campoclave.cas; en la misma
+            ; altura que antes)
+            si foco = ID_CLAVE y bloq_mayús_puesto() entonces aviso_mayús(LA + ancho_negrita("Contraseña (si la pide)") + 2 * LA, yy) fin
+            yy := yy + campo(ID_CLAVE, LA, yy, 30 * LA, "Contraseña (si la pide)", clave, no ver_clave) + 4 * E
+            casilla(ID_VER, 33 * LA, yy - 4 * E - alto_caja() + (alto_caja() - LT) div 2, MOSTRAR, ver_clave)
             x := casilla(ID_AUTO, LA, yy, "Conectar automáticamente", autom)
             casilla(ID_RECORDAR, LA + x + 2 * LA, yy, "Recordar la red", recordar)
             yy := yy + LT + 4 * E
@@ -824,6 +831,8 @@ módulo UredWifi
                     si autom entonces r := 1 fin
                     pide(WO_AUTO, r, 0, 0, redes[elegida].ssid_n)
                 fin
+            caso ID_VER:
+                ver_clave := no ver_clave
             caso ID_RECORDAR:
                 recordar := no recordar
                 si no recordar entonces copiar(aviso, "No se guardará: habrá que escribir la contraseña cada vez.") fin
@@ -876,7 +885,7 @@ módulo UredWifi
                 conecta()
                 devolver falso
             fin
-            campo_tecla(clave, 64, c)
+            clave_tecla(clave, 64, c)        ; ((CLAVES) Ctrl+V pega)
             devolver falso
         fin
         si foco = ID_LISTA entonces
