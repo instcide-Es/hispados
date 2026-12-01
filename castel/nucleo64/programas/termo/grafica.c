@@ -223,6 +223,13 @@ void gr_pinta(lienzo *l, const grafica *g, int x, int y, int an, int al)
 		}
 		if (g->limite > GR_NO / 2 && g->limite > mx)
 			mx = g->limite;
+		/* (las temperaturas: 20 grados por lo menos, que un grado no parezca un salto) */
+		if (g->ns && g->s[0].unidad && !strcmp(g->s[0].unidad, "°C") && mx - mn < 20) {
+			float c = (mx + mn) / 2;
+
+			mn = c - 10;
+			mx = c + 10;
+		}
 		{
 			/* de 4 tramos redondos (5, 10, 20, 25, 50... por tramo) */
 			static const float pasos[] = { 1, 2, 2.5f, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000 };
