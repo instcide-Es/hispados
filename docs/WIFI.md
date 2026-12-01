@@ -540,6 +540,40 @@ la radio, sino el cartero del núcleo (`red.cas`), que mezclaba los pedidos de
 `WIFI.BIN` y de `DESCARGA` cuando coincidían (docs/PENTIUM.md, «El hueco de
 un pedido se coge de una vez»).
 
+**La velocidad de una descarga (0.8.18).** En el Acer One 10 las descargas
+por Wi-Fi iban a 150-400 KB/s. Para medirlo sin la tableta, el servidor del
+punto de acceso de mentira admite `/v/KBITS`: el aire va a esa velocidad
+**con el reloj de verdad** (manda según el tiempo que pasa, no según las
+vueltas que da `WIFI.BIN`; lo que no cabe en la cola de 16 K de la tarjeta
+se pierde), y QEMU se arranca con KVM (sin él manda el procesador emulado y
+no se ve nada). Con la RTL8723BS contra su modelo, el aire a 20 Mbit/s (2440
+K/s de tope) y una memoria USB de 400 escrituras por segundo salían 368-456
+K/s; ahora, 2025-2042. Lo que había, por orden de peso:
+
+1. **El disco, no el Wi-Fi.** `DESCARGA` escribía cada trozo que llegaba (de
+   1 a 8 K, sin cuadrar con los sectores): cinco o seis órdenes al disco por
+   trozo. Ahora junta 32 K y los escribe de una vez, cuadrados a sector.
+2. **Quien espera al disco no soltaba el procesador.** Los controladores
+   (ATA, AHCI, xHCI, EHCI, SDHCI) esperan al aparato mirándolo sin parar, y
+   se comían sus 10 ms de turno: `WIFI.BIN` corría una vez cada 2 o 3 tics y
+   la cola de la tarjeta (16 K: 6 ms a 20 Mbit/s) se desbordaba. Ahora ceden
+   (`Tareas.espera_cediendo`).
+3. **`WIFI.BIN` dormía un tic** a las tres vueltas sin tramas. Con tráfico
+   (algo en los últimos 50 ms) ya no duerme: cede y vuelve a mirar.
+4. **Un ACK por segmento**: ahora, por tandas (uno cada 4 y los que queden
+   al acabar la tanda de tramas).
+5. De paso: el reloj en µs del núcleo se quedaba mal medido si el primer tic
+   llegaba tarde (`mmreloj.cas`), y de ahí que las medidas salieran de dos
+   maneras (2 MB/s unas arrancadas y 0,8 otras).
+
+Para verlo en un equipo de verdad: `DESCARGAR` dice al acabar `(N K/s; la
+red X s, el disco Y s)`; `WIFI.LOG`, cada 5 s con tráfico, el `ritmo:` del
+servicio (vueltas, intercambios con `RED.BIN`, esperas de un tic, el mayor
+rato sin mirar la tarjeta) y, con la Realtek, cómo va su cola de recepción
+(las lecturas con algo, y cuántas sin aviso de la controladora); y el
+registro de `RED.BIN` (`RED.LOG` con `Registro=SI`), los segmentos de TCP
+que han llegado desordenados o repetidos.
+
 ## Prueba en el equipo de verdad
 
 `tools/mkprueba_wifi.sh carpeta` hace, a partir de `build/hispados-usb.img`,
@@ -642,6 +676,13 @@ registro nuevo lleva el estado del vídeo en cada paso).
 - 802.11n (MCS, agregación) y 5 GHz: el controlador de la radio ya los lleva.
 - La clave de grupo TKIP (routers en modo mixto WPA/WPA2).
 - Usar la interrupción de la tarjeta cuando se sepa que su línea es solo suya.
+- **Más velocidad (tras la 0.8.18):** el escalado de la ventana de TCP (hoy
+  32 K sin escalar: con 40 ms de ida y vuelta, el tope son 800 K/s) junto
+  con guardar lo que llega desordenado (hoy se tira y la otra punta lo manda
+  otra vez); prioridad para los servicios (`WIFI.BIN`, `RED.BIN`) frente a
+  quien solo gasta procesador (con turnos de 10 ms y una cola de 16 K, el
+  techo del Wi-Fi por SDIO está cerca de 20 Mbit/s); y el cifrado CCMP por
+  la tarjeta (hoy, por software).
 - Probar en un equipo de verdad la **BCM4313** (PCI `14E4:4727`): desde el
   24/11/2026 lleva su PHY LCN (`phy_lcn.c` y `phytbl_lcn.c` de Linux 5.10,
   ISC, sin tocar) y pasa la prueba del modelo (`chip_sim 4313`), pero no
