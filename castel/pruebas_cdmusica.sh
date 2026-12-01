@@ -303,13 +303,14 @@ done
 # ---- 4 bis. lo que cuesta, en un Atom de QEMU (como la parte 36: -cpu n270
 # -icount shift=0, mil millones de instrucciones por segundo; el tiempo del
 # invitado es el de esas instrucciones): la pista 1 (20 s) con cada formato ----
-for v in "flac:/formato flac" "mp3:/formato mp3" "mp3_320:/formato mp3 /calidad 320" "shine:/motor shine" "ogg:/formato ogg"; do
+# (con COPIARCD_KVM, no: es para medir con KVM; esto ya lo mide la vuelta sin él)
+[ -z "$ACEL" ] && for v in "flac:/formato flac" "mp3:/formato mp3" "mp3_320:/formato mp3 /calidad 320" "shine:/motor shine" "ogg:/formato ogg"; do
   n=${v%%:*}; l=${v#*:}
   cc_disco || return
   cc_lector || { ko "lector_usb.py no arranca"; return; }
   cc_usbcd
   ESCRIBE=1 DISCO=$Y/d.img MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes QEMU_MAS="-cpu n270 -icount shift=0,sleep=off $USBCD" \
-    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "reproduce /copiar $l /pistas 1 /destino c:\\musica /sinred" ":hasta 1500 1 veces lo que dura" ":pausa 2" > $Y/atom_$n.sal 2>&1
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":hasta 600 1 Escriba AYUDA" ":pausa 3" "reproduce /copiar $l /pistas 1 /destino c:\\musica /sinred" ":hasta 1500 1 veces lo que dura" ":pausa 2" > $Y/atom_$n.sal 2>&1
   cc_para
   tr -d '\r' < $Y/atom_$n.sal > $Y/atom_$n.txt
   if grep -q "COPIAR: hecho" $Y/atom_$n.txt; then
