@@ -248,6 +248,29 @@ x_sense:
         pop cx
         pop di
         pop si
+        call sense_cambio
+        ret
+
+; Lo que ha contestado el lector («sense») ¿es «atención» (06: disco
+; cambiado, o el lector reiniciado) o «no preparado» (02: sin disco, la
+; bandeja abierta, el disco cogiendo velocidad)? Entonces la tabla guardada
+; ya no vale: no se espera a que caduque por el reloj (que además solo
+; cuenta 16 bits: a la hora justa de leerla, la del disco de antes se daba
+; por reciente). No cambia registros ni banderas.
+sense_cambio:
+        pushf
+        push ax
+        mov al, [cs:sense+2]
+        and al, 0x0F
+        cmp al, 6
+        je .fuera
+        cmp al, 2
+        jne .r
+.fuera:
+        mov byte [cs:toc_unit], 0xFF
+.r:
+        pop ax
+        popf
         ret
 
 ; xcmd con los reintentos de un lector de verdad: tras un cambio de disco

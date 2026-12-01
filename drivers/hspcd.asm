@@ -556,6 +556,7 @@ atapi_sense:
         call delay400
         call wait_nbsy
 .r:
+        call sense_cambio           ; (disco cambiado: la tabla de pistas, fuera)
         mov dword [cs:pkt], 0x28    ; dejar el paquete de lectura
         pop es
         pop di
