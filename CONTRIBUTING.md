@@ -3,7 +3,7 @@
 ¡Gracias por pasarte! La familia Hispa-DOS la hace hoy muy poca gente y **cualquier ayuda cuenta**, también si no sabes programar.
 *English speakers: see [the short version below](#english).*
 
-La familia, de más antiguo a más moderno: **Hispa-8086** (PC, XT y AT), **Hispa-386** e **Hispa-486** (DOS compatible con MS-DOS 6.22, con Hispa Ventanas), **Hispa-Pentium** (núcleo propio de 32 bits escrito en Castel, gama Windows XP) e **Hispa-64** (los PC de hoy; ya hay una versión de pruebas, la 0.13.3, en su rama `hispa64`). **Castel** es nuestro lenguaje de programación, en español. El estado de cada uno, al día: [hispados.es/estado.html](https://hispados.es/estado.html).
+La familia, de más antiguo a más moderno: **Hispa-8086** (PC, XT y AT), **Hispa-386** e **Hispa-486** (DOS compatible con MS-DOS 6.22, con Hispa Ventanas), **Hispa-Pentium** (núcleo propio de 32 bits escrito en Castel, gama Windows XP) e **Hispa-64** (los PC de hoy; ya hay una versión de pruebas, la 0.14, en su rama `hispa64`). **Castel** es nuestro lenguaje de programación, en español. El estado de cada uno, al día: [hispados.es/estado.html](https://hispados.es/estado.html).
 
 ## Sin programar
 
