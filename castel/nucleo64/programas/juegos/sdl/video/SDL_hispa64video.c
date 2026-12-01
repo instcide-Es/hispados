@@ -14,7 +14,12 @@
  *  - el ratón, la rueda, el foco, cerrar y el tamaño;
  *  - la pantalla completa (HV_P_COMPLETA: sin marco ni barra, la pantalla
  *    entera) y el puntero escondido (HV_FORMA_OCULTO).
- * Sin OpenGL: el renderer de SDL por software. */
+ * Sin OpenGL: el renderer de SDL por software.
+ * [0.14] Con lo de U2 de h64-estable (hv.h): si lo ha arrancado VENTANAS
+ * (HV_ENTORNO), la ventana es una ranura de su bloque y los puntos, un memfd
+ * sellado que se le pasa por su socket (como so_hispa64.c de la oficina);
+ * si no, por lo común, con /dev/shm/hv-PID-N. Antes se llamaban
+ * «/hv-PID-sN» y el VENTANAS de la 0.14 (buf_suyo) no los ponía. */
 #include "../../SDL_internal.h"
 
 #ifdef SDL_VIDEO_DRIVER_HISPA64
@@ -24,7 +29,12 @@
 #include <signal.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdio.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include "SDL_video.h"
@@ -51,10 +61,96 @@ typedef struct {
 	size_t largo;
 	char buf[48];
 	int botones;		/* los del ratón que ya ha visto SDL */
+	int ranura;		/* [0.14] la de hv_bloque, o -1 (un hueco de los de antes) */
 } H64_Ventana;
 
 static hv_control *ctl;
 static int n_bufs;
+
+/* [0.14, U2] lo propio con VENTANAS: su socket y su bloque (hv.h) */
+#ifndef F_ADD_SEALS
+#define F_ADD_SEALS 1033
+#define F_SEAL_SEAL 1
+#define F_SEAL_SHRINK 2
+#define F_SEAL_GROW 4
+#endif
+static int hv_sock = -1;
+static hv_bloque *blq;
+static int v2_mirado;
+
+static void conecta_v2(void)
+{
+	const char *e;
+	int s, m, ti;
+	unsigned long long marca;
+	struct stat st;
+	socklen_t l = sizeof ti;
+	hv_bloque *b;
+
+	if (v2_mirado)
+		return;
+	v2_mirado = 1;
+	e = getenv(HV_ENTORNO);
+	if (!e || sscanf(e, "%d,%d,%llx", &s, &m, &marca) != 3)
+		return;
+	if (fstat(m, &st) || st.st_size != (off_t)sizeof(hv_bloque) ||
+	    getsockopt(s, SOL_SOCKET, SO_TYPE, &ti, &l) || ti != SOCK_SEQPACKET)
+		return;
+	b = mmap(0, sizeof *b, PROT_READ | PROT_WRITE, MAP_SHARED, m, 0);
+	if (b == MAP_FAILED)
+		return;
+	if (b->magia != HV_MAGIA2 || b->marca != marca) {
+		munmap(b, sizeof *b);
+		return;
+	}
+	close(m);
+	fcntl(s, F_SETFD, FD_CLOEXEC);
+	blq = b;
+	hv_sock = s;
+}
+
+static int manda_msg(Uint32 tipo, int ranura, Uint32 gen, int an, int al, int fd)
+{
+	hv_msg m;
+	struct iovec io;
+	struct msghdr mh;
+	union {
+		struct cmsghdr c;
+		char b[CMSG_SPACE(sizeof(int))];
+	} u;
+
+	SDL_memset(&m, 0, sizeof m);
+	m.tipo = tipo;
+	m.ranura = ranura;
+	m.gen = gen;
+	m.an = an;
+	m.al = al;
+	io.iov_base = &m;
+	io.iov_len = sizeof m;
+	SDL_memset(&mh, 0, sizeof mh);
+	mh.msg_iov = &io;
+	mh.msg_iovlen = 1;
+	if (fd >= 0) {
+		struct cmsghdr *c;
+
+		SDL_memset(&u, 0, sizeof u);
+		mh.msg_control = u.b;
+		mh.msg_controllen = sizeof u.b;
+		c = CMSG_FIRSTHDR(&mh);
+		c->cmsg_level = SOL_SOCKET;
+		c->cmsg_type = SCM_RIGHTS;
+		c->cmsg_len = CMSG_LEN(sizeof(int));
+		SDL_memcpy(CMSG_DATA(c), &fd, sizeof fd);
+	}
+	for (;;) {
+		ssize_t r = sendmsg(hv_sock, &mh, MSG_NOSIGNAL | (fd < 0 ? MSG_DONTWAIT : 0));
+
+		if (r >= 0)
+			return 1;
+		if (errno != EINTR)
+			return fd < 0 && errno == EAGAIN;
+	}
+}
 
 static int conecta(void)
 {
@@ -76,6 +172,10 @@ static int conecta(void)
 
 static void avisa(void)
 {
+	if (hv_sock >= 0) {
+		manda_msg(HV_M_AVISO, 0, 0, 0, 0, -1);
+		return;
+	}
 	__sync_fetch_and_add(&ctl->aviso, 1);
 	hv_despierta(&ctl->aviso);
 }
@@ -96,7 +196,42 @@ static int pon_bufer(H64_Ventana *v, int an, int al)
 	int fd;
 	Uint32 *p;
 
-	SDL_snprintf(nombre, sizeof nombre, "/hv-%d-s%d", (int)getpid(), ++n_bufs);
+	if (v->ranura >= 0) {
+		/* [0.14, U2] un memfd, sellado, por el socket */
+		fd = (int)syscall(SYS_memfd_create, "hv", 3 /* MFD_CLOEXEC | MFD_ALLOW_SEALING */);
+		if (fd < 0)
+			return 0;
+		if (ftruncate(fd, (off_t)l) || fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)) {
+			close(fd);
+			return 0;
+		}
+		p = mmap(0, l, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+		if (p == MAP_FAILED) {
+			close(fd);
+			return 0;
+		}
+		SDL_memset(p, 0, l);
+		if (!manda_msg(HV_M_BUFER, v->ranura, v->h->gen + 1, an, al, fd)) {
+			close(fd);
+			munmap(p, l);
+			return 0;
+		}
+		close(fd);
+		if (v->px)
+			munmap(v->px, v->largo);
+		v->px = p;
+		v->an = an;
+		v->al = al;
+		v->largo = l;
+		v->buf[0] = 0;
+		v->h->buf[0] = 0;
+		v->h->an = an;
+		v->h->al = al;
+		__sync_fetch_and_add(&v->h->gen, 1);
+		return 1;
+	}
+	/* (los nombres que acepta VENTANAS: /hv-PID-N, N en cifras) */
+	SDL_snprintf(nombre, sizeof nombre, "/hv-%d-%d", (int)getpid(), ++n_bufs);
 	fd = shm_open(nombre, O_CREAT | O_EXCL | O_RDWR, 0600);
 	if (fd < 0)
 		return 0;
@@ -114,7 +249,8 @@ static int pon_bufer(H64_Ventana *v, int an, int al)
 	SDL_memset(p, 0, l);	/* (negro mientras el juego pinta) */
 	if (v->px) {
 		munmap(v->px, v->largo);
-		shm_unlink(v->buf);
+		if (v->buf[0])
+			shm_unlink(v->buf);
 	}
 	v->px = p;
 	v->an = an;
@@ -147,14 +283,29 @@ static int H64_CreateSDLWindow(_THIS, SDL_Window *window)
 		an = ctl->pant_an;
 	if (al > ctl->pant_al)
 		al = ctl->pant_al;
-	for (i = 0; i < HV_MAX; i++)
-		if (__sync_bool_compare_and_swap(&ctl->v[i].estado, HV_LIBRE, HV_TOMADA))
-			break;
-	if (i >= HV_MAX) {
-		SDL_free(v);
-		return SDL_SetError("no quedan ventanas");
+	conecta_v2();
+	v->ranura = -1;
+	if (blq) {
+		/* [0.14, U2] una ranura LIBRE de su bloque (la que no tenga otra ventana suya) */
+		for (i = 0; i < HV_RANURAS; i++)
+			if (__sync_bool_compare_and_swap(&blq->v[i].estado, HV_LIBRE, HV_TOMADA))
+				break;
+		if (i >= HV_RANURAS) {
+			SDL_free(v);
+			return SDL_SetError("no quedan ventanas");
+		}
+		v->h = &blq->v[i];
+		v->ranura = i;
+	} else {
+		for (i = 0; i < HV_MAX; i++)
+			if (__sync_bool_compare_and_swap(&ctl->v[i].estado, HV_LIBRE, HV_TOMADA))
+				break;
+		if (i >= HV_MAX) {
+			SDL_free(v);
+			return SDL_SetError("no quedan ventanas");
+		}
+		v->h = &ctl->v[i];
 	}
-	v->h = &ctl->v[i];
 	SDL_memset((void *)&v->h->pide, 0, sizeof(hv_ventana) - offsetof(hv_ventana, pide));
 	v->h->pid = getpid();
 	SDL_strlcpy(v->h->titulo, window->title ? window->title : "SDL", sizeof v->h->titulo);
@@ -226,7 +377,8 @@ static void H64_DestroyWindow(_THIS, SDL_Window *window)
 	pide(v, HV_P_CIERRA);
 	if (v->px) {
 		munmap(v->px, v->largo);
-		shm_unlink(v->buf);
+		if (v->buf[0])
+			shm_unlink(v->buf);
 	}
 	SDL_free(v);
 	window->driverdata = NULL;

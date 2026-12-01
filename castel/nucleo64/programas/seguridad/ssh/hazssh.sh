@@ -36,7 +36,7 @@ compila() {   # FUENTE OBJETO [más]
 }
 compila "$SEG/comun/hispa_posix.c" "$O/hispa_posix.o"
 compila "$N/hispac/cripto.c" "$O/cripto.o"
-compila "$N/ssh/ssh.c" "$O/ssh.o"
+compila "$N/ssh/ssh.c" "$O/ssh.o" '-DVERSION="SSH-2.0-Hispa64_1.0"'
 compila "$MC/monocypher.c" "$O/monocypher.o" -w
 compila "$MC/monocypher-ed25519.c" "$O/monocypher-ed25519.o" -w
 compila "$AQUI/llaves.c" "$O/llaves.o"

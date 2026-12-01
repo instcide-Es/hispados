@@ -10,7 +10,9 @@
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
 
+#ifndef VERSION		/* (Hispa-64 pone la suya: hazssh.sh, -DVERSION) */
 #define VERSION "SSH-2.0-HispaPentium_1.0"
+#endif
 
 /* ---- escribir y leer mensajes ---- */
 void sb_inicia(struct sbuf *b, u8 *d, u32 cabe) { b->d = d, b->n = 0, b->cabe = cabe, b->mal = 0; }
