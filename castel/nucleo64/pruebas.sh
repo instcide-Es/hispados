@@ -1583,6 +1583,20 @@ PY
   teclas8 '{ctrl-g}'; paso8 "^cuentas: cuadro «Guardar como»" 20
   sleep 1; teclas8 'libro{intro}'; paso8 "^cuentas: guardado " 20
   teclas8 '{alt-f4}'; paso8 "ventana fuera «libro" 20
+  # [accesorios 64] la Calculadora y el Bloc de notas desde el menú Inicio, con el
+  # teclado español (ñ, \, @ y €); el Bloc guarda en el disco FAT32 (Guardar como:
+  # nota.txt, el nombre de serie)
+  acc8=1
+  pasoa8() { if ! espera8 "$1" "$2"; then acc8=0; echo "  (accesorios: no llega «$1»)"; fi; }
+  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «CALCULADORA»" 10; raton8 100 "$(y_inicio "$S8" CALCULADORA)" clic; pasoa8 "^calculadora: lista" 60
+  sleep 2; teclas8 '12+30='; pasoa8 "^calculadora: pantalla 42$" 15
+  sleep 1; foto8 calculadora
+  teclas8 '{alt-f4}'; pasoa8 "^calculadora: adiós" 20
+  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «BLOC»" 10; raton8 100 "$(y_inicio "$S8" BLOC)" clic; pasoa8 "^bloc: lista" 60
+  sleep 2; teclas8 'Año ñ \ @ €{ctrl-g}'; pasoa8 "^bloc: cuadro «Guardar como»" 20
+  sleep 1; teclas8 '{intro}'; pasoa8 "^bloc: guardado " 20
+  sleep 1; foto8 bloc
+  teclas8 '{alt-f4}'; pasoa8 "^bloc: adiós" 20
   # salir del escritorio: la consola otra vez; cls la borra y el cursor se ve
   raton8 50 783 clic; sleep 0.5; raton8 100 735 clic; paso8 "fuera; la pantalla vuelve a la consola" 20
   paso8 "^/> " 10; sleep 1; foto8 consola
@@ -1649,6 +1663,15 @@ PY
       ok "[Agenda 64] en el anfitrión: $(tail -1 "$T/agenda64.txt")"
     else ko "[Agenda 64] en el anfitrión: $(grep 'MAL' "$T/agenda64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/agenda64.txt")"; fi
   fi
+  # [accesorios 64] en Hispa-64 (lo de arriba) y en el anfitrión (Linux, ASan y
+  # UBSan: programas/accesorios/pruebas_accesorios.sh)
+  NA8=$(mtype -i "$T/e8fat.img" ::/DOCUMENT/nota.txt 2> /dev/null)
+  if [ "$acc8" = 1 ] && [ "$NA8" = 'Año ñ \ @ €' ] && [ "$(r oscuros "$T/e8-calculadora.ppm" 100 100 900 500)" -gt 1000 ]; then
+    ok "[accesorios 64] en Hispa-64: la Calculadora desde el menú Inicio (12+30= da 42, con el teclado) y el Bloc de notas (escrito «$NA8» y guardado en FAT32: DOCUMENT/nota.txt)"
+  else ko "[accesorios 64] en Hispa-64: nota.txt «$NA8»; $(grep -E '^(calculadora|bloc): (lista|pantalla|guardado|aviso)' <<< "$V8" | tail -4 | paste -sd '|')"; fi
+  if nice bash "$AQUI/programas/accesorios/pruebas_accesorios.sh" "$T/accesorios64" > "$T/accesorios64.txt" 2>&1; then
+    ok "[accesorios 64] en el anfitrión: $(tail -1 "$T/accesorios64.txt" | sed 's/^== //') (la Calculadora, el Reloj y su vigía, el Mapa de caracteres, el Bloc de notas con su recuperación, el Lector de PDF con los formularios)"
+  else ko "[accesorios 64] en el anfitrión: $(grep 'MAL' "$T/accesorios64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/accesorios64.txt")"; fi
   # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; el CMOS en hora local), no la UTC
   RB8=$(grep -o '^VENTANAS: la barra: el reloj, las [0-9][0-9]:[0-9][0-9]$' <<< "$V8" | head -1 | grep -o '[0-9:]*$')
   RV8=0

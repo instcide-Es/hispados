@@ -201,7 +201,14 @@ static struct {
 	{ "Navegador (páginas web)", "/NAVEGADOR" },
 	{ "Pluma (textos)", "/PLUMA" },
 	{ "Cuentas (hojas de cálculo)", "/CUENTAS" },
-	{ "Notas (bloc de notas)", "/NOTAS" },
+	/* [accesorios 64] el Lector de PDF y el Bloc de notas (programas/lector, programas/bloc) */
+	{ "Lector de PDF", "/LECTOR" },
+	{ "Bloc de notas", "/BLOC" },
+	{ "Notas (las rápidas)", "/NOTAS" },
+	/* [accesorios 64] (programas/accesorios) */
+	{ "Calculadora", "/CALCULADORA" },
+	{ "Reloj y calendario", "/RELOJ" },
+	{ "Mapa de caracteres", "/CARACTERES" },
 	/* [h64-terminal] el Terminal (las órdenes en una ventana, con pestañas) */
 	{ "Terminal (órdenes)", "/TERMINAL" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */

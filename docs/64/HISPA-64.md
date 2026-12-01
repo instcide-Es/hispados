@@ -8716,3 +8716,203 @@ no lee el tema); el campo oculto de `ui.c` (el Correo y la Agenda ponen los
 puntos ellos mismos); Escudo para los adjuntos cuando llegue a Hispa-64;
 OAuth2; el HTML por Ladybird sin scripts (ahora, el visor propio de
 `html.c`).
+## Los accesorios de Hispa-64 (30/11/2026, rama `h64-accesorios`)
+
+*(El número de la sección se pone al juntar: las ramas `h64-oficina` (36) y
+`h64-estable` (37) llevan las suyas.)*
+
+La tanda 3 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64
+(«mejoradas, dignas de x64»): los accesorios de Pentium (Calculadora, Reloj
+y Mapa de caracteres, en Castel de 32 bits: `ucalc.cas`, `ureloj.cas`,
+`ucaract.cas`), el Bloc de notas (`bloc*.cas`) y un **Lector de PDF con
+ventana**, que Hispa-64 no tenía (solo la orden PDF; Ladybird no abre PDF).
+No se han traducido línea a línea: están escritos otra vez en C, con la cara
+de la Oficina 64 (rama `h64-oficina`: el tema claro y oscuro, la cinta, la
+letra a la escala, los iconos de una tinta), aprovechando la lógica de los de
+Pentium (los festivos, el formato de los lenguajes del Bloc, Myers para
+comparar, el motor de Hispa-PDF tal cual). La rama sale de `h64-oficina`
+(1036cb6b), que sale de `hispa64` (d9f23464).
+
+### Lo común (`programas/accesorios/ap.c`)
+
+- La ventana, el tema y la letra de los ajustes de la oficina (los mismos
+  para todos: `hoy_inicia`); `--oscuro` y `--claro` para esa vez.
+- La cinta: con pestañas y botones (Bloc y Lector) o **sencilla** (solo las
+  pestañas, que son los modos, y los rápidos: Calculadora, Reloj, Mapa). Los
+  rápidos de todos: A−, A+, oscuro, «☰» (el menú del programa) y la ayuda
+  (F1). Ctrl+Tab y Alt con la letra, la pestaña siguiente.
+- Un cuadro a la vez (el aviso, la pregunta de dos o tres botones, «Acerca
+  de»), con lo de detrás atenuado; la barra de estado con el aviso y la
+  ayuda de lo que tiene el ratón encima; los ajustes de cada programa en
+  `$HOME/.config/<programa>/` (escritos a otro y renombrados).
+- **La DejaVu Sans entera** (`ap_letras.c`): las letras de la oficina están
+  recortadas a Europa occidental (no tienen √, π, ☰, ⌫, el griego ni el
+  cirílico). Los accesorios cargan delante la de la unidad (`/DEJAVU.TTF`,
+  unas 5.900 letras, que ya usaba el Navegador; si no está, la ponen
+  `hazaccesorios.sh`), sin meter 750 KB en cada programa.
+- Dos piezas nuevas para la biblioteca común (`oficina/comun`, para juntar
+  con `h64-oficina`):
+  - `avisa.c`: **las notificaciones**. Hasta que VENTANAS sepa pintarlas
+    (el globo abajo a la derecha del plan, sección 3), una ventana pequeña
+    centrada con su icono de una forma (la campana, el reloj de arena, la
+    exclamación), el título, el texto y dos botones; suena con SONAR
+    (`AVISO.WAV`), otra vez cada 5 s si se pide.
+  - `archivo_hoy.c`: **el cuadro de abrir y guardar** de hoy: los sitios a
+    la izquierda (Documentos, Casa, Descargas, los discos `/sata*`, `/usb*`,
+    `/nvme*`), las carpetas primero y con «▸», el nombre, el tipo.
+
+### La Calculadora (CALCULADORA)
+
+Cuatro modos (las pestañas): **Estándar** (de bolsillo: de izquierda a
+derecha, 2 + 3 × 4 = 20), **Científica** (con la prioridad de siempre: 2 + 3
+× 4 = 14, paréntesis, sen/cos/tan y sus inversas en grados o radianes, log,
+ln, 10ˣ, eˣ, xʸ, ʸ√x, n!, |x|, π, e, Exp; la cuenta entera a la vista),
+**Oficina** (los euros con dos decimales redondeados como en el comercio, la
+**cinta** que se copia, se guarda en Documentos y se borra, **+IVA** y
+**−IVA** con el 21, 10, 4 o 0 % y la cuota a la vista, la **retención** del
+15 %) y el **Conversor de unidades** (longitud, superficie —con la fanega y
+el jornal—, volumen y cocina —cucharada, taza, vaso—, masa, temperatura,
+velocidad, tiempo, datos —kB y KiB—, energía, potencia, presión, ángulo y
+consumo de combustible; el valor en todas las unidades a la vez).
+El **historial** de cada «=» (se pulsa y vuelve ese número). Las cuentas son
+**decimales** (`decimal.c`: mantisa de 18 cifras, 128 bits por dentro): 0,1 +
+0,2 = 0,3; lo que no es exacto (senos, logaritmos), con long double y 16
+cifras, y los ángulos de siempre exactos (sen 30° = 0,5; tan 90°, «No
+existe»). Todo con el teclado (las teclas de la de Pentium; Ctrl+C y Ctrl+V,
+la memoria con Ctrl). Nada solo por el color: la memoria se ve con su valor
+(«M = 12»), Inv y los grados con su rótulo, la tecla encendida con su raya.
+
+### El Reloj (RELOJ)
+
+- **Reloj**: con agujas y en cifras, la fecha larga, la semana ISO, el día del
+  año, la zona (UTC+1, «horario de verano»), el festivo de hoy o el próximo,
+  la alarma que viene.
+- **Calendario**: el mes con las semanas; los festivos de España de la tabla
+  de `festivos.cas` (los nacionales, los de cada comunidad con sus listas de
+  2026 y 2027 y las reglas de siempre para los demás años, los locales de
+  Albinyana; la comunidad y el municipio se eligen; los propios, en
+  `festivos.txt`), marcados con su letra **N**, **C** o **L** y en negrita; hoy,
+  con marco grueso; la lista del mes a la derecha.
+- **Alarmas**: las que se quieran (una hora, un nombre, unos días o una vez),
+  con un interruptor que dice «Sí» o «No». **Suenan aunque el Reloj esté
+  cerrado**: las vigila `RELOJ --vigia`, un proceso pequeño sin ventana que
+  arranca el Reloj cuando hay alguna encendida, duerme hasta la siguiente
+  (mira el archivo cada 20 s por si cambian) y, a su hora, avisa con la
+  notificación («Parar» o «Posponer 10 min»); las de una vez se apagan solas,
+  y cuando no queda ninguna se va. Uno solo a la vez (`vigia.pid`).
+- **Cronómetro** con vueltas (la mejor y la peor, con su palabra) que se copian.
+- **Cuenta atrás** con lo de siempre a un clic (1, 3, 5, 10, 15, 30 min, 1 h) y
+  el anillo que se vacía; si se cierra el Reloj con ella en marcha, la sigue
+  el vigía.
+- **Mundo**: la hora de las ciudades elegidas (75 en la tabla, `zonas.c`), con
+  su horario de verano (las reglas de la UE, EE. UU., Chile, Australia, Nueva
+  Zelanda, Israel y Egipto: Hispa-64 no lleva la base de las zonas), la
+  diferencia, si allí es hoy, mañana o ayer, y de día o de noche (con un sol
+  o una luna y la palabra).
+
+### El Mapa de caracteres (CARACTERES)
+
+Todas las letras de la DejaVu Sans (5.822), por bloques de Unicode con su
+nombre en español, y «Usados hace poco». **Buscar mientras se escribe**: por
+el nombre en español («eñe», «flecha a la derecha», «euro», «alfa
+minúscula», hechos por `haznombres.py` como `hazcaract.py` de Pentium), por
+el de Unicode en inglés («rightwards arrow»), por el código («U+00F1») o por
+la letra misma; lo más parecido, primero. La elegida, en grande, con su
+código, sus octetos en UTF-8, cómo se escribe en HTML y **con el teclado
+español** («AltGr + E», «´ y luego A»). «Para copiar»: Intro o doble clic
+van juntando letras, y «Copiar todo».
+
+### El Bloc de notas (BLOC)
+
+Más allá de NOTAS (que se queda: lo usan las pruebas de las etapas 8 y 13):
+**pestañas** (con «•» si hay cambios; × para cerrar, + para otra), **buscar y
+reemplazar** con mayúsculas o sin ellas, la palabra entera y **expresiones
+regulares** de POSIX (Ctrl+R; \1 a \9 y & al reemplazar; «3 de 12»; lo
+encontrado recuadrado y subrayado), **los colores de cada lenguaje** con las
+tablas `.LEN` de Pentium (C, Castel, Python, JavaScript, HTML, CSS, INI,
+BAT, NASM, BASIC; y las propias en `$HOME/.config/bloc/lenguajes/`): las
+claves y los tipos además en negrita, los comentarios en cursiva; **UTF-8**
+(y los de Latin-1/Windows-1252, que se abren bien y se guardan como
+estaban), el BOM, LF o CRLF; **comparar** con otra pestaña o con un archivo
+(una pestaña de solo leer con «−» y «+» delante de cada línea y F7 para ir
+de un cambio a otro); el **guardado automático**: a los 5 s de dejar de
+escribir (o al minuto seguido) una copia de cada pestaña con cambios en
+`recupera/` de la carpeta de la oficina, sin tocar el archivo, y **recuperar**
+la vez siguiente si se cerró de golpe; deshacer y rehacer por palabras, los
+números de línea, sangrar varias líneas, mayúsculas/minúsculas, ordenar,
+quitar los espacios del final, ir a una línea, la fecha (F5), la letra del
+texto con Ctrl+rueda. Los atajos de hoy (Ctrl+N, O, S, W, F, H, A) y los de
+Pluma (Ctrl+G, B, L, E). Lo que no hace todavía: abrir archivos grandes sin
+cargarlos enteros (hasta 64 MB, enteros) y partir las líneas largas.
+
+### El Lector de PDF (LECTOR)
+
+Con el motor de Hispa-PDF (`castel/nucleo32/pdf`, sin cambiar: su pintor, su
+texto, su cifrado; sus `fmt`, `dice`... se compilan con otro nombre para no
+chocar con los de la oficina, `lector/puente.c` da lo que pide su `so.h`).
+Las páginas una detrás de otra (la rueda, las flechas, RePág/AvPág, arrastrar
+con el ratón), el zoom (al ancho, página entera, de 25 a 400 %, Ctrl+rueda),
+**girar la vista**; a la izquierda las **miniaturas** (la de ahora con marco
+grueso) o el **índice** (`/Outlines`, con los destinos con nombre); **buscar
+en todo el documento** (sin mayúsculas ni tildes; recuadrado y subrayado en
+la página, «1 de 2 · página 2»); **imprimir** (el PDF tal cual a la impresora
+de IPP de siempre, con IMPRIMIR); copiar el texto de la página; las
+propiedades; los PDF con contraseña (la pide). Y **rellenar los formularios
+sencillos** (`formulario.c`): los campos de texto, las casillas y los botones
+de opción del `/AcroForm` se ven recuadrados de punteado, se pulsan y se
+escribe (Tab, el siguiente); al guardar, una **actualización incremental**:
+el PDF de antes tal cual y detrás los objetos cambiados, cada campo de texto
+con su aspecto `/AP` hecho aquí (Helvetica, WinAnsi), `/NeedAppearances` y una
+tabla nueva con `/Prev` (también si la de antes es un flujo, PDF 1.5). Los
+PDF cifrados no se guardan (se dice por qué).
+
+### Lo que toca fuera de lo suyo
+
+- `ventanas.c` (VENTANAS): cinco entradas más en el menú Inicio (Lector de
+  PDF, Bloc de notas, Calculadora, Reloj y calendario, Mapa de caracteres;
+  «Notas» pasa a «Notas (las rápidas)»), `N_PROGS` 10. Sale solo lo que está
+  en la unidad.
+- `hazventanas.sh` llama a `accesorios/hazaccesorios.sh`; `imagen.sh` los pone
+  en la imagen del usuario.
+
+### Cómo se ha probado
+
+- **En el anfitrión** (`programas/accesorios/pruebas_accesorios.sh`, con ASan
+  y UBSan; lo pasa la batería, en la etapa 8): **20 bien y 0 mal**. Las
+  cuentas (0,1 + 0,2; la de bolsillo y la científica; el %, entre cero, sen
+  30°, 2^10, ³√27, Exp), el IVA y la cinta (12,345 + 7,25 = 19,60), el
+  conversor; los festivos (Cataluña 2026: 14; Madrid 2027) y los relojes del
+  mundo con su verano (Nueva York, Sídney y Santiago el 22/11/2026); una
+  alarma nueva con el teclado y el vigía que la hace sonar y se va; la cuenta
+  atrás que sigue el vigía; el cronómetro y sus vueltas (con «pasa» del
+  guion); buscar en el Mapa por «eñe», «U+20AC», «rightwards arrow», «alfa»;
+  en el Bloc, comparar, los colores de C, escribir con ñ, \, @ y € y guardar,
+  reemplazar todos con una expresión (\1), la copia a los 5 s, el cierre de
+  golpe y «Recuperar»; el Lector: rellenar el formulario con la tabla clásica
+  y con la de flujo (`qpdf --check` sin quejas y `pdftotext` lee el nombre con
+  tildes de su aspecto), el índice, buscar, la ventana. Salieron y se
+  arreglaron: el nombre del cuadro de guardar no se sustituía al escribir
+  (el foco iba a otro control), el vigía posponía la cuenta atrás con el
+  título de una alarma, un grupo de botones de opción se escribía antes de
+  tener su /V, los avisos de `longjmp` (-Wclobbered).
+- **En Hispa-64 de verdad** (la etapa 8 de `pruebas.sh`): la Calculadora y el
+  Bloc desde el menú Inicio, con el teclado español del monitor de QEMU (12+30=
+  da 42; «Año ñ \ @ €» guardado en el disco FAT32): pasado aparte, con lo
+  mismo que la etapa 8, en QEMU con KVM (todo bien, y el menú Inicio con las
+  nueve opciones y «Consola» en su sitio). La batería entera no se ha podido
+  pasar en verde: el VPS iba a carga 25-30 (producción) y en el PC de
+  Albinyana el usuario no puede abrir `/dev/kvm` (sin KVM, con TCG, las
+  pruebas de tiempos se pasan del plazo: 104 bien y 6 mal al pararla, ninguna
+  de los accesorios; y el trampolín, por su NASM más nuevo).
+- **Las capturas** para Carlos (`capturas_accesorios.sh`: QEMU, UEFI, 1280 × 800,
+  claro y oscuro): `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Accesorios-64/`.
+
+### Lo que queda
+
+- Las notificaciones en VENTANAS (el globo de la esquina, la lista de hoy, «No
+  molestar»): hoy son ventanas pequeñas centradas.
+- El Lector: firmar, anotar, los campos de lista (`/Ch`), imprimir solo unas
+  páginas, las páginas a la vez de dos en dos; el texto para elegir con el ratón.
+- El Bloc: los archivos muy grandes sin cargarlos enteros, partir las líneas
+  largas, plegar los bloques (las tablas ya lo dicen).
+- El Mapa: los emoji en color (la DejaVu solo trae los de una tinta).
