@@ -154,13 +154,37 @@ static void trozo_ruta(const char *utf, char *d, int cabe)
 	copia(d, cabe, s[0] ? s : "_");
 }
 
+/* un nombre de 8+3 (el trozo de «max» letras): sin tildes, en mayúsculas,
+ * solo letras y cifras */
+static void corto(const char *utf, char *d, int max)
+{
+	int k = 0;
+
+	while (*utf && k < max) {
+		u32 u = llana(utf8_sig(&utf));
+
+		if (u >= 'a' && u <= 'z')
+			u -= 32;
+		if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9'))
+			d[k++] = (char)u;
+	}
+	if (!k)
+		d[k++] = '_';
+	d[k] = 0;
+}
+
 static void carpeta_disco(copia_cd *c, char *d, int cabe)
 {
 	char a[100], b[100], sep[2] = { so_separador(), 0 };
 	int n;
 
-	trozo_ruta(copia_artista(c), a, sizeof a);
-	trozo_ruta(copia_album(c), b, sizeof b);
+	if (c->cortos_carpetas) {
+		corto(copia_artista(c), a, 8);
+		corto(copia_album(c), b, 8);
+	} else {
+		trozo_ruta(copia_artista(c), a, sizeof a);
+		trozo_ruta(copia_album(c), b, sizeof b);
+	}
 	copia(d, cabe, c->raiz);
 	n = (int)strlen(d);
 	if (n && d[n - 1] != sep[0])
@@ -173,9 +197,22 @@ static void carpeta_disco(copia_cd *c, char *d, int cabe)
 static void ruta_sistema(copia_cd *c, int i, char *d, int cabe)
 {
 	char t[128], u[160], nom[120], sep[2] = { so_separador(), 0 };
+	int j;
 
 	carpeta_disco(c, d, cabe);
 	copia_titulo(c, i, t, sizeof t);
+	if (c->cortos_archivos) {
+		char k[8], e[4];
+
+		corto(t, k, 6);
+		copia(e, sizeof e, cod_ext(c->q.formato));	/* (FLA: la extensión de 3) */
+		fmt(nom, sizeof nom, "%02d%s.%s", c->numero[i] % 100, k, e);
+		for (j = 0; nom[j]; j++)
+			nom[j] = (char)mayus(nom[j]);
+		anade(d, cabe, sep);
+		anade(d, cabe, nom);
+		return;
+	}
 	fmt(u, sizeof u, "%02d - %s", c->numero[i], t);
 	trozo_ruta(u, nom, sizeof nom);
 	anade(d, cabe, sep);
@@ -287,6 +324,14 @@ static int abre_pista(copia_cd *c)
 
 	ruta_sistema(c, c->actual, c->ruta, sizeof c->ruta);
 	c->a = so_crea(c->ruta);
+	if (!c->a && !c->cortos_archivos) {
+		/* (el sistema no crea nombres largos: en 8+3) */
+		c->cortos_archivos = 1;
+		ruta_sistema(c, c->actual, c->ruta, sizeof c->ruta);
+		c->a = so_crea(c->ruta);
+		if (c->a)
+			reg("copiar: sin nombres largos: %s", c->ruta);
+	}
 	if (!c->a) {
 		char u[MAX_RUTA];
 
@@ -368,17 +413,26 @@ int copia_empieza(copia_cd *c)
 		c->estado = CO_ERROR;
 		return -1;
 	}
-	/* las carpetas: Música, el artista y el disco (cada trozo, si no está) */
-	carpeta_disco(c, c->carpeta, sizeof c->carpeta);
-	copia(d, sizeof d, c->carpeta);
-	for (k = 1; d[k]; k++)
-		if (d[k] == sep && d[k - 1] != ':' && k > 1) {
-			d[k] = 0;
-			if (!so_existe(d, NULL))
-				so_haz_carpeta(d);
-			d[k] = sep;
-		}
-	if (!so_existe(d, NULL) && so_haz_carpeta(d)) {
+	/* las carpetas: Música, el artista y el disco (cada trozo, si no está);
+	 * si no se pueden hacer con su nombre largo, en 8+3 */
+	c->cortos_carpetas = c->cortos_archivos = 0;
+	for (;;) {
+		carpeta_disco(c, c->carpeta, sizeof c->carpeta);
+		copia(d, sizeof d, c->carpeta);
+		for (k = 1; d[k]; k++)
+			if (d[k] == sep && d[k - 1] != ':' && k > 1) {
+				d[k] = 0;
+				if (!so_existe(d, NULL))
+					so_haz_carpeta(d);
+				d[k] = sep;
+			}
+		if (so_existe(d, NULL) || !so_haz_carpeta(d) || c->cortos_carpetas)
+			break;
+		c->cortos_carpetas = c->cortos_archivos = 1;
+	}
+	if (c->cortos_carpetas)
+		reg("copiar: el sistema no hace carpetas con nombres largos: en 8+3, %s", c->carpeta);
+	if (!so_existe(d, NULL)) {
 		char u[MAX_RUTA];
 
 		so_a_utf8(d, u, sizeof u);
@@ -392,9 +446,15 @@ int copia_empieza(copia_cd *c)
 
 		copia(m, sizeof m, c->carpeta);
 		anade(m, sizeof m, s2);
-		trozo_ruta(copia_album(c), b, sizeof b);
-		anade(m, sizeof m, b);
-		anade(m, sizeof m, ".m3u");
+		if (c->cortos_carpetas) {
+			corto(copia_album(c), b, 8);
+			anade(m, sizeof m, b);
+			anade(m, sizeof m, ".M3U");
+		} else {
+			trozo_ruta(copia_album(c), b, sizeof b);
+			anade(m, sizeof m, b);
+			anade(m, sizeof m, ".m3u");
+		}
 		c->lista_m3u = so_crea(m);
 		if (c->lista_m3u)
 			so_escribe(c->lista_m3u, "#EXTM3U\r\n", 9);

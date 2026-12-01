@@ -102,8 +102,9 @@ def main():
         for n, lba, sect in pistas:
             if n not in quiero:
                 continue
-            arch = sorted(glob.glob(os.path.join(carpeta, '%02d - *' % n)))
-            arch = [a for a in arch if not a.lower().endswith('.m3u')]
+            # «01 - Título.mp3», o en 8+3 («01TITULO.MP3»: el FAT de Hispa-Pentium aún no crea nombres largos)
+            arch = sorted(a for a in glob.glob(os.path.join(carpeta, '*'))
+                          if os.path.basename(a)[:2] == '%02d' % n and not a.lower().endswith('.m3u'))
             if not arch:
                 print('pista %d: NO ESTÁ' % n)
                 continue
@@ -130,7 +131,7 @@ def main():
                 dur = (len(d) - len(ref)) // 4 * 1000 // 44100
                 if d == ref:
                     print('pista %d %s: idéntico' % (n, quien))
-                elif ext in ('.flac', '.wav'):
+                elif ext in ('.flac', '.fla', '.wav'):
                     print('pista %d %s: DISTINTO (%d frente a %d octetos)' % (n, quien, len(d), len(ref)))
                 else:
                     s, desf = snr(ref, d)
