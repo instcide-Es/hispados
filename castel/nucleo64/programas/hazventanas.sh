@@ -8,6 +8,8 @@
 #   VENTANAS   el servidor de ventanas y el escritorio (ventanas/ventanas.c)
 #   NOTAS      el bloc de notas (ventanas/notas.c)
 #   REDWIFI    [etapa 13] la ventana del Wi-Fi (wifi/redwifi.c)
+#   EQUIPO, AJUSTES  [h64-archivos] Archivos (el explorador) y los Ajustes
+#              del sistema (equipo/hazequipo.sh)
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   DICCIO.DAT [Oficina 64] el diccionario del corrector de Pluma y Cuentas
@@ -78,6 +80,8 @@ HECHOS="$HECHOS REDWIFI"
 compila "$V/mventanas.c" "$O/mventanas.o"
 "$M" -static -o "$S/MVENTANAS" "$O/mventanas.o"
 HECHOS="$HECHOS MVENTANAS"
+# [h64-archivos] ARCHIVOS (EQUIPO) y AJUSTES, con la oficina de hoy (equipo/hazequipo.sh)
+HECHOS="$HECHOS$("$AQUI/equipo/hazequipo.sh" "$S" | tail -1 | cut -d: -f2)"
 # la oficina: sus fuentes.lst, tal cual; y [Oficina 64] con OFI_HOY y lo de
 # fuentes_hoy.lst (la cinta, el tema de hoy, el guardado automático: docs/64/
 # HISPA-64.md, «La Oficina 64»). Los objetos de la oficina, en ofi64/ (con

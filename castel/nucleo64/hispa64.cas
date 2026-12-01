@@ -75,6 +75,7 @@ módulo Hispa64
     importar PrMusl64
     importar Hda64, Disp64, Casa64, Suspende64
     importar Instala64
+    importar Caliente64                         ; [h64-archivos] las memorias USB en marcha
     importar Sha256
     importar Acpica64
     importar Registro64
@@ -861,6 +862,8 @@ módulo Hispa64
         fin
         escribir("Archivos (el VFS): ", n_montajes, " montajes\n")
         escribe_montajes()
+        ; [h64-archivos] desde aquí, las memorias USB que se enchufen se montan
+        si no tiene("sinusb") entonces prepara_caliente(no tiene("usbsololeer")) fin
         ; [etapa 10 e] el registro, ya (si se queda después, queda esto)
         registro("(sigue: guardado con los discos ya vistos)")
         ; [etapa 10 f] prueba=parada: una parada del núcleo en otro procesador,

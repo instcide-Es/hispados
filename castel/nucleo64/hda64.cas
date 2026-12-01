@@ -840,6 +840,19 @@ módulo Hda64
         devolver nat32(voces[n - 1].canales)
     fin
 
+    ; [h64-archivos] el volumen general (/dev/mixer), lo que se quita del 100 %
+    ; (así, sin tocarlo, a cero: el 100 %); se aplica a lo que se escribe desde ahora
+    variable quita_i, quita_d: nat64
+    público función hda_general(i: nat32, d: nat32)
+        si i > 100 entonces i := 100 fin
+        si d > 100 entonces d := 100 fin
+        quita_i := 100 - nat64(i)
+        quita_d := 100 - nat64(d)
+    fin
+    público función hda_general_de(): nat32
+        devolver nat32(100 - quita_i) ob (nat32(100 - quita_d) << 8)
+    fin
+
     ; el volumen de la voz (OSS: SNDCTL_DSP_SETPLAYVOL, izquierda | derecha << 8)
     público función hda_volumen(n: nat64, i: nat32, d: nat32)
         si n = 0 o n > MAX_VOCES entonces devolver fin
@@ -914,8 +927,9 @@ módulo Hda64
         ; 48000 / hz + 1 de la tarjeta)
         si t > 2 entonces tramas := (t - 2) * v.hz div HZ_TARJETA sino tramas := 0 fin
         si tramas > n div tb entonces tramas := n div tb fin
-        gi := (v.vol_i << 16) div 100
-        gd := (v.vol_d << 16) div 100
+        ; ([h64-archivos] por el volumen general de /dev/mixer)
+        gi := ((v.vol_i * (100 - quita_i)) << 16) div 10000
+        gd := ((v.vol_d * (100 - quita_d)) << 16) div 10000
         i := 0
         mientras i < tramas hacer
             l := ent64(ent16(m16(d + i * tb)))

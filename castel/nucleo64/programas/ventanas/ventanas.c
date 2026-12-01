@@ -198,8 +198,11 @@ static struct {
 	{ "Notas (bloc de notas)", "/NOTAS" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
+	/* [h64-archivos] el explorador de archivos y los ajustes del sistema */
+	{ "Archivos (documentos y discos)", "/EQUIPO" },
+	{ "Ajustes (el sistema)", "/AJUSTES" },
 };
-#define N_PROGS 5
+#define N_PROGS 7
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
@@ -1809,6 +1812,40 @@ static void abre_entrada(void)
 	di("pantalla de entrada: %d cuentas", n_cu);
 }
 
+/* [h64-archivos] el volumen general que guardó AJUSTES ($HOME/.config/sonido.txt):
+ * el núcleo lo deja al 100 % al arrancar */
+static void volumen_guardado(const char *casa)
+{
+	char r[400], l[80];
+	FILE *f;
+	int v = -1, sil = 0;
+
+	if (!casa || !casa[0])
+		return;
+	fmt(r, sizeof r, "%s/.config/sonido.txt", casa);
+	f = fopen(r, "r");
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f)) {
+		if (!strncmp(l, "volumen=", 8))
+			v = atoi(l + 8);
+		else if (!strncmp(l, "silencio=", 9))
+			sil = atoi(l + 9);
+	}
+	fclose(f);
+	if (sil)
+		v = 0;
+	if (v >= 0 && v <= 100) {
+		int fd = open("/dev/mixer", O_RDWR), x = v | v << 8;
+
+		if (fd >= 0) {
+			if (!ioctl(fd, 0xC0044D00, &x))	/* SOUND_MIXER_WRITE_VOLUME */
+				di("el volumen guardado: %d %%%s", v, sil ? " (en silencio)" : "");
+			close(fd);
+		}
+	}
+}
+
 static void entra_ya(int k)
 {
 	char a[1024], *p;
@@ -1819,6 +1856,12 @@ static void entra_ya(int k)
 	cu_borra(ent_clave, sizeof ent_clave);
 	ent_aviso[0] = 0;
 	di("entra «%s» (uid %u%s), su casa /casa/%s", ses.nombre, ses.uid, ses.admin ? ", administrador" : "", ses.nombre);
+	{
+		char c[300];
+
+		fmt(c, sizeof c, "/casa/%s", ses.nombre);
+		volumen_guardado(c);
+	}
 	dana_todo();
 	/* los programas de la línea, ahora (como él) */
 	copia(a, args_luego, sizeof a);
@@ -2936,6 +2979,8 @@ int ofi_principal(const char *args)
 	compone_lo_danado();
 	di("en marcha: %dx%d, %d puntos por línea; el protocolo en /dev/shm%s (%d KB)", AN, AL, PASO, HV_NOMBRE,
 	   (int)(sizeof(hv_control) / 1024));
+	/* [h64-archivos] sin cuentas, el volumen de la casa de siempre (con cuentas: al entrar) */
+	volumen_guardado(getenv("HOME") && strcmp(getenv("HOME"), "/") ? getenv("HOME") : "/casa");
 	suena("INICIO.WAV");		/* [etapa 12] (de la rama adelgaza) */
 	/* [etapa 13] con cuentas, antes la entrada (y los programas de la línea, al entrar) */
 	abre_entrada();

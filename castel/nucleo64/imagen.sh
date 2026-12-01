@@ -167,8 +167,11 @@ MODS2=""
 for f in $PROGS; do MODS2="$MODS2  module2 /boot/prog/$f ${f%.xz}
 "; done
 MODS="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video_fb gfxterm font echo test sleep cpuid serial terminal reboot halt efifwsetup ls search xzio"
-# (GRUB 2.14 ya no trae efi_uga: el PC de Albinyana; sin él, solo efi_gop)
-[ -f /usr/lib/grub/x86_64-efi/efi_uga.mod ] || MODS=${MODS/ efi_uga/}
+# [h64-archivos] los módulos que no trae el GRUB de este equipo, fuera (GRUB
+# 2.14, el del PC de Albinyana, ya no tiene efi_uga; el 2.12 del servidor, sí)
+if [ -d /usr/lib/grub/x86_64-efi ]; then
+  M0=""; for m in $MODS; do [ -f "/usr/lib/grub/x86_64-efi/$m.mod" ] && M0="$M0 $m"; done; MODS=${M0# }
+fi
 AVISO_SB=""
 if [ -n "${FIRMA:-}" ]; then
   # shellcheck disable=SC2086

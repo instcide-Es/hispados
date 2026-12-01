@@ -18,6 +18,17 @@ módulo Usbvigia
     variable parar: bool
     variable en_pausa, pausado: bool            ; [etapa 11 a] (S3) el vigía, quieto mientras se reinician las controladoras
     público variable uv_vueltas, uv_enchufados, uv_quitados: nat64
+    ; [h64-archivos] las memorias USB en marcha: quién las da de alta y las
+    ; quita (Caliente64, cuando el VFS ya está: hasta entonces, 0, y como antes)
+    público variable al_alm_nuevo, al_alm_ida: nat64
+
+    función llama1(f: nat64, x: nat64)
+        ensamblador
+            push qword {x}
+            mov rax, {f}
+            call rax
+        fin
+    fin
 
     ; lo que hay en los puertos de las controladoras (al arrancar)
     función mira_raíces()
@@ -101,7 +112,7 @@ módulo Usbvigia
 
     ; el aparato i (y lo que cuelga de él) se va
     función quita(i: nat32)
-        variable j: nat32
+        variable j, k: nat32
         marca_ido(i)
         j := 0
         mientras j < MAX_APARATOS hacer
@@ -109,6 +120,16 @@ módulo Usbvigia
                 hid_se_va(j)
                 se_va(j)
                 red_se_va(j)
+                ; [h64-archivos] una memoria: sus montajes y su disco, fuera, y el
+                ; aparato, a soltar con los demás (antes se quedaba para siempre)
+                si al_alm_ida <> 0 y aparato(j).dueño = DE_ALM entonces
+                    k := alm_de(j)
+                    si k <> 0xFFFFFFFF entonces
+                        llama1(al_alm_ida, nat64(k))
+                        alm_suelta(k)
+                    fin
+                    aparato(j).dueño := DE_NADIE
+                fin
                 escribir("USB: se ha desenchufado ")
                 escribe_sitio(j)
                 escribir("\n")
@@ -134,8 +155,18 @@ módulo Usbvigia
         escribe_clase(i)
         escribir("\n")
         red_nuevo(i)                        ; [etapa 10] un adaptador de red (CDC-ECM)
+        alm_caliente(i)                     ; [h64-archivos] una memoria USB
         ; (y si es un concentrador, lo que tenga ya se ha enumerado)
         mira_nuevos()
+    fin
+
+    ; [h64-archivos] una memoria enchufada en marcha: a Usbalm64, y su disco y
+    ; sus volúmenes, a Discos64 y al VFS (Caliente64)
+    función alm_caliente(i: nat32)
+        variable k: nat32
+        si al_alm_nuevo = 0 entonces devolver fin
+        k := alm_nuevo(i)
+        si k <> 0xFFFFFFFF entonces llama1(al_alm_nuevo, nat64(k)) fin
     fin
 
     ; los que cuelgan de un concentrador recién enchufado: a sus clases
@@ -143,7 +174,10 @@ módulo Usbvigia
         variable j: nat32
         j := 0
         mientras j < MAX_APARATOS hacer
-            si aparato(j) <> nulo y aparato(j).usado y aparato(j).dueño = DE_NADIE entonces hid_nuevo(j) fin
+            si aparato(j) <> nulo y aparato(j).usado y aparato(j).dueño = DE_NADIE entonces
+                hid_nuevo(j)
+                alm_caliente(j)             ; [h64-archivos]
+            fin
             j := j + 1
         fin
     fin

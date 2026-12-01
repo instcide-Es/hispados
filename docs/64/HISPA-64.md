@@ -8025,3 +8025,331 @@ QEMU), y la recuperación, la pestaña *Ver* y la letra en una pantalla de
 - Pintura y Notas con la cinta y el tema; el Navegador, con el oscuro.
 - La escala por los DPI de verdad (el EDID dice lo que mide la pantalla):
   hoy, por lo alto de la pantalla, con A− y A+.
+---
+
+## [h64-archivos] Las memorias USB en caliente y expulsar (30/11/2026)
+
+Para el explorador Archivos (EQUIPO) y los Ajustes de la tanda 2: hasta ahora
+una memoria USB enchufada después de arrancar se enumeraba, pero su disco no
+salía hasta el arranque siguiente (sección 12, «Lo que queda»), y no había
+forma de quitarla con seguridad.
+
+### Las decisiones
+
+- **Enchufar**: el vigía USB, al enumerar un aparato nuevo, le pregunta a
+  Usbalm64 si es una memoria (INQUIRY, TEST UNIT READY, READ CAPACITY, como
+  al arrancar) y, si lo es, llama a **Caliente64**: el disco a Discos64
+  («usbK», con su tabla: «usbKpN») y sus volúmenes al VFS (/usbK o
+  /usbKpN), con lo que dicen por el puerto serie («Discos: se ha enchufado
+  usb0: …», «Discos: montado /usb0p1: FAT32 «USBFAT», …»). Lo hace el propio
+  vigía: las órdenes USB esperan recogiendo ellas mismas los sucesos de la
+  controladora, así que no se bloquea; mientras monta (unos cientos de ms),
+  el teclado y el ratón USB esperan. Vale igual para las tarjetas de los
+  lectores USB (son usb-storage). Detrás de un concentrador recién
+  enchufado, también.
+- **Las de en marcha se pueden escribir** sin «escribir» en la línea del
+  núcleo (alguien la ha enchufado para usarla; las que ya estaban al
+  arrancar siguen como antes). Con **`usbsololeer`**, de solo leer.
+- **Quitar sin expulsar**: el disco y sus particiones, muertos (D_MUERTA; lo
+  de la caché, también lo sucio, fuera: ya no se puede escribir, y así el
+  vaciador no se queda reintentando ni una caja mala estorba a otro disco);
+  sus montajes, fuera de «/»; lo que estuviera abierto da **EIO** y se
+  cierra bien. El aparato USB se suelta entero (antes, el de una memoria se
+  quedaba para siempre).
+- **Los huecos se vuelven a usar** (las memorias de Usbalm64, 8; los discos
+  de Discos64, 48; los montajes, 32): uno quitado se da a otro cuando ya no
+  lo usa nadie (un montaje muerto, cuando se cierra lo último suyo). Las
+  memorias, por turnos (la de un hueco recién soltado no se da enseguida a
+  otra: ni una espera rezagada puede ir al aparato nuevo), y usb_es y
+  usb_vacía vuelven a mirar dentro del mutex si la memoria sigue ahí.
+- **Expulsar es `umount2`** (la 166 de Linux) sobre la raíz del montaje: lo
+  suyo al disco (FSInfo o el VolumeDirty de exFAT, la caché de bloques de
+  ese disco, SYNCHRONIZE CACHE) y fuera del VFS; si era el último montaje de
+  esa memoria, **START STOP UNIT** con LoEj («la memoria usb0 parada: ya se
+  puede quitar»). Los errores, los de Linux: **EBUSY** con algo suyo
+  abierto (también su carpeta raíz), la casa o /tmp; **EINVAL** si no es la
+  raíz de un montaje (o con marcas que no sean MNT_FORCE, MNT_DETACH o
+  UMOUNT_NOFOLLOW, que se aceptan y no se hacen); **EPERM** si no es de una
+  memoria USB y no lo pide uid 0 (un usuario expulsa sus memorias, como con
+  udisks); **EIO** si no se puede escribir lo suyo (y sigue montado). No se
+  mira la carpeta actual de los procesos (Linux daría EBUSY): el que esté
+  dentro verá ENOENT. Expulsada, no se vuelve a montar sin quitarla y
+  ponerla.
+- **La etiqueta**: `ioctl(FS_IOC_GETFSLABEL)` (0x81009431) sobre cualquier
+  descriptor de un volumen FAT o exFAT: la etiqueta en 256 octetos («» si no
+  tiene; lo que no es ASCII, «_», como ya la guardaba exFAT). ENOTTY en lo
+  demás.
+- **El volumen general**: **/dev/mixer** de OSS: SOUND_MIXER_READ_VOLUME y
+  WRITE_VOLUME (izquierda | derecha << 8, de 0 a 100, lo de más se queda en
+  100), DEVMASK y STEREODEVS (solo el volumen), RECMASK, RECSRC y CAPS (0).
+  Multiplica la ganancia de cada voz en la mezcla de Hda64 (sin tocar el
+  volumen de cada una); vale para lo que se escribe desde ese momento. Sin
+  tarjeta, ENODEV al abrir. No se guarda: al arrancar, 100 (lo guardará
+  quien lo ponga: Ajustes).
+
+Lo que usa EQUIPO: los montajes son carpetas de «/» con otro st_dev; los de
+las memorias empiezan por «usb»; expulsar una memoria es `sync()` y
+`umount2` de cada uno de sus volúmenes (/usbKpN): la memoria se para con el
+último.
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `caliente64.cas` (nuevo) | lo de enchufar y quitar en marcha: el disco, sus volúmenes, lo que se dice; `usbsololeer` |
+| `usbvigia.cas` | los dos ganchos (al_alm_nuevo, al_alm_ida): una memoria enchufada (también detrás de un concentrador), y al quitarla, su disco fuera y el aparato soltado |
+| `usbalm64.cas` | alm_nuevo, alm_de, alm_suelta, usb_expulsa (START STOP UNIT); los huecos por turnos; el mutex mirado otra vez |
+| `discos64.cas` | alta_usb, disco_usb, usb_muere (la caché, fuera; muertos), dk_usa, de_quita_y_pon, dk_expulsa; nuevo_disco reutiliza los huecos quitados |
+| `vfs64.cas` | vfs_monta_disco, vfs_quita_disco, vfs_desmonta (umount2), vfs_etiqueta; los montajes muertos y sus huecos; escribe_montaje (una línea) |
+| `sistema.cas` | la llamada 166 (umount2) y FS_IOC_GETFSLABEL en ioctl |
+| `hda64.cas`, `disp64.cas` | /dev/mixer, el volumen general |
+| `hispa64.cas` | prepara_caliente después del VFS y la casa (no con `sinusb`) |
+| `programas/musl/mexpulsa.c`, `hazmusl.sh` | MEXPULSA, la prueba |
+| `pruebas_caliente.sh` (nuevo), `pruebas.sh` | la prueba con el monitor de QEMU (después de las del USB de la etapa 6) |
+
+### Cómo se ha probado
+
+`pruebas_caliente.sh` (lo lee `pruebas.sh` después de las del USB de la etapa
+6): por multiboot, q35, 2 procesadores, un xHCI vacío y una tarjeta HDA, sin
+«escribir»; en el intérprete, `MEXPULSA USBFAT USBEXFAT`, que pide por la
+salida lo que hay que enchufar o quitar, y la prueba lo hace con el monitor
+de QEMU (`device_add`/`device_del` de usb-storage; la tercera con
+`drive_add`):
+
+1. la FAT32 de hazusb.sh enchufada: «Discos: se ha enchufado usb0 … se puede
+   escribir», «montado /usb0p1»; otro st_dev, statfs de escribir, LEEME.TXT,
+   la etiqueta «USBFAT» (de la raíz y de un archivo; ENOTTY de la unidad en
+   memoria), NUEVO.TXT escrito; umount2 con él abierto y con la raíz abierta
+   (EBUSY), de «/» (EINVAL), de /tmp (EBUSY), de un archivo (EINVAL), con
+   marcas malas (EINVAL); cerrado, 0 («expulsado /usb0p1; la memoria usb0
+   parada»), ya no está en «/», stat ENOENT, otra vez EINVAL; quitada: sin
+   quejas;
+2. la exFAT (sin tabla, /usb1), la etiqueta «USBEXFAT», LEEME.TXT abierto y
+   quitada sin expulsar: «/usb1 fuera (…; 1 archivos o carpetas abiertos:
+   darán EIO)», leer da EIO, se cierra bien, stat ENOENT;
+3. la FAT32 otra vez, en otro hueco (/usb2p1): NUEVO.TXT sigue ahí (lo
+   escribió el umount2 de antes, sin fsync); expulsada otra vez;
+4. /dev/mixer: al 100 %, 50 y 80, leído, 150 se queda en 100, DEVMASK, EINVAL.
+
+**MEXPULSA: todo bien (35 pruebas)**; las tres «se ha quitado» y los tres
+desenchufados; el intérprete sigue y acaba bien; y desde el anfitrión,
+**fsck.fat sin quejas** de la memoria expulsada y NUEVO.TXT con mtools
+(«ñandú y pingüino»). Y la de la etapa 6 tal cual (las dos memorias al
+arrancar con «escribir», ARCHIVOS en las dos): **191 pruebas bien**, todo en
+orden, fsck.fat bien. La batería entera no se ha pasado en esta rama (el
+servidor, con carga 20 en 4 núcleos; se pasa al juntar).
+
+### Lo que queda
+
+- Volver a montar una memoria expulsada sin quitarla (hoy, quitar y poner).
+- La carpeta actual de un proceso dentro del montaje no frena umount2.
+- El volumen general no se guarda (lo pondrá Ajustes al entrar).
+- Que el vigía monte en otro hilo (hoy el teclado USB espera lo que tarda en
+  montar, unos cientos de ms).
+
+## [h64-archivos] Archivos y Ajustes (30/11/2026)
+
+La tanda 2 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64:
+el **«Mi equipo»** de Pentium (`castel/nucleo32/uequipo.cas`, 4.887 líneas
+de Castel) pasa a ser **Archivos** (el programa EQUIPO de la unidad), y el
+**Panel de control** (`upanel.cas`, `panelaj.cas`, `panelpun.cas`) pasa a
+ser **Ajustes** (AJUSTES). No se traducen línea a línea: se escriben otra
+vez en C sobre la biblioteca de la oficina (`oficina/comun`: `lienzo`,
+`letras`, `ui` y **el tema de hoy de la Oficina 64**, `tema.h` y `hoy.c`, de
+la rama `h64-oficina`, juntada en esta), con lo que ya tenía Pentium y lo
+que pide el PC de hoy.
+
+### Las decisiones
+
+- **Un solo estilo para los dos**: `programas/equipo/piezas.c` (nuevo) trae
+  lo que les faltaba a `ui.c` para programas de sistema: los **iconos del
+  sistema** de una tinta y un acento (carpetas con lo suyo encima, cada
+  clase de archivo con su dibujo y, en grande, **su extensión escrita en la
+  hoja**: «PDF», «XLSX»; discos, memoria USB, tarjeta, casa, Papelera...),
+  un **campo de una línea** (UTF-8, con la ñ, @, € y \, elegir con Mayús y el
+  ratón, copiar y pegar; y **secreto**, con un punto por letra, para las
+  contraseñas), el botón, el **interruptor con «Sí»/«No» escrito**, el
+  **deslizador con su número**, la barra de progreso y la fila de la barra
+  lateral (la elegida, en negrita y con una raya del acento). Todo mide con
+  `ui_esc`: crece con la letra. Va en archivos nuevos para no tocar
+  `ui.c` (es de `h64-oficina`); al juntar las ramas puede pasar a
+  `oficina/comun`.
+- **Nada solo por el color** (Carlos es daltónico): lo elegido lleva fondo y
+  borde; lo que va a recibir lo arrastrado, un borde grueso; el orden de una
+  columna, una flecha; lo cortado y lo oculto, el icono aclarado; al lado del
+  ratón, al arrastrar, **escrito** «copiar aquí (+)» o «mover aquí (→)»; los
+  avisos, con su icono y su texto; la batería y la señal del Wi-Fi, en
+  número.
+- **Lo largo, en hilos** (pthreads de musl): copiar, mover, la Papelera,
+  borrar, restaurar y vaciar (`ops.c`, un hilo por trabajo, que pregunta a
+  la ventana lo que haga falta y espera); buscar en las carpetas de dentro;
+  medir una carpeta; las miniaturas (un hilo con su cola). **La ventana no
+  se para nunca**: mira cómo van cada 150 ms.
+- **La Papelera, la de freedesktop.org** (la de Linux): `~/.local/share/Trash`
+  en el volumen de la casa y `.Trash-UID` en la raíz de cada otro volumen (la
+  memoria USB lleva la suya: tirar no copia nada a otro disco), con su
+  `.trashinfo` (de dónde era y cuándo). Restaurar lo pone donde estaba (y si
+  ya hay otro, pregunta).
+- **Los volúmenes, por lo que ya da el núcleo**: las carpetas de «/» con otro
+  `st_dev`, `statfs` (lo que mide, lo libre, FAT12/16/32 por el número de
+  cúmulos como dice la norma, exFAT, y NTFS en cuanto `h64-discos` lo lea:
+  `NTFS_SB_MAGIC`) y su etiqueta con **FS_IOC_GETFSLABEL**. **Expulsar** es
+  `sync` y `umount2` de cada volumen de la memoria (el núcleo la para con el
+  último). Lo del núcleo (las memorias en caliente, `umount2`, la etiqueta y
+  `/dev/mixer`) está en la sección de arriba.
+- **Formatear y NTFS, con su sitio**: el menú de un disco lleva
+  «Formatear…», que llama a FORMATEAR con la ruta del volumen si está en la
+  unidad (si no, sale en gris); lo hará el encargo de discos.
+- **Ajustes, sin mandos de mentira**: lo que el sistema aún no sabe hacer no
+  se ofrece como si se pudiera; se dice (la resolución la pone el firmware;
+  sin brillo de ACPI, el deslizador sale apagado y lo explica).
+- **Lo que pide ser administrador pasa por ADMIN** (`ADMIN --ventana`, que
+  pide la contraseña en su ventanita): poner en hora (NTP), crear cuentas,
+  ACTUALIZAR e INSTALAR. Cambiar la contraseña propia es de cada uno: los
+  tres campos secretos van a `USUARIOS clave` por su entrada (nunca se
+  guardan; el búfer se pone a cero).
+- **El volumen general se guarda** en `~/.config/sonido.txt` y **VENTANAS lo
+  pone al entrar** (o al arrancar sin cuentas): el núcleo lo deja al 100 %.
+
+### Qué hace
+
+**ARCHIVOS** (`EQUIPO [CARPETA]`, `EQUIPO /PAPELERA`, `EQUIPO /EQUIPO`,
+`EQUIPO /ABRIR RUTA`; en el menú Inicio, «Archivos»):
+
+- **pestañas** (Ctrl+T, Ctrl+W, Ctrl+Tab), cada una con su historia (Atrás,
+  Adelante, Subir);
+- **la ruta en migas** («Casa › Documentos › Cartas», con «…» delante si no
+  cabe; cada una se pulsa y se le suelta encima lo arrastrado), que se
+  escribe con un clic o Ctrl+L (también `~`, «casa», «equipo», «papelera»);
+- **Buscar al escribir**: lo de la carpeta se filtra con cada letra (sin
+  mayúsculas ni tildes: «cancion» halla «Canción»); con Intro, también en
+  las de dentro, en un hilo, lo hallado según sale, con la carpeta de cada
+  uno («Casa › Documentos»); empezar a escribir en la lista ya busca;
+- **la barra lateral**: Casa, Documentos, Descargas, Imágenes, Música,
+  Vídeos (las que hay), la Papelera (llena o vacía, por el dibujo), Equipo y
+  los discos y memorias, con **expulsar** al lado de las USB;
+- **tres vistas** (Ctrl+1, 2, 3): **iconos** con las **miniaturas** de las
+  imágenes (PNG, JPEG, GIF, BMP: stb_image; hechas en un hilo y guardadas en
+  `~/.cache/miniaturas`), **lista** y **detalles** (Nombre, Tamaño, Clase,
+  Modificado; en la Papelera, «Estaba en» y «Borrado»; al buscar, «En la
+  carpeta»; un clic en la cabecera ordena y la flecha dice hacia dónde); el
+  orden es el **natural** («nota 2» antes que «nota 10»);
+- **la vista previa** (Espacio): la imagen en grande con lo que mide en
+  puntos, o el principio de un texto;
+- **elegir**: Control, Mayús, el recuadro (la lista corre si se sale),
+  Ctrl+A, las flechas (con Mayús);
+- **arrastrar y soltar** en una carpeta, en las migas, en la barra lateral
+  (también a la Papelera) y en otra pestaña: en el mismo disco se mueve, a
+  otro se copia; con Control, siempre copia;
+- **copiar, cortar y pegar** por el portapapeles de VENTANAS (de una ventana
+  de Archivos a otra), con **la barra de progreso abajo**: lo que va, de
+  cuánto, cuánto queda y un botón de cancelar; «¿Reemplazar?» con los dos
+  tamaños y fechas, «Mantener los dos», «Saltar» y «Hacer lo mismo con los
+  demás»; pegar en la misma carpeta da «nombre (copia).ext»; las fechas se
+  conservan;
+- **la Papelera**: Supr (Mayús+Supr, del todo, con pregunta), restaurar,
+  borrar del todo, vaciar; si no se puede (un disco de solo leer), pregunta
+  si se borra del todo;
+- **deshacer** (Ctrl+Z, y el botón «Deshacer» del aviso): mover, cambiar el
+  nombre, la Papelera, copiar (las copias, a la Papelera), la carpeta nueva;
+- **carpeta nueva** (Ctrl+Mayús+N) y **documento de texto nuevo**, con el
+  nombre para escribir al momento; **cambiar el nombre** (F2) en su sitio,
+  con el nombre elegido sin la extensión;
+- **propiedades** (Ctrl+Intro o el menú): de un archivo (la clase, dónde, el
+  tamaño en octetos, la fecha, los permisos, lo que mide una imagen); de una
+  carpeta o de varios, **medido en un hilo mientras se mira** («midiendo…»);
+  de un disco, la etiqueta, el sistema de archivos, lo usado con su barra,
+  y «Expulsar»;
+- **Abrir** con lo suyo (Notas, Pluma, Cuentas, el Navegador para las webs y
+  las imágenes, Sonar para los WAV) y **«Abrir con…»** con «abrir siempre los
+  .x con este» (`~/.config/equipo/asociaciones.txt`);
+- **Equipo**: los discos de dentro y, aparte, las memorias USB y tarjetas, en
+  tarjetas con lo libre en una barra y en letra («3,2 GB libres de 7,4 GB»;
+  casi llenos, en negrita); **las que se enchufan y se quitan en marcha salen
+  y se van solas** (con un aviso y «Abrir»); **expulsar** (el botón, el menú o
+  Ctrl+E): «Ya se puede quitar «KINGSTON» con seguridad», o por qué no
+  (algo abierto: EBUSY); quitar sin expulsar lleva las pestañas que la
+  miraban a Equipo;
+- **el menú del botón derecho** (también Mayús+F10) y el menú ☰ (pestaña
+  nueva, deshacer, los ocultos —Ctrl+H—, ordenar, vaciar la Papelera, los
+  atajos);
+- la carpeta que cambia por fuera se pone al día sola.
+
+**AJUSTES** (`AJUSTES [pantalla|red|sonido|fecha|teclado|usuarios|energia|actualizaciones|acerca]`;
+en el menú Inicio, «Ajustes»): una ventana con **Buscar** arriba a la
+izquierda (por el nombre, por lo que hace o por palabras: «oscuro»,
+«batería», «contraseña»; lo hallado sale con su sección, «Pantalla y
+aspecto › Aspecto», y las secciones sin nada se aclaran) y las secciones:
+
+| Sección | Qué |
+|---|---|
+| Pantalla y aspecto | la resolución; **claro u oscuro** y **el tamaño de la letra** (automática, 14, 16, 20, 24), al momento y guardados (`~/.config/oficina/ajustes.txt`, los de la Oficina 64); el brillo |
+| Red y Wi-Fi | cada tarjeta con su enlace, IP y MAC; el Wi-Fi con su red, **la señal en dBm y en rayas**, el canal y la tarjeta; «Elegir red…» (REDWIFI), «Desconectar» |
+| Sonido | **el volumen general** (/dev/mixer) con su número, silencio (vuelve al de antes), probar (AVISO.WAV); se guarda y VENTANAS lo pone al entrar |
+| Fecha y hora | el reloj en grande y la fecha en letra; la zona (Europa/Madrid) y si es horario de verano o de invierno (UTC+1/+2); **cuándo cambia la hora** («pasa al horario de verano el domingo 28 de marzo de 2027»); poner en hora por Internet (NTP, como administrador) |
+| Teclado | el español (lo que tiene) y **un sitio para probarlo** (ñ, @, €, \) |
+| Usuarios | las cuentas (de `USUARIOS lista`), **cambiar mi contraseña** (campos con puntos), añadir una cuenta (con administrador o no) |
+| Energía y batería | lo que queda, si carga, los minutos; el brillo; suspender |
+| Actualizaciones | la versión; «Buscar actualizaciones…» (ACTUALIZAR) o «Instalar en el disco…» (INSTALAR) |
+| Acerca de este equipo | el procesador (CPUID), los procesadores en marcha, la memoria, la pantalla, los discos con lo libre |
+
+Todo se lleva con el teclado: arriba y abajo por las secciones, Tab o Intro
+al contenido, las flechas cambian las opciones y los deslizadores (de 5 en
+5), Espacio o Intro los interruptores y los botones, Esc vuelve (y, en la
+lista, cierra); Ctrl+F, Buscar.
+
+| Archivo | Qué |
+|---|---|
+| `programas/equipo/piezas.c`, `piezas.h` | las piezas comunes de los dos (arriba) |
+| `programas/equipo/ops.c`, `ops.h` | las carpetas, los trabajos en hilos, la Papelera, los volúmenes, buscar, medir, las miniaturas |
+| `programas/equipo/equipo.c`, `eq_pinta.c`, `eq_hace.c`, `eq.h` | ARCHIVOS: la ventana y los sucesos, el dibujo, lo que se hace |
+| `programas/ajustes/ajustes.c` | AJUSTES |
+| `programas/equipo/hazequipo.sh` | los dos, para Hispa-64 (musl) y para Linux (`--anfitrion`, con ASan); lo llama `hazventanas.sh` |
+| `programas/equipo/pruebas_anfitrion.sh` | las pruebas en Linux |
+| `pruebas_archivos.sh` | las pruebas en el escritorio (QEMU por UEFI); las dos las llama `pruebas.sh` |
+| `programas/ventanas/ventanas.c` | «Archivos» y «Ajustes» en el menú Inicio; el volumen guardado al entrar |
+
+### Cómo se ha probado
+
+- **En Linux, con ASan y UBSan** (`programas/equipo/pruebas_anfitrion.sh`:
+  la ventana de mentira de la oficina con su guion, una casa y dos
+  «volúmenes» de mentira con `EQUIPO_RAIZ`, y `EQUIPO_ESPERA` para que lo de
+  fondo acabe antes de cada suceso): la carpeta nueva con su nombre, buscar
+  al escribir, copiar y pegar a otra carpeta, la Papelera (Supr, Ctrl+Z y
+  restaurar desde ella con Mayús+F10: `files/` e `info/` vacías después),
+  arrastrar y soltar (en el mismo disco se mueve; a la memoria de la barra
+  lateral, se copia), buscar en las de dentro (3 hallados), Equipo y Ctrl+E;
+  en AJUSTES, el teclado (ñandú@€\x), cambiar la contraseña (los tres campos
+  por la entrada de USUARIOS, de mentira) y Buscar «oscu» con el tema oscuro
+  guardado en `~/.config/oficina/ajustes.txt`; **12 bien y 0 mal**, sin
+  quejas de ASan, UBSan ni fugas.
+- **En el escritorio de Hispa-64** (`pruebas_archivos.sh`, QEMU q35 por UEFI
+  con la tableta USB, en el PC de Albinyana): ARCHIVOS en /sata1/Documentos
+  (buscar al escribir, la copia en la misma carpeta, la Papelera del
+  volumen, Ctrl+Z), **una memoria USB enchufada en marcha** (device_add) que
+  sale sola, pegar en ella, **Ctrl+E la expulsa** («la memoria usb0 parada:
+  ya se puede quitar») y se quita (device_del); desde el anfitrión, fsck.fat
+  sin quejas en los dos discos, las copias con mtools y `.Trash-0/info`
+  vacía; AJUSTES: probar el teclado, el tema oscuro y el volumen al 40 % con
+  las flechas (/dev/mixer): **2 bien y 0 mal**.
+- Los pantallazos de QEMU (1280 × 800, claro y oscuro: `capturas_archivos.sh`)
+  y los de Linux, en la carpeta de Carlos
+  (`Pruebas/Pendientes/Capturas/Archivos-64` y `Ajustes-64`).
+
+### Lo que queda
+
+- Arrastrar **entre programas** (de Archivos a Correo, a Pluma): pide el
+  protocolo de VENTANAS (tanda 1, «Arrastrar y soltar»); hoy se arrastra
+  dentro de Archivos y entre sus pestañas, y se copia de una ventana de
+  Archivos a otra por el portapapeles.
+- **Abrir un .ZIP como carpeta** y la vista previa de un PDF (cuando estén
+  `comprim` y el lector de PDF de 64).
+- Que **el tema y la letra cambien al momento en los programas ya abiertos**
+  (hoy, los que se abren después): el aspecto del sistema en VENTANAS
+  (tanda 1).
+- **Cambiar la zona horaria** desde Ajustes (Canarias, Lisboa...): el núcleo
+  la toma de la línea de arranque (`zona=`) y no tiene llamada para
+  cambiarla; la resolución, que la pone el firmware. Poner la hora a mano.
+- Ajustes del ratón y del touchpad (la velocidad, el doble clic, para
+  zurdos, el puntero de Pentium): pide que VENTANAS los lea.
+- Las capturas a 1920 × 1080: el OVMF de las pruebas da 1280 × 800.
