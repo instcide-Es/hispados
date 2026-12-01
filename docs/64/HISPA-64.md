@@ -10439,7 +10439,7 @@ junta por rama con sus choques en el mensaje):
   30 y 31 las terminales virtuales, 40 a 42 la seguridad (TUN, el
   cortafuegos, el Escudo), 98 «apartado».
 - **El menú Inicio**: `N_PROGS` se cuenta solo (`sizeof`; cada rama lo
-  cambiaba a mano) y, con los 23 programas, las filas se encogen lo justo
+  cambiaba a mano) y, con los 22 programas, las filas se encogen lo justo
   (de 40 a 26 puntos) para caber en 768 de alto; la consola sigue abajo, en
   su sitio.
 - **GRUB sin `efi_uga`** (`imagen.sh`, `hazins.sh`): una sola versión, la de
