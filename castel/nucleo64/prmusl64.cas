@@ -80,10 +80,16 @@ módulo PrMusl64
 
     público variable mcasa: arreglo [210] de byte          ; [etapa 11 a] «mcasa=...»
     variable mcasa_línea: arreglo [48] de byte
+    ; [0.14.1] «tormenta=SEGUNDOS» (o «tormenta=SEGUNDOS HILOS» no cabe en la
+    ; línea: solo los segundos): MTORMENTA, la tormenta de procesos e hilos, y
+    ; nada más (sección 53: la parada del montón)
+    público variable tormenta: arreglo [210] de byte
+    variable tormenta_línea: arreglo [48] de byte
 
         público función pruebas_musl()
         variable mem0, montón0, pilas0, t0: nat64
         variable i: nat32
+        variable nombre_t: puntero a byte
         pon_color(14, 0)
         escribir("musl: los programas de C de hoy, con la biblioteca de C de musl (estáticos, dinámicos con ld-musl y PIE)")
         pon_color(7, 0)
@@ -120,6 +126,23 @@ módulo PrMusl64
             mcasa_línea[6 + i] := 0
             corre(dirección(mcasa_línea[0]), 0)
             devolver        ; (las pruebas de la casa: solo eso)
+        fin
+        ; [0.14.1] con «tormenta=N», la tormenta de procesos e hilos y nada más
+        si tormenta[0] <> 0 y busca_archivo("MTORMENTA") >= 0 entonces
+            nombre_t := "MTORMENTA "
+            i := 0
+            mientras i < 10 hacer
+                tormenta_línea[i] := nombre_t[i]
+                i := i + 1
+            fin
+            i := 0
+            mientras tormenta[i] >= '0' y tormenta[i] <= '9' y i < 6 hacer
+                tormenta_línea[10 + i] := tormenta[i]
+                i := i + 1
+            fin
+            tormenta_línea[10 + i] := 0
+            corre(dirección(tormenta_línea[0]), 0)
+            devolver
         fin
         mem0 := memoria_ahora()
         montón0 := en_uso

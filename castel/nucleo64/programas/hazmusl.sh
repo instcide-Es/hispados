@@ -71,12 +71,13 @@ done
 "$M" $CF -static -o "$S/MUSUARIOS" "$P/musuarios.c"  # [etapa 13] los usuarios (uid, gid, la casa de cada uno)
 "$M" $CF -static -o "$S/MEXPULSA" "$P/mexpulsa.c"    # [h64-archivos] las memorias USB en marcha y expulsar
 "$M" $CF -static -o "$S/MPTY" "$P/mpty.c"            # [h64-terminal] las terminales virtuales (/dev/ptmx y /dev/pts)
+"$M" $CF -static -pthread -o "$S/MTORMENTA" "$P/mtormenta.c"  # [0.14.1] la tormenta de procesos e hilos (sección 53)
 cp "$T/libsaludo.so" "$S/libsaludo.so"
 cp "$B/musl/lib/libc.so" "$S/ld-musl-x86_64.so.1"
 cp "$B/lua-obj/lua" "$S/LUA"
 cp "$P/prueba.lua" "$S/PRUEBA.LUA"
 rm -rf "$T"
-for f in MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY LUA libsaludo.so ld-musl-x86_64.so.1; do
+for f in MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA LUA libsaludo.so ld-musl-x86_64.so.1; do
   strip --strip-unneeded "$S/$f"
 done
 RED=$("$AQUI/hazred.sh" "$S"); RED=${RED##*hechos: }   # [etapa 9] los programas de red (programas/red/)
@@ -103,4 +104,4 @@ if [ -f "$B/bearssl64-obj/libbearssl.a" ]; then
   strip --strip-unneeded "$S/MCRIPTO"
   CRIP=" MCRIPTO"
 fi
-echo "hechos: MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY ld-musl-x86_64.so.1 libsaludo.so LUA PRUEBA.LUA $RED $CURLS $CXX$CAND$CRIP"
+echo "hechos: MHOLA MHOLAP MHOLAD MHILOS MHILOSD MSENALES MSENALESD MPROCESOS MPROCESOSD MMAPA MMAPAD MRELOJ MRELOJD MBUCLE MDISP MSONIDO MUNIX MPOSIX MCASA MENERGIA MUSUARIOS MEXPULSA MPTY MTORMENTA ld-musl-x86_64.so.1 libsaludo.so LUA PRUEBA.LUA $RED $CURLS $CXX$CAND$CRIP"

@@ -10780,6 +10780,160 @@ de verdad, lo que hay que tener: PWRBTN_STS borrado antes de habilitar el
 botón (`Acpi64.pon_botón` ya lo hace), borrar solo ese bit y antes del EOI
 (así es), y el botón por el controlador embebido (ACPICA, PNP0C0C: está).
 
+### La parada del montón: el hijo de `fork` se quedaba con descriptores ya cerrados
+
+Tres veces en los aguantes del Navegador (dos con el núcleo de esta rama y
+una con la 0.14 de antes: el fallo ya estaba), siempre igual:
+
+```
+*** Hispa-64 se ha parado: el montón del núcleo está estropeado ***
+En el bloque 0xFFFF80001B149010: se ha escrito en él después de liberarlo
+Llamada desde: Monton64.reserva <- Hilos64.nuevo <- Hilos64.crea_de_programa
+               <- Procesos.bifurca_+0x4B6 <- Sistema.clone_ <- Sistema.atiende
+```
+
+justo después de acabar con 127 un hijo de `posix_spawn` del Hub de Ladybird
+(un `execve` de algo que no está). La pila de llamadas es la de quien lo
+**descubre** (el primero que reserva un bloque de esa clase), no la de quien
+escribe; por eso `Monton64` apunta desde ahora, al liberar, quién libera el
+bloque y su tamaño, y al pararse lo dice con lo que hay escrito en él.
+
+**La causa.** `fork`, `vfork` y `posix_spawn` (`Procesos.bifurca_`) copiaban
+las tablas de descriptores del padre (`fds_copia`) **sin el cerrojo de los
+descriptores** y, bastante después (el espacio de direcciones, las regiones,
+el bloque de la FPU...), recorrían la copia pidiendo «una referencia más» de
+cada objeto (`otro_fd`). Si entre la copia y esa vuelta **otro hilo del
+padre** cerraba un descriptor y era la última referencia, el objeto se
+liberaba, y `otro_fd` trabajaba sobre un bloque ya liberado:
+
+- un **socket de red** (`Sock`, 768 octetos, de la clase de 1024; `refs` es
+  su primer campo): `refs := refs + 1` sobre el bloque libre, que pasa de
+  0xDD…DD a 0xDD…DE. La lista de libres es una pila: el bloque recién liberado
+  es el primero, y la siguiente reserva de esa clase es el `Hilo` del hijo
+  (952 octetos), unas líneas más abajo en la misma llamada. De ahí la misma
+  pila de llamadas las tres veces. Y por eso era tan rara: la ventana es
+  estrecha y, si nadie reserva entre medias, el hijo al acabar hace `refs - 1`
+  y borra la huella;
+- una **tubería** (`Tubo`: su cerrojo es el primer campo): `toma` ve 0xDD…DD,
+  cree que está tomado y da vueltas para siempre con las interrupciones
+  quitadas (el NMI del vigilante a los 5 s); y el hijo, que se queda con un
+  descriptor colgando, hace lo mismo al cerrarlo cuando acaba;
+- si el bloque ya era de otro, `refs + 1` pisaba el primer campo de un objeto
+  ajeno sin que nadie lo viera.
+
+Lo mismo, más estrecho, en `dup`, `dup2`, `dup3` y `F_DUPFD`
+(`Sistema.duplica` leía la tabla y pedía la referencia después, y además
+dejaba ver el número nuevo antes de tenerla) y al mandar descriptores por un
+socket de Unix (`SCM_RIGHTS`: tomaba el descriptor y luego leía la tabla, que
+podía tener ya otra cosa).
+
+**La prueba de que es eso.** MTORMENTA (`programas/musl/mtormenta.c`,
+«tormenta=N» en la línea de órdenes): seis hilos de un proceso que, a la vez
+y sin parar, hacen `posix_spawn` de un programa que no existe, `fork`, hilos
+que nacen y mueren, y abren y cierran sockets de red y de Unix, `eventfd` y
+tuberías. Con el núcleo de antes y 4 procesadores, **se para en segundos,
+siempre** (9 de 9 arranques): el NMI en `Tubos64.otro_` desde
+`bifurca_ <- otro_fd`, o en `Tubos64.cierra_` desde `cierra_todos` (el hijo
+que acaba), o un fallo de página con el objeto a 0 (la copia a medias). Y con
+solo sockets de red contra `fork` («tormenta=1060»), la parada de los
+aguantes, tal cual (3 de 3 arranques; una, con la misma pila de llamadas
+hasta `bifurca_+0x4B6`):
+
+```
+En el bloque 0xFFFF800000D5F410: se ha escrito en él después de liberarlo
+  (era de 768 octetos; liberado desde Ip64.quita_sock <- Tcp64.suelta_si)
+  ahora: 0xDDDDDDDDDDDDDDDE 0xDDDDDDDDDDDDDDDD ...
+Llamada desde: Monton64.reserva <- Hilos64.nuevo <- Hilos64.crea_de_programa <- Procesos.bifurca_+0x4B6
+```
+
+**El arreglo** (`procesos.cas`, `sistema.cas`, `unix64.cas`). La regla: una
+referencia nueva de lo abierto de un descriptor solo se pide con el
+descriptor **tomado** (`fd_uso`, lo que ya hacen las llamadas en curso, como
+`fget` y `fput`), y tomarlo y leer qué tiene es una sola cosa, con el cerrojo.
+
+- `fds_copia` hace la foto de las tablas **con el cerrojo** y deja cada
+  descriptor abierto de la foto tomado en el padre. `bifurca_` pide la
+  referencia del hijo y después lo deja (`deja_fd`); si otro hilo del padre lo
+  cerró entre medias, el cierre quedó aplazado (`quita_fd`) y lo del padre se
+  suelta entonces. Si algo falla antes, se dejan todos (`fds_deja`). El hijo
+  hereda lo que el padre tenía abierto en el instante de la foto, entero.
+- `toma_fd_obj` (nueva): toma el descriptor y devuelve su clase y su objeto,
+  leídos con el cerrojo. `duplica` y `SCM_RIGHTS` piden la referencia de eso
+  (y `duplica`, antes de dejar ver el número nuevo).
+- No se llama a ningún `otro_` con el cerrojo de los descriptores tomado (los
+  de los sockets y los archivos duermen): por eso se toma y se deja.
+
+DeepSeek, de abogado del diablo: que la pila es la de quien lo descubre y no
+prueba quién escribe (cierto: lo prueba la reproducción con el chivato, 768
+octetos de `Ip64.quita_sock` y …DE); que podía ser un `Hilo` liberado dos
+veces o el propio montón (no: el bloque era un `Sock`, y lo escrito es su
+`refs` más uno); que `close` podía quedarse esperando con los 32 cierres
+aplazados llenos (cede el procesador y prueba otra vez, como ya hacía; quien
+lo tiene tomado es el `fork`, que no espera a nadie que esté cerrando); que
+crecer las tablas del padre a la vez podía no acabar (crecen de 1.024 en
+1.024 hasta 65.536: 64 vueltas como mucho); que el hijo no corra antes de
+tener sus referencias (no corre: se crea después). Lo que apuntó y queda:
+`O_NONBLOCK` es de cada descriptor y no de lo abierto (como estaba), y abajo.
+
+### La señal que llega justo cuando el hilo va a dormirse
+
+Estaba apuntado en «Lo que queda». Las esperas que una señal puede
+interrumpir hacen, con el cerrojo de la espera: «¿interrumpido? no» ->
+`espera_interrumpible` -> `duerme_en`. Quien manda la señal pone la pendiente
+y llama a `Hilos64.interrumpe`, que saca al hilo de su espera **si la ve
+puesta**. Una señal que llegaba entre la pregunta y `espera_interrumpible`
+(unas pocas instrucciones) no veía la espera, y el hilo se dormía con ella
+pendiente: sin plazo, para siempre.
+
+**El arreglo** (`hilos64.cas`): `interrumpe` deja además un aviso en el hilo
+(`i_aviso`) **antes** de mirar su espera, y `duerme_en` (y `duerme_en_hasta`)
+mira el aviso **después** de que la espera esté puesta; los dos escriben lo
+suyo con `xchg` (que hace de barrera) y luego leen lo del otro, así que al
+menos uno ve al otro: o `interrumpe` ve la espera y lo saca (con su cerrojo,
+que el hilo tiene hasta que está dormido), o el hilo ve el aviso y no se
+duerme: vuelve como despertado y quien llama mira otra vez (todas las esperas
+de este tipo dan la vuelta y preguntan). Un aviso viejo solo cuesta una
+vuelta de más.
+
+Y de paso, otro bloque liberado: el cerrojo de la espera puede estar en un
+bloque del montón (la `Espera` de una tubería es el principio del `Tubo`), e
+`interrumpe` lo tomaba después de leer `h.interrumpible` sin nada que
+impidiese que, entre medias, el hilo despertara por otra cosa, acabase y la
+tubería se liberase. Ahora quien interrumpe tiene `h.i_cerrojo` mientras toca
+la espera, y solo la toca (con `intenta`, sin quedarse esperando) mientras
+`h.interrumpible` sea ella; el hilo, al quitarla, espera a que nadie tenga
+`h.i_cerrojo`.
+
+### `ppoll`, `pselect6` y `epoll_pwait`, con su máscara
+
+`ppoll` y `pselect6` no miraban la máscara de señales que se les da (la
+señal bloqueada fuera y abierta solo en la espera no las interrumpía: la
+carrera que esas llamadas existen para cerrar), y `epoll_pwait` ponía la de
+antes nada más acabar, de modo que la señal que la había interrumpido
+quedaba bloqueada otra vez, sin entregar. Ahora las tres hacen lo de
+`rt_sigsuspend` (`Sistema.másc_llamada`): la máscara de antes se guarda
+(`s_guardada`), la señal se entrega con la de la llamada y la de antes
+vuelve al acabar su función (`uc_sigmask`), o al volver si no la tiene; si
+la llamada da su resultado sin señal, la de antes vuelve en el acto y lo que
+solo abría la llamada sigue pendiente (como Linux). La máscara se cambia con
+el cerrojo de las señales del proceso (también en `rt_sigsuspend`): quien
+manda una señal pone la pendiente y mira la máscara del hilo con ese cerrojo,
+y sin él los dos podían no verse (objeción de DeepSeek, que tenía razón).
+
+**La prueba** (MSENALES, 57: eran 51): con SIGUSR2 bloqueada y pendiente,
+`ppoll`, `pselect` y `epoll_pwait` con una máscara que la abre dan EINTR, la
+función corre una vez y al volver sigue bloqueada; con algo listo, `ppoll`
+da 1 y la señal sigue pendiente; y la carrera: un hilo en `ppoll` sin plazo
+y otro que le manda la señal en un momento al azar justo al entrar. Con
+«prueba=senalduerme» (el aviso apagado) se queda colgado **1 ronda de cada
+15.000 a 20.000** (3 de 4 corridas lo cazan); con el arreglo, **0 de 74.000**.
+DeepSeek: que el aviso viejo podía romper a quien no diese la vuelta
+(repasadas todas: `nanosleep`, `wait4`, las tuberías, el futex y todo lo de
+`Sondeo64.espera_cambio`, que ya despierta con cualquier cambio del sistema);
+que la máscara de la función se pisaba al volver (no: `pon_marco` deja
+`s_guardada` a 0 después de usarla); que `ppoll` sin función no debería
+repetirse (Linux también la repite: ERESTARTNOHAND).
+
 ### Cómo se ha probado
 
 Todo en el ThinkPad E14 (KVM, QEMU 8.2.2, GRUB 2.12, NASM 2.16.01), con 4
@@ -10787,29 +10941,34 @@ procesadores salvo donde se dice.
 
 | Qué | Antes | Con el arreglo |
 |---|---|---|
-| El Navegador se cierra solo (el Hub acaba con 1 sin decir nada), aguantes solo con el Navegador | 7 veces en 242 vueltas (1 de cada 35) | 0 en 223 vueltas [Y-MÁS] |
+| El Navegador se cierra solo (el Hub acaba con 1 sin decir nada), aguantes solo con el Navegador | 7 veces en 242 vueltas (1 de cada 35) | 0 en 223 vueltas, y 0 en 865 más (tres aguantes de dos horas con el núcleo final: 289, 288 y 288 vueltas) |
 | `poll`, `select` y `epoll_wait` sin plazo vuelven con 0 (MSENALES, 60.000 señales cada una) | 11, 435 y 37 veces («prueba=senalvieja») | 0, 0 y 0 (8 corridas) |
 | `select` sin plazo no vuelve tras una señal sin función (MSENALES colgado) | 3 de 4 corridas | 0 de 8 |
-| El Navegador no arranca («Another process has been starting...») | 3 arranques de unos 600 | [CANDADO-DESPUÉS] |
+| El Navegador no arranca («Another process has been starting...») | 3 arranques de unos 600 | 0 de 865 (los mismos tres aguantes) |
 | El `flock` de lo cerrado queda puesto (MCANDADOS, 400 veces) | MAL («prueba=candadoviejo») | bien |
 | La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
 | El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
+| La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | [TORMENTA-DESPUÉS] |
+| La parada del montón en los aguantes del Navegador | 3 (en unas 550 vueltas de los núcleos que la tienen) | [MONTON-DESPUÉS] |
+| La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
+| `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |
 
 [BATERIA]
 
 ### Lo que queda
 
-- **Una señal que llega justo cuando el hilo va a dormirse** (visto leyendo
-  el código, no en las pruebas): las esperas miran `interrumpido` y después se
-  apuntan como interrumpibles (`espera_interrumpible`); una señal mandada
-  entre las dos cosas no despierta al hilo (`interrumpe` aún no lo ve
-  esperando), que duerme con ella pendiente hasta el siguiente cambio
-  (`Sondeo64.avisa`, que es de todo el sistema) u otra señal. Lo de fondo:
-  apuntarse antes de mirar, o una marca por hilo que ponga `interrumpe` y que
-  mire `duerme_en` (con sus barreras de memoria en los dos lados).
-- **`ppoll` y `pselect6` no ponen la máscara de señales** que se les da (se
-  hacen como `poll` y `select`), y **una espera con plazo que se repite lo
-  empieza de cero**.
+- **Una espera con plazo que se repite lo empieza de cero** (`poll`,
+  `select` y `epoll_wait` que se repiten tras una señal sin función).
+- **Entre tomar un descriptor y leer la tabla** (las llamadas con descriptor:
+  `toma_fd` y, después, `p.fd_clase[fd]` y `p.fd_obj[fd]`): si en ese rato
+  otro hilo lo cierra **y otro lo abre otra vez** en el mismo número, la
+  llamada sigue con lo nuevo, que no tiene tomado. Mucho más estrecho que lo
+  de `fork` (hacen falta dos hilos más en unas instrucciones) y no se ha
+  visto; lo de fondo: que cada llamada reciba la clase y el objeto que tomó
+  (`toma_fd_obj`) en vez de leer la tabla (un centenar de sitios de
+  `sistema.cas`).
+- **`O_NONBLOCK` es de cada descriptor** (`fd_nobloq`), no de lo abierto:
+  `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el otro.
 - **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
   despertares de más; hoy despierta a uno y se la lleva cualquiera).
 - **La hora, con el equipo despierto**, va con el TSC como lo mide el

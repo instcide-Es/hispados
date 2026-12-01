@@ -1044,23 +1044,69 @@ módulo Procesos
 
     ; (bifurcar) las de q, una copia de las de p, que caben lo mismo (las
     ; de las regiones, con el mutex de la memoria de p)
+    ; [0.14.1] La foto se hace CON el cerrojo de los descriptores del padre y
+    ; deja cada descriptor abierto «tomado» en él (fd_uso, como toma_fd): hasta
+    ; que bifurca_ ha pedido su referencia para el hijo (otro_fd) y lo deja
+    ; (deja_fd, o fds_deja si algo falla antes), un close de otro hilo del
+    ; padre no suelta el objeto (queda aplazado: quita_fd). Antes se copiaba
+    ; sin cerrojo y otro_fd venía mucho después: si otro hilo cerraba entre
+    ; medias la última referencia, el hijo pedía «una más» de un bloque ya
+    ; liberado (la tubería: vueltas para siempre en su cerrojo, 0xDD…; el
+    ; socket: refs + 1 sobre el bloque libre, «se ha escrito en él después de
+    ; liberarlo») y se quedaba con un descriptor colgando (sección 53).
     función fds_copia(q: puntero a Proceso, p: puntero a Proceso): bool
-        variable cap, rc: nat64
-        cap := p.fd_cap
+        variable cap, rc, b: nat64
+        variable i: nat32
         rc := p.reg_cap
         si no fds_nuevas(q) entonces devolver falso fin
-        si no fds_crece(q, cap) o no regs_crece(q, rc) entonces
-            fds_suelta(q)
-            devolver falso
+        ; (las tablas del hijo, sin el cerrojo: poner páginas avisa a los
+        ; demás procesadores; si el padre crece entre medias, otra vez)
+        mientras cierto hacer
+            cap := p.fd_cap
+            si no fds_crece(q, cap) o no regs_crece(q, rc) entonces
+                fds_suelta(q)
+                devolver falso
+            fin
+            b := toma(dirección(p.fd_cerrojo))
+            si p.fd_cap <= q.fd_cap entonces romper fin
+            suelta(dirección(p.fd_cerrojo), b)
         fin
-        copia_regiones(q, p)
+        cap := p.fd_cap
         copia_mem(nat64(q.fd_clase), nat64(p.fd_clase), cap * 4)
         copia_mem(nat64(q.fd_obj), nat64(p.fd_obj), cap * 8)
         copia_mem(nat64(q.fd_cloexec), nat64(p.fd_cloexec), cap * 4)
         copia_mem(nat64(q.fd_nobloq), nat64(p.fd_nobloq), cap * 4)
-        copia_mem(nat64(q.fd_uso), nat64(p.fd_uso), cap * 4)
         copia_mem(nat64(q.fd_gen), nat64(p.fd_gen), cap * 4)
+        i := 0
+        mientras nat64(i) < cap hacer
+            q.fd_uso[i] := 0                ; (las llamadas en curso son del padre)
+            si q.fd_clase[i] = F_APARTADO entonces
+                ; (lo que otro hilo del padre estaba abriendo, no)
+                q.fd_clase[i] := 0
+                q.fd_obj[i] := 0
+            sino si q.fd_clase[i] <> 0 entonces
+                p.fd_uso[i] := p.fd_uso[i] + 1
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(p.fd_cerrojo), b)
+        copia_regiones(q, p)
         devolver cierto
+    fin
+
+    ; [0.14.1] (bifurca_, cuando algo falla antes de pedir las referencias)
+    ; lo que fds_copia dejó tomado en el padre, dejado; la foto, vacía
+    función fds_deja(q: puntero a Proceso, p: puntero a Proceso)
+        variable i: nat32
+        i := 0
+        mientras nat64(i) < q.fd_cap hacer
+            si q.fd_clase[i] <> 0 entonces
+                deja_fd(p, nat64(i), q.fd_gen[i])
+                q.fd_clase[i] := 0
+                q.fd_obj[i] := 0
+            fin
+            i := i + 1
+        fin
     fin
 
     ; [etapa 10 g] (con el mutex de la memoria de p) las regiones de q, las de p
@@ -1949,12 +1995,14 @@ módulo Procesos
 
     ; [etapa 7] (para dormir en una espera de la que saca una señal) pone y
     ; quita la espera e del hilo que corre (con el cerrojo de e tomado)
+    ; [0.14.1] (Hilos64.pon_interrumpible y quita_interrumpible: la señal que
+    ; llega justo al ir a dormirse, y la espera que está en un bloque del montón)
     público función espera_interrumpible(e: puntero a Espera)
-        actual().interrumpible := nat64(e)
+        pon_interrumpible(e)
     fin
 
     público función fin_interrumpible()
-        actual().interrumpible := 0
+        quita_interrumpible()
     fin
 
     ; [etapa 7] el hilo que corre duerme hasta «límite» (ns de ahora_ns; nob
@@ -3228,6 +3276,7 @@ módulo Procesos
         sino
             e := crea_espacio()
             si e = nulo entonces
+                fds_deja(q, p)
                 libera_proceso(q)
                 devolver -12
             fin
@@ -3239,6 +3288,7 @@ módulo Procesos
             abre_mem(p)
             si no bien entonces
                 destruye_espacio(e)
+                fds_deja(q, p)
                 libera_proceso(q)
                 devolver -12
             fin
@@ -3246,20 +3296,20 @@ módulo Procesos
         q.ini_fpu := nuevo_fpu(fpu)
         si q.ini_fpu = 0 entonces
             si q.prestado = 0 entonces destruye_espacio(espacio_de(q)) fin
+            fds_deja(q, p)
             libera_proceso(q)
             devolver -12
         fin
         guarda_fpu(fpu)                 ; (los del padre, que son los que hay ahora: el núcleo no los usa)
-        ; los descriptores: lo abierto, compartido
+        ; los descriptores: lo abierto, compartido. [0.14.1] Cada uno sigue
+        ; tomado en el padre desde la foto (fds_copia): la referencia del
+        ; hijo se pide con el objeto vivo, y luego se deja (si otro hilo del
+        ; padre lo cerró entre medias, lo del padre se suelta ahora)
         i := 0
         mientras nat64(i) < q.fd_cap hacer
-            ; ([etapa 10 b] lo que otro hilo del padre estaba abriendo, no)
-            q.fd_uso[i] := 0                ; ([etapa 10 c] las llamadas en curso son del padre)
-            si q.fd_clase[i] = F_APARTADO entonces
-                q.fd_clase[i] := 0
-                q.fd_obj[i] := 0
-            sino si q.fd_clase[i] <> 0 entonces
+            si q.fd_clase[i] <> 0 entonces
                 otro_fd(q, i)
+                deja_fd(p, nat64(i), q.fd_gen[i])
             fin
             i := i + 1
         fin
@@ -3366,6 +3416,27 @@ módulo Procesos
         si bien entonces
             p.fd_uso[nat32(fd)] := p.fd_uso[nat32(fd)] + 1
             gen := p.fd_gen[nat32(fd)]
+        fin
+        suelta(dirección(p.fd_cerrojo), b)
+        devolver bien
+    fin
+
+    ; [0.14.1] como toma_fd, y lo que tiene abierto (la clase y el objeto),
+    ; leído con el cerrojo: quien va a pedir una referencia más de lo abierto
+    ; (dup, SCM_RIGHTS) la pide de ESTO, que queda tomado hasta deja_fd; leer
+    ; la tabla después de toma_fd podía dar ya otra cosa (cerrado y abierto
+    ; otra vez por otro hilo en ese número), sin tomar
+    público función toma_fd_obj(p: puntero a Proceso, fd: nat64, ref gen: nat32, ref clase: nat32, ref obj: nat64): bool
+        variable b: nat64
+        variable bien: bool
+        si fd >= p.fd_cap entonces devolver falso fin
+        b := toma(dirección(p.fd_cerrojo))
+        bien := p.fd_clase[nat32(fd)] <> 0 y p.fd_clase[nat32(fd)] <> F_APARTADO
+        si bien entonces
+            p.fd_uso[nat32(fd)] := p.fd_uso[nat32(fd)] + 1
+            gen := p.fd_gen[nat32(fd)]
+            clase := p.fd_clase[nat32(fd)]
+            obj := p.fd_obj[nat32(fd)]
         fin
         suelta(dirección(p.fd_cerrojo), b)
         devolver bien

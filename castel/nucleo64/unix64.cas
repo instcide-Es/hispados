@@ -992,7 +992,8 @@ módulo Unix64
         variable k: puntero a byte
         variable off, len_, nivel, tipo_, i, cuántos, f: nat64
         variable err: ent64
-        variable gen: nat32
+        variable gen, cl_f: nat32
+        variable ob_f: nat64
         variable pf: puntero a nat64
         fds := 0
         n_fd := 0
@@ -1033,13 +1034,14 @@ módulo Unix64
                 i := 0
                 mientras i < cuántos hacer
                     f := nat64(m32(nat64(k) + off + 16 + i * 4))
-                    si no toma_fd(p, f, gen) entonces
+                    ; ([0.14.1] lo que tiene, leído al tomarlo: sección 53)
+                    si no toma_fd_obj(p, f, gen, cl_f, ob_f) entonces
                         err := EBADF
                         romper
                     fin
                     pf := puntero(fds + n_fd * 24)
-                    pf[0] := nat64(p.fd_clase[nat32(f)])
-                    pf[1] := p.fd_obj[nat32(f)]
+                    pf[0] := nat64(cl_f)
+                    pf[1] := ob_f
                     pf[2] := nat64(p.fd_nobloq[nat32(f)])
                     otro_fd_obj(nat32(pf[0]), pf[1])
                     deja_fd(p, f, gen)

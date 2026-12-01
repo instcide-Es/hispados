@@ -434,7 +434,7 @@ e7_bien() {   # SALIDA N [avx]
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  un productor y 8 consumidores (pthread_cond_wait, signal y broadcast): la suma, 2001000 (exacta)$" <<< "$v")" = 2 ] \
-    && [ "$(grep -c "^MSENALES: todo bien (51 pruebas)$" <<< "$v")" = 2 ] \
+    && [ "$(grep -c "^MSENALES: todo bien (57 pruebas)$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  ITIMER_VIRTUAL y ITIMER_PROF: SIGVTALRM y SIGPROF al gastar el procesador (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  select y poll de 100 tuberías (descriptores hasta el 2[0-9][0-9])$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  un hijo que no llama al sistema, cerrado con SIGTERM y con SIGINT$" <<< "$v")" = 2 ] \
@@ -2474,6 +2474,30 @@ if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
   if grep -q '^HORAS3 bien ' "$T/horas3.txt" && grep -q '^HORAS3 MAL ' "$T/horas3v.txt" && [ "$(h3 "$T/horas3v.txt" veces)" = 8 ] && [ "$(h3 "$T/horas3v.txt" peor_ms)" -gt 150 ]; then
     ok "[0.14.1] la hora al suspender (UEFI, KVM, 4 procesadores): 10 suspensiones seguidas (de 0,3 a 7,9 s dormido); de una a otra la hora se va $(h3 "$T/horas3.txt" peor_ms) ms como mucho y de la primera a la última, $(h3 "$T/horas3.txt" total_ms) ms (el hilo «hora»: el CMOS + D en el borde del segundo); con «hora=vieja» (sumar los segundos enteros), hasta $(h3 "$T/horas3v.txt" peor_ms) ms de una a otra"
   else ko "[0.14.1] la hora se va al suspender: $(grep '^HORAS3 ' "$T/horas3.txt" | tail -1 | cut -c1-300) | con hora=vieja: $(grep '^HORAS3 ' "$T/horas3v.txt" | tail -1 | cut -c1-200)"; fi
+fi
+# ---- [0.14.1] la tormenta de procesos, hilos y descriptores (docs/64/HISPA-64.md, sección 53) ----
+# Con la misma imagen y otra línea («tormenta=N»: MTORMENTA y nada más), con
+# KVM y 4 procesadores: seis hilos de un proceso que a la vez hacen
+# posix_spawn de lo que no existe, fork, hilos que nacen y mueren, y abren y
+# cierran sockets, eventfd y tuberías (20 s); y solo sockets de red contra
+# fork (1000 + 15 s). Antes el núcleo se paraba en segundos: el hijo de fork
+# pedía su referencia de un descriptor que otro hilo del padre ya había
+# cerrado (un bloque liberado del montón) y se quedaba con él colgando.
+if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
+  tor() {   # SALIDA LÍNEA
+    python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import aguante; aguante.prepara_imagen(sys.argv[2], sys.argv[3], sys.argv[4])" "$AQUI/aguante" "$T/us3/hispa64.img" "$T/tor.img" "$2" > /dev/null 2>&1
+    cp $OVMF_V "$T/varstor.fd"; rm -f "$1"
+    timeout 300 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -m 1024 -smp 4 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varstor.fd" \
+      -drive file="$T/tor.img",format=raw,if=none,id=b0 -device ide-hd,drive=b0,bus=ide.0 $DBG -display none -serial file:"$1" -no-reboot -nic none > /dev/null 2>&1
+  }
+  tor "$T/tor1.txt" "apagar sinred tormenta=20"; c1=$?
+  tor "$T/tor2.txt" "apagar sinred tormenta=1015"; c2=$?
+  rm -f "$T/tor.img"
+  if [ $c1 = 85 ] && [ $c2 = 85 ] && hay "$T/tor1.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor2.txt" "^MTORMENTA: todo bien (14 pruebas)$" \
+     && hay "$T/tor1.txt" "^Programa «MTORMENTA 20»: acaba con el código 0, como debe" && hay "$T/tor2.txt" "^Programa «MTORMENTA 1015»: acaba con el código 0, como debe" \
+     && ! hay "$T/tor1.txt" "se ha parado" && ! hay "$T/tor2.txt" "se ha parado"; then
+    ok "[0.14.1] la tormenta de procesos, hilos y descriptores (UEFI, KVM, 4 procesadores; MTORMENTA, 6 hilos a la vez): 20 s de todo ($(serie "$T/tor1.txt" | grep '^  posix_spawn de lo que no existe' | sed 's/^  //')) y 15 s de sockets de red contra fork ($(serie "$T/tor2.txt" | grep -o 'fork: [0-9]*'), $(serie "$T/tor2.txt" | grep -o 'tandas de descriptores: [0-9]*')); el núcleo no se para y el hijo no se queda con descriptores ya cerrados"
+  else ko "[0.14.1] la tormenta de procesos para el núcleo o sale mal (códigos $c1 y $c2): $(serie "$T/tor1.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor2.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700)"; fi
 fi
 # ---- [etapa 11] el sonido: HD Audio y /dev/dsp (MSONIDO), lo que graba QEMU ----
 OYE="$C/nucleo32/sonido/oye.py"

@@ -725,7 +725,7 @@ módulo Sistema
         variable n: ent32
         si no fd_bien(p, fd) entonces devolver EBADF fin
         variable b: nat64
-        variable c: nat32
+        variable c, gen: nat32
         variable ob_: nat64
         si a >= 0 entonces
             si nat64(a) >= p.fd_lím entonces devolver EBADF fin         ; ([etapa 10 g] RLIMIT_NOFILE)
@@ -750,16 +750,21 @@ módulo Sistema
             n := fd_libre(p, mínimo_)
             si n < 0 entonces devolver EMFILE fin
         fin
-        c := p.fd_clase[nat32(fd)]
-        ob_ := p.fd_obj[nat32(fd)]
-        si c = 0 o c = F_APARTADO entonces
+        ; [0.14.1] lo que tiene abierto, tomado y leído de una vez
+        ; (Procesos.toma_fd_obj): la referencia nueva se pide de eso, vivo, y
+        ; antes de que el número nuevo se vea lleno (otro hilo podría cerrarlo
+        ; en cuanto lo ve). Antes se leía la tabla sin más y otro hilo podía
+        ; cerrar fd entre leer y pedir la referencia (sección 53)
+        gen := 0
+        si no toma_fd_obj(p, fd, gen, c, ob_) entonces
             devuelve_fd(p, n)
             devolver EBADF
         fin
+        otro_fd_obj(c, ob_)
         p.fd_cloexec[nat32(n)] := 0
         p.fd_nobloq[nat32(n)] := p.fd_nobloq[nat32(fd)]
         llena_fd(p, n, c, ob_)
-        otro_fd(p, nat32(n))
+        deja_fd(p, fd, gen)
         devolver ent64(n)
     fin
 
@@ -2269,6 +2274,21 @@ módulo Sistema
         devolver 0
     fin
 
+    ; [0.14.1] (rt_sigsuspend, ppoll, pselect6, epoll_pwait) la máscara x
+    ; mientras se espera, guardando la de antes. Con el cerrojo de las señales
+    ; del proceso: quien manda una señal pone la pendiente y mira la máscara
+    ; del hilo con ese cerrojo (si la ve bloqueada no le interrumpe); sin él,
+    ; el que manda podía ver la máscara vieja y este hilo no ver aún la
+    ; pendiente (cada uno con lo suyo sin salir todavía de su procesador), y
+    ; se dormía con la señal recién abierta pendiente
+    función pon_másc_esperando(p: puntero a Proceso, h: puntero a Hilo, x: nat64)
+        variable b: nat64
+        b := toma(dirección(p.h_cerrojo))
+        h.s_guardada := h.s_másc ob (nat64(1) << 63)
+        h.s_másc := x yb (nob nat64(NO_BLOQUEABLES))
+        suelta(dirección(p.h_cerrojo), b)
+    fin
+
     ; rt_sigsuspend: con esa máscara, hasta que llegue una señal (la máscara
     ; de antes vuelve al acabar su función: uc_sigmask); y pause
     función sigsuspend_(p: puntero a Proceso, v: nat64, tam: nat64): ent64
@@ -2277,10 +2297,51 @@ módulo Sistema
         si tam <> 8 entonces devolver EINVAL fin
         si no copia_de(p, nat64(dirección(x)), v, 8) entonces devolver EFAULT fin
         h := actual()
-        h.s_guardada := h.s_másc ob (nat64(1) << 63)
-        h.s_másc := x yb (nob nat64(NO_BLOQUEABLES))
+        pon_másc_esperando(p, h, x)
         duerme_hasta(p, nob nat64(0))
         devolver ERESTARTNOHAND
+    fin
+
+    ; [0.14.1] ppoll, pselect6 y epoll_pwait: la máscara de señales que vale
+    ; mientras dura la llamada (v: dónde está, 0 si no se da; tam: su tamaño,
+    ; 8). Como rt_sigsuspend: la de antes se guarda (s_guardada) y vuelve
+    ; cuando la llamada acaba; si acaba por una señal, se entrega con la de
+    ; la llamada y la de antes vuelve al acabar su función (uc_sigmask), o al
+    ; volver si no tiene función (Procesos.antes_de_volver). Antes ppoll y
+    ; pselect6 no la miraban (una señal bloqueada fuera y abierta solo en la
+    ; espera no la interrumpía: la carrera que estas llamadas existen para
+    ; cerrar) y epoll_pwait ponía la de antes nada más acabar (la señal que
+    ; la había interrumpido quedaba bloqueada otra vez, sin entregar).
+    función másc_llamada(p: puntero a Proceso, v: nat64, tam: nat64): ent64
+        variable h: puntero a Hilo
+        variable x: nat64
+        si v = 0 entonces devolver 0 fin
+        si tam <> 8 entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(x)), v, 8) entonces devolver EFAULT fin
+        h := actual()
+        pon_másc_esperando(p, h, x)
+        devolver 0
+    fin
+
+    ; (al acabar la llamada, con su resultado) si no ha acabado por una
+    ; señal, la máscara de antes ya (como Linux: las señales que solo abría
+    ; la llamada no se entregan si la llamada ha dado su resultado)
+    función fin_másc_llamada(r: ent64)
+        variable h: puntero a Hilo
+        h := actual()
+        si r = EINTR o r = ERESTARTSYS o r = ERESTARTNOHAND entonces devolver fin
+        si h.s_guardada yb (nat64(1) << 63) <> 0 entonces
+            h.s_másc := h.s_guardada yb (nob (nat64(1) << 63))
+            h.s_guardada := 0
+        fin
+    fin
+
+    ; pselect6: el sexto argumento es {la máscara, su tamaño} (o 0)
+    función másc_pselect(p: puntero a Proceso, v: nat64): ent64
+        variable d: arreglo [2] de nat64
+        si v = 0 entonces devolver 0 fin
+        si no copia_de(p, nat64(dirección(d[0])), v, 16) entonces devolver EFAULT fin
+        devolver másc_llamada(p, d[0], d[1])
     fin
 
     ; sigaltstack: la pila de las señales del hilo (ss_sp, ss_flags, ss_size)
@@ -2827,10 +2888,18 @@ módulo Sistema
                 si a1 = 0 o a1 = p.id entonces r := ent64(p.grupo) sino r := -3 fin
             caso 270:
                 lím := límite_de(p, a5, 1, r)
-                si r = 0 entonces r := selecciona(p, a1, a2, a3, a4, lím) fin
+                si r = 0 entonces r := másc_pselect(p, a6) fin           ; ([0.14.1] con su máscara)
+                si r = 0 entonces
+                    r := selecciona(p, a1, a2, a3, a4, lím)
+                    fin_másc_llamada(r)
+                fin
             caso 271:
                 lím := límite_de(p, a3, 1, r)
-                si r = 0 entonces r := sondea(p, a1, a2, lím) fin
+                si r = 0 entonces r := másc_llamada(p, a4, a5) fin       ; ([0.14.1] con su máscara)
+                si r = 0 entonces
+                    r := sondea(p, a1, a2, lím)
+                    fin_másc_llamada(r)
+                fin
             caso 17:
                 si ent64(a4) < 0 entonces r := EINVAL sino r := lee(p, a1, a2, a3, ent64(a4)) fin
             caso 18:
@@ -2977,7 +3046,9 @@ módulo Sistema
             caso 291: r := epoll_crea(p, a1)
             caso 233: r := epoll_ctl_(p, a1, a2, a3, a4)
             caso 232: r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), 0)
-            caso 281: r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), a5)
+            caso 281:
+                r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), a5)
+                fin_másc_llamada(r)                                     ; ([0.14.1] su máscara: másc_llamada)
             caso 324, 334, 435, 439: r := ENOSYS             ; membarrier, rseq, clone3, faccessat2 (musl se las arregla sin ellas)
             caso 63: r := nombre_(p, a1)
             caso 72: r := fcntl_(p, a1, a2, a3)
@@ -3378,24 +3449,22 @@ módulo Sistema
         variable e: puntero a Epoll
         variable err, n: ent64
         variable i: nat32
-        variable fd, ev, rev, x, vieja: nat64
+        variable fd, ev, rev: nat64
         variable buf: puntero a nat32
-        variable consola, tubos_, con_másc: bool
-        variable h: puntero a Hilo
+        variable consola, tubos_: bool
         variable g0, lt: nat64
         e := epoll_de(p, epfd, err)
         si e = nulo entonces devolver err fin
         si ent64(ent32(nat32(máx yb 0xFFFFFFFF))) <= 0 o máx > 1024 entonces devolver EINVAL fin
-        h := actual()
-        con_másc := falso
-        vieja := h.s_másc
-        si v_másc <> 0 entonces
-            si no copia_de(p, nat64(dirección(x)), v_másc, 8) entonces devolver EFAULT fin
-            h.s_másc := x yb (nob nat64(NO_BLOQUEABLES))
-            con_másc := cierto
-        fin
+        ; ([0.14.1] su máscara, como ppoll: la de antes vuelve al acabar, o
+        ; después de entregar la señal que la interrumpe: másc_llamada)
         buf := puntero(nat64(reserva(máx * 12 + 16)))
         si buf = nulo entonces devolver ENOMEM fin
+        err := másc_llamada(p, v_másc, 8)
+        si err <> 0 entonces
+            libera(puntero(nat64(buf)))
+            devolver err
+        fin
         n := 0
         mientras cierto hacer
             n := 0
@@ -3432,7 +3501,6 @@ módulo Sistema
             n := EINTR
         fin
         libera(puntero(nat64(buf)))
-        si con_másc entonces h.s_másc := vieja fin
         devolver n
     fin
 

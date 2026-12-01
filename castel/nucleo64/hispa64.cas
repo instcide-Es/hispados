@@ -1278,6 +1278,7 @@ módulo Hispa64
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)
         Candados64.cuenta_vieja := tiene("prueba=candadoviejo")  ; [0.14.1] la cuenta de los candados, como antes (para ver el fallo)
         Procesos.señal_vieja := tiene("prueba=senalvieja")  ; [0.14.1] «interrumpido» puede desdecirse, como antes (para ver el fallo)
+        Hilos64.sin_aviso_al_dormir := tiene("prueba=senalduerme")  ; [0.14.1] la señal que llega al ir a dormirse no lo despierta, como antes (para ver el fallo)
         valor_de("ip=", dirección(v[0]))
         valor_de("hosts=", dirección(h[0]))
         Ip64.sin_ipv6 := tiene("sinipv6")          ; [etapa 10 c]
@@ -2267,6 +2268,7 @@ módulo Hispa64
         ; [etapa 7] musl: los programas de C de hoy
         ak_todas := tiene("ak=todas")
         valor_de("mcasa=", dirección(mcasa[0]))   ; [etapa 11 a] (como mucho 200)
+        valor_de("tormenta=", dirección(tormenta[0]))  ; [0.14.1] la tormenta de procesos e hilos (MTORMENTA) y nada más
         con_ladybird := tiene("ladybird")      ; [etapa 10 g]
         medidas := tiene("medidas")             ; [etapa 10 f]
         con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA
