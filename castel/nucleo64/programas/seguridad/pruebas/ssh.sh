@@ -198,6 +198,7 @@ else ko "SSHD, el estado: «$o1» «$o2» ($c)"; fi
 
 else
   echo "  (sin root: SSHD y el sshd de OpenSSH en el anfitrión, las partes 1 a 3, se saltan)"
+  ssh-keygen -q -t ed25519 -N '' -f "$T/k" -C prueba     # (la llave que usa lo de QEMU)
 fi
 # ---- 4. en QEMU: SSHD --una en Hispa-64 y el ssh de OpenSSH del anfitrión ----
 # (sin casa en el disco: la casa de un solo usuario, uid 0; la llave que entra,
