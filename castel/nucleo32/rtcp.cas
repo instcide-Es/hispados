@@ -145,6 +145,7 @@ módulo Rtcp
     fin
 
     función libera(c: puntero a Conexión)
+        c.ack_debe := 0                         ; (0.8.18) que la siguiente que use esta ficha no herede un ACK por mandar
         c.usada := falso
         c.estado := CERRADA
         c.p_clase := P_NADA
@@ -291,6 +292,7 @@ módulo Rtcp
             fin
         fin
         c.usada := cierto
+        c.ack_debe := 0
         c.suelta := falso
         c.dueño := dueño
         c.ip := ip
@@ -455,6 +457,7 @@ módulo Rtcp
             si c.tx = nulo o c.rx = nulo entonces devolver falso fin
         fin
         c.usada := cierto
+        c.ack_debe := 0
         c.suelta := falso
         c.dueño := escuchas[l].dueño
         c.de_escucha := l + 1
@@ -877,10 +880,11 @@ módulo Rtcp
         en_tanda := empieza
         si empieza entonces devolver fin
         para i desde 0 hasta MAX_CONEX - 1 hacer
-            si conex[i].usada y conex[i].ack_debe > 0 entonces
-                si conex[i].estado <> CERRADA y conex[i].estado <> ROTA entonces manda_ack(dirección(conex[i])) fin
-                conex[i].ack_debe := 0
+            ; (solo con la conexión hecha: los datos en orden que se dejaron sin confirmar llegaron así)
+            si conex[i].usada y conex[i].ack_debe > 0 y (conex[i].estado = ESTABLECIDA o conex[i].estado = FIN_ESPERA_1 o conex[i].estado = FIN_ESPERA_2 o conex[i].estado = CIERRE_ESPERA) entonces
+                manda_ack(dirección(conex[i]))
             fin
+            conex[i].ack_debe := 0
         fin
     fin
 
