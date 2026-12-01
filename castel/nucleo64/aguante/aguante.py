@@ -704,7 +704,9 @@ def soak(args):
         base = espera_estado(q)
         res['base'] = base
         vuelta = 0
-        while time.time() < fin:
+        # (hasta la hora dicha y, si se pide, al menos tantas vueltas: el juicio
+        # necesita cuatro después de la primera con la consola, la tercera)
+        while time.time() < fin or vuelta < args.vueltas:
             vuelta += 1
             pasos = ['pluma', 'cuentas', 'navegador']
             if vuelta % 3 == 0:
@@ -869,6 +871,7 @@ def main():
     a.add_argument('--asiento', type=float, default=20, help='s de espera tras el escritorio')
     a.add_argument('--reposo', type=float, default=60, help='s midiendo el reposo')
     a.add_argument('--minutos', type=float, default=20)
+    a.add_argument('--vueltas', type=int, default=0, help='al menos tantas vueltas, aunque pase el tiempo')
     a.add_argument('--semilla', type=int, default=1)
     a.add_argument('--sinred', action='store_true')
     a.add_argument('--sins3', action='store_true')

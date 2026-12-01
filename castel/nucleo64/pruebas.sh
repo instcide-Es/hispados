@@ -3329,8 +3329,10 @@ if [ -c /dev/kvm ] && [ -x "$T/progweb/NAVEGADOR" ] && [ -x "$T/prog/PLUMA" ] &&
     if grep -q '^U2 bien ' "$T/agu-u2.txt"; then
       ok "[estable, U2] un programa no ve la ventana de otro: NOTAS, por su socket y su bloque (hv.h); MVENTANAS, nada en los huecos del bloque común ni los búferes de los demás por su nombre"
     else ko "[estable, U2] MVENTANAS ve algo de otro o no sale: $(tail -1 "$T/agu-u2.txt" | cut -c1-400)"; fi
-    # (suspendiendo otra vez: el 8042 se repone al volver de S3: sección 37, «Lo que quedaba, hecho»)
-    $AG soak "$T/uefi-agu/hispa64.img" "$T/agu-s" --mem 2048 --smp 4 --linea rapido --minutos "${AGUANTE_MIN:-8}" > "$T/agu-s.txt" 2>&1
+    # (suspendiendo otra vez: el 8042 se repone al volver de S3: sección 37, «Lo que quedaba, hecho»;
+    # y 9 vueltas al menos: en un equipo rápido, en 8 minutos no hay cuatro después de la de la consola
+    # y el juicio contaba como fuga el escritorio que pasa a ser hijo del intérprete)
+    $AG soak "$T/uefi-agu/hispa64.img" "$T/agu-s" --mem 2048 --smp 4 --linea rapido --minutos "${AGUANTE_MIN:-8}" --vueltas 9 > "$T/agu-s.txt" 2>&1
     if grep -q '^AGUANTE bien ' "$T/agu-s.txt"; then
       ok "[estable] aguante, ${AGUANTE_MIN:-8} minutos: $(grep -o '^AGUANTE bien .*' "$T/agu-s.txt" | sed 's/^AGUANTE bien //' | cut -c1-500)"
     else ko "[estable] aguante: $(grep -E '^AGUANTE|MAL' "$T/agu-s.txt" | tail -4 | cut -c1-300 | paste -sd '|')"; fi
