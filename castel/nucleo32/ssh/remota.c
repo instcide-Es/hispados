@@ -721,7 +721,7 @@ static int vale_admin(const char *nom437, const char *cla437)
 static int pide_admin_ventana(void)
 {
 	char nom[24] = "", cla[64] = "", t[80];
-	int campo = 0, nn = 0, nc = 0, fallo = 0, i;
+	int campo = 0, nn = 0, nc = 0, fallo = 0, i, ver = 0;
 	struct suceso e;
 	struct ficha_u yo;
 
@@ -744,18 +744,45 @@ static int pide_admin_ventana(void)
 		h_texto_fondo(v, 158, 124, nom, nn, TINTA, 0xFFFFFF);
 		h_rectangulo(v, 150, 158, 260, 28, campo == 1 ? AZUL : 0xA9C6EC);
 		h_rectangulo(v, 152, 160, 256, 24, 0xFFFFFF);
+		/* (CLAVES, 0.8.17) «Mostrar la contraseña» (una casilla con su X:
+		 * no depende del color; con un clic) y el aviso de Bloq Mayús */
 		for (i = 0; i < nc && i < 30; i++)
-			t[i] = '*';
+			t[i] = ver ? cla[nc > 30 ? nc - 30 + i : i] : '*';
 		h_texto_fondo(v, 158, 164, t, i, TINTA, 0xFFFFFF);
+		h_rectangulo(v, 150, 196, 16, 16, TINTA);
+		h_rectangulo(v, 152, 198, 12, 12, 0xFFFFFF);
+		if (ver)
+			h_texto_fondo(v, 154, 196, "X", 1, TINTA, 0xFFFFFF);
+		texto(174, 196, "Mostrar la contraseña", TINTA);
+		h_rectangulo(v, 420, 158, 176, 28, FONDO);
+		if (campo == 1 && sc(SC_DATO, 19, 0, 0) == 1) {
+			h_rectangulo(v, 420, 158, 176, 28, 0xB45309);
+			h_rectangulo(v, 422, 160, 172, 24, 0xFEF3C7);
+			h_texto_fondo(v, 428, 164, "Bloq May\xa3s est\xa0 puesto", 21, TINTA, 0xFEF3C7);
+		}
 		if (fallo)
-			texto(40, 204, "Ese no es un administrador, o la contraseña no es esa.", ROJO);
-		texto(40, 240, "Tab: el otro campo. Intro: aceptar. Esc: no abrirla.", SUAVE);
-		while (!h_suceso(v, &e, 0))
-			h_dormir(2);
+			texto(40, 226, "Ese no es un administrador, o la contraseña no es esa.", ROJO);
+		texto(40, 256, "Tab: el otro campo. Intro: aceptar. Esc: no abrirla.", SUAVE);
+		{
+			int k = 0, hay, mayus = sc(SC_DATO, 19, 0, 0) == 1;
+
+			/* (Bloq Mayús no manda tecla: se mira cada cuarto de segundo) */
+			while (!(hay = h_suceso(v, &e, 0))) {
+				h_dormir(2);
+				if (++k % 12 == 0 && (sc(SC_DATO, 19, 0, 0) == 1) != mayus)
+					break;
+			}
+			if (!hay)
+				continue;
+		}
 		if (e.clase == EV_CERRAR)
 			return 0;
-		if (e.clase == EV_RATON_BAJA)
-			campo = (int)e.b >= 154;
+		if (e.clase == EV_RATON_BAJA) {
+			if ((int)e.b >= 192 && (int)e.b < 216 && (int)e.a >= 146 && (int)e.a < 360)
+				ver = !ver;
+			else
+				campo = (int)e.b >= 154;
+		}
 		if (e.clase != EV_TECLA)
 			continue;
 		if (e.a == 27)

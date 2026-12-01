@@ -964,6 +964,15 @@ int asistente_cuenta(int ic)
 				campo_pinta(&f[p], x + an - 16 - 90, fy, 90, foco == p - primero);
 				zona(300 + p, x + an - 16 - 90, fy, 90, 24);
 			}
+			if (i == AC_CLAVE) {
+				/* (CLAVES, 0.8.17) «Mostrar», al lado (con su X: no depende del color) */
+				ancho -= 110;
+				marco_hundido(cx + ancho + 12, fy + 4, 16, 16, C_PAPEL);
+				if (!f[AC_CLAVE].oculto)
+					negrita(cx + ancho + 16, fy + 4, "X", 1, C_TINTA);
+				texto(cx + ancho + 36, fy + 4, "Mostrar", 8, C_TINTA);
+				zona(403, cx + ancho + 8, fy, 102, 24);
+			}
 			campo_pinta(&f[i], cx, fy, ancho, foco == i - primero);
 			zona(300 + i, cx, fy, ancho, 24);
 			fy += 30;
@@ -991,6 +1000,12 @@ int asistente_cuenta(int ic)
 			texto(x + 40, fy + 2, "Recordar la contrase\xc3\xb1" "a en este equipo (solo la lee Correo)", (an - 56) / LA, C_TINTA);
 			zona(400, x + 16, fy, an - 32, 20);
 			fy += 28;
+			if (foco == AC_CLAVE - primero && so_bloq_mayus()) {
+				/* (CLAVES, 0.8.17) escribiendo la contraseña con Bloq Mayús puesto */
+				ui_rect(x + 16, fy, an - 32, 26, C_AMBAR_CLARO);
+				negrita(x + 20, fy + 4, "[!] Bloq May\xc3\xbas est\xc3\xa1 puesto", 26, C_TINTA);
+				fy += 32;
+			}
 			renglones(x + 16, fy,
 				  "Gmail, Outlook, Yahoo e iCloud piden una \xc2\xab" "contrase\xc3\xb1" "a de aplicaci\xc3\xb3n\xc2\xbb en lugar de la "
 				  "de siempre: se hace en la web de la cuenta (Seguridad). Entrar con OAuth2 llegar\xc3\xa1 m\xc3\xa1s adelante.",
@@ -1041,6 +1056,8 @@ int asistente_cuenta(int ic)
 					f[k - 300].cur = f[k - 300].n;
 				} else if (k == 400)
 					recordar = !recordar;
+				else if (k == 403)
+					f[AC_CLAVE].oculto = !f[AC_CLAVE].oculto;	/* (CLAVES) «Mostrar» */
 				else if (k == 401) {
 					pop = !pop;
 					if (pop && me == SO_TLS && f[AC_PE].n == 3 && f[AC_PE].t[0] == '9')

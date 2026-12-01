@@ -131,6 +131,7 @@ int so_argumentos(char *d, int cabe);
 
 /* ---- el portapapeles (texto UTF-8) ---- */
 int so_al_portapapeles(const char *t, u32 n);
+int so_bloq_mayus(void);		/* (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (el aviso de las contraseñas) */
 char *so_del_portapapeles(u32 *n);	/* de so_pide; NULL si no hay */
 
 /* ---- (PUNTEROS) el puntero del ratón: la forma de una zona de la ventana

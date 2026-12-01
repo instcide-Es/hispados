@@ -723,6 +723,12 @@ int so_al_portapapeles(const char *t, u32 n)
 	return 0;
 }
 
+/* (CLAVES, 0.8.17) el dato 19 del núcleo: Bloq Mayús (un núcleo de antes da un error: no) */
+int so_bloq_mayus(void)
+{
+	return sc(SC_DATO, 19, 0, 0) == 1;
+}
+
 char *so_del_portapapeles(u32 *n)
 {
 	u32 k = sc(SC_PORTAPAPELES, 2, 0, 0), j, m = 0;

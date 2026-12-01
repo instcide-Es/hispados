@@ -428,7 +428,12 @@ VERSION_0816 = '0.8.16'
 # con escritura combinada por la PAT (combina.cas) y componer sin lo tapado
 # (consolas-rapidas); Bay Trail sin ACPI con eMMC, SD, I2C y UART aprendidos
 # solos e INSTALAR con clics (bay-trail-emmc); NTFS de leer y escribir con las
-# fechas en UTC (ntfs-escritura)
+# fechas en UTC (ntfs-escritura). (CLAVES) El asistente del primer arranque
+# (y la consola de texto, sin escritorio) crea el primer usuario,
+# ADMINISTRADOR, con la contraseña dos veces; las casillas de contraseña con
+# «Mostrar», el aviso de Bloq Mayús y Ctrl+V (campoclave.cas): suben wifi
+# 0.8.17 (REDWIFI), correo 1.0.5 y ssh 0.9.3 (la ventana de «Dejar entrar a
+# Claude»)
 VERSION_0817 = '0.8.17'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
@@ -529,7 +534,8 @@ SISTEMA = [
     # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
     # (0.8.15) 0.9.2: (AUDITORÍA P6) la llave y los servidores conocidos de SSH, en
     # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
-    ('ssh', '0.9.2', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
+    # (CLAVES, 0.8.17) 0.9.3: «Dejar entrar a Claude»: «Mostrar la contraseña» y el aviso de Bloq Mayús
+    ('ssh', '0.9.3', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
@@ -544,7 +550,8 @@ SISTEMA = [
     # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
     # (0.8.15) (AUDITORÍA V3) \SDIO.TXT solo de la unidad del sistema; la controladora, en la zona de
     # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
-    ('wifi', VERSION_0816, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.17) (CLAVES) REDWIFI: «Mostrar la contraseña», el aviso de Bloq Mayús y Ctrl+V
+    ('wifi', VERSION_0817, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -870,7 +877,8 @@ OPCIONALES = [
     # (PUNTEROS, 0.8.9) 1.0.3: pide su puntero (la mano en los enlaces, la «I» al escribir; la llamada 177)
     # (0.8.15) 1.0.4: (AUDITORÍA P6) con usuarios, en X:\USUARIOS\<c>\AJUSTES\CORREO (su dueño Y
     # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
-    ('correo', '1.0.4', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+    # (CLAVES, 0.8.17) 1.0.5: «Mostrar» en la contraseña de la cuenta y el aviso de Bloq Mayús
+    ('correo', '1.0.5', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
      'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),

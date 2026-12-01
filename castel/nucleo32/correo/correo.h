@@ -10,7 +10,7 @@
 #include "red.h"
 #include "mime.h"
 
-#define CORREO_VERSION "1.0.3"
+#define CORREO_VERSION "1.0.5"
 #define CORREO_PROGRAMA "Correo 1.0.3 (Hispa-Pentium)"
 
 /* =============================================================================

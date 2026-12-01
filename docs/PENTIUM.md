@@ -5555,6 +5555,46 @@ bloc, comprim, ejemplos, juegos, mirador, red y tls cambian solo por los
 textos nuevos de `llamadas.cas` (los motivos de NTFS): se quedan los
 publicados.
 
+**La contraseña del administrador** (0.8.17, «(CLAVES)»; lo que dijo Carlos
+en el Acer, instalado con clics: «Nunca me preguntó la contraseña de la
+cuenta de administración. Solo el nombre de usuario»). El asistente del
+primer arranque (`uasiste.cas`) crea el primer usuario como
+**administrador** y le pide la **contraseña dos veces** (al menos 6 letras;
+«Las dos contraseñas no son iguales»), con «Mostrar la contraseña», el aviso
+de Bloq Mayús, Ctrl+V y el teclado en pantalla en sus casillas (la tableta:
+dice su casilla al núcleo con la llamada 260). Sin contraseña se puede, a
+sabiendas: la casilla «Sin contraseña: cualquiera que encienda el equipo
+podrá cambiarlo todo (no se aconseja)»; solo entonces vale «Entrar solo al
+encender». Lo hace el núcleo: la llamada 201 con `PU_PRIMERO`, que solo
+acepta del sello de `ASISTE.BIN` y solo mientras no hay `USUARIOS.TXT`
+(`Usuario.crea_primer_usuario`: Argon2id con `ARGON2.BIN`, y una línea en
+`USUARIOS.LOG`); el usuario va antes que `HISPA.INI`, así que si no se puede
+(sin `ARGON2.BIN`, el disco sin escritura) el asistente vuelve a salir y
+nunca queda un administrador sin la contraseña que se escribió. Después, la
+pantalla de entrada la pide. Sin escritorio (la entrada de modo texto de lo
+instalado), el primer arranque en la consola hace lo mismo
+(`Entrada.primer_usuario_en_texto`: el nombre, la contraseña dos veces o,
+con Intro sola, «¿Seguro que no quiere contraseña? (S/N)» y «¿Entrar solo
+al encender?») y escribe `HISPA.INI`. Antes, el usuario de `HISPA.INI`
+quedaba administrador sin contraseña y entrando solo (lo de los sistemas de
+antes de la 0.9, que sigue así para ellos). INSTALAR copia `ARGON2.BIN` y
+`USUARIOS.BIN` a `\HISPA` (la parte de instalar lo comprueba).
+
+**Las casillas de contraseña** (0.8.17, «(CLAVES)»; Carlos: «a la hora de
+poner el wifi, no sé qué contraseña estoy poniendo»). Una sola manera en todo
+el sistema (`campoclave.cas`; en las ventanas de controles,
+`Controles.campo_clave`, `mostrar_clave`, `aviso_mayús` y `clave_tecla`):
+«Mostrar la contraseña», una casilla con su aspa (no depende del color);
+«Bloq Mayús está puesto», en palabras y con su borde, mientras se escribe
+en ella (el dato 19 del núcleo, `DATO_BLOQ_MAYÚS`; Bloq Mayús no manda
+tecla: las ventanas que esperan lo miran cada cuarto de segundo); y Ctrl+V
+pega la primera línea del portapapeles. En el asistente, Configuración ›
+Usuarios, el Wi-Fi (al lado de la contraseña, sin cambiar lo alto de la
+ventana), Hispa-PDF (la contraseña para abrir), Correo 1.0.5 (la de la
+cuenta: «Mostrar») y «Dejar entrar a Claude» (ssh 0.9.3). La pantalla de
+entrada y la ventanita del modo administrador del núcleo no enseñan nunca la
+contraseña. Suben wifi 0.8.17, correo 1.0.5 y ssh 0.9.3.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
