@@ -197,6 +197,11 @@ CD-ROM Extensions» y la lista de Ralf Brown; nada de MSCDEX):
     mandarlo a la tarjeta. Primero con la clase «CD-DA»; si el lector no la
     acepta (05h), en crudo (clase cualquiera, todo el sector), y desde
     entonces así. En las pistas de datos, siempre en crudo.
+  - *la tabla de pistas* (READ TOC) se guarda dos segundos (36 tics del
+    reloj de la BIOS), para no pedirla en cada consulta. Si el lector avisa
+    de un disco cambiado («atención», 06) o no está preparado (02: sin
+    disco, la bandeja abierta), se tira y la siguiente consulta la lee del
+    disco que hay.
 - **Con HispaBIOS** (equipos UEFI) HSPCD toma de la controladora SATA (AHCI)
   **solo el puerto del lector** (el de la firma ATAPI); el disco sigue con el
   firmware. Si el firmware reinicia la controladora, antes de cada orden se
@@ -222,7 +227,10 @@ sonido seguido, CDMUSICA le da trozos enteros de 2.048 tramas (8 KB).
 
 Las pruebas (`tests/run_cdmusica_tests.sh`, en `make test`): HSPCD con un
 lector simulado con un CD de música de tonos (`tests/cdaudio/hspcd_sim.py`, en
-KVM, con el modelo de las órdenes MMC de `tests/cdaudio/lector_iscsi.py`);
+KVM, con el modelo de las órdenes MMC de `tests/cdaudio/lector_iscsi.py`; el
+tiempo lo lleva la prueba, `vm.pasa(segundos)`, con la IRQ 0 enmascarada: el
+reloj de la BIOS y el del lector no dependen del de verdad, y cada pasada da
+la misma salida);
 con el lector de QEMU (IDE y AHCI, un CD de datos) la tabla, READ LONG en
 crudo y en cocido octeto a octeto (`CDLEE.COM`); CDMUSICA con un CD de
 música simulado por MSCDEX (`CDSIMU.COM`) por HD Audio, AC'97 y la Sound
