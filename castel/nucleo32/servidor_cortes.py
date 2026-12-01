@@ -34,6 +34,16 @@ archivo entero; luego, bien):
                    «2.HPQ» (GRANDE2.HPQ); lo demás, bien
   /estropea/...    (PAQ-SIGUE) la primera vez que se pide entero, con un
                    octeto cambiado (mide lo mismo; su SHA-256, no); luego, bien
+  /corta3/...      (DESCARGA-VIVA, el Acer One 10: nginx cortó ESCBASE.HPQ a
+                   los 759.121 octetos) la primera vez, el 3 % y un RST; el
+                   resto (Range) lo da, pero se calla 10 s antes de contestar
+                   (para ver «Reintentando (2 de 5)» en la ventana)
+  /mezcla/...      (DESCARGA-VIVA) solo los que no acaban en «2.HPQ»: el
+                   primer pedido, el 5 % y se calla sin cerrar; el segundo,
+                   300 K y un RST; el tercero, 200 K y cierra; luego, bien
+  /nunca/...       (DESCARGA-VIVA) solo los que no acaban en «2.HPQ»: el
+                   primero, 100 K y cierra; los demás, la cabecera y cierra
+                   (sin un octeto): no se acaba nunca
 
 Los cortes, solo en lo que pasa de 100 K (no en el catálogo). Cada pedido
 se apunta en CARPETA/pedidos: «camino rango» (el Range, o -), y en
@@ -58,7 +68,7 @@ RAIZ = sys.argv[2] if len(sys.argv) > 2 else None
 rnd = random.Random(20261122)
 GRANDE = bytes(rnd.getrandbits(8) for _ in range(3000000))
 open(os.path.join(CARPETA, 'grande.bin'), 'wb').write(GRANDE)
-MODOS = ('calla', 'cierra', 'rst', 'norango', 'lento', 'muylento', 'muere', 'varias', 'muere2', 'estropea')
+MODOS = ('calla', 'cierra', 'rst', 'norango', 'lento', 'muylento', 'muere', 'varias', 'muere2', 'estropea', 'corta3', 'mezcla', 'nunca')
 muertes = {}
 vistos = {}
 cerrojo = threading.Lock()
@@ -104,6 +114,12 @@ class Atiende(http.server.BaseHTTPRequestHandler):
             return
         if modo == 'muere2':
             modo = 'muere' if c.endswith('2.HPQ') else None
+        if modo in ('mezcla', 'nunca') and (c.endswith('2.HPQ') or len(d) <= 100000):
+            modo = None
+        if modo == 'corta3' and len(d) > 100000 and rango:
+            # (DESCARGA-VIVA) el resto, pero callado 10 s antes de contestar
+            apunta('servidos', 'corta3 %s callado 10 s antes del resto' % c)
+            time.sleep(10)
         if modo == 'muere' and len(d) > 100000:
             # (PAQ-SIGUE: el 503, solo en los grandes: el catálogo, siempre bien)
             with cerrojo:
@@ -152,6 +168,40 @@ class Atiende(http.server.BaseHTTPRequestHandler):
             cuerpo = cuerpo[:k] + bytes([cuerpo[k] ^ 0x55]) + cuerpo[k + 1:]
             apunta('servidos', 'estropea %s el octeto %d cambiado' % (c, k))
         try:
+            if modo in ('corta3', 'mezcla', 'nunca') and len(cuerpo) > 100000:
+                with cerrojo:
+                    n = vistos[clave]
+                corte, como = None, None
+                if modo == 'corta3' and primera and desde == 0:
+                    corte, como = len(cuerpo) * 3 // 100, 'rst'
+                elif modo == 'mezcla' and n <= 3:
+                    corte, como = [(len(cuerpo) * 5 // 100, 'calla'), (300000, 'rst'), (200000, 'cierra')][n - 1]
+                elif modo == 'nunca':
+                    corte, como = (100000 if n == 1 else 0), 'cierra'
+                if corte is not None:
+                    corte = min(corte, len(cuerpo))
+                    for i in range(0, corte, 16384):
+                        self.wfile.write(cuerpo[i:min(i + 16384, corte)])
+                        mandado = min(i + 16384, corte)
+                    self.wfile.flush()
+                    apunta('servidos', '%s %s %d desde %d corte (%s)' % (modo, c, mandado, desde, como))
+                    if como == 'calla':
+                        fin = time.time() + 300
+                        while time.time() < fin:
+                            listos, _, _ = select.select([self.connection], [], [], 0.1)
+                            if listos:
+                                try:
+                                    m = self.connection.recv(4096)
+                                except OSError:
+                                    m = b''
+                                if not m:
+                                    apunta('servidos', '%s %s el cliente ha cerrado %.2f' % (modo, c, time.time()))
+                                    break
+                    elif como == 'rst':
+                        self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                        self.connection.close()
+                    self.close_connection = True
+                    return
             if modo == 'varias' and len(cuerpo) > 500000:
                 with cerrojo:
                     n = vistos[clave]

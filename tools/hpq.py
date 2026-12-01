@@ -493,7 +493,10 @@ SISTEMA = [
     # (0.8.15) 1.9.2: (AUDITORÍA P8) un administrador sin el modo administrador pone al día lo
     # firmado sin pedir nada; instalar, quitar, reparar o /FORZAR piden su contraseña (la 157)
     # (ACER-FIRMA, 0.8.17) 1.9.3: la carpeta \PAQUETES encontrada sola con la firma mala no deja sin actualizaciones: se mira en Internet
-    ('paquetes', '1.9.3', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (DESCARGA-VIVA, 0.8.17) 1.9.4: PAQUETES vigila a DESCARGA (si su avance no cambia en 45 s, la
+    # acaba y la vuelve a lanzar: sigue donde iba) y ACTUALIZA sigue con lo demás si uno no se puede
+    # traer (al final, «no se han podido traer: ...»); la ventana no dice «Todo al día» entonces
+    ('paquetes', '1.9.4', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -513,7 +516,10 @@ SISTEMA = [
     # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
     # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
     # (0.8.15) RED.BIN: cada línea del puerto serie, de una vez (no en tres llamadas: se colaba lo de otro)
-    ('red', VERSION_0815, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (DESCARGA-VIVA, 0.8.17) 0.8.17.1: DESCARGAR reescribe su avance cada segundo mientras espera
+    # («Esperando datos (N s)», «Reintentando (2 de 5), esperando...», «Sin red: esperando (N s)»)
+    # y lo vuelve a intentar si la ventana lo está leyendo (el «Reintentando» se perdía)
+    ('red', '0.8.17.1', 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [

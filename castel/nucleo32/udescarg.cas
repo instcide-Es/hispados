@@ -44,6 +44,21 @@
 ;  dice). Los intentos (5) se cuentan sin avanzar: si entre corte y corte
 ;  se ha bajado algo más, la cuenta vuelve a empezar (hasta 40 vueltas en
 ;  total). En el avance, al seguir: «Sigue donde se cortó (N MB de M MB)».
+;  (DESCARGA-VIVA, 01/12/2026, Acer One 10 por Wi-Fi: «Actualizar todo» se
+;  quedó para siempre en «Bajando ESCBASE.HPQ: 2 %») Mientras espera (a que
+;  lleguen datos, a que vuelva la red, entre un intento y otro), el avance
+;  se reescribe cada segundo con lo que lleva esperando («Esperando datos
+;  (12 s) de», «Reintentando (2 de 5), esperando (5 s):», «Sin red:
+;  esperando (40 s) para seguir con»): así se ve que sigue vivo, y PAQUETES,
+;  que lo vigila, sabe que no se ha quedado colgado (si el avance no cambia
+;  en 45 s, lo acaba y lo vuelve a lanzar: sigue donde iba, por el .PAR).
+;  Si el avance no se puede escribir a la primera (la ventana lo está
+;  leyendo), se prueba otra vez (antes se perdía: el «Reintentando», que se
+;  escribe una vez, podía no verse nunca).
+;  (las pruebas) Si junto al archivo del avance hay CUELGA.PRU con un número
+;  K, se borra y, a los K octetos, DESCARGA se queda parada para siempre sin
+;  decir nada (como una llamada a la red que no vuelve): para probar que
+;  PAQUETES lo nota y lo vuelve a lanzar.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Udescarg
@@ -93,6 +108,10 @@ módulo Udescarg
     variable pai_ruta: arreglo [128] de byte    ; NOMBRE.PAI: qué es (la dirección, ETag y Last-Modified)
     variable en_uso: bool                       ; el .PAR lo tiene abierto otro (otro DESCARGA bajando lo mismo)
     variable qué_av: arreglo [100] de byte      ; lo que dice el avance: «Bajando» o «Sigue donde se cortó (...)»
+    ; (DESCARGA-VIVA)
+    variable intento_txt: arreglo [40] de byte  ; «Reintentando (2 de 5)» mientras se vuelve a probar (o nada)
+    variable latido_visto: nat32                ; el último segundo de espera que se ha dicho en el avance
+    variable cuelga_en: nat32                   ; (las pruebas, CUELGA.PRU) a esos octetos, parado para siempre
 
     ; ---- la URL ----
     ; http[s]://nombre[:puerto][/camino]. Falso si no vale
@@ -203,9 +222,11 @@ módulo Udescarg
         ; y 30 s sin un octeto, cortada
         ; (0.8.10) lo que pasa de verdad, por el reloj (no lo que se ha pedido esperar)
         quieto := tics()
+        latido_visto := 0
         mientras cierto hacer
             r := recibir(sock, buf, CABE, TROZO_ESPERA)
             si r <> TIEMPO entonces romper fin
+            latido(tics() - quieto)                     ; (DESCARGA-VIVA)
             si se_cancela() entonces
                 error_red := TIEMPO
                 cerrada := cierto
@@ -273,6 +294,11 @@ módulo Udescarg
             fin
         fin
         escritos := escritos + n
+        si cuelga_en <> 0 y escritos >= cuelga_en entonces
+            ; (las pruebas, CUELGA.PRU) como una llamada a la red que no vuelve:
+            ; ni avance, ni «Cancelar»; solo PAQUETES (que lo vigila) lo acaba
+            mientras cierto hacer dormir(100) fin
+        fin
         si avance[0] <> 0 y escritos >= próximo_avance entonces
             di_avance()
             próximo_avance := próximo_avance + 16384
@@ -352,10 +378,35 @@ módulo Udescarg
         mientras i > 0 y archivo[i - 1] <> '\\' y archivo[i - 1] <> ':' hacer i := i - 1 fin
         d[3] := nat32(dirección(archivo[i]))
         formatear(x, 200, "%u %u %s %s\r\n", d)
-        m := crear(avance)
-        si es_error(m) entonces devolver fin
+        ; (DESCARGA-VIVA) si no se deja (la ventana lo está leyendo), otra vez
+        i := 0
+        mientras cierto hacer
+            m := crear(avance)
+            si no es_error(m) entonces romper fin
+            i := i + 1
+            si i >= 4 entonces devolver fin
+            dormir(1)
+        fin
         escribir_archivo(m, x, longitud(x))
         cerrar(m)
+    fin
+
+    ; (DESCARGA-VIVA) lo que se lleva esperando (en tics), al avance, una vez
+    ; por segundo (desde los 2 s): que se vea que sigue vivo
+    función latido(t: nat32)
+        variable d: arreglo [2] de nat32
+        variable x: arreglo [100] de byte
+        si avance[0] = 0 o t < 200 o t div 100 = latido_visto entonces devolver fin
+        latido_visto := t div 100
+        si intento_txt[0] <> 0 entonces
+            d[0] := nat32(dirección(intento_txt[0]))
+            d[1] := latido_visto
+            formatear(x, 100, "%s, esperando (%u s):", d)
+        sino
+            d[0] := latido_visto
+            formatear(x, 100, "Esperando datos (%u s) de", d)
+        fin
+        di_avance_texto(x)
     fin
 
     ; pasa «n» octetos de la conexión al archivo (0xFFFFFFFF: hasta que se cierre)
@@ -641,6 +692,7 @@ módulo Udescarg
             si con_largo entonces total_ := largo fin
             escribe_pai()                                       ; (PAQ-SIGUE) (y es otro: su ETag)
         fin
+        intento_txt[0] := 0                             ; (DESCARGA-VIVA) ya llegan datos
         si avance[0] <> 0 entonces di_avance() fin
         en_cuerpo := cierto
         si trozos entonces
@@ -707,6 +759,8 @@ módulo Udescarg
     función espera_red(intento: nat32): bool
         variable ip, e, quieto, pausa, tope: nat32
         variable avisado: bool
+        variable d: arreglo [1] de nat32
+        variable x: arreglo [100] de byte
         tope := ESPERA_RED
         si no creado entonces tope := ESPERA_RED_ANTES fin
         pausa := 100
@@ -727,6 +781,11 @@ módulo Udescarg
                     si creado entonces escribir("DESCARGAR: sin red: se espera a que vuelva para seguir (hasta 2 minutos)...\n") sino escribir("DESCARGAR: sin red: se espera a que vuelva (hasta 20 s)...\n") fin
                     di_avance_texto("Sin red: esperando para seguir con")
                     avisado := cierto
+                sino si quieto mod 100 = 0 entonces
+                    ; (DESCARGA-VIVA) cada segundo, lo que lleva esperando
+                    d[0] := quieto div 100
+                    formatear(x, 100, "Sin red: esperando (%u s) para seguir con", d)
+                    di_avance_texto(x)
                 fin
                 si quieto >= tope entonces
                     si creado entonces escribir("DESCARGAR: la red no ha vuelto en 2 minutos.\n") sino escribir("DESCARGAR: no hay red.\n") fin
@@ -823,6 +882,7 @@ módulo Udescarg
                 cancela[0] := 0
             fin
         fin
+        si avance[0] <> 0 entonces mira_cuelga() fin               ; (las pruebas)
         si no palabra(args, 0, url, 512) o iguales(url, "/?") entonces
             escribir("Uso: DESCARGAR http[s]://servidor[:puerto]/camino [archivo]\n")
             escribir("  Baja ese archivo por HTTP o HTTPS y lo guarda (con «-» como archivo, a la pantalla).\n")
@@ -850,6 +910,11 @@ módulo Udescarg
                 si intentos = 0 y vueltas = 0 entonces sigue_a_medias() fin      ; (0.8.10)
                 si en_uso entonces devolver acaba(5) fin
             fin
+            ; (DESCARGA-VIVA) lo primero, antes de la red: que se vea (y PAQUETES
+            ; sepa) que está en marcha y que puede escribir su avance
+            si avance[0] <> 0 y intentos = 0 y vueltas = 0 y total_vueltas = 0 entonces
+                si creado entonces di_avance() sino di_avance_texto("Conectando para bajar") fin
+            fin
             código := una()
             si cancelado entonces devolver acaba(3) fin
             si en_uso entonces devolver acaba(5) fin
@@ -873,6 +938,7 @@ módulo Udescarg
                 ; (0.8.10) y en el avance (la ventana de PAQUETES), en vez de quedarse en el %
                 d[0] := intentos + 1
                 d[1] := MAX_INTENTOS
+                formatear(intento_txt, 40, "Reintentando (%u de %u)", d)      ; (DESCARGA-VIVA) y mientras conecta y espera
                 formatear(pal, 128, "Reintentando (%u de %u):", d)
                 di_avance_texto(pal)
                 seguir
@@ -912,6 +978,47 @@ módulo Udescarg
             imprimir1(" (%u K/s).\n", ((escritos div 1024) * 100) div s)
         fin
         devolver 0
+    fin
+
+    ; (las pruebas, DESCARGA-VIVA) CUELGA.PRU junto al archivo del avance: a
+    ; cuántos octetos quedarse parado (se borra: una vez)
+    función mira_cuelga()
+        variable s, m, n: nat32
+        variable r: arreglo [140] de byte
+        variable x: arreglo [40] de byte
+        variable w: arreglo [24] de byte
+        copiar_hasta(r, avance, 128)
+        s := longitud(r)
+        mientras s > 0 y r[s - 1] <> '\\' hacer s := s - 1 fin
+        si s = 0 entonces devolver fin
+        r[s] := 0
+        concatenar(r, "CUELGA.PRU")
+        m := abrir(r)
+        si es_error(m) entonces devolver fin
+        n := leer(m, x, 39)
+        cerrar(m)
+        si es_error(n) entonces devolver fin
+        x[n] := 0
+        ; (con un nombre detrás, «500000 GRANDE.HPQ», solo al bajar ese)
+        si palabra(x, 1, w, 24) y no acaba_sin_caja(args, w) entonces devolver fin
+        borrar(r)
+        s := 0
+        mientras s < n y x[s] >= '0' y x[s] <= '9' hacer
+            cuelga_en := cuelga_en * 10 + (x[s] - '0')
+            s := s + 1
+        fin
+        si cuelga_en <> 0 entonces imprimir1("DESCARGAR: (prueba) a los %u octetos, parado sin decir nada.\n", cuelga_en) fin
+    fin
+
+    ; (las pruebas) ¿está «trozo» en la primera palabra de t (la dirección), sin mirar mayúsculas?
+    función acaba_sin_caja(t: puntero a byte, trozo: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y t[i] <> ' ' hacer
+            si empieza_por_sin_caja(dirección(t[i]), trozo) entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
     fin
 
     ; (0.8.10) NOMBRE.PAR / NOMBRE.PAI: el archivo con la extensión cambiada

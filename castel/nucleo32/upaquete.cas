@@ -107,7 +107,7 @@ módulo UPaquetes
     constante RUTA = 160
     constante NINGUNO = 0xFFFFFFFF
     constante URL_POR_DEFECTO = "http://actualiza.hispados.es/pentium/"
-    constante VERSIÓN_PAQUETES = "1.9.1"              ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8) (GRUPOS: 1.9) (PAQ-SIGUE: 1.9.1)
+    constante VERSIÓN_PAQUETES = "1.9.4"              ; (CORTES) (COMPAT, 0.8.9: 1.6) (SDHCI, 0.8.10: 1.7) (SIN-ADMIN, 0.8.11: 1.8) (GRUPOS: 1.9) (PAQ-SIGUE: 1.9.1) (DESCARGA-VIVA: 1.9.4)
     constante MAX_GRUPOS = 16                   ; (GRUPOS) los grupos del catálogo
 
     ; (PROGRAMAS) los tipos: el código y su nombre, en el orden en que salen
@@ -136,6 +136,29 @@ módulo UPaquetes
     ;  traído se deja en C:\HISPA\PAQUETES\BAJADAS.
     ; ---------------------------------------------------------------------
     constante LLAMADA_DESCARGAR = 0
+
+    ; ---------------------------------------------------------------------
+    ;  (DESCARGA-VIVA, 01/12/2026, Acer One 10 por Wi-Fi: «Actualizar todo»
+    ;  se quedó para siempre en «Bajando ESCBASE.HPQ: 2 %»: el servidor cortó
+    ;  a los 759.121 octetos y el equipo no volvió a pedir nada) PAQUETES
+    ;  VIGILA A DESCARGA: DESCARGA reescribe su avance al menos una vez por
+    ;  segundo mientras espera (lo que lleva bajado, o «Esperando datos (N
+    ;  s)», «Reintentando (2 de 5)...»); si en VIGÍA (45 s) no cambia, se ha
+    ;  quedado parada dentro de una llamada que no vuelve (la red, el
+    ;  servicio de red, el Wi-Fi): se le acaba y se lanza otra vez, que sigue
+    ;  donde iba (NOMBRE.PAR), con «Reintentando (2 de 5)» en el avance. Así
+    ;  el plazo no depende de que RED.BIN conteste. Hasta MAX_VIGÍA veces sin
+    ;  avanzar (si entre una y otra ha bajado algo, la cuenta vuelve a
+    ;  empezar; 20 en total); si ni así, «la red no contesta» y lo que quede
+    ;  por traer ya no se intenta (red_colgada). Sin /AVANCE (la orden en la
+    ;  consola) se vigila con un avance propio, BAJADAS\AVANCE.TXT.
+    ;  En ACTUALIZA, uno que no se puede traer no para lo demás: se pone al
+    ;  día lo que se pueda y al final se dice cuáles faltan («paquetes: no se
+    ;  han podido traer: ...»).
+    ; ---------------------------------------------------------------------
+    constante VIGÍA = 4500                      ; tics (45 s) sin que cambie el avance de DESCARGA: parada
+    constante MAX_VIGÍA = 5                     ; veces que se lanza DESCARGA sin avanzar
+    constante VIGÍA_SALTA = 0x100               ; lo que da espera_descarga si se le ha acabado por parada
 
     constante P_CARPETA = 1                     ; una carpeta que hay que hacer
     constante P_NUEVO = 2                       ; un archivo que se pone (nuevo, o en lugar del de antes)
@@ -270,6 +293,12 @@ módulo UPaquetes
     variable traídos_n: nat32
     variable traído_ruta: arreglo [MAX_PAQ] de arreglo [RUTA] de byte
     variable traído_cat: arreglo [MAX_PAQ] de nat32
+    ; (DESCARGA-VIVA)
+    variable red_colgada: bool                  ; DESCARGA se ha quedado parada sin avanzar MAX_VIGÍA veces: no se trae nada más
+    variable vg_hecho, vg_total: nat32          ; lo que decía DESCARGA (octetos) cuando se quedó parada
+    variable cat_falló: arreglo [MAX_PAQ] de bool   ; ya no se ha podido traer (no se vuelve a probar en esta vez)
+    variable faltan: arreglo [400] de byte      ; ACTUALIZA: los que no se han podido poner al día
+    variable faltan_n: nat32
 
     ; -------------------------------------------------------------------------
     ;  Lo de siempre
@@ -912,8 +941,12 @@ módulo UPaquetes
 
     ; trae de Internet la URL al archivo «destino» (el gancho de la red)
     función descarga(url: puntero a byte, destino: puntero a byte): bool
-        variable r, t: nat32
+        variable r, t, vez, vueltas, antes: nat32
+        variable avanzó: bool
         variable a: arreglo [RUTA * 2 + 4] de byte
+        variable av: arreglo [RUTA] de byte
+        variable d: arreglo [2] de nat32
+        variable x: arreglo [40] de byte
         imprimir1("Trayendo %s...\n", pt(url))
         borrar(destino)
         si LLAMADA_DESCARGAR <> 0 entonces
@@ -924,22 +957,58 @@ módulo UPaquetes
             fin
             devolver cierto
         fin
-        une(a, url, " ")
-        concatenar(a, destino)
-        si avance[0] <> 0 entonces
-            concatenar(a, " /AVANCE=")
-            concatenar(a, avance)
-        fin
-        ; (RÁPIDO) DESCARGA para si aparece CANCELA.TXT junto a AVANCE.TXT (sin
-        ; más argumentos: no pasan de 128 letras)
-        t := lanzar("\\DESCARGA.BIN", a)          ; ((AUDITORÍA FABLE M2) el del sistema: con la raíz, el núcleo mira antes \\HISPA; sin ruta, el de la carpeta de trabajo)
-        si es_error(t) entonces
-            imprimir1("paquetes: para traer %s de Internet hace falta la red (el programa DESCARGA),\n", pt(url))
-            escribir("  y este sistema aún no la tiene. Use una carpeta o una memoria USB con los paquetes:\n")
-            escribir("  PAQUETES ... /DESDE=X:\\PAQUETES (o ponga la carpeta en C:\\HISPA\\PAQUETES\\ORIGEN.TXT).\n")
+        si red_colgada entonces
+            ; (DESCARGA-VIVA) ya se ha quedado parada antes, sin avanzar
+            imprimir1("paquetes: no se trae %s: la red no contesta (se ha quedado parada con lo de antes); reinicie el equipo y pruebe otra vez\n", pt(url))
             devolver falso
         fin
-        r := espera_descarga(t)
+        ; (DESCARGA-VIVA) su avance, siempre (el de la ventana, o uno propio): para vigilarlo
+        si avance[0] <> 0 entonces copiar_hasta(av, avance, RUTA) sino en_base("BAJADAS\\AVANCE.TXT", av) fin
+        une(a, url, " ")
+        concatenar(a, destino)
+        concatenar(a, " /AVANCE=")
+        concatenar(a, av)
+        vez := 1
+        vueltas := 0
+        avanzó := falso
+        antes := 0
+        mientras cierto hacer
+            ; (RÁPIDO) DESCARGA para si aparece CANCELA.TXT junto a AVANCE.TXT (sin
+            ; más argumentos: no pasan de 128 letras)
+            t := lanzar("\\DESCARGA.BIN", a)          ; ((AUDITORÍA FABLE M2) el del sistema: con la raíz, el núcleo mira antes \\HISPA; sin ruta, el de la carpeta de trabajo)
+            si es_error(t) entonces
+                imprimir1("paquetes: para traer %s de Internet hace falta la red (el programa DESCARGA),\n", pt(url))
+                escribir("  y este sistema aún no la tiene. Use una carpeta o una memoria USB con los paquetes:\n")
+                escribir("  PAQUETES ... /DESDE=X:\\PAQUETES (o ponga la carpeta en C:\\HISPA\\PAQUETES\\ORIGEN.TXT).\n")
+                devolver falso
+            fin
+            r := espera_descarga(t, av)
+            si r <> VIGÍA_SALTA entonces romper fin
+            ; (DESCARGA-VIVA) parada: otra vez, si no se ha cancelado y quedan intentos
+            vueltas := vueltas + 1
+            si vez = 1 y vueltas = 1 entonces antes := vg_hecho fin
+            si vg_hecho > antes entonces
+                ; (ha bajado algo desde la última vez: la cuenta vuelve a empezar)
+                avanzó := cierto
+                vez := 1
+            fin
+            antes := vg_hecho
+            vez := vez + 1
+            si cancelado o se_cancela() entonces romper fin
+            si vez > MAX_VIGÍA o vueltas >= 20 entonces
+                imprimir2("paquetes: DESCARGA se ha quedado parada %u veces (la red no contesta): %s no se ha podido traer\n", vueltas, pt(url))
+                si no avanzó entonces red_colgada := cierto fin
+                si avance[0] = 0 entonces borrar(av) fin
+                devolver falso
+            fin
+            imprimir2("paquetes: DESCARGA lleva 45 s parada sin decir nada (¿la red se ha quedado colgada?): se vuelve a lanzar y sigue donde iba (intento %u de %u)\n", vez, MAX_VIGÍA)
+            d[0] := vez
+            d[1] := MAX_VIGÍA
+            formatear(x, 40, "Reintentando (%u de %u):", d)
+            di_avance_av(av, vg_hecho, vg_total, x, nombre_de(url))
+        fin
+        si avance[0] = 0 entonces borrar(av) fin
+        si r = VIGÍA_SALTA entonces r := 3 fin              ; (cancelado mientras tanto)
         si r = 3 o cancelado entonces
             ; (CORTES) cancelado: lo traído a medias, fuera
             borrar(destino)
@@ -972,10 +1041,22 @@ módulo UPaquetes
     ; (CANCELA.TXT) y en 1,5 s no ha parado él solo (está esperando a la
     ; red, a un servidor que no contesta...), se le acaba. Da su código (3:
     ; cancelado)
-    función espera_descarga(t: nat32): nat32
-        variable r, k, visto: nat32
+    ; (DESCARGA-VIVA) y lo vigila: cada segundo mira su avance (av); si en
+    ; VIGÍA no ha cambiado, se le acaba y da VIGÍA_SALTA (lo que decía,
+    ; en vg_hecho y vg_total)
+    ; (solo cuando se ha visto que DESCARGA escribe su avance: si no puede,
+    ; no se sabe si está parada, y no se le acaba)
+    función espera_descarga(t: nat32, av: puntero a byte): nat32
+        variable r, k, visto, quieto: nat32
+        variable armado: bool
+        variable línea: arreglo [200] de byte
+        variable antes: arreglo [200] de byte
+        variable w: arreglo [16] de byte
         k := 0
         visto := 0
+        lee_línea_de(av, antes, 200)
+        armado := falso
+        quieto := tics()
         mientras cierto hacer
             r := acabada(t)
             si r <> SIGUE entonces devolver r fin
@@ -990,10 +1071,65 @@ módulo UPaquetes
                 fin
             sino si k mod 3 = 0 y se_cancela() entonces
                 visto := 1
+            sino si k mod 10 = 0 entonces
+                ; (DESCARGA-VIVA) ¿sigue viva?
+                lee_línea_de(av, línea, 200)
+                si no iguales(línea, antes) entonces
+                    Textos32.copiar(antes, línea)
+                    quieto := tics()
+                    armado := cierto
+                sino si armado y tics() - quieto >= VIGÍA entonces
+                    vg_hecho := 0
+                    vg_total := 0
+                    si palabra(línea, 0, w, 16) entonces texto_a_natural(w, vg_hecho) fin
+                    si palabra(línea, 1, w, 16) entonces texto_a_natural(w, vg_total) fin
+                    acabar_hija(t)
+                    esperar(t)
+                    devolver VIGÍA_SALTA
+                fin
             fin
             dormir(10)
         fin
         devolver 1
+    fin
+
+    ; (DESCARGA-VIVA) la primera línea de un archivo (sin el fin de línea; nada si no está)
+    función lee_línea_de(ruta: puntero a byte, x: puntero a byte, cabe: nat32)
+        variable m, n, i: nat32
+        x[0] := 0
+        m := abrir(ruta)
+        si es_error(m) entonces devolver fin
+        n := leer(m, x, cabe - 1)
+        cerrar(m)
+        si es_error(n) entonces n := 0 fin
+        x[n] := 0
+        i := 0
+        mientras i < n y x[i] <> '\r' y x[i] <> '\n' hacer i := i + 1 fin
+        x[i] := 0
+    fin
+
+    ; (DESCARGA-VIVA) lo último del camino de una dirección («ESCBASE.HPQ»)
+    función nombre_de(url: puntero a byte): puntero a byte
+        variable i: nat32
+        i := longitud(url)
+        mientras i > 0 y url[i - 1] <> '/' hacer i := i - 1 fin
+        devolver url + i
+    fin
+
+    ; (DESCARGA-VIVA) una línea de avance «hecho total texto nombre» a av (como di_avance)
+    función di_avance_av(av: puntero a byte, h: nat32, total: nat32, t: puntero a byte, nombre: puntero a byte)
+        variable m: nat32
+        variable d: arreglo [4] de nat32
+        variable x: arreglo [160] de byte
+        d[0] := h
+        d[1] := total
+        d[2] := pt(t)
+        d[3] := pt(nombre)
+        formatear(x, 160, "%u %u %s %s\r\n", d)
+        m := crear(av)
+        si es_error(m) entonces devolver fin
+        escribir_archivo(m, x, longitud(x))
+        cerrar(m)
     fin
 
     ; el archivo «nombre» del origen: da en «destino» dónde está (en la
@@ -1111,7 +1247,19 @@ módulo UPaquetes
     ; catálogo dice ahora otra cosa, lo de antes no vale y se empieza de 0.
     ; Al acabar, lo bajado tiene que ser EL DEL CATÁLOGO (lo que mide y su
     ; SHA-256); si no, se borra y se baja otra vez desde el principio (una vez)
+    ; (DESCARGA-VIVA) lo que no se ha podido traer, una vez: no se vuelve a
+    ; probar en esta vez (otro que lo necesite no espera otra vez a la red)
     función trae_paq(c: nat32, destino: puntero a byte): bool
+        si cat_falló[c] entonces
+            imprimir1("paquetes: %s no se ha podido traer antes: no se vuelve a probar ahora\n", pt(cat_archivo[c]))
+            devolver falso
+        fin
+        si trae_paq_una(c, destino) entonces devolver cierto fin
+        si no cancelado entonces cat_falló[c] := cierto fin
+        devolver falso
+    fin
+
+    función trae_paq_una(c: nat32, destino: puntero a byte): bool
         variable intento, r, k: nat32
         variable url: arreglo [RUTA * 2] de byte
         variable par: arreglo [RUTA] de byte
@@ -3356,7 +3504,7 @@ módulo UPaquetes
             i := instalado(palabra_)
             si i = NINGUNO y sistema_nuevo(palabra_) entonces
                 ; (SISTEMA) uno nuevo del sistema: se instala
-                si no planea(palabra_, 0, "", 0) entonces devolver falso fin
+                si no planea_o_sigue(palabra_, 0, "") entonces devolver falso fin
                 seguir
             fin
             si i = NINGUNO entonces
@@ -3365,14 +3513,14 @@ módulo UPaquetes
             fin
             c := mejor_del_catálogo(palabra_, 0, "")
             si c <> NINGUNO y compara(cat_versión[c], ins_versión[i]) > 0 entonces
-                si no planea(palabra_, 1, cat_versión[c], 0) entonces devolver falso fin
+                si no planea_o_sigue(palabra_, 1, cat_versión[c]) entonces devolver falso fin
             fin
         fin
         si no alguno entonces
             para i desde 1 hasta ins_n hacer
                 c := mejor_del_catálogo(ins_nombre[i - 1], 0, "")
                 si c <> NINGUNO y compara(cat_versión[c], ins_versión[i - 1]) > 0 entonces
-                    si no planea(ins_nombre[i - 1], 1, cat_versión[c], 0) entonces devolver falso fin
+                    si no planea_o_sigue(ins_nombre[i - 1], 1, cat_versión[c]) entonces devolver falso fin
                 fin
             fin
             ; (SISTEMA) y los del sistema que trae el catálogo y aquí no están
@@ -3381,15 +3529,45 @@ módulo UPaquetes
             para i desde 1 hasta cat_n hacer
                 si mejor_del_catálogo(cat_nombre[i - 1], 0, "") = i - 1 y sistema_nuevo(cat_nombre[i - 1]) entonces
                     imprimir1("Nuevo del sistema: %s\n", pt(cat_nombre[i - 1]))
-                    si no planea(cat_nombre[i - 1], 0, "", 0) entonces devolver falso fin
+                    si no planea_o_sigue(cat_nombre[i - 1], 0, "") entonces devolver falso fin
                 fin
             fin
         fin
         si orden_n = 0 entonces
+            si faltan_n > 0 entonces
+                imprimir1("paquetes: no se han podido traer: %s (vuelva a probar más tarde: lo bajado a medias se guarda y se sigue desde ahí)\n", pt(faltan))
+                devolver falso
+            fin
             escribir("Todo está al día.\n")
             devolver cierto
         fin
-        devolver hace_plan()
+        si no hace_plan() entonces
+            si faltan_n > 0 y no cancelado entonces imprimir1("paquetes: tampoco se han podido traer: %s\n", pt(faltan)) fin
+            devolver falso
+        fin
+        si faltan_n > 0 entonces
+            imprimir1("paquetes: no se han podido traer: %s (lo demás está al día; vuelva a probar más tarde: lo bajado a medias se guarda y se sigue desde ahí)\n", pt(faltan))
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; (DESCARGA-VIVA) en ACTUALIZA: si ese no se puede planear (no se puede
+    ; traer, o lo que necesita), se quita del plan lo que hubiera metido, se
+    ; apunta en «faltan» y se sigue con los demás. Falso solo si se cancela
+    función planea_o_sigue(nombre: puntero a byte, op: nat32, versión: puntero a byte): bool
+        variable pn, on: nat32
+        pn := plan_n
+        on := orden_n
+        si planea(nombre, op, versión, 0) entonces devolver cierto fin
+        plan_n := pn
+        orden_n := on
+        si cancelado o se_cancela() entonces devolver falso fin
+        si faltan_n > 0 entonces concatenar(faltan, ", ") fin
+        si longitud(faltan) + 14 < 400 entonces concatenar(faltan, nombre) fin
+        faltan_n := faltan_n + 1
+        imprimir1("paquetes: %s no se pone al día ahora (lo dice arriba); se sigue con lo demás\n", pt(nombre))
+        devolver cierto
     fin
 
     ; ¿necesita el instalado i al instalado j?
