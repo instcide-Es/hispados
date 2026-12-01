@@ -54,9 +54,10 @@ static void busca_carpetas(void)
 		formatear(dir_escudo, RUTA, "%c:\\ESCUDO", u);
 		formatear(dir_cuarentena, RUTA, "%c:\\CUARENTENA", u);
 	}
-	/* la FAT de Hispa-Pentium solo escribe nombres de 8+3: «CUARENTENA» (10
-	 * letras) se hace como CUARENTE; si ya hay una CUARENTENA con su nombre
-	 * largo (hecha desde otro sistema), se usa esa (se abre por el largo) */
+	/* hasta la 0.8.17 la FAT de Hispa-Pentium solo escribía nombres de 8+3:
+	 * «CUARENTENA» (10 letras) se hizo como CUARENTE, y así sigue (para no
+	 * dejar atrás la de los sistemas ya instalados); si hay una CUARENTENA
+	 * con su nombre largo (de otro sistema), se usa esa */
 	if (!es_carpeta(dir_cuarentena))
 		dir_cuarentena[strlen(dir_cuarentena) - 2] = 0;
 }

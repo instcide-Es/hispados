@@ -1,0 +1,210 @@
+; =============================================================================
+;  uvfat.cas - (VFAT) un programa de usuario de Hispa-Pentium que prueba, desde
+;  el anillo 3, los nombres largos al crear, cambiar de nombre y borrar en la
+;  FAT (VFAT.BIN; castel/pruebas_vfat.sh): carpetas y archivos con acentos,
+;  eñes y espacios; los que caben en 8+3 (en minúsculas: los bits NT); los
+;  que no valen; 1000 archivos de nombre largo en una carpeta (que crece);
+;  los choques de nombre corto (~1 a ~4 y con la suma); cambiar de nombre
+;  (de corto a largo, de largo a corto, de mayúsculas, a otra carpeta);
+;  nombres de 255 letras; carpetas hondas (y entrar en ellas); y borrar,
+;  que devuelve el sitio. Lo que deja en el disco lo miran luego fsck.fat,
+;  mtools y fsprueba/vfat.py. Los nombres, en la 437 de Hispa (\xA4 es la ñ).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UVfat
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Formato
+
+    variable args: arreglo [128] de byte
+    variable nombre: arreglo [300] de byte
+    variable ruta: arreglo [300] de byte
+    variable largo: arreglo [MAX_LARGO] de byte
+    variable trozo: arreglo [512] de byte
+    variable aquí: arreglo [100] de byte
+    variable e: Entrada
+
+    ; crea un archivo con ese texto dentro: 0, o el error
+    función crea(cuál: puntero a byte, texto: puntero a byte): nat32
+        variable m, n: nat32
+        m := crear(cuál)
+        si es_error(m) entonces devolver m fin
+        n := longitud(texto)
+        si n > 0 y escribir_archivo(m, texto, n) <> n entonces
+            cerrar(m)
+            devolver DISCO_LLENO
+        fin
+        cerrar(m)
+        devolver 0
+    fin
+
+    ; lo que dice un archivo (hasta 500 octetos), en «trozo»
+    función lee(cuál: puntero a byte): bool
+        variable m, n: nat32
+        trozo[0] := 0
+        m := abrir(cuál)
+        si es_error(m) entonces devolver falso fin
+        n := leer(m, trozo, 500)
+        cerrar(m)
+        si es_error(n) entonces devolver falso fin
+        trozo[n] := 0
+        devolver cierto
+    fin
+
+    función está(cuál: puntero a byte): bool
+        variable m: nat32
+        m := abrir(cuál)
+        si es_error(m) entonces devolver falso fin
+        cerrar(m)
+        devolver cierto
+    fin
+
+    ; ¿sale en la carpeta un nombre largo igual a «buscado»? (y su corto, en «aquí»)
+    función en_la_lista(carpeta: puntero a byte, buscado: puntero a byte): bool
+        variable m: nat32
+        m := abrir(carpeta)
+        si es_error(m) entonces devolver falso fin
+        mientras entrada_larga(m, e, largo) hacer
+            si iguales(largo, buscado) entonces
+                copiar(aquí, dirección(e.nombre[0]))
+                cerrar(m)
+                devolver cierto
+            fin
+        fin
+        cerrar(m)
+        devolver falso
+    fin
+
+    ; el nombre largo de «muchos» número i
+    función de_muchos(i: nat32)
+        variable d: arreglo [1] de nat32
+        d[0] := i
+        formatear(nombre, 300, "Muchos archivos con nombre largo\\Archivo n\xA3mero %04u de la prueba de nombres largos.txt", d)
+    fin
+
+    función principal(): byte
+        variable i, r, n, bien, libres, antes: nat32
+        variable d: arreglo [2] de nat32
+        argumentos(args, 128)
+        libres := dato(DATO_CLUSTERS_LIBRES)
+
+        ; ---- carpetas y archivos con acentos, eñes y espacios ----
+        escribir("vfat: md M\xA3sica: ", crear_carpeta("M\xA3sica"))
+        escribir("; md Orquesta Hispa: ", crear_carpeta("m\xA3sica\\Orquesta Hispa"))
+        escribir("; 01 - La primera.flac: ", crea("M\xA3sica\\Orquesta Hispa\\01 - La primera.flac", "uno"), "\n")
+        escribir("vfat: se abre por su nombre: ", lee("\\m\xA3sica\\orquesta hispa\\01 - LA PRIMERA.FLAC"), " y dice ", dirección(trozo[0]))
+        escribir("; en la lista: ", en_la_lista("M\xA3sica\\Orquesta Hispa", "01 - La primera.flac"), " con el corto ", dirección(aquí[0]), "\n")
+        escribir("vfat: notas.txt: ", crea("notas.txt", "minusculas"), "; LEEME2.TXT: ", crea("LEEME2.TXT", "mayusculas"), "; Leeme3.txt: ", crea("Leeme3.txt", "mezcla"))
+        escribir("; a+b c.txt: ", crea("a+b c.txt", "signos"), "; A\xA4o nuevo.txt: ", crea("A\xA4o nuevo.txt", "feliz"), "; .oculto: ", crea(".oculto", "punto"))
+        escribir("; carta.: ", crea("carta.", "carta"), "; \xB6rbol.txt: ", crea("\xB6rbol.txt", "arbol"), "; ESPA\xA5A.TXT: ", crea("ESPA\xA5A.TXT", "pais"), "\n")
+        escribir("vfat: no valen: con.txt: ", crear("con.txt") = NOMBRE_MALO, "; nul.tar.gz: ", crear("nul.tar.gz") = NOMBRE_MALO, "; a?b: ", crear("a?b") = NOMBRE_MALO)
+        escribir("; a<b: ", crear("a<b") = NOMBRE_MALO, "; dos puntos: ", crear("ab:c") = NOMBRE_MALO, "; solo puntos: ", crear_carpeta("...") = NOMBRE_MALO)
+        escribir("; otra vez Leeme3.txt en may\xA3sculas: ", crear_carpeta("LEEME3.TXT") = YA_EXISTE, "; carta: ", lee("carta") y iguales(trozo, "carta"), "\n")
+        escribir("vfat: en la lista: notas.txt ", en_la_lista("\\", "notas.txt"), " ", dirección(aquí[0]))
+        escribir("; Leeme3.txt ", en_la_lista("\\", "Leeme3.txt"), " ", dirección(aquí[0]))
+        escribir("; a+b c.txt ", en_la_lista("\\", "a+b c.txt"), " ", dirección(aquí[0]))
+        escribir("; A\xA4o nuevo.txt ", en_la_lista("\\", "A\xA4o nuevo.txt"), " ", dirección(aquí[0]), "\n")
+
+        ; ---- 1000 archivos con nombre largo en una carpeta ----
+        antes := dato(DATO_CLUSTERS_LIBRES)
+        r := crear_carpeta("Muchos archivos con nombre largo")
+        bien := 0
+        para i desde 1 hasta 1000 hacer
+            de_muchos(i)
+            si i mod 100 = 0 entonces
+                d[0] := i
+                formatear(trozo, 100, "soy el %u", d)
+                si crea(nombre, trozo) = 0 entonces bien := bien + 1 fin
+            sino
+                si crea(nombre, "") = 0 entonces bien := bien + 1 fin
+            fin
+        fin
+        n := 0
+        r := abrir("Muchos archivos con nombre largo")
+        mientras entrada_larga(r, e, largo) hacer
+            si empieza_por(largo, "Archivo n\xA3mero ") entonces n := n + 1 fin
+        fin
+        cerrar(r)
+        de_muchos(500)
+        escribir("muchos: ", bien, " hechos; ", n, " en la lista; el 500 se abre por su nombre: ", lee(nombre), " y dice ", dirección(trozo[0]))
+        escribir("\n")
+
+        ; ---- borrar ----
+        bien := 0
+        para i desde 1 hasta 1000 hacer
+            de_muchos(i)
+            si borrar(nombre) = 0 entonces bien := bien + 1 fin
+        fin
+        r := borrar_carpeta("Muchos archivos con nombre largo")
+        escribir("borrar: ", bien, " archivos de nombre largo; la carpeta: ", r, "; vuelven los clusters: ", dato(DATO_CLUSTERS_LIBRES) = antes, "\n")
+
+        ; ---- los choques de nombre corto ----
+        crear_carpeta("Choques")
+        para i desde 1 hasta 12 hacer
+            d[0] := i
+            formatear(nombre, 300, "Choques\\Informe trimestral de ventas %02u.txt", d)
+            crea(nombre, "x")
+        fin
+        escribir("choques:")
+        para i desde 1 hasta 12 hacer
+            d[0] := i
+            formatear(nombre, 300, "Informe trimestral de ventas %02u.txt", d)
+            si en_la_lista("Choques", nombre) entonces escribir(" ", dirección(aquí[0])) sino escribir(" (no est\xA0)") fin
+        fin
+        escribir("\n")
+        ; en CHOQUES2 (lo ha llenado mtools: INFORM~1 a ~4 y los 9 con la suma)
+        escribir("choques: con todos usados: ", crea("CHOQUES2\\Informe anual.txt", "anual"))
+        escribir("; ", en_la_lista("CHOQUES2", "Informe anual.txt"), " ", dirección(aquí[0]), "\n")
+
+        ; ---- cambiar de nombre ----
+        escribir("ren: notas.txt a L\x82eme por favor.txt: ", renombrar("notas.txt", "L\x82eme por favor.txt"))
+        escribir("; Leeme3.txt a LEEME3.TXT: ", renombrar("Leeme3.txt", "LEEME3.TXT"))
+        escribir("; A\xA4o nuevo.txt a anyo.txt: ", renombrar("A\xA4o nuevo.txt", "anyo.txt"))
+        escribir("; a+b c.txt a otra carpeta: ", renombrar("a+b c.txt", "M\xA3sica\\Orquesta Hispa\\02 - La segunda canci\xA2n.txt"))
+        escribir("; Choques a Choques de nombres cortos: ", renombrar("Choques", "Choques de nombres cortos"))
+        escribir("; LEEME2.TXT a uno ya usado: ", renombrar("LEEME2.TXT", "carta") = YA_EXISTE, "\n")
+        escribir("ren: se abren: ", lee("L\x82eme por favor.txt") y iguales(trozo, "minusculas"), " ", lee("LEEME3.TXT") y iguales(trozo, "mezcla"), " ", lee("ANYO.TXT") y iguales(trozo, "feliz"))
+        escribir(" ", lee("m\xA3sica\\orquesta hispa\\02 - la segunda canci\xA2n.txt") y iguales(trozo, "signos"), " ", lee("Choques de nombres cortos\\Informe trimestral de ventas 07.txt") y iguales(trozo, "x"))
+        escribir("; y no est\xA0n los de antes: ", no está("notas.txt") y no está("a+b c.txt") y no está("Choques"), "\n")
+        escribir("ren: en la lista: LEEME3.TXT ", en_la_lista("\\", "LEEME3.TXT"), " anyo.txt ", en_la_lista("\\", "anyo.txt"), "\n")
+
+        ; ---- nombres de 255 letras ----
+        copiar(nombre, "Un nombre de 255 letras, ")
+        i := longitud(nombre)
+        mientras i < 251 hacer
+            nombre[i] := 'a' + i mod 26
+            i := i + 1
+        fin
+        nombre[251] := 0
+        concatenar(nombre, ".txt")
+        escribir("255: crear: ", crea(nombre, "largo"), "; mide ", longitud(nombre), "; en la lista: ", en_la_lista("\\", nombre), "; se abre: ", lee(nombre) y iguales(trozo, "largo"))
+        añadir_car(nombre, 'x')
+        escribir("; con 256 no vale: ", crear(nombre) = NOMBRE_MALO, "\n")
+
+        ; ---- carpetas hondas ----
+        copiar(ruta, "")
+        bien := 0
+        para i desde 1 hasta 7 hacer
+            d[0] := i
+            formatear(nombre, 300, "Nivel %u de una carpeta honda", d)
+            si i > 1 entonces concatenar(ruta, "\\") fin
+            concatenar(ruta, nombre)
+            si crear_carpeta(ruta) = 0 entonces bien := bien + 1 fin
+        fin
+        concatenar(ruta, "\\\xD7ltimo archivo, el m\xA0s hondo.txt")
+        escribir("hondas: ", bien, " carpetas; el archivo: ", crea(ruta, "hondo"), " (ruta de ", longitud(ruta), " letras)")
+        copiar(nombre, ruta)
+        nombre[longitud(ruta) - longitud("\xD7ltimo archivo, el m\xA0s hondo.txt") - 1] := 0
+        escribir("; entro: ", cambiar_carpeta(nombre))
+        carpeta_actual(aquí, 100)
+        escribir(" y estoy en ", dirección(aquí[0]))
+        escribir("; aqu\xA1 se crea: ", crea("aqu\xA1.txt", "aqui"), "; y se lee lo de antes: ", lee("\xD7ltimo archivo, el m\xA0s hondo.txt") y iguales(trozo, "hondo"), "\n")
+        cambiar_carpeta("\\")
+
+        escribir("borrar: LEEME2.TXT: ", borrar("LEEME2.TXT"), " y \xB6rbol.txt: ", borrar("\xB6RBOL.TXT"), "\n")
+        escribir("vfat: hecho; clusters libres al principio ", libres, ", ahora ", dato(DATO_CLUSTERS_LIBRES), "\n")
+        devolver 0
+    fin
+
+fin UVfat.

@@ -1,8 +1,8 @@
 /* archivos.c - WIN32.BIN: la parte de KERNEL32 de los archivos, las carpetas,
  * las búsquedas y la consola, sobre las llamadas de Hispa-Pentium (7 a 28).
  * Los nombres van al núcleo en su página (la 437) y vuelven en la 1252; las
- * búsquedas ven los nombres largos (la llamada 28); crear, de momento, es
- * de 8+3, como el núcleo.
+ * búsquedas ven los nombres largos (la llamada 28); y (VFAT) desde la 0.8.18
+ * el núcleo los crea también (CreateFile, CreateDirectory, MoveFile).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"

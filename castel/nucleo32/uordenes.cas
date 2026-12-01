@@ -36,7 +36,9 @@
 ;  y se le espera. Detrás de una orden, «> archivo» manda al archivo lo que
 ;  escriba, y «>> archivo» lo añade al final. Ctrl+C acaba el programa que
 ;  corre (o el archivo de órdenes). La línea se corrige con las flechas, y las
-;  de arriba y abajo traen las órdenes de antes.
+;  de arriba y abajo traen las órdenes de antes. (VFAT) Los nombres largos,
+;  con espacios, van entre comillas: COPY "Carta a María.txt" "Mis cartas";
+;  COPY con varios (y a una carpeta) copia cada uno con su nombre largo.
 ;  Todo lo hace por las llamadas al sistema (llamadas.cas): no toca nada del
 ;  núcleo. Las órdenes valen en mayúsculas o en minúsculas.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -47,7 +49,7 @@ módulo UOrdenes
 
     importar Llamadas, Textos32, Formato
 
-    constante LÍNEA = 128
+    constante LÍNEA = 260                     ; (VFAT) 128 hasta la 0.8.17; las rutas con nombres largos, hasta 259
     constante TROZO = 32768                    ; (RÁPIDO) COPY, de 32 K en 32 K (antes 4 K: una orden al disco por cluster)
     constante NINGUNO = 0xFFFFFFFF
 
@@ -78,6 +80,56 @@ módulo UOrdenes
     ; -------------------------------------------------------------------------
     función es_barra(c: byte): bool
         devolver c = '\\' o c = '/'
+    fin
+
+    ; (VFAT) la palabra número n de un texto, como palabra() pero con las
+    ; comillas: lo que va entre ellas es una sola palabra (con sus espacios),
+    ; y las comillas no se copian
+    función palabra_c(t: puntero a byte, n: nat32, destino: puntero a byte, cabe: nat32): bool
+        variable i: nat32
+        variable dentro: bool
+        t := saltar_espacios(t)
+        mientras n > 0 hacer
+            dentro := falso
+            mientras valor(t) <> 0 y (dentro o no es_espacio(valor(t))) hacer
+                si valor(t) = '"' entonces dentro := no dentro fin
+                t := t + 1
+            fin
+            t := saltar_espacios(t)
+            n := n - 1
+        fin
+        si valor(t) = 0 o cabe = 0 entonces
+            si cabe > 0 entonces valor(destino) := 0 fin
+            devolver falso
+        fin
+        i := 0
+        dentro := falso
+        mientras valor(t) <> 0 y (dentro o no es_espacio(valor(t))) hacer
+            si valor(t) = '"' entonces
+                dentro := no dentro
+            sino si i + 1 < cabe entonces
+                destino[i] := valor(t)
+                i := i + 1
+            fin
+            t := t + 1
+        fin
+        destino[i] := 0
+        devolver cierto
+    fin
+
+    ; (VFAT) quita las comillas de un nombre («MD "Carpeta nueva"»)
+    función sin_comillas(t: puntero a byte)
+        variable i, j: nat32
+        i := 0
+        j := 0
+        mientras t[i] <> 0 hacer
+            si t[i] <> '"' entonces
+                t[j] := t[i]
+                j := j + 1
+            fin
+            i := i + 1
+        fin
+        t[j] := 0
     fin
 
     función tiene_comodín(t: puntero a byte): bool
@@ -549,15 +601,33 @@ módulo UOrdenes
         devolver cierto
     fin
 
+    ; (VFAT) el nombre largo del archivo «cuál» (el corto si no lo tiene; el
+    ; que se ha dado si no se encuentra), en «destino»
+    función su_nombre_largo(cuál: puntero a byte, destino: puntero a byte)
+        variable su_carpeta, buscado: arreglo [LÍNEA] de byte
+        variable m: nat32
+        parte(cuál, su_carpeta, buscado, LÍNEA)
+        copiar(destino, buscado)
+        si su_carpeta[0] = 0 entonces m := abrir(".") sino m := abrir(su_carpeta) fin
+        si es_error(m) entonces devolver fin
+        mientras entrada_larga(m, e, largo) hacer
+            si iguales_sin_caja(dirección(e.nombre[0]), buscado) o iguales_sin_caja(largo, buscado) entonces
+                si largo[0] <> 0 entonces copiar(destino, largo) fin
+                romper
+            fin
+        fin
+        cerrar(m)
+    fin
+
     función orden_copy(args: puntero a byte)
         variable m, hechos: nat32
-        variable origen, destino, nombre: arreglo [80] de byte
+        variable origen, destino, nombre: arreglo [LÍNEA] de byte
         variable a_carpeta: bool
-        si no palabra(args, 0, origen, 80) entonces
+        si no palabra_c(args, 0, origen, LÍNEA) entonces
             escribir("Falta qué copiar: COPY origen destino\n")
             devolver
         fin
-        si no palabra(args, 1, destino, 80) entonces copiar(destino, ".") fin
+        si no palabra_c(args, 1, destino, LÍNEA) entonces copiar(destino, ".") fin
         a_carpeta := es_carpeta(destino)
         hechos := 0
         si tiene_comodín(nombre_de(origen)) entonces
@@ -572,13 +642,14 @@ módulo UOrdenes
                 no_puedo("abrir", carpeta, m)
                 devolver
             fin
-            mientras entrada(m, e) hacer
+            mientras entrada_larga(m, e, largo) hacer
                 si e.atributos yb (CARPETA ob OCULTO) = 0 y casa(patrón, dirección(e.nombre[0])) entonces
                     copiar(ruta, carpeta)
                     concatenar(ruta, dirección(e.nombre[0]))
                     copiar(ruta2, destino)
                     si no es_barra(ruta2[longitud(ruta2) - 1]) entonces concatenar(ruta2, "\\") fin
-                    concatenar(ruta2, dirección(e.nombre[0]))
+                    ; (VFAT) con su nombre largo (si cabe la ruta)
+                    si largo[0] <> 0 y longitud(ruta2) + longitud(largo) < LÍNEA + 15 entonces concatenar(ruta2, largo) sino concatenar(ruta2, dirección(e.nombre[0])) fin
                     imprimir1("%s\n", nat32(dirección(ruta[0])))
                     si copia(ruta, ruta2) entonces hechos := hechos + 1 fin
                     si corte() entonces romper fin
@@ -589,8 +660,8 @@ módulo UOrdenes
             copiar(ruta2, destino)
             si a_carpeta entonces
                 si no es_barra(ruta2[longitud(ruta2) - 1]) entonces concatenar(ruta2, "\\") fin
-                copiar_hasta(nombre, nombre_de(origen), 80)
-                concatenar(ruta2, nombre)
+                su_nombre_largo(origen, nombre)           ; (VFAT) con su nombre largo
+                si longitud(ruta2) + longitud(nombre) < LÍNEA + 15 entonces concatenar(ruta2, nombre) sino concatenar(ruta2, nombre_de(origen)) fin
             fin
             si copia(origen, ruta2) entonces hechos := 1 fin
         fin
@@ -628,16 +699,16 @@ módulo UOrdenes
     fin
 
     función orden_ren(args: puntero a byte)
-        variable viejo, nuevo: arreglo [80] de byte
+        variable viejo, nuevo: arreglo [LÍNEA] de byte
         variable r: nat32
-        si no palabra(args, 0, viejo, 80) o no palabra(args, 1, nuevo, 80) entonces
+        si no palabra_c(args, 0, viejo, LÍNEA) o no palabra_c(args, 1, nuevo, LÍNEA) entonces
             escribir("Faltan los nombres: REN viejo nuevo\n")
             devolver
         fin
         ; el nombre nuevo, sin carpeta, es en la misma carpeta que el viejo
         si nombre_de(nuevo) = dirección(nuevo[0]) entonces
             parte(viejo, ruta, orden, 80)
-            concatenar(ruta, nuevo)
+            si longitud(ruta) + longitud(nuevo) < LÍNEA + 15 entonces concatenar(ruta, nuevo) fin
         sino
             copiar(ruta, nuevo)
         fin
@@ -918,6 +989,10 @@ módulo UOrdenes
             n := n - 1
             resto[n] := 0
         fin
+        ; (VFAT) las órdenes de un nombre: sin sus comillas
+        si iguales(mayús, "DIR") o iguales(mayús, "TYPE") o iguales(mayús, "DEL") o iguales(mayús, "ERASE") o iguales(mayús, "BORRAR") o iguales(mayús, "MD") o iguales(mayús, "MKDIR") o iguales(mayús, "RD") o iguales(mayús, "RMDIR") o iguales(mayús, "CD") o iguales(mayús, "CHDIR") entonces
+            sin_comillas(resto)
+        fin
         si iguales(mayús, "AYUDA") o iguales(mayús, "?") o iguales(mayús, "HELP") entonces
             orden_ayuda()
         sino si iguales(mayús, "VER") entonces
@@ -984,8 +1059,8 @@ módulo UOrdenes
     ; la orden va a ese archivo
     función haz(t: puntero a byte)
         variable i, j, k, m: nat32
-        variable añade: bool
-        variable archivo: arreglo [80] de byte
+        variable añade, comillas: bool
+        variable archivo: arreglo [LÍNEA] de byte
         copiar_hasta(trabajo, t, LÍNEA)
         m := NINGUNO
         i := 0
@@ -996,9 +1071,14 @@ módulo UOrdenes
             si añade entonces j := j + 1 fin
             mientras trabajo[j] = ' ' hacer j := j + 1 fin
             k := 0
-            mientras trabajo[j] <> 0 y trabajo[j] <> ' ' y k < 79 hacer
-                archivo[k] := trabajo[j]
-                k := k + 1
+            comillas := falso
+            mientras trabajo[j] <> 0 y (comillas o trabajo[j] <> ' ') y k < LÍNEA - 1 hacer
+                si trabajo[j] = '"' entonces             ; (VFAT) > "archivo con espacios"
+                    comillas := no comillas
+                sino
+                    archivo[k] := trabajo[j]
+                    k := k + 1
+                fin
                 j := j + 1
             fin
             archivo[k] := 0

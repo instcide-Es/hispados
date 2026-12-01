@@ -351,7 +351,7 @@ static const char *texto_error(u32 m)
 	case 0xFFFFFFF8u: return "el disco está lleno";
 	case 0xFFFFFFF6u: return "está en uso";
 	case 0xFFFFFFF5u: return "es de solo lectura";
-	case 0xFFFFFFF3u: return "el nombre no vale (8+3)";
+	case 0xFFFFFFF3u: return "el nombre no vale (no valen \\ / : * ? \" < > |, ni CON, NUL...)";
 	case 0xFFFFFFF2u: return "es una carpeta";
 	case 0xFFFFFFF0u: return "acceso denegado: es del sistema";
 	}
@@ -557,9 +557,12 @@ void so_cierra_carpeta(void *cc)
 	so_suelta(c);
 }
 
+/* (VFAT) desde la 0.8.18 el núcleo crea nombres largos en FAT (y ya los
+ * creaba en exFAT; en NTFS no se escribe): los programas guardan con el
+ * nombre que se les da */
 int so_nombres_largos(void)
 {
-	return 0;
+	return 1;
 }
 
 char so_unidad_sistema(void)

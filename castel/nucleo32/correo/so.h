@@ -31,7 +31,7 @@ void so_suelta(void *p);
 u32 so_memoria_usada(void);
 
 /* ---- los archivos (las rutas, en UTF-8 y con la barra del sistema:
- * so_barra(); 8+3 en Hispa-Pentium) ---- */
+ * so_barra(); con nombres largos también en Hispa-Pentium, desde la 0.8.18) ---- */
 char so_barra(void);
 /* entero a la memoria (de so_pide, con un 0 detrás que no cuenta); NULL si no
  * se puede o si mide más de «max» */

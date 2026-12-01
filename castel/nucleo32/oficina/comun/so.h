@@ -47,7 +47,7 @@ typedef struct {
 void *so_abre_carpeta(const char *ruta);
 int so_lee_carpeta(void *c, so_entrada *e);
 void so_cierra_carpeta(void *c);
-/* ¿crea el sistema nombres largos? (Hispa-Pentium aún no: 8+3) */
+/* ¿crea el sistema nombres largos? (Hispa-Pentium, desde la 0.8.18: sí) */
 int so_nombres_largos(void);
 /* la unidad del sistema («C»), para las rutas fijas (\HISPA\..., \DOCUMENT\...) */
 char so_unidad_sistema(void);
