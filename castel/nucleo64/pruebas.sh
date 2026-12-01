@@ -431,6 +431,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MRED: todo bien (126 pruebas)$" <<< "$v" && grep -q "^Programa «MRED»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MRED6: todo bien (25 pruebas)$" <<< "$v" && grep -q "^Programa «MRED6»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MUNIX: todo bien (95 pruebas)$" <<< "$v" && grep -q "^Programa «MUNIX»: acaba con el código 0, como debe" <<< "$v" \
+    && grep -q "^MPTY: todo bien (57 pruebas)$" <<< "$v" && grep -q "^Programa «MPTY»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^  SCM_RIGHTS a otro proceso (una tubería, un eventfd y un memfd hechos después del fork), MSG_CTRUNC; SCM_CREDENTIALS; memfd compartido y sus sellos; 300 pasados$" <<< "$v" \
     && grep -q "^  /tmp: 100 KB escritos, leídos y borrados; pwritev, preadv, pwritev2, preadv2 y fchown; /proc/self/exe; close_range$" <<< "$v" && grep -q "^  /tmp: FAT16 «TMP», 31,9 MB en 8179 cúmulos de 4 KB, .*; de leer y escribir$" <<< "$v" \
     && { [ -z "$MPX" ] || { grep -q "^MPOSIX: todo bien (138 pruebas)$" <<< "$v" && grep -q "^Programa «MPOSIX»: acaba con el código 0, como debe" <<< "$v" && mismas "$MPX" "$v"; }; } \
@@ -3434,5 +3435,15 @@ if "$AQUI/programas/equipo/pruebas_anfitrion.sh" "$T/equipo-anf" > "$T/equipo-an
   ok "[h64-archivos] ARCHIVOS y AJUSTES en Linux, con ASan y UBSan (la ventana de mentira con su guion; las capturas en $T/equipo-anf/capturas): $(tail -1 "$T/equipo-anf.txt")"
 else ko "[h64-archivos] ARCHIVOS y AJUSTES en Linux: $(grep 'MAL' "$T/equipo-anf.txt" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 . "$AQUI/pruebas_archivos.sh"
+# [h64-terminal] el Terminal, las terminales virtuales, la captura de pantalla y
+# las notificaciones (docs/64/HISPA-64.md, «El Terminal...»): en el anfitrión
+# (programas/terminal/pruebas_terminal.sh, con ASan y UBSan) y en QEMU con el
+# escritorio, en claro y en oscuro (capturas_terminal.sh: las capturas, en $T/terminal-cap)
+if nice bash "$AQUI/programas/terminal/pruebas_terminal.sh" "$T/terminal-anf" > "$T/terminal-anf.txt" 2>&1; then
+  ok "[h64-terminal] en el anfitrión: $(tail -1 "$T/terminal-anf.txt" | sed 's/^== //') (vt64, MPTY en Linux, el TERMINAL en claro y oscuro, los avisos)"
+else ko "[h64-terminal] en el anfitrión: $(grep 'MAL' "$T/terminal-anf.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/terminal-anf.txt")"; fi
+if [ -x "$T/prog/TERMINAL" ] && nice bash "$AQUI/capturas_terminal.sh" "$T/prog" "$T/terminal-cap" > "$T/terminal-qemu.txt" 2>&1; then
+  ok "[h64-terminal] en QEMU: $(tail -1 "$T/terminal-qemu.txt" | sed 's/^== //') (el teclado español por el Terminal hasta AVISA, pestañas, buscar, Impr Pant, Alt+Impr Pant, una zona, la lista de los avisos; claro y oscuro)"
+else ko "[h64-terminal] en QEMU: $(grep 'MAL' "$T/terminal-qemu.txt" 2> /dev/null | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/terminal-qemu.txt" 2> /dev/null)"; fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

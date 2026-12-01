@@ -1,0 +1,1334 @@
+; =============================================================================
+;  pty64.cas - Hispa-64, h64-terminal: las terminales virtuales (los
+;  pseudoterminales de Unix: /dev/ptmx y /dev/pts/N), lo que pide el
+;  TERMINAL del escritorio para tener el intérprete (ORDENES) y cualquier
+;  programa de consola (vim, less, htop...) en una ventana
+;  (docs/64/HISPA-64.md, sección «El Terminal»). Con los números y las formas
+;  de Linux x86-64, para que musl (posix_openpt, grantpt, unlockpt, ptsname,
+;  openpty, login_tty) y los programas de siempre vayan tal cual:
+;
+;   - abrir /dev/ptmx da el lado del terminal (el «maestro»): una terminal
+;     nueva, con su número N (TIOCGPTN) y cerrada hasta unlockpt
+;     (TIOCSPTLCK con 0); /dev/pts/N es el lado del programa (el
+;     «esclavo»): solo lo abre el usuario que hizo la terminal (o uid 0);
+;   - lo que escribe el terminal en el maestro (las teclas) pasa por la
+;     disciplina de línea, como en Linux: ICRNL, INLCR, IGNCR; ISIG (VINTR
+;     = Ctrl+C manda SIGINT, VQUIT = Ctrl+\ SIGQUIT y VSUSP = Ctrl+Z SIGTSTP
+;     al grupo de delante, TIOCSPGRP); el modo canónico (ICANON) con eco
+;     (ECHO, ECHOE, ECHOCTL) y la edición de la consola de Hispa-64 (Tty64):
+;     Retroceso borra una letra entera de UTF-8, Ctrl+U la línea, Ctrl+W la
+;     palabra, las flechas mueven el cursor (Inicio, Fin y Supr también) y
+;     arriba y abajo traen las 16 líneas de antes; VEOF (Ctrl+D) es el fin
+;     del archivo; el modo crudo, cada octeto con VMIN y VTIME;
+;   - lo que escribe el programa en el esclavo va al maestro (con OPOST y
+;     ONLCR: «\n» como «\r\n»), de 64 KB en 64 KB como una tubería: escribir
+;     espera a que haya sitio (o EAGAIN con O_NONBLOCK);
+;   - el tamaño (TIOCSWINSZ: filas, columnas y puntos) y SIGWINCH al grupo de
+;     delante cuando cambia; TIOCSCTTY y abrir el esclavo sin O_NOCTTY siendo
+;     el que manda en su grupo la hacen la terminal de control; /dev/tty, en
+;     un proceso con un esclavo en el 0, el 1 o el 2 (o de esa sesión), es
+;     esa terminal y no la consola;
+;   - cerrar el maestro cuelga la terminal: SIGHUP al grupo de delante, leer
+;     del esclavo da 0 y escribir EIO; cerrar el último esclavo hace que
+;     leer del maestro dé EIO (lo que mira el terminal para saber que el
+;     intérprete ha acabado) y poll POLLHUP;
+;   - poll, select y epoll (Sistema.listo_de), despertando por Sondeo64.
+;  Cada terminal guarda lo suyo en un bloque del montón (Pty) con su cerrojo
+;  y su cola de espera (la forma de Espera: los que leen y escriben de los dos
+;  lados duermen en ella y se despierta a todos al cambiar algo).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Pty64
+
+    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Apic64, Hilos64, Procesos, Sondeo64
+
+    público constante F_PTY_M = 30              ; las clases de archivo abierto (la 24, los mandos de h64-juegos)
+    público constante F_PTY_E = 31
+    público constante MAX_PTY = 64
+    constante LARGO_SAL = 65536                 ; del programa al terminal
+    constante LARGO_LISTO = 4096                ; lo que el programa ya puede leer
+    constante LARGO_LÍNEA = 1024                ; la línea que se edita
+    constante N_HIST = 16
+    constante LARGO_HIST = 256
+    constante EPERM = -1
+    constante ENOENT = -2
+    constante EINTR = -4
+    constante EIO = -5
+    constante ENXIO = -6
+    constante EAGAIN = -11
+    constante ENOMEM = -12
+    constante EACCES = -13
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante EINVAL = -22
+    constante ENOTTY = -25
+    ; las marcas de termios (las de Linux)
+    constante ISIG = 1
+    constante ICANON = 2
+    constante ECHO = 8
+    constante ECHOE = 0x10
+    constante ECHOK = 0x20
+    constante ECHONL = 0x40
+    constante NOFLSH = 0x80
+    constante ECHOCTL = 0x200
+    constante IEXTEN = 0x8000
+    constante INLCR = 0x40
+    constante IGNCR = 0x80
+    constante ICRNL = 0x100
+    constante OPOST = 1
+    constante ONLCR = 4
+    ; los índices de c_cc
+    constante VINTR = 0
+    constante VQUIT = 1
+    constante VERASE = 2
+    constante VKILL = 3
+    constante VEOF = 4
+    constante VTIME = 5
+    constante VMIN = 6
+    constante VSUSP = 10
+    constante VWERASE = 14
+    constante SIGHUP_ = 1
+    constante SIGQUIT_ = 3
+
+    público tipo Pty = estructura
+        cerrojo, primero, último: nat64        ; (la forma de Espera)
+        n: nat64                               ; su número: /dev/pts/N
+        uid: nat64                             ; de quién es (el que abrió /dev/ptmx)
+        maestros, esclavos: nat64              ; los descriptores de cada lado
+        usos: nat64                            ; las llamadas que la están usando ahora
+        visto_esclavo: nat64                   ; 1: el esclavo se ha abierto alguna vez
+        bloqueada: nat64                       ; hasta unlockpt (TIOCSPTLCK con 0)
+        colgada: nat64                         ; el maestro se ha cerrado
+        sesión, delante: nat64                 ; la sesión que la tiene de control y el grupo de delante
+        filas, columnas, ancho, alto: nat64    ; TIOCGWINSZ
+        termios: arreglo [36] de byte          ; c_iflag, c_oflag, c_cflag, c_lflag, c_line y c_cc[19]
+        sal: nat64                             ; (LARGO_SAL octetos del montón) del programa al terminal
+        sal_ini, sal_n: nat64
+        listo: arreglo [LARGO_LISTO] de byte   ; del terminal al programa, ya listo
+        listo_ini, listo_n: nat64
+        fin_archivo: nat64                     ; Ctrl+D con la línea vacía
+        lin: arreglo [LARGO_LÍNEA] de byte     ; la línea que se edita (modo canónico)
+        lin_n, cur: nat64
+        pend: arreglo [4] de byte              ; una letra de UTF-8 a medias
+        pend_n, pend_quiere: nat64
+        esc, esc_num: nat64                    ; la secuencia de escape que llega: 0 no, 1 ESC, 2 ESC [, 3 ESC O
+        historia: arreglo [4096] de byte       ; N_HIST * LARGO_HIST
+        hist_n, hist_ver: nat64
+        señal: nat64                           ; la que hay que mandar al soltar el cerrojo (Ctrl+C...)
+        octetos_entrados, octetos_salidos: nat64
+    fin
+
+    variable ptys: arreglo [MAX_PTY] de nat64
+    variable tabla_cerrojo: nat64
+    público variable abiertas: nat64            ; las que hay ahora (las pruebas: que no quede ninguna)
+    público variable hechas: nat64              ; las que se han abierto desde el arranque
+    público variable señales_dadas: nat64       ; Ctrl+C, Ctrl+\, Ctrl+Z, SIGWINCH y SIGHUP mandadas
+
+    función pt(d: nat64): puntero a Pty
+        devolver puntero(d)
+    fin
+
+    función esp(t: puntero a Pty): puntero a Espera
+        devolver puntero(nat64(t))
+    fin
+
+    función pb(d: nat64): puntero a byte
+        devolver puntero(d)
+    fin
+
+    ; ---- termios ----
+    función iflag(t: puntero a Pty): nat32
+        devolver m32(nat64(dirección(t.termios[0])))
+    fin
+
+    función oflag(t: puntero a Pty): nat32
+        devolver m32(nat64(dirección(t.termios[4])))
+    fin
+
+    función lflag(t: puntero a Pty): nat32
+        devolver m32(nat64(dirección(t.termios[12])))
+    fin
+
+    función cc(t: puntero a Pty, i: nat32): nat32
+        devolver nat32(t.termios[17 + i])
+    fin
+
+    función canónico(t: puntero a Pty): bool
+        devolver lflag(t) yb ICANON <> 0
+    fin
+
+    función con_eco(t: puntero a Pty): bool
+        devolver lflag(t) yb ECHO <> 0
+    fin
+
+    ; los valores de Linux al abrir: ICRNL e IXON; OPOST y ONLCR; B38400, CS8
+    ; y CREAD; ISIG, ICANON, ECHO, ECHOE, ECHOK, ECHOCTL, ECHOKE e IEXTEN; y
+    ; ^C ^\ DEL ^U ^D, VTIME 0, VMIN 1, ^Q ^S ^Z ^R ^O ^W ^V
+    función termios_de_siempre(t: puntero a Pty)
+        pon_m32(nat64(dirección(t.termios[0])), 0x500)
+        pon_m32(nat64(dirección(t.termios[4])), 0x5)
+        pon_m32(nat64(dirección(t.termios[8])), 0xBF)
+        pon_m32(nat64(dirección(t.termios[12])), 0x8A3B)
+        t.termios[17 + VINTR] := 3
+        t.termios[17 + VQUIT] := 0x1C
+        t.termios[17 + VERASE] := 0x7F
+        t.termios[17 + VKILL] := 0x15
+        t.termios[17 + VEOF] := 4
+        t.termios[17 + VTIME] := 0
+        t.termios[17 + VMIN] := 1
+        t.termios[17 + 8] := 0x11
+        t.termios[17 + 9] := 0x13
+        t.termios[17 + VSUSP] := 0x1A
+        t.termios[17 + 12] := 0x12
+        t.termios[17 + 13] := 0x0F
+        t.termios[17 + VWERASE] := 0x17
+        t.termios[17 + 15] := 0x16
+    fin
+
+    ; ---- lo que va al terminal (con el cerrojo) ----
+    ; un octeto tal cual al anillo de salida (falso si no cabe)
+    función sal_pon(t: puntero a Pty, c: nat32): bool
+        si t.sal_n >= LARGO_SAL entonces devolver falso fin
+        valor(pb(t.sal + ((t.sal_ini + t.sal_n) yb (LARGO_SAL - 1)))) := byte(c)
+        t.sal_n := t.sal_n + 1
+        devolver cierto
+    fin
+
+    ; un octeto con OPOST (ONLCR: «\n» como «\r\n»); falso si no cabe entero
+    función sal_post(t: puntero a Pty, c: nat32): bool
+        si c = 10 y oflag(t) yb (OPOST ob ONLCR) = (OPOST ob ONLCR) entonces
+            si t.sal_n + 2 > LARGO_SAL entonces devolver falso fin
+            sal_pon(t, 13)
+        fin
+        devolver sal_pon(t, c)
+    fin
+
+    ; el eco (si lo hay); lo que no quepa se pierde, como en Linux
+    función eco_c(t: puntero a Pty, c: nat32)
+        si con_eco(t) entonces sal_post(t, c) fin
+    fin
+
+    función eco_trozo(t: puntero a Pty, a: nat64, b: nat64)
+        mientras a < b hacer
+            eco_c(t, t.lin[a])
+            a := a + 1
+        fin
+    fin
+
+    función eco_atrás(t: puntero a Pty, n: nat64)
+        mientras n > 0 hacer
+            eco_c(t, 8)
+            n := n - 1
+        fin
+    fin
+
+    función eco_espacios(t: puntero a Pty, n: nat64)
+        mientras n > 0 hacer
+            eco_c(t, ' ')
+            n := n - 1
+        fin
+    fin
+
+    ; un control como «^C» (ECHOCTL), o tal cual
+    función eco_control(t: puntero a Pty, c: nat32)
+        si lflag(t) yb ECHOCTL <> 0 y c < 32 y c <> 9 y c <> 10 entonces
+            eco_c(t, '^')
+            eco_c(t, c + 64)
+        sino si lflag(t) yb ECHOCTL <> 0 y c = 127 entonces
+            eco_c(t, '^')
+            eco_c(t, '?')
+        sino
+            eco_c(t, c)
+        fin
+    fin
+
+    ; ---- la línea que se edita (con el cerrojo) ----
+    ; las letras (no los octetos) de lin[a..b)
+    función letras(t: puntero a Pty, a: nat64, b: nat64): nat64
+        variable n: nat64
+        n := 0
+        mientras a < b hacer
+            si t.lin[a] < 0x80 o t.lin[a] >= 0xC0 entonces n := n + 1 fin
+            a := a + 1
+        fin
+        devolver n
+    fin
+
+    ; a lo que se puede leer (lo que no quepa se pierde)
+    función a_listo(t: puntero a Pty, d: puntero a byte, n: nat64)
+        variable i: nat64
+        i := 0
+        mientras i < n y t.listo_n < LARGO_LISTO hacer
+            t.listo[(t.listo_ini + t.listo_n) yb (LARGO_LISTO - 1)] := d[i]
+            t.listo_n := t.listo_n + 1
+            i := i + 1
+        fin
+    fin
+
+    ; mete una letra entera (d[0..n), de UTF-8) en el cursor
+    función mete(t: puntero a Pty, d: puntero a byte, n: nat64)
+        variable i: nat64
+        si t.lin_n + n >= LARGO_LÍNEA - 1 entonces
+            eco_c(t, 7)                             ; (no cabe: la campana)
+            devolver
+        fin
+        i := t.lin_n
+        mientras i > t.cur hacer
+            t.lin[i + n - 1] := t.lin[i - 1]
+            i := i - 1
+        fin
+        i := 0
+        mientras i < n hacer
+            t.lin[t.cur + i] := d[i]
+            i := i + 1
+        fin
+        t.lin_n := t.lin_n + n
+        eco_trozo(t, t.cur, t.lin_n)
+        t.cur := t.cur + n
+        eco_atrás(t, letras(t, t.cur, t.lin_n))
+    fin
+
+    función antes_de(t: puntero a Pty, i: nat64): nat64
+        si i = 0 entonces devolver 0 fin
+        i := i - 1
+        mientras i > 0 y t.lin[i] >= 0x80 y t.lin[i] < 0xC0 hacer i := i - 1 fin
+        devolver i
+    fin
+
+    función después_de(t: puntero a Pty, i: nat64): nat64
+        si i >= t.lin_n entonces devolver t.lin_n fin
+        i := i + 1
+        mientras i < t.lin_n y t.lin[i] >= 0x80 y t.lin[i] < 0xC0 hacer i := i + 1 fin
+        devolver i
+    fin
+
+    ; quita lin[a..b) (con el cursor en a en la pantalla) y lo vuelve a pintar
+    función quita(t: puntero a Pty, a: nat64, b: nat64)
+        variable i, k: nat64
+        k := letras(t, a, b)
+        i := b
+        mientras i < t.lin_n hacer
+            t.lin[a + i - b] := t.lin[i]
+            i := i + 1
+        fin
+        t.lin_n := t.lin_n - (b - a)
+        t.cur := a
+        eco_trozo(t, t.cur, t.lin_n)
+        eco_espacios(t, k)
+        eco_atrás(t, letras(t, t.cur, t.lin_n) + k)
+    fin
+
+    función retroceso(t: puntero a Pty)
+        variable a: nat64
+        si t.cur = 0 entonces devolver fin
+        a := antes_de(t, t.cur)
+        eco_atrás(t, letras(t, a, t.cur))
+        quita(t, a, t.cur)
+    fin
+
+    ; Ctrl+W: la palabra de antes del cursor (y los espacios de detrás)
+    función borra_palabra(t: puntero a Pty)
+        variable a: nat64
+        a := t.cur
+        mientras a > 0 y (t.lin[a - 1] = ' ' o t.lin[a - 1] = 9) hacer a := a - 1 fin
+        mientras a > 0 y t.lin[a - 1] <> ' ' y t.lin[a - 1] <> 9 hacer a := a - 1 fin
+        si a = t.cur entonces devolver fin
+        eco_atrás(t, letras(t, a, t.cur))
+        quita(t, a, t.cur)
+    fin
+
+    función suprime(t: puntero a Pty)
+        si t.cur >= t.lin_n entonces devolver fin
+        quita(t, t.cur, después_de(t, t.cur))
+    fin
+
+    función a_la_izquierda(t: puntero a Pty)
+        variable a: nat64
+        si t.cur = 0 entonces devolver fin
+        a := antes_de(t, t.cur)
+        eco_atrás(t, 1)
+        t.cur := a
+    fin
+
+    función a_la_derecha(t: puntero a Pty)
+        variable b: nat64
+        si t.cur >= t.lin_n entonces devolver fin
+        b := después_de(t, t.cur)
+        eco_trozo(t, t.cur, b)
+        t.cur := b
+    fin
+
+    función al_principio(t: puntero a Pty)
+        eco_atrás(t, letras(t, 0, t.cur))
+        t.cur := 0
+    fin
+
+    función al_final(t: puntero a Pty)
+        eco_trozo(t, t.cur, t.lin_n)
+        t.cur := t.lin_n
+    fin
+
+    ; borra la línea entera (Ctrl+U), también de la pantalla
+    función borra_línea(t: puntero a Pty)
+        variable k: nat64
+        al_final(t)
+        k := letras(t, 0, t.lin_n)
+        eco_atrás(t, k)
+        eco_espacios(t, k)
+        eco_atrás(t, k)
+        t.lin_n := 0
+        t.cur := 0
+    fin
+
+    función de_antes(t: puntero a Pty, k: nat64): puntero a byte
+        devolver dirección(t.historia[((t.hist_n - k) mod N_HIST) * LARGO_HIST])
+    fin
+
+    función pon_línea(t: puntero a Pty, d: puntero a byte)
+        variable i: nat64
+        borra_línea(t)
+        i := 0
+        mientras d[i] <> 0 y i < LARGO_HIST - 1 hacer
+            t.lin[i] := d[i]
+            i := i + 1
+        fin
+        t.lin_n := i
+        t.cur := i
+        eco_trozo(t, 0, t.lin_n)
+    fin
+
+    función guarda_en_historia(t: puntero a Pty)
+        variable i, n: nat64
+        variable d: puntero a byte
+        si t.lin_n = 0 o t.lin_n >= LARGO_HIST entonces devolver fin
+        si t.hist_n > 0 entonces
+            d := de_antes(t, 1)
+            i := 0
+            mientras i < t.lin_n y d[i] = t.lin[i] hacer i := i + 1 fin
+            si i = t.lin_n y d[i] = 0 entonces devolver fin
+        fin
+        d := dirección(t.historia[(t.hist_n mod N_HIST) * LARGO_HIST])
+        n := 0
+        mientras n < t.lin_n hacer
+            d[n] := t.lin[n]
+            n := n + 1
+        fin
+        d[n] := 0
+        t.hist_n := t.hist_n + 1
+    fin
+
+    función arriba(t: puntero a Pty)
+        variable cuántas: nat64
+        cuántas := t.hist_n
+        si cuántas > N_HIST entonces cuántas := N_HIST fin
+        si t.hist_ver >= cuántas entonces devolver fin
+        t.hist_ver := t.hist_ver + 1
+        pon_línea(t, de_antes(t, t.hist_ver))
+    fin
+
+    función abajo(t: puntero a Pty)
+        si t.hist_ver = 0 entonces devolver fin
+        t.hist_ver := t.hist_ver - 1
+        si t.hist_ver = 0 entonces borra_línea(t) sino pon_línea(t, de_antes(t, t.hist_ver)) fin
+    fin
+
+    ; la línea, a lo que se puede leer (con el «\n» si lo lleva)
+    función da_línea(t: puntero a Pty, con_nl: bool)
+        si con_nl entonces
+            al_final(t)
+            guarda_en_historia(t)
+            t.lin[t.lin_n] := 10
+            t.lin_n := t.lin_n + 1
+            si con_eco(t) o lflag(t) yb ECHONL <> 0 entonces sal_post(t, 10) fin
+        fin
+        a_listo(t, dirección(t.lin[0]), t.lin_n)
+        t.lin_n := 0
+        t.cur := 0
+        t.hist_ver := 0
+    fin
+
+    ; el final de una secuencia de escape (las flechas y las teclas de xterm)
+    función tecla_esc(t: puntero a Pty, x: nat32)
+        si t.esc = 3 entonces
+            ; (ESC O: las flechas en el modo de aplicación, e Inicio y Fin)
+            según x
+                caso 'A': arriba(t)
+                caso 'B': abajo(t)
+                caso 'C': a_la_derecha(t)
+                caso 'D': a_la_izquierda(t)
+                caso 'H': al_principio(t)
+                caso 'F': al_final(t)
+                si no: t.esc_num := 0
+            fin
+            devolver
+        fin
+        según x
+            caso 'A': arriba(t)
+            caso 'B': abajo(t)
+            caso 'C': a_la_derecha(t)
+            caso 'D': a_la_izquierda(t)
+            caso 'H': al_principio(t)
+            caso 'F': al_final(t)
+            caso '~':
+                si t.esc_num = 3 entonces suprime(t)
+                sino si t.esc_num = 1 o t.esc_num = 7 entonces al_principio(t)
+                sino si t.esc_num = 4 o t.esc_num = 8 entonces al_final(t)
+                fin
+            si no: t.esc_num := 0
+        fin
+    fin
+
+    ; ¿es c un control de señal? (y la apunta, y borra lo escrito)
+    función de_señal(t: puntero a Pty, c: nat32): bool
+        variable s: nat64
+        si lflag(t) yb ISIG = 0 entonces devolver falso fin
+        s := 0
+        si c = cc(t, VINTR) y c <> 0 entonces s := SIGINT
+        sino si c = cc(t, VQUIT) y c <> 0 entonces s := SIGQUIT_
+        sino si c = cc(t, VSUSP) y c <> 0 entonces s := SIGTSTP
+        fin
+        si s = 0 entonces devolver falso fin
+        ; (sin NOFLSH, lo que entraba y lo que salía, fuera, como Linux; luego el eco)
+        si lflag(t) yb NOFLSH = 0 entonces
+            t.lin_n := 0
+            t.cur := 0
+            t.hist_ver := 0
+            t.listo_n := 0
+            t.sal_n := 0
+        fin
+        eco_control(t, c)
+        si canónico(t) y con_eco(t) entonces sal_post(t, 10) fin
+        t.esc := 0
+        t.pend_quiere := 0
+        t.señal := s
+        devolver cierto
+    fin
+
+    ; un octeto en el modo canónico
+    función canónica(t: puntero a Pty, c: nat32)
+        variable u: arreglo [1] de byte
+        ; las secuencias de escape (las teclas del terminal)
+        si t.esc = 1 entonces
+            si c = '[' entonces
+                t.esc := 2
+                t.esc_num := 0
+            sino si c = 'O' entonces
+                t.esc := 3
+            sino
+                t.esc := 0
+            fin
+            devolver
+        fin
+        si t.esc >= 2 entonces
+            si c >= '0' y c <= '9' entonces
+                t.esc_num := t.esc_num * 10 + nat64(c - '0')
+                devolver
+            fin
+            si c = ';' entonces devolver fin
+            tecla_esc(t, c)
+            t.esc := 0
+            devolver
+        fin
+        ; una letra de UTF-8 a medias
+        si t.pend_quiere > 0 entonces
+            si c >= 0x80 y c < 0xC0 entonces
+                t.pend[t.pend_n] := byte(c)
+                t.pend_n := t.pend_n + 1
+                si t.pend_n = t.pend_quiere entonces
+                    mete(t, dirección(t.pend[0]), t.pend_n)
+                    t.pend_quiere := 0
+                fin
+                devolver
+            fin
+            t.pend_quiere := 0
+        fin
+        si c >= 0xC2 y c <= 0xF4 entonces
+            t.pend[0] := byte(c)
+            t.pend_n := 1
+            t.pend_quiere := 2
+            si c >= 0xE0 entonces t.pend_quiere := 3 fin
+            si c >= 0xF0 entonces t.pend_quiere := 4 fin
+            devolver
+        fin
+        si c >= 0x80 entonces devolver fin
+        si c = 13 entonces
+            si iflag(t) yb IGNCR <> 0 entonces devolver fin
+            si iflag(t) yb ICRNL <> 0 entonces c := 10 fin
+        sino si c = 10 entonces
+            si iflag(t) yb INLCR <> 0 entonces c := 13 fin
+        fin
+        si de_señal(t, c) entonces devolver fin
+        si c = cc(t, VEOF) y c <> 0 entonces
+            si t.lin_n = 0 entonces t.fin_archivo := 1 sino da_línea(t, falso) fin
+            devolver
+        fin
+        si c = 10 entonces
+            da_línea(t, cierto)
+            devolver
+        fin
+        si c = cc(t, VERASE) o c = 8 entonces
+            retroceso(t)
+            devolver
+        fin
+        si c = cc(t, VKILL) y c <> 0 entonces
+            borra_línea(t)
+            devolver
+        fin
+        si c = cc(t, VWERASE) y c <> 0 y lflag(t) yb IEXTEN <> 0 entonces
+            borra_palabra(t)
+            devolver
+        fin
+        si c = 27 entonces
+            t.esc := 1
+            devolver
+        fin
+        si c = 9 entonces c := ' ' fin
+        si c < 32 entonces devolver fin
+        si c = 127 entonces devolver fin
+        u[0] := byte(c)
+        mete(t, dirección(u[0]), 1)
+    fin
+
+    ; un octeto en el modo crudo
+    función cruda(t: puntero a Pty, c: nat32)
+        variable u: arreglo [1] de byte
+        si c = 13 y iflag(t) yb IGNCR <> 0 entonces devolver fin
+        si c = 13 y iflag(t) yb ICRNL <> 0 entonces c := 10
+        sino si c = 10 y iflag(t) yb INLCR <> 0 entonces c := 13 fin
+        si de_señal(t, c) entonces devolver fin
+        u[0] := byte(c)
+        a_listo(t, dirección(u[0]), 1)
+        si con_eco(t) entonces
+            si c < 32 y c <> 10 y c <> 13 y c <> 9 entonces eco_control(t, c) sino sal_post(t, c) fin
+        fin
+    fin
+
+    función entra_octeto(t: puntero a Pty, c: nat32)
+        si canónico(t) entonces canónica(t, c) sino cruda(t, c) fin
+        t.octetos_entrados := t.octetos_entrados + 1
+    fin
+
+    ; ---- abrir y cerrar ----
+    función nueva_pty(p: puntero a Proceso, ref err: ent64): puntero a Pty
+        variable t: puntero a Pty
+        variable b: nat64
+        variable i: nat64
+        t := puntero(nat64(reserva(tamaño(Pty))))
+        si t = nulo entonces
+            err := ENOMEM
+            devolver nulo
+        fin
+        ceros_mem(nat64(t), tamaño(Pty))
+        t.sal := nat64(reserva(LARGO_SAL))
+        si t.sal = 0 entonces
+            libera(puntero(nat64(t)))
+            err := ENOMEM
+            devolver nulo
+        fin
+        termios_de_siempre(t)
+        t.filas := 24
+        t.columnas := 80
+        t.maestros := 1
+        t.bloqueada := 1
+        t.uid := p.euid
+        b := toma(dirección(tabla_cerrojo))
+        i := 0
+        mientras i < MAX_PTY y ptys[i] <> 0 hacer i := i + 1 fin
+        si i < MAX_PTY entonces
+            ptys[i] := nat64(t)
+            t.n := i
+            abiertas := abiertas + 1
+            hechas := hechas + 1
+        fin
+        suelta(dirección(tabla_cerrojo), b)
+        si i >= MAX_PTY entonces
+            libera(puntero(t.sal))
+            libera(puntero(nat64(t)))
+            err := EBUSY
+            devolver nulo
+        fin
+        err := 0
+        devolver t
+    fin
+
+    ; (con el cerrojo de t) ¿se suelta ya? (sin nadie de ningún lado). El
+    ; orden de los cerrojos es la tabla y luego la terminal (abre_esclavo,
+    ; abre_tty_de): se suelta la de t, se toman los dos en ese orden y se
+    ; mira otra vez (entre medias, otro la puede haber abierto: la revisión
+    ; de DeepSeek, 30/11)
+    función suelta_si(t: puntero a Pty, b: nat64)
+        variable libre: bool
+        variable bt, b2: nat64
+        libre := t.maestros = 0 y t.esclavos = 0 y t.usos = 0
+        suelta(dirección(t.cerrojo), b)
+        si no libre entonces devolver fin
+        bt := toma(dirección(tabla_cerrojo))
+        b2 := toma(dirección(t.cerrojo))
+        libre := t.maestros = 0 y t.esclavos = 0 y t.usos = 0 y t.n < MAX_PTY y ptys[t.n] = nat64(t)
+        si libre entonces
+            ptys[t.n] := 0
+            abiertas := abiertas - 1
+        fin
+        suelta(dirección(t.cerrojo), b2)
+        suelta(dirección(tabla_cerrojo), bt)
+        si libre entonces
+            libera(puntero(t.sal))
+            libera(puntero(nat64(t)))
+        fin
+    fin
+
+    ; ¿es la ruta /dev/ptmx? ¿o /dev/pts/N? (N en «n»)
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y a[i] = b[i] hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
+    público función es_ptmx(d: puntero a byte): bool
+        devolver igual(d, "/dev/ptmx") o igual(d, "/dev/pts/ptmx")
+    fin
+
+    público función es_pts(d: puntero a byte, ref n: nat64): bool
+        variable i: nat32
+        variable pre: puntero a byte
+        pre := "/dev/pts/"
+        i := 0
+        mientras i < 9 hacer
+            si d[i] <> pre[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        si d[9] < '0' o d[9] > '9' entonces devolver falso fin
+        n := 0
+        mientras d[i] >= '0' y d[i] <= '9' y n < 100000 hacer
+            n := n * 10 + nat64(d[i] - '0')
+            i := i + 1
+        fin
+        devolver d[i] = 0
+    fin
+
+    ; /dev/ptmx: una terminal nueva; el objeto (para F_PTY_M) en obj
+    público función abre_maestro(p: puntero a Proceso, ref obj: nat64): ent64
+        variable t: puntero a Pty
+        variable err: ent64
+        obj := 0
+        err := 0
+        t := nueva_pty(p, err)
+        si t = nulo entonces devolver err fin
+        obj := nat64(t)
+        devolver 0
+    fin
+
+    ; (con t tomada) el esclavo se abre: sin O_NOCTTY y siendo el primero de
+    ; su grupo, pasa a ser su terminal de control (si no es ya de otra sesión)
+    función toma_control(t: puntero a Pty, p: puntero a Proceso)
+        si t.sesión = 0 y p.grupo = p.id entonces
+            t.sesión := p.id
+            t.delante := p.grupo
+        fin
+    fin
+
+    ; /dev/pts/N; el objeto (para F_PTY_E) en obj
+    público función abre_esclavo(p: puntero a Proceso, n: nat64, sin_control: bool, ref obj: nat64): ent64
+        variable t: puntero a Pty
+        variable b, bt: nat64
+        variable r: ent64
+        obj := 0
+        si n >= MAX_PTY entonces devolver ENOENT fin
+        bt := toma(dirección(tabla_cerrojo))
+        t := pt(ptys[n])
+        si t = nulo entonces
+            suelta(dirección(tabla_cerrojo), bt)
+            devolver ENOENT
+        fin
+        ; (tomada antes de soltar la tabla: así no se suelta entre medias)
+        b := toma(dirección(t.cerrojo))
+        suelta(dirección(tabla_cerrojo), bt)
+        r := 0
+        si t.maestros = 0 o t.colgada <> 0 o t.bloqueada <> 0 entonces
+            r := EIO
+        sino si p.euid <> 0 y p.euid <> t.uid entonces
+            r := EACCES
+        sino
+            t.esclavos := t.esclavos + 1
+            t.visto_esclavo := 1
+            si no sin_control entonces toma_control(t, p) fin
+            obj := nat64(t)
+        fin
+        suelta(dirección(t.cerrojo), b)
+        devolver r
+    fin
+
+    ; /dev/tty de un proceso: la terminal virtual de su 0, 1 o 2 (un esclavo),
+    ; o la de su sesión. Da el objeto (con un esclavo más), o 0: la consola
+    público función abre_tty_de(p: puntero a Proceso, ref obj: nat64): bool
+        variable i: nat32
+        variable t: puntero a Pty
+        variable b, bt, k: nat64
+        obj := 0
+        t := nulo
+        bt := toma(dirección(tabla_cerrojo))
+        i := 0
+        mientras i < 3 y t = nulo hacer
+            si nat64(i) < p.fd_cap y p.fd_clase[i] = F_PTY_E entonces t := pt(p.fd_obj[i]) fin
+            i := i + 1
+        fin
+        si t = nulo entonces
+            k := 0
+            mientras k < MAX_PTY y t = nulo hacer
+                si ptys[k] <> 0 y pt(ptys[k]).sesión <> 0 y pt(ptys[k]).sesión = p.grupo entonces t := pt(ptys[k]) fin
+                k := k + 1
+            fin
+        fin
+        si t = nulo entonces
+            suelta(dirección(tabla_cerrojo), bt)
+            devolver falso
+        fin
+        b := toma(dirección(t.cerrojo))
+        suelta(dirección(tabla_cerrojo), bt)
+        si t.maestros = 0 o t.colgada <> 0 entonces
+            suelta(dirección(t.cerrojo), b)
+            devolver falso                      ; (colgada: la consola)
+        fin
+        t.esclavos := t.esclavos + 1
+        suelta(dirección(t.cerrojo), b)
+        obj := nat64(t)
+        devolver cierto
+    fin
+
+    ; un descriptor más (dup, fork)
+    público función otro_pty(clase: nat64, d: nat64)
+        variable t: puntero a Pty
+        variable b: nat64
+        t := pt(d)
+        b := toma(dirección(t.cerrojo))
+        si clase = F_PTY_M entonces t.maestros := t.maestros + 1 sino t.esclavos := t.esclavos + 1 fin
+        suelta(dirección(t.cerrojo), b)
+    fin
+
+    ; uno menos (close, al acabar, execve con O_CLOEXEC)
+    público función cierra_pty(clase: nat64, d: nat64)
+        variable t: puntero a Pty
+        variable b, g: nat64
+        variable colgar: bool
+        t := pt(d)
+        colgar := falso
+        g := 0
+        b := toma(dirección(t.cerrojo))
+        si clase = F_PTY_M entonces
+            si t.maestros > 0 entonces t.maestros := t.maestros - 1 fin
+            si t.maestros = 0 y t.colgada = 0 entonces
+                t.colgada := 1
+                colgar := t.visto_esclavo <> 0
+                g := t.delante
+                si g = 0 entonces g := t.sesión fin
+            fin
+        sino
+            si t.esclavos > 0 entonces t.esclavos := t.esclavos - 1 fin
+        fin
+        t.usos := t.usos + 1
+        suelta(dirección(t.cerrojo), b)
+        ; (colgar: SIGHUP y SIGCONT al grupo de delante, como Linux)
+        si colgar y g <> 0 entonces
+            señala_grupo(g, SIGHUP_)
+            señala_grupo(g, SIGCONT)
+            suma_atómica(dirección(señales_dadas), 1)
+        fin
+        despierta_todos(esp(t))
+        Sondeo64.avisa()
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos - 1
+        suelta_si(t, b)
+    fin
+
+    ; (sin cerrojos) la señal apuntada por la disciplina, al grupo de delante
+    función manda_señal(s: nat64, g: nat64)
+        si s = 0 o g = 0 entonces devolver fin
+        señala_grupo(g, s)
+        suma_atómica(dirección(señales_dadas), 1)
+    fin
+
+    función grupo_de(t: puntero a Pty): nat64
+        si t.delante <> 0 entonces devolver t.delante fin
+        devolver t.sesión
+    fin
+
+    ; ---- leer y escribir ----
+    ; (con el cerrojo) saca hasta n octetos de lo listo (en el modo canónico, hasta el «\n»)
+    función saca(t: puntero a Pty, k: puntero a byte, n: nat64): nat64
+        variable i: nat64
+        variable c: byte
+        i := 0
+        mientras i < n y t.listo_n > 0 hacer
+            c := t.listo[t.listo_ini]
+            k[i] := c
+            t.listo_ini := (t.listo_ini + 1) yb (LARGO_LISTO - 1)
+            t.listo_n := t.listo_n - 1
+            i := i + 1
+            si c = 10 y canónico(t) entonces romper fin
+        fin
+        devolver i
+    fin
+
+    ; read del esclavo (el programa lee lo que se teclea en el terminal)
+    público función lee_esclavo(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable t: puntero a Pty
+        variable k: arreglo [1024] de byte
+        variable b, límite: nat64
+        variable r: ent64
+        variable no_esperes: bool
+        si n = 0 entonces devolver 0 fin
+        si n > 1024 entonces n := 1024 fin
+        t := pt(d)
+        límite := 0
+        r := 0
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos + 1
+        mientras cierto hacer
+            si t.listo_n > 0 entonces
+                r := ent64(saca(t, dirección(k[0]), n))
+                romper
+            fin
+            si t.fin_archivo <> 0 entonces
+                t.fin_archivo := 0
+                r := 0
+                romper
+            fin
+            si t.colgada <> 0 entonces
+                r := 0                              ; (colgada: el fin del archivo, como Linux)
+                romper
+            fin
+            si sin_esperar entonces
+                r := EAGAIN
+                romper
+            fin
+            si interrumpido(p) entonces
+                r := ERESTARTSYS
+                romper
+            fin
+            no_esperes := falso
+            si no canónico(t) y cc(t, VMIN) = 0 entonces
+                ; VMIN = 0: con VTIME, en décimas de segundo; sin él, nada
+                si cc(t, VTIME) = 0 entonces no_esperes := cierto fin
+                si límite = 0 entonces límite := ahora_ns() + nat64(cc(t, VTIME)) * 100000000 fin
+                si ahora_ns() >= límite o no tic_va entonces no_esperes := cierto fin
+            fin
+            si no_esperes entonces
+                r := 0
+                romper
+            fin
+            espera_interrumpible(esp(t))
+            si límite <> 0 y tic_va entonces duerme_en_hasta(esp(t), límite) sino duerme_en(esp(t)) fin
+            toma_sin(dirección(t.cerrojo))
+            fin_interrumpible()
+            sal_de(esp(t))
+        fin
+        suelta(dirección(t.cerrojo), b)
+        ; (hay sitio: el terminal que esperaba para escribir sigue)
+        si r > 0 entonces
+            despierta_todos(esp(t))
+            Sondeo64.avisa()
+            si no copia_a(p, v, nat64(dirección(k[0])), nat64(r)) entonces r := EFAULT fin
+        fin
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos - 1
+        suelta_si(t, b)
+        devolver r
+    fin
+
+    ; write al esclavo (lo que el programa escribe va al terminal)
+    público función escribe_esclavo(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable t: puntero a Pty
+        variable k: arreglo [1024] de byte
+        variable b, hecho, trozo, i: nat64
+        variable r: ent64
+        si n = 0 entonces devolver 0 fin
+        t := pt(d)
+        hecho := 0
+        r := 0
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos + 1
+        suelta(dirección(t.cerrojo), b)
+        mientras hecho < n y r = 0 hacer
+            trozo := n - hecho
+            si trozo > 1024 entonces trozo := 1024 fin
+            si no copia_de(p, nat64(dirección(k[0])), v + hecho, trozo) entonces
+                r := EFAULT
+                romper
+            fin
+            i := 0
+            b := toma(dirección(t.cerrojo))
+            mientras i < trozo hacer
+                si t.colgada <> 0 entonces
+                    r := EIO
+                    romper
+                fin
+                si sal_post(t, k[i]) entonces
+                    i := i + 1
+                sino
+                    ; (lleno: el terminal tiene que leer; se le despierta y se espera)
+                    si sin_esperar entonces
+                        r := EAGAIN
+                        romper
+                    fin
+                    si interrumpido(p) entonces
+                        r := ERESTARTSYS
+                        romper
+                    fin
+                    suelta_sin(dirección(t.cerrojo))
+                    despierta_todos(esp(t))
+                    Sondeo64.avisa()
+                    toma_sin(dirección(t.cerrojo))
+                    si t.sal_n + 2 > LARGO_SAL y t.colgada = 0 entonces
+                        espera_interrumpible(esp(t))
+                        duerme_en(esp(t))
+                        toma_sin(dirección(t.cerrojo))
+                        fin_interrumpible()
+                        sal_de(esp(t))
+                    fin
+                fin
+            fin
+            t.octetos_salidos := t.octetos_salidos + i
+            suelta(dirección(t.cerrojo), b)
+            hecho := hecho + i
+        fin
+        despierta_todos(esp(t))
+        Sondeo64.avisa()
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos - 1
+        suelta_si(t, b)
+        si hecho > 0 entonces devolver ent64(hecho) fin
+        devolver r
+    fin
+
+    ; read del maestro (el terminal lee lo que el programa ha escrito)
+    público función lee_maestro(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable t: puntero a Pty
+        variable k: puntero a byte
+        variable b, i, m: nat64
+        variable r: ent64
+        si n = 0 entonces devolver 0 fin
+        si n > LARGO_SAL entonces n := LARGO_SAL fin
+        k := reserva(n)
+        si k = nulo entonces devolver ENOMEM fin
+        t := pt(d)
+        r := 0
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos + 1
+        mientras cierto hacer
+            si t.sal_n > 0 entonces
+                m := t.sal_n
+                si m > n entonces m := n fin
+                i := 0
+                mientras i < m hacer
+                    k[i] := valor(pb(t.sal + ((t.sal_ini + i) yb (LARGO_SAL - 1))))
+                    i := i + 1
+                fin
+                t.sal_ini := (t.sal_ini + m) yb (LARGO_SAL - 1)
+                t.sal_n := t.sal_n - m
+                r := ent64(m)
+                romper
+            fin
+            ; (sin nadie al otro lado: EIO, como Linux; así sabe el terminal que ha acabado)
+            si t.visto_esclavo <> 0 y t.esclavos = 0 entonces
+                r := EIO
+                romper
+            fin
+            si sin_esperar entonces
+                r := EAGAIN
+                romper
+            fin
+            si interrumpido(p) entonces
+                r := ERESTARTSYS
+                romper
+            fin
+            espera_interrumpible(esp(t))
+            duerme_en(esp(t))
+            toma_sin(dirección(t.cerrojo))
+            fin_interrumpible()
+            sal_de(esp(t))
+        fin
+        suelta(dirección(t.cerrojo), b)
+        si r > 0 entonces
+            despierta_todos(esp(t))
+            Sondeo64.avisa()
+            si no copia_a(p, v, nat64(k), nat64(r)) entonces r := EFAULT fin
+        fin
+        libera(k)
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos - 1
+        suelta_si(t, b)
+        devolver r
+    fin
+
+    ; write al maestro (las teclas y lo pegado, por la disciplina de línea)
+    público función escribe_maestro(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable t: puntero a Pty
+        variable k: arreglo [1024] de byte
+        variable b, hecho, trozo, i, s, g: nat64
+        variable r: ent64
+        si n = 0 entonces devolver 0 fin
+        t := pt(d)
+        hecho := 0
+        r := 0
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos + 1
+        suelta(dirección(t.cerrojo), b)
+        mientras hecho < n y r = 0 hacer
+            trozo := n - hecho
+            si trozo > 1024 entonces trozo := 1024 fin
+            si no copia_de(p, nat64(dirección(k[0])), v + hecho, trozo) entonces
+                r := EFAULT
+                romper
+            fin
+            i := 0
+            s := 0
+            g := 0
+            b := toma(dirección(t.cerrojo))
+            mientras i < trozo hacer
+                ; (en el modo crudo, si lo listo está lleno, se espera a que el programa lea)
+                si no canónico(t) y t.listo_n >= LARGO_LISTO entonces
+                    si sin_esperar entonces
+                        r := EAGAIN
+                        romper
+                    fin
+                    si interrumpido(p) entonces
+                        r := ERESTARTSYS
+                        romper
+                    fin
+                    suelta_sin(dirección(t.cerrojo))
+                    despierta_todos(esp(t))
+                    Sondeo64.avisa()
+                    toma_sin(dirección(t.cerrojo))
+                    si t.listo_n >= LARGO_LISTO y t.esclavos > 0 entonces
+                        espera_interrumpible(esp(t))
+                        duerme_en(esp(t))
+                        toma_sin(dirección(t.cerrojo))
+                        fin_interrumpible()
+                        sal_de(esp(t))
+                    sino si t.listo_n >= LARGO_LISTO entonces
+                        i := trozo                  ; (sin nadie que lea: se pierde)
+                    fin
+                sino
+                    entra_octeto(t, k[i])
+                    i := i + 1
+                    si t.señal <> 0 entonces
+                        s := t.señal
+                        g := grupo_de(t)
+                        t.señal := 0
+                        romper
+                    fin
+                fin
+            fin
+            suelta(dirección(t.cerrojo), b)
+            hecho := hecho + i
+            si s <> 0 entonces manda_señal(s, g) fin
+            despierta_todos(esp(t))
+            Sondeo64.avisa()
+        fin
+        b := toma(dirección(t.cerrojo))
+        t.usos := t.usos - 1
+        suelta_si(t, b)
+        si hecho > 0 entonces devolver ent64(hecho) fin
+        devolver r
+    fin
+
+    ; (poll y select) lo que está listo: 1 leer, 4 escribir, 8 error, 0x10 colgada
+    público función listo_pty(clase: nat32, d: nat64): nat32
+        variable t: puntero a Pty
+        variable r: nat32
+        t := pt(d)
+        r := 0
+        si clase = F_PTY_M entonces
+            si t.sal_n > 0 entonces r := r ob 0x41 fin
+            si t.visto_esclavo <> 0 y t.esclavos = 0 entonces r := r ob 0x10 fin
+            si canónico(t) o t.listo_n < LARGO_LISTO entonces r := r ob 0x104 fin
+        sino
+            si t.listo_n > 0 o t.fin_archivo <> 0 entonces r := r ob 0x41 fin
+            si t.colgada <> 0 entonces r := r ob 0x11 fin
+            si t.sal_n + 2 <= LARGO_SAL entonces r := r ob 0x104 fin
+        fin
+        devolver r
+    fin
+
+    ; ---- ioctl ----
+    función escribe_int(p: puntero a Proceso, v: nat64, x: nat64): ent64
+        si no copia_a(p, v, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    función lee_int(p: puntero a Proceso, v: nat64, ref x: nat64): bool
+        x := 0
+        devolver copia_de(p, nat64(dirección(x)), v, 4)
+    fin
+
+    público función ioctl_pty(p: puntero a Proceso, clase: nat32, d: nat64, orden: nat64, arg: nat64): ent64
+        variable t: puntero a Pty
+        variable k: arreglo [36] de byte
+        variable w: arreglo [4] de nat16
+        variable b, x, g, s: nat64
+        variable i: nat32
+        variable era_canónico: bool
+        t := pt(d)
+        según orden
+            caso 0x5401:                                            ; TCGETS
+                b := toma(dirección(t.cerrojo))
+                i := 0
+                mientras i < 36 hacer
+                    k[i] := t.termios[i]
+                    i := i + 1
+                fin
+                suelta(dirección(t.cerrojo), b)
+                si no copia_a(p, arg, nat64(dirección(k[0])), 36) entonces devolver EFAULT fin
+                devolver 0
+            caso 0x5402, 0x5403, 0x5404:                            ; TCSETS, TCSETSW, TCSETSF
+                si no copia_de(p, nat64(dirección(k[0])), arg, 36) entonces devolver EFAULT fin
+                b := toma(dirección(t.cerrojo))
+                era_canónico := canónico(t)
+                i := 0
+                mientras i < 36 hacer
+                    t.termios[i] := k[i]
+                    i := i + 1
+                fin
+                si orden = 0x5404 entonces
+                    t.listo_n := 0
+                    t.lin_n := 0
+                    t.cur := 0
+                fin
+                ; (de canónico a crudo: lo que se estaba escribiendo, ya se puede leer)
+                si era_canónico y no canónico(t) y t.lin_n > 0 entonces da_línea(t, falso) fin
+                t.esc := 0
+                t.pend_quiere := 0
+                suelta(dirección(t.cerrojo), b)
+                despierta_todos(esp(t))
+                Sondeo64.avisa()
+                devolver 0
+            caso 0x5413:                                            ; TIOCGWINSZ
+                w[0] := nat16(t.filas)
+                w[1] := nat16(t.columnas)
+                w[2] := nat16(t.ancho)
+                w[3] := nat16(t.alto)
+                si no copia_a(p, arg, nat64(dirección(w[0])), 8) entonces devolver EFAULT fin
+                devolver 0
+            caso 0x5414:                                            ; TIOCSWINSZ (y SIGWINCH si cambia)
+                si no copia_de(p, nat64(dirección(w[0])), arg, 8) entonces devolver EFAULT fin
+                b := toma(dirección(t.cerrojo))
+                s := 0
+                si nat64(w[0]) <> t.filas o nat64(w[1]) <> t.columnas o nat64(w[2]) <> t.ancho o nat64(w[3]) <> t.alto entonces s := SIGWINCH fin
+                t.filas := nat64(w[0])
+                t.columnas := nat64(w[1])
+                t.ancho := nat64(w[2])
+                t.alto := nat64(w[3])
+                g := grupo_de(t)
+                suelta(dirección(t.cerrojo), b)
+                manda_señal(s, g)
+                devolver 0
+            caso 0x540E:                                            ; TIOCSCTTY
+                b := toma(dirección(t.cerrojo))
+                x := 0
+                si t.sesión <> 0 y t.sesión <> p.grupo y (p.euid <> 0 o arg <> 1) entonces
+                    x := 1
+                sino
+                    t.sesión := p.grupo
+                    t.delante := p.grupo
+                fin
+                suelta(dirección(t.cerrojo), b)
+                si x <> 0 entonces devolver EPERM fin
+                devolver 0
+            caso 0x5422:                                            ; TIOCNOTTY
+                b := toma(dirección(t.cerrojo))
+                si t.sesión = p.grupo entonces
+                    t.sesión := 0
+                    t.delante := 0
+                fin
+                suelta(dirección(t.cerrojo), b)
+                devolver 0
+            caso 0x540F:                                            ; TIOCGPGRP
+                x := grupo_de(t)
+                si x = 0 entonces x := p.grupo fin
+                devolver escribe_int(p, arg, x)
+            caso 0x5410:                                            ; TIOCSPGRP
+                si no lee_int(p, arg, x) entonces devolver EFAULT fin
+                si ent32(nat32(x)) <= 0 entonces devolver EINVAL fin
+                b := toma(dirección(t.cerrojo))
+                t.delante := x
+                suelta(dirección(t.cerrojo), b)
+                devolver 0
+            caso 0x5429:                                            ; TIOCGSID
+                x := t.sesión
+                si x = 0 entonces devolver ENOTTY fin
+                devolver escribe_int(p, arg, x)
+            caso 0x541B:                                            ; FIONREAD
+                si clase = F_PTY_M entonces x := t.sal_n sino x := t.listo_n fin
+                devolver escribe_int(p, arg, x)
+            caso 0x5411:                                            ; TIOCOUTQ
+                si clase = F_PTY_M entonces x := 0 sino x := t.sal_n fin
+                devolver escribe_int(p, arg, x)
+            caso 0x540B:                                            ; TCFLSH (0 lo que entra, 1 lo que sale, 2 los dos)
+                b := toma(dirección(t.cerrojo))
+                si arg = 0 o arg = 2 entonces
+                    t.listo_n := 0
+                    t.lin_n := 0
+                    t.cur := 0
+                fin
+                si arg = 1 o arg = 2 entonces t.sal_n := 0 fin
+                suelta(dirección(t.cerrojo), b)
+                despierta_todos(esp(t))
+                Sondeo64.avisa()
+                devolver 0
+            caso 0x5409, 0x540A, 0x5425, 0x5427, 0x5428:            ; TCSBRK, TCXONC, TCSBRKP, TIOCSBRK, TIOCCBRK
+                devolver 0
+            caso 0x80045430:                                        ; TIOCGPTN (el número: /dev/pts/N)
+                si clase <> F_PTY_M entonces devolver ENOTTY fin
+                devolver escribe_int(p, arg, t.n)
+            caso 0x40045431:                                        ; TIOCSPTLCK (unlockpt: 0)
+                si clase <> F_PTY_M entonces devolver ENOTTY fin
+                si no lee_int(p, arg, x) entonces devolver EFAULT fin
+                b := toma(dirección(t.cerrojo))
+                si x <> 0 entonces t.bloqueada := 1 sino t.bloqueada := 0 fin
+                suelta(dirección(t.cerrojo), b)
+                devolver 0
+            caso 0x80045439:                                        ; TIOCGPTLCK
+                si clase <> F_PTY_M entonces devolver ENOTTY fin
+                devolver escribe_int(p, arg, t.bloqueada)
+            caso 0x5420:                                            ; TIOCPKT: solo apagado
+                si clase <> F_PTY_M entonces devolver ENOTTY fin
+                si no lee_int(p, arg, x) entonces devolver EFAULT fin
+                si x <> 0 entonces devolver EINVAL fin
+                devolver 0
+            caso 0x40045436:                                        ; TIOCSIG (del maestro: una señal al grupo de delante)
+                si clase <> F_PTY_M entonces devolver ENOTTY fin
+                si arg = 0 o arg > 64 entonces devolver EINVAL fin
+                manda_señal(arg, grupo_de(t))
+                devolver 0
+            si no: devolver ENOTTY
+        fin
+    fin
+
+    ; ---- fstat ----
+    ; la «struct stat» (144 octetos) de /dev/ptmx (5, 2) o de /dev/pts/N (136, N)
+    público función stat_pty(clase: nat32, d: nat64, k: nat64)
+        variable n: nat64
+        ceros_mem(k, 144)
+        pon_m64(k + 16, 1)
+        si clase = F_PTY_M entonces pon_m32(k + 24, 0x2000 ob 0x1B6) sino pon_m32(k + 24, 0x2000 ob 0x190) fin     ; S_IFCHR: 0666 /dev/ptmx, 0620 /dev/pts/N
+        si clase = F_PTY_M entonces
+            pon_m64(k + 40, 0x502)
+        sino
+            n := 0
+            si d <> 0 entonces n := pt(d).n fin
+            pon_m64(k + 40, (136 << 8) ob (n yb 0xFF) ob ((n yb (nob nat64(0xFF))) << 12))
+            si d <> 0 entonces pon_m32(k + 28, nat32(pt(d).uid)) fin
+        fin
+        pon_m64(k + 56, 1024)
+    fin
+
+    ; ---- los números (para las pruebas y para «ver») ----
+    público función cuántas(): nat64
+        devolver abiertas
+    fin
+
+    público función prepara_pty()
+    fin
+
+fin Pty64.

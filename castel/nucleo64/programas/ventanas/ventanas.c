@@ -76,10 +76,16 @@
 #include <sched.h>
 #include <sys/syscall.h>
 #include "cuentas.h"
+#include "avisos.h"		/* [h64-terminal] las notificaciones */
+#include "captura_v.h"		/* [h64-terminal] la captura de pantalla */
 #ifndef CLONE_VM			/* (sin _GNU_SOURCE: lo de clone, de Linux) */
 #define CLONE_VM 0x00000100
 #define CLONE_VFORK 0x00004000
 int clone(int (*)(void *), void *, int, void *, ...);
+#endif
+
+#ifndef KEY_SYSRQ
+#define KEY_SYSRQ 99			/* [h64-terminal] Impr Pant */
 #endif
 
 /* (las formas del puntero de so.h, por si la de esta rama aún no las trae) */
@@ -196,13 +202,16 @@ static struct {
 	{ "Pluma (textos)", "/PLUMA" },
 	{ "Cuentas (hojas de cálculo)", "/CUENTAS" },
 	{ "Notas (bloc de notas)", "/NOTAS" },
+	/* [h64-terminal] el Terminal (las órdenes en una ventana, con pestañas) */
+	{ "Terminal (órdenes)", "/TERMINAL" },
 	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
 	{ "Wi-Fi (las redes)", "/REDWIFI" },
 	/* [h64-archivos] el explorador de archivos y los ajustes del sistema */
 	{ "Archivos (documentos y discos)", "/EQUIPO" },
 	{ "Ajustes (el sistema)", "/AJUSTES" },
 };
-#define N_PROGS 7
+/* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
+#define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
 static int prog_hay[N_PROGS];
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
@@ -1075,7 +1084,7 @@ static void pinta_barra(void)
 		di("la barra: el reloj, las %s", t);
 	}
 	lz_ui_negrita(&L, AN - 12 - lz_ui_ancho_negrita(t), y + 22, t, 0xFFFFFF);
-	pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y);
+	avisos_barra(&L, pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y), y);	/* [h64-terminal] la campana */
 }
 
 /* ([etapa 10 h] con los que hay: sin NAVEGADOR, el menú de siempre) */
@@ -1258,7 +1267,10 @@ static void compone(int x, int y, int an, int al)
 	if (emerg >= 0)
 		pinta_emerg();
 	pinta_aviso();			/* [etapa 11 a] */
-	pinta_puntero();
+	avisos_pinta(&L);		/* [h64-terminal] */
+	captura_pinta(&L);
+	if (!captura_sin_puntero())
+		pinta_puntero();
 	lz_sin_recorte(&L);
 	r[0] = (u32)x;
 	r[1] = (u32)y;
@@ -1275,6 +1287,17 @@ static int compone_lo_danado(void)
 		compone(dano[i][0], dano[i][1], dano[i][2], dano[i][3]);
 	n_dano = 0;
 	return n;
+}
+
+/* [h64-terminal] lo que piden los avisos y la captura de pantalla */
+static void dana_cb(int x, int y, int an, int al)
+{
+	dana(x, y, an, al);
+}
+
+static void compone_cb(void)
+{
+	compone_lo_danado();
 }
 
 static void hace_tapiz(void)
@@ -2368,6 +2391,8 @@ static void pulsa(int b)
 	ult_clic_t = t;
 	ult_clic_x = x;
 	ult_clic_y = y;
+	if (!entrada && (captura_pulsa(x, y) || avisos_pulsa(x, y)))	/* [h64-terminal] */
+		return;
 	if (entrada) {			/* [etapa 13] */
 		if (b == 1)
 			ent_pulsa(x, y);
@@ -2481,6 +2506,8 @@ static void pulsa(int b)
 
 static void suelta_boton(void)
 {
+	if (captura_suelta(px_, py_))		/* [h64-terminal] */
+		return;
 	if (arrastra >= 0) {
 		di("ventana «%s» movida a (%d, %d)", W[arrastra].titulo, W[arrastra].x, W[arrastra].y);
 		arrastra = -1;
@@ -2523,6 +2550,8 @@ static void mueve(void)
 		return;
 	dana(ox - 10, oy - 10, 24, 28);
 	dana(px_ - 10, py_ - 10, 24, 28);
+	if (captura_mueve(px_, py_))		/* [h64-terminal] */
+		return;
 	if (arrastra >= 0) {
 		ven *w = &W[arrastra];
 
@@ -2595,6 +2624,16 @@ static void tecla(int codigo, int valor)
 	case KEY_LEFTCTRL: case KEY_RIGHTCTRL: ctrl = abajo; ctl->control = (u32)abajo; return;
 	case KEY_LEFTALT: alt = abajo; return;
 	case KEY_RIGHTALT: altgr = abajo; return;
+	case KEY_SYSRQ:
+		/* [h64-terminal] Impr Pant: la pantalla; Alt, la ventana activa; Mayús, una zona */
+		if (valor == 1 && !entrada) {
+			int mx = 0, my = 0, man = AN, mal = AL;
+
+			if (alt && foco >= 0 && !W[foco].min)
+				marco(&W[foco], &mx, &my, &man, &mal);
+			captura_tecla(alt && foco >= 0 ? 1 : shift ? 2 : 0, mx, my, man, mal);
+		}
+		return;
 	case KEY_LEFTMETA: case KEY_RIGHTMETA:
 		if (entrada)
 			return;
@@ -2684,6 +2723,10 @@ static void mueve_emerg(u32 t)
 
 static void letra(u32 u)
 {
+	if (!entrada && captura_letra(u))	/* [h64-terminal] */
+		return;
+	if (u == 27 && !entrada && avisos_esc())
+		return;
 	if (entrada) {			/* [etapa 13] */
 		ent_letra(u);
 		return;
@@ -2975,6 +3018,8 @@ int ofi_principal(const char *args)
 	nx = px_ = AN / 2;
 	ny = py_ = AL / 2;
 	hace_tapiz();
+	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
+	captura_inicia(atras, PASO, AN, AL, dana_cb, compone_cb, lanza);
 	dana_todo();
 	compone_lo_danado();
 	di("en marcha: %dx%d, %d puntos por línea; el protocolo en /dev/shm%s (%d KB)", AN, AL, PASO, HV_NOMBRE,
@@ -3016,6 +3061,8 @@ int ofi_principal(const char *args)
 			hubo += lee_clientes();
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
+			avisos_mira();			/* [h64-terminal] */
+			captura_mira();
 			if ((int)(t / 60) != reloj_min) {
 				reloj_min = (int)(t / 60);
 				dana(AN - 90, AL - BARRA, 90, BARRA);
