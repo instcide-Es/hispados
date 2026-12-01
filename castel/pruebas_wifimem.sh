@@ -91,6 +91,11 @@ arranca w2 "ipconfig" ":pausa 10" "redwifi /estado"
 mira "(WIFIMEM) al arrancar otra vez: lee las redes de C:\\HISPA\\WIFI.INI, se conecta sola y RED.BIN pide la IP" \
   "^wifi: WIFI.INI: 1 redes recordadas (.HISPA.WIFI.INI)$" "^wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
 if grep -q "llave nueva\|no lleva la firma" $S; then ko "(WIFIMEM) al arrancar otra vez se ha hecho otra llave o la firma no cuadra"; else ok "(WIFIMEM) y con la misma llave (ni llave nueva ni firmas que no cuadran)"; fi
+# (el registro de la vez anterior, en WIFIANT.LOG: el de una sesión que falló no se pierde al arrancar otra vez)
+if saca $X/s.img HISPA/WIFIANT.LOG $X/wa2.log && grep -q "queda recordada en WIFI.INI" $X/wa2.log && saca $X/s.img HISPA/WIFI.LOG $X/wl2.log \
+   && grep -q "Se conecta sola a la red recordada" $X/wl2.log && ! grep -q "queda recordada en WIFI.INI" $X/wl2.log; then
+  ok "(WIFIMEM) al arrancar, el WIFI.LOG de la vez anterior pasa a C:\\HISPA\\WIFIANT.LOG (lo de la conexión primera) y WIFI.LOG empieza de nuevo"
+else ko "(WIFIMEM) WIFIANT.LOG no guarda el registro de la vez anterior:"; head -3 $X/wa2.log 2> /dev/null | sed 's/^/        /'; fi
 # ---- 3. «Actualizar todo»: PAQUETES ACTUALIZA con el catálogo firmado ----
 arranca w3 "redwifi /estado" ":pausa 8" "paquetes actualiza /desde=c:\\paq9\\" ":pausa 15" "redwifi /estado" ":pausa 2"
 mira "(WIFIMEM) «Actualizar todo»: Biblio2 pone al día red y wifi (1.0 a 9.0) con el catálogo firmado" \
