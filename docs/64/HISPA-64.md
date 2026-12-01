@@ -11004,7 +11004,7 @@ procesadores salvo donde se dice.
 | El `flock` de lo cerrado queda puesto (MCANDADOS, 400 veces) | MAL («prueba=candadoviejo») | bien |
 | La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
 | El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
-| La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | [TORMENTA-DESPUÉS] |
+| La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | no se para ni se cuelga: 3 de 3 corridas de 150 s y 2 de 2 de 300 s (en 300 s: 67.800 `posix_spawn`, 5.650 `fork`, 45.000 hilos y 90.000 tandas de descriptores cada una); con solo sockets contra `fork`, 131.000 `fork` en 300 s |
 | Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA de 150 s se cuelga: 5 de 5 | despierta a 1; 3 de 3 acaban |
 | Dos hilos con un hijo de `CLONE_VFORK` cada uno (MPROCESOS) | el del hijo lento vuelve a los 66 ms (su hijo duerme 400) | a los 402 ms |
 | La parada del montón en los aguantes del Navegador | 3 (en unas 550 vueltas de los núcleos que la tienen) | [MONTON-DESPUÉS] |
