@@ -355,8 +355,8 @@ la copia entera, 3-9 veces lo que dura con KVM.
 crea nombres largos (VFAT), así que lo copiado sale siempre con sus nombres
 enteros: `Música\Orquesta Hispa\Tonos de prueba\01 - La primera.flac` (el
 corto lo pone el núcleo, como Windows: `01-LAP~1.FLA`). Ya no hay nombres
-8+3 inventados por `copiar.c` (en la 0.8.17 los había: `ORQUESTA\TONOSDEP\
-01LAPRIM.FLA`). El artista y el disco, hasta 64 octetos cada uno; el archivo,
+8+3 inventados por `copiar.c` (los había en la rama `reproductor-copiar`,
+antes de juntarse con `vfat-largos`: `ORQUESTA\TONOSDEP\01LAPRIM.FLA`). El artista y el disco, hasta 64 octetos cada uno; el archivo,
 hasta 80 (y menos si la carpeta de destino es tan honda que la ruta no
 cabría en 260). Si no hay carpeta de música (`MUSICA`, `MÚSICA`, `MUSIC` o
 `DOCUMENT\MUSICA` en la unidad del sistema), se hace `\Música` (su corto es
