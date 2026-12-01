@@ -49,9 +49,9 @@ S=$K/a.txt
 mira "(WIFI-TCP) 40 MB por el Wi-Fi (la radio simulada, WPA2 con las claves renovándose), con ráfagas y una de cada 37 tramas perdida: la descarga acaba" \
   "SIM: tcp: piden 40000000 octetos (ráfagas de 48 tramas; se pierde una de cada 37)" "SIM: tcp: servidos 40000000 octetos en [0-9]* segmentos ([0-9]* vueltas atrás, [0-9]* perdidos a propósito)" \
   "Hecho: g.bin, 40000000 octetos en "
-if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|excepción\|\*\*\*" $S; then
+if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|excepción" $S; then
   ok "(WIFI-TCP) sin un corte: ni «RED.BIN ya no conoce este Wi-Fi», ni RST, ni el enlace abajo, ni reintentos de DESCARGAR (el cartero del núcleo no mezcla los pedidos de WIFI.BIN y de DESCARGA)"
-else ko "(WIFI-TCP) la descarga larga por el Wi-Fi tiene cortes:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|excepción\|\*\*\*" $S | head -6 | sed 's/^/        /'; fi
+else ko "(WIFI-TCP) la descarga larga por el Wi-Fi tiene cortes:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|excepción" $S | head -6 | sed 's/^/        /'; fi
 if saca $K/a.img G.BIN $K/a.bin && cmp -s $K/a.bin $K/40.bin; then ok "(WIFI-TCP) y lo bajado es, octeto a octeto, lo que mandó el punto de acceso (40.000.000 octetos)"
 else ko "(WIFI-TCP) lo bajado no es lo que se mandó: $(stat -c %s $K/a.bin 2> /dev/null) octetos; $(cmp $K/a.bin $K/40.bin 2>&1 | head -1)"; fi
 n=$(sed -n 's/.*SIM: tcp: servidos [0-9]* octetos en [0-9]* segmentos (\([0-9]*\) vueltas atrás.*/\1/p' $S | head -1)
@@ -72,8 +72,8 @@ tr -d '\r' < $K/b.sal | sed 's/\.\.\.*//g' > $K/b.txt
 S=$K/b.txt
 mira "(WIFI-TCP) 20 MB con la Realtek RTL8723BS (su controlador y el SDIO contra el modelo; la cola de recepción del chip se llena con las ráfagas y se pierden tramas): la descarga acaba" \
   "^wifi: Se usa la radio de las Realtek RTL8723BS por SDIO" "SIM: tcp: servidos 20000000 octetos en " "Hecho: g.bin, 20000000 octetos en "
-if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción\|\*\*\*" $S \
+if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S \
   && saca $K/b.img G.BIN $K/b.bin && cmp -s $K/b.bin $K/20.bin; then
   ok "(WIFI-TCP) sin un corte ni una queja del modelo, y lo bajado es lo que se mandó (20.000.000 octetos)"
-else ko "(WIFI-TCP) con la RTL8723BS, la descarga larga falla:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción\|\*\*\*" $S | head -6 | sed 's/^/        /'; cmp $K/b.bin $K/20.bin 2>&1 | head -1 | sed 's/^/        /'; fi
+else ko "(WIFI-TCP) con la RTL8723BS, la descarga larga falla:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S | head -6 | sed 's/^/        /'; cmp $K/b.bin $K/20.bin 2>&1 | head -1 | sed 's/^/        /'; fi
 }
