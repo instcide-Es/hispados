@@ -320,13 +320,15 @@ módulo Nvidia64
             fin
             orden[10 + i] := 0
         fin
+        ; se dice ANTES de lanzarlo: con más de un procesador, NVIDIAD
+        ; escribe enseguida, y esta línea se metía en medio de las suyas
+        escribir("NVIDIA: se arranca el servicio («", dirección(orden[0]), "»)\n")
         pr := lanza(dirección(orden[0]))
         si pr = nulo entonces
             escribir("NVIDIA: no se ha podido arrancar NVIDIAD: ", motivo, "\n")
             devolver falso
         fin
         nv_arrancado := cierto
-        escribir("NVIDIA: el servicio («", dirección(orden[0]), "») en marcha\n")
         t0 := ahora_ns()
         mientras no ha_acabado(pr) y ahora_ns() - t0 < ESPERA_NS hacer duerme_ms(50) fin
         si no ha_acabado(pr) entonces
