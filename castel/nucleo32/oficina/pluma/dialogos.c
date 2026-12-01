@@ -283,6 +283,52 @@ void dlg_guardar_cambios(int orden)
 	abre(al_guardar_cambios);
 }
 
+#ifdef OFI_HOY
+/* [Oficina 64] una copia que quedó de otra vez: ¿abrirla? (sin asustar:
+ * nada de «error» ni de «fallo»; y «Ahora no» la deja para la próxima) */
+#define B_TIRAR 4
+static rec_pendiente rec_p;
+static char rec_txt[700];
+
+static void al_recuperar(int id)
+{
+	if (id == B_ACEPTAR)
+		pl_recupera(&rec_p);
+	else if (id == B_TIRAR) {
+		rec_descarta(&rec_p);
+		pl_aviso("Copia tirada");
+	} else
+		pl_aviso("La copia sigue guardada: se ofrecerá la próxima vez");
+}
+
+void dlg_recuperar(const rec_pendiente *r)
+{
+	int an;
+
+	rec_p = *r;
+	fmt(rec_txt, sizeof rec_txt, "Pluma guardó una copia de «%s» %s,\npero el documento no llegó a guardarse (se cerró antes). ¿Quiere abrirla?",
+	    r->titulo[0] ? r->titulo : "un documento", r->cuando);
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	an = lz_ui_ancho("pero el documento no llegó a guardarse (se cerró antes). ¿Quiere abrirla?") + 60;
+	{
+		char t[400];
+
+		fmt(t, sizeof t, "Pluma guardó una copia de «%s» %s,", r->titulo[0] ? r->titulo : "un documento", r->cuando);
+		if (lz_ui_ancho(t) + 60 > an)
+			an = lz_ui_ancho(t) + 60;
+	}
+	if (an < 3 * (H * 6) + 60)
+		an = 3 * (H * 6) + 60;
+	nuevo_cuadro("Recuperar un documento", an, U * 3 + H + 44);
+	texto(20, 16, Q.an - 40, U * 2, rec_txt);
+	boton(B_ACEPTAR, 12, Q.al - H - 12, H * 6, "&Abrir la copia", 1);
+	boton(B_CANCELAR, 24 + H * 6, Q.al - H - 12, H * 5, "A&hora no", 0)->cancela = 1;
+	boton(B_TIRAR, Q.an - H * 5 - 12, Q.al - H - 12, H * 5, "&Tirarla", 0);
+	abre(al_recuperar);
+}
+#endif
+
 /* ===================================================================== */
 /*  Abrir y guardar                                                      */
 /* ===================================================================== */
@@ -1937,12 +1983,24 @@ static void al_opciones(int id)
 	P.vi.con_faltas = P.orto_al_escribir;
 	lz_ui_tamano(t[c_(ID_LETRA_UI)->elegida]);
 	P.tam_ui = t[c_(ID_LETRA_UI)->elegida];
+#ifdef OFI_HOY
+	if (ui_hoy())
+		hoy_pon_letra(P.tam_ui);	/* (guardada para la próxima vez y para Cuentas) */
+#endif
 	P.sucio = 1;
 }
 
 void dlg_opciones(void)
 {
 	int y = 12, e = P.tam_ui >= 20 ? 3 : P.tam_ui >= 16 ? 2 : P.tam_ui && P.tam_ui <= 11 ? 0 : 1;
+
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		int a = hoy_letra_actual();
+
+		e = a >= 20 ? 3 : a >= 16 ? 2 : a <= 11 ? 0 : 1;
+	}
+#endif
 
 	nuevo_cuadro("Opciones", 520, 0);
 	casilla(ID_ORTO_ESC, 14, y, 480, "Revisar la &ortografía mientras se escribe", P.orto_al_escribir);

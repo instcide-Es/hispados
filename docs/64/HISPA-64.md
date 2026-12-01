@@ -7780,3 +7780,248 @@ casa, y el aguante de 25 minutos con S3 (10 vueltas, bien).
   se meten en lo que se teclea (el eco de la terminal no pasa por el mutex
   de la consola): con «estado=», mejor desde el escritorio.
 
+---
+
+## 36. La Oficina 64: la oficina de hoy (30/11/2026, rama `h64-oficina`)
+
+Lo pidió Carlos: «La suite oficina estilo 64 bits. Cada arquitectura se
+supone que tiene que mejorar en servicios como en estética». Hasta ahora
+Hispa-64 llevaba la oficina de Hispa-Pentium tal cual (sección 14: Pluma 2 y
+Cuentas 2 con `so_hispa64.c`), con su cara de Windows XP: la barra de menús y
+dos barras de botones de colores. Las gamas de la familia son 8086 = el DOS de
+los 80, 386 = DOS 6.22 y Ventanas, 486 = Windows 95/98, Pentium = Windows XP y
+**Hispa-64 = el PC de hoy**: su oficina tiene que estar a la altura de un PC
+de hoy, por encima de la de Pentium. Esta sección es el diseño (lo que mejora
+y en qué orden), cómo se ha organizado el código para no romper la de
+Pentium, y la primera tanda, hecha.
+
+### El diseño: qué mejora respecto a la de Pentium
+
+**La estética.** Un aspecto propio, de hoy, sin copiar el de nadie (ni los
+nombres, ni los iconos, ni la disposición de la oficina de Microsoft):
+
+| | Hispa-Pentium (estilo XP) | La Oficina 64 |
+|---|---|---|
+| Arriba | barra de menús + dos barras de iconos de colores | **la cinta**: una fila de pestañas con nombres propios y, debajo, una sola fila de botones de esa pestaña, con icono y nombre en los de más uso; a la derecha de las pestañas, **los rápidos** (guardar, deshacer, rehacer, el PDF al momento, claro u oscuro y la ayuda), que se ven siempre |
+| Los menús de siempre | arriba | dentro de cada pestaña, al final («Archivo ▾», «Edición ▾», «Formato ▾»...), y con Alt+letra como siempre: no se pierde nada de lo que había |
+| Lo que no cabe | se cortaba | pasa a «»», un menú con sus nombres (la ventana estrecha, la letra grande) |
+| Los botones | con relieve, degradados | planos, con las esquinas redondeadas; lo encendido, con un fondo, un borde y **una raya gruesa debajo** |
+| Los iconos | de muchos colores | **de una tinta y un acento** (los mismos dibujos, vectoriales, a cualquier tamaño: lo gris pasa a la tinta del tema y lo de color al acento); en el oscuro se dan la vuelta solos |
+| Los cuadros | con la barra del título azul con degradado | una tarjeta plana con sombra suave; el título en negrita con una raya del acento a la izquierda |
+| La regla, las barras de desplazamiento, la de estado | con cajas y marcos | planas: la regla redondeada; las barras, una píldora fina; la de estado, con los trozos separados por un punto medio |
+| La mesa de Pluma | gris azulado con la página enmarcada | gris claro (u oscuro) con la página sin marco y una sombra suave |
+| La hoja de Cuentas | las cabeceras hundidas | planas; la fila y la columna de la celda activa, en negrita y con una raya del acento del lado de las celdas; las hojas de abajo, pestañas planas con la activa marcada arriba |
+| Claro y oscuro | — | **los dos**, con un botón (☾) que vale para toda la oficina y se guarda; en el oscuro, la página de Pluma sigue blanca (es papel: lo que sale impreso), y las celdas de Cuentas sin relleno se vuelven oscuras con la letra clara (las de un relleno propio lo guardan; y un color de letra o de borde que no se leería sobre el fondo oscuro —el negro de un .XLSX— pasa a la tinta del tema) |
+| La letra | 13 puntos, siempre | **a la escala de la pantalla**: 14 hasta 999 de alto, 16 hasta 1299 (1920 × 1080), 20 hasta 1799 (2560 × 1440), 24 en 4K; con A− y A+ en «Ver» (de 11 a 24, guardada) |
+
+Carlos es daltónico: **nada se distingue solo por el color**. La pestaña
+elegida va en negrita y con una raya; lo encendido, con su raya; el foco, con
+un borde grueso; la celda activa, con un marco grueso; las faltas, con el
+trazo ondulado (una forma); el aspecto oscuro, con su icono. Y el contraste
+se **mide** (las WCAG 2: 4,5:1 el texto, 3:1 los bordes, el foco y lo que se
+pulsa), con la prueba de los temas (`comun/prueba_tema.c`): en el claro, el
+texto con menos contraste está a 4,99:1; en el oscuro, a 5,64:1.
+
+| El color | Claro | Oscuro |
+|---|---|---|
+| Las pestañas | `#EEF1F5` | `#17191D` |
+| Los botones, la barra de estado | `#FBFCFD` | `#1F2329` |
+| Los cuadros, la superficie | `#FFFFFF` | `#262B32` |
+| La tinta | `#1A212B` | `#E6EAF0` |
+| La tinta de lo secundario | `#5D6876` | `#9AA4B2` |
+| El borde de lo que se pulsa | `#767F8C` | `#8B95A3` |
+| El acento (el foco, lo elegido) | `#1F5FC4` | `#74AAFF` |
+| La mesa de Pluma | `#E4E7EC` | `#121417` |
+| Las celdas, su letra | `#FFFFFF`, negro | `#1A1D22`, `#E2E6EB` |
+
+(El azul del acento se distingue bien también con deuteranopía y protanopía;
+DeepSeek, preguntado aparte, propuso una paleta parecida y lo mismo para la
+página blanca en el oscuro y para las celdas.)
+
+**Los servicios**, por lo que más usa una oficina pequeña o una asociación
+(las cartas, las circulares, las listas de socios y las cuotas, mandarlo
+todo en PDF) y por lo que más duele perder:
+
+| Prioridad | El servicio | Tanda |
+|---|---|---|
+| 1 | **Guardado automático y recuperar tras un cierre** (que no se pierda nada: un fallo, se va la luz, se cierra sin querer) | **la 1.ª, hecho** |
+| 2 | **Exportar a PDF** (ya estaba: ahora, además, **al momento**, al lado del documento con su nombre, desde los rápidos) | **la 1.ª, hecho** |
+| 3 | **El corrector de español mientras se escribe** (en Pluma ya estaba pero en Hispa-64 no tenía el diccionario; ahora va en la unidad; las palabras propias, las mismas para Pluma y Cuentas; y **Cuentas** subraya las faltas de las celdas de texto) | **la 1.ª, hecho** |
+| 4 | Imprimir por IPP (ya está desde la etapa 11 a: «Imprimir» de la cinta) | ya estaba |
+| 5 | Abrir y guardar .DOCX, .XLSX, .ODT y .ODS con más fidelidad (lo que más se nota: las listas de varios niveles y su numeración, las secciones con encabezados y pies distintos, las tablas con celdas unidas y anchos, las imágenes flotantes, los cuadros de texto, las notas al pie; en las hojas, el formato condicional, los formatos de número propios, la validación, las celdas combinadas, el área de impresión) y avisar de lo que no se puede guardar | la 2.ª |
+| 6 | Plantillas (carta, circular, convocatoria y acta; lista de socios, cuotas, caja), con «Nuevo» que las ofrece | la 2.ª |
+| 7 | El historial de versiones de cada documento (las copias que ya deja el guardado automático, guardadas con su fecha al guardar; volver a una) | la 2.ª |
+| 8 | Sinónimos en español (el diccionario de sinónimos libre de LibreOffice, como el corrector) | la 2.ª |
+| 9 | Buscar en todos los documentos (por el texto de dentro, con un índice) | la 3.ª |
+| 10 | Comentarios y control de cambios (Pluma; Cuentas ya tiene comentarios) | la 3.ª |
+| 11 | Más gráficos en Cuentas (ya hay de columnas, barras, líneas, sectores y dispersión: faltan los de áreas, los combinados y que se lean y guarden en .XLSX) | la 3.ª |
+| 12 | Presentaciones (abrir, hacer y guardar .PPTX y .ODP) y el lector de PDF con ventana | más adelante |
+
+### El código: la de Pentium no cambia
+
+Lo más limpio es **un solo código** (los formatos, la maqueta, las fórmulas,
+los arreglos valen para las dos gamas) con **dos capas** encima:
+
+- **El tema, en tiempo de ejecución** (`comun/tema.h`, la tabla en `ui.c`):
+  los colores de `ui.h` (`UI_FONDO`, `UI_TINTA`...) ya no son constantes,
+  son los del tema de ahora (`ui_t->fondo`...). Hay tres: el **clásico**
+  (los colores de Hispa-Pentium, punto por punto), el **claro de hoy** y el
+  **oscuro de hoy**. Si un programa no pide otro, manda el clásico: así
+  Hispa-Pentium, Pintura y el Navegador (que también usa `ui.c`) se ven
+  igual que antes. Lo prueba `prueba_tema.c` (los colores del clásico) y la
+  batería de Pluma, Cuentas y Pintura de Hispa-Pentium.
+- **La capa de hoy, al compilar** (`OFI_HOY`): la cinta (`comun/cinta.c`), los
+  ajustes, el guardado automático y la recuperación (`comun/hoy.c`) y, en
+  Cuentas, el corrector (`comun/orto.c`) van en `fuentes_hoy.lst`, que solo
+  leen `hazventanas.sh` (Hispa-64) y `anfitrion.sh` (Linux, las pruebas); y
+  lo de Pluma y Cuentas que los usa va entre `#ifdef OFI_HOY`. `hacer.sh` de
+  Hispa-Pentium no lo define: **PLUMA.BIN y CUENTAS.BIN no llevan nada
+  nuevo** (lo de hoy usa POSIX, que allí no hay). En el anfitrión, sin
+  `OFI_TEMA` sale el clásico (las pruebas de Hispa-Pentium, con sus guiones y
+  sus coordenadas, siguen igual); con `OFI_TEMA=claro`, `oscuro` u `hoy` (el
+  de los ajustes), el de hoy.
+- Lo que pinta Pluma y Cuentas de su parte (la mesa, la hoja, las
+  cabeceras, el editor de la celda) pregunta `ui_hoy()` y el tema; con el
+  clásico, lo de siempre. Las celdas de Cuentas llevan el tema por
+  `trozo_hoja` (`tema`, `fondo_auto`, `tinta_auto`, `orto`), que el PDF no
+  pone: **lo impreso y el PDF salen siempre en papel blanco**.
+
+Se descartó un «fork» de la oficina para 64 bits (dos códigos que se
+separan: cada arreglo, dos veces) y un tema solo de colores (no da la cinta
+ni la escala). Lo del núcleo y del compositor no se ha tocado.
+
+### Lo hecho (la primera tanda)
+
+- **La cinta** de Pluma: *Documento* (nuevo, abrir, guardar, guardar como,
+  exportar a PDF, imprimir, vista previa, página, propiedades, Archivo ▾),
+  *Redactar* (pegar, cortar, copiar, copiar formato; estilo, fuente,
+  tamaño; negrita, cursiva, subrayado, color, resaltar; alinear; numeración,
+  viñetas, sangrías; Edición ▾, Formato ▾), *Añadir* (tabla, imagen, salto de
+  página, símbolo, fecha, campo, encabezado y pie, otro documento), *Tabla*,
+  *Revisar* (ortografía, «al escribir», idioma, contar, buscar, reemplazar,
+  ir a) y *Ver* (zoom, vista previa, marcas, regla, pantalla completa,
+  oscuro, A−, A+). La de Cuentas: *Libro*, *Celdas* (lo de formato: fuente,
+  N K S, alinear, combinar, bordes, relleno, color, moneda, porcentaje,
+  millares, decimales), *Calcular* (suma, función, nombre, calcular ahora,
+  ver las fórmulas, formato condicional), *Añadir* (gráfico, comentario,
+  filas, columnas, celdas, hoja, salto), *Datos* (ordenar, filtro, mostrar
+  todo, buscar, reemplazar, ir a) y *Ver* (con «Ortografía»: subrayar las
+  faltas). Pulsar la pestaña elegida pliega los botones (como «Barras de
+  herramientas»).
+- **El tema claro y el oscuro**, la letra a la escala, A− y A+: en
+  `$HOME/.config/oficina/ajustes.txt` (`tema=oscuro`, `letra=16`), los mismos
+  para Pluma y Cuentas. `PLUMA --oscuro ARCHIVO` (y `--claro`), para esa vez.
+- **El guardado automático**: 5 s después del último cambio, o al minuto de
+  cambios seguidos, una copia en el formato propio (.PLU, .HOJ: no pierde
+  nada) en `$HOME/.config/oficina/recupera/` (sin casa, `/tmp/oficina-UID`),
+  con su `.inf` (de qué documento es, su formato, cuándo). **El documento no
+  se toca nunca** solo. El programa espera con un plazo
+  (`so_lee_suceso_plazo`, nueva: en Hispa-64 el futex de la cola de sucesos
+  con su tiempo; en el anfitrión, el guion con «pasa N»), sin mirar sin
+  parar. La copia se borra al guardar, y al salir sin guardar porque se ha
+  dicho «No guardar».
+- **La recuperación**: al abrir Pluma o Cuentas, si hay una copia de un
+  programa que ya no está (un cierre de golpe), lo dice sin asustar
+  («Pluma guardó *carta.odt* hoy a las 11:32, pero no llegó a guardarse con
+  su nombre (se cerró antes). ¿Quiere abrir esa copia?») con tres botones:
+  **Abrir la copia** (como estaba; con su nombre y su formato de antes, sin
+  guardar todavía), **Ahora no** (se ofrece la próxima vez) y **Tirarla**.
+- **El PDF al momento** (el botón PDF de los rápidos): al lado del
+  documento, con su nombre y `.pdf`, sin preguntar; si aún no tiene nombre,
+  el cuadro de exportar.
+- **El corrector**: `DICCIO.DAT` va en la unidad (`/DICCIO.DAT`, 454 KB, el
+  de la oficina de Hispa-386; su licencia, en `docs/ORTOGRAFIA.md`); Pluma y
+  Cuentas lo cargan de ahí (o de `/sistema/oficina/`). Las palabras propias
+  («Añadir al diccionario»), en `$HOME/.config/oficina/propias.txt`, las
+  mismas para los dos (antes, en Documentos). Cuentas subraya con el trazo
+  ondulado las faltas de las celdas de texto (en la pantalla, no en el PDF),
+  con «Ortografía» en *Ver* para quitarlo.
+
+| Archivo | Qué |
+|---|---|
+| `nucleo32/oficina/comun/tema.h` (nuevo), `ui.h`, `ui.c` | los temas (el clásico, el claro y el oscuro de hoy), el contraste de las WCAG, la escala; los colores de `ui.h`, del tema; el estilo de hoy de las barras, la regla, las barras de desplazamiento, la de estado y los cuadros (con `OFI_HOY`) |
+| `comun/cinta.h`, `cinta.c` (nuevos) | la cinta, los botones de hoy, «»», `ui_cinta_dice` (dónde está cada cosa, para las pruebas) |
+| `comun/hoy.h`, `hoy.c` (nuevos) | los ajustes, el guardado automático y la recuperación, el diccionario y las palabras propias |
+| `comun/iconos.c` | los iconos de una tinta y un acento (con el tema de hoy); dos nuevos: el aspecto (☾) y recuperar |
+| `comun/so.h`, `so_hispa64.c`, `so_anfitrion.c` | `so_lee_suceso_plazo`; en el anfitrión, «pasa N» en los guiones |
+| `pluma/ventana.c`, `ventana.h`, `dialogos.c`, `vista.c`, `orto_pluma.c`, `principal.c`, `fuentes_hoy.lst` (nuevo) | la cinta de Pluma, el guardado automático, «Recuperar un documento», la mesa y la página de hoy, el diccionario de la unidad, `--oscuro` |
+| `cuentas/ventana.c`, `ventana.h`, `dialogos.c`, `vista.c`, `celdas.c`, `celdas.h`, `principal.c`, `fuentes_hoy.lst` (nuevo) | lo mismo en Cuentas; las celdas del tema y las faltas de las celdas de texto |
+| `comun/prueba_tema.c`, `oficina/pruebas_hoy.sh` (nuevos) | las pruebas en el anfitrión (abajo) |
+| `nucleo64/programas/hazventanas.sh`, `imagen.sh` | la oficina con `OFI_HOY` y `fuentes_hoy.lst` (sus objetos, aparte: `ventanas-obj/ofi64`); `DICCIO.DAT` en la unidad |
+| `nucleo64/capturas_oficina.sh` (nuevo) | los pantallazos de Pluma y Cuentas en QEMU, para Carlos |
+| `nucleo64/pruebas.sh` | la etapa 8, con la oficina de hoy; y «[Oficina 64]», `pruebas_hoy.sh` |
+
+### Cómo se ha probado
+
+- **En el anfitrión** (`oficina/pruebas_hoy.sh`, con ASan y UBSan; la
+  batería lo pasa como «[Oficina 64] en el anfitrión»): **10 bien y 0 mal**.
+  Los temas: 74 comprobaciones del contraste y de la tabla (el texto con
+  menos contraste, 4,99:1 en el claro y 5,64:1 en el oscuro; el tirador de
+  las barras de desplazamiento salió a 2,70:1 la primera vez y se oscureció
+  hasta 3,02:1). Pluma: la cinta, la falta subrayada, la copia a los 5 s
+  (con «pasa 6» en el guion), cerrada de golpe (el guion se acaba con el
+  cuadro de guardar abierto: el programa sale con el código 3), la vez
+  siguiente «Recuperar un documento» → «Abrir la copia» → Ctrl+G: el texto
+  en `recuperada.PLU` y la carpeta de recuperación vacía; la pestaña *Ver* y
+  el botón del aspecto (oscuro, en `ajustes.txt`, y la vez siguiente
+  oscuro); en 800 × 600, «»» con lo que no cabe; el PDF al momento
+  (`pdftotext` lo lee). Cuentas: el oscuro (las celdas, la letra clara, las
+  faltas de «llamarr» y «biene»), la copia, la recuperación y lo guardado
+  (`--valores`). Y sin `OFI_TEMA`, el clásico (la barra de menús de
+  siempre, sin cinta ni ajustes). Salieron y se arreglaron: un puntero de
+  las celdas a la pila de una pintada anterior (ASan, *stack-use-after-return*
+  al medir: ahora es una copia) y `pdf.sh` de Cuentas, que no enlazaba lo de
+  `fuentes_hoy.lst`.
+- **Hispa-Pentium sin cambios** (en este árbol, con lo común nuevo):
+  `SOLO=pluma` 85 bien y 0 mal, `SOLO=cuentas` 91 y 0 (los mismos que en
+  `d9f23464`), `SOLO=pintura` 79 y 1 (en `d9f23464`, 78 y 2: «en un Atom»,
+  el tiempo con el servidor cargado, falla en los dos). PLUMA.BIN pasa de
+  688.512 a 690.752 octetos (la tabla de los temas y los colores por el
+  tema), CUENTAS.BIN de 824.544 a 827.240 y PINTURA.BIN de 518.732 a
+  520.272: sin la capa de hoy.
+- **En Hispa-64 de verdad** (QEMU, q35, UEFI, KVM, `capturas_oficina.sh`):
+  Pluma y Cuentas con la cinta, «tema claro, letra 14», el corrector con
+  `/DICCIO.DAT` (en la de antes, sin diccionario: ni una falta subrayada) y
+  con `--oscuro`. La etapa 8 de la batería mira ahora también la cinta, el
+  tema y el diccionario, con los sitios nuevos de la letra y las celdas en
+  sus pantallazos.
+- **La batería entera** (`pruebas.sh`, KVM, con `nice`): una pasada en el servidor, con
+  carga 10-12 (cinco baterías de otras ramas a la vez), parada a las 20:30
+  cuando Carlos pidió llevar lo pesado al PC de Albinyana: **138 bien y 5
+  mal** de las primeras 143 (de unas 200). Lo de la oficina, **todo bien**:
+  la etapa 8 (Pluma y Cuentas desde el menú Inicio, con los sitios nuevos),
+  «[Oficina 64] Pluma y Cuentas con el aspecto de hoy en Hispa-64» y
+  «[Oficina 64] en el anfitrión» (10 y 0). Los 5 mal son de tiempos con el
+  servidor cargado y no tocan nada de esta rama: la etapa 2 sin HPET (93
+  tics en 1 s), MRELOJ dentro de la etapa 5 por SATA (gettimeofday frente a
+  REALTIME, sin KVM), el plazo de TCP de la 0.13.1 (258 ms de 200), y
+  LibJS/Ladybird sin ventana y la WebCrypto (se acabó su plazo de 900 s). La
+  pasada entera se lanzó en el PC de Albinyana (~/h64/h64-oficina), pero
+  no vale: 99 bien y 95 mal en 4 h 32 min porque el build copiado lleva
+  rutas del servidor (musl-gcc.specs de /root/proyectos/... sin permiso
+  para la cuenta de carlos: no se hacen los programas, ni la imagen de la
+  etapa 8) y sin KVM (la cuenta no está en el grupo kvm y no se pudo usar
+  sudo). Aun así, allí también «[Oficina 64] en el anfitrión»: 10 bien y 0
+  mal. Para pasarla entera en el PC hace falta un musl hecho allí (o el
+  build con sus rutas) y KVM.
+
+Los pantallazos para Carlos, en
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Oficina64-1/` (con su
+LEEME.TXT): Pluma y Cuentas antes y después, claro y oscuro (de Hispa-64 en
+QEMU), y la recuperación, la pestaña *Ver* y la letra en una pantalla de
+1920 × 1080 (del anfitrión).
+
+### Lo que queda para la tanda siguiente
+
+- Los servicios de la 2.ª tanda (la tabla de arriba): la fidelidad de
+  .DOCX y .XLSX, las plantillas, el historial de versiones y los sinónimos.
+- **Los cuadros a la escala**: la letra crece, pero los cuadros tienen sus
+  medidas en puntos de pantalla de siempre (caben hasta la letra 16; con 20
+  o 24 algunos se quedan justos). Pasarlos a `ui_esc()`.
+- Los menús emergentes los pinta VENTANAS (el compositor): siguen con su
+  aspecto de antes y sin el oscuro. Hace falta que el protocolo lleve el
+  tema (un cambio del compositor: se deja para cuando se junte con
+  `h64-estable`).
+- Pintura y Notas con la cinta y el tema; el Navegador, con el oscuro.
+- La escala por los DPI de verdad (el EDID dice lo que mide la pantalla):
+  hoy, por lo alto de la pantalla, con A− y A+.

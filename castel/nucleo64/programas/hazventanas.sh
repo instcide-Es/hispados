@@ -10,6 +10,7 @@
 #   REDWIFI    [etapa 13] la ventana del Wi-Fi (wifi/redwifi.c)
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
+#   DICCIO.DAT [Oficina 64] el diccionario del corrector de Pluma y Cuentas
 #   PDF        [etapa 11 a] Hispa-PDF (castel/nucleo32/pdf, tal cual): la orden PDF
 #   IMPRIMIR   [etapa 11 a] imprimir por IPP, sin CUPS (imprimir/imprimir.c)
 #   INSTALAR, ACTUALIZAR  [etapa 12] instalar en el disco y actualizar
@@ -77,15 +78,29 @@ HECHOS="$HECHOS REDWIFI"
 compila "$V/mventanas.c" "$O/mventanas.o"
 "$M" -static -o "$S/MVENTANAS" "$O/mventanas.o"
 HECHOS="$HECHOS MVENTANAS"
-# la oficina: sus fuentes.lst, tal cual
+# la oficina: sus fuentes.lst, tal cual; y [Oficina 64] con OFI_HOY y lo de
+# fuentes_hoy.lst (la cinta, el tema de hoy, el guardado automático: docs/64/
+# HISPA-64.md, «La Oficina 64»). Los objetos de la oficina, en ofi64/ (con
+# OFI_HOY no son los mismos que sin él)
 oficina() {   # PROGRAMA NOMBRE
-  local p=$1 n=$2 objs="" c w o
+  local p=$1 n=$2 objs="" c w o CF0=$CF
+  CF="$CF -DOFI_HOY"
+  mkdir -p "$O/ofi64"
   while read -r c w; do
     case "$c" in ""|\#*) continue;; esac
-    o=$O/$(echo "$c" | tr / _).o
+    o=$O/ofi64/$(echo "$c" | tr / _).o
     compila "$OFI/$c.c" "$o" "$w"
     objs="$objs $o"
   done < "$OFI/$p/fuentes.lst"
+  if [ -f "$OFI/$p/fuentes_hoy.lst" ]; then
+    while read -r c w; do
+      case "$c" in ""|\#*) continue;; esac
+      o=$O/ofi64/$(echo "$c" | tr / _).o
+      compila "$OFI/$c.c" "$o" "$w"
+      objs="$objs $o"
+    done < "$OFI/$p/fuentes_hoy.lst"
+  fi
+  CF=$CF0
   # shellcheck disable=SC2086
   "$M" -static -o "$S/$n" $objs "$O/letras_dejavu.o" "$O/so_hispa64.o" -lm
   HECHOS="$HECHOS $n"
@@ -93,6 +108,10 @@ oficina() {   # PROGRAMA NOMBRE
 if [ "${SIN_OFICINA:-0}" != 1 ]; then
   oficina pluma PLUMA
   oficina cuentas CUENTAS
+  # [Oficina 64] el diccionario de español del corrector (el de la oficina de
+  # Hispa-386, programas/comun/DICCIO.DAT; su licencia en docs/ORTOGRAFIA.md):
+  # en la unidad, /DICCIO.DAT, para Pluma y Cuentas
+  cp "$R/programas/comun/DICCIO.DAT" "$S/DICCIO.DAT"
 fi
 # [etapa 11 a] imprimir (docs/64/HISPA-64.md, sección 27): Hispa-PDF
 # (castel/nucleo32/pdf, tal cual, con su so_anfitrion.c, que es POSIX) como

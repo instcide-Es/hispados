@@ -18,6 +18,9 @@ if [ "$MODO" = asan ]; then
 else
 	BF="-O2 -g"
 fi
+# [Oficina 64] la de hoy (la cinta, el tema, el guardado automático: OFI_HOY
+# y fuentes_hoy.lst); el tema clásico manda si no se pide otro (OFI_TEMA)
+BF="$BF -DOFI_HOY"
 INC="-I$OFI/comun -I$AQUI -I$RAIZ/terceros/miniz -I$RAIZ/terceros/stb"
 OBJS=""
 compila() {
@@ -34,6 +37,10 @@ while read -r c w; do
 	[ "$w" = "-w" ] && W="-w"
 	compila "$c" "$W"
 done < "$AQUI/fuentes.lst"
+while read -r c w; do
+	case "$c" in ""|\#*) continue;; esac
+	compila "$c" "-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-function -Wno-missing-field-initializers"
+done < "$AQUI/fuentes_hoy.lst"
 compila comun/so_anfitrion "-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare"
 # shellcheck disable=SC2086
 gcc -std=gnu11 $BF -w -I"$OFI/comun" -c "$O/letras_dejavu.c" -o "$O/letras_dejavu.o"

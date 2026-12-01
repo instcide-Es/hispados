@@ -10,6 +10,10 @@
 #include "texto.h"
 #include "numeros.h"
 #include "evalua.h"
+#ifdef OFI_HOY
+#include "orto.h"
+#include "tema.h"
+#endif
 
 #define MAX_FILAS 4096
 #define VECINAS 32		/* columnas de los lados que se miran (lo que se sale) */
@@ -125,8 +129,30 @@ static int vacia(const celda *x)
 	return !x || (x->v.t == V_VACIO && !x->f);
 }
 
+/* [Oficina 64] lo de la pintada de ahora (el tema, el corrector): copiado,
+ * no un puntero (prepara también se usa fuera de cel_pinta: para medir) */
+static struct {
+	int tema, orto;
+	u32 fondo_auto, tinta_auto;
+} T_ahora_;
+static const typeof(T_ahora_) *T_ahora;
+
+/* un color de la letra o de un borde que no se leería sobre el fondo del
+ * tema (el negro de un .XLSX en el oscuro): el del tema */
+static u32 legible(u32 c, int con_relleno)
+{
+#ifdef OFI_HOY
+	if (T_ahora && T_ahora->tema && !con_relleno && ui_contraste(c, T_ahora->fondo_auto) < 300)
+		return T_ahora->tinta_auto;
+#else
+	(void)con_relleno;
+#endif
+	return c;
+}
+
 /* ---- el texto de una celda ---- */
 typedef struct {
+	int es_txt;		/* (texto: lo que mira el corrector) */
 	char t[520];
 	u32 n;
 	const estilo *e;
@@ -170,6 +196,9 @@ static void prepara(libro *l, hoja *h, u32 f, u32 c, const celda *x, double esc,
 		z->color = col;
 	if (z->k && z->k->color != CU_AUTO)
 		z->color = z->k->color;
+	z->es_txt = x->v.t == V_TXT;
+	if (T_ahora && T_ahora->tema)
+		z->color = legible(z->color, z->e->trama != TR_NADA || (z->k && z->k->fondo != CU_AUTO));
 	z->es_num = x->v.t == V_NUM;
 	switch (z->e->alin_h) {
 	case AH_IZQ: case AH_JUSTIFICAR: z->alin = AH_IZQ; break;
@@ -193,6 +222,34 @@ static void linea(pintor *p, const txt_celda *z, double x, double y, const char 
 		an -= z->em;
 	}
 	p->texto(p, z->cara, z->falsas, z->em, x, y, s, n, z->color);
+#ifdef OFI_HOY
+	/* [Oficina 64] las faltas, con el trazo ondulado (en la pantalla) */
+	if (T_ahora && T_ahora->orto && z->es_txt && !p->pdf && orto_hay() && n) {
+		u32 u[256], o[257], k = 0, i = 0, j;
+		u8 m[256];
+
+		while (i < n && k < 256) {
+			u32 c;
+
+			o[k] = i;
+			i += (u32)utf8_lee((const u8 *)s + i, n - i, &c);
+			u[k++] = c;
+		}
+		o[k] = i;
+		if (orto_faltas(u, k, m, 0xFFFFFFFFu))
+			for (i = 0; i < k; i++)
+				if (m[i] == 1) {
+					double xa, xb;
+
+					for (j = i + 1; j < k && m[j] == 2; j++)
+						;
+					xa = x + pt_ancho(z->cara, z->falsas, z->em, s, o[i]);
+					xb = x + pt_ancho(z->cara, z->falsas, z->em, s, o[j]);
+					lz_ondulada((lienzo *)p->u, (int)xa, (int)(y + z->em * 0.18 + 1), (int)(xb - xa + 0.5), ui_t->oscuro ? 0xFF7A6E : 0xD0201A);
+					i = j - 1;
+				}
+	}
+#endif
 	if (z->e->subrayado) {
 		double g = z->em / 14 < 1 && !p->pdf ? 1 : z->em / 14;
 
@@ -327,6 +384,7 @@ static void borde(pintor *p, int b, u32 c, double x0, double y0, double x1, doub
 		return;
 	if (c == CU_AUTO)
 		c = 0;
+	c = legible(c, 0);
 	switch (b) {
 	case BR_DOBLE: {
 		double d = (p->pdf ? 1.2 : 1.5) * (esc < 1 ? 1 : esc), g1 = p->pdf ? 0.5 * esc : 1;
@@ -374,6 +432,7 @@ void cel_pinta(pintor *p, const trozo_hoja *t)
 	double esc = t->esc;
 	double X0, X1, Y0, Y1;
 	u32 grid = t->color_rejilla ? t->color_rejilla : 0xD4D9E0;
+	u32 blanco = t->tema ? t->fondo_auto : 0xFFFFFF;
 
 	if (t->f0 > t->f1 || t->c0 > t->c1 || t->c1 >= CU_COLS)
 		return;
@@ -405,8 +464,13 @@ void cel_pinta(pintor *p, const trozo_hoja *t)
 				comb[n_comb++] = i;
 	}
 	/* 1. el fondo y la cuadrícula */
+	T_ahora_.tema = t->tema;
+	T_ahora_.orto = t->orto;
+	T_ahora_.fondo_auto = t->fondo_auto;
+	T_ahora_.tinta_auto = t->tinta_auto;
+	T_ahora = &T_ahora_;
 	if (!t->sin_fondo)
-		p->rect(p, X0, Y0, X1 - X0, Y1 - Y0, 0xFFFFFF);
+		p->rect(p, X0, Y0, X1 - X0, Y1 - Y0, blanco);
 	if (t->rejilla) {
 		double g = p->pdf ? 0.3 : 1;
 
@@ -461,7 +525,7 @@ void cel_pinta(pintor *p, const trozo_hoja *t)
 		else if (e->trama != TR_NADA)
 			pt_trama(p, x0, y0, x1 - x0, y1 - y0, e->trama, e->fondo, e->color_trama);
 		else if (!t->sin_fondo)
-			p->rect(p, x0, y0, x1 - x0 - q, y1 - y0 - q, 0xFFFFFF);
+			p->rect(p, x0, y0, x1 - x0 - q, y1 - y0 - q, blanco);
 		if (!vacia(x) && x->v.t != V_VACIO) {
 			txt_celda z;
 

@@ -267,9 +267,20 @@ static void pinta_hoja(vista *v, lienzo *l, u32 k, int x, int y)
 	documento *d = v->d;
 
 	/* la sombra y el papel */
-	lz_rect_a(l, x + 3, y + 3, w, h, 0x000000, 70);
-	lz_rect(l, x, y, w, h, 0xFFFFFF);
-	lz_marco(l, x - 1, y - 1, w + 2, h + 2, 0x6F7C8F);
+	if (ui_hoy()) {
+		/* (la Oficina 64) una sombra suave, sin marco: el papel sobre la mesa */
+		int k;
+
+		for (k = 1; k <= 4; k++)
+			lz_rect_a(l, x - k + 2, y - k + 3, w + 2 * k - 4 + 2, h + 2 * k - 4 + 2, 0x000000, ui_t->oscuro ? 40 : 14);
+		lz_rect(l, x, y, w, h, 0xFFFFFF);
+		if (!ui_t->oscuro)
+			lz_marco(l, x - 1, y - 1, w + 2, h + 2, 0xCDD3DB);
+	} else {
+		lz_rect_a(l, x + 3, y + 3, w, h, 0x000000, 70);
+		lz_rect(l, x, y, w, h, 0xFFFFFF);
+		lz_marco(l, x - 1, y - 1, w + 2, h + 2, 0x6F7C8F);
+	}
 	if (!v->previa) {
 		/* las esquinas de los márgenes (como los procesadores de siempre) */
 		int mx0 = x + vista_px(v, d->marg_izq), my0 = y + vista_px(v, d->marg_sup);
@@ -316,7 +327,7 @@ static void pinta_hoja(vista *v, lienzo *l, u32 k, int x, int y)
 		char t[32];
 
 		fmt(t, sizeof t, "Página %u", k + d->num_inicio);
-		lz_ui(l, x, y + h + lz_ui_base() - 2, t, 0x1B2633);
+		lz_ui(l, x, y + h + lz_ui_base() - 2, t, ui_hoy() ? UI_TINTA : 0x1B2633);
 	}
 }
 
@@ -348,7 +359,7 @@ void vista_pinta(vista *v, lienzo *l)
 
 	maq_documento(v->d);
 	lz_recorte(l, v->x, v->y, v->an, v->al);
-	lz_rect(l, v->x, v->y, v->an, v->al, FONDO_VISTA);
+	lz_rect(l, v->x, v->y, v->an, v->al, ui_hoy() ? ui_t->mesa : FONDO_VISTA);
 	h = vista_alto_pag(v);
 	for (k = 0; k < v->d->n_pag; k++) {
 		vista_sitio_pag(v, k, &x, &y);

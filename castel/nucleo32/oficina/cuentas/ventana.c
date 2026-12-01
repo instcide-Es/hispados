@@ -23,6 +23,11 @@
 #include "letras.h"
 #include "cuentas.h"
 #include "f_pdf.h"
+#ifdef OFI_HOY
+#include "cinta.h"
+#include "hoy.h"
+#include "orto.h"
+#endif
 
 cuentas_t C;
 
@@ -158,6 +163,145 @@ static const char *const COLORES = "Automático (negro)|Rojo|Granate|Naranja|Ama
 static const u32 colores_v[] = { CU_AUTO, 0xC62828, 0x7B1E1E, 0xE65100, 0xB38B00, 0x2E7D32, 0x00796B, 0x1565C0, 0x1A237E, 0x6A1B9A, 0x757575, 0xFFFFFF };
 static const char *const RELLENOS = "Sin relleno|Amarillo|Verde claro|Turquesa|Rosa|Azul claro|Gris claro|Naranja claro|Gris 50% (trama)|Rayas diagonales (trama)|Cuadrícula (trama)|Otro (con trama)...";
 static const u32 rellenos_v[] = { 0, 0xFFF176, 0xC5E1A5, 0x80DEEA, 0xF8BBD0, 0xBBDEFB, 0xE0E0E0, 0xFFCC80, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF };
+#ifdef OFI_HOY
+/* ---- la Oficina 64: la cinta (oficina/comun/cinta.h) en vez de la barra de
+ * menús y las dos barras ---- */
+#define H_TEMA 0x5001
+#define H_LETRA_MAS 0x5002
+#define H_LETRA_MENOS 0x5003
+#define H_PDF 0x5004
+#define H_ORTO 0x5005
+#define H_MENU 0x5100
+#define ETIQ_FUERA 0x700
+#define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
+#define L(i, ay, an) { .id = (i), .tipo = UB_LISTA, .ayuda = (ay), .ancho = (an) }
+#define S { .tipo = UB_SEPARA }
+#define M(m, ro) { .id = H_MENU + (m), .tipo = UB_MENU, .ayuda = "Todo lo del menú " ro " de siempre", .rotulo = (ro) }
+static ui_boton c_libro[] = {
+	B(O_NUEVO, UB_BOTON, IC_NUEVO, "Libro nuevo (Ctrl+U)", "Nuevo"),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir un libro (Ctrl+A)", "Abrir"),
+	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", "Guardar"),
+	B(O_GUARDAR_COMO, UB_BOTON, IC_NADA, "Guardar con otro nombre o en otro formato (.XLSX, .ODS, .CSV) (F12)", "Guardar como"),
+	S,
+	B(O_EXPORTAR_PDF, UB_BOTON, IC_PDF, "Exportar a PDF, eligiendo dónde", "Exportar a PDF"),
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir (Ctrl+P): en una impresora de red o a PDF", "Imprimir"),
+	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas como saldrán", "Vista previa"),
+	S,
+	B(O_PREPARAR, UB_BOTON, IC_NADA, "El papel, los márgenes y lo que se repite en cada página", "Página"),
+	B(O_AREA, UB_BOTON, IC_NADA, "Imprimir solo lo elegido", "Área de impresión"),
+	B(O_PROPIEDADES, UB_BOTON, IC_NADA, "El título, el autor y los datos del libro", "Propiedades"),
+	M(0, "Archivo"),
+};
+static ui_boton c_celdas[] = {
+	B(O_PEGAR, UB_BOTON, IC_PEGAR, "Pegar (Ctrl+V)", "Pegar"),
+	B(O_CORTAR, UB_BOTON, IC_CORTAR, "Cortar (Ctrl+X)", NULL),
+	B(O_COPIAR, UB_BOTON, IC_COPIAR, "Copiar (Ctrl+C)", NULL),
+	B(O_BROCHA, UB_CONMUTA, IC_BROCHA, "Copiar formato: elija adónde", NULL),
+	S,
+	L(O_LISTA_FUENTE, "Fuente (las letras TrueType: las DejaVu y las de Documentos/LETRAS)", 136),
+	L(O_LISTA_TAMANO, "Tamaño de la letra (puntos)", 56),
+	S,
+	B(O_NEGRITA, UB_CONMUTA, IC_NEGRITA, "Negrita (Ctrl+N)", NULL),
+	B(O_CURSIVA, UB_CONMUTA, IC_CURSIVA, "Cursiva (Ctrl+K)", NULL),
+	B(O_SUBRAYADO, UB_CONMUTA, IC_SUBRAYADO, "Subrayado (Ctrl+S)", NULL),
+	S,
+	B(O_IZQ, UB_CONMUTA, IC_IZQUIERDA, "Alinear a la izquierda", NULL),
+	B(O_CENTRO, UB_CONMUTA, IC_CENTRO, "Centrar", NULL),
+	B(O_DER, UB_CONMUTA, IC_DERECHA, "Alinear a la derecha", NULL),
+	B(O_COMBINAR_CENTRAR, UB_CONMUTA, IC_COMBINAR, "Combinar y centrar", NULL),
+	S,
+	B(O_BORDES, UB_COLOR, IC_BORDES, "Bordes (la flecha: elegir cuáles)", NULL),
+	B(O_RELLENO, UB_COLOR, IC_RELLENO, "Color de relleno (la flecha: elegir el color y la trama)", NULL),
+	B(O_COLOR, UB_COLOR, IC_COLOR_LETRA, "Color de la letra (la flecha: elegir otro)", NULL),
+	S,
+	B(O_MONEDA, UB_BOTON, IC_MONEDA, "Formato de moneda: 1.234,50 €", NULL),
+	B(O_PORCENTAJE, UB_BOTON, IC_PORCENTAJE, "Formato de porcentaje: 12%", NULL),
+	B(O_MILES, UB_BOTON, IC_MILES, "Separador de millares: 1.234,50", NULL),
+	B(O_DEC_MAS, UB_BOTON, IC_DEC_MAS, "Un decimal más", NULL),
+	B(O_DEC_MENOS, UB_BOTON, IC_DEC_MENOS, "Un decimal menos", NULL),
+	S,
+	M(1, "Edición"),
+	M(4, "Formato"),
+};
+static ui_boton c_calcular[] = {
+	B(O_AUTOSUMA, UB_BOTON, IC_AUTOSUMA, "La suma de los números de encima (o de la izquierda)", "Suma"),
+	B(O_FUNCION, UB_BOTON, IC_FX, "Asistente para funciones: buscarlas por su nombre o lo que hacen", "Función"),
+	B(O_NOMBRE, UB_BOTON, IC_NADA, "Dar un nombre a lo elegido, para usarlo en las fórmulas", "Nombre"),
+	S,
+	B(O_RECALCULAR, UB_BOTON, IC_NADA, "Calcular todo otra vez (F9)", "Calcular ahora"),
+	B(O_VER_FORMULAS, UB_CONMUTA, IC_NADA, "Ver las fórmulas en las celdas en vez de lo que dan", "Ver fórmulas"),
+	B(O_CONDICIONAL, UB_BOTON, IC_NADA, "Dar formato a las celdas según lo que tienen (con un símbolo además del color)", "Formato condicional"),
+	S,
+	M(5, "Herramientas"),
+};
+static ui_boton c_anadir[] = {
+	B(O_GRAFICO, UB_BOTON, IC_GRAFICO, "Un gráfico de lo elegido (F11)", "Gráfico"),
+	B(O_COMENTARIO, UB_BOTON, IC_COMENTARIO, "Un comentario en la celda", "Comentario"),
+	S,
+	B(O_INS_FILAS, UB_BOTON, IC_NADA, "Filas encima de lo elegido", "Filas"),
+	B(O_INS_COLUMNAS, UB_BOTON, IC_NADA, "Columnas a la izquierda de lo elegido", "Columnas"),
+	B(O_INS_CELDAS, UB_BOTON, IC_NADA, "Celdas, moviendo las demás", "Celdas"),
+	B(O_INS_HOJA, UB_BOTON, IC_NADA, "Una hoja nueva (Mayús+F11)", "Hoja"),
+	B(O_INS_SALTO, UB_BOTON, IC_NADA, "Un salto de página encima de la fila del cursor", "Salto de página"),
+	S,
+	M(3, "Insertar"),
+};
+static ui_boton c_datos[] = {
+	B(O_ORDEN_ASC, UB_BOTON, IC_ORDEN_ASC, "Ordenar de menor a mayor por la columna de la celda activa", "De menor a mayor"),
+	B(O_ORDEN_DESC, UB_BOTON, IC_ORDEN_DESC, "Ordenar de mayor a menor por la columna de la celda activa", "De mayor a menor"),
+	B(O_ORDENAR, UB_BOTON, IC_NADA, "Ordenar por varias columnas", "Ordenar"),
+	S,
+	B(O_AUTOFILTRO, UB_CONMUTA, IC_FILTRO, "Autofiltro: elegir qué filas se ven", "Filtro"),
+	B(O_MOSTRAR_TODO, UB_BOTON, IC_NADA, "Quitar lo que esconde el filtro", "Mostrar todo"),
+	S,
+	B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar (Ctrl+B)", "Buscar"),
+	B(O_REEMPLAZAR, UB_BOTON, IC_NADA, "Buscar y cambiar por otra cosa (Ctrl+L)", "Reemplazar"),
+	B(O_IR_A, UB_BOTON, IC_NADA, "Ir a una celda o un nombre (F5)", "Ir a"),
+	S,
+	M(6, "Datos"),
+};
+static ui_boton c_ver[] = {
+	L(O_LISTA_ZOOM, "Zoom (Ctrl+rueda del ratón)", 92),
+	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas como saldrán", "Vista previa"),
+	B(O_VER_REJILLA, UB_CONMUTA, IC_NADA, "Las líneas de división de las celdas", "Cuadrícula"),
+	B(O_VER_BARRA_FORMULAS, UB_CONMUTA, IC_NADA, "La barra de fórmulas", "Barra de fórmulas"),
+	B(O_INMOVILIZAR, UB_CONMUTA, IC_INMOVILIZAR, "Inmovilizar paneles (las filas de encima y las columnas de la izquierda de la celda activa)", "Inmovilizar"),
+	B(O_COMPLETA, UB_CONMUTA, IC_NADA, "Solo la hoja (Esc para volver)", "Pantalla completa"),
+	S,
+	B(H_ORTO, UB_CONMUTA, IC_ORTOGRAFIA, "Subrayar las faltas de ortografía en las celdas de texto (encendido: con la raya)", "Ortografía"),
+	B(H_TEMA, UB_CONMUTA, IC_TEMA, "El aspecto oscuro (encendido) o claro: para todos los programas de la oficina", "Oscuro"),
+	B(H_LETRA_MENOS, UB_BOTON, IC_NADA, "La letra de los menús y los botones, más pequeña", "A\xe2\x88\x92"),
+	B(H_LETRA_MAS, UB_BOTON, IC_NADA, "La letra de los menús y los botones, más grande", "A+"),
+	S,
+	M(2, "Ver"),
+	M(7, "Ventana"),
+};
+static ui_boton c_rapidos[] = {
+	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", NULL),
+	B(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z)", NULL),
+	B(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", NULL),
+	B(H_PDF, UB_BOTON, IC_PDF, "PDF al momento: al lado del libro, con el mismo nombre", NULL),
+	B(H_TEMA, UB_CONMUTA, IC_TEMA, "Oscuro o claro", NULL),
+	B(H_MENU + 8, UB_BOTON, IC_AYUDA, "Ayuda y «Acerca de Cuentas»", NULL),
+};
+#define NP(a) ((int)(sizeof a / sizeof a[0]))
+static ui_pestana pestanas[] = {
+	{ "Libro", c_libro, NP(c_libro) },
+	{ "Celdas", c_celdas, NP(c_celdas) },
+	{ "Calcular", c_calcular, NP(c_calcular) },
+	{ "Añadir", c_anadir, NP(c_anadir) },
+	{ "Datos", c_datos, NP(c_datos) },
+	{ "Ver", c_ver, NP(c_ver) },
+};
+static ui_cinta cinta = { pestanas, NP(pestanas), 1, c_rapidos, NP(c_rapidos) };
+static int c_encima = -1, c_pulsado = -1, c_encima_p = -1, c_encima_r = -1, c_pulsado_r = -1;
+static int fuera_orden[64];
+int cu_orto_al_escribir = 1;	/* (vista.c: subrayar las faltas) */
+#undef B
+#undef L
+#undef S
+#undef M
+#endif
 static const char *const BORDES = "Todos los bordes|Borde exterior|Borde exterior grueso|Borde de abajo|Borde de abajo doble|Borde de arriba|Borde izquierdo|Borde derecho|Sin bordes";
 
 /* la geometría */
@@ -374,6 +518,26 @@ static void abre_menu(int m)
 	}
 	texto_menu(m, t, sizeof t, &g);
 	menu_abierto = m;
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		ui_pestana *pe = &cinta.p[cinta.activa];
+
+		x0 = ui_esc(10);
+		for (i = 0; i < pe->n; i++)
+			if (pe->b[i].id == H_MENU + m && pe->b[i].an > 0) {
+				so_menu(C.v, pe->b[i].x, pe->b[i].y + pe->b[i].al, t, g, (ETIQ_MENU + (u32)m) | CON_FLECHAS);
+				C.sucio = 1;
+				return;
+			}
+		if (m == 8)
+			for (i = 0; i < cinta.n_rapidos; i++)
+				if (cinta.rapidos[i].id == H_MENU + 8)
+					x0 = cinta.rapidos[i].x;
+		so_menu(C.v, x0, cinta.y + cinta.al_pestanas, t, g, (ETIQ_MENU + (u32)m) | CON_FLECHAS);
+		C.sucio = 1;
+		return;
+	}
+#endif
 	so_menu(C.v, x0, ui_alto_menus(), t, g, (ETIQ_MENU + (u32)m) | CON_FLECHAS);
 	C.sucio = 1;
 }
@@ -385,6 +549,13 @@ static void coloca(void)
 {
 	int y = C.completa ? 0 : ui_alto_menus();
 
+#ifdef OFI_HOY
+	if (ui_hoy() && !C.completa) {
+		cinta.plegada = !C.ver_barras;
+		y = ui_cinta_alto(&cinta);
+		y_b1 = y_b2 = -1000;
+	} else
+#endif
 	if (C.ver_barras && !C.completa) {
 		y_b1 = y;
 		y += ui_alto_barra();
@@ -392,7 +563,7 @@ static void coloca(void)
 		y += ui_alto_barra();
 	} else
 		y_b1 = y_b2 = -1000;
-	al_fx = lz_ui_alto() + 10;
+	al_fx = lz_ui_alto() + (ui_hoy() ? ui_esc(14) : 10);
 	if (C.ver_formulas_barra && !C.completa) {
 		y_fx = y;
 		y += al_fx;
@@ -464,6 +635,43 @@ static void estado_barras(void)
 	ui_boton_id(barra1, N1, O_AUTOFILTRO)->activo = h->hay_filtro;
 	ui_boton_id(barra1, N1, O_PREVIA)->activo = C.previa;
 	fmt(ui_boton_id(barra1, N1, O_LISTA_ZOOM)->texto, 64, "%d%%", h->zoom);
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		int k, i;
+
+		ui_cinta_copia_estado(&cinta, barra1, N1);
+		ui_cinta_copia_estado(&cinta, barra2, N2);
+		for (k = -1; k < cinta.n; k++) {
+			ui_boton *d = k < 0 ? cinta.rapidos : cinta.p[k].b;
+			int nd = k < 0 ? cinta.n_rapidos : cinta.p[k].n;
+
+			for (i = 0; i < nd; i++) {
+				int id = d[i].id;
+
+				if (d[i].tipo == UB_SEPARA)
+					continue;
+				if (id == H_TEMA)
+					d[i].activo = ui_t->oscuro;
+				else if (id == H_ORTO) {
+					d[i].activo = cu_orto_al_escribir;
+					d[i].apagado = !orto_hay();
+				} else if (id < H_TEMA) {
+					d[i].apagado = !activa(id);
+					if (id == O_VER_REJILLA)
+						d[i].activo = !h->sin_rejilla;
+					else if (id == O_VER_BARRA_FORMULAS)
+						d[i].activo = C.ver_formulas_barra;
+					else if (id == O_VER_FORMULAS)
+						d[i].activo = C.ver_formulas;
+					else if (id == O_COMPLETA)
+						d[i].activo = C.completa;
+					else if (id == O_INMOVILIZAR)
+						d[i].activo = h->inm_f || h->inm_c;
+				}
+			}
+		}
+	}
+#endif
 }
 
 /* ---- la barra de fórmulas ---- */
@@ -586,7 +794,7 @@ static void pinta_pestanas(lienzo *l)
 	u32 i;
 
 	lz_rect(l, 0, y, an_pestanas, al, UI_FONDO);
-	lz_raya_h(l, 0, y, an_pestanas, UI_RAYA_FUERTE);
+	lz_raya_h(l, 0, y, an_pestanas, ui_hoy() ? UI_RAYA : UI_RAYA_FUERTE);
 	/* los cuatro botones: |◄ ◄ ► ►| */
 	for (k = 0; k < 4; k++) {
 		int bx = 2 + k * lado, cx = bx + lado / 2, cy = y + al / 2;
@@ -615,6 +823,23 @@ static void pinta_pestanas(lienzo *l)
 			break;
 		pestana_x[i] = x;
 		pestana_an[i] = w;
+#ifdef OFI_HOY
+		if (ui_hoy()) {
+			/* (de hoy) planas: la activa, del color de las celdas, con una raya gruesa arriba y en negrita */
+			if (act) {
+				lz_rect(l, x, y + 1, w - 4, al - 1, ui_t->celda);
+				lz_rect(l, x, y, w - 4, 3, UI_ACENTO);
+			} else
+				lz_raya_v(l, x + w - 4, y + 5, al - 10, UI_RAYA);
+			if (act)
+				lz_ui_negrita(l, x + 8, y + (al - lz_ui_alto()) / 2 + lz_ui_base() + 1, nom, ui_t->celda_tinta);
+			else
+				lz_ui(l, x + 8, y + (al - lz_ui_alto()) / 2 + lz_ui_base() + 1, nom, i == C.lib->n_h ? UI_ACENTO : UI_TINTA);
+			x += w;
+			n_pestanas_vistas++;
+			continue;
+		}
+#endif
 		{
 			/* un trapecio: la activa, blanca, sin raya arriba (pegada a la hoja) y en negrita */
 			int xy[8] = { x * 16, (y + 1) * 16, (x + w) * 16, (y + 1) * 16, (x + w - 6) * 16, (y + al - 1) * 16, (x + 6) * 16, (y + al - 1) * 16 };
@@ -731,6 +956,21 @@ void cu_pinta(void)
 	geo_antes = (int)((u32)C.l.an ^ (u32)C.l.al << 12 ^ (u32)y_hoja << 24);
 	C.todo = C.cuadro != NULL;
 	y0 = C.l.al;
+#ifdef OFI_HOY
+	if (ui_hoy() && !C.completa) {
+		ui_pestana *pe = &cinta.p[cinta.activa];
+		int hh[6] = { cinta.activa, c_encima, c_pulsado, c_encima_p, c_encima_r, c_pulsado_r };
+
+		f = firma_barra(pe->b, pe->n, C.l.an, cinta.plegada);
+		f = firma(f, hh, sizeof hh) ^ firma_barra(cinta.rapidos, cinta.n_rapidos, 0, 0);
+		if (todo || f != f_menus) {
+			ui_cinta_pinta(&C.l, 0, 0, C.l.an, &cinta, c_encima, c_pulsado, c_encima_p, c_encima_r, c_pulsado_r);
+			ui_cinta_dice(&cinta, "cuentas");
+			f_menus = f;
+			y0 = 0;
+		}
+	} else
+#endif
 	if (!C.completa) {
 		f = firma(firma(firma(2166136261u, &menu_abierto, sizeof menu_abierto), &encima_menu, sizeof encima_menu), &C.l.an, sizeof C.l.an);
 		if (todo || f != f_menus) {
@@ -870,6 +1110,10 @@ int cu_guarda(const char *ruta, int formato)
 	}
 	copia(C.ruta, real, sizeof C.ruta);
 	C.formato = formato;
+#ifdef OFI_HOY
+	if (ui_hoy())
+		rec_quita();	/* (guardado: la copia de recuperación sobra) */
+#endif
 	cu_titulo();
 	if (!iguales_sin_caja(sin_carpeta(real), sin_carpeta(ruta)) && !so_nombres_largos())
 		cu_aviso("Guardado como %s (el sistema aún guarda los nombres en 8+3; se abre igual)", sin_carpeta(real));
@@ -2857,6 +3101,139 @@ static void arrastrando(const so_suceso *s)
 	}
 }
 
+#ifdef OFI_HOY
+/* ---- la Oficina 64: las órdenes de la cinta y el ratón en ella ---- */
+static void orden_hoy(int id)
+{
+	if (id >= H_MENU && id < H_MENU + 9) {
+		abre_menu(id - H_MENU);
+		return;
+	}
+	switch (id) {
+	case H_TEMA:
+		hoy_pon_tema(ui_t->oscuro ? TEMA_HOY_CLARO : TEMA_HOY_OSCURO);
+		cu_aviso("Aspecto %s (para toda la oficina)", ui_t->oscuro ? "oscuro" : "claro");
+		dice("cuentas: tema %s", ui_t->nombre);
+		C.todo = 1;
+		break;
+	case H_LETRA_MAS:
+	case H_LETRA_MENOS: {
+		int t = hoy_letra_actual() + (id == H_LETRA_MAS ? 2 : -2);
+
+		if (t < 11)
+			t = 11;
+		if (t > 24)
+			t = 24;
+		hoy_pon_letra(t);
+		C.tam_ui = t;
+		cu_aviso("Letra de la interfaz: %d", t);
+		C.todo = 1;
+		break;
+	}
+	case H_ORTO:
+		cu_orto_al_escribir = !cu_orto_al_escribir;
+		cu_aviso(cu_orto_al_escribir ? "Se subrayan las faltas de las celdas de texto" : "Sin subrayar las faltas");
+		C.todo = 1;
+		break;
+	case H_PDF:
+		if (!C.ruta[0]) {
+			cu_orden(O_EXPORTAR_PDF);
+			return;
+		} else {
+			char r[600];
+			u32 k = largo(C.ruta), i, punto = k;
+
+			copia(r, C.ruta, sizeof r);
+			for (i = 0; i < k; i++)
+				if (r[i] == '.')
+					punto = i;
+				else if (r[i] == '\\' || r[i] == '/')
+					punto = k;
+			r[punto] = 0;
+			anade(r, ".pdf", sizeof r);
+			cu_guarda(r, FMT_PDF);
+		}
+		break;
+	default:
+		cu_orden(id);
+	}
+	C.sucio = 1;
+}
+
+static void pulsa_cinta(ui_boton *b, int flecha, int x, int y)
+{
+	if (b->apagado)
+		return;
+	if (b->tipo == UB_LISTA)
+		abre_lista(b->id, x, y);
+	else if (b->tipo == UB_COLOR && flecha)
+		abre_lista(b->id == O_COLOR ? O_COLOR_MENU : b->id == O_RELLENO ? O_RELLENO_MENU : O_BORDES_MENU, x, y);
+	else
+		orden_hoy(b->id);
+}
+
+static void raton_cinta(const so_suceso *s)
+{
+	int cual, flecha, que = ui_cinta_en(&cinta, s->x, s->y, &cual, &flecha);
+	int e = que == CINTA_BOTON ? cual : que == CINTA_FUERA ? -2 : -1, ep = que == CINTA_PESTANA ? cual : -1, er = que == CINTA_RAPIDO ? cual : -1;
+	ui_pestana *pe = &cinta.p[cinta.activa];
+
+	if (s->clase == SO_MUEVE) {
+		if (e != c_encima || ep != c_encima_p || er != c_encima_r) {
+			c_encima = e;
+			c_encima_p = ep;
+			c_encima_r = er;
+			C.ayuda_encima = e >= 0 ? pe->b[e].ayuda : er >= 0 ? cinta.rapidos[er].ayuda : e == -2 ? "Lo que no cabe" : NULL;
+			C.sucio = 1;
+		}
+		return;
+	}
+	if (s->clase == SO_BAJA) {
+		if (C.editando && que != CINTA_PESTANA && que != CINTA_NADA && ed_acepta(0))
+			return;
+		if (que == CINTA_PESTANA) {
+			if (cual == cinta.activa)
+				C.ver_barras = !C.ver_barras;
+			else {
+				cinta.activa = cual;
+				C.ver_barras = 1;
+			}
+			c_encima = -1;
+			C.todo = 1;
+			C.sucio = 1;
+		} else if (que == CINTA_BOTON && !pe->b[cual].apagado) {
+			c_pulsado = cual;
+			if (pe->b[cual].tipo == UB_LISTA || (pe->b[cual].tipo == UB_COLOR && flecha) || pe->b[cual].tipo == UB_MENU)
+				pulsa_cinta(&pe->b[cual], flecha, pe->b[cual].x, pe->b[cual].y + pe->b[cual].al);
+			C.sucio = 1;
+		} else if (que == CINTA_RAPIDO && !cinta.rapidos[cual].apagado) {
+			c_pulsado_r = cual;
+			C.sucio = 1;
+		} else if (que == CINTA_FUERA) {
+			char t[1100];
+			int n = ui_cinta_menu_fuera(&cinta, t, sizeof t, fuera_orden, 64);
+
+			if (n)
+				so_menu(C.v, cinta.x_fuera, cinta.y_fuera + pe->b[0].al, t, 0, ETIQ_FUERA);
+		}
+		return;
+	}
+	if (s->clase == SO_SUBE) {
+		int p = c_pulsado, pr = c_pulsado_r;
+
+		c_pulsado = c_pulsado_r = -1;
+		C.sucio = 1;
+		if (p >= 0 && que == CINTA_BOTON && p == cual) {
+			ui_boton *b = &pe->b[p];
+
+			if (b->tipo != UB_LISTA && b->tipo != UB_MENU && !(b->tipo == UB_COLOR && flecha))
+				orden_hoy(b->id);
+		} else if (pr >= 0 && que == CINTA_RAPIDO && pr == cual)
+			orden_hoy(cinta.rapidos[pr].id);
+	}
+}
+#endif
+
 static void raton(const so_suceso *s)
 {
 	int flecha;
@@ -2873,6 +3250,19 @@ static void raton(const so_suceso *s)
 		arrastrando(s);
 		return;
 	}
+#ifdef OFI_HOY
+	if (ui_hoy() && !C.completa) {
+		if (s->y < ui_cinta_alto(&cinta)) {
+			raton_cinta(s);
+			return;
+		}
+		if (c_encima != -1 || c_encima_p >= 0 || c_encima_r >= 0 || c_pulsado >= 0 || c_pulsado_r >= 0) {
+			c_encima = c_encima_p = c_encima_r = c_pulsado = c_pulsado_r = -1;
+			C.ayuda_encima = NULL;
+			C.sucio = 1;
+		}
+	} else
+#endif
 	/* la barra de menús */
 	if (!C.completa && s->y < ui_alto_menus()) {
 		int m = ui_menu_en(MENUS, 0, s->x, NULL);
@@ -3172,6 +3562,19 @@ static void menu_elegido(const so_suceso *s)
 		C.sucio = 1;
 		return;
 	}
+#ifdef OFI_HOY
+	if (et == ETIQ_FUERA) {
+		ui_pestana *pe = &cinta.p[cinta.activa];
+
+		C.sucio = 1;
+		if (s->opcion >= 0 && s->opcion < 64) {
+			ui_boton *b = &pe->b[fuera_orden[s->opcion]];
+
+			pulsa_cinta(b, b->tipo == UB_COLOR, cinta.x_fuera, cinta.y_fuera + cinta.al_botones - ui_esc(8));
+		}
+		return;
+	}
+#endif
 	if (et >= ETIQ_LISTA && et < ETIQ_LISTA + O_N) {
 		pulsado1 = pulsado2 = -1;
 		elige_de_lista((int)(et - ETIQ_LISTA), s->opcion);
@@ -3237,12 +3640,74 @@ static void inicia_estado(void)
 	}
 }
 
+#ifdef OFI_HOY
+/* [Oficina 64] el guardado automático: una copia en .HOJ (el formato que no
+ * pierde nada) en la carpeta de recuperación; el libro, sin tocar */
+static void copia_recupera(void)
+{
+	char real[600], e[400];
+	int cambiado = C.lib->cambiado;
+	const char *r = rec_copia("HOJ");
+
+	e[0] = 0;
+	if (arch_guarda(C.lib, r, FMT_HOJ, real, sizeof real, e, sizeof e) == 0)
+		rec_apunta(C.ruta, C.formato, C.ruta[0] ? sin_carpeta(C.ruta) : "Libro1", C.lib->version);
+	else {
+		dice("cuentas: la copia de recuperación no se ha podido hacer: %s", e);
+		rec_apunta(NULL, 0, NULL, C.lib->version);
+	}
+	C.lib->cambiado = cambiado;
+}
+
+void cu_recupera(rec_pendiente *r)
+{
+	char orig[600];
+	int f = r->formato;
+
+	copia(orig, r->original, sizeof orig);
+	if (cu_abre(r->copia))
+		return;
+	rec_toma(r, "HOJ");
+	copia(C.ruta, orig, sizeof C.ruta);
+	C.formato = orig[0] ? f : FMT_HOJ;
+	C.lib->cambiado = 1;
+	if (orig[0]) {
+		u32 i, k = 0;
+
+		copia(C.carpeta, orig, sizeof C.carpeta);
+		for (i = 0; C.carpeta[i]; i++)
+			if (C.carpeta[i] == '\\' || C.carpeta[i] == '/')
+				k = i;
+		C.carpeta[k] = 0;
+	} else
+		fmt(C.carpeta, sizeof C.carpeta, "%c:\\DOCUMENT", so_unidad_sistema());
+	cu_titulo();
+	cu_aviso("Recuperado: %s, como estaba %s. Guárdelo (Ctrl+G) para quedárselo.", orig[0] ? sin_carpeta(orig) : "Libro1", r->cuando);
+	dice("cuentas: recuperado %s de %s", orig[0] ? orig : "Libro1", r->copia);
+	C.sucio = C.todo = 1;
+}
+#endif
+
 static void bucle(void)
 {
 	so_suceso s;
 
 	while (!C.sale) {
-		int hay = so_lee_suceso(C.v, &s, !C.sucio);
+		int hay;
+
+#ifdef OFI_HOY
+		if (ui_hoy() && !C.sucio) {
+			/* [Oficina 64] esperar hasta la copia siguiente (si hay algo que copiar) */
+			u32 ms = rec_plazo(C.lib->version, C.lib->cambiado ? C.lib->version ^ 0x80000000u : C.lib->version);
+
+			if (ms == 0) {
+				copia_recupera();
+				continue;
+			}
+			hay = ms == 0xFFFFFFFFu ? so_lee_suceso(C.v, &s, 1) : so_lee_suceso_plazo(C.v, &s, ms);
+		} else
+#endif
+		hay = so_lee_suceso(C.v, &s, !C.sucio);
 
 		if (!hay) {
 			if (C.sucio)
@@ -3259,6 +3724,9 @@ static void bucle(void)
 		case SO_TAMANO: cambia_tamano(s.x, s.y); break;
 		case SO_FOCO: C.sucio = 1; break;
 		case SO_SALE:
+#ifdef OFI_HOY
+			c_encima = c_encima_p = c_encima_r = -1;
+#endif
 			if (encima1 >= 0 || encima2 >= 0 || encima_menu >= 0) {
 				encima1 = encima2 = encima_menu = -1;
 				C.ayuda_encima = NULL;
@@ -3289,6 +3757,13 @@ static void bucle(void)
 int cuentas_ventana(const char *archivo)
 {
 	inicia_estado();
+#ifdef OFI_HOY
+	/* [Oficina 64] el tema y la letra de los ajustes; el corrector de la oficina */
+	hoy_inicia("cuentas");
+	C.tam_ui = hoy_letra();
+	if (ui_hoy() && hoy_carga_diccionario())
+		hoy_lee_propias();
+#endif
 	lee_letras_usuario();
 	if (!prepara_ventana()) {
 		dice("cuentas: no se puede abrir la ventana");
@@ -3306,7 +3781,20 @@ int cuentas_ventana(const char *archivo)
 		C.aviso[0] = 0;
 	C.sucio = C.todo = 1;
 	dice("cuentas: lista (%dx%d)", C.l.an, C.l.al);
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		static rec_pendiente rp;
+
+		dice("cuentas: tema %s, letra %d", ui_t->nombre, hoy_letra_actual());
+		if (rec_busca(&rp))
+			dlg_recuperar(&rp);
+	}
+#endif
 	bucle();
+#ifdef OFI_HOY
+	if (ui_hoy() && !C.lib->cambiado)
+		rec_quita();
+#endif
 	dice("cuentas: adiós");
 	op_recorte_olvida();
 	so_suelta(ultimo_copiado);

@@ -4,6 +4,9 @@
 #include "ui.h"
 #include "texto.h"
 #include "letras.h"
+#ifdef OFI_HOY
+#include "cinta.h"
+#endif
 
 /* ---- el «&» ---- */
 void ui_sin_amp(const char *s, char *d, u32 cabe, int *sub)
@@ -150,6 +153,10 @@ int ui_menu_letra(const char *rot, u32 letra)
 /* ---- las barras de herramientas ---- */
 int ui_alto_barra(void)
 {
+#ifdef OFI_HOY
+	if (ui_hoy())
+		return ui_alto_barra_hoy();
+#endif
 	return lz_ui_alto() + 12;
 }
 
@@ -157,6 +164,10 @@ int ui_barra(lienzo *l, int x, int y, int an, ui_boton *b, int n, int encima, in
 {
 	int h = ui_alto_barra(), i, cx = x + 4, lado = h - 6, ic = lz_ui_alto() - 4;
 
+#ifdef OFI_HOY
+	if (ui_hoy())
+		return ui_barra_hoy(l, x, y, an, b, n, encima, pulsado);
+#endif
 	lz_rect(l, x, y, an, h, UI_FONDO);
 	lz_raya_h(l, x, y + h - 1, an, UI_RAYA);
 	for (i = 0; i < n; i++) {
@@ -313,14 +324,26 @@ void ui_regla_pinta(lienzo *l, int x, int y, int an, const ui_regla *r, int arr)
 	lz_rect(l, x, y, an, h, UI_FONDO);
 	lz_raya_h(l, x, y + h - 1, an, UI_RAYA);
 	/* el botón del tipo de tabulación, a la izquierda */
-	lz_rect(l, x + 2, y + 3, h - 6, h - 6, UI_BLANCO);
-	lz_marco(l, x + 2, y + 3, h - 6, h - 6, UI_RAYA_FUERTE);
+	if (ui_hoy()) {
+		lz_redondeado(l, x + 4, y + 3, h - 6, h - 6, 4, UI_BLANCO);
+		lz_marco_redondeado(l, x + 4, y + 3, h - 6, h - 6, 4, UI_RAYA_FUERTE);
+	} else {
+		lz_rect(l, x + 2, y + 3, h - 6, h - 6, UI_BLANCO);
+		lz_marco(l, x + 2, y + 3, h - 6, h - 6, UI_RAYA_FUERTE);
+	}
 	marca_tab(l, x + 2 + (h - 6) / 2 - 1, y + h / 2 - 4, r->tab_nuevo, UI_TINTA);
 	lz_recorte(l, x + h, y, an - h, h);
 	/* el papel: gris en los márgenes, blanco lo de escribir */
-	lz_rect(l, p0, y + 4, p1 - p0, h - 9, 0xD5DBE4);
-	lz_rect(l, zx0, y + 4, zx1 - zx0, h - 9, UI_BLANCO);
-	lz_marco(l, p0, y + 4, p1 - p0, h - 9, UI_RAYA_FUERTE);
+	if (ui_hoy()) {
+		/* (de hoy) el papel, redondeado y sin marco fuerte */
+		lz_redondeado(l, p0, y + 4, p1 - p0, h - 9, 3, ui_t->margen_regla);
+		lz_rect(l, zx0, y + 4, zx1 - zx0, h - 9, UI_BLANCO);
+		lz_marco_redondeado(l, p0, y + 4, p1 - p0, h - 9, 3, UI_RAYA);
+	} else {
+		lz_rect(l, p0, y + 4, p1 - p0, h - 9, ui_t->margen_regla);
+		lz_rect(l, zx0, y + 4, zx1 - zx0, h - 9, UI_BLANCO);
+		lz_marco(l, p0, y + 4, p1 - p0, h - 9, UI_RAYA_FUERTE);
+	}
 	/* los centímetros (desde el margen) y las medias */
 	for (cm = -((r->marg_izq / 567) + 1) * 2; ; cm++) {
 		i32 tw = cm * 567 / 2;
@@ -336,7 +359,7 @@ void ui_regla_pinta(lienzo *l, int x, int y, int an, const ui_regla *r, int arr)
 
 			fmt(t, sizeof t, "%d", cm < 0 ? -cm / 2 : cm / 2);
 			w = lz_ui_ancho(t) * 3 / 4;
-			lz_texto(l, letra_cara(FAM_SANS, 0, 0, NULL), 40, 0, px - w / 2, y + h - 8, t, UI_TINTA);
+			lz_texto(l, letra_cara(FAM_SANS, 0, 0, NULL), ui_hoy() ? lz_ui_alto() * 40 / 24 : 40, 0, px - w / 2, y + h - 8, t, ui_hoy() ? UI_TINTA_GRIS : UI_TINTA);
 		} else if (cm != 0)
 			lz_raya_v(l, px, y + h / 2 - 1, 3, UI_TINTA_GRIS);
 	}
@@ -434,19 +457,40 @@ void ui_desp_pinta(lienzo *l, const ui_desp *d, int encima)
 {
 	int vert = d->al > d->an, t0, t1;
 
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		/* de hoy: sin cajas; una píldora (más gruesa con el ratón encima) y dos flechitas finas */
+		int g = encima == 5 ? 8 : 6;
+
+		lz_rect(l, d->x, d->y, d->an, d->al, UI_FONDO);
+		tirador(d, &t0, &t1);
+		if (vert) {
+			flecha(l, d->x + d->an / 2, d->y + UI_DESP / 2, 0, UI_TINTA_GRIS);
+			flecha(l, d->x + d->an / 2, d->y + d->al - UI_DESP / 2, 1, UI_TINTA_GRIS);
+			if (d->total > d->visto)
+				lz_redondeado(l, d->x + (d->an - g) / 2, d->y + UI_DESP + t0 + 1, g, t1 - t0 - 2, g / 2, encima == 5 ? UI_TINTA_GRIS : ui_t->tirador);
+		} else {
+			flecha(l, d->x + UI_DESP / 2, d->y + d->al / 2, 2, UI_TINTA_GRIS);
+			flecha(l, d->x + d->an - UI_DESP / 2, d->y + d->al / 2, 3, UI_TINTA_GRIS);
+			if (d->total > d->visto)
+				lz_redondeado(l, d->x + UI_DESP + t0 + 1, d->y + (d->al - g) / 2, t1 - t0 - 2, g, g / 2, encima == 5 ? UI_TINTA_GRIS : ui_t->tirador);
+		}
+		return;
+	}
+#endif
 	lz_rect(l, d->x, d->y, d->an, d->al, UI_FONDO);
 	if (vert) {
 		lz_raya_v(l, d->x, d->y, d->al, UI_RAYA);
 		flecha(l, d->x + d->an / 2, d->y + UI_DESP / 2, 0, UI_TINTA);
 		flecha(l, d->x + d->an / 2, d->y + d->al - UI_DESP / 2, 1, UI_TINTA);
 		tirador(d, &t0, &t1);
-		lz_redondeado(l, d->x + 3, d->y + UI_DESP + t0, d->an - 5, t1 - t0, 4, encima == 5 ? UI_RAYA_FUERTE : 0xB4BFCD);
+		lz_redondeado(l, d->x + 3, d->y + UI_DESP + t0, d->an - 5, t1 - t0, 4, encima == 5 ? UI_RAYA_FUERTE : ui_t->tirador);
 	} else {
 		lz_raya_h(l, d->x, d->y, d->an, UI_RAYA);
 		flecha(l, d->x + UI_DESP / 2, d->y + d->al / 2, 2, UI_TINTA);
 		flecha(l, d->x + d->an - UI_DESP / 2, d->y + d->al / 2, 3, UI_TINTA);
 		tirador(d, &t0, &t1);
-		lz_redondeado(l, d->x + UI_DESP + t0, d->y + 3, t1 - t0, d->al - 5, 4, encima == 5 ? UI_RAYA_FUERTE : 0xB4BFCD);
+		lz_redondeado(l, d->x + UI_DESP + t0, d->y + 3, t1 - t0, d->al - 5, 4, encima == 5 ? UI_RAYA_FUERTE : ui_t->tirador);
 	}
 }
 
@@ -489,6 +533,10 @@ i32 ui_desp_arrastra(const ui_desp *d, i32 pos0, int de, int a)
 /* ---- la barra de estado ---- */
 int ui_alto_estado(void)
 {
+#ifdef OFI_HOY
+	if (ui_hoy())
+		return lz_ui_alto() + ui_esc(8);
+#endif
 	return lz_ui_alto() + 4;
 }
 
@@ -503,6 +551,29 @@ void ui_estado(lienzo *l, int x, int y, int an, const char *tr)
 			n++;
 	lz_rect(l, x, y, an, h, UI_FONDO);
 	lz_raya_h(l, x, y, an, UI_RAYA);
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		/* de hoy: los trozos separados por un punto medio, el último a la derecha */
+		int b = y + (h - lz_ui_alto()) / 2 + lz_ui_base();
+
+		cx = x + ui_esc(12);
+		for (i = 0; i < n && trozo(tr, i, t, sizeof t); i++) {
+			int w = lz_ui_ancho(t);
+
+			if (i == n - 1 && n > 1) {
+				lz_ui(l, x + an - w - ui_esc(14), b, t, UI_TINTA);
+				break;
+			}
+			if (!t[0])
+				continue;
+			if (i)
+				lz_circulo(l, (cx - ui_esc(9)) * 16, (y + h / 2) * 16, 2 * 16, UI_TINTA_GRIS);
+			lz_ui(l, cx, b, t, i ? UI_TINTA_GRIS : UI_TINTA);
+			cx += w + ui_esc(18);
+		}
+		return;
+	}
+#endif
 	for (i = 0; i < n && trozo(tr, i, t, sizeof t); i++) {
 		int w = lz_ui_ancho(t);
 
@@ -646,11 +717,28 @@ void ui_cuadro_pinta(lienzo *l, ui_cuadro *q)
 	x = q->x;
 	y = q->y;
 	/* la sombra, el marco y el título */
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		/* de hoy: una tarjeta plana con una sombra suave; el título en
+		 * negrita con una raya del acento a la izquierda (la forma) */
+		int k;
+
+		for (k = 6; k >= 1; k--)
+			lz_rect_a(l, x - k + 3, y - k + 5, q->an + 2 * k - 6 + 3, q->al + th + 2 * k - 6 + 3, 0x000000, ui_t->oscuro ? 22 : 10);
+		lz_redondeado(l, x, y, q->an, q->al + th, 8, UI_FONDO2);
+		lz_marco_redondeado(l, x, y, q->an, q->al + th, 8, ui_t->titulo_borde);
+		lz_rect(l, x + 12, y + 8, 4, th - 14, UI_ACENTO);
+		lz_ui_negrita(l, x + 24, y + (th - lz_ui_alto()) / 2 + lz_ui_base() + 1, q->titulo, ui_t->titulo_tinta);
+		lz_raya_h(l, x + 12, y + th - 1, q->an - 24, UI_RAYA);
+	} else
+#endif
+	{
 	lz_rect_a(l, x + 4, y + 4, q->an, q->al + th, 0x000000, 60);
 	lz_rect(l, x, y, q->an, q->al + th, UI_FONDO2);
-	lz_degradado(l, x, y, q->an, th, 0x3B74D6, 0x2558B5);
-	lz_ui_negrita(l, x + 10, y + (th - lz_ui_alto()) / 2 + lz_ui_base(), q->titulo, UI_BLANCO);
-	lz_marco(l, x, y, q->an, q->al + th, 0x1E4A99);
+	lz_degradado(l, x, y, q->an, th, ui_t->titulo_a, ui_t->titulo_b);
+	lz_ui_negrita(l, x + 10, y + (th - lz_ui_alto()) / 2 + lz_ui_base(), q->titulo, ui_t->titulo_tinta);
+	lz_marco(l, x, y, q->an, q->al + th, ui_t->titulo_borde);
+	}
 	y += th;
 	for (i = 0; i < q->n; i++) {
 		ui_control *c = &q->c[i];
@@ -685,20 +773,21 @@ void ui_cuadro_pinta(lienzo *l, ui_cuadro *q)
 			break;
 		case UC_BOTON: {
 			int pulsado = q->pulsado == i;
-			u32 fondo = c->principal ? 0x2F6FDB : 0xFFFFFF;
+			u32 fondo = c->principal ? ui_t->principal : ui_t->boton;
+			int rr = ui_hoy() ? 6 : 4;
 
 			if (c->apagado)
 				fondo = UI_FONDO;
 			else if (pulsado)
-				fondo = c->principal ? 0x1F55B0 : UI_PULSADO;
-			lz_redondeado(l, cx, cy, c->an, h, 4, fondo);
-			lz_marco_redondeado(l, cx, cy, c->an, h, 4, c->principal ? 0x1E4A99 : UI_RAYA_FUERTE);
+				fondo = c->principal ? ui_t->principal_pulsado : UI_PULSADO;
+			lz_redondeado(l, cx, cy, c->an, h, rr, fondo);
+			lz_marco_redondeado(l, cx, cy, c->an, h, rr, c->principal ? ui_t->principal_borde : UI_RAYA_FUERTE);
 			if (foco)
 				lz_marco_grueso(l, cx - 3, cy - 3, c->an + 6, h + 6, 2, UI_ACENTO);
 			{
 				int w = ui_ancho_amp(c->rotulo);
 
-				ui_texto_amp(l, cx + (c->an - w) / 2, base, c->rotulo, c->principal && !c->apagado ? UI_BLANCO : tinta, c->principal);
+				ui_texto_amp(l, cx + (c->an - w) / 2, base, c->rotulo, c->principal && !c->apagado ? ui_t->sobre_acento : tinta, c->principal);
 			}
 			break;
 		}
@@ -765,9 +854,9 @@ void ui_cuadro_pinta(lienzo *l, ui_cuadro *q)
 				if (sel) {
 					lz_rect(l, cx + 2, ry, c->an - 4, fila, UI_ACENTO);
 					/* (y una flecha delante: no solo el color) */
-					flecha(l, cx + 7, ry + fila / 2, 3, UI_BLANCO);
+					flecha(l, cx + 7, ry + fila / 2, 3, ui_t->sobre_acento);
 				}
-				lz_ui(l, cx + 14, ry + 1 + lz_ui_base(), t, sel ? UI_BLANCO : UI_TINTA);
+				lz_ui(l, cx + 14, ry + 1 + lz_ui_base(), t, sel ? ui_t->sobre_acento : UI_TINTA);
 			}
 			lz_sin_recorte(l);
 			break;
@@ -1163,4 +1252,91 @@ int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
 		return 0;
 	}
 	return 0;
+}
+
+/* ---- los temas (tema.h) ---- */
+const ui_tema ui_temas[TEMA_N] = {
+	/* el clásico: los colores de siempre (los de Hispa-Pentium) */
+	{ "clásico", 0, 0,
+	  0xEEF2F7, 0xF7F9FC, 0xC3CDDA, 0x8794A6, 0x18222F, 0x8A94A3, 0x2563C9, 0xDCE6F5, 0xC4D5EF, 0xFFFFFF, 0xFFF4D6, 0xFFFFFF,
+	  0x3B74D6, 0x2558B5, 0xFFFFFF, 0x1E4A99, 0xFFFFFF, 0x2F6FDB, 0x1F55B0, 0x1E4A99, 0xB4BFCD, 0xD5DBE4,
+	  0x9AA6B6, 0x000000, 0xFFFFFF, 0x000000, 0xD4D9E1, 0xE9EDF3, 0xC9D6EA, 0x2A3442, 0xF7F9FC },
+	/* de hoy, claro */
+	{ "claro", 1, 0,
+	  0xFBFCFD, 0xFFFFFF, 0xDCE1E8, 0x767F8C, 0x1A212B, 0x5D6876, 0x1F5FC4, 0xE8EEF7, 0xD5E2F6, 0xFFFFFF, 0xFFF3D1, 0xFFFFFF,
+	  0xFFFFFF, 0xFFFFFF, 0x1A212B, 0x8C96A4, 0xFFFFFF, 0x1F5FC4, 0x184C9E, 0x184C9E, 0x8A93A0, 0xE6E9EE,
+	  0xE4E7EC, 0x000000, 0xFFFFFF, 0x000000, 0xDDE1E7, 0xF2F4F7, 0xD5E2F6, 0x2A3340, 0xEEF1F5 },
+	/* de hoy, oscuro (la página de Pluma sigue blanca: es papel) */
+	{ "oscuro", 1, 1,
+	  0x1F2329, 0x262B32, 0x363C45, 0x8B95A3, 0xE6EAF0, 0x9AA4B2, 0x74AAFF, 0x2D343E, 0x2A4060, 0x16191D, 0x3B3322, 0x0C1424,
+	  0x262B32, 0x262B32, 0xE6EAF0, 0x4C5562, 0x2E343D, 0x74AAFF, 0x5B93EC, 0x9CC3FF, 0x6E7785, 0x30363F,
+	  0x121417, 0x000000, 0x1A1D22, 0xE2E6EB, 0x30363F, 0x23272D, 0x2A4060, 0xD0D6DE, 0x17191D },
+};
+const ui_tema *ui_t = &ui_temas[TEMA_CLASICO];
+
+void ui_tema_pon(int cual)
+{
+	if (cual < 0 || cual >= TEMA_N)
+		cual = TEMA_CLASICO;
+	ui_t = &ui_temas[cual];
+}
+
+int ui_tema_cual(void)
+{
+	return (int)(ui_t - ui_temas);
+}
+
+u32 ui_mezcla(u32 a, u32 b, int k)
+{
+	return lz_mezcla_color(a, b, k);
+}
+
+/* la luz relativa de las WCAG, en cienmilésimas (sRGB a lineal: una tabla
+ * de 8 en 8 y lo de en medio, en línea recta) */
+static int lineal(int c)
+{
+	static const int t[33] = { 0, 243, 518, 913, 1444, 2122, 2956, 3955, 5127, 6480, 8022, 9759, 11697, 13843, 16203, 18782,
+		21586, 24620, 27889, 31399, 35153, 39157, 43415, 47932, 52712, 57758, 63076, 68669, 74540, 80695, 87137, 93869, 100000 };
+	int i = c / 8, r = c % 8;
+
+	if (c >= 255)
+		return 100000;
+	if (i == 31)	/* (de 248 a 255: 7 pasos) */
+		return t[31] + (t[32] - t[31]) * r / 7;
+	return t[i] + (t[i + 1] - t[i]) * r / 8;
+}
+
+static int luz(u32 c)
+{
+	return (int)(((i64)2126 * lineal(c >> 16 & 255) + (i64)7152 * lineal(c >> 8 & 255) + (i64)722 * lineal(c & 255)) / 10000);
+}
+
+int ui_contraste(u32 a, u32 b)
+{
+	int la = luz(a), lb = luz(b);
+
+	if (la < lb) {
+		int t = la;
+
+		la = lb;
+		lb = t;
+	}
+	return (int)((i64)(la + 5000) * 100 / (lb + 5000));
+}
+
+int ui_letra_para(int an, int al)
+{
+	(void)an;
+	if (al >= 1800)
+		return 24;
+	if (al >= 1300)
+		return 20;
+	if (al >= 1000)
+		return 16;
+	return 14;
+}
+
+int ui_esc(int p)
+{
+	return (p * lz_ui_alto() + 12) / 24;
 }

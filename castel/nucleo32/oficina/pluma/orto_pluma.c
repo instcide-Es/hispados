@@ -8,9 +8,23 @@
 #include "orto.h"
 #include "orto_usuario.h"
 #include "texto.h"
+#ifdef OFI_HOY
+#include "hoy.h"
+#endif
 
 void pl_orto_inicia(void)
 {
+#ifdef OFI_HOY
+	/* [Oficina 64] el diccionario de la unidad y las palabras propias de la
+	 * oficina (las mismas para Pluma y Cuentas: hoy.h) */
+	if (ui_hoy()) {
+		if (hoy_carga_diccionario())
+			hoy_lee_propias();
+		else
+			dice("pluma: sin diccionario: no se revisa la ortografía");
+		return;
+	}
+#endif
 	orto_inicia_sistema("pluma");
 }
 
@@ -64,6 +78,13 @@ void pl_orto_anade(const u32 *pal, u32 n)
 {
 	const char *e;
 
+#ifdef OFI_HOY
+	if (ui_hoy()) {
+		if (hoy_anade_propia(pal, n))
+			pl_aviso("No se ha podido guardar la palabra en %s", hoy_propias());
+		return;
+	}
+#endif
 	if (orto_aprende(pal, n, &e))
 		pl_aviso("No se ha podido guardar %s: %s", orto_ruta_propias(), e ? e : "?");
 }

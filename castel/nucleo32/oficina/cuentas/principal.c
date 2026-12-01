@@ -147,5 +147,15 @@ int ofi_principal(const char *args)
 		return cuentas_guion(a2);
 	if (iguales_sin_caja(a1, "--mide") || iguales_sin_caja(a1, "/MIDE"))
 		return cuentas_mide(a2[0] ? (int)numero(a2, NULL) : 10000);
+#ifdef OFI_HOY
+	/* [Oficina 64] --oscuro, --claro: ese aspecto en esta vez (como OFI_TEMA;
+	 * las pruebas y VENTANAS PROGRAMA=--oscuro=ARCHIVO) */
+	if (iguales_sin_caja(a1, "--oscuro") || iguales_sin_caja(a1, "--claro")) {
+		extern int setenv(const char *, const char *, int);
+
+		setenv("OFI_TEMA", a1 + 2, 1);
+		return cuentas_ventana(a2[0] ? a2 : NULL);
+	}
+#endif
 	return cuentas_ventana(a1[0] ? a1 : NULL);
 }
