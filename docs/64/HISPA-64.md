@@ -10599,3 +10599,43 @@ claro y oscuro, Calentar entero, el informe) y en QEMU con un SATA y un NVMe
 (MTERMO nucleo, sensores, memoria y carga con 1 y 4 procesadores, y el
 arranque en orden). `capturas_termo.sh` y `capturas_clicgest.sh` (este, con
 red de verdad: la demo t_1 de clicgest.es).
+
+### Cómo se ha probado (01/12/2026)
+
+- **La batería entera en el E14** (KVM): **317 bien y 4 mal**, los cuatro de
+  fuera de esta rama y del E14: el aguante («la hora se va 7 s»: el reloj de
+  WSL2, como en la 0.13.3), la multimedia en el anfitrión y en Hispa-64 (no
+  hay `ffmpeg` en el E14) y los volúmenes NTFS de prueba (`ntfs-3g` sin FUSE
+  ni root en WSL). Del Termómetro, las 18: en Linux con ASan y UBSan (se
+  compila sin avisos; MTERMO simula, memoria —64 MB sin fallos; con un bit a
+  1 de mentira, 384 fallos y «el mismo bit, un chip»— y carga; las 8
+  pestañas en claro y en oscuro; Calentar entero; el informe) y en QEMU con
+  1 y con 4 procesadores (MTERMO nucleo: MCG_CAP en cada procesador en el
+  suyo, 64Fh que no tiene con EIO y sin pararse, 1.000 lecturas seguidas en
+  83 ms, IDENTIFY y SMART del SATA, la salud del NVMe —50 °C—, lo que no es
+  de leer con EPERM, y como uid 1000 EACCES; sensores con los dos discos;
+  memoria; carga; el arranque entero en orden).
+- **Las capturas** (`capturas_termo.sh`: 24 bien; `capturas_clicgest.sh`: 5
+  bien, con la red de verdad, en el E14), en
+  `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Termometro-64/` y
+  `ClicGest-64/`. En el VPS, `capturas_clicgest.sh` no vale: su DNS da
+  127.0.0.1 para clicgest.es.
+- **ClicGest en Ladybird de Hispa-64**: la demo (t_1, `/demo`) entra sola
+  (la cookie de la sesión) y llega al panel; los listados (`/socios`) y la
+  tesorería (`/tesoreria`) se ven bien. Lo que falla (de Hispa-64, no de
+  ClicGest): **los emoji** (🎭, 👋 delante de «MODO DEMO» y de «Hola») salen
+  como un cuadrado: la DejaVu no los tiene y Hispa-64 no lleva una letra de
+  emoji (Noto Emoji, OFL: para otra tanda).
+
+### Lo que queda
+
+- NAVEGADOR (`navegador.cpp`): el de la imagen tiene que salir de `hazweb.sh`
+  con cmake (lo de esta rama se compiló en el PC con las órdenes del árbol de
+  `~/h64a`: `build/web-obj/sal/Navegador`).
+- El Termómetro: los ventiladores (en cada portátil, por el EC: sin un
+  driver por modelo no se pueden leer de forma segura), las zonas térmicas de
+  ACPI (ACPICA64 aún no evalúa `_TMP`), el SMBIOS de la memoria y la
+  autonomía de la batería (las de Pentium). Probarlo en el taller (E14,
+  ASUS con la GTX 1050).
+- Para juntar con `h64-oficina`: los umbrales y las formas de estado
+  (`forma()` de `termo.c`) y `grafica.c` pueden ir a `oficina/comun`.
