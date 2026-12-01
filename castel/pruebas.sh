@@ -6395,7 +6395,7 @@ if grep -q "conectando con «HispaPrueba» (\.\.\.:00:04" $S; then ko "al arranc
 cp $Wf/d.img $Wf/v.img
 CAPTURAS=$G MEMORIA=64 DISCO=$Wf/v.img ARRANQUE="escritorio conred" MODULOS= $AQUI/nucleo32/probar.sh "" ":hasta 120 1 escritorio: paso: en marcha" ":pausa 8" ":captura wf1" ":clic 720 583" ":pausa 4" ":captura wf2" \
   ":clic 300 187" ":pausa 1" ":clic 227 347" ":escribe clave de prueba" ":pausa 1" ":captura wf3" ":tecla caps_lock" ":pausa 1" ":captura wf3c" ":tecla caps_lock" \
-  ":tecla tab" ":tecla spc" ":pausa 1" ":captura wf3b" ":clic 150 397" ":pausa 8" ":captura wf4" > $Wf/esc.sal 2>&1
+  ":tecla tab" ":tecla spc" ":raton 790 590" ":pausa 1" ":captura wf3b" ":clic 150 397" ":pausa 8" ":captura wf4" > $Wf/esc.sal 2>&1
 S=$Wf/esc.sal
 mira "el escritorio: RED.BIN y WIFI.BIN en marcha; un clic en el icono de la red abre la ventana del Wi-Fi (REDWIFI.BIN), y se conecta desde ella" \
   "^red: la red va por el Wi-Fi$" "^escritorio: lanzo .REDWIFI.BIN" "^wifi: 802.11: CONECTADO a «HispaPrueba»$" "red: DHCP: IP 192.168.77.10"

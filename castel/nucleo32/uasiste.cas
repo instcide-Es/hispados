@@ -217,12 +217,13 @@ módulo Asiste
     función pinta_mayús()
         variable yy: ent32
         yy := fila_de(C_VER)
-        rectángulo(v, 380, yy - 4, ANCHO - 388, 26, PAPEL)
+        ; (a la derecha de «Mostrar la contraseña», que acaba en 388)
+        rectángulo(v, 394, yy - 4, ANCHO - 398, 26, PAPEL)
         mayús_visto := es_clave(casilla) y no hecho y bloq_mayús_puesto()
         si mayús_visto entonces
-            rectángulo(v, 382, yy - 3, 196, 24, NARANJA)
-            rectángulo(v, 384, yy - 1, 192, 20, NARANJA_CLARO)
-            texto(v, 390, yy + 1, AVISO_MAYÚS, TINTA)
+            rectángulo(v, 396, yy - 3, 196, 24, NARANJA)
+            rectángulo(v, 398, yy - 1, 192, 20, NARANJA_CLARO)
+            texto(v, 404, yy + 1, AVISO_MAYÚS, TINTA)
         fin
     fin
 
