@@ -151,7 +151,8 @@ módulo UPaquetes
     ;  avanzar (si entre una y otra ha bajado algo, la cuenta vuelve a
     ;  empezar; 20 en total); si ni así, «la red no contesta» y lo que quede
     ;  por traer ya no se intenta (red_colgada). Sin /AVANCE (la orden en la
-    ;  consola) se vigila con un avance propio, BAJADAS\AVANCE.TXT.
+    ;  consola) se vigila con el mismo C:\HISPA\PAQUETES\AVANCE.TXT (no hay ventana).
+    ;  Si los argumentos de DESCARGA no caben con él (127 letras), sin vigía.
     ;  En ACTUALIZA, uno que no se puede traer no para lo demás: se pone al
     ;  día lo que se pueda y al final se dice cuáles faltan («paquetes: no se
     ;  han podido traer: ...»).
@@ -962,12 +963,19 @@ módulo UPaquetes
             imprimir1("paquetes: no se trae %s: la red no contesta (se ha quedado parada con lo de antes); reinicie el equipo y pruebe otra vez\n", pt(url))
             devolver falso
         fin
-        ; (DESCARGA-VIVA) su avance, siempre (el de la ventana, o uno propio): para vigilarlo
-        si avance[0] <> 0 entonces copiar_hasta(av, avance, RUTA) sino en_base("BAJADAS\\AVANCE.TXT", av) fin
+        ; (DESCARGA-VIVA) su avance, siempre (el de la ventana, o, en la consola,
+        ; el mismo archivo: no hay ventana y dos PAQUETES a la vez, nunca): para
+        ; vigilarlo. Los argumentos no pasan de 127 letras (el núcleo): si no
+        ; cabe, sin avance (y sin vigía)
+        si avance[0] <> 0 entonces copiar_hasta(av, avance, RUTA) sino en_base("AVANCE.TXT", av) fin
         une(a, url, " ")
         concatenar(a, destino)
-        concatenar(a, " /AVANCE=")
-        concatenar(a, av)
+        si longitud(a) + 9 + longitud(av) <= 127 entonces
+            concatenar(a, " /AVANCE=")
+            concatenar(a, av)
+        sino
+            av[0] := 0
+        fin
         vez := 1
         vueltas := 0
         avanzó := falso
@@ -998,7 +1006,7 @@ módulo UPaquetes
             si vez > MAX_VIGÍA o vueltas >= 20 entonces
                 imprimir2("paquetes: DESCARGA se ha quedado parada %u veces (la red no contesta): %s no se ha podido traer\n", vueltas, pt(url))
                 si no avanzó entonces red_colgada := cierto fin
-                si avance[0] = 0 entonces borrar(av) fin
+                si avance[0] = 0 y av[0] <> 0 entonces borrar(av) fin
                 devolver falso
             fin
             imprimir2("paquetes: DESCARGA lleva 45 s parada sin decir nada (¿la red se ha quedado colgada?): se vuelve a lanzar y sigue donde iba (intento %u de %u)\n", vez, MAX_VIGÍA)
@@ -1007,7 +1015,7 @@ módulo UPaquetes
             formatear(x, 40, "Reintentando (%u de %u):", d)
             di_avance_av(av, vg_hecho, vg_total, x, nombre_de(url))
         fin
-        si avance[0] = 0 entonces borrar(av) fin
+        si avance[0] = 0 y av[0] <> 0 entonces borrar(av) fin
         si r = VIGÍA_SALTA entonces r := 3 fin              ; (cancelado mientras tanto)
         si r = 3 o cancelado entonces
             ; (CORTES) cancelado: lo traído a medias, fuera
@@ -1097,6 +1105,7 @@ módulo UPaquetes
     función lee_línea_de(ruta: puntero a byte, x: puntero a byte, cabe: nat32)
         variable m, n, i: nat32
         x[0] := 0
+        si ruta[0] = 0 entonces devolver fin
         m := abrir(ruta)
         si es_error(m) entonces devolver fin
         n := leer(m, x, cabe - 1)
