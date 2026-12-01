@@ -3377,7 +3377,8 @@ cp $F/NUC07.BIN $Q/NUCLEO.BIN
 # ((CLAVES, 0.8.17) con su HISPA.INI: lo instalado, con GRUB.CFG y sin él, pregunta en texto el primer usuario)
 printf '[hispa]\r\nusuario=Prueba\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $Q/HISPA10.INI
 mcopy -i $Q/s10.img $Q/GRUB.CFG $Q/NUCLEO.BIN ::HISPA/ && mcopy -i $Q/s10.img $Q/HISPA10.INI ::HISPA/HISPA.INI
-paq $Q/s10.img nucleo 'paquetes instala x:\paquetes\base09.hpq' ":pausa 3" "paquetes lista" 'paquetes instala x:\paquetes\base091.hpq' ":pausa 3"
+# (con HISPA.INI, Prueba es administrador sin contraseña: el núcleo pregunta, «S»)
+paq $Q/s10.img nucleo 'paquetes instala x:\paquetes\base09.hpq' ":pausa 2" "s" ":pausa 3" "paquetes lista" 'paquetes instala x:\paquetes\base091.hpq' ":pausa 2" "s" ":pausa 3"
 mira "PAQUETES con un núcleo nuevo (\\HISPA\\NUCLEO.BIN): lo instala y pide reiniciar; si no arrancara, vuelve el de antes" \
   "^  instalado base 0\.9$" "^reiniciar|Reinicie para usar el núcleo nuevo; si no arranca, vuelve el de antes\.$" "^  base      0\.9 " "^  instalado base 0\.9\.1$"
 saca $Q/s10.img HISPA/GRUB.CFG $Q/grub10.cfg; saca $Q/s10.img HISPA/GRUBENV $Q/grubenv10

@@ -88,8 +88,8 @@ static void sonido(void) {
   WAVEFORMATEX f = { 1, 1, 22050, 44100, 2, 16, 0 };
   DSBUFFERDESC d = { 20, DSBCAPS_CTRLVOLUME, 44100, 0, &f };
   short *p1, *p2;
-  u32 n1, n2, k, jug, esc, ant = 0, total = 0, atras = 0, adel_max = 0, adel_min = 0xFFFFFFFF, ad, pasos = 0;
-  u64 t0 = 0, t1, base = 0;
+  u32 n1, n2, k, jug, esc, ant = 0, total = 0, atras = 0, adel_max = 0, adel_min = 0xFFFFFFFF, ad, pasos = 0, saltos = 0;
+  u64 t0 = 0, t1, base = 0, tp = 0;
   u32 total0 = 0;
   if (DirectSoundCreate(NULL, &ds, NULL) != 0 || !ds) { wsprintfA(t, "MM sonido: sin tarjeta"); di(); return; }
   DS_SetCooperativeLevel(ds, ven, DSSCL_NORMAL);
@@ -106,10 +106,14 @@ static void sonido(void) {
     Sleep(15);
     B_GetCurrentPosition(b, &jug, &esc);
     t1 = us();
-    { u32 a = (jug + 44100 - ant) % 44100;
-      if (a > 30000) atras++;       /* (hacia atrás: más de 2/3 de vuelta en 15 ms no puede ser) */
-      else total += a;
-      ant = jug; }
+    { u32 a = (jug + 44100 - ant) % 44100, dt = tp ? dif(tp, t1) : 0;
+      /* (hacia atrás: más de 2/3 de vuelta en poco tiempo no puede ser; (CLAVES,
+         0.8.17) pero si el programa ha estado parado (la máquina cargada: más de
+         0,3 s entre dos miradas), es que ha avanzado de verdad: un salto, no un
+         paso atrás) */
+      if (a > 30000 && dt < 300000) atras++;
+      else { total += a; if (dt >= 300000) saltos++; }
+      ant = jug; tp = t1; }
     ad = (esc + 44100 - jug) % 44100;
     if (dif(base, t1) > 500000) {
       if (!t0) { t0 = t1; total0 = total; }
@@ -119,8 +123,8 @@ static void sonido(void) {
     }
   }
   B_Stop(b);
-  wsprintfA(t, "MM sonido: ritmo=%u atras=%u adelanto_min_ms=%u adelanto_max_ms=%u pasos=%u",
-            (total - total0) * 1000 / (dif(t0, t1) / 1000 ? dif(t0, t1) / 1000 : 1), atras, adel_min * 1000 / 44100, adel_max * 1000 / 44100, pasos);
+  wsprintfA(t, "MM sonido: ritmo=%u atras=%u adelanto_min_ms=%u adelanto_max_ms=%u pasos=%u saltos=%u",
+            (total - total0) * 1000 / (dif(t0, t1) / 1000 ? dif(t0, t1) / 1000 : 1), atras, adel_min * 1000 / 44100, adel_max * 1000 / 44100, pasos, saltos);
   di();
   Release(b);
   Release(ds);
