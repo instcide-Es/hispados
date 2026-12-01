@@ -305,6 +305,35 @@ lo tienen todos.
   -compression_level 5` (2.331.412 frente a 2.332.522 octetos con 30 s de
   música sintética).
 
+### Lo que tarda (medido el 01/12/2026)
+
+El codificador solo (sin leer ni escribir), en veces lo que dura el sonido:
+
+| Formato | Atom N270 de QEMU (`-cpu n270 -icount shift=0`: mil millones de instrucciones por segundo) | Xeon E5-2680 v4 (QEMU con KVM) | QEMU sin KVM (x87 «de programa») |
+|---|---|---|---|
+| FLAC nivel 5 | 9,5 | 47-66 | 3,2 |
+| MP3 LAME VBR V2 (por omisión) | 11,7 | 43-52 | 0,6 |
+| MP3 LAME 320 kbps | 7,6 | — | — |
+| MP3 shine 192 kbps | 12,9 | 53-74 | 4,8-5,6 |
+| OGG Vorbis calidad 6 | 8,8 | 41-46 | 0,5 |
+
+Lo que se puede esperar (estimado a partir del Atom de QEMU, como en «El
+Reproductor» de PENTIUM.md):
+
+- **Atom Z3735F** (Silvermont a 1,33-1,83 GHz, con reordenación): unas 1,5-2
+  veces el Atom de QEMU: el MP3 por omisión, **15-20 veces lo que dura** (un CD
+  de una hora, en 3-4 minutos de codificar; manda el lector).
+- **Pentium II a 300 MHz** (unos 0,3 mil millones de instrucciones por
+  segundo con este x87): unas 0,3 veces el Atom de QEMU: **MP3 VBR V2 unas
+  3,5 veces lo que dura**, FLAC 2,8, shine 3,9, OGG 2,6, MP3 320 kbps 2,3. Un
+  CD de una hora, en unos 17-25 minutos.
+
+En QEMU lo que tarda la copia entera lo marcan otras cosas: el lector de
+mentira por USB (`lector_usb.py`, un sector por orden: 19 veces lo que dura) y,
+con KVM, escribir en el disco IDE de QEMU (el FAT escribe en el momento, por
+PIO: ~0,5 MB/s con KVM; por eso lo codificado va al disco de 256 K en 256 K):
+la copia entera, 3-9 veces lo que dura con KVM.
+
 ### Los nombres
 
 1. **CD-Text** (si el disco lo lleva y el lector lo da: READ TOC formato 5,
@@ -380,7 +409,10 @@ arreglo.
   de tonos de 45 s; lo copiado se saca del disco con mtools y lo mira
   `tests/cdaudio/mira_copia.py` (nuestros decodificadores y ffmpeg, la SNR, la
   duración, las etiquetas); gnudb, con `tests/cdaudio/cddb_falso.py` por la
-  red de QEMU (guestfwd). Con `COPIARCD_KVM=1`, con KVM (para medir).
+  red de QEMU (guestfwd). Con `COPIARCD_KVM=1`, con KVM (para medir); con
+  `COPIARCD_CAPTURAS=carpeta`, las capturas de la ventana se guardan allí.
+  El 01/12/2026 en el PC de Albinyana: sin KVM, 18 bien y 0 mal (con las 5
+  medidas del Atom); con KVM, 13 bien y 0 mal.
 
 ### Para Hispa-64 (el Reproductor 64 de la rama h64-multimedia)
 
