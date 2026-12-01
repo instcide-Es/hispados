@@ -51,7 +51,7 @@
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Casa64, Sinc64, Pty64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -2736,6 +2736,7 @@ módulo Sistema
                 si p.euid <> 0 entonces r := EPERM sino r := hispa_instala(p, a1, a2, a3, a4, a5) fin     ; ([etapa 13] solo uid 0: ADMIN)
             caso 601: r := hispa_usuarios(p, a1, a2)                     ; [etapa 13] los usuarios (Casa64)
             caso 610: r := hispa_wifi(p, a1, a2, a3, a4, a5)           ; [etapa 13] hispa_wifi (Wlan64: el servicio WIFID y la orden WIFI)
+            caso 620: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)
             caso 5: r := fstat_(p, a1, a2)

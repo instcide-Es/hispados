@@ -19,6 +19,7 @@
 #   ESCUDO, ESCUDOD, SSH, SSHD,   (seguridad/hazseguridad.sh)
 #   MSEG
 #   MMANDOS                       [juegos] la prueba de los mandos de juegos (juegos/mmandos.c)
+#   NVIDIAD                       [etapa 14] el servicio de la NVIDIA (nvidia/haznvidia.sh)
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -54,6 +55,8 @@ if command -v gcc > /dev/null && command -v ld > /dev/null; then
   "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null
   MUSL="$MUSL WIFID"; [ -f "$S/WIFI" ] && MUSL="$MUSL WIFI"
 fi
+# [etapa 14] la NVIDIA: NVIDIAD (el servicio, de momento la sonda; con musl): nvidia/haznvidia.sh
+if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/nvidia/haznvidia.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazsonido.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [juegos] MMANDOS, la prueba de los mandos de juegos (con «mandosim»; sin SDL: el

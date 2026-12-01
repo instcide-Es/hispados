@@ -198,6 +198,44 @@ módulo Registro64
         devolver r
     fin
 
+    ; [etapa 14] otro archivo, tal cual (NVIDIA.TXT, NVBIOS.ROM: NVIDIAD, el
+    ; servicio de la NVIDIA), al lado de ARRANQUE.TXT: en la misma partición,
+    ; de escribir solo el rato de guardarlo. Los octetos escritos, o < 0
+    público función guarda_archivo(nombre: puntero a byte, d: nat64, n: nat64): ent64
+        variable m, dk: nat32
+        variable ruta: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        variable antes_sl: nat32
+        variable antes_esc: bool
+        m := destino()
+        si m = 0xFFFFFFFF entonces devolver -19 fin
+        si guardando entonces devolver -16 fin
+        guardando := cierto
+        destino_m := m
+        dk := montajes[m].disco
+        antes_sl := montajes[m].solo_leer
+        antes_esc := escribible(dk)
+        deja_escribir(dk, cierto)
+        montajes[m].solo_leer := 0
+        copia_t(dirección(ruta[0]), dirección(montajes[m].ruta[0]), 96)
+        añade_t(dirección(ruta[0]), "/", 112)
+        añade_t(dirección(ruta[0]), nombre, 112)
+        r := -5
+        a := vfs_abre(nulo, dirección(ruta[0]), O_WRONLY ob O_CREAT ob O_TRUNC, err)
+        si a <> nulo entonces
+            r := vfs_escribe(a, 0, d, n)
+            si vfs_fsync(a) < 0 entonces r := -5 fin
+            vfs_cierra(a)
+        sino
+            r := err
+        fin
+        montajes[m].solo_leer := antes_sl
+        deja_escribir(dk, antes_esc)
+        guardando := falso
+        devolver r
+    fin
+
     ; [etapa 10 f] (Excep64.al_pararse) el sistema se para: lo de arriba, si
     ; es seguro escribir (ver arriba); dice en la pantalla si se ha guardado
     función guarda_al_pararse()

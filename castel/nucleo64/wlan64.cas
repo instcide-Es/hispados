@@ -270,7 +270,7 @@ módulo Wlan64
 
     ; pone l octetos desde la física f en el espacio de p (las marcas fl);
     ; la dirección, o el error
-    función pon_en(p: puntero a Proceso, f: nat64, l: nat64, fl: nat64): ent64
+    público función pon_en(p: puntero a Proceso, f: nat64, l: nat64, fl: nat64): ent64
         variable a, v: nat64
         variable e: puntero a Espacio
         cierra_mem(p)

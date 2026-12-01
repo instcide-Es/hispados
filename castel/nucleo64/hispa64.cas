@@ -80,7 +80,7 @@ módulo Hispa64
     importar Acpica64
     importar Registro64
     importar Informe64                  ; [h64-real] el informe de los dispositivos
-    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
+    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Nvidia64, Ip64, Tcp64, Red64, PrRed64
     importar Estado64
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
 
@@ -872,6 +872,28 @@ módulo Hispa64
         ; con el registro ya guardado una vez: ARRANQUE.TXT, otra vez al pararse
         si tiene("prueba=parada") entonces provoca_smp(2) fin
         si tiene("prueba=paradafallo") entonces provoca_smp(1) fin     ; (un fallo de página del núcleo)
+    fin
+
+    ; [etapa 14] la memoria de la prueba de la NVIDIA: la sonda ha acabado y lo
+    ; ha guardado; el registro, otra vez, y se apaga el equipo (en 20 s: da
+    ; tiempo a una foto de la pantalla)
+    función apaga_tras_nvidia()
+        variable k: nat32
+        registro("(la prueba de la NVIDIA, acabada)")
+        pon_color(14, 0)
+        escribir("La prueba de la NVIDIA ha acabado: NVIDIA.TXT y ARRANQUE.TXT están en la unidad PRUEBAS de la memoria USB.\n")
+        pon_color(7, 0)
+        k := 20
+        mientras k > 0 hacer
+            escribir("\rEl equipo se apaga solo en ", k, " s ")
+            duerme_ms(1000)
+            k := k - 1
+        fin
+        escribir("\nSe apaga el equipo.\n")
+        al_apagar(cierto)
+        apaga_todo()
+        escribir("No se ha podido apagar: mantenga pulsado el botón de encendido unos segundos.\n")
+        mientras cierto hacer duerme_ms(1000) fin
     fin
 
     ; [etapa 10 e] guarda el registro del arranque (ARRANQUE.TXT: Registro64)
@@ -2047,6 +2069,7 @@ módulo Hispa64
     fin
 
     variable wifi_modo: arreglo [210] de byte    ; [etapa 13] «wifi=...»
+    variable nvidia_modo: arreglo [210] de byte  ; [etapa 14] «nvidia=...»
 
     función principal(): byte
         variable temprana: bool
@@ -2193,6 +2216,12 @@ módulo Hispa64
         si no tiene("sinred") y no tiene("sinwifi") y tic_va entonces
             valor_de("wifi=", dirección(wifi_modo[0]))
             arranca_wifi(dirección(wifi_modo[0]))
+        fin
+        ; [etapa 14] la NVIDIA: el servicio NVIDIAD (la sonda), si hay una (o «nvidia=simula|edu»);
+        ; con «nvidia=prueba,apagar» (la memoria de la prueba), se apaga el equipo al acabar
+        si no tiene("sinnvidia") y tic_va entonces
+            valor_de("nvidia=", dirección(nvidia_modo[0]))
+            si arranca_nvidia(dirección(nvidia_modo[0])) entonces apaga_tras_nvidia() fin
         fin
         ; [etapa 9] la red
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin
