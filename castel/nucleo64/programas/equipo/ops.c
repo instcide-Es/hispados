@@ -1351,6 +1351,22 @@ static void nombre_vol(volumen *v)
 	}
 }
 
+/* [0.14] el orden de los volúmenes: siempre el mismo, no el de readdir (en
+ * cada sistema de archivos sale distinto): la casa, el sistema, los discos,
+ * el de arranque, las memorias USB; y, dentro, por el nombre del dispositivo */
+static int vo_rango(int c)
+{
+	return c == VO_CASA ? 0 : c == VO_SISTEMA ? 1 : c == VO_DISCO ? 2 : c == VO_EFI ? 3 : c == VO_USB ? 4 : 5;
+}
+
+static int vo_cmp(const void *a, const void *b)
+{
+	const volumen *x = a, *y = b;
+	int r = vo_rango(x->clase) - vo_rango(y->clase);
+
+	return r ? r : strcmp(x->dispositivo, y->dispositivo);
+}
+
 int vo_lee(volumen *v, int max)
 {
 	const char *raiz = raiz_vol();
@@ -1455,6 +1471,7 @@ int vo_lee(volumen *v, int max)
 		n++;
 	}
 	closedir(d);
+	qsort(v, (size_t)n, sizeof v[0], vo_cmp);
 	return n;
 }
 
