@@ -42,6 +42,7 @@ módulo Usb64
     público constante DE_ALM = 2
     público constante DE_HUB = 3
     público constante DE_RED = 4                ; [etapa 10] la red por USB (CDC-ECM: usbred64.cas)
+    público constante DE_BT = 5                 ; [Bluetooth] un adaptador Bluetooth (HCI por USB: usbbt64.cas)
 
     público tipo Interfaz = estructura
         número, clase, subclase, protocolo: nat32

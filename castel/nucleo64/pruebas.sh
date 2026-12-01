@@ -3673,7 +3673,7 @@ else ko "[juegos] imagen.sh no hace la imagen con los juegos: $(tail -2 "$J/img.
 
 # [etapa 14] la NVIDIA (sección 48): NVIDIAD, la sonda (QEMU no tiene
 # ninguna NVIDIA: la GA106 de mentira de programas/nvidia/nv_sim.c y el
-# aparato «edu» para la llamada 620)
+# aparato «edu» para la llamada 630)
 echo "-- [etapa 14] la NVIDIA --"
 E14=$T/e14; rm -rf "$E14"; mkdir -p "$E14/fw" "$E14/u"
 KV14=""; [ -w /dev/kvm ] && KV14="-enable-kvm -cpu host"
@@ -3690,7 +3690,7 @@ else ko "[etapa 14] falta NVIDIAD en la unidad"; fi
 if [ -f "$T/e13w/edu.txt" ] && ! hay "$T/e13w/edu.txt" "^NVIDIA" && ! hay "$T/e13w/edu.txt" "^nvidia:"; then
   ok "[etapa 14] sin NVIDIA en el PCI (y sin «nvidia=»): NVIDIAD no se arranca y no dice nada"
 else ko "[etapa 14] sin NVIDIA, algo de la NVIDIA sale: $(s14 "$T/e13w/edu.txt")"; fi
-# la llamada 620 con el «edu»: buscarla, tomarla (con la memoria), sus registros (los de fuera de su BAR, no), no mover sus BAR, la orden siempre con la memoria, los nombres de los archivos; al acabar, la orden PCI como estaba
+# la llamada 630 con el «edu»: buscarla, tomarla (con la memoria), sus registros (los de fuera de su BAR, no), no mover sus BAR, la orden siempre con la memoria, los nombres de los archivos; al acabar, la orden PCI como estaba
 timeout 120 qemu-system-x86_64 $KV14 -kernel "$T/HISPA64.BIN" -initrd "$T/prog/NVIDIAD" -append "apagar sinmusl sinpruebas sinwifi nvidia=edu" -display none -serial file:"$E14/edu.txt" \
   -monitor none $DBG -no-reboot -m 512 -machine q35 -nic none -device edu > /dev/null 2>&1; c=$?
 o14=$(serie "$E14/edu.txt" | grep -o '^NVIDIA: el servicio toma el aparato PCI 00:0[0-9a-f].0 (1234:11E8; la orden PCI [0-9A-F]*)$' | grep -o 'PCI [0-9A-F]*)$' | tr -d ')' | cut -d' ' -f2)
@@ -3698,8 +3698,8 @@ if [ $c = 85 ] && [ -n "$o14" ] && hay "$E14/edu.txt" "^edu: la identidad del ap
    && hay "$E14/edu.txt" "^edu: mover su BAR0: -1$" && hay "$E14/edu.txt" "^edu: la orden a 0: 0, y queda 0002 (con la memoria)$" && hay "$E14/edu.txt" "^edu: guardar «nv.txt»: -22$" \
    && hay "$E14/edu.txt" "^edu: todo bien$" && hay "$E14/edu.txt" "^NVIDIA: NVIDIAD ha acabado con el código 0 " \
    && hay "$E14/edu.txt" "^NVIDIA: el servicio (1) ha acabado: la orden PCI del aparato, como estaba ($o14)$"; then
-  ok "[etapa 14] la llamada 620 con el aparato «edu» de QEMU: buscarlo y tomarlo (con la memoria, sin «bus master»), su identidad por la BAR0, los registros de fuera de su BAR y mover sus BAR, no; la orden, siempre con la memoria (es la pantalla); los nombres de los archivos; al acabar, la orden PCI como estaba ($o14)"
-else ko "[etapa 14] la llamada 620 con el «edu» (código $c): $(s14 "$E14/edu.txt")"; fi
+  ok "[etapa 14] la llamada 630 con el aparato «edu» de QEMU: buscarlo y tomarlo (con la memoria, sin «bus master»), su identidad por la BAR0, los registros de fuera de su BAR y mover sus BAR, no; la orden, siempre con la memoria (es la pantalla); los nombres de los archivos; al acabar, la orden PCI como estaba ($o14)"
+else ko "[etapa 14] la llamada 630 con el «edu» (código $c): $(s14 "$E14/edu.txt")"; fi
 # la sonda entera contra la GA106 de mentira, con el firmware de mentira en la unidad
 m14="$T/prog/NVIDIAD"; for f in "$E14"/fw/*; do m14="$m14,$f"; done
 timeout 120 qemu-system-x86_64 $KV14 -kernel "$T/HISPA64.BIN" -initrd "$m14" -append "apagar sinmusl sinpruebas sinwifi nvidia=simula" -display none -serial file:"$E14/sim.txt" \
@@ -3739,5 +3739,16 @@ if [ -f $OVMF_C ] && PROGS_DE="$E14/uprog" "$AQUI/imagen.sh" "$E14/u" prueba "si
   else ko "[etapa 14] la memoria de la prueba (código $c): $(s14 "$E14/u.txt"); NVIDIA.TXT $(wc -c < "$E14/NVIDIA.TXT" 2> /dev/null) octetos, NVBIOS.ROM $(wc -c < "$E14/NVBIOS.ROM" 2> /dev/null); $(fsck_dice)"; fi
 else ko "[etapa 14] imagen.sh no hace la imagen de la prueba: $(tail -2 "$E14/img.txt" | paste -sd ' ')"; fi
 rm -f "$E14/u/hispa64.img"
+# ---- [h64-discos] DISCOS: particionar y formatear (pruebas_discos64.sh, con este núcleo) ----
+NUCLEO="$T/HISPA64.BIN" BIEN=$BIEN MAL=$MAL "$AQUI/pruebas_discos64.sh" "$T/discos" > "$T/discos.txt" 2>&1
+grep -v "^== " "$T/discos.txt"
+read -r b_ m_ <<< "$(sed -n 's/^== DISCOS: \([0-9]*\) bien, \([0-9]*\) mal ==$/\1 \2/p' "$T/discos.txt")"
+if [ -n "$b_" ]; then BIEN=$b_; MAL=$m_; else ko "[h64-discos] pruebas_discos64.sh no ha acabado: $(tail -2 "$T/discos.txt" | paste -sd ' ')"; fi
+# [h64-discos] NTFS de leer y escribir (sección 50): pruebas_ntfs64.sh, con este núcleo
+"$AQUI/pruebas_ntfs64.sh" "$T" > "$T/ntfs64.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ntfs64.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ntfs64.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ntfs64.txt")))
+# [Bluetooth] el Bluetooth (sección 51): pruebas_bt64.sh, con este núcleo ($T/HISPA64.BIN)
+"$AQUI/pruebas_bt64.sh" "$T" 2>&1 | tee "$T/bt64.txt"
+BIEN=$((BIEN + $(grep -c "^  bien:" "$T/bt64.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/bt64.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

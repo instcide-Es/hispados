@@ -9949,3 +9949,422 @@ PRUEBAS de la memoria.
   con un «suceso» del núcleo que lo despierte (hasta entonces, mirando).
 - La 570.144 del firmware (la de Linux 6.16 en adelante): cuando haga
   falta (Blackwell no lo tiene en la 535).
+
+## 49. Discos: particionar y formatear (h64-discos, tanda 5, 30/11/2026)
+
+Lo pedido (el plan de llevar las herramientas de Pentium a 64, tanda 5):
+formatear y particionar como Hispa-Pentium 0.8.16 (MBR y GPT, crear, borrar,
+la activa, FAT32 y exFAT, nunca el disco del sistema, modo administrador),
+**mejorado**: una ventana «Discos» clara, con el mapa del disco y lo que hay
+en cada partición.
+
+### Las decisiones
+
+- **Un programa, DISCOS, con la ventana y la orden.** Sin argumentos (o con
+  `--ventana`), la ventana; con una orden, la consola (`DISCOS LISTA`,
+  `CREAR`, `FORMATEAR`, `BORRAR`, `ACTIVA`, `TABLA`: para la Consola, las
+  pruebas y quien prefiera escribir). En el menú Inicio, «Discos
+  (particiones y formato)».
+- **La ventana, con el estilo de hoy** (el de `h64-oficina`: `ui.c`,
+  `tema.h`, `hoy.c`, la barra sencilla con los rápidos y «Más ▾»; claro y
+  oscuro; la letra a la escala y con Ctrl++ y Ctrl+-). A la izquierda los
+  discos (la memoria USB, el SATA, el NVMe, cada uno con su icono y, el del
+  sistema, con un candado y «el del sistema» en letras); a la derecha el
+  **mapa** del elegido (cada partición con un ancho a su tamaño —con un
+  mínimo para leerla—, su formato, su tamaño y una barra de lo usado; lo sin
+  usar, **rayado**), la lista de sus particiones (formato, etiqueta, tamaño,
+  libre, dónde se ve) y abajo **lo que hay** en la elegida: lo usado (una
+  barra y en letras: «3,2 GB usados de 14,9 GB (21 %)») y lo de su raíz
+  (carpetas y archivos, con su tamaño). Nada se distingue solo por el color
+  (Carlos es daltónico): lo elegido lleva un borde grueso y una marca debajo
+  (en el mapa) o una raya a la izquierda y negrita (en la lista); lo sin
+  usar, rayado y dicho; lo del sistema, el candado y el texto. Teclado: ↑ ↓
+  la partición, Re Pág y Av Pág el disco, Intro crear o formatear, Supr
+  borrar, F5 mirar otra vez, F1 la ayuda, Esc cierra los cuadros.
+- **Lo que borra pide escribir el nombre** de lo que se borra (`usb0p1`,
+  `usb0`), como pide el plan («confirmación con el nombre»): el botón está
+  apagado hasta que el nombre es ese. En la consola, se pregunta (o
+  `/SI:nombre`).
+- **Formatos: FAT32 y exFAT.** FAT32 con el `formatea_fat32` de INSTALAR
+  (`instalar/disco.c`) y el cúmulo que pone Windows por el tamaño (512 o 4 K
+  hasta 8 GB, 8 K, 16 K, 32 K); exFAT escrito aquí (`discos/formato.c`) según
+  la norma de Microsoft: las dos zonas de arranque con su suma, la FAT con
+  las cadenas del mapa, de la tabla de mayúsculas y de la raíz, el mapa de
+  bits, la **tabla de mayúsculas de todo el plano básico** (comprimida como
+  la de Windows: `hazmayus.py`, con la de Unicode de Python, al compilar) y
+  la raíz con la etiqueta (11 letras de Unicode); el cúmulo de Windows (4 K
+  hasta 256 MB, 32 K hasta 32 GB, 128 K más). Lo que se propone: FAT32 hasta
+  32 GB (lo lee todo: Windows, Mac, teles y radios del coche), exFAT más
+  arriba (y siempre que se quiera: archivos de más de 4 GB). **NTFS no se
+  formatea** (como en Pentium: un mkntfs propio, sin chkdsk para juzgarlo, no
+  se arriesga); se lee y se escribe (sección siguiente).
+- **Particiones: alineadas a 1 MB, nunca se cambia el tamaño** de una que ya
+  está. GPT: 128 entradas, sus dos copias y su CRC-32 (`escribe_gpt` de
+  INSTALAR: las entradas de antes, octeto a octeto), clase «datos básicos»
+  y el nombre de la etiqueta. MBR: las cuatro primarias (las de antes, con
+  sus octetos: solo cambian la activa y la clase), la clase que va con el
+  formato (0Ch FAT32, 07h exFAT), la firma de disco al azar en una nueva;
+  las lógicas se ven y se formatean, pero no se crean ni se borran, y lo sin
+  usar de dentro de la extendida se dice y no se usa. «Tabla nueva» (GPT,
+  recomendada; o MBR para los equipos viejos) borra el disco entero, y con
+  «Hacer una partición con todo el disco» deja la memoria lista (lo de una
+  memoria USB nueva, de un paso).
+- **La seguridad, en el núcleo: la llamada 602** (`partes64.cas`, Partes64).
+  Cualquiera ve los discos (INFO: el nombre, el modelo, las particiones, dónde
+  está montada cada una, su formato, etiqueta, cúmulos y libres; nada de los
+  archivos). Para cambiar, el programa **toma** el disco: solo el uid
+  efectivo 0 (el modo administrador: si no lo es, la ventana lo dice y su
+  botón «Como administrador…» se abre otra vez por `ADMIN --ventana DISCOS`,
+  que pide la contraseña); **nunca el disco del sistema** (el del arranque,
+  con `/boot/HISPA64.BIN`; el de la casa; el del sistema instalado: EPERM),
+  ni uno con archivos abiertos (EBUSY), ni mientras INSTALAR tiene uno, ni
+  dos a la vez. Al tomarlo, todo lo pendiente va al disco y sus volúmenes se
+  desmontan; y **lo que había en sus particiones queda protegido**: el
+  núcleo no deja escribir dentro (EPERM, y lo dice en el registro) salvo en
+  la partición que el programa diga, **entera y exacta**, que va a formatear
+  (PERMITE); la tabla y lo sin usar, sí. Así, aunque DISCOS se equivoque en
+  una cuenta, nunca escribe en otra partición. Al **soltarlo**, el núcleo lee
+  otra vez la tabla y monta lo que haya: lo nuevo o formateado, **de
+  escribir** (como lo que instala INSTALAR, también sin «escribir» en la
+  línea: quien lo ha formateado lo quiere usar); lo demás, como estaba. Si
+  DISCOS se acaba sin soltarlo (se cierra, falla), lo suelta el núcleo
+  (`Procesos.al_acabar_discos`).
+- **Las ranuras de las particiones se vuelven a usar** (Discos64): al leer
+  otra vez una tabla, las particiones de antes quedan «muertas» y las nuevas
+  iban detrás; con 48 ranuras, cambiar muchas veces las tablas las acababa.
+  Ahora una nueva toma la de una muerta del mismo disco (la caché es del
+  disco de abajo y los montajes de las de antes ya se han quitado).
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `partes64.cas` | la llamada 602: INFO, TOMA, PERMITE, ESCRIBE, CEROS, LEE, SUELTA, ESTADO; lo protegido; soltarlo al acabar el programa |
+| `discos64.cas` | `tomado1` (el disco que tiene DISCOS: INSTALAR no lo abre); las ranuras de las particiones muertas, otra vez |
+| `instala64.cas` | `abierto` y `marcas_de`, públicos; no abre un disco mientras DISCOS tiene uno |
+| `vfs64.cas` | `desmonta_disco` y `monta_volumen` (un disco sin tabla) |
+| `procesos.cas` | el gancho `al_acabar_discos` |
+| `sistema.cas` | la 602 |
+| `programas/discos/` | DISCOS: `discos.c` (la ventana y la orden), `operar.c` (el mapa y las operaciones), `formato.c` (FAT32 y exFAT), `dk_hispa64.c` (la 602), `dk_anfitrion.c` (lo mismo sobre imágenes, para las pruebas en Linux), `hazmayus.py`, `haz.sh` (musl), `anfitrion.sh` (Linux, con ASan) |
+| `programas/instalar/disco.c` | quien lee y escribe los sectores se puede cambiar (`disco_es`: DISCOS pone la 602; INSTALAR sigue con la 600) |
+| `programas/ventanas/ventanas.c` | «Discos (particiones y formato)» en el menú Inicio |
+| `pruebas_discos64.sh` | las pruebas (abajo) |
+
+### Cómo se ha probado
+
+`castel/nucleo64/pruebas_discos64.sh` (también al final de `pruebas.sh`):
+
+- **En Linux** (`anfitrion.sh`, con ASan y UBSan), sobre imágenes: «Tabla
+  nueva» GPT con una FAT32 en una memoria vacía (`sgdisk -v` sin problemas,
+  `fsck.fat -n` bien); en un disco MBR con una FAT32 de antes, crear 100 MB
+  FAT32, 60 MB sin formato y el resto exFAT (`sfdisk -d`: alineadas a 1 MB,
+  las clases 0Ch y 07h), la activa, formatear a exFAT; `fsck.fat` y
+  `miraexfat.py` bien; borrar con otro nombre escrito no hace nada; lo de
+  antes y el disco del sistema, iguales octeto a octeto; y la ventana en claro
+  y en oscuro (8 capturas: los discos, el mapa, Formatear… con el nombre
+  escrito, Tabla nueva…), sin quejas de ASan ni UBSan.
+- **En QEMU** (q35, 2 procesadores, sin «escribir»): un NVMe del sistema (con
+  `/boot/HISPA64.BIN`), un SATA con MBR y una FAT32 de antes (con
+  VIEJO.TXT) y una memoria USB vacía por xHCI. La 602: el del sistema, EPERM
+  (y el registro lo dice); tomar dos veces, EBUSY; escribir en lo de antes
+  sin permiso, EPERM; la partición entera permitida, sí; más allá del final,
+  no; el programa que se acaba sin soltar el disco, suelto por el núcleo.
+  DISCOS por la consola: TABLA (la memoria, con su partición montada en
+  `/usb0p1`), CREAR (FAT32, sin formato, exFAT), ACTIVA, BORRAR (escribiendo
+  el nombre cuando lo pregunta), FORMATEAR (a exFAT, la etiqueta «Año»);
+  **sin «escribir», lo formateado se monta de escribir**: `hola.txt` en la
+  memoria con «ñandú y pingüino @ \» tecleado con el teclado español, y una
+  canción en la exFAT; la FAT32 de antes sigue de solo leer. Desde el
+  anfitrión: `sgdisk -v`, `fsck.fat`, `miraexfat.py` de las dos exFAT (con
+  el archivo escrito por Hispa-64), la MBR con la 2 activa y sin la 3, y lo
+  de antes y el disco del sistema, iguales octeto a octeto.
+
+**La batería entera** (`pruebas.sh`, con NTFS y Bluetooth ya juntos), en el PC
+de Albinyana (KVM, `HILOS=8`, 1/12/2026): **223 bien y 15 mal**. Las tres
+partes de esta rama, todas bien (DISCOS 16, NTFS y Bluetooth enteras). Los 15
+son del PC y no de la rama: el trampolín (el PC tiene NASM 3.01, que saca otros
+octetos que la 2.16 del servidor); GRUB 2.14 (sin `exit` en lo firmado, y lo
+instalado por UEFI que no pasa de OVMF: etapa 12 y Secure Boot de la 13; por la
+BIOS, lo mismo instalado arranca bien); gnupg (`hazclave.sh`); y plazos
+cumplidos con el PC a carga 40 (I2C-HID, la casa por UEFI, S3, la red por USB,
+el escritorio con cuentas y el del Wi-Fi). Para que hubiera imágenes en el PC,
+`imagen.sh` y `instalar/hazins.sh` ya no piden `efi_uga` si el GRUB no lo trae
+(GRUB 2.14 lo ha quitado). La etapa 12 y la 13, otra vez en el servidor al
+juntar.
+
+### Lo que queda
+
+- Cambiar el tamaño de una partición (agrandar la última a lo sin usar, como
+  hace Casa64 con `gpt_agranda`, sería lo primero) y crear lógicas.
+- Formatear en NTFS (cuando haya un juez: chkdsk en el PC de Albinyana).
+- El formato completo (escribir y leer cada sector, marcando los malos) y una
+  barra de progreso: hoy, el rápido, que tarda poco.
+- Discos de sectores de 4 K (se ven, no se cambian: lo dice la ventana).
+- «Expulsar con seguridad» y avisar al enchufar una memoria: con Archivos
+  (tanda 2).
+- Los iconos de disco, memoria, candado, carpeta y archivo están en
+  `discos.c`: pasarlos a `comun/iconos.c` al juntar con `h64-oficina`.
+
+---
+
+## 50. NTFS de leer y escribir (h64-discos, 30/11/2026)
+
+Carlos: «NTFS no hay que descuidarlo porque lo necesitamos». Es el NTFS de
+leer y escribir de Hispa-Pentium (rama `ntfs-escritura`, `docs/NTFS.md`)
+llevado a Hispa-64 **con el mismo diseño y la misma seguridad** (lo que
+dice su sección 6), escrito en Castel de 64 bits. Todo desde cero con la
+documentación pública del formato; el código de ntfs-3g (GPL-2.0+) se ha
+estudiado para entender el formato (como en Pentium), sin copiar nada; nada
+de Microsoft.
+
+### Los módulos
+
+| Archivo | Qué |
+|---|---|
+| `ntfs64.cas` (Ntfs64) | montar (las medidas, la MFT, `$Volume`, `$UpCase` entera, los libres de `$Bitmap`), leer (los atributos residentes y no residentes, los dispersos, `$ATTRIBUTE_LIST`, LZNT1), buscar y listar las carpetas (el árbol B de `$I30`), y al montar, decidir si se puede escribir (`vols[v].ro`: 0 o el motivo) |
+| `ntfses64.cas` (NtfsEs64) | escribir: crear, escribir, alargar, cortar, borrar y renombrar archivos y carpetas (el de `ntfsesc.cas`: los registros en la memoria con sus extensiones, la lista de atributos, las listas de trozos, `$Bitmap`, `$MFT:$BITMAP` y la MFT que crece, el árbol B que se parte y se rehace, las vistas de `$Extend`) |
+| `vfs64.cas` | la clase `FS_NTFS` (de Ntfs64) en cada operación; `statfs` con `NTFS_SB_MAGIC` y el motivo de solo leer en `f_spare[0]`; el montaje: FAT, exFAT y, si no, NTFS |
+| `discos64.cas` | `cb_escribe_ya`: escribir por la caché y esos bloques, ya en el disco (el orden de las escrituras de NTFS) |
+| `pruebas_ntfs64.sh`, `programas/ntfsprb.c`, `programas/ntfs/` | las pruebas (abajo); en `programas/ntfs/`, `ntfsmira.py`, `juez.sh`, `azarntfs.py` y `hazntfs64.py` son copias de `nucleo32/fsprueba` de la rama `ntfs-escritura` (44df1a0f; `hazntfs64.py` con `--prueba`, `juez.sh` sin el CRC de los de más de 200 MB, que ntfsmira no lee enteros), y `esperado64.py`, lo que tiene que quedar |
+
+### Lo que cambia de Pentium a 64
+
+- **Los volúmenes son montajes del VFS** (`/nvme0p3`, `/sata0p2`, `/usb0p1`...)
+  y cada archivo, un `Nodo`: su clave es su registro de la MFT más 1 (la raíz,
+  0: el registro 5). Lo abierto lo lleva el VFS; lo que Pentium guardaba en
+  sus fichas va al nodo: lo que mide, la hora, el trozo de la última lectura
+  (y la generación del volumen: si se ha escrito, se tira) y las marcas de
+  escribir (`Nodo.válido`). Hasta 8 volúmenes NTFS a la vez.
+- **Posiciones y tamaños de 64 bits**: se leen y se **escriben** archivos de
+  más de 4 GB (Pentium solo los leía). Los sectores del volumen, de 64 bits
+  (más de 2 TB); los clusters, de 32 (hasta 2^32: 16 TB con los de 4 K).
+- **Los huecos grandes, dispersos**: escribir más allá del final o alargar
+  con `ftruncate` deja un hueco disperso si es de 1 MB o más (la marca de
+  disperso en `$DATA`, con su cabecera de 72 octetos y lo que ocupa de
+  verdad, y el atributo 0x200 en `$STANDARD_INFORMATION`, como hace
+  ntfs-3g): escribir en la posición 6 GB de un archivo nuevo no escribe 6 GB
+  de ceros ni pide 6 GB de disco.
+- **Los nombres, en UTF-8** (en el disco, UTF-16 con las parejas de fuera del
+  plano básico; una mitad suelta, que Windows deja poner, va y vuelve igual),
+  sin mirar mayúsculas con la tabla `$UpCase` **entera** del volumen (se trae
+  al montar: 128 K por volumen), no solo Latin-1. Los nombres de DOS (8+3) no
+  se ven (los nombres cortos de mentira de Pentium, `DOCUME~1`, y su motivo
+  11, sobran en 64). Un nombre que en UTF-8 pasa de 255 octetos no se lista
+  (como Linux: NAME_MAX). Al crear: los de Windows (sin `" * / : < > ? \ |`,
+  sin acabar en punto o espacio, ni CON, PRN, AUX, NUL, COM1..., LPT1...:
+  EINVAL); más de 255 letras, ENAMETOOLONG.
+- **El orden de las escrituras**: en 64 todo pasa por la caché de bloques,
+  que escribe cuando quiere (el vaciador, a los 5 s). Lo de NTFS va por
+  `cb_escribe_ya`: cada escritura, a su sitio en el disco en el momento y en
+  el orden de `NTFS.md` §2 (lo que se ocupa antes que lo que lo usa; los
+  datos antes que el registro; las extensiones antes que el base; al crear,
+  el registro antes que su entrada; al borrar, la entrada primero). Asentar
+  (la marca de sucio puesta, y la quitada) es `cb_vacía`: la caché y la del
+  disco, vaciadas.
+- **La marca de sucio**, como en Pentium: puesta (y asentada) antes del
+  primer cambio de cada operación, y quitada al acabar si nada ha ido mal y
+  **no queda nada abierto y escrito** en el volumen (los nodos con
+  `NV_ESCRITO`: lo de cerrarlos —soltar los clusters de más, la hora, sus
+  entradas en las carpetas al día— se hace al soltar el último, o en fsync,
+  sync y al apagar, que lo dejan todo limpio). Lo que pide el VFS es una
+  operación entera, con su mutex.
+- **Borrar un archivo abierto**, como Linux (lo pide la prueba de ARCHIVOS):
+  sus nombres salen de las carpetas en el momento y su registro (y sus
+  clusters), al soltarlo el último. Si se va la luz en medio, chkdsk ve un
+  registro en uso sin nombres y lo recoge.
+- **El nombre de un archivo con varios** (enlaces duros): el VFS dice qué
+  nodo y en qué carpeta; por qué nombre se llegó a él lo apunta Ntfs64 en
+  cada búsqueda (las 8 últimas), y es el que sale al borrar o renombrar.
+- **La lista de una carpeta** (getdents64) sigue el orden del índice y el
+  último nombre que dio (como Pentium), por la galleta de cada vuelta: si se
+  borra o se crea mientras se lista, no se salta ni se repite nada. «.» y
+  «..», delante.
+- **Las fechas en UTC**: el reloj del sistema de Hispa-64 ya es UTC
+  (`Hora64.real_ns`: el CMOS se lee con su zona, `cmos=utc` si va en UTC, y
+  NTP lo pone en hora); NTFS guarda UTC: se escribe tal cual, sin pasar por la
+  zona (Pentium tenía que pasar la hora de aquí a UTC). Al leer, `stat` da la
+  de `$STANDARD_INFORMATION` en segundos de Unix.
+
+### Cuándo no se escribe (lo mismo que Pentium)
+
+Se monta igual, de solo leer, y se dice por qué: en el arranque
+(`/sata0p1: NTFS 3.1 «Datos», ...; de solo leer: no se cerró bien (sucio):
+que lo revise Windows`) y por **statfs** (abajo). Sucio (`VOLUME_IS_DIRTY` o
+Windows a medias con algo: 0x4036), en hibernación («hibr» en
+`\hiberfil.sys`, o uno de menos de 4 K), el diario (`$LogFile`) sin vaciar,
+`$MFTMirr` distinto, versión que no es la 3.1, registros que no son de 1 o 4
+K, clusters de más de 64 K, índices de menos de 1 K, un volumen más grande
+que su disco; y en 64, el disco sin «escribir» en la línea de órdenes. El
+diario no se toca nunca. Un archivo cifrado (EFS) no se abre (EACCES); uno
+comprimido (LZNT1) se lee y no se cambia (EPERM); un punto de análisis
+(enlace de Windows, OneDrive) no se escribe (EPERM); los del sistema
+(registros 0 a 23 y lo de `$Extend`), tampoco (EPERM).
+
+**Cómo lo lee una ventana** (la de «Discos»): `statfs(ruta)` de cualquier
+cosa del volumen da `f_type` = 0x5346544E (NTFS), `f_flags` con ST_RDONLY (1)
+si es de solo leer, y en **`f_spare[0]`** (el octeto 88 de la `struct
+statfs` de Linux x86-64) el motivo: 0 se puede escribir; 1 algo que no se
+entiende; 4 sucio («no se cerró bien: que lo revise Windows»; también si algo
+ha fallado a medias escribiendo y se ha dejado sucio); 5 en hibernación o con
+el «inicio rápido»; 6 el diario con cambios sin pasar; 9 una versión o forma
+de NTFS que no se escribe; 10 demasiado troceado; 12 el disco no se escribe
+(sin «escribir»). Los textos, en `Ntfs64.texto_motivo`. En los que no son
+NTFS, 0.
+
+### Límites (además de los de Pentium, NTFS.md §4)
+
+- 8 volúmenes NTFS montados a la vez; hasta 2^32 clusters; los libres se
+  cuentan al montar si `$Bitmap` es de hasta 8 MB (64 M clusters: 256 GB con
+  los de 4 K); si es más grande, se cuentan la primera vez que se escribe.
+- No se formatea en NTFS ni se ponen al día `$UsnJrnl` ni las cuotas (como
+  Pentium). No se cambian los atributos de DOS (Pentium sí, con su llamada;
+  en 64 no hay quien lo pida).
+- Lo de POSIX (NTFS.md §6): `stat` con lo que mide y la hora de su último
+  cambio (la misma para las tres, como FAT en el VFS), y `rename` que solo
+  cambia las mayúsculas, **sí**. Los permisos y el dueño (con `$Secure` o los
+  EA de WSL), los enlaces simbólicos (los puntos de análisis se leen como lo
+  que tengan en `$DATA`), el número de nombres en `st_nlink` y el espacio de
+  nombres POSIX (dos nombres que solo cambian en mayúsculas en una carpeta),
+  **no**: el VFS no tiene dónde ponerlos aún.
+
+## 51. El Bluetooth (h64-discos, tanda 6; 30/11/2026)
+
+El paquete «bluetoot» de Hispa-Pentium, llevado a Hispa-64 como en Pentium:
+el núcleo solo pone el **transporte** (HCI por USB) y la pila entera va en un
+**servicio de usuario**, `BTD`, en el anillo 3 (un fallo suyo acaba con él,
+no con el sistema: el núcleo suelta sus teclados y ratones y lo vuelve a
+lanzar). La pila es la de Hispa-Pentium **tal cual** (`castel/nucleo32/bt`:
+`hci.c`, `l2cap.c`, `le.c`, `intel.c`, `claves.c`, `aes.c`; la pila «no sabe
+dónde corre», `bt.h`), traída idéntica de la rama `pentium-0816`
+(6153208c) con sus pruebas (`tests/bt/`) y su núcleo de 32 (`usbbt.cas`); lo
+de 64 va aparte, en archivos nuevos.
+
+### Lo del núcleo: `usbbt64.cas` y las llamadas 620 a 629
+
+- **Los adaptadores**: cada aparato USB con una interfaz **E0/01/01** (la
+  clase de la norma Bluetooth) y sus tres extremos (interrupción de
+  entrada, granel de entrada y de salida) se queda para el Bluetooth
+  (`Usb64.DE_BT`; el vigía USB no lo suelta mientras se usa). El Intel
+  **8087:0A2A** de la Wireless 7265 del ASUS GL553VD es uno de estos (no
+  hace falta nada más: es el chip del taller para 64).
+- **Lo que llega**: un pedido siempre en marcha en cada extremo de entrada
+  (del tamaño de su paquete, como btusb); al acabar, el xHCI señala el
+  suceso del Bluetooth (`Ext.otro_aviso`, como la red por USB) y lo que ha
+  llegado va a una cola de trozos `[de][largo][octetos]` (32 KB) que lee el
+  servicio con la **623** (esperando hasta lo que diga, en ms). Lo junta la
+  pila, como en Pentium.
+- **Lo que sale** (**622**): las órdenes por el extremo 0 con la petición de
+  clase (bmRequestType 0x20), los datos ACL por el de granel (y las órdenes
+  de un Intel en su cargador, también por el de granel).
+- **Los teclados, ratones y mandos** (**624**): lo que manda la pila va al
+  núcleo **como si fuera USB**: los teclados con el protocolo de arranque
+  (lo que cambia del informe, tecla a tecla, a `Teclas64.tecla_hid`: el
+  **mapa español**, ñ, \ y @ con AltGr); los ratones por su descriptor
+  (`Hidesc64.analiza` y `lee_ratón`, o `lee_absoluto`) o el de arranque, a
+  `Raton64`; los **mandos** a `Mandos64` (`mando_nuevo`, `mando_informe`,
+  `mando_se_va`: /dev/input/jsN, como los USB). `mandos64.cas` es el de la
+  rama `h64-juegos` (a98aa383), traído **idéntico** para poder llamarlo;
+  /dev/input/js y SDL llegan al juntar esa rama (su `disp64.cas`).
+- **El servicio**: se apunta con la **620** (solo el administrador: el
+  `BTD --serie` que lanza el hilo «bt» del núcleo cuando hay un adaptador y
+  no hay servicio; tres veces seguidas como mucho); dice cómo está con la
+  **625**; atiende los pedidos de los programas (**626**, de cualquiera:
+  el núcleo pone si quien pide es administrador; **627** y **628**, del
+  servicio). La **629** da a cualquiera lo del núcleo (el servicio, los
+  adaptadores, el estado, los teclados, ratones y mandos, los informes).
+  «sinbt» en la línea del núcleo: nada; «btlog=CARPETA»: BT.LOG también ahí.
+
+### Lo de los programas: `programas/bt/` (con musl)
+
+- **BTD** (`servicio64.c`): la capa de la plataforma de la pila (el reloj
+  en centésimas, el USB por las llamadas, el azar con getrandom, los
+  nombres en UTF-8) y el bucle del servicio de Pentium. Lo suyo en
+  `/casa/.hispa/bt` (sin casa, en `/tmp/bt`: no se recuerda): **BT.INI**
+  (los emparejados, BR/EDR y BLE, con la clave cifrada y firmada:
+  XChaCha20-Poly1305 de Monocypher con la llave del equipo, **BT.LLV**),
+  **BT.LOG** (sin claves ni códigos, con las direcciones recortadas a sus
+  dos últimos octetos; con «--serie», también por la consola: las pruebas y
+  ARRANQUE.TXT). Al arrancar, BT.INI y **reconectar** a los emparejados.
+- **El firmware de Intel** (los `ibt-*` de linux-firmware: se puede repartir
+  pero no es libre) **no va en el repositorio** ni en el sistema: se busca
+  donde busca el suyo WIFID (`/casa/firmware`, `/sistema/firmware`, la
+  carpeta `firmware` y `EFI/HISPA64/firmware` de cada partición si no hay
+  cuentas, y la unidad). El **0A2A funciona con lo de su ROM** si falta su
+  parche (`ibt-hw-37.8.*.bseq`), y BT.LOG lo dice («sin parche: funciona con
+  el de su ROM»). En el VPS no está (no hay linux-firmware): la memoria del
+  ASUS va sin él.
+- **BT**, la orden (`bt.c`): `BT` (cómo está, los aparatos y lo del núcleo),
+  `BT buscar`, `BT emparejar N|dirección`, `BT conectar N`, `BT olvidar N`,
+  `BT encender|apagar`, `BT ventana` (y con «/BUSCAR»..., como en Pentium).
+  Emparejar y olvidar piden ser administrador.
+- **BLUETOOTH**, la ventana (`ventana64.c`, en el menú Inicio): con el
+  **estilo de hoy** de la oficina (`tema.h` claro y oscuro, la letra a la
+  escala de la pantalla, `ui.c`, los iconos de una tinta): la runa,
+  «Bluetooth» y el interruptor **con su palabra** (Encendido / Apagado; la
+  bola a un lado, rellena, o al otro, hueca), los botones (Buscar aparatos,
+  Emparejar, Conectar, Olvidar: lo apagado, con el texto aclarado y sin
+  borde fuerte), la lista con el **icono por su forma** (teclado, ratón,
+  mando, auriculares, teléfono, ordenador: `iconos_bt.c`, aparte para no
+  tocar `iconos.c`; al juntar pueden pasar allí), el nombre en negrita y
+  cómo está **en palabras**; el elegido con un borde grueso y una barra; y
+  al emparejar, un cuadro con **el código en grande** (las cifras ya
+  tecleadas, en negrita, subrayadas y con «✓») o, al comparar, el número y
+  «Sí, es el mismo» / «No». Nada solo por el color. Teclas: arriba/abajo,
+  Intro (emparejar o conectar), F5 (buscar), Supr (olvidar), S/N, Esc.
+  «--oscuro»/«--claro», o el de `~/.config/oficina/ajustes.txt`.
+
+### Las pruebas: `pruebas_bt64.sh` (lo llama `pruebas.sh` al final)
+
+1. En Linux, `bt_prueba`: la pila contra el modelo (`tests/bt/modelo.c`):
+   buscar, SSP (código tecleado, Just Works, comparar), el PIN de antes, SDP,
+   HID, BLE con SMP y el GATT de HID, BT.INI, reconectar, olvidar, los Intel.
+2. En QEMU (multiboot, la casa en NVMe), el adaptador de mentira por
+   usb-redir (`tests/bt/usbredir_bt.c`; QEMU ya no tiene
+   «usb-bt-dongle»): el núcleo lo ve y lanza BTD; BT buscar; emparejar el
+   teclado (el código lo teclea «la persona» del modelo), el ratón (Just
+   Works, por su descriptor) y el ratón BLE; lo que teclea el teclado llega
+   a la consola **con el mapa español** (`eco año@x\y`: el modelo teclea
+   ahora la ñ, AltGr+2 y AltGr+º); BT.LOG sin el código; BT.INI.
+3. Otra vez: se reconectan solos y el teclado teclea.
+4. La clase `intel-rom` (8087:0A2A): su versión, sin parche, con la ROM.
+
+5. El USB de siempre (un teclado y una tableta USB, sin adaptador): el
+   teclado español por el USB y ni BTD ni Bluetooth.
+
+Resultado (30/11/2026, VPS cargado: carga 20-25): **17 bien, 0 mal** (la pila
+en el anfitrión: 116 comprobaciones, 0 fallos; el modelo, 0 cosas mal hechas
+en los dos arranques). `capturas_bt64.sh` saca la ventana en claro y en
+oscuro (la lista y el código en grande) por UEFI con el mismo adaptador de
+mentira (con `IMAGEN=`, de una imagen ya hecha): en
+`Pruebas/Pendientes/Capturas/Bluetooth-64/`. La memoria del ASUS:
+`Pruebas/Pendientes/ASUS-GL553V/Hispa64-Bluetooth-1/` (la imagen de
+siempre de `imagen.sh`, sin el parche de Intel; arrancada en QEMU con la
+clase `intel-rom`: BTD, «sin parche: funciona con el de su ROM», encendido).
+
+Lo que se ha visto de paso: lo que escriben a la vez el núcleo y un programa
+por la consola se mezcla letra a letra (no es del Bluetooth; las pruebas
+miran BT.LOG para lo de antes del indicador).
+
+### Los auriculares (A2DP con SBC): el diseño (queda por hacer)
+
+No ha dado tiempo en esta tanda; así se hará:
+- **SDP**: buscar en el aparato el registro de «Audio Sink» (0x110B) y su
+  PSM de AVDTP (0x0019); en la ventana, el icono de auriculares ya sale por
+  su clase (mayor 4).
+- **AVDTP** (en `l2cap.c`, un canal más, como los de HID): DISCOVER, GET
+  CAPABILITIES (buscar un SEP de sumidero con SBC), SET CONFIGURATION (44,1
+  o 48 kHz, estéreo conjunto, 16 bloques, 8 subbandas, «loudness», el
+  bitpool que diga el aparato, entre 2 y 53), OPEN (y el segundo canal
+  L2CAP, el de los datos), START; SUSPEND y CLOSE al acabar.
+- **SBC propio** (escrito desde cero, `sbc.c`, con prueba en el anfitrión):
+  el banco de análisis de 8 subbandas (polifase de 80 coeficientes; el
+  prototipo, diseñado aquí con una ventana), los factores de escala, el
+  reparto de bits («loudness» y SNR, como dice la norma), la cuantificación
+  y la cabecera con su CRC-8 (polinomio 0x1D); las tramas, en paquetes RTP
+  (cabecera de 12 octetos y uno con cuántas tramas) del tamaño del MTU del
+  canal, al ritmo del reloj (no del ACL: con los créditos del controlador).
+- **La salida**: un aparato nuevo del sonido de Hispa-64 que la mezcla
+  (`/dev/dsp`, Hda64) pueda elegir como salida («Auriculares Bluetooth»):
+  la mezcla le da a BTD lo mezclado (una cola en el núcleo, por una llamada
+  nueva: las 620 a 629 ya están usadas; habrá que pedir otro número), con un retardo fijo de unos
+  150 ms; y al cortarse, de vuelta al altavoz.

@@ -39,17 +39,27 @@ static void nombre16(char *t, const char *n)
 	memcpy(t, n, l > 15 ? 15 : l);
 }
 
+/* [h64-discos] quién lee y escribe los sectores (DISCOS pone los suyos: la
+ * llamada 602, o imágenes en el anfitrión); NULL, la 600 */
+const h_es *disco_es;
+
 int lee_sectores(const char *disco, uint64_t lba, uint32_t n, void *d)
 {
 	char t[16];
 
+	if (disco_es)
+		return disco_es->lee(disco, lba, n, d);
 	nombre16(t, disco);
 	return hi(H_LEE, (long)t, (long)lba, n, (long)d) == (long)n ? 0 : -1;
 }
 
 int escribe_sectores(uint64_t lba, uint32_t n, const void *d)
 {
-	long r = hi(H_ESCRIBE, (long)lba, n, (long)d, 0);
+	long r;
+
+	if (disco_es)
+		return disco_es->escribe(lba, n, d);
+	r = hi(H_ESCRIBE, (long)lba, n, (long)d, 0);
 
 	if (r != (long)n) {
 		errno = r < 0 ? (int)-r : EIO;
@@ -60,7 +70,11 @@ int escribe_sectores(uint64_t lba, uint32_t n, const void *d)
 
 int ceros_sectores(uint64_t lba, uint64_t n)
 {
-	long r = hi(H_CEROS, (long)lba, (long)n, 0, 0);
+	long r;
+
+	if (disco_es)
+		return disco_es->ceros(lba, n);
+	r = hi(H_CEROS, (long)lba, (long)n, 0, 0);
 
 	if (r != (long)n) {
 		errno = r < 0 ? (int)-r : EIO;

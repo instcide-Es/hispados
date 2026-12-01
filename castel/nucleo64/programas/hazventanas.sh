@@ -24,6 +24,7 @@
 #              (instalar/hazinstalar.sh)
 #   USUARIOS, ADMIN, ENTRAR  [etapa 13] las cuentas, como administrador y la
 #              entrada en la consola (usuarios/hazusuarios.sh)
+#   DISCOS     [h64-discos] los discos: particionar y formatear (discos/haz.sh)
 # Los objetos se guardan en build/ventanas-obj (solo se rehacen los que han
 # cambiado). Con SIN_OFICINA=1, sin Pluma ni Cuentas. Sin «make -j».
 set -e
@@ -169,6 +170,8 @@ HECHOS="$HECHOS$("$AQUI/instalar/hazinstalar.sh" "$S" | tail -1 | cut -d: -f2)"
 HECHOS="$HECHOS$("$AQUI/usuarios/hazusuarios.sh" "$S" | tail -1 | cut -d: -f2)"
 # [Correo y Agenda 64] CORREO y AGENDA (correo64/hazcorreo.sh)
 HECHOS="$HECHOS$("$AQUI/correo64/hazcorreo.sh" "$S" | tail -1 | cut -d: -f2)"
+# [h64-discos] DISCOS, la ventana de los discos (discos/haz.sh)
+HECHOS="$HECHOS$("$AQUI/discos/haz.sh" "$S" | tail -1 | cut -d: -f2)"
 for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 # [accesorios 64] la Calculadora, el Reloj, el Mapa de caracteres, el Bloc de
 # notas y el Lector de PDF (accesorios/hazaccesorios.sh: ya sin lo de depurar;

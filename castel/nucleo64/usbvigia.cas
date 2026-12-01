@@ -12,7 +12,7 @@
 ; =============================================================================
 módulo Usbvigia
 
-    importar Cifras64, Es64, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Xhci64, Usb64, Usbalm64, Usbhid64, Usbred64
+    importar Cifras64, Es64, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Xhci64, Usb64, Usbalm64, Usbhid64, Usbred64, Usbbt64
 
     variable vigía: puntero a Hilo
     variable parar: bool
@@ -58,6 +58,7 @@ módulo Usbvigia
             si a <> nulo entonces
                 escribe_aparato(i)
                 escribe_clase(i)
+                escribe_bt(i)
                 escribir("\n")
             fin
             i := i + 1
@@ -65,7 +66,7 @@ módulo Usbvigia
     fin
 
     ; [etapa 6] el USB: las controladoras, lo enchufado, las clases y el vigía
-    público función prepara_usb(sin_msix: bool, sin_msi: bool)
+    público función prepara_usb(sin_msix: bool, sin_msi: bool, sin_bt_: bool)
         variable t0: nat64
         prepara_xhci(sin_msix, sin_msi)
         si xh_n = 0 entonces devolver fin
@@ -75,6 +76,7 @@ módulo Usbvigia
         mira_raíces()
         prepara_hid()
         prepara_alm()
+        prepara_bt(sin_bt_)                 ; [Bluetooth] los adaptadores (usbbt64.cas)
         escribir("USB: ", us_n, " aparatos (", us_hubs, " concentradores) en ", (ahora_ns() - t0) div 1000000, " ms\n")
         escribe_usb()
         escribe_alm()
@@ -120,6 +122,7 @@ módulo Usbvigia
                 hid_se_va(j)
                 se_va(j)
                 red_se_va(j)
+                bt_se_va(j)                 ; [Bluetooth]
                 ; [h64-archivos] una memoria: sus montajes y su disco, fuera, y el
                 ; aparato, a soltar con los demás (antes se quedaba para siempre)
                 si al_alm_ida <> 0 y aparato(j).dueño = DE_ALM entonces
@@ -140,7 +143,7 @@ módulo Usbvigia
         j := MAX_APARATOS
         mientras j > 0 hacer
             j := j - 1
-            si aparato(j) <> nulo y aparato(j).ido y aparato(j).dueño <> DE_ALM y aparato(j).dueño <> DE_RED entonces
+            si aparato(j) <> nulo y aparato(j).ido y aparato(j).dueño <> DE_ALM y aparato(j).dueño <> DE_RED y no bt_lo_usa(j) entonces
                 suelta(j)
                 uv_quitados := uv_quitados + 1
             fin
@@ -156,6 +159,7 @@ módulo Usbvigia
         escribir("\n")
         red_nuevo(i)                        ; [etapa 10] un adaptador de red (CDC-ECM)
         alm_caliente(i)                     ; [h64-archivos] una memoria USB
+        bt_nuevo(i)                         ; [Bluetooth] un adaptador Bluetooth
         ; (y si es un concentrador, lo que tenga ya se ha enumerado)
         mira_nuevos()
     fin

@@ -1,0 +1,505 @@
+; =============================================================================
+;  partes64.cas - Hispa-64, tanda 5 del plan (h64-discos; docs/64/HISPA-64.md,
+;  la sección «Discos: particionar y formatear»): lo del núcleo de DISCOS, la
+;  ventana que enseña los discos y sus particiones y deja crear, borrar,
+;  formatear (FAT32 y exFAT), hacer activa una partición y poner una tabla
+;  nueva (MBR o GPT).
+;
+;  **La llamada 602** (hispa_discos):
+;    1 INFO (v, cabe): los discos de abajo y sus particiones, 256 octetos cada
+;      uno (abajo, «ficha»): **cualquiera** (solo se dice lo que hay, nada de
+;      los archivos). Cuántos.
+;    2 TOMA (nombre): (solo uid efectivo 0, el modo administrador) el disco,
+;      para cambiarlo. Nunca el del sistema (el del arranque, el de la casa,
+;      el del sistema instalado: EPERM), ni uno con archivos abiertos (EBUSY),
+;      ni si INSTALAR tiene uno abierto, ni dos a la vez. Al tomarlo, todo lo
+;      pendiente va al disco y sus volúmenes se desmontan: desde ahí nadie
+;      más escribe en él. Lo que había en sus particiones queda **protegido**:
+;      no se deja escribir dentro (la tabla y el espacio sin usar, sí).
+;    3 PERMITE (ini, n): (quien lo tiene) se va a borrar lo de la partición
+;      que empieza en «ini» y tiene «n» sectores (formatearla): tiene que ser
+;      una de las protegidas, exacta; desde ahí se deja escribir en ella.
+;      Así, aunque DISCOS se equivoque de cuenta, nunca escribe en otra.
+;    4 ESCRIBE (lba, n, v), 5 CEROS (lba, n): sectores del disco tomado
+;      (fuera de lo protegido; si no, EPERM y se dice).
+;    6 LEE (nombre, lba, n, v): (uid 0) sectores de cualquier disco de abajo
+;      (para leer su tabla).
+;    7 SUELTA: la tabla, leída otra vez, y sus volúmenes, montados; las
+;      particiones nuevas o formateadas, de escribir (como INSTALAR); las
+;      demás, como estaban (las que eran de escribir, lo siguen siendo). También si DISCOS acaba sin soltarlo (se cierra,
+;      falla: Procesos.al_acabar_discos).
+;    8 ESTADO (v, cabe): «tomado=NOMBRE pid=N protegidas=K» (o «tomado=-»).
+;
+;  La ficha (INFO), 256 octetos: el nombre (16), el modelo del disco o lo que
+;  dice la tabla de la partición (48), los sectores, el primero (en el disco
+;  de abajo), el tamaño del sector, la clase (Discos64: D_NVME...), el disco
+;  de abajo (su número de ficha en esta lista) y el número en la tabla, la
+;  tabla (0 nada, 1 MBR, 2 GPT, 3 un volumen sin tabla), las marcas (las de
+;  Instala64.marcas_de, del disco), si se escribe, dónde está montado (32), el
+;  sistema de archivos (lo que es: «FAT32», «exFAT»...; 16), si es de solo
+;  leer, el cúmulo, los cúmulos, los libres y la etiqueta (16); el motivo de
+;  solo leer (48, si se sabe).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Partes64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Hilos64, Sinc64, Procesos, Discos64, Nodos64, Vfs64, Casa64, Instala64
+
+    constante NADA = 0xFFFFFFFF
+    constante MAX_PROT = 64
+    constante TROZO = 65536                     ; lo que se escribe de una vez (16 páginas seguidas)
+    constante FICHA = 256
+
+    variable tomado: nat32                      ; el disco de abajo (NADA: ninguno)
+    variable dueño: nat64                       ; el pid de quien lo tiene
+    variable n_prot: nat32
+    variable prot_ini, prot_fin: arreglo [MAX_PROT] de nat64        ; lo de las particiones de antes (sectores), protegido
+    variable prot_ok: arreglo [MAX_PROT] de bool                    ; permitido (se va a formatear)
+    variable prot_esc: arreglo [MAX_PROT] de bool                   ; era de escribir (lo sigue siendo después, si sigue igual)
+    variable n_hechas: nat32
+    variable hecha_ini, hecha_fin: arreglo [MAX_PROT] de nat64      ; lo escrito fuera de lo de antes (para dejar de escribir lo nuevo)
+    variable trozo: nat64                       ; las 16 páginas seguidas (física)
+    variable p_mutex: Mutex
+    variable listo: bool
+
+    función prepara(): bool
+        si listo entonces devolver trozo <> 0 fin
+        listo := cierto
+        tomado := NADA
+        trozo := pide_seguidos(16, 1)
+        al_acabar_discos := nat64(dirección(al_acabar))
+        devolver trozo <> 0
+    fin
+
+    ; (Hispa64, al arrancar) el gancho de fin de proceso, ya puesto
+    público función prepara_partes()
+        prepara()
+    fin
+
+    función pon_texto(k: nat64, t: puntero a byte, cabe: nat32)
+        variable i: nat32
+        variable q: puntero a byte
+        q := puntero(k)
+        i := 0
+        mientras t[i] <> 0 y i + 1 < cabe hacer
+            q[i] := t[i]
+            i := i + 1
+        fin
+        q[i] := 0
+    fin
+
+    función de_abajo(d: nat32): bool
+        devolver clase_dk(d) = D_NVME o clase_dk(d) = D_SATA o clase_dk(d) = D_USB
+    fin
+
+    ; el montaje del volumen d (una partición o un disco sin tabla), o NADA
+    función montaje_de(d: nat32): nat32
+        variable m: nat32
+        m := 1
+        mientras m < n_montajes hacer
+            si montajes[m].en_uso <> 0 y montajes[m].disco = d entonces devolver m fin
+            m := m + 1
+        fin
+        devolver NADA
+    fin
+
+    ; lo que es el sistema de archivos del montaje m
+    función nombre_fs(m: nat32): puntero a byte
+        si montajes[m].clase = FS_FAT entonces
+            si montajes[m].bits_fat = 12 entonces devolver "FAT12" fin
+            si montajes[m].bits_fat = 16 entonces devolver "FAT16" fin
+            devolver "FAT32"
+        fin
+        si montajes[m].clase = FS_EXFAT entonces devolver "exFAT" fin
+        si montajes[m].clase = 4 entonces devolver "NTFS" fin
+        devolver "otro"
+    fin
+
+    ; la ficha del disco (o partición) d, con su disco de abajo en la ficha «fp»
+    función llena(k: nat64, d: nat32, fp: nat32)
+        variable m: nat32
+        variable q: puntero a nat64
+        variable x: nat64
+        ceros_k(k, FICHA)
+        pon_texto(k, nombre_dk(d), 16)
+        si es_parte(d) entonces pon_texto(k + 16, tipo_dk(d), 48) sino pon_texto(k + 16, modelo_dk(d), 48) fin
+        q := puntero(k + 64)
+        q[0] := sectores_dk(d)
+        q[1] := base_dk(d)
+        q[2] := nat64(sector_dk(d)) ob (nat64(clase_dk(d)) << 32)
+        q[3] := nat64(fp) ob (nat64(núm_dk(d)) << 32)
+        x := 0
+        si escribible(d) entonces x := 1 fin
+        q[4] := nat64(tabla_dk(padre_dk(d))) ob (nat64(marcas_de(padre_dk(d))) << 32)
+        q[5] := x
+        m := montaje_de(d)
+        si m <> NADA entonces
+            pon_texto(k + 112, dirección(montajes[m].ruta[0]), 32)
+            pon_texto(k + 144, nombre_fs(m), 16)
+            q := puntero(k + 160)
+            q[0] := nat64(montajes[m].solo_leer)
+            q[1] := montajes[m].oct_cúmulo
+            q[2] := montajes[m].cúmulos
+            q[3] := montajes[m].libres
+            pon_texto(k + 192, dirección(montajes[m].etiqueta[0]), 12)
+            si montajes[m].solo_leer <> 0 entonces
+                si no escribible(d) entonces pon_texto(k + 208, "el disco no es de escribir", 48) fin
+            fin
+        fin
+    fin
+
+    ; INFO: los discos de abajo, cada uno seguido de sus particiones
+    función info_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        variable f: arreglo [32] de nat64
+        variable d, k, n, fd: nat32
+        n := 0
+        cierra_mutex(dirección(p_mutex))
+        d := 0
+        mientras d < n_dk hacer
+            si de_abajo(d) entonces
+                si nat64(n + 1) * FICHA > cabe entonces
+                    abre_mutex(dirección(p_mutex))
+                    devolver ent64(n)
+                fin
+                llena(nat64(dirección(f[0])), d, n)
+                si no copia_a(p, v + nat64(n) * FICHA, nat64(dirección(f[0])), FICHA) entonces
+                    abre_mutex(dirección(p_mutex))
+                    devolver EFAULT
+                fin
+                fd := n
+                n := n + 1
+                k := 0
+                mientras k < n_dk hacer
+                    si es_parte(k) y padre_dk(k) = d entonces
+                        si nat64(n + 1) * FICHA > cabe entonces
+                            abre_mutex(dirección(p_mutex))
+                            devolver ent64(n)
+                        fin
+                        llena(nat64(dirección(f[0])), k, fd)
+                        si no copia_a(p, v + nat64(n) * FICHA, nat64(dirección(f[0])), FICHA) entonces
+                            abre_mutex(dirección(p_mutex))
+                            devolver EFAULT
+                        fin
+                        n := n + 1
+                    fin
+                    k := k + 1
+                fin
+            fin
+            d := d + 1
+        fin
+        abre_mutex(dirección(p_mutex))
+        devolver ent64(n)
+    fin
+
+    ; el disco de abajo de ese nombre (16 octetos del programa), o NADA
+    función disco_de(p: puntero a Proceso, v: nat64): nat32
+        variable t: arreglo [17] de byte
+        variable d: nat32
+        si no copia_de(p, nat64(dirección(t[0])), v, 16) entonces devolver NADA fin
+        t[16] := 0
+        d := busca_dk(dirección(t[0]))
+        si d = NADA entonces devolver NADA fin
+        si no de_abajo(d) entonces devolver NADA fin
+        devolver d
+    fin
+
+    ; ¿sigue vivo quien lo tiene? (si no, se suelta: lo pide otro)
+    función mira_dueño()
+        si tomado <> NADA y no pid_vivo(dueño) entonces suelta_() fin
+    fin
+
+    ; TOMA
+    función toma_(p: puntero a Proceso, nombre: nat64): ent64
+        variable d, k, x, n: nat32
+        variable r: ent64
+        mira_dueño()
+        si tomado <> NADA entonces devolver EBUSY fin
+        si abierto <> NADA entonces devolver EBUSY fin          ; (Instala64: INSTALAR tiene uno)
+        d := disco_de(p, nombre)
+        si d = NADA entonces devolver ENOENT fin
+        x := marcas_de(d)
+        si x yb (1 ob 2 ob 16) <> 0 entonces
+            escribir("Discos: ", nombre_dk(d), " es el del sistema: no se cambia\n")
+            devolver EPERM
+        fin
+        si x yb 4 <> 0 entonces devolver EBUSY fin
+        r := vfs_sync()
+        si r < 0 entonces devolver r fin
+        si marcas_de(d) yb 4 <> 0 entonces devolver EBUSY fin
+        ; lo de antes, protegido
+        n_prot := 0
+        k := 0
+        mientras k < n_dk hacer
+            si es_parte(k) y padre_dk(k) = d entonces
+                si n_prot >= MAX_PROT entonces devolver EINVAL fin
+                prot_ini[n_prot] := base_dk(k)
+                prot_fin[n_prot] := base_dk(k) + sectores_dk(k)
+                prot_ok[n_prot] := falso
+                prot_esc[n_prot] := escribible(k)
+                n_prot := n_prot + 1
+            fin
+            k := k + 1
+        fin
+        si tabla_dk(d) = 3 entonces
+            ; (un volumen sin tabla: el disco entero)
+            prot_ini[n_prot] := 0
+            prot_fin[n_prot] := sectores_dk(d)
+            prot_ok[n_prot] := falso
+            prot_esc[n_prot] := escribible(d)
+            n_prot := n_prot + 1
+        fin
+        n := desmonta_disco(d)
+        cb_olvida(d)
+        tomado := d
+        tomado1 := d + 1
+        dueño := p.id
+        n_hechas := 0
+        escribir("Discos: ", nombre_dk(d), " tomado para cambiarlo (", n, " volúmenes desmontados; ", n_prot, " protegidos)\n")
+        devolver 0
+    fin
+
+    ; PERMITE: la partición [ini, ini + n), protegida, se va a formatear
+    función permite_(ini: nat64, n: nat64): ent64
+        variable i: nat32
+        i := 0
+        mientras i < n_prot hacer
+            si prot_ini[i] = ini y prot_fin[i] = ini + n entonces
+                prot_ok[i] := cierto
+                escribir("Discos: ", nombre_dk(tomado), ": se deja escribir en lo de la partición de los sectores ", ini, " a ", ini + n - 1, "\n")
+                devolver 0
+            fin
+            i := i + 1
+        fin
+        devolver ENOENT
+    fin
+
+    ; ¿se deja escribir [lba, lba + n)?
+    función se_deja(lba: nat64, n: nat64): bool
+        variable i: nat32
+        si lba + n > sectores_dk(tomado) o lba + n < lba entonces devolver falso fin
+        i := 0
+        mientras i < n_prot hacer
+            si no prot_ok[i] y lba < prot_fin[i] y lba + n > prot_ini[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; lo escrito (para dejar de escribir lo que salga ahí al soltarlo)
+    función apunta(lba: nat64, n: nat64)
+        variable i: nat32
+        i := 0
+        mientras i < n_hechas hacer
+            si lba <= hecha_fin[i] y lba + n >= hecha_ini[i] entonces
+                si lba < hecha_ini[i] entonces hecha_ini[i] := lba fin
+                si lba + n > hecha_fin[i] entonces hecha_fin[i] := lba + n fin
+                devolver
+            fin
+            i := i + 1
+        fin
+        si n_hechas < MAX_PROT entonces
+            hecha_ini[n_hechas] := lba
+            hecha_fin[n_hechas] := lba + n
+            n_hechas := n_hechas + 1
+        fin
+    fin
+
+    ; ESCRIBE (v del programa) o CEROS (v = 0)
+    función escribe_(p: puntero a Proceso, lba: nat64, n: nat64, v: nat64, con_ceros: bool): ent64
+        variable sec, x, hecho: nat64
+        si tomado = NADA o dueño <> p.id entonces devolver EBADF fin
+        si no se_deja(lba, n) entonces
+            escribir("Discos: ¡se quería escribir en lo de una partición de antes (sectores ", lba, " a ", lba + n - 1, ")! No se deja.\n")
+            devolver EPERM
+        fin
+        sec := nat64(sector_dk(tomado))
+        si sec = 0 o sec > TROZO entonces devolver EIO fin
+        hecho := 0
+        si con_ceros entonces ceros_k(virt(trozo), TROZO) fin
+        mientras hecho < n hacer
+            x := n - hecho
+            si x * sec > TROZO entonces x := TROZO div sec fin
+            si no con_ceros entonces
+                si no copia_de(p, virt(trozo), v + hecho * sec, x * sec) entonces devolver EFAULT fin
+            fin
+            si no es_instala(tomado, lba + hecho, x, trozo, cierto) entonces devolver EIO fin
+            hecho := hecho + x
+        fin
+        apunta(lba, n)
+        cb_olvida(tomado)
+        devolver ent64(hecho)
+    fin
+
+    ; LEE: n sectores de cualquier disco de abajo (uid 0)
+    función lee_(p: puntero a Proceso, nombre: nat64, lba: nat64, n: nat64, v: nat64): ent64
+        variable d: nat32
+        variable sec, x, hecho: nat64
+        d := disco_de(p, nombre)
+        si d = NADA entonces devolver ENOENT fin
+        sec := nat64(sector_dk(d))
+        si sec = 0 o sec > TROZO entonces devolver EIO fin
+        si lba + n > sectores_dk(d) o lba + n < lba entonces devolver EINVAL fin
+        hecho := 0
+        mientras hecho < n hacer
+            x := n - hecho
+            si x * sec > TROZO entonces x := TROZO div sec fin
+            si no es_directo(d, lba + hecho, x, trozo, falso) entonces devolver EIO fin
+            si no copia_a(p, v + hecho * sec, virt(trozo), x * sec) entonces devolver EFAULT fin
+            hecho := hecho + x
+        fin
+        devolver ent64(hecho)
+    fin
+
+    ; ¿lo de la partición k es nuevo o se ha formateado? (si no, como estaba)
+    función tocada(k: nat32): bool
+        variable i: nat32
+        variable a, b: nat64
+        a := base_dk(k)
+        b := a + sectores_dk(k)
+        i := 0
+        mientras i < n_prot hacer
+            si prot_ini[i] = a y prot_fin[i] = b entonces
+                si prot_esc[i] entonces devolver cierto fin
+                si no prot_ok[i] entonces devolver falso fin
+                i := n_prot     ; (permitida: de escribir si se ha escrito en ella, como una nueva)
+            fin
+            i := i + 1
+        fin
+        ; (una partición nueva, o la permitida: de escribir si se ha escrito algo en ella, el formato)
+        i := 0
+        mientras i < n_hechas hacer
+            si hecha_ini[i] < b y hecha_fin[i] > a entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; SUELTA (también al acabar quien lo tenía)
+    función suelta_(): ent64
+        variable d, k, n, m: nat32
+        si tomado = NADA entonces devolver EBADF fin
+        d := tomado
+        vacía_abajo_(d)
+        relee_tabla(d)
+        k := 0
+        mientras k < n_dk hacer
+            si es_parte(k) y padre_dk(k) = d y tocada(k) entonces deja_escribir_parte(k) fin
+            k := k + 1
+        fin
+        n := remonta_disco(d)
+        si tabla_dk(d) = 3 entonces
+            si n_hechas > 0 entonces deja_escribir_parte(d) fin
+            si monta_volumen(d) entonces n := n + 1 fin
+        fin
+        ; (los montajes de lo que se ha formateado, de escribir; los demás, como el disco)
+        m := 1
+        mientras m < n_montajes hacer
+            si montajes[m].en_uso <> 0 y montajes[m].disco <> NADA entonces
+                si padre_dk(montajes[m].disco) = d entonces
+                    si escribible(montajes[m].disco) entonces montajes[m].solo_leer := 0 sino montajes[m].solo_leer := 1 fin
+                fin
+            fin
+            m := m + 1
+        fin
+        escribir("Discos: ", nombre_dk(d), " suelto: la tabla, leída otra vez; ", n, " volúmenes montados\n")
+        tomado := NADA
+        tomado1 := 0
+        dueño := 0
+        n_prot := 0
+        n_hechas := 0
+        devolver ent64(n)
+    fin
+
+    función vacía_abajo_(d: nat32)
+        cb_vacía(d)
+        cb_olvida(d)
+    fin
+
+    ; (Procesos.cierra_todos) el que lo tenía se acaba sin soltarlo
+    público función al_acabar(pid: nat64, nada: nat64)
+        si tomado = NADA o dueño <> pid entonces devolver fin
+        cierra_mutex(dirección(p_mutex))
+        si tomado <> NADA y dueño = pid entonces
+            escribir("Discos: el programa que tenía ", nombre_dk(tomado), " se ha acabado sin soltarlo: se suelta\n")
+            suelta_()
+        fin
+        abre_mutex(dirección(p_mutex))
+    fin
+
+    ; ESTADO
+    función estado_(p: puntero a Proceso, v: nat64, cabe: nat64): ent64
+        variable t: arreglo [160] de byte
+        variable x: nat32
+        t[0] := 0
+        junta(dirección(t[0]), "tomado=", 160)
+        si tomado <> NADA entonces
+            junta(dirección(t[0]), nombre_dk(tomado), 160)
+            junta(dirección(t[0]), " pid=", 160)
+            junta_n(dirección(t[0]), dueño, 160)
+            junta(dirección(t[0]), " protegidas=", 160)
+            junta_n(dirección(t[0]), nat64(n_prot), 160)
+        sino
+            junta(dirección(t[0]), "-", 160)
+        fin
+        junta(dirección(t[0]), "\n", 160)
+        x := largo(dirección(t[0]))
+        si nat64(x) > cabe entonces x := nat32(cabe) fin
+        si no copia_a(p, v, nat64(dirección(t[0])), nat64(x)) entonces devolver EFAULT fin
+        devolver ent64(x)
+    fin
+
+    función junta(a: puntero a byte, b: puntero a byte, cabe: nat32)
+        variable i, j: nat32
+        i := 0
+        mientras a[i] <> 0 hacer i := i + 1 fin
+        j := 0
+        mientras b[j] <> 0 y i + 1 < cabe hacer
+            a[i] := b[j]
+            i := i + 1
+            j := j + 1
+        fin
+        a[i] := 0
+    fin
+
+    función junta_n(a: puntero a byte, v: nat64, cabe: nat32)
+        variable t: arreglo [24] de byte
+        variable i: nat32
+        i := 23
+        t[i] := 0
+        i := i - 1
+        t[i] := byte('0' + v mod 10)
+        v := v div 10
+        mientras v > 0 hacer
+            i := i - 1
+            t[i] := byte('0' + v mod 10)
+            v := v div 10
+        fin
+        junta(a, dirección(t[i]), cabe)
+    fin
+
+    ; ---- la llamada 602 ----
+    público función hispa_discos(p: puntero a Proceso, op: nat64, a: nat64, b: nat64, c: nat64, d: nat64): ent64
+        variable r: ent64
+        variable qué: nat16
+        si no prepara() entonces devolver ENOMEM fin
+        qué := nat16(op yb 0xFFFF)
+        si qué = 1 entonces devolver info_(p, a, b) fin
+        si qué <> 8 y p.euid <> 0 entonces devolver EPERM fin
+        cierra_mutex(dirección(p_mutex))
+        según qué
+            caso 2: r := toma_(p, a)
+            caso 3:
+                si tomado = NADA o dueño <> p.id entonces r := EBADF sino r := permite_(a, b) fin
+            caso 4: r := escribe_(p, a, b, c, falso)
+            caso 5: r := escribe_(p, a, b, 0, cierto)
+            caso 6: r := lee_(p, a, b, c, d)
+            caso 7:
+                si tomado = NADA o dueño <> p.id entonces r := EBADF sino r := suelta_() fin
+            caso 8: r := estado_(p, a, b)
+            si no: r := EINVAL
+        fin
+        abre_mutex(dirección(p_mutex))
+        devolver r
+    fin
+
+fin Partes64.

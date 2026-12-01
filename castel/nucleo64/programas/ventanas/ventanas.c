@@ -230,6 +230,10 @@ static struct {
 	{ "Seguridad", "/SEGURIDAD=--ventana" },
 	/* [juegos] los juegos y las consolas (el paquete «juegos»: JUEGOS los elige) */
 	{ "Juegos", "/JUEGOS" },
+	/* [h64-discos] los discos: particionar y formatear */
+	{ "Discos (particiones y formato)", "/DISCOS" },
+	/* [Bluetooth] la ventana del Bluetooth (BLUETOOTH) */
+	{ "Bluetooth", "/BLUETOOTH" },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))

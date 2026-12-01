@@ -7,7 +7,7 @@
 ;  tanda NVIDIAD es la sonda: quién es la tarjeta, cómo está, su VBIOS (y
 ;  FWSEC dentro) y el firmware GSP, sin tocar nada (solo el bit de la sombra
 ;  de la ROM, y como estaba). Lo que necesita del núcleo, por la **llamada
-;  620** (hispa_nvidia):
+;  630** (hispa_nvidia; [0.14] antes la 620, que es del Bluetooth):
 ;   - apuntarse como el servicio (uno, del administrador);
 ;   - leer la configuración PCI y escribir la del aparato tomado (sin mover
 ;     sus BAR ni su ROM; y sin quitarle la memoria: es la pantalla);
@@ -74,7 +74,7 @@ módulo Nvidia64
         devolver con_edu y fab_de(i) = 0x1234 y apa_de(i) = 0x11E8
     fin
 
-    ; ---- la llamada 620 ----
+    ; ---- la llamada 630 ----
     ; 1 apuntarse; 2 leer la configuración PCI (bus, dispositivo << 3 |
     ; función, registro); 3 escribirla (la del tomado: registro, valor); 4 la
     ; NVIDIA k-ésima (k) -> bus << 8 | dispositivo << 3 | función; 5 tomarla
