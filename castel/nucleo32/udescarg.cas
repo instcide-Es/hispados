@@ -294,7 +294,7 @@ módulo Udescarg
             fin
         fin
         escritos := escritos + n
-        si cuelga_en <> 0 y escritos >= cuelga_en entonces
+        si cuelga_en <> 0 y escritos >= cuelga_en y escritos - n < cuelga_en entonces    ; (al pasar de ahí en esta vez: no al seguir desde más allá)
             ; (las pruebas, CUELGA.PRU) como una llamada a la red que no vuelve:
             ; ni avance, ni «Cancelar»; solo PAQUETES (que lo vigila) lo acaba
             mientras cierto hacer dormir(100) fin

@@ -334,7 +334,7 @@ if [ -n "$t0" ] && [ -n "$t1" ] && [ "${ms:-99999}" -ge 0 ] && [ "${ms:-99999}" 
   ok "«Cancelar» (Esc) con la descarga parada (el servidor callado): la conexión se corta en $ms ms (menos de 2 s)"
 else ko "«Cancelar» no corta la descarga parada a tiempo (pulsado: ${t0:-?}; el servidor ve el cierre: ${t1:-nunca})"; sed 's/^/        /' $K/srv/servidos; fi
 miracap "«Sin instalar»: los dos paquetes grandes del servidor" k1 negrita 370 120 530 140 "Sin instalar (2)" negrita 40 170 200 230 grande
-miracap "instalando: «Bajando ... GRANDE.HPQ» se queda en la mitad (el servidor callado), con «Cancelar»" k2 negrita 150 250 650 300 "Bajando" negrita 150 250 650 300 "GRANDE.HPQ:" texto 150 300 650 345 "Cancelar"
+miracap "instalando: el servidor callado a la mitad: «Esperando datos (N s) de GRANDE.HPQ» (DESCARGA-VIVA: no «Bajando» quieto), con «Cancelar»" k2 negrita 150 250 650 300 "Esperando datos" negrita 150 250 650 300 "GRANDE.HPQ:" texto 150 300 650 345 "Cancelar"
 miracap "tras «Cancelar», la ventana dice que se ha cancelado y que todo queda como estaba" k3 texto 0 530 800 560 "cancelado: lo tra" negrita 370 120 530 140 "Sin instalar (2)"
 miracap "y responde: se mueve por la lista" k4 distinto 12 190 770 50 $G/k3.ppm
 mira "y, del menú Inicio, «Reiniciar» reinicia (la ventana se cierra sola)" "^escritorio: reiniciar$"
@@ -426,7 +426,8 @@ head -c 40000 /dev/urandom > $K/f09/GRANDE.DAT; head -c 30000 /dev/urandom > $K/
 cp $K/sis.img $K/sv.img
 mmd -i $K/sv.img ::DATOS && mcopy -i $K/sv.img $K/f09/GRANDE.DAT $K/f09/GRANDE2.DAT ::DATOS/ && mcopy -i $K/sv.img $K/f09/GRANDE.PQI $K/f09/GRANDE2.PQI ::HISPA/PAQUETES/ \
   || { ko "(DESCARGA-VIVA) no se hace el disco con la 0.9"; return; }
-# 7a. el 3 % y un RST; luego el resto, con Range
+# 7a. el 3 % y un RST (lo que llega antes del RST es menos: el RST se lleva lo que
+# aún iba por el camino); luego el resto, con Range
 arranca_servidor
 cp $K/sv.img $K/v1.img
 ESCRIBE=1 SATA=$K/v1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
@@ -434,9 +435,9 @@ ESCRIBE=1 SATA=$K/v1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $A
 tr -d '\r' < $K/v1.sal > $K/v1.txt
 S=$K/v1.txt
 mira "(DESCARGA-VIVA) ACTUALIZA, el servidor corta al 3 % con un RST (como nginx al Acer): otra vez, el resto con Range, el SHA-256 del catálogo cuadra y los dos al día" \
-  "(a medias: 9[0-9]* octetos)\.$" "^Otra vez (el intento 2 de 5)\.\.\.$" "^Se sigue desde el octeto 9[0-9]* (de 3000[0-9]*)" "^Se sigue desde el octeto 7[0-9]* (de 2500[0-9]*)" \
+  "(a medias: [1-9][0-9]* octetos)\.$" "^Otra vez (el intento 2 de 5)\.\.\.$" "^Se sigue desde el octeto [1-9][0-9]* (de 3000[0-9]*)" "^Se sigue desde el octeto [1-9][0-9]* (de 2500[0-9]*)" \
   "^  instalado grande 1\.0$" "^  instalado grande2 1\.0$" "^  grande  *1\.0 " "^  grande2  *1\.0 "
-if [ "$(grep -c '^/corta3/pentium/GRANDE.HPQ bytes=9[0-9]*-$' $K/srv/pedidos)" = 1 ] && [ "$(grep -c '^/corta3/pentium/GRANDE2.HPQ bytes=7[0-9]*-$' $K/srv/pedidos)" = 1 ] \
+if [ "$(grep -c '^/corta3/pentium/GRANDE.HPQ bytes=[1-9][0-9]*-$' $K/srv/pedidos)" = 1 ] && [ "$(grep -c '^/corta3/pentium/GRANDE2.HPQ bytes=[1-9][0-9]*-$' $K/srv/pedidos)" = 1 ] \
   && saca $K/v1.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT && saca $K/v1.img DATOS/GRANDE2.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE2.DAT \
   && ! mdir -/ -b -i $K/v1.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | grep -q 'HPQ\|PAR\|PAI\|PAS' && sano $K/v1.img; then
   ok "(DESCARGA-VIVA) una vez entero y otra el resto («Range: bytes=N-») cada uno; lo instalado, igual octeto a octeto; BAJADAS sin restos y el disco sano"
@@ -470,6 +471,8 @@ else ko "(DESCARGA-VIVA) con el que no acaba, el disco no queda como toca"; fi
 # 7d. DESCARGA parada sin decir nada (CUELGA.PRU): PAQUETES lo nota a los 45 s y la vuelve a lanzar
 arranca_servidor
 cp $K/sv.img $K/v4.img
+# (DESCARGA no puede borrar CUELGA.PRU de \HISPA\PAQUETES: se para solo al pasar de los
+# 500000 en esa vez; la que sigue desde más allá, no)
 printf '500000 GRANDE.HPQ' > $K/CUELGA.PRU
 mcopy -i $K/v4.img $K/CUELGA.PRU ::HISPA/PAQUETES/
 ESCRIBE=1 SATA=$K/v4.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="$NIC" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":pausa 2" \
@@ -481,7 +484,7 @@ mira "(DESCARGA-VIVA) DESCARGA se queda parada sin decir nada (como una llamada 
   "^paquetes: DESCARGA lleva 45 s parada sin decir nada (¿la red se ha quedado colgada?): se vuelve a lanzar y sigue donde iba (intento 2 de 5)$" \
   "^DESCARGAR: se sigue con lo bajado otra vez (5[0-9]* octetos, de C:.HISPA.PAQUETES.BAJADAS.GRANDE\.PAR)\.$" "^  instalado grande 1\.0$" "^  instalado grande2 1\.0$"
 if [ "$(grep -c '^/pentium/GRANDE.HPQ bytes=5[0-9]*-$' $K/srv/pedidos)" = 1 ] && saca $K/v4.img DATOS/GRANDE.DAT $K/x.bin && cmp -s $K/x.bin $K/f/GRANDE.DAT \
-  && ! mdir -/ -b -i $K/v4.img ::HISPA/PAQUETES 2> /dev/null | grep -q 'CUELGA' && sano $K/v4.img; then
+  && sano $K/v4.img; then
   ok "(DESCARGA-VIVA) el resto, pedido con Range desde donde se quedó; lo instalado igual octeto a octeto; el disco sano"
 else ko "(DESCARGA-VIVA) tras la DESCARGA parada no queda bien:"; grep '^/pentium/GRANDE' $K/srv/pedidos | sed 's/^/        /'; fi
 # 7e. la ventana: «Reintentando (2 de 5)» a la vista (el servidor corta al 3 % y calla 10 s antes del resto)
