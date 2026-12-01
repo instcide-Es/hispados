@@ -4232,6 +4232,27 @@ núcleo) y un fallo de la red acaba con el servicio, no con el sistema.
   la tarjeta de red
 ```
 
+**El hueco de un pedido se coge de una vez (0.8.18).** El cartero guarda
+cada pedido en un «hueco» (16) hasta que el servicio contesta. Hasta la
+0.8.17 el hueco seguía «libre» mientras el programa lo llenaba (se copian
+hasta 8 K, con las interrupciones puestas): si el reloj cambiaba de tarea
+justo ahí y otro programa pedía algo, cogía **el mismo hueco**, y los dos
+pedidos se mezclaban. Con el cable no pasaba (pide un programa a la vez);
+con el Wi-Fi, `WIFI.BIN` pide sin parar (le pasa las tramas a `RED.BIN` por
+la 90) a la vez que `DESCARGA` lee su conexión, y en una descarga de decenas
+de megas acababa pasando: uno de los dos se quedaba esperando para siempre
+(`DESCARGA`: «Bajando ESCBASE.HPQ: 2 %» sin fin y sin poder cancelar; o
+`WIFI.BIN`: «el Wi-Fi se ha bloqueado») y `RED.BIN` recibía un pedido sin
+pies ni cabeza, daba por ido a `WIFI.BIN` («RED.BIN ya no conoce este
+Wi-Fi»), bajaba el enlace y cortaba la conexión (RST). Era lo que dejaba a
+medias las firmas del Escudo (21 y 25 MB) en el Acer One 10 por Wi-Fi, y
+solo eso: lo demás mide menos de 2 MB. Ahora el hueco se marca
+«llenándose» con las interrupciones quitadas, antes de copiar nada; al
+servicio no se le da un pedido cuyo dueño se haya ido mientras se copiaba, y
+los huecos de una tarea que acaba quedan libres. Lo prueba la parte 70
+(`SOLO=wifitcp`, `castel/pruebas_wifitcp.sh`): 40 MB con pérdidas por el
+Wi-Fi simulado y 20 MB con la RTL8723BS contra su modelo.
+
 **Lo que pone el núcleo** (`red.cas`, módulo `Red`; las llamadas, de la 90 a la
 98: otra sesión usa de la 110 en adelante):
 

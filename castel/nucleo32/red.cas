@@ -95,6 +95,7 @@ módulo Red
     constante H_PEDIDO = 1                      ; esperando a que el servicio lo coja
     constante H_EN_SERVICIO = 2                 ; lo tiene el servicio
     constante H_RESPONDIDO = 3
+    constante H_LLENANDO = 4                    ; (0.8.18) cogido por un programa, que aún lo está llenando (pedir)
     constante AVISO_ACABÓ = 0xFFFF              ; (la orden de un aviso: ha acabado la tarea tal)
     constante AVISO_PREFERIR = 0xFFFE           ; (WIFI) el escritorio (Configuración) pide Cable, Wi-Fi o Automático: cab[1]
     constante ZONA_INICIO = 0xA0000000          ; donde ve el servicio la memoria de DMA y los registros
@@ -270,14 +271,35 @@ módulo Red
         si largo > MAX_DATOS o c > 0x10000000 entonces devolver NO_VALE fin
         si largo > 0 y no puede(b, largo, falso) entonces devolver NO_VALE fin
         si c > 0 y no puede(b, c, cierto) entonces devolver NO_VALE fin
+        ; (0.8.18, el Acer One 10: las firmas del Escudo, 21 MB por el Wi-Fi,
+        ; se quedaban a medias para siempre) el hueco se COGE con las
+        ; interrupciones quitadas y ya no está libre mientras se llena. Antes
+        ; seguía «libre» hasta el final (tras copiar hasta 8 K): si el reloj
+        ; cambiaba de tarea en medio, otro programa cogía EL MISMO hueco, y
+        ; los dos pedidos se mezclaban. Con el cable solo pide un programa a
+        ; la vez (DESCARGA); con el Wi-Fi, WIFI.BIN pide sin parar (las tramas,
+        ; por la 90) a la vez que DESCARGA: en una descarga larga acababa
+        ; pasando. Uno de los dos se quedaba esperando para siempre (DESCARGA:
+        ; «Bajando... 2 %» sin fin, ni Cancelar; o WIFI.BIN: «el Wi-Fi se ha
+        ; bloqueado»), y RED.BIN recibía un pedido sin pies ni cabeza, daba
+        ; por ido a WIFI.BIN y cortaba las conexiones
+        bi := sin_interrupciones()
         h := nulo
         para i desde 0 hasta MAX_HUECOS - 1 hacer
             si h = nulo y huecos[i].estado = H_LIBRE entonces h := dirección(huecos[i]) fin
         fin
+        si h <> nulo entonces
+            h.estado := H_LLENANDO
+            h.tarea := actual                   ; (ya es de esta tarea: acabó() suelta los de la que acaba)
+        fin
+        reponer(bi)
         si h = nulo entonces devolver SIN_MEMORIA fin
         si h.datos = nulo entonces
             h.datos := reservar(MAX_DATOS)
-            si h.datos = nulo entonces devolver SIN_MEMORIA fin
+            si h.datos = nulo entonces
+                h.estado := H_LIBRE
+                devolver SIN_MEMORIA
+            fin
         fin
         para i desde 0 hasta 7 hacer h.cab[i] := cab[i] fin
         si largo > 0 entonces copiar_memoria(h.datos, puntero(b), largo) fin
@@ -365,6 +387,10 @@ módulo Red
                     p.largo := h.largo
                     para i desde 0 hasta 7 hacer p.cab[i] := h.cab[i] fin
                     si h.largo > 0 entonces copiar_memoria(puntero(a + tamaño(Pedido_red)), h.datos, h.largo) fin
+                    ; (0.8.18) si quien pedía se ha ido mientras se copiaba (Ctrl+C,
+                    ; o se le ha acabado) y el hueco ya es de otro pedido, lo copiado
+                    ; es mezcla: no se da (el nuevo se cogerá en la vuelta siguiente)
+                    si h.estado <> H_EN_SERVICIO o h.serie <> p.serie entonces devolver 0 fin
                     devolver 1
                 fin
             fin
@@ -687,6 +713,13 @@ módulo Red
             reponer(bi)
             devolver
         fin
+        ; (0.8.18) los huecos que tuviera a medias (no debería: quien pide sale
+        ; de pedir() soltando el suyo; por si se le acaba de otra manera), libres
+        bi := sin_interrupciones()
+        para i desde 0 hasta MAX_HUECOS - 1 hacer
+            si huecos[i].estado <> H_LIBRE y huecos[i].tarea = t entonces huecos[i].estado := H_LIBRE fin
+        fin
+        reponer(bi)
         para d desde A_RED hasta A_WIFI hacer      ; (WIFI) también el servicio Wi-Fi
             para i desde 0 hasta MAX_TAREAS - 1 hacer
                 si usaron[d * MAX_TAREAS + i] = t.id entonces
