@@ -199,6 +199,7 @@ static int forma_puntero;
 static int inicio_abierto, inicio_sel = -1;
 static struct {
 	const char *nombre, *ruta;
+	int icono;		/* [h64-termo] el suyo en el menú (I_*: 0, ninguno) */
 } progs[] = {
 	/* [etapa 10 h] Ladybird con ventana (NAVEGADOR, en la imagen con el navegador) */
 	{ "Navegador (páginas web)", "/NAVEGADOR" },
@@ -234,10 +235,16 @@ static struct {
 	{ "Discos (particiones y formato)", "/DISCOS" },
 	/* [Bluetooth] la ventana del Bluetooth (BLUETOOTH) */
 	{ "Bluetooth", "/BLUETOOTH" },
+	/* [h64-termo] el Termómetro (programas/termo) y ClicGest como aplicación
+	 * web: NAVEGADOR en su ventana, sin barras (--app) */
+	{ "Termómetro (temperaturas y salud)", "/TERMO", 1 },
+	{ "ClicGest", "/NAVEGADOR=--app=https://clicgest.es/", 2 },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
 static int prog_hay[N_PROGS];
+#define ICONO_TERMO 1
+#define ICONO_CLICGEST 2
 #define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
 #define I_CONSOLA (N_PROGS + 1)
 #define I_SISTEMA (N_PROGS + 2)		/* [etapa 12] «Instalar…» o «Actualizar…», en la cabecera */
@@ -1211,6 +1218,38 @@ static int inicio_y(void)
 	return AL - BARRA - 8 - inicio_paso() * inicio_filas() - 48;
 }
 
+/* [h64-termo] los iconos del menú Inicio (de una tinta y un acento, vectoriales;
+ * en (cx, cy) el centro, 20 puntos): el Termómetro (un termómetro con su bulbo)
+ * y ClicGest (su flecha que pulsa, en blanco sobre su verde, con las ondas) */
+static void icono_inicio(int ic, int cx, int cy, int sel)
+{
+	u32 tinta = sel ? 0xFFFFFF : 0x1A1E24;
+
+	if (ic == ICONO_TERMO) {
+		lz_redondeado(&L, cx - 3, cy - 9, 7, 14, 3, tinta);
+		lz_rect(&L, cx - 1, cy - 7, 3, 10, sel ? C_MENU_SEL : 0xFFFFFF);
+		lz_circulo(&L, cx * 16 + 8, (cy + 6) * 16, 5 * 16, tinta);
+		lz_circulo(&L, cx * 16 + 8, (cy + 6) * 16, 3 * 16, 0xD0342C);
+		lz_rect(&L, cx - 1, cy - 2, 3, 6, 0xD0342C);
+		lz_rect(&L, cx + 5, cy - 7, 3, 1, tinta);
+		lz_rect(&L, cx + 5, cy - 4, 3, 1, tinta);
+		lz_rect(&L, cx + 5, cy - 1, 3, 1, tinta);
+	} else if (ic == ICONO_CLICGEST) {
+		int f[] = { 0, 0, 0, 10, 3, 7, 5, 12, 7, 11, 5, 6, 9, 6 }, i;
+
+		lz_redondeado(&L, cx - 10, cy - 10, 20, 20, 5, 0x1E9E4A);
+		if (sel)
+			lz_marco_redondeado(&L, cx - 10, cy - 10, 20, 20, 5, 0xFFFFFF);
+		for (i = 0; i < 14; i += 2) {
+			f[i] = (cx - 4 + f[i]) * 16;
+			f[i + 1] = (cy - 6 + f[i + 1]) * 16;
+		}
+		lz_poligono(&L, f, 7, 0xFFFFFF);
+		lz_rect(&L, cx + 4, cy - 8, 1, 3, 0xFFFFFF);
+		lz_rect(&L, cx + 6, cy - 7, 1, 4, 0xFFFFFF);
+	}
+}
+
 static void pinta_inicio(void)
 {
 	int x = 4, y = inicio_y(), an = 300, al = AL - BARRA - y, k, n = 0, p = inicio_paso();
@@ -1253,10 +1292,14 @@ static void pinta_inicio(void)
 		if (inicio_sel == k) {
 			lz_rect(&L, x + 4, y, an - 8, p - 4, C_MENU_SEL);
 			lz_rect(&L, x + 4, y, 4, p - 4, 0xFFFFFF);
-			lz_ui_negrita(&L, x + 18, y + (p - 4) / 2 + 5, t, 0xFFFFFF);
-		} else {
-			lz_ui(&L, x + 18, y + (p - 4) / 2 + 5, t, 0x1A1E24);
 		}
+		/* [h64-termo] el icono, si lo tiene, a la izquierda; el texto, siempre en x + 40 */
+		if (k < N_PROGS && progs[k].icono)
+			icono_inicio(progs[k].icono, x + 26, y + (p - 4) / 2, inicio_sel == k);
+		if (inicio_sel == k)
+			lz_ui_negrita(&L, x + 40, y + (p - 4) / 2 + 5, t, 0xFFFFFF);
+		else
+			lz_ui(&L, x + 40, y + (p - 4) / 2 + 5, t, 0x1A1E24);
 		y += p;
 		n++;
 	}

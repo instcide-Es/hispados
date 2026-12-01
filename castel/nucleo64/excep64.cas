@@ -248,7 +248,9 @@ módulo Excep64
         fin
         ; [etapa 3] un fallo de página con red: se vuelve adonde diga el procesador
         c := yo_si_hay()
-        si n = 14 y c <> nulo entonces
+        ; [h64-termo] y la excepción 13 con red (Termo64: rdmsr de un MSR que
+        ; el procesador no tiene)
+        si (n = 14 o n = 13) y c <> nulo entonces
             si c.red <> 0 entonces
                 c.fallo := c2
                 pon64(d, c.red)

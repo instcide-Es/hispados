@@ -10520,3 +10520,82 @@ programas dentro de la pantalla, y en el intérprete «eco Año ñ \ @ €»
   (de `h64-estable`).
 - En el E14: instalar `poppler-utils`, `qpdf` e `imagemagick` (y correr la
   batería como root o con `uidmap`) para que esas pruebas cuenten allí.
+
+## 53. El Termómetro 64 y ClicGest como aplicación web (tanda 8, rama `h64-termo`, 01/12/2026)
+
+La tanda 8 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64:
+el Termómetro de Pentium (`castel/nucleo32/termo`), mejorado para 64 bits,
+y ClicGest como «aplicación web» (lo decidió Carlos: no un ClicGest nativo).
+
+### Lo del núcleo (`termo64.cas`, nuevo)
+
+- **`/dev/cpu/N/msr`** (como el `msr` de Linux): `pread(fd, &v, 8, MSR)`
+  lee el registro MSR en el procesador N. **Solo el administrador** (el uid
+  efectivo 0; los demás, EACCES), **solo para leer** (abrir para escribir:
+  EPERM; `write`: EPERM) y **solo de una lista cerrada** (la de la llamada
+  220 de Pentium: la temperatura 19Ch/1B1h, la TjMax 1A2h, APERF/MPERF, el
+  estado P, los C-states, por qué se frena, RAPL y los límites, Machine
+  Check; más HWP 770h/771h/774h y los P-states de AMD); otro, EPERM. Se lee
+  EN su procesador: un hilo del núcleo fijo en él (`Hilos64.crea` con
+  `fija`), que lee y acaba (`une`); si el procesador no tiene ese MSR, la
+  excepción 13 se recoge con la red de Excep64 (una línea en `excep64.cas`:
+  la red, que era solo para el fallo de página, vale también para la 13) y
+  da EIO, sin pararse. El ioctl `TERMO_MSR_LISTA` (0x544D0001) lee hasta 16
+  de una vez con un solo hilo.
+- **`/dev/termo`** (de todos): un texto «clave=valor» con los procesadores
+  (APIC, P o E, en marcha, el TSC en reposo: lo ocupado de cada uno), la
+  batería entera (capacidad de fábrica y de la última carga: su salud; los
+  ciclos, la tensión, el ritmo, el modelo; de Acpica64) y los discos. Y,
+  solo uid 0, los ioctl de solo leer: `TERMO_SALUD` (IDENTIFY y SMART READ
+  DATA/THRESHOLDS/LOG de los SATA; Identify y Get Log Page 02h de los NVMe:
+  `sata_salud` en `ahci64.cas`, con el «rasgo» de la orden por disco, y
+  `nvme_salud` en `nvme64.cas`), `TERMO_SMN` y `TERMO_PCI` (la temperatura
+  de los AMD, con las direcciones de la 221/222 de Pentium).
+- Las clases de archivo abierto 50 y 51; en Disp64 y Sistema (pread con la
+  posición), una línea por función, como DispSeg64.
+
+### TERMO (`programas/termo`)
+
+En C, con la cara de la Oficina 64 (`ap.c` de los accesorios: tema claro y
+oscuro, cinta sencilla, letra a la escala) y la lógica de Pentium **tal
+cual** (`potencia.c`, `veredicto.c`, `disco.c`, `nvidia.c`, `ram_alg.c`).
+Pestañas: **Resumen** (lo más caliente de cada cosa con su palabra —Fresco,
+Templado, Caliente, Muy caliente— y su forma —círculo, círculo con raya,
+triángulo, triángulo con «!»— y la gráfica de los 5 últimos minutos),
+**Procesador** (cada núcleo, P o E: temperatura, MHz de verdad, % ocupado;
+paquete, TjMax, si se frena, la potencia RAPL/PL1/PL2), **Gráfica** (la
+NVIDIA por la llamada 630: Maxwell, Pascal y de Turing en adelante, SOLO
+LEER: ni se enciende el sensor ni se despierta la tarjeta), **Discos** (BIEN,
+ATENCIÓN o MAL y por qué), **Batería** (su salud y los ciclos), **Memoria**
+(los patrones de memtest sobre un trozo de la memoria libre, con el
+diagnóstico de `ram_alg.c`), **Esfuerzo** (Calentar 1, 5 o 10 minutos con
+todos los procesadores; se para sola a 3 °C de la TjMax; el veredicto de
+`veredicto.c`) e **Historial** (24 horas, minuto a minuto, en
+`.config/termo/historial.csv`). Las gráficas: cada serie con su trazo
+(continuo, rayas, puntos), su marca y su nombre con el valor (Carlos es
+daltónico). Si se calienta 15 s seguidos, el globo de VENTANAS (uno cada 10
+min; se apaga en ☰). En ☰: **Enviar el informe a Carlos** (por HTTPS con
+CURL al receptor de Pentium, `tools/termo-subida/subir.php`, con el
+ENVIO.INI de siempre: `.config/termo/envio.ini`, `/TERMO/ENVIO.INI`),
+**Guardar el informe en Documentos** y **Abrir como administrador** (ADMIN
+--ventana TERMO: sin ser uid 0 no hay MSR ni SMART). `--simula`: todo de
+mentira y lo dice (QEMU no tiene sensores; las capturas).
+
+### ClicGest como aplicación web
+
+`NAVEGADOR --app=URL [--nombre=NOMBRE]`: la página en su ventana, **sin
+barras** (ni pestañas, ni dirección, ni botones; Ctrl+L, Ctrl+T, los
+marcadores y el historial, quitados), con el nombre de título («ClicGest —
+la página»); lo de otro sitio se abre en el Navegador de siempre; el perfil
+de Ladybird (las cookies) aparte, en `.config/app-clicgest.es`. En el menú
+Inicio, «ClicGest» (`/NAVEGADOR=--app=https://clicgest.es/`, solo si está el
+Navegador) y «Termómetro», con sus iconos (vectoriales). ClicGest no se toca.
+
+### Pruebas
+
+`pruebas_termo64.sh` (al final de la batería): en Linux con ASan y UBSan
+(MTERMO simula, memoria con un fallo de mentira, carga; TERMO con guion en
+claro y oscuro, Calentar entero, el informe) y en QEMU con un SATA y un NVMe
+(MTERMO nucleo, sensores, memoria y carga con 1 y 4 procesadores, y el
+arranque en orden). `capturas_termo.sh` y `capturas_clicgest.sh` (este, con
+red de verdad: la demo t_1 de clicgest.es).

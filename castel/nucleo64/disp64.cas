@@ -49,7 +49,7 @@
 ; =============================================================================
 módulo Disp64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64, Sondeo64, DispSeg64, Mandos64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64, Sondeo64, DispSeg64, Mandos64, Termo64
 
     público constante F_FB = 6                  ; las clases de archivo abierto (1 consola, 2 archivo, 3 y 4 tuberías, 5 epoll)
     público constante F_SUCESOS = 7
@@ -191,11 +191,12 @@ módulo Disp64
         si igual(t, "/dev/mixer") entonces devolver F_MEZCLADOR fin
         si tras(t, "/dev/shm/") <> nulo entonces devolver F_SHM fin
         si es_mando(t) entonces devolver F_MANDO fin              ; [juegos]
+        si es_disp_termo(t) <> 0 entonces devolver es_disp_termo(t) fin      ; [h64-termo] /dev/cpu/N/msr, /dev/termo
         devolver es_disp_seg(t)                         ; [tanda 7] /dev/net/tun, /dev/cortafuegos, /dev/escudo
     fin
 
     público función es_de_disp(clase: nat32): bool
-        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA o clase = F_MEZCLADOR o clase = F_MANDO o es_de_seg(clase)
+        devolver (clase >= F_FB y clase <= F_CERO) o clase = F_DSP o clase = F_ENERGIA o clase = F_MEZCLADOR o clase = F_MANDO o es_de_seg(clase) o es_de_termo(clase)
     fin
 
     ; ---- abrir y cerrar ----
@@ -206,6 +207,7 @@ módulo Disp64
         variable b: nat64
         obj := 0
         si es_de_seg(c) entonces devolver abre_seg(p, c, marcas_, obj) fin       ; [tanda 7]
+        si es_de_termo(c) entonces devolver abre_termo(p, t, c, marcas_, obj) fin       ; [h64-termo]
         si c = F_FB entonces
             si no hay() o fb_física = 0 entonces devolver ENXIO fin
             devolver 0
@@ -254,6 +256,7 @@ módulo Disp64
         variable l: puntero a Lector
         variable s: puntero a Shm
         si es_de_seg(nat32(clase)) entonces otro_seg(clase, d) fin           ; [tanda 7]
+        si es_de_termo(nat32(clase)) entonces otro_termo(clase, d) fin       ; [h64-termo]
         si clase = F_MANDO entonces
             otro_mando(d)
         sino si clase = F_SUCESOS y d <> 0 entonces
@@ -275,6 +278,7 @@ módulo Disp64
         variable i: nat32
         variable b: nat64
         si es_de_seg(nat32(clase)) entonces cierra_seg(clase, d) fin         ; [tanda 7]
+        si es_de_termo(nat32(clase)) entonces cierra_termo(clase, d) fin     ; [h64-termo]
         si clase = F_MANDO entonces
             cierra_mando(d)
         sino si clase = F_SUCESOS y d <> 0 entonces
@@ -351,6 +355,7 @@ módulo Disp64
         si clase = F_SUCESOS entonces devolver lee_sucesos(p, puntero(d), v, n, sin_esperar) fin
         si clase = F_ENERGIA entonces devolver lee_energía(p, d, v, n) fin
         si es_de_seg(clase) entonces devolver lee_seg(p, clase, d, v, n, sin_esperar) fin      ; [tanda 7]
+        si es_de_termo(clase) entonces devolver lee_termo(p, clase, d, v, n, -1) fin         ; [h64-termo] (pread: Sistema.lee)
         si clase = F_MANDO entonces devolver lee_mando_js(p, d, v, n, sin_esperar) fin
         devolver EINVAL
     fin
@@ -360,6 +365,7 @@ módulo Disp64
         si clase = F_DSP entonces devolver escribe_dsp(p, d, v, n, falso) fin
         si clase = F_ENERGIA entonces devolver orden_energía(p, v, n) fin
         si es_de_seg(clase) entonces devolver escribe_seg(p, clase, d, v, n) fin              ; [tanda 7]
+        si es_de_termo(clase) entonces devolver escribe_termo(p, clase, d, v, n) fin          ; [h64-termo]
         devolver EINVAL
     fin
 
@@ -675,6 +681,7 @@ módulo Disp64
     público función listo_disp(clase: nat32, d: nat64, ev: nat32): nat32
         variable l: puntero a Lector
         si es_de_seg(clase) entonces devolver listo_seg(clase, d, ev) fin      ; [tanda 7]
+        si es_de_termo(clase) entonces devolver listo_termo(clase, d, ev) fin  ; [h64-termo]
         si clase = F_SUCESOS entonces
             l := puntero(d)
             si l.n > 0 entonces devolver ev yb 0x41 fin
@@ -694,6 +701,10 @@ módulo Disp64
         variable s: puntero a Shm
         si es_de_seg(clase) entonces
             stat_seg(clase, k)                  ; [tanda 7]
+            devolver
+        fin
+        si es_de_termo(clase) entonces
+            stat_termo(clase, d, k)             ; [h64-termo]
             devolver
         fin
         pon_m64(k + 16, 1)
@@ -979,6 +990,7 @@ módulo Disp64
         variable i, largo: nat32
         orden := orden yb 0xFFFFFFFF
         si es_de_seg(clase) entonces devolver ioctl_seg(p, clase, d, orden, arg) fin   ; [tanda 7]
+        si es_de_termo(clase) entonces devolver ioctl_termo(p, clase, d, orden, arg) fin   ; [h64-termo]
         si clase = F_DSP entonces devolver ioctl_dsp(p, d, orden, arg) fin
         si clase = F_MEZCLADOR entonces devolver ioctl_mezclador(p, orden, arg) fin
         si clase = F_MANDO entonces devolver ioctl_mando(p, d, orden, arg) fin

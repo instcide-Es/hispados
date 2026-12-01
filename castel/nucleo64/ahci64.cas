@@ -83,6 +83,7 @@ módulo Ahci64
     variable d_sectores: arreglo [MAX_SATA] de nat64
     variable d_tablas, d_paso: arreglo [MAX_SATA] de nat64           ; su página (física) y la de paso (debajo de 4 GB, o 0)
     variable d_mutex: arreglo [MAX_SATA] de Mutex
+    variable d_rasgo: arreglo [MAX_SATA] de nat32       ; [h64-termo] el rasgo («features») de la orden (SMART: D0h, D1h, D5h; 0 las demás)
     variable d_suceso: arreglo [MAX_SATA] de Suceso
     variable d_visto: arreglo [MAX_SATA] de nat32                    ; lo que ha visto la interrupción en su IS
     variable d_modelo: arreglo [MAX_SATA] de arreglo [41] de byte
@@ -243,6 +244,7 @@ módulo Ahci64
         pon_m8(t + 0x500, 0x27)
         pon_m8(t + 0x501, 0x80)
         pon_m8(t + 0x502, orden)
+        pon_m8(t + 0x503, d_rasgo[d])           ; [h64-termo] (0 salvo SMART)
         pon_m8(t + 0x504, nat32(lba))
         pon_m8(t + 0x505, nat32(lba >> 8))
         pon_m8(t + 0x506, nat32(lba >> 16))
@@ -588,6 +590,30 @@ módulo Ahci64
         si d >= sa_n_discos entonces devolver falso fin
         cierra_mutex(dirección(d_mutex[d]))
         bien := manda(d, 0xEA, 0, 0, 0, 0, falso)
+        abre_mutex(dirección(d_mutex[d]))
+        devolver bien
+    fin
+
+    ; [h64-termo] (el Termómetro, solo leer: Termo64) IDENTIFY («qué» ECh) o
+    ; SMART (B0h) con el rasgo «qué»: READ DATA (D0h), READ THRESHOLDS (D1h) o
+    ; READ LOG (D5h) del registro «registro»; 512 octetos a la física fís
+    público función sata_salud(d: nat32, qué: nat32, registro: nat32, fís: nat64): bool
+        variable bien, de_paso: bool
+        variable a: nat64
+        si d >= sa_n_discos entonces devolver falso fin
+        si qué <> 0xEC y qué <> 0xD0 y qué <> 0xD1 y qué <> 0xD5 entonces devolver falso fin
+        de_paso := d_paso[d] <> 0 y fís + 512 > nat64(1) << 32
+        a := fís
+        si de_paso entonces a := d_paso[d] fin
+        cierra_mutex(dirección(d_mutex[d]))
+        si qué = 0xEC entonces
+            bien := manda(d, 0xEC, 0, 1, 512, a, falso)
+        sino
+            d_rasgo[d] := qué
+            bien := manda(d, 0xB0, 0xC24F00 ob nat64(registro yb 0xFF), 1, 512, a, falso)
+            d_rasgo[d] := 0
+        fin
+        si bien y de_paso entonces copia(virt(fís), virt(d_paso[d]), 512) fin
         abre_mutex(dirección(d_mutex[d]))
         devolver bien
     fin
