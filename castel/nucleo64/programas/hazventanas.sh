@@ -73,6 +73,10 @@ compila "$AQUI/wifi/redwifi.c" "$O/redwifi.o"
 # shellcheck disable=SC2086
 "$M" -static -o "$S/REDWIFI" "$O/redwifi.o" $COMUN -lm
 HECHOS="$HECHOS REDWIFI"
+# [estable, U2] MVENTANAS: la prueba de que un programa no ve las ventanas de otro
+compila "$V/mventanas.c" "$O/mventanas.o"
+"$M" -static -o "$S/MVENTANAS" "$O/mventanas.o"
+HECHOS="$HECHOS MVENTANAS"
 # la oficina: sus fuentes.lst, tal cual
 oficina() {   # PROGRAMA NOMBRE
   local p=$1 n=$2 objs="" c w o

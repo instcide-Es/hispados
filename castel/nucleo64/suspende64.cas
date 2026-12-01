@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Suspende64
 
-    importar Cifras64, Es64, Cpu64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Gdt64, Acpi64, Reloj64, Apic64, Hilos64, Smp64, Entradas, Pci64, Hora64, Vdso64, Discos64, Nodos64, Vfs64, Acpica64, Pant64, Casa64
+    importar Cifras64, Es64, Cpu64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Gdt64, Acpi64, Reloj64, Apic64, Hilos64, Sinc64, Smp64, Entradas, Pci64, Msi64, Hora64, Vdso64, Discos64, Nodos64, Vfs64, Acpica64, Pant64, Casa64
 
     público constante V_S3 = 0xF3
 
@@ -417,6 +417,84 @@ módulo Suspende64
         fin
     fin
 
+    ; ---- [estable] el 8042 (el teclado PS/2) ----
+    ; Al volver de S3 el controlador del teclado puede venir como recién
+    ; encendido: sin la traducción al juego 1 de códigos (el bit 6 de su byte de
+    ; órdenes), que es la que usa Teclas64, y que al arrancar deja puesta el
+    ; firmware; en el camino de vuelta de S3 el firmware no lo toca. Así
+    ; vuelve en QEMU (system_wakeup reinicia los aparatos), y en los equipos
+    ; cuyo 8042 pierde la corriente en S3: el teclado manda entonces el juego
+    ; 2 a pelo, y cada tecla es otra (Ctrl, 0x14, es la «t»; soltar, 0xF0 y el
+    ; código otra vez: la tecla, dos veces): lo que vio la prueba de aguante
+    ; («tras suspender, Control no llega»). Como Linux (i8042_controller_resume):
+    ; el byte de órdenes se lee antes de dormir y se repone al volver, con el
+    ; teclado puesto y mandando. Con las interrupciones quitadas y los demás
+    ; procesadores parados: nadie más lee el 0x60.
+    variable byte_8042: nat32
+    variable hay_byte_8042: bool
+    público variable sin_8042: bool             ; «s3=sin8042»: sin reponerlo (para las pruebas)
+    público variable repuesto_8042: nat32       ; el byte repuesto la última vez (0x100 + él), o 0
+
+    función libre_8042(): bool
+        variable i: nat32
+        i := 0
+        mientras i < 50000 hacer
+            si entra8(0x64) yb 2 = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; lo que conteste (el 0x60), o 0x100 si no contesta
+    función dato_8042(): nat32
+        variable i: nat32
+        i := 0
+        mientras i < 50000 hacer
+            si entra8(0x64) yb 1 <> 0 entonces devolver nat32(entra8(0x60)) fin
+            i := i + 1
+        fin
+        devolver 0x100
+    fin
+
+    función vacía_8042()
+        variable i: nat32
+        i := 0
+        mientras entra8(0x64) yb 1 <> 0 y i < 64 hacer
+            entra8(0x60)
+            i := i + 1
+        fin
+    fin
+
+    función guarda_8042()
+        variable v: nat32
+        hay_byte_8042 := falso
+        repuesto_8042 := 0
+        si teclado_gsi = 0xFFFFFFFF o sin_8042 o entra8(0x64) = 0xFF entonces devolver fin
+        vacía_8042()
+        si no libre_8042() entonces devolver fin
+        sale8(0x64, 0x20)
+        v := dato_8042()
+        si v = 0x100 entonces devolver fin
+        byte_8042 := v
+        hay_byte_8042 := cierto
+    fin
+
+    función pon_8042()
+        si no hay_byte_8042 o entra8(0x64) = 0xFF entonces devolver fin
+        vacía_8042()
+        si no libre_8042() entonces devolver fin
+        sale8(0x64, 0x60)
+        si no libre_8042() entonces devolver fin
+        sale8(0x60, byte_8042 yb 0xEF)          ; (el de antes; el teclado, sin tapar)
+        si no libre_8042() entonces devolver fin
+        sale8(0x64, 0xAE)                       ; el teclado, puesto
+        si no libre_8042() entonces devolver fin
+        sale8(0x60, 0xF4)                       ; y que mande (contesta 0xFA)
+        dato_8042()
+        vacía_8042()
+        repuesto_8042 := 0x100 + (byte_8042 yb 0xEF)
+    fin
+
     ; ---- lo del equipo ----
     función guarda_io()
         variable i, k, n: nat32
@@ -468,7 +546,7 @@ módulo Suspende64
                 bir := tab yb 7
                 base := bar_mem(i, bir)
                 si base <> 0 entonces
-                    t := mapea_disp(base + (tab yb 0xFFFFFFF8), 16, sin_caché())
+                    t := tabla_msix(i)               ; ([estable] Msi64: puesta una vez)
                     msix_guarda[i * 4] := m32(t)
                     msix_guarda[i * 4 + 1] := m32(t + 4)
                     msix_guarda[i * 4 + 2] := m32(t + 8)
@@ -521,7 +599,7 @@ módulo Suspende64
                 bir := tab yb 7
                 base := bar_mem(i, bir)
                 si base <> 0 entonces
-                    t := mapea_disp(base + (tab yb 0xFFFFFFF8), 16, sin_caché())
+                    t := tabla_msix(i)               ; ([estable] Msi64: puesta una vez)
                     pon_m32(t, msix_guarda[i * 4])
                     pon_m32(t + 4, msix_guarda[i * 4 + 1])
                     pon_m32(t + 8, msix_guarda[i * 4 + 2])
@@ -626,9 +704,12 @@ módulo Suspende64
         devolver n
     fin
 
+    ; ([estable] espera a que se pida: Acpica64.pide_suspensión lo despierta;
+    ; antes miraba cada 100 ms, 10 veces por segundo para nada)
     función hilo_(arg: nat64)
         mientras cierto hacer
-            duerme_ms(100)
+            rearma(dirección(suceso_suspender))
+            si no pide_suspender entonces espera_plazo(dirección(suceso_suspender), 2000000000) fin
             si pide_suspender entonces
                 pide_suspender := falso
                 suspende()
@@ -637,6 +718,8 @@ módulo Suspende64
     fin
 
     ; suspender ya (en el procesador 0); cierto si ha vuelto
+    variable botón_antes: bool                 ; [estable] (suspende) el botón de encendido, antes de dormir
+
     público función suspende(): bool
         variable i, k: nat32
         variable cs: puntero a Cpu
@@ -667,6 +750,7 @@ módulo Suspende64
         si congelados + 1 < n_en_marcha entonces escribir("Suspender: ¡solo ", congelados, " de ", n_en_marcha - 1, " procesadores se han parado!\n") fin
         escribir("Suspender: a dormir (S3, SLP_TYP ", slp_a, "); ", congelados, " procesadores parados\n")
         con_tic := tic_va
+        botón_antes := botón
         para_tic()
         b := sin_ints()
         mono_antes := ahora_ns()
@@ -674,6 +758,7 @@ módulo Suspende64
         guarda_io()
         guarda_pci()
         guarda_mtrr()
+        guarda_8042()
         pon_m32(facs + 12, nat32(trampolín_para(nat64(dirección(pila_bsp[4095])), nat64(dirección(vuelve_bsp)))))
         si m32(facs + 4) >= 32 entonces pon_m64(facs + 24, 0) fin
         bien := duerme_bsp()
@@ -687,6 +772,14 @@ módulo Suspende64
             sale8(0xA1, 0xFF)
             pon_io()
             pon_pci()
+            pon_8042()                              ; ([estable] el teclado PS/2, como estaba)
+            ; ([estable] el botón que lo ha despertado —y QEMU, que lo finge al
+            ; despertar con system_wakeup— no es «apagar»: PWRBTN_STS (y
+            ; WAK_STS), borrados antes de dejar entrar la SCI. Antes, al
+            ; volver se apagaba el equipo: «Se apaga el equipo», lo vio la
+            ; prueba de aguante)
+            sale16(pm1a_evt, 0x8100)
+            si pm1b_evt <> 0 entonces sale16(pm1b_evt, 0x8100) fin
             dormido_ms := (segundos_cmos() - cmos_antes) * 1000
             tras_s3(mono_antes)
             pon_real_ns(real_ns() + dormido_ms * 1000000)
@@ -694,8 +787,19 @@ módulo Suspende64
         si con_tic entonces pon_tic() fin
         restaura(b)
         despierta_acpica()
+        ; ([estable] y lo que ACPICA haya contado de ese botón, visto; y si no
+        ; estaba pulsado antes de dormir, no lo está)
+        si bien entonces
+            olvida_botones()
+            si no botón_antes entonces botón := falso fin
+        fin
         si bien entonces
             escribir("Suspender: de vuelta (unos ", dormido_ms div 1000, " s dormido)\n")
+            si repuesto_8042 <> 0 entonces
+                escribir("Suspender: el teclado PS/2, otra vez: el byte de órdenes del 8042, ")
+                hex(nat64(repuesto_8042 yb 0xFF))
+                escribir("\n")
+            fin
             reanuda_aparatos()
             si s3_traza entonces escribir("Suspender: (los aparatos, otra vez)\n") fin
         fin

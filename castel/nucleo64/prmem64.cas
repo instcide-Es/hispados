@@ -163,4 +163,59 @@ módulo PrMem64
         escribir("comprobadas; al acabar, 0 en uso y la memoria física, la de antes (el montón se queda ", páginas, " páginas)\n")
     fin
 
+    ; [estable] los sitios de los grandes se vuelven a usar: «vueltas» veces,
+    ; tres bloques grandes (20 KB y 64 KB, de los de la cuarentena, y 600 KB,
+    ; de los que vacían la TLB al liberarse), escritos de punta a punta y
+    ; liberados. En la primera mitad la zona se asienta (lo que cabe en la
+    ; cuarentena, a la espera de su vaciado); en la segunda la zona ya no crece
+    ; (como mucho algún sitio suelto: 1 MB; antes, 700 KB nuevos por vuelta y
+    ; una tabla de páginas cada tres vueltas, sin fin). Y lo escrito en un
+    ; sitio usado otra vez se lee bien (la TLB, al día)
+    público función prueba_sitios(vueltas: nat64)
+        variable i, j, z0, t0, u0, largo: nat64
+        variable q: arreglo [3] de puntero a byte
+        z0 := 0
+        t0 := 0
+        u0 := sitios_usados
+        i := 0
+        mientras i < vueltas hacer
+            si i = vueltas div 2 entonces
+                z0 := zona_usada
+                t0 := nat64(tablas)
+            fin
+            j := 0
+            mientras j < 3 hacer
+                largo := 20000
+                si j = 1 entonces largo := 65536 fin
+                si j = 2 entonces largo := 600000 fin
+                q[j] := reserva(largo)
+                si q[j] = nulo entonces mal("el montón no da memoria (los sitios)") fin
+                q[j][0] := byte(i + j)
+                q[j][largo div 2] := byte(i xob 0x5A)
+                q[j][largo - 1] := byte(i + 7 * j)
+                j := j + 1
+            fin
+            j := 0
+            mientras j < 3 hacer
+                largo := 20000
+                si j = 1 entonces largo := 65536 fin
+                si j = 2 entonces largo := 600000 fin
+                si q[j][0] <> byte(i + j) o q[j][largo div 2] <> byte(i xob 0x5A) o q[j][largo - 1] <> byte(i + 7 * j) entonces
+                    mal("un bloque grande en un sitio usado otra vez no tiene lo que se le puso")
+                fin
+                libera(q[j])
+                j := j + 1
+            fin
+            i := i + 1
+        fin
+        vacía_cuarentena()
+        si zona_usada - z0 > 1048576 entonces mal("la zona de los bloques grandes del montón sigue creciendo (los sitios no se vuelven a usar)") fin
+        si nat64(tablas) - t0 > 1 entonces mal("las tablas de páginas del núcleo crecen con los bloques grandes") fin
+        si sitios_perdidos <> 0 entonces mal("se han perdido sitios de la zona de los grandes") fin
+        escribir("Montón: los sitios de los grandes se vuelven a usar: ", vueltas * 3, " bloques (20 KB, 64 KB y 600 KB), ", sitios_usados - u0)
+        escribir(" en sitios ya usados; en la segunda mitad, la zona (")
+        tamaño_legible(zona_usada)
+        escribir(") crece ", (zona_usada - z0) div 1024, " KB y las tablas de páginas, ", nat64(tablas) - t0, "\n")
+    fin
+
 fin PrMem64.

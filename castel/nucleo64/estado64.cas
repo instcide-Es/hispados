@@ -1,0 +1,135 @@
+; =============================================================================
+;  estado64.cas - Hispa-64: el estado del sistema cada N segundos, por el
+;  puerto serie («estado=N» en la línea de órdenes; docs/64/HISPA-64.md,
+;  sección 37). Para medir la ligereza (la memoria ocupada, el procesador en
+;  reposo) y la estabilidad (las fugas del núcleo y de los programas, los
+;  descriptores, los hilos, la hora) en la prueba de aguante
+;  (tools/h64/aguante.py). Sin «estado=», nada: ni el hilo.
+;  Cada vez, una línea «ESTADO ...» con lo de todo el sistema y una «ESTADO-P
+;  ...» por proceso vivo (pid, nombre, páginas puestas, hilos, descriptores).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Estado64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Reloj64, Hilos64, Smp64, Espacios, Procesos, Vfs64, Tubos64, Discos64, Disp64, Unix64, Redcom64, Sondeo64, Futex64, Hora64, Sinc64, Sistema, Hda64
+
+    constante MAX_P = 48
+
+    variable cada_s: nat64
+    variable ant_tsc: nat64
+    variable ant_ocioso: arreglo [64] de nat64
+    variable ant_cambios: nat64
+    variable ant_futex, ant_avisos: nat64
+    variable veces: nat64
+    variable pids, págs, hilos_, fds, fdt, fdc: arreglo [MAX_P] de nat64
+    variable nombres: arreglo [768] de byte
+
+    ; n en milésimas, con una coma: «99,8» (los procesadores, separados con «/»)
+    función por_mil(n: nat64)
+        escribir(n div 10, ",", n mod 10)
+    fin
+
+    ; los descriptores abiertos de una tabla de clases (nat32) de c entradas,
+    ; leída con red: si el proceso la suelta mientras, se para ahí
+    función cuenta_fds(t: nat64, c: nat64): nat64
+        variable k, n, v, f: nat64
+        n := 0
+        k := 0
+        si t = 0 entonces devolver 0 fin
+        mientras k < c hacer
+            si no lee_con_red(t + k * 4, v, f) entonces devolver n fin
+            si v yb 0xFFFFFFFF <> 0 entonces n := n + 1 fin
+            si k + 1 < c y v >> 32 <> 0 entonces n := n + 1 fin
+            k := k + 2
+        fin
+        devolver n
+    fin
+
+    función una_vez()
+        variable t, dt, oc, c, cambios, x: nat64
+        variable i, n: nat32
+        variable cp: puntero a Cpu
+        variable nm: puntero a byte
+        ; (con el mutex de la consola de los programas, línea a línea: sus
+        ; líneas no se meten en medio de estas, ni al revés; y nadie espera
+        ; más de lo que tarda una por el puerto serie)
+        cierra_mutex(dirección(Sistema.consola_m))
+        t := tsc()
+        dt := t - ant_tsc
+        si dt = 0 entonces dt := 1 fin
+        escribir("ESTADO n=", veces, " t=", ahora_ns() div 1000000000, " real=", real_ns() div 1000000000)
+        escribir(" libres=", libres * 4, "KB de ", disponible div 1024, "KB")
+        escribir(" monton=", en_uso, "b/", octetos div 1024, "KB/", páginas, "p")
+        escribir(" tablas=", tablas, " pilas=", n_pilas, " espacios=", n_espacios, " tablas_us=", tablas_usuario)
+        escribir(" procesos=", vivos, "/", en_tabla, " hilos=", creados - acabados_n)
+        escribir(" abiertos=", abiertos, " tubos=", Tubos64.tubos, " unix=", unix_vivos, " socks=", socks_vivos)
+        escribir(" shm=", shm_vivos, "/", shm_páginas, "p tmp=", mem_usadas, "p caché=", cb_n, "/", cb_máx)
+        ; el reposo de cada procesador desde la última vez (en milésimas)
+        escribir(" ocioso=")
+        cambios := 0
+        i := 0
+        mientras i < n_cpus y i < 64 hacer
+            cp := cpu(i)
+            si cp <> nulo entonces
+                oc := cp.tsc_ocioso
+                x := oc - ant_ocioso[i]
+                ant_ocioso[i] := oc
+                si x > dt entonces x := dt fin
+                si i > 0 entonces escribir("/") fin
+                si veces > 0 entonces por_mil(muldiv(x, 1000, dt)) sino escribir("-") fin
+                cambios := cambios + cp.cambios
+            fin
+            i := i + 1
+        fin
+        c := cambios - ant_cambios
+        ant_cambios := cambios
+        escribir(" cambios=", c, " futex=", Futex64.esperas - ant_futex, " sondeo=", Sondeo64.avisos - ant_avisos)
+        ant_futex := Futex64.esperas
+        ant_avisos := Sondeo64.avisos
+        escribir(" sucesos=", sucesos_dados, " sonido=", hda_octetos)
+        escribir(" tz=", tablas_zona[0], "/", tablas_zona[1], "/", tablas_zona[2], "/", tablas_zona[3], "/", tablas_zona[4], "/", tablas_zona[5])
+        escribir(" zona=", zona_usada div 1024, "KB/", grandes_n, "/", sitios_usados, "/", sitios_libres, "/", sitios_perdidos, " disp=", disp_usado >> 30, "G\n")
+        abre_mutex(dirección(Sistema.consola_m))
+        ant_tsc := t
+        ; cada proceso
+        n := foto_procesos(dirección(pids[0]), dirección(nombres[0]), dirección(págs[0]), dirección(hilos_[0]), dirección(fdt[0]), dirección(fdc[0]), MAX_P)
+        i := 0
+        mientras i < n hacer
+            fds[i] := cuenta_fds(fdt[i], fdc[i])
+            x := 0
+            si págs[i] <> 0 y no lee_con_red(págs[i], x, oc) entonces x := 0 fin
+            págs[i] := x
+            i := i + 1
+        fin
+        i := 0
+        mientras i < n hacer
+            nm := dirección(nombres[i * 16])
+            cierra_mutex(dirección(Sistema.consola_m))
+            escribir("ESTADO-P n=", veces, " pid=", pids[i], " nombre=", nm, " rss=", págs[i] * 4, "KB hilos=", hilos_[i], " fds=", fds[i], "\n")
+            abre_mutex(dirección(Sistema.consola_m))
+            i := i + 1
+        fin
+        veces := veces + 1
+    fin
+
+    función hilo_estado(arg: nat64)
+        mientras cierto hacer
+            una_vez()
+            duerme_ms(cada_s * 1000)
+        fin
+    fin
+
+    ; «estado=N»: cada N segundos (de 1 a 3600)
+    público función prepara_estado(n: nat64)
+        si n = 0 entonces devolver fin
+        si n > 3600 entonces n := 3600 fin
+        cada_s := n
+        ant_tsc := tsc()
+        si crea(nat64(dirección(hilo_estado)), 0, "estado", NORMAL, CUALQUIERA) = nulo entonces
+            escribir("Estado: no se puede crear el hilo\n")
+        sino
+            escribir("Estado: cada ", n, " s por el puerto serie (ESTADO y ESTADO-P)\n")
+        fin
+    fin
+
+fin Estado64.

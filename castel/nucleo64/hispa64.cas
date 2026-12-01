@@ -79,6 +79,7 @@ módulo Hispa64
     importar Acpica64
     importar Registro64
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Ip64, Tcp64, Red64, PrRed64
+    importar Estado64
 
     constante VERSIÓN = "0.13.3"
     constante MB1 = 0x2BADB002
@@ -162,8 +163,16 @@ módulo Hispa64
         devolver a[i] = b[i]
     fin
 
+    ; [estable] «rapido» (el escritorio de cada día: la primera entrada del
+    ; menú de GRUB, en la imagen y en lo instalado) es como «sinpruebas
+    ; sinmedir»: sin las pruebas del arranque (los hilos, dormir, el montón,
+    ; los programas...) ni medir el tic contra el HPET y el CMOS (hasta 3 s
+    ; esperando a que cambie su segundo). Lo mismo que antes, solo que sin
+    ; comprobarlo cada vez: para el taller, la entrada «con las pruebas del
+    ; arranque», sin «rapido»
     función tiene(pal: puntero a byte): bool
         si de_prueba(pal) y en_la_línea("sistema=") entonces devolver falso fin
+        si (iguales(pal, "sinpruebas") o iguales(pal, "sinmedir")) y en_la_línea("rapido") entonces devolver cierto fin
         devolver en_la_línea(pal)
     fin
 
@@ -829,9 +838,9 @@ módulo Hispa64
         si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)
         si no prepara_bloques(tiene("escribir"), no tiene("sintmp")) entonces escribir("  sin memoria para la caché de bloques\n") fin
-        escribir("  la caché de bloques: ", cb_n, " bloques de 4 KB (")
-        tamaño_legible(nat64(cb_n) * 4096)
-        escribir("), con escritura diferida (a los 5 s, o al vaciar)\n")
+        escribir("  la caché de bloques: hasta ", cb_máx, " bloques de 4 KB (")
+        tamaño_legible(nat64(cb_máx) * 4096)
+        escribir("; crece al usarse), con escritura diferida (a los 5 s, o al vaciar)\n")
         escribe_discos()
         prepara_vfs()
         ; [etapa 12] el sistema instalado (/sistema: «sistema=ID ranura=A»), antes de la casa
@@ -870,6 +879,21 @@ módulo Hispa64
     fin
 
     ; el valor de «nombre=valor» de la línea de órdenes, en t (vacío si no está)
+    ; [estable] el número de «nombre=N» (0 si no está o no es un número)
+    función número_de(nombre: puntero a byte): nat64
+        variable v: arreglo [210] de byte
+        variable n: nat64
+        variable i: nat32
+        valor_de(nombre, dirección(v[0]))
+        n := 0
+        i := 0
+        mientras v[i] >= '0' y v[i] <= '9' y i < 9 hacer
+            n := n * 10 + nat64(v[i] - '0')
+            i := i + 1
+        fin
+        devolver n
+    fin
+
     función valor_de(nombre: puntero a byte, t: puntero a byte)
         variable i, j, k: nat32
         t[0] := 0
@@ -1064,11 +1088,15 @@ módulo Hispa64
 
     ; [etapa 11 a] (Suspende64.s3_aparatos) de vuelta de S3: los aparatos otra vez
     función reanuda_aparatos()
+        suelta_todo()                   ; ([estable] el teclado: nada pulsado, y sus LED)
         si reanuda_pantalla() entonces escribir("Suspender: la pantalla (la de Bochs), otra vez en su modo (", dispi_visto[0], " x ", dispi_visto[1], ", ", dispi_visto[2], " bits; ", dispi_visto[3], ")\n") fin
         repinta_fb()
         si nv_n_ctl + sa_n_ctl > 0 entonces escribir("Suspender: los discos, otra vez: ", nvme_reanuda(), " de ", nv_n_ctl, " NVMe y ", ahci_reanuda(), " de ", sa_n_discos, " SATA\n") fin
         si xh_n > 0 entonces escribir("Suspender: el USB, otra vez: ", usb_reanuda(), " de ", xh_n, " controladoras (lo enchufado, otra vez enumerado)\n") fin
         si in_n > 0 entonces escribir("Suspender: la red, otra vez: ", in_reanuda(), " de ", in_n, " tarjetas Intel\n") fin
+        ; ([estable] y las Realtek y virtio-net: antes, sin red tras volver)
+        si rt_n > 0 entonces escribir("Suspender: la red, otra vez: ", rt_reanuda(), " de ", rt_n, " Realtek\n") fin
+        si vi_n > 0 entonces escribir("Suspender: la red, otra vez: ", vi_reanuda(), " de ", vi_n, " virtio-net\n") fin
     fin
 
     ; [etapa 11 a] prueba=suspender: se suspende (QEMU: «system_wakeup» desde el
@@ -1084,7 +1112,7 @@ módulo Hispa64
         fin
         v0 := veces
         s0 := real_s()
-        pide_suspender := cierto
+        pide_suspensión()
         t0 := ahora_ns()
         mientras veces = v0 y ahora_ns() - t0 < 120000000000 hacer duerme_ms(50) fin
         si veces = v0 entonces
@@ -1837,6 +1865,7 @@ módulo Hispa64
         variable r, t0: nat64
         prepara_tty()
         si no prepara_teclas() entonces mal6("no se pone en marcha el hilo del teclado") fin
+        traza_teclas := tiene("teclado=traza")
         escribir("Consola: una terminal (modo canónico con eco y edición de línea, y crudo), ")
         si hay() entonces escribir("de ", columnas, " x ", filas) sino escribir("por el puerto serie") fin
         escribir("; el teclado, con el mapa español (PS/2 y HID)\n")
@@ -1903,7 +1932,8 @@ módulo Hispa64
                 p := lanza("VENTANAS")
             fin
             si p <> nulo entonces
-                mientras no ha_acabado(p) y no botón hacer duerme_ms(20) fin
+                ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
+                mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
                 si botón entonces devolver cierto fin
                 r := espera_proceso(p)
                 escribir("El escritorio ha acabado (código ", r, ").\n")
@@ -1918,7 +1948,7 @@ módulo Hispa64
             escribir("No se ha podido arrancar el intérprete de órdenes: ", motivo, "\n")
             devolver falso
         fin
-        mientras no ha_acabado(p) y no botón hacer duerme_ms(20) fin
+        mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
         si botón entonces devolver cierto fin
         r := espera_proceso(p)
         escribir("El intérprete de órdenes ha acabado (código ", r, ").\n")
@@ -2103,6 +2133,7 @@ módulo Hispa64
         ; las pruebas de la memoria de cada arranque (cortas)
         prueba_páginas()
         prueba_montón(2000, 64)
+        si no tiene("sinpruebas") entonces prueba_sitios(600) fin      ; [estable]
         si tiene("prueba=monton") entonces prueba_montón(100000, 1000) fin
         agranda_registro()              ; [etapa 10 e] el registro del arranque, a 1 MB del montón (después de su prueba)
         ; [etapa 3] los demás procesadores y el planificador
@@ -2144,6 +2175,7 @@ módulo Hispa64
         si no tiene("sins3") y tic_va entonces
             s3_aparatos := nat64(dirección(reanuda_aparatos))
             s3_traza := tiene("s3=traza")
+            sin_8042 := tiene("s3=sin8042")         ; ([estable] para ver el fallo de antes: el 8042, sin reponer)
             sin_mtrr := tiene("s3=sinmtrr")
             si prepara_suspender() entonces
                 escribir("Suspender: se puede (\\_S3 y la FACS; ", n_cpus, " procesadores; la tapa o el menú Inicio)\n")
@@ -2186,6 +2218,8 @@ módulo Hispa64
         ; [etapa 11 a] prueba=bateriabaja (sin «apagar»): con el intérprete o el
         ; escritorio ya en marcha, la batería de mentira baja al 9 % y luego al 2 %
         si tiene("prueba=bateriabaja") entonces crea(nat64(dirección(hilo_batería_baja)), 0, "prueba-bateria", NORMAL, CUALQUIERA) fin
+        ; [estable] «estado=N»: el estado del sistema cada N s por el puerto serie (Estado64)
+        si tic_va entonces prepara_estado(número_de("estado=")) fin
         en_marcha()
         devolver 0
     fin

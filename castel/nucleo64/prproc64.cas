@@ -62,7 +62,8 @@ módulo PrProc64
     función memoria_ahora(): nat64
         vacía_cuarentena()                      ; ([etapa 10 c] lo del montón que espera, devuelto)
         ; ([etapa 10 d] y lo guardado en /tmp, el disco en memoria: es suyo)
-        devolver libres + páginas + nat64(tablas) + mem_usadas
+        ; ([estable] y las páginas de la caché de bloques, que ahora crece al usarse)
+        devolver libres + páginas + nat64(tablas) + mem_usadas + nat64(cb_n)
     fin
 
     función lista_cpus(m: nat64)

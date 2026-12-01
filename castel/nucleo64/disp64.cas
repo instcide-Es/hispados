@@ -49,7 +49,7 @@
 ; =============================================================================
 módulo Disp64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pant64, Hda64, Apic64, Acpica64, Sondeo64
 
     público constante F_FB = 6                  ; las clases de archivo abierto (1 consola, 2 archivo, 3 y 4 tuberías, 5 epoll)
     público constante F_SUCESOS = 7
@@ -461,7 +461,7 @@ módulo Disp64
         fin
         si empieza(dirección(t[0]), "suspender") y t[9] = 0 entonces
             si no (en_marcha_acpica y est.s3 <> 0 y puede_suspender) entonces devolver ENXIO fin
-            pide_suspender := cierto
+            pide_suspensión()
             devolver ent64(n)
         fin
         si empieza(dirección(t[0]), "apagar") y t[6] = 0 entonces
@@ -694,8 +694,14 @@ módulo Disp64
         suelta(dirección(ev_cerrojo), b)
     fin
 
+    ; [estable] el final de un suceso entero: y se despierta a quien espera en
+    ; poll, select o epoll (o en read) a /dev/input/event0 (Sondeo64). Antes,
+    ; esos miraban de 10 en 10 ms: VENTANAS daba 100 vueltas por segundo sin
+    ; nada que hacer. (Se llama con el cerrojo del ratón tomado: Sondeo64 toma
+    ; el suyo y el del planificador, que nunca se toman antes que ese.)
     función sin()
         mete(EV_SYN, 0, 0)
+        si n_lectores > 0 entonces Sondeo64.avisa() fin
     fin
 
     ; ¿hay quien lea los sucesos? (Teclas64: para no hacer el trabajo en balde)
@@ -749,10 +755,11 @@ módulo Disp64
     ; read: sucesos enteros (24 octetos cada uno); espera si no hay (salvo O_NONBLOCK)
     función lee_sucesos(p: puntero a Proceso, l: puntero a Lector, v: nat64, n: nat64, sin_esperar: bool): ent64
         variable tmp: arreglo [96] de nat64            ; 32 sucesos de una vez
-        variable cuántos, i, b, hecho, k: nat64
+        variable cuántos, i, b, hecho, k, g0: nat64
         si n < 24 entonces devolver EINVAL fin
         hecho := 0
         mientras cierto hacer
+            g0 := Sondeo64.gen
             b := toma(dirección(ev_cerrojo))
             cuántos := l.n
             si cuántos > 32 entonces cuántos := 32 fin
@@ -781,8 +788,9 @@ módulo Disp64
             si hecho > 0 entonces devolver ent64(hecho) fin
             si sin_esperar entonces devolver EAGAIN fin
             si interrumpido(p) entonces devolver ERESTARTSYS fin
-            ; (de 10 en 10 ms, como poll: el ratón y el teclado no despiertan a nadie)
-            duerme_hasta(p, ahora_ns() + 10000000)
+            ; ([estable] hasta el próximo suceso: sin() avisa; g0, tomado antes
+            ; de mirar la cola, así no se pierde uno que llegue entre medias)
+            espera_cambio(p, g0, ahora_ns() + 1000000000)
         fin
         devolver 0
     fin

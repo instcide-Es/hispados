@@ -90,6 +90,7 @@ módulo Acpica64
     público variable aviso_bat: nat32           ; 0 nada; 1 queda poca (10 % o menos, sin el cable); 2 se apaga (3 % o menos)
     público variable apaga_por_bat: bool        ; se ha pedido apagar por la batería
     público variable pide_suspender: bool       ; la tapa cerrada (o el menú): que se suspenda (Suspende64)
+    público variable suceso_suspender: Suceso   ; [estable] lo señala pide_suspensión: el hilo «suspender» espera en él (antes miraba cada 100 ms)
     público variable tapa_cerrada: bool
     público variable n_tapa, n_brillo: nat64
     variable tapa_vista, sube_visto, baja_visto: nat32
@@ -217,6 +218,20 @@ módulo Acpica64
     fin
 
     ; al arrancar, antes de las tarjetas (lo que no pueda, lo dice y sigue sin ACPICA)
+    ; [estable] (Suspende64, al volver de S3) lo que ACPICA haya contado del
+    ; botón que ha despertado al equipo, visto: no es «apagar»
+    público función olvida_botones()
+        si no en_marcha_acpica entonces devolver fin
+        al_día()
+        botones_vistos := est.botones
+    fin
+
+    ; [estable] que se suspenda (la tapa, el menú de VENTANAS): el hilo «suspender» despierta ya
+    público función pide_suspensión()
+        pide_suspender := cierto
+        señala(dirección(suceso_suspender))
+    fin
+
     público función prepara_acpica(con_registro: bool, sin_ini: bool)
         variable r: ent64
         variable p: puntero a byte
@@ -359,7 +374,7 @@ módulo Acpica64
                 escribir("Tapa: cerrada")
                 si est.s3 <> 0 y puede_suspender entonces
                     escribir(": se suspende el equipo\n")
-                    pide_suspender := cierto
+                    pide_suspensión()
                 sino
                     escribir(" (sin suspender: ")
                     si est.s3 = 0 entonces escribir("el equipo no tiene \\_S3)\n") sino escribir("no se sabe suspender en este equipo)\n") fin

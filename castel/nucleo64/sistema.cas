@@ -43,6 +43,7 @@
 ;  FIONREAD de las tuberías. Al volver, Procesos.antes_de_volver: las
 ;  señales y repetir lo interrumpido (SA_RESTART); rt_sigreturn vuelve con
 ;  iretq (todos los registros).
+;  [estable] (sección 37) 40 sendfile (por un búfer en la memoria del programa).
 ;  [etapa 13] (sección 31) Quién es: 102, 104 a 108, 113 a 120, 122 y 123
 ;  (getuid... setresuid, setgroups, getgroups), como Linux (credencial_); la
 ;  600, solo con el uid efectivo 0; la 601, hispa_usuarios (Casa64).
@@ -81,7 +82,7 @@ módulo Sistema
     ; [etapa 13] la consola, de una línea a la vez: lo que escribe un programa
     ; con write o writev (musl manda una línea en dos trozos: lo que tenía y lo
     ; nuevo) sale entero, sin que se meta en medio lo de otro programa
-    variable consola_m: Mutex
+    público variable consola_m: Mutex          ; ([estable] también Estado64: sus líneas enteras)
     público variable traza_rutas: bool          ; [etapa 10 g] «traza=rutas»
     público variable traza_prog: arreglo [32] de byte   ; [etapa 10 h] «trazaprog=NOMBRE» (vacío: ninguno)
 
@@ -738,6 +739,60 @@ módulo Sistema
             devolver ent64(abierto(p, fd).marcas yb 0x403)
         fin
         devolver EINVAL
+    fin
+
+    ; [estable] sendfile (40): de in a out, hasta n octetos, por un búfer de 64
+    ; KB en la memoria del programa (puesto y quitado aquí: lee y escribe van
+    ; a la del programa), con read y write de siempre (cualquier clase). Con
+    ; v_desp, desde *v_desp (como pread: la posición del archivo no se mueve)
+    ; y se pone allí lo de después; sin él, desde la posición del archivo, que
+    ; avanza solo lo que se ha escrito de verdad. Lo pedía el RequestServer de
+    ; Ladybird al servir lo de su caché de HTTP: sin ella (ENOSYS), «error
+    ; reading a cached HTTP response» y la imagen no salía.
+    función sendfile_(p: puntero a Proceso, fd_out: nat64, fd_in: nat64, v_desp: nat64, n: nat64): ent64
+        variable b: ent64
+        variable r, w: ent64
+        variable pos: ent64
+        variable hecho, trozo, x, puesto: nat64
+        si n = 0 entonces devolver 0 fin
+        si n > 0x7FFFF000 entonces n := 0x7FFFF000 fin
+        pos := -1
+        si v_desp <> 0 entonces
+            si no copia_de(p, nat64(dirección(x)), v_desp, 8) entonces devolver EFAULT fin
+            si ent64(x) < 0 entonces devolver EINVAL fin
+            pos := ent64(x)
+        fin
+        b := mapea_(p, 0, 65536, 3, 0x22, -1, 0)                 ; (PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS)
+        si b < 0 entonces devolver b fin
+        hecho := 0
+        r := 0
+        mientras hecho < n hacer
+            trozo := n - hecho
+            si trozo > 65536 entonces trozo := 65536 fin
+            si pos >= 0 entonces r := lee(p, fd_in, nat64(b), trozo, pos + ent64(hecho)) sino r := lee(p, fd_in, nat64(b), trozo, -1) fin
+            si r <= 0 entonces romper fin
+            ; (todo lo leído, o hasta que no se pueda más)
+            puesto := 0
+            mientras puesto < nat64(r) hacer
+                w := escribe(p, fd_out, nat64(b) + puesto, nat64(r) - puesto, -1)
+                si w <= 0 entonces romper fin
+                puesto := puesto + nat64(w)
+            fin
+            hecho := hecho + puesto
+            si puesto < nat64(r) entonces
+                ; (lo leído y no escrito, otra vez por leer: la posición, atrás)
+                si pos < 0 entonces sitúa(p, fd_in, ent64(puesto) - r, 1) fin
+                si hecho = 0 y w < 0 entonces r := w sino r := 0 fin
+                romper
+            fin
+        fin
+        desmapea_(p, nat64(b), 65536)
+        si v_desp <> 0 entonces
+            x := nat64(pos) + hecho
+            si no copia_a(p, v_desp, nat64(dirección(x)), 8) entonces devolver EFAULT fin
+        fin
+        si hecho = 0 y r < 0 entonces devolver r fin
+        devolver ent64(hecho)
     fin
 
     función sitúa(p: puntero a Proceso, fd: nat64, d: ent64, de_dónde: nat64): ent64
@@ -1873,7 +1928,8 @@ módulo Sistema
         variable v: nat64
         si fd < 0 entonces devolver fin
         si no fd_bien(p, nat64(fd)) entonces devolver fin
-        si es_de_disp(p.fd_clase[nat32(fd)]) entonces disp_ := cierto fin
+        ; ([estable] /dev/input/event0 ya despierta: Disp64.sin)
+        si es_de_disp(p.fd_clase[nat32(fd)]) y p.fd_clase[nat32(fd)] <> F_SUCESOS entonces disp_ := cierto fin
         v := vence_de(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)])
         si v < lt entonces lt := v fin
     fin
@@ -2583,6 +2639,7 @@ módulo Sistema
             caso 9: r := mapea_(p, a1, a2, a3, a4, ent64(ent32(nat32(a5 yb 0xFFFFFFFF))), a6)
             caso 10: r := protege_(p, a1, a2, a3)
             caso 11: r := desmapea_(p, a1, a2)
+            caso 40: r := sendfile_(p, a1, a2, a3, a4)          ; [estable] (RequestServer: su caché de HTTP)
             caso 12: r := brk_(p, a1)
             caso 7: r := sondea(p, a1, a2, límite_ms(ent64(ent32(nat32(a3 yb 0xFFFFFFFF)))))
             caso 13: r := sigaction_(p, a1, a2, a3, a4)

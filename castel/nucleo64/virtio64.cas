@@ -13,7 +13,7 @@
 ; =============================================================================
 módulo Virtio64
 
-    importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Apic64, Excep64, Hilos64, Pci64, Msi64, Redcom64, Prt64
+    importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Apic64, Excep64, Hilos64, Sinc64, Pci64, Msi64, Redcom64, Prt64
 
     constante V_FEAT = 0x00
     constante V_GFEAT = 0x04
@@ -46,6 +46,8 @@ módulo Virtio64
     variable rx_buf: arreglo [USADOS_RX] de nat64
     variable tx_buf: arreglo [BUFS_TX] de nat64
     variable vi_motivo: puntero a byte
+    variable vi_pci, vi_feat: nat32             ; [estable] su función de PCI y lo pedido (vi_reanuda)
+    variable q_octetos: arreglo [2] de nat64    ; [estable] lo que ocupa cada cola
 
     interrupción función int_virtio()
         variable v: nat32
@@ -102,6 +104,7 @@ módulo Virtio64
         fin
         ceros_k(virt(f), t)
         q_mem[q] := f
+        q_octetos[q] := t
         q_usado[q] := 0
         q_disp[q] := 0
         sale32(io + V_QADDR, nat32(f >> 12))
@@ -147,6 +150,7 @@ módulo Virtio64
         f := entra32(io + V_FEAT)
         ok_ := f yb ((1 << 5) ob (1 << 16))         ; MAC y STATUS
         con_estado := ok_ yb (1 << 16) <> 0
+        vi_feat := ok_
         sale32(io + V_GFEAT, ok_)
         si no pon_cola(0) o no pon_cola(1) entonces
             sale8(io + V_STATUS, 0x80)
@@ -249,6 +253,47 @@ módulo Virtio64
         devolver entra16(io + V_NETST) yb 1 <> 0
     fin
 
+    ; [estable] de vuelta de S3 (Hispa64.reanuda_aparatos): la tarjeta, como al
+    ; arrancar (reiniciada, lo pedido, las colas de antes a cero, los búferes
+    ; de recibir dados otra vez), sin darla de alta otra vez; 1 si vuelve.
+    ; Antes no se hacía: tras suspender, sin red (lo vio la prueba de aguante:
+    ; «Unable to resolve host»)
+    público función vi_reanuda(): nat32
+        variable q, k: nat32
+        si vi_n = 0 entonces devolver 0 fin
+        cierra_mutex(dirección(red_m))
+        habilita(vi_pci, falso)
+        pon_conf(vi_pci, 4, conf(vi_pci, 4) ob 1)
+        sale8(io + V_STATUS, 0)
+        sale8(io + V_STATUS, 1)
+        sale8(io + V_STATUS, 3)
+        sale32(io + V_GFEAT, vi_feat)
+        q := 0
+        mientras q < 2 hacer
+            sale16(io + V_QSEL, q)
+            si entra16(io + V_QSIZE) <> q_n[q] entonces
+                sale8(io + V_STATUS, 0x80)
+                abre_mutex(dirección(red_m))
+                devolver 0
+            fin
+            ceros_k(virt(q_mem[q]), q_octetos[q])
+            q_usado[q] := 0
+            q_disp[q] := 0
+            sale32(io + V_QADDR, nat32(q_mem[q] >> 12))
+            q := q + 1
+        fin
+        k := 0
+        mientras k < USADOS_RX y k < q_n[0] hacer
+            da_rx(k)
+            k := k + 1
+        fin
+        q_sig_tx := 0
+        sale8(io + V_STATUS, 7)
+        sale16(io + V_QNOTIFY, 0)
+        abre_mutex(dirección(red_m))
+        devolver 1
+    fin
+
     público función prepara_virtio()
         variable i: nat32
         vector := pide_vector()
@@ -263,6 +308,7 @@ módulo Virtio64
                 escribir(" virtio-net")
                 si pon_tarjeta(i) entonces
                     vi_n := 1
+                    vi_pci := i
                     ifz_n := alta_ifz(T_VIRTIO, 0, nat64(dirección(mac[0])), "virtio-net (paravirtualizada)")
                     si ifz_n = 0xFFFFFFFF entonces
                         vi_n := 0

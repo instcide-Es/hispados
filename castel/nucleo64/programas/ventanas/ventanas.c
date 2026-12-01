@@ -63,6 +63,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/socket.h>
+#include <poll.h>
+#include <pthread.h>
 #include "so.h"
 #include "texto.h"
 #include "lienzo.h"
@@ -130,6 +133,9 @@ static hv_control *ctl;
 /* ---- las ventanas ---- */
 typedef struct {
 	int usada, hueco;
+	hv_ventana *h;			/* [estable, U2] su hueco: el de ctl->v[hueco] o una ranura de su programa */
+	int cli, ranura;		/* (su programa en cli[]: -1 si es de los de antes) */
+	u32 pon;			/* lo que lleva puesto en su cola (lo de VENTANAS: no se lee de la memoria compartida) */
 	int x, y, an, al;		/* lo de dentro, en la pantalla */
 	u32 *px;			/* el búfer del programa */
 	int ban, bal;
@@ -142,6 +148,31 @@ typedef struct {
 } ven;
 static ven W[HV_MAX];
 static int orden_[HV_MAX], n_orden;	/* de abajo arriba */
+
+/* [estable, U2] los programas arrancados por VENTANAS, cada uno con su
+ * socket y su bloque de ranuras (hv.h); y lo que ha mandado para cada
+ * ranura y aún no se ha puesto (los puntos de un búfer nuevo) */
+#define MAX_CLI 24
+#ifndef F_ADD_SEALS
+#define F_ADD_SEALS 1033
+#define F_GET_SEALS 1034
+#define F_SEAL_SEAL 1
+#define F_SEAL_SHRINK 2
+#define F_SEAL_GROW 4
+#endif
+typedef struct {
+	pid_t pid;
+	int sock;			/* el lado de VENTANAS (o -1: libre) */
+	hv_bloque *b;
+	struct {
+		u32 *px;
+		size_t largo;
+		u32 gen;
+		int an, al;
+	} nuevo[HV_RANURAS];
+} cliente;
+static cliente cli[MAX_CLI];
+static u64 marca_cli;
 static int foco = -1;
 
 /* ---- el puntero, el teclado ---- */
@@ -307,12 +338,14 @@ static void manda(int i, hv_suceso s)
 
 	if (i < 0 || !W[i].usada)
 		return;
-	h = &ctl->v[W[i].hueco];
-	if (h->ev_pon - h->ev_toma >= HV_COLA)
+	h = W[i].h;
+	/* ([estable] lo puesto, de VENTANAS: ev_toma lo cambia el programa, y si
+	 * es un disparate, la cola sale llena) */
+	if (W[i].pon - h->ev_toma >= HV_COLA)
 		return;
-	h->ev[h->ev_pon % HV_COLA] = s;
+	h->ev[W[i].pon % HV_COLA] = s;
 	__sync_synchronize();
-	h->ev_pon++;
+	h->ev_pon = ++W[i].pon;
 	__sync_fetch_and_add(&h->ev_aviso, 1);
 	hv_despierta(&h->ev_aviso);
 }
@@ -361,16 +394,54 @@ static void arriba_del_todo(int i)
 }
 
 /* ---- las ventanas: nuevas, cambios, fuera ---- */
+/* [estable] ¿es «/hv-PID-N» con el pid del dueño? (el nombre lo escribe el
+ * programa: VENTANAS, uid 0, no abre ni borra otro por él) */
+static int buf_suyo(const char *b, int pid)
+{
+	char pre[24];
+	size_t n;
+
+	fmt(pre, sizeof pre, "/hv-%d-", pid);
+	n = strlen(pre);
+	return strncmp(b, pre, n) == 0 && memchr(b, 0, 48) != NULL && b[n] >= '0' && b[n] <= '9';
+}
+
 static int mapea_bufer(ven *w, hv_ventana *h)
 {
-	int fd;
+	int fd, an, al;
 	size_t l;
 	u32 *p;
+	struct stat st;
 
+	if (w->cli >= 0) {
+		/* [estable, U2] lo que ha mandado por el socket para esa ranura */
+		cliente *c = &cli[w->cli];
+
+		if (!c->nuevo[w->ranura].px || c->nuevo[w->ranura].gen != h->gen)
+			return 0;
+		if (w->px)
+			munmap(w->px, w->largo);
+		w->px = c->nuevo[w->ranura].px;
+		w->largo = c->nuevo[w->ranura].largo;
+		w->ban = c->nuevo[w->ranura].an;
+		w->bal = c->nuevo[w->ranura].al;
+		w->gen = c->nuevo[w->ranura].gen;
+		c->nuevo[w->ranura].px = NULL;
+		return 1;
+	}
+	an = h->an;
+	al = h->al;
+	if (an <= 0 || al <= 0 || an > HV_LADO_MAX || al > HV_LADO_MAX || !buf_suyo(h->buf, w->pid))
+		return 0;
 	fd = shm_open(h->buf, O_RDONLY, 0);
 	if (fd < 0)
 		return 0;
-	l = (size_t)h->an * h->al * 4;
+	l = (size_t)an * al * 4;
+	/* (si es más pequeña, las páginas de más no estarían: un fallo al componer) */
+	if (fstat(fd, &st) || (size_t)st.st_size < l) {
+		close(fd);
+		return 0;
+	}
 	p = mmap(0, l, PROT_READ, MAP_SHARED, fd, 0);
 	close(fd);
 	if (p == MAP_FAILED)
@@ -379,8 +450,8 @@ static int mapea_bufer(ven *w, hv_ventana *h)
 		munmap(w->px, w->largo);
 	w->px = p;
 	w->largo = l;
-	w->ban = h->an;
-	w->bal = h->al;
+	w->ban = an;
+	w->bal = al;
 	w->gen = h->gen;
 	return 1;
 }
@@ -412,9 +483,14 @@ static void maximiza(int i, int si)
 		manda_clase(i, SO_TAMANO, w->an, w->al);
 }
 
-static void nueva(int k)
+static int lee_clientes(void);
+static u32 ms_ahora(void);
+static u32 lista_desde[MAX_CLI][HV_RANURAS];	/* [estable] (nueva) desde cuándo espera su búfer cada ranura LISTA */
+
+/* un hueco LISTA: el k de ctl->v (c = -1) o la ranura k del programa c */
+static void nueva(int c, int k)
 {
-	hv_ventana *h = &ctl->v[k];
+	hv_ventana *h = c < 0 ? &ctl->v[k] : &cli[c].b->v[k];
 	int i, n = 0;
 	ven *w;
 
@@ -424,16 +500,48 @@ static void nueva(int k)
 		return;
 	w = &W[i];
 	memset(w, 0, sizeof *w);
-	if (!mapea_bufer(w, h)) {
+	w->h = h;
+	w->cli = c;
+	w->ranura = c < 0 ? -1 : k;
+	w->hueco = c < 0 ? k : -1;
+	w->pid = c < 0 ? h->pid : cli[c].pid;
+	w->pon = h->ev_pon;
+	if (!mapea_bufer(w, h) && c >= 0) {
+		/* [estable] el búfer de un programa con socket llega por él
+		 * (HV_M_BUFER) justo antes de que ponga el hueco LISTA: si lo ha
+		 * hecho entre lee_clientes y mira_huecos de esta vuelta, aún no
+		 * se ha leído. Se lee ya; y si no está, el hueco se queda LISTA
+		 * para la vuelta siguiente (el mensaje despierta a poll), hasta
+		 * 3 s. Antes se daba el hueco por malo a la primera: el programa
+		 * se quedaba sin ventana para siempre (lo vio la prueba de
+		 * aguante, una vez de cada 700: «no se puede poner el búfer de
+		 * la ventana «Cuentas»», al dar el reloj el minuto en ese momento) */
+		u32 *desde = &lista_desde[c][k];
+
+		lee_clientes();
+		if (cli[c].sock < 0) {
+			*desde = 0;
+			return;
+		}
+		if (!mapea_bufer(w, h)) {
+			if (!*desde)
+				*desde = ms_ahora() | 1;
+			if (ms_ahora() - *desde < 3000)
+				return;
+			*desde = 0;
+			di("no se puede poner el búfer de la ventana «%s» (no llega por su socket)", h->titulo);
+			h->estado = HV_LIBRE;
+			return;
+		}
+		*desde = 0;
+	} else if (!w->px) {
 		di("no se puede poner el búfer de la ventana «%s» (%s)", h->titulo, h->buf);
 		h->estado = HV_LIBRE;
 		return;
 	}
 	w->usada = 1;
-	w->hueco = k;
-	w->pid = h->pid;
-	w->an = h->an;
-	w->al = h->al;
+	w->an = w->ban;
+	w->al = w->bal;
 	copia(w->titulo, h->titulo, sizeof w->titulo);
 	for (int j = 0; j < HV_MAX; j++)
 		if (W[j].usada)
@@ -451,7 +559,8 @@ static void nueva(int k)
 		w->y = TITULO;
 	orden_[n_orden++] = i;
 	h->estado = HV_VIVA;
-	di("ventana nueva «%s» del proceso %d: %dx%d", w->titulo, w->pid, w->an, w->al);
+	di("ventana nueva «%s» del proceso %d: %dx%d%s", w->titulo, w->pid, w->an, w->al,
+	   c >= 0 ? " (por su socket: solo suya)" : " (en el bloque común)");
 	pon_foco(i);
 	dana_ventana(i);
 }
@@ -459,14 +568,20 @@ static void nueva(int k)
 static void quita(int i, const char *por)
 {
 	int k, j;
-	hv_ventana *h = &ctl->v[W[i].hueco];
+	hv_ventana *h = W[i].h;
 
 	dana_ventana(i);
 	di("ventana fuera «%s» (%s)", W[i].titulo, por);
 	if (W[i].px)
 		munmap(W[i].px, W[i].largo);
-	if (h->buf[0])
+	if (W[i].cli < 0 && buf_suyo(h->buf, W[i].pid))
 		shm_unlink(h->buf);
+	if (W[i].cli >= 0 && cli[W[i].cli].nuevo[W[i].ranura].px) {
+		cliente *c = &cli[W[i].cli];
+
+		munmap(c->nuevo[W[i].ranura].px, c->nuevo[W[i].ranura].largo);
+		c->nuevo[W[i].ranura].px = NULL;
+	}
 	W[i].usada = 0;
 	W[i].px = NULL;
 	for (k = j = 0; k < n_orden; k++)
@@ -492,10 +607,12 @@ static void quita(int i, const char *por)
 
 static void abre_menu(int i)
 {
-	hv_ventana *h = &ctl->v[W[i].hueco];
-	const char *s = h->menu;
+	hv_ventana *h = W[i].h;
+	static char menu[sizeof h->menu];
+	const char *s = menu;
 	int n = 0, an = 0;
 
+	copia(menu, h->menu, sizeof menu);		/* ([estable] acotado: lo escribe el programa) */
 	while (*s && n < 32) {
 		int k = 0;
 
@@ -543,18 +660,38 @@ static void cierra_emerg(int opcion)
 }
 
 /* lo que piden los programas */
+static u32 ms_ahora(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+
 static void mira_huecos(void)
 {
-	int k, i;
-	static u32 vuelta;
+	int k, i, c;
+	static u32 mirado;
+	int mira_vivos = 0;
 
-	vuelta++;
+	/* ([estable] ¿sigue vivo cada programa? cada segundo, ya no cada 64
+	 * vueltas: ahora el bucle duerme hasta que pasa algo) */
+	if (ms_ahora() - mirado >= 1000) {
+		mirado = ms_ahora();
+		mira_vivos = 1;
+	}
 	for (k = 0; k < HV_MAX; k++) {
 		hv_ventana *h = &ctl->v[k];
 
 		if (h->estado == HV_LISTA)
-			nueva(k);
+			nueva(-1, k);
 	}
+	for (c = 0; c < MAX_CLI; c++)
+		if (cli[c].sock >= 0)
+			/* ([estable] nueva puede leer su socket y ver que ha acabado) */
+			for (k = 0; k < HV_RANURAS && cli[c].sock >= 0; k++)
+				if (cli[c].b->v[k].estado == HV_LISTA)
+					nueva(c, k);
 	for (i = 0; i < HV_MAX; i++) {
 		ven *w = &W[i];
 		hv_ventana *h;
@@ -562,7 +699,7 @@ static void mira_huecos(void)
 
 		if (!w->usada)
 			continue;
-		h = &ctl->v[w->hueco];
+		h = w->h;
 		p = __sync_lock_test_and_set(&h->pide, 0);
 		if (p & HV_P_CIERRA) {
 			quita(i, "la cierra el programa");
@@ -590,10 +727,20 @@ static void mira_huecos(void)
 		if (p & HV_P_SUCIO) {
 			int x0, y0, x1, y1;
 
-			hv_toma(&h->s_cerrojo);
-			x0 = h->sx0; y0 = h->sy0; x1 = h->sx1; y1 = h->sy1;
-			h->sx0 = h->sy0 = h->sx1 = h->sy1 = 0;
-			hv_suelta(&h->s_cerrojo);
+			/* ([estable] con límite: lo tiene también el programa) */
+			if (hv_toma_hasta(&h->s_cerrojo, 2000000)) {
+				x0 = h->sx0; y0 = h->sy0; x1 = h->sx1; y1 = h->sy1;
+				h->sx0 = h->sy0 = h->sx1 = h->sy1 = 0;
+				hv_suelta(&h->s_cerrojo);
+			} else {
+				x0 = y0 = 0;
+				x1 = w->an;
+				y1 = w->al;
+			}
+			if (x0 < 0) x0 = 0;
+			if (y0 < 0) y0 = 0;
+			if (x1 > w->an) x1 = w->an;
+			if (y1 > w->al) y1 = w->al;
 			if (!w->min && x1 > x0 && y1 > y0)
 				dana(w->x + x0, w->y + y0, x1 - x0, y1 - y0);
 		}
@@ -601,8 +748,8 @@ static void mira_huecos(void)
 			abre_menu(i);
 			di("menú emergente de «%s» (%d opciones)", w->titulo, em_n);
 		}
-		/* (cada segundo y pico: ¿sigue vivo el programa?) */
-		if ((vuelta & 63) == (u32)i && kill(w->pid, 0) && errno == ESRCH)
+		/* (cada segundo: ¿sigue vivo el programa?) */
+		if (mira_vivos && kill(w->pid, 0) && errno == ESRCH)
 			quita(i, "el programa ha acabado");
 	}
 }
@@ -1201,6 +1348,197 @@ static void manda_raton(int i, int clase, int veces)
 	manda(i, s);
 }
 
+/* ---- [estable, U2] los programas de VENTANAS: su socket y su bloque ---- */
+/* antes de arrancarlo: un sitio en cli, el socket (s[1], para él) y el
+ * bloque sellado (*m, para él); -1 si no hay sitio (arranca como antes) */
+static int cliente_prepara(int s[2], int *m, char *entorno, size_t cabe)
+{
+	int c, fd;
+	hv_bloque *b;
+
+	for (c = 0; c < MAX_CLI && cli[c].sock >= 0; c++)
+		;
+	if (c >= MAX_CLI) {
+		di("sin sitio para otro programa con su socket: va por lo común");
+		return -1;
+	}
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, s)) {
+		di("sin socket para el programa (%s): va por lo común", strerror(errno));
+		return -1;
+	}
+	fd = (int)syscall(SYS_memfd_create, "hv-bloque", 3 /* MFD_CLOEXEC | MFD_ALLOW_SEALING */);
+	if (fd < 0 || ftruncate(fd, sizeof(hv_bloque)) ||
+	    fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)) {
+		di("sin el bloque del programa (%s): va por lo común", strerror(errno));
+		if (fd >= 0)
+			close(fd);
+		close(s[0]);
+		close(s[1]);
+		return -1;
+	}
+	b = mmap(0, sizeof *b, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (b == MAP_FAILED) {
+		di("sin el bloque del programa en la memoria (%s): va por lo común", strerror(errno));
+		close(fd);
+		close(s[0]);
+		close(s[1]);
+		return -1;
+	}
+	/* (lo del hijo, por encima del 64: si no, uno de ellos podía ser el 10 o
+	 * el 11 y el primer dup2 del hijo lo pisaba) */
+	{
+		int a = fcntl(s[1], F_DUPFD_CLOEXEC, 64), m2 = fcntl(fd, F_DUPFD_CLOEXEC, 64);
+
+		if (a < 0 || m2 < 0) {
+			di("sin descriptores para el programa: va por lo común");
+			if (a >= 0)
+				close(a);
+			if (m2 >= 0)
+				close(m2);
+			munmap(b, sizeof *b);
+			close(fd);
+			close(s[0]);
+			close(s[1]);
+			return -1;
+		}
+		close(s[1]);
+		close(fd);
+		s[1] = a;
+		fd = m2;
+	}
+	marca_cli = marca_cli * 6364136223846793005ULL + 1442695040888963407ULL + (u64)ms_ahora();
+	b->magia = HV_MAGIA2;
+	b->version = 2;
+	b->marca = marca_cli;
+	fcntl(s[0], F_SETFL, O_NONBLOCK);
+	cli[c].pid = 0;
+	cli[c].sock = s[0];
+	cli[c].b = b;
+	memset(cli[c].nuevo, 0, sizeof cli[c].nuevo);
+	*m = fd;
+	/* (con snprintf: el fmt de la oficina no sabe de %llx) */
+	snprintf(entorno, cabe, "%s=%d,%d,%llx", HV_ENTORNO, HV_FD_SOCK, HV_FD_BLOQUE, (unsigned long long)marca_cli);
+	return c;
+}
+
+static void cliente_fuera(int c)
+{
+	int i;
+
+	for (i = 0; i < HV_MAX; i++)
+		if (W[i].usada && W[i].cli == c)
+			quita(i, "el programa ha acabado");
+	for (i = 0; i < HV_RANURAS; i++)
+		if (cli[c].nuevo[i].px)
+			munmap(cli[c].nuevo[i].px, cli[c].nuevo[i].largo);
+	munmap(cli[c].b, sizeof(hv_bloque));
+	close(cli[c].sock);
+	memset(&cli[c], 0, sizeof cli[c]);
+	memset(lista_desde[c], 0, sizeof lista_desde[c]);
+	cli[c].sock = -1;
+}
+
+/* después de arrancarlo (h > 0) o de no poder (h <= 0) */
+static void cliente_arrancado(int c, int s1, int m, pid_t h)
+{
+	if (c < 0)
+		return;
+	close(s1);
+	close(m);
+	if (h > 0)
+		cli[c].pid = h;
+	else
+		cliente_fuera(c);
+}
+
+/* un búfer de una ranura: el memfd sellado, del tamaño dicho */
+static void cliente_bufer(int c, hv_msg *m, int fd)
+{
+	int sellos;
+	size_t l;
+	struct stat st;
+	u32 *p;
+
+	if (m->ranura < 0 || m->ranura >= HV_RANURAS || m->an <= 0 || m->al <= 0 || m->an > HV_LADO_MAX || m->al > HV_LADO_MAX) {
+		di("búfer malo del proceso %d (ranura %d, %dx%d): fuera", (int)cli[c].pid, m->ranura, m->an, m->al);
+		return;
+	}
+	l = (size_t)m->an * m->al * 4;
+	sellos = fcntl(fd, F_GET_SEALS);
+	if (sellos < 0 || !(sellos & F_SEAL_SHRINK) || fstat(fd, &st) || (size_t)st.st_size < l) {
+		di("búfer sin sellar o pequeño del proceso %d: fuera", (int)cli[c].pid);
+		return;
+	}
+	p = mmap(0, l, PROT_READ, MAP_SHARED, fd, 0);
+	if (p == MAP_FAILED)
+		return;
+	if (cli[c].nuevo[m->ranura].px)
+		munmap(cli[c].nuevo[m->ranura].px, cli[c].nuevo[m->ranura].largo);
+	cli[c].nuevo[m->ranura].px = p;
+	cli[c].nuevo[m->ranura].largo = l;
+	cli[c].nuevo[m->ranura].gen = m->gen;
+	cli[c].nuevo[m->ranura].an = m->an;
+	cli[c].nuevo[m->ranura].al = m->al;
+}
+
+/* lo que han mandado (sin esperar); el socket cerrado: el programa ha acabado */
+static int lee_clientes(void)
+{
+	int c, hubo = 0;
+
+	for (c = 0; c < MAX_CLI; c++) {
+		int vueltas = 0;
+
+		while (cli[c].sock >= 0 && vueltas++ < 256) {
+			hv_msg m;
+			struct iovec io = { &m, sizeof m };
+			union {
+				struct cmsghdr c;
+				char b[CMSG_SPACE(sizeof(int) * 8)];
+			} u;
+			struct msghdr mh;
+			struct cmsghdr *ch;
+			int fd = -1;
+			ssize_t r;
+
+			memset(&mh, 0, sizeof mh);
+			memset(&m, 0, sizeof m);
+			mh.msg_iov = &io;
+			mh.msg_iovlen = 1;
+			mh.msg_control = u.b;
+			mh.msg_controllen = sizeof u.b;
+			r = recvmsg(cli[c].sock, &mh, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+			if (r < 0 && (errno == EAGAIN || errno == EINTR))
+				break;
+			if (r <= 0) {
+				cliente_fuera(c);
+				hubo++;
+				break;
+			}
+			hubo++;
+			/* (los descriptores que vengan: uno, si es un búfer; los demás, fuera) */
+			for (ch = CMSG_FIRSTHDR(&mh); ch; ch = CMSG_NXTHDR(&mh, ch))
+				if (ch->cmsg_level == SOL_SOCKET && ch->cmsg_type == SCM_RIGHTS) {
+					int n = (int)((ch->cmsg_len - CMSG_LEN(0)) / sizeof(int)), k, f;
+
+					for (k = 0; k < n; k++) {
+						memcpy(&f, CMSG_DATA(ch) + k * sizeof(int), sizeof f);
+						if (fd < 0 && m.tipo == HV_M_BUFER)
+							fd = f;
+						else
+							close(f);
+					}
+				}
+			if (fd >= 0) {
+				if (r == (ssize_t)sizeof m && !(mh.msg_flags & MSG_CTRUNC))
+					cliente_bufer(c, &m, fd);
+				close(fd);
+			}
+		}
+	}
+	return hubo;
+}
+
 /* [etapa 12] (de la rama adelgaza) un sonido del sistema (INICIO.WAV,
  * APAGAR.WAV, AVISO.WAV, ERROR.WAV) con SONAR, a la vez que lo demás (la
  * mezcla del núcleo); sin SONAR o sin el .WAV, nada */
@@ -1229,6 +1567,7 @@ static struct {
 	unsigned uid;
 	int admin;
 	char casa[64];
+	int s1, m;			/* [estable, U2] su socket y su bloque (o -1) */
 } hj;
 static char pila_hijo[65536] __attribute__((aligned(16)));
 
@@ -1243,15 +1582,18 @@ static int hijo_(void *p)
 	    syscall(SYS_setresuid, hj.uid, hj.uid, hj.uid))
 		syscall(SYS_exit, 126);
 	syscall(SYS_chdir, hj.casa);
+	/* ([estable, U2] en el 10 y el 11; dup2 les quita O_CLOEXEC) */
+	if (hj.s1 >= 0 && (syscall(SYS_dup2, hj.s1, HV_FD_SOCK) < 0 || syscall(SYS_dup2, hj.m, HV_FD_BLOQUE) < 0))
+		syscall(SYS_exit, 126);
 	syscall(SYS_execve, hj.argv[0], hj.argv, hj.envp);
 	syscall(SYS_exit, 127);
 	return 0;
 }
 
-static int arranca_como(char **argv, pid_t *h)
+static int arranca_como(char **argv, pid_t *h, const char *ent_hv, int s1, int m)
 {
 	static char *env[96];
-	static char home[80], user[48], lname[48];
+	static char home[80], user[48], lname[48], hv[80];
 	int k, n = 0;
 
 	fmt(home, sizeof home, "HOME=/casa/%s", ses.nombre);
@@ -1260,10 +1602,17 @@ static int arranca_como(char **argv, pid_t *h)
 	env[n++] = home;
 	env[n++] = user;
 	env[n++] = lname;
+	if (ent_hv[0]) {
+		copia(hv, ent_hv, sizeof hv);
+		env[n++] = hv;
+	}
 	for (k = 0; environ[k] && n < 94; k++)
-		if (strncmp(environ[k], "HOME=", 5) && strncmp(environ[k], "USER=", 5) && strncmp(environ[k], "LOGNAME=", 8))
+		if (strncmp(environ[k], "HOME=", 5) && strncmp(environ[k], "USER=", 5) && strncmp(environ[k], "LOGNAME=", 8) &&
+		    strncmp(environ[k], HV_ENTORNO "=", sizeof HV_ENTORNO))
 			env[n++] = environ[k];
 	env[n] = NULL;
+	hj.s1 = s1;
+	hj.m = m;
 	hj.argv = argv;
 	hj.envp = env;
 	hj.uid = ses.uid;
@@ -1278,8 +1627,9 @@ static int arranca_como(char **argv, pid_t *h)
 static void lanza(const char *ruta_)
 {
 	char ruta[300], *arg, *argv[8];
-	pid_t h;
-	int n = 1, r;
+	pid_t h = 0;
+	int n = 1, r, c, sv[2] = { -1, -1 }, m = -1;
+	char ent_hv[80] = "";
 
 	copia(ruta, ruta_, sizeof ruta);
 	argv[0] = ruta;
@@ -1288,10 +1638,30 @@ static void lanza(const char *ruta_)
 		argv[n++] = arg;
 	}
 	argv[n] = NULL;
-	if (sesion >= 0)
-		r = arranca_como(argv, &h);
-	else
-		r = posix_spawn(&h, ruta, NULL, NULL, argv, environ);
+	/* [estable, U2] su socket y su bloque, en el 10 y el 11 */
+	c = cliente_prepara(sv, &m, ent_hv, sizeof ent_hv);
+	if (sesion >= 0) {
+		r = arranca_como(argv, &h, ent_hv, c >= 0 ? sv[1] : -1, m);
+	} else {
+		static char *env[96];
+		posix_spawn_file_actions_t fa;
+		int k, e = 0;
+
+		if (ent_hv[0])
+			env[e++] = ent_hv;
+		for (k = 0; environ[k] && e < 94; k++)
+			if (strncmp(environ[k], HV_ENTORNO "=", sizeof HV_ENTORNO))
+				env[e++] = environ[k];
+		env[e] = NULL;
+		posix_spawn_file_actions_init(&fa);
+		if (c >= 0) {
+			posix_spawn_file_actions_adddup2(&fa, sv[1], HV_FD_SOCK);
+			posix_spawn_file_actions_adddup2(&fa, m, HV_FD_BLOQUE);
+		}
+		r = posix_spawn(&h, ruta, &fa, NULL, argv, env);
+		posix_spawn_file_actions_destroy(&fa);
+	}
+	cliente_arrancado(c, sv[1], m, r ? 0 : h);
 	if (r)
 		di("no se puede arrancar %s", ruta);
 	else if (sesion >= 0)
@@ -1516,10 +1886,11 @@ static void sal_admin(void)
 /* el programa de la unidad, como uid 0 (VENTANAS lo es), con un entorno fijo */
 static void lanza_root(const char *ruta_)
 {
-	static char *ent[] = { "HOME=/casa", "USER=root", "LOGNAME=root", "PATH=/", "HISPA_CONFIRMA=3,4", NULL };
+	static char ent_hv[80];
+	static char *ent[] = { "HOME=/casa", "USER=root", "LOGNAME=root", "PATH=/", "HISPA_CONFIRMA=3,4", NULL, NULL };
 	char ruta[300], *arg, *argv[8];
 	pid_t h;
-	int n = 1, a[2] = { -1, -1 }, b[2] = { -1, -1 }, k;
+	int n = 1, a[2] = { -1, -1 }, b[2] = { -1, -1 }, k, c, sv[2] = { -1, -1 }, m = -1;
 	posix_spawn_file_actions_t fa;
 
 	copia(ruta, ruta_, sizeof ruta);
@@ -1544,11 +1915,21 @@ static void lanza_root(const char *ruta_)
 	posix_spawn_file_actions_init(&fa);
 	posix_spawn_file_actions_adddup2(&fa, a[1], 3);
 	posix_spawn_file_actions_adddup2(&fa, b[0], 4);
+	/* [estable, U2] su socket y su bloque, como los demás */
+	ent_hv[0] = 0;
+	c = cliente_prepara(sv, &m, ent_hv, sizeof ent_hv);
+	ent[5] = c >= 0 ? ent_hv : NULL;
+	if (c >= 0) {
+		posix_spawn_file_actions_adddup2(&fa, sv[1], HV_FD_SOCK);
+		posix_spawn_file_actions_adddup2(&fa, m, HV_FD_BLOQUE);
+	}
 	if (posix_spawn(&h, ruta, &fa, NULL, argv, ent)) {
 		di("no se puede arrancar %s", ruta);
+		cliente_arrancado(c, sv[1], m, 0);
 		close(a[0]);
 		close(b[1]);
 	} else {
+		cliente_arrancado(c, sv[1], m, h);
 		di("arranca %s (proceso %d, como uid 0)", ruta, (int)h);
 		conf[k].pid = h;
 		conf[k].pide = a[0];
@@ -2078,7 +2459,7 @@ static void suelta_boton(void)
 
 static int forma_en(int i, int x, int y)
 {
-	hv_ventana *h = &ctl->v[W[i].hueco];
+	hv_ventana *h = W[i].h;
 	int k, f = h->forma;
 
 	x -= W[i].x;
@@ -2405,6 +2786,85 @@ static void al_acabar(int s)
 	saliendo = 1;
 }
 
+/* ---- [estable] esperar sin dar vueltas ----
+ * Antes, el bucle miraba cada 10 ms (100 veces por segundo, sin nada que
+ * hacer). Ahora duerme en poll() hasta que pasa algo: el teclado o el ratón
+ * (el núcleo despierta a quien espera en /dev/input/event0), un programa
+ * (su socket), una confirmación (sus tubos) o el futex común de los
+ * programas de antes, que un hilo pasa a un tubo; y, como mucho, hasta el
+ * minuto siguiente (el reloj de la barra) o 2 s (la batería y el Wi-Fi). */
+static int tubo_aviso[2] = { -1, -1 };
+static volatile u32 aviso_pend;
+
+static void *hilo_aviso(void *x)
+{
+	u32 dicho = ctl->aviso;
+
+	(void)x;
+	for (;;) {
+		u32 v = ctl->aviso;
+
+		if (v != dicho) {
+			dicho = v;
+			if (!__sync_lock_test_and_set(&aviso_pend, 1)) {
+				char c = 1;
+
+				if (write(tubo_aviso[1], &c, 1) < 0) {
+				}
+			}
+		}
+		hv_espera(&ctl->aviso, v, 1000);
+		/* (uno que lo suba sin parar: como mucho, 500 vueltas por segundo) */
+		if (aviso_pend)
+			so_duerme(2);
+	}
+	return NULL;
+}
+
+static void vacia_aviso(void)
+{
+	char b[64];
+
+	if (tubo_aviso[0] < 0)
+		return;
+	aviso_pend = 0;
+	while (read(tubo_aviso[0], b, sizeof b) > 0)
+		;
+}
+
+static void espera_algo(void)
+{
+	struct pollfd p[2 + MAX_CLI + N_CONF];
+	int n = 0, k, ms;
+	time_t t = time(NULL);
+
+	p[n].fd = ev;
+	p[n++].events = POLLIN;
+	if (tubo_aviso[0] >= 0) {
+		p[n].fd = tubo_aviso[0];
+		p[n++].events = POLLIN;
+	}
+	for (k = 0; k < MAX_CLI; k++)
+		if (cli[k].sock >= 0) {
+			p[n].fd = cli[k].sock;
+			p[n++].events = POLLIN;
+		}
+	for (k = 0; k < N_CONF; k++)
+		if (conf[k].pid) {
+			p[n].fd = conf[k].pide;
+			p[n++].events = POLLIN;
+		}
+	/* hasta el minuto siguiente (el reloj), o 2 s (la energía); y 1 s si hay
+	 * ventanas de programas de antes (¿siguen vivos?: mira_huecos) */
+	ms = (int)(60 - t % 60) * 1000 + 20;
+	if (ms > 2000)
+		ms = 2000;
+	for (k = 0; k < HV_MAX; k++)
+		if (W[k].usada && W[k].cli < 0 && ms > 1000)
+			ms = 1000;
+	poll(p, (nfds_t)n, ms);
+}
+
 int ofi_principal(const char *args)
 {
 	struct fb_var_screeninfo v;
@@ -2413,6 +2873,8 @@ int ofi_principal(const char *args)
 	char a[1024], *s;
 
 	letras_inicia();
+	for (int c = 0; c < MAX_CLI; c++)
+		cli[c].sock = -1;
 	fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);	/* ([etapa 13] que no lo hereden los programas) */
 	if (fb < 0) {
 		di("no hay pantalla gráfica (/dev/fb0: %s)", strerror(errno));
@@ -2490,13 +2952,23 @@ int ofi_principal(const char *args)
 		fmt(r, sizeof r, "%s%s", s[0] == '/' ? "" : "/", s);
 		lanza(r);
 	}
+	{
+		pthread_t hl;
+
+		if (pipe2(tubo_aviso, O_CLOEXEC | O_NONBLOCK) || pthread_create(&hl, NULL, hilo_aviso, NULL)) {
+			di("sin el hilo del aviso: se mira cada 10 ms, como antes");
+			tubo_aviso[0] = -1;
+		}
+	}
 	for (;;) {
 		while (!saliendo) {
 			u32 visto = ctl->aviso;
 			int hubo = 0;
 			time_t t = time(NULL);
 
+			vacia_aviso();
 			hubo += lee_sucesos();
+			hubo += lee_clientes();
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
 			if ((int)(t / 60) != reloj_min) {
@@ -2519,8 +2991,12 @@ int ofi_principal(const char *args)
 				}
 			}
 			hubo += compone_lo_danado();
-			if (!hubo && visto == ctl->aviso)
-				hv_espera(&ctl->aviso, visto, 10);
+			if (!hubo && visto == ctl->aviso) {
+				if (tubo_aviso[0] >= 0)
+					espera_algo();
+				else
+					hv_espera(&ctl->aviso, visto, 10);
+			}
 		}
 		if (intenta_salir())
 			break;

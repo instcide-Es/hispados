@@ -530,9 +530,13 @@ módulo Pant64
         pant_filas := pant_filas + n
     fin
 
+    ; [estable] mientras un programa tiene la pantalla (el escritorio), no hay
+    ; nada que volcar: cada 250 ms en vez de cada 20 (50 despertares por
+    ; segundo menos con el escritorio en reposo); al volver a la consola, el
+    ; primer volcado llega como mucho 250 ms tarde y luego, de 20 en 20
     función hilo_pantalla(arg: nat64)
         mientras cierto hacer
-            duerme_ms(20)
+            si modo_gráfico entonces duerme_ms(250) sino duerme_ms(20) fin
             si hay_algo y no modo_gráfico entonces
                 cierra_mutex(dirección(pintor))
                 vuelca()

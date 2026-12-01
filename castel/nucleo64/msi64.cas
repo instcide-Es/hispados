@@ -32,6 +32,32 @@ módulo Msi64
         devolver 0xFEE00000 ob ((yo().apic yb 0xFF) << 12)
     fin
 
+    ; [estable] dónde se ve la tabla de MSI-X del aparato i (0 si no la tiene):
+    ; se pone en la zona de los dispositivos una vez y se guarda. Antes, un
+    ; mapea_disp cada vez que se ponía (el xHCI, otra vez en marcha en cada
+    ; vuelta de S3) y dos más en Suspende64 al guardar y reponer: en cada
+    ; suspensión, varios GB nuevos de la zona de los dispositivos y dos
+    ; tablas de páginas por cada uno, que no se devuelven
+    constante MAX_TABLAS = 64
+    variable tabla_v, tabla_f: arreglo [MAX_TABLAS] de nat64
+    público función tabla_msix(i: nat32): nat64
+        variable c, tab, n: nat32
+        variable base, f: nat64
+        c := capacidad(i, 0x11)
+        si c = 0 entonces devolver 0 fin
+        n := ((conf(i, c) >> 16) yb 0x7FF) + 1
+        tab := conf(i, c + 4)
+        base := bar_mem(i, tab yb 7)
+        si base = 0 entonces devolver 0 fin
+        f := base + (tab yb 0xFFFFFFF8)
+        si i >= MAX_TABLAS entonces devolver mapea_disp(f, nat64(n) * 16, sin_caché()) fin
+        si tabla_v[i] = 0 o tabla_f[i] <> f entonces
+            tabla_v[i] := mapea_disp(f, nat64(n) * 16, sin_caché())
+            tabla_f[i] := f
+        fin
+        devolver tabla_v[i]
+    fin
+
     ; MSI-X (si el aparato i lo tiene): la entrada 0 al vector v, hacia este
     ; procesador, y las demás tapadas; cierto si queda puesto
     público función pon_msix(i: nat32, v: nat32): bool
@@ -47,7 +73,7 @@ módulo Msi64
         si base = 0 entonces devolver falso fin
         ; (con la función tapada mientras se prepara la tabla)
         pon_conf(i, c, (conf(i, c) yb 0xFFFF) ob ((ctl ob 0xC000) << 16))
-        t := mapea_disp(base + (tab yb 0xFFFFFFF8), nat64(n) * 16, sin_caché())
+        t := tabla_msix(i)
         k := 0
         mientras k < n hacer
             pon_m32(t + nat64(k) * 16 + 12, 1)
