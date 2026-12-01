@@ -924,7 +924,9 @@ cambian: dan el nombre que quieran (en la 437 de Hispa) y el núcleo hace lo dem
   nombres largos en UTF-8, con acentos y eñes, y lo de dentro) y
   **`fsprueba/vfat.py`** (cada nombre largo con su suma, sus trozos en orden y
   su relleno, nada suelto ni repetido, y cada corto el que tiene que ser,
-  calculado otra vez en Python).
+  calculado otra vez en Python). El 01/12, en el PC: 100 bien, 0 mal (42 de VFAT); los
+  1000 archivos tardan unos 3 minutos en QEMU sin aceleración (cada uno
+  recorre la carpeta dos veces: buscar y `examina`).
 - **Para Hispa-64**: `vfs64`/FAT puede tomar esto tal cual: `prepara` (qué
   necesita largo y los bits NT), `haz_candidatos` + `suma_larga` (los cortos
   de Windows), `examina` (los choques y el hueco de k entradas en una pasada) y
