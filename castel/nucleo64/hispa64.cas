@@ -1686,7 +1686,10 @@ módulo Hispa64
         sino
             escribir("ninguno (sin HPET ni reloj de ACPI): se mide con el 8254")
         fin
-        escribir("\n  TSC: ", tsc_hz div 1000000, " MHz; invariante: ")
+        escribir("\n  TSC: ", tsc_hz div 1000000, " MHz")
+        ; ([0.14.1] con KVM y el TSC estable, la frecuencia que dice KVM, no la medida)
+        si tsc_hz_kvm <> 0 y tsc_hz = tsc_hz_kvm entonces escribir(" (", tsc_hz div 1000, " kHz, lo que dice KVM; medido, ", tsc_hz_medida div 1000, ")") fin
+        escribir("; invariante: ")
         si tsc_invariante entonces escribir("sí") sino escribir("no") fin
         si tcg_hay entonces escribir("; QEMU sin KVM (TCG)") fin
         si kvm_hay entonces
@@ -1786,6 +1789,7 @@ módulo Hispa64
         hpet_32_forzado := tiene("hpet32")
         tsc_prohibido := tiene("reloj=hpet")              ; [etapa 10 f]
         tsc_forzado := tiene("reloj=tsc")
+        tsc_medido := tiene("tsc=medido")                 ; [0.14.1] la frecuencia del TSC, la medida aunque KVM diga la suya
         prepara_reloj()
         cuenta_reloj()
         c := yo()

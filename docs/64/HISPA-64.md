@@ -10707,22 +10707,30 @@ más fino que un segundo.
 con la imagen de la prueba de S3): N suspensiones seguidas, despertando al
 cabo de ratos distintos (de 0,3 a 7,9 s), con el reloj de QEMU en el monótono
 del anfitrión (`-rtc clock=rt`); el núcleo dice su hora en ms antes de dormir
-y al volver, y se compara con el anfitrión. Con el arreglo, **24 suspensiones:
-de una a otra, 8 ms como mucho; de la primera a la última, +2 ms**. La batería
+y al volver, y se compara con el anfitrión. Con el arreglo, **34 suspensiones
+(las de la prueba de aguante en que se vio): de una a otra, 9 ms como mucho;
+de la primera a la última, 0 ms** (antes, 6 s). La batería
 hace 10 (150 ms de margen) y 8 con «hora=vieja», que tiene que verse mal. En
 la prueba de aguante la hora se mide ahora en ms (`realms=` de Estado64), con
 el margen de antes (2 s en toda la prueba: lo fino lo mira `horas3.py`).
 
-**El ThinkPad E14 atrasa a sus invitados**: con WSL2, el reloj de un
-invitado de KVM (el TSC, como lo cuenta el anfitrión) se separa del reloj
-corregido del anfitrión —con el que va el CMOS de QEMU— alrededor de 1 ms por
-segundo (medido en la prueba de aguante: −100 ms cada 90 s despierto; y el
-propio anfitrión, a ratos: 20 s de CLOCK_MONOTONIC fueron 19,93 de
-CLOCK_MONOTONIC_RAW: lo corrige Hyper-V a tirones). No es de Hispa-64 (en el
-PC de Albinyana, sin suspender, la hora no se movía), y era parte de «la hora
-se va 6 s» de la batería de la 0.14 allí. Al volver de suspender, Hispa-64
-queda otra vez con el CMOS. `horas3.py` no lo nota (compara la hora al
-volver).
+**Y la hora que se iba con el equipo despierto: el TSC, mal medido** (lo
+enseñó la prueba de aguante al medir la hora en ms): en el ThinkPad E14 la
+hora de Hispa-64 se iba hasta 10 ms por segundo (36 s por hora), a un lado o
+al otro según el arranque. El núcleo medía la frecuencia del TSC en 50 ms
+contra el HPET (o el reloj de ACPI), y en una máquina virtual esa medida sale
+mal: de un arranque a otro, **2585, 2613, 2623, 2627 y 2631 MHz para un TSC de
+2611,209** (el HPET de QEMU va con el reloj del anfitrión, a tirones). Con KVM
+y su reloj diciendo que el TSC es estable, **la frecuencia es la que dice KVM**
+(la de su pvclock: su multiplicador y su desplazamiento), como hace Linux: «TSC:
+2611 MHz (2611209 kHz, lo que dice KVM; medido, 2612729)». «tsc=medido», como
+antes. Era lo que más pesaba en «la hora se va 6 s» de la batería de la 0.14
+en el E14. Lo que queda allí (alrededor de 1 ms por segundo) es del anfitrión:
+con WSL2 su reloj corregido (con el que va el CMOS de QEMU) y el de su TSC se
+separan a ratos (20 s de CLOCK_MONOTONIC fueron 19,93 de CLOCK_MONOTONIC_RAW);
+la prueba de aguante lo mide y lo suma a su margen, y `horas3.py` no lo nota
+(compara la hora al volver de suspender, ya puesta con el CMOS). En un equipo
+de verdad no cambia nada (sin KVM, la medida de siempre).
 
 **Lo que dijo DeepSeek y la respuesta**: el cambio de hora con el CMOS en
 hora local (cierto: por eso D va con el CMOS tal cual); dos suspensiones
@@ -10774,7 +10782,20 @@ botón (`Acpi64.pon_botón` ya lo hace), borrar solo ese bit y antes del EOI
 
 ### Cómo se ha probado
 
-[CÓMO-SE-HA-PROBADO]
+Todo en el ThinkPad E14 (KVM, QEMU 8.2.2, GRUB 2.12, NASM 2.16.01), con 4
+procesadores salvo donde se dice.
+
+| Qué | Antes | Con el arreglo |
+|---|---|---|
+| El Navegador se cierra solo (el Hub acaba con 1 sin decir nada), aguantes solo con el Navegador | 7 veces en 242 vueltas (1 de cada 35) | 0 en 223 vueltas [Y-MÁS] |
+| `poll`, `select` y `epoll_wait` sin plazo vuelven con 0 (MSENALES, 60.000 señales cada una) | 11, 435 y 37 veces («prueba=senalvieja») | 0, 0 y 0 (8 corridas) |
+| `select` sin plazo no vuelve tras una señal sin función (MSENALES colgado) | 3 de 4 corridas | 0 de 8 |
+| El Navegador no arranca («Another process has been starting...») | 3 arranques de unos 600 | [CANDADO-DESPUÉS] |
+| El `flock` de lo cerrado queda puesto (MCANDADOS, 400 veces) | MAL («prueba=candadoviejo») | bien |
+| La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
+| El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
+
+[BATERIA]
 
 ### Lo que queda
 
@@ -10792,5 +10813,7 @@ botón (`Acpi64.pon_botón` ya lo hace), borrar solo ese bit y antes del EOI
 - **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
   despertares de más; hoy despierta a uno y se la lleva cualquiera).
 - **La hora, con el equipo despierto**, va con el TSC como lo mide el
-  arranque; sin NTP, se separa del CMOS lo que se separen los dos cuarzos.
+  arranque (50 ms contra el HPET; con KVM, lo que dice KVM); sin NTP, se
+  separa del CMOS lo que se separen los dos cuarzos. En un equipo de verdad,
+  medirlo más rato (o con CPUID 15h, donde lo haya).
 - **El Navegador** sigue hecho por el bloque común (U2 del todo: sección 37).

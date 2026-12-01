@@ -135,11 +135,30 @@ módulo Monton64
     fin
 
     función estropeado(d: nat64, qué: puntero a byte)
+        variable i: nat32
         parada_del_montón := cierto                  ; [etapa 10 f] (ARRANQUE.TXT no se guarda)
         detén_ini("el montón del núcleo está estropeado")
         escribir("En el bloque ")
         hex16(d + CABECERA)
         escribir(": ", qué, "\n")
+        ; [0.14.1] lo que ayuda a saber de quién era y quién lo ha pisado: su
+        ; tamaño cuando se liberó, quién lo liberó (libera lo apunta en los
+        ; octetos 16 a 31 del bloque libre) y sus primeros octetos como están
+        ; ahora (los 16 primeros eran 0xDD; del 32 en adelante, lo que tenía)
+        si l32(d) = LIBRE entonces
+            escribir("  (era de ", l32(d + 4), " octetos; liberado desde ")
+            hex16(l64(d + CABECERA + 16))
+            escribir(" <- ")
+            hex16(l64(d + CABECERA + 24))
+            escribir(")\n  ahora:")
+            i := 0
+            mientras i < 12 hacer
+                escribir(" ")
+                hex16(l64(d + CABECERA + nat64(i) * 8))
+                i := i + 1
+            fin
+            escribir("\n")
+        fin
         detén_fin()
     fin
 
@@ -484,12 +503,25 @@ módulo Monton64
             c := 0
             mientras c < CLASES y tamaño_clase(c) < n + CABECERA + 8 hacer c := c + 1 fin
             p32(d, LIBRE)
-            p32(d + 4, 0)
+            p32(d + 4, nat32(n))        ; ([0.14.1] su tamaño, para «estropeado»)
             p64(d + 8, listas[c])
             i := 0
             mientras i < 16 y CABECERA + i < tamaño_clase(c) hacer
                 p8(d + CABECERA + i, VENENO)
                 i := i + 1
+            fin
+            ; ([0.14.1] quién lo libera y quién le llamó, en los octetos 16 a 31:
+            ; si luego alguien escribe en él, «estropeado» lo dice)
+            si tamaño_clase(c) >= CABECERA + 40 entonces
+                ensamblador
+                    mov rax, [rbp + 8]
+                    mov {k}, rax
+                    mov rax, [rbp]
+                    mov rax, [rax + 8]
+                    mov {j}, rax
+                fin
+                p64(d + CABECERA + 16, k)
+                p64(d + CABECERA + 24, j)
             fin
             listas[c] := d
         fin

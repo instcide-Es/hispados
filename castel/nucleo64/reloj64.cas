@@ -66,6 +66,15 @@ módulo Reloj64
     público variable con_tsc: bool              ; ahora_ns() ya va con el TSC
     público variable tsc0, ns0, tsc_mult: nat64 ; ns = ns0 + ((tsc - tsc0) · tsc_mult) >> 32
     público variable kvm_hay, kvm_estable: bool ; ¿es KVM? ¿con el TSC estable (pvclock)?
+    ; [0.14.1] la frecuencia del TSC que dice KVM (la de su pvclock: el
+    ; multiplicador y el desplazamiento con los que KVM pasa el TSC a ns), y la
+    ; medida (50 ms contra el HPET o el reloj de ACPI). Con KVM y el TSC estable
+    ; vale la de KVM: la medida, en una máquina virtual, sale mal (en el ThinkPad
+    ; E14, con WSL2, de 2585 a 2631 MHz de un arranque a otro para un TSC de
+    ; 2611: el reloj del núcleo iba hasta un 1 % rápido o lento, 36 s por hora).
+    ; «tsc=medido»: como antes.
+    público variable tsc_hz_kvm, tsc_hz_medida: nat64
+    público variable tsc_medido: bool           ; «tsc=medido»
     público variable tcg_hay: bool              ; ¿es QEMU sin KVM (TCG: «TCGTCGTCGTCG»)?
     público constante TSC_TCG = 5               ; el de QEMU sin KVM
     público constante TSC_PV = 4                ; KVM sin el TSC estable: su reloj (pvclock)
@@ -325,7 +334,7 @@ módulo Reloj64
     ; KVM; se le pide una vez con su MSR, se mira PVCLOCK_TSC_STABLE_BIT y se
     ; le dice que pare)
     función mira_kvm()
-        variable msr: nat32
+        variable msr, mult, despl: nat32
         variable f: nat64
         variable i: nat32
         variable c: puntero a Cpu
@@ -357,6 +366,19 @@ módulo Reloj64
         fin
         ; flags, el octeto 29: el bit 0, PVCLOCK_TSC_STABLE_BIT
         kvm_estable := (m32(f + 28) >> 8) yb 1 <> 0
+        ; [0.14.1] su frecuencia: ns = ((tsc << despl) · mult) >> 32; por
+        ; segundo, 10^9 · 2^32 / (mult · 2^despl) cuentas
+        mult := m32(f + 24)
+        despl := m32(f + 28) yb 0xFF
+        si mult <> 0 entonces
+            tsc_hz_kvm := muldiv(1000000000, nat64(1) << 32, nat64(mult))
+            si despl < 0x80 entonces
+                si despl < 32 entonces tsc_hz_kvm := tsc_hz_kvm >> despl sino tsc_hz_kvm := 0 fin
+            sino
+                despl := 0x100 - despl
+                si despl < 16 entonces tsc_hz_kvm := tsc_hz_kvm << despl sino tsc_hz_kvm := 0 fin
+            fin
+        fin
     fin
 
     ; [etapa 10 f] desde ahora, ahora_ns() con el TSC (lo llama el arranque
@@ -435,6 +457,12 @@ módulo Reloj64
         fin
         ; [etapa 10 f] ¿vale el TSC para el reloj del núcleo?
         mira_kvm()
+        ; [0.14.1] con KVM y el TSC estable, la frecuencia que dice KVM (si no
+        ; se va más de un 5 % de la medida: por si acaso)
+        tsc_hz_medida := tsc_hz
+        si kvm_estable y tsc_hz_kvm <> 0 y no tsc_medido entonces
+            si tsc_hz = 0 o (tsc_hz_kvm > tsc_hz - tsc_hz div 20 y tsc_hz_kvm < tsc_hz + tsc_hz div 20) entonces tsc_hz := tsc_hz_kvm fin
+        fin
         tsc_vale := TSC_NO
         si tsc_hz > 0 y no tsc_prohibido entonces
             si tsc_invariante entonces tsc_vale := TSC_INVARIANTE
