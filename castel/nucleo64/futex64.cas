@@ -44,6 +44,7 @@ módulo Futex64
     variable cubos: arreglo [N_CUBOS] de Espera
     variable listas: arreglo [N_CUBOS] de nat64
     público variable esperas, despertados, plazos: nat64
+    público variable clave_marco: bool          ; [0.14.1] «prueba=futexmarco»: sin FUTEX_PRIVATE, siempre el marco, como antes (para ver el fallo)
 
     función l32(d: nat64): nat32
         variable p: puntero a nat32
@@ -61,11 +62,28 @@ módulo Futex64
         devolver nat32(x yb (N_CUBOS - 1))
     fin
 
-    ; la clave de uaddr: falso si no es del programa
+    ; la clave de uaddr: falso si no es del programa.
+    ; [0.14.1] Sin FUTEX_PRIVATE, la clave es la página (el marco) solo si la
+    ; memoria es compartida de verdad (MAP_SHARED: Procesos.es_compartida); en
+    ; memoria privada es la misma que con FUTEX_PRIVATE, el espacio y la
+    ; dirección, como Linux. Antes era siempre el marco, y el marco de una
+    ; página privada cambia: después de un fork queda de copiar al escribir, y
+    ; el primero que escribe se lleva otra. El que esperaba lo hacía con el
+    ; marco viejo y el que despertaba buscaba con el nuevo: no lo encontraba.
+    ; Así se quedaban para siempre los hilos de un proceso que acababan
+    ; mientras otro hilo hacía fork (el cerrojo de la lista de hilos de musl es
+    ; un futex sin FUTEX_PRIVATE que el núcleo suelta y despierta al acabar
+    ; cada hilo: CLONE_CHILD_CLEARTID), y con ellos pthread_join, pthread_create
+    ; y fork de los demás (MTORMENTA: a los dos minutos, todos esperando)
     función clave(p: puntero a Proceso, uaddr: nat64, privado: bool, ref k1: nat64, ref k2: nat64): bool
         variable f: nat64
+        variable priv: bool
         si uaddr yb 3 <> 0 entonces devolver falso fin
-        si privado entonces
+        priv := privado
+        si no priv y no clave_marco entonces
+            si no es_compartida(p, uaddr) entonces priv := cierto fin
+        fin
+        si priv entonces
             si toca(p, uaddr, falso) = nob nat64(0) entonces devolver falso fin
             k1 := p.espacio
             k2 := uaddr
@@ -221,9 +239,12 @@ módulo Futex64
     ; (de Procesos, al acabar un hilo con CLONE_CHILD_CLEARTID) FUTEX_WAKE privado
     función despierta_hilo(pp: nat64, uaddr: nat64, n: nat64)
         variable p: puntero a Proceso
+        variable r: ent64
         p := puntero(pp)
-        despierta_(p, uaddr, n, cierto, nob nat64(0))
-        despierta_(p, uaddr, n, falso, nob nat64(0))
+        ; ([0.14.1] n entre las dos claves: en memoria privada son la misma)
+        r := despierta_(p, uaddr, n, cierto, nob nat64(0))
+        si r < 0 entonces r := 0 fin
+        si nat64(r) < n entonces despierta_(p, uaddr, n - nat64(r), falso, nob nat64(0)) fin
     fin
 
     ; FUTEX_REQUEUE y FUTEX_CMP_REQUEUE: despierta a n1 de uaddr y pasa

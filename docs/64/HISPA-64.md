@@ -10875,6 +10875,46 @@ crecer las tablas del padre a la vez podía no acabar (crecen de 1.024 en
 tener sus referencias (no corre: se crea después). Lo que apuntó y queda:
 `O_NONBLOCK` es de cada descriptor y no de lo abierto (como estaba), y abajo.
 
+### Y detrás, otro: los hilos que acababan mientras otro hacía `fork` se quedaban esperando
+
+Con lo anterior arreglado, MTORMENTA ya no paraba el núcleo, pero a los dos
+minutos **se quedaba colgada** (4 de 4 corridas de 150 s): todos los hilos
+esperando el mismo futex, `futex(0x40C930, FUTEX_WAIT, tid)`, y nadie
+corriendo. Es el cerrojo de la lista de hilos de musl (`__thread_list_lock`):
+lo toman `pthread_create`, `fork` y el hilo que acaba, y a este último no se
+lo suelta él sino **el núcleo** al acabar (CLONE_CHILD_CLEARTID: un 0 y
+FUTEX_WAKE de uno), sin FUTEX_PRIVATE.
+
+**La causa** (`futex64.cas`): sin FUTEX_PRIVATE, la clave del futex era el
+**marco** de la página, siempre, también en memoria privada. Y el marco de una
+página privada cambia: después de un `fork` queda de copiar al escribir en el
+padre y en el hijo, y el primero que escribe se lleva otra. El que esperaba
+quedó apuntado con el marco de antes; el núcleo, al acabar el hilo que tenía
+el cerrojo, escribe el 0 (esa misma escritura ya se lleva la copia) y
+despierta con el marco nuevo: no encuentra a nadie. El cerrojo queda libre y
+todos dormidos. Linux no lo tiene porque en un mapeo privado la clave de un
+futex «compartido» es la misma que la del privado (el espacio y la
+dirección); solo usa otra cosa si el mapeo es MAP_SHARED.
+
+**El arreglo**: `Futex64.clave` hace eso mismo. Sin FUTEX_PRIVATE, la clave
+es el marco solo si la región es compartida de verdad
+(`Procesos.es_compartida`: MAP_SHARED anónima o de un archivo de escribir, un
+dispositivo o un memfd); en memoria privada, el espacio y la dirección. Y al
+acabar un hilo se despierta a uno entre las dos claves, no a uno de cada.
+
+**La prueba** (MPROCESOS, 29: eran 28): un hilo espera en un futex sin
+FUTEX_PRIVATE; el principal hace `fork`, escribe en esa página y despierta:
+tiene que despertar a 1. Con «prueba=futexmarco» (la clave de antes)
+despierta a 0, y MTORMENTA se cuelga; con el arreglo, 3 de 3 corridas de 150
+s acaban (8.400 `posix_spawn`, 700 `fork` y 5.600 hilos cada una). DeepSeek:
+que el 0 que escribe el núcleo ya es la escritura que cambia la página
+(cierto: no hace falta otra); que podía ser un despertar perdido por otra
+carrera (la prueba directa da 0 despertados sin ninguna carrera, y con la
+clave de antes la tormenta se cuelga y con la nueva no); que juntar las dos
+claves mezcla a los que esperan con y sin FUTEX_PRIVATE (en memoria privada
+Linux también los junta). Queda apuntado: un archivo puesto con MAP_SHARED de
+solo leer es aquí una copia, y un futex en él no se ve entre procesos.
+
 ### La señal que llega justo cuando el hilo va a dormirse
 
 Estaba apuntado en «Lo que queda». Las esperas que una señal puede
@@ -10949,6 +10989,7 @@ procesadores salvo donde se dice.
 | La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
 | El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
 | La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | [TORMENTA-DESPUÉS] |
+| Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA de 150 s se cuelga: 5 de 5 | despierta a 1; 3 de 3 acaban |
 | La parada del montón en los aguantes del Navegador | 3 (en unas 550 vueltas de los núcleos que la tienen) | [MONTON-DESPUÉS] |
 | La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
 | `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |

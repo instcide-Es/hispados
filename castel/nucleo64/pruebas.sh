@@ -438,7 +438,7 @@ e7_bien() {   # SALIDA N [avx]
     && [ "$(grep -c "^  ITIMER_VIRTUAL y ITIMER_PROF: SIGVTALRM y SIGPROF al gastar el procesador (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  select y poll de 100 tuberías (descriptores hasta el 2[0-9][0-9])$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  un hijo que no llama al sistema, cerrado con SIGTERM y con SIGINT$" <<< "$v")" = 2 ] \
-    && [ "$(grep -c "^MPROCESOS: todo bien (28 pruebas)$" <<< "$v")" = 2 ] \
+    && [ "$(grep -c "^MPROCESOS: todo bien (29 pruebas)$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  posix_spawn (clone con CLONE_VM y CLONE_VFORK) de /MHOLA, con su salida por una tubería; y de uno que no está, ENOENT$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  epoll de una tubería: el plazo, EPOLLIN con su dato, EPOLLONESHOT, EPOLLHUP, EPOLL_CTL_DEL$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^MMAPA: todo bien (16 pruebas)$" <<< "$v")" = 2 ] \

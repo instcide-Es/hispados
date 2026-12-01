@@ -76,6 +76,7 @@ módulo Hispa64
     importar Hda64, Disp64, Casa64, Suspende64, Mandos64
     importar Instala64
     importar Caliente64                         ; [h64-archivos] las memorias USB en marcha
+    importar Futex64                            ; [0.14.1] («prueba=futexmarco»)
     importar Sha256
     importar Acpica64
     importar Registro64
@@ -1279,6 +1280,7 @@ módulo Hispa64
         Candados64.cuenta_vieja := tiene("prueba=candadoviejo")  ; [0.14.1] la cuenta de los candados, como antes (para ver el fallo)
         Procesos.señal_vieja := tiene("prueba=senalvieja")  ; [0.14.1] «interrumpido» puede desdecirse, como antes (para ver el fallo)
         Hilos64.sin_aviso_al_dormir := tiene("prueba=senalduerme")  ; [0.14.1] la señal que llega al ir a dormirse no lo despierta, como antes (para ver el fallo)
+        Futex64.clave_marco := tiene("prueba=futexmarco")    ; [0.14.1] el futex sin FUTEX_PRIVATE, por el marco aunque la memoria sea privada, como antes (para ver el fallo)
         valor_de("ip=", dirección(v[0]))
         valor_de("hosts=", dirección(h[0]))
         Ip64.sin_ipv6 := tiene("sinipv6")          ; [etapa 10 c]

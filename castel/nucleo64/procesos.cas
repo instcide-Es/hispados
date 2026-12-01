@@ -368,6 +368,23 @@ módulo Procesos
         devolver -1
     fin
 
+    ; [0.14.1] ¿es v de una región compartida de verdad (MAP_SHARED: la
+    ; anónima, la de un archivo de escribir, la de un dispositivo o un memfd)?
+    ; Sus páginas son las mismas en todos los que la tienen y no cambian al
+    ; bifurcar. Lo demás (el programa, la pila, el montón, mmap privado o de
+    ; solo leer de un archivo) es privado: fork lo deja de copiar al escribir
+    ; y la página de una dirección puede pasar a ser otra (Futex64.clave)
+    público función es_compartida(p: puntero a Proceso, v: nat64): bool
+        variable i: ent32
+        variable r: bool
+        cierra_mem(p)
+        i := región_de(p, v)
+        r := falso
+        si i >= 0 entonces r := p.reg_ext[nat32(i)] <> 0 y p.reg_ext[nat32(i)] <> R_ARCHIVO fin
+        abre_mem(p)
+        devolver r
+    fin
+
     función nueva_región(p: puntero a Proceso, a: nat64, b: nat64, prot: nat32, clase: nat32): bool
         variable i: nat32
         ; ([etapa 10 g] las tablas crecen de 1.024 en 1.024, hasta MAX_REG: LibJS, mimalloc...)

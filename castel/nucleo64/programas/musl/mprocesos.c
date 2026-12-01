@@ -18,6 +18,10 @@
 #include <pthread.h>
 #include <sys/wait.h>
 #include <sys/select.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#define FUTEX_WAIT 0
+#define FUTEX_WAKE 1
 
 extern char **environ;
 #define GRANDE (16 << 20)
@@ -32,6 +36,17 @@ static long lee_todo(int fd, char *t, long máx)
 }
 
 static void *dormilón(void *a) { (void)a; for (;;) sleep(10); return 0; }
+
+/* [0.14.1] el futex compartido en memoria privada (abajo): en su página */
+static struct { volatile int palabra, otra, despierto; } __attribute__((aligned(4096))) fx;
+static void nada_s(int s) { (void)s; }
+static void *espera_futex(void *a)
+{
+	(void)a;
+	while (fx.palabra == 1)
+		if (syscall(SYS_futex, &fx.palabra, FUTEX_WAIT, 1, 0, 0, 0) == 0) fx.despierto = 1;
+	return 0;
+}
 
 int main(int argc, char **argv)
 {
@@ -224,6 +239,38 @@ int main(int argc, char **argv)
 	}
 	MIRA(waitpid(h, &st, 0) == h && WIFEXITED(st) && WEXITSTATUS(st) == 0, "execve con 3 hilos: los otros dos acaban");
 	printf("  fork y execve con varios hilos; cinco hijos con wait\n");
+	/* [0.14.1] (sección 53) un futex sin FUTEX_PRIVATE en memoria privada, con
+	 * un fork entre el que espera y el que despierta: la página pasa a ser
+	 * de copiar al escribir y el padre, al escribir en ella, se queda con
+	 * otra; el que esperaba tiene que despertar igual (es lo que hace musl
+	 * con el cerrojo de la lista de hilos, que el núcleo suelta y despierta
+	 * al acabar cada hilo: con la clave por la página, los hilos que acababan
+	 * mientras otro hacía fork se quedaban esperando para siempre) */
+	{
+		pthread_t fa;
+		struct sigaction sa;
+		long r;
+
+		memset(&sa, 0, sizeof sa);
+		sa.sa_handler = nada_s;
+		sigaction(SIGUSR1, &sa, 0);
+		fx.palabra = 1;
+		fx.despierto = 0;
+		pthread_create(&fa, 0, espera_futex, 0);
+		usleep(50000);
+		h = fork();
+		if (h == 0) { usleep(300000); _exit(0); }
+		fx.otra = 7;                    /* (la página, ya otra en el padre) */
+		fx.palabra = 0;
+		r = syscall(SYS_futex, &fx.palabra, FUTEX_WAKE, 1, 0, 0, 0);
+		usleep(50000);
+		MIRA(r == 1 && fx.despierto == 1, "FUTEX_WAKE sin FUTEX_PRIVATE despierta al que esperaba antes de un fork (la página es otra)");
+		if (!fx.despierto) pthread_kill(fa, SIGUSR1);
+		pthread_join(fa, 0);
+		waitpid(h, &st, 0);
+		signal(SIGUSR1, SIG_DFL);
+		printf("  un futex compartido en memoria privada, con un fork entre medias: %ld despertado\n", r);
+	}
 	free(texto);
 	return acaba("MPROCESOS");
 }
