@@ -222,7 +222,7 @@ cc_velocidad() {   # lo que dice el resumen: lo que tarda todo y el codificador 
   echo "todo, $t veces lo que dura; el codificador solo, $c"
 }
 # (la carpeta del disco: con su nombre largo, o en 8+3 si el sistema no los crea)
-cc_carpeta() { find "$Y/$1" -mindepth 2 -maxdepth 2 -type d \( -iname "$2" -o -iname "${3:-$2}" \) | head -1; }
+cc_carpeta() { find "$Y/$1" -mindepth 2 -maxdepth 3 -type d \( -iname "$2" -o -iname "${3:-$2}" \) | head -1; }
 # ---- 1. FLAC, CD-Text y rayones ----
 cc_disco || return
 cc_lector --cdtext "Tonos de prueba|Orquesta Hispa|$TIT" --rayas "30:2,1700:1" || { ko "lector_usb.py no arranca: $(cat $Y/lector.err)"; return; }
@@ -300,15 +300,33 @@ for v in "ogg:/formato ogg:OGG Vorbis calidad 6:20" "shine:/motor shine:MP3 192 
     ok "$s: decodificado, la SNR más baja $M dB (se pide $S); velocidad: $(cc_velocidad $n)"
   else ko "$s: SNR «$M»; $(grep -o 'COPIAR: .*' $Y/$n.txt | head -1); $(echo "$l" | grep -v archivo | head -3 | tr '\n' ' ')"; fi
 done
+# ---- 4 bis. lo que cuesta, en un Atom de QEMU (como la parte 36: -cpu n270
+# -icount shift=0, mil millones de instrucciones por segundo; el tiempo del
+# invitado es el de esas instrucciones): la pista 1 (20 s) con cada formato ----
+for v in "flac:/formato flac" "mp3:/formato mp3" "mp3_320:/formato mp3 /calidad 320" "shine:/motor shine" "ogg:/formato ogg"; do
+  n=${v%%:*}; l=${v#*:}
+  cc_disco || return
+  cc_lector || { ko "lector_usb.py no arranca"; return; }
+  cc_usbcd
+  ESCRIBE=1 DISCO=$Y/d.img MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes QEMU_MAS="-cpu n270 -icount shift=0,sleep=off $USBCD" \
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "reproduce /copiar $l /pistas 1 /destino c:\\musica /sinred" ":hasta 1500 1 COPIAR: " ":pausa 2" > $Y/atom_$n.sal 2>&1
+  cc_para
+  tr -d '\r' < $Y/atom_$n.sal > $Y/atom_$n.txt
+  if grep -q "COPIAR: hecho" $Y/atom_$n.txt; then
+    ok "en un Atom N270 de QEMU (mil millones de instrucciones por segundo), $(grep -o '^Formato: .*' $Y/atom_$n.txt | head -1 | sed 's/^Formato: //'): $(cc_velocidad atom_$n) ($(grep -o 'leer [0-9]* ms, codificar [0-9]* ms, escribir [0-9]* ms' $Y/atom_$n.txt | head -1))"
+  else ko "en el Atom de QEMU, $n: $(grep -o 'COPIAR: .*' $Y/atom_$n.txt | head -1)"; fi
+done
 # ---- 5. en el escritorio: la pestaña «Copiar el CD» ----
+# (con el disco C:, Mi equipo enseña C:, D: —el lector IDE de QEMU, sin disco—,
+# el CD de música, E:, en (310, 216), y M:)
 cc_disco || return
 cc_lector --cdtext "Tonos de prueba|Orquesta Hispa|$TIT" || { ko "lector_usb.py no arranca"; return; }
 cc_usbcd
 CAPTURAS=$G ESCRIBE=1 DISCO=$Y/d.img MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIPO.BIN,$Y/SONIDO.BIN,$Y/REPRODUC.BIN ARRANQUE=escritorio \
   QEMU_MAS="$ACEL -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0 $USBCD" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":doble 560 162" ":pausa 10" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 62 30" ":pausa 4" ":doble 310 216" ":pausa 10" \
   ":tecla tab" ":tecla tab" ":tecla tab" ":tecla tab" ":pausa 6" ":captura cop_lista" ":tecla ret" ":pausa 3" ":captura cop_copiando" \
-  ":hasta 900 1 copiar: acabado" ":pausa 2" ":captura cop_hecho" > $Y/escritorio.sal 2>&1
+  ":hasta 600 1 copiar: acabado" ":pausa 2" ":captura cop_hecho" > $Y/escritorio.sal 2>&1
 cc_para
 tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
 n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")   # (mdir -b: los nombres largos)

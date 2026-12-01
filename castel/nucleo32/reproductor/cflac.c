@@ -783,7 +783,7 @@ static int flac_acaba(codificador *cd)
 		return -1;
 	md5_acaba(&f->m, suma);
 	info(f, cd->dadas, suma, d);
-	if (so_salta_a(cd->a, 8) || so_escribe(cd->a, d, 34)) {
+	if (cod_vacia(cd) || so_salta_a(cd->a, 8) || so_escribe(cd->a, d, 34)) {
 		copia(cd->error, sizeof cd->error, "FLAC: no se puede rehacer el STREAMINFO");
 		return -1;
 	}

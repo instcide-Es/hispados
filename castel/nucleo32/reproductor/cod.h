@@ -48,6 +48,10 @@ struct codificador {
 	u32 tramas;		/* las que se esperan (las de la pista: para las cabeceras) */
 	u32 dadas;
 	u64 octetos;		/* los escritos */
+	u8 *sal;		/* lo que espera para ir al disco (de SAL_COD en SAL_COD: el FAT
+				 * de Hispa-Pentium escribe en el momento, y de poco en poco es lento) */
+	u32 sal_n;
+	u32 ms_escribir;	/* (para medir) lo que se ha tardado en escribir */
 	void *priv;
 	int (*da)(codificador *c, const i16 *pcm, u32 tramas);
 	int (*acaba)(codificador *c);	/* lo que falta, y las cabeceras de nuevo */
@@ -73,6 +77,8 @@ int cwav_abre(codificador *c, const cod_etiquetas *e);
 
 /* lo común: escribir y las etiquetas */
 int cod_escribe(codificador *c, const void *d, u32 n);
+int cod_vacia(codificador *c);		/* lo que espera, al disco (antes de saltar atrás) */
+#define SAL_COD (256u * 1024)
 /* la etiqueta ID3v2.3 entera (de so_pide; *n, lo que mide) */
 u8 *cod_id3v2(const cod_etiquetas *e, u32 *n);
 /* los comentarios de Vorbis (sin el bit de enmarcado), de so_pide */

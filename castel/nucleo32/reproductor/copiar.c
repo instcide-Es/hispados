@@ -389,7 +389,7 @@ int copia_empieza(copia_cd *c)
 
 	c->total_sect = c->hechos_sect = 0;
 	c->reintentos = c->dudosos = c->malos = 0;
-	c->ms_leer = c->ms_codificar = 0;
+	c->ms_leer = c->ms_codificar = c->ms_escribir = 0;
 	c->hechas = 0;
 	c->error[0] = 0;
 	for (i = 0; i < c->n; i++) {
@@ -520,6 +520,9 @@ int copia_paso(copia_cd *c, u32 ms)
 				return 0;
 			}
 			c->ms_codificar += so_ms() - t3;
+			/* (lo de escribir en el disco, aparte) */
+			c->ms_escribir += c->cod.ms_escribir;
+			c->ms_codificar -= c->cod.ms_escribir < c->ms_codificar ? c->cod.ms_escribir : c->ms_codificar;
 			apunta_m3u(c);
 			cierra_pista(c, 0);
 			c->resultado[c->actual] = c->malos_pista[c->actual] ? PI_MAL : PI_BIEN;
@@ -532,8 +535,8 @@ int copia_paso(copia_cd *c, u32 ms)
 					c->lista_m3u = NULL;
 				}
 				c->estado = CO_ACABADO;
-				reg("copiar: acabado en %u ms (leer %u ms, codificar %u ms; %u sectores releídos, %u dudosos, %u sin arreglo)",
-				    so_ms() - c->t0, c->ms_leer, c->ms_codificar, c->reintentos, c->dudosos, c->malos);
+				reg("copiar: acabado en %u ms (leer %u ms, codificar %u ms, escribir %u ms; %u sectores releídos, %u dudosos, %u sin arreglo)",
+				    so_ms() - c->t0, c->ms_leer, c->ms_codificar, c->ms_escribir, c->reintentos, c->dudosos, c->malos);
 				return 0;
 			}
 			if (abre_pista(c)) {

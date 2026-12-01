@@ -68,7 +68,7 @@ static int lame_acaba(codificador *c)
 		return -1;
 	t = lame_get_lametag_frame(m->g, m->sal, SALIDA_MP3);
 	if (t > 0 && t < SALIDA_MP3) {
-		if (so_salta_a(c->a, m->donde_tag) || so_escribe(c->a, m->sal, (u32)t)) {
+		if (cod_vacia(c) || so_salta_a(c->a, m->donde_tag) || so_escribe(c->a, m->sal, (u32)t)) {
 			copia(c->error, sizeof c->error, "no se puede escribir la cabecera de LAME");
 			return -1;
 		}

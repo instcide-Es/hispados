@@ -72,27 +72,71 @@ int cod_da(codificador *c, const i16 *pcm, u32 tramas)
 
 int cod_acaba(codificador *c)
 {
-	return c->acaba ? c->acaba(c) : 0;
+	if (c->acaba && c->acaba(c))
+		return -1;
+	return cod_vacia(c);
 }
 
 void cod_suelta(codificador *c)
 {
 	if (c->suelta)
 		c->suelta(c);
+	so_suelta(c->sal);
+	c->sal = NULL;
+	c->sal_n = 0;
 	c->suelta = NULL;
 	c->da = NULL;
 	c->acaba = NULL;
 }
 
-int cod_escribe(codificador *c, const void *d, u32 n)
+int cod_vacia(codificador *c)
 {
-	if (!n)
+	u32 t0;
+	int r;
+
+	if (!c->sal_n)
 		return 0;
-	if (so_escribe(c->a, d, n)) {
+	t0 = so_ms();
+	r = so_escribe(c->a, c->sal, c->sal_n);
+	c->ms_escribir += so_ms() - t0;
+	c->sal_n = 0;
+	if (r) {
 		copia(c->error, sizeof c->error, "no se puede escribir (¿el disco está lleno?)");
 		return -1;
 	}
+	return 0;
+}
+
+int cod_escribe(codificador *c, const void *dd, u32 n)
+{
+	const u8 *d = dd;
+
+	if (!n)
+		return 0;
+	if (!c->sal)
+		c->sal = so_pide(SAL_COD);
+	if (!c->sal) {
+		/* (sin memoria para esperar: derecho al disco) */
+		if (so_escribe(c->a, d, n)) {
+			copia(c->error, sizeof c->error, "no se puede escribir (¿el disco está lleno?)");
+			return -1;
+		}
+		c->octetos += n;
+		return 0;
+	}
 	c->octetos += n;
+	while (n) {
+		u32 k = SAL_COD - c->sal_n;
+
+		if (k > n)
+			k = n;
+		memcpy(c->sal + c->sal_n, d, k);
+		c->sal_n += k;
+		d += k;
+		n -= k;
+		if (c->sal_n == SAL_COD && cod_vacia(c))
+			return -1;
+	}
 	return 0;
 }
 
@@ -388,7 +432,7 @@ static int wav_acaba(codificador *c)
 	if (w->info && cod_escribe(c, w->info, w->info_n))
 		return -1;
 	cabecera_wav(cab, datos, w->info_n);
-	if (so_salta_a(c->a, 0) || so_escribe(c->a, cab, 44)) {
+	if (cod_vacia(c) || so_salta_a(c->a, 0) || so_escribe(c->a, cab, 44)) {
 		copia(c->error, sizeof c->error, "no se puede rehacer la cabecera del WAV");
 		return -1;
 	}

@@ -55,7 +55,7 @@ typedef struct {
 	u32 sector;				/* por dónde va dentro de ella */
 	u32 total_sect, hechos_sect;		/* de lo marcado */
 	u32 t0, t_pista;			/* (so_ms) al empezar todo y la pista */
-	u32 ms_leer, ms_codificar;		/* (para medir) */
+	u32 ms_leer, ms_codificar, ms_escribir;	/* (para medir: codificar, sin lo de escribir) */
 	u32 reintentos, dudosos, malos;		/* sectores: releídos, que no salían iguales, sin arreglo */
 	int resultado[MAX_PISTAS_CD];		/* PI_... */
 	u32 malos_pista[MAX_PISTAS_CD];

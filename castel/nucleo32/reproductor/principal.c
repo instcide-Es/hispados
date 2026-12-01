@@ -529,9 +529,10 @@ static int copiar_consola(pide_copia *pc)
 	{
 		u32 ms = so_ms() - c.t0, seg = c.hechos_sect / 75;
 
-		fmt(t, sizeof t, "COPIAR: %s. %u s de sonido en %u,%u s (%u,%u veces lo que dura); leer %u ms, codificar %u ms; sectores releídos %u, dudosos %u, sin arreglo %u\n",
+		fmt(t, sizeof t, "COPIAR: %s. %u s de sonido en %u,%u s (%u,%u veces lo que dura); leer %u ms, codificar %u ms, escribir %u ms; sectores releídos %u, dudosos %u, sin arreglo %u\n",
 		    c.estado == CO_ACABADO ? "hecho" : c.estado == CO_CANCELADO ? "cancelado" : c.error, seg, ms / 1000, ms / 100 % 10,
-		    ms ? (u32)((u64)seg * 1000 / ms) : 0, ms ? (u32)((u64)seg * 10000 / ms % 10) : 0, c.ms_leer, c.ms_codificar, c.reintentos, c.dudosos, c.malos);
+		    ms ? (u32)((u64)seg * 1000 / ms) : 0, ms ? (u32)((u64)seg * 10000 / ms % 10) : 0, c.ms_leer, c.ms_codificar, c.ms_escribir,
+		    c.reintentos, c.dudosos, c.malos);
 		so_dice(t);
 		reg("%s", t);
 		if (c.ms_codificar) {
