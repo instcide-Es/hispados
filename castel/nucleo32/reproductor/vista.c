@@ -7,8 +7,10 @@
  * Lista, el Ecualizador (10 bandas y el preamplificador, con sus
  * preajustes y los propios), Añadir (las unidades y las carpetas, para
  * añadir archivos, carpetas enteras, CD y listas, y guardar la lista) y
- * Opciones (sin huecos, el fundido, ReplayGain, la visualización). Abajo, la
- * barra de estado. Nada depende solo del color: lo que suena lleva su
+ * Opciones (sin huecos, el fundido, ReplayGain, la visualización); y con un
+ * CD de música en la lista, «Copiar el CD» (COPIAR-CD: copiar.c; sus
+ * pistas, marcables, el formato y la calidad, la carpeta, el progreso). Abajo,
+ * la barra de estado. Nada depende solo del color: lo que suena lleva su
  * flecha, lo elegido su franja, lo activado su marca y su palabra.
  *
  * El modo pequeño: una tira con el título que se desplaza, el tiempo y los
@@ -23,6 +25,7 @@
 #include "dibujo.h"
 #include "imagen.h"
 #include "util.h"
+#include "copiar.h"
 
 #define VERSION_REPRO "1.0"
 
@@ -51,7 +54,7 @@ static u32 V;
 static lienzo LZ;
 static int AN, AL;
 static int mini;
-enum { P_LISTA, P_EQ, P_ANADIR, P_OPCIONES };
+enum { P_LISTA, P_EQ, P_ANADIR, P_OPCIONES, P_COPIAR };
 static int pestana;
 static int vis_modo = 1;		/* 0 apagada, 1 espectro, 2 onda */
 static int ver_restante;
@@ -76,7 +79,10 @@ enum {
 	Z_PESTANA, Z_FILA, Z_BARRA_LISTA, Z_VIS, Z_TIEMPO, Z_L_ANADIR, Z_L_CARPETA, Z_L_CD, Z_L_ABRIR, Z_L_GUARDAR,
 	Z_L_QUITAR, Z_L_VACIAR, Z_L_ORDENAR, Z_EQ_ACTIVO, Z_EQ_AUTO, Z_EQ_BANDA, Z_EQ_PREAJUSTE, Z_EQ_GUARDAR, Z_EQ_BORRAR,
 	Z_EQ_PLANO, Z_X_UNIDAD, Z_X_SUBIR, Z_X_FILA, Z_X_ANADIR, Z_X_CARPETA, Z_X_TOCAR, Z_X_GUARDAR, Z_X_BARRA,
-	Z_O_HUECOS, Z_O_FUNDIDO, Z_O_RG, Z_O_VIS, Z_CAMPO, Z_COMPLETO, Z_X_CAMPO, Z_O_VELOCIDAD
+	Z_O_HUECOS, Z_O_FUNDIDO, Z_O_RG, Z_O_VIS, Z_CAMPO, Z_COMPLETO, Z_X_CAMPO, Z_O_VELOCIDAD,
+	/* (COPIAR-CD) */
+	Z_C_PISTA, Z_C_TODAS, Z_C_FORMATO, Z_C_CALIDAD, Z_C_SEGURA, Z_C_SHINE, Z_C_CARPETA, Z_C_NOMBRES, Z_C_EMPEZAR,
+	Z_C_CANCELAR, Z_C_ABRIR, Z_C_VOLVER, Z_C_BARRA, Z_X_ELEGIR
 };
 #define MAX_ZONAS 160
 static struct { rect r; int id, dato; } zonas[MAX_ZONAS];
@@ -500,7 +506,12 @@ static void disponer(void)
 	r_fila2.y = y;
 	r_fila2.an = AN - 20;
 	r_fila2.al = 32;
-	y += r_fila2.al + 8;
+	/* (COPIAR-CD) en «Copiar el CD», sin la segunda fila (Aleatorio, Repetir...):
+	 * el sitio, para la pestaña (en una pantalla de 600 de alto no cabría) */
+	if (pestana == P_COPIAR)
+		r_fila2.al = 0;
+	else
+		y += r_fila2.al + 8;
 	r_pestanas.x = 0;
 	r_pestanas.y = y;
 	r_pestanas.an = AN;
@@ -786,8 +797,12 @@ static void pinta_botones(void)
 		r_vol.an = 160;
 	r_vol.al = r.al - 12;
 	pinta_volumen();
-	/* la segunda fila */
+	/* la segunda fila (si está) */
 	r = r_fila2;
+	if (!r.al) {
+		ensucia(r_botones.x, r_botones.y, r_botones.an, r_botones.al);
+		return;
+	}
 	dib_rect(r.x, r.y, r.an, r.al, C_FONDO);
 	x = r.x;
 	boton(x, r.y, 136, r.al, S_ALEATORIO, L.aleatorio ? "Aleatorio: sí" : "Aleatorio: no", Z_ALEATORIO, 0, L.aleatorio ? 3 : 0);
@@ -802,16 +817,40 @@ static void pinta_botones(void)
 	ensucia(r_botones.x, r_botones.y, r_botones.an, r_fila2.y + r_fila2.al - r_botones.y);
 }
 
+/* (COPIAR-CD) «Copiar el CD»: con un CD de música en la lista (o copiándolo) */
+static copia_cd CO;
+static int co_hay;			/* CO tiene un disco preparado */
+static int co_arriba, co_visibles;	/* la lista de las pistas */
+static rect r_co_pistas;
+static int modo_carpeta;		/* en Añadir: se elige dónde copiar */
+static char co_aviso[200];
+static int co_ver_final;		/* enseñar el resumen (al acabar o cancelar) */
+
+static char letra_cd_lista(void)
+{
+	int i;
+
+	for (i = 0; i < L.n; i++)
+		if (L.c[i].o.lector)
+			return L.c[i].o.lector;
+	return 0;
+}
+
+static int hay_pestana_copiar(void)
+{
+	return CO.estado == CO_COPIANDO || co_ver_final || letra_cd_lista() != 0;
+}
+
 static void pinta_pestanas(void)
 {
-	static const char *nom[] = { "Lista", "Ecualizador", "Añadir", "Opciones" };
+	static const char *nom[] = { "Lista", "Ecualizador", "Añadir", "Opciones", "Copiar el CD" };
 	rect r = r_pestanas;
-	int i, x = 8;
+	int i, x = 8, n = hay_pestana_copiar() ? 5 : 4;
 	char t[40];
 
 	dib_rect(r.x, r.y, r.an, r.al, C_FONDO);
 	dib_rect(r.x, r.y + r.al - 1, r.an, 1, C_BORDE);
-	for (i = 0; i < 4; i++) {
+	for (i = 0; i < n; i++) {
 		int w;
 
 		if (i == 0)
@@ -1217,7 +1256,7 @@ static void pinta_anadir(void)
 	{
 		char tt[MAX_RUTA + 60];
 
-		fmt(tt, sizeof tt, "%s%s", modo_guardar ? "Guardar la lista en: " : "", t);
+		fmt(tt, sizeof tt, "%s%s", modo_guardar ? "Guardar la lista en: " : modo_carpeta ? "Copiar el CD en: " : "", t);
 		dib_texto_corto(&f_negrita12, 10, y, AN - 20, tt, C_TINTA);
 	}
 	y += 20;
@@ -1278,6 +1317,9 @@ static void pinta_anadir(void)
 		zona(70, y, w, 26, Z_X_CAMPO, 0);
 		boton(70 + w + 8, y, 150, 28, S_GUARDAR, "Guardar aquí", Z_X_GUARDAR, 0, 1);
 		boton(70 + w + 164, y, 100, 28, S_NADA, "Cancelar", Z_X_GUARDAR, 1, 0);
+	} else if (modo_carpeta) {
+		boton(8, y, 170, 28, S_CARPETA, "Copiar aquí", Z_X_ELEGIR, 0, 1);
+		boton(184, y, 110, 28, S_NADA, "Cancelar", Z_X_ELEGIR, 1, 0);
 	} else {
 		boton(8, y, 170, 28, S_MAS, "Añadir lo elegido", Z_X_ANADIR, 0, 0);
 		boton(184, y, 190, 28, S_CARPETA, "Añadir la carpeta", Z_X_CARPETA, 0, 0);
@@ -1372,6 +1414,14 @@ static void pinta_estado(void)
 		dib_rect(r.x + 1, r.y + 1, r.an - 2, r.al - 1, C_AVISO);
 		dib_rect(r.x + 1, r.y + 1, 4, r.al - 1, 0xE0843C);
 		dib_texto_corto(&f_normal12, 10, r.y + 4, AN - 20, aviso, C_TINTA);
+	} else if (CO.estado == CO_COPIANDO) {
+		/* (COPIAR-CD) cómo va la copia (en cualquier pestaña) */
+		u32 q = copia_queda_s(&CO);
+
+		a_tiempo(q, d, sizeof d);
+		fmt(t, sizeof t, "Copiando el CD: pista %02d, %u %% · en total, %u %% · queda %s", CO.numero[CO.actual], copia_va_pista(&CO) / 10,
+		    copia_va_total(&CO) / 10, q ? d : "(calculando)");
+		dib_texto_corto(&f_negrita12, 10, r.y + 4, AN - 20, t, C_TINTA);
 	} else {
 		a_tiempo(tot, d, sizeof d);
 		fmt(t, sizeof t, "%d canciones · %s%s", L.n, d, sin ? " (y lo que no se sabe aún)" : "");
@@ -1466,6 +1516,230 @@ static void pinta_mini(void)
 	todo_sucio = 1;
 }
 
+/* ---- (COPIAR-CD) la pestaña «Copiar el CD» ---- */
+static void barra_progreso(int x, int y, int an, const char *texto, u32 milesimas)
+{
+	int w = (int)((u64)(an - 2) * milesimas / 1000);
+	char t[160];
+
+	/* el texto a la izquierda, con el número (no solo la barra) */
+	fmt(t, sizeof t, "%s %u %%", texto, milesimas / 10);
+	dib_texto_corto(&f_negrita12, x, y, an, t, C_TINTA);
+	dib_rect(x, y + 15, an, 11, C_BORDE);
+	dib_rect(x + 1, y + 16, an - 2, 9, C_BLANCO);
+	if (w > 0)
+		dib_degradado(x + 1, y + 16, w, 9, C_AZUL1, C_AZUL2);
+}
+
+static const char *palabra_resultado(int r)
+{
+	switch (r) {
+	case PI_COPIANDO: return "copiando";
+	case PI_BIEN: return "hecha";
+	case PI_MAL: return "CON FALLOS";
+	case PI_SALTADA: return "no copiada";
+	}
+	return "";
+}
+
+static void pinta_copiar(void)
+{
+	rect r = r_cont;
+	int y = r.y + 6, i, xd, an_izq, copiando = CO.estado == CO_COPIANDO;
+	char t[400], u[MAX_RUTA];
+
+	if (!co_hay) {
+		dib_texto_centrado(&f_normal14, r.x, r.y + 30, r.an, "No hay un CD de música (póngalo y añádalo a la lista).", C_SUAVE);
+		return;
+	}
+	/* arriba: el disco y de dónde salen los nombres */
+	if (CO.info.anyo[0])
+		fmt(t, sizeof t, "%s · %s (%s)", copia_artista(&CO), copia_album(&CO), CO.info.anyo);
+	else
+		fmt(t, sizeof t, "%s · %s", copia_artista(&CO), copia_album(&CO));
+	dib_texto_corto(&f_negrita14, 10, y, AN - 230, t, C_TINTA);
+	fmt(t, sizeof t, "Nombres: %s", CO.info.de_donde == NOM_CDTEXT ? "del CD-Text del disco" : CO.info.de_donde == NOM_GNUDB ? "de gnudb.org" : "no hay (Pista 01...)");
+	dib_texto_corto(&f_normal12, 10, y + 18, AN - 230, co_aviso[0] ? co_aviso : t, C_SUAVE);
+	if (!copiando)
+		boton(AN - 214, y, 204, 24, S_NADA, "Buscar en gnudb.org", Z_C_NOMBRES, 0, 0);
+	y += 36;
+	/* a la izquierda, las pistas */
+	an_izq = AN >= 700 ? AN * 45 / 100 : AN / 2;
+	r_co_pistas.x = 8;
+	r_co_pistas.y = y;
+	r_co_pistas.an = an_izq - 8 - 16;
+	r_co_pistas.al = r.y + r.al - y - 34;
+	co_visibles = r_co_pistas.al / 20;
+	if (co_arriba > CO.n - co_visibles)
+		co_arriba = CO.n - co_visibles;
+	if (co_arriba < 0)
+		co_arriba = 0;
+	dib_rect(r_co_pistas.x, r_co_pistas.y, r_co_pistas.an, r_co_pistas.al, C_BLANCO);
+	dib_borde(r_co_pistas.x - 1, r_co_pistas.y - 1, r_co_pistas.an + 2, r_co_pistas.al + 2, C_BORDE);
+	for (i = 0; i < co_visibles && co_arriba + i < CO.n; i++) {
+		int k = co_arriba + i, fy = r_co_pistas.y + i * 20, wr = 0;
+		char tiempo[16], nom[128];
+		const char *res = palabra_resultado(CO.resultado[k]);
+
+		if (copiando && k == CO.actual) {
+			dib_rect(r_co_pistas.x, fy, r_co_pistas.an, 20, C_ELEGIDO);
+			dib_rect(r_co_pistas.x, fy, 4, 20, C_FRANJA);
+		}
+		/* la casilla (marcada: con su señal) */
+		dib_rect(r_co_pistas.x + 6, fy + 2, 16, 16, 0x3A6EA8);
+		dib_rect(r_co_pistas.x + 7, fy + 3, 14, 14, copiando ? 0xE6EAF0 : C_BLANCO);
+		if (CO.marcada[k]) {
+			int cx = r_co_pistas.x + 6, cy = fy + 1;
+
+			dib_linea(cx + 3, cy + 9, cx + 6, cy + 13, 0x1C7A30);
+			dib_linea(cx + 3, cy + 10, cx + 6, cy + 14, 0x1C7A30);
+			dib_linea(cx + 6, cy + 13, cx + 13, cy + 4, 0x1C7A30);
+			dib_linea(cx + 6, cy + 14, cx + 13, cy + 5, 0x1C7A30);
+		}
+		a_tiempo(CO.sectores[k] / 75, tiempo, sizeof tiempo);
+		copia_titulo(&CO, k, nom, sizeof nom);
+		if (copiando && k == CO.actual) {
+			fmt(t, sizeof t, "%u %%", copia_va_pista(&CO) / 10);
+			res = t;
+		} else if (CO.resultado[k] == PI_ESPERA || (!copiando && !co_ver_final))
+			res = "";
+		if (res[0]) {
+			wr = dib_ancho(&f_negrita12, res) + 8;
+			dib_texto(&f_negrita12, r_co_pistas.x + r_co_pistas.an - wr, fy + 3, res,
+				  CO.resultado[k] == PI_MAL ? 0xA0301C : C_TINTA);
+		}
+		fmt(u, sizeof u, "%02d  %s  %s", CO.numero[k], tiempo, nom);
+		dib_texto_corto(&f_normal12, r_co_pistas.x + 28, fy + 3, r_co_pistas.an - 34 - wr, u, C_TINTA);
+		zona(r_co_pistas.x, fy, r_co_pistas.an, 20, Z_C_PISTA, k);
+	}
+	barra_vertical(r_co_pistas.x + r_co_pistas.an + 1, r_co_pistas.y, r_co_pistas.al, CO.n, co_visibles, co_arriba, Z_C_BARRA);
+	if (!copiando) {
+		int yb = r_co_pistas.y + r_co_pistas.al + 6;
+
+		boton(8, yb, 120, 24, S_NADA, "Marcar todas", Z_C_TODAS, 1, 0);
+		boton(134, yb, 100, 24, S_NADA, "Ninguna", Z_C_TODAS, 0, 0);
+
+	}
+	/* a la derecha: el formato y la calidad, o cómo va */
+	xd = an_izq + 12;
+	if (copiando || co_ver_final) {
+		int yy = y;
+		u32 q = copia_queda_s(&CO);
+		char tq[16] = "calculando...";
+
+		if (copiando) {
+			char nom[128];
+
+			copia_titulo(&CO, CO.actual, nom, sizeof nom);
+			fmt(t, sizeof t, "Copiando la pista %02d: %s", CO.numero[CO.actual], nom);
+			dib_texto_corto(&f_negrita14, xd, yy, AN - xd - 10, t, C_TINTA);
+			yy += 22;
+			barra_progreso(xd, yy, AN - xd - 14, "Esta pista:", copia_va_pista(&CO));
+			yy += 30;
+			{
+				int marcadas = 0;
+
+				for (i = 0; i < CO.n; i++)
+					marcadas += CO.marcada[i];
+				fmt(t, sizeof t, "En total (%d de %d):", CO.hechas + 1, marcadas);
+			}
+			barra_progreso(xd, yy, AN - xd - 14, t, copia_va_total(&CO));
+			/* abajo: Cancelar, y al lado lo que queda (y los sectores releídos) */
+			yy = r.y + r.al - 32;
+			boton(xd, yy, 130, 28, S_PARAR, "Cancelar", Z_C_CANCELAR, 0, 0);
+			if (q)
+				a_tiempo(q, tq, sizeof tq);
+			fmt(t, sizeof t, "Queda: %s", tq);
+			dib_texto(&f_negrita12, xd + 140, yy + (CO.dudosos ? 0 : 7), t, C_TINTA);
+			if (CO.dudosos) {
+				fmt(t, sizeof t, "Leídos de nuevo: %u; sin arreglo: %u", CO.dudosos, CO.malos);
+				dib_texto_corto(&f_normal12, xd + 140, yy + 15, AN - xd - 150, t, C_TINTA);
+			}
+		} else {
+			if (CO.estado == CO_ACABADO)
+				fmt(t, sizeof t, "Hecho: %d pistas copiadas.", CO.hechas);
+			else if (CO.estado == CO_CANCELADO)
+				fmt(t, sizeof t, "Cancelado: %d pistas copiadas.", CO.hechas);
+			else
+				fmt(t, sizeof t, "No se ha podido: %s", CO.error);
+			dib_texto_corto(&f_negrita14, xd, yy, AN - xd - 10, t, C_TINTA);
+			yy += 22;
+			if (CO.malos)
+				fmt(t, sizeof t, "Con fallos: %u sectores no salían iguales (mire las pistas «CON FALLOS»).", CO.malos);
+			else if (CO.dudosos)
+				fmt(t, sizeof t, "Sin fallos (%u sectores se leyeron de nuevo hasta que salieron bien).", CO.dudosos);
+			else
+				copia(t, sizeof t, "Sin fallos.");
+			dib_texto_corto(&f_normal12, xd, yy, AN - xd - 10, t, C_TINTA);
+			yy += 18;
+			so_a_utf8(CO.carpeta, u, sizeof u);
+			fmt(t, sizeof t, "En: %s", u);
+			dib_texto_corto(&f_normal12, xd, yy, AN - xd - 10, t, C_TINTA);
+			boton(xd, r.y + r.al - 32, 170, 28, S_CARPETA, "Abrir la carpeta", Z_C_ABRIR, 0, 1);
+			boton(xd + 178, r.y + r.al - 32, 110, 28, S_NADA, "Volver", Z_C_VOLVER, 0, 0);
+		}
+		return;
+	}
+	{
+		int x, f = CO.q.formato;
+		static const char *nf[] = { "MP3", "FLAC", "OGG", "WAV" };
+
+		dib_texto(&f_negrita12, xd, y + 1, "Formato:", C_TINTA);
+		x = xd + 70;
+		for (i = 0; i < CF_FORMATOS; i++)
+			x = opcion(x, y, nf[i], f == i, Z_C_FORMATO, i);
+		y += 24;
+		dib_texto(&f_negrita12, xd, y + 1, f == CF_FLAC ? "Nivel:" : "Calidad:", C_TINTA);
+		x = xd + 70;
+		if (f == CF_MP3) {
+			static const int k[] = { 128, 192, 256, 320, 0 };
+
+			for (i = 0; i < 5; i++) {
+				if (CO.q.motor_mp3 == MP3_SHINE && !k[i])
+					continue;
+				fmt(t, sizeof t, k[i] ? "%d" : "VBR", k[i]);
+				x = opcion(x, y, t, CO.q.kbps == k[i], Z_C_CALIDAD, k[i]) - 4;
+			}
+		} else if (f == CF_FLAC) {
+			static const char *nn[] = { "0 (deprisa)", "5", "8 (el más pequeño)" };
+			static const int k[] = { 0, 5, 8 };
+
+			for (i = 0; i < 3; i++)
+				x = opcion(x, y, nn[i], CO.q.nivel_flac == k[i], Z_C_CALIDAD, k[i]) - 4;
+		} else if (f == CF_OGG) {
+			static const char *nn[] = { "3 (~112)", "6 (~192)", "8 (~256)" };
+			static const int k[] = { 3, 6, 8 };
+
+			for (i = 0; i < 3; i++)
+				x = opcion(x, y, nn[i], CO.q.calidad_ogg == k[i], Z_C_CALIDAD, k[i]) - 4;
+		} else
+			dib_texto(&f_normal12, x, y + 1, "sin comprimir (lo mismo que el CD)", C_SUAVE);
+		y += 24;
+		/* las dos casillas en una fila (con el MP3, «Rápido (shine)»: para un equipo muy lento) */
+		x = xd;
+		if (f == CF_MP3) {
+			casilla(x, y, "Rápido (shine)", CO.q.motor_mp3 == MP3_SHINE, Z_C_SHINE, 0);
+			x += 24 + dib_ancho(&f_normal14, "Rápido (shine)") + 18;
+		}
+		casilla(x, y, "Lectura segura (más lenta)", CO.segura, Z_C_SEGURA, 0);
+		y += 24;
+		/* la carpeta */
+		{
+			char cd[MAX_RUTA];
+
+			copia(cd, sizeof cd, CO.raiz);
+			so_a_utf8(cd, u, sizeof u);
+			fmt(t, sizeof t, "En: %s%cArtista%cDisco", u, so_separador(), so_separador());
+			dib_texto_corto(&f_normal12, xd, y + 4, AN - xd - 110, t, C_TINTA);
+			boton(AN - 104, y, 94, 24, S_CARPETA, "Otra", Z_C_CARPETA, 0, 0);
+		}
+		/* abajo: el botón, y al lado lo que sale */
+		boton(xd, r.y + r.al - 32, 170, 28, S_DISCO, "Copiar el CD", Z_C_EMPEZAR, 0, 1);
+		cod_nombre(&CO.q, t, sizeof t);
+		dib_texto_corto(&f_normal12, xd + 178, r.y + r.al - 25, AN - xd - 188, t, C_SUAVE);
+	}
+}
+
 static void pinta_todo(void)
 {
 	dib_lienzo(&LZ);
@@ -1486,6 +1760,7 @@ static void pinta_todo(void)
 	case P_EQ: pinta_eq(); break;
 	case P_ANADIR: pinta_anadir(); break;
 	case P_OPCIONES: pinta_opciones(); break;
+	case P_COPIAR: pinta_copiar(); break;
 	}
 	pinta_estado();
 	todo_sucio = 1;
@@ -1681,6 +1956,91 @@ static void nuevo_lienzo(int an, int al)
 	}
 }
 
+/* (COPIAR-CD) prepara «Copiar el CD» con el CD de la lista: su tabla y los
+ * nombres (el CD-Text, y si no, gnudb.org, si hay red); los nombres pasan
+ * también a las canciones del CD de la lista */
+static void pinta_estado(void);
+static void vuelca(void);
+
+static void co_nombres_a_lista(void)
+{
+	int i, k;
+
+	if (CO.info.de_donde == NOM_NINGUNO)
+		return;
+	for (i = 0; i < L.n; i++)
+		if (L.c[i].o.lector == CO.letra)
+			for (k = 0; k < CO.n; k++)
+				if (L.c[i].o.lba == CO.lba[k]) {
+					copia_titulo(&CO, k, L.c[i].titulo, sizeof L.c[i].titulo);
+					copia(L.c[i].artista, sizeof L.c[i].artista, CO.info.artista_pista[k][0] ? CO.info.artista_pista[k] : copia_artista(&CO));
+					copia(L.c[i].album, sizeof L.c[i].album, copia_album(&CO));
+				}
+	L.cambios++;
+}
+
+static void co_abre(int red)
+{
+	char letra = letra_cd_lista();
+	cod_calidad q;
+	int segura = CO.segura, habia = co_hay;
+	char raiz[MAX_RUTA];
+
+	if (CO.estado == CO_COPIANDO || !letra)
+		return;
+	if (co_hay && CO.letra == letra && !red)
+		return;
+	q = CO.q;
+	copia(raiz, sizeof raiz, CO.raiz);
+	copia_suelta(&CO);
+	co_hay = 0;
+	co_ver_final = 0;
+	if (copia_prepara(&CO, letra)) {
+		fmt(co_aviso, sizeof co_aviso, "%c: %s", letra, CO.error);
+		return;
+	}
+	if (habia) {
+		/* (lo elegido la otra vez se queda) */
+		CO.q = q;
+		CO.segura = segura;
+		copia(CO.raiz, sizeof CO.raiz, raiz);
+	}
+	co_hay = 1;
+	co_aviso[0] = 0;
+	avisa("Buscando los nombres del disco (CD-Text, gnudb.org)...");
+	pinta_estado();
+	vuelca();
+	copia_nombres(&CO, 1, co_aviso, sizeof co_aviso);
+	co_nombres_a_lista();
+	aviso[0] = 0;
+}
+
+static void co_empieza(void)
+{
+	int i;
+	char t[200];
+
+	if (CO.estado == CO_COPIANDO || !co_hay)
+		return;
+	/* (si suena el CD, se para: el lector no puede con las dos cosas) */
+	if (oida() && oida()->o.lector == CO.letra)
+		motor_para(&M);
+	for (i = 0; i < CO.n && !CO.marcada[i]; i++)
+		;
+	if (i >= CO.n) {
+		avisa("Marque alguna pista para copiarla.");
+		return;
+	}
+	co_ver_final = 0;
+	if (copia_empieza(&CO)) {
+		fmt(t, sizeof t, "No se puede copiar: %s", CO.error);
+		avisa(t);
+		co_ver_final = 1;
+		return;
+	}
+	co_ver_final = 1;
+}
+
 static void tocar_cancion(int k)
 {
 	if (k < 0 || k >= L.n)
@@ -1837,9 +2197,13 @@ static void accion(int id, int dato, int x, int y, int veces, int mods)
 	case Z_COMPLETO: cambia_modo(0); break;
 	case Z_PESTANA:
 		pestana = dato;
+		disponer();	/* (COPIAR-CD) la segunda fila, según la pestaña */
 		campo_activo = 0;
+		modo_carpeta = 0;
 		if (pestana == P_ANADIR && !exp_n)
 			exp_lee();
+		if (pestana == P_COPIAR)
+			co_abre(0);	/* (COPIAR-CD) */
 		cambios_ajustes++;
 		break;
 	case Z_VIS:
@@ -2048,6 +2412,77 @@ static void accion(int id, int dato, int x, int y, int veces, int mods)
 		motor_velocidad(&M, (float)dato / 100.0f);
 		cambios_ajustes++;
 		break;
+	/* (COPIAR-CD) */
+	case Z_C_PISTA:
+		if (CO.estado != CO_COPIANDO && dato >= 0 && dato < CO.n) {
+			CO.marcada[dato] = !CO.marcada[dato];
+			co_ver_final = 0;
+		}
+		break;
+	case Z_C_TODAS:
+		for (i = 0; i < CO.n; i++)
+			CO.marcada[i] = dato;
+		co_ver_final = 0;
+		break;
+	case Z_C_FORMATO: {
+		int motor_mp3 = CO.q.motor_mp3;
+
+		cod_calidad_omision(&CO.q, dato);
+		if (dato == CF_MP3) {
+			CO.q.motor_mp3 = motor_mp3;
+			CO.q.kbps = motor_mp3 == MP3_SHINE ? 192 : 0;
+		}
+		break;
+	}
+	case Z_C_CALIDAD:
+		if (CO.q.formato == CF_MP3)
+			CO.q.kbps = dato;
+		else if (CO.q.formato == CF_FLAC)
+			CO.q.nivel_flac = dato;
+		else if (CO.q.formato == CF_OGG)
+			CO.q.calidad_ogg = dato;
+		break;
+	case Z_C_SHINE:
+		CO.q.motor_mp3 = CO.q.motor_mp3 == MP3_SHINE ? MP3_LAME : MP3_SHINE;
+		if (CO.q.motor_mp3 == MP3_SHINE && !CO.q.kbps)
+			CO.q.kbps = 192;
+		break;
+	case Z_C_SEGURA:
+		CO.segura = !CO.segura;
+		break;
+	case Z_C_NOMBRES:
+		co_abre(1);
+		break;
+	case Z_C_CARPETA:
+		pestana = P_ANADIR;
+		modo_guardar = 0;
+		modo_carpeta = 1;
+		copia(exp_ruta, sizeof exp_ruta, CO.raiz);
+		exp_lee();
+		avisa("Entre en la carpeta donde quiere los discos y pulse «Copiar aquí».");
+		break;
+	case Z_X_ELEGIR:
+		if (dato == 0 && exp_ruta[0])
+			copia(CO.raiz, sizeof CO.raiz, exp_ruta);
+		modo_carpeta = 0;
+		pestana = P_COPIAR;
+		break;
+	case Z_C_EMPEZAR:
+		co_empieza();
+		break;
+	case Z_C_CANCELAR:
+		copia_cancela(&CO);
+		avisa("Copia cancelada (la pista a medias, borrada).");
+		break;
+	case Z_C_ABRIR:
+		if (CO.carpeta[0])
+			so_lanza("\\EQUIPO.BIN", CO.carpeta);
+		break;
+	case Z_C_VOLVER:
+		co_ver_final = 0;
+		for (i = 0; i < CO.n; i++)
+			CO.resultado[i] = PI_ESPERA;
+		break;
 	}
 }
 
@@ -2099,9 +2534,10 @@ static void arrastra(int x, int y)
 			pinta_deslizador_eq(arrastre_dato);
 			pinta_estado();
 		}
-	} else if (arrastre == Z_BARRA_LISTA || arrastre == Z_X_BARRA) {
+	} else if (arrastre == Z_BARRA_LISTA || arrastre == Z_X_BARRA || arrastre == Z_C_BARRA) {
 		int y0 = arrastre_dato >> 16, al = arrastre_dato & 0xFFFF;
-		int total = arrastre == Z_BARRA_LISTA ? L.n : exp_n, vis = arrastre == Z_BARRA_LISTA ? filas_visibles() : r_exp.al / ALTO_FILA;
+		int total = arrastre == Z_BARRA_LISTA ? L.n : arrastre == Z_C_BARRA ? CO.n : exp_n;
+		int vis = arrastre == Z_BARRA_LISTA ? filas_visibles() : arrastre == Z_C_BARRA ? co_visibles : r_exp.al / ALTO_FILA;
 
 		if (al > 0 && total > vis) {
 			int a = (y - y0) * (total - vis) / al;
@@ -2110,6 +2546,8 @@ static void arrastra(int x, int y)
 				a = 0;
 			if (arrastre == Z_BARRA_LISTA)
 				lista_arriba = a;
+			else if (arrastre == Z_C_BARRA)
+				co_arriba = a;
 			else
 				exp_arriba = a;
 			pinta_todo();
@@ -2195,6 +2633,15 @@ static void tecla(u32 k, u32 mods)
 			L.c[i].marcada = 1;
 		return;
 	}
+	/* (COPIAR-CD) en «Copiar el CD»: Intro empieza, Esc cancela */
+	if (pestana == P_COPIAR && (k == '\n' || k == '\r') && CO.estado != CO_COPIANDO) {
+		co_empieza();
+		return;
+	}
+	if (pestana == P_COPIAR && k == 27 && CO.estado == CO_COPIANDO) {
+		accion(Z_C_CANCELAR, 0, 0, 0, 1, 0);
+		return;
+	}
 	if (ctrl && k == T_ARRIBA) {
 		motor_volumen(&M, M.volumen + 5);
 		cambios_ajustes++;
@@ -2267,7 +2714,9 @@ static void tecla(u32 k, u32 mods)
 			quitar_elegidas();
 		break;
 	case '\t':
-		pestana = (pestana + 1) % 4;
+		pestana = (pestana + 1) % (hay_pestana_copiar() ? 5 : 4);
+		if (pestana == P_COPIAR)
+			co_abre(0);
 		if (pestana == P_ANADIR && !exp_n)
 			exp_lee();
 		break;
@@ -2300,6 +2749,11 @@ static void rueda(int x, int y, int pasos, u32 mods)
 	}
 	if (!mini && pestana == P_ANADIR && y >= r_exp.y && y < r_exp.y + r_exp.al) {
 		exp_arriba -= pasos * 3;
+		pinta_todo();
+		return;
+	}
+	if (!mini && pestana == P_COPIAR && y >= r_co_pistas.y && y < r_co_pistas.y + r_co_pistas.al) {
+		co_arriba -= pasos * 3;
 		pinta_todo();
 		return;
 	}
@@ -2415,7 +2869,7 @@ static void sucesos(void)
 				arrastra(x, y);
 				break;
 			}
-			if (id == Z_BARRA_LISTA || id == Z_X_BARRA) {
+			if (id == Z_BARRA_LISTA || id == Z_X_BARRA || id == Z_C_BARRA) {
 				arrastre = id;
 				arrastre_dato = dato;
 				arrastra(x, y);
@@ -2748,15 +3202,38 @@ int vista_principal(const char *args)
 				    vis_modo == 1 ? "espectro" : vis_modo == 2 ? "onda" : "apagada", mini ? ", pequeño" : "");
 			ciclos_ocupado = ciclos_total = 0;
 		}
+		/* (COPIAR-CD) la copia, de a poco (lo que deje el sonido), y cómo va cuatro veces por segundo */
+		if (CO.estado == CO_COPIANDO) {
+			static u32 t_copia;
+
+			copia_paso(&CO, M.estado == M_SONANDO ? 25 : 60);
+			if (CO.estado != CO_COPIANDO) {
+				char t[200];
+
+				if (CO.estado == CO_ACABADO)
+					fmt(t, sizeof t, "Copia hecha: %d pistas%s.", CO.hechas, CO.malos ? " (alguna con fallos)" : "");
+				else
+					fmt(t, sizeof t, "La copia no ha podido acabar: %s", CO.error);
+				avisa(t);
+				pinta_todo();
+			} else if (ahora - t_copia >= 250) {
+				t_copia = ahora;
+				if (pestana == P_COPIAR && !mini)
+					pinta_todo();
+				else if (!mini)
+					pinta_estado();
+			}
+		}
 		motor_ciclo(&M, 20);
 		vuelca();
 		/* lo que gasta: los ciclos trabajando frente a los de la vuelta entera (con el dormir) */
 		ciclos_ocupado += (u64)(u32)(so_ciclos() - c_vuelta);
 		/* a dormir lo que se pueda (la cola aguanta) */
-		so_duerme(M.estado == M_SONANDO && motor_cola_ms(&M) < 150 ? 1 : 10);
+		so_duerme((M.estado == M_SONANDO && motor_cola_ms(&M) < 150) || CO.estado == CO_COPIANDO ? 1 : 10);
 		ciclos_total += (u64)(u32)(so_ciclos() - c_vuelta);
 	}
 	guarda_ajustes();
+	copia_suelta(&CO);	/* (COPIAR-CD) si se cierra copiando: se cancela (y la pista a medias, fuera) */
 	so_bandeja(V, NULL, NULL, NULL);
 	motor_cierra(&M);
 	return 0;

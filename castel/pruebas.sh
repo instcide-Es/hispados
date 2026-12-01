@@ -633,7 +633,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_panel.sh           # (PANEL) la parte 34, como parte_panel
 . $AQUI/pruebas_unica.sh           # (VENTANA-ÚNICA) la parte 60, como parte_unica
 . $AQUI/pruebas_reproductor.sh     # (REPRODUCTOR) la parte 36, como parte_reproductor
-. $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica
+. $AQUI/pruebas_cdmusica.sh        # (CD-MÚSICA) la parte 62, como parte_cdmusica (COPIAR-CD: y la 62 bis, parte_copiarcd)
 . $AQUI/pruebas_juegos.sh          # (JUEGOS2) la parte 39, como parte_juegos
 . $AQUI/pruebas_consolas.sh        # (CONSOLAS) la parte 66, como parte_consolas
 . $AQUI/pruebas_pluma.sh           # (PLUMA32) la parte 41, como parte_pluma
@@ -690,7 +690,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura|wifimem|wifitcp) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura|wifimem|wifitcp) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6616,6 +6616,7 @@ if parte08 panel; then parte_panel; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el 
 if parte08 reproductor; then parte_reproductor; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Reproductor)"; fi     # (REPRODUCTOR)
 # ------------- 62. (CD-MÚSICA) un CD de música de verdad (pruebas_cdmusica.sh)
 if parte08 cdmusica; then parte_cdmusica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el CD de música)"; fi
+if parte08 copiarcd; then parte_copiarcd; else echo "  (SOLO=${SOLO08:-$SOLO}: sin «Copiar el CD»)"; fi   # (COPIAR-CD) la 62 bis
 if parte08 juegos; then parte_juegos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los juegos)"; fi     # (JUEGOS2)
 if parte08 consolas; then parte_consolas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las consolas)"; fi     # (CONSOLAS) la 66
 if parte08 pluma; then parte_pluma; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pluma 2)"; fi   # (PLUMA32) la 41

@@ -38,11 +38,27 @@ Las teclas: Espacio (tocar o pausa), N y P (siguiente y anterior), S
 (añadir), Ctrl+S (guardar la lista), Ctrl+M (pequeño o grande), Supr
 (quitar), Tab (otra pestaña).
 
+Copiar el CD
+------------
+Con un CD de música en la lista, la pestaña «Copiar el CD» lo pasa a MP3
+(LAME: VBR o 128, 192, 256, 320 kbps; o «Rápido», shine, para un equipo muy
+lento), FLAC (sin pérdida), OGG Vorbis o WAV, en Música\Artista\Disco\
+«01 - Título.mp3», con sus etiquetas. Los nombres, del CD-Text del disco o,
+si hay red, de gnudb.org; si no, «Pista 01». Se marcan las pistas, se elige
+el formato y la calidad (y la carpeta: «Otra») y «Copiar el CD» (o Intro);
+Cancelar (o Esc) lo para. «Lectura segura» lee cada trozo dos veces y
+compara (más lento, pero ve los errores que el lector no dice). Los sectores
+que fallan se leen otra vez hasta que salen iguales dos veces; si no, la
+pista dice «CON FALLOS».
+
 En la Consola
 -------------
   REPRODUCE archivo|carpeta|lista|D: ... [/ALEATORIO] [/REPITE]
             [/VOLUMEN n] [/EQ Rock] [/VELOCIDAD 1,5] [/FUNDIDO 4]
             [/VENTANA] [/MIDE]
+  REPRODUCE /COPIAR [D:] [/FORMATO MP3|FLAC|OGG|WAV] [/CALIDAD 192|V2|5]
+            [/MOTOR LAME|SHINE] [/PISTAS 1,3-5] [/DESTINO carpeta]
+            [/SEGURA] [/SINRED] [/CDDB servidor:puerto]
 
 Lo guardado (el volumen, el ecualizador, la lista de la última vez), en
 \HISPA\REPRODUC (o \REPRODUC sin instalar).
@@ -53,3 +69,7 @@ Las bibliotecas de otros (libres; sus licencias, en terceros/ del código):
 - dr_flac (David Reid): dominio público o MIT-0.
 - libxmp-lite 4.6.0 (Claudio Matsuoka, Hipolito Carraro Jr): MIT.
 - Las letras DejaVu Sans: licencia de Bitstream Vera y DejaVu (libre).
+- (Copiar el CD) LAME 3.100: LGPL-2.0 o posterior; shine 3.1.1: LGPL-2.0
+  (los dos, en su propio código: se pueden cambiar por otra versión y volver
+  a enlazar); libvorbis 1.3.7 y libogg 1.3.5 (Xiph.Org): BSD. El FLAC lo
+  escribe el propio Reproductor.

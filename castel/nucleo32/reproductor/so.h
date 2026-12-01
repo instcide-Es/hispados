@@ -112,6 +112,19 @@ int so_cd_toc(char letra, so_toc *t);	/* 0 si va bien */
 /* n sectores de sonido (2352 octetos cada uno) desde el lba; 0 si va bien */
 int so_cd_lee(char letra, u32 lba, u32 n, void *d);
 int so_cd_expulsa(char letra);
+/* (COPIAR-CD) el CD-Text del disco (READ TOC formato 5): sus paquetes de 18
+ * octetos, hasta «cabe»; da los octetos, o 0 si no lleva o no se puede */
+int so_cd_texto(char letra, u8 *d, u32 cabe);
+
+/* ---- la red (COPIAR-CD: los nombres del disco, de gnudb.org) ---- */
+/* una conexión TCP (sin cifrar): >0, o <0 si no hay red, no se encuentra el
+ * servidor o no contesta (en «error», el porqué) */
+int so_red_conecta(const char *servidor, u32 puerto, u32 espera_ms, char *error, int cabe);
+int so_red_envia(int c, const void *d, u32 n);	/* 0 si va bien */
+/* lo que llegue (esperando como mucho espera_ms): >0, 0 si se ha cerrado,
+ * -2 si no ha llegado nada, -1 si falla */
+int so_red_recibe(int c, void *d, u32 cabe, u32 espera_ms);
+void so_red_cierra(int c);
 
 /* ---- las ventanas ---- */
 #define EV_NADA 0

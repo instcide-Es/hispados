@@ -223,3 +223,208 @@ Mira:
 Y una tercera vez, con un DualShock 4 de mentira (`tests/tools/usbmando.py`
 por el `usb-redir` de QEMU): que el núcleo lo reconoce, que `joyGetPosEx` ve
 sus ejes, botones y cruceta, y que sus cambios llegan a la cola con hora.
+
+## «Copiar el CD» (el Reproductor de Hispa-Pentium, COPIAR-CD)
+
+Carlos: «Tenemos un súper reproductor de música que lee y reproduce pistas en
+CD, pero ¿puede pasarlas a MP3?». Sí: el Reproductor copia las pistas de un CD
+de música a **MP3**, **FLAC**, **OGG Vorbis** o **WAV**, con sus nombres y
+etiquetas, en `Música\Artista\Disco\NN - Título.ext` (y una lista
+`Disco.m3u` para tocarlo entero).
+
+### Dónde está
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| La copia | `castel/nucleo32/reproductor/copiar.c` (`copiar.h`) | la tabla, las pistas marcadas, la lectura fiable, los nombres de archivo, el avance; trabaja a trozos (`copia_paso(c, ms)`) para que la ventana siga viva |
+| Los nombres | `cddb.c` | el CD-Text, gnudb.org (CDDBP) y el identificador de FreeDB |
+| Los codificadores | `cod.h`, `cod.c` (WAV, ID3v2.3, comentarios de Vorbis, MD5), `cflac.c` (FLAC propio), `cmp3.c` (LAME), `cshine.c` (shine), `cvorbis.c` (libvorbis) | todos reciben lo mismo: estéreo de 16 bits a 44.100 Hz |
+| La ventana | `vista.c`: la pestaña «Copiar el CD» | sale con un CD de música en la lista |
+| La Consola | `principal.c`: `REPRODUCE /COPIAR` | lo mismo sin ventana |
+| El sistema | `so.h`: `so_cd_lee` (READ CD), `so_cd_texto`, `so_red_*` | en `so_pentium.c` (llamadas 134 y 90) y en `so_anfitrion.c` (Linux: un archivo y BSD sockets) |
+| El núcleo | `cdrom.cas` (`leer_cdtext`), `usuario.cas` (la 134 con ECX = 3) | READ TOC con el formato 5 |
+
+### La lectura fiable (a la manera de cdparanoia, escrita aquí)
+
+READ CD da 2352 octetos por sector (588 tramas estéreo). Se lee de 13 en 13
+sectores (unos 30 K: lo que trae una orden por IDE y SATA; por USB el núcleo
+pide de uno en uno; el núcleo ya repite dos veces si falla).
+
+- **Si la lectura falla** (un rayón), esos sectores se leen de uno en uno,
+  hasta 20 veces cada uno, y vale el primero que **sale igual en dos
+  lecturas** (se guardan las 4 últimas para comparar). Si nunca salen dos
+  iguales: la última lectura buena (o silencio, si no salió ninguna), y la
+  pista queda «CON FALLOS» (con cuántos sectores, en la lista y en el
+  resumen).
+- **Con «Lectura segura»**, cada tramo se lee **dos veces**, con un sector
+  lejano en medio (12.000 sectores más allá o más acá: para que el lector no
+  dé lo de su caché), y los sectores que no salen iguales se tratan como los
+  rayones. Es más lento, pero ve lo que el lector no dice: los lectores tapan
+  muchos errores (interpolan) sin avisar.
+- Las cuentas: sectores releídos, dudosos (los que hubo que comprobar) y sin
+  arreglo.
+
+Lo que no hace (aún): corregir el desfase de lectura de cada modelo de lector
+(«read offset», unas decenas de tramas: no cambia lo que se oye) ni comprobar
+contra AccurateRip; ni el «jitter» de los lectores de los años 90 sin
+«accurate stream» (cdparanoia solapa las lecturas para eso): los de este siglo
+lo tienen todos.
+
+### Los codificadores, y por qué esos
+
+| Formato | Cómo | Calidad | Licencia |
+|---|---|---|---|
+| MP3 | **LAME 3.100** (por omisión, VBR V2: unos 190 kbps) | 128, 192, 256, 320 kbps o VBR | LGPL-2.0+ |
+| MP3 «rápido» | **shine 3.1.1** (coma fija) | 128 a 320 kbps fijos | LGPL-2.0 |
+| FLAC | **propio** (`cflac.c`) | nivel 0 a 8 (como `flac -0`…`-8`; 5 por omisión) | GPL-2.0+ |
+| OGG | **libvorbis 1.3.7 + libogg 1.3.5** | calidad 0 a 10 (6 por omisión, ~192 kbps) | BSD |
+| WAV | tal cual | — | — |
+
+- **La LGPL de LAME y shine**: el Reproductor es GPL-2.0 o posterior (la LGPL-2
+  deja pasarla a GPL). Aun así, van aparte: en `terceros/lame` y
+  `terceros/shine` sin cambios, en sus propios objetos
+  (`build/reproductor-pentium/lame_*.o`, `shine_*.o`), y solo `cmp3.c` y
+  `cshine.c` los nombran: se cambian por otra versión cambiando la carpeta y
+  volviendo a enlazar (`hacer.sh`). LAME va sin su decodificador
+  (`mpglib_interface.c`) ni su ID3: la etiqueta la escribe `cod.c` y la
+  cabecera de LAME (Xing/Info: la duración exacta, sin huecos) se reescribe al
+  acabar sobre el primer cuadro.
+- **Por qué LAME por omisión y no shine**: con tonos puros, shine a 192 kbps da
+  18 dB de SNR (lo mismo con su propio `shineenc`: es shine) y LAME VBR V2,
+  53 dB; y en x87 (Pentium y Atom, sin SSE: `-march=i586`) LAME VBR V2 no es
+  más lento que shine: 58 veces lo que dura frente a 68-80 (el PC de
+  Albinyana, Xeon E5-2680 v4, con el mismo código de 32 bits y x87). shine se
+  queda como «Rápido» para un equipo muy lento.
+- **El FLAC propio**: un CD es siempre lo mismo (estéreo, 16 bits, 44.100 Hz),
+  y un codificador entero cabe en 800 líneas: bloques de 4096 tramas;
+  CONSTANT, VERBATIM, FIXED (órdenes 0 a 4) y LPC (autocorrelación con la
+  ventana de Tukey(0,5), Levinson-Durbin, coeficientes cuantizados como
+  libFLAC, con 32 o 64 bits según quepa); Rice en particiones (parámetros de 4
+  o 5 bits); la mejor pareja de canales (independientes, izquierdo y
+  diferencia, derecho y diferencia, medio y diferencia); el STREAMINFO con el
+  MD5 y los tamaños, reescrito al acabar. Sale **idéntico bit a bit** al
+  decodificarlo (nuestro dr_flac y ffmpeg) y del tamaño de `ffmpeg
+  -compression_level 5` (2.331.412 frente a 2.332.522 octetos con 30 s de
+  música sintética).
+
+### Lo que tarda (medido el 01/12/2026)
+
+El codificador solo (sin leer ni escribir), en veces lo que dura el sonido:
+
+| Formato | Atom N270 de QEMU (`-cpu n270 -icount shift=0`: mil millones de instrucciones por segundo) | Xeon E5-2680 v4 (QEMU con KVM) | QEMU sin KVM (x87 «de programa») |
+|---|---|---|---|
+| FLAC nivel 5 | 9,5 | 47-66 | 3,2 |
+| MP3 LAME VBR V2 (por omisión) | 11,7 | 43-52 | 0,6 |
+| MP3 LAME 320 kbps | 7,6 | — | — |
+| MP3 shine 192 kbps | 12,9 | 53-74 | 4,8-5,6 |
+| OGG Vorbis calidad 6 | 8,8 | 41-46 | 0,5 |
+
+Lo que se puede esperar (estimado a partir del Atom de QEMU, como en «El
+Reproductor» de PENTIUM.md):
+
+- **Atom Z3735F** (Silvermont a 1,33-1,83 GHz, con reordenación): unas 1,5-2
+  veces el Atom de QEMU: el MP3 por omisión, **15-20 veces lo que dura** (un CD
+  de una hora, en 3-4 minutos de codificar; manda el lector).
+- **Pentium II a 300 MHz** (unos 0,3 mil millones de instrucciones por
+  segundo con este x87): unas 0,3 veces el Atom de QEMU: **MP3 VBR V2 unas
+  3,5 veces lo que dura**, FLAC 2,8, shine 3,9, OGG 2,6, MP3 320 kbps 2,3. Un
+  CD de una hora, en unos 17-25 minutos.
+
+En QEMU lo que tarda la copia entera lo marcan otras cosas: el lector de
+mentira por USB (`lector_usb.py`, un sector por orden: 19 veces lo que dura) y,
+con KVM, escribir en el disco IDE de QEMU (el FAT escribe en el momento, por
+PIO: ~0,5 MB/s con KVM; por eso lo codificado va al disco de 256 K en 256 K):
+la copia entera, 3-9 veces lo que dura con KVM.
+
+### Los nombres
+
+1. **CD-Text** (si el disco lo lleva y el lector lo da: READ TOC formato 5,
+   la llamada 134 con ECX = 3): los paquetes 0x80 (títulos) y 0x81
+   (intérpretes) del primer bloque, ISO-8859-1, con su CRC; el tabulador
+   («igual que el anterior»).
+2. **gnudb.org** (si hay red): CDDBP por TCP a `gnudb.gnudb.org:8880`, sin
+   cuenta: `cddb hello`, `proto 6` (UTF-8), `cddb query` con el identificador
+   de FreeDB (la suma de las cifras de los segundos de cada pista, la duración
+   y cuántas), las posiciones y la duración; `cddb read` del primero que
+   conteste. «Artista / Disco», DYEAR, DGENRE, TTITLEn (en varias líneas si
+   hace falta; «Artista / Título» en los discos de varios: si más de la mitad
+   lo llevan). Con `/CDDB servidor:puerto`, otro servidor.
+3. Si no: «Artista desconocido», «CD xxxxxxxx» (el identificador) y «Pista 01».
+
+**Los nombres largos.** El FAT de Hispa-Pentium (`fat.cas`) lee los nombres
+largos pero **solo crea 8+3** (también en la 0.8.17). Así que, si la carpeta
+no se puede hacer con su nombre largo, `copiar.c` pasa a 8+3: sin tildes, en
+mayúsculas, solo letras y cifras: `MUSICA\ORQUESTA\TONOSDEP\01LAPRIM.FLA`
+(el FLAC con la extensión de tres, `.FLA`, que el Reproductor y
+`ASOCIA.TXT` ya conocen); las etiquetas llevan los nombres enteros, que es lo
+que enseña el Reproductor. Cuando el núcleo sepa crear nombres largos (VFAT:
+las entradas 0x0F con su suma del nombre corto), saldrá solo
+`Música\Orquesta Hispa\Tonos de prueba\01 - La primera.flac` (como ya sale
+en el anfitrión). Si no hay carpeta de música (`MUSICA`, `MÚSICA`, `MUSIC` o
+`DOCUMENT\MUSICA` en la unidad del sistema), se hace `\MUSICA`.
+
+Los nombres pasan también a las canciones del CD en la lista (se ve el título
+al tocarlo). Las etiquetas: ID3v2.3 en UTF-16 (TIT2, TPE1, TALB, TPE2, TRCK
+«n/total», TYER, TCON) en los MP3; los comentarios de Vorbis (TITLE, ARTIST,
+ALBUM, ALBUMARTIST, TRACKNUMBER, TRACKTOTAL, DATE, GENRE, CDDB) en FLAC y
+OGG; LIST INFO en los WAV. Los nombres de archivo: sin `\ / : * ? " < > |`
+(los dos puntos, guion), sin espacios ni puntos al final, hasta 80 letras por
+trozo; lo que la página del sistema no tiene (los «?» de `so_de_utf8`), «_».
+
+### La ventana y la Consola
+
+Con un CD de música en la lista sale la pestaña **«Copiar el CD»** (y Tab
+llega a ella): a la izquierda, las pistas con su casilla (marcadas: con su
+señal; se cuenta con «Marcar todas» y «Ninguna»), su duración, su título y, al
+copiar, cómo va cada una con palabras («copiando 45 %», «hecha», «CON
+FALLOS», «no copiada»); a la derecha, el formato y la calidad (botones de
+opción), «Rápido (shine)», «Lectura segura», la carpeta («Otra»: se elige en
+Añadir, «Copiar aquí») y «Copiar el CD» (o Intro). Copiando: la pista y su
+barra con el tanto por ciento escrito, el total igual, lo que queda (por lo
+que va tardando) y «Cancelar» (o Esc: la pista a medias se borra). Al acabar:
+el resumen, «Abrir la carpeta» (Mi equipo) y «Volver». La barra de estado dice
+cómo va desde cualquier pestaña. Nada va solo por el color (Carlos es
+daltónico): las marcas, las palabras y los números.
+
+```
+REPRODUCE /COPIAR [D:] [/FORMATO MP3|FLAC|OGG|WAV] [/CALIDAD 192|V2|5]
+          [/MOTOR LAME|SHINE] [/ESFUERZO 2..7] [/PISTAS 1,3-5]
+          [/DESTINO carpeta] [/SEGURA] [/SINRED] [/CDDB servidor:puerto]
+```
+
+Dice lo que ve (las pistas, de dónde salen los nombres, el formato), la línea
+del avance (pista, total, lo que queda; Q o Esc cancela) y el resumen de cada
+pista y de todo: lo que ha tardado y cuántas veces lo que dura, lo que ha
+gastado en leer y en codificar, y los sectores releídos, dudosos y sin
+arreglo.
+
+### Las pruebas
+
+- **En el anfitrión** (`anfitrion.sh`): `repro codifica FORMATO CALIDAD
+  ENTRADA SALIDA` (y lo que tarda) y `repro principal /COPIAR ...` con un CD
+  de mentira (`REPRO_CD`, `REPRO_TOC`; `REPRO_CDTEXT`, los paquetes;
+  `REPRO_CD_RAYAS` y `REPRO_CD_RUIDO`, «lba:veces», los fallos).
+- **En QEMU**: `SOLO=copiarcd castel/pruebas.sh` (la parte 62 bis, en
+  `castel/pruebas_cdmusica.sh`), con el lector de CD por USB de las pruebas
+  del CD de música (`tests/cdaudio/lector_usb.py`, que ahora sabe además de
+  CD-Text, `--cdtext`, de rayones, `--rayas`, y de ruido, `--ruido`) y un CD
+  de tonos de 45 s; lo copiado se saca del disco con mtools y lo mira
+  `tests/cdaudio/mira_copia.py` (nuestros decodificadores y ffmpeg, la SNR, la
+  duración, las etiquetas); gnudb, con `tests/cdaudio/cddb_falso.py` por la
+  red de QEMU (guestfwd). Con `COPIARCD_KVM=1`, con KVM (para medir); con
+  `COPIARCD_CAPTURAS=carpeta`, las capturas de la ventana se guardan allí.
+  El 01/12/2026 en el PC de Albinyana: sin KVM, 18 bien y 0 mal (con las 5
+  medidas del Atom); con KVM, 13 bien y 0 mal.
+
+### Para Hispa-64 (el Reproductor 64 de la rama h64-multimedia)
+
+El Reproductor 64 (`castel/nucleo64/programas/multimedia/reproductor/`) va
+sobre el motor de Pentium (este C de `castel/nucleo32/reproductor/`), así que
+`copiar.c`, `cddb.c`, `cod*.c`, `cflac.c`, `cmp3.c`, `cshine.c` y `cvorbis.c`
+pasan tal cual (son C portable, sin nada del sistema). Lo que hay que poner en
+su `so_*.c`: `so_cd_lee` (READ CD por su ATAPI/USB, cuando lo tenga),
+`so_cd_texto` (READ TOC formato 5) y `so_red_conecta/envia/recibe/cierra`
+(BSD sockets: el de `so_anfitrion.c` vale casi entero). En 64 bits conviene
+compilar LAME y libvorbis con SSE2 (sin `-march=i586`): irán más deprisa que
+en x87. Y en Hispa-64, con su red y su TLS, se puede añadir MusicBrainz
+(HTTPS) además de gnudb.

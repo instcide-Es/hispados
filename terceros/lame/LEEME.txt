@@ -1,0 +1,11 @@
+LAME 3.100 (https://lame.sourceforge.io; el tar.gz de
+https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz,
+SHA-256 ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e),
+licencia LGPL-2.0 o posterior: ver COPYING. Solo libmp3lame/ (sin sus Makefile,
+el ensamblador de i386/ ni lo de SSE de vector/, salvo vector/lame_intrin.h,
+que se incluye) e include/lame.h. Sin cambios. Lo usa «Copiar el CD» del
+Reproductor de Hispa-Pentium (castel/nucleo32/reproductor/cmp3.c, el único
+archivo que lo nombra; su config.h, en reproductor/cod/). Sin el decodificador
+(mpglib_interface.c no se compila). Para cumplir la LGPL: LAME va en sus
+propios objetos (build/reproductor-pentium/lame_*.o) y se puede cambiar por
+otra versión cambiando esta carpeta y volviendo a enlazar (hacer.sh).
