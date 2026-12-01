@@ -45,6 +45,10 @@
 #undef so_tics
 #undef so_zona
 #undef so_puntero_zona
+/* [0.14] las formas del puntero de Pentium 0.8.16 (correo/so.h, #define): la
+ * oficina las tiene en un enum con los mismos nombres y valores */
+#undef SO_P_FLECHA
+#undef SO_P_TEXTO
 #undef utf8_pon
 #undef utf8_cuenta
 #undef utf8_a_437
