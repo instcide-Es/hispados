@@ -17,7 +17,23 @@
  *    se apuntan).
  * Con el tema claro o el oscuro del que avisa (el mensaje lo dice). Lo que
  * pasa lo dice por la salida («VENTANAS: aviso de ...»): lo miran las pruebas.
+ *
+ * [0.14] El único sistema de avisos (antes había tres: este, el de Correo y
+ * Agenda por memoria compartida y la ventanita del Reloj). De los otros:
+ *  - los avisos «fijos» (las citas de la Agenda, las alarmas del Reloj) no
+ *    se van solos y salen también con «No molestar»;
+ *  - «clave»: uno nuevo con la misma clave sustituye al de antes, y
+ *    «HAV1Q» quita los de una clave (la Agenda, al posponer o dar por hecha
+ *    una cita);
+ *  - las órdenes del clic y de los botones, que VENTANAS lanza como el
+ *    usuario (lanza de ventanas.c) aunque el que avisó ya no esté; solo las
+ *    de la lista (vale_orden: cualquiera puede mandar un aviso);
+ *  - el sonido (AVISO.WAV) al llegar; con «insiste», otra vez cada 5 s
+ *    mientras se ve (hasta 12: las alarmas);
+ *  - quién lo manda (SO_PASSCRED): con alguien dentro, solo los suyos y los
+ *    del sistema (uid 0); al entrar otro, la lista empieza de cero.
  */
+#define _GNU_SOURCE		/* [0.14] struct ucred (SO_PASSCRED) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +44,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/uio.h>
 #include "so.h"
 #include "texto.h"
 #include "lienzo.h"
@@ -44,6 +61,10 @@ typedef struct {
 	int icono, oscuro, visto;
 	char programa[48], titulo[120], texto[400];
 	char boton[2][40];
+	char orden[3][200];		/* [0.14] la de cada botón y la del clic */
+	char clave[64];			/* [0.14] (vacía: ninguna) */
+	int fijo, insiste;		/* [0.14] */
+	long uid;			/* [0.14] quién lo manda (-1: no se sabe) */
 	unsigned id;
 	struct sockaddr_un de;
 	socklen_t de_l;
@@ -65,12 +86,17 @@ static aviso hist[N_HIST];
 static int n_hist;			/* los de hoy (el último, el más nuevo) */
 static struct {
 	int k;				/* el índice en hist (-1: nada) */
-	long hasta;			/* (ms) */
+	long hasta;			/* (ms; 0: fijo, sin plazo) */
 	int y, al;			/* dónde está */
+	int sonado;			/* [0.14] las veces que ha sonado (los que insisten) */
+	long prox;			/* [0.14] (ms) cuándo otra vez */
 } globo[N_GLOBOS];
 static int no_molestar, lista_abierta;
 static int camp_x0 = -1, camp_x1 = -1;	/* la campana en la barra */
 static int dia_de_hoy = -1;
+static void (*lanza_)(const char *);	/* [0.14] (ventanas.c) */
+static void (*suena_)(const char *);
+static long ses_uid = -1;		/* [0.14] el que ha entrado (-1: nadie, sin cuentas) */
 
 static void di(const char *f, ...) __attribute__((format(printf, 1, 2)));
 #include <stdarg.h>
@@ -99,10 +125,25 @@ static const colores *col(const aviso *a)
 	return a && a->oscuro ? &C_OSCURO : &C_CLARO;
 }
 
+/* el nombre del socket (AVISA_NOMBRE en las pruebas) */
+static const char *nombre(void)
+{
+	const char *e = getenv("AVISA_NOMBRE");
+
+	return e && e[0] && strlen(e) < 90 ? e : AVISOS_NOMBRE;
+}
+
+void avisos_ayudas(void (*lanza)(const char *), void (*suena)(const char *))
+{
+	lanza_ = lanza;
+	suena_ = suena;
+}
+
 void avisos_inicia(void (*dana)(int, int, int, int), int an, int al, int barra)
 {
 	struct sockaddr_un a;
-	int k;
+	int k, uno = 1;
+	const char *nom = nombre();
 
 	dana_ = dana;
 	AN = an;
@@ -117,14 +158,17 @@ void avisos_inicia(void (*dana)(int, int, int, int), int an, int al, int barra)
 	}
 	memset(&a, 0, sizeof a);
 	a.sun_family = AF_UNIX;
-	memcpy(a.sun_path + 1, AVISOS_NOMBRE, strlen(AVISOS_NOMBRE));
-	if (bind(fd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(AVISOS_NOMBRE)))) {
-		di("avisos: no se puede escuchar en «%s» (%s)", AVISOS_NOMBRE, strerror(errno));
+	memcpy(a.sun_path + 1, nom, strlen(nom));
+	if (bind(fd, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(nom)))) {
+		di("avisos: no se puede escuchar en «%s» (%s)", nom, strerror(errno));
 		close(fd);
 		fd = -1;
 		return;
 	}
-	di("avisos: escuchando en «\\0%s»", AVISOS_NOMBRE);
+	/* [0.14] con cada aviso, quién lo manda */
+	if (setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &uno, sizeof uno))
+		di("avisos: sin SO_PASSCRED (%s)", strerror(errno));
+	di("avisos: escuchando en «\\0%s»", nom);
 }
 
 /* ---- el mensaje ---- */
@@ -225,6 +269,108 @@ static int apunta(const aviso *a)
 	return k;
 }
 
+/* [0.14] quita el k de los de hoy (y su globo, si lo tiene) */
+static void quita_hist(int k)
+{
+	int g;
+
+	for (g = 0; g < N_GLOBOS; g++)
+		if (globo[g].k == k)
+			quita_globo(g, 0), g--;
+	memmove(&hist[k], &hist[k + 1], sizeof hist[0] * (size_t)(n_hist - k - 1));
+	n_hist--;
+	for (g = 0; g < N_GLOBOS; g++)
+		if (globo[g].k > k)
+			globo[g].k--;
+}
+
+/* [0.14] los de esa clave y de ese usuario, fuera; cuántos */
+static int quita_clave(const char *clave, long uid)
+{
+	int k, n = 0;
+
+	for (k = n_hist - 1; k >= 0; k--)
+		if (hist[k].clave[0] && !strcmp(hist[k].clave, clave) && hist[k].uid == uid) {
+			quita_hist(k);
+			n++;
+		}
+	if (n) {
+		dana_globos();
+		dana_campana();
+		if (lista_abierta)
+			dana_lista();
+	}
+	return n;
+}
+
+/* [0.14] lo que se puede lanzar desde un aviso: solo los programas de la
+ * casa, sin nada detrás, y las dos órdenes de los avisos de la Agenda
+ * (posponer y hecho: letras y números de un UID). Cualquiera puede mandar
+ * un aviso: que no pueda hacer que se arranque otra cosa (ADMIN, INSTALAR,
+ * un archivo cualquiera) con un clic */
+static int vale_orden(const char *o)
+{
+	static const char *const vale[] = { "/CORREO", "/AGENDA", "/PLUMA", "/CUENTAS", "/NOTAS", "/BLOC", "/NAVEGADOR", "/REDWIFI",
+		"/RELOJ", "/CALCULADORA", "/EQUIPO", "/AJUSTES", "/TERMINAL", "/MIRADOR", "/REPRODUC", "/SEGURIDAD=--ventana" };
+	unsigned i;
+	const char *p;
+
+	for (i = 0; i < sizeof vale / sizeof vale[0]; i++)
+		if (!strcmp(o, vale[i]))
+			return 1;
+	if (strncmp(o, "/AGENDA=--pospon=", 17) && strncmp(o, "/AGENDA=--hecho=", 16))
+		return 0;
+	for (p = strchr(o + 9, '=') + 1; *p; p++)
+		if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '-' || *p == '_' ||
+		      *p == '.' || *p == '@' || *p == '='))
+			return 0;
+	return 1;
+}
+
+static void lanza_orden(const aviso *a, const char *o)
+{
+	if (!o[0])
+		return;
+	if (!vale_orden(o))
+		di("aviso «%s»: «%s» no se lanza (no es una orden de las de los avisos)", a->titulo, o);
+	else if (lanza_)
+		lanza_(o);
+}
+
+/* [0.14] el mensaje y quién lo manda (SO_PASSCRED: su uid; -1 si no viene) */
+static int recibe_de(char *m, int cabe, struct sockaddr_un *de, socklen_t *dl, long *uid)
+{
+	struct iovec io = { m, (size_t)cabe };
+	union {
+		struct cmsghdr c;
+		char b[CMSG_SPACE(sizeof(struct ucred))];
+	} ctl;
+	struct msghdr h;
+	struct cmsghdr *c;
+	int n;
+
+	memset(&h, 0, sizeof h);
+	h.msg_name = de;
+	h.msg_namelen = *dl;
+	h.msg_iov = &io;
+	h.msg_iovlen = 1;
+	h.msg_control = ctl.b;
+	h.msg_controllen = sizeof ctl.b;
+	*uid = -1;
+	n = (int)recvmsg(fd, &h, 0);
+	if (n <= 0)
+		return n;
+	*dl = h.msg_namelen;
+	for (c = CMSG_FIRSTHDR(&h); c; c = CMSG_NXTHDR(&h, c))
+		if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS && c->cmsg_len >= CMSG_LEN(sizeof(struct ucred))) {
+			struct ucred u;
+
+			memcpy(&u, CMSG_DATA(c), sizeof u);
+			*uid = (long)u.uid;
+		}
+	return n;
+}
+
 static void recibe(void)
 {
 	char m[AVISOS_MAX + 1], v[400];
@@ -232,17 +378,30 @@ static void recibe(void)
 	struct sockaddr_un de;
 	socklen_t dl = sizeof de;
 	int n, k, g;
+	long uid;
 	struct tm t;
 
-	n = (int)recvfrom(fd, m, AVISOS_MAX, 0, (struct sockaddr *)&de, &dl);
+	n = recibe_de(m, AVISOS_MAX, &de, &dl, &uid);
 	if (n <= 0)
 		return;
 	m[n] = 0;
+	/* [0.14] con alguien dentro, solo lo suyo y lo del sistema */
+	if (ses_uid >= 0 && uid != ses_uid && uid != 0) {
+		di("avisos: uno del uid %ld, que no es el de la sesión (%ld): fuera", uid, ses_uid);
+		return;
+	}
+	if (!strncmp(m, "HAV1Q\n", 6)) {
+		valor(m, "clave", v, sizeof v);
+		if (v[0])
+			di("avisos: quitados %d de la clave «%s»", quita_clave(v, uid), v);
+		return;
+	}
 	if (strncmp(m, "HAV1\n", 5)) {
 		di("avisos: un mensaje que no es de avisos (%d octetos): fuera", n);
 		return;
 	}
 	memset(&a, 0, sizeof a);
+	a.uid = uid;
 	a.icono = avisa_icono_de(valor(m, "icono", v, sizeof v));
 	if (a.icono < 0)
 		a.icono = AV_INFO;
@@ -252,6 +411,12 @@ static void recibe(void)
 	copia(a.boton[0], valor(m, "boton1", v, sizeof v), sizeof a.boton[0]);
 	copia(a.boton[1], valor(m, "boton2", v, sizeof v), sizeof a.boton[1]);
 	a.oscuro = !strcmp(valor(m, "tema", v, sizeof v), "oscuro");
+	copia(a.orden[0], valor(m, "orden1", v, sizeof v), sizeof a.orden[0]);
+	copia(a.orden[1], valor(m, "orden2", v, sizeof v), sizeof a.orden[1]);
+	copia(a.orden[2], valor(m, "orden", v, sizeof v), sizeof a.orden[2]);
+	copia(a.clave, valor(m, "clave", v, sizeof v), sizeof a.clave);
+	a.fijo = !strcmp(valor(m, "fijo", v, sizeof v), "1");
+	a.insiste = !strcmp(valor(m, "insiste", v, sizeof v), "1");
 	a.id = (unsigned)strtoul(valor(m, "id", v, sizeof v), NULL, 10);
 	if (dl > offsetof(struct sockaddr_un, sun_path) && dl <= sizeof de) {
 		a.de = de;
@@ -269,10 +434,13 @@ static void recibe(void)
 			n_hist = 0;
 		dia_de_hoy = t.tm_yday;
 	}
+	/* [0.14] el de la misma clave, sustituido */
+	if (a.clave[0])
+		quita_clave(a.clave, a.uid);
 	k = apunta(&a);
-	di("aviso de «%s» (%s): «%s»%s%s%s", a.programa, avisa_iconos[a.icono], a.titulo, a.texto[0] ? " — " : "", a.texto,
-	   no_molestar ? " (no molestar: sin globo)" : "");
-	if (no_molestar || lista_abierta) {
+	di("aviso de «%s» (%s): «%s»%s%s%s%s", a.programa, avisa_iconos[a.icono], a.titulo, a.texto[0] ? " — " : "", a.texto,
+	   a.fijo ? " (fijo)" : "", no_molestar && !a.fijo ? " (no molestar: sin globo)" : "");
+	if ((no_molestar && !a.fijo) || lista_abierta) {
 		if (a.boton[0][0] && no_molestar)
 			contesta(&hist[k], 0);
 		dana_campana();
@@ -282,14 +450,39 @@ static void recibe(void)
 		}
 		return;
 	}
-	/* el globo: abajo del todo (los de antes suben) */
-	if (globo[N_GLOBOS - 1].k >= 0)
-		quita_globo(N_GLOBOS - 1, 0);
+	/* el globo: abajo del todo (los de antes suben); si no caben, se va el
+	 * más viejo que no sea fijo (o el más viejo) */
+	if (globo[N_GLOBOS - 1].k >= 0) {
+		for (g = N_GLOBOS - 1; g >= 0 && hist[globo[g].k].fijo; g--)
+			;
+		quita_globo(g >= 0 ? g : N_GLOBOS - 1, 0);
+	}
 	for (g = N_GLOBOS - 1; g > 0; g--)
 		globo[g] = globo[g - 1];
 	globo[0].k = k;
-	globo[0].hasta = ms_ahora() + (a.boton[0][0] ? 20000 : 7000);
+	globo[0].hasta = a.fijo ? 0 : ms_ahora() + (a.boton[0][0] ? 20000 : 7000);
+	globo[0].sonado = 1;
+	globo[0].prox = ms_ahora() + 5000;
+	if (suena_)
+		suena_("AVISO.WAV");
 	dana_globos();
+	dana_campana();
+}
+
+/* [0.14] entra alguien (uid) o sale (-1): la lista, de cero */
+void avisos_sesion(long uid)
+{
+	int g;
+
+	for (g = 0; g < N_GLOBOS; g++)
+		if (globo[g].k >= 0)
+			quita_globo(g, 0), g--;
+	n_hist = 0;
+	ses_uid = uid;
+	if (lista_abierta)
+		lista_abierta = 0;
+	di("avisos: la sesión del uid %ld (la lista, de cero)", uid);
+	dana_lista();
 	dana_campana();
 }
 
@@ -308,9 +501,15 @@ void avisos_mira(void)
 		recibe();
 	}
 	for (g = N_GLOBOS - 1; g >= 0; g--)
-		if (globo[g].k >= 0 && t >= globo[g].hasta) {
+		if (globo[g].k >= 0 && globo[g].hasta && t >= globo[g].hasta) {
 			di("aviso «%s»: se va solo", hist[globo[g].k].titulo);
 			quita_globo(g, 0);
+		} else if (globo[g].k >= 0 && hist[globo[g].k].insiste && globo[g].sonado < 12 && t >= globo[g].prox) {
+			/* [0.14] (las alarmas) el sonido otra vez */
+			globo[g].sonado++;
+			globo[g].prox = t + 5000;
+			if (suena_ && !no_molestar)
+				suena_("AVISO.WAV");
 		}
 }
 
@@ -749,6 +948,18 @@ int avisos_pulsa(int x, int y)
 				di("avisos: borrados todos");
 				dana_(lx - 8, 0, LISTA_AN + 16, AL - BARRA);
 				dana_campana();
+			} else if (y >= ly + 54) {
+				/* [0.14] un clic en uno de la lista: su orden (abrir el correo, la cita...) */
+				int k = n_hist - 1 - (y - ly - 54) / FILA_LISTA;
+
+				if (k >= 0 && k < n_hist && hist[k].orden[2][0]) {
+					char o[200];
+
+					copia(o, hist[k].orden[2], sizeof o);
+					di("aviso «%s»: abierto desde la lista", hist[k].titulo);
+					abre_lista(0);
+					lanza_orden(&hist[k], o);
+				}
 			}
 			return 1;
 		}
@@ -757,16 +968,21 @@ int avisos_pulsa(int x, int y)
 	}
 	coloca_globos();
 	for (g = 0; g < N_GLOBOS; g++) {
-		int gx = AN - GLOBO_AN - 12, b;
+		int gx = AN - GLOBO_AN - 12, b, equis;
 		aviso *a;
+		char o[200];
 
 		if (globo[g].k < 0 || x < gx || x >= gx + GLOBO_AN || y < globo[g].y || y >= globo[g].y + globo[g].al)
 			continue;
 		a = &hist[globo[g].k];
 		a->visto = 1;
 		b = boton_en(a, gx, globo[g].y, globo[g].al, x, y);
-		di("aviso «%s»: %s", a->titulo, b ? a->boton[b - 1] : "quitado con un clic");
+		/* [0.14] la «×» lo quita sin más; un clic en él, su orden (si la tiene) */
+		equis = !b && x >= gx + GLOBO_AN - 34 && y < globo[g].y + 34;
+		copia(o, b ? a->orden[b - 1] : equis ? "" : a->orden[2], sizeof o);
+		di("aviso «%s»: %s", a->titulo, b ? a->boton[b - 1] : equis ? "quitado con la ×" : "quitado con un clic");
 		quita_globo(g, b);
+		lanza_orden(a, o);
 		dana_campana();
 		return 1;
 	}

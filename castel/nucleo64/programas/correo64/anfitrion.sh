@@ -49,7 +49,7 @@ for c in juegos mime construye html vcard red imap smtp pop3 cuentas autocfg alm
 done
 compila "$AQUI/so_correo64.c" "$O/so_correo64.o" -include "$AQUI/renombra.h" -I"$CO" -I"$C64"
 compila "$C64/tls64.c" "$O/tls64.o" -I"$BS/inc" -I"$R/w32/tls"
-compila "$C64/avisa.c" "$O/avisa.o" -I"$C64" -I"$R/castel/nucleo64/programas/ventanas"
+compila "$OFI/comun/avisa.c" "$O/avisa.o"
 MOTOR="$MOTOR $O/so_correo64.o $O/tls64.o $O/avisa.o"
 # la oficina (la ventana de mentira del anfitrión, el tema de hoy, la cinta)
 OF=""
@@ -67,7 +67,7 @@ C=""
 # (lo que solo usa el motor, con renombra.h; la ventana, con los dos so.h
 # a la vez: incluye renombra.h y desrenombra.h ella misma)
 for c in principal64 bandeja64; do
-  compila "$AQUI/$c.c" "$O/c_$c.o" -include "$AQUI/renombra.h" -I"$CO" -I"$C64" -I"$R/castel/nucleo64/programas/ventanas"
+  compila "$AQUI/$c.c" "$O/c_$c.o" -include "$AQUI/renombra.h" -I"$CO" -I"$C64" -I"$R/castel/nucleo64/programas/ventanas" -I"$OFI/comun"
   C="$C $O/c_$c.o"
 done
 while read -r c; do

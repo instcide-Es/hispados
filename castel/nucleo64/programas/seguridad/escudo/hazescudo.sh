@@ -56,6 +56,8 @@ INC="-I$AQUI -I$E -I$O -I$COMUN -I$OFI -I$MC -I$R/terceros/bearssl/inc -I$R/w32/
 for f in logica64 escudo_orden escudod tema64; do compila "$AQUI/$f.c" "$O/$f.o" $W $INC; done
 compila "$AQUI/actualiza.c" "$O/actualiza.o" $W -I"$COMUN" -I"$O" -I"$MC"
 compila "$AQUI/ventana64.c" "$O/ventana64.o" $W $INC -DOFI_HISPA64
+# [0.14] las notificaciones del escritorio (las de todos: oficina/comun/avisa.c)
+compila "$OFI/avisa.c" "$O/avisa.o" -w
 compila "$COMUN/hispa_posix.c" "$O/hispa_posix.o" -w -I"$COMUN" -I"$R/terceros/bearssl/inc" -I"$R/w32/tls"
 compila "$MC/monocypher.c" "$O/monocypher.o" -w
 compila "$MC/monocypher-ed25519.c" "$O/monocypher-ed25519.o" -w -I"$MC"
@@ -68,7 +70,7 @@ for c in texto ttf letras lienzo; do
 done
 compila "$O/letras_dejavu.c" "$O/letras_dejavu.o" -w -I"$OFI"
 compila "$OFI/so_hispa64.c" "$O/so_hispa64.o" -w -DOFI_HISPA64 -Dmain=so_main -I"$OFI" -I"$R/castel/nucleo64/programas/ventanas"
-COMUNES="$O/logica64.o $O/actualiza.o $O/hispa_posix.o $O/monocypher.o $O/monocypher-ed25519.o $MOTOR $BS"
+COMUNES="$O/logica64.o $O/avisa.o $O/actualiza.o $O/hispa_posix.o $O/monocypher.o $O/monocypher-ed25519.o $MOTOR $BS"
 # shellcheck disable=SC2086
 nice "$M" -static -o "$S/ESCUDO" "$O/escudo_orden.o" "$O/ventana64.o" "$O/tema64.o" $SO "$O/letras_dejavu.o" "$O/so_hispa64.o" $COMUNES -lm
 # shellcheck disable=SC2086

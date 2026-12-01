@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "logica64.h"
+#include "avisa.h"		/* [0.14] las notificaciones del escritorio (oficina/comun/avisa.c) */
 
 /* ------------------------------------------------------------ la plataforma */
 void *pl_reserva(u32 n) { return malloc(n ? n : 1); }
@@ -340,10 +341,44 @@ static int casa_de(const char *ruta, char *casa, int cabe)
 	return 1;
 }
 
-void avisa(const char *ruta, const char *firma, const char *hecho)
+/* [0.14] y en el escritorio: el globo del Escudo (el de todo el sistema,
+ * oficina/comun/avisa.c; ESCUDOD es del sistema, uid 0: lo ve quien haya
+ * entrado). Un clic, la página de la seguridad */
+static void al_escritorio(const char *ruta, const char *firma, const char *hecho)
+{
+	avisa_dato d;
+	char tit[120], tex[400];
+	const char *nom = strrchr(ruta, '/');
+
+	nom = nom ? nom + 1 : ruta;
+	memset(&d, 0, sizeof d);
+	d.programa = "Escudo";
+	d.icono = AV_ESCUDO;
+	if (!strcmp(hecho, "en cuarentena")) {
+		snprintf(tit, sizeof tit, "Peligro quitado: «%s», a la cuarentena", nom);
+		snprintf(tex, sizeof tex, "Lleva %s. Está apartado y no se puede abrir; desde Seguridad se puede borrar o devolver.",
+			 firma[0] ? firma : "algo peligroso");
+		d.fijo = 1;
+	} else if (!strcmp(hecho, "no se ha podido quitar")) {
+		d.icono = AV_ERROR;
+		snprintf(tit, sizeof tit, "Peligro en «%s»: no se ha podido apartar", nom);
+		snprintf(tex, sizeof tex, "Lleva %s (%s). No lo abra; mírelo en Seguridad.", firma[0] ? firma : "algo peligroso", ruta);
+		d.fijo = 1;
+	} else {
+		snprintf(tit, sizeof tit, "Escudo: %s", hecho);
+		snprintf(tex, sizeof tex, "%s", ruta);
+	}
+	d.titulo = tit;
+	d.texto = tex;
+	d.orden[2] = "/SEGURIDAD=--ventana";
+	avisa_envia(&d, 0);
+}
+
+void escudo_avisa(const char *ruta, const char *firma, const char *hecho)
 {
 	char l[RUTA * 2], c[24], r[RUTA], casa[RUTA];
 	int h, n;
+	al_escritorio(ruta, firma, hecho);
 	fecha_texto(c, sizeof c);
 	n = snprintf(l, sizeof l, "%s|%s|%s|%s\n", c, ruta, firma, hecho);
 	if (n >= (int)sizeof l)

@@ -15,8 +15,8 @@
  *                 una vez); suenan aunque el Reloj esté cerrado: las vigila
  *                 «RELOJ --vigia», un programa pequeño sin ventana que se
  *                 queda mientras haya alarmas encendidas y avisa con una
- *                 notificación (oficina/comun/avisa.c: «Parar» o «Posponer
- *                 10 min»)
+ *                 notificación (oficina/comun/avisa.c: [0.14] el globo
+ *                 del escritorio, «Parar» o «Posponer 10 min»)
  *   Cronómetro    con vueltas (cada una y su diferencia), que se copian
  *   Cuenta atrás  con lo de siempre a un clic (1, 3, 5, 10, 15, 30 min y 1 h)
  *                 y el anillo que se vacía; avisa al acabar (también si se ha
@@ -291,6 +291,41 @@ static void quita_cuenta(void)
 	unlink(r);
 }
 
+/* [0.14] la notificación del Reloj, con las de todo el sistema
+ * (oficina/comun/avisa.c, el globo de VENTANAS): fija (no se va sola y sale
+ * también con «No molestar»), con el sonido que insiste cada 5 s y, con un
+ * clic en ella, el Reloj. Con «segundos» (el vigía), espera el botón hasta
+ * entonces: 0 el primero, 1 el segundo, -1 cerrada sin elegir, -2 sin
+ * respuesta o sin escritorio. Sin «segundos» (la ventana), no espera: -2 */
+static int aviso_reloj(const char *tit, const char *txt, const char *b1, const char *b2, int segundos)
+{
+	avisa_dato d;
+	int fd, r;
+
+	memset(&d, 0, sizeof d);
+	d.programa = "Reloj";
+	d.icono = AV_RELOJ;
+	d.titulo = tit;
+	d.texto = txt;
+	d.boton[0] = b1;
+	d.boton[1] = b2;
+	d.orden[2] = "/RELOJ";
+	d.fijo = 1;
+	d.insiste = 1;
+	fd = avisa_envia(&d, segundos > 0);
+	if (fd < 0) {
+		dice("aviso: «%s»: sin escritorio", tit);
+		return -2;
+	}
+	if (segundos <= 0)
+		return -2;
+	r = avisa_respuesta(fd, segundos * 1000);
+	if (r == -1)
+		close(fd);
+	dice("aviso: «%s»: %s", tit, r == 1 ? b1 : r == 2 && b2 ? b2 : r == 0 ? "cerrada sin elegir" : "sin respuesta");
+	return r == 1 ? 0 : r == 2 ? 1 : r == 0 ? -1 : -2;
+}
+
 /* ---- el vigía (RELOJ --vigia): sin ventana hasta que hay que avisar ---- */
 static int vive(int pid)
 {
@@ -372,7 +407,7 @@ static int vigia(void)
 				fmt(tit, sizeof tit, "Alarma: %s", al[cual].nombre[0] ? al[cual].nombre : "sin nombre");
 			fmt(txt, sizeof txt, "Son las %02d:%02d del %s, %d de %s.", l.tm_hour, l.tm_min, DIAS[(l.tm_wday + 6) % 7], l.tm_mday, MESES[l.tm_mon]);
 			dice("reloj: vigía: suena «%s» (%02d:%02d)", tit, l.tm_hour, l.tm_min);
-			r = avisa(empieza(tit, "Se acabó") ? AVISO_ARENA : AVISO_CAMPANA, tit, txt, "Parar", "Posponer 10 min", 600, 1);
+			r = aviso_reloj(tit, txt, "Parar", "Posponer 10 min", 600);
 			if (r == 1) {
 				pos_t = ap_ahora() + 600;
 				copia(pos_nombre, tit, sizeof pos_nombre);
@@ -1210,7 +1245,7 @@ static void cuenta_acaba(void)
 		char x[160];
 
 		fmt(x, sizeof x, "Han pasado %s.", t);
-		avisa(AVISO_ARENA, "Se acabó la cuenta atrás", x, "Parar", NULL, 600, 1);
+		aviso_reloj("Se acabó la cuenta atrás", x, "Parar", NULL, 0);
 	}
 	cuenta_queda_ms = (u64)cuenta_total * 1000;
 	A.sucio = 1;

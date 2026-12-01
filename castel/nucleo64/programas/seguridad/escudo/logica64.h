@@ -111,7 +111,7 @@ void apunta(const char *f, ...) __attribute__((format(printf, 1, 2)));
 int lee_registro(char *d, u32 cabe);	/* las últimas líneas */
 /* un aviso para el escritorio: avisos.txt (del sistema y de la casa del
  * archivo): «AAAA-MM-DD HH:MM|ruta|firma|qué se ha hecho» */
-void avisa(const char *ruta, const char *firma, const char *hecho);
+void escudo_avisa(const char *ruta, const char *firma, const char *hecho);
 
 /* ---- traer las firmas (actualiza.c) ----
  * desde: «https://...», «http://...» o una carpeta (con CATALOGO.TXT y

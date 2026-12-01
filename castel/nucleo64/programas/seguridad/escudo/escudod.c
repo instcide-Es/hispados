@@ -55,11 +55,11 @@ static void encontrado(const char *ruta, const char *nombre, const char *como)
 	encontrados++;
 	if (!a_cuarentena(ruta, nombre)) {
 		apunta("al momento (%s): %s lleva %s: a la cuarentena", como, ruta, nombre);
-		avisa(ruta, nombre, "en cuarentena");
+		escudo_avisa(ruta, nombre, "en cuarentena");
 		fprintf(stderr, "ESCUDOD: [!] %s lleva %s: en cuarentena\n", ruta, nombre);
 	} else {
 		apunta("al momento (%s): %s lleva %s, y no se ha podido poner en cuarentena", como, ruta, nombre);
-		avisa(ruta, nombre, "no se ha podido quitar");
+		escudo_avisa(ruta, nombre, "no se ha podido quitar");
 		fprintf(stderr, "ESCUDOD: [!] %s lleva %s: no se ha podido poner en cuarentena\n", ruta, nombre);
 	}
 }
@@ -273,7 +273,7 @@ static void sondeo(u64 hasta)
 				mira_carpeta(r, 0, "memoria USB");
 				apunta("al momento: %s revisada: %u encontrados", r, encontrados - antes);
 				if (encontrados == antes)
-					avisa(r, "", "memoria revisada: limpia");
+					escudo_avisa(r, "", "memoria revisada: limpia");
 			}
 		}
 		if (d)

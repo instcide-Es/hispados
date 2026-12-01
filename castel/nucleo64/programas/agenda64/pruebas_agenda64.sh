@@ -158,7 +158,7 @@ AGENDA_AHORA=$T0 ag --orden nueva "Reunión de la junta" 01/12/2026 07:00 60 10 
 printf '%s\n' $((T0 - 3 * 3600)) > "$T/v1/agenda/.vigia"
 AGENDA_AHORA=$T0 AGENDA_VIGIA_VUELTAS=3 AGENDA_PASO=300 ag --vigia
 mira "lo que se pasó con el equipo apagado (07:00 - 10 min)" "grep -q 'Reunión de la junta|Hoy a las 07:00 (se pasó con el equipo apagado)' $T/avisos.txt"
-mira "el aviso a las 09:05 (15 min antes), fijo, con Posponer y Hecho" "grep -q '^Agenda|2|1|agenda-$UID_D-.*|Dentista|Hoy a las 09:20|Posponer 10 min|Hecho|/AGENDA=--pospon=$UID_D=.*=10|/AGENDA=--hecho=$UID_D=.*|/AGENDA$' $T/avisos.txt"
+mira "el aviso a las 09:05 (15 min antes), fijo, con Posponer y Hecho" "grep -q '^Agenda|calendario|1|agenda-$UID_D-.*|Dentista|Hoy a las 09:20|Posponer 10 min|Hecho|/AGENDA=--pospon=$UID_D=.*=10|/AGENDA=--hecho=$UID_D=.*|/AGENDA$' $T/avisos.txt"
 VEZ=$(grep -o "agenda-$UID_D-[0-9]*" "$T/avisos.txt" | head -1 | sed "s/agenda-$UID_D-//")
 AGENDA_AHORA=$((T0 + 600)) ag --pospon "$UID_D" "$VEZ" 10
 : > "$T/avisos.txt"

@@ -68,6 +68,20 @@ static void espera_y_mira(void)
 
 const char ofi_programa[] = "AVISOS";
 
+/* [0.14] lo que VENTANAS lanzaría y lo que haría sonar */
+static char lanzado[200];
+static int sonidos;
+
+static void lanza_prueba(const char *o)
+{
+	snprintf(lanzado, sizeof lanzado, "%s", o);
+}
+
+static void suena_prueba(const char *w)
+{
+	sonidos++;
+}
+
 int ofi_principal(const char *args)
 {
 	const char *car = args && args[0] ? args : ".";
@@ -77,7 +91,15 @@ int ofi_principal(const char *args)
 	if (!lz_nuevo(&L, AN, AL))
 		return 1;
 	printf("== las notificaciones (avisa.c y avisos.c) ==\n");
+	{
+		char n[64];
+
+		/* (un nombre propio: que no choque con otro VENTANAS ni con otra prueba) */
+		snprintf(n, sizeof n, "hispa-avisos-prueba-%d", (int)getpid());
+		setenv("AVISA_NOMBRE", n, 1);
+	}
 	avisos_inicia(dana, AN, AL, BARRA);
+	avisos_ayudas(lanza_prueba, suena_prueba);
 	MIRA(avisa("Agenda", AV_CALENDARIO, "Cita con el médico", "Mañana a las 10:30 en el centro de salud de Albiñana.") == 0,
 	     "avisa(): un aviso, al socket «\\0hispa-avisos»");
 	espera_y_mira();
@@ -118,6 +140,49 @@ int ofi_principal(const char *args)
 	/* caducar (7 s sin botones): con el reloj de verdad, solo se mira que siguen */
 	MIRA(avisa("Reloj", AV_RELOJ, "Alarma: las 8:00", NULL) == 0, "sin texto");
 	espera_y_mira();
+	/* [0.14] lo que traía el de Correo y Agenda: fijos, la clave, quitar y las órdenes */
+	{
+		avisa_dato d;
+		int n0, k;
+
+		memset(&d, 0, sizeof d);
+		d.programa = "Agenda";
+		d.icono = AV_CALENDARIO;
+		d.titulo = "Dentista";
+		d.texto = "Hoy a las 09:20";
+		d.clave = "agenda-1";
+		d.fijo = 1;
+		d.boton[0] = "Posponer 10 min";
+		d.boton[1] = "Hecho";
+		d.orden[0] = "/AGENDA=--pospon=uid1=17=10";
+		d.orden[1] = "/AGENDA=--hecho=uid1=17";
+		d.orden[2] = "/AGENDA";
+		sonidos = 0;
+		n0 = avisos_hoy();
+		MIRA(avisa_envia(&d, 0) == 0, "avisa_envia: uno fijo, con clave y órdenes");
+		espera_y_mira();
+		MIRA(avisos_hoy() == n0 + 1 && sonidos == 1, "llega y suena (AVISO.WAV)");
+		d.texto = "Hoy a las 09:20 (otra vez)";
+		avisa_envia(&d, 0);
+		espera_y_mira();
+		MIRA(avisos_hoy() == n0 + 1, "otro con la misma clave sustituye al de antes");
+		MIRA(avisos_boton_xy(0, 2, &x, &y) && avisos_pulsa(x, y) && !strcmp(lanzado, "/AGENDA=--hecho=uid1=17"),
+		     "el botón «Hecho» lanza su orden (/AGENDA=--hecho=...)");
+		avisa_envia(&d, 0);
+		espera_y_mira();
+		k = avisos_hoy();
+		MIRA(avisa_quita_clave("agenda-1") == 0, "avisa_quita_clave");
+		espera_y_mira();
+		MIRA(avisos_hoy() == k - 1, "quitado el de esa clave");
+		lanzado[0] = 0;
+		memset(&d, 0, sizeof d);
+		d.programa = "Raro";
+		d.titulo = "Un clic aquí";
+		d.orden[2] = "/ADMIN=--ventana=INSTALAR";
+		avisa_envia(&d, 0);
+		espera_y_mira();
+		MIRA(avisos_pulsa(AN - 200, AL - BARRA - 30) && !lanzado[0], "una orden que no es de la lista no se lanza (/ADMIN)");
+	}
 	printf("avisos: %d bien, %d mal\n", bien, mal);
 	return mal != 0;
 }

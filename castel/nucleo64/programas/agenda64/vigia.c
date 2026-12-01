@@ -2,7 +2,7 @@
  * nucleo64/programas/agenda64/vigia.c - Agenda 64: AGENDA --vigia, los
  * avisos de las citas aunque la Agenda esté cerrada (lo lanza el escritorio
  * al entrar: «/AGENDA=--vigia»; se acaba con la sesión). Cada aviso es una
- * notificación del escritorio (comun64/avisa.h) que se queda hasta que se
+ * notificación del escritorio (oficina/comun/avisa.h) que se queda hasta que se
  * pulsa, con «Posponer 10 min» y «Hecho»: lo hacen otros AGENDA de corta
  * vida (--pospon, --hecho) que lo apuntan en avisos.txt; el vigía lo ve.
  * Al arrancar, dice lo que se pasó con el equipo apagado (desde la última
@@ -155,7 +155,7 @@ static void cuando_texto(const Vez *v, i64 ya, char *d, size_t cabe)
 static void avisa_vez(const Vez *v, i64 ya, int pasado)
 {
 	char tit[256], tex[300], cu[120], clave[256], o0[220], o1[220], vez[32];
-	av_dato d;
+	avisa_dato d;
 
 	snprintf(vez, sizeof vez, "%lld", (long long)v->id_vez);
 	cuando_texto(v, ya, cu, sizeof cu);
@@ -169,14 +169,14 @@ static void avisa_vez(const Vez *v, i64 ya, int pasado)
 	d.clave = clave;
 	d.titulo = tit;
 	d.texto = tex;
-	d.icono = AV_IC_CALENDARIO;
+	d.icono = AV_CALENDARIO;
 	d.fijo = 1;
 	d.boton[0] = "Posponer 10 min";
 	d.boton[1] = "Hecho";
 	d.orden[0] = o0;
 	d.orden[1] = o1;
 	d.orden[2] = "/AGENDA";
-	avisa(&d);
+	avisa_envia(&d, 0);
 	fprintf(stderr, "agenda: vigía: aviso «%s» (%s)\n", tit, tex);
 }
 

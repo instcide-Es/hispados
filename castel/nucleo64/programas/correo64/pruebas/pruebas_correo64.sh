@@ -78,7 +78,7 @@ for i in $(seq 1 100); do grep -q 'bandeja: mirando' "$T/bandeja.txt" 2> /dev/nu
 sleep 2
 CORREO_DATOS=$D2 "$CO" --orden envia ana@prueba.test "Reunión del lunes" "Nos vemos a las 10." > /dev/null 2>&1
 wait $BP
-if grep -q '^Correo|1|0|correo-1|Correo de .*|Reunión del lunes|Leer||/CORREO||/CORREO$' "$T/avisos.txt" 2> /dev/null; then
+if grep -q '^Correo|correo|0|correo-1|Correo de .*|Reunión del lunes|Leer||/CORREO||/CORREO$' "$T/avisos.txt" 2> /dev/null; then
   ok "la bandeja avisa del correo nuevo: $(cut -d'|' -f5,6 "$T/avisos.txt" | head -1)"
 else ko "la bandeja no avisa: $(cat "$T/avisos.txt" 2> /dev/null | head -2 | paste -sd ' ') / $(tail -3 "$T/bandeja.txt" | paste -sd ' ')"; fi
 

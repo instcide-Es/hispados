@@ -5,7 +5,7 @@
 # Hispa-64 (fuentes.lst, la oficina de hoy con OFI_HOY y su so_anfitrion.c:
 # la ventana de mentira con OFI_GUION y OFI_CAPTURAS; comun64/tls64.c con
 # BearSSL, la de build/bearssl-anfitrion que hace correo64/anfitrion.sh, o
-# aquí si falta; comun64/avisa.c). Deja SALIDA/agenda. Sin «make -j».
+# aquí si falta; oficina/comun/avisa.c). Deja SALIDA/agenda. Sin «make -j».
 set -e -o pipefail
 AQUI=$(dirname "$(readlink -f "$0")")
 R=$(readlink -f "$AQUI/../../../..")
@@ -49,7 +49,7 @@ done
 compila "$O/letras_dejavu.c" "$O/letras_dejavu.o" -w -I"$OFI/comun"
 OF="$OF $O/letras_dejavu.o"
 compila "$C64/tls64.c" "$O/tls64.o" -I"$BS/inc" -I"$R/w32/tls"
-compila "$C64/avisa.c" "$O/avisa.o" -I"$C64" -I"$V"
+compila "$OFI/comun/avisa.c" "$O/avisa.o"
 A=""
 while read -r c; do
   case "$c" in ""|\#*) continue;; esac

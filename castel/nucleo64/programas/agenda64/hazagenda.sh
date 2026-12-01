@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/agenda64/hazagenda.sh SALIDA - Hispa-64: AGENDA (la
 # Agenda 64), con musl (estático), la oficina de hoy (OFI_HOY, so_hispa64.c),
-# comun64/tls64.c (BearSSL de hazred.sh, build/bearssl-obj) y comun64/avisa.c.
+# comun64/tls64.c (BearSSL de hazred.sh, build/bearssl-obj) y oficina/comun/avisa.c ([0.14] las notificaciones de todos).
 # Lo de la oficina y de comun64, de build/correo64-obj si ya lo ha hecho
 # correo64/hazcorreo.sh (que llama a este al acabar); si no, aquí. Lo suyo,
 # en build/agenda64-obj. Acaba con «hechos: AGENDA». Sin «make -j».
@@ -59,7 +59,7 @@ else
 fi
 comun tls64 "$C64/tls64.c" -I"$R/terceros/bearssl/inc" -I"$R/w32/tls"
 OF="$OF $OBJ"
-comun avisa "$C64/avisa.c" -I"$C64" -I"$V"
+comun avisa "$OFI/comun/avisa.c"
 OF="$OF $OBJ"
 A=""
 while read -r c; do

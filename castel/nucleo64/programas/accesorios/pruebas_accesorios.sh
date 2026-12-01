@@ -78,15 +78,42 @@ if grep -q "^Madrid: 10:20$" <<< "$m" && grep -q "^Nueva York: 04:20$" <<< "$m" 
 else ko "los relojes del mundo: $(grep -E '^(Madrid|Nueva York|Sídney|Santiago de Chile|Londres):' <<< "$m" | paste -sd '|')"; fi
 printf 'escribe n\ntecla tab\ntecla tab\nescribe Pastillas ñ\ntecla tab\ntecla espacio\ntecla tab\ntecla espacio\ntecla tab\ntecla espacio\ntecla tab\ntecla espacio\ntecla tab\ntecla espacio\ntecla ret\ncaptura reloj1\n' > "$T/g.txt"
 OFI_GUION=$T/g.txt OFI_VENTANA=900x600 OFI_TEMA=claro "$B/RELOJ" --alarmas > "$T/r1.txt" 2>&1
+# [0.14] el aviso del vigía va al globo del escritorio (oficina/comun/avisa.c):
+# aquí, uno de mentira que contesta «el primer botón» («Parar») a cada uno
+export AVISA_NOMBRE=hispa-avisos-acc-$$
+responde() {   # LISTO: el socket de los avisos de mentira (se va solo a los 20 s sin nada)
+  python3 -I -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+s.bind(b"\0" + sys.argv[1].encode())
+s.settimeout(20)
+open(sys.argv[2], "w").close()
+while True:
+    try:
+        m, a = s.recvfrom(4096)
+    except OSError:
+        break
+    t = m.decode("utf-8", "replace")
+    if t.startswith("HAV1\n") and "\nid=" in t and a:
+        s.sendto(("HAV1R\nid=%s\nboton=1\n" % t.split("\nid=")[1].split("\n")[0]).encode(), a)
+' "$AVISA_NOMBRE" "$1" &
+  RESP=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$1" ] && break; sleep 0.2; done
+}
 printf 'tecla ret\n' > "$T/g2.txt"
+rm -f "$T/listo1"; responde "$T/listo1"
 RELOJ_VIGIA_PRUEBA=1 OFI_GUION=$T/g2.txt "$B/RELOJ" --vigia > "$T/r2.txt" 2>&1
+kill "$RESP" 2> /dev/null; wait "$RESP" 2> /dev/null
 if grep -q "^07:30|0000000|0|Pastillas ñ$" "$T/cfg/reloj/alarmas.txt" && grep -q "^lanza: RELOJ --vigia" "$T/r1.txt" && grep -q "^reloj: vigía: suena «Alarma: Pastillas ñ» (07:30)" "$T/r2.txt" \
    && grep -q "^aviso: «Alarma: Pastillas ñ»: Parar" "$T/r2.txt" && grep -q "no hay alarmas encendidas; fuera" "$T/r2.txt" && [ -z "$(asan "$T/r1.txt")$(asan "$T/r2.txt")" ]; then
   ok "el Reloj: una alarma nueva con el teclado (a las 07:30, «Pastillas ñ», una vez), el vigía arrancado; el vigía la hace sonar (con su notificación), «Parar» la apaga y se va"
 else ko "el Reloj y su vigía: $(cat "$T/cfg/reloj/alarmas.txt" 2> /dev/null); $(grep -E 'vigía|aviso' "$T/r1.txt" "$T/r2.txt" | tail -4 | paste -sd '|')$(asan "$T/r1.txt")$(asan "$T/r2.txt")"; fi
 echo "fin=$((1795339200 + 300))" > "$T/cfg/reloj/cuenta.txt"
 printf 'tecla ret\n' > "$T/g2.txt"
+rm -f "$T/listo2"; responde "$T/listo2"
 RELOJ_VIGIA_PRUEBA=1 OFI_GUION=$T/g2.txt "$B/RELOJ" --vigia > "$T/r3.txt" 2>&1
+kill "$RESP" 2> /dev/null; wait "$RESP" 2> /dev/null
+unset AVISA_NOMBRE
 if grep -q "suena «Se acabó la cuenta atrás» (10:25)" "$T/r3.txt" && [ ! -f "$T/cfg/reloj/cuenta.txt" ] && [ "$(grep -c "suena" "$T/r3.txt")" = 1 ] && grep -q "no hay alarmas encendidas; fuera" "$T/r3.txt"; then
   ok "la cuenta atrás con el Reloj cerrado: el vigía avisa a su hora (10:25), «Parar» y se va"
 else ko "la cuenta atrás del vigía: $(grep -E 'suena|aviso' "$T/r3.txt" | paste -sd '|')"; fi

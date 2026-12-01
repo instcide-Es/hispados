@@ -5,7 +5,7 @@
 #   CORREO   Correo 64: el motor del Correo de Hispa-Pentium
 #            (castel/nucleo32/correo, con renombra.h), so_correo64.c,
 #            comun64/tls64.c (BearSSL de hazred.sh, build/bearssl-obj),
-#            comun64/avisa.c (las notificaciones) y la ventana de hoy sobre
+#            oficina/comun/avisa.c (las notificaciones: [0.14] las de todos) y la ventana de hoy sobre
 #            la biblioteca de la oficina con OFI_HOY (la cinta, el tema)
 #   AGENDA   Agenda 64 (agenda64/hazagenda.sh, si está)
 # Con musl (estáticos). Los objetos, en build/correo64-obj (con OFI_HOY: no
@@ -48,7 +48,7 @@ compila "$O/letras_dejavu.c" "$O/letras_dejavu.o" -w -I"$OFI/comun"
 OF="$OF $O/letras_dejavu.o"
 # lo de Hispa-64 que comparten el Correo y la Agenda
 compila "$C64/tls64.c" "$O/tls64.o" -I"$R/terceros/bearssl/inc" -I"$R/w32/tls"
-compila "$C64/avisa.c" "$O/avisa.o" -I"$C64" -I"$V"
+compila "$OFI/comun/avisa.c" "$O/avisa.o"
 # el motor del Correo, con renombra.h
 MOTOR=""
 for c in juegos mime construye html vcard red imap smtp pop3 cuentas autocfg almacen libreta motor orden; do
@@ -59,7 +59,7 @@ compila "$AQUI/so_correo64.c" "$O/so_correo64.o" -include "$AQUI/renombra.h" -I"
 MOTOR="$MOTOR $O/so_correo64.o $O/tls64.o $O/avisa.o"
 C=""
 for c in principal64 bandeja64; do
-  compila "$AQUI/$c.c" "$O/c_$c.o" -include "$AQUI/renombra.h" -I"$CO" -I"$C64" -I"$V"
+  compila "$AQUI/$c.c" "$O/c_$c.o" -include "$AQUI/renombra.h" -I"$CO" -I"$C64" -I"$V" -I"$OFI/comun"
   C="$C $O/c_$c.o"
 done
 while read -r c; do

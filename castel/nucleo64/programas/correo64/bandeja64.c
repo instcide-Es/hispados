@@ -2,12 +2,12 @@
  * nucleo64/programas/correo64/bandeja64.c - Correo 64: CORREO --bandeja,
  * sin ventana: mira si hay correo nuevo en la entrada de cada cuenta que lo
  * tenga pedido («Avisar del correo nuevo», con la contraseña recordada) y
- * avisa con una notificación del escritorio (comun64/avisa.c): «Correo de
+ * avisa con una notificación del escritorio (oficina/comun/avisa.c): «Correo de
  * Ana Pérez» y el asunto (o «3 mensajes nuevos» y quiénes), con «Leer»,
  * que abre el Correo. Con IDLE, en cuanto llega (una cuenta); si no, o con
  * varias, cada «cada_min» minutos (los ajustes). Lo que trae queda en el
  * almacén: la ventana lo tiene ya al abrirse, también sin red.
- * Lo lanza el escritorio al entrar (ventanas/avisos_v.c); se acaba con la
+ * Lo lanza el escritorio al entrar (ventanas.c, de_fondo); se acaba con la
  * sesión. CORREO_BANDEJA_VUELTAS=n (las pruebas): n vueltas y fuera.
  * Se compila con renombra.h. */
 #include <stdio.h>
@@ -31,7 +31,7 @@ static void avisa_nuevos(Vigilada *v)
 	Ficha *ult = NULL;
 	char tit[160], tex[240], clave[32];
 	int k = 0;
-	av_dato d;
+	avisa_dato d;
 
 	tex[0] = 0;
 	for (i = 0; i < s->buz.n; i++) {
@@ -63,11 +63,11 @@ static void avisa_nuevos(Vigilada *v)
 	d.clave = clave;
 	d.titulo = tit;
 	d.texto = tex;
-	d.icono = AV_IC_SOBRE;
+	d.icono = AV_CORREO;
 	d.boton[0] = "Leer";
 	d.orden[0] = "/CORREO";
 	d.orden[2] = "/CORREO";
-	avisa(&d);
+	avisa_envia(&d, 0);
 	so_apunta("bandeja: %s: %u nuevos (avisado: «%s»)", s->c->nombre, (unsigned)n, tit);
 }
 

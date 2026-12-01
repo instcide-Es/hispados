@@ -1320,9 +1320,6 @@ static void pinta_puntero(void)
 		}
 }
 
-/* [Correo y Agenda 64] las notificaciones (avisos_v.c) */
-#include "avisos_v.c"
-
 static void compone(int x, int y, int an, int al)
 {
 	int k, f, ca;
@@ -1807,6 +1804,40 @@ static void lanza(const char *ruta_)
 		di("arranca %s (proceso %d)", ruta, (int)h);
 }
 
+/* [0.14] (de Correo y Agenda 64) los programas de fondo del que entra, como
+ * él: la bandeja del Correo, el vigía de la Agenda y el del Reloj, solo si
+ * los hay y si tiene algo que vigilar (avisan con las notificaciones) */
+static void de_fondo(void)
+{
+	static int hecho_para = -2;	/* la sesión para la que se han lanzado (-1: sin cuentas) */
+	char casa[160], r[300];
+
+	if (entrada) {
+		hecho_para = -2;
+		return;
+	}
+	if (hecho_para == sesion)
+		return;
+	hecho_para = sesion;
+	if (sesion >= 0)
+		fmt(casa, sizeof casa, "/casa/%s", ses.nombre);
+	else
+		copia(casa, getenv("HOME") ? getenv("HOME") : "", sizeof casa);
+	if (!casa[0])
+		return;
+	fmt(r, sizeof r, "%s/.config/correo/CUENTAS.INI", casa);
+	if (access("/CORREO", X_OK) == 0 && access(r, F_OK) == 0)
+		lanza("/CORREO=--bandeja");
+	fmt(r, sizeof r, "%s/.config/agenda", casa);
+	if (access("/AGENDA", X_OK) == 0 && access(r, F_OK) == 0)
+		lanza("/AGENDA=--vigia");
+	fmt(r, sizeof r, "%s/.config/reloj/alarmas.txt", casa);
+	if (access("/RELOJ", X_OK) == 0 && access(r, F_OK) != 0)
+		fmt(r, sizeof r, "%s/.config/reloj/cuenta.txt", casa);
+	if (access("/RELOJ", X_OK) == 0 && access(r, F_OK) == 0)
+		lanza("/RELOJ=--vigia");
+}
+
 /* ---- [etapa 13] la pantalla de entrada ---- */
 #define ENT_AN 440
 #define ENT_FILA 38
@@ -1936,6 +1967,7 @@ static void abre_entrada(void)
 		return;
 	entrada = 1;
 	sesion = -1;
+	avisos_sesion(-2);		/* [0.14] (en la entrada, solo los del sistema) */
 	ent_sel = 0;
 	for (k = 0; k < n_cu; k++)
 		if (cu[k].admin) {		/* (empieza por el primer administrador) */
@@ -1987,6 +2019,7 @@ static void entra_ya(int k)
 	ses = cu[k];
 	sesion = k;
 	entrada = 0;
+	avisos_sesion((long)ses.uid);	/* [0.14] solo los suyos y los del sistema */
 	cu_borra(ent_clave, sizeof ent_clave);
 	ent_aviso[0] = 0;
 	di("entra «%s» (uid %u%s), su casa /casa/%s", ses.nombre, ses.uid, ses.admin ? ", administrador" : "", ses.nombre);
@@ -2527,8 +2560,6 @@ static void pulsa(int b)
 		}
 		cierra_emerg(-1);
 	}
-	if (b == 1 && avisos_pulsa(x, y))	/* [Correo y Agenda 64] un clic en una notificación */
-		return;
 	if (aviso_visible() && completa_arriba() < 0) {		/* [etapa 11 a] un clic en el aviso lo quita */
 		int ax_, ay_;
 
@@ -3151,6 +3182,7 @@ int ofi_principal(const char *args)
 	ny = py_ = AL / 2;
 	hace_tapiz();
 	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
+	avisos_ayudas(lanza, suena);			/* [0.14] las órdenes de los botones y el sonido */
 	captura_inicia(atras, PASO, AN, AL, dana_cb, compone_cb, lanza);
 	dana_todo();
 	compone_lo_danado();
@@ -3207,6 +3239,7 @@ int ofi_principal(const char *args)
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
 			avisos_mira();			/* [h64-terminal] */
+			de_fondo();			/* [0.14] */
 			captura_mira();
 			if ((int)(t / 60) != reloj_min) {
 				reloj_min = (int)(t / 60);

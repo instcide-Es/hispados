@@ -8,6 +8,12 @@
 /* lo primero (el socket «\0hispa-avisos»); «dana» vuelve a componer un
  * rectángulo de la pantalla; an x al la pantalla y «barra» lo alto de la barra */
 void avisos_inicia(void (*dana)(int x, int y, int an, int al), int an, int al, int barra);
+/* [0.14] lo que hace falta de VENTANAS: lanzar una orden como el usuario
+ * (la de un botón o un clic) y hacer sonar un WAV (AVISO.WAV) */
+void avisos_ayudas(void (*lanza)(const char *orden), void (*suena)(const char *wav));
+/* [0.14] entra alguien (su uid) o sale (-1): solo se ven los suyos y los
+ * del sistema, y la lista empieza de cero */
+void avisos_sesion(long uid);
 /* (en cada vuelta) recibe los avisos nuevos y quita los que caducan */
 void avisos_mira(void);
 /* (al componer) los globos y la lista de hoy */
