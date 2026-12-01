@@ -10459,3 +10459,64 @@ junta por rama con sus choques en el mensaje):
 - HISPA-64.md: las secciones de las ramas, numeradas por orden de llegada
   (36 a 51; las de archivos y seguridad habían quedado mezcladas línea a
   línea y se han rehecho de sus ramas).
+
+### Lo arreglado al probar
+
+- **SDL 2 con las ventanas de U2**: el vídeo de SDL (`h64-juegos`) hacía sus
+  búferes «/hv-PID-sN» por lo común, y el VENTANAS de `h64-estable` solo
+  acepta «/hv-PID-N» (`buf_suyo`): los juegos se quedaban sin ventana. Ahora
+  van como `so_hispa64.c`: una ranura del bloque propio y un memfd sellado
+  por su socket (y, si no lo arranca VENTANAS, «/hv-PID-N»).
+- **ARCHIVOS**: los volúmenes de la barra lateral en un orden fijo (la casa,
+  el sistema, los discos, el de arranque y las memorias USB), no el de
+  `readdir` (en el E14 la prueba soltaba en el disco y no en la memoria).
+- **La prueba de la imagen firmada** (etapa 13) daba MAL por el texto
+  «PRIVATE KEY» de SSH y SSHD (leen y escriben las llaves de OpenSSH): ahora
+  busca una clave de verdad (la cabecera de PEM con su base64).
+- Correo 64 con los punteros de Pentium 0.8.16 (`SO_P_FLECHA`/`SO_P_TEXTO`).
+- Las pruebas de SSH y SEGURIDAD en el anfitrión sin root (el E14): lo que
+  necesita uid 0 se dice y se salta; lo de QEMU va siempre.
+- `prueba_multimedia.sh` con `FOTOS_DE=` (las fotos hechas en otro equipo).
+- SSH se anuncia «SSH-2.0-Hispa64_1.0» (`-DVERSION` en `hazssh.sh`).
+
+### La batería (en el ThinkPad E14, con KVM)
+
+La primera: 293 bien y 24 mal; con lo de arriba, la segunda: **295 bien y
+8 mal**, todos de fuera de Hispa-64 menos uno ya conocido:
+
+- del E14 (sin root ni paquetes): `pdftotext` (Pluma, el PDF al momento),
+  `convert` de ImageMagick (las capturas de la Agenda; el Mirador y Pintura
+  en el anfitrión), `qpdf` (el Lector rellena formularios), `ntfs-3g` sin
+  root no monta (hazntfs64.py), y SSHD en QEMU (la llave de prueba se hacía
+  en la parte de root: arreglado después, `ssh.sh` sola: 2 bien, 0 mal);
+- la etapa 2 sin HPET con QEMU sin KVM (TCG): el temporizador contra el
+  TSC, 9,16 ms en vez de 10, y 67 tics entre dos segundos del CMOS: el
+  reloj de WSL2 (ya salía en la 0.13.3 en el E14);
+- conocido de `h64-estable`: en el aguante, «la hora se va 6 s» tras
+  suspender (sección 37, «lo que queda»); en la primera batería, una vez de
+  nueve, la página pesada del Navegador no llegó.
+
+«Junto a Windows en MBR» ya pasa (el E14 tiene ya `ntfs-3g` y `mkntfs`).
+**El Mirador multihilo**, sin la parada «un procesador no contesta al aviso
+de vaciar su TLB»: en la batería y tres veces más con el E14 cargado (10
+procesos sin parar, carga 11 en 12 hilos; KVM, 4 procesadores): las
+miniaturas en 4 hilos y la foto HEIC con libde265, bien las cuatro (el
+vigilante de la 0.13.3).
+
+### Las imágenes
+
+`/root/FTP/HispaDOS/Pruebas/Pendientes/VirtualBox/Hispa64-014/`: el VDI, la
+memoria USB (gzip) y el CD, con `COMPRIMIR=1 MULTIMEDIA=1 JUEGOS=1`, hechas
+en el E14 con GRUB 2.12, y su LEEME. Probadas en QEMU (UEFI, 4
+procesadores, KVM): hasta el escritorio, el menú Inicio con los 22
+programas dentro de la pantalla, y en el intérprete «eco Año ñ \ @ €»
+(sale igual).
+
+### Lo que queda
+
+- La NVIDIA: su
+  memoria de prueba (otro encargo; ojo: la llamada ahora es la 630).
+- La hora tras suspender y el Navegador que se cierra a veces con Ctrl+T
+  (de `h64-estable`).
+- En el E14: instalar `poppler-utils`, `qpdf` e `imagemagick` (y correr la
+  batería como root o con `uidmap`) para que esas pruebas cuenten allí.
