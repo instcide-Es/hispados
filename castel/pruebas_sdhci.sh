@@ -249,9 +249,10 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     ok "INSTALAR: \\SDHCI.TXT de la memoria va a la raíz de lo instalado y su controladora, a la línea del núcleo de GRUB.CFG (« sdhci=$basei»)"
   else ko "INSTALAR no pasa \\SDHCI.TXT a lo instalado:"; grep -n "NUCLEO.BIN" $X/cfgi.txt | sed 's/^/        /' | head -4; fi
   l=$(sed -n 's/^ *multiboot \/HISPA\/NUCLEO.BIN \(ordenes escritura.*\)$/\1/p' $X/cfgi.txt | head -1)
-  # ((CLAVES, 0.8.17) como si ya hubiera pasado el primer arranque: si no, en texto pregunta el primer usuario)
+  # ((CLAVES, 0.8.17) como si ya hubiera pasado el primer arranque: si no, en texto pregunta el primer usuario;
+  # y con usuarios, la consola del núcleo es de un administrador: al salir de ORDENES, entra Prueba otra vez)
   printf '[hispa]\r\nusuario=Prueba\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI; mcopy -o -i "$I@@1M" $X/HISPA.INI ::HISPA/HISPA.INI
-  ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS= ARRANQUE="$l sdhcisinpci sinacpi" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "dir c:\\hispa\\equipo.bin" salir sdhci apagar > $X/arrinst.sal 2>&1
+  ESCRIBE=1 SD=$I SATA=$X/sata.img MODULOS= ARRANQUE="$l sdhcisinpci sinacpi" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "dir c:\\hispa\\equipo.bin" salir Prueba sdhci apagar > $X/arrinst.sal 2>&1
   S=$X/arrinst.sal
   mira "y arrancado con su línea («$l», «sdhcisinpci sinacpi»: como el eMMC del Acer, que solo dice ACPI), el sistema instalado ve su disco (C:, la tarjeta) y lo suyo" \
     "^sdhci: la de $basei, dada en la línea del cargador$" "^disco [0-9]: tarjeta SD QEMU! (SDSC), 512 MB, FAT32 (SD)\.$" "equipo.bin es un archivo de [0-9]* octetos"
