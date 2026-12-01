@@ -54,6 +54,17 @@
 # de la prueba del cuelgue de VirtualBox con 4 procesadores (con el latido, y
 # lo mismo con «vbox=todos», sin el remedio). En las normales no hace falta:
 # el remedio (el último procesador, sin hilos) va solo con el OEM «VBOX» de ACPI.
+# [h64-real] La entrada «Informe de los dispositivos» (la línea «informe»:
+# Informe64, sección 36) va siempre detrás de la del escritorio; con
+# INFORME=1, es la primera (la de por omisión: la memoria de las pruebas del
+# taller). BIOS=1: el disco arranca también por la BIOS (una partición de
+# arranque de BIOS, la 4, en los sectores 34 a 2047: el core.img de GRUB
+# i386-pc ahí y su boot.img en la MBR protectora). FIRMWARE=CARPETA: lo de
+# esa carpeta, a «firmware» de la partición de pruebas (el firmware no libre
+# del Wi-Fi, con su licencia: solo en las memorias de prueba, nunca en el
+# repositorio). SOLO_USB=1: sin el disco de VirtualBox ni el CD.
+# Por la BIOS la pantalla no se deja «como está» (la consola de GRUB es de texto): GRUB pone
+# la que pide el núcleo (32 bits por punto); por UEFI, la del firmware.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -231,8 +242,9 @@ insmod xzio
 serial --unit=0 --speed=115200
 terminal_input console serial
 terminal_output console serial
-# la pantalla, tal cual la deja el firmware (su resolución de siempre)
-set gfxpayload=keep
+# la pantalla, tal cual la deja el firmware (su resolución de siempre); por
+# la BIOS, la que pide el núcleo (la de texto no le vale)
+if [ "$grub_platform" = pc ]; then set gfxpayload=auto; else set gfxpayload=keep; fi
 if cpuid -l; then
 CFG
     # [0.13.3] MENU4CPU=1 (solo imágenes de prueba): delante, las dos de la prueba del cuelgue de VirtualBox con 4 procesadores.
@@ -241,7 +253,10 @@ CFG
       entrada "1. PRUEBA DE LOS 4 PROCESADORES: el escritorio, con el latido (las filas de arriba a la derecha)" "escritorio latido"
       entrada "2. LO MISMO SIN EL REMEDIO DE VIRTUALBOX (para comprobar la causa: lo esperado es que se quede quieto; foto)" "escritorio latido vbox=todos"
     fi
+    INF_T="Hispa-64 0.13.2: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
+    [ "${INFORME:-0}" = 1 ] && entrada "$INF_T" "informe"
     entrada "Hispa-64 0.13.3 (etapa 13): el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
+    [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"
@@ -309,6 +324,8 @@ if [ "${WEB:-0}" = 1 ]; then
 fi
 truncate -s ${TAM}M "$I"
 sgdisk -n 1:2048:+${ESP}M -t 1:ef00 -c 1:HISPA64 -n 2:0:+${PRB}M -t 2:0700 -c 2:PRUEBAS -n 3:0:0 -t 3:0700 -c 3:CASA "$I" > /dev/null
+# [h64-real] con BIOS=1, la 4: la de arranque de BIOS, delante de la EFI
+if [ "${BIOS:-0}" = 1 ]; then sgdisk -a 1 -n 4:34:2047 -t 4:ef02 -c 4:BIOS "$I" > /dev/null; fi
 SECT=$(( ESP * 2048 ))
 read -r I2 F2 <<< "$(sgdisk -i 2 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
 read -r I3 F3 <<< "$(sgdisk -i 3 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
@@ -326,8 +343,21 @@ if [ -n "${FIRMA:-}" ]; then
   mcopy -i "$P" "$S/HISPA64.SIM.sig" ::boot/HISPA64.SIM.sig
   for f in $PROGS; do mcopy -i "$P" "$S/prog/$f.sig" "::boot/prog/$f.sig"; done
 fi
+# [h64-real] con BIOS=1, la marca de esta memoria en la partición EFI
+# (/boot/H64Uxxxxxxxx.ID, al azar): el core.img de la BIOS busca esa
+if [ "${BIOS:-0}" = 1 ]; then
+  BID=$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')
+  printf 'Hispa-64: la marca de esta memoria USB (el GRUB de la BIOS la busca).\r\n' > "$S/usb.id"
+  mcopy -i "$P" "$S/usb.id" "::boot/H64U$BID.ID"
+  rm -f "$S/usb.id"
+fi
 dd if="$P" of="$I" bs=512 seek=2048 conv=notrunc,sparse status=none
 rm -f "$P"
+# [h64-real] con BIOS=1, GRUB para la BIOS (biosboot.py: boot.img en la MBR
+# protectora y core.img en la partición 4; lee el mismo grub.cfg)
+if [ "${BIOS:-0}" = 1 ]; then
+  python3 -I "$AQUI/biosboot.py" "$I" "$BID" > /dev/null
+fi
 # [etapa 5] la de pruebas: FAT32 con cúmulos de 512 octetos, la marca y unos archivos
 mkfs.fat -F 32 -s 1 -n PRUEBAS -C "$Q" $(( (F2 - I2 + 1) / 2 )) > /dev/null
 printf 'Disco de pruebas de Hispa-64: se puede escribir en \xc3\xa9l.\r\n' > "$S/marca.txt"
@@ -341,6 +371,11 @@ mcopy -i "$Q" "$S/leeme.txt" ::LEEME.TXT
 mcopy -i "$Q" "$S/patron.bin" ::PATRON.BIN
 mmd -i "$Q" "::Carpeta con nombre largo"
 mcopy -i "$Q" "$S/largo.txt" "::Carpeta con nombre largo/Canción de cuna ñandú.txt"
+# [h64-real] FIRMWARE=CARPETA: a «firmware» de esta partición (WIFID lo busca ahí)
+if [ -n "${FIRMWARE:-}" ]; then
+  mmd -i "$Q" ::firmware
+  for f in "$FIRMWARE"/*; do mcopy -i "$Q" "$f" "::firmware/$(basename "$f")"; done
+fi
 dd if="$Q" of="$I" bs=512 seek="$I2" conv=notrunc,sparse status=none
 rm -f "$Q" "$S/marca.txt" "$S/leeme.txt" "$S/largo.txt" "$S/patron.bin"
 # [etapa 11 a] la casa: FAT32 de cúmulos de 4 KB, 32.832 sectores reservados
@@ -352,12 +387,12 @@ printf 'Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\nD
 mcopy -i "$K" "$S/casa.txt" "::LEEME.TXT"
 dd if="$K" of="$I" bs=512 seek="$I3" conv=notrunc,sparse status=none
 rm -f "$K" "$S/casa.txt"
-if [ "$MODO" != prueba ] || [ "${VDI:-0}" = 1 ]; then
+if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${VDI:-0}" = 1 ]; then
   rm -f "$S/hispa64.vdi"
   qemu-img convert -f raw -O vdi "$I" "$S/hispa64.vdi"
 fi
 # [etapa 4] el CD: BIOS (i386-pc, El Torito) y UEFI de 64 bits, con lo mismo
-if [ "$MODO" != prueba ] || [ "${CD:-0}" = 1 ]; then
+if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${CD:-0}" = 1 ]; then
   D="$S/cd"; rm -rf "$D"; mkdir -p "$D/boot/grub" "$D/boot/prog"
   cp "$S/HISPA64.BIN" "$S/HISPA64.SIM" "$D/boot/"
   cp "$S/grub.cfg" "$D/boot/grub/grub.cfg"

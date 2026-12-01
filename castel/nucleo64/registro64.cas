@@ -174,7 +174,26 @@ módulo Registro64
         si guardando entonces devolver falso fin
         guardando := cierto
         destino_m := m
-        r := guarda_en(m, por_qué)
+        r := guarda_en(m, por_qué, 0, "/ARRANQUE.TXT")
+        guardando := falso
+        devolver r
+    fin
+
+    ; [h64-real] (Informe64) por dónde va el registro (para guarda_trozo)
+    público función largo_registro(): nat64
+        devolver reg_largo
+    fin
+
+    ; [h64-real] (Informe64) lo apuntado desde «de_oct» (de largo_registro), al
+    ; archivo «nombre» («/INFORME.TXT») del mismo sitio que ARRANQUE.TXT; con
+    ; puerto serie también (lo pide quien está delante)
+    público función guarda_trozo(de_oct: nat64, nombre: puntero a byte): bool
+        variable m: nat32
+        variable r: bool
+        m := destino()
+        si m = 0xFFFFFFFF o guardando entonces devolver falso fin
+        guardando := cierto
+        r := guarda_en(m, "", de_oct, nombre)
         guardando := falso
         devolver r
     fin
@@ -206,7 +225,7 @@ módulo Registro64
         si parada_qué <> nulo entonces añade_t(dirección(por_qué[0]), parada_qué, 230) fin
         añade_t(dirección(por_qué[0]), ")", 240)
         escribir("Guardando el registro en ARRANQUE.TXT de ", dirección(montajes[destino_m].ruta[0]), "...\n")
-        si guarda_en(destino_m, dirección(por_qué[0])) entonces
+        si guarda_en(destino_m, dirección(por_qué[0]), 0, "/ARRANQUE.TXT") entonces
             parada_guardada := cierto
             escribir("Registro: guardado (hasta la línea de arriba), en ARRANQUE.TXT de ", reg_guardado, "\n")
         sino
@@ -216,7 +235,8 @@ módulo Registro64
     fin
 
     ; (con el destino ya sabido) a UTF-8 y al archivo; cierto si se ha guardado
-    función guarda_en(m: nat32, por_qué: puntero a byte): bool
+    ; ([h64-real] desde el octeto «de_oct» del registro, al archivo «nombre»)
+    función guarda_en(m: nat32, por_qué: puntero a byte, de_oct: nat64, nombre: puntero a byte): bool
         variable d: nat32
         variable ruta: arreglo [96] de byte
         variable a: puntero a Abierto
@@ -228,6 +248,7 @@ módulo Registro64
         si reg = nulo entonces devolver falso fin
         l := reg_largo
         si l > reg_cabe entonces l := reg_cabe fin
+        si de_oct > l entonces de_oct := l fin
         ; a UTF-8 (cada letra, como mucho 3 octetos), con su marca delante y la línea del final
         u := reserva(l * 3 + 768)
         si u = nulo entonces devolver falso fin
@@ -235,7 +256,7 @@ módulo Registro64
         u[1] := 0xBB
         u[2] := 0xBF
         n := 3
-        i := 0
+        i := de_oct
         mientras i < l hacer
             x := nat64(reg[nat32(i)])
             si x >= 0x80 entonces x := nat64(c437[nat32(x - 0x80)]) fin
@@ -274,9 +295,11 @@ módulo Registro64
             fin
             j := j + 1
         fin
-        u[n] := 13
-        u[n + 1] := 10
-        n := n + 2
+        si por_qué[0] <> 0 entonces
+            u[n] := 13
+            u[n + 1] := 10
+            n := n + 2
+        fin
         ; solo esa partición, de escribir, el rato de guardarlo
         d := montajes[m].disco
         antes_sl := montajes[m].solo_leer
@@ -284,7 +307,7 @@ módulo Registro64
         deja_escribir(d, cierto)
         montajes[m].solo_leer := 0
         copia_t(dirección(ruta[0]), dirección(montajes[m].ruta[0]), 96)
-        añade_t(dirección(ruta[0]), "/ARRANQUE.TXT", 96)
+        añade_t(dirección(ruta[0]), nombre, 96)
         r := -1
         a := vfs_abre(nulo, dirección(ruta[0]), O_WRONLY ob O_CREAT ob O_TRUNC, err)
         si a <> nulo entonces

@@ -809,6 +809,17 @@ módulo Tty64
         devolver i
     fin
 
+    ; [h64-real] (Informe64) lo que haya listo en la consola, desde el núcleo
+    ; (sin proceso y sin esperar): hasta n octetos
+    público función saca_núcleo(k: puntero a byte, n: nat32): nat32
+        variable b: nat64
+        variable r: nat32
+        b := toma(dirección(espera_.cerrojo))
+        r := saca(k, n)
+        suelta(dirección(espera_.cerrojo), b)
+        devolver r
+    fin
+
     ; read de la consola: duerme el hilo hasta que haya algo (en el modo
     ; canónico, una línea; en el crudo, con VMIN y VTIME)
     público función tty_lee(p: puntero a Proceso, v: nat64, n: nat64): ent64
