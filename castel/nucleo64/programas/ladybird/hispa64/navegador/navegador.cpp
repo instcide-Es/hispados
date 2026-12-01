@@ -1202,9 +1202,11 @@ void Interfaz::pinta_barra()
     // [h64-termo] la aplicación: sin barras; de título, su nombre (y el de la página)
     if (APP) {
         auto* p = activa();
+        auto nombre = StringView { APP_NOMBRE, strlen(APP_NOMBRE) };
         auto t = p && !p->título.is_empty() && p->título.bytes_as_string_view() != "Cargando…"sv
-            ? ByteString::formatted("{} — {}", APP_NOMBRE, p->título)
-            : ByteString { APP_NOMBRE, strlen(APP_NOMBRE) };
+            // (si la página ya lleva el nombre, «Inicio - ClicGest», tal cual)
+            ? (p->título.bytes_as_string_view().contains(nombre) ? p->título.to_byte_string() : ByteString::formatted("{} — {}", APP_NOMBRE, p->título))
+            : ByteString { nombre };
         nv_titulo(m_v, t.characters());
         return;
     }
