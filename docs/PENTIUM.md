@@ -5572,7 +5572,8 @@ acepta del sello de `ASISTE.BIN` y solo mientras no hay `USUARIOS.TXT`
 (sin `ARGON2.BIN`, el disco sin escritura) el asistente vuelve a salir y
 nunca queda un administrador sin la contraseña que se escribió. Después, la
 pantalla de entrada la pide. Sin escritorio (la entrada de modo texto de lo
-instalado), el primer arranque en la consola hace lo mismo
+instalado; solo en lo que deja INSTALAR, con su `\HISPA\GRUB.CFG`: un
+disco de pruebas hecho a mano no pregunta), el primer arranque en la consola hace lo mismo
 (`Entrada.primer_usuario_en_texto`: el nombre, la contraseña dos veces o,
 con Intro sola, «¿Seguro que no quiere contraseña? (S/N)» y «¿Entrar solo
 al encender?») y escribe `HISPA.INI`. Antes, el usuario de `HISPA.INI`

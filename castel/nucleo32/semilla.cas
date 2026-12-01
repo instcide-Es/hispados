@@ -1596,10 +1596,20 @@ módulo Semilla
     ; (SALIR), sale (salvo si ha puesto en marcha el escritorio)
     función ordenes_de_usuario(entra_solo: bool)
         ; (CLAVES, 0.8.17) lo instalado, la primera vez y sin escritorio: el primer usuario (administrador, con contraseña)
-        si instalado() y no hay_ajustes y (no hay_cuentas o implícitas) entonces primer_usuario_en_texto() fin
+        si instalado() y no hay_ajustes y (no hay_cuentas o implícitas) y hay_menú_del_disco() entonces primer_usuario_en_texto() fin
         si hay_cuentas y sesión = 0 entonces entra_en_texto(entra_solo) fin
         lanza("ORDENES.BIN", nulo)
         si hay_cuentas y no escritorio_en_marcha entonces cierra_sesión_de_cuentas() fin
+    fin
+
+    ; (CLAVES) ¿lo ha dejado INSTALAR? (con su menú de arranque, \HISPA\GRUB.CFG;
+    ; un disco con \HISPA hecho a mano, de pruebas, no: allí no se pregunta)
+    función hay_menú_del_disco(): bool
+        variable m: nat32
+        m := abrir_archivo(del_sistema, "\\HISPA\\GRUB.CFG", PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        cerrar_archivo(m)
+        devolver cierto
     fin
 
     función divide(a: nat32, b: nat32): nat32

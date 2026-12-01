@@ -257,9 +257,9 @@ módulo Asiste
             n := longitud(t)
             ; lo que no cabe, por la izquierda (se ve el final, donde se escribe)
             ini := 0
-            si n > se_ven(c) - 1 entonces ini := n - (se_ven(c) - 1) fin
+            si n > se_ven(c) entonces ini := n - se_ven(c) fin
             si es_clave(c) y no ver entonces
-                pinta_puntos(x + 6, yy + 4, n - ini, se_ven(c) - 1)
+                pinta_puntos(x + 6, yy + 4, n - ini, se_ven(c))
             sino
                 texto(v, x + 6, yy + 4, t + ini, TINTA)
             fin

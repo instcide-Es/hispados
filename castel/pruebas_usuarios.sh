@@ -414,6 +414,8 @@ python3 -I $AQUI/ccastel.py $N/uasiste.cas -o $X/uasiste.asm -I $N > /dev/null 2
 bash $N/teclado/hacer.sh $X/TECLADO.BIN > $X/teclado.txt 2>&1 || hechos=0
 cp $X/sis.img $X/pa.img && mdel -i $X/pa.img ::HISPA/HISPA.INI && mcopy -i $X/pa.img $X/ASISTE.BIN $X/TECLADO.BIN ::HISPA/ || hechos=0
 cp $X/pa.img $X/pt.img
+# (el primer arranque en texto, solo en lo que deja INSTALAR: con su menú de arranque, \HISPA\GRUB.CFG)
+printf 'set timeout=1\n' > $X/GRUB.CFG; mcopy -i $X/pt.img $X/GRUB.CFG ::HISPA/ || hechos=0
 if [ $hechos != 1 ]; then ko "(CLAVES) no se han podido hacer ASISTE.BIN, TECLADO.BIN o el disco del primer arranque: $(tail -n 2 $X/teclado.txt)"
 else
 # 6a. con el escritorio y el teclado de verdad: el nombre, Bloq Mayús, dos contraseñas distintas,
@@ -437,7 +439,7 @@ mira "(CLAVES) el asistente crea a Toñi, administradora, con contraseña (la 20
   "^asistente: el primer usuario (Toñi), administrador, con contraseña$" "cuentas: primer usuario: «Toñi», administrador, con contraseña (en el asistente del primer arranque)$" \
   "^asistente: guardado HISPA.INI (Toñi, HISPA)$" "^entrada: la pantalla de entrada$" "^entrada: contraseña que no vale$" "^cuentas: entra Toñi (el usuario 1)$"
 la=$(mcopy -n -i $X/pa.img ::HISPA/USUARIOS.TXT - 2> /dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 2> /dev/null | grep '^u=1|A|0|0|TONI|Toñi|argon2id' | sed 's/^.*|//')
-if [ -n "$la" ] && [ "$($X/argon2_prueba --resume 'ñ\@clave1' "$(echo "$la" | cut -d'$' -f4)" 12288 3)" = "$la" ] && sano $X/pa.img \
+if [ -n "$la" ] && [ "$($X/argon2_prueba --resume "$(printf '\244\\@clave1')" "$(echo "$la" | cut -d'$' -f4)" 12288 3)" = "$la" ] && sano $X/pa.img \
    && python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(1 if b'@clave1' in d else 0)" $X/pa.img; then
   ok "(CLAVES) desde fuera: USUARIOS.TXT con Toñi administradora (u=1|A), sin entrar sola, y su resumen es el de «ñ\\@clave1» en Linux (la ñ, la \\ y la @, bien tecleadas); ni rastro de la contraseña en el disco"
 else ko "(CLAVES) USUARIOS.TXT no tiene a Toñi como debe:"; mcopy -n -i $X/pa.img ::HISPA/USUARIOS.TXT - 2> /dev/null | sed 's/^/        /' | head -3; fi
@@ -494,7 +496,7 @@ mira "(CLAVES) y crea a Luis, administrador, con contraseña, y HISPA.INI; entra
   "cuentas: primer usuario: «Luis», administrador, con contraseña (en la consola de texto)$" "^Hecho: Luis es el administrador de este equipo\.$" \
   "^  Luis  administrador, con contraseña" "^usuario=Luis$"
 la=$(mcopy -n -i $X/pt.img ::HISPA/USUARIOS.TXT - 2> /dev/null | tr -d '\r' | grep '^u=1|A|0|0|LUIS|Luis|argon2id' | sed 's/^.*|//')
-if [ -n "$la" ] && [ "$($X/argon2_prueba --resume 'cl@ve\ñ9' "$(echo "$la" | cut -d'$' -f4)" 12288 3)" = "$la" ] && sano $X/pt.img; then
+if [ -n "$la" ] && [ "$($X/argon2_prueba --resume "$(printf 'cl@ve\\\2449')" "$(echo "$la" | cut -d'$' -f4)" 12288 3)" = "$la" ] && sano $X/pt.img; then
   ok "(CLAVES) desde fuera: Luis administrador con el resumen de «cl@ve\\ñ9» (el teclado español en la consola)"
 else ko "(CLAVES) USUARIOS.TXT no tiene a Luis como debe:"; mcopy -n -i $X/pt.img ::HISPA/USUARIOS.TXT - 2> /dev/null | sed 's/^/        /' | head -3; fi
 ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "mala1234" ":pausa 8" \

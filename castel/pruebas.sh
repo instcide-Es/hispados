@@ -580,7 +580,9 @@ USU="$AQUI/nucleo32/uinstala.cas $AQUI/nucleo32/uasiste.cas $AQUI/nucleo32/uform
 RED_USU="$AQUI/nucleo32/ured.cas $AQUI/nucleo32/uipconf.cas $AQUI/nucleo32/uping.cas $AQUI/nucleo32/udescarg.cas $AQUI/nucleo32/uredwifi.cas"
 T=$(mktemp -d)
 QPID=
-acaba() { [ -n "$QPID" ] && kill $QPID 2>/dev/null; [ -n "${VER:-}" ] && { rm -rf /tmp/castel-pruebas; cp -r $T /tmp/castel-pruebas; }; rm -rf $T; }
+# (VER_A=carpeta: lo mismo que VER, en carpeta/<SOLO>: varias partes a la vez, cada una lo suyo)
+acaba() { [ -n "$QPID" ] && kill $QPID 2>/dev/null; [ -n "${VER:-}" ] && { rm -rf /tmp/castel-pruebas; cp -r $T /tmp/castel-pruebas; }; [ -n "${VER_A:-}" ] && { mkdir -p "$VER_A"; rm -rf "$VER_A/${SOLO_DE_VER:-todo}"; cp -r $T "$VER_A/${SOLO_DE_VER:-todo}"; }; rm -rf $T; }
+SOLO_DE_VER=${SOLO:-todo}
 trap acaba EXIT
 # (0.8.17, la norma de matar) el sshd de OpenSSH de una prueba (se va al fondo
 # solo: no es hijo de esta), por su PID exacto y nunca por nombre: solo si es
