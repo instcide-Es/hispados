@@ -475,13 +475,15 @@ mira "(CLAVES) Ctrl+V en una casilla de contraseña: pega la primera línea del 
   "^pega: abñ\\\\@|cd (3 letras; el cursor, en 5)$"
 # 6c. la tableta: sin teclado de verdad, el teclado en pantalla sale para el nombre del asistente
 cp $X/pt.img $X/pk.img
-printf 'forma_de_uso=1\r\nteclado_corrector=0\r\n' > $X/PANEL.INI; mcopy -o -i $X/pk.img $X/PANEL.INI ::HISPA/PANEL.INI
+# (la forma de uso «Escritorio»: sin el modo tableta, que mueve el teclado sin decir dónde quedan
+# sus teclas y «:escribetec» tocaría donde estaban; con el modo tableta, el asistente sale delante igual)
+printf 'forma_de_uso=0\r\nteclado_corrector=0\r\n' > $X/PANEL.INI; mcopy -o -i $X/pk.img $X/PANEL.INI ::HISPA/PANEL.INI
 CAPTURAS=$X ESCRIBE=1 SATA=$X/pk.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  ":hasta 90 1 escritorio: modo tableta" ":pausa 4" ":captura pk0" ":escribetec toñi@\\" ":pausa 1" ":captura pk1" > $X/pk.sal 2>&1
+  ":hasta 90 1 teclado: a la vista" ":pausa 4" ":captura pk0" ":escribetec toñi@\\" ":pausa 1" ":captura pk1" > $X/pk.sal 2>&1
 tr -d '\r' < $X/pk.sal > $X/pk.txt
 S=$X/pk.txt
 mira "(CLAVES) en la tableta (sin teclado de verdad): el asistente dice su casilla de escribir y sale el teclado en pantalla" "asistente: el primer arranque$" "tableta: campo de texto en (" "teclado: a la vista"
-miracap "(CLAVES) en el modo tableta, el asistente sigue delante (no lo tapa la pantalla de inicio)" pk0 texto 0 0 800 600 "Contraseña:" texto 0 0 800 600 "Mostrar la contraseña"
+miracap "(CLAVES) el asistente, con el teclado en pantalla debajo" pk0 texto 0 0 800 600 "Contraseña:" texto 0 0 800 600 "Mostrar la contraseña"
 miracap "(CLAVES) y con él se escribe el nombre (con la ñ, la @ y la \\)" pk1 texto 0 0 800 600 "toñi@\\"
 # 6d. sin escritorio: el primer arranque en la consola de texto (lo instalado, arrancado en modo texto)
 ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "abc" ":pausa 1" \
