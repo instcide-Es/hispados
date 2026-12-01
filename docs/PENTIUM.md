@@ -6729,8 +6729,8 @@ primer renglón que casa. **PAQUETES e INSTALAR escriben en toda la zona**
 | `TLS.CCH`, `TLS.HOR` | TLS | |
 | `TLS.INI`, `RAICES\` | nadie | |
 | `RED.INI` | RED | |
-| `WIFI.INI`, `WIFI.LLV` | WIFI (rama `pentium-wifi`) | sí |
-| `BT.INI`, `BT.LLV` | BT (rama `bluetooth`) | sí |
+| `WIFI.INI`, `WIFI.NUE`, `WIFI.LLV` | WIFI (rama `pentium-wifi`); **ni PAQUETES ni INSTALAR** (WIFIMEM: «propios», de este equipo) | sí |
+| `BT.INI`, `BT.LLV` | BT (rama `bluetooth`); **ni PAQUETES ni INSTALAR** (WIFIMEM) | sí |
 | `BT.LOG` | BT | |
 | `WIFI.LOG` | WIFI | |
 | `SONIDO.INI` | SONIDO (rama `pentium-sonido`) | |
@@ -7250,6 +7250,23 @@ hacían el residente (`drivers/hspwifi.asm`) y `wifi/nucleo/nucleo.c`:
   recuerda **cuando conecta**: con la contraseña mal, ni se recuerda ni se
   insiste. (Los `WIFI.INI` del formato del principio, AES por bloques sin
   firma, se leen y se guardan en el nuevo.)
+- **(WIFIMEM, 01/12/2026) Las redes no se pierden.** El Acer One 10 («hay que
+  escribir la contraseña en cada actualización»): reiniciar y PAQUETES
+  ACTUALIZA ya las conservaban (`C:\HISPA\WIFI.INI`); lo que las borraba era
+  **INSTALAR**, que en cada versión de prueba se instalaba encima (formatea).
+  Ahora: INSTALAR, antes de escribir, lee del sistema de antes del mismo
+  disco (la unidad con `\HISPA`) `WIFI.INI` con `WIFI.LLV` (y `BT.INI` con
+  `BT.LLV`), por pares y tal cual, y los pone en el `\HISPA` nuevo; si no
+  hay, los de la memoria USB de arranque (`X:\`, los de su escritorio); lo
+  dice en «Todo listo» («Se guardan: las redes Wi-Fi recordadas»). Son
+  **del equipo** (`regla_propia` de `permisos.cas`): ni PAQUETES (ni con el
+  catálogo firmado) ni INSTALAR los escriben por el sistema de archivos, y
+  `hpq.py` no hace paquetes con ellos (ni con `USUARIOS.TXT`, `AZAR.SEM` o
+  `HISPA.INI`). WIFI.BIN guarda en `WIFI.NUE` y luego le cambia el nombre
+  (cortado a mitad: se usa `WIFI.NUE`); no rehace `WIFI.LLV` si está pero no
+  se puede leer, ni escribe `WIFI.INI` si la llave nueva no ha quedado en el
+  disco (un `WIFI.INI` sin su llave no se puede leer nunca). Pruebas: la
+  parte 70 (`SOLO=wifimem`) y la 07 («instalar otra vez encima»).
 - **Una red se elige por el nombre Y la seguridad** (revisión de seguridad,
   21/11): una red **abierta** que se llame como una **WPA2 recordada** (una
   falsa, para que el equipo se conecte a ella) **no se usa nunca**: ni al

@@ -268,6 +268,8 @@ static void ruta(char *d, const char *nombre)
 	snprintf(d, 40, "%s%s", carpeta, nombre);
 }
 
+static u32 error_lee;			/* (WIFIMEM) el error de la última lee_archivo que ha fallado (E_NO_HAY: no está) */
+
 static int lee_archivo(const char *nombre, void *d, u32 cabe)
 {
 	char r[40];
@@ -275,11 +277,17 @@ static int lee_archivo(const char *nombre, void *d, u32 cabe)
 
 	ruta(r, nombre);
 	m = sc(SC_ABRIR, (u32)r, 0, 0);
-	if (ES_ERROR(m))
+	if (ES_ERROR(m)) {
+		error_lee = m;
 		return -1;
+	}
 	n = sc(SC_LEER, m, (u32)d, cabe);
 	sc(SC_CERRAR, m, 0, 0);
-	return ES_ERROR(n) ? -1 : (int)n;
+	if (ES_ERROR(n)) {
+		error_lee = n;
+		return -1;
+	}
+	return (int)n;
 }
 
 static int escribe_archivo(const char *nombre, const void *d, u32 n, int al_final)
@@ -294,6 +302,25 @@ static int escribe_archivo(const char *nombre, const void *d, u32 n, int al_fina
 	e = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)d, n);
 	sc(SC_CERRAR, m, 0, 0);
 	return ES_ERROR(e) || e != n ? -1 : 0;
+}
+
+/* (WIFIMEM) borrar y cambiar de nombre, en la carpeta del sistema: para
+ * guardar WIFI.INI sin quedarse nunca sin él (WIFI.NUE y luego el cambio) */
+static void borra_archivo(const char *nombre)
+{
+	char r[40];
+
+	ruta(r, nombre);
+	sc(SC_BORRAR, (u32)r, 0, 0);
+}
+
+static int renombra_archivo(const char *viejo, const char *nuevo)
+{
+	char a[40], b[40];
+
+	ruta(a, viejo);
+	ruta(b, nuevo);
+	return ES_ERROR(sc(SC_RENOMBRAR, (u32)a, (u32)b, 0)) ? -1 : 0;
 }
 
 /* (RTL8723BS) un archivo de texto con su ruta entera («\\SDIO.TXT»,
@@ -487,22 +514,46 @@ static u8 llave_firma[20];
 static int hay_llave;
 static struct aes llave_vieja;		/* (la del formato del principio: AES por bloques, sin firma) */
 
+/* (WIFIMEM) WIFI.LLV está pero no se puede leer, o la llave nueva no se ha
+ * podido guardar: sin llave no se escribe WIFI.INI (quedaría uno que en el
+ * arranque siguiente no se podría leer: la contraseña, «olvidada») */
+static int llave_mala;
+
 static void pon_llave(void)
 {
-	u8 k[16];
-	int i;
+	u8 k[16], v[16];
+	int i, n;
 
-	if (hay_llave)
+	if (hay_llave || llave_mala)
 		return;
-	if (lee_archivo("WIFI.LLV", k, 16) != 16) {
-		/* la primera vez: al azar (el contador de ciclos, los tics) */
+	n = lee_archivo("WIFI.LLV", k, 16);
+	if (n < 0 && error_lee != E_NO_HAY) {
+		/* está, pero no se puede leer: NO se hace otra (la de antes sigue
+		 * siendo la buena; con otra, WIFI.INI no valdría nunca más) */
+		hl_log(0, "WIFI.LLV: está en %s, pero no se puede leer (%08X): las redes recordadas no se usan ni se guardan\n", carpeta, error_lee);
+		llave_mala = 1;
+		return;
+	}
+	if (n != 16) {
+		if (n >= 0)
+			hl_log(0, "WIFI.LLV: mide %d octetos y no 16 (estropeada): se hace otra; las redes de antes no se pueden leer\n", n);
+		/* la primera vez: al azar (el pozo del núcleo, el contador de ciclos, los tics) */
 		for (i = 0; i < 16; i++) {
-			u32 t0 = hl_azar();
+			u32 t0 = hl_azar(), z = 0;
 			sc(SC_DORMIR, 0, 0, 0);
-			k[i] = (u8)(t0 ^ (hl_azar() >> 8) ^ hl_pentium_tics());
+			hl_pentium_azar(&z);
+			k[i] = (u8)(t0 ^ (hl_azar() >> 8) ^ hl_pentium_tics() ^ z ^ (z >> 11));
 		}
-		escribe_archivo("WIFI.LLV", k, 16, 0);
-		hl_log(2, "WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI\n");
+		/* guardada y leída otra vez: si no queda en el disco, no vale */
+		if (escribe_archivo("WIFI.LLV", k, 16, 0) < 0 || lee_archivo("WIFI.LLV", v, 16) != 16 || memcmp(k, v, 16) != 0) {
+			hl_log(0, "WIFI.LLV: no se puede guardar la llave en %sWIFI.LLV: las redes no se recordarán\n", carpeta);
+			memset(k, 0, sizeof k);
+			memset(v, 0, sizeof v);
+			llave_mala = 1;
+			return;
+		}
+		memset(v, 0, sizeof v);
+		hl_log(2, "WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI (%sWIFI.LLV)\n", carpeta);
 	}
 	{
 		u8 d[20];
@@ -582,13 +633,26 @@ static void firma(const u8 *ssid, int ns, const u8 *n, const u8 *c, u8 *f)
 static void lee_recordadas(void)
 {
 	static char b[6000];
-	int n = lee_archivo("WIFI.INI", b, sizeof b - 1), i, viejas = 0;
+	int n = lee_archivo("WIFI.INI", b, sizeof b - 1), i, viejas = 0, de_nue = 0;
 	char *l, *s;
 	void guarda_recordadas(void);
 
 	n_rec = 0;
-	if (n <= 0)
+	if (n < 0 && error_lee == E_NO_HAY) {
+		/* (WIFIMEM) se guarda en WIFI.NUE y luego se cambia de nombre: si
+		 * se cortó entre medias, lo bueno es WIFI.NUE */
+		n = lee_archivo("WIFI.NUE", b, sizeof b - 1);
+		if (n > 0) {
+			hl_log(1, "WIFI.INI no está, pero sí WIFI.NUE (se cortó al guardar): se usa\n");
+			de_nue = 1;
+		}
+	} else if (n < 0) {
+		hl_log(0, "WIFI.INI: está en %s, pero no se puede leer (%08X): no hay redes recordadas\n", carpeta, error_lee);
+	}
+	if (n <= 0) {
+		hl_log(2, "WIFI.INI: ninguna red recordada (%sWIFI.INI)\n", carpeta);
 		return;
+	}
 	b[n] = 0;
 	pon_llave();
 	for (l = b; *l && n_rec < MAX_RECORDADAS; ) {
@@ -615,6 +679,11 @@ static void lee_recordadas(void)
 				s++;
 			if (s[0] == '2' && s[1] == ':') {
 				u8 t[56], f[16];
+				if (!hay_llave) {
+					hl_log(0, "WIFI.INI: la clave de «%s» no se puede leer sin WIFI.LLV: no se usa\n", r->ssid);
+					l = fin;
+					continue;
+				}
 				if (de_hex(s + 2, t, 56) != 56) {
 					hl_log(0, "WIFI.INI: la clave de «%s» está incompleta: no se usa\n", r->ssid);
 					l = fin;
@@ -642,10 +711,10 @@ static void lee_recordadas(void)
 		}
 		l = fin;
 	}
-	hl_log(2, "WIFI.INI: %d redes recordadas\n", n_rec);
+	hl_log(2, "WIFI.INI: %d redes recordadas (%sWIFI.INI)\n", n_rec, carpeta);
 	for (i = 0; i < n_rec; i++)
 		hl_log(2, "  «%s»%s%s\n", rec[i].ssid, rec[i].abierta ? " (abierta)" : " (WPA2)", rec[i].autom ? ", se conecta sola" : "");
-	if (viejas)
+	if (viejas || de_nue)
 		guarda_recordadas();
 	memset(b, 0, sizeof b);
 }
@@ -657,6 +726,10 @@ void guarda_recordadas(void)
 	int i, k;
 
 	pon_llave();
+	if (!hay_llave) {
+		hl_log(0, "las redes no se guardan en WIFI.INI: falta la llave (WIFI.LLV)\n");
+		return;
+	}
 	p += snprintf(p, 400, "; WIFI.INI: las redes Wi-Fi que recuerda Hispa-Pentium (WIFI.BIN).\r\n"
 		      "; No se guarda la contrase\xa4""a: se guarda la clave ya preparada de la red,\r\n"
 		      "; cifrada y firmada con la llave de este equipo (WIFI.LLV), que est\xa0 al lado:\r\n"
@@ -689,8 +762,21 @@ void guarda_recordadas(void)
 		}
 		p += snprintf(p, 4, "\r\n");
 	}
-	if (escribe_archivo("WIFI.INI", b, p - b, 0) < 0)
-		hl_log(0, "no se puede escribir WIFI.INI\n");
+	/* (WIFIMEM) primero entero en WIFI.NUE y luego, en su sitio: si se corta
+	 * a medias, queda el WIFI.INI de antes o el nuevo (lee_recordadas
+	 * mira WIFI.NUE si WIFI.INI no está), nunca uno vacío o a medias */
+	if (escribe_archivo("WIFI.NUE", b, p - b, 0) < 0) {
+		hl_log(0, "no se puede escribir %sWIFI.NUE: las redes no se guardan\n", carpeta);
+	} else {
+		borra_archivo("WIFI.INI");
+		if (renombra_archivo("WIFI.NUE", "WIFI.INI") < 0) {
+			hl_log(0, "no se puede cambiar %sWIFI.NUE a WIFI.INI: se escribe directamente\n", carpeta);
+			if (escribe_archivo("WIFI.INI", b, p - b, 0) < 0)
+				hl_log(0, "no se puede escribir %sWIFI.INI\n", carpeta);
+			else
+				borra_archivo("WIFI.NUE");
+		}
+	}
 	memset(b, 0, sizeof b);
 }
 
