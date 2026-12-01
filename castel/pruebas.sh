@@ -444,6 +444,10 @@
 #      camino muerto (keepalive); PAQUETES con el enlace caído; «Cancelar» en
 #      menos de 2 s; «Reiniciar» en plena descarga; «Forzar el cierre» de un
 #      programa colgado; y el Wi-Fi simulado que se va y vuelve con otra IP.
+#      (DESCARGA-VIVA) Y PAQUETES ACTUALIZA con el servidor que corta al 3 %,
+#      se calla o no acaba nunca (sigue con lo demás y dice lo que falta), la
+#      DESCARGA parada sin decir nada (PAQUETES la vuelve a lanzar a los 45 s)
+#      y, en la ventana, «Reintentando (2 de 5)» y «Cancelar» con ella parada.
 #  38. (USUARIOS, SOLO=usuarios) Los usuarios (pruebas_usuarios.sh): ARGON2
 #      con ASan en Linux, la serie de tools/hpq.py; un sistema de antes que
 #      da de alta usuarios con contraseña (Argon2id) y sus carpetas; el usuario

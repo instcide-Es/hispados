@@ -1654,7 +1654,8 @@ módulo UProgram
 
     función tras_instalar()
         aviso_de_salida()
-        si ha_dicho("  instalado ") entonces Textos32.copiar(aviso, hecho_txt) fin
+        ; (DESCARGA-VIVA) si algo no se ha podido traer, lo dice (no «Todo al día»)
+        si ha_dicho("  instalado ") y no ha_dicho("no se han podido traer") entonces Textos32.copiar(aviso, hecho_txt) fin
         si ha_dicho("reiniciar|") entonces
             Textos32.copiar(preg_texto, "Se ha puesto un núcleo nuevo: se usa al reiniciar el equipo (si no arrancara, vuelve solo el de antes). ¿Reiniciar ahora?")
             Textos32.copiar(preg_sí, "Reiniciar ahora")
