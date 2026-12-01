@@ -111,6 +111,7 @@ módulo Hilos64
         s_vista: nat64              ; [0.14.1] 1: en esta llamada ya se le ha dicho «interrumpido» (Procesos.interrumpido: no se desdice)
         i_aviso: nat64              ; [0.14.1] 1: le han interrumpido (interrumpe) y aún no lo ha visto al ir a dormirse (duerme_en)
         i_cerrojo: nat64            ; [0.14.1] lo tiene quien le interrumpe mientras mira su espera (quita_interrumpible espera a que lo suelte)
+        vfork_espera: nat64         ; [0.14.1] el id del hijo de CLONE_VFORK al que espera este hilo (Procesos.bifurca_), o 0
     fin
 
     público tipo Espera = estructura

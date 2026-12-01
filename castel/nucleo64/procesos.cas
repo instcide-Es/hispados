@@ -172,7 +172,7 @@ módulo Procesos
         solo: nat64                 ; execve con más hilos: el tid del que se queda
         prestado: nat64             ; 1: (CLONE_VM y CLONE_VFORK) el espacio es de su padre
         vfork_padre: nat64          ; el padre que espera a que haga execve o acabe (puntero a Proceso)
-        esperando_vfork: nat64      ; el id del hijo al que espera así
+        vfork_hilo: nat64           ; [0.14.1] el hilo del padre que espera (antes: esperando_vfork en el Proceso del padre, uno para todos sus hilos)
         base_interp: nat64          ; AT_BASE (0: sin cargador dinámico)
         al_entrada: nat64           ; AT_ENTRY (la entrada del programa; «entrada», la del cargador si lo hay)
         ini_másc: nat64             ; (fork) la máscara del hilo que lo ha hecho
@@ -1458,12 +1458,19 @@ módulo Procesos
     fin
 
     ; [etapa 7] (CLONE_VFORK) el padre que espera, suelto
+    ; [0.14.1] El que espera es el HILO del padre que hizo el clone
+    ; (Hilo.vfork_espera), no el proceso: con «esperando_vfork» en el Proceso,
+    ; dos hilos del padre que hacían posix_spawn a la vez compartían la marca
+    ; y el final del hijo de uno soltaba también al otro, con su hijo todavía
+    ; en el espacio del padre (si entonces el padre acababa, el hijo se
+    ; quedaba corriendo en un espacio destruido)
     función suelta_vfork(p: puntero a Proceso)
-        variable q: puntero a Proceso
+        variable t: puntero a Hilo
         si p.vfork_padre = 0 entonces devolver fin
-        q := puntero(p.vfork_padre)
+        t := puntero(p.vfork_hilo)
         p.vfork_padre := 0
-        q.esperando_vfork := 0
+        p.vfork_hilo := 0
+        si t <> nulo entonces t.vfork_espera := 0 fin
         despierta_todos(dirección(hijos_espera))
     fin
 
@@ -3057,7 +3064,7 @@ módulo Procesos
         q.solo := 0
         q.prestado := 0
         q.vfork_padre := 0
-        q.esperando_vfork := 0
+        q.vfork_hilo := 0
         q.ini_fpu := 0
         q.alarma := 0                   ; (fork: las alarmas no se heredan; execve las guarda)
         q.alarma_int := 0
@@ -3348,13 +3355,14 @@ módulo Procesos
         id := q.id
         si presta entonces
             q.vfork_padre := nat64(p)
-            p.esperando_vfork := id
+            q.vfork_hilo := nat64(yo_)
+            yo_.vfork_espera := id
         fin
         suma_atómica(dirección(vivos), 1)
         h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(q), dirección(q.nombre[0]), nat64(q), q.espacio, fpu, nat64(dirección(q.hilo)))
         si h = nulo entonces
             suma_atómica(dirección(vivos), nob nat64(0))
-            p.esperando_vfork := 0
+            yo_.vfork_espera := 0
             desregistra(q)
             cierra_todos(q)
             suelta_proceso(q)
@@ -3365,7 +3373,7 @@ módulo Procesos
         ; (CLONE_VFORK: hasta que el hijo haga execve o acabe; q ya no se toca)
         si presta entonces
             b := toma(dirección(hijos_espera.cerrojo))
-            mientras p.esperando_vfork <> 0 hacer
+            mientras yo_.vfork_espera <> 0 hacer
                 duerme_en(dirección(hijos_espera))
                 toma_sin(dirección(hijos_espera.cerrojo))
             fin

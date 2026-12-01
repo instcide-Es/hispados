@@ -10902,7 +10902,7 @@ es el marco solo si la región es compartida de verdad
 dispositivo o un memfd); en memoria privada, el espacio y la dirección. Y al
 acabar un hilo se despierta a uno entre las dos claves, no a uno de cada.
 
-**La prueba** (MPROCESOS, 29: eran 28): un hilo espera en un futex sin
+**La prueba** (MPROCESOS, 29 con esta: eran 28): un hilo espera en un futex sin
 FUTEX_PRIVATE; el principal hace `fork`, escribe en esa página y despierta:
 tiene que despertar a 1. Con «prueba=futexmarco» (la clave de antes)
 despierta a 0, y MTORMENTA se cuelga; con el arreglo, 3 de 3 corridas de 150
@@ -10914,6 +10914,22 @@ clave de antes la tormenta se cuelga y con la nueva no); que juntar las dos
 claves mezcla a los que esperan con y sin FUTEX_PRIVATE (en memoria privada
 Linux también los junta). Queda apuntado: un archivo puesto con MAP_SHARED de
 solo leer es aquí una copia, y un futex en él no se ve entre procesos.
+
+### Y la espera de `CLONE_VFORK`, que era de todo el proceso
+
+Leyendo `bifurca_` para lo anterior: el padre de un hijo de
+`clone(CLONE_VM | CLONE_VFORK)` (el `posix_spawn` de musl: el hijo usa el
+espacio de direcciones del padre) espera a que el hijo haga `execve` o
+acabe, y la marca de esa espera (`esperando_vfork`) era **una para todo el
+proceso**. Con dos hilos haciendo `posix_spawn` a la vez, el hijo que acababa
+primero soltaba a los dos, y el segundo volvía con su hijo todavía dentro de
+la memoria del padre: si entonces el padre acababa, su espacio se destruía
+con el hijo corriendo en él. Ahora espera **el hilo** que hizo el `clone`
+(`Hilo.vfork_espera`; el hijo lleva `vfork_hilo`), sin interrumpirse, y el
+proceso no puede acabar mientras tanto. **La prueba** (MPROCESOS, 30): dos
+hilos, uno con un hijo que duerme 400 ms y otro con uno que acaba en el
+acto; el primero tiene que esperar al suyo (antes volvía a los 66 ms; ahora,
+a los 402, como en Linux).
 
 ### La señal que llega justo cuando el hilo va a dormirse
 
@@ -10990,6 +11006,7 @@ procesadores salvo donde se dice.
 | El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
 | La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | [TORMENTA-DESPUÉS] |
 | Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA de 150 s se cuelga: 5 de 5 | despierta a 1; 3 de 3 acaban |
+| Dos hilos con un hijo de `CLONE_VFORK` cada uno (MPROCESOS) | el del hijo lento vuelve a los 66 ms (su hijo duerme 400) | a los 402 ms |
 | La parada del montón en los aguantes del Navegador | 3 (en unas 550 vueltas de los núcleos que la tienen) | [MONTON-DESPUÉS] |
 | La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
 | `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |

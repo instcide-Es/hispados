@@ -7,6 +7,7 @@
  * O_CLOEXEC al hacer execve), fork con varios hilos y execve con varios
  * hilos; [etapa 11] select y poll de 100 tuberías (descriptores más allá
  * del 200). Estático (MPROCESOS) y dinámico (MPROCESOSD). */
+#define _GNU_SOURCE
 #include "comun.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -19,6 +20,8 @@
 #include <sys/wait.h>
 #include <sys/select.h>
 #include <signal.h>
+#include <sched.h>
+#include <time.h>
 #include <sys/syscall.h>
 #define FUTEX_WAIT 0
 #define FUTEX_WAKE 1
@@ -40,6 +43,33 @@ static void *dormilón(void *a) { (void)a; for (;;) sleep(10); return 0; }
 /* [0.14.1] el futex compartido en memoria privada (abajo): en su página */
 static struct { volatile int palabra, otra, despierto; } __attribute__((aligned(4096))) fx;
 static void nada_s(int s) { (void)s; }
+
+/* [0.14.1] CLONE_VFORK desde dos hilos (abajo) */
+static volatile long vf_ms;
+static int hijo_lento(void *a)
+{
+	struct timespec t = { 0, 400000000 };
+	(void)a;
+	syscall(SYS_nanosleep, &t, 0);
+	syscall(SYS_exit_group, 0);
+	return 0;
+}
+static int hijo_rápido(void *a) { (void)a; syscall(SYS_exit_group, 0); return 0; }
+static void *vfork_lento(void *a)
+{
+	static char pila_l[16384];
+	struct timespec t0, t1;
+	pid_t h;
+	int st;
+
+	(void)a;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	h = clone(hijo_lento, pila_l + sizeof pila_l, CLONE_VM | CLONE_VFORK | SIGCHLD, 0);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	vf_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+	if (h > 0) waitpid(h, &st, 0);
+	return 0;
+}
 static void *espera_futex(void *a)
 {
 	(void)a;
@@ -270,6 +300,28 @@ int main(int argc, char **argv)
 		waitpid(h, &st, 0);
 		signal(SIGUSR1, SIG_DFL);
 		printf("  un futex compartido en memoria privada, con un fork entre medias: %ld despertado\n", r);
+	}
+	/* [0.14.1] (sección 53) dos hilos con un hijo de CLONE_VFORK cada uno: el
+	 * que acaba pronto no suelta al hilo que espera al otro (antes la espera
+	 * era del proceso entero: el primero que acababa soltaba a todos, con el
+	 * otro hijo todavía en la memoria del padre) */
+	{
+		pthread_t fl;
+		static char pila_r[16384];
+		struct timespec a0, a1;
+		long ms_r;
+
+		vf_ms = -1;
+		pthread_create(&fl, 0, vfork_lento, 0);
+		usleep(60000);
+		clock_gettime(CLOCK_MONOTONIC, &a0);
+		h = clone(hijo_rápido, pila_r + sizeof pila_r, CLONE_VM | CLONE_VFORK | SIGCHLD, 0);
+		clock_gettime(CLOCK_MONOTONIC, &a1);
+		ms_r = (a1.tv_sec - a0.tv_sec) * 1000 + (a1.tv_nsec - a0.tv_nsec) / 1000000;
+		if (h > 0) waitpid(h, &st, 0);
+		pthread_join(fl, 0);
+		MIRA(h > 0 && vf_ms >= 300 && ms_r < 200, "dos hilos con un hijo de CLONE_VFORK cada uno: cada uno espera al suyo");
+		printf("  CLONE_VFORK desde dos hilos: el del hijo lento espera %ld ms (su hijo duerme 400); el del rápido, %ld\n", vf_ms, ms_r);
 	}
 	free(texto);
 	return acaba("MPROCESOS");
