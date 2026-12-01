@@ -7180,8 +7180,14 @@ ni la escala). Lo del núcleo y del compositor no se ha tocado.
   tics en 1 s), MRELOJ dentro de la etapa 5 por SATA (gettimeofday frente a
   REALTIME, sin KVM), el plazo de TCP de la 0.13.1 (258 ms de 200), y
   LibJS/Ladybird sin ventana y la WebCrypto (se acabó su plazo de 900 s). La
-  pasada entera queda para el PC de Albinyana (allí, sin el grupo kvm para
-  la cuenta de carlos, las de KVM no se pueden pasar sin sudo).
+  pasada entera se lanzó en el PC de Albinyana (~/h64/h64-oficina), pero
+  no vale: 99 bien y 95 mal en 4 h 32 min porque el build copiado lleva
+  rutas del servidor (musl-gcc.specs de /root/proyectos/... sin permiso
+  para la cuenta de carlos: no se hacen los programas, ni la imagen de la
+  etapa 8) y sin KVM (la cuenta no está en el grupo kvm y no se pudo usar
+  sudo). Aun así, allí también «[Oficina 64] en el anfitrión»: 10 bien y 0
+  mal. Para pasarla entera en el PC hace falta un musl hecho allí (o el
+  build con sus rutas) y KVM.
 
 Los pantallazos para Carlos, en
 `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Oficina64-1/` (con su
