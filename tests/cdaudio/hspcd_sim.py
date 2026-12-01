@@ -67,6 +67,7 @@ class Atapi:
         self.fuera = bytearray()        # lo que recibe (paquete o datos)
         self.espera = None              # 'paquete' o ('datos', cdb, n)
         self.aviso = None               # «atención» pendiente (disco cambiado)
+        self.sin_disco = False          # la bandeja, abierta
         self.limite = 0
         self.r[4], self.r[5] = 0x14, 0xEB
 
@@ -95,17 +96,24 @@ class Atapi:
         self.r[2] = 2
         self.estado = 0x58
 
-    def disco_cambiado(self, aviso=(6, 0x28, 0)):
+    def disco_cambiado(self):
         """Otro disco en la bandeja: el lector contesta «atención» (06/28)
-        a la primera orden que no sea INQUIRY ni REQUEST SENSE. (O el
-        «aviso» que se diga: 02/3A, «no hay disco», con la bandeja abierta.)"""
-        self.aviso = aviso
+        a la primera orden que no sea INQUIRY ni REQUEST SENSE."""
+        self.sin_disco = False
+        self.aviso = (6, 0x28, 0)
+
+    def bandeja_abierta(self):
+        """Sin disco: «no preparado» (02/3A) a todo, hasta que entre otro."""
+        self.sin_disco = True
 
     def orden(self, cdb, salida=b''):
         try:
-            if self.aviso and cdb[0] not in (0x03, 0x12):
-                aviso, self.aviso = self.aviso, None
-                raise L.Orden(aviso)
+            if cdb[0] not in (0x03, 0x12):
+                if self.sin_disco:
+                    raise L.Orden((2, 0x3A, 0))
+                if self.aviso:
+                    aviso, self.aviso = self.aviso, None
+                    raise L.Orden(aviso)
             r = L.orden_scsi(self.d, bytearray(cdb), salida, self.reg) or b''
         except L.Orden as e:
             self.d.sentido = e.args[0]
@@ -392,15 +400,21 @@ def main():
     comprueba(est == 0x0100 and est2 == 0x0100 and b2[6] & 0x40 == 0 and any('6/28/00' in t for t in registro[n:]) and
               sum(t.startswith('READ TOC') for t in registro[n:]) == 1,
               'disco cambiado (el lector avisa, 06/28): la orden se repite y la tabla es la del disco nuevo sin esperar los dos segundos (%04X, %02X)' % (est, b2[6]))
-    # y con la bandeja abierta un momento («no preparado», 02/3A): esa orden
-    # falla y la tabla también se tira (la pista 2, de datos en el que entra)
-    disco.pistas_datos = {2}
-    vm.chip.disco_cambiado((2, 0x3A, 0))
+    # la bandeja abierta («no preparado», 02/3A, a todo): la tabla guardada
+    # (de hace nada) no se da por buena: no hay disco. Y al entrar otro (con
+    # la pista 2 de datos), la suya, sin esperar
+    vm.chip.bandeja_abierta()
     n = len(registro)
     est, b = ioctl_in(vm, bytes([12]) + bytes(10))
-    est2, b2 = ioctl_in(vm, bytes([11, 2]) + bytes(5))
-    comprueba(est & 0x8000 != 0 and est2 == 0x0100 and b2[6] & 0x40 != 0 and sum(t.startswith('READ TOC') for t in registro[n:]) == 1,
-              'sin disco un momento (02/3A): esa orden falla y la tabla se lee otra vez, sin esperar (%04X, %02X)' % (est, b2[6]))
+    est2, b2 = ioctl_in(vm, bytes([11, 3]) + bytes(5))
+    comprueba(est == 0x8102 and est2 == 0x8102 and any('2/3A/00' in t for t in registro[n:]),
+              'la bandeja abierta (02/3A): «no preparado», y la tabla guardada ya no se da (%04X, %04X)' % (est, est2))
+    disco.pistas_datos = {2}
+    vm.chip.disco_cambiado()
+    n = len(registro)
+    est, b = ioctl_in(vm, bytes([11, 2]) + bytes(5))
+    comprueba(est == 0x0100 and b[6] & 0x40 != 0 and sum(t.startswith('READ TOC') for t in registro[n:]) == 1,
+              'y al entrar otro disco, su tabla (la pista 2, de datos) (%04X, %02X)' % (est, b[6]))
     disco.pistas_datos = set()
     vm.pasa(2.1)
     est, b = ioctl_in(vm, bytes([11, 9]) + bytes(5))
