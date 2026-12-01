@@ -23,6 +23,9 @@
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#include <sys/select.h>
+#include <sys/epoll.h>
+#include <poll.h>
 
 static volatile sig_atomic_t veces, último, código_, pid_;
 static volatile void *dir_;
@@ -31,6 +34,94 @@ static volatile int en_alt;
 static sigjmp_buf salto;
 static char *alt;
 static volatile int estado_hijo;
+
+/* [0.14.1] (docs/64/HISPA-64.md, sección 53) Una señal mandada al PROCESO
+ * mientras un hilo la tiene bloqueada despierta a otro hilo que espera sin
+ * plazo (poll, select, epoll_wait); si el primero la desbloquea y se la lleva
+ * justo entonces, al que esperaba no le queda señal: su llamada tiene que
+ * seguir esperando (o dar EINTR), nunca volver con 0 («se acabó el plazo» que
+ * no tenía). Con 0, el Hub de Ladybird creía que la interfaz había acabado y
+ * cerraba el Navegador. Aquí: un hilo que espera en una tubería en la que no
+ * hay nada y el principal que bloquea SIGUSR1, se la manda al proceso y la
+ * desbloquea al cabo de un rato distinto cada vez (de 0 a unos 100 µs). */
+static int tubo_e[2], ep_e;
+static volatile int espera_qué, espera_fin, espera_va;
+static volatile long ceros_e, eintr_e, vueltas_e;
+static volatile sig_atomic_t usr1_e;
+
+static void al_usr1(int s) { (void)s; usr1_e++; }
+
+static void *el_que_espera(void *x)
+{
+	(void)x;
+	espera_va = 1;
+	while (!espera_fin) {
+		int r;
+		if (espera_qué == 0) {
+			struct pollfd p = { tubo_e[0], POLLIN, 0 };
+			r = poll(&p, 1, -1);
+		} else if (espera_qué == 1) {
+			fd_set f;
+			FD_ZERO(&f);
+			FD_SET(tubo_e[0], &f);
+			r = select(tubo_e[0] + 1, &f, 0, 0, 0);
+		} else {
+			struct epoll_event e;
+			r = epoll_wait(ep_e, &e, 1, -1);
+		}
+		vueltas_e++;
+		if (r == 0) ceros_e++;
+		else if (r < 0 && errno == EINTR) eintr_e++;
+		else if (r > 0) break;          /* (el principal ha escrito: se acabó) */
+	}
+	return 0;
+}
+
+/* qué: 0 poll, 1 select, 2 epoll_wait; devuelve cuántas veces ha vuelto con 0 */
+static long sin_plazo(int qué, long *señales, long *eintr)
+{
+	pthread_t h;
+	sigset_t m;
+	struct timespec t0, t1;
+	struct epoll_event e = { .events = EPOLLIN };
+	volatile unsigned gira;
+	unsigned semilla = 12345 + qué, k;
+	long n = 0;
+	char c = 1;
+
+	if (pipe(tubo_e)) return -1;
+	ep_e = epoll_create1(0);
+	epoll_ctl(ep_e, EPOLL_CTL_ADD, tubo_e[0], &e);
+	espera_qué = qué;
+	espera_fin = espera_va = 0;
+	ceros_e = eintr_e = vueltas_e = 0;
+	usr1_e = 0;
+	sigemptyset(&m);
+	sigaddset(&m, SIGUSR1);
+	if (pthread_create(&h, 0, el_que_espera, 0)) return -1;
+	while (!espera_va) sched_yield();
+	usleep(2000);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	do {
+		for (k = 0; k < 200; k++, n++) {
+			pthread_sigmask(SIG_BLOCK, &m, 0);
+			kill(getpid(), SIGUSR1);
+			semilla = semilla * 1103515245 + 12345;
+			for (gira = (semilla >> 16) % 4000; gira; gira--) ;
+			pthread_sigmask(SIG_UNBLOCK, &m, 0);
+		}
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+	} while (n < 60000 && (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000 < 1500);
+	espera_fin = 1;
+	write(tubo_e[1], &c, 1);
+	pthread_join(h, 0);
+	close(tubo_e[0]);
+	close(tubo_e[1]);
+	close(ep_e);
+	*señales = n;
+	*eintr = eintr_e;
+	return ceros_e;
+}
 
 static void atiende(int s, siginfo_t *i, void *uc)
 {
@@ -323,6 +414,24 @@ int main(void)
 		MIRA(waitpid(h, &st, 0) == h && WIFEXITED(st) && WEXITSTATUS(st) == 0, "fork: el hijo no hereda la alarma");
 		MIRA(alarm(0) >= 9, "y la del padre sigue");
 		printf("  alarm y setitimer: SIGALRM a su tiempo (%ld ms las cinco del intervalo)\n", ms);
+	}
+	/* [0.14.1] la señal al proceso que se lleva otro hilo: el que espera sin plazo no vuelve con 0 */
+	{
+		struct sigaction sa;
+		long c0, c1, c2, n0, n1, n2, e0, e1, e2;
+
+		memset(&sa, 0, sizeof sa);
+		sa.sa_handler = al_usr1;
+		sigaction(SIGUSR1, &sa, 0);
+		c0 = sin_plazo(0, &n0, &e0);
+		c1 = sin_plazo(1, &n1, &e1);
+		c2 = sin_plazo(2, &n2, &e2);
+		MIRA(c0 == 0, "poll sin plazo no vuelve con 0 cuando otro hilo se lleva la señal del proceso");
+		MIRA(c1 == 0, "select sin plazo, tampoco");
+		MIRA(c2 == 0, "epoll_wait sin plazo, tampoco");
+		printf("  la señal del proceso que se lleva otro hilo: %ld, %ld y %ld señales; poll, select y epoll_wait sin plazo vuelven con 0 %ld, %ld y %ld veces (con EINTR, %ld, %ld y %ld)\n",
+		       n0, n1, n2, c0, c1, c2, e0, e1, e2);
+		signal(SIGUSR1, SIG_DFL);
 	}
 	return acaba("MSENALES");
 }

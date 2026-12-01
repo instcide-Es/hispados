@@ -108,6 +108,7 @@ módulo Hilos64
         t_usuario, t_sistema: nat64 ; [etapa 11] el tiempo de procesador, en el programa y en el núcleo (ns, de 10 en 10 ms: el tic)
         s_info: arreglo [64] de nat64           ; de cada pendiente suya: el código (abajo) y quién (arriba)
         comm: arreglo [16] de byte              ; [etapa 10 d] su nombre (prctl PR_SET_NAME: pthread_setname_np)
+        s_vista: nat64              ; [0.14.1] 1: en esta llamada ya se le ha dicho «interrumpido» (Procesos.interrumpido: no se desdice)
     fin
 
     público tipo Espera = estructura

@@ -59,6 +59,15 @@ módulo PrMusl64
             mal("no arranca")
             devolver
         fin
+        ; [0.14.1] «traza=hilos»: si a los 20 s no ha acabado, lo que hace cada
+        ; hilo de cada programa (una vez): dónde se ha quedado
+        si traza_hilos entonces
+            mientras no ha_acabado(p) y ahora_ns() - t0 < 20000000000 hacer espera_fin(p, 250) fin
+            si no ha_acabado(p) entonces
+                escribir("Programa «", línea, "»: no acaba en 20 s; sus hilos:\n")
+                dice_hilos()
+            fin
+        fin
         r := espera_proceso(p)
         escribir("Programa «", línea, "»: acaba con el código ", r)
         si r = esperado entonces

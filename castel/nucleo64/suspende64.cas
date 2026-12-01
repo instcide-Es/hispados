@@ -613,10 +613,9 @@ módulo Suspende64
     fin
 
     ; los segundos del CMOS (UTC o local: da igual, es para restar)
+    ; ([0.14.1] los mismos que usa Hora64 para su relación con el CMOS)
     función segundos_cmos(): nat64
-        variable d, me, a, h, mi, s: nat32
-        lee_fecha(d, me, a, h, mi, s)
-        devolver nat64(días_de(d, me, a)) * 86400 + nat64(h) * 3600 + nat64(mi) * 60 + nat64(s)
+        devolver segundos_unix()
     fin
 
     ; ---- todo ----
@@ -782,7 +781,15 @@ módulo Suspende64
             si pm1b_evt <> 0 entonces sale16(pm1b_evt, 0x8100) fin
             dormido_ms := (segundos_cmos() - cmos_antes) * 1000
             tras_s3(mono_antes)
-            pon_real_ns(real_ns() + dormido_ms * 1000000)
+            ; [0.14.1] la hora: la del CMOS + D (Hora64.tras_dormir), no «la de
+            ; antes + los segundos enteros dormidos» (hasta 1 s de error cada
+            ; vez, que se acumulaba: 6 s en 34 suspensiones; y además se escribía
+            ; en el CMOS, con ese error dentro). «hora=vieja»: como antes.
+            si hora_vieja entonces
+                pon_real_ns(real_ns() + dormido_ms * 1000000)
+            sino si hay_cmos() entonces
+                tras_dormir(ent64(cmos_antes), ent64(segundos_cmos()))
+            fin
         fin
         si con_tic entonces pon_tic() fin
         restaura(b)
@@ -828,6 +835,7 @@ módulo Suspende64
         fin
         sin_socorro := falso
         abre_vfs()
+        si bien entonces después_de_s3() fin       ; [0.14.1] el hilo «hora»: al borde del segundo
         si bien entonces
             veces := veces + 1
             si s3_traza entonces
@@ -851,7 +859,7 @@ módulo Suspende64
             escribir("Suspender: todo en marcha otra vez: ", aps_vueltos + 1, " procesadores")
             escribir("; la hora, ")
             escribe_local()
-            escribir("\n")
+            escribir(" (", real_ns() div 1000000, " ms de 1970)\n")
         fin
         devolver bien
     fin

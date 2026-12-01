@@ -447,9 +447,36 @@ módulo Reloj64
     fin
 
     ; ---- el reloj de tiempo real (CMOS) ----
-    función cmos(r: nat32): nat32
+    ; [0.14.1] El índice (0x70) y el dato (0x71) son de todos: con el cerrojo (y
+    ; sin interrupciones) cada lectura o escritura suelta, y enteras la lectura
+    ; de la fecha y su escritura. Antes, dos procesadores a la vez (el hilo
+    ; «hora», FAT al montar, a_cmos de NTP) podían leer un registro por otro, o
+    ; leer la fecha a medio escribir.
+    variable cmos_cerrojo: nat64
+
+    función cmos_crudo(r: nat32): nat32
         sale8(0x70, r)
         devolver entra8(0x71)
+    fin
+
+    función cmos(r: nat32): nat32
+        variable b: nat64
+        variable v: nat32
+        b := toma(dirección(cmos_cerrojo))
+        v := cmos_crudo(r)
+        suelta(dirección(cmos_cerrojo), b)
+        devolver v
+    fin
+
+    ; espera a que el CMOS no esté cambiando (UIP, el bit 7 del registro A: dura
+    ; 2 ms como mucho); con tope: un RTC roto no cuelga a nadie
+    función sin_uip()
+        variable i: nat32
+        i := 0
+        mientras i < 200000 y cmos(0x0A) yb 0x80 <> 0 hacer
+            pausa()
+            i := i + 1
+        fin
     fin
 
     función bcd(v: nat32): nat32
@@ -464,29 +491,52 @@ módulo Reloj64
 
     ; los segundos, tal cual (para ver cuándo cambian)
     público función segundo_cmos(): nat32
-        mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-        devolver cmos(0)
+        variable b: nat64
+        variable v, i: nat32
+        v := 0
+        i := 0
+        mientras i < 1000 hacer
+            sin_uip()
+            b := toma(dirección(cmos_cerrojo))
+            v := cmos_crudo(0)
+            si cmos_crudo(0x0A) yb 0x80 = 0 entonces
+                suelta(dirección(cmos_cerrojo), b)
+                devolver v
+            fin
+            suelta(dirección(cmos_cerrojo), b)
+            i := i + 1
+        fin
+        devolver v
     fin
 
     ; [etapa 4] la fecha y la hora del CMOS: día, mes, año (con el siglo), hora, minuto, segundo
     público función lee_fecha(ref d: nat32, ref me: nat32, ref año: nat32, ref h: nat32, ref mi: nat32, ref s: nat32)
         variable a, c, b, s2: nat32
-        variable pm: bool
+        variable pm, bien: bool
+        variable k: nat64
+        variable veces_: nat32
+        veces_ := 0
+        ; (todo de una vez, con el cerrojo; vale si no ha empezado a cambiar
+        ; mientras: UIP a 0 antes y después, y el mismo segundo)
         mientras cierto hacer
-            mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-            s := cmos(0)
-            mi := cmos(2)
-            h := cmos(4)
-            d := cmos(7)
-            me := cmos(8)
-            a := cmos(9)
+            sin_uip()
+            k := toma(dirección(cmos_cerrojo))
+            bien := cmos_crudo(0x0A) yb 0x80 = 0
+            s := cmos_crudo(0)
+            mi := cmos_crudo(2)
+            h := cmos_crudo(4)
+            d := cmos_crudo(7)
+            me := cmos_crudo(8)
+            a := cmos_crudo(9)
             c := 0
-            si siglo <> 0 entonces c := cmos(siglo) fin
-            mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-            s2 := cmos(0)
-            si s2 = s entonces romper fin
+            si siglo <> 0 entonces c := cmos_crudo(siglo) fin
+            b := cmos_crudo(0x0B)
+            si cmos_crudo(0x0A) yb 0x80 <> 0 entonces bien := falso fin
+            s2 := cmos_crudo(0)
+            suelta(dirección(cmos_cerrojo), k)
+            veces_ := veces_ + 1
+            si (bien y s2 = s) o veces_ >= 1000 entonces romper fin
         fin
-        b := cmos(0x0B)
         pm := h yb 0x80 <> 0
         h := h yb 0x7F
         si b yb 4 = 0 entonces
@@ -506,6 +556,7 @@ módulo Reloj64
     ; [etapa 10] escribe en el CMOS (como lo tenga: BCD o binario, 12 o 24
     ; horas; el siglo, si la FADT dice dónde): con SET (el bit 7 del registro
     ; B) puesto mientras tanto, para que no avance a medias
+    ; (con el cerrojo del CMOS)
     función pon_cmos(r: nat32, v: nat32)
         sale8(0x70, r)
         sale8(0x71, v)
@@ -518,8 +569,10 @@ módulo Reloj64
     público función pon_fecha(d: nat32, me: nat32, año: nat32, h: nat32, mi: nat32, s: nat32)
         variable b, hh, c, a: nat32
         variable pm: bool
+        variable k: nat64
         si no hay_cmos() entonces devolver fin
-        b := cmos(0x0B)
+        k := toma(dirección(cmos_cerrojo))
+        b := cmos_crudo(0x0B)
         pon_cmos(0x0B, b ob 0x80)
         hh := h
         pm := falso
@@ -549,6 +602,7 @@ módulo Reloj64
         pon_cmos(9, a)
         si siglo <> 0 entonces pon_cmos(siglo, c) fin
         pon_cmos(0x0B, b yb 0x7F)
+        suelta(dirección(cmos_cerrojo), k)
     fin
 
     ; la fecha y la hora: «23/11/2026 18:30:05»

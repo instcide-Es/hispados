@@ -1340,6 +1340,7 @@ módulo Procesos
         queda := quita_hilo(p, h)
         suelta(dirección(p.h_cerrojo), b)
         si queda = 0 entonces
+            si traza_señales y p.saliendo = 0 entonces traza_acaba(p, código, 0) fin
             si p.saliendo <> 0 entonces sal_último(p.código, p.señal) sino sal_último(código, 0) fin
         fin
         ; quedan otros: solo este (p ya no se toca)
@@ -1373,6 +1374,7 @@ módulo Procesos
         variable i: nat32
         h := actual()
         p := puntero(h.proceso)
+        si traza_señales y p.saliendo = 0 entonces traza_acaba(p, código, señal) fin
         b := toma(dirección(p.h_cerrojo))
         si p.saliendo = 0 entonces
             p.saliendo := 1
@@ -1572,6 +1574,117 @@ módulo Procesos
         devolver falso
     fin
 
+    ; [0.14.1] «traza=senales» (docs/64/HISPA-64.md, sección 53): por el puerto
+    ; serie, cada señal que se manda (quién, a quién), cada programa cerrado
+    ; por una señal sin función y cada programa que acaba (su código y su
+    ; señal), con las últimas llamadas al sistema suyas que dieron error. Para
+    ; ver por qué se cierra solo un programa que no dice nada (el Navegador).
+    público variable traza_señales: bool
+    constante N_FALLOS = 1024
+    variable fl_pid: arreglo [N_FALLOS] de nat64
+    variable fl_tid: arreglo [N_FALLOS] de nat64
+    variable fl_n: arreglo [N_FALLOS] de nat64
+    variable fl_a1: arreglo [N_FALLOS] de nat64
+    variable fl_r: arreglo [N_FALLOS] de nat64
+    variable fl_ns: arreglo [N_FALLOS] de nat64
+    variable fl_i: nat64
+
+    ; (Sistema, con «traza=senales») la llamada n del hilo que corre ha dado
+    ; el error r: a la rueda de las últimas (sin cerrojo: es una traza; el
+    ; sitio se toma con una suma atómica)
+    público función apunta_fallo(p: puntero a Proceso, n: nat64, a1: nat64, r: nat64)
+        variable i: nat32
+        i := nat32(suma_atómica(dirección(fl_i), 1) mod N_FALLOS)
+        fl_pid[i] := p.id
+        fl_tid[i] := actual().tid
+        fl_n[i] := n
+        fl_a1[i] := a1
+        fl_r[i] := r
+        fl_ns[i] := ahora_ns()
+    fin
+
+    ; (con el cerrojo de la consola) las últimas llamadas con error del proceso pid
+    función dice_fallos(pid: nat64)
+        variable k, i, n: nat32
+        variable fin_: nat64
+        fin_ := fl_i
+        n := 0
+        k := 0
+        mientras k < N_FALLOS y n < 40 hacer
+            i := nat32((fin_ + N_FALLOS * 2 - 1 - nat64(k)) mod N_FALLOS)
+            si fl_pid[i] = pid y fl_n[i] <> 0 entonces
+                escribir("[señales]   hace ", (ahora_ns() - fl_ns[i]) div 1000000, " ms, el hilo ", fl_tid[i], ": la llamada ", fl_n[i] - 1, " (", fl_a1[i], ") dio ", ent64(fl_r[i]), "\n")
+                n := n + 1
+            fin
+            k := k + 1
+        fin
+    fin
+
+    función traza_manda(q: puntero a Proceso, s: nat64, tid: nat64)
+        variable b: nat64
+        variable h: puntero a Hilo
+        variable yo_: puntero a Proceso
+        si s = 0 o s = SIGCHLD entonces devolver fin
+        h := actual()
+        yo_ := puntero(h.proceso)
+        b := toma_atento(dirección(cerrojo_consola))
+        si yo_ = nulo entonces
+            escribir("[señales] el núcleo manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, "/", tid, ")\n")
+        sino
+            escribir("[señales] ", dirección(yo_.nombre[0]), " (", yo_.id, "/", h.tid, ") manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, "/", tid, ")\n")
+        fin
+        suelta(dirección(cerrojo_consola), b)
+    fin
+
+    ; el proceso p acaba (el hilo que corre es suyo): su código y su señal
+    función traza_acaba(p: puntero a Proceso, código: nat64, señal: nat64)
+        variable b: nat64
+        variable h: puntero a Hilo
+        h := actual()
+        b := toma_atento(dirección(cerrojo_consola))
+        escribir("[señales] acaba ", dirección(p.nombre[0]), " (", p.id, ", de ", p.padre, "; el hilo ", h.tid, "): código ", código yb 255, ", señal ", señal)
+        si h.llam_n <> 0 entonces escribir(", en la llamada ", h.llam_n - 1, " (", h.llam_a1, ")") fin
+        escribir("\n")
+        si señal <> 0 o código yb 255 <> 0 entonces dice_fallos(p.id) fin
+        suelta(dirección(cerrojo_consola), b)
+    fin
+
+    ; [0.14.1] («traza=hilos», con «estado=N»: Estado64) qué hace cada hilo de
+    ; cada programa: su estado (1 listo, 2 corriendo, 3 durmiendo), la llamada
+    ; al sistema en la que está y sus tres primeros argumentos, sus señales
+    ; pendientes y bloqueadas y las pendientes del proceso. Para ver dónde se
+    ; ha quedado un programa que no acaba.
+    público variable traza_hilos: bool          ; «traza=hilos»
+    público función dice_hilos()
+        variable b: nat64
+        variable i, k: nat32
+        variable q: puntero a Proceso
+        variable t: puntero a Hilo
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 entonces
+                    k := 0
+                    mientras k < MAX_HILOS hacer
+                        si q.hilos[k] <> 0 entonces
+                            t := puntero(q.hilos[k])
+                            si t.llam_n <> 0 entonces
+                                escribir("HILO ", dirección(q.nombre[0]), " pid=", q.id, " tid=", t.tid, " estado=", t.estado, " llamada=", t.llam_n - 1, " (", t.llam_a1, ", ", t.llam_a2, ", ", t.llam_a3, ") pend=", t.s_pend, " masc=", t.s_másc, " pend_proc=", q.s_pend, " espera=", t.en_espera, " interrumpible=", t.interrumpible, " vista=", t.s_vista, "\n")
+                            sino
+                                escribir("HILO ", dirección(q.nombre[0]), " pid=", q.id, " tid=", t.tid, " estado=", t.estado, " en el programa; pend=", t.s_pend, " masc=", t.s_másc, " pend_proc=", q.s_pend, "\n")
+                            fin
+                        fin
+                        k := k + 1
+                    fin
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+    fin
+
     ; (con h_cerrojo de p) SIGKILL: todos sus hilos acaban
     público variable dice_al_matar: bool        ; [etapa 10 h] «trazamata»: con SIGKILL, dónde estaba cada hilo
 
@@ -1592,6 +1705,9 @@ módulo Procesos
                 fin
                 i := i + 1
             fin
+        fin
+        si traza_señales y p.saliendo = 0 entonces
+            escribir("[señales] ", dirección(p.nombre[0]), " (", p.id, ") acaba por la señal ", s, " que le han mandado\n")
         fin
         si p.saliendo = 0 entonces
             p.saliendo := 1
@@ -1654,6 +1770,7 @@ módulo Procesos
     público función señala_me(s: nat64)
         variable h: puntero a Hilo
         h := actual()
+        si traza_señales y h.proceso <> 0 entonces traza_manda(puntero(h.proceso), s, h.tid) fin
         si h.proceso <> 0 entonces señala_hilo_(puntero(h.proceso), h, s, 0x80, 0) fin
     fin
 
@@ -1681,6 +1798,7 @@ módulo Procesos
                     ; ([etapa 13] solo a los suyos, si no es uid 0)
                     si puede_señalar(yo_, q) entonces
                         hay := cierto
+                        si traza_señales entonces traza_manda(q, s, 0) fin
                         si s <> 0 entonces señala_proceso_(q, s, 0, yo_.id) fin
                     sino
                         negado := cierto
@@ -1718,7 +1836,10 @@ módulo Procesos
                             si t.tid = tid entonces
                                 hay := cierto
                                 si no puede_señalar(yo_, q) entonces negado := cierto      ; [etapa 13]
-                                sino si s <> 0 entonces señala_hilo_(q, t, s, nob nat64(5), yo_.id) fin      ; SI_TKILL (-6)
+                                sino si s <> 0 entonces
+                                    si traza_señales entonces traza_manda(q, s, tid) fin
+                                    señala_hilo_(q, t, s, nob nat64(5), yo_.id)      ; SI_TKILL (-6)
+                                fin
                                 romper
                             fin
                         fin
@@ -1746,6 +1867,9 @@ módulo Procesos
             si tabla[i] <> 0 entonces
                 q := puntero(tabla[i])
                 si q.terminado = 0 y (g = 0 o q.grupo = g) entonces
+                    si traza_señales entonces
+                        escribir("[señales] la terminal manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, ")\n")
+                    fin
                     señala_proceso_(q, s, 0x80, 0)          ; SI_KERNEL
                     n := n + 1
                 fin
@@ -1774,11 +1898,53 @@ módulo Procesos
 
     ; (lo que miran las esperas de las llamadas al sistema) ¿hay que dejar de
     ; esperar? (antes de la etapa 7: p.matar <> 0)
+    ; [0.14.1] Una vez que dice «sí» a un hilo, lo sigue diciendo hasta que
+    ; acaba su llamada al sistema (h.s_vista; lo quitan Sistema, al entrar, y
+    ; antes_de_volver). Una señal mandada al PROCESO está pendiente para todos
+    ; sus hilos y se la lleva el primero que vuelve al programa: las esperas
+    ; preguntan dos veces («¿salgo del bucle?» y, fuera, «¿ha sido por una
+    ; señal?»), y si entre las dos otro hilo se la llevaba, la segunda decía
+    ; «no» y la llamada volvía como si hubiera acabado bien: poll, select y
+    ; epoll_wait sin plazo, con 0. Así se cerraba solo el Navegador (el hilo del
+    ; Hub de Ladybird que espera a que acabe la interfaz, con poll sin plazo
+    ; sobre su pidfd: un 0 es «ha acabado», y a los 10 s cierra el Hub),
+    ; docs/64/HISPA-64.md, sección 53. Si al volver no hay señal para él, la
+    ; llamada se repite (ERESTARTSYS, ERESTARTNOHAND) o da EINTR.
+    público variable señal_vieja: bool          ; «prueba=senalvieja»: como antes (para ver el fallo con MSENALES)
+    público variable desdichas: nat64           ; las veces que, sin esto, se habría desdicho
+
     público función interrumpido(p: puntero a Proceso): bool
         variable h: puntero a Hilo
         h := actual()
         si h.proceso <> nat64(p) entonces devolver p.matar <> 0 fin
-        devolver hay_señal(p, h)
+        si h.s_vista <> 0 y no señal_vieja entonces
+            si no hay_señal(p, h) entonces suma_atómica(dirección(desdichas), 1) fin
+            devolver cierto
+        fin
+        si hay_señal(p, h) entonces
+            h.s_vista := 1
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    ; (después de un «interrumpido» que ha dicho sí, y en un sitio donde aún se
+    ; puede seguir esperando: nanosleep) ¿sigue habiendo una señal para este
+    ; hilo? Si otro hilo se la ha llevado, no: lo apuntado se borra y quien
+    ; llama sigue esperando (antes, nanosleep volvía con EINTR sin que este
+    ; hilo hubiera atendido nada; en Linux se repite con lo que quedaba)
+    público función sigue_la_señal(p: puntero a Proceso): bool
+        variable h: puntero a Hilo
+        h := actual()
+        si h.proceso <> nat64(p) entonces devolver p.matar <> 0 fin
+        si hay_señal(p, h) entonces devolver cierto fin
+        h.s_vista := 0
+        devolver falso
+    fin
+
+    ; (Sistema, al entrar en cada llamada) lo de la llamada anterior, fuera
+    público función llamada_nueva(h: puntero a Hilo)
+        h.s_vista := 0
     fin
 
     ; [etapa 7] (para dormir en una espera de la que saca una señal) pone y
@@ -1955,6 +2121,8 @@ módulo Procesos
         ; sus registros de x87, SSE y AVX, los de empezar
         pon_fpu(plantilla)
         suma_atómica(dirección(señales_entregadas), 1)
+        ; [0.14.1] («traza=senales») qué hilo la recibe con su función (en la rueda: la llamada 1000 + señal)
+        si traza_señales entonces apunta_fallo(p, 1000 + s + 1, info >> 32, 0) fin
         devolver cierto
     fin
 
@@ -1969,6 +2137,11 @@ módulo Procesos
             escribir("ha recibido la señal ", s, " de un fallo y no se ha podido atender (la tenía bloqueada o ignorada).\n")
             suelta(dirección(cerrojo_consola), b)
             suma_atómica(dirección(cerrados_por_fallo), 1)
+        fin
+        si traza_señales entonces
+            b := toma_atento(dirección(cerrojo_consola))
+            escribir("[señales] ", dirección(p.nombre[0]), " (", p.id, "/", h.tid, ") recibe la señal ", s, " sin función que la atienda: se cierra\n")
+            suelta(dirección(cerrojo_consola), b)
         fin
         sal(0, s)
     fin
@@ -1987,6 +2160,7 @@ módulo Procesos
         h := actual()
         p := puntero(h.proceso)
         si p = nulo entonces devolver fin
+        h.s_vista := 0                  ; [0.14.1] (interrumpido: la llamada ha acabado)
         mientras cierto hacer
             si p.saliendo <> 0 entonces sal_hilo(0) fin
             si p.solo <> 0 y p.solo <> h.tid entonces sal_hilo(0) fin

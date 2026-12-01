@@ -23,7 +23,7 @@
 ; =============================================================================
 módulo Hora64
 
-    importar Reloj64, Vdso64
+    importar Cifras64, Es64, Cerrojo, Reloj64, Vdso64, Hilos64, Sinc64
 
     público variable zona_tz: arreglo [64] de byte     ; la de POSIX (la variable TZ)
     público variable zona_nombre: arreglo [40] de byte
@@ -32,6 +32,30 @@ módulo Hora64
     público variable cmos_quieto: bool          ; [etapa 10] «cmos=quieto»: no se escribe en el CMOS
     público variable cmos_escrito: nat64        ; cuántas veces se ha escrito
     variable desfase: ent64                     ; real (ns desde 1970, UTC) = ahora_ns() + desfase
+    ; [0.14.1] la relación con el CMOS (docs/64/HISPA-64.md, sección 53): el
+    ; hilo «hora» la mide en un cambio de segundo del CMOS (lo único del CMOS
+    ; que se sabe con más finura que un segundo). Con ella, al volver de S3 la
+    ; hora es «el CMOS + D» (no «la de antes + los segundos enteros dormidos»,
+    ; que se iba hasta un segundo cada vez, y se acumulaba).
+    variable hora_cerrojo: nat64                ; desfase, d_cmos, d_vale, borde_pide y cambios
+    variable d_cmos: ent64                      ; D = real − CMOS (ns), medida en un borde; el CMOS, tal cual
+                                                ; (segundos_unix: sin la zona; así el cambio de hora de
+                                                ; verano con el CMOS en la hora local no la toca)
+    variable d_vale: bool
+    variable cambios: nat64                     ; cada vez que ponen la hora o se vuelve de S3 (un borde buscado a medias no vale)
+    variable borde_pide: nat32                  ; lo que hará el hilo «hora» en el próximo borde
+    constante B_MIDE = 0                        ; mirar si D sigue siendo la que es (cada 5 minutos)
+    constante B_ASIENTA = 1                     ; al arrancar: la hora, al CMOS en su borde (hasta 1 s adelante)
+    constante B_NUEVA = 2                       ; han puesto la hora (y el CMOS): D, otra vez
+    constante B_VUELVE = 3                      ; de vuelta de S3: la hora, al CMOS + D en su borde
+    variable suceso_hora: Suceso
+    variable hilo_hora_va: bool
+    público variable traza_hora: bool           ; «hora=traza»: lo que hace el hilo «hora», por el puerto serie
+    público variable hora_vieja: bool           ; «hora=vieja»: como antes del 0.14.1 (para ver el fallo: suma segundos enteros)
+    público variable bordes_bien, bordes_mal: nat64
+    público variable último_salto: ent64        ; lo que se adelantó la hora en el último borde (ns)
+    constante MS = 1000000
+    constante SEG = 1000000000
     ; la zona, ya leída
     variable std_este, dst_este: ent64          ; segundos al este de UTC (Madrid: 3600 y 7200)
     variable con_dst: bool
@@ -319,10 +343,17 @@ módulo Hora64
 
     ; pone la hora (clock_settime, settimeofday)
     público función pon_real_ns(ns: nat64)
-        desfase := ent64(ns) - ent64(ahora_ns())
-        vdso_al_día(nat64(desfase))                  ; [etapa 10 f]
+        variable b: nat64
+        b := toma(dirección(hora_cerrojo))
+        pon_desfase(ent64(ns) - ent64(ahora_ns()))   ; ([etapa 10 f] y el vDSO)
         puesta_veces := puesta_veces + 1
+        ; [0.14.1] la relación con el CMOS ya no vale: el hilo «hora» la mide otra vez
+        cambios := cambios + 1
+        d_vale := falso
+        borde_pide := B_NUEVA
+        suelta(dirección(hora_cerrojo), b)
         a_cmos()
+        si hilo_hora_va entonces señala(dirección(suceso_hora)) fin
     fin
 
     ; [etapa 10] la hora de ahora, al CMOS (redondeada al segundo más cercano)
@@ -343,15 +374,198 @@ módulo Hora64
         cmos_escrito := cmos_escrito + 1
     fin
 
-    ; [etapa 10] ¿cuánto va el CMOS por delante del reloj (segundos)?
-    público función desvío_cmos(): ent64
+    ; [0.14.1] la hora del CMOS en segundos de UTC desde 1970 (si va en la
+    ; hora local, menos lo que va la zona; en la hora que se repite al pasar al
+    ; invierno, se toma la de verano)
+    público función cmos_utc_s(): ent64
         variable c: ent64
         c := ent64(segundos_unix())
         si cmos_local entonces
             c := c - std_este
             si de_verano(c - (dst_este - std_este)) entonces c := c - (dst_este - std_este) fin
         fin
-        devolver c - ent64(real_s())
+        devolver c
+    fin
+
+    ; [etapa 10] ¿cuánto va el CMOS por delante del reloj (segundos)?
+    público función desvío_cmos(): ent64
+        devolver cmos_utc_s() - ent64(real_s())
+    fin
+
+    ; ---- [0.14.1] el hilo «hora»: los bordes del segundo del CMOS ----
+    ; Espera al próximo cambio de segundo del CMOS mirándolo cada 10 ms. En
+    ; «m», el monótono del borde (el punto medio entre la última lectura con el
+    ; segundo de antes y la primera con el nuevo); en «c», los segundos del CMOS
+    ; recién cambiado (tal cual: segundos_unix) y en «cu» los de UTC
+    ; (cmos_utc_s); en «holgura», lo que hay entre esas dos lecturas
+    ; (ns: el borde se sabe con la mitad de eso). Falso si no vale: el hilo no ha
+    ; corrido a tiempo (más de 40 ms entre las dos), el CMOS no avanza, o han
+    ; puesto la hora (o se ha suspendido) mientras tanto.
+    función borde(ref m: nat64, ref c: ent64, ref cu: ent64, ref holgura: nat64): bool
+        variable s0, s1: nat32
+        variable t0, t1, ini, cam: nat64
+        cam := cambios
+        s0 := segundo_cmos()
+        t0 := ahora_ns()
+        ini := t0
+        mientras ahora_ns() - ini < 1500 * MS hacer
+            duerme_ms(10)
+            t1 := ahora_ns()
+            s1 := segundo_cmos()
+            si s1 <> s0 entonces
+                c := ent64(segundos_unix())
+                cu := cmos_utc_s()
+                si segundo_cmos() <> s1 o cambios <> cam o ahora_ns() - t0 > 40 * MS entonces devolver falso fin
+                m := t0 + (t1 - t0) div 2
+                holgura := ahora_ns() - t0
+                devolver cierto
+            fin
+            t0 := ahora_ns()
+            si cambios <> cam entonces devolver falso fin
+        fin
+        devolver falso
+    fin
+
+    ; (con hora_cerrojo) el desfase nuevo, y el vDSO al día
+    función pon_desfase(d: ent64)
+        desfase := d
+        vdso_al_día(nat64(desfase))
+    fin
+
+    ; el borde (m, c), a lo que se haya pedido; falso si mientras se buscaba han
+    ; puesto la hora o se ha suspendido (se busca otro)
+    función aplica_borde(m: nat64, c: ent64, cu: ent64, holgura: nat64, cam: nat64): bool
+        variable b: nat64
+        variable real_m, nueva, salto: ent64
+        variable qué: nat32
+        b := toma(dirección(hora_cerrojo))
+        si cambios <> cam entonces
+            suelta(dirección(hora_cerrojo), b)
+            devolver falso
+        fin
+        qué := borde_pide
+        borde_pide := B_MIDE
+        real_m := ent64(m) + desfase                ; la hora real que el reloj daba en el borde
+        nueva := real_m - c * SEG                   ; la D de ahora
+        salto := 0
+        si qué = B_ASIENTA entonces
+            ; la hora se tomó del CMOS en segundos enteros (hasta 1 s atrasada): en su sitio
+            salto := cu * SEG - real_m
+            si salto > 0 y salto < 1500 * MS y puesta_veces = 0 entonces
+                pon_desfase(desfase + salto)
+                d_cmos := nueva + salto
+            sino
+                salto := 0
+                d_cmos := nueva
+            fin
+            d_vale := cierto
+        sino si qué = B_VUELVE y d_vale entonces
+            ; de vuelta de S3: la hora provisional era «los segundos enteros del
+            ; CMOS + D» (hasta 1 s atrasada): ahora, la justa. Nunca hacia atrás
+            ; (lo poco que pueda salir negativo es el error de medir el borde).
+            salto := d_cmos - nueva
+            si salto > 0 y salto < 1500 * MS entonces
+                pon_desfase(desfase + salto)
+            sino si salto <= 0 - 100 * MS o salto >= 1500 * MS entonces
+                ; (no casa: el CMOS ha cambiado por su cuenta; D, la de ahora)
+                d_cmos := nueva
+                salto := 0
+            sino
+                salto := 0
+            fin
+        sino si qué = B_NUEVA o no d_vale entonces
+            d_cmos := nueva
+            d_vale := cierto
+        sino
+            ; cada 5 minutos: el reloj del núcleo y el CMOS se separan despacio
+            ; (dos cuarzos); D se cambia solo si se ha ido 50 ms (medirla cada
+            ; vez acumularía el error de cada medida)
+            si nueva - d_cmos > 50 * MS o d_cmos - nueva > 50 * MS entonces d_cmos := nueva fin
+        fin
+        último_salto := salto
+        suelta(dirección(hora_cerrojo), b)
+        bordes_bien := bordes_bien + 1
+        si traza_hora o (qué = B_VUELVE y salto <> 0) entonces
+            escribir("Hora: el borde del segundo del CMOS (±", holgura div (2 * MS), " ms)")
+            si qué = B_ASIENTA entonces escribir(", al arrancar") fin
+            si qué = B_VUELVE entonces escribir(", de vuelta de suspender") fin
+            si qué = B_NUEVA entonces escribir(", con la hora recién puesta") fin
+            escribir(": la hora, ", salto div MS, " ms adelante; del CMOS va a ", d_cmos div MS, " ms; ahora, ", real_ns() div MS, " ms de 1970\n")
+        fin
+        devolver cierto
+    fin
+
+    función hilo_hora(nada: nat64)
+        variable m, holgura, cam: nat64
+        variable c, cu: ent64
+        variable i: nat32
+        mientras cierto hacer
+            ; (hasta que salga un borde limpio: con el equipo muy cargado el hilo
+            ; puede no correr a tiempo; un minuto como mucho, y a los 5, otra vez)
+            i := 0
+            mientras i < 60 hacer
+                cam := cambios
+                si borde(m, c, cu, holgura) entonces
+                    si aplica_borde(m, c, cu, holgura, cam) entonces romper fin
+                sino
+                    bordes_mal := bordes_mal + 1
+                fin
+                i := i + 1
+            fin
+            espera_plazo(dirección(suceso_hora), nat64(300) * SEG)
+            rearma(dirección(suceso_hora))
+        fin
+    fin
+
+    ; (Hispa64, con los hilos en marcha) el hilo «hora»; sin CMOS, nada
+    público función prepara_hilo_hora()
+        si hora_vieja o hilo_hora_va o no hay_cmos() entonces devolver fin
+        borde_pide := B_ASIENTA
+        si crea(nat64(dirección(hilo_hora)), 0, "hora", NORMAL, CUALQUIERA) <> nulo entonces hilo_hora_va := cierto fin
+    fin
+
+    ; (Suspende64, sin interrupciones y con los demás procesadores parados; el
+    ; monótono ya está otra vez en lo de antes de dormir) de vuelta de S3: c0 y
+    ; c1, el CMOS (segundos_unix, tal cual) al dormir y ahora. La hora, provisional: el CMOS
+    ; de ahora + D (c1 va truncado: hasta 1 s atrasada; nunca menos que antes de
+    ; dormir); el hilo «hora» la deja justa en el próximo borde (después_de_s3).
+    ; Sin D (acaban de poner la hora, o no hay hilo), como antes: los segundos
+    ; enteros dormidos. No escribe en el CMOS: es el que manda.
+    público función tras_dormir(c0: ent64, c1: ent64)
+        variable r0, prov: ent64
+        r0 := ent64(real_ns())
+        prov := r0
+        si c1 > c0 entonces prov := r0 + (c1 - c0) * SEG fin
+        cambios := cambios + 1
+        si hilo_hora_va y d_vale entonces
+            ; (¿casa D con lo de antes de dormir? r0 − c0 es D con hasta 1 s de
+            ; más —o de menos, si se duerme otra vez antes de que el hilo haya
+            ; dejado justa la hora de la vez anterior—: si no, el CMOS o la
+            ; hora han cambiado sin pasar por aquí)
+            si (r0 - c0 * SEG) - d_cmos > 0 - 1500 * MS y (r0 - c0 * SEG) - d_cmos < 2 * SEG entonces
+                prov := c1 * SEG + d_cmos
+                si prov < r0 entonces prov := r0 fin
+            sino
+                d_vale := falso
+            fin
+        fin
+        desfase := prov - ent64(ahora_ns())
+        vdso_al_día(nat64(desfase))
+        borde_pide := B_VUELVE
+    fin
+
+    ; ¿le queda al hilo «hora» dejar justa la hora (tras arrancar, volver de S3 o ponerla)?
+    público función hora_pendiente(): bool
+        devolver hilo_hora_va y borde_pide <> B_MIDE
+    fin
+
+    público función d_cmos_ms(): ent64
+        devolver d_cmos div MS
+    fin
+
+    ; (Suspende64, ya con todos los procesadores) que el hilo «hora» busque el borde
+    público función después_de_s3()
+        si hilo_hora_va entonces señala(dirección(suceso_hora)) fin
     fin
 
     ; [etapa 10] /etc/localtime: TZif de la versión 2 (RFC 8536) en d (caben
@@ -460,13 +674,7 @@ módulo Hora64
         cmos_local := no cmos_utc
         cmos_quieto := quieto
         c := 0
-        si hay_cmos() entonces c := ent64(segundos_unix()) fin
-        si cmos_local entonces
-            ; (la hora local del CMOS menos lo que va la zona; en la hora que se
-            ; repite al pasar al invierno, se toma la de verano)
-            c := c - std_este
-            si de_verano(c - (dst_este - std_este)) entonces c := c - (dst_este - std_este) fin
-        fin
+        si hay_cmos() entonces c := cmos_utc_s() fin
         desfase := c * 1000000000 - ent64(ahora_ns())
         vdso_al_día(nat64(desfase))                  ; [etapa 10 f]
     fin

@@ -1881,7 +1881,12 @@ módulo Sistema
         sino
             límite := ahora + d
         fin
-        si no duerme_hasta(p, límite) entonces devolver 0 fin
+        ; ([0.14.1] si la señal que lo ha despertado se la ha llevado otro hilo
+        ; del proceso, sigue durmiendo hasta su hora: Procesos.sigue_la_señal)
+        mientras cierto hacer
+            si no duerme_hasta(p, límite) entonces devolver 0 fin
+            si sigue_la_señal(p) entonces romper fin
+        fin
         ; (interrumpido)
         si v_resto <> 0 y marcas_ yb 1 = 0 entonces
             ahora := ahora_ns()
@@ -2074,6 +2079,10 @@ módulo Sistema
             si listos > 0 o ahora_ns() >= límite o interrumpido(p) entonces romper fin
             espera_hasta(p, g0, lt, tubos_)
         fin
+        ; [0.14.1] («traza=senales») un poll de un solo descriptor que acaba (el de
+        ; quien espera a que acabe un proceso por su pidfd): con qué (fds[0]: el
+        ; descriptor, lo pedido << 32 y lo listo << 48) y cuántos
+        si traza_señales y n = 1 y listos > 0 entonces apunta_fallo(p, 7 + 1, fds[0], nat64(listos)) fin
         si listos = 0 y interrumpido(p) entonces devolver ERESTARTNOHAND fin
         devolver listos
     fin
@@ -2169,6 +2178,13 @@ módulo Sistema
             si listos > 0 o ahora_ns() >= límite o interrumpido(p) entonces romper fin
             espera_hasta(p, g0, lt, tubos_)
         fin
+        ; [0.14.1] Interrumpido sin nada listo: se vuelve SIN tocar los conjuntos
+        ; del programa (como Linux: «out_nofds»). Antes se dejaban vacíos y
+        ; después se devolvía ERESTARTNOHAND: si no había función que atender
+        ; (SIGCHLD sin función, o una señal del proceso que se lleva otro hilo),
+        ; la llamada se repetía con los conjuntos ya vacíos y, sin plazo,
+        ; esperaba para siempre a ningún descriptor (lo cazó MSENALES)
+        si listos = 0 y interrumpido(p) entonces devolver ERESTARTNOHAND fin
         k := 0
         mientras k < SEL_PAL hacer
             e[k] := 0
@@ -2185,7 +2201,6 @@ módulo Sistema
                 si no copia_a(p, ve, nat64(dirección(e[0])), largo) entonces devolver EFAULT fin
             fin
         fin
-        si listos = 0 y interrumpido(p) entonces devolver ERESTARTNOHAND fin
         devolver listos
     fin
 
@@ -2710,6 +2725,7 @@ módulo Sistema
         suma_atómica(dirección(llamadas), 1)
         t0 := tsc()                         ; [etapa 10 f] (las medidas: «medidas»)
         h.llam_n := n + 1                   ; [etapa 10 h] (para «trazamata»)
+        llamada_nueva(h)                    ; [0.14.1] (Procesos.interrumpido)
         h.llam_a1 := a1
         h.llam_a2 := a2
         h.llam_a3 := a3
@@ -3018,6 +3034,16 @@ módulo Sistema
         si usa entonces deja_fd(p, a1, gen) fin
         ; [etapa 10 g] «traza=rutas»: lo que un programa busca y no está (para ver qué le falta)
         si traza_rutas y r < 0 y r <> -11 entonces traza_ruta(p, n, a1, a2, r) fin
+        ; [0.14.1] «traza=senales»: las últimas llamadas con error de cada programa
+        ; (sin EAGAIN, ETIMEDOUT de las esperas, ni las que se repiten por una señal)
+        si traza_señales entonces
+            si r < 0 y r >= -4095 y r <> -11 y r <> -110 y r <> -512 y r <> -514 entonces
+                apunta_fallo(p, n + 1, a1, nat64(r))
+            sino si n = 434 o n = 62 o n = 424 o (n = 7 y a2 = 1 y r < 0) entonces
+                ; (pidfd_open, kill y pidfd_send_signal, salgan como salgan; y el poll de uno, interrumpido)
+                apunta_fallo(p, n + 1, a1, nat64(r))
+            fin
+        fin
         h.llam_n := 0
         si traza_prog[0] <> 0 entonces
             si mismo_nombre(dirección(p.nombre[0]), dirección(traza_prog[0])) entonces
