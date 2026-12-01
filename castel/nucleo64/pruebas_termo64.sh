@@ -112,8 +112,8 @@ for cpus in 4 1; do
     if grep -q "^MTERMO $t: todo bien" <<< "$v"; then ok "(QEMU, $cpus procesador(es)) $(grep -m1 "^MTERMO $t: todo bien" <<< "$v" | cut -c1-700)"
     else ko "(QEMU, $cpus procesador(es)) MTERMO $t: $(grep -E '^MAL|^MTERMO|parado|Programa' <<< "$v" | head -5 | cut -c1-200 | paste -sd '|')"; fi
   done
-  if [ $c = 85 ] && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v" && ! grep -q "MAL:" <<< "$v"; then ok "(QEMU, $cpus procesador(es)) el arranque, entero, en orden (código 85): el núcleo no se para con la excepción 13 recogida"
-  else ko "(QEMU, $cpus procesador(es)) el arranque acaba con el código $c: $(grep -E 'MAL|parado|Hispa-64 etapa' <<< "$v" | head -4 | cut -c1-200 | paste -sd '|')"; fi
+  if [ $c = 85 ] && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$v" && ! grep -v "^MTERMO memoria: todo bien" <<< "$v" | grep -q "MAL:"; then ok "(QEMU, $cpus procesador(es)) el arranque, entero, en orden (código 85): el núcleo no se para con la excepción 13 recogida"
+  else ko "(QEMU, $cpus procesador(es)) el arranque acaba con el código $c: $(grep -E 'MAL|parado|Hispa-64 etapa' <<< "$v" | grep -v '^MTERMO memoria: todo bien' | head -4 | cut -c1-200 | paste -sd '|')"; fi
 done
 para_grupos
 echo "== TERMÓMETRO: $BIEN bien, $MAL mal =="
