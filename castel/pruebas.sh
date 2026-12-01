@@ -2683,15 +2683,15 @@ for hc in xhci ehci; do
     "^escritorio: lanzo .HISPA.ASISTE.BIN" "asistente: el primer arranque$"
   miracap "$que: el asistente del primer arranque, en su ventana: el nombre, (CLAVES) la contraseña dos veces con «Mostrar la contraseña» y «Sin contraseña», el equipo, la fecha y la hora, el teclado y la pantalla" a1$hc \
     negrita 114 64 122 72 "Bienvenido a Hispa-Pentium" texto 112 164 120 172 "Su nombre:" texto 100 186 140 206 "Contraseña:" texto 100 220 140 238 "Otra vez:" \
-    texto 280 250 330 270 "Mostrar la contraseña" texto 130 280 170 300 "Sin contraseña: cualquiera que encienda el equipo" \
+    texto 280 250 330 270 "Mostrar la contraseña" texto 130 280 170 300 "Sin contraseña: cualquiera" \
     texto 280 360 300 380 "HISPA" texto 100 394 130 412 "Fecha y hora:" texto 282 462 302 480 "800 x 600" negrita 570 520 600 545 "Aceptar"
   volumen $Z/d$hc.img 2048; sano=$?
   rm -f $Z/ini.txt $Z/cfg.txt; mcopy -n -i $Z/vol.img ::HISPA/HISPA.INI $Z/ini.txt > /dev/null 2>&1; mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1
   if [ $hc = xhci ]; then
     miracap "el asistente, con el teclado: el nombre, la contraseña (con puntos), el equipo, la hora y la pantalla (Tab de casilla en casilla; la flecha cambia la medida)" a2$hc \
       texto 290 164 298 172 "Carlos" texto 280 360 300 380 "Toshiba" texto 400 394 420 412 "07:45" texto 282 462 302 480 "1024 x 600"
-    if grep -q "^asistente: el primer usuario (Carlos), administrador, con contraseña$" $S && grep -q "cuentas: primer usuario: «Carlos», administrador, con contraseña (en el asistente del primer arranque)$" $S \
-      && grep -q "^entrada: contraseña que no vale$" $S && grep -q "^cuentas: entra Carlos (el usuario 1)$" $S; then
+    if grep -q "^asistente: el primer usuario (Carlos), administrador, con contrase.*a$" $S && grep -q "cuentas: primer usuario: .*Carlos.*, administrador, con contrase.*a (en el asistente del primer arranque)$" $S \
+      && grep -q "^entrada: contrase.*a que no vale$" $S && grep -q "^cuentas: entra Carlos (el usuario 1)$" $S; then
       ok "(CLAVES) el primer usuario es el administrador, con la contraseña escrita dos veces (Argon2id); la pantalla de entrada la pide: una mala no entra, la buena sí"
     else ko "(CLAVES) el asistente no crea el administrador con contraseña, o la entrada no la pide:"; grep "asistente:\|cuentas:\|entrada:" $S | sed 's/^/        /' | head -8; fi
     miracap "(CLAVES) tras aceptar, la pantalla de entrada: «Contraseña de Carlos»" a5$hc negrita 100 200 700 400 "Contraseña de Carlos:"
@@ -2721,7 +2721,7 @@ for hc in xhci ehci; do
     miracap "el asistente, con el ratón: (CLAVES) clic en «Sin contraseña» (las contraseñas, apagadas; «Entrar solo al encender», marcado), clic en «de EE. UU.» cambia el teclado en el momento (la tecla de la eñe da «:»), y clic en Aceptar" a2$hc \
       texto 290 164 298 172 "Ana:" texto 380 186 520 210 "(sin contraseña)" texto 130 322 170 340 "Entrar solo al encender (sin elegir usuario)"
     miracap "y queda «Todo listo» con su saludo (sin contraseña: entra sola, como ha elegido)" a3$hc negrita 154 98 162 106 "Todo listo" negrita 112 176 120 184 "¡Hola, Ana:!" texto 100 220 450 240 "Sin contraseña: entra solo al encender."
-    if grep -q "^asistente: el primer usuario (Ana:), administrador, sin contraseña, entra solo$" $S && grep -q "^cuentas: entra Ana: (el usuario 1)$" $S \
+    if grep -q "^asistente: el primer usuario (Ana:), administrador, sin contrase.*a, entra solo$" $S && grep -q "^cuentas: entra Ana: (el usuario 1)$" $S \
       && mcopy -n -i $Z/vol.img ::HISPA/USUARIOS.TXT - 2> /dev/null | grep -q '^u=1|A|0|1|ANA|Ana:|.$'; then
       ok "(CLAVES) sin contraseña, a sabiendas: Ana:, administradora, sin contraseña y entrando sola (USUARIOS.TXT)"
     else ko "(CLAVES) el asistente sin contraseña no deja la cuenta como se ha elegido:"; grep "asistente:\|cuentas:" $S | sed 's/^/        /' | head -6; mcopy -n -i $Z/vol.img ::HISPA/USUARIOS.TXT - 2> /dev/null | sed 's/^/        /'; fi

@@ -419,10 +419,10 @@ else
 # 6a. con el escritorio y el teclado de verdad: el nombre, Bloq Mayús, dos contraseñas distintas,
 # «Mostrar la contraseña», la buena (con ñ, \ y @: el teclado español), y la pantalla de entrada
 CAPTURAS=$X ESCRIBE=1 SATA=$X/pa.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":captura pa1" ":escribe Toñi" ":tecla tab" ":tecla caps_lock" ":pausa 1" ":captura pa2" ":tecla caps_lock" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":raton 790 590" ":pausa 1" ":captura pa1" ":escribe Toñi" ":tecla tab" ":tecla caps_lock" ":pausa 1" ":captura pa2" ":tecla caps_lock" \
   ":escribe ñ\\@clave1" ":tecla tab" ":escribe ñ\\@clave2" ":tecla ret" ":pausa 2" ":captura pa3" ":escribe ñ\\@clave1" ":tecla tab" ":tecla spc" ":pausa 1" ":captura pa4" \
   ":tecla ret" ":pausa 12" ":captura pa5" ":escribe mala" ":tecla ret" ":pausa 8" ":escribe ñ\\@clave1" ":tecla ret" ":pausa 8" ":captura pa6" > $X/pa.sal 2>&1
-tr -d '\r' < $X/pa.sal | iconv -f CP437 -t UTF-8 > $X/pa.txt 2> /dev/null
+tr -d '\r' < $X/pa.sal > $X/pa.txt
 S=$X/pa.txt
 miracap "(CLAVES) el asistente del primer arranque: el nombre, la contraseña dos veces, «Mostrar la contraseña», «Sin contraseña» (cualquiera que encienda el equipo podrá cambiarlo todo) y «Entrar solo al encender», apagado" pa1 \
   negrita 100 60 700 120 "Bienvenido a Hispa-Pentium" texto 80 150 200 300 "Contraseña:" texto 80 150 200 300 "Otra vez:" texto 250 230 450 290 "Mostrar la contraseña" \
@@ -436,7 +436,7 @@ miracap "(CLAVES) con la buena entra, y el asistente dice «Usted es el administ
 mira "(CLAVES) el asistente crea a Toñi, administradora, con contraseña (la 201, PU_PRIMERO; Argon2id); la entrada: la mala no, la buena sí" \
   "^asistente: el primer usuario (Toñi), administrador, con contraseña$" "cuentas: primer usuario: «Toñi», administrador, con contraseña (en el asistente del primer arranque)$" \
   "^asistente: guardado HISPA.INI (Toñi, HISPA)$" "^entrada: la pantalla de entrada$" "^entrada: contraseña que no vale$" "^cuentas: entra Toñi (el usuario 1)$"
-la=$(mcopy -n -i $X/pa.img ::HISPA/USUARIOS.TXT - 2> /dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 2> /dev/null | grep '^u=1|A|0|0|TOI|Toñi|argon2id' | sed 's/^.*|//')
+la=$(mcopy -n -i $X/pa.img ::HISPA/USUARIOS.TXT - 2> /dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 2> /dev/null | grep '^u=1|A|0|0|TONI|Toñi|argon2id' | sed 's/^.*|//')
 if [ -n "$la" ] && [ "$($X/argon2_prueba --resume 'ñ\@clave1' "$(echo "$la" | cut -d'$' -f4)" 12288 3)" = "$la" ] && sano $X/pa.img \
    && python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(1 if b'@clave1' in d else 0)" $X/pa.img; then
   ok "(CLAVES) desde fuera: USUARIOS.TXT con Toñi administradora (u=1|A), sin entrar sola, y su resumen es el de «ñ\\@clave1» en Linux (la ñ, la \\ y la @, bien tecleadas); ni rastro de la contraseña en el disco"
@@ -464,7 +464,7 @@ CAS
 python3 -I $AQUI/ccastel.py $X/upega.cas -o $X/upega.asm -I $N > /dev/null 2>&1 && nasm -f bin $X/upega.asm -o $X/PEGA.BIN && mcopy -i $X/pb.img $X/PEGA.BIN ::
 ESCRIBE=1 SATA=$X/pb.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Toñi" ":pausa 1" "mala" ":pausa 8" \
   "Toñi" ":pausa 1" "ñ\\@clave1" ":pausa 8" "usuarios /lista" ":pausa 2" "type \\hispa\\usuarios.log" ":pausa 1" "pega" ":pausa 2" > $X/pb.sal 2>&1
-tr -d '\r' < $X/pb.sal | iconv -f CP437 -t UTF-8 > $X/pb.txt 2> /dev/null
+tr -d '\r' < $X/pb.sal > $X/pb.txt
 S=$X/pb.txt
 mira "(CLAVES) el arranque siguiente (en texto): Toñi no entra sola; con la contraseña mala no, con la buena sí; USUARIOS /LISTA: administradora, con contraseña; y en USUARIOS.LOG" \
   "^La contraseña no es esa\.$" "^cuentas: entra Toñi (el usuario 1)$" "^  Toñi  administrador, con contraseña" "primer usuario: «Toñi», administrador, con contraseña (en el asistente del primer arranque)"
@@ -475,16 +475,17 @@ mira "(CLAVES) Ctrl+V en una casilla de contraseña: pega la primera línea del 
 cp $X/pt.img $X/pk.img
 printf 'forma_de_uso=1\r\nteclado_corrector=0\r\n' > $X/PANEL.INI; mcopy -o -i $X/pk.img $X/PANEL.INI ::HISPA/PANEL.INI
 CAPTURAS=$X ESCRIBE=1 SATA=$X/pk.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
-  ":pausa 12" ":escribetec Toñi@\\" ":pausa 1" ":captura pk1" > $X/pk.sal 2>&1
-tr -d '\r' < $X/pk.sal | iconv -f CP437 -t UTF-8 > $X/pk.txt 2> /dev/null
+  ":hasta 90 1 escritorio: modo tableta" ":pausa 4" ":captura pk0" ":escribetec Toñi@\\" ":pausa 1" ":captura pk1" > $X/pk.sal 2>&1
+tr -d '\r' < $X/pk.sal > $X/pk.txt
 S=$X/pk.txt
 mira "(CLAVES) en la tableta (sin teclado de verdad): el asistente dice su casilla de escribir y sale el teclado en pantalla" "asistente: el primer arranque$" "^tableta: campo de texto en (" "teclado: a la vista"
+miracap "(CLAVES) en el modo tableta, el asistente sigue delante (no lo tapa la pantalla de inicio)" pk0 texto 0 0 800 600 "Contraseña:" texto 0 0 800 600 "Mostrar la contraseña"
 miracap "(CLAVES) y con él se escribe el nombre (con la ñ, la @ y la \\)" pk1 texto 0 0 800 600 "Toñi@\\"
 # 6d. sin escritorio: el primer arranque en la consola de texto (lo instalado, arrancado en modo texto)
 ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "abc" ":pausa 1" \
   "Luis" ":pausa 1" "" ":pausa 1" "n" ":pausa 1" "Luis" ":pausa 1" "cl@ve\\ñ9" ":pausa 1" "otra1234" ":pausa 1" \
   "Luis" ":pausa 1" "cl@ve\\ñ9" ":pausa 1" "cl@ve\\ñ9" ":pausa 10" "usuarios /lista" ":pausa 2" "type \\hispa\\hispa.ini" ":pausa 1" > $X/pt.sal 2>&1
-tr -d '\r' < $X/pt.sal | iconv -f CP437 -t UTF-8 > $X/pt.txt 2> /dev/null
+tr -d '\r' < $X/pt.sal > $X/pt.txt
 S=$X/pt.txt
 mira "(CLAVES) sin escritorio, el primer arranque en la consola: el nombre y la contraseña dos veces (la corta no, sin contraseña solo a sabiendas, distintas no)" \
   "^entrada: el primer arranque de lo instalado, en la consola de texto: el primer usuario$" "^La contraseña es demasiado corta (al menos 6 letras)\.$" \
@@ -498,7 +499,7 @@ if [ -n "$la" ] && [ "$($X/argon2_prueba --resume 'cl@ve\ñ9' "$(echo "$la" | cu
 else ko "(CLAVES) USUARIOS.TXT no tiene a Luis como debe:"; mcopy -n -i $X/pt.img ::HISPA/USUARIOS.TXT - 2> /dev/null | sed 's/^/        /' | head -3; fi
 ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "mala1234" ":pausa 8" \
   "Luis" ":pausa 1" "cl@ve\\ñ9" ":pausa 8" > $X/pu.sal 2>&1
-tr -d '\r' < $X/pu.sal | iconv -f CP437 -t UTF-8 > $X/pu.txt 2> /dev/null
+tr -d '\r' < $X/pu.sal > $X/pu.txt
 S=$X/pu.txt
 mira "(CLAVES) y el arranque siguiente: sin el primer arranque otra vez; Luis con la mala no, con la buena sí" "^La contraseña no es esa\.$" "^cuentas: entra Luis (el usuario 1)$"
 if grep -q "el primer arranque de lo instalado" $S; then ko "(CLAVES) el primer arranque ha vuelto a salir"; fi
