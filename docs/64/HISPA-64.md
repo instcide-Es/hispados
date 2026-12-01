@@ -10931,6 +10931,45 @@ hilos, uno con un hijo que duerme 400 ms y otro con uno que acaba en el
 acto; el primero tiene que esperar al suyo (antes volvía a los 66 ms; ahora,
 a los 402, como en Linux).
 
+### Y las llamadas, que leían la tabla después de tomar el descriptor
+
+Lo que quedaba de lo mismo, y también paraba el núcleo. Cada llamada con
+descriptor lo toma al entrar (`toma_fd`: mientras dure, un `close` de otro
+hilo no suelta el objeto, queda aplazado) pero después **leía la tabla**,
+`p.fd_clase[fd]` y `p.fd_obj[fd]`, varias veces y sin cerrojo. Si otro hilo
+cerraba el descriptor entre dos de esas lecturas, `read` veía la clase a 0 a
+mitad de sus comparaciones, seguía como si fuese un archivo y llamaba a
+`vfs_lee` con el objeto a 0; y si otro lo abría otra vez en ese número,
+seguía con lo nuevo, sin tomarlo.
+
+**La prueba**: MTORMENTA 2000 + N: dos hilos abren y cierran sin parar (un
+archivo, una tubería, sockets, un `eventfd`) y cuatro usan a la vez los
+números que han visto (`read`, `fstat`, `lseek`, `poll`, `dup`, `fcntl`,
+`write`). Con el núcleo de antes, **parado en segundos, 3 de 3**: «excepción
+14: al leer de 0x10 (desde el núcleo), en `Vfs64.vfs_lee` <- `Sistema.lee`»
+(y en `vfs_fstat`).
+
+**El arreglo**: lo que tiene el descriptor al tomarlo (su clase y su objeto,
+leídos con el cerrojo) se apunta **en el hilo** (`Procesos.usa_fd`), y la
+llamada lo lee de ahí (`clase_fd` y `obj_fd`) y no vuelve a mirar la tabla,
+como una llamada de Linux con su `struct file`. Unas 140 lecturas de
+`sistema.cas`, `red64.cas` y `unix64.cas`. Si al tomarlo no estaba abierto,
+queda apuntado como cerrado y la llamada da EBADF aunque otro hilo lo abra
+entretanto. Un segundo sitio para las llamadas con dos descriptores
+(`sendfile`, `renameat`, `symlinkat`, `epoll_ctl` y `mmap`); `poll`, `select`
+y `epoll` toman cada uno mientras lo miran (también en `mira_espera`, que
+no lo hacía); y entran en la lista las que faltaban (`sendfile`, `flock`,
+`fchmod`, `fstatfs`, `fchmodat`, `renameat2`, `pidfd_send_signal`). El
+número de descriptor es un entero de 32 bits con signo, como en Linux (lo
+que venga en la mitad alta del registro no cuenta). Con el arreglo, dos
+corridas de 90 s: 795.000 pasadas de las siete llamadas contra 503.000
+tandas de abrir y cerrar, sin parada. DeepSeek: que `fd + 1` daba la vuelta
+con -1 y que el número no se normalizaba (cierto las dos: arreglado); que
+`O_NONBLOCK` y `FD_CLOEXEC` siguen leyéndose de la tabla (son del número, no
+del objeto: lo que queda abajo); que `poll` deja de tener tomado el
+descriptor antes de dormirse (aquí se duerme en la cola de `Sondeo64`, que es
+del sistema, no en una del objeto).
+
 ### La señal que llega justo cuando el hilo va a dormirse
 
 Estaba apuntado en «Lo que queda». Las esperas que una señal puede
@@ -11005,9 +11044,10 @@ procesadores salvo donde se dice.
 | La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
 | El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
 | La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | no se para ni se cuelga: 3 de 3 corridas de 150 s y 2 de 2 de 300 s (en 300 s: 67.800 `posix_spawn`, 5.650 `fork`, 45.000 hilos y 90.000 tandas de descriptores cada una); con solo sockets contra `fork`, 131.000 `fork` en 300 s |
-| Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA de 150 s se cuelga: 5 de 5 | despierta a 1; 3 de 3 acaban |
+| Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA se cuelga a los dos minutos: 6 de 6 (cuatro de 150 s, una de 300 y una con «prueba=futexmarco») | despierta a 1; 3 de 3 acaban |
 | Dos hilos con un hijo de `CLONE_VFORK` cada uno (MPROCESOS) | el del hijo lento vuelve a los 66 ms (su hijo duerme 400) | a los 402 ms |
-| La parada del montón en los aguantes del Navegador | 3 (en unas 550 vueltas de los núcleos que la tienen) | [MONTON-DESPUÉS] |
+| La parada del montón en los aguantes del Navegador | 3 en los aguantes del 01/12 (unas 2.700 vueltas con los núcleos de antes) | [MONTON-DESPUÉS] |
+| Usar descriptores mientras otros hilos los cierran (MTORMENTA 2000 + N) | el núcleo se para en segundos, 3 de 3 (un fallo de página en `Vfs64.vfs_lee`) | 2 de 2 corridas de 90 s: 795.000 pasadas contra 503.000 tandas de abrir y cerrar |
 | La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
 | `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |
 
@@ -11017,16 +11057,17 @@ procesadores salvo donde se dice.
 
 - **Una espera con plazo que se repite lo empieza de cero** (`poll`,
   `select` y `epoll_wait` que se repiten tras una señal sin función).
-- **Entre tomar un descriptor y leer la tabla** (las llamadas con descriptor:
-  `toma_fd` y, después, `p.fd_clase[fd]` y `p.fd_obj[fd]`): si en ese rato
-  otro hilo lo cierra **y otro lo abre otra vez** en el mismo número, la
-  llamada sigue con lo nuevo, que no tiene tomado. Mucho más estrecho que lo
-  de `fork` (hacen falta dos hilos más en unas instrucciones) y no se ha
-  visto; lo de fondo: que cada llamada reciba la clase y el objeto que tomó
-  (`toma_fd_obj`) en vez de leer la tabla (un centenar de sitios de
-  `sistema.cas`).
 - **`O_NONBLOCK` es de cada descriptor** (`fd_nobloq`), no de lo abierto:
-  `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el otro.
+  `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el
+  otro; y una llamada en curso lo lee del número, que puede ser ya de otro.
+- **El Hub que acaba con 1 al cerrar el Navegador** (2 veces en 670 cierres
+  de los aguantes de esta tanda, los dos con el equipo muy cargado; con Alt+F4,
+  cuando el Navegador ya se iba): su hilo `UIExitWatcher` espera a que acabe
+  la interfaz y luego duerme unos segundos con `sleep` antes de cerrar el Hub
+  a la fuerza; un SIGCHLD de los ayudantes que acaban, mandado al proceso, se
+  lo lleva ese hilo, `sleep` vuelve antes de tiempo y cierra con 1. No es el
+  cierre solo de antes (la interfaz ya había acabado) y no se ve desde
+  fuera. Es lo de abajo: la señal del proceso la ve cualquier hilo.
 - **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
   despertares de más; hoy despierta a uno y se la lleva cualquiera).
 - **La hora, con el equipo despierto**, va con el TSC como lo mide el

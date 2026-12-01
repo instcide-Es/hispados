@@ -178,7 +178,8 @@ módulo PrMusl64
                 seg_t := seg_t * 10 + nat64(tormenta[i] - '0')
                 i := i + 1
             fin
-            si seg_t >= 1000 entonces seg_t := seg_t - 1000 fin
+            si seg_t >= 2000 entonces seg_t := seg_t - 2000
+            sino si seg_t >= 1000 entonces seg_t := seg_t - 1000 fin
             corre_tormenta(dirección(tormenta_línea[0]), seg_t)
             devolver
         fin

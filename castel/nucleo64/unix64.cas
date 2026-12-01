@@ -171,11 +171,11 @@ módulo Unix64
             err := EBADF
             devolver nulo
         fin
-        si p.fd_clase[nat32(fd)] <> F_UNIX entonces
-            si p.fd_clase[nat32(fd)] = 0 o p.fd_clase[nat32(fd)] = F_APARTADO entonces err := EBADF sino err := ENOTSOCK fin
+        si clase_fd(p, nat64(fd)) <> F_UNIX entonces
+            si clase_fd(p, nat64(fd)) = 0 o clase_fd(p, nat64(fd)) = F_APARTADO entonces err := EBADF sino err := ENOTSOCK fin
             devolver nulo
         fin
-        devolver ux(p.fd_obj[nat32(fd)])
+        devolver ux(obj_fd(p, nat64(fd)))
     fin
 
     función sin_esperar(p: puntero a Proceso, fd: nat64, marcas_: nat64): bool

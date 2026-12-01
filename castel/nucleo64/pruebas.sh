@@ -2483,6 +2483,9 @@ fi
 # fork (1000 + 15 s). Antes el núcleo se paraba en segundos: el hijo de fork
 # pedía su referencia de un descriptor que otro hilo del padre ya había
 # cerrado (un bloque liberado del montón) y se quedaba con él colgando.
+# Y (2000 + 15 s) unos hilos abren y cierran descriptores y otros los usan a
+# la vez por su número: antes la llamada leía la tabla después de tomarlo y
+# seguía con un objeto a 0 (un fallo de página del núcleo en Vfs64.vfs_lee).
 if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
   tor() {   # SALIDA LÍNEA
     python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import aguante; aguante.prepara_imagen(sys.argv[2], sys.argv[3], sys.argv[4])" "$AQUI/aguante" "$T/us3/hispa64.img" "$T/tor.img" "$2" > /dev/null 2>&1
@@ -2492,12 +2495,13 @@ if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
   }
   tor "$T/tor1.txt" "apagar sinred tormenta=20"; c1=$?
   tor "$T/tor2.txt" "apagar sinred tormenta=1015"; c2=$?
+  tor "$T/tor3.txt" "apagar sinred tormenta=2015"; c3=$?
   rm -f "$T/tor.img"
-  if [ $c1 = 85 ] && [ $c2 = 85 ] && hay "$T/tor1.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor2.txt" "^MTORMENTA: todo bien (14 pruebas)$" \
-     && hay "$T/tor1.txt" "^Programa «MTORMENTA 20»: acaba con el código 0, como debe" && hay "$T/tor2.txt" "^Programa «MTORMENTA 1015»: acaba con el código 0, como debe" \
-     && ! hay "$T/tor1.txt" "se ha parado" && ! hay "$T/tor2.txt" "se ha parado"; then
-    ok "[0.14.1] la tormenta de procesos, hilos y descriptores (UEFI, KVM, 4 procesadores; MTORMENTA, 6 hilos a la vez): 20 s de todo ($(serie "$T/tor1.txt" | grep '^  posix_spawn de lo que no existe' | sed 's/^  //')) y 15 s de sockets de red contra fork ($(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'fork: [0-9]*'), $(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'tandas de descriptores: [0-9]*')); el núcleo no se para y el hijo no se queda con descriptores ya cerrados"
-  else ko "[0.14.1] la tormenta de procesos para el núcleo o sale mal (códigos $c1 y $c2): $(serie "$T/tor1.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor2.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700)"; fi
+  if [ $c1 = 85 ] && [ $c2 = 85 ] && [ $c3 = 85 ] && hay "$T/tor1.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor2.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor3.txt" "^MTORMENTA: todo bien (14 pruebas)$" \
+     && hay "$T/tor1.txt" "^Programa «MTORMENTA 20»: acaba con el código 0, como debe" && hay "$T/tor2.txt" "^Programa «MTORMENTA 1015»: acaba con el código 0, como debe" && hay "$T/tor3.txt" "^Programa «MTORMENTA 2015»: acaba con el código 0, como debe" \
+     && ! hay "$T/tor1.txt" "se ha parado" && ! hay "$T/tor2.txt" "se ha parado" && ! hay "$T/tor3.txt" "se ha parado"; then
+    ok "[0.14.1] la tormenta de procesos, hilos y descriptores (UEFI, KVM, 4 procesadores; MTORMENTA, 6 hilos a la vez): 20 s de todo ($(serie "$T/tor1.txt" | grep '^  posix_spawn de lo que no existe' | sed 's/^  //')) y 15 s de sockets de red contra fork ($(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'fork: [0-9]*'), $(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'tandas de descriptores: [0-9]*')) y 15 s de usar descriptores mientras otros hilos los cierran y abren otros en su número ($(serie "$T/tor3.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'tandas de descriptores: [0-9]*') y $(serie "$T/tor3.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'existe: [0-9]*' | grep -o '[0-9]*') pasadas de read, fstat, lseek, poll, dup, fcntl y write); el núcleo no se para, el hijo no se queda con descriptores ya cerrados y cada llamada sigue con lo que tomó"
+  else ko "[0.14.1] la tormenta de procesos para el núcleo o sale mal (códigos $c1, $c2 y $c3): $(serie "$T/tor1.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor2.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor3.txt" | grep -E 'MTORMENTA|  MAL|parado|En la función|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700)"; fi
 fi
 # ---- [etapa 11] el sonido: HD Audio y /dev/dsp (MSONIDO), lo que graba QEMU ----
 OYE="$C/nucleo32/sonido/oye.py"

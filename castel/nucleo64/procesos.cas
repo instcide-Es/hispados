@@ -3467,6 +3467,114 @@ módulo Procesos
         devolver bien
     fin
 
+    ; [0.14.1] El descriptor de la llamada en curso. Una llamada con
+    ; descriptor lo toma al entrar (toma_fd: el objeto no se suelta mientras
+    ; dure) pero después leía la tabla, p.fd_clase[fd] y p.fd_obj[fd], varias
+    ; veces: si otro hilo lo cerraba entre dos de esas lecturas, veía la clase
+    ; a 0 a mitad de sus comparaciones (y seguía como si fuese un archivo, con
+    ; el objeto a 0: un fallo de página del núcleo en Vfs64.vfs_lee), o la
+    ; clase de antes con el objeto de otro que acababan de abrir en ese
+    ; número. MTORMENTA 2000 + N (unos abren y cierran, otros usan los
+    ; números) paraba el núcleo en segundos. Ahora lo que tiene el descriptor
+    ; al tomarlo (su clase y su objeto, leídos con el cerrojo: toma_fd_obj)
+    ; queda apuntado en el hilo, y la llamada lo lee de ahí (clase_fd y
+    ; obj_fd) y no vuelve a mirar la tabla, como una llamada de Linux con su
+    ; «struct file». Si al tomarlo no estaba abierto, queda apuntado como
+    ; cerrado (clase 0): la llamada da EBADF aunque otro hilo lo abra
+    ; entretanto. Lo de antes (v0, v1, v2) se guarda y se repone al acabar:
+    ; una llamada puede tomar otro dentro (poll y select, uno tras otro).
+    público función usa_fd(p: puntero a Proceso, fd: nat64, ref gen: nat32, ref v0: nat64, ref v1: nat64, ref v2: nat64): bool
+        variable h: puntero a Hilo
+        variable cl: nat32
+        variable oj: nat64
+        variable bien: bool
+        h := actual()
+        v0 := h.fd_t
+        v1 := h.fd_cl
+        v2 := h.fd_ob
+        cl := 0
+        oj := 0
+        bien := toma_fd_obj(p, fd, gen, cl, oj)
+        si no bien entonces
+            cl := 0
+            oj := 0
+        fin
+        h.fd_t := 0
+        h.fd_cl := nat64(cl)
+        h.fd_ob := oj
+        h.fd_t := fd + 1
+        devolver bien
+    fin
+
+    ; (al acabar: «tomado», lo que dijo usa_fd) lo apuntado, como estaba; y el descriptor, dejado
+    público función fin_fd(p: puntero a Proceso, fd: nat64, gen: nat32, tomado: bool, v0: nat64, v1: nat64, v2: nat64)
+        variable h: puntero a Hilo
+        h := actual()
+        h.fd_t := 0
+        h.fd_cl := v1
+        h.fd_ob := v2
+        h.fd_t := v0
+        si tomado entonces deja_fd(p, fd, gen) fin
+    fin
+
+    ; [0.14.1] lo mismo para el segundo descriptor de una llamada con dos
+    ; (sendfile: el de leer; renameat: la segunda carpeta; epoll_ctl: el que
+    ; se apunta; mmap: el suyo): otro sitio en el hilo, que no estorba al primero
+    público función usa_fd2(p: puntero a Proceso, fd: nat64, ref gen: nat32): bool
+        variable h: puntero a Hilo
+        variable cl: nat32
+        variable oj: nat64
+        variable bien: bool
+        h := actual()
+        cl := 0
+        oj := 0
+        bien := toma_fd_obj(p, fd, gen, cl, oj)
+        si no bien entonces
+            cl := 0
+            oj := 0
+        fin
+        h.fd_t2 := 0
+        h.fd_cl2 := nat64(cl)
+        h.fd_ob2 := oj
+        h.fd_t2 := fd + 1
+        devolver bien
+    fin
+
+    público función fin_fd2(p: puntero a Proceso, fd: nat64, gen: nat32, tomado: bool)
+        variable h: puntero a Hilo
+        h := actual()
+        h.fd_t2 := 0
+        h.fd_cl2 := 0
+        h.fd_ob2 := 0
+        si tomado entonces deja_fd(p, fd, gen) fin
+    fin
+
+    ; la clase de lo que tiene abierto el descriptor fd de p (0: nada): la
+    ; del que la llamada en curso tiene tomado, o la de la tabla
+    público función clase_fd(p: puntero a Proceso, fd: nat64): nat32
+        variable h: puntero a Hilo
+        ; (más allá de la tabla no hay nada tomado ni abierto; y fd + 1 no da la vuelta)
+        si fd >= p.fd_cap entonces devolver 0 fin
+        h := actual()
+        si h.proceso = nat64(p) entonces
+            si h.fd_t = fd + 1 entonces devolver nat32(h.fd_cl) fin
+            si h.fd_t2 = fd + 1 entonces devolver nat32(h.fd_cl2) fin
+        fin
+        devolver p.fd_clase[nat32(fd)]
+    fin
+
+    ; y su objeto
+    público función obj_fd(p: puntero a Proceso, fd: nat64): nat64
+        variable h: puntero a Hilo
+        si fd >= p.fd_cap entonces devolver 0 fin
+        h := actual()
+        si h.proceso = nat64(p) entonces
+            si h.fd_t = fd + 1 entonces devolver h.fd_ob fin
+            si h.fd_t2 = fd + 1 entonces devolver h.fd_ob2 fin
+        fin
+        devolver p.fd_obj[nat32(fd)]
+    fin
+
     ; [etapa 10 c] acaba la llamada que usaba fd (de la generación gen): si
     ; lo han cerrado entretanto y era la última, se suelta lo suyo ahora
     público función deja_fd(p: puntero a Proceso, fd: nat64, gen: nat32)

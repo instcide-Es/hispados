@@ -11,7 +11,10 @@
  * varios procesadores: el núcleo no puede soltar el bloque de un hilo (ni
  * su pila) mientras otro procesador aún lo usa.
  * Uso: MTORMENTA [segundos [hilos]]   (5 s y 6 hilos si no se dice; con
- * 1000 + segundos, solo sockets de red que nacen y mueren contra fork) */
+ * 1000 + segundos, solo sockets de red que nacen y mueren contra fork; con
+ * 2000 + segundos, unos abren y cierran descriptores y otros los usan a la
+ * vez por su número) */
+#define _GNU_SOURCE
 #include "comun.h"
 #include <stdlib.h>
 #include <unistd.h>
@@ -23,11 +26,17 @@
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/eventfd.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <netinet/in.h>
 
 extern char **environ;
 static volatile int fin_;
 static int modo_;
+static volatile char vistos_[64];
+static pthread_t hilos_g[32];
+static volatile int n_hilos_g, listos_g;
 static long descr, spawn_no, spawn_sí, forks, hilos_, sueltos, señales, malos;
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 
@@ -48,6 +57,43 @@ static void *vuelta(void *a)
 	pthread_attr_init(&at);
 	pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
 	pthread_attr_setstacksize(&at, 65536);
+	while (!fin_ && modo_ == 2) {
+		/* (2000 + segundos) unos abren y cierran descriptores sin parar y
+		 * otros los usan a la vez por su número (read, write, fstat, lseek,
+		 * poll, dup, fcntl): lo que dé cada llamada da igual (lo normal es
+		 * EBADF o lo de otro descriptor); el núcleo no se puede parar */
+		n++;
+		if (yo % 3 == 0) {
+			fd[0] = open("/SALUDO.TXT", O_RDONLY);
+			if (pipe(sp) == 0) { fd[1] = sp[0]; fd[2] = sp[1]; } else fd[1] = fd[2] = -1;
+			fd[3] = socket(AF_INET, SOCK_DGRAM, 0);
+			if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) == 0) { fd[4] = sp[0]; fd[5] = sp[1]; } else fd[4] = fd[5] = -1;
+			fd[6] = eventfd(1, EFD_NONBLOCK);
+			for (k = 0; k < 7; k++) if (fd[k] >= 0) { if (fd[k] < 64) vistos_[fd[k]] = 1; close(fd[k]); }
+			/* (el que se haya quedado esperando en un read de algo que ya
+			 * no es lo que era, fuera: EINTR, como en Linux) */
+			if (listos_g) for (k = 0; k < n_hilos_g; k++) if (k % 3) pthread_kill(hilos_g[k], SIGUSR1);
+			ds++;
+		} else {
+			char t[32];
+			struct stat est;
+			struct pollfd pf;
+			for (k = 3; k < 40; k++) {
+				if (!vistos_[k]) continue;
+				fcntl(k, F_SETFL, O_NONBLOCK);
+				read(k, t, sizeof t);
+				fstat(k, &est);
+				lseek(k, 0, SEEK_SET);
+				pf.fd = k; pf.events = POLLIN | POLLOUT;
+				poll(&pf, 1, 0);
+				r = dup(k);
+				if (r >= 0) close(r);
+				fcntl(k, F_GETFL);
+				write(k, "", 0);
+			}
+			sn++;
+		}
+	}
 	while (!fin_ && modo_ == 1) {
 		/* (1000 + segundos) solo sockets de red contra fork: sin tuberías */
 		n++;
@@ -115,7 +161,8 @@ int main(int argc, char **argv)
 	pthread_t t[32];
 	struct sigaction sa;
 
-	if (seg >= 1000) { modo_ = 1; seg -= 1000; }
+	if (seg >= 2000) { modo_ = 2; seg -= 2000; signal(SIGPIPE, SIG_IGN); }      /* (escribir en lo que sea: sin SIGPIPE) */
+	else if (seg >= 1000) { modo_ = 1; seg -= 1000; }
 	if (nh < 1) nh = 1;
 	if (nh > 32) nh = 32;
 	memset(&sa, 0, sizeof sa);
@@ -123,13 +170,34 @@ int main(int argc, char **argv)
 	sigaction(SIGUSR1, &sa, 0);
 	printf("MTORMENTA: %d s, %d hilos a la vez creando y acabando procesos e hilos; %s\n", seg, nh, cómo());
 	fflush(stdout);
-	for (i = 0; i < nh; i++) MIRA(pthread_create(&t[i], 0, vuelta, (void *)(long)i) == 0, "pthread_create");
+	for (i = 0; i < nh; i++) {
+		MIRA(pthread_create(&t[i], 0, vuelta, (void *)(long)i) == 0, "pthread_create");
+		hilos_g[i] = t[i];
+	}
+	n_hilos_g = nh;
+	listos_g = 1;
 	sleep(seg);
 	fin_ = 1;
-	for (i = 0; i < nh; i++) MIRA(pthread_join(t[i], 0) == 0, "pthread_join");
+	listos_g = 0;
+	usleep(20000);
+	for (i = 0; i < nh; i++) {
+		/* (con 2000 + N, el que espere en un read: una señal y fuera) */
+		if (modo_ == 2) {
+			struct timespec ts;
+			int r = EBUSY, v;
+			for (v = 0; v < 500 && r != 0; v++) {
+				pthread_kill(t[i], SIGUSR1);
+				clock_gettime(CLOCK_REALTIME, &ts);
+				ts.tv_nsec += 20000000;
+				if (ts.tv_nsec >= 1000000000) { ts.tv_sec++; ts.tv_nsec -= 1000000000; }
+				r = pthread_timedjoin_np(t[i], 0, &ts);
+			}
+			MIRA(r == 0, "pthread_join");
+		} else MIRA(pthread_join(t[i], 0) == 0, "pthread_join");
+	}
 	usleep(100000);         /* (los sueltos, que acaben) */
 	MIRA(malos == 0, "algo ha salido mal en la tormenta");
-	MIRA(modo_ == 1 ? forks > 0 && descr > 0 : spawn_no > 0 && hilos_ > 0 && forks > 0, "se ha hecho de todo");
+	MIRA(modo_ == 2 ? descr > 0 && spawn_no > 0 : modo_ == 1 ? forks > 0 && descr > 0 : spawn_no > 0 && hilos_ > 0 && forks > 0, "se ha hecho de todo");
 	printf("  posix_spawn de lo que no existe: %ld; de MHOLA: %ld; fork: %ld; hilos con join: %ld; sueltos: %ld; señales: %ld; tandas de descriptores: %ld; mal: %ld\n",
 	       spawn_no, spawn_sí, forks, hilos_, sueltos, señales, descr, malos);
 	return acaba("MTORMENTA");

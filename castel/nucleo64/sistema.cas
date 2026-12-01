@@ -134,14 +134,16 @@ módulo Sistema
     fin
 
     ; ¿es fd un archivo abierto del programa?
+    ; ([0.14.1] por Procesos.clase_fd: el de la llamada en curso, como se tomó)
     función fd_bien(p: puntero a Proceso, fd: nat64): bool
-        si fd >= p.fd_cap entonces devolver falso fin
-        devolver p.fd_clase[nat32(fd)] <> 0 y p.fd_clase[nat32(fd)] <> F_APARTADO
+        variable c: nat32
+        c := clase_fd(p, fd)
+        devolver c <> 0 y c <> F_APARTADO
     fin
 
     ; [etapa 10 d] ¿es fd un socket de Unix?
     función es_unix(p: puntero a Proceso, fd: nat64): bool
-        devolver fd < p.fd_cap y p.fd_clase[nat32(fd)] = F_UNIX
+        devolver clase_fd(p, fd) = F_UNIX
     fin
 
     ; [etapa 10 d] memfd_create: memoria compartida sin nombre (la de
@@ -215,11 +217,30 @@ módulo Sistema
     ; (Procesos.toma_fd: mientras dura, cerrarlo no suelta lo suyo)
     función con_fd(n: nat64): bool
         según n
+            caso 40, 73, 91, 138, 268, 316, 424: devolver cierto           ; ([0.14.1] sendfile, flock, fchmod, fstatfs, fchmodat, renameat2 y pidfd_send_signal)
             caso 0, 1, 5, 8, 16, 17, 18, 19, 20, 32, 33, 292, 72, 74, 75, 77, 81, 217: devolver cierto
             caso 42, 43, 288, 44, 45, 46, 47, 48, 49, 50, 51, 52, 54, 55: devolver cierto
             caso 232, 281, 233, 286, 287: devolver cierto
             caso 93, 295, 296, 327, 328: devolver cierto                   ; [etapa 10 e]
             caso 257, 258, 262, 263, 264, 267, 269: devolver cierto       ; (las *at: su carpeta, si es un descriptor)
+            si no: devolver falso
+        fin
+    fin
+
+    ; [0.14.1] el segundo descriptor de la llamada n, si lo tiene (en f2):
+    ; sendfile (el de leer), symlinkat (su carpeta), epoll_ctl (el que se
+    ; apunta), renameat y renameat2 (la segunda carpeta) y mmap (el suyo)
+    función con_fd2(n: nat64, a2: nat64, a3: nat64, a5: nat64, ref f2: nat64): bool
+        según n
+            caso 40, 266:
+                f2 := nat64(ent64(ent32(nat32(a2 yb 0xFFFFFFFF))))
+                devolver cierto
+            caso 233, 264, 316:
+                f2 := nat64(ent64(ent32(nat32(a3 yb 0xFFFFFFFF))))
+                devolver cierto
+            caso 9:
+                f2 := nat64(ent64(ent32(nat32(a5 yb 0xFFFFFFFF))))
+                devolver cierto
             si no: devolver falso
         fin
     fin
@@ -245,7 +266,7 @@ módulo Sistema
 
     ; ---- los archivos [etapa 5: por el VFS] ----
     función abierto(p: puntero a Proceso, fd: nat64): puntero a Abierto
-        devolver puntero(p.fd_obj[nat32(fd)])
+        devolver puntero(obj_fd(p, nat64(fd)))
     fin
 
     ; el primer descriptor libre desde «desde», o -1; [etapa 10 b] ya
@@ -310,7 +331,7 @@ módulo Sistema
             err := EBADF
             devolver nulo
         fin
-        si p.fd_clase[nat32(dirfd)] <> F_ARCHIVO entonces
+        si clase_fd(p, nat64(dirfd)) <> F_ARCHIVO entonces
             err := ENOTDIR
             devolver nulo
         fin
@@ -327,35 +348,35 @@ módulo Sistema
         variable hecho, trozo: nat64
         variable r: ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_CONSOLA entonces
+        si clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             si pos >= 0 entonces devolver ESPIPE fin
             devolver tty_lee(p, v, n)
         fin
         ; [h64-terminal] las terminales virtuales
-        si p.fd_clase[nat32(fd)] = F_PTY_M entonces devolver lee_maestro(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
-        si p.fd_clase[nat32(fd)] = F_PTY_E entonces devolver lee_esclavo(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si clase_fd(p, nat64(fd)) = F_PTY_M entonces devolver lee_maestro(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si clase_fd(p, nat64(fd)) = F_PTY_E entonces devolver lee_esclavo(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 7] las tuberías (y epoll, que no se lee)
-        si p.fd_clase[nat32(fd)] = F_EPOLL entonces devolver EINVAL fin
-        si p.fd_clase[nat32(fd)] = F_TUBO_E entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_TUBO_L entonces
+        si clase_fd(p, nat64(fd)) = F_EPOLL entonces devolver EINVAL fin
+        si clase_fd(p, nat64(fd)) = F_TUBO_E entonces devolver EBADF fin
+        si clase_fd(p, nat64(fd)) = F_TUBO_L entonces
             si pos >= 0 entonces devolver ESPIPE fin
-            devolver tubo_lee(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0)
+            devolver tubo_lee(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0)
         fin
         ; [etapa 9] los sockets y los objetos
-        si p.fd_clase[nat32(fd)] = F_SOCKET entonces
+        si clase_fd(p, nat64(fd)) = F_SOCKET entonces
             si pos >= 0 entonces devolver ESPIPE fin
             devolver lee_sock(p, fd, v, n)
         fin
         ; [etapa 10 d] los de Unix
-        si p.fd_clase[nat32(fd)] = F_UNIX entonces
+        si clase_fd(p, nat64(fd)) = F_UNIX entonces
             si pos >= 0 entonces devolver ESPIPE fin
             devolver lee_unix(p, fd, v, n)
         fin
-        si es_objeto(p.fd_clase[nat32(fd)]) entonces devolver lee_objeto(p, p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si es_objeto(clase_fd(p, nat64(fd))) entonces devolver lee_objeto(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 10 g] un memfd o /dev/shm: lo que tiene
-        si p.fd_clase[nat32(fd)] = F_SHM entonces devolver lee_shm(p, p.fd_obj[nat32(fd)], v, n, pos) fin
+        si clase_fd(p, nat64(fd)) = F_SHM entonces devolver lee_shm(p, obj_fd(p, nat64(fd)), v, n, pos) fin
         ; [etapa 8] los dispositivos (Disp64)
-        si es_de_disp(p.fd_clase[nat32(fd)]) entonces devolver lee_disp(p, p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si es_de_disp(clase_fd(p, nat64(fd))) entonces devolver lee_disp(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         si n = 0 entonces devolver 0 fin
         k := nat64(reserva(TROZO))
         si k = 0 entonces devolver ENOMEM fin
@@ -384,7 +405,7 @@ módulo Sistema
         variable hecho, trozo: nat64
         variable r: ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_CONSOLA entonces
+        si clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             si pos >= 0 entonces devolver ESPIPE fin
             si n = 0 entonces devolver 0 fin
             cierra_mutex(dirección(consola_m))
@@ -393,26 +414,26 @@ módulo Sistema
             devolver r
         fin
         ; [h64-terminal] las terminales virtuales
-        si p.fd_clase[nat32(fd)] = F_PTY_M entonces devolver escribe_maestro(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
-        si p.fd_clase[nat32(fd)] = F_PTY_E entonces devolver escribe_esclavo(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si clase_fd(p, nat64(fd)) = F_PTY_M entonces devolver escribe_maestro(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si clase_fd(p, nat64(fd)) = F_PTY_E entonces devolver escribe_esclavo(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 7] las tuberías (y epoll, que no se escribe)
-        si p.fd_clase[nat32(fd)] = F_EPOLL entonces devolver EINVAL fin
-        si p.fd_clase[nat32(fd)] = F_TUBO_L entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_TUBO_E entonces
+        si clase_fd(p, nat64(fd)) = F_EPOLL entonces devolver EINVAL fin
+        si clase_fd(p, nat64(fd)) = F_TUBO_L entonces devolver EBADF fin
+        si clase_fd(p, nat64(fd)) = F_TUBO_E entonces
             si pos >= 0 entonces devolver ESPIPE fin
-            devolver tubo_escribe(p, p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0)
+            devolver tubo_escribe(p, obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0)
         fin
-        si p.fd_clase[nat32(fd)] = F_SOCKET entonces
+        si clase_fd(p, nat64(fd)) = F_SOCKET entonces
             si pos >= 0 entonces devolver ESPIPE fin
             devolver escribe_sock(p, fd, v, n)
         fin
-        si p.fd_clase[nat32(fd)] = F_UNIX entonces
+        si clase_fd(p, nat64(fd)) = F_UNIX entonces
             si pos >= 0 entonces devolver ESPIPE fin
             devolver escribe_unix(p, fd, v, n)
         fin
-        si es_objeto(p.fd_clase[nat32(fd)]) entonces devolver escribe_objeto(p, p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
-        si p.fd_clase[nat32(fd)] = F_SHM entonces devolver escribe_shm(p, p.fd_obj[nat32(fd)], v, n, pos) fin     ; [etapa 10 g]
-        si es_de_disp(p.fd_clase[nat32(fd)]) entonces devolver escribe_disp(p, p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], v, n) fin
+        si es_objeto(clase_fd(p, nat64(fd))) entonces devolver escribe_objeto(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
+        si clase_fd(p, nat64(fd)) = F_SHM entonces devolver escribe_shm(p, obj_fd(p, nat64(fd)), v, n, pos) fin     ; [etapa 10 g]
+        si es_de_disp(clase_fd(p, nat64(fd))) entonces devolver escribe_disp(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n) fin
         si n = 0 entonces devolver 0 fin
         k := nat64(reserva(TROZO))
         si k = 0 entonces devolver ENOMEM fin
@@ -444,12 +465,12 @@ módulo Sistema
         si cuántos > 1024 entonces devolver EINVAL fin
         si no fd_bien(p, fd) entonces devolver EBADF fin
         ; [etapa 10 d] los de Unix, de una vez (un datagrama no se parte)
-        si p.fd_clase[nat32(fd)] = F_UNIX entonces
+        si clase_fd(p, nat64(fd)) = F_UNIX entonces
             si pos >= 0 entonces devolver -29 fin                   ; ESPIPE
             devolver vectores_unix(p, fd, iov, cuántos, escribir_)
         fin
         ; [etapa 13] a la consola, todos los trozos de una vez (consola_m)
-        si escribir_ y p.fd_clase[nat32(fd)] = F_CONSOLA entonces
+        si escribir_ y clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             si pos >= 0 entonces devolver ESPIPE fin
             total := 0
             i := 0
@@ -731,7 +752,7 @@ módulo Sistema
             si nat64(a) >= p.fd_lím entonces devolver EBADF fin         ; ([etapa 10 g] RLIMIT_NOFILE)
             si nat64(a) = fd entonces devolver a fin
             ; ([etapa 10 b] uno que otro hilo está abriendo: EBUSY, como Linux)
-            si nat64(a) < p.fd_cap y p.fd_clase[nat32(a)] = F_APARTADO entonces devolver -16 fin
+            si nat64(a) < p.fd_cap y clase_fd(p, nat64(a)) = F_APARTADO entonces devolver -16 fin
             si fd_bien(p, nat64(a)) entonces cierra(p, nat64(a)) fin
             b := toma(dirección(p.fd_cerrojo))
             ; ([etapa 10 g] las tablas, hasta él)
@@ -739,7 +760,7 @@ módulo Sistema
                 suelta(dirección(p.fd_cerrojo), b)
                 devolver EMFILE
             fin
-            si p.fd_clase[nat32(a)] <> 0 entonces
+            si clase_fd(p, nat64(a)) <> 0 entonces
                 suelta(dirección(p.fd_cerrojo), b)
                 devolver -16
             fin
@@ -786,24 +807,24 @@ módulo Sistema
             devolver 0
         fin
         si orden = 4 entonces                                                            ; F_SETFL
-            si es_tubo(p.fd_clase[nat32(fd)]) o es_de_disp(p.fd_clase[nat32(fd)]) o es_nueva(p.fd_clase[nat32(fd)]) entonces p.fd_nobloq[nat32(fd)] := nat32((arg >> 11) yb 1) fin
+            si es_tubo(clase_fd(p, nat64(fd))) o es_de_disp(clase_fd(p, nat64(fd))) o es_nueva(clase_fd(p, nat64(fd))) entonces p.fd_nobloq[nat32(fd)] := nat32((arg >> 11) yb 1) fin
             devolver 0
         fin
         ; [etapa 10 f] los cerrojos (Candados64): F_GETLK, F_SETLK, F_SETLKW y los OFD
         si orden = 5 o orden = 6 o orden = 7 o orden = 36 o orden = 37 o orden = 38 entonces
-            si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver EINVAL fin
+            si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver EINVAL fin
             devolver candado(p, abierto(p, fd), orden, arg)
         fin
         si orden = 1033 o orden = 1034 entonces                                          ; [etapa 10 d] F_ADD_SEALS y F_GET_SEALS
-            si p.fd_clase[nat32(fd)] <> F_SHM entonces devolver EINVAL fin
-            devolver sellos_shm(p.fd_obj[nat32(fd)], orden, arg)
+            si clase_fd(p, nat64(fd)) <> F_SHM entonces devolver EINVAL fin
+            devolver sellos_shm(obj_fd(p, nat64(fd)), orden, arg)
         fin
         si orden = 3 entonces                                                            ; F_GETFL
-            si p.fd_clase[nat32(fd)] = F_CONSOLA entonces devolver 2 fin
-            si p.fd_clase[nat32(fd)] = F_TUBO_L entonces devolver ent64(nat64(p.fd_nobloq[nat32(fd)]) << 11) fin
-            si p.fd_clase[nat32(fd)] = F_TUBO_E entonces devolver ent64(1 ob (nat64(p.fd_nobloq[nat32(fd)]) << 11)) fin
-            si p.fd_clase[nat32(fd)] = F_EPOLL entonces devolver 2 fin
-            si es_de_disp(p.fd_clase[nat32(fd)]) o es_nueva(p.fd_clase[nat32(fd)]) entonces devolver ent64(2 ob (nat64(p.fd_nobloq[nat32(fd)]) << 11)) fin
+            si clase_fd(p, nat64(fd)) = F_CONSOLA entonces devolver 2 fin
+            si clase_fd(p, nat64(fd)) = F_TUBO_L entonces devolver ent64(nat64(p.fd_nobloq[nat32(fd)]) << 11) fin
+            si clase_fd(p, nat64(fd)) = F_TUBO_E entonces devolver ent64(1 ob (nat64(p.fd_nobloq[nat32(fd)]) << 11)) fin
+            si clase_fd(p, nat64(fd)) = F_EPOLL entonces devolver 2 fin
+            si es_de_disp(clase_fd(p, nat64(fd))) o es_nueva(clase_fd(p, nat64(fd))) entonces devolver ent64(2 ob (nat64(p.fd_nobloq[nat32(fd)]) << 11)) fin
             devolver ent64(abierto(p, fd).marcas yb 0x403)
         fin
         devolver EINVAL
@@ -865,9 +886,9 @@ módulo Sistema
 
     función sitúa(p: puntero a Proceso, fd: nat64, d: ent64, de_dónde: nat64): ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_TEXTO entonces devolver sitúa_texto(p.fd_obj[nat32(fd)], d, de_dónde) fin
-        si p.fd_clase[nat32(fd)] = F_SHM entonces devolver sitúa_shm(p.fd_obj[nat32(fd)], d, de_dónde) fin              ; [etapa 10 g]
-        si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver ESPIPE fin
+        si clase_fd(p, nat64(fd)) = F_TEXTO entonces devolver sitúa_texto(obj_fd(p, nat64(fd)), d, de_dónde) fin
+        si clase_fd(p, nat64(fd)) = F_SHM entonces devolver sitúa_shm(obj_fd(p, nat64(fd)), d, de_dónde) fin              ; [etapa 10 g]
+        si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver ESPIPE fin
         devolver vfs_sitúa(abierto(p, fd), d, de_dónde)
     fin
 
@@ -889,41 +910,41 @@ módulo Sistema
         variable st: arreglo [18] de nat64
         variable r: ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_CONSOLA entonces
+        si clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             stat_consola(nat64(dirección(st[0])))
             r := 0
-        sino si p.fd_clase[nat32(fd)] = F_EPOLL entonces
+        sino si clase_fd(p, nat64(fd)) = F_EPOLL entonces
             ; [etapa 7] un epoll: un archivo sin nombre, 0600
             stat_consola(nat64(dirección(st[0])))
             pon_m32(nat64(dirección(st[0])) + 24, 0x8000 ob 0x180)
             pon_m64(nat64(dirección(st[0])) + 40, 0)
             r := 0
-        sino si es_pty(p.fd_clase[nat32(fd)]) entonces
-            stat_pty(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], nat64(dirección(st[0])))      ; [h64-terminal]
+        sino si es_pty(clase_fd(p, nat64(fd))) entonces
+            stat_pty(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), nat64(dirección(st[0])))      ; [h64-terminal]
             r := 0
-        sino si p.fd_clase[nat32(fd)] = F_SOCKET entonces
+        sino si clase_fd(p, nat64(fd)) = F_SOCKET entonces
             ceros_mem(nat64(dirección(st[0])), 144)
-            stat_sock(nat64(dirección(st[0])), p.fd_obj[nat32(fd)])
+            stat_sock(nat64(dirección(st[0])), obj_fd(p, nat64(fd)))
             r := 0
-        sino si p.fd_clase[nat32(fd)] = F_UNIX entonces
+        sino si clase_fd(p, nat64(fd)) = F_UNIX entonces
             ceros_mem(nat64(dirección(st[0])), 144)
-            stat_unix(nat64(dirección(st[0])), p.fd_obj[nat32(fd)])
+            stat_unix(nat64(dirección(st[0])), obj_fd(p, nat64(fd)))
             r := 0
-        sino si es_objeto(p.fd_clase[nat32(fd)]) entonces
+        sino si es_objeto(clase_fd(p, nat64(fd))) entonces
             ceros_mem(nat64(dirección(st[0])), 144)
-            stat_objeto(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], nat64(dirección(st[0])))
+            stat_objeto(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), nat64(dirección(st[0])))
             r := 0
-        sino si es_de_disp(p.fd_clase[nat32(fd)]) entonces
+        sino si es_de_disp(clase_fd(p, nat64(fd))) entonces
             ; [etapa 8] un dispositivo (Disp64)
             ceros_mem(nat64(dirección(st[0])), 144)
-            stat_disp(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], nat64(dirección(st[0])))
+            stat_disp(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), nat64(dirección(st[0])))
             r := 0
-        sino si es_tubo(p.fd_clase[nat32(fd)]) entonces
+        sino si es_tubo(clase_fd(p, nat64(fd))) entonces
             ; [etapa 7] una tubería: S_IFIFO, 0600
             stat_consola(nat64(dirección(st[0])))
             pon_m32(nat64(dirección(st[0])) + 24, 0x1000 ob 0x180)
             pon_m64(nat64(dirección(st[0])) + 40, 0)
-            pon_m64(nat64(dirección(st[0])) + 8, p.fd_obj[nat32(fd)] >> 4)
+            pon_m64(nat64(dirección(st[0])) + 8, obj_fd(p, nat64(fd)) >> 4)
             pon_m64(nat64(dirección(st[0])) + 56, 4096)
             r := 0
         sino
@@ -1027,7 +1048,7 @@ módulo Sistema
         variable k: nat64
         variable r: ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver ENOTDIR fin
+        si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver ENOTDIR fin
         si n > TROZO entonces n := TROZO fin
         k := nat64(reserva(TROZO))
         si k = 0 entonces devolver ENOMEM fin
@@ -1102,8 +1123,8 @@ módulo Sistema
     función trunca_(p: puntero a Proceso, fd: nat64, t: ent64): ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
         si t < 0 entonces devolver EINVAL fin
-        si p.fd_clase[nat32(fd)] = F_SHM entonces devolver trunca_shm(p.fd_obj[nat32(fd)], nat64(t)) fin
-        si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver EINVAL fin
+        si clase_fd(p, nat64(fd)) = F_SHM entonces devolver trunca_shm(obj_fd(p, nat64(fd)), nat64(t)) fin
+        si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver EINVAL fin
         devolver vfs_trunca(abierto(p, fd), nat64(t))
     fin
 
@@ -1119,7 +1140,7 @@ módulo Sistema
 
     función fsync_(p: puntero a Proceso, fd: nat64): ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver EINVAL fin
+        si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver EINVAL fin
         devolver vfs_fsync(abierto(p, fd))
     fin
 
@@ -1445,21 +1466,21 @@ módulo Sistema
             si fd < 0 entonces devolver EBADF fin
             si no fd_bien(p, nat64(fd)) entonces devolver EBADF fin
             ; [etapa 8] la pantalla y la memoria compartida (Disp64): siempre compartidas
-            si p.fd_clase[nat32(fd)] = F_FB o p.fd_clase[nat32(fd)] = F_SHM entonces
+            si clase_fd(p, nat64(fd)) = F_FB o clase_fd(p, nat64(fd)) = F_SHM entonces
                 si desp yb 4095 <> 0 entonces devolver EINVAL fin
-                dc := p.fd_clase[nat32(fd)]
-                dob := p.fd_obj[nat32(fd)]
+                dc := clase_fd(p, nat64(fd))
+                dob := obj_fd(p, nat64(fd))
                 ext := R_DISP
                 ; [etapa 10 h] (M3) de un memfd sellado para escribir: nunca de escribir
                 si dc = F_SHM y compartida y shm_sin_escribir(dob) entonces ext := R_NUNCA_ESCRIBE fin
-            sino si p.fd_clase[nat32(fd)] = F_TEXTO entonces
+            sino si clase_fd(p, nat64(fd)) = F_TEXTO entonces
                 ; [etapa 10] un texto hecho al abrirlo (/etc/localtime: musl lo mapea): una copia, de solo leer
                 si desp yb 4095 <> 0 entonces devolver EINVAL fin
                 si compartida y prot yb 2 <> 0 entonces devolver EACCES fin
                 dc := F_TEXTO
-                dob := p.fd_obj[nat32(fd)]
+                dob := obj_fd(p, nat64(fd))
                 ext := R_ARCHIVO
-            sino si p.fd_clase[nat32(fd)] <> F_ARCHIVO entonces devolver ENODEV fin
+            sino si clase_fd(p, nat64(fd)) <> F_ARCHIVO entonces devolver ENODEV fin
             si dc = 0 entonces
                 ab := abierto(p, nat64(fd))
                 si vfs_es_carpeta(ab) entonces devolver ENODEV fin
@@ -1966,32 +1987,37 @@ módulo Sistema
     ; puede cerrar a la vez: Procesos.toma_fd)
     función listo_de(p: puntero a Proceso, fd: ent64, ev: nat32): nat32
         variable r, gen: nat32
+        variable v0, v1, v2: nat64
         si fd < 0 entonces devolver 0 fin
         gen := 0
-        si no toma_fd(p, nat64(fd), gen) entonces devolver 0x20 fin
+        ; ([0.14.1] tomado y apuntado para lo que mira listo_de_: Procesos.usa_fd)
+        si no usa_fd(p, nat64(fd), gen, v0, v1, v2) entonces
+            fin_fd(p, nat64(fd), gen, falso, v0, v1, v2)
+            devolver 0x20
+        fin
         r := listo_de_(p, fd, ev)
-        deja_fd(p, nat64(fd), gen)
+        fin_fd(p, nat64(fd), gen, cierto, v0, v1, v2)
         devolver r
     fin
 
     función listo_de_(p: puntero a Proceso, fd: ent64, ev: nat32): nat32
         si fd < 0 entonces devolver 0 fin
         si no fd_bien(p, nat64(fd)) entonces devolver 0x20 fin
-        si p.fd_clase[nat32(fd)] = F_CONSOLA entonces
+        si clase_fd(p, nat64(fd)) = F_CONSOLA entonces
             si hay_datos() entonces devolver ev yb 0x145 fin
             devolver ev yb 0x104
         fin
-        si es_pty(p.fd_clase[nat32(fd)]) entonces devolver listo_pty(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)]) yb (ev ob 0x18) fin      ; [h64-terminal]
+        si es_pty(clase_fd(p, nat64(fd))) entonces devolver listo_pty(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd))) yb (ev ob 0x18) fin      ; [h64-terminal]
         ; [etapa 7] las tuberías (POLLHUP y POLLERR, aunque no se pidan)
-        si es_tubo(p.fd_clase[nat32(fd)]) entonces
-            devolver tubo_listo(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)]) yb (ev ob 0x18)
+        si es_tubo(clase_fd(p, nat64(fd))) entonces
+            devolver tubo_listo(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd))) yb (ev ob 0x18)
         fin
         ; [etapa 9] los sockets y los objetos
-        si p.fd_clase[nat32(fd)] = F_SOCKET entonces devolver listo_sock(p.fd_obj[nat32(fd)], ev) fin
-        si p.fd_clase[nat32(fd)] = F_UNIX entonces devolver listo_unix(p.fd_obj[nat32(fd)], ev) fin
-        si es_objeto(p.fd_clase[nat32(fd)]) entonces devolver listo_objeto(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], ev) fin
+        si clase_fd(p, nat64(fd)) = F_SOCKET entonces devolver listo_sock(obj_fd(p, nat64(fd)), ev) fin
+        si clase_fd(p, nat64(fd)) = F_UNIX entonces devolver listo_unix(obj_fd(p, nat64(fd)), ev) fin
+        si es_objeto(clase_fd(p, nat64(fd))) entonces devolver listo_objeto(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), ev) fin
         ; [etapa 8] los dispositivos (los sucesos: si hay en su cola)
-        si es_de_disp(p.fd_clase[nat32(fd)]) entonces devolver listo_disp(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)], ev) fin
+        si es_de_disp(clase_fd(p, nat64(fd))) entonces devolver listo_disp(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), ev) fin
         ; (los archivos, siempre listos)
         devolver ev yb 0x145
     fin
@@ -2010,13 +2036,21 @@ módulo Sistema
 
     ; [etapa 9] lo que pide fd a la espera: el plazo de un timerfd, y si es de los que no avisan
     función mira_espera(p: puntero a Proceso, fd: ent64, ref lt: nat64, ref disp_: bool)
-        variable v: nat64
+        variable v, v0, v1, v2: nat64
+        variable gen, c: nat32
         si fd < 0 entonces devolver fin
-        si no fd_bien(p, nat64(fd)) entonces devolver fin
+        ; ([0.14.1] tomado mientras se mira: Procesos.usa_fd)
+        gen := 0
+        si no usa_fd(p, nat64(fd), gen, v0, v1, v2) entonces
+            fin_fd(p, nat64(fd), gen, falso, v0, v1, v2)
+            devolver
+        fin
+        c := clase_fd(p, nat64(fd))
         ; ([estable] /dev/input/event0 ya despierta: Disp64.sin)
-        si es_de_disp(p.fd_clase[nat32(fd)]) y p.fd_clase[nat32(fd)] <> F_SUCESOS entonces disp_ := cierto fin
-        v := vence_de(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)])
+        si es_de_disp(c) y c <> F_SUCESOS entonces disp_ := cierto fin
+        v := vence_de(c, obj_fd(p, nat64(fd)))
         si v < lt entonces lt := v fin
+        fin_fd(p, nat64(fd), gen, cierto, v0, v1, v2)
     fin
 
     ; el límite de un plazo en ms (negativo: sin límite)
@@ -2072,7 +2106,7 @@ módulo Sistema
                     rev := listo_de(p, fd, ev)
                     mira_espera(p, fd, lt, tubos_)
                     si fd >= 0 y rev = 0 y fd_bien(p, nat64(fd)) entonces
-                        si p.fd_clase[nat32(fd)] = F_CONSOLA y ev yb 0x41 <> 0 entonces consola := cierto fin
+                        si clase_fd(p, nat64(fd)) = F_CONSOLA y ev yb 0x41 <> 0 entonces consola := cierto fin
                     fin
                     fds[i] := (fds[i] yb 0xFFFFFFFF) ob ((nat64(ev) yb 0xFFFF) << 32) ob (nat64(rev) << 48)
                     si rev <> 0 entonces listos := listos + 1 fin
@@ -2482,7 +2516,7 @@ módulo Sistema
         variable pid: nat64
         si marcas_ <> 0 o info <> 0 entonces devolver EINVAL fin
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        pid := pid_de_pidfd(p.fd_clase[nat32(fd)], p.fd_obj[nat32(fd)])
+        pid := pid_de_pidfd(clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)))
         si pid = 0 entonces devolver EBADF fin
         si s > 64 entonces devolver EINVAL fin
         si no pid_vivo(pid) entonces devolver ESRCH fin
@@ -2492,9 +2526,9 @@ módulo Sistema
     ; timerfd_settime (pon) y timerfd_gettime
     función con_tempo(p: puntero a Proceso, fd: nat64, marcas_: nat64, v1: nat64, v2: nat64, pon: bool): ent64
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] <> F_TEMPO entonces devolver EINVAL fin
-        si pon entonces devolver tempo_pon(p, p.fd_obj[nat32(fd)], marcas_, v1, v2) fin
-        devolver tempo_lee_hora(p, p.fd_obj[nat32(fd)], v1)
+        si clase_fd(p, nat64(fd)) <> F_TEMPO entonces devolver EINVAL fin
+        si pon entonces devolver tempo_pon(p, obj_fd(p, nat64(fd)), marcas_, v1, v2) fin
+        devolver tempo_lee_hora(p, obj_fd(p, nat64(fd)), v1)
     fin
 
     ; clock_settime (timespec, escala 1) y settimeofday (timeval, escala 1000): CLOCK_REALTIME
@@ -2669,7 +2703,7 @@ módulo Sistema
         variable st: arreglo [15] de nat64
         variable i: nat32
         si no fd_bien(p, fd) entonces devolver EBADF fin
-        si p.fd_clase[nat32(fd)] = F_ARCHIVO entonces
+        si clase_fd(p, nat64(fd)) = F_ARCHIVO entonces
             vfs_fstatfs(abierto(p, fd), nat64(dirección(st[0])))
         sino
             i := 0
@@ -2769,8 +2803,10 @@ módulo Sistema
         variable p: puntero a Proceso
         variable h: puntero a Hilo
         variable n, a1, a2, a3, a4, a5, a6, lím, iret, t0: nat64
+        variable fv0, fv1, fv2, f2: nat64
         variable r: ent64
-        variable usa: bool
+        variable usa, con, usa2, con2: bool
+        variable gen2: nat32
         variable gen: nat32
         variable tb: nat64
         p := mío()
@@ -2801,9 +2837,22 @@ módulo Sistema
         fin
         ; [etapa 10 c] el descriptor, tomado mientras dura (si lo es: si no,
         ; la llamada da su error como siempre)
+        ; ([0.14.1] y lo que tiene, apuntado en el hilo: la llamada lo lee de
+        ; ahí y no de la tabla, que otro hilo puede cambiar: Procesos.usa_fd)
         usa := falso
+        con := con_fd(n)
         gen := 0
-        si con_fd(n) entonces usa := toma_fd(p, a1, gen) fin
+        si con entonces
+            ; (el descriptor es un entero de 32 bits con signo, como en Linux:
+            ; lo que venga en la mitad alta del registro no cuenta)
+            a1 := nat64(ent64(ent32(nat32(a1 yb 0xFFFFFFFF))))
+            usa := usa_fd(p, a1, gen, fv0, fv1, fv2)
+        fin
+        usa2 := falso
+        gen2 := 0
+        f2 := 0
+        con2 := con_fd2(n, a2, a3, a5, f2)
+        si con2 entonces usa2 := usa_fd2(p, f2, gen2) fin
         según n
             caso 0: r := lee(p, a1, a2, a3, -1)
             caso 1: r := escribe(p, a1, a2, a3, -1)
@@ -2840,7 +2889,7 @@ módulo Sistema
                     p.fd_cloexec[nat32(a1)] := 0
                     si a2 yb 0xFFFFFFFF = 0x5451 entonces p.fd_cloexec[nat32(a1)] := 1 fin
                     r := 0
-                sino si a2 yb 0xFFFFFFFF = 0x5421 y p.fd_clase[nat32(a1)] <> F_SOCKET y p.fd_clase[nat32(a1)] <> F_UNIX entonces
+                sino si a2 yb 0xFFFFFFFF = 0x5421 y clase_fd(p, nat64(a1)) <> F_SOCKET y clase_fd(p, nat64(a1)) <> F_UNIX entonces
                     ; FIONBIO; [etapa 10 f] de cualquier descriptor (antes, solo de los
                     ; objetos: la biblioteca de Rust lo usa con las tuberías, en
                     ; Command::output, en vez de fcntl)
@@ -2851,22 +2900,22 @@ módulo Sistema
                     sino
                         r := EFAULT
                     fin
-                sino si p.fd_clase[nat32(a1)] = F_CONSOLA entonces
+                sino si clase_fd(p, nat64(a1)) = F_CONSOLA entonces
                     r := tty_ioctl(p, a2 yb 0xFFFFFFFF, a3)
-                sino si es_pty(p.fd_clase[nat32(a1)]) entonces
-                    r := ioctl_pty(p, p.fd_clase[nat32(a1)], p.fd_obj[nat32(a1)], a2 yb 0xFFFFFFFF, a3)     ; [h64-terminal]
-                sino si p.fd_clase[nat32(a1)] = F_SOCKET entonces
+                sino si es_pty(clase_fd(p, nat64(a1))) entonces
+                    r := ioctl_pty(p, clase_fd(p, nat64(a1)), obj_fd(p, nat64(a1)), a2 yb 0xFFFFFFFF, a3)     ; [h64-terminal]
+                sino si clase_fd(p, nat64(a1)) = F_SOCKET entonces
                     r := ioctl_sock(p, a1, a2, a3)
-                sino si p.fd_clase[nat32(a1)] = F_UNIX entonces
+                sino si clase_fd(p, nat64(a1)) = F_UNIX entonces
                     r := ioctl_unix(p, a1, a2, a3)
-                sino si es_de_disp(p.fd_clase[nat32(a1)]) entonces
-                    r := ioctl_disp(p, p.fd_clase[nat32(a1)], p.fd_obj[nat32(a1)], a2, a3)
-                sino si p.fd_clase[nat32(a1)] = F_ARCHIVO y a2 yb 0xFFFFFFFF = 0x81009431 entonces
+                sino si es_de_disp(clase_fd(p, nat64(a1))) entonces
+                    r := ioctl_disp(p, clase_fd(p, nat64(a1)), obj_fd(p, nat64(a1)), a2, a3)
+                sino si clase_fd(p, nat64(a1)) = F_ARCHIVO y a2 yb 0xFFFFFFFF = 0x81009431 entonces
                     ; [h64-archivos] FS_IOC_GETFSLABEL: la etiqueta del volumen
                     r := etiqueta_(p, a1, a3)
-                sino si p.fd_clase[nat32(a1)] = F_TUBO_L y a2 yb 0xFFFFFFFF = 0x541B entonces
+                sino si clase_fd(p, nat64(a1)) = F_TUBO_L y a2 yb 0xFFFFFFFF = 0x541B entonces
                     ; FIONREAD
-                    lím := tubo_cuánto(p.fd_obj[nat32(a1)])
+                    lím := tubo_cuánto(obj_fd(p, nat64(a1)))
                     si copia_a(p, a3, nat64(dirección(lím)), 4) entonces r := 0 sino r := EFAULT fin
                 sino
                     r := ENOTTY
@@ -3054,7 +3103,7 @@ módulo Sistema
             caso 72: r := fcntl_(p, a1, a2, a3)
             caso 73:                                          ; [etapa 10 g] flock
                 si no fd_bien(p, a1) entonces r := EBADF
-                sino si p.fd_clase[nat32(a1)] <> F_ARCHIVO entonces r := 0     ; (de lo demás: nada que estorbe)
+                sino si clase_fd(p, nat64(a1)) <> F_ARCHIVO entonces r := 0     ; (de lo demás: nada que estorbe)
                 sino r := flock_(p, abierto(p, a1), a2)
                 fin
             caso 74, 75: r := fsync_(p, a1)
@@ -3102,7 +3151,8 @@ módulo Sistema
                 si a5 <> 0 entonces r := EINVAL sino r := renombra_(p, ent64(a1), a2, ent64(a3), a4) fin
             si no: r := desconocida(p, n)
         fin
-        si usa entonces deja_fd(p, a1, gen) fin
+        si con2 entonces fin_fd2(p, f2, gen2, usa2) fin
+        si con entonces fin_fd(p, a1, gen, usa, fv0, fv1, fv2) fin
         ; [etapa 10 g] «traza=rutas»: lo que un programa busca y no está (para ver qué le falta)
         si traza_rutas y r < 0 y r <> -11 entonces traza_ruta(p, n, a1, a2, r) fin
         ; [0.14.1] «traza=senales»: las últimas llamadas con error de cada programa
@@ -3380,11 +3430,11 @@ módulo Sistema
             err := EBADF
             devolver nulo
         fin
-        si p.fd_clase[nat32(epfd)] <> F_EPOLL entonces
+        si clase_fd(p, nat64(epfd)) <> F_EPOLL entonces
             err := EINVAL
             devolver nulo
         fin
-        devolver ep_(p.fd_obj[nat32(epfd)])
+        devolver ep_(obj_fd(p, nat64(epfd)))
     fin
 
     ; epoll_ctl: EPOLL_CTL_ADD 1, DEL 2, MOD 3 (struct epoll_event: 4 octetos de
@@ -3486,7 +3536,7 @@ módulo Sistema
                         ; (EPOLLONESHOT: no avisa más hasta otro EPOLL_CTL_MOD)
                         si ev yb 0x40000000 <> 0 entonces e.ev[i] := ev yb 0xFFFF0000 fin
                     sino
-                        si p.fd_clase[nat32(fd)] = F_CONSOLA entonces consola := cierto fin
+                        si clase_fd(p, nat64(fd)) = F_CONSOLA entonces consola := cierto fin
                         mira_espera(p, ent64(fd), lt, tubos_)
                     fin
                 fin
