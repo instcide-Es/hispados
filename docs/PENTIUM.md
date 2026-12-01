@@ -5768,7 +5768,17 @@ Después de juntar:
   cuentas 2.0.1 y pintura 2.0.2 (las tres de la oficina común, por
   `so_nombres_largos`). Escudo y win32 cambian solo en comentarios: se quedan.
 
-La batería en el PC: ver más abajo, «Lo que dio la batería de la 0.8.18».
+**Lo que dio la batería de la 0.8.18** (en el PC de Albinyana, 01/12, 70
+partes, de 9 en 9, con el PC compartido con otras dos baterías): 66 en verde
+a la primera (la 8, 280 bien; copiarcd 76; vfat 100; ntfsexfat 78;
+ntfsescritura 88; wifitcp 67; correo 193...). Las otras cuatro, repetidas con
+lo de ahora: paquetes y sdhci fallaban por las pruebas de CLAVES que la 0.8.17
+arregló mientras corría (eb5361ac, juntada otra vez); reproductor, porque su
+prueba esperaba el paquete «reproduc» 1.1 (ya es la 1.2); y sonido, por los
+tiempos del AC'97 con la máquina cargada. Segunda vuelta: paquetes 123/0,
+sonido 109/0, reproductor 111/0, sdhci 98/0 y multimedia 76/0. **Toda la
+batería en verde**, sin medios ni memorias todavía (se harán cuando se
+publique la 0.8.17).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
