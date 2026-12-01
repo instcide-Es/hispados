@@ -9,6 +9,10 @@
 #include "formatos.h"
 #include "operaciones.h"
 #include "letras.h"
+#ifdef OFI_HOY
+#include "capas.h"
+#include "hoy.h"
+#endif
 
 int paleta_editada = -1;
 
@@ -296,9 +300,19 @@ static u8 ent_carpeta[MAX_ENT];
 static int n_ent;
 static char ops_lista[MAX_ENT * 66];
 static char rot_carpeta[700];
+#ifdef OFI_HOY
+/* [Pintura 64] y WebP, y OpenRaster (con las capas); y al abrir, AVIF y HEIC */
+static const char *const TIPOS_GUARDAR = "PNG (sin pérdida, con transparencia)|JPG (fotos: con pérdida; la calidad, luego)|WebP (fotos y páginas web: con o sin pérdida)|"
+	"ORA (OpenRaster: con las capas, para seguir otro día)|BMP (mapa de bits de Windows)|GIF (hasta 256 colores)|PCX (PC Paintbrush)";
+static const int fmt_tipo[] = { FI_PNG, FI_JPG, FI_WEBP, FI_ORA, FI_BMP, FI_GIF, FI_PCX };
+static const char *const TIPOS_ABRIR = "Imágenes (PNG, JPG, WebP, AVIF, HEIC, ORA, BMP, GIF, PCX, ICO, TGA)|Todos los archivos";
+#define N_TIPOS 7
+#else
 static const char *const TIPOS_GUARDAR = "PNG (sin pérdida, con transparencia)|JPG (fotos: con pérdida; la calidad, luego)|BMP (mapa de bits de Windows)|GIF (hasta 256 colores)|PCX (PC Paintbrush)";
 static const int fmt_tipo[] = { FI_PNG, FI_JPG, FI_BMP, FI_GIF, FI_PCX };
 static const char *const TIPOS_ABRIR = "Imágenes (PNG, JPG, BMP, GIF, PCX, ICO, TGA)|Todos los archivos";
+#define N_TIPOS 5
+#endif
 static int tipo_elegido;
 static char nombre_puesto[260];
 
@@ -448,6 +462,13 @@ static void al_abrir(int id)
 			dlg_calidad(ruta_calidad);
 			return;
 		}
+#ifdef OFI_HOY
+		if (f == FI_WEBP) {
+			copia(ruta_calidad, ruta, sizeof ruta_calidad);
+			dlg_calidad_webp(ruta_calidad);
+			return;
+		}
+#endif
 		if (pin_guarda(ruta, f) == 0)
 			sigue_pendiente();
 		break;
@@ -487,7 +508,12 @@ static void al_abrir(int id)
 static void abre_abrir(void)
 {
 	static const char *const titulos[] = { "Abrir", "Guardar como", "Exportar a PDF", "Pegar desde un archivo", "Copiar a un archivo" };
-	int an = 560, al, lh = U * 10 + 8;
+	int an = 560, al, lh;
+
+	/* (U, antes de medir la lista: si este es el primer cuadro, aún no estaba) */
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	lh = U * 10 + 8;
 
 	nuevo_cuadro(titulos[modo_abrir], an, 0);
 	lee_carpeta();
@@ -529,7 +555,7 @@ void dlg_abrir(int modo)
 	nombre_puesto[0] = 0;
 	tipo_elegido = 0;
 	if (modo == DLG_GUARDAR || modo == DLG_COPIAR_A) {
-		for (k = 0; k < 5; k++)
+		for (k = 0; k < N_TIPOS; k++)
 			if (fmt_tipo[k] == P.formato)
 				tipo_elegido = k;
 		if (modo == DLG_GUARDAR && P.ruta[0]) {
@@ -576,7 +602,7 @@ void dlg_calidad(const char *ruta)
 	fmt(t, sizeof t, "%s: cuanto más calidad, más se parece y más ocupa.", sin_carpeta(ruta));
 	texto(16, 14, Q.an - 32, U * 2, t);
 	rotulo(16, 22 + 2 * U, "&Calidad (1-100):");
-	numero_c(ID_CALIDAD, 190, 18 + 2 * U, 110, P.calidad, 1, 100, NULL);
+	numero_c(ID_CALIDAD, 190, 18 + 2 * U, 110, P.calidad > 100 ? 90 : P.calidad, 1, 100, NULL);
 	aceptar_cancelar("&Guardar");
 	abre(al_calidad);
 }
@@ -630,6 +656,9 @@ static void al_nuevo(int id)
 	lam_suelta(&P.img);
 	P.img = n;
 	his_lamina(&P.img, 1);
+#ifdef OFI_HOY
+	capas_inicia();
+#endif
 	P.ruta[0] = 0;
 	P.formato = FI_PNG;
 	P.cambiado = 0;
@@ -1155,3 +1184,101 @@ void dlg_acerca(void)
 		  "Lleva dentro: stb_image, stb_image_write y stb_truetype (Sean Barrett; dominio público o MIT),\n"
 		  "miniz (MIT) y las letras DejaVu (licencia de Bitstream Vera).");
 }
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Pintura 64] WebP, el nombre de la capa y la copia de recuperación   */
+/* ===================================================================== */
+#define ID_SIN_PERDIDA 21
+static void al_calidad_webp(int id)
+{
+	if (id != B_ACEPTAR) {
+		P.pendiente = 0;
+		return;
+	}
+	P.calidad = c_(ID_SIN_PERDIDA)->marcado ? FI_SIN_PERDIDA : num(ID_CALIDAD);
+	if (pin_guarda(ruta_calidad, FI_WEBP) == 0)
+		sigue_pendiente();
+}
+
+void dlg_calidad_webp(const char *ruta)
+{
+	static char t[300];
+
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	nuevo_cuadro("Guardar en WebP", 480, 3 * U + 3 * H + 64);
+	fmt(t, sizeof t, "%s: con pérdida ocupa mucho menos (para fotos); sin pérdida queda punto por punto igual.", sin_carpeta(ruta));
+	texto(16, 14, Q.an - 32, U * 2, t);
+	rotulo(16, 22 + 2 * U, "&Calidad (1-100):");
+	numero_c(ID_CALIDAD, 210, 18 + 2 * U, 110, P.calidad > 100 ? 90 : P.calidad, 1, 100, NULL);
+	casilla(ID_SIN_PERDIDA, 16, 28 + 2 * U + H, Q.an - 32, "&Sin pérdida (igual punto por punto)", P.calidad > 100);
+	aceptar_cancelar("&Guardar");
+	abre(al_calidad_webp);
+}
+
+#define ID_NOMBRE_CAPA 22
+static int capa_nombrada;
+static void al_nombre_capa(int id)
+{
+	if (id == B_ACEPTAR)
+		capas_nombre(capa_nombrada, c_(ID_NOMBRE_CAPA)->valor);
+}
+
+void dlg_nombre_capa(int i)
+{
+	const capa_t *c = capas_capa(i);
+
+	if (!c)
+		return;
+	capa_nombrada = i;
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	nuevo_cuadro("Nombre de la capa", 420, H * 2 + 40);
+	rotulo(16, 18, "&Nombre:");
+	campo(ID_NOMBRE_CAPA, 110, 14, Q.an - 126, c->nombre);
+	aceptar_cancelar("&Cambiar");
+	abre(al_nombre_capa);
+}
+
+/* una copia que quedó de otra vez: ¿abrirla? (como en Pluma: sin asustar;
+ * «Ahora no» la deja para la próxima) */
+#define B_TIRAR 4
+static rec_pendiente rec_p;
+static char rec_txt[700];
+
+static void al_recuperar(int id)
+{
+	if (id == B_ACEPTAR)
+		pin_recupera(&rec_p);
+	else if (id == B_TIRAR) {
+		rec_descarta(&rec_p);
+		pin_aviso("Copia tirada");
+	} else
+		pin_aviso("La copia sigue guardada: se ofrecerá la próxima vez");
+}
+
+void dlg_recuperar(const rec_pendiente *r)
+{
+	int an;
+	char t[400];
+
+	rec_p = *r;
+	fmt(rec_txt, sizeof rec_txt, "Pintura guardó una copia de «%s» %s,\npero la imagen no llegó a guardarse (se cerró antes). ¿Quiere abrirla?",
+	    r->titulo[0] ? r->titulo : "una imagen", r->cuando);
+	U = lz_ui_alto();
+	H = ui_alto_control();
+	an = lz_ui_ancho("pero la imagen no llegó a guardarse (se cerró antes). ¿Quiere abrirla?") + 60;
+	fmt(t, sizeof t, "Pintura guardó una copia de «%s» %s,", r->titulo[0] ? r->titulo : "una imagen", r->cuando);
+	if (lz_ui_ancho(t) + 60 > an)
+		an = lz_ui_ancho(t) + 60;
+	if (an < 3 * (H * 6) + 60)
+		an = 3 * (H * 6) + 60;
+	nuevo_cuadro("Recuperar una imagen", an, U * 3 + H + 44);
+	texto(20, 16, Q.an - 40, U * 2, rec_txt);
+	boton(B_ACEPTAR, 12, Q.al - H - 12, H * 6, "&Abrir la copia", 1);
+	boton(B_CANCELAR, 24 + H * 6, Q.al - H - 12, H * 5, "A&hora no", 0)->cancela = 1;
+	boton(B_TIRAR, Q.an - H * 5 - 12, Q.al - H - 12, H * 5, "&Tirarla", 0);
+	abre(al_recuperar);
+}
+#endif

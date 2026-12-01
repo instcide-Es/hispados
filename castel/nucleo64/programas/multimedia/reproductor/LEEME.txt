@@ -1,0 +1,50 @@
+El Reproductor de Hispa-64 (REPRODUC, el paquete «multimedia»)
+===============================================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+El de Hispa-Pentium, mejorado: el mismo motor (castel/nucleo32/reproductor,
+tal cual: MP3 y MP2, OGG Vorbis, FLAC, WAV, MOD/XM/S3M/IT, sin huecos, el
+fundido, ReplayGain, el ecualizador) con una cara nueva, la de la Oficina 64
+(el tema claro u oscuro, la letra a la escala de la pantalla), y lo de hoy:
+
+  - Sonando: la carátula grande (la de dentro, o FOLDER.JPG, COVER.JPG...),
+    el título, el artista, el disco, el formato y el espectro.
+  - Lista: añadir canciones, carpetas y listas (.M3U, .M3U8, .PLS, .CUE),
+    quitar, vaciar, guardar; dos clics o Intro, a sonar.
+  - Biblioteca: los discos de la carpeta de la música por carátulas (por
+    sus etiquetas; sin ellas, por carpeta); un clic, el disco entero.
+  - Radio por Internet: las emisoras (nombre y dirección, http o https;
+    también sus listas .PLS y .M3U), en MP3 o Ogg Vorbis, con lo que dice
+    la emisora que suena (los metadatos ICY). Se guardan en
+    $HOME/.config/reproductor/emisoras.txt.
+  - Podcasts: suscribirse a un RSS, sus episodios (la fecha, la duración,
+    nuevo o escuchado), escucharlos en directo o bajarlos a $HOME/Podcasts.
+  - Vídeo: MPEG-1 con su sonido MP2 (.mpg, .mpeg), ligero para un
+    procesador sin gráfica acelerada; el sonido manda y los cuadros que
+    llegan tarde se saltan.
+  - El CD de música: cuando el núcleo de 64 lea CD (aún no hay ATAPI), con
+    los ioctl de Linux sobre /dev/sr0 (Más > CD de música).
+
+Sigue sonando con la ventana minimizada. El sonido va por /dev/dsp (como
+OSS: una voz de la mezcla del núcleo, con su volumen), sin SDL.
+
+Las teclas: Espacio (tocar o pausa), N y P (siguiente y anterior), S
+(parar), las flechas (5 s; con Mayús, 30 s), + y - (el volumen), Ctrl+O
+(abrir), Ctrl+S (guardar la lista), Tab (otra sección), Intro, Supr, F1.
+
+  REPRODUC [--oscuro|--claro] [archivo|carpeta|lista|vídeo ...]
+  REPRODUC --contraste      el contraste (WCAG) de sus colores, medido
+
+Cómo está hecho (para quien lo toque): ventana64.c pinta con oficina/comun;
+el motor de Pentium y lo nuevo (puente.c, rp_so64.c, red.c, radio.c,
+radio_ogg.c, podcast.c, video.c, bib.c) van juntos en un objeto con solo
+los rpx_* de puente.h a la vista (haz64.sh: ld -r y objcopy -G), porque sus
+so_* chocan con los de la oficina. La red, con el programa CURL de Hispa-64
+(un hijo por flujo; se para con SIGTERM a su número, y a ningún otro).
+Compilar: haz64.sh SALIDA (Hispa-64) y anfitrion.sh SALIDA (Linux, con ASan);
+probar: pruebas.sh [CARPETA].
+
+Lo de otros (libres; sus licencias, en terceros/): el del Reproductor de
+Pentium (minimp3, stb_vorbis, dr_flac, libxmp-lite, stb_image) y pl_mpeg
+(Dominic Szablewski, MIT) para el vídeo.

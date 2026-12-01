@@ -193,5 +193,15 @@ int ofi_principal(const char *args)
 		return compara(a2, a3);
 	if (iguales_sin_caja(a1, "--mide") || iguales_sin_caja(a1, "/MIDE"))
 		return pintura_mide(a2[0] ? (int)numero(a2, NULL) : 1600, a3[0] ? (int)numero(a3, NULL) : 1200, a4[0] ? (int)numero(a4, NULL) : 200);
+#ifdef OFI_HOY
+	/* [Pintura 64] --oscuro, --claro: ese aspecto en esta vez (como OFI_TEMA;
+	 * las pruebas y VENTANAS PINTURA=--oscuro=ARCHIVO) */
+	if (iguales_sin_caja(a1, "--oscuro") || iguales_sin_caja(a1, "--claro")) {
+		extern int setenv(const char *, const char *, int);
+
+		setenv("OFI_TEMA", a1 + 2, 1);
+		return pintura_ventana(a2[0] ? a2 : NULL);
+	}
+#endif
 	return pintura_ventana(a1[0] ? a1 : NULL);
 }

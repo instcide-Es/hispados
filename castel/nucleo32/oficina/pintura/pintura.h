@@ -188,6 +188,15 @@ void dlg_ayuda(int teclas);
 void dlg_acerca(void);
 void dlg_propiedades(void);
 
+#ifdef OFI_HOY
+/* [Pintura 64] (dialogos.c y ventana.c) */
+#include "hoy.h"
+void dlg_calidad_webp(const char *ruta);
+void dlg_nombre_capa(int i);
+void dlg_recuperar(const rec_pendiente *r);
+void pin_recupera(rec_pendiente *r);
+#endif
+
 /* ---- los archivos (archivo.c) ---- */
 int pin_abre(const char *ruta);
 int pin_guarda(const char *ruta, int formato);

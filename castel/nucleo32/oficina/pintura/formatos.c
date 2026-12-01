@@ -97,21 +97,31 @@ static u32 puntos(int a, int b)
 	return (u32)a * (u32)b;
 }
 
-static const char *const nombres[] = { "", "PNG", "JPG", "BMP", "GIF", "PCX", "ICO", "TGA" };
-static const char *const extensiones[] = { "", "png", "jpg", "bmp", "gif", "pcx", "ico", "tga" };
+static const char *const nombres[] = { "", "PNG", "JPG", "BMP", "GIF", "PCX", "ICO", "TGA", "WebP", "AVIF", "HEIC", "ORA" };
+static const char *const extensiones[] = { "", "png", "jpg", "bmp", "gif", "pcx", "ico", "tga", "webp", "avif", "heic", "ora" };
+#ifdef OFI_HOY
+#include "capas.h"
+#define FI_ULTIMO FI_ORA
+#else
+#define FI_ULTIMO FI_TGA
+#endif
 
 const char *fi_nombre(int f)
 {
-	return f > FI_NADA && f <= FI_TGA ? nombres[f] : "?";
+	return f > FI_NADA && f <= FI_ULTIMO ? nombres[f] : "?";
 }
 
 const char *fi_extension(int f)
 {
-	return f > FI_NADA && f <= FI_TGA ? extensiones[f] : "";
+	return f > FI_NADA && f <= FI_ULTIMO ? extensiones[f] : "";
 }
 
 int fi_se_escribe(int f)
 {
+#ifdef OFI_HOY
+	if (f == FI_WEBP || f == FI_ORA)
+		return 1;
+#endif
 	return f == FI_PNG || f == FI_JPG || f == FI_BMP || f == FI_GIF || f == FI_PCX;
 }
 
@@ -136,6 +146,16 @@ int fi_por_extension(const char *ruta)
 		return FI_ICO;
 	if (iguales(e, "TGA"))
 		return FI_TGA;
+#ifdef OFI_HOY
+	if (iguales(e, "WEBP"))
+		return FI_WEBP;
+	if (iguales(e, "AVIF"))
+		return FI_AVIF;
+	if (iguales(e, "HEIC") || iguales(e, "HEIF") || iguales(e, "HIF"))
+		return FI_HEIC;
+	if (iguales(e, "ORA"))
+		return FI_ORA;
+#endif
 	return FI_NADA;
 }
 
@@ -171,6 +191,16 @@ int fi_por_contenido(const u8 *d, u32 n)
 	case IMAGEN_GIF:
 		return FI_GIF;
 	}
+#ifdef OFI_HOY
+	if (capas_es_ora(d, n))
+		return FI_ORA;
+	{
+		int h = fh_por_contenido(d, n);
+
+		if (h)
+			return h;
+	}
+#endif
 	if (es_pcx(d, n))
 		return FI_PCX;
 	if (es_ico(d, n))
@@ -681,6 +711,14 @@ static u32 *lee_como(int f, const u8 *d, u32 n, int *an, int *al, char *err, u32
 		return lee_pcx(d, n, an, al, err, cabe);
 	case FI_ICO:
 		return lee_ico(d, n, an, al, err, cabe);
+#ifdef OFI_HOY
+	case FI_WEBP:
+	case FI_AVIF:
+	case FI_HEIC:
+		return fh_lee(f, d, n, an, al, err, cabe);
+	case FI_ORA:
+		return capas_ora_plana(d, n, an, al, err, cabe);
+#endif
 	}
 	return NULL;
 }
@@ -1392,6 +1430,14 @@ int fi_escribe(bufer *b, const u32 *px, int an, int al, int f, int calidad, char
 	case FI_GIF:
 		r = escribe_gif(b, px, an, al, np);
 		break;
+#ifdef OFI_HOY
+	case FI_WEBP:
+		r = fh_webp(b, px, an, al, calidad);
+		break;
+	case FI_ORA:
+		r = capas_ora_una(b, px, an, al);
+		break;
+#endif
 	default:
 		r = escribe_pcx(b, px, an, al, np);
 		break;

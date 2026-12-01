@@ -272,6 +272,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
 | 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35); la 0.13.3, el cuelgue de VirtualBox con 4 procesadores (el último, sin hilos), el vigilante en el tic de todos y el latido (sección 36). Queda: UEFI de 32 bits, el cargador propio | — |
 | 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
+| — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección «La multimedia de Hispa-64»). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -8916,3 +8917,156 @@ PDF cifrados no se guardan (se dice por qué).
 - El Bloc: los archivos muy grandes sin cargarlos enteros, partir las líneas
   largas, plegar los bloques (las tablas ya lo dicen).
 - El Mapa: los emoji en color (la DejaVu solo trae los de una tinta).
+## La multimedia de Hispa-64 (30/11/2026, rama `h64-multimedia`)
+
+*(Sección sin número: la junta le pondrá el suyo, detrás de la de los juegos.)*
+
+Lo que pidió Carlos: llevar a Hispa-64 el Mirador, Pintura y el Reproductor
+de Hispa-Pentium (los paquetes `mirador`, `pintura` y `reproduc` de
+`pentium-0816`), **mejorados**, con el aspecto de la Oficina 64. Van en el
+paquete «multimedia» (`castel/nucleo64/programas/multimedia/`), que se hace
+con `hazmultimedia.sh` (cada programa con su `haz64.sh`) y entra en la imagen
+con `MULTIMEDIA=1` (`imagen.sh`, como `JUEGOS=1`); en el menú Inicio, si
+están: «Mirador (fotos)», «Pintura (dibujo)» y «Reproductor (música, radio y
+vídeo)».
+
+### Las decisiones
+
+- **El aspecto, el de la Oficina 64** (la rama `h64-oficina`, juntada aquí
+  en su `1036cb6b`): `oficina/comun` (`tema.h`, `ui.c`, `hoy.c`, la cinta en
+  Pintura; la «barra sencilla» —los botones y un menú ☰— en el Mirador y el
+  Reproductor), el claro y el oscuro de los ajustes de cada usuario, la letra
+  a la escala. Los colores, solo los del tema; el contraste de lo que pinta
+  cada programa, medido (`--contraste` en el Mirador). Nada solo por el
+  color: lo elegido con un marco grueso y en negrita, lo encendido con una
+  raya debajo.
+- **Compilado con el compilador cruzado** (`build/cruzado`, estático), con
+  `multimedia/comun/oficina64.sh` (lo común de los tres `haz64.sh`).
+- **Las imágenes de hoy, una sola biblioteca** (`multimedia/comun/imagenes.c`,
+  para los tres): JPEG con libjpeg-turbo (descomprimido ya a 1/2, 1/4 u 1/8
+  para las miniaturas; también CMYK), PNG, GIF animado, BMP, TGA, PSD y PNM
+  con stb_image (sus funciones `static`: no chocan con las de Pintura), WebP
+  con libwebp (también los animados; las miniaturas, ya pequeñas al
+  descodificar), AVIF con libavif y dav1d (también las secuencias), y **HEIC**
+  con `heif.c` (el contenedor HEIF, nuestro: `meta`, `iinf`, `iloc`, `iref`,
+  `iprp`, `idat`; las rejillas de los iPhone, la transparencia «auxl», `clap`,
+  `irot` e `imir`, los colores de `colr nclx` o del HEVC, el EXIF) y
+  **libde265 1.1.3** para el HEVC, en el ayudante DE265 (abajo; los trozos,
+  en 4 hilos con un ayudante cada uno). Escribir: PNG (stb_image_write con zlib), JPEG (libjpeg-turbo) y
+  WebP (con y sin pérdida). Las bibliotecas que ya hizo Ladybird
+  (`build/<nombre>-obj`) se usan tal cual y no se tocan; libde265 y las que
+  falten, en `build/mm-h64` (`multimedia/comun/hazlibs.sh hispa64`); las del
+  anfitrión, en `build/mm-anf` (`hazlibs.sh anfitrion`).
+- **libde265 es LGPL-3.0 o posterior, y va aparte**: ni el Mirador ni Pintura
+  ni el Reproductor la llevan dentro (siguen siendo GPL-2.0 o posterior). Va
+  como biblioteca compartida, `libde265.so.0` (sustituible: lo que pide la
+  LGPL), con un ayudante pequeño, **DE265** (`multimedia/comun/de265ayuda.c`,
+  dinámico con ld-musl): `heif.c` le pasa los NAL de cada trozo por un
+  `socketpair` (su descriptor 3; `send` con `MSG_NOSIGNAL`) y recibe los
+  planos Y, Cb y Cr (lo que dice se comprueba: no se fía de él); los colores
+  los pasa `heif.c`. Un ayudante por hilo en las rejillas. Sin DE265, las HEIC
+  dicen «falta el ayudante DE265» y lo demás va. `hazmultimedia.sh` deja
+  `DE265` y `libde265.so.0` en la unidad (con `MULTIMEDIA=1`).
+- **EXIF**, nuestro (`multimedia/comun/exif.c`): la cámara, el objetivo, la
+  fecha, la exposición, la distancia focal, el flash y el GPS, con cada
+  desplazamiento comprobado.
+- **Sin SDL**: el sonido del Reproductor va por `/dev/dsp` (OSS) directo, sin
+  pasar por SDL 2 (lo de `h64-juegos`); aprovecha el `SNDCTL_DSP_SETFRAGMENT`
+  de verdad que trae esa rama, sin depender de él.
+
+### El Mirador (`multimedia/mirador`)
+
+`MIRADOR [--oscuro|--claro] [--galeria] [--datos] [--sin-animacion] [FOTO | CARPETA]`.
+Lo nuevo respecto al de Pentium: la **carpeta como galería** (G: miniaturas
+en cuadrícula, las carpetas de dentro y «Subir»; las miniaturas en otro hilo,
+primero las que se ven), la **tira de miniaturas** debajo de la foto, el
+**zoom suave** (la rueda donde está la flecha, con una animación corta; al
+alejar, la media de los puntos por capas a la mitad, a la cuarta parte...,
+con el bilineal; al acercar, bilineal hasta el 400 % y luego los puntos tal
+cual), **girar** (y la orientación de la cámara, sola), el **pase de
+diapositivas** con fundido (F5), la pantalla completa (F11), los **datos de
+la foto** (I: EXIF y el archivo), y los formatos de hoy (WebP, AVIF, HEIC).
+Lo que hace, por la serie: «mirador: ...» (`lista`, `imagen`, `miniaturas`,
+`zoom`...).
+
+La pantalla completa es la ventana maximizada sin la barra ni la tira: la de
+verdad (sin el marco ni la barra de tareas) vendrá con la de `h64-juegos`
+(`completa()` de VENTANAS). «Usar como fondo de escritorio» no está: VENTANAS
+aún no tiene fondo (`so_fondo_escritorio` da -1 en Hispa-64).
+
+### Pintura 64 (`oficina/pintura` con `OFI_HOY`, y `multimedia/pintura/haz64.sh`)
+
+Pintura 2 de Pentium, con lo de hoy solo al compilar para 64 (la de Pentium
+se ve y se comporta igual; sus pruebas siguen pasando): la **cinta**
+(Archivo, Herramienta, Imagen, Capas, Ver; los rápidos), el tema claro y
+oscuro, las **capas** (panel a la derecha: ojo, miniatura, nombre,
+opacidad; nueva, duplicar, borrar, subir, bajar, combinar, aplanar; la
+activa se ve por la forma, la oculta con el ojo tachado y «(oculta)»), el
+**deshacer sin límite** que también deshace lo de las capas, **OpenRaster**
+(.ORA: las capas en un ZIP, el estándar de GIMP y Krita; también la copia
+del guardado automático), **WebP** (abrir y guardar, con calidad o sin
+pérdida), abrir AVIF y HEIC, y el guardado automático con «Recuperar una
+imagen». Archivos nuevos: `capas.c`, `formatos_hoy.c`, `ventana_hoy.inc`,
+`fuentes_hoy.lst`.
+
+### El Reproductor 64 (`multimedia/reproductor`)
+
+El motor de Pentium tal cual (MP3 y MP2, OGG Vorbis, FLAC, WAV, MOD, XM, S3M,
+IT; sin huecos, fundido, ReplayGain, el ecualizador) con una cara nueva
+sobre `oficina/comun` («barra sencilla») y lo de hoy: **biblioteca por
+carátulas**, **listas**, **radio por Internet** (MP3 y Ogg Vorbis, los
+metadatos ICY, http y https con el programa CURL de Hispa-64 por un tubo),
+**podcasts** (RSS: escuchar en directo o bajar, escuchados y nuevos),
+**vídeo** MPEG-1 con MP2 (pl_mpeg, MIT), y el CD de música con los ioctl de
+Linux sobre `/dev/sr0` (dirá «sin lectores» hasta que el núcleo 64 lea
+ATAPI). El motor y lo nuevo van en un objeto con solo los `rpx_*` a la vista
+(`ld -r` y `objcopy -G`): sus `so_*` no chocan con los de la oficina y el
+código de Pentium no se toca. El sonido por `/dev/dsp` sin SDL. En
+`terceros/libxmp-lite/src/mix_all.c`, «`<< 8`» de un negativo pasa a
+«`* 256`» (UBSan; el mismo resultado).
+
+### Cómo se ha probado
+
+En el anfitrión con ASan y UBSan (`multimedia/pruebas.sh`, en el PC de
+Albinyana): Mirador 19 bien de 19 (y `imagenes.c` 19 de 19: JPEG, PNG, GIF,
+WebP, AVIF y HEIC comparados con lo esperado —la HEIC en rejilla con irot a
+40,6 dB—, EXIF, escribir, las orientaciones, el fuzz de 420 archivos),
+Pintura 64 41 de 42 y luego 42 de 42 (lo que fallaba era la prueba de los
+ICO con el ImageMagick 7 del PC: traída la de `pentium-0816`), Reproductor
+22 de 22 (MP3, OGG, FLAC, WAV, ADPCM y MOD iguales muestra a muestra al motor
+de Pentium; la radio con un servidor de prueba; los podcasts; el vídeo
+frente a ffmpeg; el contraste). Las capturas, en
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/{Mirador,Pintura,Reproductor}-64/`.
+
+Dentro de Hispa-64 (`prueba_multimedia.sh`; la imagen hecha en el PC de
+Albinyana con `MULTIMEDIA=1`, 6 bien de 6): MIRADOR con la foto HEIC en
+rejilla (el ayudante DE265 en 4 hilos; el pantallazo con los colores en su
+sitio), las miniaturas de la carpeta, la galería y abrir desde ella; PINTURA
+y REPRODUC con su ventana de hoy. Los tiempos: en el PC, sin KVM (su usuario
+no puede abrir `/dev/kvm`: QEMU emula), la HEIC tarda 7,3 s y las 8
+miniaturas 10,6 s; en el servidor con KVM, 159–281 ms y 504–553 ms (en el
+anfitrión, con ASan, 72 ms y 238 ms). Los binarios, sin símbolos: MIRADOR
+2,4 MB, PINTURA 2,7 MB, REPRODUC 3,0 MB, DE265 16 KB y libde265.so.0.
+
+**Una parada del núcleo** (no es de la multimedia, pero la saca): en una
+de las capturas (el servidor a carga 25, 4 procesadores con KVM) Hispa-64 se
+paró con «un procesador no contesta al aviso de vaciar su TLB»
+(`Smp64.derriba_espacio` ← `Espacios.quita_rango` ← `Sistema.desmapea_`,
+mientras el Mirador hacía sus miniaturas y arrancaba los ayudantes en
+varios hilos). Repetida, no salió. La serie, en
+`Capturas/Mirador-64/serie/qemu-heic-claro-parada-TLB.serie.txt`: para
+quien lleve el planificador y el APIC (0.13.3) o `h64-estable`.
+
+**La batería entera** (`pruebas.sh`, en el PC de Albinyana, con 24 hilos y
+sin KVM: QEMU emula; el PC, a carga 20–30 por las otras ramas): **180 bien y
+12 mal**, en 3 h. Los 11 de fuera de la multimedia son del PC y no de la
+rama (salen igual en las baterías de las otras ramas allí): el trampolín
+(NASM 3.01 frente al 2.16 del servidor), cinco plazos cumplidos (código 124)
+o tics que no llegan con QEMU emulando, la red por USB y TCP con
+`red=ambos`, la Broadcom de mentira, la clave de `hazclave.sh` (gpg) y
+Secure Boot. La multimedia: en el anfitrión, Mirador 18, Pintura 42 y
+Reproductor 22, sin ningún mal; dentro de Hispa-64, el Mirador dio con la
+parada de la TLB de arriba (con QEMU emulando y el PC cargado). Con el
+servidor tranquilo y KVM, 3 de 3 bien (la HEIC en 150–301 ms). La parada
+solo ha salido con el equipo muy cargado (los procesadores de QEMU sin
+turno más de 2 s); aun así, queda apuntada para el núcleo.

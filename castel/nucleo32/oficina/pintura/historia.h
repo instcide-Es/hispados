@@ -53,4 +53,23 @@ int his_rehace(lamina *l, int *tamano, int zona[4]);
 u32 his_memoria(void);
 int his_pasos(void);
 
+#ifdef OFI_HOY
+/* [Pintura 64] las capas (capas.h): cada paso recuerda la capa en que se
+ * hizo (la que se dice con his_capa); his_capa_deshace y his_capa_rehace
+ * dan la del paso que toca (-1: un paso del documento, o ninguno), para
+ * pasar a ella antes de deshacer. Los pasos «del documento» guardan todo lo
+ * de las capas como estaba (lo que da «serializa»; con «completo», también
+ * los puntos) y, al deshacer, lo ponen con «restaura». his_documento se
+ * llama ANTES del cambio. */
+void his_capa(int c);
+/* un número que cambia con cada paso, deshacer y rehacer (el guardado automático) */
+u32 his_version(void);
+int his_capa_deshace(void);
+int his_capa_rehace(void);
+typedef u8 *(*his_serializa_f)(int completo, u32 *n);
+typedef int (*his_restaura_f)(const u8 *d, u32 n, int completo);
+void his_documento_funciones(his_serializa_f s, his_restaura_f r);
+int his_documento(const char *nombre, int completo);
+#endif
+
 #endif

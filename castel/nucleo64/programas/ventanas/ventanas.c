@@ -219,6 +219,10 @@ static struct {
 	/* [Correo y Agenda 64] (correo64/, agenda64/) */
 	{ "Correo", "/CORREO" },
 	{ "Agenda (calendario y contactos)", "/AGENDA" },
+	/* [multimedia] el paquete «multimedia» (programas/multimedia) */
+	{ "Mirador (fotos)", "/MIRADOR" },
+	{ "Pintura (dibujo)", "/PINTURA" },
+	{ "Reproductor (música, radio y vídeo)", "/REPRODUC" },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))

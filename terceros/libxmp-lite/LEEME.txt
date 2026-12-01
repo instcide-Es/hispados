@@ -2,5 +2,9 @@ libxmp-lite 4.6.0 de Claudio Matsuoka, Hipolito Carraro Jr y colaboradores
 (https://github.com/libxmp/libxmp/releases/download/libxmp-4.6.0/libxmp-lite-4.6.0.tar.gz,
 SHA-256 del tar.gz: 71a93eb0119824bcc56eca95db154d1cdf30304b33d89a4732de6fef8a2c6f38),
 licencia MIT: ver LICENSE. Solo src/ e include/ del tar.gz (sin sus Makefile);
-SHA256SUMS, la suma de cada archivo. Sin cambios. Lo usa el Reproductor de
+SHA256SUMS, la suma de cada archivo (la de antes del cambio). Un cambio
+(30/11/2026, Hispa-64): en src/mix_all.c, «(int16)sptr[pos] << 8» pasa a
+«* 256» (tres sitios): desplazar a la izquierda un negativo no está
+definido en C (UBSan lo decía con los MOD de 8 bits); el resultado es el
+mismo. Lo usa el Reproductor de
 Hispa-Pentium (castel/nucleo32/reproductor): los módulos MOD, XM, S3M e IT.

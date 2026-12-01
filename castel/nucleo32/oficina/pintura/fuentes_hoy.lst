@@ -1,0 +1,14 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Pintura 64 (la de hoy: docs/64/HISPA-64.md, «La multimedia de Hispa-64»):
+# lo que se añade a fuentes.lst en Hispa-64 y en el anfitrión (con -DOFI_HOY):
+# la cinta, el tema y el guardado automático (comun), las capas con
+# OpenRaster (zip y xml de comun) y WebP, AVIF y HEIC (formatos_hoy, con
+# multimedia/comun/imagenes.c, que pone quien compila). En Hispa-Pentium
+# (hacer.sh) no va.
+comun/cinta
+comun/hoy
+comun/orto
+comun/zip
+comun/xml
+pintura/capas
+pintura/formatos_hoy

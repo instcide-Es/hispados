@@ -165,6 +165,12 @@
 #   - [h64-archivos] ARCHIVOS (EQUIPO) y AJUSTES: en Linux con ASan
 #     (programas/equipo/pruebas_anfitrion.sh) y en el escritorio por UEFI,
 #     con una memoria USB enchufada en marcha (pruebas_archivos.sh).
+#   - [multimedia] al final, el paquete «multimedia» (programas/multimedia):
+#     en el anfitrión con ASan (el Mirador, Pintura y el Reproductor, sus
+#     pruebas.sh) y dentro de Hispa-64 (prueba_multimedia.sh: la imagen con
+#     MULTIMEDIA=1, el Mirador con una foto HEIC, la galería y las
+#     miniaturas, Pintura y el Reproductor con su ventana). SIN_MULTIMEDIA=1
+#     se la salta.
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -3481,5 +3487,15 @@ else ko "[h64-terminal] en el anfitrión: $(grep 'MAL' "$T/terminal-anf.txt" | h
 if [ -x "$T/prog/TERMINAL" ] && nice bash "$AQUI/capturas_terminal.sh" "$T/prog" "$T/terminal-cap" > "$T/terminal-qemu.txt" 2>&1; then
   ok "[h64-terminal] en QEMU: $(tail -1 "$T/terminal-qemu.txt" | sed 's/^== //') (el teclado español por el Terminal hasta AVISA, pestañas, buscar, Impr Pant, Alt+Impr Pant, una zona, la lista de los avisos; claro y oscuro)"
 else ko "[h64-terminal] en QEMU: $(grep 'MAL' "$T/terminal-qemu.txt" 2> /dev/null | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/terminal-qemu.txt" 2> /dev/null)"; fi
+# ---- [multimedia] el Mirador, Pintura y el Reproductor (docs/64/HISPA-64.md, «La multimedia de Hispa-64») ----
+if [ "${SIN_MULTIMEDIA:-0}" != 1 ]; then
+  MMT=$T/multimedia; rm -rf "$MMT"; mkdir -p "$MMT"
+  if nice "$AQUI/programas/multimedia/pruebas.sh" "$MMT/anf" > "$MMT/anf.txt" 2>&1; then
+    ok "[multimedia] en el anfitrión (ASan y UBSan): $(grep '^== ' "$MMT/anf.txt" | grep -v 'en el anfitrión' | sed 's/^== //' | paste -sd ';' | sed 's/;/; /g')"
+  else ko "[multimedia] en el anfitrión: $(grep 'MAL\|^== ' "$MMT/anf.txt" | head -6 | cut -c1-160 | paste -sd '|')"; fi
+  if nice "$AQUI/prueba_multimedia.sh" "$MMT/h64" > "$MMT/h64.txt" 2>&1; then
+    ok "[multimedia] en Hispa-64 (UEFI, 4 procesadores$([ -w /dev/kvm ] && echo ", KVM")): $(grep '  bien:' "$MMT/h64.txt" | sed 's/^  bien: //' | cut -c1-170 | paste -sd ';' | sed 's/;/; /g')"
+  else ko "[multimedia] en Hispa-64: $(grep 'MAL' "$MMT/h64.txt" | head -4 | cut -c1-200 | paste -sd '|')"; fi
+fi
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
