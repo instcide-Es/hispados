@@ -64,7 +64,9 @@ if grep -q "Cortafuegos: \[OK\] encendido" "$T/orden.txt" && grep -q "abierto: 2
   ok "SEGURIDAD (la orden) dice cómo está: el cortafuegos, lo abierto, SSH"
 else ko "SEGURIDAD (la orden): $(head -5 "$T/orden.txt" | paste -sd '|')"; fi
 HISPA_SEGURIDAD="$T/seguridad.txt" "$T/SEGURIDAD" pon cortafuegos=talvez > "$T/pon.txt" 2>&1; c=$?
-if [ $c = 1 ] && grep -q "no vale" "$T/pon.txt"; then ok "SEGURIDAD pon con un valor malo: no lo guarda"; else ko "SEGURIDAD pon con un valor malo: código $c, $(cat "$T/pon.txt")"; fi
+if [ $c = 1 ] && grep -q "no vale" "$T/pon.txt"; then ok "SEGURIDAD pon con un valor malo: no lo guarda"
+# [0.14] (sin root, en el anfitrión: lo primero que mira es ser administrador)
+elif [ "$(id -u)" != 0 ] && [ $c = 1 ] && grep -q "hace falta ser administrador" "$T/pon.txt"; then ok "SEGURIDAD pon sin ser administrador (el anfitrión sin root): no lo guarda"; else ko "SEGURIDAD pon con un valor malo: código $c, $(cat "$T/pon.txt")"; fi
 echo "capturas de SEGURIDAD: $BIEN bien, $MAL mal (en $D)"
 rm -rf "$T"
 [ $MAL = 0 ]

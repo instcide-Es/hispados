@@ -58,6 +58,11 @@ int main(int c, char **v) { char p[200]; if (c < 2 || cu_hash(v[1], p, sizeof p)
 C
 "$R/build/musl/bin/musl-gcc" -static -I"$O" -o "$T/hazclave" "$T/hazclave.c" "$O/cuentas.o" "$O/monocypher.o" 2> "$T/hc.txt" || ko "no se hace hazclave: $(head -2 "$T/hc.txt")"
 
+# [0.14] 1 a 3, en el anfitrión, solo como root: SSHD tiene que correr como
+# uid 0 (y entra como ana, uid 1000) y el sshd de OpenSSH deja entrar como
+# root. Sin root (el ThinkPad E14, el PC: el usuario carlos), se dice y se
+# salta; lo de QEMU (4) va siempre
+if [ "$(id -u)" = 0 ]; then
 # ---- 1. SSHD contra el ssh de OpenSSH ----
 CLAVE='Clave-ñ€@\1'
 mkdir -p "$T/casa/.hispa" "$T/casa/ana/.ssh" "$T/casa/luis/.ssh"
@@ -191,6 +196,9 @@ if grep -q "^SSHD: apagado (se enciende en Ajustes › Seguridad); puerto $P; se
   ok "SSHD sin nada: el estado (apagado, el puerto, la huella); --servicio con «sshd=no» no arranca"
 else ko "SSHD, el estado: «$o1» «$o2» ($c)"; fi
 
+else
+  echo "  (sin root: SSHD y el sshd de OpenSSH en el anfitrión, las partes 1 a 3, se saltan)"
+fi
 # ---- 4. en QEMU: SSHD --una en Hispa-64 y el ssh de OpenSSH del anfitrión ----
 # (sin casa en el disco: la casa de un solo usuario, uid 0; la llave que entra,
 # de un archivo de la unidad con --llaves; la del equipo, en /tmp/hispa-sshd)
