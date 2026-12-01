@@ -815,9 +815,11 @@ al menos el intérprete, el Bloc de notas y la Consola.
   igual que se leen.)
 - **La fecha y la hora** de lo que se crea o se escribe son las del reloj del PC
   (`fecha.cas`); al escribir se marca además el atributo «por archivar».
-- **Nombres**: al crear, **8+3** (en mayúsculas, sin las letras que la FAT no
-  admite; la ñ y la ç valen; `CON`, `PRN`, `AUX`, `NUL`, `COM1`... no, que son
-  de los dispositivos del DOS). No se crean nombres largos.
+- **Nombres**: desde la 0.8.18, **nombres largos** (VFAT) al crear, renombrar y
+  borrar, hasta 255 letras, con espacios, acentos y eñes (más abajo, «Los nombres
+  largos al escribir»). No valen `\ / : * ? " < > |` ni las letras de control, ni
+  `CON`, `PRN`, `AUX`, `NUL`, `COM1`... (los dispositivos del DOS, también con
+  extensión: `nul.tar.gz`). Hasta la 0.8.17, solo 8+3.
 - **Cuándo llega al disco**: los datos, en el momento (cada sector se escribe
   según se llena; no hay nada esperando en la memoria más que el sector de la FAT
   que se está tocando, que se escribe al acabar cada llamada). La **entrada del
@@ -832,10 +834,106 @@ la clase 07. Lo cuenta la sección 14 quinquetricies.
 
 **Los nombres largos (VFAT)**, al leer: los trozos de nombre largo que van delante
 de una entrada se juntan (comprobando su número y la suma del nombre corto) y se
-pasan de Unicode a la página 437 (lo que no está en ella sale como `_`). `DIR` los
+pasan de Unicode a la página 437 de Hispa (lo que no está en ella sale como `_`). `DIR` los
 enseña a la derecha, y un archivo o una carpeta se puede **abrir por su nombre
 largo** (sin distinguir mayúsculas) igual que por el corto. Al borrar o cambiar de
-nombre, los trozos se tachan con la entrada (que no queden sueltos).
+nombre, los trozos se tachan con la entrada (que no queden sueltos). Sin nombre
+largo, el corto sale con las minúsculas que digan los bits NT (`leeme.txt`).
+
+#### Los nombres largos al escribir (VFAT, 01/12/2026, la 0.8.18; marcado «(VFAT)»)
+
+Hasta la 0.8.17 la FAT de Hispa-Pentium leía nombres largos pero solo creaba
+8+3: «Música\Orquesta Hispa\01 - La primera.flac» acababa como
+`MUSICA\ORQUESTA\01LAPRIM.FLA` y así se veía en Windows, Linux o un móvil.
+Ahora `fat.cas` crea, renombra y borra con nombres largos en FAT12, FAT16 y
+FAT32 (exFAT ya los tenía; NTFS es de solo lectura). Es todo de `fat.cas`
+(`prepara`, `haz_candidatos`, `examina` y `crea_entrada`); los programas no
+cambian: dan el nombre que quieran (en la 437 de Hispa) y el núcleo hace lo demás.
+
+- **Una entrada nueva** lleva su nombre corto (8+3) y, si hace falta, delante sus
+  **trozos de nombre largo**: 13 letras de UTF-16 cada uno, del último al
+  primero (el último con 0x40), cada uno con la **suma del nombre corto**; tras
+  el nombre, un 0 y el resto `FFFF`. Hasta 20 trozos (255 letras; 256 da
+  `NOMBRE_MALO`). Las letras pasan de la **437 de Hispa** a Unicode con la tabla
+  de `nombres.cas` (desde la 0.8.18, la de `tools/hispa437.py`: la Á del teclado
+  español, B6h, llega al disco como Á y no como ╢), y al revés al leer.
+- **Sin nombre largo** cuando el nombre cabe en 8+3 tal cual: en mayúsculas
+  (`LEEME.TXT`), o con el nombre o la extensión enteros en minúsculas
+  (`leeme.txt`, `carta`): los **bits NT** 0x08 (el nombre) y 0x10 (la extensión)
+  del octeto 12, como Windows. Con mayúsculas y minúsculas mezcladas
+  (`Leeme.txt`) o con letras de fuera del ASCII (`ESPAÑA.TXT`, `María.txt`), el
+  corto es ese mismo (`LEEME.TXT`, `ESPAÑA.TXT`, `MARIA.TXT`: las vocales con
+  acento, sin él, como el DOS con su tabla de la 437) y el largo va delante: así
+  no depende de la página de códigos de quien lo lea.
+- **El corto de un nombre que no cabe**, como Windows: las letras en mayúsculas
+  (á, à, Á... sin acento; ñ es Ñ), sin espacios ni puntos (los del principio
+  tampoco: `.oculto` es `OCULTO~1`), con `_` por las que no valen en 8+3 (`+ , ;
+  = [ ]`); la extensión, lo de detrás del último punto (tres letras); seis de
+  base y `~1`, `~2`, `~3`, `~4` (`INFORM~1.TXT`); con esos cuatro usados, **dos
+  letras de base, cuatro cifras hexadecimales de la suma del nombre largo** y
+  `~1` a `~9` (`IN3F2A~1.TXT`); y si también están, `~10`, `~11`... acortando la
+  base. La suma de 16 bits es la que describe ReactOS para `RtlGenerate8dot3Name`
+  (`suma_larga`; escrita aquí de nuevo y comprobada con otra hecha en Python,
+  `fsprueba/vfat.py`); no se ha podido comparar con un Windows de verdad.
+  Una σ (E5h) al principio del corto se guarda como 05h.
+- **Los choques** se miran de una pasada: `examina` recorre la carpeta una vez,
+  marca cuáles de los 13 candidatos (los 4 de `~N` y los 9 con la suma) ya
+  están, y a la vez busca **un hueco de k entradas seguidas** (los trozos y la
+  entrada: entradas tachadas o lo de detrás de la marca del final). Si no lo
+  hay, la carpeta **crece** de cluster (a cero) antes de escribir nada (si no
+  queda sitio, no se queda nada a medias); la raíz fija de FAT12/16 no crece.
+  Una carpeta llega como mucho a 65536 entradas (2 MB), como en Windows.
+- **Buscar** sigue igual (por el corto o por el largo, sin distinguir mayúsculas)
+  y quita los espacios y los puntos del final (`carta.` es `carta`, como Windows).
+  Un nombre largo nunca es otro 8+3: si el nombre cabe en 8+3, su corto es ese,
+  así que `forma_sin_disco` (la zona protegida, `permisos.cas`) sigue valiendo.
+- **Cambiar el nombre** hace la entrada otra vez, con todo lo de la vieja (el
+  tamaño, el primer cluster, las fechas, los atributos) y el nombre nuevo (con su
+  largo si lo necesita), y tacha la vieja y sus trozos. En la misma carpeta, las
+  entradas viejas cuentan como libres (si cabe, queda donde estaba, sin tachar
+  lo que ha pasado a ser de la nueva). Una carpeta llevada a otra cambia su `..`.
+- **Borrar** tacha la entrada y sus trozos (como antes).
+- **Las rutas**: el núcleo acepta rutas de hasta 259 letras (`usuario.cas`,
+  `MAX_RUTA` = 260; antes 128); la carpeta de trabajo de una tarea, si con
+  nombres largos no cabe en sus 80, se guarda con los nombres cortos
+  (`forma_de_ruta`); la zona protegida mira formas de hasta 320.
+- **Lo que lo usa todo**: las llamadas de crear archivos y carpetas, de
+  renombrar y de borrar, y con ellas **COPY, MD, REN, RD, DEL, TYPE,
+  CD, DIR y `>`** (los nombres con espacios, entre comillas: `COPY "Carta a
+  María.txt" "Mis cartas"`; COPY de varios y a una carpeta copia cada uno con su
+  nombre largo); **Mi equipo** («Nueva carpeta», «Nueva carpeta (2)»...;
+  cambiar el nombre empieza por el largo; copiar lleva el nombre largo, y en la
+  misma carpeta hace «Carta - copia.txt»; la Papelera apunta el nombre largo y lo
+  devuelve con él); los cuadros de guardar de **Pluma, Cuentas y Pintura**
+  (`so_nombres_largos()` da 1: guardan con el nombre que se les da,
+  `PRUEBA.XLSX` ya no es `PRUEBA.XLS`); **Comprimidos** (UNZIP saca con el nombre
+  largo); los adjuntos de **Correo**; y los programas de Windows (WIN32.BIN ya
+  pasaba los nombres tal cual). El **Reproductor** («Copiar el CD», rama
+  reproductor-copiar) puede dejar de hacer sus 8+3 y dar el nombre entero.
+- **Lo que sigue en 8+3 por dentro**: PAQUETES e INSTALAR dan nombres de 8+3
+  en mayúsculas (los de los .HPQ y de `\HISPA`), así que se crean igual que antes,
+  sin nombre largo; lo instalado no cambia. Mi equipo y el intérprete siguen
+  usando por dentro las rutas con los cortos (caben en sus 260). DESCARGAR sigue
+  haciendo un 8+3 de lo último de la dirección. Escudo sigue con su `CUARENTE`
+  (de antes) si no hay una `CUARENTENA`.
+- **Las pruebas**: `SOLO=vfat ./pruebas.sh` (la 69, `pruebas_vfat.sh`):
+  `VFAT.BIN` (`uvfat.cas`) en FAT12, FAT16 y FAT32 (acentos, eñes, espacios,
+  los bits NT, los que no valen, 1000 archivos de nombre largo en una carpeta,
+  los choques, ~10 con todos usados, renombrar, 255 letras, siete carpetas
+  hondas y borrar, que devuelve los clusters), el intérprete con comillas, y los
+  jueces de fuera: **fsck.fat** (sano), **mtools** (`mdir` y `mtype` ven los
+  nombres largos en UTF-8, con acentos y eñes, y lo de dentro) y
+  **`fsprueba/vfat.py`** (cada nombre largo con su suma, sus trozos en orden y
+  su relleno, nada suelto ni repetido, y cada corto el que tiene que ser,
+  calculado otra vez en Python). El 01/12, en el PC: 100 bien, 0 mal (42 de VFAT); los
+  1000 archivos tardan unos 3 minutos en QEMU sin aceleración (cada uno
+  recorre la carpeta dos veces: buscar y `examina`).
+- **Para Hispa-64**: `vfs64`/FAT puede tomar esto tal cual: `prepara` (qué
+  necesita largo y los bits NT), `haz_candidatos` + `suma_larga` (los cortos
+  de Windows), `examina` (los choques y el hueco de k entradas en una pasada) y
+  `crea_entrada` (crecer antes de escribir; los trozos del último al primero),
+  con la tabla de la 437 de Hispa de `nombres.cas`; y `fsprueba/vfat.py` como
+  juez de fuera en sus pruebas.
 
 ### La pantalla táctil, el acelerómetro y la batería del Acer One 10 (TÁCTIL y TÁCTIL 2, 28/11)
 
@@ -2559,8 +2657,7 @@ cirrus, con la nativa apuntada.
 
 ### Lo que falta
 
-Escribir **nombres largos** (el explorador ya hace carpetas, cambia
-nombres y deja accesos de documentos en el tapiz, pero en 8+3); arrastrar
+Arrastrar
 de una ventana del explorador a otra y desde otros programas; ocultar el
 dock solo (que salga al acercarse); «Nueva carpeta» en el tapiz; la barra de
 desplazamiento en los programas de Castel (la **rueda del ratón** ya llega,

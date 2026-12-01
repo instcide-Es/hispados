@@ -357,7 +357,7 @@ void *so_crea(const char *ruta, const char **error)
 	if (ES_ERROR(m)) {
 		if (error)
 			*error = m == 0xFFFFFFF5u ? "es de solo lectura (o está protegido)" : m == 0xFFFFFFF6u ? "está en uso" :
-				 m == 0xFFFFFFF3u ? "el nombre no vale (8+3)" : "no se puede crear";
+				 m == 0xFFFFFFF3u ? "el nombre no vale (no valen \\ / : * ? \" < > |)" : "no se puede crear";
 		return NULL;
 	}
 	f = so_pide(sizeof(parchivo));

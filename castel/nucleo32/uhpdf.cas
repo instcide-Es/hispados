@@ -352,7 +352,7 @@ módulo UHpdf
         sino si r = 2 entonces
             copiar(aviso, "Hace falta la contrase\xA4a de alg\xA3n archivo.")
         sino
-            copiar(aviso, "No se ha podido hacer (\xBFel disco, lleno? \xBFel nombre, en 8+3?).")
+            copiar(aviso, "No se ha podido hacer (\xBFel disco, lleno? \xBFel nombre no vale?).")
         fin
         temporal("HPDF.LST", ruta)
         borrar(ruta)
@@ -646,7 +646,7 @@ módulo UHpdf
             si no: copiar(hecho_al_acabar, "Guardar como")
         fin
         y2 := recuadro(16, yy, an + 32, 3 * (LT + alto_caja() + 10) + 3 * LT + alto_botón() + 60, hecho_al_acabar)
-        y2 := y2 + campo(ID_RUTA, 32, y2, an, "D\xA2nde (un nombre de 8+3: \\DOCUMENT\\NUEVO.PDF)", salida, falso) + 10
+        y2 := y2 + campo(ID_RUTA, 32, y2, an, "D\xA2nde (\\DOCUMENT\\Nuevo documento.pdf)", salida, falso) + 10
         y2 := y2 + desplegable(ID_COMPRIME, 32, y2, an, "Comprimir", COMPRESIONES, compresión, falso) + 10
         y2 := y2 + campo(ID_CLAVE, 32, y2, an div 2, "Contrase\xA4a para abrirlo (vac\xA1a: sin contrase\xA4a)", clave_nueva, falso) + 10
         casilla(ID_SEPARA, 32, y2, "Cada p\xA0gina, en un archivo aparte (NUEVO1.PDF, NUEVO2.PDF...)", separa)

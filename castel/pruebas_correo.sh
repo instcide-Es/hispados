@@ -174,9 +174,9 @@ miracap "el asistente (2 de 2): lo encontrado, los servidores, sus puertos y su 
 miracap "tres paneles: las carpetas (los sin leer en negrita y con su número), la lista (columnas, ▲/▼, dibujos: sobre, estrella, clip) y el mensaje" co3 \
   negrita 0 70 190 90 "ana@prueba.test" negrita 230 95 600 118 "Asunto" texto 0 110 190 250 "Sent"
 mira "un adjunto con EICAR («factura.com»): a Escudo antes de abrirlo; lo encuentra, va a cuarentena y no se abre" \
-  "correo: adjunto C:.CORREO.TMP.FACTURA.COM: Escudo dice 1" "escudo: aviso: C:.CORREO.TMP.FACTURA.COM"
+  "correo: adjunto C:.CORREO.TMP.factura.com: Escudo dice 1" "escudo: aviso: C:.CORREO.TMP.factura.com"
 miracap "Escudo lo ha encontrado: «Adjunto peligroso», con [!] (no solo en rojo)" co6 negrita 200 150 820 400 "[!]"
-mira "un adjunto de texto: Escudo no dice nada y se abre con lo suyo (Mi equipo: el Bloc de notas)" "correo: adjunto C:.CORREO.TMP.NOTA.TXT: Escudo dice 0" "correo: adjunto abierto: C:.CORREO.TMP.NOTA.TXT"
+mira "un adjunto de texto: Escudo no dice nada y se abre con lo suyo (Mi equipo: el Bloc de notas)" "correo: adjunto C:.CORREO.TMP.nota.txt: Escudo dice 0" "correo: adjunto abierto: C:.CORREO.TMP.nota.txt"
 miracap "la suplantación: el recuadro con «[!] Cuidado:» y el porqué" co8 negrita 590 140 1020 200 "[!] Cuidado:"
 miracap "el enlace engañoso: el aviso arriba («[!] Hay enlaces...»)" co9 negrita 590 130 1020 200 "[!] Hay enlaces"
 mira "el HTML: sin scripts, las imágenes de fuera sin cargar (el píxel de rastreo), los enlaces engañosos" \

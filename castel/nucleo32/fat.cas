@@ -6,9 +6,11 @@
 ;  que se cambia en la FAT va a todas sus copias y, en FAT32, el sector de
 ;  información lleva la cuenta de los clusters libres.
 ;
-;  Los nombres, sin distinguir mayúsculas; carpetas con «\» o «/». Al leer se
-;  entienden los nombres largos (VFAT): se enseñan, y se puede abrir por
-;  ellos. Al crear, solo nombres de 8+3.
+;  Los nombres, sin distinguir mayúsculas; carpetas con «\» o «/». Los
+;  nombres largos (VFAT) se leen y se escriben (desde la 0.8.18): se crea,
+;  se cambia de nombre y se borra con ellos (hasta 255 letras, en UTF-16), y
+;  cada uno lleva su nombre corto 8+3 hecho como lo hace Windows (BASE~1,
+;  y con la suma del largo cuando hay muchos: «VFAT» en docs/PENTIUM.md).
 ;
 ;  Un archivo (o una carpeta) abierto es un número, su «manejador»; es de la
 ;  tarea que lo abrió. De un archivo se leen y se escriben octetos; de una
@@ -20,7 +22,7 @@
 ; =============================================================================
 módulo Fat
 
-    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs, NtfsEsc     ; (NTFS-EXFAT) Exfat, Ntfs; (NTFS-ESCRITURA) NtfsEsc
+    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs, NtfsEsc, Nombres     ; (NTFS-EXFAT) Exfat, Ntfs; (NTFS-ESCRITURA) NtfsEsc; (VFAT) Nombres
 
     ; ---- lo que devuelven las funciones cuando no puede ser ----
     público constante NO_HAY = 0xFFFFFFFF       ; no existe ese archivo
@@ -33,7 +35,7 @@ módulo Fat
     público constante EN_USO = 0xFFFFFFF6       ; está abierto (o es la carpeta de trabajo de alguien)
     público constante PROTEGIDO = 0xFFFFFFF5    ; es de solo lectura, o es la raíz
     público constante NO_VACÍA = 0xFFFFFFF4     ; la carpeta tiene algo dentro
-    público constante NOMBRE_MALO = 0xFFFFFFF3  ; el nombre no vale (8+3, sin letras raras)
+    público constante NOMBRE_MALO = 0xFFFFFFF3  ; el nombre no vale (letras que no valen, CON, NUL..., o de más de 255)
     público constante ES_CARPETA = 0xFFFFFFF2   ; es una carpeta, y hacía falta un archivo
     público constante NO_CARPETA = 0xFFFFFFF1   ; no es una carpeta
     público constante DENEGADO = 0xFFFFFFF0     ; (PROTEGE) es del sistema, o un secreto de otro: no le toca (permisos.cas)
@@ -204,14 +206,11 @@ módulo Fat
     variable motivo, motivo_de, motivo_error: nat32
 
     ; ---- el nombre largo de la última entrada vista ----
-    variable largo: arreglo [MAX_LARGO] de byte ; en la página 437, acabado en 0
+    constante MAX_TROZOS = 20                   ; (VFAT) los trozos de 13 letras de un nombre largo: 260 (de 255, con su 0)
+    variable largo: arreglo [MAX_TROZOS * 13 + 1] de byte ; en la página 437, acabado en 0
     variable largo_hay: bool                    ; la última entrada vista lo tiene
     variable largo_falta: nat32                 ; el trozo que tiene que venir ahora (0: ninguno)
     variable largo_suma: nat32                  ; la suma del nombre corto que llevan sus trozos
-    ; las letras de fuera del ASCII que hay en la página 437: su número de
-    ; Unicode y el de la 437 (en dos tablas, por no hacer una línea tan larga)
-    variable de_unicode: arreglo [35] de byte = "\xE1\xA0\xE9\x82\xED\xA1\xF3\xA2\xFA\xA3\xF1\xA4\xD1\xA5\xFC\x81\xDC\x9A\xE7\x87\xC7\x80\xBF\xA8\xA1\xAD\xBA\xA7\xAA\xA6\xC9\x90\xE0\x85"
-    variable de_unicode2: arreglo [33] de byte = "\xE8\x8A\xEC\x8D\xF2\x95\xF9\x97\xE4\x84\xEB\x89\xEF\x8B\xF6\x94\xC4\x8E\xD6\x99\xE2\x83\xEA\x88\xEE\x8C\xF4\x93\xFB\x96\xB7\xFA"
 
     ; -------------------------------------------------------------------------
     ;  Los sectores y la FAT
@@ -721,7 +720,11 @@ módulo Fat
     ;  Los nombres
     ; -------------------------------------------------------------------------
     ; la mayúscula de una letra de la página 437 (las vocales con acento, que
-    ; en mayúscula no están en la 437, quedan sin él, como hace el DOS)
+    ; en mayúscula no están en la 437, quedan sin él, como hace el DOS con
+    ; su tabla de la 437). (VFAT) Y las mayúsculas con acento de la 437 de
+    ; Hispa (tools/hispa437.py: Á B6h, Í CFh, Ó D3h, Ú D7h...), también sin
+    ; él: en el nombre corto van como en el DOS (ÁRBOL.TXT es ARBOL.TXT); el
+    ; nombre largo las lleva tal cual.
     función mayúscula(c: byte): byte
         si c >= 'a' y c <= 'z' entonces devolver c - 32 fin
         si c < 0x80 entonces devolver c fin
@@ -732,10 +735,14 @@ módulo Fat
             caso 0x82: devolver 0x90            ; é
             caso 0x84: devolver 0x8E            ; ä
             caso 0x94: devolver 0x99            ; ö
-            caso 0xA0: devolver 'A'
-            caso 0xA1: devolver 'I'
-            caso 0xA2: devolver 'O'
-            caso 0xA3: devolver 'U'
+            caso 0x86: devolver 0x8F            ; å
+            caso 0x91: devolver 0x92            ; æ
+            caso 0xA0, 0x85, 0x83, 0xB5, 0xB6, 0xB7, 0xB8, 0xDD: devolver 'A'   ; á à â À Á Â Ã ã
+            caso 0x8A, 0x88, 0x89, 0xBD, 0xBE, 0xC6: devolver 'E'               ; è ê ë È Ê Ë
+            caso 0xA1, 0x8D, 0x8C, 0x8B, 0xC7, 0xCF, 0xD0, 0xD1: devolver 'I'   ; í ì î ï Ì Í Î Ï
+            caso 0xA2, 0x95, 0x93, 0xD2, 0xD3, 0xD4, 0xD5, 0xDE: devolver 'O'   ; ó ò ô Ò Ó Ô Õ õ
+            caso 0xA3, 0x97, 0x96, 0xD6, 0xD7, 0xD8: devolver 'U'               ; ú ù û Ù Ú Û
+            caso 0x98: devolver 'Y'             ; ÿ
         fin
         devolver c
     fin
@@ -770,7 +777,20 @@ módulo Fat
                 j := j + 1
             fin
         fin
+        si once[0] = 0xE5 entonces once[0] := 0x05 fin  ; (VFAT) la σ del principio: la FAT la guarda como 0x05
         devolver cierto
+    fin
+
+    ; ¿es el de un dispositivo del DOS (CON, PRN, AUX, NUL, COM1 a COM4 y
+    ; LPT1 a LPT3) el nombre de esas once letras (o sus ocho primeras)?
+    función es_dispositivo(once: puntero a byte): bool
+        si comparar_memoria(once, "CON     ", 8) = 0 o comparar_memoria(once, "PRN     ", 8) = 0 entonces devolver cierto fin
+        si comparar_memoria(once, "AUX     ", 8) = 0 o comparar_memoria(once, "NUL     ", 8) = 0 entonces devolver cierto fin
+        si comparar_memoria(dirección(once[4]), "    ", 4) = 0 y once[3] >= '1' y once[3] <= '4' entonces
+            si comparar_memoria(once, "COM", 3) = 0 entonces devolver cierto fin
+            si comparar_memoria(once, "LPT", 3) = 0 y once[3] <= '3' entonces devolver cierto fin
+        fin
+        devolver falso
     fin
 
     ; ¿vale ese nombre (ya en sus once letras) para un archivo nuevo? (No
@@ -780,14 +800,10 @@ módulo Fat
         variable i: nat32
         variable c: byte
         si once[0] = ' ' o once[0] = '.' o once[0] = 0xE5 entonces devolver falso fin
-        si comparar_memoria(once, "CON     ", 8) = 0 o comparar_memoria(once, "PRN     ", 8) = 0 entonces devolver falso fin
-        si comparar_memoria(once, "AUX     ", 8) = 0 o comparar_memoria(once, "NUL     ", 8) = 0 entonces devolver falso fin
-        si once[4] = ' ' y once[3] >= '1' y once[3] <= '4' entonces
-            si comparar_memoria(once, "COM", 3) = 0 entonces devolver falso fin
-            si comparar_memoria(once, "LPT", 3) = 0 y once[3] <= '3' entonces devolver falso fin
-        fin
+        si es_dispositivo(once) entonces devolver falso fin
         para i desde 0 hasta 10 hacer
             c := once[i]
+            si i = 0 y c = 0x05 entonces c := 0xE5 fin
             si c < ' ' o c = 0x7F entonces devolver falso fin
             si c = '"' o c = '*' o c = '+' o c = ',' o c = '/' o c = ':' o c = ';' o c = '<' entonces devolver falso fin
             si c = '=' o c = '>' o c = '?' o c = '[' o c = '\\' o c = ']' o c = '|' entonces devolver falso fin
@@ -802,6 +818,7 @@ módulo Fat
         para i desde 0 hasta 7 hacer
             si once[i] <> ' ' entonces
                 t[j] := once[i]
+                si i = 0 y once[0] = 0x05 entonces t[j] := 0xE5 fin    ; (VFAT) la σ guardada como 0x05
                 j := j + 1
             fin
         fin
@@ -828,19 +845,11 @@ módulo Fat
         devolver s
     fin
 
-    ; una letra de un nombre largo (Unicode, 16 bits), en la página 437
+    ; una letra de un nombre largo (Unicode, 16 bits), en la página 437 (las
+    ; 128 de arriba, todas: nombres.cas; la que no está, «_»)
     función de_letra_larga(u: nat32): byte
-        variable i: nat32
-        si u < 0x80 entonces devolver u fin
-        si u < 0x100 entonces
-            i := 0
-            mientras i < 34 hacer
-                si de_unicode[i] = u entonces devolver de_unicode[i + 1] fin
-                si i < 32 y de_unicode2[i] = u entonces devolver de_unicode2[i + 1] fin
-                i := i + 2
-            fin
-        fin
-        devolver '_'
+        si u < 0x80 y u >= 0x20 y u <> 0x7F entonces devolver u fin
+        devolver a_437(u)
     fin
 
     ; un trozo de nombre largo (una entrada con los atributos 0x0F): sus 13
@@ -852,7 +861,7 @@ módulo Fat
         si n yb 0x40 <> 0 entonces                      ; el último trozo: aquí empieza
             n := n yb 0x3F
             largo_suma := p[13]
-            si n = 0 o n * 13 >= MAX_LARGO entonces
+            si n = 0 o n > MAX_TROZOS entonces
                 largo_falta := 0
                 devolver
             fin
@@ -970,6 +979,7 @@ módulo Fat
     función busca_en(ref d: Abierto, t: puntero a byte, n: nat32, ref h: Hallazgo): bool
         variable once: arreglo [11] de byte
         variable corto: bool
+        n := recorta(t, n)                              ; (VFAT) «carta.» es «carta»
         corto := a_once(t, n, once)
         al_principio(d)
         h.hueco := NINGUNO
@@ -1053,34 +1063,6 @@ módulo Fat
         devolver falso
     fin
 
-    ; pone una entrada nueva en la carpeta d, en el hueco que se vio al
-    ; buscar (h.hueco), y deja en h dónde ha quedado. Da 0, o por qué no.
-    función nueva_entrada(ref d: Abierto, once: puntero a byte, atributos: byte, cluster: nat32, ref h: Hallazgo): nat32
-        variable f, hora: nat32
-        si h.hueco = NINGUNO entonces devolver DISCO_LLENO fin
-        llenar(puntero(dirección(h.c)), 32, 0)
-        copiar_memoria(dirección(h.c.nombre[0]), once, 11)
-        ahora(f, hora)
-        h.c.atributos := atributos
-        h.c.fecha := f
-        h.c.hora := hora
-        h.c.fecha_alta := f
-        h.c.hora_alta := hora
-        h.c.fecha_acceso := f
-        h.c.cluster_bajo := cluster
-        si clase = 32 entonces h.c.cluster_alto := cluster >> 16 fin
-        d.posición := h.hueco
-        si pon(d, puntero(dirección(h.c)), 32) <> 32 entonces
-            si fallo entonces devolver MAL fin
-            devolver DISCO_LLENO
-        fin
-        h.pos := h.hueco
-        h.lfn := h.pos
-        h.sector := buf_sector
-        h.despl := h.pos mod SECTOR
-        devolver 0
-    fin
-
     ; tacha en la carpeta d las entradas que van de «de» a «tope»
     función tacha(ref d: Abierto, de: nat32, tope: nat32)
         variable s: nat32
@@ -1108,6 +1090,417 @@ módulo Fat
     fin
 
     ; -------------------------------------------------------------------------
+    ;  (VFAT) Crear con nombre largo
+    ; -------------------------------------------------------------------------
+    ; Una entrada nueva lleva su nombre corto (8+3) y, si hace falta, delante
+    ; sus trozos de nombre largo (13 letras de UTF-16 cada uno, del último al
+    ; primero, con la suma del corto). No hace falta el largo si el nombre
+    ; cabe en 8+3 tal cual: en mayúsculas, o con el nombre o la extensión
+    ; enteros en minúsculas (los bits 0x08 y 0x10 del octeto NT, como
+    ; Windows: «leeme.txt»). Si cabe en 8+3 pero mezcla mayúsculas y
+    ; minúsculas, o lleva letras que el corto pierde (la á, que en la 437 no
+    ; tiene mayúscula y queda A, como en el DOS), el corto es ese mismo
+    ; (MARIA.TXT) y el largo va delante. Si no cabe, el corto se hace como
+    ; Windows: las letras que valen, en mayúsculas, sin espacios ni puntos y
+    ; con «_» por las que no valen (+ , ; = [ ]); seis de base y ~1 a ~4
+    ; (INFORM~1.TXT); con esas cuatro usadas, dos letras de base, cuatro
+    ; cifras hexadecimales de la suma del nombre largo y ~1 a ~9
+    ; (IN3F2A~1.TXT); y si también, ~10, ~11...
+    ; Lo que se va a poner, en estas variables (con el cerrojo tomado):
+    constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)
+    constante CANDIDATOS = 13                   ; los cortos que se prueban de una vez: ~1 a ~4 y 9 con la suma
+    variable nv_u: arreglo [MAX_LARGO] de nat16 ; el nombre largo, en UTF-16
+    variable nv_n: nat32                        ; sus letras (0: va sin nombre largo)
+    variable nv_trozos: nat32                   ; sus trozos (las entradas de más que ocupa)
+    variable nv_once: arreglo [11] de byte      ; el nombre corto
+    variable nv_nt: nat32                       ; sus bits de minúsculas (0x08 el nombre, 0x10 la extensión)
+    variable cands: arreglo [CANDIDATOS * 11] de byte
+    variable n_cands: nat32                     ; (0: el corto ya está en nv_once)
+    variable ocupados: nat32                    ; un bit por candidato que ya lleva otra entrada
+    variable cand_pre: arreglo [8] de byte      ; para los de más de ~9: el principio del corto con la suma
+    variable cand_npre: nat32
+    variable cand_ext: arreglo [3] de byte
+
+    ; quita los espacios y los puntos del final de un nombre (como Windows:
+    ; «carta.» y «carta » son «carta»); «.» y «..» se quedan como están
+    función recorta(t: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n y t[i] = '.' hacer i := i + 1 fin
+        si i = n entonces devolver n fin
+        mientras n > 0 y (t[n - 1] = ' ' o t[n - 1] = '.') hacer n := n - 1 fin
+        devolver n
+    fin
+
+    ; y al revés: la minúscula de una letra (para los bits NT)
+    función minúscula(c: byte): byte
+        si c >= 'A' y c <= 'Z' entonces devolver c + 32 fin
+        según c
+            caso 0xA5: devolver 0xA4            ; Ñ
+            caso 0x80: devolver 0x87            ; Ç
+            caso 0x9A: devolver 0x81            ; Ü
+            caso 0x90: devolver 0x82            ; É
+            caso 0x8E: devolver 0x84            ; Ä
+            caso 0x99: devolver 0x94            ; Ö
+            caso 0x8F: devolver 0x86            ; Å
+            caso 0x92: devolver 0x91            ; Æ
+        fin
+        devolver c
+    fin
+
+    ; ¿le hace falta nombre largo a t (n letras), que cabe en 8+3? Si no,
+    ; deja en nv_nt sus bits de minúsculas
+    función necesita_largo(t: puntero a byte, n: nat32): bool
+        variable i, parte: nat32
+        variable c: byte
+        variable bajas, altas: arreglo [2] de bool
+        bajas[0] := falso
+        bajas[1] := falso
+        altas[0] := falso
+        altas[1] := falso
+        parte := 0
+        para i desde 0 hasta n - 1 hacer
+            c := t[i]
+            si c = '.' entonces
+                parte := 1
+            sino si c >= 'a' y c <= 'z' entonces
+                bajas[parte] := cierto
+            sino si c >= 'A' y c <= 'Z' entonces
+                altas[parte] := cierto
+            sino si c >= 0x80 entonces
+                ; una letra de fuera del ASCII (ñ, é, Á, Ñ...): con nombre
+                ; largo siempre, que no depende de la página de códigos de
+                ; quien lo lea (Windows, Linux, un móvil)
+                devolver cierto
+            fin
+        fin
+        si (bajas[0] y altas[0]) o (bajas[1] y altas[1]) entonces devolver cierto fin
+        nv_nt := 0
+        si bajas[0] entonces nv_nt := 0x08 fin
+        si bajas[1] entonces nv_nt := nv_nt ob 0x10 fin
+        devolver falso
+    fin
+
+    ; una letra del nombre largo, para el corto: en mayúscula; «_» si no
+    ; vale en 8+3 (+ , ; = [ ]); 0 si se quita (los espacios y los puntos)
+    función letra_corta(c: byte): byte
+        si c = ' ' o c = '.' entonces devolver 0 fin
+        c := mayúscula(c)
+        si c >= 0x80 entonces devolver c fin
+        si (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') entonces devolver c fin
+        si c = '!' o c = '#' o c = '$' o c = '%' o c = '&' o c = 0x27 o c = '(' o c = ')' o c = '-' entonces devolver c fin
+        si c = '@' o c = '^' o c = '_' o c = '`' o c = '{' o c = '}' o c = '~' entonces devolver c fin
+        devolver '_'
+    fin
+
+    ; la suma de 16 bits de un nombre largo (UTF-16, n letras), la de las
+    ; cuatro cifras de los cortos «con suma»: la de Windows, como la
+    ; describe ReactOS (RtlGenerate8dot3Name), escrita aquí de nuevo
+    función suma_larga(u: puntero a nat16, n: nat32): nat32
+        variable h, antes, i: nat32
+        si n = 0 entonces devolver 0 fin
+        si n = 1 entonces devolver u[0] fin
+        h := ((u[0] << 8) + u[1]) yb 0xFFFF
+        si n = 2 entonces devolver h fin
+        antes := h
+        i := 2
+        mientras i < n hacer
+            h := ((h << 7) + u[i]) yb 0xFFFF
+            h := ((antes >> 1) + (h << 8)) yb 0xFFFF
+            si i + 1 < n entonces h := (h + u[i + 1]) yb 0xFFFF fin
+            antes := h
+            i := i + 2
+        fin
+        devolver h
+    fin
+
+    ; el candidato número i: «pre» (np letras), «~», el número m y la extensión
+    ; (tres letras, con espacios); si no cabe en 8, «pre» se acorta
+    función pon_candidato(i: nat32, pre: puntero a byte, np: nat32, m: nat32, ext: puntero a byte)
+        variable cifras: arreglo [10] de byte
+        variable nc, k: nat32
+        variable q: puntero a byte
+        q := dirección(cands[i * 11])
+        cifras[0] := '0' + m mod 10
+        m := m div 10
+        nc := 1
+        mientras m > 0 hacer
+            cifras[nc] := '0' + m mod 10
+            m := m div 10
+            nc := nc + 1
+        fin
+        si np + 1 + nc > 8 entonces np := 8 - 1 - nc fin
+        llenar(q, 11, ' ')
+        copiar_memoria(q, pre, np)
+        q[np] := '~'
+        k := np + 1
+        mientras nc > 0 hacer
+            nc := nc - 1
+            q[k] := cifras[nc]
+            k := k + 1
+        fin
+        copiar_memoria(dirección(q[8]), ext, 3)
+        si q[0] = 0xE5 entonces q[0] := 0x05 fin
+    fin
+
+    ; los cortos que se van a probar para el largo t (n letras), que no cabe
+    ; en 8+3: los 4 de BASE~N y los 9 con la suma
+    función haz_candidatos(t: puntero a byte, n: nat32)
+        variable base: arreglo [8] de byte
+        variable i, k, punto, s, nb, x: nat32
+        variable c: byte
+        ; la extensión: lo de detrás del último punto (si no es de los del principio)
+        punto := NINGUNO
+        i := n
+        mientras i > 0 y punto = NINGUNO hacer
+            i := i - 1
+            si t[i] = '.' entonces punto := i fin
+        fin
+        i := 0
+        mientras i < n y t[i] = '.' hacer i := i + 1 fin
+        si punto <> NINGUNO y punto < i entonces punto := NINGUNO fin
+        llenar(cand_ext, 3, ' ')
+        si punto <> NINGUNO entonces
+            k := 0
+            i := punto + 1
+            mientras i < n y k < 3 hacer
+                c := letra_corta(t[i])
+                si c <> 0 entonces
+                    cand_ext[k] := c
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+        sino
+            punto := n
+        fin
+        ; la base: hasta seis letras de lo de delante
+        nb := 0
+        i := 0
+        mientras i < punto y nb < 6 hacer
+            c := letra_corta(t[i])
+            si c <> 0 entonces
+                base[nb] := c
+                nb := nb + 1
+            fin
+            i := i + 1
+        fin
+        si nb = 0 entonces
+            base[0] := '_'
+            nb := 1
+        fin
+        para i desde 0 hasta 3 hacer pon_candidato(i, base, nb, i + 1, cand_ext) fin
+        ; con la suma: dos letras de la base y cuatro cifras hexadecimales
+        s := suma_larga(nv_u, nv_n)
+        cand_npre := nb
+        si cand_npre > 2 entonces cand_npre := 2 fin
+        copiar_memoria(cand_pre, base, cand_npre)
+        para i desde 0 hasta 3 hacer
+            x := (s >> (12 - i * 4)) yb 0xF
+            si x < 10 entonces cand_pre[cand_npre] := '0' + x sino cand_pre[cand_npre] := 'A' + x - 10 fin
+            cand_npre := cand_npre + 1
+        fin
+        para i desde 0 hasta 8 hacer pon_candidato(4 + i, cand_pre, cand_npre, i + 1, cand_ext) fin
+        n_cands := CANDIDATOS
+    fin
+
+    ; prepara el nombre t (n letras) para una entrada nueva: deja en nv_ lo
+    ; que va en el disco (el largo, si hace falta; el corto, o sus
+    ; candidatos). Da 0, o NOMBRE_MALO si no vale: vacío, «.» o «..», de más
+    ; de 255 letras, con letras que no valen en ningún nombre (de control,
+    ; " * / : < > ? \ |) o de un dispositivo del DOS (CON, NUL.TXT...)
+    función prepara(t: puntero a byte, n: nat32): nat32
+        variable i, k: nat32
+        variable c: byte
+        variable dispo: arreglo [11] de byte
+        n := recorta(t, n)
+        nv_n := 0
+        nv_trozos := 0
+        nv_nt := 0
+        n_cands := 0
+        si n = 0 o n >= MAX_LARGO entonces devolver NOMBRE_MALO fin
+        k := 0
+        mientras k < n y t[k] = '.' hacer k := k + 1 fin
+        si k = n entonces devolver NOMBRE_MALO fin       ; «.», «..», «...»: solo puntos, no
+        para i desde 0 hasta n - 1 hacer
+            c := t[i]
+            si c < ' ' o c = 0x7F o c = '"' o c = '*' o c = '/' o c = ':' o c = '<' o c = '>' o c = '?' o c = '\\' o c = '|' entonces devolver NOMBRE_MALO fin
+        fin
+        ; un dispositivo, aunque lleve extensión (o varias)
+        llenar(dispo, 11, ' ')
+        k := 0
+        mientras k < n y k < 8 y t[k] <> '.' y t[k] <> ' ' hacer
+            dispo[k] := mayúscula(t[k])
+            k := k + 1
+        fin
+        si (k = n o t[k] = '.' o t[k] = ' ') y es_dispositivo(dispo) entonces devolver NOMBRE_MALO fin
+        si a_once(t, n, nv_once) y nombre_vale(nv_once) entonces
+            si no necesita_largo(t, n) entonces devolver 0 fin
+            nv_nt := 0
+        fin
+        para i desde 0 hasta n - 1 hacer nv_u[i] := de_437(t[i]) fin
+        nv_n := n
+        nv_trozos := (n + 12) div 13
+        si no a_once(t, n, nv_once) o no nombre_vale(nv_once) entonces haz_candidatos(t, n) fin
+        devolver 0
+    fin
+
+    ; recorre la carpeta d: apunta en «ocupados» los candidatos que ya lleva
+    ; otra entrada, y da dónde caben k entradas seguidas (NINGUNO si no
+    ; caben; al final de una carpeta que va por clusters, crece). Las
+    ; entradas de ignora_de a ignora_hasta (las de lo que se renombra)
+    ; cuentan como libres.
+    función examina(ref d: Abierto, k: nat32, ignora_de: nat32, ignora_hasta: nat32): nat32
+        variable c: Cruda
+        variable pos, racha, hueco, i, tope: nat32
+        ocupados := 0
+        hueco := NINGUNO
+        racha := 0
+        tope := MAX_ENTRADAS_CARPETA * 32
+        si d.fija entonces tope := raíz_entradas * 32 fin
+        al_principio(d)
+        mientras lee(d, puntero(dirección(c)), 32) = 32 hacer
+            pos := d.posición - 32
+            si c.nombre[0] = 0 entonces
+                ; la marca del final: de aquí en adelante, todo libre
+                si hueco = NINGUNO y pos - racha * 32 + k * 32 <= tope entonces hueco := pos - racha * 32 fin
+                devolver hueco
+            fin
+            si c.nombre[0] = 0xE5 o (pos >= ignora_de y pos <= ignora_hasta) entonces
+                racha := racha + 1
+                si hueco = NINGUNO y racha >= k entonces hueco := pos + 32 - k * 32 fin
+            sino
+                racha := 0
+                si n_cands > 0 y c.atributos yb 0x3F <> TROZO_LARGO y c.atributos yb ETIQUETA = 0 entonces
+                    para i desde 0 hasta n_cands - 1 hacer
+                        si comparar_memoria(dirección(c.nombre[0]), dirección(cands[i * 11]), 11) = 0 entonces ocupados := ocupados ob (1 << i) fin
+                    fin
+                fin
+            fin
+        fin
+        si fallo entonces devolver NINGUNO fin
+        si hueco = NINGUNO y no d.fija y d.posición - racha * 32 + k * 32 <= tope entonces hueco := d.posición - racha * 32 fin
+        devolver hueco
+    fin
+
+    ; lo de una entrada nueva en h.c (sin el nombre): los atributos, el
+    ; primer cluster, y la fecha y la hora de ahora
+    función entrada_nueva(ref h: Hallazgo, atributos: byte, cluster: nat32)
+        variable f, hora: nat32
+        llenar(puntero(dirección(h.c)), 32, 0)
+        ahora(f, hora)
+        h.c.atributos := atributos
+        h.c.fecha := f
+        h.c.hora := hora
+        h.c.fecha_alta := f
+        h.c.hora_alta := hora
+        h.c.fecha_acceso := f
+        h.c.cluster_bajo := cluster
+        si clase = 32 entonces h.c.cluster_alto := cluster >> 16 fin
+    fin
+
+    ; tacha en la carpeta d las entradas de «de» a «tope», menos las que
+    ; caen entre nde y nhasta (las nuevas, al renombrar en la misma carpeta)
+    función tacha_menos(ref d: Abierto, de: nat32, tope: nat32, nde: nat32, nhasta: nat32)
+        mientras de <= tope hacer
+            si de < nde o de > nhasta entonces tacha(d, de, de) fin
+            de := de + 32
+        fin
+    fin
+
+    ; pone en la carpeta d la entrada de h.c (preparada con prepara(): el
+    ; nombre que lleve h.c no vale, se pone el de nv_), con sus trozos de
+    ; nombre largo delante, en un sitio donde quepan (las entradas de
+    ; ignora_de a ignora_hasta, como libres: NINGUNO y 0 si no hay). Deja en h
+    ; dónde ha quedado. Da 0, o por qué no.
+    función crea_entrada(ref d: Abierto, ref h: Hallazgo, ignora_de: nat32, ignora_hasta: nat32): nat32
+        variable hueco, i, m, k, suma, j, ix, u, pos: nat32
+        variable e: arreglo [32] de byte
+        k := nv_trozos + 1
+        hueco := examina(d, k, ignora_de, ignora_hasta)
+        si fallo entonces devolver MAL fin
+        si n_cands > 0 entonces
+            i := 0
+            mientras i < n_cands y (ocupados >> i) yb 1 <> 0 hacer i := i + 1 fin
+            si i < n_cands entonces
+                copiar_memoria(nv_once, dirección(cands[i * 11]), 11)
+            sino
+                ; todos usados: con la suma, ~10, ~11... (uno a uno)
+                m := 10
+                n_cands := 1
+                ocupados := 1
+                mientras ocupados <> 0 y m < 1000000 hacer
+                    pon_candidato(0, cand_pre, cand_npre, m, cand_ext)
+                    hueco := examina(d, k, ignora_de, ignora_hasta)
+                    si fallo entonces devolver MAL fin
+                    m := m + 1
+                fin
+                si ocupados <> 0 entonces devolver YA_EXISTE fin
+                copiar_memoria(nv_once, cands, 11)
+            fin
+        fin
+        si hueco = NINGUNO entonces devolver DISCO_LLENO fin
+        copiar_memoria(dirección(h.c.nombre[0]), nv_once, 11)
+        h.c.nt := nv_nt
+        ; si la carpeta tiene que crecer, que crezca antes de escribir nada
+        ; (así, si no hay sitio, no queda nada a medias)
+        d.posición := hueco + (k - 1) * 32
+        si sector_para_escribir(d) = 0 entonces
+            si fallo entonces devolver MAL fin
+            devolver DISCO_LLENO
+        fin
+        ; los trozos del largo, del último al primero
+        suma := suma_de(dirección(h.c.nombre[0]))
+        pos := hueco
+        j := nv_trozos
+        mientras j > 0 hacer
+            llenar(e, 32, 0)
+            e[0] := j
+            si j = nv_trozos entonces e[0] := j ob 0x40 fin
+            e[11] := TROZO_LARGO
+            e[13] := suma
+            para i desde 0 hasta 12 hacer
+                ix := (j - 1) * 13 + i
+                si ix < nv_n entonces
+                    u := nv_u[ix]
+                sino si ix = nv_n entonces
+                    u := 0
+                sino
+                    u := 0xFFFF
+                fin
+                si i < 5 entonces
+                    m := 1 + i * 2
+                sino si i < 11 entonces
+                    m := 14 + (i - 5) * 2
+                sino
+                    m := 28 + (i - 11) * 2
+                fin
+                e[m] := u yb 0xFF
+                e[m + 1] := u >> 8
+            fin
+            d.posición := pos
+            si pon(d, e, 32) <> 32 entonces
+                si pos > hueco entonces tacha(d, hueco, pos - 32) fin
+                si fallo entonces devolver MAL fin
+                devolver DISCO_LLENO
+            fin
+            pos := pos + 32
+            j := j - 1
+        fin
+        d.posición := pos
+        si pon(d, puntero(dirección(h.c)), 32) <> 32 entonces
+            si pos > hueco entonces tacha(d, hueco, pos - 32) fin
+            si fallo entonces devolver MAL fin
+            devolver DISCO_LLENO
+        fin
+        h.pos := pos
+        h.lfn := hueco
+        h.sector := buf_sector
+        h.despl := pos mod SECTOR
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
     ;  Lo que se ve desde fuera
     ; -------------------------------------------------------------------------
     función vale(m: nat32): bool
@@ -1120,7 +1513,6 @@ módulo Fat
         variable h: Hallazgo
         variable nombre: puntero a byte
         variable n, r: nat32
-        variable once: arreglo [11] de byte
         a.escribe := falso
         a.cambiado := falso
         r := camina(ruta, d, nombre, n)
@@ -1152,9 +1544,10 @@ módulo Fat
         fin
         si fallo entonces devolver MAL fin
         si modo = PARA_LEER o modo = PARA_ESCRIBIR entonces devolver NO_HAY fin
-        si no a_once(nombre, n, once) entonces devolver NOMBRE_MALO fin
-        si no nombre_vale(once) entonces devolver NOMBRE_MALO fin
-        r := nueva_entrada(d, once, ARCHIVAR, 0, h)
+        r := prepara(nombre, n)                         ; (VFAT) con su nombre largo si hace falta
+        si r <> 0 entonces devolver r fin
+        entrada_nueva(h, ARCHIVAR, 0)
+        r := crea_entrada(d, h, NINGUNO, 0)
         si r <> 0 entonces devolver r fin
         entra(a, h)
         a.escribe := cierto
@@ -1339,7 +1732,7 @@ módulo Fat
     ; acabado, o MAL. Si «nombre_largo» no es nulo, deja ahí su nombre largo
     ; (el corto si no tiene), donde caben «cabe» octetos.
     público función leer_entrada_larga(m: nat32, e: puntero a Entrada, nombre_largo: puntero a byte, cabe: nat32): nat32
-        variable r, i: nat32
+        variable r, i, k: nat32
         variable h: Hallazgo
         tomar(cerrojo)
         si no vale(m) o no abiertos[m].carpeta entonces
@@ -1373,8 +1766,13 @@ módulo Fat
                             i := i + 1
                         fin
                     sino
+                        ; (VFAT) sin nombre largo: el corto, con las minúsculas
+                        ; que digan sus bits NT (0x08 el nombre, 0x10 la extensión)
+                        k := 0x08
                         mientras i + 1 < cabe y e.nombre[i] <> 0 hacer
+                            si e.nombre[i] = '.' entonces k := 0x10 fin
                             nombre_largo[i] := e.nombre[i]
+                            si h.c.nt yb k <> 0 entonces nombre_largo[i] := minúscula(e.nombre[i]) fin
                             i := i + 1
                         fin
                     fin
@@ -1523,15 +1921,16 @@ módulo Fat
         devolver r
     fin
 
-    ; cambia de nombre un archivo o una carpeta; un archivo, además, puede
-    ; pasar a otra carpeta. Da 0, o por qué no.
+    ; cambia de nombre un archivo o una carpeta, que además puede pasar a
+    ; otra carpeta. (VFAT) La entrada se hace otra vez, con su nombre largo
+    ; si lo necesita (en la misma carpeta puede quedar donde estaba, si cabe),
+    ; y la vieja y sus trozos de nombre largo se tachan. Da 0, o por qué no.
     público función renombrar(v: nat32, vieja: puntero a byte, nueva: puntero a byte): nat32
         variable d, d2: Abierto
         variable h, h2: Hallazgo
         variable nombre, nombre2: puntero a byte
-        variable n, n2, r: nat32
-        variable once: arreglo [11] de byte
-        variable c: puntero a Cruda
+        variable n, n2, r, ig_de, ig_hasta: nat32
+        variable misma: bool
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 1, vieja, nueva, 0) fin     ; (NTFS-EXFAT)
@@ -1550,58 +1949,34 @@ módulo Fat
             r := camina(nueva, d2, nombre2, n2)
             si r = ES_RAÍZ entonces r := YA_EXISTE fin
         fin
-        si r = 0 y (no a_once(nombre2, n2, once) o no nombre_vale(once)) entonces r := NOMBRE_MALO fin
+        si r = 0 entonces r := prepara(nombre2, n2) fin
         si r = 0 y busca_en(d2, nombre2, n2, h2) entonces
             ; ya hay algo con ese nombre: vale solo si es el mismo (cambiar
-            ; el nombre largo por el corto, que aquí no se distinguen)
+            ; las mayúsculas, o el nombre largo por el corto)
             si h2.sector <> h.sector o h2.despl <> h.despl entonces r := YA_EXISTE fin
         fin
         si r = 0 y fallo entonces r := MAL fin
         si r = 0 entonces
-            si d.fija = d2.fija y d.primero = d2.primero entonces
-                ; en la misma carpeta: el nombre nuevo, en su sitio; y sus
-                ; trozos de nombre largo, que ya no son suyos, fuera
-                si trae(h.sector) entonces
-                    c := puntero(dirección(buf[h.despl]))
-                    copiar_memoria(dirección(c.nombre[0]), once, 11)
-                    c.nt := 0
-                    guarda()
-                    si h.lfn < h.pos entonces tacha(d, h.lfn, h.pos - 32) fin
-                fin
-            sino si h.c.atributos yb CARPETA <> 0 entonces
-                ; (explorador) una carpeta, a otra: la entrada nueva allí, la
-                ; vieja tachada y su «..», que apunte a la carpeta nueva. No
-                ; dentro de sí misma (ni de una suya: lo mira quien lo pide)
-                si cluster_de(h.c) = d2.primero entonces
-                    r := NOMBRE_MALO                 ; (dentro de sí misma)
-                sino
-                    copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
-                    r := nueva_entrada(d2, once, h.c.atributos, cluster_de(h.c), h2)
-                    si r = 0 entonces
-                        si trae(h2.sector) entonces
-                            c := puntero(dirección(buf[h2.despl]))
-                            c.fecha := h.c.fecha
-                            c.hora := h.c.hora
-                            guarda()
-                        fin
-                        tacha(d, h.lfn, h.pos)
-                        pon_puntos(cluster_de(h.c), d2)
-                    fin
-                fin
-            sino
-                ; a otra carpeta: la entrada nueva allí, y la vieja, tachada
-                copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
-                r := nueva_entrada(d2, once, h.c.atributos, cluster_de(h.c), h2)
-                si r = 0 entonces
-                    si trae(h2.sector) entonces
-                        c := puntero(dirección(buf[h2.despl]))
-                        c.tamaño := h.c.tamaño
-                        c.fecha := h.c.fecha
-                        c.hora := h.c.hora
-                        guarda()
-                    fin
-                    tacha(d, h.lfn, h.pos)
-                fin
+            misma := d.fija = d2.fija y d.primero = d2.primero
+            ; (explorador) una carpeta, no dentro de sí misma (ni de una
+            ; suya: lo mira quien lo pide)
+            si no misma y h.c.atributos yb CARPETA <> 0 y cluster_de(h.c) = d2.primero entonces r := NOMBRE_MALO fin
+        fin
+        si r = 0 entonces
+            ; la entrada nueva, con todo lo de la vieja (el tamaño, el
+            ; cluster, las fechas, los atributos) y el nombre nuevo
+            copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
+            ig_de := NINGUNO
+            ig_hasta := 0
+            si misma entonces
+                ig_de := h.lfn
+                ig_hasta := h.pos
+            fin
+            r := crea_entrada(d2, h2, ig_de, ig_hasta)
+            si r = 0 entonces
+                ; la vieja, fuera (menos lo que ha pasado a ser de la nueva)
+                si misma entonces tacha_menos(d, h.lfn, h.pos, h2.lfn, h2.pos) sino tacha(d, h.lfn, h.pos) fin
+                si no misma y h.c.atributos yb CARPETA <> 0 entonces pon_puntos(cluster_de(h.c), d2) fin
             fin
             asienta(cierto)
             si r = 0 y fallo entonces r := MAL fin
@@ -1670,7 +2045,6 @@ módulo Fat
         variable h: Hallazgo
         variable nombre: puntero a byte
         variable n, r, c, padre, f, hora: nat32
-        variable once: arreglo [11] de byte
         variable e: puntero a Cruda
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
@@ -1682,7 +2056,7 @@ módulo Fat
         si r = ES_RAÍZ entonces r := YA_EXISTE fin
         si r = 0 y busca_en(d, nombre, n, h) entonces r := YA_EXISTE fin
         si r = 0 y fallo entonces r := MAL fin
-        si r = 0 y (no a_once(nombre, n, once) o no nombre_vale(once)) entonces r := NOMBRE_MALO fin
+        si r = 0 entonces r := prepara(nombre, n) fin    ; (VFAT) con su nombre largo si hace falta
         si r = 0 entonces
             c := reserva_cluster()
             si c = 0 entonces
@@ -1690,7 +2064,8 @@ módulo Fat
             sino
                 padre := d.primero                      ; (0 si la de arriba es la raíz, también en FAT32)
                 si d.fija o (clase = 32 y d.primero = raíz_cluster) entonces padre := 0 fin
-                r := nueva_entrada(d, once, CARPETA, c, h)
+                entrada_nueva(h, CARPETA, c)
+                r := crea_entrada(d, h, NINGUNO, 0)
                 si r <> 0 entonces
                     suelta_cadena(c)
                 sino si limpia_cluster(c) entonces
@@ -1832,7 +2207,8 @@ módulo Fat
     ; los trozos son de 8+3; si alguno no lo es (un nombre largo), falso, y
     ; hay que mirar el disco (forma_de_ruta). (Un nombre largo que fuera otra
     ; forma del de una entrada de 8+3 solo lo puede haber hecho otro sistema:
-    ; esta FAT crea solo nombres de 8+3.)
+    ; esta FAT, (VFAT) cuando el nombre cabe en 8+3, le pone ese mismo de
+    ; corto, y su largo, si lo lleva, es el mismo en otras mayúsculas.)
     público función forma_sin_disco(ruta: puntero a byte, destino: puntero a byte, cabe: nat32): bool
         variable p: puntero a byte
         variable k, n, i: nat32

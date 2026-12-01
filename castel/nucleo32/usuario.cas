@@ -242,7 +242,7 @@ módulo Usuario
     fin
 
     constante MAX_PROGRAMA = 0x800000           ; lo más que mide un programa en el disco (8 MB desde la 0.8.3: el Navegador)
-    constante MAX_RUTA = 128
+    constante MAX_RUTA = 260                    ; (VFAT) lo que cabe de una ruta entera, con su 0 (antes 128; 260 como Windows)
     constante MAX_ARGS = 128
 
     ; lo que se da de una unidad (la llamada 43; es la misma de llamadas.cas)
@@ -397,6 +397,7 @@ módulo Usuario
     ; ruta entera de la carpeta, en la unidad u)
     función cambiar_carpeta(u: nat32, ruta: puntero a byte): nat32
         variable m, n: nat32
+        variable corta: arreglo [MAX_RUTA] de byte
         si u >= MAX_UNIDADES entonces devolver SIN_DISCO fin
         si en_memoria(u) entonces
             ; (en la unidad en memoria no hay más carpeta que la raíz)
@@ -414,6 +415,11 @@ módulo Usuario
         cerrar_archivo(m)
         n := 0
         mientras ruta[n] <> 0 hacer n := n + 1 fin
+        ; (VFAT) con nombres largos no cabe: la misma carpeta con sus nombres cortos
+        si n >= MAX_CARPETA y unidades[u].clase = U_FAT y forma_de_ruta(u, ruta, corta, MAX_RUTA) entonces
+            ruta := dirección(corta[0])
+            n := longitud(ruta)
+        fin
         si n >= MAX_CARPETA entonces devolver NO_VALE fin
         si n = 1 entonces n := 0 fin                    ; la raíz se guarda como «»
         actual.carpeta[n] := 0

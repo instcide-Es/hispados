@@ -26,7 +26,7 @@ módulo Exoper
 
     importar Llamadas, Textos32, Formato, Mem32
 
-    público constante MAX_RUTA = 128
+    público constante MAX_RUTA = 260            ; (VFAT) 128 hasta la 0.8.17: con nombres largos, las rutas crecen
 
     ; =========================================================================
     ;  Las rutas
@@ -104,6 +104,81 @@ módulo Exoper
         fin
         carpeta := a yb CARPETA <> 0
         devolver cierto
+    fin
+
+    ; (VFAT) el nombre largo de lo que hay en «ruta» (la ruta, con nombres
+    ; cortos o largos): el que sale en su carpeta; si no se encuentra, lo de
+    ; detrás de la última barra, tal cual
+    público función nombre_largo_de(ruta: puntero a byte, destino: puntero a byte)
+        variable arriba: arreglo [MAX_RUTA] de byte
+        variable largo: arreglo [MAX_LARGO] de byte
+        variable buscado: puntero a byte
+        variable e: Entrada
+        variable m: nat32
+        buscado := base_de(ruta)
+        copiar_hasta(destino, buscado, MAX_LARGO)
+        si buscado[0] = 0 entonces devolver fin
+        padre_de(ruta, arriba)
+        m := abrir(arriba)
+        si es_error(m) entonces devolver fin
+        mientras entrada_larga(m, e, largo) hacer
+            si iguales_sin_caja(dirección(e.nombre[0]), buscado) o iguales_sin_caja(largo, buscado) entonces
+                si largo[0] <> 0 entonces copiar_hasta(destino, largo, MAX_LARGO) fin
+                romper
+            fin
+        fin
+        cerrar(m)
+    fin
+
+    ; (VFAT) un nombre libre en la carpeta para «nombre» (un nombre largo),
+    ; como Windows: con «cola» («» o « - copia») delante de la extensión,
+    ; y si ya está, « (2)», « (3)»... («Nueva carpeta (2)», «Carta - copia
+    ; (2).txt»). Las carpetas, sin extensión (con es_carpeta)
+    público función nombre_libre_largo(carpeta: puntero a byte, nombre: puntero a byte, cola: puntero a byte, es_carpeta: bool, destino: puntero a byte)
+        variable base: arreglo [MAX_LARGO] de byte
+        variable ext: arreglo [MAX_LARGO] de byte
+        variable prueba: arreglo [MAX_LARGO + 32] de byte
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable i, k, punto: nat32
+        variable c: bool
+        variable d: arreglo [4] de nat32
+        copiar_hasta(base, nombre, MAX_LARGO)
+        ext[0] := 0
+        punto := 0
+        si no es_carpeta entonces
+            i := longitud(base)
+            mientras i > 1 y punto = 0 hacer
+                i := i - 1
+                si base[i] = '.' entonces punto := i fin
+            fin
+        fin
+        si punto > 0 entonces
+            copiar(ext, dirección(base[punto]))
+            base[punto] := 0
+        fin
+        ; que quepa: el nombre de 255 letras como mucho, con la cola y el número
+        si longitud(base) + longitud(ext) + longitud(cola) + 8 > MAX_LARGO - 1 entonces
+            k := MAX_LARGO - 1 - longitud(ext) - longitud(cola) - 8
+            si k < longitud(base) entonces base[k] := 0 fin
+        fin
+        para k desde 1 hasta 999 hacer
+            d[0] := nat32(dirección(base[0]))
+            d[1] := nat32(cola)
+            d[2] := k
+            d[3] := nat32(dirección(ext[0]))
+            si k = 1 entonces
+                formatear(prueba, MAX_LARGO + 32, "%s%s", d)
+                concatenar(prueba, ext)
+            sino
+                formatear(prueba, MAX_LARGO + 32, "%s%s (%u)%s", d)
+            fin
+            une(ruta, carpeta, prueba)
+            si longitud(ruta) + 1 >= MAX_RUTA o no existe(ruta, c) entonces
+                copiar_hasta(destino, prueba, MAX_LARGO)
+                devolver
+            fin
+        fin
+        copiar_hasta(destino, nombre, MAX_LARGO)
     fin
 
     ; un nombre libre en la carpeta para una copia de «nombre» (8+3):
@@ -260,6 +335,7 @@ módulo Exoper
     constante MAX_HIJOS = 256
     tipo Hijo = estructura
         nombre: arreglo [13] de byte
+        largo: arreglo [MAX_LARGO] de byte      ; (VFAT) su nombre largo (el corto, si no lo tiene)
         carpeta: bool
         tamaño: nat32
     fin
@@ -270,9 +346,10 @@ módulo Exoper
         n := 0
         m := abrir(carpeta)
         si es_error(m) entonces devolver fin
-        mientras n < MAX_HIJOS y entrada(m, e) hacer
+        mientras n < MAX_HIJOS y entrada_larga(m, e, dirección(hijos[n].largo[0])) hacer
             si e.nombre[0] <> '.' y e.atributos yb 0x08 = 0 entonces
                 copiar_hasta(dirección(hijos[n].nombre[0]), dirección(e.nombre[0]), 13)
+                si hijos[n].largo[0] = 0 entonces copiar(dirección(hijos[n].largo[0]), dirección(e.nombre[0])) fin
                 hijos[n].carpeta := e.atributos yb CARPETA <> 0
                 hijos[n].tamaño := e.tamaño
                 n := n + 1
@@ -301,7 +378,12 @@ módulo Exoper
         i := 0
         mientras i < n hacer
             une(ro, origen, dirección(hijos[i].nombre[0]))
-            une(rd, destino, dirección(hijos[i].nombre[0]))
+            ; (VFAT) la copia, con su nombre largo (si no cabe la ruta, con el corto)
+            si longitud(destino) + longitud(dirección(hijos[i].largo[0])) + 2 < MAX_RUTA entonces
+                une(rd, destino, dirección(hijos[i].largo[0]))
+            sino
+                une(rd, destino, dirección(hijos[i].nombre[0]))
+            fin
             apunta_copia(ro, rd, hijos[i].carpeta, hijos[i].tamaño, nivel + 1)
             i := i + 1
         fin
@@ -368,7 +450,7 @@ módulo Exoper
     ; primer_error) si no tiene sentido
     público función añade_copia(origen: puntero a byte, carpeta_destino: puntero a byte, mover: bool): bool
         variable destino, arriba: arreglo [MAX_RUTA] de byte
-        variable nombre: arreglo [16] de byte
+        variable nombre, largo: arreglo [MAX_LARGO] de byte
         variable c, c2: bool
         variable tam, archivos, carpetas: nat32
         variable m: nat32
@@ -382,12 +464,16 @@ módulo Exoper
             devolver falso
         fin
         padre_de(origen, arriba)
-        copiar_hasta(nombre, base_de(origen), 16)
+        ; (VFAT) con su nombre largo
+        nombre_largo_de(origen, largo)
+        copiar(nombre, largo)
         si iguales_sin_caja(arriba, carpeta_destino) entonces
-            ; en la misma carpeta: mover no hace nada; copiar hace NOMBRE~1
+            ; en la misma carpeta: mover no hace nada; copiar hace «Carta - copia.txt»
             si mover entonces devolver cierto fin
-            nombre_libre(carpeta_destino, base_de(origen), nombre)
+            nombre_libre_largo(carpeta_destino, largo, " - copia", c, nombre)
         fin
+        ; (si con el nombre largo no cabe la ruta, con el corto)
+        si longitud(carpeta_destino) + longitud(nombre) + 2 >= MAX_RUTA entonces copiar_hasta(nombre, base_de(origen), MAX_LARGO) fin
         une(destino, carpeta_destino, nombre)
         tam := 0
         si no c entonces
@@ -652,7 +738,8 @@ módulo Exoper
     fin
 
     función a_papelera(ref p: Paso)
-        variable dentro, línea, ruta: arreglo [MAX_RUTA * 2 + 64] de byte
+        variable dentro, línea, ruta: arreglo [MAX_RUTA * 2 + MAX_LARGO + 64] de byte
+        variable largo: arreglo [MAX_LARGO] de byte
         variable nombre: arreglo [16] de byte
         variable ext: arreglo [8] de byte
         variable i, e, m, f: nat32
@@ -662,6 +749,8 @@ módulo Exoper
             falla("No se puede hacer la Papelera para", dirección(p.origen[0]), PROTEGIDO)
             devolver
         fin
+        ; (VFAT) su nombre largo, para el índice (antes de moverlo)
+        nombre_largo_de(dirección(p.origen[0]), largo)
         ; un nombre que no esté: D y siete cifras
         extensión(dirección(p.origen[0]), ext)
         i := tics() yb 0xFFFFFF
@@ -683,10 +772,10 @@ módulo Exoper
         f := dato(DATO_FECHA)
         d[0] := nat32(dirección(nombre[0]))
         d[1] := nat32(dirección(p.origen[0]))
-        d[2] := nat32(base_de(dirección(p.origen[0])))
+        d[2] := nat32(dirección(largo[0]))
         d[3] := f >> 16
         d[4] := f yb 0xFFFF
-        formatear(línea, MAX_RUTA * 2 + 64, "%s|%s|%s|%u|%u\r\n", d)
+        formatear(línea, MAX_RUTA * 2 + MAX_LARGO + 64, "%s|%s|%s|%u|%u\r\n", d)
         índice_de(p.origen[0], ruta)
         m := abrir_para(ruta, PARA_AÑADIR)
         si no es_error(m) entonces
@@ -741,7 +830,7 @@ módulo Exoper
         l := índice + pos
         trozo_de(l, 0, dentro, 16)
         trozo_de(l, 1, origen, MAX_RUTA)
-        trozo_de(l, 2, nombre, 80)
+        trozo_de(l, 2, nombre, MAX_LARGO)                 ; (VFAT) hasta 255 letras (antes 80)
         trozo_de(l, 3, t, 16)
         texto_a_natural(t, f)
         trozo_de(l, 4, t, 16)

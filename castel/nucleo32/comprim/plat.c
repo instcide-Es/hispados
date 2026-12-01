@@ -1,9 +1,9 @@
 /* plat.c - lo que el motor de los ZIP (zip.h, las pl_) pide de los
  * archivos, con las llamadas al núcleo de Hispa-Pentium: abrir, leer,
- * escribir, carpetas, los nombres largos (llamada 28: VFAT) y los nombres
- * de 8+3 para lo que se saca (el núcleo aún no escribe nombres largos):
- * «Informe de enero.txt» queda INFORM~1.TXT (como hace Windows), sin pisar
- * lo que ya esté; uno que ya es de 8+3 (LEEME.TXT) se queda como está.
+ * escribir, carpetas y los nombres largos (llamada 28: VFAT). (VFAT) Lo que
+ * se saca, con su nombre largo (el núcleo los crea desde la 0.8.18):
+ * «Informe de enero.txt» se queda así (con su corto, INFORM~1.TXT, que lo
+ * pone el núcleo como Windows).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdint.h>
 #include <string.h>
@@ -266,41 +266,27 @@ int pl_ficha(const char *ruta, char *largo, int cabe, int *carpeta, uint64_t *ta
 	return -1;
 }
 
-/* ---- los nombres de 8+3 ---- */
-static const char letras_que_valen[] = "!#$%&'()-@^_`{}~";
-
-/* una letra de la página 437, en mayúscula y que valga en la FAT (las que
- * no tienen mayúscula en la 437, sin tilde); 0 si no vale; *pierde si no
- * es la misma */
-static unsigned char letra_fat(uint32_t c, int *pierde)
-{
-	static const struct { uint16_t u; unsigned char l; } tildes[] = {
-		{ 0xF1, 0xA5 }, { 0xD1, 0xA5 }, { 0xE7, 0x80 }, { 0xC7, 0x80 }, { 0xFC, 0x9A }, { 0xDC, 0x9A },
-		{ 0xE9, 0x90 }, { 0xC9, 0x90 }, { 0xE4, 0x8E }, { 0xC4, 0x8E }, { 0xE5, 0x8F }, { 0xC5, 0x8F },
-		{ 0xE6, 0x92 }, { 0xC6, 0x92 }, { 0xF6, 0x99 }, { 0xD6, 0x99 },
-		{ 0xE1, 'A' }, { 0xE0, 'A' }, { 0xE2, 'A' }, { 0xE3, 'A' }, { 0xC1, 'A' }, { 0xC0, 'A' }, { 0xC2, 'A' },
-		{ 0xED, 'I' }, { 0xEC, 'I' }, { 0xEE, 'I' }, { 0xEF, 'I' }, { 0xCD, 'I' }, { 0xCC, 'I' },
-		{ 0xF3, 'O' }, { 0xF2, 'O' }, { 0xF4, 'O' }, { 0xF5, 'O' }, { 0xD3, 'O' }, { 0xD2, 'O' }, { 0xD4, 'O' },
-		{ 0xFA, 'U' }, { 0xF9, 'U' }, { 0xFB, 'U' }, { 0xDA, 'U' }, { 0xD9, 'U' },
-		{ 0xE8, 'E' }, { 0xEA, 'E' }, { 0xEB, 'E' }, { 0xC8, 'E' }, { 0xCA, 'E' }, { 0xCB, 'E' },
-	};
-	unsigned i;
-
-	if (c >= 'a' && c <= 'z')
-		return (unsigned char)(c - 32);
-	if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
-		return (unsigned char)c;
-	if (c < 0x80 && c && strchr(letras_que_valen, (int)c))
-		return (unsigned char)c;
-	for (i = 0; i < sizeof(tildes) / sizeof(tildes[0]); i++)
-		if (tildes[i].u == c) {
-			if (tildes[i].l < 0x80)
-				*pierde = 1;	/* (sin tilde: ya no es la misma) */
-			return tildes[i].l;
-		}
-	*pierde = 1;
-	return c == ' ' ? 0 : '_';
-}
+/* ---- (VFAT) los nombres de lo que se saca ---- */
+/* de 0x80 a 0xFF de la 437 de Hispa (tools/hispa437.py; la tabla de
+ * nucleo32/nombres.cas), su número de Unicode */
+static const uint16_t de437[128] = {
+	0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
+	0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+	0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+	0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
+	0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
+	0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+	0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x00C0, 0x00C1, 0x00C2,
+	0x00C3, 0x2563, 0x2551, 0x2557, 0x255D, 0x00C8, 0x00CA, 0x2510,
+	0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x00CB, 0x00CC,
+	0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x00CD,
+	0x00CE, 0x00CF, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D9, 0x00DA,
+	0x00DB, 0x2518, 0x250C, 0x2588, 0x2584, 0x00E3, 0x00F5, 0x2580,
+	0x03B1, 0x00DF, 0x0152, 0x03C0, 0x03A3, 0x0153, 0x00B5, 0x00A9,
+	0x00AE, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+	0x2261, 0x00B1, 0x2265, 0x2264, 0x20AC, 0x2026, 0x00F7, 0x2248,
+	0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+};
 
 static uint32_t sig_utf8(const unsigned char **pp)
 {
@@ -316,79 +302,65 @@ static uint32_t sig_utf8(const unsigned char **pp)
 	return c;
 }
 
+/* ¿empieza t por esas tres letras (sin distinguir mayúsculas)? 0 si sí */
+static int tres(const char *t, const char *m)
+{
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		char c = t[i];
+
+		if (c >= 'a' && c <= 'z')
+			c = (char)(c - 32);
+		if (c != m[i])
+			return 1;
+	}
+	return 0;
+}
+
+/* (VFAT) el nombre de una parte de la ruta del ZIP (UTF-8) en el disco: el
+ * mismo, con su nombre largo (el núcleo los crea desde la 0.8.18), en la 437
+ * de Hispa (Á es B6h); una letra que no está en ella o que no vale en un
+ * nombre (\ / : * ? " < > | y las de control), «_»; sin los espacios ni los
+ * puntos del final; vacío, SINNOMBRE; y uno de los aparatos del DOS (CON,
+ * NUL.TXT...), con «_» delante */
 void pl_nombre_local(const char *carpeta, const char *comp, int es_carpeta, char *sale, int cabe)
 {
-	char base[64], ext[8], prueba[ZIP_MAX_RUTA], nombre[16];
-	const unsigned char *p = (const unsigned char *)comp, *punto = NULL, *q;
-	int nb = 0, ne = 0, pierde = 0, k, puntos = 0;
-	unsigned char l;
+	const unsigned char *p = (const unsigned char *)comp;
+	char t[ZIP_MAX_RUTA];
+	int n = 0, k, i;
+	unsigned char b;
 
+	(void)carpeta;
 	(void)es_carpeta;
-	for (q = p; *q; q++)
-		if (*q == '.') {
-			punto = q;
-			puntos++;
-		}
-	if (punto == p)
-		punto = NULL;	/* (un «.algo»: todo es el nombre) */
-	if (puntos > 1 || (puntos == 1 && !punto))
-		pierde = 1;
-	while (*p && p != punto) {
+	while (*p && n < 255 && n + 1 < (int)sizeof(t)) {
 		uint32_t c = sig_utf8(&p);
 
-		if (c == '.')
-			continue;
-		l = letra_fat(c, &pierde);
-		if (!l)
-			continue;
-		if (nb < 63)
-			base[nb++] = (char)l;
-	}
-	base[nb] = 0;
-	if (punto) {
-		p = punto + 1;
-		while (*p) {
-			uint32_t c = sig_utf8(&p);
-
-			l = letra_fat(c, &pierde);
-			if (!l)
-				continue;
-			if (ne < 7)
-				ext[ne++] = (char)l;
+		if (c < 0x80)
+			b = (unsigned char)c;
+		else {
+			for (k = 0; k < 128 && de437[k] != c; k++)
+				;
+			b = k < 128 ? (unsigned char)(0x80 + k) : '_';
 		}
+		if (b < 0x20 || b == 0x7F || strchr("\\/:*?\"<>|", b))
+			b = '_';
+		t[n++] = (char)b;
 	}
-	ext[ne] = 0;
-	if (nb == 0) {
-		strcpy(base, "SINNOMBR");
-		nb = 8;
-		pierde = 1;
-	}
-	if (nb > 8 || ne > 3)
-		pierde = 1;
-	if (ne > 3) {
-		ext[3] = 0;
-		ne = 3;
-	}
-	/* los nombres que el DOS guarda para sus aparatos */
-	if (!strcmp(base, "CON") || !strcmp(base, "PRN") || !strcmp(base, "AUX") || !strcmp(base, "NUL") ||
-	    (nb == 4 && (!strncmp(base, "COM", 3) || !strncmp(base, "LPT", 3)) && base[3] >= '1' && base[3] <= '9'))
-		pierde = 1;
-	if (!pierde) {
-		snprintf(sale, (size_t)cabe, "%s%s%s", base, ne ? "." : "", ext);
+	while (n > 0 && (t[n - 1] == ' ' || t[n - 1] == '.'))
+		n--;
+	t[n] = 0;
+	if (!n) {
+		snprintf(sale, (size_t)cabe, "SINNOMBRE");
 		return;
 	}
-	for (k = 1; k < 1000000; k++) {
-		char cola[10];
-		int nc = snprintf(cola, sizeof(cola), "~%d", k), cab = 8 - nc;
-
-		if (cab < 1)
-			break;
-		memcpy(nombre, base, (size_t)(nb < cab ? nb : cab));
-		snprintf(nombre + (nb < cab ? nb : cab), sizeof(nombre) - 8, "%s%s%s", cola, ne ? "." : "", ext);
-		snprintf(prueba, sizeof(prueba), "%s%s%s", carpeta,
-			 carpeta[0] && carpeta[strlen(carpeta) - 1] != '\\' && carpeta[strlen(carpeta) - 1] != ':' ? "\\" : "", nombre);
-		if (!pl_que_es(prueba))
-			break;
+	/* los nombres que el DOS guarda para sus aparatos (antes del primer punto) */
+	for (i = 0; t[i] && t[i] != '.' && t[i] != ' '; i++)
+		;
+	if (((i == 3 && (!tres(t, "CON") || !tres(t, "PRN") || !tres(t, "AUX") || !tres(t, "NUL")))
+	     || (i == 4 && (!tres(t, "COM") || !tres(t, "LPT")) && t[3] >= '1' && t[3] <= '9'))) {
+		snprintf(sale, (size_t)cabe, "_%s", t);
+		return;
 	}
-	snprintf(sale, (size_t)cabe, "%s", nombre);
+	snprintf(sale, (size_t)cabe, "%s", t);
 }

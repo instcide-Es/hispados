@@ -602,35 +602,47 @@ int vista_tecla(u32 k, u32 mod)
 }
 
 /* ---- los adjuntos ---- */
-/* un nombre de 8+3 para el disco, de un nombre cualquiera */
-static void nombre_83(const char *nombre, char *d, u32 cabe)
+/* (VFAT) el nombre para el disco de un adjunto (UTF-8): el suyo (el núcleo
+ * crea nombres largos desde la 0.8.18), con «_» por lo que no vale en un
+ * nombre (\ / : * ? " < > | y las de control) y por las letras que no
+ * están en la página de Hispa-Pentium (de las de fuera del ASCII, solo las
+ * del español y unas pocas); sin los espacios ni los puntos del final; si
+ * no queda nada, «adjunto» */
+static void nombre_disco(const char *nombre, char *d, u32 cabe)
 {
-	char *p;
-	u32 n, i, k = 0, e = 0;
-	const char *punto;
-	char base[16], ext[8];
+	static const char *const vale[] = { "á", "é", "í", "ó", "ú", "Á", "É", "Í", "Ó", "Ú", "ñ", "Ñ", "ü", "Ü", "ç", "Ç",
+		"à", "è", "ò", "À", "È", "Ò", "ï", "Ï", "º", "ª", "¿", "¡", "€" };
+	const unsigned char *p = (const unsigned char *)nombre;
+	u32 k = 0, i, n;
 
-	p = utf8_plano(nombre, (u32)strlen(nombre), &n);
-	punto = p ? strrchr(p, '.') : NULL;
-	for (i = 0; p && p[i] && p + i != punto && k < 8; i++) {
-		char c = p[i];
+	while (*p && k + 4 < cabe && k < 200) {
+		if (*p < 0x80) {
+			char c = (char)*p++;
 
-		if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
-			base[k++] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
-	}
-	base[k] = 0;
-	if (punto)
-		for (i = 1; punto[i] && e < 3; i++) {
-			char c = punto[i];
-
-			if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-				ext[e++] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+			if ((unsigned char)c < 0x20 || c == 0x7F || strchr("\\/:*?\"<>|", c))
+				c = '_';
+			d[k++] = c;
+			continue;
 		}
-	ext[e] = 0;
-	so_suelta(p);
+		n = *p >= 0xF0 ? 4 : *p >= 0xE0 ? 3 : 2;
+		for (i = 0; i < sizeof vale / sizeof vale[0]; i++)
+			if (!strncmp((const char *)p, vale[i], strlen(vale[i])))
+				break;
+		if (i < sizeof vale / sizeof vale[0]) {
+			memcpy(d + k, p, strlen(vale[i]));
+			k += (u32)strlen(vale[i]);
+			p += strlen(vale[i]);
+		} else {
+			d[k++] = '_';
+			while (n-- > 0 && *p)
+				p++;
+		}
+	}
+	while (k > 0 && (d[k - 1] == ' ' || d[k - 1] == '.'))
+		k--;
+	d[k] = 0;
 	if (!k)
-		snprintf(base, sizeof base, "ADJUNTO");
-	snprintf(d, cabe, "%s%s%s", base, e ? "." : "", ext);
+		snprintf(d, cabe, "adjunto");
 }
 
 static int es_programa(const char *nombre)
@@ -668,7 +680,7 @@ void vista_adjunto(int k, int guardar)
 {
 	int a = mime_adjunto(V.m, k);
 	const char *nm;
-	char n83[20], ruta[300], t[600];
+	char n83[220], ruta[600], t[900];
 	u8 *d;
 	u32 n;
 
@@ -678,7 +690,7 @@ void vista_adjunto(int k, int guardar)
 	d = mime_cuerpo(V.m, a, &n);
 	if (!d)
 		return;
-	nombre_83(nm, n83, sizeof n83);
+	nombre_disco(nm, n83, sizeof n83);
 	if (guardar) {
 		char doc[260];
 

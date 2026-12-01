@@ -4,11 +4,16 @@
 (en la página 437, o en UTF-8 lo de probar.sh) con el esperado («A ruta|tamaño|CRC», en UTF-8: el de
 exfat.py mira --arbol o el de hazntfs.py). Dice lo que falta, lo que sobra y
 lo que no cuadra; sale con 0 si todo cuadra."""
-import sys
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tools'))
+import hispa437     # (VFAT) la 437 de Hispa: Á es B6h (nombres.cas)
 
 def a437(t):
     out = []
     for ch in t:
+        if ch in hispa437.DE_LETRA:
+            out.append(bytes([hispa437.DE_LETRA[ch]]).decode('cp437'))
+            continue
         try:
             out.append(ch.encode('cp437').decode('cp437'))
         except UnicodeEncodeError:

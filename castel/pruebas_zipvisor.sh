@@ -45,26 +45,26 @@ mcopy -i $Y/c.img $Y/BIN/COMPRIM.BIN $Y/BIN/ZIP.BIN $Y/BIN/UNZIP.BIN $Y/LINUX.ZI
 ESCRIBE=1 DISCO=$Y/c.img ARRANQUE=ordenes MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN "unzip -l linux.zip" ":pausa 2" \
   "unzip -d sale linux.zip" ":pausa 3" "dir sale\\sub" "zip nuevo.zip sale" ":pausa 3" "unzip -t nuevo.zip" ":pausa 2" \
   "unzip -t zc.zip" ":pausa 1" ":escribe mala" ":tecla ret" ":pausa 3" "unzip -q -P secreta -d conclave zc.zip" ":pausa 4" \
-  "unzip -d malo malo.zip" ":pausa 2" "zip -d nuevo.zip SALE/AZAR.BIN" ":pausa 3" "unzip -l nuevo.zip" ":pausa 2" > $Y/ordenes.sal 2>&1
+  "unzip -d malo malo.zip" ":pausa 2" "zip -d nuevo.zip sale/AZAR.BIN" ":pausa 3" "unzip -l nuevo.zip" ":pausa 2" > $Y/ordenes.sal 2>&1
 tr -d '\r' < $Y/ordenes.sal > $Y/ordenes.txt
 S=$Y/ordenes.txt
 mira "UNZIP -l: lo que lleva un ZIP del zip de Linux, con el nombre largo y la eñe" "^      Tamaño  Comprimido  Fecha      Hora   Nombre$" \
   "^ *18  .*  sub/Informe largo ñandú.txt$" "^ *13893  *[0-9]*  .*  NUMEROS.TXT$" "  4 archivos$"
-mira "UNZIP -d SALE: lo saca, y el nombre largo queda de 8+3 (INFORM~1.TXT)" "^Sacados 4 de linux.zip$" "^INFORM~1 TXT  *18 "
-mira "ZIP: mete una carpeta con lo de dentro, y UNZIP -t lo prueba (CRC)" "^  metiendo: SALE/SUB/INFORM~1.TXT$" "^No hay errores en nuevo.zip$"
+mira "UNZIP -d SALE: lo saca, con su nombre largo (VFAT: INFORM~1.TXT de corto)" "^Sacados 4 de linux.zip$" "^INFORM~1 TXT  *18  .*  Informe largo ñandú\.txt$"
+mira "ZIP: mete una carpeta con lo de dentro, y UNZIP -t lo prueba (CRC)" "^  metiendo: sale/sub/Informe largo ñandú\.txt$" "^No hay errores en nuevo.zip$"
 mira "UNZIP con contraseña (ZipCrypto): la pregunta si no se da (con asteriscos) y dice si no es esa" "^Contraseña de zc.zip: \*\*\*\*$" \
   "probando: NUMEROS.TXT  *hace falta la contraseña (o no es esa)$"
 mira "un ZIP con «../fuera.txt»: lo bueno sale y lo peligroso no" "^  NO SE SACA: ../fuera.txt$" "^unzip: 1 no se han podido sacar (el último, ../fuera.txt: nombre peligroso"
-mira "ZIP -d: quitar uno" "^  quitando: SALE/AZAR.BIN$"
+mira "ZIP -d: quitar uno" "^  quitando: sale/AZAR.BIN$"
 rm -rf $Y/out && mkdir -p $Y/out
 mcopy -s -n -i $Y/c.img ::SALE ::CONCLAVE ::NUEVO.ZIP $Y/out/ > /dev/null 2>&1
-if cmp -s $Y/out/SALE/NUMEROS.TXT $Y/src/NUMEROS.TXT && cmp -s $Y/out/SALE/AZAR.BIN $Y/src/AZAR.BIN && cmp -s "$Y/out/SALE/SUB/INFORM~1.TXT" "$Y/src/sub/Informe largo ñandú.txt" \
+if cmp -s $Y/out/SALE/NUMEROS.TXT $Y/src/NUMEROS.TXT && cmp -s $Y/out/SALE/AZAR.BIN $Y/src/AZAR.BIN && cmp -s "$Y/out/SALE/sub/Informe largo ñandú.txt" "$Y/src/sub/Informe largo ñandú.txt" \
    && cmp -s $Y/out/CONCLAVE/NUMEROS.TXT $Y/src/NUMEROS.TXT; then ok "lo sacado en Hispa-Pentium (sin clave y con ella) es igual octeto a octeto que lo de Linux"
 else ko "lo sacado no es igual:"; ls -R $Y/out | head -8 | sed 's/^/        /'; fi
-if unzip -tq $Y/out/NUEVO.ZIP > /dev/null 2>&1 && (cd $Y/out && unzip -qq -o NUEVO.ZIP -d z && cmp -s z/SALE/NUMEROS.TXT ../src/NUMEROS.TXT); then
+if unzip -tq $Y/out/NUEVO.ZIP > /dev/null 2>&1 && (cd $Y/out && unzip -qq -o NUEVO.ZIP -d z && cmp -s z/sale/NUMEROS.TXT ../src/NUMEROS.TXT); then
   ok "el ZIP hecho en Hispa-Pentium lo da por bueno el unzip de Linux, y saca lo mismo"
 else ko "el ZIP de Hispa-Pentium no lo lee bien Linux: $(unzip -tq $Y/out/NUEVO.ZIP 2>&1 | tail -1)"; fi
-unzip -l $Y/out/NUEVO.ZIP 2>/dev/null | grep -q "SALE/AZAR.BIN" && ko "ZIP -d no lo ha quitado" || ok "ZIP -d: ya no está en el ZIP (lo mira el unzip de Linux)"
+unzip -l $Y/out/NUEVO.ZIP 2>/dev/null | grep -q "sale/AZAR.BIN" && ko "ZIP -d no lo ha quitado" || ok "ZIP -d: ya no está en el ZIP (lo mira el unzip de Linux)"
 if sano $Y/c.img; then ok "y el disco, sano (fsck.fat)"; else ko "el disco ha quedado mal:"; sed 's/^/        /' $P/fsck.txt | head -4; fi
 # 2b. la ventana, desde el explorador: LINUX.ZIP (dos clics), una carpeta
 # del ZIP, Extraer todo, Quitar, Añadir, Propiedades, arrastrar uno al
@@ -109,7 +109,7 @@ mira "«Comprimir en ZIP» en la carpeta CARTAS: CARTAS.ZIP, al lado" "^comprim:
 miracap "y el explorador lo ve en cuanto acaba (vuelve a mirar la carpeta)" z13 texto 200 150 780 480 CARTAS.ZIP
 rm -rf $Y/out2 && mkdir -p $Y/out2
 mcopy -s -n -i $Y/g.img ::LINUX ::LINUX.ZIP ::CARTAS.ZIP ::ZC ::NUMEROS.TXT ::LEEME.TXT $Y/out2/ > /dev/null 2>&1
-if cmp -s $Y/out2/LINUX/NUMEROS.TXT $Y/src/NUMEROS.TXT && cmp -s "$Y/out2/LINUX/SUB/INFORM~1.TXT" "$Y/src/sub/Informe largo ñandú.txt" && cmp -s $Y/out2/ZC/AZAR.BIN $Y/src/AZAR.BIN \
+if cmp -s $Y/out2/LINUX/NUMEROS.TXT $Y/src/NUMEROS.TXT && cmp -s "$Y/out2/LINUX/sub/Informe largo ñandú.txt" "$Y/src/sub/Informe largo ñandú.txt" && cmp -s $Y/out2/ZC/AZAR.BIN $Y/src/AZAR.BIN \
    && cmp -s $Y/out2/NUMEROS.TXT $Y/src/NUMEROS.TXT; then ok "en el disco: lo sacado (Extraer todo, con contraseña y arrastrado) igual octeto a octeto"
 else ko "lo sacado desde la ventana no es igual:"; ls -R $Y/out2 | head -10 | sed 's/^/        /'; fi
 if unzip -tq $Y/out2/LINUX.ZIP > /dev/null 2>&1 && unzip -l $Y/out2/LINUX.ZIP | grep -q " LEEME.TXT$" && ! unzip -l $Y/out2/LINUX.ZIP | grep -q AZAR.BIN \

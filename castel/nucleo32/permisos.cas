@@ -123,7 +123,7 @@ módulo Permisos
     constante LARGO = 24
     constante MAX_REGLAS = 160                   ; (WIFIMEM) eran 128 y había 123: la que no cabe se perdía sin decir nada
     constante MAX_PROGRAMAS = 32                 ; (0.8.7) con CORREO.BIN eran 25: el último se quedaba sin sello (hay hasta 31 sellos)
-    constante MAX_FORMA = 160
+    constante MAX_FORMA = 320                   ; (VFAT) 160 hasta la 0.8.17: un nombre largo nuevo (255) no cabía
 
     tipo Regla = estructura
         patrón: arreglo [LARGO] de byte         ; desde \HISPA o desde la raíz: «SSH\LLAVE.SSH», o «SSH\» (la carpeta y lo de dentro)
