@@ -7230,7 +7230,19 @@ en una línea (el cerrojo de la línea es de cada `escribir`, y el aviso iba
 en tres): ahora cada aviso del vigilante va en un solo `escribir`. También
 la prueba del trampolín acepta 66/67 en los dos órdenes (`pref6667`).
 
-La última pasada, con todo eso: **207 bien y 2 mal** (1 h 2 min), los dos
+Y al probar las imágenes (QEMU con KVM, la entrada «con el latido», 2
+procesadores): en 1 de 6 arranques, **un fallo de página en el tic**
+(`Hilos64.apunta_latido`, nuevo en la 0.13.3): leía el nombre de un hilo
+que acababa de dejar su programa (`Procesos.deja_programa` lo pone como
+del núcleo, `usuario = 0`) y cuyo nombre apuntaba al `Proceso` (`p.nombre`),
+ya soltado (un bloque grande del montón, 0xFFFFC800...). Ahora
+`deja_programa` le pone el nombre «programa», del núcleo. Después, 12 de 12
+arranques bien. Lo que no es de la 0.13.3: el escritorio, a veces (1 de cada
+4 o 6, igual con la 0.13.2), no se apaga con el primer botón de encendido;
+la SCI llega y se atiende (PWRBTN_STS borrado, PWRBTN_EN puesto, el IOAPIC
+sin nada pendiente) y con el segundo, sí: queda para otro encargo.
+
+La última pasada en el E14, con todo eso: **207 bien y 2 mal** (1 h 2 min), los dos
 del E14: el de MBR (sin `mkntfs`) y el tic de la etapa 2 con «q35» y 4
 procesadores («entre dos cambios del segundo del CMOS: 47 tics»: arrancó a
 las 23:54:43 y la hora del E14 saltó a las 23:54:48). Las demás de la

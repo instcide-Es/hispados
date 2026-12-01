@@ -1224,6 +1224,11 @@ módulo Procesos
         h.espacio := 0
         activa_espacio(nulo)
         h.usuario := 0
+        ; ([0.13.3] su nombre podía ser del programa, en memoria que se
+        ; suelta al acabar: desde aquí es un hilo del núcleo, y lo que lee
+        ; h.nombre de los del núcleo (el latido, Hilos64.apunta_latido, en
+        ; cada tic) leía memoria que ya no estaba: el fallo de página en el tic)
+        h.nombre := nat64("programa")
         h.fpu := 0
         f := h.fpu_bloque
         h.fpu_bloque := 0
