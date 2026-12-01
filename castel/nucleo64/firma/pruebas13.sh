@@ -126,6 +126,12 @@ I13=$SB13/hispa64.img
 n13=$(ls "$SB13/prog" | grep -vc '\.sig$'); ns13=$(ls "$SB13/prog" | grep -c '\.sig$')
 mdir -/ -b -i "$I13@@1M" :: > "$E13/esp.txt" 2> /dev/null
 tar xOf "$SB13/prog/HISPA64.INS" GRUBX64.EFI > "$E13/GRUBX64.EFI" 2> /dev/null
+# [0.14] ¿una clave privada de verdad en la imagen? (el texto «PRIVATE KEY» a
+# secas no: SSH y SSHD lo llevan, para leer y escribir las llaves de OpenSSH;
+# una clave es la cabecera de PEM y detrás, en otra línea, su base64)
+tiene_clave13() {
+  python3 -I -c 'import re, sys; sys.exit(0 if re.search(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{40,}", open(sys.argv[1], "rb").read()) else 1)' "$1"
+}
 # shellcheck disable=SC2046
 if [ -f "$I13" ] && sbverify --cert "$K13/db.crt" "$SB13/BOOTX64.EFI" > /dev/null 2>&1 && sbverify --cert "$K13/db.crt" "$E13/GRUBX64.EFI" > /dev/null 2>&1 \
    && mtype -i "$I13@@1M" ::EFI/BOOT/BOOTX64.EFI | cmp -s - "$SB13/BOOTX64.EFI" \
@@ -133,7 +139,7 @@ if [ -f "$I13" ] && sbverify --cert "$K13/db.crt" "$SB13/BOOTX64.EFI" > /dev/nul
    && "$FD13/firma.sh" "$K13" comprueba $(ls "$SB13/prog" | grep -v '\.sig$' | sed "s|^|$SB13/prog/|") "$SB13/HISPA64.BIN" "$SB13/HISPA64.SIM" "$SB13/grub.cfg" "$SB13/modulos-firmado.cfg" 2> "$E13/comp.txt" \
    && grep -q '^::/boot/grub/grub.cfg.sig$' "$E13/esp.txt" && grep -q '^::/boot/HISPA64.BIN.sig$' "$E13/esp.txt" \
    && [ "$(grep -c '^::/boot/prog/.*\.sig$' "$E13/esp.txt")" = "$ns13" ] \
-   && ! grep -qiE '\.key$|secring|private-keys|pubring' "$E13/esp.txt" && ! grep -aq 'PRIVATE KEY' "$I13" \
+   && ! grep -qiE '\.key$|secring|private-keys|pubring' "$E13/esp.txt" && ! tiene_clave13 "$I13" \
    && grep -q -- '--unrestricted {$' "$SB13/grub.cfg"; then
   ok "[etapa 13] imagen.sh con FIRMA=: BOOTX64.EFI y el GRUBX64.EFI de HISPA64.INS, firmados con la db (sbverify); $ns13 .sig de $n13 programas, el núcleo, HISPA64.SIM y grub.cfg, todas buenas (gpg); FIRMAS.TAR en la unidad (en HISPA64.PAQ); ninguna clave privada en la imagen"
 else ko "[etapa 13] la imagen firmada no es como debe ($n13 programas, $ns13 .sig): $(head -3 "$E13/comp.txt" | paste -sd ' ')"; fi
