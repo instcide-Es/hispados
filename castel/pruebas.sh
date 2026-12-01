@@ -306,6 +306,11 @@
 #      (el árbol B), la MFT que crece, listas de atributos, troceados, dispersos, 5 GB, el
 #      disco lleno; lo que no (sucio, hibernación, diario a medias); cortes de luz; en QEMU,
 #      COPY/MD/REN/DEL en NTFS y QEMU matado a mitad. Los jueces: ntfsmira.py y ntfs-3g.
+#  70. (WIFIMEM, SOLO=wifimem) Las redes Wi-Fi recordadas en un sistema instalado
+#      (pruebas_wifimem.sh): \HISPA con HISPA.INI y USUARIOS.TXT y la radio de mentira;
+#      un usuario normal conecta y no puede leer WIFI.INI ni WIFI.LLV; reiniciar; «Actualizar
+#      todo» (PAQUETES con un catálogo firmado de prueba) no los toca; un paquete que trae
+#      WIFI.INI no lo pisa (hpq.py tampoco lo hace); cortado al guardar (WIFI.NUE); «Olvidar».
 #  53. (SDHCI, SOLO=sdhci) Las tarjetas SD y el eMMC (pruebas_sdhci.sh): la sdhci-pci de
 #      QEMU con su tarjeta: leer y escribir por ADMA2 y por PIO, SDSC y SDHC, GPT, la
 #      norma 2.00 y la 3.00, sin tarjeta, sin permiso; el modo ACPI con una SSDT de
@@ -546,6 +551,7 @@
 #   SOLO=ntfsescritura ./pruebas.sh  la primera y la 69 (NTFS-ESCRITURA: NTFS de leer y escribir; pruebas_ntfsescritura.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
+#   SOLO=wifimem ./pruebas.sh     la primera y la 70 (WIFIMEM: las redes Wi-Fi recordadas en un sistema instalado; pruebas_wifimem.sh)
 #   SOLO=rtl ./pruebas.sh         la primera y la 57 (RTL8723BS: el Wi-Fi por SDIO de las tabletas; pruebas_rtl.sh; RTL_FW=rtl8723bs_nic.bin)
 #   SOLO=punteros ./pruebas.sh    la primera y la 51 (PUNTEROS: los punteros del ratón; pruebas_punteros.sh)
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
@@ -641,6 +647,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_ntfsexfat.sh       # (NTFS-EXFAT) la parte 68, como parte_ntfsexfat
 . $AQUI/pruebas_ntfsescritura.sh   # (NTFS-ESCRITURA) la parte 69, como parte_ntfsescritura
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
+. $AQUI/pruebas_wifimem.sh         # (WIFIMEM) la parte 70, como parte_wifimem
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
@@ -674,7 +681,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura|wifimem) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -2476,11 +2483,35 @@ else ko "\\HISPA\\GRUB.CFG no es el que tiene que ser:"; sed 's/^/        /' $Z/
 
 # (y otra vez encima: el disco ya tiene su FAT32, que el núcleo ha montado
 # como C:; al escribir en él por debajo deja de estarlo)
-instala $Z/blanco.img otravez ":tecla ret" ":texto r1" ":tecla ret" ":tecla ret" ":tecla s" ":escribe BORRAR" ":tecla ret" ":tecla ret" ":pausa 5" ":texto r2" ":tecla ret"
+# ((WIFIMEM) con las redes Wi-Fi y el Bluetooth del sistema de antes en su
+# \HISPA: el nuevo se los lleva, tal cual, con sus llaves)
+printf '; WIFI.INI de antes\r\nRed=1,4869737061507275656261,2:%0112d\r\n' 7 > $Z/WIFI.INI; head -c 16 /dev/urandom > $Z/WIFI.LLV
+printf '; BT.INI de antes\r\n' > $Z/BT.INI; head -c 16 /dev/urandom > $Z/BT.LLV
+mcopy -o -i $Z/blanco.img@@1M $Z/WIFI.INI $Z/WIFI.LLV $Z/BT.INI $Z/BT.LLV ::HISPA/
+instala $Z/blanco.img otravez ":tecla ret" ":texto r1" ":tecla ret" ":tecla ret" ":tecla s" ":escribe BORRAR" ":tecla ret" ":texto r1b" ":tecla ret" ":pausa 5" ":texto r2" ":tecla ret"
 if grep -q "^disco 0: QEMU HARDDISK, 300 MB, FAT32 (SATA)\.$" $S && grep -q "partición 1: FAT32  *299 MB" $Z/r1.txt && grep -q "^instalar: terminado$" $S \
   && grep -q "Hispa-Pentium está instalado" $Z/r2.txt && volumen $Z/blanco.img 2048 && instalado $Z/blanco.img; then
   ok "instalar otra vez encima (el disco ya llevaba Hispa-Pentium, montado como C:): borrándolo con sus dos confirmaciones, queda instalado y sano"
 else ko "instalar encima de un Hispa-Pentium ya instalado no va:"; sed 's/^/        /' $Z/fsck.txt | head -6; tail -n 4 $S | sed 's/^/        /'; fi
+bien=1
+for f in WIFI.INI WIFI.LLV BT.INI BT.LLV; do rm -f $Z/f.bin; mcopy -n -i $Z/vol.img ::HISPA/$f $Z/f.bin > /dev/null 2>&1; cmp -s $Z/f.bin $Z/$f || bien=0; done
+if [ $bien = 1 ] && grep -q "^instalar: lo del equipo: WIFI.INI y WIFI.LLV de C:.HISPA. ([0-9]* octetos), al sistema nuevo$" $S && grep -q "^instalar: conservado WIFI.LLV (16 octetos, de C:.HISPA.)$" $S \
+   && grep -q "^instalar: conservado BT.INI ([0-9]* octetos, de C:.HISPA.)$" $S && grep -q "Se guardan: las redes Wi-Fi recordadas y los aparatos Bluetooth" $Z/r1b.txt; then
+  ok "(WIFIMEM) y se lleva lo del equipo: las redes Wi-Fi (WIFI.INI con su llave, WIFI.LLV) y el Bluetooth (BT.INI, BT.LLV) del sistema de antes, octeto a octeto; lo dice antes de instalar"
+else ko "(WIFIMEM) instalando encima, no se conservan las redes Wi-Fi o el Bluetooth:"; grep "lo del equipo\|conservado" $S | sed 's/^/        /'; grep "Se guardan" $Z/r1b.txt | sed 's/^/        /'; fi
+# ((WIFIMEM) un disco en blanco y la memoria USB de arranque (X:) con las
+# redes de su escritorio: se llevan las suyas)
+truncate -s 300M $Z/blanco2.img
+mkfs.fat -F 32 -n MEMORIA -C $Z/memx.img 65536 > /dev/null && mcopy -i $Z/memx.img $Z/WIFI.INI $Z/WIFI.LLV ::
+QEMU_MAS="-device qemu-xhci,id=u -drive id=mx,file=$Z/memx.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mx" \
+  instala $Z/blanco2.img dememoria ":pausa 3" ":tecla ret" ":tecla ret" ":texto x4" ":tecla ret" ":pausa 5" ":texto x5" ":tecla ret"
+bien=1
+volumen $Z/blanco2.img 2048
+for f in WIFI.INI WIFI.LLV; do rm -f $Z/f.bin; mcopy -n -i $Z/vol.img ::HISPA/$f $Z/f.bin > /dev/null 2>&1; cmp -s $Z/f.bin $Z/$f || bien=0; done
+if [ $bien = 1 ] && grep -q "^instalar: lo del equipo: WIFI.INI y WIFI.LLV de X:. ([0-9]* octetos), al sistema nuevo$" $S && grep -q "^instalar: terminado$" $S \
+   && ! mdir -i $Z/vol.img ::HISPA/BT.INI > /dev/null 2>&1 && grep -q "Se guardan: las redes Wi-Fi recordadas (no hay que volver a escribirlas)" $Z/x4.txt; then
+  ok "(WIFIMEM) en un disco en blanco, las redes Wi-Fi de la memoria USB de arranque (X:\\WIFI.INI y WIFI.LLV, las de su escritorio) van al sistema nuevo"
+else ko "(WIFIMEM) instalando desde la memoria con sus redes Wi-Fi, no se las lleva:"; grep "lo del equipo\|conservado\|terminado" $S | sed 's/^/        /'; head -20 $Z/x4.txt 2> /dev/null | sed 's/^/        /'; fi
 
 # 2. un disco con la partición de otro sistema y espacio sin usar: salir con
 # F3 y no confirmar el borrado no tocan nada; se instala en lo libre
@@ -6182,7 +6213,7 @@ else ko "WIFI.INI, WIFI.LLV o WIFI.LOG no son como deben:"; cat $Wf/wifi.ini 2> 
 MEMORIA=64 DISCO=$Wf/e.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" "ipconfig" ":pausa 8" "redwifi /estado" > $Wf/otra.sal 2>&1
 tr -d '\r' < $Wf/otra.sal > $Wf/otra.txt
 S=$Wf/otra.txt
-mira "al arrancar otra vez, se conecta sola a la red recordada (WIFI.INI) y RED.BIN pide la IP" "wifi: WIFI.INI: 1 redes recordadas$" \
+mira "al arrancar otra vez, se conecta sola a la red recordada (WIFI.INI) y RED.BIN pide la IP" "wifi: WIFI.INI: 1 redes recordadas (.WIFI.INI)$" \
   "wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
 # 2 bis. WIFI.INI cambiado a mano (una cifra de la clave): la firma no cuadra y no se usa
 cp $Wf/e.img $Wf/t.img
@@ -6602,6 +6633,8 @@ if parte08 ntfsexfat; then parte_ntfsexfat; else echo "  (SOLO=${SOLO08:-$SOLO}:
 if parte08 ntfsescritura; then parte_ntfsescritura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin NTFS de escribir)"; fi
 # ------------------------- 57. (RTL8723BS) el Wi-Fi por SDIO de las tabletas (pruebas_rtl.sh)
 if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-Fi por SDIO)"; fi
+# ------------------------- 70. (WIFIMEM) las redes Wi-Fi recordadas en un sistema instalado (pruebas_wifimem.sh)
+if parte08 wifimem; then parte_wifimem; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las redes Wi-Fi recordadas en un sistema instalado)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)
 if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los punteros del ratón)"; fi
 # ------------------------- 52. (I2CHID) los touchpads HID sobre I2C (pruebas_i2chid.sh)

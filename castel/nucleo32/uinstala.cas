@@ -24,6 +24,15 @@
 ;  llamadas 64 y 65 del núcleo), con una FAT32 propia: los archivos van
 ;  seguidos, uno detrás de otro. La memoria USB no se toca: el núcleo no
 ;  deja escribir en ella ni un sector.
+;
+;  (WIFIMEM, 01/12/2026) LO DEL EQUIPO. Las redes Wi-Fi recordadas (WIFI.INI
+;  con su llave, WIFI.LLV) y los aparatos Bluetooth emparejados (BT.INI y
+;  BT.LLV) no son del sistema sino de este equipo: al instalar encima de un
+;  Hispa-Pentium (en el mismo disco), se llevan los suyos a \HISPA del nuevo,
+;  tal cual (la llave va con ellos: sin ella, el .INI no se puede leer); si
+;  no, los de la memoria USB de arranque (X:, donde los deja su escritorio).
+;  Antes había que volver a escribir la contraseña del Wi-Fi en cada
+;  instalación (el Acer One 10, 30/11/2026).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Instala
@@ -132,6 +141,16 @@ módulo Instala
     variable es_cd: bool                        ; se instala desde el CD (MEDIO.TXT), no de la memoria USB
     variable ln: arreglo [200] de byte
     variable dd: arreglo [6] de nat32
+
+    ; ---- (WIFIMEM) lo del equipo que pasa al sistema nuevo ----
+    constante MAX_PROPIOS = 4                   ; dos pares: WIFI.INI y WIFI.LLV; BT.INI y BT.LLV
+    constante MAX_PROPIO = 20480                ; lo que puede medir cada uno (BT.BIN lee hasta 20000)
+    variable propios_n: nat32
+    variable propios_nombre: arreglo [MAX_PROPIOS] de arreglo [13] de byte
+    variable propios_largo: arreglo [MAX_PROPIOS] de nat32
+    variable propios_mem: puntero a byte        ; lo que miden (MAX_PROPIO cada uno, seguidos; memoria pedida al núcleo)
+    variable propios_de: arreglo [MAX_PROPIOS] de arreglo [16] de byte     ; de dónde («C:\HISPA\», «X:\»)
+    variable propios_wifi, propios_bt: bool      ; (para la pantalla de «todo listo»)
 
     ; -------------------------------------------------------------------------
     ;  La pantalla
@@ -660,6 +679,14 @@ módulo Instala
                 pon(3, 14, AZUL, "Arranque:   el de Hispa-Pentium (GRUB), en este disco")
             fin
             si con_uefi() entonces pon(3, 16, AZUL, "            (arranca por la BIOS y por UEFI: \\EFI\\BOOT)") fin
+            ; (WIFIMEM) lo del equipo que pasa al sistema nuevo
+            si propios_wifi y propios_bt entonces
+                pon(3, 13, AZUL, "Se guardan: las redes Wi-Fi recordadas y los aparatos Bluetooth")
+            sino si propios_wifi entonces
+                pon(3, 13, AZUL, "Se guardan: las redes Wi-Fi recordadas (no hay que volver a escribirlas)")
+            sino si propios_bt entonces
+                pon(3, 13, AZUL, "Se guardan: los aparatos Bluetooth emparejados")
+            fin
             pon(3, 18, BLANCO, "Al pulsar INTRO se empieza a escribir en el disco.")
             pie("INTRO=Instalar   ESC=Volver   F3=Salir")
             al_serie("instalar: todo listo\n")
@@ -1290,6 +1317,109 @@ módulo Instala
     fin
 
     ; -------------------------------------------------------------------------
+    ;  (WIFIMEM) Lo del equipo: las redes Wi-Fi y el Bluetooth de antes
+    ; -------------------------------------------------------------------------
+    función propios_datos(i: nat32): puntero a byte
+        devolver propios_mem + i * MAX_PROPIO
+    fin
+
+    ; lee entero un archivo corto (de cualquier unidad) a p; da lo leído, o
+    ; NO_HAY si no está, no se puede leer o no cabe en «cabe»
+    función lee_corto(ruta: puntero a byte, p: puntero a byte, cabe: nat32): nat32
+        variable m, n, k: nat32
+        m := abrir(ruta)
+        si es_error(m) entonces devolver NO_HAY fin
+        n := 0
+        mientras n <= cabe hacer
+            si n = cabe entonces
+                ; (¿hay más? entonces no cabe)
+                k := leer(m, dirección(ln[0]), 1)
+                cerrar(m)
+                si es_error(k) o k <> 0 entonces devolver NO_HAY fin
+                devolver n
+            fin
+            k := leer(m, p + n, cabe - n)
+            si es_error(k) entonces
+                cerrar(m)
+                devolver NO_HAY
+            fin
+            si k = 0 entonces romper fin
+            n := n + k
+        fin
+        cerrar(m)
+        devolver n
+    fin
+
+    ; un par (el .INI y su llave, de 16 octetos) de la carpeta «de»: cierto
+    ; si están los dos, bien, y se han guardado para el sistema nuevo
+    función toma_par(de: puntero a byte, ini: puntero a byte, llv: puntero a byte): bool
+        variable r: arreglo [40] de byte
+        variable a, b: nat32
+        si propios_n + 2 > MAX_PROPIOS o propios_mem = nulo entonces devolver falso fin
+        copiar(r, de)
+        concatenar(r, ini)
+        a := lee_corto(r, propios_datos(propios_n), MAX_PROPIO)
+        si a = NO_HAY o a = 0 entonces devolver falso fin
+        copiar(r, de)
+        concatenar(r, llv)
+        b := lee_corto(r, propios_datos(propios_n + 1), 16)
+        si b <> 16 entonces
+            dd[0] := nat32(de)
+            dd[1] := nat32(ini)
+            dd[2] := nat32(llv)
+            registra("instalar: en %s está %s pero no su llave (%s): no se lleva\n")
+            devolver falso
+        fin
+        copiar(propios_nombre[propios_n], ini)
+        copiar(propios_nombre[propios_n + 1], llv)
+        propios_largo[propios_n] := a
+        propios_largo[propios_n + 1] := b
+        copiar(propios_de[propios_n], de)
+        copiar(propios_de[propios_n + 1], de)
+        propios_n := propios_n + 2
+        dd[0] := nat32(ini)
+        dd[1] := nat32(llv)
+        dd[2] := nat32(de)
+        dd[3] := a
+        registra("instalar: lo del equipo: %s y %s de %s (%u octetos), al sistema nuevo\n")
+        devolver cierto
+    fin
+
+    ; de dónde: la unidad del disco elegido que lleva \HISPA (el sistema de
+    ; antes: lo suyo manda) y, si no, la raíz de la memoria de arranque (X:)
+    función lo_del_equipo()
+        variable k: nat32
+        variable u: Info_unidad
+        variable antes: arreglo [16] de byte
+        variable m: nat32
+        propios_n := 0
+        propios_wifi := falso
+        propios_bt := falso
+        antes[0] := 0
+        k := 0
+        mientras k < 32 y antes[0] = 0 y info_unidad(k, u) hacer
+            si u.letra <> 0 y u.relleno[1] = disco + 1 y (u.clase = 12 o u.clase = 16 o u.clase = 32) entonces
+                antes[0] := u.letra
+                antes[1] := 0
+                concatenar(antes, ":\\HISPA")
+                m := abrir(antes)
+                si es_error(m) entonces antes[0] := 0 sino cerrar(m) fin
+            fin
+            k := k + 1
+        fin
+        si antes[0] <> 0 entonces
+            concatenar(antes, "\\")
+            propios_wifi := toma_par(antes, "WIFI.INI", "WIFI.LLV")
+            propios_bt := toma_par(antes, "BT.INI", "BT.LLV")
+        fin
+        si no es_cd entonces
+            si no propios_wifi entonces propios_wifi := toma_par("X:\\", "WIFI.INI", "WIFI.LLV") fin
+            si no propios_bt entonces propios_bt := toma_par("X:\\", "BT.INI", "BT.LLV") fin
+        fin
+        si propios_n = 0 entonces registra("instalar: lo del equipo: no hay redes Wi-Fi ni aparatos Bluetooth recordados que llevar\n") fin
+    fin
+
+    ; -------------------------------------------------------------------------
     ;  Instalar
     ; -------------------------------------------------------------------------
     función instala()
@@ -1309,6 +1439,7 @@ módulo Instala
         si borrar_todo entonces por_hacer := por_hacer + 80 fin
         por_hacer := por_hacer + n_otras * (carpeta_octetos div 512)
         para i desde 1 hasta n_archivos hacer por_hacer := por_hacer + (tamaños[i - 1] + 511) div 512 fin
+        para i desde 1 hasta propios_n hacer por_hacer := por_hacer + (propios_largo[i - 1] + 511) div 512 fin   ; (WIFIMEM)
         hecho := 0
         pinta_barra()
 
@@ -1415,6 +1546,16 @@ módulo Instala
             si iguales(nombres[i - 1], "SDIO.TXT") y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
             ; (BAY-TRAIL) y \I2C.TXT y \UART.TXT (el núcleo los lee de la raíz)
             si (iguales(nombres[i - 1], "I2C.TXT") o iguales(nombres[i - 1], "UART.TXT")) y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
+        fin
+        ; (WIFIMEM) lo del equipo (las redes Wi-Fi, el Bluetooth), a \HISPA
+        para i desde 1 hasta propios_n hacer
+            si no ya_en_la_lista(propios_nombre[i - 1]) entonces
+                graba_memoria(propios_nombre[i - 1], propios_datos(i - 1), propios_largo[i - 1])
+                dd[0] := nat32(dirección(propios_nombre[i - 1][0]))
+                dd[1] := propios_largo[i - 1]
+                dd[2] := nat32(dirección(propios_de[i - 1][0]))
+                registra("instalar: conservado %s (%u octetos, de %s)\n")
+            fin
         fin
         letras_en(10, 12, AZUL, ' ', 60)
         haz_cfg()
@@ -1595,6 +1736,7 @@ módulo Instala
         si dato(DATO_ESCRITORIO) = 1 entonces devolver desde_el_escritorio() fin
         trozo := más_memoria(TROZO)
         tabla := puntero(más_memoria(MAX_TABLA * 4))
+        propios_mem := más_memoria(MAX_PROPIOS * MAX_PROPIO)      ; (WIFIMEM; sin ella, no se llevan)
         si trozo = nulo o tabla = nulo entonces
             escribir("INSTALAR: no hay memoria.\n")
             devolver 1
@@ -1640,6 +1782,7 @@ módulo Instala
                         fin
                     fin
                 fin
+                lo_del_equipo()                 ; (WIFIMEM) antes de escribir nada en el disco
                 si confirma_final() entonces romper fin
             fin
         fin

@@ -650,6 +650,13 @@ def comprueba_lista(t, que):
     return ', '.join(trozos)
 
 
+# (WIFIMEM) los archivos de este equipo, en \HISPA (o en la raíz de la memoria
+# USB): las redes Wi-Fi recordadas y su llave (WIFI.INI, WIFI.NUE, WIFI.LLV),
+# los aparatos Bluetooth (BT.INI, BT.LLV), los usuarios (USUARIOS.TXT,
+# USUARIOS.NUE), la semilla del azar (AZAR.SEM) y los ajustes (HISPA.INI)
+DEL_EQUIPO = {'WIFI.INI', 'WIFI.NUE', 'WIFI.LLV', 'BT.INI', 'BT.LLV', 'USUARIOS.TXT', 'USUARIOS.NUE', 'AZAR.SEM', 'HISPA.INI'}
+
+
 def comprueba_destino(d):
     if not d.startswith('\\') or d.endswith('\\'):
         falla('el destino «%s» tiene que ser una ruta entera: \\CARPETA\\ARCHIVO.EXT' % d)
@@ -659,6 +666,12 @@ def comprueba_destino(d):
             falla('el destino «%s» no es de nombres 8+3 en mayúsculas' % d)
     if d.upper().startswith('\\HISPA\\PAQUETES\\'):
         falla('\\HISPA\\PAQUETES es la base de datos de lo instalado: ahí no va un archivo de un paquete')
+    # (WIFIMEM) lo del equipo (las redes Wi-Fi recordadas, el Bluetooth, los
+    # usuarios, el azar, HISPA.INI): ninguna actualización lo pisa (el núcleo
+    # tampoco deja a PAQUETES escribir los de las redes Wi-Fi y del Bluetooth:
+    # permisos.cas, regla_propia)
+    if d.upper().rsplit('\\', 1)[-1] in DEL_EQUIPO and d.upper().count('\\') <= 2 and (d.upper().count('\\') == 1 or d.upper().startswith('\\HISPA\\')):
+        falla('«%s» es de este equipo (las redes Wi-Fi, el Bluetooth, los usuarios...), no del sistema: no puede ir en un paquete' % d)
     if len(d) > 79:
         falla('el destino «%s» es demasiado largo' % d)
     return d

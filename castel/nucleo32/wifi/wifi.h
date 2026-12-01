@@ -18,6 +18,7 @@
 #define SC_DATO 15
 #define SC_ESCRIBIR_ARCHIVO 18
 #define SC_BORRAR 21
+#define SC_RENOMBRAR 22		/* EBX el nombre de ahora, ECX el nuevo (WIFIMEM: WIFI.NUE a WIFI.INI) */
 #define SC_CORTE 29
 #define SC_SERIE 61
 #define SC_RED 90		/* pedir a RED.BIN */
@@ -29,6 +30,7 @@
 #define SC_ESTADO 96		/* (WIFI.BIN) EBX estado | barras << 8, ECX señal (dBm), EDX el aparato PCI */
 #define DATO_HZ 9
 #define ES_ERROR(r) ((unsigned)(r) >= 0xFFFFFFE0u)
+#define E_NO_HAY 0xFFFFFFFFu	/* (WIFIMEM) SC_ABRIR: no existe ese archivo (los demás errores: está, pero no se puede) */
 
 /* ---- lo que dice WIFI.BIN al núcleo con la 96 (para el icono) ---- */
 #define WE_SIN_TARJETA 1	/* no hay tarjeta, o no se ha podido encender */
