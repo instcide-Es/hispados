@@ -64,6 +64,13 @@ int copia_prepara(copia_cd *c, char letra)
 	cod_calidad_omision(&c->q, CF_MP3);
 	c->q.kbps = 0;		/* MP3 VBR V2 de LAME: suena bien y no tarda */
 	so_carpeta_musica(c->raiz, sizeof c->raiz);
+	/* (sin carpeta de música, la raíz: mejor una MUSICA en ella) */
+	{
+		int n = (int)strlen(c->raiz);
+
+		if (n && (c->raiz[n - 1] == so_separador() || c->raiz[n - 1] == ':'))
+			anade(c->raiz, sizeof c->raiz, "MUSICA");
+	}
 	copia(c->servidor, sizeof c->servidor, "gnudb.gnudb.org");
 	c->puerto = 8880;
 	return 0;

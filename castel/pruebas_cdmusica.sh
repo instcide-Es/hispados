@@ -212,7 +212,7 @@ cc_saca() { rm -rf "${Y:?}/${1:?}"; mkdir -p "$Y/$1"; mcopy -s -n -i $Y/d.img ::
 cc_copia() {   # cc_copia NOMBRE «orden REPRODUCE» [más para QEMU]: lo que dice, en $Y/NOMBRE.txt
   local nom=$1 ord=$2 mas=${3:-}
   ESCRIBE=1 DISCO=$Y/d.img MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes QEMU_MAS="$ACEL $USBCD $mas" \
-    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "$ord" ":hasta 900 1 COPIAR: " ":pausa 2" > $Y/$nom.sal 2>&1
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "$ord" ":hasta 900 1 veces lo que dura" ":pausa 2" > $Y/$nom.sal 2>&1
   tr -d '\r' < $Y/$nom.sal > $Y/$nom.txt
 }
 cc_velocidad() {   # lo que dice el resumen: lo que tarda todo y el codificador solo
@@ -309,7 +309,7 @@ for v in "flac:/formato flac" "mp3:/formato mp3" "mp3_320:/formato mp3 /calidad 
   cc_lector || { ko "lector_usb.py no arranca"; return; }
   cc_usbcd
   ESCRIBE=1 DISCO=$Y/d.img MEMORIA=128 MODULOS=$Y/ORDENES.BIN,$Y/REPRODUC.BIN ARRANQUE=ordenes QEMU_MAS="-cpu n270 -icount shift=0,sleep=off $USBCD" \
-    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "reproduce /copiar $l /pistas 1 /destino c:\\musica /sinred" ":hasta 1500 1 COPIAR: " ":pausa 2" > $Y/atom_$n.sal 2>&1
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 5" "reproduce /copiar $l /pistas 1 /destino c:\\musica /sinred" ":hasta 1500 1 veces lo que dura" ":pausa 2" > $Y/atom_$n.sal 2>&1
   cc_para
   tr -d '\r' < $Y/atom_$n.sal > $Y/atom_$n.txt
   if grep -q "COPIAR: hecho" $Y/atom_$n.txt; then
@@ -329,7 +329,9 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$Y/d.img MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIP
   ":hasta 600 1 copiar: acabado" ":pausa 2" ":captura cop_hecho" > $Y/escritorio.sal 2>&1
 cc_para
 tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
-n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")   # (mdir -b: los nombres largos)
+n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")
+# (con COPIARCD_CAPTURAS=carpeta, las capturas se guardan también allí: las de $G se van con la carpeta de la prueba)
+[ -n "${COPIARCD_CAPTURAS:-}" ] && mkdir -p "$COPIARCD_CAPTURAS" && cp $G/cop_*.ppm "$COPIARCD_CAPTURAS"/ 2> /dev/null
 if grep -q "copiar: empieza (3 pistas marcadas" $Y/escritorio.txt && grep -q "copiar: acabado" $Y/escritorio.txt && [ "$n" = 3 ]; then
   ok "en la ventana: Tab hasta «Copiar el CD», Intro: copia las tres (MP3) en \\MUSICA (capturas cop_lista, cop_copiando y cop_hecho)"
 else ko "en la ventana: $(grep 'copiar:' $Y/escritorio.txt | head -3 | tr '\n' ' '); $n MP3 en el disco"; fi
