@@ -1,0 +1,9 @@
+REM Disquete de arranque PCMCIA de Hispa-486 (docs/PCMCIA.md).
+REM Normalmente no se llega aquí: el sector de arranque de este disquete
+REM carga PCMBOOT.SYS, que arranca Hispa-486 desde la tarjeta CF. Si no
+REM puede (o se pulsa Esc), arranca Hispa-DOS desde el disquete: carga el
+REM controlador de PCMCIA y AUTOEXEC.BAT deja el informe (PCMCIA.TXT).
+DEVICE=\HISPADOS\HSPPCM.SYS
+FILES=20
+BUFFERS=20
+LASTDRIVE=Z
