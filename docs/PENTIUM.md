@@ -5714,6 +5714,62 @@ cuenta: «Mostrar») y «Dejar entrar a Claude» (ssh 0.9.3). La pantalla de
 entrada y la ventanita del modo administrador del núcleo no enseñan nunca la
 contraseña. Suben wifi 0.8.17, correo 1.0.5 y ssh 0.9.3.
 
+**La 0.8.18** (01/12, rama `pentium-0818`, sobre la 0.8.17 sin publicar,
+cb270cbf). Junta, en este orden: `reproductor-copiar` («Copiar el CD» del
+Reproductor: MP3 con LAME 3.100 o shine 3.1.1, FLAC con un codificador propio,
+OGG Vorbis con libvorbis 1.3.7 y WAV; lectura fiable con reintentos y «lectura
+segura»; los nombres del CD-Text, que da el núcleo con la llamada 134 y ECX = 3,
+o de gnudb.org; la parte 62 bis, `SOLO=copiarcd`; [MULTIMEDIA.md](MULTIMEDIA.md)),
+`vfat-largos` (el FAT **crea, cambia de nombre y borra con nombres largos** en
+FAT12, FAT16 y FAT32, con el corto como Windows; `nombres.cas` con la 437 de
+Hispa; sección 7, «Los nombres largos al escribir»; la parte 72, `SOLO=vfat`)
+y `pentium-resiste` (la parte 8 busca lo que pulsa por su rótulo, «:busca» y
+«@NOMBRE» de `probar.sh`, y no por puntos fijos; DESCARGAR escribe de 32 K en
+32 K, las esperas de los discos ceden el procesador, WIFI.BIN no duerme a
+medias de una descarga, los ACK de TCP por tandas y el reloj en µs bien
+medido: de unos 390 a unos 2110 K/s con el simulador del Wi-Fi; [WIFI.md](WIFI.md)).
+
+Al juntar: en `castel/pruebas.sh`, las listas de `SOLO` (van `copiarcd`, `vfat`,
+`ntfsescritura`, `wifimem` y `wifitcp`); VFAT era la parte 69 en su rama y la
+69 ya es NTFS de escribir (0.8.17): pasa a ser la **72** (y la ayuda de
+`wifitcp` decía «la 70»: es la 71). En `fat.cas`, la lista de `importar`
+(NtfsEsc de la 0.8.17 y Nombres de VFAT: van los dos); en `uordenes.cas`, COPY
+con comodines: la ruta de origen con el nombre largo (lo de NTFS) y la de
+destino con el largo si cabe (lo de VFAT). Y la parte 8 (el explorador): las
+comprobaciones de F2 y F7 con lo de VFAT («Hasta 255 letras», «Nueva
+carpeta») y las zonas de búsqueda de pentium-resiste (`$ZEX`); la carpeta
+nueva se busca por «Nueva» y no por CARPETA.
+
+Después de juntar:
+- **«Copiar el CD» con nombres largos.** Ya no inventa 8+3 (en su rama, si el
+  FAT no creaba la carpeta con su nombre largo, pasaba a
+  `ORQUESTA\TONOSDEP\01LAPRIM.FLA`): siempre
+  `Música\Artista\Disco\NN - Título.ext`, y el corto lo pone el núcleo
+  (`01-LAP~1.FLA`). Sin carpeta de música en la unidad del sistema se hace
+  `\Música` (su corto, MUSICA, es el primero que se busca la vez siguiente).
+  El artista y el disco, hasta 64 octetos; el archivo, hasta 80, y menos si la
+  carpeta de destino es tan honda que la ruta pasaría de 260 (antes se cortaba
+  sin avisar). Arreglado de paso: al cortar un trozo largo, los espacios y
+  puntos del final se quitaban siempre en la misma posición. La parte 62 bis
+  ya no acepta 8+3: pide `01 - La primera.flac`, `03 - Ñandú final.flac` y
+  `Tonos de prueba.m3u`, y en el escritorio `Música\Orquesta Hispa\Tonos de
+  prueba\02 - Segunda canción.mp3` (lo mira mtools).
+- **El Bloc 1.0.3 dice por qué un NTFS no se deja cambiar.** El código ya lo
+  pedía (`texto_error` con la llamada 252), pero el Bloc 1.0.2 publicado se
+  hizo con los textos de antes: al guardar en un NTFS sucio, en hibernación o
+  con el diario a medias decía «es de solo lectura». Se publica otra vez
+  (1.0.3) para que diga, por ejemplo, «No se puede guardar: NTFS: Windows está
+  en hibernación (el «inicio rápido»); se lee, pero no se cambia: apague
+  Windows del todo.» (la decisión que quedó pendiente al cerrar la 0.8.17).
+- **Las versiones.** Base, red y wifi 0.8.18; reproduc 1.2; bloc 1.0.3; y los
+  que antes guardaban en 8+3 y ahora con el nombre que se les da, que piden la
+  base 0.8.18 (con una base de antes, crear un nombre largo da NOMBRE_MALO):
+  equipo 0.9.10, comprim 1.0.2, correo 1.0.6, pdf 1.0.2, pluma 2.0.4,
+  cuentas 2.0.1 y pintura 2.0.2 (las tres de la oficina común, por
+  `so_nombres_largos`). Escudo y win32 cambian solo en comentarios: se quedan.
+
+La batería en el PC: ver más abajo, «Lo que dio la batería de la 0.8.18».
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela

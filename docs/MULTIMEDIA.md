@@ -351,25 +351,24 @@ la copia entera, 3-9 veces lo que dura con KVM.
    lo llevan). Con `/CDDB servidor:puerto`, otro servidor.
 3. Si no: «Artista desconocido», «CD xxxxxxxx» (el identificador) y «Pista 01».
 
-**Los nombres largos.** El FAT de Hispa-Pentium (`fat.cas`) lee los nombres
-largos pero **solo crea 8+3** (también en la 0.8.17). Así que, si la carpeta
-no se puede hacer con su nombre largo, `copiar.c` pasa a 8+3: sin tildes, en
-mayúsculas, solo letras y cifras: `MUSICA\ORQUESTA\TONOSDEP\01LAPRIM.FLA`
-(el FLAC con la extensión de tres, `.FLA`, que el Reproductor y
-`ASOCIA.TXT` ya conocen); las etiquetas llevan los nombres enteros, que es lo
-que enseña el Reproductor. Cuando el núcleo sepa crear nombres largos (VFAT:
-las entradas 0x0F con su suma del nombre corto), saldrá solo
-`Música\Orquesta Hispa\Tonos de prueba\01 - La primera.flac` (como ya sale
-en el anfitrión). Si no hay carpeta de música (`MUSICA`, `MÚSICA`, `MUSIC` o
-`DOCUMENT\MUSICA` en la unidad del sistema), se hace `\MUSICA`.
+**Los nombres largos.** Desde la 0.8.18 el FAT de Hispa-Pentium (`fat.cas`)
+crea nombres largos (VFAT), así que lo copiado sale siempre con sus nombres
+enteros: `Música\Orquesta Hispa\Tonos de prueba\01 - La primera.flac` (el
+corto lo pone el núcleo, como Windows: `01-LAP~1.FLA`). Ya no hay nombres
+8+3 inventados por `copiar.c` (en la 0.8.17 los había: `ORQUESTA\TONOSDEP\
+01LAPRIM.FLA`). El artista y el disco, hasta 64 octetos cada uno; el archivo,
+hasta 80 (y menos si la carpeta de destino es tan honda que la ruta no
+cabría en 260). Si no hay carpeta de música (`MUSICA`, `MÚSICA`, `MUSIC` o
+`DOCUMENT\MUSICA` en la unidad del sistema), se hace `\Música` (su corto es
+`MUSICA`, y la próxima vez se encuentra por él).
 
 Los nombres pasan también a las canciones del CD en la lista (se ve el título
 al tocarlo). Las etiquetas: ID3v2.3 en UTF-16 (TIT2, TPE1, TALB, TPE2, TRCK
 «n/total», TYER, TCON) en los MP3; los comentarios de Vorbis (TITLE, ARTIST,
 ALBUM, ALBUMARTIST, TRACKNUMBER, TRACKTOTAL, DATE, GENRE, CDDB) en FLAC y
 OGG; LIST INFO en los WAV. Los nombres de archivo: sin `\ / : * ? " < > |`
-(los dos puntos, guion), sin espacios ni puntos al final, hasta 80 letras por
-trozo; lo que la página del sistema no tiene (los «?» de `so_de_utf8`), «_».
+(los dos puntos, guion), sin espacios ni puntos al final, hasta 64 letras las carpetas y 80 el
+archivo; lo que la página del sistema no tiene (los «?» de `so_de_utf8`), «_».
 
 ### La ventana y la Consola
 

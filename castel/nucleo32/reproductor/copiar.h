@@ -67,10 +67,6 @@ typedef struct {
 	u8 *b1, *b2, *b3;			/* lo leído (y las otras lecturas) */
 	so_archivo *lista_m3u;
 	int hechas;
-	/* (si el sistema no sabe crear nombres largos —el FAT de Hispa-Pentium,
-	 * de momento, solo crea 8+3—: «ORQUESTA\TONOSDEP\01LAPRIM.MP3»; las
-	 * etiquetas llevan los nombres enteros) */
-	int cortos_carpetas, cortos_archivos;
 } copia_cd;
 
 /* lee la tabla del CD de la letra; 0 si es un CD de música */

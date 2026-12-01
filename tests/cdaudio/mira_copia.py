@@ -102,9 +102,9 @@ def main():
         for n, lba, sect in pistas:
             if n not in quiero:
                 continue
-            # «01 - Título.mp3», o en 8+3 («01TITULO.MP3»: el FAT de Hispa-Pentium aún no crea nombres largos)
+            # «01 - Título.mp3» (con su nombre largo: desde la 0.8.18 también en el FAT de Hispa-Pentium)
             arch = sorted(a for a in glob.glob(os.path.join(carpeta, '*'))
-                          if os.path.basename(a)[:2] == '%02d' % n and not a.lower().endswith('.m3u'))
+                          if os.path.basename(a)[:5] == '%02d - ' % n and not a.lower().endswith('.m3u'))
             if not arch:
                 print('pista %d: NO ESTÁ' % n)
                 continue

@@ -558,7 +558,7 @@ void so_cierra_carpeta(void *cc)
 }
 
 /* (VFAT) desde la 0.8.18 el núcleo crea nombres largos en FAT (y ya los
- * creaba en exFAT; en NTFS no se escribe): los programas guardan con el
+ * creaba en exFAT y, desde la 0.8.17, en NTFS): los programas guardan con el
  * nombre que se les da */
 int so_nombres_largos(void)
 {

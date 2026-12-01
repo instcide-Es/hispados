@@ -64,12 +64,17 @@ int copia_prepara(copia_cd *c, char letra)
 	cod_calidad_omision(&c->q, CF_MP3);
 	c->q.kbps = 0;		/* MP3 VBR V2 de LAME: suena bien y no tarda */
 	so_carpeta_musica(c->raiz, sizeof c->raiz);
-	/* (sin carpeta de música, la raíz: mejor una MUSICA en ella) */
+	/* (sin carpeta de música, la raíz: mejor una «Música» en ella, con su
+	 * nombre largo; su corto es MUSICA) */
 	{
 		int n = (int)strlen(c->raiz);
 
-		if (n && (c->raiz[n - 1] == so_separador() || c->raiz[n - 1] == ':'))
-			anade(c->raiz, sizeof c->raiz, "MUSICA");
+		if (n && (c->raiz[n - 1] == so_separador() || c->raiz[n - 1] == ':')) {
+			char m[16];
+
+			so_de_utf8("Música", m, sizeof m);
+			anade(c->raiz, sizeof c->raiz, m);
+		}
 	}
 	copia(c->servidor, sizeof c->servidor, "gnudb.gnudb.org");
 	c->puerto = 8880;
@@ -128,7 +133,7 @@ const char *copia_album(const copia_cd *c)
 
 /* un trozo de la ruta: sin lo que no vale en un nombre de archivo (en UTF-8),
  * pasado al sistema, y sin lo que el sistema no ha sabido escribir (?) */
-static void trozo_ruta(const char *utf, char *d, int cabe)
+static void trozo_ruta(const char *utf, char *d, int cabe, int max)
 {
 	char t[200], s[200];
 	int i, k = 0;
@@ -153,45 +158,31 @@ static void trozo_ruta(const char *utf, char *d, int cabe)
 	for (k = 0; s[k]; k++)
 		if (s[k] == '?')
 			s[k] = '_';
-	if (k > 80) {
-		s[80] = 0;
-		while (k > 0 && (s[80 - 1] == ' ' || s[80 - 1] == '.'))
-			s[80 - 1] = 0, k--;
+	/* (cortado en «max» octetos: sin partir una letra de UTF-8 en el
+	 * anfitrión, y otra vez sin espacios ni puntos al final) */
+	if (k > max) {
+		k = max;
+		while (k > 0 && ((u8)s[k] & 0xC0) == 0x80)
+			k--;
+		s[k] = 0;
+		while (k > 0 && (s[k - 1] == ' ' || s[k - 1] == '.'))
+			s[--k] = 0;
 	}
 	copia(d, cabe, s[0] ? s : "_");
 }
 
-/* un nombre de 8+3 (el trozo de «max» letras): sin tildes, en mayúsculas,
- * solo letras y cifras */
-static void corto(const char *utf, char *d, int max)
-{
-	int k = 0;
-
-	while (*utf && k < max) {
-		u32 u = llana(utf8_sig(&utf));
-
-		if (u >= 'a' && u <= 'z')
-			u -= 32;
-		if ((u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9'))
-			d[k++] = (char)u;
-	}
-	if (!k)
-		d[k++] = '_';
-	d[k] = 0;
-}
+/* (los trozos: el artista y el disco, hasta 64 octetos; el archivo, hasta
+ * 80: «Música\Artista\Disco\NN - Título.flac» cabe en los 260 de una ruta) */
+#define TROZO_CARPETA 64
+#define TROZO_ARCHIVO 80
 
 static void carpeta_disco(copia_cd *c, char *d, int cabe)
 {
 	char a[100], b[100], sep[2] = { so_separador(), 0 };
 	int n;
 
-	if (c->cortos_carpetas) {
-		corto(copia_artista(c), a, 8);
-		corto(copia_album(c), b, 8);
-	} else {
-		trozo_ruta(copia_artista(c), a, sizeof a);
-		trozo_ruta(copia_album(c), b, sizeof b);
-	}
+	trozo_ruta(copia_artista(c), a, sizeof a, TROZO_CARPETA);
+	trozo_ruta(copia_album(c), b, sizeof b, TROZO_CARPETA);
 	copia(d, cabe, c->raiz);
 	n = (int)strlen(d);
 	if (n && d[n - 1] != sep[0])
@@ -204,24 +195,21 @@ static void carpeta_disco(copia_cd *c, char *d, int cabe)
 static void ruta_sistema(copia_cd *c, int i, char *d, int cabe)
 {
 	char t[128], u[160], nom[120], sep[2] = { so_separador(), 0 };
-	int j;
+	int queda;
 
 	carpeta_disco(c, d, cabe);
 	copia_titulo(c, i, t, sizeof t);
-	if (c->cortos_archivos) {
-		char k[8], e[4];
-
-		corto(t, k, 6);
-		copia(e, sizeof e, cod_ext(c->q.formato));	/* (FLA: la extensión de 3) */
-		fmt(nom, sizeof nom, "%02d%s.%s", c->numero[i] % 100, k, e);
-		for (j = 0; nom[j]; j++)
-			nom[j] = (char)mayus(nom[j]);
-		anade(d, cabe, sep);
-		anade(d, cabe, nom);
-		return;
-	}
+	/* (con su nombre largo, «01 - La primera.flac»: el FAT de Hispa-Pentium
+	 * los crea desde la 0.8.18, con su corto como Windows, 01-LAP~1.FLA; si
+	 * la carpeta de destino es muy honda, el título se acorta para que la
+	 * ruta quepa) */
+	queda = cabe - 1 - (int)strlen(d) - 1 - 1 - (int)strlen(cod_ext(c->q.formato));
+	if (queda > TROZO_ARCHIVO)
+		queda = TROZO_ARCHIVO;
+	if (queda < 8)
+		queda = 8;
 	fmt(u, sizeof u, "%02d - %s", c->numero[i], t);
-	trozo_ruta(u, nom, sizeof nom);
+	trozo_ruta(u, nom, sizeof nom, queda);
 	anade(d, cabe, sep);
 	anade(d, cabe, nom);
 	anade(d, cabe, ".");
@@ -331,14 +319,6 @@ static int abre_pista(copia_cd *c)
 
 	ruta_sistema(c, c->actual, c->ruta, sizeof c->ruta);
 	c->a = so_crea(c->ruta);
-	if (!c->a && !c->cortos_archivos) {
-		/* (el sistema no crea nombres largos: en 8+3) */
-		c->cortos_archivos = 1;
-		ruta_sistema(c, c->actual, c->ruta, sizeof c->ruta);
-		c->a = so_crea(c->ruta);
-		if (c->a)
-			reg("copiar: sin nombres largos: %s", c->ruta);
-	}
 	if (!c->a) {
 		char u[MAX_RUTA];
 
@@ -420,25 +400,19 @@ int copia_empieza(copia_cd *c)
 		c->estado = CO_ERROR;
 		return -1;
 	}
-	/* las carpetas: Música, el artista y el disco (cada trozo, si no está);
-	 * si no se pueden hacer con su nombre largo, en 8+3 */
-	c->cortos_carpetas = c->cortos_archivos = 0;
-	for (;;) {
-		carpeta_disco(c, c->carpeta, sizeof c->carpeta);
-		copia(d, sizeof d, c->carpeta);
-		for (k = 1; d[k]; k++)
-			if (d[k] == sep && d[k - 1] != ':' && k > 1) {
-				d[k] = 0;
-				if (!so_existe(d, NULL))
-					so_haz_carpeta(d);
-				d[k] = sep;
-			}
-		if (so_existe(d, NULL) || !so_haz_carpeta(d) || c->cortos_carpetas)
-			break;
-		c->cortos_carpetas = c->cortos_archivos = 1;
-	}
-	if (c->cortos_carpetas)
-		reg("copiar: el sistema no hace carpetas con nombres largos: en 8+3, %s", c->carpeta);
+	/* las carpetas: Música, el artista y el disco (cada trozo, si no está),
+	 * con sus nombres largos */
+	carpeta_disco(c, c->carpeta, sizeof c->carpeta);
+	copia(d, sizeof d, c->carpeta);
+	for (k = 1; d[k]; k++)
+		if (d[k] == sep && d[k - 1] != ':' && k > 1) {
+			d[k] = 0;
+			if (!so_existe(d, NULL))
+				so_haz_carpeta(d);
+			d[k] = sep;
+		}
+	if (!so_existe(d, NULL))
+		so_haz_carpeta(d);
 	if (!so_existe(d, NULL)) {
 		char u[MAX_RUTA];
 
@@ -453,15 +427,9 @@ int copia_empieza(copia_cd *c)
 
 		copia(m, sizeof m, c->carpeta);
 		anade(m, sizeof m, s2);
-		if (c->cortos_carpetas) {
-			corto(copia_album(c), b, 8);
-			anade(m, sizeof m, b);
-			anade(m, sizeof m, ".M3U");
-		} else {
-			trozo_ruta(copia_album(c), b, sizeof b);
-			anade(m, sizeof m, b);
-			anade(m, sizeof m, ".m3u");
-		}
+		trozo_ruta(copia_album(c), b, sizeof b, TROZO_CARPETA);
+		anade(m, sizeof m, b);
+		anade(m, sizeof m, ".m3u");
 		c->lista_m3u = so_crea(m);
 		if (c->lista_m3u)
 			so_escribe(c->lista_m3u, "#EXTM3U\r\n", 9);

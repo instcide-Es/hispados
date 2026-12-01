@@ -221,8 +221,8 @@ cc_velocidad() {   # lo que dice el resumen: lo que tarda todo y el codificador 
   c=$(grep -o "el codificador solo: [0-9,]* veces" $Y/$1.txt | head -1 | grep -o "[0-9,]*")
   echo "todo, $t veces lo que dura; el codificador solo, $c"
 }
-# (la carpeta del disco: con su nombre largo, o en 8+3 si el sistema no los crea)
-cc_carpeta() { find "$Y/$1" -mindepth 2 -maxdepth 3 -type d \( -iname "$2" -o -iname "${3:-$2}" \) | head -1; }
+# (la carpeta del disco, con su nombre largo: desde la 0.8.18 el FAT crea nombres largos y ya no hay 8+3 de reserva)
+cc_carpeta() { find "$Y/$1" -mindepth 2 -maxdepth 3 -type d -name "$2" | head -1; }
 # ---- 1. FLAC, CD-Text y rayones ----
 cc_disco || return
 cc_lector --cdtext "Tonos de prueba|Orquesta Hispa|$TIT" --rayas "30:2,1700:1" || { ko "lector_usb.py no arranca: $(cat $Y/lector.err)"; return; }
@@ -236,12 +236,13 @@ if grep -q "RAYA en 30" $Y/lector.log && grep -q "COPIAR: hecho.*sectores releí
   ok "los rayones (el lector falla en los sectores 30 y 1700): se releen de uno en uno y se arreglan ($(grep -o 'sectores releídos.*' $Y/flac.txt | head -1))"
 else ko "los rayones: $(grep -o 'COPIAR: .*' $Y/flac.txt | head -1)"; fi
 cc_saca m_flac
-M=$(cc_carpeta m_flac "Tonos de prueba" TONOSDEP)
+M=$(cc_carpeta m_flac "Tonos de prueba")
 s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --titulos "$TIT" --artista "Orquesta Hispa" --disco "Tonos de prueba" 2>&1)
 echo "$s" > $Y/mira_flac.txt
 n=$(echo "$s" | grep -c "^pista [123] \(propio\|ffmpeg\): idéntico$")
 l=$(echo "$s" | grep -c "^etiquetas [123] .*BIEN$")
-if [ -n "$M" ] && [ "$n" -ge 3 ] && [ "$l" -ge 3 ] && ! echo "$s" | grep -q "DISTINTO\|NO ESTÁ\|MAL"; then
+if [ -n "$M" ] && [ "$n" -ge 3 ] && [ "$l" -ge 3 ] && ! echo "$s" | grep -q "DISTINTO\|NO ESTÁ\|MAL" \
+   && [ -f "$M/01 - La primera.flac" ] && [ -f "$M/03 - Ñandú final.flac" ] && [ -f "$M/Tonos de prueba.m3u" ]; then
   ok "en C:\\MUSICA\\$(basename "$(dirname "$M")")\\$(basename "$M"), $(ls "$M" | head -3 | tr '\n' ' '): decodificadas, idénticas al CD bit a bit ($n comprobaciones: nuestro decodificador$(command -v ffmpeg > /dev/null && echo ' y ffmpeg')) y con sus etiquetas"
 else ko "lo copiado en FLAC: $(echo "$s" | grep -v archivo | head -6 | tr '\n' ' ')"; fi
 ok "velocidad, FLAC nivel 5 en QEMU$([ -n "$ACEL" ] && echo ' (KVM)'): $(cc_velocidad flac)"
@@ -252,7 +253,7 @@ cc_usbcd
 cc_copia segura "reproduce /copiar /formato flac /segura /destino c:\\musica /sinred"
 cc_para
 cc_saca m_segura
-M=$(cc_carpeta m_segura "CD *" "CD*")
+M=$(cc_carpeta m_segura "CD *")
 s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO 2>&1)
 echo "$s" > $Y/mira_segura.txt
 n=$(echo "$s" | grep -c "^pista [123] propio: idéntico$")
@@ -274,7 +275,7 @@ mira "con red: los nombres de gnudb.org (CDDBP: hello, proto 6, query y read)" "
 if grep -q "discid bien" $Y/cddb.log 2> /dev/null; then ok "el identificador del disco que manda (el de FreeDB) es el que calcula el servidor ($(grep -o 'discid bien ([0-9a-f]*' $Y/cddb.log | head -1 | cut -d'(' -f2))"
 else ko "el identificador del disco: $(grep discid $Y/cddb.log 2> /dev/null | head -1)"; fi
 cc_saca m_mp3
-M=$(cc_carpeta m_mp3 "Los Tonos" LOSTONOS)
+M=$(cc_carpeta m_mp3 "Los Tonos")
 s=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --titulos "Cuatrocientos cuarenta|Do mayor|La aguda" --artista "Banda de Pruebas" --disco "Los Tonos" 2>&1)
 echo "$s" > $Y/mira_mp3.txt
 v=$(echo "$s" | grep "^pista [123] \(propio\|ffmpeg\): snr=" | awk '{ split($4, a, "="); if (min == "" || a[2] + 0 < min + 0) min = a[2] } END { print min }')
@@ -292,7 +293,7 @@ for v in "ogg:/formato ogg:OGG Vorbis calidad 6:20" "shine:/motor shine:MP3 192 
   cc_copia $n "reproduce /copiar $l /destino c:\\musica /sinred"
   cc_para
   cc_saca m_$n
-  M=$(cc_carpeta m_$n "CD *" "CD*")
+  M=$(cc_carpeta m_$n "CD *")
   l=$(python3 -I $Q/mira_copia.py $Y/TONOS.BIN $Y/TONOS.TOC "$M" --repro $REPRO --pistas 1,3 2>&1)
   echo "$l" > $Y/mira_$n.txt
   M=$(echo "$l" | grep "^pista [13] \(propio\|ffmpeg\): snr=" | awk '{ split($4, a, "="); if (min == "" || a[2] + 0 < min + 0) min = a[2] } END { print min }')
@@ -330,10 +331,13 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$Y/d.img MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/EQUIP
   ":hasta 600 1 copiar: acabado" ":pausa 2" ":captura cop_hecho" > $Y/escritorio.sal 2>&1
 cc_para
 tr -d '\r' < $Y/escritorio.sal > $Y/escritorio.txt
-n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")
+n=$(mdir -/ -b -i $Y/d.img ::MUSICA 2> /dev/null | grep -ci "\.mp3$")   # (mdir -b: los nombres largos; «Música» lleva el corto MUSICA)
+# (sin carpeta de música en el disco: «C:\Música», con su nombre largo, y dentro Artista\Disco\NN - Título.mp3)
+mdir -i $Y/d.img "::Música/Orquesta Hispa/Tonos de prueba" > $Y/escritorio_mdir.txt 2>&1
+grep -q "02 - Segunda canción\.mp3$" $Y/escritorio_mdir.txt || n="$n (sin «Música\\Orquesta Hispa\\Tonos de prueba\\02 - Segunda canción.mp3»)"
 # (con COPIARCD_CAPTURAS=carpeta, las capturas se guardan también allí: las de $G se van con la carpeta de la prueba)
 [ -n "${COPIARCD_CAPTURAS:-}" ] && mkdir -p "$COPIARCD_CAPTURAS" && cp $G/cop_*.ppm "$COPIARCD_CAPTURAS"/ 2> /dev/null
 if grep -q "copiar: empieza (3 pistas marcadas" $Y/escritorio.txt && grep -q "copiar: acabado" $Y/escritorio.txt && [ "$n" = 3 ]; then
-  ok "en la ventana: Tab hasta «Copiar el CD», Intro: copia las tres (MP3) en \\MUSICA (capturas cop_lista, cop_copiando y cop_hecho)"
+  ok "en la ventana: Tab hasta «Copiar el CD», Intro: copia las tres (MP3) en \\Música\\Orquesta Hispa\\Tonos de prueba, «01 - La primera.mp3»... (capturas cop_lista, cop_copiando y cop_hecho)"
 else ko "en la ventana: $(grep 'copiar:' $Y/escritorio.txt | head -3 | tr '\n' ' '); $n MP3 en el disco"; fi
 }

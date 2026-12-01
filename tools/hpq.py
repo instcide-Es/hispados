@@ -435,6 +435,17 @@ VERSION_0816 = '0.8.16'
 # 0.8.17 (REDWIFI), correo 1.0.5 y ssh 0.9.3 (la ventana de «Dejar entrar a
 # Claude»)
 VERSION_0817 = '0.8.17'
+# (0.8.18, 01/12/2026) la rama pentium-0818 junta reproductor-copiar («Copiar
+# el CD»: MP3, FLAC, OGG y WAV con CD-Text y gnudb; el núcleo da el CD-Text, la
+# 134 con ECX = 3), vfat-largos (el FAT crea, cambia de nombre y borra nombres
+# largos VFAT en FAT12/16/32; la 437 de Hispa en nombres.cas) y pentium-resiste
+# (DESCARGAR escribe de 32 K en 32 K, las esperas de los discos ceden, el reloj
+# en µs, el TCP con los ACK por tandas). Con los nombres largos suben los que
+# guardaban en 8+3: equipo 0.9.10, comprim 1.0.2, correo 1.0.6, pdf 1.0.2,
+# pluma 2.0.4, cuentas 2.0.1 y pintura 2.0.2 (piden la base 0.8.18); y
+# reproduc 1.2 («Copiar el CD», con Música\Artista\Disco\NN - Título), red y
+# wifi 0.8.18 y bloc 1.0.3 (dice por qué un NTFS no se deja cambiar)
+VERSION_0818 = '0.8.18'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -442,7 +453,8 @@ SISTEMA = [
     # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
     # (0.8.16) y el Bluetooth de la UART, los mandos (MANDOS.INI), el modo tableta, formatear y particionar
     # (0.8.17) y NTFS de escribir, la PAT, Bay Trail sin ACPI e INSTALAR con clics
-    ('base', VERSION_0817, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.18) y los nombres largos al escribir en la FAT (VFAT), el CD-Text, las esperas que ceden y el reloj en µs
+    ('base', VERSION_0818, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -452,7 +464,9 @@ SISTEMA = [
         ('LEEME.TXT', r'\HISPA\LEEME.TXT'), ('LEEME.TXT', r'\LEEME.TXT'), ('MANUAL.TXT', r'\HISPA\MANUAL.TXT'),
         ('BOOT.IMG', r'\HISPA\BOOT.IMG'), ('CORE.IMG', r'\HISPA\CORE.IMG')]),
     # (TABLETA, 0.8.16) 1.0.2: el renglón del cursor, al núcleo (el teclado en pantalla sale para él)
-    ('bloc', '1.0.2', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
+    # (0.8.18) 1.0.3: al no poder guardar, el motivo del núcleo (la llamada 252: «NTFS: Windows está en
+    # hibernación...», «NTFS: no se cerró bien...»); la 1.0.2 se publicó con los textos de antes
+    ('bloc', '1.0.3', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
     # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
     # (BAY-TRAIL, 0.8.17) «CONSOLA orden»: el intérprete hace esa orden y sigue (ORDENES /K; el icono «Instalar Hispa-Pentium»)
     ('consola', VERSION_0817, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
@@ -464,7 +478,8 @@ SISTEMA = [
     # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
     # (DISCOS, 0.8.16) 0.9.8: «Formatear...» y «Particiones...» (con la llamada 251: pide la base 0.8.16)
     # (NTFS-ESCRITURA, 0.8.17) 0.9.9: NTFS de leer y escribir; si no, por qué (sucio, hibernación, el diario a medias)
-    ('equipo', '0.9.9', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0816, [
+    # (VFAT, 0.8.18) 0.9.10: cambiar de nombre y «Nueva carpeta» con nombres largos (hasta 255 letras: pide la base 0.8.18)
+    ('equipo', '0.9.10', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0818, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     ('ejemplos', VERSION_0816, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
@@ -524,7 +539,9 @@ SISTEMA = [
     # (DESCARGA-VIVA, 0.8.17) 0.8.17.1: DESCARGAR reescribe su avance cada segundo mientras espera
     # («Esperando datos (N s)», «Reintentando (2 de 5), esperando...», «Sin red: esperando (N s)»)
     # y lo vuelve a intentar si la ventana lo está leyendo (el «Reintentando» se perdía)
-    ('red', '0.8.17.1', 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.18) 0.8.18: DESCARGAR escribe en el disco de 32 K en 32 K; el TCP, los ACK por tandas (y el
+    # dejado para el final no pasa de una conexión a otra); de 390 a 2110 K/s con el simulador del Wi-Fi
+    ('red', VERSION_0818, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
@@ -557,7 +574,8 @@ SISTEMA = [
     # (0.8.15) (AUDITORÍA V3) \SDIO.TXT solo de la unidad del sistema; la controladora, en la zona de
     # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
     # (0.8.17) (CLAVES) REDWIFI: «Mostrar la contraseña», el aviso de Bloq Mayús y Ctrl+V
-    ('wifi', VERSION_0817, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.18) WIFI.BIN no duerme a medias de una descarga y mira la tarjeta con paso creciente
+    ('wifi', VERSION_0818, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -596,7 +614,8 @@ SISTEMA = [
     # Hispa-386, en HVPRUN) y sigue siendo del sistema. Pide base 0.8.6 (la
     # llamada 172, el fondo de escritorio). Con ella, el menú (PINTURA.MNU,
     # tipo=Multimedia) y Mi equipo («Editar con Pintura», los .PCX) la usan
-    ('pintura', '2.0.1', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_PUNTEROS, [
+    # (VFAT, 0.8.18) 2.0.2: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
+    ('pintura', '2.0.2', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
         ('PINTURA.BIN', r'\HISPA\PINTURA.BIN'), ('PINTURA.TXT', r'\HISPA\PINTURA.TXT'),
         ('PINTURA.MNU', r'\HISPA\MENU\PINTURA.MNU'), ('PINTURA.ICP', r'\HISPA\MENU\PINTURA.ICP')]),
     # [WIN32] los programas de Windows de 32 bits y DirectX (docs/pentium/WIN32.md)
@@ -827,8 +846,9 @@ OPCIONALES = [
     # ventana; del tipo «oficina» (en la 0.8.5: TIPOS de hpq.py y tipo_de)
     # (0.8.17) 1.0.1: AES-256 (R6) con la norma: el «hash 2.B» se paraba una ronda tarde a veces y uno de
     # cada veinte PDF cifrados no se abría fuera (qpdf: «invalid password»); lo cifrado así se sigue abriendo
-    ('pdf', '1.0.1', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
-     'base >= 0.8.3', [
+    # (VFAT, 0.8.18) 1.0.2: los nombres largos al guardar («\\DOCUMENT\\Nuevo documento.pdf»): pide la base 0.8.18
+    ('pdf', '1.0.2', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+     'base >= ' + VERSION_0818, [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),
     # (PLUMA32) Pluma 2, el procesador de textos de 32 bits (castel/nucleo32/oficina/pluma/paquete.sh;
@@ -836,19 +856,22 @@ OPCIONALES = [
     # (0.8.8) la 2.0.1: la misma Pluma con la biblioteca común de la oficina de
     # Cuentas 2 y Pintura 2 (memchr, strrchr, F11 y F12, las imágenes TGA)
     # (TABLETA, 0.8.16) 2.0.3: el corrector común (oficina/comun/orto_usuario.c: las palabras propias, las mismas que el teclado en pantalla)
-    ('pluma', '2.0.3', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
-     'base >= 0.8.3', [
+    # (VFAT, 0.8.18) 2.0.4: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
+    ('pluma', '2.0.4', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
+     'base >= ' + VERSION_0818, [
         ('PLUMA.BIN', r'\HISPA\PLUMA.BIN'), ('PLUMA/LEEME.TXT', r'\HISPA\PLUMA\LEEME.TXT'),
         ('PLUMA/DICCIO.DAT', r'\HISPA\PLUMA\DICCIO.DAT'),
         ('MENU/PLUMA.MNU', r'\HISPA\MENU\PLUMA.MNU'), ('MENU/PLUMA.ICP', r'\HISPA\MENU\PLUMA.ICP')]),
     # (CUENTAS32) Cuentas 2, la hoja de cálculo de 32 bits (castel/nucleo32/oficina/cuentas/paquete.sh;
     # tipo «oficina»): con ella instalada, el menú y Mi equipo la usan en lugar del Cuentas de Hispa-386
-    ('cuentas', '2.0', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
-     'base >= 0.8.3', [
+    # (VFAT, 0.8.18) 2.0.1: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
+    ('cuentas', '2.0.1', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
+     'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
     # (ZIP) Comprimidos y las órdenes ZIP y UNZIP (castel/nucleo32/comprim/paquete.sh; tipo «herramientas»)
-    ('comprim', '1.0.1', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= 0.8.4', [
+    # (VFAT, 0.8.18) 1.0.2: lo que se saca, con su nombre largo (antes INFORM~1.TXT): pide la base 0.8.18
+    ('comprim', '1.0.2', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
         ('BIN/COMPRIM.BIN', r'\HISPA\COMPRIM.BIN'), ('BIN/ZIP.BIN', r'\HISPA\ZIP.BIN'), ('BIN/UNZIP.BIN', r'\HISPA\UNZIP.BIN'),
         ('COMPRIM.TXT', r'\HISPA\COMPRIM.TXT'), ('COMPRIM.MNU', r'\HISPA\MENU\COMPRIM.MNU'), ('COMPRIM.ICP', r'\HISPA\MENU\COMPRIM.ICP')]),
     # (MIRADOR) el Mirador, el visor de imágenes (castel/nucleo32/mirador/paquete.sh; tipo «multimedia»)
@@ -864,7 +887,9 @@ OPCIONALES = [
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
     # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
-    ('reproduc', '1.1', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
+    # (COPIAR-CD, 0.8.18) 1.2: «Copiar el CD» (MP3 con LAME o shine, FLAC, OGG y WAV; CD-Text y gnudb;
+    # Música\Artista\Disco\NN - Título.ext con nombres largos)
+    ('reproduc', '1.2', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
      'base >= ' + VERSION_087 + ', sonido >= 1.0', [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
@@ -897,8 +922,9 @@ OPCIONALES = [
     # (0.8.15) 1.0.4: (AUDITORÍA P6) con usuarios, en X:\USUARIOS\<c>\AJUSTES\CORREO (su dueño Y
     # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
     # (CLAVES, 0.8.17) 1.0.5: «Mostrar» en la contraseña de la cuenta y el aviso de Bloq Mayús
-    ('correo', '1.0.5', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
-     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
+    # (VFAT, 0.8.18) 1.0.6: los adjuntos, con su nombre largo (antes en 8+3): pide la base 0.8.18
+    ('correo', '1.0.6', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+     'base >= ' + VERSION_0818 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),
     # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le
