@@ -270,10 +270,10 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 10 | Navegador moderno (Ladybird o WebKit) | **la base, hecha (25/11)**: C++, la letra (FreeType y HarfBuzz), TCP de hoy; y lo que quedaba de la 9 (sección 16). **La base de la 10 b, hecha (25/11)**: curl 8.14.1 con BearSSL (la orden y libcurl, con «multi») e ICU 77.1 (con sus datos filtrados), readlink (sección 19). **La 10 c, hecha (26/11)**: una referencia al descriptor durante cada llamada, la causa de fondo de lo lento con varios procesadores (la TLB: la cuarentena del montón) y de los cortes del sonido, el compilador cruzado (GCC 14.3 con la libstdc++ para musl; C++ dinámico), **IPv6** (SLAAC, ND, ICMPv6, AF_INET6) y lo de la auditoría (sección 20). **La 10 d, hecha (26/11)**: los sockets de Unix (AF_UNIX, con SCM_RIGHTS y SCM_CREDENTIALS), `memfd_create` con sus sellos, un programa de C++23 que se habla con otro como los de Ladybird, el vigilante, el HPET de 32 bits y H4 y H11 de la auditoría (sección 21). **La 10 e, hecha (27/11)**: Skia m148 (la de Ladybird) con el procesador, las bibliotecas que pide Ladybird (17 en `terceros/`, con su prueba), AK, LibCore, LibFileSystem, LibThreading y LibTest de Ladybird con sus pruebas de AK (970 casos) dentro de Hispa-64, preadv y pwritev (sección 22). **La 10 f, hecha (27/11)**: Rust con nuestra musl, ICU 78.3, LibUnicode, LibURL, LibIPC, LibGfx (y LibRegex, LibCompress, LibTextCodec, LibImageDecoders, LibCrypto propia) con sus pruebas dentro de Hispa-64; el reloj del núcleo con el TSC, el vDSO, getrandom rápido y los programas de la unidad sin copiar (TestAK, de 25 s a 3 s con KVM), los cerrojos de fcntl y ARRANQUE.TXT al pararse (sección 23). **La 10 g, hecha (27/11)**: los enlaces simbólicos, 65.536 descriptores y regiones, mremap (la causa de TestURLPattern colgado), memfd con read y write, madvise de archivos, EDEADLK, flock, statfs, `__vdso_getcpu`; ensambla.py de 28 minutos a 1; MLB sin pendientes; **LibJS (8.449 pruebas) y Ladybird sin ventana dentro de Hispa-64** (texto, árbol, captura PNG, https://hispados.es/) (sección 24). **La 10 h, hecha (28/11)**: **Ladybird con ventana** (NAVEGADOR en VENTANAS: pestañas, barra de direcciones, teclado, ratón y rueda; en el menú Inicio), mmap MAP_SHARED de escribir de archivos y msync (sqlite en WAL: la base de datos y la caché de disco de Ladybird), epoll_ctl que avisa (RequestServer que no contestaba), la causa del fallo intermitente del eco (de la prueba) (sección 25). **La 10 i, hecha (28/11)**: el navegador para el uso diario (los cuadros, el selector de archivos, el botón derecho, el zoom, buscar, los marcadores, el historial, las descargas, la página de inicio y la de «Sin conexión»), la WebCrypto sin OpenSSL (BearSSL y monocypher) y pidfd (sección 26). Queda: Ed448, X448, ML-DSA y ML-KEM, vídeo | (8–12 sem.) |
 | 11 | Impresión IPP, sonido HDA, energía (suspender, batería) | **la base, hecha (25/11)**: el planificador, TCP con congestión, la INTx, el tiempo de procesador y **el sonido (HD Audio, /dev/dsp)** (sección 17). **La 11 b, hecha (25/11)**: el tic estable (la calibración del APIC), **ACPICA en el núcleo** (la batería, el cable, el EC, apagar por `_S5`, el `_CRS` de los enlaces de los `_PRT`), el brillo y HWP (sección 18). **La 11 a, hecha (28/11)**: **la casa en el disco** (/casa: FAT32 con diario y comprobación, HOME=/casa, la partición CASA en la imagen), la batería en la barra con el aviso al 10 % y el apagado en orden al 3 %, la tapa, las teclas del brillo, /dev/energia, **suspender a la memoria (S3)** con los procesadores, los discos, el USB y la red otra vez, e **imprimir** (IMPRIMIR por IPP e ipps://, la orden PDF, «Imprimir» en Pluma, Cuentas y el Navegador) (sección 27). Quedan los P-states sin HWP, hibernar, los GPE y la mezcla del sonido | (en paralelo) |
 | 12 | Instalar en el disco, actualizar, cuentas | **hecha (28/11)**: **INSTALAR** (en el intérprete y desde el escritorio; un disco vacío —GPT, UEFI y BIOS— o el espacio libre junto a Windows, en GPT o MBR, sin tocar lo suyo; la entrada del firmware con los servicios de UEFI; el primer usuario), **ACTUALIZAR** (el catálogo firmado con Ed25519, las descargas que siguen con Range, las dos copias del sistema: la nueva se prueba y, si no arranca, GRUB vuelve sola a la de antes; los paquetes) y la casa que crece (sección 29). Las cuentas de varios usuarios, en la etapa 13 (sección 31) | 3–4 sem. | (en paralelo) |
-| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35); la 0.13.3, el cuelgue de VirtualBox con 4 procesadores (el último, sin hilos), el vigilante en el tic de todos y el latido (sección 36). Queda: UEFI de 32 bits, el cargador propio | — |
-| 14 | (futura) Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | sin empezar | — |
-| — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección «La multimedia de Hispa-64»). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
-| — | Los juegos (en paralelo) | **la base, hecha (30/11, rama `h64-juegos`)**: los mandos USB HID en el núcleo (`/dev/input/js*`, MANDOS.INI de Hispa-Pentium), SDL 2 con vídeo, sonido y mandos propios, Hispa-Nes, Hispa-System e Hispa-Spectrum, SERPIENTE, LADRILLOS, JUEGOS y «Configurar mando», en el paquete «juegos» (sección 36). Quedan los mandos XInput, OpenGL, el tic de una vez | — |
+| 13 | Wi-Fi, varios usuarios, Secure Boot (sin shim, con clave propia); UEFI de 32 bits | **hecha (29/11)**: el Wi-Fi (Intel 7265, Atheros AR9285, Broadcom; sección 30), **varios usuarios** (sección 31), **Secure Boot** sin shim (sección 32), juntas en la 0.13.0 con la revisión de seguridad (sección 33); la 0.13.1, el parón de TCP y el vigilante de la pantalla (sección 34); la 0.13.2, la entrada de UEFI de 64 bits (el fallo de GRUB, de fondo) y lo de la revisión de seguridad que quedaba (sección 35); la 0.13.3, el cuelgue de VirtualBox con 4 procesadores (el último, sin hilos), el vigilante en el tic de todos y el latido (sección 36); la 0.14, todo lo de las ramas de estos días junto (la oficina de hoy, Archivos y Ajustes, el Terminal, Correo y Agenda, los accesorios, la multimedia, la seguridad, los juegos, el informe de los dispositivos, la estabilidad, la NVIDIA empezada y Pentium 0.8.16 dentro; sección 49). Queda: UEFI de 32 bits, el cargador propio | — |
+| 14 | Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | **empezada (30/11)**: la 14a, la sonda de solo leer (nvidia64, la llamada 620 y NVIDIAD; sección 48) | — |
+| — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección 44). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
+| — | Los juegos (en paralelo) | **la base, hecha (30/11, rama `h64-juegos`)**: los mandos USB HID en el núcleo (`/dev/input/js*`, MANDOS.INI de Hispa-Pentium), SDL 2 con vídeo, sonido y mandos propios, Hispa-Nes, Hispa-System e Hispa-Spectrum, SERPIENTE, LADRILLOS, JUEGOS y «Configurar mando», en el paquete «juegos» (sección 46). Quedan los mandos XInput, OpenGL, el tic de una vez | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -7295,6 +7295,7 @@ del E14: el de MBR (sin `mkntfs`) y el tic de la etapa 2 con «q35» y 4
 procesadores («entre dos cambios del segundo del CMOS: 47 tics»: arrancó a
 las 23:54:43 y la hora del E14 saltó a las 23:54:48). Las demás de la
 0.13.3 (ticap, tic0, ticfin, sinipi, tscdesfase, VBOX con 4 y 2), bien.
+
 ## 37. Liviano y estable: las medidas, la prueba de aguante y lo arreglado (30/11/2026, rama h64-estable)
 
 (Rama `h64-estable`, desde la 0.13.2 (`hispa64`, d9f23464), en paralelo con
@@ -7782,9 +7783,7 @@ casa, y el aguante de 25 minutos con S3 (10 vueltas, bien).
   se meten en lo que se teclea (el eco de la terminal no pasa por el mutex
   de la consola): con «estado=», mejor desde el escritorio.
 
----
-
-## 36. La Oficina 64: la oficina de hoy (30/11/2026, rama `h64-oficina`)
+## 38. La Oficina 64: la oficina de hoy (30/11/2026, rama `h64-oficina`)
 
 Lo pidió Carlos: «La suite oficina estilo 64 bits. Cada arquitectura se
 supone que tiene que mejorar en servicios como en estética». Hasta ahora
@@ -8027,9 +8026,8 @@ QEMU), y la recuperación, la pestaña *Ver* y la letra en una pantalla de
 - Pintura y Notas con la cinta y el tema; el Navegador, con el oscuro.
 - La escala por los DPI de verdad (el EDID dice lo que mide la pantalla):
   hoy, por lo alto de la pantalla, con A− y A+.
----
 
-## [h64-archivos] Las memorias USB en caliente y expulsar (30/11/2026)
+## 39. Las memorias USB en caliente y expulsar (30/11/2026, rama `h64-archivos`)
 
 Para el explorador Archivos (EQUIPO) y los Ajustes de la tanda 2: hasta ahora
 una memoria USB enchufada después de arrancar se enumeraba, pero su disco no
@@ -8093,97 +8091,6 @@ Lo que usa EQUIPO: los montajes son carpetas de «/» con otro st_dev; los de
 las memorias empiezan por «usb»; expulsar una memoria es `sync()` y
 `umount2` de cada uno de sus volúmenes (/usbKpN): la memoria se para con el
 último.
-## 37. La tanda 7: la seguridad y la red privada (30/11/2026, rama `h64-seguridad`)
-
-Lo que tenía Hispa-Pentium (los paquetes escudo, escbase, escmes y escdia,
-ssh y tailscal de la 0.8.16) llega a Hispa-64 mejorado, y con lo que pedía al
-núcleo: el túnel (TUN), el cortafuegos y los avisos del antivirus. Lo de la
-revisión de seguridad que toca a esto (F3-F8 de la parte 5, W2) se tiene en
-cuenta: lo nuevo del núcleo solo lo abre uid 0, y lo que escribe en /tmp lo
-hace sin seguir enlaces.
-
-### Las decisiones
-
-- **El túnel, como TUN de Linux** (`tun64.cas`, `/dev/net/tun`): TUNSETIFF
-  (IFF_TUN, con o sin IFF_NO_PI) da `tun0` (y `tun1`: dos a la vez); la IP,
-  la máscara y la MTU con un ioctl propio (TUNHISPAIP), las redes de más que
-  van por él con otro (TUNHISPARUTAS: las AllowedIPs de WireGuard, las
-  subredes de Tailscale; Ip64.ruta las mira después de las subredes de las
-  tarjetas y antes de la puerta de enlace) y los nombres de la red con otro
-  (TUNHISPANOMBRES: salen en /etc/hosts; MagicDNS sin servidor de DNS). read
-  da un paquete IP; write mete uno como si hubiera llegado por la interfaz
-  (pasa por el cortafuegos). Para la pila, el túnel es una tarjeta más
-  (Redcom64.T_TUN): lo que sale va a su cola sin Ethernet ni ARP (sale_ip) y
-  lo que entra llega con 14 octetos de mentira delante (entra_trama, como lo
-  de cualquier tarjeta). Al cerrar el último descriptor, la interfaz se apaga
-  y su hueco queda para la siguiente. Solo IPv4 por el túnel (Tailscale da
-  100.x; IPv6 por él, más adelante). Solo uid 0 (los servicios WG y
-  TAILSCALE).
-- **El cortafuegos, en el núcleo y con estado** (`cortaf64.cas`), antes de
-  UDP, TCP e ICMP, para lo que entra por las tarjetas y los túneles (nunca
-  por «lo»): un SYN sin ACK solo pasa a un puerto abierto; lo de las
-  conexiones que ya hay, sí (las que se abren desde aquí vuelven con SYN y
-  ACK); UDP pasa si es la respuesta a lo que ha salido (el puerto propio, la
-  otra IP y su puerto en los últimos 3 minutos: DNS, NTP, WireGuard, los
-  relevos), DHCP y DHCPv6, o a un puerto abierto; el ping, si se deja; lo
-  demás de ICMP e ICMPv6 (las respuestas, «no se llega», los vecinos y el
-  router), siempre. Lo que llega por un túnel, todo si se confía en él (lo de
-  siempre: es la red privada de uno). Las reglas, «PUERTO/tcp|udp:ámbito»
-  (todos, local —10/8, 172.16/12, 192.168/16, 169.254/16, la misma subred;
-  en IPv6 fe80::/10, fc00::/7 y el mismo prefijo— o tunel). Se habla con él
-  por `/dev/cortafuegos`: leerlo da cómo está, las reglas y los 8 últimos
-  bloqueos; escribirle órdenes (solo uid 0). Sin nada, apagado (como hasta
-  ahora: así las pruebas de antes no cambian); «cortafuegos» en la línea del
-  núcleo, encendido. Lo enciende SEGURIDAD al arrancar el escritorio con lo
-  guardado (por omisión: encendido, el ping sí, el túnel de confianza).
-  Lo bloqueado no contesta (ni RST ni «puerto inalcanzable»): el equipo no se
-  deja ver. Es el «cortafuegos» de Pentium (CORTAFUE.INI de Escudo, que lo
-  aplicaba RED.BIN), en el núcleo y con estado.
-- **Los avisos para el antivirus** (`vigia64.cas`, `/dev/escudo`), como
-  fanotify en sencillo: «E» cuando se cierra lo que se ha escrito (la última
-  referencia: Vfs64 marca el Abierto al escribir) o se renombra un archivo
-  (el «.part» de una descarga que pasa a ser el bueno); «X» antes de ejecutar
-  lo que no es de la unidad del sistema. Si el lector lo pide
-  («veredicto=si»), execve espera su respuesta («si ID» o «no ID»: EACCES)
-  hasta 3 s; sin respuesta, corre: un antivirus colgado no deja el equipo sin
-  poder arrancar nada. Un solo lector y solo uid 0; lo del propio lector y
-  de sus hijos no se avisa. Llegan por ganchos (Procesos.al_ejecutar,
-  Vfs64.al_escrito): Procesos y Vfs64 no pueden importar Vigia64. Lo que se
-  ejecuta se revisa por su ruta: entre la revisión y la carga podría
-  cambiar (como con fanotify sin FAN_OPEN_EXEC_PERM sobre el descriptor);
-  el sitio de lo que se ejecuta fuera de la unidad es /casa y las memorias, y
-  lo que se escribe ahí ya se ha revisado al cerrarse.
-- **Los dispositivos nuevos, aparte**: `dispseg64.cas` reparte entre los
-  tres; Disp64 solo le pregunta (una línea en cada función suya). Las
-  clases de archivo abierto, 40 a 42 (lejos de las de las otras ramas).
-- **Los programas de Pentium, enteros**: el transporte de SSH
-  (`castel/nucleo32/ssh/ssh.c`), WireGuard (`wg/wg.c` y `wgmain.c`),
-  Tailscale (`tailscale/ts.c`, `control.c` con ts2021, Noise y HTTP/2,
-  `derp.c`, `json.c`) y la criptografía (`hispac/cripto.c`) se compilan sin
-  tocarlos con una capa de 64 (`programas/seguridad/comun`: `hispa.h`, que
-  se mete delante con `-include` y deja sin efecto la de Pentium, y
-  `hispa_posix.c`: el registro, los archivos, el azar de getrandom, la red
-  con sockets, TLS 1.2 con BearSSL y las autoridades de `w32/tls/anclas.h`,
-  y el túnel con /dev/net/tun). `wgmain.c` y `ts.c` se incluyen en
-  `red/wg64.c` y `red/ts64.c`, que les ponen la orden de 64: lo de Pentium y
-  lo de 64 es el mismo código (la sección 4 del plan: un solo árbol).
-- **Tailscale: el de C, no el de Go.** Go no tiene Hispa-64 entre sus
-  sistemas; con lo de Linux (GOOS=linux, musl) necesitaría además lo que su
-  runtime y tailscaled piden al núcleo y aquí no hay (netlink para las rutas
-  y las direcciones, los ioctl de TUN de Linux enteros, /proc/net, epoll con
-  todo lo de Go...), y en el VPS no hay Go (no se instala nada). El cliente
-  de Pentium, en C y pequeño (300 KB), ya habla con controlplane.tailscale.com
-  y con Headscale, por los relevos DERP; lo que le falta (lo directo por UDP
-  con perforación de NAT, «disco») es lo mismo en las dos gamas.
-- **SSH**: cliente y servidor nuevos para POSIX sobre el transporte de
-  Pentium (el informe del encargo, más abajo).
-- **El Escudo**: el motor propio de Pentium (motor.c, cvd.c, inflar.c,
-  sumas.c: lee las firmas de ClamAV), no libclamav (pide OpenSSL y mucho
-  más); el informe, más abajo.
-- **SEGURIDAD**: los ajustes (la página «Seguridad» de Ajustes mientras no
-  haya Ajustes: Inicio › Seguridad) y lo que lo pone todo en marcha al
-  arrancar el escritorio (VENTANAS lanza `SEGURIDAD --arranque` como uid 0,
-  antes de la pantalla de entrada).
 
 ### Qué hace
 
@@ -8240,7 +8147,7 @@ servidor, con carga 20 en 4 núcleos; se pasa al juntar).
 - Que el vigía monte en otro hilo (hoy el teclado USB espera lo que tarda en
   montar, unos cientos de ms).
 
-## [h64-archivos] Archivos y Ajustes (30/11/2026)
+## 40. Archivos y Ajustes (30/11/2026, rama `h64-archivos`)
 
 La tanda 2 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64:
 el **«Mi equipo»** de Pentium (`castel/nucleo32/uequipo.cas`, 4.887 líneas
@@ -8446,9 +8353,10 @@ lista, cierra); Ctrl+F, Buscar.
 - Ajustes del ratón y del touchpad (la velocidad, el doble clic, para
   zurdos, el puntero de Pentium): pide que VENTANAS los lea.
 - Las capturas a 1920 × 1080: el OVMF de las pruebas da 1280 × 800.
----
 
-## El Terminal, las terminales virtuales, la captura de pantalla y las notificaciones (h64-terminal, 30/11/2026)
+## 41. El Terminal, las terminales virtuales, la captura de pantalla y las notificaciones (30/11/2026, rama `h64-terminal`)
+
+*([0.14] Las notificaciones de aquí son, desde la 0.14, las únicas de Hispa-64: se les han añadido los avisos fijos, la clave, las órdenes de los botones, el sonido y el uid de quien avisa (sección 49, «Las notificaciones, en una»).)*
 
 Lo que el plan de los ports de Hispa-64 (tanda 1 y 2) pide como piezas del
 sistema que Pentium no tenía: el **Terminal** (con lo que le faltaba al
@@ -8662,9 +8570,10 @@ Oficina 64 (`h64-oficina`, que se ha juntado en esta rama: `tema.h`, `ui.c`,
   quien avisa.
 - Probar en el ASUS y el E14 (la tecla Impr Pant de cada uno y el touchpad
   para elegir la zona).
----
 
-## 37. Correo y Agenda 64 (30/11/2026, rama `h64-correo`, tanda 3 del plan de las herramientas)
+## 42. Correo y Agenda 64 (30/11/2026, rama `h64-correo`, tanda 3 del plan de las herramientas)
+
+*([0.14] Las notificaciones de esta rama (`comun64/avisa.c` y `ventanas/avisos_v.c`, por memoria compartida) ya no están: Correo y Agenda usan las de todo el sistema, que se quedaron con sus botones con orden, sus avisos fijos y su clave (sección 49, «Las notificaciones, en una»).)*
 
 Lo pidió Carlos (tanda 3 de `PLAN.md`): el Correo y la Agenda de
 Hispa-Pentium en Hispa-64, **mejorados** y con el estilo de hoy de
@@ -8809,10 +8718,10 @@ no lee el tema); el campo oculto de `ui.c` (el Correo y la Agenda ponen los
 puntos ellos mismos); Escudo para los adjuntos cuando llegue a Hispa-64;
 OAuth2; el HTML por Ladybird sin scripts (ahora, el visor propio de
 `html.c`).
-## Los accesorios de Hispa-64 (30/11/2026, rama `h64-accesorios`)
 
-*(El número de la sección se pone al juntar: las ramas `h64-oficina` (36) y
-`h64-estable` (37) llevan las suyas.)*
+## 43. Los accesorios de Hispa-64 (30/11/2026, rama `h64-accesorios`)
+
+*([0.14] La ventanita de avisos de esta rama (`oficina/comun/avisa.c` de los accesorios) ya no está: el Reloj avisa con el globo de VENTANAS, fijo y con el sonido que insiste (sección 49, «Las notificaciones, en una»).)*
 
 La tanda 3 del plan de llevar las herramientas de Hispa-Pentium a Hispa-64
 («mejoradas, dignas de x64»): los accesorios de Pentium (Calculadora, Reloj
@@ -9009,7 +8918,8 @@ PDF cifrados no se guardan (se dice por qué).
 - El Bloc: los archivos muy grandes sin cargarlos enteros, partir las líneas
   largas, plegar los bloques (las tablas ya lo dicen).
 - El Mapa: los emoji en color (la DejaVu solo trae los de una tinta).
-## La multimedia de Hispa-64 (30/11/2026, rama `h64-multimedia`)
+
+## 44. La multimedia de Hispa-64 (30/11/2026, rama `h64-multimedia`)
 
 *(Sección sin número: la junta le pondrá el suyo, detrás de la de los juegos.)*
 
@@ -9162,6 +9072,103 @@ parada de la TLB de arriba (con QEMU emulando y el PC cargado). Con el
 servidor tranquilo y KVM, 3 de 3 bien (la HEIC en 150–301 ms). La parada
 solo ha salido con el equipo muy cargado (los procesadores de QEMU sin
 turno más de 2 s); aun así, queda apuntada para el núcleo.
+
+## 45. La tanda 7: la seguridad y la red privada (30/11/2026, rama `h64-seguridad`)
+
+Lo que tenía Hispa-Pentium (los paquetes escudo, escbase, escmes y escdia,
+ssh y tailscal de la 0.8.16) llega a Hispa-64 mejorado, y con lo que pedía al
+núcleo: el túnel (TUN), el cortafuegos y los avisos del antivirus. Lo de la
+revisión de seguridad que toca a esto (F3-F8 de la parte 5, W2) se tiene en
+cuenta: lo nuevo del núcleo solo lo abre uid 0, y lo que escribe en /tmp lo
+hace sin seguir enlaces.
+
+### Las decisiones
+
+- **El túnel, como TUN de Linux** (`tun64.cas`, `/dev/net/tun`): TUNSETIFF
+  (IFF_TUN, con o sin IFF_NO_PI) da `tun0` (y `tun1`: dos a la vez); la IP,
+  la máscara y la MTU con un ioctl propio (TUNHISPAIP), las redes de más que
+  van por él con otro (TUNHISPARUTAS: las AllowedIPs de WireGuard, las
+  subredes de Tailscale; Ip64.ruta las mira después de las subredes de las
+  tarjetas y antes de la puerta de enlace) y los nombres de la red con otro
+  (TUNHISPANOMBRES: salen en /etc/hosts; MagicDNS sin servidor de DNS). read
+  da un paquete IP; write mete uno como si hubiera llegado por la interfaz
+  (pasa por el cortafuegos). Para la pila, el túnel es una tarjeta más
+  (Redcom64.T_TUN): lo que sale va a su cola sin Ethernet ni ARP (sale_ip) y
+  lo que entra llega con 14 octetos de mentira delante (entra_trama, como lo
+  de cualquier tarjeta). Al cerrar el último descriptor, la interfaz se apaga
+  y su hueco queda para la siguiente. Solo IPv4 por el túnel (Tailscale da
+  100.x; IPv6 por él, más adelante). Solo uid 0 (los servicios WG y
+  TAILSCALE).
+- **El cortafuegos, en el núcleo y con estado** (`cortaf64.cas`), antes de
+  UDP, TCP e ICMP, para lo que entra por las tarjetas y los túneles (nunca
+  por «lo»): un SYN sin ACK solo pasa a un puerto abierto; lo de las
+  conexiones que ya hay, sí (las que se abren desde aquí vuelven con SYN y
+  ACK); UDP pasa si es la respuesta a lo que ha salido (el puerto propio, la
+  otra IP y su puerto en los últimos 3 minutos: DNS, NTP, WireGuard, los
+  relevos), DHCP y DHCPv6, o a un puerto abierto; el ping, si se deja; lo
+  demás de ICMP e ICMPv6 (las respuestas, «no se llega», los vecinos y el
+  router), siempre. Lo que llega por un túnel, todo si se confía en él (lo de
+  siempre: es la red privada de uno). Las reglas, «PUERTO/tcp|udp:ámbito»
+  (todos, local —10/8, 172.16/12, 192.168/16, 169.254/16, la misma subred;
+  en IPv6 fe80::/10, fc00::/7 y el mismo prefijo— o tunel). Se habla con él
+  por `/dev/cortafuegos`: leerlo da cómo está, las reglas y los 8 últimos
+  bloqueos; escribirle órdenes (solo uid 0). Sin nada, apagado (como hasta
+  ahora: así las pruebas de antes no cambian); «cortafuegos» en la línea del
+  núcleo, encendido. Lo enciende SEGURIDAD al arrancar el escritorio con lo
+  guardado (por omisión: encendido, el ping sí, el túnel de confianza).
+  Lo bloqueado no contesta (ni RST ni «puerto inalcanzable»): el equipo no se
+  deja ver. Es el «cortafuegos» de Pentium (CORTAFUE.INI de Escudo, que lo
+  aplicaba RED.BIN), en el núcleo y con estado.
+- **Los avisos para el antivirus** (`vigia64.cas`, `/dev/escudo`), como
+  fanotify en sencillo: «E» cuando se cierra lo que se ha escrito (la última
+  referencia: Vfs64 marca el Abierto al escribir) o se renombra un archivo
+  (el «.part» de una descarga que pasa a ser el bueno); «X» antes de ejecutar
+  lo que no es de la unidad del sistema. Si el lector lo pide
+  («veredicto=si»), execve espera su respuesta («si ID» o «no ID»: EACCES)
+  hasta 3 s; sin respuesta, corre: un antivirus colgado no deja el equipo sin
+  poder arrancar nada. Un solo lector y solo uid 0; lo del propio lector y
+  de sus hijos no se avisa. Llegan por ganchos (Procesos.al_ejecutar,
+  Vfs64.al_escrito): Procesos y Vfs64 no pueden importar Vigia64. Lo que se
+  ejecuta se revisa por su ruta: entre la revisión y la carga podría
+  cambiar (como con fanotify sin FAN_OPEN_EXEC_PERM sobre el descriptor);
+  el sitio de lo que se ejecuta fuera de la unidad es /casa y las memorias, y
+  lo que se escribe ahí ya se ha revisado al cerrarse.
+- **Los dispositivos nuevos, aparte**: `dispseg64.cas` reparte entre los
+  tres; Disp64 solo le pregunta (una línea en cada función suya). Las
+  clases de archivo abierto, 40 a 42 (lejos de las de las otras ramas).
+- **Los programas de Pentium, enteros**: el transporte de SSH
+  (`castel/nucleo32/ssh/ssh.c`), WireGuard (`wg/wg.c` y `wgmain.c`),
+  Tailscale (`tailscale/ts.c`, `control.c` con ts2021, Noise y HTTP/2,
+  `derp.c`, `json.c`) y la criptografía (`hispac/cripto.c`) se compilan sin
+  tocarlos con una capa de 64 (`programas/seguridad/comun`: `hispa.h`, que
+  se mete delante con `-include` y deja sin efecto la de Pentium, y
+  `hispa_posix.c`: el registro, los archivos, el azar de getrandom, la red
+  con sockets, TLS 1.2 con BearSSL y las autoridades de `w32/tls/anclas.h`,
+  y el túnel con /dev/net/tun). `wgmain.c` y `ts.c` se incluyen en
+  `red/wg64.c` y `red/ts64.c`, que les ponen la orden de 64: lo de Pentium y
+  lo de 64 es el mismo código (la sección 4 del plan: un solo árbol).
+- **Tailscale: el de C, no el de Go.** Go no tiene Hispa-64 entre sus
+  sistemas; con lo de Linux (GOOS=linux, musl) necesitaría además lo que su
+  runtime y tailscaled piden al núcleo y aquí no hay (netlink para las rutas
+  y las direcciones, los ioctl de TUN de Linux enteros, /proc/net, epoll con
+  todo lo de Go...), y en el VPS no hay Go (no se instala nada). El cliente
+  de Pentium, en C y pequeño (300 KB), ya habla con controlplane.tailscale.com
+  y con Headscale, por los relevos DERP; lo que le falta (lo directo por UDP
+  con perforación de NAT, «disco») es lo mismo en las dos gamas.
+- **SSH**: cliente y servidor nuevos para POSIX sobre el transporte de
+  Pentium (el informe del encargo, más abajo).
+- **El Escudo**: el motor propio de Pentium (motor.c, cvd.c, inflar.c,
+  sumas.c: lee las firmas de ClamAV), no libclamav (pide OpenSSL y mucho
+  más); el informe, más abajo.
+- **SEGURIDAD**: los ajustes (la página «Seguridad» de Ajustes mientras no
+  haya Ajustes: Inicio › Seguridad) y lo que lo pone todo en marcha al
+  arrancar el escritorio (VENTANAS lanza `SEGURIDAD --arranque` como uid 0,
+  antes de la pantalla de entrada).
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
 | `tun64.cas` (nuevo) | /dev/net/tun: TUNSETIFF, TUNGETIFF, TUNHISPAIP, TUNHISPARUTAS, TUNHISPANOMBRES, FIONREAD; read, write, poll; para la pila: tun_sale, tun_recoge, tun_enlace, tun_ruta, tun_nombre |
 | `cortaf64.cas` (nuevo) | el cortafuegos: cf_entra (lo que entra), cf_sale_udp (lo que sale por UDP: su respuesta podrá entrar), las reglas, /dev/cortafuegos |
 | `vigia64.cas` (nuevo) | /dev/escudo: los avisos E y X, el veredicto con su plazo |
@@ -9349,7 +9356,8 @@ media, de 20 a 28), primero lo de esta rama y luego la batería entera.
   (tema.h y ui.c): al juntar, `estilo.h` pasa a ser `ui_t`; las
   notificaciones del Escudo (un globo) esperan a `comun/avisa.c`; la página
   «Seguridad» pasa a Ajustes cuando lo haya (h64-accesorios).
-## 36. Los juegos, la base (30/11/2026, rama h64-juegos)
+
+## 46. Los juegos, la base (30/11/2026, rama `h64-juegos`)
 
 (Rama `h64-juegos`, desde la 0.13.2, en paralelo con la 0.13.3, la etapa 14
 y la de estabilidad: para juntarla después.) El encargo de Carlos: **«un
@@ -9613,9 +9621,8 @@ total (estáticos, cada programa pesaba unos 950 KB: 6,6 MB).
 - OpenGL (Mesa con llvmpipe o el driver de la etapa 14): para los juegos en 3D.
 - Más juegos: un catálogo de paquetes de juegos libres (que no engorden la
   imagen: cada uno, su paquete).
----
 
-## 36. El primer arranque en el taller: el informe de los dispositivos (rama `h64-real`, 30/11/2026)
+## 47. El primer arranque en el taller: el informe de los dispositivos (rama `h64-real`, 30/11/2026)
 
 Hispa-64 no había arrancado nunca en un equipo de verdad. La primera prueba
 del taller (el ASUS GL553VD y el ThinkPad E14 Gen 5) tiene que dar el máximo
@@ -9752,7 +9759,8 @@ chip): el informe dirá qué va de verdad.
 SOLO_USB=1 FIRMWARE=...` con los programas de la 0.13.2): el firmware de la
 Intel 7265 (`iwlwifi-7265D-29.ucode`) y su licencia en `firmware` de la
 partición PRUEBAS. Sustituye a `Hispa-64-primer-arranque` (0.13.0).
-## 36. La etapa 14: la NVIDIA, de Turing en adelante (30/11/2026; empezada)
+
+## 48. La etapa 14: la NVIDIA, de Turing en adelante (30/11/2026; empezada)
 
 La etapa 14 del plan (la tabla de la sección 3; lo apuntado en la 20):
 **un driver de verdad para las gráficas de NVIDIA de 2018 en adelante**

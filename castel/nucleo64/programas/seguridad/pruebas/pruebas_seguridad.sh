@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/seguridad/pruebas/pruebas_seguridad.sh T [PARTES]
-# Hispa-64, tanda 7 (docs/64/HISPA-64.md, sección 37): las pruebas de la
+# Hispa-64, tanda 7 (docs/64/HISPA-64.md, sección 45): las pruebas de la
 # seguridad y la red privada en QEMU, con el mecanismo de RED.PRB (prred64.cas:
 # el núcleo corre cada línea como un programa y mira su código). En T: el
 # núcleo (HISPA64.BIN y HISPA64.SIM) y los programas (T/prog). PARTES (todas

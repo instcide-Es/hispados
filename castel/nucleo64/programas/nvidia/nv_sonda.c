@@ -1,4 +1,4 @@
-/* nv_sonda.c - Hispa-64, etapa 14 (sección 36): la sonda de la NVIDIA,
+/* nv_sonda.c - Hispa-64, etapa 14 (sección 48): la sonda de la NVIDIA,
  * los pasos por orden. Antes de cada paso se dice cuál va (y NVIDIAD guarda
  * el registro en la memoria USB): si el equipo se queda colgado en uno, el
  * archivo dice en cuál.

@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/seguridad/pruebas/mseg.c - Hispa-64, tanda 7: MSEG, la
- * prueba de lo del núcleo para la seguridad (docs/64/HISPA-64.md, sección 37):
+ * prueba de lo del núcleo para la seguridad (docs/64/HISPA-64.md, sección 45):
  *   MSEG tun          /dev/net/tun: la interfaz, su IP, un ping de ida y vuelta
  *                     por el túnel, UDP de ida y de vuelta, el SYN de TCP que
  *                     sale, los nombres en /etc/hosts; al cerrar, sin enlace

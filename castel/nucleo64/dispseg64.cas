@@ -1,7 +1,7 @@
 ; =============================================================================
 ;  dispseg64.cas - Hispa-64, tanda 7 (seguridad y red): los dispositivos de
 ;  la seguridad, para Disp64 (que solo tiene que mirar aquí: una línea en
-;  cada función suya), docs/64/HISPA-64.md, sección 37:
+;  cada función suya), docs/64/HISPA-64.md, sección 45:
 ;   - /dev/net/tun        el túnel (Tun64)
 ;   - /dev/cortafuegos    el cortafuegos (Cortaf64)
 ;   - /dev/escudo         los avisos para el antivirus (Vigia64)

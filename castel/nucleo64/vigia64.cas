@@ -1,7 +1,7 @@
 ; =============================================================================
 ;  vigia64.cas - Hispa-64, tanda 7 (seguridad y red): /dev/escudo, los avisos
 ;  del núcleo para el antivirus (ESCUDOD), como fanotify de Linux en sencillo
-;  (docs/64/HISPA-64.md, sección 37):
+;  (docs/64/HISPA-64.md, sección 45):
 ;   - «E»: un archivo se ha cerrado después de escribirlo (la última
 ;     referencia), o se ha renombrado (las descargas: el «.part» que pasa a
 ;     ser el bueno): lo que se descarga, se copia de una memoria o se guarda;

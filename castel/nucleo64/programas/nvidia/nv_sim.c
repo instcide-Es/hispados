@@ -1,4 +1,4 @@
-/* nv_sim.c - Hispa-64, etapa 14 (sección 36): una NVIDIA de mentira para
+/* nv_sim.c - Hispa-64, etapa 14 (sección 48): una NVIDIA de mentira para
  * las pruebas (QEMU no tiene ninguna): los registros que mira la sonda, con
  * los valores de una GA106 (la RTX 3060 del PC de Albinyana), y una VBIOS
  * hecha aquí con la misma forma que las de verdad (la imagen x86 con el BIT,

@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/seguridad/red/wg64.c - Hispa-64, tanda 7: WG, un túnel
- * WireGuard como el de wg-quick (docs/64/HISPA-64.md, sección 37).
+ * WireGuard como el de wg-quick (docs/64/HISPA-64.md, sección 45).
  *
  * El de Hispa-Pentium entero (castel/nucleo32/wg/wgmain.c y wg.c, sin
  * tocarlos: se incluye aquí), con la capa de 64 (seguridad/comun: la red con

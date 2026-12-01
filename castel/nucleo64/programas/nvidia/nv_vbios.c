@@ -1,4 +1,4 @@
-/* nv_vbios.c - Hispa-64, etapa 14 (sección 36): paso 3 de la sonda de la
+/* nv_vbios.c - Hispa-64, etapa 14 (sección 48): paso 3 de la sonda de la
  * NVIDIA: la VBIOS. Se lee de la PROM (la ventana de 1 MB en BAR0 +
  * 0x300000, con la «sombra» de la ROM quitada mientras se lee y puesta como
  * estaba después), se recorren sus imágenes (x86, EFI y la «D» de tipo 0xE0,

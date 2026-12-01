@@ -1,6 +1,6 @@
 ; =============================================================================
 ;  cortaf64.cas - Hispa-64, tanda 7 (seguridad y red): el cortafuegos
-;  (docs/64/HISPA-64.md, sección 37). Mira lo que entra por las tarjetas y
+;  (docs/64/HISPA-64.md, sección 45). Mira lo que entra por las tarjetas y
 ;  los túneles (nunca lo de «lo», 127.0.0.1) antes de que llegue a UDP, TCP
 ;  o ICMP; con estado, como los de hoy:
 ;   - TCP: lo que abre una conexión (SYN sin ACK) solo pasa a los puertos

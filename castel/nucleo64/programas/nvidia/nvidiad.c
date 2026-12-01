@@ -1,4 +1,4 @@
-/* nvidiad.c - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36):
+/* nvidiad.c - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 48):
  * NVIDIAD, el servicio de la tarjeta gráfica NVIDIA (de Turing en adelante).
  * En esta primera tanda es la sonda (nv_sonda.c): la busca en el PCI, la
  * toma (la llamada 620: nvidia64.cas), ve sus registros (la BAR0) y dice

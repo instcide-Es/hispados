@@ -55,7 +55,7 @@
 # lo mismo con «vbox=todos», sin el remedio). En las normales no hace falta:
 # el remedio (el último procesador, sin hilos) va solo con el OEM «VBOX» de ACPI.
 # [h64-real] La entrada «Informe de los dispositivos» (la línea «informe»:
-# Informe64, sección 36) va siempre detrás de la del escritorio; con
+# Informe64, sección 47) va siempre detrás de la del escritorio; con
 # INFORME=1, es la primera (la de por omisión: la memoria de las pruebas del
 # taller). BIOS=1: el disco arranca también por la BIOS (una partición de
 # arranque de BIOS, la 4, en los sectores 34 a 2047: el core.img de GRUB

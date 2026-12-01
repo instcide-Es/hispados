@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/seguridad/ajustes/seguridad.c - Hispa-64, tanda 7:
  * SEGURIDAD, los ajustes de la seguridad y la red privada (docs/64/HISPA-64.md,
- * sección 37): el cortafuegos, el Escudo al momento, entrar por SSH y
+ * sección 45): el cortafuegos, el Escudo al momento, entrar por SSH y
  * Tailscale. Es la página «Seguridad» de Ajustes (mientras no haya Ajustes,
  * su ventana: Inicio › Seguridad) y lo que lo pone todo en marcha al arrancar.
  *
@@ -145,7 +145,7 @@ static int guarda_conf(void)
 	if (!f)
 		return -1;
 	fchmod(fileno(f), 0600);
-	fprintf(f, "# Hispa-64: la seguridad (SEGURIDAD; docs/64/HISPA-64.md, sección 37)\n");
+	fprintf(f, "# Hispa-64: la seguridad (SEGURIDAD; docs/64/HISPA-64.md, sección 45)\n");
 	for (i = 0; i < n_claves; i++)
 		fprintf(f, "%s=%s\n", claves[i], valores[i]);
 	if (fclose(f) != 0)

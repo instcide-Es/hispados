@@ -1,4 +1,4 @@
-/* prueba_nvidia.c - Hispa-64, etapa 14 (sección 36): las pruebas de la
+/* prueba_nvidia.c - Hispa-64, etapa 14 (sección 48): las pruebas de la
  * sonda de la NVIDIA en el anfitrión (Linux), contra la tarjeta de mentira
  * (nv_sim.c): la GA106, apagada, la GP107, la VBIOS mala, sin el firmware,
  * con el GSP ya en marcha, la TU116 y la AD106; que la sonda solo escribe la

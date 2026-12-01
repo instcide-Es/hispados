@@ -1,5 +1,5 @@
 ; =============================================================================
-;  nvidia64.cas - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36): la
+;  nvidia64.cas - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 48): la
 ;  tarjeta gráfica NVIDIA (de Turing en adelante), lo del núcleo.
 ;
 ;  El driver no está en el núcleo: lo lleva un programa, NVIDIAD (el servicio

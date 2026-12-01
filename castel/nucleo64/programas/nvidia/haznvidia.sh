@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/nvidia/haznvidia.sh SALIDA
-# Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36): hace NVIDIAD, el
+# Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 48): hace NVIDIAD, el
 # servicio de la NVIDIA (la sonda: nv_*.c y nvidiad.c, con musl, estático),
 # en SALIDA; y la prueba del anfitrión (prueba_nvidia, con el gcc del
 # sistema) en build/nvidia/. Sin «make -j».

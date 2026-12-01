@@ -1,4 +1,4 @@
-/* nv_fw.c - Hispa-64, etapa 14 (sección 36): paso 4 de la sonda de la
+/* nv_fw.c - Hispa-64, etapa 14 (sección 48): paso 4 de la sonda de la
  * NVIDIA: el firmware GSP, el de linux-firmware (nvidia/<chip>/gsp/,
  * 535.113.01: el de nouveau). No es libre (redistribuible, LICENCE.nvidia):
  * NUNCA va en el repositorio ni en las imágenes publicadas; lo pone el

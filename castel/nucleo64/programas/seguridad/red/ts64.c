@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/seguridad/red/ts64.c - Hispa-64, tanda 7: TAILSCALE,
- * este equipo en su red de Tailscale (docs/64/HISPA-64.md, sección 37).
+ * este equipo en su red de Tailscale (docs/64/HISPA-64.md, sección 45).
  *
  * El cliente de Hispa-Pentium entero (castel/nucleo32/tailscale: ts.c,
  * control.c con ts2021, Noise y HTTP/2, derp.c, json.c; y WireGuard, wg.c),
@@ -9,7 +9,7 @@
  * /dev/net/tun). No es el de Go: Go no tiene Hispa-64 entre sus sistemas, y
  * con lo de Linux necesitaría también lo que su runtime pide al núcleo
  * (netlink, TUN con más ioctl, /proc...); este es C, pequeño y ya probado
- * contra Headscale (docs/64/HISPA-64.md, sección 37, «Por qué no el de Go»).
+ * contra Headscale (docs/64/HISPA-64.md, sección 45, «Por qué no el de Go»).
  *
  *   TAILSCALE                     cómo está: el nombre, la IP 100.x y los equipos de la red
  *   TAILSCALE conectar [URL]      se conecta (con URL: otro servidor de control, como Headscale);

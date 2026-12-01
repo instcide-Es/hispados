@@ -1,6 +1,6 @@
 ; =============================================================================
 ;  tun64.cas - Hispa-64, tanda 7 (seguridad y red): /dev/net/tun, las
-;  interfaces de túnel, como TUN de Linux (docs/64/HISPA-64.md, sección 37).
+;  interfaces de túnel, como TUN de Linux (docs/64/HISPA-64.md, sección 45).
 ;  Las usan WireGuard (WG) y Tailscale (TAILSCALE): el programa abre
 ;  /dev/net/tun, pide la interfaz con TUNSETIFF (struct ifreq: el nombre,
 ;  «tun%d» o vacío, y las marcas: IFF_TUN, y IFF_NO_PI para no llevar los 4

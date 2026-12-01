@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/nvidia/hazmemoria.sh SALIDA [CARPETA_DEL_FIRMWARE]
-# Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36): la memoria USB de la
+# Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 48): la memoria USB de la
 # prueba de la NVIDIA (la del PC de Albinyana). Es la imagen de siempre
 # (imagen.sh) con dos entradas delante en el menú de GRUB:
 #   1 (la que arranca sola) la sonda con un solo procesador, sin la red, el

@@ -3557,7 +3557,7 @@ if [ "${SIN_MULTIMEDIA:-0}" != 1 ]; then
   else ko "[multimedia] en Hispa-64: $(grep 'MAL' "$MMT/h64.txt" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 fi
 
-# ---- [tanda 7] la seguridad y la red privada (docs/64/HISPA-64.md, sección 37) ----
+# ---- [tanda 7] la seguridad y la red privada (docs/64/HISPA-64.md, sección 45) ----
 # Cada una, su guion (programas/seguridad/pruebas): sus líneas «bien» y «MAL»
 # cuentan aquí. En QEMU (pruebas_seguridad.sh): MSEG tun, cortafuegos y escudo
 # (lo del núcleo: /dev/net/tun, /dev/cortafuegos, /dev/escudo); el cortafuegos
@@ -3671,7 +3671,7 @@ print("%08X" % (zlib.crc32(d[i+1:]) & 0xFFFFFFFF))' "$1"; }
   else ko "[juegos] el sonido de SDL con cortes: ${cortes_n:-?} en su voz (lo grabado: $oyej; la carga del servidor: $(cut -d' ' -f1-3 /proc/loadavg))"; fi
 else ko "[juegos] imagen.sh no hace la imagen con los juegos: $(tail -2 "$J/img.txt" | paste -sd ' ')"; fi
 
-# [etapa 14] la NVIDIA (sección 36): NVIDIAD, la sonda (QEMU no tiene
+# [etapa 14] la NVIDIA (sección 48): NVIDIAD, la sonda (QEMU no tiene
 # ninguna NVIDIA: la GA106 de mentira de programas/nvidia/nv_sim.c y el
 # aparato «edu» para la llamada 620)
 echo "-- [etapa 14] la NVIDIA --"

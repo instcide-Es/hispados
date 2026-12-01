@@ -1,4 +1,4 @@
-/* nv_chip.c - Hispa-64, etapa 14 (sección 36): pasos 1, 2 y 4 de la sonda
+/* nv_chip.c - Hispa-64, etapa 14 (sección 48): pasos 1, 2 y 4 de la sonda
  * de la NVIDIA: quién es (PMC_BOOT_0, PMC_BOOT_42, la correa del cristal),
  * su memoria (la VRAM, la WPR2) y sus falcon (el GSP y el SEC2). Solo leer.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

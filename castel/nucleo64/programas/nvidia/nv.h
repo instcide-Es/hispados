@@ -1,4 +1,4 @@
-/* nv.h - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 36): la tarjeta
+/* nv.h - Hispa-64, etapa 14 (docs/64/HISPA-64.md, sección 48): la tarjeta
  * gráfica NVIDIA (de Turing en adelante). Lo común de la sonda: lo que se
  * pregunta a la tarjeta (sus registros, por la BAR0), lo que se saca de su
  * VBIOS y del firmware GSP, y cómo se dice.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/seguridad/hazseguridad.sh - Hispa-64, tanda 7: la
-# seguridad y la red privada (docs/64/HISPA-64.md, sección 37), con la musl de
+# seguridad y la red privada (docs/64/HISPA-64.md, sección 45), con la musl de
 # build/musl (hazmusl.sh), objetos en build/seguridad64-obj, nice y sin -j:
 #   SEGURIDAD      los ajustes (la orden, la ventana y lo del arranque)
 #   WG             WireGuard (castel/nucleo32/wg, entero, con la capa de 64)
