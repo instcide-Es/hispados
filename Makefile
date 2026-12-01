@@ -5,8 +5,16 @@ B      = build
 IMG    = $(B)/hispados.img
 HDD    = $(B)/hdd.img
 NFLAGS = -f bin -i $(B)/gen/lib/ -i lib/
-# los fuentes están en UTF-8: se pasan a CP437 (la página de DOS) al ensamblar
-ASM = python3 tools/cp437.py lib/util.inc $(B)/gen/lib/util.inc && python3 tools/cp437.py $< $(B)/gen/$< && $(NASM) $(NFLAGS)
+# los fuentes están en UTF-8: se pasan a CP437 (la página de DOS) al ensamblar.
+# Los incluidos comunes (util.inc, red.inc) se pasan UNA vez, antes que nada
+# (son requisito de $(B)): con «make -j», que cada regla los reescribiera
+# mientras otro NASM los leía dejaba programas de 0 octetos en las imágenes
+# (auditoría 25/11/2026). cp437.py, además, escribe con un nombre aparte y
+# cambia el nombre al final (nadie lee nunca un archivo a medias).
+ASM = python3 tools/cp437.py $< $(B)/gen/$< && $(NASM) $(NFLAGS)
+GENCOMUN = $(B)/gen/lib/util.inc $(B)/gen/lib/red.inc
+# si una orden falla, su salida a medias se borra (no se da por hecha)
+.DELETE_ON_ERROR:
 ifdef TRACE
 KFLAGS = -DTRACE
 endif
@@ -16,8 +24,14 @@ endif
 
 all: $(IMG)
 
-$(B):
+$(B): $(GENCOMUN)
 	mkdir -p $(B)
+$(B)/gen/lib/util.inc: lib/util.inc tools/cp437.py
+	python3 tools/cp437.py $< $@
+$(B)/gen/lib/red.inc: lib/red.inc tools/cp437.py
+	python3 tools/cp437.py $< $@
+# ningún programa de 0 octetos (o que falte) en lo que va a una imagen
+SIN_VACIOS = python3 tools/sin_vacios.py
 
 $(B)/boot.bin: boot/boot.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -85,6 +99,15 @@ $(B)/SBVGA.COM: tests/progs/sbvga.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/XMSTEST.COM: tests/progs/xmstest.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [VDS] la prueba de los Virtual DMA Services de HSPEMM (tests/run_vds_tests.sh)
+$(B)/VDSTEST.COM: tests/progs/vdstest.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# [NDIS 2] PMPRUEBA (cadena de dispositivos e imagen de PROTOCOL.INI) y PKTARP
+# (ARP por INT 60h): tests/run_ndis_tests.sh
+$(B)/PMPRUEBA.COM: tests/progs/pmprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/PKTARP.COM: tests/progs/pktarp.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # el mapa E820 con huecos y lo que lo comprueba (tests/run_xmshueco_tests.sh)
 $(B)/E820SIM.SYS: tests/progs/e820sim.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -109,6 +132,19 @@ $(B)/DPMI32.COM: tests/progs/dpmi32.asm | $(B)
 # [HISPA-486] HW32: programas Win32 de consola sobre HSPDPMI (docs/486/HISPA-486.md)
 $(B)/HW32.COM: utils/hw32.asm utils/hw32k.inc utils/hw32hilo.inc lib/version.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] un CD de música simulado (MSCDEX) para la prueba del Reproductor
+# de Hispa-486 (tests/run_reproductor486_tests.sh)
+$(B)/CDSIMW.COM: tests/progs/cdsimw.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] el Reproductor de Hispa-Pentium como programa Win32 de Hispa-486
+# (docs/486/REPRODUCTOR.md): el mismo código, con so_w32.c (hacer_w32.sh)
+REPROSRC = $(wildcard castel/nucleo32/reproductor/*.c castel/nucleo32/reproductor/*.h)
+$(B)/REPRODUC.EXE: $(REPROSRC) castel/nucleo32/reproductor/hacer_w32.sh $(B)/MSVCRT.DLL $(B)/WINMM.DLL tools/elf2pe.py ventanas/win32.inc | $(B)
+	castel/nucleo32/reproductor/hacer_w32.sh $@
+# [CD-MÚSICA] el CD de sonido de WINMM (MCI «cdaudio») en Hispa-486
+$(B)/MCICD.EXE: tests/progs/mcicd.c $(W32DEP) $(B)/WINMM.DLL | $(B)
+	$(CC32) -c $< -o $(B)/mcicd.o
+	python3 tools/elf2pe.py --gui -e inicio -o $@ -l $(B)/WINMM.DLL $(W32L) $(B)/mcicd.o
 $(B)/PEHOLA.EXE: tests/progs/pehola.asm | $(B)
 	$(NASM) -f bin -o $@ $<
 $(B)/PEFALTA.EXE: tests/progs/pehola.asm | $(B)
@@ -245,7 +281,7 @@ $(B)/HTTPS.EXE: w32/https.c $(B)/crt0.o $(B)/HSPTLS.DLL $(B)/WSOCK32.DLL $(B)/MS
 # dom.js (el preludio, que va dentro del programa como texto)
 NAVSRC = w32/navega/navega.c w32/navega/pagina.c w32/navega/html.c w32/navega/http.c w32/navega/imagen.c w32/navega/dom.c w32/navega/script.c
 NAVOBJ = $(patsubst w32/navega/%.c,$(B)/nav_%.o,$(NAVSRC)) $(B)/nav_formatos.o
-$(B)/nav_%.o: w32/navega/%.c w32/navega/nav.h w32/navega/dom.h | $(B)
+$(B)/nav_%.o: w32/navega/%.c w32/navega/nav.h w32/navega/dom.h w32/navega/cors.h | $(B)
 	$(CC32) -march=i486 -Wall -Wextra -Wno-parentheses -Wno-sign-compare -c $< -o $@
 # las imágenes: el núcleo de Mirador tal cual (programas/mirador, programas/comun)
 $(B)/nav_formatos.o: w32/navega/imagen.asm $(wildcard programas/mirador/*.inc) programas/comun/desinfla_t.inc programas/comun/jpeg.inc | $(B)
@@ -338,6 +374,10 @@ DXL = -l $(B)/DDRAW.DLL -l $(B)/DSOUND.DLL -l $(B)/DINPUT.DLL -l $(B)/WINMM.DLL
 $(B)/WINDX.EXE: tests/progs/windx.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
 	$(CC32) -c $< -o $(B)/windx.o
 	python3 tools/elf2pe.py --gui -o $@ $(DXL) $(W32L) $(B)/windx.o
+# (MULTIMEDIA) la prueba de la API multimedia de Hispa-Pentium (castel/pruebas.sh, SOLO=multimedia)
+$(B)/MMPRUEBA.EXE: tests/progs/mmprueba.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
+	$(CC32) -c $< -o $(B)/mmprueba.o
+	python3 tools/elf2pe.py --gui -o $@ $(DXL) $(W32L) $(B)/mmprueba.o
 # [DX] «Naves», el juego de ejemplo de Hispa32 (w32/naves/, tests/run_naves_tests.sh)
 $(B)/NAVES.EXE: w32/naves/naves.c w32/dx/dxapi.h $(DXDLL) $(W32DEP) | $(B)
 	$(CC32) -c $< -o $(B)/naves.o
@@ -370,6 +410,14 @@ $(B)/WINVAR.EXE: tests/progs/winvar.c tests/progs/winvar.rc tests/progs/win32gdi
 	python3 tools/elf2pe.py --gui -o $@ --res tests/progs/winvar.rc $(W32L) $(B)/winvar.o
 $(B)/PLAYWAV.COM: utils/playwav.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [CD-MÚSICA] el reproductor de CD de música (y de WAV) de Hispa-386 y su
+# CD simulado para las pruebas (tests/run_cdmusica_tests.sh)
+$(B)/CDMUSICA.COM: utils/cdmusica.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/CDSIMU.COM: tests/progs/cdsimu.asm | $(B)
+	$(NASM) -f bin -o $@ $<
+$(B)/CDLEE.COM: tests/progs/cdlee.asm | $(B)
+	$(NASM) -f bin -o $@ $<
 $(B)/SONIDO.COM: utils/sonido.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 # AUDICION: prueba de sonido con preguntas de sí o no (docs/AUDICION.md)
@@ -392,7 +440,7 @@ $(B)/APAGAR.COM: utils/apagar.asm lib/util.inc lib/silencio.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/REINICIAR.COM: utils/apagar.asm lib/util.inc lib/silencio.inc | $(B)
 	$(ASM) -DREINICIAR -o $@ $(B)/gen/$<
-$(B)/HSPCD.SYS: drivers/hspcd.asm | $(B)
+$(B)/HSPCD.SYS: drivers/hspcd.asm lib/hspcdaud.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/KEYB.COM: utils/keyb.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
@@ -407,22 +455,63 @@ $(B)/HSPRED.COM: drivers/hspred.asm lib/redpref.inc lib/wifi_ids.inc | $(B)
 	$(ASM) -l $(B)/gen/HSPRED.lst -o $@ $(B)/gen/$<
 	@# lo residente no puede usar nada de la instalación (se descarta)
 	python3 tools/initcheck.py $(B)/gen/HSPRED.lst init || { rm -f $@; exit 1; }
+# [NDIS 2] la red con el driver NDIS 2 («MAC», el .DOS) de una tarjeta
+# (docs/RED.md, «Con un driver NDIS 2»): nuestro gestor de protocolos
+# (PROTMAN$) y nuestro protocolo, que por arriba es un packet driver
+$(B)/HSPPMAN.SYS: drivers/hsppman.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/HSPNDIS.COM: drivers/hspndis.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 RED_DEP = lib/red.inc lib/util.inc
 $(B)/CONFRED.COM: utils/confred.asm $(RED_DEP) | $(B)
-	python3 tools/cp437.py lib/red.inc $(B)/gen/lib/red.inc && $(ASM) -o $@ $(B)/gen/$<
+	$(ASM) -o $@ $(B)/gen/$<
 $(B)/PING.COM: utils/ping.asm $(RED_DEP) | $(B)
-	python3 tools/cp437.py lib/red.inc $(B)/gen/lib/red.inc && $(ASM) -o $@ $(B)/gen/$<
+	$(ASM) -o $@ $(B)/gen/$<
 $(B)/DESCARGAR.COM: utils/descargar.asm $(RED_DEP) | $(B)
-	python3 tools/cp437.py lib/red.inc $(B)/gen/lib/red.inc && $(ASM) -o $@ $(B)/gen/$<
+	$(ASM) -o $@ $(B)/gen/$<
 # CONSOLA (docs/CONSOLA.md): consola remota por red, abierta y con código de
 # acceso. Usa el modo servidor (tcp_escuchar) de la pila de lib/red.inc.
 $(B)/CONSOLA.COM: utils/consola.asm $(RED_DEP) | $(B)
-	python3 tools/cp437.py lib/red.inc $(B)/gen/lib/red.inc && $(ASM) -o $@ $(B)/gen/$<
+	$(ASM) -o $@ $(B)/gen/$<
 # ACTUALIZAR (docs/RED.md): busca por HTTP si hay una versión más nueva del
 # sistema (lib/version.inc) y avisa. En el disco es ACTUALIZ.COM (8.3).
- $(B)/ACTUALIZAR.COM: utils/actualizar.asm $(RED_DEP) lib/version.inc lib/copiaarbol.inc lib/equipodet.inc | $(B)
-	python3 tools/cp437.py lib/red.inc $(B)/gen/lib/red.inc && $(ASM) -o $@ $(B)/gen/$<
+# [FIRMA] (0.9.31) solo instala lo que diga un versiones.txt firmado (Ed25519,
+# la clave de lib/clave_firma.inc) y un paquete con el SHA-256 de la lista:
+# las cuentas, en C (utils/firma/cripto16.c), con «gcc -m16» (código del 386
+# para el modo real), enlazadas en 0x120 del .COM (cripto16.ld) y metidas con
+# incbin; sus direcciones, en cripto16.inc. ACTPRUEB.COM es lo mismo con la
+# clave DE PRUEBA (tests/firma/): solo para las pruebas, nunca a una imagen.
+CRIPTO16CF = -m16 -march=i386 -Os -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables \
+             -fno-builtin -fomit-frame-pointer -mno-80387 -Wall -Werror
+$(B)/gen/lib/cripto16.bin: utils/firma/cripto16.c utils/firma/cripto16.ld | $(B)
+	gcc $(CRIPTO16CF) -c $< -o $(B)/gen/lib/cripto16.o
+	ld -m elf_i386 --no-warn-rwx-segments -T utils/firma/cripto16.ld -o $(B)/gen/lib/cripto16.elf $(B)/gen/lib/cripto16.o
+	@# nada de fuera (libgcc...): todo tiene que estar dentro
+	@test -z "$$(nm -u $(B)/gen/lib/cripto16.o)" || { nm -u $(B)/gen/lib/cripto16.o; exit 1; }
+	nm $(B)/gen/lib/cripto16.elf | awk '$$3 ~ /^cr_/ { printf "%s equ 0x%s\n", toupper($$3), $$1 }' > $(B)/gen/lib/cripto16.inc.tmp
+	mv -f $(B)/gen/lib/cripto16.inc.tmp $(B)/gen/lib/cripto16.inc
+	objcopy -O binary $(B)/gen/lib/cripto16.elf $@
+ $(B)/ACTUALIZAR.COM: utils/actualizar.asm $(RED_DEP) lib/version.inc lib/copiaarbol.inc lib/equipodet.inc lib/clave_firma.inc $(B)/gen/lib/cripto16.bin | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+	python3 tools/tam_com.py $@
+# FIRMATST: las cuentas de la firma, solas, en el equipo (tests/run_firma_tests.sh)
+$(B)/FIRMATST.COM: tests/progs/firmatst.asm $(B)/gen/lib/cripto16.bin | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/ACTPRUEB.COM: $(B)/ACTUALIZAR.COM tests/firma/clave_prueba.inc
+	$(NASM) $(NFLAGS) -DCLAVE_PRUEBA -o $@ $(B)/gen/utils/actualizar.asm
+	python3 tools/tam_com.py $@
 RED = $(B)/HSPRED.COM $(B)/CONFRED.COM $(B)/PING.COM $(B)/DESCARGAR.COM $(B)/CONSOLA.COM $(B)/ACTUALIZAR.COM
+NDIS2 = $(B)/HSPPMAN.SYS $(B)/HSPNDIS.COM
+# CD con el driver de DOS del lector (el del fabricante) e interfaz de MSCDEX
+# (INT 2Fh 15xxh): HSPCDX.SYS (docs/UNIDADES.md, «CD con el driver del lector»)
+CDX = $(B)/HSPCDX.SYS
+$(B)/HSPCDX.SYS: drivers/hspcdx.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/CDXTEST.COM: tests/progs/cdxtest.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+# para la memoria USB de prueba del CD (tools/mkprueba_cd.sh)
+$(B)/CDPRUEBA.COM: tests/progs/cdprueba.asm | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
 # Wi-Fi de Hispa-486 (docs/WIFI.md): HSPWIFI.COM (residente, packet driver),
 # su núcleo de 32 bits HSPWIFI.BIN (wifi/: la radio Broadcom con los fuentes
 # de brcmsmac y bcma de Linux, 802.11 y WPA2 propios) y la orden WIFI. El
@@ -452,7 +541,11 @@ ath_obj = $(patsubst wifi/linux/ath/%.c,$(1)/ath_%.o,$(ATH_SA)) \
           $(patsubst wifi/linux/ath/ath9k/%.c,$(1)/ath9k_%.o,$(ATH_S9)) $(1)/radio_ath9k.o
 WIFI_LINUX = $(wildcard wifi/linux/brcmsmac/*.c wifi/linux/brcmsmac/phy/*.c wifi/linux/brcmutil/*.c \
              wifi/linux/bcma/*.c) wifi/linux/cordic.c
-WIFI_PROPIO = wifi/compat/base.c $(filter-out wifi/nucleo/radio_ath9k.c,$(wildcard wifi/nucleo/*.c))
+# (las Intel y la Realtek por SDIO, iwl*, radio_iwl*, sdio.c y radio_rtl*, son
+# solo de WIFI.BIN de Hispa-Pentium: castel/nucleo32/wifi/hacer.sh)
+WIFI_SOLO_PENTIUM = wifi/nucleo/iwl_fw.c wifi/nucleo/radio_iwl.c wifi/nucleo/radio_iwl_pc.c \
+                    wifi/nucleo/sdio.c wifi/nucleo/radio_rtl.c wifi/nucleo/radio_rtl_pc.c
+WIFI_PROPIO = wifi/compat/base.c $(filter-out wifi/nucleo/radio_ath9k.c $(WIFI_SOLO_PENTIUM),$(wildcard wifi/nucleo/*.c))
 WIFI_DEP = $(wildcard tests/wifi/*.h wifi/compat/*.h wifi/nucleo/*.h wifi/linux/brcmsmac/*.h wifi/linux/brcmsmac/phy/*.h \
            wifi/linux/bcma/*.h wifi/linux/include/linux/bcma/*.h)
 WIFI_OL = $(patsubst %.c,$(B)/wifi/%.o,$(notdir $(WIFI_LINUX)))
@@ -534,6 +627,37 @@ $(B)/HSPWSIM.BIN: $(B)/wifi/entrada.o $(WIFI_CL) $(WIFI_CP) $(WIFI_CA) wifi/nucl
 # la prueba del anfitrión (tests/run_wifi_tests.sh)
 $(B)/prueba_wifi: tests/wifi/prueba_wifi.c wifi/nucleo/wpa.c wifi/nucleo/w80211.c wifi/nucleo/sim.c wifi/nucleo/nucleo.h | $(B)
 	gcc -std=gnu11 -O2 -Wall -fno-builtin -Iwifi/nucleo -o $@ tests/wifi/prueba_wifi.c wifi/nucleo/wpa.c wifi/nucleo/w80211.c wifi/nucleo/sim.c
+# (INTEL) el lector del firmware de las Wi-Fi de Intel (wifi/nucleo/iwl_fw.c)
+# y el controlador de la 7265 (radio_iwl.c) contra el modelo de la tarjeta
+# (tests/wifi/iwl_modelo.c), en el anfitrión: castel/pruebas.sh, parte 54
+# ([Hispa-64, etapa 13] el modelo conecta con el punto de acceso de mentira:
+# también sim.c, como en castel/nucleo64/pruebas.sh)
+$(B)/iwl_analiza: tests/wifi/iwl_analiza.c wifi/nucleo/iwl_fw.c wifi/nucleo/iwl_fw.h wifi/nucleo/nucleo.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -fno-builtin -Iwifi/nucleo -o $@ tests/wifi/iwl_analiza.c wifi/nucleo/iwl_fw.c
+$(B)/iwl_modelo: tests/wifi/iwl_modelo.c wifi/nucleo/radio_iwl.c wifi/nucleo/iwl_fw.c wifi/nucleo/w80211.c wifi/nucleo/wpa.c wifi/nucleo/sim.c wifi/nucleo/iwl.h wifi/nucleo/iwl_fw.h wifi/nucleo/nucleo.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -DIWL_ANFITRION -Iwifi/nucleo -o $@ tests/wifi/iwl_modelo.c wifi/nucleo/radio_iwl.c wifi/nucleo/iwl_fw.c wifi/nucleo/w80211.c wifi/nucleo/wpa.c wifi/nucleo/sim.c
+# (BLUETOOTH) la pila de BT.BIN (castel/nucleo32/bt/) contra el modelo de
+# adaptador y aparatos (tests/bt/modelo.c), en el anfitrión; y el adaptador
+# USB de mentira para QEMU, por usb-redir (tests/bt/usbredir_bt.c):
+# castel/pruebas_bt.sh, la parte 56 de castel/pruebas.sh (SOLO=bt)
+BT_PILA = castel/nucleo32/bt/hci.c castel/nucleo32/bt/l2cap.c castel/nucleo32/bt/intel.c castel/nucleo32/bt/claves.c castel/nucleo32/bt/h5.c castel/nucleo32/bt/rtl.c \
+          castel/nucleo32/bt/le.c castel/nucleo32/bt/aes.c
+$(B)/bt_prueba: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h tests/bt/h5_sim.c tests/bt/h5_sim.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c tests/bt/h5_sim.c $(BT_PILA) terceros/monocypher/monocypher.c
+$(B)/usbredir_bt: tests/bt/usbredir_bt.c tests/bt/modelo.c tests/bt/modelo.h castel/nucleo32/bt/aes.c | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -Itests/bt -o $@ tests/bt/usbredir_bt.c tests/bt/modelo.c castel/nucleo32/bt/aes.c
+# (BT-UART) la Realtek RTL8723BS de mentira por el puerto serie de QEMU (el
+# Bluetooth de la UART del Acer One 10, con el H5): tests/bt/uart_bt.c
+$(B)/uart_bt: tests/bt/uart_bt.c tests/bt/h5_sim.c tests/bt/h5_sim.h tests/bt/modelo.c tests/bt/modelo.h castel/nucleo32/bt/aes.c | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -Itests/bt -o $@ tests/bt/uart_bt.c tests/bt/h5_sim.c tests/bt/modelo.c castel/nucleo32/bt/aes.c
+# (RTL8723BS) la Realtek de las tabletas Bay Trail por SDIO: el SDIO
+# (wifi/nucleo/sdio.c) y el controlador (radio_rtl.c, de Linux) contra el
+# modelo de la controladora, la tarjeta y el chip (tests/wifi/rtl_sim.c), con
+# la gestión 802.11 y WPA2 encima: castel/pruebas.sh, parte 57 (SOLO=rtl)
+RTL_PRUEBA_F = tests/wifi/rtl_prueba.c tests/wifi/rtl_sim.c wifi/nucleo/sdio.c wifi/nucleo/radio_rtl.c \
+               wifi/linux/rtl8723bs/tablas_8723b.c wifi/nucleo/w80211.c wifi/nucleo/wpa.c wifi/nucleo/sim.c
+$(B)/rtl_prueba: $(RTL_PRUEBA_F) tests/wifi/rtl_sim.h wifi/nucleo/sdio.h wifi/nucleo/rtl.h wifi/nucleo/nucleo.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -Iwifi/nucleo -Iwifi/linux/rtl8723bs -Itests/wifi -o $@ $(RTL_PRUEBA_F)
 # ACPI de Hispa-486 (docs/ACPI.md): la batería de los portátiles que no tienen
 # APM. HSPACPI.COM (residente: contesta INT 15h AX=530Ah como una BIOS con
 # APM) y su núcleo de 32 bits HSPACPI.BIN: ACPICA de Intel (acpi/acpica/, sin
@@ -574,7 +698,7 @@ ACPI = $(B)/HSPACPI.COM $(B)/HSPACPI.BIN
 # debajo (tests/acpi/: las tablas ACPI volcadas del Toshiba NB250 y del HP
 # Mini 5103 y un controlador embebido simulado): tests/run_acpi_tests.sh
 ACPI_SIMF = $(ACPI_BASEF) -DANFITRION -O1 -g -Itests/acpi
-ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c
+ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c acpi/pentium/i2chid.c acpi/pentium/hpradio.c acpi/pentium/sdio.c acpi/pentium/lpss.c acpi/pentium/uart.c
 $(foreach f,$(ACPI_SA),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -w)))
 $(foreach f,$(ACPI_SP) $(ACPI_SS),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -Wall -Wno-unused)))
 $(B)/acpisim/tarea.o: acpi/nucleo/tarea.asm | $(B)/acpisim
@@ -921,6 +1045,7 @@ FILES = $(B)/KERNEL.SYS $(B)/COMMAND.COM $(B)/FDISK.COM $(B)/FORMAT.COM \
         $(B)/VENTANAS.COM $(HVPS) $(HVPSIS) $(HVPA) $(NESROMS) $(SMSROMS) $(SONS) $(RED)
 
 $(IMG): $(B)/boot.bin $(FILES) sistema/ALIAS.INI sistema/AYUDA.HLP sistema/MANDO.INI sistema/RED.INI sistema/TECLAS.INI sistema/DIAGNOST.BAT $(wildcard tests/disk/*.* tests/disk/*/*.*)
+	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	rm -f $@
 	mformat -C -f 1440 -v HISPADOS -B $(B)/boot.bin -i $@ ::
 	mcopy -i $@ $(B)/KERNEL.SYS ::KERNEL.SYS
@@ -1064,7 +1189,8 @@ $(B)/BOOTIA32.EFI: $(HBEFI32) hispabios/pe.inc $(HBBIOS32) $(B)/FUENTE16.BIN
 	$(NASM) -f bin -I hispabios/ -I $(B)/ -o $@ hispabios/efi32.asm
 hispabios: $(HBEFI)
 
-usb dist: $(IMG) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(wildcard usb/* floppy/*)
+usb dist: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(CDX) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(wildcard usb/* floppy/*)
+	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	HVPA="$(notdir $(HVPA) $(HVPO))" HVPO="$(notdir $(HVPO))" PROGSDAT="$(PROGSDAT)" python3 tools/mkusb.py
 
 # [HISPA-486] la imagen USB de Hispa-486 (build/hispa486-usb.img) y su disquete
@@ -1075,8 +1201,9 @@ usb dist: $(IMG) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) 
 # ejemplo en \HISPA32, el Navegador en \HISPADOS\INTERNET (lo del disquete
 # «Internet») y la red puesta sola al arrancar (HSPRED y HSPWIFI /AUTO). Todo por tools/mkusb.py (docs/486/HISPA-486.md, «La
 # imagen»). Hacen falta gcc -m32 (los programas en C) y mtools.
-H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE)
-usb486: $(IMG) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(B)/COMCTL32.DLL $(B)/UCRT.DLL $(DXDLL) $(GLDLL) $(H32EXE) $(INTERNET) $(B)/internet.img w32/navega/NAVEGA.INI w32/navega/LEEME.TXT $(wildcard usb/* floppy/* sistema/486/*)
+H32EXE = $(B)/WINCALC.EXE $(B)/WINHOLA.EXE $(B)/WINCTL.EXE $(B)/WINMENU.EXE $(B)/WINGUI.EXE $(B)/NAVES.EXE $(GLEXE) $(B)/REPRODUC.EXE
+usb486: $(B)/CDMUSICA.COM $(IMG) $(NDIS2) $(CDX) $(B)/boot16.bin $(B)/mbr.bin $(FILES) $(HBEFI) $(HVPO) $(HVPJ) $(SNESROMS) $(MDROMS) $(PROGSDAT) $(B)/HW32.COM $(B)/MSVCRT.DLL $(WIFI) $(ACPI) $(B)/COMCTL32.DLL $(B)/UCRT.DLL $(DXDLL) $(GLDLL) $(H32EXE) $(INTERNET) $(B)/internet.img w32/navega/NAVEGA.INI w32/navega/LEEME.TXT $(wildcard usb/* floppy/* sistema/486/*)
+	$(SIN_VACIOS) $(filter $(B)/%,$^)
 	HVPA="$(notdir $(HVPA) $(HVPO))" HVPO="$(notdir $(HVPO))" PROGSDAT="$(PROGSDAT)" python3 tools/mkusb.py 486
 
 # [CD] las imágenes de CD (docs/CD.md): lo mismo que la imagen USB de cada
@@ -1173,9 +1300,12 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) usb usb486 cd cd486 nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
+# los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
+h8086:
+	$(MAKE) -C h8086
 
 test: $(TEST_DEPS)
 	tests/run_tests.sh $(IMG)
@@ -1184,6 +1314,9 @@ test: $(TEST_DEPS)
 	tests/run_write_tests.sh $(IMG)
 	tests/run_batch_tests.sh $(IMG)
 	tests/run_config_tests.sh $(IMG)
+	tests/run_drivers_otros_tests.sh $(IMG)
+	tests/run_vds_tests.sh $(IMG)
+	tests/run_pktdrv_terceros_tests.sh $(IMG)
 	tests/run_xms_tests.sh $(IMG)
 	tests/run_xmshueco_tests.sh $(IMG)
 	tests/run_hma_tests.sh $(IMG)
@@ -1227,6 +1360,7 @@ test: $(TEST_DEPS)
 	tests/run_hispabios_tests.sh
 	tests/run_sys_tests.sh $(IMG)
 	tests/run_keyb_tests.sh $(IMG)
+	tests/run_teclado_es_tests.sh
 	tests/run_usbnative_tests.sh $(IMG)
 	tests/run_usbhid_tests.sh $(IMG)
 	tests/run_usbhub_tests.sh $(IMG)
@@ -1251,6 +1385,12 @@ test: $(TEST_DEPS)
 	tests/run_instalar_sonido_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG) ahci
+	tests/run_cdmusica_tests.sh $(IMG)
+	tests/run_cdx_tests.sh $(IMG)
+	tools/mkprueba_cd.sh > /dev/null && tests/run_prueba_cd_tests.sh
+	tests/run_ndis_tests.sh $(IMG)
+	tools/mkprueba_ndis.sh > /dev/null && tests/run_prueba_ndis_tests.sh
+	tests/run_reproductor486_tests.sh $(IMG)
 	tests/run_cd_imagen_tests.sh
 	tests/run_edit_tests.sh $(IMG)
 	tests/run_deltree_tests.sh $(IMG)
@@ -1305,6 +1445,7 @@ test: $(TEST_DEPS)
 	tests/run_pluma_tests.sh $(IMG)
 	tests/run_cuentas_tests.sh $(IMG)
 	tests/run_facturas_tests.sh $(IMG)
+	tests/run_guardar_tests.sh $(IMG)
 	tests/run_ventanas_bateria_tests.sh $(IMG)
 	tests/run_ventanas_red_tests.sh $(IMG)
 	tests/run_tamano_tests.sh $(IMG)
@@ -1347,9 +1488,48 @@ test: $(TEST_DEPS)
 	tests/run_actualizar_hspred_tests.sh $(IMG)
 	EMM=1 tests/run_ventanas_tests.sh $(IMG)
 	EMM=1 tests/run_ventanas3_tests.sh $(IMG)
+	# las que no estaban en «make test» (26/11/2026: la batería entera, que no se quede ninguna fuera)
+	tests/run_abs25_tests.sh $(IMG)
+	tests/run_asocia_tests.sh $(IMG)
+	tests/run_bajos_nucleo_tests.sh $(IMG)
+	tests/run_copiar_union_tests.sh $(IMG)
+	tests/run_crear_abierto_tests.sh $(IMG)
+	tests/run_datos_tests.sh $(IMG)
+	tests/run_disco0d_tests.sh $(IMG)
+	tests/run_doshand_tests.sh $(IMG)
+	tests/run_dpmilim_tests.sh $(IMG)
+	tests/run_emmlim_tests.sh $(IMG)
+	tests/run_f4gb_tests.sh $(IMG)
+	tests/run_fcbdev_tests.sh $(IMG)
+	tests/run_firma_tests.sh $(IMG)
+	tests/run_gl486_tests.sh $(IMG)
+	tests/run_gl_tests.sh
+	tests/run_glifos_tests.sh $(IMG)
+	tests/run_grupos64k_tests.sh $(IMG)
+	tests/run_https_tests.sh
+	tests/run_jpeg_tests.sh
+	tests/run_lector_tests.sh $(IMG)
+	tests/run_lote_largo_tests.sh $(IMG)
+	tests/run_makefile_tests.sh
+	tests/run_mirador_tests.sh $(IMG)
+	tests/run_navegador_cors_tests.sh
+	tests/run_ortografia_tests.sh
+	tests/run_presenta_tests.sh $(IMG)
+	tests/run_principal_tests.sh $(IMG)
+	tests/run_publica_tests.sh $(IMG)
+	tests/run_rat17_tests.sh $(IMG)
+	tests/run_red32_azar_tests.sh
+	tests/run_reinicio_silencio_tests.sh $(IMG)
+	tests/run_rueda_tests.sh $(IMG)
+	tests/run_ruta63_tests.sh $(IMG)
+	tests/run_snd0_tests.sh $(IMG)
+	tests/run_tareas_tests.sh $(IMG)
+	tests/run_teclas_tests.sh $(IMG)
+	tests/run_tls_tests.sh
+	tests/run_usblba_tests.sh $(IMG)
 
 clean:
 	rm -rf $(B)
 
 PHONY_CD = cd cd486
-.PHONY: all usb usb486 $(PHONY_CD) fondo486 paq paq486 run run-hdd test para-pruebas clean nucprogs emmprogs joyprogs nesprogs smsprogs mdprogs
+.PHONY: h8086 all usb usb486 $(PHONY_CD) fondo486 paq paq486 run run-hdd test para-pruebas clean nucprogs emmprogs joyprogs nesprogs smsprogs mdprogs

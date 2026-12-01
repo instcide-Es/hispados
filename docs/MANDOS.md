@@ -3,6 +3,17 @@
 Hispa-DOS reconoce mandos de juego de varias procedencias y se los da a los
 programas de DOS como si fueran el mando clásico del PC, o como teclas.
 
+> **Esta nota es la de Hispa-386 e Hispa-486** (`HSPJOY`, `MANDO`, `MANDO.INI`).
+> En **Hispa-Pentium** (desde la 0.8.15 y la 0.8.16, 30/11/2026) los mandos van
+> por otro camino: USB HID (hasta 4) y Bluetooth (también el Pro Controller de
+> Nintendo y el DualShock 4), con **Configuración › Mandos de juego › «Probar
+> mandos»** (el mando dibujado, con cada botón y cada palanca) y **«Configurar
+> mando»** (un asistente que guarda cada mando en `\HISPA\MANDOS.INI` y lo aplica
+> a todos los programas: los juegos de Windows por DirectInput y `joyGetPosEx`, y
+> las consolas Hispa-Nes, Hispa-System e Hispa-Spectrum). Cómo está hecho:
+> [PENTIUM.md](PENTIUM.md) (sección 14 tricies, «MANDOS-1») y
+> [MULTIMEDIA.md](MULTIMEDIA.md). En Hispa-64, los mandos están en camino.
+
 | De dónde | Qué mandos | Estado |
 |---|---|---|
 | USB (con `HSPUSB.SYS`, cualquier controladora: UHCI, OHCI, EHCI o xHCI; ver [USB.md](USB.md)) | Mandos y joysticks HID genéricos (se lee su descriptor de informe) y mandos tipo Xbox 360 con cable | Hecho; probado en QEMU con un mando simulado que lleva los descriptores de mandos reales. Falta probarlo con mandos de verdad |

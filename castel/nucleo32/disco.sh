@@ -20,7 +20,8 @@
 # TAILSCALE.BIN: nucleo32/hispac/hacer.sh.
 # Con «navegador» (y «red» y «tls»), también el Navegador (nucleo32/navega/hacer.sh)
 # en \NAVEGA, su acceso en \MENU (NAVEGA.MNU, con el icono en el tapiz) y
-# X87.BIN (la prueba de que cada programa tiene su coma flotante). Con 32,
+# X87.BIN y XMM.BIN (las pruebas de que cada programa tiene su coma flotante,
+# el x87 y el SSE: castel/pruebas.sh). Con 32,
 # que caben (16 MB se quedan cortos). (ESCUDO) Con «escudo», el antivirus
 # (nucleo32/escudo/hacer.sh): ESCUDO.BIN, \ESCUDO y su acceso en \MENU.
 # (WIFI) Con «wifi» (y «red»), también el servicio Wi-Fi (WIFI.BIN,
@@ -28,6 +29,7 @@
 # microcódigo de las Broadcom (BCM43XX.FW, BCM43XXH.FW y su licencia,
 # BCM43XX.TXT); con «wifisim», además un RED.INI con «WifiSimulada=SI» (la
 # radio de mentira: las pruebas).
+# (BLUETOOTH) Con «bt», también el servicio Bluetooth (BT.BIN, nucleo32/bt/hacer.sh).
 # (PANEL) Con «panel», también el Panel de control (PANEL.BIN) y la hora por
 # Internet (HORARED.BIN), que el escritorio pone en marcha al arrancar.
 # La imagen se le da a QEMU como disco IDE: DISCO=IMAGEN nucleo32/probar.sh ...
@@ -45,8 +47,9 @@ ESCUDO=
 SSH=
 WIFI=
 PANEL=
+BT=
 for o in "${@:3}"; do
-  case $o in oficina) OFICINA=oficina ;; red) RED=red ;; tls) TLS=tls ;; navegador) NAVEGADOR=navegador ;; ssh) SSH=ssh ;; escudo) ESCUDO=escudo ;; wifi) WIFI=wifi ;; wifisim) WIFI=wifisim ;; panel) PANEL=panel ;; esac
+  case $o in oficina) OFICINA=oficina ;; red) RED=red ;; tls) TLS=tls ;; navegador) NAVEGADOR=navegador ;; ssh) SSH=ssh ;; escudo) ESCUDO=escudo ;; wifi) WIFI=wifi ;; wifisim) WIFI=wifisim ;; panel) PANEL=panel ;; bt) BT=bt ;; esac
 done
 T=$(mktemp -d)
 trap 'rm -rf $T' EXIT
@@ -120,6 +123,11 @@ if [ "$RED" = red ]; then
     fi
   fi
 fi
+# (BLUETOOTH) el servicio Bluetooth
+if [ "$BT" = bt ]; then
+  bash $AQUI/bt/hacer.sh $T/BT.BIN
+  mcopy -i $V $T/BT.BIN ::
+fi
 # (PANEL) el Panel de control y la hora por Internet
 if [ "$PANEL" = panel ]; then
   for p in upanel:PANEL uhorared:HORARED; do
@@ -140,11 +148,11 @@ fi
 if [ "$NAVEGADOR" = navegador ]; then
   mkdir -p $T/nav/NAVEGA
   NAVEGA_PROGRAMA='\NAVEGA\NAVEGA.BIN' NAVEGA_ICONO='\MENU\NAVEGA.ICP' bash $AQUI/navega/hacer.sh $T/nav/NAVEGA
-  make -s -C $AQUI/../.. -f castel/nucleo32/navega/navega.mk build/navega-pentium/X87.BIN > /dev/null
+  make -s -C $AQUI/../.. -f castel/nucleo32/navega/navega.mk build/navega-pentium/X87.BIN build/navega-pentium/XMM.BIN > /dev/null
   mcopy -s -i $V $T/nav/NAVEGA ::
   mmd -i $V ::MENU
   mcopy -i $V $T/nav/NAVEGA.MNU $T/nav/NAVEGA.ICP ::MENU/
-  mcopy -i $V $AQUI/../../build/navega-pentium/X87.BIN ::
+  mcopy -i $V $AQUI/../../build/navega-pentium/X87.BIN $AQUI/../../build/navega-pentium/XMM.BIN ::
 fi
 # (ESCUDO) el antivirus, sin instalar: ESCUDO.BIN en la raíz, \ESCUDO (su LEEME;
 # las firmas, en \ESCUDO\FIRMAS, las pone quien lo pruebe) y su acceso en \MENU

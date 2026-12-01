@@ -128,6 +128,22 @@ ico('i_cur8.cur', [(24, 24, 8, bmp_ico(24, 24, 8))], tipo=2)
 ico('i_varias.ico', [(16, 16, 4, bmp_ico(16, 16, 4)), (48, 48, 8, bmp_ico(48, 48, 8)), (32, 32, 24, bmp_ico(32, 32, 24))])
 
 
+# (0.8.15) un ICO con un PNG dentro (el de 256 de Windows Vista en adelante),
+# hecho aquí: el ImageMagick 7.1.2 del PC de las pruebas ya no lo hace así
+def png_rgba(w, h):
+    import zlib
+    filas = b''.join(b'\0' + b''.join(bytes(((x * 7) & 255, (y * 5) & 255, ((x ^ y) * 3) & 255,
+                                                 255 if (x - w // 2) ** 2 + (y - h // 2) ** 2 < (w // 3) ** 2 else 0))
+                                          for x in range(w)) for y in range(h))
+    def trozo(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b'\x89PNG\r\n\x1a\n' + trozo(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+            + trozo(b'IDAT', zlib.compress(filas, 9)) + trozo(b'IEND', b''))
+
+
+ico('i_png.ico', [(256, 256, 32, png_rgba(256, 256))])
+
+
 # BMP con RLE8 y RLE4 (tiradas, trozos sueltos, saltos, fin de fila y de imagen)
 def bmp_rle(nombre, w, h, bpp, cuerpo):
     n = 1 << bpp

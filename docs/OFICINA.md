@@ -4,6 +4,16 @@ Hispa-386 lleva de serie lo imprescindible para la oficina, en el grupo
 «Productividad» de Hispa Ventanas. Todo es código abierto (GPL-2.0 o posterior)
 y está escrito en ensamblador, como el resto del sistema.
 
+> **En los otros sistemas de la familia** (30/11/2026): **Hispa-Pentium** tiene
+> su propia oficina de 32 bits, en C sobre una biblioteca común: **Pluma 2**
+> (.PLU, .ODT, .DOCX, .RTF y PDF), **Cuentas 2** (al estilo de Excel 5, con
+> .XLSX y .ODS), **Pintura 2**, la **Agenda**, **Correo** (IMAP, POP3 y SMTP
+> cifrados) y, de Hispa-386, Facturas, Datos, el Lector, Publicaciones y
+> Presentaciones; ver [PENTIUM.md](PENTIUM.md), sección 14 duodevicies.
+> **Hispa-64** (de pruebas) trae Pluma, Cuentas y Notas; su oficina con aspecto
+> propio de 64 bits está en camino. Esta nota es la de Hispa-386 (y Hispa-486,
+> que lleva la misma).
+
 | Programa | Para qué | Estado |
 |---|---|---|
 | **Pluma** | procesador de textos | en uso |

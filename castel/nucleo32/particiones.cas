@@ -1,0 +1,1112 @@
+; =============================================================================
+;  particiones.cas - (DISCOS, 0.8.16) las tablas de particiones y el formato
+;  FAT de los discos, para los programas del anillo 3: INSTALAR (uinstala.cas),
+;  Mi equipo (uequipo.cas: «Formatear...» y «Particiones...») y las órdenes
+;  FORMATEAR y PARTICIONES (uformat.cas, uparti.cas). Todo sector a sector,
+;  con las llamadas 63 a 65 del núcleo; para escribir, el disco se toma antes
+;  (la 251, en modo administrador: tomar_disco) y se suelta al acabar, y el
+;  núcleo monta lo que haya quedado.
+;
+;   - analiza(d, total): la tabla del disco (MBR o GPT), sus particiones por
+;     orden de sitio (con lo que llevan: FAT12/16/32, NTFS, exFAT, y su
+;     etiqueta), los trozos sin usar y el mayor de ellos;
+;   - tabla_nueva (MBR o GPT, en un disco sin particiones), crea_parte (en un
+;     trozo sin usar), borra_parte, pon_activa (MBR) y pon_clase_mbr; nunca se
+;     cambia de tamaño una partición;
+;   - el formato FAT16 y FAT32 (formatea_empieza y formatea_paso, para ir con
+;     una barra de progreso): rápido (lo reservado, las FAT y la raíz) o
+;     completo (antes, cada sector se escribe a cero y se lee: los que fallan
+;     quedan apuntados como malos en la FAT); el sector de arranque con su
+;     aviso, la etiqueta y, en FAT32, el de información y las copias.
+;  El núcleo escribe FAT12, FAT16 y FAT32, pero no exFAT: aquí no hay exFAT.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Particiones
+
+    importar Llamadas, Textos32, Mem32, Formato
+
+    público constante MAX_PARTES = 16
+    público constante MAX_HUECOS = 17
+    público constante ALINEA = 2048             ; las particiones, a 1 MB
+    público constante RESERVADOS = 32           ; los sectores reservados de una FAT32 (los de INSTALAR)
+
+    ; ---- lo que se sabe de cada partición del disco mirado ----
+    público tipo Parte = estructura
+        inicio, sectores: nat32
+        clase: nat32                            ; la del MBR (o la de la GPT, traducida)
+        activa: bool
+        número: nat32                           ; su sitio en la tabla: 1 a 4 en el MBR; la entrada de la GPT, desde 1
+        fat: nat32                              ; (con mira_volúmenes) 12, 16 o 32 si lleva FAT; 1 NTFS; 2 exFAT; 0 otra cosa
+        etiqueta: arreglo [12] de byte          ; (con mira_volúmenes) la del volumen FAT
+    fin
+    público tipo Hueco = estructura
+        inicio, sectores: nat32
+    fin
+
+    ; ---- el disco que se ha mirado (analiza) ----
+    público variable partes: arreglo [MAX_PARTES] de Parte
+    público variable n_partes: nat32
+    público variable huecos: arreglo [MAX_HUECOS] de Hueco      ; los trozos sin usar (de 1 MB en adelante)
+    público variable n_huecos: nat32
+    público variable es_gpt: bool
+    público variable en_blanco: bool            ; su primer sector está a cero
+    público variable sin_tabla: bool            ; no tiene tabla de particiones (y no está en blanco)
+    público variable hueco_inicio, hueco_sectores: nat32        ; el mayor trozo sin usar
+    público variable ranura: nat32              ; un sitio libre en la tabla del MBR (4: no hay)
+    público variable primera_parte: nat32       ; dónde empieza la primera partición
+    público variable mbr: arreglo [512] de byte
+    público variable mira_volúmenes: bool       ; analiza mira también lo que lleva cada partición
+    público variable entero_fat: nat32          ; (sin tabla) el disco entero es un volumen FAT: su clase (0: no)
+    público variable entero_etiqueta: arreglo [12] de byte
+    público variable gpt_rara: bool             ; una GPT que no se sabe cambiar (otra medida de entradas)
+
+    ; ---- lo que se responde ----
+    público constante P_BIEN = 0
+    público constante P_LEER = 1                ; el disco no se deja leer
+    público constante P_ESCRIBIR = 2            ; el disco ha dado un error al escribir
+    público constante P_TABLA_LLENA = 3         ; el MBR ya tiene sus cuatro particiones
+    público constante P_NO_CABE = 4             ; no hay sitio sin usar de ese tamaño
+    público constante P_PEQUEÑA = 5             ; demasiado pequeña para ese formato
+    público constante P_GRANDE = 6              ; demasiado grande para ese formato
+    público constante P_NO_VACÍO = 7            ; (cambiar la tabla) el disco tiene particiones
+    público constante P_GPT_RARA = 8
+    público constante P_NO_HAY = 9              ; no hay tal partición
+    público constante P_MALOS = 10              ; sectores malos donde no puede haberlos (al principio)
+    público constante P_ES_GPT = 11             ; (la activa) en una GPT no hay partición activa
+
+    variable sec: arreglo [512] de byte
+    variable gpt: arreglo [16384] de byte       ; las 128 entradas de una GPT
+    variable cab: arreglo [512] de byte         ; su cabecera
+    variable gpt_lba, gpt_cuántas, gpt_mide: nat32
+    variable gpt_primero, gpt_último: nat32     ; los sectores que pueden usar las particiones
+    variable dd: arreglo [6] de nat32
+
+    ; =========================================================================
+    ;  Piezas
+    ; =========================================================================
+    público función palabra32(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
+    fin
+
+    público función palabra16(p: puntero a byte): nat32
+        devolver p[0] ob (nat32(p[1]) << 8)
+    fin
+
+    público función pon32(p: puntero a byte, v: nat32)
+        p[0] := v yb 0xFF
+        p[1] := (v >> 8) yb 0xFF
+        p[2] := (v >> 16) yb 0xFF
+        p[3] := (v >> 24) yb 0xFF
+    fin
+
+    público función pon16(p: puntero a byte, v: nat32)
+        p[0] := v yb 0xFF
+        p[1] := (v >> 8) yb 0xFF
+    fin
+
+    ; el tamaño de n sectores, para enseñarlo, en t («1500 MB», «120 GB»)
+    público función tamaño_de(sectores: nat32, t: puntero a byte)
+        variable d: arreglo [1] de nat32
+        d[0] := sectores div 2048
+        si d[0] >= 20480 entonces
+            d[0] := d[0] div 1024
+            formatear(t, 16, "%u GB", d)
+        sino
+            formatear(t, 16, "%u MB", d)
+        fin
+    fin
+
+    ; cómo se llama una clase de partición
+    público función nombre_clase(c: nat32): puntero a byte
+        según c
+            caso 0x01: devolver "FAT12"
+            caso 0x04, 0x06, 0x0E: devolver "FAT16"
+            caso 0x0B, 0x0C: devolver "FAT32"
+            caso 0x07: devolver "NTFS o exFAT (Windows)"
+            caso 0x05, 0x0F, 0x85: devolver "extendida (con unidades lógicas)"
+            caso 0x27: devolver "recuperación de Windows"
+            caso 0x82: devolver "Linux (intercambio)"
+            caso 0x83: devolver "Linux"
+            caso 0x8E: devolver "Linux (LVM)"
+            caso 0xA5, 0xA6, 0xA9: devolver "BSD"
+            caso 0xAF: devolver "Mac OS"
+            caso 0xEF: devolver "arranque EFI"
+            caso 0xEE: devolver "tabla GPT"
+            caso 0x100: devolver "reservada de Windows"
+            caso 0x101: devolver "arranque de GRUB"
+        fin
+        devolver "de otra clase"
+    fin
+
+    ; lo que lleva una partición (con mira_volúmenes), y si no se sabe, su clase
+    público función nombre_contenido(ref p: Parte): puntero a byte
+        según p.fat
+            caso 12: devolver "FAT12"
+            caso 16: devolver "FAT16"
+            caso 32: devolver "FAT32"
+            caso 1: devolver "NTFS"
+            caso 2: devolver "exFAT"
+        fin
+        si p.clase = 0x07 entonces devolver "NTFS o exFAT (Windows)" fin
+        devolver nombre_clase(p.clase)
+    fin
+
+    público función nombre_medio(c: nat32): puntero a byte
+        según c
+            caso MEDIO_IDE: devolver "IDE"
+            caso MEDIO_SATA: devolver "SATA"
+            caso MEDIO_USB: devolver "USB"
+            caso MEDIO_SD: devolver "SD"                ; (SDHCI)
+            caso MEDIO_EMMC: devolver "eMMC"
+        fin
+        devolver "?"
+    fin
+
+    público función texto_p(r: nat32): puntero a byte
+        según r
+            caso P_BIEN: devolver "hecho"
+            caso P_LEER: devolver "el disco no se deja leer"
+            caso P_ESCRIBIR: devolver "el disco ha dado un error al escribir"
+            caso P_TABLA_LLENA: devolver "la tabla MBR ya tiene sus cuatro particiones"
+            caso P_NO_CABE: devolver "no hay tanto espacio sin usar"
+            caso P_PEQUEÑA: devolver "es demasiado pequeña para ese formato"
+            caso P_GRANDE: devolver "es demasiado grande para ese formato (FAT16: hasta 2 GB)"
+            caso P_NO_VACÍO: devolver "el disco tiene particiones: hay que borrarlas antes"
+            caso P_GPT_RARA: devolver "su tabla GPT no es de las que se saben cambiar"
+            caso P_NO_HAY: devolver "no hay tal partición"
+            caso P_MALOS: devolver "hay sectores malos al principio: el disco no vale"
+            caso P_ES_GPT: devolver "en una tabla GPT no hay partición activa"
+        fin
+        devolver "no se puede"
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Leer la tabla
+    ; -------------------------------------------------------------------------
+    función añade_parte(inicio: nat32, sectores: nat32, clase: nat32, activa: bool, número: nat32)
+        si n_partes >= MAX_PARTES entonces devolver fin
+        partes[n_partes].inicio := inicio
+        partes[n_partes].sectores := sectores
+        partes[n_partes].clase := clase
+        partes[n_partes].activa := activa
+        partes[n_partes].número := número
+        partes[n_partes].fat := 0
+        partes[n_partes].etiqueta[0] := 0
+        n_partes := n_partes + 1
+    fin
+
+    ; la clase de una partición de una tabla GPT (por el principio de su
+    ; identificador), traducida a las del MBR
+    público función clase_gpt(g: nat32): nat32
+        según g
+            caso 0xC12A7328: devolver 0xEF
+            caso 0xEBD0A0A2: devolver 0x07
+            caso 0xE3C9E316: devolver 0x100
+            caso 0xDE94BBA4: devolver 0x27
+            caso 0x0FC63DAF: devolver 0x83
+            caso 0x0657FD6D: devolver 0x82
+            caso 0xE6D6D379: devolver 0x8E
+            caso 0x21686148: devolver 0x101
+            caso 0x48465300, 0x7C3457EF: devolver 0xAF
+        fin
+        devolver 0xFF
+    fin
+
+    ; las particiones de una tabla GPT
+    función mira_gpt(d: nat32)
+        variable lba, cuántas, mide, n, i, primero, último: nat32
+        variable e: puntero a byte
+        gpt_rara := cierto
+        si no leer_disco(d, 1, 1, cab) entonces devolver fin
+        si palabra32(dirección(cab[0])) <> 0x20494645 o palabra32(dirección(cab[4])) <> 0x54524150 entonces devolver fin
+        lba := palabra32(dirección(cab[72]))
+        cuántas := palabra32(dirección(cab[80]))
+        mide := palabra32(dirección(cab[84]))
+        si mide < 128 o mide > 512 o 512 mod mide <> 0 o palabra32(dirección(cab[76])) <> 0 entonces devolver fin
+        gpt_lba := lba
+        gpt_cuántas := cuántas
+        gpt_mide := mide
+        gpt_primero := palabra32(dirección(cab[40]))
+        gpt_último := palabra32(dirección(cab[48]))
+        gpt_rara := mide <> 128 o cuántas <> 128 o palabra32(dirección(cab[44])) <> 0 o palabra32(dirección(cab[52])) <> 0
+        si cuántas > 128 entonces cuántas := 128 fin
+        n := 0
+        mientras n < cuántas hacer
+            i := n mod (512 div mide)
+            si i = 0 entonces
+                si no leer_disco(d, lba + n div (512 div mide), 1, sec) entonces devolver fin
+            fin
+            e := dirección(sec[i * mide])
+            ; (de paso, a la copia de las entradas, para cambiarlas)
+            si mide = 128 entonces copiar_memoria(dirección(gpt[n * 128]), e, 128) fin
+            si palabra32(e) <> 0 o palabra32(e + 4) <> 0 o palabra32(e + 8) <> 0 o palabra32(e + 12) <> 0 entonces
+                primero := palabra32(e + 32)
+                último := palabra32(e + 40)
+                si palabra32(e + 36) <> 0 o palabra32(e + 44) <> 0 entonces último := 0xFFFFFFFE fin
+                añade_parte(primero, último - primero + 1, clase_gpt(palabra32(e)), falso, n + 1)
+            fin
+            n := n + 1
+        fin
+    fin
+
+    ; lo que hay en el sector s (el primero de un volumen): 12/16/32 (FAT, con
+    ; su etiqueta en «etiqueta»), 1 (NTFS), 2 (exFAT) o 0
+    función contenido_de(s: puntero a byte, etiqueta: puntero a byte): nat32
+        variable spc, reservados, fats, raíz, total, fat_s, datos, clusters, donde, i: nat32
+        etiqueta[0] := 0
+        si s[510] <> 0x55 o s[511] <> 0xAA entonces devolver 0 fin
+        si s[3] = 'N' y s[4] = 'T' y s[5] = 'F' y s[6] = 'S' entonces devolver 1 fin
+        si s[3] = 'E' y s[4] = 'X' y s[5] = 'F' y s[6] = 'A' y s[7] = 'T' entonces devolver 2 fin
+        si s[0] <> 0xEB y s[0] <> 0xE9 entonces devolver 0 fin
+        si palabra16(s + 11) <> 512 entonces devolver 0 fin
+        spc := s[13]
+        reservados := palabra16(s + 14)
+        fats := s[16]
+        raíz := palabra16(s + 17)
+        total := palabra16(s + 19)
+        si total = 0 entonces total := palabra32(s + 32) fin
+        fat_s := palabra16(s + 22)
+        si fat_s = 0 entonces fat_s := palabra32(s + 36) fin
+        si spc = 0 o spc yb (spc - 1) <> 0 o reservados = 0 o fats = 0 o fats > 2 o fat_s = 0 entonces devolver 0 fin
+        datos := reservados + fats * fat_s + (raíz * 32 + 511) div 512
+        si total <= datos entonces devolver 0 fin
+        clusters := (total - datos) div spc
+        donde := 43
+        si palabra16(s + 22) = 0 entonces donde := 71 fin
+        si s[donde - 5] = 0x29 entonces
+            para i desde 0 hasta 10 hacer etiqueta[i] := s[donde + i] fin
+            i := 11
+            mientras i > 0 y (etiqueta[i - 1] = ' ' o etiqueta[i - 1] = 0) hacer i := i - 1 fin
+            etiqueta[i] := 0
+            si iguales(etiqueta, "NO NAME") entonces etiqueta[0] := 0 fin
+        fin
+        si clusters < 4085 entonces devolver 12 fin
+        si clusters < 65525 entonces devolver 16 fin
+        devolver 32
+    fin
+
+    ; mira el disco d (de «total» sectores): su tabla de particiones (en
+    ; «partes», por orden de sitio), si está en blanco, los trozos sin usar
+    ; (en «huecos») y el mayor de ellos
+    público función analiza(d: nat32, total: nat32)
+        variable i, j, c, ini, n, cursor, fin_: nat32
+        variable p: Parte
+        variable cero: bool
+        n_partes := 0
+        n_huecos := 0
+        es_gpt := falso
+        gpt_rara := falso
+        en_blanco := falso
+        sin_tabla := falso
+        entero_fat := 0
+        entero_etiqueta[0] := 0
+        hueco_inicio := 0
+        hueco_sectores := 0
+        ranura := 4
+        primera_parte := 0xFFFFFFFF
+        si no leer_disco(d, 0, 1, mbr) entonces
+            sin_tabla := cierto
+            devolver
+        fin
+        cero := cierto
+        para i desde 0 hasta 511 hacer
+            si mbr[i] <> 0 entonces cero := falso fin
+        fin
+        si cero entonces
+            en_blanco := cierto
+        sino si mbr[510] <> 0x55 o mbr[511] <> 0xAA o (mbr[0] = 0xEB y mbr[11] = 0 y mbr[12] = 2 y mbr[21] >= 0xF0) entonces
+            ; sin tabla: otra cosa, o un volumen que ocupa el disco entero
+            sin_tabla := cierto
+            si mira_volúmenes entonces entero_fat := contenido_de(mbr, entero_etiqueta) fin
+        sino
+            para i desde 0 hasta 3 hacer
+                c := mbr[446 + i * 16 + 4]
+                ini := palabra32(dirección(mbr[446 + i * 16 + 8]))
+                n := palabra32(dirección(mbr[446 + i * 16 + 12]))
+                si c = 0 o n = 0 entonces
+                    si ranura = 4 entonces ranura := i fin
+                sino si c = 0xEE entonces
+                    es_gpt := cierto
+                sino
+                    añade_parte(ini, n, c, mbr[446 + i * 16] = 0x80, i + 1)
+                fin
+            fin
+            si es_gpt entonces
+                n_partes := 0
+                mira_gpt(d)
+            fin
+        fin
+        ; por orden de sitio
+        para i desde 1 hasta n_partes hacer
+            para j desde 1 hasta n_partes - 1 hacer
+                si partes[j].inicio < partes[j - 1].inicio entonces
+                    copiar_memoria(puntero(dirección(p)), puntero(dirección(partes[j])), tamaño(Parte))
+                    copiar_memoria(puntero(dirección(partes[j])), puntero(dirección(partes[j - 1])), tamaño(Parte))
+                    copiar_memoria(puntero(dirección(partes[j - 1])), puntero(dirección(p)), tamaño(Parte))
+                fin
+            fin
+        fin
+        si n_partes > 0 entonces primera_parte := partes[0].inicio fin
+        ; lo que lleva cada una
+        si mira_volúmenes entonces
+            para i desde 1 hasta n_partes hacer
+                si partes[i - 1].inicio < total y leer_disco(d, partes[i - 1].inicio, 1, sec) entonces
+                    partes[i - 1].fat := contenido_de(sec, dirección(partes[i - 1].etiqueta[0]))
+                fin
+            fin
+        fin
+        ; los trozos sin usar (de 1 MB en adelante, a megas enteros), y el mayor
+        si total < ALINEA * 2 entonces devolver fin
+        si sin_tabla entonces devolver fin
+        cursor := ALINEA
+        para i desde 0 hasta n_partes hacer
+            si i < n_partes entonces fin_ := partes[i].inicio sino fin_ := total fin
+            si fin_ > total entonces fin_ := total fin                      ; (una tabla que se sale del disco)
+            si es_gpt y i = n_partes entonces fin_ := total - ALINEA fin    ; (al final va la copia de la tabla)
+            fin_ := fin_ - fin_ mod ALINEA
+            si fin_ > cursor y fin_ - cursor > hueco_sectores entonces
+                hueco_inicio := cursor
+                hueco_sectores := fin_ - cursor
+            fin
+            si fin_ > cursor y fin_ - cursor >= ALINEA y n_huecos < MAX_HUECOS entonces
+                huecos[n_huecos].inicio := cursor
+                huecos[n_huecos].sectores := fin_ - cursor
+                n_huecos := n_huecos + 1
+            fin
+            si i < n_partes entonces
+                fin_ := partes[i].inicio + partes[i].sectores
+                si fin_ < partes[i].inicio entonces fin_ := 0xFFFFF800 fin
+                fin_ := redondear(fin_, ALINEA)
+                si fin_ > cursor entonces cursor := fin_ fin
+            fin
+        fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Cambiar la tabla
+    ; -------------------------------------------------------------------------
+    ; el CRC-32 de n octetos (el de la GPT, el de siempre: 0xEDB88320)
+    público función crc32(p: puntero a byte, n: nat32): nat32
+        variable c, i, k: nat32
+        c := 0xFFFFFFFF
+        i := 0
+        mientras i < n hacer
+            c := c xob p[i]
+            para k desde 1 hasta 8 hacer
+                si c yb 1 <> 0 entonces c := (c >> 1) xob 0xEDB88320 sino c := c >> 1 fin
+            fin
+            i := i + 1
+        fin
+        devolver c xob 0xFFFFFFFF
+    fin
+
+    ; un identificador nuevo (GUID de la versión 4, del pozo del azar)
+    función guid_nuevo(p: puntero a byte)
+        variable i: nat32
+        llenar(p, 16, 0)
+        si es_error(azar_del_sistema(p, 16)) entonces
+            ; (un núcleo sin azar: el reloj)
+            para i desde 0 hasta 15 hacer p[i] := (tics() * (i + 7) + i * 131) yb 0xFF fin
+        fin
+        p[7] := (p[7] yb 0x0F) ob 0x40
+        p[8] := (p[8] yb 0x3F) ob 0x80
+    fin
+
+    función escribe(d: nat32, lba: nat32, n: nat32, p: puntero a byte): bool
+        variable k: nat32
+        mientras n > 0 hacer
+            k := n
+            si k > 128 entonces k := 128 fin
+            si no escribir_disco(d, lba, k, p) entonces devolver falso fin
+            lba := lba + k
+            p := p + k * 512
+            n := n - k
+        fin
+        devolver cierto
+    fin
+
+    ; la GPT del disco (las entradas de «gpt», y la cabecera con lo de
+    ; gpt_primero, gpt_último y el identificador del disco que haya en cab[56]),
+    ; las dos copias: al principio y al final
+    función escribe_gpt(d: nat32, total: nat32): bool
+        variable c: nat32
+        llenar(cab, 512, 0)
+        copiar_memoria(cab, "EFI PART", 8)
+        pon32(dirección(cab[8]), 0x00010000)
+        pon32(dirección(cab[12]), 92)
+        pon32(dirección(cab[24]), 1)
+        pon32(dirección(cab[32]), total - 1)
+        pon32(dirección(cab[40]), gpt_primero)
+        pon32(dirección(cab[48]), gpt_último)
+        copiar_memoria(dirección(cab[56]), dirección(sec[0]), 16)      ; (el identificador, lo deja ahí quien llama)
+        pon32(dirección(cab[72]), 2)
+        pon32(dirección(cab[80]), 128)
+        pon32(dirección(cab[84]), 128)
+        pon32(dirección(cab[88]), crc32(gpt, 16384))
+        pon32(dirección(cab[16]), crc32(cab, 92))
+        si no escribe(d, 2, 32, gpt) entonces devolver falso fin
+        si no escribir_disco(d, 1, 1, cab) entonces devolver falso fin
+        ; la copia del final
+        pon32(dirección(cab[16]), 0)
+        pon32(dirección(cab[24]), total - 1)
+        pon32(dirección(cab[32]), 1)
+        pon32(dirección(cab[72]), total - 33)
+        pon32(dirección(cab[16]), crc32(cab, 92))
+        si no escribe(d, total - 33, 32, gpt) entonces devolver falso fin
+        devolver escribir_disco(d, total - 1, 1, cab)
+    fin
+
+    ; el MBR de protección de una GPT
+    función mbr_de_gpt(total: nat32)
+        llenar(dirección(mbr[446]), 64, 0)
+        mbr[446 + 1] := 0x00
+        mbr[446 + 2] := 0x02
+        mbr[446 + 4] := 0xEE
+        mbr[446 + 5] := 0xFF
+        mbr[446 + 6] := 0xFF
+        mbr[446 + 7] := 0xFF
+        pon32(dirección(mbr[446 + 8]), 1)
+        pon32(dirección(mbr[446 + 12]), total - 1)
+        mbr[510] := 0x55
+        mbr[511] := 0xAA
+    fin
+
+    ; una tabla nueva y vacía (MBR, o GPT con gpt := cierto) en el disco d,
+    ; que no tiene particiones (si no, P_NO_VACÍO). Lo que tuviera el disco en
+    ; sus primeros sectores y en los últimos se borra.
+    público función tabla_nueva(d: nat32, total: nat32, con_gpt: bool): nat32
+        variable i: nat32
+        analiza(d, total)
+        si n_partes > 0 entonces devolver P_NO_VACÍO fin
+        si total < ALINEA * 4 entonces devolver P_PEQUEÑA fin
+        llenar(gpt, 16384, 0)
+        ; fuera lo de antes: los 34 primeros sectores y los 34 últimos
+        si no escribe(d, 0, 32, gpt) entonces devolver P_ESCRIBIR fin
+        si no escribe(d, 32, 2, gpt) entonces devolver P_ESCRIBIR fin
+        si no escribe(d, total - 34, 34, gpt) entonces devolver P_ESCRIBIR fin
+        llenar(mbr, 512, 0)
+        guid_nuevo(sec)
+        pon32(dirección(mbr[440]), palabra32(dirección(sec[0])))     ; la firma del disco
+        mbr[510] := 0x55
+        mbr[511] := 0xAA
+        si con_gpt entonces
+            mbr_de_gpt(total)
+            gpt_primero := 34
+            gpt_último := total - 34
+            guid_nuevo(sec)
+            si no escribe_gpt(d, total) entonces devolver P_ESCRIBIR fin
+        fin
+        si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
+        analiza(d, total)
+        i := 0
+        devolver P_BIEN
+    fin
+
+    ; la clase del MBR de un formato: FAT32 (LBA), o FAT16 (LBA)
+    público función clase_de_fat(fat: nat32): nat32
+        si fat = 16 entonces devolver 0x0E fin
+        devolver 0x0C
+    fin
+
+    ; da en «nueva_inicio», «nueva_sectores» y «nueva_número» lo que se ha hecho
+    público variable nueva_inicio, nueva_sectores, nueva_número: nat32
+
+    ; una partición nueva de «sectores» (0: todo el trozo) en el trozo sin
+    ; usar número h (de analiza), para el formato «fat» (16 o 32: su clase en
+    ; el MBR). Un disco en blanco recibe antes una tabla MBR.
+    público función crea_parte(d: nat32, total: nat32, h: nat32, sectores: nat32, fat: nat32): nat32
+        variable i, inicio, k, e: nat32
+        variable p: puntero a byte
+        analiza(d, total)
+        si en_blanco entonces
+            k := tabla_nueva(d, total, falso)
+            si k <> P_BIEN entonces devolver k fin
+        fin
+        si sin_tabla entonces devolver P_NO_VACÍO fin
+        si es_gpt y gpt_rara entonces devolver P_GPT_RARA fin
+        si h >= n_huecos entonces devolver P_NO_CABE fin
+        inicio := huecos[h].inicio
+        si sectores = 0 o sectores > huecos[h].sectores entonces sectores := huecos[h].sectores fin
+        sectores := sectores - sectores mod ALINEA
+        si sectores < ALINEA entonces devolver P_NO_CABE fin
+        si es_gpt entonces
+            ; la primera entrada libre
+            e := 0
+            mientras e < 128 y (palabra32(dirección(gpt[e * 128])) <> 0 o palabra32(dirección(gpt[e * 128 + 4])) <> 0 o palabra32(dirección(gpt[e * 128 + 8])) <> 0 o palabra32(dirección(gpt[e * 128 + 12])) <> 0) hacer e := e + 1 fin
+            si e >= 128 entonces devolver P_TABLA_LLENA fin
+            si inicio + sectores - 1 > gpt_último entonces sectores := (gpt_último + 1 - inicio) fin
+            p := dirección(gpt[e * 128])
+            llenar(p, 128, 0)
+            ; «datos básicos» de Microsoft: EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+            copiar_memoria(p, "\xA2\xA0\xD0\xEB\xE5\xB9\x33\x44\x87\xC0\x68\xB6\xB7\x26\x99\xC7", 16)
+            guid_nuevo(p + 16)
+            pon32(p + 32, inicio)
+            pon32(p + 40, inicio + sectores - 1)
+            ; el nombre, en UTF-16: «Datos»
+            p[56] := 'D'
+            p[58] := 'a'
+            p[60] := 't'
+            p[62] := 'o'
+            p[64] := 's'
+            copiar_memoria(dirección(sec[0]), dirección(cab[56]), 16)       ; (el identificador del disco, el que tenía)
+            si no escribe_gpt(d, total) entonces devolver P_ESCRIBIR fin
+            nueva_número := e + 1
+        sino
+            si ranura >= 4 entonces devolver P_TABLA_LLENA fin
+            p := dirección(mbr[446 + ranura * 16])
+            llenar(p, 16, 0)
+            p[1] := 0xFE
+            p[2] := 0xFF
+            p[3] := 0xFF
+            p[4] := clase_de_fat(fat)
+            p[5] := 0xFE
+            p[6] := 0xFF
+            p[7] := 0xFF
+            pon32(p + 8, inicio)
+            pon32(p + 12, sectores)
+            ; (la primera de un disco sin ninguna activa, la activa)
+            k := 0
+            para i desde 0 hasta 3 hacer
+                si mbr[446 + i * 16] = 0x80 entonces k := 1 fin
+            fin
+            si k = 0 entonces p[0] := 0x80 fin
+            mbr[510] := 0x55
+            mbr[511] := 0xAA
+            si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
+            nueva_número := ranura + 1
+        fin
+        ; (lo que hubiera al principio de la partición nueva, fuera: que no
+        ; se monte un volumen viejo antes de darle formato)
+        llenar(sec, 512, 0)
+        si no escribir_disco(d, inicio, 1, sec) entonces devolver P_ESCRIBIR fin
+        nueva_inicio := inicio
+        nueva_sectores := sectores
+        analiza(d, total)
+        devolver P_BIEN
+    fin
+
+    ; la partición k (de las de analiza: por orden de sitio) deja de estar en
+    ; la tabla (sus datos siguen ahí, pero sin la tabla no se ven)
+    público función borra_parte(d: nat32, total: nat32, k: nat32): nat32
+        variable n: nat32
+        analiza(d, total)
+        si k >= n_partes entonces devolver P_NO_HAY fin
+        n := partes[k].número
+        si es_gpt entonces
+            si gpt_rara entonces devolver P_GPT_RARA fin
+            llenar(dirección(gpt[(n - 1) * 128]), 128, 0)
+            copiar_memoria(dirección(sec[0]), dirección(cab[56]), 16)
+            si no escribe_gpt(d, total) entonces devolver P_ESCRIBIR fin
+        sino
+            llenar(dirección(mbr[446 + (n - 1) * 16]), 16, 0)
+            si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
+        fin
+        ; (el principio del volumen, también: que no lo monte nadie por error)
+        llenar(sec, 512, 0)
+        escribir_disco(d, partes[k].inicio, 1, sec)
+        analiza(d, total)
+        devolver P_BIEN
+    fin
+
+    ; (MBR) la partición k pasa a ser la activa (la de arranque); las demás, no
+    público función pon_activa(d: nat32, total: nat32, k: nat32): nat32
+        variable i, n: nat32
+        analiza(d, total)
+        si es_gpt entonces devolver P_ES_GPT fin
+        si k >= n_partes entonces devolver P_NO_HAY fin
+        n := partes[k].número
+        para i desde 0 hasta 3 hacer mbr[446 + i * 16] := 0 fin
+        mbr[446 + (n - 1) * 16] := 0x80
+        si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
+        analiza(d, total)
+        devolver P_BIEN
+    fin
+
+    ; (MBR) la clase de la partición número n de la tabla (1 a 4)
+    público función pon_clase_mbr(d: nat32, n: nat32, clase: nat32): nat32
+        si n < 1 o n > 4 entonces devolver P_NO_HAY fin
+        si no leer_disco(d, 0, 1, mbr) entonces devolver P_LEER fin
+        si mbr[446 + (n - 1) * 16 + 4] = 0xEE entonces devolver P_BIEN fin
+        mbr[446 + (n - 1) * 16 + 4] := clase
+        si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
+        devolver P_BIEN
+    fin
+
+    ; =========================================================================
+    ;  El formato FAT
+    ; =========================================================================
+    ; ---- la medida de un volumen FAT de «sectores» sectores ----
+    público variable f_clase: nat32             ; 16 o 32
+    público variable f_por_cluster, f_reservados, f_fat_sectores, f_raíz_sectores, f_datos_inicio, f_clusters: nat32
+
+    ; FAT32 (la de INSTALAR: lo reservado, 32 sectores; dos FAT; la raíz en el cluster 2)
+    público función mide_fat32(sectores: nat32): bool
+        variable megas: nat32
+        megas := sectores div 2048
+        si megas <= 260 entonces
+            f_por_cluster := 1
+        sino si megas <= 8192 entonces
+            f_por_cluster := 8
+        sino si megas <= 16384 entonces
+            f_por_cluster := 16
+        sino si megas <= 32768 entonces
+            f_por_cluster := 32
+        sino
+            f_por_cluster := 64
+        fin
+        f_clase := 32
+        f_reservados := RESERVADOS
+        f_raíz_sectores := 0
+        f_fat_sectores := (sectores - RESERVADOS + 2 * f_por_cluster + 128 * f_por_cluster + 1) div (128 * f_por_cluster + 2)
+        f_datos_inicio := RESERVADOS + 2 * f_fat_sectores
+        si sectores <= f_datos_inicio entonces devolver falso fin
+        f_clusters := (sectores - f_datos_inicio) div f_por_cluster
+        devolver f_clusters >= 65525 y f_clusters < 0x0FFFFFF0
+    fin
+
+    ; FAT16: 4 sectores reservados, dos FAT, 512 entradas en la raíz; de 4 MB a 2 GB
+    público función mide_fat16(sectores: nat32): bool
+        f_clase := 16
+        f_reservados := 4
+        f_raíz_sectores := 32
+        si sectores <= 32680 entonces
+            f_por_cluster := 2
+        sino si sectores <= 262144 entonces
+            f_por_cluster := 4
+        sino si sectores <= 524288 entonces
+            f_por_cluster := 8
+        sino si sectores <= 1048576 entonces
+            f_por_cluster := 16
+        sino si sectores <= 2097152 entonces
+            f_por_cluster := 32
+        sino
+            f_por_cluster := 64
+        fin
+        mientras cierto hacer
+            si sectores <= f_reservados + f_raíz_sectores + 8 entonces devolver falso fin
+            f_fat_sectores := (sectores - f_reservados - f_raíz_sectores + 256 * f_por_cluster + 2 - 1) div (256 * f_por_cluster + 2)
+            f_datos_inicio := f_reservados + 2 * f_fat_sectores + f_raíz_sectores
+            si sectores <= f_datos_inicio entonces devolver falso fin
+            f_clusters := (sectores - f_datos_inicio) div f_por_cluster
+            ; (pocos clusters con estos: con la mitad, el doble)
+            si f_clusters < 4085 y f_por_cluster > 1 entonces
+                f_por_cluster := f_por_cluster div 2
+            sino
+                romper
+            fin
+        fin
+        devolver f_clusters >= 4085 y f_clusters <= 65524
+    fin
+
+    ; por qué no se puede dar ese formato a «sectores» sectores (P_BIEN: se puede)
+    público función formato_vale(fat: nat32, sectores: nat32): nat32
+        si fat = 16 entonces
+            si sectores > 4194304 entonces devolver P_GRANDE fin
+            si mide_fat16(sectores) entonces devolver P_BIEN fin
+            devolver P_PEQUEÑA
+        fin
+        si mide_fat32(sectores) entonces devolver P_BIEN fin
+        devolver P_PEQUEÑA
+    fin
+
+    ; el formato que se propone para ese tamaño: FAT32 desde 512 MB (y si FAT16 no puede)
+    público función formato_propuesto(sectores: nat32): nat32
+        si sectores >= 1048576 y mide_fat32(sectores) entonces devolver 32 fin
+        si mide_fat16(sectores) entonces devolver 16 fin
+        devolver 32
+    fin
+
+    ; el sector de arranque de un volumen FAT (con la medida de mide_fat16 o
+    ; mide_fat32): «inicio» y «sectores» son los suyos en el disco; «etiqueta»,
+    ; en sus once letras; «aviso», lo que dice si se arranca de él
+    público función sector_arranque(s: puntero a byte, inicio: nat32, sectores: nat32, serie: nat32, etiqueta: puntero a byte, aviso: puntero a byte)
+        variable i, código_en, aviso_en: nat32
+        variable código: puntero a byte
+        llenar(s, 512, 0)
+        s[0] := 0xEB
+        si f_clase = 32 entonces s[1] := 0x58 sino s[1] := 0x3C fin
+        s[2] := 0x90
+        copiar_memoria(s + 3, "HISPAPEN", 8)
+        pon16(s + 11, 512)
+        s[13] := f_por_cluster
+        pon16(s + 14, f_reservados)
+        s[16] := 2
+        s[21] := 0xF8
+        pon16(s + 24, 63)
+        pon16(s + 26, 255)
+        pon32(s + 28, inicio)
+        si f_clase = 32 entonces
+            pon32(s + 32, sectores)
+            pon32(s + 36, f_fat_sectores)
+            pon32(s + 44, 2)
+            pon16(s + 48, 1)
+            pon16(s + 50, 6)
+            s[64] := 0x80
+            s[66] := 0x29
+            pon32(s + 67, serie)
+            copiar_memoria(s + 71, etiqueta, 11)
+            copiar_memoria(s + 82, "FAT32   ", 8)
+            código_en := 90
+        sino
+            pon16(s + 17, 512)
+            si sectores < 65536 entonces pon16(s + 19, sectores) sino pon32(s + 32, sectores) fin
+            pon16(s + 22, f_fat_sectores)
+            s[36] := 0x80
+            s[38] := 0x29
+            pon32(s + 39, serie)
+            copiar_memoria(s + 43, etiqueta, 11)
+            copiar_memoria(s + 54, "FAT16   ", 8)
+            código_en := 62
+        fin
+        ; (si se arranca de él: un aviso, una tecla y a probar con otro disco)
+        código := "\x0E\x1F\xBE\x77\x7C\xAC\x22\xC0\x74\x0B\x56\xB4\x0E\xBB\x07\x00\xCD\x10\x5E\xEB\xF0\x32\xE4\xCD\x16\xCD\x19\xEB\xFE"
+        copiar_memoria(s + código_en, código, 29)
+        aviso_en := código_en + 29
+        pon16(s + código_en + 3, 0x7C00 + aviso_en)
+        i := 0
+        mientras aviso[i] <> 0 y aviso_en + i < 509 hacer
+            s[aviso_en + i] := aviso[i]
+            i := i + 1
+        fin
+        s[510] := 0x55
+        s[511] := 0xAA
+    fin
+
+    ; la etiqueta tal como va en el disco: once letras en mayúsculas, con
+    ; espacios detrás; sin nada, «NO NAME». Falso si lleva una letra que no vale
+    público función etiqueta_once(t: puntero a byte, once: puntero a byte): bool
+        variable i, c: nat32
+        para i desde 0 hasta 10 hacer once[i] := ' ' fin
+        once[11] := 0
+        si t[0] = 0 entonces
+            copiar_memoria(once, "NO NAME    ", 11)
+            devolver cierto
+        fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            si i >= 11 entonces devolver falso fin
+            c := mayúscula(t[i])
+            si c < ' ' o c = '*' o c = '?' o c = '.' o c = ',' o c = ';' o c = ':' o c = '/' o c = '\\' o c = '|' o c = '+' o c = '=' o c = '<' o c = '>' o c = '[' o c = ']' o c = '"' entonces devolver falso fin
+            once[i] := c
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; ---- formatear, a pasos (para la barra de progreso) ----
+    público constante F_SIGUE = 0
+    público constante F_HECHO = 1
+    público constante F_MAL = 2
+    constante FASE_COMPROBAR = 1
+    constante FASE_CEROS = 2
+    constante FASE_FAT = 3
+    constante FASE_FIN = 4
+    constante MAX_MALOS = 256
+    público variable f_hecho, f_total: nat32    ; para la barra: los sectores hechos y los que hay que hacer
+    público variable f_error: nat32             ; con F_MAL: P_...
+    público variable f_malos: nat32             ; los clusters malos encontrados (formato completo)
+    variable f_disco, f_inicio, f_sectores, f_fase, f_cursor, f_número_mbr, f_serie: nat32
+    variable f_etiqueta: arreglo [12] de byte
+    variable f_con_etiqueta: bool
+    variable malos: arreglo [MAX_MALOS] de nat32
+    variable trozo: puntero a byte              ; 64 K (128 sectores), pedidos al núcleo al formatear
+    variable ceros: puntero a byte              ; otros 64 K, siempre a cero
+
+    ; empieza a dar formato «fat» (16 o 32) a los «sectores» sectores del disco
+    ; d desde «inicio», con esa etiqueta (texto, hasta 11 letras); «completo»:
+    ; antes, cada sector se escribe a cero y se lee. «número_mbr» (1 a 4, o 0):
+    ; la partición del MBR, cuya clase se pone a la del formato. P_BIEN, o por
+    ; qué no se puede.
+    público función formatea_empieza(d: nat32, inicio: nat32, sectores: nat32, fat: nat32, etiqueta: puntero a byte, completo: bool, número_mbr: nat32): nat32
+        variable r: nat32
+        variable s: arreglo [4] de byte
+        r := formato_vale(fat, sectores)
+        si r <> P_BIEN entonces devolver r fin
+        si trozo = nulo entonces trozo := más_memoria(65536) fin
+        si ceros = nulo entonces ceros := más_memoria(65536) fin
+        si trozo = nulo o ceros = nulo entonces devolver P_NO_CABE fin
+        llenar(ceros, 65536, 0)
+        si fat = 16 entonces mide_fat16(sectores) sino mide_fat32(sectores) fin
+        si no etiqueta_once(etiqueta, f_etiqueta) entonces etiqueta_once("", f_etiqueta) fin
+        f_con_etiqueta := etiqueta[0] <> 0
+        f_disco := d
+        f_inicio := inicio
+        f_sectores := sectores
+        f_número_mbr := número_mbr
+        f_malos := 0
+        f_hecho := 0
+        f_error := P_BIEN
+        f_cursor := 0
+        si es_error(azar_del_sistema(s, 4)) entonces f_serie := tics() xob dato(DATO_FECHA) sino f_serie := palabra32(s) fin
+        ; lo que hay que hacer: con «completo», todo el volumen (escribir y
+        ; leer); luego lo reservado, las FAT y la raíz
+        f_total := f_datos_inicio + f_por_cluster + 8
+        si completo entonces
+            f_fase := FASE_COMPROBAR
+            f_total := f_total + sectores
+        sino
+            f_fase := FASE_CEROS
+        fin
+        devolver P_BIEN
+    fin
+
+    función cluster_malo(s: nat32)
+        variable c: nat32
+        si s < f_datos_inicio entonces devolver fin
+        c := (s - f_datos_inicio) div f_por_cluster + 2
+        si c >= f_clusters + 2 entonces devolver fin
+        si f_malos > 0 y malos[f_malos - 1] = c entonces devolver fin
+        si f_malos < MAX_MALOS entonces
+            malos[f_malos] := c
+            f_malos := f_malos + 1
+        fin
+    fin
+
+    función mal(r: nat32): nat32
+        f_error := r
+        devolver F_MAL
+    fin
+
+    ; ¿se lee bien, y a cero, lo que acaba de escribirse? (n sectores)
+    función todo_cero(n: nat32): bool
+        devolver todo_igual(trozo, n * 512, 0)
+    fin
+
+    ; un trozo del formato (hasta 128 sectores). F_SIGUE, F_HECHO o F_MAL (con f_error)
+    público función formatea_paso(): nat32
+        variable n, k, i, s, sector_fat, e: nat32
+        variable p: puntero a byte
+        según f_fase
+            caso FASE_COMPROBAR:
+                ; cada sector, a cero, y leído otra vez
+                n := f_sectores - f_cursor
+                si n > 128 entonces n := 128 fin
+                si escribir_disco(f_disco, f_inicio + f_cursor, n, ceros) y leer_disco(f_disco, f_inicio + f_cursor, n, trozo) y todo_cero(n) entonces
+                    f_cursor := f_cursor + n
+                sino
+                    ; uno a uno, para saber cuáles
+                    para k desde 1 hasta n hacer
+                        s := f_cursor + k - 1
+                        si no (escribir_disco(f_disco, f_inicio + s, 1, ceros) y leer_disco(f_disco, f_inicio + s, 1, trozo) y todo_cero(1)) entonces
+                            si s < f_datos_inicio + f_por_cluster entonces devolver mal(P_MALOS) fin
+                            cluster_malo(s)
+                            si f_malos >= MAX_MALOS entonces devolver mal(P_MALOS) fin
+                        fin
+                    fin
+                    f_cursor := f_cursor + n
+                fin
+                f_hecho := f_hecho + n
+                si f_cursor >= f_sectores entonces
+                    f_fase := FASE_CEROS
+                    f_cursor := 0
+                fin
+                devolver F_SIGUE
+            caso FASE_CEROS:
+                ; lo reservado, las FAT y la raíz (en FAT32, su cluster), a cero
+                k := f_datos_inicio
+                si f_clase = 32 entonces k := k + f_por_cluster fin
+                n := k - f_cursor
+                si n > 128 entonces n := 128 fin
+                si no escribir_disco(f_disco, f_inicio + f_cursor, n, ceros) entonces devolver mal(P_ESCRIBIR) fin
+                f_cursor := f_cursor + n
+                f_hecho := f_hecho + n
+                si f_cursor >= k entonces
+                    f_fase := FASE_FAT
+                    f_cursor := 0
+                fin
+                devolver F_SIGUE
+            caso FASE_FAT:
+                ; el primer sector de cada FAT (y los que lleven clusters malos)
+                sector_fat := 0
+                i := 0
+                mientras cierto hacer
+                    llenar(trozo, 512, 0)
+                    si sector_fat = 0 entonces
+                        si f_clase = 32 entonces
+                            pon32((trozo + 0), 0x0FFFFFF8)
+                            pon32((trozo + 4), 0x0FFFFFFF)
+                            pon32((trozo + 8), 0x0FFFFFFF)      ; la raíz: un cluster
+                        sino
+                            pon16((trozo + 0), 0xFFF8)
+                            pon16((trozo + 2), 0xFFFF)
+                        fin
+                    fin
+                    ; los malos que caen en este sector de la FAT
+                    mientras i < f_malos y malos[i] div (512 div (f_clase div 8)) = sector_fat hacer
+                        e := malos[i] mod (512 div (f_clase div 8))
+                        si f_clase = 32 entonces pon32((trozo + e * 4), 0x0FFFFFF7) sino pon16((trozo + e * 2), 0xFFF7) fin
+                        i := i + 1
+                    fin
+                    si no escribir_disco(f_disco, f_inicio + f_reservados + sector_fat, 1, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                    si no escribir_disco(f_disco, f_inicio + f_reservados + f_fat_sectores + sector_fat, 1, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                    si i >= f_malos entonces romper fin
+                    sector_fat := malos[i] div (512 div (f_clase div 8))
+                fin
+                f_hecho := f_hecho + 2
+                f_fase := FASE_FIN
+                devolver F_SIGUE
+            caso FASE_FIN:
+                ; la etiqueta, en la raíz
+                si f_con_etiqueta entonces
+                    llenar(trozo, 512, 0)
+                    copiar_memoria(trozo, f_etiqueta, 11)
+                    trozo[11] := 0x08
+                    k := dato(DATO_FECHA)
+                    pon16((trozo + 22), k yb 0xFFFF)
+                    pon16((trozo + 24), k >> 16)
+                    si f_clase = 32 entonces s := f_datos_inicio sino s := f_reservados + 2 * f_fat_sectores fin
+                    si no escribir_disco(f_disco, f_inicio + s, 1, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                fin
+                ; el sector de arranque (en FAT32, con el de información, y sus copias en el 6)
+                sector_arranque(trozo, f_inicio, f_sectores, f_serie, f_etiqueta, "Este disco no es de arranque: quitelo y pulse una tecla...\r\n")
+                si f_clase = 32 entonces
+                    p := trozo + 512
+                    llenar(p, 1024, 0)
+                    pon32(p, 0x41615252)
+                    pon32(p + 484, 0x61417272)
+                    pon32(p + 488, f_clusters - 1 - f_malos)
+                    pon32(p + 492, 3)
+                    pon32(p + 508, 0xAA550000)
+                    trozo[1024 + 510] := 0x55
+                    trozo[1024 + 511] := 0xAA
+                    si no escribir_disco(f_disco, f_inicio + 6, 3, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                    si no escribir_disco(f_disco, f_inicio, 3, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                sino
+                    si no escribir_disco(f_disco, f_inicio, 1, trozo) entonces devolver mal(P_ESCRIBIR) fin
+                fin
+                ; la clase de su partición en el MBR, la del formato
+                si f_número_mbr <> 0 entonces
+                    k := pon_clase_mbr(f_disco, f_número_mbr, clase_de_fat(f_clase))
+                    si k <> P_BIEN entonces devolver mal(k) fin
+                fin
+                f_hecho := f_total
+                devolver F_HECHO
+        fin
+        devolver mal(P_NO_HAY)
+    fin
+
+    ; el formato entero, de una vez (sin barra)
+    público función formatea(d: nat32, inicio: nat32, sectores: nat32, fat: nat32, etiqueta: puntero a byte, completo: bool, número_mbr: nat32): nat32
+        variable r: nat32
+        r := formatea_empieza(d, inicio, sectores, fat, etiqueta, completo, número_mbr)
+        si r <> P_BIEN entonces devolver r fin
+        mientras cierto hacer
+            r := formatea_paso()
+            si r = F_HECHO entonces devolver P_BIEN fin
+            si r = F_MAL entonces devolver f_error fin
+        fin
+        devolver P_BIEN
+    fin
+
+    ; =========================================================================
+    ;  Para encontrar las unidades de un disco, y para las órdenes
+    ; =========================================================================
+    ; la unidad de esa letra (Info_unidad). Falso si no hay
+    público función unidad_de_letra(letra: nat32, ref u: Info_unidad): bool
+        variable k: nat32
+        letra := mayúscula(letra)
+        k := 0
+        mientras k < 32 y info_unidad(k, u) hacer
+            si u.letra = letra entonces devolver cierto fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; la letra de la unidad que está en el disco d desde el sector «inicio» (0: ninguna)
+    público función letra_en(d: nat32, inicio: nat32): nat32
+        variable k: nat32
+        variable u: Info_unidad
+        k := 0
+        mientras k < 32 y info_unidad(k, u) hacer
+            si u.letra <> 0 y u.relleno[1] = d + 1 y u.clase <> 9 entonces
+                si inicio_de_unidad(u.letra) = inicio entonces devolver u.letra fin
+            fin
+            k := k + 1
+        fin
+        devolver 0
+    fin
+
+    ; ¿hay algo en la raíz de esa unidad (archivos o carpetas)?
+    público función con_archivos(letra: nat32): bool
+        variable m: nat32
+        variable e: Entrada
+        variable r: arreglo [4] de byte
+        r[0] := letra
+        r[1] := ':'
+        r[2] := '\\'
+        r[3] := 0
+        m := abrir(r)
+        si es_error(m) entonces devolver falso fin
+        mientras entrada(m, e) hacer
+            si e.nombre[0] <> '.' y e.atributos yb 0x08 = 0 entonces
+                cerrar(m)
+                devolver cierto
+            fin
+        fin
+        cerrar(m)
+        devolver falso
+    fin
+
+    ; (las órdenes) pide escribir BORRAR: cierto si se escribe (en mayúsculas o no)
+    público función confirma_borrar(): bool
+        variable t: arreglo [16] de byte
+        escribir("Para seguir, escriba la palabra BORRAR y pulse Intro (cualquier otra cosa: no se toca nada): ")
+        leer_línea(t, 16)
+        a_mayúsculas(t)
+        si iguales(t, "BORRAR") entonces devolver cierto fin
+        escribir("No se ha tocado nada.\n")
+        devolver falso
+    fin
+
+    ; (las órdenes) S o N
+    público función confirma_sí(pregunta: puntero a byte): bool
+        variable c: nat32
+        escribir(pregunta)
+        escribir(" (S/N): ")
+        c := tecla()
+        si c = 's' o c = 'S' entonces
+            escribir("sí\n")
+            devolver cierto
+        fin
+        escribir("no\nNo se ha tocado nada.\n")
+        devolver falso
+    fin
+
+    ; (las órdenes) el modo administrador (lo pregunta el núcleo; con usuarios,
+    ; la contraseña de un administrador). Falso, con su aviso, si no se da
+    público función con_administrador(): bool
+        si es_admin() entonces devolver cierto fin
+        si pedir_admin() entonces devolver cierto fin
+        escribir("Para formatear o particionar un disco hace falta el modo administrador\n(un administrador, con su contraseña): no se ha tocado nada.\n")
+        devolver falso
+    fin
+
+    ; (las órdenes) formatea con lo que se escribe: «  10 %  20 % ... 100 %»
+    público función formatea_contando(d: nat32, inicio: nat32, sectores: nat32, fat: nat32, etiqueta: puntero a byte, completo: bool, número_mbr: nat32): nat32
+        variable r, dicho, ahora: nat32
+        r := formatea_empieza(d, inicio, sectores, fat, etiqueta, completo, número_mbr)
+        si r <> P_BIEN entonces devolver r fin
+        escribir("Formateando:")
+        dicho := 0
+        mientras cierto hacer
+            r := formatea_paso()
+            ahora := (f_hecho div 16) * 10 div (f_total div 16 + 1)
+            si r = F_HECHO entonces ahora := 10 fin
+            mientras dicho < ahora hacer
+                dicho := dicho + 1
+                imprimir1(" %u %%", dicho * 10)
+            fin
+            si r = F_HECHO entonces
+                escribir("\n")
+                devolver P_BIEN
+            fin
+            si r = F_MAL entonces
+                escribir("\n")
+                devolver f_error
+            fin
+        fin
+        devolver P_BIEN
+    fin
+
+fin Particiones.

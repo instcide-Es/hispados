@@ -15,16 +15,20 @@ persona que tenga un equipo antiguo.
 
 | Época | Sistema | Base técnica | Equipos objetivo |
 |---|---|---|---|
-| 1981–1990 | **Hispa-8086** *(en marcha, versión 0.7.1: rama [`hispa-8086`](https://github.com/instcide-Es/hispados/tree/hispa-8086))* | Sistema de 16 bits en modo real para el PC, el XT y el AT: disquetes de 360 K en adelante; en un 286 aprovecha además la memoria alta. Probado con las ROM originales del IBM PC, del XT y del AT | 8086, 8088, V20, 80186, 286 |
-| Principios de los 90 | **Hispa-386** *(este repositorio, versión 0.9)*, con su escritorio **Hispa Ventanas** | Compatible con MS-DOS 6.22 y con Windows 3.11; escritorio propio con ventanas, sus programas (Accesorios, Productividad, Juegos, Sonido) y emuladores de consolas | 386, 486 y posteriores |
-| Mediados a finales de los 90 | **Hispa-486** *(reservado)* | DirectX para los juegos, navegador web y menú de inicio; todavía con DOS por debajo. El nombre definitivo será el del procesador mínimo con el que vaya bien de verdad | 486 / Pentium |
-| Desde los 2000 | **Núcleo nuevo, sin DOS** *(nombre por decidir)* | Un sistema moderno con la tecnología de los 2000, escrito en Castel; después, 64 bits y ARM | Pentium III/4, x86-64, ARM |
+| 1981–1990 | **Hispa-8086** *(versión 0.17, en [`h8086/`](../h8086/))* | Sistema de 16 bits en modo real para el PC, el XT y el AT: disquetes de 360 K en adelante; en un 286 aprovecha además la memoria alta. Probado con las ROM originales del IBM PC, del XT y del AT | 8086, 8088, V20, 80186, 286 |
+| Principios de los 90 | **Hispa-386** *(este repositorio, versión 0.9.33, de pruebas)*, con su escritorio **Hispa Ventanas** | Compatible con MS-DOS 6.22 y con Windows 3.11; escritorio propio con ventanas, sus programas (Accesorios, Productividad, Juegos, Sonido) y emuladores de consolas | 386, 486 y posteriores |
+| Mediados a finales de los 90 | **Hispa-486** *(versión 0.9.33, de pruebas, con Hispa-386)* | Programas de Windows 95/98 de 32 bits, DirectX para los juegos, navegadores web, Wi-Fi y menú Inicio; todavía con DOS por debajo | 486 / Pentium |
+| Los 2000 | **Hispa-Pentium** *(versión 0.8.16)* | La gama de Windows XP: núcleo nuevo de 32 bits, sin DOS, escrito en Castel | Pentium y posteriores (también tabletas Atom con UEFI de 32 bits) |
+| Hoy | **Hispa-64** *(versión 0.13.2, de pruebas; rama [`hispa64`](https://github.com/instcide-Es/hispados/tree/hispa64))* | Los PC de hoy: núcleo de 64 bits en Castel, POSIX, el navegador Ladybird y la oficina de hoy | x86-64 |
+| Después | **Hispa-ARM** *(por empezar)* | Raspberry Pi y equipos ARM | ARM |
 
 **Los nombres** (Carlos, 16/11/2026). **Hispa-DOS** es la familia de los
 sistemas operativos con DOS por debajo, y cada miembro se llama por el
 procesador **mínimo** que pide: **Hispa-8086** (del 8086 al 286), **Hispa-386**
 (386 o superior, con su escritorio **Hispa Ventanas** dentro) e **Hispa-486**
-(reservado). Después vendrá un núcleo nuevo que no dependa de DOS. Todos se
+(hoy, la gama de Windows 95/98). Después vino un núcleo nuevo que no depende de DOS:
+**Hispa-Pentium** (la gama de Windows XP) y, para los PC de hoy, **Hispa-64**;
+luego vendrá **Hispa-ARM**. Todos se
 actualizan entre sí, y cada uno recomienda el que le corresponde al equipo
 donde arranca. Aparte va **Castel**, el lenguaje de programación de sistemas,
 en español, con el que se escribirán los próximos. El conjunto se llama
@@ -60,7 +64,7 @@ entonces llamábamos «Hispa 32»; desde el 16/11/2026, Hispa-486):
   en un disquete. Sirve para ver cómo organizar núcleo, controladores y
   ventanas en poco espacio. Su interfaz (`int 40h`) no es la de Windows, así
   que no nos dice qué funciones dar. Se estudia, no se copia.
-- **Arranque UEFI nativo** (además de BIOS): Hispa-486 será el primero de la familia que arranque en PCs que solo tienen UEFI (ver docs/ROADMAP.md).
+- **Arranque UEFI nativo** (además de BIOS): Hispa-486 será el primero de la familia que arranque en PCs que solo tienen UEFI (ver docs/ROADMAP.md). *(Al final, Hispa-386 e Hispa-486 arrancan por UEFI con HispaBIOS, y el arranque UEFI nativo llegó con Hispa-Pentium, desde la 0.8.9.)*
 - **Windows 95**, como objetivo de comportamiento, igual que MS-DOS 6.22 lo
   es de Hispa-DOS: se observa y se prueban programas, nunca su código.
 - **Documentación pública** del API Win32 (manuales y libros de la época) y
@@ -106,7 +110,7 @@ los juega desde su biblioteca personal; las ROM nunca van en el proyecto.
 |---|---|
 | Hispa-386, con Hispa Ventanas | **Hispa-Nes**, **Hispa-System**, **Hispa-Boy** |
 | Hispa-486 | **Hispa-Drive**, **Hispa-SNes**, **Hispa-BoyColor** |
-| Núcleo nuevo (años 2000) | **Hispa-PSX**, **Hispa-BoyAdvance**, **Hispa-Nin64** |
+| Hispa-Pentium (años 2000) | Ya: **Hispa-Nes**, **Hispa-System** e **Hispa-Spectrum** (el paquete «consolas» 1.0, con mandos USB y Bluetooth). Previstos: **Hispa-PSX**, **Hispa-BoyAdvance**, **Hispa-Nin64** |
 
 - Código propio, a partir de la documentación pública del hardware (sala
   limpia, como el resto del proyecto).
@@ -127,11 +131,15 @@ los juega desde su biblioteca personal; las ROM nunca van en el proyecto.
 
 ## Estado
 
-- **Hispa-8086**: versión 0.7.1, en marcha (rama [`hispa-8086`](https://github.com/instcide-Es/hispados/tree/hispa-8086)).
-- **Hispa-386** con Hispa Ventanas: versión 0.9 de pruebas, casi completa (la
+A 30/11/2026 (al día, en [hispados.es/estado.html](https://hispados.es/estado.html)):
+
+- **Hispa-8086**: versión 0.17, con Hispa-BASIC, la oficina (Pluma y Cuentas) y dos juegos.
+- **Hispa-386** con Hispa Ventanas: versión 0.9.33, de pruebas (la
   última, en [Releases](https://github.com/instcide-Es/hispados/releases)).
   Ver el [README](../README.md), la [hoja de ruta](ROADMAP.md) y el estado de
   [Windows 3.11](WINDOWS.md). Se puede probar en el navegador en
   [hispados.es](https://hispados.es).
-- **Hispa-486**: reservado.
-- **Castel**: en diseño.
+- **Hispa-486**: versión 0.9.33, de pruebas, en la misma publicación que Hispa-386.
+- **Hispa-Pentium**: versión 0.8.16 ([PENTIUM.md](PENTIUM.md)).
+- **Hispa-64**: versión 0.13.2, de pruebas (etapas 0 a 13; rama `hispa64`).
+- **Castel**: se compila a sí mismo en 16, 32 y 64 bits; Hispa-Pentium e Hispa-64 están escritos con él.

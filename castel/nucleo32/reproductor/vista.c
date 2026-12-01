@@ -2521,13 +2521,33 @@ static void sucesos(void)
 
 static u64 ciclos_ocupado, ciclos_total;
 
+/* (CD-MÚSICA) añade el argumento y, si es una pista de Mi equipo
+ * («E:\PISTA05.CDA»: el CD entero), apunta en *desde la canción de esa pista
+ * (si aún no hay otra) */
+static void anade_y_desde(const char *a, int *desde)
+{
+	char le;
+	int np = pista_cda(a, &le), antes = L.n, k, j;
+	so_toc t;
+
+	anade_argumento(&L, a);
+	if (!np || *desde >= 0 || so_cd_toc(le, &t))
+		return;
+	for (k = 0; k < t.pistas; k++)
+		if (t.pista[k].numero == np)
+			for (j = antes; j < L.n; j++)
+				if (L.c[j].o.lector == le && L.c[j].o.lba == t.pista[k].lba)
+					*desde = j;
+}
+
 int vista_principal(const char *args)
 {
 	const char *p;
 	char a[MAX_RUTA];
-	u32 t_pos = 0, t_vis = 0, t_buzon = 0, t_mini = 0, t_bandeja = 0;
+	u32 t_pos = 0, t_vis = 0, t_buzon = 0, t_mini = 0, t_bandeja = 0, t_no_llega = 0;
+	int no_llega_visto = 0;
 	int estado_antes = -1, cambio_antes = -1, cambios_lista = -1, i;
-	int hay_args = 0;
+	int hay_args = 0, desde = -1;	/* (CD-MÚSICA) la pista por la que se empieza */
 
 	so_carpeta_propia(carpeta_propia, sizeof carpeta_propia);
 	if (so_otro_en_marcha(args))
@@ -2591,7 +2611,7 @@ int vista_principal(const char *args)
 			break;
 		if (es_opcion(a))
 			continue;
-		anade_argumento(&L, a);
+		anade_y_desde(a, &desde);	/* (CD-MÚSICA) */
 		hay_args = 1;
 	}
 	if (!hay_args) {
@@ -2606,7 +2626,7 @@ int vista_principal(const char *args)
 	pinta_todo();
 	vuelca();
 	if (hay_args && L.n)
-		tocar_cancion(0);
+		tocar_cancion(desde >= 0 && desde < L.n ? desde : 0);
 	else if (cancion_guardada >= 0 && cancion_guardada < L.n) {
 		lista_cursor = cancion_guardada;
 		L.actual = cancion_guardada;
@@ -2695,7 +2715,7 @@ int vista_principal(const char *args)
 
 			t_buzon = ahora;
 			if (so_pedido_nuevo(pedido, sizeof pedido)) {
-				int antes = L.n;
+				int antes = L.n, desde2 = -1;
 				const char *q = pedido;
 
 				for (;;) {
@@ -2703,12 +2723,12 @@ int vista_principal(const char *args)
 					if (!a[0])
 						break;
 					if (!es_opcion(a))
-						anade_argumento(&L, a);
+						anade_y_desde(a, &desde2);	/* (CD-MÚSICA) */
 				}
 				while (L.n == antes && lista_paso(&L))
 					;
 				if (L.n > antes)
-					tocar_cancion(antes);
+					tocar_cancion(desde2 >= antes && desde2 < L.n ? desde2 : antes);
 				so_trae(V);
 			}
 		}
@@ -2730,6 +2750,22 @@ int vista_principal(const char *args)
 			ciclos_ocupado = ciclos_total = 0;
 		}
 		motor_ciclo(&M, 20);
+		/* (NO-LLEGA) el procesador no da para esto en tiempo real: decirlo
+		 * (una vez por canción; y otra vez a los 20 s, si sigue) */
+		if (M.no_llega != no_llega_visto || (M.no_llega && M.no_llega_cancion == M.oida && ahora - t_no_llega >= 20000 &&
+							 M.cortes > 3 && M.estado == M_SONANDO)) {
+			char t[200];
+			const char *f = M.v[M.va].d.nombre_formato[0] ? M.v[M.va].d.nombre_formato : "esto";
+
+			if (M.no_llega != no_llega_visto)
+				M.cortes = 3;
+			no_llega_visto = M.no_llega;
+			t_no_llega = ahora;
+			fmt(t, sizeof t, "Este equipo no llega a tocar %s en tiempo real: se corta. Mejor un WAV, un CD o un MP3 mono.", f);
+			avisa(t);
+			if (!mini)
+				pinta_estado();
+		}
 		vuelca();
 		/* lo que gasta: los ciclos trabajando frente a los de la vuelta entera (con el dormir) */
 		ciclos_ocupado += (u64)(u32)(so_ciclos() - c_vuelta);

@@ -39,7 +39,7 @@ check() {
   if grep -qF -- "$1" $T/log.txt; then echo "  OK   $1"; else echo "  FAIL $1"; fail=1; fi
 }
 echo "== Hispa-DOS CD/DVD tests ($BUS) =="
-check "HSPCD 0.1 - lectores de CD/DVD de Hispa-DOS"
+check "HSPCD 0.2 - lectores de CD/DVD de Hispa-DOS"
 check "Lector: QEMU DVD-ROM"
 check "Primera unidad de CD/DVD: C:"
 check " El volumen de la unidad $L es DISCO_HISPA"

@@ -30,7 +30,7 @@ módulo Instala
 
     modelo usuario
 
-    importar Llamadas, Textos32, Mem32, Formato
+    importar Llamadas, Textos32, Mem32, Formato, Particiones   ; (DISCOS, 0.8.16) las tablas y la FAT32, en particiones.cas (con Mi equipo, FORMATEAR y PARTICIONES)
 
     ; ---- los colores (los de la pantalla de texto: el fondo, arriba) ----
     constante AZUL = 0x17                       ; gris claro sobre azul: el texto
@@ -41,36 +41,22 @@ módulo Instala
     constante BARRA = 0x1E
 
     constante MAX_DISCOS = 8
-    constante MAX_PARTES = 16
     constante MAX_ARCHIVOS = 192                ; (eran 48; 80 con SSH, SSHD, WG, TAILSCAL y sus paquetes; [WIN32] 96, con las DLL y los ejemplos de Windows; 0.8.5: 192, que con el Wi-Fi, el sonido y los accesorios son 98)
     constante MIN_MB = 64                       ; lo menos que mide la partición
     constante MAX_SECTORES = 67108864           ; lo más: 32 GB (una FAT32 mayor tarda mucho en repasarse)
-    constante ALINEA = 2048                     ; las particiones, a 1 MB
-    constante RESERVADOS = 32
+    ; (ALINEA, 1 MB, y RESERVADOS, 32: los de particiones.cas)
     constante TROZO = 65536                     ; lo que se lee y se escribe de una vez (128 sectores)
     constante MAX_TABLA = 65536                 ; los clusters que se pueden ocupar al instalar
 
     ; ---- lo que se sabe de cada disco ----
-    tipo Parte = estructura
-        inicio, sectores: nat32
-        clase: nat32                            ; la del MBR (o la de la GPT, traducida)
-        activa: bool
-    fin
     variable info: arreglo [MAX_DISCOS] de Info_disco
     variable hay: arreglo [MAX_DISCOS] de bool
     variable candidatos: arreglo [MAX_DISCOS] de nat32   ; los discos que se ofrecen
     variable n_candidatos: nat32
 
-    ; ---- el disco que se está mirando (analiza) ----
-    variable partes: arreglo [MAX_PARTES] de Parte
-    variable n_partes: nat32
-    variable es_gpt: bool
-    variable en_blanco: bool                    ; su primer sector está a cero
-    variable sin_tabla: bool                    ; no tiene tabla de particiones (y no está en blanco)
-    variable hueco_inicio, hueco_sectores: nat32        ; el mayor trozo sin usar
-    variable ranura: nat32                      ; un sitio libre en la tabla (4: no hay)
-    variable primera_parte: nat32               ; dónde empieza la primera partición
-    variable mbr: arreglo [512] de byte
+    ; ---- el disco que se está mirando (analiza, de particiones.cas: partes,
+    ; n_partes, es_gpt, en_blanco, sin_tabla, hueco_inicio, hueco_sectores,
+    ; ranura, primera_parte y mbr) ----
     variable mbr_viejo: arreglo [512] de byte
 
     ; ---- lo que se va a hacer ----
@@ -90,16 +76,46 @@ módulo Instala
     constante A_HISPA = 0
     constante A_RAÍZ = 1
     constante A_OTRA = 2
-    constante MAX_OTRAS = 8                     ; [WIN32] (eran 4: \WIN32, \HISPA32 y \HISPA\MENU, además)
+    constante MAX_OTRAS = 10                    ; [WIN32] (eran 4: \WIN32, \HISPA32 y \HISPA\MENU, además)
     variable destinos: arreglo [MAX_ARCHIVOS] de byte
+    ; (0.8.12b, el Acer One 10) de dónde sale cada archivo: DE_SISTEMA (la
+    ; unidad del sistema, M:, lo que trae el cargador), DE_X (la raíz de la
+    ; memoria USB: \SDHCI.TXT y \SDIO.TXT, que aprende ahí un arranque con
+    ; ACPI y el cargador no trae) o DE_X_FW (X:\FIRMWARE: el firmware de las
+    ; tarjetas Wi-Fi, que va a C:\FIRMWARE)
+    constante DE_SISTEMA = 0
+    constante DE_X = 1
+    constante DE_X_FW = 2
+    variable orígenes: arreglo [MAX_ARCHIVOS] de byte
+    variable ruta_t: arreglo [40] de byte
     variable otras: arreglo [MAX_OTRAS] de arreglo [16] de byte   ; sus nombres («OFICINA», o «HISPA\PAQUETES»)
     variable otras_en_hispa: arreglo [MAX_OTRAS] de bool         ; va dentro de \HISPA (no en la raíz)
+    ; (SDHCI, UEFI) o dentro de otra de ellas (\EFI\BOOT: en \EFI): su número; EN_RAÍZ si no
+    constante EN_RAÍZ = 0xFFFFFFFF
+    variable otras_padre: arreglo [MAX_OTRAS] de nat32
     variable hispa_cluster: nat32               ; el primer cluster de la carpeta HISPA
     variable otras_dir: arreglo [MAX_OTRAS] de puntero a byte    ; lo que llevan dentro (memoria pedida al núcleo)
     variable otras_n: arreglo [MAX_OTRAS] de nat32
     variable otras_cluster: arreglo [MAX_OTRAS] de nat32
     variable n_otras: nat32
     variable mapa: arreglo [4097] de byte       ; CARPETAS.TXT (0.8.5: eran 1024 octetos y ya mide más)
+    ; (0.8.10, el Acer One 10: instalado en el eMMC, el sistema no veía su
+    ; disco) las controladoras SD/eMMC de «modo ACPI» aprendidas en este
+    ; equipo (\SDHCI.TXT de la memoria): « sdhci=9094F000:e,9094D000» en la
+    ; línea del núcleo del GRUB.CFG, para que el sistema instalado vea su
+    ; disco aunque arranque sin ACPI; y \SDHCI.TXT, también a la raíz
+    variable sdhci_op: arreglo [160] de byte
+    variable sdhci_txt: arreglo [601] de byte
+    ; (0.8.12b, el Acer One 10: lo instalado se quedaba parado en el escritorio,
+    ; con ACPI.BIN) lo que el núcleo le pasa a INSTALAR de su línea: «sinacpi»
+    ; (la entrada Instalar de la memoria lo lleva: lo instalado arranca sin
+    ; ACPI, y la otra entrada es la «CON ACPI») y «sin8042» (el equipo no
+    ; tiene teclado ni ratón PS/2: la entrada de emergencia no puede dejar el
+    ; USB sin tocar, que entonces no hay teclado)
+    variable mis_args: arreglo [200] de byte
+    variable hereda_sinacpi: bool
+    variable sin_8042: bool
+    variable hereda_registro: bool              ; (0.8.12b) «registro»: lo instalado deja C:\ARRANQUE.TXT
 
     ; ---- la FAT32 que se escribe ----
     variable por_cluster: nat32                 ; sectores por cluster
@@ -112,7 +128,7 @@ módulo Instala
     variable trozo: puntero a byte              ; TROZO octetos (memoria pedida al núcleo)
     variable fecha, hora: nat32
     variable hecho, por_hacer: nat32            ; (la barra) los sectores escritos y los que hay que escribir
-    variable cfg: arreglo [4096] de byte        ; GRUB.CFG
+    variable cfg: arreglo [8192] de byte        ; GRUB.CFG ((UEFI) con las entradas de las dos maneras)
     variable es_cd: bool                        ; se instala desde el CD (MEDIO.TXT), no de la memoria USB
     variable ln: arreglo [200] de byte
     variable dd: arreglo [6] de nat32
@@ -169,17 +185,7 @@ módulo Instala
         fin
     fin
 
-    ; el tamaño de n sectores, para enseñarlo, en t («1500 MB», «120 GB»)
-    función tamaño_de(sectores: nat32, t: puntero a byte)
-        variable d: arreglo [1] de nat32
-        d[0] := sectores div 2048
-        si d[0] >= 20480 entonces
-            d[0] := d[0] div 1024
-            formatear(t, 16, "%u GB", d)
-        sino
-            formatear(t, 16, "%u MB", d)
-        fin
-    fin
+    ; (el tamaño de n sectores, para enseñarlo, es tamaño_de, de particiones.cas)
 
     ; se acaba: el equipo se reinicia (y si no se deja, el programa acaba)
     función fuera()
@@ -222,7 +228,7 @@ módulo Instala
         pantalla("Ayuda")
         pon(3, 6, AZUL, "Este programa instala Hispa-Pentium en un disco duro de este equipo,")
         si es_cd entonces pon(3, 7, AZUL, "para arrancarlo luego sin el CD.") sino pon(3, 7, AZUL, "para arrancarlo luego sin la memoria USB.") fin
-        pon(3, 9, AZUL, "\x07 Solo se ofrecen los discos de dentro del equipo (IDE y SATA). La")
+        pon(3, 9, AZUL, "\x07 Solo se ofrecen los discos de dentro (IDE, SATA, eMMC) y las SD. La")
         si es_cd entonces pon(3, 10, AZUL, "  memorias USB no se tocan nunca.") sino pon(3, 10, AZUL, "  memoria USB de arranque no se toca nunca.") fin
         pon(3, 11, AZUL, "\x07 Si el disco tiene espacio sin usar (sin partición), Hispa-Pentium se")
         pon(3, 12, AZUL, "  puede instalar ahí, en una partición nueva, sin tocar lo que hay.")
@@ -240,193 +246,14 @@ módulo Instala
     ; -------------------------------------------------------------------------
     ;  Los discos y sus particiones
     ; -------------------------------------------------------------------------
-    función palabra32(p: puntero a byte): nat32
-        devolver p[0] ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
-    fin
+    ; (palabra32, pon32, pon16, nombre_clase, clase_gpt, analiza y
+    ; nombre_medio: los de particiones.cas, los mismos de Mi equipo)
 
-    función pon32(p: puntero a byte, v: nat32)
-        p[0] := v yb 0xFF
-        p[1] := (v >> 8) yb 0xFF
-        p[2] := (v >> 16) yb 0xFF
-        p[3] := (v >> 24) yb 0xFF
-    fin
-
-    función pon16(p: puntero a byte, v: nat32)
-        p[0] := v yb 0xFF
-        p[1] := (v >> 8) yb 0xFF
-    fin
-
-    ; cómo se llama una clase de partición
-    función nombre_clase(c: nat32): puntero a byte
-        según c
-            caso 0x01: devolver "FAT12"
-            caso 0x04, 0x06, 0x0E: devolver "FAT16"
-            caso 0x0B, 0x0C: devolver "FAT32"
-            caso 0x07: devolver "NTFS o exFAT (Windows)"
-            caso 0x05, 0x0F, 0x85: devolver "extendida (con unidades lógicas)"
-            caso 0x27: devolver "recuperación de Windows"
-            caso 0x82: devolver "Linux (intercambio)"
-            caso 0x83: devolver "Linux"
-            caso 0x8E: devolver "Linux (LVM)"
-            caso 0xA5, 0xA6, 0xA9: devolver "BSD"
-            caso 0xAF: devolver "Mac OS"
-            caso 0xEF: devolver "arranque EFI"
-            caso 0xEE: devolver "tabla GPT"
-            caso 0x100: devolver "reservada de Windows"
-            caso 0x101: devolver "arranque de GRUB"
-        fin
-        devolver "de otra clase"
-    fin
-
-    ; la clase de una partición de una tabla GPT (por el principio de su
-    ; identificador), traducida a las del MBR
-    función clase_gpt(g: nat32): nat32
-        según g
-            caso 0xC12A7328: devolver 0xEF
-            caso 0xEBD0A0A2: devolver 0x07
-            caso 0xE3C9E316: devolver 0x100
-            caso 0xDE94BBA4: devolver 0x27
-            caso 0x0FC63DAF: devolver 0x83
-            caso 0x0657FD6D: devolver 0x82
-            caso 0xE6D6D379: devolver 0x8E
-            caso 0x21686148: devolver 0x101
-            caso 0x48465300, 0x7C3457EF: devolver 0xAF
-        fin
-        devolver 0xFF
-    fin
-
-    función añade_parte(inicio: nat32, sectores: nat32, clase: nat32, activa: bool)
-        si n_partes >= MAX_PARTES entonces devolver fin
-        partes[n_partes].inicio := inicio
-        partes[n_partes].sectores := sectores
-        partes[n_partes].clase := clase
-        partes[n_partes].activa := activa
-        n_partes := n_partes + 1
-    fin
-
-    ; las particiones de una tabla GPT
-    función mira_gpt(d: nat32)
-        variable lba, cuántas, mide, n, i, primero, último: nat32
-        variable e: puntero a byte
-        si no leer_disco(d, 1, 1, trozo) entonces devolver fin
-        si palabra32((trozo)) <> 0x20494645 o palabra32((trozo + 4)) <> 0x54524150 entonces devolver fin
-        lba := palabra32((trozo + 72))
-        cuántas := palabra32((trozo + 80))
-        mide := palabra32((trozo + 84))
-        si mide < 128 o mide > 512 o 512 mod mide <> 0 o palabra32((trozo + 76)) <> 0 entonces devolver fin
-        si cuántas > 128 entonces cuántas := 128 fin
-        n := 0
-        mientras n < cuántas hacer
-            i := n mod (512 div mide)
-            si i = 0 entonces
-                si no leer_disco(d, lba + n div (512 div mide), 1, trozo) entonces devolver fin
-            fin
-            e := (trozo + i * mide)
-            si palabra32(e) <> 0 o palabra32(e + 4) <> 0 o palabra32(e + 8) <> 0 o palabra32(e + 12) <> 0 entonces
-                primero := palabra32(e + 32)
-                último := palabra32(e + 40)
-                si palabra32(e + 36) <> 0 o palabra32(e + 44) <> 0 entonces último := 0xFFFFFFFE fin
-                añade_parte(primero, último - primero + 1, clase_gpt(palabra32(e)), falso)
-            fin
-            n := n + 1
-        fin
-    fin
-
-    ; mira el disco d: su tabla de particiones (en «partes», por orden de
-    ; sitio en el disco), si está en blanco, y su mayor trozo sin usar
-    función analiza(d: nat32)
-        variable i, j, c, ini, n, cursor, fin_, total: nat32
-        variable p: Parte
-        variable cero: bool
-        n_partes := 0
-        es_gpt := falso
-        en_blanco := falso
-        sin_tabla := falso
-        hueco_inicio := 0
-        hueco_sectores := 0
-        ranura := 4
-        primera_parte := 0xFFFFFFFF
-        si no leer_disco(d, 0, 1, mbr) entonces
-            sin_tabla := cierto
-            devolver
-        fin
-        cero := cierto
-        para i desde 0 hasta 511 hacer
-            si mbr[i] <> 0 entonces cero := falso fin
-        fin
-        total := info[d].sectores
-        si cero entonces
-            en_blanco := cierto
-        sino si mbr[510] <> 0x55 o mbr[511] <> 0xAA o (mbr[0] = 0xEB y mbr[11] = 0 y mbr[12] = 2 y mbr[21] >= 0xF0) entonces
-            ; sin tabla: otra cosa, o un volumen que ocupa el disco entero
-            sin_tabla := cierto
-        sino
-            para i desde 0 hasta 3 hacer
-                c := mbr[446 + i * 16 + 4]
-                ini := palabra32(dirección(mbr[446 + i * 16 + 8]))
-                n := palabra32(dirección(mbr[446 + i * 16 + 12]))
-                si c = 0 o n = 0 entonces
-                    si ranura = 4 entonces ranura := i fin
-                sino si c = 0xEE entonces
-                    es_gpt := cierto
-                sino
-                    añade_parte(ini, n, c, mbr[446 + i * 16] = 0x80)
-                fin
-            fin
-            si es_gpt entonces
-                n_partes := 0
-                mira_gpt(d)
-            fin
-        fin
-        ; por orden de sitio
-        para i desde 1 hasta n_partes hacer
-            para j desde 1 hasta n_partes - 1 hacer
-                si partes[j].inicio < partes[j - 1].inicio entonces
-                    p.inicio := partes[j].inicio
-                    p.sectores := partes[j].sectores
-                    p.clase := partes[j].clase
-                    p.activa := partes[j].activa
-                    partes[j].inicio := partes[j - 1].inicio
-                    partes[j].sectores := partes[j - 1].sectores
-                    partes[j].clase := partes[j - 1].clase
-                    partes[j].activa := partes[j - 1].activa
-                    partes[j - 1].inicio := p.inicio
-                    partes[j - 1].sectores := p.sectores
-                    partes[j - 1].clase := p.clase
-                    partes[j - 1].activa := p.activa
-                fin
-            fin
-        fin
-        si n_partes > 0 entonces primera_parte := partes[0].inicio fin
-        ; el mayor trozo sin usar (de 1 MB en adelante, a megas enteros)
-        si total < ALINEA * 2 entonces devolver fin
-        cursor := ALINEA
-        para i desde 0 hasta n_partes hacer
-            si i < n_partes entonces fin_ := partes[i].inicio sino fin_ := total fin
-            si fin_ > total entonces fin_ := total fin                      ; (una tabla que se sale del disco)
-            si es_gpt y i = n_partes entonces fin_ := total - ALINEA fin    ; (al final va la copia de la tabla)
-            fin_ := fin_ - fin_ mod ALINEA
-            si fin_ > cursor y fin_ - cursor > hueco_sectores entonces
-                hueco_inicio := cursor
-                hueco_sectores := fin_ - cursor
-            fin
-            si i < n_partes entonces
-                fin_ := partes[i].inicio + partes[i].sectores
-                si fin_ < partes[i].inicio entonces fin_ := 0xFFFFF800 fin
-                fin_ := redondear(fin_, ALINEA)
-                si fin_ > cursor entonces cursor := fin_ fin
-            fin
-        fin
+    ; mira el disco d (analiza): su tabla, si está en blanco y su mayor trozo
+    ; sin usar (hasta 32 GB: una FAT32 mayor tarda mucho en repasarse)
+    función analiza_disco(d: nat32)
+        analiza(d, info[d].sectores)
         si hueco_sectores > MAX_SECTORES entonces hueco_sectores := MAX_SECTORES fin
-    fin
-
-    función nombre_medio(c: nat32): puntero a byte
-        según c
-            caso MEDIO_IDE: devolver "IDE"
-            caso MEDIO_SATA: devolver "SATA"
-            caso MEDIO_USB: devolver "USB"
-        fin
-        devolver "?"
     fin
 
     ; busca los discos. Los que se ofrecen: los de dentro en los que el
@@ -482,13 +309,13 @@ módulo Instala
         si n_candidatos = 0 entonces
             recuadro(8, 8, ROJO)
             pon(11, 10, ROJO, "No se ha encontrado ningún disco duro en este equipo")
-            pon(11, 11, ROJO, "(IDE o SATA) en el que se pueda instalar.")
+            pon(11, 11, ROJO, "(IDE, SATA o eMMC) ni tarjeta SD en el que se pueda instalar.")
             si es_cd entonces pon(11, 13, ROJO, "(Solo se instala arrancando del CD con su") sino pon(11, 13, ROJO, "(Solo se instala arrancando de la memoria USB con su") fin
             pon(11, 14, ROJO, "entrada «Instalar Hispa-Pentium en el disco duro».)")
         fin
         para k desde 1 hasta n_candidatos hacer
             d := candidatos[k - 1]
-            analiza(d)
+            analiza_disco(d)
             si f < 21 entonces
                 color := BLANCO
                 si k - 1 = elegido entonces color := ELEGIDO fin
@@ -500,6 +327,14 @@ módulo Instala
                 letras_en(3, f, color, ' ', 74)
                 ponf(4, f, color, "Disco %u   %-4s  %-40s %10s")
                 f := f + 1
+                ; (SDHCI) lo que es cada uno, en las tabletas
+                si f < 21 y info[d].clase = MEDIO_SD entonces
+                    pon(8, f, AZUL, "(tarjeta SD: se puede instalar aquí sin tocar el eMMC)")
+                    f := f + 1
+                sino si f < 21 y info[d].clase = MEDIO_EMMC entonces
+                    pon(8, f, AMARILLO, "(eMMC: el disco de dentro de la tableta; suele llevar Windows)")
+                    f := f + 1
+                fin
             fin
             hasta_ := n_partes
             si hasta_ > 5 entonces hasta_ := 5 fin
@@ -558,8 +393,13 @@ módulo Instala
 
     ; elegir el disco. Da su número.
     función elige_disco(): nat32
-        variable c, elegido: nat32
+        variable c, elegido, k: nat32
         elegido := 0
+        ; (SDHCI) si hay una tarjeta SD, la primera elegida: en las tabletas
+        ; es donde se instala sin tocar el eMMC (con Windows)
+        para k desde 1 hasta n_candidatos hacer
+            si info[candidatos[k - 1]].clase = MEDIO_SD y elegido = 0 y info[candidatos[0]].clase <> MEDIO_SD entonces elegido := k - 1 fin
+        fin
         mientras cierto hacer
             pinta_discos(elegido)
             al_serie("instalar: elegir disco\n")
@@ -605,6 +445,10 @@ módulo Instala
             pon(11, 12, ROJO, "Lo que tenga, sea lo que sea, se pierde")
         fin
         pon(11, 13, ROJO, "para siempre. No se puede deshacer.")
+        si info[disco].clase = MEDIO_EMMC entonces
+            pon(11, 15, ROJO, "Es el eMMC de la tableta: si lleva Windows, Windows")
+            pon(11, 16, ROJO, "se borra y no vuelve a arrancar.")
+        fin
         pon(3, 18, AZUL, "Si está seguro, pulse S. Para volver sin tocar nada, pulse ESC.")
         pie("S=Sí, borrar el disco   ESC=Volver (no se toca nada)   F3=Salir")
         al_serie("instalar: confirmar borrar (1)\n")
@@ -650,14 +494,48 @@ módulo Instala
         devolver iguales(palabra_, "BORRAR")
     fin
 
+    ; (SDHCI) se ha elegido el eMMC (el disco de dentro de una tableta, el
+    ; de Windows): se avisa y se pide una S. Cierto si se confirma.
+    función confirma_emmc(): bool
+        variable c: nat32
+        variable t: arreglo [16] de byte
+        tamaño_de(info[disco].sectores, t)
+        pantalla("Instalar en el eMMC de la tableta")
+        recuadro(6, 11, ROJO)
+        pon(11, 8, ROJO, "ATENCION: ha elegido el eMMC, el disco de dentro de la")
+        pon(11, 9, ROJO, "tableta, donde suele estar Windows:")
+        dd[0] := nat32(dirección(info[disco].modelo[0]))
+        dd[1] := nat32(dirección(t[0]))
+        ponf(13, 11, ROJO, "eMMC  %-34s %s")
+        pon(11, 13, ROJO, "Si lo que quiere es no tocar Windows, vuelva con ESC")
+        pon(11, 14, ROJO, "y elija la tarjeta SD.")
+        pon(3, 19, AZUL, "Para seguir con el eMMC, pulse S (aún no se escribe nada).")
+        pie("S=Sí, seguir con el eMMC   ESC=Volver (no se toca nada)   F3=Salir")
+        al_serie("instalar: confirmar eMMC\n")
+        mientras cierto hacer
+            c := tecla()
+            si c = 27 o c = 'n' o c = 'N' entonces devolver falso fin
+            si c = TECLA_F3 entonces
+                quiere_salir()
+                devolver falso
+            fin
+            si c = 's' o c = 'S' entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; qué hacer con el disco elegido. Cierto si se sigue (queda dicho en
     ; borrar_todo, p_inicio y p_sectores); falso para volver a elegir disco.
     función elige_sitio(): bool
         variable c, elegida, opciones, f, total: nat32
         variable t: arreglo [16] de byte
         variable libre_vale, arranque_cabe: bool
+        ; (SDHCI) el eMMC de una tableta: antes de nada, que se confirme
+        si info[disco].clase = MEDIO_EMMC entonces
+            si no confirma_emmc() entonces devolver falso fin
+        fin
         mientras cierto hacer
-            analiza(disco)
+            analiza_disco(disco)
             total := info[disco].sectores
             si total < MIN_MB * 2048 + ALINEA entonces
                 pantalla("El disco es demasiado pequeño")
@@ -781,6 +659,7 @@ módulo Instala
             sino
                 pon(3, 14, AZUL, "Arranque:   el de Hispa-Pentium (GRUB), en este disco")
             fin
+            si con_uefi() entonces pon(3, 16, AZUL, "            (arranca por la BIOS y por UEFI: \\EFI\\BOOT)") fin
             pon(3, 18, BLANCO, "Al pulsar INTRO se empieza a escribir en el disco.")
             pie("INTRO=Instalar   ESC=Volver   F3=Salir")
             al_serie("instalar: todo listo\n")
@@ -934,7 +813,7 @@ módulo Instala
     ; copia un archivo de la unidad del sistema a HISPA, a la raíz o a otra carpeta
     función copia_archivo(i: nat32, dónde: nat32)
         variable m, mide, c, lba, n, k, sectores, queda, leídos: nat32
-        m := abrir(nombres[i])
+        m := abrir(ruta_de(i))
         si es_error(m) entonces fallo("No se puede leer uno de los archivos del sistema:", nombres[i]) fin
         mide := tamaños[i]
         sectores := (mide + 511) div 512
@@ -971,64 +850,19 @@ módulo Instala
         fin
     fin
 
-    ; el sector de arranque de la partición (no arranca: lo dice)
-    función sector_arranque(s: puntero a byte)
-        variable i: nat32
-        variable aviso: puntero a byte
-        variable código: puntero a byte
-        llenar(s, 512, 0)
-        s[0] := 0xEB
-        s[1] := 0x58
-        s[2] := 0x90
-        copiar_memoria(s + 3, "HISPAPEN", 8)
-        pon16(s + 11, 512)
-        s[13] := por_cluster
-        pon16(s + 14, RESERVADOS)
-        s[16] := 2
-        s[21] := 0xF8
-        pon16(s + 24, 63)
-        pon16(s + 26, 255)
-        pon32(s + 28, p_inicio)
-        pon32(s + 32, p_sectores)
-        pon32(s + 36, fat_sectores)
-        pon32(s + 44, 2)
-        pon16(s + 48, 1)
-        pon16(s + 50, 6)
-        s[64] := 0x80
-        s[66] := 0x29
-        pon32(s + 67, tics() xob (fecha << 16) xob hora)
-        copiar_memoria(s + 71, "HISPA      ", 11)
-        copiar_memoria(s + 82, "FAT32   ", 8)
-        ; (si se arranca de la partición y no del disco: un aviso, una
-        ; tecla y a probar con otro disco)
-        código := "\x0E\x1F\xBE\x77\x7C\xAC\x22\xC0\x74\x0B\x56\xB4\x0E\xBB\x07\x00\xCD\x10\x5E\xEB\xF0\x32\xE4\xCD\x16\xCD\x19\xEB\xFE"
-        copiar_memoria(s + 90, código, 29)
-        aviso := "Esta particion es la unidad de Hispa-Pentium: se arranca desde el disco.\r\nPulse una tecla...\r\n"
-        i := 0
-        mientras aviso[i] <> 0 hacer
-            s[119 + i] := aviso[i]
-            i := i + 1
-        fin
-        s[510] := 0x55
-        s[511] := 0xAA
+    ; el sector de arranque de la partición (no arranca: lo dice; el de
+    ; particiones.cas, con la medida de mide_fat)
+    función arranque_de_la_parte(s: puntero a byte)
+        sector_arranque(s, p_inicio, p_sectores, tics() xob (fecha << 16) xob hora, "HISPA      ", "Esta particion es la unidad de Hispa-Pentium: se arranca desde el disco.\r\nPulse una tecla...\r\n")
     fin
 
     ; calcula la FAT32 de la partición (p_sectores)
     función mide_fat()
-        variable megas: nat32
-        megas := p_sectores div 2048
-        si megas <= 260 entonces
-            por_cluster := 1
-        sino si megas <= 8192 entonces
-            por_cluster := 8
-        sino si megas <= 16384 entonces
-            por_cluster := 16
-        sino
-            por_cluster := 32
-        fin
-        fat_sectores := (p_sectores - RESERVADOS + 2 * por_cluster + 128 * por_cluster + 1) div (128 * por_cluster + 2)
-        datos_inicio := RESERVADOS + 2 * fat_sectores
-        clusters := (p_sectores - datos_inicio) div por_cluster
+        mide_fat32(p_sectores)                  ; (particiones.cas: la misma cuenta de siempre)
+        por_cluster := f_por_cluster
+        fat_sectores := f_fat_sectores
+        datos_inicio := f_datos_inicio
+        clusters := f_clusters
         carpeta_octetos := 4096
         si por_cluster * 512 > carpeta_octetos entonces carpeta_octetos := por_cluster * 512 fin
         carpeta_clusters := carpeta_octetos div (por_cluster * 512)
@@ -1038,13 +872,76 @@ módulo Instala
     ;  El arranque: GRUB.CFG
     ; -------------------------------------------------------------------------
     función cfg_más(t: puntero a byte)
-        si longitud(cfg) + longitud(t) + 1 < 4096 entonces concatenar(cfg, t) fin
+        si longitud(cfg) + longitud(t) + 1 < 8192 entonces concatenar(cfg, t) fin
+    fin
+
+    ; ¿se instala también el arranque por UEFI? (si vienen BOOTX64.EFI o
+    ; BOOTIA32.EFI, que van a \EFI\BOOT)
+    función con_uefi(): bool
+        variable i: nat32
+        para i desde 1 hasta n_archivos hacer
+            si iguales(nombres[i - 1], "BOOTX64.EFI") o iguales(nombres[i - 1], "BOOTIA32.EFI") entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; los «module» del sistema (los programas y LEEME.TXT), con «module» o
+    ; (UEFI) «module2»
+    función cfg_módulos(orden: puntero a byte)
+        variable i: nat32
+        para i desde 1 hasta n_archivos hacer
+            si destinos[i - 1] = A_HISPA y ((acaba_en(nombres[i - 1], "BIN") y no iguales(nombres[i - 1], "NUCLEO.BIN") y no iguales(nombres[i - 1], "INSTALAR.BIN") y no iguales(nombres[i - 1], "ASISTE.BIN")) o iguales(nombres[i - 1], "LEEME.TXT")) entonces
+                cfg_más(orden)
+                cfg_más(" /HISPA/")
+                cfg_más(nombres[i - 1])
+                cfg_más(" ")
+                cfg_más(nombres[i - 1])
+                cfg_más("\n")
+            fin
+        fin
     fin
 
     función acaba_en(t: puntero a byte, ext: puntero a byte): bool
         variable n: nat32
         n := longitud(t)
         devolver n > 4 y t[n - 4] = '.' y t[n - 3] = ext[0] y t[n - 2] = ext[1] y t[n - 1] = ext[2]
+    fin
+
+    ; (0.8.12b) lo que llevan las entradas del menú instalado: con
+    ; «sinacpi» heredado, la primera va sin ACPI y la segunda es la «CON
+    ; ACPI»; si no, al revés (la segunda, «SIN ACPI», para el equipo que se
+    ; queda parado con ACPI.BIN). Las dos, con el USB (teclado y ratón)
+    función escritorio_args(): puntero a byte
+        si hereda_sinacpi entonces devolver "escritorio escritura sinacpi" fin
+        devolver "escritorio escritura"
+    fin
+
+    función otro_acpi_args(): puntero a byte
+        si hereda_sinacpi entonces devolver "escritorio escritura" fin
+        devolver "escritorio escritura sinacpi"
+    fin
+
+    función rótulo_otro_acpi(): puntero a byte
+        si hereda_sinacpi entonces devolver "menuentry \"Hispa-Pentium CON ACPI (apagar de verdad y la bateria; en este equipo puede quedarse parado)\" {\n" fin
+        devolver "menuentry \"Hispa-Pentium SIN ACPI (si se queda parado al arrancar o en el escritorio)\" {\n"
+    fin
+
+    función órdenes_args(): puntero a byte
+        si hereda_sinacpi entonces devolver "ordenes escritura sinacpi" fin
+        devolver "ordenes escritura"
+    fin
+
+    ; la de emergencia: sin los discos, la red ni ACPI; y sin el USB, salvo
+    ; en un equipo sin 8042 (el Acer One 10: su teclado y su touchpad son USB,
+    ; y sin USB no habría con qué manejarlo)
+    función emergencia_args(): puntero a byte
+        si sin_8042 entonces devolver "escritorio sindisco sinred sinacpi" fin
+        devolver "escritorio sindisco sinusb sinred sinacpi"
+    fin
+
+    función rótulo_emergencia(): puntero a byte
+        si sin_8042 entonces devolver "menuentry \"Hispa-Pentium de emergencia: sin tocar los discos, la red ni ACPI (el teclado y el raton, por USB) (800 x 600)\" {\n" fin
+        devolver "menuentry \"Hispa-Pentium de emergencia: sin tocar los discos, el USB, la red ni ACPI (800 x 600)\" {\n"
     fin
 
     ; el menú de arranque del disco. El asistente del primer arranque cambia
@@ -1058,19 +955,55 @@ módulo Instala
         cfg_más("set modo=800x600x32,800x600,auto\n")
         si otra <> 0 entonces cfg_más("set timeout=8\n") sino cfg_más("set timeout=3\n") fin
         cfg_más("set default=0\n")
-        cfg_más("menuentry \"Hispa-Pentium\" {\n  multiboot /HISPA/NUCLEO.BIN escritorio escritura\n  set gfxpayload=$modo\n  boot\n}\n")
-        cfg_más("menuentry \"Hispa-Pentium: el interprete de ordenes (modo texto)\" {\n  multiboot /HISPA/NUCLEO.BIN ordenes escritura\n  set gfxpayload=text\n  boot\n}\n")
-        cfg_más("menuentry \"Hispa-Pentium de emergencia: sin tocar los discos, el USB, la red ni ACPI (800 x 600)\" {\n  multiboot /HISPA/NUCLEO.BIN escritorio sindisco sinusb sinred sinacpi\n")
-        para i desde 1 hasta n_archivos hacer
-            si destinos[i - 1] = A_HISPA y ((acaba_en(nombres[i - 1], "BIN") y no iguales(nombres[i - 1], "NUCLEO.BIN") y no iguales(nombres[i - 1], "INSTALAR.BIN") y no iguales(nombres[i - 1], "ASISTE.BIN")) o iguales(nombres[i - 1], "LEEME.TXT")) entonces
-                cfg_más("  module /HISPA/")
-                cfg_más(nombres[i - 1])
-                cfg_más(" ")
-                cfg_más(nombres[i - 1])
-                cfg_más("\n")
-            fin
+        si con_uefi() entonces
+            ; (UEFI) el mismo menú arrancado por UEFI (\EFI\BOOT\BOOTIA32.EFI o
+            ; BOOTX64.EFI: las tabletas Bay Trail, desde la tarjeta SD): el
+            ; núcleo, por multiboot2, y la pantalla del firmware (GOP)
+            cfg_más("# (UEFI) arrancado por UEFI (\\EFI\\BOOT): multiboot2 y la pantalla del firmware (GOP)\n")
+            cfg_más("if [ \"$grub_platform\" = efi ]; then\n  insmod efi_gop\n  insmod efi_uga\nfi\n")
+            cfg_más("menuentry \"Hispa-Pentium\" {\n  if [ \"$grub_platform\" = efi ]; then\n")
+            cfg_núcleo("    multiboot2", escritorio_args())
+            cfg_más("  else\n")
+            cfg_núcleo("    multiboot", escritorio_args())
+            cfg_más("  fi\n  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_más(rótulo_otro_acpi())
+            cfg_más("  if [ \"$grub_platform\" = efi ]; then\n")
+            cfg_núcleo("    multiboot2", otro_acpi_args())
+            cfg_más("  else\n")
+            cfg_núcleo("    multiboot", otro_acpi_args())
+            cfg_más("  fi\n  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_más("menuentry \"Hispa-Pentium: el interprete de ordenes (modo texto)\" {\n  if [ \"$grub_platform\" = efi ]; then\n")
+            cfg_núcleo("    multiboot2", órdenes_args())
+            cfg_más("    set gfxpayload=auto\n  else\n")
+            cfg_núcleo("    multiboot", órdenes_args())
+            cfg_más("    set gfxpayload=text\n  fi\n  boot\n}\n")
+            cfg_más(rótulo_emergencia())
+            cfg_más("  if [ \"$grub_platform\" = efi ]; then\n    multiboot2 /HISPA/NUCLEO.BIN ")
+            cfg_más(emergencia_args())
+            cfg_más("\n")
+            cfg_módulos("    module2")
+            cfg_más("    set gfxpayload=auto\n  else\n    multiboot /HISPA/NUCLEO.BIN ")
+            cfg_más(emergencia_args())
+            cfg_más("\n")
+            cfg_módulos("    module")
+            cfg_más("  fi\n  boot\n}\n")
+        sino
+            cfg_más("menuentry \"Hispa-Pentium\" {\n")
+            cfg_núcleo("  multiboot", escritorio_args())
+            cfg_más("  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_más(rótulo_otro_acpi())
+            cfg_núcleo("  multiboot", otro_acpi_args())
+            cfg_más("  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_más("menuentry \"Hispa-Pentium: el interprete de ordenes (modo texto)\" {\n")
+            cfg_núcleo("  multiboot", órdenes_args())
+            cfg_más("  set gfxpayload=text\n  boot\n}\n")
+            cfg_más(rótulo_emergencia())
+            cfg_más("  multiboot /HISPA/NUCLEO.BIN ")
+            cfg_más(emergencia_args())
+            cfg_más("\n")
+            cfg_módulos("  module")
+            cfg_más("  boot\n}\n")
         fin
-        cfg_más("  boot\n}\n")
         si otra <> 0 entonces
             dd[0] := otra
             dd[1] := otra
@@ -1086,8 +1019,26 @@ módulo Instala
     ; (una línea «ARCHIVO.EXT=CARPETA»; la carpeta, de hasta 8 letras, en la
     ; raíz; o «HISPA\CARPETA», dentro de \HISPA: los registros de lo
     ; instalado, que van a \HISPA\PAQUETES)
+    ; (SDHCI, UEFI) la otra carpeta de ese nombre (con su padre: EN_RAÍZ, o
+    ; el número de otra), apuntada si no lo estaba. Da su número (EN_RAÍZ:
+    ; no caben más)
+    función otra_de(cuál: puntero a byte, padre: nat32): nat32
+        variable k: nat32
+        para k desde 1 hasta n_otras hacer
+            si iguales(otras[k - 1], cuál) entonces devolver k - 1 fin
+        fin
+        si n_otras >= MAX_OTRAS entonces devolver EN_RAÍZ fin
+        otras_dir[n_otras] := más_memoria(32768)
+        si otras_dir[n_otras] = nulo entonces devolver EN_RAÍZ fin
+        Textos32.copiar(otras[n_otras], cuál)
+        otras_en_hispa[n_otras] := empieza_por(cuál, "HISPA\\")
+        otras_padre[n_otras] := padre
+        n_otras := n_otras + 1
+        devolver n_otras - 1
+    fin
+
     función destino_de(nombre: puntero a byte): nat32
-        variable i, j, k: nat32
+        variable i, j, k, padre: nat32
         variable cuál: arreglo [16] de byte
         i := 0
         mientras mapa[i] <> 0 hacer
@@ -1103,22 +1054,24 @@ módulo Instala
                 fin
                 cuál[j] := 0
                 si j = 0 o iguales(cuál, "HISPA") entonces devolver A_HISPA fin
-                ; (de más de 8 letras, solo «HISPA\CARPETA»)
+                ; (de más de 8 letras, solo «HISPA\CARPETA» o (UEFI) «CARPETA\OTRA»,
+                ; de hasta 8 cada una: \EFI\BOOT)
+                padre := EN_RAÍZ
                 si empieza_por(cuál, "HISPA\\") entonces
                     si j = 6 o j > 14 entonces devolver A_HISPA fin
+                sino si buscar_car(cuál, '\\') <> nulo entonces
+                    k := nat32(buscar_car(cuál, '\\')) - nat32(dirección(cuál[0]))
+                    si k = 0 o k > 8 o j - k - 1 = 0 o j - k - 1 > 8 entonces devolver A_HISPA fin
+                    cuál[k] := 0
+                    padre := otra_de(cuál, EN_RAÍZ)
+                    cuál[k] := '\\'
+                    si padre = EN_RAÍZ entonces devolver A_HISPA fin
                 sino si j > 8 entonces
                     devolver A_HISPA
                 fin
-                para k desde 1 hasta n_otras hacer
-                    si iguales(otras[k - 1], cuál) entonces devolver A_OTRA + k - 1 fin
-                fin
-                si n_otras >= MAX_OTRAS entonces devolver A_HISPA fin
-                otras_dir[n_otras] := más_memoria(32768)
-                si otras_dir[n_otras] = nulo entonces devolver A_HISPA fin
-                Textos32.copiar(otras[n_otras], cuál)
-                otras_en_hispa[n_otras] := empieza_por(cuál, "HISPA\\")
-                n_otras := n_otras + 1
-                devolver A_OTRA + n_otras - 1
+                k := otra_de(cuál, padre)
+                si k = EN_RAÍZ entonces devolver A_HISPA fin
+                devolver A_OTRA + k
             fin
             mientras mapa[i] <> 0 y mapa[i] <> '\n' hacer i := i + 1 fin
             si mapa[i] = '\n' entonces i := i + 1 fin
@@ -1127,7 +1080,7 @@ módulo Instala
     fin
 
     función busca_archivos()
-        variable m, i: nat32
+        variable m, i, n: nat32
         variable e: Entrada
         variable hay_núcleo, hay_boot, hay_core, hay_órdenes, hay_mapa: bool
         n_archivos := 0
@@ -1142,6 +1095,7 @@ módulo Instala
             si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 entonces
                 para i desde 0 hasta 12 hacer nombres[n_archivos][i] := mayúscula(e.nombre[i]) fin
                 tamaños[n_archivos] := e.tamaño
+                orígenes[n_archivos] := DE_SISTEMA
                 ; (CARPETAS.TXT no se instala: dice adónde van los demás)
                 si iguales(nombres[n_archivos], "CARPETAS.TXT") entonces
                     hay_mapa := cierto
@@ -1162,17 +1116,153 @@ módulo Instala
         ; (0.8.5) si no caben todos, no se instala a medias
         si n_archivos >= MAX_ARCHIVOS entonces fallo("Hay demasiados archivos que instalar.", "") fin
         cerrar(m)
+        de_la_memoria()                         ; (0.8.12b)
+        si n_archivos >= MAX_ARCHIVOS entonces fallo("Hay demasiados archivos que instalar.", "") fin
         mapa[0] := 0
         n_otras := 0
         si hay_mapa entonces
             i := lee_entero("CARPETAS.TXT", mapa, 4096)
             mapa[i] := 0
         fin
-        para i desde 1 hasta n_archivos hacer destinos[i - 1] := destino_de(nombres[i - 1]) fin
+        para i desde 1 hasta n_archivos hacer
+            destinos[i - 1] := destino_de(nombres[i - 1])
+            ; (0.8.12b) el firmware de X:\FIRMWARE, a \FIRMWARE
+            si orígenes[i - 1] = DE_X_FW entonces
+                n := otra_de("FIRMWARE", EN_RAÍZ)
+                si n <> EN_RAÍZ entonces destinos[i - 1] := A_OTRA + n fin
+            fin
+        fin
         dd[0] := n_archivos
         registra("instalar: %u archivos que instalar\n")
+        sdhci_op[0] := 0
+        para i desde 1 hasta n_archivos hacer
+            si iguales(nombres[i - 1], "SDHCI.TXT") entonces lee_sdhci(i - 1) fin
+        fin
+        ; (0.8.12b) sin \SDHCI.TXT, lo que diga la línea del cargador («sdhci=...»:
+        ; la entrada Instalar de la memoria del Acer One 10 lo lleva), para que
+        ; lo instalado vea su disco arrancando sin ACPI
+        si sdhci_op[0] = 0 entonces sdhci_de_la_línea() fin
         si no hay_núcleo o no hay_boot o no hay_core o no hay_órdenes o sectores_core = 0 o sectores_core > 2000 entonces
             fallo("Faltan los archivos del sistema que hay que instalar (NUCLEO.BIN,", "ORDENES.BIN, BOOT.IMG y CORE.IMG). Arranque de la memoria USB.")
+        fin
+    fin
+
+    ; (0.8.10) \SDHCI.TXT: sus líneas «DIRECCIÓN IRQ sd|emmc», a sdhci_op
+    función lee_sdhci(cuál: nat32)
+        variable n, i, k, b, c: nat32
+        variable t: arreglo [16] de byte
+        n := lee_entero(ruta_de(cuál), sdhci_txt, 600)
+        sdhci_txt[n] := 0
+        i := 0
+        mientras i < n hacer
+            ; el principio de una línea: ocho cifras hexadecimales y un espacio
+            k := 0
+            b := 0
+            mientras k < 8 y es_hex(sdhci_txt[i + k]) hacer k := k + 1 fin
+            si k = 8 y sdhci_txt[i + 8] = ' ' entonces
+                c := i + 9
+                mientras c < n y sdhci_txt[c] >= '0' y sdhci_txt[c] <= '9' hacer c := c + 1 fin
+                si longitud(sdhci_op) = 0 entonces concatenar(sdhci_op, " sdhci=") sino concatenar(sdhci_op, ",") fin
+                copiar_memoria(dirección(t[0]), dirección(sdhci_txt[i]), 8)
+                t[8] := 0
+                si sdhci_txt[c] = ' ' y sdhci_txt[c + 1] = 'e' entonces concatenar(t, ":e") fin
+                si longitud(sdhci_op) + longitud(t) < 150 entonces concatenar(sdhci_op, t) fin
+            fin
+            ; a la línea siguiente
+            mientras i < n y sdhci_txt[i] <> '\n' hacer i := i + 1 fin
+            i := i + 1
+        fin
+        si sdhci_op[0] <> 0 entonces
+            dd[0] := nat32(dirección(sdhci_op[1]))
+            registra("instalar: las controladoras SD/eMMC de \\SDHCI.TXT, en el GRUB.CFG: %s\n")
+        fin
+    fin
+
+    función es_hex(c: nat32): bool
+        devolver (c >= '0' y c <= '9') o (c >= 'A' y c <= 'F') o (c >= 'a' y c <= 'f')
+    fin
+
+    ; la línea del núcleo de una entrada: «orden /HISPA/NUCLEO.BIN args» y lo de \SDHCI.TXT
+    función cfg_núcleo(orden: puntero a byte, args: puntero a byte)
+        cfg_más(orden)
+        cfg_más(" /HISPA/NUCLEO.BIN ")
+        cfg_más(args)
+        si hereda_registro entonces cfg_más(" registro") fin
+        cfg_más(sdhci_op)
+        cfg_más("\n")
+    fin
+
+    ; (0.8.12b) «sdhci=...» de la línea del cargador, a sdhci_op
+    función sdhci_de_la_línea()
+        variable p: puntero a byte
+        variable k: nat32
+        p := buscar(mis_args, "sdhci=")
+        si p = nulo entonces devolver fin
+        Textos32.copiar(sdhci_op, " ")
+        k := 1
+        mientras k < 150 y p[k - 1] > ' ' hacer
+            sdhci_op[k] := p[k - 1]
+            k := k + 1
+        fin
+        sdhci_op[k] := 0
+        dd[0] := nat32(dirección(sdhci_op[1]))
+        registra("instalar: las controladoras SD/eMMC de la línea del cargador, en el GRUB.CFG: %s\n")
+    fin
+
+    ; (0.8.12b) la ruta de un archivo que se instala (de M:, o de la memoria X:)
+    función ruta_de(i: nat32): puntero a byte
+        si orígenes[i] = DE_SISTEMA entonces devolver dirección(nombres[i][0]) fin
+        si orígenes[i] = DE_X entonces Textos32.copiar(ruta_t, "X:\\") sino Textos32.copiar(ruta_t, "X:\\FIRMWARE\\") fin
+        concatenar(ruta_t, nombres[i])
+        devolver dirección(ruta_t[0])
+    fin
+
+    función ya_en_la_lista(nombre: puntero a byte): bool
+        variable i: nat32
+        para i desde 1 hasta n_archivos hacer
+            si iguales(nombres[i - 1], nombre) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; (0.8.12b, el Acer One 10) lo que hay en la memoria USB (X:) y el
+    ; cargador no trae: \SDHCI.TXT y \SDIO.TXT (lo aprende ahí un arranque
+    ; con ACPI; antes solo se instalaban si venían como módulo, y lo instalado
+    ; no veía su eMMC sin ACPI) y lo de X:\FIRMWARE (a C:\FIRMWARE: el Wi-Fi)
+    función de_la_memoria()
+        variable m, i: nat32
+        variable e: Entrada
+        si es_cd entonces devolver fin
+        m := abrir("X:\\")
+        si no es_error(m) entonces
+            mientras n_archivos < MAX_ARCHIVOS y entrada(m, e) hacer
+                si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 entonces
+                    para i desde 0 hasta 12 hacer nombres[n_archivos][i] := mayúscula(e.nombre[i]) fin
+                    si (iguales(nombres[n_archivos], "SDHCI.TXT") o iguales(nombres[n_archivos], "SDIO.TXT")) y no ya_en_la_lista(nombres[n_archivos]) entonces
+                        tamaños[n_archivos] := e.tamaño
+                        orígenes[n_archivos] := DE_X
+                        dd[0] := nat32(dirección(nombres[n_archivos][0]))
+                        registra("instalar: X:\\%s (lo aprendido en este equipo), también\n")
+                        n_archivos := n_archivos + 1
+                    fin
+                fin
+            fin
+            cerrar(m)
+        fin
+        m := abrir("X:\\FIRMWARE")
+        si no es_error(m) entonces
+            mientras n_archivos < MAX_ARCHIVOS y entrada(m, e) hacer
+                si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 entonces
+                    para i desde 0 hasta 12 hacer nombres[n_archivos][i] := mayúscula(e.nombre[i]) fin
+                    tamaños[n_archivos] := e.tamaño
+                    orígenes[n_archivos] := DE_X_FW
+                    dd[0] := nat32(dirección(nombres[n_archivos][0]))
+                    dd[1] := e.tamaño
+                    registra("instalar: X:\\FIRMWARE\\%s (%u octetos), a \\FIRMWARE\n")
+                    n_archivos := n_archivos + 1
+                fin
+            fin
+            cerrar(m)
         fin
     fin
 
@@ -1195,7 +1285,7 @@ módulo Instala
     ;  Instalar
     ; -------------------------------------------------------------------------
     función instala()
-        variable i, k, n, f, m: nat32
+        variable i, j, k, n, f, m: nat32
         variable e: puntero a byte
         variable t: arreglo [16] de byte
         pantalla("Instalando Hispa-Pentium")
@@ -1285,6 +1375,12 @@ módulo Instala
                 pon_entrada(dirección(carpeta[carpeta_n * 32]), dirección(otras[i - 1][6]), falso, 0x10, k, 0)
                 carpeta_n := carpeta_n + 1
                 pon_entrada(otras_dir[i - 1] + 32, "..         ", cierto, 0x10, hispa_cluster, 0)
+            sino si otras_padre[i - 1] <> EN_RAÍZ entonces
+                ; (UEFI) dentro de otra (\EFI\BOOT, en \EFI: ya hecha, va antes)
+                j := otras_padre[i - 1]
+                pon_entrada(otras_dir[j] + otras_n[j] * 32, dirección(otras[i - 1][longitud(otras[j]) + 1]), falso, 0x10, k, 0)
+                otras_n[j] := otras_n[j] + 1
+                pon_entrada(otras_dir[i - 1] + 32, "..         ", cierto, 0x10, otras_cluster[j], 0)
             sino
                 pon_entrada(dirección(raíz[raíz_n * 32]), otras[i - 1], falso, 0x10, k, 0)
                 raíz_n := raíz_n + 1
@@ -1305,6 +1401,10 @@ módulo Instala
             pon(10, 12, AZUL, nombres[i - 1])
             copia_archivo(i - 1, destinos[i - 1])
             si iguales(nombres[i - 1], "LEEME.TXT") entonces copia_archivo(i - 1, A_RAÍZ) fin
+            si iguales(nombres[i - 1], "SDHCI.TXT") y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin    ; (0.8.10)
+            ; (RTL8723BS, 0.8.12) y \SDIO.TXT (lo que aprendió ACPI.BIN del Wi-Fi
+            ; por SDIO): WIFI.BIN y el núcleo lo buscan en la raíz del sistema
+            si iguales(nombres[i - 1], "SDIO.TXT") y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
         fin
         letras_en(10, 12, AZUL, ' ', 60)
         haz_cfg()
@@ -1324,7 +1424,7 @@ módulo Instala
             k := k + i
         fin
         ; el sector de arranque y el de información, con sus copias
-        sector_arranque(trozo)
+        arranque_de_la_parte(trozo)
         e := (trozo + 512)
         llenar(e, 512, 0)
         pon32(e, 0x41615252)
@@ -1407,6 +1507,15 @@ módulo Instala
             cerrar(i)
         fin
         si es_cd entonces registra("instalar: desde el CD\n") fin
+        ; (0.8.12b) lo que hereda lo instalado de la línea del cargador (el núcleo)
+        mis_args[0] := 0
+        argumentos(mis_args, 80)
+        mis_args[79] := 0
+        hereda_sinacpi := buscar(mis_args, "sinacpi") <> nulo
+        sin_8042 := buscar(mis_args, "sin8042") <> nulo
+        hereda_registro := buscar(mis_args, "registro") <> nulo
+        si hereda_sinacpi entonces registra("instalar: «sinacpi» en la línea del cargador: lo instalado arranca sin ACPI (la segunda entrada, con ACPI)\n") fin
+        si sin_8042 entonces registra("instalar: el equipo no tiene 8042: la entrada de emergencia, con el USB (el teclado y el ratón)\n") fin
         bienvenida()
         busca_archivos()
         busca_discos()

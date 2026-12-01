@@ -507,6 +507,52 @@ con la imagen y un LEEME.TXT.
   (CASTEL64 entero, que lo llama). **Los martes y jueves de 16:30 a 21:00, nada
   pesado en el servidor** (el bingo).
 
+### Juntar cada versión de Hispa-Pentium (30/11/2026)
+
+`castel/nucleo32/` (y `wifi/`, `acpi/`, el compilador) es **uno solo para
+Pentium y para 64**: Hispa-64 no copia carpetas de Pentium, las junta con
+`git merge`. La primera junta (rama `h64-junta-pentium`) trajo la principal
+`hispados-0.9` con Hispa-Pentium 0.8.16 (b5e8f147) sobre la 0.13.2. Con cada
+versión nueva de Pentium, cuando ya está en `hispados-0.9`:
+
+1. Rama desde `hispa64` y `git merge <hispados-0.9>` (sin copiar nada a
+   mano). Solo va en un sentido: Pentium no recibe lo de 64.
+2. Los choques, entendiendo los dos lados: lo de 64 (`castel/nucleo64/`,
+   `docs/64/`, los modelos `núcleo64`/`hispa64`/`linux64` de `ccastel.py` y
+   del compilador, `so_hispa64.c`, `acpi/hispa64/`) queda como en `hispa64`;
+   lo de Pentium, 8086, 386 y 486, como en la principal. En un archivo de los
+   dos (`so.h`, `ccastel.py`, `wifi/nucleo/*`), las dos cosas. Si `hispa64`
+   trajo un archivo de una rama de Pentium (los add/add de `wifi/`), se
+   junta a tres bandas con esa rama como base (`git merge-file`).
+   Lo que no choca también puede romper: si Pentium pide algo nuevo a la
+   «máquina» de ACPI (`acpi/nucleo/nucleo.h`, las `mq_*`), va también en
+   `acpi/hispa64/maquina.c` (en la primera, `mq_traza_mem` y
+   `mq_traza_lee`, vacías). Si no, `acpi/hispa64/hacer.sh` no enlaza,
+   `hazlos.sh` sigue sin ACPICA64.BIN y lo dice la etapa 11 b de las pruebas
+   («no está ACPICA64.BIN en la unidad»): antes de la batería, compilar a mano
+   `acpi/hispa64/hacer.sh`, `programas/wifi/hazwifi.sh` y
+   `programas/hazventanas.sh`. Y al revés: lo que 64 cambie en lo común tiene
+   que seguir compilando en Pentium (en la primera, el `iwl_modelo` del
+   `Makefile`, el de `SOLO=intel`, no enlazaba sin `wifi/nucleo/sim.c`, que
+   la etapa 13 sí ponía en `nucleo64/pruebas.sh`).
+3. Los `.BIN` de Pentium, comparados: los de `nucleo32/sistema.sh` hechos con
+   la principal y con la rama (un `$W` con `f/` e `i/` y `. sistema.sh`)
+   tienen que salir iguales, salvo los que lleven código común que 64 haya
+   cambiado a propósito, y esa diferencia se apunta. En la primera, 13 de
+   171 distintos, todos explicados: `ACPI.BIN` (`acpi/nucleo/` preparado para
+   64 bits: `uptr`, el aviso débil `nucleo_aviso`, `bateria_arranca`),
+   `WIFI.BIN` (`radio_iwl.c`: la Intel 7265 de la etapa 13, que se conecta),
+   `PINTURA.BIN` (el cuadro «¿Guardar los cambios?», arreglado en 64) y los
+   `.PQI`, `.HPQ` y `CATALOGO.TXT` que los llevan.
+4. Pruebas: `castel/nucleo64/pruebas.sh` entera (con `nice`, sin `make -j`);
+   de Pentium, `SOLO=oficina`, `SOLO=paquetes` y `SOLO=consolas` de
+   `castel/pruebas.sh`, y los de lo que haya salido distinto en el paso 3
+   (en la primera: `acpi`, `wifi`, `intel` y `pintura`); un `SOLO` corto de
+   Hispa-8086 (`h8086/prueba/prueba.sh`).
+5. Las ramas de 64 que habían copiado algo de Pentium (`h64-juegos`,
+   `consolas/`) lo dejan de copiar: juntan `hispa64` y su copia desaparece en
+   la de la junta (si era igual, git no dice nada).
+
 ---
 
 ## 6. La etapa 0, hecha (23/11/2026)

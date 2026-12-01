@@ -169,10 +169,11 @@ la función existe.
 **AX=3369h**, DL = unidad (0 = A:) — qué es:
 
 - AL = 0 no existe, 1 disquete, 2 partición de un disco de la BIOS, 3 CD/DVD
-  (HSPCD), 4 de un controlador de soporte extraíble (HSPUSB), 5 de otro
-  controlador, 6 la C: reservada.
+  (HSPCD o HSPCDX), 4 de un controlador de soporte extraíble (HSPUSB), 5 de
+  otro controlador, 6 la C: reservada.
 - AH: bit 0 = es la de arranque; bit 1 = del disco duro interno; bit 2 = de
-  una memoria USB.
+  una memoria USB; bit 3 (con AL = 3) = el CD es de HSPCDX (con el driver
+  del lector), no de HSPCD.
 - CL = disco de la BIOS; CH = tipo de partición; SI:DI = primer sector;
   DX = tamaño en MB.
 
@@ -215,3 +216,56 @@ otros), `uni_scan` (LETRAS=). La tabla de unidades (`NDRV`) pasó de 16 a 24.
 Prueba, Hispa Ventanas), disco vacío (C: reservada, PARTIR, FORMATEA),
 protección de la memoria y /FORZAR, memoria sola, disquete, dos particiones,
 LETRAS=CLASICO y LETRAS=CD:R,USB:U, e Hispa-486 con la memoria en la X:.
+
+## CD con el driver de DOS del lector (HSPCDX)
+
+Hispa-DOS lee los CD y DVD con su propio driver, **HSPCD.SYS** (lectores IDE y SATA). Si un lector no va con él, o se prefiere el driver que trae el lector (el de su disquete: `GSCDROM.SYS`, `OAKCDROM.SYS`, `VIDE-CDD.SYS`, `UDVD2.SYS`…), está **HSPCDX.SYS**.
+
+En MS-DOS esos drivers se usan con MSCDEX, que en Hispa-DOS no funciona (necesita que el DOS tenga su memoria dispuesta como MS-DOS). HSPCDX hace lo mismo de otra forma:
+- pone el CD como una unidad más (el núcleo lee el ISO 9660);
+- y da a los programas la interfaz de MSCDEX (INT 2Fh 15xxh), que es lo que miran los juegos y los instaladores para saber si hay CD y en qué letra.
+
+CONFIG.SYS (HSPCDX detrás del driver del lector y con el mismo nombre en `/D:`):
+
+    DEVICE=C:\CDROM\GSCDROM.SYS /D:MSCD000
+    DEVICE=C:\HISPADOS\HSPCDX.SYS /D:MSCD000
+
+Opción `/A:n` (de 1 a 8, por omisión 1): HSPCDX pide al lector `n` bloques de 2 KB de una vez y guarda los que sobran para las lecturas siguientes. Cada bloque ocupa 2 KB más de memoria. Con un lector que use DMA suele ir más rápido; con uno en modo PIO puede ir más lento. Hay que medirlo en cada equipo (por ejemplo, con `COPY` de un archivo grande del CD a `NUL`).
+
+Sin MSCDEX en el AUTOEXEC.BAT: HSPCDX ya hace lo suyo. La letra la da el núcleo, como a cualquier unidad nueva (ver `LETRAS=` arriba).
+
+Ojo: el driver del lector tiene que ver el lector. UDVD2 (FreeDOS), por
+ejemplo, solo habla con controladoras IDE (o SATA puestas en modo IDE o
+«compatible» en la BIOS): con la SATA en AHCI no encuentra nada, y entonces
+HSPCDX dice «no se encuentra el driver del lector» y no se carga. HSPCD sí
+lee los lectores SATA en AHCI (con HispaBIOS, desde la 0.9.33, solo el
+puerto del lector: el disco sigue con el firmware).
+
+### HSPCD y HSPCDX a la vez: cuál usar
+
+- **HSPCD** (va en el CONFIG.SYS de Hispa-DOS): el de siempre, para los
+  lectores IDE y SATA (también en AHCI y con HispaBIOS). Es el único que
+  toca **CD de música** (CDMUSICA, el Reproductor de Hispa-486 y el MCI
+  «cdaudio» de los juegos de Windows: tocar por la salida del lector y la
+  extracción digital). Si el lector va con HSPCD, no hace falta nada más.
+- **HSPCDX**: para un lector que HSPCD no ve (SCSI, puerto paralelo, una
+  controladora rara) con el driver de su disquete, o para comparar. Solo
+  lee CD de datos (lo que haga el driver del lector).
+- Si se cargan los dos, **no se pisan**: cada uno pone sus letras, y la
+  interfaz de MSCDEX las da todas (1500h cuenta las de los dos, 150Dh y
+  1501h las listan en el orden de las letras, y 150Bh, 1508h y 1510h van
+  al que lleva esa letra), sea cual sea el orden en el CONFIG.SYS. HSPCD
+  sabe cuáles son de HSPCDX por INT 21h AX=3369h (AH bit 3) y no las toma.
+  Si los dos ven **el mismo lector**, el CD sale dos veces (dos letras): se
+  puede, pero lo normal es quitar uno (para un lector IDE/SATA, HSPCD).
+
+Para comparar HSPCD, UDVD2 + HSPCDX y UDVD2 + SHSUCDX en un equipo real hay
+una memoria USB de prueba: `tools/mkprueba_cd.sh` (tres opciones en el menú
+de arranque y `\CD\PRUEBA`, que lo deja todo en `\CD\CD.LOG`); su prueba en
+QEMU, `tests/run_prueba_cd_tests.sh` (lector en IDE, en AHCI, sin lector y
+por HispaBIOS). UDVD2 y SHSUCDX (de FreeDOS 1.3) no son GPL (gratuitos y con
+fuentes): no van en el repositorio ni en las imágenes; los baja
+`tests/thirdparty/fetch_drivers.sh` (con el SHA-256 de cada zip) para las
+pruebas y para esa memoria, donde van con su licencia y sus fuentes.
+`tests/run_cdx_tests.sh` prueba también HSPCD y HSPCDX a la vez, en los dos
+órdenes.

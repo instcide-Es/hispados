@@ -27,7 +27,7 @@ python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT10.BIN 1024 768 32 
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT6.BIN 1024 600 32 > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT13.BIN 1366 768 32 > /dev/null
 MODULOS=
-for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI uinstala:INSTALAR uasiste:ASISTE ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED; do
+for p in uordenes:ORDENES ubloc:BLOC uconsola:CONSOLA uequipo:EQUIPO udisposi:DISPOSIT upaquete:PAQUETES uactual:ACTUALIZ uprogram:PROGRAMA uhola:HOLA ueco:ECO uprueba:PRUEBA ubucle:BUCLE umuestra:MUESTRA ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA uhttps:HTTPS uredwifi:REDWIFI uinstala:INSTALAR uasiste:ASISTE uformat:FORMATEA uparti:PARTICIO ucalc:CALC ureloj:RELOJ ucaract:CARACTER ucuentas:USUARIOS upanel:PANEL uhorared:HORARED uraton:RATON; do
   f=${p%%:*}; N=${p##*:}
   python3 -I $AQUI/../ccastel.py $AQUI/$f.cas -o $W/$f.asm > /dev/null
   nasm -f bin $W/$f.asm -o $W/f/$N.BIN
@@ -81,6 +81,21 @@ for N in WIFI.BIN BCM43XX.FW BCM43XXH.FW; do
   MODULOS="$MODULOS  module /$N $N
 "
 done
+# (BLUETOOTH) el servicio Bluetooth (nucleo32/bt/: el HCI por USB, emparejar y
+# los teclados y ratones; la orden BT y su ventana) y BT.TXT (lo que es y las
+# licencias, con la GPL-2.0 entera detrás), igual: en la raíz, como módulo y,
+# al instalar, a \HISPA. Los firmwares de Intel NO van (no son libres: se
+# ponen aparte en \FIRMWARE, docs/PENTIUM.md «El Bluetooth»)
+bash $AQUI/bt/hacer.sh $W/f/BT.BIN
+{ cat $AQUI/bt/BT.TXT; echo "------------------------------------------------------------------------"; cat $AQUI/../../LICENSE; } | iconv -f UTF-8 -t CP437 | sed 's/$/\r/' > $W/i/BT.TXT
+MODULOS="$MODULOS  module /BT.BIN BT.BIN
+"
+# (TABLETA, 0.8.16) el teclado en pantalla (nucleo32/teclado: TECLADO.BIN, con el
+# corrector común de la oficina; el diccionario es el de Pluma o la oficina, si
+# están): lo lanza el escritorio desde la carpeta del sistema, igual que BT.BIN
+bash $AQUI/teclado/hacer.sh $W/f/TECLADO.BIN > /dev/null
+MODULOS="$MODULOS  module /TECLADO.BIN TECLADO.BIN
+"
 # lo que se instala en el disco: el núcleo (con el nombre que tendrá allí), los
 # programas, los textos del sistema instalado y el arranque del disco
 INSTALA="  module /ESCRIT8.BIN NUCLEO.BIN
@@ -89,6 +104,7 @@ INSTALA="  module /ESCRIT8.BIN NUCLEO.BIN
 $MODULOS  module /INSTALA/LEEME.TXT LEEME.TXT
   module /INSTALA/MANUAL.TXT MANUAL.TXT
   module /INSTALA/WIFI.TXT WIFI.TXT
+  module /INSTALA/BT.TXT BT.TXT
   module /INSTALA/BCM43XX.TXT BCM43XX.TXT
   module /INSTALA/BOOT.IMG BOOT.IMG
   module /INSTALA/CORE.IMG CORE.IMG
@@ -142,6 +158,12 @@ for n in CALC.MNU RELOJ.MNU CARACTER.MNU CALC.ICP RELOJ.ICP CARACT.ICP; do
 "
   printf '%s=HISPA\\MENU\r\n' $n >> $W/i/CARPETAS.TXT
 done
+# (REMOTA) el acceso de «Dejar entrar a Claude» (SSHD /REMOTA: la consola
+# remota, ssh/remota.c), del paquete «ssh», en el menú Inicio y en el tapiz
+cp $AQUI/ssh/REMOTA.MNU $W/i/
+INSTALA="$INSTALA  module /INSTALA/REMOTA.MNU REMOTA.MNU
+"
+printf 'REMOTA.MNU=HISPA\\MENU\r\n' >> $W/i/CARPETAS.TXT
 # (PINTURA32, 0.8.8) Pintura 2, del sistema (el paquete «pintura» 2.0): solo
 # en el sistema instalado (como la oficina): PINTURA.BIN y su PINTURA.TXT a
 # \HISPA; su acceso (tipo=Multimedia, sin icono en el escritorio) y su icono
@@ -186,6 +208,10 @@ EL ESCRITORIO
   Ctrl+V (el portapapeles es de todo el sistema).
   En los portátiles, la bandeja enseña la batería: con el puntero quieto
   encima, lo que queda, si está enchufado y la salud de la batería.
+  El touchpad (Synaptics): el borde derecho, subiendo o bajando el dedo,
+  hace de rueda; un toque es un clic (dos dedos, el botón derecho); dos
+  dedos juntos desplazan. Se cambia en Configuración > Ratón. Si no va bien,
+  en la Consola: RATON /TOUCHPAD (graba 10 s lo que manda: TOUCHPAD.TXT).
 
 LOS ATAJOS DE TECLADO
   Logo o Ctrl+Esc      abre y cierra el menú Inicio
@@ -218,9 +244,9 @@ LA RED (por cable)
 
 EL WI-FI
   Con una tarjeta Wi-Fi de las que lleva (Broadcom BCM43224/43225, la del HP
-  Mini 5103; Atheros AR9285 y su familia), el icono de la red de la bandeja
-  son cuatro rayitas: llenas, las de la señal; huecas y con un aspa, sin
-  conectar. Con un clic se abre la ventana del Wi-Fi: las redes a la vista
+  Mini 5103; Broadcom BCM4313, EN PRUEBAS; Atheros AR9285 y su familia), el
+  icono de la red de la bandeja son cuatro rayitas: llenas, las de la señal;
+  huecas y con un aspa, sin conectar. Con un clic se abre la ventana del Wi-Fi: las redes a la vista
   (con un candado las que piden contraseña), la contraseña, «Conectar
   automáticamente», Conectar, Desconectar y Olvidar. Las redes se recuerdan
   en WIFI.INI (sin la contraseña) y el equipo se conecta solo a ellas.
@@ -229,6 +255,20 @@ EL WI-FI
   En la Consola: REDWIFI /REDES, REDWIFI /CONECTAR red (pregunta la
   contraseña),
   REDWIFI /ESTADO. Si no va, mande el archivo C:\HISPA\WIFI.LOG.
+  PRUEBA DE LA BROADCOM BCM4313 (el otro HP Mini de la asociación; es nueva
+  y solo se ha probado sin la tarjeta). Antes de arrancar, ponga la línea
+  Registro=SI en RED.INI (en la carpeta HISPA de la memoria USB; si no hay
+  esa carpeta, en su raíz; si no está, créelo con esa línea). Con el cable
+  de red QUITADO:
+    1. Arranque y espere a que salga el icono del Wi-Fi (1 minuto).
+    2. Un clic en el icono: ¿salen las redes de alrededor, con su señal?
+    3. Conecte con la de la asociación (su contraseña) y espere.
+    4. En la Consola: IPCONFIG y PING 8.8.8.8; y una descarga:
+       DESCARGAR https://hispados.es/ (o abra una página en el Navegador).
+    5. Déjelo 10 minutos conectado (mejor con una descarga larga).
+  Apunte lo que haya visto (redes, si conecta, si se corta) y devuelva
+  WIFI.LOG y RED.LOG (en \HISPA de la memoria, o en su raíz), aunque no
+  haya funcionado: con ellos se ve en qué paso se queda.
 
 SSH Y TAILSCALE (la red privada de sus equipos)
   En la Consola:

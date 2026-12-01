@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -345,6 +345,15 @@ módulo Dispositivos
             lleva(EST_FUNCIONA, "pci.cas")
             devolver
         fin
+        ; (I2CHID) las controladoras I2C de Intel LPSS (i2c.cas): de ellas cuelgan los touchpads HID sobre I2C
+        si (uno.clase >> 8 = 0x1180 o uno.clase >> 8 = 0x0C80) y I2c.busca(a) <> NINGUNA_I2C entonces
+            k := I2c.busca(a)
+            lleva(EST_FUNCIONA, "i2c.cas")
+            dd[0] := i2cs[k].velocidad div 1000
+            dd[1] := I2chid.touchpads
+            formatear(uno.detalle, 80, "I2C (DesignWare), a %u kHz; touchpads HID sobre I2C: %u", dd)
+            devolver
+        fin
         ; SATA (AHCI)
         si uno.clase = 0x010601 entonces
             si hay_ahci y Ahci.aparato = a entonces
@@ -361,6 +370,27 @@ módulo Dispositivos
             sino
                 lleva(EST_ERROR, "ahci.cas")
                 Textos32.copiar(uno.detalle, "la controladora no se ha dejado poner en marcha")
+            fin
+            devolver
+        fin
+        ; (SDHCI) las controladoras SD/eMMC (clase 08 05)
+        si c = 0x0805 entonces
+            k := sdhci_de(a)
+            si pedido("sinsdhci") entonces
+                lleva(EST_APAGADO, "sdhci.cas")
+            sino si (pci_leer(a, 0) = 0x0F158086) entonces
+                lleva(EST_SIN_CONTROLADOR, "")
+                Textos32.copiar(uno.detalle, "la SDIO (la del Wi-Fi): no se toca")
+            sino si k = 0xFFFFFFFF entonces
+                lleva(EST_FUNCIONA, "sdhci.cas")
+                Textos32.copiar(uno.detalle, "sin tarjeta")
+            sino
+                lleva(EST_FUNCIONA, "sdhci.cas")
+                dd[0] := nat32(dirección(Sdhci.tarjetas[k].modelo[0]))
+                dd[1] := Sdhci.tarjetas[k].sectores div 2048
+                dd[2] := Sdhci.tarjetas[k].ancho
+                dd[3] := Sdhci.tarjetas[k].khz div 1000
+                formatear(uno.detalle, 80, "%s, %u MB; %u bits, %u MHz", dd)
             fin
             devolver
         fin
@@ -681,6 +711,21 @@ módulo Dispositivos
                     sino si h = 3 entonces
                         lleva(EST_FUNCIONA, "usbhid.cas")
                         Textos32.copiar(uno.detalle, "teclado y ratón")
+                    sino si Usbbt.lleva(i) entonces
+                        ; (BLUETOOTH) un adaptador Bluetooth: lo lleva BT.BIN (lo que dice, en texto)
+                        si hay_servicio_bt() entonces
+                            si estado_bt = BTE_FALLO entonces lleva(EST_ERROR, "BT.BIN") sino lleva(EST_FUNCIONA, "BT.BIN") fin
+                            dd[0] := nat32(dirección(texto_bt[0]))
+                            dd[1] := Usbhid.bt_hay() yb 0x0F
+                            dd[2] := Usbhid.bt_hay() >> 4
+                            formatear(uno.detalle, 80, "Bluetooth: %s (teclados: %u, ratones: %u)", dd)
+                        sino si sin_bt entonces
+                            lleva(EST_APAGADO, "usbbt.cas")
+                            Textos32.copiar(uno.detalle, "Bluetooth: apagado («sinbt»)")
+                        sino
+                            lleva(EST_FUNCIONA, "usbbt.cas")
+                            Textos32.copiar(uno.detalle, "Bluetooth: el servicio BT.BIN no está en marcha")
+                        fin
                     sino
                         para k desde 0 hasta MAX_MEMORIAS - 1 hacer
                             si memorias[k].hay y memorias[k].aparato = i entonces
@@ -761,6 +806,9 @@ módulo Dispositivos
                 sino si Discos.discos[d].clase = DE_AHCI entonces
                     lleva(EST_FUNCIONA, "ahci.cas")
                     p := de_pci(Ahci.aparato)
+                sino si Discos.discos[d].clase = DE_SD o Discos.discos[d].clase = DE_EMMC entonces
+                    lleva(EST_FUNCIONA, "sdhci.cas")                    ; (SDHCI)
+                    si Discos.discos[d].cuál < MAX_TARJETAS y Sdhci.tarjetas[Discos.discos[d].cuál].pci <> NO_HAY_PCI entonces p := de_pci(Sdhci.tarjetas[Discos.discos[d].cuál].pci) fin
                 sino
                     lleva(EST_FUNCIONA, "usbalm.cas")
                     si Discos.discos[d].cuál < MAX_MEMORIAS entonces p := de_bus(BUS_USB, memorias[Discos.discos[d].cuál].aparato) fin
@@ -820,6 +868,91 @@ módulo Dispositivos
         añade()
     fin
 
+    ; (UEFI) sin BIOS no hay su zona de datos (400h es memoria cualquiera): el
+    ; puerto serie k (COM1 a COM4, en sus puertos de siempre) se mira por su
+    ; registro de prueba (el 7: lo que se escribe, se lee). 0 si no está
+    función com_por_puertos(k: nat32): nat32
+        variable base, v: nat32
+        si k = 0 entonces base := 0x3F8 sino si k = 1 entonces base := 0x2F8 sino si k = 2 entonces base := 0x3E8 sino base := 0x2E8 fin
+        ensamblador
+            mov edx, {base}
+            add edx, 7
+            mov al, 0x5A
+            out dx, al
+            in al, dx
+            movzx eax, al
+            mov {v}, eax
+        fin
+        si v = 0x5A entonces devolver base fin
+        devolver 0
+    fin
+
+    ; (TÁCTIL) las I2C de modo ACPI (Bay Trail: no salen en el PCI), la
+    ; pantalla táctil que cuelga de una y el acelerómetro
+    función mira_i2c()
+        variable k, p: nat32
+        variable t: arreglo [12] de byte
+        p := SIN_PADRE
+        para k desde 1 hasta I2c.cuántas hacer
+            si i2cs[k - 1].uid <> 0 entonces
+                empieza(BUS_PLACA, 0x0C00 + i2cs[k - 1].uid)
+                uno.clase := 0x118000
+                pon(uno.pnp, "80860F41", 16)
+                nombre_pci(i2cs[k - 1].pci, t)
+                dd[0] := nat32(dirección(t))
+                formatear(uno.nombre, 48, "Controladora %s (Intel LPSS)", dd)
+                si i2cs[k - 1].simulada <> 0 entonces lleva(EST_FUNCIONA, "tactilsim.cas") sino lleva(EST_FUNCIONA, "i2c.cas") fin
+                recurso(REC_MEMORIA, i2cs[k - 1].física, 0x1000)
+                si i2cs[k - 1].física1 <> 0 entonces recurso(REC_MEMORIA, i2cs[k - 1].física1, 0x1000) fin
+                dd[0] := i2cs[k - 1].velocidad div 1000
+                dd[1] := i2cs[k - 1].reloj div 1000
+                dd[2] := i2cs[k - 1].transferencias
+                dd[3] := i2cs[k - 1].fallos
+                formatear(uno.detalle, 80, "I2C (DesignWare) en modo ACPI, a %u kHz, reloj de %u MHz; %u transferencias, %u fallos", dd)
+                si táctil_ficha <> 0xFFFFFFFF y fichas[táctil_ficha].pci = i2cs[k - 1].pci entonces p := añade() sino añade() fin
+            fin
+        fin
+        si táctiles <> 0 entonces
+            empieza(BUS_PLACA, 0x0C80)
+            uno.clase := 0x090100
+            pon(uno.pnp, "PNP0C50", 16)
+            si táctil_ficha <> 0xFFFFFFFF entonces pon(uno.pnp, fichas[táctil_ficha].hid, 16) fin
+            pon(uno.nombre, táctil_nombre, 48)
+            pon(uno.detalle, táctil_detalle, 80)
+            lleva(EST_FUNCIONA, "i2chid.cas")
+            uno.padre := p
+            añade()
+        fin
+        ; (BT-UART) el Bluetooth de la UART (la RTL8723BS de las tabletas Bay Trail)
+        si Uartbt.ub_hay entonces
+            empieza(BUS_PLACA, 0x0C90)
+            uno.clase := 0x0E0101
+            pon(uno.pnp, dirección(Uartbt.ub_hid[0]), 16)
+            pon(uno.nombre, "Bluetooth Realtek RTL8723BS (por la UART)", 48)
+            si hay_servicio_bt() entonces
+                si estado_bt = BTE_FALLO entonces lleva(EST_ERROR, "BT.BIN") sino lleva(EST_FUNCIONA, "BT.BIN") fin
+                dd[0] := nat32(dirección(texto_bt[0]))
+                dd[1] := Uartbt.ub_baudios
+                formatear(uno.detalle, 80, "Bluetooth: %s (H5 a %u baudios)", dd)
+            sino si sin_bt entonces
+                lleva(EST_APAGADO, "uartbt.cas")
+                pon(uno.detalle, "Bluetooth: apagado («sinbt»)", 80)
+            sino
+                lleva(EST_FUNCIONA, "uartbt.cas")
+                pon(uno.detalle, "Bluetooth: el servicio BT.BIN no está en marcha", 80)
+            fin
+            añade()
+        fin
+        si Acel.acel_hay entonces
+            empieza(BUS_PLACA, 0x0C81)
+            uno.clase := 0x118000
+            pon(uno.nombre, Acel.acel_nombre, 48)
+            pon(uno.detalle, Acel.acel_detalle, 80)
+            lleva(EST_FUNCIONA, "acel.cas")
+            añade()
+        fin
+    fin
+
     función mira_placa()
         variable k, base: nat32
         variable bda: puntero a nat16
@@ -829,7 +962,14 @@ módulo Dispositivos
             recurso(REC_PUERTOS, 0x60, 1)
             recurso(REC_PUERTOS, 0x64, 1)
             añade()
-            si ratón_ps2 entonces
+            si ratón_ps2 y tp_tipo <> TP_NO y no tp_simulado entonces
+                ; (TOUCHPAD) un touchpad: su nombre y lo que lleva
+                de_placa(0x090200, "SYN0002", tp_nombre, "touchpad.cas", 12)
+                recurso(REC_PUERTOS, 0x60, 1)
+                recurso(REC_PUERTOS, 0x64, 1)
+                Textos32.copiar_hasta(uno.detalle, tp_corto, 80)
+                añade()
+            sino si ratón_ps2 entonces
                 de_placa(0x090200, "PNP0F13", "Ratón PS/2", "raton.cas", 12)
                 recurso(REC_PUERTOS, 0x60, 1)
                 recurso(REC_PUERTOS, 0x64, 1)
@@ -860,7 +1000,7 @@ módulo Dispositivos
         ; los puertos serie, como los dejó la BIOS (su zona de datos, en 400h)
         bda := puntero(0x400)
         para k desde 0 hasta 3 hacer
-            base := bda[k]
+            si arrancado_por_uefi() entonces base := com_por_puertos(k) sino base := bda[k] fin     ; (UEFI)
             si base <> 0 y base < 0x1000 entonces
                 dd[0] := k + 1
                 formatear(buf, 48, "Puerto serie COM%u", dd)
@@ -1046,6 +1186,7 @@ módulo Dispositivos
         mira_usb()
         mira_discos()
         mira_placa()
+        mira_i2c()                      ; (TÁCTIL)
         mira_procesador()
         mira_acpi()
         mira_apuntados()

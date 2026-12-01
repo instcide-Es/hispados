@@ -1,5 +1,15 @@
 # Hispa-Pentium — el núcleo de la gama XP, escrito en Castel
 
+> **Hoy (30/11/2026): Hispa-Pentium 0.8.16**, publicada el 30/11/2026 ([publicación](https://github.com/instcide-Es/hispados/releases/tag/hispa-pentium-0.8.16): CD y memoria USB, por BIOS o UEFI; lo instalado se pone al día con «Actualizar todo»). Trae también lo de la 0.8.15, que no salió sola.
+>
+> Lo nuevo de las últimas versiones, y dónde se cuenta en esta nota:
+>
+> - **0.8.16**: el Bluetooth por la UART de las tabletas (RTL8723BS, también BLE; sección 14 tricies), «Probar mandos» y «Configurar mando» (sección 14 tricies, «MANDOS-1»; y [MULTIMEDIA.md](MULTIMEDIA.md)), las consolas Hispa-Nes, Hispa-System e Hispa-Spectrum (sección 14 duotricies), el modo tableta y el teclado en pantalla (sección 14 tertricies), formatear y particionar (sección 14 quatertricies), exFAT y NTFS (sección 14 quinquetricies).
+> - **0.8.15**: la API multimedia (reloj fino, sucesos con su hora, posición real del sonido, retrazo, mandos USB: [MULTIMEDIA.md](MULTIMEDIA.md)), el CD de música en Mi equipo y el Reproductor, el giro, la batería y el apagado de las tabletas, y el modo administrador con contraseña.
+> - **0.8.13 y 0.8.14**: el Wi-Fi y la instalación de la tableta Acer One 10, su pantalla táctil y su giro, la red por un adaptador USB de cable (RTL8153), las descargas que siguen donde se cortaron, una sola ventana por programa y la ayuda a distancia más segura.
+>
+> Lo que sigue (0.8.17): lo que digan las pruebas de la 0.8.16 en el Acer One 10 y en el Compaq; luego, los touchpads I2C que faltan y el Wi-Fi Intel con WPA2 (sección 16 y [pentium/METAS.md](pentium/METAS.md)). Lo de abajo es el diario de cómo se ha hecho, versión a versión: las fechas y las versiones de cada párrafo son las de cuando se escribió.
+
 *18/11/2026; puesto al día el 20/11/2026 (la 0.8, todo junto: el disco SATA del ICH7, el USB en caliente, los paquetes, la red y apagar de verdad con la batería) y el 21/11/2026 (la 0.8.2: los controles de las ventanas; la 0.8.3: **el Navegador**, la web de hoy con NetSurf y JavaScript, con la rueda del ratón y el x87 de cada programa en el núcleo: sección 14 ter; y **Escudo, el antivirus y el cortafuegos**, con las firmas de ClamAV: sección 14 septies; y **el Wi-Fi**, `WIFI.BIN`, el núcleo Wi-Fi de Hispa-486 en el anillo 3: sección 14 octies). Hispa-Pentium es el miembro de la
 
 *18/11/2026; puesto al día el 20/11/2026 (la 0.8: la red). Hispa-Pentium es el miembro de la
@@ -217,11 +227,17 @@ cuarta parte, los discos y el USB).
 | `ahci.cas` (Ahci) | Los **discos SATA** de una controladora **AHCI**: los puertos, IDENTIFY, leer y escribir por **DMA** con **LBA de 48 bits** (sección 7). |
 | `discos.cas` (Discos) | **Los discos, sean de la clase que sean** (IDE, SATA, USB): una tabla, y leer, escribir y asentar sin saber qué hay debajo. Lleva el **permiso de escritura** de cada disco. |
 | `fat.cas` (Fat) | El **sistema de archivos FAT12/16/32**, para leer y escribir, con **varios volúmenes montados a la vez**: abrir por la ruta, leer, escribir, cortar, borrar, cambiar de nombre, hacer y borrar carpetas, los nombres largos, los clusters libres (sección 7). |
-| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. |
+| `unidades.cas` (Unidades) | **Las unidades y sus letras**: mira las particiones de cada disco (tabla del **MBR** y **GPT**), monta cada volumen FAT y le da su letra (C:, D:... los de dentro; X:, W:, V:... las memorias USB; M: la unidad en memoria); y cuál es la **unidad del sistema**. (NTFS-EXFAT) También los NTFS y exFAT (la clase 07 del MBR). |
+| `exfat.cas` (Exfat) | (NTFS-EXFAT) El sistema de archivos **exFAT**, de leer y escribir: el arranque, la FAT, el mapa de bits, la tabla de mayúsculas, los conjuntos de entradas con sus sumas, las cadenas sin FAT y los tamaños de 64 bits; lo llama `fat.cas` (sección 14 quinquetricies). |
+| `ntfs.cas` (Ntfs) | (NTFS-EXFAT) El sistema de archivos **NTFS**, de solo lectura: la MFT con sus correcciones, los atributos y sus runs, `$ATTRIBUTE_LIST`, los índices B+, LZNT1, los dispersos; lo llama `fat.cas` (sección 14 quinquetricies). |
+| `nombres.cas` (Nombres) | (NTFS-EXFAT) Lo común de los nombres de exFAT y NTFS: la página 437 y Unicode (las 128 letras de arriba, ida y vuelta), el nombre 8+3 de un nombre largo y las fechas de NTFS. |
 | `usbbase.cas`, `xhci.cas`, `ehci.cas`, `uhci.cas`, `usb.cas` | **El USB** (sección 11): las controladoras **xHCI** (USB 3), **EHCI** (USB 2.0) y **UHCI** (USB 1.1), quitárselas a la BIOS, y **enumerar** lo que hay enchufado, también detrás de **concentradores**. |
 | `usbhid.cas` (Usbhid) | Los **teclados y ratones USB** (y los paneles táctiles que se presentan como ratón): le dan a `consola.cas` y a `raton.cas` lo mismo que los PS/2. |
 | `usbalm.cas` (Usbalm) | Las **memorias USB** (almacenamiento «solo a granel», órdenes SCSI): un disco más para `discos.cas`. |
+| `sdhci.cas` (Sdhci) | (SDHCI) Las **tarjetas SD** y el **eMMC** por una controladora **SDHCI** (la de las tabletas Bay Trail): la del PCI, la dada a mano o la de «modo ACPI»; SD y eMMC, ADMA2 o PIO (sección 7, «Las tarjetas SD y el eMMC»). |
+| `sdacpi.cas` (Sdacpi) | (SDHCI) Las controladoras SD/eMMC que solo dice ACPI (`ACPI.BIN`, la llamada 160), y lo aprendido de ellas en `\SDHCI.TXT`. |
 | `usbcal.cas` (Usbcal) | **El USB en caliente** (desde la 0.8, sección 11): la tarea que mira los puertos y atiende lo que se enchufa y se desenchufa en marcha, y «quitar con seguridad». |
+| `usbmovil.cas` (Usbmovil) | (MÓVIL) **El móvil por USB** (el «Anclaje de USB» de Android: RNDIS y CDC-NCM): lo reconoce, lo aparta para el servicio de red (la llamada 101) y lo recibe a granel sin esperar (sección 14 undetricies). |
 | `registro.cas` (Registro) | El **registro del arranque**: lo que el núcleo dice de los discos y del USB, apuntado para guardarlo en `ARRANQUE.TXT`. |
 | `fecha.cas` (Fecha) | La **fecha y la hora** del reloj de pila del PC (la CMOS), como las guarda la FAT; y **ponerlo en hora**. |
 | `ajustes.cas` (Ajustes) | Los **ajustes de un sistema instalado** (`\HISPA\HISPA.INI`): el nombre del usuario y del equipo y el teclado (sección 12). |
@@ -231,10 +247,20 @@ cuarta parte, los discos y el USB).
 | `edid.cas` (Edid) | Lo que dice la **pantalla** de sí misma (su EDID): en QEMU, de su tarjeta; en las Intel, por el DDC con el GMBUS; la nativa, lo más grande y su nombre (sección 10). |
 | `grafico.cas` (Grafico), `letra.cas` (Letra) | **Dibujar**: los lienzos; rectángulos, degradados, esquinas redondas, líneas, círculos, el disquete de la casa, texto con la **letra de 8x16** (la de Hispa Ventanas, hecha por `hazletra.py`) y copiar de un lienzo a otro. |
 | `raton.cas` (Raton) | El **ratón** (el PS/2, por la IRQ 12, o uno USB): dónde está la flecha y la cola de clics. |
+| `touchpad.cas` (Touchpad) | (TOUCHPAD) **El touchpad Synaptics en modo absoluto**: de sus paquetes, el ratón (mover, tocar para hacer clic, el borde derecho como rueda, dos dedos, la palma); sin tocar el equipo (sección 14 sexvicies). |
+| `hiddesc.cas` (Hiddesc) | (I2CHID) **Los descriptores de informe HID**, sin tocar el equipo: dónde van los botones, los ejes y la rueda del ratón, el «modo de entrada» de los touchpads de precisión; y lo de HID sobre I2C (el descriptor de 30 octetos, las órdenes). Lo usan `usbhid.cas` e `i2chid.cas` (sección 14 duodetricies). |
+| `i2c.cas` (I2c) | (I2CHID) **Las controladoras I2C de Intel LPSS** (DesignWare; Skylake en adelante): sacarlas del reinicio, la velocidad, escribir y leer con «repeated start» (sección 14 duodetricies). |
+| `i2chid.cas` (I2chid) | (I2CHID) **Los touchpads HID sobre I2C**: lo que dice ACPI.BIN (la llamada 159), RESET, el descriptor de informe, el modo ratón y leer sus informes (sección 14 duodetricies). (TÁCTIL, 0.8.14) Y **las pantallas táctiles** (la FocalTech FTSC9999 del Acer One 10): el modo del dispositivo a 2, puntero absoluto; tocar es un clic, mantener 0,8 s el botón secundario, moverse arrastra; «tactil=c/x/y» la gira. |
+| `i2cacpi.cas` (I2cacpi) | (TÁCTIL, 0.8.14) **Las I2C de modo ACPI sin ACPI** (Bay Trail): lee `\I2C.TXT` (lo aprende `acpi/pentium/lpss.c` en un arranque con ACPI: las I2C 80860F41, las patillas de sus `_PS0`, la pantalla y los demás aparatos) o «i2c=UID:BASE[:BASE1]/ESCLAVO[:REG]»; y `\PONTACTIL.TXT` (la memoria de prueba copia el núcleo nuevo a lo instalado). (TÁCTIL 2) Todas las I2C con `_STA`, lo que escriben sus `_PS0` en la memoria («mem=»), 300 ms tras el reinicio de la pantalla, y la batería por I2C sin ACPI («bateria=», a la pila de la bandeja). |
+| `acel.cas` (Acel) | (TÁCTIL, 0.8.14) **El acelerómetro** (Bosch BMA2x2, Kionix KXCJ9, Memsic MXC4005/6655, por su `_HID`): hacia dónde está la pantalla, en el registro y en el Administrador de dispositivos. (TÁCTIL 2) Con él, **el escritorio gira la pantalla** (90, 180, 270: `Video.gira`, `Ventanas.gira_pantalla`); «Bloquear el giro de la pantalla» en el menú del tapiz, «singiro» y «giroinverso» en la línea del cargador. |
+| `tactilsim.cas` (Tactilsim) | (TÁCTIL, 0.8.14) Con «tactilsim», las pruebas: la DesignWare de mentira, registro a registro, con una pantalla FocalTech en 38h y un guion de toques (parte 61). (TÁCTIL 2) Con «tactilsim=acer», la del Acer de verdad: la pantalla solo en la I2C4, que no contesta hasta 200 ms después de soltar su reinicio (la patilla FED0D098h) y con el descriptor en 0000h; un Kionix KXCJ9 en la I2C3 que se gira; el medidor de la batería en la I2C1. |
 | `ventanas.cas` (Ventanas) | El **gestor de ventanas**: un lienzo por ventana, el marco, el orden, componer solo lo que cambia con doble búfer, la flecha (y sus formas), mover y **cambiar de tamaño**, y repartir el ratón y las teclas. |
 | `emergente.cas` (Emergente) | Los **menús emergentes**: el del botón secundario y el que cuelga de una barra de menús. |
 | `terminal.cas` (Terminal) | Los **terminales**: dos tubos para que una ventana tenga dentro al intérprete de órdenes y a sus programas. |
 | `escritorio.cas` (Escritorio) | El **escritorio**: el tapiz y sus **iconos**, la barra de tareas, el menú Inicio, el reloj, los cuadros (apagar, configuración, «Acerca de»), los menús del botón secundario, y la tarea que lo mueve todo. |
+| `tableta.cas` (Tableta) | (TABLETA) **El modo tableta**: la pantalla de inicio con iconos grandes por páginas y carpetas, la barra de arriba (la hora, la batería, el Wi-Fi, el Bluetooth) con sus ajustes rápidos, la de abajo (Atrás, Inicio, Abiertas), las tarjetas de lo abierto y «¿Pasar a modo tableta?» (sección 14 tertricies). |
+| `tecladop.cas` (Tecladop) | (TABLETA) Lo del núcleo para **el teclado en pantalla** (TECLADO.BIN): el campo de texto con el foco, su ventana al pie y las teclas que mete en la cola (las llamadas 260 a 263). |
+| `letragrande.cas` (LetraGrande) | (TABLETA) La letra «muy grande» del modo tableta (DejaVu, renglón de 44 puntos), ya rasterizada; la hace `hazletrasuave.py`, como `letrasuave.cas`. |
 | `organiza.cas` (Organiza) | (ICONOS) **Dónde van los iconos del tapiz**: la zona de trabajo (sin la barra ni el dock), la rejilla, organizarlos (por nombre, tipo, tamaño o fecha), la organización automática, la cuadrícula, las páginas si no caben, `ICONOS.INI` y los archivos de la carpeta ESCRITOR (sección 10, «Los iconos del tapiz»). |
 | `red.cas` (Red) | **La red**, lo que pone el núcleo (sección 14): el cartero entre los programas y el servicio de red (`RED.BIN`) —y el servicio TLS (`TLS.BIN`), con la llamada 99—, y lo que solo el servicio de red puede pedir: los puertos, memoria física seguida para el DMA, los registros de la tarjeta y su interrupción. |
 
@@ -242,6 +268,8 @@ cuarta parte, los discos y el USB).
 | `dispositivos.cas` (Dispositivos) | **Lo que hay en el equipo y qué lo lleva** (desde la 0.8.3): las llamadas 155 (la lista, de solo lectura) y 156 (lo que apuntan los servicios del anillo 3), para el Administrador de dispositivos (sección 10). |
 | `sonido.cas` (Sonido) | (SONIDO) **El sonido**, lo que pone el núcleo (sección 14 decies): los canales de los programas (sus colas), el volumen general, el silencio, los sonidos del sistema y las órdenes para el servicio de sonido (`SONIDO.BIN`); las llamadas 190 a 199. |
 | `preferencias.cas` (Preferencias) | (PANEL) **Los ajustes del Panel de control** (sección 14 quattuordecies): la llamada 174, aplicarlos (el ratón, el teclado, el tema, el tapiz...) y `PANEL.INI`, que escribe solo el núcleo. |
+| `cursores.cas` (Cursores) | (PUNTEROS) **Las formas del puntero** (sección 14 septemvicies): 13 formas vectoriales en seis juegos, cuatro tamaños, once colores y en espejo; la caché de lo medido. |
+| `apuntero.cas` (Apuntero) | (PUNTEROS) La llamada 177 y `PUNTERO.INI` (por usuario). |
 | `iconpanel.cas` (Iconpanel) | (PANEL) **Los iconos del Panel de control** (Configuración y PANEL.BIN), dibujados, cada uno con su forma. |
 | `win32.cas` (Win32) | [WIN32] **Lo de los programas de Windows** (sección 14 quater): las llamadas 180 a 182 (páginas en cualquier sitio de la zona del programa, el mapa de las teclas, las ventanas sin marco o a pantalla completa). |
 | `semilla.cas` (Semilla) | El programa: arranca todo lo anterior; las **excepciones** (con el fallo de página, que se atiende) y la **consola del núcleo** con sus órdenes (sección 9). |
@@ -253,7 +281,11 @@ Y, para el anillo 3 (`modelo usuario`, CASTEL32.md §1), también en Castel:
 | `llamadas.cas` (Llamadas) | — | El **módulo de las llamadas al sistema** para los programas: `tecla`, `leer_línea` (con su historia), `abrir`, `crear`, `leer`, `escribir_archivo`, `mover`, `cortar`, `cerrar`, `borrar`, `renombrar`, `crear_carpeta`, `cambiar_carpeta`, `redirigir`, `entrada`, `lanzar`, `esperar`, `argumentos`, `dato`, `más_memoria`...; y las **ventanas** (`ventana`, `suceso`, `rectángulo`, `degradado`, `texto`, `mapa`...), los **menús** (`menú`), el **portapapeles** (`al_portapapeles`, `del_portapapeles`) y los terminales. Un programa lo importa y no escribe ni una `int 0x80`. |
 | `barramenu.cas` (Barramenu) | — | La **barra de menús** de una ventana (Archivo, Edición, Ayuda): pintarla, saber qué rótulo se ha pulsado y abrir su menú. |
 | `sha256.cas` (Sha256) | — | El resumen **SHA-256** (FIPS 180-4): `empezar`, `añadir`, `acabar` (sección 13). |
-| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). |
+| `uinstala.cas` | `INSTALAR.BIN` | **INSTALAR**: instala el sistema en el disco duro, en pantalla azul (sección 12). (DISCOS, 0.8.16) Las tablas de particiones y la FAT32, de `particiones.cas`. |
+| `uformat.cas` | `FORMATEA.BIN` | (DISCOS, 0.8.16) **FORMATEAR X:**: FAT16 o FAT32, la etiqueta, rápido o completo (sección 14 quatertricies). |
+| `uparti.cas` | `PARTICIO.BIN` | (DISCOS, 0.8.16) **PARTICIONES**: las tablas MBR y GPT de los discos; crear, borrar, la activa, una tabla nueva (sección 14 quatertricies). |
+| `particiones.cas` (Particiones) | (módulo) | (DISCOS, 0.8.16) Lo común de INSTALAR, Mi equipo, FORMATEAR y PARTICIONES: leer y cambiar la tabla (MBR y GPT, con su CRC-32), el formato FAT16 y FAT32 a pasos (para la barra) y lo de las órdenes. |
+| `udprueba.cas` | `DPRUEBA.BIN` | (DISCOS) Solo para las pruebas (parte 67): el cerrojo del núcleo sobre un disco tomado. |
 | `upaquete.cas` | `PAQUETES.BIN` | **PAQUETES**: instala, actualiza y quita paquetes `.HPQ`, con sus dependencias, sus sumas y deshaciendo lo que quede a medias (sección 13). |
 | `uactual.cas` | `ACTUALIZ.BIN` | La ventana **«Programas y actualizaciones»** del escritorio: la de PAQUETES (sección 13). |
 | `uasiste.cas` | `ASISTE.BIN` | El **asistente del primer arranque** de un sistema instalado (sección 12). |
@@ -274,6 +306,10 @@ Y, para el anillo 3 (`modelo usuario`, CASTEL32.md §1), también en Castel:
 | `uhttps.cas` (con `biblioteca32/https.cas`) | `HTTPS.BIN` | La orden **HTTPS**: pedir direcciones con la biblioteca `Https` (sección 14). |
 | `uipconf.cas`, `uping.cas`, `udescarg.cas` | `IPCONFIG.BIN`, `PING.BIN`, `DESCARGA.BIN` | **IPCONFIG**, **PING** y **DESCARGAR** (sección 14). |
 | `upanel.cas` | `PANEL.BIN` | (PANEL) **El Panel de control**: Fecha y hora, Ratón, Teclado, Red y Wi-Fi, Energía y Personalización (sección 14 quattuordecies). |
+| `uraton.cas` | `RATON.BIN` | (TOUCHPAD) **El touchpad**: qué hay, `RATON /TOUCHPAD` (graba lo que manda en TOUCHPAD.TXT), `/ANALIZA` y `/INYECTA` (las pruebas) (sección 14 sexvicies). |
+| `panelpun.cas` | (en `PANEL.BIN`) | (PUNTEROS) **Panel de control › Ratón › Puntero**: la forma, el tamaño, el color, el rastro, localizar y para zurdos, con la vista previa. |
+| `upuntest.cas` | `PUNTEST.BIN` | (PUNTEROS) La prueba de los punteros (la parte 51; no va en el sistema). |
+| `uhidprue.cas` | `HIDPRUEB.BIN` | (I2CHID) La prueba de `hiddesc.cas`: descriptores de informe, informes, descriptores HID y órdenes, de un archivo (con corre32, la parte 52). |
 | `uhorared.cas` con `ntp.cas` y `zonas.cas` | `HORARED.BIN` | (NTP) **La hora por Internet** (SNTP) y el horario de verano; la orden HORARED (sección 14 quattuordecies). |
 | `panelaj.cas` (Panelaj) | — | (PANEL) Las llamadas 174 (los ajustes) y 175 (la hora exacta) para los programas. |
 | `ubucle.cas` | `BUCLE.BIN` | El que no acaba nunca (da vueltas, duerme, espera teclas o escribe sin parar): para probar **Ctrl+C**. |
@@ -379,6 +415,18 @@ la pila del núcleo de la tarea que corre.
   envuelve en `tomar_consola()` y `soltar_consola()` (antes tapaba las
   interrupciones). Leer el teclado también va con cerrojo: si varias tareas leen,
   esperan en fila.
+- **(0.8.15) Un cerrojo por línea** (`consola.cas`, `coge_línea` y
+  `suelta_línea`): la línea a medias tiene dueño, la tarea que empezó a
+  escribirla, y la suelta con su «\n». Otra que quiera escribir espera (de tic
+  en tic) mientras el dueño esté en la cola para correr, no haya tenido el
+  procesador 0,25 s desde que escribió en ella y no haya pasado 1,5 s (0,1 s si espera: el disco, una tecla). Vale para
+  todo: la llamada 1, la 61 (solo al puerto serie) y lo que escribe el núcleo
+  (el compilador, en `modelo núcleo`, manda `castel_salida` a
+  `C_salida_gancho` si está puesto). No espera nunca con las interrupciones
+  tapadas (una excepción, una interrupción), sin tareas ni en la ociosa. Antes, por el puerto serie,
+  «escritorio: paso: la horACPI: tablas cargadas...»: las pruebas que buscan
+  una línea (el Termómetro) fallaban de vez en cuando. La parte 8 lo prueba con
+  BUCLE.BIN «lineas»: dos programas, 300 líneas cada uno, en cinco trozos.
 - **Ctrl+C acaba los programas en marcha.** Cuando el teclado lo ve, marca los
   programas del anillo 3 (menos los que han dicho que lo atienden ellos: un
   intérprete de órdenes) para acabar, y despierta a los que dormían o esperaban
@@ -472,6 +520,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 80 | **colocar la ventana** EBX (suya) con su esquina en (ECX, EDX) de la pantalla; con ECX = 0xFFFFFFFF, en el centro (encima de la barra de tareas). La usa HVPRUN (sección 10, «La oficina de Hispa-386») | — | 0 |
 | 90-98 | **la red**: pedir al servicio de red (90) y lo del propio servicio (91 a 96, 98); cómo está (97). Las cuenta la sección 14 | `redes.cas` | |
 
+| 240-248 | (BLUETOOTH) **el Bluetooth**: la 246, de cualquiera, pedir al servicio Bluetooth (`BT.BIN`; si no está y hay adaptador, se pone en marcha); las demás, solo `BT.BIN` por su sello: el transporte por USB, los teclados y ratones y su estado. Las cuenta la sección 14 tricies | — (en C: `bt/bt.h`) | |
 | 190-199 | (SONIDO) **el sonido**: abrir un canal (190), darle muestras (191), el canal (192), el volumen y lo de todos (193), tocar un .WAV (194); y lo del servicio de sonido (195 a 199). Las cuenta la sección 14 decies | `abrir_canal`, `dar_muestras`, `orden_canal`, `tocar_wav`, `volumen_general`, `sonar` | |
 | 180-182 | [WIN32] **los programas de Windows** (`WIN32.BIN`, sección 14 ter): poner y quitar páginas en cualquier sitio de la zona del programa (180), las teclas pulsadas ahora y desde la última vez (181: EBX el búfer, ECX lo que cabe —desde la 0.8.7—: 32 octetos, solo las pulsadas ahora; 64 o más, también las de desde la última vez; 0, los 64 de antes —WIN32 1.1, juegos 1.0 y Pluma 2.0 lo dan así, con un búfer de 64—; menos de 32, `NO_VALE`. Antes escribía siempre 64: un búfer de 32 en la pila se pisaba), y las ventanas: hacerlas sin marco o a pantalla completa, colocarlas, traerlas delante, dónde están, el ratón; (JUEGOS) llevar la flecha, lo movido de verdad y esconderla (182) | — | |
 | 183-185 | (JUEGOS) **lo que pide un juego** (sección 14 quater ter): los hilos de un proceso de Windows, su TEB, el despachador de SEH, ceder y quitar las primeras 64 K (183); esperar mientras en una dirección haya un valor (184) y despertar a los que esperan (185). (El CD de sonido de los juegos es la 134, la del Reproductor, con la letra 0: el primer lector; la 186 queda libre) | `crear_hilo`, `acaba_hilos`, `a_su_despachador` | |
@@ -484,7 +533,11 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 173 | (BLOC, REPRODUCTOR; la 0.8.7) **lo soltado desde Mi equipo** en una ventana suya (tras `EV_SOLTADO` = 14, que lleva el punto, visto desde dentro): la ruta, a EBX (caben ECX, con su 0). Una sola para todos: el Bloc de notas la abre en una pestaña, el Reproductor la pone en la lista. Se da una vez | `lo_soltado` | su largo; `NO_HAY` (nada para ella) o `NO_VALE` |
 | 174 | (PANEL) **un ajuste del Panel de control**: EBX la clave, ECX el valor nuevo (0xFFFFFFFF: leerlo). Cambiarlo, el Panel de control o el modo administrador (sección 14 quattuordecies) | `ajuste`, `poner_ajuste` (`panelaj.cas`) | el que queda, o `DENEGADO` |
 | 175 | (PANEL, NTP) **la hora exacta**: EBX = 0, el reloj del PC en segundos desde el 1/1/2000; EBX = 1, ponerlo a ECX (como la 67, y HORARED.BIN sin atrasarlo más de 2 horas) | `hora_exacta`, `poner_hora_exacta` | el reloj, o 0 / `DENEGADO` |
+| 177 | (PUNTEROS) **el puntero del ratón**: EBX = 0, la forma sobre la ventana ECX (EDX); 1, la de una zona (EDX, una `Zona`); 2, leer los ajustes (a ECX); 3, cambiarlos (el Panel o el modo administrador); 4, pintar uno en un mapa del programa; 5, la forma de ahora (sección 14 septemvicies) | `puntero_de_ventana`, `zona_de_puntero`... (`ppuntero.cas`) | 0, `NO_VALE` o `DENEGADO` |
 | 158 | (PROTEGE; **solo los servicios**) el sello de la tarea EBX (los de `permisos.cas`; con el bit 31, es un servicio) | `sello_de_tarea` | el sello, o `NO_VALE` |
+| 159 | (I2CHID; **solo el servicio de ACPI**) un touchpad HID sobre I2C (PNP0C50): EBX, una `Ficha_i2c` (versión 1, 196 octetos; (TÁCTIL) versión 2, 224, con la I2C de modo ACPI: sus zonas, IRQ, `_UID`, reloj, `_SEM` y la patilla de la GpioInt; la `struct pe_i2chid` de `acpi/pentium/pentium.h`); 0, ya están todos (sección 14 duodetricies) | — | 0 |
+| 160 | (SDHCI; **solo el servicio de ACPI**) una controladora SD/eMMC de «modo ACPI»: EBX, una `Ficha_sdhci` (108 octetos: la `struct pe_sdhci` de `acpi/pentium/pentium.h`); 0, ya están todas (se guardan `ARRANQUE.TXT` y `\SDHCI.TXT`) | — | 0 |
+| 161 | (TÁCTIL 2; **solo los servicios**) **un aviso en grande**: EBX, un texto (página 437, «\n» parte las líneas, hasta 127 letras) en letras grandes en el centro de la pantalla, otra vez cada 2 s (la entrada 2 de la memoria del Acer: «Ya está aprendido: apague con el botón de encendido») | `Video.aviso_grande` | 0, o `NO_VALE` |
 | 100 | (WIFI) **pedir al servicio Wi-Fi** (`WIFI.BIN`), como la 90 (sección 14 octies) | — | la primera palabra de la respuesta (`SIN_WIFI` si no hay servicio) |
 
 Desde la 0.8.4 (PROTEGE), **lo que toca archivos del sistema pasa por
@@ -715,7 +768,7 @@ usb: controladora EHCI 8086:24CD, 6 puertos
 usb: aparato 0, 0627:0001, velocidad alta, en el puerto 1 (EHCI); teclado
 usb: aparato 1, 0627:0001, velocidad alta, en el puerto 2 (EHCI); ratón
 usb: aparato 2, 46F4:0001, velocidad alta, en el puerto 3 (EHCI); almacenamiento
-usb: 1 teclados, 1 ratones, 1 memorias.
+usb: 1 teclado, 1 ratón, 1 memoria.
 disco 0: QEMU HARDDISK, 40 MB, FAT32 (SATA).
 disco 1: QEMU    QEMU HARDDISK, 16 MB, FAT16 (USB).
 los discos de dentro son de solo lectura (para escribir en ellos: «escritura» en la línea del cargador).
@@ -781,12 +834,218 @@ al menos el intérprete, el Bloc de notas y la Consola.
   cortarlo), como en el DOS: si se apaga con un archivo a medio escribir, quedan
   clusters sueltos que `fsck` recoge, pero nada cruzado.
 
+**exFAT y NTFS** (desde la rama pentium-ntfs-exfat, «(NTFS-EXFAT)»): si un
+volumen no es FAT, `fat.cas` mira si es exFAT (`exfat.cas`, de leer y escribir)
+o NTFS (`ntfs.cas`, de solo lectura) y lo monta igual, con su letra; en el MBR,
+la clase 07. Lo cuenta la sección 14 quinquetricies.
+
 **Los nombres largos (VFAT)**, al leer: los trozos de nombre largo que van delante
 de una entrada se juntan (comprobando su número y la suma del nombre corto) y se
 pasan de Unicode a la página 437 (lo que no está en ella sale como `_`). `DIR` los
 enseña a la derecha, y un archivo o una carpeta se puede **abrir por su nombre
 largo** (sin distinguir mayúsculas) igual que por el corto. Al borrar o cambiar de
 nombre, los trozos se tachan con la entrada (que no queden sueltos).
+
+### La pantalla táctil, el acelerómetro y la batería del Acer One 10 (TÁCTIL y TÁCTIL 2, 28/11)
+
+Las I2C del **Acer One 10 S1002** (Bay Trail) van en «modo ACPI» (80860F41,
+I2C1 a I2C5, sin PCI): las aprende `acpi/pentium/lpss.c` en un arranque con
+ACPI y las deja en **`\I2C.TXT`**, que lee `i2cacpi.cas` en los arranques
+sin ACPI (el Acer se congela con ACPI.BIN). **Lo que dijo el Acer de
+verdad** el 28/11 (sus tablas, desensambladas con iasl):
+
+- **La pantalla**, `\_SB.I2C4.TCS7` (FocalTech **FTSC9999**, `_CID` PNP0C50;
+  la que lleva porque `C4TP` = 7): 38h a 400 kHz, una **`Interrupt` 68**
+  directa al IOAPIC (no una GpioInt) y un GpioIo: la **patilla 26 de GPO1**
+  (NCORE, `FED0D098h`), su reinicio. Su **`_PS0`**: la patilla a 0, 35 ms, a
+  1, 120 ms; nada más (ninguna otra patilla de energía). Su **`_DSM`** de HID
+  sobre I2C (3CDFF6F7-..., revisión 1, función 1) **devuelve `Zero`**, un
+  entero: **el descriptor HID está en el registro 0000h** (Linux,
+  `i2c_hid_acpi_get_descriptor`, y Windows leen ahí). El fallo del primer
+  intento: el núcleo tomaba el 0 como «no lo dice» y probaba 0001h y 0020h,
+  que dan 30 ceros. Ahora el 0000h vale (y lpss.c escribe FFFFFFFF cuando
+  el `_DSM` no dice nada); si todo lo leído son ceros, otra vuelta medio
+  segundo después y a 100 kHz; y tras soltar el reinicio, 300 ms antes de
+  hablarle (el `_PS0` solo espera 120; edt-ft5x06 de Linux, 300). Como Linux
+  (`i2c_hid_core`): el descriptor primero, luego SET_POWER, 1 ms y RESET. El
+  reloj: la I2C4 va a 100 MHz (800h = 0, como `byt_i2c_setup`), sin SSCN ni
+  FMCN: a 400 kHz, HCNT 82 y LCNT 159 (tHIGH 0,6 µs + 0,3; tLOW 1,3 + 0,3),
+  lo de `i2c_dw_scl_hcnt/lcnt`. El núcleo no lleva IOAPIC: la pantalla se
+  lee cada 10 ms.
+- **El acelerómetro**, `\_SB.I2C3.SPBF` (**SMO8500**, el Kionix KXCJ9 del
+  kxcjk-1013 de Linux; `C3GS` = 2): 0Fh a 400 kHz. Por eso `\I2C.TXT` lleva
+  ahora **todas las I2C con `_STA`** (menos las de `_SEM` 1) y solo los
+  aparatos que están (el Acer declara unos 40, casi todos con `_STA` 0). Con
+  él, el escritorio **gira la pantalla** (`vigila_giro`, cada segundo: la
+  misma postura dos veces seguidas; plana no cambia nada): `Video.gira`
+  dibuja en un lienzo aparte, con el ancho y el alto cambiados, y `volcar()`
+  lo pasa girado; la pantalla táctil sigue el giro. **«Bloquear el giro de
+  la pantalla»** en el menú del tapiz (y «Girar la pantalla sola» para
+  quitarlo); «singiro» en la línea del cargador, bloqueado desde el
+  principio; «giroinverso», 90 por 270 (si el chip va montado al revés).
+- **Las I2C sin PCI se encienden** por sus `_PS0`, que escriben en la
+  **memoria** (no en patillas): el PSAT (D0) de su configuración PCI, que no
+  está en su `_CRS` (la región KEYS), y en la I2C1 los MPC3/MPC4 de
+  `FED030B8h`. lpss.c atiende la memoria de las I2C (un manejador de
+  SystemMemory en cada una) y apunta lo que escriben sus `_PS0` como
+  «mem=DIRECCIÓN VALOR BITS», que el núcleo repite.
+- **La batería**: el MAX17047 tiene `_STA` 0 (no lo lleva); el PMIC
+  INT33FD (Crystal Cove) está en la I2C5 (5Eh, 1 MHz; su `_SEM` da 0); la
+  batería `\_SB.I2C1.BATC` lee por GenericSerialBus el medidor **FGCP: 55h
+  de la I2C1** (un TI bq27xxx, órdenes de dos octetos: 04h el voltaje, 0Ch lo
+  que queda, 0Eh la carga llena, 10h la corriente, 1Ch el %) y el cargador
+  DVBQ (bq24296, 6Bh). Con ACPI la atiende lpss.c; y lpss.c lee `_BIX` y
+  `_BST` comparando lo que dan con lo que contesta el medidor, para dejar en
+  `\I2C.TXT` qué orden es qué («bateria=»): sin ACPI, `i2cacpi.cas` lo lee
+  cada 30 s y lo da a la pila de la bandeja (`Energia.pon_pila_i2c`).
+- **La entrada 2 de la memoria** (con ACPI) deja al Acer sin USB: en cuanto
+  guarda `\I2C.TXT` y `\EQUIPO`, dice en grande «**Ya está aprendido: apague
+  con el botón de encendido**» (la llamada 161).
+
+Las pruebas (parte 61, `castel/pruebas_tactil.sh`): **`tests/acpi/acer-real.asl`**,
+una SSDT sacada de la DSDT de verdad (la GPO1, las I2C1 a I2C5 con sus
+`_PS0`, la TCS7 con su `_DSM` y su `_PS0` tal cual, el SMO8500, el PMIC y la
+BATC con sus regiones GenericSerialBus; la DSDT no va en el repositorio ni la
+MSDM se guarda nunca), con acpi_sim (lo de `\I2C.TXT`, con un bq27xxx de
+mentira en 55h) y con QEMU (con ACPI y «fichaequipo»: `\I2C.TXT`, `\EQUIPO` y
+el aviso en grande; sin ACPI con **«tactilsim=acer»**: la pantalla de mentira
+no contesta hasta 200 ms después de soltar su reinicio y solo tiene el
+descriptor en 0000h; un KXCJ9 de mentira en la I2C3 que se gira y la
+pantalla que gira 270 grados; un toque en el Inicio girado; y la pila sin
+ACPI).
+
+### Las tarjetas SD y el eMMC (SDHCI, 23/11; marcado «(SDHCI)»)
+
+Para las **tabletas Bay Trail** de Carlos (el **Acer One 10 S1002** y el
+**Medion S2217**, Atom Z3735F con UEFI de 32 bits): no tienen controladora
+SATA («ahci: en el PCI no hay controladoras de discos (clase 01)»); su disco
+es un **eMMC** y llevan una ranura **microSD**, las dos en controladoras
+**SDHCI** de Intel (clase 08 05): 8086:**0F14** (el eMMC 4.5), **0F50** (el
+eMMC 4.5.1: el del Medion, en 00:17.0), **0F16** (la SD: el Medion, en
+00:12.0) y 0F15 (la SDIO del Wi-Fi, que no se toca). Según la norma pública
+«SD Host Controller Simplified Specification 3.00», la «Physical Layer
+Simplified Specification» y JEDEC JESD84 (eMMC).
+
+**`sdhci.cas`** (el controlador):
+
+- **Dónde está la controladora**, de tres maneras: en el **PCI** (clase 08 05;
+  cada función, con las ranuras que dice su registro 40h; puesta en D0 si
+  estaba apagada, y atendiendo en la memoria con DMA); **dada a mano** en la
+  línea del cargador (**`sdhci=XXXXXXXX`**, en hexadecimal, varias con
+  comas); y en **«modo ACPI»** (abajo).
+- **La controladora**: reinicio entero (Software Reset), los avisos
+  apuntados pero sin interrupción (se mira el estado), la **tensión** más alta
+  que diga (3,3, 3,0 o 1,8 V) y el **reloj**: el divisor de **10 bits** de la
+  norma 3.00 (o las potencias de 2 de la 1.00 y la 2.00), a 400 kHz para
+  empezar.
+- **¿Hay tarjeta?** En los Bay Trail la ranura SD la detecta una patilla
+  aparte (GPIO) y la controladora puede decir que no hay nada: se le dice que
+  sí («Card Detect Test Level») y se prueba igual. Sin tarjeta, no contesta
+  y se dice en un momento (2,7 s el arranque entero en QEMU).
+- **SD**: CMD0, CMD8 (2.00 o más), ACMD41 con HCS (SDHC y SDXC, direcciones
+  por bloques), CMD2 (el CID: el nombre de la tarjeta), CMD3 (su RCA), CMD9 (el
+  CSD: lo que mide; las CSD 1.0 y 2.0), CMD7, el SCR (ACMD51), **ancho de 4
+  bits** (ACMD6) y **alta velocidad** (CMD6, 50 MHz) si la tarjeta y la
+  controladora la saben. Se dice si es SDSC, SDHC o **SDXC** (más de 32 GB:
+  la microSD de 256 GB del Acer).
+- **eMMC**: CMD1 con el **modo por sectores**, CMD2, CMD3 (RCA 1), CMD9,
+  CMD7 y el **EXT_CSD** (CMD8): lo que mide de verdad (SEC_COUNT), y si se ve
+  una partición de arranque, se pasa a la **«user area»** (PARTITION_CONFIG:
+  las de arranque no se usan); **alta velocidad** (52 MHz, HS_TIMING) y
+  **ancho de 8 bits** (o 4), **comprobado** leyendo otra vez el EXT_CSD y
+  comparándolo con el leído a 1 bit (como Linux): si no sale igual, con menos.
+  Las orden SWITCH (CMD6) se miran con CMD13 (SWITCH_ERROR).
+- **Leer y escribir**: CMD17/18 y CMD24/25 (con el CMD12 que manda la
+  controladora sola), hasta 64 sectores por orden, por **ADMA2 de 32 bits**
+  (una lista de trozos de 4 K) o, si la controladora no lo sabe (o con
+  `sdhcipio`), por **PIO** (el puerto de datos). Si el ADMA2 da error (en
+  modo ACPI, quizá sin permiso de mandar en el bus), se sigue por PIO solo.
+  Tras un error a mitad de unos datos, CMD12 (que la tarjeta vuelva a
+  «transferencia») y otra vez, hasta dos.
+- **Bay Trail**: como Linux (`byt_ocp_setting`), se quita el «OCP timeout»
+  del puerto SCC del IOSF (por el MCR/MDR del puente 00:00.0, si es el
+  8086:0F00), que corta las órdenes largas del eMMC (`sdhcisinocp`: no).
+- **En la tabla de discos** (`discos.cas`) son dos clases nuevas, **`DE_SD`**
+  («SD») y **`DE_EMMC`** («eMMC»), de las de dentro (como IDE y SATA): sus
+  letras, `C:`, `D:`...; de fábrica de solo lectura, y con `escritura` (o
+  `instalar`) se escribe. Sus particiones, como las de cualquier disco: el
+  MBR o la **GPT** (la de un eMMC con Windows: se monta su FAT32, la
+  partición EFI; las NTFS no).
+
+Lo que dice al arrancar (y queda en `ARRANQUE.TXT`; la orden `sdhci` de la
+consola del núcleo lo repite):
+
+```
+sdhci: en el PCI, 00:03.0: 1B36:0007, clase 080501
+sdhci: controladora en FEBF1000 (PCI), versión 2.00, CAP 057834B4 00000000, reloj de 52 MHz, ADMA2; estado 01FF0000
+sdhci: SCR 02 25 00 00 (la norma SD 2)
+sdhci: tarjeta SD QEMU! (SDSC), 64 MB; ancho 4 bits; 26 MHz; ADMA2
+disco 0: tarjeta SD QEMU! (SDSC), 64 MB, FAT32 (SD).
+```
+
+(En un eMMC: «sdhci: EXT_CSD: revisión ..., CARD_TYPE ..., PARTITION_CONFIG
+..., SEC_COUNT ...» y «sdhci: eMMC NOMBRE, 29824 MB; ancho 8 bits; 52 MHz;
+ADMA2».) En la línea del cargador: `sinsdhci` (no se mira), `sdhcipio`,
+`sdhcilento` (sin alta velocidad), `sdhci1bit`, `sdhcisinpci` (solo las de
+ACPI o las dadas a mano: así se prueba el modo ACPI en QEMU) y `sdhciolvida`
+(sin lo aprendido).
+
+**El «modo ACPI».** En muchos Bay Trail el firmware esconde las
+controladoras del PCI y solo las dice ACPI: los dispositivos **80860F14**
+(por su _UID: 1 el eMMC, 2 la SDIO, 3 la SD), **80860F16** (la SD),
+**INT33BB** (2 la SDIO, 3 la SD), 80865ACC/80865ACA (Cherry Trail) y
+**PNP0D40**, con un _CRS que da la dirección de sus registros (Memory32Fixed)
+y su IRQ. Eso solo lo sabe leer **ACPI.BIN** (`acpi/pentium/sdhci.c`, como
+Linux en `sdhci-acpi.c`): los busca, ejecuta su `_PS0` (encendida) y se los
+da al núcleo con la **llamada 160**, una ficha cada uno y una vacía al final
+(`ACPI.TXT`: «ACPI: SDHCI: \_SB_.SDHA 80860F14 _UID 1 (eMMC), _STA Fh: memoria
+en ...h (4096 octetos), IRQ 45, _PS0 hecho»). El núcleo (`sdacpi.cas`)
+arranca cada una (la SDIO, no), sus tarjetas pasan a ser discos nuevos, con
+su letra (Mi equipo se pone al día solo), y guarda otra vez `ARRANQUE.TXT`
+con ello. Con `instalar`, sin servicio de ACPI, no se verían; y el Acer One
+10 se congela al poco con ACPI.BIN. Por eso **se aprende** (Carlos, 13/11:
+lo que el sistema ve, lo guarda y lo usa solo): lo que dice ACPI queda en
+**`\SDHCI.TXT`** de la unidad del sistema (la memoria USB), con el equipo (el
+puente 00:00.0 y su subsistema), y en el arranque siguiente, **en ese mismo
+equipo**, el núcleo usa esas direcciones desde el principio, con ACPI.BIN o
+sin él (`sinacpi`, `instalar`). En otro equipo no se usa («es de otro
+equipo»): no se tocan direcciones que allí serán otra cosa.
+
+**INSTALAR** ofrece las tarjetas SD y el eMMC como cualquier disco de dentro,
+con lo que son debajo de su nombre: «(tarjeta SD: se puede instalar aquí sin
+tocar el eMMC)» y, en amarillo, «(eMMC: el disco de dentro de la tableta;
+suele llevar Windows)». Si hay una SD, **es la elegida de entrada**. Elegir el
+eMMC pide antes una **confirmación aparte** (en rojo: «ha elegido el eMMC,
+donde suele estar Windows... para no tocar Windows, vuelva con ESC y elija la
+tarjeta SD»; una S), y borrarlo, además, las dos de siempre (la S y la
+palabra BORRAR), con el aviso de que Windows deja de arrancar.
+
+**Probado** (parte 53, `SOLO=sdhci`, `pruebas_sdhci.sh`; la `sdhci-pci` de
+QEMU con su `sd-card`): leer y escribir por ADMA2 (el intérprete crea, copia y
+borra; fsck.fat y mtools lo ven bien), una SDHC de 4 GB con GPT por PIO y con
+la norma 3.00, la ranura vacía, sin permiso (la imagen, idéntica), el modo
+ACPI con una SSDT de prueba (`tests/acpi/hazsdhci.py`: una 80860F16 con su
+_CRS hecho en un método, como las de verdad, y una SDIO INT33BB que no se
+toca), la dada a mano, la aprendida (y no en otro equipo) e INSTALAR en la
+tarjeta SD con un disco SATA al lado (que no se toca).
+
+**Lo que no se ha podido probar aquí**: el **eMMC** (`-device emmc` es de
+QEMU 9.2; en el VPS está la 8.2), las controladoras de **Intel** (Bay Trail:
+la patilla de la tarjeta, la tensión de 1,8 V del eMMC, el OCP) y el **modo
+ACPI de verdad** (con las DSDT de Intel, que rellenan el _CRS de la GNVS):
+eso, en el Acer y en el Medion (memoria de prueba en
+`Pruebas/Pendientes/Acer-One-10/eMMC-y-SD/`).
+
+**El arranque por UEFI de lo instalado.** Las tabletas Bay Trail no tienen
+BIOS (ni CSM): lo instalado en la tarjeta SD tiene que arrancar por UEFI.
+Desde aquí, **INSTALAR pone también el arranque por UEFI** (sección 12, «El
+arranque por UEFI del disco instalado»).
+
+**Lo que falta:** la tarjeta que se saca y se mete en marcha (se mira al
+arrancar), UHS-I (1,8 V: 104 MHz) y HS200 en el eMMC, las interrupciones
+(se mira el estado), y saber si el firmware del Acer arranca de la microSD
+(muchos Bay Trail sí; si no, se arranca de la memoria USB y el sistema
+está en la SD).
 
 ### Los CD y los DVD, y las imágenes de disco (21/11)
 
@@ -1402,6 +1661,12 @@ controles de `controles.cas`).
   franja** a la izquierda, y su palabra: **nada depende solo del color**
   (Carlos es daltónico). Lo que funciona lleva un «+» (la letra del sistema no
   tiene «√»).
+- **Al abrirla** (desde el 25/11, «(RECOGIDO)», lo pidió Carlos: «Mejor todo
+  lo que funcione que esté recogido»): las categorías en las que todo funciona,
+  **recogidas** («[+] Red (1)» y, en Estado, «todo funciona»); las que tienen
+  algo sin controlador, con error o desactivado, **abiertas** («1 NO VA», «3 NO
+  VAN»), con lo que falla a la vista y marcado en palabra. «*» despliega todo
+  y «/» lo recoge (y en Ver: «Desplegar todo», «Recoger todo»).
 - **Las propiedades** (Intro o dos clics): otra ventana (el mismo programa, con
   `/P BUS DIRECCIÓN`), con las pestañas **General** (tipo, fabricante, dónde
   está, el estado en una frase y el detalle: la MAC y el enlace de la tarjeta
@@ -1471,6 +1736,95 @@ nombres PnP) van en unas tablas de texto de `udisposi.cas`: lo que se conoce
 (QEMU, VirtualBox, VMware, Intel PIIX/ICH7/ICH9/NM10/Bay Trail, las Wi-Fi de
 Intel, Broadcom y Atheros, Realtek, Marvell, VIA, SiS...) y, si no está, el
 fabricante y la clase («Realtek: Tarjeta de red (Ethernet)»).
+
+### Enviar informe de los dispositivos que fallan (25/11, la 0.8.12, «(INFORME-DISP)»)
+
+Lo pidió Carlos el 25/11: «En Configuración de sistema, dentro de
+Dispositivos, necesitamos un botón que envíe información de todos los
+dispositivos que fallan al servidor.» En el Administrador de dispositivos
+(Configuración › Dispositivos y Mi equipo › Propiedades), **abajo, el botón
+«Enviar informe de los dispositivos que fallan»** (también en Archivo). Al
+pulsarlo:
+
+1. **Se enseña antes, en texto, exactamente lo que se va a mandar** (la misma
+   ventana: el informe entero, con las flechas, Re Pág, Av Pág, Inicio, Fin
+   y la rueda), con **«Enviar»** y **«Cancelar»** (Esc). Cancelar no manda
+   nada.
+2. **«Enviar»**: se guarda una copia en los **Documentos** del que lo manda
+   (`\USUARIOS\<CARPETA>\DOCUMENT\INFDISP.TXT`; sin usuarios,
+   `\DOCUMENT\INFDISP.TXT`; si ahí no se puede escribir, la primera unidad
+   en la que se pueda) y se manda por HTTPS a
+   `https://hispados.es/informe/enviar.php`. En la ventana, en grande:
+   **«ENVIADO (número de informe 20261125-093117-2070)»** en verde, o
+   **«NO ENVIADO: <el motivo en llano>»** en rojo: no hay red (y cómo
+   conectar), no se encuentra el servidor, no contesta, el reloj no está en
+   hora, el certificado no vale, falta TLS.BIN, o «el servidor lo rechaza:
+   <lo que dice>» (el tope del día, demasiado grande...), y dónde está la
+   copia, para mandarla a mano. «Volver a la lista».
+
+Lo hace **cualquier usuario** (no hace falta el modo administrador: no cambia
+nada del sistema; solo lee lo que ya se puede leer y escribe en sus
+Documentos). En la Consola: `DISPOSIT /ENVIAR` (lo enseña y pregunta: S para
+enviar), `DISPOSIT /ENVIAR /SI` (sin preguntar) y `/SERVIDOR=URL` (otro
+receptor: las pruebas).
+
+**Lo que lleva** (UTF-8, con los `\r\n` del DOS; el texto que se enseña es
+el que se manda y el de la copia, octeto a octeto):
+
+- la versión de Hispa-Pentium (`0.8.12`, instalado o de una memoria) y la de
+  **cada paquete instalado** (de `\HISPA\PAQUETES\*.PQI`);
+- **el equipo, del SMBIOS**: el fabricante, el modelo, la versión, la
+  familia, la placa y la BIOS (con su fecha). Lo da **el núcleo** (la llamada
+  226, 8, nueva en la 0.8.12, de cualquiera: `termoram.cas`,
+  `ficha_equipo`): lee las fichas 0, 1 y 2 y copia solo esos textos;
+  **el número de serie, el UUID, el SKU y la etiqueta de inventario no salen
+  del núcleo**;
+- el procesador, la memoria, la pantalla y el resumen;
+- **de cada cosa que falla** (sin controlador o con error): su nombre, su
+  identificador, qué controlador se ha intentado («ninguno», o el que no ha
+  podido con él), su ficha entera (las tres pestañas de las propiedades) y
+  **las líneas de ARRANQUE.TXT, RED.LOG, WIFI.LOG y BT.LOG que tocan a ese
+  aparato** (las que lo nombran por su identificador `8086:4229`, su sitio en
+  el PCI `02:00.0` o su ruta de ACPI; hasta 40 por registro); de la tarjeta
+  Wi-Fi, además, lo último de WIFI.LOG (30 líneas); de la del cable, lo último
+  de RED.LOG (15); y del Bluetooth, lo último de BT.LOG (30). Si no hay
+  ARRANQUE.TXT, lo que el núcleo tiene en la memoria (la 224, 5); si no hay
+  RED.LOG, lo de RED.BIN;
+- **la lista de todo**: cada aparato con su estado, su identificador, dónde
+  está y su controlador.
+
+**Lo que NO lleva** (cada línea pasa por `sanea()`): fuera la línea entera si
+lleva una clave («clave», «contraseña», «password», «PSK», «PMK», «testigo»,
+«token», «cookie»...), «MSDM» o «SLIC», el UUID o un número de serie, o un
+nombre de red sin comillas («SSID»); **los nombres de las redes** (lo de
+entre «» en lo del Wi-Fi y del Bluetooth), «(quitado)»; **las MAC y los
+BSSID**, solo sus 3 primeros octetos (el fabricante): `11:22:33:xx:xx:xx`;
+**las IP públicas**, «(IP pública)» (las de casa, 10.x, 192.168.x, 172.16-31.x,
+sí); **las rutas que no son del sistema** (los documentos, las carpetas de los
+usuarios), «(ruta)»; **los nombres de los usuarios y el del equipo** (el de
+HISPA.INI, salvo si es la marca, «TOSHIBA»), «(nombre)». Ninguna tabla de
+ACPI. Y «<» y «>» como «(» y «)»: el receptor no admite «<».
+
+**El receptor** (`tools/informe-disp/`, lo instala Carlos: `INSTALAR.txt`):
+`informe.php`, con el pool de PHP-FPM y el usuario del Termómetro
+(`hispatermo`, `open_basedir`, sin exec) y **sin testigo** (lo manda
+cualquier equipo), así que con topes: solo POST; solo `text/plain` UTF-8 bien
+hecho, sin caracteres de control ni «<» (ni HTML ni PHP), que empiece por la
+primera línea del informe; 256 KB como mucho (nginx corta en 300 KB); 5
+informes por IP y día (IPv6, por su /64) y 200 en total al día; y si lo que
+espera al cron pasa de 2000 informes o de 100 MB, nada más (el disco no se
+llena aunque el cron se pare). El nombre del archivo lo hace él (el número y
+el fabricante y el modelo, solo letras, cifras, «-» y «_»), 0600, fuera de la
+web. Contesta «OK número» o «ERROR motivo» (405, 411, 413, 415, 429, 503).
+`informe-mover.sh` (cron de root, cada 5 min) lo pasa a
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Informes-dispositivos/<AAAAMMDD-HHMMSS>-<fabricante-modelo>/INFORME.TXT`
+(la hora, la del servidor en UTC), de root y 0644; borra las cuentas de
+hace más de 3 días y rota el registro (sin el informe: la hora, la IP y el
+resultado; hasta 4 MB).
+
+**Las pruebas**: la parte 19 bis (`SOLO=informe`, o con
+`SOLO=dispositivos`; `pruebas_informe.sh`)): `SOLO=dispositivos` **103/0** (25/11, en el VPS
+con `nice`: la 19 sin cambios y la 19 bis, 18/0).
 
 ### El explorador de archivos: `EQUIPO.BIN` (21/11)
 
@@ -2733,6 +3087,196 @@ de sus métodos y que la BIOS de cada uno apague con `SLP_EN`. Las pruebas
 con PIIX4 (`pc`) y con ICH9 (`q35`). Para el equipo: la imagen
 `hispa-pentium-usb-0.8-hp-mini.zip` (o `-toshiba`, la misma), con todo lo de la 0.8 y su LEEME.
 
+### Arrancar por UEFI (22/11, rama pentium-uefi; marcado «(UEFI)»)
+
+Hasta aquí la memoria USB, el CD e INSTALAR arrancaban **solo por la BIOS**
+(o el «Legacy»/«CSM» de un equipo UEFI), con GRUB y multiboot. Ahora la
+memoria USB y el CD arrancan **también por UEFI**: de 64 bits (`BOOTX64.EFI`) y,
+si en el equipo que hace la imagen está su GRUB, de 32 bits (`BOOTIA32.EFI`: los
+Atom Bay Trail como el **Acer One 10** o el Medion, que tienen UEFI de 32 bits
+con un procesador de 64). Lo elige el equipo; la memoria es la misma.
+
+**La imagen** (`nucleo32/usb.sh`, `nucleo32/cd.sh` y lo común en
+`nucleo32/uefi.sh`):
+
+- **La memoria USB**: la tabla sigue siendo la del **MBR**, con una sola
+  partición FAT16 (la de siempre, con el GRUB de la BIOS en el MBR y su hueco).
+  En ella van **`\EFI\BOOT\BOOTX64.EFI`** (y `BOOTIA32.EFI`): un GRUB EFI hecho
+  con `grub-mkimage`, con todo lo que usa el menú dentro (no hace falta la
+  carpeta de módulos de EFI) y `-p /boot/grub` sin disco: busca su `grub.cfg` en
+  la misma partición de la que lo cargó el firmware. Es lo de Rufus «MBR para
+  BIOS o UEFI»: los firmwares buscan `\EFI\BOOT\` en cualquier partición FAT de
+  una memoria USB (no hace falta que sea de clase `EFh`), y así el núcleo sigue
+  viendo una sola unidad X: y la BIOS de los equipos viejos no ve nada nuevo.
+  No hay ESP aparte ni GPT.
+- **El CD**: `grub-mkrescue` sin `-d` hace las dos: el El Torito de la BIOS y
+  otro de **UEFI** (`/efi.img`, una FAT con el GRUB EFI), y la tabla para
+  grabarlo en una memoria con `dd`. La parte 16 sigue viendo su El Torito 1 de
+  la BIOS igual.
+- **El menú** es el mismo `grub.cfg` para las dos: con `$grub_platform` = `efi`
+  salen las entradas de UEFI (`multiboot2` y `module2`; los mismos módulos,
+  `a_module2`), y si no, las de siempre (`multiboot`), sin tocar. Por UEFI se
+  cargan solo `efi_gop` y `efi_uga` (con `all_video`, en QEMU, GRUB usaría la
+  VBE de Bochs por su cuenta). Hay además «Volver a la configuración del
+  firmware» (`fwsetup`).
+- **Sin GRUB EFI** en el equipo que hace la imagen (los paquetes
+  `grub-efi-amd64-bin` y `grub-efi-ia32-bin`), o con `SIN_UEFI=1`, la imagen sale
+  **como antes**, solo BIOS: el PC de Albinyana no los tiene, y sus pruebas siguen
+  igual.
+- **`LEEME-UEFI.TXT`** en la raíz (`nucleo32/uefi/LEEME-UEFI.TXT`): que hay que
+  **apagar el Secure Boot** (no está firmado: sin shim), cómo se suele hacer (la
+  tecla de la configuración, la pestaña Security/Boot, la contraseña de
+  supervisor que piden los Acer para dejarlo cambiar, «Other OS»), que se puede
+  **volver a encender** después, las teclas del menú de arranque y lo que cambia.
+
+**El núcleo, por multiboot2.** Castel pone ahora en el núcleo **dos cabeceras**
+(`ccastel.py` y `compilador/apoyo.cas`, `ARRANQUE_NUCLEO`, iguales): la de
+multiboot de siempre (con el sitio del modo gráfico de `modo_grafico.py`, que
+sigue en el mismo sitio) y detrás, alineada a 8, la de **multiboot2** (88
+octetos, la suma ya hecha): las mismas direcciones (etiqueta 2), la misma
+entrada (3) y la pantalla (5, optativa, sin medida: la que diga `gfxpayload`).
+La entrada guarda la magia y la información igual; `multiboot.cas` da lo mismo
+con una que con otra (`mb2()`):
+
+| Lo que da | multiboot | multiboot2 (UEFI) |
+|---|---|---|
+| la línea | campo 4 | etiqueta 1 |
+| los módulos | la lista del campo 3 | las etiquetas 3 (apuntadas la primera vez, hasta 2048) |
+| el mapa de memoria | campo 6 | etiqueta 6 (cada entrada se ve como una `Región` contada 4 octetos antes: base, largo y clase caen igual) |
+| la pantalla | campos 88-110 (la VBE) | etiqueta 8 (la del **GOP**) |
+| la RSDP de ACPI | (no la da: ACPI.BIN la busca en la EBDA y en E0000h-FFFFFh) | etiqueta 15 (ACPI 2) o 14: `rsdp()` |
+| ¿UEFI? | no | etiquetas 11/12 (la tabla del sistema de EFI): `arrancado_por_uefi()` |
+
+`marcos.cas` no da como libre **toda** la información de multiboot2
+(`largo_info()`: ahí van los nombres de los módulos, la línea y la copia de la
+RSDP). GRUB sale de los servicios de arranque del firmware antes de entrar.
+
+**Lo que usaba la BIOS, sin ella:**
+
+- **La pantalla**: la deja el firmware (GOP) o GRUB se la pide antes de arrancar
+  (`gfxpayload=auto`: la que dice la pantalla por su EDID o, si no, la que había;
+  las entradas de 1024 x 600, 1366 x 768 y 1024 x 768, `ANCHOxALTOx32,…,auto`; la
+  medida guardada en `PANTALLA.ENV`, igual que por la BIOS). No `keep`: con la
+  consola de texto de EFI, GRUB no tiene modo que guardar y no da pantalla. **El
+  cambio en marcha no se hace** (`se_cambia_en_marcha()` y `cambia_modo()` dicen
+  que no con UEFI, aunque en QEMU esté la VBE de Bochs: así QEMU se porta como un
+  PC de verdad); Configuración › Pantalla lo dice («Arrancado por UEFI: no se
+  cambia en marcha, la pone el firmware al arrancar. Se guarda para el próximo
+  arranque.») y va por «Guardar y reiniciar...». Si el GOP es **RGB** (el rojo
+  abajo; casi todos son BGR), se dibuja en un lienzo aparte y `volcar()` le da la
+  vuelta a cada punto (`pantalla_al_revés()`, `fila_al_revés`). El EDID por el
+  GMBUS de Intel sigue valiendo.
+- **El modo texto** no existe: **`textouefi.cas`** pasa la página de `0xB8000` a
+  un marco de RAM (todo lo de texto —la consola del núcleo, el intérprete del
+  arranque, INSTALAR, la llamada 60— sigue escribiendo ahí, como siempre) y una
+  tarea del núcleo, `texto-uefi`, la **pinta en la pantalla del firmware** cada 4
+  tics: 80 x 25 letras de 8 x 16 de la página 437 entera (`letra437.cas`, la de la
+  HispaBIOS: `hazletra437.py`), los 16 colores de la VGA y el cursor, al doble o
+  al triple si la pantalla da para ello, en el centro. Solo lo que cambia. Con el
+  escritorio en marcha se calla. Lo que el núcleo dice antes de la paginación
+  solo sale por el puerto serie.
+- **ACPI**: el núcleo le pasa a `ACPI.BIN` la RSDP de GRUB detrás de la línea
+  (`rsdp=XXXXXXXX`, la dirección física de la copia, dentro de la información
+  de multiboot2); `maquina.c` la usa en vez de buscarla (`mq_pon_rsdp`).
+- **Los puertos serie** del Administrador de dispositivos: sin la zona de datos
+  de la BIOS (400h es memoria cualquiera), se miran por su registro de prueba.
+- **int 13h, A20, la VBE**: el núcleo no los usa (GRUB hace lo suyo).
+- **El 8259, el 8254 y la CMOS** siguen en casi todos los equipos UEFI aunque el
+  CSM esté apagado (el bloque «legacy» del PCH). **Ojo**: en los Intel de 2015 en
+  adelante (Skylake, el Monovate de Tiger Lake) el firmware puede **parar el
+  reloj del 8254** para ahorrar (`8254CGE` del ITSS: lo que la HispaBIOS ya
+  trata, `pit_avanza`); el núcleo, sin su tic, se quedaría parado. Haría falta
+  el HPET o el reloj del APIC. Los Bay Trail lo tienen andando.
+- **El teclado**: en muchos portátiles y 2 en 1 modernos el de dentro no es
+  PS/2: por USB va (el teclado del Acer One 10 se engancha por USB); por
+  **I2C-HID** (algunas tabletas), no. El LEEME dice que se enchufe uno USB.
+- **Las zonas PCI por encima de 4 GB**: OVMF (y los PC con «Above 4G
+  decoding») ponen las zonas de memoria de 64 bits de algunos aparatos (el xHCI
+  de QEMU) por encima de los 4 GB, y el núcleo, de 32 bits, no las usa
+  (`pci_memoria` da 0): sin USB. En las pruebas, OVMF va sin su ventana de 64
+  bits (`-fw_cfg name=opt/ovmf/X-PciMmio64Mb,string=0`), como casi todos los
+  portátiles; moverlas debajo (con la ventana del puente que dice ACPI) queda
+  para más adelante.
+
+**Lo de los primeros equipos de verdad (22/11 por la noche).**
+
+- **ASUS ROG GL553V** (Kaby Lake, xHCI 8086:A12F): por UEFI al escritorio a
+  1920 x 1080, pero el teclado de dentro (USB, de velocidad plena) y un ratón USB
+  de velocidad plena no se dejaban enumerar (pasos 2 y 5). La causa encontrada
+  en `xhci.cas`: tras un error que no fuera STALL (error de la transacción,
+  «babble») el xHCI deja el extremo **parado** («Halted») y el núcleo mandaba
+  «Stop Endpoint», que en un extremo parado no vale: los tres reintentos fallaban
+  todos. Ahora se repone siempre (Reset Endpoint y el anillo, adelante). Y
+  además, como Linux y Windows: 10 ms tras la dirección (con el EHCI ya se
+  esperaban), los de velocidad plena empiezan con un paquete de 64 en el
+  extremo 0 (luego, Evaluate Context con el suyo), y si un aparato no se deja,
+  otro reinicio del puerto y otra vez. El registro dice ahora, en cada fallo,
+  el **código del xHCI** (4: error de la transacción, 6: STALL, 3: babble,
+  «se pasó el tiempo»...), lo que dio la petición y los 8 primeros octetos
+  leídos, y si al reintentarlo fue bien.
+- **El SMBIOS por UEFI** no está en F0000h: el núcleo lo busca en la tabla de
+  configuración de la tabla del sistema de EFI (etiquetas 11/12 de multiboot2;
+  los GUID de SMBIOS 3 y 2; GRUB 2.12 no da la etiqueta 13) y se lo pasa a
+  `ACPI.BIN` (`smbios=`); `mq_smbios()` da su punto de entrada (el dado, o el de
+  F0000h-FFFFFh con la BIOS). El registro de ACPI.BIN: «ACPI: SMBIOS en ...h».
+- **ThinkPad A275** (el touchpad/TrackPoint PS/2 dejó de ir): el arranque del
+  ratón PS/2 (`raton.cas`) tira antes lo que haya en el 8042 (un octeto que
+  quedara se tomaba por la respuesta), y si el ratón no contesta a F6 se
+  reinicia (FF, espera su AA) y se prueba otra vez. Y el registro lleva la línea
+  **«ps2: controlador 8042 sí/no; prueba de la boca 1 (teclado) .., de la 2
+  (ratón) ..; el ratón contesta .., id ..»**, por la BIOS y por UEFI.
+- **La primera línea del registro** (ARRANQUE.TXT): «arranque: por UEFI (64
+  bits, GOP 1366 x 768)» o «por la BIOS/CSM (VBE 800 x 600)» (o «modo texto»), y
+  la línea del cargador (que dice la entrada del menú elegida). También en
+  Acerca de («Arrancado por UEFI...»).
+
+- **La pantalla negra de los PC de ahora** (ThinkPad E14 con i7-1355U,
+  Raptor Lake; otro con i3-1115G4, Tiger Lake): GRUB sí, el núcleo nada. Las
+  dos causas que se han arreglado (en QEMU no se pueden dar las dos de verdad):
+  1. **El GOP por encima de los 4 GB** (0x4000000000...): `pantalla_del_cargador`
+     la rechazaba, y sin pantalla ni la consola de texto se pintaba. Ahora
+     (`Video.prepara_pantalla_alta`, desde `textouefi.cas`) las cuatro entradas
+     del directorio de la zona de los gráficos pasan a ser **páginas de 4 MB con
+     PSE-36** (los bits 32-39 de la dirección en los 13-20 de la entrada; CR4.PSE),
+     sin PAE; `Video.vista()` da el desplazamiento dentro de la página de 4 MB.
+     Probado con la RAM de por encima de 4 GB (`pruebapse36` en la línea, QEMU
+     `-m 5G`: lo escrito llega a 0x100001234).
+  2. **Sin 8254** (el firmware lo para con el CSM apagado): al encender las
+     interrupciones, `relojhpet.cas` mira si llegan los tics; si no, el **HPET**
+     (tabla «HPET» de ACPI) en modo de sustitución (su temporizador 0 por la
+     IRQ 0, 100 por segundo); y si no hay HPET, el **temporizador del APIC
+     local** (xAPIC o x2APIC), medido contra el reloj de ACPI (PM timer de la
+     FADT), con el vector de la IRQ 0 y su «fin de interrupción» en el reloj
+     de `tareas.cas` (`eoi_apic`). Probado en QEMU con `pit=off` y con
+     `pit=off,hpet=off`.
+  Y para saber dónde se queda: la consola de texto se pinta ya en cada paso
+  del arranque (`pinta_ahora()`, también sin tic), y el menú de UEFI tiene
+  **«Diagnóstico (UEFI)»**: `videoinfo`, `cpuid -l`, `lsacpi` (¿hay HPET?),
+  `lsefisystab`, `lspci` y `lsmmap`, con paginador, para hacer fotos.
+- **ia32**: con `grub-efi-ia32-bin` ya en el VPS, `usb.sh` y `cd.sh` ponen
+  `BOOTIA32.EFI` solos y la parte 48 arranca la memoria con el OVMF de 32 bits.
+
+**Lo que no se ha hecho:**
+
+- ~~El disco instalado arranca solo por la BIOS.~~ Desde la rama
+  `pentium-sdhci` (23/11), INSTALAR pone también el arranque por UEFI
+  (sección 12); y la entrada de «el núcleo de antes» que añade PAQUETES al
+  cambiar el núcleo sale también de las dos maneras si el `GRUB.CFG` ya las
+  tiene.
+- No firmado (sin shim): hay que apagar el Secure Boot.
+
+**Probado** (parte 48, `SOLO=uefi`, `pruebas_uefi.sh`, 77 bien): con OVMF de 64 bits
+(q35): la memoria con `BOOTX64.EFI` y su menú, el escritorio a la medida del GOP
+(1280 x 800, la del EDID de QEMU), ACPI.BIN con la RSDP de GRUB y la batería de
+la SSDT de prueba, el disco SATA (AHCI) y la memoria por el xHCI como X:, la
+consola del núcleo pintada en la pantalla del firmware (con las letras al
+doble) y su texto en el marco que dice; `PANTALLA.ENV` a 800 x 600 pedida al GOP
+y Configuración › Pantalla diciendo que no se cambia en marcha; la misma memoria por SeaBIOS (multiboot
+de siempre, 800 x 600, nada de UEFI); y el CD por UEFI al escritorio. El de 32
+bits, si están OVMF32 y GRUB ia32. Y siguen pasando, con las imágenes híbridas
+(VPS), las partes cd, pantalla, 06 y 07; y en el PC de Albinyana (sin GRUB EFI:
+imágenes solo BIOS) castel32, 06, 07, cd, caliente, paquetes, acpi y pantalla.
+
 ## 12. Instalarlo en el disco duro
 
 Desde la **0.7**, Hispa-Pentium se instala en el disco duro del PC y arranca de
@@ -2867,6 +3411,25 @@ la lee (sección 10, «La medida de la pantalla»).
 **Sin GRUB**, otro camino para más adelante: un cargador propio (MBR y sector de
 arranque de la partición) que lea el núcleo de la FAT32 y pida el modo a la VBE.
 
+### El arranque por UEFI del disco instalado (SDHCI, 23/11)
+
+Para las tabletas Bay Trail (sin BIOS), que llevan lo instalado en la tarjeta
+SD. `usb.sh` y `cd.sh` (`instala_efi`, en `uefi.sh`) hacen para INSTALAR otros
+dos GRUB EFI, **`BOOTIA32.EFI`** y **`BOOTX64.EFI`** (en `\INSTALA\EFI` de la
+memoria), que llevan escrito dentro (`grub-mkimage -c`) «`configfile
+/HISPA/GRUB.CFG`»: el menú del disco, el mismo que usa el GRUB de la BIOS.
+Van entre lo que se instala, y `CARPETAS.TXT` los manda a **`\EFI\BOOT`**
+(INSTALAR sabe ahora de carpetas de dos niveles fuera de `\HISPA`: `\EFI` y,
+dentro, `BOOT`): ahí los busca el firmware en cualquier partición FAT (la
+nuestra es de la clase 0C, en la tabla del MBR). Y si vienen, INSTALAR
+escribe `GRUB.CFG` con las entradas **de las dos maneras**: con
+`$grub_platform` = `efi`, `multiboot2` y `module2` (y la pantalla del
+firmware, GOP); si no, `multiboot` y `module`, como siempre. La línea `set
+modo=` (la del asistente) y lo de `PANTALLA.ENV` valen para las dos. La
+pantalla «Todo listo» lo dice: «(arranca por la BIOS y por UEFI: \EFI\BOOT)».
+Probado (parte 53): instalado en la tarjeta SD y arrancado por **UEFI de 32
+bits** (OVMF ia32, como el Acer One 10) hasta el escritorio.
+
 ### El núcleo, instalado
 
 - **La carpeta del sistema.** Un sistema instalado lleva sus programas en
@@ -2960,10 +3523,10 @@ El menú de GRUB del CD (10 s):
 En el CD van también, en `\PAQUETES`, los paquetes del sistema con su catálogo
 (con `CLAVE_PRIVADA`, firmado).
 
-**Sin UEFI**: el núcleo usa la pantalla de texto (INSTALAR) y el modo que pone
-GRUB por la VBE, que con UEFI no están, y el disco instalado arranca por la
-BIOS. En VirtualBox, «Habilitar EFI» tiene que estar quitado (lo está, para
-«Other»).
+**(UEFI)** Desde la rama pentium-uefi el CD arranca también por UEFI (sección
+11, «Arrancar por UEFI»); el disco instalado, de momento, solo por la BIOS. En
+VirtualBox, con «Habilitar EFI» quitado (lo está, para «Other») va por la BIOS,
+como siempre.
 
 **VirtualBox**, lo que trae de serie y cómo va:
 
@@ -3101,6 +3664,65 @@ se usa». Así nadie le puede servir otra vez un catálogo viejo, firmado de
 verdad, con versiones que tenían fallos ya arreglados. Uno de una carpeta del
 equipo (el CD, una memoria USB) más viejo se usa, con un aviso (lo ha puesto ahí
 quien está delante). Un PAQUETES de antes no mira esa línea.
+
+**Los grupos** (25/11/2026, rama `paq-grupos`, para la 0.8.13: PAQUETES
+**1.9**; Carlos: «poder instalar paquetes enteros como Toda la Oficina, Todo
+Internet y redes»). Detrás de las de `sistema=`, una línea por grupo, firmada
+con lo demás:
+
+```
+grupo=oficina pluma,cuentas,oficina,pdf,agenda,bloc,pintura,accesori Toda la Oficina|Pluma, Cuentas, ...
+```
+
+El código (hasta 12 letras: `PAQUETES INSTALA GRUPO=oficina`), sus paquetes
+con comas (un paquete puede estar en varios grupos) y, tras un espacio, el
+nombre y la descripción separados por `|`. Los grupos están en `GRUPOS` de
+`tools/hpq.py` y `catalogo` solo escribe los paquetes que hay en la carpeta
+(`hpq.py grupos [CARPETA]` los enseña). Los de ahora:
+
+| Código | Nombre | Lleva |
+|---|---|---|
+| oficina | Toda la Oficina | pluma, cuentas, oficina, pdf, agenda, bloc, pintura, accesori |
+| internet | Todo Internet y redes | red, tls, navega, correo, ssh, tailscal, wifi |
+| juegos | Todos los juegos | juegos, sonido, win32 |
+| multimedia | Multimedia | reproduc, sonido, mirador, pintura, pdf |
+| herramientas | Herramientas | comprim, termo, compat, accesori, consola |
+| seguridad | Seguridad | escudo, escbase, escmes, escdia |
+
+- `PAQUETES GRUPOS`: cada grupo, cuántos tiene instalados, lo que falta (en K)
+  y lo que lleva («(sí)» lo instalado; «(no está en el catálogo)»).
+- `PAQUETES INSTALA GRUPO=oficina`: pone lo que falte, con lo que necesite
+  delante (un solo plan, con sus sumas y su barra); lo que no se pueda (no
+  está en el catálogo, o lo que necesita no se puede poner) va a los fallos y
+  se sigue con lo demás. Al final: `Grupo oficina: 3 instalados, 4 ya
+  estaban, 1 fallos.` y una línea `  fallo nombre: por qué` por cada uno.
+- `PAQUETES QUITA GRUPO=oficina` (solo un administrador, como instalar): se
+  quedan lo del sistema (`sistema=`), lo imprescindible, lo que es también de
+  otro grupo que está entero y lo que necesita un programa que se queda; dice
+  por qué se queda cada uno (`  se queda pluma: es también de «...», que está
+  entero`).
+- `PAQUETES FICHAS /CATALOGO` da `g|código|nombre|descripción|p1,p2...|lo que
+  sale al quitarlo` para la ventana.
+- **Un PAQUETES de antes de la 1.9 no mira las líneas `grupo=`** (solo
+  conoce `paquete=`, `tipo=`, `sistema=` y `serie=`): sigue instalando igual
+  con el catálogo nuevo; `INSTALA GRUPO=...` le parece un paquete que no está.
+- **La ventana** («Programas y actualizaciones», PROGRAMA.BIN): una pestaña
+  más, **Grupos (n)** (`PROGRAMA /GRUPOS`): cada grupo en el árbol, con
+  `[+]`/`[-]` para ver lo que lleva, cuántos tiene («4 de 7») y su botón:
+  «Instalar todo (N paquetes, X MB)», «Faltan 3 de 7: instalar lo que falta
+  (X MB)» o «Ya está todo»; al acabar, el resumen en una ventanita
+  (instalados, ya estaban y los fallos con su motivo). «Quitar grupo...»,
+  solo para un administrador y con confirmación (dice lo que sale). A un
+  usuario normal el botón le dice «Instalar: solo un administrador» y la
+  ficha, que un usuario normal puede poner al día lo instalado.
+- **(RUEDA) La rueda, en la ventana**: PROGRAMA.BIN no atendía el suceso de
+  la rueda (desde que sustituyó a ACTUALIZ.BIN en la 0.8.5; en Pluma, el Bloc
+  o Mi equipo, sí): ahora desplaza la lista que hay debajo de la flecha
+  (tres renglones por paso), y fuera de ellas, el árbol; Ctrl+rueda, la
+  letra. De paso: tampoco la atendían la Calculadora (la cinta), el Reloj
+  (las vueltas del cronómetro) y el Wi-Fi (la lista de redes: cambia de red,
+  una por paso); el Mapa de caracteres, el Panel de control y el Asistente
+  no tienen nada que desplazar.
 
 ### Lo instalado: C:\HISPA\PAQUETES
 
@@ -3577,6 +4199,8 @@ núcleo) y un fallo de la red acaba con el servicio, no con el sistema.
      rpila.cas   Ethernet, ARP, IPv4, ICMP, UDP, DHCP, DNS
      rtarjeta.cas  las tarjetas (e1000, RTL8139) y lo común
      ryukon.cas  la Marvell Yukon 88E8059 (HP Mini 5103)
+     rrtl.cas    la Realtek RTL8111/8168 (ASUS GL553VD, Toshiba NB250)
+     rmovil.cas  (MÓVIL) el móvil por USB: RNDIS y CDC-NCM (sección 14 undetricies)
      rbase.cas   puertos, PCI, el registro, orden de red, sumas
         │  puertos de E/S (IOPL 3), registros (llamada 95), DMA (94), IRQ (98)
         ▼
@@ -3622,6 +4246,7 @@ no hay tarjeta, sigue en marcha para contestarlo (y no se relanza).
 | Intel PRO/1000 (la familia 8254x, «e1000»: la 82540EM de QEMU y VirtualBox; y la 82574L) | `8086:100E` y otras 30 | registros en memoria (BAR0, 128 K); 32 descriptores de recepción con búferes de 2 K y 8 de envío; la MAC de `RAL`/`RAH` (o de la EEPROM). **Probada en QEMU.** |
 | Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU.** |
 | Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103; y la 88E8079) | `11AB:4381`, `11AB:4382` | pasada de la de Hispa-DOS (`drivers/hspred.asm`, docs/RED.md «Marvell Yukon 88E8059»): el mismo orden de registros y los mismos valores, por memoria; tres anillos (estado, recepción, envío) en páginas propias. **Sin probar en el equipo**: QEMU no la emula (y la de Hispa-DOS tampoco se ha probado aún allí). Cada paso de su puesta en marcha se apunta. |
+| Realtek RTL8111/8168 y su familia, «r8169» (la RTL8111H del ASUS GL553VD, 10EC:8168 rev. 15h; la RTL810xE del Toshiba NB250, 10EC:8136; 8169, 8101/8102/8105/8106, 8411, 8117; y la D-Link DGE-528T) | `10EC:8168`, `8169`, `8136`, `8167`, `8161`, `2502`, `2600`; `1186:4300` | `rrtl.cas` (23/11, marcado «(RTL8168)»): pasada de la de Hispa-DOS (`r68_*` de `drivers/hspred.asm`, la que va en el Toshiba) con lo que docs/RED.md, «RTL8168: lo que falta para las revisiones modernas», dice que hace r8169 en las 8111E-VL/F/G/H/EP. Registros por la memoria (el BAR de memoria por debajo de 4 GB: el BAR2 de 64 bits en la 8168) o por los puertos (BAR0; `RealtekPuertos=SI` en `RED.INI` lo obliga); 16 descriptores de recepción con búferes de 2 K y 8 de envío. **Probada en QEMU** contra la RTL8139 en modo C+ (abajo); **sin probar en la 8168 de verdad** (el ASUS). |
 
 Antes de nada, la tarjeta pasa a **D0** (el estado de energía de trabajar) por
 su capacidad PCI de gestión de energía, por si otro sistema la dejó dormida
@@ -3648,6 +4273,57 @@ cerrada, un octeto de vez en cuando para preguntar; lo desordenado se tira (se
 repite el ACK); FIN en los dos sentidos, RST a lo que no es de ninguna
 conexión. Sin escuchar en un puerto (de momento solo se conecta), sin
 reensamblar desordenado ni retransmisión rápida.
+
+### La RTL8111/8168 (rrtl.cas, 23/11)
+
+La tarjeta de cable del **ASUS GL553VD** de Carlos (una RTL8111H, `10EC:8168`
+revisión 15h, en 03:00.0, con el BAR2 de memoria de 64 bits) y la del
+**Toshiba NB250** (`10EC:8136`). Es la de Hispa-DOS pasada a Castel (la
+misma puesta en marcha, que en el Toshiba funciona desde el 15/11) y, solo
+para las familias modernas, lo que hace distinto `r8169` de Linux 6.6 (la
+tabla de docs/RED.md): nada copiado, los números de los registros escritos
+de nuevo.
+
+- **La familia**, por el «XID» (bits 20-31 de `TxConfig` sin el 4 y el 5, la
+  tabla de `HSPRED /INFO`, en el orden en que la mira r8169), en tres grupos:
+  **las de antes** (8169, 810x, 8168B/C/D/DP/E): exactamente lo de Hispa-DOS;
+  **8168E-VL/F y 8411**: además `TXCFG_AUTO_FIFO` (bit 7 de `TxConfig`),
+  `MaxTxPacketSize` 27h, `RxConfig` C70Eh, sin ASPM ni CLKREQ (`Config2`
+  bit 7, `Config5` bit 0), `IntrMitigate` a cero y el PLL encendido (`PMCH`);
+  **8168G/GU/EP/H/M, 8117 y 8411B** (la del ASUS): además `RX_EARLY_OFF`
+  (`RxConfig` CF0Eh) y, antes del reinicio, lo de `rtl_hw_init_8168g`: la
+  puerta de recepción cerrada (`MISC` bit 19, `RXDV_GATED_EN`), esperar a que
+  se vacíen los FIFO, `NOW_IS_OOB` (`MCU` bit 7) quitado y el FIFO
+  compartido rehecho por los registros OCP del MAC (E8DEh, esperando el bit
+  13 de E00Eh); la puerta se **abre** al arrancar (si se queda cerrada no
+  llega nada). El PHY se lee por OCP (`GPHY_OCP`, B8h, el MII en A400h) y no
+  por `PHYAR`: si otro sistema lo dejó apagado (BMCR bit 11) o sin negociar,
+  se enciende y negocia (BMCR 1200h).
+- Todo lo que hace lo **apunta** (`IPCONFIG /TODO`, y el puerto serie):
+  `realtek: revisión PCI 15, TxConfig ..., XID 541: RTL8168H/8111H`, si la
+  encontró en `NOW_IS_OOB`, si el PLL o el PHY estaban apagados, el
+  `PHYstatus` cada vez que cambia y si la tarjeta no suelta un descriptor de
+  envío. Con eso se sabe qué ha pasado en el ASUS. Con **`Registro=SI`** en
+  `RED.INI`, lo apuntado va también a **`RED.LOG`** (al lado de `RED.INI`,
+  cada 2 s si ha cambiado): para los equipos en los que no se puede escribir
+  `IPCONFIG /TODO` (el ASUS por UEFI, sin teclado: la memoria de prueba lo
+  lleva).
+- La interrupción, si su línea está entre la 3 y la 11 (con el APIC de los
+  equipos de ahora suele ser 16 o más: entonces se mira en cada vuelta).
+
+**Probarlo sin la tarjeta**: QEMU no emula la 8168, pero su RTL8139 tiene el
+**modo C+** (el de la RTL8139C+), con **los mismos descriptores** (OWN, EOR,
+FS, LS y el largo; la dirección en las palabras 2 y 3) y los mismos registros
+de los anillos (20h y E4h). Con **`RealtekEnsayo=SI`** en `RED.INI`, la
+RTL8139 de QEMU se lleva con este controlador: el aviso de envío va a D9h (en
+la 8168, 38h), se enciende el C+ en `CPlusCmd` y el enlace se mira en 58h.
+Así se prueban de verdad los anillos, el envío, la recepción, DHCP, PING y
+DESCARGAR (por la memoria y, con `RealtekPuertos=SI`, por los puertos): la
+parte 13 de `castel/pruebas.sh` (`SOLO=red`), con GRANDE.BIN y TROZOS.BIN
+(unas 400 tramas recibidas y 470 enviadas: muchas vueltas a los dos anillos,
+ninguna con error, lo bajado igual octeto a octeto). **Lo que solo se verá en
+el ASUS**: el XID y su grupo, el PHY por OCP, `RXDV_GATED_EN`, `NOW_IS_OOB`,
+el FIFO compartido, ASPM y la velocidad de 1000 Mbit/s.
 
 ### Los programas
 
@@ -3895,8 +4571,8 @@ demás del sistema en el catálogo firmado de `actualiza.sh`.
 Reensamblar lo que llega desordenado y la retransmisión rápida (escuchar en un
 puerto ya va: sección 14 ter); IPv6; una IP puesta a mano (`RED.INI`); varias tarjetas a
 la vez (con el Wi-Fi, una u otra: sección 14 octies); TLS 1.3 (BearSSL no lo tiene), gzip en `Https` y la
-hora por NTP (hecho: la 0.8.7, sección 14 quattuordecies); más tarjetas (la RTL8168 del Toshiba NB250,
-la PCnet, NE2000: Hispa-DOS ya las lleva). (El navegador, encima de esto, ya
+hora por NTP (hecho: la 0.8.7, sección 14 quattuordecies); más tarjetas (la PCnet, NE2000: Hispa-DOS ya las lleva; la RTL8168 ya está:
+«La RTL8111/8168», arriba). (El navegador, encima de esto, ya
 está: sección 14 ter.)
 (Las **actualizaciones** por la red ya van: sección 13.)
 
@@ -4143,6 +4819,202 @@ reenviar puertos y `scp`/`sftp`; llaves RSA y ECDSA (solo ssh-ed25519); la
 sistema instalado, el escritorio lanza `SSHD /ARRANQUE` y `TAILSCALE /ARRANQUE`,
 que solo se quedan si se dejaron encendidos).
 
+## 14 quinquies bis. La consola remota «Dejar entrar a Claude» (rama pentium-remota)
+
+*26/11/2026.* Lo que teníamos en Hispa-DOS 386/486 (CONSOLA, [CONSOLA.md](CONSOLA.md):
+entrar desde el VPS por el router en los portátiles del taller, con un código
+que solo se ve en la pantalla) y faltaba en Pentium (Carlos: «te conectabas a
+los portátiles en Hispa-486 y no la has pasado a Pentium»). En Pentium va
+**cifrada**: es el servidor SSH de SSHD.BIN (curve25519, ssh-ed25519,
+chacha20-poly1305: sección 14 quinquies) con otra forma de entrar.
+
+**Para Carlos, en 4 pasos:**
+
+1. Menú Inicio › Sistema › **«Dejar entrar a Claude»** (o su icono del tapiz;
+   desde la base 0.8.13, también Configuración › Red › «Dejar entrar a
+   Claude...»).
+   Pide **siempre** la contraseña de un administrador (aunque lo sea quien la
+   abre: el nombre ya viene puesto).
+2. La ventana enseña un **código de 6 cifras** grande, lo que le queda (60 s),
+   la IP del equipo, la de Tailscale si la hay, el puerto (2323) y, **grande**,
+   la huella de la llave del equipo (en colores: mayúsculas, minúsculas y
+   cifras; la «l» con su pie).
+3. Se le pasan a Claude el código y la huella (la primera vez con cada
+   equipo): Claude no manda el código si la huella no es esa. El código vale
+   para **una** conexión; si caduca, sale otro solo. Cuando entra, la ventana
+   dice «CONECTADO: claude desde ...» y enseña el botón **«Echar»** (o la
+   tecla E). Lo que se le quiera enseñar a Claude, en **`C:\REMOTA`**: es lo
+   único que lee, además de los registros, y lo único donde escribe.
+4. Al acabar, **Cerrar** (o Esc): el puerto deja de escuchar y ya no entra
+   nadie.
+
+### Por qué SSH y no el protocolo de CONSOLA
+
+CONSOLA (386/486) va en claro por TCP: el código y todo lo de dentro (órdenes,
+registros, las claves del Wi-Fi si se miran) se ven por el camino. Pentium ya
+tenía un SSH escrito y probado, así que la consola remota **es** SSH: el
+código de la pantalla es la contraseña de un solo uso, y el cliente es OpenSSH
+(con `tools/remota_pentium.py`). Se mantiene lo que valía de CONSOLA: el
+puerto **2323** (el mismo reenvío del router de la 486: `TU-ROUTER:2323`), el
+código de 6 cifras solo en la pantalla, un solo uso, la caducidad, los tres
+intentos con la pausa que crece y que sin código no entra nadie. El cliente
+sabe también hablar con la CONSOLA de 386/486 (`consola486`).
+
+### Cómo es por dentro (`SSHD /REMOTA`, `nucleo32/ssh/remota.c`)
+
+- **Solo con la ventana abierta.** `SSHD /REMOTA` (lo que lanza el acceso,
+  `\HISPA\MENU\REMOTA.MNU`) abre la ventana y escucha en el 2323
+  (`/PUERTO=n` para otro); al cerrarla, el programa acaba y RED.BIN cierra su
+  escucha (`tcp_acabó`). No arranca sola ni deja nada encendido (no toca
+  SSHD.INI: el servidor SSH normal sigue como esté). Desde la Consola del
+  escritorio se abre aparte (un terminal del núcleo por programa). Sin
+  escritorio no se abre: lo que escribe el dueño de un terminal va a su tubo y
+  el código no se vería.
+- **El código.** 6 cifras (100000 a 999999) del azar de `h_azar` (el pozo del
+  núcleo, la llamada 210, mezclado con BLAKE2b), sin sesgo (se descarta lo que
+  no cabe en un múltiplo de 900.000) y nunca el anterior. Vale **60 s**
+  (`/CADUCA=s`) para **una** conexión: al entrar se gasta, y al salir sale
+  otro. Se compara entero (sin pararse en la primera cifra distinta); cada
+  fallo espera 2 s; los fallos se cuentan **seguidos** (no vuelven a 0 con un
+  código nuevo ni al caducar el anterior) y **por origen** (la IP): cada
+  **tres seguidos**, otro código y una **pausa** sin aceptar a nadie de 30 s
+  (y el doble cada vez que se quema otro sin que entre nadie, hasta 16 min);
+  tres desde una IP, y esa IP no entra en su propia pausa (igual). Quien no da
+  el código en 20 s cuenta como un fallo de su IP (que no ocupe la única
+  puerta). El código **solo** está en la ventana: ni en el puerto
+  serie, ni en REMOTA.LOG, ni en el disco. En SSH es el método «password» (el
+  nombre da igual; se apunta): ni llaves ni las contraseñas de los usuarios.
+- **Solo un administrador, y siempre con su contraseña.** Con usuarios, la
+  ventana pide **cada vez** el nombre y la contraseña de un administrador (la
+  comprueba el núcleo, la llamada 202: Argon2id), también si quien la abre lo
+  es: un programa suyo no la abre sin que la persona de delante la escriba.
+  Sin usuarios (no hay contraseñas), lo confirma el que está delante en la
+  ventanita del núcleo (la 157, sin el modo administrador heredado).
+- **Quien entra es una visita** (`Tarea.visita`, en el núcleo: la 202 con 2,
+  antes de cada ORDENES). Lo que lanza SSHD para ella, y todo lo que lance eso
+  (también lo suelto), va sin sello, sin el modo administrador (ADMIN se le
+  niega) y sin nada de administrador (`persona_admin`, la 200 con 3): un
+  PAQUETES, un SSHD /ENCENDER o un USUARIOS lanzado desde dentro es un
+  programa más. Solo **lee** los registros (los `.LOG` de la raíz y de
+  `\HISPA`, menos USUARIOS.LOG; `\ARRANQUE.TXT`, `\SDHCI.TXT`, `\SDIO.TXT` y
+  `\HISPA\SSH\REMOTA.LOG`), `C:\REMOTA` y, para poder lanzarlos, los
+  programas (los `.BIN` que no son secretos; corren como visita) y los
+  nombres de la raíz y de `\HISPA`; y solo **escribe** dentro de
+  `C:\REMOTA` (la carpeta de intercambio, que hace la ventana:
+  `Permisos.visita_puede`). Nada de `\HISPA` (las llaves, AUTORIZA.TXT, las
+  contraseñas, CORTAFUE.INI...), de `\USUARIOS` ni de las otras unidades.
+  **«Echar», salir o cerrar** acaban todo lo que lanzó la visita (la 202 con
+  5; y si SSHD acaba, el núcleo lo acaba igual): al cerrar no queda ninguna
+  puerta.
+- **Dentro**, por la misma conexión (canales uno detrás de otro: con
+  ControlMaster, un código vale para toda la visita): la Consola (`ssh -t`),
+  órdenes sueltas (`ORDENES /C`) y **copiar archivos**: `remota:leer RUTA`
+  manda el archivo tal cual y `remota:escribir RUTA` lo escribe con lo que
+  llegue hasta el EOF (en sshd.c, sin el intérprete; con las mismas reglas de
+  la visita, que le dice el núcleo: la 202 con 3).
+- **El registro**: `C:\HISPA\REMOTA.LOG` (la regla de permisos.cas, del núcleo
+  de la base 0.8.13; con la base 0.8.12, que no la tiene, va a
+  `C:\HISPA\SSH\REMOTA.LOG`): cuándo se abre y se cierra, quién entra (el
+  nombre, la IP y el cliente), lo que hace, cuánto está, los códigos malos, los
+  caducados y los echados. Las cuatro últimas cosas se ven en la ventana.
+- **El cortafuegos** (RED.BIN, `rcorta.cas`): la excepción va por **quién
+  escucha**, no por el puerto: solo SSHD.BIN (su sello) en el modo /REMOTA,
+  mientras su ventana está abierta y se ha dado la contraseña (la 202 con 4;
+  RED.BIN lo pregunta con la 158 y ECX = 1), entra desde todas partes si
+  ninguna regla de CORTAFUE.INI habla de su puerto (y no se pregunta).
+  Cualquier otro programa en el 2323 es uno más (sin regla no entra nada, y
+  Escudo pregunta). Una regla del puerto («tcp 2323 nadie», «... red») manda.
+
+### El cliente: `tools/remota_pentium.py` (el VPS)
+
+```
+remota_pentium.py abrir TU-ROUTER 123456 --huella SHA256:... --nombre toshiba   (o la IP 100.x de Tailscale)
+remota_pentium.py orden "ver"
+remota_pentium.py registros                (WIFI.LOG, RED.LOG, ARRANQUE.TXT, SDHCI.TXT, SDIO.TXT, BT.LOG, REMOTA.LOG)
+remota_pentium.py leer '\HISPA\WIFI.LOG' wifi.log
+remota_pentium.py escribir prueba.bin '\REMOTA\PRUEBA.BIN'   (solo en \REMOTA)
+remota_pentium.py olvidar toshiba          (la llave guardada, si el equipo se ha vuelto a instalar)
+remota_pentium.py consola                  (la Consola entera)
+remota_pentium.py cerrar
+remota_pentium.py consola486 IP CODIGO "ver" "mem"     (la CONSOLA de Hispa-DOS 386/486, en claro)
+```
+
+`abrir` hace la conexión maestra de OpenSSH (el código, por SSH_ASKPASS, nunca
+en la línea de órdenes). **La huella, antes que el código:** la primera vez
+con un equipo (o un `--nombre`) hay que darle `--huella` (la de la ventana,
+con o sin «SHA256:» y espacios); trae la llave con una conexión que no se
+autentica (sin mandar nada), la compara y, solo si es la misma, la guarda y
+manda el código. Si no es la misma, alguien está en medio y no se manda nada.
+Las veces siguientes, OpenSSH comprueba que no ha cambiado
+(`StrictHostKeyChecking=yes`, nunca `accept-new`). Las llaves de los equipos,
+en `~/.hispa_remota/conocidos`, por `--nombre` (detrás de un mismo router
+puede haber varios portátiles con el mismo 2323).
+
+### Sin abrir puertos: por Tailscale (la biblioteca, el HP Mini 2)
+
+Hispa-Pentium ya tiene Tailscale (paquete `tailscal`, sección 14 quinquies). En
+la biblioteca no hace falta tocar el router:
+
+1. En el HP Mini: Configuración › «Red y Tailscale...» › **Conectar**. La
+   primera vez sale una dirección de alta: Carlos la abre en otro equipo con
+   su cuenta de Tailscale y lo aprueba (como sus MacBook).
+2. Cuando diga «Conectado», el equipo tiene su IP **100.x** (y sale también en
+   la ventana de «Dejar entrar a Claude»).
+3. El VPS está en la misma red de Tailscale de Carlos: `remota_pentium.py
+   abrir 100.x.y.z CODIGO --nombre hpmini2`. Por Tailscale va todo por los
+   relevos DERP (cifrado dos veces), sin reenvíos en el router; las reglas de
+   la red (ACL) tienen que dejar el puerto 2323 hasta ese equipo (las de
+   fábrica de Tailscale lo dejan todo entre los equipos de una cuenta).
+4. Queda conectado en los arranques siguientes (TS.INI); la consola remota,
+   no: hay que abrir la ventana cada vez.
+
+### Las pruebas
+
+`castel/pruebas.sh`, parte 58 (`SOLO=remota`, `pruebas_remota.sh`): en el
+escritorio, con usuarios (Ana, administradora con contraseña) y el cliente de
+verdad por QEMU (`hostfwd` al 2323), el código y la huella leídos de las
+capturas de la ventana (`ssh/pruebas/codigo_ppm.py` y `huella_ppm.py`): el
+servidor SSH de siempre en el 2323, tirado por el cortafuegos; sin la ventana,
+el puerto cerrado; la contraseña de Ana pedida siempre (con la mala, cerrado);
+sin la huella o con otra, el cliente no manda el código; uno malo no entra, el
+bueno sí; una orden, un registro, llevar y traer 70 KB al azar en `\REMOTA`,
+«registros» y un archivo que no está; la visita no lee LLAVE.SSH ni
+HISPA.INI, no escribe AUTORIZA.TXT ni en `\DOCUMENT`, no enciende SSHD ni
+pide ADMIN; uno por conexión; caducado a los 60 s; «Echar» acaba lo que lanzó
+la visita; dos malos, caducado y uno malo: la pausa (global y del origen) y el
+siguiente; Esc cierra el puerto y no queda ninguna puerta; REMOTA.LOG, y
+ningún código fuera de la ventana.
+
+### La revisión del 28/11/2026 (rama `remota-segura`)
+
+Lo que encontró la segunda vuelta de la auditoría y cómo quedó: **R1** el
+cliente aceptaba la llave la primera vez y enseñaba la huella después (un
+intermediario se quedaba con el código) → `--huella` obligatoria la primera
+vez, comprobada antes de mandar el código, y la huella grande en la ventana.
+**R2** el cortafuegos dejaba el 2323 a cualquier programa → la excepción, por
+la tarea (SSHD /REMOTA con la ventana abierta). **R3** quien entraba era el
+administrador, `remota:leer`/`escribir` no tenían límite (la llave del equipo,
+AUTORIZA.TXT: el acceso seguía al cerrar) y «Echar» no acababa lo lanzado →
+la visita del núcleo, `C:\REMOTA` y acabar todo lo suyo. **R4** un programa
+del administrador la abría sin contraseña → siempre la contraseña, en la
+ventana. **R5** la pausa se esquivaba esperando a que caducara el código →
+los fallos, seguidos y por origen.
+
+### Los paquetes
+
+`ssh` 0.9 (SSHD.BIN con la consola remota y `\HISPA\MENU\REMOTA.MNU`, pide
+`red >= 0.8.12.1`) y `red` 0.8.12.1 (el cortafuegos con el 2323). (La
+revisión del 28/11: `ssh` 0.9.1, que pide `base >= 0.8.14` y `red >=
+0.8.14`: la visita, la 202 con 2 a 5 y la 158 con ECX = 1 van en el
+núcleo, `base` 0.8.14; y `red` 0.8.14, el cortafuegos por la tarea, que
+también pide esa base. En la rama `remota-segura` eran la 0.8.13.1; al
+juntarla en la 0.8.14, la 0.8.14: el núcleo solo da tres números.) Los dos son
+del sistema: llegan con «Actualizar todo». La regla de REMOTA.LOG en
+`\HISPA` (permisos.cas) va en el núcleo: sale con la base 0.8.13, que trae
+también el botón **«Dejar entrar a Claude...»** en Configuración › Red (el
+Panel de control, PANEL.BIN: lanza `SSHD /REMOTA`, como el acceso del menú
+Inicio; sin el paquete `ssh` 0.9 lo dice).
+
 ## 14 bis. Hispa-Pentium se compila a sí mismo (CASTEL32)
 
 *20/11/2026.* El núcleo y sus programas se pueden compilar **dentro de
@@ -4351,6 +5223,569 @@ de otros no los lee), el Navegador con Google, ClicGest, Naves (suena),
 alarma del Reloj (suena), «Poner en hora» (pregunta el modo
 administrador), «ÁÉÍÓÚ €» en el Bloc, y `COPY` a `C:\HISPA`: acceso
 denegado.
+
+**La 0.8.12** (25/11, rama `pentium-0812`: las ramas `termo-fuerte`,
+`informe-disp`, `usb-movil`, `bluetooth` y `wifi-sdio`, por ese orden, todas
+sobre la 0.8.11). Lo que se tocó al juntar:
+
+- **Una sola versión**: `VERSION_0812` en `hpq.py` (base, red y wifi) y
+  `Usuario.VERSIÓN_TEXTO` («0.8.12»); `VERSION_BT`, la que pide el paquete
+  `bluetoot` 0.1, es la misma (la rama la dejaba en la 0.8.11, que no tiene
+  las llamadas del Bluetooth).
+- **Las partes**: 19 bis (`informe`), 55 (`movil`), **56** (`bt`) y **57**
+  (`rtl`): las tres ramas numeraban la suya 55. La sección del Bluetooth es
+  la **14 tricies** (la rama la llamaba 14 undequadragies; el móvil es la 14
+  undetricies).
+- **Las llamadas**: 101 (el móvil: dentro de 90..101, la red), 224 con EBX =
+  8 (la carga fuerte), 226, 8 (la ficha del SMBIOS, de cualquiera), 240 a
+  248 (el Bluetooth); las 159, 160, 220-225 y 238, como estaban. Ninguna se
+  pisa; `wifi-sdio` no añade ninguna (la SDIO va por la 160 y lo que ya
+  daba la red al Wi-Fi).
+- **`semilla.cas` y `usbcal.cas`**: el móvil (`Usbmovil`) y el Bluetooth
+  (`Usbbt`), los dos, al enumerar y al desenchufar.
+- **El Wi-Fi por SDIO arranca con el escritorio** (`wifi_por_sdio`, en
+  `semilla.cas`): el escritorio solo ponía en marcha RED.BIN si había una
+  tarjeta de red en el PCI (la clase 02), y el Wi-Fi de las tabletas no lo
+  es; ahora también con la controladora SDIO de Bay Trail o Cherry Trail
+  (8086:0F15, 8086:2295) en el PCI o, con su puente (8086:0F00, 8086:2280),
+  con `\SDIO.TXT` o sin ninguna controladora SD en el PCI (el «modo ACPI»
+  del Acer One 10). Es la misma regla de `busca_tarjeta` en `rwifi.cas`.
+- **INSTALAR lleva `\SDIO.TXT` a la raíz** de lo instalado, como
+  `\SDHCI.TXT` (WIFI.BIN y el núcleo lo buscan en la raíz del sistema o en
+  la X:; en `\HISPA` no lo veían).
+- **`usb.sh`** con `PRUEBA_SDHCI=1` y `PRUEBA_WIFI_SDIO=1` a la vez (la
+  memoria de instalar del Acer One 10): el eMMC y la SD son las entradas 1 a
+  4 y el Wi-Fi, la 5 a la 7 (las dos se numeraban desde la 1).
+- **«fichaequipo»** (ACPI.BIN, para la pantalla táctil y el giro de la
+  pantalla del Acer One 10): con esa palabra en la línea del cargador, al
+  ponerse en marcha deja la ficha técnica en **`\EQUIPO`** de la unidad del
+  sistema (las tablas ACPI, sin MSDM ni SLIC, y `PCI.TXT`: lo mismo que el
+  Termómetro deja en `\TERMO\EQUIPO`, sin tocar lo suyo) y en `ACPI.TXT` una
+  línea «ACPI: I2C (ficha):» por cada aparato con un I2cSerialBus en su
+  `_CRS` (o en sus ResourceTemplate) o con un `_HID`/`_CID` de pantalla
+  táctil o acelerómetro conocido (PNP0C50, MSSL1680, GDIX1001, EGA0001...;
+  BOSC0200, KIOX000A, KXCJ9000, SMO8500, BMA250E...): su ruta, `_HID`,
+  `_CID`, `_STA`, la dirección y la velocidad, la controladora, la GpioInt
+  y la interrupción. Solo leer: ni `_INI` ni `_PS0` (`i2c_lista`, en
+  `i2chid.c`). La llevan las entradas «con ACPI» de `PRUEBA_SDHCI` y
+  `PRUEBA_WIFI_SDIO`; la parte 57 lo prueba con la SSDT de tableta
+  (`hazsdhci.py ... sdio`: una I2C5 con un BOSC0200 y un MSSL1680 de `_STA`
+  0).
+
+Los paquetes: base **0.8.12**, red **0.8.12**, wifi **0.8.12**, termo **1.2**,
+equipo **0.9.6**, el nuevo **bluetoot 0.1** (`base >= 0.8.12`); lo demás, tal
+cual lo publicado.
+
+**Las pruebas de la 0.8.12** (25 y 26/11, el código en 864338cc; después,
+solo pruebas). En el PC de Albinyana (ya con KVM, `tools/pruebas_castel_pc.sh
+-j 12`, en dos tandas, y otra vez las que fallaban con -j 6, 4 y 2) y en el
+VPS (una a una, con `nice`, de noche): las 54 partes, **5202 bien, 0 mal**:
+`16` 139/0, `06` 171/0, `07` 102/0, `castel32` 67/0, `castel64` 72/0,
+`caliente` 79/0, `paquetes` 108/0, `red` 78/0, `acpi` 78/0, `tls` 72/0, `cd`
+77/0, `pantalla` 98/0, `dispositivos` 104/0, `informe` 76/0, `ssh` 72/0,
+`lectores` 79/0, `win32` 90/0, `rueda` 71/0, `menu` 95/0, `programas` 92/0,
+`protege` 76/0, `wifi` 107/0, `accesorios` 81/0, `sonido` 109/0, `pluma`
+79/0, `cuentas` 85/0, `pintura` 73/0, `pdf` 77/0, `navegador` 100/0, `zip`
+118/0, `mirador` 75/0, `usuarios` 109/0, `panel` 108/0, `bloc` 119/0,
+`reproductor` 111/0, `win32juegos` 118/0, `juegos` 98/0, `oficina` 101/0,
+`correo` 193/0, `agenda` 91/0, `cortes` 88/0, `iconos` 95/0, `compat` 89/0,
+`touchpad` 113/0, `punteros` 136/0, `i2chid` 96/0, `sdhci` 84/0, `intel`
+63/0, `termo` 167/0, `movil` 89/0, `bt` 77/0, `rtl` 69/0, `escudo` 100/0 y
+`uefi` 88/0. En el VPS: `informe`, `dispositivos` y `compat` (el PHP del PC
+no tiene mbstring: `mb_check_encoding` da 500), `pluma`, `cuentas` y
+`navegador` (sin qpdf, poppler ni ImageMagick en el PC), `sdhci` y `uefi`
+(sin los GRUB EFI ni el OVMF de 32 bits en el PC: allí la `sdhci` da 82/0,
+sin las dos del arranque por UEFI) y `termo` (en el PC, con la KVM dentro de
+WSL, dos de la prueba de la RAM —los otros procesadores y Esc— fallan una
+vez sí y otra también: 159/2; en el VPS, 167/0). La **32** no acaba en las
+dos horas del guion (lleva todas las de la 0.8) y sigue con los 12 fallos
+del explorador de la 0.8.8 (ninguno nuevo; la cifra de los programas de la
+memoria USB, 41, estaba vieja: son 45).
+
+Lo arreglado en las pruebas por el camino: la `sdhci` miraba el arranque
+por UEFI de lo instalado sin el « sdhci=...» que INSTALAR pone desde la 0.8.10
+(los 2 fallos «INSTALAR no deja bien el arranque por UEFI», también en la
+principal: `EFI\BOOT` no estaba vacío, el `mdir` se cortaba); la `06` y la
+`32`, 45 módulos (con BT.BIN); `pantalla` y `rueda`, el Administrador de
+dispositivos desplegado con «*» (desde `informe-disp` se abre recogido); y
+esperas que con la máquina cargada no llegaban: `ssh` (QEMU abre el puerto
+después de compilar la semilla, más de 2 min: 120 s no daban, ya en la
+0.8.11), WireGuard y Tailscale, el UHCI de la `06`, el escritorio y «Usar:
+Cable» del `wifi`, y la 8d y la RAM del `termo`.
+
+**La 0.8.13** (26 y 27/11, rama `pentium-0813`, sobre la 0.8.12): las ramas
+`hpmini-radio`, `acer-instalar`, `termo-121`, `paq-grupos`, `p4b`, «Dejar
+entrar a Claude» en Configuración › Red, `acer-wifi` (la RTL8723BS del Acer
+One 10 ya conecta: la tabla RadioA con sus condiciones, las antenas del EFUSE,
+la prueba de antenas) y `pentium-rtl8153` (la red por USB de cable, CDC-ECM,
+parte **59**, `SOLO=redusb`). Suben base, wifi y red a la 0.8.13 (la red, por
+encima de la 0.8.12.1 publicada), paquetes 1.9, accesori 1.1.1, hvprun
+0.10.1, oficina 1.1.1 y navega 0.2.4. Al juntar, `usb.sh` (las memorias de
+prueba `PRUEBA_WIFI_RADIO`, `PRUEBA_WIFI_RECIBE` y `PRUEBA_RED_USB`, todas).
+`tableta-usb` (la tableta USB de QEMU y VirtualBox como ratón absoluto) se
+queda fuera: con ella, `dispositivos` da 74/30 e `informe` 66/10 (las dos
+usan la `usb-tablet` como el aparato «SIN CONTROLADOR»; hay que rehacer esas
+pruebas antes). Las pruebas (27/11; PC de Albinyana, -j 12 en dos tandas, y
+en el VPS `wifi`, `navegador`, `pintura` y `termo`, que en el PC fallaban por
+la carga, el compilador o ImageMagick): las 56 partes, **5416 bien, 0 mal**
+(`redusb` 84/0, `rtl` 69/0, `wifi` 119/0, `termo` 185/0).
+
+**La 0.8.14** (28/11, rama `pentium-0814`, sobre la 0.8.13): las ramas
+`remota-segura` (la consola remota con la revisión R1-R5: la huella antes del
+código, el cortafuegos por la tarea, `Tarea.visita`, la contraseña siempre y
+la pausa por fallos), `paq-sigue` (DESCARGAR con `.PAR`/`.PAI` y Range;
+PAQUETES con `.PAS`), `ventana-unica` (`unica.cas`, el tope de 16 ventanas,
+los cerrojos con nombre de la llamada 239; parte **60**, `SOLO=unica`) y
+`acer-tactil` con TÁCTIL 2 (la pantalla táctil del Acer One 10, las I2C de
+LPSS en modo ACPI, el giro con el acelerómetro, la batería sin ACPI y la
+llamada 161; parte **61**, `SOLO=tactil`), y los arreglos de la auditoría
+de Claude 1 sobre la 0.8.13 (P0 a P7, la 66 con permiso y la 41 con
+`puede_lanzar`; sus pruebas, en las partes 8, `paquetes`, `ssh` y `panel`).
+La base da tres números (DISPOSIT /ENVIAR, VER): la 0.8.14, no la 0.8.13.1
+de las ramas. Suben base, red y wifi a la 0.8.14, ssh 0.9.1 (pide base y
+red 0.8.14) y paquetes 1.9.1. Al juntar: `hpq.py`, `usuario.cas` (la 41 con
+`puede_lanzar` antes de `ya_abierta`), `escritorio.cas` (importa `Unica` y
+`Acel`) y `pruebas_uefi.sh` (lo del 8042, también de `X:\ARRANQUE.TXT`: por
+la serie, la línea del núcleo y la de RED.BIN se mezclaban). Las pruebas
+(28/11; PC de Albinyana, -j 12 en dos tandas, y en el VPS `termo`,
+`navegador`, `pintura` y `ssh`; `panel`, `reproductor`, `dispositivos` y
+`uefi`, otra vez solas, por la carga): 57 partes, **5448 bien, 0 mal**
+(`tactil` 105/0, `unica` 77/0, `remota` 87/0, `paquetes` 121/0, `ssh` 73/0,
+`uefi` 89/0). `termo` (185): con todo menos TÁCTIL 2 (cab6e72a), 185/0 en el
+VPS; con TÁCTIL 2, cada comprobación bien en alguna de tres pasadas (VPS
+183/2 y 182/3; PC 174/1 hasta el tope de 2 h): los fallos son líneas de la
+serie mezcladas (`termoram` y TERMO.BIN escriben a la vez) y tiempos fijos
+con el VPS cargado por otras sesiones.
+
+**La 0.8.15** (28-29/11, rama `pentium-0815`, sobre la 0.8.14): los parches
+de Claude 1 sobre la 0.8.14 (**P8**: escribir en todo el sistema y cambiar
+las cuentas, solo con el modo administrador; la 157 con su motivo, el de
+instalar solo para PAQUETES y el de las cuentas para USUARIOS.BIN; **P6**: los
+secretos de cada usuario en `AJUSTES\NAVEGA`, `SSH` y `CORREO`, de su dueño
+Y de su programa, con la mudanza a prueba de cortes), la rama
+`pentium-multimedia` (`mmreloj.cas`, `multimedia.cas`, la llamada 250, los
+mandos USB; parte **63**, `SOLO=multimedia`), lo de Pentium de `cd-musica`
+(el CD de música de verdad; parte **62**, `SOLO=cdmusica`; y, del ASUS,
+Mi equipo dentro del CD: «Pista 01.cda»... con su duración, y el
+Reproductor desde la pista), el **cerrojo por línea** de la salida del
+núcleo y la **vuelta 3 de la auditoría** (`\I2C.TXT`, `\SDIO.TXT` y
+`\SDHCI.TXT`: solo de ACPI.BIN y de la unidad del sistema, y sus
+direcciones solo en zonas de aparatos que no sean de otro; el modo HID
+acotado; la 239 «PAQUETES», solo de PAQUETES; la ventana única por el sello;
+la visita, sin portapapeles, tapiz, USB ni CD) y «Dejar entrar a Claude» sin
+un administrador con contraseña (la ventanita del núcleo, motivo 3). Las
+pruebas del Termómetro esperan a lo que toca («t:espera ...») en vez de
+tiempos fijos, y `tq_informe` ya casa (LC_ALL=C). Lo del Acer One 10 de
+verdad: el giro de la pantalla del lado que toca, la salud y los ciclos de la
+batería por I2C, apagar sin ACPI por el PM1_CNT del chipset de Intel
+(`energia.cas`, la base de ACPI del 00:1F.0 + 04h) y, en WIFI.BIN, el
+tráfico cada 5 s en WIFI.LOG, el aviso si deja de oír, el WIFI.LOG de antes
+en WIFIANT.LOG, volver a la red con un RED.BIN nuevo y el chip apagado de
+verdad al relanzarlo. La revisión de Fable: los pedidos copiados una vez
+(250,4, 134, 64/65, 34), el teclado de quien lo tiene (la contraseña del modo
+administrador), la visita y otros usuarios fuera del escritorio del dueño,
+los hijos de lo que se acaba, los programas de la raíz (\HISPA antes; los
+\*.BIN de la raíz, de nadie) y las carpetas con secretos sellados (ni
+renombrar ni borrar); y sus medios M1 (DESCARGA.BIN escribe en
+`PAQUETES\BAJADAS` solo si lo lanza PAQUETES: lanzado por otro, sin su
+sello), M2, M3 (un servicio no hereda el modo administrador de quien lo
+despierta), M4, M5 (RNDIS: el desplazamiento y el largo de lo que dice el
+móvil, sin sumas que den la vuelta) y M7 en lo que quedaba (los sectores en
+crudo, la 64/65, para INSTALAR solo con el modo administrador pedido:
+`admin_elevado`, no el tipo de cuenta; los renglones de SSH y de los
+túneles, SOLO_ADMIN, siguen mirando el tipo de cuenta: para la 0.8.16). De la consola remota (R5 y el 8 de
+la vuelta 3): el saludo y el intercambio de SSHD /REMOTA, en 20 s (antes 60)
+y quien no llega cuenta como un fallo de su origen; 32 fichas de origen
+(antes 8) y, con todas en pausa, la que llega no echa a ninguna (entra ya en
+pausa). Y `registro.cas` sin renglón del módulo: dos tareas que apuntaban a
+la vez (con el cerrojo por líneas, la primera puede esperar a media línea)
+escribían en el mismo, y se perdía una línea (en las pruebas, «el
+acelerómetro, derecha» del Acer de mentira). De la batería en el PC (con el
+anfitrión cargado): en AC'97, la posición de la DMA con el CIV leído otra
+vez tras el PICB (si cambiaba de trozo entre los dos, iba un trozo hacia
+atrás); el retrazo de la VGA medido hasta tres veces antes de ir a ritmo
+fijo; el Termómetro 1.2.2, cuyo resumen del envío dice el motivo del
+archivo que no ha ido (antes, el del último: «un error (200: )»); y el
+Navegador, que compila con GCC 14 o más (lo que faltaba por declarar). Y un arreglo de la rama multimedia: a un HID que no es
+de arranque no se le dice nada (ni SET_IDLE) hasta ver que es un mando (con
+el SET_IDLE, la tableta de QEMU se quedaba con el ratón). Suben base, wifi 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres piden la base
+0.8.15), red 0.8.15, reproduc 1.1, equipo 0.9.7, sonido 1.1, win32 1.4 y termo 1.2.2. Quedan para la
+0.8.16: lo demás del Wi-Fi del Acer de Fable (el flujo LPS al apagar, el
+flanco del BB, GNT_BT, HISR entre agregados, el aborto de CMD53, las colas;
+su simulador), su medio M6 (la red de la visita: decidir qué puede, porque
+Claude la usa) y los bajos; y de Claude 1: las esperas con las interrupciones tapadas de `i2c.cas`,
+el tope de `\REMOTA` y los hijos de la visita al acabar. La pausa para
+todos tras tres códigos erróneos desde cualquier sitio (un bajo de R5) se
+queda a propósito: sin ella, el código de 6 cifras se podría tantear desde
+muchas IP a la vez.
+
+**La 0.8.16** (29/11, rama `pentium-0816`, sobre la 0.8.15, que no se
+publicó sola: Carlos, «júntalo todo»). Junta `acer-bluetooth` (el Bluetooth
+de la UART del Acer, BLE y Mandos-1, sección 14 tricies), `pentium-consolas`
+(Hispa-Nes, Hispa-System e Hispa-Spectrum, el paquete consolas 1.0: sección
+14 duotricies), `pentium-tableta` (el modo tableta, TECLADO.BIN, la base y su
+touchpad de precisión: 14 tertricies), `explorador-discos` (formatear y
+particionar, la llamada 251: 14 quatertricies) y `pentium-ntfs-exfat` (NTFS de
+solo lectura y exFAT, la 252: 14 quinquetricies). Lo que se ha hecho al
+juntar: las partes de las pruebas, renumeradas (65 la tableta, 66 las
+consolas, 67 los discos, 68 NTFS y exFAT; la 63 sigue siendo la multimedia) y
+`SOLO=8` (lo de `SOLO=32` sin las de la 0.8, para repartir la batería en el
+PC); el acelerómetro de mentira con lo de las dos ramas (las «derechas» antes
+de girar, de la 0.8.15, y la ventana casi plana de la Tableta-3); los
+sectores en crudo (64/65) con la copia única del pedido (Fable C1) y
+`admin_elevado` (M7) de la 0.8.15, y **sin el modo administrador, solo un
+sector y solo los de las tablas** (`se_lee_sin_admin`: el primero, lo de antes
+de la primera partición de un MBR, la cabecera y las entradas de una GPT y su
+copia del final, y el primero de cada partición; la rama dejaba leer los 34
+primeros y los 34 últimos de cualquier disco, y en un MBR o un disco sin tabla
+eso son archivos de un volumen; ni la visita de la consola remota);
+TECLADO.BIN, que la rama solo hacía para sus pruebas, en los medios
+(`sistema.sh`, como BT.BIN) y en la base; «¿Pasar a modo tableta?» se quita
+sola cuando ya hay teclado y ratón (con un ratón que llega después, el primer
+clic caía en «Sí»: la parte del USB en caliente); «Forma de uso» en
+Configuración solo cuando hace falta, como el Bluetooth y los mandos (con una
+pantalla táctil I2C o USB, un acelerómetro, la Tableta elegida o en tableta
+ahora: `panel_forma`), así un PC de mesa sigue con el Panel de tres filas de
+siempre (con ella siempre, se movía todo 48 puntos y fallaban las pruebas de
+la pantalla, de Programas y de los dispositivos); las consolas en el grupo
+«Todos los juegos»; y **CASTEL32**: un texto va en la lista de los datos por
+su etiqueta T_n y no por su sitio en la tabla de los textos (`tablas.cas`,
+`dato()`): con las letras del modo tableta en el núcleo (unos 700 K de bloques
+«ensamblador», que CASTEL32 guarda como textos, ahora al 89 %) el sitio pasaba
+de 7FFFh, se tomaba por una global y el texto no salía (T_40 sin definir); el
+tope de la prueba del gasto, 95 % para los textos y 60 % para el árbol (lo que
+falta: las referencias de 32 bits o las letras fuera del núcleo). Y **ENSAMB32**
+(`montador.cas`): las etiquetas con nombre, en 512 K si hay memoria (en el DOS,
+ENSAMBLA sigue con sus 192 K): con este núcleo, «demasiadas etiquetas». Lo
+que salió con la batería: la forma de uso del escritorio se llamaba
+`forma_vista` y `nombre_forma`, como la del puntero de Ventanas y Cursores, y
+las tapaba (el puerto serie decía «puntero: forma 2 (Automático)»): ahora
+`forma_uso_vista` y `nombre_forma_uso`; al apagar o reiniciar, el escritorio
+no espera a la ventana del teclado en pantalla (TECLADO.BIN no atiende
+«cerrar»: con él en la base, apagar se quedaba en «Estos programas no se han
+cerrado»); las consolas leen los mandos configurados (MANDOS-1) en el orden de
+dentro, tipo Xbox, por su sitio (el Círculo del DualShock 4 daba la B de la
+NES); y en las pruebas, el Cuadrado del DualShock 4 es la X (la multimedia),
+48 archivos en M: y `SOLO=8` solo con la octava. Y en la batería del PC: «Forma de uso» en la
+columna del Panel (PANEL.BIN) también solo si hace falta (`AJ_HAY_FORMA`, el
+ajuste 38 de solo leer, con `Preferencias.forma_hace_falta`: con ella siempre,
+el Tabulador llevaba a otro sitio); la diferencia con la hora de Internet,
+redondeada (`Zonas.texto_diferencia`: dos días justos salían «1 d 23 h»); y,
+en las pruebas, el saludo de SSH del cortafuegos con 12 s por intento y
+PRUEBA.BIN («ruido») con un rato entre línea y línea (en un anfitrión rápido,
+el primero acababa antes de que corriera el segundo). En el PC no hay
+`mkntfs`: la parte 68 (NTFS y exFAT) se queda sin la partición NTFS en QEMU y
+no cuadra; en el VPS, 78/0. Suben base y wifi 0.8.16, equipo 0.9.8, bluetoot 0.2,
+consolas 1.0 (nuevo), bloc 1.0.2, consola y ejemplos 0.8.16, accesori 1.1.2
+(los campos dicen al núcleo dónde se escribe, para el teclado en pantalla) y
+pluma 2.0.3 (el corrector común), además de lo de la 0.8.15 (red 0.8.15,
+paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4, reproduc 1.1, sonido
+1.1, win32 1.4 y termo 1.2.2). Agenda, comprim, juegos, mirador, pdf y tls
+cambian solo por la biblioteca común recompilada (llamadas.cas): se quedan
+los publicados.
+
+**La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
+núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
+fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
+y «no tiene fuerza» para cargar Windows): con la carga de siempre, x87, el
+ASUS GL553VD de referencia (i5-7300HQ, PL1 45 W) solo llegaba a 17,2 W.
+
+- **El SSE en el núcleo** (`tareas.cas`, `prepara_sse` y `cambia_coma`; la
+  sección del Termómetro, «La carga fuerte»): con FXSAVE (CPUID 1, EDX bit
+  24) se encienden CR4.OSFXSR y, con SSE, CR4.OSXMMEXCPT (CR0.EM a 0, MP a
+  1), y la coma flotante de cada tarea es la de FXSAVE (512 octetos: x87,
+  MMX, XMM0-7 y MXCSR, en `fx_zona`, una por ficha, alineada a 16); sin
+  FXSAVE (Pentium, Pentium MMX), `fnsave`/`frstor` como antes. **Ya no es
+  perezoso**: la de la tarea que sale se guarda siempre al cambiar; la que
+  entra, si ya la ha usado, se pone; si no, se queda una limpia (x87 tras
+  `fninit`, XMM a 0, MXCSR = 1F80h) con CR0.TS, y la excepción 7 se la da la
+  primera vez. Así nunca hay en los registros nada de otro programa (ni
+  leído por ejecución especulativa: LazyFP, CVE-2018-3665), y lo que no usa
+  coma flotante no paga nada. **Nada de AVX** (pide XSAVE, CR4.OSXSAVE,
+  XCR0 y el estado YMM: sección 16).
+- **La carga fuerte del Termómetro** (1.2): SSE2 en la tarea hija y en los
+  demás procesadores (`termo.cas`, `termo_ap_fuerte`), elegible con F
+  («Carga: ligera / fuerte») y con «cargafuerte» en la línea del cargador;
+  la ligera, igual que antes. Y «Enviar a Carlos» que dice cómo ha ido, la
+  alimentación de cada prueba con todas sus lecturas y Calentar que espera
+  a la primera lectura de ACPI.
+
+Los paquetes (de esta rama): base **0.8.12**, termo **1.2** (`base >= 0.8.12`).
+
+**El informe de los dispositivos** (rama `informe-disp`, sobre la 0.8.11). «Enviar informe
+de los dispositivos que fallan» en Configuración › Dispositivos (sección
+«Enviar informe de los dispositivos que fallan», en la del Administrador de
+dispositivos): el botón, la vista de lo que se manda, «Enviar»/«Cancelar»,
+«ENVIADO (número de informe ...)» o «NO ENVIADO: ...» y la copia en los
+Documentos; la llamada **226, 8** (la ficha del equipo del SMBIOS, sin el
+número de serie, el UUID, el SKU ni el inventario: de cualquiera); y el
+receptor `tools/informe-disp/` (`informe.php`, `informe-mover.sh`, el bloque de
+nginx e `INSTALAR.txt`; sin instalar: lo pone Carlos). Los paquetes: base
+**0.8.12** (el núcleo) y equipo **0.9.6** (DISPOSIT.BIN). Las pruebas:
+`SOLO=dispositivos` 104/0 (con la 19 bis nueva, `SOLO=informe`, y el árbol recogido).
+
+**El móvil por USB** (rama `usb-movil`; sección 14 undetricies): el
+«Anclaje de USB» de Android, RNDIS y CDC-NCM (`usbmovil.cas`, la llamada 101,
+y `rmovil.cas` en RED.BIN), con la prioridad cable > móvil > Wi-Fi. **El
+Bluetooth** (rama `bluetooth`; sección 14 tricies): `BT.BIN`, la pila (HCI,
+SSP, L2CAP, SDP, HID), los teclados y ratones, el icono del Panel de control
+con un adaptador; las llamadas 240 a 248. **El Wi-Fi por SDIO** (rama
+`wifi-sdio`; en la sección del Wi-Fi, «La Realtek RTL8723BS por SDIO»): SDIO sobre la SDHCI y la
+Realtek RTL8723BS del Acer One 10, sacada de Linux; ACPI.BIN aprende la SDIO
+y cómo se enciende el chip en `\SDIO.TXT`.
+
+**La 0.8.11** (25/11, rama `sin-admin`, empezada: este arreglo). El HP Mini
+de la asociación con la 0.8.10 instalada y un solo usuario, «Biblio2»,
+normal, sin ningún administrador; y su BCM4313 que «sigue sin encontrar
+Wi-Fi», sin que Biblio2 pueda poner `Registro=SI`:
+
+- **Sin ningún administrador** (sección 14 tredecies, «Sin ningún
+  administrador»): la pantalla de entrada (y la entrada en texto) ofrece
+  crear uno o hacer administrador a uno con contraseña, solo en la pantalla
+  de verdad, y queda en `\HISPA\USUARIOS.LOG`; el núcleo ya no hace
+  administrador al primero por su cuenta; el último administrador no se
+  quita ni se hace normal (núcleo y Configuración › Usuarios).
+- **Un usuario normal pone al día lo instalado** con el catálogo firmado
+  (PAQUETES 1.8 y la llamada 200, 6); lo demás de PAQUETES, solo un
+  administrador.
+- **Lo que lanza ACTUALIZ /BANDEJA** («Verlas») es del que ha entrado, no del
+  sistema (un usuario normal instalaba y quitaba por ahí).
+- **El diagnóstico del Wi-Fi** (sección del Wi-Fi, «El diagnóstico, sin
+  Registro=SI»): `WIFI.LOG` con un DIAGNÓSTICO al final cuando algo sale
+  mal, que no se borra si `WIFI.BIN` arranca otra vez (RED.BIN: «/OTRA»), y
+  la ventana dice qué tarjeta y dónde está.
+- **Cómo pudo pasar** (mirado en el código de la 0.8.10, sin el disco del HP
+  Mini delante): ni el Asistente ni INSTALAR crean usuarios (dejan el de
+  `HISPA.INI`, administrador); la 201 ya no dejaba quitar ni degradar al
+  último; y al leer un USUARIOS.TXT sin ningún «A», el núcleo hacía
+  administrador al primero (solo en la memoria). Por esas vías no se llega a
+  «ninguno»; sí, con un USUARIOS.TXT cuya línea del administrador no se lee
+  (cortada o estropeada) o con un administrador
+  cuya contraseña nadie sabe o no se puede comprobar (sin `ARGON2.BIN`). Al
+  arrancar la 0.8.11, el registro dice cuántos administradores ve.
+
+Los paquetes: base **0.8.11**, paquetes **1.8**, red **0.8.11** (RED.BIN, el
+«/OTRA»), wifi **0.8.11** (WIFI.BIN y REDWIFI.BIN).
+
+**Las pruebas** (25/11, en el VPS, una a una con `nice`): `usuarios` 109/0
+(la sección 5 nueva: el HP Mini con solo Biblio2, en texto y con el
+escritorio), `wifi` 107/0 (con «4 quater»), `paquetes` 108/0, `programas`
+92/0 y `compat` 89/0 (estas tres, por lo que lanza ACTUALIZ /BANDEJA y el
+PAQUETES nuevo).
+
+**La 0.8.10** (24/11, rama `pentium-0810`: las ramas `termometro` —la de
+después de la 0.8.9: la batería que se relee, SMBIOS 3, MSDM fuera, las zonas
+PCI de 64 bits movidas debajo de los 4 GB, SMI_COUNT, Machine Check, el
+traspaso del EHCI, «sin8042»...—, `prueba-asus-i2c` —el I2C-HID, probado en el
+ASUS GL553VD—, `pentium-intelwifi` —la RTL8111/8168 y la Intel 7265, etapa
+1— y `pentium-sdhci` —el eMMC y las SD, probado en el Acer One 10—, por ese
+orden; y en la misma rama, lo que se vio en los equipos de verdad mientras
+se juntaban). Lo que se tocó al juntar:
+
+- **Una sola versión**: `VERSION_0810` en `hpq.py` y `Usuario.VERSIÓN_TEXTO`
+  («0.8.10»: el tercer número de dos cifras, que `arreglo_de_la_versión` y
+  `compara` de PAQUETES ya leen bien).
+- **Las llamadas 159 (I2C-HID) y 160 (SDHCI)**, las dos en ACPI.BIN
+  (`acpi/pentium/hacer.sh` compila `i2chid.c` y `sdhci.c`; `servicio.c` da
+  primero los touchpads —«sini2c»— y luego las SD —«sinsdhci»—), en
+  `usuario.cas` y en la tabla de las llamadas.
+- **`registro_luego`** (semilla.cas): el bucle de los dos minutos de
+  `termometro` y, al medio minuto, lo del USB y lo del I2C-HID.
+- **Las partes**: 52 (`i2chid`), 53 (`sdhci`) y 54 (`intel`: las dos ramas
+  la numeraban 53). La sección del I2C-HID es la **14 duodetricies** (la
+  rama la llamaba 14 quinvicies, que es el Asistente).
+- **I2C-HID, el Monovate con la memoria v2** (en su sección): el touchpad
+  se arranca una sola vez (los de _STA 0 de la misma controladora ya no
+  prueban las direcciones de reserva; la misma pareja controladora y
+  dirección, nunca dos veces; tras «otro mandaba en el bus», nada más en esa
+  controladora). La parte 52 lo prueba con «i2csim» (dos controladoras de
+  mentira en `i2c.cas`) y la SSDT «monovate».
+- **SDHCI, el Acer One 10 instalado en el eMMC** («No se puede abrir
+  \EQUIPO.BIN: no hay disco»: arrancado sin ACPI, el núcleo no sabía de la
+  controladora): INSTALAR lleva `\SDHCI.TXT` a la raíz y su controladora a la
+  línea del núcleo de GRUB.CFG (« sdhci=9094F000:e,9094D000»; «:e», un eMMC),
+  PAQUETES la conserva en la entrada del núcleo de antes, y si por UEFI no
+  se ve ningún disco el núcleo dice por qué puede ser. Lo que se hace con
+  `\SDHCI.TXT` queda siempre en ARRANQUE.TXT («no está en X:», «es de otro
+  equipo (dice ...; este es ...)», «uso X:\SDHCI.TXT»). Parte 53: instalar
+  con `\SDHCI.TXT` y arrancar lo instalado con su línea, «sdhcisinpci
+  sinacpi».
+- **Bloq Num empieza apagado** (el Acer One 10: el firmware lo deja
+  encendido y el teclado del dock, USB 06CB:2968, emula el teclado numérico
+  y da 4 5 6 1 2 3 0 en U I O J K L M): al 8042, EDh; cada teclado USB, el
+  SET_REPORT de sus luces al ponerse en marcha y cada vez que cambian (antes
+  no se mandaba nunca). Panel de control › Teclado › «Bloq Num al arrancar»:
+  apagado (por omisión), encendido o como lo dejó el firmware (la BIOS:
+  0x417; por UEFI no se sabe). Parte 06: las luces que siguen a Bloq Num.
+- **La RTL8168H del ASUS GL553VD**: el FIFO compartido se mira en
+  LINK_LIST_RDY (MCU, bit 1, como r8169: con el OCP E00Eh decía «no dice que
+  esté listo» las dos veces); la 8168G/H sin EEE ni ALDPS ni el paso a L2/L3
+  (el enlace se caía y bajaba a 100 y a 10 Mbit/s), y a negociar otra vez; el
+  reparto de la red no elige un Wi-Fi que no está listo (sin firmware, MAC a
+  0); el ACK de DHCP repetido no se dice dos veces.
+- **La Intel 7265 del ASUS** (con su firmware ya escanea: 8 redes): el
+  firmware se busca en X:\FIRMWARE, \FIRMWARE, \HISPA\FIRMWARE, C:\FIRMWARE y
+  C:\HISPA\FIRMWARE, por su nombre largo o cualquier .UCO con la cabecera de
+  iwlwifi, y si falta, WIFI.LOG dice dónde ha mirado y con qué nombres; la
+  respuesta al escaneo sin estado no es un fallo. **Privacidad**: en WIFI.LOG,
+  del BSSID solo los dos últimos octetos y el nombre solo de la red pedida
+  (los BSSID y los nombres de los vecinos sitúan la casa en un mapa, y los
+  registros van en los informes).
+- **USB**: el aparato que no se deja enumerar, hasta dos reintentos (el
+  segundo, tras medio segundo y con más tiempo tras el reinicio del puerto).
+- **Las cuatro ramas del Termómetro** de la tarde (`termo-disco` 044968f,
+  `termo-nvidia` ab32de3, `termo-potencia` be01d39 y `termo-ram` 5023692,
+  sección 14 quatervicies): los discos de dentro (SMART, NVMe, la prueba de
+  lectura: la llamada 238), las NVIDIA (225), la potencia (RAPL y los MSR de
+  la lista) y la prueba de la memoria RAM (226). En `termo.c`, los cuatro
+  veredictos y el INFORME con un búfer de 48000 (la RAM sola lleva hasta
+  17000); la línea «Falta, para otra vez» solo dice la RAM si no se ha
+  probado (lo de los discos va en DISCOS); en LEEME.TXT, la 10 los discos y
+  la 11 la RAM. **La seguridad** (decisión del coordinador): la 226 (la
+  ventana sobre la RAM alta deja leer restos de memoria) y la 238, solo con
+  «termo» en la línea del cargador (la memoria del Termómetro) o en el modo
+  administrador; de la 220 y la 225, leer sigue siendo de cualquiera, pero
+  lo que escriben (borrar las marcas de freno, encender la gráfica), no.
+- **Las pruebas que cambian**: la 06 con lo de `termometro` (el traspaso de
+  la BIOS en la línea del EHCI; ARRANQUE.TXT está en la 437: con LC_ALL=C);
+  la 52 y la 53 con el singular («1 teclado, 1 ratón») y el SCR que dé
+  QEMU (la 10.2 del PC da otro que la 8.2 del VPS); la del Panel, con algo
+  más de margen para la hora (con el PC cargado quedan tres minutos de los
+  cinco).
+
+Los paquetes: base **0.8.10**, paquetes **1.7** (el núcleo de antes también con
+multiboot2 y con « sdhci=»), red y wifi **0.8.10**, termo **1.1** (pide la base
+0.8.10: SMI_COUNT, Machine Check y la llamada 220 con EBX = 5, 6 y 7); lo
+demás, tal cual lo publicado (tailscal sigue en la 0.8.9).
+
+Y lo que se vio por la tarde en los equipos, en la misma rama: **las descargas
+largas que se cortan** (ESCMES.HPQ, 25 MB, «al 12 %» en el HP Mini por Wi-Fi):
+DESCARGA deja lo bajado en NOMBRE.PAR (con NOMBRE.PAI: la dirección, la ETag y
+Last-Modified) y la próxima vez que se pide la misma dirección sigue desde
+ahí (Range con If-Range); 5 intentos, con «Reintentando (2 de 5)» en la barra;
+los 30 s sin datos, por el reloj. PAQUETES dice en corto por qué no hay lista
+de paquetes (la red, la firma, otro servidor) y **Escudo 0.2.2** lo intenta
+otra vez a los 10 s y lo dice en una línea que cabe. WPA renueva la clave por pares y
+la de grupo (rama `wpa-renueva`: «Las claves se renuevan», en el Wi-Fi). Paquetes: red
+0.8.10 lleva el DESCARGA nuevo; paquetes 1.7, el mensaje; escudo **0.2.2**.
+
+**Las pruebas de la 0.8.10** (24/11). En el PC de Albinyana (sin KVM: WSL sin
+virtualización anidada), con `tools/pruebas_castel_pc.sh -j 6`, las 42 partes
+(las 39 de la 0.8.9 y `i2chid`, `sdhci` e `intel`) en 69ee02e (con las cuatro
+ramas del Termómetro y su seguridad), y otra vez `cortes`, `paquetes`, `wifi`,
+`red`, `tls` y `cd` con lo de las descargas (fd86e0e): **4042 bien, 0 mal**:
+`16` 139/0, `06` 171/0, `07` 102/0, `castel32` 67/0, `castel64` 72/0,
+`caliente` 79/0, `paquetes` 108/0, `red` 78/0, `acpi` 78/0, `tls` 72/0, `cd`
+77/0, `pantalla` 98/0, `dispositivos` 85/0, `ssh` 70/0, `lectores` 79/0,
+`win32` 90/0, `rueda` 71/0, `menu` 95/0, `programas` 92/0, `protege` 76/0,
+`wifi` 96/0, `accesorios` 81/0, `sonido` 109/0, `zip` 118/0, `mirador` 75/0,
+`usuarios` 94/0, `panel` 108/0, `bloc` 119/0, `reproductor` 111/0,
+`win32juegos` 118/0, `juegos` 98/0, `oficina` 101/0, `correo` 193/0, `agenda`
+91/0, `cortes` 88/0, `iconos` 95/0, `compat` 58/0, `touchpad` 113/0,
+`punteros` 136/0, `i2chid` 96/0, `sdhci` 82/0, `intel` 63/0. En el VPS, una a
+una (antes de las 16:30): `uefi` 88/0, `intel` 64/0 (con `IWL_FW`, el
+firmware de verdad de la 7265), `pluma` 79/0, `cuentas` 85/0, `pintura` 74/0,
+`pdf` 80/0, `navegador` 98/0. `termo` (con KVM, en el VPS): con las cuatro
+ramas, 139/5 (cinco pruebas que miraban «el .LOG» de \TERMO, donde ahora
+también están DISCOS.LOG...: arregladas en la prueba; la vez siguiente, esas
+pasan). `escudo`: con la máquina cargada, la semilla (más grande con el
+Termómetro) tardaba en compilarse más que lo que esperaba el que llama por
+SSH desde fuera; con 240 s, en el PC, 86/1 (lo que falta es la zlib del PC
+para compilar el motor en Linux, que el VPS sí tiene). Antes de juntar las
+ramas del Termómetro, en el VPS: `escudo` 103/0 y `termo` 121/0. Lo que han
+dejado al juntar: la parte 06 (ARRANQUE.TXT en la 437, el traspaso del
+EHCI), la 52 y la 53 (el singular, el SCR del QEMU 10), la del Panel y la del
+Wi-Fi (márgenes de tiempo con el PC cargado). La parte 32 (la octava) no se
+ha pasado: ya fallaba en la 0.8.8 y la 0.8.9 (el explorador).
+
+
+**La 0.8.9** (23/11, rama `pentium-089`: las ramas `pentium-uefi` —dentro de
+`termometro`—, `termometro`, `compat`, `touchpad` y `punteros`, y luego en la
+misma rama el reposo con MWAIT y el estado P; la `termometro` de después —el
+USB de los Intel nuevos— queda para la 0.8.10). Lo que se tocó al juntar:
+
+- **Una sola versión**: `VERSION_089` en `hpq.py` (la base; `VERSION_TOUCHPAD`
+  y `VERSION_PUNTEROS` son la misma) y `Usuario.VERSIÓN_TEXTO` («0.8.9»).
+- **Arrancar por UEFI** («Arrancar por UEFI», en la sección del arranque): la
+  memoria USB y el CD, de 64 y de 32 bits (`BOOTIA32.EFI`), la pantalla del
+  GOP (también por encima de 4 GB, con PSE-36), el tic del HPET o del APIC
+  local sin 8254, el SMBIOS de la tabla de EFI y el USB de velocidad plena
+  detrás de concentradores; parte 48 (`uefi`).
+- **El Termómetro** (sección 14 quatervicies; `TERMO.BIN`, paquete nuevo
+  `termo` 1.0, tipo herramientas; las llamadas 220 a 225 en la base), con los
+  demás procesadores en la carga (INIT-SIPI): **el trampolín de los AP va en
+  octetos** (ni `ensambla.py` ni ENSAMB32 ni ENSAMB64 saben `bits 16`, el
+  salto lejano ni el x87; con él escrito en ensamblador, las partes 16,
+  castel32 y castel64 decían que la semilla no salía igual que con NASM);
+  parte 46 (`termo`).
+- **El reposo con MWAIT** y **el estado P al arrancar** (en la sección del
+  Termómetro, «(MWAIT)» y «(PSTATE)»): `ocioso=hlt`/`ocioso=mwait` y
+  `sinpstate` en la línea del núcleo; las líneas «reposo:» y «procesador:» en
+  el registro.
+- **El Asistente de compatibilidad** (sección 14 quinvicies; `COMPAT.BIN`,
+  paquete nuevo `compat` 1.0, tipo herramientas): «Comprobar compatibilidad» en
+  Mi equipo (equipo **0.9.5**) y los ganchos al instalar o actualizar win32
+  (paquetes **1.6**); parte 49 (`compat`).
+- **El touchpad** (sección 14 sexvicies; `touchpad.cas`, `RATON.BIN` en la
+  base) y **los punteros del ratón** (sección 14 septemvicies; la llamada 177,
+  `PUNTERO.INI`): Panel de control › Ratón con Puntero y Touchpad; partes 50
+  (`touchpad`) y 51 (`punteros`). Los programas que piden su puntero: bloc
+  1.0.1, correo 1.0.3, pluma 2.0.2, pintura 2.0.1 (pide esta base) y navega
+  0.2.3.
+- **SSH 0.8.9**: el terminal nuevo (`ssh/vt.c`, xterm-256color, el tamaño con
+  window-change) en su ventana, el mismo del Termómetro.
+- **El montador** (`montador.cas`): `PARRAFOS_SIM` de 0x2000 a 0x3000 (192 K
+  para las etiquetas con nombre): con la 0.8.9 la semilla pasaba de 128 K y
+  ENSAMB32 y ENSAMB64 decían «demasiadas etiquetas» (partes castel32 y
+  castel64).
+- **Dos carreras al cargar un programa**, que salían con el equipo cargado:
+  ARGON2.BIN espera (la llamada 209, hasta 100 tics) a que el núcleo apunte
+  su número, o la contraseña buena «no valía» (parte `usuarios`); y la TEB
+  del hilo principal de WIN32.BIN se pone al crear la tarea (dentro de
+  `cargar_imagen`, sin interrupciones) y no al volver de `carga_de`: si el
+  reloj le daba la vez antes, su primera llamada (la 183, 9, quitar las
+  primeras 64 K) no valía sin TEB y el puntero nulo de un programa de
+  Windows no fallaba (SEH, parte `win32juegos`, una vez sí y otra no).
+- **Las pruebas que cambian**: la parte 07 acepta win32 1.x en la lista de
+  PAQUETES (el sistema lleva la 1.3); la parte `acpi` acepta el indicador
+  «> » delante de «escritorio: reiniciar».
+
+Los paquetes: base y ssh **0.8.9**, paquetes 1.6, equipo 0.9.5, bloc 1.0.1,
+correo 1.0.3, pluma 2.0.2, pintura 2.0.1, navega 0.2.3; nuevos compat 1.0 y
+termo 1.0; lo demás, tal cual lo publicado (red, tls y wifi siguen en la
+0.8.8; comprim y mirador 1.0.1 y win32 1.3, como se publicaron aparte;
+tailscal 0.8.9 se publicó aparte, de `worktree-v0.1-nucleo`, que también
+está fusionada aquí).
+
+**Las pruebas de la 0.8.9** (23/11; en el PC de Albinyana con
+`tools/pruebas_castel_pc.sh -j 5`, 39 partes, **3790 bien, 0 mal**): `16`
+139/0, `06` 168/0, `07` 102/0, `castel32` 67/0, `castel64` 72/0, `caliente`
+79/0, `paquetes` 108/0, `red` 72/0, `acpi` 78/0, `tls` 72/0, `cd` 77/0,
+`pantalla` 98/0, `dispositivos` 85/0, `ssh` 70/0, `lectores` 79/0, `win32`
+90/0, `rueda` 71/0, `menu` 95/0, `programas` 92/0, `protege` 76/0, `wifi`
+96/0, `accesorios` 81/0, `sonido` 109/0, `zip` 118/0, `mirador` 75/0,
+`usuarios` 94/0, `panel` 108/0, `bloc` 119/0, `reproductor` 111/0,
+`win32juegos` 118/0 (y tres veces más sola, 118/0: antes del arreglo de la
+TEB salía mal una vez sí y otra no), `juegos` 98/0, `oficina` 101/0,
+`correo` 193/0, `agenda` 91/0, `cortes` 86/0, `iconos` 95/0, `compat` 58/0,
+`touchpad` 113/0, `punteros` 136/0. En el VPS, una a una: `uefi` 88/0,
+`pluma` 79/0, `cuentas` 85/0, `pintura` 74/0, `pdf` 80/0, `navegador` 98/0,
+`escudo` 103/0, `termo` 104/0, y `ssh` 72/0 ya con Tailscale 0.8.9. En una
+primera tanda del PC (que se cortó al reiniciarse WSL), `06` (la memoria
+UHCI) y `sonido` (un tono) dieron 1 mal cada una con el PC cargado; solas en
+el VPS, 168/0 y 109/0, y en la tanda buena, bien: es el tiempo, no el código.
+`SOLO=32` (la octava; sin pasar desde la 0.8.4) no acaba en las 2 h de
+`pruebas_castel_pc.sh`, ni con la 0.8.9 ni con la 0.8.8 (`pentium-088`, sola
+en el PC: 483 bien y 15 mal hasta la parte del TLS). Se han puesto al día
+cuatro cosas que habían cambiado: AZAR.SEM en la raíz (21 entradas, 18
+archivos), el reloj de la bandeja (cualquier minuto de la sesión: probar.sh
+compila antes la semilla), la selección del Bloc y LEEME.TXT abierto desde el
+menú (la flecha nueva, la «I» del Bloc, tapaba lo que se mira). Con eso la
+0.8.9 da en esa parte los mismos 12 mal que la 0.8.8 (el explorador: dos
+clics en la unidad, la vista de detalles, copiar y pegar, F2, el recuadro, el
+acceso en el tapiz, ATAJOS.INI y DOCK.INI) y la memoria USB con GRUB
+(`usb.sh`, «41 programas»): vienen de antes, quedan para la 0.8.10.
 
 **La 0.8.8** (22/11, rama `pentium-088`, corta: las ramas `agenda`, `cuentas32`,
 `pintura32` y, al final, `red-cortes` e `iconos-escritorio`; `termometro` va
@@ -4803,7 +6238,9 @@ Tres cambios, marcados «(NAVEGADOR)»:
   que el núcleo se siga compilando igual con CASTEL32 y ENSAMB32 (sección 14
   bis). **`X87.BIN`** (`navega/prueba_x87.c`) lo prueba: se lanza a sí mismo
   dos veces y los tres dejan números distintos en la pila del x87 mientras
-  duermen; con el núcleo de antes dice «MAL», con este «bien».
+  duermen; con el núcleo de antes dice «MAL», con este «bien». (Desde la
+  0.8.12, con FXSAVE y el SSE, y guardando siempre al salir de la tarea:
+  «La carga fuerte», en la sección del Termómetro; y `XMM.BIN`.)
 - **Programas de hasta 8 MB** (`MAX_PROGRAMA`, `usuario.cas`; antes 2 MB:
   NAVEGA.BIN mide 2.095.604 octetos).
 
@@ -5223,6 +6660,8 @@ primer renglón que casa. **PAQUETES e INSTALAR escriben en toda la zona**
 | `TLS.INI`, `RAICES\` | nadie | |
 | `RED.INI` | RED | |
 | `WIFI.INI`, `WIFI.LLV` | WIFI (rama `pentium-wifi`) | sí |
+| `BT.INI`, `BT.LLV` | BT (rama `bluetooth`) | sí |
+| `BT.LOG` | BT | |
 | `WIFI.LOG` | WIFI | |
 | `SONIDO.INI` | SONIDO (rama `pentium-sonido`) | |
 | `ESCUDO\` | ESCUDO (rama `pentium-escudo`) | |
@@ -5623,8 +7062,8 @@ con Hispa-Pentium, como ya va en Hispa-486 (docs/WIFI.md: el HP Mini con su
 Broadcom y el Toshiba NB250 con su Atheros AR9285, conectados por WPA2 de
 verdad). Es **el mismo núcleo Wi-Fi de Hispa-486**, sin reescribir: `wifi/`
 entero (la gestión 802.11 y WPA2 propias; `brcmsmac` y `bcma` de Linux para
-las Broadcom BCM43224/43225; `ath9k` de Linux para las Atheros AR9285, AR9280,
-AR9287 y su familia; la radio de mentira de las pruebas), compilado como
+las Broadcom BCM43224/43225 y, desde el 24/11, la BCM4313; `ath9k` de Linux para
+las Atheros AR9285, AR9280, AR9287 y su familia; la radio de mentira de las pruebas), compilado como
 programa del anillo 3 con `-DHL_PENTIUM`, como `TLS.BIN` con BearSSL.
 
 | | |
@@ -5671,8 +7110,8 @@ si lo estaba, se para). Al contrario que en Hispa-486, **no hace falta
 reiniciar** para cambiar.
 
 Lo que admite es lo de Hispa-486: redes abiertas y **WPA2-Personal con AES**;
-2,4 GHz, 802.11b/g. No: WEP, WPA (TKIP), WPA2-Empresa, WPA3; la BCM4313 se
-encuentra pero no va (su PHY «LCN» no está incluido).
+2,4 GHz, 802.11b/g. No: WEP, WPA (TKIP), WPA2-Empresa, WPA3. La BCM4313, en
+pruebas: abajo, «La BCM4313».
 
 ### Cómo está hecho
 
@@ -5755,6 +7194,37 @@ hacían el residente (`drivers/hspwifi.asm`) y `wifi/nucleo/nucleo.c`:
   otra vez no se vuelve a poner** ni vuelve su contador a cero (la variante
   de «KRACK» contra la clave de grupo); la nueva se pone con el contador que
   trae el mensaje (Key RSC).
+- **Las claves se renuevan** (24/11, rama `wpa-renueva`; las descargas largas
+  del HP Mini se cortaban a mitad: el punto de acceso pedía renovar la clave
+  por pares, no se le contestaba y a los pocos segundos nos echaba). En
+  `wpa.c`: un **paso 1 con las claves ya puestas** es una renovación: SNonce
+  nuevo (el mismo solo si el punto de acceso repite el mismo paso 1), la PTK
+  nueva aparte (la «TPTK») y lo de ahora sigue valiendo; el 2 va cifrado con
+  la clave de ahora; el paso 3 se comprueba con la TPTK y, al ponerla, la de
+  antes **se guarda** con sus contadores: el paso 4 sale cifrado con ella (el
+  punto de acceso no pone la nueva hasta recibirlo) y las tramas que ya venían
+  con ella se siguen aceptando (se prueba la nueva y, si no cuadra, la vieja:
+  las dos llevan el KeyID 0) hasta que llega una con la nueva o pasan 10 s
+  (`W_T_VIEJA`); la nueva empieza con los **números de paquete a cero** (los
+  de envío y la ventana de repetidas), como manda 802.11i. Si se pierde
+  nuestro 4, el punto de acceso repite el 3 (aún con la vieja) y se le
+  repite el 4 sin volver a poner nada (KRACK). **La de grupo**, por KeyID: se
+  guardan la de ahora y la de antes (el punto de acceso pasa del 1 al 2 y
+  sigue con la de antes hasta que contestamos), con su contador cada una; un
+  tercer KeyID quita la más vieja; el KeyID 0 no vale. En `w80211.c`: si el
+  punto de acceso **nos echa estando conectados**, se vuelve a conectar a los
+  0,3 s al mismo punto de acceso sin buscar antes (unos 2 s menos; si no sale,
+  como siempre), para que `DESCARGA` siga con su «Range». En `WIFI.LOG`, una
+  línea por renovación, sin claves ni nonces («WPA2: clave por pares renovada
+  (n.º 3)», «WPA2: clave de grupo renovada (n.º 2, KeyID 1)»), escrita en el
+  momento; las cuentas siguen tras reconectar. Las tarjetas que cifran ellas
+  (la Intel 7265: `ADD_STA_KEY`) reciben las claves por `radio->clave`, después
+  de mandar el 4: la de pares alternando las posiciones 0 y 1 del firmware
+  (la vieja se quita después, como mac80211), las de grupo en la 2 + KeyID;
+  la Broadcom y la Atheros no lo necesitan (CCMP va por programa). La radio
+  simulada (`WifiSimulada=SI`, `CHIP` y `GEMELA`) renueva la de pares cada
+  6 s y la de grupo cada 9 s, así que todas las pruebas con ella pasan por
+  ahí.
 - Le dice al núcleo con la **96** cómo está (sin tarjeta, sin conectar,
   conectando, conectada), **las barras** (de 1 a 4: -55, -67 y -75 dBm, las de
   `WIFI REDES` de Hispa-486) y su tarjeta PCI: si el servicio se acaba (o lo
@@ -5825,7 +7295,11 @@ MEMORIA=64 DISCO=/tmp/d.img ARRANQUE=ordenes castel/nucleo32/probar.sh "" "redwi
 gestión de Hispa-486 (`build/prueba_wifi`: SHA-1, HMAC, PBKDF2, la PMK, PRF,
 AES, el envoltorio de claves y CCMP con el vector de IEEE 802.11; y lo de la
 revisión de seguridad: el MIC falso ignorado, la clave de grupo repetida sin
-reinstalar, la WPA2 elegida con una abierta falsa al lado) y brcmsmac contra
+reinstalar, la WPA2 elegida con una abierta falsa al lado; y las renovaciones:
+la de pares con una trama con la vieja justo tras el paso 4, que se acepta, y
+otra después de una con la nueva, que no; el paso 4 perdido; los KeyID de la
+de grupo; y una descarga de 25 MB con la de pares renovándose cada 2 s, la de
+grupo cada 3 s y una expulsión a mitad, que llega entera y en orden) y brcmsmac contra
 el modelo (`build/chip_sim`); con la radio de mentira y sin cable: buscar, la
 contraseña preguntada con asteriscos (y en ningún sitio escrita), la
 equivocada, conectar, DHCP, IPCONFIG y PING por `RED.BIN`, `WIFI.INI` sin la
@@ -5844,15 +7318,344 @@ Hispa-Pentium; en Hispa-486 sí va): la imagen
 con su `LEEME.TXT`: arrancar de la memoria, conectar a su Wi-Fi desde el
 icono, `PING` y Google en el Navegador; si falla, `X:\WIFI.LOG`.
 
+### El Wi-Fi de Intel (radio_iwl.c, 23/11; marcado «(INTEL)»)
+
+Las Wi-Fi de Intel son las más comunes en los portátiles, y las de Carlos lo
+son: el **ASUS GL553VD** lleva una **Wireless-AC 7265** (`8086:095A`, en
+02:00.0), el **Monovate 14.1** (i3-1115G4, Tiger Lake) una CNVi con el
+Bluetooth `8087:0AAA` (una 9560/9462, «Jefferson Peak») y el **ThinkPad E14
+Gen 5** una CNVi con el Bluetooth `8087:0026` (una AX201). No hay controlador
+de Linux que se pueda pasar como `brcmsmac` o `ath9k`: iwlwifi es enorme y
+depende de mac80211. Así que es **un controlador nuevo**, escrito aquí
+(`wifi/nucleo/radio_iwl.c`), que hace lo que hace iwlwifi con el firmware de
+Intel, que es quien hace casi todo (iwlwifi es GPL-2.0/BSD; de allí solo se
+han tomado los hechos —los números de los registros, los bits, la forma y el
+orden de las órdenes—, cada paso con la función de Linux 6.6 de la que sale;
+ni una línea de su código).
+
+**Etapa 1 (hecha): la 7265 encuentra las redes.**
+
+- **La tarjeta**: `iwl_reconoce` (las 7265, 3165 y 3168, y, para decirlo en
+  `WIFI.LOG`, las 7260/3160, 8260/8265, las 9000 y las CNVi de Cannon Lake a
+  Meteor Lake con su plataforma); `CSR_HW_REV` dice si es una **7265D** (tipo
+  210h: `iwlwifi-7265D-29.ucode`) o una 7265 sin «D» (`iwlwifi-7265-17`).
+  `RED.BIN` pone en marcha `WIFI.BIN` con cualquier Intel de la clase 0280h.
+- **El firmware** (`wifi/nucleo/iwl_fw.c`, `iwl_fw.h`): su cabecera y sus TLV;
+  las secciones de las imágenes INIT y RT (con el separador de la CPU2 y la
+  memoria paginada), `PHY_SKU`, `DEF_CALIB`, las capacidades y las versiones
+  de las órdenes. Desconfía de todo el archivo (largos, tablas llenas).
+- **El transporte PCIe «gen1»** (el de la familia 7000): despertarla
+  (`prepare_card_hw`, `apm_init` con lo de APMG, `nic_config` con el PHY_SKU),
+  el «NIC access» pedido una vez y guardado (se sondea: sin ahorro de
+  energía), la cola de recepción (256 RBD con 64 búferes de 4 K de verdad: la
+  ranura *s* usa el *s* mod 64, y el puntero de escritura, de 8 en 8, nunca
+  deja a la tarjeta dos ranuras con el mismo), la cola de órdenes (la 0, en el
+  FIFO 7, por DQA: TFD de 128 octetos, el primer TB con una copia de los
+  primeros 20 octetos, cabecera «ancha» de 8 octetos) y la carga del firmware
+  por el canal de servicio del FH, en trozos de 32 K, con `LMPM_CHICK` en la
+  zona extendida (40000h-57FFFh); al soltar la CPU, el ALIVE (con la base del
+  planificador) y el planificador (SCD) en marcha.
+- **MVM**: con la imagen **INIT**, BT_CONFIG, la MAC del NVM (sección 0,
+  octeto 2Ah, de dos en dos al revés), los canales del NVM (sección 1),
+  TX_ANT, PHY_CONFIGURATION con su calibración y guardar el **PHY DB** hasta
+  INIT_COMPLETE; se para la tarjeta y, con la **RT**, se le devuelve el PHY DB
+  (CFG, NCH, PAPD, TXP), TX_ANT, PHY_CONFIGURATION, BT_CONFIG, **DQA_ENABLE**,
+  la **estación auxiliar** (la 1, con su cola 1 en el FIFO 5: la de los
+  sondeos del escaneo), el contexto PHY 0, POWER_TABLE sin ahorro y el país
+  por **LAR** (`MCC_UPDATE` «ZZ»: sin él el firmware no escanea), que dice qué
+  canales valen.
+- **El escaneo**: este firmware no tiene el escaneo UMAC, así que es la orden
+  **LMAC** (`SCAN_OFFLOAD_REQUEST`, 1.772 octetos): los canales de 2,4 GHz que
+  valen, activo con el SSID comodín, la plantilla del «probe request» con
+  nuestra MAC y las velocidades. Cada baliza llega en dos paquetes: 0xC0 (el
+  PHY: el canal y la energía de las dos antenas; la señal es la mejor) y 0xC1
+  (la trama, con su estado: CRC bien). Van a `w80211.c` como las de las otras
+  tarjetas, con su canal de verdad (`barre_sola` en `struct radio`: es el
+  firmware quien salta de canal). La ventana del Wi-Fi y `REDWIFI /REDES`
+  las enseñan igual.
+- **El firmware de Intel no es libre** (su licencia deja repartirlo sin
+  cambios, pero no es software libre): **no está en el repositorio ni en las
+  imágenes ni en el paquete «wifi»**. `WIFI.BIN` lo busca, con el nombre de
+  linux-firmware, en **`\HISPA\FIRMWARE\`** (o `\FIRMWARE\` en la raíz de
+  la memoria USB; el sistema de archivos abre por nombre largo) y, si no está,
+  lo dice en `WIFI.LOG` con el nombre y de dónde bajarlo
+  (<https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel/iwlwifi>).
+  `tools/firmware_intel.sh CARPETA` lo baja con su licencia
+  (`LICENCE.iwlwifi_firmware`) a `CARPETA/FIRMWARE/`. **El plan para el
+  paquete**: un paquete aparte, «fw-intel», del tipo de los opcionales, que
+  no se hace en el repositorio sino al publicar (con ese guion, desde
+  linux-firmware, con la licencia dentro) y se ofrece en «Programas y
+  actualizaciones» con su licencia a la vista; el sistema no lo instala solo.
+- **Memoria**: el firmware (1 MB) se lee al montón de 2 MB de `WIFI.BIN`; las
+  colas, unos 420 K más.
+
+**Probarlo sin la tarjeta** (`castel/pruebas.sh`, parte 54, `SOLO=intel`):
+`build/iwl_analiza` prueba el lector con firmwares hechos a mano (cortados,
+sin magia, con largos que se salen, demasiadas secciones) y, con un archivo,
+dice lo que trae; `build/iwl_modelo` corre el controlador entero contra un
+**modelo de la 7265D** (`tests/wifi/iwl_modelo.c`: sus registros, HBUS, el
+canal de servicio, las colas por DMA y lo que haría el firmware: ALIVE, NVM,
+el PHY DB, las respuestas y un escaneo con tres redes), que comprueba el
+firmware octeto a octeto en su sitio, el «NIC access», las cabeceras, el
+orden de las órdenes y el puntero de recepción, y al final la lista de
+`w80211.c` (17 comprobaciones con el firmware de mentira; 31 si además va el de verdad,
+`IWL_FW=iwlwifi-7265D-29.ucode`, bajado aparte). En QEMU no hay ninguna
+Intel Wi-Fi: se prueba que con la e1000 (de Intel, pero de cable) `WIFI.BIN`
+no se pone en marcha. **Lo que solo se verá en el ASUS**: todo lo de la
+tarjeta de verdad. Lo que la especificación deja SIN CONFIRMAR, y es lo
+primero que mirar en `WIFI.LOG` si no salen redes: si el escaneo LMAC va sin
+un `MAC_CONTEXT` (Linux siempre tiene una interfaz antes de escanear), el
+tamaño del ALIVE (0x44 o 0x74) y si EBS a cero vale.
+
+**Etapa 2: conectarse (la 7265).** Lo que hace falta, con sus órdenes (todas
+del grupo 1): `MAC_CONTEXT_CMD` (28h, una estación, `FW_MAC_TYPE_BSS_STA`),
+`BINDING_CONTEXT_CMD` (2Bh), `TIME_QUOTA_CMD` (2Ch), `ADD_STA` del punto de
+acceso (la 0), las colas de gestión y datos con `SCD_QUEUE_CFG`,
+`TIME_EVENT_CMD` (29h) para que el firmware se quede en el canal durante la
+autenticación y la asociación, `TX_CMD` (1Ch, con la tabla del planificador
+de cada cola de datos al día) y `LQ_CMD` (4Eh, la tabla de velocidades: este
+firmware no la hace solo). Y **WPA2**: el acuerdo de 4 pasos es el de
+`wpa.c`, como hoy; el cifrado CCMP **lo hace la tarjeta** (`ADD_STA_KEY`,
+17h, y `sec_ctl` CCM en `TX_CMD`; el PN lo pone y lo comprueba el
+controlador), así que `wpa.c` solo da las claves. Con eso, `struct radio`
+`enviar` deja de ser «aún no».
+
+**Etapa 3: la 9560 del Monovate (CNVi, Tiger Lake).** Ojo: en Tiger Lake la
+CNVi es `8086:A0F0` y **no** es de la familia 9000 sino de la **22000
+(«QuZ»)**, con transporte **gen2**: la radio JF (la 9560) usa
+`iwlwifi-QuZ-a0-jf-b0-NN.ucode`, la HR (la AX201) `iwlwifi-QuZ-a0-hr-b0-NN`;
+lo dice `CSR_HW_RF_ID` (el Bluetooth `8087:0AAA` es USB y no lo dice). Gen2:
+TFD de 256 octetos con TB de 64 bits, colas que se piden al firmware, la
+recepción multicola (RFH) y el arranque por el **«context info»**: una
+estructura en la memoria con las colas y la lista de las secciones del
+firmware copiadas a la memoria (no por el canal de servicio), cuya dirección
+se escribe en `CSR_CTXT_INFO_BA` antes de `UREG_CPU_INIT_RUN`; firmware
+unificado (sin INIT aparte), escaneo **UMAC** (`SCAN_CFG_CMD` y
+`SCAN_REQ_UMAC` con la versión que dice el TLV 48) y la MAC de los registros
+`CSR` (no del NVM). Las 9560 de Cannon/Coffee Lake (`9DF0`, `A370`) sí son de
+la 9000: transmisión gen1 (lo de ahora), recepción RFH y carga «estilo 8000»
+(secciones seguras, CPU1 y CPU2, `FH_UCODE_LOAD_STATUS`, la memoria
+paginada).
+
+**Etapa 4: la AX201/AX211 del ThinkPad E14 Gen 5** (Raptor Lake: CNVi
+`8086:51F0`/`7A70`…, familia AX210, «So», **gen3**): el context info gen3
+con el IML (TLV 52) y el **PNVM** (`iwlwifi-so-a0-gf-a0.pnvm` /
+`…-hr-b0`), que se carga tras el ALIVE. Es el mismo trabajo que la etapa 3
+más el PNVM: primero la 3.
+
+### La BCM4313 (el PHY LCN; 24/11, rama `wifi-bcm4313`, marcado «(BCM4313)»)
+
+La **Broadcom BCM4313** (PCI `14E4:4727`; chip `0x4313` rev. 1, núcleo 802.11
+rev. 24, **PHY LCN** rev. 1 con la radio **2064**; 802.11b/g/n, 1x1, solo
+2,4 GHz) es la del otro HP Mini de la asociación. `WIFI.BIN` ya la encontraba
+(`ids_brcm`), pero brcmsmac paraba al montar: faltaba su PHY.
+
+- **Lo portado**: `phy_lcn.c` (5.151 líneas: la puesta en marcha de la radio
+  2064 y su PLL, la RCAL, el cambio de canal 1 a 14 con su VCO, las
+  calibraciones de TX IQ/LO y de RX IQ, la estimación de IQ, el control de
+  potencia por temperatura o por TSSI, el sensor de temperatura y de
+  tensión) y `phytbl_lcn.c` (3.170: las tablas) de **Linux 5.10** (etiqueta
+  `v5.10`), **sin tocar**, con su aviso «Copyright (c) 2010 Broadcom
+  Corporation» y la licencia **ISC** (como el resto de brcmsmac: compatible
+  con la GPL-2.0; wifi/LEEME.md y WIFI.TXT lo dicen). `phy_qmath.c` y
+  `phy_cmn.c` (lo común) ya estaban. En `wifi/nucleo/radio_brcm.c` se
+  quitan las funciones vacías que hacían de PHY LCN. Ocupa unos 42 KB más
+  en `WIFI.BIN` (y en `HSPWIFI.BIN` de Hispa-486, que la lleva igual).
+- **El microcódigo**: nada nuevo. `BCM43XX.FW` (el `brcm/bcm43xx-0.fw` de
+  linux-firmware que ya iba) lleva también las variantes de la LCN
+  (`d11lcn0/1/2initvals24`, `d11lcn0/1/2bsinitvals24` y el microcódigo
+  `bcm43xx_24_lcn`), y `ucode_loader.c` las carga siempre; `main.c` elige
+  la LCN con el núcleo rev. 24. Misma licencia (repartible tal cual).
+- **La antena y el Bluetooth**: lo que hace Linux, que lo decide la SPROM de
+  la tarjeta: con `BFL_FEM` (amplificador de fuera, ePA) y `BFL_FEM_BT` (la
+  antena compartida con el Bluetooth) se carga una u otra tabla de
+  conmutación (`dot11lcn_sw_ctrl_tbl_4313`, `_epa`, `_bt_ipa`, `_bt_epa`,
+  `_bt_epa_p250`), y `main.c` pone lo suyo (`ai_epa_4313war`, `MHF4_EXTPA`
+  o `MHF5_4313_GPIOCTRL`). Hispa-DOS no tiene Bluetooth: como en Linux sin
+  él, la tabla es la que diga la SPROM. `WIFI.LOG` dice cuál ha salido.
+- **La potencia**: brcmsmac sobre bcma (Linux 5.10) no lee `tempsense_option`
+  de la SPROM; con la LCN rev. 1 eso deja el **control por temperatura**
+  (no el lazo cerrado por TSSI). Igual aquí.
+- **`WIFI.LOG`**, al encender (solo mira, no mide): `PHY LCN rev. 1, radio
+  2064 rev. N; amplificador de dentro (iPA)/de fuera (ePA); sin Bluetooth al
+  lado / la SPROM dice que comparte la antena con el Bluetooth; tabla de la
+  antena: …`, el modo de la potencia, el índice de potencia, el cristal y
+  lo que han dado las calibraciones (TX IQ a/b, LO, RX IQ a0/b0).
+- **El modelo** (`tests/wifi/tarjeta_sim.c` con `tsim_4313`): el mínimo para
+  la 4313: el PCI `14E4:4727`, los núcleos (ChipCommon rev. 36, 802.11 rev.
+  24, PCIe rev. 17), el chip `0x4313` encapsulado 8, una sola banda, la SPROM
+  1x1 (sin indicadores; o, con `4313bt`, ePA y Bluetooth), el PHY LCN rev. 1,
+  la radio 2064 (por `3D8h`/`3DAh`, como en los núcleos rev. 24, leída en
+  «dirección | 0x200»), lo que se escribe al PHY con `write_phy_reg` (32 bits
+  por `3FCh`) y los bits de «hecho» de las esperas (RCAL, IQ/LO, estimación
+  de IQ, temperatura). **El modelo oye y emite en el canal que programa el
+  PHY LCN** (lo saca de `657h`, el `ptcentreTs20` del canal): si el cambio
+  de canal no llegase a la radio, la búsqueda no vería las redes de otros
+  canales. Además, el MDIO del núcleo PCIe contesta «hecho» (también para la
+  43224: se ahorran 0,8 s de esperas en vano). Las calibraciones dan lo que
+  den con estos registros: se comprueba que el código las recorre, no que
+  calibren.
+- **Pruebas**: `chip_sim 4313` y `chip_sim 4313bt`, 28 comprobaciones cada
+  una (las 25 de la 43224 y tres de la LCN: las calibraciones al encender,
+  el PHY puesto en los canales 1 a 13 al buscar, y en el 6 al conectar); en
+  la parte 27 (`SOLO=wifi`), esas dos y `WIFISIM.BIN` hecho con el modelo
+  de la 4313 (`hacer.sh … chip4313`) en QEMU: se encuentra, monta el PHY
+  LCN, conecta con WPA2, DHCP y cinco PING.
+- **Sin verificar en el equipo**: todo lo de la radio de verdad (que la 2064
+  sintonice y las calibraciones den valores buenos, la potencia, la
+  sensibilidad, la tabla de antena de esa placa, el Bluetooth si lo
+  lleva). La prueba la explica el `LEEME.TXT` de la memoria (EL WI-FI,
+  «PRUEBA DE LA BROADCOM BCM4313»): `Registro=SI` en `RED.INI`, buscar,
+  conectar, `PING`, una descarga y 10 minutos conectado; devolver
+  `WIFI.LOG` y `RED.LOG`. (Desde la 0.8.11, `WIFI.LOG` no necesita
+  `Registro=SI`, que solo puede poner un administrador: abajo, «El
+  diagnóstico, sin Registro=SI».)
+
+### La Realtek RTL8723BS por SDIO (las tabletas Bay Trail; 25/11, rama `wifi-sdio`, marcado «(RTL8723BS)»)
+
+El Wi-Fi del **Acer One 10 S1002** y del **Medion S2217** (Atom Z3735F) es
+una **Realtek RTL8723BS** (802.11b/g/n 1x1 y Bluetooth en el mismo chip) que
+no va por el PCI sino por **SDIO**: la **tercera controladora SDHCI** de Bay
+Trail (ACPI `80860F14` con `_UID 2`, o `INT33BB`; en el PCI, si el firmware
+no la esconde, `8086:0F15`), con el chip como hijo ACPI (`OBDA8723`).
+
+- **El SDIO** (`wifi/nucleo/sdio.c`, propio, según las normas públicas «SD
+  Host Controller 3.00» y «SDIO 3.00»; la manera de arrancar la controladora
+  es la de `sdhci.cas`): reinicio, la patilla de «hay tarjeta» forzada (la
+  ranura del Wi-Fi no la tiene), la tensión, 400 kHz; CMD52 de reinicio de
+  la E/S, CMD0, **CMD5** (el OCR: si no contesta, «la tarjeta no contesta a
+  CMD5: ... el chip del Wi-Fi está apagado»), CMD3, CMD7; el **CCCR**, el
+  **CIS** (`CISTPL_MANFID`: Realtek `024C`, `B723`) y el FBR de la función
+  1; **4 bits** y **alta velocidad** (50 MHz) si los dos los saben; la
+  función 1 encendida, con bloques de 512. **CMD52** (un octeto) y **CMD53**
+  (de octeto en octeto hasta 512; por bloques si son más), por PIO. Sin
+  interrupciones: se mira la de la tarjeta (DAT1) en el registro de avisos y,
+  por si acaso, cada 20 ms el HISR del chip.
+- **El controlador** (`wifi/nucleo/radio_rtl.c`) **sale del de Linux**,
+  `drivers/staging/rtl8723bs` de **Linux 6.6** (GPL-2.0, Copyright Realtek y
+  los contribuidores de Linux: el aviso va en el archivo). No entero (son
+  58.000 líneas con su propia gestión 802.11, el modo punto de acceso, el
+  ahorro de energía y la coexistencia con el Bluetooth): lo mínimo, con sus
+  mismos registros, valores y orden, y en cada paso la función de Linux de la
+  que sale. La traducción de direcciones de `sdio_ops.c` (local, IOREG, las
+  colas HIQ/MIQ/LOQ y RX0) y su regla de CMD52/CMD53; encender
+  (`CardEnable`: las secuencias `CARDDIS_TO_CARDEMU` y `CARDEMU_TO_ACT` de
+  `hal_pwr_seq.h`); el **EFUSE** (los paquetes al mapa de 512: la **MAC**,
+  las potencias, el cristal, la antena y el encapsulado); el **firmware**
+  (`rtl8723b_FirmwareDownload`: por páginas de 4 K, de 4 en 4 octetos, el
+  «checksum» y el arranque del 8051); el MAC, el BB y la radio con las
+  **tablas** (`wifi/linux/rtl8723bs/tablas_8723b.c`: MAC_REG, PHY_REG,
+  AGC_TAB y RadioA, tal cual de `HalHWImg8723B_*.c`), la radio por el LSSI
+  (siempre con escrituras de 32 bits), la calibración LC, las colas, el LLT,
+  la recepción con el estado del PHY; la **antena compartida con el
+  Bluetooth**, para el Wi-Fi (`EXhalbtc8723b1ant_PowerOnSetting` e
+  `InitHwConfig` «solo Wi-Fi», con sus órdenes al firmware 65h, 60h y 6Eh);
+  el canal (RF 18h) y sus potencias; recibir (`RX0_REQ_LEN`, los
+  descriptores de 24 octetos y la señal del estado del PHY: CCK por el LNA y
+  el VGA, OFDM por el PWDB) y mandar (el descriptor de 40 octetos de
+  `rtl8723b_fill_default_txdesc`: gestión por HIQ, datos por LOQ, a la
+  velocidad que se dice, con la secuencia por hardware), con las páginas
+  libres mirando antes. El **cifrado CCMP, por software** (`wpa.c`, como con
+  las Broadcom y las Atheros): el chip, sin claves. La gestión 802.11 y WPA2
+  (con sus renovaciones) son las de siempre (`w80211.c`, `wpa.c`).
+- **Lo que no hace aún** (Linux sí): la **calibración IQ**
+  (`PHY_IQCalibrate_8723B`, unas 1.000 líneas), el control dinámico (DIG,
+  la potencia por temperatura), las potencias por velocidad (PHY_REG_PG),
+  802.11n, el cifrado por hardware y el ahorro de energía. Los datos van a
+  una velocidad fija (la mejor del punto de acceso hasta 24 Mbit/s; si se
+  pierden, el chip baja solo). Si en la tableta se oye poco o se pierde
+  mucho, lo primero será traer la IQK.
+- **El firmware**: `rtl8723bs_nic.bin` de **linux-firmware** (`rtlwifi/`;
+  allí es un enlace a `rtl8723bu_nic.bin`; 32.108 octetos, versión 35.0, SHA-256
+  `a52b5a7be4841b4b2839eddf5122b3300a3610866abe4bb3c3c9e444c8ab7969`). Su
+  licencia (`LICENCE.rtlwifi_firmware.txt`) deja repartirlo sin cambiarlo,
+  pero **no va con el sistema** (ni en el repositorio): se busca como el de
+  Intel, en `X:\FIRMWARE`, `\FIRMWARE`, `\HISPA\FIRMWARE`, `C:\FIRMWARE` y
+  `C:\HISPA\FIRMWARE`, con su nombre largo o como cualquier `.BIN` con la
+  cabecera de la 8723B (`53xxh`). Si falta, `WIFI.LOG` dice dónde ha mirado y
+  de dónde se baja.
+- **Dónde está la controladora** (`wifi/nucleo/radio_rtl_pc.c`): en el PCI
+  (`8086:0F15`/`2295`: el Medion), o **lo que aprendió ACPI.BIN** en un
+  arranque con ACPI (`\SDIO.TXT`, de este equipo). No se busca a ciegas: en
+  un Bay Trail, leer los registros de un aparato apagado cuelga el equipo.
+  **RED.BIN** pone en marcha `WIFI.BIN` en una tableta Bay Trail o Cherry
+  Trail (`8086:0F00`/`2280`) sin controladoras SD en el PCI (el «modo
+  ACPI»), con `\SDIO.TXT` o con la `0F15` en el PCI; y `WIFI.BIN`, si aún no
+  la sabe o el chip no contesta, lo intenta otra vez cada 5 s durante un
+  minuto (ACPI.BIN puede aprenderla en ese mismo arranque).
+- **Encender el chip** (`acpi/pentium/sdio.c`): como Linux
+  (`acpi_device_fix_up_power_extended`), **ACPI.BIN** ejecuta el `_PS0` de la
+  controladora y el de sus hijos. En las DSDT de Intel, el de la
+  controladora la pone en D0 (el PMCSR de su configuración PCI, que se ve en
+  su «BAR1») y el del chip sube su patilla **WL_EN** por una región
+  **GeneralPurposeIo**, que ACPICA no sabe atender: ACPI.BIN la atiende para
+  las controladoras GPIO de Bay Trail (`INT33FC`: SCORE, NCORE y SUS, por su
+  `_UID`), como `pinctrl-baytrail` de Linux (el registro `PAD_VAL` de cada
+  patilla, como salida con su nivel; los números, datos del hardware
+  comprobados con Linux). Y lo **aprende**: `\SDIO.TXT` lleva el equipo, la
+  controladora (`sdio=`) y su BAR1 (`sdio1=`), el chip (`hijo=`) y cada
+  escritura en las patillas (`gpio=`), con lo que se esperó entre una y otra
+  (`espera=`). Sin ACPI (el Acer se congela con ACPI.BIN), `WIFI.BIN` pone la
+  controladora en D0 por su BAR1 y repite las escrituras antes de tocarla.
+  `sinsdio` en la línea del cargador: ACPI.BIN no toca la SDIO.
+- **Probado** (parte 57, `SOLO=rtl`, `castel/pruebas_rtl.sh`), contra un
+  **modelo** de la controladora, la tarjeta SDIO y lo esencial del chip
+  (`tests/wifi/rtl_sim.c`: las esperas de las secuencias, el EFUSE, la
+  descarga del firmware comparada octeto a octeto, el LSSI, el LLT, las
+  órdenes al firmware, los filtros de recepción, las colas con sus
+  descriptores) con el punto de acceso de mentira detrás: en el anfitrión
+  (`build/rtl_prueba`: 30 comprobaciones, de CMD5 a WPA2 con renovaciones;
+  con el firmware de verdad también) y en QEMU (`WIFISIM.BIN` con
+  «chiprtl»: buscar, WPA2, DHCP y cinco PING; sin firmware, el aviso y el
+  diagnóstico); y ACPI.BIN con una SSDT de tableta (`hazsdhci.py ... sdio`),
+  que aprende la patilla con su espera de 20 ms, y `WIFI.BIN`, que lo lee
+  sin ACPI. **El modelo dice lo que el controlador espera del chip, no lo que
+  el chip hace**: lo de verdad, en el Acer (memoria de prueba en
+  `Pruebas/Pendientes/Acer-One-10/Wifi-RTL8723BS/`).
+
+### El diagnóstico, sin Registro=SI (la 0.8.11, «(SIN-ADMIN)»)
+
+*El HP Mini de la asociación con la BCM4313 «sigue sin encontrar Wi-Fi» con
+la 0.8.10, y su único usuario es normal: no puede poner `Registro=SI` en
+`RED.INI`.*
+
+- **`WIFI.LOG` va siempre** en `\HISPA` (lo escribe `WIFI.BIN`; lo lee
+  cualquiera y lo puede copiar a una memoria USB: no es un secreto),
+  **nuevo en cada arranque**: si RED.BIN pone en marcha `WIFI.BIN` otra vez
+  en el mismo arranque (elegir Wi-Fi después de Cable...), le pasa «/OTRA» y
+  el registro sigue detrás («---- WIFI.BIN otra vez en este arranque ----»),
+  así no se pierde el de la primera vez. `Registro=SI` sigue siendo para
+  `RED.LOG` (lo de RED.BIN).
+- **El DIAGNÓSTICO**, al final, una vez por cada cosa que sale mal: la
+  tarjeta está pero no se pone en marcha (no se monta el controlador o el
+  PHY, no enciende la radio), **dos búsquedas seguidas sin ninguna red**, o no
+  conecta por algo que no es la contraseña. Lleva la tarjeta («Broadcom
+  14E4:4727», ya desde que se encuentra), dónde está en el PCI, el
+  controlador, cuánto llevaba, el estado y el fallo de 802.11, las redes
+  vistas, lo enviado y recibido, lo que cuenta la radio y su resumen (las
+  Atheros); arriba quedan, paso a paso, los datos de fábrica, el PHY y sus
+  calibraciones. Sin claves ni contraseñas; de los BSSID, como siempre, solo
+  los dos últimos octetos.
+- **La ventana del Wi-Fi** (y `REDWIFI /ESTADO`): «No se ha podido usar la
+  tarjeta Broadcom 14E4:4727.» y debajo «El diagnóstico está en
+  C:\HISPA\WIFI.LOG: páseselo a quien le ayude.»; con la tarjeta en marcha y
+  sin redes, «No se ve ninguna red. Pulse «Buscar» (el diagnóstico, en
+  C:\HISPA\WIFI.LOG).»
+- **Prueba**: la parte 27, «4 quater»: la BCM4313 de mentira sin su
+  microcódigo (no se pone en marcha): el diagnóstico en el registro y en
+  `WIFI.LOG`, y lo que dice `REDWIFI /ESTADO`. Las búsquedas vacías y el
+  no conectar no se ven en QEMU (el modelo siempre tiene redes).
+
 ### Lo que falta
 
 - **Probarlo en el HP Mini** (y en el Toshiba, con la Atheros) y corregir con
   `WIFI.LOG`.
 - La interrupción de la tarjeta (hoy se mira en cada vuelta, como en
   Hispa-486); con ella, `WIFI.BIN` no daría vueltas sin nada que hacer.
+- **Probar la BCM4313** en el HP Mini de la asociación (arriba, «La BCM4313»).
 - Lo que falta también en Hispa-486: 802.11n y 5 GHz, la clave de grupo TKIP
-  (los routers en modo mixto), la BCM4313 (su PHY LCN), otras tarjetas
-  (Realtek `rtw88`, Intel `iwlwifi`).
+  (los routers en modo mixto), otras tarjetas
+  (Realtek `rtw88`; las Intel, por etapas: arriba, «El Wi-Fi de Intel»).
 - Redes ocultas por su nombre; una IP puesta a mano por red.
 
 ## 14 nonies. Los accesorios: la Calculadora, el Reloj y el Mapa de caracteres
@@ -6641,14 +8444,16 @@ azar), `ucuentas.cas` (`USUARIOS.BIN`) y `hispac/argon2.c` (`ARGON2.BIN`).*
   denegado» al abrirla, verla, escribir, borrar, llevarse algo, lanzar un
   programa de ella); `\USUARIOS` se mira, pero solo el núcleo hace carpetas en
   él. Quitar un usuario no borra su carpeta.
-- **Tipos**: el **administrador** instala y quita programas (PAQUETES:
-  «solo un administrador puede instalar, actualizar o quitar programas»; y el
+- **Tipos**: el **administrador** instala, repara y quita programas (PAQUETES:
+  «solo un administrador puede instalar, reparar o quitar programas»; y el
   núcleo, además, no deja a un PAQUETES lanzado por uno normal escribir en
   `\HISPA`, salvo su serie y lo bajado), cambia la hora (la 67), pide el modo
   administrador (la 157, **con su contraseña**: en la ventanita del núcleo,
   en la consola o en el terminal de SSH; sin contraseña, el «Sí, dárselo» de
-  antes), da de alta a los demás y enciende SSHD. El **normal**, lo suyo. Siempre
-  queda al menos un administrador. Lo que escribe un programa del sistema
+  antes), da de alta a los demás y enciende SSHD. El **normal**, lo suyo, y
+  (desde la 0.8.11) **poner al día** lo instalado con el catálogo firmado
+  (abajo, «Sin ningún administrador»). Siempre
+  queda al menos un administrador (abajo). Lo que escribe un programa del sistema
   lanzado por un usuario normal tampoco vale en lo delicado: `GRUB.CFG`,
   `GRUBENV` (qué núcleo arranca) y `HISPA.INI` (ASISTE, ACTUALIZ:
   `regla_admin`), la configuración de SSHD, WG y TAILSCAL, toda la zona de
@@ -6658,6 +8463,76 @@ azar), `ucuentas.cas` (`USUARIOS.BIN`) y `hispac/argon2.c` (`ARGON2.BIN`).*
   lo que lanza el escritorio, del que ha entrado; lo que pone en marcha el
   núcleo (los servicios, lo del arranque), 0, el sistema (que no entra en
   ninguna carpeta de usuario).
+
+### Sin ningún administrador (la 0.8.11, rama `sin-admin`, «(SIN-ADMIN)»)
+
+*El HP Mini de la asociación, con la 0.8.10 instalada en el disco: un solo
+usuario, «Biblio2», normal, y ningún administrador. Nadie podía cambiar
+`C:\HISPA` (`RED.INI` para `Registro=SI`), ni dar de alta a nadie, ni
+encender SSHD.*
+
+- **Nunca más**: el núcleo (la 201) no quita ni hace normal al **último
+  administrador con el que se pueda entrar** (sin contraseña o con un resumen
+  que se entiende: uno con la contraseña rota no cuenta), y Configuración ›
+  Usuarios ni le deja cambiar el tipo ni enseña «Quitar usuario»
+  («No se puede: es usted, el que está dentro o el único administrador»). El
+  Asistente y una instalación nueva no tienen USUARIOS.TXT: su usuario (el de
+  `HISPA.INI`) es administrador, como siempre.
+- **Antes**, si USUARIOS.TXT no tenía ningún «A», el núcleo hacía
+  administrador al primero, sin que nadie lo decidiera y sin guardarlo. Ya
+  no: lo decide quien está delante.
+- **Recuperarlo** (`Cuentas.sin_administrador`): con usuarios y sin ningún
+  administrador con el que se pueda entrar, **nadie entra solo** y la
+  pantalla de entrada pone arriba «Este equipo no tiene ningún
+  administrador» con dos botones: **«Crear un administrador (F2)»** (el
+  nombre y la contraseña dos veces, al menos 4 letras; Tab, Intro, Esc) y,
+  si el usuario elegido tiene contraseña, **«Hacer administrador a X
+  (F3)»** escribiendo antes su contraseña. Al acabar, entra él. Sin
+  escritorio, lo mismo en la consola de texto («1 crear un administrador
+  nuevo / 2 hacer administrador a un usuario que tiene contraseña /
+  Intro: ahora no»). Quien no quiera, entra como siempre (Biblio2 sigue
+  siendo normal y, en cuanto hay administrador, vuelve a entrar sola).
+- **Solo en la pantalla de verdad**: lo hace el núcleo (`entrada.cas` y
+  `Usuario.recupera_admin_nuevo` / `recupera_admin_de`) con el teclado y la
+  pantalla del equipo; no hay llamada al sistema para esto, así que ni un
+  programa, ni SSH, ni la red pueden pedirlo. Y solo mientras no haya
+  ninguno.
+- **Lo que se exige, y por qué**: para hacer administrador a uno que ya
+  está, **su contraseña** (que es él); **a uno sin contraseña, no** (Biblio2
+  entra sola: sería darle el equipo entero a quien lo encienda en la
+  biblioteca; para eso, crear uno nuevo, con contraseña). Para crear uno no
+  se puede pedir más que estar delante: el disco no está cifrado y quien
+  tiene el equipo en la mano ya puede arrancar otra cosa y leerlo todo
+  («Lo que no cubre»), así que esto no abre nada que no estuviera abierto, y
+  se cierra en cuanto hay un administrador.
+- **Queda apuntado**: en el registro del núcleo («cuentas: no había ningún
+  administrador: se crea «Carlos» (administrador, con contraseña) en la
+  pantalla de entrada») y en **`\HISPA\USUARIOS.LOG`** (con la fecha y la
+  hora; lo lee cualquiera, solo lo escribe el núcleo). Al arrancar, el
+  registro dice cuántos administradores hay («cuentas: 1 usuarios
+  (USUARIOS.TXT); administradores: 0»).
+- **Un usuario normal pone al día el sistema** (`PAQUETES ACTUALIZA`, «Actualizar
+  todo» de Programas y actualizaciones): solo instala lo que ha firmado el
+  proyecto, así que no da poder a nadie, y así un equipo con solo usuarios
+  normales recibe los arreglos. Con un catálogo **firmado** (también el de
+  una carpeta: sin `CATALOGO.FIR`, no) y con su serie sin ir atrás (tampoco
+  el de una carpeta); sin `/FORZAR`; nada de `INSTALA`, `QUITA` ni `REPARA`.
+  PAQUETES se lo dice al núcleo (la **llamada 200, 6**, solo con el sello de
+  PAQUETES) tras comprobar la firma, y desde ahí esa tarea escribe en la zona
+  del sistema (`Tarea.firmada`, permisos.cas). Con una base de antes, la 200, 6
+  no está y PAQUETES 1.8 lo dice.
+- **Lo que lanza ACTUALIZ /BANDEJA es del que ha entrado**: ACTUALIZ /BANDEJA
+  lo pone en marcha el núcleo al arrancar (es «del sistema», el usuario 0) y su
+  «Verlas» abría «Programas y actualizaciones» también como el sistema: un
+  usuario normal podía instalar y quitar lo que quisiera (también de una
+  carpeta sin firma). Desde la 0.8.11, lo que lanza un programa del usuario 0
+  que no es un servicio, con alguien dentro, es de ese alguien.
+- **Para el HP Mini, con la 0.8.10**: PAQUETES 1.7 no deja poner al día a
+  Biblio2... salvo por ese «Verlas»: con el cable puesto, al arrancar, la
+  ventanita de abajo a la derecha «Hay actualizaciones» (sale en cuanto hay
+  red, hasta 90 s, y se va sola al medio minuto) › **«Verlas»** › **«Actualizar
+  todo»**, y reiniciar; al arrancar con la 0.8.11, la pantalla de entrada
+  ofrece crear el administrador.
 
 ### Las contraseñas
 
@@ -6729,7 +8604,7 @@ cada uno. Encender, apagar y el puerto, solo un administrador.
 
 | | |
 |---|---|
-| 200 | lo de los usuarios: 0, cuántos (0: sin usuarios); 1, la ficha número ECX (64 octetos: `Ficha_usuario`) a EDX; 2, el número del de la tarea; 3, ¿administrador?; 4, su carpeta; 5, el que ha entrado |
+| 200 | lo de los usuarios: 0, cuántos (0: sin usuarios); 1, la ficha número ECX (64 octetos: `Ficha_usuario`) a EDX; 2, el número del de la tarea; 3, ¿administrador?; 4, su carpeta; 5, el que ha entrado; 6 (0.8.11, solo PAQUETES), un usuario normal pone al día con el catálogo firmado: desde ahí escribe en la zona del sistema |
 | 201 | (solo `USUARIOS.BIN`) crear, quitar, cambiar, la contraseña: un `Pedido_usuario` |
 | 202 | (solo `SSHD.BIN`) ¿es esa su contraseña? / el de una llave ya comprobada: el siguiente programa que lance será suyo |
 | 209 | (solo el `ARGON2.BIN` que pone el núcleo) el pedido y el resumen |
@@ -9250,7 +11125,7 @@ necesite»): las tres asas del marco (derecha, abajo y la esquina) miden 7 x 7
 puntos de la pantalla con cualquier zoom y se cogen en 10 x 10. Con el ratón
 encima, el asa se pone azul con doble borde, junto a la flecha del ratón sale
 la de cambiar el tamaño (doble: en diagonal, en horizontal o en vertical;
-negra con borde blanco: el sistema no tiene punteros con otra forma) y la
+desde la rama punteros, el puntero del sistema: la llamada 177) y la
 barra de estado dice «Arrastre para cambiar el tamaño del lienzo (ahora, 320
 x 200 píxeles)». Mientras se arrastra, el contorno nuevo con hormigas y en la
 barra «Tamaño del lienzo: 424 x 254 píxeles (suelte para aplicarlo)»; al
@@ -9440,6 +11315,2652 @@ cerrar, `/lento/` va a unos 150 K/s):
    reiniciado): `IPCONFIG` dice la nueva y el Navegador y `PING` van.
 5. Si algo falla: `IPCONFIG /TODO > RED.TXT` y `X:\WIFI.LOG` (lo apuntan RED.BIN
    y WIFI.BIN: el enlace, DHCP, «tcp: ... cortada»).
+
+## 14 quatervicies. El Termómetro (TERMO.BIN, rama termometro)
+
+*22/11/2026. Una memoria USB que arranca sola y mide si un portátil ajeno se
+calienta (y, desde la 1.0, también un programa normal: el paquete «termo»,
+Inicio › Herramientas). Lo cambiado fuera de `castel/nucleo32/termo/` lleva
+la marca «(TERMO)». Las llamadas 220 a 224 del núcleo (termo.cas: solo leer,
+de una lista cerrada) van en la base 0.8.9; con una base de antes, TERMO.BIN
+lo dice y no hace nada más. Las pruebas: la parte 46 (`SOLO=termo`).*
+
+**Lo que mide.** El procesador (Intel: 19Ch/1B1h con la TjMax del 1A2h o de
+la tabla de coretemp; AMD: como k10temp, con el registro de cada familia), las
+zonas de ACPI (ACPI.BIN; el controlador embebido, de solo lectura mientras
+tanto, y el porqué de cada zona sin dato en el .LOG), lo ocupado que está el
+procesador (la tarea ociosa del núcleo; MPERF/TSC y C6 si los hay). El
+veredicto (`veredicto.c`, el mismo en el anfitrión) se mide con el sensor del
+procesador que más sube; una zona que no se mueve sale «fija» y no cuenta; un
+sensor clavado o imposible es «sin lectura fiable» y no para la prueba ni
+juzga nada; si el procesador no queda en reposo, no se juzga el enfriamiento.
+
+**«Enviar a Carlos» y «Terminal».** La memoria lleva un testigo (32 octetos
+al azar; el servidor solo guarda su SHA-256, `tools/termo-subida/`) para
+subir por HTTPS la carpeta TERMO, y una llave Ed25519 propia para el botón
+«Terminal»: SSH.BIN con el terminal nuevo de la ventana (`ssh/vt.c`:
+xterm-256color, 24 bits, cajas, Braille, símbolos, 2026, 2004, el tamaño de
+la ventana con window-change), lo bastante para Claude Code, htop, vim y less.
+
+**El reposo con MWAIT (0.8.9, marcado «(MWAIT)»).** En el MacBook Air 2017 y
+el ASUS GL553V el Termómetro daba **C6 = 0 %**: la tarea ociosa del núcleo
+solo hacía `hlt`, que deja el procesador en C1, y tardaba en enfriarse. Desde
+la 0.8.9 la tarea ociosa (`bucle_ocioso` de `tareas.cas`) llama a
+`Cpu.reposar()`: `monitor` sobre una línea de caché que nadie escribe y
+`mwait` con la pista más honda que da `cpuid 5` (EDX, de 4 en 4 bits: el C
+más hondo con subestados, `((C - 1) << 4) + (subestados - 1)`; si el firmware
+no deja tanto, el procesador lo rebaja solo). Solo despierta una interrupción,
+como `hlt`; entre `sti` y `mwait` no se pierde ninguna. Lo decide
+`mira_reposo` (`semilla.cas`) al arrancar, tras `mira_reloj`, y lo apunta en
+ARRANQUE.TXT con la línea **«reposo:»**. Se usa **solo** si:
+
+- es **Intel** (en AMD, `mwait` es C1: lo mismo que `hlt`);
+- **no es un Atom** (Bonnell, Saltwell, Silvermont, Airmont, Goldmont,
+  Tremont, Gracemont: los Bay Trail del Acer One 10 y el Medion se cuelgan en
+  C6 —en Linux, `intel_idle.max_cstate=1`—; los N455 del HP Mini y el
+  Toshiba, por si acaso tampoco);
+- tiene MONITOR/MWAIT (`cpuid 1`, ECX bit 3) y sus pistas (`cpuid 5`, ECX bit 0);
+- tiene **ARAT** (`cpuid 6`, EAX bit 2: el temporizador del APIC local no se
+  para en C3 y más hondo; el tic puede ser suyo, `relojhpet.cas`) y el **TSC
+  invariante** (`80000007h`, EDX bit 8: lo usan el Termómetro y los tiempos);
+- **no es una máquina virtual** (el bit 31 de `cpuid 1`, ECX: VirtualBox puede
+  tratar `mwait` como `nop` y gastar el procesador del anfitrión);
+- y la pista es más honda que C1 (si no, `hlt`, que es lo mismo).
+
+Si no, `hlt` como siempre, y «reposo:» dice por qué. **`ocioso=hlt`** en la
+línea del cargador (la `e` de GRUB) lo quita en un equipo que dé problemas;
+**`ocioso=mwait`** lo fuerza aunque no se cumpla lo de arriba (solo para
+probar en QEMU). Los demás procesadores que despierta el Termómetro (los AP, solo para
+la carga) siguen con su `hlt`.
+
+**Medirlo**: en QEMU no se ve (no emula los estados C; con TCG y `-cpu max`
+`mwait` es una espera como `hlt`): ahí solo se ha comprobado que con
+`ocioso=mwait` el núcleo sigue contando el tiempo y contesta (la semilla, con
+`hora` antes y después de esperar), y que sin el bit de MONITOR dice «reposo:
+hlt (sin MONITOR/MWAIT...)». **Se mide en el equipo de verdad con el propio
+Termómetro**: la columna C6 (los MSR 3FCh-3FEh, lo que lleva el núcleo en C3,
+C6 y C7) debe pasar de 0 % a casi todo el tiempo en reposo en el MacBook Air
+2017 (Broadwell), el MacBook 2012 (Ivy Bridge), el ASUS (Kaby Lake) y el GT80
+(Haswell); en los Atom y en AMD, igual que antes.
+
+**El estado P (0.8.9, marcado «(PSTATE)»).** La tableta **Medion S2217**
+(Atom Z3735F, Bay Trail, por UEFI de 32 bits) iba **a 499 MHz todo el rato**,
+en reposo y con los 4 procesadores al 100 % (la nominal es 1,33 GHz y la
+ráfaga 1,83): Hispa-Pentium no ponía nunca el estado P y se quedaba el que
+dejara el firmware (en los demás equipos salía la nominal porque su firmware
+la deja, pero no es de fiar). Desde la 0.8.9, `mira_pstate` (`semilla.cas`,
+tras `mira_reposo`) pide al arrancar la **nominal máxima** en
+`IA32_PERF_CTL` (199h), como `intel_pstate` de Linux:
+
+- **Core de Nehalem en adelante** (modelo 1Ah o más, no Atom): el ratio de
+  `MSR_PLATFORM_INFO` (CEh, bits 15:8) en los bits 15:8 (bus de 100 MHz;
+  133 en Nehalem/Westmere);
+- **Silvermont y Airmont** (Bay Trail 37h; Cherry Trail/Braswell 4Ch): el
+  ratio máximo de 66Ah (bits 22:16) con **su voltaje**, el más alto de 66Bh
+  (bits 22:16), en los bits 15:8 y 6:0 (`atom_get_val` con la máxima); el bus,
+  de `MSR_FSB_FREQ` (CDh: 83,3, 100, 133,3, 116,7 u 80 MHz);
+- solo si es **Intel con SpeedStep** (`cpuid 1`, ECX bit 7), el firmware lo
+  tiene **encendido** (`IA32_MISC_ENABLE`, 1A0h, bit 16) y **sin HWP** puesto
+  (770h, bit 0: con HWP manda el procesador); con valores raros (ratio menor
+  de 4 o mayor de 60, voltaje 0 o al revés) no se toca nada;
+- los Atom de antes (el N455 del HP Mini y el Toshiba: solo por ACPI `_PSS`,
+  pendiente), AMD y las máquinas virtuales: nada, y se dice.
+
+Cada `rdmsr`/`wrmsr` va con `rdmsr_seguro`/`wrmsr_seguro` (`termo.cas`): un
+#GP no para el núcleo (la excepción 13 de `semilla.cas` mira `recupera`). El
+bit 32 de PERF_CTL (sin turbo) queda apagado: el turbo lo da el procesador si
+puede. Solo el procesador del sistema (el BSP): en estos Intel los núcleos van
+a la misma frecuencia y manda la petición más alta (pendiente: que los AP que
+despierta el Termómetro pidan lo mismo). ARRANQUE.TXT lo dice en la línea
+**«procesador: frecuencia puesta a X MHz (de Y; ratio N)»**, o por qué no.
+**`sinpstate`** en la línea del cargador lo quita; `pstate=prueba` (solo para
+QEMU) hace como si fuera un Core para pasar por las lecturas y la escritura.
+En QEMU no hay estados P: sin SpeedStep dice «sin SpeedStep... la del
+firmware», y con `pstate=prueba` llega a escribir 199h y sigue contando el
+tiempo. **La medida de verdad, en la Medion S2217 y el Acer One 10** (la
+columna MHz del Termómetro: de 499 a 1333 en reposo y hasta 1833 con carga).
+
+**Equipos probados (de verdad).**
+
+| Equipo | Procesador | Lo que salió | Lo arreglado |
+|---|---|---|---|
+| HP Mini 5103 | Atom N455 (06_1C, paso A) | lee; zona FDTZ clavada en 50 °C; 6 zonas «--» y 4 ventiladores sin datos | TjMax 100 (no 90); veredicto con el procesador; zona fija; el porqué de cada zona (EC); cada 2 s por el reloj |
+| Toshiba NB250 | Atom N455 | el sensor clavado en 6 °C, también en carga; reloj en 2010 | «sin lectura fiable»; «no da la temperatura del procesador»; aviso de la fecha y hora por Internet |
+| MacBook Air 2012 («Mac Nº3») | i5-3427U (Ivy Bridge, TjMax 105 del MSR) | lee bien; no bajaba al parar; el puntero parpadeaba | lo ocupado en cada línea; no se juzga el enfriamiento sin reposo; volcar solo lo que cambia (pendiente: EDID por GMBUS, SMC de Apple) |
+| ThinkPad A275 | AMD PRO A12-8830B (15h, 60h+) | 114,3 °C fijos y PARADA DE SEGURIDAD falsa | el registro bueno (SMN D8200CA4h por B8h/BCh); nada de PELIGRO con lecturas no creíbles |
+| **MSI GT80 Titan 2QD/2QE** (el objetivo, sin probar aún) | i7 Haswell HQ, 4 núcleos / 8 hilos, TjMax del MSR; 2 × GTX 970M/980M (GM204) en SLI | — | la carga en todos los procesadores (los AP, despertados solo para la prueba); un sensor por núcleo; las GPU por el BAR0 (solo leer, receta de nouveau); los frenos (PROCHOT, VR Therm Alert, PL1/PL2, 690h); el informe para el técnico; en el LEEME, Supr/F11 y CSM |
+
+| **ASUS ROG GL553V** (de Carlos, objetivo) | i7-7700HQ Kaby Lake (4/8); GTX 1050/1050 Ti (GP107, Optimus) | — | la GPU Pascal (20460h, solo leer) sin despertarla si duerme (Optimus: el enlace del puerto); ventiladores y temperatura por el WMI de ASUS (DSTS, nunca DEVS); en el LEEME, Esc/F2 y «Launch CSM» |
+| **ASUS ROG GL553VD** (real, 23/11 por UEFI) | i5-7300HQ Kaby Lake (4 núcleos / 4 hilos); GTX 1050 | GOP 1920x1080 | todo leído: núcleos 0-3 y paquete (26→54 °C), GPU 21→41 °C, THRM, ventilador del CPU por WMI (1900→2700 r.p.m.; antes de girar, «parado»), el de la GPU «no disponible»; la topología por CPUID 0Bh (decía «2 núcleos, 2 hilos»: CPUID 1/4 dan lo que cabe, no lo que hay); en el informe, el consumo (_BST) y la autonomía (bajó del 42 al 25 % en 9 min con la carga) |
+| **Monovate 14.1** (real, 23/11 por UEFI) | i3-1115G4 Tiger Lake (2/4); firmware Insoluxia TN29V2.17; el 8254 parado (tic del HPET) | la batería, la misma lectura de principio a fin (enchufado o no); «de bien a templado» cada 2-4 s a 59-63 °C; «sin pantalla» con GOP; la hora del registro, 4 s atrás | el reloj de ACPI.BIN va con los tics del núcleo (antes, las vueltas del procesador medidas al arrancar: si el servicio se quedaba sin procesador mientras medía, su reloj iba lento y no releía); aviso si la batería no se relee en 40 s; 3 °C de margen al bajar de estado; el GOP aunque esté por encima de 4 GB; la hora del registro no va hacia atrás |
+| **ThinkPad E14 Gen 5** (real, 23/11 por UEFI) | i7-1355U Raptor Lake (híbrido: 2 de rendimiento con 2 hilos + 8 eficientes) | «12 procesadores (10 núcleos, 2 hilos por núcleo)»; «equipo  , placa  , BIOS » vacíos | los hilos de cada núcleo (CPUID 07h EDX[15] y 1Ah): «10 núcleos: 2 de rendimiento (2 hilos cada uno) y 8 eficientes», también en el INFORME; el suceso de ACPI espera a su primera lectura (salía con el bloque a cero); SMBIOS 3 por encima de 4 GB: el de SMBIOS 2 |
+| **Medion S2217** (batería muerta) | — | sin nada de la batería | «batería: no la encuentro o no está (va con el cable)» y el porqué, en el .LOG y en el INFORME |
+
+**El MSI GT80 2QD de verdad (23/11, por la BIOS/CSM).** i7-5700HQ (Broadwell,
+4/8), BIOS E1812IMS.117. El contador se quedaba congelado 3-4 s y saltaba; en
+el .LOG, «leer y apuntar ha tardado 8640 ms» a los 18 s de carga y luego
+2020-2030 ms cada pocos segundos; desde ahí, los núcleos 1-3 a «--» para
+siempre, lo ocupado entre el 52 y el 67 % (también en reposo) y las líneas
+DATOS «de dos en dos». Lo que dice el código (seguro): con el Termómetro más
+de 6 s sin preguntar, el núcleo (termo.cas, la 224 con 0 que hace la hija)
+**para la carga y duerme a los demás procesadores**; la hija acaba, y nadie lo
+decía (la carga quedaba rota hasta el final y el veredicto la daba por
+buena). Las líneas dobles no son dos bucles (solo hay uno, `pulso`): con un
+apunte cada ~3 s (cada pulso de 2 s tardaba 2 s) y la hora de la CMOS de 2 en
+2 s (DATO_FECHA), dos líneas seguidas salen con la misma hora; ahora llevan
+`seg=` (por los tics). Lo que se deduce: los 8640 ms los midió el tic del
+sistema, que en un SMI no cuenta (sus interrupciones esperan), y la carga de
+300 s duró 302 s de CMOS: el equipo **no** estuvo parado entero (no fue un SMI
+largo); fue el Termómetro el que se quedó sin poder correr (lo más probable,
+dentro de una llamada: escribir en la memoria USB). Lo arreglado: MSR_SMI_COUNT
+(34h) en la lista de la 220 y `smi=` en cada línea; el equipo entero parado
+por el TSC frente a los tics (`parado=`, y la CMOS frente a los tics); en el
+AVISO, en qué parte se ha ido el rato (los sensores, ACPI, escribir), los SMI,
+quién ha tenido el procesador (la 224 con 7: los tics de cada tarea y las
+órdenes lentas de la memoria USB, usbalm.cas); la carga rota se vuelve a poner
+en marcha (la 224 con 6 despierta otra vez a los que se han parado solos) y,
+si no se puede, el veredicto dice desde cuándo no es completa y no da la
+temperatura por buena; en el INFORME, «PARONES DEL EQUIPO» y qué quiere decir
+el «ya estaba anotado al abrir» de PL1/PL2. En el USB: el traspaso del EHCI
+quita la BIOS si no suelta en 1 s (como Linux) y ARRANQUE.TXT dice cómo quedan
+los SMI del USB (USBLEGCTLSTS) y, en las Intel, a quién van los puertos
+(XUSB2PR, USB3_PSSEN). Por la BIOS, la primera entrada del menú pide 1920 x
+1080, 1366 x 768 o 1024 x 768 (con «auto», la VBE de GRUB sin EDID da
+640 x 480: así salió). La prueba: `PARON.PRU` en `\TERMO` («a b»: a los a s de
+carga, b s sin poder correr) y QEMU parado con `stop`/`cont`.
+
+Probado en QEMU: -smp 4 (con y sin KVM) para los demás procesadores; sin NVIDIA (que no se cuelga). La lectura de las GPU y de los frenos de Haswell, en el GT80 de verdad.
+
+**Las gráficas NVIDIA (24/11, rama `termo-nvidia`, marca «(NVIDIA)»).** En el
+GT80 el Termómetro veía una sola GTX 970M y sin temperatura. Ahora la 225
+(`termo.cas`) recorre los 256 buses con todas sus funciones (también detrás
+de los puertos PCI Express y de un conmutador PLX/PEX) y da una ficha larga de
+cada NVIDIA de clase 03 (ID, subsistema, BAR0, estado de energía, enlace
+actual y máximo, puerto del que cuelga) y otra de cada puerto PCI Express
+(enlace, ranura con tarjeta o vacía, qué contesta detrás y el DEVEN del 0:0.0
+de Intel, que dice qué puertos de gráficas del procesador ha dejado la BIOS).
+La temperatura, como nouveau: Maxwell GM107/GM108/GM20x, `g84_temp_get`
+(fusible 1A8h en BAR0+212A8h a 1 y BAR0+20400h; la 20460h es de Pascal, no de
+Maxwell); Pascal GP10x, `gp100_temp_get` (20460h, válida con el bit 29); una
+lectura 0BADFxxxh no es una temperatura. Lo único que se escribe, y volátil:
+si el sensor de una Maxwell está apagado o forzado, lo de `g84_sensor_setup`
+(20008h y 2000Ch, una vez, 20 ms); y, como `pci_enable_device`, el bit
+«memoria» si el BAR0 cae en la ventana del puerto y D3hot→D0 solo con
+No_Soft_Reset. Nada con `/SOLOLEER`. Los relojes no se leen (nouveau no tiene
+«clk» para GM20x). Del ACPI (servicio.c), los objetos de energía de cada
+puerto del bus 0 y de su hijo de _ADR 0 (_PR0, _PR3, _PS0, _PS3, _DSM, _ON,
+_OFF: solo si existen) y, para leer, _PSC y el _STA del recurso de _PR0: con
+el enlace caído y el recurso apagado, «la gráfica NVIDIA está apagada por
+Optimus». No se enciende nunca (ni _PS0 ni _ON): tras D3cold la tarjeta vuelve
+sin BAR ni configuración y habría que reentrenar el enlace y rehacerla, que es
+cosa de su controlador; y en el GL553VD de verdad la GTX 1050 ya se leía (21→41
+°C) porque en Hispa-Pentium nadie la apaga. En INFORME.TXT, «GRÁFICAS
+(NVIDIA)»: cada GPU con la mínima, media y máxima de la carga, la de antes y
+la de enfriando, «caliente sin trabajar» (65 °C o más en reposo) o «le llega
+el calor del procesador» (15 °C o más de subida), y cada puerto; en el
+resultado, «GRÁFICA EN PELIGRO» desde 90 °C y «NO RESPONDE» si deja de
+contestar o hay una tarjeta puesta que no enlaza. Prueba en el anfitrión:
+`termo/pruebas/nvidia_prueba.c` (fichas de mentira del GT80 y del GL553VD).
+
+**Varias pruebas en el mismo arranque (1.1.1, 25/11/2026, rama `termo-pantalla`,
+marca «(TERMO 1.1.1)»).** Carlos, en el ASUS GL553VD de verdad (Calentar 5 min
+enchufado → Rendimiento → RAM rápida → Calentar con la batería, sin apagar):
+«después de finalizar una prueba, al comenzar otra se queda el resultado de la
+primera en pantalla». La causa: el cuadro del resultado se pintaba con
+`fase == F_RESULTADO`, y esa fase solo la cambiaba Calentar; Rendimiento y la
+RAM empezaban y acababan debajo del cuadro de la primera, sin decir nada en
+él. Y el INFORME.TXT de las dos de Calentar salía mezclado: lo contado
+(la batería con el cargador, el voltaje, los frenos por fases, los vatios de
+RAPL, los parones, los SMI, los Machine Check) era de todo el arranque, así que
+decía a la vez «Batería: 83 %, sin enchufar» y «con el cargador puesto, la
+batería no ha bajado (del 92 %)», y la POTENCIA era la media de las dos. El
+arreglo: cada prueba (Calentar enchufado / con batería, Rendimiento, Memoria
+RAM, y los Discos cuando acaban de leerse solos) es una ficha (`struct hecha`:
+la hora, el nombre, su veredicto en una línea y su sección del informe,
+guardada tal cual al acabar en `archivo[]`). Al empezar Calentar se ponen a 0
+las cuentas «durante la prueba» (`reinicia_durante`) y, al acabar, las de por
+fases (`reinicia_despues`, con `po_nueva_prueba` en potencia.c), así que el
+reposo de la siguiente es el de después de esta. En la pantalla: la franja de
+abajo enseña la que está en marcha («CALENTANDO», «ENFRIANDO» o «EN MARCHA,
+prueba N: Rendimiento/Memoria RAM: ...»), y al acabar cualquiera sale su
+resultado con la lista de todas las del arranque (hora, nombre y veredicto en
+una línea; la del cuadro, en negrita y con «>»: nunca solo el color); P la
+vuelve a enseñar. Calentar ya no empieza con Rendimiento en marcha (se
+falseaban las dos). En INFORME.TXT: «PRUEBAS DE ESTE ARRANQUE» (el índice),
+la sección de cada una en orden («PRUEBA N DE ESTE ARRANQUE: ...», con su
+alimentación, la carga usada, sus sensores, frenos, POTENCIA, alimentación,
+parones, la batería en esa prueba y su resultado; la de Rendimiento con su
+RENDIMIE.TXT y la de la RAM con su RAM.TXT de esa vez), «COMPARACIÓN DE LAS
+PRUEBAS DE ESFUERZO» si hay dos o más de Calentar (alimentación, máxima,
+subida, vatios del paquete, MHz, % frenado, vatios de la batería; y la frase
+«enchufado frente a con la batería»), lo del equipo al escribirlo y un
+RESULTADO con una línea por prueba. El .LOG sigue siendo uno por arranque, con
+una línea «PRUEBA» al empezar y al acabar cada una (y RAM.TXT, RENDIMIE.TXT y
+DISCOS.LOG, como antes). De paso: la tabla de sensores salía con «38s» delante
+(`%-38.38s`: la biblioteca de `comprim/base.c` no sabía de precisiones; ahora
+`%.Ns` y `%.*s` sí, y la columna se rellena por letras UTF-8), y lo de
+ARRANQUE.TXT en CP437 («l\xA1nea») se pasa a UTF-8; y `termo/hacer.sh` mira las instrucciones de después del
+Pentium desde `salto` (con más BSS, la cabecera HPU3 salía como un `cmovo`). La carga sigue siendo x87
+(ligera: en el i5-7300HQ, 17 W de un PL1 de 45 W) y el informe lo dice; una
+carga fuerte (SSE2/AVX) pide tocar la carga de los AP del núcleo
+(`termo.cas`) y el guardado del estado SSE: va aparte. Pruebas: la 8b de la
+parte termo (`termo_varias`): Calentar y Rendimiento en el mismo arranque (tres
+capturas leídas con `mira_captura.py`, el puerto serie «termo: pantalla:
+cuadro ...», el INFORME.TXT y el .LOG) y, con la batería de mentira, Calentar
+sin enchufar y enchufado (cada una con lo suyo y la tabla que las compara).
+
+**La carga fuerte y el SSE del núcleo (1.2, base 0.8.12, 25/11/2026, rama
+`termo-fuerte`, marcas «(TERMO-FUERTE)» y «(TERMO 1.2)»).** Para ver si la
+fuente o el cargador frenan (el MSI GT80 Titan 2QD: i7 Haswell, dos GTX 970M y
+un cargador de 330 W, que se congela y no tiene fuerza para Windows) hay que
+llegar a PL1 y PL2; la ligera (x87: una cadena de `fsqrt`, y en la hija raíz
+y seno) dejó el ASUS GL553VD (i5-7300HQ, PL1 45 W) en 17,2 W.
+
+- *El núcleo* (`tareas.cas`): `prepara_sse` (al arrancar, desde
+  `prepara_tareas`) mira CPUID (con la bandera ID de EFLAGS); con FXSAVE
+  enciende CR4.OSFXSR (bit 9) y, con SSE, OSXMMEXCPT (bit 10), y hace la
+  plantilla limpia (`fninit`, `fxsave`, MXCSR = 1F80h, lo demás a 0).
+  `Tareas.sse` dice lo encendido (1 FXSAVE, 2 SSE, 4 SSE2); la 224 con EBX =
+  8 lo da a los programas (con 100h: un núcleo de antes da 0). Al cambiar de
+  tarea (`cambia_coma`, desde `cambiar`): si la del procesador es de otra, se
+  guarda en su ficha (`fxsave` en `fx_zona`, 512 octetos alineados a 16 por
+  ficha; sin FXSAVE, `fnsave` en `x87`) y, si la que entra la ha usado, se
+  pone la suya (`fxrstor`/`frstor`); si no, la limpia, y CR0.TS para que la
+  excepción 7 (`sin_x87`) se la dé al usarla. Se eligió guardar siempre (no
+  «perezoso», como la 0.8.3): con lo perezoso los registros de un programa
+  se quedan en el procesador mientras corre otro, y eso se puede leer por
+  ejecución especulativa (LazyFP, CVE-2018-3665); lo que cuesta (un `fxsave`
+  y un `fxrstor` de 512 octetos, unos cientos de ciclos) solo lo pagan los
+  cambios en que hay coma flotante de por medio, a 100 Hz. Los procesadores
+  del núcleo no se cambian de procesador (los demás solo hacen la carga del
+  Termómetro o la prueba de la RAM, fuera de las tareas): no hace falta más.
+  Las instrucciones, como `db` (ENSAMB32 y `ensambla.py` siguen dando lo
+  mismo que NASM). Una excepción de SSE sin enmascarar (la 19) acaba el
+  programa como cualquier otra. **AVX, para después**: pide XSAVE/XRSTOR,
+  CR4.OSXSAVE, XCR0 (x87, SSE y AVX) y una zona por tarea del tamaño que diga
+  CPUID 0Dh (más de 832 octetos), y la carga fuerte con `vfmadd` (Haswell en
+  adelante: el doble de vatios que con SSE2).
+- *Los demás procesadores* (`termo.cas`): con ECX bit 1 en la 224 (EBX = 1)
+  el trampolín (+44Ch = 1) hace la fuerte si el procesador tiene FXSAVE y
+  SSE2: enciende la caché (CR0.CD y NW a 0, como cualquier sistema con sus
+  procesadores; tras INIT se quedan como los dejó la BIOS: **la ligera los
+  deja así**, como hasta ahora, y el informe avisa si alguno llegó con la
+  caché apagada), el x87 (EM a 0; MP y NE), CR4.OSFXSR y OSXMMEXCPT, MXCSR,
+  y siete cadenas de `x := x * a + c` (`mulpd` con un operando del bloque de
+  1344 octetos de +A00h, `addpd` con XMM7), dos dobles por registro: las dos
+  unidades de coma flotante ocupadas casi siempre, desde la caché L1. Con a
+  entre 1 - 2^-14 y 1 - 2^-17 y c = 2^-13, x se queda entre 2 y 16: ni
+  desbordes ni subnormales. Una vuelta (40.000 pasadas de 12 trozos) tarda
+  como una de la ligera, así que el latido, el 19Ch y el vigía de 10 s van
+  igual. En la tabla (EBX = 4): el cuarto número, la carga pedida; de cada
+  procesador, en +28, su CR0 al llegar, con el bit 31 si hace la fuerte.
+- *El Termómetro* (`termo.c`): la tecla F y el botón «Carga: ligera (F)» /
+  «Carga: fuerte (F)» (marcado con la fuerte; solo si el núcleo ha encendido
+  el SSE2), «cargafuerte» en la línea del cargador (o `/FUERTE`) para
+  empezar en fuerte; la hija es `TERMO.BIN /CARGA=s /FUERTE` (`fuerte_vuelta`:
+  lo mismo, con un bloque de 16 K, y cada vuelta mira que sus XMM siguen en
+  lo que dan las cuentas: si no, «MAL» por el puerto serie). La prueba se
+  llama «Calentar fuerte (...)»; el .LOG («EMPIEZA ... carga fuerte (SSE2)»),
+  la línea del resultado («; carga fuerte (SSE2)» o «ligera (x87)»), la
+  «Carga usada: FUERTE, SSE2 ...» de su sección de INFORME.TXT y la tabla que
+  compara (avisa si una es ligera y otra fuerte) lo dicen. La parada de
+  seguridad (el límite menos 10 °C, 95 °C sin límite; la misma para las
+  gráficas) no cambia: se mira cada segundo, y la prueba la comprueba con la
+  fuerte.
+- *Más de la 1.2* (el ASUS GL553VD de verdad, con la 1.1.1). **La
+  alimentación** de cada Calentar se decide con todas las lecturas de la
+  carga (cada 2 s: _PSR y, si no lo dice, _BST), no con la primera: lo que
+  ha sido la mayor parte del tiempo; «no se sabe» solo sin ninguna lectura;
+  si ha habido de las dos, cuánto de cada; y la prueba se renombra con lo
+  que ha sido (lo dice el .LOG). **Calentar espera a ACPI**: sin la primera
+  lectura (la batería y las zonas: el ASUS recién arrancado daba «no se
+  sabe» y la zona «sin dato» en el reposo), espera hasta 15 s y lo dice en
+  la franja. **«Enviar a Carlos» (E)**: la tecla, también en la línea de
+  abajo y en la ayuda; un cartel en letras («ENVIANDO A CARLOS...» con
+  «Enviando... (archivo 3 de 9: ...)», «ENVIADO A CARLOS» o «NO ENVIADO»,
+  con el motivo en llano —sin red, el DNS, no se puede conectar, el
+  certificado, la hora, la memoria no reconocida (403), el tope del día
+  (429)— y qué hacer, y que los archivos siguen en X:\TERMO para el FTP)
+  hasta la siguiente tecla; y «Enviado a Carlos: sí/NO, ...» en el .LOG y en
+  INFORME.TXT. Un servidor con el que no se llega a conectar con el primer
+  archivo no se reintenta (antes, cuatro veces con esperas y 30 s cada una:
+  minutos); hispados.es va antes que actualiza.hispados.es (que no tiene
+  HTTPS), también con el ENVIO.INI de las memorias de antes.
+- *Pruebas*: en la parte del Navegador (`XMM.BIN`, `navega/prueba_xmm.c`):
+  tres programas a la vez, cada uno con sus XMM, su MXCSR (cada uno con su
+  redondeo) y su x87, durmiendo entre medias, limpios al empezar, y unas
+  cuentas con `mulpd` que dan lo mismo durmiendo que sin dormir; con
+  `-cpu pentium`, el x87 con `fnsave` y «sin SSE2». En la parte termo: 8c
+  (`termo_fuerte`: «cargafuerte», F, la fuerte en la hija y en los otros 3,
+  la parada de seguridad a 91 °C, el INFORME y lo que corre), 8d
+  (`termo_alimentacion`, con «acpitarde», solo de las pruebas: ACPI sin mirar
+  los primeros 15 s) y en la 4 (`termo_enviar`): sin red, el primer servidor
+  que no contesta, 403 y 429. `TERMO_SOLO="fuerte alimentacion enviar"` hace
+  solo esas.
+- *En QEMU*: no hay RAPL (ni con KVM, en QEMU 8.2): se mide lo que corre.
+  En el VPS (AMD EPYC-Milan, KVM, `-cpu host -smp 4`, con otras pruebas a
+  la vez): la fuerte da unos 2,9-3,4 GFLOPS en la hija (que comparte su
+  procesador con el Termómetro) y 10,6-11,8 GFLOPS entre los otros 3; la
+  parada de seguridad salta igual a los 63-69 s. Los vatios, en el ASUS y en
+  el MSI de verdad (POTENCIA, RAPL).
+
+**El ritmo de la carga y el envío (1.2.1, 26/11/2026, rama `termo-121`,
+marca «(TERMO 1.2.1)»).** En el ASUS GL553VD de verdad, con la 1.2 sobre la
+0.8.12 (y con la ligera: Carlos no había pulsado F), el contador de la
+pantalla iba de 4 en 4 s, las líneas DATOS salían cada 2 a 6 s («Ratos de
+2 s: 102 en carga» en 5 min, 201 en 10 min con la fuerte) y el núcleo llegó a
+parar la carga porque el Termómetro no preguntaba en 6 s. El .LOG lo decía:
+«leer y apuntar ha tardado 8100 ms: ... escribir en la memoria 7600 ms ...
+303 órdenes» (25 ms por orden; con la 1.1, el mismo ASUS y la misma memoria,
+de 1,6 a 5 ms). Cada línea del .LOG y del .CSV era abrir, añadir y cerrar
+(con SYNCHRONIZE CACHE), y en el mismo segundo que la pantalla y la parada de
+seguridad, después de ellas no: delante. En QEMU con la memoria rápida no se
+ve; con la memoria USB a 40 órdenes por segundo (`throttling.iops-total=40`,
+25 ms cada una, como la del ASUS), KVM, `-smp 4` y la fuerte, la 1.2 da
+segundos de hasta 6,0 s y líneas DATOS a 1, 2 y 3 s. Por qué cada orden es
+más lenta en el ASUS con la 0.8.12 que con la 0.8.11 no se ha podido ver en
+QEMU: lo único nuevo del arranque es el Bluetooth (BT.BIN, el Intel 8087:0A2A
+en el mismo xHCI); el AVISO de cada parón dice ahora también cuánto ha
+estado el procesador sin nadie (para la próxima medida en el ASUS).
+
+- *Lo del .LOG y el .CSV, de una vez*: `log_escribe` y `csv_linea` lo juntan
+  en la memoria (48 K y 16 K) y `vuelca_diferido` lo escribe al final de
+  cada segundo, después de leer los sensores, mirar la parada de seguridad y
+  pintar la pantalla (que ahora se pinta dentro del segundo, antes de
+  escribir). Si una tanda tarda 0,5 s o más, la siguiente espera 4 veces lo
+  que tardó (10 s como mucho). Se escribe ya al cerrar, antes del INFORME.TXT
+  y antes de «Enviar a Carlos». Si se va la luz, se pierde lo del último
+  segundo (o el de esa espera). La pantalla que se guarda (INFORME.BMP, F12:
+  32 K por segundo) espera a que acabe la carga.
+- *La carga, de fondo* (el núcleo de esta rama, para la memoria del
+  Termómetro y la próxima base): `Tareas.de_fondo`; `cambiar` elige la
+  primera lista que no sea de fondo (`sacar_lista`) y la de fondo solo si no
+  hay otra. La hija (`TERMO.BIN /CARGA`) lo pide con la 224, EBX = 9 (da
+  200h); la 224 con EBX = 8 da 200h más si el núcleo lo sabe hacer. Así el
+  Termómetro, la memoria USB, la red, ACPI.BIN y el escritorio no esperan los
+  10 ms de la hija cada vez, y la hija hace más (en QEMU, de 280 a 576
+  vueltas de la fuerte por segundo; en la 8c, 6,3 GFLOPS la hija y 22 los
+  otros 3, frente a los 2,9-3,4 de la 1.2: antes se llevaba la mitad el
+  Termómetro por turnos). Con la 0.8.12, la 224 con 9 no hace nada y todo va por turnos,
+  como antes (el paquete termo 1.2.1 sigue pidiendo la base 0.8.12).
+- *El ritmo, medido*: cada segundo (la pantalla y la parada de seguridad, que
+  se mira en cada uno), cada pintada y cada lectura de 2 s, con su media, la
+  más lenta y cuántas pasan de 1,5 s (3 s las lecturas): «termo: ritmo de la
+  carga: ...» por el puerto serie y «Ritmo durante la carga: ...» en la
+  sección de la prueba de INFORME.TXT.
+- *Las lecturas de RAPL* (`potencia.c`, `po_lecturas`): cuántas en la carga,
+  cuántas tarde (más de 3 s) y cuántas **perdidas**: si entre dos pasa más de
+  lo que tarda el contador de 32 bits del paquete en dar la vuelta a la
+  potencia más alta que puede haber (PL2, o el doble de lo visto, 30 W como
+  poco: con 61 µJ, unos 48 min a 90 W), la resta ya no vale: ese rato no se
+  cuenta en los vatios y se dice (por el puerto serie y en INFORME.TXT:
+  «NINGUNA PERDIDA» u «OJO: N PERDIDAS»). Y el tiempo entre lecturas, sin
+  desbordar con un rato muy largo (la cuenta en µs pasaba de 64 bits).
+- *«Carga: LIGERA (pulse F para la fuerte)» / «Carga: FUERTE (pulse F para la
+  ligera)»*, en grande, encima de los botones, antes de Calentar (y por el
+  puerto serie, «termo: en pantalla: ...»). Y en el menú de arranque de la
+  memoria, «Termometro con carga FUERTE» (por la BIOS y por UEFI:
+  «cargafuerte» en la línea del cargador).
+- *«Enviar a Carlos»*: el ASUS dijo «NO ENVIADO: el certificado del servidor
+  no vale (el certificado del servidor no vale (el certificado es de otro
+  sitio, no de actualiza.hispados.es))»: el motivo repetido y solo el del
+  último servidor (actualiza.hispados.es, que no tiene HTTPS); lo de
+  hispados.es, el primero, no se supo. Desde QEMU, con la memoria del
+  Termómetro y la red de usuario, contra el hispados.es de verdad (la cadena
+  ECDSA de Let's Encrypt de hoy: hispados.es <- YE1 <- Root YE cruzada por X2
+  <- X2 cruzada por X1), TLS.BIN (20 autoridades, con Root YE) da «la cadena
+  comprobada» y el receptor, 403 (el testigo de prueba no está dado de alta).
+  Ahora: cada servidor con su motivo («en hispados.es: ...; en
+  actualiza.hispados.es: ...»), sin repetir el texto; un servidor sin manera
+  (el certificado, la hora, sin TLS.BIN) no se vuelve a probar y, si el otro
+  falla por otra cosa, se vuelve al primero (hasta 4 intentos con cada uno);
+  un 403, 429, 413, 415 o 400 sin «ERROR ...» (el de nginx) tampoco se repite.
+  La línea de un archivo que no ha ido («...: no se ha podido enviar: ... no
+  vale (...)») ya no la toma el Termómetro por el final (miraba «no vale» a
+  secas; ahora «de ENVIO.INI no vale»). Y sin IP pero con enlace (RED.BIN
+  pidiendo la IP: el ASUS, con el cable y la luz verde) dice «sin red todavía:
+  hay cable (o Wi-Fi o el móvil), pero aún no hay dirección IP», no «no hay
+  cable». En QEMU (e1000 y RTL8139, KVM, `-smp 4`, la fuerte), con el cable
+  enchufado a los 15 s de la carga, la IP llega en 0,4-0,9 s, con la 1.2 y
+  con la 1.2.1; lo del ASUS (8 min sin IP en la primera prueba, la segunda
+  bien) no se ha reproducido: para la próxima, X:\RED.LOG y X:\BT.LOG.
+- *Pruebas* (la parte termo): 8e (`termo_ritmo`, con KVM y `-smp 4`): la
+  fuerte, la ligera y la fuerte con la memoria lenta (40 órdenes por
+  segundo): cada segundo en 2,5 s como mucho y como mucho 2 de más de 1,5 s,
+  las lecturas en 4 s, la carga de fondo y con sus vueltas, las líneas DATOS
+  de 2 en 2 s (3 como mucho), «Carga: FUERTE/LIGERA» en pantalla, el menú de
+  arranque y el INFORME.TXT; en la 4 (`termo_enviar`), el HTTPS de prueba con
+  una cadena como la de Let's Encrypt (`tls_delante.py` con `TLS_CADENA=le`:
+  la hoja P-256 <- YE1 P-384 <- Root YE cruzada por X2 <- X2 cruzada por X1
+  RSA; el ancla, Root YE) y los dos servidores mal, cada uno con su motivo; y
+  `potencia_prueba.c`, la lectura tan tarde que el contador ha podido dar la
+  vuelta. Medido (QEMU, KVM, `-smp 4`, la fuerte, la memoria a 40 órdenes
+  por segundo): con la 1.2, segundos de hasta 6,03 s y líneas DATOS a 1, 2 y
+  3 s; con la 1.2.1, el segundo más lento 1,31 s, la pantalla 1,49 s, las
+  lecturas 2,03 s, ninguno de más de 1,5 s y las líneas DATOS siempre de 2
+  en 2 s. Con la memoria rápida: 1,00 s, 1,09 s y 2,00 s.
+
+## 14 quinvicies. El Asistente de compatibilidad (COMPAT.BIN, rama compat)
+
+*22/11/2026, la rama `compat`; aprobado por Carlos el 22/11. Todo lo cambiado
+fuera de `castel/nucleo32/compat/` lleva la marca «(COMPAT)».*
+
+| | |
+|---|---|
+| ![La ventana: el juego de mentira, agrupado por DLL](pentium/compat/ventana.png) | ![El consentimiento: exactamente lo que se manda](pentium/compat/consentimiento.png) |
+| ![Los componentes de Microsoft](pentium/compat/componentes.png) | ![El aviso de la bandeja tras poner un win32 nuevo](pentium/compat/aviso.png) |
+
+**Qué hace.** Dice qué le falta a un programa de Windows para correr con
+WIN32.BIN, sin ponerlo en marcha, y lo dice claro: por programa, «Está todo» o
+«Faltan N», agrupado por DLL y con para qué sirve cada una («WINMM.DLL: el
+sonido, la música MIDI, el CD de música y el reloj fino»), y aparte lo que no
+hace falta: el instalador y el desinstalador, el servidor dedicado, Glide de
+3dfx, los actualizadores, lo de Steam, las DLL opcionales (A3D, EAX, IMM32...).
+Se abre desde el menú Inicio (Herramientas), desde Mi equipo (botón derecho
+en un `.EXE` > «Comprobar compatibilidad»), con `COMPAT ruta`  y con el botón
+«Comprobar compatibilidad» del aviso de WIN32 cuando no puede seguir con un
+programa (`COMPAT /FALLO`). El paquete: **`compat` 1.0** (tipo `herramientas`; necesita
+`base >= 0.8.4, win32 >= 1.0`).
+
+### Cómo está hecho
+
+En **C portable con la biblioteca común de la oficina** (`oficina/comun`: la
+ventana, los cuadros, las letras DejaVu), como Pluma 2: lo de cada sistema en
+`compat/plat.h` (`plat_pentium.c`; `plat_anfitrion.c` en Linux, para las
+pruebas y para Hispa-64). Las piezas:
+
+| Archivo | Qué hace |
+|---|---|
+| `comprueba.c` | corre `WIN32 COMPRUEBA /MAQUINA "ruta"` con la salida a un archivo (la llamada 27, redirigir; 10 y 11, lanzar y esperar sin parar la ventana); un WIN32 de antes dice «/MAQUINA: no se encuentra» y sigue con lo de siempre, y se lee igual; mide cada archivo y saca su SHA-256 (a trozos: un `.EXE` de 100 MB no tiene que caber en la memoria) |
+| `informe.c` | lee las dos salidas de COMPRUEBA (la de las personas y la `/MAQUINA`, abajo) |
+| `saber.c` | las DLL de Windows (unas 100: tema, para qué sirve, si es opcional y lo que hay que saber) y los archivos que no hacen falta (por su nombre: `SETUP*.EXE`, `UNINS0*.EXE`, `HLDS.EXE`, `*DEDICATED*`, `GLIDE*.DLL`, `*UPDATE*.EXE`, `STEAM*`...) |
+| `vista.c` | el resultado en renglones (para la ventana y para la Consola) |
+| `historia.c` | lo comprobado de cada usuario, en su carpeta (`\USUARIOS\<USUARIO>\COMPAT`): `PROGRAMA.LST` (la ruta, el nombre, la versión de win32, cuántas faltan) y `P<número>.TXT` (lo que faltaba) |
+| `revisa.c` | «avisar cuando ya esté» (abajo) |
+| `enviar.c`, `http.c` | el informe y el envío por HTTPS (TLS.BIN) |
+| `redist.c`, `cab.c`, `lzx.c`, `pe.c`, `sha256.c` | los componentes de Microsoft: la lista, bajar, la suma, la licencia, el CAB (sin comprimir, MSZIP con miniz y **LZX escrito aquí**), las DLL por su nombre de exportación |
+| `ventana.c`, `principal.c` | la ventana y las órdenes |
+
+**En la Consola**, lo mismo: `COMPAT /ORDEN comprueba RUTA` (y `informe`,
+`envia RUTA /ACEPTO`, `lista`, `olvida`, `revisa [/FORZAR]`, `componentes`,
+`baja ID`, `licencia ID`, `pon ID /ACEPTO`, `saca ARCHIVO ID CARPETA`, `cab
+ARCHIVO [NOMBRE DESTINO]`).
+
+### El informe (con permiso, cada vez)
+
+«Enviar informe a Hispa-DOS...» vuelve a comprobar (con las sumas) y enseña
+**exactamente** lo que va, renglón a renglón, con una casilla «He leído lo que
+se manda y quiero mandarlo» (hasta marcarla, «Enviar» está apagado). Va esto y
+nada más:
+
+```
+HISPA-COMPAT 1
+hispa-pentium=0.8.7
+win32=1.2
+asistente=1.0
+archivos=4
+archivo=JUEGO.EXE<TAB>1536<TAB><sha256><TAB>ventanas<TAB>6<TAB>si
+archivo=SETUP.EXE<TAB>1536<TAB><sha256><TAB>ventanas<TAB>2<TAB>instalador
+falta=JUEGO.EXE<TAB>WINMM.DLL<TAB>mixerOpen
+faltadll=JUEGO.EXE<TAB>PRUEBAC.DLL<TAB>5
+fin
+```
+
+El nombre de cada archivo **sin su carpeta** (nunca una ruta: ahí podría ir el
+nombre de quien lo usa) y solo con letras, cifras y `. _ -`; ni el nombre de
+la carpeta del programa, ni nada de lo de dentro de los archivos. Por HTTPS
+al receptor (`\HISPA\COMPAT\COMPAT.INI`: `https://actualiza.hispados.es/compat/informe.php`
+y, si no, `https://hispados.es/compat/informe.php`), con el **testigo** del
+equipo: 32 octetos al azar del núcleo (la llamada 210) hechos la primera vez,
+en `COMPAT\TESTIGO.TXT` de la carpeta del usuario; el servidor solo guarda su
+SHA-256.
+
+**El receptor** (`tools/compat-subida/`, sin desplegar; las órdenes, en su
+`INSTALAR.txt`): el mismo diseño que el de «Enviar a Carlos» del Termómetro
+(un POST multipart, «OK ...» o «ERROR motivo», un pool de PHP-FPM con usuario
+propio, los datos fuera de la web con 0600 y un cron de root que los pasa al
+FTP). Lo distinto: el Asistente es para cualquiera, así que el testigo se
+aprende la primera vez que llega, con topes (5 equipos nuevos al día por IP y
+300 en total; 20 informes y 2 MB al día por equipo; 3000 y 100 MB entre
+todos; 240 KB por informe); se mira la forma del informe renglón a renglón (lo
+que no casa, fuera: una ruta, PHP disfrazado...); de la IP no se guarda nada
+(nginx con `access_log off`; para el tope, un resumen con sal del día). El
+cron (`compat-mover.sh`) lo pasa a `/root/FTP/HispaDOS/Compatibilidad/<AAAAMMDD>/`
+y rehace el **resumen acumulado** (`compat-resumen.py`: `resumen.csv` y
+`resumen.json`): por cada función (o DLL entera) que falta, en cuántos
+programas distintos (cada programa una vez, con su último informe: lo que ya
+se ha hecho deja de contar cuando llegan informes con el win32 nuevo), cuántos
+de partes que no hacen falta, en cuántos informes y unos ejemplos. Así se sabe
+qué hacer antes en WIN32.
+
+### Avisar cuando ya esté
+
+`COMPAT /REVISA`: si la versión de win32 (`\HISPA\PAQUETES\WIN32.PQI`) no es
+la de cuando se comprobó cada programa de la lista del usuario, se vuelve a
+comprobar solo y, si algo ha cambiado, una **ventanita abajo a la derecha**
+(como la de las actualizaciones; se va sola a los 45 s): «Half-Life: ya no
+falta nada; pruébelo de nuevo.» o «Half-Life: ahora faltan 12 (antes 142).»,
+con «Verlo» (abre el Asistente con las novedades arriba) y «Ahora no»; sin
+escritorio, en la Consola. Queda también en `COMPAT\AVISOS.TXT`. Lo lanzan:
+
+- **PAQUETES**, al acabar de instalar si en lo instalado iba win32
+  (`upaquete.cas`, una línea «(COMPAT)»: `lanzar_suelto("\\COMPAT.BIN", "/REVISA")`);
+- **ACTUALIZ /BANDEJA**, al arrancar el escritorio (`uactual.cas`, otra
+  línea): así cada usuario se entera en su sesión. Si no ha cambiado nada, no
+  dice nada; si COMPAT.BIN no está, la llamada da error y ya.
+
+### Los componentes de Microsoft (al estilo de winetricks)
+
+«Componentes de Microsoft...»: los que muchos programas de antes instalan y
+que Microsoft deja redistribuir. **No van en el paquete ni en el repositorio**:
+`\HISPA\COMPAT\REDIST.LST` dice solo dónde están (`download.microsoft.com`),
+lo que miden y su SHA-256; los baja quien los usa, se comprueba la suma, se
+enseña **la licencia que traen dentro** (la de Visual C++ 2008 y 2010, en
+español: `eula.3082.txt`, `3082\eula.rtf`; la de 2005, en inglés, el recurso
+`LICENSE` de su ejecutable) y, si se acepta, se sacan **solo sus DLL** a
+`\WIN32` (en el **modo administrador**, que pregunta el núcleo: `\WIN32` es de
+la zona protegida). Nunca se pisa una DLL que ya está (las de win32, como
+MSVCRT.DLL, son nuestras).
+
+Por dentro son ejecutables que se extraen solos con un **CAB en LZX:21**
+dentro y, en ese, otro CAB (`vc_red.cab`) o un `.MSI` con varios CAB (2005),
+donde las DLL llevan nombres de Windows Installer (`F_CENTRAL_msvcr100_x86`):
+se reconocen por el nombre de su directorio de exportaciones. El LZX
+(`compat/lzx.c`) está escrito aquí, de la descripción pública del formato;
+con los tres paquetes de verdad (bajados una vez, fuera del repositorio) da
+las DLL con su suma PE (`CheckSum`) buena, todas.
+
+**Cuáles valen** (investigado el 22/11/2026; las URL, vivas con `curl -I`; las
+sumas, medidas: Microsoft no publica el SHA-256 y su ETag no lo es):
+
+| Componente | Lo que se pone | Con WIN32 |
+|---|---|---|
+| **Visual C++ 2010 SP1** (8.993.744 octetos) | MSVCR100, MSVCP100, MFC100, MFC100U, ATL100, VCOMP100 | no tira de nada de dentro de NT; a MSVCR100 le faltan con win32 1.3 20 funciones de KERNEL32 (`EncodePointer` y `DecodePointer`, que llama al arrancar; las listas S de Interlocked; las colas de temporizadores...): se piden a win32-hl |
+| **Visual C++ 2008 SP1** (4.483.040) | MSVCR90, MSVCP90, MFC90, MFC90U, ATL90, VCOMP90 | a MSVCR90 le faltan 7, ninguna de las que llama al arrancar; MSVCP90, nada. Comprueba si la cargan con un manifiesto (`FindActCtxSectionStringW`, por GetProcAddress: el R6034), pero solo si esa función existe: como en Windows 2000, sin ella no mira |
+| **Visual C++ 2005 SP1** (2.710.520) | MSVCR80, MSVCP80, MFC80, MFC80U, ATL80, VCOMP | igual que la 2008 (le faltan 6) |
+
+Y por qué los demás no: **MSVCM80/90 y MFCM80/90/100** piden .NET
+(MSCOREE.DLL); **Visual C++ 6** (MFC42, MSVCP60) ya no está en
+`download.microsoft.com` (404); **Visual Basic 6** (`vbrun60.exe`, que sí
+está) necesita OLE de verdad (MSVBVM60 pide 73 funciones de OLE32 y su
+OLEAUT32, el registro de clases): cuando WIN32 lo tenga; **DirectX de junio de
+2010** (100 MB): D3DX9 sirve con Direct3D 9, que aún no hay; XAudio2 y XACT
+son COM; XInput pide SETUPAPI y lo de los aparatos; X3DAudio sola no sirve
+sin XAudio2; **MSXML 4 y 6**, ya no están en esas URL.
+
+### Con WIN32 (win32 1.3, de la rama win32-hl)
+
+1. **`WIN32 COMPRUEBA "ruta" /MAQUINA`** (docs/pentium/WIN32.md): una línea
+   por hecho, con tabuladores: `PROGRAMA`, `ARCHIVO` (ruta, tipo, tamaño,
+   SHA-256), `NOHAY`, `USA`, `FALTA`, `FALTADLL`, `RESUMEN` y, al final,
+   `TOTAL`. El Asistente la pide siempre y la lee (`informe.c`): las rutas
+   enteras, y el tamaño y la suma de cada archivo, que ya no tiene que medir
+   él. Un WIN32 de antes dice «/MAQUINA: no se encuentra» y escribe lo de las
+   personas: también se lee (la reserva).
+2. **El botón «Comprobar compatibilidad»** del aviso de WIN32 cuando un
+   programa no puede seguir (una función que llama y no hay, una DLL que no
+   está) lanza `COMPAT.BIN /FALLO <ruta del .EXE>`, sin decir qué: el
+   Asistente lo saca de lo último que WIN32 apuntó de ese programa en
+   `WIN32.LOG` («LLAMA A UNA QUE FALTA: DLL!función» o «no se encuentra
+   NOHAY.DLL»), lo pone arriba y comprueba la carpeta del programa. El cuadro
+   es el de WIN32 (el Asistente no saca otro).
+
+Para la próxima versión de win32 (apuntado):
+
+1. **No exportar `FindActCtxSectionStringW`** (ni las de los contextos de
+   activación) hasta que de verdad los haya: MSVCR80 y MSVCR90 la buscan por
+   GetProcAddress y, si está y dice que no, acaban con el R6034.
+2. Lo que les falta a las bibliotecas de Visual C++ (por si se quieren
+   poner): a **MSVCR100**, `EncodePointer`, `DecodePointer` (las dos al
+   arrancar), `FindFirstFileExW`, `CreateProcessW`,
+   `InterlockedPushEntrySList`, `InterlockedPopEntrySList`,
+   `InterlockedFlushSList`, `QueryDepthSList`, `CreateTimerQueue`,
+   `CreateTimerQueueTimer`, `DeleteTimerQueueTimer`, `OutputDebugStringW`,
+   `FreeLibraryAndExitThread`, `GetThreadTimes`, `GetTimeFormatW`,
+   `GetDateFormatW`, `HeapQueryInformation`, `HeapWalk`, `PeekNamedPipe`,
+   `CreatePipe`; a **MSVCP100**, `EncodePointer` y
+   `DecodePointer`; a **MSVCR90**, `GetSystemWindowsDirectoryW`,
+   `GetSystemDirectoryW`, `GetLongPathNameW`, `CreateProcessW`, `HeapWalk`,
+   `PeekNamedPipe`, `CreatePipe` (a MSVCR80, las mismas menos la primera).
+
+### Las pruebas (la parte 49, `SOLO=compat`, `castel/pruebas_compat.sh`)
+
+Sin nada de Microsoft ni de ningún juego: un **juego de mentira**
+(`compat/pruebas/haz_juego.py`: PE de 386 que no hacen nada, con las
+importaciones justas: su programa, su DLL, una DLL que no hay —la trae un
+win32 «nuevo» de prueba—, Glide, A3D, un `SETUP.EXE` y un `HLDS.EXE`), un
+**WIN32 COMPRUEBA de mentira** para Linux (`falso_win32.py`, con lo que tiene
+WIN32 sacado de sus fuentes, y sus dos salidas), un **redistribuible de
+mentira** (un ejecutable con un CAB MSZIP que lleva la licencia y otro CAB
+con las DLL con nombres de Windows Installer) servido por `php -S` como si
+fuera `download.microsoft.com`, un **LZX hecho aquí** (`haz_lzx.py`: bloques
+literales, alineados y sin comprimir —uno de largo impar—, uno que pasa de un
+trozo de 32 K al siguiente, las tres repetidas, los códigos 17, 18 y 19 del
+pre-árbol y la traducción E8) y el receptor con `php -S` detrás de un HTTPS de
+prueba (`tls_delante.py`, el del Termómetro; su raíz en `\RAICES`):
+
+1. En Linux (ASan y UBSan): lo agrupado, el informe (sin rutas, con las sumas
+   de verdad), mandarlo, lo que el receptor no deja, el cron y el resumen, el
+   aviso al cambiar win32, el redistribuible (la suma, la licencia, sin
+   `/ACEPTO` nada, sin administrador nada, con él las DLL octeto a octeto) y
+   el LZX octeto a octeto.
+2. En QEMU, la Consola, con el WIN32.BIN de verdad: comprobar, el informe, el
+   envío por HTTPS (TLS 1.2) al receptor de prueba, los componentes (con «S» al
+   modo administrador: la DLL en `\WIN32`, octeto a octeto) y **PAQUETES
+   ACTUALIZA** con un catálogo de prueba firmado con una clave de prueba que
+   trae el win32 «nuevo»: el gancho lanza `COMPAT /REVISA` y avisa.
+3. En QEMU, el escritorio (1024 x 600): la ventana, el consentimiento y el
+   envío, los componentes y la licencia, el aviso de la bandeja tras PAQUETES
+   ACTUALIZA y la ventana de `/FALLO`. Las capturas, en
+   [pentium/compat](pentium/compat/) (`COMPAT_CAPTURAS=docs/pentium/compat`).
+
+**28 bien, 0 mal** (22/11, con win32 1.3 y su `/MAQUINA`).
+
+### Lo que falta
+
+Poner las
+versiones nuevas de los paquetes `equipo` (Mi equipo, el menú del `.EXE`) y
+`paquetes` (los ganchos de PAQUETES y de ACTUALIZ /BANDEJA) para que lleguen;
+el testigo es de cada usuario de cada equipo (no hay sitio del equipo en la
+zona protegida para el Asistente sin tocar `permisos.cas`); nombres largos en
+la lista (el núcleo crea 8+3); el nombre «bonito» del programa (hoy, el de su
+carpeta); el resto de componentes cuando WIN32 tenga OLE de verdad y
+Direct3D 9.
+
+## 14 sexvicies. El touchpad (rama touchpad, «(TOUCHPAD)»)
+
+*22/11/2026.* Pedido de Carlos: el touchpad del **HP Mini 5103** lleva dibujada
+a la derecha una línea para usarla como **rueda**, y Hispa-Pentium no la
+aprovechaba (el touchpad iba como un ratón PS/2, relativo y sin rueda). Ahora
+los **Synaptics** (los de casi todos los portátiles de 2005 a 2015: el HP Mini y
+el Toshiba NB250, firmware 7.2) van en **modo absoluto** y el núcleo hace de sus
+paquetes el ratón, con el borde derecho para desplazar.
+
+**Detectarlo** (`raton.cas`, al encender el ratón PS/2, antes del IntelliMouse):
+
+- **Synaptics**: la «llamada especial» (E6 y cuatro E8 con el argumento de dos
+  en dos bits, los altos primero) y E9; si el segundo octeto es **47h**, es un
+  Synaptics. Luego se pregunta el modelo (03h), las capacidades (02h), las
+  extendidas (09h y 0Ch, si las dice) y, si las tiene, las medidas máximas y
+  mínimas (0Dh y 0Fh), como Linux. Al **registro del arranque** (y, con
+  «registro», a `ARRANQUE.TXT`, que el escritorio guarda otra vez al poner el
+  ratón): `ratón: Touchpad Synaptics 7.2 (PS/2): modelo ..., capacidades ...,
+  extendidas ..., 0C ...; varios dedos: sí; palma: sí; clickpad: no; botón del
+  medio: no` y `ratón: el touchpad mide de 1472 a 5472 de ancho y de 1408 a
+  4448 de alto`. Así sabremos qué lleva cada portátil de Carlos.
+- Con firmware 4 o más y capacidades extendidas, el **modo**: absoluto, 80
+  paquetes por segundo, con W y sin los gestos del touchpad (el byte de modo
+  C5h: la llamada especial y F3 14h), y F4. No se comprueba con la pregunta 01h
+  (desde el firmware 7.5 da el número de placa); si no se ha puesto, sus
+  paquetes no tienen la forma del modo absoluto y vuelve solo al relativo.
+- Si no es Synaptics: **Elantech** (E6 tres veces y E9: 3C 03 C8) o **ALPS**
+  (E8 00, E6 tres veces y E9: 00 00 0A/64; y lo mismo con E7: 33, 53, 60, 63 o
+  73 en el primero). Solo se dice (`ratón: touchpad ALPS (PS/2; E6: ..., E7:
+  ...): va como un ratón`): su modo absoluto (hay ocho protocolos de ALPS)
+  queda para cuando haya uno en el taller. Un ratón de verdad no puede dar
+  esas respuestas (el bit 3 de su estado es siempre 0, y tras E7 lleva el
+  10h de la escala 2:1). Lo que no se queda en modo absoluto vuelve a estar
+  como de fábrica (F6: las preguntas cambian la resolución) y sigue como
+  antes: el **IntelliMouse** (200, 100 y 80) para la rueda de un ratón PS/2.
+- En el **Administrador de dispositivos**, «Touchpad Synaptics 7.2» (SYN0002,
+  `touchpad.cas`) en lugar de «Ratón PS/2», con lo que lleva.
+
+**El analizador** (`touchpad.cas`, puro: no toca el equipo, y así se prueba en
+Linux con corre32). `raton.cas` le da cada octeto de la IRQ 12 y, desde el
+pulso del escritorio (100 veces por segundo, `tp_pulso`), el reloj; recoge lo
+movido, los cambios de botones y la rueda:
+
+| | Cómo |
+|---|---|
+| Los octetos, en su sitio | el primero de cada paquete, `10xx0xxx`; el cuarto, `11xx0xxx`. Si no, se tira lo que había y ese puede ser otro principio; más de 50 ms a medias, se empieza de nuevo; con **60 octetos malos seguidos**, perdido: el núcleo pone el modo 0 (relativo), F6 y F4, lo apunta y sigue como ratón (nada se queda pulsado) |
+| El dedo | toca con Z ≥ 30, se suelta con Z < 25; sin paquetes 200 ms, se ha ido |
+| Mover | lo movido por el dedo, de unidades a puntos (el ancho entero, unos 600 despacio), con **aceleración suave** (de 1 a 3 veces según lo deprisa), por la velocidad del touchpad y luego la del ratón (Panel de control) |
+| Tocar para hacer clic | un toque de 180 ms como mucho y quieto: el botón se pulsa y, si no se vuelve a tocar en 180 ms, se suelta; tocar otra vez enseguida, el **doble clic**; tocar y, sin levantar, mover, **arrastrar**; con dos dedos, el **derecho**; con tres, el del medio |
+| **El borde derecho** | el dedo que empieza en el 8 % derecho del ancho (5, 8, 12 o 16 %: Panel) y sube o baja da **pasos de rueda**, tantos como recorre (un paso, 1/20 del alto: de arriba abajo, unos 20), con los renglones por paso del Panel; un toque ahí es un clic |
+| El borde de abajo | lo mismo, a los lados (quitado de salida: ver abajo) |
+| Dos dedos | si el touchpad lo dice (W = 0 con «varios dedos»): desplazar, arriba y abajo o a los lados (lo primero que sale manda hasta levantarlos); un dedo que mueve y luego otro pasa a desplazar sin salto de la flecha |
+| La palma | W ≥ 11 o Z ≥ 200: ese toque ni mueve ni hace clic |
+| Al escribir | un toque que empieza menos de 0,5 s después de una tecla no hace nada (en los que van como ratón, ni se mueve ni pulsa) |
+| Las medidas | lo que se ve más allá de lo que dijo el touchpad amplía el ancho y el alto (y el borde va con ellos) |
+| Botones | los de verdad; en un clickpad, el click de todo el touchpad (abajo a la derecha, el derecho); el del medio; los de arriba y abajo de los antiguos, un paso de rueda |
+
+**A los lados** no hay suceso propio: va como `EV_RUEDA` con **Mayús** (lo que
+el Navegador entiende como desplazar a los lados; hacia arriba, a la
+izquierda) y el bit nuevo `RUEDA_LADOS` (8000h en «c», `ventanas.cas`), para
+que un programa los distinga más adelante. Los que no miran Mayús (el Bloc)
+desplazarían arriba y abajo: por eso el borde de abajo sale quitado.
+
+**Panel de control › Ratón › Touchpad** (`upanel.cas`, solo si hay uno; las
+claves 23 a 31 de la llamada 174, `preferencias.cas` y `panelaj.cas`, en
+`PANEL.INI`):
+
+| Clave | | Valores (lo de siempre) | En PANEL.INI |
+|---|---|---|---|
+| 23 | tocar para hacer clic | 0 o 1 (1) | `touchpad_toque` |
+| 24 | el borde derecho | 0 o 1 (1) | `touchpad_borde` |
+| 25 | el borde de abajo | 0 o 1 (0) | `touchpad_borde_abajo` |
+| 26 | dos dedos | 0 o 1 (1) | `touchpad_dos_dedos` |
+| 27 | velocidad | 1 a 10 (5; el Panel da 2, 3, 5, 7 y 9) | `touchpad_velocidad` |
+| 28 | quieto tras una tecla | centésimas (50; 0: no) | `touchpad_escribir` |
+| 29 | el ancho del borde | 4 a 20 % (8) | `touchpad_zona` |
+| 30 | (solo leer) el touchpad | 0 ninguno, 1 Synaptics, 2 Synaptics como ratón, 3 ALPS, 4 Elantech | — |
+| 31 | (cualquiera) grabar | N segundos (1 a 60); 0, guardar `TOUCHPAD.TXT`; al leer, los que quedan; 1000 + octeto, inyectar (con `tp_simulado`) | — |
+
+| ![Panel de control › Ratón, con la sección Touchpad](pentium/panel/touchpad.png) |
+|---|
+
+Uno que va como ratón (ALPS, Elantech, o un Synaptics sin modo absoluto) solo
+tiene «Quieto mientras se escribe».
+
+**RATON.BIN** (`uraton.cas`, en la base, `\HISPA`): `RATON` dice qué touchpad
+hay y cómo está puesto; **`RATON /TOUCHPAD [s]`** graba lo que llega por la IRQ
+12 durante s segundos (10; hasta 60) y lo deja en **`TOUCHPAD.TXT`** en la raíz
+de la unidad del sistema (la memoria USB: `X:\TOUCHPAD.TXT`): lo que se sabe del
+touchpad y cada paquete con su tic (`@123 o 80 24 3C C0 5E 9A`), para que
+Carlos lo mande si algo no va. **`RATON /ANALIZA archivo`** pasa un archivo así
+(o uno hecho a mano) por `touchpad.cas` y dice lo que sale: sirve en Linux con
+corre32 y para mirar lo que mande. **`RATON /INYECTA archivo [/TRAS s]`** (con
+**`tp_simulado`** en la línea del cargador: un Synaptics de mentira, con
+varios dedos) le manda los octetos al núcleo como si llegaran: así se prueba en
+QEMU, que no tiene touchpad.
+
+**Probarlo**: `SOLO=touchpad castel/pruebas.sh` (la parte 50,
+`castel/pruebas_touchpad.sh`):
+
+1. Con corre32, 38 casos de `nucleo32/tpsintetico.py` (paquetes Synaptics
+   hechos a mano): mover, la aceleración, la velocidad, tocar (y quitado),
+   doble toque, arrastrar, uno largo, dos y tres dedos, el borde derecho
+   abajo y arriba, el límite de la zona y la zona al 15 %, quitado, un toque en
+   el borde, el borde de abajo, dos dedos (arriba y abajo, a los lados, de uno
+   a dos, sin «varios dedos», quitado), la palma por W y por Z, al escribir,
+   los botones, un botón con el dedo, el clickpad (y su esquina derecha),
+   octetos de más, un cuarto octeto malo, medio paquete, perdido, las medidas
+   que se aprenden y un dedo que se va sin su último paquete.
+2. En QEMU, el ratón PS/2 de siempre: sigue con su rueda (IntelliMouse) tras
+   las preguntas, no se toma por un touchpad, `RATON` lo dice, `RATON /TOUCHPAD
+   3` graba y guarda (y `/ANALIZA` lo lee) y la rueda sigue moviendo la Consola.
+3. En QEMU con `tp_simulado`: `RATON /INYECTA` con el borde derecho de arriba
+   abajo baja el Bloc de notas 16 pasos (la línea 049 arriba), dos dedos hacia
+   arriba lo suben 9 (la 022) y un toque encima de «Archivo» abre el menú; y el
+   Panel de control › Ratón con la sección, cambiada y guardada en PANEL.INI.
+
+En el PC de Albinyana (23/11): `touchpad` 113/0, `panel` 108/0, `rueda` 70/0,
+`menu` 94/0, `programas` 92/0, `pantalla` 98/0, `dispositivos` 85/0, `castel32`
+67/0 y `06` sin fallos (lo de la 9 cuenta ahora 44 módulos, con RATON.BIN). De
+camino se arregló una carrera del Panel: tras elegir el tapiz (o el dock) se
+repintaba antes de que el escritorio lo pusiera y enseñaba el de antes; ahora
+la 174 da lo pedido mientras tanto (`preferencias.cas`).
+
+**Lo que no se ha podido probar aquí**: un Synaptics de verdad (QEMU no lo
+tiene). Lo probará Carlos en el HP Mini 5103 (y el Toshiba NB250):
+`/root/FTP/HispaDOS/Pruebas/Pendientes/HP-Mini-5103/Touchpad/`. Si algo va
+mal, lo primero es `ARRANQUE.TXT` (lo que ha dicho el touchpad) y `RATON
+/TOUCHPAD` (lo que manda).
+## 14 septemvicies. Los punteros del ratón (rama punteros, «(PUNTEROS)»)
+
+*22/11/2026. Lo pidió Carlos («es más estética»): Configuración › Ratón,
+cambiar el color, la forma y el tamaño del puntero; y luego, una mano con el
+dedo índice como puntero normal (hacia arriba y en diagonal) y los punteros
+en espejo para los zurdos. Todo lo cambiado lleva la marca «(PUNTEROS)».*
+
+| | |
+|---|---|
+| ![Las 13 formas de la «Clásica» a 1x y a 3x, sobre claro y sobre oscuro](pentium/punteros/clasica.png) | ![Los seis juegos: Clásica, Moderna, Gruesa, Retro, Mano y Mano en diagonal](pentium/punteros/juegos.png) |
+| ![Los once colores, con su nombre](pentium/punteros/colores.png) | ![Para zurdos: la flecha y la mano en espejo; la «I» y la cruz, iguales](pentium/punteros/zurdos.png) |
+| ![Panel de control › Ratón › Puntero, con la vista previa](pentium/punteros/panel.png) | ![Localizar el puntero al pulsar Control: los anillos que se cierran](pentium/punteros/localizar.png) |
+
+### Las formas
+
+Hasta la 0.8.8 había una flecha (y las cuatro de cambiar el tamaño en los
+bordes, de 1x): Pintura 2 dibujaba una flecha doble junto a la del ratón
+porque el sistema no tenía otra. Ahora el núcleo tiene **13 formas**
+(`cursores.cas`):
+
+| | forma | quién la pone |
+|---|---|---|
+| 0 | la flecha | lo de siempre |
+| 1-4 | cambiar el tamaño: de lado a lado, de arriba abajo y las dos diagonales | el núcleo, solo, en los bordes y las esquinas de una ventana que se puede estirar |
+| 5 | la espera (el reloj de arena, o un círculo que da vueltas en «Moderna» y en las manos), **animada** | un programa que trabaja sin atender |
+| 6 | la flecha con la espera | el núcleo, al abrir un programa, hasta que hace su ventana (o 3 s) |
+| 7 | el texto (la «I») | el Bloc de notas sobre el texto; Pluma sobre la página; Correo sobre los campos y el texto; Pintura con la herramienta Texto; el Navegador en un campo |
+| 8 | la mano (un enlace) | el Navegador sobre un enlace |
+| 9 | mover (las cuatro flechas) | el núcleo, al mover una ventana desde su menú (Alt+Espacio › Mover) |
+| 10 | la cruz de precisión | Pintura sobre el lienzo |
+| 11 | prohibido | el Navegador (lo que no se puede soltar) |
+| 12 | la ayuda (la flecha con «?») | el Navegador (`cursor: help`) |
+
+Cada forma es un **dibujo vectorial propio** (polígonos, discos, anillos y
+trazos redondos, en décimas de punto, con el punto activo en (0, 0)): no se
+copia de Windows ni de macOS. Para pintarla se mide, en cada punto de la
+pantalla, la distancia con signo a la silueta (en 64 avos de punto): lo que
+queda a menos de medio punto de la orilla se suaviza, lo que está a más de
+un borde de ella es relleno, y la «tinta» de dentro (las rayas entre los
+dedos, la arena del reloj, los puntos que corren) va del color del borde.
+Así cada tamaño sale **nítido** (no es la de 1x ampliada a bloques), y las
+de siempre (la flecha y las cuatro dobles de la «Clásica» a 1x) siguen
+siendo **las de antes, punto a punto**. Lo medido se guarda en una caché de
+24 imágenes (forma, juego, tamaño, espejo y cuadro de la animación).
+
+**Los juegos** (Panel › Ratón › Puntero › Forma), todos propios:
+
+- **Clásica**: la flecha de siempre, con su cola.
+- **Moderna**: una punta sin cola, con la base hacia dentro; la espera, un
+  círculo.
+- **Gruesa**: la clásica un 25 % más grande y con el borde doble (2 puntos a
+  1x): para ver mal.
+- **Retro (1990)**: lados rectos y **sin suavizar** (los puntos enteros).
+- **Mano (el dedo hacia arriba)** y **Mano (el dedo en diagonal)**: el
+  puntero normal es una mano con el índice apuntando, **con el punto activo
+  en la punta del dedo**; en diagonal, arriba a la izquierda, como una
+  flecha. En estos dos juegos la mano del **enlace no es la misma**: es la
+  mano hacia arriba con un **destello** (tres rayitas junto a la punta), para
+  que se note al pasar por un enlace.
+
+**Los tamaños**: normal (1x), grande (1,5x), muy grande (2x) y enorme (3x).
+El borde crece con el tamaño (es la misma silueta).
+
+**Los colores**, cada uno con su nombre escrito en el Panel (no solo el
+color: el daltonismo): blanco con borde negro (el de siempre), negro con
+borde blanco, **invertido** (el contrario de lo de debajo; en un gris
+medio, donde el contrario se parecería mucho, blanco o negro; y el borde, el
+contrario del relleno), amarillo, verde lima, rojo, azul, naranja, rosa,
+morado y cian, cada uno con el borde (negro o blanco) que más se distingue
+de él: se ve sobre claro y sobre oscuro.
+
+**Para zurdos** (Panel › Ratón › Puntero, «Para zurdos: en espejo»; y al
+marcar «Para zurdos» de los botones en Ratón se marca también, y se puede
+quitar): la flecha, la mano, la ayuda y la flecha con la espera, **en
+espejo** (apuntan arriba a la derecha y el punto activo sigue en la punta;
+el «?» y la espera van al otro lado, sin espejo: se leen igual); la «I», la
+cruz, mover, las dobles y prohibido no cambian.
+
+**El rastro** (opcional): por donde ha pasado en la última décima de
+segundo, el mismo puntero cada vez más transparente. **Localizar al pulsar
+Control** (opcional): Control pulsado y suelto, solo (sin otra tecla, ni un
+clic, ni la rueda), dos anillos (blanco con borde oscuro) que se cierran
+sobre el puntero en 0,6 s.
+
+### Sin parpadeo y sin restos
+
+Antes, `ventanas.cas` borraba la flecha (copiaba lo de debajo desde el
+doble búfer) y la pintaba otra vez en la pantalla: entre una cosa y otra, un
+instante sin flecha. Ahora lo que va encima de la pantalla (el puntero, el
+rastro y los anillos) son **piezas**: cuando cambian (se mueve, cambia de
+forma, de tamaño o de color, un cuadro de la animación) o se recompone algo
+debajo, se pinta en una **baldosa** de 128 x 128 lo del doble búfer con las
+piezas encima, y de ahí a la pantalla: cada punto se escribe **una sola vez
+y ya con lo que tiene que tener**. Donde estaban y donde están, juntos si se
+tocan; lo recompuesto que no toca las piezas, tal cual. Así no parpadea al
+moverse ni al cambiar de forma, y un puntero grande que tapa más no deja
+restos (lo comprueba la parte 51: después de moverlo deprisa por encima de
+las zonas y los bordes, la pantalla, igual punto a punto). Vale para todas
+las medidas de la pantalla y para las de 24 y 16 bits (la baldosa va al
+lienzo de la pantalla y `volcar()` la pasa).
+
+**Los juegos y lo que va a pantalla completa** (OpenGL, DirectX): manda el
+juego. `ShowCursor` (WIN32, `flecha_escondida`) esconde todas las piezas
+(también el rastro y los anillos) mientras su ventana es la activa. **La
+consola de texto** (también la pintada en la pantalla del firmware por
+UEFI) no tiene puntero: no aplica.
+
+### Para los programas: la llamada 177
+
+| EBX | lo que hace |
+|---|---|
+| 0 | la forma sobre lo de dentro de la ventana ECX (suya): EDX, la forma. Vale hasta que se pida otra |
+| 1 | una **zona** de la ventana ECX con su forma: EDX apunta a una `Zona` (x, y, ancho, alto y forma; 20 octetos). La última que se pide es la que vale; la misma zona otra vez, cambia su forma; con ancho 0 se quitan todas. Hasta 16 por ventana. El núcleo la pone sin esperar al programa |
+| 2 | los ajustes, a la `Ajustes_puntero` de ECX (24 octetos: juego, tamaño, color, rastro, localizar, espejo) |
+| 3 | cambiarlos: solo el Panel de control (su sello) o el modo administrador; se ponen al momento y se guardan |
+| 4 | pintar un puntero en un mapa de puntos del programa (la vista previa del Panel): EDX, un `Pinta_puntero` |
+| 5 | la forma que se ve ahora |
+
+En Castel, `ppuntero.cas` («modelo usuario»: `puntero_de_ventana`,
+`zona_de_puntero`, `ajustes_puntero`, `poner_ajustes_puntero`,
+`pinta_puntero`); en C, la oficina (`so_puntero` y `so_puntero_zona` en
+`oficina/comun/so.h`: Pluma, Cuentas, Pintura...), Correo
+(`so_puntero_zona`) y el Navegador (`v_puntero`, la `set_pointer` de
+NetSurf). **Cómo usarla** en un programa nuevo:
+
+- Sobre lo que se escribe, `P_TEXTO` con una **zona** (el núcleo la pone
+  enseguida, aunque el programa esté ocupado): el Bloc la rehace cada vez
+  que mide la ventana (`medidas()`), Correo cada vez que pinta.
+- Lo que depende de dónde está el ratón dentro de algo dibujado por el
+  programa (un enlace, un asa), con la forma de la ventana al recibir
+  `EV_RATÓN_MUEVE` (y la flecha al salir): Pintura y Pluma, después de cada
+  suceso del ratón; el Navegador, cuando NetSurf la pide.
+- Mientras trabaja sin atender, `P_ESPERA` (y luego la de antes).
+- Los bordes que cambian el tamaño de la ventana ya los pone el núcleo; un
+  programa no los pide.
+
+**Lo que se dice por el puerto serie** (las pruebas): `puntero: forma 7 (el
+texto)` cada vez que cambia; `puntero: localizado (Control)`; `puntero:
+juego 0, tamaño 0, color 0, rastro 0, localizar 0, zurdo 0` al arrancar o al
+entrar un usuario, y con «(del Panel)» al cambiarlo.
+
+### Dónde se guarda
+
+En `PUNTERO.INI`, **por usuario**: en sus ajustes
+(`\USUARIOS\CARLOS\AJUSTES\PUNTERO.INI`) o, sin usuarios, en `\HISPA`
+(sin instalar, en la raíz de la memoria). Solo lo escribe el núcleo (la zona
+protegida). Se lee al arrancar y al entrar cada usuario:
+
+```
+juego=4
+tamano=1
+color=3
+rastro=0
+localizar=1
+zurdo=0
+```
+
+### El Panel de control › Ratón › Puntero
+
+En Ratón, abajo, «Puntero: forma, color y tamaño...» (o `PANEL /PUNTERO`)
+abre la página (`panelpun.cas`, aparte de `upanel.cas` para no cruzarse con
+la sección «Touchpad» de la otra rama): Forma, Tamaño y Color (listas con su
+nombre), las casillas del rastro, localizar con Control y para zurdos, y la
+**vista previa** en el propio cuadro: la flecha, la «I», la mano, la
+espera, la doble en diagonal y la ayuda, sobre claro y sobre oscuro (las
+pinta el núcleo, la llamada 177, con lo elegido). Todo se pone al momento.
+
+### Probarlo
+
+`SOLO=punteros castel/pruebas.sh` (la parte 51, `castel/pruebas_punteros.sh`
+y `nucleo32/mira_punteros.py`): el puntero de verdad, en QEMU, es lo que
+cambia entre dos capturas (con él y con él lejos). A 800 x 600, la flecha
+de siempre punto a punto, la «I» sobre el texto del Bloc, las cuatro dobles
+en los bordes de su ventana y la flecha con la espera al abrirlo. A 1280 x
+720, `PUNTEST.BIN` (`upuntest.cas`: 13 columnas, cada una con su forma, en
+claro y en oscuro) con nueve `PUNTERO.INI`: las 13, distintas, a 1x y a 3x
+(tres veces más altas, nítidas y no ampliadas a bloques); Moderna, Gruesa,
+Retro (sin medios tonos), invertido (el contrario del fondo), Mano (la del
+enlace, distinta), Mano en diagonal; los colores con su borde; para zurdos,
+en espejo (y la «I» y la cruz, iguales); los anillos de Control, el rastro;
+y **sin restos** tras moverlo deprisa, con el puntero normal y el enorme. Y
+el Panel con el teclado: los once colores uno a uno (el puntero de verdad,
+de ese color, en claro y en oscuro), el tamaño enorme, para zurdos;
+`PUNTERO.INI` y al arrancar otra vez. Pintura (`pintura/pruebas/ventana.sh`)
+comprueba que sobre el asa sale la doble en diagonal y sobre el lienzo la
+cruz (en Linux, `so_anfitrion.c` dice la forma).
+
+**Pasadas** (23/11/2026; PC de Albinyana, -j 2, y aquí): punteros 136/0,
+06 168/0, panel 108/0, iconos 95/0, menu 95/0, rueda 71/0, programas 92/0,
+pantalla 98/0, pintura 73/0, correo 189/0; bloc 119/0, pluma 79/0 y
+navegador 98/0 aquí (en el PC faltan qpdf, poppler e ImageMagick: dan
+fallos que no son de esto). En el Bloc, la captura de las pestañas (bl7)
+aparta antes el ratón: la «I» tapaba su pie.
+
+### Lo que falta
+
+- La forma que pide un programa de Windows (`SetCursor`, `LoadCursor` con
+  los IDC_ de siempre) y uno de Ventanas en HVPRUN: hoy, la flecha.
+- Que Cuentas pida la cruz gruesa sobre las celdas y la Agenda la mano en
+  sus enlaces (con la llamada 177 es una línea).
+- Punteros de colores hechos por el usuario (un .CUR o un .ANI): por ahora,
+  los seis juegos propios.
+
+## 14 duodetricies. Los touchpads HID sobre I2C (rama pentium-i2chid, «(I2CHID)»)
+
+*23/11/2026.* Los portátiles de 2015 en adelante (el ASUS GL553VD de Carlos,
+Kaby Lake-H; el ThinkPad E14 Gen 5, Raptor Lake-U; los i3-1115G4, Tiger
+Lake) no llevan el touchpad en el PS/2 sino en un bus **I2C** del PCH, con
+el protocolo **HID sobre I2C** de Microsoft (1.0). Con Hispa-Pentium el
+teclado (PS/2, del controlador embebido) iba y el touchpad no. Ahora va como
+un ratón: mover, sus botones y, si el touchpad la da, la rueda. Son tres
+piezas, como en Linux (`intel-lpss-pci`, `i2c-designware`, `i2c-hid-acpi`,
+`hid-multitouch`; se ha mirado cómo lo hacen, sin copiar su código):
+
+**1. La controladora** (`i2c.cas`). Las I2C de los PCH de Intel desde
+Skylake son las de su «Low Power Subsystem» (LPSS), con el bloque I2C de
+Synopsys **DesignWare** dentro:
+
+- En el PCI son de Intel, **clase 1180h** (en algunos, 0C80h) y su modelo
+  está en la tabla de `reloj_de`: series 100 (9D60-9D65, A160-A163) y 200
+  (A2E0-A2E3), Apollo y Gemini Lake, Elkhart Lake, y Cannon, Comet, Ice,
+  Jasper, Tiger, Alder, Raptor y Meteor Lake (xxE8-xxEB, xxC5-xxC6...). La
+  misma clase la llevan otras cosas del PCH (el termómetro, A131 en el ASUS):
+  **lo que no está en la tabla no se toca**.
+- Primero, **encendida (PMCSR a D0)**: al salir de D3 sin «No_Soft_Reset»
+  el aparato se reinicia y pierde sus registros base, así que antes de
+  mirar o poner la zona (el registro dice «estaba en D3: a D0»).
+- Su zona 0 (4 K). Si el firmware la pone por encima de los 4 GB (OVMF),
+  `pci_memoria` la mueve debajo, como la del xHCI: «su zona estaba por
+  encima de los 4 GB (...): movida a ...». **Si la deja sin poner (a 0)**,
+  que es lo que hacen el Monovate 14.1 (Tiger Lake-UP3, AMI «ALASKA»
+  TN29V2.17) y el ThinkPad E14 Gen 5 (Raptor Lake-U, TP-R2A 1.43) con sus
+  I2C (el registro decía «sin zona de memoria: no se usa» en las cinco del
+  Monovate, A0E8-A0EB y A0C5, y en las del E14, 51E8 y 51EA), `pci_memoria`
+  **le da dirección** (`asigna_zona`, pci.cas, como el
+  `pci_assign_unassigned_resources` de Linux) en el mismo hueco libre que
+  usa para mover (fuera del mapa de memoria, de las zonas de los demás y de
+  las ventanas de los puentes; primero entre y justo encima de las que ha
+  repartido el firmware), y se apunta: «su zona 0 estaba sin poner (BAR
+  00000004h, alta 0h): puesta en ...h (4 K)», y en el resumen del USB «pci:
+  la zona del 00:15.0 (registro 10h: ...) estaba sin poner: puesta en ...;
+  puestas, N». Si no se puede, el motivo y no se usa (y siempre el valor
+  crudo del registro base). Con la orden PCI (memoria y bus); los registros «privados» de LPSS en 200h: **204h, el
+  reinicio** (se suelta con 7), y 2FCh, que dice si es una I2C.
+- `IC_COMP_TYPE` (FCh) tiene que decir **44570140h**; `IC_COMP_PARAM_1`,
+  lo hondas que son sus colas.
+- **El reloj** del bloque no se puede leer: el de la tabla de
+  `intel-lpss-pci` de Linux, modelo a modelo: **120 MHz** en las series 100
+  y 200, Comet Lake-V y **Tiger Lake-LP** (A0C5-A0C6, A0D8-A0D9, A0E8-A0EB:
+  el Monovate); **216** en Cannon y Comet Lake; **133** en Broxton, Apollo y
+  Gemini Lake, Ice, Jasper, Tiger Lake-H, **Alder y Raptor Lake** (51xx: el
+  E14), Lakefield, Meteor y Arrow Lake; **100** en Elkhart Lake y los de
+  después (Lunar, Panther, Wildcat y Nova Lake). (Antes se suponían 216 en
+  todos los de Cannon Lake en adelante: en el Monovate, el bus habría ido a
+  algo más de la mitad.) Los contadores del
+  reloj SCL (`IC_SS_SCL_HCNT/LCNT` a 100 kHz, `IC_FS_SCL_HCNT/LCNT` a 400) y
+  la retención de SDA salen de los métodos **SSCN y FMCN** de ACPI si la
+  controladora los tiene; si no, se calculan de los tiempos de la norma I2C
+  (alto 4,0 y 0,6 µs; bajo 4,7 y 1,3 µs; 300 ns de bajada).
+- **Transferir**: maestro, 7 o 10 bits, una escritura y detrás una lectura
+  con **repeated start** (`RESTART` en la primera lectura y `STOP` en la
+  última orden de la cola), sin interrupciones de la controladora: se mira su
+  estado, y las del procesador van tapadas durante la transferencia (que no
+  se vacíe la cola a medias); nunca se piden más lecturas de las que caben
+  en la cola de entrada. Lo que dice `IC_TX_ABRT_SOURCE` se traduce: nadie
+  contesta (NACK de la dirección), no acepta un octeto, arbitraje perdido.
+
+Al arrancar: `i2c: controladora 00:15.0 8086:A160 (Intel LPSS, zona en
+DF42E000h, DesignWare 1.11*, colas de 64 y 64, reloj de 120 MHz supuesto)
+en marcha`, o `i2c: no hay controladora I2C (Intel LPSS)`.
+
+**2. ACPI** (`acpi/pentium/i2chid.c`, en ACPI.BIN). Qué hay en el bus y dónde
+no lo dice el PCI sino la DSDT, y para eso ya estaba ACPI.BIN con ACPICA
+(sección 11): en cuanto tiene el espacio de nombres (antes de la primera
+lectura de la batería), busca los dispositivos con **_HID o _CID
+«PNP0C50»** (o «ACPI0C50») y, de cada uno:
+
+- su **_STA** y, si está presente, su **_INI** (ACPI.BIN, en el modo
+  mínimo, no ejecuta los _INI; el de un touchpad suele decidir cuál es) y
+  otra vez su _HID;
+- su **_CRS**: el `I2cSerialBusV2` (la dirección, la velocidad, 7 o 10 bits y
+  la ruta de su controladora) y la `GpioInt` (su interrupción: se apunta, aún
+  no se usa). **Las DSDT de Intel solo dan la interrupción a quien no es
+  Windows 8** (`If (OSYS < 0x07DC) Return (SBFI)`), y ACPI.BIN no se presenta
+  como Windows (para no cambiar lo de la batería): si el _CRS no trae el
+  I2cSerialBus, se leen los `ResourceTemplate` del propio dispositivo
+  (`SBFB`, que su _INI ya ha puesto bien);
+- su **_DSM** de HID sobre I2C (GUID 3CDFF6F7-4267-4555-AD05-B30A3D8938DE,
+  revisión 1, función 1): **el registro del descriptor HID**;
+- de la controladora (por la ruta del I2cSerialBus; **si esa ruta no
+  existe** —las DSDT de Intel traen «NULL» en la plantilla y el _CRS solo
+  la completa para Windows 8: el ThinkPad E14 Gen 5— o no se sabe qué
+  aparato PCI es, **la de su padre**, como el `ACPI_COMPANION` de Linux: el
+  touchpad cuelga de la suya, `\_SB.PC00.I2C0.TPD0`; en ACPI.TXT, «por NULL
+  (no existe: la de su padre, \_SB_.PC00.I2C0, _ADR 00150000h)»): su **_ADR** (el
+  aparato y la función del PCI; si no lo tiene, por su nombre: I2C0-3 son
+  15.0-15.3, I2C4 19.2 e I2C5 19.1), **SSCN y FMCN**, y su _PS0 y el del
+  touchpad (como hace Linux al encenderlos).
+
+Lo apunta (`ACPI: I2C-HID: \_SB_.PCI0.I2C0.TPD0 ELAN1200 (_CID PNP0C50),
+_STA Fh: I2cSerialBus 15h a 400000 Hz por \_SB.PCI0.I2C0, de su
+ResourceTemplate (no del _CRS) (_ADR 00150000h), GpioInt ...; _DSM:
+descriptor HID en 0001h`) y se lo da al núcleo con la **llamada 159** (solo
+el servicio de ACPI; una ficha `pe_i2chid` / `Ficha_i2c` de 196 octetos por
+dispositivo y una vacía al final). Los que su _STA dice que no están se
+mandan también (detrás): con `OSYS` bajo hay DSDT que los esconden.
+
+**3. HID sobre I2C** (`i2chid.cas`, con `hiddesc.cas`). Al llegar la ficha
+vacía, una tarea del núcleo, por cada touchpad (primero los presentes):
+
+1. pone su controladora a su velocidad (400 kHz como mucho);
+2. lee el **descriptor HID** (30 octetos: se escribe el registro y se lee con
+   repeated start) y lo comprueba (mide 30, versión 1.00, con registros).
+   Si en la dirección y el registro que dice ACPI no hay nada, prueba los de
+   siempre: 0001h y 0020h en la misma dirección, 15h/0001h (ELAN, FocalTech),
+   2Ch/0020h y 20h/0020h (Synaptics);
+3. **SET_POWER** (encendido) y **RESET**, y espera su contestación (un
+   informe de largo 0) leyendo, hasta 1 s;
+4. lee el **descriptor de informe** y lo analiza `hiddesc.cas` (el mismo de
+   los ratones USB, que se ha sacado de `usbhid.cas` y ahora sabe más: Push y
+   Pop, usos de 32 bits, X e Y en elementos distintos, la rueda, varios
+   informes): el informe del **ratón** (X e Y relativos: todo touchpad de
+   precisión lo lleva, y es lo que manda recién encendido), y el **modo de
+   entrada** (Input Mode, 0D:52, una característica), que se pone a **0,
+   ratón** con un SET_REPORT (Windows y Linux lo ponen a 3, los dedos);
+5. y luego, cada 10 ms (y hasta cuatro seguidos si tenía guardados), **lee
+   el registro de entrada** sin escribir antes, como manda la norma: dos
+   octetos de largo y el informe. Largo 0 es que no había nada (la norma lo
+   pide así para las interrupciones compartidas: por eso vale **leer sin la
+   GpioInt**). Lo del ratón va a `raton.cas` como un ratón USB (y mientras
+   se escribe, con lo de «Quieto mientras se escribe» del Panel, no se mueve).
+   Si un touchpad da el mismo informe con movimiento una y otra vez (no lo
+   debería hacer), se apunta y desde entonces solo cuenta lo que cambia.
+
+El registro: `i2c-hid: touchpad \_SB_.PCI0.I2C0.TPD0 (ELAN1200, dirección
+15h, 400 kHz; controladora 00:15.0, la dirección de su ResourceTemplate,
+_DSM: 0001h)`, `i2c-hid:   el descriptor HID (15h, registro 0001h): bien:
+04F3:xxxx, ...` (o «mal: ...» con sus 30 octetos), `RESET: contestado en
+30 ms`, los octetos del descriptor de informe, `el ratón: informe 1, 2
+botones, X e Y de 8 bits, rueda de 8 bits`, `el modo de entrada (informe 3)
+a 0, ratón: bien` y `en marcha`; y al medio minuto, cuántos informes han
+llegado. Todo eso va a `ARRANQUE.TXT` (con «registro»; al medio minuto se
+guarda otra vez también si solo hay controladoras I2C) y lo de ACPI.BIN a
+`ACPI.TXT`. Con **`sini2c`** en la línea del cargador, ni el núcleo ni
+ACPI.BIN tocan nada de I2C. En el Administrador de dispositivos, la
+controladora sale llevada por `i2c.cas`, con su velocidad y cuántos
+touchpads cuelgan de ella.
+
+**El ASUS GL553VD** (sus tablas de verdad, en `tests/acpi/asus-gl553vd/`,
+sin la MSDM; desensambladas con `tools/amlver.py`, un desensamblador de AML
+pequeño hecho para esto: no hay iasl). La única controladora I2C del PCI es
+la **00:15.0 8086:A160** (I2C0; zona en DF42E000h). Su touchpad es
+`\_SB.PCI0.I2C0.TPD0`, con `_CID "PNP0C50"` y `_HID "XXXX0000"`, que cambia
+su **_INI** según lo que haya elegido la BIOS (`SDS0`, en la GNVS) y lo que
+haya visto (los bits `ELAN` y `AWTP` de su CMOS, índice D2h por 72h/73h):
+
+| SDS0 | La BIOS ha visto | _HID | Dirección | Registro del descriptor (_DSM) |
+|---|---|---|---|---|
+| 5 | ELAN | ELAN1200 | 15h | 0001h |
+| 5 | FocalTech (AWTP) | FTE1200 | 15h | 0001h |
+| 1 | — | SYNA2393 | 20h | 0020h |
+| 2 | — | 06CB2846 | 20h | 0020h |
+| 0 | — | (no está: _STA 0) | — | — |
+
+Siempre a **400 kHz**, sin SSCN ni FMCN (los contadores se calculan para
+120 MHz) y con su interrupción en una `GpioInt` de `\_SB.PCI0.GPI0`
+(nivel, activa en bajo; el número de patilla lo pone su _INI con `GNUM
+(GPDI)`). Su _CRS, a quien no es Windows 8, solo da la interrupción: por eso
+se lee `SBFB`. La DSDT trae otro, `\_SB.PCI0.I2C1.TPL1` (en 4Ch), en una I2C1
+que este equipo no tiene en el PCI. Lo más probable, por los ASUS de 2017,
+es el **ELAN1200 en 15h**; cuál es de verdad lo dirá el registro del
+arranque en el equipo.
+
+**El ThinkPad E14 Gen 5** (Raptor Lake-U): el TrackPoint y sus botones van
+por el PS/2 (y funcionan); el touchpad, `\_SB_.PC00.I2C0.TPD0` ELAN06C6 en
+15h a 400 kHz (descriptor en 0001h, GpioInt 177), por I2C: sus controladoras
+51E8 y 51EA estaban sin zona (a 0) y su I2cSerialBus dice «NULL» (las dos
+cosas, arregladas el 23/11, arriba).
+
+**El Monovate 14.1** (i3-1115G4, Tiger Lake-UP3): `\_SB_.PC00.I2C0.TPD1`
+SYNA3602 en 2Ch a 400 kHz por `\_SB.PC00.I2C0` (_ADR 00150000h), descriptor
+en 0020h, GpioInt 264; sus cinco I2C, sin zona (a 0): arreglado el 23/11.
+El ASUS GL553VD (ELAN1200 en 15h por la 00:15.0 A160), **funciona en el
+equipo** (se mueve y hace clic) y no cambia: su firmware sí le pone zona.
+
+**El Monovate con la memoria v2 (24/11, para la 0.8.10)**: las controladoras
+ya salen («su zona 0 estaba sin poner (BAR 00000004h, alta 0h): puesta en
+80404000h») y el SYNA3602 de 2Ch contesta bien (0911:5288, descriptor de 475
+octetos, RESET en 10 ms, el modo a ratón, «en marcha»), **pero la flecha no
+se movía**: TPD0 y TPL1, con _STA 0 en la misma I2C0, caían en «se prueba
+igual» con las direcciones de reserva, hallaban **el mismo aparato en 2Ch**
+y lo arrancaban otra vez (tres «en marcha», cada uno con su RESET, que
+deshace el modo del de antes, y tres lectores quitándose los informes). Y en
+la I2C1 todos daban «otro mandaba en el bus» (aborto F801000h: arbitraje
+perdido; sin resistencias de subida o con las patillas sin preparar, porque
+nadie la usa). Desde la 0.8.10 (`i2chid.cas`): (1) uno con _STA 0 en una
+controladora que ya tiene un touchpad en marcha solo prueba lo que dice ACPI,
+sin las direcciones de reserva; (2) la misma pareja (controladora,
+dirección) no se arranca nunca dos veces («es el mismo touchpad que ya está
+en marcha»); (3) tras el primer «otro mandaba en el bus» en una controladora,
+no se prueba nada más en ella y se dice una vez. Se prueba en QEMU con
+`i2csim` en la línea del cargador (`i2c.cas` pone dos controladoras de
+mentira: 00:15.0 con un touchpad HID en 2Ch y 00:15.1 con el bus perdido) y la
+SSDT `monovate` de `tests/acpi/hazi2chid.py` (parte 52).
+
+**Lo que falta**: la **GpioInt** (leer cada 10 ms gasta poco, pero el
+informe llega hasta 10 ms tarde; para usarla hay que saber dónde está la
+patilla en el controlador GPIO de cada PCH, como hace `pinctrl-intel` de
+Linux); el **modo de los dedos** (Input Mode = 3: los contactos irían a
+`touchpad.cas`, con tocar para hacer clic, el borde y dos dedos para
+desplazar, como el Synaptics PS/2); las **pantallas táctiles** (también
+PNP0C50, pero sin ratón: se dicen y no se usan); las controladoras I2C que
+solo están en ACPI (Bay Trail y Cherry Trail, INT33C3/80860F41; AMD,
+AMDI0010).
+
+**Probarlo**: `SOLO=i2chid castel/pruebas.sh` (la parte 52,
+`castel/pruebas_i2chid.sh`). QEMU no tiene ni controladora DesignWare ni
+HID sobre I2C, así que:
+
+1. con corre32, `HIDPRUEB.BIN` (`uhidprue.cas`) con los descriptores de
+   informe de **siete touchpads y pantallas de verdad** (ELAN 04F3:300B,
+   3045 y 313A; Synaptics 06CB:CE08 y 75DB; Dell XPS 9360; la pantalla táctil
+   ELAN del XPS 9360; de las pruebas del núcleo Linux,
+   `nucleo32/i2chid/reales.txt`) y con informes, descriptores HID y órdenes
+   hechos a mano (`nucleo32/i2chid/sint.txt`);
+2. con `build/acpi_sim -i2chid` (ACPICA en Linux, como en ACPI.BIN; la
+   opción nueva `-m DIR VALOR` pone un octeto en la memoria, para las
+   variables de la BIOS): la SSDT de prueba `tests/acpi/i2chid-qemu.aml`
+   (hecha a mano por `tests/acpi/hazi2chid.py`: un ELAN con _CRS y _DSM, y
+   un Synaptics ausente con el _CRS «de Intel»), las tablas del Toshiba (no
+   tiene ninguno) y las del ASUS con cada elección de su BIOS;
+3. en QEMU: sin controladora I2C, el arranque lo dice y sigue; con la SSDT
+   de prueba (`-acpitable`), ACPI.BIN halla los dos touchpads y se los da al
+   núcleo por la 159, que dice que no hay controladora; con `sini2c`, nada;
+4. (23/11) las zonas sin poner y las altas, sin I2C en QEMU: en la línea
+   del cargador, **`pci=cero`** pone a 0 la zona 0 de las controladoras USB
+   (la del xHCI, de 64 bits; la del EHCI, de 32) antes de que las pida su
+   driver, y **`pci=arriba`** sube la del xHCI por encima de los 4 GB (por la
+   BIOS); `pci_memoria` tiene que darles dirección o bajarla y el teclado y el
+   ratón USB tienen que ir. Y la SSDT «como la del E14»
+   (`hazi2chid.py ... null`: «NULL» en el I2cSerialBus, un padre con _ADR y
+   otro sin él, I2C3 = 15.3), con acpi_sim y en QEMU.
+
+En el equipo, lo primero que mirar es `ARRANQUE.TXT` (las líneas `i2c:` e
+`i2c-hid:`) y `ACPI.TXT` (las `ACPI: I2C-HID:`).
+
+## 14 undetricies. El móvil por USB: el «Anclaje de USB» de Android (rama usb-movil, «(MÓVIL)», la 0.8.12)
+
+*25/11/2026.* Para el **sábado 28/11** en el mercadillo: arrancar un portátil
+viejo con la memoria del Termómetro, enchufar el móvil de Carlos (un **Xiaomi
+Redmi Note 11**, Android/MIUI) por el cable USB y usar «Enviar a Carlos» sin
+depender de la Wi-Fi (ni de la tarjeta de red) de cada portátil.
+
+**En el móvil**: Ajustes › Conexión y compartir › **Anclaje de USB** (en
+otros Android: Ajustes › Redes › Zona Wi-Fi y compartir conexión › Compartir
+conexión por USB). El móvil se va del USB y vuelve con **otra cara**: casi
+siempre **RNDIS** (la interfaz de control E0/01/03, EF/04/01 o 02/02/FF, y la
+de datos CDC, 0Ah) y, en algunos, **CDC-NCM** (02/0D/00, con la de datos en su
+variante 1). El móvil hace de router: da la IP por DHCP (192.168.42.x, u otra
+red en los Android de ahora) y sale por sus datos o su Wi-Fi.
+
+```
+  RED.BIN (anillo 3)
+     rmovil.cas  T_MOVIL: RNDIS (los mensajes y REMOTE_NDIS_PACKET_MSG) y NCM (NTB16)
+        │  la llamada 101: 0 cómo está, 1 control, 2 enviar, 3 recibir (solo el servicio de red)
+        ▼
+  el núcleo
+     usbmovil.cas  reconoce el móvil (solo esas clases), sus interfaces y extremos;
+                   los búferes (16 K alineados); lanza RED.BIN si no está
+     usb.cas       granel_abre/granel_pide/granel_mira: recibir a granel SIN esperar
+     xhci.cas      el anillo del extremo (como las tuberías de interrupción, a otro búfer)
+     ehci.cas      una tercera cola en la lista asíncrona (cabecera, trabajo y ésta),
+                   con la alternancia en la cola
+     uhci.cas      una tubería de la cadena con una fila de TD a granel (64 paquetes)
+```
+
+**Lo que hace el núcleo** (`usbmovil.cas`, «(MÓVIL)» en `usb.cas`,
+`xhci.cas`, `ehci.cas`, `usbcal.cas`, `semilla.cas`, `red.cas`,
+`usuario.cas` y `escritorio.cas`):
+
+- **Solo un aparato de esas clases**: al enumerarlo (al arrancar o en
+  caliente, por `usbcal.cas`) se mira si tiene la interfaz de control de
+  RNDIS o de NCM y, detrás, una de datos con sus dos extremos a granel. Lo
+  demás del USB no se toca; los adaptadores de red por USB (el RTL8153 por
+  CDC-ECM, el que en un MacBook real dejaba sin teclado en Hispa-DOS) siguen
+  sin usarse. `lee_configuración` apunta ahora también los extremos de la
+  **variante 1** de una interfaz de datos CDC cuya variante 0 no tiene ninguno
+  (la de NCM): así el xHCI los configura desde el principio.
+- **En caliente**: el móvil se enchufa y, después, se activa el anclaje: el
+  aparato de antes (MTP, cargar) se va y llega el nuevo. Cada móvil que llega
+  es una **generación** nueva; RED.BIN la ve (cada cuarto de segundo) y lo pone
+  en marcha otra vez; lo que pide con una generación vieja da `MV_NO_HAY`.
+  Avisos: «Móvil conectado por USB: la red va por él» y «El móvil por USB se
+  ha desconectado».
+- **Si el servicio de red no está en marcha**, se pone (una tarea del núcleo,
+  `lanza_red_movil`; con «sinred», no). Y el escritorio lo pone al arrancar si
+  hay tarjeta PCI **o un móvil**.
+- **Recibir sin esperar**: lo que se pide (16 K) llega mientras RED.BIN hace
+  otra cosa; cuando lo recoge, se pide lo siguiente en el acto. En el xHCI es
+  el anillo del extremo (`Xhci.tubo_pide_en`); en el EHCI, una cola propia en
+  la lista asíncrona (`Ehci.asinc_*`; una por controladora), que sale de ella
+  (con el timbre de avance) cuando el aparato se va. En la UHCI (el móvil en
+  un USB 1.1, o lo de velocidad plena detrás de un EHCI con compañeras), una
+  tubería de la cadena, como las de interrupción, con una fila de hasta 64
+  TD a granel en una página propia (`Uhci.asinc_*`). (La primera prueba,
+  recibiendo con `granel()` esperando 2 centésimas en la UHCI, dejaba el
+  teclado USB de la misma controladora con una tecla pulsada: el cerrojo del
+  USB, casi siempre ocupado.)
+- **La llamada 101** (solo el servicio de red; `red.cas` mira que los punteros
+  sean suyos): EBX = op + generación << 8; ECX, el puntero; EDX, cuántos.
+
+| op | Qué | Da |
+|---|---|---|
+| 0 | cómo está, a ECX (16 palabras: generación, si está, clase 1 RNDIS / 2 NCM, fabricante y modelo, velocidad, controladora, el paquete de los dos extremos, las dos interfaces, la variante, si recibe sin esperar, recibidos, enviados, fallos, la clase de la de control) | la generación (0: no hay) |
+| 1 | una petición de control al móvil: en ECX, pide, petición, valor, índice y n (hasta 1024), y detrás los datos | los octetos, o `MV_FALLO`/`MV_PARADA`/`MV_NO_HAY` |
+| 2 | enviar los EDX octetos de ECX (hasta 16 K) a granel | los octetos |
+| 3 | lo que haya llegado (una transferencia: uno o varios paquetes de RNDIS, o un NTB) a ECX (caben EDX) | los octetos; 0, aún nada |
+
+**Lo que hace RED.BIN** (`rmovil.cas`, una tarjeta más: `T_MOVIL`):
+
+- **RNDIS** (la norma pública de Microsoft, *Remote NDIS Specification*; el
+  orden de los pasos, como `rndis_host.c` de Linux): los mensajes por
+  SEND_ENCAPSULATED_COMMAND (21h/00h) y GET_ENCAPSULATED_RESPONSE (A1h/01h,
+  hasta 40 veces, con un tic entre una y otra: si aún no está, el móvil dice
+  STALL o da un octeto): **REMOTE_NDIS_INITIALIZE** (1.0, hasta 16 K de una
+  vez), **QUERY** de `OID_802_3_PERMANENT_ADDRESS` (la MAC; si no,
+  `OID_802_3_CURRENT_ADDRESS`), de `OID_GEN_MAXIMUM_FRAME_SIZE` (para el
+  registro) y de `OID_GEN_MEDIA_CONNECT_STATUS`, y **SET** de
+  `OID_GEN_CURRENT_PACKET_FILTER` a 2Dh (a mí, difusión, toda la
+  multidifusión y promiscuo, como Linux). Las QUERY llevan un búfer de entrada
+  a cero (como Linux: QEMU no quiere uno vacío). Cada trama va con su
+  **REMOTE_NDIS_PACKET_MSG** de 44 octetos; las que llegan pueden venir varias
+  en una transferencia (Android las junta, rellenas hasta 8): se parten; lo que
+  no es un PACKET_MSG o está roto se tira (y se cuenta).
+- **CDC-NCM** (la norma *Network Control Model* 1.0 del USB-IF; mirando
+  `cdc_ncm.c`): GET_NTB_PARAMETERS (el divisor, el resto y la alineación de lo
+  que sale), SET_NTB_INPUT_SIZE a 16 K si el móvil manda NTB más grandes, la
+  MAC de la cadena **iMACAddress** del descriptor funcional de Ethernet,
+  SET_INTERFACE de los datos a la variante 0 y a la 1, y
+  SET_ETHERNET_PACKET_FILTER. Lo que llega: **NTB16** (la cabecera NTH16,
+  sus NDP16 encadenados, «NCM0» o «NCM1», y los datagramas); lo que sale, un
+  NTB16 por trama (el NDP16 en 12, el datagrama donde piden el divisor y el
+  resto).
+- Lo que sale y es un múltiplo del paquete del extremo lleva **un octeto de
+  más** (a cero), para que acabe en un paquete corto (lo que hace Linux; el
+  `f_ncm` de los Android lo sabe quitar).
+- **La prioridad**: el cable de verdad (con enlace) > el móvil por USB > el
+  Wi-Fi (con `Preferir=WIFI` en RED.INI, el Wi-Fi primero; con
+  `Preferir=CABLE`, el cable o el móvil, sin el Wi-Fi). Si el cable pierde el
+  enlace, la red pasa al móvil; si lo recupera, vuelve al cable.
+- **Lo que se ve**: `IPCONFIG` dice `Tarjeta . . . : el móvil por USB
+  (Android, RNDIS) (USB 2717:FF88)` y `Por . . . : el cable USB del móvil
+  (Anclaje de USB)`; el icono de la red, al pulsarlo, «La red: por el móvil
+  por USB (Android), con la IP ...»; la ventana del Wi-Fi, «la red va por el
+  móvil por USB»; el bit 10 de la llamada 96 (`Red.por_movil`). Y todo lo que
+  pasa, en `IPCONFIG /TODO` y en `RED.LOG` (con `Registro=SI`): `red: móvil
+  por USB: RNDIS 1.0, medio 0, hasta 1580 octetos`, `... en marcha; MAC ...`,
+  `la red va por el móvil por USB`; y en `ARRANQUE.TXT`, las líneas `usb:`
+  del móvil (`usb: el móvil por USB (Android, RNDIS): aparato 2, 2717:FF88;
+  interfaces 0 y 1 (clase E00103), extremos 81 y 01`).
+- (De paso) el PING ya no dice `tiempo=4294961 ms`: cuando el 8253 ha vuelto
+  a empezar y su tic aún no ha llegado, `ahora_us` va unos ms atrás (salía
+  sobre todo con la red por USB).
+
+**El Termómetro**: «Enviar a Carlos» espera a la red (`hay_red`, la llamada
+97) y la usa: con la base y la red de la 0.8.12 en la memoria, el móvil vale
+como un cable (si no hay servicio de red, el núcleo lo pone en marcha al
+llegar el móvil). Lo único de `termo.c`/`envio.c`: el texto de «cómo
+conectar» podría decir también «o el móvil por USB (Anclaje de USB)» (rama
+termo-fuerte).
+
+**Probarlo** (`castel/pruebas.sh`, parte 55: `SOLO=movil`; `pruebas_movil.sh`).
+QEMU tiene `-device usb-net`, que da **RNDIS** en su primera configuración (la
+que pone el núcleo: 02/02/FF y 0A, extremos 82 y 02) y CDC-ECM en la
+segunda; es de velocidad plena:
+
+```
+QEMU_MAS="-device qemu-xhci,id=u -netdev user,id=n0 -device usb-net,netdev=n0,bus=u.0,mac=40:54:00:12:34:56" \
+  ESCRIBE=1 DISCO=/tmp/d.img ARRANQUE=ordenes castel/nucleo32/probar.sh "" ":pausa 2" ipconfig "ping 10.0.2.2"
+```
+
+1. xHCI, el móvil enchufado al arrancar (y un teclado USB a la vez): RNDIS en
+   marcha, DHCP (10.0.2.15), IPCONFIG, PING 3 de 3 y DESCARGAR de 400 K con el
+   SHA-256 igual (en QEMU, unos 600 K/s).
+2. EHCI con sus UHCI compañeras (el usb-net va a la UHCI): lo mismo, con un
+   teclado USB en la misma UHCI que sigue tecleando bien.
+3. En caliente: sin tarjeta; `device_add`: RED.BIN se pone en marcha solo,
+   DHCP y PING; `device_del`: «se ha ido», sin tarjeta; otra vez con otra MAC
+   (otra generación): otra IP y PING.
+4. Cable (e1000) y móvil: el cable; `set_link` apagado: el móvil (PING va);
+   encendido: el cable.
+5. **NCM, con datos grabados** (QEMU no lo tiene): `UMOVILP.BIN`
+   (`umovilp.cas`) parte y arma con `rmovil.cas` lo que hace
+   `tests/movil_ncm.py`: NTB16 como los de `f_ncm` de Linux (el NDP16 al
+   final), con el NDP16 delante, «NCM1», dos NDP encadenados, diez datagramas,
+   uno roto, uno que se sale; RNDIS con tres paquetes juntos y rellenos; y lo
+   que se arma (el NTB16 con divisor 4 y resto 0 o 2, el octeto de más).
+6. **La cola asíncrona del EHCI** (el usb-net no la alcanza: es de velocidad
+   plena): con `usbasinc` en la línea del cargador, `usbalm.cas` recibe lo de
+   las memorias USB por ella: una memoria de alta velocidad en el EHCI, 300 K
+   leídos y escritos, iguales, y fsck.fat.
+7. El escritorio sin tarjeta PCI y con el móvil: RED.BIN al arrancar, y el
+   aviso del icono.
+
+Resultados del 25/11 (en el VPS): `SOLO=movil` 88/1 (la que faltaba, solo
+la expresión de la prueba: corregida y comprobada a mano), `SOLO=red` 78/0 y
+`SOLO=caliente` 79/0. La memoria de prueba, arrancada en QEMU con el usb-net:
+el escritorio, la red por el móvil, `RED.LOG` y `ARRANQUE.TXT` escritos.
+
+**Lo que solo se verá en el Xiaomi**: la clase de verdad (E0/01/03, casi
+seguro), el RNDIS de Android (INITIALIZE con su MaxTransferSize, varias tramas
+juntas), la alta velocidad (480 Mbit/s: EHCI con la cola asíncrona, o xHCI) y
+el DHCP del móvil (192.168.42.x). Y NCM en un móvil de verdad. La memoria de
+prueba: `Pruebas/Pendientes/Movil-USB/Anclaje-Android/`.
+## 14 tricies. El Bluetooth (BT.BIN, rama `bluetooth`, «(BLUETOOTH)»)
+
+*25/11/2026, la rama `bluetooth` (sobre `worktree-v0.1-nucleo`, la 0.8.11
+en pruebas). Carlos: «vamos de sencillo para arriba». Etapa 1 (la base: el
+HCI por USB, emparejar) y etapa 2 (los teclados y los ratones). Lo cambiado
+fuera de lo nuevo lleva la marca `(BLUETOOTH)`.*
+
+| | |
+|---|---|
+| ![La ventana del Bluetooth tras buscar](pentium/bt-buscar.png) | ![Emparejando un teclado: el código en grande](pentium/bt-codigo.png) |
+
+### Cómo se usa
+
+- Con un **adaptador Bluetooth USB** (los de dentro de los portátiles, que
+  van por USB aunque estén soldados —el Intel `8087:0A2A` de la 7265 del
+  ASUS GL553VD, el `8087:0AAA` del Monovate, el `8087:0026` del ThinkPad
+  E14—, y los de enchufar: CSR, Realtek, Broadcom, `13D3:...`), el
+  escritorio pone en marcha **`BT.BIN`** solo (también si se enchufa luego)
+  y en **Configuración** sale un icono más, **«Bluetooth»** (sin adaptador
+  no sale: el Panel de control queda como siempre). Su ventana: arriba,
+  cómo está **en texto** («Encendido: Intel 8087:0A2A», «Apagado», «Sin
+  adaptador», «No se ha podido poner en marcha», «Ocupado: poniendo en
+  marcha el adaptador»), **Encender/Apagar**, **Buscar aparatos** (10 s,
+  Bluetooth clásico y BLE a la vez), la lista (los emparejados primero;
+  cada uno con su nombre, lo que es —teclado, ratón, teléfono...— y
+  «emparejado, conectado», «sin emparejar; visto ahora (-55 dBm)»...; el
+  elegido, con un borde y una flecha, no solo de otro color),
+  **Emparejar**, **Conectar**, **Olvidar** y **Cerrar**. Con el teclado:
+  las flechas, Intro, Supr, B y Esc.
+- **Emparejar**: el aparato, en su modo de emparejar. Un **teclado**: sale
+  el código **en grande**, «Escriba este código en el teclado y pulse
+  Intro», con «Tecleadas: 3 de 6» (y las cifras ya tecleadas, en verde y
+  subrayadas); un **ratón**: nada (Just Works); un teléfono: «¿Sale este
+  mismo número en el otro aparato?» con **Sí** y **No**; un teclado de
+  antes de Bluetooth 2.1: el PIN a teclear en él. Luego, «BIEN:
+  emparejado» o «NO se ha podido emparejar» y por qué («no se ha aceptado
+  el código», «no contesta (¿está en modo de emparejar?)»...). **Emparejar
+  y olvidar, solo un administrador** (lo dice el núcleo al pasar el
+  pedido, no el programa; sin usuarios, todos).
+- Los emparejados **se reconectan solos al arrancar** (se les llama uno a
+  uno; y si se despiertan ellos —una tecla—, se les deja entrar) y van
+  como los USB: lo tecleado, a la consola (el teclado español, las
+  repeticiones...), y el ratón, al puntero (con la rueda).
+- En la Consola, **`BT`** (cómo está y la lista), `BT /BUSCAR`, `BT
+  /EMPAREJAR n` (el número de la lista o la dirección), `BT /CONECTAR n`,
+  `BT /OLVIDAR n`, `BT /ENCENDER`, `BT /APAGAR`, `BT /VENTANA`, `BT /?`.
+- El **Administrador de dispositivos** dice que el adaptador lo lleva
+  `BT.BIN`, con lo que dice el servicio: «Bluetooth: encendido; 2
+  emparejados, 1 conectados (teclados: 1, ratones: 0)».
+
+### Cómo está hecho
+
+```
+  BT /VENTANA, BT (ventana.c)        el teclado y el ratón (consola, puntero)
+        │ 246 (el pedido; el núcleo         ▲  usbhid.cas: lo mismo que los USB
+        ▼  dice si es administrador)        │  (hiddesc.cas para los descriptores)
+  el núcleo: usbbt.cas ──────────────────────┤ 244 (alta, informe, baja)
+        │ 247/248 (el buzón)   ▲ 241-243     │
+        ▼                      │ (el USB)    │
+  BT.BIN (anillo 3, C): servicio.c  BT.LOG, BT.INI/BT.LLV, el bucle
+     hci.c    arrancar, buscar, conectar, SSP y el PIN, las claves
+     l2cap.c  L2CAP (modo básico), el cliente SDP, HID (PSM 0x11 y 0x13)
+     intel.c  los Intel: la versión, el parche (ROM), el firmware (cargador)
+     claves.c BT.INI (las claves, con XChaCha20-Poly1305 de Monocypher)
+        │ 242: órdenes por el extremo 0 (petición de clase 0x20), ACL por
+        ▼ el de granel; 243: lo que llega por el de interrupción y el de entrada
+  el adaptador (la clase USB E0/01/01)
+```
+
+**En el núcleo solo está el transporte** (`usbbt.cas`, unas 450 líneas),
+como con la red y el sonido: un fallo de la pila acaba con `BT.BIN`, no con
+el sistema. Busca entre lo enumerado (y lo que se enchufa: `usbcal.cas`)
+las interfaces **E0/01/01** con un extremo de interrupción de entrada y dos
+a granel; abre tuberías para los dos de entrada (`tubo_abre`: en el xHCI
+valen para los de granel; con EHCI y UHCI van por la lista periódica: sin
+probar con un adaptador) y guarda lo que llega, en trozos de 64 octetos
+tal cual, en una cola de 16 K; los junta `BT.BIN` (por el largo de cada
+suceso y de cada paquete ACL, como `btusb_recv_intr`/`_bulk`). Las
+llamadas:
+
+| EAX | Quién | Qué | Devuelve |
+|---|---|---|---|
+| 240 | `BT.BIN` | apuntarse (por su sello, `SELLO_BT`: el de la carpeta del sistema) | 0, `EN_USO`, `NO_VALE` |
+| 241 | `BT.BIN` | el adaptador EBX: un `Bt_info` a ECX (VID, PID, el aparato, `cambios`) | cuántos hay |
+| 242 | `BT.BIN` | mandar: EBX 1 una orden (extremo 0), 2 ACL (granel), 3 una orden por el granel (los Intel en su cargador); ECX, EDX los octetos (hasta 1024) | los mandados |
+| 243 | `BT.BIN` | recibir lo siguiente, a EBX (caben ECX); si no hay, esperar EDX tics (con el bit 31, cediendo el procesador en vez de dormir) | n \| de << 16 (1 interrupción, 2 granel); 0; `NO_HAY` sin adaptador |
+| 244 | `BT.BIN` | los teclados y ratones: EBX = op (1 alta, 2 informe, 3 baja) \| ranura << 8 \| clase << 16 (1 teclado, 2 ratón); ECX, EDX el descriptor o el informe | 0 |
+| 245 | `BT.BIN` | cómo está (EBX: 0 nada, 1 sin adaptador, 2 apagado, 3 encendido, 4 fallo) y un texto (ECX, hasta 80): el Administrador de dispositivos | 0 |
+| 246 | cualquiera | pedir al servicio: EBX un `bt_pedido` (hasta 256), ECX y EDX la respuesta (hasta 2048). De uno en uno, hasta 10 s | los octetos; `NO_HAY`; `EN_USO` (ocupado: poniendo en marcha el adaptador) |
+| 247 | `BT.BIN` | el pedido siguiente (con la primera palabra puesta por el núcleo: 1 si quien pide es administrador) | su largo, o 0 |
+| 248 | `BT.BIN` | contestarlo | 0 |
+
+`usbhid.cas` lleva los teclados y ratones Bluetooth en su misma tabla (la
+ficha con `bt`, sin tubería): el teclado con el protocolo de arranque (los
+8 octetos de siempre: `informe_teclado`), el ratón con el de arranque o con
+su descriptor (`hiddesc.cas`, como los ratones USB y los touchpads I2C); al
+irse (o acabarse `BT.BIN`, o desenchufarse el adaptador) se sueltan las
+teclas y los botones. `permisos.cas`: `SELLO_BT` (26), `BT.BIN` servicio;
+`BT.INI` y `BT.LLV`, secretos que solo escribe y lee él; `BT.LOG`, suyo.
+`usuario.cas` lo pone en marcha (`mira_bt` cada segundo desde el
+escritorio; `lanza_bt` cuando alguien pide algo con la 246) y no dos veces
+seguidas; con **`sinbt`** en la línea del cargador, nada.
+
+**La pila** (en C; de BlueZ y Linux, los hechos, cada uno con su función de
+Linux 6.6; el código, nuestro):
+
+- **Arrancar** (`bt_arranca`, el orden de `hci_init1..4_sync`): lo del
+  fabricante (abajo), `HCI_Reset`, la versión, la dirección, lo que sabe
+  (LMP features: SSP, EIR, la señal, BLE), los búferes ACL, la máscara de
+  sucesos (la de `hci_setup_event_mask`), SSP encendido, la búsqueda con
+  EIR, la clase (un portátil), el nombre (el del equipo), 5,12 s para
+  conectar, la política (cambiar de papel y «sniff») y lo de BLE. Encender
+  es dejar que se conecten (Write_Scan_Enable 2: no se deja ver).
+- **Buscar**: Inquiry (GIAC, 10,24 s) y el escaneo BLE activo a la vez; los
+  nombres, del EIR o preguntados luego (Remote_Name_Request, de uno en
+  uno); de lo BLE, el nombre, la apariencia y si anuncia HID (0x1812).
+- **Emparejar** (el orden de BlueZ): Create_Connection,
+  Authentication_Requested; sin clave, IO Capability «pantalla y Sí/No» con
+  MITM si se puede: el teclado (solo teclado) da **Passkey Entry** (User
+  Passkey Notification: el código en grande; las Keypress Notification, las
+  tecleadas), el ratón (nada) **Just Works** (se acepta solo), un teléfono
+  la **comparación numérica** (Sí/No); los de antes de 2.1, el **PIN** (un
+  teclado, al azar y tecleado en él; lo demás, «0000»). La clave (Link Key
+  Notification) se guarda; luego se cifra (Set_Connection_Encryption).
+- **L2CAP** (modo básico, MTU 672): las señales (conectar, configurar,
+  desconectar, eco, información), los canales que pedimos y los que pide el
+  aparato (si aún no hay cifrado: «pendiente», y «sí» al cifrar, como
+  BlueZ). **SDP**: ServiceSearchAttributeRequest del servicio HID (0x1124)
+  con sus continuaciones: el descriptor (0x0206) y si tiene el protocolo de
+  arranque (0x020E). **HID**: el canal de control (0x11) y el de
+  interrupción (0x13); SET_PROTOCOL: el de arranque (teclados, y ratones
+  que lo tienen) o el de informes con su descriptor; los informes (0xA1)
+  al núcleo. Olvidar manda VIRTUAL_CABLE_UNPLUG.
+- **Reconectar**: al arrancar, los emparejados HID de uno en uno (si no
+  contestan, a los 5 s el siguiente); y el que llega solo (Connection
+  Request de uno emparejado) se acepta, con su clave (Link Key Request).
+  Uno que no está emparejado, no.
+- **Los Intel** (`intel.c`, `btintel_setup_combined` en lo mínimo): la
+  versión (0xFC05, la forma de antes, que vale hasta la familia 0x14). Los
+  de **ROM** (familias 0x07 y 0x08: **el 8087:0A2A del ASUS**) funcionan sin
+  nada; si está su parche (`ibt-hw-37.8.10-fw-1.10.3.11.e.bseq` y así), se
+  pone en el modo de fabricante (0xFC11) orden a orden, comprobando cada
+  respuesta, y si algo no cuadra se sale sin él. Los de **cargador** (0x0B,
+  0x0C, 0x11 **JfP —el 0AAA—**, 0x12, 0x13 **HrP —el 0026—**, 0x14): si ya
+  tienen su firmware puesto (0x23), nada; si no, los parámetros de
+  arranque (0xFC0D), su firmware **`ibt-<familia>-<rev>-<rev>.sfi`** (en el
+  0AAA, `ibt-17-16-1.sfi`; en el 0026, `ibt-19-0-4.sfi` o el que diga), la
+  cabecera RSA (128 + 256 + 256), lo demás en trozos múltiplos de 4 (la
+  0xFC09, **por el extremo a granel** mientras está en el cargador, y sus
+  sucesos llegan también por ahí), el suceso del resultado, 0xFC01 con la
+  dirección de arranque (de su orden 0xFC0E) y el aviso de que ha
+  arrancado; luego su `.ddc` (0xFC8B) si está. Los firmwares de Intel **no
+  van con el sistema** (no son libres): se buscan en `\HISPA\FIRMWARE`,
+  `\FIRMWARE` de la unidad del sistema y `\FIRMWARE` de cada unidad, y si
+  falta, `BT.LOG` dice cuál, dónde ha mirado y de dónde bajarlo. Los AX200
+  y siguientes (la versión en TLV: 0029, 0032, 0033...) aún no.
+- **`BT.INI`** (`claves.c`): `Encendido=SI|NO`, `Registro=TODO` (las órdenes
+  y los sucesos, sin su contenido, a `BT.LOG`), y por aparato una línea
+  `Aparato=` (la dirección, la clase, lo de HID, el nombre y la clave **cifrada
+  y firmada** con XChaCha20-Poly1305 —llave sacada de `BT.LLV`, la dirección
+  como dato asociado—: una clave cambiada o de otro equipo no se usa) y
+  `Descriptor=`, con un comentario delante con el nombre a la vista. Como
+  `WIFI.INI`: protege de quien vea solo `BT.INI`, no de quien tenga el disco.
+- **`BT.LOG`** (en `\HISPA` o la raíz de la memoria): nuevo en cada
+  arranque, escrito y cerrado en cada línea el primer minuto; **sin claves
+  ni códigos** y con las direcciones recortadas a sus dos últimos octetos
+  (`xx:xx:xx:xx:3F:21`); si no arranca, un «DIAGNOSTICO».
+
+### El paquete «bluetoot»
+
+Del sistema (`tools/hpq.py`; 8 letras, como `tailscal` y `accesori`) 0.1:
+`BT.BIN` (unos 85 K; 1,5 MB de variables para el firmware de Intel) y
+`BT.TXT` (lo que es y las licencias, con la GPL-2.0 entera). Pide la base
+con las llamadas 240 a 248 (`VERSION_BT`: hoy la 0.8.11; al juntar la rama,
+la que salga con ella). En la memoria USB y el CD, como módulo, y al
+instalar, a `\HISPA`.
+
+### Probarlo
+
+QEMU **ya no tiene `-device usb-bt-dongle`** (lo quitó en la 5.0 con todo
+su Bluetooth: el de aquí es la 8.2), así que:
+
+- **`build/bt_prueba`** (`tests/bt/prueba.c`): la pila contra
+  **`tests/bt/modelo.c`**, un controlador HCI de mentira con cinco aparatos
+  (un teclado SSP de solo teclado, un ratón Just Works sin protocolo de
+  arranque, un teléfono de comparación numérica, un teclado antiguo de PIN y
+  un ratón BLE): buscar, los nombres, emparejar cada uno (y mal: el código
+  equivocado, el «No», uno que no contesta), SDP en dos trozos, HID, lo
+  tecleado y lo movido, `BT.INI` (y uno cambiado a mano, y con otra
+  `BT.LLV`), apagar y arrancar otra vez (el teclado que se conecta solo
+  antes de cifrar, el ratón al que se llama), olvidar; el 0A2A sin parche y
+  con uno; el 0AAA sin firmware y con uno de mentira (llega entero, por el
+  granel, con la clase de cada trozo, y arranca con la dirección de su
+  0xFC0E). 57 comprobaciones. El modelo cuenta lo que el anfitrión hace mal.
+- **`build/usbredir_bt PUERTO`** (`tests/bt/usbredir_bt.c`): el mismo modelo
+  **enchufado a QEMU como aparato USB** por `usb-redir` (el protocolo de
+  usbredir), con «una persona» que teclea el código de emparejar, luego
+  «hola» e Intro, y mueve el ratón:
+
+```
+make build/usbredir_bt
+build/usbredir_bt 47123 --estado /tmp/claves --teclea 'hola\n' &
+castel/nucleo32/disco.sh /tmp/d.img 16 bt
+QEMU_MAS="-device qemu-xhci,id=x -chardev socket,id=bt,host=127.0.0.1,port=47123 -device usb-redir,chardev=bt,bus=x.0" \
+  MEMORIA=64 ESCRIBE=1 DISCO=/tmp/d.img ARRANQUE=ordenes castel/nucleo32/probar.sh "" "bt /buscar" \
+  "bt /emparejar DE:AD:BA:BE:10:01" ":pausa 12" "bt"
+```
+
+  (`--clase intel-cargador --fw CARPETA`: el 0AAA en su cargador.)
+- `castel/pruebas.sh`, parte 56 (**`SOLO=bt`**, `pruebas_bt.sh`): lo de
+  arriba en el anfitrión, y en QEMU: el núcleo ve el adaptador y `BT.BIN` lo
+  pone en marcha; `BT /BUSCAR` (el teclado por EIR, el ratón con su nombre
+  preguntado, el BLE); emparejar el teclado (el código, no escrito en el
+  registro) y **lo que teclea llega a ORDENES, que lanza HOLA.BIN**; el ratón
+  con su descriptor (`hiddesc.cas`); `BT.INI` (secreto: ORDENES no lo lee);
+  al arrancar otra vez, los dos se reconectan y el teclado teclea; el
+  escritorio (el icono de Configuración, la ventana, buscar, emparejar con
+  el código en grande); y el 0AAA con su firmware de mentira desde
+  `C:\FIRMWARE`.
+
+Las pruebas, el 25/11 en el VPS: `bt` 18/0 (la del Intel, comprobada en la
+misma salida tras quitar el «^»: la línea va detrás del «C:\>»),
+`caliente` 79/0, `dispositivos` 85/0, `protege` 76/0, `paquetes` 108/0 (con
+18 paquetes del sistema), `panel` 108/0 (con el VPS muy cargado, sus tres de
+la hora por Internet fallan: el arranque tarda más de lo que da su margen; con
+la carga normal, bien).
+
+**Lo que solo se verá en el ASUS** (la memoria
+`Pruebas/Pendientes/ASUS-GL553V/Bluetooth/`): el 0A2A de verdad (su
+versión, si contesta por el extremo 0 y el de interrupción, el reset), un
+teclado y un ratón de verdad (sus capacidades al emparejar, su SDP, el
+protocolo de arranque). Sin probar: el 0AAA y el 0026 con su firmware de
+verdad (en QEMU, cargar uno de mentira de 33 K tarda unos 20 s: el de
+verdad, de unos 600 K, irá más rápido en el USB de verdad, pero hay que
+medirlo), los adaptadores por EHCI y UHCI, Realtek (sin su firmware
+`rtl_bt`, con el de su ROM) y los clones de CSR.
+
+### El Bluetooth de la UART: la RTL8723BS del Acer One 10 («(BT-UART)», 0.8.16, rama `acer-bluetooth`)
+
+Carlos: «el Bluetooth será lo que más use en la tableta Acer». La Realtek
+RTL8723BS lleva el Wi-Fi por SDIO y el Bluetooth **por la HSUART 1 de LPSS
+en modo ACPI**, no por USB, con el **HCI de 3 hilos (H5)** y el firmware de
+Realtek, como en Linux (`hci_h5.c` y `btrtl.c`). Lo que dice la DSDT del
+Acer (la del 28/11, `EQUIPO\DSDT.BIN`):
+
+- `\_SB.URT1`: `80860F0A` `_UID 1`, su zona de 4 K (la pone la BIOS en la
+  GNVS: `U10A`), la `Interrupt` 39 (nivel, baja), los `FixedDMA` 2 y 3, su
+  `_PS0` (el PSAT de su región KEYS, en `U11A + 84h`: D0) y `_STA` según
+  `L13D`. La 2 (`URT2`, `_UID 2`, IRQ 40, DMA 4/5) lleva el GPS (`BCM4752`).
+- Dentro de `URT1`, dos Bluetooth según `WIBT`: **`BTH1` `OBDA8723`** (la
+  Realtek, `WIBT = 1`) con `UartSerialBusV2` a **115200 baudios, paridad par
+  y RTS/CTS**, y tres GPIO por este orden: **GpioIo 25 de `GPO1`** (NCORE,
+  «device-wake»), **GpioIo 24 de `GPO1`** («enable») y **GpioInt 17 de
+  `GPO2`** (SUS, flanco alto: «host-wake»); y `BTH0` `BCM2E67` (Broadcom,
+  `WIBT = 2`), que en el Acer no está.
+
+Lo que se hace:
+
+- **ACPI.BIN** (`acpi/pentium/uart.c`) aprende la HSUART (su zona, BAR1,
+  IRQ, DMA, lo que escribe su `_PS0` en la memoria, 800h y 804h) y su
+  Bluetooth (velocidad, paridad, flujo y el PAD_VAL de cada GPIO, con la
+  tabla de `sdio.c`) y lo deja en **`\UART.TXT`** (`uart=`, `mem=`,
+  `espera=`, `bt=`), solo si su `_STA` dice que está.
+- **El núcleo sin ACPI** (`uartbt.cas`), con el criterio de la auditoría de
+  `\I2C.TXT`: solo de la unidad del sistema y de este equipo, solo lo
+  escribe ACPI.BIN (`permisos.cas`), la UART alineada y en la zona de un
+  aparato, `mem=` solo en su zona y la página de detrás, las patillas solo
+  PAD_VAL de la GPIO de Bay Trail, 2 s de esperas como mucho; si no, «NO se
+  escribe». Pone la DesignWare en marcha (804h suelto, 820h, 808h si no
+  tiene RTS/CTS automático), **el reloj M/N de 100 MHz** como
+  `byt_set_termios` (115200: 9216/15625 y divisor 32; 1.500.000: 24/25 y
+  divisor 4), 8E1 y el RTS/CTS automático; enciende el chip por sus
+  patillas como `h5_btrtl_open` («enable» y «device-wake» a 0, 100 ms, a 1,
+  500 ms). Sin IOAPIC ni DMA: lo que llega se recoge cuando BT.BIN pregunta
+  (con el RTS/CTS, el chip espera con la cola de 64 llena). Para
+  `usbbt.cas` es un adaptador más (`0BDA:8723`, `hc` FFh): clases 4 (los
+  octetos), 5 (la velocidad) y 6 (reiniciar el chip).
+- **BT.BIN** (`h5.c`, `rtl.c`): el H5 (SLIP, la cabecera con su suma, los
+  fiables con ventana 4 y otra vez a los 250 ms, SYNC/CONFIG y el reinicio
+  del par); la Realtek de ROM (LMP 8723h, revisión 000Bh), su ROM (FC6Dh),
+  **`rtl8723bs_fw.bin` y `rtl8723bs_config-OBDA8723.bin` de `\FIRMWARE`**
+  (de linux-firmware, carpeta `rtl_bt`: se pueden repartir con su licencia,
+  pero no son libres, así que **no van con Hispa-Pentium**), la velocidad de
+  su configuración (la de linux-firmware: **1.500.000 baudios con RTS/CTS**,
+  FC17h) y el parche de su ROM con la configuración detrás, a trozos de 252
+  (FC20h). Luego, lo de siempre (reset, buscar, emparejar, HID).
+- **La coexistencia con el Wi-Fi** (los dos van por la misma antena):
+  WIFI.BIN mira cada 2 s la DATO_BT del núcleo y, con el Bluetooth
+  encendido, reparte la antena como `HalBtc8723b1Ant.c` de Linux: la PTA
+  (948h), la tabla 0 sin nada conectado, y con un teclado o un ratón la
+  tabla 5 y el PS-TDMA 6 (H2C 60h); sin Bluetooth, la antena es del Wi-Fi
+  como hasta ahora (`radio_rtl.c`, `rtl_coex`).
+
+**Bluetooth-2 (29/11, el Acer de verdad no encontraba nada)**: el firmware
+cargaba y el Bluetooth arrancaba, pero al buscar no oía nada (ni el ratón
+BLE de Carlos), con el Wi-Fi y sin él. Faltaba lo que Linux hace desde el
+Wi-Fi al empezar con el Bluetooth (`halbtc8723b1ant_SetAntPath` con
+`bInitHwCfg`): **«BT TRx Mask on»**, el registro 3Ch de la radio del
+Bluetooth a 15h por el buzón del firmware del Wi-Fi (H2C 67h, el valor y
+luego la dirección), además de la llave de la antena (GNT_BT, 76Eh, 67h,
+39h, 974h, 944h, 930h) y el canal del Wi-Fi (H2C 66h). El Bluetooth lo
+pierde cada vez que se le reinicia por su patilla, así que WIFI.BIN lo
+manda cada vez que el Bluetooth aparece (la DATO_BT). Al buscar o
+emparejar, el Bluetooth va primero (`ActionBtInquiry`); con
+**`btantena`** en la línea del cargador, la antena fija para el Bluetooth
+(`BTC_ANT_PATH_BT`, como `IpsNotify`: 948h 280h con la antena en S1); y al
+pararse el Wi-Fi, la antena se queda para el Bluetooth. Sin WIFI.BIN nadie
+puede hacerlo (los registros son del lado del Wi-Fi, por SDIO). La
+búsqueda: 5 s de BLE solo y luego también la de siempre. BT.LOG apunta el
+resultado de cada orden, los sucesos y anuncios BLE que llegan al buscar,
+la antena (WIFI.BIN la dice al núcleo con la 249) y, de los mandos de
+juegos, su descriptor HID (todavía no van al núcleo). Memoria:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth-2/` (la entrada 5, la antena
+fija).
+
+**Bluetooth-3 y 4 (29/11, el Acer ya oye; fallaba conectar y emparejar)**:
+el ratón BLE daba 3Eh al conectar (ahora: 7,5-30 ms, 4 s de supervisión,
+1,5 s para que WIFI.BIN deje la antena fija al emparejar sin red, y otra
+vez tras un 3Eh) y luego no contestaba al SMP: **los ACL por LE iban con la
+frontera 10 («start flushable», la de BR/EDR)**; por LE es la 00, como
+Linux, con los búferes de LE Read Buffer Size (2002h). Además se contestan
+la petición de parámetros de L2CAP por LE (CID 5, 12h → 13h y 2013h), las
+preguntas a nuestro GATT (con un error), el Security Request (empareja) y
+se piden los rasgos y la versión del otro; BT.LOG apunta cada ACL por LE.
+Los anuncios: una línea por aparato y búsqueda, con su tipo (dirigido, sin
+conexión...) y cuántos. Los mandos: el SDP pide todo el rango y mira todos
+los registros (y, si no se deja recorrer, busca 0206h y 1124h a ojo); si no
+dice HID pero es un periférico, sus canales HID igual (como Linux); y van al
+núcleo como los USB (la 244 con la clase 3: `Usbhid.bt_alta_mando`; el
+informe sencillo de Switch, 3Fh, con su descriptor). **«Probar mandos»**
+(`BT /MANDO`, Configuración > Mandos de juego): cada mando del núcleo en
+vivo (botones que se rellenan, palancas, cruceta, gatillos). Con red, al
+buscar o emparejar, por turnos con el PS-TDMA 20 (con la tabla 7 sola se
+perdía la red) y, al acabar, la llave de la antena entera otra vez.
+
+**BLE (BT.BIN 0.2, `le.c`, `aes.c`)**: los ratones y teclados de bajo
+consumo, con cualquier adaptador: conectar (LE Create Connection), el SMP
+de antes (LE Legacy: el que saben todos y el único de la RTL8723BS, que es
+Bluetooth 4.0): **Just Works** con los ratones y, con un teclado, **el
+código de 6 cifras en grande para teclearlo en él**; cifrar, guardar su LTK
+(`BT.INI`, «AparatoLE=», cifrada como las de siempre), el GATT del servicio
+HID (1812h) con **el protocolo de arranque** (2A4Eh = 0; las entradas 2A22h
+y 2A33h y sus avisos) y lo que mandan, al núcleo como un teclado o ratón
+más. Los emparejados se conectan solos en cuanto se anuncian (la lista de
+aceptados del adaptador, como BlueZ).
+
+**(Bluetooth-5) El protocolo de informes por BLE, como hogp de Linux**: el
+GATT apunta en BT.LOG la tabla de características del servicio HID (asas,
+UUID y permisos), busca los descriptores de cada «Report» (2A4Dh) y de las
+entradas de arranque (CCCD 2902h, Report Reference 2908h), lee las Report
+Reference (número e «de entrada/salida/rasgos») y **el mapa de informes
+(2A4Bh) entero, con Read Blob** mientras llega lleno. Con mapa (de ratón,
+de mando, o sin entrada de arranque), **el protocolo de informes**
+(2A4Eh = 1) y los avisos de **todas** las Report de entrada; al núcleo, con
+su mapa, y cada informe con su número delante (ejes de 16 bits, rueda...);
+sin mapa, el de arranque como antes. Las 20 primeras notificaciones, a
+BT.LOG (asa y octetos). (El «BT5.0 Mouse» del Acer no mandaba nada por la
+entrada de arranque.)
+
+**(Bluetooth-5) Los mandos que vuelven**: nada corta un aparato emparejado y
+cifrado por «quedarse a medias» (era el corte del mando a los 77 s, motivo
+16h: lo cortaba BT.BIN a los 25 s de no llegar a «listo»); en cuanto manda
+informes por su canal de interrupciones, está listo. Si se conecta él (se
+despierta) y en 1 s no abre sus canales HID, **se abren desde aquí** (como
+una consola); si los pedimos los dos a la vez, vale el suyo y el nuestro se
+cierra. BT.LOG apunta cada señal L2CAP que llega. «Es un mando» se vuelve a
+saber de su descriptor o su clase al volver de BT.INI. El núcleo pone
+057E:2009 al del informe 3Fh de Switch y «Probar mandos» escribe el nombre
+de cada botón conocido (B, A, Y, X, L, R, ZL, ZR, -, +, palancas, Home,
+Captura; y los del DualShock 4) y llena del todo las barras de los gatillos
+digitales (ZL, ZR). Buscando sin red, la antena fija para el Bluetooth
+(con un mando conectado y la antena por turnos no llegaba ni un anuncio
+BLE); BT.LOG dice el estado y si la antena está fija de verdad (bit 8 de la
+249, desde WIFI.BIN).
+
+Probarlo: `castel/pruebas.sh`, **parte 64 (`SOLO=btuart`,
+`pruebas_btuart.sh`)**: `build/bt_prueba` con la RTL8723BS de mentira
+(`tests/bt/h5_sim.c`: el H5, la velocidad, el firmware de mentira
+comprobado octeto a octeto, paquetes perdidos) y los BLE del modelo;
+acpi_sim con `tests/acpi/acer-bt.asl` (de la DSDT de verdad); QEMU con
+ACPI (`\UART.TXT`) y sin ACPI con **`btserie=2F8`** (la UART es el COM2,
+que va a `build/uart_bt`, la RTL8723BS de mentira con el modelo detrás):
+firmware, buscar, emparejar el ratón, el teclado (lo que teclea llega a la
+consola) y el ratón BLE; y un `\UART.TXT` malo. La memoria de prueba:
+`Pruebas/Pendientes/Acer-One-10/Bluetooth/`.
+
+**(MANDOS-1) «Probar mandos» con dibujo y «Configurar mando»**
+(`bt/mando.c`, `amandos.cas`, `usbhid.cas`): la ventana enseña el mando en
+un dibujo nuestro, con tres a elegir: «estilo PlayStation» (cruz, círculo,
+cuadrado y triángulo; L1, R1, L2, R2; Share y Options; las palancas a la
+misma altura), «estilo Xbox» (A, B, X, Y; LB, RB, LT, RT; View y Menu; la
+palanca izquierda arriba y la cruceta abajo) y «sencillo» (la cruceta y
+botones numerados, sin palancas ni gatillos). Lo pulsado se rellena oscuro
+con el borde grueso (no solo el color). El asistente: primero una pantalla
+de casillas grandes (con la palomita o la X) de lo que tiene el mando
+(cruceta, L y R, gatillos, los del centro, Home, palancas 0/1/2) y luego un
+paso por control con su nombre según el dibujo («Pulse ARRIBA en la
+cruceta», «Pulse el Triángulo (el de arriba)», «Mueva la palanca izquierda
+hacia la DERECHA», «Hunda la palanca derecha»...): lo pedido parpadea con
+un recuadro grueso en el dibujo; al tocarlo, se tacha en la lista, se marca
+en el dibujo y se pasa solo al siguiente. «Saltar», «Mi mando no tiene más»
+(acaba y guarda; lo que falta, «no tiene»), «Volver a empezar» y «Qué
+tiene». Se guarda (la 250, 8: solo BT.BIN o el administrador) en
+`\HISPA\MANDOS.INI` (la escribe el núcleo; por VID:PID, o por la dirección
+en Bluetooth: BT.BIN se la dice al núcleo con la 244, 4) y el núcleo la
+aplica a ese mando desde entonces: los juegos ven los botones siempre en el
+orden de dentro, tipo Xbox (A, B, X, Y, LB, RB, LT, RT, View, Menu, L3, R3,
+Home, Captura; X/Y y Rx/Ry las palancas, Z y Rz los gatillos). El DualShock
+4 y el mando de Switch (también el 3Fh por Bluetooth) vienen configurados
+de fábrica; la 250, 6 da el mando tal cual y la 250, 7 su configuración.
+BT.LOG: los ACL por BLE y los «aviso de...» (GATT), solo los 20 primeros
+de cada enlace y luego cuántos cada 10 s; las desconexiones que corta este
+equipo dicen por qué («Desconectado de ...: lo ha pedido el usuario
+(olvidarlo)», al apagar el Bluetooth o al olvidar: el 16h que se ha pedido
+no es un fallo). El ratón BLE del Acer («BT5.0 Mouse»: 5 botones, X e Y de
+12 bits con signo juntas en 3 octetos, la rueda) está en el modelo, en QEMU
+y en la prueba del analizador (`nucleo32/i2chid/reales.txt`, con lo que
+mandaba de verdad: `00 01F0FF` +1/−1, `00 02E0FF` +2/−2, `00 FFAFFF`
+−1/−6). La batería por I2C: las dos lecturas (la carga
+llena y la DesignCapacity) a ARRANQUE.TXT cada vez que cambian.
+
+### Lo que falta
+
+- LE Secure Connections; un MTU mayor que 23 para el GATT.
+- Los mandos XInput por USB (el núcleo aún no los lleva: no son HID).
+- Los Intel de la versión en TLV (AX200, AX210/211...); el sonido (A2DP,
+  con SBC: AVDTP y la mezcla del sonido del sistema), los mandos; las luces
+  del teclado por Bluetooth (SET_REPORT por el canal de control).
+- El Bluetooth de la UART: la interrupción (la 39 del IOAPIC) y el DMA de
+  LPSS; dormir el chip («device-wake» a 0) y despertarlo por «host-wake».
+- Un icono en la bandeja.
+
+## 14 duotricies. Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (rama pentium-consolas, «(CONSOLAS)»)
+
+*29/11/2026. Carlos: «Añade Nes y System a Pentium».* Los dos emuladores de
+Hispa-386 (docs/HISPANES.md y docs/HISPASMS.md), que en Pentium solo corrían
+como módulos de Hispa Ventanas en HVPRUN (sin mandos), son ahora **programas
+nativos en C**: `HISPANES.BIN` e `HISPASMS.BIN`, en Inicio › Todos los programas
+› Juegos, cada uno con su icono (un mando dibujado aquí, sin marcas). Lo que
+cuenta: **los mandos del núcleo** (USB y Bluetooth, la 250, 5), con el Pro
+Controller de Carlos por Bluetooth (el informe 3Fh de Switch).
+
+### Cómo está hecho (`castel/nucleo32/consolas/`)
+
+- **Las consolas**, traducidas a C de nuestro ensamblador de 386, sin llamadas al
+  sistema ni malloc (se compilan igual para Pentium y como programa de Linux):
+  `nes.c` (el 6502 con sus ciclos y las no oficiales, la imagen por líneas con el
+  objeto 0 en su punto, el sonido entero, los cartuchos 0, 1, 2, 3, 4, 7 y 66) y
+  `z80.c` + `psg.c` + `sms.c` (el Z80 entero, el VDP en modo 4 y los del TMS9918,
+  el SN76489, los mapeadores de Sega y de Codemasters, PAL). Las dos con la
+  interfaz de `consola.h` (cargar, reiniciar, un cuadro con los botones, la
+  imagen en 32 bits, las muestras a la frecuencia que se pida, la RAM con pila).
+  Son **las mismas, instrucción a instrucción**: la traza de cada instrucción
+  (registros, banderas y tiempo) y la memoria de Cometas, CPUTEST y las MAPTEST
+  son las del núcleo de 386, y las imágenes de Cometas y de Buzo, las guardadas
+  punto por punto. (Una diferencia: el ruido del PSG de 386 sale siempre a la
+  velocidad más rápida por un `shl ecx, cl` con ECX = 20h en
+  `programas/comun/psg.inc`; en C está bien. Queda por arreglar en 386.)
+- **La ventana** (`frontal.c`, compilado dos veces: `-DNES` y `-DSMS`), sobre el
+  marco de los juegos (`../juegos/juego.c`, que gana `jg_ventana`, `jg_lienzo` y
+  `de437` en `dibujo.c`), con su propio bucle:
+  - **empieza en pausa** (corre un segundo y «En pausa»: cualquier tecla, un clic
+    en la imagen o un botón del mando siguen; P, o Home/PS en el mando, para y
+    sigue) y **se para sola y callada** cuando el teclado no es suyo (la 182, 7:
+    un menú abierto, un diálogo, otra ventana);
+  - **la imagen a escala entera** (Ver › Tamaño x1 a x4; F11, pantalla completa
+    con la mayor que quepa, centrada; Esc vuelve), subida entera en cada cuadro y
+    compuesta justo tras el retrazo (la 250, 2, con «componer»): **sin
+    parpadeos**. Con un retrazo de verdad a menos de un 1,5 % de la consola, un
+    cuadro por refresco y el sonido a la par; si no (por UEFI, el Acer), por el
+    reloj de microsegundos (la 250, 0): 60,099 cuadros por segundo la NES; 59,922
+    la Master System, o 49,701 en PAL (Ver › PAL);
+  - **el sonido**, un canal del servicio de sonido a 44.100 Hz, siempre unos
+    60 ms por delante, sin esperar nunca; parado, la cola se vacía;
+  - **el teclado** por la 181 (las pulsadas de verdad), con los nombres del
+    teclado español (la Ñ, la Ç, «Mayús»...) y **elegibles**: Mandos › Teclas y
+    botones del mando (clic en una y pulsar la nueva);
+  - **los mandos** (la 250, 5; con dos, el segundo es el jugador 2): la cruceta o
+    la palanca izquierda; los botones según el mando (por su sitio: el de abajo
+    y el de la izquierda hacen de B / botón 1, el de la derecha y el de arriba de
+    A / botón 2): el **Pro Controller** (057E:2009, B/Y, A/X, «-» Select, «+»
+    Start, Home pausa), el **DualShock 4** (Cruz/Cuadrado, Círculo/Triángulo,
+    Share, Options, PS) y cualquier otro como en Hispa-386 (los botones 1 a 4);
+    elegibles también, por mando (`Mando057E2009=` en los ajustes). Como se
+    leen por la API del núcleo, lo que haga el asistente «Configurar mando» con
+    `\HISPA\MANDOS.INI` les llegará solo;
+  - **Abrir cartucho** (Ctrl+O): un diálogo propio con **las unidades** arriba
+    (C:, D:, la memoria USB...), las carpetas y los `.NES` (`.SMS` y `.SG`), con
+    sus nombres largos; empieza en la última carpeta (`Carpeta=` de los ajustes)
+    o en la de los cartuchos; **no hay ninguna ruta fija** (las ROM de Carlos,
+    en D:\ROMS\NES y D:\ROMS\SMS, se buscan desde ahí);
+  - **los .SAV** al lado del cartucho, dos segundos tras el último cambio (o a
+    los treinta), al cambiar de cartucho y al cerrar; si allí no se puede
+    escribir (la zona protegida: Cometas en `\HISPA\JUEGOS\NES`), en la
+    carpeta de ajustes del usuario;
+  - **los ajustes**, `HISPANES.INI` e `HISPASMS.INI` en `\AJUSTES\JUEGOS` (o la
+    carpeta del usuario), como los récords de los juegos.
+- **Los cartuchos nuestros**: Cometas (`HISPA1.NES`), Buzo (`BUZO.SMS`) y dos
+  nuevos, **`MANDOS.NES`** y **`MANDOS.SMS`** (`prueba/mandos_nes.s` y
+  `mandos_sms.s`): pintan los mandos de la consola y cada botón pulsado sale en
+  blanco (para ver que el mando llega; las pruebas comparan su imagen).
+- Para las pruebas: `/GUION=ruta` (los botones por cuadros, sin pausa; «N
+  suma» dice el CRC32 de la imagen y «N para» la deja quieta y dice dónde está
+  en la pantalla), F12 (el estado por el puerto serie), `/MIRA=dir,...` (la RAM
+  de la consola en el estado), `/MUDO`, `/X1`...`/X4`, `/COMPLETA`, `/RELOJ`.
+
+### Hispa-Spectrum (`HISPAZX.BIN`): el ZX Spectrum 48K y 128K
+
+Nuevo, escrito aquí desde la documentación pública del ordenador (el mapa de
+la memoria y de los puertos, la ULA y su temporización) y de los formatos
+públicos de sus archivos; el procesador es el Z80 de Hispa-System (`z80.c`).
+`zx.c` + `ay.c` (el AY-3-8912, desde su hoja de datos), con la interfaz de
+`consola.h`, y el mismo `frontal.c` con `-DZX`:
+
+- **48K y 128K**: 312 líneas de 224 ciclos (o 311 de 228), la interrupción al
+  principio del cuadro; la paginación de 7FFDh (banco en C000h, la pantalla
+  del banco 5 o 7, la ROM 0 o 1 y el cerrojo); el **AY** por FFFDh y BFFDh;
+  el **borde** por líneas; el altavoz (EAR y MIC). **La contención de la
+  ULA**: en las 192 líneas de la imagen, los primeros 128 ciclos de cada
+  una, un acceso a la memoria lenta (4000h-7FFFh, y en el 128K los bancos
+  impares en C000h) o a un puerto de la ULA espera 6, 5, 4, 3, 2, 1, 0, 0
+  según el ciclo, desde el 14.335 (o 14.361). `z80.c` gana para ello
+  `z80_lento[]` y `z80_contiende` (en Hispa-System, todo a cero: las trazas
+  siguen siendo las de 386). El momento de cada acceso dentro de la
+  instrucción se estima (el código en su ciclo 0; los demás, de 3 en 3).
+- **Los archivos**: `.Z80` (versiones 1, 2 y 3, comprimidos o no), `.SNA` (48K
+  y 128K), y las cintas `.TAP` y `.TZX` (los bloques de datos; las demás
+  piezas del TZX se saltan) con **carga rápida**: una trampa en LD-BYTES
+  (0556h de la ROM del BASIC) copia cada bloque de una vez (`z80_trampa` en
+  `z80.c`); al poner la cinta se teclea solo `LOAD ""` (48K) o Intro (el
+  cargador del 128K).
+- **Las ROM de Sinclair/Amstrad NO van** en el proyecto ni en el paquete. La
+  primera vez se piden (un aviso y el diálogo de abrir, que busca `.ROM`):
+  vale la carpeta de la elegida, con `48.rom` y `128-0.rom` + `128-1.rom` (o
+  `128.rom` de 32 KB); se recuerda (`Roms=` en `HISPAZX.INI`; Archivo › Dónde
+  están las ROM). Sin ROM, el programa lo dice y no se cuelga. No hay ROM
+  libre de recambio: no se ha encontrado ninguna con una licencia clara y
+  compatible con la GPL.
+- **El teclado del Spectrum sobre el español**: cada letra y número en su
+  sitio, Mayús = CAPS SHIFT, Control (y Alt Gr) = SYMBOL SHIFT; Retroceso,
+  las flechas, «,» «.» «-» «+» con lo que piden. **F1**, una ventanita con
+  las 40 teclas y lo que se pulsa para cada una. Por eso aquí la pausa es
+  **F5** y abrir, **F3** (la P y Ctrl+O son del Spectrum).
+- **El mando como joystick**: Kempston (puerto 1Fh), Sinclair 1 (6 a 0) o de
+  cursores (5 a 8 y 0), en Mandos, **guardado por programa**
+  (`JoyNOMBRE.Z80=` en los ajustes). Los botones, como en las otras (la
+  250, 5; `\HISPA\MANDOS.INI` les llega igual).
+- Archivo › Encender un 48K o un 128K: el BASIC de la ROM del usuario.
+- Los programas nuestros, para probar sin nada comercial: `prueba/zx_prueba48.s`
+  y `zx_prueba128.s` (con `zx_comun.s`: una casilla que se mueve con O y P, el
+  Kempston y los joysticks de teclas; el fuego cambia el borde; el de 128K
+  mira los ocho bancos y suena por el AY), `zx_tiempo.s` (la contención) y
+  dos ROM **FALSAS** de prueba, `zx_rom.s` y `zx_rom0.s` (sin BASIC: la
+  interrupción, un LD-BYTES que falla y un cargador de cinta), solo para las
+  pruebas. `prueba/zx_haz.py` los empaqueta en `.Z80` (1, 2 y 3), `.SNA`,
+  `.TAP` y `.TZX`.
+
+### El paquete «consolas» 1.0
+
+Tipo juegos, sin firmar: `\HISPA\JUEGOS\HISPANES.BIN`, `HISPASMS.BIN` e
+`HISPAZX.BIN`, los cartuchos en `\HISPA\JUEGOS\NES` y `SMS`, `PRUEBA48.Z80` y
+`PRUEB128.Z80` en `\HISPA\JUEGOS\ZX` (ninguna ROM), los accesos e iconos en
+`\HISPA\MENU` y `\HISPA\JUEGOS\CONSOLAS.TXT` (`consolas/LEEME.txt`).
+`consolas/paquete.sh SALIDA`. En una memoria de prueba: `CONSOLAS=1
+nucleo32/usb.sh` (en `\JUEGOS` y `\MENU`).
+
+### Probarlo
+
+`SOLO=consolas castel/pruebas.sh` (la parte 66, `castel/pruebas_consolas.sh`): en
+el anfitrión, con ASan y UBSan, `prueba/nes_pruebas.sh` y `prueba/sms_pruebas.sh`
+(CPUTEST, las MAPTEST, la traza de 386, nestest si está bajado; la prueba nuestra
+del Z80 `prueba/z80_prueba.s` con sus 78 sumas, que son las del Z80 de 386,
+VDPTEST, TMSTEST, MAPTEST, zexdoc y zexall si están; Cometas y Buzo punto por
+punto; el sonido; PAL); hacer.sh y el paquete; y en QEMU: el menú Inicio con
+los dos y sus iconos; Cometas y Buzo con el guion de 386 (la suma de cada imagen
+es la del anfitrión y lo que se ve en la pantalla es esa imagen, punto por
+punto); el sonido por la tarjeta sin cortes; un DualShock 4 de mentira
+(`tests/tools/usbmando.py`) con MANDOS.NES, MANDOS.SMS y la nave de Cometas; la
+pausa sola con un menú; Abrir cartucho; la Ñ como tecla de A; F11; el .SAV; y
+sin el servicio de sonido. Hispa-Spectrum: en el anfitrión,
+`prueba/zx_pruebas.sh` (los formatos dan la misma imagen, los ocho bancos, el
+teclado y los tres joysticks, la duración del cuadro y la contención con
+`zx_tiempo.s`, el altavoz y el AY, los errores en español, ninguna `.rom` en
+el proyecto); en QEMU, con las ROM falsas: la primera vez pide las ROM (el
+aviso y el diálogo) y las recuerda, la P del teclado español mueve la casilla,
+F1, PRUEB128.Z80 con el guion (las sumas del anfitrión y la pantalla punto
+por punto), el AY por la tarjeta sin cortes, el DualShock 4 de mentira como
+Kempston y el joystick guardado por programa.
+
+### Lo que falta
+
+- Probarlo en el Acer One 10 con el Pro Controller por Bluetooth (la memoria
+  `Pruebas/Pendientes/Acer-One-10/Consolas-1/`), y Hispa-Spectrum con las ROM
+  y los `.z80` de Carlos (Yie Ar Kung-Fu, 128K).
+- Hispa-Spectrum: la carga de las cintas «a la antigua» (los pulsos, para
+  los cargadores protegidos que no pasan por LD-BYTES); el +2A/+3; el bus
+  flotante; guardar instantáneas.
+- Abrir un `.NES` o `.SMS` con dos clics desde Mi equipo (la asociación).
+- Guardar el estado en cualquier momento; más cartuchos de NES (9, 10, 11, 71);
+  la Game Gear.
+
+## 14 untricies. Una sola ventana, el tope y PAQUETES de uno en uno (rama ventana-unica, «(VENTANA-ÚNICA)»)
+
+Carlos, en la tableta (Acer One 10), el 27/11/2026: «He abierto 20 ventanas de
+Wi-Fi y no sé cuántas de antivirus. No hay límite.» Cada clic en el icono de la
+red o en el del Escudo abría otra ventana del mismo programa, y dos ventanas
+bajando a la vez se pisaban la descarga. Lo arregla el núcleo, de forma general
+(`castel/nucleo32/unica.cas`), no cada programa:
+
+- **Una sola ventana.** Antes de lanzar (el escritorio: menú Inicio, dock,
+  bandeja, iconos, Ejecutar; y la llamada 41, la de un programa que lanza otro
+  suelto), si el programa es «de una sola ventana» y ya está abierto con esos
+  argumentos, su ventana pasa delante (y sale si estaba minimizada) y no se abre
+  otra. Si se acaba de lanzar y aún no ha hecho su ventana (15 s), tampoco: «se
+  está abriendo». Lo son el Wi-Fi (REDWIFI), la red con el túnel (TAILSCAL
+  /VENTANA), el Escudo (ESCUDO /VENTANA, con cualquier pestaña), «Programas y
+  actualizaciones» (PROGRAMA, con cualquier pestaña; ACTUALIZ, que la abre, cuenta
+  como ella), el Panel de control (uno por página: /FECHA, /RATON...), el
+  Administrador de dispositivos, el Termómetro, «Dejar entrar a Claude» (SSHD
+  /REMOTA), la Agenda del reloj, el Reloj, el volumen y Configuración de sonido,
+  el Bluetooth y los usuarios. Un paquete puede decirlo de su acceso con
+  `unica=si` en su .MNU. Un programa que se lanza a sí mismo con otros argumentos
+  (el Termómetro con /MIDE) no se para. Las formas de fondo (/BANDEJA, /VIGILAR,
+  /ARRANQUE) llevan otros argumentos: no cuentan.
+- **El tope.** Lo que sí puede tener varias (Bloc, Pluma, Mi equipo, la
+  Consola...) sigue igual, hasta 16 ventanas de programas (`TOPE_VENTANAS`;
+  el gestor tiene ahora 32 en vez de 24, para que quepan las del escritorio): la
+  siguiente da el aviso «Hay demasiadas ventanas abiertas (16). Cierre alguna
+  para abrir otra.». También si quedan menos de 4 tareas libres («Hay demasiados
+  programas en marcha») o menos de 8 MB («Queda muy poca memoria»). Desde la
+  llamada 41, el programa recibe SIN_MEMORIA y el aviso lo da el escritorio. Los
+  servicios no tienen tope.
+- **PAQUETES de uno en uno.** La llamada 239, los cerrojos con nombre del núcleo
+  (EBX = 0, tomarlo: da 0 si es suyo o el número de la tarea que lo tiene; 1,
+  soltarlo; 2, quién lo tiene; ECX, el nombre, hasta 15 letras). PAQUETES toma
+  «PAQUETES» antes de tocar nada (antes de CANCELA.TXT y de recuperar lo cortado);
+  si lo tiene otro (otra ventana, el Escudo trayendo sus firmas, ACTUALIZ
+  /BANDEJA), escribe «ya se está actualizando (lo hace la tarea N): espero a que
+  acabe...» y espera (como mucho media hora). El cerrojo es de la tarea: si se
+  acaba, aunque sea a la fuerza, deja de tenerlo (no queda un archivo de cerrojo
+  viejo). Con un núcleo de antes, PAQUETES sigue como siempre.
+
+Las pruebas: la parte 60 (`SOLO=unica`, `castel/pruebas_unica.sh`).
+
+## 14 tertricies. El modo tableta y el teclado en pantalla (rama pentium-tableta, «(TABLETA)»)
+
+Carlos, el 29/11/2026, con la Acer One 10 (una 2 en 1 con su teclado y su
+touchpad acoplables): «Con el dedo va a ser muy raro hacerlo todo y el
+teclado virtual va a ser una locura. ¿Creamos otra interfaz seleccionable
+tipo Android? El usuario decide cuál le va mejor: el teclado de la tablet y
+el touchpad, o teclado y ratón Bluetooth, o, fuera de casa y cara al
+público, el modo tableta». Es otra forma de usar el mismo sistema, de diseño
+propio (nada de Android ni de su aspecto), con los mismos programas.
+
+| | |
+|---|---|
+| ![La pantalla de inicio del modo tableta](pentium/tableta-inicio.png) | ![Los ajustes rápidos](pentium/tableta-ajustes.png) |
+| ![Abiertas: una tarjeta por programa](pentium/tableta-abiertas.png) | ![«¿Pasar a modo tableta?»](pentium/tableta-pregunta.png) |
+| ![El teclado en pantalla, con la ventana subida](pentium/tableta-teclado.png) | ![Manteniendo la a: á à ä â ª](pentium/tableta-variantes.png) |
+| ![Girada 90 grados, de pie](pentium/tableta-girada.png) | ![El teclado en pantalla, en vertical](pentium/teclado-vertical.png) |
+| ![La letra «Muy grande»](pentium/tableta-muy-grande.png) | |
+
+### La forma de uso
+
+**Configuración › «Forma de uso»** (un icono nuevo del Panel de control;
+`PANEL /FORMA`): tres botones grandes (el elegido, con su borde grueso y
+«(elegido)»):
+
+- **Escritorio**, el de siempre;
+- **Tableta**;
+- **Automático** (el de fábrica): con un teclado de verdad (el del 8042 de un
+  portátil, uno USB —el acoplable de la Acer lo es— o uno Bluetooth) y un
+  ratón o un touchpad, el escritorio; sin teclado, el cuadro grande
+  **«¿Pasar a modo tableta?»** (Sí / No, seguir en el escritorio / No volver
+  a preguntar), como en los 2 en 1. Se pregunta una vez cada vez que se quita
+  el teclado; si se pasó a tableta por eso y vuelve el teclado, se vuelve al
+  escritorio solo («Teclado conectado: el escritorio»).
+
+El cambio es **en caliente**, sin reiniciar: las ventanas pasan a pantalla
+completa y vuelven a como estaban (`Ventanas.pon_tableta`). Lo elegido se
+guarda en `PANEL.INI` (`forma_de_uso=0|1|2`, `tableta_no_preguntar=1`); y
+también desde el propio modo: «Al escritorio» de los ajustes rápidos pone la
+forma de uso en Escritorio, y «Pasar a modo tableta» del menú del tapiz, en
+Tableta. En la misma sección: el **tamaño de la letra y los iconos** del
+modo tableta (Normal, Grande, Muy grande: `tableta_letra=`) y el teclado en
+pantalla (**el corrector** y **la corrección automática**, cada uno sí o no:
+`teclado_corrector=`, `teclado_autocorrige=`). Las claves de la llamada 174:
+`AJ_FORMA` (32) a `AJ_EN_TABLETA` (37, solo leer: si va en tableta ahora).
+
+### Lo que se ve
+
+- **La pantalla de inicio**, a pantalla completa (es el tapiz: los programas
+  van por encima): los programas con **iconos grandes** en rejilla, por
+  **páginas** y agrupados como el menú Inicio (Accesorios, Oficina, Internet,
+  Multimedia, Juegos, Sistema, Seguridad, Desarrollo, Programas de Windows,
+  de terceros y Otros: una página o más por carpeta, con su nombre arriba y
+  «(2 de 3)» si tiene varias). Se pasa de página **deslizando el dedo** a los
+  lados o con las dos **flechas grandes** de los lados; abajo, un punto por
+  página (el de la de ahora, **relleno y más grande**). Tocar un icono lo abre.
+  La medida: la unidad «u» es lo corto de la pantalla por 15/136 (en una de 10
+  pulgadas, lo corto mide unos 136 mm: u = 15 mm; en la Acer, 88 puntos; a
+  800 x 600, 66); el icono mide u (Normal), 1,25 u (Grande) o 1,5 u (Muy
+  grande), y su celda, algo más, con el nombre en dos renglones.
+- **La barra de arriba**: a la izquierda, lo que se ve (el título de la
+  ventana de delante, o «Inicio»); a la derecha, el Wi-Fi (las rayitas llenas,
+  las de la señal; huecas, las demás), «BT» (y «BT (con)» con algo
+  conectado), la batería («80 %», «(carga)» con el cable, y la pila llena
+  hasta lo que queda) y la hora. **Tocarla despliega los ajustes rápidos**, en
+  botones grandes: Wi-Fi (abre su ventana), Bluetooth (la suya), **Brillo**
+  (100, 75 o 50 %: se oscurece lo que se ve; la luz de la pantalla la lleva
+  el firmware), **- Volumen** y **+ Volumen**, **Giro** (automático o
+  bloqueado, con acelerómetro), **Girar ya** (90 grados más, a mano: para
+  cuando el sensor no va; deja el giro bloqueado), **Teclado** (el teclado en
+  pantalla, aunque haya uno de verdad o no haya campo), **Configuración**,
+  **Al escritorio** y **Apagar** (que pregunta: Apagar, Reiniciar o
+  Cancelar). Lo que está puesto va **relleno de blanco, con la letra oscura,
+  un borde amarillo grueso y su texto** («Conectado», «Automático», «A la
+  vista»): no solo el color.
+- **La barra de abajo**, fija, con tres botones grandes (dibujo y nombre;
+  desde Tableta-2, cuatro: también «Teclado»):
+  **Atrás** (cierra lo de encima: los ajustes, las abiertas, el teclado en
+  pantalla, un menú; si no, pide cerrar la ventana de delante —el programa
+  puede preguntar si guarda—; y en la pantalla de inicio, a la primera
+  página), **Inicio** (recoge todas las ventanas: la pantalla de inicio; el
+  logo del teclado hace lo mismo) y **Abiertas**: cada programa abierto en una
+  **tarjeta grande** con su título y su miniatura (lo que tiene dentro,
+  reducido); el de delante, con un borde amarillo grueso. Tocar la tarjeta lo
+  trae; la **X grande** (blanca sobre rojo, con su borde), o **deslizar la
+  tarjeta a un lado**, lo cierra; «Cerrar todas», arriba.
+- **Los programas, a pantalla completa y sin marco** (ni título ni botones
+  pequeños: `Ventanas.TABLETA`), entre las dos barras; su nombre va en la de
+  arriba. Los cuadros (FIJA: «¿Guardar?», Configuración) siguen siendo
+  cuadros, en el centro. Al volver al escritorio, cada ventana vuelve a su
+  sitio y su medida (y la que estaba maximizada, maximizada).
+- **Los gestos**: tocar (un clic), **mantener** el dedo 0,8 s (el botón
+  secundario: el menú de lo que hay debajo), **arrastrar** (en un programa a
+  pantalla completa, **lo desplaza**: cada 24 puntos de dedo, un paso de la
+  rueda, a lo alto y a los lados; en la pantalla de inicio y en las tarjetas,
+  deslizar) y deslizar entre páginas. Con el dedo no se ve la flecha (con un
+  ratón, sí). La pantalla táctil de la Acer (i2chid.cas) y las USB (un
+  digitalizador con «tocando»: `usbhid.cas`, `Raton.toque_de_fuera`; y, con
+  «tabletausb» en la línea del cargador, la tableta de QEMU, para las pruebas)
+  marcan el arrastre del dedo (`Raton.toque_arrastre`, en cada cambio de los
+  botones) y el gestor lo hace rueda (`empieza_rodar`, `rueda_de_dedo`).
+- **El giro**: con el acelerómetro (lo de la 0.8.15: `vigila_giro`), o «Girar
+  ya», **las dos barras, la pantalla de inicio, las ventanas a pantalla
+  completa y el teclado en pantalla se rehacen a la medida girada**
+  (`Tableta.recoloca`, `Tecladop.recoloca_pantalla`): en vertical, los
+  ajustes en dos columnas, una tarjeta por fila y el teclado más alto. En el
+  escritorio, el menú del tapiz tiene ahora **«Girar la pantalla 90 grados»**
+  (y «Pasar a modo tableta»).
+
+### El teclado en pantalla (TECLADO.BIN, `castel/nucleo32/teclado`)
+
+Un programa del anillo 3 en C (como Pluma 2), con la biblioteca de la
+oficina: **el corrector de Pluma** (`oficina/comun/orto.c`, el mismo
+DICCIO.DAT) y las letras DejaVu. Lo lanza el escritorio al arrancar (solo el
+de la carpeta del sistema: `cargar_servicio`; es el único que puede teclear)
+y se queda esperando: **sale solo al tocar un campo de texto y se va al
+terminar** (el foco en otra cosa, Atrás u «Ocultar»). **Si hay un teclado de
+verdad, no sale** (salvo «Teclado» en los ajustes rápidos). Sale en los dos
+modos (también en el escritorio de una tableta sin su teclado).
+
+- La **distribución española QWERTY con la Ñ**, teclas grandes (unos 10 mm
+  de alto en una de 10 pulgadas; más con la letra Grande y Muy grande), en
+  horizontal y en vertical. **Mayús**: una vez (la letra siguiente), dos
+  seguidas fijas («BLOQ», con su raya); puesta, rellena y con borde grueso y
+  «MAYÚS». Abajo: «123», **la @ y la \ a la vista**, el espacio, «,» «.» e
+  Intro. «123»: los números y los signos (@ # € % & - + ( ) / * " ' : ; ! ?
+  \ _); «#+=»: ~ | ^ ` { } [ ] < > ¡ ¿ º ª $ ° « » = ç · ½ y las flechas
+  ◀ ▶ (mover el cursor).
+- **Los acentos, manteniendo la tecla** (las que tienen un puntito arriba a la
+  derecha): a → á à ä â ª; e → é è ë ê €; i → í ï ì î; o → ó ò ö ô º; u → ú
+  ü ù û; n → ñ; c → ç; \ → |; «,» → ;; «.» → : …; «"» → « »; ! → ¡; ? → ¿;
+  - → _; € → $. Salen en una fila encima de la tecla; se toca la que se quiere.
+- **No tapa el campo**: el programa dice dónde está su campo con el foco (la
+  llamada 260: `controles.cas` lo hace solo en `volcar()`, así que vale para
+  todos los programas con controles; el Bloc y la Consola dicen el renglón del
+  cursor) y, con el teclado a la vista, **la ventana sube** lo justo para que
+  el campo quede encima (`Ventanas.mira_subida`); al irse el teclado, baja.
+- **La barra de las palabras**, encima del teclado: **tres propuestas
+  grandes** de la palabra que se escribe (las correcciones del corrector y
+  **completar** la palabra: `orto_completa`, nuevo en `orto.c`, las palabras
+  del diccionario que empiezan por lo tecleado, las más cortas primero);
+  tocar una la pone **con un espacio**. A la derecha, «Ocultar».
+- **La corrección automática**, al pulsar el espacio, un signo o Intro, **solo
+  de lo muy seguro**: dos letras vecinas trocadas («qeu» → «que»), solo las
+  tildes («telefono» → «teléfono») o una sola propuesta. Lo que lleva
+  mayúsculas por dentro («aÑo») o cifras no se toca, ni lo que ya es una
+  palabra («ano», «estas»). **Se deshace** con la tecla de borrar justo
+  después o tocando «Deshacer: qeu» en la barra; la palabra queda como se
+  escribió y **se aprende** (no se vuelve a corregir): va a las palabras del
+  usuario, **`\DOCUMENT\PROPIAS.TXT`, las mismas de Pluma** (lo que se
+  aprende en uno vale en el otro: se vuelven a leer al cambiar de campo).
+- **La mayúscula al empezar una frase** (al empezar el campo, tras «. », «? »,
+  «! » o Intro) y **el doble espacio: punto y espacio**.
+- Todo eso se apaga en Configuración › Forma de uso (el corrector; la
+  corrección automática).
+
+**La pieza común del corrector**: lo que hacía Pluma con el diccionario
+(buscar DICCIO.DAT en `\HISPA\PLUMA`, `\OFICINA`, la raíz...) y con
+PROPIAS.TXT (leerlo, aprender una palabra y guardarla) se ha sacado de
+`pluma/orto_pluma.c` a **`oficina/comun/orto_usuario.c`** (`orto_inicia_sistema`,
+`orto_relee_propias`, `orto_aprende`): Pluma y el teclado usan lo mismo,
+sin copias.
+
+**Las llamadas** (`tecladop.cas`, `usuario.cas`):
+
+| Llamada | Quién | Lo que hace |
+|---|---|---|
+| 260 | cualquier programa | el campo de texto con el foco de una ventana suya: EBX la ventana; ECX, un puntero a x, y, ancho y alto (de lo de dentro), o 0 si ya no hay (`Llamadas.campo_de_texto`) |
+| 261 | cualquiera | el estado, en 24 enteros (ECX): si hay campo con el foco en la ventana activa y dónde está en la pantalla, lo que mide la pantalla, si va en tableta, si hay un teclado de verdad, los «Teclado» y los «Atrás» pedidos, los cambios de campo, el tamaño de la letra, el alto de la barra de abajo, el giro... |
+| 262 | solo TECLADO.BIN | una tecla (EBX: la letra en la 437 de Hispa o una TECLA_...), a la cola del teclado (`Consola.tecla_en_pantalla`) |
+| 263 | solo TECLADO.BIN | su ventana: EBX = 0, hacerla (ECX, el alto); 1, enseñarla o esconderla; 2, otro alto. Al pie, a lo ancho, sin marco y por delante; nunca es la activa (las teclas siguen yendo al programa del campo) |
+
+### Cómo está hecho
+
+- `tableta.cas`, en el núcleo: lo pinta todo con la letra suavizada
+  (`letrasuave.cas` para Normal y Grande; `letragrande.cas`, nueva, para Muy
+  grande: DejaVu en el renglón de 44, la hace `hazletrasuave.py`), en
+  ventanas del núcleo sin marco y por delante (las dos barras, los ajustes,
+  las abiertas, la pregunta); la pantalla de inicio, en el tapiz (le llega por
+  la ventana del fondo del escritorio). Lo que pide (abrir un programa, apagar,
+  girar, volver al escritorio) lo deja en `pedido` y lo hace el escritorio
+  (`atiende_tableta`); la lista de los programas, por carpetas, es la del menú
+  Inicio (`Inicio.lista_tableta`).
+- `ventanas.cas`: la bandera **TABLETA** (sin marco y a pantalla completa
+  entre `arriba_tableta` y `alto_barra`), `pon_tableta` (todas, en caliente;
+  las nuevas, al hacerse), la subida para el teclado, el desplazamiento con el
+  dedo, las miniaturas y el **brillo** (`atenuar`, al pasar a la pantalla).
+- `escritorio.cas`: `vigila_forma` (cada segundo: la forma de uso, si hay
+  teclado y ratón, la pregunta), `pasa_a_tableta` y `pasa_a_escritorio` (la
+  barra de tareas y el dock, fuera o dentro), `lanza_teclado`.
+- Los registros, por el puerto serie: «tableta: icono NOMBRE en (X, Y)»,
+  «tableta: ajuste NOMBRE en (X, Y)», «tableta: campo de texto en...»,
+  «teclado: tecla NOMBRE X Y»... (las pruebas tocan ahí: `probar.sh`
+  `:tocaicono`, `:tocaen`, `:tocatecla`).
+
+### Las pruebas (la parte 65, `SOLO=tableta`, `castel/pruebas_tableta.sh`)
+
+1. El teclado en el anfitrión (`teclado/prueba.c` con `tp_anfitrion.c`: un
+   campo de mentira; ASan y UBSan): «año\@ áéí» sin el corrector (los acentos,
+   manteniendo); «qeu tal estas» → «Que tal estas» con él; las propuestas
+   («Qu» → Que, Qui, Qué); deshacer (borrar justo después y «Deshacer»); el
+   doble espacio; «aÑo» sin tocar; «telefono,» → «Teléfono,»; las páginas; y
+   sus capturas (letras, variantes y en vertical).
+2. QEMU, Forma de uso = Tableta, con la tableta de QEMU como pantalla táctil
+   (`tabletausb`; probar.sh la toca por QMP: `:toca`, `:mantiene`,
+   `:desliza`...): la pantalla de inicio; tocar un icono abre el Bloc a
+   pantalla completa y sin marco; Abiertas y su X; deslizar de página;
+   arrastrar el dedo desplaza un programa; los ajustes rápidos; «Girar ya»
+   (600 x 800, con todo a la medida); «Al escritorio» en caliente (y
+   PANEL.INI).
+3. QEMU, Automático y sin 8042 (sin teclado): la pregunta; Sí; enchufar un
+   teclado USB (`device_add usb-kbd`): el escritorio; quitarlo: la pregunta
+   otra vez; «No volver a preguntar» (y PANEL.INI).
+4. QEMU, el teclado en pantalla sin teclado de verdad: sale al tocar el campo
+   de CAMPOS.BIN (`ucampos.cas`, «Prueba del teclado en pantalla»: el campo
+   abajo del todo), la ventana sube, «año\@ áéí» tecla a tecla (y las tildes
+   manteniendo); con el corrector, «qeu tal estas» → «Que tal estas» y las
+   propuestas; y el escritorio girado 90 grados desde el menú del tapiz.
+
+### Tableta-2: lo que dijo la Acer de verdad (29/11, «(TABLETA-2)»)
+
+| | |
+|---|---|
+| ![Pluma 2: tocar el documento saca el teclado, con la base puesta](pentium/tableta-pluma.png) | ![En la base: derecha, con la barra abajo](pentium/tableta-base.png) |
+
+La primera prueba en la Acer (Tableta-1): Atrás, Inicio, Abiertas y el brillo,
+bien. Lo que no:
+
+- **El teclado en pantalla no salía en Pluma.** Dos causas, las dos
+  arregladas: (a) con la base puesta hay un teclado de verdad y no salía; ahora,
+  **en el modo tableta, sale al tocar un campo con el dedo aunque haya teclado**
+  (como Windows en modo tableta: la llamada 261 dice, en el 19, si lo último ha
+  sido un dedo; en el escritorio sigue sin salir con teclado), y se esconde al
+  teclear en el de verdad. Y en la barra de abajo hay un **cuarto botón,
+  «Teclado»**, para sacarlo y quitarlo a mano (con el teclado a la vista va
+  relleno de blanco, con borde amarillo y «Teclado (sí)»). (b) El área de
+  escribir de Pluma no es un campo de `controles.cas` y no avisaba: ahora
+  **tocar donde el programa pone la «I» de escribir** (la forma del puntero
+  P_TEXTO, la llamada 177: Pluma, Cuentas, el Navegador...) **es un campo**: el
+  gestor lo mira un momento después del toque (`mira_campo_auto`: el programa
+  pone la forma al ver la flecha ahí) y lo toma como el campo de esa ventana
+  (el renglón tocado, a lo ancho), salvo que el programa diga el suyo con la
+  260.
+- **Los ajustes rápidos solo se cerraban con Atrás.** Ahora son como un menú:
+  **tocar fuera** los cierra (y ese toque no hace nada más:
+  `Ventanas.emergente_traga`), **tocar otra vez la barra de arriba** también, y
+  **deslizar hacia arriba** los recoge. Los menús emergentes y las listas
+  desplegables ya se cerraban tocando fuera.
+- **Al ponerla en la base, la pantalla seguía girada** (la barra de tareas en
+  vertical, a la derecha). Ahora el teclado de la base cuenta cuando lleva **2 s
+  igual** (los contactos rebotan: `teclado_estable`) y entonces: «**base
+  acoplada**» o «**base quitada**» en el puerto serie y en ARRANQUE.TXT (que se
+  guarda al momento); con la base, **la pantalla vuelve a 0 grados** (el
+  tamaño, la barra de tareas abajo, el tapiz: todo a 800 x 600 o lo que mida) y
+  **el acelerómetro no la mueve** (inclinada en la base dice cosas raras; a
+  mano, «Girar ya» o el menú del tapiz, sí); y en Automático, vuelve el
+  escritorio.
+- **La base no se veía al volver a ponerla** (el ARRANQUE.TXT de Carlos: el
+  concentrador 05E3:0608 en el puerto 2 del xHCI, con el teclado y touchpad
+  06CB:2968; al quitarla, «se desenchufa», bien; al ponerla, nada). Ahora
+  `usbcal.cas` mira también **los puertos del xHCI con algo enchufado y sin
+  aparato aunque no avisen** (sin el aviso de cambio, CSC): a los 2 s, se
+  enumera («usb: el puerto N tiene algo enchufado que no ha avisado (intento
+  K): se enumera»; hasta 8 veces, cada 3 s); y lo que se enchufa tiene que
+  seguir enchufado 150 ms más antes de enumerarlo (los rebotes).
+- **ARRANQUE.TXT se cortaba**: el registro era de 12.000 letras y se llenaba
+  (acababa en «i2c»); ahora es de 48.000, y el escritorio lo vuelve a guardar
+  cada 30 s si ha crecido (y en cada «base acoplada / quitada»).
+
+Las pruebas (la parte 65): la 3 gira la tableta 90 grados antes de enchufar
+el teclado USB (QEMU, `device_add usb-kbd`): «base acoplada», 0 grados, el
+escritorio con la barra abajo (su captura) y ARRANQUE.TXT con las dos líneas;
+la 5, nueva: **Pluma** con el 8042 (un teclado de verdad, como la base):
+tocar el documento saca el teclado en pantalla y se escribe; «Teclado» lo
+quita y lo saca; los ajustes se cierran tocando fuera, tocando la barra y
+deslizando; y la 6, la base como en la Acer (un concentrador USB en el xHCI
+con el teclado detrás): puesta, quitada y puesta otra vez, «base acoplada»
+las dos veces. 49 bien, 0 mal. Los programas de la oficina de Hispa-386
+(los .HVP, en HVPRUN) no dicen dónde se escribe: con ellos, el botón
+«Teclado».
+
+### Tableta-3: el giro nervioso, los toques y las tuberías (29/11, «(TABLETA-3)»)
+
+Con Tableta-2 la base ya va (quitarla y ponerla, dos veces: «base acoplada»
+y «base quitada»). El ARRANQUE.TXT de la Acer dijo tres cosas más:
+
+- **El giro, nervioso**: el acelerómetro saltaba sin parar entre «plana»,
+  «derecha» y «girada 270 grados» con lecturas casi iguales (X -3 Y -30 Z -50
+  frente a X -3 Y -34 Z -57). Ahora `acel.cas` lee cada cuarto de segundo con
+  **histéresis**: para quedar «plana» hace falta menos de 24 de lado (3/8 de
+  g) y para dejar de estarlo, más de 40; para pasar de de pie a tumbada (o al
+  revés), el otro eje tiene que ser vez y media mayor (unos 56 grados en vez
+  de 45: **22 grados de banda muerta**); y **la postura nueva tiene que
+  mantenerse 1 s** (cuatro lecturas). «Plana» no cambia el giro: se queda el
+  último. Al registro, solo lo que de verdad cambia la pantalla («... (estable
+  1 s)»); el escritorio gira en cuanto se lo dice.
+- **Los toques**: muchos «mantenido: el botón secundario» y luego «2 s sin
+  saber del dedo». Se perdía el informe de levantar el dedo: los informes más
+  largos que lo que se lee (el máximo de su descriptor, o lo que cabe) se
+  tiraban como «malos», y con ellos los de soltar. Ahora **lo leído se mira**
+  (el primer dedo va al principio: «i2c-hid: informe de N octetos (se leen M):
+  se mira lo leído», las 4 primeras veces); solo es malo un largo de menos de
+  2 (y se apuntan sus primeros octetos, las 8 primeras veces). Con el dedo
+  puesto llega un informe cada pocos ms: **si en 150 ms no llega ninguno, el
+  dedo se ha levantado** (antes, 2 s; si era un toque, su clic). **Mantener**:
+  0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s y el 2,5 % de la
+  pantalla: 32 puntos en la Acer). Lo mismo para las pantallas táctiles USB.
+- **Las tuberías**: «0 informes de teclados y ratones, 9 fallos de sus
+  tuberías» a los 30 s, tras quitar la base. Eran los fallos de la tubería del
+  teclado desde que se desenchufa hasta que usbcal.cas lo ve (medio segundo):
+  ahora, al soltarlo, se descuentan los que llevaba seguidos desde su última
+  lectura buena.
+
+Las pruebas: la parte 61 (`pruebas_tactil.sh`, «tactilsim=acer»: de 4 a 12 s
+el acelerómetro de mentira salta como el de la Acer; ni un giro de más) y la
+65 (la base en el xHCI: a los 30 s, 0 fallos de las tuberías).
+
+### Tableta-4: el touchpad de la base (29/11, «(TABLETA-4)»)
+
+Con Tableta-3, Carlos: «Todo genial» (el giro estable, los toques y la base).
+Quedaba **el touchpad de la base, a trompicones** (un ratón USB iba fino). Es
+el Synaptics 06CB:2968 por USB (interfaz 1, de ratón de arranque), un
+**touchpad de precisión** (PTP): su descriptor tiene el informe 2, de ratón
+relativo, y el 3, los dedos (digitalizador 0D:05, X de 0 a 1051, Y de 0 a
+571, el tiempo de escaneo, cuántos dedos, el botón); el «modo de entrada»
+(0D:52) va en la característica 4 (en su colección 0D:0E, «Device
+Configuration»); la 8 lleva «Contact Count Maximum» y «Pad Type», y la 7, el
+certificado de Synaptics. Iba en el protocolo de arranque: 3 octetos, a
+tirones.
+
+Ahora, como Windows y Linux (`usbhid.cas`, `prepara_ptp`): si un ratón USB es
+un touchpad de precisión, **el protocolo de informes** (SET_PROTOCOL 1) y
+antes, como Windows, **la característica 8** (GET_REPORT: cuántos dedos como
+mucho), y **el modo de entrada a 3** (SET_REPORT de la característica en la
+que esté, la 4 en el de la Acer: `Hiddesc.pon_modo_usb`); y sus dedos (el primero, cuántos y el botón:
+`Hiddesc.botones_toque`) van **al mismo analizador que los Synaptics PS/2**
+(`touchpad.cas` por `Raton.tp_de_usb`): la aceleración suave, tocar para hacer
+clic (con dos dedos, el secundario; con tres, el del medio), dos dedos para la
+rueda, los bordes y «quieto mientras se escribe», con lo de Configuración >
+Ratón > Touchpad. Sus medidas se pasan a las de un Synaptics (4000 de ancho,
+Y hacia arriba). Si no acepta el modo, va como un ratón (y lo dice).
+ARRANQUE.TXT, a los 30 s: «el touchpad de precisión: N informes de los dedos
+(hasta M en un segundo) y K de ratón».
+
+Y lo de la FocalTech: los largos sin sentido (1, 12288, 51200, 65295...: lo
+que da sin nada listo) son «aún no hay informe» (ni malos ni apuntados más de
+dos veces).
+
+La prueba (la parte 65, la 7): un touchpad de precisión de mentira por
+usb-redir (`tests/tools/usbmando.py ptp`, con **el descriptor del de verdad**,
+sacado del ARRANQUE.TXT de la Acer: sus 256 primeros octetos de 379, con sus
+colecciones cerradas): le llegan el SET_PROTOCOL, el GET_REPORT de la 8 y el
+SET_REPORT del modo en la 4; un dedo a la derecha mueve
+la flecha y un toque con dos dedos saca el menú del tapiz.
+
+### Lo que falta
+
+- El brillo de verdad (la luz de la pantalla): sin ACPI no se sabe mover; es
+  oscurecer lo que se ve.
+- Varios dedos (pellizcar para agrandar, dos dedos para desplazar): la
+  pantalla de la Acer da dos dedos; se lee el primero.
+- La mayúscula al empezar sabe lo que se ha escrito con el teclado en
+  pantalla, no lo que ya había en el campo.
+
+## 14 quatertricies. Formatear y particionar (rama explorador-discos, «(DISCOS)», la 0.8.16)
+
+Carlos, el 29/11/2026: crear particiones y formatear memorias USB, tarjetas SD y
+discos dentro del explorador, como en Windows, y desde la Consola.
+
+- **Mi equipo.** El botón secundario en una unidad lleva «Formatear...» y
+  «Particiones...» (y Herramientas, «Discos y particiones...»). *Formatear*: el
+  sistema de archivos (FAT32, o FAT16 hasta 2 GB; exFAT y NTFS no, porque el
+  núcleo no los escribe), la etiqueta, «Formato rápido» (sin él, cada sector se
+  escribe a cero y se lee: los que fallan quedan como malos en la FAT) y la
+  barra. Si la unidad tiene algo, se dice en rojo («Se borrará todo lo que hay
+  en X:») y hay que escribir BORRAR para «Empezar». *Particiones*: el disco (un
+  desplegable con todos), su tabla (MBR o GPT, o en blanco, o un volumen sin
+  tabla), cada partición (desde, tamaño, lo que lleva: FAT12/16/32, NTFS, exFAT
+  u otra clase; su etiqueta y su unidad) y los trozos sin usar; «Crear...» en
+  uno de ellos (el tamaño en MB, el formato y la etiqueta: la crea y le da
+  formato), «Borrar...» (con BORRAR escrito), «Formatear...», «Hacerla activa»
+  (MBR) y «Tabla MBR nueva» / «Tabla GPT nueva» en un disco sin particiones (si
+  es un volumen sin tabla, con BORRAR). Nunca se cambia el tamaño de una
+  partición.
+- **La Consola.** `FORMATEAR X: [/FAT16 | /FAT32] [/ETIQUETA:NOMBRE] [/COMPLETO]`
+  y `PARTICIONES [n [CREAR [MB] [/FAT16|/FAT32] [/ETIQUETA:X] | BORRAR k | ACTIVA k
+  | TABLA MBR|GPT]]` (FORMATEA.BIN y PARTICIO.BIN: el intérprete deja en ocho
+  letras los nombres largos, como DESCARGAR). Lo mismo que Mi equipo, con S/N o
+  BORRAR escrito.
+- **La seguridad, en el núcleo (la llamada 251).** Para escribir, un programa
+  «toma» el disco (251, 2): solo en modo administrador (la 157: el núcleo lo
+  pregunta; con usuarios, solo un administrador, con su contraseña), nunca el
+  disco de la unidad del sistema, ni uno con un sistema en su raíz (la memoria
+  de arranque), ni un CD o una imagen, ni uno desde el que hay una imagen
+  montada, ni sin «escritura»; y no con archivos abiertos en él. Al tomarlo, lo
+  pendiente de sus unidades va al disco y se desmontan (las ventanas reciben
+  EV_UNIDADES); desde ahí, en él solo escribe esa tarea (`Discos.ocupado`: lo
+  mira `escribir_sectores`, así que ni la FAT, ni INSTALAR, ni otro programa
+  en modo administrador). Al soltarlo (251, 3), o si la tarea acaba sin
+  soltarlo, el núcleo mira otra vez su tabla y monta lo que haya; la unidad que
+  empieza donde empezaba una de antes, con su letra (`Unidades.vuelve_a_montar`).
+  Sin el modo administrador se leen las tablas, de sector en sector: el
+  primero (el MBR, o el de arranque de un volumen sin tabla), lo de antes de la
+  primera partición de un MBR, la cabecera y las entradas de una GPT (antes de
+  su primer sector usable) y su copia del final (después del último), y el
+  primero de cada partición: para ver las particiones; nada de dentro de un
+  volumen. (Integración 0.8.16: antes valían los 34 primeros y los 34 últimos
+  de cualquier disco, y en un MBR o un disco sin tabla eso es de los archivos
+  de un volumen; ni la visita de la consola remota, y el pedido se copia una
+  vez, como en la 0.8.15.) 251, 0: dónde empieza la unidad de una letra; 251, 1:
+  ¿se puede?, con el motivo (AD_...); y `Info_unidad.relleno[1]` lleva su disco
+  (más uno).
+- **Lo común** (`particiones.cas`): leer la tabla (lo que tenía INSTALAR, que ahora
+  lo usa de aquí, con la misma FAT32), los trozos sin usar alineados a 1 MB, la
+  GPT con sus dos copias y su CRC-32 (128 entradas de 128 octetos; una GPT de
+  otra medida se ve, pero no se cambia), los identificadores del pozo del azar,
+  la clase del MBR que va con el formato (0Ch FAT32, 0Eh FAT16), y el formato
+  FAT16 (4 reservados, 512 entradas en la raíz, los clusters de la tabla de
+  Microsoft) y FAT32 (el de INSTALAR; de 32 GB arriba, clusters de 32 K).
+
+Las pruebas: la parte 67 (`SOLO=discos`, `castel/pruebas_discos.sh`), con
+fsck.fat, mtools, sfdisk y sgdisk.
+
+## 14 quinquetricies. NTFS y exFAT (rama pentium-ntfs-exfat, «(NTFS-EXFAT)»)
+
+Carlos, el 29/11/2026: leer NTFS (los discos de Windows) y leer y escribir exFAT
+(las tarjetas SD y las memorias USB de 64 GB en adelante), como unidades más, en el
+Explorador, en Mi equipo y en la Consola.
+
+Todo está escrito desde cero con la documentación pública de los dos formatos (la
+norma de exFAT que publica Microsoft; para NTFS, lo que se sabe de su formato en
+disco); no lleva nada de ntfs-3g, de Linux ni de ReactOS.
+
+### Cómo está hecho
+
+`fat.cas` sigue llevando los archivos abiertos de todos los volúmenes (los
+manejadores, el cerrojo, la posición). Un volumen que no es FAT (`es_volumen`
+falso) se prueba con `Exfat.monta` y, si no, con `Ntfs.monta` (`monta_ext`); en su
+ficha queda `ext` = `EXT_EXFAT` o `EXT_NTFS`, y la clase, **64** (exFAT: «FAT64») o
+**7** (NTFS: su clase en el MBR). Cada llamada pública de `fat.cas` (abrir, leer,
+escribir, cortar, las entradas de una carpeta, borrar, cambiar de nombre, los
+atributos, las carpetas, los clusters libres, «quitar con seguridad», los trozos
+de un archivo para las imágenes de disco) mira `ext` lo primero y se lo pasa a
+`exfat.cas` o a `ntfs.cas`, que guardan lo de cada archivo abierto en **su ficha
+del mismo número que el manejador**. `nombres.cas` es lo común: las 128 letras de
+arriba de la página 437, ida y vuelta con Unicode; una letra que no está sale como
+«_» (una mayúscula con acento que la 437 no tiene, Á, Í, Ó, Ú..., su minúscula), y
+al buscar un nombre, un «_» vale por una letra que no está en la 437 (así se abre lo
+que se ve); el nombre 8+3 de cada nombre largo (DOCUME~1.TXT, como Windows: por él
+también se abre); y las fechas de NTFS (cientos de nanosegundos desde 1601) en el
+formato de la FAT.
+
+`unidades.cas` solo cambia en la clase 07 del MBR (la GPT ya probaba todas sus
+particiones) y en que la unidad del sistema nunca es exFAT ni NTFS (el sistema lo
+arranca GRUB, de una FAT). Así, las particiones NTFS y exFAT **se montan solas al
+arrancar y al enchufar** (la memoria USB en caliente pasa por el mismo
+`monta_disco`), con las letras de siempre.
+
+**exFAT** (`exfat.cas`):
+
+- El arranque: «EXFAT   », los 53 octetos a cero, los tamaños y los sitios (que
+  caben, que la FAT cabe, que el montón de clusters no se sale), y **la suma de los
+  11 primeros sectores** (si no cuadra, se monta de solo lectura). Sectores de 512
+  a 4096 (todo se lleva en los de 512 del disco).
+- La raíz: el **mapa de bits** (el que manda: un cluster está en uso si su bit está
+  a 1), la **tabla de mayúsculas** (comprimida: 0xFFFF y un número son tantas
+  letras que se quedan como están; se guardan las 0x600 primeras, con su suma) y la
+  etiqueta.
+- Las carpetas: **conjuntos de entradas** de archivo (0x85), flujo (0xC0) y nombre
+  (0xC1, 15 letras de UTF-16 cada una), con **su suma**; un conjunto con la suma
+  mal, o con una secundaria crítica que no se conoce, no se ve.
+- Las cadenas **sin FAT** (NoFatChain: los clusters, seguidos) y con FAT. El
+  **tamaño de 64 bits**: los programas ven los primeros 4 GB de un archivo más
+  grande (la llamada de mover va en 32 bits) y su tamaño, 4 GB menos 17 octetos; en
+  `Entrada.tamaño` va 0xFFFFFFFF y en `Entrada.cluster` los 32 bits de arriba (el
+  Explorador dice «4 GB o más»). Un archivo así no se abre para escribir (sí para
+  vaciarlo: PARA_CREAR), con el motivo «mide más de 4 GB». Lo que pasa de
+  ValidDataLength se lee a cero (y al abrirlo para escribir, se pone a cero de
+  verdad).
+- Escribir: crear (con nombres largos, acentos y ñ: los que no valen son los de
+  control y `" * / : < > ? \ |`, y los que acaban en punto o espacio), escribir,
+  alargar, cortar, borrar, cambiar de nombre (también de mayúsculas, y a otra
+  carpeta: en exFAT las carpetas no llevan «..»), las carpetas y los atributos. Un
+  archivo nuevo va **sin FAT** mientras sus clusters vayan seguidos; si el siguiente
+  está ocupado, su cadena **pasa a la FAT** entera. El mapa de bits, la FAT, la suma
+  del conjunto y la del nombre (con la tabla de mayúsculas del volumen) quedan
+  siempre bien. Una carpeta que se llena crece un cluster (a cero) y su conjunto lo
+  dice; la raíz, por la FAT.
+- **Sucio**: antes de cambiar nada se pone el bit de VolumeFlags (en el sector de
+  arranque; no va en su suma) y se asienta; al acabar cada cosa, si no queda nada
+  abierto para escribir, todo va al disco, se quita y se pone PercentInUse. Si ya
+  estaba sucio al montarlo, se deja, para que Windows lo revise (Mi equipo lo dice).
+- De solo lectura: TexFAT (dos FAT), una revisión que no es la 1.x, MediaFailure, la
+  tabla de mayúsculas o la suma del arranque mal, o un volumen que dice ser más
+  grande que su disco.
+
+**NTFS** (`ntfs.cas`), de **solo lectura**:
+
+- El arranque («NTFS    », sectores de 512 a 4096, clusters de hasta 2 MB, los
+  registros de la MFT de 1 K a 4 K y los de índice hasta 16 K) y la **MFT**, con
+  sus trozos (los de `$MFT`, también por su `$ATTRIBUTE_LIST`). Cada registro FILE e
+  INDX, con sus **correcciones de secuencia** (cada 512 octetos, los dos últimos
+  han de ser el número de secuencia y se cambian por los de verdad; si no cuadra,
+  el registro está roto y no vale).
+- Los **atributos residentes y no residentes**, con sus **data runs** (la longitud
+  y el desplazamiento con signo, de 1 a 8 octetos; los dispersos, sin
+  desplazamiento) y **`$ATTRIBUTE_LIST`**: un atributo que está en otro registro, o
+  partido en varios (un archivo muy partido o con muchos nombres).
+- `$FILE_NAME`: los nombres largos en UTF-16; los del espacio de nombres **DOS** (los
+  8+3 que Windows hace de más) no se enseñan, pero se puede abrir por ellos;
+  `$STANDARD_INFORMATION` (los atributos de DOS) y `$DATA`.
+- Las carpetas: el índice `$I30`, **`$INDEX_ROOT` y los registros INDX de
+  `$INDEX_ALLOCATION`** (con su `$BITMAP`). Se busca **bajando por el árbol B+**
+  (comparando como el índice: en mayúsculas, con `$UpCase`, letra a letra) y, si
+  así no está, uno a uno (por si la tabla de mayúsculas no es la de siempre, y para
+  los nombres con «_» o «~»). La lista de una carpeta va bloque a bloque (la raíz y
+  cada INDX en uso), sin los archivos del sistema (`$MFT`...).
+- **Comprimidos** (LZNT1, por unidades de 16 clusters: una unidad con todos sus
+  clusters va tal cual; sin ninguno, a cero; si no, comprimida, trozo a trozo de
+  4096) y **dispersos** se leen bien; lo que pasa de lo inicializado, a cero.
+- Los **cifrados** (EFS) se ven en la lista pero no se abren: DENEGADO, y el
+  programa dice «está cifrado (EFS, de Windows): no se puede abrir».
+- Un volumen **sucio** (`$Volume`) o **en hibernación** (`\hiberfil.sys` empieza
+  por «hibr»: Windows apagado con el «inicio rápido») se monta igual, de solo
+  lectura, y se dice (al arrancar, en Mi equipo y en sus propiedades).
+- Toda escritura se niega: PROTEGIDO, con el motivo **«NTFS: solo lectura en esta
+  versión»**.
+
+**El motivo** (la llamada **252**): cuando el error no lo dice todo, `fat.cas`
+apunta el motivo (de qué tarea y con qué error); `Llamadas.texto_error` lo pide
+(`motivo_del_error`) si el error es PROTEGIDO o DENEGADO, y dice «NTFS: solo
+lectura en esta versión», «está cifrado (EFS...)» o «mide más de 4 GB...». Así lo
+dicen todos los programas que usan `texto_error` (COPY, TYPE, Mi equipo...) sin
+cambiarlos; con un núcleo de antes, la 252 da error y sale el texto de siempre.
+
+**Robustez y seguridad.** Un disco hecho a propósito para romper no puede colgar
+ni corromper el núcleo: cada tamaño, desplazamiento y longitud (del arranque, de un
+registro, de un atributo, de un run, de una entrada de índice, de un conjunto de
+entradas) se mira antes de usarlo; ningún sector fuera del volumen (ni del disco);
+las cadenas de la FAT no pasan de los clusters del volumen (un bucle se corta); una
+carpeta exFAT, de 256 MB como mucho; el árbol de un índice, 24 niveles; una lista
+de atributos, 16 K; las rutas, 64 trozos; un LZNT1 que no tiene sentido, error. Se
+ha probado con discos estropeados al azar (`fsprueba/estropea.py`).
+
+**Lo que se ve.** Al arrancar: «disco 0: ..., NTFS (de solo lectura), exFAT
+(SATA).» y «unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT)»; al
+enchufar una memoria, «recién enchufado, W: (exFAT)». En Mi equipo, debajo de lo
+libre, «NTFS, solo lectura» o «exFAT» (y «en hibernación» si lo está); en sus
+propiedades, «Sistema de archivos: NTFS (de solo lectura en esta versión)» o
+«exFAT», y si estaba sucio o en hibernación. `Info_unidad.clase` es 64 o 7, y
+`relleno[0]`, 1 si estaba sucio y 2 si en hibernación. La orden `disco` de la
+consola del núcleo dice «sistema de archivos: exFAT...».
+
+**Formatear en exFAT** (para cuando se junte con la rama explorador-discos): lo
+que hace falta está en `fsprueba/exfat.py haz` (la misma cuenta del tamaño de la
+FAT y del montón alineado a su cluster, el mapa de bits, la tabla de mayúsculas
+comprimida con su suma, la raíz con el mapa, la tabla y la etiqueta, y las dos
+regiones de arranque de 12 sectores con su suma); pasarlo a `particiones.cas`
+es escribir esos sectores con `escribir_disco`, como su FAT32, y la clase 07 en el
+MBR (en la GPT, «Microsoft basic data»). Clusters: 4 K hasta 256 MB, 32 K hasta
+32 GB y 128 K por encima (los de Windows).
+
+### Las pruebas
+
+La parte 68 (`SOLO=ntfsexfat`, `castel/pruebas_ntfsexfat.sh`):
+
+1. **En Linux, con corre32** (`nucleo32/fsprueba`: `exfat.cas`, `ntfs.cas` y
+   `nombres.cas` con un `Discos` de mentira, sobre un archivo de imagen; el
+   programa `fsprueba.cas` lo lee todo con su CRC-32 a trozos de 60000 y de 3001, y
+   escribe, borra, cambia de nombre...). En el VPS no hay mkfs.exfat ni fsck.exfat
+   (y no se instala nada): **`fsprueba/exfat.py`** hace los volúmenes exFAT y los
+   comprueba como un fsck (la suma del arranque, la tabla de mayúsculas, cada
+   conjunto y su nombre, las cadenas, ningún cluster de dos, el mapa de bits justo,
+   limpio). NTFS, con mkntfs y ntfs-3g (`fsprueba/hazntfs.py`: ñ y acentos, 2000
+   archivos en una carpeta, comprimidos, disperso, `$ATTRIBUTE_LIST` con 41
+   nombres para un archivo, uno «cifrado» con la marca puesta a mano, sucio, en
+   hibernación, en una partición, clusters de 512 a 64 K). `fsprueba/compara.py`
+   compara lo leído con lo que hay. Y discos estropeados al azar: ni se cuelga ni
+   se sale.
+2. **En QEMU**: un disco SATA con una partición NTFS y otra exFAT de 6 GB con un
+   archivo de 4,7 GB: las dos se montan con su letra; **FSMIRA** (`ufsmira.cas`,
+   solo para las pruebas) lo lee todo por las llamadas de siempre y cuadra; lo de
+   al lado de los 4 GB se lee bien; escribir en NTFS da «NTFS: solo lectura en esta
+   versión»; COPY (de lo comprimido y lo disperso de NTFS a exFAT), MD, REN, DEL,
+   ECHO y 300 archivos a una carpeta nueva, y `exfat.py` lo da por sano y con lo
+   escrito.
+3. Una memoria USB exFAT **enchufada en marcha**: W:, se lee y se escribe, y
+   quitada con seguridad, sana.
+4. Un disco estropeado: el núcleo sigue.
+5. Sin «escritura»: en exFAT no se escribe ni un sector.
+
+### La memoria de prueba (Acer One 10)
+
+`tools/mkprueba_ntfs_exfat.sh`: la memoria de siempre (`usb.sh` con
+`PRUEBA_NTFS_EXFAT=1` y las SD/eMMC del Acer, `INSTALADO_SDHCI`), con
+«escritura=usb» (en la SD y el eMMC no se escribe) y, detrás, una partición NTFS y
+otra exFAT de prueba ya llenas, y FSMIRA.BIN. Sus entradas: el escritorio sin
+ACPI, el intérprete de órdenes y el escritorio sin mirar el eMMC ni la SD. Va a
+`Pruebas/Pendientes/Acer-One-10/NTFS-exFAT` con su LEEME.TXT.
+
+### Lo que falta
+
+- Escribir en NTFS.
+- Leer más allá de los 4 GB de un archivo (hace falta una llamada de mover de 64
+  bits) y escribir en uno de más de 4 GB.
+- Formatear en exFAT (arriba: lo que hace falta).
+- NTFS: los flujos con nombre (ADS), los puntos de reanálisis (los enlaces y las
+  uniones de Windows se ven como lo que son, sin seguirlos) y las cuotas.
 
 ## 15. Las pruebas
 
@@ -9957,6 +14478,23 @@ colgado al apagar; y el Wi-Fi simulado que se va y vuelve con otra IP
 (sección 14 tervicies).
 
 ## 16. Por dónde seguir
+
+**A 30/11/2026 (después de la 0.8.16).** Lo siguiente es la **0.8.17**: lo que
+digan las pruebas de la 0.8.16 en el Acer One 10 (el Bluetooth, el modo tableta,
+los mandos y las consolas) y en el Compaq. Después, por este orden: el touchpad
+del Monovate (los del ASUS GL553V y del ThinkPad E14 ya van), conectar el Wi-Fi
+Intel con WPA2 (ya carga su firmware y encuentra las redes en el ASUS), escribir
+en NTFS, lo que pidan los juegos de Windows (excepciones de C++, MIDI) y AVX.
+Las metas de Carlos están en [pentium/METAS.md](pentium/METAS.md).
+
+Lo de debajo es la lista de antes, que se ha ido cumpliendo casi entera (UEFI
+desde la 0.8.9, formatear y particionar en la 0.8.16, la oficina de 32 bits, los
+usuarios, los hilos y SEH de WIN32...): se deja como historia.
+
+**AVX** (después de la 0.8.12, que trae el SSE con FXSAVE): XSAVE/XRSTOR con
+CR4.OSXSAVE y XCR0, la zona de cada tarea del tamaño de CPUID 0Dh, y la carga
+fuerte del Termómetro con AVX2/FMA (`vfmadd231pd` en YMM, Haswell en
+adelante), que es la que de verdad llega a PL2 en el MSI GT80 y el ASUS.
 
 Hecho el 21/11 (la 0.8.3, rama `pentium-navegador`): **el Navegador** (sección
 14 ter), con la rueda del ratón, el x87 de cada programa y programas de hasta 8

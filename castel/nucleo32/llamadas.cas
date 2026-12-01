@@ -85,9 +85,11 @@ módulo Llamadas
     público constante MEDIO_USB = 3
     público constante MEDIO_CD = 4              ; (CD) un lector de CD o DVD (clase 9: ISO 9660)
     público constante MEDIO_IMAGEN = 5          ; (CD) una imagen de disco montada (.ISO, .IMG...)
+    público constante MEDIO_SD = 6              ; (SDHCI) una tarjeta SD (sdhci.cas)
+    público constante MEDIO_EMMC = 7            ; (SDHCI) un eMMC (el disco de dentro de las tabletas)
     público tipo Info_unidad = estructura
         letra: byte                             ; 0: un disco sin ningún volumen que se pueda leer
-        clase: byte                             ; 12, 16 o 32 (FAT); 1: en memoria; 0: nada
+        clase: byte                             ; 12, 16 o 32 (FAT); (NTFS-EXFAT) 64: exFAT; 7: NTFS; 9: ISO 9660; 1: en memoria; 0: nada
         medio: byte                             ; MEDIO_...
         solo_lectura: byte
         total_k, libre_k: nat32                 ; en K (libre_k = 0xFFFFFFFF: no se sabe)
@@ -95,7 +97,7 @@ módulo Llamadas
         nombre: arreglo [41] de byte            ; el modelo del disco
         etiqueta: arreglo [12] de byte          ; el nombre del volumen
         quitable: byte                          ; 1: una memoria USB que se puede quitar con seguridad (130); 2: (CD) se puede expulsar (132)
-        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee)
+        relleno: arreglo [2] de byte            ; (CD) [0]: lo que hay en el lector (0: nada; 1: datos; 2: música; 3: no se lee); (NTFS-EXFAT) en exFAT y NTFS, [0]: 1 si estaba sucio, 2 si Windows está en hibernación
     fin
 
     ; ---- lo que se sabe de un disco: info_disco(n, ...) ----
@@ -221,11 +223,31 @@ módulo Llamadas
         devolver r >= PRIMER_ERROR
     fin
 
+    ; (NTFS-EXFAT) por qué no ha podido ser lo último que ha fallado, si el
+    ; núcleo tiene algo más que decir que el error (la llamada 252)
+    público constante MOTIVO_NTFS = 1           ; NTFS: solo lectura en esta versión
+    público constante MOTIVO_CIFRADO = 2        ; cifrado con EFS: no se abre
+    público constante MOTIVO_GRANDE = 3         ; exFAT, de más de 4 GB: no se abre para escribir
+    público función motivo_del_error(e: nat32): nat32
+        variable m: nat32
+        m := llamada(252, 0, e, 0)
+        si es_error(m) entonces devolver 0 fin           ; (un núcleo de antes)
+        devolver m
+    fin
+
     ; por qué no ha podido ser, para decirlo
     público función texto_error(e: nat32): puntero a byte
+        ; (NTFS-EXFAT) lo que dice el núcleo, si dice algo
+        si e = PROTEGIDO o e = DENEGADO entonces
+            según nat16(motivo_del_error(e))
+                caso MOTIVO_NTFS: devolver "NTFS: solo lectura en esta versión"
+                caso MOTIVO_CIFRADO: devolver "está cifrado (EFS, de Windows): no se puede abrir"
+                caso MOTIVO_GRANDE: devolver "mide más de 4 GB: se puede leer (lo primero), pero no cambiar"
+            fin
+        fin
         según e
             caso NO_HAY: devolver "no existe"
-            caso SIN_DISCO: devolver "no hay disco (o no es FAT)"
+            caso SIN_DISCO: devolver "no hay disco (o no es FAT, exFAT ni NTFS)"
             caso LLENO: devolver "hay demasiados archivos abiertos"
             caso MAL: devolver "el disco falla"
             caso NO_PROGRAMA: devolver "no es un programa de Hispa-Pentium"
@@ -248,6 +270,21 @@ módulo Llamadas
     ; si se ha dado (o ya se tenía); falso si no (o no se puede preguntar)
     público función pedir_admin(): bool
         devolver llamada(157, 0, 0, 0) = 1
+    fin
+
+    ; (AUDITORÍA P8) con el motivo que enseña el núcleo (MOTIVO_*): el texto lo
+    ; pone él, no el programa (que no pueda pintar uno que engañe)
+    público constante MOTIVO_SISTEMA = 0        ; «cambiar y borrar los archivos del sistema»
+    público constante MOTIVO_INSTALAR = 1       ; «Para instalar hace falta la contraseña de un administrador»
+    público constante MOTIVO_CUENTAS = 2        ; «Para cambiar las cuentas hace falta la contraseña de un administrador»
+    público función pedir_admin_para(motivo: nat32): bool
+        devolver llamada(157, 0, motivo, 0) = 1
+    fin
+
+    ; (0.8.15) lo mismo, con lo que contesta el núcleo: 1 sí, 0 no; DENEGADO,
+    ; ni pregunta (ese motivo no es de este programa, o la visita)
+    público función pedir_admin_con(motivo: nat32): nat32
+        devolver llamada(157, 0, motivo, 0)
     fin
 
     público función dejar_admin()
@@ -301,6 +338,12 @@ módulo Llamadas
         devolver llamada(200, 3, 0, 0) = 1
     fin
 
+    ; (0.8.11, solo PAQUETES) un usuario normal va a poner al día lo
+    ; instalado con el catálogo firmado: 0, o un error (un núcleo de antes)
+    público función actualización_firmada(): nat32
+        devolver llamada(200, 6, 0, 0)
+    fin
+
     ; su carpeta («\USUARIOS\CARLOS»), a destino: su largo (0 si no tiene)
     público función mi_carpeta(destino: puntero a byte, cabe: nat32): nat32
         devolver llamada(200, 4, nat32(destino), cabe)
@@ -320,6 +363,12 @@ módulo Llamadas
     ; servicio), o NO_VALE
     público función sello_de_tarea(t: nat32): nat32
         devolver llamada(158, t, 0, 0)
+    fin
+
+    ; (REMOTA-SEGURA, solo los servicios) ¿es la tarea t la consola remota
+    ; (SSHD /REMOTA) con su ventana abierta y la contraseña dada?
+    público función es_consola_remota(t: nat32): bool
+        devolver t <> 0 y llamada(158, t, 1, 0) = 1
     fin
 
     ; ---- las tareas y el reloj ----
@@ -707,6 +756,56 @@ módulo Llamadas
         devolver llamada(35, v, nat32(dirección(s)), 0) = 1
     fin
 
+    ; (MULTIMEDIA) lo mismo y, en «hora», cuándo pasó (µs desde el arranque,
+    ; los 32 bits bajos): la de la tecla, el clic o el movimiento
+    público función suceso_con_hora(v: nat32, ref s: Suceso, espera: bool, ref hora: nat32): bool
+        variable d: arreglo [6] de nat32
+        variable r: nat32
+        r := 2
+        si espera entonces r := 3 fin
+        si llamada(35, v, nat32(dirección(d[0])), r) <> 1 entonces devolver falso fin
+        s.clase := d[0]
+        s.a := d[1]
+        s.b := d[2]
+        s.c := d[3]
+        hora := d[4]
+        devolver cierto
+    fin
+
+    ; ---- (MULTIMEDIA) la API multimedia del sistema (la 250, docs/MULTIMEDIA.md) ----
+    ; la hora en µs desde el arranque: los 32 bits bajos (y en «alto», los altos)
+    público función reloj_us(ref alto: nat32): nat32
+        variable d: arreglo [2] de nat32
+        llamada(250, 0, nat32(dirección(d[0])), 0)
+        alto := d[1]
+        devolver d[0]
+    fin
+
+    ; dormir us microsegundos (con precisión: también menos de un tic)
+    público función dormir_us(us: nat32)
+        llamada(250, 1, us, 0)
+    fin
+
+    ; esperar al refresco siguiente de la pantalla y, con «componer», sacar
+    ; ya lo pintado: 1 con el retrazo de verdad, 2 a ritmo fijo (60 Hz)
+    público función esperar_refresco(componer: bool): nat32
+        si componer entonces devolver llamada(250, 2, 1, 0) fin
+        devolver llamada(250, 2, 0, 0)
+    fin
+
+    ; cómo es el refresco, a d (6 números: las banderas, el periodo en µs,
+    ; los hercios por cien, la hora del último (bajo y alto) y la fila)
+    público función info_refresco(d: puntero a nat32): bool
+        devolver llamada(250, 3, nat32(d), 0) = 1
+    fin
+
+    ; los sucesos de entrada con su hora (de 24 octetos cada uno): p, cuatro
+    ; números (desde cuál, 0xFFFFFFFF desde ahora; cuántos caben; adónde; y
+    ; a la vuelta, 1 si se han perdido) -> cuántos
+    público función sucesos_con_hora(p: puntero a nat32): nat32
+        devolver llamada(250, 4, nat32(p), 0)
+    fin
+
     función dibuja(v: nat32, op: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32, tinta: nat32, tinta2: nat32)
         ord.op := op
         ord.x := x
@@ -777,6 +876,22 @@ módulo Llamadas
     fin
 
     ; un dibujo de ancho x alto puntos de 32 bits (0xRRGGBB cada uno)
+    ; (TABLETA) el campo de texto que tiene el foco en la ventana v (lo de
+    ; dentro: x, yy, ancho y alto; ancho 0: ya no hay): el teclado en pantalla
+    ; sale para él (la llamada 260; en un núcleo sin ella, nada)
+    público función campo_de_texto(v: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32)
+        variable r: arreglo [4] de ent32
+        si ancho <= 0 entonces
+            llamada(260, v, 0, 0)
+            devolver
+        fin
+        r[0] := x
+        r[1] := yy
+        r[2] := ancho
+        r[3] := alto
+        llamada(260, v, nat32(dirección(r[0])), 0)
+    fin
+
     público función mapa(v: nat32, x: ent32, yy: ent32, ancho: ent32, alto: ent32, puntos: puntero a nat32)
         ord.datos := puntero(puntos)
         dibuja(v, OP_MAPA, x, yy, ancho, alto, 0, 0)
@@ -842,6 +957,23 @@ módulo Llamadas
     ; núcleo al acabar). Da su número de tarea, o un error.
     público función lanzar_suelto(nombre: puntero a byte, args: puntero a byte): nat32
         devolver llamada(41, nat32(nombre), nat32(args), 0)
+    fin
+
+    ; (VENTANA-ÚNICA) los cerrojos con nombre del núcleo (la llamada 239;
+    ; hasta 15 letras): tomarlo da 0 si ya es de este programa; si no, el
+    ; número de la tarea que lo tiene (o un error: un núcleo de antes no la
+    ; tiene, y da NO_VALE). Deja de ser suyo al acabar, aunque no lo suelte
+    público función tomar_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 0, nat32(nombre), 0)
+    fin
+
+    público función soltar_cerrojo(nombre: puntero a byte)
+        llamada(239, 1, nat32(nombre), 0)
+    fin
+
+    ; quién tiene ese cerrojo (0: nadie)
+    público función dueño_de_cerrojo(nombre: puntero a byte): nat32
+        devolver llamada(239, 2, nat32(nombre), 0)
     fin
 
     ; ---- los terminales (para un programa que tiene a otros dentro de su ventana) ----
@@ -922,6 +1054,58 @@ módulo Llamadas
         llamada(66, 0, 0, 0)
     fin
 
+    ; ---- (DISCOS, 0.8.16) formatear y particionar: la llamada 251 ----
+    ; (FORMATEAR, PARTICIONES y Mi equipo: particiones.cas) Un disco se
+    ; «toma» (en modo administrador): sus unidades se desmontan (lo pendiente,
+    ; antes, al disco) y solo escribe en él este programa, sector a sector
+    ; (escribir_disco); al «soltarlo», el núcleo lo mira otra vez y monta lo
+    ; que tenga, con las letras de antes. Por qué no se puede:
+    público constante AD_SISTEMA = 1            ; lleva la unidad del sistema
+    público constante AD_ARRANQUE = 2           ; es la memoria de arranque (lleva el sistema en su raíz)
+    público constante AD_SIN_PERMISO = 3        ; el núcleo no deja escribir en él (sin «escritura»)
+    público constante AD_CD = 4                 ; un CD, un DVD o una imagen montada
+    público constante AD_NO_HAY = 5             ; no hay tal disco
+    público constante AD_OCUPADO = 6            ; lo está formateando otro programa
+    público constante AD_ABIERTOS = 7           ; hay archivos abiertos en él
+    público constante AD_NO_ADMIN = 8           ; hace falta el modo administrador
+    público constante AD_IMÁGENES = 9           ; hay una imagen de disco montada desde él
+
+    ; el sector del disco donde empieza la unidad de esa letra (NO_HAY: no
+    ; es un volumen FAT de un disco); su disco, en Info_unidad.relleno[1] - 1
+    público función inicio_de_unidad(letra: nat32): nat32
+        devolver llamada(251, 0, letra, 0)
+    fin
+
+    ; ¿se puede formatear o particionar el disco d? 0, o AD_...
+    público función se_puede_administrar(d: nat32): nat32
+        devolver llamada(251, 1, d, 0)
+    fin
+
+    público función tomar_disco(d: nat32): nat32
+        devolver llamada(251, 2, d, 0)
+    fin
+
+    ; da cuántas unidades ha montado el núcleo al mirarlo otra vez
+    público función soltar_disco(d: nat32): nat32
+        devolver llamada(251, 3, d, 0)
+    fin
+
+    público función texto_administrar(r: nat32): puntero a byte
+        según r
+            caso AD_SISTEMA: devolver "es el disco del sistema (de ahí ha arrancado Hispa-Pentium)"
+            caso AD_ARRANQUE: devolver "es la memoria de arranque de Hispa-Pentium"
+            caso AD_SIN_PERMISO: devolver "el sistema no deja escribir en él (se ha arrancado sin «escritura»)"
+            caso AD_CD: devolver "es un CD, un DVD o una imagen: no se formatea"
+            caso AD_NO_HAY: devolver "no hay tal disco"
+            caso AD_OCUPADO: devolver "lo está formateando o particionando otro programa"
+            caso AD_ABIERTOS: devolver "hay archivos abiertos en él: ciérrelos antes"
+            caso AD_NO_ADMIN: devolver "hace falta el modo administrador"
+            caso AD_IMÁGENES: devolver "hay una imagen de disco montada desde él: desmóntela antes"
+        fin
+        si es_error(r) entonces devolver "este sistema no sabe formatear (un núcleo de antes de la 0.8.16)" fin
+        devolver "no se puede"
+    fin
+
     ; pone en hora el reloj del PC: la fecha y la hora como las guarda la FAT
     ; (PROTEGE, 0.8.5) solo los servicios, el asistente, INSTALAR o el modo
     ; administrador: si no, DENEGADO
@@ -943,6 +1127,22 @@ módulo Llamadas
     público función nombre_equipo(destino: puntero a byte, cabe: nat32)
         destino[0] := 0
         llamada(68, 3, nat32(destino), cabe)
+    fin
+
+    ; (INFORME-DISP, 0.8.12) la ficha del equipo del SMBIOS, en texto
+    ; («clave=texto» por renglón: bios_fabricante, bios_version, bios_fecha,
+    ; fabricante, modelo, version, familia, placa_fabricante, placa_modelo,
+    ; placa_version), sin números de serie ni UUID: los octetos puestos (0:
+    ; no hay SMBIOS; un error: un núcleo de antes de la 0.8.12)
+    público función ficha_del_equipo(destino: puntero a byte, cabe: nat32): nat32
+        destino[0] := 0
+        devolver llamada(226, 8, nat32(destino), cabe)
+    fin
+
+    ; (INFORME-DISP) el registro del arranque del núcleo (lo de ARRANQUE.TXT,
+    ; en la memoria), hasta cabe octetos: los copiados (con los \r\n del DOS)
+    público función registro_del_arranque(destino: puntero a byte, cabe: nat32): nat32
+        devolver llamada(224, 5, nat32(destino), cabe)
     fin
 
     ; ¿está el sistema instalado en el disco (y no arrancado de la memoria USB)?

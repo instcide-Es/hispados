@@ -815,14 +815,16 @@ oculto(G, '__tic', function (id) {
     else (0, eval)(S(t.f));
   } catch (e) { informa(e); }
 });
-// el almacén (localStorage, en el disco; sessionStorage, mientras dure el Navegador)
+// el almacén (localStorage, en el disco; sessionStorage, mientras dure el Navegador).
+// El origen lo pone C, con la dirección de la página (no location.origin: la
+// página podría cambiar URL.prototype y leer el almacén de otro sitio)
 class Storage {
   constructor(local) { oculto(this, '__local', local); oculto(this, '__d', null); }
   __datos() {
-    if (!this.__d) { let d = {}; try { d = JSON.parse(N.almacen(location.origin, this.__local) || '{}'); } catch (e) {} oculto(this, '__d', d); }
+    if (!this.__d) { let d = {}; try { d = JSON.parse(N.almacen(this.__local) || '{}'); } catch (e) {} oculto(this, '__d', d); }
     return this.__d;
   }
-  __guarda() { N.guardaAlmacen(location.origin, this.__local, JSON.stringify(this.__d)); }
+  __guarda() { N.guardaAlmacen(this.__local, JSON.stringify(this.__d)); }
   get length() { return Object.keys(this.__datos()).length; }
   key(i) { return Object.keys(this.__datos())[i] ?? null; }
   getItem(k) { const d = this.__datos(); return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; }
@@ -978,6 +980,9 @@ class Request {
     if (u instanceof Request) { op = Object.assign({ method: u.method, headers: u.headers, body: u.__b }, op); u = u.url; }
     this.url = N.absoluta(S(u));
     this.method = S(op.method || 'GET').toUpperCase();
+    // (auditoría 486, n.º 0) como pide fetch: un «token» de HTTP, y ni CONNECT, ni TRACE ni TRACK
+    if (!/^[A-Z]{1,16}$/.test(this.method) || /^(CONNECT|TRACE|TRACK)$/.test(this.method))
+      throw new TypeError('método de petición no válido: ' + this.method.slice(0, 20));
     this.headers = new Headers(op.headers);
     this.credentials = op.credentials || 'same-origin';
     this.signal = op.signal || null;
@@ -1036,12 +1041,14 @@ function cuerpoDe(b, h) {
 }
 const pendientes = new Map();
 let nPet = 0;
-function pidePet(metodo, url, h, cuerpo, llega) {
+// cred: las galletas (0 omit, 1 same-origin, 2 include). Lo que se deja pedir a
+// otro origen y leer de él (CORS) lo decide C (script.c y guion.c, con cors.h)
+function pidePet(metodo, url, h, cuerpo, llega, cred) {
   const id = ++nPet;
   let cab = '';
   for (const [k, v] of h) cab += k.replace(/(^|-)([a-z])/g, (m, a, b) => a + b.toUpperCase()) + ': ' + v + '\r\n';
   pendientes.set(id, llega);
-  N.pide(id, metodo, url, cab, cuerpo === null ? null : cuerpo);
+  N.pide(id, metodo, url, cab, cuerpo === null ? null : cuerpo, cred === undefined ? 1 : cred);
   return id;
 }
 oculto(G, '__llega', function (id, estado, url, cab, cuerpo) {
@@ -1060,7 +1067,7 @@ function fetch(u, op) {
       if (!estado) { no(new TypeError('Failed to fetch: ' + texto)); return; }
       const st = /^HTTP\/[\d.]+ \d+ ?(.*)$/m.exec(S(cab));
       si(new Response(texto, { status: estado, statusText: st ? st[1] : '', headers: cabecerasDe(cab), url, redirected: url !== r.url }));
-    });
+    }, r.credentials === 'include' ? 2 : r.credentials === 'omit' ? 0 : 1);
     if (r.signal) r.signal.addEventListener('abort', () => { if (pendientes.delete(id)) { N.cancela(id); no(r.signal.reason); } });
   });
 }
@@ -1072,7 +1079,12 @@ class XMLHttpRequest extends EventTarget {
     this.onreadystatechange = null; this.onload = null; this.onerror = null; this.onloadend = null; this.onabort = null; this.ontimeout = null;
     oculto(this, '__h', new Headers()); oculto(this, '__cab', ''); oculto(this, '__id', 0);
   }
-  open(m, u) { this.__m = S(m).toUpperCase(); this.__u = N.absoluta(S(u)); this.readyState = 1; this.__ev('readystatechange'); }
+  open(m, u) {
+    this.__m = S(m).toUpperCase();
+    // (auditoría 486, n.º 0) el mismo «token» que en fetch
+    if (!/^[A-Z]{1,16}$/.test(this.__m) || /^(CONNECT|TRACE|TRACK)$/.test(this.__m)) throw new TypeError('método de petición no válido: ' + this.__m.slice(0, 20));
+    this.__u = N.absoluta(S(u)); this.readyState = 1; this.__ev('readystatechange');
+  }
   setRequestHeader(k, v) { this.__h.append(k, v); }
   overrideMimeType() {}
   send(b) {
@@ -1087,7 +1099,7 @@ class XMLHttpRequest extends EventTarget {
       this.readyState = 3; this.__ev('readystatechange');
       this.readyState = 4; this.__ev('readystatechange');
       this.__ev('load'); this.__ev('loadend');
-    });
+    }, this.withCredentials ? 2 : 1);
   }
   abort() { if (this.__id && pendientes.delete(this.__id)) { N.cancela(this.__id); this.readyState = 0; this.__ev('abort'); } }
   get response() {

@@ -1,0 +1,253 @@
+; =============================================================================
+;  nombres.cas - lo común de los nombres de exFAT y de NTFS (exfat.cas,
+;  ntfs.cas): pasar de la página 437 (la de los programas de Hispa-Pentium)
+;  a Unicode (UTF-16, la de los dos sistemas de archivos) y al revés, el
+;  nombre corto 8+3 que le toca a un nombre largo (como DOCUME~1.TXT, para
+;  los programas que solo saben de 8+3) y las fechas de NTFS (cientos de
+;  nanosegundos desde 1601) en el formato de la FAT.
+;
+;  Las 128 letras de arriba de la 437 van todas, ida y vuelta (la tabla de
+;  abajo). Una letra de Unicode que no está en la 437 sale como «_»; si es
+;  una mayúscula con acento que la 437 no tiene (Á, Í, Ó, Ú...), sale su
+;  minúscula (á, í, ó, ú: como los nombres no distinguen mayúsculas, se
+;  abre igual por ella). Al buscar un nombre, un «_» vale por cualquier
+;  letra que no esté en la 437 (así se abre lo que se ve).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Nombres
+
+    importar Mem32, Textos32
+
+    constante NINGUNO = 0xFFFFFFFF
+
+    ; de 0x80 a 0xFF de la página 437, su número de Unicode
+    variable tabla437: arreglo [128] de nat16 = (0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5, 0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9, 0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192, 0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA, 0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB, 0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510, 0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567, 0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580, 0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4, 0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229, 0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0)
+
+    ; la letra c de la página 437, en Unicode
+    público función de_437(c: nat32): nat32
+        c := c yb 0xFF
+        si c < 0x80 entonces devolver c fin
+        devolver tabla437[c - 0x80]
+    fin
+
+    ; ¿está esa letra de Unicode en la 437? (su número en ella, o NINGUNO)
+    función busca_437(u: nat32): nat32
+        variable i: nat32
+        si u < 0x80 entonces devolver u fin
+        para i desde 0 hasta 127 hacer
+            si tabla437[i] = u entonces devolver i + 0x80 fin
+        fin
+        devolver NINGUNO
+    fin
+
+    ; una letra de Unicode, en la 437: «_» si no está (una mayúscula de
+    ; Latín-1 que no está, su minúscula). Las de control, también «_».
+    público función a_437(u: nat32): byte
+        variable k: nat32
+        si u < 0x20 o u = 0x7F entonces devolver '_' fin
+        k := busca_437(u)
+        si k <> NINGUNO entonces devolver k fin
+        si u >= 0xC0 y u <= 0xDE y u <> 0xD7 entonces
+            k := busca_437(u + 0x20)
+            si k <> NINGUNO entonces devolver k fin
+        fin
+        devolver '_'
+    fin
+
+    ; ¿sale esa letra de Unicode como «_» sin serlo? (no está en la 437)
+    público función sin_437(u: nat32): bool
+        devolver u <> '_' y a_437(u) = '_'
+    fin
+
+    ; mayúscula de la 437 (de las letras que la tienen en ella)
+    público función mayús_437(c: nat32): nat32
+        si c >= 'a' y c <= 'z' entonces devolver c - 32 fin
+        según c
+            caso 0xA4: devolver 0xA5               ; ñ
+            caso 0x87: devolver 0x80               ; ç
+            caso 0x81: devolver 0x9A               ; ü
+            caso 0x82: devolver 0x90               ; é
+            caso 0x84: devolver 0x8E               ; ä
+            caso 0x94: devolver 0x99               ; ö
+            caso 0x86: devolver 0x8F               ; å
+            caso 0x91: devolver 0x92               ; æ
+        fin
+        devolver c
+    fin
+
+    ; ¿son el mismo texto de la 437, sin distinguir mayúsculas?
+    público función iguales_437(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y mayús_437(a[i]) = mayús_437(b[i]) hacer i := i + 1 fin
+        devolver a[i] = 0 y b[i] = 0
+    fin
+
+    ; el nombre corto (8+3, en mayúsculas, acabado en 0: caben 13) que le
+    ; toca al nombre largo t (de la 437), como hace Windows: lo que no cabe
+    ; o no vale se pierde y se marca con «~1» (DOCUME~1.TXT)
+    público función hazcorto(t: puntero a byte, corto: puntero a byte)
+        variable n, punto, i, k, c: nat32
+        variable perdido: bool
+        n := longitud(t)
+        punto := NINGUNO
+        i := n
+        mientras i > 1 y punto = NINGUNO hacer
+            i := i - 1
+            si t[i] = '.' entonces punto := i fin
+        fin
+        perdido := falso
+        k := 0
+        i := 0
+        mientras i < n y (punto = NINGUNO o i < punto) hacer
+            c := mayús_437(t[i])
+            si c = ' ' o c = '.' entonces
+                perdido := cierto
+            sino
+                si no ((c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c >= 0x80 o c = '!' o c = '#' o c = '$' o c = '%' o c = '&' o c = 0x27 o c = '(' o c = ')' o c = '-' o c = '@' o c = '^' o c = '_' o c = '`' o c = '{' o c = '}' o c = '~') entonces
+                    c := '_'
+                    perdido := cierto
+                fin
+                si k < 8 entonces
+                    corto[k] := c
+                    k := k + 1
+                sino
+                    perdido := cierto
+                fin
+            fin
+            i := i + 1
+        fin
+        si k = 0 entonces
+            corto[0] := '_'
+            k := 1
+        fin
+        si punto <> NINGUNO y n - punto - 1 > 3 entonces perdido := cierto fin
+        si perdido entonces
+            si k > 6 entonces k := 6 fin
+            corto[k] := '~'
+            corto[k + 1] := '1'
+            k := k + 2
+        fin
+        si punto <> NINGUNO y punto + 1 < n entonces
+            corto[k] := '.'
+            k := k + 1
+            i := punto + 1
+            mientras i < n y i < punto + 4 hacer
+                c := mayús_437(t[i])
+                si no ((c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c >= 0x80 o c = '-' o c = '_' o c = '~' o c = '!' o c = '$') entonces c := '_' fin
+                corto[k] := c
+                k := k + 1
+                i := i + 1
+            fin
+        fin
+        corto[k] := 0
+    fin
+
+    ; un nombre en UTF-16 (u, n letras), a la 437, en destino (caben «cabe»
+    ; con el 0 del final)
+    público función de_utf16(u: puntero a nat16, n: nat32, destino: puntero a byte, cabe: nat32)
+        variable i, k: nat32
+        k := 0
+        i := 0
+        si cabe = 0 entonces devolver fin
+        mientras i < n y k + 1 < cabe hacer
+            si u[i] >= 0xD800 y u[i] < 0xDC00 y i + 1 < n entonces
+                ; (una pareja: una letra de fuera del plano básico)
+                destino[k] := '_'
+                i := i + 2
+            sino
+                destino[k] := a_437(u[i])
+                i := i + 1
+            fin
+            k := k + 1
+        fin
+        destino[k] := 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Las fechas de NTFS: cientos de nanosegundos desde el 1/1/1601 (UTC),
+    ;  en 64 bits (alto, bajo), al formato de la FAT
+    ; -------------------------------------------------------------------------
+    ; (alto:bajo) entre d (de menos de 65536): el cociente se queda en
+    ; (alto:bajo) y da el resto
+    función parte(ref alto: nat32, ref bajo: nat32, d: nat32): nat32
+        variable x, r, q3, q2, q1, q0: nat32
+        x := alto >> 16
+        q3 := x div d
+        r := x mod d
+        x := (r << 16) ob (alto yb 0xFFFF)
+        q2 := x div d
+        r := x mod d
+        x := (r << 16) ob (bajo >> 16)
+        q1 := x div d
+        r := x mod d
+        x := (r << 16) ob (bajo yb 0xFFFF)
+        q0 := x div d
+        r := x mod d
+        alto := (q3 << 16) ob q2
+        bajo := (q1 << 16) ob q0
+        devolver r
+    fin
+
+    ; los segundos desde el 1/1/1980 de una fecha de NTFS (0 si es de antes;
+    ; 0xFFFFFFFF si es de después del 2116)
+    público función segundos_ntfs(alto: nat32, bajo: nat32): nat32
+        variable b: nat32
+        ; 1980 - 1601: 11960006400 s (138426 días) = 0x01A8E79FE1D58000 en cientos de ns
+        si alto < 0x01A8E79F o (alto = 0x01A8E79F y bajo < 0xE1D58000) entonces devolver 0 fin
+        b := bajo - 0xE1D58000
+        si b > bajo entonces alto := alto - 1 fin
+        alto := alto - 0x01A8E79F
+        parte(alto, b, 10000)
+        parte(alto, b, 1000)
+        si alto <> 0 entonces devolver 0xFFFFFFFF fin
+        devolver b
+    fin
+
+    función bisiesto(a: nat32): bool
+        devolver (a mod 4 = 0 y a mod 100 <> 0) o a mod 400 = 0
+    fin
+
+    función días_del_año(a: nat32): nat32
+        si bisiesto(a) entonces devolver 366 fin
+        devolver 365
+    fin
+
+    ; unos segundos desde el 1/1/1980 en la fecha y la hora de la FAT
+    público función fecha_fat(s: nat32, ref fecha: nat32, ref hora: nat32)
+        variable días, a, me, dm, seg: nat32
+        variable meses: arreglo [12] de nat32
+        fecha := 0
+        hora := 0
+        si s = 0 o s = 0xFFFFFFFF entonces devolver fin
+        días := s div 86400
+        seg := s mod 86400
+        a := 1980
+        mientras días >= días_del_año(a) y a < 2107 hacer
+            días := días - días_del_año(a)
+            a := a + 1
+        fin
+        meses[0] := 31
+        meses[1] := 28
+        si bisiesto(a) entonces meses[1] := 29 fin
+        meses[2] := 31
+        meses[3] := 30
+        meses[4] := 31
+        meses[5] := 30
+        meses[6] := 31
+        meses[7] := 31
+        meses[8] := 30
+        meses[9] := 31
+        meses[10] := 30
+        meses[11] := 31
+        me := 0
+        mientras me < 11 y días >= meses[me] hacer
+            días := días - meses[me]
+            me := me + 1
+        fin
+        dm := días + 1
+        fecha := ((a - 1980) << 9) ob ((me + 1) << 5) ob dm
+        hora := ((seg div 3600) << 11) ob (((seg div 60) mod 60) << 5) ob ((seg mod 60) div 2)
+    fin
+
+fin Nombres.

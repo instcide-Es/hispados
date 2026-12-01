@@ -10,7 +10,8 @@ interrupción, informes).
 
 uso: usbmando.py SOCKET PERFIL orden...
   PERFIL: ds4, dsense, luna, stadia, swpro (HID, con el descriptor de informe
-          real de tests/mandos/descriptores.json) o x360 (tipo Xbox 360)
+          real de tests/mandos/descriptores.json), x360 (tipo Xbox 360) o ptp
+          (un touchpad de precisión, como el de la base de la Acer One 10)
   rep HEX        manda un informe (bytes en hexadecimal)
   wait SEGUNDOS
   espera TEXTO   espera a que TEXTO salga (otra vez) en el registro de la
@@ -57,6 +58,31 @@ def perfil(nombre):
                 'ifs': [(0, 0xFF, 0x5D, 1), (1, 0xFF, 0x5D, 3), (2, 0xFF, 0x5D, 2), (3, 0xFF, 0xFD, 0x13)],
                 'eps': [(0x81, 4, 0, 32), (0x01, 8, 0, 32), (0x82, 2, 1, 32), (0x02, 4, 1, 32),
                         (0x83, 64, 1, 32), (0x03, 16, 1, 32), (0x84, 16, 2, 32)]}
+    if nombre == 'ptp':
+        # (TABLETA-4) el touchpad de precisión de la base de la Acer One 10
+        # (Synaptics 06CB:2968, interfaz 1, de ratón de arranque): el informe 2,
+        # de ratón relativo; el 3, los dedos (X de 0 a 1051, Y de 0 a 571)
+        # el de verdad (el ARRANQUE.TXT de la Acer: los 256 primeros octetos de sus
+        # 379; aquí se cierran sus dos colecciones). Los dedos, en el informe 3:
+        # 03 TT XXXX YYYY SSSS NN BB (TT: bit 0 confianza, bit 1 tocando, 2-4 el
+        # número de dedo; S, el tiempo de escaneo; N, cuántos; B, el botón); el
+        # modo de entrada (0D:52), en la característica 4; el 8, «Contact Count
+        # Maximum» y «Pad Type»
+        rd = bytes.fromhex(
+            '05010902A10185020901A10005091901290215002501750195028102950681010501093009311581257F750895028106'
+            'C0C0050D0905A10185030922A10215002501094709429502750181029501750325050951810275019503810305011500'
+            '261B047510550E651109303500466C039501810246DB01263B0209318102050DC0550C66011047FFFF000027FFFF0000'
+            '75109501095681020954257F95017508810205090901250175019501810295078103050D85080955095975049502250F'
+            'B102850D09607501950115002501B1029507B10385070600FF09C5150026FF007508960001B102C0050D090EA1018504'
+            '0922A10209521500250A75089501B102'
+            'c0c0')
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0x80, 250)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 1, 0, 1, 3, 1, 2, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 16, 8)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x06CB, 0x2968, 0x100, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
+                'ifs': [(1, 3, 1, 2)], 'eps': [(0x81, 8, 1, 16)]}
     datos = json.load(open(os.path.join(AQUI, '..', 'mandos', 'descriptores.json')))
     rd = bytes.fromhex(datos[nombre]['informe'])
     ids = {'ds4': (0x054C, 0x09CC), 'dsense': (0x054C, 0x0CE6), 'swpro': (0x057E, 0x2009),
@@ -143,6 +169,8 @@ class Mando:
             out = b'\0\0'
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
+        elif rt == 0xA1 and req == 0x01 and val == 0x0308:   # (ptp) GET_REPORT de la característica 8
+            out = bytes([8, 0x05])          # 5 dedos como mucho; clickpad
         self.log.append('control %02x %02x %04x %04x %d -> %s' % (rt, req, val, idx, ln,
                         'STALL' if out is None else len(out[:ln])))
         if out is None:

@@ -12,6 +12,8 @@
 # carpeta en la RAM del PC. Necesita WSL abierto en el PC (Tailscale) y sudo
 # sin contraseña (usb.sh y cd.sh montan imágenes con losetup).
 # Registros: build/pc-castel/<parte>.log (aquí) y un resumen al final.
+# (0.8.16) TIEMPO: los segundos que puede durar cada parte (7200 si no se dice;
+# la 8, la octava, con cada núcleo compilado otra vez, pasa de dos horas)
 # RAIZ: dónde van las copias en el PC. Es un tmpfs propio en /mnt/castelpc y no
 # /dev/shm, porque xorriso se niega a crear imágenes bajo /dev (la parte cd
 # fallaba allí, 22/11/2026) y así tampoco se llena el /dev/shm de WSL.
@@ -21,7 +23,7 @@ NOMBRE=${NOMBRE:-castelpc}
 J=14
 if [ "${1:-}" = "-j" ]; then J=$2; shift 2; fi
 PARTES=${*:-16 06 07 castel32 caliente paquetes red acpi tls cd pantalla navegador dispositivos 32}
-DEST=${DEST:-carlos@100.126.100.79}
+DEST=${DEST:-carlos@100.112.44.3}
 SSH="ssh -p ${PORT:-2222} -i ${KEY:-/root/.ssh/id_ed25519_pc_albinyana} -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 $DEST"
 $SSH true 2>/dev/null || { echo "No llego al PC. ¿Está Ubuntu (WSL) abierto?"; exit 2; }
 RAIZ=${RAIZ:-/mnt/castelpc}
@@ -31,6 +33,10 @@ $SSH "sudo mkdir -p $RAIZ && { mountpoint -q $RAIZ || sudo mount -t tmpfs -o siz
 $SSH 'command -v grub-mkrescue >/dev/null && command -v xorriso >/dev/null && command -v parted >/dev/null && command -v qemu-system-i386 >/dev/null' \
   || $SSH 'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq grub-pc-bin grub-common xorriso parted dosfstools mtools curl zip unzip xxd gcc-multilib qemu-system-x86 qemu-utils socat nasm python3 >/dev/null' \
   || { echo "No se han podido instalar las herramientas en el PC"; exit 3; }
+# (0.8.16) mkntfs y ntfs-3g, para la parte ntfsexfat: solo se avisa (sin ellos,
+# esa parte prueba exFAT en C: y no NTFS); no se instalan sin preguntar
+$SSH 'export PATH=$PATH:/usr/sbin:/sbin; command -v mkntfs >/dev/null && command -v ntfs-3g >/dev/null' \
+  || echo "Aviso: en el PC no están mkntfs ni ntfs-3g (paquete ntfs-3g): la parte ntfsexfat no probará NTFS"
 # 2) una copia del proyecto por parte, en la RAM del PC
 echo "copiando el proyecto al PC..."
 tar --exclude=./build --exclude=./.git -czf - . | $SSH "sudo rm -rf $RAIZ/$NOMBRE; mkdir -p $RAIZ/$NOMBRE/base && tar -xzf - -C $RAIZ/$NOMBRE/base"
@@ -39,7 +45,7 @@ echo "partes: $PARTES ($J a la vez)"
 inicio=$(date +%s)
 $SSH "cd $RAIZ/$NOMBRE && for p in $PARTES; do echo \$p; done | xargs -P $J -I{} bash -c '
   cp -a base c-{} && cd c-{}/castel && mkdir -p ../tmp && \
-  sudo -E env TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 7200 ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
+  sudo -E env TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 ${TIEMPO:-7200} ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
 echo "tiempo: $(( $(date +%s) - inicio )) s"
 # 4) traer los registros y resumir
 rm -rf build/pc-castel && mkdir -p build/pc-castel

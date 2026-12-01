@@ -45,6 +45,8 @@ f_ruta_nombre:
         jc .x
         cmp byte [nom11], ' '
         je .mal
+        cmp byte [nom11], '.'       ; ni «.» ni «..» (RD X\. soltaba el grupo
+        je .mal                     ; de X, que seguía en uso)
         push cx
         push di
         mov di, nom11
@@ -167,13 +169,18 @@ f3C:
         jc .arch
         ret
 .arch:
-        call f_ruta_nombre
+        call h_libre                ; (auditoría vuelta 2, N5) antes de vaciar
+        jc f_error                  ; nada, que haya ficha (si no, error 4 y el
+        call f_ruta_nombre          ; archivo ya estaba a 0)
         jc f_error
         mov ax, [r_dir]
         call dir_busca
         jc .nuevo
         test byte [si+11], 0x11     ; ni directorios ni los de solo leer
         jnz f_acceso
+        call h_abierto              ; ni uno abierto: se leería lo que se va
+        mov ax, E_COMPARTIR         ; soltando (COPIAR X . lo dejaba en un
+        jc f_error                  ; grupo). Como DOS con SHARE: error 32
         mov ax, [si+26]
         call fat_suelta
         jmp short .comun
@@ -265,6 +272,37 @@ abre_fin:
         dec byte [abiertos]
         pop ax
         jmp f_error
+
+; (interna) ¿hay un archivo abierto sobre la entrada SI (del sector [di_sec]
+; de la unidad cargada)? CF=1 si lo hay. Cambia AX
+h_abierto:
+        push bx
+        push cx
+        mov bx, fichas
+        mov cl, [n_arch]
+        xor ch, ch
+.b:
+        cmp byte [bx+H_USO], 1
+        jne .s
+        mov al, [bx+H_UNI]
+        cmp al, [unidad_act]
+        jne .s
+        mov ax, [bx+H_DSEC]
+        cmp ax, [di_sec]
+        jne .s
+        mov ax, si
+        sub ax, sector
+        cmp ax, [bx+H_DOFF]
+        stc
+        je .x
+.s:
+        add bx, H_TAM_F
+        loop .b
+        clc
+.x:
+        pop cx
+        pop bx
+        ret
 
 ; abre para leer el archivo de `ruta` (para el propio núcleo) -> BX=su ficha.
 ; CF=1, AX=error
@@ -437,6 +475,9 @@ f41:
         jc f_no_archivo
         test byte [si+11], 0x11
         jnz f_acceso
+        call h_abierto              ; (auditoría vuelta 2, R1) ni uno abierto:
+        mov ax, E_COMPARTIR         ; al cerrarlo, su ficha escribiría en la
+        jc f_error                  ; entrada que ocupe el hueco (error 32)
         mov byte [si], 0xE5
         mov byte [buf_sucio], 1
         mov ax, [si+26]
@@ -507,6 +548,9 @@ f56:
         mov ax, [r_dir]
         call dir_busca
         jc f_no_archivo
+        call h_abierto              ; (auditoría vuelta 2, R1) ni uno abierto
+        mov ax, E_COMPARTIR         ; (al moverlo de carpeta, su ficha se quedaba
+        jc f_error                  ; con la entrada de antes): error 32
         mov ax, [di_sec]            ; dónde está la entrada
         mov [rn_sec], ax
         mov [rn_off], si
@@ -523,6 +567,8 @@ f56:
         jc f_error
         cmp byte [nom11], ' '
         je f_acceso
+        cmp byte [nom11], '.'       ; (auditoría vuelta 2, N1) el nombre nuevo, ni «.»
+        je f_acceso                 ; ni «..» (como el viejo, en f_ruta_nombre)
         mov di, nom11
         mov cx, 11
         mov al, '?'

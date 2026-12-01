@@ -46,13 +46,24 @@ int brcm_busca(void);
 int brcm_monta(struct radio **r);
 int brcm_enciende(void);
 void brcm_cuentas(d32 *bien, d32 *mal, int *vel);
+int brcm_radio_apagada(void);			/* (HPRADIO) */
+void brcm_mira_patilla(const char *cuando);	/* (HPRADIO) */
 int ath_busca(void);
 int ath_monta(struct radio **r);
 int ath_enciende(void);
 void ath_cuentas(d32 *bien, d32 *mal, int *vel);
 void ath_resumen(void);
+#include "iwl.h"			/* (INTEL) wifi/nucleo/radio_iwl.c */
+#include "rtl.h"			/* (RTL8723BS) wifi/nucleo/radio_rtl.c, por SDIO */
 int vsnprintf(char *buf, size_t tam, const char *f, va_list ap);
 int snprintf(char *b, size_t n, const char *f, ...);
+
+/* (BT-UART) la RTL8723BS lleva también el Bluetooth (por la UART, BT.BIN):
+ * cada segundo, cómo está (la DATO_BT del núcleo), para repartir la antena
+ * (radio_rtl.c, rtl_coex) */
+#define DATO_BT 18
+static void mira_coex(void);
+u32 hl_pentium_tics(void);
 
 /* las tarjetas que se saben llevar (las de nucleo.c de Hispa-486) */
 struct conductor {
@@ -62,12 +73,49 @@ struct conductor {
 	int (*enciende)(void);
 	void (*cuentas)(d32 *bien, d32 *mal, int *vel);
 	void (*resumen)(void);
+	int (*apagada)(void);	/* (HPRADIO) 1: la radio, apagada por la patilla W_DISABLE# (la tecla del Wi-Fi) */
+	void (*patilla)(const char *cuando);	/* (HPRADIO) lo que dicen la patilla y las GPIO, a WIFI.LOG */
+	void (*recupera)(void);	/* (0.8.15) conectado y sin recibir nada: lo que pueda hacer la radio */
 };
 static const struct conductor conductores[] = {
-	{ "Broadcom BCM43224/43225 (brcmsmac)", brcm_busca, brcm_monta, brcm_enciende, brcm_cuentas, NULL },
+	{ "Broadcom BCM43224/43225/4313 (brcmsmac)", brcm_busca, brcm_monta, brcm_enciende, brcm_cuentas, NULL,
+	  brcm_radio_apagada, brcm_mira_patilla },
 	{ "Atheros AR9285/AR9280/AR9287 (ath9k)", ath_busca, ath_monta, ath_enciende, ath_cuentas, ath_resumen },
+	{ "Intel Wireless-AC 7265/3165 (como iwlwifi/MVM; con su firmware en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", iwl_busca, iwl_monta, iwl_enciende, iwl_cuentas, iwl_resumen },
+	/* (RTL8723BS) la última: no está en el PCI (va por SDIO, la tercera
+	 * controladora SDHCI de las tabletas Bay Trail) */
+	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen, NULL, NULL, rtl_recupera },
 };
 static const struct conductor *cond;
+
+static void mira_coex(void)
+{
+	static u32 visto;
+	u32 d, t = hl_pentium_tics();
+	int e;
+
+	if (!cond || cond->enciende != rtl_enciende || t - visto < 100)
+		return;
+	visto = t;
+	d = sc(SC_DATO, DATO_BT, 0, 0);
+	if (ES_ERROR(d) || (d & 0xFF) != 3)	/* (BTE_ENCENDIDO) */
+		e = 0;
+	else if (d & 0x40000)
+		e = 4;				/* («btantena» en la línea del cargador) */
+	else if (d & 0x100000)
+		e = 3;				/* (emparejando o conectando) */
+	else if (d & 0x20000)
+		e = 6;				/* (Bluetooth-4: solo buscando) */
+	else
+		e = (d >> 8) & 0xFF || (d & 0x80000) ? 2 : 1;	/* (con algo conectado, aunque no sea del núcleo: como un HID) */
+	rtl_coex(e);
+	/* (Bluetooth-2) para BT.LOG: cómo está la antena (la 249) */
+	{
+		d32 v[8];
+		rtl_coex_regs(v);
+		sc(249, 0, (u32)v, 0);
+	}
+}
 static const u16 ids_brcm[] = { 0x4353, 0x4357, 0x4727, 0x0576, 0xa8d8, 0 };
 static const u16 ids_ath[] = { 0x002B, 0x002A, 0x002E, 0x0029, 0x002D, 0x0024, 0x0023, 0x0027, 0x002C, 0 };
 
@@ -80,8 +128,19 @@ static const u16 ids_ath[] = { 0x002B, 0x002A, 0x002E, 0x0029, 0x002D, 0x0024, 0
 static struct radio *ap_sim;
 static int (*canal_real)(int);
 static void (*sondear_real)(void);
-static int canal_sim(int c) { tsim_canal = c; return canal_real(c); }
+static int canal_sim(int c) { if (!tsim_4313) tsim_canal = c; return canal_real(c); }	/* (en la BCM4313, el canal lo saca el modelo del PHY) */
 static void sondear_sim(void) { ap_sim->canal(tsim_canal); ap_sim->sondear(); sondear_real(); }
+#endif
+#ifdef RTL_SIMULADO
+/* (RTL8723BS) WIFISIM.BIN con «chiprtl»: el SDIO y el controlador de la
+ * RTL8723BS de verdad contra el modelo de la controladora, la tarjeta y el
+ * chip de tests/wifi/rtl_sim.c, con el punto de acceso de mentira detrás */
+#include "rtl_sim.h"
+static struct radio *ap_sim;
+static void (*sondear_real)(void);
+static void sondear_sim(void) { ap_sim->canal(rtl_canal); ap_sim->sondear(); sondear_real(); }
+static void espera_sim(d32 us) { hl_udelay(us); }
+static d32 ms_sim(void) { return hl_jiffies(); }
 #endif
 
 static struct radio *la_radio;
@@ -89,9 +148,37 @@ static int listo, simulada;
 extern int sim_ausente, sim_ip_otra;	/* (CORTES) (wifi/nucleo/sim.c) */
 static u32 sim_vuelve;			/* (CORTES) el tic en que vuelve el punto de acceso simulado */
 static u32 aparato = 0xFFFFFFFF;	/* la tarjeta en el PCI (bus << 16 | aparato << 11 | función << 8) */
+static int hay_sdio;			/* (RTL8723BS) la tarjeta está, por SDIO (no en el PCI) */
+static int rtl_otra_vez;		/* (RTL8723BS) volver a buscarla (ACPI.BIN puede aprenderla en este arranque) */
+static int rtl_intentos;		/* (RTL8723BS) las veces que se ha vuelto a buscar */
 static char nombre_tarjeta[48] = "Wi-Fi";
 static u32 hz = 100;
 static char carpeta[16] = "\\";		/* «\HISPA\» o «\» */
+/* (0.8.11, SIN-ADMIN) el diagnóstico: WIFI.LOG se escribe siempre (sin
+ * «Registro=SI», que solo puede poner un administrador), en \HISPA, donde
+ * lo lee cualquiera (y lo copia a una memoria USB); nuevo en cada arranque
+ * (no en cada WIFI.BIN: RED.BIN pasa «/OTRA» si ya lo ha lanzado antes) y,
+ * si algo sale mal, con un DIAGNÓSTICO al final, una vez por cada cosa */
+static int otra_vez;			/* «/OTRA»: no es el primer WIFI.BIN de este arranque */
+static u32 diag_t0;			/* el tic en que empezó WIFI.BIN */
+static void mira_busqueda(void);
+static int diag_hecho;			/* los diagnósticos ya escritos (un bit por causa) */
+#define DIAG_ARRANQUE 1
+#define DIAG_SIN_REDES 2
+#define DIAG_NO_CONECTA 4
+static void diagnostico(int causa, const char *que);
+/* (HPRADIO) la radio apagada por la patilla W_DISABLE# de la tarjeta (en los
+ * HP, la tecla del Wi-Fi o la BIOS): el controlador ya está montado; se mira
+ * la patilla cada segundo (como Linux, rfkill_poll) y, al encenderse, se
+ * enciende la radio sin volver a cargar nada */
+static int rf_espera;			/* esperando a que la patilla diga «encendida» */
+static u32 rf_desde, rf_mirada;		/* el tic en que empezó a esperar; el de la última mirada */
+static u32 rf_dicho;			/* los segundos de espera ya apuntados (cada minuto) */
+static int hp_leido;			/* RADIOHP.TXT (de ACPI.BIN) ya copiado a WIFI.LOG */
+static u32 hp_mirado;			/* el tic en que se buscó la última vez */
+#ifdef CHIP_SIMULADO
+extern int tsim_rfd;			/* (HPRADIO) tests/wifi/tarjeta_sim.c */
+#endif
 
 /* ============================================================== el tiempo */
 u32 hl_pentium_tics(void) { return sc(SC_TICS, 0, 0, 0); }
@@ -207,6 +294,114 @@ static int escribe_archivo(const char *nombre, const void *d, u32 n, int al_fina
 	e = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)d, n);
 	sc(SC_CERRAR, m, 0, 0);
 	return ES_ERROR(e) || e != n ? -1 : 0;
+}
+
+/* (RTL8723BS) un archivo de texto con su ruta entera («\\SDIO.TXT»,
+ * «X:\\SDHCI.TXT»); -1 si no está. Lo usa wifi/nucleo/radio_rtl_pc.c */
+int hl_lee_texto(const char *r, char *d, int cabe)
+{
+	u32 m, n;
+
+	m = sc(SC_ABRIR, (u32)r, 0, 0);
+	if (ES_ERROR(m))
+		return -1;
+	n = sc(SC_LEER, m, (u32)d, cabe - 1);
+	sc(SC_CERRAR, m, 0, 0);
+	if (ES_ERROR(n))
+		return -1;
+	d[n] = 0;
+	return (int)n;
+}
+
+/* (0.8.12c, Acer One 10) La memoria de prueba del Wi-Fi: si en su raíz hay
+ * \PONWIFI.TXT y este WIFI.BIN corre desde ella (la unidad del sistema es
+ * la memoria: «\»), se copia a lo instalado (C:\HISPA\WIFI.BIN; el de
+ * antes, una vez, a C:\HISPA\WIFI.ANT), para que lo instalado lo use sin
+ * reinstalar. Si ya es igual, no se escribe nada */
+#define WIFI_COMPILADO "pentium-0814, " __DATE__ " " __TIME__
+static u8 copia_a[16384], copia_b[16384];
+
+static int copia_archivo(const char *de, const char *a, int si_igual_no)
+{
+	u32 m, d, n = 0, k, total = 0;
+	int igual = 1;
+
+	if (si_igual_no) {
+		m = sc(SC_ABRIR, (u32)de, 0, 0);
+		d = sc(SC_ABRIR, (u32)a, 0, 0);
+		if (ES_ERROR(m) || ES_ERROR(d))
+			igual = 0;
+		while (igual) {
+			n = sc(SC_LEER, m, (u32)copia_a, sizeof copia_a);
+			k = sc(SC_LEER, d, (u32)copia_b, sizeof copia_b);
+			if (ES_ERROR(n) || ES_ERROR(k) || n != k || memcmp(copia_a, copia_b, n) != 0)
+				igual = 0;
+			else if (n == 0)
+				break;
+		}
+		if (!ES_ERROR(m))
+			sc(SC_CERRAR, m, 0, 0);
+		if (!ES_ERROR(d))
+			sc(SC_CERRAR, d, 0, 0);
+		if (igual)
+			return 0;
+		n = 0;
+	}
+	m = sc(SC_ABRIR, (u32)de, 0, 0);
+	if (ES_ERROR(m))
+		return -1;
+	d = sc(SC_ABRIR, (u32)a, 2, 0);
+	if (ES_ERROR(d)) {
+		sc(SC_CERRAR, m, 0, 0);
+		return -2;
+	}
+	for (;;) {
+		n = sc(SC_LEER, m, (u32)copia_a, sizeof copia_a);
+		if (ES_ERROR(n) || n == 0)
+			break;
+		k = sc(SC_ESCRIBIR_ARCHIVO, d, (u32)copia_a, n);
+		if (ES_ERROR(k) || k != n) {
+			n = 0xFFFFFFFF;
+			break;
+		}
+		total += n;
+	}
+	sc(SC_CERRAR, d, 0, 0);
+	sc(SC_CERRAR, m, 0, 0);
+	return ES_ERROR(n) ? -3 : (int)total;
+}
+
+static void pon_en_lo_instalado(void)
+{
+	u32 m;
+	int r;
+
+	if (carpeta[0] != '\\' || carpeta[1])
+		return;
+	m = sc(SC_ABRIR, (u32)"\\PONWIFI.TXT", 0, 0);
+	if (ES_ERROR(m))
+		return;
+	sc(SC_CERRAR, m, 0, 0);
+	m = sc(SC_ABRIR, (u32)"C:\\HISPA\\WIFI.BIN", 0, 0);
+	if (ES_ERROR(m)) {
+		hl_log(1, "PONWIFI: no hay C:\\HISPA\\WIFI.BIN (¿no está instalado en C:?): no se copia\n");
+		return;
+	}
+	sc(SC_CERRAR, m, 0, 0);
+	m = sc(SC_ABRIR, (u32)"C:\\HISPA\\WIFI.ANT", 0, 0);
+	if (ES_ERROR(m)) {
+		r = copia_archivo("C:\\HISPA\\WIFI.BIN", "C:\\HISPA\\WIFI.ANT", 0);
+		hl_log(2, "PONWIFI: el WIFI.BIN de lo instalado, guardado en C:\\HISPA\\WIFI.ANT (%d octetos)\n", r);
+	} else {
+		sc(SC_CERRAR, m, 0, 0);
+	}
+	r = copia_archivo("\\WIFI.BIN", "C:\\HISPA\\WIFI.BIN", 1);
+	if (r == 0)
+		hl_log(2, "PONWIFI: lo instalado (C:\\HISPA\\WIFI.BIN) ya tiene este WIFI.BIN (%s)\n", WIFI_COMPILADO);
+	else if (r > 0)
+		hl_log(2, "PONWIFI: este WIFI.BIN (%s, %d octetos), copiado a lo instalado: C:\\HISPA\\WIFI.BIN\n", WIFI_COMPILADO, r);
+	else
+		hl_log(0, "PONWIFI: no se ha podido copiar este WIFI.BIN a C:\\HISPA\\WIFI.BIN (%d; ¿arrancado sin «escritura»?)\n", r);
 }
 
 /* ============================================ la memoria y los registros */
@@ -665,6 +860,7 @@ static void conecta_sola(void)
 static void sigue_conexion(void)
 {
 	static int visto = -1, fallo_visto = -1;
+	static u32 renov_visto;
 	struct w_info i;
 
 	if (calculando) {
@@ -679,6 +875,12 @@ static void sigue_conexion(void)
 	if (!listo)
 		return;
 	w80211_estado(&i);
+	if (i.renov_ptk + i.renov_gtk != renov_visto) {
+		/* una renovación de las claves: su línea, a WIFI.LOG ya (si luego
+		 * se corta, que se vea hasta dónde llegó) */
+		renov_visto = i.renov_ptk + i.renov_gtk;
+		vuelca_registro();
+	}
 	if (i.estado == visto && i.fallo == fallo_visto)
 		return;
 	visto = i.estado;
@@ -707,6 +909,9 @@ static void sigue_conexion(void)
 			"el acuerdo de claves no sale bien y han llegado mensajes con la firma mal (¿otro equipo haciéndose pasar por el punto de acceso?)"
 		};
 		avisa("No se conecta a «%s»: %s.", i.ssid, i.fallo < 11 ? por[i.fallo] : "?");
+		/* (SIN-ADMIN) la contraseña mal no es cosa de la tarjeta */
+		if (i.fallo != W_F_CLAVE && i.fallo != W_F_SEGURIDAD)
+			diagnostico(DIAG_NO_CONECTA, i.fallo < 11 ? por[i.fallo] : "no conecta");
 		if (c_nueva && (i.fallo == W_F_CLAVE || i.fallo == W_F_SEGURIDAD)) {
 			/* una red nueva con la contraseña mal: no se insiste */
 			w80211_desconectar();
@@ -716,6 +921,117 @@ static void sigue_conexion(void)
 		}
 		vuelca_registro();
 	}
+}
+
+/* =========================================== (SIN-ADMIN) el diagnóstico */
+/* Al final de WIFI.LOG, lo que le hace falta a quien ayude: la tarjeta, el
+ * controlador, lo que ha contado la radio y lo que ha salido mal (sin claves:
+ * de los BSSID, como siempre, solo los dos últimos octetos). Una vez por
+ * cada causa en cada WIFI.BIN; y se vuelca ya. */
+static void diagnostico(int causa, const char *que)
+{
+	struct w_info i;
+	d32 bien = 0, mal = 0;
+	int vel = 0;
+
+	if (diag_hecho & causa)
+		return;
+	diag_hecho |= causa;
+	hl_log(2, "==== DIAGNÓSTICO: %s ====\n", que);
+	{
+		char pci[32] = "";
+		if (aparato != 0xFFFFFFFF)
+			snprintf(pci, sizeof pci, " en el PCI %02x:%02x.%u", aparato >> 16, (aparato >> 11) & 31, (aparato >> 8) & 7);
+		hl_log(2, "Tarjeta: %s%s; controlador: %s\n", nombre_tarjeta, pci, cond ? cond->familia : "(ninguno: no se ha llegado a montar)");
+	}
+	hl_log(2, "WIFI.BIN %s; radio %s; %u s desde que empezó\n", VERSION, listo ? "en marcha" : "PARADA",
+	       (hl_pentium_tics() - diag_t0) / (hz ? hz : 100));
+	if (listo) {
+		w80211_estado(&i);
+		hl_log(2, "Estado %u, fallo %u, canal %u, señal %d dBm; redes vistas %u; enviadas %u, recibidas %u, reconexiones %u\n",
+		       i.estado, i.fallo, i.canal, i.senal, i.nredes, i.tx, i.rx, i.reconexiones);
+		if (cond && cond->cuentas) {
+			cond->cuentas(&bien, &mal, &vel);
+			hl_log(2, "La radio: tramas buenas %u, malas %u, velocidad %d\n", (unsigned)bien, (unsigned)mal, vel);
+		}
+		if (cond && cond->resumen)
+			cond->resumen();
+	}
+	hl_log(2, "(Lo de arriba: la tarjeta, sus datos de fábrica, el PHY y sus calibraciones, paso a paso.)\n");
+	hl_log(2, "Este archivo está en %sWIFI.LOG: cópielo a una memoria USB y páseselo a quien le ayude.\n", carpeta);
+	hl_log(2, "==== FIN DEL DIAGNÓSTICO ====\n");
+	vuelca_registro();
+}
+
+/* (0.8.15) el tráfico, conectado: cada 5 s, si ha cambiado, un resumen a
+ * WIFI.LOG (lo recibido y lo mandado por la radio y por 802.11); y si en
+ * 10 s no entra nada (ni las balizas) estando conectado, un AVISO, el resumen
+ * de la radio y lo que ella pueda hacer para volver a oír (el Acer, 28/11:
+ * en una descarga larga dejó de funcionar sin apuntar nada) */
+static void vigila_trafico(void)
+{
+	static u32 t_ult, t_rx, rx_ant = 0xFFFFFFFF, tx_ant, b_ant, avisos;
+	struct w_info i;
+	d32 bien = 0, mal = 0;
+	int vel = 0;
+	u32 ahora = hl_pentium_tics(), hzz = hz ? hz : 100;
+
+	if (!listo)
+		return;
+	w80211_estado(&i);
+	if (i.estado != W_CONECTADO) {
+		rx_ant = 0xFFFFFFFF;
+		return;
+	}
+	if (cond && cond->cuentas)
+		cond->cuentas(&bien, &mal, &vel);
+	if (rx_ant == 0xFFFFFFFF) {
+		rx_ant = i.rx;
+		tx_ant = i.tx;
+		b_ant = bien;
+		t_ult = t_rx = ahora;
+		return;
+	}
+	if (bien != b_ant)
+		t_rx = ahora;
+	if (ahora - t_ult >= 5 * hzz) {
+		if (i.rx != rx_ant || i.tx != tx_ant)
+			hl_log(2, "tráfico: 802.11 recibidas %u (+%u), enviadas %u (+%u), fallos %u; la radio, tramas %u (+%u), malas %u; señal %d dBm\n",
+			       i.rx, i.rx - rx_ant, i.tx, i.tx - tx_ant, i.tx_err, (unsigned)bien, (unsigned)(bien - b_ant), (unsigned)mal, i.senal);
+		rx_ant = i.rx;
+		tx_ant = i.tx;
+		b_ant = bien;
+		t_ult = ahora;
+	}
+	if (cond && cond->cuentas && ahora - t_rx >= 10 * hzz) {	/* (con una radio de verdad que cuente lo que oye) */
+		avisos++;
+		hl_log(1, "AVISO: conectado y en 10 s no ha entrado nada por la radio (ni las balizas; %u veces): se intenta que vuelva a oír\n", avisos);
+		if (cond && cond->resumen)
+			cond->resumen();
+		if (cond && cond->recupera)
+			cond->recupera();
+		t_rx = ahora;
+		vuelca_registro();
+	}
+}
+
+/* (SIN-ADMIN) ¿ha acabado una búsqueda sin ver ninguna red? (la primera vez: el diagnóstico) */
+static void mira_busqueda(void)
+{
+	static int barria;
+	static int vacias;
+	struct w_info i;
+
+	w80211_estado(&i);
+	if (barria && !i.barriendo && i.nredes == 0 && i.estado != W_CONECTADO) {
+		vacias++;
+		/* (una sola búsqueda vacía puede ser mala suerte: a la segunda) */
+		if (vacias >= 2)
+			diagnostico(DIAG_SIN_REDES, "la tarjeta busca, pero no ve ninguna red");
+	}
+	if (i.nredes > 0)
+		vacias = 0;
+	barria = i.barriendo;
 }
 
 /* ==================================================== RED.BIN: las tramas */
@@ -782,9 +1098,21 @@ static int con_red_bin(void)
 	}
 	cab[7] = n;
 	r = sc(SC_RED, (u32)cab, (u32)cambio, MAX_DATOS);
-	if (r == 0xFFFFFFEFu)			/* SIN_RED */
-		return 1;
+	if (r == 0xFFFFFFEFu) {			/* SIN_RED */
+		/* (0.8.15) RED.BIN ya no está (se ha parado o se ha caído): no es
+		 * el cable (en el Acer, sin cable, el registro decía «RED.BIN usa
+		 * el cable»; lo que pasó fue esto) */
+		hl_log(1, "RED.BIN no contesta (se ha parado o se ha caído, o la red está apagada): el Wi-Fi se para\n");
+		return 3;
+	}
 	ultimo_enlace = e;
+	if (r == 0xFFFFFFF9u) {			/* NO_VALE_RED */
+		/* (0.8.15) RED.BIN es otro (el núcleo lo ha vuelto a lanzar): ya no
+		 * sabe de este WIFI.BIN. Antes seguía la radio bien y la red muerta */
+		hl_log(1, "RED.BIN ya no conoce este Wi-Fi (se ha vuelto a lanzar): otra vez a la red\n");
+		ponerse_en_red();
+		return 0;
+	}
 	if (ES_ERROR(r))
 		return 0;
 	n = cab[7];
@@ -1137,6 +1465,8 @@ static void busca_aparato(void)
 				for (i = 0; ids_ath[i]; i++)
 					if ((id >> 16) == ids_ath[i])
 						goto hallado;
+			if (iwl_reconoce(id, NULL) >= 0)		/* (INTEL) */
+				goto hallado;
 			if ((hl_pci_lee(bus, df, 8) >> 24) == 0x02)
 				hl_log(2, "PCI %02x:%02x.%d: %04X:%04X (red; clase %06X)\n", bus, df >> 3, df & 7,
 				       id & 0xffff, id >> 16, hl_pci_lee(bus, df, 8) >> 8);
@@ -1145,6 +1475,10 @@ static void busca_aparato(void)
 			continue;
 hallado:
 			aparato = (bus << 16) | (df << 8);
+			/* (SIN-ADMIN) su nombre ya (si no se monta, la ventana dice cuál) */
+			snprintf(nombre_tarjeta, sizeof nombre_tarjeta, "%s %04X:%04X",
+				 (id & 0xffff) == 0x14e4 ? "Broadcom" : (id & 0xffff) == 0x168c ? "Atheros" : "Intel",
+				 id & 0xffff, id >> 16);
 			return;
 		}
 }
@@ -1203,6 +1537,199 @@ static int carga_fw(int i, const char *archivo, const char *nombre)
 	return 0;
 }
 
+/* (INTEL) el firmware de las Intel: no es libre y no va con el sistema (ni en
+ * el repositorio ni en la memoria USB). (0.8.10, el ASUS GL553VD: el aviso
+ * decía \FIRMWARE y la tabla \HISPA\FIRMWARE) Se busca, por este orden, en
+ * X:\FIRMWARE (la memoria USB), \FIRMWARE y \HISPA\FIRMWARE de la unidad
+ * del sistema, C:\FIRMWARE y C:\HISPA\FIRMWARE, con el nombre de
+ * linux-firmware (su nombre largo de VFAT), el primero que haya de los que
+ * dice radio_iwl.c para esta tarjeta; y si no, cualquier .UCO de esas
+ * carpetas (la memoria copiada sin nombres largos: IWLWIF~1.UCO) que lleve
+ * la cabecera TLV de iwlwifi. Se queda en el montón (es memoria de DMA: las
+ * secciones se cargan desde ahí). */
+#define SC_ENTRADA 12		/* EBX manejador de una carpeta, ECX struct entrada -> 1 si hay otra */
+struct entrada_fat {
+	char nombre[13];
+	u8 atributos;
+	u16 reservado;
+	u32 tam;
+	u16 fecha, hora;
+	u32 cluster, libre;
+};
+static const char *const carpetas_fw[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+
+/* lee el firmware de «r»: 1 si vale y ya está puesto; 0 si no está; -1 si falla */
+static int prueba_fw(const char *r, const char *nombre, int con_cabecera)
+{
+	u32 m, n, l;
+	u8 *b;
+
+	m = sc(SC_ABRIR, (u32)r, 0, 0);
+	if (ES_ERROR(m))
+		return 0;
+	l = sc(SC_LARGO, m, 0, 0);
+	if (l < 1024 || l > 4u * 1024 * 1024) {
+		sc(SC_CERRAR, m, 0, 0);
+		hl_log(0, "%s: %u octetos no parece un firmware de Intel\n", r, l);
+		return 0;
+	}
+	b = hl_malloc(l + 16);
+	n = b ? sc(SC_LEER, m, (u32)b, l) : 0;
+	sc(SC_CERRAR, m, 0, 0);
+	if (!b || n != l) {
+		hl_log(0, "No se puede leer %s (%u octetos; ¿cabe en la memoria de la tarjeta?)\n", r, l);
+		return -1;
+	}
+	/* la cabecera TLV de iwlwifi: 0 y «IWL\n» */
+	if (con_cabecera && !(b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 && b[4] == 'I' && b[5] == 'W' && b[6] == 'L' && b[7] == '\n')) {
+		hl_log(0, "%s: no lleva la cabecera de un firmware de iwlwifi\n", r);
+		return 0;
+	}
+	hl_log(2, "Firmware de Intel: %s, %u octetos\n", r, l);
+	return iwl_pon_fw(b, l, nombre) == 0 ? 1 : -1;
+}
+
+static int carga_fw_intel(void)
+{
+	const char *const *nombres = iwl_nombres_fw();
+	char r[112];
+	struct entrada_fat e;
+	u32 m;
+	int i, k, v, j;
+
+	for (i = 0; nombres && nombres[i]; i++)
+		for (k = 0; carpetas_fw[k]; k++) {
+			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], nombres[i]);
+			v = prueba_fw(r, nombres[i], 0);
+			if (v)
+				return v > 0 ? 0 : -1;
+		}
+	/* sin el nombre largo: cualquier .UCO con la cabecera de iwlwifi */
+	for (k = 0; nombres && nombres[0] && carpetas_fw[k]; k++) {
+		m = sc(SC_ABRIR, (u32)carpetas_fw[k], 0, 0);
+		if (ES_ERROR(m))
+			continue;
+		while (sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+			e.nombre[12] = 0;
+			j = strlen(e.nombre);
+			if (j < 5 || (e.atributos & 0x18) || e.nombre[j - 4] != '.' || (e.nombre[j - 3] | 0x20) != 'u' || (e.nombre[j - 2] | 0x20) != 'c' || (e.nombre[j - 1] | 0x20) != 'o')
+				continue;
+			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], e.nombre);
+			v = prueba_fw(r, nombres[0], 1);
+			if (v) {
+				sc(SC_CERRAR, m, 0, 0);
+				return v > 0 ? 0 : -1;
+			}
+		}
+		sc(SC_CERRAR, m, 0, 0);
+	}
+	hl_log(0, "FALTA EL FIRMWARE de la tarjeta Intel. Es de Intel (no es libre: no va con Hispa-DOS).\n");
+	{
+		static char t[400];
+		int q = 0;
+
+		for (i = 0; nombres && nombres[i] && q < 300; i++)
+			q += snprintf(t + q, sizeof t - q, " %s", nombres[i]);
+		hl_log(0, "  Se ha buscado con estos nombres (el primero que haya):%s\n", t);
+		q = 0;
+		for (k = 0; carpetas_fw[k] && q < 300; k++)
+			q += snprintf(t + q, sizeof t - q, " %s", carpetas_fw[k]);
+		hl_log(0, "  en estas carpetas, por orden (y cualquier .UCO de iwlwifi en ellas):%s\n", t);
+	}
+	hl_log(0, "  (\\FIRMWARE y \\HISPA\\FIRMWARE, en la unidad del sistema). Póngalo en X:\\FIRMWARE\\%s de la memoria USB.\n", nombres && nombres[0] ? nombres[0] : "?");
+	hl_log(0, "  Se baja de linux-firmware: https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/intel/iwlwifi\n");
+	return -1;
+}
+
+/* (RTL8723BS) el firmware de la Realtek: rtl8723bs_nic.bin de linux-firmware
+ * (rtlwifi/; allí es un enlace a rtl8723bu_nic.bin); no va con el sistema
+ * (su licencia deja repartirlo, pero va aparte). Se busca en las mismas
+ * carpetas que el de Intel; sin el nombre largo, cualquier .BIN de ellas que
+ * lleve la cabecera de la 8723B (53xxh). Se lee una vez (se queda en el
+ * montón). */
+static int fw_rtl_hecho;
+static int prueba_fw_rtl(const char *r)
+{
+	u32 m, n, l;
+	u8 *b;
+
+	m = sc(SC_ABRIR, (u32)r, 0, 0);
+	if (ES_ERROR(m))
+		return 0;
+	l = sc(SC_LARGO, m, 0, 0);
+	if (l < 1024 || l > 0x8000) {
+		sc(SC_CERRAR, m, 0, 0);
+		return 0;
+	}
+	b = hl_malloc(l + 16);
+	n = b ? sc(SC_LEER, m, (u32)b, l) : 0;
+	sc(SC_CERRAR, m, 0, 0);
+	if (!b || n != l) {
+		hl_log(0, "No se puede leer %s\n", r);
+		return -1;
+	}
+	if (!rtl_es_fw(b, l)) {
+		hl_free(b);
+		return 0;
+	}
+	hl_log(2, "Firmware de la Realtek: %s, %u octetos (versión %u.%u)\n", r, l, b[4] | (b[5] << 8), b[6] | (b[7] << 8));
+	return rtl_pon_fw(b, l, r) == 0 ? 1 : -1;
+}
+
+static int carga_fw_rtl(void)
+{
+	const char *const *nombres = rtl_nombres_fw();
+	char r[112];
+	struct entrada_fat e;
+	u32 m;
+	int i, k, v, j;
+
+	if (fw_rtl_hecho)
+		return 0;
+	for (i = 0; nombres && nombres[i]; i++)
+		for (k = 0; carpetas_fw[k]; k++) {
+			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], nombres[i]);
+			v = prueba_fw_rtl(r);
+			if (v) {
+				fw_rtl_hecho = v > 0;
+				return v > 0 ? 0 : -1;
+			}
+		}
+	for (k = 0; carpetas_fw[k]; k++) {
+		m = sc(SC_ABRIR, (u32)carpetas_fw[k], 0, 0);
+		if (ES_ERROR(m))
+			continue;
+		while (sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+			e.nombre[12] = 0;
+			j = strlen(e.nombre);
+			if (j < 5 || (e.atributos & 0x18) || e.nombre[j - 4] != '.' || (e.nombre[j - 3] | 0x20) != 'b' ||
+			    (e.nombre[j - 2] | 0x20) != 'i' || (e.nombre[j - 1] | 0x20) != 'n')
+				continue;
+			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], e.nombre);
+			v = prueba_fw_rtl(r);
+			if (v) {
+				sc(SC_CERRAR, m, 0, 0);
+				fw_rtl_hecho = v > 0;
+				return v > 0 ? 0 : -1;
+			}
+		}
+		sc(SC_CERRAR, m, 0, 0);
+	}
+	hl_log(0, "FALTA EL FIRMWARE de la Realtek RTL8723BS (rtl8723bs_nic.bin: es de Realtek; no va con Hispa-DOS).\n");
+	{
+		static char t[300];
+		int q = 0;
+
+		for (k = 0; carpetas_fw[k] && q < 250; k++)
+			q += snprintf(t + q, sizeof t - q, " %s", carpetas_fw[k]);
+		hl_log(0, "  Se ha buscado rtl8723bs_nic.bin (y cualquier .BIN con su cabecera) en:%s\n", t);
+	}
+	hl_log(0, "  Póngalo en X:\\FIRMWARE\\rtl8723bs_nic.bin de la memoria USB. Se baja de linux-firmware:\n");
+	hl_log(0, "  https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtlwifi (rtl8723bu_nic.bin, con el nombre rtl8723bs_nic.bin)\n");
+	return -1;
+}
+
+static int arranca_fin(void);
 static int arranca(void)
 {
 	u32 r, t, u, pk;
@@ -1217,6 +1744,12 @@ static int arranca(void)
 	if (simulada) {
 		hl_log(2, "RADIO SIMULADA: red «%s», canal 6 (para probar sin la tarjeta)\n", "HispaPrueba");
 		sim_configura("HispaPrueba", "clave de prueba", 6);
+		/* el punto de acceso de mentira renueva las claves cada pocos
+		 * segundos (los de verdad, cada hora o cada día): así todas las
+		 * pruebas con él pasan por las renovaciones */
+		sim_renovar_pares_cada = 6000;
+		sim_renovar_grupo_cada = 9000;
+		hl_log(2, "RADIO SIMULADA: renueva la clave por pares cada 6 s y la de grupo cada 9 s\n");
 		la_radio = sim_radio();
 		strcpy(nombre_tarjeta, "Wi-Fi simulada (pruebas)");
 		w80211_inicia(la_radio);
@@ -1224,10 +1757,32 @@ static int arranca(void)
 		return 0;
 	}
 #ifdef CHIP_SIMULADO
-	hl_log(2, "NÚCLEO DE PRUEBAS: tarjeta BCM43224 simulada, red «HispaPrueba» en el canal 6\n");
+	hl_log(2, "NÚCLEO DE PRUEBAS: tarjeta %s simulada, red «HispaPrueba» en el canal 6\n", tsim_4313 ? "BCM4313" : "BCM43224");
 	sim_configura("HispaPrueba", "clave de prueba", 6);
+	sim_renovar_pares_cada = 6000;	/* (como la radio simulada) */
+	sim_renovar_grupo_cada = 9000;
 	ap_sim = sim_radio();
 	tarjeta_sim_monta(ap_sim);
+	{
+		/* (HPRADIO) \WIFISIM.TXT «RFKILL=n»: la tarjeta de mentira, con la
+		 * patilla W_DISABLE# activa durante las n primeras miradas */
+		char t[64];
+		int n = hl_lee_texto("\\WIFISIM.TXT", t, sizeof t);
+		if (n > 7 && !memcmp(t, "RFKILL=", 7)) {
+			tsim_rfd = 0;
+			for (n = 7; t[n] >= '0' && t[n] <= '9'; n++)
+				tsim_rfd = tsim_rfd * 10 + t[n] - '0';
+			hl_log(2, "NÚCLEO DE PRUEBAS: la patilla W_DISABLE# de la tarjeta, activa (radio APAGADA) las %d primeras miradas\n", tsim_rfd);
+		}
+	}
+#endif
+#ifdef RTL_SIMULADO
+	hl_log(2, "NÚCLEO DE PRUEBAS: Realtek RTL8723BS por SDIO simulada, red «HispaPrueba» en el canal 6\n");
+	sim_configura("HispaPrueba", "clave de prueba", 6);
+	sim_renovar_pares_cada = 6000;
+	sim_renovar_grupo_cada = 9000;
+	ap_sim = sim_radio();
+	rtl_plat_prueba = rtl_sim_monta(ap_sim, espera_sim, ms_sim);
 #endif
 	busca_aparato();
 	mira_vtd();
@@ -1236,6 +1791,13 @@ static int arranca(void)
 		if (e == 0)
 			cond = &conductores[k];
 	}
+	if (e == 0 && cond->busca == rtl_busca) {	/* (RTL8723BS) */
+		hay_sdio = 1;
+		strcpy(nombre_tarjeta, "Realtek RTL8723BS (SDIO)");
+	}
+	/* (RTL8723BS) en una tableta Bay Trail sin la controladora del SDIO a la
+	 * vista: ACPI.BIN puede aprenderla en este mismo arranque (\SDIO.TXT) */
+	rtl_otra_vez = e == 1 && (hl_pci_lee(0, 0, 0) == 0x0F008086 || hl_pci_lee(0, 0, 0) == 0x22808086);
 	vuelca_registro();
 	if (e == 1) {
 		hl_log(0, "no hay ninguna tarjeta Wi-Fi de las admitidas:\n");
@@ -1252,7 +1814,13 @@ static int arranca(void)
 		carga_fw(0, "BCM43XX.FW", "brcm/bcm43xx-0.fw");
 		carga_fw(1, "BCM43XXH.FW", "brcm/bcm43xx_hdr-0.fw");
 	}
+	if (cond->busca == iwl_busca && carga_fw_intel() < 0)		/* (INTEL) */
+		return -1;
+	if (cond->busca == rtl_busca && carga_fw_rtl() < 0)		/* (RTL8723BS) */
+		return -1;
 	e = cond->monta(&la_radio);
+	if (cond->busca == rtl_busca && e == -2)
+		rtl_otra_vez = 1;	/* (RTL8723BS) el chip apagado: ACPI.BIN puede encenderlo */
 	hl_monton_info(&t, &u, &pk);
 	if (e) {
 		hl_log(0, "PASO 2 de 3: el controlador no se ha podido montar (%d)\n", e);
@@ -1261,16 +1829,42 @@ static int arranca(void)
 	hl_log(2, "PASO 2 de 3 hecho: controlador montado (montón: %u KB). Sigue el 3: encender la radio\n", u >> 10);
 	vuelca_registro();
 	e = cond->enciende();
+	if (e == -10 && cond->apagada) {
+		/* (HPRADIO) apagada por la patilla: el controlador se queda
+		 * montado, esperando a la tecla (o a que ACPI.BIN la encienda) */
+		hl_log(0, "PASO 3 de 3: la radio está apagada por la patilla W_DISABLE# de la tarjeta (%d)\n", e);
+		hl_log(2, "Lo que se intenta: (1) en los HP, ACPI.BIN pide a la BIOS que encienda el Wi-Fi (WMI de HP, consulta 1Bh, como hp-wmi de Linux; "
+			  "lo que haya contestado sale aquí debajo, «HP:»); (2) se mira la patilla cada segundo: al pulsar la tecla del Wi-Fi "
+			  "(o mover el interruptor), la radio se enciende sola, sin reiniciar\n");
+		hl_log(2, "(En los HP: con un cable de red enchufado y «LAN/WLAN Switching» en la BIOS, la BIOS apaga el Wi-Fi mientras haya cable)\n");
+		rf_espera = 1;
+		rf_desde = rf_mirada = hl_pentium_tics();
+		rf_dicho = 0;
+		return -2;
+	}
 	if (e < 0) {
 		hl_log(0, "PASO 3 de 3: la radio no se enciende (%d)\n", e);
 		return -1;
 	}
+	return arranca_fin();
+}
+
+/* (HPRADIO) lo que queda al encenderse la radio (también cuando se enciende
+ * después, al soltarla la patilla) */
+static int arranca_fin(void)
+{
+	u32 t, u, pk;
+
 	if (la_radio->nombre)
 		snprintf(nombre_tarjeta, sizeof nombre_tarjeta, "%s", la_radio->nombre);
 #ifdef CHIP_SIMULADO
 	canal_real = la_radio->canal; la_radio->canal = canal_sim;
 	sondear_real = la_radio->sondear; la_radio->sondear = sondear_sim;
 #endif
+#ifdef RTL_SIMULADO
+	sondear_real = la_radio->sondear; la_radio->sondear = sondear_sim;
+#endif
+	rtl_otra_vez = 0;
 	w80211_inicia(la_radio);
 	listo = 1;
 	hl_monton_info(&t, &u, &pk);
@@ -1278,6 +1872,85 @@ static int arranca(void)
 		return -1;
 	hl_log(2, "PASO 3 de 3 hecho: radio en marcha (montón: %u KB, pico %u KB de %u)\n", u >> 10, pk >> 10, t >> 10);
 	return 0;
+}
+
+/* (HPRADIO) lo que ha hecho ACPI.BIN con el Wi-Fi de los HP (la WMI de la
+ * BIOS, consulta 1Bh): RADIOHP.TXT, a WIFI.LOG (una vez; ACPI.BIN lo borra
+ * al empezar cada arranque y lo escribe al poco) */
+static void mira_hp(void)
+{
+	static char t[1600];
+	char *a, *b;
+	int n;
+
+	if (hp_leido)
+		return;
+	n = lee_archivo("RADIOHP.TXT", t, sizeof t - 1);
+	if (n <= 0)
+		return;
+	hp_leido = 1;
+	t[n] = 0;
+	for (a = t; *a; a = b) {
+		for (b = a; *b && *b != '\n'; b++)
+			;
+		if (*b)
+			*b++ = 0;
+		n = strlen(a);
+		if (n && a[n - 1] == '\r')
+			a[n - 1] = 0;
+		if (*a)
+			hl_log(2, "HP: %s\n", a);
+	}
+}
+
+/* (HPRADIO) cada segundo, con la radio apagada por la patilla: ¿se ha
+ * encendido? Si sí, se enciende la radio y se busca (como al arrancar) */
+static void mira_patilla(void)
+{
+	u32 ahora = hl_pentium_tics(), s;
+	int a, e;
+
+	if (!rf_espera || listo || ahora - rf_mirada < hz)
+		return;
+	rf_mirada = ahora;
+	mira_hp();
+	s = (ahora - rf_desde) / (hz ? hz : 100);
+	a = cond->apagada();
+	if (a > 0) {
+		if (s >= rf_dicho + 60) {
+			rf_dicho = s - s % 60;
+			hl_log(2, "La patilla W_DISABLE# sigue diciendo APAGADA (%u s esperando): pulse la tecla del Wi-Fi\n", s);
+			vuelca_registro();
+		}
+		return;
+	}
+	if (a < 0) {
+		rf_espera = 0;
+		return;
+	}
+	hl_log(2, "La patilla W_DISABLE# dice ahora ENCENDIDA (a los %u s): se enciende la radio\n", s);
+	cond->patilla("al soltarse");
+	cada_linea = 1;
+	e = cond->enciende();
+	if (e == -10) {
+		hl_log(1, "la radio vuelve a estar apagada al encenderla: se sigue esperando\n");
+		cada_linea = 0;
+		return;
+	}
+	rf_espera = 0;
+	if (e < 0 || arranca_fin() < 0) {
+		hl_log(0, "PASO 3 de 3: la radio no se enciende (%d) (después de soltarse la patilla)\n", e);
+		diag_hecho &= ~DIAG_ARRANQUE;
+		diagnostico(DIAG_ARRANQUE, "la patilla se ha soltado, pero la radio no se ha podido encender");
+	} else {
+		avisa("Radio encendida.");
+		w80211_barrer();
+		if (con_red)
+			ponerse_en_red();
+		hl_log(2, "El Wi-Fi, en marcha después de encenderse la radio (a los %u s de esperar)\n", s);
+	}
+	cada_linea = 0;
+	vuelca_registro();
 }
 
 static void para(void)
@@ -1311,9 +1984,13 @@ int servicio_wifi(void)
 		for (a = args; *a; a++)
 			if ((a[0] == '/' || a[0] == '-') && (a[1] | 32) == 'g' && (a[2] | 32) == 'e' && (a[3] | 32) == 'm')
 				sim_gemela = 1;
+		for (a = args; *a; a++)
+			if ((a[0] == '/' || a[0] == '-') && (a[1] | 32) == 'o' && (a[2] | 32) == 't' && (a[3] | 32) == 'r')
+				otra_vez = 1;		/* (SIN-ADMIN) */
 	}
 	if (sc(SC_APUNTARSE, 0, 0, 0) != 0)
 		return 1;
+	diag_t0 = hl_pentium_tics();
 	hz = sc(SC_DATO, DATO_HZ, 0, 0);
 	if (!hz || ES_ERROR(hz))
 		hz = 100;
@@ -1322,7 +1999,26 @@ int servicio_wifi(void)
 		sc(SC_CERRAR, m, 0, 0);
 		strcpy(carpeta, "\\HISPA\\");
 	}
-	escribe_archivo("WIFI.LOG", "", 0, 0);		/* (nuevo en cada arranque) */
+	/* (nuevo en cada arranque; (SIN-ADMIN) el segundo WIFI.BIN del mismo
+	 * arranque sigue detrás: el diagnóstico del primero no se pierde) */
+	if (!otra_vez) {
+		/* (0.8.15) lo de la vez anterior, a WIFIANT.LOG (antes se perdía: si
+		 * se volvía a lanzar sin «/OTRA», o el arranque siguiente) */
+		static char ant[65536];
+		char r[32];
+		int n;
+
+		snprintf(r, sizeof r, "%sWIFI.LOG", carpeta);
+		n = hl_lee_texto(r, ant, sizeof ant);
+		if (n > 0)
+			escribe_archivo("WIFIANT.LOG", ant, n, 0);
+		escribe_archivo("WIFI.LOG", "", 0, 0);
+	} else {
+		hl_log(2, "---- WIFI.BIN otra vez en este arranque (lo de antes, arriba) ----\n");
+		rtl_relanzada = 1;	/* (0.8.15) la RTL8723BS, apagada de verdad antes de volver a encenderla */
+	}
+	if (!otra_vez && !simulada)
+		pon_en_lo_instalado();
 	/* el montón del controlador: 2 MB de memoria física seguida */
 	r = sc(SC_DMA, DMA_PAGINAS, (u32)&dma_f, 0);
 	if (ES_ERROR(r)) {
@@ -1333,12 +2029,22 @@ int servicio_wifi(void)
 	dma_v = (u8 *)r;
 	dma_tam = DMA_PAGINAS * 4096;
 	hl_monton(dma_v, dma_tam);
-	hl_log(2, "Hispa-Pentium: el servicio Wi-Fi (WIFI.BIN %s, %s)\n", VERSION, __DATE__);
+	hl_log(2, "Hispa-Pentium: el servicio Wi-Fi (WIFI.BIN %s, %s)\n", VERSION, WIFI_COMPILADO);
 	hl_log(2, "Memoria para la tarjeta: %u KB en %08X (se ve en %08X)\n", dma_tam >> 10, dma_f, (u32)dma_v);
 	lee_recordadas();
 	vuelca_registro();
-	if (arranca() < 0) {
+	if ((r = arranca()) == (u32)-2) {
+		/* (HPRADIO) la radio, apagada por la patilla: se espera */
+		mira_hp();
+		avisa("La radio del Wi-Fi está apagada: pulse la tecla del Wi-Fi del equipo (la de la antena).");
+		diagnostico(DIAG_ARRANQUE, "la tarjeta está, pero su radio está APAGADA por la patilla W_DISABLE# (la tecla o el interruptor del Wi-Fi, o la BIOS); se espera a que se encienda");
+		listo = 0;
+		dilo();
+		vuelca_registro();
+	} else if ((int)r < 0) {
 		hl_log(0, "El Wi-Fi no se ha podido poner en marcha. Mande el archivo %sWIFI.LOG para arreglarlo.\n", carpeta);
+		if (aparato != 0xFFFFFFFF || hay_sdio)
+			diagnostico(DIAG_ARRANQUE, "la tarjeta está, pero no se ha podido poner en marcha");
 		listo = 0;
 		dilo();
 		vuelca_registro();
@@ -1358,6 +2064,36 @@ int servicio_wifi(void)
 		struct pedido *p = (struct pedido *)pedido;
 		int hubo = 0, k;
 
+		/* (RTL8723BS) la tableta sin la controladora del SDIO a la vista, o
+		 * con el chip apagado: ACPI.BIN, si está, la aprende y lo enciende
+		 * (\SDIO.TXT, el _PS0) al poco de arrancar: otra vez cada 5 s, el
+		 * primer minuto */
+		if (rtl_otra_vez && !listo && hl_pentium_tics() - ultimo_tic >= 5 * hz) {
+			ultimo_tic = hl_pentium_tics();
+			if (++rtl_intentos > 11) {
+				rtl_otra_vez = 0;
+			} else {
+				hl_log(2, "---- otra vez a por el Wi-Fi por SDIO (%d de 11) ----\n", rtl_intentos);
+				cada_linea = 1;
+				if (arranca() == 0) {
+					w80211_barrer();
+					if (con_red)
+						ponerse_en_red();	/* (ahora con la MAC) */
+					hl_log(2, "El Wi-Fi por SDIO, en marcha a la %d.ª vez\n", rtl_intentos + 1);
+				}
+				cada_linea = 0;
+				vuelca_registro();
+			}
+		}
+
+		mira_patilla();		/* (HPRADIO) */
+		/* (HPRADIO) lo de ACPI.BIN con la BIOS de HP llega al poco de
+		 * arrancar: se busca cada segundo, el primer medio minuto */
+		if (!hp_leido && hl_pentium_tics() - hp_mirado >= hz && hl_pentium_tics() - diag_t0 < 30 * hz) {
+			hp_mirado = hl_pentium_tics();
+			mira_hp();
+		}
+
 		if (sim_ausente && (int)(hl_pentium_tics() - sim_vuelve) >= 0) {
 			sim_ausente = 0;	/* (CORTES) */
 			hl_log(2, "SIM: el punto de acceso vuelve\n");
@@ -1365,6 +2101,9 @@ int servicio_wifi(void)
 		if (listo) {
 			la_radio->sondear();
 			w80211_tic();
+			mira_busqueda();	/* (SIN-ADMIN) */
+			mira_coex();		/* (BT-UART) */
+			vigila_trafico();	/* (0.8.15) */
 		}
 		sigue_conexion();
 		conecta_sola();
@@ -1374,6 +2113,8 @@ int servicio_wifi(void)
 				hl_log(2, "RED.BIN usa el cable: el Wi-Fi se para\n");
 				break;
 			}
+			if (k == 3)
+				break;
 			hubo |= k;
 		}
 		dilo();

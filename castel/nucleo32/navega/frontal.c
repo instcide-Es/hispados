@@ -56,6 +56,9 @@
 struct hlcache_handle;
 struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h) */
 #include "html/html.h"
+/* (0.8.15) declaradas: con GCC 14 o más, sin declarar no compila (el PC de las pruebas) */
+#include "desktop/browser_history.h"
+#include "content/hlcache.h"
 #include "html/private.h"
 #include "utils/corestrings.h"
 #include "guion.h"
@@ -71,7 +74,7 @@ struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h)
 typedef uint32_t u32;
 typedef uint8_t u8;
 
-#define VERSION_NAVEGADOR "0.2.2"
+#define VERSION_NAVEGADOR "0.2.3"
 
 /* ---- medidas (puntos) ---- */
 #define PEST_H 30              /* las pestañas */
@@ -419,6 +422,28 @@ static u32 aviso_hasta;
 static char inicio[400] = "https://www.google.es/";
 static char idioma[32] = "es";
 static char galletas[300];
+
+/* (AUDITORÍA P6) las galletas y el almacén (NAVEGA2.ALM), en la carpeta de
+ * cada usuario: X:\USUARIOS\<c>\AJUSTES\NAVEGA, que solo abren su dueño Y el
+ * Navegador (el núcleo: DE_USUARIO_SELLADA; lo de \HISPA\NAVEGA lo mueve el
+ * núcleo al entrar el primer usuario). Sin usuarios, junto al programa,
+ * como siempre */
+static void datos_del_usuario(void)
+{
+  char u[200];
+  uint32_t k;
+  size_t n;
+  strcpy(surf_datos, surf_carpeta);
+  k = sc(SC_USUARIOS, 4, (uint32_t)u, sizeof u - 1);
+  if (k >= 0xFFFFFFE0u || k <= 2 || k >= sizeof u) return;
+  u[k] = 0;
+  while (k > 0 && u[k - 1] == '\\') u[--k] = 0;
+  n = u[1] == ':' ? 2 : 0;
+  snprintf(surf_datos, sizeof surf_datos, "%c:%s\\AJUSTES", surf_carpeta[0], u + n);
+  CreateDirectoryA(surf_datos, NULL);
+  strncat(surf_datos, "\\NAVEGA", sizeof surf_datos - strlen(surf_datos) - 1);
+  CreateDirectoryA(surf_datos, NULL);
+}
 char frontal_descargas[260];
 static char *registro;
 void surf_reg(const char *f, ...)
@@ -950,7 +975,31 @@ static void v_estado(struct gui_window *g, const char *t)
   }
   if (g == actual) surf_estado(t);
 }
-static void v_puntero(struct gui_window *g, enum gui_pointer_shape s) { (void)g; (void)s; }   /* (el núcleo no deja cambiar la flecha) */
+/* (PUNTEROS) la forma del puntero que pide la página (la mano en un enlace,
+ * la «I» en un campo...), al núcleo: la llamada 177 (docs/PENTIUM.md, «Los
+ * punteros»); fuera de la página, la flecha (mueve) */
+static int forma_puesta = -1;
+static void pon_forma(int f) { if (f != forma_puesta) { forma_puesta = f; sc(177, 0, vent, (u32)f); } }
+static void v_puntero(struct gui_window *g, enum gui_pointer_shape s)
+{
+  int f = 0;                   /* la flecha */
+  switch (s) {
+  case GUI_POINTER_POINT: f = 8; break;             /* la mano: un enlace */
+  case GUI_POINTER_CARET: f = 7; break;             /* el texto */
+  case GUI_POINTER_CROSS: f = 10; break;
+  case GUI_POINTER_MOVE: f = 9; break;
+  case GUI_POINTER_WAIT: f = 5; break;
+  case GUI_POINTER_PROGRESS: f = 6; break;
+  case GUI_POINTER_HELP: f = 12; break;
+  case GUI_POINTER_NO_DROP: case GUI_POINTER_NOT_ALLOWED: f = 11; break;
+  case GUI_POINTER_UP: case GUI_POINTER_DOWN: f = 2; break;
+  case GUI_POINTER_LEFT: case GUI_POINTER_RIGHT: f = 1; break;
+  case GUI_POINTER_LU: case GUI_POINTER_RD: f = 3; break;
+  case GUI_POINTER_RU: case GUI_POINTER_LD: f = 4; break;
+  default: break;
+  }
+  if (g == actual) pon_forma(f);
+}
 static void v_cursor(struct gui_window *g, int x, int y, int h, const struct rect *clip)
 {
   (void)clip;
@@ -1502,7 +1551,7 @@ static void mueve(int x, int y, u32 botones)
   if ((y >= ARRIBA_H && y < ARRIBA_H + ph && x < pw) || boton_dentro)
     browser_window_mouse_track(actual->bw, ((botones & BOTON_IZQUIERDO) ? BROWSER_MOUSE_HOLDING_1 | BROWSER_MOUSE_DRAG_ON : 0) | mods(),
                                x + actual->sx, y - ARRIBA_H + actual->sy);
-  else surf_estado("");
+  else { surf_estado(""); pon_forma(0); }     /* (PUNTEROS) fuera de la página, la flecha */
 }
 static void rueda(int pasos, int x, int y, u32 m)
 {
@@ -1775,6 +1824,7 @@ int navega_principal(void)
   GetModuleFileNameA(NULL, surf_carpeta, sizeof surf_carpeta);
   p = strrchr(surf_carpeta, '\\');
   if (p) *p = 0; else strcpy(surf_carpeta, ".");
+  datos_del_usuario();                 /* (AUDITORÍA P6) */
   snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
   lee_ini();
   movil_lee();
@@ -1805,7 +1855,7 @@ int navega_principal(void)
   rh_inicia(idioma);
   snprintf(b, sizeof b, "%s\\RECURSOS", surf_carpeta);
   woff_carpeta(b);
-  snprintf(galletas, sizeof galletas, "%s\\SURFGAL.TXT", surf_carpeta);
+  snprintf(galletas, sizeof galletas, "%s\\SURFGAL.TXT", surf_datos);   /* (AUDITORÍA P6) */
   rh_galletas_carga(galletas);
   guion_memoria_kb = 32768;      /* (en un Pentium hay más memoria que en un 486) */
 

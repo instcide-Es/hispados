@@ -55,6 +55,7 @@ typedef struct DEV {
   int relativo;
   i32 rmin, rmax, zona;
   EVENTO *buf; u32 nbuf, cab, cola, perdidos, seq;
+  u32 mm_desde;                     /* (MULTIMEDIA) por dónde va en la cola de sucesos con hora del sistema */
 } DEV;
 typedef struct { void **vt; int refs; u32 ver; } DI;
 
@@ -72,22 +73,93 @@ static u32 guid_eje(const GUID *g) {     /* GUID_XAxis... -> número de eje (0..
 }
 
 /* ---------------- leer el dispositivo ---------------- */
-static void evento(DEV *d, u32 ofs, u32 dato) {
+static void evento_h(DEV *d, u32 ofs, u32 dato, u32 hora) {
   u32 sig;
-  if (!d->nbuf) return;
+  if (!d->nbuf || ofs == 0xFFFFFFFF) return;
   sig = (d->cab + 1) % (d->nbuf + 1);
   if (sig == d->cola) { d->perdidos = 1; return; }
   d->buf[d->cab].ofs = ofs; d->buf[d->cab].dato = dato;
-  d->buf[d->cab].hora = timeGetTime(); d->buf[d->cab].seq = ++d->seq;
+  d->buf[d->cab].hora = hora; d->buf[d->cab].seq = ++d->seq;
   d->cab = sig;
 }
+static void evento(DEV *d, u32 ofs, u32 dato) { evento_h(d, ofs, dato, timeGetTime()); }
 static u32 ofs_de(DEV *d, u32 tipo, u32 n) {
   u32 k;
   for (k = 0; k < d->nobj; k++) if (d->obj[k].tipo == tipo && d->obj[k].n == n) return d->obj[k].ofs;
   return 0xFFFFFFFF;
 }
+/* (MULTIMEDIA, docs/MULTIMEDIA.md) la cola de sucesos con hora del sistema
+ * (HispaDXEntrada 6, en Hispa-Pentium): cada tecla y cada movimiento con la
+ * hora exacta en que llegó (en ms, como timeGetTime) y en su orden, sin
+ * perder las que se pulsan y se sueltan entre dos lecturas. 1 si la hay */
+static int hay_cola_mm = -1;
+static u32 hora_ms(const HXSUCESO *e) { return (u32)hx_div64(((u64)e->hora_hi << 32) | e->hora_lo, 1000); }
+static int leer_cola(DEV *d) {
+  HXSUCESO e[64];
+  HXPIDE p;
+  u32 n, k, o, c, perdidos = 0;
+  u8 bajada[256];
+  if (hay_cola_mm < 0) hay_cola_mm = HispaDXEntrada(6, 0, 0) == 1;
+  if (!hay_cola_mm || (d->clase != TECLADO && (d->clase != RATON || !d->relativo))) return 0;
+  if (d->mm_desde == 0xFFFFFFFF) {
+    /* la primera vez (al adquirir): la cola, desde ahora; y lo de ahora, del mapa */
+    p.desde = 0xFFFFFFFF; p.caben = 0; p.d = e; p.perdidos = 0;
+    HispaDXEntrada(6, (u32)&p, 0);
+    d->mm_desde = p.desde;
+    return 0;
+  }
+  hx_cero(bajada, sizeof bajada);
+  do {
+    p.desde = d->mm_desde; p.caben = 64; p.d = e; p.perdidos = 0;
+    n = HispaDXEntrada(6, (u32)&p, 0);
+    d->mm_desde = p.desde;
+    perdidos |= p.perdidos;
+    for (k = 0; k < n; k++) {
+      c = e[k].clase & 0xFFFF;
+      if (d->clase == TECLADO && c == HXS_TECLA) {
+        u32 t = (e[k].clase >> 16) & 255;
+        u8 v = e[k].valor ? 0x80 : 0;
+        if (v) bajada[t] = 1;
+        else if (bajada[t]) d->rapidas[t & 0x7F] = 1;   /* (pulsada y soltada entre dos lecturas) */
+        if (d->teclas[t] != v) { d->teclas[t] = v; evento_h(d, ofs_de(d, O_TECLA, t), v, hora_ms(&e[k])); }
+      } else if (d->clase == RATON && c == HXS_RATON) {
+        i32 dx = (i32)e[k].valor, dy = (i32)e[k].valor2;
+        u32 b = e[k].clase >> 16, j;
+        d->acum[0] += dx; d->acum[1] += dy;
+        if (dx) evento_h(d, ofs_de(d, O_EJE, 0), (u32)dx, hora_ms(&e[k]));
+        if (dy) evento_h(d, ofs_de(d, O_EJE, 1), (u32)dy, hora_ms(&e[k]));
+        for (j = 0; j < 3; j++) {
+          u8 v = (b >> j) & 1 ? 0x80 : 0;
+          if (v != d->botones[j]) { d->botones[j] = v; evento_h(d, ofs_de(d, O_BOTON, j), v, hora_ms(&e[k])); }
+        }
+      } else if (d->clase == RATON && c == HXS_RUEDA) {
+        i32 z = (i32)e[k].valor * 120;           /* (WHEEL_DELTA por paso) */
+        d->acum[2] += z;
+        evento_h(d, ofs_de(d, O_EJE, 2), (u32)z, hora_ms(&e[k]));
+      }
+    }
+  } while (n == 64);
+  if (d->clase == TECLADO) {
+    /* lo que el mapa ya no tiene pulsado (la ventana ha dejado de ser la
+     * activa, o se han perdido sucesos), suelto */
+    const u8 *m = (const u8 *)HispaDXEntrada(0, 0, 0);
+    for (k = 1; k < 256; k++)
+      if (d->teclas[k] && !m[k & 0x7F]) {
+        d->teclas[k] = 0;
+        if ((o = ofs_de(d, O_TECLA, k)) != 0xFFFFFFFF) evento(d, o, 0);
+      }
+    if (perdidos)                   /* (y lo pulsado que no se ha visto) */
+      for (k = 1; k < 128; k++) if (m[k] && !d->teclas[k] && !d->teclas[k | 0x80]) { d->teclas[k] = 0x80; evento(d, ofs_de(d, O_TECLA, k), 0x80); }
+  } else {
+    int r[3];
+    HispaDXEntrada(1, (u32)r, 0);   /* (dónde está, para el modo absoluto si se cambia) */
+    d->rx = r[0]; d->ry = r[1];
+  }
+  return 1;
+}
 static void leer(DEV *d) {
   u32 k, o;
+  if (leer_cola(d)) return;         /* (MULTIMEDIA) */
   if (d->clase == TECLADO) {
     const u8 *m = (const u8 *)HispaDXEntrada(0, 0, 0);
     u8 t[256], pu[128];
@@ -241,6 +313,7 @@ static HRESULT WINAPI V_Acquire(DEV *d) {
   if (!d->obj) return E_INVALIDARG;   /* (sin formato) */
   if (d->adquirido) return S_FALSE;
   d->adquirido = 1;
+  d->mm_desde = 0xFFFFFFFF;         /* (MULTIMEDIA) la cola, desde ahora */
   leer(d);                          /* lo de ahora no es un cambio */
   d->cab = d->cola = 0;
   d->acum[0] = d->acum[1] = d->acum[2] = 0;

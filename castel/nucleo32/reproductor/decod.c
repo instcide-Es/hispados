@@ -174,6 +174,14 @@ int dec_formato(const u8 *c, u32 n, const char *ruta)
 	return F_NADA;
 }
 
+int mismo_origen(const origen *a, const origen *b)
+{
+	/* (desde y largo solo si los dice el de la lista: el WAV pone su largo
+	 * para no leer lo de detrás de los datos) */
+	return !strcmp(a->ruta, b->ruta) && (!a->largo || (a->desde == b->desde && a->largo == b->largo)) && a->lector == b->lector &&
+	       a->lba == b->lba && a->sectores == b->sectores && a->tramo_desde == b->tramo_desde && a->tramo_hasta == b->tramo_hasta;
+}
+
 /* ------------------------------------------------------------ abrir */
 int dec_abre(dec *d, const origen *o)
 {

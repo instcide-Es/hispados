@@ -783,12 +783,29 @@ módulo Tablas
     fin
 
     ; el dato número i (desde 0): un texto, o una global (con DATO_GLOBAL)
+    ; (0.8.16) En la lista, un texto va por su etiqueta T_n (menos de 8000h:
+    ; MAX_DATOS), no por su sitio en la tabla de los textos: con más de 512 K
+    ; de textos (el núcleo de Hispa-Pentium con las letras grandes del modo
+    ; tableta), el sitio pasaba de 7FFFh, se tomaba por una global y el texto
+    ; no salía (T_40 sin definir). Aquí se devuelve, como antes, el sitio
     público función dato(i: nat16): nat16
-        devolver leer_palabra(seg_ord, i * 2)
+        variable w: nat16
+        w := leer_palabra(seg_ord, i * 2)
+        si w yb DATO_GLOBAL <> 0 entonces devolver w fin
+        devolver texto_de_etiqueta(w)
+    fin
+
+    ; (0.8.16) ¿el dato número i es una global? (si no, un texto)
+    público función dato_es_global(i: nat16): bool
+        devolver leer_palabra(seg_ord, i * 2) yb DATO_GLOBAL <> 0
     fin
 
     ; una global con valor inicial pasa a la lista de los datos
     público función dato_global(r: nat16)
+        si r yb DATO_GLOBAL <> 0 entonces
+            m("no hay memoria: demasiados declarados para los datos (una global pasa de 7FFFh)")
+            falla_sin_más()
+        fin
         dato_nuevo(r ob DATO_GLOBAL)
     fin
 
@@ -799,13 +816,13 @@ módulo Tablas
         si n <> 0 entonces devolver n fin
         n_cadenas := n_cadenas + 1
         n := n_cadenas
-        si n >= MAX_DATOS entonces
+        si n >= MAX_DATOS o n yb DATO_GLOBAL <> 0 entonces
             m("no hay memoria: demasiados textos")
             falla_sin_más()
         fin
         tx_pon_etiqueta(tx, n)
         poner_palabra(seg_ord + PARRAFOS_ORD div 2, n * 2, tx)
-        dato_nuevo(tx)
+        dato_nuevo(n)                           ; (0.8.16) por su etiqueta: ver dato()
         devolver n
     fin
 

@@ -61,7 +61,7 @@
 %define PE_ARQ 32
 %include "pe.inc"
 
-%define HB_VERSION '0.6'
+%define HB_VERSION '0.7'
 
 ; ---- tablas de UEFI (IA32: punteros de 4 octetos) ----
 ST_VENDOR       equ 24          ; FirmwareVendor (CHAR16 *)

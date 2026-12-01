@@ -195,6 +195,13 @@ pide el DPMI, ni HSPJOY, ni lee el 8254: toma el reloj fino de HVPRUN
 sexies: HVPRUN lo pasa de `snd_pcm` y `snd_orden` a un canal). Sin mandos,
 de momento. Lo prueba `SOLO=sonido castel/pruebas.sh` (la parte 23).
 
+## En Hispa-Pentium, nativo (29/11/2026)
+
+Desde el 29/11 Hispa-Nes es también un programa de Hispa-Pentium en C (el núcleo,
+traducido de estos `.inc`), con los mandos USB y Bluetooth del núcleo, la
+pantalla completa a escala entera y el diálogo de abrir con las unidades: el
+paquete «consolas» (docs/PENTIUM.md, sección 14 duotricies).
+
 ## Pruebas
 
 `tests/run_hispanes_tests.sh` (unos seis minutos):

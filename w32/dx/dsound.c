@@ -98,13 +98,22 @@ static HRESULT WINAPI B_GetCaps(DSB *b, DSBCAPS *c) {
   c->bytes = b->datos->n; c->ritmo = 0; c->cpu = 0;
   return S_OK;
 }
+/* (MULTIMEDIA, docs/MULTIMEDIA.md) el cursor de lectura es lo que está
+ * saliendo de verdad por el DAC (HispaMezSonada: con la posición de la DMA
+ * que da el sistema); el de escritura, lo ya mezclado (de ahí para atrás no
+ * se puede tocar). Sin eso (Hispa-486), los dos, de lo mezclado */
 static HRESULT WINAPI B_GetCurrentPosition(DSB *b, u32 *jug, u32 *esc) {
-  u32 p;
+  u32 p, s;
   HispaMezBomba();
   p = b->voz.pos * b->bpt;
   if (p >= b->datos->n) p = 0;
-  if (jug) *jug = p;
-  if (esc) { p += b->bpt * (b->sonando ? 64 : 0); *esc = b->datos->n ? p % b->datos->n : 0; }
+  s = b->sonando || b->primario ? HispaMezSonada(&b->voz) * b->bpt : p;
+  if (s >= b->datos->n) s = 0;
+  if (jug) *jug = s;
+  if (esc) {
+    if (s != p) *esc = p;           /* (lo mezclado va por delante de lo que suena) */
+    else { p += b->bpt * (b->sonando ? 64 : 0); *esc = b->datos->n ? p % b->datos->n : 0; }
+  }
   return S_OK;
 }
 static HRESULT WINAPI B_GetFormat(DSB *b, WAVEFORMATEX *f, u32 n, u32 *esc) {
@@ -149,6 +158,7 @@ static HRESULT WINAPI B_Play(DSB *b, u32 r1, u32 prio, u32 fl) {
 static HRESULT WINAPI B_SetCurrentPosition(DSB *b, u32 p) {
   if (p >= b->datos->n) return E_INVALIDARG;
   b->voz.pos = p / b->bpt; b->voz.frac = 0;
+  HispaMezMovida(&b->voz);          /* (MULTIMEDIA) */
   return S_OK;
 }
 static HRESULT WINAPI B_SetFormat(DSB *b, const WAVEFORMATEX *f) {

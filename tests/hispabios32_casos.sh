@@ -17,7 +17,7 @@ HB_P800V="-vga none -device VGA,xres=800,yres=1280,vgamem_mb=32"
 echo "== HispaBIOS de 32 bits: como un Acer One 10 (procesador de 64 bits, firmware de 32, 1 GB, 1280x800) =="
 if hb_variante acer "-DREGISTRO_PASOS" 32; then
   HB_MEM=1G HB_MAQ="-machine q35" HB_VGA="$HB_P1280" \
-    arranca a32 $T/acer.img acer "d i r spc c shift-semicolon backslash h i s p a d o s ret w6 h b l o g ret w3 e q u i p o ret w25 v e n t a n a s ret w14" "cargando el servidor DPMI"
+    arranca a32 $T/acer.img acer "d i r spc c shift-dot alt_r-grave_accent h i s p a d o s ret w6 h b l o g ret w3 e q u i p o ret w25 v e n t a n a s ret w14" "cargando el servidor DPMI"
   S=$T/serie_acer.txt
   L=$(hb_log acer)
   echo "$L" | grep -q '^\[registro de HispaBIOS 0\.[0-9]* IA32\]' && echo "$L" | grep -q '^Firmware: .*EDK II.*UEFI 2\.' && ok "HISPABIOS.LOG (32 bits): el fabricante y la versión del firmware" || ko "HISPABIOS.LOG sin el firmware"
@@ -43,7 +43,7 @@ if hb_variante acer "-DREGISTRO_PASOS" 32; then
   hb_reloj 'Tabla APIC de ACPI: banderas .*IOAPIC en FEC00000 .*la IRQ 0 va a la entrada 2; el IOAPIC tiene la entrada 0 = ' "HISPABIOS.LOG: el IOAPIC y a dónde va la IRQ 0" "HISPABIOS.LOG sin el IOAPIC"
   hb_reloj 'Reloj de DOS: LLEGA. Queda: la IRQ 0 del 8254 (PIT), con el 8259 por LINT0' "la BIOS prueba el reloj y lo apunta en HISPABIOS.LOG (PET_REGISTRO)" "sin la prueba del reloj en el registro"
   awk '/HBLOG: registro de la BIOS/ { h = NR } /bytes libres/ { b = NR } END { exit !(h && b && b < h) }' $S && ok "DIR C:\\HISPADOS (75 líneas) acaba en menos de 6 s (el teclado, sin viajes continuos al firmware)" || ko "DIR C:\\HISPADOS tarda más de 6 s"
-  grep -aq 'HBLOG: registro de la BIOS de HispaBIOS 0\.6' $S && ok "HBLOG enseña el registro de la BIOS" || ko "HBLOG no funciona"
+  grep -aq 'HBLOG: registro de la BIOS de HispaBIOS 0\.7' $S && ok "HBLOG enseña el registro de la BIOS" || ko "HBLOG no funciona"
   grep -aq 'tics dados sin IRQ: [0-9]* (ahora la IRQ 0 llega)' $S && ok "HBLOG: la IRQ 0 llega" || ko "HBLOG: la IRQ 0 no llega"
   grep -aq 'Pantalla: dibujada [0-9]* veces; el ultimo dibujo, [0-9]* us' $S && ok "HBLOG: las cuentas de la pantalla" || ko "HBLOG sin las cuentas de la pantalla"
   grep -aq 'ACPI: RSDP en 000[0-9A-F]*h' $S && ok "EQUIPO encuentra la RSDP de ACPI (en la EBDA de HispaBIOS)" || ko "EQUIPO no encuentra ACPI"
@@ -135,7 +135,7 @@ if hb_variante discos "-DREGISTRO_PASOS" 32 && command -v sfdisk > /dev/null; th
   truncate -s 4M $T/chico.img
   HB_MEM=1G HB_MAQ="-machine q35" HB_VGA="$HB_P1280" \
     HB_EXTRA="-drive file=$T/chico.img,format=raw,if=none,id=c -device ide-hd,drive=c,bus=ide.0 -drive file=$T/dentro.img,format=raw,if=none,id=e -device ide-hd,drive=e,bus=ide.1" \
-    arranca a32 $T/discos.img discos "t y p e spc c shift-semicolon d e n t r o dot t x t ret w3 c o p y spc x shift-semicolon backslash c o n f i g dot s y s spc c shift-semicolon ret w4 d i r spc c shift-semicolon ret w3 u n i d a d e s ret" "de aqu. ha arrancado"
+    arranca a32 $T/discos.img discos "t y p e spc c shift-dot d e n t r o dot t x t ret w3 c o p y spc x shift-dot alt_r-grave_accent c o n f i g dot s y s spc c shift-dot ret w4 d i r spc c shift-dot ret w3 u n i d a d e s ret" "de aqu. ha arrancado"
   S=$T/serie_discos.txt
   L=$(hb_log discos)
   echo "$L" | grep -q 'Controladora de disco 8086:[0-9A-F]* (clase 0106h): se pide al firmware que la ponga en marcha. Resultado 00000000' && ok "pide al firmware que ponga en marcha la controladora SATA" || ko "no conecta la controladora de disco"

@@ -49,11 +49,14 @@ inicio:
         int 0x21
 .n0:
         mov di, nombre
-.n:
-        stosb
+        mov cx, 64                  ; (auditoría vuelta 2, N7) con tope: la cola
+.n:                                 ; llega a 126, y «nombre» mide 82 (y el
+        stosb                       ; temporal, NOMBRE.$$$, también)
         lodsb
         cmp al, ' '
-        ja .n
+        jbe .nf
+        loop .n
+.nf:
         mov byte [di], 0
         mov ax, sp                  ; hasta dónde puede crecer el texto
         sub ax, 1024
@@ -61,19 +64,22 @@ inicio:
         mov ah, 0x0F                ; la memoria de vídeo: monocromo o color
         int 0x10
         mov [modo], al
-        mov bx, 0xB800
+        mov word [vseg], 0xB800
         cmp al, 7
         jne .v
-        mov bh, 0xB0
+        mov word [vseg], 0xB000
 .v:
-        mov [vseg], bx
         call carga
-        mov ax, txt
-        mov [top], ax
-        mov [lin_ini], ax
+        mov word [top], txt
+        mov word [lin_ini], txt
         mov word [n_lin], 1
         mov byte [insertar], 1
         call trae_lin
+        cmp byte [cortado], 0       ; no ha cabido entero: se dice
+        je bucle
+        call pinta
+        mov si, m_cortado
+        call aviso
 
 ; ---- una tecla tras otra ----
 bucle:
@@ -93,7 +99,11 @@ bucle:
         mov dh, [cur_y]
         mov dl, [cur_x]
         sub dl, [izq]
-        call tecla_en
+        xor bh, bh
+        mov ah, 2
+        int 0x10
+        xor ah, ah
+        int 0x16
         test al, al
         jz .ext
         cmp al, 0xE0
@@ -157,8 +167,8 @@ teclas_e_fin:
 carga:
         mov word [fin], txt
         mov dx, nombre
-        mov ax, 0x3D00
-        int 0x21
+        mov al, 0
+        DOS 0x3D
         jc .x
         mov [h], ax
         xor bp, bp                  ; BP = letras de la línea que se lleva
@@ -210,9 +220,41 @@ carga:
         ret
 
 ; ---- F2: guardar. CF=1 si no se ha podido ----
+; Se escribe en NOMBRE.$$$ y solo cuando está entero se borra el viejo y el
+; temporal pasa a llamarse como él: con el disco lleno, el viejo no se pierde.
+; Uno que no ha cabido entero no se guarda (se perdería lo que no se ve)
 guardar:
+        mov si, m_cortado
+        cmp byte [cortado], 0
+        jne .dice
         call deja_lin
-        mov dx, nombre
+        mov si, nombre              ; el temporal: el nombre con la extensión $$$
+        mov di, tmpn
+        xor bx, bx
+.t:
+        lodsb
+        cmp al, '.'
+        jne .t1
+        mov bx, di
+.t1:
+        cmp al, '\'
+        jne .t2
+        xor bx, bx
+.t2:
+        stosb
+        test al, al
+        jnz .t
+        dec di
+        test bx, bx
+        jz .t3
+        mov di, bx
+.t3:
+        mov ax, '.$'
+        stosw
+        mov ax, '$$'
+        stosw
+        mov byte [di], 0
+        mov dx, tmpn
         xor cx, cx
         DOS 0x3C
         jc .mal
@@ -246,15 +288,25 @@ guardar:
 .hecho:
         mov bx, [h]
         DOS 0x3E
-        jc .mal
-        mov byte [cambiado], 0
+        jc .mal_b
+        mov dx, nombre              ; el viejo, fuera (si lo había), y el
+        DOS 0x41                    ; nuevo, en su sitio
+        mov dx, tmpn
+        mov di, nombre
+        DOS 0x56
+        jc .mal                     ; (auditoría vuelta 2, N6) el viejo ya no
+        mov byte [cambiado], 0      ; está: el temporal es lo único, se queda
         clc
         ret
 .mal_c:
         mov bx, [h]
         DOS 0x3E
+.mal_b:
+        mov dx, tmpn                ; lo escrito a medias, fuera
+        DOS 0x41
 .mal:
         mov si, m_e_guardar
+.dice:
         call aviso
         stc
         ret
@@ -287,7 +339,7 @@ deja_lin:
         cmp byte [lin_sucia], 0
         je .x
         mov byte [lin_sucia], 0
-        call cambia
+        mov byte [cambiado], 1
         mov cx, [lin_n]
         sub cx, [lin_tam]
         je .copia
@@ -381,14 +433,6 @@ derecha:
 al_inicio:
         mov word [cur_x], 0
         ret
-cambia:
-        mov byte [cambiado], 1
-        ret
-; hay cambios; el cursor, al principio de la línea (cortar y pegar)
-cambia_al_inicio:
-        call cambia
-        call al_inicio
-        jmp trae_lin
 al_fin:
         mov ax, [lin_n]
         mov [cur_x], ax
@@ -453,16 +497,20 @@ abajo:
         stc
         ret
 repag:
-        mov dx, arriba
-        jmp short pagina
-avpag:
-        mov dx, abajo
-; una pantalla arriba o abajo: DX = la de una línea (no tocan DX)
-pagina:
         mov cx, FILAS - 1
 .c:
         push cx
-        call dx
+        call arriba
+        pop cx
+        jc .x
+        loop .c
+.x:
+        ret
+avpag:
+        mov cx, FILAS - 1
+.c:
+        push cx
+        call abajo
         pop cx
         jc .x
         loop .c
@@ -509,7 +557,8 @@ inserta:
         inc word [lin_n]
 .hecho:
         inc word [cur_x]
-        jmp suprime.sucia
+        mov byte [lin_sucia], 1
+        ret
 ; Supr: la letra del cursor; al final de la línea, se le junta la siguiente
 suprime:
         mov bx, [cur_x]
@@ -522,7 +571,6 @@ suprime:
         lea si, [di+1]
         rep movsb
         dec word [lin_n]
-.sucia:                             ; (también de inserta)
         mov byte [lin_sucia], 1
         ret
 .junta:
@@ -546,7 +594,7 @@ suprime:
 .cabe:
         mov cx, 1
         call cierra
-        call cambia
+        mov byte [cambiado], 1
         call trae_lin
 .x:
         ret
@@ -572,10 +620,10 @@ intro:
         call abre
         jc .x
         mov byte [di], SALTO
-        call cambia
+        mov byte [cambiado], 1
         call trae_lin
         call abajo
-        call al_inicio
+        mov word [cur_x], 0
 .x:
         ret
 
@@ -601,7 +649,9 @@ cortar:
 .c:
         jcxz .x
         call cierra
-        jmp cambia_al_inicio
+        mov byte [cambiado], 1
+        mov word [cur_x], 0
+        call trae_lin
 .x:
         ret
 pegar:
@@ -617,7 +667,9 @@ pegar:
         dec cx
         rep movsb
         mov byte [di], SALTO
-        jmp cambia_al_inicio
+        mov byte [cambiado], 1
+        mov word [cur_x], 0
+        call trae_lin
 .x:
         ret
 
@@ -631,7 +683,11 @@ buscar:
 .t:
         push bx
         push dx
-        call tecla_en
+        xor bh, bh
+        mov ah, 2
+        int 0x10
+        xor ah, ah
+        int 0x16
         pop dx
         pop bx
         cmp al, 13
@@ -664,6 +720,7 @@ buscar:
         push es
         push di
         mov es, [vseg]
+        mov di, dx
         xor dh, dh
         mov di, dx
         shl di, 1
@@ -738,15 +795,6 @@ buscar:
         jmp .n
 .n1:
         jmp trae_lin
-; el cursor en la fila DH, columna DL, y espera una tecla -> AX (no conserva BX)
-tecla_en:
-        xor bh, bh
-        mov ah, 2
-        int 0x10
-tecla:
-        xor ah, ah
-        int 0x16
-        ret
 mayus:
         cmp al, 'a'
         jb .x
@@ -763,7 +811,8 @@ salir:
         je .fuera
         mov si, m_cambios
         call menu
-        call tecla
+        xor ah, ah
+        int 0x16
         and al, 0xDF
         cmp al, 'N'
         je .fuera
@@ -828,15 +877,22 @@ pinta:
         ; la línea de abajo: las teclas, y por dónde se va
         mov si, m_menu
         mov ah, C_MENU
-        call menu_txt
+.m:
+        lodsb
+        test al, al
+        jz .m1
+        stosw
+        jmp .m
+.m1:
         mov ax, [n_lin]
         call .num
-        mov al, ':'                 ; (.num deja AH = C_MENU)
+        mov al, ':'
+        mov ah, C_MENU
         stosw
         mov ax, [cur_x]
         inc ax
         call .num
-        mov al, ' '
+        mov ax, C_MENU * 256 + ' '
         stosw
         mov si, m_ins
         cmp byte [insertar], 0
@@ -854,7 +910,15 @@ pinta:
         mov al, '*'
 .m4:
         stosw
-        jmp menu.r                  ; (lo demás de la línea, y POP ES)
+        mov al, ' '
+.m5:
+        cmp di, 25 * 160
+        jae .x
+        stosw
+        jmp .m5
+.x:
+        pop es
+        ret
 ; (interna) las CX letras de SI, en una fila entera de la pantalla (desde la
 ; columna [izq])
 .linea:
@@ -905,7 +969,12 @@ menu:
         mov es, [vseg]
         mov di, FILAS * 160
         mov ah, C_MENU
-        call menu_txt
+.c:
+        lodsb
+        test al, al
+        jz .r
+        stosw
+        jmp .c
 .r:
         mov al, ' '
 .r1:
@@ -916,20 +985,13 @@ menu:
 .x:
         pop es
         ret
-; el texto de SI en ES:DI, con el color de AH
-menu_txt:
-        lodsb
-        test al, al
-        jz .x
-        stosw
-        jmp menu_txt
-.x:
-        ret
 ; un aviso en la línea de abajo, hasta que se pulse una tecla
 aviso:
         call menu
         call pita
-        jmp tecla
+        xor ah, ah
+        int 0x16
+        ret
 
 m_uso       db "EDITAR - editor de texto", 13, 10, "  EDITAR archivo", 13, 10, "$"
 m_menu      db " F2 Guardar  F3 Buscar  F4 Copiar  F5 Cortar  F6 Pegar  F10 Salir   ", 0
@@ -938,6 +1000,7 @@ m_sob       db "SOB"
 m_buscar    db " Buscar:", 0
 m_cambios   db " Hay cambios sin guardar. ¿Guardarlos? (S: sí, N: no, otra: seguir)", 0
 m_e_guardar db " No se ha podido guardar (¿disco lleno o protegido?). Pulse una tecla.", 0
+m_cortado   db " No cabe entero: se ve el principio y no se puede guardar. Pulse una tecla.", 0
 cur_x       dw 0                    ; la columna, dentro de la línea
 izq         dw 0                    ; la primera columna que se ve
 busca_n     dw 0
@@ -962,6 +1025,7 @@ modo        resb 1
 insertar    resb 1
 lin_sucia   resb 1
 nombre      resb 82
+tmpn        resb 82                 ; el temporal de guardar (NOMBRE.$$$)
 busca       resb 32
 lin         resb LIN_MAX + 6
 clip        resb LIN_MAX + 6

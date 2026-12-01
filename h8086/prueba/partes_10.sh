@@ -60,9 +60,7 @@ esta a4 "ARCHIVOS: BIEN" "y todo lo demás funciona: "
 como=$(libre_de a4)
 mon "pmemsave 0xbc 4 \"$T/v2f.bin\"" 0.4      # el vector de INT 2Fh
 apaga
-# (como un 8086 el núcleo está abajo y, además, sin el gestor de memoria
-# extendida, que entonces no se carga: entre 1 y 2 K más que abajo en un 286)
-if [ -n "$como" ] && [ $((como - bajo)) -ge 1024 ] && [ $((como - bajo)) -le 2048 ]; then ok "como un 8086, la memoria libre es la del núcleo abajo sin el gestor de memoria extendida ($como octetos, $((como - bajo)) más)"; else ko "memoria como un 8086: $como (abajo: $bajo)"; fi
+if [ -n "$como" ] && [ $((como - bajo)) -ge -64 ] && [ $((como - bajo)) -le 64 ]; then ok "como un 8086, la memoria libre es la del núcleo abajo ($como octetos)"; else ko "memoria como un 8086: $como (abajo: $bajo)"; fi
 if [ "$(xxd -p -s 2 -l 2 $T/v2f.bin)" != "6f00" ]; then ok "y INT 2Fh ni se toca: no apunta al núcleo"; else ko "como un 8086, INT 2Fh apunta al núcleo"; fi
 # 4. con 1 mega justo no hay memoria extendida: DOS=ALTO no hace nada y arranca
 arranca_alta 'DOS=ALTO\n' 1 a5
@@ -132,7 +130,7 @@ esta i1 ".                  <DIR>  05-03-1999 07:08" "la de un directorio, la de
 if [ "$(grep -c 'VIEJO.COM            206  02-04-1987 09:30' $T/i1.txt)" = 3 ]; then ok "COPIAR y XCOPIAR conservan la fecha del original (INT 21h/57h)"; else ko "las copias no conservan la fecha"; fi
 escribe "limpiar"; escribe "dir /w"
 pantalla i2
-esta i2 "NUCLEO86.SYS    COMMAND.COM     PASAR.COM       FORMATEA.COM    SISTEMA.COM" "DIR /W, cinco por línea: "
+esta i2 "NUCLEO86.SYS    CONFIG86.BIN    COMMAND.COM     PASAR.COM       FORMATEA.COM" "DIR /W, cinco por línea (con CONFIG86.BIN, 0.17): "
 esta i2 "[DD]" "con los directorios entre corchetes: "
 escribe "limpiar"; escribe "dir /p"
 pantalla i3
@@ -164,9 +162,13 @@ p_v86() {
 echo "== Hispa-8086: TECLADO en el emulador v86 (opcional) =="
 local pw=${PLAYWRIGHT:-/opt/herramientas/node_modules/playwright-core} cr=${CHROME:-/usr/bin/google-chrome}
 local v86=${V86:-/www/hispados-web/v86} pag=${V86_PAGINA:-/root/FTP/HispaDOS/web/index.html}
-if ! command -v node > /dev/null || [ ! -d "$pw" ] || [ ! -x "$cr" ] || [ ! -f "$v86/libv86.js" ] || [ ! -f "$pag" ]; then
-  echo "  (no hay node, playwright-core, Chrome o v86 en esta máquina: esta parte se salta)"; return
-fi
+local falta=""
+command -v node > /dev/null || falta="$falta node"
+[ -d "$pw" ] || falta="$falta $pw (PLAYWRIGHT=)"
+[ -x "$cr" ] || falta="$falta $cr (CHROME=)"
+[ -f "$v86/libv86.js" ] || falta="$falta $v86/libv86.js (V86=)"
+[ -f "$pag" ] || falta="$falta $pag (V86_PAGINA=)"
+if [ -n "$falta" ]; then echo "  (se salta: falta$falta)"; return; fi
 mkdir -p $T/web/v86
 cp "$pag" $T/web/index.html; cp $v86/libv86.js $v86/v86.wasm $v86/seabios.bin $v86/vgabios.bin $T/web/v86/
 cp $IMG/hispa8086-1440.img $T/web/v86/hispa8086.img

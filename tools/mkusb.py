@@ -26,7 +26,8 @@ OUT486 = os.path.join(B, 'hispa486-usb.img')
 HISPA32 = (('WINCALC.EXE', 'CALC32.EXE'), ('WINHOLA.EXE', 'HOLA32.EXE'),
            ('WINCTL.EXE', 'CTL32.EXE'), ('WINMENU.EXE', 'MENU32.EXE'),
            ('WINGUI.EXE', 'AVISO32.EXE'), ('NAVES.EXE', 'NAVES.EXE'),   # [DX] el juego de ejemplo
-           ('GLPRUEBA.EXE', 'GLPRUEBA.EXE'), ('ENGRANA.EXE', 'ENGRANA.EXE'))   # [GL] los de HispaGL
+           ('GLPRUEBA.EXE', 'GLPRUEBA.EXE'), ('ENGRANA.EXE', 'ENGRANA.EXE'),   # [GL] los de HispaGL
+           ('REPRODUC.EXE', 'REPRODUC.EXE'))   # [CD-MÚSICA] el Reproductor (el de Hispa-Pentium)
 # y lo que la edición pone en \HISPADOS (en sistema/486/, en UTF-8)
 SIS486 = ('EDICION.INI', 'VENTANAS.INI', 'CENTRO.INI')
 # [HISPA-486] fase 3d: las DLL de Win32 que van en \HISPADOS al lado de
@@ -38,6 +39,9 @@ DLL486 = ('COMCTL32.DLL', 'UCRT.DLL', 'WINMM.DLL', 'DDRAW.DLL', 'DSOUND.DLL', 'D
 # [GL] lo de HispaGL no cabe en el disquete «Hispa-486»: va en el suyo, «3D»
 # (make 3d: build/3d.img); en el disquete «Hispa-486» no se pone
 GL486 = ('OPENGL32.DLL', 'GLU32.DLL', 'GLPRUEBA.EXE', 'ENGRANA.EXE')
+# [CD-MÚSICA] y el Reproductor (600 KB, con sus letras) no cabe en el disquete
+# «Hispa-486»: solo en la memoria USB, el CD y el paquete de ACTUALIZAR
+NO_DISQ486 = GL486 + ('REPRODUC.EXE',)
 # [FONDO] y la imagen de fondo del escritorio de Hispa-486, también en
 # \HISPADOS: un BMP de 800x600 ya con los colores de Hispa Ventanas, que
 # tools/mkfondo.py saca de sistema/486/HISPADOS.JPG («make fondo486»); la
@@ -73,6 +77,19 @@ def run(*args):
 def dos(txt):
     """Texto del proyecto (UTF-8, LF) a texto de DOS (página 437, CR+LF)."""
     return txt.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp437')
+
+# El núcleo solo lee los primeros 4.095 octetos de CONFIG.SYS (CFG_MAX en
+# kernel/kernel.asm) y lo de detrás se pierde sin avisar: en la 0.9.31, con la
+# 4.ª opción del menú, el de las imágenes llegó a 4.437 y se quedaba sin
+# LASTDRIVE=Z, FILES y BUFFERS (lo vio run_letras_tests.sh). El de las
+# imágenes, como mucho 3.584: lo demás, para WINCONF y para el usuario.
+CFG_IMAGEN_MAX = 3584
+
+def mira_config(datos, origen):
+    if len(datos) > CFG_IMAGEN_MAX:
+        sys.exit('mkusb: %s ocupa %d octetos en la imagen (como mucho %d: el núcleo '
+                 'solo lee 4.095 y hay que dejar sitio a WINCONF); acorte sus REM'
+                 % (origen, len(datos), CFG_IMAGEN_MAX))
 
 def autoexec486(txt, letra):
     """[HISPA-486] El AUTOEXEC.BAT de Hispa-486: el de Hispa-386 y, en el
@@ -206,6 +223,8 @@ def main(edicion='386'):
             txt = autoexec486(txt, 'C')
         txt = sin_letra(f, txt)
         dst = os.path.join(dusb, f)
+        if f == 'CONFIG.SYS':
+            mira_config(dos(txt), 'usb/CONFIG.SYS')
         with open(dst, 'wb') as o:
             o.write(dos(txt))
         cp(dst, f)
@@ -213,7 +232,7 @@ def main(edicion='386'):
     md('HISPADOS')
     for src, dst in (('EDIT.COM', 'EDITAR.COM'), ('FDISK.COM', 'PARTIR.COM'),
                      ('FORMAT.COM', 'FORMATEA.COM'), ('SYS.COM', 'SISTEMA.COM'),
-                     ('KEYB.COM', 'TECLADO.COM'), ('PLAYWAV.COM', 'SONAR.COM'), ('SONIDO.COM', 'SONIDO.COM'), ('AUDICION.COM', 'AUDICION.COM'),
+                     ('KEYB.COM', 'TECLADO.COM'), ('PLAYWAV.COM', 'SONAR.COM'), ('CDMUSICA.COM', 'CDMUSICA.COM'), ('SONIDO.COM', 'SONIDO.COM'), ('AUDICION.COM', 'AUDICION.COM'),
                      ('SYSINFO.COM', 'INFO.COM'), ('GESTOR.COM', 'GESTOR.COM'),
                      ('EQUIPO.COM', 'EQUIPO.COM'), ('HBLOG.COM', 'HBLOG.COM'), ('DIAGNOST.BAT', 'DIAGNOST.BAT'),
                      ('INSTALAR.COM', 'INSTALAR.COM'), ('APAGAR.COM', 'APAGAR.COM'), ('REINICIAR.COM', 'REINICIA.COM'), ('MOVER.COM', 'MOVER.COM'), ('ATRIBUTO.COM', 'ATRIBUTO.COM'), ('ARBOL.COM', 'ARBOL.COM'), ('BUSCAR.COM', 'BUSCAR.COM'), ('ORDENAR.COM', 'ORDENAR.COM'), ('PAGINAR.COM', 'PAGINAR.COM'), ('ELEGIR.COM', 'ELEGIR.COM'), ('WINCONF.COM', 'WINCONF.COM'), ('EXPANDIR.COM', 'EXPANDIR.COM'), ('ETIQUETA.COM', 'ETIQUETA.COM'), ('TECLA.COM', 'TECLA.COM'), ('UNIDADES.COM', 'UNIDADES.COM'), ('XCOPIAR.COM', 'XCOPIAR.COM'), ('REVISAR.COM', 'REVISAR.COM'),
@@ -229,6 +248,9 @@ def main(edicion='386'):
                      ('PING.COM', 'PING.COM'), ('DESCARGAR.COM', 'DESCARGA.COM'),
                      ('CONSOLA.COM', 'CONSOLA.COM'), ('ACTUALIZAR.COM', 'ACTUALIZ.COM'),
                      ('RED.INI', 'RED.INI'),
+                     # [NDIS 2] para las tarjetas que solo traen un driver
+                     # NDIS 2 (.DOS): el gestor de protocolos y el protocolo
+                     ('HSPPMAN.SYS', 'HSPPMAN.SYS'), ('HSPNDIS.COM', 'HSPNDIS.COM'), ('HSPCDX.SYS', 'HSPCDX.SYS'),
                      # [HISPA-486] el Wi-Fi (docs/WIFI.md): el residente, su
                      # núcleo de 32 bits, la orden WIFI y el microcódigo de
                      # Broadcom con su licencia (archivos aparte, sin tocar)
@@ -344,14 +366,14 @@ def mkdisq486(en_imagen):
     txt = autoexec486(open(os.path.join('floppy', 'AUTOEXEC.BAT'), encoding='utf-8').read(), 'A')
     pon = [('AUTOEXEC.BAT', txt, 'AUTOEXEC.BAT')]
     # [GL] sin los accesos de lo que va en el disquete «3D» (se instala aparte)
-    sin_gl = {f for f in en_imagen if f.rsplit('\\', 1)[-1] not in GL486}
+    sin_gl = {f for f in en_imagen if f.rsplit('\\', 1)[-1] not in NO_DISQ486}
     pon += [(f, t, 'HISPADOS/' + f) for f, t in sis486(sin_gl)]
     for f, t, dst in pon:
         with open(os.path.join(d, f), 'wb') as o:
             o.write(dos(t))
         run('mcopy', '-i', out, os.path.join(d, f), '::' + dst)
     for src, dst in HISPA32:
-        if src not in GL486:                 # [GL] (en el disquete «3D»)
+        if src not in NO_DISQ486:            # [GL] (en el disquete «3D»; el Reproductor, en ninguno)
             run('mcopy', '-i', out, os.path.join(B, src), '::HISPA32/' + dst)
     for f in DLL486:
         if f not in GL486:
@@ -369,8 +391,10 @@ def mkfloppy():
     for f in ('CONFIG.SYS', 'AUTOEXEC.BAT'):
         txt = open(os.path.join('floppy', f), encoding='utf-8').read()
         dst = os.path.join(B, 'floppy', f)
+        if f == 'CONFIG.SYS':
+            mira_config(dos(txt), 'floppy/CONFIG.SYS')
         with open(dst, 'wb') as o:
-            o.write(txt.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp437'))
+            o.write(dos(txt))
         run('mcopy', '-o', '-i', out, dst, '::' + f)
     print(out)
     mkoficina()

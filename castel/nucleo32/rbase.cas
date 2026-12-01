@@ -250,10 +250,21 @@ módulo Rbase
         registro_largo := registro_largo + n
         registro[registro_largo] := '\n'
         registro_largo := registro_largo + 1
-        al_serie("red: ")
-        al_serie(t)
-        al_serie("\n")
+        ; (0.8.15) la línea entera de una vez (antes, en tres llamadas: «red: »,
+        ; lo de dentro y el salto; entre medias se colaba lo de otro: «red:
+        ; ACPI: tablas cargadas...»)
+        línea_serie[0] := 'r'
+        línea_serie[1] := 'e'
+        línea_serie[2] := 'd'
+        línea_serie[3] := ':'
+        línea_serie[4] := ' '
+        si n > 500 entonces n := 500 fin
+        copiar_memoria(dirección(línea_serie[5]), t, n)
+        línea_serie[5 + n] := '\n'
+        línea_serie[6 + n] := 0
+        al_serie(línea_serie)
     fin
+    variable línea_serie: arreglo [512] de byte
 
     público función apunta4(plantilla: puntero a byte, a: nat32, b: nat32, c: nat32, d: nat32)
         variable datos: arreglo [4] de nat32
@@ -327,6 +338,18 @@ módulo Rbase
     ; ---- el tiempo ----
     público función ahora(): nat32
         devolver tics()
+    fin
+
+    ; (AUDITORÍA P4) 32 bits del pozo del azar del núcleo (la 2xx,
+    ; azar_del_sistema): para lo que alguien de fuera no tiene que poder
+    ; adivinar (el id y el puerto del DNS, el número inicial de TCP, el
+    ; puerto de salida). Sin el pozo (un núcleo de antes), el reloj fino.
+    público función al_azar(): nat32
+        variable b: arreglo [4] de byte
+        variable v: nat32
+        si azar_del_sistema(dirección(b[0]), 4) <> 4 entonces devolver ahora_us() * 2654435761 fin
+        v := nat32(b[0]) ob (nat32(b[1]) << 8) ob (nat32(b[2]) << 16) ob (nat32(b[3]) << 24)
+        devolver v
     fin
 
     ; en microsegundos (los tics y, dentro del tic, lo que lleva contado el

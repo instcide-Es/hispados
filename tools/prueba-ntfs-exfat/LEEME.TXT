@@ -1,0 +1,72 @@
+NTFS Y exFAT - ACER ONE 10 (y cualquier PC)
+Hispa-Pentium 0.8.16 de prueba - 29/11/2026 (rama pentium-ntfs-exfat)
+=============================================================================
+
+Lo nuevo: Hispa-Pentium lee los discos NTFS (los de Windows) y lee y
+escribe los exFAT (las tarjetas SD y las memorias USB de 64 GB en adelante).
+Salen como unidades mas, con su letra, en Mi equipo, en el Explorador y en
+la Consola. NTFS es de SOLO LECTURA en esta version: si se intenta escribir,
+dice "NTFS: solo lectura en esta version".
+
+Esta memoria lleva, detras de la de Hispa-Pentium (X:), dos particiones de
+prueba ya llenas:
+  W:  NTFS "Datos de Maria" (solo lectura): nombres con enye y acentos, una
+      carpeta Comprimidos (comprimidos de Windows), Muchos (300 archivos),
+      un archivo grande, uno disperso y "secreto cifrado.txt" (cifrado: se
+      ve pero no se abre)
+  V:  exFAT "EXFAT PRUEBA" (se puede escribir): Documentos, Fotos del
+      verano, Muchos (300 archivos) y la carpeta "Escriba aqui"
+(Si las letras salen de otra manera, mire Mi equipo: valen igual.)
+
+La tarjeta SD de 233 GB (FAT32) y el eMMC se ven, pero NO se escribe en
+ellos: esta memoria solo escribe en la memoria USB ("escritura=usb").
+El teclado es el espanol (comprobado: la enye, la barra \ y la arroba @).
+
+NO hay que reinstalar. Como siempre: Secure Boot desactivado, la base del
+teclado puesta y, al encender, F12 y la memoria USB.
+
+1. Descomprima el .zip y grabe la .img en una memoria USB entera (Rufus en
+   modo DD, balenaEtcher o dd). Vale cualquier memoria de 512 MB o mas.
+
+2. La entrada
+       1. NTFS y exFAT, SIN ACPI: el escritorio (Mi equipo: las unidades)
+   Abra Mi equipo:
+   - W: tiene que decir "NTFS, solo lectura" y V: "exFAT".
+   - Entre en W: y en V:, abra la carta (Documentos), la foto de la playa
+     y la carpeta Muchos (300 archivos).
+   - En W:, abra Comprimidos\texto.txt (esta comprimido por Windows: se
+     tiene que leer bien) y "secreto cifrado.txt": tiene que decir que
+     esta cifrado.
+   - Copie algo de W: a V:\Escriba aqui. Haga en V: una carpeta nueva con
+     un nombre con enye y acentos (por ejemplo "Canciones de Espana"),
+     cambie de nombre un archivo, borre otro.
+   - Intente copiar algo A W: (la NTFS): tiene que decir "NTFS: solo lectura
+     en esta version".
+   - Si tiene una memoria USB o una tarjeta SD formateada en Windows como
+     exFAT o NTFS (las de 64 GB en adelante suelen venir en exFAT),
+     enchufela con el escritorio en marcha: tiene que salir con su letra y
+     leerse. (La SD de 233 GB es FAT32: esa ya se leia.)
+   - Apague con "Apagar" (asi lo escrito queda bien cerrado).
+
+3. (Si quiere) la entrada
+       2. NTFS y exFAT, SIN ACPI: el interprete de ordenes
+   y escriba:
+       DIR W:\
+       FSMIRA ARBOL V:\
+   (FSMIRA lee todos los archivos y dice cuantos ha leido y si ha habido
+   errores.)
+
+4. Despues, en Windows: enchufe la memoria y mire la unidad exFAT (la de
+   "EXFAT PRUEBA"): tiene que estar lo que se escribio en Hispa-Pentium, y
+   Windows NO tiene que pedir "Examinar y reparar". Si lo pide, digamelo.
+
+5. Si con la 1 algo va mal, pruebe la
+       3. NTFS y exFAT, SIN ACPI y sin mirar el eMMC ni la SD
+
+QUE MANDAR:
+- X:\ARRANQUE.TXT (dice las unidades que ha encontrado y lo que son)
+- Una foto de Mi equipo con W: y V:
+- Si se leyo todo (la carta, la foto, Comprimidos, Muchos), si el cifrado
+  dijo que esta cifrado, si se pudo escribir en V: y si Windows dijo algo
+  de la unidad exFAT al enchufarla despues.
+- Si probo una memoria o una SD suya en exFAT o NTFS: que paso.

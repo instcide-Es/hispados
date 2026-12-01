@@ -32,6 +32,14 @@
 ;  servicios). Solo el administrador instala programas, cambia la hora o
 ;  pide el modo administrador (con su contraseña).
 ;
+;  SIEMPRE UN ADMINISTRADOR (0.8.11, SIN-ADMIN). Configuración › Usuarios no
+;  quita ni hace normal al último administrador con el que se pueda entrar
+;  (queda_admin_sin); y si aun así no hay ninguno (el HP Mini de la
+;  asociación: solo «Biblio2», normal), sin_administrador() lo dice y la
+;  pantalla de entrada (entrada.cas, en la pantalla de verdad) ofrece crear
+;  uno o hacerlo a uno con contraseña (usuario.cas, recupera_admin_*).
+;  Antes de la 0.8.11, el primero pasaba a ser administrador sin más.
+;
 ;  Sin sistema instalado (la memoria USB de arranque, el CD) no hay
 ;  usuarios: todo es como antes.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -111,6 +119,44 @@ módulo Cuentas
         devolver n
     fin
 
+    ; (0.8.11, SIN-ADMIN) un administrador con el que se puede entrar: sin
+    ; contraseña o con un resumen que se entiende (uno con «mala» no vale)
+    función admin_que_vale(c: puntero a Cuenta): bool
+        variable kib, pas: nat32
+        variable sal: arreglo [16] de byte
+        variable r: arreglo [32] de byte
+        si no c.usada o no c.admin entonces devolver falso fin
+        si c.clave[0] = 0 entonces devolver cierto fin
+        devolver lee_resumen(dirección(c.clave[0]), kib, pas, sal, r)
+    fin
+
+    público función administradores_que_valen(): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_CUENTAS - 1 hacer
+            si admin_que_vale(dirección(cuentas[i])) entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+
+    ; (0.8.11, SIN-ADMIN) ¿un sistema con usuarios en el que no hay ningún
+    ; administrador con el que se pueda entrar? (el HP Mini de la asociación:
+    ; solo «Biblio2», normal). Entonces nadie podría cambiar \HISPA ni dar de
+    ; alta a nadie: la pantalla de entrada ofrece arreglarlo
+    público función sin_administrador(): bool
+        devolver hay_cuentas y no implícitas y n_cuentas() > 0 y administradores_que_valen() = 0
+    fin
+
+    ; ¿queda algún administrador (con el que se pueda entrar) si el usuario id
+    ; deja de serlo (o se quita)? (Configuración › Usuarios: el último, no)
+    público función queda_admin_sin(id: nat32): bool
+        variable i: nat32
+        para i desde 0 hasta MAX_CUENTAS - 1 hacer
+            si cuentas[i].id <> id y admin_que_vale(dirección(cuentas[i])) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; ¿es administrador el usuario uid? (0, el sistema, sí; sin usuarios, todos)
     público función es_admin_uid(uid: nat32): bool
         variable c: puntero a Cuenta
@@ -122,7 +168,31 @@ módulo Cuentas
     ; ¿puede la tarea t hacer lo del administrador (instalar, la hora)?
     público función persona_admin(t: puntero a Tarea): bool
         si t = nulo o no t.usuario entonces devolver cierto fin
+        si t.visita <> 0 entonces devolver falso fin     ; (REMOTA-SEGURA) la visita de la consola remota, nunca
         devolver es_admin_uid(t.uid)
+    fin
+
+    ; (AUDITORÍA P8) ¿un administrador que ha pedido el modo administrador (la
+    ; 157, con su contraseña o, sin ella, con el botón de la pantalla)?
+    ; persona_admin solo mira el tipo de cuenta: un programa cualquiera de la
+    ; sesión de un administrador, sin elevar, instalaba un NUCLEO.BIN o creaba
+    ; administradores. Sin cuentas (la memoria de arranque, el primer
+    ; arranque) y el sistema (uid 0), como antes
+    público función admin_elevado(t: puntero a Tarea): bool
+        si t = nulo o no t.usuario entonces devolver cierto fin
+        si no hay_cuentas o t.uid = 0 entonces devolver cierto fin
+        devolver t.admin y es_admin_uid(t.uid)
+    fin
+
+    ; (AUDITORÍA FABLE A2) ¿puede la tarea que corre poner cosas en el
+    ; escritorio de quien está delante (ventanas, menús, la bandeja, soltar
+    ; archivos)? La visita de la consola remota, no; una tarea de otro usuario
+    ; (una sesión de SSH de otro), tampoco
+    público función del_escritorio(): bool
+        si actual = nulo entonces devolver cierto fin
+        si actual.visita <> 0 entonces devolver falso fin
+        si hay_cuentas y actual.usuario y actual.uid <> 0 y actual.uid <> sesión entonces devolver falso fin
+        devolver cierto
     fin
 
     público función de_sesión(): puntero a Cuenta
@@ -313,13 +383,15 @@ módulo Cuentas
         si lee_archivo("\\HISPA\\USUARIOS.TXT") o lee_archivo("\\HISPA\\USUARIOS.NUE") entonces
             si n_cuentas() > 0 entonces
                 hay_cuentas := cierto
-                ; (que haya siempre un administrador: si no, el primero)
-                si administradores() = 0 entonces
-                    para i desde 0 hasta MAX_CUENTAS - 1 hacer
-                        si cuentas[i].usada y administradores() = 0 entonces cuentas[i].admin := cierto fin
-                    fin
+                ; (0.8.11, SIN-ADMIN) antes, sin ningún administrador, el
+                ; primero pasaba a serlo sin que nadie lo decidiera (y sin
+                ; guardarlo). Ahora no: la pantalla de entrada (la de verdad,
+                ; nunca SSH) ofrece crear uno o hacerlo a uno con contraseña
+                ; (Usuario.recupera_admin_*), y queda en USUARIOS.LOG
+                imprimir2("cuentas: %u usuarios (USUARIOS.TXT); administradores: %u\n", n_cuentas(), administradores_que_valen())
+                si sin_administrador() entonces
+                    escribir("cuentas: este equipo no tiene ningún administrador con el que se pueda entrar: la pantalla de entrada ofrece crear uno\n")
                 fin
-                imprimir1("cuentas: %u usuarios (USUARIOS.TXT)\n", n_cuentas())
                 devolver
             fin
         fin
@@ -591,12 +663,203 @@ módulo Cuentas
     ;  La sesión
     ; -------------------------------------------------------------------------
     ; entra el usuario id: su carpeta (si le toca) y la semilla del azar nueva
+    ; =========================================================================
+    ;  (AUDITORÍA P6) Los secretos de los programas, a la carpeta del usuario
+    ; =========================================================================
+    ; Antes, las galletas del Navegador (\HISPA\NAVEGA), la llave y los
+    ; servidores conocidos del cliente SSH (\HISPA\SSH) y el Correo (\HISPA\CORREO,
+    ; o \USUARIOS\<c>\CORREO sin sello) eran los mismos para todos los usuarios,
+    ; o los leía cualquier programa del usuario. Ahora van a
+    ; \USUARIOS\<c>\AJUSTES\NAVEGA, SSH y CORREO, que solo abren su dueño Y ese
+    ; programa (permisos.cas, DE_USUARIO_SELLADA). Lo de \HISPA es del primer
+    ; usuario (el de HISPA.INI, el 1; si no, el primer administrador con
+    ; carpeta): se le mueve al entrar. A prueba de cortes: cada archivo se copia
+    ; a AJUSTES\MIGRA.TMP, se renombra al suyo (en la misma carpeta: una sola
+    ; escritura) y después se borra el de antes. Si se va la luz a medias, la
+    ; siguiente vez se termina (MIGRA.TMP fuera; si ya están los dos y miden
+    ; lo mismo, fuera el de antes). Lo movido, en AJUSTES\MIGRADO.TXT
+    variable mg_buf: arreglo [4096] de byte
+
+    función mg_mide(ruta: puntero a byte): nat32
+        variable m, n: nat32
+        m := abrir_archivo(del_sistema, ruta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver 0xFFFFFFFF fin
+        n := tamaño_archivo(m)
+        cerrar_archivo(m)
+        devolver n
+    fin
+
+    función mg_copia(origen: puntero a byte, destino: puntero a byte): bool
+        variable a, b, n, k: nat32
+        variable bien: bool
+        a := abrir_archivo(del_sistema, origen, PARA_LEER)
+        si a >= PRIMER_ERROR entonces devolver falso fin
+        b := abrir_archivo(del_sistema, destino, PARA_CREAR)
+        si b >= PRIMER_ERROR entonces
+            cerrar_archivo(a)
+            devolver falso
+        fin
+        bien := cierto
+        mientras bien hacer
+            n := leer_archivo(a, dirección(mg_buf[0]), 4096)
+            si n >= PRIMER_ERROR entonces
+                bien := falso
+            sino si n = 0 entonces
+                romper
+            sino
+                k := escribir_archivo(b, dirección(mg_buf[0]), n)
+                si k <> n entonces bien := falso fin
+            fin
+        fin
+        cerrar_archivo(a)
+        si cerrar_archivo(b) >= PRIMER_ERROR entonces bien := falso fin
+        devolver bien
+    fin
+
+    función mg_apunta(base: puntero a byte, origen: puntero a byte, destino: puntero a byte)
+        variable r: arreglo [96] de byte
+        variable l: arreglo [200] de byte
+        variable m: nat32
+        copiar(r, base)
+        concatenar(r, "\\MIGRADO.TXT")
+        m := abrir_archivo(del_sistema, r, PARA_AÑADIR)
+        si m >= PRIMER_ERROR entonces devolver fin
+        copiar(l, origen)
+        concatenar(l, " -> ")
+        concatenar(l, destino)
+        concatenar(l, "\r\n")
+        escribir_archivo(m, l, longitud(l))
+        cerrar_archivo(m)
+        imprimir2("cuentas: movido %s a %s\n", nat32(origen), nat32(destino))
+    fin
+
+    ; mueve un archivo, a prueba de cortes (arriba). tmp: AJUSTES\MIGRA.TMP
+    función mg_mueve(base: puntero a byte, origen: puntero a byte, destino: puntero a byte, tmp: puntero a byte)
+        variable n_o, nd: nat32
+        si mg_mide(tmp) <> 0xFFFFFFFF entonces borrar_archivo(del_sistema, tmp) fin
+        n_o := mg_mide(origen)
+        nd := mg_mide(destino)
+        si nd <> 0xFFFFFFFF entonces
+            ; (ya estaba: se cortó después de renombrar, o es de antes) el de
+            ; antes fuera, solo si es el mismo
+            si n_o <> 0xFFFFFFFF y n_o = nd entonces borrar_archivo(del_sistema, origen) fin
+            devolver
+        fin
+        si n_o = 0xFFFFFFFF entonces devolver fin
+        si no mg_copia(origen, tmp) entonces
+            borrar_archivo(del_sistema, tmp)
+            devolver
+        fin
+        si renombrar(del_sistema, tmp, destino) >= PRIMER_ERROR entonces
+            borrar_archivo(del_sistema, tmp)
+            devolver
+        fin
+        borrar_archivo(del_sistema, origen)
+        mg_apunta(base, origen, destino)
+    fin
+
+    ; una carpeta entera (y lo de dentro, hasta 3 niveles) a otra
+    función mg_mueve_carpeta(base: puntero a byte, origen: puntero a byte, destino: puntero a byte, tmp: puntero a byte, nivel: nat32)
+        variable m, r, n, i, k: nat32
+        variable e: Entrada
+        variable ro, rd: arreglo [96] de byte
+        variable nombres: arreglo [832] de byte
+        variable carpetas: arreglo [64] de bool
+        m := abrir_archivo(del_sistema, origen, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver fin
+        crear_carpeta(del_sistema, destino)
+        ; los nombres, antes de mover nada (no se cambia la carpeta mientras se lee)
+        n := 0
+        r := leer_entrada(m, dirección(e))
+        mientras r = 1 y n < 64 hacer
+            si e.nombre[0] <> '.' entonces
+                copiar_hasta(dirección(nombres[n * 13]), dirección(e.nombre[0]), 13)
+                carpetas[n] := e.atributos yb CARPETA <> 0
+                n := n + 1
+            fin
+            r := leer_entrada(m, dirección(e))
+        fin
+        cerrar_archivo(m)
+        para i desde 1 hasta n hacer
+            k := i - 1
+            copiar(ro, origen)
+            concatenar(ro, "\\")
+            concatenar(ro, dirección(nombres[k * 13]))
+            copiar(rd, destino)
+            concatenar(rd, "\\")
+            concatenar(rd, dirección(nombres[k * 13]))
+            si carpetas[k] entonces
+                si nivel < 3 entonces mg_mueve_carpeta(base, ro, rd, tmp, nivel + 1) fin
+            sino
+                mg_mueve(base, ro, rd, tmp)
+            fin
+        fin
+        borrar_carpeta(del_sistema, origen)     ; (si ha quedado vacía)
+    fin
+
+    ; ¿de quién es lo de \HISPA? El 1 (el de HISPA.INI) si tiene carpeta; si
+    ; no, el primer administrador con carpeta
+    función dueño_de_lo_viejo(): nat32
+        variable c: puntero a Cuenta
+        variable i: nat32
+        c := de_id(1)
+        si c <> nulo y c.carpeta[0] <> 0 entonces devolver 1 fin
+        para i desde 0 hasta MAX_CUENTAS - 1 hacer
+            si cuentas[i].usada y cuentas[i].admin y cuentas[i].carpeta[0] <> 0 entonces devolver cuentas[i].id fin
+        fin
+        devolver 0
+    fin
+
+    público función migra_secretos(c: puntero a Cuenta)
+        variable base, ro, rd, tmp: arreglo [96] de byte
+        si c = nulo o c.carpeta[0] = 0 o implícitas entonces devolver fin
+        copiar(base, "\\USUARIOS\\")
+        concatenar(base, dirección(c.carpeta[0]))
+        concatenar(base, "\\AJUSTES")
+        copiar(tmp, base)
+        concatenar(tmp, "\\MIGRA.TMP")
+        ; el Correo de antes en su carpeta (\USUARIOS\<c>\CORREO, sin sello)
+        copiar(ro, "\\USUARIOS\\")
+        concatenar(ro, dirección(c.carpeta[0]))
+        concatenar(ro, "\\CORREO")
+        copiar(rd, base)
+        concatenar(rd, "\\CORREO")
+        mg_mueve_carpeta(base, ro, rd, tmp, 0)
+        si c.id <> dueño_de_lo_viejo() entonces devolver fin
+        ; lo de \HISPA, al primer usuario
+        copiar(rd, base)
+        concatenar(rd, "\\NAVEGA")
+        crear_carpeta(del_sistema, rd)
+        concatenar(rd, "\\SURFGAL.TXT")
+        mg_mueve(base, "\\HISPA\\NAVEGA\\SURFGAL.TXT", rd, tmp)
+        copiar(rd, base)
+        concatenar(rd, "\\NAVEGA\\NAVEGA2.ALM")
+        mg_mueve(base, "\\HISPA\\NAVEGA\\NAVEGA2.ALM", rd, tmp)
+        copiar(rd, base)
+        concatenar(rd, "\\SSH")
+        crear_carpeta(del_sistema, rd)
+        concatenar(rd, "\\ID_ED.SSH")
+        mg_mueve(base, "\\HISPA\\SSH\\ID_ED.SSH", rd, tmp)
+        copiar(rd, base)
+        concatenar(rd, "\\SSH\\ID_ED.PUB")
+        mg_mueve(base, "\\HISPA\\SSH\\ID_ED.PUB", rd, tmp)
+        copiar(rd, base)
+        concatenar(rd, "\\SSH\\CONOCIDO.TXT")
+        mg_mueve(base, "\\HISPA\\SSH\\CONOCIDO.TXT", rd, tmp)
+        copiar(rd, base)
+        concatenar(rd, "\\CORREO")
+        mg_mueve_carpeta(base, "\\HISPA\\CORREO", rd, tmp, 0)
+    fin
+
     público función abre_sesión(id: nat32)
         variable c: puntero a Cuenta
         c := de_id(id)
         si c = nulo entonces devolver fin
         sesión := id
-        si no implícitas entonces haz_carpetas(c) fin
+        si no implícitas entonces
+            haz_carpetas(c)
+            migra_secretos(c)                   ; (AUDITORÍA P6)
+        fin
         cambios_cuentas := cambios_cuentas + 1
         imprimir2("cuentas: entra %s (el usuario %u)\n", nat32(dirección(c.nombre[0])), id)
     fin

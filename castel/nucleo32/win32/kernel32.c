@@ -807,7 +807,13 @@ static u64 qpc_tsc, qpc_ult, qpc_ref_tsc;
 static u32 qpc_ref_tic;
 static u64 contador_us(void)
 {
-	u32 t = sys_tics();
+	u32 t;
+	/* (MULTIMEDIA) con un núcleo de la 0.8.15: su reloj en µs (el TSC
+	 * apuntado en cada tic, en la interrupción: fino de verdad, aunque no se
+	 * pregunte a menudo) */
+	if (sys_mm())
+		return sys_reloj_us();
+	t = sys_tics();
 	u64 x = rdtsc(), us;
 	if (!qpc_ref_tic && !qpc_ref_tsc) {
 		qpc_ref_tic = t;

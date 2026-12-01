@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -122,7 +122,7 @@ módulo Escritorio
     constante AC_MODO = 40                      ; 40 y los siguientes: los modos de la lista
     constante AC_PREFIERE = 75                  ; (WIFI) 75, 76 y 77: la red por Automático, Cable o Wi-Fi (Configuración)
     constante AC_PANEL = 120                    ; (PANEL) 120 a 131: los iconos del Panel de control (Configuración)
-    constante N_PANEL = 12                      ; (USUARIOS) con Usuarios, antes de Acerca de
+    constante N_PANEL = 12                      ; (USUARIOS) con Usuarios, antes de Acerca de (BLUETOOTH, TABLETA: y los que hacen falta: n_panel())
 
     ; ---- los menús del botón secundario (la etiqueta de cada uno) ----
     constante ME_FONDO = 1                      ; el del tapiz
@@ -340,6 +340,10 @@ módulo Escritorio
 
     función pinta_tapiz()
         variable an, al: ent32
+        si puesta entonces                     ; (TABLETA) el tapiz es la pantalla de inicio
+            pinta_inicio()
+            devolver
+        fin
         an := tapiz.ancho
         al := tapiz.alto
         ; (MIRADOR) una imagen, si se ha puesto (sin la firma: es la del usuario)
@@ -523,6 +527,7 @@ módulo Escritorio
     función quita_iconos()
         variable i: ent32
         variable l: Lienzo
+        si puesta entonces devolver fin       ; (TABLETA) sin los iconos del tapiz
         ; (ICONOS) el botón «Más iconos», que va encima
         si más_puesto y debajo_más <> nulo entonces
             pon_lienzo(l, debajo_más, CELDA_AN, CELDA_AN, CELDA_AL)
@@ -571,6 +576,7 @@ módulo Escritorio
         variable x, yy: ent32
         variable l: Lienzo
         variable d: arreglo [2] de nat32
+        si puesta entonces devolver fin       ; (TABLETA) sin los iconos del tapiz
         i := 0
         mientras i < n_iconos hacer
             si en_página(i) entonces
@@ -1283,9 +1289,19 @@ módulo Escritorio
                 d[2] := (ip_red >> 16) yb 0xFF
                 d[3] := ip_red >> 24
                 formatear(t, 80, "La red: conectada, con la IP %u.%u.%u.%u.", d)
+                si por_movil entonces formatear(t, 80, "La red: por el móvil por USB (Android), con la IP %u.%u.%u.%u.", d) fin    ; (MÓVIL)
+                si por_adaptador entonces formatear(t, 80, "La red: por el adaptador de red USB, con la IP %u.%u.%u.%u.", d) fin    ; (RTL8153)
                 aviso(t)
-            caso RED_BUSCANDO: aviso("La red: hay cable; pidiendo la IP (DHCP)...")
-            caso RED_SIN_CABLE: aviso("La red: la tarjeta no tiene enlace (¿el cable?).")
+            caso RED_BUSCANDO:
+                si por_adaptador entonces
+                    aviso("La red: el adaptador de red USB tiene cable; pidiendo la IP (DHCP)...")      ; (RTL8153)
+                sino si por_movil entonces
+                    aviso("La red: el móvil por USB; pidiendo la IP (DHCP)...")
+                sino
+                    aviso("La red: hay cable; pidiendo la IP (DHCP)...")
+                fin
+            caso RED_SIN_CABLE:
+                si por_adaptador entonces aviso("La red: el adaptador de red USB no tiene enlace (¿el cable?).") sino aviso("La red: la tarjeta no tiene enlace (¿el cable?).") fin
             si no: aviso("La red: no hay tarjeta de red que se sepa llevar.")
         fin
     fin
@@ -1601,6 +1617,9 @@ módulo Escritorio
         rectángulo(valor(l), 16, 104, 408, 1, 0xA9C6EC)
         texto(valor(l), 16, 114, "Copyright (C) 2026 Carlos Sanz y contribuidores.", TINTA)
         texto(valor(l), 16, 134, "Software libre: GPL-2.0 o posterior.", TINTA_SUAVE)
+        Textos32.copiar(renglón, "Arrancado ")                  ; (UEFI) por dónde
+        concatenar(renglón, modo_arranque)
+        texto(valor(l), 16, 152, renglón, TINTA_SUAVE)
         pulsador(v_acerca, 324, 168, 100, 32, "Aceptar", 0x5AA6F4, 0x2468C8, AC_CERRAR_ACERCA)
         repintada(v_acerca, 0, 0, 440, 214)
     fin
@@ -1620,12 +1639,70 @@ módulo Escritorio
     ; el ratón, el teclado, la red, la energía, la personalización), el
     ; Panel de control (PANEL.BIN) en esa sección
     constante PANEL_AN = 560
-    constante CONFIG_AL = 404
+    constante CONFIG_AL3 = 404                  ; (BLUETOOTH) con tres filas de iconos; con cuatro (Bluetooth), 96 más: config_al()
     constante CELDA_P_AN = 128
     constante CELDA_P_AL = 96
     constante PANEL_Y = 76
 
+    ; (BLUETOOTH) con un adaptador Bluetooth, un icono más (el 11, antes de
+    ; Acerca de) y una fila más; sin él, como siempre
+    función panel_bt(): bool
+        devolver Usbbt.n_adaptadores > 0
+    fin
+
+    ; (Bluetooth-4) «Mandos de juego» (la ventana «Probar mandos»): con un
+    ; adaptador Bluetooth o un mando enchufado, tras Bluetooth
+    función panel_mandos(): bool
+        variable k: nat32
+        si panel_bt() entonces devolver cierto fin
+        para k desde 0 hasta Usbhid.MAX_MANDOS - 1 hacer
+            si Usbhid.mandos[k].presente entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    ; (TABLETA; 0.8.16) «Forma de uso», con lo que la hace falta
+    ; (Preferencias.forma_hace_falta: una pantalla táctil, un acelerómetro...)
+    función panel_forma(): bool
+        devolver forma_hace_falta()
+    fin
+
+    función n_panel(): nat32
+        variable n: nat32
+        n := N_PANEL
+        si panel_forma() entonces n := n + 1 fin
+        si panel_bt() entonces n := n + 1 fin
+        si panel_mandos() entonces n := n + 1 fin
+        devolver n
+    fin
+
+    función config_al(): ent32
+        ; (TABLETA) cuatro iconos por fila: con Forma de uso, cuatro filas (o cinco)
+        devolver CONFIG_AL3 + CELDA_P_AL * ent32((n_panel() + 3) div 4 - 3)
+    fin
+
+    ; el sitio i del Panel, en el orden de siempre: 11 Forma de uso, 12
+    ; Bluetooth, 13 Mandos de juego, 14 Acerca de (los que no están, se saltan)
+    función real_panel(i: nat32): nat32
+        variable k: nat32
+        si i < 11 entonces devolver i fin
+        k := 11
+        si panel_forma() entonces
+            si i = k entonces devolver 11 fin
+            k := k + 1
+        fin
+        si panel_bt() entonces
+            si i = k entonces devolver 12 fin
+            k := k + 1
+        fin
+        si panel_mandos() entonces
+            si i = k entonces devolver 13 fin
+        fin
+        devolver 14
+    fin
+
     función nombre_panel(i: nat32): puntero a byte
+        i := real_panel(i)
         según nat16(i)
             caso 0: devolver "Fecha y hora"
             caso 1: devolver "Pantalla"
@@ -1638,11 +1715,15 @@ módulo Escritorio
             caso 8: devolver "Personalizaci\xA2n"
             caso 9: devolver "Dispositivos"
             caso 10: devolver "Usuarios"
+            caso 11: devolver "Forma de uso"    ; (TABLETA)
+            caso 12: devolver "Bluetooth"       ; (BLUETOOTH)
+            caso 13: devolver "Mandos de juego" ; (Bluetooth-4)
         fin
         devolver "Acerca de"
     fin
 
     función icono_de_panel(i: nat32): nat32
+        i := real_panel(i)
         según nat16(i)
             caso 0: devolver IP_FECHA
             caso 1: devolver IP_PANTALLA
@@ -1655,6 +1736,9 @@ módulo Escritorio
             caso 8: devolver IP_PERSONALIZA
             caso 9: devolver IP_DISPOSITIVOS
             caso 10: devolver IP_USUARIOS
+            caso 11: devolver IP_PANTALLA        ; (TABLETA) Forma de uso
+            caso 12: devolver IP_BLUETOOTH       ; (BLUETOOTH)
+            caso 13: devolver IP_DISPOSITIVOS    ; (Bluetooth-4) Mandos de juego
         fin
         devolver IP_ACERCA
     fin
@@ -1668,7 +1752,7 @@ módulo Escritorio
         l := lienzo_de(v_config)
         si l = nulo entonces devolver fin
         quita_pulsadores(v_config)
-        degradado(valor(l), 0, 0, PANEL_AN, CONFIG_AL, 0xF4F8FE, 0xD6E6FA)
+        degradado(valor(l), 0, 0, PANEL_AN, config_al(), 0xF4F8FE, 0xD6E6FA)
         disquete(valor(l), 14, 10, 48)
         une_versión(renglón, "Hispa-Pentium ")
         concatenar(renglón, ": Panel de control")
@@ -1685,7 +1769,7 @@ módulo Escritorio
         formatear(renglón, 96, "Memoria:   %u MB (%u MB libres); %u tareas", d)
         texto(valor(l), 74, 48, renglón, TINTA_SUAVE)
         rectángulo(valor(l), 14, 68, PANEL_AN - 28, 1, 0xA9C6EC)
-        para i desde 0 hasta N_PANEL - 1 hacer
+        para i desde 0 hasta n_panel() - 1 hacer
             x := 24 + ent32(i mod 4) * CELDA_P_AN
             yy := PANEL_Y + ent32(i div 4) * CELDA_P_AL
             si i = foco_panel entonces
@@ -1699,14 +1783,14 @@ módulo Escritorio
             texto_negrita(valor(l), x + (CELDA_P_AN - 8 - w) div 2, yy + 62, t, TINTA)
             zona(v_config, x, yy, CELDA_P_AN - 8, CELDA_P_AL - 6, AC_PANEL + i)
         fin
-        texto(valor(l), 24, CONFIG_AL - 34, "Elija una sección (o con las flechas e Intro)", TINTA_SUAVE)
-        pulsador(v_config, PANEL_AN - 114, CONFIG_AL - 42, 100, 30, "Cerrar", 0x5AA6F4, 0x2468C8, AC_CERRAR_CONFIG)
-        repintada(v_config, 0, 0, PANEL_AN, CONFIG_AL)
+        texto(valor(l), 24, config_al() - 34, "Elija una sección (o con las flechas e Intro)", TINTA_SUAVE)
+        pulsador(v_config, PANEL_AN - 114, config_al() - 42, 100, 30, "Cerrar", 0x5AA6F4, 0x2468C8, AC_CERRAR_CONFIG)
+        repintada(v_config, 0, 0, PANEL_AN, config_al())
     fin
 
     función abre_config()
         si v_config <> 0 entonces cierra_cuadro(v_config) fin
-        v_config := crear_ventana("Configuraci\xA2n", (pantalla.ancho - PANEL_AN) div 2, (pantalla.alto - ALTO_BARRA - CONFIG_AL) div 2, PANEL_AN, CONFIG_AL, FIJA, 0)
+        v_config := crear_ventana("Configuraci\xA2n", (pantalla.ancho - PANEL_AN) div 2, (pantalla.alto - ALTO_BARRA - config_al()) div 2, PANEL_AN, config_al(), FIJA, 0)
         pinta_config()
     fin
 
@@ -1715,6 +1799,7 @@ módulo Escritorio
         tomar_consola()
         imprimir1("escritorio: Panel de control > %s\n", nat32(nombre_panel(i)))
         soltar_consola()
+        i := real_panel(i)
         según nat16(i)
             caso 0: lanza("\\PANEL.BIN", "/FECHA")
             caso 1:
@@ -1729,6 +1814,9 @@ módulo Escritorio
             caso 8: lanza("\\PANEL.BIN", "/PERSONALIZA")
             caso 9: lanza("\\DISPOSIT.BIN", nulo)
             caso 10: lanza("\\USUARIOS.BIN", nulo)       ; (USUARIOS) Configuración > Usuarios
+            caso 11: lanza("\\PANEL.BIN", "/FORMA")        ; (TABLETA) Configuración > Forma de uso
+            caso 12: lanza("\\BT.BIN", "/VENTANA")         ; (BLUETOOTH) Configuración > Bluetooth
+            caso 13: lanza("\\BT.BIN", "/MANDO")           ; (Bluetooth-4) Configuración > Mandos de juego
             si no: abre_acerca()
         fin
     fin
@@ -1744,17 +1832,17 @@ módulo Escritorio
             sino si e.clase = EV_TECLA entonces
                 a := foco_panel
                 según nat16(e.a)
-                    caso TECLA_DERECHA: si foco_panel + 1 < N_PANEL entonces foco_panel := foco_panel + 1 fin
+                    caso TECLA_DERECHA: si foco_panel + 1 < n_panel() entonces foco_panel := foco_panel + 1 fin
                     caso TECLA_IZQUIERDA: si foco_panel > 0 entonces foco_panel := foco_panel - 1 fin
-                    caso TECLA_ABAJO: si foco_panel + 4 < N_PANEL entonces foco_panel := foco_panel + 4 fin
+                    caso TECLA_ABAJO: si foco_panel + 4 < n_panel() entonces foco_panel := foco_panel + 4 fin
                     caso TECLA_ARRIBA: si foco_panel >= 4 entonces foco_panel := foco_panel - 4 fin
-                    caso '\t': foco_panel := (foco_panel + 1) mod N_PANEL
+                    caso '\t': foco_panel := (foco_panel + 1) mod n_panel()
                     caso '\n', ' ': abre_panel(foco_panel)
                 fin
                 si v_config <> 0 y a <> foco_panel entonces pinta_config() fin
             sino si e.clase = EV_RATÓN_BAJA entonces
                 a := pulsador_en(v_config, ent32(e.a), ent32(e.b))
-                si a >= AC_PANEL y a < AC_PANEL + N_PANEL entonces
+                si a >= AC_PANEL y a < AC_PANEL + n_panel() entonces
                     foco_panel := a - AC_PANEL
                     pinta_config()
                     abre_panel(a - AC_PANEL)
@@ -2010,6 +2098,14 @@ módulo Escritorio
         si en_marcha entonces
             texto(valor(l), 20, 60, "Elija una y pruébela: se pone en el momento, y si no", TINTA)
             texto(valor(l), 20, 78, "se ve bien, vuelve sola a la de antes en 15 segundos.", TINTA)
+        sino si arrancado_por_uefi() entonces
+            ; (UEFI) sin BIOS, la medida la pone el firmware (GOP) al arrancar
+            texto(valor(l), 20, 60, "Arrancado por UEFI: no se cambia en marcha, la pone el", TINTA)
+            si guarda entonces
+                texto(valor(l), 20, 78, "firmware al arrancar. Se guarda para el próximo arranque.", TINTA)
+            sino
+                texto(valor(l), 20, 78, "firmware al arrancar; sin instalar, «a la medida», en GRUB.", TINTA)
+            fin
         sino si guarda entonces
             texto(valor(l), 20, 60, "Esta tarjeta no deja cambiarla en marcha: se guarda y", TINTA)
             texto(valor(l), 20, 78, "se pone al arrancar otra vez (con 15 s para probarla).", TINTA)
@@ -2207,13 +2303,70 @@ módulo Escritorio
     ; suya: la barra, el menú, el tapiz, los iconos y los cuadros. Falso si
     ; no se puede (y todo sigue como estaba).
     función cambia_medida(an: nat32, al: nat32): bool
-        variable i: nat32
-        variable d: arreglo [2] de nat32
         cierra_menú()
         cerrar_emergente()
         cierra_globo()
         quita_ayuda()
         si no cambia_pantalla(ent32(an), ent32(al)) entonces devolver falso fin
+        a_la_medida(an, al)
+        tomar_consola()
+        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) gira la pantalla (0, 90, 180 o 270 grados a la derecha: lo
+    ; que dice el acelerómetro) y el escritorio, a la medida girada
+    función gira_escritorio(grados: nat32): bool
+        cierra_menú()
+        cerrar_emergente()
+        cierra_globo()
+        quita_ayuda()
+        si no gira_pantalla(grados) entonces devolver falso fin
+        a_la_medida(nat32(pantalla.ancho), nat32(pantalla.alto))
+        tomar_consola()
+        imprimir3("escritorio: la pantalla, girada %u grados (%u x %u)\n", grados, nat32(pantalla.ancho), nat32(pantalla.alto))
+        soltar_consola()
+        devolver cierto
+    fin
+
+    ; (TÁCTIL 2) cada segundo: si el acelerómetro dice otra postura dos veces
+    ; seguidas (y no se ha bloqueado el giro), la pantalla se gira; plana no
+    ; cambia nada. El acelerómetro dice hacia dónde se ha girado la tableta
+    ; y la pantalla se gira eso mismo para que se vea derecha («giroinverso»
+    ; en la línea del cargador cambia 90 por 270, por si el chip va montado
+    ; del otro lado)
+    variable giro_visto, giro_veces: nat32
+    variable giro_bloqueado, giro_inverso, giro_leído: bool
+    función vigila_giro()
+        variable g: nat32
+        si no giro_leído entonces
+            giro_leído := cierto
+            giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
+            giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
+        fin
+        si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
+        si base_puesta entonces devolver fin    ; (TABLETA-2) en la base, horizontal (salvo a mano)
+        g := acel_giro
+        si g <> 0 y g <> 90 y g <> 180 y g <> 270 entonces devolver fin
+        ; (0.8.15) la pantalla se gira lo que dice el acelerómetro (Video.gira
+        ; gira a la derecha lo que se dibuja). Antes, al revés (360 - g): en el
+        ; Acer de verdad (28/11), con la tableta de pie («girada 90», X = +58)
+        ; la barra y el menú quedaban arriba y las letras boca abajo
+        si giro_inverso y (g = 90 o g = 270) entonces g := 360 - g fin
+        ; (TABLETA-3) acel.cas ya da la postura estable (1 s igual, con su banda
+        ; muerta): se gira en cuanto cambia (antes, dos segundos seguidos más)
+        si g <> giro_visto entonces
+            giro_visto := g
+            giro_veces := 1
+        sino
+            giro_veces := giro_veces + 1
+        fin
+        si giro_veces = 1 y g <> giro_pantalla entonces gira_escritorio(g) fin
+    fin
+
+    ; la barra, el menú, el tapiz, los iconos y los cuadros, a la medida nueva
+    función a_la_medida(an: nat32, al: nat32)
         recolocar_ventana(v_barra, 0, ent32(al) - ALTO_BARRA, ent32(an), ALTO_BARRA)
         recoloca_dock()                         ; (dock)
         ; (ICONOS) los iconos, dentro de la zona nueva (sin quitarlos del tapiz:
@@ -2231,13 +2384,9 @@ módulo Escritorio
         si v_reiniciar <> 0 entonces centrar_ventana(v_reiniciar) fin
         pinta_barra()
         si v_config <> 0 entonces pinta_config() fin
+        Tableta.recoloca()                              ; (TABLETA) las barras y la pantalla de inicio, a la medida
+        recoloca_pantalla()                     ; (TABLETA) el teclado en pantalla, al pie
         repintar_todo()
-        d[0] := an
-        d[1] := al
-        tomar_consola()
-        imprimir2("escritorio: la pantalla, a %u x %u (en marcha)\n", an, al)
-        soltar_consola()
-        devolver cierto
     fin
 
     ; el cuadro de la prueba: «¿Se ve bien?», con la cuenta atrás
@@ -2519,10 +2668,19 @@ módulo Escritorio
     ;  Lanzar programas, apagar
     ; -------------------------------------------------------------------------
     ; lanza un programa del disco, con sus argumentos; si no se puede, lo dice
+    ; (VENTANA-ÚNICA, unica.cas) Si es de una sola ventana (el Wi-Fi, el
+    ; Escudo, «Programas y actualizaciones», el Panel...) y ya está abierto,
+    ; trae su ventana delante en vez de abrir otra; y con el tope de ventanas
+    ; (o sin tareas o memoria de sobra), lo dice en vez de lanzarlo
     función lanza(ruta: puntero a byte, args: puntero a byte)
         variable t: puntero a Tarea
         variable e: nat32
         variable d: arreglo [2] de nat32
+        si ya_abierta(ruta, args, 0) <> 0 entonces devolver fin
+        si no hay_sitio() entonces
+            aviso(motivo_de_tope())
+            devolver
+        fin
         t := cargar_archivo(ruta, args, e)
         si t = nulo entonces
             d[0] := nat32(ruta)
@@ -2533,7 +2691,9 @@ módulo Escritorio
         fin
         ; nadie la va a esperar: al acabar, la recoge el núcleo
         t.padre := 0
+        apunta_lanzada(t)                    ; (VENTANA-ÚNICA) para «se está abriendo»
         lanzados := lanzados + 1
+        pon_ocupado(3 * HZ)                     ; (PUNTEROS) la flecha con la espera, hasta que haga su ventana
         tomar_consola()
         imprimir2("escritorio: lanzo %s (la tarea %u)\n", nat32(ruta), t.id)
         soltar_consola()
@@ -2550,7 +2710,7 @@ módulo Escritorio
     función cierra_programas(): bool
         variable i, k: nat32
         para i desde 0 hasta MAX_VENTANAS - 1 hacer
-            si ventanas[i].usada y ventanas[i].dueño <> 0 entonces pedir_cierre(ventanas[i].id) fin
+            si ventanas[i].usada y ventanas[i].dueño <> 0 y no es_del_teclado(i) entonces pedir_cierre(ventanas[i].id) fin
         fin
         k := 0
         mientras k < 300 y programas_con_ventana() hacer
@@ -2684,9 +2844,17 @@ módulo Escritorio
     función programas_con_ventana(): bool
         variable i: nat32
         para i desde 0 hasta MAX_VENTANAS - 1 hacer
-            si ventanas[i].usada y ventanas[i].dueño <> 0 entonces devolver cierto fin
+            si ventanas[i].usada y ventanas[i].dueño <> 0 y no es_del_teclado(i) entonces devolver cierto fin
         fin
         devolver falso
+    fin
+
+    ; (0.8.16) la ventana del teclado en pantalla (TECLADO.BIN, un servicio del
+    ; sistema): al apagar no se le pide que se cierre ni se la espera (no
+    ; atiende «cerrar»: con ella, apagar y reiniciar se quedaban en «Estos
+    ; programas no se han cerrado»); la acaba acabar_programas, como a los demás
+    función es_del_teclado(i: nat32): bool
+        devolver tarea_teclado <> 0 y ventanas[i].dueño = tarea_teclado
     fin
 
     ; apagar o reiniciar, por este orden: avisar a los programas (y esperar a
@@ -3196,6 +3364,8 @@ módulo Escritorio
         lee_iconos()
         lee_accesos()
         lee_archivos()
+        lee_puntero()                           ; (PUNTEROS) el puntero del ratón, el suyo (PUNTERO.INI)
+        lee_mandos()                            ; (MANDOS-1) la configuración de los mandos de juegos (MANDOS.INI)
         rehace_iconos("usuario")
         pinta_barra()
         repintar_todo()
@@ -3223,7 +3393,9 @@ módulo Escritorio
         ; salir) o la pantalla de entrada
         si hay_cuentas y sesión = 0 entonces
             k := 0
-            si no tras_salir entonces k := el_que_entra_solo() fin
+            ; (0.8.11, SIN-ADMIN) sin ningún administrador nadie entra solo:
+            ; la pantalla de entrada ofrece crear uno (entrada.cas)
+            si no tras_salir y no sin_administrador() entonces k := el_que_entra_solo() fin
             si k <> 0 entonces
                 abre_sesión(k)
                 lo_del_usuario()
@@ -3712,7 +3884,9 @@ módulo Escritorio
     ; ---- lo que llega a la barra de tareas: el logo y los atajos de todo el sistema ----
     función atajo(k: nat32): bool
         variable a: nat32
-        si k = TECLA_LOGO entonces
+        si puesta y k = TECLA_LOGO entonces       ; (TABLETA) el logo: la pantalla de inicio
+            a_inicio()
+        sino si k = TECLA_LOGO entonces
             cierra_alt_tab()
             si menú_abierto entonces cierra_menú() sino abre_menú() fin
         sino si k = TECLA_ALT_TAB o k = TECLA_ALT_MAYÚS_TAB entonces
@@ -3849,6 +4023,10 @@ módulo Escritorio
         mientras saca_evento(v_fondo, 0, e) hacer
             x := ent32(e.a)
             yy := ent32(e.b)
+            si puesta entonces                 ; (TABLETA) la pantalla de inicio
+                si e.clase = EV_RATÓN_BAJA o e.clase = EV_RATÓN_SUBE o e.clase = EV_RATÓN_MUEVE entonces evento_inicio(e) fin
+                e.clase := 0
+            fin
             según e.clase
                 caso EV_MENÚ_VENTANA:
                     menú_de_ventana(e.a, ent32(e.b), ent32(e.c))
@@ -3878,7 +4056,18 @@ módulo Escritorio
                         sino
                             menú_x := x                 ; (ICONOS) el submenú «Organizar iconos» sale ahí
                             menú_y := yy
-                            abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            ; (TABLETA) y, al final, «Pasar a modo tableta» y «Girar la pantalla 90 grados»
+                            si acel_hay y giro_bloqueado entonces       ; (TÁCTIL 2) el giro de la pantalla
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Girar la pantalla sola|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
+                            sino si acel_hay entonces
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Bloquear el giro de la pantalla|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
+                            sino si forma_hace_falta() entonces
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium|-|Pasar a modo tableta|Girar la pantalla 90 grados", 0, 0, ME_FONDO)
+                            sino
+                                ; (0.8.16) en un PC de mesa (sin pantalla táctil ni acelerómetro), el
+                                ; menú de siempre, como «Forma de uso» en Configuración
+                                abrir_emergente(x, yy, "Configuración|Cambiar el tapiz|Organizar iconos...|-|Acerca de Hispa-Pentium", 0, 0, ME_FONDO)
+                            fin
                         fin
                     sino si k >= 0 entonces
                         si (e.c >> DESPLAZA_VECES) = 2 entonces
@@ -3910,11 +4099,28 @@ módulo Escritorio
     función elegido_en_menú(cuál: nat32, opción: nat32)
         según cuál
             caso ME_FONDO:
+                si no acel_hay y opción >= 6 y opción < 64 entonces opción := opción + 1 fin      ; (no SIN_ELEGIR: Esc)      ; (TABLETA) sin acelerómetro no está «Bloquear el giro»
                 según opción
                     caso 0: abre_config()
                     caso 1: haz(AC_TAPIZ_SIGUIENTE, 0)
                     caso 2: abre_organizar(menú_x, menú_y)     ; (ICONOS) el submenú
                     caso 4: abre_acerca()
+                    caso 6:
+                        ; (TÁCTIL 2) bloquear el giro (o volver a girar sola)
+                        giro_bloqueado := no giro_bloqueado
+                        giro_veces := 0
+                        tomar_consola()
+                        si giro_bloqueado entonces escribir("escritorio: el giro de la pantalla, bloqueado\n") sino escribir("escritorio: la pantalla gira sola otra vez\n") fin
+                        soltar_consola()
+                    caso 7:
+                        ; (TABLETA) la forma de uso, a Tableta
+                        anota(AJ_FORMA, 1, cierto)
+                        forma_uso_vista := 1
+                        pasa_a_tableta()
+                    caso 8:
+                        ; (TABLETA) girar a mano (el acelerómetro ya no la mueve)
+                        giro_bloqueado := cierto
+                        si no gira_escritorio((giro_pantalla + 90) mod 360) entonces aviso("No se puede girar la pantalla (sin memoria, o el modo no es de 32 bits por punto)") fin
                 fin
             caso ME_ORGANIZAR: elegido_organizar(opción)      ; (ICONOS)
             caso ME_VENTANA:
@@ -4104,6 +4310,16 @@ módulo Escritorio
             pon_visible(dock_del_panel = 1)
             dock_del_panel := 0xFFFFFFFF
         fin
+        ; (TABLETA) la forma de uso, o el tamaño del modo tableta
+        si forma_del_panel <> 0xFFFFFFFF entonces
+            forma_del_panel := 0xFFFFFFFF
+            forma_uso_vista := 0xFFFFFFFF
+            vigila_forma()
+        fin
+        si Tecladop.letra_t <> ajuste_leído(AJ_LETRA_TABLETA) entonces
+            Tecladop.letra_t := ajuste_leído(AJ_LETRA_TABLETA)
+            Tableta.recoloca()
+        fin
         repinta_activa()
         pinta_barra()
         repintar_todo()
@@ -4209,11 +4425,290 @@ módulo Escritorio
         si lee_archivos() entonces rehace_iconos("escritor") fin
     fin
 
+    ; (PUNTEROS) por el puerto serie: la forma del puntero cuando cambia, y
+    ; cuando se localiza con Control (lo miran las pruebas)
+    variable formas_dichas, localizados_dichos, rastros_dichos: nat32
+    función mira_puntero()
+        si formas_vistas <> formas_dichas entonces
+            formas_dichas := formas_vistas
+            tomar_consola()
+            imprimir2("puntero: forma %u (%s)\n", forma_vista, nat32(nombre_forma(forma_vista)))
+            soltar_consola()
+        fin
+        si rastros_vistos <> rastros_dichos entonces
+            rastros_dichos := rastros_vistos
+            tomar_consola()
+            imprimir1("puntero: rastro, con %u copias\n", copias_rastro)
+            soltar_consola()
+        fin
+        si localizados <> localizados_dichos entonces
+            localizados_dichos := localizados
+            tomar_consola()
+            escribir("puntero: localizado (Control)\n")
+            soltar_consola()
+        fin
+    fin
+
     ; la tarea del escritorio: el pulso del gestor y lo suyo, cien veces por segundo
+    ; -------------------------------------------------------------------------
+    ;  (TABLETA) El modo tableta (tableta.cas) y la forma de uso
+    ; -------------------------------------------------------------------------
+    variable arranque_forma: nat32              ; cuándo se leyeron los ajustes (para no preguntar antes de ver los teclados USB)
+    variable forma_uso_vista: nat32 = 0xFFFFFFFF    ; la forma de uso de la última vez ((0.8.16) no «forma_vista»: esa es la del puntero, de Ventanas)
+    variable con_teclado_antes: bool = cierto   ; la última vez había teclado
+    variable preguntado: bool                   ; ya se ha preguntado (desde que se quitó el teclado)
+    variable automático_tableta: bool           ; se pasó a tableta en Automático (al volver el teclado, se vuelve)
+    variable relanzado_teclado: nat32
+    variable rodados_dichos, rodados_tic: nat32
+    variable campos_auto_dichos: nat32
+    variable registro_guardado, registro_tic: nat32
+
+    ; ¿hay un teclado de verdad? (el 8042 de un portátil, uno USB o uno Bluetooth)
+    función hay_teclado(): bool
+        devolver hay_8042() o Usbhid.teclados > 0
+    fin
+
+    ; ¿y un ratón o un touchpad? (el PS/2, uno USB o Bluetooth, o el touchpad)
+    función hay_puntero(): bool
+        devolver ratón_ps2 o hay_ratón_usb o Usbhid.ratones > 0 o tp_tipo <> TP_NO
+    fin
+
+    función pasa_a_tableta()
+        si puesta entonces devolver fin
+        cierra_menú()
+        cerrar_emergente()
+        cierra_globo()
+        quita_ayuda()
+        cierra_alt_tab()
+        si v_config <> 0 entonces cierra_cuadro(v_config) fin
+        quita_iconos()
+        mostrar(v_barra, falso)
+        entra()
+        recoloca_dock()                         ; (sin dock)
+        en_tableta_ahora := cierto
+        pinta_tapiz()
+        recoloca_pantalla()
+        repintar_todo()
+        tomar_consola()
+        escribir("escritorio: modo tableta\n")
+        soltar_consola()
+    fin
+
+    función pasa_a_escritorio()
+        si no puesta entonces devolver fin
+        sale(ALTO_BARRA)
+        automático_tableta := falso
+        mostrar(v_barra, cierto)
+        recoloca_dock()
+        en_tableta_ahora := falso
+        pinta_tapiz()
+        pinta_barra()
+        recoloca_pantalla()
+        repintar_todo()
+        tomar_consola()
+        escribir("escritorio: modo escritorio\n")
+        soltar_consola()
+    fin
+
+    ; cada segundo: lo que dice la forma de uso (y, en Automático, si hay teclado)
+    ; (TABLETA-2) el teclado de la base (el de la Acer va por USB por los
+    ; contactos: aparece y se va con rebotes) cuenta cuando lleva 2 s igual
+    variable con_crudo, con_estable, con_mirado: bool
+    variable con_igual: nat32
+    público variable base_puesta: bool          ; hay teclado (la base): la pantalla, derecha y sin girar sola
+
+    función teclado_estable(): bool
+        variable c: bool
+        c := hay_teclado()
+        si no con_mirado entonces
+            con_mirado := cierto
+            con_crudo := c
+            con_estable := c
+            con_igual := 10
+            base_puesta := c y no hay_8042()
+            devolver c
+        fin
+        si c <> con_crudo entonces
+            con_crudo := c
+            con_igual := 0
+        sino si con_igual < 10 entonces
+            con_igual := con_igual + 1
+        fin
+        si con_igual >= 2 y con_estable <> con_crudo entonces
+            con_estable := con_crudo
+            base_cambia(con_estable)
+        fin
+        devolver con_estable
+    fin
+
+    ; (TABLETA-2) la base acoplada o quitada: al ARRANQUE.TXT; con ella, la
+    ; pantalla vuelve a su giro normal (0 grados) y el acelerómetro no la
+    ; mueve (con la tableta inclinada en la base dice cosas raras); se puede
+    ; girar a mano
+    función base_cambia(con: bool)
+        si con entonces
+            apunta0("escritorio: base acoplada (hay teclado): la pantalla, sin girar\n")
+            guarda_arranque()
+            base_puesta := cierto
+            giro_veces := 0
+            si giro_pantalla <> 0 entonces
+                si gira_escritorio(0) entonces giro_visto := 0 fin
+            fin
+        sino
+            apunta0("escritorio: base quitada (no hay teclado)\n")
+            guarda_arranque()
+            base_puesta := falso
+            giro_veces := 0
+        fin
+    fin
+
+    función vigila_forma()
+        variable f: nat32
+        variable con: bool
+        con := teclado_estable()
+        Tecladop.hay_físico := con
+        f := ajuste_leído(AJ_FORMA)
+        si f <> forma_uso_vista entonces
+            forma_uso_vista := f
+            tomar_consola()
+            imprimir2("escritorio: la forma de uso: %s (teclado: %s)\n", nat32(nombre_forma_uso(f)), nat32(sí_no(con)))
+            soltar_consola()
+            preguntado := falso
+            si f = 0 entonces
+                cierra_pregunta()
+                pasa_a_escritorio()
+            fin
+            si f = 1 entonces
+                cierra_pregunta()
+                pasa_a_tableta()
+            fin
+            si f = 2 entonces con_teclado_antes := no con fin      ; (que se mire ahora)
+        fin
+        si f <> 2 entonces devolver fin
+        si con <> con_teclado_antes entonces
+            con_teclado_antes := con
+            tomar_consola()
+            imprimir1("escritorio: teclado de verdad: %s\n", nat32(sí_no(con)))
+            soltar_consola()
+            si con entonces
+                preguntado := falso
+                cierra_pregunta()
+                ; (vuelve el teclado: si se pasó a tableta por no tenerlo, al escritorio)
+                si puesta y automático_tableta y hay_puntero() entonces
+                    pasa_a_escritorio()
+                    globo("Teclado conectado: el escritorio")
+                fin
+            fin
+        fin
+        ; (0.8.16) si ya hay las dos cosas (un ratón que llega después del
+        ; teclado), la pregunta sobra: se quita (antes se quedaba en medio y el
+        ; primer clic del ratón nuevo podía caer en «Sí»)
+        si preguntando() y con y hay_puntero() entonces
+            cierra_pregunta()
+            preguntado := falso
+            tomar_consola()
+            escribir("escritorio: ya hay teclado y ratón: sin la pregunta del modo tableta\n")
+            soltar_consola()
+        fin
+        ; sin teclado (o sin ratón ni touchpad): se ofrece el modo tableta
+        si (no con o no hay_puntero()) y no puesta y no preguntado y ajuste_leído(AJ_NO_PREGUNTAR) = 0 y tics - arranque_forma > 3 * HZ entonces
+            preguntado := cierto
+            pregunta()
+        fin
+    fin
+
+    función nombre_forma_uso(f: nat32): puntero a byte
+        si f = 0 entonces devolver "Escritorio" fin
+        si f = 1 entonces devolver "Tableta" fin
+        devolver "Automático"
+    fin
+
+    función sí_no(b: bool): puntero a byte
+        si b entonces devolver "sí" fin
+        devolver "no"
+    fin
+
+    ; el teclado en pantalla (TECLADO.BIN, de la carpeta del sistema), en
+    ; marcha: se enseña solo cuando hace falta (y si se acaba, otra vez)
+    función lanza_teclado()
+        variable t: puntero a Tarea
+        variable an: nat32
+        si tarea_teclado <> 0 entonces
+            t := tarea_de(tarea_teclado)
+            si t <> nulo y t.estado <> ACABADA entonces devolver fin
+            se_acaba(tarea_teclado)
+        fin
+        si relanzado_teclado >= 5 entonces devolver fin
+        relanzado_teclado := relanzado_teclado + 1
+        t := cargar_servicio("TECLADO.BIN", "/FONDO", an)     ; (solo el del sistema: el que puede teclear)
+        si t = nulo entonces devolver fin
+        t.padre := 0
+        tarea_teclado := t.id
+        tomar_consola()
+        imprimir1("escritorio: el teclado en pantalla (TECLADO.BIN, la tarea %u)\n", t.id)
+        soltar_consola()
+    fin
+
+    ; cada vuelta: el modo tableta y lo que pide
+    función atiende_tableta()
+        variable p: nat32
+        variable g: nat32
+        Tableta.giro_auto := no giro_bloqueado
+        Tableta.hay_giro := acel_hay
+        atiende()
+        si campos_auto <> campos_auto_dichos entonces
+            campos_auto_dichos := campos_auto
+            tomar_consola()
+            escribir("tableta: campo de texto (se ha tocado donde est\xA0 la I de escribir)\n")
+            soltar_consola()
+        fin
+        si rodados <> rodados_dichos y tics - rodados_tic > HZ div 2 entonces
+            rodados_tic := tics
+            rodados_dichos := rodados
+            tomar_consola()
+            imprimir1("tableta: el dedo ha desplazado %u pasos (en total)\n", rodados)
+            soltar_consola()
+        fin
+        p := Tableta.pedido
+        si p = P_NADA entonces devolver fin
+        Tableta.pedido := P_NADA
+        según nat16(p)
+            caso P_SÍ:
+                automático_tableta := cierto
+                pasa_a_tableta()
+            caso P_NO:
+                tomar_consola()
+                escribir("escritorio: no, se sigue en el escritorio\n")
+                soltar_consola()
+            caso P_NO_PREGUNTAR:
+                anota(AJ_NO_PREGUNTAR, 1, cierto)
+                tomar_consola()
+                escribir("escritorio: no se vuelve a preguntar (Configuración > Forma de uso)\n")
+                soltar_consola()
+            caso P_ESCRITORIO:
+                anota(AJ_FORMA, 0, cierto)
+                forma_uso_vista := 0
+                pasa_a_escritorio()
+            caso P_APAGAR: apaga(falso)
+            caso P_REINICIAR: apaga(cierto)
+            caso P_GIRAR:
+                giro_bloqueado := cierto        ; (a mano: el acelerómetro no lo deshace)
+                g := (giro_pantalla + 90) mod 360
+                si no gira_escritorio(g) entonces globo("No se puede girar la pantalla (sin memoria, o el modo no es de 32 bits)") fin
+            caso P_GIRO:
+                giro_bloqueado := no giro_bloqueado
+                giro_veces := 0
+            caso P_WIFI: lanza("\\REDWIFI.BIN", nulo)
+            caso P_BT: lanza("\\BT.BIN", "/VENTANA")
+            caso P_CONFIG: abre_config()
+        fin
+    fin
+
     función tarea_escritorio(n: nat32)
         variable f, h: nat32
         mientras cierto hacer
             pulso()
+            mira_puntero()                      ; (PUNTEROS)
             atiende_emergente()
             si hay_resultado entonces
                 hay_resultado := falso
@@ -4235,6 +4730,9 @@ módulo Escritorio
             atiende_cuadro(v_reiniciar)
             atiende_prueba()
             atiende_globo()
+            atiende_tableta()                   ; (TABLETA) el modo tableta y lo que pide
+            ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
+            si aviso_pendiente(texto_aviso, 128) entonces aviso(texto_aviso) fin
             vigila_ayuda()
             ; (dock) el dock, lo que pide y lo que se suelta desde el explorador
             atiende_dock()
@@ -4255,10 +4753,19 @@ módulo Escritorio
             ; cada segundo: el reloj (si ha cambiado el minuto) y las tareas acabadas
             si tics div HZ <> segundo_visto entonces
                 segundo_visto := tics div HZ
+                si arranque_hecho entonces mira_bt() fin      ; (BLUETOOTH) un adaptador que se acaba de enchufar
                 ahora(f, h)
                 si (h >> 5) yb 63 <> minuto_visto entonces pinta_barra() fin
                 recoger_huérfanas()
                 vigila_energía()                ; (PANEL) la batería baja y el botón de encendido
+                vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
+                ; (TABLETA-2) ARRANQUE.TXT, al disco cada 30 s si ha crecido (que no se quede corto)
+                si arranque_hecho y registro_largo <> registro_guardado y tics - registro_tic > 30 * HZ entonces
+                    registro_guardado := registro_largo
+                    registro_tic := tics
+                    guarda_arranque()
+                fin
+                si arranque_hecho entonces vigila_forma() fin     ; (TABLETA) la forma de uso: ¿hay teclado?
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
             dormir(1)
@@ -4326,6 +4833,7 @@ módulo Escritorio
         fin
         si no prepara_ratón(pantalla.ancho, pantalla.alto) entonces escribir("escritorio: no hay ratón PS/2 (se sigue, con el teclado)\n") fin
         si hay_rueda entonces escribir("escritorio: el ratón PS/2 tiene rueda\n") fin       ; (NAVEGADOR)
+        si tp_tipo <> TP_NO entonces guarda_arranque() fin     ; (TOUCHPAD) lo que se sabe del touchpad, a ARRANQUE.TXT
         alto_barra := ALTO_BARRA
         ; (los avisos del USB de antes de que hubiera escritorio, fuera)
         mientras saca_aviso(texto_globo, 80) hacer fin
@@ -4369,6 +4877,7 @@ módulo Escritorio
         d[4] := fondo
         imprimir("escritorio: en marcha, %u x %u con %u bits por punto (el modo %s), tapiz %u\n", d)
         soltar_consola()
+        apunta0("escritorio: paso: en marcha; ahora, el dock, los accesos y los programas del arranque\n")   ; (TERMO)
         ; (dock) lo guardado del dock y los accesos soltados en el tapiz (se
         ; leen del disco ya con el escritorio en marcha)
         lee_ajustes_dock()
@@ -4407,6 +4916,11 @@ módulo Escritorio
             pinta_tapiz()
         fin
         anota_tapiz(falso)
+        lee_puntero()                           ; (PUNTEROS) el puntero del ratón (PUNTERO.INI; con usuarios, al entrar cada uno)
+        Tecladop.letra_t := ajuste_leído(AJ_LETRA_TABLETA)     ; (TABLETA)
+        arranque_forma := tics
+        lanza_teclado()                         ; (TABLETA) el teclado en pantalla (TECLADO.BIN: se enseña solo cuando hace falta)
+        lee_mandos()                            ; (MANDOS-1) la configuración de los mandos de juegos (MANDOS.INI)
         prefs_vistas := Preferencias.cambios
         repinta_activa()
         pinta_barra()
@@ -4414,6 +4928,7 @@ módulo Escritorio
         quieto_desde := tics
         ; (PANEL, NTP) la hora por Internet (HORARED.BIN /VIGILAR, de la carpeta
         ; del sistema: con su sello; si no está, nada)
+        apunta0("escritorio: paso: la hora por Internet (HORARED.BIN)\n")   ; (TERMO)
         t := cargar_servicio("HORARED.BIN", "/VIGILAR", an)
         si t <> nulo entonces t.padre := 0 fin
         mira_pantalla_guardada()      ; (EDID) también desde la memoria USB
@@ -4424,6 +4939,7 @@ módulo Escritorio
             si t <> nulo entonces t.padre := 0 fin
         fin
         arranca_sonido()              ; (SONIDO) el servicio de sonido (y el sonido de inicio)
+        mira_bt()                     ; (BLUETOOTH) el servicio Bluetooth, si hay adaptador
         ; (AGENDA) el vigilante de los avisos de la Agenda (si está: de la raíz
         ; o de \HISPA). (USUARIOS, 0.8.8) con usuarios, al entrar cada uno
         ; (lanza_vigilante_agenda en lo_del_usuario: es suyo, lee su
@@ -4434,6 +4950,17 @@ módulo Escritorio
             lanza_vigilante_agenda()
         fin
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
+        ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
+        si buscar(línea_del_cargador(), "termo") <> nulo entonces
+            apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)
+            lanza("\\TERMO.BIN", "/ARRANQUE")
+        fin
+        ; (CD-MÚSICA) la memoria de prueba del CD de música: con «reproducecd», el
+        ; Reproductor espera un CD de música, apunta lo que ve en \CDMUSICA.LOG y lo toca
+        si buscar(línea_del_cargador(), "reproducecd") <> nulo entonces
+            apunta0("escritorio: paso: el Reproductor con el CD de música (REPRODUC.BIN /CD)\n")
+            lanza("\\REPRODUC.BIN", "/CD")
+        fin
         devolver 1
     fin
 

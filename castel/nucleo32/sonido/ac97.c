@@ -131,8 +131,23 @@ static u32 posicion(void)
 			resto = TROZO;
 		return (civ * TROZO + TROZO - resto) % ANILLO;
 	}
-	civ = inb(nabm + 0x14) & 31;
-	resto = inw(nabm + (clase == 1 ? 0x16 : 0x18));
+	/* (0.8.15) CIV y PICB no se leen a la vez: si entre una y otra la
+	 * tarjeta pasa al trozo siguiente, el PICB ya es el del nuevo (casi
+	 * entero) con el CIV del viejo, y la posición va un trozo hacia atrás
+	 * (DirectSound lo veía con el anfitrión cargado). Se lee el CIV otra
+	 * vez y, si ha cambiado, el PICB de nuevo */
+	{
+		u32 vez, civ2;
+
+		civ = inb(nabm + 0x14) & 31;
+		for (vez = 0; vez < 4; vez++) {
+			resto = inw(nabm + (clase == 1 ? 0x16 : 0x18));
+			civ2 = inb(nabm + 0x14) & 31;
+			if (civ2 == civ)
+				break;
+			civ = civ2;
+		}
+	}
 	if (clase == 0)
 		resto *= 2;
 	if (resto > TROZO)

@@ -375,7 +375,11 @@ desconectar, estado, registro, preparar la clave por trozos.
   tarjeta; en un Atom, menos de 1 ms por trama) y el suplicante: acuerdo de 4
   pasos, clave de grupo y su renovación, contadores de repetición, números de
   paquete (un paso 3 repetido no vuelve a poner las claves: sin el fallo
-  «KRACK»).
+  «KRACK»). Y la **renovación de la clave por pares** (un acuerdo de 4 pasos
+  nuevo estando conectados: la PTK nueva aparte hasta el paso 3, la vieja
+  guardada para las tramas que ya venían con ella y para mandar el 4, los
+  números de paquete a cero) y las de grupo por KeyID (la de ahora y la de
+  antes); ver docs/PENTIUM.md, «Las claves se renuevan».
 - `wifi/nucleo/radio_brcm.c`: une brcmsmac con lo anterior: el arranque del
   bus bcma (lo de `drivers/bcma/main.c`), las funciones de mac80211 que el
   controlador llama (alta, tramas recibidas, estado de las enviadas, colas) y
@@ -465,7 +469,9 @@ tiene).
    el vector de prueba 1 de IEEE 802.11-2007 (H.8.3.1)**, octeto a octeto.
 2. **La gestión** contra el punto de acceso de mentira (mismo programa):
    búsqueda, acuerdo de 4 pasos, ARP (clave de pareja), DHCP (clave de
-   grupo), renovación de la clave de grupo, buscar estando conectado,
+   grupo), renovación de la clave de grupo y de la de pares (con la trama
+   vieja tras el paso 4 y el paso 4 perdido), una descarga de 25 MB con las
+   dos renovándose cada pocos segundos, buscar estando conectado,
    expulsión y reconexión, pérdida de la red y vuelta, tramas perdidas,
    contraseña equivocada, red que no existe, red WPA (TKIP), red abierta.
 3. **El controlador de la Broadcom contra un modelo de la tarjeta**
@@ -473,9 +479,14 @@ tiene).
    PCI (la despierta de D3, apaga la interrupción), el bus bcma con su EROM y
    una SPROM de revisión 8, el núcleo 802.11 con el **microcódigo de verdad**,
    los anillos de DMA. Montaje, encendido, búsqueda, WPA2, 300 ecos de ida y
-   vuelta, acuses y subida de velocidad, renovación de clave, parada, sin
+   vuelta, acuses y subida de velocidad, renovación de las claves (la de
+   grupo y la de pares, y 300 ecos de 1400 con las dos renovándose), parada, sin
    pérdidas de memoria. El modelo dice lo que el controlador *espera* de la
-   tarjeta: prueba nuestro código, no la tarjeta.
+   tarjeta: prueba nuestro código, no la tarjeta. Con **`chip_sim 4313`** (y
+   `4313bt`: la placa con amplificador de fuera y Bluetooth), lo mismo con el
+   modelo de la **BCM4313**: su PHY LCN con la radio 2064, sus
+   calibraciones, los canales 1 a 13 (el modelo oye en el canal que
+   programa el PHY) y WPA2.
 4. **En QEMU, con la radio simulada** (`HSPWIFI /SIMULA`): el residente, el
    paso a modo protegido, el controlador de paquetes y la orden `WIFI` enteros, con
    `CONFRED` (DHCP) y `PING` de verdad por encima; la clave preguntada sin
@@ -539,12 +550,59 @@ Qué mirar primero si falla, por orden:
 | «no hay ninguna tarjeta Wi-Fi Broadcom» y la lista de `PCI ...` | la tarjeta es otra (apuntar su `fabricante:modelo`) o está apagada en la BIOS |
 | «la BIOS no ha dado a la tarjeta una dirección de memoria» | BAR0 vacío o por encima de 4 GB |
 | se queda tras «Tarjeta Wi-Fi: ...» | no se leen los núcleos (ventana del BAR0): lo primero que puede ser distinto del modelo |
-| «la radio está APAGADA por el interruptor» | el botón del Wi-Fi del equipo |
+| «la radio está APAGADA por el interruptor» | el botón del Wi-Fi del equipo (la patilla W_DISABLE#: ver «La radio apagada por la tecla del Wi-Fi») |
 | `EXCEPCIÓN n ... EIP xxxxxxxx` | fallo nuestro: con el EIP y `build/wifi/nucleo.elf` se saca la línea |
 | enciende pero `WIFI REDES` no ve nada | la radio no recibe: PHY, antenas (SPROM), canal |
 | ve redes pero «no contesta a la autenticación» | no emite, o emite mal (potencia, velocidad de gestión) |
 | asocia pero «el acuerdo de claves no termina» | la contraseña, o las tramas de datos (cifrado, acuses) |
 | conecta pero `CONFRED` no consigue dirección | la clave de grupo o la recepción de difusión |
+
+### La radio apagada por la tecla del Wi-Fi (HP Mini 5103 n.º 2, BCM4313) — Hispa-Pentium
+
+brcmsmac sabe que la radio está apagada «por hardware» por el bit RFD
+(1 << 16) del registro `phydebug` (158h) del núcleo 802.11
+(`brcms_c_check_radio_disabled`): es la patilla RF_DISABLE del chip, que en
+una tarjeta Mini PCI Express es la W_DISABLE# (patilla 20) del conector. No
+hay nada más que leer (ni boardflags ni GPIO de la SPROM deciden eso); la
+tarjeta la recibe del equipo. En los HP de 2008-2012 la mueve la BIOS (el
+SMM): la tecla del Wi-Fi (F12 en el 5103) cambia el estado y lo guarda para
+el arranque siguiente; Windows y Linux (`hp-wmi`) se lo piden a la BIOS por
+la WMI de HP (\_SB.WMID, método WMAA, GUID 5FB7F034-2C63-45E9-BE91-3D44E2C707E4;
+en el 5103, la consulta 1Bh: leer = la tabla de las radios en WLDA, escribir
+= SMI EA75h). La luz de la tecla la enciende la tarjeta por una de sus GPIO
+(la que dice la SPROM, ledbh0-3 = 3): por eso el HP Mini n.º 1 conectaba
+con la luz en rojo.
+
+Lo que hace Hispa-Pentium (rama hpmini-radio):
+
+- **ACPI.BIN** (`acpi/pentium/hpradio.c`), una vez al arrancar: si el equipo
+  tiene la WMI de HP, lee la tabla de las radios (1Bh) y, si el Wi-Fi está
+  apagado «por programa» (sin el 02h), le pide a la BIOS que lo encienda
+  (como `rfkill unblock` con `hp-wmi`). Lo apunta en ACPI.TXT y en
+  RADIOHP.TXT, que WIFI.BIN copia a WIFI.LOG («HP: ...»). `sinhpradio`: no
+  hace nada; `hpradiosolover`: solo lee.
+- **WIFI.BIN**: con la radio apagada (-ERFKILL de `brcms_ops_start`) ya no se
+  rinde: deja el controlador montado, dice en la ventana que se pulse la
+  tecla, mira la patilla cada segundo (como `rfkill_poll` de Linux) y, al
+  soltarse, enciende la radio y busca, sin reiniciar. Apunta el bit RFD y las
+  GPIO del chip (entrada, salida, salidas activas) al fallar y al soltarse.
+  Con la radio en marcha, enciende la luz (como `brcms_led_register`).
+- Pruebas: `castel/pruebas.sh`, parte wifi, 4 quinquies (QEMU, la BCM4313 de
+  mentira con `WIFISIM.TXT` «RFKILL=n» y la WMI de mentira
+  `tests/acpi/hpwmi-qemu.asl`) y 4 sexies (`build/acpi_sim -hpradio` con el
+  AML de verdad del HP Mini, `tests/acpi/hp-mini-5103/`).
+- **Probado en el HP Mini 2 de verdad (26/11/2026)**: RADIOHP.TXT dice al
+  arrancar «radio 0: Wi-Fi 14E4:4727, estado 06h: apagada... APAGADA CON LA
+  TECLA DEL WI-FI» (la BIOS no la deja encender por programa: es la tecla,
+  por hardware); Carlos pulsó F12, se encendió la luz azul y encontró las
+  redes. En WIFI.LOG, al montar el núcleo 802.11 (812h), salía «bus0:
+  Timeout waiting for register 0x0804!»: es `bcma_core_disable`, que espera
+  a que RESET_ST (0x0804) baje a 0 antes de poner el núcleo en reset; el
+  núcleo lo había dejado en marcha la BIOS con operaciones a medias (con la
+  radio apagada por la patilla, más). Linux da el mismo aviso en estos
+  equipos (el código es el de bcma, igual) y sigue: el reset lo corta. Desde
+  la 0.8.13 WIFI.LOG lo dice como aviso en español («aviso (inocuo, como en
+  Linux): el núcleo 812 tenía operaciones a medias...»), no como error.
 
 ### MacBook Air 2012 (A1466), BCM43224 de Apple (106B:00E9)
 
@@ -571,8 +629,11 @@ registro nuevo lleva el estado del vídeo en cada paso).
 - 802.11n (MCS, agregación) y 5 GHz: el controlador de la radio ya los lleva.
 - La clave de grupo TKIP (routers en modo mixto WPA/WPA2).
 - Usar la interrupción de la tarjeta cuando se sepa que su línea es solo suya.
-- Otras tarjetas: BCM4313 (falta incluir su PHY LCN, que está en Linux),
-  Realtek RTL8822BE (Lenovo A275: `rtw88`, con microcódigo repartible),
+- Probar en un equipo de verdad la **BCM4313** (PCI `14E4:4727`): desde el
+  24/11/2026 lleva su PHY LCN (`phy_lcn.c` y `phytbl_lcn.c` de Linux 5.10,
+  ISC, sin tocar) y pasa la prueba del modelo (`chip_sim 4313`), pero no
+  se ha probado con la tarjeta (detalles en docs/PENTIUM.md, «La BCM4313»).
+- Otras tarjetas: Realtek RTL8822BE (Lenovo A275: `rtw88`, con microcódigo repartible),
   Atheros (`ath9k`, sin microcódigo). La gestión, WPA2 y el residente valen
   para todas: solo cambia la «radio».
 - La capa NDIS para controladores de Windows XP (ver «Decisiones»).

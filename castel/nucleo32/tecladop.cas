@@ -1,0 +1,135 @@
+; =============================================================================
+;  tecladop.cas - (TABLETA) lo del núcleo para el teclado en pantalla
+;  (TECLADO.BIN, castel/nucleo32/teclado: un programa del anillo 3 en C, con
+;  el corrector de la oficina). El programa dibuja el teclado y decide qué
+;  hacer; el núcleo le dice cuándo hace falta y dónde, y mete lo que teclea
+;  en la cola del teclado, como si llegara de uno de verdad:
+;
+;    260  (cualquier programa) el campo de texto con el foco de una ventana
+;         suya: EBX la ventana, ECX un puntero a 4 enteros (x, y, ancho y
+;         alto de lo de dentro) o 0 si ya no tiene ninguno. Lo llama
+;         controles.cas al pintar (y el Bloc, la Consola...).
+;    261  (cualquiera) el estado: ECX, un puntero a 24 enteros (estado()).
+;    262  (solo TECLADO.BIN) una tecla: EBX, la letra en la 437 de Hispa o
+;         una TECLA_... (como las da el teclado).
+;    263  (solo TECLADO.BIN) su ventana: EBX = 0, hacerla (ECX: el alto); 1,
+;         enseñarla (ECX = 1) o esconderla (0); 2, otro alto (ECX). Va
+;         abajo, a lo ancho, encima de la barra de tareas (o de la de abajo
+;         del modo tableta), sin marco y por delante: nunca es la activa (las
+;         teclas siguen yendo al programa del campo).
+;
+;  Con el teclado a la vista, la ventana del campo sube lo justo para que el
+;  campo no quede debajo (ventanas.cas, mira_subida). Si hay un teclado de
+;  verdad (hay_físico, lo mira el escritorio cada segundo), el programa no
+;  lo enseña (salvo que se pida desde los ajustes rápidos: forzado).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Tecladop
+
+    importar Tareas, Ventanas, Consola, Video, Mem32, Raton
+
+    público constante N_ESTADO = 24
+    público variable tarea_teclado: nat32       ; la tarea de TECLADO.BIN (la lanza el escritorio; 0: ninguna)
+    público variable v_teclado: nat32           ; su ventana
+    público variable hay_físico: bool           ; hay un teclado de verdad (el escritorio)
+    público variable forzado: nat32             ; sube con «Teclado en pantalla» de los ajustes rápidos
+    público variable ocultar: nat32             ; sube con «Atrás» del modo tableta (con el teclado a la vista)
+    público variable letra_t: nat32             ; el tamaño del modo tableta (0, 1, 2; lo pone el escritorio)
+    público variable teclado_visible: bool
+    público variable teclas_dadas: nat32        ; las que ha metido el teclado en pantalla
+    variable alto_t: ent32
+
+    ; dónde va (abajo, encima de la barra de abajo)
+    función arriba_de(al: ent32): ent32
+        variable yy: ent32
+        yy := pantalla.alto - alto_barra - al
+        si yy < 0 entonces yy := 0 fin
+        devolver yy
+    fin
+
+    ; el estado, en d[0..23]: 0 la versión (1); 1, 1 si hay un campo con el
+    ; foco en la ventana activa; 2 a 5, dónde está en la pantalla; 6 y 7, lo
+    ; que mide la pantalla; 8, 1 en modo tableta; 9, 1 si hay un teclado de
+    ; verdad; 10, las veces que se ha pedido (forzado); 11, las veces que se
+    ; ha pedido esconderlo (Atrás); 12, los cambios de campo; 13, el tamaño
+    ; de la letra del modo tableta; 14, el alto de la barra de abajo; 15, el
+    ; giro de la pantalla; 16, 1 si su ventana se ve; 17, las teclas de los
+    ; teclados de verdad; 18, la ventana del campo; 19, 1 si lo último ha sido un dedo (la pantalla táctil)
+    público función estado(d: puntero a ent32)
+        variable k: nat32
+        variable c: arreglo [4] de ent32
+        para k desde 0 hasta N_ESTADO - 1 hacer d[k] := 0 fin
+        d[0] := 1
+        si campo_activo(dirección(c[0])) entonces
+            d[1] := 1
+            d[2] := c[0]
+            d[3] := c[1]
+            d[4] := c[2]
+            d[5] := c[3]
+        fin
+        d[6] := pantalla.ancho
+        d[7] := pantalla.alto
+        si en_tableta entonces d[8] := 1 fin
+        si hay_físico entonces d[9] := 1 fin
+        d[10] := ent32(forzado)
+        d[11] := ent32(ocultar)
+        d[12] := ent32(campos_cambios)
+        d[13] := ent32(letra_t)
+        d[14] := alto_barra
+        d[15] := ent32(giro_pantalla)
+        si teclado_visible entonces d[16] := 1 fin
+        d[17] := ent32(teclas_físicas)
+        d[18] := ent32(campo_id)
+        si último_toque entonces d[19] := 1 fin         ; (TABLETA-2) lo último, un dedo
+    fin
+
+    ; la ventana del teclado (de la tarea «dueño»), al pie de la pantalla
+    público función crea(dueño: nat32, al: ent32): nat32
+        si al < 40 o al > pantalla.alto entonces devolver 0 fin
+        si v_teclado <> 0 entonces cerrar_ventana(v_teclado, 0) fin
+        alto_t := al
+        v_teclado := crear_ventana("Teclado en pantalla", 0, arriba_de(al), pantalla.ancho, al, SIN_MARCO ob ENCIMA ob OCULTA, dueño)
+        teclado_visible := falso
+        pon_teclado_arriba(0)
+        devolver v_teclado
+    fin
+
+    público función enseña(sí: bool)
+        si v_teclado = 0 entonces devolver fin
+        mostrar(v_teclado, sí)
+        teclado_visible := sí
+        si sí entonces pon_teclado_arriba(arriba_de(alto_t)) sino pon_teclado_arriba(0) fin
+    fin
+
+    ; otra medida (o la pantalla ha cambiado: girada); el programa vuelve a pintar (EV_TAMAÑO)
+    público función recoloca(al: ent32): bool
+        si v_teclado = 0 o al < 40 o al > pantalla.alto entonces devolver falso fin
+        alto_t := al
+        si no recolocar_ventana(v_teclado, 0, arriba_de(al), pantalla.ancho, al) entonces devolver falso fin
+        si teclado_visible entonces pon_teclado_arriba(arriba_de(al)) fin
+        devolver cierto
+    fin
+
+    ; la pantalla o la barra de abajo han cambiado: al pie otra vez
+    público función recoloca_pantalla()
+        si v_teclado <> 0 entonces recoloca(alto_t) fin
+    fin
+
+    ; la tarea del teclado se ha acabado (su ventana ya la ha cerrado el núcleo)
+    público función se_acaba(id: nat32)
+        si id <> tarea_teclado entonces devolver fin
+        tarea_teclado := 0
+        v_teclado := 0
+        teclado_visible := falso
+        pon_teclado_arriba(0)
+    fin
+
+    ; una tecla del teclado en pantalla
+    público función teclea(k: nat32): bool
+        si k = 0 o k >= 0x400 entonces devolver falso fin
+        tecla_en_pantalla(k)
+        teclas_dadas := teclas_dadas + 1
+        devolver cierto
+    fin
+
+fin Tecladop.

@@ -8,12 +8,21 @@
 ;                        verano, la hora por Internet («Sincronizar ahora»)
 ;                        y ponerla a mano
 ;    PANEL /RATON        la velocidad, el doble clic (con su prueba), para
-;                        zurdos y los renglones de la rueda
+;                        zurdos y los renglones de la rueda; (TOUCHPAD) y,
+;                        si hay un touchpad, el suyo: tocar para hacer clic,
+;                        los bordes, dos dedos, la velocidad y al escribir
+;    PANEL /PUNTERO      (PUNTEROS) Ratón > Puntero: la forma, el tamaño, el
+;                        color, el rastro, localizarlo y para zurdos
+;                        (panelpun.cas)
 ;    PANEL /TECLADO      la distribución, la repetición y Bloq Num
 ;    PANEL /RED          cómo está la red y por dónde va; el Wi-Fi y Tailscale
 ;    PANEL /ENERGIA      apagar la pantalla, la batería baja, el botón de encendido
 ;    PANEL /PERSONALIZA  el tema de los colores, el tapiz (o una imagen, con
 ;                        el Mirador) y el dock
+;    PANEL /FORMA        (TABLETA) la forma de uso: Escritorio, Tableta o
+;                        Automático (sin teclado, pregunta si pasa a tableta);
+;                        el tamaño de la letra del modo tableta, y el teclado
+;                        en pantalla: el corrector y la corrección automática
 ;
 ;  Cada cosa se cambia al momento: el núcleo la pone y la guarda en
 ;  PANEL.INI (la llamada 174, panelaj.cas), y la vuelve a poner al arrancar.
@@ -27,7 +36,7 @@ módulo UPanel
 
     modelo usuario
 
-    importar Llamadas, Controles, Textos32, Formato, Panelaj, Zonas, Ntp, Redes, Iconpanel
+    importar Llamadas, Controles, Textos32, Formato, Panelaj, Zonas, Ntp, Redes, Iconpanel, Panelpun
 
     ; ---- las secciones ----
     constante S_FECHA = 0
@@ -36,7 +45,10 @@ módulo UPanel
     constante S_RED = 3
     constante S_ENERGÍA = 4
     constante S_PERSONALIZA = 5
-    constante N_SECCIONES = 6
+    constante S_FORMA = 6                       ; (TABLETA) la forma de uso
+    constante N_SECCIONES = 7
+    constante S_PUNTERO = 7                     ; (PUNTEROS) Ratón > Puntero (no va en la columna: se llega desde Ratón)
+    constante ID_PUNTERO = 90                   ; (PUNTEROS) el botón «Puntero...» de Ratón
 
     ; ---- los controles ----
     constante ID_SECCIÓN = 1                    ; 1 a 6: las de la izquierda
@@ -65,6 +77,7 @@ módulo UPanel
     constante ID_RED_AUTO = 41                  ; 41, 42 y 43
     constante ID_WIFI = 44
     constante ID_TAILSCALE = 45
+    constante ID_REMOTA = 46                    ; (REMOTA, 0.8.13) «Dejar entrar a Claude...»: SSHD /REMOTA
     constante ID_PANTALLA = 51
     constante ID_BATERÍA = 52
     constante ID_BOTÓN = 53
@@ -72,15 +85,30 @@ módulo UPanel
     constante ID_TAPIZ = 62                     ; 62, 63 y 64
     constante ID_IMAGEN = 65
     constante ID_DOCK = 66
+    constante ID_TP_TOQUE = 71                  ; (TOUCHPAD)
+    constante ID_TP_BORDE_V = 72
+    constante ID_TP_BORDE_H = 73
+    constante ID_TP_DOS = 74
+    constante ID_TP_ESCRIBIR = 75
+    constante ID_TP_VELOCIDAD = 76
+    constante ID_TP_ZONA = 77
+    constante ID_FORMA = 81                     ; (TABLETA) 81, 82 y 83: Escritorio, Tableta, Automático
+    constante ID_PREGUNTAR = 84
+    constante ID_LETRA_T = 85                   ; 85, 86 y 87: normal, grande, muy grande
+    constante ID_CORRECTOR = 88
+    constante ID_AUTOCORRIGE = 89
 
     constante DOBLES = "Muy r\xA0pido (0,2 s)|R\xA0pido (0,3 s)|Normal (0,45 s)|Lento (0,6 s)|Muy lento (0,9 s)"
     constante RUEDAS = "3 renglones (como siempre)|6 renglones|9 renglones|12 renglones|15 renglones"
     constante DISTRIBUCIONES = "Espa\xA4ol (Espa\xA4a)|Latinoamericano|Ingl\x82s (EE. UU.)"
     constante RETARDOS = "Corto (0,25 s)|Normal (0,5 s)|Largo (0,75 s)|Muy largo (1 s)"
+    constante BLOQ_NUMS = "Apagado|Encendido|Como lo dej\xA2 el firmware"     ; (0.8.10)
     constante RITMOS = "Lenta (5 por segundo)|Media (10 por segundo)|R\xA0pida (15 por segundo)|Normal (25 por segundo)|La m\xA0s r\xA0pida (30 por segundo)"
     constante PANTALLAS = "Nunca|Al minuto|A los 5 minutos|A los 10 minutos|A los 15 minutos|A la media hora|A la hora"
     constante BATERÍAS = "No apagarlo|Al 3 %|Al 5 % (lo de siempre)|Al 10 %|Al 15 %"
     constante BOTONES = "Apagar el equipo|Preguntar qu\x82 hacer|No hacer nada"
+    constante TP_VELOCIDADES = "Muy lenta|Lenta|Normal|R\xA0pida|Muy r\xA0pida"      ; (TOUCHPAD)
+    constante TP_ZONAS = "Estrecho (5 %)|Normal (8 %)|Ancho (12 %)|Muy ancho (16 %)"
     constante TEMAS = "Azul (el de siempre)|Azul intenso|Verde bosque|Grafito|Granate|Alto contraste"
 
     variable sección: nat32
@@ -116,6 +144,21 @@ módulo UPanel
                 fin
                 devolver 45
             caso ID_RUEDA: devolver (k + 1) * 3
+            caso ID_TP_VELOCIDAD:                   ; (TOUCHPAD)
+                según nat16(k)
+                    caso 0: devolver 2
+                    caso 1: devolver 3
+                    caso 3: devolver 7
+                    caso 4: devolver 9
+                fin
+                devolver 5
+            caso ID_TP_ZONA:
+                según nat16(k)
+                    caso 0: devolver 5
+                    caso 2: devolver 12
+                    caso 3: devolver 16
+                fin
+                devolver 8
             caso ID_DISTRIBUCIÓN:
                 si k = 0 entonces devolver 1 fin
                 si k = 1 entonces devolver 2 fin
@@ -164,9 +207,12 @@ módulo UPanel
         según nat16(id)
             caso ID_DOBLE: devolver AJ_RATÓN_DOBLE
             caso ID_RUEDA: devolver AJ_RATÓN_RUEDA
+            caso ID_TP_VELOCIDAD: devolver AJ_TP_VELOCIDAD     ; (TOUCHPAD)
+            caso ID_TP_ZONA: devolver AJ_TP_ZONA
             caso ID_DISTRIBUCIÓN: devolver AJ_TECLADO
             caso ID_RETARDO: devolver AJ_TECLADO_RETARDO
             caso ID_RITMO: devolver AJ_TECLADO_RITMO
+            caso ID_BLOQ_NUM: devolver AJ_BLOQ_NUM          ; (0.8.10)
             caso ID_PANTALLA: devolver AJ_PANTALLA_APAGAR
             caso ID_BATERÍA: devolver AJ_BATERÍA_APAGAR
             caso ID_BOTÓN: devolver AJ_BOTÓN
@@ -179,20 +225,25 @@ módulo UPanel
         según nat16(id)
             caso ID_DOBLE: devolver DOBLES
             caso ID_RUEDA: devolver RUEDAS
+            caso ID_TP_VELOCIDAD: devolver TP_VELOCIDADES      ; (TOUCHPAD)
+            caso ID_TP_ZONA: devolver TP_ZONAS
             caso ID_DISTRIBUCIÓN: devolver DISTRIBUCIONES
             caso ID_RETARDO: devolver RETARDOS
             caso ID_RITMO: devolver RITMOS
+            caso ID_BLOQ_NUM: devolver BLOQ_NUMS            ; (0.8.10)
             caso ID_PANTALLA: devolver PANTALLAS
             caso ID_BATERÍA: devolver BATERÍAS
             caso ID_BOTÓN: devolver BOTONES
             caso ID_TEMA: devolver TEMAS
             caso ID_ZONA: devolver zonas_texto
         fin
+        si es_de_puntero(id) entonces devolver opciones_puntero(id) fin     ; (PUNTEROS)
         devolver ""
     fin
 
     función elegida(id: nat32): nat32
         si id = ID_ZONA entonces devolver ajuste(AJ_HORA_ZONA) fin
+        si es_de_puntero(id) entonces devolver elegida_puntero(id) fin     ; (PUNTEROS)
         devolver en_lista(id, ajuste(clave_de(id)))
     fin
 
@@ -416,6 +467,8 @@ módulo UPanel
             caso S_TECLADO: devolver "Teclado"
             caso S_RED: devolver "Red y Wi-Fi"
             caso S_ENERGÍA: devolver "Energ\xA1a"
+            caso S_PUNTERO: devolver "Rat\xA2n > Puntero"
+            caso S_FORMA: devolver "Forma de uso"      ; (TABLETA)
         fin
         devolver "Personalizaci\xA2n"
     fin
@@ -427,8 +480,17 @@ módulo UPanel
             caso S_TECLADO: devolver IP_TECLADO
             caso S_RED: devolver IP_RED
             caso S_ENERGÍA: devolver IP_ENERGÍA
+            caso S_FORMA: devolver IP_PANTALLA          ; (TABLETA)
         fin
         devolver IP_PERSONALIZA
+    fin
+
+    ; (0.8.16) las secciones de la columna: «Forma de uso» (la última) solo
+    ; si hace falta (una pantalla táctil...: AJ_HAY_FORMA) o si es la de ahora;
+    ; en un PC de mesa, las seis de siempre (y el Tabulador, como siempre)
+    función n_secciones(): nat32
+        si sección = S_FORMA o ajuste(AJ_HAY_FORMA) = 1 entonces devolver N_SECCIONES fin
+        devolver N_SECCIONES - 1
     fin
 
     ; la columna de la izquierda: las secciones (la de ahora, con su borde grueso)
@@ -439,13 +501,13 @@ módulo UPanel
         al := LT * 2 + 8 * E
         caja(0, 0, sx - LA div 2, abajo, 0xDCE6F2)
         yy := 2 * LA div 2
-        para k desde 0 hasta N_SECCIONES - 1 hacer
-            si k = sección entonces
+        para k desde 0 hasta n_secciones() - 1 hacer
+            si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces      ; (PUNTEROS) en Puntero, Ratón elegido
                 caja(LA div 2, yy, an, al, C_AZUL)
                 caja(LA div 2 + 3 * E + 1, yy + 3 * E + 1, an - 6 * E - 2, al - 6 * E - 2, C_AZUL_CLARO)
             fin
             icono_panel(lz, LA, yy + (al - 2 * LT) div 2, 2 * LT, icono_sección(k))
-            si k = sección entonces
+            si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces
                 negrita(LA + 2 * LT + LA div 2, yy + (al - LT) div 2, nombre_sección(k), C_TINTA)
             sino
                 Controles.texto(LA + 2 * LT + LA div 2, yy + (al - LT) div 2, nombre_sección(k), C_TINTA)
@@ -575,7 +637,47 @@ módulo UPanel
         apuntar(ID_PRUEBA, K_LISTA, prueba_x, prueba_y, prueba_lado, prueba_lado)
         casilla(ID_ZURDO, sx, yy, "Para zurdos: el bot\xA2n principal, el de la derecha", ajuste(AJ_RATÓN_ZURDO) = 1)
         yy := yy + LT + 4 * E
-        desplegable(ID_RUEDA, sx, yy, an div 2, "La rueda: renglones por paso", RUEDAS, elegida(ID_RUEDA), falso)
+        yy := yy + desplegable(ID_RUEDA, sx, yy, an div 2, "La rueda: renglones por paso", RUEDAS, elegida(ID_RUEDA), falso)
+        ; (TOUCHPAD) el touchpad, si lo hay
+        k := ajuste(AJ_TP_HAY)
+        si k <> 0 y k < 10 entonces pinta_touchpad(yy + 5 * E, k) fin
+    fin
+
+    ; (TOUCHPAD) Ratón > Touchpad: a la izquierda, lo que se marca; a la
+    ; derecha, la velocidad y el ancho del borde. Uno que va como ratón (no
+    ; es Synaptics, o no ha querido el modo absoluto), solo lo de escribir
+    función pinta_touchpad(yy: ent32, k: nat32)
+        variable an, x2, y1: ent32
+        an := ancho - sx - LA
+        caja(sx, yy, an, 1, C_BORDE)
+        yy := yy + 3 * E
+        si k = 1 entonces
+            negrita(sx, yy, "Touchpad (Synaptics)", C_TINTA)
+        sino si k = 3 entonces
+            negrita(sx, yy, "Touchpad (ALPS): va como un rat\xA2n", C_TINTA)
+        sino si k = 4 entonces
+            negrita(sx, yy, "Touchpad (Elantech): va como un rat\xA2n", C_TINTA)
+        sino
+            negrita(sx, yy, "Touchpad (Synaptics): va como un rat\xA2n", C_TINTA)
+        fin
+        yy := yy + LT + 3 * E
+        si k <> 1 entonces
+            casilla(ID_TP_ESCRIBIR, sx, yy, "Quieto mientras se escribe", ajuste(AJ_TP_ESCRIBIR) <> 0)
+            devolver
+        fin
+        x2 := sx + an div 2 + LA
+        y1 := yy
+        casilla(ID_TP_TOQUE, sx, y1, "Tocar para hacer clic", ajuste(AJ_TP_TOQUE) = 1)
+        y1 := y1 + LT + 3 * E
+        casilla(ID_TP_BORDE_V, sx, y1, "Borde derecho: desplazar", ajuste(AJ_TP_BORDE_V) = 1)
+        y1 := y1 + LT + 3 * E
+        casilla(ID_TP_BORDE_H, sx, y1, "Borde de abajo: a los lados", ajuste(AJ_TP_BORDE_H) = 1)
+        y1 := y1 + LT + 3 * E
+        casilla(ID_TP_DOS, sx, y1, "Dos dedos: desplazar", ajuste(AJ_TP_DOS_DEDOS) = 1)
+        y1 := y1 + LT + 3 * E
+        casilla(ID_TP_ESCRIBIR, sx, y1, "Quieto mientras se escribe", ajuste(AJ_TP_ESCRIBIR) <> 0)
+        yy := yy + desplegable(ID_TP_VELOCIDAD, x2, yy, an - an div 2 - LA, "Velocidad", TP_VELOCIDADES, elegida(ID_TP_VELOCIDAD), falso) + 3 * E
+        desplegable(ID_TP_ZONA, x2, yy, an - an div 2 - LA, "Ancho del borde", TP_ZONAS, elegida(ID_TP_ZONA), falso)
     fin
 
     función pinta_teclado(yy: ent32, abajo: ent32)
@@ -584,9 +686,69 @@ módulo UPanel
         yy := yy + desplegable(ID_DISTRIBUCIÓN, sx, yy, an * 2 div 3, "Distribuci\xA2n del teclado", DISTRIBUCIONES, elegida(ID_DISTRIBUCIÓN), falso) + 3 * E
         yy := yy + desplegable(ID_RETARDO, sx, yy, an * 2 div 3, "Al dejar una tecla pulsada, empieza a repetirse", RETARDOS, elegida(ID_RETARDO), falso) + 3 * E
         yy := yy + desplegable(ID_RITMO, sx, yy, an * 2 div 3, "Y se repite", RITMOS, elegida(ID_RITMO), falso) + 3 * E
-        casilla(ID_BLOQ_NUM, sx, yy, "Bloq Num encendido al arrancar", ajuste(AJ_BLOQ_NUM) = 1)
+        ; (0.8.10) el campo de prueba donde estaba (debajo de lo de antes, la
+        ; casilla de Bloq Num) y, debajo, «Bloq Num al arrancar»: apagado (por
+        ; omisión: como Windows), encendido o como lo dejó el firmware
         yy := yy + LT + 4 * E
-        campo(ID_ESCRIBE, sx, yy, an, "Pruebe aqu\xA1 el teclado", escrito, falso)
+        yy := yy + campo(ID_ESCRIBE, sx, yy, an, "Pruebe aqu\xA1 el teclado", escrito, falso) + 3 * E
+        desplegable(ID_BLOQ_NUM, sx, yy, an * 2 div 3, "Bloq Num al arrancar", BLOQ_NUMS, elegida(ID_BLOQ_NUM), falso)
+    fin
+
+    ; (TABLETA) la forma de uso: tres botones grandes (el elegido, con su
+    ; borde grueso y «(elegido)»: no solo el color), lo de preguntar, el
+    ; tamaño del modo tableta y el teclado en pantalla
+    función botón_elegido(id: nat32, x: ent32, yy: ent32, t: puntero a byte, elegido: bool): ent32
+        variable r: arreglo [64] de byte
+        copiar(r, t)
+        si elegido entonces concatenar(r, " (elegido)") fin
+        si elegido entonces caja(x - 3 * E, yy - 3 * E, ancho_botón(r) + 6 * E, alto_botón() + 6 * E, C_TINTA) fin
+        devolver botón(id, x, yy, r, elegido, falso)
+    fin
+
+    función pinta_forma(yy: ent32, abajo: ent32)
+        variable f, k: nat32
+        variable x: ent32
+        f := ajuste(AJ_FORMA)
+        negrita(sx, yy, "\xA8C\xA2mo prefiere usar el equipo?", C_TINTA)
+        yy := yy + LT + 3 * E
+        x := sx + 3 * E
+        x := x + botón_elegido(ID_FORMA, x, yy, "Escritorio", f = 0) + LA + 6 * E
+        x := x + botón_elegido(ID_FORMA + 1, x, yy, "Tableta", f = 1) + LA + 6 * E
+        botón_elegido(ID_FORMA + 2, x, yy, "Autom\xA0tico", f = 2)
+        yy := yy + alto_botón() + 5 * E
+        según nat16(f)
+            caso 0: Controles.texto(sx, yy, "Escritorio: la barra de tareas, las ventanas y el rat\xA2n (o el touchpad)", C_SUAVE)
+            caso 1: Controles.texto(sx, yy, "Tableta: los programas a pantalla completa, iconos grandes y el teclado en pantalla", C_SUAVE)
+            si no: Controles.texto(sx, yy, "Autom\xA0tico: con teclado, el escritorio; sin teclado, pregunta si pasa a tableta", C_SUAVE)
+        fin
+        yy := yy + LT + 2 * E
+        si ajuste(AJ_EN_TABLETA) = 1 entonces Controles.texto(sx, yy, "Ahora: en modo tableta", C_TINTA) sino Controles.texto(sx, yy, "Ahora: en el escritorio", C_TINTA) fin
+        yy := yy + LT + 3 * E
+        si f = 2 entonces
+            casilla(ID_PREGUNTAR, sx, yy, "Preguntar al quitar el teclado si pasa a tableta", ajuste(AJ_NO_PREGUNTAR) = 0)
+            yy := yy + LT + 4 * E
+        fin
+        caja(sx, yy, ancho - sx - LA, 1, C_BORDE)
+        yy := yy + 3 * E
+        negrita(sx, yy, "Tama\xA4o de la letra y los iconos en modo tableta", C_TINTA)
+        yy := yy + LT + 3 * E
+        k := ajuste(AJ_LETRA_TABLETA)
+        x := sx + 3 * E
+        x := x + botón_elegido(ID_LETRA_T, x, yy, "Normal", k = 0) + LA + 6 * E
+        x := x + botón_elegido(ID_LETRA_T + 1, x, yy, "Grande", k = 1) + LA + 6 * E
+        botón_elegido(ID_LETRA_T + 2, x, yy, "Muy grande", k = 2)
+        yy := yy + alto_botón() + 6 * E
+        caja(sx, yy, ancho - sx - LA, 1, C_BORDE)
+        yy := yy + 3 * E
+        negrita(sx, yy, "El teclado en pantalla", C_TINTA)
+        yy := yy + LT + 3 * E
+        casilla(ID_CORRECTOR, sx, yy, "Corrector: proponer palabras encima del teclado", ajuste(AJ_CORRECTOR) = 1)
+        yy := yy + LT + 3 * E
+        si ajuste(AJ_CORRECTOR) = 1 entonces
+            casilla(ID_AUTOCORRIGE, sx, yy, "Corregir solo lo muy seguro (al pulsar el espacio o un signo)", ajuste(AJ_AUTOCORRIGE) = 1)
+            yy := yy + LT + 3 * E
+        fin
+        Controles.texto(sx, yy, "Las palabras que no deja corregir las aprende (las de Pluma: \\DOCUMENT\\PROPIAS.TXT)", C_SUAVE)
     fin
 
     función pinta_red(yy: ent32, abajo: ent32)
@@ -624,6 +786,10 @@ módulo UPanel
         yy := yy + LT + 6 * E
         x := sx + botón(ID_WIFI, sx, yy, "Redes Wi-Fi...", falso, falso) + LA
         botón(ID_TAILSCALE, x, yy, "Tailscale...", falso, falso)
+        yy := yy + alto_botón() + 2 * E
+        ; (REMOTA, 0.8.13) la consola remota también desde aquí (como en el
+        ; menú Inicio > Sistema): la ventana con el código de un solo uso
+        botón(ID_REMOTA, sx, yy, "Dejar entrar a Claude...", falso, falso)
         yy := yy + alto_botón() + 4 * E
         Controles.texto(sx, yy, "Los detalles, en la Consola: IPCONFIG /TODO", C_SUAVE)
     fin
@@ -751,8 +917,13 @@ módulo UPanel
                 caso S_TECLADO: pinta_teclado(yy, abajo)
                 caso S_RED: pinta_red(yy, abajo)
                 caso S_ENERGÍA: pinta_energía(yy, abajo)
+                caso S_PUNTERO: pinta_puntero_panel(sx, yy, abajo)      ; (PUNTEROS)
+                caso S_FORMA: pinta_forma(yy, abajo)                    ; (TABLETA)
                 si no: pinta_personaliza(yy, abajo)
             fin
+            ; (PUNTEROS) en Ratón, abajo: «Puntero...»; en Puntero, volver a Ratón
+            si sección = S_RATÓN y no pregunta_salto entonces botón(ID_PUNTERO, sx, abajo - alto_botón() - 2 * E, "Puntero: forma, color y tama\xA4o...", falso, falso) fin
+            si sección = S_PUNTERO y no pregunta_salto entonces botón(ID_P_VOLVER, sx, abajo - alto_botón() - 2 * E, "< Volver a Rat\xA2n", falso, falso) fin
             si pregunta_salto entonces
                 empezar_controles()
                 pinta_pregunta()
@@ -792,14 +963,32 @@ módulo UPanel
             cambia_zona(k)
             devolver
         fin
+        si es_de_puntero(id) entonces          ; (PUNTEROS)
+            elige_puntero(id, k, aviso)
+            devolver
+        fin
         pon(clave_de(id), de_lista(id, k))
     fin
 
     función hace(id: nat32)
         variable v: nat32
         variable r: nat32
-        si id >= ID_SECCIÓN y id < ID_SECCIÓN + N_SECCIONES entonces
+        variable volver: bool
+        si id >= ID_SECCIÓN y id < ID_SECCIÓN + n_secciones() entonces
             a_sección(id - ID_SECCIÓN)
+            devolver
+        fin
+        ; (PUNTEROS) Ratón > Puntero
+        si id = ID_PUNTERO entonces
+            a_sección(S_PUNTERO)
+            foco := ID_P_JUEGO
+            devolver
+        fin
+        si hace_puntero(id, aviso, volver) entonces
+            si volver entonces
+                a_sección(S_RATÓN)
+                foco := ID_PUNTERO
+            fin
             devolver
         fin
         según nat16(id)
@@ -821,8 +1010,15 @@ módulo UPanel
             caso ID_VEL_MÁS:
                 v := ajuste(AJ_RATÓN_VELOCIDAD)
                 si v < 10 entonces pon(AJ_RATÓN_VELOCIDAD, v + 1) fin
-            caso ID_ZURDO: pon(AJ_RATÓN_ZURDO, 1 - ajuste(AJ_RATÓN_ZURDO))
-            caso ID_BLOQ_NUM: pon(AJ_BLOQ_NUM, 1 - ajuste(AJ_BLOQ_NUM))
+            caso ID_ZURDO:
+                pon(AJ_RATÓN_ZURDO, 1 - ajuste(AJ_RATÓN_ZURDO))
+                zurdo_cambiado(ajuste(AJ_RATÓN_ZURDO) = 1, aviso)       ; (PUNTEROS) el puntero, en espejo también
+            caso ID_TP_TOQUE: pon(AJ_TP_TOQUE, 1 - ajuste(AJ_TP_TOQUE))        ; (TOUCHPAD)
+            caso ID_TP_BORDE_V: pon(AJ_TP_BORDE_V, 1 - ajuste(AJ_TP_BORDE_V))
+            caso ID_TP_BORDE_H: pon(AJ_TP_BORDE_H, 1 - ajuste(AJ_TP_BORDE_H))
+            caso ID_TP_DOS: pon(AJ_TP_DOS_DEDOS, 1 - ajuste(AJ_TP_DOS_DEDOS))
+            caso ID_TP_ESCRIBIR:
+                si ajuste(AJ_TP_ESCRIBIR) = 0 entonces pon(AJ_TP_ESCRIBIR, 50) sino pon(AJ_TP_ESCRIBIR, 0) fin
             caso ID_RED_AUTO, ID_RED_AUTO + 1, ID_RED_AUTO + 2: pon(AJ_RED, id - ID_RED_AUTO)
             caso ID_WIFI:
                 r := lanzar_suelto("\\REDWIFI.BIN", "")
@@ -830,6 +1026,9 @@ módulo UPanel
             caso ID_TAILSCALE:
                 r := lanzar_suelto("\\TAILSCAL.BIN", "/VENTANA")
                 si es_error(r) entonces copiar(aviso, "No est\xA0 Tailscale (el paquete \xAEtailscal\xAF)") fin
+            caso ID_REMOTA:
+                r := lanzar_suelto("\\SSHD.BIN", "/REMOTA")
+                si es_error(r) entonces copiar(aviso, "No est\xA0 la consola remota (el paquete \xAEssh\xAF 0.9 o m\xA0s)") fin
             caso ID_TAPIZ, ID_TAPIZ + 1, ID_TAPIZ + 2: pon(AJ_TAPIZ, id - ID_TAPIZ)
             caso ID_IMAGEN:
                 r := lanzar_suelto("\\MIRADOR.BIN", "")
@@ -839,6 +1038,11 @@ módulo UPanel
                     copiar(aviso, "En el Mirador: abra la imagen y elija \xAEUsar como fondo de escritorio\xAF")
                 fin
             caso ID_DOCK: pon(AJ_DOCK, 1 - ajuste(AJ_DOCK))
+            caso ID_FORMA, ID_FORMA + 1, ID_FORMA + 2: pon(AJ_FORMA, id - ID_FORMA)     ; (TABLETA)
+            caso ID_PREGUNTAR: pon(AJ_NO_PREGUNTAR, 1 - ajuste(AJ_NO_PREGUNTAR))
+            caso ID_LETRA_T, ID_LETRA_T + 1, ID_LETRA_T + 2: pon(AJ_LETRA_TABLETA, id - ID_LETRA_T)
+            caso ID_CORRECTOR: pon(AJ_CORRECTOR, 1 - ajuste(AJ_CORRECTOR))
+            caso ID_AUTOCORRIGE: pon(AJ_AUTOCORRIGE, 1 - ajuste(AJ_AUTOCORRIGE))
         fin
     fin
 
@@ -856,7 +1060,8 @@ módulo UPanel
             devolver
         fin
         si c = TECLA_CTRL_TAB o c = TECLA_CTRL_MAYÚS_TAB entonces
-            si no pregunta_salto entonces a_sección(otra_pestaña(sección, N_SECCIONES, 0, c = TECLA_CTRL_TAB)) fin
+            si sección = S_PUNTERO entonces sección := S_RATÓN fin      ; (PUNTEROS) Puntero va con Ratón
+            si no pregunta_salto entonces a_sección(otra_pestaña(sección, n_secciones(), 0, c = TECLA_CTRL_TAB)) fin
             devolver
         fin
         k := clase_de(foco)
@@ -882,9 +1087,9 @@ módulo UPanel
             devolver
         fin
         ; en la columna de la izquierda, arriba y abajo: la sección
-        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + N_SECCIONES y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
+        si foco >= ID_SECCIÓN y foco < ID_SECCIÓN + n_secciones() y (c = TECLA_ARRIBA o c = TECLA_ABAJO) entonces
             si c = TECLA_ARRIBA y foco > ID_SECCIÓN entonces foco := foco - 1 fin
-            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + N_SECCIONES entonces foco := foco + 1 fin
+            si c = TECLA_ABAJO y foco + 1 < ID_SECCIÓN + n_secciones() entonces foco := foco + 1 fin
             a_sección(foco - ID_SECCIÓN)
             devolver
         fin
@@ -926,6 +1131,8 @@ módulo UPanel
             si iguales_sin_caja(p, "/RED") entonces sección := S_RED fin
             si iguales_sin_caja(p, "/ENERGIA") entonces sección := S_ENERGÍA fin
             si iguales_sin_caja(p, "/PERSONALIZA") entonces sección := S_PERSONALIZA fin
+            si iguales_sin_caja(p, "/PUNTERO") entonces sección := S_PUNTERO fin      ; (PUNTEROS)
+            si iguales_sin_caja(p, "/FORMA") entonces sección := S_FORMA fin          ; (TABLETA)
         fin
         zonas_texto[0] := 0
         para k desde 0 hasta N_ZONAS - 1 hacer
@@ -940,6 +1147,7 @@ módulo UPanel
         a_sección(sección)
         escribir("panel: Panel de control 1.0\n")
         foco := ID_SECCIÓN + sección
+        si sección = S_PUNTERO entonces foco := ID_P_JUEGO fin     ; (PUNTEROS)
         pinta()
         mientras cierto hacer
             si suceso(v, s, falso) entonces

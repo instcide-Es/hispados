@@ -524,6 +524,84 @@ int orto_sugiere(const u32 *p, u32 n, u32 sug[][ORTO_LARGO + 1], int max)
 	return (int)puestas;
 }
 
+/* ---- (TABLETA) completar: las palabras que empiezan por lo tecleado ---- */
+static u8 c_pal[ORTO_LARGO + 2];
+static u8 c_res[ORTO_SUG][ORTO_LARGO + 1];
+static int c_n, c_max;
+
+/* las palabras de exactamente «resta» letras más desde el nodo (c letras ya en c_pal) */
+static void completa_rec(u32 nodo, u32 c, u32 resta)
+{
+	u32 i;
+
+	for (i = nodo; i < n_arcos && c_n < c_max; i++) {
+		u32 a = arco_n(i);
+
+		if (--tope < 0)
+			return;
+		c_pal[c] = (u8)a;
+		if (resta == 1) {
+			if (a & 0x100) {
+				memcpy(c_res[c_n], c_pal, c + 1);
+				c_res[c_n][c + 1] = 0;
+				c_n++;
+			}
+		} else if (a >> 10)
+			completa_rec(a >> 10, c + 1, resta - 1);
+		if (a & 0x200)
+			break;
+	}
+}
+
+int orto_completa(const u32 *p, u32 n, u32 sug[][ORTO_LARGO + 1], int max)
+{
+	u8 w[ORTO_LARGO + 1];
+	u32 k, a = 0, nodo = 0, d;
+	int j;
+
+	if (!hay || n < 1 || n >= ORTO_LARGO || n >= largo_max || max <= 0)
+		return 0;
+	if (max > ORTO_SUG)
+		max = ORTO_SUG;
+	if (!a_437(p, n, w) || prepara(w, n))
+		return 0;
+	if (n == 1 && modo == 2)
+		modo = 1;	/* (una sola mayúscula: la primera de la palabra) */
+	for (k = 0; k < n; k++) {
+		a = arco(nodo, t_min[w[k]]);
+		if (!a)
+			return 0;
+		c_pal[k] = (u8)a;
+		if (k + 1 < n) {
+			nodo = a >> 10;
+			if (!nodo)
+				return 0;
+		}
+	}
+	nodo = a >> 10;
+	if (!nodo)
+		return 0;
+	c_n = 0;
+	c_max = max;
+	tope = TOPE;
+	/* las más cortas primero */
+	for (d = 1; n + d <= largo_max && c_n < c_max && tope > 0; d++)
+		completa_rec(nodo, n, d);
+	for (j = 0; j < c_n; j++) {
+		u32 m;
+
+		for (m = 0; c_res[j][m]; m++) {
+			u32 u = de437(c_res[j][m]);
+
+			if (modo == 2 || (modo == 1 && m == 0))
+				u = mayuscula(u);
+			sug[j][m] = u;
+		}
+		sug[j][m] = 0;
+	}
+	return c_n;
+}
+
 /* ---- las listas ---- */
 static int apunta_en(u8 **l, u32 *n, const u32 *p, u32 m)
 {

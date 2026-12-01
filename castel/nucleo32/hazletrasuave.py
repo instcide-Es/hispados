@@ -30,6 +30,7 @@ LETRAS = {
 }
 # (alto del renglón, puntos de la letra) de cada tamaño
 TAMAÑOS = [(24, 18), (32, 24)]
+TAMAÑOS_TABLETA = [(44, 33)]   # (TABLETA) la «muy grande» del modo tableta: letragrande.cas
 MODO = 1            # el «hinting» de la propia letra (DejaVu lo trae bueno)
 GAMMA = 0.85        # un poco más de tinta en los bordes (sobre fondo claro se ve más firme)
 PRIMERA = 32        # de la 32 (el espacio) a la 255
@@ -109,6 +110,49 @@ def bloques(s, etiqueta, datos, ancho=40, largo=5000):
     s.append('    fin')
 
 
+def escribe(caras, módulo, pre, función, salida, cabecera):
+    """el módulo de Castel con esas caras (pre: el prefijo de las etiquetas)"""
+    s = list(cabecera)
+    s.append('módulo %s' % módulo)
+    s.append('')
+    if módulo == 'LetraSuave':
+        s.append('    ; las caras: 0, renglón de 24 normal; 1, de 24 en negrita; 2 y 3, las de 32')
+    else:
+        s.append('    ; las caras: 0, renglón de %d normal; 1, en negrita' % caras[0][0])
+    s.append('    ; cada una, 6 palabras: la tabla, el comienzo del kerning, los pares, los')
+    s.append('    ; puntos, el alto del renglón y dónde va la línea de base')
+    s.append('    ensamblador')
+    s.append('    %s_caras:' % pre)
+    for i, c in enumerate(caras):
+        s.append('        dd %s_t%d, %s_i%d, %s_k%d, %s_p%d, %d, %d' % (pre, i, pre, i, pre, i, pre, i, c[0], c[3]))
+    s.append('    fin')
+    s.append('')
+    total = 0
+    for i, c in enumerate(caras):
+        renglón, px, nombre, base, tabla, ini, pares, puntos = c
+        s.append('    ; ---- cara %d: %s a %d puntos, renglón de %d (base en %d): %d octetos de puntos, %d pares ----'
+                 % (i, nombre[:-4], px, renglón, base, len(puntos), len(pares) // 2))
+        bloques(s, '%s_t%d' % (pre, i), tabla)
+        bloques(s, '%s_i%d' % (pre, i), ini)
+        bloques(s, '%s_k%d' % (pre, i), pares)
+        bloques(s, '%s_p%d' % (pre, i), puntos)
+        s.append('')
+        total += len(tabla) + len(ini) + len(pares) + len(puntos)
+    s.append('    ; la cara n (0 a %d): sus 6 palabras' % (len(caras) - 1))
+    s.append('    público función %s(n: nat32): puntero a nat32' % función)
+    s.append('        ensamblador')
+    s.append('            mov eax, {n}')
+    s.append('            and eax, %d' % (len(caras) - 1))
+    s.append('            imul eax, eax, 24')
+    s.append('            add eax, %s_caras' % pre)
+    s.append('        fin')
+    s.append('    fin')
+    s.append('')
+    s.append('fin %s.' % módulo)
+    open(os.path.join(AQUI, salida), 'w', encoding='utf-8').write('\n'.join(s) + '\n')
+    print('%s: %d octetos de letra' % (salida, total))
+
+
 def main():
     carpeta = os.environ.get('DEJAVU', '/usr/share/fonts/truetype/dejavu')
     for nombre, suma in LETRAS.items():
@@ -123,6 +167,10 @@ def main():
         for renglón, px in TAMAÑOS:
             for nombre in LETRAS:
                 caras.append((renglón, px, nombre) + cara(prog, os.path.join(carpeta, nombre), renglón, px))
+        grandes = []
+        for renglón, px in TAMAÑOS_TABLETA:
+            for nombre in LETRAS:
+                grandes.append((renglón, px, nombre) + cara(prog, os.path.join(carpeta, nombre), renglón, px))
     s = []
     s.append('; =============================================================================')
     s.append(';  letrasuave.cas - la letra suavizada de los tamaños grandes de controles.cas')
@@ -146,41 +194,17 @@ def main():
     s.append(';  Este módulo: Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o')
     s.append(';  posterior.')
     s.append('; =============================================================================')
-    s.append('módulo LetraSuave')
-    s.append('')
-    s.append('    ; las caras: 0, renglón de 24 normal; 1, de 24 en negrita; 2 y 3, las de 32')
-    s.append('    ; cada una, 6 palabras: la tabla, el comienzo del kerning, los pares, los')
-    s.append('    ; puntos, el alto del renglón y dónde va la línea de base')
-    s.append('    ensamblador')
-    s.append('    LS_caras:')
-    for i, c in enumerate(caras):
-        s.append('        dd LS_t%d, LS_i%d, LS_k%d, LS_p%d, %d, %d' % (i, i, i, i, c[0], c[3]))
-    s.append('    fin')
-    s.append('')
-    total = 0
-    for i, c in enumerate(caras):
-        renglón, px, nombre, base, tabla, ini, pares, puntos = c
-        s.append('    ; ---- cara %d: %s a %d puntos, renglón de %d (base en %d): %d octetos de puntos, %d pares ----'
-                 % (i, nombre[:-4], px, renglón, base, len(puntos), len(pares) // 2))
-        bloques(s, 'LS_t%d' % i, tabla)
-        bloques(s, 'LS_i%d' % i, ini)
-        bloques(s, 'LS_k%d' % i, pares)
-        bloques(s, 'LS_p%d' % i, puntos)
-        s.append('')
-        total += len(tabla) + len(ini) + len(pares) + len(puntos)
-    s.append('    ; la cara n (0 a 3): sus 6 palabras')
-    s.append('    público función cara_suave(n: nat32): puntero a nat32')
-    s.append('        ensamblador')
-    s.append('            mov eax, {n}')
-    s.append('            and eax, 3')
-    s.append('            imul eax, eax, 24')
-    s.append('            add eax, LS_caras')
-    s.append('        fin')
-    s.append('    fin')
-    s.append('')
-    s.append('fin LetraSuave.')
-    open(os.path.join(AQUI, 'letrasuave.cas'), 'w', encoding='utf-8').write('\n'.join(s) + '\n')
-    print('letrasuave.cas: %d octetos de letra' % total)
+    escribe(caras, 'LetraSuave', 'LS', 'cara_suave', 'letrasuave.cas', s)
+    g = [';  letragrande.cas - (TABLETA) la letra suavizada «muy grande» del modo',
+         ';  tableta y del teclado en pantalla (el núcleo: tableta.cas): DejaVu Sans y',
+         ';  DejaVu Sans Bold para el renglón de %d puntos (letra de %d), como las de' % TAMAÑOS_TABLETA[0],
+         ';  letrasuave.cas (la misma forma de guardarlas). NO SE EDITA: lo hace',
+         ';  nucleo32/hazletrasuave.py.',
+         ';  DejaVu: (c) Bitstream (Bitstream Vera) y los autores de DejaVu; licencia',
+         ';  de Bitstream Vera (terceros/dejavu/LICENSE). Libre de copiar y repartir.',
+         ';  Este módulo: Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o',
+         ';  posterior.']
+    escribe(grandes, 'LetraGrande', 'LG', 'cara_grande', 'letragrande.cas', ['; ' + '=' * 77] + g + ['; ' + '=' * 77])
 
 
 if __name__ == '__main__':

@@ -31,14 +31,19 @@ módulo UPrueba
     variable línea: arreglo [100] de byte
     variable d: arreglo [4] de nat32
 
-    ; escribe líneas enteras, cada una con una sola llamada al sistema
+    ; escribe líneas enteras, cada una con una sola llamada al sistema;
+    ; (0.8.16) entre una y otra, un rato sin llamar al sistema: en un
+    ; anfitrión rápido, el primero acababa sus 120 líneas antes de que el
+    ; reloj dejara correr al segundo (dos turnos, y la prueba no veía nada)
+    variable vueltas: nat32
     función ruido()
-        variable i, n: nat32
+        variable i, n, k: nat32
         para i desde 1 hasta RUIDOS hacer
             d[0] := nat32(dirección(quién[0]))
             d[1] := i
             n := formatear(línea, 100, "ruido %s %03u: una línea entera, de principio a fin, sin letras de otro\n", d)
             escribir_trozo(línea, n)
+            para k desde 1 hasta 20000 hacer vueltas := vueltas + k fin
         fin
     fin
 

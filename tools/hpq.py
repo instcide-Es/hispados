@@ -35,6 +35,13 @@
 #        sistema=<nombre>               (0.8.6: es del sistema; PAQUETES ACTUALIZA
 #                                        lo instala si no está, salvo si se ha
 #                                        quitado a propósito: QUITADOS.TXT)
+#        grupo=<código> <p1>,<p2>,... <Nombre>|<Descripción>
+#                                       (GRUPOS, 25/11/2026, paquetes 1.9: los
+#                                        grupos para instalar de una vez, de
+#                                        GRUPOS, con los paquetes que haya en
+#                                        la carpeta; un paquete puede estar en
+#                                        varios; un PAQUETES de antes no las
+#                                        mira; van firmadas con lo demás)
 #        serie=<N>                      (USUARIOS, 22/11/2026: la pone «firma», detrás
 #                                        de la primera línea, y la sube cada vez:
 #                                        PAQUETES no usa un catálogo de Internet con
@@ -65,6 +72,8 @@
 #    hpq.py linea PAQUETE.HPQ         (sus líneas para CATALOGO.TXT: la del
 #               paquete y la de su tipo)
 #    hpq.py tipos                     (PROGRAMAS: la tabla de los tipos)
+#    hpq.py grupos [CARPETA]          (GRUPOS: los grupos; con CARPETA, solo
+#               con los paquetes que hay en ella, como van al catálogo)
 #
 #  La firma (Ed25519, RFC 8032): el catálogo lleva las sumas de todos los
 #  paquetes, y cada paquete las de sus archivos; así que basta con firmar el
@@ -124,16 +133,60 @@ TIPO_POR_NOMBRE = {
     'base': 'sistema', 'paquetes': 'sistema', 'equipo': 'sistema', 'hvprun': 'sistema',
     'red': 'internet', 'tls': 'internet', 'navega': 'internet', 'ssh': 'internet',
     'tailscal': 'internet', 'wifi': 'internet', 'correo': 'internet',  # (CORREO)
+    'bluetoot': 'sistema',  # (BLUETOOTH)
     'bloc': 'oficina', 'oficina': 'oficina', 'pdf': 'oficina', 'pluma': 'oficina', 'agenda': 'oficina',   # (PLUMA32: pluma) (AGENDA)
     'cuentas': 'oficina',   # (CUENTAS32)
-    'consola': 'herramientas', 'accesori': 'herramientas', 'comprim': 'herramientas',
+    'consola': 'herramientas', 'accesori': 'herramientas', 'comprim': 'herramientas', 'termo': 'herramientas', 'compat': 'herramientas',   # (TERMO) termo (COMPAT)
     'ejemplos': 'desarrollo',
     'win32': 'windows',
     'escudo': 'seguridad', 'escbase': 'seguridad', 'escmes': 'seguridad', 'escdia': 'seguridad',
     'sonido': 'multimedia', 'mirador': 'multimedia', 'reproduc': 'multimedia', 'pintura': 'multimedia',     # (REPRODUCTOR) reproduc, (OFICINA2) pintura
     'juegos': 'juegos',     # (JUEGOS2)
+    'consolas': 'juegos',   # (CONSOLAS)
     'clicgest': 'terceros',
 }
+
+
+# (GRUPOS, 25/11/2026) los grupos del catálogo: el código (PAQUETES INSTALA
+# GRUPO=código), su nombre, qué es y sus paquetes (los que no estén en la
+# carpeta del catálogo no se escriben; un grupo sin ninguno, tampoco). Un
+# paquete puede estar en varios. Al quitar un grupo, PAQUETES deja lo del
+# sistema («sistema=»), lo imprescindible y lo de otro grupo que esté entero.
+GRUPOS = [
+    ('oficina', 'Toda la Oficina',
+     'Pluma, Cuentas, la oficina de Hispa-386, Hispa-PDF, la Agenda, el Bloc de notas, Pintura y los Accesorios',
+     ['pluma', 'cuentas', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),
+    ('internet', 'Todo Internet y redes',
+     'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
+     ['red', 'tls', 'navega', 'correo', 'ssh', 'tailscal', 'wifi']),
+    ('juegos', 'Todos los juegos',
+     'Los juegos de Hispa-Pentium, las consolas (Hispa-Nes, Hispa-System e Hispa-Spectrum), con el sonido y los programas de Windows (DirectX) para los de Windows',
+     ['juegos', 'consolas', 'sonido', 'win32']),     # (CONSOLAS, 0.8.16) y las consolas
+    ('multimedia', 'Multimedia',
+     'El Reproductor de música, el sonido, el Mirador de imágenes, Pintura e Hispa-PDF',
+     ['reproduc', 'sonido', 'mirador', 'pintura', 'pdf']),
+    ('herramientas', 'Herramientas',
+     'Comprimidos (.ZIP), el Termómetro, el Asistente de compatibilidad, los Accesorios y la Consola',
+     ['comprim', 'termo', 'compat', 'accesori', 'consola']),
+    ('seguridad', 'Seguridad',
+     'Escudo, el antivirus, con todas sus firmas (las de ClamAV: la base, la del mes y la del día)',
+     ['escudo', 'escbase', 'escmes', 'escdia']),
+]
+GRUPO = re.compile(r'^[a-z0-9_-]{1,12}$')
+
+
+def lineas_grupos(hay):
+    """(GRUPOS) las líneas «grupo=» del catálogo, con los paquetes de «hay»."""
+    filas = []
+    for codigo, nombre, desc, lista in GRUPOS:
+        if not GRUPO.match(codigo):
+            falla('el grupo «%s» no vale como código (hasta 12: a-z, 0-9, «-» y «_»)' % codigo)
+        if '|' in nombre or '|' in desc or any(c in nombre for c in '\r\n'):
+            falla('el grupo «%s»: ni el nombre ni la descripción pueden llevar «|»' % codigo)
+        ps = [n for n in lista if n in hay]
+        if ps:
+            filas.append('grupo=%s %s %s|%s' % (codigo, ','.join(ps), nombre, desc))
+    return filas
 
 
 def tipo_valido(t):
@@ -236,22 +289,170 @@ VERSION_088 = '0.8.8'
 # apagar. Suben base (el núcleo: el cuadro de apagar y la llamada 11 con ECX =
 # 2), red, tls (HTTPS reintenta), wifi (REDWIFI /SIMCORTE) y paquetes (1.5)
 VERSION_CORTES = '0.8.8'
+# (0.8.9, 23/11/2026, pentium-089: el arranque UEFI de 64 y 32 bits, el
+# Termómetro —las llamadas 220 a 225—, el Asistente de compatibilidad, el
+# touchpad y los punteros). UNA sola versión de la base: esta; las de abajo
+# (TOUCHPAD y PUNTEROS) son la misma. Con Usuario.VERSIÓN_TEXTO («0.8.9»)
+VERSION_089 = '0.8.9'
+# (TOUCHPAD, 22/11/2026, rama touchpad) el touchpad: Synaptics en modo
+# absoluto (touchpad.cas: el borde derecho para desplazar, tocar para hacer
+# clic, dos dedos, la palma, al escribir), ALPS y Elantech dichos, Panel de
+# control > Ratón > Touchpad (las claves 23 a 31 de la 174) y RATON.BIN
+# (RATON /TOUCHPAD graba lo que manda). Sube la base
+VERSION_TOUCHPAD = VERSION_089
+# (PUNTEROS, 22/11/2026, rama punteros) los punteros del ratón: en el núcleo
+# las 13 formas (cursores.cas), la llamada 177 y PUNTERO.INI; en el Panel de
+# control, Ratón > Puntero (PANEL.BIN). La base sube al juntarla (0.8.9: la
+# pone quien coordina); con ella, los programas que piden su puntero: bloc
+# 1.0.1, pintura 2.0.1 (sin la flecha doble dibujada: pide esta base),
+# pluma 2.0.2, correo 1.0.3 (la 1.0.2 ya estaba publicada) y navega 0.2.3 (con una base de antes, la
+# llamada 177 no hace nada y siguen yendo)
+VERSION_PUNTEROS = VERSION_089
+# (0.8.10, 24/11/2026, pentium-0810: el Termómetro del taller —la batería que
+# se relee, SMI_COUNT, Machine Check, las zonas PCI de 64 bits movidas debajo
+# de los 4 GB, el traspaso del EHCI, sin8042—, los touchpads HID sobre I2C
+# —la llamada 159—, la RTL8111/8168, el Wi-Fi de Intel 7265 (etapa 1) y el
+# eMMC y las SD por SDHCI —la llamada 160, INSTALAR en ellas—). Con
+# Usuario.VERSIÓN_TEXTO («0.8.10»). Suben base, red (rrtl.cas, RED.LOG),
+# wifi (la 7265), paquetes 1.7 (el GRUB.CFG de UEFI) y termo 1.1
+# (TERMO 1.1.1, 25/11/2026: el paquete termo, sin cambiar la base: varias
+# pruebas en el mismo arranque, la pantalla y INFORME.TXT; termo/paquete.sh)
+VERSION_0810 = '0.8.10'
+# (0.8.11, 25/11/2026, rama sin-admin: el HP Mini de la asociación con solo
+# «Biblio2», normal, y ningún administrador) la pantalla de entrada ofrece
+# crear un administrador (o hacerlo a uno con contraseña) cuando no hay
+# ninguno, en la pantalla de verdad; el último administrador no se quita ni
+# se degrada; un usuario normal pone al día lo instalado con el catálogo
+# firmado (la llamada 200, 6); lo que lanza ACTUALIZ /BANDEJA es del que ha
+# entrado; y el diagnóstico del Wi-Fi en WIFI.LOG sin «Registro=SI». Suben
+# base, paquetes 1.8, red (RED.BIN: «/OTRA» al relanzar WIFI.BIN) y wifi
+VERSION_0811 = '0.8.11'
+# (0.8.12, 25/11/2026, rama termo-fuerte, «(TERMO-FUERTE)»: el SSE en el
+# núcleo —CR4.OSFXSR y OSXMMEXCPT; FXSAVE/FXRSTOR al cambiar de tarea, con la
+# de la que sale guardada siempre: nada de un programa en los registros de
+# otro— y la carga fuerte, SSE2, del Termómetro en los demás procesadores; la
+# 224 con EBX = 8). Sube la base; con ella, termo 1.2 (termo/paquete.sh:
+# «base >= 0.8.12»)
+# (0.8.12, 25/11/2026, rama informe-disp) «Enviar informe de los dispositivos
+# que fallan» en el Administrador de dispositivos (DISPOSIT.BIN, el paquete
+# equipo 0.9.6) y la llamada 226, 8 del núcleo (la ficha del equipo del
+# SMBIOS, sin números de serie ni UUID). Sube base
+# (MÓVIL, 0.8.12, 25/11/2026, rama usb-movil: el sábado 28/11, en el mercadillo,
+# portátiles sin Wi-Fi que valga) el móvil por USB, el «Anclaje de USB» de
+# Android: RNDIS y CDC-NCM (usbmovil.cas en el núcleo, la llamada 101, y
+# rmovil.cas en RED.BIN), con la prioridad cable > móvil > Wi-Fi. Suben base
+# (el núcleo), red (RED.BIN, IPCONFIG) y wifi (REDWIFI dice «por el móvil»).
+# La red de la 0.8.12 con una base de antes sigue yendo, sin el móvil.
+# (RTL8723BS, 0.8.12, rama wifi-sdio) el Wi-Fi por SDIO de las tabletas Bay
+# Trail (el Acer One 10): la Realtek RTL8723BS en WIFI.BIN (wifi 0.8.12) y
+# ACPI.BIN (en la base) que aprende la SDIO en \SDIO.TXT; el núcleo pone en
+# marcha RED.BIN con el escritorio también en esas tabletas, e INSTALAR lleva
+# \SDIO.TXT a la raíz. (La 0.8.12 junta termo-fuerte, informe-disp, usb-movil,
+# bluetooth y wifi-sdio: docs/PENTIUM.md, «La 0.8.12».)
+# (TERMO 1.2.1, 26/11/2026, rama termo-121) el paquete termo 1.2.1 (termo/
+# paquete.sh), sin cambiar la base («base >= 0.8.12»): el ritmo de la carga
+# (el .LOG y el .CSV, de una vez por segundo tras la pantalla y la parada de
+# seguridad), el envío con el motivo de cada servidor, «Carga: LIGERA/FUERTE»
+# en grande y las lecturas de RAPL perdidas en INFORME.TXT. La carga «de
+# fondo» (Tareas.de_fondo, la 224 con EBX = 9) es del núcleo de esta rama: va
+# en la memoria del Termómetro y en la próxima base; con la 0.8.12, TERMO.BIN
+# sigue como antes (por turnos)
+# (BLUETOOTH, 25/11/2026, rama bluetooth) el Bluetooth: en el núcleo, el
+# transporte por USB (usbbt.cas: las llamadas 240 a 248), los teclados y
+# ratones Bluetooth en usbhid.cas, el sello y los secretos de BT.BIN y el
+# icono «Bluetooth» del Panel de control (solo con un adaptador); y el
+# paquete nuevo «bluetoot» (8 letras, como tailscal y accesori) 0.1: BT.BIN
+# (el servicio, la orden BT y su ventana) y BT.TXT. Pide la base con las
+# llamadas del Bluetooth: la 0.8.12 (la que sale con esta rama)
+VERSION_0812 = '0.8.12'
+VERSION_BT = VERSION_0812
+# (0.8.13, 26/11/2026, rama pentium-0813) junta hpmini-radio (WIFI.BIN mira
+# la patilla W_DISABLE# y enciende la radio sola; ACPI.BIN, en la base, pide a
+# la WMI de HP que encienda el Wi-Fi: hpradio.c), acer-instalar (INSTALAR
+# hereda «sinacpi», «registro» y «sdhci=»; \SDHCI.TXT, \SDIO.TXT y \FIRMWARE
+# de la memoria; el menú instalado con su entrada SIN ACPI), termo-121 (las
+# tareas de fondo del núcleo: la 224 con EBX = 9), paq-grupos (paquetes 1.9 y
+# la rueda en la Calculadora, el Reloj y el Wi-Fi), p4b (mover_quiebre), la
+# regla de REMOTA.LOG en \HISPA (permisos.cas) y «Dejar entrar a Claude...»
+# en Configuración > Red (PANEL.BIN); y (27/11) acer-wifi (la RTL8723BS del
+# Acer One 10: la tabla RadioA, las antenas; WIFI.BIN) y pentium-rtl8153 (la
+# red por USB de cable, CDC-ECM: usb.cas y usbmovil.cas en la base, rmovil.cas
+# en RED.BIN). Suben base, wifi y red
+VERSION_0813 = '0.8.13'
+# (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: la visita de la consola remota en el
+# núcleo (Tarea.visita: sin sello ni administrador, solo lee los registros y
+# \REMOTA, solo escribe en \REMOTA; la 202 con 2 a 5, la 158 con ECX = 1).
+# Suben base, red (el cortafuegos por la tarea) y ssh (0.9.1)
+VERSION_REMOTA_SEGURA = '0.8.13.1'
+# (0.8.14, 28/11/2026) la rama pentium-0814 junta remota-segura, paq-sigue,
+# ventana-unica y acer-tactil: la base lleva la visita de la consola remota y
+# unica.cas, y el núcleo solo da tres números (DISPOSIT /ENVIAR, VER): 0.8.14,
+# no 0.8.13.1. Suben base, red (el cortafuegos por la tarea y DESCARGAR con
+# .PAR), wifi (sin la prueba de antenas), ssh 0.9.1 y paquetes 1.9.1
+# Y los arreglos de la auditoría de Claude 1 (vuelta 1, sobre la 0.8.13): en la
+# base, P0 (una página del programa quitada a medias de una llamada: se acaba
+# el programa, no el núcleo), P7 (HORARED: el suelo de la hora, acumulado) y
+# los medios (la 66, reiniciar, solo con permiso; la 41 mira puede_lanzar);
+# en RED.BIN, P2 (O_WIFI_PONER/QUITAR, solo WIFI.BIN), P3 (UDP de más de 1472
+# octetos, fuera) y P4 (el id y el puerto del DNS y el ISS y el puerto de TCP,
+# del pozo del azar); en PAQUETES, P1 (sola, solo una carpeta con CATALOGO.FIR);
+# en SSH.BIN, P5 (-g, solo dentro de la carpeta del usuario)
+# Y (TÁCTIL 2, acer-tactil cef706b7) en la base: el descriptor de la pantalla
+# táctil en 0000h, \I2C.TXT con todas las I2C («mem=», «bateria=»), el giro con
+# el acelerómetro SMO8500, la batería bq27xxx sin ACPI y la llamada 161 (el
+# aviso en grande, solo los servicios); ACPI.BIN (lpss.c)
+VERSION_0814 = '0.8.14'
+# (0.8.15, 28/11/2026) la rama pentium-0815: los parches de la auditoría de
+# Claude 1 sobre la 0.8.14 (P8: escribir en todo el sistema y cambiar las
+# cuentas, solo con el modo administrador, la 157 con su motivo; P6: los
+# secretos de cada usuario en AJUSTES\NAVEGA, SSH y CORREO, con su dueño Y su
+# programa, y la mudanza a prueba de cortes), la API multimedia (mmreloj.cas,
+# multimedia.cas, la 250; sonido 1.1, win32 1.4), el CD de música de verdad
+# (cdrom.cas, Mi equipo, REPRODUCE /CD) y el cerrojo por líneas de la salida
+# del núcleo (consola.cas: las líneas del puerto serie ya no se mezclan).
+# Suben base, red y wifi 0.8.15, paquetes 1.9.2, ssh 0.9.2, navega 0.2.5, correo 1.0.4 (los tres,
+# con la base 0.8.15: es ella la que muda sus secretos), reproduc 1.1 y equipo 0.9.7.
+# Y en la base, la vuelta 3 de la auditoría (sobre la 0.8.14): \I2C.TXT, \SDIO.TXT y
+# \SDHCI.TXT solo de ACPI.BIN y de la unidad del sistema, y sus escrituras solo en
+# las zonas de los aparatos; el modo HID acotado; la 239 («PAQUETES», solo PAQUETES),
+# la ventana única por el sello y el portapapeles, no para la visita
+VERSION_0815 = '0.8.15'
+# (DISCOS, 29/11/2026) 0.8.16: formatear y particionar (la llamada 251 del
+# núcleo: tomar y soltar un disco, leer las tablas sin el modo administrador,
+# montar otra vez con las letras de antes); FORMATEA.BIN y PARTICIO.BIN (las
+# órdenes FORMATEAR y PARTICIONES) en la base, e INSTALAR con particiones.cas.
+# Sube equipo (0.9.8: «Formatear...» y «Particiones...» en Mi equipo)
+VERSION_0816 = '0.8.16'
 SISTEMA = [
-    ('base', VERSION_088, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, el arranque, el Panel de control y la hora por Internet', '', [
-        ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'),
+    # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
+    # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
+    # tope de 16 ventanas con su aviso; la llamada 239, los cerrojos con nombre)
+    # (0.8.15) la base: P8, P6, la API multimedia, el CD de música y el cerrojo por líneas
+    # (0.8.16) y el Bluetooth de la UART, los mandos (MANDOS.INI), el modo tableta, formatear y particionar
+    ('base', VERSION_0816, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+        ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
+        ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
+        ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
         ('USUARIOS.BIN', r'\HISPA\USUARIOS.BIN'), ('ARGON2.BIN', r'\HISPA\ARGON2.BIN'),
         ('PANEL.BIN', r'\HISPA\PANEL.BIN'), ('HORARED.BIN', r'\HISPA\HORARED.BIN'),
         ('ASISTE.BIN', r'\HISPA\ASISTE.BIN'), ('INSTALAR.BIN', r'\HISPA\INSTALAR.BIN'), ('ACPI.BIN', r'\HISPA\ACPI.BIN'),
         ('LEEME.TXT', r'\HISPA\LEEME.TXT'), ('LEEME.TXT', r'\LEEME.TXT'), ('MANUAL.TXT', r'\HISPA\MANUAL.TXT'),
         ('BOOT.IMG', r'\HISPA\BOOT.IMG'), ('CORE.IMG', r'\HISPA\CORE.IMG')]),
-    ('bloc', '1.0', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
-    ('consola', VERSION_085, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
+    # (TABLETA, 0.8.16) 1.0.2: el renglón del cursor, al núcleo (el teclado en pantalla sale para él)
+    ('bloc', '1.0.2', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
+    # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
+    ('consola', VERSION_0816, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
     # (explorador, dispositivos) el explorador de archivos, sus miniaturas y el Administrador de dispositivos
     # (REPRODUCTOR) la 0.9.3: la música (.MP3, .OGG, .FLAC, .WAV, .CUE...) se abre con el Reproductor si está
     # (0.8.8) la 0.9.4: una sola «Editar con Pintura» (Pintura 2 o, sin ella, la de la oficina)
-    ('equipo', '0.9.4', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar y las miniaturas) y el Administrador de dispositivos', 'base >= 0.8.4', [
+    # (0.8.9) 0.9.5: (COMPAT) «Comprobar compatibilidad» en el menú de un .EXE o de una carpeta
+    # (0.8.12) 0.9.6: (INFORME-DISP) «Enviar informe de los dispositivos que fallan» (DISPOSIT.BIN)
+    # (0.8.15) 0.9.7: (CD-MÚSICA) «CD de música (E:)», «CD de música (N pistas)» y dos clics, al Reproductor
+    # (DISCOS, 0.8.16) 0.9.8: «Formatear...» y «Particiones...» (con la llamada 251: pide la base 0.8.16)
+    ('equipo', '0.9.8', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0816, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
-    ('ejemplos', VERSION_085, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
+    # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
+    ('ejemplos', VERSION_0816, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
         ('PRUEBA.BIN', r'\HISPA\PRUEBA.BIN'), ('BUCLE.BIN', r'\HISPA\BUCLE.BIN'), ('MUESTRA.BIN', r'\HISPA\MUESTRA.BIN')]),
     # (ACCESORIOS, 21/11/2026) la Calculadora, el Reloj y el Mapa de caracteres,
@@ -259,43 +460,105 @@ SISTEMA = [
     # 0.8.5, «--tipo herramientas»; su .MNU dice «tipo=Accesorios»)
     # (AGENDA) la 1.1: el Reloj, con los festivos de festivos.cas (los de la
     # comunidad y los locales) y dos clics en un día abren la Agenda
-    ('accesori', '1.1', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= 0.8.4', [
+    # (0.8.13) 1.1.1: (RUEDA, rama paq-grupos) la rueda en la cinta de la Calculadora y en las vueltas del Reloj
+    # (TABLETA, 0.8.16) 1.1.2: los campos (controles.cas) dicen al núcleo dónde se escribe (el teclado en pantalla)
+    ('accesori', '1.1.2', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= 0.8.4', [
         ('CALC.BIN', r'\HISPA\CALC.BIN'), ('RELOJ.BIN', r'\HISPA\RELOJ.BIN'), ('CARACTER.BIN', r'\HISPA\CARACTER.BIN'),
         ('CALC.MNU', r'\HISPA\MENU\CALC.MNU'), ('RELOJ.MNU', r'\HISPA\MENU\RELOJ.MNU'), ('CARACTER.MNU', r'\HISPA\MENU\CARACTER.MNU'),
         ('CALC.ICP', r'\HISPA\MENU\CALC.ICP'), ('RELOJ.ICP', r'\HISPA\MENU\RELOJ.ICP'), ('CARACT.ICP', r'\HISPA\MENU\CARACT.ICP')]),
     # (PROGRAMAS) la 1.2 (sobre la 1.1, la de la revisión de seguridad): los tipos,
     # REPARA, ARCHIVOS, SUELTOS, QUITA /DEPENDIENTES y la ventana unificada
     # «Programas y actualizaciones» (PROGRAMA.BIN, con los controles: base 0.8.2)
-    ('paquetes', '1.5', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas y sin instalar, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.9) 1.6: (COMPAT) los ganchos del Asistente al instalar o actualizar win32 (PAQUETES y ACTUALIZ /BANDEJA)
+    # (0.8.10) 1.7: (SDHCI, UEFI) el «núcleo de antes» también en un GRUB.CFG con multiboot2 (lo instalado en SD/eMMC por UEFI)
+    # (0.8.11) 1.8: (SIN-ADMIN) un usuario normal pone al día lo instalado con el catálogo firmado (sin /FORZAR)
+    # (0.8.13) 1.9: (GRUPOS) los grupos («Toda la Oficina»...: INSTALA GRUPO=, la pestaña Grupos) y (RUEDA) la rueda en la ventana
+    # (PAQ-SIGUE, 28/11/2026) 1.9.1: lo bajado a medias sigue donde se cortó (BAJADAS\NOMBRE.PAR con
+    # NOMBRE.PAS: lo que mide, su SHA-256 y la serie del catálogo firmado), lo bajado y no instalado
+    # no se tira, y el SHA-256 del catálogo manda (si no cuadra, otra vez desde el principio)
+    # (VENTANA-ÚNICA) 1.9.1: dos PAQUETES a la vez, nunca (el cerrojo «PAQUETES»
+    # del núcleo, la llamada 239: el segundo espera; con una base de antes, como siempre)
+    # (0.8.14) 1.9.1 también: (AUDITORÍA P1) sola, sin /DESDE= ni ORIGEN.TXT, solo una carpeta
+    # \PAQUETES con su firma (CATALOGO.FIR); una memoria ajena sin firmar ya no manda sobre Internet
+    # (0.8.15) 1.9.2: (AUDITORÍA P8) un administrador sin el modo administrador pone al día lo
+    # firmado sin pedir nada; instalar, quitar, reparar o /FORZAR piden su contraseña (la 157)
+    ('paquetes', '1.9.2', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
-    ('red', VERSION_CORTES, 'La red: el servicio de red (RED.BIN), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_085, [
+    # (0.8.10) la RTL8111/8168 (rrtl.cas) y RED.LOG con Registro=SI
+    # (0.8.11) RED.BIN: WIFI.BIN otra vez en el mismo arranque, con «/OTRA» (WIFI.LOG sigue)
+    # (0.8.12) (MÓVIL) el móvil por USB (rmovil.cas: RNDIS y CDC-NCM; con una base de antes, sin él)
+    # (REMOTA, 26/11/2026) 0.8.12.1: el cortafuegos deja entrar al puerto 2323 (la
+    # consola remota «Dejar entrar a Claude», que solo escucha con su ventana abierta)
+    # (0.8.13) (RTL8153, rama pentium-rtl8153) los adaptadores de red por USB de cable
+    # por CDC-ECM (rmovil.cas: M_ECM; el Realtek RTL8153 en su configuración de ECM,
+    # que elige usb.cas de la base 0.8.13; con una base de antes, sin ellos)
+    # (REMOTA-SEGURA, 28/11/2026) 0.8.13.1: el cortafuegos deja entrar sin regla solo a SSHD
+    # /REMOTA con su ventana abierta (por la tarea, no por el puerto 2323): pide la base 0.8.13.1
+    # (PAQ-SIGUE, 28/11/2026) 0.8.13.1: DESCARGAR escribe lo que llega en NOMBRE.PAR desde el
+    # principio (si se le acaba, lo bajado sigue ahí), no deja bajar lo mismo dos veces a la vez
+    # (acaba con 5), cuenta los intentos sin avanzar y dice «Sigue donde se cortó (N MB de M MB)»
+    # (0.8.14) red 0.8.14 (pide la base 0.8.14): lo de las dos ramas y (AUDITORÍA P2, P3, P4)
+    # O_WIFI_PONER/QUITAR solo de WIFI.BIN, los UDP de más de 1472 fuera y el DNS y TCP del azar
+    # (0.8.15) RED.BIN: cada línea del puerto serie, de una vez (no en tres llamadas: se colaba lo de otro)
+    ('red', VERSION_0815, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
-    ('ssh', VERSION_087, 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda)', 'base >= ' + VERSION_087 + ', red >= 0.8.4', [
-        ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN')]),
-    ('tailscal', VERSION_087, 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
+    # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
+    # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
+    # ssh/remota.c), con su acceso en el menú Inicio y en el tapiz (REMOTA.MNU); pide
+    # la red 0.8.12.1 (el cortafuegos deja el 2323)
+    # (REMOTA-SEGURA, 28/11/2026) 0.9.1: la huella grande, siempre la contraseña de un
+    # administrador, la visita con permisos acotados (C:\REMOTA), «Echar» acaba lo suyo y
+    # los fallos seguidos y por origen; pide la base y la red 0.8.13.1 (al juntarlo en la
+    # 0.8.14, la base y la red 0.8.14)
+    # (0.8.14) 0.9.1 también: (AUDITORÍA P5) «SSH -g» solo graba en la carpeta del usuario
+    # (0.8.15) 0.9.2: (AUDITORÍA P6) la llave y los servidores conocidos de SSH, en
+    # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
+    ('ssh', '0.9.2', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
+        ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
+    ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
     # (WIFI) el Wi-Fi (castel/nucleo32/wifi/, docs/PENTIUM.md «El Wi-Fi»); el microcódigo, con su licencia
-    ('wifi', VERSION_CORTES, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225 y Atheros AR9285), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.10) (INTEL) la Intel 7265, etapa 1: encuentra las redes (sin el firmware de Intel, que no va en el paquete)
+    # (0.8.11) (SIN-ADMIN) el diagnóstico en WIFI.LOG sin Registro=SI, y la ventana dice dónde está
+    # (0.8.12) (MÓVIL) la ventana dice «la red va por el móvil por USB»
+    # (0.8.13) (HPMINI-RADIO) la radio apagada por la patilla W_DISABLE#: la mira cada segundo y enciende sola; la tecla del Wi-Fi
+    # (0.8.13) (ACER-WIFI) la RTL8723BS del Acer One 10 ya oye: la tabla RadioA con sus condiciones, las antenas
+    # del EFUSE y la prueba de antenas al encender; WIFI.LOG con la antena y la recepción; \SDIO.TXT también de C:
+    # (0.8.14) (ACER-TÁCTIL) sin la prueba de las 6 maneras de la antena al encender la RTL8723BS
+    # (no oía nada en ninguna y retrasaba el arranque 6 s): la antena 0, como Linux
+    # (0.8.15) (AUDITORÍA V3) \SDIO.TXT solo de la unidad del sistema; la controladora, en la zona de
+    # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
+    ('wifi', VERSION_0816, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
-    ('sonido', '1.0', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
+    # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
+    # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)
+    ('bluetoot', '0.2', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+     'base >= ' + VERSION_BT, [
+        ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
+    # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
+    # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)
+    ('sonido', '1.1', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
      'base >= ' + VERSION_SONIDO, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV')]),
     # (OFICINA2) hvprun 0.10: la rueda, Alt+letra, los títulos largos (con más
     # de 63 letras el núcleo no hacía la ventana), el módulo en la unidad del
     # sistema y la carpeta de los documentos (castel/nucleo32/hvprun/poficina.inc)
-    ('hvprun', '0.10', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
+    # (0.8.13) 0.10.1: el guardar seguro de la 0.9.31 (api.inc 98 a 102, ventanas/guardar.inc y
+    # hvprun/pguardar.inc): los .HVP de la oficina 1.1.1 guardan por ahí
+    ('hvprun', '0.10.1', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
         ('HVPRUN.BIN', r'\HISPA\HVPRUN.BIN')]),
     # (OFICINA2) la oficina 1.1: con Datos, el Lector, Publicaciones y
     # Presentaciones, y los tipos de letra en todos sus tamaños (TIPOS12/24/32)
-    ('oficina', '1.1', 'La oficina de Hispa-386: Pluma, Cuentas, Facturas, Datos, Presentaciones, Publicaciones y Lector', 'hvprun >= 0.10', [
+    # (0.8.13) 1.1.1: los .HVP de Hispa-DOS 0.9.31 (el guardar seguro): piden hvprun 0.10.1
+    ('oficina', '1.1.1', 'La oficina de Hispa-386: Pluma, Cuentas, Facturas, Datos, Presentaciones, Publicaciones y Lector', 'hvprun >= 0.10.1', [
         ('FACTURAS.HVP', r'\OFICINA\FACTURAS.HVP'), ('PLUMA.HVP', r'\OFICINA\PLUMA.HVP'),
         ('CUENTAS.HVP', r'\OFICINA\CUENTAS.HVP'), ('MIRADOR.HVP', r'\OFICINA\MIRADOR.HVP'),
         ('DATOS.HVP', r'\OFICINA\DATOS.HVP'), ('LECTOR.HVP', r'\OFICINA\LECTOR.HVP'),
@@ -309,7 +572,7 @@ SISTEMA = [
     # Hispa-386, en HVPRUN) y sigue siendo del sistema. Pide base 0.8.6 (la
     # llamada 172, el fondo de escritorio). Con ella, el menú (PINTURA.MNU,
     # tipo=Multimedia) y Mi equipo («Editar con Pintura», los .PCX) la usan
-    ('pintura', '2.0', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= 0.8.6', [
+    ('pintura', '2.0.1', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_PUNTEROS, [
         ('PINTURA.BIN', r'\HISPA\PINTURA.BIN'), ('PINTURA.TXT', r'\HISPA\PINTURA.TXT'),
         ('PINTURA.MNU', r'\HISPA\MENU\PINTURA.MNU'), ('PINTURA.ICP', r'\HISPA\MENU\PINTURA.ICP')]),
     # [WIN32] los programas de Windows de 32 bits y DirectX (docs/pentium/WIN32.md)
@@ -321,7 +584,12 @@ SISTEMA = [
     # (HL, 22/11/2026) win32 1.3: lo que pedía Half-Life 1 (las DLL donde las
     # busca Windows, WSOCK32 por número, mmio, el mezclador, WININET, la
     # seguridad de ADVAPI32...; WIN32 COMPRUEBA /CON y /MAQUINA). Los mismos archivos
-    ('win32', '1.3', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido y CD), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
+    # (MULTIMEDIA) win32 1.4: la API multimedia (docs/MULTIMEDIA.md): la hora de
+    # los sucesos (GetMessageTime, DirectInput), DirectSound por lo que suena,
+    # Flip y WaitForVerticalBlank en el refresco, Sleep fino con
+    # timeBeginPeriod y los mandos USB. Con una base de antes (sin la 250) hace
+    # lo de siempre
+    ('win32', '1.4', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -475,6 +743,8 @@ def catalogo(carpeta):
     # estas líneas
     hay = {x.split()[0][len('paquete='):] for x in filas if x.startswith('paquete=')}
     filas += ['sistema=%s' % n for n in sorted(DEL_SISTEMA) if n in hay]
+    # (GRUPOS) y los grupos (un PAQUETES de antes de la 1.9 no los mira)
+    filas += lineas_grupos(hay)
     with open(os.path.join(carpeta, 'CATALOGO.TXT'), 'wb') as f:
         f.write(a437(MAGIA_CATALOGO) + b'\r\n')
         for x in filas:
@@ -498,8 +768,12 @@ def busca(nombre, carpetas):
 NAVEGA_RECURSOS = ['DEFAULT.CSS', 'QUIRKS.CSS', 'ADBLOCK.CSS', 'INTERNAL.CSS', 'MESSAGES', 'BROTLI.DIC', 'INICIO.HTM']
 NAVEGA_FUENTES = ['SANS.TTF', 'SANSN.TTF', 'SERIF.TTF', 'SERIFN.TTF', 'MONO.TTF', 'MONON.TTF']
 OPCIONALES = [
-    ('navega', '0.2.2', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
-     'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
+    # (0.8.13) 0.2.4: lo de la auditoría de los Navegadores de la 0.9.31 (w32/surf y w32/navega tal
+    # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
+    # (0.8.15) 0.2.5: (AUDITORÍA P6) las galletas, NAVEGA2.ALM y SURFJS.LOG en
+    # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
+    ('navega', '0.2.5', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
      + [('NAVEGA/RECURSOS/' + n, '\\HISPA\\NAVEGA\\RECURSOS\\' + n) for n in NAVEGA_RECURSOS]
@@ -507,7 +781,8 @@ OPCIONALES = [
      + [('NAVEGA.MNU', r'\HISPA\MENU\NAVEGA.MNU'), ('NAVEGA.ICP', r'\HISPA\MENU\NAVEGA.ICP')]),
     # (ESCUDO) el antivirus (castel/nucleo32/escudo/paquete.sh). Sus firmas, aparte
     # (los paquetes «escbase», «escmes» y «escdia», que hace tools/escudo_firmas.py)
-    ('escudo', '0.2.1', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
+    # (0.8.10) 0.2.2: sin la lista de paquetes, otra vez a los 10 s, y el aviso en corto (el HP Mini)
+    ('escudo', '0.2.2', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
      'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
         ('ESCUDO.BIN', r'\HISPA\ESCUDO.BIN'), ('ESCUDO/LEEME.TXT', r'\HISPA\ESCUDO\LEEME.TXT'),
         ('MENU/ESCUDO.MNU', r'\HISPA\MENU\ESCUDO.MNU'), ('MENU/ESCUDO.ICP', r'\HISPA\MENU\ESCUDO.ICP')]),
@@ -521,7 +796,8 @@ OPCIONALES = [
     # tipo «oficina»): con él instalado, el menú y Mi equipo lo usan en lugar del Pluma de Hispa-386
     # (0.8.8) la 2.0.1: la misma Pluma con la biblioteca común de la oficina de
     # Cuentas 2 y Pintura 2 (memchr, strrchr, F11 y F12, las imágenes TGA)
-    ('pluma', '2.0.1', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
+    # (TABLETA, 0.8.16) 2.0.3: el corrector común (oficina/comun/orto_usuario.c: las palabras propias, las mismas que el teclado en pantalla)
+    ('pluma', '2.0.3', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
      'base >= 0.8.3', [
         ('PLUMA.BIN', r'\HISPA\PLUMA.BIN'), ('PLUMA/LEEME.TXT', r'\HISPA\PLUMA\LEEME.TXT'),
         ('PLUMA/DICCIO.DAT', r'\HISPA\PLUMA\DICCIO.DAT'),
@@ -548,7 +824,8 @@ OPCIONALES = [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
-    ('reproduc', '1.0', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
+    # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
+    ('reproduc', '1.1', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
      'base >= ' + VERSION_087 + ', sonido >= 1.0', [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
@@ -558,14 +835,38 @@ OPCIONALES = [
       for j in ('BLOQUES', 'ROMPEMUR', 'PINBALL', 'CULEBRA', 'MINAS', 'SOLITARI', 'TRAGABOL', 'ALMACEN')
       for o, d, e in (('BIN', 'JUEGOS', 'BIN'), ('', 'MENU', 'MNU'), ('', 'MENU', 'ICP'))]
      + [('JUEGOS.TXT', r'\HISPA\JUEGOS\LEEME.TXT')]),
+    # (CONSOLAS) Hispa-Nes, Hispa-System e Hispa-Spectrum (castel/nucleo32/consolas/paquete.sh; tipo
+    # «juegos»): los emuladores, en C, con sus cartuchos nuestros en \HISPA\JUEGOS\NES y SMS y los
+    # programas de prueba del Spectrum en \HISPA\JUEGOS\ZX. NINGUNA ROM del Spectrum (las pone el usuario).
+    # Los mandos, por la 250, 5 (base 0.8.15; sin ella, solo el teclado)
+    ('consolas', '1.0', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
+     'base >= 0.8.4',
+     [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
+      for j in ('HISPANES', 'HISPASMS', 'HISPAZX')
+      for o, d, e in (('BIN', 'JUEGOS', 'BIN'), ('', 'MENU', 'MNU'), ('', 'MENU', 'ICP'))]
+     + [('BIN/NES/' + r, '\\HISPA\\JUEGOS\\NES\\' + r) for r in ('HISPA1.NES', 'MANDOS.NES')]
+     + [('BIN/SMS/' + r, '\\HISPA\\JUEGOS\\SMS\\' + r) for r in ('BUZO.SMS', 'MANDOS.SMS')]
+     + [('BIN/ZX/' + r, '\\HISPA\\JUEGOS\\ZX\\' + r) for r in ('PRUEBA48.Z80', 'PRUEB128.Z80')]
+     + [('CONSOLAS.TXT', r'\HISPA\JUEGOS\CONSOLAS.TXT')]),
     # (CORREO) Correo, el cliente de correo (castel/nucleo32/correo/paquete.sh; tipo «internet»). El
     # secreto de \HISPA\CORREO y el STARTTLS llegan con el base y el tls de la 0.8.7
     # (PARPADEO) 1.0.1: sin parpadeo (el lienzo propio, un vuelco; nada por el ratón que solo pasa); comprim y mirador 1.0.1, tampoco repintan por él
     # (CORREO) 1.0.2: dos clics (o Intro) en la lista, el mensaje a toda la ventana, con sus botones; Esc vuelve
-    ('correo', '1.0.2', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
-     'base >= ' + VERSION_087 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
+    # (PUNTEROS, 0.8.9) 1.0.3: pide su puntero (la mano en los enlaces, la «I» al escribir; la llamada 177)
+    # (0.8.15) 1.0.4: (AUDITORÍA P6) con usuarios, en X:\USUARIOS\<c>\AJUSTES\CORREO (su dueño Y
+    # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
+    ('correo', '1.0.4', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),
+    # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le
+    # falta a un programa de Windows, el informe (con permiso), el aviso al cambiar win32 y los componentes
+    # de Microsoft (la lista REDIST.LST: se bajan de Microsoft, no van aquí)
+    ('compat', '1.0', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+     'base >= 0.8.4, win32 >= 1.0', [
+        ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
+        ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
+        ('COMPAT.MNU', r'\HISPA\MENU\COMPAT.MNU'), ('COMPAT.ICP', r'\HISPA\MENU\COMPAT.ICP')]),
 ]
 
 # (0.8.6) los que el catálogo marca del sistema («sistema=nombre»): los que
@@ -804,6 +1105,17 @@ def principal(a):
         return 0
     if orden == 'linea':
         sys.stdout.buffer.write(linea_catalogo(a[2]) + b'\r\n')
+        return 0
+    if orden == 'grupos':
+        if len(a) > 2:
+            hay = set()
+            for n in sorted(os.listdir(a[2])):
+                if n.upper().endswith('.HPQ'):
+                    hay.add(lee_paquete(os.path.join(a[2], n))[0]['nombre'])
+        else:
+            hay = {n for _, _, _, l in GRUPOS for n in l}
+        for x in lineas_grupos(hay):
+            print(x)
         return 0
     if orden == 'tipos':
         for c, n in TIPOS:

@@ -22,6 +22,7 @@
 #include "surf.h"
 
 char surf_carpeta[260];
+char surf_datos[260];                  /* (AUDITORÍA P6) */
 
 static nserror a_mkpath(char **str, size_t *size, size_t nelm, va_list ap) {
   return vsnstrjoin(str, size, '\\', nelm, ap);
