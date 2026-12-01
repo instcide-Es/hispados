@@ -62,6 +62,9 @@ class Disco:
         self.tocando = None
         self.pausa = None
         self.acabado = False
+        # el reloj del lector (lo que avanza lo que toca): el de verdad; la
+        # prueba que lleva su propio tiempo (hspcd_sim.py) pone el suyo
+        self.reloj = time.monotonic
         self.cerrojo = threading.Lock()
 
 
@@ -86,7 +89,7 @@ def posicion(d):
     """(estado de sonido, lba actual) de la reproducción simulada"""
     if d.tocando:
         desde, hasta, t0 = d.tocando
-        lba = desde + int((time.monotonic() - t0) * 75)
+        lba = desde + int((d.reloj() - t0) * 75)
         if lba >= hasta:
             d.tocando = None
             d.acabado = True
@@ -246,7 +249,7 @@ def orden_scsi(d, cdb, datos_salida, reg):
             falla(5, 0x21)
         d.pausa = None
         d.acabado = False
-        d.tocando = (desde, hasta, time.monotonic()) if hasta > desde else None
+        d.tocando = (desde, hasta, d.reloj()) if hasta > desde else None
         return b''
     if op == 0x4B:
         reanuda = cdb[8] & 1
@@ -256,7 +259,7 @@ def orden_scsi(d, cdb, datos_salida, reg):
                 falla(5, 0x2C)
             lba, hasta = d.pausa
             d.pausa = None
-            d.tocando = (lba, hasta, time.monotonic())
+            d.tocando = (lba, hasta, d.reloj())
         else:
             if not d.tocando:
                 falla(5, 0x2C)

@@ -13,6 +13,16 @@
 # Hispa-Pentium. El núcleo de verdad no está: las letras las da la AX=3369h
 # simulada (el CD es la R:).
 #
+# EL TIEMPO ES DE LA PRUEBA. El reloj de la BIOS (0:46Ch), por el que HSPCD
+# guarda la tabla dos segundos y mide sus plazos, y el reloj del lector (por
+# dónde va lo que toca) los lleva vm.pasa(segundos); no el reloj de verdad.
+# La vCPU solo corre mientras dura cada llamada: con la IRQ 0 del PIT de KVM,
+# tras un time.sleep(1) al huésped le llegaban uno o dos tics, no los que
+# tocaban (cada tic sale tras el EOI del anterior y solo con la vCPU en
+# marcha), según planificara el anfitrión: «han pasado dos segundos» era
+# verdad unas pasadas sí y otras no, y la prueba fallaba a ratos. Aquí la
+# IRQ 0 va enmascarada y cada pasada es igual que la anterior.
+#
 # Sirve para cazar los fallos del ensamblador (registros, pila, la forma de
 # los bloques de MSCDEX); NO demuestra que un lector de verdad se porte como
 # el modelo: eso, en el ASUS.
@@ -21,7 +31,6 @@
 import os
 import struct
 import sys
-import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
@@ -56,6 +65,7 @@ class Atapi:
         self.dentro = b''               # lo que el lector da (datos)
         self.fuera = bytearray()        # lo que recibe (paquete o datos)
         self.espera = None              # 'paquete' o ('datos', cdb, n)
+        self.aviso = None               # «atención» pendiente (disco cambiado)
         self.limite = 0
         self.r[4], self.r[5] = 0x14, 0xEB
 
@@ -84,8 +94,16 @@ class Atapi:
         self.r[2] = 2
         self.estado = 0x58
 
+    def disco_cambiado(self):
+        """Otro disco en la bandeja: el lector contesta «atención» (06/28)
+        a la primera orden que no sea INQUIRY ni REQUEST SENSE."""
+        self.aviso = (6, 0x28, 0)
+
     def orden(self, cdb, salida=b''):
         try:
+            if self.aviso and cdb[0] not in (0x03, 0x12):
+                aviso, self.aviso = self.aviso, None
+                raise L.Orden(aviso)
             r = L.orden_scsi(self.d, bytearray(cdb), salida, self.reg) or b''
         except L.Orden as e:
             self.d.sentido = e.args[0]
@@ -169,6 +187,25 @@ class Atapi:
 
 
 class VM(Y.VM):
+    def __init__(self):
+        super().__init__()
+        # el reloj es de la prueba: la IRQ 0 enmascarada (mov al, F9h; out
+        # 21h, al; out EFh, al) y 0:46Ch lo mueve pasa()
+        self.wmem(0x50500, bytes.fromhex('b0f9 e621 e6ef'))
+        self.set_state(0x5000, 0x0500, 0x5000, 0xFF00)
+        self.go({0xEF})
+        self.ahora = 0.0
+        self.tic0 = struct.unpack('<I', self.rmem(0x46C, 4))[0]
+
+    def tics(self):
+        return struct.unpack('<I', self.rmem(0x46C, 4))[0]
+
+    def pasa(self, segundos):
+        """Pasan «segundos»: el reloj de la BIOS (18,2 tics por segundo) y
+        el del lector."""
+        self.ahora += segundos
+        self.wmem(0x46C, struct.pack('<I', (self.tic0 + int(self.ahora * 1193182 / 65536)) & 0xFFFFFFFF))
+
     def servicio(self, n, r, s):
         if n == 0x21:
             pila = self.seg(s, 'ss') * 16 + (r[Y.ROFF['sp']] & 0xFFFF)
@@ -294,6 +331,7 @@ def main():
     def reg(t):
         registro.append(t)
     vm = VM()
+    disco.reloj = lambda: vm.ahora
     vm.chip = Atapi(disco, reg)
     vm.carga(sys_)
     print('HSPCD con un CD de música simulado%s:' % (' (un lector sin la clase CD-DA)' if sin_cdda else ''))
@@ -330,19 +368,20 @@ def main():
         est, b = ioctl_in(vm, bytes([11, n]) + bytes(5))
         bien &= est == 0x0100 and b[2:6] == rb(lba) and b[6] & 0x40 == 0
     comprueba(bien, 'IOCTL 11 (cada pista): su principio en Red Book y de sonido (el bit 6 del control a 0)')
+    # la tabla se guarda dos segundos (36 tics del reloj de la BIOS): dentro
+    # del plazo sale de la memoria, sin preguntar al lector; pasado, se relee
     disco.pistas_datos = {3}
-    vm.wmem(0, vm.rmem(0, 0))
-    time.sleep(0.1)
-    for _ in range(3):
-        est, b = ioctl_in(vm, bytes([11, 3]) + bytes(5))
-        if b[6] & 0x40:
-            break
-        vm.chip.d.pistas = disco.pistas
-        # (la tabla está en la caché de HSPCD dos segundos: se espera)
-        time.sleep(1)
-        vm.int2f(0x1500)
-    comprueba(b[6] & 0x40 != 0, 'IOCTL 11 de una pista de datos (control 4): el bit 6 (datos) puesto (%02X)' % b[6])
+    n = len(registro)
+    vm.pasa(1.5)
+    est, b = ioctl_in(vm, bytes([11, 3]) + bytes(5))
+    comprueba(est == 0x0100 and b[6] & 0x40 == 0 and len(registro) == n,
+              'la tabla guardada vale dos segundos: al segundo y medio, la de antes y sin una orden al lector (%02X, %d órdenes)' % (b[6], len(registro) - n))
+    vm.pasa(0.6)
+    est, b = ioctl_in(vm, bytes([11, 3]) + bytes(5))
+    comprueba(b[6] & 0x40 != 0 and sum(t.startswith('READ TOC') for t in registro[n:]) == 1,
+              'IOCTL 11 de una pista de datos (control 4), pasados los dos segundos: se relee y el bit 6 (datos) puesto (%02X)' % b[6])
     disco.pistas_datos = set()
+    vm.pasa(2.1)
     est, b = ioctl_in(vm, bytes([11, 9]) + bytes(5))
     comprueba(est & 0x8000 != 0, 'IOCTL 11 de una pista que no está: error (%04X)' % est)
     est, b = ioctl_in(vm, bytes([6]) + bytes(4))
@@ -383,10 +422,10 @@ def main():
     est = struct.unpack('<H', r[3:5])[0]
     comprueba(est == 0x0300 and 'PLAY AUDIO desde=%d hasta=%d' % (p2, p3) in registro,
               'PLAY AUDIO (la pista 2 entera, en Red Book): PLAY AUDIO MSF y el bit de ocupado (%04X; %s)' % (est, registro[:1]))
-    time.sleep(1.2)
+    vm.pasa(1.2)
     est, b = ioctl_in(vm, bytes([12]) + bytes(10))
-    comprueba(est == 0x0300 and b[2] == 0x02 and b[3] == 0x01 and b[1] == 0x01 and 1 <= b[5] <= 2 and b[9] in ((p2 + 150) // 75 + 1, (p2 + 150) // 75 + 2),
-              'IOCTL 12 (el canal Q): la pista 2 (BCD), índice 1, sonido, ~1 s de la pista y del disco (%s)' % b.hex())
+    comprueba(est == 0x0300 and b[2] == 0x02 and b[3] == 0x01 and b[1] == 0x01 and b[4:7] == bytes([0, 1, 15]) and b[8:11] == rb(p2 + 90)[2::-1],
+              'IOCTL 12 (el canal Q): la pista 2 (BCD), índice 1, sonido, a 1,2 s (00:01:15) de la pista y lo suyo del disco (%s)' % b.hex())
     r = vm.mscdex(133, {}, largo=0x0D)
     est = struct.unpack('<H', r[3:5])[0]
     est2, b = ioctl_in(vm, bytes([15]) + bytes(10))
