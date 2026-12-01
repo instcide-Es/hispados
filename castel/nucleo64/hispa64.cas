@@ -82,6 +82,7 @@ módulo Hispa64
     importar Informe64                  ; [h64-real] el informe de los dispositivos
     importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Nvidia64, Ip64, Tcp64, Red64, PrRed64
     importar Estado64
+    importar Candados64                 ; [0.14.1] («prueba=candadoviejo»)
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
 
     constante VERSIÓN = "0.14"
@@ -1275,6 +1276,7 @@ módulo Hispa64
         Procesos.traza_señales := tiene("traza=senales")   ; [0.14.1] las señales y cómo acaba cada programa
         Estado64.con_hilos := tiene("traza=hilos")          ; [0.14.1] con «estado=N», lo que hace cada hilo
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)
+        Candados64.cuenta_vieja := tiene("prueba=candadoviejo")  ; [0.14.1] la cuenta de los candados, como antes (para ver el fallo)
         Procesos.señal_vieja := tiene("prueba=senalvieja")  ; [0.14.1] «interrumpido» puede desdecirse, como antes (para ver el fallo)
         valor_de("ip=", dirección(v[0]))
         valor_de("hosts=", dirección(h[0]))

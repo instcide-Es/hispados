@@ -125,8 +125,25 @@ módulo Candados64
         n_candados := n_candados + 1
     fin
 
+    ; ([0.14.1] el sitio libre, sin dueño: al_soltar miraba solo el dueño y la
+    ; clase, y un sitio ya libre con el dueño de antes —la dirección de un
+    ; Abierto que se vuelve a usar— contaba otra vez: n_candados bajaba de más,
+    ; llegaba a 0 con candados puestos, y con 0 al_soltar no mira nada: el
+    ; flock de lo que se cerraba después se quedaba puesto sin dueño. Así
+    ; fallaba el arranque del Navegador 1 de cada 150 veces: «Another process
+    ; has been starting on this profile for too long», sección 53)
+    público variable cuenta_vieja: bool         ; «prueba=candadoviejo»: como antes (para ver el fallo con MCANDADOS)
+
     función quita_en(i: nat32)
+        si cuenta_vieja entonces
+            tabla[i].nodo := 0
+            n_candados := n_candados - 1
+            devolver
+        fin
+        si tabla[i].nodo = 0 entonces devolver fin
         tabla[i].nodo := 0
+        tabla[i].dueño := 0
+        tabla[i].ofd := 0
         n_candados := n_candados - 1
     fin
 
@@ -410,12 +427,13 @@ módulo Candados64
         variable i: nat32
         variable b: nat64
         variable quitado: bool
-        si n_candados = 0 entonces devolver fin
+        ; (sin el atajo de «si no hay ninguno»: se mira la tabla siempre; 256 sitios)
+        si cuenta_vieja y n_candados = 0 entonces devolver fin
         quitado := falso
         b := toma(dirección(cerrojo))
         i := 0
         mientras i < MAX_CANDADOS hacer
-            si (tabla[i].ofd = 1 o tabla[i].ofd = 2) y tabla[i].dueño = abv entonces
+            si (cuenta_vieja o tabla[i].nodo <> 0) y (tabla[i].ofd = 1 o tabla[i].ofd = 2) y tabla[i].dueño = abv entonces
                 quita_en(i)
                 quitado := cierto
             fin

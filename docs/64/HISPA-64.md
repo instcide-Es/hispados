@@ -10615,8 +10615,8 @@ Y tres cosas que salieron por el camino:
   estado, su llamada al sistema y sus argumentos, sus señales pendientes y
   bloqueadas).
 
-**Quien lo vigila**: MSENALES en cada arranque con pruebas (la carrera,
-180.000 señales, estático y dinámico); y `aguante.py soak` arranca siempre
+**Quien lo vigila**: MSENALES y MCANDADOS en cada arranque con pruebas (la
+carrera, 180.000 señales, estático y dinámico; el `flock` sin dueño); y `aguante.py soak` arranca siempre
 con «traza=senales» y da por malo **cualquier programa cerrado por una señal
 y cualquiera del Navegador que acabe con un código que no sea 0** (el 127 de
 los hijos del Hub es normal), lo note o no algún paso (`mal_acabados`).
@@ -10633,6 +10633,38 @@ y que sería mejor entregar la señal a un hilo concreto al mandarla (es una
 mejora —menos despertares de más— pero no quita la carrera: en Linux la señal
 del proceso también está en una cola común y se la lleva cualquiera; lo que
 lo hace correcto allí es lo mismo que aquí ahora).
+
+### Y el Navegador que no arrancaba: un `flock` que se quedaba puesto sin dueño
+
+Con el arreglo de arriba, los aguantes ya no vieron al Navegador cerrarse
+solo; pero «traza=senales» enseñó otro fallo, más raro (3 arranques de unos
+600, también con el núcleo de antes), que la prueba de aguante apuntaba como
+«la ventana del Navegador no llega»: el Hub nuevo espera 40 s y acaba con el
+código 1 diciendo **«Another process has been starting on this profile for
+too long»**. Ladybird guarda el arranque de cada perfil con un
+`flock(LOCK_EX | LOCK_NB)` sobre `startup.lock`, y alguien lo tenía puesto...
+sin que hubiera nadie: ni otro Hub ni ningún archivo abierto de más
+(`abiertos=1` en Estado64, como siempre). El candado estaba en la tabla del
+núcleo **sin dueño**.
+
+**La causa** (`Candados64`): al soltarse un «abierto» se quitan sus candados
+de `flock` y OFD (`al_soltar`), buscando en la tabla por el dueño (la
+dirección del «abierto») y la clase... **sin mirar si el sitio estaba en
+uso**. Un sitio ya libre conservaba el dueño de antes; cuando otro «abierto»
+nacía en la misma dirección de memoria y se cerraba, ese sitio libre contaba
+otra vez y **la cuenta de candados bajaba de más**. Con la cuenta a 0 y
+candados puestos, `al_soltar` salía por su atajo («no hay ninguno») y **el
+candado de lo que se cerraba después se quedaba puesto para siempre** (hasta
+que otro «abierto» caía en la misma dirección y se lo llevaba: por eso se
+arreglaba solo al cabo de uno o dos intentos). Ahora un sitio libre no tiene
+dueño ni clase, `al_soltar` solo mira los sitios en uso y ya no tiene atajo.
+
+**La prueba** (MCANDADOS, una más: 50): uno con su `flock` y otro abierto del
+mismo archivo sin él; varios más con el suyo, cerrados en un orden y en otro
+(400 veces); cerrado el primero, el otro tiene que poder poner el suyo sin
+esperar. Con la cuenta como antes
+(**«prueba=candadoviejo»**): «MAL: flock: lo abierto que se cierra no deja su
+candado puesto»; con el arreglo, bien. En Linux, bien.
 
 ### La hora se iba al suspender: segundos enteros del CMOS, sumados cada vez
 
