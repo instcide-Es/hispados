@@ -473,6 +473,251 @@ static void manda_ip(const o8 *destino_mac, const o8 *ip_d, int proto, const o8 
 	ap_datos(destino_mac, ap_mac, 0x0800, p, 20 + n, s.paso == 4);
 }
 
+/* ---- (WIFI-TCP) un servidor HTTP de mentira en el punto de acceso ----
+ * Para probar una descarga LARGA por el Wi-Fi (decenas de megas: lo que
+ * nunca se había probado y lo que falla en el Acer One 10 con las firmas
+ * del Escudo): 192.168.77.1:80 contesta a «GET /b/OCTETOS[/r/RAFAGA][/p/N]»
+ * con OCTETOS que salen de su posición (sim_tcp_octeto), por TCP de verdad
+ * (ventana, ACK repetidos y vuelta atrás, plazo, ventana cerrada), una sola
+ * conexión a la vez. RAFAGA: tramas seguidas por vuelta del servicio (como
+ * un punto de acceso de verdad, que manda decenas mientras el servicio hace
+ * otra cosa; sin él, las que caben en la cola); N: una de cada N se pierde
+ * por el aire. */
+d32 sim_tcp_servidos, sim_tcp_segmentos, sim_tcp_atras, sim_tcp_perdidos;
+static struct {
+	int estado;		/* 0 nada; 1 con el SYN; 2 mandando; 3 con el FIN mandado */
+	o8 mac[6], ip[4];
+	p16 puerto;
+	d32 iss, una, nxt, rcv, fin;	/* fin: el número tras el último octeto */
+	d32 ventana, t_avance, cuenta;
+	int dup, rafaga, pierde;
+	char cab[160];
+	d32 cab_n, total;
+	char pet[200];
+	int pet_n;
+} tc;
+
+o8 sim_tcp_octeto(d32 i)
+{
+	return (o8)((i * 31u) ^ (i >> 8) ^ (i >> 16) ^ (i >> 24));
+}
+
+static void vacia_cola(void);
+
+static void tcp_manda(int senal, d32 seq, d32 desde, int n)
+{
+	static o8 g[1500];
+	o8 ps[12];
+	d32 x;
+	int i;
+
+	memset(g, 0, 20);
+	g[0] = 0; g[1] = 80;
+	g[2] = tc.puerto >> 8; g[3] = tc.puerto;
+	g[4] = seq >> 24; g[5] = seq >> 16; g[6] = seq >> 8; g[7] = seq;
+	g[8] = tc.rcv >> 24; g[9] = tc.rcv >> 16; g[10] = tc.rcv >> 8; g[11] = tc.rcv;
+	g[12] = 0x50; g[13] = senal;
+	g[14] = 0x20; g[15] = 0;		/* nuestra ventana: 8192 */
+	for (i = 0; i < n; i++) {
+		d32 o = desde + i;
+		g[20 + i] = o < tc.cab_n ? (o8)tc.cab[o] : sim_tcp_octeto(o - tc.cab_n);
+	}
+	memcpy(ps, ip_ap, 4);
+	memcpy(ps + 4, tc.ip, 4);
+	ps[8] = 0; ps[9] = 6; ps[10] = (20 + n) >> 8; ps[11] = 20 + n;
+	x = (p16)~suma(ps, 12, 0);
+	x = suma(g, 20 + n, x);
+	g[16] = x >> 8; g[17] = x;
+	manda_ip(tc.mac, tc.ip, 6, g, 20 + n);
+}
+
+static d32 numero(const char **q)
+{
+	d32 v = 0;
+	while (**q >= '0' && **q <= '9')
+		v = v * 10 + (d32)(*(*q)++ - '0');
+	return v;
+}
+
+static void tcp_peticion(void)
+{
+	const char *q = tc.pet;
+	char *c = tc.cab;
+	static const char a[] = "HTTP/1.1 200 OK\r\nServer: punto de acceso de mentira\r\nContent-Type: application/octet-stream\r\nConnection: close\r\nContent-Length: ";
+	char num[12];
+	int k = 0, i;
+	d32 v;
+
+	tc.total = 0;
+	tc.rafaga = tc.pierde = 0;
+	if (memcmp(q, "GET /b/", 7) == 0) {
+		q += 7;
+		tc.total = numero(&q);
+		while (*q == '/') {
+			if (q[1] == 'r' && q[2] == '/') { q += 3; tc.rafaga = numero(&q); }
+			else if (q[1] == 'p' && q[2] == '/') { q += 3; tc.pierde = numero(&q); }
+			else break;
+		}
+	}
+	memcpy(c, a, sizeof a - 1);
+	c += sizeof a - 1;
+	v = tc.total;
+	do { num[k++] = '0' + v % 10; v /= 10; } while (v);
+	for (i = k - 1; i >= 0; i--)
+		*c++ = num[i];
+	memcpy(c, "\r\n\r\n", 4);
+	c += 4;
+	tc.cab_n = c - tc.cab;
+	tc.fin = tc.iss + 1 + tc.cab_n + tc.total;
+	tc.estado = 2;
+	tc.t_avance = hl_jiffies();
+	tc.dup = 0;
+	tc.cuenta = 0;
+	sim_tcp_servidos = sim_tcp_segmentos = sim_tcp_atras = sim_tcp_perdidos = 0;
+	hl_log(2, "SIM: tcp: piden %u octetos (ráfagas de %d tramas; se pierde una de cada %d)\n", tc.total, tc.rafaga, tc.pierde);
+}
+
+static void tcp_llega(const o8 *origen, const o8 *ip, const o8 *g, int n)
+{
+	d32 sq, ak;
+	int hl, senal, datos;
+
+	if (n < 20 || g[2] != 0 || g[3] != 80)
+		return;
+	sq = ((d32)g[4] << 24) | (g[5] << 16) | (g[6] << 8) | g[7];
+	ak = ((d32)g[8] << 24) | (g[9] << 16) | (g[10] << 8) | g[11];
+	hl = (g[12] >> 4) * 4;
+	senal = g[13];
+	if (hl < 20 || hl > n)
+		return;
+	datos = n - hl;
+	if (senal & 0x02) {			/* SYN: una conexión nueva (la de antes, fuera) */
+		memset(&tc, 0, sizeof tc);
+		memcpy(tc.mac, origen, 6);
+		memcpy(tc.ip, ip, 4);
+		tc.puerto = (g[0] << 8) | g[1];
+		tc.iss = 0x48495350 + hl_jiffies() * 64;
+		tc.una = tc.iss;
+		tc.nxt = tc.iss + 1;
+		tc.rcv = sq + 1;
+		tc.estado = 1;
+		tc.ventana = (g[14] << 8) | g[15];
+		tcp_manda(0x12, tc.iss, 0, 0);
+		return;
+	}
+	if (!tc.estado || ((g[0] << 8) | g[1]) != tc.puerto || memcmp(ip, tc.ip, 4) != 0)
+		return;
+	if (senal & 0x04) {			/* RST */
+		if (tc.estado >= 2)
+			hl_log(2, "SIM: tcp: la estación corta la conexión (RST) con %u de %u octetos confirmados\n",
+			       tc.una - tc.iss - 1 > tc.cab_n ? tc.una - tc.iss - 1 - tc.cab_n : 0, tc.total);
+		tc.estado = 0;
+		return;
+	}
+	if (!(senal & 0x10))
+		return;
+	tc.ventana = (g[14] << 8) | g[15];
+	if ((int)(ak - tc.una) > 0 && (int)(ak - tc.nxt) <= 0) {
+		tc.una = ak;
+		tc.dup = 0;
+		tc.t_avance = hl_jiffies();
+	} else if (ak == tc.una && datos == 0 && !(senal & 0x01) && tc.nxt != tc.una && tc.estado == 2) {
+		if (++tc.dup == 3) {		/* tres ACK repetidos: se ha perdido algo; otra vez desde ahí */
+			tc.nxt = tc.una;
+			sim_tcp_atras++;
+		}
+	}
+	if (datos > 0 && sq == tc.rcv) {
+		int i;
+		tc.rcv += datos;
+		for (i = 0; i < datos && tc.pet_n < (int)sizeof tc.pet - 1; i++)
+			tc.pet[tc.pet_n++] = g[hl + i];
+		tc.pet[tc.pet_n] = 0;
+		if (tc.estado == 1 && tc.pet_n >= 4 && memcmp(tc.pet + tc.pet_n - 4, "\r\n\r\n", 4) == 0)
+			tcp_peticion();
+		else
+			tcp_manda(0x10, tc.nxt, 0, 0);
+	}
+	if ((senal & 0x01) && sq + datos == tc.rcv) {		/* su FIN */
+		tc.rcv++;
+		tcp_manda(0x10, tc.nxt, 0, 0);
+		if (tc.estado == 1)
+			tc.estado = 0;
+	}
+	if (tc.estado == 3 && tc.una == tc.fin + 1) {
+		hl_log(2, "SIM: tcp: servidos %u octetos en %u segmentos (%u vueltas atrás, %u perdidos a propósito)\n",
+		       tc.total, sim_tcp_segmentos, sim_tcp_atras, sim_tcp_perdidos);
+		sim_tcp_servidos = tc.total;
+		tc.estado = 0;
+	}
+}
+
+/* lo que toca mandar ahora (cada vuelta del servicio) */
+static void tcp_bombea(void)
+{
+	d32 ya = hl_jiffies(), tope;
+	int hechas = 0, max = tc.rafaga ? tc.rafaga : COLA - 5;
+
+	if (tc.estado < 2)
+		return;
+	{
+		static d32 t_dicho;
+		if (ya - t_dicho >= 5000) {
+			t_dicho = ya;
+			hl_log(2, "SIM: tcp: confirmados %u de %u; en camino %u; su ventana %u; %u segmentos, %u vueltas atrás, %u perdidos a propósito\n",
+			       tc.una - tc.iss - 1, tc.cab_n + tc.total, tc.nxt - tc.una, tc.ventana, sim_tcp_segmentos, sim_tcp_atras, sim_tcp_perdidos);
+		}
+	}
+	if (tc.nxt != tc.una && ya - tc.t_avance > 300) {
+		/* el plazo: nada confirmado en 300 ms; otra vez desde lo último confirmado
+		 * (con la ventana cerrada, un octeto: que diga la ventana que tiene) */
+		tc.t_avance = ya;
+		tc.dup = 0;
+		if (tc.estado == 3 && tc.una == tc.fin) {
+			tcp_manda(0x11, tc.fin, 0, 0);
+			return;
+		}
+		tc.nxt = tc.una;
+		sim_tcp_atras++;
+		if (tc.ventana == 0 && tc.una != tc.fin) {
+			tcp_manda(0x10, tc.una, tc.una - tc.iss - 1, 1);
+			return;
+		}
+	} else if (tc.nxt == tc.una && tc.ventana == 0 && ya - tc.t_avance > 300 && tc.una != tc.fin) {
+		tc.t_avance = ya;
+		tcp_manda(0x10, tc.una, tc.una - tc.iss - 1, 1);
+		return;
+	}
+	tope = tc.ventana < 64 * 1400 ? tc.ventana : 64 * 1400;
+	while (hechas < max && tc.nxt != tc.fin && (d32)(tc.nxt - tc.una) < tope) {
+		d32 n = tc.fin - tc.nxt, cabe = tope - (tc.nxt - tc.una);
+		if (n > 1400)
+			n = 1400;
+		if (n > cabe)
+			n = cabe;
+		if (!tc.rafaga && (s.fin - s.cab + COLA) % COLA >= COLA - 5)
+			break;
+		if (tc.rafaga && (s.fin - s.cab + COLA) % COLA >= COLA - 2)
+			vacia_cola();
+		tc.cuenta++;
+		if (tc.pierde && tc.cuenta % (d32)tc.pierde == 0)
+			sim_tcp_perdidos++;	/* (por el aire) */
+		else
+			tcp_manda(0x18, tc.nxt, tc.nxt - tc.iss - 1, (int)n);
+		sim_tcp_segmentos++;
+		if (tc.nxt == tc.una)
+			tc.t_avance = ya;
+		tc.nxt += n;
+		hechas++;
+	}
+	if (tc.estado == 2 && tc.una == tc.fin) {
+		tcp_manda(0x11, tc.fin, 0, 0);		/* todo confirmado: el FIN */
+		tc.nxt = tc.fin + 1;
+		tc.estado = 3;
+		tc.t_avance = ya;
+	}
+}
+
 static void dhcp(const o8 *origen, const o8 *b, int n)
 {
 	static o8 u[400];
@@ -531,6 +776,8 @@ static void red(const o8 *destino, const o8 *origen, p16 tipo, const o8 *d, int 
 			return;
 		if (d[9] == 17 && d[22] == 0 && d[23] == 67) {
 			dhcp(origen, d + 28, largo - 28);
+		} else if (d[9] == 6 && memcmp(d + 16, ip_ap, 4) == 0) {
+			tcp_llega(origen, d + 12, d + 20, largo - 20);	/* (WIFI-TCP) */
 		} else if (d[9] == 1 && d[20] == 8 && memcmp(d + 16, ip_ap, 4) == 0) {
 			static o8 r[1500];
 			p16 c;
@@ -643,6 +890,16 @@ static void chorro(void)
 	}
 }
 
+/* lo que el punto de acceso tiene en su cola, a la estación */
+static void vacia_cola(void)
+{
+	while (s.cab != s.fin) {
+		int i = s.cab;
+		s.cab = (s.cab + 1) % COLA;
+		sim_entrega(s.cola[i], s.cola_n[i], -47, s.canal_sta);
+	}
+}
+
 static void sim_sondear(void)
 {
 	d32 ya = hl_jiffies();
@@ -688,16 +945,13 @@ static void sim_sondear(void)
 			renueva_grupo(1);
 		}
 		chorro();
+		tcp_bombea();	/* (WIFI-TCP) */
 	}
 	if (sim_echar && s.asociada) {
 		sim_echar = 0;
 		echar(1);
 	}
-	while (s.cab != s.fin) {
-		int i = s.cab;
-		s.cab = (s.cab + 1) % COLA;
-		sim_entrega(s.cola[i], s.cola_n[i], -47, s.canal_sta);
-	}
+	vacia_cola();
 }
 
 static void sim_bss(const o8 *b, int as, int in, int rc, const o8 *v, int nv)

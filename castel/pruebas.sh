@@ -251,6 +251,11 @@
 #      anfitrión (build/rtl_prueba) y en QEMU (WIFISIM.BIN «chiprtl»: WPA2, DHCP, PING);
 #      sin firmware; y ACPI.BIN, que aprende la SDIO y su _PS0 (las patillas GPIO) en
 #      \SDIO.TXT con una SSDT de tableta, y WIFI.BIN, que lo usa sin ACPI.
+#  71. (WIFI-TCP, SOLO=wifitcp) Una descarga larga por el Wi-Fi (pruebas_wifitcp.sh): el
+#      servidor HTTP del punto de acceso de mentira (wifi/nucleo/sim.c), 40 MB con
+#      ráfagas y pérdidas por la radio simulada y 20 MB con la RTL8723BS contra su
+#      modelo; sin cortes (el cartero del núcleo, red.cas, con WIFI.BIN y DESCARGA
+#      pidiendo a la vez: lo que dejaba a medias las firmas del Escudo en el Acer).
 #  54. (INTEL, SOLO=intel) El Wi-Fi de Intel (wifi/nucleo/radio_iwl.c): el lector del
 #      firmware (.ucode) y el controlador de la 7265 contra el modelo de la tarjeta
 #      (tests/wifi/iwl_modelo.c); en QEMU, la e1000 no pone en marcha WIFI.BIN.
@@ -553,6 +558,7 @@
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
 #   SOLO=wifimem ./pruebas.sh     la primera y la 70 (WIFIMEM: las redes Wi-Fi recordadas en un sistema instalado; pruebas_wifimem.sh)
 #   SOLO=rtl ./pruebas.sh         la primera y la 57 (RTL8723BS: el Wi-Fi por SDIO de las tabletas; pruebas_rtl.sh; RTL_FW=rtl8723bs_nic.bin)
+#   SOLO=wifitcp ./pruebas.sh     la primera y la 70 (WIFI-TCP: una descarga larga por el Wi-Fi, con pérdidas; pruebas_wifitcp.sh)
 #   SOLO=punteros ./pruebas.sh    la primera y la 51 (PUNTEROS: los punteros del ratón; pruebas_punteros.sh)
 #   SOLO=bt ./pruebas.sh          la primera y la 56 (BLUETOOTH: pruebas_bt.sh)
 #   SOLO=i2chid ./pruebas.sh      la primera y la 52 (I2CHID: los touchpads HID sobre I2C; pruebas_i2chid.sh)
@@ -650,6 +656,7 @@ miracap() {    # lo que se prueba, la captura y sus comprobaciones
 . $AQUI/pruebas_ntfsescritura.sh   # (NTFS-ESCRITURA) la parte 69, como parte_ntfsescritura
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
 . $AQUI/pruebas_wifimem.sh         # (WIFIMEM) la parte 70, como parte_wifimem
+. $AQUI/pruebas_wifitcp.sh         # (WIFI-TCP) la parte 71, como parte_wifitcp
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
@@ -683,7 +690,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura|wifimem) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|btuart|consolas|tableta|discos|ntfsexfat|ntfsescritura|wifimem|wifitcp) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6637,6 +6644,8 @@ if parte08 ntfsescritura; then parte_ntfsescritura; else echo "  (SOLO=${SOLO08:
 if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-Fi por SDIO)"; fi
 # ------------------------- 70. (WIFIMEM) las redes Wi-Fi recordadas en un sistema instalado (pruebas_wifimem.sh)
 if parte08 wifimem; then parte_wifimem; else echo "  (SOLO=${SOLO08:-$SOLO}: sin las redes Wi-Fi recordadas en un sistema instalado)"; fi
+# ------------------------- 71. (WIFI-TCP) una descarga larga por el Wi-Fi (pruebas_wifitcp.sh)
+if parte08 wifitcp; then parte_wifitcp; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la descarga larga por el Wi-Fi)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)
 if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los punteros del ratón)"; fi
 # ------------------------- 52. (I2CHID) los touchpads HID sobre I2C (pruebas_i2chid.sh)

@@ -527,6 +527,19 @@ tarjeta de verdad no habría funcionado nada, y además se escribía fuera de
 la memoria pedida). Desde entonces el montón lleva marcas y se repasa: si
 algo escribe fuera de su sitio, el registro lo dice.
 
+**Una descarga larga (Hispa-Pentium, parte 70, `SOLO=wifitcp`).** El punto
+de acceso de mentira (`wifi/nucleo/sim.c`) lleva un servidor HTTP en
+192.168.77.1:80: `GET /b/OCTETOS[/r/RAFAGA][/p/N]` da OCTETOS que salen de
+su posición (`sim_tcp_octeto`), por TCP de verdad (ventana, ACK repetidos y
+vuelta atrás, plazo, ventana cerrada); RAFAGA son las tramas seguidas por
+vuelta del servicio y N, que una de cada N se pierde por el aire. Con él se
+bajan 40 MB por la radio simulada y 20 MB con la RTL8723BS contra su modelo,
+y lo bajado se compara octeto a octeto. Así salió por qué las firmas del
+Escudo (21 y 25 MB) se quedaban a medias por Wi-Fi en el Acer One 10: no era
+la radio, sino el cartero del núcleo (`red.cas`), que mezclaba los pedidos de
+`WIFI.BIN` y de `DESCARGA` cuando coincidían (docs/PENTIUM.md, «El hueco de
+un pedido se coge de una vez»).
+
 ## Prueba en el equipo de verdad
 
 `tools/mkprueba_wifi.sh carpeta` hace, a partir de `build/hispados-usb.img`,
