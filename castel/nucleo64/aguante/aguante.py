@@ -921,9 +921,12 @@ def juicio(res):
                     if sum(ys[-t3:]) / t3 - sum(ys[:t3]) / t3 <= 4.0:
                         continue
                 malo.append(f'{k} sube {p:.1f}/h')
-        # la hora: con los ms del núcleo (0.14.1), que no se vaya más de medio
-        # segundo en toda la prueba, con sus suspensiones (antes, hasta 1 s en
-        # cada una: 6 s en 34); sin ellos (un núcleo de antes), 2 s
+        # la hora, en ms si el núcleo los da (0.14.1): que no se vaya más de 2 s en
+        # toda la prueba, con sus suspensiones (antes, hasta 1 s en cada una: 6 s
+        # en 34). Lo fino (150 ms de una suspensión a otra) lo mira horas3.py:
+        # aquí, con el equipo despierto, el reloj del invitado va con el TSC como
+        # lo cuenta el anfitrión, y en el ThinkPad E14 (WSL2) eso se separa del
+        # reloj del anfitrión 1 ms por segundo o más (al suspender, vuelve)
         dms = [v.get('hora_deriva_ms') for v in vs]
         der = [v['hora_deriva_s'] for v in vs if v['hora_deriva_s'] is not None]
         if dms and all(x is not None for x in dms):
@@ -933,7 +936,7 @@ def juicio(res):
             # hora al suspender es horas3.py)
             des = [abs(v.get('anfitrion_desajuste_ms') or 0) for v in vs]
             r['anfitrion_desajuste_ms'] = max(des) - min(des)
-            if max(dms) - min(dms) > 500 + r['anfitrion_desajuste_ms']:
+            if max(dms) - min(dms) > 2000 + r['anfitrion_desajuste_ms']:
                 malo.append(f'la hora se va {max(dms) - min(dms)} ms (el anfitrión, {r["anfitrion_desajuste_ms"]} ms)')
         elif der:
             r['hora_deriva_s'] = (min(der), max(der))

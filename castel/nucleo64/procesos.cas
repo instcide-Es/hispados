@@ -2219,6 +2219,7 @@ módulo Procesos
         h := actual()
         si h.usuario = 0 o h.proceso = 0 entonces devolver fin
         si l64(m + 128) yb 3 <> 3 entonces devolver fin
+        h.s_vista := 0                  ; [0.14.1] (interrumpido: fuera de una llamada, nada apuntado)
         ; [etapa 11] ITIMER_VIRTUAL y PROF vencidas en el tic: sus señales
         mira_itimers(puntero(h.proceso))
         ; [etapa 11] si la interrupción ha despertado a uno que pasa por

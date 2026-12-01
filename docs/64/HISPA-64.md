@@ -7288,7 +7288,8 @@ ya soltado (un bloque grande del montón, 0xFFFFC800...). Ahora
 arranques bien. Lo que no es de la 0.13.3: el escritorio, a veces (1 de cada
 4 o 6, igual con la 0.13.2), no se apaga con el primer botón de encendido;
 la SCI llega y se atiende (PWRBTN_STS borrado, PWRBTN_EN puesto, el IOAPIC
-sin nada pendiente) y con el segundo, sí: queda para otro encargo.
+sin nada pendiente) y con el segundo, sí: queda para otro encargo. (**Sección
+53: era la prueba**, que perdía la orden del monitor de QEMU.)
 
 La última pasada en el E14, con todo eso: **207 bien y 2 mal** (1 h 2 min), los dos
 del E14: el de MBR (sin `mkntfs`) y el tic de la etapa 2 con «q35» y 4
@@ -7717,13 +7718,13 @@ casa, y el aguante de 25 minutos con S3 (10 vueltas, bien).
 
 ### Lo que queda
 
-- **El Navegador se cierra solo al abrir una pestaña (2 de 138 vueltas).**
+- (**Hecho, sección 53**: era `poll` sin plazo, que volvía con 0.) **El Navegador se cierra solo al abrir una pestaña (2 de 138 vueltas).**
   Sin mensaje de nadie: una señal con su acción de siempre (SIGPIPE,
   SIGTERM, abort) no se dice en ninguna parte. Lo primero: que el núcleo lo
   pueda decir («traza=senales»: qué programa acaba, con qué señal o código),
   y la prueba de aguante con eso; y rehacer el Navegador con el
   `so_hispa64.c` de U2 (va aún por el bloque común).
-- **La hora tras suspender**: en vez de sumar los segundos enteros del CMOS
+- (**Hecho, sección 53**.) **La hora tras suspender**: en vez de sumar los segundos enteros del CMOS
   cada vez (el error se acumula: 6 s en 34 suspensiones), acotar la hora
   con el CMOS al volver (la relación entre la hora y el CMOS de la primera
   suspensión: lo sumado no puede irse más de 1 s de ella), o esperar al
@@ -10517,6 +10518,247 @@ programas dentro de la pantalla, y en el intérprete «eco Año ñ \ @ €»
 - La NVIDIA: su
   memoria de prueba (otro encargo; ojo: la llamada ahora es la 630).
 - La hora tras suspender y el Navegador que se cierra a veces con Ctrl+T
-  (de `h64-estable`).
+  (de `h64-estable`): **hechos, con su causa, en la sección 53**, y el botón
+  de encendido de la 36.
 - En el E14: instalar `poppler-utils`, `qpdf` e `imagemagick` (y correr la
   batería como root o con `uidmap`) para que esas pruebas cuenten allí.
+
+## 53. Los tres fallos que se resistían (01/12/2026, rama `h64-resiste`)
+
+(Rama `h64-resiste`, desde la 0.14 (`hispa64`, 615dea07). Tres fallos que
+quedaban apuntados en las secciones 36, 37 y 52: el Navegador que se cierra
+solo, el escritorio que no se apaga con el primer botón de encendido y la
+hora que se va al suspender. Cada uno, con su causa de fondo, su arreglo y
+una prueba que lo vigila. El método: la hipótesis con sus pruebas, DeepSeek
+de abogado del diablo contra ella, y la respuesta a cada objeción con código
+y mediciones.)
+
+### El Navegador se cerraba solo: `poll` sin plazo volvía con 0
+
+**Lo que se veía**: 2 veces de 138 vueltas de la prueba de aguante (con 4
+procesadores), al abrir una pestaña, la ventana del Navegador se iba y todos
+sus procesos acababan, sin una línea de nadie.
+
+**Cómo se ha visto**: con la traza nueva del núcleo, **«traza=senales»**
+(`Procesos`): cada señal que se manda (quién y a quién), cada programa cerrado
+por una señal sin función y **cada programa que acaba, con su código, su
+señal, la llamada en la que estaba y sus últimas llamadas al sistema con
+error** (una rueda de las 1.024 últimas, de todos los programas). Con ella y
+cuatro aguantes a la vez solo con el Navegador (`aguante.py --solo navegador`,
+nuevo), el fallo salió a los 6 minutos, y otras 8 veces en 229 vueltas (1 de
+cada 29):
+
+```
+[señales] acaba HUB (1595, de 1594; el hilo 1597): código 1, señal 0, en la llamada 231 (1)
+[señales]   hace 5 ms, el hilo 1597: la llamada 15 (4) dio -4
+[señales]   hace 9 ms, el hilo 1597: la llamada 35 (...) dio -4
+[señales] NAVEGADOR (1594/1594) manda la señal 15 a HUB (1595/0)
+VENTANAS: ventana fuera «Inicio - Navegador» (la cierra el programa)
+[señales] acaba NAVEGADOR (1594, de 1; el hilo 1594): código 1, señal 0, en la llamada 231 (1)
+```
+
+Quien acaba es el **Hub** de Ladybird, con `exit_group(1)` desde su hilo
+«UIExitWatcher» (`Services/Hub/main.cpp`): ese hilo espera a que acabe la
+interfaz (NAVEGADOR) con `while (poll(&pidfd, 1, -1) < 0 && errno == EINTR);`,
+luego duerme 10 s y termina el Hub con el código 1 **sin decir nada** (a
+propósito: «un Hub atascado escribiendo nos impediría acabarlo»). Su
+`nanosleep` interrumpido en la traza dice que ya estaba en esos 10 s: **el
+`poll` sin plazo había vuelto con la interfaz viva**. (Cuando el Hub muere a
+mitad de una llamada de la interfaz, el Navegador acaba con «VERIFICATION
+FAILED: response at LibIPC/Connection.h:107»: la otra cara del mismo fallo.)
+
+**La causa, en el núcleo**: `poll` (`Sistema.sondea`), `select`,
+`epoll_wait` y `wait4` preguntaban dos veces `interrumpido(p)`: una para salir del
+bucle de espera y otra, fuera, para decidir si devolver ERESTARTNOHAND. Una
+señal mandada al **proceso** queda pendiente para todos sus hilos
+(`p.s_pend`) y se la lleva el primero que vuelve al programa. Mientras el
+hilo principal del Hub está dentro de `posix_spawn` (musl bloquea todas las
+señales), el SIGCHLD de un hijo anterior —Ladybird prueba varias rutas de
+cada ayudante: 12 a 15 hijos que acaban con 127 en cada sesión— despierta a
+otro hilo: el que espera en `poll`. Este sale del bucle («sí, hay señal»); en
+ese instante el principal desbloquea las señales y se lleva el SIGCHLD; la
+segunda pregunta dice «no», y **`poll` sin plazo devuelve 0** (y `wait4` sin
+WNOHANG, 0: «ningún hijo ha acabado»). La ventana son unas pocas
+instrucciones entre las dos preguntas, con dos procesadores.
+
+**La prueba de que es eso** (MSENALES, tres pruebas nuevas: 51): un hilo
+espera sin plazo en una tubería vacía (con `poll`, `select` y `epoll_wait`)
+y el principal, 60.000 veces con cada una, bloquea SIGUSR1, se la manda al
+proceso, gira un rato al azar (de 0 a unos 100 µs) y la desbloquea. Con el
+núcleo como antes (**«prueba=senalvieja»**): **`poll`, `select` y
+`epoll_wait` sin plazo vuelven con 0 11, 435 y 37 veces**. Con el arreglo:
+0, 0 y 0 (en 8 corridas de 180.000 señales). En Linux, 0.
+
+**El arreglo** (`Procesos.interrumpido`): una vez que le dice «sí» a un hilo
+se lo sigue diciendo hasta que acaba su llamada al sistema (`Hilo.s_vista`;
+lo quitan `Sistema`, al entrar en cada llamada, y `antes_de_volver`). Es lo
+que hace Linux con TIF_SIGPENDING (`signal_pending()` no se desdice dentro de
+la llamada): las dos preguntas coinciden siempre, la llamada devuelve
+ERESTARTNOHAND o ERESTARTSYS y, si al volver no hay señal para ese hilo (se
+la llevó otro), **se repite sola**, como en Linux. Vale para las 46 esperas
+del núcleo, no solo para las tres que preguntaban dos veces. `Estado64` dice
+ahora `desdichas=`: las veces que, sin esto, una espera se habría desdicho.
+Y tres cosas que salieron por el camino:
+
+- **`select` dejaba vacíos los conjuntos del programa antes de devolver
+  ERESTARTNOHAND**: si no había función que atender (SIGCHLD sin función, o
+  la señal que se lleva otro hilo), la llamada se repetía con los conjuntos
+  ya vacíos y, sin plazo, **no volvía nunca** (MSENALES se quedaba colgado:
+  lo enseñó «traza=hilos»). Ahora vuelve sin tocarlos (como Linux,
+  «out_nofds»).
+- **`nanosleep`**: si la señal que lo despierta se la ha llevado otro hilo,
+  sigue durmiendo hasta su hora (`Procesos.sigue_la_señal`; antes daba EINTR
+  sin que ese hilo hubiera atendido nada: es lo que acortaba los 10 s del
+  Hub).
+- **«traza=hilos»**: con «estado=N», o cuando un programa de prueba del
+  arranque no acaba en 20 s, lo que hace cada hilo de cada programa (su
+  estado, su llamada al sistema y sus argumentos, sus señales pendientes y
+  bloqueadas).
+
+**Quien lo vigila**: MSENALES en cada arranque con pruebas (la carrera,
+180.000 señales, estático y dinámico); y `aguante.py soak` arranca siempre
+con «traza=senales» y da por malo **cualquier programa cerrado por una señal
+y cualquiera del Navegador que acabe con un código que no sea 0** (el 127 de
+los hijos del Hub es normal), lo note o no algún paso (`mal_acabados`).
+
+**Lo que dijo DeepSeek y la respuesta**: que la traza no demostraba el 0 de
+`poll` (cierto: lo demuestra MSENALES con «prueba=senalvieja»; y con la traza
+ampliada —`pidfd_open`, `kill` y los `poll` de un descriptor que acaban con
+algo listo o con error— no hay nada de eso antes del cierre); que un
+«interrumpido» que no se desdice daría EINTR de más (no añade ninguno: las
+esperas que preguntan una sola vez ya daban ERESTART o EINTR en ese caso; y
+`nanosleep`, el que más se nota, ahora sigue durmiendo); que una llamada
+repetida con plazo lo empieza de cero (cierto, y ya era así: queda apuntado);
+y que sería mejor entregar la señal a un hilo concreto al mandarla (es una
+mejora —menos despertares de más— pero no quita la carrera: en Linux la señal
+del proceso también está en una cola común y se la lleva cualquiera; lo que
+lo hace correcto allí es lo mismo que aquí ahora).
+
+### La hora se iba al suspender: segundos enteros del CMOS, sumados cada vez
+
+**La causa**: al volver de S3 se sumaba a la hora lo dormido, medido como la
+resta de dos lecturas del CMOS **en segundos enteros**: cada vez, un error de
+hasta un segundo (de −1 a +1), que se acumulaba (un paseo al azar: 6 s en 34
+suspensiones). Y además se escribía la hora en el CMOS (`pon_real_ns`), con
+ese error dentro. Medido con la prueba nueva y «hora=vieja» (lo de antes), 12
+suspensiones seguidas: −423, −218, +281, −832, +66, +585, +685, −22, +483,
+−621, −10 y −316 ms. (DeepSeek propuso un sesgo fijo por la fase repetida;
+las medidas dicen que no: van a los dos lados.)
+
+**El arreglo** (`Hora64`, `Suspende64`, `Reloj64`): el CMOS manda, y se lee
+más fino que un segundo.
+
+- Un hilo del núcleo, **«hora»**, mide la relación **D = hora real − CMOS**
+  en un **cambio de segundo del CMOS** (lo mira cada 10 ms durante un segundo
+  como mucho; el borde, a ±5 ms): al arrancar (y ahí asienta la hora: la del
+  arranque se tomaba en segundos enteros, hasta 1 s atrasada), cuando alguien
+  pone la hora (`clock_settime`, NTP: escribe el CMOS y D ya no vale) y cada 5
+  minutos (los dos cuarzos se separan despacio; D solo cambia si se ha ido 50
+  ms: así no se acumula el error de medirla).
+- Al volver de S3 **no se escribe el CMOS** y la hora es **el CMOS + D**:
+  primero, provisional, con los segundos enteros (va de 0 a 1 s atrasada,
+  nunca por detrás de la de antes de dormir); y en el siguiente cambio de
+  segundo —menos de 1 s después— el hilo «hora» la deja justa con un salto
+  **hacia delante**. El error de cada suspensión es el de medir un borde y no
+  se acumula. D va con el CMOS tal cual (sin la zona): un cambio de hora de
+  verano con el CMOS en la hora local no la toca. Si D no casa con lo de antes
+  de dormir (el CMOS ha cambiado por su cuenta), como antes: los segundos
+  enteros, y D otra vez.
+- **Un cerrojo para el CMOS** (`Reloj64`): el índice (0x70) y el dato (0x71)
+  son de todos, y dos procesadores a la vez podían leer un registro por otro,
+  o la fecha a medio escribir; con el hilo «hora» ya no era raro. Y las
+  esperas a UIP, con tope (un RTC roto no cuelga a nadie).
+- «hora=traza» (lo que hace el hilo, por el puerto serie) y «hora=vieja»
+  (como antes: para ver el fallo).
+
+**Quien lo vigila**: **`aguante/horas3.py`** y «prueba=horas3» (en la batería,
+con la imagen de la prueba de S3): N suspensiones seguidas, despertando al
+cabo de ratos distintos (de 0,3 a 7,9 s), con el reloj de QEMU en el monótono
+del anfitrión (`-rtc clock=rt`); el núcleo dice su hora en ms antes de dormir
+y al volver, y se compara con el anfitrión. Con el arreglo, **24 suspensiones:
+de una a otra, 8 ms como mucho; de la primera a la última, +2 ms**. La batería
+hace 10 (150 ms de margen) y 8 con «hora=vieja», que tiene que verse mal. En
+la prueba de aguante la hora se mide ahora en ms (`realms=` de Estado64), con
+el margen de antes (2 s en toda la prueba: lo fino lo mira `horas3.py`).
+
+**El ThinkPad E14 atrasa a sus invitados**: con WSL2, el reloj de un
+invitado de KVM (el TSC, como lo cuenta el anfitrión) se separa del reloj
+corregido del anfitrión —con el que va el CMOS de QEMU— alrededor de 1 ms por
+segundo (medido en la prueba de aguante: −100 ms cada 90 s despierto; y el
+propio anfitrión, a ratos: 20 s de CLOCK_MONOTONIC fueron 19,93 de
+CLOCK_MONOTONIC_RAW: lo corrige Hyper-V a tirones). No es de Hispa-64 (en el
+PC de Albinyana, sin suspender, la hora no se movía), y era parte de «la hora
+se va 6 s» de la batería de la 0.14 allí. Al volver de suspender, Hispa-64
+queda otra vez con el CMOS. `horas3.py` no lo nota (compara la hora al
+volver).
+
+**Lo que dijo DeepSeek y la respuesta**: el cambio de hora con el CMOS en
+hora local (cierto: por eso D va con el CMOS tal cual); dos suspensiones
+seguidas antes de encontrar el borde (la hora se saca siempre del CMOS + D, no
+de la de antes: no se acumula; el margen de la comprobación, ensanchado); el
+hilo que no corre a tiempo (se descarta el borde y se busca otro, hasta un
+minuto); NTP a medias del sondeo (un contador de cambios invalida el borde);
+el cerrojo del CMOS (hecho); la prueba, corta (24 suspensiones con ratos
+distintos, y el error de cada una); no esperar el borde con las
+interrupciones quitadas (de acuerdo: provisional y salto hacia delante). Lo
+que no tiene remedio: si el CMOS atrasa mientras se duerme, la hora también
+(no hay otro reloj dormido), como en Linux.
+
+### El botón de encendido que «no apagaba a la primera»: era la prueba
+
+**La causa**: no era de Hispa-64. El guion de la prueba «pulsaba el botón»
+abriendo el monitor de QEMU, escribiendo `system_powerdown` y **cerrando el
+socket en el acto**; y QEMU, si ve el cierre antes de haber leído lo que
+quedaba, **pierde la orden**. Medido sin invitado ninguno (`qemu -S`, con
+`-trace qemu_system_powerdown_request`): cerrando en el acto llegan **184 de
+200**; esperando el aviso «(qemu)» antes de escribir y antes de cerrar, 200
+de 200. Con las trazas de QEMU en una vuelta «fallida»: un solo
+`qemu_system_powerdown_request` para los dos botones mandados; con el que
+llegó, Hispa-64 apagó a la primera. Lo de «la SCI llega y se atiende
+(PWRBTN_STS borrado...)» era leer mal un invitado sano y ocioso: PWRBTN_STS
+estaba a 0 porque nadie había pulsado nada. Con el guion original, 4 fallos
+en 64 vueltas (lo que pierde QEMU); con la orden confirmada, 0 en unas 190.
+(«Con el segundo, sí» a veces y «tampoco» otras: el segundo también se podía
+perder.)
+
+**El arreglo**, en las pruebas: `pantallazo.py` (orden, foto, captura) y
+`teclas.py` (cada tecla) esperan el aviso del monitor antes de escribir y
+antes de cerrar (`aviso`; de paso, sin las esperas a ojo: una orden, 35 ms en
+vez de 0,8 s); y los dos sitios de `pruebas.sh` que cerraban en el acto (uno
+ya llevaba un apaño: repetir el botón cada 3 s «porque el primero puede
+llegar antes de que ACPI lo atienda») usan `pantallazo.py orden`. Es también
+lo de «a veces se pierde el Ctrl+L» de la prueba de aguante.
+
+**Quien lo vigila**: en la batería, **seis arranques del escritorio y un
+solo botón** cada vez (al cabo de un rato distinto, la orden confirmada por
+el monitor): tiene que apagarse a la primera las seis, en menos de 20 s.
+
+**Lo que dijo DeepSeek**: que no podía refutarlo (las trazas de QEMU y la
+medida sin invitado mandan); que 0 de 190 no descarta un fallo de 1 entre
+1.000 (cierto; la prueba de la batería lo sigue mirando); y, para los equipos
+de verdad, lo que hay que tener: PWRBTN_STS borrado antes de habilitar el
+botón (`Acpi64.pon_botón` ya lo hace), borrar solo ese bit y antes del EOI
+(así es), y el botón por el controlador embebido (ACPICA, PNP0C0C: está).
+
+### Cómo se ha probado
+
+[CÓMO-SE-HA-PROBADO]
+
+### Lo que queda
+
+- **Una señal que llega justo cuando el hilo va a dormirse** (visto leyendo
+  el código, no en las pruebas): las esperas miran `interrumpido` y después se
+  apuntan como interrumpibles (`espera_interrumpible`); una señal mandada
+  entre las dos cosas no despierta al hilo (`interrumpe` aún no lo ve
+  esperando), que duerme con ella pendiente hasta el siguiente cambio
+  (`Sondeo64.avisa`, que es de todo el sistema) u otra señal. Lo de fondo:
+  apuntarse antes de mirar, o una marca por hilo que ponga `interrumpe` y que
+  mire `duerme_en` (con sus barreras de memoria en los dos lados).
+- **`ppoll` y `pselect6` no ponen la máscara de señales** que se les da (se
+  hacen como `poll` y `select`), y **una espera con plazo que se repite lo
+  empieza de cero**.
+- **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
+  despertares de más; hoy despierta a uno y se la lleva cualquiera).
+- **La hora, con el equipo despierto**, va con el TSC como lo mide el
+  arranque; sin NTP, se separa del CMOS lo que se separen los dos cuarzos.
+- **El Navegador** sigue hecho por el bloque común (U2 del todo: sección 37).
