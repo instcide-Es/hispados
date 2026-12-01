@@ -34,6 +34,8 @@
 # QEMU con el código 42): lo usa pruebas.sh.
 # [etapa 10 h] PROGS_DE=CARPETA: los programas de la unidad, los de esa
 # carpeta, sin hacerlos (con WEB=1, el disco grande del navegador).
+# [multimedia] MULTIMEDIA=1: con el paquete «multimedia» (el Mirador, Pintura y
+# el Reproductor: programas/multimedia/hazmultimedia.sh).
 # [adelgaza] Con WEB=1, Ladybird con bibliotecas compartidas (unos 170 MB) y
 # sin los programas de prueba; con WEB=1 BATERIA=1, con ellos.
 # [estable] NUCLEO_DE=CARPETA: el núcleo (HISPA64.BIN y HISPA64.SIM) de esa
@@ -96,6 +98,8 @@ if [ -n "${PROGS_DE:-}" ]; then
   cp -l "$PROGS_DE"/* "$S/prog/" 2> /dev/null || cp "$PROGS_DE"/* "$S/prog/"
 else
 "$AQUI/programas/hazlos.sh" "$S/prog" > /dev/null
+# [multimedia] con MULTIMEDIA=1, el paquete «multimedia» (MIRADOR, PINTURA, REPRODUC)
+if [ "${MULTIMEDIA:-0}" = 1 ]; then "$AQUI/programas/multimedia/hazmultimedia.sh" "$S/prog" > /dev/null; fi
 # [etapa 10 g] con WEB=1, también LibJS y Ladybird sin ventana (hazweb.sh: unos
 # 490 MB más en la unidad; el disco, de 1,25 GB; hacen falta 3 GB de memoria)
 if [ "${WEB:-0}" = 1 ]; then
@@ -107,9 +111,12 @@ if [ "${WEB:-0}" = 1 ]; then
   if [ "${BATERIA:-0}" != 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
       WIFID WIFI REDWIFI
-      CALCULADORA RELOJ CARACTERES BLOC LECTOR
+      CALCULADORA RELOJ CARACTERES BLOC LECTOR EQUIPO AJUSTES CORREO AGENDA
+      SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
+    # [multimedia] (con MULTIMEDIA=1) el paquete «multimedia»
+    USUARIO="$USUARIO MIRADOR PINTURA REPRODUC DE265 libde265.so.0 "
     for f in "$S"/prog/*; do
       n=$(basename "$f")
       case "$n" in lib*.so*) continue ;; esac

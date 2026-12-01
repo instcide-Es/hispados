@@ -22,13 +22,14 @@ módulo Redcom64
     importar Es64, Cerrojo, Monton64, Reloj64, Hilos64, Sinc64
 
     ; ---- las interfaces ----
-    público constante MAX_IFZ = 6
+    público constante MAX_IFZ = 8                ; [tanda 7] (eran 6: y los túneles, Tun64)
     público constante T_LO = 0                  ; las clases de tarjeta
     público constante T_E1000 = 1               ; Intel PRO/1000 (8254x, 82574 «e1000e», I217/I218/I219)
     público constante T_RTL = 2                 ; Realtek RTL8111/8168 y su familia
     público constante T_VIRTIO = 3              ; virtio-net (QEMU, VirtualBox «paravirtualizada»)
     público constante T_USB = 4                 ; por USB: CDC-ECM (RTL8153 y los demás)
     público constante T_WLAN = 5                ; [etapa 13] el Wi-Fi: wlan0, la del servicio WIFID (Wlan64)
+    público constante T_TUN = 6                 ; [tanda 7] un túnel: tun0, de /dev/net/tun (Tun64: WireGuard, Tailscale)
     público constante MTU = 1500
     público constante TRAMA = 1536              ; lo que cabe de una trama (con su cabecera de 14)
 

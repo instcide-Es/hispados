@@ -830,6 +830,10 @@ módulo Vfs64
     ; [etapa 10 h] (Candados64.al_soltar) quien quita los candados OFD y de
     ; flock de lo abierto que se suelta
     público variable al_soltar_abierto: nat64
+    ; [tanda 7] el del antivirus (Vigia64): f(ruta), cuando se cierra lo que se
+    ; ha escrito (la última referencia) o se renombra un archivo
+    público variable al_escrito: nat64
+    constante ESCRITO = 0x4000000000000000      ; (en Abierto.marcas: se ha escrito algo)
 
     función llama1_(f: nat64, x: nat64)
         ensamblador
@@ -847,6 +851,7 @@ módulo Vfs64
             ; ([etapa 10 h] M4: sus candados OFD, fuera, con este mutex: solo
             ; aquí se sabe de verdad que es la última referencia)
             si al_soltar_abierto <> 0 entonces llama1_(al_soltar_abierto, nat64(a)) fin
+            si al_escrito <> 0 y a.marcas yb ESCRITO <> 0 entonces llama1_(al_escrito, a.ruta) fin       ; [tanda 7]
             suelta(nodo(a.nodo))
             libera(puntero(a.ruta))
             libera(puntero(nat64(a)))
@@ -1116,6 +1121,7 @@ módulo Vfs64
         nd := nodo(a.nodo)
         si mm(nd.montaje).solo_leer <> 0 entonces devolver EROFS fin
         si n = 0 entonces devolver 0 fin
+        a.marcas := a.marcas ob ESCRITO                ; [tanda 7] (para el antivirus, al cerrar)
         cierra_vfs()
         si pos < 0 entonces
             p := a.pos
@@ -1847,6 +1853,8 @@ módulo Vfs64
             si err = 0 y no hecho entonces err := fs_renombra(m1, d1, n, d2, dirección(ú2[0])) fin
             ; ([etapa 10 g] una carpeta movida: los enlaces de dentro, con ella)
             si err = 0 y n.clase = N_CARPETA y n_enlaces > 0 entonces mueve_enlaces(t1, t2) fin
+            ; [tanda 7] un archivo renombrado (una descarga que acaba), al antivirus
+            si err = 0 y n.clase <> N_CARPETA y al_escrito <> 0 entonces llama1_(al_escrito, nat64(t2)) fin
         fin
         si n <> nulo entonces suelta(n) fin
         si d1 <> nulo entonces suelta(d1) fin

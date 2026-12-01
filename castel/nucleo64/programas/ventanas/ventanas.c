@@ -223,6 +223,8 @@ static struct {
 	{ "Mirador (fotos)", "/MIRADOR" },
 	{ "Pintura (dibujo)", "/PINTURA" },
 	{ "Reproductor (música, radio y vídeo)", "/REPRODUC" },
+	/* [tanda 7] la seguridad: el cortafuegos, el Escudo, SSH y Tailscale (SEGURIDAD) */
+	{ "Seguridad", "/SEGURIDAD=--ventana" },
 };
 /* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
 #define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
@@ -2294,8 +2296,16 @@ static void abre_inicio(void)
 {
 	int k;
 
-	for (k = 0; k < N_PROGS; k++)
-		prog_hay[k] = access(progs[k].ruta, X_OK) == 0 || access(progs[k].ruta, F_OK) == 0;
+	for (k = 0; k < N_PROGS; k++) {
+		/* ([tanda 7] la ruta, sin los argumentos de detrás de «=») */
+		char r[300], *e;
+
+		copia(r, progs[k].ruta, sizeof r);
+		e = strchr(r, '=');
+		if (e)
+			*e = 0;
+		prog_hay[k] = access(r, X_OK) == 0 || access(r, F_OK) == 0;
+	}
 	/* [etapa 12] instalado (/sistema) o no; y el primer usuario */
 	sis_op = access("/sistema", F_OK) == 0 ? (access("/ACTUALIZAR", F_OK) == 0 ? 2 : 0) : (access("/INSTALAR", F_OK) == 0 ? 1 : 0);
 	if (sesion >= 0) {
@@ -3046,6 +3056,16 @@ int ofi_principal(const char *args)
 	/* [h64-archivos] sin cuentas, el volumen de la casa de siempre (con cuentas: al entrar) */
 	volumen_guardado(getenv("HOME") && strcmp(getenv("HOME"), "/") ? getenv("HOME") : "/casa");
 	suena("INICIO.WAV");		/* [etapa 12] (de la rama adelgaza) */
+	/* [tanda 7] la seguridad, como uid 0 y antes de la entrada: el cortafuegos
+	 * y sus servicios (ESCUDOD, SSHD, TAILSCALE, WG), lo guardado en
+	 * /casa/.hispa/seguridad.txt (programas/seguridad/ajustes/seguridad.c) */
+	if (access("/SEGURIDAD", X_OK) == 0) {
+		char *sa[] = { "/SEGURIDAD", "--arranque", NULL };
+		pid_t h;
+
+		if (!posix_spawn(&h, sa[0], NULL, NULL, sa, environ))
+			di("la seguridad: SEGURIDAD --arranque (proceso %d)", (int)h);
+	}
 	/* [etapa 13] con cuentas, antes la entrada (y los programas de la línea, al entrar) */
 	abre_entrada();
 	if (entrada) {

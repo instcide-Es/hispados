@@ -1,0 +1,539 @@
+; =============================================================================
+;  tun64.cas - Hispa-64, tanda 7 (seguridad y red): /dev/net/tun, las
+;  interfaces de túnel, como TUN de Linux (docs/64/HISPA-64.md, sección 37).
+;  Las usan WireGuard (WG) y Tailscale (TAILSCALE): el programa abre
+;  /dev/net/tun, pide la interfaz con TUNSETIFF (struct ifreq: el nombre,
+;  «tun%d» o vacío, y las marcas: IFF_TUN, y IFF_NO_PI para no llevar los 4
+;  octetos de delante), le pone la IP con el ioctl propio TUNHISPAIP (y, si
+;  quiere, los nombres de su red con TUNHISPANOMBRES: salen en /etc/hosts) y
+;  luego:
+;   - read da un paquete IP (entero, uno por read) de los que la pila manda
+;     por la interfaz: los que van a su red (la IP y la máscara);
+;   - write mete un paquete IP como si hubiera llegado por ella (pasa por el
+;     cortafuegos, Cortaf64, como lo de las tarjetas);
+;   - poll: POLLIN con paquetes que leer; POLLOUT siempre.
+;  Al cerrar el último descriptor, la interfaz se apaga (sin IP ni enlace) y
+;  su hueco queda para la siguiente (las interfaces no se quitan de la
+;  tabla de Redcom64). Solo IPv4 (IPv6 por el túnel, más adelante).
+;  Solo lo abre uid 0 (con cuentas): los servicios WG y TAILSCALE.
+;  La pila (Ip64) manda con tun_sale y recoge con tun_recoge (una trama de
+;  Ethernet de mentira: 14 octetos delante, para entrar por entra_trama
+;  como lo de cualquier tarjeta).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Tun64
+
+    importar Es64, Cerrojo, Monton64, Reloj64, Sinc64, Procesos, Sondeo64, Redcom64
+
+    constante EPERM = -1
+    constante EAGAIN = -11
+    constante ENOMEM = -12
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante EINVAL = -22
+    constante ENOTTY = -25
+    constante EMSGSIZE = -90
+    constante EBADFD = -77
+    constante ERESTARTSYS = -512
+    público constante MAX_TUN = 2
+    constante SALE_N = 128                     ; los paquetes que esperan a que el programa los lea
+    constante ENTRA_N = 64                     ; los que el programa ha escrito y la pila aún no ha tratado
+    constante TAM = 1536                       ; lo que cabe de un paquete (MTU 1500 y los 4 de IFF_TUN sin IFF_NO_PI)
+    constante IFF_TUN = 1
+    constante IFF_TAP = 2
+    constante IFF_NO_PI = 0x1000
+    constante MAX_NOMBRES = 64
+    ; los ioctl
+    constante TUNSETIFF = 0x400454CA
+    constante TUNGETIFF = 0x800454D2
+    constante TUNSETPERSIST = 0x400454CB
+    público constante TUNHISPAIP = 0x54E0        ; (propio) struct { nat32 ip (de la red, como in_addr), nat32 bits, nat32 mtu }
+    público constante TUNHISPANOMBRES = 0x54E1   ; (propio) struct { nat64 dirección, nat64 largo } de un texto «nombre ip\n...»
+    público constante TUNHISPARUTAS = 0x54E2     ; (propio) struct { nat64 dirección, nat64 cuántas } de pares { nat32 red, nat32 máscara } (como in_addr)
+    constante MAX_RUTAS = 16
+    constante FIONREAD = 0x541B
+
+    público tipo Tun = estructura
+        usado: nat32                            ; 1: lo tiene abierto un programa
+        ifz_n: nat32                            ; su interfaz (Redcom64), o 0 si aún no se ha dado
+        sin_pi: nat32
+        sale: nat64                             ; SALE_N búferes de TAM
+        sale_largo: arreglo [SALE_N] de nat32
+        sale_ini, sale_n: nat32
+        entra: nat64                            ; ENTRA_N búferes de TAM
+        entra_largo: arreglo [ENTRA_N] de nat32
+        entra_ini, entra_n: nat32
+        tirados, leídos, escritos: nat64
+        ; las redes de más que van por él (las de WireGuard, las subredes de Tailscale)
+        ruta_red, ruta_masc: arreglo [MAX_RUTAS] de nat32
+        n_rutas: nat32
+    fin
+
+    ; el objeto de un descriptor abierto: las referencias y su túnel (o -1)
+    público tipo AbiertoTun = estructura
+        refs: nat64
+        n: ent64
+    fin
+
+    variable tuns: arreglo [MAX_TUN] de Tun
+    variable cerrojo: nat64
+    ; los nombres de la red del túnel (para /etc/hosts): de cualquiera de ellos
+    variable nom_ip: arreglo [MAX_NOMBRES] de nat32
+    variable nom_t: arreglo [MAX_NOMBRES] de arreglo [64] de byte
+    variable n_nom: nat32
+    público variable tun_abiertos: nat64
+
+    función tn(i: nat32): puntero a Tun
+        devolver dirección(tuns[i])
+    fin
+
+    función at(d: nat64): puntero a AbiertoTun
+        devolver puntero(d)
+    fin
+
+    ; ---- para la pila (Ip64) ----
+    ; un paquete IP (d, n) que sale por el túnel «índice»: a su cola (falso si no cabe)
+    público función tun_sale(índice: nat32, d: nat64, n: nat32): bool
+        variable t: puntero a Tun
+        variable b, k: nat64
+        variable bien: bool
+        si índice >= MAX_TUN entonces devolver falso fin
+        t := tn(índice)
+        bien := falso
+        b := toma(dirección(cerrojo))
+        si t.usado <> 0 y t.sale <> 0 y n + 4 <= TAM entonces
+            si t.sale_n < SALE_N entonces
+                k := nat64((t.sale_ini + t.sale_n) mod SALE_N)
+                copia_k(t.sale + k * TAM, d, nat64(n))
+                t.sale_largo[k] := n
+                t.sale_n := t.sale_n + 1
+                bien := cierto
+            sino
+                t.tirados := t.tirados + 1
+            fin
+        fin
+        suelta(dirección(cerrojo), b)
+        si bien entonces Sondeo64.avisa() fin
+        devolver bien
+    fin
+
+    ; lo que ha escrito el programa, para la pila: una trama de Ethernet de
+    ; mentira en d (14 octetos y el paquete); su largo, o 0 si no hay
+    público función tun_recoge(índice: nat32, d: nat64): nat32
+        variable t: puntero a Tun
+        variable b, k: nat64
+        variable n: nat32
+        si índice >= MAX_TUN entonces devolver 0 fin
+        t := tn(índice)
+        n := 0
+        b := toma(dirección(cerrojo))
+        si t.usado <> 0 y t.entra_n > 0 entonces
+            k := nat64(t.entra_ini)
+            n := t.entra_largo[k]
+            ceros_k(d, 12)
+            si m8(t.entra + k * TAM) >> 4 = 6 entonces pon_be16(d + 12, 0x86DD) sino pon_be16(d + 12, 0x0800) fin
+            copia_k(d + 14, t.entra + k * TAM, nat64(n))
+            t.entra_ini := (t.entra_ini + 1) mod ENTRA_N
+            t.entra_n := t.entra_n - 1
+            n := n + 14
+        fin
+        suelta(dirección(cerrojo), b)
+        devolver n
+    fin
+
+    ; ¿tiene enlace? (mientras lo tenga abierto el programa)
+    público función tun_enlace(índice: nat32): bool
+        si índice >= MAX_TUN entonces devolver falso fin
+        devolver tn(índice).usado <> 0
+    fin
+
+    ; [para Ip64.ruta] ¿va «a» por una de las rutas de un túnel? su interfaz, o 0xFFFFFFFF
+    público función tun_ruta(a: nat32): nat32
+        variable i, k: nat32
+        variable t: puntero a Tun
+        i := 0
+        mientras i < MAX_TUN hacer
+            t := tn(i)
+            si t.usado = 1 y t.ifz_n <> 0 y ifz(t.ifz_n).ip <> 0 entonces
+                k := 0
+                mientras k < t.n_rutas hacer
+                    si (a yb t.ruta_masc[k]) = t.ruta_red[k] entonces devolver t.ifz_n fin
+                    k := k + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        devolver 0xFFFFFFFF
+    fin
+
+    ; [para Red64] el nombre i de la red del túnel (y su IP), o nulo
+    público función tun_nombre(i: nat32, ref ip: nat32): puntero a byte
+        si i >= n_nom entonces devolver nulo fin
+        ip := nom_ip[i]
+        devolver dirección(nom_t[i][0])
+    fin
+
+    ; ---- el dispositivo ----
+    público función tun_abre(p: puntero a Proceso, ref obj: nat64): ent64
+        variable a: puntero a AbiertoTun
+        obj := 0
+        si p.euid <> 0 entonces devolver EPERM fin
+        a := puntero(nat64(reserva(tamaño(AbiertoTun))))
+        si a = nulo entonces devolver ENOMEM fin
+        a.refs := 1
+        a.n := -1
+        obj := nat64(a)
+        tun_abiertos := tun_abiertos + 1
+        devolver 0
+    fin
+
+    público función tun_otro(d: nat64)
+        suma_atómica(dirección(at(d).refs), 1)
+    fin
+
+    ; apaga la interfaz y deja el hueco
+    función suelta_tun(i: nat32)
+        variable t: puntero a Tun
+        variable x: puntero a Ifz
+        variable b: nat64
+        t := tn(i)
+        cierra_mutex(dirección(red_m))
+        b := toma(dirección(cerrojo))
+        t.usado := 0
+        t.sale_n := 0
+        t.entra_n := 0
+        t.n_rutas := 0
+        suelta(dirección(cerrojo), b)
+        si t.ifz_n <> 0 entonces
+            x := ifz(t.ifz_n)
+            x.enlace := 0
+            x.arriba := 0
+            x.ip := 0
+            x.máscara := 0
+            escribir("Red: ", dirección(x.nombre[0]), ": el túnel se cierra\n")
+        fin
+        n_nom := 0
+        abre_mutex(dirección(red_m))
+        Sondeo64.avisa()
+    fin
+
+    público función tun_cierra(d: nat64)
+        variable a: puntero a AbiertoTun
+        a := at(d)
+        si suma_atómica(dirección(a.refs), nob nat64(0)) = 1 entonces
+            si a.n >= 0 entonces suelta_tun(nat32(a.n)) fin
+            libera(puntero(d))
+            tun_abiertos := tun_abiertos - 1
+        fin
+    fin
+
+    público función tun_listo(d: nat64, ev: nat32): nat32
+        variable a: puntero a AbiertoTun
+        variable r: nat32
+        a := at(d)
+        r := ev yb 0x4                         ; POLLOUT: siempre
+        si a.n >= 0 y tn(nat32(a.n)).sale_n > 0 entonces r := r ob (ev yb 0x41) fin
+        devolver r
+    fin
+
+    público función tun_lee(p: puntero a Proceso, d: nat64, v: nat64, n: nat64, sin_esperar: bool): ent64
+        variable a: puntero a AbiertoTun
+        variable t: puntero a Tun
+        variable paq: arreglo [1540] de byte
+        variable b, g, k, desde_: nat64
+        variable l: nat32
+        a := at(d)
+        si a.n < 0 entonces devolver EBADFD fin
+        t := tn(nat32(a.n))
+        mientras cierto hacer
+            g := Sondeo64.gen
+            l := 0
+            b := toma(dirección(cerrojo))
+            si t.sale_n > 0 entonces
+                k := nat64(t.sale_ini)
+                l := t.sale_largo[k]
+                copia_k(nat64(dirección(paq[4])), t.sale + k * TAM, nat64(l))
+                t.sale_ini := (t.sale_ini + 1) mod SALE_N
+                t.sale_n := t.sale_n - 1
+                t.leídos := t.leídos + 1
+            fin
+            suelta(dirección(cerrojo), b)
+            si l > 0 entonces
+                desde_ := 4
+                si t.sin_pi = 0 entonces
+                    ; (struct tun_pi: las marcas, 0, y el protocolo de Ethernet)
+                    paq[0] := 0
+                    paq[1] := 0
+                    si paq[4] >> 4 = 6 entonces pon_be16(nat64(dirección(paq[2])), 0x86DD) sino pon_be16(nat64(dirección(paq[2])), 0x0800) fin
+                    desde_ := 0
+                    l := l + 4
+                fin
+                si nat64(l) > n entonces l := nat32(n) fin                 ; (lo que no cabe, se pierde: como Linux)
+                si no copia_a(p, v, nat64(dirección(paq[0])) + desde_, nat64(l)) entonces devolver EFAULT fin
+                devolver ent64(l)
+            fin
+            si sin_esperar entonces devolver EAGAIN fin
+            si interrumpido(p) entonces devolver ERESTARTSYS fin
+            si t.usado = 0 entonces devolver EBADFD fin
+            espera_cambio(p, g, nob nat64(0))
+        fin
+        devolver 0
+    fin
+
+    público función tun_escribe(p: puntero a Proceso, d: nat64, v: nat64, n: nat64): ent64
+        variable a: puntero a AbiertoTun
+        variable t: puntero a Tun
+        variable paq: arreglo [1540] de byte
+        variable b, k, desde_: nat64
+        variable l: nat32
+        variable bien: bool
+        a := at(d)
+        si a.n < 0 entonces devolver EBADFD fin
+        t := tn(nat32(a.n))
+        desde_ := 0
+        si t.sin_pi = 0 entonces desde_ := 4 fin
+        si n <= desde_ + 20 entonces devolver EINVAL fin
+        si n - desde_ > 1500 entonces devolver EMSGSIZE fin
+        si no copia_de(p, nat64(dirección(paq[0])), v, n) entonces devolver EFAULT fin
+        l := nat32(n - desde_)
+        bien := falso
+        b := toma(dirección(cerrojo))
+        si t.entra_n < ENTRA_N entonces
+            k := nat64((t.entra_ini + t.entra_n) mod ENTRA_N)
+            copia_k(t.entra + k * TAM, nat64(dirección(paq[0])) + desde_, nat64(l))
+            t.entra_largo[k] := l
+            t.entra_n := t.entra_n + 1
+            t.escritos := t.escritos + 1
+            bien := cierto
+        sino
+            t.tirados := t.tirados + 1
+        fin
+        suelta(dirección(cerrojo), b)
+        si bien entonces avisa_red() fin
+        ; (lleno: se tira, como una tarjeta sin sitio; se dice que se ha escrito)
+        devolver ent64(n)
+    fin
+
+    ; TUNSETIFF: un túnel libre (con sus colas) y su interfaz
+    función pon_tun(p: puntero a Proceso, a: puntero a AbiertoTun, arg: nat64): ent64
+        variable q: arreglo [40] de byte
+        variable marcas_, i, j, x_n: nat32
+        variable t: puntero a Tun
+        variable x: puntero a Ifz
+        variable b: nat64
+        variable mac: arreglo [8] de byte
+        si a.n >= 0 entonces devolver EBUSY fin
+        si no copia_de(p, nat64(dirección(q[0])), arg, 40) entonces devolver EFAULT fin
+        marcas_ := nat32(q[16]) ob (nat32(q[17]) << 8)
+        si marcas_ yb IFF_TAP <> 0 o marcas_ yb IFF_TUN = 0 entonces devolver EINVAL fin
+        ; el primer túnel libre
+        b := toma(dirección(cerrojo))
+        i := 0
+        mientras i < MAX_TUN y tuns[i].usado <> 0 hacer i := i + 1 fin
+        si i < MAX_TUN entonces tuns[i].usado := 2 fin            ; (apartado)
+        suelta(dirección(cerrojo), b)
+        si i >= MAX_TUN entonces devolver EBUSY fin
+        t := tn(i)
+        si t.sale = 0 entonces t.sale := nat64(reserva(SALE_N * TAM)) fin
+        si t.entra = 0 entonces t.entra := nat64(reserva(ENTRA_N * TAM)) fin
+        si t.sale = 0 o t.entra = 0 entonces
+            t.usado := 0
+            devolver ENOMEM
+        fin
+        t.sin_pi := 0
+        si marcas_ yb IFF_NO_PI <> 0 entonces t.sin_pi := 1 fin
+        t.sale_ini := 0
+        t.sale_n := 0
+        t.entra_ini := 0
+        t.entra_n := 0
+        ; su interfaz: la de antes, o una nueva
+        cierra_mutex(dirección(red_m))
+        si t.ifz_n = 0 entonces
+            j := 0
+            mientras j < 8 hacer
+                mac[j] := 0
+                j := j + 1
+            fin
+            x_n := alta_ifz(T_TUN, i, nat64(dirección(mac[0])), "Túnel (TUN)")
+            si x_n = 0xFFFFFFFF entonces
+                abre_mutex(dirección(red_m))
+                t.usado := 0
+                devolver EBUSY
+            fin
+            t.ifz_n := x_n
+        fin
+        x := ifz(t.ifz_n)
+        x.nombre[0] := 't'
+        x.nombre[1] := 'u'
+        x.nombre[2] := 'n'
+        x.nombre[3] := byte('0' + i)
+        x.nombre[4] := 0
+        x.con_dhcp := 0
+        x.dhcp_estado := 0
+        x.ip := 0
+        x.máscara := 0
+        x.puerta := 0
+        x.dns := 0
+        x.dns2 := 0
+        x.mtu := 1420
+        x.enlace := 1
+        x.arriba := 1
+        x.velocidad := 0
+        x.modo_int := 1
+        abre_mutex(dirección(red_m))
+        t.usado := 1
+        a.n := ent64(i)
+        ; el nombre, de vuelta en la ifreq
+        ceros_k(nat64(dirección(q[0])), 16)
+        copia_k(nat64(dirección(q[0])), nat64(dirección(x.nombre[0])), 5)
+        si no copia_a(p, arg, nat64(dirección(q[0])), 16) entonces devolver EFAULT fin
+        escribir("Red: ", dirección(x.nombre[0]), ": el túnel, abierto por el programa ", p.id, "\n")
+        devolver 0
+    fin
+
+    ; TUNHISPANOMBRES: «nombre ip» por línea
+    función pon_nombres(p: puntero a Proceso, arg: nat64): ent64
+        variable q: arreglo [2] de nat64
+        variable t: puntero a byte
+        variable n, i, j, k, ip, v, cifras: nat32
+        variable bien: bool
+        si no copia_de(p, nat64(dirección(q[0])), arg, 16) entonces devolver EFAULT fin
+        si q[1] > 16384 entonces devolver EINVAL fin
+        t := reserva(q[1] + 1)
+        si t = nulo entonces devolver ENOMEM fin
+        si no copia_de(p, nat64(t), q[0], q[1]) entonces
+            libera(t)
+            devolver EFAULT
+        fin
+        n := nat32(q[1])
+        t[n] := 0
+        cierra_mutex(dirección(red_m))
+        n_nom := 0
+        i := 0
+        mientras i < n y n_nom < MAX_NOMBRES hacer
+            ; el nombre (letras, cifras, «-», «.» y «_»)
+            j := 0
+            mientras i < n y t[i] <> ' ' y t[i] <> 9 y t[i] <> 10 hacer
+                si j < 63 y ((t[i] >= 'a' y t[i] <= 'z') o (t[i] >= 'A' y t[i] <= 'Z') o (t[i] >= '0' y t[i] <= '9') o t[i] = '-' o t[i] = '.' o t[i] = '_') entonces
+                    nom_t[n_nom][j] := t[i]
+                    j := j + 1
+                fin
+                i := i + 1
+            fin
+            nom_t[n_nom][j] := 0
+            mientras i < n y (t[i] = ' ' o t[i] = 9) hacer i := i + 1 fin
+            ; la IP
+            ip := 0
+            k := 0
+            bien := j > 0
+            mientras k < 4 y bien hacer
+                v := 0
+                cifras := 0
+                mientras i < n y t[i] >= '0' y t[i] <= '9' y cifras < 3 hacer
+                    v := v * 10 + nat32(t[i] - '0')
+                    i := i + 1
+                    cifras := cifras + 1
+                fin
+                si cifras = 0 o v > 255 entonces bien := falso fin
+                ip := (ip << 8) ob v
+                k := k + 1
+                si k < 4 y bien entonces
+                    si i < n y t[i] = '.' entonces i := i + 1 sino bien := falso fin
+                fin
+            fin
+            si bien entonces
+                nom_ip[n_nom] := ip
+                n_nom := n_nom + 1
+            fin
+            mientras i < n y t[i] <> 10 hacer i := i + 1 fin
+            i := i + 1
+        fin
+        abre_mutex(dirección(red_m))
+        libera(t)
+        devolver ent64(n_nom)
+    fin
+
+    ; TUNHISPARUTAS: las redes de más (las de antes se olvidan); 0 rutas, ninguna
+    función pon_rutas(p: puntero a Proceso, t: puntero a Tun, arg: nat64): ent64
+        variable q: arreglo [2] de nat64
+        variable r: arreglo [32] de nat32
+        variable k, red, m: nat32
+        si no copia_de(p, nat64(dirección(q[0])), arg, 16) entonces devolver EFAULT fin
+        si q[1] > MAX_RUTAS entonces devolver EINVAL fin
+        si q[1] > 0 y no copia_de(p, nat64(dirección(r[0])), q[0], q[1] * 8) entonces devolver EFAULT fin
+        cierra_mutex(dirección(red_m))
+        t.n_rutas := 0
+        k := 0
+        mientras nat64(k) < q[1] hacer
+            red := ((r[2 * k] yb 0xFF) << 24) ob (((r[2 * k] >> 8) yb 0xFF) << 16) ob (((r[2 * k] >> 16) yb 0xFF) << 8) ob (r[2 * k] >> 24)
+            m := ((r[2 * k + 1] yb 0xFF) << 24) ob (((r[2 * k + 1] >> 8) yb 0xFF) << 16) ob (((r[2 * k + 1] >> 16) yb 0xFF) << 8) ob (r[2 * k + 1] >> 24)
+            ; (sin la ruta por defecto: 0.0.0.0/0 por el túnel, todavía no)
+            si m <> 0 entonces
+                t.ruta_red[t.n_rutas] := red yb m
+                t.ruta_masc[t.n_rutas] := m
+                t.n_rutas := t.n_rutas + 1
+            fin
+            k := k + 1
+        fin
+        abre_mutex(dirección(red_m))
+        devolver ent64(t.n_rutas)
+    fin
+
+    público función tun_ioctl(p: puntero a Proceso, d: nat64, orden: nat64, arg: nat64): ent64
+        variable a: puntero a AbiertoTun
+        variable q: arreglo [4] de nat32
+        variable x: puntero a Ifz
+        variable ip, bits: nat32
+        variable r: arreglo [40] de byte
+        a := at(d)
+        orden := orden yb 0xFFFFFFFF
+        si orden = TUNSETIFF entonces devolver pon_tun(p, a, arg) fin
+        si orden = TUNSETPERSIST entonces devolver 0 fin           ; (no se guarda: se apaga al cerrar)
+        si a.n < 0 entonces devolver EBADFD fin
+        x := ifz(tn(nat32(a.n)).ifz_n)
+        si orden = TUNGETIFF entonces
+            ceros_k(nat64(dirección(r[0])), 40)
+            copia_k(nat64(dirección(r[0])), nat64(dirección(x.nombre[0])), 5)
+            r[16] := byte(IFF_TUN)
+            si tn(nat32(a.n)).sin_pi <> 0 entonces r[17] := byte(IFF_NO_PI >> 8) fin
+            si no copia_a(p, arg, nat64(dirección(r[0])), 40) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si orden = TUNHISPAIP entonces
+            si no copia_de(p, nat64(dirección(q[0])), arg, 12) entonces devolver EFAULT fin
+            ; (la IP, en el orden de la red: como in_addr)
+            ip := ((q[0] yb 0xFF) << 24) ob (((q[0] >> 8) yb 0xFF) << 16) ob (((q[0] >> 16) yb 0xFF) << 8) ob (q[0] >> 24)
+            bits := q[1]
+            si bits = 0 o bits > 32 entonces devolver EINVAL fin
+            cierra_mutex(dirección(red_m))
+            x.ip := ip
+            si bits = 32 entonces x.máscara := 0xFFFFFFFF sino x.máscara := nob ((nat32(1) << (32 - bits)) - 1) fin
+            si q[2] >= 576 y q[2] <= 1500 entonces x.mtu := q[2] fin
+            abre_mutex(dirección(red_m))
+            escribir("Red: ", dirección(x.nombre[0]), ": IP ")
+            escribe_ip(ip)
+            escribir("/", bits, " (el túnel)\n")
+            Sondeo64.avisa()
+            devolver 0
+        fin
+        si orden = TUNHISPANOMBRES entonces devolver pon_nombres(p, arg) fin
+        si orden = TUNHISPARUTAS entonces devolver pon_rutas(p, tn(nat32(a.n)), arg) fin
+        si orden = FIONREAD entonces
+            q[0] := 0
+            si tn(nat32(a.n)).sale_n > 0 entonces q[0] := tn(nat32(a.n)).sale_largo[tn(nat32(a.n)).sale_ini] fin
+            si no copia_a(p, arg, nat64(dirección(q[0])), 4) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        devolver ENOTTY
+    fin
+
+    ; lo que se cuenta (para quien lo diga: CORTAFUEGOS, IFCONFIG...)
+    público función tun_cuentas(i: nat32, ref leídos: nat64, ref escritos: nat64, ref tirados: nat64): bool
+        si i >= MAX_TUN entonces devolver falso fin
+        leídos := tn(i).leídos
+        escritos := tn(i).escritos
+        tirados := tn(i).tirados
+        devolver tn(i).usado <> 0
+    fin
+
+fin Tun64.

@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo Ip64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Sondeo64, Chacha64, Redcom64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Sondeo64, Chacha64, Redcom64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Tun64, Cortaf64
 
     constante MAX_ARP = 32
     constante LO_N = 256
@@ -117,6 +117,7 @@ módulo Ip64
             caso T_VIRTIO: devolver vi_recoge(x.índice, d)
             caso T_USB: devolver us_recoge(x.índice, d)
             caso T_WLAN: devolver wl_recoge(x.índice, d)
+            caso T_TUN: devolver tun_recoge(x.índice, d)          ; [tanda 7] (con 14 octetos de mentira delante)
         fin
         devolver 0
     fin
@@ -134,17 +135,18 @@ módulo Ip64
             caso T_VIRTIO: e := vi_enlace(x.índice, v)
             caso T_USB: e := us_enlace(x.índice, v)
             caso T_WLAN: e := wl_enlace(x.índice, v)
+            caso T_TUN: e := tun_enlace(x.índice)                 ; [tanda 7] (mientras el programa lo tenga abierto)
         fin
         si e y x.enlace = 0 entonces
             x.enlace := 1
             x.velocidad := v
             escribir("Red: ", dirección(x.nombre[0]), ": enlace a ", v, " Mbit/s\n")
             si x.con_dhcp <> 0 y not_sin_dhcp() entonces dhcp_empieza(i) fin
-            si no sin_ipv6 entonces ip6_arriba(i) fin  ; [etapa 10 c] la de enlace y pedir el anuncio del router
+            si no sin_ipv6 y x.clase <> T_TUN entonces ip6_arriba(i) fin  ; [etapa 10 c] la de enlace y pedir el anuncio del router
             Sondeo64.avisa()
         sino si no e y x.enlace <> 0 entonces
             x.enlace := 0
-            si x.clase = T_WLAN entonces escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (sin red Wi-Fi)\n") sino escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (el cable)\n") fin
+            si x.clase = T_TUN entonces escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (el túnel, cerrado)\n") sino si x.clase = T_WLAN entonces escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (sin red Wi-Fi)\n") sino escribir("Red: ", dirección(x.nombre[0]), ": sin enlace (el cable)\n") fin
             Sondeo64.avisa()
         fin
     fin
@@ -180,6 +182,9 @@ módulo Ip64
             si x.ip <> 0 y x.enlace <> 0 y (a yb x.máscara) = (x.ip yb x.máscara) entonces devolver i fin
             i := i + 1
         fin
+        ; [tanda 7] las redes de más de un túnel (WireGuard, las subredes de Tailscale)
+        i := tun_ruta(a)
+        si i <> 0xFFFFFFFF entonces devolver i fin
         i := 1
         mientras i < n_ifz hacer
             x := ifz(i)
@@ -335,6 +340,16 @@ módulo Ip64
             avisa_red()
             devolver cierto
         fin
+        ; [tanda 7] un túnel: el paquete tal cual, a su programa (sin Ethernet ni ARP)
+        si ifz(i).clase = T_TUN entonces
+            si tun_sale(ifz(i).índice, d, n) entonces
+                ifz(i).tx_paq := ifz(i).tx_paq + 1
+                ifz(i).tx_oct := ifz(i).tx_oct + n
+                devolver cierto
+            fin
+            ifz(i).tx_err := ifz(i).tx_err + 1
+            devolver falso
+        fin
         si salto = DIFUSIÓN o salto = (ifz(i).ip ob (nob ifz(i).máscara)) entonces
             mac[0] := 0xFF
             mac[1] := 0xFF
@@ -449,6 +464,7 @@ módulo Ip64
         si s = 0 entonces s := 0xFFFF fin
         pon_be16(u + 6, s)
         udp_tx := udp_tx + 1
+        cf_sale_udp(de_p, a, a_p)                ; [tanda 7] su respuesta podrá entrar (Cortaf64)
         devolver ip_envía(de, a, 17, u, n + 8, 0)
     fin
 
@@ -630,6 +646,8 @@ módulo Ip64
         fin
         ip_rx := ip_rx + 1
         proto := m8(h + 9)
+        ; [tanda 7] el cortafuegos (Cortaf64): lo que no pasa, aquí se queda
+        si i > 0 y no cf_entra(i, proto, de, 0, de, h + lh, total - lh) entonces devolver fin
         si proto = 1 entonces
             entra_icmp(i, h, lh, de, a, h + lh, total - lh)
         sino si proto = 17 entonces
@@ -840,6 +858,7 @@ módulo Ip64
         variable v: puntero a Vecino6
         variable mac: arreglo [8] de byte
         si i = 0 entonces devolver sale_ip(0, 0, p, n) fin       ; («lo»: a la cola)
+        si ifz(i).clase = T_TUN entonces devolver falso fin      ; [tanda 7] (IPv6 por el túnel: aún no)
         si multidifusión(sig) entonces
             mac[0] := 0x33
             mac[1] := 0x33
@@ -1283,6 +1302,8 @@ módulo Ip64
             devolver
         fin
         ip6_rx := ip6_rx + 1
+        ; [tanda 7] el cortafuegos (con la ficha del origen si ya la tiene: no se hace una por lo que no pasa)
+        si i > 0 y no cf_entra(i, nh, 0, src, busca_ficha(src), d, l) entonces devolver fin
         si nh = 58 entonces
             entra_icmp6(i, h, src, dst, d, l, hop)
             devolver

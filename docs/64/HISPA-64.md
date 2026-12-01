@@ -8092,6 +8092,97 @@ Lo que usa EQUIPO: los montajes son carpetas de «/» con otro st_dev; los de
 las memorias empiezan por «usb»; expulsar una memoria es `sync()` y
 `umount2` de cada uno de sus volúmenes (/usbKpN): la memoria se para con el
 último.
+## 37. La tanda 7: la seguridad y la red privada (30/11/2026, rama `h64-seguridad`)
+
+Lo que tenía Hispa-Pentium (los paquetes escudo, escbase, escmes y escdia,
+ssh y tailscal de la 0.8.16) llega a Hispa-64 mejorado, y con lo que pedía al
+núcleo: el túnel (TUN), el cortafuegos y los avisos del antivirus. Lo de la
+revisión de seguridad que toca a esto (F3-F8 de la parte 5, W2) se tiene en
+cuenta: lo nuevo del núcleo solo lo abre uid 0, y lo que escribe en /tmp lo
+hace sin seguir enlaces.
+
+### Las decisiones
+
+- **El túnel, como TUN de Linux** (`tun64.cas`, `/dev/net/tun`): TUNSETIFF
+  (IFF_TUN, con o sin IFF_NO_PI) da `tun0` (y `tun1`: dos a la vez); la IP,
+  la máscara y la MTU con un ioctl propio (TUNHISPAIP), las redes de más que
+  van por él con otro (TUNHISPARUTAS: las AllowedIPs de WireGuard, las
+  subredes de Tailscale; Ip64.ruta las mira después de las subredes de las
+  tarjetas y antes de la puerta de enlace) y los nombres de la red con otro
+  (TUNHISPANOMBRES: salen en /etc/hosts; MagicDNS sin servidor de DNS). read
+  da un paquete IP; write mete uno como si hubiera llegado por la interfaz
+  (pasa por el cortafuegos). Para la pila, el túnel es una tarjeta más
+  (Redcom64.T_TUN): lo que sale va a su cola sin Ethernet ni ARP (sale_ip) y
+  lo que entra llega con 14 octetos de mentira delante (entra_trama, como lo
+  de cualquier tarjeta). Al cerrar el último descriptor, la interfaz se apaga
+  y su hueco queda para la siguiente. Solo IPv4 por el túnel (Tailscale da
+  100.x; IPv6 por él, más adelante). Solo uid 0 (los servicios WG y
+  TAILSCALE).
+- **El cortafuegos, en el núcleo y con estado** (`cortaf64.cas`), antes de
+  UDP, TCP e ICMP, para lo que entra por las tarjetas y los túneles (nunca
+  por «lo»): un SYN sin ACK solo pasa a un puerto abierto; lo de las
+  conexiones que ya hay, sí (las que se abren desde aquí vuelven con SYN y
+  ACK); UDP pasa si es la respuesta a lo que ha salido (el puerto propio, la
+  otra IP y su puerto en los últimos 3 minutos: DNS, NTP, WireGuard, los
+  relevos), DHCP y DHCPv6, o a un puerto abierto; el ping, si se deja; lo
+  demás de ICMP e ICMPv6 (las respuestas, «no se llega», los vecinos y el
+  router), siempre. Lo que llega por un túnel, todo si se confía en él (lo de
+  siempre: es la red privada de uno). Las reglas, «PUERTO/tcp|udp:ámbito»
+  (todos, local —10/8, 172.16/12, 192.168/16, 169.254/16, la misma subred;
+  en IPv6 fe80::/10, fc00::/7 y el mismo prefijo— o tunel). Se habla con él
+  por `/dev/cortafuegos`: leerlo da cómo está, las reglas y los 8 últimos
+  bloqueos; escribirle órdenes (solo uid 0). Sin nada, apagado (como hasta
+  ahora: así las pruebas de antes no cambian); «cortafuegos» en la línea del
+  núcleo, encendido. Lo enciende SEGURIDAD al arrancar el escritorio con lo
+  guardado (por omisión: encendido, el ping sí, el túnel de confianza).
+  Lo bloqueado no contesta (ni RST ni «puerto inalcanzable»): el equipo no se
+  deja ver. Es el «cortafuegos» de Pentium (CORTAFUE.INI de Escudo, que lo
+  aplicaba RED.BIN), en el núcleo y con estado.
+- **Los avisos para el antivirus** (`vigia64.cas`, `/dev/escudo`), como
+  fanotify en sencillo: «E» cuando se cierra lo que se ha escrito (la última
+  referencia: Vfs64 marca el Abierto al escribir) o se renombra un archivo
+  (el «.part» de una descarga que pasa a ser el bueno); «X» antes de ejecutar
+  lo que no es de la unidad del sistema. Si el lector lo pide
+  («veredicto=si»), execve espera su respuesta («si ID» o «no ID»: EACCES)
+  hasta 3 s; sin respuesta, corre: un antivirus colgado no deja el equipo sin
+  poder arrancar nada. Un solo lector y solo uid 0; lo del propio lector y
+  de sus hijos no se avisa. Llegan por ganchos (Procesos.al_ejecutar,
+  Vfs64.al_escrito): Procesos y Vfs64 no pueden importar Vigia64. Lo que se
+  ejecuta se revisa por su ruta: entre la revisión y la carga podría
+  cambiar (como con fanotify sin FAN_OPEN_EXEC_PERM sobre el descriptor);
+  el sitio de lo que se ejecuta fuera de la unidad es /casa y las memorias, y
+  lo que se escribe ahí ya se ha revisado al cerrarse.
+- **Los dispositivos nuevos, aparte**: `dispseg64.cas` reparte entre los
+  tres; Disp64 solo le pregunta (una línea en cada función suya). Las
+  clases de archivo abierto, 40 a 42 (lejos de las de las otras ramas).
+- **Los programas de Pentium, enteros**: el transporte de SSH
+  (`castel/nucleo32/ssh/ssh.c`), WireGuard (`wg/wg.c` y `wgmain.c`),
+  Tailscale (`tailscale/ts.c`, `control.c` con ts2021, Noise y HTTP/2,
+  `derp.c`, `json.c`) y la criptografía (`hispac/cripto.c`) se compilan sin
+  tocarlos con una capa de 64 (`programas/seguridad/comun`: `hispa.h`, que
+  se mete delante con `-include` y deja sin efecto la de Pentium, y
+  `hispa_posix.c`: el registro, los archivos, el azar de getrandom, la red
+  con sockets, TLS 1.2 con BearSSL y las autoridades de `w32/tls/anclas.h`,
+  y el túnel con /dev/net/tun). `wgmain.c` y `ts.c` se incluyen en
+  `red/wg64.c` y `red/ts64.c`, que les ponen la orden de 64: lo de Pentium y
+  lo de 64 es el mismo código (la sección 4 del plan: un solo árbol).
+- **Tailscale: el de C, no el de Go.** Go no tiene Hispa-64 entre sus
+  sistemas; con lo de Linux (GOOS=linux, musl) necesitaría además lo que su
+  runtime y tailscaled piden al núcleo y aquí no hay (netlink para las rutas
+  y las direcciones, los ioctl de TUN de Linux enteros, /proc/net, epoll con
+  todo lo de Go...), y en el VPS no hay Go (no se instala nada). El cliente
+  de Pentium, en C y pequeño (300 KB), ya habla con controlplane.tailscale.com
+  y con Headscale, por los relevos DERP; lo que le falta (lo directo por UDP
+  con perforación de NAT, «disco») es lo mismo en las dos gamas.
+- **SSH**: cliente y servidor nuevos para POSIX sobre el transporte de
+  Pentium (el informe del encargo, más abajo).
+- **El Escudo**: el motor propio de Pentium (motor.c, cvd.c, inflar.c,
+  sumas.c: lee las firmas de ClamAV), no libclamav (pide OpenSSL y mucho
+  más); el informe, más abajo.
+- **SEGURIDAD**: los ajustes (la página «Seguridad» de Ajustes mientras no
+  haya Ajustes: Inicio › Seguridad) y lo que lo pone todo en marcha al
+  arrancar el escritorio (VENTANAS lanza `SEGURIDAD --arranque` como uid 0,
+  antes de la pantalla de entrada).
 
 ### Qué hace
 
@@ -9070,3 +9161,190 @@ parada de la TLB de arriba (con QEMU emulando y el PC cargado). Con el
 servidor tranquilo y KVM, 3 de 3 bien (la HEIC en 150–301 ms). La parada
 solo ha salido con el equipo muy cargado (los procesadores de QEMU sin
 turno más de 2 s); aun así, queda apuntada para el núcleo.
+| `tun64.cas` (nuevo) | /dev/net/tun: TUNSETIFF, TUNGETIFF, TUNHISPAIP, TUNHISPARUTAS, TUNHISPANOMBRES, FIONREAD; read, write, poll; para la pila: tun_sale, tun_recoge, tun_enlace, tun_ruta, tun_nombre |
+| `cortaf64.cas` (nuevo) | el cortafuegos: cf_entra (lo que entra), cf_sale_udp (lo que sale por UDP: su respuesta podrá entrar), las reglas, /dev/cortafuegos |
+| `vigia64.cas` (nuevo) | /dev/escudo: los avisos E y X, el veredicto con su plazo |
+| `dispseg64.cas` (nuevo) | los tres dispositivos para Disp64 (clases 40, 41 y 42) |
+| `redcom64.cas` | T_TUN; MAX_IFZ, de 6 a 8 |
+| `ip64.cas` | el túnel en recoge_trama, mira_enlace, sale_ip (sin ARP), sale6 (aún no), ruta (sus redes); el cortafuegos en entra_ip y entra_ip6, y cf_sale_udp en udp_envía |
+| `disp64.cas` | una línea por función: lo de DispSeg64 |
+| `procesos.cas` | el gancho al_ejecutar en execve (lo que no es de la unidad) |
+| `vfs64.cas` | el gancho al_escrito: al cerrar lo escrito (la marca ESCRITO en Abierto.marcas, que no ve F_GETFL) y al renombrar un archivo |
+| `red64.cas` | /etc/hosts con los nombres de la red del túnel |
+| `hispa64.cas` | prepara_cortafuegos («cortafuegos» en la línea) y prepara_vigia |
+| `programas/seguridad/comun/` (nuevo) | `hispa.h` y `hispa_posix.c` (la capa de 64 de los programas de Pentium); `estilo.h` y `estilo.c` (los colores de hoy, claro y oscuro, los de `h64-oficina`, hasta juntarla) |
+| `programas/seguridad/red/` (nuevo) | `wg64.c` (WG) y `ts64.c` (TAILSCALE) |
+| `programas/seguridad/ajustes/seguridad.c` (nuevo) | SEGURIDAD: la orden, la ventana y el arranque |
+| `programas/seguridad/escudo/` (nuevo) | ESCUDO y ESCUDOD |
+| `programas/seguridad/ssh/` (nuevo) | SSH y SSHD |
+| `programas/seguridad/hazseguridad.sh` (nuevo) | todo lo de arriba (desde `hazlos.sh`) |
+| `programas/seguridad/pruebas/` (nuevo) | MSEG (la prueba del núcleo), `pruebas_seguridad.sh` (QEMU), `capturas_seguridad.sh`, `escudo.sh`, `ssh.sh` |
+| `programas/ventanas/ventanas.c` | `SEGURIDAD --arranque` al empezar; «Seguridad» en el menú Inicio |
+| `imagen.sh` | SEGURIDAD, WG, TAILSCALE, ESCUDO, ESCUDOD, SSH y SSHD en la imagen del usuario |
+
+**Las órdenes**:
+
+    SEGURIDAD                       cómo está todo
+    SEGURIDAD --ventana             la ventana (cambiar algo pide la contraseña
+                                    de un administrador: ADMIN --ventana)
+    SEGURIDAD pon CLAVE=VALOR...    (administrador) cambiarlo, guardarlo y aplicarlo ya:
+        cortafuegos=si|no  cf_ping=si|no  cf_tunel=confia|normal
+        cf_abrir=22/tcp:local,...  escudo=si|no  sshd=si|no  sshd_puerto=N
+        sshd_desde=local|tunel|todos  sshd_contrasena=si|no
+    SEGURIDAD cortafuegos           lo que dice el núcleo
+    WG [arriba [ARCHIVO] | abajo | llave | publica CLAVE]
+    TAILSCALE [conectar [URL] | desconectar | olvidar | ip | equipos]
+
+Lo guardado, en `/casa/.hispa/seguridad.txt` (solo uid 0). Los servicios
+que arranca SEGURIDAD, con su pid en `/tmp/.hispa-seg/NOMBRE.pid` (los pid
+de Hispa-64 no se repiten: pararlo es SIGTERM a ese, nada más) y lo que
+dicen en `/tmp/.hispa-seg/NOMBRE.txt`; SSHD abre su puerto en el cortafuegos
+(desde la red de casa, si no se dice otra cosa).
+
+**La ventana** (capturas en claro y en oscuro en
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Seguridad-64/`): cuatro
+tarjetas (Cortafuegos, Escudo, Entrar por SSH, Tailscale), cada una con su
+estado (un icono de forma distinta —círculo con ✓, triángulo con !, círculo
+con «i»— y su texto: nada solo por el color), sus casillas (con ✓) y sus
+opciones (con su punto); los equipos de la red de Tailscale con un círculo
+lleno («en línea») o vacío («desconectado») y la palabra. Todo con el
+teclado: Tab, Mayús+Tab, Espacio, Esc; el foco, con un borde grueso del
+acento. El contraste, medido (estilo_prueba: 18 pares, 4,5:1 el texto y
+3:1 los bordes y los iconos, en los dos temas).
+
+### SSH y SSHD (`programas/seguridad/ssh`)
+
+- **SSH** (`ssh64.c`): `SSH [-p PUERTO] [-i LLAVE] [-l USUARIO] [-t|-T]
+  [usuario@]equipo [ORDEN...]`; `SSH --llave` enseña la llave propia (y la
+  hace si no la hay). La llave Ed25519, en `$HOME/.ssh/id_ed25519` con el
+  formato de OpenSSH (0600, y su `.pub`), hecha sola la primera vez.
+  `known_hosts` también como OpenSSH: la primera vez, la huella SHA256 y
+  «¿Seguir y recordar? (s/n)»; si la llave del equipo cambia, un aviso grande
+  y no se entra (código 255). Primero la llave; luego la contraseña, sin eco
+  (3 intentos). Sin orden, la terminal del otro en modo crudo (pty-req y
+  shell; `~.` al principio de una línea corta); con orden, la ejecuta allí y
+  acaba con su código.
+- **SSHD** (`sshd64.c`): `--servicio` (lo arranca SEGURIDAD con `sshd=si`;
+  hasta 4 conexiones a la vez), `--una` (las pruebas), `--puerto N`; sin
+  nada, el estado y la huella. Con cuentas, la llave de
+  `/casa/NOMBRE/.ssh/authorized_keys` o la contraseña (Argon2id, con
+  `usuarios/cuentas.c`; con `sshd_contrasena=no`, solo llave); sin cuentas,
+  solo llave (`/casa/.ssh/authorized_keys`) y como uid 0. Tras una contraseña
+  mala, 2, 4 y 6 s; con 3 malas o 6 fallos, fuera; 2 minutos para entrar; más
+  de 10 conexiones por minuto desde la misma IP, no se atienden. Al entrar,
+  el proceso pasa a ser el usuario (setgroups, setresgid, setresuid, como
+  ENTRAR), con HOME, USER, LOGNAME y SSH_CONNECTION; `shell` es /ORDENES y
+  `exec` ejecuta el programa de la unidad (con su código) o se lo pasa a
+  ORDENES. Con `/dev/ptmx` (la rama h64-terminal), una terminal de verdad;
+  sin ella, por tuberías, y SSHD hace de terminal (eco, Retroceso, Ctrl+C al
+  grupo, Ctrl+D). La llave del equipo, en `/casa/.hispa/ssh/llave_equipo`
+  (formato de OpenSSH, 0600). El registro, «sshd: entra ana (uid 1000) desde
+  ... con su llave».
+- El transporte es el de Pentium (`nucleo32/ssh/ssh.c`: curve25519-sha256,
+  ssh-ed25519, chacha20-poly1305@openssh.com), sin tocar.
+
+### El Escudo (`programas/seguridad/escudo`)
+
+- **El motor, el de Pentium** (`nucleo32/escudo`: motor.c, inflar.c, cvd.c,
+  sumas.c, sin tocar; compila sin avisos en 64 bits), no libclamav: libclamav
+  pide OpenSSL, pcre2, libxml2, json-c, bzip2 y zlib, y nada de eso está
+  para 64; el propio ya pasó la revisión de seguridad de Pentium. Con las
+  firmas de verdad (1.048.990), unos 9,4 MB de memoria.
+- **ESCUDO**, la orden y la ventana: `ESCUDO RUTA...`, `--lista`,
+  `--cuarentena`, `--estado`, `--actualiza [ORIGEN]`, `--en-cuarentena`,
+  `--restaura N`, `--borra N`, `--ventana [RUTA]`; 0 limpio, 1 encontrado,
+  2 fallo; cada línea con [OK], [!] o [i]. La ventana: arriba el escudo con
+  su signo y su palabra; las pestañas Revisar (la casa, las Descargas, cada
+  memoria, una ruta escrita), Cuarentena, Registro y Opciones (la activa,
+  subrayada y en negrita); A− y A+. Capturas en claro y oscuro en
+  `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Escudo-64/`.
+- **ESCUDOD**, al momento: con los avisos del núcleo (/dev/escudo; con
+  «veredicto=si» si está la opción «antes de ejecutar»); sin ellos (un
+  núcleo de antes), mira cada 3 s las Descargas de cada casa y revisa cada
+  memoria nueva. Trae las firmas una vez al día; SIGHUP vuelve a cargar.
+  Lo arranca SEGURIDAD (`escudo=si`, lo de siempre).
+- **La cuarentena**, por casa (`$HOME/.config/escudo/cuarentena`; lo que no
+  es de nadie, la del sistema): el archivo con los octetos cambiados (que no
+  se pueda abrir) y su índice; devolverlo lo deja permitido (su SHA-256).
+  Los avisos, una línea `fecha|ruta|firma|qué se ha hecho` en
+  `avisos.txt` (para las notificaciones, cuando estén).
+- **Las firmas** (escbase, escmes, escdia: las de ClamAV de Pentium), del
+  catálogo firmado de `actualiza.hispados.es/pentium/` con las mismas
+  comprobaciones que PAQUETES (la firma Ed25519 del catálogo con la clave de
+  la familia, la serie que no baja, el tamaño y el SHA-256 de cada paquete y
+  de cada archivo, todo o nada). Van en `/sistema/escudo/firmas` (las
+  escribe uid 0). **El HTTPS de actualiza.hispados.es no vale** (nginx da el
+  certificado de *.clicgest.es): mientras no tenga el suyo, se traen por
+  HTTP, y lo que vale es la firma del catálogo (como PAQUETES en Pentium).
+
+### Cómo se ha probado
+
+Con el servidor muy cargado (otras ramas compilando a la vez: la carga
+media, de 20 a 28), primero lo de esta rama y luego la batería entera.
+
+- **MSEG** (`pruebas/mseg.c`, en QEMU con RED.PRB, sin tarjeta):
+  - `MSEG tun` (15): TUNSETIFF da tun0; TUNHISPAIP; un ping de ida y vuelta
+    por el túnel (la pila contesta por él, con lo mismo dentro); UDP que entra
+    (lo recibe el socket) y que sale (el paquete, por el túnel); el SYN de un
+    connect sale por él; TUNHISPARUTAS (10.88.0.0/16: el SYN a 10.88.7.9 sale
+    por el túnel); los nombres en /etc/hosts (y uno malo, fuera); tun1 a la
+    vez; /proc/net/dev; al cerrarlo, sin nombres; otra vez tun0 (el hueco).
+  - `MSEG cortafuegos` (17): con el túnel «normal», el ping no y sí; un SYN a
+    un puerto que escucha sin regla, nada (ni RST); con «tunel» y con «local»,
+    SYN y ACK; cerrado otra vez, nada; UDP sin pedirlo, no; la respuesta a lo
+    que ha salido, sí; desde otro puerto, no; lo que dice (y los últimos
+    bloqueos); una regla mal, EINVAL; como uid 1000, leer sí, cambiarlo
+    EACCES y /dev/net/tun EPERM; con el túnel de confianza, todo.
+  - `MSEG escudo` (9): el lector con veredicto; un segundo, EBUSY; «E» al
+    cerrar lo escrito y al renombrar el «.part»; «X» con «no» (EACCES), con
+    «si» (corre), sin respuesta (corre a los 3 s: 3.172 ms); lo de la unidad,
+    sin esperar; ido el lector, otro puede abrirlo.
+- **El cortafuegos por la tarjeta** (e1000 y la red de usuario de QEMU):
+  UDP de fuera a un puerto sin regla, nada en 8 s; con «7003/udp:todos»,
+  llega; encendido, DESCARGA por HTTP (sha256 bien) y NTP (la respuesta de
+  UDP) van; el eco de TCP desde el anfitrión con «7000/tcp:local»; lo que
+  dice: los bloqueados (36), las reglas y el último bloqueo («udp
+  10.0.2.2:...>7002 eth0»); sin sockets al acabar.
+- **WireGuard** contra el del núcleo Linux (un espacio de nombres con wg0,
+  como la prueba de Pentium), con el cortafuegos encendido: el apretón de
+  manos, tun0 10.9.0.2/24, PING a 10.9.0.1 por el túnel 15 de 15; desde
+  fuera, ping a 10.9.0.2 por el túnel 3 de 3; WG abajo: sin sockets ni
+  procesos al acabar.
+- **Tailscale** contra Headscale (con su relevo DERP y un tailscaled de
+  pares, en otro espacio de nombres; la autoridad de prueba con `--ca`): el
+  alta (la dirección de Hispa-64, aprobada en Headscale), el nodo en la red,
+  los nombres de la red en /etc/hosts (pares-vps), PING a pares-vps por el
+  túnel (WireGuard por DERP) 8 de 10; desconectado, sin sockets.
+- **SEGURIDAD** en el anfitrión (`capturas_seguridad.sh`, con so_anfitrion.c):
+  las capturas en claro y en oscuro (y con el foco), el contraste (18 pares
+  bien), la orden y un valor malo.
+- **El Escudo** (`pruebas/escudo.sh`, en el anfitrión): 15 bien (la base de
+  prueba de Pentium, 35 de 35; los 12 casos de la revisión, sin fallos ni
+  cuelgues; cuarentena, devolver y borrar; ESCUDOD por sondeo con un ZIP con
+  EICAR en las Descargas y una memoria; las firmas del catálogo firmado de
+  verdad y por un servidor local, iguales; un catálogo cambiado y uno viejo,
+  rechazados; la ventana con ñ, @ y \; el contraste, 38 de 38); y en QEMU
+  (`escudo_qemu.sh`): ESCUDO, la cuarentena, devolver y ESCUDOD con
+  /dev/escudo.
+- **SSH** (`pruebas/ssh.sh`): 16 bien (SSHD contra el ssh de OpenSSH con llave
+  y con contraseña con ñ, €, @ y \; SSH contra un sshd de OpenSSH; los dos
+  nuestros; y SSHD dentro de Hispa-64 en QEMU con el ssh del anfitrión).
+
+### Lo que queda (y más adelante)
+
+- **Tailscale**: lo directo por UDP (disco y la perforación de NAT; hoy todo
+  por DERP), IPv6 por el túnel, el nodo de salida y «Ir a este equipo» (abrir
+  SSH o Archivos desde la lista: cuando estén el Terminal y Archivos).
+- **SSH**: la terminal de verdad (con `/dev/ptmx`, rama h64-terminal: ya lo
+  usa si está), «Dejar entrar a Claude» (remota.c de Pentium: el código de un
+  solo uso, la ventana de lo que se hace y «Cortar»), las llaves con frase,
+  los túneles de puertos.
+- **El cortafuegos**: las reglas por programa (el plan: «este programa puede
+  recibir»), IPv6 en los bloqueos con la dirección entera, y que el registro
+  de lo bloqueado se vea en la ventana.
+- **Los avisos**: lo que se abre (no solo lo que se escribe o se ejecuta) y
+  el veredicto sobre el descriptor (no la ruta).
+- **Para juntar**: los colores de `comun/estilo.c` son los de `h64-oficina`
+  (tema.h y ui.c): al juntar, `estilo.h` pasa a ser `ui_t`; las
+  notificaciones del Escudo (un globo) esperan a `comun/avisa.c`; la página
+  «Seguridad» pasa a Ajustes cuando lo haya (h64-accesorios).

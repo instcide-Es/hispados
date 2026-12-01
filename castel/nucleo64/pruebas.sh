@@ -171,6 +171,10 @@
 #     MULTIMEDIA=1, el Mirador con una foto HEIC, la galería y las
 #     miniaturas, Pintura y el Reproductor con su ventana). SIN_MULTIMEDIA=1
 #     se la salta.
+#   - [tanda 7] la seguridad y la red privada (programas/seguridad/pruebas):
+#     el túnel, el cortafuegos y los avisos del antivirus en el núcleo (MSEG);
+#     el cortafuegos por la tarjeta; WireGuard y Tailscale de verdad (contra
+#     Linux y Headscale); SEGURIDAD, el Escudo y SSH (al final).
 # Uso: nucleo64/pruebas.sh [CARPETA_DE_TRABAJO]   (unos 8 minutos)
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
@@ -3497,5 +3501,30 @@ if [ "${SIN_MULTIMEDIA:-0}" != 1 ]; then
     ok "[multimedia] en Hispa-64 (UEFI, 4 procesadores$([ -w /dev/kvm ] && echo ", KVM")): $(grep '  bien:' "$MMT/h64.txt" | sed 's/^  bien: //' | cut -c1-170 | paste -sd ';' | sed 's/;/; /g')"
   else ko "[multimedia] en Hispa-64: $(grep 'MAL' "$MMT/h64.txt" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 fi
+
+# ---- [tanda 7] la seguridad y la red privada (docs/64/HISPA-64.md, sección 37) ----
+# Cada una, su guion (programas/seguridad/pruebas): sus líneas «bien» y «MAL»
+# cuentan aquí. En QEMU (pruebas_seguridad.sh): MSEG tun, cortafuegos y escudo
+# (lo del núcleo: /dev/net/tun, /dev/cortafuegos, /dev/escudo); el cortafuegos
+# por la e1000 (UDP de fuera sin pedirlo, no; con su regla, sí; DESCARGA, NTP y
+# el eco con él encendido); WireGuard contra el del núcleo Linux y Tailscale
+# contra Headscale (con root, ip netns, wg y tailscaled; si no, se dice y se
+# salta). En el anfitrión: SEGURIDAD (sus capturas en claro y oscuro y el
+# contraste), el Escudo y SSH (contra OpenSSH, y SSHD dentro de Hispa-64).
+t7() {   # NOMBRE ORDEN...
+  local n=$1 l; shift
+  while IFS= read -r l; do
+    case "$l" in
+      "  bien: "*) ok "[tanda 7] $n: ${l#  bien: }" ;;
+      "  MAL:  "*) ko "[tanda 7] $n: ${l#  MAL:  }" ;;
+    esac
+  done < <(nice "$@" 2>&1)
+}
+SEGP=$AQUI/programas/seguridad/pruebas
+t7 seguridad bash "$SEGP/pruebas_seguridad.sh" "$T"
+t7 SEGURIDAD bash "$SEGP/capturas_seguridad.sh" "$T/capseg"
+t7 Escudo bash "$SEGP/escudo.sh" "$T/escudo"
+t7 Escudo bash "$SEGP/escudo_qemu.sh" "$T/escudoq" "$T"
+t7 SSH env HISPA64="$T" bash "$SEGP/ssh.sh" "$T/ssh"
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
