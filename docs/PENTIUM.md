@@ -5617,6 +5617,24 @@ cuenta: «Mostrar») y «Dejar entrar a Claude» (ssh 0.9.3). La pantalla de
 entrada y la ventanita del modo administrador del núcleo no enseñan nunca la
 contraseña. Suben wifi 0.8.17, correo 1.0.5 y ssh 0.9.3.
 
+**Las pruebas de la 0.8.17** (01/12, en el PC). Con CLAVES, tres pruebas
+daban fallos, y en los tres casos el fallo era de la prueba, no del sistema:
+- PAQUETES con un núcleo nuevo: con `HISPA.INI`, Prueba es un administrador
+  sin contraseña, así que el núcleo pregunta por el modo administrador y la
+  prueba ahora contesta «S».
+- La tarjeta SD instalada: con usuarios, la consola del núcleo es solo para
+  un administrador, así que al salir de ORDENES la prueba vuelve a entrar
+  como Prueba.
+- MMPRUEBA: si el programa ha estado parado más de 0,3 s (la máquina
+  cargada), un salto del cursor de DirectSound ya no se cuenta como «hacia
+  atrás».
+
+Resultados: paquetes 123/0, sdhci 98/0 y multimedia 76/0. Antes estaban en
+verde usuarios 132/0, wifi 121/0 y otras 62 partes. Los fallos de la 8 de
+r9 eran del entorno: el tmpfs compartido del PC se llenó («No space left on
+device»). Por eso ahora cada tanda va en su propio tmpfs (`RAIZ=`). La 8
+llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
