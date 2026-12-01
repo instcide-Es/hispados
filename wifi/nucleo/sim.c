@@ -484,6 +484,13 @@ static void manda_ip(const o8 *destino_mac, const o8 *ip_d, int proto, const o8 
  * otra cosa; sin él, las que caben en la cola); N: una de cada N se pierde
  * por el aire. */
 d32 sim_tcp_servidos, sim_tcp_segmentos, sim_tcp_atras, sim_tcp_perdidos;
+/* (0.8.18) «/v/KBITS»: el aire, a esa velocidad y con el reloj de verdad: lo
+ * que el punto de acceso manda no depende de las vueltas que dé el servicio
+ * sino del tiempo que pasa (sim_micros: los µs del reloj; si no lo hay, los
+ * ms de hl_jiffies). Mientras el servicio duerme o espera al disco, las
+ * tramas siguen llegando a la tarjeta (y si su cola se llena, se pierden):
+ * como una descarga de verdad. Sin «/v/», como siempre: por vueltas. */
+d32 (*sim_micros)(void);
 static struct {
 	int estado;		/* 0 nada; 1 con el SYN; 2 mandando; 3 con el FIN mandado */
 	o8 mac[6], ip[4];
@@ -491,6 +498,7 @@ static struct {
 	d32 iss, una, nxt, rcv, fin;	/* fin: el número tras el último octeto */
 	d32 ventana, t_avance, cuenta;
 	int dup, rafaga, pierde;
+	d32 kbits, credito, t_us;	/* (0.8.18) «/v/»: los octetos que ya ha dado tiempo a mandar */
 	char cab[160];
 	d32 cab_n, total;
 	char pet[200];
@@ -550,12 +558,14 @@ static void tcp_peticion(void)
 
 	tc.total = 0;
 	tc.rafaga = tc.pierde = 0;
+	tc.kbits = tc.credito = 0;
 	if (memcmp(q, "GET /b/", 7) == 0) {
 		q += 7;
 		tc.total = numero(&q);
 		while (*q == '/') {
 			if (q[1] == 'r' && q[2] == '/') { q += 3; tc.rafaga = numero(&q); }
 			else if (q[1] == 'p' && q[2] == '/') { q += 3; tc.pierde = numero(&q); }
+			else if (q[1] == 'v' && q[2] == '/') { q += 3; tc.kbits = numero(&q); }
 			else break;
 		}
 	}
@@ -575,6 +585,10 @@ static void tcp_peticion(void)
 	tc.cuenta = 0;
 	sim_tcp_servidos = sim_tcp_segmentos = sim_tcp_atras = sim_tcp_perdidos = 0;
 	hl_log(2, "SIM: tcp: piden %u octetos (ráfagas de %d tramas; se pierde una de cada %d)\n", tc.total, tc.rafaga, tc.pierde);
+	if (tc.kbits) {
+		tc.t_us = sim_micros ? sim_micros() : hl_jiffies() * 1000;
+		hl_log(2, "SIM: tcp: el aire, a %u kbit/s con el reloj de verdad\n", tc.kbits);
+	}
 }
 
 static void tcp_llega(const o8 *origen, const o8 *ip, const o8 *g, int n)
@@ -671,6 +685,12 @@ static void tcp_bombea(void)
 	if (tc.nxt != tc.una && ya - tc.t_avance > 300) {
 		/* el plazo: nada confirmado en 300 ms; otra vez desde lo último confirmado
 		 * (con la ventana cerrada, un octeto: que diga la ventana que tiene) */
+		{
+			static int dichos;
+			if (dichos++ < 12)
+				hl_log(2, "SIM: tcp: 300 ms sin que confirmen nada: otra vez desde %u (en camino %u, su ventana %u, la cola del punto de acceso %d)\n",
+				       tc.una - tc.iss - 1, tc.nxt - tc.una, tc.ventana, (s.fin - s.cab + COLA) % COLA);
+		}
 		tc.t_avance = ya;
 		tc.dup = 0;
 		if (tc.estado == 3 && tc.una == tc.fin) {
@@ -688,6 +708,20 @@ static void tcp_bombea(void)
 		tcp_manda(0x10, tc.una, tc.una - tc.iss - 1, 1);
 		return;
 	}
+	if (tc.kbits) {
+		/* (0.8.18) lo que ha dado tiempo a mandar desde la vuelta anterior
+		 * (como mucho, lo de 100 ms: un punto de acceso tampoco guarda más) */
+		d32 us = sim_micros ? sim_micros() : hl_jiffies() * 1000, dt = us - tc.t_us;
+
+		if (dt > 100000)
+			dt = 100000;
+		/* (de milisegundo en milisegundo: lo que sobra, para la vuelta siguiente) */
+		tc.t_us = us - dt % 1000;
+		tc.credito += dt / 1000 * tc.kbits / 8;
+		if (tc.credito > tc.kbits * 100 / 8)
+			tc.credito = tc.kbits * 100 / 8;
+		max = 100000;
+	}
 	tope = tc.ventana < 64 * 1400 ? tc.ventana : 64 * 1400;
 	while (hechas < max && tc.nxt != tc.fin && (d32)(tc.nxt - tc.una) < tope) {
 		d32 n = tc.fin - tc.nxt, cabe = tope - (tc.nxt - tc.una);
@@ -695,9 +729,14 @@ static void tcp_bombea(void)
 			n = 1400;
 		if (n > cabe)
 			n = cabe;
-		if (!tc.rafaga && (s.fin - s.cab + COLA) % COLA >= COLA - 5)
+		if (tc.kbits) {
+			if (tc.credito < n)
+				break;
+			tc.credito -= n;
+		}
+		if (!tc.rafaga && !tc.kbits && (s.fin - s.cab + COLA) % COLA >= COLA - 5)
 			break;
-		if (tc.rafaga && (s.fin - s.cab + COLA) % COLA >= COLA - 2)
+		if ((tc.rafaga || tc.kbits) && (s.fin - s.cab + COLA) % COLA >= COLA - 2)
 			vacia_cola();
 		tc.cuenta++;
 		if (tc.pierde && tc.cuenta % (d32)tc.pierde == 0)
@@ -710,6 +749,10 @@ static void tcp_bombea(void)
 		tc.nxt += n;
 		hechas++;
 	}
+	/* (0.8.18) el aire que no se ha usado no se guarda: lo que no se mandó
+	 * en su momento (la ventana cerrada, nada que mandar) no sale luego de golpe */
+	if (tc.kbits && tc.credito > 1500)
+		tc.credito = 1500;
 	if (tc.estado == 2 && tc.una == tc.fin) {
 		tcp_manda(0x11, tc.fin, 0, 0);		/* todo confirmado: el FIN */
 		tc.nxt = tc.fin + 1;

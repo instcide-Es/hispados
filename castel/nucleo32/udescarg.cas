@@ -93,6 +93,34 @@ módulo Udescarg
     variable segura: bool                       ; (TLS) https://
     variable salida: nat32
     variable escritos, próximo_punto: nat32
+    ; (0.8.18) por dónde se va el tiempo: lo que se ha esperado a la red y lo
+    ; que ha tardado el disco (µs), para decirlo al acabar
+    variable us_red, us_disco: nat32
+    ; (0.8.18) Lo que llega se junta aquí y va al disco de CABE_DISCO en
+    ; CABE_DISCO octetos (y lo que quede, al acabar, al cortarse o al
+    ; cancelar). Antes cada trozo de la red (de 1 a 8 K, sin cuadrar con los
+    ; sectores) iba derecho al archivo: por cada uno, un sector a medias
+    ; leído y vuelto a escribir, los enteros, otro a medias y la FAT (dos
+    ; copias): cinco o seis órdenes al disco por cada 1 a 8 K. Con un disco
+    ; lento en órdenes sueltas (una memoria USB, el eMMC) la descarga iba a
+    ; lo que diera el disco: en el Acer One 10, de 150 a 400 K/s por el
+    ; Wi-Fi; y en la prueba (QEMU con KVM, la RTL8723BS contra su modelo, el
+    ; aire a 20 Mbit/s y una memoria USB de 400 escrituras por segundo), 368
+    ; a 456 K/s. Así va por sectores enteros y seguidos (el camino rápido de
+    ; fat.cas) y la FAT se asienta una vez por cada 32 K: en esa prueba,
+    ; 2030 K/s. (Con 16 K, 1564: aún manda el disco. Con 64 K y con 256 K,
+    ; el vuelco tiene al núcleo tanto rato seguido que WIFI.BIN no llega a
+    ; mirar la tarjeta, su cola de 16 K se desborda y TCP vuelve atrás: con
+    ; un disco rápido se baja a 1234-1635 K/s; con 32 K, 1874-2030, lo de
+    ; antes.) El primer vuelco se acorta para que el archivo quede en un
+    ; sector entero (al seguir con un .PAR que no acaba en uno). La memoria
+    ; se pide al empezar a guardar (más_memoria); si no la hay, como antes:
+    ; cada trozo, derecho al archivo.
+    constante CABE_DISCO = 32768
+    variable junta: puntero a byte
+    variable sin_junta: bool
+    variable junta_n: nat32
+    variable en_disco: nat32                    ; los octetos que ya están en el archivo
     variable avance: arreglo [128] de byte      ; /AVANCE=archivo (o nada)
     variable cancela: arreglo [128] de byte     ; (RÁPIDO) /CANCELA=archivo: si aparece, se para
     variable total_, próximo_avance: nat32
@@ -216,7 +244,7 @@ módulo Udescarg
 
     ; ---- leer de la conexión ----
     función llena(): bool
-        variable r, quieto: nat32
+        variable r, quieto, t0, alto: nat32
         si cerrada entonces devolver falso fin
         ; (CORTES) a trozos de medio segundo: entre uno y otro, ¿cancelar?;
         ; y 30 s sin un octeto, cortada
@@ -224,7 +252,9 @@ módulo Udescarg
         quieto := tics()
         latido_visto := 0
         mientras cierto hacer
+            t0 := reloj_us(alto)
             r := recibir(sock, buf, CABE, TROZO_ESPERA)
+            us_red := us_red + (reloj_us(alto) - t0)
             si r <> TIEMPO entonces romper fin
             latido(tics() - quieto)                     ; (DESCARGA-VIVA)
             si se_cancela() entonces
@@ -280,21 +310,70 @@ módulo Udescarg
     fin
 
     ; ---- escribir lo que llega ----
+    ; (0.8.18) lo juntado, al archivo. Falso si el disco falla o se llena (lo
+    ; que no ha entrado ya no cuenta como escrito)
+    función vuelca(): bool
+        variable r, t0, alto, n: nat32
+        n := junta_n
+        si n = 0 o a_pantalla entonces devolver cierto fin
+        junta_n := 0
+        t0 := reloj_us(alto)
+        r := escribir_archivo(salida, junta, n)
+        us_disco := us_disco + (reloj_us(alto) - t0)
+        si r <> n entonces
+            si es_error(r) entonces
+                imprimir1("\nDESCARGAR: no se puede escribir: %s.\n", nat32(texto_error(r)))
+                r := 0
+            sino
+                escribir("\nDESCARGAR: no queda sitio en el disco.\n")
+            fin
+            falló_disco := cierto                   ; (CORTES) (esto no se arregla volviendo a probar)
+            en_disco := en_disco + r
+            escritos := en_disco
+            devolver falso
+        fin
+        en_disco := en_disco + n
+        devolver cierto
+    fin
+
     función guarda(p: puntero a byte, n: nat32): bool
-        variable r: nat32
+        variable k, cabe, t0, alto: nat32
         si n = 0 entonces devolver cierto fin
         si a_pantalla entonces
             escribir_trozo(p, n)
+            escritos := escritos + n
         sino
-            r := escribir_archivo(salida, p, n)
-            si r <> n entonces
-                si es_error(r) entonces imprimir1("\nDESCARGAR: no se puede escribir: %s.\n", nat32(texto_error(r))) sino escribir("\nDESCARGAR: no queda sitio en el disco.\n") fin
-                falló_disco := cierto                   ; (CORTES) (esto no se arregla volviendo a probar)
-                devolver falso
+            si junta = nulo y no sin_junta entonces
+                junta := más_memoria(CABE_DISCO)
+                si junta = nulo entonces sin_junta := cierto fin
+            fin
+            si junta = nulo entonces
+                ; (sin memoria para juntar: el trozo, derecho al archivo)
+                t0 := reloj_us(alto)
+                k := escribir_archivo(salida, p, n)
+                us_disco := us_disco + (reloj_us(alto) - t0)
+                si k <> n entonces
+                    si es_error(k) entonces imprimir1("\nDESCARGAR: no se puede escribir: %s.\n", nat32(texto_error(k))) sino escribir("\nDESCARGAR: no queda sitio en el disco.\n") fin
+                    falló_disco := cierto
+                    devolver falso
+                fin
+                en_disco := en_disco + n
+                escritos := escritos + n
+            fin
+            k := 0
+            mientras junta <> nulo y k < n hacer
+                ; (hasta el sector entero siguiente a CABE_DISCO del archivo)
+                cabe := CABE_DISCO - (en_disco mod 512) - junta_n
+                si cabe > n - k entonces cabe := n - k fin
+                copiar_memoria(junta + junta_n, p + k, cabe)
+                junta_n := junta_n + cabe
+                escritos := escritos + cabe
+                k := k + cabe
+                si junta_n = CABE_DISCO - (en_disco mod 512) y no vuelca() entonces devolver falso fin
             fin
         fin
-        escritos := escritos + n
         si cuelga_en <> 0 y escritos >= cuelga_en y escritos - n < cuelga_en entonces    ; (al pasar de ahí en esta vez: no al seguir desde más allá)
+            vuelca()                                ; (como antes: lo llegado hasta ahí, en el disco)
             ; (las pruebas, CUELGA.PRU) como una llamada a la red que no vuelve:
             ; ni avance, ni «Cancelar»; solo PAQUETES (que lo vigila) lo acaba
             mientras cierto hacer dormir(100) fin
@@ -681,6 +760,8 @@ módulo Udescarg
             fin
             creado := cierto
             escritos := 0
+            junta_n := 0
+            en_disco := 0
             próximo_punto := 32768
             total_ := 0
             si con_largo entonces total_ := largo fin
@@ -721,6 +802,8 @@ módulo Udescarg
         fin
         en_cuerpo := falso
         cerrar_conexión(sock)
+        ; (0.8.18) lo juntado, al archivo: se acabe, se corte o se cancele
+        si creado y no vuelca() entonces r := 0 fin
         si r = 0 entonces
             si cancelado o falló_disco entonces devolver 0 fin
             ; (CORTES) cortada a mitad: si se puede, se seguirá
@@ -747,6 +830,8 @@ módulo Udescarg
             mover(salida, 0, DESDE_INICIO)
             cortar(salida)
         fin
+        junta_n := 0
+        en_disco := 0
         escritos := 0
         próximo_punto := 32768
         próximo_avance := 16384
@@ -855,7 +940,7 @@ módulo Udescarg
         variable vueltas, código, empezó, s, visto, total_vueltas: nat32
         variable dado: bool
         variable pal: arreglo [128] de byte
-        variable d: arreglo [4] de nat32
+        variable d: arreglo [5] de nat32
         argumentos(args, 600)
         ; /AVANCE=archivo, donde esté; lo demás, en su orden
         s := 0
@@ -975,7 +1060,13 @@ módulo Udescarg
             d[2] := s div 100
             d[3] := (s mod 100) div 10
             imprimir("Hecho: %s, %u octetos en %u,%u s", d)
-            imprimir1(" (%u K/s).\n", ((escritos div 1024) * 100) div s)
+            d[0] := ((escritos div 1024) * 100) div s
+            d[1] := us_red div 1000000
+            d[2] := (us_red mod 1000000) div 100000
+            d[3] := us_disco div 1000000
+            d[4] := (us_disco mod 1000000) div 100000
+            ; (0.8.18) y por dónde se ha ido el tiempo: esperando a la red o escribiendo en el disco
+            imprimir(" (%u K/s; la red %u,%u s, el disco %u,%u s).\n", d)
         fin
         devolver 0
     fin
@@ -1114,6 +1205,8 @@ módulo Udescarg
         mover(m, 0, DESDE_FINAL)
         salida := m
         creado := cierto
+        junta_n := 0
+        en_disco := escritos                    ; (0.8.18)
         total_ := 0
         próximo_punto := 32768
         próximo_avance := 16384
@@ -1128,6 +1221,8 @@ módulo Udescarg
     función acaba(c: nat32): byte
         variable r: nat32
         si creado y no a_pantalla entonces
+            ; (0.8.18) lo juntado, al archivo antes de cerrarlo; si ahora no cabe, no se ha bajado
+            si no vuelca() y c = 0 entonces c := 1 fin
             cerrar(salida)
             escribir("\n")
             si c = 0 entonces

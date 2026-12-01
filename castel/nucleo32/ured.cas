@@ -152,6 +152,7 @@ módulo Ured
         variable i, n, r: nat32
         estado_de(p)
         i := 0
+        tcp_tanda(cierto)                       ; (0.8.18) los ACK, al final de la tanda (antes de recoger lo que sale)
         mientras i + 2 <= p.largo hacer
             n := nat32(datos[i]) ob (nat32(datos[i + 1]) << 8)
             si n < 14 o i + 2 + n > p.largo entonces romper fin
@@ -162,6 +163,7 @@ módulo Ured
             fin
             i := i + 2 + n
         fin
+        tcp_tanda(falso)
         si Rwifi.cambió entonces elige_tarjeta() fin
         n := lote(dirección(salida_wifi[0]))
         r := 0
@@ -390,6 +392,7 @@ módulo Ured
     fin
 
     variable registro_vueltas: nat32
+    variable tcp_dicho: nat32                   ; (0.8.18)
 
     función principal()
         variable p: puntero a Pedido_red
@@ -420,12 +423,14 @@ módulo Ured
             si tarjeta <> T_NINGUNA entonces
                 atender_tarjeta()
                 k := 0
+                tcp_tanda(cierto)               ; (0.8.18)
                 mientras k < 64 hacer
                     n := recibir_trama(dirección(trama[0]))
                     si n = 0 entonces romper fin
                     si Rpila.entrada(dirección(trama[0]), n) = ENTRA_TCP entonces tcp_entra(ent_ip, ent_datos, ent_largo) fin
                     k := k + 1
                 fin
+                tcp_tanda(falso)
             fin
             si ahora() <> tic_visto entonces
                 tic_visto := ahora()
@@ -442,6 +447,11 @@ módulo Ured
                     registro_vueltas := registro_vueltas + 1
                     si registro_vueltas >= 8 entonces       ; (RTL8168) cada 2 s, RED.LOG si RED.INI lo pide
                         registro_vueltas := 0
+                        ; (0.8.18) cómo va TCP, si en estos 2 s han llegado más de 100 segmentos con datos
+                        si Rtcp.c_datos - tcp_dicho >= 100 entonces
+                            apunta4("TCP: %u segmentos con datos (%u desordenados o repetidos, tirados; %u sin sitio entero), %u ACK mandados", Rtcp.c_datos, Rtcp.c_fuera, Rtcp.c_sin_sitio, Rtcp.c_acks)
+                        fin
+                        tcp_dicho := Rtcp.c_datos
                         Rwifi.guarda_registro()
                     fin
                 fin

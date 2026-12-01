@@ -688,6 +688,7 @@ módulo Xhci
                 fin
             fin
             vueltas := vueltas + 1
+            espera_cediendo(vueltas)            ; (0.8.18) mientras el aparato contesta, que corran las demás
             si tics > tope o vueltas > 100000000 entonces
                 último_código := SIN_CÓDIGO     ; (UEFI)
                 repone(c, ranura, extremo, a, falso)

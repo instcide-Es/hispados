@@ -182,6 +182,16 @@ extern int tsim_rfd;			/* (HPRADIO) tests/wifi/tarjeta_sim.c */
 
 /* ============================================================== el tiempo */
 u32 hl_pentium_tics(void) { return sc(SC_TICS, 0, 0, 0); }
+/* (0.8.18) los µs del reloj (la 250/0): para el punto de acceso de mentira
+ * («/v/»: el aire, con el reloj de verdad) y para no dormir a medias de una descarga */
+extern d32 (*sim_micros)(void);
+static d32 micros(void)
+{
+	u32 d[2] = { 0, 0 };
+
+	sc(250, 0, (u32)d, 0);
+	return d[0];
+}
 /* (USUARIOS) cuatro octetos del pozo del azar del núcleo (la llamada 210): 1 si los ha dado */
 int hl_pentium_azar(u32 *v) { return sc(210, (u32)v, 4, 0) == 4; }
 u32 hl_pentium_hz(void) { return hz; }
@@ -834,12 +844,20 @@ static u8 cola[NCOLA][1514];
 static u16 cola_n[NCOLA];
 static int cola_cab, cola_fin;
 static u32 perdidas;
+/* (0.8.18) el ritmo del servicio, para saber por dónde se va el tiempo en una
+ * descarga: las vueltas del bucle, los intercambios con RED.BIN y las tramas
+ * que van y vienen en ellos, y las veces que se ha esperado un tic */
+static u32 r_vueltas, r_cambios, r_a_red, r_de_red, r_esperas, r_llena;
+/* y el mayor rato sin mirar la tarjeta (µs) y cuántos han pasado de 5 ms: si
+ * es más de lo que tarda en llenarse su cola, se pierden tramas */
+static u32 r_hueco, r_huecos5, r_ultima;
 
 void w_entrega_eth(const o8 *t, int n)
 {
 	int sig = (cola_fin + 1) % NCOLA;
 
 	if (sig == cola_cab || n > 1514) {
+		r_llena++;
 		perdidas++;
 		return;
 	}
@@ -1084,6 +1102,12 @@ static void vigila_trafico(void)
 		if (i.rx != rx_ant || i.tx != tx_ant)
 			hl_log(2, "tráfico: 802.11 recibidas %u (+%u), enviadas %u (+%u), fallos %u; la radio, tramas %u (+%u), malas %u; señal %d dBm\n",
 			       i.rx, i.rx - rx_ant, i.tx, i.tx - tx_ant, i.tx_err, (unsigned)bien, (unsigned)(bien - b_ant), (unsigned)mal, i.senal);
+		if (i.rx - rx_ant >= 200)
+			hl_log(2, "ritmo: en %u s, %u vueltas, %u intercambios con RED.BIN (%u tramas a la red, %u de vuelta), %u esperas de un tic; la cola llena %u veces, perdidas %u; el mayor rato sin mirar la tarjeta, %u ms (%u de más de 5 ms)\n",
+			       (ahora - t_ult) / hzz, r_vueltas, r_cambios, r_a_red, r_de_red, r_esperas, r_llena, perdidas, r_hueco / 1000, r_huecos5);
+		if (i.rx - rx_ant >= 200 && cond && cond->enciende == rtl_enciende)
+			rtl_ritmo();
+		r_vueltas = r_cambios = r_a_red = r_de_red = r_esperas = r_llena = r_hueco = r_huecos5 = 0;
 		rx_ant = i.rx;
 		tx_ant = i.tx;
 		b_ant = bien;
@@ -1181,7 +1205,9 @@ static int con_red_bin(void)
 		n += 2 + cola_n[cola_cab];
 		cola_cab = (cola_cab + 1) % NCOLA;
 		hubo = 2;
+		r_a_red++;
 	}
+	r_cambios++;
 	cab[7] = n;
 	r = sc(SC_RED, (u32)cab, (u32)cambio, MAX_DATOS);
 	if (r == 0xFFFFFFEFu) {			/* SIN_RED */
@@ -1210,6 +1236,7 @@ static int con_red_bin(void)
 			w80211_enviar_eth(cambio + k + 2, l);
 		k += 2 + l;
 		hubo = 2;
+		r_de_red++;
 	}
 	if (cab[1] & 1)
 		return 1;
@@ -2117,6 +2144,7 @@ int servicio_wifi(void)
 	hl_monton(dma_v, dma_tam);
 	hl_log(2, "Hispa-Pentium: el servicio Wi-Fi (WIFI.BIN %s, %s)\n", VERSION, WIFI_COMPILADO);
 	hl_log(2, "Memoria para la tarjeta: %u KB en %08X (se ve en %08X)\n", dma_tam >> 10, dma_f, (u32)dma_v);
+	sim_micros = micros;
 	lee_recordadas();
 	vuelca_registro();
 	if ((r = arranca()) == (u32)-2) {
@@ -2148,7 +2176,9 @@ int servicio_wifi(void)
 	ultimo_volcado = ultimo_tic = hl_pentium_tics();
 	for (;;) {
 		struct pedido *p = (struct pedido *)pedido;
-		int hubo = 0, k;
+		int hubo = 0, k, espera;
+		static u32 t_trafico;
+		static int con_trafico;
 
 		/* (RTL8723BS) la tableta sin la controladora del SDIO a la vista, o
 		 * con el chip apagado: ACPI.BIN, si está, la aprende y lo enciende
@@ -2185,6 +2215,13 @@ int servicio_wifi(void)
 			hl_log(2, "SIM: el punto de acceso vuelve\n");
 		}
 		if (listo) {
+			u32 um = micros();
+
+			if (r_ultima && um - r_ultima > r_hueco)
+				r_hueco = um - r_ultima;
+			if (r_ultima && um - r_ultima > 5000)
+				r_huecos5++;
+			r_ultima = um;
 			la_radio->sondear();
 			w80211_tic();
 			mira_busqueda();	/* (SIN-ADMIN) */
@@ -2209,8 +2246,29 @@ int servicio_wifi(void)
 			quietas = 0;
 		else
 			quietas++;
-		if (sc(SC_SIGUIENTE, (u32)p, quietas > 2 ? 1 : 0, 0) == 1)
+		/* (0.8.18) A medias de una descarga no se duerme. Antes, a las tres
+		 * vueltas sin tramas (unos microsegundos: lo que tarda el aire en
+		 * traer las siguientes) se esperaba un tic entero (10 ms) sin mirar
+		 * la tarjeta: en ese rato llegaban más tramas de las que caben en su
+		 * cola (16 K en la RTL8723BS), se perdían y el servidor tenía que
+		 * volver atrás (con el punto de acceso de mentira a 20 Mbit/s: 927
+		 * K/s y 509 vueltas atrás en 10 MB). Ahora, mientras haya habido
+		 * tramas en los últimos 50 ms, se cede el procesador (a RED.BIN, a
+		 * quien descarga...) y se vuelve a mirar enseguida; sin tráfico,
+		 * como siempre: de tic en tic */
+		if (hubo)
+			t_trafico = micros(), con_trafico = 1;
+		else if (con_trafico && micros() - t_trafico > 50000)
+			con_trafico = 0;
+		espera = quietas > 2 && !con_trafico;
+		r_vueltas++;
+		if (espera)
+			r_esperas++;
+		k = sc(SC_SIGUIENTE, (u32)p, espera ? 1 : 0, 0);
+		if (k == 1)
 			atiende(p, pedido + sizeof(struct pedido));
+		else if (quietas > 2 && !espera)
+			sc(250, 1, 0, 0);	/* (dormir 0 µs: ceder) */
 		if (hl_pentium_tics() - ultimo_volcado >= hz) {
 			ultimo_volcado = hl_pentium_tics();
 			vuelca_registro();

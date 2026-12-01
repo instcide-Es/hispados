@@ -22,6 +22,8 @@
 #      los que son; sin cortes ni «RED.BIN ya no conoce este Wi-Fi»;
 #   2. con el controlador de la Realtek RTL8723BS contra su modelo (SDIO; la
 #      cola de recepción del chip, de 16 K, se llena con las ráfagas): 20 MB.
+#   3. (0.8.18) con el aire «con el reloj de verdad» («/v/KBITS»): 3 MB, y lo
+#      que dicen DESCARGA (la red y el disco) y WIFI.BIN (su ritmo).
 parte_wifitcp() {
 echo "== Hispa-Pentium: una descarga larga por el Wi-Fi (el servidor HTTP del punto de acceso de mentira; el cartero del núcleo con dos programas pidiendo a la vez) (WIFI-TCP) =="
 local K=$P/wifitcp m n
@@ -76,4 +78,28 @@ if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|
   && saca $K/b.img G.BIN $K/b.bin && cmp -s $K/b.bin $K/20.bin; then
   ok "(WIFI-TCP) sin un corte ni una queja del modelo, y lo bajado es lo que se mandó (20.000.000 octetos)"
 else ko "(WIFI-TCP) con la RTL8723BS, la descarga larga falla:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S | head -6 | sed 's/^/        /'; cmp $K/b.bin $K/20.bin 2>&1 | head -1 | sed 's/^/        /'; fi
+# ---- 3. (0.8.18) el aire con el reloj de verdad («/v/KBITS») y por dónde se va el tiempo ----
+# El punto de acceso manda según el tiempo que pasa (2 Mbit/s), no según las
+# vueltas del servicio: lo que llega mientras el servicio no mira la tarjeta
+# se queda en su cola de 16 K (o se pierde). 3 MB con la RTL8723BS: enteros;
+# DESCARGA dice al acabar lo que ha esperado a la red y lo que ha tardado el
+# disco, y WIFI.BIN apunta su ritmo (WIFI.LOG): lo que hay que mirar en una
+# tableta de verdad cuando el Wi-Fi va lento. (La velocidad no se mide aquí:
+# QEMU sin KVM va a lo que da el procesador emulado.)
+head -c 3000000 $K/40.bin > $K/3.bin
+cp $K/g.img $K/c.img
+mcopy -o -i $K/c.img $K/WIFISIM.BIN ::WIFI.BIN && mcopy -o -i $K/c.img $K/RED.INI :: && mmd -i $K/c.img ::FIRMWARE && mcopy -i $K/c.img $K/rtl8723bs_nic.bin ::FIRMWARE/
+MEMORIA=64 ESCRIBE=1 DISCO=$K/c.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN "redwifi /estado" ":pausa 8" "redwifi /conectar HispaPrueba" "clave de prueba" ":pausa 4" \
+  "descargar http://192.168.77.1/b/3000000/v/2000 g.bin" ":hasta 300 1 Hecho: \|DESCARGAR: " ":pausa 6" "redwifi /estado" ":pausa 2" > $K/c.sal 2>&1
+tr -d '\r' < $K/c.sal | sed 's/\.\.\.*//g' > $K/c.txt
+S=$K/c.txt
+mira "(WIFI-TCP) 3 MB con el aire a 2 Mbit/s con el reloj de verdad (el punto de acceso manda aunque el servicio no esté mirando): la descarga acaba, y DESCARGA dice lo que ha esperado a la red y lo que ha tardado el disco" \
+  "SIM: tcp: el aire, a 2000 kbit/s con el reloj de verdad" "SIM: tcp: servidos 3000000 octetos en " "Hecho: g.bin, 3000000 octetos en [0-9,]* s ([0-9]* K/s; la red [0-9]*,[0-9] s, el disco [0-9]*,[0-9] s)\.$"
+mira "(WIFI-TCP) WIFI.BIN apunta su ritmo en una descarga: las vueltas, los intercambios con RED.BIN, las esperas de un tic y el mayor rato sin mirar la tarjeta" \
+  "wifi: ritmo: en [0-9]* s, [0-9]* vueltas, [0-9]* intercambios con RED.BIN ([0-9]* tramas a la red, [0-9]* de vuelta), [0-9]* esperas de un tic; la cola llena [0-9]* veces, perdidas [0-9]*; el mayor rato sin mirar la tarjeta, [0-9]* ms ([0-9]* de más de 5 ms)"
+if ! grep -q "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S \
+  && saca $K/c.img G.BIN $K/c.bin && cmp -s $K/c.bin $K/3.bin; then
+  ok "(WIFI-TCP) sin un corte ni una queja del modelo, y lo bajado (a trozos de 32 K al disco) es lo que se mandó (3.000.000 octetos)"
+else ko "(WIFI-TCP) con el aire con el reloj de verdad, la descarga falla:"; grep "ya no conoce este Wi-Fi\|corta la conexión\|RED.BIN no contesta\|DESCARGAR: \|se ha perdido la red\|MODELO:\|AVISO: conectado\|excepción" $S | head -6 | sed 's/^/        /'; cmp $K/c.bin $K/3.bin 2>&1 | head -1 | sed 's/^/        /'; fi
 }
+

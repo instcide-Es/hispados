@@ -352,6 +352,7 @@ módulo Ehci
             ; (si los datos han llegado cortos, la cola salta al estado: el
             ; último puede seguir activo solo hasta que acabe)
             vueltas := vueltas + 1
+            espera_cediendo(vueltas)            ; (0.8.18) mientras el aparato contesta, que corran las demás
             si tics > tope o vueltas > 100000000 o a.ido entonces
                 aborta(c)
                 devolver T_FALLO

@@ -52,6 +52,7 @@ módulo Mmreloj
     variable mirado, con_tsc: bool
     variable n_tics: nat32                      ; los del núcleo (los de Tareas.tics)
     variable tsc_lo, tsc_hi: nat32              ; el TSC en el último tic
+    variable raros: nat32                       ; (0.8.18) los tics seguidos con una medida fuera de lo admitido
     variable ciclos: nat32                      ; los ciclos de un tic (la media)
     variable ult_lo, ult_hi: nat32              ; la última hora que se ha dado
 
@@ -107,11 +108,30 @@ módulo Mmreloj
             d := lo - tsc_lo
             si ciclos = 0 entonces
                 ciclos := d
+                raros := 0
             sino si d < ciclos * 2 y d > ciclos div 2 entonces
                 ; (un tic que llega tarde, o uno perdido, no cuenta)
                 ciclos := ciclos - ciclos div 8 + d div 8
+                raros := 0
             sino si d > ciclos div 2 y d < ciclos * 4 y d > 0 entonces
                 ciclos := ciclos - ciclos div 32 + d div 32
+                raros := 0
+            sino
+                ; (0.8.18) Si la PRIMERA medida salió mal (el primer tic llegó
+                ; tarde, o pegado al anterior: pasa al arrancar, y más en una
+                ; máquina virtual), todas las buenas de después caían fuera
+                ; de lo admitido y «ciclos» se quedaba mal para siempre: la
+                ; hora en µs iba a saltos de un tic (lo de dentro del tic se
+                ; topaba enseguida, o no llegaba nunca). Visto con el punto
+                ; de acceso de mentira, que manda según este reloj: en unas
+                ; arrancadas la descarga iba a 2,2 MB/s y en otras a 0,8. A
+                ; los 16 tics seguidos fuera de lo admitido, la medida mala
+                ; es la guardada: se empieza de nuevo con la de ahora
+                raros := raros + 1
+                si raros >= 16 y d > 0 entonces
+                    ciclos := d
+                    raros := 0
+                fin
             fin
         fin
         tsc_lo := lo
