@@ -14,6 +14,7 @@
 # Registros: build/pc-castel/<parte>.log (aquí) y un resumen al final.
 # (0.8.16) TIEMPO: los segundos que puede durar cada parte (7200 si no se dice;
 # la 8, la octava, con cada núcleo compilado otra vez, pasa de dos horas)
+# VER_A: (0.8.17) carpeta del PC donde se queda lo de cada parte (pruebas.sh, VER_A).
 # RAIZ: dónde van las copias en el PC. Es un tmpfs propio en /mnt/castelpc y no
 # /dev/shm, porque xorriso se niega a crear imágenes bajo /dev (la parte cd
 # fallaba allí, 22/11/2026) y así tampoco se llena el /dev/shm de WSL.
@@ -45,7 +46,7 @@ echo "partes: $PARTES ($J a la vez)"
 inicio=$(date +%s)
 $SSH "cd $RAIZ/$NOMBRE && for p in $PARTES; do echo \$p; done | xargs -P $J -I{} bash -c '
   cp -a base c-{} && cd c-{}/castel && mkdir -p ../tmp && \
-  sudo -E env TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 ${TIEMPO:-7200} ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
+  sudo -E env ${VER_A:+VER_A=$VER_A} TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 ${TIEMPO:-7200} ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
 echo "tiempo: $(( $(date +%s) - inicio )) s"
 # 4) traer los registros y resumir
 rm -rf build/pc-castel && mkdir -p build/pc-castel

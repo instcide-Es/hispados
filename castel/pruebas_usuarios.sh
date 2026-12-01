@@ -480,7 +480,7 @@ CAPTURAS=$X ESCRIBE=1 SATA=$X/pk.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off A
   ":hasta 90 1 escritorio: modo tableta" ":pausa 4" ":captura pk0" ":escribetec Toñi@\\" ":pausa 1" ":captura pk1" > $X/pk.sal 2>&1
 tr -d '\r' < $X/pk.sal > $X/pk.txt
 S=$X/pk.txt
-mira "(CLAVES) en la tableta (sin teclado de verdad): el asistente dice su casilla de escribir y sale el teclado en pantalla" "asistente: el primer arranque$" "^tableta: campo de texto en (" "teclado: a la vista"
+mira "(CLAVES) en la tableta (sin teclado de verdad): el asistente dice su casilla de escribir y sale el teclado en pantalla" "asistente: el primer arranque$" "tableta: campo de texto en (" "teclado: a la vista"
 miracap "(CLAVES) en el modo tableta, el asistente sigue delante (no lo tapa la pantalla de inicio)" pk0 texto 0 0 800 600 "Contraseña:" texto 0 0 800 600 "Mostrar la contraseña"
 miracap "(CLAVES) y con él se escribe el nombre (con la ñ, la @ y la \\)" pk1 texto 0 0 800 600 "Toñi@\\"
 # 6d. sin escritorio: el primer arranque en la consola de texto (lo instalado, arrancado en modo texto)

@@ -6403,7 +6403,7 @@ miracap "el icono del Wi-Fi sin conectar: las cuatro rayitas huecas y un aspa (l
 miracap "la ventana del Wi-Fi: cómo está, las redes (con la señal y la seguridad) y «Usar»" wf2 negrita 135 85 150 100 "Wi-Fi: sin conectar" \
   negrita 100 125 120 145 "Redes a la vista" texto 160 155 175 170 "Vecina vieja" texto 160 178 175 195 "HispaPrueba" texto 530 178 560 195 "WPA2" negrita 100 438 120 455 "Usar:"
 miracap "la contraseña, con asteriscos (y la red elegida, en azul con su flecha); (CLAVES) al lado, «Mostrar la contraseña» sin marcar" wf3 texto 108 336 120 355 "************" notexto 100 330 350 360 "clave" rgb 400 190 1D4ED8 \
-  texto 270 330 330 360 "Mostrar la contraseña"
+  texto 360 330 410 360 "Mostrar la contraseña"
 miracap "(CLAVES) con Bloq Mayús puesto: «Bloq Mayús está puesto», junto al rótulo de la contraseña (con su borde)" wf3c texto 180 300 420 335 "Bloq Mayús está puesto"
 miracap "(CLAVES) Tab y Espacio en «Mostrar la contraseña»: se ve lo escrito («clave de prueba»: Carlos, en el Acer, «no sé qué contraseña estoy poniendo»)" wf3b texto 100 330 260 360 "clave de prueba"
 miracap "conectada: arriba «Conectado a», la señal, el canal y la IP; en la lista, «conectada»; y en la bandeja, las cuatro rayitas llenas" wf4 negrita 135 85 150 100 "Conectado a" \
