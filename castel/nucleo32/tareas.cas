@@ -794,6 +794,40 @@ módulo Tareas
         reponer(b)
     fin
 
+    ; (0.8.18) Para los bucles del núcleo que esperan a un aparato mirándolo
+    ; sin parar (el disco, la memoria USB, la tarjeta SD), con las «vueltas»
+    ; que llevan. Las 20 primeras no hace nada (un aparato rápido contesta
+    ; en unas pocas); desde ahí, en cada vuelta cede el procesador a las
+    ; demás tareas que estén listas y vuelve a mirar cuando le toque otra
+    ; vez. Antes, quien escribía en un disco lento se comía sus 10 ms de
+    ; turno enteros dando vueltas, y los servicios que tienen que atender
+    ; algo a tiempo (WIFI.BIN y RED.BIN en una descarga: la cola de la
+    ; tarjeta Wi-Fi se llena en unos milisegundos) solo corrían una vez
+    ; cada dos o tres tics. Solo cede donde el reloj ya podía quitarle el
+    ; turno (con las interrupciones puestas y siendo una tarea de verdad):
+    ; no abre ningún cruce entre tareas que no hubiera ya. Y si al ceder ha
+    ; estado fuera más de 8 ms (hay un programa que no suelta el procesador
+    ; hasta que el reloj se lo quita: cada mirada costaría un turno entero),
+    ; deja de ceder durante 5 tics y espera como antes (así, con un programa
+    ; de esos, quien usa el disco pierde como mucho un turno de cada seis; y
+    ; si el que tardó fue un servicio con mucho que leer, enseguida se le
+    ; vuelve a ceder). Sin el reloj
+    ; fino (un procesador sin TSC) no cede: no puede medirlo.
+    variable no_ceder_hasta: nat32
+    público variable cedidas_esperando: nat32
+    público función espera_cediendo(vueltas: nat32)
+        variable b, t: nat32
+        si vueltas < 20 o actual = nulo o actual = ociosa o tics < no_ceder_hasta entonces devolver fin
+        si no reloj_fino() entonces devolver fin
+        b := sin_interrupciones()
+        reponer(b)
+        si b yb 0x200 = 0 entonces devolver fin
+        t := ahora_us()
+        cedidas_esperando := cedidas_esperando + 1
+        ceder()
+        si ahora_us() - t > 8000 entonces no_ceder_hasta := tics + 5 fin
+    fin
+
     ; la tarea que corre se queda esperando hasta que la despierten (hay que
     ; llamarla con las interrupciones tapadas, y mirar luego si lo que se
     ; esperaba ha llegado)

@@ -25,6 +25,15 @@
 # desenchufar en marcha); «:captura NOMBRE»
 # deja la pantalla en $CAPTURAS/NOMBRE.ppm (CAPTURAS: una carpeta; /tmp si no
 # se dice). La flecha empieza en el centro (PANTALLA=800x600 si no se dice).
+# (0.8.18) Los iconos, donde estén: «:busca NOMBRE X0 Y0 X1 Y1 [negrita] TEXTO»
+# saca una captura y busca en ella ese texto (con la letra del sistema, como
+# mira_captura.py: su esquina, dentro de ese rectángulo); donde lo encuentra
+# (el centro del rótulo) se queda con ese NOMBRE, y las órdenes del ratón lo
+# toman con «@NOMBRE» en vez de «X Y» (o «@NOMBRE+DX+DY», «@NOMBRE-DX-DY»,
+# desplazado): «:busca L 210 120 790 470 LEEME.TXT» «:doble @L» «:arrastra @L
+# 120 540». Así un archivo más en la carpeta no cambia la prueba. Si no lo
+# encuentra (lo intenta tres veces), lo dice al final («probar.sh: :busca
+# ...») y las órdenes que lo usan no se hacen: la prueba lo da por fallo. Con «:tocaen PREFIJO», en cambio, se pregunta al sistema.
 # «:hasta S N texto» espera a que el puerto serie diga N veces «texto» (con
 # RELOJ_A=archivo, apunta la hora: para medir); «:reloj NOMBRE», la hora ya.
 # «:monitor ORDEN» le da esa orden al monitor de QEMU (como «o /b 0x70 0x60»:
@@ -58,15 +67,27 @@ QPID=
 trap '[ -n "$QPID" ] && kill $QPID 2>/dev/null; rm -rf $T' EXIT
 BIN=${1:-}
 [ $# -gt 0 ] && shift
+# (0.8.18) Con CACHE_NUCLEO=carpeta, el núcleo y esos tres programas se
+# compilan una vez y se guardan ahí: las veces siguientes se cogen hechos
+# (los fuentes no cambian a medias de una batería). Sin esto, cada sesión de
+# pruebas.sh sin núcleo (87 en pruebas.sh; unas 60 en la parte 8) lo compilaba
+# otra vez: uno o dos minutos cada una con el equipo cargado, y la parte 8 no
+# cabía en su tope de tiempo.
+compila_a() {    # fuente.cas salida: compilado (o cogido de CACHE_NUCLEO)
+  local f=$1 o=$2 c=${CACHE_NUCLEO:-}
+  if [ -n "$c" ] && [ -f "$c/$(basename $o)" ]; then cp "$c/$(basename $o)" $o; return 0; fi
+  python3 -I $AQUI/../ccastel.py $AQUI/$f -o $o.asm > /dev/null || return 1
+  nasm -f bin $o.asm -o $o || return 1
+  if [ -n "$c" ]; then mkdir -p "$c" && cp $o "$c/$(basename $o).$$" && mv "$c/$(basename $o).$$" "$c/$(basename $o)"; fi
+  return 0
+}
 if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
-  python3 -I $AQUI/../ccastel.py $AQUI/semilla.cas -o $T/semilla.asm > /dev/null || exit 1
-  nasm -f bin $T/semilla.asm -o $T/SEMILLA.BIN || exit 1
+  compila_a semilla.cas $T/SEMILLA.BIN || exit 1
   BIN=$T/SEMILLA.BIN
   if [ -z "${MODULOS+x}" ]; then
     MODULOS=
     for u in uhola umalo ucli; do
-      python3 -I $AQUI/../ccastel.py $AQUI/$u.cas -o $T/$u.asm > /dev/null || exit 1
-      nasm -f bin $T/$u.asm -o $T/$u.bin || exit 1
+      compila_a $u.cas $T/$u.bin || exit 1
       MODULOS=$MODULOS${MODULOS:+,}$T/$u.bin
     done
   fi
@@ -180,10 +201,32 @@ en_donde() { tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8 | grep -a -F "$1 en (
 tecla_de() {
   case "$1" in ' ') echo esp ;; 'ñ') echo enye ;; '@') echo arroba ;; '\') echo barra ;; ',') echo coma ;; '.') echo punto ;; *) echo "$1" ;; esac
 }
+# (0.8.18) «:busca» y los «@NOMBRE» de las órdenes del ratón
+declare -A SITIO
+NOTAS=()
+sitios() {
+  local sal= p nb dx dy
+  for p in $1; do
+    case $p in
+      @*) nb=${p#@}; dx=0; dy=0
+        if [[ $nb =~ ^([A-Za-z0-9_]+)([+-][0-9]+)([+-][0-9]+)$ ]]; then nb=${BASH_REMATCH[1]}; dx=$((BASH_REMATCH[2])); dy=$((BASH_REMATCH[3])); fi
+        [ -n "${SITIO[$nb]:-}" ] || return 1
+        # shellcheck disable=SC2086
+        set -- ${SITIO[$nb]}
+        sal="$sal $(($1 + dx)) $(($2 + dy))" ;;
+      *) sal="$sal $p" ;;
+    esac
+  done
+  echo "${sal# }"
+}
 n=0
 ORDENES=("$@")
 for orden in "${ORDENES[@]}"; do
   n=$((n + 1))
+  case "$orden" in
+    ":raton "*@*|":clic "*@*|":doble "*@*|":triple "*@*|":clicd "*@*|":mayusclic "*@*|":ctrlclic "*@*|":arrastra "*@*)
+      if o2=$(sitios "$orden"); then orden=$o2; else NOTAS+=("probar.sh: «$orden» no se hace: falta un sitio de «:busca»"); continue; fi ;;
+  esac
   # la pantalla, por si se quiere mirar (VER=1): antes de la última orden
   [ -n "${VER:-}" ] && [ $n = ${#ORDENES[@]} ] && pantalla
   if [ "$orden" = ":espera" ]; then sleep 1.5; continue; fi
@@ -214,6 +257,20 @@ for orden in "${ORDENES[@]}"; do
     ":mayusclic "*) set -- ${orden:11}; ir $1 $2; mon "sendkey shift 900" 0.3; mon "mouse_button 1" 0.2; mon "mouse_button 0" 0.9; continue ;;
     ":ctrlclic "*) set -- ${orden:10}; ir $1 $2; mon "sendkey ctrl 900" 0.3; mon "mouse_button 1" 0.2; mon "mouse_button 0" 0.9; continue ;;
     ":arrastra "*) set -- ${orden:10}; ir $1 $2; mon "mouse_button 1" 0.25; ir $3 $4; mon "mouse_button 0" 0.4; continue ;;
+    ":busca "*) set -- ${orden:7}; nb=$1; zona="$2 $3 $4 $5"; shift 5; como=texto; [ "${1:-}" = negrita ] && { como=negrita; shift; }; t="$*"
+      # (hasta tres veces: la pantalla puede estar aún pintándose)
+      xy=
+      for _ in 1 2 3; do
+        sleep 0.4; mon "screendump $T/busca.ppm" 0.5
+        # shellcheck disable=SC2086
+        xy=$(python3 -I $AQUI/mira_captura.py -d $T/busca.ppm $como $zona "$t" 2> /dev/null | sed -n 's/.* en (\([0-9]*\),\([0-9]*\))$/\1 \2/p' | head -1)
+        [ -n "$xy" ] && break
+      done
+      if [ -n "$xy" ]; then
+        # shellcheck disable=SC2086
+        set -- $xy; SITIO[$nb]="$(($1 + ${#t} * 4)) $(($2 + 8))"
+      else unset "SITIO[$nb]"; NOTAS+=("probar.sh: :busca $nb: no está «$t» en ($zona)"); fi
+      continue ;;
     ":captura "*) sleep 0.4; mon "screendump ${CAPTURAS:-/tmp}/${orden:9}.ppm" 0.5; continue ;;
     ":texto "*) sleep 0.4; pantalla; cp $T/pantalla.txt "${CAPTURAS:-/tmp}/${orden:7}.txt"; continue ;;
     ":giro "*) GIRO=${orden:6}; continue ;;
@@ -249,5 +306,6 @@ else
 fi
 QPID=
 tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8
+for nota in "${NOTAS[@]}"; do echo "$nota"; done
 if [ "$r" = no ]; then echo "[sigue encendido]"; else echo "[código $(((r - 1) / 2))]"; fi
 [ -n "${VER:-}" ] && [ -f $T/pantalla.txt ] && { echo "[pantalla]"; cat $T/pantalla.txt; }

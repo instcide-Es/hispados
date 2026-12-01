@@ -327,6 +327,7 @@ módulo Sdhci
         vueltas := 0
         mientras (l32(t, R_AVISOS) yb (A_ORDEN ob A_ERROR)) = 0 hacer
             vueltas := vueltas + 1
+            espera_cediendo(vueltas)            ; (0.8.18) mientras la tarjeta contesta, que corran las demás
             si tics > tope o vueltas > 40000000 entonces
                 t.último_error := 0xFFFE
                 reinicia(t, 6)
@@ -357,6 +358,7 @@ módulo Sdhci
                 vueltas := 0
                 mientras (l32(t, R_AVISOS) yb (k ob A_ERROR)) = 0 hacer
                     vueltas := vueltas + 1
+                    espera_cediendo(vueltas)    ; (0.8.18)
                     si tics > tope o vueltas > 40000000 entonces
                         t.último_error := 0xFFFD
                         reinicia(t, 6)
@@ -380,6 +382,7 @@ módulo Sdhci
         vueltas := 0
         mientras (l32(t, R_AVISOS) yb (A_ACABADA ob A_ERROR)) = 0 hacer
             vueltas := vueltas + 1
+            espera_cediendo(vueltas)            ; (0.8.18)
             ; (R1b: hay controladoras que no avisan si la tarjeta ya no estaba
             ; ocupada: la línea DAT, libre, y DAT0 arriba)
             si resp = R_R1B y bloques = 0 y vueltas > 1000 y (l32(t, R_ESTADO) yb (E_DAT0 ob E_DATOS)) = E_DAT0 entonces

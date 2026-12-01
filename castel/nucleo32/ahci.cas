@@ -278,6 +278,7 @@ módulo Ahci
         n := 0
         mientras lee(del_puerto(p, P_CI)) yb 1 <> 0 y bien hacer
             n := n + 1
+            espera_cediendo(n)                  ; (0.8.18) mientras el disco trabaja, que corran las demás
             si lee(del_puerto(p, P_IS)) yb 0x40000000 <> 0 o tics > b o n > 200000000 entonces bien := falso fin
         fin
         si lee(del_puerto(p, P_IS)) yb 0x40000000 <> 0 o lee(del_puerto(p, P_TFD)) yb 0x01 <> 0 entonces bien := falso fin

@@ -83,6 +83,7 @@ módulo Rtcp
         p_clase, p_hueco, p_serie, p_límite, p_cabe: nat32
         de_escucha: nat32                       ; (SSH) llegó a ese puerto en escucha (su sitio + 1; 0: la abrió el programa)
         aceptada: bool                          ; (SSH) el programa ya la tiene (O_ACEPTAR)
+        ack_debe: nat32                         ; (0.8.18) los segmentos con datos de esta tanda que aún no se han confirmado
         oído: nat32                             ; (CORTES) el tic en que llegó algo de la otra punta
         sondeos: nat32                          ; (CORTES) los «keepalive» mandados sin respuesta
     fin
@@ -97,6 +98,24 @@ módulo Rtcp
     fin
     variable escuchas: arreglo [MAX_ESCUCHAS] de Escucha
     variable seg: arreglo [1500] de byte
+    ; (0.8.18) Los ACK, por tandas. Las tramas llegan a RED.BIN de varias en
+    ; varias (hasta 5 en cada intercambio con WIFI.BIN; hasta 64 de la
+    ; tarjeta de cable) y antes salía un ACK por cada segmento con datos:
+    ; por el Wi-Fi, una trama que mandar por cada una recibida (en la
+    ; RTL8723BS por SDIO, tres órdenes a la tarjeta cada una, y el aire
+    ; ocupado la mitad del tiempo por nosotros). Dentro de una tanda
+    ; (tcp_tanda(cierto) ... tcp_tanda(falso)) se confirma cada 4 segmentos
+    ; seguidos y, al acabar la tanda, lo que quede: la otra punta recibe lo
+    ; mismo (los ACK son acumulativos), sin esperas de reloj. Lo que no es
+    ; «datos en orden con sitio de sobra» (desordenado, repetido, el FIN, la
+    ; ventana justa) se confirma en el momento, como siempre.
+    constante ACK_CADA = 4
+    variable en_tanda: bool
+    ; (0.8.18) cuentas para saber qué le pasa a una descarga lenta (RED.LOG):
+    ; los segmentos con datos que han llegado, los que han llegado
+    ; desordenados o repetidos (se tiran: la otra punta los manda otra vez),
+    ; los que no han cabido enteros y los ACK mandados
+    público variable c_datos, c_fuera, c_sin_sitio, c_acks: nat32
     variable sale: arreglo [1480] de byte
     variable puerto_libre: nat32
 
@@ -126,6 +145,7 @@ módulo Rtcp
     fin
 
     función libera(c: puntero a Conexión)
+        c.ack_debe := 0                         ; (0.8.18) que la siguiente que use esta ficha no herede un ACK por mandar
         c.usada := falso
         c.estado := CERRADA
         c.p_clase := P_NADA
@@ -150,7 +170,10 @@ módulo Rtcp
         pon16(dirección(seg[0]), c.puerto_l)
         pon16(dirección(seg[2]), c.puerto_r)
         pon32(dirección(seg[4]), secuencia)
-        si señal yb F_ACK <> 0 entonces pon32(dirección(seg[8]), c.rcv_nxt) fin
+        si señal yb F_ACK <> 0 entonces
+            pon32(dirección(seg[8]), c.rcv_nxt)
+            c.ack_debe := 0                     ; (0.8.18) con esto va confirmado todo lo llegado
+        fin
         seg[12] := byte((h div 4) << 4)
         seg[13] := byte(señal)
         c.ventana_dicha := ventana(c)
@@ -174,6 +197,7 @@ módulo Rtcp
     fin
 
     función manda_ack(c: puntero a Conexión)
+        c_acks := c_acks + 1
         manda(c, F_ACK, c.snd_nxt, 0, 0)
     fin
 
@@ -268,6 +292,7 @@ módulo Rtcp
             fin
         fin
         c.usada := cierto
+        c.ack_debe := 0
         c.suelta := falso
         c.dueño := dueño
         c.ip := ip
@@ -432,6 +457,7 @@ módulo Rtcp
             si c.tx = nulo o c.rx = nulo entonces devolver falso fin
         fin
         c.usada := cierto
+        c.ack_debe := 0
         c.suelta := falso
         c.dueño := escuchas[l].dueño
         c.de_escucha := l + 1
@@ -800,6 +826,13 @@ módulo Rtcp
                     recortar := c.rcv_nxt - sq
                 sino
                     ; desordenado, o repetido: que diga otra vez por dónde vamos
+                    c_fuera := c_fuera + 1
+                    ; (0.8.18) si había un ACK dejado para el final de la
+                    ; tanda, sale antes y aparte: así este es un ACK REPETIDO
+                    ; de verdad (la otra punta cuenta tres repetidos para
+                    ; mandar otra vez lo que falta; si el primero «avanza»,
+                    ; le falta uno y se queda esperando a su plazo)
+                    si c.ack_debe > 0 entonces manda_ack(c) fin
                     manda_ack(c)
                     sale_lo_que_haya(c)
                     devolver
@@ -810,6 +843,8 @@ módulo Rtcp
             datos := datos - recortar
             si c.estado = ESTABLECIDA o c.estado = FIN_ESPERA_1 o c.estado = FIN_ESPERA_2 entonces
                 k := mín(datos, libre_rx(c))
+                c_datos := c_datos + 1
+                si k < datos entonces c_sin_sitio := c_sin_sitio + 1 fin
                 i := 0
                 mientras i < k hacer
                     c.rx[(c.rx_ini + c.rx_n + i) mod CABE_RX] := p[hl + recortar + i]
@@ -833,8 +868,30 @@ módulo Rtcp
             fin
             entrega(c)
         fin
-        si datos > 0 o señal yb F_FIN <> 0 entonces manda_ack(c) fin
+        si datos > 0 o señal yb F_FIN <> 0 entonces
+            ; (0.8.18) en una tanda, los datos en orden y con sitio de sobra: un ACK cada ACK_CADA
+            si en_tanda y señal yb F_FIN = 0 y c.estado = ESTABLECIDA y libre_rx(c) >= 2 * c.mss y c.ack_debe + 1 < ACK_CADA entonces
+                c.ack_debe := c.ack_debe + 1
+            sino
+                manda_ack(c)
+            fin
+        fin
         sale_lo_que_haya(c)
+    fin
+
+    ; (0.8.18) empieza (cierto) o acaba (falso) una tanda de tramas recibidas:
+    ; al acabar salen los ACK que se han dejado para el final
+    público función tcp_tanda(empieza: bool)
+        variable i: nat32
+        en_tanda := empieza
+        si empieza entonces devolver fin
+        para i desde 0 hasta MAX_CONEX - 1 hacer
+            ; (solo con la conexión hecha: los datos en orden que se dejaron sin confirmar llegaron así)
+            si conex[i].usada y conex[i].ack_debe > 0 y (conex[i].estado = ESTABLECIDA o conex[i].estado = FIN_ESPERA_1 o conex[i].estado = FIN_ESPERA_2 o conex[i].estado = CIERRE_ESPERA) entonces
+                manda_ack(dirección(conex[i]))
+            fin
+            conex[i].ack_debe := 0
+        fin
     fin
 
     ; ---- lo que toca con el tiempo ----

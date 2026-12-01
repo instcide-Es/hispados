@@ -75,6 +75,7 @@ módulo Ata
         variable i: nat32
         para i desde 1 hasta PACIENCIA hacer
             si meter_puerto(ORDEN) yb OCUPADO = 0 entonces devolver cierto fin
+            espera_cediendo(i)                  ; (0.8.18) si tarda, que corran las demás
         fin
         devolver falso
     fin
@@ -90,6 +91,7 @@ módulo Ata
                 si e yb (ERROR ob FALLO_DISCO) <> 0 entonces devolver falso fin
                 si e yb PIDE_DATOS <> 0 entonces devolver cierto fin
             fin
+            espera_cediendo(i)                  ; (0.8.18)
         fin
         devolver falso
     fin
@@ -130,6 +132,7 @@ módulo Ata
             si e yb OCUPADO = 0 entonces
                 devolver e yb (ERROR ob FALLO_DISCO) = 0
             fin
+            espera_cediendo(i)                  ; (0.8.18)
         fin
         devolver falso
     fin

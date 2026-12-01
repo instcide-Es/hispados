@@ -248,6 +248,10 @@ static d32 rcr;
 static o8 h2c_caja;
 static o8 rx_fifo;
 static d32 t_sondeo;
+/* (0.8.18) la última vez que la cola traía algo, y las lecturas con algo sin
+ * que la controladora hubiera avisado (rtl_resumen) */
+static d32 t_con_algo, n_sin_aviso;
+static int vino_aviso;
 static int asociado, barriendo;
 static o8 bssid_ap[6];
 static int vel_datos = 48;		/* en medios Mbit/s (24 Mbit/s) */
@@ -1625,8 +1629,12 @@ static void lee_rx(void)
 		int n = cmd52_lee(f) | (cmd52_lee(f + 1) << 8), l;
 		if (n == 0 || n == 0xFFFF)
 			break;
-		if (k == 0)
+		if (k == 0) {
 			n_con_algo++;
+			if (!vino_aviso)
+				n_sin_aviso++;
+			t_con_algo = ahora() | 1;
+		}
 		if ((d32)n > rx_mayor)
 			rx_mayor = n;
 		rx_tramas_leidas++;
@@ -1671,8 +1679,17 @@ static void sondear(void)
 	if (!vivo || !encendida)
 		return;
 	aviso = sdio_avisa(&sd);
-	if (!aviso && ahora() - t_sondeo < 20)
+	/* (0.8.18) Sin aviso de la controladora (la interrupción de la tarjeta,
+	 * que no en todas se ve) la cola se miraba cada 20 ms: a medias de una
+	 * descarga se llena antes (16 K: 6 ms a 20 Mbit/s), lo que no cabe se
+	 * pierde y TCP tiene que volver atrás (con el modelo del chip y el aire a
+	 * 20 Mbit/s: unos 880 K/s y una vuelta atrás cada 16 K, justo la cola).
+	 * Ahora, si la cola traía algo hace menos de 60 ms, se mira en cada vuelta
+	 * del servicio aunque nadie avise (cuatro órdenes CMD52); sin tráfico,
+	 * como antes: al aviso o cada 20 ms. */
+	if (!aviso && ahora() - t_sondeo < 20 && !(t_con_algo && ahora() - t_con_algo < 60))
 		return;
+	vino_aviso = aviso;
 	if (aviso)
 		n_avisos++;
 	t_sondeo = ahora();
@@ -1995,10 +2012,19 @@ void rtl_recupera(void)
 	hl_log(1, "rtl: recuperar la recepción: HIMR puesto otra vez y la cola leída (%u tramas)\n", rx_tramas_leidas - antes);
 }
 
+/* (0.8.18) cómo va la cola de recepción (con el «ritmo» del servicio, en una descarga) */
+void rtl_ritmo(void)
+{
+	hl_log(2, "rtl: la cola de recepción: %u miradas, %u con algo (%u sin aviso de la controladora), %u avisos; la mayor lectura, %u octetos\n",
+	       n_sondeos, n_con_algo, n_sin_aviso, n_avisos, rx_mayor);
+	hl_log(2, "rtl: %u lecturas; mandadas %u (sin sitio %u); errores de E/S %u\n", rx_tramas_leidas, tx_bien, tx_sin_sitio, sd.errores);
+}
+
 void rtl_resumen(void)
 {
 	hl_log(2, "rtl: recibidas %u (malas %u); mandadas %u (fallos %u, sin sitio %u); E/S: %u CMD52, %u CMD53, %u errores; canal %d; antena %d\n",
 	       rx_bien, rx_mal, tx_bien, tx_mal, tx_sin_sitio, sd.ordenes52, sd.ordenes53, sd.errores, rtl_canal, variante);
+	rtl_ritmo();
 	if (vivo && encendida)
 		vuelca_regs("resumen");
 }

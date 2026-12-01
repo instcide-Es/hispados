@@ -23,6 +23,7 @@ int rtl_arranca(const struct sdio_plat *p, struct radio **r);
 int rtl_enciende(void);				/* el firmware, el MAC, el BB y la radio */
 void rtl_cuentas(d32 *bien, d32 *mal, int *vel);
 void rtl_resumen(void);
+void rtl_ritmo(void);	/* (0.8.18) la cola de recepción, en una línea (con el ritmo del servicio) */
 /* (BT-UART) la antena compartida con el Bluetooth del chip: 0 sin él, 1
  * encendido, 2 con un teclado o un ratón (da el estado en que queda) */
 int rtl_coex(int estado);
