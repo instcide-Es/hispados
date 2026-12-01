@@ -3338,10 +3338,17 @@ while len(c)<4:
   while not d[j:j+1].isspace(): j+=1
   c.append(d[i:j]); i=j
 print("%08X" % (zlib.crc32(d[i+1:]) & 0xFFFFFFFF))' "$1"; }
+  # (los cartuchos, hechos aquí otra vez: los de la imagen van dentro de HISPA64.PAQ)
+  RZ=$(dirname "$C")
+  python3 -I "$RZ/tools/asm6502.py" "$RZ/nes/hispa1/hispa1.s" "$J/host/HISPA1.NES" > /dev/null
+  python3 -I "$RZ/tools/asmz80.py" "$RZ/sms/buzo/buzo.s" "$J/host/BUZO.SMS" > /dev/null
+  python3 -I "$RZ/tools/asmz80.py" "$KO/prueba/zx_rom.s" "$J/host/48.ROM" > /dev/null
+  python3 -I "$RZ/tools/asmz80.py" "$KO/prueba/zx_prueba48.s" "$J/host/zx48.bin" > /dev/null
+  python3 -I "$KO/prueba/zx_haz.py" "$J/host/zx48.bin" 48 "$J/host/PRUEBA48.Z80" > /dev/null
   : > "$J/esperadas.txt"
-  for n in $(cat "$JO/nes.sumas"); do head -c "$n" "$JO/nes.bin" > "$J/host/g.bin"; "$J/host/nes_nativo" "$J/img/prog/HISPA1.NES" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPANES: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
-  for n in $(cat "$JO/sms.sumas"); do head -c "$n" "$JO/sms.bin" > "$J/host/g.bin"; "$J/host/sms_nativo" "$J/img/prog/BUZO.SMS" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPASMS: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
-  for n in $(cat "$JO/zx.sumas"); do head -c "$n" "$JO/zx.bin" > "$J/host/g.bin"; ZX_ROM48="$J/img/prog/48.ROM" "$J/host/zx_nativo" "$J/img/prog/PRUEBA48.Z80" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPAZX: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  for n in $(cat "$JO/nes.sumas"); do head -c "$n" "$JO/nes.bin" > "$J/host/g.bin"; "$J/host/nes_nativo" "$J/host/HISPA1.NES" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPANES: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  for n in $(cat "$JO/sms.sumas"); do head -c "$n" "$JO/sms.bin" > "$J/host/g.bin"; "$J/host/sms_nativo" "$J/host/BUZO.SMS" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPASMS: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
+  for n in $(cat "$JO/zx.sumas"); do head -c "$n" "$JO/zx.bin" > "$J/host/g.bin"; ZX_ROM48="$J/host/48.ROM" "$J/host/zx_nativo" "$J/host/PRUEBA48.Z80" "$n" "$J/host/x.pgm" "$J/host/g.bin" > /dev/null 2>&1; echo "HISPAZX: cuadro $n suma $(crc_pgm "$J/host/x.pgm")" >> "$J/esperadas.txt"; done
   SJ=$J/serie.txt; cp $OVMF_V "$J/vars.fd"
   # shellcheck disable=SC2086
   timeout 400 qemu-system-x86_64 -machine q35 -m 1024 -smp 4 $KVMS -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \

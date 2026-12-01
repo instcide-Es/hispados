@@ -7173,7 +7173,12 @@ total (estáticos, cada programa pesaba unos 950 KB: 6,6 MB).
     anfitrión** con el mismo guion (Cometas, Buzo y PRUEBA48.Z80 con la ROM
     FALSA de prueba: 14 sumas); Hispa-Nes pasa a pantalla completa con F11
     a mitad (el pantallazo: la imagen ×3, centrada, negro abajo);
-  - SERPIENTE y LADRILLOS (a pantalla completa) jugando solos.
+  - SERPIENTE y LADRILLOS (a pantalla completa) jugando solos;
+  - **«Configurar mando»** (MANDOS) con un mando simulado sin configurar (16
+    botones, la cruceta y cuatro ejes): MINYECTA hace lo que pide el
+    asistente, paso a paso (Intro, del monitor de QEMU); los 26 controles,
+    en MANDOS.INI y en el núcleo, y el eje Z del mando sale ya como la
+    palanca derecha.
 - Lo medido (con el servidor cargado, de 8 a 10): MSDL 59–60 c/s en la
   ventana y a pantalla completa; Hispa-Nes y Hispa-System 59–60, Hispa-Spectrum
   49–50 (el suyo es de 50); SERPIENTE y LADRILLOS 59–60. **El sonido**: 0 o 1
@@ -7182,6 +7187,21 @@ total (estáticos, cada programa pesaba unos 950 KB: 6,6 MB).
   el último segundo, los de abrir y cerrar). Con 3 bloques por delante (32
   ms) en vez de 4, y con el servidor así de cargado, lo grabado tenía
   decenas de huecos de 30–50 ms: QEMU se queda sin procesador más que eso.
+- **La batería entera** (`pruebas.sh`, en el ThinkPad E14, el juez de Hispa-64:
+  NASM 2.16 y GRUB 2.12 como el servidor; con KVM y sin carga): **197 bien y 5
+  mal**; los 4 que no son de esta rama (la red por USB, junto a Windows en MBR
+  —falta mkntfs en el E14—, el Wi-Fi simulado y hazclave.sh) salen igual en la
+  batería de la 0.13.3 en el mismo equipo; el quinto era de la prueba de los
+  juegos (las sumas del anfitrión, con los cartuchos que van dentro de
+  HISPA64.PAQ: ahora los hace la prueba), arreglado y vuelta a pasar esa parte:
+  **2 bien, 0 mal**. En el E14, sin carga: MSDL **60 c/s en la ventana y 59–60
+  a pantalla completa, 0 cuadros tarde**; Hispa-Nes 60, 0 tarde (el peor, 23
+  ms); SERPIENTE y LADRILLOS 59–60. El sonido: 0 cortes contados por el
+  núcleo; en lo grabado por QEMU, un hueco de casi 1 s justo después del
+  primer segundo (cuando llega el mando simulado) que el núcleo no cuenta
+  como corte: queda por mirar (¿el flujo de la tarjeta que se para y vuelve
+  a empezar?). (En el PC de Albinyana no vale: NASM 3.01 y GRUB 2.14 sin
+  efi_uga dan fallos falsos en todo lo de UEFI.)
 - Una segunda opinión (DeepSeek) sobre el diseño: lo de la interfaz de joystick,
   bien; avisó de la latencia de 125 ms que tenía la cola de las consolas
   (bajada a 60 con la corrección de la frecuencia), de la deriva entre los
