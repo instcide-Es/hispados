@@ -11,7 +11,7 @@ memoria de la que se ha arrancado.
 | A:, B: | Disquetes. |
 | C: | **El disco duro interno**: su primera partición FAT. Si el disco no tiene ninguna (está sin particionar, sin formato, o es de otro sistema), la C: queda **reservada** para él igualmente. |
 | D:, E:... | Las demás particiones de los discos internos, en el orden de MS-DOS (primero las primarias de cada disco, luego las unidades lógicas). Detrás, en la **primera letra libre**, los lectores de CD/DVD (HSPCD) y los demás controladores de bloque (HSPRAM...). |
-| X:, W:, V:... | Las **memorias USB**, de la X: hacia abajo. La primera, la de arranque. |
+| X:, W:, V:... | Las **memorias USB**, de la X: hacia abajo. La primera, la de arranque. Igual las tarjetas de disco PCMCIA de HSPPCM.SYS (UNIDADES: «Tarjeta PCMCIA (HSPPCM)»; docs/PCMCIA.md). |
 
 Ejemplos:
 

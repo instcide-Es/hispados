@@ -1680,6 +1680,14 @@ RTL8822BE), la gestión 802.11 (buscar redes, asociarse) y WPA2 (AES y el acuerd
 de claves de cuatro pasos). Irá detrás de la pila de red de Hispa-486 (Winsock),
 con una ventana de Hispa Ventanas para elegir la red.
 
+## PCMCIA y el arranque desde una CF (01/12/2026)
+
+Para los portátiles de la época (el Compaq Armada 1130T): `HSPPCM.SYS` (las
+tarjetas de disco PCMCIA, CompactFlash con adaptador, como una unidad en
+caliente), `PCMCIA.COM` y el **disquete de arranque PCMCIA** con la imagen
+de Hispa-486 para la CF (`make pcmcia-medios`): arranca Hispa-486 desde la
+tarjeta aunque la BIOS no sepa. Todo en [docs/PCMCIA.md](../PCMCIA.md).
+
 ## Relación con los demás
 
 - La familia: **Hispa-8086** (8086 a 286, gama MS-DOS de los 80), **Hispa-386**
