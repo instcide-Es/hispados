@@ -98,7 +98,8 @@ esc_iniciar:
         stosb
         movzx eax, byte [vbe_ver]
         call pon_num
-        mov esi, s_lineal
+        movzx eax, byte [vid_camino]    ; [CIRRUS] por dónde llega a la pantalla
+        mov esi, [s_caminos+eax*4]
         call pon_cad
 .vfin:
         mov byte [edi], 0

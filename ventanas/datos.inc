@@ -93,6 +93,10 @@ s_c16m          db ", 16,7 millones de colores", 0
 s_vga           db "Vídeo: VGA (modo de reserva, sin VESA)", 0
 s_vesa          db "Vídeo: VESA ", 0
 s_lineal        db " con marco lineal", 0
+s_cirrus        db " con la apertura de la Cirrus", 0
+s_ventana       db " por ventanas de 64 KB", 0
+            align 4
+s_caminos       dd s_lineal, s_cirrus, s_ventana
 s_raton_si      db "Ratón: driver INT 33h (HSPRATON)", 0
 s_raton_no      db "Ratón: no hay (cargue HSPRATON)", 0
 s_dpmi          db "DPMI ", 0

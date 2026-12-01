@@ -19,6 +19,16 @@
 vid_abrir:
         cmp byte [vid_tipo], 1
         jne .vga
+        mov esi, pt_t_poniendo      ; [CIRRUS] por si no vuelve
+        call pt_anadir
+        call pt_guardar
+        mov dword [ban_actual], -1
+        movzx eax, word [ban_seg]   ; [BANCA] la ventana, como puntero
+        shl eax, 4
+        sub eax, [base]
+        mov [ban_ptr], eax
+        cmp byte [vid_camino], VC_BANCA
+        je .banca
         mov eax, [vid_paso]         ; marco lineal: hacerlo accesible (0800h)
         imul eax, [vid_alto]
         mov edi, eax
@@ -29,22 +39,57 @@ vid_abrir:
         shr ebx, 16
         mov ax, 0x0800
         int 0x31
-        jc .reserva
+        jc .sinmarco
         shl ebx, 16
         mov bx, cx
         sub ebx, [base]
         mov [vid_ptr], ebx
         mov eax, 0x4F02
         movzx ebx, word [vid_modo]
+        cmp byte [vid_camino], VC_LINEAL
+        jne .m1
         or bh, 0x40                 ; con marco lineal
+.m1:
         int 0x10
         cmp ax, 0x004F
         jne .reserva
+        cmp byte [vid_camino], VC_CIRRUS
+        jne .lineal
+        call cl_encender            ; [CIRRUS] la apertura lineal del chip
+        call cl_comprobar
+        jnc .cirok
+        mov esi, pt_t_apmal         ; no es la memoria de la pantalla: por
+        call pt_anadir              ; la ventana
+        mov byte [vid_camino], VC_BANCA
+        jmp .banpres
+.cirok:
+        mov esi, pt_t_apbien
+        call pt_anadir
+.lineal:
         movzx eax, byte [vid_octetos]
         mov eax, [pres_tabla+eax*4-4]
         mov [vid_presenta], eax
         jmp .paleta
+.sinmarco:
+        cmp byte [vid_camino], VC_CIRRUS
+        jne .reserva
+        mov byte [vid_camino], VC_BANCA     ; (la apertura no se puede usar)
+.banca:
+        mov eax, 0x4F02             ; [BANCA] el modo, sin marco lineal
+        movzx ebx, word [vid_modo]
+        int 0x10
+        cmp ax, 0x004F
+        jne .reserva
+.banpres:
+        cmp byte [ban_ok], 0
+        je .reserva
+        mov esi, pt_t_banca2
+        call pt_anadir
+        mov dword [vid_presenta], pres_banca
+        jmp .paleta
 .reserva:
+        mov esi, pt_t_reserva
+        call pt_anadir
         mov byte [vid_tipo], 0      ; VESA ha fallado: VGA de 16 colores
         mov dword [vid_ancho], 640
         mov dword [vid_alto], 480
@@ -72,11 +117,244 @@ vid_abrir:
         jb .atr
 .paleta:
         call vid_paleta
+        call pt_guardar             ; [CIRRUS] lo que ha salido
         clc
         ret
 .mal:
         stc
         ret
+
+; =============================================================================
+;  [CIRRUS] La apertura lineal de una Cirrus Logic GD54xx/GD754x (PCI)
+;
+;  Con los modos de VBE sin marco lineal (la VBE 1.2 de los portátiles con
+;  GD7548, por ejemplo), se pone el modo por la ventana (4F02h sin el bit
+;  14) y se escribe por la apertura lineal del chip, la BAR0 de PCI (que
+;  video16.inc ha encontrado y encendido en el registro de órdenes). En los
+;  chips PCI la apertura siempre descodifica la memoria de la pantalla; lo
+;  que la puede estorbar son los modos de escritura extendidos del
+;  controlador de gráficos (GR0B: bits 1 y 4 multiplican la dirección por 8
+;  o por 16, el 2 son los modos 4 y 5 y el 3 los latches de 8 octetos), así
+;  que se quitan. Escrito a partir de la documentación pública de los
+;  registros de Cirrus Logic, mirando cómo lo hacen cirrusfb de Linux y la
+;  Cirrus de QEMU (GPL-2.0), sin copiar nada.
+; =============================================================================
+cl_encender:
+        push eax
+        push edx
+        mov dx, 0x3C4               ; SR6 = 12h: las extensiones, abiertas
+        mov ax, 0x1206
+        out dx, ax
+        mov dx, 0x3CE               ; GR0B: sin modos de escritura extendidos
+        mov al, 0x0B
+        out dx, al
+        inc dx
+        in al, dx
+        and al, 0xE1
+        out dx, al
+        pop edx
+        pop eax
+        ret
+
+; ¿La apertura es la memoria de la pantalla? Se escribe por un lado y se lee
+; por el otro (la ventana, en el principio de la memoria), en dos sitios.
+; CF=1 si no. Sin ventana no se puede mirar: se da por buena
+cl_comprobar:
+        pushad
+        cmp byte [ban_ok], 0
+        je .bien
+        xor edx, edx
+        call ban_poner
+        mov esi, [vid_ptr]
+        mov edi, [ban_ptr]
+        mov eax, [esi]              ; lo que había
+        mov ebx, [esi+0x404]
+        mov dword [esi], 0x5AC31E96
+        cmp dword [edi], 0x5AC31E96
+        jne .mal
+        mov dword [edi+0x404], 0xA53CE169
+        cmp dword [esi+0x404], 0xA53CE169
+        jne .mal
+        mov [esi], eax
+        mov [esi+0x404], ebx
+.bien:
+        popad
+        clc
+        ret
+.mal:
+        popad
+        stc
+        ret
+
+; =============================================================================
+;  [BANCA] La pantalla por la ventana de 64 KB (VBE 1.x sin marco lineal)
+;
+;  Para las tarjetas VBE sin marco lineal ni apertura conocida (las de los
+;  portátiles viejos: Toshiba, Acer, HP OmniBook...): se sigue dibujando en
+;  la superficie de un octeto por punto y lo que cambia se lleva a la
+;  pantalla por la ventana (A000h) de VBE, moviéndola con 4F05h (el
+;  servidor DPMI la pasa a la BIOS) solo cuando hace falta. La ventana se
+;  pone siempre al principio de un trozo de su tamaño (64 KB): así vale con
+;  cualquier granularidad. Las filas que no son de 8 bits se convierten antes
+;  en fila_buf.
+; =============================================================================
+; EDX = dónde empieza la ventana (múltiplo de su tamaño)
+ban_poner:
+        pushad
+        mov [ban_actual], edx
+        mov eax, edx
+        xor edx, edx
+        div dword [ban_gran]
+        mov edx, eax
+        mov eax, 0x4F05
+        movzx ebx, byte [ban_ven]   ; (BH=0: poner)
+        int 0x10
+        popad
+        ret
+
+; ESI=de dónde, EAX=a qué octeto de la memoria de la pantalla, ECX=cuántos
+ban_copiar:
+.l:
+        test ecx, ecx
+        jz .x
+        mov edx, [ban_tam]
+        dec edx
+        mov ebx, eax
+        and ebx, edx                ; dentro de la ventana
+        mov edx, eax
+        sub edx, ebx                ; el principio de la ventana
+        cmp edx, [ban_actual]
+        je .ya
+        call ban_poner
+.ya:
+        mov edi, [ban_ptr]
+        add edi, ebx
+        mov edx, [ban_tam]
+        sub edx, ebx                ; lo que cabe hasta el final de la ventana
+        cmp edx, ecx
+        jbe .n
+        mov edx, ecx
+.n:
+        add eax, edx
+        sub ecx, edx
+        push ecx
+        mov ecx, edx
+        shr ecx, 2
+        rep movsd
+        mov ecx, edx
+        and ecx, 3
+        rep movsb
+        pop ecx
+        jmp .l
+.x:
+        ret
+
+pres_banca:
+        mov esi, ebx
+        imul esi, [sup_ancho]
+        add esi, eax
+        add esi, [sup_ptr]
+        movzx ebp, byte [vid_octetos]
+        imul eax, ebp
+        mov edi, ebx
+        imul edi, [vid_paso]
+        add edi, eax                ; EDI: el octeto en la memoria de la pantalla
+.f:
+        push ecx
+        push edx
+        push esi
+        push edi
+        cmp ebp, 1
+        je .copia
+        mov edi, fila_buf           ; la fila, al formato de la pantalla
+        push ecx
+.p:
+        movzx eax, byte [esi]
+        inc esi
+        mov eax, [pal_nat+eax*4]
+        cmp ebp, 2
+        je .o2
+        cmp ebp, 3
+        je .o3
+        stosd
+        jmp .s
+.o2:
+        stosw
+        jmp .s
+.o3:
+        stosw
+        shr eax, 16
+        stosb
+.s:
+        dec ecx
+        jnz .p
+        pop ecx
+        imul ecx, ebp
+        mov esi, fila_buf
+.copia:
+        mov eax, [esp]
+        call ban_copiar
+        pop edi
+        pop esi
+        pop edx
+        pop ecx
+        add esi, [sup_ancho]
+        add edi, [vid_paso]
+        dec edx
+        jnz .f
+        ret
+
+; =============================================================================
+;  [CIRRUS] PANTALLA.TXT: el registro que empieza video16.inc
+; =============================================================================
+; ESI=texto, al final del registro
+pt_anadir:
+        pushad
+        movzx ebx, word [pt_n]
+.l:
+        lodsb
+        test al, al
+        jz .x
+        cmp ebx, PT_MAX - 1
+        jae .x
+        mov [pt_buf+ebx], al
+        inc ebx
+        jmp .l
+.x:
+        mov [pt_n], bx
+        popad
+        ret
+
+; si pt_si=1, a PANTALLA.TXT (en la carpeta de VENTANAS.COM). Los errores,
+; sin decir nada (un disquete protegido, por ejemplo)
+pt_guardar:
+        pushad
+        cmp byte [pt_si], 0
+        je .x
+        call dir_propia_poner
+        mov edi, pt_ruta
+        mov esi, dir_propia
+        call pon_cad
+        mov esi, pt_nombre
+        call pon_cad
+        mov byte [edi], 0
+        mov esi, pt_ruta
+        call dos_crear
+        jc .x
+        mov ebx, eax
+        mov esi, pt_buf
+        movzx ecx, word [pt_n]
+        call dos_escribir
+        call dos_cerrar
+.x:
+        popad
+        ret
+pt_nombre   db "PANTALLA.TXT", 0
+pt_t_poniendo db "Poniendo el modo...", 13, 10, 0
+pt_t_apbien db "Apertura lineal de la Cirrus comprobada: bien", 13, 10, 0
+pt_t_apmal  db "La apertura lineal de la Cirrus NO es la memoria de la pantalla: por ventanas", 13, 10, 0
+pt_t_banca2 db "Por la ventana de VBE (4F05h)", 13, 10, 0
+pt_t_reserva db "El modo no se ha podido poner: VGA de 640x480 y 16 colores", 13, 10, 0
 
 vid_cerrar:
         movzx eax, byte [modo_ant]

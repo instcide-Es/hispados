@@ -986,6 +986,8 @@ grafico:
         je .omodo
         cmp al, 13                  ; [PANTALLA] /PRUEBA (interna: «Probar» de Configuración)
         je .oprueba
+        cmp al, 14                  ; [CIRRUS] (pruebas) /NATIVO o /BANCA
+        je .ocamino
         cmp al, 11                  ; [BARRA] /486: el escritorio de Hispa-486
         jne .ayuda
         mov byte [op_486], 1
@@ -1006,6 +1008,9 @@ grafico:
         jmp .arg
 .olento:
         mov byte [op_lento], 1
+        jmp .arg
+.ocamino:
+        mov [op_camino], dl
         jmp .arg
 .ocont:
         mov byte [op_contorno], 1
@@ -2034,6 +2039,10 @@ opciones:
         dw 1
         db 5, "RESOL", 13           ; [PANTALLA] (interna) se ha vuelto al de antes:
         dw 2                        ; Configuración, abierta en «Resolución»
+        db 6, "NATIVO", 14          ; [CIRRUS] (oculta, pruebas): la Cirrus por su
+        dw 1                        ; apertura aunque VBE dé marco lineal
+        db 5, "BANCA", 14           ; [BANCA] (oculta, pruebas): por la ventana de
+        dw 2                        ; 64 KB aunque haya marco lineal o Cirrus
         db 1, "@", 7                ; (interna: la pone el lanzador)
         dw 0
         db 1, "?", 4

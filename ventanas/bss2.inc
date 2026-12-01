@@ -74,5 +74,8 @@ plant_tmp   resb P_TAM
 mosaico     resb 256
 t_pantalla  resb 64
 t_video     resb 64
+            alignb 4
+fila_buf    resb 2560 * 4           ; [BANCA] una fila, en el formato de la pantalla
+pt_ruta     resb 96                 ; [CIRRUS] la ruta de PANTALLA.TXT
 t_dpmi      resb 64
 mem_info    resb 0x30

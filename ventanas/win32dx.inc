@@ -81,6 +81,8 @@ u_HispaDXPantalla:
 .tomar:
         cmp byte [vid_tipo], 1
         jne u_cero
+        cmp byte [vid_camino], VC_BANCA ; [BANCA] sin marco que dar al programa
+        je u_cero
         mov eax, [dx_prog]
         test eax, eax
         jz .t1

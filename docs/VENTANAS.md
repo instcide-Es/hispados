@@ -177,9 +177,10 @@ VENTANAS [/1024 | /800 | /640 | /MODO:AxB[xC] | /MODO:AUTO] [/8 | /15 | /16 | /2
   que se elige en Configuración › Resolución) o, si no hay, la
   **automática**: la de la pantalla (su EDID) si la tarjeta la da, o la
   mayor que quepa en ella; si la pantalla no dice cuál es la suya, 800×600
-  como siempre. Con 256 colores si los hay. Si la tarjeta no tiene VESA 2.0
-  con marco lineal, VGA de 640×480 y 16 colores. Ver «La pantalla:
-  resolución y colores».
+  como siempre. Con 256 colores si los hay. Si la tarjeta no tiene marco
+  lineal (VESA 1.2 de los portátiles viejos), por la apertura de la Cirrus
+  o por la ventana de 64 KB; sin VESA, VGA de 640×480 y 16 colores. Ver «La
+  pantalla: resolución y colores» y «Tarjetas sin marco lineal».
 - `/1024`, `/800`, `/640` y `/MODO:1440x900` (o `/MODO:1440x900x32`, con los
   colores; `/MODO:AUTO`, la automática) piden una resolución: **mandan sobre
   VENTANAS.INI**. Si la tarjeta no la tiene, se usa la automática.
@@ -260,10 +261,12 @@ otro de tamaño de iconos».
 **Cómo se elige el modo** (`ventanas/video16.inc`, en modo real, antes de
 entrar en modo protegido):
 
-1. `vl_listar` pide a la tarjeta (VBE 4F00h y 4F01h) sus modos y apunta en
-   `vl_tabla` las resoluciones (de 640×480 a 2560×1600, también las
-   panorámicas: 1280×800, 1366×768, 1440×900, 1920×1080... las que dé) que
-   tienen marco lineal y, de cada una, en qué colores: 256 (8 bits),
+1. `vl_listar` pide a la tarjeta (VBE 4F00h y 4F01h, desde VBE 1.2) sus
+   modos y apunta en `vl_tabla` las resoluciones (de 640×480 a 2560×1600,
+   también las panorámicas: 1280×800, 1366×768, 1440×900, 1920×1080... las
+   que dé) que se pueden usar —con marco lineal o, sin él, por la apertura
+   de la Cirrus o por la ventana: ver «Tarjetas sin marco lineal»— y, de
+   cada una, en qué colores: 256 (8 bits),
    32.768 o 65.536 (15 o 16) y 16,7 millones (24 o 32). Hasta 32
    resoluciones.
 2. `vl_edid` lee el **EDID** de la pantalla (VBE/DDC, 4F15h, bloque 0): la
@@ -317,6 +320,82 @@ Capturas (QEMU con una pantalla de 1440×900, `tests/run_resolucion_tests.sh`):
 `resolucion_escritorio486.png` / `resolucion_escritorio486_grandes.png` (el
 escritorio de Hispa-486 a 1440×900, con los iconos normales y con los
 grandes y el menú Inicio).
+
+### Tarjetas sin marco lineal: la Cirrus nativa y por ventanas
+
+[CIRRUS] [BANCA] Pedido de Carlos (Compaq Armada 1130T con Hispa-486
+0.9.33): Hispa Ventanas salía en 640×480 y no dejaba cambiar la
+resolución. Su tarjeta, una **Cirrus Logic GD-7548** (PCI 1013:0038, 960 KB),
+tiene **VESA VBE 1.2**: 640×480 y 800×600 en 256 colores y en miles, pero
+**ningún modo con marco lineal** (eso llegó con VBE 2.0), y la pantalla no da
+EDID. Hasta la 0.9.33 Hispa Ventanas solo aceptaba modos con marco lineal y,
+sin ninguno, ponía la VGA de 16 colores. Lo mismo les pasa a otros
+portátiles viejos del taller (Toshiba, Acer TravelMate 632XV, HP OmniBook
+4100...).
+
+Ahora cada modo de VBE va por uno de tres **caminos** (`vid_camino`; lo
+decide `vid_info_modo` en `ventanas/video16.inc`):
+
+1. **Marco lineal de VBE 2.0** (`VC_LINEAL`), como siempre, si el modo lo
+   tiene.
+2. **Cirrus nativo** (`VC_CIRRUS`): si no lo tiene y hay una Cirrus Logic
+   GD54xx/GD754x por PCI (`cl_buscar`, con la BIOS PCI: 1013:00A0, 00A2,
+   00A4, 00A8, 00AC, 00B8, 00BC, 0038, 0040, 004C, 1200, 1202 y 1204), el
+   modo se pone por la ventana (4F02h sin el bit 14) y se escribe por la
+   **apertura lineal del chip**: la BAR0 de PCI (en la 754x, la memoria de
+   la pantalla; si la BAR0 es de puertos, la BAR1). `cl_buscar` enciende la
+   memoria en el registro de órdenes de PCI si estaba apagada; `cl_encender`
+   (`ventanas/video.inc`) abre las extensiones (SR6 = 12h) y quita del
+   controlador de gráficos (GR0B) los modos de escritura extendidos y los
+   latches de 8 o 16 octetos, que cambiarían las direcciones de la
+   apertura. Después, `cl_comprobar` escribe por la apertura y lee por la
+   ventana (y al revés) en dos sitios: si no es la misma memoria, pasa al
+   camino 3 sin más. Así, en el Armada, 800×600 en 256 colores y en miles,
+   tan rápido como con marco lineal (y los programas de DirectX tienen su
+   marco).
+3. **Por ventanas** (`VC_BANCA`), la reserva para cualquier tarjeta VBE 1.x
+   sin marco lineal: se sigue dibujando en la superficie de un octeto por
+   punto y `pres_banca` lleva a la pantalla solo lo que cambia, fila a fila
+   (convertida antes a 15/16, 24 o 32 bits en `fila_buf` si hace falta),
+   por la ventana de 64 KB de VBE (la A, o la B si la A no deja escribir;
+   su segmento, tamaño y granularidad, de 4F01h). La ventana se mueve con
+   4F05h (desde modo protegido: el servidor DPMI la pasa a la BIOS; también
+   con HSPEMM) solo cuando cambia de trozo, y siempre al principio de un
+   trozo de su tamaño, así que vale con cualquier granularidad (4 KB en la
+   Cirrus, 64 KB en la mayoría). Más lento que con marco lineal, pero en
+   256 colores y 800×600. Los programas de DirectX no pueden «tomar» la
+   pantalla (no hay marco que darles).
+
+La lista de Configuración › Resolución y la automática no cambian: en el
+Armada salen 640×480 y 800×600 (256, miles) y, sin EDID, la automática es
+**800×600 en 256 colores**. «Acerca de» dice el camino («VESA 1.2 con la
+apertura de la Cirrus» o «por ventanas de 64 KB»).
+
+**PANTALLA.TXT** (al lado de VENTANAS.COM; en el disco duro,
+`C:\HISPADOS\PANTALLA.TXT`): si el modo no va por el marco lineal de VBE, si
+hay una Cirrus o si se queda en la VGA, Hispa Ventanas apunta lo que ha visto
+—la versión de VBE, la memoria y el nombre de la tarjeta, la Cirrus (su
+número PCI, la apertura y el registro de órdenes), cada modo con su camino,
+el EDID y el modo elegido— y lo que ha pasado al ponerlo («Apertura lineal de
+la Cirrus comprobada: bien», «por ventanas»...). En ASCII, para mandarlo si
+la pantalla no va. Se escribe antes de poner el modo y otra vez después:
+si el equipo se queda colgado, al menos queda lo primero.
+
+Para las pruebas (ocultas): `/NATIVO` no hace caso del marco lineal de VBE
+(usa la apertura de la Cirrus aunque VBE dé marco) y `/BANCA` no hace caso
+ni de él ni de la Cirrus (por ventanas).
+
+Pruebas: `tests/run_cirrus_tests.sh`. QEMU con `-vga cirrus` (la 5446, PCI
+1013:00B8) y `/NATIVO`: la pantalla, igual punto por punto que por el marco
+de VBE, en 256 y en miles de colores. `tests/progs/vbesim.asm` (VBESIM) se
+pone delante de la BIOS de vídeo y contesta como la del Armada (sus 9 modos
+tal como los sacó EQUIPO, `tests/progs/armada_vbemodos.bin`: VBE 1.2, sin
+marco lineal, ventana de 64 KB con granularidad de 4 KB, sin EDID): en la
+Cirrus, sin opciones sale 800×600 en 256 colores por la apertura, y
+Configuración enseña 640×480 y 800×600; en `-vga std` (sin Cirrus), por
+ventanas, igual que por el marco lineal; `/BANCA` a 1024×768 en 32 y 16
+bits; y con HSPEMM (modo V86), igual. Capturas en
+`docs/ventanas/cirrus_*.png`.
 
 ### El tamaño de los iconos
 

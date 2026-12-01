@@ -21,6 +21,27 @@ vid_bits    resb 1                  ; 4, 8, 15, 16, 24 o 32
 vid_octetos resb 1                  ; octetos por punto en la pantalla
 vid_masc    resb 6                  ; tamaño y posición de rojo, verde y azul
 vbe_info    resb 512
+; [CIRRUS] el camino hasta la pantalla (video16.inc, video.inc)
+vid_camino  resb 1                  ; VC_LINEAL, VC_CIRRUS o VC_BANCA (el puesto)
+vim_camino  resb 1                  ; (el del último modo mirado)
+op_camino   resb 1                  ; (pruebas) 1 /NATIVO, 2 /BANCA
+pt_si       resb 1                  ; 1: escribir PANTALLA.TXT
+ban_ok      resb 1                  ; 1: el modo tiene una ventana por donde escribir
+ban_ven     resb 1                  ; 0 la A, 1 la B
+ban_seg     resw 1                  ; su segmento (A000h)
+cl_id       resw 1                  ; la Cirrus: el dispositivo PCI (1013:xxxx)
+cl_bdf      resw 1                  ;   bus, dispositivo y función
+cl_orden    resw 1                  ;   el registro de órdenes de PCI que tenía
+pt_n        resw 1                  ; octetos en pt_buf
+            alignb 4
+cl_bar      resd 1                  ; la apertura lineal de la Cirrus (0: no hay)
+ban_tam     resd 1                  ; la ventana: tamaño y granularidad, en octetos
+ban_gran    resd 1
+ban_actual  resd 1                  ; dónde está puesta ahora (-1: no se sabe)
+ban_ptr     resd 1                  ; la ventana, como puntero cercano
+PT_MAX      equ 1536
+PT_LISTA    equ 1100                ; (la lista de modos, hasta aquí)
+pt_buf      resb PT_MAX             ; el texto de PANTALLA.TXT
 ; [PANTALLA] la lista de resoluciones de la tarjeta y el EDID (video16.inc);
 ; Configuración la lee entera con aj_leer(AJ_PANTALLA), en este orden (defs.inc)
             alignb 4
