@@ -1179,7 +1179,8 @@ static void pinta_barra(void)
 }
 
 /* ([etapa 10 h] con los que hay: sin NAVEGADOR, el menú de siempre) */
-static int inicio_y(void)
+/* las filas del menú Inicio (los programas, la consola y «Cerrar la sesión») */
+static int inicio_filas(void)
 {
 	int k, n = 0;
 
@@ -1187,12 +1188,28 @@ static int inicio_y(void)
 		n += prog_hay[k] != 0;
 	if (sesion >= 0)
 		n++;			/* [etapa 13] «Cerrar la sesión» */
-	return AL - BARRA - 8 - 40 * (n + 1) - 48;
+	return n + 1;
+}
+
+/* [0.14] lo alto de cada fila: 40 si caben; si no (con todos los programas
+ * de la 0.14 son más de 20), lo que quepa en la pantalla, hasta 26 (la
+ * letra de la interfaz cabe). Abajo siempre queda igual: la consola, en su
+ * sitio */
+static int inicio_paso(void)
+{
+	int p = (AL - BARRA - 8 - 48 - 8) / inicio_filas();
+
+	return p > 40 ? 40 : p < 26 ? 26 : p;
+}
+
+static int inicio_y(void)
+{
+	return AL - BARRA - 8 - inicio_paso() * inicio_filas() - 48;
 }
 
 static void pinta_inicio(void)
 {
-	int x = 4, y = inicio_y(), an = 300, al = AL - BARRA - y, k, n = 0;
+	int x = 4, y = inicio_y(), an = 300, al = AL - BARRA - y, k, n = 0, p = inicio_paso();
 
 	lz_rect(&L, x, y, an, al, C_MENU);
 	lz_marco(&L, x, y, an, al, 0x5A6470);
@@ -1228,15 +1245,15 @@ static void pinta_inicio(void)
 		/* [etapa 10 d] la consola: se sale al intérprete de órdenes (ORDENES) */
 		t = k == I_CONSOLA ? "Consola (salir a las órdenes)" : k == I_SESION ? "Cerrar la sesión" : progs[k].nombre;
 		if (k == I_CONSOLA)
-			lz_raya_h(&L, x + 8, y - 4, an - 16, 0xB0B6BE);
+			lz_raya_h(&L, x + 8, y - (p - 36 > 0 ? 4 : 2), an - 16, 0xB0B6BE);
 		if (inicio_sel == k) {
-			lz_rect(&L, x + 4, y, an - 8, 36, C_MENU_SEL);
-			lz_rect(&L, x + 4, y, 4, 36, 0xFFFFFF);
-			lz_ui_negrita(&L, x + 18, y + 23, t, 0xFFFFFF);
+			lz_rect(&L, x + 4, y, an - 8, p - 4, C_MENU_SEL);
+			lz_rect(&L, x + 4, y, 4, p - 4, 0xFFFFFF);
+			lz_ui_negrita(&L, x + 18, y + (p - 4) / 2 + 5, t, 0xFFFFFF);
 		} else {
-			lz_ui(&L, x + 18, y + 23, t, 0x1A1E24);
+			lz_ui(&L, x + 18, y + (p - 4) / 2 + 5, t, 0x1A1E24);
 		}
-		y += 40;
+		y += p;
 		n++;
 	}
 }
@@ -1244,7 +1261,7 @@ static void pinta_inicio(void)
 /* qué opción del menú Inicio hay en (x, y) (-1 ninguna) */
 static int en_inicio(int x, int y)
 {
-	int yy = inicio_y() + 48, k;
+	int yy = inicio_y() + 48, k, p = inicio_paso();
 
 	if (x < 4 || x >= 304)
 		return -1;
@@ -1264,9 +1281,9 @@ static int en_inicio(int x, int y)
 			continue;
 		if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
 			continue;
-		if (y >= yy && y < yy + 36)
+		if (y >= yy && y < yy + p - 4)
 			return k;
-		yy += 40;
+		yy += p;
 	}
 	return -1;
 }
@@ -2465,16 +2482,16 @@ static void abre_inicio(void)
 	{
 		/* [etapa 13] dónde está cada opción (el centro; lo usan las pruebas:
 		 * con «Wi-Fi (las redes)» o «Cerrar la sesión», las de arriba suben) */
-		int yy = inicio_y() + 48;
+		int yy = inicio_y() + 48, p = inicio_paso();
 
-		di("menú Inicio: la cabecera en y=%d", inicio_y());
+		di("menú Inicio: la cabecera en y=%d (filas de %d)", inicio_y(), p);
 		for (k = 0; k <= I_SESION; k++) {
 			if (k < N_PROGS && !prog_hay[k])
 				continue;
 			if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
 				continue;
-			di("menú Inicio: la opción «%s» en y=%d", k == I_CONSOLA ? "Consola" : k == I_SESION ? "Cerrar la sesión" : progs[k].ruta + 1, yy + 18);
-			yy += 40;
+			di("menú Inicio: la opción «%s» en y=%d", k == I_CONSOLA ? "Consola" : k == I_SESION ? "Cerrar la sesión" : progs[k].ruta + 1, yy + (p - 4) / 2);
+			yy += p;
 		}
 	}
 	inicio_abierto = 1;
