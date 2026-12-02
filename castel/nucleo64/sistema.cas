@@ -52,7 +52,7 @@
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64, Termo64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -375,6 +375,8 @@ módulo Sistema
         si es_objeto(clase_fd(p, nat64(fd))) entonces devolver lee_objeto(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         ; [etapa 10 g] un memfd o /dev/shm: lo que tiene
         si clase_fd(p, nat64(fd)) = F_SHM entonces devolver lee_shm(p, obj_fd(p, nat64(fd)), v, n, pos) fin
+        ; [h64-termo] /dev/cpu/N/msr con pread (la posición es el MSR)
+        si es_de_termo(clase_fd(p, nat64(fd))) entonces devolver lee_termo(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, pos) fin
         ; [etapa 8] los dispositivos (Disp64)
         si es_de_disp(clase_fd(p, nat64(fd))) entonces devolver lee_disp(p, clase_fd(p, nat64(fd)), obj_fd(p, nat64(fd)), v, n, p.fd_nobloq[nat32(fd)] <> 0) fin
         si n = 0 entonces devolver 0 fin

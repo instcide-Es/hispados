@@ -3820,5 +3820,8 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ntfs64.txt"))); MAL=$((MAL + $(grep -c 
 # [Bluetooth] el Bluetooth (sección 51): pruebas_bt64.sh, con este núcleo ($T/HISPA64.BIN)
 "$AQUI/pruebas_bt64.sh" "$T" 2>&1 | tee "$T/bt64.txt"
 BIEN=$((BIEN + $(grep -c "^  bien:" "$T/bt64.txt"))); MAL=$((MAL + $(grep -c "^  MAL:" "$T/bt64.txt")))
+# [h64-termo] el Termómetro 64 (sección 54): pruebas_termo64.sh, con este núcleo
+NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_termo64.sh" "$T/termo" > "$T/termo.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/termo.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/termo.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/termo.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

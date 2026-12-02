@@ -616,6 +616,29 @@ módulo Nvme64
     fin
 
     ; que lo escrito quede en el disco (Flush), si tiene caché de escritura
+    ; [h64-termo] (el Termómetro, solo leer: Termo64) Identify de la
+    ; controladora («qué» 1) o su registro de salud (Get Log Page 02h, «qué»
+    ; 2), del disco d, a la física fís (una página entera: Identify da 4096)
+    público función nvme_salud(d: nat32, qué: nat32, fís: nat64): bool
+        variable ord: arreglo [16] de nat32
+        variable r: nat32
+        si d >= nv_n_discos entonces devolver falso fin
+        vacía(ord)
+        si qué = 1 entonces
+            ord[0] := 0x06
+            ord[10] := 1
+        sino si qué = 2 entonces
+            ord[0] := 0x02
+            ord[1] := 0xFFFFFFFF
+            ord[10] := (127 << 16) ob 0x02
+        sino
+            devolver falso
+        fin
+        ord[6] := nat32(fís)
+        ord[7] := nat32(fís >> 32)
+        devolver admin(ctl(d_ctl[d]), ord, r) = 0
+    fin
+
     público función nvme_vacía(d: nat32): bool
         variable x: puntero a Ctl
         variable q, r: nat32

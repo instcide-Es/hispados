@@ -46,7 +46,15 @@
  *     (pdfpagina.c) que se guarda donde se diga (el selector de archivos para
  *     guardar) o que se manda a la impresora de red con IMPRIMIR (IPP, sin
  *     CUPS); y «Elegir la impresora…».
+ * [h64-termo] (sección 54) Con «--app=URL» (o «--app URL»), una aplicación
+ * web: la página en su ventana, SIN BARRAS (ni pestañas, ni la dirección, ni
+ * los botones), con el nombre de la aplicación de título («ClicGest», o el
+ * de «--nombre=»); lo de otros sitios (un enlace a otra web en una pestaña
+ * nueva) se abre en el Navegador de siempre; y su perfil aparte (las
+ * cookies, la sesión), en .config/app-SITIO de la casa: se queda dentro al
+ * volver a abrirla. Lo hace el menú Inicio con ClicGest.
  * Uso: NAVEGADOR [URL]   (sin URL, https://hispados.es/)
+ *      NAVEGADOR --app=URL [--nombre=NOMBRE]
  * Lo que necesita Ladybird (los recursos, las letras, las autoridades) lo
  * deja MWEB --prepara en /tmp/web, como para el navegador sin ventana. */
 
@@ -95,7 +103,13 @@ namespace Navegador {
 // las medidas de la barra (en puntos de la pantalla)
 static constexpr int ALTO_PESTAÑAS = 30;
 static constexpr int ALTO_HERRAMIENTAS = 38;
-static constexpr int ALTO_BARRA = ALTO_PESTAÑAS + ALTO_HERRAMIENTAS;
+// ([h64-termo] 0 en el modo aplicación: sin barras)
+static int ALTO_BARRA = ALTO_PESTAÑAS + ALTO_HERRAMIENTAS;
+// [h64-termo] el modo aplicación (--app=URL)
+static bool APP = false;
+static char APP_URL[700];
+static char APP_SITIO[256];                                 // «clicgest.es»
+static char APP_NOMBRE[128];                                // «ClicGest»
 static constexpr int ANCHO_BOTÓN = 34;
 static constexpr int N_BOTONES = 4;                 // ← → ↻ ⌂
 static constexpr int ANCHO_PESTAÑA = 210;
@@ -128,6 +142,9 @@ static void elige_casa()
         snprintf(c, sizeof c, "%s/.config", h);
         (void)mkdir(c, 0755);
         snprintf(DATOS, sizeof DATOS, "%s/.config/navegador", h);
+        // [h64-termo] la aplicación, con su perfil aparte
+        if (APP)
+            snprintf(DATOS, sizeof DATOS, "%s/.config/app-%s", h, APP_SITIO);
         snprintf(INICIO_PROPIO, sizeof INICIO_PROPIO, "file://%s/inicio.html", DATOS);
     }
 }
@@ -373,6 +390,30 @@ Conexion::Conexion(NonnullOwnPtr<IPC::Transport> transport, Interfaz& interfaz)
 {
 }
 
+// [h64-termo] ¿es de otro sitio que el de la aplicación? (el mismo, o uno suyo: www.clicgest.es)
+static bool fuera_de_la_app(URL::URL const& url)
+{
+    if (!APP)
+        return false;
+    auto h = url.serialized_host().to_byte_string();
+    auto sitio = StringView { APP_SITIO, strlen(APP_SITIO) };
+    if (h.view() == sitio)
+        return false;
+    if (h.length() > sitio.length() + 1 && h.view().ends_with(sitio) && h[h.length() - sitio.length() - 1] == '.')
+        return false;
+    return url.scheme() == "http"sv || url.scheme() == "https"sv;
+}
+
+static void abre_en_el_navegador(URL::URL const& url)
+{
+    auto u = url.serialize().to_byte_string();
+    char const* av[] = { "/NAVEGADOR", u.characters(), nullptr };
+    pid_t pid;
+    outln("NAVEGADOR: (aplicación) {} es de otro sitio: al Navegador", u);
+    if (posix_spawn(&pid, av[0], nullptr, nullptr, const_cast<char* const*>(av), environ) != 0)
+        warnln("NAVEGADOR: no se puede abrir el Navegador");
+}
+
 void Conexion::die()
 {
     // sin el Hub no hay nada que enseñar
@@ -545,6 +586,11 @@ void Conexion::app_open_view_in_new_tab(u64 view_id, Optional<u64>, WebView::IsP
 
 void Conexion::app_open_url_in_new_tab(URL::URL url, Web::HTML::ActivateTab activate_tab, Optional<u64>, WebView::IsPrivate)
 {
+    // [h64-termo] en el modo aplicación, lo de otro sitio va al Navegador de siempre
+    if (APP && fuera_de_la_app(url)) {
+        abre_en_el_navegador(url);
+        return;
+    }
     m_interfaz.abre_pestaña(url, activate_tab == Web::HTML::ActivateTab::Yes);
 }
 
@@ -791,6 +837,16 @@ ErrorOr<void> Interfaz::prepara_recursos()
     setenv("HOME", CASA, 1);
     setenv("XDG_CONFIG_HOME", ByteString::formatted("{}/.config", CASA).characters(), 1);
     setenv("XDG_DATA_HOME", ByteString::formatted("{}/.local/share", CASA).characters(), 1);
+    // [h64-termo] la aplicación: lo de Ladybird (las cookies, la sesión) en su carpeta
+    if (APP) {
+        if (!EN_EL_DISCO)
+            snprintf(DATOS, sizeof DATOS, "/tmp/web/casa/app-%s", APP_SITIO);
+        (void)mkdir(DATOS, 0700);
+        setenv("XDG_CONFIG_HOME", ByteString::formatted("{}/config", DATOS).characters(), 1);
+        setenv("XDG_DATA_HOME", ByteString::formatted("{}/datos", DATOS).characters(), 1);
+        (void)mkdir(ByteString::formatted("{}/config", DATOS).characters(), 0700);
+        (void)mkdir(ByteString::formatted("{}/datos", DATOS).characters(), 0700);
+    }
     // (la caché de Ladybird, siempre en la memoria: no hace falta guardarla)
     setenv("XDG_CACHE_HOME", "/tmp/web/casa/.cache", 1);
     outln("NAVEGADOR: la casa, {}{}", CASA, EN_EL_DISCO ? " (en el disco)"sv : " (en la memoria: se pierde al apagar)"sv);
@@ -1143,6 +1199,17 @@ void Interfaz::pinta_barra()
     auto an = m_an;
     if (an <= 0)
         return;
+    // [h64-termo] la aplicación: sin barras; de título, su nombre (y el de la página)
+    if (APP) {
+        auto* p = activa();
+        auto nombre = StringView { APP_NOMBRE, strlen(APP_NOMBRE) };
+        auto t = p && !p->título.is_empty() && p->título.bytes_as_string_view() != "Cargando…"sv
+            // (si la página ya lleva el nombre, «Inicio - ClicGest», tal cual)
+            ? (p->título.bytes_as_string_view().contains(nombre) ? p->título.to_byte_string() : ByteString::formatted("{} — {}", APP_NOMBRE, p->título))
+            : ByteString { nombre };
+        nv_titulo(m_v, t.characters());
+        return;
+    }
     auto& px = m_barra;
     rect(px, an, 0, 0, an, ALTO_BARRA, C_FONDO);
     // las pestañas
@@ -2628,6 +2695,11 @@ void Interfaz::tecla(nv_suceso const& s)
         cuadro_suceso(s);
         return;
     }
+    // [h64-termo] la aplicación: sin la barra, ni pestañas, ni marcadores, ni historial
+    if (APP && ctrl && (t == 12 || t == 'l' || t == 20 || t == 't' || t == 4 || t == 'd' || t == 2 || t == 'b' || t == 8 || t == 'h'))
+        return;
+    if (APP && t == NV_T_CTRL_TAB)
+        return;
     // lo del navegador
     if (ctrl && (t == 12 || t == 'l')) {           // Ctrl+L: la barra de direcciones
         m_editando = true;
@@ -3029,13 +3101,48 @@ ErrorOr<int> Interfaz::empieza(Main::Arguments argumentos)
         return 1;
     }
     Core::EventLoop bucle;
+    Vector<ByteString> urls;
+    for (size_t i = 1; i < argumentos.strings.size(); i++) {
+        auto a = argumentos.strings[i];
+        // [h64-termo] el modo aplicación
+        if (a.starts_with("--app="sv) || (a == "--app"sv && i + 1 < argumentos.strings.size())) {
+            auto u = a == "--app"sv ? argumentos.strings[++i] : a.substring_view(6);
+            snprintf(APP_URL, sizeof APP_URL, "%.*s", (int)u.length(), u.characters_without_null_termination());
+            APP = true;
+            continue;
+        }
+        if (a.starts_with("--nombre="sv)) {
+            snprintf(APP_NOMBRE, sizeof APP_NOMBRE, "%.*s", (int)a.length() - 9, a.characters_without_null_termination() + 9);
+            continue;
+        }
+        urls.append(a);
+    }
+    if (APP) {
+        auto url = WebView::sanitize_url(StringView { APP_URL, strlen(APP_URL) });
+        if (!url.has_value()) {
+            warnln("NAVEGADOR: --app con una dirección que no vale: {}", APP_URL);
+            return 1;
+        }
+        auto h = url->serialized_host().to_byte_string();
+        if (h.starts_with("www."sv))
+            h = h.substring(4);
+        snprintf(APP_SITIO, sizeof APP_SITIO, "%s", h.characters());
+        if (!APP_NOMBRE[0]) {
+            // (el nombre: ClicGest para clicgest.es; si no, el sitio)
+            if (h.view().contains("clicgest"sv))
+                snprintf(APP_NOMBRE, sizeof APP_NOMBRE, "ClicGest");
+            else
+                snprintf(APP_NOMBRE, sizeof APP_NOMBRE, "%s", h.characters());
+        }
+        ALTO_BARRA = 0;
+        urls.clear();
+        urls.append(APP_URL);
+        outln("NAVEGADOR: modo aplicación «{}» ({}), sin barras; el perfil aparte (app-{})", APP_NOMBRE, APP_URL, APP_SITIO);
+    }
     TRY(prepara_recursos());
     // [etapa 10 i] los marcadores, el historial y la página de inicio
     lee_sitios();
     escribe_inicio();
-    Vector<ByteString> urls;
-    for (size_t i = 1; i < argumentos.strings.size(); i++)
-        urls.append(argumentos.strings[i]);
     TRY(lanza_hub({}));
     auto inicio = m_hub->try_initialize();
     if (inicio.is_error()) {
@@ -3046,7 +3153,7 @@ ErrorOr<int> Interfaz::empieza(Main::Arguments argumentos)
     nv_letras();
     int an = 0, al = 0;
     nv_pantalla(&an, &al);
-    m_v = nv_abre("Navegador", an * 9 / 10, al * 9 / 10 - 30);
+    m_v = nv_abre(APP ? APP_NOMBRE : "Navegador", an * 9 / 10, al * 9 / 10 - 30);
     if (!m_v) {
         warnln("NAVEGADOR: no se puede abrir la ventana");
         return 1;

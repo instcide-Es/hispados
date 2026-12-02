@@ -1,0 +1,595 @@
+; =============================================================================
+;  termo64.cas - Hispa-64, tanda 8 (rama h64-termo, docs/64/HISPA-64.md,
+;  sección 54): lo que el núcleo le da al Termómetro 64 (TERMO,
+;  programas/termo). SOLO LEE: ni un registro del procesador, ni del disco,
+;  se escribe desde aquí. Para Disp64, que solo tiene que mirar aquí (una
+;  línea en cada función suya, como DispSeg64):
+;
+;   - /dev/cpu/N/msr   (como el «msr» de Linux) los registros del procesador
+;     N (MSR), de una lista cerrada (la misma que la llamada 220 de
+;     Hispa-Pentium, nucleo32/termo.cas, más los de HWP y de los P-states de
+;     AMD); solo uid 0 (el efectivo) y solo para leer: pread(fd, &v, 8, MSR)
+;     -> 8; EIO si el procesador no lo tiene (la excepción 13, recogida con
+;     la red de Excep64: no se para el núcleo); EPERM si no es de la lista.
+;     Se lee EN el procesador N: un hilo del núcleo fijo en él, que lee y
+;     acaba (los de temperatura, frecuencia y reposo son de cada núcleo).
+;     Y el ioctl TERMO_MSR_LISTA (0x544D0001): hasta 16 de una vez en ese
+;     procesador ({n, bien, msr[16], val[16]}; «bien», un bit por cada uno
+;     leído), con un solo hilo.
+;   - /dev/termo       lo de todos (cualquier usuario): cada read da el
+;     texto entero (luego, fin del archivo), con una línea «clave=valor» por
+;     cosa: los procesadores (su APIC, P o E en los híbridos, en marcha, el
+;     TSC en reposo: lo ocupado que está cada uno), la batería entera (la
+;     capacidad de fábrica, la de la última carga, lo que queda, el ritmo, la
+;     tensión, los ciclos, el modelo: su salud) y los discos. Y, solo uid 0,
+;     los ioctl de solo leer:
+;       TERMO_SALUD (0x544D0002) {clase, disco, qué, registro, datos[512]}:
+;         SATA (clase 1): IDENTIFY (qué ECh) o SMART READ DATA (D0h), READ
+;         THRESHOLDS (D1h) y READ LOG (D5h, del registro «registro»);
+;         NVMe (clase 2): Identify de la controladora (qué 1) o el registro de
+;         salud (Get Log Page 02h, qué 2). Solo esas órdenes: nada escribe.
+;       TERMO_SMN (0x544D0003) {dirección, valor}: la temperatura de los AMD
+;         por el SMN (00059800h, de la familia 17h en adelante; D8200CA4h,
+;         familia 15h 60h-7Fh), como la 222 de Pentium: solo esas dos.
+;       TERMO_PCI (0x544D0004) {bdf_registro, valor}: la configuración PCI
+;         de la lista de la 221 de Pentium (0:0.0 00h; 0:18.3 00h, 08h, A4h,
+;         E4h, FCh: la temperatura de los AMD de K8 a la familia 16h).
+;  Las clases de archivo abierto, la 50 y la 51 (lejos de las de las otras
+;  ramas: 40 a 42 la seguridad).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Termo64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, PorCpu64, Reloj64, Hilos64, Sinc64, Smp64, Procesos, Pci64, Acpica64, Ahci64, Nvme64
+
+    público constante F_MSR = 50
+    público constante F_TERMO = 51
+    constante EPERM = -1
+    constante ENOENT = -2
+    constante EIO = -5
+    constante ENXIO = -6
+    constante ENOMEM = -12
+    constante EACCES = -13
+    constante EFAULT = -14
+    constante EINVAL = -22
+    constante ENOTTY = -25
+    constante O_ACCESO = 3
+    constante TERMO_MSR_LISTA = 0x544D0001
+    constante TERMO_SALUD = 0x544D0002
+    constante TERMO_SMN = 0x544D0003
+    constante TERMO_PCI = 0x544D0004
+    constante TEXTO_MAX = 8192
+
+    ; un pedido de MSR para el hilo fijo en el procesador
+    tipo Pedido = estructura
+        n, bien: nat32
+        msr: arreglo [16] de nat32
+        val: arreglo [16] de nat64
+        donde: nat32                ; el procesador en el que ha corrido de verdad
+        nada: nat32
+    fin
+
+    variable m_smn: Mutex
+    variable m_salud: Mutex
+    público variable tm_lecturas, tm_fallidas, tm_negadas: nat64     ; (lo que se cuenta: ARRANQUE.TXT)
+
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y a[i] = b[i] hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
+    ; «/dev/cpu/N/msr» -> N + 1 (0: no es)
+    función cpu_de_ruta(t: puntero a byte): nat32
+        variable pre: puntero a byte
+        variable i, n, cifras: nat32
+        pre := "/dev/cpu/"
+        i := 0
+        mientras pre[i] <> 0 hacer
+            si t[i] <> pre[i] entonces devolver 0 fin
+            i := i + 1
+        fin
+        n := 0
+        cifras := 0
+        mientras t[i] >= '0' y t[i] <= '9' y cifras < 4 hacer
+            n := n * 10 + (t[i] - '0')
+            i := i + 1
+            cifras := cifras + 1
+        fin
+        si cifras = 0 entonces devolver 0 fin
+        si no igual(dirección(t[i]), "/msr") entonces devolver 0 fin
+        devolver n + 1
+    fin
+
+    público función es_disp_termo(t: puntero a byte): nat32
+        si igual(t, "/dev/termo") entonces devolver F_TERMO fin
+        si cpu_de_ruta(t) <> 0 entonces devolver F_MSR fin
+        devolver 0
+    fin
+
+    público función es_de_termo(clase: nat32): bool
+        devolver clase = F_MSR o clase = F_TERMO
+    fin
+
+    ; ---- la lista cerrada (solo leer) ----
+    función de_la_lista(m: nat32): bool
+        según m
+            ; la temperatura, la TjMax, la frecuencia de verdad, el estado P,
+            ; la plataforma, la TjMax de los Core 2 (EEh)
+            caso 0x19C, 0x1B1, 0x1A2, 0xE7, 0xE8, 0x198, 0x199, 0xCE, 0x17, 0xEE: devolver cierto
+            ; los SMI del firmware; la residencia en los estados de reposo
+            caso 0x34, 0x3F8, 0x3F9, 0x3FA, 0x3FC, 0x3FD, 0x3FE: devolver cierto
+            ; por qué se frena (el núcleo, la gráfica integrada, el anillo)
+            caso 0x690, 0x6B0, 0x6B1: devolver cierto
+            ; la potencia (RAPL), los límites, el turbo, el TDP configurable
+            caso 0x606, 0x610, 0x611, 0x613, 0x614, 0x619, 0x639, 0x641, 0x64D, 0x65C: devolver cierto
+            caso 0x1AD, 0x648, 0x649, 0x64A, 0x64B, 0x64C, 0x64F: devolver cierto
+            caso 0x60D, 0x630, 0x631, 0x632: devolver cierto
+            ; Machine Check: MCG_CAP y MCG_STATUS
+            caso 0x179, 0x17A: devolver cierto
+            ; [64] HWP (Intel de Skylake en adelante): encendido, lo que puede
+            ; cada núcleo (su nivel más alto: los P y los E) y lo pedido
+            caso 0x770, 0x771, 0x774: devolver cierto
+        fin
+        si m >= 0x400 y m < 0x480 entonces devolver cierto fin
+        ; AMD (familia 17h en adelante): RAPL; los P-states (lo puesto, el
+        ; estado de ahora y sus definiciones) y HWCR (el turbo apagado)
+        si m >= 0xC0010299 y m <= 0xC001029B entonces devolver cierto fin
+        si m >= 0xC0010061 y m <= 0xC001006B entonces devolver cierto fin
+        si m = 0xC0010015 o m = 0xC0010293 entonces devolver cierto fin
+        devolver falso
+    fin
+
+    ; rdmsr con la red (Excep64: la excepción 13 en el núcleo con red vuelve
+    ; a .falla): falso si el procesador no lo tiene
+    función msr_seguro(m: nat32, ref v: nat64): bool
+        variable c: puntero a Cpu
+        variable r, ok, b, red: nat64
+        b := sin_ints()
+        c := yo()
+        red := nat64(dirección(c.red))
+        ensamblador
+            mov rdi, {red}
+            mov rax, .falla
+            mov [rdi], rax
+            mov ecx, {m}
+            rdmsr
+            mov qword [rdi], 0
+            shl rdx, 32
+            or rax, rdx
+            mov ecx, 1
+            jmp .ya
+        .falla:
+            xor eax, eax
+            xor ecx, ecx
+        .ya:
+            mov {r}, rax
+            mov {ok}, rcx
+        fin
+        restaura(b)
+        v := r
+        devolver ok = 1
+    fin
+
+    ; (el hilo fijo en el procesador) lo pedido
+    función lee_aquí(a: nat64)
+        variable q: puntero a Pedido
+        variable c: puntero a Cpu
+        variable i: nat32
+        variable v: nat64
+        variable b: nat64
+        q := puntero(a)
+        b := sin_ints()
+        c := yo()
+        q.donde := c.número
+        q.bien := 0
+        i := 0
+        mientras i < q.n hacer
+            v := 0
+            si msr_seguro(q.msr[i], v) entonces
+                q.val[i] := v
+                q.bien := q.bien ob (nat32(1) << i)
+            fin
+            i := i + 1
+        fin
+        restaura(b)
+    fin
+
+    ; los MSR del pedido, en el procesador k: falso si no se ha podido
+    ; correr allí (apagado, o el reservado de VirtualBox)
+    función lee_en(k: nat32, q: puntero a Pedido): bool
+        variable h: puntero a Hilo
+        variable c: puntero a Cpu
+        si k >= n_cpus entonces devolver falso fin
+        si cpu(k).en_marcha = 0 o cpu(k).reservado <> 0 entonces devolver falso fin
+        q.donde := 0xFFFFFFFF
+        c := yo()
+        si k = c.número y n_cpus = 1 entonces
+            lee_aquí(nat64(q))
+        sino
+            h := crea(nat64(dirección(lee_aquí)), nat64(q), "msr", INTERACTIVO, k)
+            si h = nulo entonces devolver falso fin
+            une(h)
+        fin
+        devolver q.donde = k
+    fin
+
+    ; ---- abrir y cerrar ----
+    público función abre_termo(p: puntero a Proceso, t: puntero a byte, c: nat32, marcas_: nat64, ref obj: nat64): ent64
+        variable k: nat32
+        obj := 0
+        si c = F_MSR entonces
+            ; solo el administrador (el efectivo 0) y solo para leer
+            si p.euid <> 0 entonces
+                tm_negadas := tm_negadas + 1
+                devolver EACCES
+            fin
+            si marcas_ yb O_ACCESO <> 0 entonces devolver EPERM fin
+            k := cpu_de_ruta(t) - 1
+            si k >= n_cpus entonces devolver ENXIO fin
+            si cpu(k).en_marcha = 0 entonces devolver ENXIO fin
+            ; (el objeto: el procesador + 1)
+            obj := nat64(k) + 1
+            devolver 0
+        fin
+        si marcas_ yb O_ACCESO <> 0 entonces devolver EPERM fin
+        ; /dev/termo: 8 octetos («ya leído» en el bit 0, las referencias arriba)
+        obj := nat64(reserva(8))
+        si obj = 0 entonces devolver ENOMEM fin
+        pon_m64(obj, 2)
+        devolver 0
+    fin
+
+    público función otro_termo(clase: nat64, d: nat64)
+        si clase = F_TERMO y d <> 0 entonces suma_atómica(puntero(d), 2) fin
+    fin
+
+    público función cierra_termo(clase: nat64, d: nat64)
+        si clase = F_TERMO y d <> 0 entonces
+            si suma_atómica(puntero(d), nob nat64(1)) yb (nob nat64(1)) = 2 entonces libera(puntero(d)) fin
+        fin
+    fin
+
+    ; ---- leer ----
+    ; pread(fd, v, 8, MSR) en /dev/cpu/N/msr; read de /dev/termo
+    público función lee_termo(p: puntero a Proceso, clase: nat32, d: nat64, v: nat64, n: nat64, pos: ent64): ent64
+        variable q: Pedido
+        si clase = F_TERMO entonces devolver lee_texto(p, d, v, n) fin
+        si n <> 8 entonces devolver EINVAL fin
+        si pos < 0 o pos > 0xFFFFFFFF entonces devolver EINVAL fin
+        si no de_la_lista(nat32(pos)) entonces
+            tm_negadas := tm_negadas + 1
+            devolver EPERM
+        fin
+        q.n := 1
+        q.msr[0] := nat32(pos)
+        tm_lecturas := tm_lecturas + 1
+        si no lee_en(nat32(d - 1), dirección(q)) entonces devolver ENXIO fin
+        si q.bien yb 1 = 0 entonces
+            tm_fallidas := tm_fallidas + 1
+            devolver EIO
+        fin
+        si no copia_a(p, v, nat64(dirección(q.val[0])), 8) entonces devolver EFAULT fin
+        devolver 8
+    fin
+
+    público función escribe_termo(p: puntero a Proceso, clase: nat32, d: nat64, v: nat64, n: nat64): ent64
+        devolver EPERM
+    fin
+
+    público función listo_termo(clase: nat32, d: nat64, ev: nat32): nat32
+        devolver ev yb 0x41
+    fin
+
+    ; ---- el texto de /dev/termo ----
+    función pon_t(t: puntero a byte, ref k: nat32, a: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y k < TEXTO_MAX - 2 hacer
+            t[k] := a[i]
+            k := k + 1
+            i := i + 1
+        fin
+    fin
+
+    función pon_n(t: puntero a byte, ref k: nat32, x: ent64)
+        variable c: arreglo [24] de byte
+        variable i: nat32
+        variable u: nat64
+        si x < 0 entonces
+            pon_t(t, k, "-")
+            u := nat64(0 - x)
+        sino
+            u := nat64(x)
+        fin
+        c[0] := byte('0')
+        i := 0
+        si u = 0 entonces i := 1 fin
+        mientras u <> 0 y i < 24 hacer
+            c[i] := byte('0' + nat32(u mod 10))
+            u := u div 10
+            i := i + 1
+        fin
+        mientras i > 0 y k < TEXTO_MAX - 2 hacer
+            i := i - 1
+            t[k] := c[i]
+            k := k + 1
+        fin
+    fin
+
+    ; un texto con sus espacios del final quitados (y los raros, cambiados)
+    función pon_nombre(t: puntero a byte, ref k: nat32, a: puntero a byte, máx: nat32)
+        variable i, fin_: nat32
+        fin_ := 0
+        i := 0
+        mientras i < máx y a[i] <> 0 hacer
+            si a[i] <> ' ' entonces fin_ := i + 1 fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < fin_ y k < TEXTO_MAX - 2 hacer
+            si a[i] < ' ' o a[i] = '=' entonces t[k] := '_' sino t[k] := a[i] fin
+            k := k + 1
+            i := i + 1
+        fin
+    fin
+
+    función par(t: puntero a byte, ref k: nat32, clave: puntero a byte, x: ent64)
+        pon_t(t, k, " ")
+        pon_t(t, k, clave)
+        pon_t(t, k, "=")
+        pon_n(t, k, x)
+    fin
+
+    función hace_texto(t: puntero a byte): nat32
+        variable k, i: nat32
+        variable c: puntero a Cpu
+        k := 0
+        pon_t(t, k, "termo=1")
+        par(t, k, "cpus", ent64(n_cpus))
+        par(t, k, "en_marcha", ent64(n_en_marcha))
+        par(t, k, "tsc_hz", ent64(tsc_hz))
+        par(t, k, "tsc", ent64(tsc() >> 1))
+        pon_t(t, k, "\n")
+        i := 0
+        mientras i < n_cpus hacer
+            c := cpu(i)
+            pon_t(t, k, "cpu=")
+            pon_n(t, k, ent64(i))
+            par(t, k, "apic", ent64(c.apic))
+            pon_t(t, k, " tipo=")
+            si c.tipo_núcleo = 0x40 entonces pon_t(t, k, "P") sino si c.tipo_núcleo = 0x20 entonces pon_t(t, k, "E") sino pon_t(t, k, "-") fin
+            par(t, k, "marcha", ent64(c.en_marcha))
+            ; (el TSC en reposo, a la mitad: que no pase de 63 bits)
+            par(t, k, "ocioso", ent64(c.tsc_ocioso >> 1))
+            par(t, k, "cambios", ent64(c.cambios))
+            pon_t(t, k, "\n")
+            i := i + 1
+        fin
+        ; la batería, entera (Acpica64): su salud es llena / diseño
+        pon_t(t, k, "bateria=")
+        si en_marcha_acpica entonces pon_n(t, k, ent64(est.nbat)) sino pon_n(t, k, 0) fin
+        si en_marcha_acpica y est.nbat > 0 entonces
+            par(t, k, "pct", ent64(est.pct))
+            par(t, k, "cable", ent64(est.ca))
+            par(t, k, "estado", ent64(est.estado))
+            par(t, k, "minutos", ent64(est.minutos))
+            par(t, k, "unidad", ent64(est.unidad))
+            par(t, k, "diseno", ent64(est.diseño))
+            par(t, k, "llena", ent64(est.llena))
+            par(t, k, "queda", ent64(est.queda))
+            par(t, k, "ritmo", ent64(est.ritmo))
+            par(t, k, "voltaje", ent64(est.voltaje))
+            par(t, k, "ciclos", ent64(est.ciclos))
+            par(t, k, "lecturas", ent64(est.lecturas))
+            pon_t(t, k, " modelo=")
+            pon_nombre(t, k, dirección(est.modelo[0]), 20)
+        fin
+        pon_t(t, k, "\n")
+        ; los discos que se pueden mirar (TERMO_SALUD)
+        pon_t(t, k, "discos sata=")
+        pon_n(t, k, ent64(sa_n_discos))
+        par(t, k, "nvme", ent64(nv_n_discos))
+        pon_t(t, k, "\n")
+        i := 0
+        mientras i < sa_n_discos hacer
+            pon_t(t, k, "disco=sata")
+            pon_n(t, k, ent64(i))
+            par(t, k, "clase", 1)
+            par(t, k, "sectores", ent64(sata_sectores(i)))
+            par(t, k, "sector", ent64(sata_sector(i)))
+            pon_t(t, k, " modelo=")
+            pon_nombre(t, k, sata_modelo(i), 40)
+            pon_t(t, k, "\n")
+            i := i + 1
+        fin
+        i := 0
+        mientras i < nv_n_discos hacer
+            pon_t(t, k, "disco=nvme")
+            pon_n(t, k, ent64(i))
+            par(t, k, "clase", 2)
+            par(t, k, "sectores", ent64(nvme_sectores(i)))
+            par(t, k, "sector", ent64(nvme_sector(i)))
+            pon_t(t, k, " modelo=")
+            pon_nombre(t, k, nvme_modelo(i), 40)
+            pon_t(t, k, "\n")
+            i := i + 1
+        fin
+        pon_t(t, k, "msr lecturas=")
+        pon_n(t, k, ent64(tm_lecturas))
+        par(t, k, "fallidas", ent64(tm_fallidas))
+        par(t, k, "negadas", ent64(tm_negadas))
+        pon_t(t, k, "\n")
+        devolver k
+    fin
+
+    función lee_texto(p: puntero a Proceso, d: nat64, v: nat64, n: nat64): ent64
+        variable t: puntero a byte
+        variable k: nat32
+        si m64(d) yb 1 <> 0 entonces devolver 0 fin
+        t := reserva(TEXTO_MAX)
+        si t = nulo entonces devolver ENOMEM fin
+        k := hace_texto(t)
+        si n < nat64(k) entonces
+            libera(t)
+            devolver EINVAL
+        fin
+        si no copia_a(p, v, nat64(t), nat64(k)) entonces
+            libera(t)
+            devolver EFAULT
+        fin
+        libera(t)
+        pon_m64(d, m64(d) ob 1)
+        devolver ent64(k)
+    fin
+
+    ; ---- los ioctl ----
+    función ioctl_lista(p: puntero a Proceso, d: nat64, arg: nat64): ent64
+        variable q: Pedido
+        variable i: nat32
+        si no copia_de(p, nat64(dirección(q)), arg, 8 + 64) entonces devolver EFAULT fin
+        si q.n = 0 o q.n > 16 entonces devolver EINVAL fin
+        i := 0
+        mientras i < q.n hacer
+            si no de_la_lista(q.msr[i]) entonces
+                tm_negadas := tm_negadas + 1
+                devolver EPERM
+            fin
+            q.val[i] := 0
+            i := i + 1
+        fin
+        tm_lecturas := tm_lecturas + nat64(q.n)
+        si no lee_en(nat32(d - 1), dirección(q)) entonces devolver ENXIO fin
+        si q.bien <> (nat32(1) << q.n) - 1 entonces tm_fallidas := tm_fallidas + 1 fin
+        si no copia_a(p, arg, nat64(dirección(q)), 8 + 64 + 128 + 8) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; {clase, disco, qué, registro, datos[512]}
+    función ioctl_salud(p: puntero a Proceso, arg: nat64): ent64
+        variable c: arreglo [4] de nat32
+        variable f: nat64
+        variable bien: bool
+        si no copia_de(p, nat64(dirección(c[0])), arg, 16) entonces devolver EFAULT fin
+        bien := falso
+        si c[0] = 1 entonces
+            si c[1] >= sa_n_discos entonces devolver ENOENT fin
+            si c[2] <> 0xEC y c[2] <> 0xD0 y c[2] <> 0xD1 y c[2] <> 0xD5 entonces devolver EPERM fin
+            ; READ LOG: el resumen de errores (01h), el de las autopruebas (06h)
+            ; y el directorio (00h): los de 512 octetos
+            si c[2] = 0xD5 y c[3] <> 0 y c[3] <> 1 y c[3] <> 6 entonces devolver EPERM fin
+        sino si c[0] = 2 entonces
+            si c[1] >= nv_n_discos entonces devolver ENOENT fin
+            si c[2] <> 1 y c[2] <> 2 entonces devolver EPERM fin
+        sino
+            devolver EINVAL
+        fin
+        f := pide()
+        si f = 0 entonces devolver ENOMEM fin
+        ceros(virt(f), 4096)
+        cierra_mutex(dirección(m_salud))
+        si c[0] = 1 entonces
+            bien := sata_salud(c[1], c[2], c[3], f)
+        sino
+            bien := nvme_salud(c[1], c[2], f)
+        fin
+        abre_mutex(dirección(m_salud))
+        si bien y no copia_a(p, arg + 16, virt(f), 512) entonces
+            devuelve(f)
+            devolver EFAULT
+        fin
+        devuelve(f)
+        si no bien entonces devolver EIO fin
+        devolver 0
+    fin
+
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    ; ¿es AMD, con su puente (1022h) en 0:0.0?
+    función amd(): bool
+        variable a, b, c: nat32
+        ensamblador
+            xor eax, eax
+            cpuid
+            mov {a}, ebx
+            mov {b}, ecx
+            mov {c}, edx
+        fin
+        ; «AuthenticAMD»: EBX «Auth», EDX «enti», ECX «cAMD»
+        si a <> 0x68747541 o c <> 0x69746E65 o b <> 0x444D4163 entonces devolver falso fin
+        devolver lee32(0, 0, 0, 0) yb 0xFFFF = 0x1022
+    fin
+
+    función ioctl_smn(p: puntero a Proceso, arg: nat64): ent64
+        variable c: arreglo [2] de nat32
+        variable ind: nat32
+        si no copia_de(p, nat64(dirección(c[0])), arg, 8) entonces devolver EFAULT fin
+        si c[0] <> 0x00059800 y c[0] <> 0xD8200CA4 entonces devolver EPERM fin
+        si no amd() entonces devolver ENXIO fin
+        si c[0] = 0x00059800 entonces ind := 0x60 sino ind := 0xB8 fin
+        cierra_mutex(dirección(m_smn))
+        ; (el registro índice: solo dice qué se va a leer)
+        pon32(0, 0, 0, ind, c[0])
+        c[1] := lee32(0, 0, 0, ind + 4)
+        abre_mutex(dirección(m_smn))
+        si no copia_a(p, arg, nat64(dirección(c[0])), 8) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; {bus << 16 | aparato << 11 | función << 8 | registro, valor}
+    función ioctl_pci(p: puntero a Proceso, arg: nat64): ent64
+        variable c: arreglo [2] de nat32
+        variable r: nat32
+        si no copia_de(p, nat64(dirección(c[0])), arg, 8) entonces devolver EFAULT fin
+        r := c[0] yb 0xFF
+        si c[0] yb 3 <> 0 entonces devolver EINVAL fin
+        si c[0] = 0 entonces
+            c[1] := lee32(0, 0, 0, 0)
+        sino si c[0] yb 0xFFFFFF00 = (0x18 << 11) ob (3 << 8) y (r = 0 o r = 8 o r = 0xA4 o r = 0xE4 o r = 0xFC) entonces
+            c[1] := lee32(0, 0x18, 3, r)
+        sino
+            devolver EPERM
+        fin
+        si no copia_a(p, arg, nat64(dirección(c[0])), 8) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    público función ioctl_termo(p: puntero a Proceso, clase: nat32, d: nat64, orden: nat64, arg: nat64): ent64
+        si p.euid <> 0 entonces
+            tm_negadas := tm_negadas + 1
+            devolver EACCES
+        fin
+        si clase = F_MSR entonces
+            si orden = TERMO_MSR_LISTA entonces devolver ioctl_lista(p, d, arg) fin
+            devolver ENOTTY
+        fin
+        si orden = TERMO_SALUD entonces devolver ioctl_salud(p, arg) fin
+        si orden = TERMO_SMN entonces devolver ioctl_smn(p, arg) fin
+        si orden = TERMO_PCI entonces devolver ioctl_pci(p, arg) fin
+        devolver ENOTTY
+    fin
+
+    ; la «struct stat» (en k, ya a cero): dispositivos de caracteres, como en Linux
+    ; (msr: 202, N; /dev/termo: 10, 243)
+    público función stat_termo(clase: nat32, d: nat64, k: nat64)
+        pon_m64(k + 16, 1)
+        pon_m64(k + 56, 4096)
+        si clase = F_MSR entonces
+            pon_m32(k + 24, 0x2000 ob 0x100)
+            pon_m64(k + 40, 202 << 8)
+            si d <> 0 entonces pon_m64(k + 40, (202 << 8) ob (d - 1)) fin
+        sino
+            pon_m32(k + 24, 0x2000 ob 0x124)
+            pon_m64(k + 40, (10 << 8) ob 243)
+        fin
+    fin
+
+fin Termo64.
