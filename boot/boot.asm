@@ -223,8 +223,15 @@ fail:
         int 0x16
         int 0x19
 
+%ifdef PCMBOOT
+; [PCMCIA] el disquete que arranca desde la tarjeta CF (docs/PCMCIA.md):
+; carga PCMBOOT.SYS, que pone la tarjeta como disco 80h y arranca de ella
+kname       db "PCMBOOT SYS"
+msg_fail    db "PCMBOOT.SYS?", 13, 10, 0
+%else
 kname       db "KERNEL  SYS"
 msg_fail    db "KERNEL.SYS?", 13, 10, 0
+%endif
 msg_cpu     db "Hispa-DOS necesita un 386", 13, 10, 0
 
         times 0x1F0 - ($-$$) db 0

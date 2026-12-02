@@ -82,6 +82,9 @@ linea:
         cmp al, 4
         jne .n4
         mov si, msg_usbdrv
+        call es_pcmcia              ; [PCMCIA] ¿la de HSPPCM?
+        jne .tam
+        mov si, msg_pcmcia
         jmp .tam
 .n4:
         cmp al, 5
@@ -138,6 +141,29 @@ linea:
 .r:
         jmp crlf
 
+; [PCMCIA] ZF=1 si la unidad [drv] es la tarjeta de HSPPCM.SYS (INT 2Fh
+; AX=DD00h: la información, con su letra en +17h; docs/PCMCIA.md)
+es_pcmcia:
+        push ax
+        push bx
+        push cx
+        push di
+        push es
+        mov ax, 0xDD00
+        xor bx, bx
+        int 0x2F
+        cmp bx, 0x4850
+        jne .r
+        mov al, [es:di+23]
+        cmp al, [drv]
+.r:
+        pop es
+        pop di
+        pop cx
+        pop bx
+        pop ax
+        ret
+
 %include "util.inc"
 
 msg_title   db "Unidades de Hispa-DOS", 13, 10, 0
@@ -147,6 +173,7 @@ msg_dp      db ":  ", 0
 msg_disq    db "Disquete", 0
 msg_cd      db "Lector de CD/DVD", 0
 msg_usbdrv  db "Memoria USB (HSPUSB)", 0
+msg_pcmcia  db "Tarjeta PCMCIA (HSPPCM)", 0
 msg_drv     db "Unidad de un controlador (disco RAM...)", 0
 msg_usb     db "Memoria USB", 0
 msg_int     db "Disco duro interno", 0

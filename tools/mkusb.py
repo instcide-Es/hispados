@@ -241,6 +241,8 @@ def main(edicion='386'):
                      ('HSPXMS.SYS', 'HSPXMS.SYS'), ('HSPEMM.SYS', 'HSPEMM.SYS'), ('HSPRAM.SYS', 'HSPRAM.SYS'),
                      ('HSPSND.COM', 'HSPSND.COM'), ('HSPDPMI.COM', 'HSPDPMI.COM'), ('HSPUSB.SYS', 'HSPUSB.SYS'),
                      ('HSPCD.SYS', 'HSPCD.SYS'), ('HSPRATON.COM', 'HSPRATON.COM'),
+                     # [PCMCIA] tarjetas de disco PCMCIA (docs/PCMCIA.md)
+                     ('HSPPCM.SYS', 'HSPPCM.SYS'), ('PCMCIA.COM', 'PCMCIA.COM'),
                      ('HSPJOY.COM', 'HSPJOY.COM'), ('MANDO.COM', 'MANDO.COM'), ('MANDO.INI', 'MANDO.INI'),
                      ('VENTANAS.COM', 'VENTANAS.COM'),
                      # la red (docs/RED.md)

@@ -1,0 +1,18 @@
+Disquete de arranque PCMCIA de Hispa-486
+========================================
+
+Arranca Hispa-486 desde una tarjeta CompactFlash metida en la ranura PCMCIA
+(con su adaptador PC Card ATA), en portátiles cuya BIOS no sabe arrancar
+de ella. La tarjeta tiene que llevar grabada la imagen de Hispa-486 para
+la CF.
+
+Con el disquete puesto y la tarjeta en la ranura, encienda el equipo:
+el disquete enciende la tarjeta y arranca Hispa-486 desde ella (la tarjeta
+es la unidad C:). El disco duro del equipo queda como D: si tiene una
+partición FAT (Windows 98).
+
+Si no puede (o pulsa Esc mientras dice «Arrancando...»), arranca Hispa-DOS
+desde el disquete y deja el informe PCMCIA.TXT en el disquete (y en la
+tarjeta, si se lee).
+
+Más: docs/PCMCIA.md en el proyecto.

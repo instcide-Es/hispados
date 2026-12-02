@@ -442,6 +442,32 @@ $(B)/REINICIAR.COM: utils/apagar.asm lib/util.inc lib/silencio.inc | $(B)
 	$(ASM) -DREINICIAR -o $@ $(B)/gen/$<
 $(B)/HSPCD.SYS: drivers/hspcd.asm lib/hspcdaud.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# [PCMCIA] las tarjetas de disco PCMCIA (CompactFlash con adaptador; docs/
+# PCMCIA.md): el controlador, la orden PCMCIA y el arranque desde la tarjeta
+# (PCMBOOT.SYS y el sector de arranque de su disquete, bootpcm.bin).
+# PCMBIDE.SYS es PCMBOOT para las pruebas en QEMU (la «tarjeta» en el IDE
+# secundario). lib/pcic.inc lleva mensajes: se pasa a CP437 como util.inc.
+$(B)/gen/lib/pcic.inc: lib/pcic.inc tools/cp437.py | $(B)
+	python3 tools/cp437.py $< $@
+$(B)/gen/lib/pcic_def.inc: lib/pcic_def.inc tools/cp437.py | $(B)
+	python3 tools/cp437.py $< $@
+PCIC_INC = $(B)/gen/lib/pcic.inc $(B)/gen/lib/pcic_def.inc
+$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/PCMCIA.COM: utils/pcmcia.asm $(PCIC_INC) | $(B)
+	$(ASM) -o $@ $(B)/gen/$<
+$(B)/bootpcm.bin: boot/boot.asm | $(B)
+	$(ASM) -DPCMBOOT -o $@ $(B)/gen/$<
+$(B)/PCMBOOT.SYS: boot/pcmboot.asm $(PCIC_INC) $(B)/boot.bin | $(B)
+	$(ASM) -i $(B)/ -o $@ $(B)/gen/$<
+$(B)/PCMBIDE.SYS: boot/pcmboot.asm $(PCIC_INC) $(B)/boot.bin | $(B)
+	$(ASM) -i $(B)/ -DPRUEBA_IDE -o $@ $(B)/gen/$<
+PCMCIA = $(B)/HSPPCM.SYS $(B)/PCMCIA.COM $(B)/PCMBOOT.SYS $(B)/PCMBIDE.SYS $(B)/bootpcm.bin
+pcmcia: $(PCMCIA)
+# el disquete de arranque desde la tarjeta y la imagen de Hispa-486 para la
+# CF de 1 GB (la instala INSTALAR en QEMU): tools/mkpcmcia.sh
+pcmcia-medios: $(PCMCIA) usb486
+	tools/mkpcmcia.sh
 $(B)/KEYB.COM: utils/keyb.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/SYS.COM: utils/sys.asm $(B)/boot.bin $(B)/boot16.bin $(B)/boot32.bin | $(B)
@@ -1038,7 +1064,7 @@ FILES = $(B)/KERNEL.SYS $(B)/COMMAND.COM $(B)/FDISK.COM $(B)/FORMAT.COM \
         $(B)/HSPRAM.SYS $(B)/HSPTEST.SYS $(B)/HSPXMS.SYS $(B)/HSPEMM.SYS \
         $(B)/XMSTEST.COM $(B)/MCBWALK.COM $(B)/LOLTEST.COM \
         $(B)/HSPSND.COM $(B)/HSPDPMI.COM $(B)/PLAYWAV.COM $(B)/SONIDO.COM $(B)/AUDICION.COM $(B)/SYS.COM $(B)/HSPUSB.SYS $(B)/KEYB.COM $(B)/INSTALAR.COM $(B)/EDIT.COM $(B)/GESTOR.COM \
-        $(B)/SYSINFO.COM $(B)/EQUIPO.COM $(B)/APAGAR.COM $(B)/REINICIAR.COM $(B)/HSPCD.SYS $(B)/HSPRATON.COM $(B)/HSPJOY.COM $(B)/MANDO.COM $(B)/MOUSETST.COM $(B)/WINSIM.COM $(B)/TECLAS.COM $(B)/NOC2.COM $(B)/SHARETST.COM $(B)/FSTEST.COM \
+        $(B)/SYSINFO.COM $(B)/EQUIPO.COM $(B)/APAGAR.COM $(B)/REINICIAR.COM $(B)/HSPCD.SYS $(B)/HSPPCM.SYS $(B)/PCMCIA.COM $(B)/HSPRATON.COM $(B)/HSPJOY.COM $(B)/MANDO.COM $(B)/MOUSETST.COM $(B)/WINSIM.COM $(B)/TECLAS.COM $(B)/NOC2.COM $(B)/SHARETST.COM $(B)/FSTEST.COM \
         $(B)/MOVER.COM $(B)/ATRIBUTO.COM $(B)/ARBOL.COM $(B)/BUSCAR.COM $(B)/ORDENAR.COM $(B)/PAGINAR.COM $(B)/ELEGIR.COM $(B)/WINCONF.COM $(B)/EXPANDIR.COM $(B)/ETIQUETA.COM $(B)/XCOPIAR.COM $(B)/REVISAR.COM $(B)/VELOCIDAD.COM $(B)/LOADFIX.COM $(B)/PROTECTOR.COM $(B)/TECLA.COM $(B)/UNIDADES.COM \
         $(B)/VENTANAS.COM $(HVPS) $(HVPSIS) $(HVPA) $(NESROMS) $(SMSROMS) $(SONS) $(RED)
 
@@ -1298,7 +1324,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(PCMCIA) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
@@ -1384,6 +1410,7 @@ test: $(TEST_DEPS)
 	tests/run_cd_tests.sh $(IMG)
 	tests/run_cd_tests.sh $(IMG) ahci
 	tests/run_cdmusica_tests.sh $(IMG)
+	tests/run_pcmcia_tests.sh
 	tests/run_cdx_tests.sh $(IMG)
 	tools/mkprueba_cd.sh > /dev/null && tests/run_prueba_cd_tests.sh
 	tests/run_ndis_tests.sh $(IMG)
@@ -1531,4 +1558,4 @@ clean:
 	rm -rf $(B)
 
 PHONY_CD = cd cd486
-.PHONY: h8086 all usb usb486 $(PHONY_CD) fondo486 paq paq486 run run-hdd test para-pruebas clean nucprogs emmprogs joyprogs nesprogs smsprogs mdprogs
+.PHONY: h8086 all usb usb486 $(PHONY_CD) fondo486 paq paq486 run run-hdd test para-pruebas clean nucprogs emmprogs joyprogs nesprogs smsprogs mdprogs pcmcia pcmcia-medios
