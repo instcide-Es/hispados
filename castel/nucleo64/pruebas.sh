@@ -1939,7 +1939,7 @@ if [ -n "$PH9" ] && [ -n "$PS9" ] && [ -f "$R9/CA.PEM" ]; then
   # «-rtc base=localtime»): en los dos, la hora de Madrid (la del anfitrión,
   # que es el E14 o el VPS, en Europe/Madrid; un minuto arriba o abajo)
   v=$(serie "$T/e9b.txt"); w=$(serie "$T/e9a.txt"); x=$(serie "$T/e9c.txt")
-  hm9() { grep -o 'la hora: [0-9/]* [0-9:]*' <<< "$1" | head -1 | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}$' | cut -c1-5; }
+  hm9() { grep -aoE '[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} CES?T' <<< "$1" | head -1 | cut -d' ' -f2 | cut -c1-5; }
   bien9() { local h; h=$(hm9 "$1"); [ -n "$h" ] && for d in -60 0 60 120 180 240 300 360 420; do [ "$(TZ=Europe/Madrid date -d "@$(( $(date +%s) - d ))" +%H:%M)" = "$h" ] && return 0; done; return 1; }
   if grep -q "zona UTC (TZ=UTC0), el CMOS en UTC$" <<< "$v" && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en UTC (QEMU)$" <<< "$w" \
      && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en hora local$" <<< "$x" \
