@@ -2330,7 +2330,7 @@ s_formatear db 0
 s_nivel     db 6
 situ_tail db situ_tail_f - situ_tail - 1, " /SITUACION"
 situ_tail_f db 13
-borr_tail db borr_tail_f - borr_tail - 1, " /BORRARTODO"
+borr_tail db borr_tail_f - borr_tail - 1, " /BORRARTODO /SI"   ; (/SI: ya se ha preguntado aquí)
 borr_tail_f db 13
 inst_si_tail db inst_si_tail_f - inst_si_tail - 1, " /INSTALAR /SI"
 inst_si_tail_f db 13
