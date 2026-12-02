@@ -626,6 +626,12 @@ static void prueba_ble(void)
 	mod_despierta(R_BLE_TECLADO);
 	HASTA(20, ap(R_BLE_TECLADO)->estado == A_LISTO);
 	mira(ap(R_BLE_TECLADO)->estado == A_LISTO && mod_le_cifrado(R_BLE_TECLADO), "y el teclado, también");
+	/* (auditoría 02/12/2026, CRÍTICO) alguien con la dirección del teclado BLE
+	 * llama por BR/EDR: su clave de BR/EDR es de ceros; no se acepta */
+	mod_n_acepta = mod_n_rechaza = 0;
+	mod_suplanta(R_BLE_TECLADO);
+	HASTA(2, mod_n_acepta + mod_n_rechaza > 0);
+	mira(mod_n_rechaza == 1 && mod_n_acepta == 0, "con la dirección del teclado BLE, una llamada por BR/EDR se rechaza (su clave de BR/EDR sería de ceros)");
 	/* olvidar el ratón */
 	a = ap(R_BLE);
 	mira(bt_olvida(a->dir) == 0 && !a->emparejado && !a->le_clave, "olvidar el ratón BLE");

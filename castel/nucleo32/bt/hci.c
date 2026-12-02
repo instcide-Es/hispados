@@ -84,6 +84,21 @@ int bt_registro_todo;
 #define EV_VENDOR 0xFF
 
 /* lo de Intel (intel.c) que llega como suceso del fabricante */
+
+/* (auditoría 02/12/2026) ¿tiene una clave de enlace de BR/EDR de verdad? No
+ * la tiene uno emparejado por BLE (tipo 0x10: su clave de BR/EDR, a ceros) */
+static int clave_brdr_vale(const struct aparato *a)
+{
+	int i;
+
+	if (a->tipo_clave == 0x10)
+		return 0;
+	for (i = 0; i < 16; i++)
+		if (a->clave[i])
+			return 1;
+	return 0;
+}
+
 void intel_suceso(const u8 *p, int n);
 
 static u16 le16(const u8 *p) { return p[0] | (p[1] << 8); }
@@ -698,7 +713,10 @@ static void suceso(const u8 *s, int n)
 			break;
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
-		if (a && (a->emparejado || a->quiere_emparejar) && bt.encendido && p[9] == 1) {
+		/* (auditoría 02/12/2026, CRÍTICO) por BR/EDR, solo uno emparejado POR
+		 * BR/EDR (con su clave de enlace): uno de BLE tiene la de BR/EDR a
+		 * ceros, y quien copiara su dirección entraba con ella */
+		if (a && ((a->emparejado && clave_brdr_vale(a)) || a->quiere_emparejar) && bt.encendido && p[9] == 1) {
 			r[6] = 0x01;		/* (nos quedamos de esclavo: lo que admiten todos) */
 			a->entrante = 1;
 			a->estado = A_CONECTANDO;
@@ -763,7 +781,7 @@ static void suceso(const u8 *s, int n)
 	case EV_LINK_KEY_REQUEST:
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
-		if (a && a->emparejado && !a->quiere_emparejar) {
+		if (a && a->emparejado && !a->quiere_emparejar && clave_brdr_vale(a)) {	/* (ídem) */
 			memcpy(r + 6, a->clave, 16);
 			hci_manda(OP_LINK_KEY_REPLY, r, 22);
 		} else
