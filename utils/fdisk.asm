@@ -1909,6 +1909,11 @@ disk_io:
         jnc .ok
         jmp .again
 .chs:
+        ; (auditoría 02/12/2026, ALTO) sin LBA, lo que pasa de lo que alcanza
+        ; CHS es un error: lba2chs lo recortaba al último sector del cilindro
+        ; 1023, y se escribía allí (un EBR, ceros) dentro de otra partición
+        cmp eax, [chsmax]
+        jae .fuera
         push eax
         call lba2chs_regs
         mov ah, [io_cmd]
@@ -1930,6 +1935,10 @@ disk_io:
 .ok:
         popad
         clc
+        ret
+.fuera:
+        popad
+        stc
         ret
 
 ; EAX = LBA -> escribir un sector a cero ahí

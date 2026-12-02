@@ -349,6 +349,35 @@ parse_args:
         mov byte [opt_s], 1
         jmp .skip
 .auto:
+        ; (auditoría 02/12/2026) /AUTOTEST entero (no pregunta nada): antes
+        ; valía cualquier opción que empezara por A, y FORMAT C: /AYUDA
+        ; borraba la unidad sin preguntar
+        push si
+        mov di, t_utotest
+        mov cx, 7
+.au:
+        lodsb
+        call upcase
+        cmp al, [di]
+        jne .aun
+        inc di
+        loop .au
+        mov al, [si]
+        cmp al, ' '
+        je .auy
+        cmp al, 9
+        je .auy
+        cmp al, '/'
+        je .auy
+        cmp al, 13
+        je .auy
+        test al, al
+        je .auy
+.aun:
+        pop si
+        jmp .bad
+.auy:
+        add sp, 2
         mov byte [opt_auto], 1
         jmp .skip
 .v:
@@ -1446,6 +1475,7 @@ fs16        db "FAT16   "
 fs32        db "FAT32   "
 label       db "           "
 
+t_utotest   db "UTOTEST"                ; (/AUTOTEST, sin la A)
 msg_title   db 13, 10, "Hispa-DOS FORMAT 0.9", 13, 10, 0
 msg_usage   db "Uso: FORMAT unidad: [/S] [/V:etiqueta] [/F:tamaño] [/FAT32] [/Q] [/U] [/AUTOTEST] [/FORZAR]", 13, 10
             db "  /F:tamaño  capacidad del disquete: 360, 720, 1200, 1440 o 2880 (KB)", 13, 10, 0
