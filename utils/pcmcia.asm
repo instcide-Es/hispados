@@ -119,6 +119,13 @@ quitar:
         int 0x2F
         test ax, ax
         jz .hecho
+        cmp ax, 2                   ; (auditoría 02/12/2026) no se ha podido
+        jne .nq                     ; vaciar su caché: que no se saque
+        mov dx, msg_novacia
+        call pon_dos
+        mov ax, 0x4C02
+        int 0x21
+.nq:
         mov dx, msg_nadaq
         call pon_dos
         mov ax, 0x4C01
@@ -1221,6 +1228,8 @@ nombres_tuplas:
 msg_nada    db "No hay PCMCIA: ni HSPPCM.SYS en CONFIG.SYS ni arranque desde la tarjeta.", 13, 10, "$"
 msg_sistema db "La tarjeta es el disco del sistema (se ha arrancado de ella): apague el", 13, 10
             db "equipo antes de sacarla.", 13, 10, "$"
+msg_novacia db "La tarjeta no contesta: no se ha podido vaciar su caché. NO LA SAQUE todavía:", 13, 10
+            db "pruebe otra vez (PCMCIA /QUITAR) dentro de un momento.", 13, 10, "$"
 msg_nadaq   db "No hay ninguna tarjeta de disco que quitar.", 13, 10, "$"
 msg_quitada db "Listo: ya puede sacar la tarjeta de la ranura ", 0
 msg_quitada2 db ".", 13, 10, 0

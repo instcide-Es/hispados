@@ -944,6 +944,22 @@ def prueba_driver(sys_, com):
     comprueba(m == 0xFF, 'sacada y metida otra entre dos accesos: «cambiada» (el aviso del registro 04h)')
     est, b = bpb(vm)
     comprueba(est == 0x0100 and b == bytes(img[63 * 512 + 0x0B:63 * 512 + 0x0B + 25]), 'y la nueva (con tabla), su BPB')
+    # (auditoría 02/12/2026) otra tarjeta entre dos accesos y el núcleo SIN
+    # pasar por MEDIA CHECK (en medio de una misma llamada): escribir no puede
+    # ir a la nueva con los sectores de la vieja; «no preparada», y MEDIA
+    # CHECK dirá «cambiada»
+    vm.pcic.sacar(1)
+    cf3 = Tarjeta(vm, bytearray(img), modelo='OTRA CF')
+    vm.pcic.meter(1, cf3)
+    copia = bytes(cf3.img)
+    est = escribe(vm, 2000, bytes(512))
+    comprueba(est == 0x8102 and bytes(cf3.img) == copia,
+              'otra tarjeta sin MEDIA CHECK en medio: escribir da «no preparada» (%04X) y la nueva no se toca' % est)
+    m, est = media(vm)
+    comprueba(m == 0xFF, 'y MEDIA CHECK, después, dice «cambiada» (%02X)' % m)
+    est, b = bpb(vm)
+    est = escribe(vm, 2000, bytes(512))
+    comprueba(est == 0x0100, 'tras BUILD BPB, ya se escribe en la nueva (%04X)' % est)
     # ---- quitar con seguridad ----
     t = vm.pcic.tarjetas[1]
     g, c, es = vm.int2f(0xDD01)
