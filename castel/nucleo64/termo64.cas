@@ -241,6 +241,18 @@ módulo Termo64
         devolver 0
     fin
 
+    ; (auditoría 02/12/2026) el bit 0 («ya leído») de la palabra de d, sin
+    ; perder lo que otro procesador cambie a la vez en ella (las referencias,
+    ; de 2 en 2, con suma_atómica): /dev/termo y /dev/energia (disp64)
+    público función pon_leído(d: nat64)
+        variable v: nat64
+        mientras cierto hacer
+            v := m64(d)
+            si v yb 1 <> 0 entonces romper fin
+            si cambia_si(puntero(d), v, v ob 1) entonces romper fin
+        fin
+    fin
+
     público función otro_termo(clase: nat64, d: nat64)
         si clase = F_TERMO y d <> 0 entonces suma_atómica(puntero(d), 2) fin
     fin
@@ -440,7 +452,11 @@ módulo Termo64
             devolver EFAULT
         fin
         libera(t)
-        pon_m64(d, m64(d) ob 1)
+        ; (auditoría 02/12/2026, ALTO) el bit de «ya leído», con cambia_si: está
+        ; en la misma palabra que las referencias, que dup/fork/close cambian
+        ; con suma_atómica; con pon_m64(m64 ob 1) un dup en medio se perdía (dos
+        ; descriptores, una referencia: uso tras liberar)
+        pon_leído(d)
         devolver ent64(k)
     fin
 

@@ -309,11 +309,14 @@ módulo Objet64
         si clase = F_TEXTO entonces
             x := tx_(d)
             b := toma(dirección(cerrojo_o))
-            k := 0
-            si x.pos < x.n entonces k := x.n - x.pos fin
-            si k > n entonces k := n fin
+            ; (auditoría 02/12/2026, ALTO) x.pos, leída una sola vez (y lseek, con el
+            ; cerrojo): si no, un lseek entre las dos lecturas daba k de una y
+            ; val de otra, y se copiaba de una dirección del núcleo elegida
             val := x.pos
-            x.pos := x.pos + k
+            k := 0
+            si val < x.n entonces k := x.n - val fin
+            si k > n entonces k := n fin
+            x.pos := val + k
             suelta(dirección(cerrojo_o), b)
             si k > 0 entonces
                 si no copia_a(p, v, x.datos + val, k) entonces devolver EFAULT fin
@@ -417,22 +420,27 @@ módulo Objet64
     ; lseek de un texto (al principio, o adonde se diga desde el principio)
     público función sitúa_texto(d: nat64, desp: ent64, de_dónde: nat64): ent64
         variable x: puntero a Texto
+        variable b: nat64
+        variable r: ent64
         x := tx_(d)
+        b := toma(dirección(cerrojo_o))     ; (auditoría 02/12/2026: con el cerrojo)
+        r := EINVAL
         si de_dónde = 0 y desp >= 0 entonces
             x.pos := nat64(desp)
-            devolver desp
+            r := desp
+        sino si de_dónde = 1 entonces
+            si ent64(x.pos) + desp >= 0 entonces
+                x.pos := nat64(ent64(x.pos) + desp)
+                r := ent64(x.pos)
+            fin
+        sino si de_dónde = 2 entonces
+            si ent64(x.n) + desp >= 0 entonces
+                x.pos := nat64(ent64(x.n) + desp)
+                r := ent64(x.pos)
+            fin
         fin
-        si de_dónde = 1 entonces
-            si ent64(x.pos) + desp < 0 entonces devolver EINVAL fin
-            x.pos := nat64(ent64(x.pos) + desp)
-            devolver ent64(x.pos)
-        fin
-        si de_dónde = 2 entonces
-            si ent64(x.n) + desp < 0 entonces devolver EINVAL fin
-            x.pos := nat64(ent64(x.n) + desp)
-            devolver ent64(x.pos)
-        fin
-        devolver EINVAL
+        suelta(dirección(cerrojo_o), b)
+        devolver r
     fin
 
     ; la «struct stat» (en k, ya a cero)

@@ -235,13 +235,39 @@ módulo Unix64
         libera(puntero(fds))
     fin
 
-    ; (sin el cerrojo) los mensajes apartados al soltar un socket: sus descriptores, cerrados
+    ; (sin el cerrojo) los mensajes apartados al soltar un socket: sus descriptores, cerrados.
+    ; (auditoría 02/12/2026, ALTO) sin recursión: un socket de Unix que viaja
+    ; dentro se suelta aquí mismo, y sus mensajes se añaden a esta misma lista
+    ; (antes: cierra_fd_obj → cierra_unix → cierra_aparte → ..., unas 7
+    ; llamadas por nivel; con una cadena de unos cientos de socketpairs, uno
+    ; dentro de otro, se salía de la pila del núcleo, de 32 K)
     función cierra_aparte(m: nat64)
-        variable sig: nat64
+        variable sig, fds, n, i: nat64
+        variable pf: puntero a nat64
+        variable u: puntero a Unix
         mientras m <> 0 hacer
             sig := mj(m).sig
-            suelta_fds(mj(m).fds, mj(m).n_fd)
+            fds := mj(m).fds
+            n := mj(m).n_fd
             libera(puntero(m))
+            si fds <> 0 entonces
+                en_vuelo_menos(n)
+                i := 0
+                mientras i < n hacer
+                    pf := puntero(fds + i * 24)
+                    si nat32(pf[0]) = F_UNIX y pf[1] <> 0 entonces
+                        u := ux(pf[1])
+                        bloquea()
+                        si u.refs > 0 entonces u.refs := u.refs - 1 fin
+                        si u.refs = 0 entonces destruye(u, sig) fin       ; (sus mensajes, delante en la lista)
+                        suelta_u()
+                    sino
+                        cierra_fd_obj(nat32(pf[0]), pf[1])
+                    fin
+                    i := i + 1
+                fin
+                libera(puntero(fds))
+            fin
             m := sig
         fin
     fin
@@ -1210,7 +1236,10 @@ módulo Unix64
                 devolver EFAULT
             fin
         fin
-        err := manda(p, fd, u, nat64(k), n, 0, 0, p.id, 0, 0, marcas_, dirección(nm[0]), nl, dado)
+        ; (auditoría 02/12/2026, ALTO) las credenciales, las suyas (como sendmsg sin
+        ; SCM_CREDENTIALS): con 0 y 0, write()/send() de cualquiera llegaban a
+        ; un servicio con SO_PASSCRED como de root
+        err := manda(p, fd, u, nat64(k), n, 0, 0, p.id, nat64(p.euid), nat64(p.egid), marcas_, dirección(nm[0]), nl, dado)
         libera(k)
         devolver err
     fin

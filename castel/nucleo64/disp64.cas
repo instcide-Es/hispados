@@ -448,7 +448,11 @@ módulo Disp64
         k := k + 1
         si n < nat64(k) entonces devolver EINVAL fin
         si no copia_a(p, v, nat64(dirección(t[0])), nat64(k)) entonces devolver EFAULT fin
-        pon_m64(d, m64(d) ob 1)
+        ; (auditoría 02/12/2026, ALTO) el bit de «ya leído», con cambia_si: está
+        ; en la misma palabra que las referencias, que dup/fork/close cambian
+        ; con suma_atómica; con pon_m64(m64 ob 1) un dup en medio se perdía (dos
+        ; descriptores, una referencia: uso tras liberar)
+        pon_leído(d)
         devolver ent64(k)
     fin
 
