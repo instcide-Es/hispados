@@ -625,13 +625,27 @@ int main(void)
 			sigaddset(&con, SIGUSR1);
 			sigprocmask(SIG_UNBLOCK, &con, 0);
 			signal(SIGUSR1, al_reparto);
-			pthread_create(&td, 0, rep_duerme, 0);
+			pthread_create(&td, 0, rep_duerme, 0);	/* (este, con SIGUSR1 sin bloquear: lo que se prueba) */
 			while (!rep_listo) usleep(1000);
 			usleep(20000);
+			/* (auditoría 02/12/2026) rep_manda nace con SIGUSR1 ya bloqueada
+			 * (la hereda): si no, entre pthread_create y su pthread_sigmask,
+			 * el kill del principal (que deja la señal pendiente en el
+			 * proceso) se la podía llevar él, y se quedaba en al_reparto
+			 * esperando un rep_suelta que solo pone él: la batería se
+			 * colgaba en pthread_join (2 de 8 arranques, 8 procesadores).
+			 * Y la espera de después, con plazo */
+			sigprocmask(SIG_BLOCK, &con, 0);
 			pthread_create(&tm, 0, rep_manda, 0);
+			sigprocmask(SIG_UNBLOCK, &con, 0);
 			kill(getpid(), SIGUSR1);
 			pthread_join(tm, 0);
-			while (rep_veces < 2 && !rep_eintr) usleep(1000);
+			{
+				int plazo = 5000;
+
+				while (rep_veces < 2 && !rep_eintr && plazo-- > 0)
+					usleep(1000);
+			}
 			pthread_join(td, 0);
 			MIRA(rep_otro == 0, "la señal del proceso, al hilo principal");
 			MIRA(rep_veces == 2, "la que llega mientras está en su función, también a él, al volver");
