@@ -1,13 +1,12 @@
-RED PCMCIA (Accton EN2216) - Compaq Armada 1130T
+RED PCMCIA (Accton EN2216) - COMPAQ ARMADA 1130T
 
-1. Grabe red-disquete.img en un disquete (Rufus o dd).
-2. Arranque Hispa-DOS (el del disco C:), meta el disquete y escriba:
-      A:\INSTALA
-3. Apague, meta la tarjeta con el cable de red puesto y encienda.
-   Al arrancar debe salir:  PCMCIA: red NE2000 (Accton EN2216) en E/S ...
-4. En la consola (o fuera del escritorio) escriba:  PRUEBRED
-   Debe dar una IP y contestar al ping.
+1. Grabe red-disquete.img con GrabarDisquetes.
+2. Arranque Hispa-486 como siempre, salga a Hispa-DOS
+   (Salir > Volver a Hispa-DOS), meta el disquete y escriba:  A:\INSTALA
+3. Apague. Meta la tarjeta de red (en la otra ranura si usa la CF) con
+   el cable puesto y encienda como siempre. Al arrancar debe salir:
+      PCMCIA: red NE2000 (Accton EN2216) en E/S ...
+4. Salga a Hispa-DOS y escriba:  PRUEBRED   (debe dar una IP)
 
-Si no va, mande estos archivos de C:\  :  RED.TXT, RED.LOG y PCMCIA.TXT
-
-(Para dejarlo como estaba: C:\CONFIG.ANT y C:\AUTOEXEC.ANT son las copias.)
+Si no va, mande de C:\  RED.TXT, RED.LOG y PCMCIA.TXT (o una foto).
+Para dejarlo como estaba: C:\CONFIG.ANT y C:\AUTOEXEC.ANT.
