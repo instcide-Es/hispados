@@ -11413,3 +11413,12 @@ el control de trabajos por SSH y con `ADMIN`; se cambió antes de publicar.)
 
 La versión, 0.15.1 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+En el E14 (KVM): con la 0.15, la prueba de la red para el núcleo (doble
+fallo) y MUSUARIOS da 2 MAL de los 4; con la 0.15.1, todo bien. La batería
+entera: 318 bien y 9 mal: los 3 de siempre del E14 (ffmpeg ×2 y ntfs-3g),
+AJUSTES (el guion del volumen) y 5 de dos arranques que se quedaron colgados
+en la prueba del reparto de la señal de MSENALES (la de la 0.15: espera la
+segunda señal sin plazo); repetida 6 veces aparte (3 con el núcleo de la 0.15
+y 3 con el de la 0.15.1, 8 procesadores y `-cpu max`), las 6 bien. Queda
+mirarla: no viene de estos arreglos.
