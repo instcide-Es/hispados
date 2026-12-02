@@ -72,6 +72,7 @@ HB_CNT      equ 0x7700              ; [SB-VGA2] cuentas por segundo: 16 IRQ,
 HB_LDT      equ 0x10000
 HB_SIZE     equ 0x20000
 HB_KB       equ 128
+ANIDA_MAX   equ 16                  ; (auditoría 02/12/2026) tope de nest_frame (la pila de anillo 0: unos 12 K)
 LDT_N       equ 8192
 LDT_FIRST   equ 16                  ; los 15 primeros, para la función 000Dh
 NREG        equ 256
@@ -233,6 +234,7 @@ sbpm_list   times 13*2+1 dw 0xFFFF  ; pares (primero, último) de HSPEMM
 
 ; ---- estado de cada cliente (se guarda entero al entrar otro) ----
 state_begin:
+anidados    db 0                    ; (auditoría 02/12/2026) marcos de nest_frame abiertos (del cliente: se guarda con su estado)
 pmvec       times 256*6 db 0        ; vectores de modo protegido (dd, dw)
 excvec      times 32*6 db 0         ; manejadores de excepción
 is32        db 0
@@ -695,6 +697,7 @@ hb_alloc:
         mov dword [tss+4], HB_R0TOP
         mov dword [lpm_free], LPM_SIZE
         mov byte [exc_n], 0         ; [SB-VGA]
+        mov byte [anidados], 0      ; (auditoría 02/12/2026)
         push di
         push cx
         push es
@@ -2101,6 +2104,12 @@ irq_done:
 ; guardar el marco actual (su parte IRET se queda arriba, con el ESP0
 ; anterior debajo) y abrir otro igual más abajo. BP -> marco nuevo.
 nest_frame:
+        ; (auditoría 02/12/2026, ALTO) con tope: un manejador que se reentra
+        ; (uno de INT 8 que encadena con INT 8) bajaba sin fin por la pila de
+        ; anillo 0 hasta HB_OWN, HB_REG y la IDT
+        cmp byte [anidados], ANIDA_MAX
+        jae host_fault
+        inc byte [anidados]
         pop dx
         mov eax, [tss+4]
         mov [bp+CF_VEC], eax
@@ -2123,6 +2132,13 @@ nest_frame:
 
 ; deshacer nest_frame: registros los de ahora, parte IRET la guardada
 unnest_frame:
+        ; (auditoría 02/12/2026, ALTO) solo si hay un marco guardado: un cliente
+        ; podía saltar a los trampolines de vuelta sin ninguno debajo, y ESP0
+        ; se cargaba con datos que él había escrito (la siguiente entrada en
+        ; anillo 0 apilaba sobre la IDT)
+        cmp byte [anidados], 0
+        je host_fault
+        dec byte [anidados]
         pop dx
         mov eax, [bp+CF_SIZE]
         mov [tss+4], eax
