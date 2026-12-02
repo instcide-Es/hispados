@@ -11046,12 +11046,23 @@ procesadores salvo donde se dice.
 | La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | no se para ni se cuelga: 3 de 3 corridas de 150 s y 2 de 2 de 300 s (en 300 s: 67.800 `posix_spawn`, 5.650 `fork`, 45.000 hilos y 90.000 tandas de descriptores cada una); con solo sockets contra `fork`, 131.000 `fork` en 300 s |
 | Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA se cuelga a los dos minutos: 6 de 6 (cuatro de 150 s, una de 300 y una con «prueba=futexmarco») | despierta a 1; 3 de 3 acaban |
 | Dos hilos con un hijo de `CLONE_VFORK` cada uno (MPROCESOS) | el del hijo lento vuelve a los 66 ms (su hijo duerme 400) | a los 402 ms |
-| La parada del montón en los aguantes del Navegador | 3 en los aguantes del 01/12 (unas 2.700 vueltas con los núcleos de antes) | [MONTON-DESPUÉS] |
+| La parada del montón en los aguantes del Navegador | 3 en los aguantes del 01/12 (unas 2.700 vueltas con los núcleos de antes) | 0 en 1.451 vueltas (seis aguantes: 250, 250, 110 y 133 con lo de `fork`; 354 y 354 con todo lo de esta sección) |
 | Usar descriptores mientras otros hilos los cierran (MTORMENTA 2000 + N) | el núcleo se para en segundos, 3 de 3 (un fallo de página en `Vfs64.vfs_lee`) | 2 de 2 corridas de 90 s: 795.000 pasadas contra 503.000 tandas de abrir y cerrar |
 | La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
 | `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |
 
-[BATERIA]
+La batería de Hispa-64 en el E14 (`pruebas.sh`, con dos o tres aguantes a la
+vez): con el árbol de los tres primeros arreglos (bac0018e), **302 bien y 3
+mal**; con todo lo de esta sección (f134a2e4), **302 bien y 4 mal**. Los tres
+de las dos veces son del E14 y ya estaban en la sección 52: sin `ffmpeg` (las
+fotos de multimedia, en el anfitrión y en Hispa-64) y `ntfs-3g`, que sin root
+no monta (`hazntfs64.py`). El cuarto es del reloj del propio E14: a las 21 h
+el portátil se durmió unos minutos y, desde entonces, la frecuencia del TSC
+que dice KVM (2.611 MHz) y la que se mide contra el HPET (2.655 a 2.670) ya
+no coinciden; «el temporizador, cada 10,22 ms (contra el TSC)» pasa del
+margen de la prueba (10,20). Repetida sola con el equipo sin carga: 10,17
+las tres veces (antes de dormirse, 10,00 y 10,01). El núcleo sale «todo en
+orden» en esa misma corrida. Queda apuntado abajo.
 
 ### Lo que queda
 
@@ -11060,14 +11071,23 @@ procesadores salvo donde se dice.
 - **`O_NONBLOCK` es de cada descriptor** (`fd_nobloq`), no de lo abierto:
   `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el
   otro; y una llamada en curso lo lee del número, que puede ser ya de otro.
-- **El Hub que acaba con 1 al cerrar el Navegador** (2 veces en 670 cierres
-  de los aguantes de esta tanda, los dos con el equipo muy cargado; con Alt+F4,
-  cuando el Navegador ya se iba): su hilo `UIExitWatcher` espera a que acabe
-  la interfaz y luego duerme unos segundos con `sleep` antes de cerrar el Hub
-  a la fuerza; un SIGCHLD de los ayudantes que acaban, mandado al proceso, se
-  lo lleva ese hilo, `sleep` vuelve antes de tiempo y cierra con 1. No es el
-  cierre solo de antes (la interfaz ya había acabado) y no se ve desde
-  fuera. Es lo de abajo: la señal del proceso la ve cualquier hilo.
+- **El Hub que acaba con 1 al cerrar el Navegador** (3 veces en 1.451
+  cierres de los aguantes de esta tanda, con el equipo muy cargado; con
+  Alt+F4, cuando el Navegador ya se iba; no se ve desde fuera): su hilo
+  `UIExitWatcher` espera a que acabe la interfaz y luego duerme unos segundos
+  con `sleep` antes de cerrar el Hub a la fuerza. Los ayudantes acaban a la
+  vez y sus SIGCHLD llegan seguidos: si uno llega mientras el hilo principal
+  atiende el anterior (lo tiene bloqueado en su función), se le da al
+  siguiente hilo que no lo bloquea, que es ese; `sleep` vuelve antes de
+  tiempo y el Hub sale con 1. No es el cierre solo de antes (la interfaz ya
+  había acabado). Linux también puede dárselo a otro hilo; lo que se puede
+  hacer aquí es lo de abajo, y dejar pendiente para el principal la señal
+  que él mismo está atendiendo.
+- **La frecuencia del TSC que dice KVM** (la que usa el reloj desde esta
+  sección) deja de ser buena cuando el anfitrión se duerme y vuelve (el E14
+  con WSL2: 1,7 % de diferencia con el HPET desde entonces, y la hora del
+  aguante se va 151 s en dos horas y media). Mirarla contra el HPET de vez
+  en cuando, o usar el reloj de KVM (pvclock) y no solo su frecuencia.
 - **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
   despertares de más; hoy despierta a uno y se la lleva cualquiera).
 - **La hora, con el equipo despierto**, va con el TSC como lo mide el
