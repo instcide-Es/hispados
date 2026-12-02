@@ -5668,9 +5668,21 @@ llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
 - El Reproductor: un OGG Vorbis con un «vendor» de largo imposible se rechaza (`reproductor/dvorbis.c`).
 - El Correo: lo que se descodifica con uudecode cabe siempre en lo que se
   reserva (`correo/mime.c`; antes se salía con solo abrir el correo).
+- El Correo: un trozo «chunked» enorme ya no se cuela por la suma que daba
+  la vuelta (`correo/red.c`: «quiere > max - n»).
+- Tailscale: en la tabla de nombres solo entran nombres limpios (letras,
+  cifras y «-»; el de MagicDNS, con puntos): el Hostname de otro nodo ya no
+  puede poner un nombre como `actualiza.hispados.es` antes que el DNS
+  (`tailscale/ts.c`).
 
 Suben base y wifi 0.8.17, paquetes 1.9.4, red 0.8.17.1 y correo 1.0.5 y Hispa-PDF 1.0.1 (ya
-subían en la 0.8.17), navega 0.2.6, comprim 1.0.2, reproduc 1.1.1 y compat 1.0.1. Con ellos va también el ratón USB
+subían en la 0.8.17), navega 0.2.6, comprim 1.0.2, reproduc 1.1.1, compat 1.0.1 y tailscal 0.8.10.
+También suben bloc 1.0.3, ejemplos 0.8.17, tls 0.8.9, agenda 1.0.1, mirador
+1.0.2 y juegos 1.0.1: compilados en el VPS (el mismo gcc 13 y NASM 2.16 que
+lo publicado) cambiaban de verdad frente a lo publicado (la biblioteca de los
+programas) sin subir de versión, y a los equipos instalados no les llegaba.
+Los demás que salían distintos compilados en el PC (gcc 15, NASM 3) son
+iguales a lo publicado con el compilador del VPS. Con ellos va también el ratón USB
 inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
