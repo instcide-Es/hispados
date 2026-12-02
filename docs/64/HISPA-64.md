@@ -11071,7 +11071,7 @@ orden» en esa misma corrida. Queda apuntado abajo.
 - **`O_NONBLOCK` es de cada descriptor** (`fd_nobloq`), no de lo abierto:
   `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el
   otro; y una llamada en curso lo lee del número, que puede ser ya de otro.
-- **El Hub que acaba con 1 al cerrar el Navegador** (3 veces en 1.451
+- (**Hecho en la 0.15, sección 55**.) **El Hub que acaba con 1 al cerrar el Navegador** (3 veces en 1.451
   cierres de los aguantes de esta tanda, con el equipo muy cargado; con
   Alt+F4, cuando el Navegador ya se iba; no se ve desde fuera): su hilo
   `UIExitWatcher` espera a que acabe la interfaz y luego duerme unos segundos
@@ -11083,12 +11083,12 @@ orden» en esa misma corrida. Queda apuntado abajo.
   había acabado). Linux también puede dárselo a otro hilo; lo que se puede
   hacer aquí es lo de abajo, y dejar pendiente para el principal la señal
   que él mismo está atendiendo.
-- **La frecuencia del TSC que dice KVM** (la que usa el reloj desde esta
+- (**En parte en la 0.15, sección 55**: al arrancar.) **La frecuencia del TSC que dice KVM** (la que usa el reloj desde esta
   sección) deja de ser buena cuando el anfitrión se duerme y vuelve (el E14
   con WSL2: 1,7 % de diferencia con el HPET desde entonces, y la hora del
   aguante se va 151 s en dos horas y media). Mirarla contra el HPET de vez
   en cuando, o usar el reloj de KVM (pvclock) y no solo su frecuencia.
-- **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
+- (**Hecho en la 0.15, sección 55**.) **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
   despertares de más; hoy despierta a uno y se la lleva cualquiera).
 - **La hora, con el equipo despierto**, va con el TSC como lo mide el
   arranque (50 ms contra el HPET; con KVM, lo que dice KVM); sin NTP, se
@@ -11200,11 +11200,11 @@ red de verdad: la demo t_1 de clicgest.es).
   tesorería (`/tesoreria`) se ven bien. Lo que falla (de Hispa-64, no de
   ClicGest): **los emoji** (🎭, 👋 delante de «MODO DEMO» y de «Hola») salen
   como un cuadrado: la DejaVu no los tiene y Hispa-64 no lleva una letra de
-  emoji (Noto Emoji, OFL: para otra tanda).
+  emoji (Noto Emoji, OFL: **hecho en la 0.15, sección 55**).
 
 ### Lo que queda
 
-- NAVEGADOR (`navegador.cpp`): el de la imagen tiene que salir de `hazweb.sh`
+- (**Hecho en la 0.15, sección 55**.) NAVEGADOR (`navegador.cpp`): el de la imagen tiene que salir de `hazweb.sh`
   con cmake (lo de esta rama se compiló en el PC con las órdenes del árbol de
   `~/h64a`: `build/web-obj/sal/Navegador`).
 - El Termómetro: los ventiladores (en cada portátil, por el EC: sin un
