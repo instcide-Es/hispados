@@ -11214,3 +11214,166 @@ red de verdad: la demo t_1 de clicgest.es).
   ASUS con la GTX 1050).
 - Para juntar con `h64-oficina`: los umbrales y las formas de estado
   (`forma()` de `termo.c`) y `grafica.c` pueden ir a `oficina/comun`.
+
+
+## 55. Hispa-64 0.15 (02/12/2026): `h64-resiste` y `h64-termo`, juntas, y lo que faltaba
+
+La 0.15 (rama `hispa64-015`, sobre la 0.14.1 de `hispa64`, 615dea07) junta
+las dos ramas del 01/12 y remata lo que dejaron en «Lo que queda»:
+
+| Commit | Lo que trae |
+|---|---|
+| 05a436ad | junta `h64-resiste` (sección 53): `fork` y los descriptores, el futex sin `FUTEX_PRIVATE`, la espera de `CLONE_VFORK` por hilo, la señal al dormirse, `ppoll`/`pselect6`/`epoll_pwait` con su máscara, MTORMENTA |
+| 54c5ff3b | junta `h64-termo` (sección 54): el Termómetro 64, `/dev/cpu/N/msr` y `/dev/termo`, `NAVEGADOR --app`, ClicGest y Termómetro en el menú Inicio. Choques: `sistema.cas` (la lectura de `/dev/cpu/N/msr` con `clase_fd`/`obj_fd`, como dejó `h64-resiste`) y este documento (las dos traían una sección 53) |
+| f0d200d4 | la letra de emoji de reserva en el Navegador |
+| 5c1ac818 | la frecuencia del TSC de KVM contra la medida; la señal del proceso al hilo principal; la versión, 0.15 |
+| a3b91c18 | el periodo del tic contra el TSC: cinco medidas y la del medio |
+| a7a2576f | la frecuencia del TSC, afinada contra el HPET con el equipo en marcha |
+
+### Los emoji en el Navegador
+
+`SystemFontMatcherHispa64.cpp`, `match_code_point` (lo que en Linux hace
+fontconfig): si ninguna letra de la página tiene un carácter, **Noto Emoji**
+(monocroma, OFL 1.1; la de los recursos de Ladybird, sin otra copia, con su
+licencia al lado: `terceros/noto-emoji`, y `hazweb.sh` la deja en
+`/tmp/web/share/Lagom/fonts`) y, si tampoco, la DejaVu Sans; solo si de
+verdad tiene el carácter. El Navegador de la imagen ya sale de `hazweb.sh`
+(cmake), no de las órdenes a mano de `h64-termo`.
+
+**Las capturas** (`capturas_clicgest.sh` en el E14, con la red de verdad:
+la demo t_1 de clicgest.es): **5 bien, 0 mal** (ClicGest como aplicación,
+sin barras, llega al panel; el menú Inicio con ClicGest y el Termómetro; el
+Navegador con `/demo`, `/socios` y `/tesoreria`). El 👋 delante de «Hola,
+Admin Demo» y el de delante de «MODO DEMO» ya se ven (antes, un cuadrado).
+En `/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/ClicGest-64/`.
+
+### La señal del proceso, al hilo principal
+
+`Procesos.señala_proceso_` (como `complete_signal` de Linux): la señal del
+proceso va al hilo principal si no la bloquea; si no, al primero de los
+demás que no la bloquee. Y si el principal la tiene bloqueada solo porque
+está en su función (atendiendo la anterior: el SIGCHLD de dos hijos que
+acaban seguidos; `s_atiende` en el hilo), se le deja pendiente a él y no se
+despierta a nadie: la atiende al volver. Antes se la llevaba otro hilo, que
+salía de su espera antes de tiempo: el `UIExitWatcher` del Hub de Ladybird
+volvía de `sleep` y el Hub acababa con 1 al cerrar el Navegador (sección 53,
+3 de 1.451 cierres). «prueba=repartoviejo»: como antes. MSENALES: 60
+pruebas (3 nuevas). En los aguantes de abajo, 208 cierres del Navegador y
+ningún programa del Navegador que acabe mal.
+
+### La hora con KVM: la frecuencia del TSC
+
+Lo de la sección 53 (con KVM y el TSC estable, la frecuencia que dice KVM)
+se quedaba corto en el E14 (WSL2) después de dormirse el anfitrión: KVM
+sigue diciendo 2.611 MHz y el TSC va a unos 2.660 contra el HPET (el reloj
+del anfitrión).
+
+1. **Al arrancar** (5c1ac818, `reloj64.cas`): la frecuencia se mide tres
+   veces (50 ms cada una, contra el HPET o el reloj de ACPI) y vale la del
+   medio; la medida es «de fiar» si las tres casi coinciden (un 0,2 %). Si
+   la de KVM se va más de un 0,5 % de una medida de fiar, la medida, y lo
+   dice el arranque («el medido: KVM dice ..., más de un 0,5 % de
+   diferencia»).
+2. **Pero la medida del arranque tampoco basta**: en el aguante del
+   Navegador con ese núcleo, el arranque midió 2.678 MHz y **la hora se iba
+   un 0,7 %**: de −0,9 s en la vuelta 1 a **−39,4 s en la 130** (una hora;
+   más deprisa al final, cuando el anfitrión cambió otra vez). El TSC del
+   anfitrión contra su reloj, medido en el E14, no se mueve (2.663 a 2.669
+   MHz en ventanas de 4 ms, también con los 12 hilos ocupados): es lo que
+   ve el invitado (KVM anidado en Hyper-V) y lo poco que dura la medida.
+3. **El arreglo de fondo** (a7a2576f): **la frecuencia se afina contra el
+   HPET con el equipo en marcha**, como el «refined calibration» de Linux
+   pero sin parar. `Reloj64.afina_tsc`, desde el hilo **«tsc»** de Hora64 (a
+   los 2 s la primera muestra, a los 7 la primera cuenta y luego cada 30 s):
+   el TSC contra el contador de 64 bits del HPET desde la vez anterior (al
+   menos 4 s; cada muestra, el TSC antes y después de leer el HPET, la de
+   menos hueco de 8) y, si se ha ido más de 20 millonésimas (y menos de un
+   5 %: si no, algo raro, no se toca), la frecuencia nueva **sin saltos**:
+   `ns0` y `tsc0` pasan a lo de ahora con la de antes y desde ahí sigue con
+   la nueva. `ahora_ns` lee `ns0`, `tsc0` y `tsc_mult` con un contador de
+   secuencia (`reloj_sec`: impar mientras se cambian) y el vDSO se pone al
+   día (el suyo ya lo tenía). Solo en máquinas virtuales (KVM y QEMU sin
+   KVM), con el TSC de reloj y el HPET de 64 bits: en un equipo de verdad
+   el TSC invariante es mejor cuarzo que el del HPET. Tras S3, la muestra
+   empieza de nuevo (el HPET vuelve a 0). «tsc=sinafinar»: como antes;
+   «hora=traza»: lo dice por el puerto serie («Reloj: el TSC, afinado
+   contra el HPET: ... kHz (al arrancar, ... kHz)»); «prueba=tscmal»: la
+   del arranque, un 1 % de más.
+
+**Las pruebas**: en `pruebas.sh`, con «prueba=tscmal» (KVM, 2
+procesadores, 50 s): 2.675.245 kHz al arrancar, **2.647.849 afinada** (un
+1,03 % menos). El mismo aguante del Navegador con el núcleo nuevo: **de
+−561 ms en la vuelta 1 a −1.089 ms en la 70** (media hora; con el de antes,
+−9,7 s en la vuelta 50). `horas3.py` (6 suspensiones): 5 ms como mucho de
+una a otra, 11 ms en total (el hilo «hora» sigue igual).
+
+### El periodo del tic contra el TSC (QEMU sin KVM)
+
+En la batería del E14 salía a veces MAL «por UEFI sin HPET» (TCG, el reloj
+de ACPI): «el temporizador, cada 9,68 ms (contra el TSC)», con el tic bien
+(101 en 1 s; 98 + 2 entre dos segundos del CMOS). Ya salía en la 0.13.3 y
+en la sección 53. `Apic64.periodo_tic_us` (a3b91c18) mide ahora cinco veces
+4 ms y da la del medio: una medida suelta mala no cuenta. En 14 arranques
+seguidos sin HPET con TCG: 13 entre 9,97 y 10,00 ms, y uno a 9,72 (el
+primero tras hacer la imagen: ahí son las cinco las que se van, es QEMU sin
+KVM, que lleva el TSC y el reloj virtual por separado). **Arreglo de fondo
+(ccccd513):** sin KVM, el periodo se mide contra el HPET o contra el reloj
+de ACPI (que van con el reloj de QEMU, como el temporizador), y el arranque
+dice contra cuál («(contra el HPET)»). En el VPS, QEMU sin KVM, q35 con 4
+procesadores, 3 arranques con HPET y 3 sin él: 6 de 6 entre 9,99 y 10,00
+ms; en el E14, «cada 9,99 ms (contra el HPET)».
+
+### Cómo se ha probado (02/12/2026, en el ThinkPad E14 con KVM)
+
+- **La batería** con lo juntado (13a9d5ed): **320 bien y 4 mal**: los tres
+  del E14 de siempre (`ffmpeg` no está: el Mirador y el Reproductor en el
+  anfitrión y en Hispa-64; `ntfs-3g` sin FUSE ni root en WSL) y el periodo
+  del tic sin HPET de arriba.
+- **La batería 4** (a7a2576f, con el TSC afinado): **320 bien y 5 mal**:
+  los tres del E14 y dos ya arreglados, repetidos después en bien con
+  ccccd513 y 922e5a1b: «etapa 2 con q35 y 4 procesadores» (el tic sin KVM,
+  arriba) y «[0.15] la frecuencia del TSC no se afina», que era la prueba:
+  el afinado iba bien (2.554 → 2.600 MHz, KVM decía 2.611), pero la prueba
+  daba por buena la medida del arranque y no veía la línea tras «/> »;
+  ahora pide que la afinada se aleje más de un 0,5 % de la del arranque y
+  quede a menos de un 0,3 % de la medida o de la de KVM (repetida: 2.656 →
+  2.633 MHz, bien).
+- **La tormenta** (MTORMENTA, KVM, 4 procesadores, 300 s cada una, «todo
+  bien (14 pruebas)» y código 0 las tres): todo a la vez (248.631
+  `posix_spawn` de lo que no existe, 5.181 de MHOLA, 20.720 `fork`, 82.877
+  hilos con `join` y otros tantos sueltos, 16.575 señales, 331.508 tandas
+  de descriptores); solo sockets de red contra `fork` (225.881 `fork`,
+  73.876 tandas); y usar descriptores mientras otros hilos los cierran
+  (4.339.394 pasadas contra 2.179.391 tandas). El núcleo no se para.
+- **El aguante del Navegador** (`aguante.py soak --solo navegador`, 4
+  procesadores, 2 GB): con lo juntado, **una hora, 138 vueltas, 0 fallos**
+  (el montón, los hilos, los descriptores y los procesos, quietos: 6.886 KB,
+  17, 1, 2); con el TSC afinado, **media hora, 70 vueltas, 0 fallos**. Ni
+  un cierre solo, ni una parada.
+- **Las capturas de ClicGest**: 5 bien (arriba).
+
+### Las imágenes
+
+`COMPRIMIR=1 MULTIMEDIA=1 JUEGOS=1 imagen.sh` en el E14 (sin el Navegador,
+como en la 0.14: no cabe en el CD):
+
+| Archivo | Tamaño | SHA-256 |
+|---|---|---|
+| `00-cd-hispa64-0.15.iso` | 36.904.960 | `c4892c322a4e553bfa2d741d8fbcc85e1872531dc93df264de33564499bb9e5c` |
+| `01-virtualbox-hispa64-0.15.vdi` | 34.605.568 | `a217cd53ebe5333022d9befc44795c47d8b0ac406d79cb34194338cd9dc44adb` |
+| `02-usb-hispa64-0.15.img.gz` | 24.315.141 | `f9ad91ceb1adc53f02092eb2330771843cda284545a9a9da89400391b632fdca` |
+
+El CD arranca con KVM (2 procesadores, 2 GB) hasta el escritorio con
+«versión 0.15». La imagen para el navegador (QEMU en WebAssembly) se hace
+con `haz-imagen-web.sh` desde la misma salida: `hispa64-web.iso`, 42,8 MB.
+
+### Lo que queda
+
+- El afinado sigue a la frecuencia nueva con unos segundos de retraso:
+  cuando el anfitrión la cambia de golpe, se pierde algo (en el aguante,
+  unos 300 ms entre las vueltas 40 y 50, cuando el otro aguante vio el
+  salto). Corregir también lo ya perdido (como hace NTP), si hiciera falta.
+- En un equipo de verdad, nada de esto (el TSC invariante); probar la hora
+  en VirtualBox (su HPET es de 32 bits con PIIX3: ahí no se afina).
+- Lo de la sección 53 que no se ha tocado: `O_NONBLOCK` por descriptor, el
+  plazo que se repite desde cero.
