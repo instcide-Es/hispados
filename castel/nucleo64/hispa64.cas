@@ -1862,7 +1862,11 @@ módulo Hispa64
             fin
             p0 := periodo_tic_us()
             si p0 <> 0 entonces
-                escribir("; el temporizador, cada ", p0 div 1000, ",", (p0 div 100) mod 10, (p0 div 10) mod 10, " ms (contra el TSC)")
+                escribir("; el temporizador, cada ", p0 div 1000, ",", (p0 div 100) mod 10, (p0 div 10) mod 10, " ms (contra ")
+                ; [0.15] con QEMU sin KVM, contra el reloj que lleva el temporizador (Apic64.marca)
+                si no periodo_con_fuente() entonces escribir("el TSC)")
+                sino si fuente = HPET entonces escribir("el HPET)")
+                sino escribir("el reloj de ACPI)") fin
             fin
             escribir("\n")
         fin

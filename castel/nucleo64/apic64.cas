@@ -485,15 +485,36 @@ módulo Apic64
     ; no da la vuelta (si la da, otra vez). Lo que el procesador esté parado
     ; desde fuera entre medias no cambia nada: la cuenta y el TSC siguen.
     ; 0 si no se puede (sin TSC medido o sin tic)
+    ; [0.15] Con QEMU sin KVM (TCG), contra el HPET o el reloj de ACPI, no
+    ; contra el TSC: ahí el temporizador del APIC, el HPET y el reloj de ACPI
+    ; van con el reloj virtual de QEMU y el TSC con el del anfitrión, por
+    ; separado; en el E14 (WSL2) las cinco medidas de 4 ms contra el TSC se
+    ; iban a la vez un 3 % (9,71 ms con el tic bien: 101 en 1 s). Contra el
+    ; mismo reloj que lleva el temporizador, la medida es la de verdad
     variable ccr_tsc: nat64
+    función con_fuente(): bool
+        devolver tcg_hay y fuente <> NINGUNO
+    fin
+    función marca(): nat64
+        si con_fuente() entonces devolver cuenta() fin
+        devolver tsc()
+    fin
+    función marca_hz(): nat64
+        si con_fuente() entonces devolver hz() fin
+        devolver tsc_hz
+    fin
+    ; ¿contra qué se mide? (para decirlo)
+    público función periodo_con_fuente(): bool
+        devolver con_fuente()
+    fin
     función ccr_y_tsc(): nat64
         variable ta, tb, c, mejor, mc, i: nat64
         mejor := 0xFFFFFFFFFFFFFFFF
         i := 0
         mientras i < 8 hacer
-            ta := tsc()
+            ta := marca()
             c := nat64(apic_lee(0x390))
-            tb := tsc()
+            tb := marca()
             si tb - ta < mejor entonces
                 mejor := tb - ta
                 mc := c
@@ -514,15 +535,15 @@ módulo Apic64
             t0 := ccr_tsc
             ; (que no dé la vuelta en los 4 ms: si queda poco, se espera a la siguiente)
             si c0 > ini div 2 entonces
-                mientras tsc() - t0 < tsc_hz div 250 hacer pausa() fin
+                mientras marca() - t0 < marca_hz() div 250 hacer pausa() fin
                 c1 := ccr_y_tsc()
                 t1 := ccr_tsc
                 si c1 < c0 y t1 > t0 entonces
                     ; ini cuentas, a (c0 - c1) cuentas por (t1 - t0) vueltas del TSC
-                    devolver muldiv(muldiv(ini, t1 - t0, c0 - c1), 1000000, tsc_hz)
+                    devolver muldiv(muldiv(ini, t1 - t0, c0 - c1), 1000000, marca_hz())
                 fin
             sino
-                mientras tsc() - t0 < tsc_hz div 500 hacer pausa() fin
+                mientras marca() - t0 < marca_hz() div 500 hacer pausa() fin
             fin
             n := n + 1
         fin

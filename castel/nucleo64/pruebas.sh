@@ -351,12 +351,13 @@ entre() {   # SALIDA TEXTO MIN MAX
 # es del sistema, los tics que no llegan porque el anfitrión no le da su hilo
 # al procesador (el APIC junta en uno los que vencen mientras), el núcleo los
 # cuenta con el TSC (Apic64.tic). Se pide: el temporizador, cada 10 ms contra
-# el TSC (de 9,80 a 10,20: lo programado de verdad); los que llegan más los
+# el TSC (con QEMU sin KVM, contra el HPET o el reloj de ACPI: el mismo reloj
+# que lleva el temporizador; de 9,80 a 10,20: lo programado de verdad); los que llegan más los
 # que no, los 100 de 1 s (de 95 a 106) y los de entre dos segundos del CMOS
 # (de 90 a 110); y que lleguen al menos MÍNIMO (30; con KVM, 90).
 tics_bien() {   # SALIDA RELOJ [MÍNIMO]
   local m=${3:-30} l n p nc pc per
-  l=$(serie "$1" | grep "^Tic: [0-9]* tics en 1 s (medido con $2), [0-9]* que no han llegado ([0-9]* huecos); entre dos cambios del segundo del CMOS: [0-9]* tics y [0-9]* que no han llegado; el temporizador, cada [0-9]*,[0-9][0-9] ms (contra el TSC)$" | head -1)
+  l=$(serie "$1" | grep "^Tic: [0-9]* tics en 1 s (medido con $2), [0-9]* que no han llegado ([0-9]* huecos); entre dos cambios del segundo del CMOS: [0-9]* tics y [0-9]* que no han llegado; el temporizador, cada [0-9]*,[0-9][0-9] ms (contra el \(TSC\|HPET\|reloj de ACPI\))$" | head -1)
   [ -n "$l" ] || return 1
   n=$(sed 's/^Tic: \([0-9]*\) tics.*/\1/' <<< "$l"); p=$(sed 's/.*), \([0-9]*\) que no han llegado (.*/\1/' <<< "$l")
   nc=$(sed 's/.*CMOS: \([0-9]*\) tics y.*/\1/' <<< "$l"); pc=$(sed 's/.*tics y \([0-9]*\) que no.*/\1/' <<< "$l")
