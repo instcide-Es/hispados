@@ -17,7 +17,7 @@ trap 'rm -rf $W' EXIT
 mkdir -p $W/c/BIN
 bash $AQUI/hacer.sh $W/c/BIN
 iconv -f UTF-8 -t CP437 $AQUI/LEEME.txt | sed 's/$/\r/' > $W/c/JUEGOS.TXT
-if grep -q "'juegos', '1.0'" "$HPQ"; then
+if grep -q "'juegos', '1\.0" "$HPQ"; then
   # (lo que lleva, como dice OPCIONALES de hpq.py)
   python3 -I "$HPQ" opcionales "$SAL" $W/c juegos > /dev/null
 else
