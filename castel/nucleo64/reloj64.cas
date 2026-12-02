@@ -75,6 +75,9 @@ módulo Reloj64
     ; «tsc=medido»: como antes.
     público variable tsc_hz_kvm, tsc_hz_medida: nat64
     público variable tsc_medido: bool           ; «tsc=medido»
+    ; [0.15] ¿las tres medidas del arranque casi coinciden (un 0,2 %)? ¿y la de
+    ; KVM se iba más de un 0,5 % de ellas (y vale la medida)?
+    público variable tsc_medida_fiable, tsc_kvm_mal: bool
     público variable tcg_hay: bool              ; ¿es QEMU sin KVM (TCG: «TCGTCGTCGTCG»)?
     público constante TSC_TCG = 5               ; el de QEMU sin KVM
     público constante TSC_PV = 4                ; KVM sin el TSC estable: su reloj (pvclock)
@@ -431,8 +434,18 @@ módulo Reloj64
         fin
     fin
 
-    público función prepara_reloj()
+    ; [0.15] la frecuencia del TSC en 50 ms contra el reloj (el HPET o el de ACPI)
+    función mide_tsc(): nat64
         variable t0, c0, c1: nat64
+        c0 := muestra_tsc()
+        t0 := muestra_ns
+        mientras ahora_ns() - t0 < 50000000 hacer pausa() fin
+        c1 := muestra_tsc()
+        devolver muldiv(c1 - c0, 1000000000, muestra_ns - t0)
+    fin
+
+    público función prepara_reloj()
+        variable m0, m1, m2, mín, máx: nat64
         si pon_hpet() entonces
             fuente := HPET
             hpet_antes := m32(hpet + 0xF0)
@@ -447,21 +460,42 @@ módulo Reloj64
             tsc_invariante := rd yb 0x100 <> 0
         fin
         ; la frecuencia del TSC: 50 ms con el reloj ([etapa 11 b] el TSC y la
-        ; hora leídos juntos, como la cuenta del APIC en Apic64.mide)
+        ; hora leídos juntos, como la cuenta del APIC en Apic64.mide). [0.15]
+        ; Tres veces: la del medio, y si las tres casi coinciden (un 0,2 %),
+        ; la medida es de fiar
         si fuente <> NINGUNO entonces
-            c0 := muestra_tsc()
-            t0 := muestra_ns
-            mientras ahora_ns() - t0 < 50000000 hacer pausa() fin
-            c1 := muestra_tsc()
-            tsc_hz := muldiv(c1 - c0, 1000000000, muestra_ns - t0)
+            m0 := mide_tsc()
+            m1 := mide_tsc()
+            m2 := mide_tsc()
+            mín := m0
+            si m1 < mín entonces mín := m1 fin
+            si m2 < mín entonces mín := m2 fin
+            máx := m0
+            si m1 > máx entonces máx := m1 fin
+            si m2 > máx entonces máx := m2 fin
+            tsc_hz := m0 + m1 + m2 - mín - máx
+            tsc_medida_fiable := máx - mín <= tsc_hz div 500
         fin
         ; [etapa 10 f] ¿vale el TSC para el reloj del núcleo?
         mira_kvm()
         ; [0.14.1] con KVM y el TSC estable, la frecuencia que dice KVM (si no
-        ; se va más de un 5 % de la medida: por si acaso)
+        ; se va más de un 5 % de la medida: por si acaso). [0.15] Pero si la
+        ; medida es de fiar y la de KVM se va más de un 0,5 % de ella, la
+        ; medida (el E14 tras dormirse el anfitrión: KVM sigue diciendo 2.611
+        ; MHz y el TSC va a 2.660 contra el HPET), y se apunta (tsc_kvm_mal:
+        ; lo dice el informe del arranque)
         tsc_hz_medida := tsc_hz
+        tsc_kvm_mal := falso
         si kvm_estable y tsc_hz_kvm <> 0 y no tsc_medido entonces
-            si tsc_hz = 0 o (tsc_hz_kvm > tsc_hz - tsc_hz div 20 y tsc_hz_kvm < tsc_hz + tsc_hz div 20) entonces tsc_hz := tsc_hz_kvm fin
+            si tsc_hz = 0 entonces
+                tsc_hz := tsc_hz_kvm
+            sino si tsc_hz_kvm > tsc_hz - tsc_hz div 200 y tsc_hz_kvm < tsc_hz + tsc_hz div 200 entonces
+                tsc_hz := tsc_hz_kvm
+            sino si tsc_medida_fiable entonces
+                tsc_kvm_mal := cierto
+            sino si tsc_hz_kvm > tsc_hz - tsc_hz div 20 y tsc_hz_kvm < tsc_hz + tsc_hz div 20 entonces
+                tsc_hz := tsc_hz_kvm
+            fin
         fin
         tsc_vale := TSC_NO
         si tsc_hz > 0 y no tsc_prohibido entonces

@@ -1795,27 +1795,63 @@ módulo Procesos
     ; (con procs_cerrojo, o desde un hilo de p) la señal s al proceso p:
     ; pendiente en él; se despierta (o se avisa) a uno de sus hilos que no la
     ; bloquee. cód: el si_code (y lo de SIGCHLD); quién: el pid que la manda.
+    ; [0.15] A cuál, como Linux (complete_signal): al principal si no la
+    ; bloquea; si no, al primero de los demás que no la bloquee. Y si el
+    ; principal la tiene bloqueada solo porque está en su función (atendiendo
+    ; la anterior: SIGCHLD de dos hijos que acaban seguidos), se le deja
+    ; pendiente a él y no se despierta a nadie: la atiende al volver de la
+    ; función. Antes se la llevaba otro hilo, que salía de su espera antes de
+    ; tiempo: el UIExitWatcher del Hub de Ladybird volvía de sleep y el Hub
+    ; acababa con 1 al cerrar el Navegador (docs/64/HISPA-64.md, sección 55).
+    ; «prueba=repartoviejo»: como antes (al primero de la tabla que no la bloquee).
+    público variable reparto_viejo: bool
+
     función señala_proceso_(p: puntero a Proceso, s: nat64, cód: nat64, quién: nat64)
         variable b: nat64
         variable i: nat32
-        variable t: puntero a Hilo
+        variable t, pr: puntero a Hilo
         si s < 1 o s > 64 o p.terminado <> 0 entonces devolver fin
         b := toma(dirección(p.h_cerrojo))
         si s = SIGKILL entonces
             mata_todos_(p, SIGKILL)
         sino si no se_ignora(p, s) entonces
-            p.s_pend := p.s_pend ob bit_de(s)
-            p.s_info[nat32(s) - 1] := (cód yb 0xFFFFFFFF) ob (quién << 32)
-            i := 0
-            mientras i < MAX_HILOS hacer
-                si p.hilos[i] <> 0 entonces
-                    t := puntero(p.hilos[i])
-                    si t.s_másc yb bit_de(s) = 0 entonces
-                        interrumpe(t)
-                        romper
+            ; el principal (el hilo con el número del proceso), si sigue
+            pr := nulo
+            si no reparto_viejo entonces
+                i := 0
+                mientras i < MAX_HILOS hacer
+                    si p.hilos[i] <> 0 entonces
+                        t := puntero(p.hilos[i])
+                        si t.tid = p.id entonces
+                            pr := t
+                            romper
+                        fin
+                    fin
+                    i := i + 1
+                fin
+            fin
+            si pr <> nulo y pr.s_másc yb bit_de(s) <> 0 y pr.s_atiende yb bit_de(s) <> 0 y la_atiende(p, s) entonces
+                ; (está en su función: para él, cuando vuelva)
+                pr.s_pend := pr.s_pend ob bit_de(s)
+                pr.s_info[nat32(s) - 1] := (cód yb 0xFFFFFFFF) ob (quién << 32)
+            sino
+                p.s_pend := p.s_pend ob bit_de(s)
+                p.s_info[nat32(s) - 1] := (cód yb 0xFFFFFFFF) ob (quién << 32)
+                si pr <> nulo y pr.s_másc yb bit_de(s) = 0 entonces
+                    interrumpe(pr)
+                sino
+                    i := 0
+                    mientras i < MAX_HILOS hacer
+                        si p.hilos[i] <> 0 entonces
+                            t := puntero(p.hilos[i])
+                            si t.s_másc yb bit_de(s) = 0 entonces
+                                interrumpe(t)
+                                romper
+                            fin
+                        fin
+                        i := i + 1
                     fin
                 fin
-                i := i + 1
             fin
         fin
         suelta(dirección(p.h_cerrojo), b)
@@ -2184,6 +2220,8 @@ módulo Procesos
         ; la máscara mientras: la de ahora, más su sa_mask y ella misma (sin SA_NODEFER)
         másc := h.s_másc ob p.acc_másc[nat32(s)]
         si mar yb SA_NODEFER = 0 entonces másc := másc ob bit_de(s) fin
+        ; ([0.15] la que se bloquea por estar en su función: señala_proceso_)
+        si h.s_másc yb bit_de(s) = 0 y másc yb bit_de(s) <> 0 entonces h.s_atiende := h.s_atiende ob bit_de(s) fin
         h.s_másc := másc yb (nob nat64(NO_BLOQUEABLES))
         h.s_guardada := 0
         si mar yb SA_RESETHAND <> 0 entonces
@@ -2273,6 +2311,7 @@ módulo Procesos
         si h.s_guardada yb (nat64(1) << 63) <> 0 entonces
             h.s_másc := h.s_guardada yb (nob (nat64(1) << 63))
             h.s_guardada := 0
+            h.s_atiende := h.s_atiende yb h.s_másc      ; [0.15]
         fin
     fin
 
@@ -2352,6 +2391,7 @@ módulo Procesos
         p64(m + 120, t[22])
         p64(m + 136, (t[23] yb 0xCD5) ob 0x202)
         h.s_másc := t[38] yb (nob nat64(NO_BLOQUEABLES))
+        h.s_atiende := h.s_atiende yb h.s_másc          ; [0.15] (las que ya no bloquea, fuera)
         ; los de x87, SSE y AVX: comprobados antes (lo que haría fallar a fxrstor o xrstor, fuera)
         si t[29] <> 0 entonces
             kb := nuevo_fpu(k)

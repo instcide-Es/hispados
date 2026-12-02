@@ -114,6 +114,7 @@ módulo Hilos64
         vfork_espera: nat64         ; [0.14.1] el id del hijo de CLONE_VFORK al que espera este hilo (Procesos.bifurca_), o 0
         fd_t, fd_cl, fd_ob: nat64   ; [0.14.1] el descriptor que la llamada en curso tiene tomado (su número + 1; 0: ninguno), con su clase y su objeto de cuando lo tomó (Procesos.usa_fd, clase_fd y obj_fd)
         fd_t2, fd_cl2, fd_ob2: nat64    ; [0.14.1] y el segundo, de las llamadas con dos (sendfile, renameat, epoll_ctl, mmap): Procesos.usa_fd2
+        s_atiende: nat64            ; [0.15] las señales que tiene bloqueadas porque está en su función (Procesos.pon_marco; se quitan al desbloquearlas)
     fin
 
     público tipo Espera = estructura

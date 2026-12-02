@@ -12,7 +12,9 @@
  * y que el hijo de fork no la hereda); [etapa 11] ITIMER_VIRTUAL e
  * ITIMER_PROF, getrusage y CLOCK_PROCESS_CPUTIME_ID; [0.14.1] ppoll,
  * pselect y epoll_pwait con su máscara, y la señal que llega justo cuando
- * el hilo va a dormirse. Estático y dinámico. */
+ * el hilo va a dormirse; [0.15] a qué hilo va la señal del proceso (al
+ * principal; y si está en su función, a él al volver, sin sacar a otro de
+ * su espera). Estático y dinámico. */
 #define _GNU_SOURCE
 #include "comun.h"
 #include <stdlib.h>
@@ -28,6 +30,7 @@
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/epoll.h>
+#include <sys/utsname.h>
 #include <poll.h>
 
 static volatile sig_atomic_t veces, último, código_, pid_;
@@ -201,6 +204,43 @@ static void *hilo_espera(void *a)
 	tid_ = 0;
 	*(volatile long *)a = syscall(SYS_gettid);
 	while (!veces) usleep(1000);
+	return 0;
+}
+
+/* [0.15] el reparto de la señal del proceso entre sus hilos */
+static volatile sig_atomic_t rep_veces, rep_otro;
+static volatile int rep_dentro, rep_suelta, rep_listo, rep_eintr, rep_mandada;
+static void al_reparto(int s)
+{
+	(void)s;
+	if (syscall(SYS_gettid) != getpid()) rep_otro++;
+	rep_veces++;
+	/* la primera vez se queda en la función hasta que llega la segunda */
+	if (rep_veces == 1) {
+		rep_dentro = 1;
+		while (!rep_suelta) __asm__ volatile ("pause");
+	}
+}
+static void *rep_duerme(void *a)
+{
+	struct timespec d = { 0, 500000000 }, r;
+	(void)a;
+	rep_listo = 1;
+	if (nanosleep(&d, &r) != 0) rep_eintr = 1;
+	return 0;
+}
+static void *rep_manda(void *a)
+{
+	sigset_t m;
+	(void)a;
+	sigemptyset(&m);
+	sigaddset(&m, SIGUSR1);
+	pthread_sigmask(SIG_BLOCK, &m, 0);
+	while (!rep_dentro) usleep(1000);
+	kill(getpid(), SIGUSR1);
+	rep_mandada = 1;
+	usleep(50000);
+	rep_suelta = 1;
 	return 0;
 }
 
@@ -568,6 +608,38 @@ int main(void)
 		signal(SIGUSR2, SIG_DFL);
 		close(t[0]);
 		close(t[1]);
+	}
+	/* [0.15] la señal del proceso: al hilo principal (que no la bloquea),
+	 * aunque otro esté durmiendo; y la que llega mientras el principal está
+	 * en su función (la tiene bloqueada por eso), para él al volver: el
+	 * otro sigue durmiendo (antes se la llevaba él y nanosleep volvía con
+	 * EINTR: el Hub de Ladybird acababa con 1). Linux se la da al otro: la
+	 * prueba es solo de Hispa-64 */
+	{
+		struct utsname u;
+		pthread_t td, tm;
+		uname(&u);
+		if (strstr(u.sysname, "Hispa")) {
+			sigset_t con;
+			sigemptyset(&con);
+			sigaddset(&con, SIGUSR1);
+			sigprocmask(SIG_UNBLOCK, &con, 0);
+			signal(SIGUSR1, al_reparto);
+			pthread_create(&td, 0, rep_duerme, 0);
+			while (!rep_listo) usleep(1000);
+			usleep(20000);
+			pthread_create(&tm, 0, rep_manda, 0);
+			kill(getpid(), SIGUSR1);
+			pthread_join(tm, 0);
+			while (rep_veces < 2 && !rep_eintr) usleep(1000);
+			pthread_join(td, 0);
+			MIRA(rep_otro == 0, "la señal del proceso, al hilo principal");
+			MIRA(rep_veces == 2, "la que llega mientras está en su función, también a él, al volver");
+			MIRA(rep_eintr == 0, "y el otro hilo sigue durmiendo (nanosleep sin EINTR)");
+			printf("  el reparto de la señal del proceso: %d veces en el principal, %d en otro; el que dormía, %s\n",
+				(int)rep_veces - (int)rep_otro, (int)rep_otro, rep_eintr ? "despertado (EINTR)" : "sin despertar");
+			signal(SIGUSR1, SIG_DFL);
+		}
 	}
 	return acaba("MSENALES");
 }

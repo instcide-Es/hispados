@@ -1947,7 +1947,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, "hispa64")
-        pon_texto(dirección(t[0]), 130, "0.14")
+        pon_texto(dirección(t[0]), 130, "0.15")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
@@ -2292,6 +2292,7 @@ módulo Sistema
                 caso 2: h.s_másc := x yb (nob nat64(NO_BLOQUEABLES))
                 si no: devolver EINVAL
             fin
+            h.s_atiende := h.s_atiende yb h.s_másc          ; [0.15] (Procesos.señala_proceso_)
         fin
         si v_viejo <> 0 entonces
             si no copia_a(p, v_viejo, nat64(dirección(viejo)), 8) entonces devolver EFAULT fin
@@ -2369,6 +2370,7 @@ módulo Sistema
         si h.s_guardada yb (nat64(1) << 63) <> 0 entonces
             h.s_másc := h.s_guardada yb (nob (nat64(1) << 63))
             h.s_guardada := 0
+            h.s_atiende := h.s_atiende yb h.s_másc      ; [0.15]
         fin
     fin
 

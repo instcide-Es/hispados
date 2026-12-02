@@ -86,7 +86,7 @@ módulo Hispa64
     importar Candados64                 ; [0.14.1] («prueba=candadoviejo»)
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
 
-    constante VERSIÓN = "0.14"
+    constante VERSIÓN = "0.15"
     constante MB1 = 0x2BADB002
     constante MB2 = 0x36D76289
     constante MAX_MÓDULOS = 128                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65)
@@ -1279,6 +1279,7 @@ módulo Hispa64
         Procesos.traza_hilos := tiene("traza=hilos")        ; (y de un programa de prueba que no acaba en 20 s)
         Candados64.cuenta_vieja := tiene("prueba=candadoviejo")  ; [0.14.1] la cuenta de los candados, como antes (para ver el fallo)
         Procesos.señal_vieja := tiene("prueba=senalvieja")  ; [0.14.1] «interrumpido» puede desdecirse, como antes (para ver el fallo)
+        Procesos.reparto_viejo := tiene("prueba=repartoviejo")  ; [0.15] la señal del proceso, al primer hilo de la tabla que no la bloquee (como antes)
         Hilos64.sin_aviso_al_dormir := tiene("prueba=senalduerme")  ; [0.14.1] la señal que llega al ir a dormirse no lo despierta, como antes (para ver el fallo)
         Futex64.clave_marco := tiene("prueba=futexmarco")    ; [0.14.1] el futex sin FUTEX_PRIVATE, por el marco aunque la memoria sea privada, como antes (para ver el fallo)
         valor_de("ip=", dirección(v[0]))
@@ -1692,6 +1693,8 @@ módulo Hispa64
         escribir("\n  TSC: ", tsc_hz div 1000000, " MHz")
         ; ([0.14.1] con KVM y el TSC estable, la frecuencia que dice KVM, no la medida)
         si tsc_hz_kvm <> 0 y tsc_hz = tsc_hz_kvm entonces escribir(" (", tsc_hz div 1000, " kHz, lo que dice KVM; medido, ", tsc_hz_medida div 1000, ")") fin
+        ; ([0.15] y si la de KVM no coincidía con la medida, la medida)
+        si tsc_kvm_mal entonces escribir(" (", tsc_hz div 1000, " kHz, el medido: KVM dice ", tsc_hz_kvm div 1000, ", más de un 0,5 % de diferencia)") fin
         escribir("; invariante: ")
         si tsc_invariante entonces escribir("sí") sino escribir("no") fin
         si tcg_hay entonces escribir("; QEMU sin KVM (TCG)") fin
