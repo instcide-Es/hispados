@@ -1,0 +1,19 @@
+Noto Emoji 3.003 (Google, https://github.com/googlefonts/noto-emoji), la
+letra de emoji MONOCROMA (un solo color, de trazo: no la de colores, que es
+de mapas de bits y pesa diez veces más). Licencia: SIL Open Font License
+1.1 (ver OFL.txt), compatible con la GPL-2.0 o posterior para repartirla
+junto con Hispa-64 (la OFL solo pide que no se venda sola y que, si se
+cambia, no se llame «Noto»).
+
+No hay otra copia del archivo: es la que ya traen los recursos de Ladybird,
+terceros/ladybird/Base/res/fonts/NotoEmoji.ttf, sin tocar:
+  SHA-256 2a9f7623ab96cd6e82f90257ccd1bd4fe66ea982a0acf70d0d7aa1166e2c0885
+  (la fuente variable «NotoEmoji-Regular», pesos 300 a 700)
+
+La usa el Navegador de Hispa-64 (Ladybird; docs/64/HISPA-64.md, sección 55)
+como letra de reserva: cuando ninguna letra de la página tiene un carácter
+(los emoji de ClicGest, 🎭 y 👋, salían como un cuadrado), el buscador de
+letras de Hispa-64 (programas/ladybird/hispa64/LibGfx/
+SystemFontMatcherHispa64.cpp, lo que en Linux hace fontconfig) da esta.
+hazweb.sh la deja, con OFL.txt al lado, en /tmp/web/share/Lagom/fonts
+(dentro de MWEB: MWEB --prepara).

@@ -82,6 +82,11 @@ haz_mweb() {
   # conexión» o de no poder llegar a un sitio, y la de las carpetas)
   cp "$AQUI/hispa64/plantillas/error.html" "$AQUI/hispa64/plantillas/directory.html" "$O/webtar/share/Lagom/ladybird/templates/"
   cp "$T/dejavu/"*.TTF "$O/webtar/share/fonts/"
+  # ([0.15] Noto Emoji, la de los recursos de Ladybird, ya en share/Lagom/fonts:
+  # la letra de reserva de los emoji (SystemFontMatcherHispa64.cpp), con su
+  # licencia al lado: terceros/noto-emoji)
+  cp "$T/noto-emoji/OFL.txt" "$O/webtar/share/Lagom/fonts/NotoEmoji-OFL.txt"
+  cp "$T/noto-emoji/LEEME.txt" "$O/webtar/share/Lagom/fonts/NotoEmoji-LEEME.txt"
   # ([etapa 10 h] la DejaVu Sans entera, no la recortada de la oficina: las
   # páginas de hoy traen flechas, griego, cirílico, signos...)
   cp "$T/dejavu/DejaVuSans.ttf" "$O/webtar/share/fonts/SANS.TTF"
