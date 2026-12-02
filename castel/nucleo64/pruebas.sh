@@ -2487,9 +2487,17 @@ if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
   timeout 50 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varstsc.fd" \
     -drive file="$T/tscmal.img",format=raw,if=none,id=b0 -device ide-hd,drive=b0,bus=ide.0 $DBG -display none -serial file:"$T/tscmal.txt" -no-reboot -nic none > /dev/null 2>&1
   rm -f "$T/tscmal.img"
-  l=$(serie "$T/tscmal.txt" | grep "^Reloj: el TSC, afinado contra el HPET: [0-9]* kHz (al arrancar, [0-9]* kHz)$" | tail -1)
+  # (la última, también si va detrás del indicador del intérprete: «/> Reloj: ...»)
+  l=$(serie "$T/tscmal.txt" | grep -o "Reloj: el TSC, afinado contra el HPET: [0-9]* kHz (al arrancar, [0-9]* kHz)$" | tail -1)
   x=$(sed 's/.*HPET: \([0-9]*\) kHz.*/\1/' <<< "$l"); y=$(sed 's/.*arrancar, \([0-9]*\) kHz.*/\1/' <<< "$l")
-  if [ -n "$l" ] && [ $(( (y * 100 / 101 - x) * (y * 100 / 101 - x) )) -lt $(( (x / 1000) * (x / 1000) )) ]; then
+  # La de verdad es la medida del arranque (y sin el 1 %) o, si esa se fue,
+  # la que dice KVM: el 02/12 en el E14 las tres medidas de 50 ms del
+  # arranque coincidían pero iban un 3 % bajas (2.529 MHz; KVM, 2.611) y el
+  # afinado la dejó en 2.611. Se pide que la afinada quede a menos de un
+  # 0,3 % de una de las dos y a más de un 0,5 % de la del arranque.
+  k=$(serie "$T/tscmal.txt" | grep -o "KVM dice [0-9]*" | head -1 | grep -o "[0-9]*$"); k=${k:-0}
+  cerca() { [ $(( ($1 - $2) * ($1 - $2) )) -lt $(( ($2 * 3 / 1000) * ($2 * 3 / 1000) )) ]; }
+  if [ -n "$l" ] && ! cerca "$x" "$y" && [ $(( (y - x) * (y - x) )) -gt $(( (y / 200) * (y / 200) )) ] && { cerca "$x" $((y * 100 / 101)) || { [ "$k" -gt 0 ] && cerca "$x" "$k"; }; }; then
     ok "[0.15] la frecuencia del TSC, afinada contra el HPET (KVM, «prueba=tscmal»: la del arranque, un 1 % de más): $y kHz al arrancar, $x kHz afinada ($(serie "$T/tscmal.txt" | grep -c '^Reloj: el TSC, afinado') cambios en 50 s)"
   else ko "[0.15] la frecuencia del TSC no se afina contra el HPET: «$l» $(serie "$T/tscmal.txt" | grep -E '^  TSC:|parado' | head -2 | paste -sd '|')"; fi
 fi
