@@ -908,7 +908,8 @@ OPCIONALES = [
     # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le
     # falta a un programa de Windows, el informe (con permiso), el aviso al cambiar win32 y los componentes
     # de Microsoft (la lista REDIST.LST: se bajan de Microsoft, no van aquí)
-    ('compat', '1.0', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    # (0.8.17) 1.0.1: (auditoría del 02/12/2026) el instalador de las DLL, leído una vez y con la suma mirada otra vez, desde una carpeta del sistema
+    ('compat', '1.0.1', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= 0.8.4, win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),

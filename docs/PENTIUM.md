@@ -5659,13 +5659,18 @@ llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
   dirección (`w32/surf` y `w32/navega`): un guion de otra web ya no corre
   con el origen de la que se visita.
 - Hispa-PDF: un PDF con /ToUnicode ya no desborda la pila (`pdf/fuente.c`).
+- Hispa-PDF: al reparar un PDF, la tabla de objetos que crece ya no deja
+  punteros viejos (`pdf/documento.c`).
+- El Asistente de compatibilidad: el instalador de las DLL se lee una sola
+  vez, se le vuelve a mirar la suma y se usa desde una carpeta que el
+  usuario no puede tocar (`compat/redist.c`).
 - Comprimidos: el nombre Unicode (campo extra 7075h) de un ZIP siempre cabe donde se copia (`comprim/zip.c`).
 - El Reproductor: un OGG Vorbis con un «vendor» de largo imposible se rechaza (`reproductor/dvorbis.c`).
 - El Correo: lo que se descodifica con uudecode cabe siempre en lo que se
   reserva (`correo/mime.c`; antes se salía con solo abrir el correo).
 
 Suben base y wifi 0.8.17, paquetes 1.9.4, red 0.8.17.1 y correo 1.0.5 y Hispa-PDF 1.0.1 (ya
-subían en la 0.8.17), navega 0.2.6, comprim 1.0.2 y reproduc 1.1.1. Con ellos va también el ratón USB
+subían en la 0.8.17), navega 0.2.6, comprim 1.0.2, reproduc 1.1.1 y compat 1.0.1. Con ellos va también el ratón USB
 inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
