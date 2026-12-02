@@ -1944,7 +1944,7 @@ if [ -n "$PH9" ] && [ -n "$PS9" ] && [ -f "$R9/CA.PEM" ]; then
   if grep -q "zona UTC (TZ=UTC0), el CMOS en UTC$" <<< "$v" && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en UTC (QEMU)$" <<< "$w" \
      && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en hora local$" <<< "$x" \
      && grep -q "la hora: [0-9/]* [0-9:]* CE[S]*T (UTC+[12])" <<< "$w" && bien9 "$w" && bien9 "$x"; then
-    ok "etapa 9, la hora: $(grep -o 'la hora: .*' <<< "$w" | cut -d, -f1) (Europa/Madrid; [0.15.2] QEMU con su reloj en UTC, sin decir nada) y $(hm9 "$x") con «cmos=local» y el reloj de QEMU en hora local: las dos, la de Madrid del anfitrión; y en UTC con «cmos=utc zona=UTC»"
+    ok "etapa 9, la hora: $(hm9 "$w") (Europa/Madrid; [0.15.2] QEMU con su reloj en UTC, sin decir nada) y $(hm9 "$x") con «cmos=local» y el reloj de QEMU en hora local: las dos, la de Madrid del anfitrión; y en UTC con «cmos=utc zona=UTC»"
   else ko "etapa 9, la hora y la zona no salen como deben (anfitrión: $(TZ=Europe/Madrid date +%H:%M)): $(grep -o 'la hora: .*' <<< "$w") | $(grep -o 'la hora: .*' <<< "$x") | $(grep -o 'la hora: .*' <<< "$v")"; fi
 else
   ko "etapa 9: no se arrancan los servidores de prueba (servidores.py): $(cat "$R9"/srv_*.txt 2> /dev/null | head -3 | paste -sd ' ')"
@@ -3558,7 +3558,9 @@ PY
 foto13() { python3 -I "$AQUI/pantallazo.py" foto "$E13/mon.sock" "$E13/d-$1.ppm" 2> /dev/null; }
 teclas13() { python3 -I "$AQUI/programas/teclas.py" "$E13/mon.sock" "$1" 2> /dev/null; sleep 0.3; }
 bien13=0
-if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 150; then
+# (sin «$»: en la serie, el «Escudo: ...» de ESCUDOD, que arranca a la vez, a veces
+# sale pegado detrás, antes del salto de línea; la batería de la 0.15.2 lo vio una vez)
+if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 150; then
   sleep 2; foto13 entrada
   teclas13 'Clave-mala{intro}'; espera13 $S "^VENTANAS: contraseña mala para «anamaria»$" 30; sleep 2.5
   teclas13 "$PW13{intro}"
