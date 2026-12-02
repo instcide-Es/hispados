@@ -904,38 +904,52 @@ static void rechazo(JSContext *c, JSValueConst prom, JSValueConst razon, JS_BOOL
 
 /* ---- lo compilado, guardado: el preludio y los guiones (por su dirección o
  * por su contenido), mientras el Navegador está abierto ---- */
-typedef struct { u32 clave, largo, uso; u8 *bc; size_t n_bc; } Comp;
+/* (auditoría 02/12/2026, CRÍTICO) por su CONTENIDO, comparado entero (antes,
+ * los de fuera, por un FNV de 32 bits de su dirección: otra web con una
+ * dirección de la misma suma hacía correr su código en esta) */
+typedef struct { u32 clave, largo, uso; u8 *bc; size_t n_bc; char *src; } Comp;
 #define COMP_MAX 48
 #define COMP_TOPE (450 * 1024)
 static Comp comp[COMP_MAX];
 static u32 comp_uso, comp_total;
 static u32 fnv(const char *t, u32 n, u32 h) { u32 k; for (k = 0; k < n; k++) h = (h ^ (u8)t[k]) * 16777619u; return h; }
-static Comp *comp_busca(u32 clave, u32 largo) {
+static void comp_suelta(int k) {
+  comp_total -= comp[k].n_bc + comp[k].largo;
+  free(comp[k].bc); free(comp[k].src);
+  comp[k].bc = NULL; comp[k].src = NULL;
+}
+static Comp *comp_busca(u32 clave, u32 largo, const char *codigo) {
   int k;
-  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc && comp[k].clave == clave && comp[k].largo == largo) { comp[k].uso = ++comp_uso; return &comp[k]; }
+  for (k = 0; k < COMP_MAX; k++)
+    if (comp[k].bc && comp[k].clave == clave && comp[k].largo == largo && !memcmp(comp[k].src, codigo, largo)) { comp[k].uso = ++comp_uso; return &comp[k]; }
   return NULL;
 }
-static void comp_guarda(u32 clave, u32 largo, u8 *bc0, size_t n) {
+static void comp_guarda(u32 clave, u32 largo, const char *codigo, u8 *bc0, size_t n) {
   int k, viejo = 0;
   u8 *bc = malloc(n);                            /* (en la memoria del Navegador: la de JavaScript se suelta con cada página) */
+  char *src = malloc(largo ? largo : 1);
   if (bc) memcpy(bc, bc0, n);
   js_free_rt(rt, bc0);
-  if (!bc) return;
-  if (n > COMP_TOPE / 2) { free(bc); return; }
-  while (comp_total + n > COMP_TOPE) {
+  if (!bc || !src) { free(bc); free(src); return; }
+  memcpy(src, codigo, largo);
+  if (n + largo > COMP_TOPE / 2) { free(bc); free(src); return; }
+  while (comp_total + n + largo > COMP_TOPE) {
     int v = -1;
     for (k = 0; k < COMP_MAX; k++) if (comp[k].bc && (v < 0 || comp[k].uso < comp[v].uso)) v = k;
     if (v < 0) break;
-    comp_total -= comp[v].n_bc; free(comp[v].bc); comp[v].bc = NULL;
+    comp_suelta(v);
   }
   for (k = 0; k < COMP_MAX && comp[k].bc; k++) if (comp[k].uso < comp[viejo].uso) viejo = k;
-  if (k == COMP_MAX) { k = viejo; comp_total -= comp[k].n_bc; free(comp[k].bc); }
-  comp[k].clave = clave; comp[k].largo = largo; comp[k].uso = ++comp_uso; comp[k].bc = bc; comp[k].n_bc = n;
-  comp_total += n;
+  if (k == COMP_MAX) { k = viejo; comp_suelta(k); }
+  comp[k].clave = clave; comp[k].largo = largo; comp[k].uso = ++comp_uso; comp[k].bc = bc; comp[k].n_bc = n; comp[k].src = src;
+  comp_total += n + largo;
 }
 /* compila (o saca de lo guardado) y ejecuta un guion */
 static void ejecuta(const char *codigo, u32 n, const char *nombre, u32 clave, u32 largo) {
-  Comp *k = comp_busca(clave, largo);
+  Comp *k;
+  clave = fnv(codigo, n, 2166136261u);           /* (auditoría: siempre por el contenido) */
+  largo = n;
+  k = comp_busca(clave, largo, codigo);
   JSValue f;
   if (k) f = JS_ReadObject(cx, k->bc, k->n_bc, JS_READ_OBJ_BYTECODE);
   else {
@@ -947,7 +961,7 @@ static void ejecuta(const char *codigo, u32 n, const char *nombre, u32 clave, u3
     if (!JS_IsException(f)) {
       size_t nb;
       u8 *bc = JS_WriteObject(cx, &nb, f, JS_WRITE_OBJ_BYTECODE);
-      if (bc) comp_guarda(clave, largo, bc, nb);
+      if (bc) comp_guarda(clave, largo, codigo, bc, nb);
     }
   }
   if (JS_IsException(f)) { excepcion(); return; }
@@ -972,7 +986,6 @@ static int es_js(const Nodo *n) {
   return !_stricmp(t, "text/javascript") || !_stricmp(t, "application/javascript") || !_stricmp(t, "module")
       || !_stricmp(t, "text/ecmascript") || !_stricmp(t, "application/ecmascript");
 }
-static u32 clave_url(const char *u);
 static Guion *guion_nuevo(Nodo *n) {
   Guion *g;
   const char *src = atr(n, "src");
@@ -990,9 +1003,9 @@ static Guion *guion_nuevo(Nodo *n) {
     g->url = url_absoluta(pg->doc.base ? pg->doc.base : pg->url, src);
     if (!g->url) { g->estado = 2; return g; }
     {
-      /* ¿ya compilado? entonces no hace falta pedirlo */
-      if (comp_busca(clave_url(g->url), 0xFFFFFFFF)) g->estado = 1;
-      else if (!encola(-1, n_gs - 1, "GET", g->url, "Accept: */*\r\n", NULL, 0, 2)) g->estado = 2;
+      /* (auditoría 02/12/2026) se pide siempre: lo guardado va por el
+       * contenido, y para compararlo hace falta el texto */
+      if (!encola(-1, n_gs - 1, "GET", g->url, "Accept: */*\r\n", NULL, 0, 2)) g->estado = 2;
     }
   } else {
     if (n->hijo && n->hijo->texto) { g->codigo = n->hijo->t; g->n_codigo = n->hijo->n; }
@@ -1022,11 +1035,10 @@ static void corre_guion(Guion *g) {
   g->estado = 2;
   if (g->url) { free(g->codigo); g->codigo = NULL; }
 }
-static u32 clave_url(const char *u) { return fnv(u, strlen(u), 2166136261u); }
 /* ¿se puede ejecutar ya? (uno de fuera que estaba compilado y se ha soltado: a pedirlo otra vez) */
 static int listo(Guion *g) {
   if (g->estado != 1) return 0;
-  if (g->url && !g->codigo && !comp_busca(clave_url(g->url), 0xFFFFFFFF)) {
+  if (g->url && !g->codigo) {
     g->estado = encola(-1, (int)(g - gs), "GET", g->url, "Accept: */*\r\n", NULL, 0, 2) ? 0 : 2;
     return 0;
   }
@@ -1133,7 +1145,7 @@ void js_inicia(HANDLE v, const JsNav *n, const char *carp) {
 void js_fin(void) {
   int k;
   js_suelta();
-  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc) { free(comp[k].bc); comp[k].bc = NULL; }
+  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc) comp_suelta(k);
   free(preludio_bc);
   preludio_bc = NULL;
   reg_vacia();
