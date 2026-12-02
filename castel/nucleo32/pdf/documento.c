@@ -301,8 +301,14 @@ static void repara(pdoc *d)
 	d->intentado_reparar = 1;
 	for (i = 0; i < d->n; i++) {
 		/* se queda lo ya leído; lo que no, se olvida */
-		if (!d->e[i].obj)
+		if (!d->e[i].obj) {
+			/* (auditoría 02/12/2026) «cargando» se queda: es la marca
+			 * contra los ciclos de carga, y repara() puede llegar en medio */
+			int c = d->e[i].cargando;
+
 			memset(&d->e[i], 0, sizeof(pentrada));
+			d->e[i].cargando = c;
+		}
 	}
 	for (i = 0; i + 3 <= d->largo; i++) {
 		if (p[i] == 'o' && p[i + 1] == 'b' && p[i + 2] == 'j' && (i + 3 == d->largo || es_blanco(p[i + 3]) || es_delim(p[i + 3]))) {
@@ -543,9 +549,12 @@ static pobj *carga(pdoc *d, u32 num, int hondo)
 		if (o && o->t == O_FLUJO && (!d->cifrado || num == d->c.num_encrypt))
 			o->cifrada = 0;
 	} else if (e->tipo == 2) {
-		pobj *f = carga(d, e->pos, hondo + 1);
+		/* (auditoría 02/12/2026, ALTO) pos e índice, ahora: carga y
+		 * resuelve pueden llamar a repara(), que mueve d->e (repide) */
+		u32 pos_f = e->pos, ind = e->indice;
+		pobj *f = carga(d, pos_f, hondo + 1);
 
-		if (f && f->t == O_FLUJO && e->pos != num) {
+		if (f && f->t == O_FLUJO && pos_f != num) {
 			u32 cuantos = (u32)o_num(resuelve(d, o_dic_clave(f, "N")), 0);
 			u32 primero = (u32)o_num(resuelve(d, o_dic_clave(f, "First")), 0);
 			u32 largo, k;
@@ -562,9 +571,9 @@ static pobj *carga(pdoc *d, u32 num, int hondo)
 				for (k = 0; k < cuantos; k++) {
 					if (lex_token(&l, &a) != T_ENT || lex_token(&l, &b) != T_ENT)
 						break;
-					if ((u32)a.i == num && (k == e->indice || desp == 0xFFFFFFFF)) {
+					if ((u32)a.i == num && (k == ind || desp == 0xFFFFFFFF)) {
 						desp = (u32)b.i;
-						if (k == e->indice)
+						if (k == ind)
 							break;
 					}
 				}
@@ -582,6 +591,7 @@ static pobj *carga(pdoc *d, u32 num, int hondo)
 			}
 		}
 	}
+	e = &d->e[num];		/* (auditoría: otra vez; d->e puede haberse movido) */
 	e->cargando = 0;
 	if (!o) {
 		e->malo = 1;
@@ -822,15 +832,16 @@ int pdf_paginas(pdoc *d)
 {
 	struct { pobj *nodo; u32 k; } pila[MAX_HONDO];
 	int n = 0;
-	u32 cap = 0, vueltas = 0;
+	u32 cap = 0, vueltas = 0, nv;
 	pobj *raiz = dic_r(d, d->raiz, "Pages");
 	u8 *visto;
 
 	d->n_paginas = 0;
 	if (!raiz || raiz->t != O_DICC)
 		return 0;
-	visto = pide(d->n ? d->n : 1);
-	memset(visto, 0, d->n ? d->n : 1);
+	nv = d->n ? d->n : 1;
+	visto = pide(nv);
+	memset(visto, 0, nv);
 	{
 		pobj *r = o_dic_clave(d->raiz, "Pages");
 
@@ -851,6 +862,13 @@ int pdf_paginas(pdoc *d)
 			continue;
 		}
 		ref = kids->u.v[pila[n - 1].k++];
+		if (d->n > nv) {
+			/* (auditoría 02/12/2026, ALTO) resuelve() → repara() puede
+			 * hacer crecer la tabla: visto, con ella */
+			visto = repide(visto, d->n);
+			memset(visto + nv, 0, d->n - nv);
+			nv = d->n;
+		}
 		if (ref->t != O_REF || ref->u.ref.num >= d->n || visto[ref->u.ref.num])
 			continue;
 		visto[ref->u.ref.num] = 1;
