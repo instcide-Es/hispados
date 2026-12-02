@@ -332,7 +332,34 @@ módulo Usbhid
         variable b: nat32
         variable d: arreglo [5] de nat32
         variable dx, dy, r: ent32
-        si no lee_ratón(h.dis, p, n, dx, dy, b, r) entonces devolver fin
+        si no lee_ratón(h.dis, p, n, dx, dy, b, r) entonces
+            ; (RATÓN-USB) el primero que no se entiende, al registro: el
+            ; identificador que se esperaba y el que trae
+            si h.bt = 0 y h.movidos < 0x100 entonces
+                h.movidos := h.movidos ob 0x100
+                d[0] := h.aparato
+                d[1] := n
+                d[2] := h.dis.id
+                d[3] := 0
+                si n > 0 entonces d[3] := nat32(p[0]) fin
+                si h.dis.con_id entonces
+                    apunta("usb: un informe del ratón (aparato %u, %u octetos) no es el suyo: espera el identificador %u y empieza por %02X\n", d)
+                sino
+                    apunta("usb: un informe del ratón (aparato %u, %u octetos) no se entiende (sin identificador; %u, primer octeto %02X)\n", d)
+                fin
+            fin
+            devolver
+        fin
+        si h.bt = 0 y (h.movidos yb 0xFF) < 3 y (dx <> 0 o dy <> 0 o b <> 0) entonces
+            ; (RATÓN-USB) los primeros movimientos de un ratón USB, al registro
+            h.movidos := h.movidos + 1
+            d[0] := h.aparato
+            d[1] := nat32(dx)
+            d[2] := nat32(dy)
+            d[3] := b
+            d[4] := nat32(r)
+            apunta("usb: el ratón (aparato %u) se mueve: x %d, y %d, botones %u, rueda %d\n", d)
+        fin
         si h.bt <> 0 y h.movidos < 6 entonces
             ; (MANDOS-1) los primeros, ya leídos con su descriptor (el ratón
             ; BLE del Acer: X e Y de 12 bits con signo, en 3 octetos)
@@ -520,8 +547,9 @@ módulo Usbhid
     función mira(a: nat32, k: nat32)
         variable i, e, interfaz, n: nat32
         variable r: ent32
-        variable arranque: bool
+        variable arranque, ratón_sin_arranque: bool
         variable d: arreglo [4] de nat32
+        ratón_sin_arranque := falso
         ; un sitio libre
         n := 0
         mientras n < MAX_HID y hids[n].usado hacer n := n + 1 fin
@@ -571,7 +599,17 @@ módulo Usbhid
                 hids[n].táctil := cierto
                 si hids[n].largo < hids[n].dis.t_largo + 1 entonces hids[n].largo := 64 fin
                 apunta2("usb: pantalla táctil (aparato %u, %04X): tocar es un clic, mantener el secundario y arrastrar con el dedo\n", a, aparatos[a].producto)
-            sino si no prepara_mando(n, a) entonces
+            sino si prepara_mando(n, a) entonces
+                ; (el mando, ya preparado)
+            sino si hids[n].dis.ratón entonces
+                ; (RATÓN-USB, 0.8.17) un ratón sin protocolo de arranque (la
+                ; interfaz de algunos receptores inalámbricos: protocolo 0, en
+                ; el de informes desde que se enchufa): lo que diga su
+                ; descriptor, con su identificador
+                ratón_sin_arranque := cierto
+                ratón_por_descriptor := cierto
+                apunta1("usb: ratón sin protocolo de arranque (aparato %u): va por su descriptor de informe\n", a)
+            sino
                 devolver
             fin
         fin
@@ -581,6 +619,9 @@ módulo Usbhid
             hay_ratón_usb := cierto
         sino si hids[n].táctil entonces
             pantallas_táctiles := pantallas_táctiles + 1            ; (TABLETA)
+            hay_ratón_usb := cierto
+        sino si ratón_sin_arranque entonces
+            ratones := ratones + 1               ; (RATÓN-USB) con lo de su descriptor
             hay_ratón_usb := cierto
         sino si aparatos[a].interfaces[k].protocolo = 0 entonces
             ; (el mando, ya preparado)
@@ -603,12 +644,9 @@ módulo Usbhid
             apunta("usb: teclado (aparato %u): Bloq Num %s (SET_REPORT de las luces: %s)\n", d)
         sino
             ; un ratón de arranque: botones, X e Y, un octeto cada uno
-            hids[n].dis.ratón := cierto
-            hids[n].dis.n_botones := 3
-            hids[n].dis.botones_bit := 0
-            hids[n].dis.x_bit := 8
-            hids[n].dis.y_bit := 16
-            hids[n].dis.eje_bits := 8
+            ; (RATÓN-USB) desde cero: prepara_ptp ya ha mirado su descriptor de
+            ; informe y en hids[n].dis estaba lo suyo (el identificador...)
+            diseño_de_arranque(hids[n].dis)
             si no arranque entonces
                 ; sin protocolo de arranque: lo que diga su descriptor de informe
                 r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)

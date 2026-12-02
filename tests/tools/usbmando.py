@@ -11,7 +11,14 @@ interrupción, informes).
 uso: usbmando.py SOCKET PERFIL orden...
   PERFIL: ds4, dsense, luna, stadia, swpro (HID, con el descriptor de informe
           real de tests/mandos/descriptores.json), x360 (tipo Xbox 360) o ptp
-          (un touchpad de precisión, como el de la base de la Acer One 10)
+          (un touchpad de precisión, como el de la base de la Acer One 10),
+          receptor (RATÓN-USB: el receptor de un ratón inalámbrico, de baja
+          velocidad, interfaz de ratón de arranque con identificadores en su
+          descriptor: el 2 el ratón, el 3 el consumo, el 4 el sistema) o
+          receptor0 (el mismo, sin protocolo de arranque: subclase 0, protocolo 0)
+  raton DX DY B  (receptor) un movimiento del ratón, en el formato que toque:
+                 el de arranque (3 octetos) tras SET_PROTOCOL 0; si no, el
+                 informe 2 (identificador, 16 botones, X e Y de 12 bits, rueda)
   rep HEX        manda un informe (bytes en hexadecimal)
   wait SEGUNDOS
   espera TEXTO   espera a que TEXTO salga (otra vez) en el registro de la
@@ -83,6 +90,25 @@ def perfil(nombre):
         dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x06CB, 0x2968, 0x100, 0, 0, 0, 1)
         return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
                 'ifs': [(1, 3, 1, 2)], 'eps': [(0x81, 8, 1, 16)]}
+    if nombre in ('receptor', 'receptor0'):
+        # (RATÓN-USB) el receptor de un ratón inalámbrico («2.4G Receiver», como
+        # el Logitech Unifying), lo del HP Mini 5103 de la biblioteca: el ratón,
+        # el informe 2 (16 botones, X e Y de 12 bits, rueda, AC Pan); el
+        # consumo, el 3; el control del sistema, el 4; uno del fabricante, el 10h
+        rd = bytes.fromhex(
+            '05010902A10185020901A10005091901291015002501951075018102050116'
+            '01F826FF07750C95020930093181061581257F750895010938810605 0C0A3802'
+            '95018106C0C0050C0901A1018503751095021501 26FF0219012AFF028100C0'
+            '05010980A10185047502950115012503098209810983816075068103C0'
+            '0600FF0901A101851075089506150026FF000901810009019100C0'.replace(' ', ''))
+        sub, pro = (1, 2) if nombre == 'receptor' else (0, 0)
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0xA0, 49)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, sub, pro, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 8, 10)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x110, 0, 0, 0, 8, 0x046D, 0xC52B, 0x1211, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81, 'receptor': True,
+                'ifs': [(0, 3, sub, pro)], 'eps': [(0x81, 10, 0, 8)]}
     datos = json.load(open(os.path.join(AQUI, '..', 'mandos', 'descriptores.json')))
     rd = bytes.fromhex(datos[nombre]['informe'])
     ids = {'ds4': (0x054C, 0x09CC), 'dsense': (0x054C, 0x0CE6), 'swpro': (0x057E, 0x2009),
@@ -112,6 +138,7 @@ class Mando:
         else:
             raise SystemExit('no se puede conectar con ' + path)
         self.buf = b''
+        self.arranque = False           # (receptor) SET_PROTOCOL 0: el de arranque
         self.hello = False
         self.recibiendo = False
         self.pend = None
@@ -169,6 +196,11 @@ class Mando:
             out = b'\0\0'
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
+            if req == 0x0B and self.p.get('receptor'):
+                if self.p['ifs'][0][1:] == (3, 0, 0):
+                    out = None                  # (receptor0) sin protocolo de arranque: STALL
+                else:
+                    self.arranque = val == 0
         elif rt == 0xA1 and req == 0x01 and val == 0x0308:   # (ptp) GET_REPORT de la característica 8
             out = bytes([8, 0x05])          # 5 dedos como mucho; clickpad
         self.log.append('control %02x %02x %04x %04x %d -> %s' % (rt, req, val, idx, ln,
@@ -257,6 +289,15 @@ def main():
             m.informe(bytes.fromhex(a[i + 1]))
             vivo = m.atender(0.02)
             i += 2
+        elif a[i] == 'raton':
+            dx, dy, b = int(a[i + 1]), int(a[i + 2]), int(a[i + 3])
+            if m.arranque:
+                m.informe(bytes([b & 0xFF, dx & 0xFF, dy & 0xFF]))
+            else:
+                xy = (dx & 0xFFF) | ((dy & 0xFFF) << 12)
+                m.informe(bytes([2, b & 0xFF, b >> 8]) + xy.to_bytes(3, 'little') + bytes([0, 0]))
+            vivo = m.atender(0.02)
+            i += 4
         elif a[i] == 'wait':
             vivo = m.atender(float(a[i + 1]))
             i += 2

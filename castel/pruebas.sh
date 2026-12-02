@@ -295,7 +295,8 @@
 #  51. (PUNTEROS, SOLO=punteros) Los punteros del ratón (pruebas_punteros.sh): la flecha de
 #      siempre, la «I» del Bloc, los bordes; las 13 formas en 6 juegos, 4 tamaños y 11
 #      colores sobre claro y oscuro (mira_punteros.py), para zurdos, los anillos, el
-#      rastro, sin restos; el Panel > Ratón > Puntero y PUNTERO.INI.
+#      rastro, sin restos; el Panel > Ratón > Puntero y PUNTERO.INI; (RATÓN-USB) el ratón
+#      de un receptor inalámbrico por las UHCI compañeras (con y sin protocolo de arranque).
 #  47. (ICONOS, SOLO=iconos) Los iconos del tapiz (pruebas_iconos.sh): 30 a 1024 x 600 y
 #      a 800 x 600, ninguno en la barra ni en el dock (mira_iconos.py); organizar por
 #      nombre, tipo, tamaño y fecha; arrastrar; la cuadrícula, la automática, el teclado,

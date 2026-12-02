@@ -89,6 +89,13 @@ EOF
   en_orden $X/sint.sal "un ratón USB sin identificador, con X e Y de 12 bits por separado, cinco botones y la rueda (lo que también usa usbhid.cas)" \
     "ratón: informe 0, 5 botones en el bit 0, X en el 8, Y en el 20, de 12 bits; rueda en el 32, de 8 bits; 5 octetos" \
     "informe: dx=-1 dy=0 botones=17 rueda=-1"
+  # (RATÓN-USB, 0.8.17) el HP Mini 5103 de la biblioteca: en la 0.8.16, su ratón inalámbrico (el receptor
+  # USB, de arranque) no movía la flecha: usbhid.cas miraba su descriptor (por si era un touchpad de
+  # precisión) y el ratón de arranque se quedaba con su identificador (2): ningún informe era «del ratón»
+  en_orden $X/sint.sal "(RATÓN-USB) un receptor inalámbrico (ratón 2, consumo 3, sistema 4, fabricante 10h): con el protocolo de informes, el 2 con su identificador; con el de arranque (usbhid.cas, después de mirar su descriptor), 3 octetos SIN identificador: se leen (en la 0.8.16, «no es del ratón»)" \
+    "descriptor: 150 octetos, 4 informes" "ratón: informe 2, 16 botones en el bit 0, X en el 16, Y en el 28, de 12 bits; rueda en el 40, de 8 bits; 7 octetos" \
+    "informe: dx=5 dy=-5 botones=1 rueda=1" "arranque: el ratón con el protocolo de arranque" \
+    "informe: dx=5 dy=-5 botones=1 rueda=0" "informe: dx=-1 dy=1 botones=2 rueda=0"
 else
   ko "uhidprue.cas no compila"
 fi
