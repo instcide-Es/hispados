@@ -13,7 +13,7 @@ Lo que escribas ahí solo lo ven los responsables del proyecto y tú. Hace falta
 
 Cuéntanos:
 
-1. qué sistema y qué versión (Hispa-8086 0.17, Hispa-386 0.9.34, Hispa-Pentium 0.8.16, Hispa-64 0.13.2…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
+1. qué sistema y qué versión (Hispa-8086 0.18, Hispa-386 0.9.34, Hispa-Pentium 0.8.16, Hispa-64 0.15.1…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
 2. qué pasa y cómo se provoca (los pasos, o un archivo de prueba);
 3. qué consecuencias crees que tiene.
 
