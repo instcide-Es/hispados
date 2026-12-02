@@ -504,10 +504,10 @@ módulo Apic64
         devolver mc
     fin
 
-    público función periodo_tic_us(): nat64
-        variable c0, c1, t0, t1, ini, n: nat64
-        si tsc_hz = 0 o no tic_va entonces devolver 0 fin
-        ini := nat64(apic_lee(0x380))
+    ; [0.15] Una medida de 4 ms (la de antes): la cuenta y el TSC al principio
+    ; y al final; 0 si no se ha podido (la cuenta daba la vuelta 10 veces)
+    función un_periodo_us(ini: nat64): nat64
+        variable c0, c1, t0, t1, n: nat64
         n := 0
         mientras n < 10 hacer
             c0 := ccr_y_tsc()
@@ -527,6 +527,38 @@ módulo Apic64
             n := n + 1
         fin
         devolver 0
+    fin
+
+    ; [0.15] Cinco medidas y la del medio: una sola de 4 ms se iba un 3 % en
+    ; QEMU sin KVM en el E14 (9,68 ms con el tic bien: 101 en 1 s y 100 entre
+    ; dos segundos del CMOS), cuando el anfitrión (WSL2) para el hilo del
+    ; procesador virtual entre la cuenta y el TSC o mueve su reloj; la del
+    ; medio no la cambia una medida suelta mala
+    variable per_m: arreglo [5] de nat64
+    público función periodo_tic_us(): nat64
+        variable ini, v, x: nat64
+        variable i, j, k: nat32
+        si tsc_hz = 0 o no tic_va entonces devolver 0 fin
+        ini := nat64(apic_lee(0x380))
+        k := 0
+        i := 0
+        mientras i < 8 y k < 5 hacer
+            v := un_periodo_us(ini)
+            si v <> 0 entonces
+                ; (en su sitio, de menor a mayor)
+                j := k
+                mientras j > 0 y per_m[j - 1] > v hacer
+                    per_m[j] := per_m[j - 1]
+                    j := j - 1
+                fin
+                per_m[j] := v
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+        si k = 0 entonces devolver 0 fin
+        x := per_m[k div 2]
+        devolver x
     fin
 
     ; todo lo de las interrupciones del procesador que arranca
