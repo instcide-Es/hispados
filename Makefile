@@ -1411,6 +1411,7 @@ test: $(TEST_DEPS)
 	tests/run_cd_tests.sh $(IMG) ahci
 	tests/run_cdmusica_tests.sh $(IMG)
 	tests/run_pcmcia_tests.sh
+	tests/run_auditoria3_nucleo_tests.sh $(IMG)
 	tests/run_cdx_tests.sh $(IMG)
 	tools/mkprueba_cd.sh > /dev/null && tests/run_prueba_cd_tests.sh
 	tests/run_ndis_tests.sh $(IMG)
