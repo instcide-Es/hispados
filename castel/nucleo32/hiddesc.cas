@@ -464,6 +464,24 @@ módulo Hiddesc
         devolver ent32(v)
     fin
 
+    ; (RATÓN-USB, 0.8.17) el ratón en el protocolo de arranque (USB HID,
+    ; apéndice B): botones, X e Y, un octeto cada uno, SIN identificador, y la
+    ; rueda (si la manda) en el cuarto. Desde cero: lo que se haya sacado
+    ; antes de su descriptor de informe (el identificador, la rueda en otro
+    ; sitio) no vale aquí. En la 0.8.16 se quedaba el identificador de los
+    ; receptores inalámbricos (ratón y teclado con Report ID, el HP Mini 5103
+    ; de la biblioteca): ningún informe era «del ratón» y la flecha no se movía
+    público función diseño_de_arranque(ref d: Diseño)
+        llenar(puntero(nat32(dirección(d))), tamaño(Diseño), 0)
+        d.ratón := cierto
+        d.n_botones := 3
+        d.botones_bit := 0
+        d.x_bit := 8
+        d.y_bit := 16
+        d.eje_bits := 8
+        d.largo := 3
+    fin
+
     ; un informe del ratón (p, n octetos, con su identificador si lo lleva):
     ; lo movido, los botones (bit 0 el izquierdo, 1 el derecho, 2 el del
     ; medio...) y la rueda. Falso si no es el del ratón o viene corto.

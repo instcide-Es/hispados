@@ -26,6 +26,12 @@
 #      colores uno a uno (el puntero de verdad, de ese color, sobre claro y
 #      sobre oscuro), los cuatro tamaños, para zurdos; se pone al momento,
 #      se guarda en PUNTERO.INI y vale al arrancar otra vez.
+#   4. (RATÓN-USB, 0.8.17) el ratón USB de un receptor inalámbrico (el del HP
+#      Mini 5103 de la biblioteca, que en la 0.8.16 no movía la flecha): de
+#      baja velocidad, por las UHCI compañeras de un EHCI (como el NM10), con
+#      identificadores en su descriptor de informe y en el protocolo de
+#      arranque; y el mismo sin protocolo de arranque (por su descriptor), en
+#      una UHCI sola (tests/tools/usbmando.py, por el usb-redir de QEMU).
 
 parte_punteros() {
 echo "== Hispa-Pentium: los punteros del ratón (formas, tamaños, colores, para zurdos, localizar, el rastro; el Panel > Ratón > Puntero) (PUNTEROS) =="
@@ -182,4 +188,41 @@ mira "y al arrancar otra vez, lo guardado" "^puntero: juego 0, tamaño 3, color 
 quejas $X/p.sal $X/q.sal
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 G=$P/graf
+raton_usb $X
+}
+
+# ---- 4. (RATÓN-USB) el ratón del receptor inalámbrico ----
+# raton_usb CARPETA (con SEMILLA.BIN)
+raton_usb() {
+local X=$1 n perfil qm mp
+for n in comp sola; do
+  case $n in
+    comp) perfil=receptor; qm="-device ich9-usb-ehci1,id=u -device ich9-usb-uhci1,masterbus=u.0,firstport=0 -device ich9-usb-uhci2,masterbus=u.0,firstport=2" ;;
+    sola) perfil=receptor0; qm="-device piix3-usb-uhci,id=u" ;;
+  esac
+  rm -f $X/redir$n $X/vivo$n
+  # (el PID exacto de usbmando.py, el que se lanza aquí: se para ese y nada más)
+  USBMANDO_VE=$X/vivo$n USBMANDO_VEL=0 python3 -I $AQUI/../tests/tools/usbmando.py $X/redir$n $perfil \
+    espera "teclados, 1 rat" wait 1 raton 5 -5 1 wait .3 raton -1 1 2 wait .3 raton 3 4 0 wait .3 > $X/raton$n.mlog 2>&1 &
+  mp=$!
+  SERIE_VIVA=$X/vivo$n MODULOS= MAQUINA=pc,i8042=off ARRANQUE=registro \
+    QEMU_MAS="$qm -chardev socket,id=rd,path=$X/redir$n,server=on,wait=off -device usb-redir,chardev=rd,bus=u.0" \
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 teclados, 1 rat" ":pausa 3" apagar > $X/raton$n.sal 2>&1
+  [ "$mp" -gt 1 ] && kill "$mp" 2> /dev/null
+  wait "$mp" 2> /dev/null
+  tr -d '\r' < $X/raton$n.sal > $X/raton$n.txt
+  S=$X/raton$n.txt
+  if [ $n = comp ]; then
+    mira "(RATÓN-USB) el receptor de un ratón inalámbrico (baja velocidad, por la UHCI compañera de un EHCI, como el NM10 del HP Mini 5103): ratón de arranque con identificadores en su descriptor; sus informes de 3 octetos mueven la flecha y pulsan (en la 0.8.16, ninguno era «del ratón»)" \
+      "(UHCI); ratón$" "^usb: aparato [0-9]*, interfaz 0: HID, subclase 1, protocolo 2" \
+      "^usb: el ratón (aparato [0-9]*) se mueve: x 5, y -5, botones 1, rueda 0$" "^usb: el ratón (aparato [0-9]*) se mueve: x -1, y 1, botones 2, rueda 0$" \
+      "^usb: el ratón (aparato [0-9]*) se mueve: x 3, y 4, botones 0, rueda 0$"
+  else
+    mira "(RATÓN-USB) el mismo receptor sin protocolo de arranque (subclase 0, protocolo 0), en una UHCI sola: no es un mando; va por su descriptor (el informe 2, X e Y de 12 bits)" \
+      "^usb: ratón sin protocolo de arranque (aparato [0-9]*): va por su descriptor de informe$" \
+      "^usb: el ratón (aparato [0-9]*) se mueve: x 5, y -5, botones 1, rueda 0$" "^usb: el ratón (aparato [0-9]*) se mueve: x 3, y 4, botones 0, rueda 0$"
+  fi
+  if ! grep -aq "no es el suyo\|no se entiende\|mando de juegos\|excepción\|\*\*\*" $S; then ok "(RATÓN-USB, $perfil) ningún informe se pierde, no se toma por mando y el núcleo no se queja"
+  else ko "(RATÓN-USB, $perfil): $(grep -a "no es el suyo\|no se entiende\|mando de juegos\|excepción\|\*\*\*" $S | head -2 | tr '\n' ' ')"; fi
+done
 }

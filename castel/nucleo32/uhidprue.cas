@@ -11,6 +11,7 @@
 ;    i HH HH ...        un informe de entrada (con su identificador): lo que da como ratón
 ;    t HH HH ...        (TÁCTIL) un informe de la pantalla táctil: si se toca y dónde
 ;    h HH HH ...        un descriptor HID de HID sobre I2C (30 octetos): si vale
+;    a                  (RATÓN-USB) el ratón con el protocolo de arranque (lo de usbhid.cas)
 ;    m                  la escritura que pone el modo de entrada a 0 (ratón)
 ;    o REG OP TIPO ID   (decimal) la orden que se manda
 ;    -                  se empieza otro descriptor
@@ -276,6 +277,13 @@ módulo UHidprue
             sino si c = 'h' entonces
                 octetos(1)
                 hid()
+            sino si c = 'a' entonces
+                ; (RATÓN-USB) lo que hace usbhid.cas con un ratón de arranque
+                ; (subclase 1, protocolo 2) después de mirar su descriptor
+                ; (prepara_ptp): el diseño del protocolo de arranque
+                si no analizado entonces enseña() fin
+                diseño_de_arranque(dis)
+                escribir("arranque: el ratón con el protocolo de arranque\n")
             sino si c = 'm' entonces
                 modo()
             sino si c = 'o' entonces
