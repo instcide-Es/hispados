@@ -5637,6 +5637,34 @@ llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
 
 **Seguridad del Bluetooth** (02/12, de la auditoría del 02/12: un CRÍTICO y un ALTO): un aparato emparejado por BLE ya no se acepta por BR/EDR (no tiene clave de enlace de BR/EDR), y el SMP solo admite las claves del aparato en el reparto, ya cifrado y tras la confirmación; con prueba en `tests/bt`. Sube bluetoot 0.3.
 
+**Los arreglos de la auditoría del 02/12** (ramas `seg-pentium-0817-2` y
+`seg-apps-pentium`, juntadas en `pentium-0817`):
+
+- PAQUETES: la cabecera del paquete que se instala tiene que ser la misma
+  que la del archivo cuya suma firmada se acaba de comprobar (antes, un
+  .HPQ cambiado entre la comprobación y la instalación podía colarse).
+- NTFS: el trozo de una unidad comprimida nunca pasa del búfer (una memoria
+  NTFS preparada podía escribir encima de las variables del núcleo).
+- La red: los datos que se contestan a un programa se copian de una vez,
+  sin interrupciones (si el programa se iba en medio, podían llegar a la
+  tarea siguiente).
+- El sonido (llamada 191): cada trozo se copia sin interrupciones y
+  mirando otra vez el canal (otro hilo podía cerrarlo en medio).
+- El escritorio: el renglón de «/BORRAR» y la ruta (lo que se suelta en la
+  papelera del dock) cabe entero (con una ruta larga se salía).
+- El Wi-Fi: un mensaje de grupo antes de tener la clave de la conexión se
+  descarta; el MIC se compara en tiempo constante; con cuentas, el
+  firmware solo se carga de las carpetas del sistema.
+- El Navegador: la caché de guiones va por su CONTENIDO, no por su
+  dirección (`w32/surf` y `w32/navega`): un guion de otra web ya no corre
+  con el origen de la que se visita.
+- El Correo: lo que se descodifica con uudecode cabe siempre en lo que se
+  reserva (`correo/mime.c`; antes se salía con solo abrir el correo).
+
+Suben base y wifi 0.8.17, paquetes 1.9.4, red 0.8.17.1 y correo 1.0.5 (ya
+subían en la 0.8.17) y navega 0.2.6. Con ellos va también el ratón USB
+inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
