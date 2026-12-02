@@ -447,12 +447,15 @@ int http_get(const char *url, u8 **cuerpo, u32 *largo, u32 max, int solo_https, 
 			quiere = total - n;
 		} else
 			quiere = 4096;
-		if (n + quiere > max) {
+		/* (auditoría 02/12/2026, ALTO) sin sumar: con un trozo «chunked» de
+		 * casi 4 GB, n + quiere daba la vuelta, pasaba y se escribía sin
+		 * tope en el búfer (n <= max siempre) */
+		if (quiere > max - n) {
 			if (error)
 				snprintf(error, (size_t)cabe, "Es demasiado grande.");
 			goto mal2;
 		}
-		if (n + quiere > aloja) {
+		if (quiere > aloja - n) {
 			u32 m = aloja * 2 > n + quiere ? aloja * 2 : n + quiere;
 			u8 *q;
 
