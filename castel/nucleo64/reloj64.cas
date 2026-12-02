@@ -78,6 +78,23 @@ módulo Reloj64
     ; [0.15] ¿las tres medidas del arranque casi coinciden (un 0,2 %)? ¿y la de
     ; KVM se iba más de un 0,5 % de ellas (y vale la medida)?
     público variable tsc_medida_fiable, tsc_kvm_mal: bool
+    ; [0.15] La frecuencia del TSC, afinada contra el HPET mientras el equipo
+    ; está en marcha (en las máquinas virtuales: KVM y QEMU sin KVM). La medida
+    ; del arranque (150 ms) y la que dice KVM pueden irse: en el E14 (WSL2),
+    ; tras dormirse el anfitrión, KVM decía 2.611 MHz, el arranque medía 2.678
+    ; y el TSC iba a 2.660 contra el HPET (el reloj del anfitrión): la hora se
+    ; iba un 0,7 % (25 s por hora). afina_tsc (desde el hilo «tsc» de Hora64,
+    ; cada 30 s) mide el TSC contra el contador de 64 bits del HPET desde la
+    ; vez anterior y, si se ha ido más de 20 millonésimas, cambia la
+    ; frecuencia sin saltos (ns0 y tsc0, a lo de ahora). reloj_sec: impar
+    ; mientras se cambian ns0, tsc0 y tsc_mult (ahora_ns lo vuelve a leer).
+    ; «tsc=sinafinar»: como antes.
+    público variable tsc_sin_afinar: bool
+    público variable tsc_prueba_mal: bool       ; «prueba=tscmal»: la del arranque, un 1 % de más (para ver que se afina)
+    público variable tsc_afinados: nat64        ; cuántas veces se ha cambiado
+    público variable tsc_hz_arranque: nat64     ; la del arranque (para decirlo)
+    variable reloj_sec: nat64
+    variable af_tsc, af_hpet: nat64             ; la muestra anterior (af_tsc = 0: ninguna)
     público variable tcg_hay: bool              ; ¿es QEMU sin KVM (TCG: «TCGTCGTCGTCG»)?
     público constante TSC_TCG = 5               ; el de QEMU sin KVM
     público constante TSC_PV = 4                ; KVM sin el TSC estable: su reloj (pvclock)
@@ -205,7 +222,7 @@ módulo Reloj64
     fin
 
     público función ahora_ns(): nat64
-        variable t, u: nat64
+        variable t, u, s: nat64
         variable cp: puntero a Cpu
         si con_pv entonces
             t := lee_pv() + pv_desfase
@@ -219,16 +236,23 @@ módulo Reloj64
             fin
         fin
         si con_tsc entonces
-            t := tsc()
-            ; ([0.13.3] prueba=tscdesfase: el TSC de un procesador, por detrás)
-            si prueba_desfase_cpu <> 0 entonces
-                cp := yo()
-                si cp.número + 1 = prueba_desfase_cpu entonces t := t - prueba_desfase_tsc fin
+            ; ([0.15] reloj_sec: si afina_tsc los está cambiando, otra vez)
+            mientras cierto hacer
+                s := reloj_sec
+                si s yb 1 = 0 entonces
+                    t := tsc()
+                    ; ([0.13.3] prueba=tscdesfase: el TSC de un procesador, por detrás)
+                    si prueba_desfase_cpu <> 0 entonces
+                        cp := yo()
+                        si cp.número + 1 = prueba_desfase_cpu entonces t := t - prueba_desfase_tsc fin
+                    fin
+                    ; (un procesador que lo lea un poco por detrás del que lo puso: el
+                    ; mismo instante; la prueba de Smp64 dice que no pasa)
+                    si t <= tsc0 entonces u := ns0 sino u := ns0 + tsc_a_ns(t - tsc0) fin
+                    si reloj_sec = s entonces devolver u fin
+                fin
+                pausa()
             fin
-            ; (un procesador que lo lea un poco por detrás del que lo puso: el
-            ; mismo instante; la prueba de Smp64 dice que no pasa)
-            si t <= tsc0 entonces devolver ns0 fin
-            devolver ns0 + tsc_a_ns(t - tsc0)
         fin
         devolver de_siempre() + sin_tsc_desfase
     fin
@@ -410,6 +434,69 @@ módulo Reloj64
         restaura(b)
     fin
 
+    ; [0.15] (el hilo «tsc» de Hora64, cada 30 s) la frecuencia del TSC
+    ; contra el HPET desde la vez anterior; cierto si la ha cambiado. Solo
+    ; con el TSC de reloj, el HPET de 64 bits y en una máquina virtual (en un
+    ; equipo de verdad, el TSC invariante es mejor cuarzo que el del HPET).
+    público función afina_tsc(): bool
+        variable b, t, h, ta, tb, hh, mejor, dh, nuevo, n, dif: nat64
+        variable i: nat32
+        si tsc_sin_afinar o no con_tsc o con_pv o fuente <> HPET o no hpet_64 o tsc_hz = 0 entonces devolver falso fin
+        si no kvm_hay y no tcg_hay entonces devolver falso fin
+        ; el TSC antes y después de leer el HPET (la vez que menos hay entre los dos)
+        b := sin_ints()
+        mejor := 0xFFFFFFFFFFFFFFFF
+        t := 0
+        h := 0
+        i := 0
+        mientras i < 8 hacer
+            ta := tsc()
+            hh := m64(hpet + 0xF0)
+            tb := tsc()
+            si tb > ta y tb - ta < mejor entonces
+                mejor := tb - ta
+                t := ta + (tb - ta) div 2
+                h := hh
+            fin
+            i := i + 1
+        fin
+        restaura(b)
+        si t = 0 entonces devolver falso fin
+        si af_tsc = 0 o t <= af_tsc o h <= af_hpet entonces
+            af_tsc := t
+            af_hpet := h
+            devolver falso
+        fin
+        dh := muldiv(h - af_hpet, hpet_periodo, 1000000)       ; ns del HPET desde la anterior
+        si dh < 4000000000 entonces devolver falso fin          ; (menos de 4 s: aún no)
+        nuevo := muldiv(t - af_tsc, 1000000000, dh)
+        af_tsc := t
+        af_hpet := h
+        ; (más de un 5 % no es el TSC que se va: algo raro; no se toca)
+        si nuevo < tsc_hz - tsc_hz div 20 o nuevo > tsc_hz + tsc_hz div 20 entonces devolver falso fin
+        si nuevo > tsc_hz entonces dif := nuevo - tsc_hz sino dif := tsc_hz - nuevo fin
+        si dif * 50000 <= tsc_hz entonces devolver falso fin       ; (20 millonésimas o menos)
+        ; sin saltos: ns0 y tsc0, a lo de ahora con la frecuencia de antes
+        b := sin_ints()
+        t := tsc()
+        si t <= tsc0 entonces n := ns0 sino n := ns0 + tsc_a_ns(t - tsc0) fin
+        reloj_sec := reloj_sec + 1
+        ensamblador
+            db 0x0F, 0xAE, 0xF0         ; mfence
+        fin
+        tsc_mult := muldiv(1000000000, nat64(1) << 32, nuevo)
+        tsc_hz := nuevo
+        ns0 := n
+        tsc0 := t
+        ensamblador
+            db 0x0F, 0xAE, 0xF0         ; mfence
+        fin
+        reloj_sec := reloj_sec + 1
+        restaura(b)
+        tsc_afinados := tsc_afinados + 1
+        devolver cierto
+    fin
+
     ; [etapa 11 a] (Suspende64, sin interrupciones) de vuelta de S3: el TSC, el
     ; HPET y el reloj de ACPI han vuelto a empezar; el monótono sigue en
     ; «antes» (lo dormido no cuenta, como CLOCK_MONOTONIC de Linux)
@@ -426,6 +513,7 @@ módulo Reloj64
         sino si con_tsc entonces
             ns0 := antes
             tsc0 := tsc()
+            af_tsc := 0                 ; [0.15] el HPET ha vuelto a empezar: otra muestra
         sino
             ; (con el HPET o el de ACPI: la cuenta sigue sumando desde donde iba)
         fin
@@ -497,6 +585,8 @@ módulo Reloj64
                 tsc_hz := tsc_hz_kvm
             fin
         fin
+        si tsc_prueba_mal entonces tsc_hz := tsc_hz + tsc_hz div 100 fin
+        tsc_hz_arranque := tsc_hz
         tsc_vale := TSC_NO
         si tsc_hz > 0 y no tsc_prohibido entonces
             si tsc_invariante entonces tsc_vale := TSC_INVARIANTE

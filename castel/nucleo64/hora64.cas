@@ -517,6 +517,35 @@ módulo Hora64
         fin
     fin
 
+    ; ---- [0.15] el hilo «tsc»: la frecuencia del TSC, afinada contra el HPET ----
+    ; (Reloj64.afina_tsc: en las máquinas virtuales). A los 2 s la primera
+    ; muestra, a los 7 la primera cuenta y luego cada 30 s. El vDSO, al día
+    ; cada vez que cambia. Con «hora=traza», lo dice por el puerto serie (sin
+    ; ella no: una línea a destiempo podría partir la de otro).
+    función hilo_tsc(nada: nat64)
+        variable b: nat64
+        duerme_ms(2000)
+        afina_tsc()
+        duerme_ms(5000)
+        mientras cierto hacer
+            si afina_tsc() entonces
+                b := toma(dirección(hora_cerrojo))
+                vdso_al_día(nat64(desfase))
+                suelta(dirección(hora_cerrojo), b)
+                si traza_hora entonces
+                    escribir("Reloj: el TSC, afinado contra el HPET: ", tsc_hz div 1000, " kHz (al arrancar, ", tsc_hz_arranque div 1000, " kHz)\n")
+                fin
+            fin
+            duerme_ms(30000)
+        fin
+    fin
+
+    ; (Hispa64, con los hilos en marcha) el hilo «tsc», si hace falta
+    público función prepara_hilo_tsc()
+        si tsc_sin_afinar o fuente <> HPET o no hpet_64 o (no kvm_hay y no tcg_hay) entonces devolver fin
+        si crea(nat64(dirección(hilo_tsc)), 0, "tsc", NORMAL, CUALQUIERA) = nulo entonces escribir("Reloj: el hilo «tsc» no se puede crear\n") fin
+    fin
+
     ; (Hispa64, con los hilos en marcha) el hilo «hora»; sin CMOS, nada
     público función prepara_hilo_hora()
         si hora_vieja o hilo_hora_va o no hay_cmos() entonces devolver fin

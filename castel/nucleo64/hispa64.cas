@@ -1266,6 +1266,7 @@ módulo Hispa64
         Hora64.traza_hora := tiene("hora=traza")
         Hora64.hora_vieja := tiene("hora=vieja")
         si tic_va y va entonces prepara_hilo_hora() fin
+        si tic_va y va entonces prepara_hilo_tsc() fin            ; [0.15] la frecuencia del TSC, afinada contra el HPET
     fin
 
     función etapa9()
@@ -1796,6 +1797,8 @@ módulo Hispa64
         tsc_prohibido := tiene("reloj=hpet")              ; [etapa 10 f]
         tsc_forzado := tiene("reloj=tsc")
         tsc_medido := tiene("tsc=medido")                 ; [0.14.1] la frecuencia del TSC, la medida aunque KVM diga la suya
+        tsc_prueba_mal := tiene("prueba=tscmal")          ; [0.15] (para ver el afinado)
+        tsc_sin_afinar := tiene("tsc=sinafinar")          ; [0.15] sin afinarla contra el HPET mientras está en marcha (como antes)
         prepara_reloj()
         cuenta_reloj()
         c := yo()

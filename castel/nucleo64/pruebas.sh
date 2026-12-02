@@ -2475,6 +2475,23 @@ if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
     ok "[0.14.1] la hora al suspender (UEFI, KVM, 4 procesadores): 10 suspensiones seguidas (de 0,3 a 7,9 s dormido); de una a otra la hora se va $(h3 "$T/horas3.txt" peor_ms) ms como mucho y de la primera a la última, $(h3 "$T/horas3.txt" total_ms) ms (el hilo «hora»: el CMOS + D en el borde del segundo); con «hora=vieja» (sumar los segundos enteros), hasta $(h3 "$T/horas3v.txt" peor_ms) ms de una a otra"
   else ko "[0.14.1] la hora se va al suspender: $(grep '^HORAS3 ' "$T/horas3.txt" | tail -1 | cut -c1-300) | con hora=vieja: $(grep '^HORAS3 ' "$T/horas3v.txt" | tail -1 | cut -c1-200)"; fi
 fi
+# ---- [0.15] la frecuencia del TSC, afinada contra el HPET (docs/64/HISPA-64.md, sección 55) ----
+# Con «prueba=tscmal» la del arranque va un 1 % de más (la hora iría un 1 %
+# atrasada, como en el E14 tras dormirse el anfitrión: un 0,7 %); el hilo
+# «tsc» la mide contra el HPET (a los 7 s y cada 30) y la deja en la de verdad
+# («hora=traza»: lo dice por el puerto serie). 50 s con KVM y 2 procesadores.
+if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
+  python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import aguante; aguante.prepara_imagen(sys.argv[2], sys.argv[3], sys.argv[4])" "$AQUI/aguante" "$T/us3/hispa64.img" "$T/tscmal.img" "sinred hora=traza prueba=tscmal" > /dev/null 2>&1
+  cp $OVMF_V "$T/varstsc.fd"; rm -f "$T/tscmal.txt"
+  timeout 50 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varstsc.fd" \
+    -drive file="$T/tscmal.img",format=raw,if=none,id=b0 -device ide-hd,drive=b0,bus=ide.0 $DBG -display none -serial file:"$T/tscmal.txt" -no-reboot -nic none > /dev/null 2>&1
+  rm -f "$T/tscmal.img"
+  l=$(serie "$T/tscmal.txt" | grep "^Reloj: el TSC, afinado contra el HPET: [0-9]* kHz (al arrancar, [0-9]* kHz)$" | tail -1)
+  x=$(sed 's/.*HPET: \([0-9]*\) kHz.*/\1/' <<< "$l"); y=$(sed 's/.*arrancar, \([0-9]*\) kHz.*/\1/' <<< "$l")
+  if [ -n "$l" ] && [ $(( (y * 100 / 101 - x) * (y * 100 / 101 - x) )) -lt $(( (x / 1000) * (x / 1000) )) ]; then
+    ok "[0.15] la frecuencia del TSC, afinada contra el HPET (KVM, «prueba=tscmal»: la del arranque, un 1 % de más): $y kHz al arrancar, $x kHz afinada ($(serie "$T/tscmal.txt" | grep -c '^Reloj: el TSC, afinado') cambios en 50 s)"
+  else ko "[0.15] la frecuencia del TSC no se afina contra el HPET: «$l» $(serie "$T/tscmal.txt" | grep -E '^  TSC:|parado' | head -2 | paste -sd '|')"; fi
+fi
 # ---- [0.14.1] la tormenta de procesos, hilos y descriptores (docs/64/HISPA-64.md, sección 53) ----
 # Con la misma imagen y otra línea («tormenta=N»: MTORMENTA y nada más), con
 # KVM y 4 procesadores: seis hilos de un proceso que a la vez hacen
