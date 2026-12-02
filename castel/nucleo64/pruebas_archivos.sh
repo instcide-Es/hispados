@@ -45,7 +45,7 @@ arranca_a() {   # (QEMU con los dos discos y la memoria sin enchufar)
     -drive if=none,id=u1,format=raw,file="$EA/usb.img" \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -device intel-hda -device hda-output,audiodev=sa -audiodev none,id=sa \
     -display none -serial file:"$SA" \
-    -monitor unix:"$MA",server,nowait -qmp unix:"$QA",server,nowait $DBG -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$MA",server,nowait -qmp unix:"$QA",server,nowait $DBG -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   qa=$!
 }
 esperaa() { local i; for i in $(seq 1 $(( $2 * 5 ))); do serie "$SA" | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }

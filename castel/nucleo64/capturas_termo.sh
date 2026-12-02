@@ -37,7 +37,7 @@ arranca() {
     -drive file="$W/sata.img",format=raw,if=none,id=d1,snapshot=on -device ide-hd,drive=d1,bus=ide.1,model=TERMO-SATA \
     -drive file="$W/nvme.img",format=raw,if=none,id=d2,snapshot=on -device nvme,drive=d2,serial=TERMO1 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$W/s.txt" \
-    -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   Q=$!
   espera "^/.*> " 300
   sleep 1

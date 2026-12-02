@@ -169,7 +169,7 @@ class Qemu:
              # (el reloj de tiempo real de QEMU, con el monótono del anfitrión: la
              # hora del anfitrión salta a veces —WSL2—, y el CMOS del invitado
              # saltaba con ella: la prueba lo contaba como deriva de Hispa-64)
-             '-rtc', 'base=localtime,clock=rt']
+             '-rtc', 'base=utc,clock=rt']
         if kvm and os.path.exists('/dev/kvm'):
             a[1:1] = ['-enable-kvm', '-cpu', 'host']
         if s3:

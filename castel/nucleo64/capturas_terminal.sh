@@ -42,7 +42,7 @@ vuelta() {   # TEMA
   timeout 600 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$SE" \
-    -monitor unix:"$M",server,nowait -qmp unix:"$Q",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$M",server,nowait -qmp unix:"$Q",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   q=$!
   espera() { for i in $(seq 1 $(( $2 * 5 ))); do serie "$SE" | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
   teclas() { python3 -I "$AQUI/programas/teclas.py" "$M" "$@" 2> /dev/null; sleep 0.4; }

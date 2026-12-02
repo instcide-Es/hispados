@@ -71,7 +71,7 @@ arranca() {   # TEMA: arranca Hispa-64 y hace todo; deja los pantallazos
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -drive file="$W/ca.img",format=raw,if=none,id=d1,snapshot=on -device ide-hd,drive=d1,bus=ide.1 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$se" \
-    -monitor unix:"$m",server,nowait -qmp unix:"$q",server,nowait -no-reboot -nic user,model=e1000 -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$m",server,nowait -qmp unix:"$q",server,nowait -no-reboot -nic user,model=e1000 -rtc base=utc > /dev/null 2>&1 &
   QPID=$!
   espera() { for i in $(seq 1 $(( $2 * 5 * F ))); do serie "$se" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }
   teclas() { python3 -I "$N64/programas/teclas.py" "$m" "$@" 2> /dev/null; sleep 0.3; }
@@ -126,7 +126,7 @@ agenda() {   # TEMA
   timeout $(( 600 * F )) qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$se" \
-    -monitor unix:"$m",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$m",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   QPID=$!
   espera() { for i in $(seq 1 $(( $2 * 5 * F ))); do serie "$se" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }
   teclas() { python3 -I "$N64/programas/teclas.py" "$m" "$@" 2> /dev/null; sleep 0.3; }

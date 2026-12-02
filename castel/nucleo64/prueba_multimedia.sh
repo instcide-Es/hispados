@@ -55,7 +55,7 @@ arranca() {   # graba el sonido en W/son.wav
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -drive file="$W/fat.img",format=raw,if=none,id=d1,snapshot=on -device ide-hd,drive=d1,bus=ide.1 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -audiodev wav,id=snd0,path="$W/son.wav",out.frequency=48000 -device intel-hda -device hda-output,audiodev=snd0 \
-    -display none -serial file:"$S" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -display none -serial file:"$S" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   QG=$!
 }
 para() { kill -- -"$QG" 2> /dev/null; wait "$QG" 2> /dev/null; }

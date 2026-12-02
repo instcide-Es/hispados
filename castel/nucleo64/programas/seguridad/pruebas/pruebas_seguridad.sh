@@ -66,7 +66,7 @@ SEGURIDAD
 PRB
   # shellcheck disable=SC2086
   (cd "$W" && timeout 400 qemu-system-x86_64 $KV -kernel "$T/HISPA64.BIN" -initrd "$(mods "$W/RED.PRB" $PROGS)" -append "apagar sinmusl" \
-    -display none -serial file:"$W/nucleo.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=localtime -nic none > /dev/null 2>&1); c=$?
+    -display none -serial file:"$W/nucleo.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=utc -nic none > /dev/null 2>&1); c=$?
   v=$(serie "$W/nucleo.txt")
   for q in tun cortafuegos escudo; do
     if grep -q "^MSEG $q: todo bien (" <<< "$v"; then ok "[núcleo] $(grep "^MSEG $q: todo bien" <<< "$v")"
@@ -124,7 +124,7 @@ while True:
 sys.exit(0 if r == d else 1)" "$2" 2> /dev/null && { echo bien > "$3"; break; }; sleep 1; done' _ "$W/cf.txt" $((B + 0)) "$W/cf.eco"
   # shellcheck disable=SC2086
   (cd "$W" && timeout 400 qemu-system-x86_64 $KV -kernel "$T/HISPA64.BIN" -initrd "$(mods "$W/RED.PRB" $PROGS)" -append "apagar sinmusl" \
-    -display none -serial file:"$W/cf.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=localtime \
+    -display none -serial file:"$W/cf.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=utc \
     -nic user,model=e1000,hostfwd=udp:127.0.0.1:$((B + 2))-:7002,hostfwd=udp:127.0.0.1:$((B + 3))-:7003,hostfwd=tcp:127.0.0.1:$((B + 0))-:7000 > /dev/null 2>&1); c=$?
   para_grupos
   v=$(serie "$W/cf.txt")
@@ -174,7 +174,7 @@ PRB
       sleep 1; { echo "=== ping"; ip netns exec "$1" ping -c 3 -W 2 10.9.0.2; echo "=== wg"; ip netns exec "$1" wg show wg0; } > "$2" 2>&1' _ $ESP "$D/fuera.txt"
     # shellcheck disable=SC2086
     (cd "$D" && ip netns exec $ESP timeout 400 qemu-system-x86_64 $KV -kernel "$T/HISPA64.BIN" -initrd "$(mods "$D/RED.PRB" "$D/WG0.CNF" $PROGS)" \
-      -append "apagar sinmusl cortafuegos" -display none -serial file:"$D/q.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=localtime \
+      -append "apagar sinmusl cortafuegos" -display none -serial file:"$D/q.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=utc \
       -nic user,model=e1000 > /dev/null 2>&1); c=$?
     sleep 2
     para_grupos
@@ -279,7 +279,7 @@ PRB
       echo "=== nodos"; ip netns exec "$2" "$3" -c "$4/hs.yaml" nodes list' _ "$D/q.txt" $ESP "$HS" "$D" > /dev/null
     # shellcheck disable=SC2086
     (cd "$D" && ip netns exec $ESP timeout 500 qemu-system-x86_64 $KV -kernel "$T/HISPA64.BIN" -initrd "$(mods "$D/RED.PRB" "$D/CA.PEM" $PROGS)" \
-      -append "apagar sinmusl cortafuegos" -display none -serial file:"$D/q.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=localtime \
+      -append "apagar sinmusl cortafuegos" -display none -serial file:"$D/q.txt" -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 -rtc base=utc \
       -nic user,model=e1000 > /dev/null 2>&1); c=$?
     ip netns exec $ESP "$HS" -c "$D/hs.yaml" nodes list > "$D/nodos.txt" 2>&1
     para_grupos

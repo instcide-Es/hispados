@@ -43,7 +43,7 @@ KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 setsid timeout 1500 qemu-system-x86_64 $KVM -machine q35 -m 3072 -smp 4 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
   -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
   -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$SN" \
-  -monitor unix:"$MN",server,nowait -qmp unix:"$QN",server,nowait -no-reboot -nic user,model=e1000 -rtc base=localtime > /dev/null 2>&1 &
+  -monitor unix:"$MN",server,nowait -qmp unix:"$QN",server,nowait -no-reboot -nic user,model=e1000 -rtc base=utc > /dev/null 2>&1 &
 Q=$!
 trap '[ -n "$Q" ] && kill -- -"$Q" 2> /dev/null' EXIT
 espera() { local i; for i in $(seq 1 $(( $2 * 5 ))); do serie "$SN" | grep -q -- "$1" && return 0; sleep 0.2; done; echo "  (no llega «$1»)"; return 1; }

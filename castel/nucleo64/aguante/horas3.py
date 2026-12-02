@@ -89,7 +89,7 @@ def main():
          '-drive', f'file={img},format=raw,if=none,id=d0', '-device', 'ide-hd,drive=d0,bus=ide.0',
          '-device', 'qemu-xhci,id=xhci', '-device', 'usb-kbd,bus=xhci.0', '-device', 'usb-tablet,bus=xhci.0',
          '-display', 'none', '-serial', f'file:{serie}', '-qmp', f'unix:{qmps},server,nowait', '-no-reboot', '-nic', 'none',
-         '-rtc', 'base=localtime,clock=rt']
+         '-rtc', 'base=utc,clock=rt']
     if os.path.exists('/dev/kvm'):
         q[1:1] = ['-enable-kvm', '-cpu', 'host']
     p = subprocess.Popen(q, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

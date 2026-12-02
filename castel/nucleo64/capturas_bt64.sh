@@ -50,7 +50,7 @@ foto() {   # ARGUMENTOS NOMBRE CÓDIGO(1: pedir el código)
   setsid timeout 400 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -chardev socket,id=bt,host=127.0.0.1,port=$pu -device usb-redir,chardev=bt,bus=xhci.0 \
-    -display none -serial file:"$W/s.txt" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -display none -serial file:"$W/s.txt" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   gq=$!
   espera "^/.*> " 240 && espera "^bt: Listo: encendido" 60 && sleep 1
   python3 -I "$AQUI/programas/teclas.py" "$W/m.sock" "VENTANAS BLUETOOTH=--dice$arg{intro}" 2> /dev/null

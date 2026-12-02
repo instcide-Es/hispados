@@ -389,7 +389,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.1 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.2 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -430,7 +430,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.1 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.2 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -501,7 +501,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.15.1 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.15.2 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -1273,7 +1273,7 @@ con_interprete() {   # SALIDA TEXTO [opciones de QEMU]: «apagar sinpruebas escr
   local s=$1 x=$2 q c; shift 2
   rm -f "$s" "$T/mon7.sock"
   timeout 180 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$MODS" -append "${LINEA7:-apagar sinpruebas escribir ordenes}" -display none -serial file:"$s" \
-    -monitor unix:"$T/mon7.sock",server,nowait $DBG -no-reboot -nic none -m 256 -machine q35 -smp 4 -rtc base=localtime "$@" > /dev/null 2>&1 &
+    -monitor unix:"$T/mon7.sock",server,nowait $DBG -no-reboot -nic none -m 256 -machine q35 -smp 4 -rtc base=utc "$@" > /dev/null 2>&1 &
   q=$!
   for _ in $(seq 1 300); do grep -q "^/> " "$s" 2> /dev/null && break; sleep 0.2; done
   manda_teclas --serie "$s" "$T/mon7.sock" "$x"
@@ -1301,7 +1301,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.15.1, etapa 13 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.15.2, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1365,7 +1365,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.15.1 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.15.2 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -1572,7 +1572,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     -drive file="$T/e8fat.img",format=raw,if=none,id=d1 -device ide-hd,drive=d1,bus=ide.1 \
     -drive file="$T/e8exfat.img",format=raw,if=none,id=d2 -device ide-hd,drive=d2,bus=ide.2 \
     -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S8" \
-    -monitor unix:"$M8",server,nowait -qmp unix:"$Q8",server,nowait $DBG -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+    -monitor unix:"$M8",server,nowait -qmp unix:"$Q8",server,nowait $DBG -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   q=$!
   # [etapa 11 b] la hora de Madrid al empezar (el reloj de la barra tiene que dar esta o una de después)
   H8A=$(TZ=Europe/Madrid date +%s)
@@ -1732,7 +1732,7 @@ PY
   if nice bash "$AQUI/programas/accesorios/pruebas_accesorios.sh" "$T/accesorios64" > "$T/accesorios64.txt" 2>&1; then
     ok "[accesorios 64] en el anfitrión: $(tail -1 "$T/accesorios64.txt" | sed 's/^== //') (la Calculadora, el Reloj y su vigía, el Mapa de caracteres, el Bloc de notas con su recuperación, el Lector de PDF con los formularios)"
   else ko "[accesorios 64] en el anfitrión: $(grep 'MAL' "$T/accesorios64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/accesorios64.txt")"; fi
-  # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; el CMOS en hora local), no la UTC
+  # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; [0.15.2] el reloj de QEMU en UTC, como viene), no la UTC
   RB8=$(grep -o '^VENTANAS: la barra: el reloj, las [0-9][0-9]:[0-9][0-9]$' <<< "$V8" | head -1 | grep -o '[0-9:]*$')
   RV8=0
   if [ -n "$RB8" ]; then
@@ -1821,7 +1821,7 @@ while True:
 sys.exit(0 if r == d else 1)' "$((${PUERTO9:-17000} + n))" 2> /dev/null && { echo bien > "$s.eco"; break; }; sleep 1; done ) &
   local cli=$!
   (cd "$R9" && timeout 300 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m" -append "apagar sinmusl $l" -display none -serial file:"$s" \
-    -monitor none $DBG -no-reboot -m 512 -machine q35 -smp "$n" -rtc base="${RTC9:-localtime}" \
+    -monitor none $DBG -no-reboot -m 512 -machine q35 -smp "$n" -rtc base="${RTC9:-utc}" \
     $nicq > /dev/null 2>&1); local c=$?
   kill $cli 2> /dev/null; wait $cli 2> /dev/null
   return $c
@@ -1863,10 +1863,10 @@ if [ -n "$PH9" ] && [ -n "$PS9" ] && [ -f "$R9/CA.PEM" ]; then
     ok "etapa 10, TCP: lo desordenado (red=pierde), guardado en su sitio y juntado al llegar lo que faltaba: $(serie "$T/e9b.txt" | grep -o '[0-9]* trozos desordenados guardados y [0-9]* juntados' | tail -1), y las descargas, con su sha256"
   else ko "etapa 10, TCP no guarda lo desordenado: $(serie "$T/e9b.txt" | grep '^  TCP \[')"; fi
   if [ -n "$PD9" ]; then
-    red9 "$T/e9c.txt" virtio-net-pci 4 "ip=10.0.2.15/24,10.0.2.2,10.0.2.2 sindhcp" dns
+    RTC9=localtime red9 "$T/e9c.txt" virtio-net-pci 4 "ip=10.0.2.15/24,10.0.2.2,10.0.2.2 sindhcp cmos=local" dns
     red9_ok "$T/e9c.txt" "virtio-net, 4 procesadores, IP fija y DNS (el de prueba)" dns
   else
-    red9 "$T/e9c.txt" virtio-net-pci 4 ""
+    RTC9=localtime red9 "$T/e9c.txt" virtio-net-pci 4 "cmos=local"
     red9_ok "$T/e9c.txt" "virtio-net, 4 procesadores (sin el DNS de prueba: el puerto 53 no se deja)"
   fi
   red9 "$T/e9d.txt" rtl8139 8 "realtek=ensayo"
@@ -1934,11 +1934,18 @@ if [ -n "$PH9" ] && [ -n "$PS9" ] && [ -f "$R9/CA.PEM" ]; then
     else ko "etapa 10 c, IPv6 por la red no hace lo que debe: $(grep -E '^    IPv6|^MRED6|^  [a-z0-9]*6.prueba|^  ping de ICMPv6|^  HTTP por|^MCURL|^CURL6|^curl:|^Programa|MAL|parado|^Después de la red' <<< "$v" | cut -c1-140 | paste -sd '|' | cut -c1-1500)"; fi
   else ko "etapa 10 c, sin el servidor de HTTP por IPv6 (::1) en el anfitrión: $(head -2 "$R9/srv_http6.txt" 2> /dev/null | paste -sd ' ')"; fi
   # la zona: la hora local con cambio de horario, y el CMOS en UTC o en hora local
-  v=$(serie "$T/e9b.txt"); w=$(serie "$T/e9a.txt")
-  if grep -q "zona UTC (TZ=UTC0), el CMOS en UTC$" <<< "$v" && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en hora local$" <<< "$w" \
-     && grep -q "la hora: [0-9/]* [0-9:]* CE[S]*T (UTC+[12])" <<< "$w"; then
-    ok "etapa 9, la hora: $(grep -o 'la hora: .*' <<< "$w" | cut -d, -f1) (Europa/Madrid, con el CMOS en hora local), y en UTC con «cmos=utc zona=UTC»"
-  else ko "etapa 9, la hora y la zona no salen como deben: $(grep -o 'la hora: .*' <<< "$w") | $(grep -o 'la hora: .*' <<< "$v")"; fi
+  # [0.15.2] sin decir nada, en QEMU el CMOS se toma en UTC (e9a, «-rtc
+  # base=utc», lo de QEMU por omisión) y con «cmos=local», en hora local (e9c,
+  # «-rtc base=localtime»): en los dos, la hora de Madrid (la del anfitrión,
+  # que es el E14 o el VPS, en Europe/Madrid; un minuto arriba o abajo)
+  v=$(serie "$T/e9b.txt"); w=$(serie "$T/e9a.txt"); x=$(serie "$T/e9c.txt")
+  hm9() { grep -o 'la hora: [0-9/]* [0-9:]*' <<< "$1" | head -1 | grep -oE '[0-9]{2}:[0-9]{2}:[0-9]{2}$' | cut -c1-5; }
+  bien9() { local h; h=$(hm9 "$1"); [ -n "$h" ] && for d in -60 0 60 120 180 240 300 360 420; do [ "$(TZ=Europe/Madrid date -d "@$(( $(date +%s) - d ))" +%H:%M)" = "$h" ] && return 0; done; return 1; }
+  if grep -q "zona UTC (TZ=UTC0), el CMOS en UTC$" <<< "$v" && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en UTC (QEMU)$" <<< "$w" \
+     && grep -q "zona Europa/Madrid (TZ=CET-1CEST,M3.5.0,M10.5.0/3), el CMOS en hora local$" <<< "$x" \
+     && grep -q "la hora: [0-9/]* [0-9:]* CE[S]*T (UTC+[12])" <<< "$w" && bien9 "$w" && bien9 "$x"; then
+    ok "etapa 9, la hora: $(grep -o 'la hora: .*' <<< "$w" | cut -d, -f1) (Europa/Madrid; [0.15.2] QEMU con su reloj en UTC, sin decir nada) y $(hm9 "$x") con «cmos=local» y el reloj de QEMU en hora local: las dos, la de Madrid del anfitrión; y en UTC con «cmos=utc zona=UTC»"
+  else ko "etapa 9, la hora y la zona no salen como deben (anfitrión: $(TZ=Europe/Madrid date +%H:%M)): $(grep -o 'la hora: .*' <<< "$w") | $(grep -o 'la hora: .*' <<< "$x") | $(grep -o 'la hora: .*' <<< "$v")"; fi
 else
   ko "etapa 9: no se arrancan los servidores de prueba (servidores.py): $(cat "$R9"/srv_*.txt 2> /dev/null | head -3 | paste -sd ' ')"
 fi
@@ -2994,7 +3001,7 @@ if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no 
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.15.1; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.15.2; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
@@ -3243,7 +3250,7 @@ rm -f "$S13" "$M13" "$Q13"; cp $OVMF_V "$E13/vars.fd"
 timeout 400 qemu-system-x86_64 $KV13 -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
   -drive if=pflash,format=raw,file="$E13/vars.fd" -drive file="$E13/u/hispa64.img",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
   -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S13" \
-  -monitor unix:"$M13",server,nowait -qmp unix:"$Q13",server,nowait $DBG -no-reboot -nic none -rtc base=localtime > /dev/null 2>&1 &
+  -monitor unix:"$M13",server,nowait -qmp unix:"$Q13",server,nowait $DBG -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
 q13=$!
 espera13() { local i; for i in $(seq 1 $(( $2 * 5 ))); do serie "$S13" | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
 teclas13() { python3 -I "$AQUI/programas/teclas.py" "$M13" "$@" 2> /dev/null; sleep 0.3; }

@@ -102,7 +102,7 @@ for cpus in 4 1; do
   rm -f "$Q/s$cpus.txt"
   # shellcheck disable=SC2086
   (cd "$Q" && exec setsid timeout 600 qemu-system-x86_64 $KV -kernel "$NUC" -initrd "$SIM,$Q/RED.PRB,$Q/prog/MTERMO" -append "apagar sinmusl" \
-    -display none -serial file:"$Q/s$cpus.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=localtime -nic none \
+    -display none -serial file:"$Q/s$cpus.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=utc -nic none \
     -drive file="$Q/sata.img",format=raw,if=none,id=s0 -device ide-hd,drive=s0,bus=ide.0,model=TERMO-SATA \
     -drive file="$Q/nvme.img",format=raw,if=none,id=n0 -device nvme,drive=n0,serial=TERMO1) > /dev/null 2>&1 &
   q=$!; GRUPOS="$GRUPOS $q"

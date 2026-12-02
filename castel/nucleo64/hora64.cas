@@ -7,6 +7,12 @@
 ;   - Al arrancar se toma del CMOS. En los equipos con Windows el CMOS va en
 ;     la hora local; por eso, por omisión, **se toma como hora local** de la
 ;     zona («cmos=utc» en la línea del núcleo, si va en UTC, como en Linux).
+;     [0.15.2] Salvo en QEMU (con KVM o sin él: «KVMKVMKVM» o «TCGTCGTCGTCG»
+;     en el CPUID 0x40000000), cuyo reloj va en UTC si no se le dice otra
+;     cosa (como el de Linux): allí se toma como UTC, y la hora sale bien
+;     sin tocar nada. «cmos=local» lo toma como hora local en cualquier caso
+;     (QEMU con «-rtc base=localtime»). VirtualBox, VMware y Hyper-V lo
+;     llevan en la hora local, como el PC con Windows: van por omisión.
 ;   - La zona: «zona=Europa/Madrid» (la de por omisión), Atlántico/Canarias,
 ;     Europa/Lisboa, Europa/Londres, UTC (también con los nombres en inglés
 ;     de la base de datos de zonas), o una zona de POSIX tal cual
@@ -28,6 +34,7 @@ módulo Hora64
     público variable zona_tz: arreglo [64] de byte     ; la de POSIX (la variable TZ)
     público variable zona_nombre: arreglo [40] de byte
     público variable cmos_local: bool
+    público variable cmos_por_qemu: bool        ; [0.15.2] en UTC por ser QEMU (sin «cmos=utc» ni «cmos=local»)
     público variable puesta_veces: nat64        ; cuántas veces la han puesto (clock_settime)
     público variable cmos_quieto: bool          ; [etapa 10] «cmos=quieto»: no se escribe en el CMOS
     público variable cmos_escrito: nat64        ; cuántas veces se ha escrito
@@ -689,7 +696,9 @@ módulo Hora64
     fin
 
     ; al arrancar: la zona (el valor de «zona=», o vacío) y el CMOS
-    público función prepara_hora(nombre: puntero a byte, cmos_utc: bool, quieto: bool)
+    ; (cmos_utc: «cmos=utc»; cmos_loc: «cmos=local»; sin ninguno, la hora
+    ; local, salvo en QEMU, que va en UTC)
+    público función prepara_hora(nombre: puntero a byte, cmos_utc: bool, cmos_loc: bool, quieto: bool)
         variable t: puntero a byte
         variable c: ent64
         si nombre[0] = 0 entonces copia(dirección(zona_nombre[0]), "Europa/Madrid", 40) sino copia(dirección(zona_nombre[0]), nombre, 40) fin
@@ -700,7 +709,8 @@ módulo Hora64
             copia(dirección(zona_nombre[0]), "UTC (no se entiende la zona dada)", 40)
             lee_zona(dirección(zona_tz[0]))
         fin
-        cmos_local := no cmos_utc
+        cmos_por_qemu := no cmos_utc y no cmos_loc y (kvm_hay o tcg_hay)
+        cmos_local := no cmos_utc y no cmos_por_qemu
         cmos_quieto := quieto
         c := 0
         si hay_cmos() entonces c := cmos_utc_s() fin

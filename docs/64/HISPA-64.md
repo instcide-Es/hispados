@@ -11422,3 +11422,36 @@ en la prueba del reparto de la señal de MSENALES (la de la 0.15: espera la
 segunda señal sin plazo); repetida 6 veces aparte (3 con el núcleo de la 0.15
 y 3 con el de la 0.15.1, 8 procesadores y `-cpu max`), las 6 bien. Queda
 mirarla: no viene de estos arreglos.
+
+## 57. Hispa-64 0.15.2 (02/12/2026): seguridad y la hora en QEMU
+
+La 0.15.2 (rama `hispa64-0152`, sobre la 0.15.1 publicada, 166d79aa) junta
+lo que quedaba de la auditoría del 02/12/2026 y arregla la hora en QEMU.
+
+| | Dónde | Lo arreglado |
+|---|---|---|
+| 1 | `/dev/termo` y `/dev/energia` (`termo64.cas`, `disp64.cas`) | lo que se lee y se escribe va entero, de una vez (sin mezclas entre dos programas a la vez) |
+| 2 | los sockets de AF_UNIX (`unix64.cas`) | las credenciales llevan el uid y el gid efectivos; al soltar sockets que se tienen unos a otros, sin recursión |
+| 3 | los textos del núcleo (`objet64.cas`) | `lseek`, con su cerrojo |
+| 4 | el Lector de PDF (`castel/nucleo32/pdf`) | un CRÍTICO (las fuentes con /ToUnicode, con su tope) y dos ALTOS (la tabla de objetos que crece al repararla ya no deja punteros viejos) |
+| 5 | ZIP y OGG (`comprim/zip.c`, `reproductor/dvorbis.c`) | dos ALTOS: el nombre del ZIP, reservado a la medida; los comentarios del OGG, con su largo mirado |
+| 6 | el Correo (`correo/mime.c`) | `uudecode` reserva lo que hace falta (de `seg-apps-pentium`; lo del navegador de Pentium no va en Hispa-64: aquí es Ladybird) |
+| 7 | la prueba `MSENALES` | la carrera del reparto de la señal que colgaba a veces la batería |
+
+**La hora una hora atrasada en QEMU.** El núcleo toma el reloj del CMOS
+como hora local (como Windows y Hispa-Pentium: lo normal en un PC), pero
+QEMU lo lleva en UTC si no se le dice otra cosa: el escritorio enseñaba la
+hora UTC (las 09:46 con las 10:46 de España). Ahora, sin «cmos=utc» ni
+«cmos=local», si el procesador dice que es QEMU (CPUID 0x40000000:
+«KVMKVMKVM» o «TCGTCGTCGTCG»), el CMOS se toma en UTC; en un PC de verdad,
+en VirtualBox, VMware o Hyper-V (que lo llevan en hora local), como antes.
+«cmos=local» (nuevo) lo toma en hora local en cualquier caso (QEMU con
+`-rtc base=localtime`); «cmos=utc», en UTC (Linux al lado). La zona por
+omisión sigue siendo Europa/Madrid con su horario de verano; NTP («Poner en
+hora por Internet») escribe luego el CMOS en el modo que lleve. Las pruebas
+arrancan QEMU con `-rtc base=utc` (lo de QEMU por omisión) y la de la etapa
+9 mira la hora de Madrid del anfitrión en los dos casos: QEMU en UTC sin
+decir nada, y en hora local con «cmos=local».
+
+La versión, 0.15.2 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
+`pruebas.sh`, `firma/pruebas13.sh`).
