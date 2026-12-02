@@ -1422,6 +1422,7 @@ do_install:
         mov al, [boot_letter]
         mov [tpaq_d], al
         mov [tdir_d], al
+        mov [tmarca_path], al       ; (la marca, en la misma unidad)
         mov ax, [best_inst]
         call sel_slot
         mov si, [sp_paq]
@@ -1432,6 +1433,14 @@ do_install:
         jc .falla_temp
         mov dx, tdir_path
         mov ah, 0x39
+        int 0x21
+        mov dx, tmarca_path         ; (auditoría: la marca de que es nuestra)
+        xor cx, cx
+        mov ah, 0x3C
+        int 0x21
+        jc .falla_temp
+        mov bx, ax
+        mov ah, 0x3E
         int 0x21
         ; bajar el paquete
         mov si, m_descpaq
@@ -1644,15 +1653,22 @@ limpia_temp:
         jc .no_esta
         test byte [arb_dta + 0x15], 0x10
         jnz .carpeta
-        mov dx, tdir_path           ; un archivo C:\ACTUALIZA: fuera
-        mov ax, 0x4301
-        xor cx, cx
-        int 0x21
-        mov dx, tdir_path
-        mov ah, 0x41
-        int 0x21
+        ; (auditoría 02/12/2026) un archivo del usuario que se llama así: no
+        ; se borra (antes, sí, sin preguntar); que lo aparte él
+        stc
         ret
 .carpeta:
+        ; (auditoría 02/12/2026) solo si es la nuestra: con la marca que se
+        ; pone al hacerla (~HSPACT.TMP); una carpeta del usuario que se llama
+        ; así no se borra (antes, entera, ocultos y de sistema incluidos)
+        mov dx, tmarca_path
+        mov cx, 0x07
+        mov ah, 0x4E
+        int 0x21
+        jnc .nuestra
+        stc
+        ret
+.nuestra:
         mov byte [arb_prof], 0
         mov si, tdir_path
         call borra_arbol
@@ -2937,7 +2953,8 @@ m_shamal    db "El paquete bajado no es el que dice la lista firmada de Hispa-DO
             db "(su SHA-256 o su tamaño no cuadran); no se instala.", 13, 10, 0
 m_sinsitio  db "No hay sitio en el disco para la actualización: hacen falta ", 0
 m_sinsitio2 db " MB libres.", 13, 10, 0
-m_notemp    db "No se ha podido vaciar la carpeta temporal \ACTUALIZA (bórrela a mano).", 13, 10, 0
+m_notemp    db "No se puede usar \ACTUALIZA: hay un archivo o una carpeta suya con ese nombre", 13, 10
+            db "(apártelo o cámbielo de nombre), o no se ha podido vaciar.", 13, 10, 0
 m_amedias   db "ATENCIÓN: no se han podido poner todos los archivos (fallan ", 0
 m_amedias2  db "). Los que", 13, 10
             db "fallan siguen como estaban, pero el sistema ha quedado mezclado entre", 13, 10
@@ -3017,6 +3034,7 @@ s_cabeceras db 13, 10, "User-Agent: Hispa-DOS/", VER_STR, " ACTUALIZAR", 13, 10
 tpaq_path   db "A:\ACTUALIZA.PAQ", 0
 tpaq_d      equ tpaq_path
 tdir_path   db "A:\ACTUALIZA", 0
+tmarca_path db "A:\ACTUALIZA\~HSPACT.TMP", 0   ; (auditoría 02/12/2026: la marca de que la carpeta es nuestra)
 tdir_d      equ tdir_path
 s_actpre    db "\ACTUALIZA", 0
 s_estrella  db "\*.*", 0

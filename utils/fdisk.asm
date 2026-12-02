@@ -370,6 +370,16 @@ c_borr:
         call puts
         jmp exit_err
 .ok:
+        ; (auditoría 02/12/2026) se pregunta (con /SI, no: INSTALAR ya ha
+        ; preguntado); antes lo vaciaba quien lo escribiera, sin más
+        mov si, msg_borrtodo
+        call puts
+        call pregunta_si
+        jnc .si
+        mov si, msg_nadaborr
+        call puts
+        jmp exit_ok
+.si:
         mov di, mbrbuf+0x1BE
         mov cx, 64
         xor al, al
@@ -3548,6 +3558,9 @@ msg_badopt  db "Opción no válida. Use /STATUS /PRI[:MB] /EXT[:MB] /LOG[:MB] /A
 msg_isempty db "El disco duro no tiene particiones.", 13, 10, 0
 msg_si_auto db "S", 13, 10, 0
 msg_borrado db "Tabla de particiones borrada.", 13, 10, 0
+msg_borrtodo db "¡Atención! Se va a vaciar la tabla de particiones de este disco: se perderá", 13, 10
+            db "todo lo que hay en él. ¿Seguro? (S/N) ", 0
+msg_nadaborr db "No se ha tocado nada.", 13, 10, 0
 msg_notempty db "El disco duro ya tiene particiones.", 13, 10, 0
 msg_ioerr   db "Error al leer o escribir el disco duro. No se ha terminado el cambio.", 13, 10, 0
 msg_menu1   db "                  Opciones de PARTIR (FDISK)", 13, 10, 13, 10, 0
