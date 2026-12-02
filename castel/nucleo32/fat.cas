@@ -2222,7 +2222,9 @@ módulo Fat
             si valor(p) = 0 entonces romper fin
             k := 0
             mientras p[k] <> 0 y no es_barra(p[k]) hacer k := k + 1 fin
-            si no a_once(p, k, once) entonces devolver falso fin
+            ; (auditoría 02/12/2026, ALTO) recortado como al crear (prepara):
+            ; «ORDENES.BIN.» es ORDENES.BIN
+            si no a_once(p, recorta(p, k), once) entonces devolver falso fin
             de_once(once, trozo)
             si n + 1 >= cabe entonces devolver falso fin
             destino[n] := '\\'
@@ -2255,7 +2257,7 @@ módulo Fat
         variable d: Abierto
         variable h: Hallazgo
         variable p: puntero a byte
-        variable k, n, i: nat32
+        variable k, n, i, kr: nat32
         variable once: arreglo [11] de byte
         variable trozo: arreglo [13] de byte
         variable sigue, bien: bool
@@ -2288,7 +2290,11 @@ módulo Fat
                     si fallo entonces bien := falso fin
                     sigue := falso
                     trozo[0] := 0
-                    si a_once(p, k, once) entonces de_once(once, trozo) fin
+                    ; (auditoría 02/12/2026, ALTO) lo que no está, recortado
+                    ; como lo crearía prepara: si no, «\ORDENES.BIN.» no era un
+                    ; .BIN para los permisos y se creaba ORDENES.BIN
+                    kr := recorta(p, k)
+                    si a_once(p, kr, once) entonces de_once(once, trozo) fin
                 fin
                 si trozo[0] <> 0 entonces
                     i := 0
@@ -2299,14 +2305,16 @@ módulo Fat
                     fin
                     si trozo[i] <> 0 entonces bien := falso fin
                 sino
-                    ; (un nombre que no es de 8+3 y no está: tal cual, en mayúsculas)
+                    ; (un nombre que no es de 8+3 y no está: tal cual, en mayúsculas;
+                    ; sin los puntos y espacios del final, como se crearía)
+                    kr := recorta(p, k)
                     i := 0
-                    mientras i < k y n + 1 < cabe hacer
+                    mientras i < kr y n + 1 < cabe hacer
                         destino[n] := mayúscula(p[i])
                         n := n + 1
                         i := i + 1
                     fin
-                    si i < k entonces bien := falso fin
+                    si i < kr entonces bien := falso fin
                 fin
                 p := p + k
             fin

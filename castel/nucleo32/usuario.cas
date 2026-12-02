@@ -221,11 +221,11 @@ módulo Usuario
     ; escritorio (un acceso en el tapiz, o fijarlo en el dock)
     público variable suelta_pedida: bool
     público variable suelta_x, suelta_y: ent32
-    público variable suelta_ruta: arreglo [128] de byte
+    público variable suelta_ruta: arreglo [260] de byte   ; (auditoría 02/12/2026: era [128] y la 171 copia hasta MAX_RUTA, 260)
     ; (BLOC, REPRODUCTOR) lo soltado encima de la ventana de un programa
     ; (EV_SOLTADO): la ruta y la ventana; el programa la pide con la llamada
     ; 173 (una sola manera para el Bloc de notas, el Reproductor y los demás)
-    público variable soltado_ruta: arreglo [128] de byte
+    público variable soltado_ruta: arreglo [260] de byte  ; (ídem: se copia de suelta_ruta)
     público variable soltado_para: nat32
     tipo Suelta = estructura
         x, ye: ent32
