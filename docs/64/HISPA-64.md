@@ -7288,7 +7288,8 @@ ya soltado (un bloque grande del montón, 0xFFFFC800...). Ahora
 arranques bien. Lo que no es de la 0.13.3: el escritorio, a veces (1 de cada
 4 o 6, igual con la 0.13.2), no se apaga con el primer botón de encendido;
 la SCI llega y se atiende (PWRBTN_STS borrado, PWRBTN_EN puesto, el IOAPIC
-sin nada pendiente) y con el segundo, sí: queda para otro encargo.
+sin nada pendiente) y con el segundo, sí: queda para otro encargo. (**Sección
+53: era la prueba**, que perdía la orden del monitor de QEMU.)
 
 La última pasada en el E14, con todo eso: **207 bien y 2 mal** (1 h 2 min), los dos
 del E14: el de MBR (sin `mkntfs`) y el tic de la etapa 2 con «q35» y 4
@@ -7717,13 +7718,13 @@ casa, y el aguante de 25 minutos con S3 (10 vueltas, bien).
 
 ### Lo que queda
 
-- **El Navegador se cierra solo al abrir una pestaña (2 de 138 vueltas).**
+- (**Hecho, sección 53**: era `poll` sin plazo, que volvía con 0.) **El Navegador se cierra solo al abrir una pestaña (2 de 138 vueltas).**
   Sin mensaje de nadie: una señal con su acción de siempre (SIGPIPE,
   SIGTERM, abort) no se dice en ninguna parte. Lo primero: que el núcleo lo
   pueda decir («traza=senales»: qué programa acaba, con qué señal o código),
   y la prueba de aguante con eso; y rehacer el Navegador con el
   `so_hispa64.c` de U2 (va aún por el bloque común).
-- **La hora tras suspender**: en vez de sumar los segundos enteros del CMOS
+- (**Hecho, sección 53**.) **La hora tras suspender**: en vez de sumar los segundos enteros del CMOS
   cada vez (el error se acumula: 6 s en 34 suspensiones), acotar la hora
   con el CMOS al volver (la relación entre la hora y el CMOS de la primera
   suspensión: lo sumado no puede irse más de 1 s de ella), o esperar al
@@ -10517,6 +10518,580 @@ programas dentro de la pantalla, y en el intérprete «eco Año ñ \ @ €»
 - La NVIDIA: su
   memoria de prueba (otro encargo; ojo: la llamada ahora es la 630).
 - La hora tras suspender y el Navegador que se cierra a veces con Ctrl+T
-  (de `h64-estable`).
+  (de `h64-estable`): **hechos, con su causa, en la sección 53**, y el botón
+  de encendido de la 36.
 - En el E14: instalar `poppler-utils`, `qpdf` e `imagemagick` (y correr la
   batería como root o con `uidmap`) para que esas pruebas cuenten allí.
+
+## 53. Los tres fallos que se resistían (01/12/2026, rama `h64-resiste`)
+
+(Rama `h64-resiste`, desde la 0.14 (`hispa64`, 615dea07). Tres fallos que
+quedaban apuntados en las secciones 36, 37 y 52: el Navegador que se cierra
+solo, el escritorio que no se apaga con el primer botón de encendido y la
+hora que se va al suspender. Cada uno, con su causa de fondo, su arreglo y
+una prueba que lo vigila. El método: la hipótesis con sus pruebas, DeepSeek
+de abogado del diablo contra ella, y la respuesta a cada objeción con código
+y mediciones.)
+
+### El Navegador se cerraba solo: `poll` sin plazo volvía con 0
+
+**Lo que se veía**: 2 veces de 138 vueltas de la prueba de aguante (con 4
+procesadores), al abrir una pestaña, la ventana del Navegador se iba y todos
+sus procesos acababan, sin una línea de nadie.
+
+**Cómo se ha visto**: con la traza nueva del núcleo, **«traza=senales»**
+(`Procesos`): cada señal que se manda (quién y a quién), cada programa cerrado
+por una señal sin función y **cada programa que acaba, con su código, su
+señal, la llamada en la que estaba y sus últimas llamadas al sistema con
+error** (una rueda de las 1.024 últimas, de todos los programas). Con ella y
+cuatro aguantes a la vez solo con el Navegador (`aguante.py --solo navegador`,
+nuevo), el fallo salió a los 6 minutos, y otras 8 veces en 229 vueltas (1 de
+cada 29):
+
+```
+[señales] acaba HUB (1595, de 1594; el hilo 1597): código 1, señal 0, en la llamada 231 (1)
+[señales]   hace 5 ms, el hilo 1597: la llamada 15 (4) dio -4
+[señales]   hace 9 ms, el hilo 1597: la llamada 35 (...) dio -4
+[señales] NAVEGADOR (1594/1594) manda la señal 15 a HUB (1595/0)
+VENTANAS: ventana fuera «Inicio - Navegador» (la cierra el programa)
+[señales] acaba NAVEGADOR (1594, de 1; el hilo 1594): código 1, señal 0, en la llamada 231 (1)
+```
+
+Quien acaba es el **Hub** de Ladybird, con `exit_group(1)` desde su hilo
+«UIExitWatcher» (`Services/Hub/main.cpp`): ese hilo espera a que acabe la
+interfaz (NAVEGADOR) con `while (poll(&pidfd, 1, -1) < 0 && errno == EINTR);`,
+luego duerme 10 s y termina el Hub con el código 1 **sin decir nada** (a
+propósito: «un Hub atascado escribiendo nos impediría acabarlo»). Su
+`nanosleep` interrumpido en la traza dice que ya estaba en esos 10 s: **el
+`poll` sin plazo había vuelto con la interfaz viva**. (Cuando el Hub muere a
+mitad de una llamada de la interfaz, el Navegador acaba con «VERIFICATION
+FAILED: response at LibIPC/Connection.h:107»: la otra cara del mismo fallo.)
+
+**La causa, en el núcleo**: `poll` (`Sistema.sondea`), `select`,
+`epoll_wait` y `wait4` preguntaban dos veces `interrumpido(p)`: una para salir del
+bucle de espera y otra, fuera, para decidir si devolver ERESTARTNOHAND. Una
+señal mandada al **proceso** queda pendiente para todos sus hilos
+(`p.s_pend`) y se la lleva el primero que vuelve al programa. Mientras el
+hilo principal del Hub está dentro de `posix_spawn` (musl bloquea todas las
+señales), el SIGCHLD de un hijo anterior —Ladybird prueba varias rutas de
+cada ayudante: 12 a 15 hijos que acaban con 127 en cada sesión— despierta a
+otro hilo: el que espera en `poll`. Este sale del bucle («sí, hay señal»); en
+ese instante el principal desbloquea las señales y se lleva el SIGCHLD; la
+segunda pregunta dice «no», y **`poll` sin plazo devuelve 0** (y `wait4` sin
+WNOHANG, 0: «ningún hijo ha acabado»). La ventana son unas pocas
+instrucciones entre las dos preguntas, con dos procesadores.
+
+**La prueba de que es eso** (MSENALES, tres pruebas nuevas: 51): un hilo
+espera sin plazo en una tubería vacía (con `poll`, `select` y `epoll_wait`)
+y el principal, 60.000 veces con cada una, bloquea SIGUSR1, se la manda al
+proceso, gira un rato al azar (de 0 a unos 100 µs) y la desbloquea. Con el
+núcleo como antes (**«prueba=senalvieja»**): **`poll`, `select` y
+`epoll_wait` sin plazo vuelven con 0 11, 435 y 37 veces**. Con el arreglo:
+0, 0 y 0 (en 8 corridas de 180.000 señales). En Linux, 0.
+
+**El arreglo** (`Procesos.interrumpido`): una vez que le dice «sí» a un hilo
+se lo sigue diciendo hasta que acaba su llamada al sistema (`Hilo.s_vista`;
+lo quitan `Sistema`, al entrar en cada llamada, y `antes_de_volver`). Es lo
+que hace Linux con TIF_SIGPENDING (`signal_pending()` no se desdice dentro de
+la llamada): las dos preguntas coinciden siempre, la llamada devuelve
+ERESTARTNOHAND o ERESTARTSYS y, si al volver no hay señal para ese hilo (se
+la llevó otro), **se repite sola**, como en Linux. Vale para las 46 esperas
+del núcleo, no solo para las tres que preguntaban dos veces. `Estado64` dice
+ahora `desdichas=`: las veces que, sin esto, una espera se habría desdicho.
+Y tres cosas que salieron por el camino:
+
+- **`select` dejaba vacíos los conjuntos del programa antes de devolver
+  ERESTARTNOHAND**: si no había función que atender (SIGCHLD sin función, o
+  la señal que se lleva otro hilo), la llamada se repetía con los conjuntos
+  ya vacíos y, sin plazo, **no volvía nunca** (MSENALES se quedaba colgado:
+  lo enseñó «traza=hilos»). Ahora vuelve sin tocarlos (como Linux,
+  «out_nofds»).
+- **`nanosleep`**: si la señal que lo despierta se la ha llevado otro hilo,
+  sigue durmiendo hasta su hora (`Procesos.sigue_la_señal`; antes daba EINTR
+  sin que ese hilo hubiera atendido nada: es lo que acortaba los 10 s del
+  Hub).
+- **«traza=hilos»**: con «estado=N», o cuando un programa de prueba del
+  arranque no acaba en 20 s, lo que hace cada hilo de cada programa (su
+  estado, su llamada al sistema y sus argumentos, sus señales pendientes y
+  bloqueadas).
+
+**Quien lo vigila**: MSENALES y MCANDADOS en cada arranque con pruebas (la
+carrera, 180.000 señales, estático y dinámico; el `flock` sin dueño); y `aguante.py soak` arranca siempre
+con «traza=senales» y da por malo **cualquier programa cerrado por una señal
+y cualquiera del Navegador que acabe con un código que no sea 0** (el 127 de
+los hijos del Hub es normal), lo note o no algún paso (`mal_acabados`).
+
+**Lo que dijo DeepSeek y la respuesta**: que la traza no demostraba el 0 de
+`poll` (cierto: lo demuestra MSENALES con «prueba=senalvieja»; y con la traza
+ampliada —`pidfd_open`, `kill` y los `poll` de un descriptor que acaban con
+algo listo o con error— no hay nada de eso antes del cierre); que un
+«interrumpido» que no se desdice daría EINTR de más (no añade ninguno: las
+esperas que preguntan una sola vez ya daban ERESTART o EINTR en ese caso; y
+`nanosleep`, el que más se nota, ahora sigue durmiendo); que una llamada
+repetida con plazo lo empieza de cero (cierto, y ya era así: queda apuntado);
+y que sería mejor entregar la señal a un hilo concreto al mandarla (es una
+mejora —menos despertares de más— pero no quita la carrera: en Linux la señal
+del proceso también está en una cola común y se la lleva cualquiera; lo que
+lo hace correcto allí es lo mismo que aquí ahora).
+
+### Y el Navegador que no arrancaba: un `flock` que se quedaba puesto sin dueño
+
+Con el arreglo de arriba, los aguantes ya no vieron al Navegador cerrarse
+solo; pero «traza=senales» enseñó otro fallo, más raro (3 arranques de unos
+600, también con el núcleo de antes), que la prueba de aguante apuntaba como
+«la ventana del Navegador no llega»: el Hub nuevo espera 40 s y acaba con el
+código 1 diciendo **«Another process has been starting on this profile for
+too long»**. Ladybird guarda el arranque de cada perfil con un
+`flock(LOCK_EX | LOCK_NB)` sobre `startup.lock`, y alguien lo tenía puesto...
+sin que hubiera nadie: ni otro Hub ni ningún archivo abierto de más
+(`abiertos=1` en Estado64, como siempre). El candado estaba en la tabla del
+núcleo **sin dueño**.
+
+**La causa** (`Candados64`): al soltarse un «abierto» se quitan sus candados
+de `flock` y OFD (`al_soltar`), buscando en la tabla por el dueño (la
+dirección del «abierto») y la clase... **sin mirar si el sitio estaba en
+uso**. Un sitio ya libre conservaba el dueño de antes; cuando otro «abierto»
+nacía en la misma dirección de memoria y se cerraba, ese sitio libre contaba
+otra vez y **la cuenta de candados bajaba de más**. Con la cuenta a 0 y
+candados puestos, `al_soltar` salía por su atajo («no hay ninguno») y **el
+candado de lo que se cerraba después se quedaba puesto para siempre** (hasta
+que otro «abierto» caía en la misma dirección y se lo llevaba: por eso se
+arreglaba solo al cabo de uno o dos intentos). Ahora un sitio libre no tiene
+dueño ni clase, `al_soltar` solo mira los sitios en uso y ya no tiene atajo.
+
+**La prueba** (MCANDADOS, una más: 50): uno con su `flock` y otro abierto del
+mismo archivo sin él; varios más con el suyo, cerrados en un orden y en otro
+(400 veces); cerrado el primero, el otro tiene que poder poner el suyo sin
+esperar. Con la cuenta como antes
+(**«prueba=candadoviejo»**): «MAL: flock: lo abierto que se cierra no deja su
+candado puesto»; con el arreglo, bien. En Linux, bien.
+
+### La hora se iba al suspender: segundos enteros del CMOS, sumados cada vez
+
+**La causa**: al volver de S3 se sumaba a la hora lo dormido, medido como la
+resta de dos lecturas del CMOS **en segundos enteros**: cada vez, un error de
+hasta un segundo (de −1 a +1), que se acumulaba (un paseo al azar: 6 s en 34
+suspensiones). Y además se escribía la hora en el CMOS (`pon_real_ns`), con
+ese error dentro. Medido con la prueba nueva y «hora=vieja» (lo de antes), 12
+suspensiones seguidas: −423, −218, +281, −832, +66, +585, +685, −22, +483,
+−621, −10 y −316 ms. (DeepSeek propuso un sesgo fijo por la fase repetida;
+las medidas dicen que no: van a los dos lados.)
+
+**El arreglo** (`Hora64`, `Suspende64`, `Reloj64`): el CMOS manda, y se lee
+más fino que un segundo.
+
+- Un hilo del núcleo, **«hora»**, mide la relación **D = hora real − CMOS**
+  en un **cambio de segundo del CMOS** (lo mira cada 10 ms durante un segundo
+  como mucho; el borde, a ±5 ms): al arrancar (y ahí asienta la hora: la del
+  arranque se tomaba en segundos enteros, hasta 1 s atrasada), cuando alguien
+  pone la hora (`clock_settime`, NTP: escribe el CMOS y D ya no vale) y cada 5
+  minutos (los dos cuarzos se separan despacio; D solo cambia si se ha ido 50
+  ms: así no se acumula el error de medirla).
+- Al volver de S3 **no se escribe el CMOS** y la hora es **el CMOS + D**:
+  primero, provisional, con los segundos enteros (va de 0 a 1 s atrasada,
+  nunca por detrás de la de antes de dormir); y en el siguiente cambio de
+  segundo —menos de 1 s después— el hilo «hora» la deja justa con un salto
+  **hacia delante**. El error de cada suspensión es el de medir un borde y no
+  se acumula. D va con el CMOS tal cual (sin la zona): un cambio de hora de
+  verano con el CMOS en la hora local no la toca. Si D no casa con lo de antes
+  de dormir (el CMOS ha cambiado por su cuenta), como antes: los segundos
+  enteros, y D otra vez.
+- **Un cerrojo para el CMOS** (`Reloj64`): el índice (0x70) y el dato (0x71)
+  son de todos, y dos procesadores a la vez podían leer un registro por otro,
+  o la fecha a medio escribir; con el hilo «hora» ya no era raro. Y las
+  esperas a UIP, con tope (un RTC roto no cuelga a nadie).
+- «hora=traza» (lo que hace el hilo, por el puerto serie) y «hora=vieja»
+  (como antes: para ver el fallo).
+
+**Quien lo vigila**: **`aguante/horas3.py`** y «prueba=horas3» (en la batería,
+con la imagen de la prueba de S3): N suspensiones seguidas, despertando al
+cabo de ratos distintos (de 0,3 a 7,9 s), con el reloj de QEMU en el monótono
+del anfitrión (`-rtc clock=rt`); el núcleo dice su hora en ms antes de dormir
+y al volver, y se compara con el anfitrión. Con el arreglo, **34 suspensiones
+(las de la prueba de aguante en que se vio): de una a otra, 9 ms como mucho;
+de la primera a la última, 0 ms** (antes, 6 s). La batería
+hace 10 (150 ms de margen) y 8 con «hora=vieja», que tiene que verse mal. En
+la prueba de aguante la hora se mide ahora en ms (`realms=` de Estado64), con
+el margen de antes (2 s en toda la prueba: lo fino lo mira `horas3.py`).
+
+**Y la hora que se iba con el equipo despierto: el TSC, mal medido** (lo
+enseñó la prueba de aguante al medir la hora en ms): en el ThinkPad E14 la
+hora de Hispa-64 se iba hasta 10 ms por segundo (36 s por hora), a un lado o
+al otro según el arranque. El núcleo medía la frecuencia del TSC en 50 ms
+contra el HPET (o el reloj de ACPI), y en una máquina virtual esa medida sale
+mal: de un arranque a otro, **2585, 2613, 2623, 2627 y 2631 MHz para un TSC de
+2611,209** (el HPET de QEMU va con el reloj del anfitrión, a tirones). Con KVM
+y su reloj diciendo que el TSC es estable, **la frecuencia es la que dice KVM**
+(la de su pvclock: su multiplicador y su desplazamiento), como hace Linux: «TSC:
+2611 MHz (2611209 kHz, lo que dice KVM; medido, 2612729)». «tsc=medido», como
+antes. Era lo que más pesaba en «la hora se va 6 s» de la batería de la 0.14
+en el E14. Lo que queda allí (alrededor de 1 ms por segundo) es del anfitrión:
+con WSL2 su reloj corregido (con el que va el CMOS de QEMU) y el de su TSC se
+separan a ratos (20 s de CLOCK_MONOTONIC fueron 19,93 de CLOCK_MONOTONIC_RAW);
+la prueba de aguante lo mide y lo suma a su margen, y `horas3.py` no lo nota
+(compara la hora al volver de suspender, ya puesta con el CMOS). En un equipo
+de verdad no cambia nada (sin KVM, la medida de siempre).
+
+**Lo que dijo DeepSeek y la respuesta**: el cambio de hora con el CMOS en
+hora local (cierto: por eso D va con el CMOS tal cual); dos suspensiones
+seguidas antes de encontrar el borde (la hora se saca siempre del CMOS + D, no
+de la de antes: no se acumula; el margen de la comprobación, ensanchado); el
+hilo que no corre a tiempo (se descarta el borde y se busca otro, hasta un
+minuto); NTP a medias del sondeo (un contador de cambios invalida el borde);
+el cerrojo del CMOS (hecho); la prueba, corta (24 suspensiones con ratos
+distintos, y el error de cada una); no esperar el borde con las
+interrupciones quitadas (de acuerdo: provisional y salto hacia delante). Lo
+que no tiene remedio: si el CMOS atrasa mientras se duerme, la hora también
+(no hay otro reloj dormido), como en Linux.
+
+### El botón de encendido que «no apagaba a la primera»: era la prueba
+
+**La causa**: no era de Hispa-64. El guion de la prueba «pulsaba el botón»
+abriendo el monitor de QEMU, escribiendo `system_powerdown` y **cerrando el
+socket en el acto**; y QEMU, si ve el cierre antes de haber leído lo que
+quedaba, **pierde la orden**. Medido sin invitado ninguno (`qemu -S`, con
+`-trace qemu_system_powerdown_request`): cerrando en el acto llegan **184 de
+200**; esperando el aviso «(qemu)» antes de escribir y antes de cerrar, 200
+de 200. Con las trazas de QEMU en una vuelta «fallida»: un solo
+`qemu_system_powerdown_request` para los dos botones mandados; con el que
+llegó, Hispa-64 apagó a la primera. Lo de «la SCI llega y se atiende
+(PWRBTN_STS borrado...)» era leer mal un invitado sano y ocioso: PWRBTN_STS
+estaba a 0 porque nadie había pulsado nada. Con el guion original, 4 fallos
+en 64 vueltas (lo que pierde QEMU); con la orden confirmada, 0 en unas 190.
+(«Con el segundo, sí» a veces y «tampoco» otras: el segundo también se podía
+perder.)
+
+**El arreglo**, en las pruebas: `pantallazo.py` (orden, foto, captura) y
+`teclas.py` (cada tecla) esperan el aviso del monitor antes de escribir y
+antes de cerrar (`aviso`; de paso, sin las esperas a ojo: una orden, 35 ms en
+vez de 0,8 s); y los dos sitios de `pruebas.sh` que cerraban en el acto (uno
+ya llevaba un apaño: repetir el botón cada 3 s «porque el primero puede
+llegar antes de que ACPI lo atienda») usan `pantallazo.py orden`. Es también
+lo de «a veces se pierde el Ctrl+L» de la prueba de aguante.
+
+**Quien lo vigila**: en la batería, **seis arranques del escritorio y un
+solo botón** cada vez (al cabo de un rato distinto, la orden confirmada por
+el monitor): tiene que apagarse a la primera las seis, en menos de 20 s.
+
+**Lo que dijo DeepSeek**: que no podía refutarlo (las trazas de QEMU y la
+medida sin invitado mandan); que 0 de 190 no descarta un fallo de 1 entre
+1.000 (cierto; la prueba de la batería lo sigue mirando); y, para los equipos
+de verdad, lo que hay que tener: PWRBTN_STS borrado antes de habilitar el
+botón (`Acpi64.pon_botón` ya lo hace), borrar solo ese bit y antes del EOI
+(así es), y el botón por el controlador embebido (ACPICA, PNP0C0C: está).
+
+### La parada del montón: el hijo de `fork` se quedaba con descriptores ya cerrados
+
+Tres veces en los aguantes del Navegador (dos con el núcleo de esta rama y
+una con la 0.14 de antes: el fallo ya estaba), siempre igual:
+
+```
+*** Hispa-64 se ha parado: el montón del núcleo está estropeado ***
+En el bloque 0xFFFF80001B149010: se ha escrito en él después de liberarlo
+Llamada desde: Monton64.reserva <- Hilos64.nuevo <- Hilos64.crea_de_programa
+               <- Procesos.bifurca_+0x4B6 <- Sistema.clone_ <- Sistema.atiende
+```
+
+justo después de acabar con 127 un hijo de `posix_spawn` del Hub de Ladybird
+(un `execve` de algo que no está). La pila de llamadas es la de quien lo
+**descubre** (el primero que reserva un bloque de esa clase), no la de quien
+escribe; por eso `Monton64` apunta desde ahora, al liberar, quién libera el
+bloque y su tamaño, y al pararse lo dice con lo que hay escrito en él.
+
+**La causa.** `fork`, `vfork` y `posix_spawn` (`Procesos.bifurca_`) copiaban
+las tablas de descriptores del padre (`fds_copia`) **sin el cerrojo de los
+descriptores** y, bastante después (el espacio de direcciones, las regiones,
+el bloque de la FPU...), recorrían la copia pidiendo «una referencia más» de
+cada objeto (`otro_fd`). Si entre la copia y esa vuelta **otro hilo del
+padre** cerraba un descriptor y era la última referencia, el objeto se
+liberaba, y `otro_fd` trabajaba sobre un bloque ya liberado:
+
+- un **socket de red** (`Sock`, 768 octetos, de la clase de 1024; `refs` es
+  su primer campo): `refs := refs + 1` sobre el bloque libre, que pasa de
+  0xDD…DD a 0xDD…DE. La lista de libres es una pila: el bloque recién liberado
+  es el primero, y la siguiente reserva de esa clase es el `Hilo` del hijo
+  (952 octetos), unas líneas más abajo en la misma llamada. De ahí la misma
+  pila de llamadas las tres veces. Y por eso era tan rara: la ventana es
+  estrecha y, si nadie reserva entre medias, el hijo al acabar hace `refs - 1`
+  y borra la huella;
+- una **tubería** (`Tubo`: su cerrojo es el primer campo): `toma` ve 0xDD…DD,
+  cree que está tomado y da vueltas para siempre con las interrupciones
+  quitadas (el NMI del vigilante a los 5 s); y el hijo, que se queda con un
+  descriptor colgando, hace lo mismo al cerrarlo cuando acaba;
+- si el bloque ya era de otro, `refs + 1` pisaba el primer campo de un objeto
+  ajeno sin que nadie lo viera.
+
+Lo mismo, más estrecho, en `dup`, `dup2`, `dup3` y `F_DUPFD`
+(`Sistema.duplica` leía la tabla y pedía la referencia después, y además
+dejaba ver el número nuevo antes de tenerla) y al mandar descriptores por un
+socket de Unix (`SCM_RIGHTS`: tomaba el descriptor y luego leía la tabla, que
+podía tener ya otra cosa).
+
+**La prueba de que es eso.** MTORMENTA (`programas/musl/mtormenta.c`,
+«tormenta=N» en la línea de órdenes): seis hilos de un proceso que, a la vez
+y sin parar, hacen `posix_spawn` de un programa que no existe, `fork`, hilos
+que nacen y mueren, y abren y cierran sockets de red y de Unix, `eventfd` y
+tuberías. Con el núcleo de antes y 4 procesadores, **se para en segundos,
+siempre** (9 de 9 arranques): el NMI en `Tubos64.otro_` desde
+`bifurca_ <- otro_fd`, o en `Tubos64.cierra_` desde `cierra_todos` (el hijo
+que acaba), o un fallo de página con el objeto a 0 (la copia a medias). Y con
+solo sockets de red contra `fork` («tormenta=1060»), la parada de los
+aguantes, tal cual (3 de 3 arranques; una, con la misma pila de llamadas
+hasta `bifurca_+0x4B6`):
+
+```
+En el bloque 0xFFFF800000D5F410: se ha escrito en él después de liberarlo
+  (era de 768 octetos; liberado desde Ip64.quita_sock <- Tcp64.suelta_si)
+  ahora: 0xDDDDDDDDDDDDDDDE 0xDDDDDDDDDDDDDDDD ...
+Llamada desde: Monton64.reserva <- Hilos64.nuevo <- Hilos64.crea_de_programa <- Procesos.bifurca_+0x4B6
+```
+
+**El arreglo** (`procesos.cas`, `sistema.cas`, `unix64.cas`). La regla: una
+referencia nueva de lo abierto de un descriptor solo se pide con el
+descriptor **tomado** (`fd_uso`, lo que ya hacen las llamadas en curso, como
+`fget` y `fput`), y tomarlo y leer qué tiene es una sola cosa, con el cerrojo.
+
+- `fds_copia` hace la foto de las tablas **con el cerrojo** y deja cada
+  descriptor abierto de la foto tomado en el padre. `bifurca_` pide la
+  referencia del hijo y después lo deja (`deja_fd`); si otro hilo del padre lo
+  cerró entre medias, el cierre quedó aplazado (`quita_fd`) y lo del padre se
+  suelta entonces. Si algo falla antes, se dejan todos (`fds_deja`). El hijo
+  hereda lo que el padre tenía abierto en el instante de la foto, entero.
+- `toma_fd_obj` (nueva): toma el descriptor y devuelve su clase y su objeto,
+  leídos con el cerrojo. `duplica` y `SCM_RIGHTS` piden la referencia de eso
+  (y `duplica`, antes de dejar ver el número nuevo).
+- No se llama a ningún `otro_` con el cerrojo de los descriptores tomado (los
+  de los sockets y los archivos duermen): por eso se toma y se deja.
+
+DeepSeek, de abogado del diablo: que la pila es la de quien lo descubre y no
+prueba quién escribe (cierto: lo prueba la reproducción con el chivato, 768
+octetos de `Ip64.quita_sock` y …DE); que podía ser un `Hilo` liberado dos
+veces o el propio montón (no: el bloque era un `Sock`, y lo escrito es su
+`refs` más uno); que `close` podía quedarse esperando con los 32 cierres
+aplazados llenos (cede el procesador y prueba otra vez, como ya hacía; quien
+lo tiene tomado es el `fork`, que no espera a nadie que esté cerrando); que
+crecer las tablas del padre a la vez podía no acabar (crecen de 1.024 en
+1.024 hasta 65.536: 64 vueltas como mucho); que el hijo no corra antes de
+tener sus referencias (no corre: se crea después). Lo que apuntó y queda:
+`O_NONBLOCK` es de cada descriptor y no de lo abierto (como estaba), y abajo.
+
+### Y detrás, otro: los hilos que acababan mientras otro hacía `fork` se quedaban esperando
+
+Con lo anterior arreglado, MTORMENTA ya no paraba el núcleo, pero a los dos
+minutos **se quedaba colgada** (4 de 4 corridas de 150 s): todos los hilos
+esperando el mismo futex, `futex(0x40C930, FUTEX_WAIT, tid)`, y nadie
+corriendo. Es el cerrojo de la lista de hilos de musl (`__thread_list_lock`):
+lo toman `pthread_create`, `fork` y el hilo que acaba, y a este último no se
+lo suelta él sino **el núcleo** al acabar (CLONE_CHILD_CLEARTID: un 0 y
+FUTEX_WAKE de uno), sin FUTEX_PRIVATE.
+
+**La causa** (`futex64.cas`): sin FUTEX_PRIVATE, la clave del futex era el
+**marco** de la página, siempre, también en memoria privada. Y el marco de una
+página privada cambia: después de un `fork` queda de copiar al escribir en el
+padre y en el hijo, y el primero que escribe se lleva otra. El que esperaba
+quedó apuntado con el marco de antes; el núcleo, al acabar el hilo que tenía
+el cerrojo, escribe el 0 (esa misma escritura ya se lleva la copia) y
+despierta con el marco nuevo: no encuentra a nadie. El cerrojo queda libre y
+todos dormidos. Linux no lo tiene porque en un mapeo privado la clave de un
+futex «compartido» es la misma que la del privado (el espacio y la
+dirección); solo usa otra cosa si el mapeo es MAP_SHARED.
+
+**El arreglo**: `Futex64.clave` hace eso mismo. Sin FUTEX_PRIVATE, la clave
+es el marco solo si la región es compartida de verdad
+(`Procesos.es_compartida`: MAP_SHARED anónima o de un archivo de escribir, un
+dispositivo o un memfd); en memoria privada, el espacio y la dirección. Y al
+acabar un hilo se despierta a uno entre las dos claves, no a uno de cada.
+
+**La prueba** (MPROCESOS, 29 con esta: eran 28): un hilo espera en un futex sin
+FUTEX_PRIVATE; el principal hace `fork`, escribe en esa página y despierta:
+tiene que despertar a 1. Con «prueba=futexmarco» (la clave de antes)
+despierta a 0, y MTORMENTA se cuelga; con el arreglo, 3 de 3 corridas de 150
+s acaban (8.400 `posix_spawn`, 700 `fork` y 5.600 hilos cada una). DeepSeek:
+que el 0 que escribe el núcleo ya es la escritura que cambia la página
+(cierto: no hace falta otra); que podía ser un despertar perdido por otra
+carrera (la prueba directa da 0 despertados sin ninguna carrera, y con la
+clave de antes la tormenta se cuelga y con la nueva no); que juntar las dos
+claves mezcla a los que esperan con y sin FUTEX_PRIVATE (en memoria privada
+Linux también los junta). Queda apuntado: un archivo puesto con MAP_SHARED de
+solo leer es aquí una copia, y un futex en él no se ve entre procesos.
+
+### Y la espera de `CLONE_VFORK`, que era de todo el proceso
+
+Leyendo `bifurca_` para lo anterior: el padre de un hijo de
+`clone(CLONE_VM | CLONE_VFORK)` (el `posix_spawn` de musl: el hijo usa el
+espacio de direcciones del padre) espera a que el hijo haga `execve` o
+acabe, y la marca de esa espera (`esperando_vfork`) era **una para todo el
+proceso**. Con dos hilos haciendo `posix_spawn` a la vez, el hijo que acababa
+primero soltaba a los dos, y el segundo volvía con su hijo todavía dentro de
+la memoria del padre: si entonces el padre acababa, su espacio se destruía
+con el hijo corriendo en él. Ahora espera **el hilo** que hizo el `clone`
+(`Hilo.vfork_espera`; el hijo lleva `vfork_hilo`), sin interrumpirse, y el
+proceso no puede acabar mientras tanto. **La prueba** (MPROCESOS, 30): dos
+hilos, uno con un hijo que duerme 400 ms y otro con uno que acaba en el
+acto; el primero tiene que esperar al suyo (antes volvía a los 66 ms; ahora,
+a los 402, como en Linux).
+
+### Y las llamadas, que leían la tabla después de tomar el descriptor
+
+Lo que quedaba de lo mismo, y también paraba el núcleo. Cada llamada con
+descriptor lo toma al entrar (`toma_fd`: mientras dure, un `close` de otro
+hilo no suelta el objeto, queda aplazado) pero después **leía la tabla**,
+`p.fd_clase[fd]` y `p.fd_obj[fd]`, varias veces y sin cerrojo. Si otro hilo
+cerraba el descriptor entre dos de esas lecturas, `read` veía la clase a 0 a
+mitad de sus comparaciones, seguía como si fuese un archivo y llamaba a
+`vfs_lee` con el objeto a 0; y si otro lo abría otra vez en ese número,
+seguía con lo nuevo, sin tomarlo.
+
+**La prueba**: MTORMENTA 2000 + N: dos hilos abren y cierran sin parar (un
+archivo, una tubería, sockets, un `eventfd`) y cuatro usan a la vez los
+números que han visto (`read`, `fstat`, `lseek`, `poll`, `dup`, `fcntl`,
+`write`). Con el núcleo de antes, **parado en segundos, 3 de 3**: «excepción
+14: al leer de 0x10 (desde el núcleo), en `Vfs64.vfs_lee` <- `Sistema.lee`»
+(y en `vfs_fstat`).
+
+**El arreglo**: lo que tiene el descriptor al tomarlo (su clase y su objeto,
+leídos con el cerrojo) se apunta **en el hilo** (`Procesos.usa_fd`), y la
+llamada lo lee de ahí (`clase_fd` y `obj_fd`) y no vuelve a mirar la tabla,
+como una llamada de Linux con su `struct file`. Unas 140 lecturas de
+`sistema.cas`, `red64.cas` y `unix64.cas`. Si al tomarlo no estaba abierto,
+queda apuntado como cerrado y la llamada da EBADF aunque otro hilo lo abra
+entretanto. Un segundo sitio para las llamadas con dos descriptores
+(`sendfile`, `renameat`, `symlinkat`, `epoll_ctl` y `mmap`); `poll`, `select`
+y `epoll` toman cada uno mientras lo miran (también en `mira_espera`, que
+no lo hacía); y entran en la lista las que faltaban (`sendfile`, `flock`,
+`fchmod`, `fstatfs`, `fchmodat`, `renameat2`, `pidfd_send_signal`). El
+número de descriptor es un entero de 32 bits con signo, como en Linux (lo
+que venga en la mitad alta del registro no cuenta). Con el arreglo, dos
+corridas de 90 s: 795.000 pasadas de las siete llamadas contra 503.000
+tandas de abrir y cerrar, sin parada. DeepSeek: que `fd + 1` daba la vuelta
+con -1 y que el número no se normalizaba (cierto las dos: arreglado); que
+`O_NONBLOCK` y `FD_CLOEXEC` siguen leyéndose de la tabla (son del número, no
+del objeto: lo que queda abajo); que `poll` deja de tener tomado el
+descriptor antes de dormirse (aquí se duerme en la cola de `Sondeo64`, que es
+del sistema, no en una del objeto).
+
+### La señal que llega justo cuando el hilo va a dormirse
+
+Estaba apuntado en «Lo que queda». Las esperas que una señal puede
+interrumpir hacen, con el cerrojo de la espera: «¿interrumpido? no» ->
+`espera_interrumpible` -> `duerme_en`. Quien manda la señal pone la pendiente
+y llama a `Hilos64.interrumpe`, que saca al hilo de su espera **si la ve
+puesta**. Una señal que llegaba entre la pregunta y `espera_interrumpible`
+(unas pocas instrucciones) no veía la espera, y el hilo se dormía con ella
+pendiente: sin plazo, para siempre.
+
+**El arreglo** (`hilos64.cas`): `interrumpe` deja además un aviso en el hilo
+(`i_aviso`) **antes** de mirar su espera, y `duerme_en` (y `duerme_en_hasta`)
+mira el aviso **después** de que la espera esté puesta; los dos escriben lo
+suyo con `xchg` (que hace de barrera) y luego leen lo del otro, así que al
+menos uno ve al otro: o `interrumpe` ve la espera y lo saca (con su cerrojo,
+que el hilo tiene hasta que está dormido), o el hilo ve el aviso y no se
+duerme: vuelve como despertado y quien llama mira otra vez (todas las esperas
+de este tipo dan la vuelta y preguntan). Un aviso viejo solo cuesta una
+vuelta de más.
+
+Y de paso, otro bloque liberado: el cerrojo de la espera puede estar en un
+bloque del montón (la `Espera` de una tubería es el principio del `Tubo`), e
+`interrumpe` lo tomaba después de leer `h.interrumpible` sin nada que
+impidiese que, entre medias, el hilo despertara por otra cosa, acabase y la
+tubería se liberase. Ahora quien interrumpe tiene `h.i_cerrojo` mientras toca
+la espera, y solo la toca (con `intenta`, sin quedarse esperando) mientras
+`h.interrumpible` sea ella; el hilo, al quitarla, espera a que nadie tenga
+`h.i_cerrojo`.
+
+### `ppoll`, `pselect6` y `epoll_pwait`, con su máscara
+
+`ppoll` y `pselect6` no miraban la máscara de señales que se les da (la
+señal bloqueada fuera y abierta solo en la espera no las interrumpía: la
+carrera que esas llamadas existen para cerrar), y `epoll_pwait` ponía la de
+antes nada más acabar, de modo que la señal que la había interrumpido
+quedaba bloqueada otra vez, sin entregar. Ahora las tres hacen lo de
+`rt_sigsuspend` (`Sistema.másc_llamada`): la máscara de antes se guarda
+(`s_guardada`), la señal se entrega con la de la llamada y la de antes
+vuelve al acabar su función (`uc_sigmask`), o al volver si no la tiene; si
+la llamada da su resultado sin señal, la de antes vuelve en el acto y lo que
+solo abría la llamada sigue pendiente (como Linux). La máscara se cambia con
+el cerrojo de las señales del proceso (también en `rt_sigsuspend`): quien
+manda una señal pone la pendiente y mira la máscara del hilo con ese cerrojo,
+y sin él los dos podían no verse (objeción de DeepSeek, que tenía razón).
+
+**La prueba** (MSENALES, 57: eran 51): con SIGUSR2 bloqueada y pendiente,
+`ppoll`, `pselect` y `epoll_pwait` con una máscara que la abre dan EINTR, la
+función corre una vez y al volver sigue bloqueada; con algo listo, `ppoll`
+da 1 y la señal sigue pendiente; y la carrera: un hilo en `ppoll` sin plazo
+y otro que le manda la señal en un momento al azar justo al entrar. Con
+«prueba=senalduerme» (el aviso apagado) se queda colgado **1 ronda de cada
+15.000 a 20.000** (3 de 4 corridas lo cazan); con el arreglo, **0 de 74.000**.
+DeepSeek: que el aviso viejo podía romper a quien no diese la vuelta
+(repasadas todas: `nanosleep`, `wait4`, las tuberías, el futex y todo lo de
+`Sondeo64.espera_cambio`, que ya despierta con cualquier cambio del sistema);
+que la máscara de la función se pisaba al volver (no: `pon_marco` deja
+`s_guardada` a 0 después de usarla); que `ppoll` sin función no debería
+repetirse (Linux también la repite: ERESTARTNOHAND).
+
+### Cómo se ha probado
+
+Todo en el ThinkPad E14 (KVM, QEMU 8.2.2, GRUB 2.12, NASM 2.16.01), con 4
+procesadores salvo donde se dice.
+
+| Qué | Antes | Con el arreglo |
+|---|---|---|
+| El Navegador se cierra solo (el Hub acaba con 1 sin decir nada), aguantes solo con el Navegador | 7 veces en 242 vueltas (1 de cada 35) | 0 en 223 vueltas, y 0 en 865 más (tres aguantes de dos horas con el núcleo final: 289, 288 y 288 vueltas) |
+| `poll`, `select` y `epoll_wait` sin plazo vuelven con 0 (MSENALES, 60.000 señales cada una) | 11, 435 y 37 veces («prueba=senalvieja») | 0, 0 y 0 (8 corridas) |
+| `select` sin plazo no vuelve tras una señal sin función (MSENALES colgado) | 3 de 4 corridas | 0 de 8 |
+| El Navegador no arranca («Another process has been starting...») | 3 arranques de unos 600 | 0 de 865 (los mismos tres aguantes) |
+| El `flock` de lo cerrado queda puesto (MCANDADOS, 400 veces) | MAL («prueba=candadoviejo») | bien |
+| La hora, de una suspensión a la siguiente (`horas3.py`) | hasta 832 ms (12 suspensiones, «hora=vieja») | 9 ms como mucho; 0 ms en total en 34 suspensiones |
+| El botón de encendido apaga a la primera | 60 de 64 con el guion que cerraba el socket (lo que pierde QEMU: 16 órdenes de 200, sin invitado) | 190 de 190 con la orden confirmada; 6 de 6 en la batería |
+| La tormenta de procesos, hilos y descriptores (MTORMENTA, 60 s, 4 procesadores) | el núcleo se para en segundos: 9 de 9 arranques (el NMI en el cerrojo de una tubería liberada; «se ha escrito en él después de liberarlo» con solo sockets) | no se para ni se cuelga: 3 de 3 corridas de 150 s y 2 de 2 de 300 s (en 300 s: 67.800 `posix_spawn`, 5.650 `fork`, 45.000 hilos y 90.000 tandas de descriptores cada una); con solo sockets contra `fork`, 131.000 `fork` en 300 s |
+| Un futex sin FUTEX_PRIVATE en memoria privada, con un `fork` entre medias (MPROCESOS) | despierta a 0 («prueba=futexmarco»); MTORMENTA se cuelga a los dos minutos: 6 de 6 (cuatro de 150 s, una de 300 y una con «prueba=futexmarco») | despierta a 1; 3 de 3 acaban |
+| Dos hilos con un hijo de `CLONE_VFORK` cada uno (MPROCESOS) | el del hijo lento vuelve a los 66 ms (su hijo duerme 400) | a los 402 ms |
+| La parada del montón en los aguantes del Navegador | 3 en los aguantes del 01/12 (unas 2.700 vueltas con los núcleos de antes) | 0 en 1.451 vueltas (seis aguantes: 250, 250, 110 y 133 con lo de `fork`; 354 y 354 con todo lo de esta sección) |
+| Usar descriptores mientras otros hilos los cierran (MTORMENTA 2000 + N) | el núcleo se para en segundos, 3 de 3 (un fallo de página en `Vfs64.vfs_lee`) | 2 de 2 corridas de 90 s: 795.000 pasadas contra 503.000 tandas de abrir y cerrar |
+| La señal justo al dormirse (MSENALES, `ppoll` sin plazo) | 1 ronda colgada de cada 15.000 a 20.000 («prueba=senalduerme») | 0 de 74.000 |
+| `ppoll`, `pselect` y `epoll_pwait` con su máscara (MSENALES) | no la miraban (`epoll_pwait`: la señal, sin entregar) | bien |
+
+La batería de Hispa-64 en el E14 (`pruebas.sh`, con dos o tres aguantes a la
+vez): con el árbol de los tres primeros arreglos (bac0018e), **302 bien y 3
+mal**; con todo lo de esta sección (f134a2e4), **302 bien y 4 mal**. Los tres
+de las dos veces son del E14 y ya estaban en la sección 52: sin `ffmpeg` (las
+fotos de multimedia, en el anfitrión y en Hispa-64) y `ntfs-3g`, que sin root
+no monta (`hazntfs64.py`). El cuarto es del reloj del propio E14: a las 21 h
+el portátil se durmió unos minutos y, desde entonces, la frecuencia del TSC
+que dice KVM (2.611 MHz) y la que se mide contra el HPET (2.655 a 2.670) ya
+no coinciden; «el temporizador, cada 10,22 ms (contra el TSC)» pasa del
+margen de la prueba (10,20). Repetida sola con el equipo sin carga: 10,17
+las tres veces (antes de dormirse, 10,00 y 10,01). El núcleo sale «todo en
+orden» en esa misma corrida. Queda apuntado abajo.
+
+### Lo que queda
+
+- **Una espera con plazo que se repite lo empieza de cero** (`poll`,
+  `select` y `epoll_wait` que se repiten tras una señal sin función).
+- **`O_NONBLOCK` es de cada descriptor** (`fd_nobloq`), no de lo abierto:
+  `dup` y `fork` lo copian, pero cambiarlo después en uno no se ve en el
+  otro; y una llamada en curso lo lee del número, que puede ser ya de otro.
+- **El Hub que acaba con 1 al cerrar el Navegador** (3 veces en 1.451
+  cierres de los aguantes de esta tanda, con el equipo muy cargado; con
+  Alt+F4, cuando el Navegador ya se iba; no se ve desde fuera): su hilo
+  `UIExitWatcher` espera a que acabe la interfaz y luego duerme unos segundos
+  con `sleep` antes de cerrar el Hub a la fuerza. Los ayudantes acaban a la
+  vez y sus SIGCHLD llegan seguidos: si uno llega mientras el hilo principal
+  atiende el anterior (lo tiene bloqueado en su función), se le da al
+  siguiente hilo que no lo bloquea, que es ese; `sleep` vuelve antes de
+  tiempo y el Hub sale con 1. No es el cierre solo de antes (la interfaz ya
+  había acabado). Linux también puede dárselo a otro hilo; lo que se puede
+  hacer aquí es lo de abajo, y dejar pendiente para el principal la señal
+  que él mismo está atendiendo.
+- **La frecuencia del TSC que dice KVM** (la que usa el reloj desde esta
+  sección) deja de ser buena cuando el anfitrión se duerme y vuelve (el E14
+  con WSL2: 1,7 % de diferencia con el HPET desde entonces, y la hora del
+  aguante se va 151 s en dos horas y media). Mirarla contra el HPET de vez
+  en cuando, o usar el reloj de KVM (pvclock) y no solo su frecuencia.
+- **Entregar la señal del proceso a un hilo concreto** al mandarla (menos
+  despertares de más; hoy despierta a uno y se la lleva cualquiera).
+- **La hora, con el equipo despierto**, va con el TSC como lo mide el
+  arranque (50 ms contra el HPET; con KVM, lo que dice KVM); sin NTP, se
+  separa del CMOS lo que se separen los dos cuarzos. En un equipo de verdad,
+  medirlo más rato (o con CPUID 15h, donde lo haya).
+- **El Navegador** sigue hecho por el bloque común (U2 del todo: sección 37).

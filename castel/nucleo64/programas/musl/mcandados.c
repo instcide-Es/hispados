@@ -34,6 +34,7 @@
 #include <pthread.h>
 #include <sys/wait.h>
 #include <sys/utsname.h>
+#include <sys/file.h>
 #include "comun.h"
 #include "sqlite3.h"
 
@@ -284,6 +285,41 @@ static void ofd_cierres(void)
 	printf("  OFD: 200 veces, un descriptor y su dup cerrados a la vez (dos hilos): el candado, fuera\n");
 }
 
+/* [0.14.1] (docs/64/HISPA-64.md, sección 53) flock: lo abierto que se cierra
+ * no deja su candado puesto. El núcleo contaba mal sus candados cuando la
+ * dirección de un «abierto» se volvía a usar (un sitio libre de la tabla con
+ * el dueño de antes contaba otra vez al soltar): la cuenta llegaba a 0 con
+ * candados puestos y el siguiente cierre no quitaba el suyo. Así no arrancaba
+ * el Navegador 1 de cada 150 veces (el flock de startup.lock de Ladybird,
+ * puesto sin dueño). Aquí: uno con su flock (l) y otro abierto del mismo
+ * archivo sin él (l2); varios más con el suyo, cerrados en un orden y en
+ * otro; se cierra l y l2 tiene que poder poner el suyo sin esperar. */
+static void flock_cerrados(void)
+{
+	static const char *n[4] = { "/tmp/mcand-l.dat", "/tmp/mcand-a.dat", "/tmp/mcand-b.dat", "/tmp/mcand-c.dat" };
+	int rep, malos = 0, i;
+
+	for (i = 0; i < 4; i++) close(open(n[i], O_RDWR | O_CREAT, 0644));
+	for (rep = 0; rep < 400 && !malos; rep++) {
+		int l2 = open(n[0], O_RDWR), l = open(n[0], O_RDWR), a, b, c;
+		if (l < 0 || l2 < 0 || flock(l, LOCK_EX | LOCK_NB) != 0) malos++;
+		a = open(n[1], O_RDWR);
+		b = open(n[2], O_RDWR);
+		if (a < 0 || b < 0 || flock(a, LOCK_EX | LOCK_NB) != 0 || flock(b, LOCK_EX | LOCK_NB) != 0) malos++;
+		if (rep & 1) { close(a); close(b); } else { close(b); close(a); }
+		c = open(n[3], O_RDWR);
+		if (c < 0 || flock(c, LOCK_EX | LOCK_NB) != 0) malos++;
+		close(c);
+		close(l);
+		/* cerrado l, su candado ya no está: l2 pone el suyo sin esperar */
+		if (flock(l2, LOCK_EX | LOCK_NB) != 0) malos++;
+		close(l2);
+	}
+	for (i = 0; i < 4; i++) unlink(n[i]);
+	MIRA(malos == 0, "flock: lo abierto que se cierra no deja su candado puesto");
+	printf("  flock: 400 veces, varios abiertos con su candado cerrados en un orden y en otro: ninguno queda puesto\n");
+}
+
 int main(void)
 {
 	struct flock f;
@@ -388,6 +424,7 @@ int main(void)
 	prueba_sqlite();
 	prueba_wal();
 	ofd_cierres();
+	flock_cerrados();
 	unlink(RUTA);
 	return acaba("MCANDADOS");
 }

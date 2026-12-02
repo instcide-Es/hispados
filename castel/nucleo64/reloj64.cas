@@ -66,6 +66,15 @@ módulo Reloj64
     público variable con_tsc: bool              ; ahora_ns() ya va con el TSC
     público variable tsc0, ns0, tsc_mult: nat64 ; ns = ns0 + ((tsc - tsc0) · tsc_mult) >> 32
     público variable kvm_hay, kvm_estable: bool ; ¿es KVM? ¿con el TSC estable (pvclock)?
+    ; [0.14.1] la frecuencia del TSC que dice KVM (la de su pvclock: el
+    ; multiplicador y el desplazamiento con los que KVM pasa el TSC a ns), y la
+    ; medida (50 ms contra el HPET o el reloj de ACPI). Con KVM y el TSC estable
+    ; vale la de KVM: la medida, en una máquina virtual, sale mal (en el ThinkPad
+    ; E14, con WSL2, de 2585 a 2631 MHz de un arranque a otro para un TSC de
+    ; 2611: el reloj del núcleo iba hasta un 1 % rápido o lento, 36 s por hora).
+    ; «tsc=medido»: como antes.
+    público variable tsc_hz_kvm, tsc_hz_medida: nat64
+    público variable tsc_medido: bool           ; «tsc=medido»
     público variable tcg_hay: bool              ; ¿es QEMU sin KVM (TCG: «TCGTCGTCGTCG»)?
     público constante TSC_TCG = 5               ; el de QEMU sin KVM
     público constante TSC_PV = 4                ; KVM sin el TSC estable: su reloj (pvclock)
@@ -325,7 +334,7 @@ módulo Reloj64
     ; KVM; se le pide una vez con su MSR, se mira PVCLOCK_TSC_STABLE_BIT y se
     ; le dice que pare)
     función mira_kvm()
-        variable msr: nat32
+        variable msr, mult, despl: nat32
         variable f: nat64
         variable i: nat32
         variable c: puntero a Cpu
@@ -357,6 +366,19 @@ módulo Reloj64
         fin
         ; flags, el octeto 29: el bit 0, PVCLOCK_TSC_STABLE_BIT
         kvm_estable := (m32(f + 28) >> 8) yb 1 <> 0
+        ; [0.14.1] su frecuencia: ns = ((tsc << despl) · mult) >> 32; por
+        ; segundo, 10^9 · 2^32 / (mult · 2^despl) cuentas
+        mult := m32(f + 24)
+        despl := m32(f + 28) yb 0xFF
+        si mult <> 0 entonces
+            tsc_hz_kvm := muldiv(1000000000, nat64(1) << 32, nat64(mult))
+            si despl < 0x80 entonces
+                si despl < 32 entonces tsc_hz_kvm := tsc_hz_kvm >> despl sino tsc_hz_kvm := 0 fin
+            sino
+                despl := 0x100 - despl
+                si despl < 16 entonces tsc_hz_kvm := tsc_hz_kvm << despl sino tsc_hz_kvm := 0 fin
+            fin
+        fin
     fin
 
     ; [etapa 10 f] desde ahora, ahora_ns() con el TSC (lo llama el arranque
@@ -435,6 +457,12 @@ módulo Reloj64
         fin
         ; [etapa 10 f] ¿vale el TSC para el reloj del núcleo?
         mira_kvm()
+        ; [0.14.1] con KVM y el TSC estable, la frecuencia que dice KVM (si no
+        ; se va más de un 5 % de la medida: por si acaso)
+        tsc_hz_medida := tsc_hz
+        si kvm_estable y tsc_hz_kvm <> 0 y no tsc_medido entonces
+            si tsc_hz = 0 o (tsc_hz_kvm > tsc_hz - tsc_hz div 20 y tsc_hz_kvm < tsc_hz + tsc_hz div 20) entonces tsc_hz := tsc_hz_kvm fin
+        fin
         tsc_vale := TSC_NO
         si tsc_hz > 0 y no tsc_prohibido entonces
             si tsc_invariante entonces tsc_vale := TSC_INVARIANTE
@@ -447,9 +475,36 @@ módulo Reloj64
     fin
 
     ; ---- el reloj de tiempo real (CMOS) ----
-    función cmos(r: nat32): nat32
+    ; [0.14.1] El índice (0x70) y el dato (0x71) son de todos: con el cerrojo (y
+    ; sin interrupciones) cada lectura o escritura suelta, y enteras la lectura
+    ; de la fecha y su escritura. Antes, dos procesadores a la vez (el hilo
+    ; «hora», FAT al montar, a_cmos de NTP) podían leer un registro por otro, o
+    ; leer la fecha a medio escribir.
+    variable cmos_cerrojo: nat64
+
+    función cmos_crudo(r: nat32): nat32
         sale8(0x70, r)
         devolver entra8(0x71)
+    fin
+
+    función cmos(r: nat32): nat32
+        variable b: nat64
+        variable v: nat32
+        b := toma(dirección(cmos_cerrojo))
+        v := cmos_crudo(r)
+        suelta(dirección(cmos_cerrojo), b)
+        devolver v
+    fin
+
+    ; espera a que el CMOS no esté cambiando (UIP, el bit 7 del registro A: dura
+    ; 2 ms como mucho); con tope: un RTC roto no cuelga a nadie
+    función sin_uip()
+        variable i: nat32
+        i := 0
+        mientras i < 200000 y cmos(0x0A) yb 0x80 <> 0 hacer
+            pausa()
+            i := i + 1
+        fin
     fin
 
     función bcd(v: nat32): nat32
@@ -464,29 +519,52 @@ módulo Reloj64
 
     ; los segundos, tal cual (para ver cuándo cambian)
     público función segundo_cmos(): nat32
-        mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-        devolver cmos(0)
+        variable b: nat64
+        variable v, i: nat32
+        v := 0
+        i := 0
+        mientras i < 1000 hacer
+            sin_uip()
+            b := toma(dirección(cmos_cerrojo))
+            v := cmos_crudo(0)
+            si cmos_crudo(0x0A) yb 0x80 = 0 entonces
+                suelta(dirección(cmos_cerrojo), b)
+                devolver v
+            fin
+            suelta(dirección(cmos_cerrojo), b)
+            i := i + 1
+        fin
+        devolver v
     fin
 
     ; [etapa 4] la fecha y la hora del CMOS: día, mes, año (con el siglo), hora, minuto, segundo
     público función lee_fecha(ref d: nat32, ref me: nat32, ref año: nat32, ref h: nat32, ref mi: nat32, ref s: nat32)
         variable a, c, b, s2: nat32
-        variable pm: bool
+        variable pm, bien: bool
+        variable k: nat64
+        variable veces_: nat32
+        veces_ := 0
+        ; (todo de una vez, con el cerrojo; vale si no ha empezado a cambiar
+        ; mientras: UIP a 0 antes y después, y el mismo segundo)
         mientras cierto hacer
-            mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-            s := cmos(0)
-            mi := cmos(2)
-            h := cmos(4)
-            d := cmos(7)
-            me := cmos(8)
-            a := cmos(9)
+            sin_uip()
+            k := toma(dirección(cmos_cerrojo))
+            bien := cmos_crudo(0x0A) yb 0x80 = 0
+            s := cmos_crudo(0)
+            mi := cmos_crudo(2)
+            h := cmos_crudo(4)
+            d := cmos_crudo(7)
+            me := cmos_crudo(8)
+            a := cmos_crudo(9)
             c := 0
-            si siglo <> 0 entonces c := cmos(siglo) fin
-            mientras cmos(0x0A) yb 0x80 <> 0 hacer pausa() fin
-            s2 := cmos(0)
-            si s2 = s entonces romper fin
+            si siglo <> 0 entonces c := cmos_crudo(siglo) fin
+            b := cmos_crudo(0x0B)
+            si cmos_crudo(0x0A) yb 0x80 <> 0 entonces bien := falso fin
+            s2 := cmos_crudo(0)
+            suelta(dirección(cmos_cerrojo), k)
+            veces_ := veces_ + 1
+            si (bien y s2 = s) o veces_ >= 1000 entonces romper fin
         fin
-        b := cmos(0x0B)
         pm := h yb 0x80 <> 0
         h := h yb 0x7F
         si b yb 4 = 0 entonces
@@ -506,6 +584,7 @@ módulo Reloj64
     ; [etapa 10] escribe en el CMOS (como lo tenga: BCD o binario, 12 o 24
     ; horas; el siglo, si la FADT dice dónde): con SET (el bit 7 del registro
     ; B) puesto mientras tanto, para que no avance a medias
+    ; (con el cerrojo del CMOS)
     función pon_cmos(r: nat32, v: nat32)
         sale8(0x70, r)
         sale8(0x71, v)
@@ -518,8 +597,10 @@ módulo Reloj64
     público función pon_fecha(d: nat32, me: nat32, año: nat32, h: nat32, mi: nat32, s: nat32)
         variable b, hh, c, a: nat32
         variable pm: bool
+        variable k: nat64
         si no hay_cmos() entonces devolver fin
-        b := cmos(0x0B)
+        k := toma(dirección(cmos_cerrojo))
+        b := cmos_crudo(0x0B)
         pon_cmos(0x0B, b ob 0x80)
         hh := h
         pm := falso
@@ -549,6 +630,7 @@ módulo Reloj64
         pon_cmos(9, a)
         si siglo <> 0 entonces pon_cmos(siglo, c) fin
         pon_cmos(0x0B, b yb 0x7F)
+        suelta(dirección(cmos_cerrojo), k)
     fin
 
     ; la fecha y la hora: «23/11/2026 18:30:05»

@@ -165,13 +165,19 @@ class Qemu:
              '-device', 'qemu-xhci,id=xhci', '-device', 'usb-tablet,bus=xhci.0',
              '-audiodev', 'none,id=snd', '-device', 'ich9-intel-hda', '-device', 'hda-duplex,audiodev=snd',
              '-display', 'none', '-serial', f'file:{self.serie}', '-monitor', f'unix:{self.mon},server,nowait',
-             '-qmp', f'unix:{self.qmps},server,nowait', '-no-reboot', '-rtc', 'base=localtime']
+             '-qmp', f'unix:{self.qmps},server,nowait', '-no-reboot',
+             # (el reloj de tiempo real de QEMU, con el monótono del anfitrión: la
+             # hora del anfitrión salta a veces —WSL2—, y el CMOS del invitado
+             # saltaba con ella: la prueba lo contaba como deriva de Hispa-64)
+             '-rtc', 'base=localtime,clock=rt']
         if kvm and os.path.exists('/dev/kvm'):
             a[1:1] = ['-enable-kvm', '-cpu', 'host']
         if s3:
             a += ['-global', 'ICH9-LPC.disable_s3=0']
         a += ['-nic', 'user,model=virtio-net-pci'] if red else ['-nic', 'none']
         self.t0 = time.time()
+        self.m0 = time.monotonic()
+        self.c0 = time.clock_gettime(time.CLOCK_MONOTONIC_RAW)
         self.p = subprocess.Popen(a, stdout=subprocess.DEVNULL, stderr=open(os.path.join(sal, 'qemu.txt'), 'w'))
         self.lineas = []            # (segundos desde t0, texto)
         self._pos = 0
@@ -194,7 +200,7 @@ class Qemu:
                 b = self._resto + b
                 partes = b.split(b'\n')
                 self._resto = partes.pop()
-                t = time.time() - self.t0
+                t = time.monotonic() - self.m0
                 with self._cerrojo:
                     for l in partes:
                         self.lineas.append((t, l.decode('cp437', 'replace').replace('\r', '')))
@@ -210,6 +216,19 @@ class Qemu:
     def n(self):
         with self._cerrojo:
             return len(self.lineas)
+
+    def reloj(self, t=None):
+        """la hora del anfitrión sin sus saltos: la de cuando arrancó QEMU más lo
+        que ha andado el monótono (ahora, o a los t segundos de arrancar: lo
+        que lleva cada línea del puerto serie)"""
+        return self.t0 + ((time.monotonic() - self.m0) if t is None else t)
+
+    def desajuste_ms(self):
+        """lo que el reloj crudo del anfitrión (el de su TSC: con el que va el reloj
+        de un invitado de KVM) se ha separado del corregido desde que arrancó
+        QEMU, en ms. En un equipo normal, casi nada; en el ThinkPad E14 con
+        WSL2, 3,6 ms por segundo (el TSC, mal medido: lo corrige Hyper-V)."""
+        return round(((time.clock_gettime(time.CLOCK_MONOTONIC_RAW) - self.c0) - (time.monotonic() - self.m0)) * 1000)
 
     def espera(self, patron, plazo, desde=0):
         """(segundos, línea) de la primera que case desde la línea «desde», o None"""
@@ -333,6 +352,8 @@ def estado_(l):
     for k, v in re.findall(r'(\w+)=(\S+)', m.group(2)):
         d[k] = v
     r = {'n': d['n'], 't': int(d['t']), 'real': int(d['real'])}
+    r['real_ms'] = int(d['realms']) if 'realms' in d else None       # (desde la 0.14.1)
+    r['desdichas'] = int(d['desdichas']) if 'desdichas' in d else None
     r['libres_kb'] = int(d['libres'].rstrip('KB'))
     m2 = re.search(r'libres=\d+KB de (\d+)KB', l)
     r['total_kb'] = int(m2.group(1)) if m2 else 0
@@ -393,7 +414,10 @@ def espera_estado(q, plazo=30):
     if not r:
         return None
     time.sleep(0.5)
-    return estado(r[1])
+    e = estado(r[1])
+    if e:
+        e['llegada'] = r[0]         # (los segundos desde que arrancó QEMU en que llegó la línea)
+    return e
 
 
 def reposo(q, segundos):
@@ -713,7 +737,10 @@ def medir(args):
 def soak(args):
     sal = args.salida
     srv = Servidor(os.path.join(sal, 'web'))
-    linea = f'escritorio estado={args.cada} {args.linea}'.strip()
+    # (con «traza=senales»: el núcleo dice cómo acaba cada programa —su código y su
+    # señal—; un programa del Navegador que acaba mal, o cualquiera cerrado por una
+    # señal, es un fallo aunque ningún paso lo note: mal_acabados)
+    linea = f'escritorio estado={args.cada} traza=senales {args.linea}'.strip()
     q = arranca(args, sal, linea)
     esc = Escritorio(q, srv.puerto)
     rnd = random.Random(args.semilla)
@@ -735,6 +762,10 @@ def soak(args):
                 pasos.append('consola')
             if vuelta % 4 == 2 and not args.sins3:
                 pasos.append('suspende')
+            if args.solo:
+                # (--solo: para perseguir un fallo de un paso; «suspende» y
+                # «consola», con su cadencia de siempre si se piden)
+                pasos = [x for x in pasos if x in args.solo.split(',')]
             rnd.shuffle(pasos)
             t0 = time.time()
             hecho = []
@@ -770,7 +801,14 @@ def soak(args):
             if not e:
                 raise Fallo('Estado64 no dice nada (¿colgado?)')
             pr = procesos_de(q, e['n'])
-            deriva = (e['real'] - int(time.time())) if e.get('real') else None
+            # la hora de Hispa-64 frente a la del anfitrión (sin sus saltos: Qemu.reloj),
+            # en el momento en que llegó la línea; en ms si el núcleo los da (realms)
+            deriva_ms = None
+            if e.get('real_ms') is not None and e.get('llegada') is not None:
+                deriva_ms = round(e['real_ms'] - q.reloj(e['llegada']) * 1000)
+                deriva = round(deriva_ms / 1000)
+            else:
+                deriva = (e['real'] - int(q.reloj())) if e.get('real') else None
             v = {'vuelta': vuelta, 'pasos': hecho, 's': round(time.time() - t0, 1), 't': round(time.time() - q.t0),
                  'usada_mb': round(e['usada_kb'] / 1024, 1), 'monton_kb': e['monton_kb'], 'monton_b': e['monton_b'],
                  'cache_mb': round(e['cache_b'] * 4 / 1024, 1),
@@ -779,11 +817,13 @@ def soak(args):
                  'tablas': e['tablas'], 'tablas_us': e['tablas_us'], 'tz': e['tz'], 'zona_kb': e['zona_kb'],
                  'grandes': e['grandes'], 'sitios_usados': e['sitios_usados'], 'disp_gb': e['disp_gb'],
                  'shm': e['shm'], 'unix': e['unix'], 'socks': e['socks'], 'tubos': e['tubos'], 'tmp_p': e['tmp_p'],
-                 'hora_deriva_s': deriva, 'qemu_rss_mb': q.rss_mb(),
+                 'hora_deriva_s': deriva, 'hora_deriva_ms': deriva_ms, 'anfitrion_desajuste_ms': q.desajuste_ms(),
+                 'qemu_rss_mb': q.rss_mb(),
                  'programas': {k: [(x[1], x[2], x[3]) for x in v] for k, v in pr.items()}}
             res['vueltas'].append(v)
             di(f'vuelta {vuelta} ({v["s"]} s, {"+".join(hecho)}): {v["usada_mb"]} MB ({v["cache_mb"]} de la caché), montón {v["monton_kb"]} KB/{v["monton_b"]} b, '
-               f'hilos {v["hilos"]}, abiertos {v["abiertos"]}, procesos {v["procesos"]}, shm {v["shm"]}, hora {deriva:+d} s; '
+               f'hilos {v["hilos"]}, abiertos {v["abiertos"]}, procesos {v["procesos"]}, shm {v["shm"]}, '
+               + (f'hora {deriva_ms:+d} ms; ' if deriva_ms is not None else f'hora {deriva:+d} s; ') +
                f'tablas {v["tablas"]} {v["tz"]}, zona {v["zona_kb"] // 1024} MB ({v["grandes"]} grandes, {v["sitios_usados"]} en sitios usados), disp {v["disp_gb"]} G')
             with open(os.path.join(sal, 'aguante.json'), 'w') as f:
                 json.dump(res, f, indent=1, ensure_ascii=False)
@@ -794,11 +834,40 @@ def soak(args):
         q.foto(os.path.join(sal, 'final.ppm'))
         q.para()
         srv.para()
+    for t, que in mal_acabados(q.texto()):
+        res['fallos'].append({'vuelta': 0, 'paso': 'programa', 'que': que, 't': round(t)})
+        di('MAL:', que)
+    e = ultimo_estado(q)
+    res['desdichas'] = e.get('desdichas') if e else None
     juicio(res)
     with open(os.path.join(sal, 'aguante.json'), 'w') as f:
         json.dump(res, f, indent=1, ensure_ascii=False)
     print(('AGUANTE bien ' if res['bien'] else 'AGUANTE MAL ') + json.dumps(res['resumen'], ensure_ascii=False))
     return 0 if res['bien'] else 1
+
+
+R_ACABA = re.compile(r'^\[señales\] acaba (\S+) \((\d+), de \d+; el hilo \d+\): código (\d+), señal (\d+)(, en la llamada .*)?$')
+DEL_NAVEGADOR = ('NAVEGADOR', 'HUB', 'WEBCONTENT', 'REQUESTSERVER', 'IMAGEDECODER', 'COMPOSITOR', 'SYSTEMPROBE')
+
+
+def mal_acabados(lineas):
+    """(con «traza=senales») los programas que no acaban como deben: cualquiera
+    cerrado por una señal, y los del Navegador con un código que no es 0 (el
+    127 de un HUB es normal: un hijo de posix_spawn cuyo execve no encuentra
+    una de las rutas que Ladybird prueba para cada ayudante). Así se ve el
+    Navegador que «se cierra solo»: el Hub acababa con el código 1 sin decir
+    nada (sección 53)."""
+    r = []
+    for t, l in lineas:
+        m = R_ACABA.match(l)
+        if not m:
+            continue
+        nombre, pid, cod, sen = m.group(1), m.group(2), int(m.group(3)), int(m.group(4))
+        if sen != 0:
+            r.append((t, f'{nombre} ({pid}) acaba cerrado por la señal {sen}'))
+        elif cod != 0 and nombre in DEL_NAVEGADOR and not (nombre == 'HUB' and cod == 127):
+            r.append((t, f'{nombre} ({pid}) acaba con el código {cod}'))
+    return r
 
 
 def pendiente(xs, ys):
@@ -823,6 +892,10 @@ def juicio(res):
                 vs = res['vueltas'][i + 1:]
             break
     r = {'vueltas': len(res['vueltas']), 'fallos': len(res['fallos'])}
+    if res.get('desdichas') is not None:
+        # (las veces que una espera habría contestado «no hay señal» después de «sí»:
+        # la carrera del Navegador que se cerraba solo, ya sin efecto)
+        r['desdichas'] = res['desdichas']
     malo = []
     if len(vs) >= 4:
         xs = [v['t'] / 3600 for v in vs]
@@ -848,8 +921,24 @@ def juicio(res):
                     if sum(ys[-t3:]) / t3 - sum(ys[:t3]) / t3 <= 4.0:
                         continue
                 malo.append(f'{k} sube {p:.1f}/h')
+        # la hora, en ms si el núcleo los da (0.14.1): que no se vaya más de 2 s en
+        # toda la prueba, con sus suspensiones (antes, hasta 1 s en cada una: 6 s
+        # en 34). Lo fino (150 ms de una suspensión a otra) lo mira horas3.py:
+        # aquí, con el equipo despierto, el reloj del invitado va con el TSC como
+        # lo cuenta el anfitrión, y en el ThinkPad E14 (WSL2) eso se separa del
+        # reloj del anfitrión 1 ms por segundo o más (al suspender, vuelve)
+        dms = [v.get('hora_deriva_ms') for v in vs]
         der = [v['hora_deriva_s'] for v in vs if v['hora_deriva_s'] is not None]
-        if der:
+        if dms and all(x is not None for x in dms):
+            r['hora_deriva_ms'] = (min(dms), max(dms))
+            # (lo que el propio anfitrión se separa de sí mismo —su reloj crudo del
+            # corregido— no es de Hispa-64: se suma al margen. La prueba fina de la
+            # hora al suspender es horas3.py)
+            des = [abs(v.get('anfitrion_desajuste_ms') or 0) for v in vs]
+            r['anfitrion_desajuste_ms'] = max(des) - min(des)
+            if max(dms) - min(dms) > 2000 + r['anfitrion_desajuste_ms']:
+                malo.append(f'la hora se va {max(dms) - min(dms)} ms (el anfitrión, {r["anfitrion_desajuste_ms"]} ms)')
+        elif der:
             r['hora_deriva_s'] = (min(der), max(der))
             if max(der) - min(der) > 2:
                 malo.append(f'la hora se va {max(der) - min(der)} s')
@@ -906,6 +995,7 @@ def main():
     a.add_argument('--semilla', type=int, default=1)
     a.add_argument('--sinred', action='store_true')
     a.add_argument('--sins3', action='store_true')
+    a.add_argument('--solo', default='', help='soak: solo estos pasos (pluma,cuentas,navegador,consola,suspende)')
     args = a.parse_args()
     global CADA
     CADA = args.cada

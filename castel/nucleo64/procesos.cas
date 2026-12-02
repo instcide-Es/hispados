@@ -172,7 +172,7 @@ módulo Procesos
         solo: nat64                 ; execve con más hilos: el tid del que se queda
         prestado: nat64             ; 1: (CLONE_VM y CLONE_VFORK) el espacio es de su padre
         vfork_padre: nat64          ; el padre que espera a que haga execve o acabe (puntero a Proceso)
-        esperando_vfork: nat64      ; el id del hijo al que espera así
+        vfork_hilo: nat64           ; [0.14.1] el hilo del padre que espera (antes: esperando_vfork en el Proceso del padre, uno para todos sus hilos)
         base_interp: nat64          ; AT_BASE (0: sin cargador dinámico)
         al_entrada: nat64           ; AT_ENTRY (la entrada del programa; «entrada», la del cargador si lo hay)
         ini_másc: nat64             ; (fork) la máscara del hilo que lo ha hecho
@@ -366,6 +366,23 @@ módulo Procesos
             i := i + 1
         fin
         devolver -1
+    fin
+
+    ; [0.14.1] ¿es v de una región compartida de verdad (MAP_SHARED: la
+    ; anónima, la de un archivo de escribir, la de un dispositivo o un memfd)?
+    ; Sus páginas son las mismas en todos los que la tienen y no cambian al
+    ; bifurcar. Lo demás (el programa, la pila, el montón, mmap privado o de
+    ; solo leer de un archivo) es privado: fork lo deja de copiar al escribir
+    ; y la página de una dirección puede pasar a ser otra (Futex64.clave)
+    público función es_compartida(p: puntero a Proceso, v: nat64): bool
+        variable i: ent32
+        variable r: bool
+        cierra_mem(p)
+        i := región_de(p, v)
+        r := falso
+        si i >= 0 entonces r := p.reg_ext[nat32(i)] <> 0 y p.reg_ext[nat32(i)] <> R_ARCHIVO fin
+        abre_mem(p)
+        devolver r
     fin
 
     función nueva_región(p: puntero a Proceso, a: nat64, b: nat64, prot: nat32, clase: nat32): bool
@@ -1044,23 +1061,69 @@ módulo Procesos
 
     ; (bifurcar) las de q, una copia de las de p, que caben lo mismo (las
     ; de las regiones, con el mutex de la memoria de p)
+    ; [0.14.1] La foto se hace CON el cerrojo de los descriptores del padre y
+    ; deja cada descriptor abierto «tomado» en él (fd_uso, como toma_fd): hasta
+    ; que bifurca_ ha pedido su referencia para el hijo (otro_fd) y lo deja
+    ; (deja_fd, o fds_deja si algo falla antes), un close de otro hilo del
+    ; padre no suelta el objeto (queda aplazado: quita_fd). Antes se copiaba
+    ; sin cerrojo y otro_fd venía mucho después: si otro hilo cerraba entre
+    ; medias la última referencia, el hijo pedía «una más» de un bloque ya
+    ; liberado (la tubería: vueltas para siempre en su cerrojo, 0xDD…; el
+    ; socket: refs + 1 sobre el bloque libre, «se ha escrito en él después de
+    ; liberarlo») y se quedaba con un descriptor colgando (sección 53).
     función fds_copia(q: puntero a Proceso, p: puntero a Proceso): bool
-        variable cap, rc: nat64
-        cap := p.fd_cap
+        variable cap, rc, b: nat64
+        variable i: nat32
         rc := p.reg_cap
         si no fds_nuevas(q) entonces devolver falso fin
-        si no fds_crece(q, cap) o no regs_crece(q, rc) entonces
-            fds_suelta(q)
-            devolver falso
+        ; (las tablas del hijo, sin el cerrojo: poner páginas avisa a los
+        ; demás procesadores; si el padre crece entre medias, otra vez)
+        mientras cierto hacer
+            cap := p.fd_cap
+            si no fds_crece(q, cap) o no regs_crece(q, rc) entonces
+                fds_suelta(q)
+                devolver falso
+            fin
+            b := toma(dirección(p.fd_cerrojo))
+            si p.fd_cap <= q.fd_cap entonces romper fin
+            suelta(dirección(p.fd_cerrojo), b)
         fin
-        copia_regiones(q, p)
+        cap := p.fd_cap
         copia_mem(nat64(q.fd_clase), nat64(p.fd_clase), cap * 4)
         copia_mem(nat64(q.fd_obj), nat64(p.fd_obj), cap * 8)
         copia_mem(nat64(q.fd_cloexec), nat64(p.fd_cloexec), cap * 4)
         copia_mem(nat64(q.fd_nobloq), nat64(p.fd_nobloq), cap * 4)
-        copia_mem(nat64(q.fd_uso), nat64(p.fd_uso), cap * 4)
         copia_mem(nat64(q.fd_gen), nat64(p.fd_gen), cap * 4)
+        i := 0
+        mientras nat64(i) < cap hacer
+            q.fd_uso[i] := 0                ; (las llamadas en curso son del padre)
+            si q.fd_clase[i] = F_APARTADO entonces
+                ; (lo que otro hilo del padre estaba abriendo, no)
+                q.fd_clase[i] := 0
+                q.fd_obj[i] := 0
+            sino si q.fd_clase[i] <> 0 entonces
+                p.fd_uso[i] := p.fd_uso[i] + 1
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(p.fd_cerrojo), b)
+        copia_regiones(q, p)
         devolver cierto
+    fin
+
+    ; [0.14.1] (bifurca_, cuando algo falla antes de pedir las referencias)
+    ; lo que fds_copia dejó tomado en el padre, dejado; la foto, vacía
+    función fds_deja(q: puntero a Proceso, p: puntero a Proceso)
+        variable i: nat32
+        i := 0
+        mientras nat64(i) < q.fd_cap hacer
+            si q.fd_clase[i] <> 0 entonces
+                deja_fd(p, nat64(i), q.fd_gen[i])
+                q.fd_clase[i] := 0
+                q.fd_obj[i] := 0
+            fin
+            i := i + 1
+        fin
     fin
 
     ; [etapa 10 g] (con el mutex de la memoria de p) las regiones de q, las de p
@@ -1340,6 +1403,7 @@ módulo Procesos
         queda := quita_hilo(p, h)
         suelta(dirección(p.h_cerrojo), b)
         si queda = 0 entonces
+            si traza_señales y p.saliendo = 0 entonces traza_acaba(p, código, 0) fin
             si p.saliendo <> 0 entonces sal_último(p.código, p.señal) sino sal_último(código, 0) fin
         fin
         ; quedan otros: solo este (p ya no se toca)
@@ -1373,6 +1437,7 @@ módulo Procesos
         variable i: nat32
         h := actual()
         p := puntero(h.proceso)
+        si traza_señales y p.saliendo = 0 entonces traza_acaba(p, código, señal) fin
         b := toma(dirección(p.h_cerrojo))
         si p.saliendo = 0 entonces
             p.saliendo := 1
@@ -1393,12 +1458,19 @@ módulo Procesos
     fin
 
     ; [etapa 7] (CLONE_VFORK) el padre que espera, suelto
+    ; [0.14.1] El que espera es el HILO del padre que hizo el clone
+    ; (Hilo.vfork_espera), no el proceso: con «esperando_vfork» en el Proceso,
+    ; dos hilos del padre que hacían posix_spawn a la vez compartían la marca
+    ; y el final del hijo de uno soltaba también al otro, con su hijo todavía
+    ; en el espacio del padre (si entonces el padre acababa, el hijo se
+    ; quedaba corriendo en un espacio destruido)
     función suelta_vfork(p: puntero a Proceso)
-        variable q: puntero a Proceso
+        variable t: puntero a Hilo
         si p.vfork_padre = 0 entonces devolver fin
-        q := puntero(p.vfork_padre)
+        t := puntero(p.vfork_hilo)
         p.vfork_padre := 0
-        q.esperando_vfork := 0
+        p.vfork_hilo := 0
+        si t <> nulo entonces t.vfork_espera := 0 fin
         despierta_todos(dirección(hijos_espera))
     fin
 
@@ -1572,6 +1644,117 @@ módulo Procesos
         devolver falso
     fin
 
+    ; [0.14.1] «traza=senales» (docs/64/HISPA-64.md, sección 53): por el puerto
+    ; serie, cada señal que se manda (quién, a quién), cada programa cerrado
+    ; por una señal sin función y cada programa que acaba (su código y su
+    ; señal), con las últimas llamadas al sistema suyas que dieron error. Para
+    ; ver por qué se cierra solo un programa que no dice nada (el Navegador).
+    público variable traza_señales: bool
+    constante N_FALLOS = 1024
+    variable fl_pid: arreglo [N_FALLOS] de nat64
+    variable fl_tid: arreglo [N_FALLOS] de nat64
+    variable fl_n: arreglo [N_FALLOS] de nat64
+    variable fl_a1: arreglo [N_FALLOS] de nat64
+    variable fl_r: arreglo [N_FALLOS] de nat64
+    variable fl_ns: arreglo [N_FALLOS] de nat64
+    variable fl_i: nat64
+
+    ; (Sistema, con «traza=senales») la llamada n del hilo que corre ha dado
+    ; el error r: a la rueda de las últimas (sin cerrojo: es una traza; el
+    ; sitio se toma con una suma atómica)
+    público función apunta_fallo(p: puntero a Proceso, n: nat64, a1: nat64, r: nat64)
+        variable i: nat32
+        i := nat32(suma_atómica(dirección(fl_i), 1) mod N_FALLOS)
+        fl_pid[i] := p.id
+        fl_tid[i] := actual().tid
+        fl_n[i] := n
+        fl_a1[i] := a1
+        fl_r[i] := r
+        fl_ns[i] := ahora_ns()
+    fin
+
+    ; (con el cerrojo de la consola) las últimas llamadas con error del proceso pid
+    función dice_fallos(pid: nat64)
+        variable k, i, n: nat32
+        variable fin_: nat64
+        fin_ := fl_i
+        n := 0
+        k := 0
+        mientras k < N_FALLOS y n < 40 hacer
+            i := nat32((fin_ + N_FALLOS * 2 - 1 - nat64(k)) mod N_FALLOS)
+            si fl_pid[i] = pid y fl_n[i] <> 0 entonces
+                escribir("[señales]   hace ", (ahora_ns() - fl_ns[i]) div 1000000, " ms, el hilo ", fl_tid[i], ": la llamada ", fl_n[i] - 1, " (", fl_a1[i], ") dio ", ent64(fl_r[i]), "\n")
+                n := n + 1
+            fin
+            k := k + 1
+        fin
+    fin
+
+    función traza_manda(q: puntero a Proceso, s: nat64, tid: nat64)
+        variable b: nat64
+        variable h: puntero a Hilo
+        variable yo_: puntero a Proceso
+        si s = 0 o s = SIGCHLD entonces devolver fin
+        h := actual()
+        yo_ := puntero(h.proceso)
+        b := toma_atento(dirección(cerrojo_consola))
+        si yo_ = nulo entonces
+            escribir("[señales] el núcleo manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, "/", tid, ")\n")
+        sino
+            escribir("[señales] ", dirección(yo_.nombre[0]), " (", yo_.id, "/", h.tid, ") manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, "/", tid, ")\n")
+        fin
+        suelta(dirección(cerrojo_consola), b)
+    fin
+
+    ; el proceso p acaba (el hilo que corre es suyo): su código y su señal
+    función traza_acaba(p: puntero a Proceso, código: nat64, señal: nat64)
+        variable b: nat64
+        variable h: puntero a Hilo
+        h := actual()
+        b := toma_atento(dirección(cerrojo_consola))
+        escribir("[señales] acaba ", dirección(p.nombre[0]), " (", p.id, ", de ", p.padre, "; el hilo ", h.tid, "): código ", código yb 255, ", señal ", señal)
+        si h.llam_n <> 0 entonces escribir(", en la llamada ", h.llam_n - 1, " (", h.llam_a1, ")") fin
+        escribir("\n")
+        si señal <> 0 o código yb 255 <> 0 entonces dice_fallos(p.id) fin
+        suelta(dirección(cerrojo_consola), b)
+    fin
+
+    ; [0.14.1] («traza=hilos», con «estado=N»: Estado64) qué hace cada hilo de
+    ; cada programa: su estado (1 listo, 2 corriendo, 3 durmiendo), la llamada
+    ; al sistema en la que está y sus tres primeros argumentos, sus señales
+    ; pendientes y bloqueadas y las pendientes del proceso. Para ver dónde se
+    ; ha quedado un programa que no acaba.
+    público variable traza_hilos: bool          ; «traza=hilos»
+    público función dice_hilos()
+        variable b: nat64
+        variable i, k: nat32
+        variable q: puntero a Proceso
+        variable t: puntero a Hilo
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 entonces
+                    k := 0
+                    mientras k < MAX_HILOS hacer
+                        si q.hilos[k] <> 0 entonces
+                            t := puntero(q.hilos[k])
+                            si t.llam_n <> 0 entonces
+                                escribir("HILO ", dirección(q.nombre[0]), " pid=", q.id, " tid=", t.tid, " estado=", t.estado, " llamada=", t.llam_n - 1, " (", t.llam_a1, ", ", t.llam_a2, ", ", t.llam_a3, ") pend=", t.s_pend, " masc=", t.s_másc, " pend_proc=", q.s_pend, " espera=", t.en_espera, " interrumpible=", t.interrumpible, " vista=", t.s_vista, "\n")
+                            sino
+                                escribir("HILO ", dirección(q.nombre[0]), " pid=", q.id, " tid=", t.tid, " estado=", t.estado, " en el programa; pend=", t.s_pend, " masc=", t.s_másc, " pend_proc=", q.s_pend, "\n")
+                            fin
+                        fin
+                        k := k + 1
+                    fin
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+    fin
+
     ; (con h_cerrojo de p) SIGKILL: todos sus hilos acaban
     público variable dice_al_matar: bool        ; [etapa 10 h] «trazamata»: con SIGKILL, dónde estaba cada hilo
 
@@ -1592,6 +1775,9 @@ módulo Procesos
                 fin
                 i := i + 1
             fin
+        fin
+        si traza_señales y p.saliendo = 0 entonces
+            escribir("[señales] ", dirección(p.nombre[0]), " (", p.id, ") acaba por la señal ", s, " que le han mandado\n")
         fin
         si p.saliendo = 0 entonces
             p.saliendo := 1
@@ -1654,6 +1840,7 @@ módulo Procesos
     público función señala_me(s: nat64)
         variable h: puntero a Hilo
         h := actual()
+        si traza_señales y h.proceso <> 0 entonces traza_manda(puntero(h.proceso), s, h.tid) fin
         si h.proceso <> 0 entonces señala_hilo_(puntero(h.proceso), h, s, 0x80, 0) fin
     fin
 
@@ -1681,6 +1868,7 @@ módulo Procesos
                     ; ([etapa 13] solo a los suyos, si no es uid 0)
                     si puede_señalar(yo_, q) entonces
                         hay := cierto
+                        si traza_señales entonces traza_manda(q, s, 0) fin
                         si s <> 0 entonces señala_proceso_(q, s, 0, yo_.id) fin
                     sino
                         negado := cierto
@@ -1718,7 +1906,10 @@ módulo Procesos
                             si t.tid = tid entonces
                                 hay := cierto
                                 si no puede_señalar(yo_, q) entonces negado := cierto      ; [etapa 13]
-                                sino si s <> 0 entonces señala_hilo_(q, t, s, nob nat64(5), yo_.id) fin      ; SI_TKILL (-6)
+                                sino si s <> 0 entonces
+                                    si traza_señales entonces traza_manda(q, s, tid) fin
+                                    señala_hilo_(q, t, s, nob nat64(5), yo_.id)      ; SI_TKILL (-6)
+                                fin
                                 romper
                             fin
                         fin
@@ -1746,6 +1937,9 @@ módulo Procesos
             si tabla[i] <> 0 entonces
                 q := puntero(tabla[i])
                 si q.terminado = 0 y (g = 0 o q.grupo = g) entonces
+                    si traza_señales entonces
+                        escribir("[señales] la terminal manda la señal ", s, " a ", dirección(q.nombre[0]), " (", q.id, ")\n")
+                    fin
                     señala_proceso_(q, s, 0x80, 0)          ; SI_KERNEL
                     n := n + 1
                 fin
@@ -1774,21 +1968,65 @@ módulo Procesos
 
     ; (lo que miran las esperas de las llamadas al sistema) ¿hay que dejar de
     ; esperar? (antes de la etapa 7: p.matar <> 0)
+    ; [0.14.1] Una vez que dice «sí» a un hilo, lo sigue diciendo hasta que
+    ; acaba su llamada al sistema (h.s_vista; lo quitan Sistema, al entrar, y
+    ; antes_de_volver). Una señal mandada al PROCESO está pendiente para todos
+    ; sus hilos y se la lleva el primero que vuelve al programa: las esperas
+    ; preguntan dos veces («¿salgo del bucle?» y, fuera, «¿ha sido por una
+    ; señal?»), y si entre las dos otro hilo se la llevaba, la segunda decía
+    ; «no» y la llamada volvía como si hubiera acabado bien: poll, select y
+    ; epoll_wait sin plazo, con 0. Así se cerraba solo el Navegador (el hilo del
+    ; Hub de Ladybird que espera a que acabe la interfaz, con poll sin plazo
+    ; sobre su pidfd: un 0 es «ha acabado», y a los 10 s cierra el Hub),
+    ; docs/64/HISPA-64.md, sección 53. Si al volver no hay señal para él, la
+    ; llamada se repite (ERESTARTSYS, ERESTARTNOHAND) o da EINTR.
+    público variable señal_vieja: bool          ; «prueba=senalvieja»: como antes (para ver el fallo con MSENALES)
+    público variable desdichas: nat64           ; las veces que, sin esto, se habría desdicho
+
     público función interrumpido(p: puntero a Proceso): bool
         variable h: puntero a Hilo
         h := actual()
         si h.proceso <> nat64(p) entonces devolver p.matar <> 0 fin
-        devolver hay_señal(p, h)
+        si h.s_vista <> 0 y no señal_vieja entonces
+            si no hay_señal(p, h) entonces suma_atómica(dirección(desdichas), 1) fin
+            devolver cierto
+        fin
+        si hay_señal(p, h) entonces
+            h.s_vista := 1
+            devolver cierto
+        fin
+        devolver falso
+    fin
+
+    ; (después de un «interrumpido» que ha dicho sí, y en un sitio donde aún se
+    ; puede seguir esperando: nanosleep) ¿sigue habiendo una señal para este
+    ; hilo? Si otro hilo se la ha llevado, no: lo apuntado se borra y quien
+    ; llama sigue esperando (antes, nanosleep volvía con EINTR sin que este
+    ; hilo hubiera atendido nada; en Linux se repite con lo que quedaba)
+    público función sigue_la_señal(p: puntero a Proceso): bool
+        variable h: puntero a Hilo
+        h := actual()
+        si h.proceso <> nat64(p) entonces devolver p.matar <> 0 fin
+        si hay_señal(p, h) entonces devolver cierto fin
+        h.s_vista := 0
+        devolver falso
+    fin
+
+    ; (Sistema, al entrar en cada llamada) lo de la llamada anterior, fuera
+    público función llamada_nueva(h: puntero a Hilo)
+        h.s_vista := 0
     fin
 
     ; [etapa 7] (para dormir en una espera de la que saca una señal) pone y
     ; quita la espera e del hilo que corre (con el cerrojo de e tomado)
+    ; [0.14.1] (Hilos64.pon_interrumpible y quita_interrumpible: la señal que
+    ; llega justo al ir a dormirse, y la espera que está en un bloque del montón)
     público función espera_interrumpible(e: puntero a Espera)
-        actual().interrumpible := nat64(e)
+        pon_interrumpible(e)
     fin
 
     público función fin_interrumpible()
-        actual().interrumpible := 0
+        quita_interrumpible()
     fin
 
     ; [etapa 7] el hilo que corre duerme hasta «límite» (ns de ahora_ns; nob
@@ -1955,6 +2193,8 @@ módulo Procesos
         ; sus registros de x87, SSE y AVX, los de empezar
         pon_fpu(plantilla)
         suma_atómica(dirección(señales_entregadas), 1)
+        ; [0.14.1] («traza=senales») qué hilo la recibe con su función (en la rueda: la llamada 1000 + señal)
+        si traza_señales entonces apunta_fallo(p, 1000 + s + 1, info >> 32, 0) fin
         devolver cierto
     fin
 
@@ -1969,6 +2209,11 @@ módulo Procesos
             escribir("ha recibido la señal ", s, " de un fallo y no se ha podido atender (la tenía bloqueada o ignorada).\n")
             suelta(dirección(cerrojo_consola), b)
             suma_atómica(dirección(cerrados_por_fallo), 1)
+        fin
+        si traza_señales entonces
+            b := toma_atento(dirección(cerrojo_consola))
+            escribir("[señales] ", dirección(p.nombre[0]), " (", p.id, "/", h.tid, ") recibe la señal ", s, " sin función que la atienda: se cierra\n")
+            suelta(dirección(cerrojo_consola), b)
         fin
         sal(0, s)
     fin
@@ -1987,6 +2232,7 @@ módulo Procesos
         h := actual()
         p := puntero(h.proceso)
         si p = nulo entonces devolver fin
+        h.s_vista := 0                  ; [0.14.1] (interrumpido: la llamada ha acabado)
         mientras cierto hacer
             si p.saliendo <> 0 entonces sal_hilo(0) fin
             si p.solo <> 0 y p.solo <> h.tid entonces sal_hilo(0) fin
@@ -2045,6 +2291,7 @@ módulo Procesos
         h := actual()
         si h.usuario = 0 o h.proceso = 0 entonces devolver fin
         si l64(m + 128) yb 3 <> 3 entonces devolver fin
+        h.s_vista := 0                  ; [0.14.1] (interrumpido: fuera de una llamada, nada apuntado)
         ; [etapa 11] ITIMER_VIRTUAL y PROF vencidas en el tic: sus señales
         mira_itimers(puntero(h.proceso))
         ; [etapa 11] si la interrupción ha despertado a uno que pasa por
@@ -2817,7 +3064,7 @@ módulo Procesos
         q.solo := 0
         q.prestado := 0
         q.vfork_padre := 0
-        q.esperando_vfork := 0
+        q.vfork_hilo := 0
         q.ini_fpu := 0
         q.alarma := 0                   ; (fork: las alarmas no se heredan; execve las guarda)
         q.alarma_int := 0
@@ -3053,6 +3300,7 @@ módulo Procesos
         sino
             e := crea_espacio()
             si e = nulo entonces
+                fds_deja(q, p)
                 libera_proceso(q)
                 devolver -12
             fin
@@ -3064,6 +3312,7 @@ módulo Procesos
             abre_mem(p)
             si no bien entonces
                 destruye_espacio(e)
+                fds_deja(q, p)
                 libera_proceso(q)
                 devolver -12
             fin
@@ -3071,20 +3320,20 @@ módulo Procesos
         q.ini_fpu := nuevo_fpu(fpu)
         si q.ini_fpu = 0 entonces
             si q.prestado = 0 entonces destruye_espacio(espacio_de(q)) fin
+            fds_deja(q, p)
             libera_proceso(q)
             devolver -12
         fin
         guarda_fpu(fpu)                 ; (los del padre, que son los que hay ahora: el núcleo no los usa)
-        ; los descriptores: lo abierto, compartido
+        ; los descriptores: lo abierto, compartido. [0.14.1] Cada uno sigue
+        ; tomado en el padre desde la foto (fds_copia): la referencia del
+        ; hijo se pide con el objeto vivo, y luego se deja (si otro hilo del
+        ; padre lo cerró entre medias, lo del padre se suelta ahora)
         i := 0
         mientras nat64(i) < q.fd_cap hacer
-            ; ([etapa 10 b] lo que otro hilo del padre estaba abriendo, no)
-            q.fd_uso[i] := 0                ; ([etapa 10 c] las llamadas en curso son del padre)
-            si q.fd_clase[i] = F_APARTADO entonces
-                q.fd_clase[i] := 0
-                q.fd_obj[i] := 0
-            sino si q.fd_clase[i] <> 0 entonces
+            si q.fd_clase[i] <> 0 entonces
                 otro_fd(q, i)
+                deja_fd(p, nat64(i), q.fd_gen[i])
             fin
             i := i + 1
         fin
@@ -3106,13 +3355,14 @@ módulo Procesos
         id := q.id
         si presta entonces
             q.vfork_padre := nat64(p)
-            p.esperando_vfork := id
+            q.vfork_hilo := nat64(yo_)
+            yo_.vfork_espera := id
         fin
         suma_atómica(dirección(vivos), 1)
         h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(q), dirección(q.nombre[0]), nat64(q), q.espacio, fpu, nat64(dirección(q.hilo)))
         si h = nulo entonces
             suma_atómica(dirección(vivos), nob nat64(0))
-            p.esperando_vfork := 0
+            yo_.vfork_espera := 0
             desregistra(q)
             cierra_todos(q)
             suelta_proceso(q)
@@ -3123,7 +3373,7 @@ módulo Procesos
         ; (CLONE_VFORK: hasta que el hijo haga execve o acabe; q ya no se toca)
         si presta entonces
             b := toma(dirección(hijos_espera.cerrojo))
-            mientras p.esperando_vfork <> 0 hacer
+            mientras yo_.vfork_espera <> 0 hacer
                 duerme_en(dirección(hijos_espera))
                 toma_sin(dirección(hijos_espera.cerrojo))
             fin
@@ -3194,6 +3444,135 @@ módulo Procesos
         fin
         suelta(dirección(p.fd_cerrojo), b)
         devolver bien
+    fin
+
+    ; [0.14.1] como toma_fd, y lo que tiene abierto (la clase y el objeto),
+    ; leído con el cerrojo: quien va a pedir una referencia más de lo abierto
+    ; (dup, SCM_RIGHTS) la pide de ESTO, que queda tomado hasta deja_fd; leer
+    ; la tabla después de toma_fd podía dar ya otra cosa (cerrado y abierto
+    ; otra vez por otro hilo en ese número), sin tomar
+    público función toma_fd_obj(p: puntero a Proceso, fd: nat64, ref gen: nat32, ref clase: nat32, ref obj: nat64): bool
+        variable b: nat64
+        variable bien: bool
+        si fd >= p.fd_cap entonces devolver falso fin
+        b := toma(dirección(p.fd_cerrojo))
+        bien := p.fd_clase[nat32(fd)] <> 0 y p.fd_clase[nat32(fd)] <> F_APARTADO
+        si bien entonces
+            p.fd_uso[nat32(fd)] := p.fd_uso[nat32(fd)] + 1
+            gen := p.fd_gen[nat32(fd)]
+            clase := p.fd_clase[nat32(fd)]
+            obj := p.fd_obj[nat32(fd)]
+        fin
+        suelta(dirección(p.fd_cerrojo), b)
+        devolver bien
+    fin
+
+    ; [0.14.1] El descriptor de la llamada en curso. Una llamada con
+    ; descriptor lo toma al entrar (toma_fd: el objeto no se suelta mientras
+    ; dure) pero después leía la tabla, p.fd_clase[fd] y p.fd_obj[fd], varias
+    ; veces: si otro hilo lo cerraba entre dos de esas lecturas, veía la clase
+    ; a 0 a mitad de sus comparaciones (y seguía como si fuese un archivo, con
+    ; el objeto a 0: un fallo de página del núcleo en Vfs64.vfs_lee), o la
+    ; clase de antes con el objeto de otro que acababan de abrir en ese
+    ; número. MTORMENTA 2000 + N (unos abren y cierran, otros usan los
+    ; números) paraba el núcleo en segundos. Ahora lo que tiene el descriptor
+    ; al tomarlo (su clase y su objeto, leídos con el cerrojo: toma_fd_obj)
+    ; queda apuntado en el hilo, y la llamada lo lee de ahí (clase_fd y
+    ; obj_fd) y no vuelve a mirar la tabla, como una llamada de Linux con su
+    ; «struct file». Si al tomarlo no estaba abierto, queda apuntado como
+    ; cerrado (clase 0): la llamada da EBADF aunque otro hilo lo abra
+    ; entretanto. Lo de antes (v0, v1, v2) se guarda y se repone al acabar:
+    ; una llamada puede tomar otro dentro (poll y select, uno tras otro).
+    público función usa_fd(p: puntero a Proceso, fd: nat64, ref gen: nat32, ref v0: nat64, ref v1: nat64, ref v2: nat64): bool
+        variable h: puntero a Hilo
+        variable cl: nat32
+        variable oj: nat64
+        variable bien: bool
+        h := actual()
+        v0 := h.fd_t
+        v1 := h.fd_cl
+        v2 := h.fd_ob
+        cl := 0
+        oj := 0
+        bien := toma_fd_obj(p, fd, gen, cl, oj)
+        si no bien entonces
+            cl := 0
+            oj := 0
+        fin
+        h.fd_t := 0
+        h.fd_cl := nat64(cl)
+        h.fd_ob := oj
+        h.fd_t := fd + 1
+        devolver bien
+    fin
+
+    ; (al acabar: «tomado», lo que dijo usa_fd) lo apuntado, como estaba; y el descriptor, dejado
+    público función fin_fd(p: puntero a Proceso, fd: nat64, gen: nat32, tomado: bool, v0: nat64, v1: nat64, v2: nat64)
+        variable h: puntero a Hilo
+        h := actual()
+        h.fd_t := 0
+        h.fd_cl := v1
+        h.fd_ob := v2
+        h.fd_t := v0
+        si tomado entonces deja_fd(p, fd, gen) fin
+    fin
+
+    ; [0.14.1] lo mismo para el segundo descriptor de una llamada con dos
+    ; (sendfile: el de leer; renameat: la segunda carpeta; epoll_ctl: el que
+    ; se apunta; mmap: el suyo): otro sitio en el hilo, que no estorba al primero
+    público función usa_fd2(p: puntero a Proceso, fd: nat64, ref gen: nat32): bool
+        variable h: puntero a Hilo
+        variable cl: nat32
+        variable oj: nat64
+        variable bien: bool
+        h := actual()
+        cl := 0
+        oj := 0
+        bien := toma_fd_obj(p, fd, gen, cl, oj)
+        si no bien entonces
+            cl := 0
+            oj := 0
+        fin
+        h.fd_t2 := 0
+        h.fd_cl2 := nat64(cl)
+        h.fd_ob2 := oj
+        h.fd_t2 := fd + 1
+        devolver bien
+    fin
+
+    público función fin_fd2(p: puntero a Proceso, fd: nat64, gen: nat32, tomado: bool)
+        variable h: puntero a Hilo
+        h := actual()
+        h.fd_t2 := 0
+        h.fd_cl2 := 0
+        h.fd_ob2 := 0
+        si tomado entonces deja_fd(p, fd, gen) fin
+    fin
+
+    ; la clase de lo que tiene abierto el descriptor fd de p (0: nada): la
+    ; del que la llamada en curso tiene tomado, o la de la tabla
+    público función clase_fd(p: puntero a Proceso, fd: nat64): nat32
+        variable h: puntero a Hilo
+        ; (más allá de la tabla no hay nada tomado ni abierto; y fd + 1 no da la vuelta)
+        si fd >= p.fd_cap entonces devolver 0 fin
+        h := actual()
+        si h.proceso = nat64(p) entonces
+            si h.fd_t = fd + 1 entonces devolver nat32(h.fd_cl) fin
+            si h.fd_t2 = fd + 1 entonces devolver nat32(h.fd_cl2) fin
+        fin
+        devolver p.fd_clase[nat32(fd)]
+    fin
+
+    ; y su objeto
+    público función obj_fd(p: puntero a Proceso, fd: nat64): nat64
+        variable h: puntero a Hilo
+        si fd >= p.fd_cap entonces devolver 0 fin
+        h := actual()
+        si h.proceso = nat64(p) entonces
+            si h.fd_t = fd + 1 entonces devolver h.fd_ob fin
+            si h.fd_t2 = fd + 1 entonces devolver h.fd_ob2 fin
+        fin
+        devolver p.fd_obj[nat32(fd)]
     fin
 
     ; [etapa 10 c] acaba la llamada que usaba fd (de la generación gen): si

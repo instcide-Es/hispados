@@ -15,6 +15,7 @@ módulo Estado64
 
     constante MAX_P = 48
 
+    público variable con_hilos: bool            ; [0.14.1] «traza=hilos»: con cada ESTADO, lo que hace cada hilo de cada programa (Procesos.dice_hilos)
     variable cada_s: nat64
     variable ant_tsc: nat64
     variable ant_ocioso: arreglo [64] de nat64
@@ -57,7 +58,7 @@ módulo Estado64
         t := tsc()
         dt := t - ant_tsc
         si dt = 0 entonces dt := 1 fin
-        escribir("ESTADO n=", veces, " t=", ahora_ns() div 1000000000, " real=", real_ns() div 1000000000)
+        escribir("ESTADO n=", veces, " t=", ahora_ns() div 1000000000, " real=", real_ns() div 1000000000, " realms=", real_ns() div 1000000)
         escribir(" libres=", libres * 4, "KB de ", disponible div 1024, "KB")
         escribir(" monton=", en_uso, "b/", octetos div 1024, "KB/", páginas, "p")
         escribir(" tablas=", tablas, " pilas=", n_pilas, " espacios=", n_espacios, " tablas_us=", tablas_usuario)
@@ -88,7 +89,7 @@ módulo Estado64
         ant_avisos := Sondeo64.avisos
         escribir(" sucesos=", sucesos_dados, " sonido=", hda_octetos)
         escribir(" tz=", tablas_zona[0], "/", tablas_zona[1], "/", tablas_zona[2], "/", tablas_zona[3], "/", tablas_zona[4], "/", tablas_zona[5])
-        escribir(" zona=", zona_usada div 1024, "KB/", grandes_n, "/", sitios_usados, "/", sitios_libres, "/", sitios_perdidos, " disp=", disp_usado >> 30, "G\n")
+        escribir(" zona=", zona_usada div 1024, "KB/", grandes_n, "/", sitios_usados, "/", sitios_libres, "/", sitios_perdidos, " disp=", disp_usado >> 30, "G desdichas=", Procesos.desdichas, "\n")
         abre_mutex(dirección(Sistema.consola_m))
         ant_tsc := t
         ; cada proceso
@@ -109,6 +110,7 @@ módulo Estado64
             abre_mutex(dirección(Sistema.consola_m))
             i := i + 1
         fin
+        si con_hilos entonces dice_hilos() fin      ; [0.14.1] «traza=hilos»
         veces := veces + 1
     fin
 

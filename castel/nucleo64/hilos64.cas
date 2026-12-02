@@ -108,6 +108,12 @@ módulo Hilos64
         t_usuario, t_sistema: nat64 ; [etapa 11] el tiempo de procesador, en el programa y en el núcleo (ns, de 10 en 10 ms: el tic)
         s_info: arreglo [64] de nat64           ; de cada pendiente suya: el código (abajo) y quién (arriba)
         comm: arreglo [16] de byte              ; [etapa 10 d] su nombre (prctl PR_SET_NAME: pthread_setname_np)
+        s_vista: nat64              ; [0.14.1] 1: en esta llamada ya se le ha dicho «interrumpido» (Procesos.interrumpido: no se desdice)
+        i_aviso: nat64              ; [0.14.1] 1: le han interrumpido (interrumpe) y aún no lo ha visto al ir a dormirse (duerme_en)
+        i_cerrojo: nat64            ; [0.14.1] lo tiene quien le interrumpe mientras mira su espera (quita_interrumpible espera a que lo suelte)
+        vfork_espera: nat64         ; [0.14.1] el id del hijo de CLONE_VFORK al que espera este hilo (Procesos.bifurca_), o 0
+        fd_t, fd_cl, fd_ob: nat64   ; [0.14.1] el descriptor que la llamada en curso tiene tomado (su número + 1; 0: ninguno), con su clase y su objeto de cuando lo tomó (Procesos.usa_fd, clase_fd y obj_fd)
+        fd_t2, fd_cl2, fd_ob2: nat64    ; [0.14.1] y el segundo, de las llamadas con dos (sendfile, renameat, epoll_ctl, mmap): Procesos.usa_fd2
     fin
 
     público tipo Espera = estructura
@@ -131,6 +137,10 @@ módulo Hilos64
     público variable reservados: nat64          ; [0.13.3] los procesadores sin hilos (reserva_cpu)
     público variable en_parada: bool            ; [etapa 10 f] el sistema se ha parado (Registro64 guarda ARRANQUE.TXT): sin cambiar de hilo
     público variable creados, acabados_n, robados, expropiaciones, avisos_despertar: nat64
+    ; [0.14.1] las veces que uno no se ha dormido porque le habían interrumpido
+    ; justo antes (no_duerme); y «prueba=senalduerme»: se duerme igual, como antes
+    público variable avisos_al_dormir: nat64
+    público variable sin_aviso_al_dormir: bool
     ; [0.13.3] los avisos de replanificar: los mandados, los de «llévate uno de
     ; mi cola», y (prueba=sinipi) los tirados a propósito
     público variable avisos_plan_mandados, avisos_robar, avisos_tirados: nat64
@@ -835,6 +845,10 @@ módulo Hilos64
     público función duerme_en(e: puntero a Espera)
         variable h: puntero a Hilo
         h := actual()
+        ; [0.14.1] (una espera de la que saca una señal) si le han
+        ; interrumpido desde la última vez que lo miró, no se duerme: vuelve
+        ; como despertado y quien llama mira otra vez (interrumpe, abajo)
+        si no_duerme(h, e) entonces devolver fin
         h.estado := DURMIENDO
         si h.en_espera = 0 entonces
             h.sig_espera := 0
@@ -851,6 +865,7 @@ módulo Hilos64
     público función duerme_en_hasta(e: puntero a Espera, límite: nat64)
         variable h: puntero a Hilo
         h := actual()
+        si no_duerme(h, e) entonces devolver fin        ; [0.14.1] (como duerme_en)
         h.estado := DURMIENDO
         si h.en_espera = 0 entonces
             h.sig_espera := 0
@@ -891,6 +906,54 @@ módulo Hilos64
         si h.en_espera = nat64(e) entonces quita_de(e, h) fin
     fin
 
+    ; [0.14.1] La espera interrumpible del hilo que corre (Procesos.
+    ; espera_interrumpible y fin_interrumpible), y la señal que llega justo
+    ; cuando va a dormirse. Quien espera hace, con el cerrojo de la espera e:
+    ; «¿interrumpido? no» -> pon_interrumpible(e) -> duerme_en(e). Antes, una
+    ; señal que llegaba entre la pregunta y pon_interrumpible no lo despertaba:
+    ; interrumpe veía interrumpible = 0 (no hay de dónde sacarlo) y el hilo se
+    ; dormía con la señal pendiente (hasta que otra cosa lo despertase; sin
+    ; plazo, para siempre). Ahora interrumpe deja además un aviso en el hilo
+    ; (i_aviso) ANTES de mirar su espera, y duerme_en mira el aviso DESPUÉS de
+    ; que la espera esté puesta: los dos escriben lo suyo y luego leen lo del
+    ; otro (con xchg, que hace de barrera), así que al menos uno ve al otro:
+    ; o interrumpe ve la espera (y lo saca y lo despierta, con su cerrojo: el
+    ; hilo lo tiene hasta que está dormido), o el hilo ve el aviso y no se
+    ; duerme. Un aviso viejo (de una señal que llegó sin estar esperando) solo
+    ; hace que una vez no se duerma: quien llama mira y vuelve a esperar.
+    ;
+    ; Y el cerrojo de la espera puede ser de un bloque del montón (el de una
+    ; tubería): interrumpe lo miraba después de leer h.interrumpible sin nada
+    ; que impidiese que, entre medias, el hilo despertara por otra cosa,
+    ; acabase y soltase la tubería (escribir en un bloque liberado). Ahora
+    ; quien interrumpe tiene h.i_cerrojo mientras toca la espera, y solo la
+    ; toca mientras h.interrumpible sea ella; el hilo, al quitarla
+    ; (quita_interrumpible), espera a que nadie tenga h.i_cerrojo: después
+    ; de eso nadie toca ya su espera y puede soltarla.
+    público función pon_interrumpible(e: puntero a Espera)
+        variable h: puntero a Hilo
+        h := actual()
+        pon_atómico(dirección(h.interrumpible), nat64(e))
+    fin
+
+    público función quita_interrumpible()
+        variable h: puntero a Hilo
+        h := actual()
+        pon_atómico(dirección(h.interrumpible), 0)
+        mientras h.i_cerrojo <> 0 hacer pausa() fin
+    fin
+
+    ; (duerme_en y duerme_en_hasta, con el cerrojo de e) ¿le han interrumpido
+    ; y no debe dormirse? Si es así, suelta el cerrojo de e (como al dormir)
+    función no_duerme(h: puntero a Hilo, e: puntero a Espera): bool
+        si h.interrumpible <> nat64(e) o h.i_aviso = 0 entonces devolver falso fin
+        pon_atómico(dirección(h.i_aviso), 0)
+        avisos_al_dormir := avisos_al_dormir + 1
+        si sin_aviso_al_dormir entonces devolver falso fin      ; («prueba=senalduerme»: como antes)
+        suelta_sin(dirección(e.cerrojo))
+        devolver cierto
+    fin
+
     ; [etapa 7] saca a h de su espera si duerme en una de las que se pueden
     ; interrumpir (h.interrumpible: las de los programas, que miran otra vez
     ; lo que esperan al despertar) y lo despierta; si corre en otro
@@ -898,18 +961,32 @@ módulo Hilos64
     público función interrumpe(h: puntero a Hilo)
         variable b, e: nat64
         variable c: puntero a Cpu
-        variable sacado: bool
+        variable sacado, tomado: bool
         sacado := falso
         b := sin_ints()
+        toma_sin(dirección(h.i_cerrojo))
+        pon_atómico(dirección(h.i_aviso), 1)
         e := h.interrumpible
         si e <> 0 entonces
-            toma_sin(dirección(es_espera(e).cerrojo))
-            si h.interrumpible = e entonces
-                si h.en_espera = e entonces quita_de(es_espera(e), h) fin
-                sacado := cierto
+            ; (el cerrojo de e, sin quedarse esperándolo si el hilo ya ha
+            ; quitado su espera: puede tenerlo él, esperando a i_cerrojo)
+            tomado := falso
+            mientras h.interrumpible = e hacer
+                si intenta(dirección(es_espera(e).cerrojo)) entonces
+                    tomado := cierto
+                    romper
+                fin
+                pausa()
             fin
-            suelta_sin(dirección(es_espera(e).cerrojo))
+            si tomado entonces
+                si h.interrumpible = e entonces
+                    si h.en_espera = e entonces quita_de(es_espera(e), h) fin
+                    sacado := cierto
+                fin
+                suelta_sin(dirección(es_espera(e).cerrojo))
+            fin
         fin
+        suelta_sin(dirección(h.i_cerrojo))
         restaura(b)
         si sacado entonces despierta(h) fin
         b := sin_ints()

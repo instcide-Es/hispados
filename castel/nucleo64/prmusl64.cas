@@ -59,6 +59,15 @@ módulo PrMusl64
             mal("no arranca")
             devolver
         fin
+        ; [0.14.1] «traza=hilos»: si a los 20 s no ha acabado, lo que hace cada
+        ; hilo de cada programa (una vez): dónde se ha quedado
+        si traza_hilos entonces
+            mientras no ha_acabado(p) y ahora_ns() - t0 < 20000000000 hacer espera_fin(p, 250) fin
+            si no ha_acabado(p) entonces
+                escribir("Programa «", línea, "»: no acaba en 20 s; sus hilos:\n")
+                dice_hilos()
+            fin
+        fin
         r := espera_proceso(p)
         escribir("Programa «", línea, "»: acaba con el código ", r)
         si r = esperado entonces
@@ -69,12 +78,48 @@ módulo PrMusl64
         fin
     fin
 
+    ; [0.14.1] como corre, para MTORMENTA: si a los «seg» + 30 s no ha acabado,
+    ; se dice lo que hace cada hilo (dónde se ha quedado) y no se le espera más
+    función corre_tormenta(línea: puntero a byte, seg: nat64)
+        variable p: puntero a Proceso
+        variable r, t0: nat64
+        t0 := ahora_ns()
+        p := lanza(línea)
+        si p = nulo entonces
+            escribir("Programa «", línea, "»: no se ha podido arrancar: ", motivo, "\n")
+            mal("no arranca")
+            devolver
+        fin
+        mientras no ha_acabado(p) y ahora_ns() - t0 < (seg + 30) * 1000000000 hacer espera_fin(p, 250) fin
+        si no ha_acabado(p) entonces
+            escribir("Programa «", línea, "»: no acaba (", (ahora_ns() - t0) div 1000000000, " s); sus hilos:\n")
+            dice_hilos()
+            mal("la tormenta no acaba")
+            devolver
+        fin
+        r := espera_proceso(p)
+        escribir("Programa «", línea, "»: acaba con el código ", r)
+        si r = 0 entonces
+            escribir(", como debe (en ", (ahora_ns() - t0) div 1000000, " ms)\n")
+        sino
+            escribir("\n")
+            mal("no acaba con el código que debe")
+        fin
+    fin
+
     público variable mcasa: arreglo [210] de byte          ; [etapa 11 a] «mcasa=...»
     variable mcasa_línea: arreglo [48] de byte
+    ; [0.14.1] «tormenta=SEGUNDOS» (o «tormenta=SEGUNDOS HILOS» no cabe en la
+    ; línea: solo los segundos): MTORMENTA, la tormenta de procesos e hilos, y
+    ; nada más (sección 53: la parada del montón)
+    público variable tormenta: arreglo [210] de byte
+    variable tormenta_línea: arreglo [48] de byte
 
         público función pruebas_musl()
         variable mem0, montón0, pilas0, t0: nat64
         variable i: nat32
+        variable nombre_t: puntero a byte
+        variable seg_t: nat64
         pon_color(14, 0)
         escribir("musl: los programas de C de hoy, con la biblioteca de C de musl (estáticos, dinámicos con ld-musl y PIE)")
         pon_color(7, 0)
@@ -111,6 +156,32 @@ módulo PrMusl64
             mcasa_línea[6 + i] := 0
             corre(dirección(mcasa_línea[0]), 0)
             devolver        ; (las pruebas de la casa: solo eso)
+        fin
+        ; [0.14.1] con «tormenta=N», la tormenta de procesos e hilos y nada más
+        si tormenta[0] <> 0 y busca_archivo("MTORMENTA") >= 0 entonces
+            nombre_t := "MTORMENTA "
+            i := 0
+            mientras i < 10 hacer
+                tormenta_línea[i] := nombre_t[i]
+                i := i + 1
+            fin
+            i := 0
+            mientras tormenta[i] >= '0' y tormenta[i] <= '9' y i < 6 hacer
+                tormenta_línea[10 + i] := tormenta[i]
+                i := i + 1
+            fin
+            tormenta_línea[10 + i] := 0
+            ; (los segundos que dura: los del número, sin el 1000 de «solo sockets»)
+            seg_t := 0
+            i := 0
+            mientras tormenta[i] >= '0' y tormenta[i] <= '9' y i < 6 hacer
+                seg_t := seg_t * 10 + nat64(tormenta[i] - '0')
+                i := i + 1
+            fin
+            si seg_t >= 2000 entonces seg_t := seg_t - 2000
+            sino si seg_t >= 1000 entonces seg_t := seg_t - 1000 fin
+            corre_tormenta(dirección(tormenta_línea[0]), seg_t)
+            devolver
         fin
         mem0 := memoria_ahora()
         montón0 := en_uso

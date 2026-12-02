@@ -434,11 +434,11 @@ e7_bien() {   # SALIDA N [avx]
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  un productor y 8 consumidores (pthread_cond_wait, signal y broadcast): la suma, 2001000 (exacta)$" <<< "$v")" = 2 ] \
-    && [ "$(grep -c "^MSENALES: todo bien (48 pruebas)$" <<< "$v")" = 2 ] \
+    && [ "$(grep -c "^MSENALES: todo bien (57 pruebas)$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  ITIMER_VIRTUAL y ITIMER_PROF: SIGVTALRM y SIGPROF al gastar el procesador (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  select y poll de 100 tuberías (descriptores hasta el 2[0-9][0-9])$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  un hijo que no llama al sistema, cerrado con SIGTERM y con SIGINT$" <<< "$v")" = 2 ] \
-    && [ "$(grep -c "^MPROCESOS: todo bien (28 pruebas)$" <<< "$v")" = 2 ] \
+    && [ "$(grep -c "^MPROCESOS: todo bien (30 pruebas)$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  posix_spawn (clone con CLONE_VM y CLONE_VFORK) de /MHOLA, con su salida por una tubería; y de uno que no está, ENOENT$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  epoll de una tubería: el plazo, EPOLLIN con su dato, EPOLLONESHOT, EPOLLHUP, EPOLL_CTL_DEL$" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^MMAPA: todo bien (16 pruebas)$" <<< "$v")" = 2 ] \
@@ -468,7 +468,7 @@ e7_bien() {   # SALIDA N [avx]
     && [ "$(grep -c "^MRELOJ: todo bien (20 pruebas)$" <<< "$v")" = 2 ] && grep -q "^Programa «MRELOJ»: acaba con el código 0, como debe" <<< "$v" && grep -q "^Programa «MRELOJD»: acaba con el código 0, como debe" <<< "$v" && mismas "$MRL" "$v" \
     && grep -q "^MRELOJ: el vDSO y la hora (dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000)$" <<< "$v" \
     && { [ -z "$MCR" ] || { grep -qxF "$MCR" <<< "$v" && grep -q "^Programa «MCRIPTO»: acaba con el código 0, como debe" <<< "$v"; }; } \
-    && { [ -z "$MCD" ] || { grep -q "^MCANDADOS: todo bien (49 pruebas)$" <<< "$v" && grep -q "^Programa «MCANDADOS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MCD" "$v"; }; } \
+    && { [ -z "$MCD" ] || { grep -q "^MCANDADOS: todo bien (50 pruebas)$" <<< "$v" && grep -q "^Programa «MCANDADOS»: acaba con el código 0, como debe" <<< "$v" && mismas "$MCD" "$v"; }; } \
     && grep -qE "^Después de musl: .*; [1-9][0-9]* páginas de la unidad prestadas a los programas, sin copiarlas$" <<< "$v" \
     && grep -q "^  hilos: 200 std::thread, thread_local (200 destruidos), condition_variable, async, promise, timed_mutex$" <<< "$v" \
     && [ "$(grep -cE "^Programa «(MHOLA|MHOLAD|MHOLAP) uno dos»: acaba con el código 0, como debe|^Programa «(MHILOS|MHILOSD|MSENALES|MSENALESD|MPROCESOS|MPROCESOSD|MMAPA|MMAPAD)»: acaba con el código 0, como debe|^Programa «LUA /PRUEBA.LUA uno dos»: acaba con el código 0, como debe" <<< "$v")" = 12 ] \
@@ -480,7 +480,7 @@ e7_bien() {   # SALIDA N [avx]
 e7_ok() {   # SALIDA N QUÉ [avx]
   local v; v=$(serie "$1")
   if e7_bien "$1" "$2" "${4:-}"; then
-    ok "etapa 7 $3: musl (MHOLA estático, dinámico con ld-musl y libsaludo.so, y PIE; MHILOS, MSENALES, MPROCESOS y MMAPA, estáticos y dinámicos), Lua, [etapa 10] C++ (MCXX: 200 hilos, excepciones, flujos, regex; [etapa 10 c] con el compilador cruzado, estático y dinámico, MCXXD) y la letra (MTEXTO: HarfBuzz y FreeType, lo mismo que en Linux) y [etapa 10 b] ICU (MICU: 28 pruebas, lo mismo que en Linux; la zona, Europe/Madrid, por readlink de /etc/localtime) y libcurl (MCURL: 20 pruebas por 127.0.0.1, 16 a la vez con «multi») y [etapa 10 c] IPv6 (MRED6: TCP, UDP e ICMPv6 por ::1, los dos a la vez e IPV6_V6ONLY) y [etapa 10 d] los sockets de Unix (MUNIX: 85 pruebas, SCM_RIGHTS, SCM_CREDENTIALS, memfd, las carreras de H4 y H11, /tmp) y el IPC de Ladybird (MIPC: dos procesos, 60 cuadros por memfd) y [etapa 10 e] las bibliotecas de Ladybird (MIMG: zlib, libpng, libjpeg-turbo y libwebp; MLIBS: 12 más) y Skia (MSKIA: $(grep -o "el camino: [A-Z0-9]*" <<< "$v" | head -1), lo dibujado como en Linux) y AK de Ladybird (MAK: $(grep -o "^  [0-9]* grupos, [0-9]* casos" <<< "$v" | head -1 | sed "s/^  //") de TestAK)$( [ -n "$MRS" ] && echo " y [etapa 10 f] Rust (MRUST: $(grep -o "^MRUST: todo bien ([0-9]* pruebas" <<< "$v" | head -1 | grep -o "[0-9]* pruebas"), lo mismo que en Linux)") y [etapa 10 f] el vDSO (MRELOJ y MRELOJD: $(grep -o "^MRELOJ: en Hispa-64, el vDSO [a-z ]*" <<< "$v" | head -1 | sed "s/^MRELOJ: en Hispa-64, el vDSO //")) y los cerrojos de fcntl (MCANDADOS: 44 pruebas, sqlite con su VFS de Unix)$( [ -n "$MCR" ] && echo " y [etapa 10 i] la WebCrypto (MCRIPTO: $(grep -o '[0-9]* pruebas' <<< "$MCR") con los vectores de las normas, lo mismo que en Linux)"), todo bien; $(grep '^Después de musl:' <<< "$v" | cut -d';' -f2 | sed 's/^ //'); $(grep '^Después de musl:' <<< "$v" | cut -d';' -f3 | sed 's/^ //' | cut -d' ' -f1) páginas prestadas de la unidad$( [ "${4:-}" = avx ] && echo '; los registros de AVX de 8 hilos, intactos')"
+    ok "etapa 7 $3: musl (MHOLA estático, dinámico con ld-musl y libsaludo.so, y PIE; MHILOS, MSENALES, MPROCESOS y MMAPA, estáticos y dinámicos), Lua, [etapa 10] C++ (MCXX: 200 hilos, excepciones, flujos, regex; [etapa 10 c] con el compilador cruzado, estático y dinámico, MCXXD) y la letra (MTEXTO: HarfBuzz y FreeType, lo mismo que en Linux) y [etapa 10 b] ICU (MICU: 28 pruebas, lo mismo que en Linux; la zona, Europe/Madrid, por readlink de /etc/localtime) y libcurl (MCURL: 20 pruebas por 127.0.0.1, 16 a la vez con «multi») y [etapa 10 c] IPv6 (MRED6: TCP, UDP e ICMPv6 por ::1, los dos a la vez e IPV6_V6ONLY) y [etapa 10 d] los sockets de Unix (MUNIX: 85 pruebas, SCM_RIGHTS, SCM_CREDENTIALS, memfd, las carreras de H4 y H11, /tmp) y el IPC de Ladybird (MIPC: dos procesos, 60 cuadros por memfd) y [etapa 10 e] las bibliotecas de Ladybird (MIMG: zlib, libpng, libjpeg-turbo y libwebp; MLIBS: 12 más) y Skia (MSKIA: $(grep -o "el camino: [A-Z0-9]*" <<< "$v" | head -1), lo dibujado como en Linux) y AK de Ladybird (MAK: $(grep -o "^  [0-9]* grupos, [0-9]* casos" <<< "$v" | head -1 | sed "s/^  //") de TestAK)$( [ -n "$MRS" ] && echo " y [etapa 10 f] Rust (MRUST: $(grep -o "^MRUST: todo bien ([0-9]* pruebas" <<< "$v" | head -1 | grep -o "[0-9]* pruebas"), lo mismo que en Linux)") y [etapa 10 f] el vDSO (MRELOJ y MRELOJD: $(grep -o "^MRELOJ: en Hispa-64, el vDSO [a-z ]*" <<< "$v" | head -1 | sed "s/^MRELOJ: en Hispa-64, el vDSO //")) y los cerrojos de fcntl y flock (MCANDADOS: 50 pruebas, sqlite con su VFS de Unix)$( [ -n "$MCR" ] && echo " y [etapa 10 i] la WebCrypto (MCRIPTO: $(grep -o '[0-9]* pruebas' <<< "$MCR") con los vectores de las normas, lo mismo que en Linux)"), todo bien; $(grep '^Después de musl:' <<< "$v" | cut -d';' -f2 | sed 's/^ //'); $(grep '^Después de musl:' <<< "$v" | cut -d';' -f3 | sed 's/^ //' | cut -d' ' -f1) páginas prestadas de la unidad$( [ "${4:-}" = avx ] && echo '; los registros de AVX de 8 hilos, intactos')"
   else ko "etapa 7 $3 no dice lo que debe: $(grep -E '^Programa «[ML]|^M[A-Z]*: [0-9]* mal|^LUA:|^Después de musl|^  la memoria|MAL|parado' <<< "$v" | cut -c1-110 | paste -sd '|' | cut -c1-1500)"; fi
 }
 e3_dice() {   # SALIDA: lo que dice, para cuando sale mal
@@ -2459,6 +2459,50 @@ if [ -w /dev/kvm ] && [ -f $OVMF_C ]; then
     ok "[etapa 11 a] suspender (S3) y volver, por UEFI con KVM y 4 procesadores: «$(serie "$T/s3.txt" | grep '^Suspender: a dormir' | cut -c12-)», despertado desde el monitor; «$(serie "$T/s3.txt" | grep '^Prueba de suspender: de vuelta; un hilo' | cut -c33-)»; la pantalla en su modo (${a3}x${l3}, $g3 puntos de letra); el disco de la casa (AHCI), escrito y leído; el USB, $(serie "$T/s3.txt" | grep -c '^USB: se ha enchufado') aparatos otra vez; todo en orden y la casa, cerrada bien"
   else ko "[etapa 11 a] suspender (S3) no vuelve bien (código $c; pantalla ${a3:-?}x${l3:-?}, $g3 puntos de letra): $(serie "$T/s3.txt" | grep -E '^Suspender: [^(]|^Prueba de suspender|^USB: se ha|  MAL|parado' | cut -c1-120 | paste -sd '|')"; fi
 fi
+# ---- [0.14.1] la hora no se va al suspender (docs/64/HISPA-64.md, sección 53) ----
+# Con la imagen de la prueba de S3 (otra línea: «prueba=horas3»), aguante/horas3.py:
+# 10 suspensiones seguidas, despertando al cabo de ratos distintos (de 0,3 a
+# 7,9 s), con el reloj de QEMU en el monótono del anfitrión; la hora que dice
+# el núcleo al volver (ya justa: el hilo «hora» y el borde del segundo del
+# CMOS), frente al anfitrión: de una vuelta a otra y de la primera a la
+# última, 150 ms como mucho. Y con «hora=vieja» (lo de antes: sumar los
+# segundos enteros del CMOS) la misma prueba ve el fallo (hasta 1 s cada vez).
+if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
+  python3 -I "$AQUI/aguante/horas3.py" "$T/us3/hispa64.img" "$T/horas3" --veces 10 > "$T/horas3.txt" 2>&1
+  python3 -I "$AQUI/aguante/horas3.py" "$T/us3/hispa64.img" "$T/horas3v" --veces 8 --linea hora=vieja > "$T/horas3v.txt" 2>&1
+  h3() { python3 -I -c "import json,sys;print(json.loads(sys.argv[1].split(' ', 2)[2])[sys.argv[2]])" "$(grep '^HORAS3 ' "$1" | tail -1)" "$2" 2> /dev/null; }
+  if grep -q '^HORAS3 bien ' "$T/horas3.txt" && grep -q '^HORAS3 MAL ' "$T/horas3v.txt" && [ "$(h3 "$T/horas3v.txt" veces)" = 8 ] && [ "$(h3 "$T/horas3v.txt" peor_ms)" -gt 150 ]; then
+    ok "[0.14.1] la hora al suspender (UEFI, KVM, 4 procesadores): 10 suspensiones seguidas (de 0,3 a 7,9 s dormido); de una a otra la hora se va $(h3 "$T/horas3.txt" peor_ms) ms como mucho y de la primera a la última, $(h3 "$T/horas3.txt" total_ms) ms (el hilo «hora»: el CMOS + D en el borde del segundo); con «hora=vieja» (sumar los segundos enteros), hasta $(h3 "$T/horas3v.txt" peor_ms) ms de una a otra"
+  else ko "[0.14.1] la hora se va al suspender: $(grep '^HORAS3 ' "$T/horas3.txt" | tail -1 | cut -c1-300) | con hora=vieja: $(grep '^HORAS3 ' "$T/horas3v.txt" | tail -1 | cut -c1-200)"; fi
+fi
+# ---- [0.14.1] la tormenta de procesos, hilos y descriptores (docs/64/HISPA-64.md, sección 53) ----
+# Con la misma imagen y otra línea («tormenta=N»: MTORMENTA y nada más), con
+# KVM y 4 procesadores: seis hilos de un proceso que a la vez hacen
+# posix_spawn de lo que no existe, fork, hilos que nacen y mueren, y abren y
+# cierran sockets, eventfd y tuberías (20 s); y solo sockets de red contra
+# fork (1000 + 15 s). Antes el núcleo se paraba en segundos: el hijo de fork
+# pedía su referencia de un descriptor que otro hilo del padre ya había
+# cerrado (un bloque liberado del montón) y se quedaba con él colgando.
+# Y (2000 + 15 s) unos hilos abren y cierran descriptores y otros los usan a
+# la vez por su número: antes la llamada leía la tabla después de tomarlo y
+# seguía con un objeto a 0 (un fallo de página del núcleo en Vfs64.vfs_lee).
+if [ -w /dev/kvm ] && [ -f $OVMF_C ] && [ -f "$T/us3/hispa64.img" ]; then
+  tor() {   # SALIDA LÍNEA
+    python3 -I -c "import sys; sys.path.insert(0, sys.argv[1]); import aguante; aguante.prepara_imagen(sys.argv[2], sys.argv[3], sys.argv[4])" "$AQUI/aguante" "$T/us3/hispa64.img" "$T/tor.img" "$2" > /dev/null 2>&1
+    cp $OVMF_V "$T/varstor.fd"; rm -f "$1"
+    timeout 300 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -m 1024 -smp 4 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varstor.fd" \
+      -drive file="$T/tor.img",format=raw,if=none,id=b0 -device ide-hd,drive=b0,bus=ide.0 $DBG -display none -serial file:"$1" -no-reboot -nic none > /dev/null 2>&1
+  }
+  tor "$T/tor1.txt" "apagar sinred tormenta=20"; c1=$?
+  tor "$T/tor2.txt" "apagar sinred tormenta=1015"; c2=$?
+  tor "$T/tor3.txt" "apagar sinred tormenta=2015"; c3=$?
+  rm -f "$T/tor.img"
+  if [ $c1 = 85 ] && [ $c2 = 85 ] && [ $c3 = 85 ] && hay "$T/tor1.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor2.txt" "^MTORMENTA: todo bien (14 pruebas)$" && hay "$T/tor3.txt" "^MTORMENTA: todo bien (14 pruebas)$" \
+     && hay "$T/tor1.txt" "^Programa «MTORMENTA 20»: acaba con el código 0, como debe" && hay "$T/tor2.txt" "^Programa «MTORMENTA 1015»: acaba con el código 0, como debe" && hay "$T/tor3.txt" "^Programa «MTORMENTA 2015»: acaba con el código 0, como debe" \
+     && ! hay "$T/tor1.txt" "se ha parado" && ! hay "$T/tor2.txt" "se ha parado" && ! hay "$T/tor3.txt" "se ha parado"; then
+    ok "[0.14.1] la tormenta de procesos, hilos y descriptores (UEFI, KVM, 4 procesadores; MTORMENTA, 6 hilos a la vez): 20 s de todo ($(serie "$T/tor1.txt" | grep '^  posix_spawn de lo que no existe' | sed 's/^  //')) y 15 s de sockets de red contra fork ($(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'fork: [0-9]*'), $(serie "$T/tor2.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'tandas de descriptores: [0-9]*')) y 15 s de usar descriptores mientras otros hilos los cierran y abren otros en su número ($(serie "$T/tor3.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'tandas de descriptores: [0-9]*') y $(serie "$T/tor3.txt" | grep '^  posix_spawn de lo que no existe' | grep -o 'existe: [0-9]*' | grep -o '[0-9]*') pasadas de read, fstat, lseek, poll, dup, fcntl y write); el núcleo no se para, el hijo no se queda con descriptores ya cerrados y cada llamada sigue con lo que tomó"
+  else ko "[0.14.1] la tormenta de procesos para el núcleo o sale mal (códigos $c1, $c2 y $c3): $(serie "$T/tor1.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor2.txt" | grep -E 'MTORMENTA|  MAL|parado|En el bloque|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700) || $(serie "$T/tor3.txt" | grep -E 'MTORMENTA|  MAL|parado|En la función|Llamada desde' | cut -c1-200 | paste -sd '|' | cut -c1-700)"; fi
+fi
 # ---- [etapa 11] el sonido: HD Audio y /dev/dsp (MSONIDO), lo que graba QEMU ----
 OYE="$C/nucleo32/sonido/oye.py"
 sonido_bien() {   # SALIDA GRABACIÓN: dos ráfagas, de 440 Hz (1 s) y de 1000 Hz (0,5 s), sin cortes
@@ -2702,7 +2746,10 @@ espera12() {   # SALIDA PATRÓN SEGUNDOS
   for i in $(seq 1 $(( $3 * 5 ))); do serie "$1" 2> /dev/null | grep -q -- "$2" && return 0; sleep 0.2; done
   return 1
 }
-apaga12() { python3 -I -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(b'system_powerdown\n')" "$1" 2> /dev/null; }
+# ([0.14.1] con pantallazo.py, que espera el aviso del monitor antes de escribir y antes de cerrar:
+# cerrando el socket nada más mandarla, QEMU pierde la orden 1 de cada 12 veces: así se «perdía» el
+# primer botón de encendido, sección 53)
+apaga12() { python3 -I "$AQUI/pantallazo.py" orden "$1" system_powerdown 2> /dev/null; }
 parte12() {   # IMAGEN NÚMERO: «primero último» de esa partición (GPT o MBR)
   if sgdisk -i "$2" "$1" 2> /dev/null | grep -q 'First sector'; then
     sgdisk -i "$2" "$1" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}'
@@ -3482,7 +3529,7 @@ if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 150; then
     && espera13 $S "^INSTALAR: sin la contraseña de un administrador: nada tocado$" 10 \
     && ! hay $S "INSTALAR: hace falta ser administrador" && [ "$(head -c 4194304 "$E13/vacio.img" | tr -d '\0' | wc -c)" = 0 ] && bien13=1
 fi
-sleep 1; python3 -I -c "import socket,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.send(b'system_powerdown\n')" "$E13/mon.sock" 2> /dev/null
+sleep 1; python3 -I "$AQUI/pantallazo.py" orden "$E13/mon.sock" system_powerdown 2> /dev/null
 fin13 60; c=$?
 read -r e13a <<< "$(python3 -I "$AQUI/pantallazo.py" cuenta "$E13/d-entrada.ppm" 420 200 440 400 F4F5F7 2> /dev/null)"
 if [ $bien13 = 1 ] && [ "${e13a:-0}" -gt 50000 ]; then
@@ -3511,6 +3558,29 @@ if [ -c /dev/kvm ] && [ -x "$T/progweb/NAVEGADOR" ] && [ -x "$T/prog/PLUMA" ] &&
   for f in NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe; do ln -f "$T/progweb/$f" "$T/pagu/$f"; done
   for f in "$T"/progweb/lib*.so*; do ln -f "$f" "$T/pagu/"; done
   if WEB=1 PROGS_DE="$T/pagu" "$AQUI/imagen.sh" "$T/uefi-agu" prueba "escritorio rapido" > "$T/img-agu.txt" 2>&1; then
+    # [0.14.1] (sección 53) el botón de encendido apaga el escritorio A LA PRIMERA: seis
+    # arranques (2 procesadores, KVM) y, con el escritorio en marcha, un solo
+    # «system_powerdown», al cabo de un rato distinto cada vez y con la orden
+    # confirmada por el monitor (pantallazo.py orden: lo de «1 de cada 4-6 veces no se
+    # apaga con el primer botón» era la orden, que QEMU perdía cuando el guion cerraba
+    # el socket nada más mandarla); QEMU tiene que acabar en 20 s las seis veces
+    bt_bien=0; bt_mal=""
+    for i in 1 2 3 4 5 6; do
+      rm -f "$T/bt.txt" "$T/bt.sock"; cp $OVMF_V "$T/varsbt.fd"
+      timeout 300 qemu-system-x86_64 -enable-kvm -cpu host -machine q35 -m 1024 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$T/varsbt.fd" \
+        -drive file="$T/uefi-agu/hispa64.img",format=raw,if=none,id=b0,snapshot=on -device ide-hd,drive=b0,bus=ide.0 -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 \
+        -display none -serial file:"$T/bt.txt" -monitor unix:"$T/bt.sock",server,nowait -no-reboot -nic none > /dev/null 2>&1 &
+      q=$!
+      for _ in $(seq 1 900); do grep -aq "^VENTANAS: en marcha" "$T/bt.txt" 2> /dev/null && break; kill -0 $q 2> /dev/null || break; sleep 0.2; done
+      sleep "$((i % 4)).$((i * 3 % 10))"
+      python3 -I "$AQUI/pantallazo.py" orden "$T/bt.sock" system_powerdown 2> /dev/null
+      for _ in $(seq 1 100); do kill -0 $q 2> /dev/null || break; sleep 0.2; done
+      if kill -0 $q 2> /dev/null; then bt_mal="$bt_mal $i"; kill $q 2> /dev/null; else bt_bien=$((bt_bien + 1)); fi
+      wait $q 2> /dev/null
+    done
+    if [ $bt_bien = 6 ] && hay "$T/bt.txt" "^Se apaga el equipo.$"; then
+      ok "[0.14.1] el botón de encendido apaga el escritorio a la primera: 6 de 6 arranques (UEFI, KVM, 2 procesadores; un solo system_powerdown, confirmado por el monitor; «Se apaga el equipo», la casa cerrada y \\_S5 en menos de 20 s)"
+    else ko "[0.14.1] el botón de encendido no apaga el escritorio a la primera: $bt_bien de 6 (mal:$bt_mal): $(serie "$T/bt.txt" | tail -2 | cut -c1-150 | paste -sd '|')"; fi
     AG="python3 -I $AQUI/aguante/aguante.py"
     $AG medir "$T/uefi-agu/hispa64.img" "$T/agu-m" --mem 2048 --smp 4 --linea rapido > "$T/agu-m.txt" 2>&1
     am=$(grep -o '^MEDIDA .*' "$T/agu-m.txt" | sed 's/^MEDIDA //')

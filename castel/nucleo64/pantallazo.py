@@ -19,13 +19,44 @@ import time
 import zlib
 
 
+def aviso(s, plazo=5.0):
+    """Espera el aviso «(qemu) » del monitor de QEMU: lo escribe al conectarse
+    alguien y después de hacer cada orden. Hay que esperarlo antes de escribir
+    y antes de cerrar: si se cierra el socket nada más mandar la orden, QEMU
+    la pierde a veces (1 de cada 12, sin carga: ve el cierre antes de haber
+    leído lo que quedaba). Así se «perdía» el botón de encendido en las
+    pruebas (docs/64/HISPA-64.md, sección 53). Falso si no llega en «plazo»
+    (se sigue igual: como antes, con las esperas a ojo)."""
+    fin = time.time() + plazo
+    b = b''
+    s.settimeout(0.2)
+    try:
+        while time.time() < fin:
+            try:
+                x = s.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return False
+            if not x:
+                return False
+            b += x
+            if b.rstrip().endswith(b'(qemu)'):
+                return True
+        return False
+    finally:
+        s.settimeout(5)
+
+
 def captura(sock, ppm):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock)
     s.settimeout(5)
-    time.sleep(0.3)
+    if not aviso(s):
+        time.sleep(0.3)
     s.sendall(f'screendump {ppm}\n'.encode())
-    time.sleep(1.5)
+    if not aviso(s):
+        time.sleep(1.5)
     s.sendall(b'quit\n')
     time.sleep(0.5)
     s.close()
@@ -35,9 +66,12 @@ def orden(sock, o):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock)
     s.settimeout(5)
-    time.sleep(0.3)
+    if not aviso(s):
+        time.sleep(0.3)
     s.sendall(f'{o}\n'.encode())
-    time.sleep(0.5)
+    # (hecha la orden, el aviso otra vez: entonces se puede cerrar; «quit» no lo da)
+    if not aviso(s):
+        time.sleep(0.5)
     s.close()
 
 
@@ -111,9 +145,11 @@ def foto(sock, ppm):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock)
     s.settimeout(5)
-    time.sleep(0.2)
+    if not aviso(s):
+        time.sleep(0.2)
     s.sendall(f'screendump {ppm}\n'.encode())
-    time.sleep(1.5)
+    if not aviso(s):
+        time.sleep(1.5)
     s.close()
 
 
