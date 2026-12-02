@@ -632,6 +632,30 @@ static void elige_casa(void)
 		h_apunta("relevo de casa: derp-%u (%s)", mejor, g ? g->nombre : "?");
 	}
 }
+/* (auditoría 02/12/2026) un nombre que se puede poner en la tabla de
+ * nombres: letras, cifras y «-» (y «.» si con_puntos), de 1 a 63 (253 con
+ * puntos: el nombre entero de MagicDNS); el
+ * Hostname de otro nodo, sin puntos (que no se haga pasar por un dominio) */
+static int nombre_limpio(const char *s, int con_puntos)
+{
+	int n = 0;
+
+	if (!s || !s[0])
+		return 0;
+	for (; s[n]; n++) {
+		char x = s[n];
+
+		if (n >= (con_puntos ? 253 : 63))
+			return 0;
+		if ((x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || (x >= '0' && x <= '9') || x == '-')
+			continue;
+		if (x == '.' && con_puntos)
+			continue;
+		return 0;
+	}
+	return 1;
+}
+
 
 static void pon_nombres(void)
 {
@@ -649,9 +673,13 @@ static void pon_nombres(void)
 		n = strlen(c);
 		if (n && c[n - 1] == '.')
 			c[n - 1] = 0;
-		if (k + 120 < (int)sizeof t)
+		/* (auditoría 02/12/2026, ALTO) solo nombres limpios: el Hostname lo
+		 * dice el otro nodo, y con espacios o saltos de línea («x 1.2.3.4\n
+		 * actualiza.hispados.es 6.6.6.6») o con puntos ponía en esta tabla,
+		 * que se mira antes que el DNS, el nombre que quisiera */
+		if (nombre_limpio(c, 1) && k + 120 < (int)sizeof t)
 			k += formatear(t + k, sizeof t - k, "%s %s\n", c, ip);
-		if (p->host[0] && k + 90 < (int)sizeof t)
+		if (nombre_limpio(p->host, 0) && k + 90 < (int)sizeof t)
 			k += formatear(t + k, sizeof t - k, "%s %s\n", p->host, ip);
 	}
 	h_red(O_TUNEL_DNS, 0, 0, 0, t, k, t, 0);
