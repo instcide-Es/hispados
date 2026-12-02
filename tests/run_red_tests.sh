@@ -17,6 +17,8 @@
 #  7. HSPRED /U lo descarga.
 #  8. La e1000 con los registros en memoria (modo «irreal») con los vectores
 #     2 y 3 a cero y, si hay KVM, con KVM: HSPRED pone la base de su GDT.
+#  8b. La NE2000 ISA (ne2k_isa en 300h, IRQ 10) como la PCMCIA del Compaq
+#     Armada: HSPPCMR.SYS la publica y HSPRED la toma sola; y /NE:300,10,8.
 #  9. Con HSPEMM (modo V86, memoria superior): LH HSPRED con la NE2000, la
 #     RTL8139, la PCnet, la Tulip y la e1000e (búferes de DMA en la memoria
 #     convencional, dirección física por VCPI), y la e1000 sin registros por
@@ -235,6 +237,64 @@ FIN
     if [ "$n1" -eq 1 ]; then ok "no se ha reiniciado"; else ko "se ha reiniciado o no ha arrancado ($n1 arranques)"; fi
     if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then sed -n '/>HSPRED$/,$p' $T/$n.txt | head -80; fi
   done
+fi
+
+# ---- NE2000 ISA en 300h e IRQ 10: la tarjeta PCMCIA del Compaq Armada ----
+# (docs/RED.md, «NE2000 PCMCIA»). QEMU no tiene PCMCIA: HSPPCMR.SYS (HSPPCM
+# con -DPRUEBA_RED) se salta el PCIC y publica la ne2k_isa de QEMU como la
+# tarjeta de red de la ranura 1, con su prueba de la IRQ (que la tarjeta
+# interrumpa de verdad); HSPRED la toma de ahí, sin opciones, como en el
+# Armada. Y otra sin HSPPCM, con /NE:300,10,8 (de octeto en octeto).
+if [ "${SOLO:-}" != v86 ] && [ -z "${TARJETAS:-}" ]; then
+  [ -f $B/HSPPCMR.SYS ] || make -s B=$B $B/HSPPCMR.SYS || ko "make HSPPCMR.SYS"
+  printf 'DEVICE=A:\\HISPADOS\\HSPPCMR.SYS\r\nFILES=30\r\n' > $T/CONFPCM.SYS
+  mkimg $T/pcm.img
+  mcopy -o -i $T/pcm.img $B/HSPPCMR.SYS ::HISPADOS/HSPPCMR.SYS
+  mcopy -o -i $T/pcm.img $T/CONFPCM.SYS ::CONFIG.SYS
+  NICOPT=",iobase=0x300,irq=10" corre pcm ne2k_isa 150 "${CMDS[@]}" &
+  P1=$!
+  CMDS8=('3|HSPRED /NE:300,10,8' '2|HSPRED /INFO' '4|CONFRED' '6|PING 10.0.2.2 /N:3'
+         "12|DESCARGAR $U/PRUEBA.BIN" '2|HSPRED /U' '2|ECHO fin-de-la-prueba')
+  mkimg $T/isa8.img
+  NICOPT=",iobase=0x300,irq=10" corre isa8 ne2k_isa 90 "${CMDS8[@]}" &
+  P2=$!
+  wait $P1 $P2
+  echo "== Hispa-DOS red: NE2000 «PCMCIA» (ne2k_isa en 300h, IRQ 10, por HSPPCM) =="
+  check pcm "PCMCIA: red NE2000 (QEMU ne2k_isa) en E/S 0300h, IRQ 10; la usará HSPRED."
+  check pcm "Tarjeta NE2000 PCMCIA (QEMU ne2k_isa), MAC 52:54:00:12:34:56, IRQ 10"
+  check pcm "Bus:             PCMCIA (HSPPCM, ranura 1)"
+  check pcm "Puertos:         0300h, 16 bits"
+  check pcm "Dirección IP  . . . . : 10.0.2.15"
+  check pcm "Obtenida  . . . . . . : por DHCP (servidor 10.0.2.2"
+  n=$(grep -c "Respuesta desde 10.0.2.2: octetos=32" $T/pcm.txt)
+  if [ "$n" -ge 5 ]; then ok "PING 10.0.2.2: $n respuestas"; else ko "PING 10.0.2.2: $n respuestas"; fi
+  check pcm "Paquetes: enviados = 3, recibidos = 3, perdidos = 0"
+  check pcm "Guardado en PRUEBA.BIN (150.000 octetos)."
+  rm -f $T/pcm.bin
+  mcopy -i $T/pcm.img ::PRUEBA.BIN $T/pcm.bin 2>/dev/null
+  if cmp -s $T/pcm.bin $T/www/PRUEBA.BIN; then ok "PRUEBA.BIN igual que en el servidor (mtools)"; else ko "PRUEBA.BIN distinto o no está"; fi
+  check pcm "El servidor contesta: HTTP/1.0 404 File not found"
+  if [ $DNS = 1 ]; then
+    check pcm "Haciendo ping a prueba.hispados [10.0.2.2] con 32 octetos de datos:"
+    check pcm "Guardado en OTRO.HTM ("
+  fi
+  check pcm "Dirección IP  . . . . : 10.0.2.20"
+  check pcm "HSPRED descargado."
+  check pcm "fin-de-la-prueba"
+  if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then head -c 4000 $T/pcm.txt; sed -n '/>HSPRED$/,$p' $T/pcm.txt | head -100; fi
+  echo "== Hispa-DOS red: NE2000 ISA con /NE:300,10,8 (de 8 en 8 bits) =="
+  check isa8 "Tarjeta NE2000 ISA, MAC 52:54:00:12:34:56, IRQ 10"
+  check isa8 "Bus:             ISA (/NE)"
+  check isa8 "Puertos:         0300h, 8 bits"
+  check isa8 "Dirección IP  . . . . : 10.0.2.15"
+  check isa8 "Paquetes: enviados = 3, recibidos = 3, perdidos = 0"
+  check isa8 "Guardado en PRUEBA.BIN (150.000 octetos)."
+  rm -f $T/isa8.bin
+  mcopy -i $T/isa8.img ::PRUEBA.BIN $T/isa8.bin 2>/dev/null
+  if cmp -s $T/isa8.bin $T/www/PRUEBA.BIN; then ok "PRUEBA.BIN igual que en el servidor (mtools)"; else ko "PRUEBA.BIN distinto o no está"; fi
+  check isa8 "HSPRED descargado."
+  check isa8 "fin-de-la-prueba"
+  if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then sed -n '/>HSPRED/,$p' $T/isa8.txt | head -80; fi
 fi
 
 [ "${SOLO:-}" = tarjetas ] && exit $fail

@@ -26,7 +26,8 @@
 # demuestra que el PCIC del Armada (ni la tarjeta) se porte como el modelo:
 # eso, en el Armada (el informe PCMCIA.TXT).
 #
-# Uso: pcic_sim.py HSPPCM.SYS PCMBOOT.SYS PCMCIA.COM bootpcm.bin boot.bin
+# Uso: pcic_sim.py HSPPCM.SYS PCMBOOT.SYS PCMCIA.COM bootpcm.bin boot.bin [HSPRED.COM]
+# (con HSPRED, también la tarjeta de red NE2000: la Accton EN2216)
 import os
 import struct
 import subprocess
@@ -254,6 +255,297 @@ class Tarjeta:
 
 
 # -----------------------------------------------------------------------------
+#  Una tarjeta de red NE2000 PC Card de 16 bits: la Accton EN2216
+# -----------------------------------------------------------------------------
+MAC_EN = bytes.fromhex('0000E8123456')      # Accton (00:00:E8): en la memoria de atributos
+MAC_PROM = bytes.fromhex('0000E8ABCDEF')    # (la de la PROM, distinta: así se ve cuál se usa)
+
+
+def cis_en2216(irqmask=0xDEB8, lineas=5):
+    """El CIS de una NE2000 PC Card como la Accton EN2216 (lo que lee pcnet_cs:
+    VERS_1 «ACCTON» «EN2216-PCMCIA-ETHERNET», FUNCID red, el COR en 3F8h y
+    las entradas 20h-23h con 32 puertos de 8/16 bits en 300h, 320h, 340h y
+    360h, 5 líneas de dirección y la IRQ por máscara)."""
+    c = b''
+    c += tupla(0x01, [0x00, 0xFF])                               # DEVICE: ninguno
+    c += tupla(0x15, [0x04, 0x01] + list(b'ACCTON') + [0] + list(b'EN2216-PCMCIA-ETHERNET') + [0, 0, 0, 0xFF])
+    c += tupla(0x21, [0x06, 0x00])                               # FUNCID: red
+    c += tupla(0x1A, [0x01, 0x23, 0xF8, 0x03, 0x01])             # CONFIG: COR en 3F8h
+    io = 0x60 | lineas | 0x80
+    c += tupla(0x1B, [0xE0, 0x01, 0x19, 0x01, 0x55, io, 0x60, 0x00, 0x03, 0x1F,
+                      0x30, irqmask & 0xFF, irqmask >> 8])       # 20h, por omisión
+    for i, base in ((0x21, 0x320), (0x22, 0x340), (0x23, 0x360)):
+        c += tupla(0x1B, [i, 0x08, io, 0x60, base & 0xFF, base >> 8, 0x1F])
+    c += bytes([0xFF])
+    return c
+
+
+class TarjetaRed:
+    """La NE2000 (DP8390) de la tarjeta: registros de las páginas 0 y 1, la
+    memoria de 16 KB (4000h-7FFFh; en la de 8 bits, 8 KB en 2000h-3FFFh), la
+    PROM, el DMA remoto, el envío, el anillo de recepción y la interrupción
+    (IREQ, por nivel) que el PCIC lleva a la IRQ de su registro 03h."""
+
+    def __init__(self, vm, cis=None, mac_atrib=MAC_EN, mac_prom=MAC_PROM, ocho=False, contesta=True):
+        self.vm = vm
+        self.cis = cis if cis is not None else cis_en2216()
+        self.mac_atrib = mac_atrib
+        self.mac_prom = mac_prom
+        self.ocho = ocho                # una NE1000 de 8 bits de verdad
+        self.contesta = contesta
+        self.listo_ms = 30
+        self.voltios = (50,)
+        self.pcic = None
+        self.ranura = 0
+        self.linea = None               # la IRQ que tiene levantada
+        self.enviadas = []
+        self.cor = 0
+        self.reinicia()
+
+    def reinicia(self):
+        self.cor = 0
+        self.cr = 0x21
+        self.isr = 0x80
+        self.imr = 0
+        self.dcr = 0
+        self.rcr = 0
+        self.tcr = 0
+        self.pstart, self.pstop, self.bnry, self.tpsr = 0x46, 0x80, 0x46, 0x40
+        self.tbcr = 0
+        self.rsar = 0
+        self.rbcr = 0
+        self.par = bytearray(6)
+        self.curr = 0x47
+        self.mar = bytearray(8)
+        self.mem = bytearray(0x8000)
+        prom = bytearray(32)
+        if self.ocho:
+            prom[0:6] = self.mac_prom
+            prom[14] = prom[15] = 0x42
+        else:
+            for i, b in enumerate(self.mac_prom):
+                prom[2 * i] = prom[2 * i + 1] = b
+            prom[28:32] = b'\x57' * 4
+        self.mem[0:32] = prom
+        self.irq()
+
+    def io_modo(self):
+        return (self.cor & 0x3F) != 0
+
+    def atrib(self, a, v=None):
+        if a & 1:
+            return 0xFF
+        if a == 0x3F8:
+            if v is None:
+                return self.cor
+            self.cor = v
+            self.vm.marca('COR=%02X' % v)
+            self.irq()
+            return None
+        if v is not None:
+            self.vm.aviso('escritura en la memoria de atributos fuera del COR (%Xh)' % a)
+            return None
+        if 0xFF0 <= a < 0xFFC and self.mac_atrib:
+            return self.mac_atrib[(a - 0xFF0) // 2]
+        i = a // 2
+        return self.cis[i] if i < len(self.cis) else 0xFF
+
+    # ---- la interrupción ----
+    def irq(self):
+        on = bool(self.isr & self.imr & 0x7F) and self.io_modo()
+        n = None
+        if self.pcic is not None:
+            r3 = self.pcic.r[self.ranura][3]
+            if r3 & 0x0F and r3 & 0x20:
+                n = r3 & 0x0F
+                if n not in self.pcic.cables:
+                    n = None
+        if self.linea is not None and (n != self.linea or not on):
+            self.vm.irq_line(self.linea, 0)
+            self.linea = None
+        if on and n is not None and self.linea is None:
+            self.vm.irq_line(n, 1)
+            self.linea = n
+
+    # ---- la memoria de la tarjeta ----
+    def _mem_ok(self, a):
+        if a < 32:
+            return True
+        return (0x2000 <= a < 0x4000) if self.ocho else (0x4000 <= a < 0x8000)
+
+    def _rd(self, a):
+        a &= 0x7FFF
+        return self.mem[a] if self._mem_ok(a) else 0xFF
+
+    def _wr(self, a, b):
+        a &= 0x7FFF
+        if self._mem_ok(a) and a >= 32:
+            self.mem[a] = b
+        elif a >= 32:
+            self.vm.aviso('DMA remoto fuera de la memoria de la tarjeta (%04Xh)' % a)
+
+    def _dato(self, n, v):
+        if (self.cr & 0x38) not in (0x08, 0x10):
+            self.vm.aviso('dato sin DMA remoto en marcha')
+            return 0xFFFF if v is None else None
+        palabra = self.dcr & 1
+        if n == 2 and not palabra:
+            self.vm.aviso('acceso de 16 bits al dato en modo de 8 bits (DCR)')
+        if n == 1 and palabra:
+            self.vm.aviso('acceso de 8 bits al dato en modo de 16 bits (DCR)')
+        if self.ocho and n == 2:
+            self.vm.aviso('acceso de 16 bits a una NE1000 de 8 bits')
+        r = 0
+        for k in range(n):
+            if self.rbcr == 0:
+                self.vm.aviso('dato de más (el DMA remoto ya ha acabado)')
+                break
+            if v is None:
+                r |= self._rd(self.rsar) << (8 * k)
+            else:
+                self._wr(self.rsar, (v >> (8 * k)) & 0xFF)
+            self.rsar = (self.rsar + 1) & 0xFFFF
+            if self.rsar == self.pstop << 8:    # el DMA remoto da la vuelta al anillo
+                self.rsar = self.pstart << 8
+            self.rbcr -= 1
+            if self.rbcr == 0:
+                self.isr |= 0x40
+                self.irq()
+        return r if v is None else None
+
+    # ---- envío y recepción ----
+    def enviar(self):
+        a = self.tpsr << 8
+        t = bytes(self._rd(a + i) for i in range(self.tbcr))
+        if not self.tcr & 0x06:         # (en bucle no sale nada)
+            self.enviadas.append(t)
+        self.cr &= ~0x04
+        self.isr |= 0x02
+        self.irq()
+
+    def recibe(self, t):
+        """Una trama del cable (sin CRC) -> True si cabe y se guarda."""
+        if self.cr & 0x01 or not self.cr & 0x02 or self.rcr & 0x20:
+            return False
+        dst = t[:6]
+        if not (dst == bytes(self.par) or (dst == b'\xff' * 6 and self.rcr & 0x04)
+                or self.rcr & 0x10):
+            return False
+        if len(t) < 60:
+            t = t + bytes(60 - len(t))
+        n = len(t) + 4
+        pags = (n + 4 + 255) // 256
+        libres = (self.bnry - self.curr) % (self.pstop - self.pstart)
+        if libres == 0:
+            libres = self.pstop - self.pstart
+        if pags >= libres:
+            self.isr |= 0x10
+            self.irq()
+            return False
+        sig = self.curr + pags
+        if sig >= self.pstop:
+            sig -= self.pstop - self.pstart
+        datos = bytes([0x01, sig, n & 0xFF, n >> 8]) + t + bytes(4)
+        a = self.curr << 8
+        for b in datos:
+            self.mem[a] = b
+            a += 1
+            if a >= self.pstop << 8:
+                a = self.pstart << 8
+        self.curr = sig
+        self.isr |= 0x01
+        self.irq()
+        return True
+
+    # ---- los puertos (0-1Fh desde el principio de la ventana) ----
+    def io(self, off, n, v=None):
+        if not self.io_modo():
+            self.vm.aviso('E/S a la tarjeta de red sin configurar (COR=0)')
+            return 0xFF
+        if not self.contesta:
+            return 0xFF if v is None else None
+        if 0x10 <= off < 0x18:
+            return self._dato(n, v)
+        if off == 0x1F:                 # reinicio: leer y escribir
+            if v is None:
+                self.cr = 0x21
+                self.isr |= 0x80
+                self.irq()
+                return 0
+            return None
+        if off >= 0x10:
+            return 0xFF if v is None else None
+        if n != 1:
+            self.vm.aviso('acceso de 16 bits a un registro del DP8390 (%02Xh)' % off)
+        pag = self.cr >> 6
+        if off == 0:
+            if v is None:
+                return self.cr
+            self.cr = v & ~0x04
+            if (v & 0x38) in (0x08, 0x10) and self.rbcr == 0:
+                self.isr |= 0x40
+                self.irq()
+            if v & 0x04 and not v & 0x01:
+                self.enviar()
+            return None
+        if pag == 1:
+            if 1 <= off <= 6:
+                if v is None:
+                    return self.par[off - 1]
+                self.par[off - 1] = v
+            elif off == 7:
+                if v is None:
+                    return self.curr
+                self.curr = v
+            else:
+                if v is None:
+                    return self.mar[off - 8]
+                self.mar[off - 8] = v
+            return None
+        if v is None:
+            if off == 3:
+                return self.bnry
+            if off == 7:
+                return self.isr
+            if off == 4:
+                return 0x01             # TSR: enviada
+            return 0x00
+        if off == 1:
+            self.pstart = v
+        elif off == 2:
+            self.pstop = v
+        elif off == 3:
+            self.bnry = v
+        elif off == 4:
+            self.tpsr = v
+        elif off == 5:
+            self.tbcr = (self.tbcr & 0xFF00) | v
+        elif off == 6:
+            self.tbcr = (self.tbcr & 0xFF) | v << 8
+        elif off == 7:
+            self.isr &= ~v
+            self.irq()
+        elif off == 8:
+            self.rsar = (self.rsar & 0xFF00) | v
+        elif off == 9:
+            self.rsar = (self.rsar & 0xFF) | v << 8
+        elif off == 0x0A:
+            self.rbcr = (self.rbcr & 0xFF00) | v
+        elif off == 0x0B:
+            self.rbcr = (self.rbcr & 0xFF) | v << 8
+        elif off == 0x0C:
+            self.rcr = v
+        elif off == 0x0D:
+            self.tcr = v
+        elif off == 0x0E:
+            self.dcr = v
+        elif off == 0x0F:
+            self.imr = v
+            self.irq()
+        return None
+
+
+# -----------------------------------------------------------------------------
 #  El controlador (82365SL / Cirrus Logic)
 # -----------------------------------------------------------------------------
 class PCIC:
@@ -275,6 +567,7 @@ class PCIC:
         self.tarjetas = [None] * 4
         self.suelta = [None] * 4     # cuándo se soltó el reinicio
         self.voltios = [0] * 4
+        self.cables = {3, 4, 5, 7, 9, 10, 11, 12, 14, 15}   # las IRQ cableadas
 
     def sock(self, i):
         s = i >> 6
@@ -365,9 +658,12 @@ class PCIC:
             elif not viejo & 0x40 or self.suelta[s] is None:
                 if self.r[s][2] & 0x10:
                     self.suelta[s] = self.vm.ms
+            if t and hasattr(t, 'irq'):
+                t.irq()
 
     # ---- meter y sacar ----
     def meter(self, s, t):
+        t.pcic, t.ranura = self, s
         self.tarjetas[s] = t
         self.suelta[s] = None
         t.reinicia()
@@ -431,7 +727,7 @@ class PCIC:
                     self.vm.aviso('acceso de 16 bits por una ventana de E/S de 8 bits')
                 if not r[3] & 0x20:
                     self.vm.aviso('E/S a la tarjeta sin el bit «tarjeta de E/S» (03h)')
-                x = t.io(port & 0x0F, n, v)
+                x = t.io(port - ini, n, v)
                 return 'hecho' if v is not None else x
         return None
 
@@ -462,6 +758,7 @@ class VM(Y.VM):
         self.teclas = []
         self.discos = {}            # unidad de la BIOS -> bytearray
         self.pcmboot_falso = False
+        self.pcmboot_info = None
         self.ocupado_io = {}        # puertos de otro aparato (no FFh)
         self.ocupado_mem = set()    # páginas de 4 KB con ROM o memoria
         self.arranque = 3           # INT 21h AX=3305h: C:
@@ -470,6 +767,7 @@ class VM(Y.VM):
         self.wmem(0x50600, bytes.fromhex('cd13 e6e4'))       # INT 13h
         self.wmem(0x475, bytes([1]))
         self.chip = None
+        self.pci = None             # sin BIOS PCI (o {bdf: (id, IRQ)})
 
     def aviso(self, t):
         if len(self.avisos) < 50:
@@ -535,6 +833,37 @@ class VM(Y.VM):
             return None
         if n == 0x13:
             return self.int13(ah, al, r, s, setr, cf, pila)
+        if n == 0x1A and ah == 0xB1:
+            # una BIOS PCI mínima: self.pci = {bdf: (fabricante:modelo, IRQ)}
+            if self.pci is None:
+                setr('ax', 0x8100 | al)
+                cf(1)
+                return None
+            di = r[R['di']] & 0xFFFF
+            cf(0)
+            setr('ax', al)
+            if al == 0x01:
+                r[R['dx']] = 0x20494350
+                setr('bx', 0x0210)
+                setr('cx', 0)
+            elif al in (0x02, 0x03):
+                setr('ax', 0x8600 | al)
+                cf(1)
+            elif al in (0x08, 0x09, 0x0A):
+                d = self.pci.get(bx)
+                if d is None:
+                    v = 0xFFFFFFFF
+                elif di == 0:
+                    v = d[0]
+                elif di == 0x3C:
+                    v = d[1]
+                else:
+                    v = 0
+                if al == 0x0A:
+                    r[R['cx']] = v
+                else:
+                    setr('cx', v & (0xFF if al == 8 else 0xFFFF))
+            return None
         if n == 0x21:
             if ah == 0x40 and bx in (1, 2):
                 self.salida += self.rmem(self.seg(s, 'ds') * 16 + dx, cx)
@@ -568,6 +897,10 @@ class VM(Y.VM):
             if self.pcmboot_falso and bx == 0x5043:
                 setr('bx', 0x4850)
                 cf(0)
+                if self.pcmboot_info is not None:     # ES:DI = su información
+                    self.wmem(0x98000, self.pcmboot_info)
+                    self.set_seg(s, 'es', 0x9800)
+                    r[R['di']] = r[R['di']] & ~0xFFFF
             else:
                 setr('ax', 0x0100)
                 cf(1)
@@ -661,6 +994,19 @@ class VM(Y.VM):
                             x = (1 << (8 * size)) - 1
                         run[o:o + size] = (x & ((1 << (8 * size)) - 1)).to_bytes(size, 'little')
                 if atendido or d == 0:
+                    continue
+                if port == 0xE3:    # el receptor de la prueba (packet driver)
+                    r = self.regs()
+                    s = self.sregs()
+                    if r[0] & 0xFFFF == 0:
+                        self.rx_len = r[Y.ROFF['cx']] & 0xFFFF
+                        self.set_seg(s, 'es', 0x5000)
+                        Y.fcntl.ioctl(self.vcpu, Y.KVM_SET_SREGS, bytes(s))
+                        r[Y.ROFF['di']] = (r[Y.ROFF['di']] & ~0xFFFF) | 0x1000
+                        self.set_regs(r)
+                    else:
+                        a = self.seg(s, 'ds') * 16 + (r[Y.ROFF['si']] & 0xFFFF)
+                        self.recibidas.append(self.rmem(a, r[Y.ROFF['cx']] & 0xFFFF))
                     continue
                 r = self.regs()
                 s = self.sregs()
@@ -1229,6 +1575,257 @@ def prueba_pcmboot(pcmboot, bootpcm, com):
               'una tarjeta sin sector de arranque: lo dice y al disquete (con una tecla)')
 
 
+# -----------------------------------------------------------------------------
+#  La tarjeta de red: HSPPCM la configura y HSPRED la usa (lo del Armada)
+# -----------------------------------------------------------------------------
+def trama(dst, src, tipo, n):
+    return dst + src + struct.pack('>H', tipo) + bytes((i * 7 + n) & 0xFF for i in range(n - 14))
+
+
+def ranura_info(vm):
+    """INT 2Fh AX=DD00h -> la ranura de red (R_* de lib/pcic_def.inc) o None."""
+    r, c, es = vm.int2f(0xDD00)
+    if r['bx'] != 0x4850:
+        return None
+    base = es * 16 + r['di']
+    nran = vm.rmem(base + 11, 1)[0]
+    ran, rtam = struct.unpack('<HH', vm.rmem(base + 18, 4))
+    for i in range(nran):
+        a = es * 16 + ran + i * rtam
+        d = vm.rmem(a, rtam)
+        if d[0] == 6:
+            return dict(io=struct.unpack_from('<H', d, 8)[0], irq=d[366], ancho=d[367],
+                        mac=bytes(d[368:374]), nombre=d[374:398].split(b'\0')[0], num=d[25])
+    return None
+
+
+def reloj_en_marcha(vm):
+    """La IRQ 0 (el reloj de tests/yukon_sim.py, que cuenta en 0:46Ch), sin
+    máscara: HSPRED espera tics al poner la tarjeta en marcha."""
+    vm.wmem(0x50700, bytes.fromhex('e421 24fe e621 e6e4'))
+    vm.set_state(0x5000, 0x0700, 0x5000, 0xFF00)
+    vm.go({0xE4})
+
+
+def espera_tramas(vm, n, plazo=3.0):
+    import time
+    t0 = time.time()
+    while len(vm.recibidas) < n and time.time() - t0 < plazo:
+        vm.espera(5)
+
+
+def hspred_en_marcha(vm, red, nic, mac, nombre, irq, ocho=False, sondeo=False, ranura=1, io=0x300):
+    """HSPRED con la tarjeta que dejó HSPPCM: envía, recibe, /INFO."""
+    reloj_en_marcha(vm)
+    reloj = vm.rmem(8 * 4, 4)
+    fin, txt = vm.programa(red, '', seg=0x3000)
+    comprueba(fin == 'residente', 'HSPRED se queda residente (%s)' % fin)
+    if fin != 'residente':
+        print(txt)
+        return
+    macs = ':'.join('%02X' % b for b in mac)
+    linea = 'Tarjeta NE2000 PCMCIA (%s), MAC %s, IRQ %s' % (nombre, macs, irq if irq else 'ninguna (por sondeo)')
+    comprueba(linea in txt, 'HSPRED la toma de HSPPCM: «%s»' % linea)
+    comprueba(nic.par == bytearray(mac), 'la MAC, en los registros PAR de la tarjeta')
+    comprueba(nic.dcr == (0x48 if ocho else 0x49), 'DCR %02Xh: %s' % (nic.dcr, '8 bits' if ocho else '16 bits'))
+    comprueba(nic.imr == 0x15 and nic.cr & 0x03 == 0x02 and nic.tcr == 0 and nic.rcr == 0x04,
+              'en marcha: IMR 15h, CR en marcha, TCR normal, RCR con difusión')
+    if ocho:
+        comprueba(nic.pstart == 0x26 and nic.pstop == 0x40 and nic.tpsr == 0x20,
+                  'NE1000: el anillo en 26h-40h y el envío en 20h (su memoria de 8 KB)')
+    else:
+        comprueba(nic.pstart == 0x46 and nic.pstop == 0x80, 'el anillo en 46h-80h')
+    if sondeo:
+        comprueba(vm.rmem(8 * 4, 4) != reloj, 'sin IRQ: se engancha al reloj (INT 08h)')
+    r, cf = vm.pkt(ax=0x0201, bx=0xFFFF, cx=0, dx=0, si=0, di=0x0100, ds=0x5000, es=0x5000)
+    h = r['ax']
+    comprueba(cf == 0, 'access_type (todos los tipos)')
+    vm.wmem(0x52000, bytes(16))
+    r, cf = vm.pkt(ax=0x0600, bx=h, cx=6, di=0x2000)
+    comprueba(cf == 0 and vm.rmem(0x52000, 6) == mac, 'get_address da la MAC')
+    arp = trama(b'\xff' * 6, mac, 0x0806, 42)
+    vm.wmem(0x53000, arp)
+    r, cf = vm.pkt(ax=0x0400, cx=len(arp), si=0x3000)
+    comprueba(cf == 0 and nic.enviadas and nic.enviadas[-1] == arp + bytes(18),
+              'send_pkt: la trama sale, rellena a 60 octetos')
+    bien = True
+    for i in range(12):
+        t = trama(b'\x02\x00\x00\x00\x00\x01', mac, 0x0800, 61 + i * 121)
+        vm.wmem(0x53000, t)
+        r, cf = vm.pkt(ax=0x0400, cx=len(t), si=0x3000)
+        if cf or nic.enviadas[-1] != t + bytes(len(t) & 1):
+            bien = False
+    comprueba(bien, '12 envíos más, de longitud par e impar (la impar sale con un octeto más)')
+    esperadas = []
+    for i in range(36):
+        dst = mac if i % 3 else b'\xff' * 6
+        t = trama(dst, b'\x02\x00\x00\x00\x00\x02', 0x0800, [60, 64, 591, 1514, 101][i % 5])
+        if nic.recibe(t):
+            esperadas.append(t)
+        if i % 3 == 2 or i < 6:
+            espera_tramas(vm, len(esperadas))
+    espera_tramas(vm, len(esperadas))
+    comprueba(len(esperadas) == 36 and vm.recibidas == esperadas,
+              'recepción: %d de 36 tramas entregadas enteras y en orden (el anillo da la vuelta)'
+              % len(vm.recibidas))
+    n = len(vm.recibidas)
+    nic.recibe(trama(b'\x02\x00\x00\x00\x00\x09', b'\x02\x00\x00\x00\x00\x02', 0x0800, 80))
+    t = trama(mac, b'\x02\x00\x00\x00\x00\x02', 0x0806, 60)
+    nic.recibe(t)
+    espera_tramas(vm, n + 1)
+    comprueba(len(vm.recibidas) == n + 1 and vm.recibidas[-1] == t,
+              'una trama para otro no llega a la tarjeta; la siguiente sí se entrega')
+    fin, info = vm.programa(red, '/INFO', seg=0x7000)
+    comprueba('Bus:             PCMCIA (HSPPCM, ranura %d)' % ranura in info and
+              'Puertos:         %04Xh, %d bits' % (io, 8 if ocho else 16) in info,
+              '/INFO: el bus PCMCIA, la ranura, los puertos y el ancho')
+    if sondeo:
+        comprueba('sin IRQ: se mira la tarjeta en cada tic del reloj' in info, '/INFO: sin IRQ, por sondeo')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+    vm.pkt(ax=0x0300, bx=h)         # release_type
+
+
+def prueba_red(sys_, com, red):
+    f, tgt = imagen_mbr(32)
+    print('-- la tarjeta de red: Accton EN2216 (NE2000 PC Card) en un CL-PD6722 --')
+    vm = nueva_vm('pd6722')
+    nic = TarjetaRed(vm)
+    vm.pcic.meter(0, nic)
+    r, txt, gancho = init_drv(vm, sys_)
+    comprueba(r[0x0D] == 1 and gancho, 'HSPPCM se carga (sin disco por ahora) y engancha INT 2Fh')
+    comprueba('"ACCTON EN2216-PCMCIA-ETHERNET"' in txt and 'función 06h' in txt, 'el CIS: VERS_1 y FUNCID red')
+    comprueba('Ranura 1: red NE2000 (Accton EN2216): configuración 20h (COR 60h en 03F8h), '
+              'E/S 0300h-031Fh, 16 bits.' in txt,
+              'la configuración 20h, el COR (con la IRQ por nivel) en 3F8h, 300h-31Fh de 16 bits')
+    comprueba('Ranura 1: IRQ 10, MAC 00:00:E8:12:34:56 (de la memoria de atributos).' in txt,
+              'la IRQ 10 (la primera libre que llega) y la MAC de los atributos (0FF0h)')
+    comprueba('PCMCIA: red NE2000 (Accton EN2216) en E/S 0300h, IRQ 10; la usará HSPRED.' in txt,
+              'la línea para Carlos: «red NE2000 en E/S 0300h, IRQ 10»')
+    p = vm.pcic.r[0]
+    comprueba(p[3] == 0x6A and p[6] == 0x40 and p[7] & 0x0F == 0x02 and
+              p[8] | p[9] << 8 == 0x300 and p[10] | p[11] << 8 == 0x31F,
+              'PCIC: IRQ 10 y tarjeta de E/S (03h = 6Ah), ventana 0 en 300h-31Fh, 16 bits por IOIS16')
+    comprueba(nic.cor == 0x60, 'el COR: entrada 20h con la interrupción por nivel (60h)')
+    comprueba(vm.rmem(0x72 * 4, 4) == struct.pack('<HH', 0x920, Y.STUB), 'el vector de la IRQ 10, como estaba tras la prueba')
+    info = ranura_info(vm)
+    comprueba(info and info['io'] == 0x300 and info['irq'] == 10 and info['ancho'] == 16 and
+              info['mac'] == MAC_EN and info['nombre'] == b'Accton EN2216',
+              'INT 2Fh AX=DD00h: la ranura RE_RED con E/S, IRQ, ancho, MAC y nombre (%s)' % info)
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+    fin, out = vm.programa(com, seg=0x7000, args='')
+    comprueba('tarjeta de red NE2000 lista (para HSPRED), Accton EN2216, E/S 0300h, IRQ 10' in out,
+              'PCMCIA la enseña: «tarjeta de red NE2000 lista..., E/S 0300h, IRQ 10»')
+    hspred_en_marcha(vm, red, nic, MAC_EN, 'Accton EN2216', 10)
+    fin, txt = vm.programa(red, '/U', seg=0x7000)
+    comprueba('HSPRED descargado' in txt and nic.imr == 0 and nic.cr & 0x01,
+              'HSPRED /U: la tarjeta parada (CR STP, IMR 0)')
+
+    print('-- red: la IRQ 10 la tiene una tarjeta PCI y la 11 no está cableada: la 9 --')
+    vm = nueva_vm('pd6722')
+    vm.pci = {0x0008: (0x12345678, 10)}
+    vm.pcic.cables -= {11}
+    nic = TarjetaRed(vm, mac_atrib=None)
+    vm.pcic.meter(1, nic)
+    r, txt, g = init_drv(vm, sys_)
+    comprueba('Ranura 2: la IRQ 11 no llega (se prueba otra).' in txt and
+              'Ranura 2: IRQ 9, MAC la de su PROM (la lee HSPRED).' in txt,
+              'se salta la 10 (PCI), la 11 no llega y se queda la 9; sin MAC en los atributos')
+    comprueba(vm.pcic.r[1][3] == 0x69, 'PCIC: IRQ 9 (03h = 69h)')
+    hspred_en_marcha(vm, red, nic, MAC_PROM, 'Accton EN2216', 9, ranura=2)
+
+    print('-- red: /IRQ:0 (sin IRQ): HSPRED por sondeo, desde el reloj --')
+    vm = nueva_vm('pd6722')
+    nic = TarjetaRed(vm)
+    vm.pcic.meter(0, nic)
+    r, txt, g = init_drv(vm, sys_, b'HSPPCM.SYS /IRQ:0 /Q')
+    comprueba('PCMCIA: red NE2000 (Accton EN2216) en E/S 0300h, IRQ ninguna (por sondeo); la usará HSPRED.' in txt
+              and 'Ranura 1:' not in txt and vm.pcic.r[0][3] == 0x60,
+              '/IRQ:0: sin IRQ en el PCIC (03h = 60h); /Q: solo las líneas finales')
+    hspred_en_marcha(vm, red, nic, MAC_EN, 'Accton EN2216', 0, sondeo=True)
+
+    print('-- red: una NE1000 de 8 bits (el CIS solo dice 8 bits) en un 82365SL, con una CF en la otra ranura --')
+    vm = nueva_vm('82365b')
+    f, tgt = imagen_mbr(32)
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f)))
+    nic = TarjetaRed(vm, cis=cis_en2216(lineas=5).replace(bytes([0xE5]), bytes([0xA5])), ocho=True)
+    vm.pcic.meter(1, nic)
+    vm.ocupado_io[0x310] = 0x00     # otro aparato en 300h-31Fh
+    r, txt, g = init_drv(vm, sys_, b'HSPPCM.SYS /P:340')
+    comprueba(r[0x0D] == 1 and 'la tarjeta es la unidad X:' in txt and 'puertos 0340h' in txt,
+              'la CF de la ranura 1 es la unidad X: (en 340h, /P:)')
+    comprueba('E/S 0320h-033Fh, 8 bits.' in txt and vm.pcic.r[1][7] & 0x0F == 0x00,
+              'la de red, en 320h (300h tiene a otro; 340h, la CF) y de 8 bits (07h = 00h)')
+    comprueba('PCMCIA: red NE2000 (Accton EN2216) en E/S 0320h, IRQ 10' in txt, 'y su línea')
+    reloj_en_marcha(vm)
+    fin, t2 = vm.programa(red, '', seg=0x3000)
+    comprueba(fin == 'residente' and 'Tarjeta NE2000 PCMCIA (Accton EN2216), MAC 00:00:E8:12:34:56, IRQ 10' in t2
+              and nic.dcr == 0x48 and nic.pstart == 0x26, 'HSPRED: la NE1000 de 8 bits (DCR 48h, anillo 26h-40h)')
+    if fin == 'residente':
+        arp = trama(b'\xff' * 6, MAC_EN, 0x0806, 43)
+        vm.wmem(0x53000, arp)
+        vm.pkt(ax=0x0201, bx=0xFFFF, cx=0, dx=0, si=0, di=0x0100, ds=0x5000, es=0x5000)
+        r, cf = vm.pkt(ax=0x0400, cx=len(arp), si=0x3000)
+        t = trama(MAC_EN, b'\x02\x00\x00\x00\x00\x02', 0x0800, 591)
+        nic.recibe(t)
+        espera_tramas(vm, 1)
+        comprueba(cf == 0 and nic.enviadas[-1] == arp + bytes(17) and vm.recibidas == [t],
+                  'de 8 bits: envía (impar, rellena) y recibe')
+        comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- red: arrancado desde la CF (PCMBOOT, ranura 1) y la de red en la ranura 2 --')
+    vm = nueva_vm('pd6722')
+    vm.pcmboot_falso = True
+    inf = bytearray(32 + 2 * 368)               # (un PCMBOOT de antes: R_TAM 368)
+    inf[0:6] = b'HPCM\x01\x01'
+    struct.pack_into('<HHH', inf, 18, 32, 368, 0)
+    inf[11] = 2
+    inf[22] = 0                                 # el disco: la ranura 1
+    inf[32 + 0] = 2                             # RE_LISTA
+    inf[32 + 25] = 0
+    inf[32 + 40:32 + 50] = b'SMART CF  '
+    inf[32 + 368 + 25] = 1
+    vm.pcmboot_info = bytes(inf)
+    cf = Tarjeta(vm, carga_img(f))
+    vm.pcic.meter(0, cf)
+    vm.pcic.r[0][2] = 0xD0                      # (la encendió PCMBOOT)
+    vm.pcic.r[0][3] = 0x60
+    vm.pcic.suelta[0] = 0
+    vm.pcic.voltios[0] = 50
+    cf.cor = 0x01
+    nic = TarjetaRed(vm)
+    vm.pcic.meter(1, nic)
+    ant = bytes(vm.pcic.r[0])
+    r, txt, g = init_drv(vm, sys_)
+    comprueba(r[0x0D] == 0 and r[0x0E] | r[0x0F] << 8 > 0 and g,
+              'se queda sin unidad (el disco es de PCMBOOT) y con INT 2Fh (%r)' % txt.replace('\r\n', ' | ')[-300:])
+    comprueba('Ranura 1: el disco del sistema (PCMBOOT): no se toca.' in txt and
+              'HSPPCM se queda' in txt and 'Ranura 2: red NE2000 (Accton EN2216)' in txt,
+              'lo dice; la ranura 1 sin tocar, la de red en la 2')
+    comprueba(bytes(vm.pcic.r[0]) == ant and cf.cor == 0x01 and not [o for o in cf.ordenes],
+              'la ranura de PCMBOOT: sus registros, su COR y su disco, intactos')
+    fin, out = vm.programa(com, seg=0x7000, args='')
+    comprueba('PCMBOOT' in out and 'tarjeta de red NE2000 lista' in out,
+              'PCMCIA: «arranque desde la tarjeta» y la de red en la otra ranura (%r)' % out[-300:])
+    hspred_en_marcha(vm, red, nic, MAC_EN, 'Accton EN2216', 10, ranura=2)
+    vm = nueva_vm('pd6722')
+    vm.pcmboot_falso = True
+    vm.pcmboot_info = bytes(inf)
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f)))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba(r[0x0D] == 0 and r[0x0E] | r[0x0F] << 8 == 0 and 'no hay tarjeta' in txt and not g,
+              'con PCMBOOT y sin tarjeta de red, no se queda')
+
+    print('-- red: la tarjeta no contesta --')
+    vm = nueva_vm('pd6722')
+    vm.pcic.meter(0, TarjetaRed(vm, contesta=False))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba('Ranura 1: la tarjeta de red no contesta en sus puertos' in txt and vm.pcic.r[0][2] == 0
+              and ranura_info(vm) is None, 'lo dice, la apaga y no la publica')
+    reloj_en_marcha(vm)
+    fin, t2 = vm.programa(red, '', seg=0x3000)
+    comprueba(fin == 'fin' and 'No se ha encontrado ninguna tarjeta de red' in t2, 'HSPRED: sin tarjeta')
+
+
 def main():
     hsppcm, pcmboot, com, bootpcm, bootbin = sys.argv[1:6]
     sys_ = open(hsppcm, 'rb').read()
@@ -1238,6 +1835,8 @@ def main():
     prueba_driver(sys_, c)
     prueba_casos(sys_, c)
     prueba_pcmboot(pb, bootpcm, c)
+    if len(sys.argv) > 6:
+        prueba_red(sys_, c, open(sys.argv[6], 'rb').read())
     print('%s' % ('BIEN' if not FALLOS else 'MAL: %d' % FALLOS))
     subprocess.run(['rm', '-rf', TMP])
     sys.exit(1 if FALLOS else 0)

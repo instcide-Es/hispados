@@ -707,6 +707,17 @@ pc_prepara:
 .hay_cis:
         call pc_cis
         call pc_log_cis
+%ifdef PC_RED
+        ; una tarjeta de red (FUNCID 06h): la configura lib/pcic_red.inc
+        ; (puertos, IRQ, COR) y queda RE_RED para HSPRED; vuelve con CF
+        ; (no es un disco), como las de otra clase
+        cmp byte [cs:bp+R_FUNC], 6
+        jne .nored
+        call pc_red
+        jnc .mal
+        jmp .falla_r                ; SI = el motivo
+.nored:
+%endif
         cmp byte [cs:bp+R_FUNC], 4
         je .disco
         cmp byte [cs:bp+R_ATA], 1
@@ -1099,6 +1110,8 @@ pc_log_cis:
         call log_s
         mov al, [cs:bp+R_FUNC]
         call log_h2
+        mov al, 'h'
+        call log_c
         cmp byte [cs:bp+R_ATA], 0
         je .na
         mov si, t_ata
@@ -1533,7 +1546,7 @@ t_nomem     db "no hay hueco libre en la memoria superior para leer el CIS (prue
 t_nocis     db "la tarjeta no tiene CIS (la memoria de atributos se lee vacía).", 0
 t_cis       db "CIS: ", 0
 t_func      db "función ", 0
-t_ata       db "h, disco ATA", 0
+t_ata       db ", disco ATA", 0
 t_nodisco   db "no es una tarjeta de disco: no se usa (se apaga).", 0
 t_noio      db "no hay 16 puertos libres para la tarjeta (pruebe /P:100).", 0
 t_conf      db "configuración ", 0

@@ -2,7 +2,8 @@
 ;  HSPRED.COM - controlador de red de Hispa-DOS (residente, «packet driver»)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ;
-;  Uso:  HSPRED [/INT:xx] [/INFO] [/AUTO] [/USB] [/DEPURA[:archivo]] [/U] [/?]
+;  Uso:  HSPRED [/INT:xx] [/INFO] [/AUTO] [/USB] [/NE:hhh[,irq[,8]]]
+;               [/DEPURA[:archivo]] [/U] [/?]
 ;        (en AUTOEXEC.BAT; vale LH)
 ;        /INT:xx  vector del packet driver, en hexadecimal (60 a 80); si no
 ;                 se dice, el primero libre desde el 60h (el 67h, el de la
@@ -15,6 +16,9 @@
 ;        /USB     usar el adaptador USB-Ethernet (el que lleva HSPUSB) aunque
 ;                 haya una tarjeta PCI de las que se saben usar
 ;        /U       descargarlo de la memoria (si ningún programa lo usa)
+;        /NE:hhh[,irq[,8]]  una NE2000 ISA (o PCMCIA ya configurada) en los
+;                 puertos hhh (hex.) con esa IRQ (decimal; 0 = sin IRQ, por
+;                 sondeo); ,8 = transferencias de 8 bits
 ;        /DEPURA[:archivo]  lo que HSPRED escribe en la pantalla se añade
 ;                 además a un archivo (HSPRED.LOG si no se dice otro), y la
 ;                 puesta en marcha de la tarjeta se cuenta paso a paso (la
@@ -65,6 +69,12 @@
 ;   - Marvell Yukon 2 «Optima» (88E8059, 11AB:4381): la del HP Mini 5103.
 ;     A partir de sky2 de Linux; QEMU no la emula (ver su sección, .yukon).
 ;     También de quita y pon.
+;   - NE2000 PCMCIA (Accton EN2216 y compatibles, docs/RED.md): la
+;     configura HSPPCM.SYS (puertos, IRQ, COR) y la publica en sus ranuras
+;     (INT 2Fh AX=DD00h, RE_RED); HSPRED la toma de ahí sola. O una NE2000
+;     ISA con /NE:. 16 u 8 bits según su PROM (o ,8); la IRQ es de flanco
+;     (ISA): ne_isr baja y sube su IMR para que llegue la siguiente; sin IRQ,
+;     se mira en cada tic del reloj (INT 08h), como /SONDEO.
 ;  Y, si no hay ninguna de ésas, un adaptador USB-Ethernet con la clase
 ;  estándar CDC-ECM, que lleva HSPUSB.SYS (lib/usb_red.inc): HSPRED lo
 ;  encuentra por INT 2Fh AX=DB00h y es una tarjeta más, también de quita y
@@ -252,6 +262,9 @@ cfg         times CFG_LEN db 0
 ; aquí por su desplazamiento)
 chip_id     dw 0                    ; PCnet: número de pieza (CSR88/89)
 card_name   times 36 db 0           ; el nombre (lo copia la instalación)
+ne_bus      db 0                    ; NE2000: 0 PCI, 1 ISA (/NE:), 2 PCMCIA (HSPPCM)
+ne_8        db 0                    ; NE2000: 1 = transferencias de 8 bits
+ne_ran      db 0                    ; PCMCIA: la ranura (0, 1)
 info_end:
 INFO_LEN    equ info_end - info
 
@@ -267,6 +280,9 @@ rx_i        db 0                    ; siguiente descriptor de recepción
 tx_i        db 0                    ; siguiente descriptor de envío
 r39_off     dw 0                    ; RTL8139: posición en el anillo
 ne_next     db 0                    ; NE2000: siguiente página que leer
+ne_tx       db 0x40                 ; NE2000: páginas de envío y del anillo
+ne_pini     db 0x46                 ; (0x20/0x26/0x40 en una de 8 bits, NE1000)
+ne_pfin     db 0x80
 rx_len      dw 0
 rx_h        dw 0
 rx_rcv      dd 0
@@ -854,7 +870,8 @@ io_wait:
 
 ; =============================================================================
 ;  NE2000 (DP8390). Memoria de la tarjeta: envío en las páginas 40h-45h,
-;  anillo de recepción 46h-80h.
+;  anillo de recepción 46h-80h (ne_tx, ne_pini, ne_pfin: en una NE1000 de
+;  8 bits, 20h-25h y 26h-40h).
 ; =============================================================================
 NE_TX       equ 0x40
 NE_START    equ 0x46
@@ -918,9 +935,12 @@ ne_send:
         inc cx
         and cx, 0xFFFE
         push cx                     ; lo que se envía (par)
-        mov ax, NE_TX << 8
+        mov ah, [cs:ne_tx]
+        xor al, al
         mov bl, 0x12
         call ne_rdma
+        cmp byte [cs:ne_8], 0
+        jne .b8
         mov cx, bp
         shr cx, 1
         rep outsw
@@ -944,9 +964,16 @@ ne_send:
         loop .pad
 .np:
         call ne_rdc
+        cmp byte [cs:ne_bus], 2     ; PCMCIA: un respiro antes de enviar
+        jne .nd                     ; (pcnet_cs: DELAY_OUTPUT)
+        call io_wait
+        call io_wait
+        call io_wait
+        call io_wait
+.nd:
         pop cx
         NEP 0x04                    ; TPSR
-        mov al, NE_TX
+        mov al, [cs:ne_tx]
         out dx, al
         inc dx                      ; TBCR
         mov al, cl
@@ -979,6 +1006,38 @@ ne_send:
         ret
 .ok:
         clc
+        ret
+.b8:
+        ; 8 bits: los octetos y el relleno hasta lo que se envía
+        mov cx, bp
+        rep outsb
+        pop cx
+        push cx
+        sub cx, bp
+        jbe .np
+        xor al, al
+.pb:
+        out dx, al
+        loop .pb
+        jmp .np
+
+; ISA o PCMCIA: la IRQ es de flanco; con IMR a 0 mientras se atiende, la
+; línea baja y, al volver a 15h, sube si queda algo: no se pierde ninguna.
+; Siempre «era nuestra» (la IRQ no se comparte). Sin IRQ (por sondeo, desde
+; el reloj): siempre «no era nuestra», para que siga la BIOS.
+ne_isr_isa:
+        NEP 0x0F
+        xor al, al
+        out dx, al
+        call ne_isr
+        NEP 0x0F
+        mov al, 0x15
+        out dx, al
+        clc
+        ret
+ne_sondeo:
+        call ne_isr
+        stc
         ret
 
 ne_isr:
@@ -1046,14 +1105,21 @@ ne_drain:
         push ds
         pop es
         mov di, rx_tmp
+        cmp byte [ne_8], 0
+        jne .h8
         mov cx, 9
         rep insw
+        jmp .h16
+.h8:
+        mov cx, 18
+        rep insb
+.h16:
         call ne_rdc
         mov al, [rx_tmp+1]          ; página siguiente
         mov [ne_pg], al
-        cmp al, NE_START
+        cmp al, [ne_pini]
         jb .bad
-        cmp al, NE_STOP
+        cmp al, [ne_pfin]
         jae .bad
         mov cx, [rx_tmp+2]
         sub cx, 4
@@ -1077,6 +1143,8 @@ ne_drain:
         and cx, 0xFFFE
         mov bl, 0x0A
         call ne_rdma
+        cmp byte [ne_8], 0
+        jne .d8
         mov cx, bp
         shr cx, 1
         rep insw
@@ -1084,6 +1152,13 @@ ne_drain:
         jz .ev
         in ax, dx
         stosb
+        jmp .ev
+.d8:
+        mov cx, bp
+        rep insb
+        test bp, 1
+        jz .ev
+        in al, dx                   ; (el par que falta)
 .ev:
         call ne_rdc
         call rx_done
@@ -1108,9 +1183,10 @@ ne_drain:
         jmp .bnry
 .bnry:
         dec al
-        cmp al, NE_START
+        cmp al, [ne_pini]
         jae .b
-        mov al, NE_STOP - 1
+        mov al, [ne_pfin]
+        dec al
 .b:
         NEP 0x03
         out dx, al
@@ -3424,10 +3500,27 @@ init:
         smsw ax
         and al, 1
         mov [v86], al
+        cmp word [o_ne], 0          ; /NE:hhh: una NE2000 ISA ahí
+        jne .isa
         cmp byte [o_usb], 0         ; /USB: sin mirar las tarjetas PCI
         jne .usb
         call find_card
         jnc .found
+        call find_pcm               ; ¿una de red PCMCIA que lleve HSPPCM?
+        jnc .found
+        jmp .usb
+.isa:
+        mov byte [card], C_NE
+        mov byte [ne_bus], 1
+        mov ax, [o_ne]
+        mov [iob], ax
+        mov al, [o_neirq]
+        mov [irq], al
+        mov al, [o_ne8]
+        mov [ne_8], al
+        mov si, name_neisa
+        call set_name
+        jmp .found
 .usb:
         call find_usb               ; ¿un adaptador USB que lleve HSPUSB?
         jnc .found
@@ -3589,6 +3682,8 @@ parse:
         je .yio
         cmp al, 'S'                 ; /SONDEO
         je .poll
+        cmp al, 'N'                 ; /NE:hhh[,irq[,8]]
+        je .ne
         cmp al, 'I'
         jne .bad
         lodsb
@@ -3660,6 +3755,76 @@ parse:
 .poll:
         mov byte [o_poll], 1
         jmp .word
+.ne:
+        lodsb
+        call upcase
+        cmp al, 'E'
+        jne .bad
+        lodsb
+        cmp al, ':'
+        je .ne1
+        cmp al, '='
+        jne .bad
+.ne1:
+        ; los puertos (hex.)
+        xor bx, bx
+        xor cx, cx
+.nh:
+        mov al, [si]
+        call upcase
+        sub al, '0'
+        jb .nhe
+        cmp al, 9
+        jbe .nhd
+        sub al, 'A' - '0' - 10
+        cmp al, 10
+        jb .nhe
+        cmp al, 15
+        ja .nhe
+.nhd:
+        shl bx, 4
+        or bl, al
+        inc si
+        inc cx
+        cmp cx, 4
+        jb .nh
+.nhe:
+        test cx, cx
+        jz .bad
+        test bl, 0x1F               ; alineados a 32
+        jnz .bad
+        cmp bx, 0x100
+        jb .bad
+        cmp bx, 0x3E0
+        ja .bad
+        mov [o_ne], bx
+        cmp byte [si], ','
+        jne .end
+        inc si
+        call decbyte                ; la IRQ (0 = sin IRQ)
+        jc .bad
+        cmp al, 2
+        jne .ni2
+        mov al, 9                   ; (la 2 es la 9)
+.ni2:
+        cmp al, 15
+        ja .bad
+        cmp al, 1
+        je .bad
+        mov [o_neirq], al
+        cmp byte [si], ','
+        jne .end
+        inc si
+        call decbyte
+        jc .bad
+        cmp al, 8
+        je .ne8
+        cmp al, 16
+        jne .bad
+        jmp .end
+.ne8:
+        mov byte [o_ne8], 1
+        jmp .end
 .ymem:
         mov byte [o_ymode], 2
         jmp .word
@@ -3762,6 +3927,27 @@ hexbyte:
         cmp cx, 1
         ret                         ; CF si no hubo cifras
 
+; DS:SI = cifras decimales -> AL; CF si no hay
+decbyte:
+        xor ax, ax
+        xor cx, cx
+.l:
+        mov dl, [si]
+        sub dl, '0'
+        jb .e
+        cmp dl, 9
+        ja .e
+        mov ah, 10
+        mul ah
+        add al, dl
+        inc si
+        inc cx
+        cmp cx, 3
+        jb .l
+.e:
+        cmp cx, 1
+        ret
+
 upcase:
         cmp al, 'a'
         jb .r
@@ -3858,6 +4044,10 @@ o_int       db 0
 o_dbg       db 0                    ; /DEPURA
 o_ymode     db 0                    ; Yukon: 1 = /PUERTOS, 2 = /MEMORIA
 o_poll      db 0                    ; Yukon: /SONDEO
+o_ne        dw 0                    ; /NE: los puertos
+o_neirq     db 0                    ; /NE: la IRQ (0 = sin IRQ)
+o_ne8       db 0                    ; /NE:...,8
+pcm_mac     times 6 db 0            ; HSPPCM: la MAC de los atributos
 v86         db 0
 i_link      dw 0
 
@@ -3956,6 +4146,8 @@ name_tulip  db "DEC 2114x (Tulip)", 0
 name_tu40   db "DEC 21140 (Tulip)", 0
 name_tu43   db "DEC 21143 (Tulip)", 0
 name_usb    db "Adaptador USB (CDC-ECM)", 0
+name_neisa  db "NE2000 ISA", 0
+name_nepcm  db "NE2000 PCMCIA", 0
 
 ; DS:SI = nombre -> card_name (como mucho 35 letras) y name_ptr
 set_name:
@@ -4023,6 +4215,91 @@ find_card:
 .no:
         stc
         ret
+
+; ¿una tarjeta de red PCMCIA que haya configurado HSPPCM? (INT 2Fh AX=DD00h:
+; sus ranuras, lib/pcic_def.inc; RE_RED) -> CF = 0 y card, ne_bus, iob, irq,
+; pcm_mac, ne_8, ne_ran y el nombre
+%include "pcic_def.inc"
+find_pcm:
+        push es
+        mov ax, 0xDD00
+        xor bx, bx
+        int 0x2F
+        cmp al, 0xFF
+        jne .no
+        cmp bx, 0x4850
+        jne .no
+        cmp dword [es:di+I_FIRMA], 'HPCM'
+        jne .no
+        movzx cx, byte [es:di+I_NRAN]
+        mov bx, [es:di+I_RAN]
+        mov dx, [es:di+I_RTAM]
+        cmp dx, R_NOMBRE + 24       ; (un HSPPCM viejo, sin red)
+        jb .no
+        jcxz .no
+.l:
+        cmp byte [es:bx+R_ESTADO], RE_RED
+        je .si
+        add bx, dx
+        loop .l
+.no:
+        pop es
+        stc
+        ret
+.si:
+        mov byte [card], C_NE
+        mov byte [ne_bus], 2
+        mov ax, [es:bx+R_IO]
+        mov [iob], ax
+        mov al, [es:bx+R_IRQ]
+        mov [irq], al
+        mov al, [es:bx+R_NUM]
+        mov [ne_ran], al
+        cmp byte [es:bx+R_ANCHO], 8
+        jne .w
+        mov byte [ne_8], 1
+.w:
+        mov eax, [es:bx+R_MAC]
+        mov [pcm_mac], eax
+        mov ax, [es:bx+R_MAC+4]
+        mov [pcm_mac+4], ax
+        ; «NE2000 PCMCIA (Accton EN2216)»
+        mov di, pcm_nombre
+        mov si, name_nepcm
+.c1:
+        lodsb
+        test al, al
+        jz .c2
+        mov [di], al
+        inc di
+        jmp .c1
+.c2:
+        lea si, [bx+R_NOMBRE]
+        cmp byte [es:si], 0
+        je .c4
+        mov byte [di], ' '
+        mov byte [di+1], '('
+        add di, 2
+        mov cx, 18
+.c3:
+        mov al, [es:si]
+        inc si
+        test al, al
+        jz .c3f
+        mov [di], al
+        inc di
+        loop .c3
+.c3f:
+        mov byte [di], ')'
+        inc di
+.c4:
+        mov byte [di], 0
+        pop es
+        mov si, pcm_nombre
+        call set_name
+        clc
+        ret
+pcm_nombre  times 40 db 0
 
 ; las tarjetas de red (clase 02h) que hay y que no se saben usar
 list_net:
@@ -4094,6 +4371,8 @@ show_dev:
 ;  -> CF = 1 y SI = mensaje si no se puede
 ; -----------------------------------------------------------------------------
 card_init:
+        cmp byte [ne_bus], 0        ; NE2000 ISA o PCMCIA: sin PCI
+        jne ne_init
         cmp byte [card], C_USB
         je us_init
         call pci_d0
@@ -4283,6 +4562,8 @@ ne_init:
         NEP 0x0D
         mov al, 0x02                ; bucle interno
         out dx, al
+        cmp byte [ne_bus], 0
+        jne ne_isa
         ; la MAC, de la PROM (en palabras: cada octeto, doble)
         xor ax, ax
         mov cx, 32
@@ -4301,18 +4582,19 @@ ne_init:
         lodsw
         stosb
         loop .m
+.anillo:
         ; el anillo
         NEP 0x01
-        mov al, NE_START
+        mov al, [ne_pini]
         out dx, al
         inc dx
-        mov al, NE_STOP
+        mov al, [ne_pfin]
         out dx, al
         inc dx                      ; BNRY
-        mov al, NE_START
+        mov al, [ne_pini]
         out dx, al
         NEP 0x04
-        mov al, NE_TX
+        mov al, [ne_tx]
         out dx, al
         ; página 1: MAC, CURR y multidifusión
         NEP 0
@@ -4326,7 +4608,8 @@ ne_init:
         out dx, al
         inc dx
         loop .p
-        mov al, NE_START + 1        ; CURR (DX = 7)
+        mov al, [ne_pini]          ; CURR (DX = 7)
+        inc al
         out dx, al
         mov [ne_next], al
         inc dx
@@ -4341,6 +4624,13 @@ ne_init:
         out dx, al
         mov word [c_send], ne_send
         mov word [c_isr], ne_isr
+        cmp byte [ne_bus], 0
+        je .cpci
+        mov word [c_isr], ne_isr_isa
+        cmp byte [irq], 0
+        jne .cpci
+        mov word [c_isr], ne_sondeo
+.cpci:
         mov word [c_stop], ne_stop
         mov word [c_link], ne_link
         mov word [c_start], ne_start
@@ -4351,6 +4641,93 @@ ne_init:
         stc
         ret
 ne_prom     times 32 db 0
+
+; NE2000 ISA o PCMCIA (ne_bus): la PROM leída de octeto en octeto dice el
+; ancho: cada octeto dos veces (o la firma 57h 57h) = de 16 bits (NE2000);
+; si no, de 8 (NE1000: su memoria va de 2000h a 3FFFh). Con /NE:...,8 o la
+; ventana de 8 bits de HSPPCM, de 16 bits pero de octeto en octeto. La MAC:
+; la de la memoria de atributos si HSPPCM la ha encontrado; si no, la PROM.
+ne_isa:
+        NEP 0x0E
+        mov al, 0x48                ; octetos
+        out dx, al
+        xor ax, ax
+        mov cx, 32
+        mov bl, 0x0A
+        call ne_rdma
+        mov di, ne_prom
+        push ds
+        pop es
+        mov cx, 32
+        rep insb
+        call ne_rdc
+        mov si, ne_prom
+        mov cx, 6
+.d:
+        lodsw
+        cmp al, ah
+        jne .ocho
+        loop .d
+        ; de 16 bits
+        mov di, mac
+        mov si, ne_prom
+        mov cx, 6
+.m:
+        lodsw
+        stosb
+        loop .m
+        mov al, 0x49
+        cmp byte [ne_8], 0
+        je .dcr
+        mov al, 0x48
+        jmp .dcr
+.ocho:
+        ; NE1000: de 8 bits de verdad
+        mov byte [ne_8], 1
+        mov byte [ne_tx], 0x20
+        mov byte [ne_pini], 0x26
+        mov byte [ne_pfin], 0x40
+        mov si, ne_prom
+        mov di, mac
+        mov cx, 6
+        rep movsb
+        mov al, 0x48
+.dcr:
+        NEP 0x0E
+        out dx, al
+        ; la MAC de los atributos (HSPPCM)
+        mov si, pcm_mac
+        mov cx, 6
+        xor al, al
+.z:
+        or al, [si]
+        inc si
+        loop .z
+        test al, al
+        jz .vale
+        mov si, pcm_mac
+        mov di, mac
+        mov cx, 6
+        rep movsb
+.vale:
+        ; ¿una MAC de verdad? (ni toda a FFh ni a 0)
+        mov si, mac
+        mov cx, 6
+        mov ax, 0xFF00
+.v:
+        and ah, [si]
+        or al, [si]
+        inc si
+        loop .v
+        mov si, msg_ne_nomac
+        cmp ah, 0xFF
+        je .f
+        test al, al
+        jz .f
+        jmp ne_init.anillo
+.f:
+        stc
+        ret
 
 ; ---- RTL8139 ----
 r39_init:
@@ -6263,6 +6640,15 @@ show_short:
         mov si, msg_s3
         call puts
         movzx eax, byte [irq]
+        cmp byte [ne_bus], 0
+        je .nb
+        test al, al
+        jnz .nb
+        mov si, msg_s3s             ; NE2000 ISA/PCMCIA sin IRQ
+        call puts
+        mov si, msg_s4
+        jmp .u
+.nb:
         call putdec
         mov si, msg_s4
 .u:
@@ -6314,6 +6700,36 @@ show_info0:
         call puts
         jmp .npn2
 .pci:
+        cmp byte [ne_bus], 0
+        je .pci2
+        ; NE2000 ISA o PCMCIA: el bus, los puertos y el ancho
+        mov si, msg_i_bus
+        call puts
+        mov si, msg_i_isa
+        cmp byte [ne_bus], 1
+        je .bi
+        mov si, msg_i_pcm
+        call puts
+        mov al, [ne_ran]
+        add al, '1'
+        call putc
+        mov si, msg_i_pcm2
+.bi:
+        call puts
+        call crlf
+        mov si, msg_i_io
+        call puts
+        mov ax, [iob]
+        call hex4
+        mov si, msg_i_16
+        cmp byte [ne_8], 0
+        je .b16
+        mov si, msg_i_8
+.b16:
+        call puts
+        call crlf
+        jmp .npn
+.pci2:
         mov si, msg_i_pci
         call puts
         mov bx, [pci_bdf]
@@ -6416,11 +6832,15 @@ show_info0:
         call puts
         movzx eax, byte [irq]
         call putdec
-        cmp byte [card], C_YUKON
-        jne .nsd
         cmp byte [irq], 0
         jne .nsd
+        mov si, msg_i_poll2
+        cmp byte [ne_bus], 0
+        jne .ps
+        cmp byte [card], C_YUKON
+        jne .nsd
         mov si, msg_i_poll
+.ps:
         call puts
 .nsd:
         call crlf
@@ -6717,11 +7137,14 @@ msg_usage   db "Uso: HSPRED [/INT:xx] [/INFO] [/AUTO] [/USB] [/DEPURA[:archivo]]
             db "  /DEPURA  lo que sale por la pantalla, además a HSPRED.LOG (o al archivo", 13, 10
             db "           que se diga); con /INFO, el informe para quien depura", 13, 10
             db "  /U       descargarlo de la memoria", 13, 10
+            db "  /NE:hhh[,irq[,8]]  una NE2000 ISA en esos puertos (hex.) e IRQ (0: sin", 13, 10
+            db "           IRQ); ,8 = de 8 bits. Las PCMCIA las configura HSPPCM.SYS", 13, 10
             db "Tarjetas: NE2000 PCI (RTL8029), Realtek RTL8139 y RTL8111/8168/8101, Intel", 13, 10
             db "PRO/1000 (e1000, 82574L), AMD PCnet (VirtualBox, VMware) y DEC 21140/21143", 13, 10
             db "(Hyper-V: adaptador heredado) y Marvell Yukon 88E8059 (HP Mini 5103; con", 13, 10
             db "/MEMORIA o /PUERTOS se elige por dónde van sus registros y con /SONDEO no", 13, 10
-            db "usa IRQ). Y, con HSPUSB.SYS cargado, un adaptador", 13, 10
+            db "usa IRQ). NE2000 PCMCIA (Accton EN2216...) con HSPPCM.SYS en CONFIG.SYS,", 13, 10
+            db "o ISA con /NE. Y, con HSPUSB.SYS cargado, un adaptador", 13, 10
             db "USB-Ethernet con CDC-ECM (Realtek RTL8153). La IP: CONFRED (IPCONFIG).", 13, 10
             db "Sirve también para los programas de DOS que hablan con controladores de paquetes (mTCP...).", 13, 10, 0
 msg_already db "HSPRED ya está cargado (HSPRED /INFO lo enseña; /U lo descarga).", 13, 10, 0
@@ -6751,6 +7174,15 @@ msg_nocont  db "Los búferes de la tarjeta no quedan en memoria física continua
 msg_s1      db "Tarjeta ", 0
 msg_s2      db ", MAC ", 0
 msg_s3      db ", IRQ ", 0
+msg_s3s     db "ninguna (por sondeo)", 0
+msg_i_bus   db "Bus:             ", 0
+msg_i_isa   db "ISA (/NE)", 0
+msg_i_pcm   db "PCMCIA (HSPPCM, ranura ", 0
+msg_i_pcm2  db ")", 0
+msg_i_16    db "h, 16 bits", 0
+msg_i_8     db "h, 8 bits", 0
+msg_i_poll2 db " (sin IRQ: se mira la tarjeta en cada tic del reloj)", 0
+msg_ne_nomac db "La tarjeta NE2000 no da una dirección MAC válida (¿son esos sus puertos?).", 13, 10, 0
 msg_s3u     db ", por HSPUSB, controlador de paquetes en INT ", 0
 msg_s4      db ", controlador de paquetes en INT ", 0
 msg_s5      db "h", 13, 10, 0

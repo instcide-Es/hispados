@@ -1,4 +1,4 @@
-# PCMCIA: tarjetas de disco (CompactFlash) en Hispa-386 e Hispa-486
+# PCMCIA: tarjetas de disco (CompactFlash) y de red (NE2000) en Hispa-386 e Hispa-486
 
 Para los portátiles de los 90 con ranuras PCMCIA (PC Card de 16 bits), como
 el **Compaq Armada 1130T** del taller: una tarjeta CompactFlash con su
@@ -13,10 +13,12 @@ Hispa-486 aunque la BIOS no sepa arrancar de la ranura (casi ninguna de la
 | `PCMCIA.COM` (`utils/pcmcia.asm`) | La orden: qué hay en cada ranura, el informe (`/INFORME`) y «quitar con seguridad» (`/QUITAR`). |
 | `PCMBOOT.SYS` (`boot/pcmboot.asm`) | El arranque desde la tarjeta: antes de que haya DOS, pone la tarjeta como disco 80h de la BIOS y arranca de ella. Va en un disquete. |
 | `bootpcm.bin` (`boot/boot.asm` con `-DPCMBOOT`) | El sector de arranque de ese disquete: el de siempre, pero carga `PCMBOOT.SYS` en vez de `KERNEL.SYS`. |
+| `lib/pcic_red.inc` | Las tarjetas de **red** NE2000 (Accton EN2216...): puertos, IRQ, COR, MAC y nombre para HSPRED. Solo en HSPPCM. Ver «Tarjetas de red». |
 | `lib/pcic.inc`, `lib/pcic_def.inc` | Lo común: el controlador 82365, la tarjeta (encender, CIS, configurar) y el disco ATA. Lo usan `HSPPCM.SYS` y `PCMBOOT.SYS`; `pcic_def.inc` (los registros y las estructuras) también `PCMCIA.COM`. |
 | `tools/mkpcmcia.sh` | Los medios: el disquete (`build/pcmcia-disquete.img`) y la imagen de Hispa-486 para la CF (`build/hispa486-cf.img` y `.zip`). `make pcmcia-medios`. |
 | `sistema/pcmcia/` | `CONFIG.SYS`, `AUTOEXEC.BAT` y `LEEME.TXT` del disquete. |
 | `tests/pcmcia/pcic_sim.py`, `tests/run_pcmcia_tests.sh` | Las pruebas (abajo). |
+| `tools/mkred_pcmcia.sh`, `sistema/pcmcia/red/` | El disquete de la red PCMCIA para un Hispa-DOS ya instalado (`INSTALA.BAT`). |
 
 `HSPPCM.SYS` y `PCMCIA.COM` van en `\HISPADOS` de las imágenes USB (las dos
 gamas) y, por tanto, en lo que instala INSTALAR. No se cargan solos: hay que
@@ -100,7 +102,7 @@ de 0:46Ch.
 
 ## HSPPCM.SYS
 
-    DEVICE=C:\HISPADOS\HSPPCM.SYS [/Q] [/3V] [/P:hhh] [/M:hhhh]
+    DEVICE=C:\HISPADOS\HSPPCM.SYS [/Q] [/3V] [/P:hhh] [/M:hhhh] [/IRQ:n]
 
 - **Una unidad**: la primera tarjeta de disco de cualquier ranura. Es de
   **soporte extraíble** (bit 11 de los atributos): el núcleo le da la letra
@@ -118,13 +120,18 @@ de 0:46Ch.
   escribe lo pendiente: la FAT y el FSInfo) y la del controlador: `FLUSH
   CACHE` y `STANDBY IMMEDIATE` a la tarjeta y la ranura sin corriente. Hasta
   que se saque, no se vuelve a usar.
-- Una tarjeta que no es de disco (un módem, una de red) se apunta en el
-  registro y se apaga; una que falla no se vuelve a probar hasta sacarla.
+- Una tarjeta de **red** NE2000 (FUNCID 06h) se configura para HSPRED y
+  queda encendida (ver «Tarjetas de red»); una de otra clase (un módem) se
+  apunta en el registro y se apaga; una que falla no se vuelve a probar
+  hasta sacarla.
 - Si el sistema ha arrancado **desde la tarjeta** (PCMBOOT, ver abajo), no se
   carga: el controlador ya es de PCMBOOT y tocarlo dejaría el sistema sin
   disco.
-- Ocupa unos **7,3 KB** (el código, las dos ranuras con su CIS, un sector y
-  1,5 KB de registro). Admite DEVICEHIGH.
+- Ocupa unos **10,3 KB** (el código, también el de las tarjetas de red, las
+  dos ranuras con su CIS, un sector y 1,5 KB de registro; eran 7,3 KB antes
+  de la red). Admite DEVICEHIGH.
+- `/IRQ:n`: la IRQ de la tarjeta de red (por omisión, la primera libre que
+  llegue; `/IRQ:0`, ninguna: HSPRED por sondeo).
 
 ### INT 2Fh AH=DDh
 
@@ -134,6 +141,79 @@ de 0:46Ch.
 - **AX=DD01h**: quitar con seguridad la tarjeta de la unidad. AX=0 hecho,
   1 no hay ninguna.
 - **AX=DD02h**: volver a mirar las ranuras. AX=0 hay disco, 1 no.
+
+## Tarjetas de red
+
+Las NE2000 de PC Card (16 bits, el DP8390 de National o un clónico) como la
+**Accton EN2216** del Compaq Armada 1130T, y las demás que lleva `pcnet_cs`
+en Linux. `lib/pcic_red.inc`, escrito con el estándar PC Card, la hoja de
+datos pública del DP8390 y, para ver qué hacen las tarjetas de verdad, el
+`pcnet_cs.c` de Linux (GPL-2.0), solo leído. Cuando el CIS dice **FUNCID
+06h** (red), `pc_prepara` le pasa la tarjeta a `pc_red`:
+
+1. **Las entradas** `CFTABLE_ENTRY` enteras (la de por omisión deja su E/S
+   y su IRQ a las siguientes): el índice, las líneas de dirección, el ancho
+   (8/16 bits), el primer rango de E/S y la máscara de IRQ. Vale la primera
+   con **32 puertos** (5 líneas o más). Si decodifica menos de 10 líneas, va
+   en cualquier sitio alineado: el primer hueco de 32 puertos que se lea
+   todo FFh entre **300h, 320h, 340h, 360h** y 100h-1E0h; si decodifica la
+   dirección entera, en el de su rango. (`/P:` es solo para la de disco.)
+2. **El COR** (en la dirección de la tupla CONFIG; en las NE2000, 3F8h): el
+   índice con el bit 6, la interrupción **por nivel** (como hace Linux).
+3. **La ventana de E/S 0** sobre los 32 puertos: 16 bits según IOIS16
+   (07h = 02h) o de 8 si el CIS solo dice 8; tarjeta de E/S (03h = 60h).
+4. **¿Contesta?** Se reinicia el DP8390 (leer y escribir +1Fh) y se espera
+   su bit RST; si no, «la tarjeta de red no contesta» y se apaga.
+5. **La MAC**: algunas marcas la guardan en la memoria de atributos, en
+   0FF0h (octetos pares): si empieza por uno de sus fabricantes (Accton
+   00:00:E8, Allied Telesis, Kingston, IBM...: la tabla de `pcnet_cs`), se
+   apunta; si no, HSPRED leerá la de la PROM.
+6. **La IRQ**: con `/IRQ:n`, esa (0: ninguna). Si no, la primera de **10,
+   11, 9, 5 y 3** que admita el CIS y que nadie parezca usar (enmascarada en
+   el PIC, sin puerto serie COM2/COM4 en la 3 y sin ninguna tarjeta PCI en
+   ella: el registro 3Ch de todas, por la BIOS PCI) y que **llegue de
+   verdad**: se lleva por el PCIC (registro 03h), se engancha un momento su
+   vector y se le pide a la tarjeta una interrupción (el fin de un DMA
+   remoto de 2 octetos, RDC); si no entra en 50 ms, se apunta «la IRQ n no
+   llega» y se prueba la siguiente. Sin ninguna, **IRQ 0**: HSPRED irá por
+   sondeo (en cada tic del reloj).
+7. **El nombre** corto, de VERS_1: «ACCTON» «EN2216-PCMCIA-ETHERNET» →
+   «Accton EN2216».
+
+La ranura queda en **`RE_RED`** (6) con `R_IO`, `R_IRQ`, `R_ANCHO`,
+`R_MAC` y `R_NOMBRE` (`lib/pcic_def.inc`), que HSPRED lee por INT 2Fh
+AX=DD00h (docs/RED.md, «NE2000 PCMCIA e ISA»). Al cargarse, además del
+registro, una línea por tarjeta (también con `/Q`):
+
+    PCMCIA: red NE2000 (Accton EN2216) en E/S 0300h, IRQ 10; la usará HSPRED.
+
+La tarjeta de red tiene que estar puesta **al arrancar**: HSPPCM la prepara
+al cargarse (en la ranura que sea, también si en la otra hay una CF) y
+HSPRED la toma al cargarse; meterla después la prepara HSPPCM en el
+siguiente «¿ha cambiado?» del disco, pero HSPRED ya no se entera. `PCMCIA`
+la enseña («tarjeta de red NE2000 lista (para HSPRED), Accton EN2216, E/S
+0300h, IRQ 10»).
+
+**HSPPCMR.SYS** (`-DPRUEBA_RED`, solo para las pruebas): QEMU no tiene
+PCMCIA; sin PCIC, publica la `ne2k_isa` de QEMU (300h) como la tarjeta de
+red de la ranura 1, con la misma prueba de la IRQ, para probar HSPRED de
+punta a punta (DHCP, PING, DESCARGAR) tal como en el Armada.
+
+### El disquete para el Armada
+
+`tools/mkred_pcmcia.sh` hace `build/red-disquete.img`: HSPPCM.SYS,
+PCMCIA.COM y HSPRED.COM nuevos, `INSTALA.BAT`, `PRUEBRED.BAT` y `LEEME.TXT`
+(`sistema/pcmcia/red/`). `A:\INSTALA`, en un Hispa-DOS instalado en C::
+
+- copia los tres a `C:\HISPADOS` (los de antes, la primera vez, como
+  `.ANT`) y `PRUEBRED.BAT` a `C:\`;
+- añade al final de `C:\CONFIG.SYS` (en su `[common]`)
+  `DEVICE=C:\HISPADOS\HSPPCM.SYS`, si no estaba (copia: `C:\CONFIG.ANT`);
+- pone delante en `C:\AUTOEXEC.BAT` `HSPRED /AUTO /DEPURA:C:\RED.LOG` y
+  `PCMCIA /INFORME C:\PCMCIA.TXT /CALLA` (copia: `C:\AUTOEXEC.ANT`);
+- dos veces seguidas no añade nada dos veces.
+
+`PRUEBRED` deja en `C:\RED.TXT` `HSPRED /INFO`, `CONFRED` y dos `PING`.
 
 ## PCMBOOT: arrancar desde la tarjeta
 
@@ -243,6 +323,20 @@ contestan los puertos 3E0h y 3E2h (registro 00h de las cuatro ranuras).
    sin tocar; PCMCIA /INFORME tras arrancar; y los fallos: sin tarjeta, sin
    controlador, Esc, sin sector de arranque (al disquete, con su
    `KERNEL.SYS`).
+   **La red** (con `HSPRED.COM` como sexto argumento): una tarjeta NE2000
+   con el CIS de la EN2216 (VERS_1 «ACCTON» «EN2216-PCMCIA-ETHERNET»,
+   FUNCID red, COR en 3F8h, entradas 20h-23h de 32 puertos con su máscara
+   de IRQ), la MAC en 0FF0h de los atributos y un **DP8390** (registros,
+   PROM, DMA remoto que da la vuelta al anillo, envío, recepción con su
+   anillo, IREQ que el PCIC lleva a la IRQ de su registro 03h, solo por las
+   que están «cableadas»). HSPPCM la configura (300h, IRQ 10, COR 60h, la
+   línea, INT 2Fh, PCMCIA la enseña) y **HSPRED corre de verdad** en la
+   misma máquina: la toma de HSPPCM, envía (par e impar), recibe 36 tramas
+   dando la vuelta al anillo, `/INFO`, `/U`. Y: la IRQ 10 de una tarjeta PCI
+   y la 11 sin cablear (se queda la 9; la MAC de la PROM); `/IRQ:0` (HSPRED
+   por sondeo, enganchado al reloj); una NE1000 de 8 bits en un 82365SL
+   con una CF en la otra ranura y 300h ocupado (va a 320h, DCR 48h, anillo
+   26h-40h); una que no contesta.
 2. **QEMU, el disquete PCMCIA sin PCMCIA**: PCMBOOT lo dice, con una tecla
    arranca Hispa-DOS del disquete, HSPPCM no se queda y dice por qué,
    `A:\PCMCIA.TXT` con los puertos, y el teclado español (ñ, \, @, Ñ).
@@ -256,6 +350,15 @@ contestan los puertos 3E0h y 3E2h (registro 00h de las cuatro ranuras).
    mtools en la imagen) y el teclado español.
 4. **La imagen de la CF, sola** como disco IDE: arranca al escritorio y, sin
    PCMCIA, no deja informe.
+5. **El disquete de la red** en la CF instalada (QEMU): `A:\INSTALA` dos
+   veces (copias `.ANT`, CONFIG.SYS con una línea más al final, AUTOEXEC.BAT
+   con tres delante y lo demás igual); y, cambiando en C: HSPPCM.SYS por
+   HSPPCMR.SYS con una `ne2k_isa` en 300h/IRQ 10, el arranque: la línea de
+   HSPPCM, HSPRED desde AUTOEXEC.BAT, el escritorio, `PRUEBRED` con DHCP,
+   `C:\RED.TXT`, `C:\RED.LOG`, `C:\PCMCIA.TXT` y el teclado español.
+
+De punta a punta por la red (DHCP, PING, DESCARGAR, DNS): `tests/run_red_tests.sh`
+(docs/RED.md, «Pruebas»).
 
 ### Lo que no demuestran
 

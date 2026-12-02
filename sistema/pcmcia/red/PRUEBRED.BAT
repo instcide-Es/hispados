@@ -1,0 +1,11 @@
+@ECHO OFF
+REM Prueba de la red PCMCIA: lo que sale queda en C:\RED.TXT
+ECHO Prueba de la red PCMCIA > C:\RED.TXT
+C:\HISPADOS\HSPRED /INFO >> C:\RED.TXT
+CONFRED >> C:\RED.TXT
+PING 1.1.1.1 /N:3 >> C:\RED.TXT
+PING hispados.es /N:3 >> C:\RED.TXT
+C:\HISPADOS\PCMCIA /INFORME C:\PCMCIA.TXT
+TYPE C:\RED.TXT
+ECHO.
+ECHO Guardado en C:\RED.TXT (y C:\PCMCIA.TXT, C:\RED.LOG).

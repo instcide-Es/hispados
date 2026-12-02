@@ -7,6 +7,10 @@
 #     la ñ, comprobado con mtools), meter y sacar en caliente, «quitar con
 #     seguridad», el informe; y PCMBOOT entero desde el disquete (su INT 13h,
 #     el disco interno corrido a 81h, y cuando no puede, al disquete).
+#     Y la tarjeta de RED (Accton EN2216, NE2000): HSPPCM la configura
+#     (puertos, IRQ que llega, COR, MAC de los atributos) y HSPRED la usa
+#     (envía y recibe, 16 y 8 bits, sin IRQ por sondeo). De punta a punta, con
+#     DHCP, PING y DESCARGAR: tests/run_red_tests.sh (ne2k_isa de QEMU).
 #  2) QEMU, el disquete PCMCIA en un equipo sin PCMCIA: PCMBOOT lo dice y
 #     arranca Hispa-DOS del disquete; HSPPCM no se queda; PCMCIA /INFORME
 #     deja A:\PCMCIA.TXT con lo que contestan los puertos; teclado español.
@@ -21,11 +25,15 @@
 #     PCMCIA no deja informe.
 #  Sin /dev/kvm se salta la 1; sin la imagen de la CF (ni gcc -m32 para
 #  hacerla), la 3 y la 4.
+#  5) QEMU, el disquete de la red PCMCIA (tools/mkred_pcmcia.sh) en la CF
+#     instalada: A:\INSTALA (dos veces) y el arranque con la «tarjeta» (la
+#     ne2k_isa con HSPPCMR.SYS): HSPRED desde AUTOEXEC.BAT, PRUEBRED (DHCP),
+#     los registros en C:\ y el teclado español.
 # PCMCIA tests: simulator, boot floppy and the CF image.
 set -u
 cd "$(dirname "$0")/.."
 B=${B:-build}
-make -s B=$B pcmcia $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
+make -s B=$B pcmcia $B/HSPRED.COM $B/BUSCAR.COM $B/CONFRED.COM $B/PING.COM $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export MTOOLS_SKIP_CHECK=1
@@ -52,7 +60,7 @@ espanol() { tecla shift-r shift-e shift-m spc semicolon alt_r-grave_accent alt_r
 echo "== PCMCIA =="
 echo "-- 1) el simulador (KVM) --"
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-  if timeout 900 python3 -I tests/pcmcia/pcic_sim.py $B/HSPPCM.SYS $B/PCMBOOT.SYS $B/PCMCIA.COM $B/bootpcm.bin $B/boot.bin > $T/sim.txt 2>&1 \
+  if timeout 900 python3 -I tests/pcmcia/pcic_sim.py $B/HSPPCM.SYS $B/PCMBOOT.SYS $B/PCMCIA.COM $B/bootpcm.bin $B/boot.bin $B/HSPRED.COM > $T/sim.txt 2>&1 \
      && tail -n 1 $T/sim.txt | grep -q '^BIEN'; then
     grep -c '^  ok ' $T/sim.txt | sed 's/^/  OK   el simulador: /; s/$/ comprobaciones/'
   else
@@ -150,4 +158,64 @@ sinmenu_cf
 check $T/l4.txt "Hispa Ventanas ha terminado."
 check $T/l4.txt "=FIN4="
 if mdir -i $T/cf.img@@$OFF ::PCMCIA.TXT > /dev/null 2>&1; then ko "sin PCMCIA no debe haber C:\\PCMCIA.TXT"; else ok "sin PCMCIA, sin informe (/CALLA)"; fi
+
+echo "-- 5) el disquete de la red PCMCIA (INSTALA.BAT) en Hispa-486 instalado (QEMU) --"
+# a) A:\INSTALA en la CF instalada: copia, CONFIG.SYS y AUTOEXEC.BAT con copia;
+#    dos veces (la segunda no añade nada). b) Arranque con la «tarjeta»: QEMU
+#    no tiene PCMCIA, así que C:\HISPADOS\HSPPCM.SYS se cambia por HSPPCMR.SYS
+#    (la ne2k_isa en 300h, IRQ 10, publicada como la de la ranura 1) y el
+#    resto es lo del disquete: HSPRED /AUTO desde AUTOEXEC.BAT, PRUEBRED
+#    (DHCP de la red de usuario de QEMU) y el teclado español.
+tools/mkred_pcmcia.sh $T/red.img > $T/mkred.txt 2>&1 || { cat $T/mkred.txt; ko "mkred_pcmcia.sh"; }
+cp --sparse=always "$CF" $T/cf.img
+sinmenu_cf
+mtype -i $T/cf.img@@$OFF ::CONFIG.SYS > $T/config0.sys
+mtype -i $T/cf.img@@$OFF ::AUTOEXEC.BAT > $T/autoexec0.bat
+{ sleep 35; salir
+  send 'A:\INSTALA' 6
+  send 'A:\INSTALA' 6
+  send 'ECHO =FIN5A=' 1
+  mon quit; } | maquina 5a 150 -drive file=$T/cf.img,format=raw,if=ide,index=0 -drive file=$T/red.img,format=raw,if=floppy -boot c
+check $T/l5a.txt "Instalando la red PCMCIA en C:\\HISPADOS ..."
+check $T/l5a.txt "CONFIG.SYS: DEVICE=C:\\HISPADOS\\HSPPCM.SYS (copia en C:\\CONFIG.ANT)"
+check $T/l5a.txt "AUTOEXEC.BAT: HSPRED al arrancar (copia en C:\\AUTOEXEC.ANT)"
+check $T/l5a.txt "Hecho. Saque el disquete, apague el equipo, meta la tarjeta con el cable"
+check $T/l5a.txt "=FIN5A="
+n=$(grep -c "CONFIG.SYS: DEVICE=" $T/l5a.txt)
+if [ "$n" -eq 1 ]; then ok "la segunda vez no vuelve a añadir nada"; else ko "CONFIG.SYS añadido $n veces"; fi
+for f in HSPPCM.SYS PCMCIA.COM HSPRED.COM; do
+  mcopy -o -i $T/cf.img@@$OFF ::HISPADOS/$f $T/c_$f 2>/dev/null
+  if cmp -s $T/c_$f $B/$f; then ok "C:\\HISPADOS\\$f, el nuevo"; else ko "C:\\HISPADOS\\$f no es el nuevo"; fi
+done
+if mdir -i $T/cf.img@@$OFF ::HISPADOS/HSPRED.ANT > /dev/null 2>&1 && mdir -i $T/cf.img@@$OFF ::HISPADOS/HSPPCM.ANT > /dev/null 2>&1; then ok "los de antes, en .ANT"; else ko "faltan los .ANT"; fi
+mtype -i $T/cf.img@@$OFF ::CONFIG.ANT > $T/config1.ant 2>/dev/null
+mtype -i $T/cf.img@@$OFF ::AUTOEXEC.ANT > $T/autoexec1.ant 2>/dev/null
+if cmp -s $T/config0.sys $T/config1.ant && cmp -s $T/autoexec0.bat $T/autoexec1.ant; then ok "CONFIG.ANT y AUTOEXEC.ANT: los de antes, tal cual"; else ko "las copias .ANT no son los de antes"; fi
+mtype -i $T/cf.img@@$OFF ::CONFIG.SYS | tr -d '\r' > $T/config1.sys
+if [ "$(tail -1 $T/config1.sys)" = 'DEVICE=C:\HISPADOS\HSPPCM.SYS' ] && [ "$(grep -c HSPPCM.SYS $T/config1.sys)" -eq 1 ]; then ok "CONFIG.SYS: una línea más, al final"; else ko "CONFIG.SYS: $(tail -2 $T/config1.sys)"; fi
+mtype -i $T/cf.img@@$OFF ::AUTOEXEC.BAT | tr -d '\r' > $T/autoexec1.bat
+if head -1 $T/autoexec1.bat | grep -qF '[RED-PCMCIA]' && [ "$(sed -n 4,\$p $T/autoexec1.bat)" = "$(tr -d '\r' < $T/autoexec0.bat)" ]; then ok "AUTOEXEC.BAT: tres líneas delante y lo de antes igual"; else ko "AUTOEXEC.BAT"; fi
+# b) con la «tarjeta» (ne2k_isa) y la red de usuario de QEMU
+mcopy -o -i $T/cf.img@@$OFF $B/HSPPCMR.SYS ::HISPADOS/HSPPCM.SYS
+{ sleep 40; salir
+  send 'PRUEBRED' 25
+  espanol
+  send 'ECHO =FIN5B=' 1
+  mon quit; } | maquina 5b 150 -drive file=$T/cf.img,format=raw,if=ide,index=0 -boot c \
+     -netdev user,id=n0,restrict=on -device ne2k_isa,netdev=n0,iobase=0x300,irq=10
+check $T/l5b.txt "PCMCIA: red NE2000 (QEMU ne2k_isa) en E/S 0300h, IRQ 10; la usará HSPRED."
+check $T/l5b.txt "Tarjeta NE2000 PCMCIA (QEMU ne2k_isa), MAC 52:54:00:12:34:56, IRQ 10"
+check $T/l5b.txt "Hispa Ventanas ha terminado."
+check $T/l5b.txt "Dirección IP  . . . . : 10.0.2.15"
+check $T/l5b.txt "Guardado en C:\\RED.TXT"
+check $T/l5b.txt "REM ñ\\@Ñ"
+check $T/l5b.txt "=FIN5B="
+checkn $T/l5b.txt "[RED-PCMCIA]"
+mtype -i $T/cf.img@@$OFF ::RED.TXT 2>/dev/null | iconv -f CP437 -t UTF-8 -c > $T/red.txt
+check $T/red.txt "Bus:             PCMCIA (HSPPCM, ranura 1)"
+check $T/red.txt "Dirección IP  . . . . : 10.0.2.15"
+mtype -i $T/cf.img@@$OFF ::RED.LOG 2>/dev/null | iconv -f CP437 -t UTF-8 -c > $T/redlog.txt
+check $T/redlog.txt "Tarjeta NE2000 PCMCIA (QEMU ne2k_isa)"
+if mdir -i $T/cf.img@@$OFF ::PCMCIA.TXT > /dev/null 2>&1; then ok "C:\\PCMCIA.TXT, el informe"; else ko "sin C:\\PCMCIA.TXT"; fi
+if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then tail -c 3000 $T/l5a.txt; tail -c 4000 $T/l5b.txt; fi
 exit $fail
