@@ -719,7 +719,10 @@ módulo Ntfs
         uc_k := NINGUNO
         cu := 1 << a_cu
         cs := 1 << vols[v].cbits
-        si a_cu > 8 o cs > MAX_UNIDAD div cu entonces
+        ; (auditoría 02/12/2026, ALTO) lo que puede ir a cbuf son hasta cu - 1
+        ; clusters (si están todos, no está comprimida): con clusters de 512
+        ; y unidad de 128 eran 65.024 octetos en los 61.440 de cbuf
+        si a_cu > 8 o cs > MAX_UNIDAD div cu o (cu - 1) * cs > MAX_UNIDAD - 4096 entonces
             fallo := cierto
             devolver MAL
         fin

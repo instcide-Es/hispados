@@ -313,7 +313,7 @@ módulo Sonido
     ; pasa n octetos de d (del programa) a la cola, esperando si está llena
     función dar(c: nat32, d: nat32, n: nat32): nat32
         variable k: puntero a Canal
-        variable hecho, libre, t, pos, ahora, espera: nat32
+        variable hecho, libre, t, pos, ahora, espera, bi: nat32
         espera := c yb 0x80000000
         k := canal_mío(c yb 0x7FFFFFFF)
         si k = nulo entonces devolver NO_VALE fin
@@ -330,6 +330,15 @@ módulo Sonido
             sino
                 ahora := n - hecho
                 si ahora > libre entonces ahora := libre fin
+                si ahora > 16384 entonces ahora := 16384 fin
+                ; (auditoría 02/12/2026, ALTO) copiar sin interrupciones, mirando
+                ; otra vez la cola: si no, otro hilo del programa cerraba el
+                ; canal (192) en medio y se escribía en la cola ya soltada
+                bi := sin_interrupciones()
+                si k.dueño <> actual.id o k.cola = nulo entonces
+                    reponer(bi)
+                    devolver hecho
+                fin
                 ; (en dos trozos si da la vuelta a la cola)
                 pos := k.escribe yb (COLA - 1)
                 t := ahora
@@ -337,6 +346,7 @@ módulo Sonido
                 copiar_memoria(k.cola + pos, puntero(d + hecho), t)
                 si ahora > t entonces copiar_memoria(k.cola, puntero(d + hecho + t), ahora - t) fin
                 k.escribe := k.escribe + ahora
+                reponer(bi)
                 hecho := hecho + ahora
                 despierta_servicio()
             fin
