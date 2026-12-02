@@ -164,7 +164,7 @@ p_lookahead:
         popad
         pop bp
         xor ax, ax
-        retf 14
+        retf 16                     ; (auditoría 02/12/2026: son 16 octetos de parámetros, no 14)
 .no:
         pop fs
         pop es
@@ -172,7 +172,7 @@ p_lookahead:
         popad
         pop bp
         mov ax, 3                   ; FRAME_NOT_RECOGNIZED
-        retf 14
+        retf 16                     ; (ídem)
 
 ; ReceiveChain(MACID, FrameSize, ReqHandle, RxBufDescr, Indicate, ProtDS)
 ;   [bp+6] ProtDS, [bp+8] Indicate, [bp+12] RxBufDescr, [bp+16] ReqHandle,
@@ -670,6 +670,23 @@ main:
         mov byte [prueba], 1
         jmp .arg
 .argf:
+        ; (auditoría 02/12/2026, ALTO) ¿ya hay un packet driver en INT 60h? Se
+        ; mira ANTES de unirse al MAC: si no, se unía, veía que ya había uno,
+        ; salía soltando su memoria y el MAC seguía llamando a p_lookahead
+        ; (en memoria liberada) con cada trama
+        push es
+        mov ax, 0x3560
+        int 0x21
+        lea di, [bx+3]
+        mov si, pd_int+3
+        mov cx, 8
+        repe cmpsb
+        pop es
+        jne .sin_pd
+        mov dx, m_yahay
+        call puts
+        jmp salir1
+.sin_pd:
         ; dejar solo nuestro trozo (BindAndStart carga PROTMAN.EXE)
         mov bx, (fin_total - start + 0x100 + 15) / 16 + 64
         mov ah, 0x4A
