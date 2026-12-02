@@ -8314,6 +8314,10 @@ to11:
         dec cx
         jmp .e
 .done:
+        cmp byte [bx], 0xE5         ; (auditoría 02/12/2026, K3) la σ del
+        jne .d5                     ; principio (E5h, la marca de borrado) se
+        mov byte [bx], 0x05         ; guarda como 05h, como MS-DOS
+.d5:
         pop di
         pop cx
         pop bx
@@ -8326,6 +8330,8 @@ from11:
         push ax
         push cx
         push si
+        push bx
+        mov bx, di                  ; (K3: dónde empieza)
         mov cx, 8
         call .part
         add si, 8
@@ -8363,6 +8369,11 @@ from11:
 .end:
         xor al, al
         stosb
+        cmp byte [es:bx], 0x05      ; (auditoría 02/12/2026, K3) 05h en el disco
+        jne .e5                     ; es la σ (E5h)
+        mov byte [es:bx], 0xE5
+.e5:
+        pop bx
         pop si
         pop cx
         pop ax
@@ -9251,6 +9262,9 @@ fat_set:
         push eax
         CLUS32 eax, ax
         CLUS32 edx, dx
+        call clus_ok                ; (auditoría 02/12/2026, K2) fuera de la FAT,
+        jc .r                       ; nada (en FAT12/16 no se miraba: se cambiaba
+                                    ; un sector de detrás de la FAT)
         ; la cuenta de libres, al día: ¿estaba libre?, ¿queda libre?
         movzx si, byte [sel_drv]
         shl si, 2
@@ -9911,6 +9925,9 @@ sft_seek_alloc:
         inc ebx
         jmp .walk
 .done:
+        mov eax, ecx                ; (auditoría 02/12/2026, K1) también el primero
+        call clus_ok                ; (índice 0) y el de la caché: uno fuera de
+        jc .full0                   ; rango escribía fuera del área de datos
         call sft_cache_set
         mov eax, ecx
         pop edx
@@ -13132,6 +13149,14 @@ fn_6c:
         mov bx, [F_AX]
         call get_sft
         jc .opened
+        test byte [di+SFT_ATTR], 1  ; (auditoría 02/12/2026, K4) de solo lectura:
+        jz .vacia                   ; no se vacía (error 5, y el handle, cerrado)
+        mov al, 0xFF
+        call jft_set
+        call sft_release
+        mov ax, E_ACCESS
+        jmp ret_err
+.vacia:
         mov dword [di+SFT_POS], 0
         call file_truncate
         mov word [F_CX], 3
