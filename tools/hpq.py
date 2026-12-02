@@ -563,7 +563,8 @@ SISTEMA = [
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
     # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)
-    ('bluetoot', '0.2', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+    # (0.8.17, 02/12/2026) 0.3: el arreglo de seguridad de la auditoría del 02/12 (BLE por BR/EDR y el reparto de claves del SMP)
+    ('bluetoot', '0.3', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_BT, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal

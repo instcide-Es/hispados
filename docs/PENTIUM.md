@@ -5635,6 +5635,8 @@ r9 eran del entorno: el tmpfs compartido del PC se llenó («No space left on
 device»). Por eso ahora cada tanda va en su propio tmpfs (`RAIZ=`). La 8
 llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
 
+**Seguridad del Bluetooth** (02/12, de la auditoría del 02/12: un CRÍTICO y un ALTO): un aparato emparejado por BLE ya no se acepta por BR/EDR (no tiene clave de enlace de BR/EDR), y el SMP solo admite las claves del aparato en el reparto, ya cifrado y tras la confirmación; con prueba en `tests/bt`. Sube bluetoot 0.3.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
