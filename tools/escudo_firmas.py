@@ -460,6 +460,31 @@ def main():
                 if os.path.exists(r):
                     f.write(subprocess.run([sys.executable, '-I', HPQ, 'linea', r], check=True, capture_output=True).stdout)
         if o.publica:
+            # (AUDITORÍA 02/12/2026) este guion firma el catálogo ENTERO con la
+            # clave de Hispa-Pentium, cada día y sin nadie delante: solo puede
+            # cambiar sus tres paquetes. Cualquier otro .HPQ de la carpeta tiene
+            # que estar ya, tal cual (nombre, versión, tamaño y SHA-256), en el
+            # catálogo firmado de antes; si no, no se firma nada y se avisa.
+            propios = {'ESCBASE.HPQ', 'ESCMES.HPQ', 'ESCDIA.HPQ'}
+            with open(os.path.join(o.publica, 'CATALOGO.TXT'), 'rb') as f:
+                antes = {x for x in f.read().split(b'\r\n') if x.startswith(b'paquete=')}
+            ajenos = sorted(n for n in os.listdir(o.publica) if n.upper().endswith('.HPQ') and n.upper() not in propios)
+            malos = []
+            for n in ajenos:
+                lin = subprocess.run([sys.executable, '-I', HPQ, 'linea', os.path.join(o.publica, n)],
+                                     check=True, capture_output=True).stdout.split(b'\r\n')[0].rstrip(b'\n')
+                if lin not in antes:
+                    malos.append(n)
+            quitados = [x.split(b' ')[2].decode('ascii', 'replace') for x in antes
+                        if x.split(b' ')[2].decode('ascii', 'replace').upper() not in propios
+                        and x.split(b' ')[2].decode('ascii', 'replace') not in ajenos]
+            if malos or quitados:
+                falla_publica = ('escudo_firmas: NO SE FIRMA: en %s hay paquetes que no son de Escudo y no están '
+                                 'tal cual en el catálogo firmado (%s)%s' %
+                                 (o.publica, ', '.join(malos) or 'ninguno',
+                                  '; faltan: ' + ', '.join(quitados) if quitados else ''))
+                print(falla_publica)
+                sys.exit(3)
             for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
                 shutil.copyfile(os.path.join(o.sal, paq + '.HPQ'), os.path.join(o.publica, paq + '.HPQ'))
             subprocess.run([sys.executable, '-I', HPQ, 'catalogo', o.publica, '--clave', o.clave], check=True)
