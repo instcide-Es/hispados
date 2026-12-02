@@ -81,6 +81,11 @@ interrupt:
         retf
 .media:
         call mira_unidad
+        cmp byte [cs:cabia], 0      ; (auditoría) un cambio visto al leer o escribir
+        je .m1
+        mov byte [cs:cabia], 0
+        mov al, 0xFF
+.m1:
         lds bx, [cs:req]
         mov [bx+0x0E], al
         jmp .done
@@ -100,9 +105,31 @@ interrupt:
 .write:
         mov byte [cs:ata_dir], 1
 .rw:
+        ; (auditoría 02/12/2026, ALTO) si la unidad tenía ya su tarjeta y esa
+        ; se ha sacado o cambiado, no se busca otra aquí: el núcleo aún no lo
+        ; sabe (lo ve en MEDIA CHECK) y leería o escribiría en la nueva con
+        ; los sectores, la FAT y el directorio de la vieja. «No preparada»,
+        ; y MEDIA CHECK dirá «cambiado»
+        mov bp, [cs:ubp]
+        test bp, bp
+        jz .rw0
+        cmp byte [cs:cabia], 0
+        jne .cambiada
+        call pc_mira
+        jne .cambiada
+        test byte [cs:bp+R_CSC], 0x08
+        jnz .cambiada
+        cmp byte [cs:bp+R_ESTADO], RE_LISTA
+        jne .cambiada
+.rw0:
         call asegura
         lds bx, [cs:req]
         jnc .rw1
+        mov word [bx+0x12], 0
+        jmp .nrdy
+.cambiada:
+        mov byte [cs:cabia], 1
+        lds bx, [cs:req]
         mov word [bx+0x12], 0
         jmp .nrdy
 .rw1:
@@ -306,6 +333,9 @@ int2f:
         mov ax, [cs:bp+R_IO]
         mov [cs:ata_base], ax
         call ata_vacia
+        mov ax, 2                   ; (auditoría 02/12/2026) si no se ha podido
+        jc .ret                     ; vaciar su caché, no se apaga ni se dice
+                                    ; «hecho»: lo de la caché se perdería
         call pc_apaga
         mov byte [cs:bp+R_ESTADO], RE_QUITADA
         mov word [cs:ubp], 0
