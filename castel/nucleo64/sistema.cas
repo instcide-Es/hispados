@@ -2782,6 +2782,9 @@ módulo Sistema
         si pid <> 0 y pid <> p.id entonces devolver -3 fin          ; ESRCH (solo el suyo, por ahora)
         si ent64(g) < 0 entonces devolver EINVAL fin
         si g = 0 entonces g := p.id fin
+        ; (auditoría 02/12/2026, CRÍTICO) solo un grupo propio: con el de otro
+        ; (su shell), abrir /dev/tty daba su terminal
+        si g <> p.id y p.euid <> 0 y no grupo_es_de(g, p.euid) entonces devolver EPERM fin
         p.grupo := g
         devolver 0
     fin

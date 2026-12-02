@@ -790,6 +790,11 @@ módulo Pty64
             suelta(dirección(t.cerrojo), b)
             devolver falso                      ; (colgada: la consola)
         fin
+        ; (auditoría 02/12/2026, CRÍTICO) como abre_esclavo: la de otro usuario, no
+        si p.euid <> 0 y p.euid <> t.uid entonces
+            suelta(dirección(t.cerrojo), b)
+            devolver falso
+        fin
         t.esclavos := t.esclavos + 1
         suelta(dirección(t.cerrojo), b)
         obj := nat64(t)
@@ -1250,6 +1255,10 @@ módulo Pty64
             caso 0x5410:                                            ; TIOCSPGRP
                 si no lee_int(p, arg, x) entonces devolver EFAULT fin
                 si ent32(nat32(x)) <= 0 entonces devolver EINVAL fin
+                ; (auditoría 02/12/2026, CRÍTICO) solo un grupo del dueño de la
+                ; terminal: si no, con un /dev/ptmx propio y TIOCSIG se mataba a
+                ; cualquiera
+                si p.euid <> 0 y (p.euid <> t.uid o no grupo_es_de(x, t.uid)) entonces devolver EPERM fin
                 b := toma(dirección(t.cerrojo))
                 t.delante := x
                 suelta(dirección(t.cerrojo), b)

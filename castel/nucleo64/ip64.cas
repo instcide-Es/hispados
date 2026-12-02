@@ -529,7 +529,10 @@ módulo Ip64
 
     ; (de UDP) «puerto inalcanzable» a quien mandó lo de h (la cabecera de IP y 8 más)
     función inalcanzable(h: nat64, lh: nat32, de: nat32, a: nat32)
-        variable c: arreglo [64] de byte
+        ; (auditoría 02/12/2026, CRÍTICO) lh + 8 llega a 68 (IHL de 15: 60 de
+        ; cabecera): con [64], un UDP con opciones a un puerto cerrado pisaba
+        ; 4 octetos de la pila del núcleo
+        variable c: arreglo [68] de byte
         si es_ficha(a) entonces
             ; ([etapa 10 c] ICMPv6: destino inalcanzable, puerto inalcanzable)
             copia_k(nat64(dirección(c[0])), h, 48)
