@@ -986,6 +986,7 @@ módulo Usuario
                 devolver atender_explorador(n, a, b)
             caso 172:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) la visita no pone el tapiz (\HISPA\FONDO.HPM)
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (auditoría 02/12/2026) ni otro usuario (SSH)
                 devolver atender_tapiz(a, b)             ; (MIRADOR) una imagen como tapiz
             caso 174:
                 devolver atender_ajuste(a, b)           ; (PANEL) los ajustes del Panel de control (preferencias.cas)
@@ -3270,6 +3271,9 @@ módulo Usuario
                 si abrir_emergente(x, yy, opciones, pm.inactivas, a, pm.etiqueta) entonces devolver 0 fin
                 devolver SIN_MEMORIA
             caso 40:
+                ; (auditoría 02/12/2026) el portapapeles es del que está delante:
+                ; otro usuario (por SSH) no lo lee ni lo cambia
+                si no del_escritorio() entonces devolver DENEGADO fin
                 devolver atender_portapapeles(a, b, c)
             caso 41:
                 ; lanzar un programa y soltarlo: no es hijo de nadie (al
