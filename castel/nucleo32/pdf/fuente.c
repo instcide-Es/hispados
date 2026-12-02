@@ -592,6 +592,13 @@ static void lee_tounicode(pdoc *d, pfuente *f, pobj *flujo)
 
 				if (lex_token(&l, &x) != T_HEX)
 					break;
+				/* (auditoría 02/12/2026, CRÍTICO) a[] mide 8: como en bfrange,
+				 * lo que no cabe, fuera (antes, cientos de octetos de un PDF
+				 * hostil sobre la pila) */
+				if (x.n > 8) {
+					(void)lex_token(&l, &y);	/* (su pareja, también fuera) */
+					continue;
+				}
 				if (lex_token(&l, &y) == T_HEX) {
 					u8 bb[64];
 

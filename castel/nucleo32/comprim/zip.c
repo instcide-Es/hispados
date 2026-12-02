@@ -469,7 +469,9 @@ int zip_abrir(zarchivo *z, const char *ruta)
 			goto mal;
 		}
 		/* el nombre, en UTF-8 */
-		nombre = malloc(nn * 3 + 2);
+		/* (auditoría 02/12/2026, ALTO) a la medida de lo que se copie: el
+		 * nombre Unicode (extra 7075h) puede ser más largo que nn * 3 */
+		nombre = malloc((unicode && un > 0 && (size_t)un + 1 > nn * 3 + 2) ? (size_t)un + 1 : nn * 3 + 2);
 		if (!nombre) {
 			r = ZIP_E_MEMORIA;
 			goto mal;
