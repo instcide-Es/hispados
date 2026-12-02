@@ -124,9 +124,13 @@ de 0:46Ch.
   queda encendida (ver «Tarjetas de red»); una de otra clase (un módem) se
   apunta en el registro y se apaga; una que falla no se vuelve a probar
   hasta sacarla.
-- Si el sistema ha arrancado **desde la tarjeta** (PCMBOOT, ver abajo), no se
-  carga: el controlador ya es de PCMBOOT y tocarlo dejaría el sistema sin
-  disco.
+- Si el sistema ha arrancado **desde la tarjeta** (PCMBOOT, ver abajo), la
+  ranura del disco es de PCMBOOT y tocarla dejaría el sistema sin disco: sin
+  tarjeta de red, HSPPCM no se carga; con una de red en la otra ranura (la
+  CF en una y la EN2216 en la otra, en el Armada), se queda **solo para la
+  red**: sin unidad, sin tocar la ranura de PCMBOOT (de ella copia lo que
+  sabe PCMBOOT, para PCMCIA.COM) y con su INT 2Fh para HSPRED
+  (`I_ORIGEN` = 2; PCMCIA.COM lo trata como PCMBOOT).
 - Ocupa unos **10,3 KB** (el código, también el de las tarjetas de red, las
   dos ranuras con su CIS, un sector y 1,5 KB de registro; eran 7,3 KB antes
   de la red). Admite DEVICEHIGH.
@@ -336,7 +340,10 @@ contestan los puertos 3E0h y 3E2h (registro 00h de las cuatro ranuras).
    y la 11 sin cablear (se queda la 9; la MAC de la PROM); `/IRQ:0` (HSPRED
    por sondeo, enganchado al reloj); una NE1000 de 8 bits en un 82365SL
    con una CF en la otra ranura y 300h ocupado (va a 320h, DCR 48h, anillo
-   26h-40h); una que no contesta.
+   26h-40h); arrancado desde la CF con PCMBOOT (uno de antes, con las
+   ranuras de 368 octetos) y la de red en la otra ranura (sin unidad, la de
+   PCMBOOT intacta, HSPRED por la ranura 2) y sin ella (no se queda); una
+   que no contesta.
 2. **QEMU, el disquete PCMCIA sin PCMCIA**: PCMBOOT lo dice, con una tecla
    arranca Hispa-DOS del disquete, HSPPCM no se queda y dice por qué,
    `A:\PCMCIA.TXT` con los puertos, y el teclado español (ñ, \, @, Ñ).
