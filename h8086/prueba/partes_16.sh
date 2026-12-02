@@ -176,3 +176,161 @@ for c in otro cortado; do
   apaga
 done
 }
+
+# ---- (auditoría vuelta 3, V3-14) FORMATEA C: y SISTEMA C: con una partición
+# que acaba más allá de lo que alcanza la BIOS: se niegan y no tocan nada ----
+p_auditoria3_lejos() {
+echo "== Hispa-8086: auditoría 3, V3-14: una partición más allá de lo que alcanza la BIOS =="
+cp $IMG/hispa8086-360.img $T/a.img
+# 16 cilindros x 16 caras x 63 = 16.128 sectores; la partición (tipo 04)
+# empieza en el sector 1.040.000 (cilindro 1.031: más allá de los 1.024 de
+# CHS). Antes, el cilindro daba la vuelta (1.031 -> 7) y se escribía DENTRO
+# de este disco pequeño, en otro sitio
+python3 - $T/lejos.img <<'PY'
+import sys, struct
+n = 16 * 16 * 63
+d = bytearray(n * 512)
+e = bytes([0x80, 1, 1, 0, 0x04, 15, 63, 15]) + struct.pack('<II', 1040000, 5000)
+d[0x1BE:0x1CE] = e
+d[510:512] = b'\x55\xaa'
+open(sys.argv[1], 'wb').write(d)
+PY
+local antes=$(md5sum < $T/lejos.img)
+arranca $T/a.img 486 $T/lejos.img
+escribe "limpiar"; escribe "formatea c: /a"; sleep 4
+pantalla lj1
+esta lj1 "acaba más allá de donde llega la BIOS" "V3-14: FORMATEA C: se niega: "
+escribe "limpiar"; escribe "sistema c: /a"; sleep 4
+pantalla lj2
+esta lj2 "acaba más allá de donde llega la BIOS" "V3-14: SISTEMA C: se niega: "
+apaga
+if [ "$(md5sum < $T/lejos.img)" = "$antes" ]; then ok "V3-14: desde fuera, el disco está como estaba"; else ko "V3-14: se ha escrito en el disco"; fi
+}
+
+# ---- (auditoría vuelta 3, V3-8) REVISAR /F con un árbol de más de 24
+# niveles: lo de abajo no se recorre, y sus grupos NO pueden darse por
+# perdidos (antes: a FILEnnnn.CHK, y el archivo de abajo, cruzado) ----
+p_auditoria3_hondo() {
+echo "== Hispa-8086: auditoría 3, V3-8: REVISAR /F con un árbol de 26 niveles =="
+cp $IMG/hispa8086-720.img $T/a.img
+local r="" i
+for i in $(seq 1 26); do r="$r/D"; mmd -i $T/a.img "::$r"; done
+printf 'el archivo del fondo, que no se puede perder\r\n' > $T/FONDO.TXT
+mcopy -i $T/a.img $T/FONDO.TXT "::$r/FONDO.TXT"
+arranca $T/a.img 486
+escribe "limpiar"; escribe "revisar a: /f"; sleep 8
+pantalla rh1
+esta rh1 "No se ha podido recorrer todo el disco: los grupos perdidos no se tocan." "V3-8: lo dice: "
+apaga
+if mdir -i $T/a.img :: 2> /dev/null | grep -q 'CHK'; then ko "V3-8: ha hecho FILEnnnn.CHK con lo del fondo"; else ok "V3-8: no hay FILEnnnn.CHK"; fi
+if cmp -s <(mtype -i $T/a.img "::$r/FONDO.TXT") $T/FONDO.TXT; then ok "V3-8: el archivo del fondo sigue entero"; else ko "V3-8: el archivo del fondo ya no está bien"; fi
+if fsck.fat -n $T/a.img > $T/fsck.txt 2>&1; then ok "V3-8: fsck.fat no encuentra errores"; else ko "V3-8: fsck.fat encuentra errores: $(grep -v '^fsck\|^Check' $T/fsck.txt | head -3 | tr '\n' ' ')"; fi
+}
+
+# ---- (auditoría vuelta 3, V3-9, V3-10 y V3-11) BASIC: KILL borra el que
+# se le dice (no el programa), PRINT con coma tras muchas columnas no se
+# cae, LOCATE 1,0 da error, y ON X GOTO con X=0 sigue detrás ----
+p_auditoria3_basic() {
+echo "== Hispa-8086: auditoría 3: BASIC, KILL, PRINT con coma, LOCATE y ON 0 =="
+cp $IMG/hispa8086-720.img $T/a.img
+mcopy -o -i $T/a.img ${BASIC_COM:-build/BASIC.COM} ::BASIC.COM
+# (58 = 3Ah, «:»: ON X GOTO 58 lleva el número de línea 0E 3A 00)
+printf '10 X=0\r\n20 ON X GOTO 58,58\r\n30 F$="ON0 SIGUE"\r\n40 FOR I=1 TO 400:PRINT "ABCDEFGHIJ";:NEXT\r\n50 PRINT 1,2:PRINT "COMA SIGUE"\r\n55 GOTO 60\r\n58 PRINT "ON0 MAL":SYSTEM\r\n60 ON ERROR GOTO 90\r\n70 LOCATE 1,0:PRINT "LOCATE SIN ERROR":GOTO 100\r\n90 PRINT "LOCATE ERROR";ERR:RESUME 100\r\n100 KILL "TEMP.DAT"\r\n105 PRINT USING "######################^^^^";1:PRINT "USING SIGUE"\r\n110 PRINT F$:PRINT "FIN BAS"\r\n120 SYSTEM\r\n' > $T/PRUEBA.BAS
+printf 'temporal\r\n' > $T/TEMP.DAT
+mcopy -o -i $T/a.img $T/PRUEBA.BAS $T/TEMP.DAT ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "basic prueba.bas"; sleep 10
+pantalla ba1
+esta ba1 "ON0 SIGUE" "V3-11: ON X GOTO con X=0 sigue detrás: "
+noesta ba1 "ON0 MAL" "V3-11: y no salta a la 58: "
+esta ba1 "COMA SIGUE" "V3-10: PRINT con coma tras 4.000 columnas: "
+esta ba1 "LOCATE ERROR 5" "V3-10: LOCATE 1,0 da el error 5: "
+esta ba1 "USING SIGUE" "V3-12: PRINT USING con 22 cifras y ^^^^ acaba: "
+esta ba1 "FIN BAS" "y llega al final: "
+apaga
+if mdir -i $T/a.img ::PRUEBA.BAS > /dev/null 2>&1; then ok "V3-9: KILL no ha borrado el programa (PRUEBA.BAS sigue)"; else ko "V3-9: KILL ha borrado PRUEBA.BAS, el programa"; fi
+if mdir -i $T/a.img ::TEMP.DAT > /dev/null 2>&1; then ko "V3-9: TEMP.DAT sigue (KILL no lo ha borrado)"; else ok "V3-9: KILL ha borrado TEMP.DAT"; fi
+}
+
+# ---- (auditoría vuelta 3, V3-4 y V3-2) GOTO no ejecuta lo que va detrás de
+# la etiqueta; y PON llena el entorno sin pisar nada ----
+p_auditoria3_lote() {
+echo "== Hispa-8086: auditoría 3: GOTO y la etiqueta, y el entorno lleno =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf '@ECO OFF\r\nGOTO FIN\r\nECO NO TOCA\r\n:FIN  ECO DETRAS DE LA ETIQUETA\r\nECO LOTE ACABADO\r\n' > $T/ETIQ.BAT
+mcopy -o -i $T/a.img $T/ETIQ.BAT ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "etiq"; sleep 2
+pantalla lo1
+esta lo1 "LOTE ACABADO" "el lote llega al final: "
+noesta lo1 "DETRAS DE LA ETIQUETA" "V3-4: lo de detrás de «:FIN» no se ejecuta: "
+noesta lo1 "NO TOCA" "y GOTO se salta lo de en medio: "
+# el entorno: llenarlo hasta que no quepa, y que todo siga
+local i
+for i in 1 2 3 4 5 6; do escribe "pon v$i=0123456789012345678901234567890123456789012345678901234567890123456789"; done
+escribe "limpiar"; escribe "pon"; sleep 1; escribe "eco sigue vivo"; escribe "ver"
+pantalla lo2
+esta lo2 "sigue vivo" "V3-2: con el entorno lleno, todo sigue: "
+esta lo2 "Hispa-8086" "y lanza programas (VER): "
+apaga
+}
+
+# ---- (0.18) Ctrl+C: un lote sin fin se para; una orden de dentro a medias
+# vuelve al indicador; un programa que solo lee teclas termina (y se puede
+# volver a lanzar: INT 23h repuesta); y desde un lote, pregunta ----
+p_ctrl_c() {
+echo "== Hispa-8086: Ctrl+C =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf ':A\r\nGOTO A\r\n' > $T/BUCLE.BAT
+printf '@ECO OFF\r\nESPERA\r\nECO LOTE SIGUE\r\n' > $T/LLAMA.BAT
+mcopy -o -i $T/a.img $T/BUCLE.BAT $T/LLAMA.BAT build/ESPERA.COM ::
+arranca $T/a.img 486
+# 1. el lote sin fin
+escribe "limpiar"; escribe "bucle"; sleep 2; tecla ctrl-c; sleep 1
+pantalla cc1
+esta cc1 "¿Terminar el lote? (S/N)" "un lote sin fin (:A / GOTO A): Ctrl+C pregunta: "
+tecla s; sleep 1; escribe "eco tras el lote"
+pantalla cc2
+esta cc2 "tras el lote" "con «S» se para, y se sigue: "
+# 2. una orden de dentro, a medias
+escribe "limpiar"; escribe "copiar con nota.txt"; sleep 1; teclea "a medias"; tecla ctrl-c; sleep 1; escribe "eco tras copiar"
+pantalla cc3
+esta cc3 "^C" "COPIAR CON a medias: «^C»: "
+esta cc3 "tras copiar" "y vuelve al indicador: "
+# 3. un programa que solo lee teclas, dos veces
+escribe "limpiar"; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "espera"; sleep 1; tecla ctrl-c; sleep 1; escribe "eco tras espera"
+pantalla cc4
+if [ "$(grep -c 'ESPERA: empieza' $T/cc4.txt)" = 2 ]; then ok "un programa que lee teclas sin fin termina con Ctrl+C, y otra vez"; else ko "ESPERA: $(grep -c 'ESPERA: empieza' $T/cc4.txt) veces"; fi
+esta cc4 "tras espera" "y se sigue: "
+# 4. el mismo, desde un lote: termina y pregunta por el lote; con «N» sigue
+escribe "limpiar"; escribe "llama"; sleep 2; tecla ctrl-c; sleep 1
+pantalla cc5
+esta cc5 "¿Terminar el lote? (S/N)" "desde un lote: termina el programa y pregunta: "
+tecla n; sleep 1
+pantalla cc6
+esta cc6 "LOTE SIGUE" "con «N», el lote sigue: "
+escribe "mem"; sleep 1
+apaga
+}
+
+# ---- (0.18) COMMAND /C (lo que lanza un programa: system()) y SALIR ----
+p_command_c() {
+echo "== Hispa-8086: COMMAND /C y SALIR =="
+cp $IMG/hispa8086-360.img $T/a.img
+printf '@ECO OFF\r\nECO EN EL LOTE\r\n' > $T/DESDE.BAT
+mcopy -o -i $T/a.img $T/DESDE.BAT build/LANZA.COM ::
+arranca $T/a.img 486
+escribe "limpiar"; escribe "lanza eco hola de c"; sleep 2
+pantalla co1
+if [ "$(grep -c "^hola de c" $T/co1.txt)" -ge 1 ]; then ok "COMMAND /C: hace la orden (ECO)"; else ko "COMMAND /C: no sale lo de ECO"; fi
+esta co1 "LANZA: vuelve, código 00" "y vuelve al programa que lo lanzó: "
+escribe "limpiar"; escribe "lanza desde"; sleep 2
+pantalla co2
+esta co2 "EN EL LOTE" "COMMAND /C con un lote: lo hace entero: "
+esta co2 "LANZA: vuelve, código" "y vuelve: "
+escribe "limpiar"; escribe "command"; sleep 2; escribe "eco dentro"; escribe "salir"; sleep 1; escribe "salir"; sleep 1; escribe "eco fuera"
+pantalla co3
+esta co3 "dentro" "COMMAND dentro de COMMAND: "
+esta co3 "fuera" "SALIR vuelve al de fuera, y en el del arranque no hace nada: "
+apaga
+}

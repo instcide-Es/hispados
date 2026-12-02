@@ -138,6 +138,10 @@ inicio:
         call duro_particion
         jnc .d2
         mov si, m_e_sin_part
+        cmp byte [d_lejos], 0       ; (V3-14) o una, pero fuera de alcance
+        je .sin_part
+        mov si, m_e_lejos
+.sin_part:
         jmp error
 .d2:
         mov [fila], si

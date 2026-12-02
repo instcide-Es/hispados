@@ -95,6 +95,9 @@ inicio:
         rep stosb
         mov dx, dta_int
         DOS 0x1A
+        mov dx, c_int23             ; (0.18) Ctrl+C: el nuestro
+        mov ax, 0x2523
+        int 0x21
         call ent_ini                ; un entorno propio, con sitio para crecer
         int 0x11                    ; ¿pantalla monocroma?
         and al, 0x30
@@ -106,7 +109,9 @@ inicio:
         int 0x21
         mov [cpu_tipo], bl
         mov byte [eco], 1
-        ; ¿es el arranque del sistema? (el núcleo nos pasa «/P»)
+        ; ¿es el arranque del sistema? (el núcleo nos pasa «/P»). (0.18) O
+        ; «/C orden»: esa orden (o ese lote), y se acaba (lo que pide un
+        ; programa para lanzar una orden: el system() de C, «ir a DOS»...)
         mov si, 0x81
 .p:
         lodsb
@@ -116,14 +121,35 @@ inicio:
         jne .p
         mov al, [si]
         and al, 0xDF
+        cmp al, 'C'
+        je .una
         cmp al, 'P'
         jne .p
+        mov byte [permanente], 1
         call pon_equipo
         call pon_consejo
         mov si, m_ayuda0
         call pon_cad
         mov si, t_autoexec
         call lote_abre
+        jmp short bucle
+
+.una:
+        inc si
+        mov byte [solo_una], 1
+        mov di, lin_buf + 2
+        mov cx, LIN_MAX
+.u:
+        lodsb
+        cmp al, 0x0D
+        je .u_fin
+        stosb
+        loop .u
+.u_fin:
+        mov byte [di], 0
+        mov si, lin_buf + 2
+        call salta_esp
+        jmp bucle.ejec
 
 ; ---- una línea tras otra: del lote, si hay uno; si no, del teclado ----
 bucle:
@@ -137,6 +163,39 @@ bucle:
         cld
         cmp word [lote_seg], 0
         je .teclado
+        ; (0.18) entre línea y línea del lote, ¿Ctrl+C? (un «:A / GOTO A» no
+        ; lee el teclado nunca); o lo hubo en lo de antes (hubo_c)
+        cmp byte [hubo_c], 0
+        jne .pregunta
+        mov ah, 1
+        int 0x16
+        jz .sigue
+        test ax, ax                 ; (Ctrl+Inter: 0000h)
+        jz .c
+        cmp al, 3
+        jne .sigue
+.c:
+        xor ah, ah
+        int 0x16
+        mov si, m_ctrl_c
+        call pon_cad
+.pregunta:
+        mov byte [hubo_c], 0
+        mov si, m_fin_lote
+        call pon_cad
+        DOS 0x08
+        and al, 0xDF
+        push ax
+        call pon_nl
+        pop ax
+        cmp al, 'N'
+        je .sigue
+.cierra:
+        call lote_cierra            ; todos (los de CALL también)
+        cmp word [lote_seg], 0
+        jne .cierra
+        jmp bucle
+.sigue:
         call lote_linea
         jc bucle
         cmp byte [si], '@'          ; «@»: esta no se enseña
@@ -153,6 +212,9 @@ bucle:
         call pon_nl
         jmp short .ejec
 .teclado:
+        mov byte [hubo_c], 0
+        cmp byte [solo_una], 0      ; (0.18) con /C, hecha la orden (y su
+        jne o_salir.sale            ; lote, si lo era): se acaba
         call pon_indicador
         mov byte [lin_buf], LIN_MAX
         mov dx, lin_buf
@@ -165,6 +227,49 @@ bucle:
 .ejec:
         call ejecuta_tubo
         jmp bucle
+
+; (0.18) INT 23h: Ctrl+C. Si es de un programa que hemos lanzado (no ha
+; puesto su propia INT 23h), se termina: el núcleo vuelve a nuestro 4Bh. Si es
+; nuestro (DIR /P, PAUSA, lo que se teclea...), se deja lo que se hacía: se
+; deshacen las redirecciones y la tubería, se suelta el borrador, y a bucle
+; (si hay un lote, pregunta si se termina)
+c_int23:
+        sti
+        mov byte [cs:hubo_c], 1
+        push ax
+        push bx
+        DOS 0x51
+        mov ax, cs
+        cmp bx, ax
+        pop bx
+        pop ax
+        je .mio
+        mov ax, 0x4C00
+        int 0x21
+.mio:
+        cli
+        mov ax, cs
+        mov ss, ax
+        mov sp, pila_fin
+        mov ds, ax
+        mov es, ax
+        sti
+        cld
+        call ejecuta_red.deshace
+        call ejecuta_tubo.borra
+        cmp word [borr_seg], 0
+        je .b
+        mov es, [borr_seg]
+        DOS 0x49
+        push cs
+        pop es
+        mov word [borr_seg], 0
+.b:
+        mov dx, dta_int
+        DOS 0x1A
+        jmp bucle
+m_ctrl_c    db "^C", 10, 0
+m_fin_lote  db "¿Terminar el lote? (S/N) ", 0
 
 ; el indicador: lo que diga la variable PROMPT (la pone INDICADOR), o «$P$G»,
 ; que es «A:\CARTAS>». $P la unidad y el directorio, $N la unidad, $G «>»,
@@ -607,11 +712,14 @@ ordenes     dw t_ayuda, o_ayuda, t_help, o_ayuda
             dw t_pon, o_pon, t_set, o_pon
             dw t_ruta, o_ruta, t_path, o_ruta
             dw t_indicador, o_indicador, t_prompt, o_indicador
+            dw t_salir, o_salir, t_exit, o_salir
             dw 0
 ; (las órdenes se miran a ocho letras: RENOMBRAR es RENOMBRA)
 t_ayuda     db "AYUDA", 0
 t_help      db "HELP", 0
 t_ver       db "VER", 0
+t_salir     db "SALIR", 0
+t_exit      db "EXIT", 0
 t_version   db "VERSION", 0
 t_equipo    db "EQUIPO", 0
 t_dir       db "DIR", 0
@@ -884,6 +992,17 @@ o_ayuda:
 o_ver:
         mov si, m_ver
         jmp pon_cad
+; (0.18) SALIR (EXIT): vuelve al programa que nos lanzó, con el código de lo
+; último que se ejecutó. El del arranque (/P) no se va: no hace nada
+o_salir:
+        cmp byte [permanente], 0
+        jne .x
+.sale:
+        DOS 0x4D                    ; (AL: el código de lo último)
+        mov ah, 0x4C
+        int 0x21
+.x:
+        ret
 o_equipo:
         call pon_equipo
         jmp pon_consejo
@@ -2116,7 +2235,19 @@ o_goto:
         cmp byte [es:si], ' '
         ja .sig
 .esta:
-        mov [lote_pos], si          ; (lo que queda de su línea no hace nada)
+        ; (auditoría vuelta 3, V3-4) lo que queda de su línea no hace nada:
+        ; hasta el fin de la línea (antes se ejecutaba como una orden)
+        cmp si, [lote_fin]
+        jae .pon
+        mov al, [es:si]
+        cmp al, 13
+        je .pon
+        cmp al, 10
+        je .pon
+        inc si
+        jmp .esta
+.pon:
+        mov [lote_pos], si
         pop es
         ret
 .sig:
@@ -2152,19 +2283,30 @@ ent_ini:
         DOS 0x48
         jc .x
         mov [ent_seg], ax
+        mov word [ent_tam], ENT_TAM
         push ds
         mov es, ax
         mov ds, [0x2C]
         xor si, si
         xor di, di
+.v:
+        mov bx, di                  ; (dónde empieza esta variable)
 .c:
+        cmp di, ENT_TAM - 1         ; (auditoría vuelta 3, V3-2) con tope: uno
+        jae .corta                  ; más grande pisaba el bloque siguiente
         lodsb
         stosb
         test al, al
         jnz .c
         cmp byte [si], 0            ; hasta los dos ceros seguidos
-        jne .c
+        jne .v
         stosb
+        jmp short .copiado
+.corta:
+        mov di, bx                  ; lo que no cabe, fuera (variables enteras)
+        xor al, al
+        stosb
+.copiado:
         push ds
         pop es
         pop ds
@@ -2177,6 +2319,18 @@ ent_ini:
 .x:
         mov ax, [0x2C]              ; (sin memoria: el que hay, sin crecer)
         mov [ent_seg], ax
+        push es                     ; (V3-2) y lo que mide de verdad: lo que
+        dec ax                      ; dice su bloque de memoria (MCB)
+        mov es, ax
+        mov ax, [es:3]
+        pop es
+        cmp ax, ENT_TAM / 16        ; (y nunca más de lo de siempre)
+        jbe .t
+        mov ax, ENT_TAM / 16
+.t:
+        mov cl, 4
+        shl ax, cl
+        mov [ent_tam], ax
         ret
 ; busca la variable de nombre SI (en mayúsculas) -> ES:DI = su valor (ES es
 ; el entorno: quien llama lo repone). CF=1 si no está. Conserva SI
@@ -2284,7 +2438,10 @@ ent_pon:
         test al, al
         jnz .l2
         pop si
-        cmp cx, ENT_TAM - 2
+        mov ax, [ent_tam]           ; (V3-2: lo que mide de verdad)
+        dec ax
+        dec ax
+        cmp cx, ax
         jb .cabe
         push cs
         pop es
@@ -2992,6 +3149,10 @@ lote_abre:
         xor dx, dx
         DOS 0x3F
         pop ds
+        jnc .leido                  ; (auditoría vuelta 3, V3-3) lo leído de
+        xor ax, ax                  ; verdad: si no, se ejecutaba como órdenes
+.leido:                             ; lo que hubiera en esa memoria
+        mov [lote_fin], ax
         mov word [lote_pos], 0
         mov bx, [o_h1]
         DOS 0x3E
@@ -3310,7 +3471,7 @@ c_486       db "80486 o superior", 0
 ; =============================================================================
 t_todos     db "*.*", 0
 t_com       db ".COM", 0
-m_ver       db "Hispa-8086 versión 0.17", 10, 0
+m_ver       db "Hispa-8086 versión 0.18", 10, 0
 m_ayuda     db "Las órdenes de Hispa-8086 (entre paréntesis, el nombre clásico):", 10
             db "  AYUDA  VER  EQUIPO  MEMORIA (MEM)  LIMPIAR (CLS)  ACTUALIZAR", 10
             db "  DIR [ruta] [/P] [/W]   los archivos (LISTAR)    VOL  cómo se llama el disco", 10
@@ -3433,6 +3594,9 @@ o_h2        resw 1
 d_n         resw 1                  ; DIR: cuántos y cuánto ocupan
 d_total     resw 2
 borr_seg    resw 1                  ; el trozo de memoria de borrador
+hubo_c      resb 1                  ; (0.18) ha habido un Ctrl+C
+permanente  resb 1                  ; (0.18) el del arranque (/P): SALIR no
+solo_una    resb 1                  ; (0.18) /C: una orden y se acaba
 borr_tam    resw 1
 r_sal       resw 1                  ; los archivos de la redirección
 r_ent       resw 1
@@ -3452,6 +3616,7 @@ lote_nom    resb LOTE_NOM_TAM       ; %0
 lote_args   resb 130                ; %1 a %9
 LOTE_EST_TAM equ $ - lote_est
 ent_seg     resw 1                  ; nuestro entorno
+ent_tam     resw 1                  ; (V3-2) y lo que mide
 ej_path     resw 1                  ; ejecuta: por dónde va de PATH
 cp_n        resw 1                  ; COPIAR: cuántos van
 cp_modo     resb 1                  ; 0 copiar, 1 mover, 2 renombrar

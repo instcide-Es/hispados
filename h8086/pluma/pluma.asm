@@ -1337,9 +1337,13 @@ copiar:
         jc .no
         call fija_bloque
         call al_portapapeles
+        jnc .bien
+        call pita                   ; (no se ha podido: el disco, lleno)
+.bien:
         jmp desmarca
 .no:
         jmp pita
+; el bloque, al portapapeles. CF=1 si no se ha podido (y entonces, vacío)
 al_portapapeles:
         call mide_bloque
         mov [clip_n], ax
@@ -1364,22 +1368,36 @@ al_portapapeles:
         stosb
         loop .c
 .x:
+        clc
         ret
 .disco:
         mov byte [clip_f], 1
         mov bx, hP
         call abre_tmp
         jc .mal
+        ; (auditoría vuelta 3, V3-13) el archivo, desde el principio y vacío:
+        ; si no, el segundo bloque grande se escribía detrás del primero, y al
+        ; pegar (que lee desde 0) salía el primero
         mov bx, [hP]
+        xor cx, cx
+        xor dx, dx
+        mov ax, 0x4200
+        int 0x21
+        jc .mal
+        xor cx, cx                  ; (escribir 0 octetos: lo corta ahí)
+        DOS 0x40
+        jc .mal
         call sal_a
         mov ax, [clip_n]
         mov dx, [clip_n+2]
         call copia_letras
         call sal_fin
+        jc .mal
         ret
 .mal:
         mov word [clip_n], 0
         mov word [clip_n+2], 0
+        stc
         ret
 ; copia DX:AX letras de lo que se está leyendo a la salida
 copia_letras:
@@ -1408,6 +1426,7 @@ cortar:
         jc copiar.no
         call fija_bloque
         call al_portapapeles
+        jc copiar.no                ; (V3-13) sin copia, no se borra
 borra_bloque:
         mov ax, [b_ini]
         mov dx, [b_ini+2]
@@ -1483,8 +1502,11 @@ ws_copia:
         jc .x
         call fija_bloque
         call al_portapapeles
+        jc .no
         call desmarca
         jmp pegar
+.no:
+        jmp pita
 .x:
         ret
 ; ^KV: moverlo donde está el cursor
@@ -1520,11 +1542,15 @@ ws_mueve:
         push ax
         push dx
         call al_portapapeles
+        jc .sin                     ; (V3-13) sin copia, no se borra
         call borra_bloque
         pop dx
         pop ax
         call ir_a
         jmp pegar
+.sin:
+        pop dx
+        pop ax
 .no:
         call pita
 .x:

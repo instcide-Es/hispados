@@ -41,7 +41,7 @@ HIST_TAM    equ 384                 ; octetos para las líneas tecleadas antes (
 RUTA_MAX    equ 80
 DIR_MAX     equ 64                  ; letras del directorio de trabajo
 PILA_TAM    equ 768
-VERSION10   equ 17                  ; la versión del núcleo (0.17: el 17)
+VERSION10   equ 18                  ; la versión del núcleo (0.18: el 18)
 FILES_MAX   equ 64                  ; lo más que admite FILES= de CONFIG.SYS
 CFG_ORG     equ 0xFA00              ; (0.17) dónde va CONFIG86.BIN en el segmento del núcleo:
 CFG_TAM     equ 0x5E0               ; por encima de las tablas más grandes (FILES=64 y
@@ -325,6 +325,8 @@ inicio:
         mov [es:0x20*4+2], cs
         mov word [es:0x21*4], b_int21
         mov [es:0x21*4+2], cs
+        mov word [es:0x23*4], b_int20   ; (0.18) Ctrl+C: terminar el programa
+        mov [es:0x23*4+2], cs
         mov word [es:0x25*4], b_int25
         mov [es:0x25*4+2], cs
         mov word [es:0x26*4], b_int26
@@ -495,6 +497,7 @@ int21:
         pop es
         cld
         and byte [bp+R_BAND], 0xFE  ; sin error, mientras no se diga
+        mov [ax_ent], ax            ; (0.18, para Ctrl+C)
         mov bx, f21                 ; la tabla: número de función y rutina
 .b:
         cmp byte [bx], 0
@@ -510,6 +513,11 @@ int21:
         mov ax, E_FUNCION           ; no existe (todavía)
         call f_error
 .fin:
+        cmp byte [c_pend], 0        ; (0.18) ¿un Ctrl+C en esta llamada?
+        je .sale
+        cmp byte [dv_dentro], 0     ; (no si es una llamada de un controlador)
+        je ctrl_c
+.sale:
         pop es
         pop ds
         pop bp
@@ -602,9 +610,15 @@ f06:
         ret
 .hay:
         and byte [bp+R_BAND], 0xBF
-; 07h y 08h: una tecla, sin eco -> AL
+; 07h y 08h: una tecla, sin eco -> AL. (0.18) Como en MS-DOS, 06h y 07h no
+; miran Ctrl+C (PLUMA, los juegos: ^C es una tecla más); 08h sí
 f07:
+        cmp byte [bp+R_AX+1], 8
+        je .c
+        inc byte [sin_c]
+.c:
         call tecla
+        mov byte [sin_c], 0
         mov [bp+R_AX], al
         ret
 ; 09h: escribe el texto de DS:DX, que acaba en «$»
@@ -1305,12 +1319,49 @@ tecla:
         jnz .x
         xor ah, ah
         int 0x16
+        call mira_c
         call tecla_es_ext
         jne .x
         mov [tecla_cod], ah         ; el código, para la lectura siguiente
         xor al, al
 .x:
         ret
+; (0.18) Ctrl+C (03h) o Ctrl+Inter (la BIOS deja 0000h): se apunta, y la
+; tecla es un Intro (acaba la línea que se lee). Al acabar la llamada (int21,
+; .fin: con su marco y en la pila de quien llama, también si se leía por el
+; controlador CON), «^C», sus registros como estaban e INT 23h. Si vuelve, la
+; misma llamada otra vez (como MS-DOS); la del sistema termina el programa
+mira_c:
+        cmp byte [sin_c], 0
+        jne .x
+        test ax, ax
+        jz .c
+        cmp al, 3
+        jne .x
+.c:
+        mov byte [c_pend], 1
+        mov ax, 0x1C0D
+.x:
+        ret
+ctrl_c:
+        mov byte [c_pend], 0
+        mov si, m_ctrl_c
+        call pon_cad
+        mov ax, [ax_ent]            ; (la función, la de antes)
+        mov [bp+R_AX], ax
+        mov sp, bp
+        pop es
+        pop ds
+        pop bp
+        pop di
+        pop si
+        pop dx
+        pop cx
+        pop bx
+        pop ax
+        int 0x23
+        jmp int21
+m_ctrl_c    db "^C", 10, 0
 ; ¿es AX (lo que da INT 16h) una tecla de las que no son letra? ZF=1 si lo es
 ; (su código está en AH). Lo son las que traen AL=0 y, en los teclados de 101
 ; teclas, las del bloque gris, que según la BIOS y la función pueden traer
@@ -1462,6 +1513,7 @@ ed_linea:
         call ed_cursor
         xor ah, ah
         int 0x16
+        call mira_c
         mov bx, [ed_pos]
         call tecla_es_ext
         je .ext
@@ -1891,7 +1943,7 @@ cpu_detecta:
 ; =============================================================================
 ;  Los textos del núcleo (página 437)
 ; =============================================================================
-m_titulo    db 10, "Hispa-8086 0.17 - de la familia Hispa-DOS", 10
+m_titulo    db 10, "Hispa-8086 0.18 - de la familia Hispa-DOS", 10
             db "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.", 10, 10, 0
 m_sin_command db "Falta COMMAND.COM.", 10, 0
 m_sin_shell db "SHELL= no se puede lanzar: se usa COMMAND.COM.", 10, 0
@@ -1928,6 +1980,9 @@ verificar   resb 1                  ; VERIFICAR ON
 queda       resb 1                  ; el programa que termina se queda residente
 con_directo resb 1                  ; CON: sin redirección
 tecla_cod   resb 1                  ; el código de la tecla de dos veces, a medio dar
+c_pend      resb 1                  ; (0.18) un Ctrl+C, por atender
+sin_c       resb 1                  ; (0.18) 06h y 07h: sin mirar Ctrl+C
+ax_ent      resw 1                  ; (0.18) el AX con que se llamó a INT 21h
 ed_sob      resb 1                  ; la línea que se teclea: se escribe encima
 dos_alto    resb 1                  ; DOS=ALTO: se quiere el núcleo en la HMA
 como_8086   resb 1                  ; PROCESADOR=8086: como si no hubiera 286

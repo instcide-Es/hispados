@@ -127,7 +127,7 @@ echo "== Hispa-8086: arranque y órdenes (disquete de 360 K, en un 486) =="
 cp $IMG/hispa8086-360.img $T/a.img
 arranca $T/a.img 486
 pantalla p1
-esta p1 "Hispa-8086 0.17 - de la familia Hispa-DOS" ""
+esta p1 "Hispa-8086 0.18 - de la familia Hispa-DOS" ""
 esta p1 "Copyright (C) 2026 Carlos Sanz y contribuidores" ""
 esta p1 "Procesador: 80486 o superior" ""
 esta p1 "K libres para los programas)" ""
@@ -138,7 +138,7 @@ noesta p1 "ECO OFF" "«@» delante: la línea no se enseña: "
 noesta p1 "REM El arranque" "con ECO OFF no se enseñan las órdenes del lote: "
 escribe "limpiar"; escribe "ver"
 pantalla p2
-esta p2 "Hispa-8086 versión 0.17" "VER: "
+esta p2 "Hispa-8086 versión 0.18" "VER: "
 escribe "limpiar"; escribe "dir *.sys"; escribe "dir h*.*"; escribe "dir c*.com"; escribe "dir"
 pantalla p2
 esta p2 "26 archivos, " "DIR (con CONFIG86.BIN, 0.17): "
@@ -178,7 +178,7 @@ escribe "limpiar"; escribe "mostrar sale.txt"; escribe "pausa < leeme.txt"; escr
 escribe "eco tecleado > t.txt"; escribe "if a==a mostrar t.txt"
 pantalla pr
 esta pr "Primera linea" "«>»: lo escrito está en el archivo: "
-esta pr "Hispa-8086 versión 0.17" "«>>»: y lo añadido detrás: "
+esta pr "Hispa-8086 versión 0.18" "«>>»: y lo añadido detrás: "
 esta pr "pausa < leeme.txt" "(la orden, como se tecleó) "
 esta pr "Pulse una tecla para seguir..." "«<»: la tecla sale del archivo: "
 noesta pr "Orden desconocida" "y la orden siguiente llega entera: "
@@ -518,7 +518,7 @@ if mdir -i $T/part.img :: 2> /dev/null | grep -q "DURO"; then ok "la etiqueta (/
 # y ahora, sin disquete: tiene que arrancar solo
 arranca_duro $T/hd.img 486
 pantalla k6
-esta k6 "Hispa-8086 0.17 - de la familia Hispa-DOS" "ARRANCA DEL DISCO DURO, sin disquete: "
+esta k6 "Hispa-8086 0.18 - de la familia Hispa-DOS" "ARRANCA DEL DISCO DURO, sin disquete: "
 esta k6 'C:\>' "y se queda en C:: "
 escribe "limpiar"; escribe "dir"; escribe "hola desde el duro"; escribe "mostrar leeme.txt"
 pantalla k7
@@ -759,12 +759,12 @@ apaga
 . prueba/partes_instalar.sh
 . prueba/partes_drivers.sh
 PARTES="basico lotes ordenes dir config alta dispositivos reserva discos fantasma editar teclado teclado9 flechas v86 v86_flechas pasar duro formatea sistema partir medidas fuentes"
-PARTES="$PARTES pluma pluma_grande pluma_oficina"     # (PLUMA, del disquete de Oficina)
+PARTES="$PARTES pluma pluma_grande pluma_bloques pluma_oficina"     # (PLUMA, del disquete de Oficina)
 PARTES="$PARTES cuentas cuentas_pantalla cuentas_ordenar cuentas_grande fat_sectores"     # (CUENTAS, del disquete de Oficina)
 PARTES="$PARTES derribo marcianos"     # (los juegos, del disquete de Juegos)
 PARTES="$PARTES espanol instalar instalar2"     # (el teclado español al arrancar, INSTALAR y MENU)
 PARTES="$PARTES auditoria1 auditoria_cuentas auditoria_editar auditoria_pasar auditoria_entorno auditoria_pluma auditoria_basic auditoria_revisar auditoria_bpb auditoria_ruta auditoria_sistema auditoria_xcopiar auditoria_cuentas2 auditoria_save auditoria_bajos"     # (los arreglos de la auditoría de la 0.14)
-PARTES="$PARTES auditoria2_nombres auditoria2_instalar auditoria2_device auditoria2_abierto auditoria2_ordenes auditoria2_dirmalo auditoria2_fichas cfg86 cfg86_malo"     # (los arreglos de la segunda vuelta de la auditoría: prueba/partes_16.sh)
+PARTES="$PARTES auditoria2_nombres auditoria2_instalar auditoria2_device auditoria2_abierto auditoria2_ordenes auditoria2_dirmalo auditoria2_fichas cfg86 cfg86_malo auditoria3_lejos auditoria3_hondo auditoria3_basic auditoria3_lote ctrl_c command_c"     # (los arreglos de la segunda vuelta de la auditoría: prueba/partes_16.sh)
 PARTES="$PARTES drivers drivers_ansi drivers_red drivers_raton drivers_srdisk"     # (los controladores de DOS y la red: prueba/partes_drivers.sh)
 [ -n "${MAS_SH:-}" ] && . "$MAS_SH"     # (para probar a mano: más partes, de otro archivo)
 for parte in ${SOLO:-$PARTES}; do p_$parte; done

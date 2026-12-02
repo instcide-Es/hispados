@@ -17,9 +17,27 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 ## Dónde estamos
 
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
-Versión 0.17.
+Versión 0.18.
 
-**Lo nuevo en la 0.17**, para quien lo usa: **lo que lee CONFIG.SYS va
+**Lo nuevo en la 0.18**, para quien lo usa: **Ctrl+C** (y Ctrl+Inter)
+para un programa o un lote, como en MS-DOS: se escribe «^C» y se hace
+INT 23h, que termina el programa (o, en COMMAND.COM, vuelve al indicador
+deshaciendo redirecciones y tuberías); entre las líneas de un lote se
+pregunta «¿Terminar el lote? (S/N)». **COMMAND /C orden** ejecuta una orden y
+vuelve, y **SALIR** (o EXIT) sale de un COMMAND.COM lanzado por otro. Y los
+arreglos de la tercera vuelta de la auditoría: PLUMA ya no pega el bloque
+equivocado del portapapeles en disco, y F5 y ^KV no borran si no se ha podido
+copiar; FORMATEA y SISTEMA se niegan a tocar un disco o una partición más allá
+del cilindro 1023 (antes escribían donde no debían); REVISAR /F, si no ha
+podido leerlo todo, solo cuenta los perdidos y no los «arregla»; en BASIC,
+KILL ya no borra el programa, PRINT con coma, LOCATE, ON X GOTO/GOSUB con
+X=0 y PRINT USING muy largo ya no se caen; un .COM de más de 65.008 octetos
+no se carga (pisaría su pila); y en COMMAND.COM, GOTO no ejecuta lo que va tras la etiqueta y un
+lote leído a medias no sigue con basura. El núcleo sigue por debajo de 16 K
+(16.245 octetos). La batería de la 0.18: 1046 comprobaciones en 75 partes, todas bien, y las
+seis de Hispa-BASIC contra lo esperado, también bien.
+
+**Lo de la 0.17**, para quien lo usa: **lo que lee CONFIG.SYS va
 aparte del núcleo**, en `CONFIG86.BIN` (575 octetos), y así el núcleo se
 queda en 16.095 octetos con sitio para lo que venga. El núcleo lo carga en lo alto
 de su segmento (`CFG_ORG`, FA00h) solo si hay un CONFIG.SYS; CONFIG86.BIN
@@ -219,10 +237,11 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): 1010 comprobaciones en
-  QEMU, en setenta partes (con las de PLUMA, CUENTAS, los juegos,
+- **Prueba automática** (`make -C h8086 prueba`): 1046 comprobaciones en
+  QEMU, en setenta y cinco partes (con las de PLUMA, CUENTAS, los juegos,
   INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
-  (`prueba/partes_16.sh`) y las de los
+  (`prueba/partes_16.sh`), las de la tercera, Ctrl+C y COMMAND /C
+  (también en `prueba/partes_16.sh`) y las de los
   controladores de DOS y la red, `prueba/partes_drivers.sh`; unas hora y cuarto) (y la batería entera se pasa también con el
   núcleo en la memoria alta, `MODO=alto`, y como en un 8086, `MODO=8086`): arrancando de disquete y de disco duro, con
   discos partidos y formateados por el propio sistema, disquetes de siete
