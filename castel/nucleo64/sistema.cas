@@ -1947,7 +1947,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, "hispa64")
-        pon_texto(dirección(t[0]), 130, "0.15")
+        pon_texto(dirección(t[0]), 130, "0.15.1")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
@@ -2784,7 +2784,7 @@ módulo Sistema
         si g = 0 entonces g := p.id fin
         ; (auditoría 02/12/2026, CRÍTICO) solo un grupo propio: con el de otro
         ; (su shell), abrir /dev/tty daba su terminal
-        si g <> p.id y p.euid <> 0 y no grupo_es_de(g, p.euid) entonces devolver EPERM fin
+        si g <> p.id y p.euid <> 0 y no grupo_es_de(g, p.ruid) entonces devolver EPERM fin
         p.grupo := g
         devolver 0
     fin

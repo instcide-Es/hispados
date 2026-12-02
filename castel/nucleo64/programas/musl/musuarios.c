@@ -35,6 +35,9 @@
 #include <signal.h>
 #include <unistd.h>
 #include <sys/auxv.h>
+#include <sys/ioctl.h>
+#include <sys/sysmacros.h>
+#include <termios.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -228,6 +231,191 @@ static int s_bind_raiz(void)
 	return r;
 }
 
+/* ---- [0.15.1] la auditoría del 02/12/2026 (CRÍTICOS 2 y 3): la terminal de
+ * otro. vict_*: un «intérprete» de uid 0 con su terminal virtual (/dev/pts/N
+ * de control, sesión y grupo propios) que espera; 1001 no puede entrar en su
+ * grupo, ni abrir su /dev/tty, ni ponerlo delante en un /dev/ptmx suyo (con
+ * eso y TIOCSIG se le mataba). Y lo de siempre sigue valiendo: una terminal
+ * que abre uid 0 y pasa al usuario (sshd), con el control de trabajos ---- */
+static int vict_m = -1, vict_n = -1, vict_tubo[2] = { -1, -1 };
+static pid_t vict_pid = -1;
+
+static int pty_nueva(int *n)
+{
+	int m = posix_openpt(O_RDWR | O_NOCTTY);
+
+	if (m < 0)
+		return -1;
+	if (grantpt(m) || unlockpt(m) || ioctl(m, TIOCGPTN, n)) {
+		close(m);
+		return -1;
+	}
+	return m;
+}
+
+static int es_pts(int fd, int n)
+{
+	struct stat st;
+
+	return fd >= 0 && fstat(fd, &st) == 0 && S_ISCHR(st.st_mode) && major(st.st_rdev) == 136 && (int)minor(st.st_rdev) == n;
+}
+
+static int victima(void)
+{
+	char r[32];
+	char c;
+	int s;
+
+	vict_m = pty_nueva(&vict_n);
+	if (vict_m < 0 || pipe(vict_tubo))
+		return 0;
+	fflush(stdout);
+	vict_pid = fork();
+	if (vict_pid == 0) {
+		close(vict_tubo[1]);
+		setsid();
+		snprintf(r, sizeof r, "/dev/pts/%d", vict_n);
+		s = open(r, O_RDWR);
+		if (s >= 0)
+			ioctl(s, TIOCSCTTY, 0);
+		while (read(vict_tubo[0], &c, 1) < 0 && errno == EINTR)
+			;
+		_exit(0);
+	}
+	close(vict_tubo[0]);
+	return vict_pid > 0;
+}
+
+/* (vivo: sin recoger) */
+static int victima_viva(void)
+{
+	int est;
+
+	return vict_pid > 0 && kill(vict_pid, 0) == 0 && waitpid(vict_pid, &est, WNOHANG) == 0;
+}
+
+static void victima_acaba(void)
+{
+	int est;
+
+	if (vict_tubo[1] >= 0)
+		close(vict_tubo[1]);
+	if (vict_pid > 0)
+		waitpid(vict_pid, &est, 0);
+	if (vict_m >= 0)
+		close(vict_m);
+	vict_m = vict_tubo[1] = -1;
+	vict_pid = -1;
+}
+
+/* (como 1001, sin lo de uid 0: ni su maestro ni el tubo) */
+static void suelta_victima(void)
+{
+	if (vict_m >= 0)
+		close(vict_m);
+	if (vict_tubo[1] >= 0)
+		close(vict_tubo[1]);
+}
+
+static int s_tty_robo(void)
+{
+	int fd, ok;
+
+	suelta_victima();
+	ok = falla(setpgid(0, vict_pid), EPERM);
+	fd = open("/dev/tty", O_RDWR | O_NOCTTY);
+	if (es_pts(fd, vict_n))
+		ok = 0;
+	if (fd >= 0)
+		close(fd);
+	return ok;
+}
+
+static int s_pgrp_ajeno(void)
+{
+	int m, n, ok;
+	pid_t g = vict_pid, yo;
+
+	suelta_victima();
+	setpgid(0, 0);                  /* (un grupo suyo: el de antes es el de uid 0) */
+	yo = getpgrp();
+	m = pty_nueva(&n);
+	if (m < 0)
+		return 0;
+	ok = falla(ioctl(m, TIOCSPGRP, &g), EPERM) && ioctl(m, TIOCSPGRP, &yo) == 0;
+	close(m);
+	return ok;
+}
+
+/* (desde uid 0) como sshd: la terminal la abre uid 0, el hijo (sesión nueva,
+ * de control) pasa a ser 1001; con ella, un nieto en su grupo, delante y
+ * detrás (tcsetpgrp), y /dev/tty da esa terminal */
+static int tty_de_sshd(void)
+{
+	int m, n, s, est, a[2], b[2];
+	char r[32], c;
+	pid_t h, g;
+
+	m = pty_nueva(&n);
+	if (m < 0)
+		return 0;
+	fflush(stdout);
+	h = fork();
+	if (h == 0) {
+		int ok, fd;
+
+		setsid();
+		snprintf(r, sizeof r, "/dev/pts/%d", n);
+		s = open(r, O_RDWR);
+		if (s < 0)
+			_exit(2);
+		ioctl(s, TIOCSCTTY, 0);
+		dup2(s, 0);
+		if (vict_tubo[1] >= 0)
+			close(vict_tubo[1]);
+		if (setgroups(0, NULL) || setresgid(1001, 1001, 1001) || setresuid(1001, 1001, 1001))
+			_exit(3);
+		signal(SIGTTOU, SIG_IGN);
+		if (pipe(a) || pipe(b))
+			_exit(4);
+		g = fork();
+		if (g == 0) {
+			setpgid(0, 0);
+			write(b[1], "l", 1);
+			close(a[1]);
+			while (read(a[0], &c, 1) < 0 && errno == EINTR)
+				;
+			_exit(0);
+		}
+		close(a[0]);
+		close(b[1]);
+		if (g < 0 || read(b[0], &c, 1) != 1)
+			_exit(5);
+		ok = tcsetpgrp(0, g) == 0 && tcgetpgrp(0) == g && tcsetpgrp(0, getpgrp()) == 0;
+		fd = open("/dev/tty", O_RDWR | O_NOCTTY);
+		ok = ok && es_pts(fd, n);
+		close(a[1]);
+		waitpid(g, &est, 0);
+		_exit(ok ? 0 : 1);
+	}
+	est = -1;
+	if (h > 0)
+		waitpid(h, &est, 0);
+	close(m);
+	return h > 0 && WIFEXITED(est) && WEXITSTATUS(est) == 0;
+}
+
+static void seguridad_0151(void)
+{
+	int v = victima() && victima_viva();
+
+	mira(v, "[seguridad] 0.15.1: un intérprete de uid 0 con su terminal (/dev/pts/%d), su sesión y su grupo (%d)", vict_n, (int)vict_pid);
+	mira(en_hijo(1001, s_tty_robo) && victima_viva(), "[seguridad] 0.15.1: 1001 no entra en el grupo del de uid 0 (setpgid, EPERM) ni abre su terminal por /dev/tty");
+	mira(en_hijo(1001, s_pgrp_ajeno) && victima_viva(), "[seguridad] 0.15.1: 1001 no pone delante el grupo del de uid 0 en un /dev/ptmx suyo (TIOCSPGRP, EPERM); el suyo, sí");
+	victima_acaba();
+	mira(tty_de_sshd(), "[seguridad] 0.15.1: la terminal que abre uid 0 y pasa a 1001 (sshd): tcsetpgrp a un grupo suyo, delante y detrás, y /dev/tty la da");
+}
+
 static void seguridad(void)
 {
 	struct timespec t;
@@ -256,6 +444,7 @@ static void seguridad(void)
 	rmdir("/tmp/segu1");
 	mira(en_hijo(1001, s_peercred), "[seguridad] F3: SO_PEERCRED de un socketpair de 1001: uid 1001, gid 1001 y su pid");
 	mira(en_hijo(1001, s_bind) && s_bind_raiz(), "[seguridad] F4: 1001 no liga ni conecta un socket en /casa/anamaria (EACCES; también por «..»); en la suya, sí; uid 0, en cualquiera");
+	seguridad_0151();
 	(void)h;
 	(void)est;
 }

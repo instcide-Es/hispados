@@ -161,8 +161,8 @@ cp "$I13" "$E13/d.img"
 mtype -i "$E13/d.img@@1M" ::boot/grub/grub.cfg > "$E13/g.cfg"; echo "set timeout=9" >> "$E13/g.cfg"
 mcopy -o -i "$E13/d.img@@1M" "$E13/g.cfg" ::boot/grub/grub.cfg
 arr13 "$E13/sb3.txt" "$DI13" "$SB_C" "$SB_V" "" "" 45 $DBG; c2=$?
-if [ $c != 85 ] && hay13 "$E13/sb2.txt" "error: bad signature" && ! hay13 "$E13/sb2.txt" "Hispa-64 0.15 ─ Copyright" \
-   && [ $c2 != 85 ] && hay13 "$E13/sb3.txt" "Enter username:" && ! hay13 "$E13/sb3.txt" "Hispa-64 0.15 ─ Copyright" && ! hay13 "$E13/sb3.txt" "^GRUB: con Secure Boot"; then
+if [ $c != 85 ] && hay13 "$E13/sb2.txt" "error: bad signature" && ! hay13 "$E13/sb2.txt" "Hispa-64 0.15.1 ─ Copyright" \
+   && [ $c2 != 85 ] && hay13 "$E13/sb3.txt" "Enter username:" && ! hay13 "$E13/sb3.txt" "Hispa-64 0.15.1 ─ Copyright" && ! hay13 "$E13/sb3.txt" "^GRUB: con Secure Boot"; then
   ok "[etapa 13] con Secure Boot, un octeto del núcleo cambiado: GRUB no lo carga («bad signature»); con el grub.cfg cambiado, no lo lee y su consola pide usuario (cerrada: superusers sin contraseña)"
 else ko "[etapa 13] lo cambiado no se rechaza como debe (códigos $c y $c2): $(s13 "$E13/sb2.txt" | grep -aE 'error|Copyright' | head -2 | paste -sd '|') || $(s13 "$E13/sb3.txt" | grep -aE 'error|Enter|Copyright' | head -2 | paste -sd '|')"; fi
 # ---- 5. el GRUB sin firmar, el firmado con otra clave, y sin la db propia ----
@@ -175,7 +175,7 @@ arr13 "$E13/sb5.txt" "$DI13" "$SB_C" "$SB_V" "" "" 30 $DBG; c2=$?
 cp "$I13" "$E13/d.img"
 arr13 "$E13/sb6.txt" "$DI13" "$SB_C" "$SB_MS" "" "" 30 $DBG; c3=$?
 if [ $c != 85 ] && [ $c2 != 85 ] && [ $c3 != 85 ] && hay13 "$E13/sb4.txt" "Access Denied" && hay13 "$E13/sb5.txt" "Access Denied" && hay13 "$E13/sb6.txt" "Access Denied" \
-   && ! hay13 "$E13/sb6.txt" "Hispa-64 0.15 ─ Copyright"; then
+   && ! hay13 "$E13/sb6.txt" "Hispa-64 0.15.1 ─ Copyright"; then
   ok "[etapa 13] con Secure Boot, el firmware no arranca el GRUB sin firmar (el de siempre) ni uno firmado con otra clave («Access Denied»); y con las claves de Microsoft solas (OVMF_VARS ms), tampoco el firmado: hay que inscribir la db propia"
 else ko "[etapa 13] el firmware arranca lo que no debe (códigos $c, $c2 y $c3): $(s13 "$E13/sb4.txt" | grep -a BdsDxe | tail -1) || $(s13 "$E13/sb6.txt" | grep -a BdsDxe | tail -1)"; fi
 # ---- 6. sin Secure Boot, igual ----
@@ -237,7 +237,7 @@ if [ $c = 0 ] && hay13 "$E13/a1.txt" "^GRUB: con Secure Boot (lockdown), check_s
    && hay13 "$E13/a1.txt" "^Sistema: instalado en nvme0p3 (/sistema), la copia A$" && hay13 "$E13/a1.txt" "^Línea de órdenes: sistema=[0-9A-F]\{16\} ranura=A sinpruebas sinred" \
    && hay13 "$E13/a1.txt" "^Unidad en memoria: «ADMIN» no está en la lista firmada del núcleo, o no es igual: no se usa$" \
    && hay13 "$E13/a1.txt" "^Unidad en memoria: la lista firmada del núcleo ([0-9]* archivos, SHA-256): [0-9]* bien, 1 fuera$" \
-   && hay13 "$E13/a2.txt" "error: bad signature" && ! hay13 "$E13/a2.txt" "Hispa-64 0.15 ─ Copyright"; then
+   && hay13 "$E13/a2.txt" "error: bad signature" && ! hay13 "$E13/a2.txt" "Hispa-64 0.15.1 ─ Copyright"; then
   ok "[etapa 13] lo instalado arranca solo con Secure Boot (\\EFI\\BOOT\\BOOTX64.EFI firmado, efi.cfg, firmado.cfg, el local.env firmado por el usuario): «$(s13 "$E13/a1.txt" | grep '^Sistema: instalado' | cut -c10-)»; [SB-2] «$(s13 "$E13/a1.txt" | grep '^Unidad en memoria: la lista' | cut -c20-)» (HOLA firmado, puesto encima de ADMIN, fuera); con un octeto cambiado en el núcleo de la copia A, GRUB no lo carga"
 else ko "[etapa 13] lo instalado no arranca con Secure Boot como debe (códigos $c y $c2): $(s13 "$E13/a1.txt" | grep -aE 'error|^GRUB|^Sistema|Línea de órdenes|Access|parado|^Unidad en memoria: (la|«)' | head -6 | paste -sd '|') || $(s13 "$E13/a2.txt" | grep -aE 'error|Copyright' | head -2 | paste -sd '|')"; fi
 # (nada de la clave queda: ni la privada de la snakeoil sin cifrar, ni la carpeta)

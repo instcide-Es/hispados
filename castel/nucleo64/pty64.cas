@@ -762,6 +762,7 @@ módulo Pty64
     ; /dev/tty de un proceso: la terminal virtual de su 0, 1 o 2 (un esclavo),
     ; o la de su sesión. Da el objeto (con un esclavo más), o 0: la consola
     público función abre_tty_de(p: puntero a Proceso, ref obj: nat64): bool
+        variable por_sesión: bool
         variable i: nat32
         variable t: puntero a Pty
         variable b, bt, k: nat64
@@ -773,7 +774,9 @@ módulo Pty64
             si nat64(i) < p.fd_cap y p.fd_clase[i] = F_PTY_E entonces t := pt(p.fd_obj[i]) fin
             i := i + 1
         fin
+        por_sesión := falso
         si t = nulo entonces
+            por_sesión := cierto
             k := 0
             mientras k < MAX_PTY y t = nulo hacer
                 si ptys[k] <> 0 y pt(ptys[k]).sesión <> 0 y pt(ptys[k]).sesión = p.grupo entonces t := pt(ptys[k]) fin
@@ -790,8 +793,10 @@ módulo Pty64
             suelta(dirección(t.cerrojo), b)
             devolver falso                      ; (colgada: la consola)
         fin
-        ; (auditoría 02/12/2026, CRÍTICO) como abre_esclavo: la de otro usuario, no
-        si p.euid <> 0 y p.euid <> t.uid entonces
+        ; (auditoría 02/12/2026, CRÍTICO) la hallada por la sesión: como
+        ; abre_esclavo, la de otro usuario no (salvo que sea su propia sesión).
+        ; La de su 0, 1 o 2 ya la tiene abierta (sshd: de root, con el usuario)
+        si por_sesión y p.euid <> 0 y p.euid <> t.uid y t.sesión <> p.id entonces
             suelta(dirección(t.cerrojo), b)
             devolver falso
         fin
@@ -1255,10 +1260,11 @@ módulo Pty64
             caso 0x5410:                                            ; TIOCSPGRP
                 si no lee_int(p, arg, x) entonces devolver EFAULT fin
                 si ent32(nat32(x)) <= 0 entonces devolver EINVAL fin
-                ; (auditoría 02/12/2026, CRÍTICO) solo un grupo del dueño de la
-                ; terminal: si no, con un /dev/ptmx propio y TIOCSIG se mataba a
-                ; cualquiera
-                si p.euid <> 0 y (p.euid <> t.uid o no grupo_es_de(x, t.uid)) entonces devolver EPERM fin
+                ; (auditoría 02/12/2026, CRÍTICO) solo un grupo propio: si no,
+                ; con un /dev/ptmx propio y TIOCSIG se mataba a cualquiera. (No
+                ; se mira el dueño de la terminal: sshd la abre como root y el
+                ; intérprete del usuario hace el control de trabajos con ella)
+                si p.euid <> 0 y no grupo_es_de(x, p.ruid) entonces devolver EPERM fin
                 b := toma(dirección(t.cerrojo))
                 t.delante := x
                 suelta(dirección(t.cerrojo), b)

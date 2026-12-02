@@ -389,7 +389,7 @@ e4_bien() {   # SALIDA N
   local s=$1 n=$2 v; v=$(serie "$s")
   grep -q "^Programas: syscall y sysret (los números de Linux x86-64), swapgs, una pila del núcleo por hilo$" <<< "$v" \
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$(ls "$T/prog" | wc -l)" ] \
-    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15 x86_64$" <<< "$v" \
+    && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.1 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
     && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
@@ -430,7 +430,7 @@ e7_bien() {   # SALIDA N [avx]
     && grep -q "^MHOLA: hola desde musl (printf); estático$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); dinámico: ld-musl en 0x7f0000000000, el programa en 0x555555554000$" <<< "$v" \
     && grep -q "^MHOLA: hola desde musl (printf); estático de posición libre, en 0x555555554000$" <<< "$v" \
-    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
+    && grep -q "^  libsaludo.so: hola (42)$" <<< "$v" && grep -q "^  uname: Hispa-64 0.15.1 x86_64 (etapa 13 (Wi-Fi, usuarios y Secure Boot))$" <<< "$v" \
     && grep -q "^  procesadores (sched_getaffinity): $n$" <<< "$v" \
     && [ "$(grep -c "^MHOLA: todo bien (" <<< "$v")" = 3 ] && [ "$(grep -c "^MHILOS: todo bien (" <<< "$v")" = 2 ] \
     && [ "$(grep -c "^  8 hilos que suman 2000 veces con un mutex: 16000 (exacto)" <<< "$v")" = 2 ] \
@@ -501,7 +501,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
-if [ $c = 85 ] && hay $S "^Hispa-64 0.15 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
+if [ $c = 85 ] && hay $S "^Hispa-64 0.15.1 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
    && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
@@ -1301,7 +1301,7 @@ con_interprete "$T/e7.txt" "$TECLAS7" -drive file="$T/w7/fat.img",if=none,id=s0,
 v=$(serie "$T/e7.txt")
 HM1=$(TZ=Europe/Madrid date +%H:%M)
 HOY=$(LC_ALL=C TZ=Europe/Madrid date +%-d)
-if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.15, etapa 13 " <<< "$v" \
+if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 (en Hispa-64 0.15.1, etapa 13 " <<< "$v" \
    && grep -q "^ *[0-9.]*  HOLA$" <<< "$v" && grep -q "^         <DIR>  sata0/$" <<< "$v" && grep -q "^  $(ls "$T/prog" | wc -l) archivos (" <<< "$v" \
    && [ "$(grep -c "^hola desde el teclado$" <<< "$v")" = 1 ] && grep -q "^            22  copia.txt$" <<< "$v" \
    && grep -q "^/sata0/prueba> " <<< "$v" \
@@ -1365,7 +1365,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # dos últimos, icudt77l.dat y libstdc++.so.6, se quedaban fuera)
   uefi "$T/uefi.txt" -m 192 -monitor none; c=$?
   S=$(serie "$T/uefi.txt")
-  if [ $c = 85 ] && grep -q "Hispa-64 0.15 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
+  if [ $c = 85 ] && grep -q "Hispa-64 0.15.1 ─ Copyright" <<< "$S" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" \
      && grep -q "^Pantalla: [0-9]* x [0-9]* puntos, 32 bits por punto" <<< "$S" && grep -q "^  consola de [0-9]* x [0-9]* letras" <<< "$S" \
      && grep -q "^  la pantalla, en 0xFFFFC00000000000, con escritura combinada (PAT)$" <<< "$S" \
      && grep -q "^  módulo del cargador: HISPA64.SIM, .*: los nombres de [0-9]* funciones (HISPA64.SIM)$" <<< "$S" \
@@ -2994,7 +2994,7 @@ if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no 
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.15; grubenv actual=A nueva=B probar=1$"; then
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.15.1; grubenv actual=A nueva=B probar=1$"; then
   ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
@@ -3439,6 +3439,30 @@ s13seg=$(grep -c '^  bien: \[seguridad\] ' <<< "$v13"); s13mal=$(grep -c '^  MAL
 if [ "$s13seg" -ge 8 ] && [ "$s13mal" = 0 ] && grep -q '^ADMIN: la orden entera: «MUSUARIOS ids»$' <<< "$v13" && grep -q '^  bien: \[seguridad\] F18: ' <<< "$v13"; then
   ok "[etapa 13] la seguridad (la revisión de Fable), como 1001 y 1002: el teclado y la pantalla (/dev/input/event0, /dev/fb0), EACCES (F1); /dev/energia de escribir, EACCES (F18, la 0.13.2); la hora, EPERM (F8); la memoria compartida con dueño (U2/F2); un enlace llamado ADMIN no da euid 0 (U1); SO_PEERCRED de verdad (F3); los sockets con ruta en la casa de otro, EACCES (F4); ADMIN enseña la orden entera (U3) ($s13seg de $s13seg)"
 else ko "[etapa 13] la seguridad no sale bien ($s13seg bien, $s13mal mal): $(grep -E '\[seguridad\]|^ADMIN: la orden' <<< "$v13" | grep -v '^  bien' | head -5 | paste -sd '|')"; fi
+# [0.15.1] la auditoría del 02/12/2026, CRÍTICOS 2 y 3 (MUSUARIOS ids): la
+# terminal de un intérprete de uid 0, ni por setpgid y /dev/tty ni por
+# TIOCSPGRP en un /dev/ptmx propio; y la de sshd (la abre uid 0 y la usa el
+# usuario) sigue con el control de trabajos
+s0151=$(grep -c '^  bien: \[seguridad\] 0\.15\.1: ' <<< "$v13")
+if [ "$s0151" = 4 ]; then
+  ok "[0.15.1] la terminal de otro: 1001 no entra en el grupo de un intérprete de uid 0 (setpgid, EPERM), no abre su /dev/tty, no lo pone delante con TIOCSPGRP (EPERM) y el de uid 0 sigue vivo; la terminal de sshd (de uid 0, la usa 1001): tcsetpgrp y /dev/tty, bien (4 de 4)"
+else ko "[0.15.1] la terminal de otro no sale bien ($s0151 de 4): $(grep '0\.15\.1' <<< "$v13" | grep -v '^  bien' | head -3 | paste -sd '|')"; fi
+# [0.15.1] la auditoría del 02/12/2026, CRÍTICO 1: UDP a un puerto cerrado con
+# la cabecera de IP más larga (40 octetos de opciones), hecho a mano en el
+# anfitrión (programas/red/opciones_ip.py) y metido por un «-net socket» en el
+# concentrador de la red de usuario: el invitado contesta «puerto
+# inalcanzable» con los 68 octetos y sigue vivo (contesta al eco y acaba bien)
+P151=$(( ${PUERTO9:-17000} + 300 )); rm -f "$T/ip151.txt" "$T/ip151.py.txt"
+printf 'PING -c 60 -i 500 10.0.2.2\n' > "$T/IP151.PRB"; cp "$T/IP151.PRB" "$T/RED.PRB"
+python3 -I "$AQUI/programas/red/opciones_ip.py" "$((P151 + 1))" "$P151" 150 > "$T/ip151.py.txt" 2>&1 & ipy=$!
+m151="$T/RED.PRB"; for f in "$T"/prog/PING; do m151="$m151,$f"; done
+timeout 200 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m151" -append "apagar sinmusl" -display none -serial file:"$T/ip151.txt" \
+  -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 \
+  -net nic,model=e1000,macaddr=52:54:00:12:34:56 -net user -net socket,udp=127.0.0.1:$P151,localaddr=127.0.0.1:$((P151 + 1)) > /dev/null 2>&1; c151=$?
+wait $ipy 2> /dev/null; rm -f "$T/RED.PRB"
+if grep -q '^OPCIONES_IP: bien' "$T/ip151.py.txt" && [ "$c151" = 85 ] && hay "$T/ip151.txt" "Programa «PING -c 60 -i 500 10.0.2.2»: acaba"; then
+  ok "[0.15.1] UDP con 40 octetos de opciones de IP a un puerto cerrado: $(sed 's/^OPCIONES_IP: bien (//; s/)$//' "$T/ip151.py.txt"); el núcleo sigue y acaba bien (código $c151)"
+else ko "[0.15.1] UDP con opciones de IP a un puerto cerrado (código $c151): $(tail -1 "$T/ip151.py.txt"); $(serie "$T/ip151.txt" | grep -aE 'MAL|xcepci|PING' | head -3 | paste -sd '|')"; fi
 # 5. ADMIN con la contraseña mala: nada; INSTALAR sin ser administrador (la 600) y con ADMIN
 if hay $S "^ADMIN: contraseña mala (de anamaria): no se hace nada$" && hay $S "^ADMIN: la contraseña no es esa: no se ha hecho nada.$" \
    && [ "$(grep -c '^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$' <<< "$v13")" = 2 ] \

@@ -11377,3 +11377,39 @@ con `haz-imagen-web.sh` desde la misma salida: `hispa64-web.iso`, 42,8 MB.
   en VirtualBox (su HPET es de 32 bits con PIIX3: ahí no se afina).
 - Lo de la sección 53 que no se ha tocado: `O_NONBLOCK` por descriptor, el
   plazo que se repite desde cero.
+
+## 56. Hispa-64 0.15.1 (02/12/2026): de seguridad
+
+La 0.15.1 (rama `hispa64-0151`, sobre la 0.15 publicada, 2af038f8) solo
+arregla tres fallos graves que encontró la auditoría del 02/12/2026. Los tres
+estaban ya en la **0.14 y la 0.15**: conviene actualizar.
+
+| | Dónde | Lo que pasaba | Lo arreglado |
+|---|---|---|---|
+| 1 | la red (`ip64.cas`, «puerto inalcanzable») | un paquete UDP con opciones de IP a un puerto cerrado, llegado de la red, escribía unos octetos de más en la pila del núcleo | el sitio de la respuesta cabe la cabecera de IP más larga (60) y los 8 de después |
+| 2 | los grupos de procesos y `/dev/tty` (`sistema.cas`, `pty64.cas`) | un usuario podía entrar en el grupo de un proceso de otro y, con él, abrir su terminal | `setpgid`, solo a un grupo cuyos procesos sean todos del mismo usuario real (root, a cualquiera); `/dev/tty` hallada por la sesión, solo la del propio usuario |
+| 3 | las terminales virtuales (`pty64.cas`, `TIOCSPGRP`) | con una terminal propia se podía poner delante el grupo de otro usuario y mandarle señales | `TIOCSPGRP`, solo un grupo propio (`Procesos.grupo_es_de`) |
+
+Se mira el usuario **real** (como `kill` en Linux): un programa elevado
+(`ADMIN`) lanzado por un usuario sigue siendo suyo, y su terminal lo pone
+delante y lo para con Ctrl+C. No se mira el dueño de la terminal: `sshd` la
+abre como root y el intérprete del usuario hace con ella el control de
+trabajos (Ctrl+C, Ctrl+Z, `fg`/`bg`); por lo mismo, `/dev/tty` sigue dando la
+terminal de los descriptores 0, 1 o 2 aunque sea de root. (El arreglo
+primero miraba también el uid efectivo y el dueño de la terminal: eso rompía
+el control de trabajos por SSH y con `ADMIN`; se cambió antes de publicar.)
+
+**Las pruebas nuevas** (fallan con la 0.15 y pasan con la 0.15.1):
+
+- `pruebas.sh`, «[0.15.1] UDP con 40 octetos de opciones de IP»:
+  `programas/red/opciones_ip.py` hace las tramas en el anfitrión y las mete
+  por un `-net socket` en el concentrador de la red de usuario de QEMU; el
+  invitado tiene que contestar «puerto inalcanzable» con los 68 octetos y
+  seguir vivo (contesta al eco y acaba bien).
+- `MUSUARIOS ids`, cuatro «[seguridad] 0.15.1»: un intérprete de uid 0 con su
+  terminal; 1001 no entra en su grupo ni abre su `/dev/tty`, ni lo pone
+  delante en un `/dev/ptmx` suyo (EPERM), y el de uid 0 sigue vivo; y la
+  terminal de `sshd` (de uid 0, usada por 1001) con `tcsetpgrp` y `/dev/tty`.
+
+La versión, 0.15.1 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
+`pruebas.sh`, `firma/pruebas13.sh`).
