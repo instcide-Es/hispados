@@ -36,6 +36,8 @@ int mod_tecla(int r, uint8_t mods, uint8_t uso);	/* pulsa (uso 0: suelta todo); 
 int mod_mueve(int r, int dx, int dy, int botones, int rueda);
 int mod_mando(int r, uint16_t botones, int cruceta, uint16_t lx, uint16_t ly);	/* (Bluetooth-4) el informe 3Fh de Switch */
 void mod_mando_sdp(int r, int modo);			/* (Bluetooth-4) 1: SDP vacío; 2: un registro que no se deja recorrer, con su 0206h */
+void mod_suplanta(int r);				/* (auditoría) su dirección llama por BR/EDR */
+extern int mod_n_acepta, mod_n_rechaza;	/* (auditoría) Accept/Reject_Connection */
 void mod_despierta(int r);				/* (encendido) se conecta él solo, como al pulsar una tecla */
 void mod_apaga(int r);					/* se apaga (o se va lejos) */
 int mod_conectado(int r);

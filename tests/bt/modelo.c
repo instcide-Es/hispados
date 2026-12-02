@@ -1357,11 +1357,13 @@ static void orden(const u8 *d, int n, int por_granel)
 			fallo("Create_Connection a nadie", 0);
 		return;
 	case 0x0409:
+		mod_n_acepta++;
 		cs(op, 0);
 		if ((r = por_dir(p)))
 			conn_complete(r, 0);
 		return;
 	case 0x040A:
+		mod_n_rechaza++;
 		cs(op, 0);
 		if ((r = por_dir(p))) {
 			o[0] = p[6];
@@ -1708,6 +1710,18 @@ int mod_conectado(int r) { return rem[r].conectado && rem[r].cifrado; }
 int mod_protocolo(int r) { return rem[r].conectado ? rem[r].protocolo : -1; }
 int mod_emparejado(int r) { return rem[r].con_clave; }
 void mod_apaga(int r) { rem[r].encendido = 0; }
+
+/* (auditoría 02/12/2026) alguien con la dirección del aparato i (uno BLE)
+ * llama por BR/EDR, como un teclado: Connection Request */
+int mod_n_acepta, mod_n_rechaza;
+void mod_suplanta(int i)
+{
+	u8 o[10];
+
+	memcpy(o, rem[i].dir, 6);
+	o[6] = 0x40, o[7] = 0x25, o[8] = 0x00, o[9] = 1;	/* clase: teclado; enlace ACL */
+	ev(0x04, o, 10);
+}
 
 void mod_despierta(int i)
 {

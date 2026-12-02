@@ -800,11 +800,16 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 		a->estado = A_CIFRANDO;
 		return;
 	case 0x06:		/* Encryption Information: su LTK */
+		/* (auditoría 02/12/2026) solo en el reparto de claves (paso 5: ya
+		 * cifrado con la STK); antes, un aparato se saltaba la confirmación
+		 * y el código, y quedaba emparejado con una LTK suya */
+		if (smp.paso != 5 || !a->cifrado)
+			return;
 		if (n >= 17)
 			memcpy(a->le_ltk, d + 1, 16);
 		return;
 	case 0x07:		/* Master Identification: su EDIV y su Rand: emparejado */
-		if (n < 11)
+		if (n < 11 || smp.paso != 5 || !a->cifrado)
 			return;
 		a->le_ediv = le16(d + 1);
 		memcpy(a->le_rand, d + 3, 8);
