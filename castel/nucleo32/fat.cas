@@ -1966,18 +1966,23 @@ módulo Fat
             ; la entrada nueva, con todo lo de la vieja (el tamaño, el
             ; cluster, las fechas, los atributos) y el nombre nuevo
             copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
-            ig_de := NINGUNO
-            ig_hasta := 0
-            si misma entonces
+            ; (auditoría 02/12/2026) primero, la nueva en sitio libre, sin tocar
+            ; la vieja: si falla al escribir, la vieja sigue entera (antes, en
+            ; la misma carpeta, los trozos nuevos iban encima de la vieja y un
+            ; fallo perdía el archivo). Solo si no hay sitio, o si el nombre
+            ; corto es el de la vieja, encima de ella
+            r := crea_entrada(d2, h2, NINGUNO, 0)
+            si r = 0 entonces
+                tacha(d, h.lfn, h.pos)
+            sino si misma y (r = DISCO_LLENO o r = YA_EXISTE) y no fallo entonces
+                copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
                 ig_de := h.lfn
                 ig_hasta := h.pos
-            fin
-            r := crea_entrada(d2, h2, ig_de, ig_hasta)
-            si r = 0 entonces
+                r := crea_entrada(d2, h2, ig_de, ig_hasta)
                 ; la vieja, fuera (menos lo que ha pasado a ser de la nueva)
-                si misma entonces tacha_menos(d, h.lfn, h.pos, h2.lfn, h2.pos) sino tacha(d, h.lfn, h.pos) fin
-                si no misma y h.c.atributos yb CARPETA <> 0 entonces pon_puntos(cluster_de(h.c), d2) fin
+                si r = 0 entonces tacha_menos(d, h.lfn, h.pos, h2.lfn, h2.pos) fin
             fin
+            si r = 0 y no misma y h.c.atributos yb CARPETA <> 0 entonces pon_puntos(cluster_de(h.c), d2) fin
             asienta(cierto)
             si r = 0 y fallo entonces r := MAL fin
         fin
