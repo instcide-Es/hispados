@@ -5909,6 +5909,15 @@ de arriba fue de una pasada sin root: sin root ni grub-install no se prueba
 la memoria USB con GRUB (7 comprobaciones: los 49 módulos, el menú, usb.sh,
 el escritorio en ese modo, el Bloc desde su menú, 1024 x 600...); con sudo,
 como en la batería, son 280.
+Después llegó `seg-pentium-0818-wifi` (4790823f: WIFI.BIN mira si hay
+cuentas por la lista de \HISPA; con cuentas, el firmware solo de
+C:\HISPA\FIRMWARE: quien lo tenga en C:\FIRMWARE debe copiarlo antes de
+«Actualizar todo»). La batería encontró además: la prueba de LISTA de las
+partes 06 y 07 había perdido al juntar lo de tailscal con dos cifras
+(56267340), y con HISPA.INI y **sin cuentas** la ventana se ponía en modo
+administrador tras instalar y su franja descolocaba las partes programas y
+cortes: ahora sin cuentas no hay ni modo ni franja (eaa4bf9f, no hay
+contraseña que recordar).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
