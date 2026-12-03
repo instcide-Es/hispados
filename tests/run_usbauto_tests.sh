@@ -9,8 +9,8 @@
 #             sin opciones toma el USB él solo; teclado (al búfer de la BIOS)
 #             y ratón (HSPRATON, MOUSETST) USB en el xHCI
 #   ehci      lo mismo con un EHCI
-#   descr     sin8042 con un HSPUSB que lee el ratón según su descriptor
-#             (HR_FORZAR), no con los informes de arranque
+#   descr     sin8042 con /INFO: el ratón se lee según su descriptor, en el
+#             protocolo de informes ([RATON-UHCI]: siempre que lo tiene)
 #   arranque  arranque de la imagen USB (CONFIG.SYS «Normal», HSPUSB sin
 #             opciones) en un PC sin 8042: toma también la memoria de
 #             arranque (como /U), y el ratón y el teclado USB van
@@ -117,6 +117,7 @@ if quiere raton; then
   check "Tableta: no es un raton (sin X e Y relativas)"
   check "Raton 16 bits: id=-1 x=8/16 y=24/16 botones=0,1,2 rueda=-1/"
   check "  b=4 dx=300 dy=-100 r=0"
+  check "Raton 5 botones: id=-1 x=8/8 y=16/8 botones=0,1,2 rueda=24/8"   # [RATON-UHCI] 367B:1919
   fin
 fi
 
@@ -156,10 +157,10 @@ if quiere ehci; then
   fin
 fi
 if quiere descr; then
-  caso "sin 8042, ratón según su descriptor" "/INFO" "-DHR_FORZAR"
+  caso "sin 8042, ratón según su descriptor" "/INFO"
   ESPERA=24 qemu g_usbauto 75 -machine pc,i8042=off -device qemu-xhci,id=hc \
       -device usb-kbd,bus=hc.0 -device usb-mouse,bus=hc.0
-  check "Ratón: informes según su descriptor (no de arranque); identificador 0"
+  check "Ratón: informes según su descriptor (protocolo de informes); identificador 0"
   c_usbauto "xHCI 1B36:000D"
   fin
 fi

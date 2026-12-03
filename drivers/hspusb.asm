@@ -99,10 +99,11 @@
 ;  por el xHCI se le pasan (XUSB2PR, USB3_PSSEN; intel_routes); lo que solo
 ;  llega a un EHCI (el teclado y el panel de un MacBook) va por él, detrás
 ;  de su concentrador interno, con transacciones partidas.
-;  [USB-RATON] Un ratón que no confirma el protocolo de arranque
-;  (GET_PROTOCOL), o que dice ser de ratón sin la subclase de arranque, se
-;  lee según su descriptor de informe (lib/hidraton.inc): X e Y relativas y
-;  los botones 1-3, con su identificador de informe.
+;  [USB-RATON] [RATON-UHCI] Los ratones se leen según su descriptor de
+;  informe (lib/hidraton.inc: X e Y relativas, los botones 1-3 y la rueda,
+;  con su identificador de informe), en el protocolo de informes, como en
+;  Windows y Linux; solo si no lo tienen, o no se entiende, con el de
+;  arranque (ver m_layout).
 ;  [USB-BT] Los receptores de Bluetooth en modo «HID proxy» (los de Apple y
 ;  Broadcom) se dejan para el final: solo se usan si no hay otro teclado o
 ;  ratón (proxy_retry).
@@ -2947,6 +2948,19 @@ mouse_rep1:
         add bx, PIPE_BUF
         call zone
         mov si, bx
+        ; [RATON-UHCI] lo que no ha llegado en este informe, a cero (no lo del
+        ; anterior); uno vacío (0 bytes) no es un informe
+        cmp word [cs:ip_got], 0
+        je .r
+        mov cx, 64
+        sub cx, [cs:ip_got]         ; los que faltan
+        jbe .zd
+        lea di, [si+64]
+.z:
+        dec di
+        mov byte [cs:di], 0
+        loop .z
+.zd:
         cmp byte [cs:hr_on], 0
         je .boot
         ; [USB-RATON] informes «de informe»: según su descriptor
@@ -5387,8 +5401,6 @@ role_hid:
 .m1:
         cmp byte [want_m], 0
         je .m2
-        movzx eax, byte [pm_if]
-        call set_boot
         cmp byte [mp], 1
         je .ml
         call hr_swap                ; [USB-DOS] el segundo ratón: su mapa, en hr2
@@ -5495,32 +5507,23 @@ role_hid:
         call pipe_ready
         mov byte [ip_on+bx], 1
         ret
-; [USB-RATON] el ratón (interfaz pm_if): ¿da los informes de arranque que
-; se le acaban de pedir? GET_PROTOCOL = 0, sí. Si no lo dice, o no es de
-; arranque, se leen sus informes según su descriptor de informe (hr_parse),
-; si en él están X e Y relativas; si no, como los de arranque.
+; [RATON-UHCI] el ratón (interfaz pm_if): como hacen Windows y Linux, si su
+; descriptor de informe dice dónde van X e Y relativas (hr_parse), se le
+; pide el protocolo de informes (SET_PROTOCOL 1) y cada informe se lee según
+; ese mapa. Solo si no hay descriptor, o no se entiende, se le pide el de
+; arranque (botones, X e Y en los bytes 0, 1 y 2). Antes era al revés (el de
+; arranque y, si GET_PROTOCOL no lo confirmaba, el descriptor), y hay
+; receptores baratos que contestan 0 (arranque) a GET_PROTOCOL sin hacer
+; caso de SET_PROTOCOL: siguen mandando su informe, p. ej. con 16 botones
+; (dos bytes) delante de X e Y, y leído como de arranque X era el segundo
+; byte de los botones (siempre 0) y la Y de HSPUSB era la X del ratón: la
+; flecha solo se movía en vertical (HP OmniBook 4100, 03/12). Con el
+; protocolo de informes da igual lo que conteste: es el que lleva el
+; aparato desde el reinicio y el que más se usa (y se prueba) en todos.
 m_layout:
         mov byte [hr_on], 0
-%ifndef HR_FORZAR
-        cmp byte [pm_boot], 0
-        je .desc
-        mov dword [ctl_setup], 0x000003A1
-        movzx eax, byte [pm_if]
-        or eax, 0x00010000
-        mov [ctl_setup+4], eax
-        mov bx, DESC
-        call zone
-        mov byte [cs:bx], 0xFF
-        call control
-        jc .desc
-        mov bx, DESC
-        call zone
-        cmp byte [cs:bx], 0
-        je .r                       ; de arranque: bytes 0, 1 y 2
-.desc:
-%endif
         mov cx, [pm_rlen]
-        jcxz .r
+        jcxz .boot
         cmp cx, 1024
         jbe .l1
         mov cx, 1024
@@ -5540,13 +5543,15 @@ m_layout:
         call control
         mov word [ctl_buf], DESC
         pop cx
-        jc .r
+        jc .boot
         mov bx, [data_rel]
         call zone
         mov si, bx
         call hr_parse
-        jc .r
+        jc .boot
         mov byte [hr_on], 1
+        movzx eax, byte [pm_if]
+        call set_report
         cmp byte [opt_info], 0
         je .r
         mov si, msg_hron
@@ -5556,7 +5561,10 @@ m_layout:
         call crlf
 .r:
         ret
-msg_hron    db "Ratón: informes según su descriptor (no de arranque); identificador ", 0
+.boot:
+        movzx eax, byte [pm_if]
+        jmp set_boot
+msg_hron    db "Ratón: informes según su descriptor (protocolo de informes); identificador ", 0
 
 cap_len:
         cmp cx, 64
@@ -5565,12 +5573,17 @@ cap_len:
 .r:
         ret
 
-; SET_PROTOCOL (arranque) y SET_IDLE (0) a la interfaz EAX; los errores no
-; importan (hay dispositivos que no admiten SET_IDLE)
+; SET_PROTOCOL (set_boot: el de arranque; set_report: el de informes) y
+; SET_IDLE (0) a la interfaz EAX; los errores no importan (hay dispositivos
+; que no admiten SET_IDLE, y los que no son de arranque, SET_PROTOCOL)
 set_boot:
         push eax
-        shl eax, 0
         mov dword [ctl_setup], 0x00000B21
+        jmp set_proto
+set_report:
+        push eax
+        mov dword [ctl_setup], 0x00010B21
+set_proto:
         mov [ctl_setup+4], eax
         call control
         pop eax

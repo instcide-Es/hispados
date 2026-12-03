@@ -112,13 +112,22 @@ reserva.
 
 ## Paneles y ratones que no dan informes de arranque
 
-`[USB-RATON]` Un ratón de arranque (03/01/02) da, tras SET_PROTOCOL
-(arranque), botones, X e Y en los bytes 0-2. Tras pedírselo, HSPUSB lo
-comprueba con GET_PROTOCOL; si no lo confirma, o la interfaz dice ser de
-ratón (protocolo 2) sin la subclase de arranque, se lee su descriptor de
-informe y se usa lo que diga (`lib/hidraton.inc`: X e Y relativas y botones
-1-3 en el mismo informe, con su identificador de informe; la lectura de cada
-informe, en `lib/hidratx.inc`, residente). Sin esto, el identificador de
+`[USB-RATON]` `[RATON-UHCI]` Como en Windows y Linux, a un ratón se le lee
+primero su descriptor de informe y, si se entiende (`lib/hidraton.inc`: X e
+Y relativas y botones 1-3 en el mismo informe, con su identificador de
+informe, y la rueda), se le pide el protocolo de informes (SET_PROTOCOL 1)
+y cada informe se lee según ese mapa (`lib/hidratx.inc`, residente). Solo si
+no tiene descriptor, o no se entiende, se le pide el de arranque (botones, X
+e Y en los bytes 0-2). Hasta la 0.9.35 era al revés: el de arranque y, si
+GET_PROTOCOL no lo confirmaba, el descriptor. Pero hay receptores baratos
+que contestan 0 (arranque) a GET_PROTOCOL sin hacer caso de SET_PROTOCOL y
+siguen mandando su informe; con 16 botones (dos bytes) delante de X e Y,
+leído como de arranque, la X era el segundo byte de los botones (siempre 0)
+y la Y, la X del ratón: en el HP OmniBook 4100 la flecha solo se movía en
+vertical. Además, lo que no llega en un informe se pone a cero (no se lee
+lo del anterior) y uno de 0 bytes no cuenta. Prueba:
+`tests/run_usbraton_tests.sh` (UHCI de PIIX4 y `tests/tools/usbmando.py`
+haciendo de ratón 367B:1919 y de ese receptor, `raton16`). Sin esto, el identificador de
 informe que llevan delante algunos paneles saldría como el botón izquierdo
 siempre pulsado. Lo absoluto (tabletas) no vale. `RATONTST` lo prueba con
 varios descriptores.
@@ -141,10 +150,9 @@ de CuteMouse: suceso 80h y BH con los pasos; [VENTANAS.md](VENTANAS.md)):
   4.º también en el protocolo de arranque (es lo que lee, por ejemplo, el
   `usbmouse` de Linux; el `usb-mouse` de QEMU también). HSPUSB ya pedía 4
   bytes al ratón (`ip_len`); ahora lee el 4.º como la rueda y lo pone a
-  cero al leerlo, así que un ratón que solo manda 3 no da pasos falsos. Se
-  ha elegido esto y no pasar todos los ratones al protocolo de informe
-  porque no cambia nada para los que ya funcionan (los que no confirman el
-  de arranque ya van por su descriptor).
+  cero al leerlo, así que un ratón que solo manda 3 no da pasos falsos.
+  Desde `[RATON-UHCI]` solo se usa con los ratones sin descriptor de
+  informe que se entienda: los demás van todos por el protocolo de informes.
 - **Informes según su descriptor** (`[USB-RATON]`, `lib/hidraton.inc`): se
   busca también la rueda (página 1, uso 38h, relativa) en el informe del
   movimiento y `hr_extract` la da en BH. Así vale para los paneles y
@@ -504,7 +512,7 @@ memoria y cede) y `sinlista` (`-DFL_FIN_FALLA`).
 `tests/run_usbauto_tests.sh build/hispados.img [modo]`: RATONTST (el
 descriptor de informe de los ratones), PC sin 8042 con xHCI y con EHCI
 (HSPUSB sin opciones toma el USB; teclado al búfer de la BIOS, ratón con
-HSPRATON y MOUSETST), el ratón leído según su descriptor (`-DHR_FORZAR`),
+HSPRATON y MOUSETST), el ratón leído según su descriptor (`descr`, con /INFO),
 arranque de la imagen USB sin 8042 (toma también la memoria de arranque),
 con 8042 y ratón PS/2 (no se toca nada), con 8042 sin ratón (`-DSIN_PS2=1`),
 el traspaso de puertos de Intel (`-DINTEL_FAKE`: QEMU no tiene esos

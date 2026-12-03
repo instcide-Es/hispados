@@ -10,8 +10,11 @@ interrupción, informes).
 
 uso: usbmando.py SOCKET PERFIL orden...
   PERFIL: ds4, dsense, luna, stadia, swpro (HID, con el descriptor de informe
-          real de tests/mandos/descriptores.json), x360 (tipo Xbox 360) o ptp
-          (un touchpad de precisión, como el de la base de la Acer One 10)
+          real de tests/mandos/descriptores.json), x360 (tipo Xbox 360), ptp
+          (un touchpad de precisión, como el de la base de la Acer One 10) o
+          raton (el ratón de 5 botones 367B:1919, de baja velocidad) o
+          raton16 (un receptor de 16 botones que dice estar en el protocolo
+          de arranque y no lo está)
   rep HEX        manda un informe (bytes en hexadecimal)
   wait SEGUNDOS
   espera TEXTO   espera a que TEXTO salga (otra vez) en el registro de la
@@ -83,6 +86,41 @@ def perfil(nombre):
         dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x06CB, 0x2968, 0x100, 0, 0, 0, 1)
         return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
                 'ifs': [(1, 3, 1, 2)], 'eps': [(0x81, 8, 1, 16)]}
+    if nombre == 'raton':
+        # [RATON-UHCI] el ratón de 5 botones 367B:1919 (el de la Acer One 10 y
+        # el HP OmniBook 4100): de baja velocidad (USBMANDO_VEL=0), interfaz
+        # 03/01/02, sin identificador de informe; 5 botones, relleno, X e Y de
+        # 8 bits y la rueda. GET_PROTOCOL: USBMANDO_PROTO (sin ella, STALL)
+        rd = bytes.fromhex(
+            '05010902A1010901A1000509190129051500250195057501810295017503810105010930'
+            '09311581257F75089502810609381581257F750895018106C0C0')
+        assert len(rd) == 62, len(rd)
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0xA0, 50)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, 1, 2, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        mps = int(os.environ.get('USBMANDO_MPS', '4'))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, mps, 10)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x110, 0, 0, 0, 8, 0x367B, 0x1919, 0x100, 1, 2, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
+                'ifs': [(0, 3, 1, 2)], 'eps': [(0x81, 10, 0, mps)]}
+    if nombre == 'raton16':
+        # [RATON-UHCI] un receptor inalámbrico que miente: interfaz 03/01/02,
+        # 16 botones (dos bytes) delante de X e Y de 16 bits y la rueda; a
+        # GET_PROTOCOL contesta 0 (arranque), pero no hace caso de
+        # SET_PROTOCOL y manda siempre su informe (7 bytes, el de su
+        # descriptor). Leído como de arranque, X sería el segundo byte de los
+        # botones y la Y la X del ratón (lo del HP OmniBook 4100)
+        rd = bytes.fromhex(
+            '05010902A1010901A10005091901291015002501951075018102'
+            '050116018026FF7F751095020930093181061581257F750895010938'
+            '8106C0C0')
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0xA0, 50)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, 1, 2, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 8, 1)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x110, 0, 0, 0, 8, 0x1D57, 0xFA60, 0x100, 1, 2, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81, 'proto': 0,
+                'ifs': [(0, 3, 1, 2)], 'eps': [(0x81, 1, 0, 8)]}
     datos = json.load(open(os.path.join(AQUI, '..', 'mandos', 'descriptores.json')))
     rd = bytes.fromhex(datos[nombre]['informe'])
     ids = {'ds4': (0x054C, 0x09CC), 'dsense': (0x054C, 0x0CE6), 'swpro': (0x057E, 0x2009),
@@ -169,6 +207,8 @@ class Mando:
             out = b'\0\0'
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
+        elif rt == 0xA1 and req == 0x03 and (os.environ.get('USBMANDO_PROTO') or 'proto' in self.p):
+            out = bytes([int(os.environ.get('USBMANDO_PROTO', self.p.get('proto', 0)))])   # GET_PROTOCOL
         elif rt == 0xA1 and req == 0x01 and val == 0x0308:   # (ptp) GET_REPORT de la característica 8
             out = bytes([8, 0x05])          # 5 dedos como mucho; clickpad
         self.log.append('control %02x %02x %04x %04x %d -> %s' % (rt, req, val, idx, ln,
