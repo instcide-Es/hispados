@@ -1074,6 +1074,7 @@ módulo Procesos
     función fds_copia(q: puntero a Proceso, p: puntero a Proceso): bool
         variable cap, rc, b: nat64
         variable i: nat32
+        variable bien: bool
         rc := p.reg_cap
         si no fds_nuevas(q) entonces devolver falso fin
         ; (las tablas del hijo, sin el cerrojo: poner páginas avisa a los
@@ -1107,7 +1108,18 @@ módulo Procesos
             i := i + 1
         fin
         suelta(dirección(p.fd_cerrojo), b)
-        copia_regiones(q, p)
+        ; (auditoría 02/12/2026, MEDIO) con el mutex de la memoria del padre,
+        ; como pide copia_regiones: vfork/posix_spawn (presta) se quedan con
+        ; esta copia, y un mmap de otro hilo a la vez dejaba n_reg > reg_cap
+        ; (un fallo de página del núcleo). Y si no se puede, no se sigue
+        cierra_mem(p)
+        bien := copia_regiones(q, p)
+        abre_mem(p)
+        si no bien entonces
+            fds_deja(q, p)
+            fds_suelta(q)
+            devolver falso
+        fin
         devolver cierto
     fin
 
