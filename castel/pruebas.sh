@@ -5882,6 +5882,28 @@ módulo UFalso
 fin UFalso.
 CAS
 python3 -I $AQUI/ccastel.py $X/ufalso.cas -o $X/ufalso.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/ufalso.asm -o $X/FALSO.BIN || hechos=0
+# (auditoría 02/12/2026) un programa de dentro de la Consola que teclea en su
+# terminal (la 37/2, como TIOCSTI): solo puede el dueño (la Consola)
+cat > $X/uteclea.cas <<'CAS'
+módulo UTeclea
+    modelo usuario
+    importar Llamadas
+    función sc(n: nat32, a: nat32, b: nat32, c: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a}
+            mov ecx, {b}
+            mov edx, {c}
+            int 0x80
+        fin
+    fin
+    función principal(): byte
+        sc(37, 2, nat32('z'), 0)
+        devolver 0
+    fin
+fin UTeclea.
+CAS
+python3 -I $AQUI/ccastel.py $X/uteclea.cas -o $X/uteclea.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/uteclea.asm -o $X/TECLEA.BIN || hechos=0
 # el disco «de arranque» (los programas en la raíz: disco.sh, con la red y SSH)
 $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 || hechos=0
 # un paquete de prueba (NOTA: \HISPA\NOTA.TXT) en una memoria USB con su catálogo firmado
@@ -5952,7 +5974,8 @@ if [ $hechos = 1 ]; then
   else ko "el disco no queda como tiene que quedar:"; mdir -/ -b -i $X/s1.img :: 2> /dev/null | head -20 | sed 's/^/        /'; fi
   # 2. con el escritorio: ADMIN en la Consola saca la pregunta del núcleo (una ventanita suya, no del programa)
   cp $X/vivo.img $X/e.img
-  CAPTURAS=$X ESCRIBE=1 DISCO=$X/e.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" "md \\hispa" ":pausa 1" \
+  mcopy -i $X/e.img $X/TECLEA.BIN ::TECLEA.BIN
+  CAPTURAS=$X ESCRIBE=1 DISCO=$X/e.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" "\\teclea" ":pausa 2" ":tecla ret" "md \\hispa" ":pausa 1" \
     "echo x > \\panel.bin" "echo x > \\horared.bin" "echo x > \\reproduc.bin" ":pausa 1" \
     "admin" ":pausa 2" ":captura ad1" ":tecla down" ":tecla ret" ":pausa 1" "md \\hispa" ":pausa 1" ":captura ad2" \
     "admin no" ":doble 60 40" ":pausa 3" ":tecla f4" ":escribe C:\\HISPA" ":tecla ret" ":pausa 2" ":captura ad3" > $X/e.sal 2>&1
@@ -5962,6 +5985,8 @@ if [ $hechos = 1 ]; then
   miracap "con el escritorio, ADMIN saca la pregunta del núcleo en medio de la pantalla: quién lo pide, para qué, «Sí, dárselo» y «No»" ad1 \
     texto 200 220 320 260 "ORDENES.BIN pide el modo administrador" texto 200 280 320 320 "Sí, dárselo" texto 200 300 320 340 "No"
   mira "elegido «Sí», ORDENES (en la Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
+  mira "(auditoría 02/12/2026) un programa de dentro de la Consola no teclea en su terminal (la 37/2, como TIOCSTI): solo la Consola, que es la dueña" \
+    "^permisos: acceso denegado a teclear en un terminal que no es suyo (TECLEA.BIN, la tarea [0-9]*)$"
   mira "(auditoría 02/12/2026) en la memoria de arranque, sin el modo administrador, ni \\PANEL.BIN, ni \\HORARED.BIN, ni \\REPRODUC.BIN (darían su sello: el Panel, poner la hora...)" \
     "permisos: acceso denegado a .*[Pp][Aa][Nn][Ee][Ll]\.[Bb][Ii][Nn] para escribir" "permisos: acceso denegado a .*[Hh][Oo][Rr][Aa][Rr][Ee][Dd]\.[Bb][Ii][Nn] para escribir" \
     "permisos: acceso denegado a .*[Rr][Ee][Pp][Rr][Oo][Dd][Uu][Cc]\.[Bb][Ii][Nn] para escribir"

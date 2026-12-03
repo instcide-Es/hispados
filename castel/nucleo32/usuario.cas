@@ -3286,13 +3286,25 @@ módulo Usuario
                         si r = 0 entonces devolver SIN_MEMORIA fin
                         devolver r
                     caso 1:
+                        si no es_dueño(actual.terminal) entonces devolver NO_VALE fin     ; (auditoría 02/12/2026)
                         si no puede(b, c, cierto) entonces devolver NO_VALE fin
                         devolver leer_salida(actual.terminal, puntero(b), c)
                     caso 2:
+                        ; (auditoría 02/12/2026, MEDIO) solo el dueño (la Consola, SSHD):
+                        ; antes, un programa de dentro tecleaba en el intérprete (como
+                        ; TIOCSTI), también si estaba en modo administrador
+                        si no es_dueño(actual.terminal) entonces
+                            imprimir2("permisos: acceso denegado a teclear en un terminal que no es suyo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                            devolver DENEGADO
+                        fin
                         ; (1 si no ha cabido: el tubo de las teclas está lleno)
                         si teclear(actual.terminal, b) entonces devolver 0 fin
                         devolver 1
                     caso 3:
+                        si no es_dueño(actual.terminal) entonces     ; (y no corta a los demás)
+                            imprimir2("permisos: acceso denegado a cortar un terminal que no es suyo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                            devolver DENEGADO
+                        fin
                         cortar_terminal(actual.terminal)
                         devolver 0
                 fin
