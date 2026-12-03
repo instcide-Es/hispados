@@ -13766,6 +13766,48 @@ delante y hacia atrás, en la RAM y leerla (la mejor de tres, en el TSC);
 `pantalla=uc` la pone sin caché a la fuerza y `componer=antes` copia como
 hasta la 0.8.16 (`pantalla=wb`: lo que digan los MTRR).
 
+### Componer rápido de verdad (rama componer-rapido, para la 0.8.18)
+
+La medida de Carlos en el Acer One 10 con la 0.8.17 (Hispa-System, F9):
+a pantalla completa (1024 x 768 en 1280 x 800) 7 img/s, de ellos **103-123
+ms en componer**; en ventana x2, 30-37 ms. Unos 40 MB/s: la pantalla seguía
+**sin caché**, y el registro decía «WC por la PAT». La causa, un nombre
+repetido: `combina.cas` dejaba en `Combina.bits_pantalla` los bits de las
+páginas (8, el PWT: la entrada 1 de la PAT, la WC), pero `video.cas` tiene su
+propio `bits_pantalla` (los bits por punto: 0 al poner el modo, luego 32) y
+el compilador da siempre lo del propio módulo antes que lo importado. Así
+que las páginas de la pantalla iban con la entrada 0 de la PAT (WB) y
+mandaba el MTRR del firmware: UC. `pantalla=mide` tampoco lo veía (ponía los
+mismos bits malos en «como queda»).
+
+1. **Los bits de las páginas, con su módulo**: `Combina.bits_páginas` (el
+   nombre ya no se repite) en `a_la_vista`, `mapea_alta` (páginas de 4 MB:
+   el bit PAT sería el 12; se usa solo el PWT, la entrada 1) y la medida.
+   Se cambia CR3 después (no hay páginas globales en esa zona).
+2. **Se comprueba de verdad**: después de ponerlas se lee la entrada de la
+   tabla, se calcula qué entrada de la PAT eligen (PAT, PCD, PWT) y se lee
+   el MSR de la PAT: al registro, «pantalla: sus páginas (0x0000000B) eligen
+   la entrada 1 de la PAT: WC (escritura combinada)». Si no es WC con la PAT,
+   lo dice («¡y tenía que ser WC!») y la 250/9 y el F9 ya no dicen WC.
+3. **El camino directo**: si una ventana opaca tapa todo un trozo sucio y
+   no hay nada encima (ni otra ventana ni su sombra), lo suyo va de su lienzo
+   a la pantalla, sin pasar por el doble búfer: a pantalla completa, una
+   copia de 4 MB en vez de dos (y de ellas, solo una a la pantalla). La flecha
+   y lo que tapa siguen por el doble búfer. El doble búfer queda atrasado en
+   ese rectángulo y se pone al día solo cuando hay que leerlo (las piezas,
+   Impr Pant). Una vez, al registro: «ventanas: una ventana que lo tapa todo
+   va directa a la pantalla, sin pasar por el doble búfer».
+4. Lo demás ya estaba: nunca se lee de la pantalla, las filas van enteras con
+   `rep movsd` hacia delante (con WC el Atom junta las escrituras en líneas de
+   64 octetos: no hace falta SSE2/`movntdq`, y el núcleo no guarda el estado
+   SSE), y en ventana solo se compone lo sucio.
+
+Lo esperado en el Acer: componer de ~110 ms a unos pocos ms; con emular,
+pintar y subir (~10 ms) da para los 60 img/s del ritmo fijo del GOP.
+Prueba: `Pruebas/Pendientes/Acer-One-10/Componer-1/` (`pantalla=mide` en la
+línea del cargador). Batería: consolas (parte 1 de las rápidas: las páginas
+WC y el camino directo; la imagen a pantalla completa punto por punto).
+
 ### Lo que falta
 
 - Probarlo en el Acer One 10 con el Pro Controller por Bluetooth (la memoria
