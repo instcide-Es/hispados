@@ -5928,6 +5928,11 @@ la 0.4. bluetoot 0.5 y wifi 0.8.18 piden la base 0.8.18 (la que traslada).
 Pruebas: btuart 3 bis (sistema instalado con cuentas y RTL872~1/~2.BIN en
 C:\FIRMWARE: se trasladan, BT.BIN arranca; una sola vez; sin pisar; nunca en
 la memoria de arranque) y rtl 2 bis (lo mismo con el Wi-Fi: conecta y PING).
+En el PC de Albinyana (03/12, con `seg-pentium-0818-caduca` de Claude 1 dentro: PAQUETES avisa del
+catálogo de Internet de más de 7 días y no lo usa con más de 21; paquetes sigue en 1.9.5, sin
+publicar): btuart 105/0, rtl 75/0, usuarios 154/0, paquetes 123/0 (su prueba de «quitarlo todo»
+no cuenta la marca TRASLADO.TXT, como AZAR.SEM), wifi 121/0, wifimem 77/0, wifitcp 67/0, bt 77/0,
+06 176/0, 07 107/0, la 8 280/0, sdhci 98/0, programas 102/0 y cortes 114/0.
 La batería encontró además: la prueba de LISTA de las
 partes 06 y 07 había perdido al juntar lo de tailscal con dos cifras
 (56267340), y con HISPA.INI y **sin cuentas** la ventana se ponía en modo
