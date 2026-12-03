@@ -1500,8 +1500,11 @@ módulo Ip64
                 olvida_vecinos(i)
             fin
             Sondeo64.avisa()
-        sino si clase_ = 6 entonces
-            ; NAK: otra vez desde el principio
+        sino si clase_ = 6 y x.dhcp_xid <> 0 y (x.dhcp_estado = D_PIDE o x.dhcp_estado = D_RENUEVA) entonces
+            ; NAK: otra vez desde el principio. (Auditoría 02/12/2026, MEDIO) solo
+            ; si se ha pedido algo: con una IP fija el xid es 0, y cualquiera de
+            ; la red quitaba la IP con un NAK falso (y luego un DHCP suyo ponía
+            ; la puerta y el DNS que quisiera)
             x.ip := 0
             dhcp_empieza(i)
         fin

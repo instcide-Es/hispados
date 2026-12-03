@@ -445,17 +445,26 @@ módulo Unix64
     fin
 
     ; (Sistema: unlink) si hay un socket ligado a esa ruta, ya no se le
-    ; encuentra por ella (sigue en marcha, con su nombre); cierto si lo había
-    público función desliga(p: puntero a Proceso, t: puntero a byte): bool
+    ; encuentra por ella (sigue en marcha, con su nombre): 0; 1 si no lo había;
+    ; (auditoría 02/12/2026, MEDIO) EACCES si no se puede escribir allí (antes,
+    ; cualquiera dejaba sin nombre el socket de otro, también de root)
+    público función desliga(p: puntero a Proceso, t: puntero a byte): ent64
         variable n: arreglo [112] de byte
         variable nl: nat64
         variable u: puntero a Unix
-        si no ruta_de(p, t, dirección(n[0]), nl) entonces devolver falso fin
+        variable err: ent64
+        si no ruta_de(p, t, dirección(n[0]), nl) entonces devolver 1 fin
+        bloquea()
+        u := busca(dirección(n[0]), nl)
+        suelta_u()
+        si u = nulo entonces devolver 1 fin
+        err := permiso_ruta(dirección(n[0]), nl)
+        si err < 0 entonces devolver err fin
         bloquea()
         u := busca(dirección(n[0]), nl)
         si u <> nulo entonces u.ligado := 0 fin
         suelta_u()
-        devolver u <> nulo
+        devolver 0
     fin
 
     ; (Sistema: stat) ¿hay un socket ligado a esa ruta?
@@ -1169,6 +1178,8 @@ módulo Unix64
             err := lee_nombre(p, va, la, fam, dirección(n[0]), nl)
             si err < 0 entonces devolver err fin
             si fam <> 1 o nl = 0 entonces devolver EINVAL fin
+            err := permiso_ruta(dirección(n[0]), nl)     ; (auditoría 02/12/2026, MEDIO) como connect
+            si err < 0 entonces devolver err fin
             dado := cierto
         fin
         k := reserva(total + 1)
@@ -1226,6 +1237,8 @@ módulo Unix64
             err := lee_nombre(p, va, la yb 0xFFFFFFFF, fam, dirección(nm[0]), nl)
             si err < 0 entonces devolver err fin
             si fam <> 1 o nl = 0 entonces devolver EINVAL fin
+            err := permiso_ruta(dirección(nm[0]), nl)    ; (auditoría 02/12/2026, MEDIO) como connect
+            si err < 0 entonces devolver err fin
             dado := cierto
         fin
         k := reserva(n + 1)

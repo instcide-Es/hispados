@@ -1073,10 +1073,14 @@ módulo Sistema
             libera(t)
             devolver ENOENT
         fin
-        ; [etapa 10 d] unlink de la ruta de un socket de Unix (bind)
-        si qué = 1 y desliga(p, t) entonces
-            libera(t)
-            devolver 0
+        ; [etapa 10 d] unlink de la ruta de un socket de Unix (bind); (auditoría
+        ; 02/12/2026) con los permisos de esa ruta
+        si qué = 1 entonces
+            err := desliga(p, t)
+            si err <> 1 entonces
+                libera(t)
+                devolver err
+            fin
         fin
         ; [etapa 8] shm_unlink: /dev/shm/NOMBRE
         si qué = 1 y es_disp(t) = F_SHM entonces

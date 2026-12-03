@@ -266,6 +266,11 @@ módulo Red64
             si proto = 0 entonces proto := 17 fin
         sino si t = S_RAW entonces
             si proto <> 1 o dom <> 2 entonces devolver EPROTONOSUPPORT fin
+            ; (auditoría 02/12/2026, MEDIO) como Linux (CAP_NET_RAW): solo root;
+            ; si no, cualquiera veía todo el ICMP que entra y podía cortar el
+            ; connect de otro con un «inalcanzable» inventado. (Para ping,
+            ; SOCK_DGRAM con ICMP, como antes)
+            si p.euid <> 0 entonces devolver EPERM fin
         sino
             devolver ESOCKTNOSUPPORT
         fin
