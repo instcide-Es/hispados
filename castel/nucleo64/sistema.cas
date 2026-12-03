@@ -590,6 +590,15 @@ módulo Sistema
         fin
         ; [etapa 6] la consola: /dev/tty y /dev/console
         si es_consola(t) entonces
+            ; (auditoría 02/12/2026, MEDIO) con cuentas, la consola de verdad
+            ; (/dev/console, /dev/tty0, y /dev/tty de quien no está en una
+            ; terminal virtual) solo uid 0, como la pantalla y el teclado: si
+            ; no, cualquiera leía lo que se teclea en ella. stdin, stdout y
+            ; stderr, como antes
+            si us_n > 0 y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) entonces
+                libera(t)
+                devolver EACCES
+            fin
             libera(t)
             fd := fd_libre(p, 0)
             si fd < 0 entonces devolver EMFILE fin
