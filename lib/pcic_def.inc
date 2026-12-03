@@ -56,7 +56,12 @@ R_CIS       equ 108             ; el CIS tal cual (las direcciones pares)
 CIS_TAM     equ 256
 R_IDX       equ 364             ; índice de configuración elegido
 R_LINEAS    equ 365             ; líneas de dirección de E/S de esa entrada
-R_TAM       equ 368
+; ---- tarjeta de red (FUNCID 06h; solo HSPPCM: lib/pcic_red.inc) ----
+R_IRQ       equ 366             ; IRQ de la tarjeta (0 = sin IRQ: por sondeo)
+R_ANCHO     equ 367             ; 16 o 8 (bits de la ventana de E/S)
+R_MAC       equ 368             ; MAC de la memoria de atributos (0 si no hay)
+R_NOMBRE    equ 374             ; «Accton EN2216» (de VERS_1), 24 con el 0
+R_TAM       equ 400
 
 RE_VACIA    equ 0
 RE_PUESTA   equ 1               ; hay tarjeta, sin preparar
@@ -64,6 +69,7 @@ RE_LISTA    equ 2               ; disco ATA preparado
 RE_NODISCO  equ 3               ; otra clase de tarjeta (módem, red...)
 RE_FALLO    equ 4
 RE_QUITADA  equ 5               ; «quitar con seguridad»: apagada hasta sacarla
+RE_RED      equ 6               ; tarjeta de red NE2000 configurada (HSPRED)
 
 FA_ENERGIA  equ 1               ; no se enciende
 FA_READY    equ 2               ; no dice «preparada»
@@ -75,11 +81,12 @@ FA_ATA      equ 7               ; el disco no contesta
 FA_LBA      equ 8               ; sin direcciones LBA
 FA_FAT      equ 9               ; sin partición FAT
 FA_LEER     equ 10              ; error al leer
+FA_RED      equ 11              ; la tarjeta de red no contesta
 
 ; ---- lo que se enseña (INT 2Fh AX=DD00h / INT 13h AX=DD00h) ----
 I_FIRMA     equ 0               ; "HPCM"
 I_VER       equ 4               ; formato: 1
-I_ORIGEN    equ 5               ; 0 HSPPCM.SYS, 1 PCMBOOT (arranque)
+I_ORIGEN    equ 5               ; 0 HSPPCM.SYS, 1 PCMBOOT (arranque), 2 HSPPCM solo para la red (con PCMBOOT)
 I_PUERTO    equ 6
 I_IDENT     equ 8               ; registro 00h
 I_CHIP      equ 9               ; Cirrus: registro 1Fh
@@ -95,6 +102,7 @@ I_LETRA     equ 23              ; letra de la unidad (0 = A:), FFh sin
 I_OPC       equ 24              ; IO_*: opciones
 I_IOPED     equ 26              ; /P: puerto pedido (0 = buscar uno libre)
 I_MEMPED    equ 28              ; /M: segmento pedido (0 = buscar)
+I_IRQPED    equ 30              ; /IRQ: la pedida (0 = buscar, FFh = sin IRQ)
 I_TAM       equ 32
 
 IO_3V       equ 1               ; /3V: 3,3 V (Cirrus)

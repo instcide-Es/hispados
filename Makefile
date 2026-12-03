@@ -451,9 +451,14 @@ $(B)/gen/lib/pcic.inc: lib/pcic.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_def.inc: lib/pcic_def.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
+$(B)/gen/lib/pcic_red.inc: lib/pcic_red.inc tools/cp437.py | $(B)
+	python3 tools/cp437.py $< $@
 PCIC_INC = $(B)/gen/lib/pcic.inc $(B)/gen/lib/pcic_def.inc
-$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) | $(B)
+$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
+# HSPPCMR.SYS: HSPPCM para las pruebas en QEMU (sin PCIC: la ne2k_isa en 300h)
+$(B)/HSPPCMR.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc | $(B)
+	$(ASM) -DPRUEBA_RED -o $@ $(B)/gen/$<
 $(B)/PCMCIA.COM: utils/pcmcia.asm $(PCIC_INC) | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 $(B)/bootpcm.bin: boot/boot.asm | $(B)
@@ -462,7 +467,7 @@ $(B)/PCMBOOT.SYS: boot/pcmboot.asm $(PCIC_INC) $(B)/boot.bin | $(B)
 	$(ASM) -i $(B)/ -o $@ $(B)/gen/$<
 $(B)/PCMBIDE.SYS: boot/pcmboot.asm $(PCIC_INC) $(B)/boot.bin | $(B)
 	$(ASM) -i $(B)/ -DPRUEBA_IDE -o $@ $(B)/gen/$<
-PCMCIA = $(B)/HSPPCM.SYS $(B)/PCMCIA.COM $(B)/PCMBOOT.SYS $(B)/PCMBIDE.SYS $(B)/bootpcm.bin
+PCMCIA = $(B)/HSPPCM.SYS $(B)/HSPPCMR.SYS $(B)/PCMCIA.COM $(B)/PCMBOOT.SYS $(B)/PCMBIDE.SYS $(B)/bootpcm.bin
 pcmcia: $(PCMCIA)
 # el disquete de arranque desde la tarjeta y la imagen de Hispa-486 para la
 # CF de 1 GB (la instala INSTALAR en QEMU): tools/mkpcmcia.sh
@@ -477,7 +482,7 @@ $(B)/HSPRATON.COM: drivers/hspraton.asm | $(B)
 # Red (docs/RED.md): HSPRED (packet driver residente) y las órdenes CONFRED
 # (IPCONFIG), PING y DESCARGAR (en el disco DESCARGA.COM), con la pila TCP/IP
 # propia de lib/red.inc
-$(B)/HSPRED.COM: drivers/hspred.asm lib/redpref.inc lib/wifi_ids.inc | $(B)
+$(B)/HSPRED.COM: drivers/hspred.asm lib/redpref.inc lib/wifi_ids.inc lib/pcic_def.inc | $(B)
 	$(ASM) -l $(B)/gen/HSPRED.lst -o $@ $(B)/gen/$<
 	@# lo residente no puede usar nada de la instalación (se descarta)
 	python3 tools/initcheck.py $(B)/gen/HSPRED.lst init || { rm -f $@; exit 1; }

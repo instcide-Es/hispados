@@ -151,6 +151,9 @@ busca:
         cmp bx, 0x4850
         jne .boot
         mov byte [origen], 0
+        cmp byte [es:di+I_ORIGEN], 2    ; HSPPCM solo para la red, con PCMBOOT:
+        jne .tengo                      ; su información (las dos ranuras), pero
+        mov byte [origen], 1            ; el disco es el del sistema
         jmp .tengo
 .boot:
         mov ax, 0xDD00
@@ -306,7 +309,7 @@ letra_tarjeta:
 ; el estado de la ranura FS:BP, en palabras
 estado_texto:
         movzx si, byte [fs:bp+R_ESTADO]
-        cmp si, 5
+        cmp si, 6
         jbe .v
         mov si, 4
 .v:
@@ -330,13 +333,38 @@ estado_texto:
         call sal_volt
         ret
 .nl:
+        cmp byte [fs:bp+R_ESTADO], RE_RED
+        jne .nr
+        ; la de red: el nombre, los puertos y la IRQ
+        cmp byte [fs:bp+R_NOMBRE], 0
+        je .rn
+        mov si, t_coma
+        call sal_s
+        lea si, [bp+R_NOMBRE]
+        call sal_fs
+.rn:
+        mov si, t_red_es
+        call sal_s
+        mov ax, [fs:bp+R_IO]
+        call sal_h4
+        mov si, t_red_irq
+        call sal_s
+        movzx eax, byte [fs:bp+R_IRQ]
+        test al, al
+        jz .rs
+        call sal_d
+        ret
+.rs:
+        mov si, t_red_sond
+        jmp sal_s
+.nr:
         cmp byte [fs:bp+R_ESTADO], RE_FALLO
         je .f
         cmp byte [fs:bp+R_ESTADO], RE_NODISCO
         jne .r
 .f:
         movzx si, byte [fs:bp+R_FALLO]
-        cmp si, FA_LEER
+        cmp si, FA_RED
         jbe .fv
         xor si, si
 .fv:
@@ -644,6 +672,9 @@ informe_ranura:
         mov si, t_disco
         cmp al, 4
         je .fn
+        mov si, t_esred
+        cmp al, 6
+        je .fn
         mov si, t_nodisco
 .fn:
         call sal_s
@@ -663,6 +694,10 @@ informe_ranura:
         call sal_s
         mov ax, [fs:bp+R_IO]
         add ax, 15
+        cmp byte [fs:bp+R_FUNC], 6  ; la de red: 32 puertos
+        jne .p16
+        add ax, 16
+.p16:
         call sal_h4
         mov si, t_cor
         call sal_s
@@ -1113,14 +1148,20 @@ salida      dw 0
 archivo     times 80 db 0
 nom_def     db "?:\PCMCIA.TXT", 0
 
-t_estados   dw t_e0, t_e1, t_e2, t_e3, t_e4, t_e5
+t_estados   dw t_e0, t_e1, t_e2, t_e3, t_e4, t_e5, t_e6
+t_e6        db "tarjeta de red NE2000 lista (para HSPRED)", 0
+t_red_es    db ", E/S ", 0
+t_red_irq   db "h, IRQ ", 0
+t_red_sond  db "ninguna (por sondeo)", 0
+t_esred     db "h, red", 0
 t_e0        db "vacía", 0
 t_e1        db "tarjeta metida (sin preparar)", 0
 t_e2        db "tarjeta de disco lista", 0
 t_e3        db "tarjeta que no es de disco (no se usa)", 0
 t_e4        db "tarjeta que no se ha podido preparar", 0
 t_e5        db "quitada con seguridad (ya se puede sacar)", 0
-t_fallos    dw t_f0, t_f1, t_f2, t_f3, t_f4, t_f5, t_f6, t_f7, t_f8, t_f9, t_f10
+t_fallos    dw t_f0, t_f1, t_f2, t_f3, t_f4, t_f5, t_f6, t_f7, t_f8, t_f9, t_f10, t_f11
+t_f11       db ": la tarjeta de red no contesta", 0
 t_f0        db "", 0
 t_f1        db ": no se enciende", 0
 t_f2        db ": no dice «lista»", 0

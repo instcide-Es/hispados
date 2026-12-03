@@ -345,6 +345,7 @@ disco al volver al intérprete). Por eso el mensaje final pide reiniciar.
 | AMD PCnet-PCI II (Am79C970A) y PCnet-FAST III (Am79C973) | `1022:2000` | ✅ probada en QEMU (`-device pcnet`). ⚠️ Es la tarjeta por omisión de **VirtualBox** y la «vlance» de **VMware**, pero en ellos **no se ha probado** (aquí solo hay QEMU). |
 | Marvell Yukon 2 «Optima» 88E8059 (y «Optima 2», 88E8079) | `11AB:4381`, `11AB:4382` | ⚠️ **Hecha y sin probar en un equipo de verdad** (18/11/2026): es la de cable del HP Mini 5103. QEMU no la emula; se prueba contra un modelo del chip (`tests/run_yukon_tests.sh`). Ver «Marvell Yukon 88E8059 (HP Mini 5103)». |
 | Adaptador **USB**-Ethernet con la clase estándar CDC-ECM (Realtek RTL8152/RTL8153 y otros) | USB `0BDA:8153`... | ✅ probada en QEMU (`-device usb-net`), con las cuatro clases de controladora USB y detrás de un concentrador. ⚠️ En un adaptador de verdad, **sin probar**. La lleva `HSPUSB.SYS`: ver «Adaptadores USB-Ethernet (CDC-ECM)». |
+| **NE2000 PCMCIA** (PC Card de 16 bits: Accton EN2216/EN2212 y las demás de `pcnet_cs`) y **NE2000 ISA** | — (PCMCIA/ISA) | ⚠️ Hecha el 02/12/2026 para el **Compaq Armada 1130T** (Accton EN2216), **sin probar en la tarjeta de verdad**. La configura `HSPPCM.SYS` (docs/PCMCIA.md, «Tarjetas de red») y `HSPRED` la toma sola; una ISA, con `/NE:300,10`. Probada contra un modelo (PCIC + DP8390, `tests/pcmcia/pcic_sim.py`) y en QEMU (`-device ne2k_isa`) de punta a punta. Ver «NE2000 PCMCIA e ISA». |
 | DEC 21140/21140A y 21143 «Tulip» | `1011:0009`, `1011:0019` | ✅ probada en QEMU (`-device tulip`, que se presenta como 21143). ⚠️ La 21140A es el «Adaptador de red heredado» de **Hyper-V**, pero en Hyper-V **no se ha probado**. En tarjetas de verdad, sin probar y sin elección del medio (ver «Límites de las tarjetas nuevas»). |
 
 No se hacen (paravirtualizadas, sin nada que ver con las anteriores y muy
@@ -771,6 +772,60 @@ no se admite (sin CDC-ECM)».
 | **RNDIS** | Móviles Android con «anclaje USB» | Mensajes RNDIS por el extremo de control y cabecera de 44 octetos por trama. |
 | Conectar y quitar con el driver cargado | — | Buscar el adaptador en `rescan` (hoy solo busca memorias) y soltar su bloque al quitarlo. |
 
+### NE2000 PCMCIA e ISA
+
+Para los portátiles de los 90 con ranuras PCMCIA: el primero, el **Compaq
+Armada 1130T** con una **Accton EN2216** (PC Card Ethernet 10BASE-T de 16
+bits, compatible NE2000/DP8390, la que en Linux lleva `pcnet_cs`).
+
+```
+CONFIG.SYS:    DEVICE=C:\HISPADOS\HSPPCM.SYS
+               PCMCIA: red NE2000 (Accton EN2216) en E/S 0300h, IRQ 10; la usará HSPRED.
+AUTOEXEC.BAT:  C:\HISPADOS\HSPRED /AUTO
+               Tarjeta NE2000 PCMCIA (Accton EN2216), MAC 00:00:E8:12:34:56, IRQ 10, ...
+```
+
+- **HSPPCM** (docs/PCMCIA.md, «Tarjetas de red») enciende la tarjeta, le da
+  32 puertos libres (300h, 320h, 340h, 360h...), una IRQ que **llegue de
+  verdad** (la prueba con una interrupción de la propia tarjeta) o ninguna,
+  escribe su COR y deja todo en sus ranuras (INT 2Fh AX=DD00h, `RE_RED`):
+  los puertos, la IRQ, el ancho, la MAC si está en la memoria de atributos y
+  el nombre («Accton EN2216», de VERS_1).
+- **HSPRED**, si no hay tarjeta PCI que sepa usar, pregunta a HSPPCM y usa
+  esa (`ne_bus` = 2). Sin HSPPCM, una NE2000 **ISA** con
+  `HSPRED /NE:hhh[,irq[,8]]` (puertos en hexadecimal, IRQ en decimal; 0 =
+  sin IRQ; `,8` = de octeto en octeto). El resto es el código de la NE2000
+  PCI (DMA remoto, anillo 46h-80h) con lo que cambia en ISA/PCMCIA:
+  - **16 u 8 bits**: la PROM se lee primero de octeto en octeto; si cada
+    octeto sale dos veces es de 16 bits (NE2000: DCR 49h, `insw`/`outsw`); si
+    no, de 8 (NE1000: DCR 48h, `insb`/`outsb` y su memoria de 8 KB, anillo
+    26h-40h). Con `,8` o una ventana de 8 bits de HSPPCM, una de 16 bits va
+    también de octeto en octeto.
+  - **La MAC**: la de la memoria de atributos (0FF0h) si HSPPCM la ha
+    encontrado (Accton, Allied Telesis, Kingston, IBM...: lo que mira
+    `pcnet_cs`); si no, la de la PROM.
+  - **La IRQ es de flanco** (ISA): mientras se atiende, IMR a 0 (la línea
+    baja) y después otra vez 15h, para que una trama que llega a medias
+    vuelva a subirla y no se pierda. La IRQ no se comparte: siempre «era
+    nuestra» (el manejador de la BIOS de una IRQ que no espera la tapa).
+  - **Sin IRQ** (IRQ 0: `/IRQ:0` de HSPPCM, `/NE:300,0` o ninguna que llegue):
+    se mira la tarjeta en cada tic del reloj (INT 08h), como el `/SONDEO` de
+    la Yukon. 18 veces por segundo: va, más despacio.
+  - Un respiro de unos microsegundos entre llenar el envío y mandarlo en las
+    PCMCIA (lo que `pcnet_cs` llama `DELAY_OUTPUT`, que pide la EN2212).
+- `/INFO` dice el bus (`PCMCIA (HSPPCM, ranura 1)` o `ISA (/NE)`), los
+  puertos y el ancho en vez de lo de PCI.
+
+**Lo que no demuestran las pruebas** (el modelo y QEMU): que el PCIC del
+Armada lleve la IRQ a las patas que se prueban (por eso se prueba con una
+interrupción de verdad y, si no llega ninguna, se va por sondeo), que la
+EN2216 guarde la MAC donde la EN2212 y que su DP8390 aguante el ritmo sin
+más esperas. Para eso, el disquete de la prueba
+(`/root/FTP/HispaDOS/Pruebas/Pendientes/Compaq-Armada-1130T/Red-PCMCIA-1/`,
+`tools/mkred_pcmcia.sh`): `INSTALA.BAT` y, al arrancar, `C:\RED.LOG` (lo
+de HSPRED) y `C:\PCMCIA.TXT`; `PRUEBRED` deja `C:\RED.TXT` (`HSPRED /INFO`,
+`CONFRED` y `PING`).
+
 ### Las tarjetas de los portátiles de las pruebas
 
 Sacado de los informes de `DIAGNOSTICO` (`INFORMES\...\INFORME.TXT` y los
@@ -780,6 +835,7 @@ volcados `PCI\*.BIN`, clase 02h):
 |---|---|---|
 | Lenovo A275 | **Realtek RTL8111EP/8168EP** (`10EC:8168`, rev. 0Eh, subsistema `17AA:511F`; en 01:00.0, puertos 2400h, IRQ 5; con las funciones DASH 01:00.1-4: dos puertos serie, IPMI y un EHCI) | Realtek RTL8822BE (`10EC:B822`, en 03:00.0, clase FFh) |
 | HP Mini 5103 (los dos) | **Marvell Yukon 88E8059 «Yukon Optima»** (`11AB:4381`, rev. 11h, subsistema `103C:1608`): en HSPRED desde el 18/11/2026, **pendiente de probar** | Broadcom BCM43224 (`14E4:4353`) |
+| Compaq Armada 1130T | — (PCMCIA): **Accton EN2216** (NE2000 PC Card), con `HSPPCM` + `HSPRED` desde el 02/12/2026, **pendiente de probar** | — |
 | MacBook Air 2012 | — (no tiene; el adaptador de Apple por Thunderbolt es una Broadcom BCM57762, `tg3`). Con un adaptador USB Realtek RTL8153 (`0BDA:8153`, «USB-C a Ethernet Gigabit con concentrador de 3 puertos»): por CDC-ECM, **pendiente de probar** | Broadcom BCM43224 (`14E4:4353`) |
 
 - **A275**: la RTL8168 de `HSPRED` funciona en el Toshiba NB250 (otra
@@ -1337,7 +1393,11 @@ redirección; DNS (PING y DESCARGAR por nombre, y un nombre que no existe);
 `RED.INI` con `DHCP=NO`; `HSPRED /U`. Y con HSPEMM (modo V86): `LH HSPRED`
 con la NE2000, la RTL8139, la PCnet, la Tulip y la 82574L (en la memoria
 superior, con los búferes en la convencional) y la e1000, que lo dice y no
-se carga. Tres QEMU a la vez (`PARALELO=2`: de dos en dos); unos 8 minutos. `TARJETAS="pcnet tulip"` prueba
+se carga. Y la **NE2000 ISA** (`-device ne2k_isa,iobase=0x300,irq=10`) como la
+PCMCIA del Armada: `HSPPCMR.SYS` (HSPPCM sin PCIC, `-DPRUEBA_RED`) la
+publica con su prueba de la IRQ y `HSPRED`, sin opciones, la toma de ahí
+(todo lo de arriba: DHCP, PING, DESCARGAR, DNS, `RED.INI`); y otra con
+`HSPRED /NE:300,10,8` (de octeto en octeto). Tres QEMU a la vez (`PARALELO=2`: de dos en dos); unos 8 minutos. `TARJETAS="pcnet tulip"` prueba
 solo esas, `SOLO=tarjetas` deja fuera la parte de HSPEMM, `SOLO=v86` hace
 solo ésa, `GUARDAR=carpeta` deja allí lo que salió en la pantalla de cada
 QEMU y `VOLCAR=carpeta`, las tramas de cada uno (pcap, para `tcpdump -r`). Si no se puede crear el
