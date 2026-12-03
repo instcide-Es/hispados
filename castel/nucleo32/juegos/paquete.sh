@@ -17,7 +17,7 @@ trap 'rm -rf $W' EXIT
 mkdir -p $W/c/BIN
 bash $AQUI/hacer.sh $W/c/BIN
 iconv -f UTF-8 -t CP437 $AQUI/LEEME.txt | sed 's/$/\r/' > $W/c/JUEGOS.TXT
-if grep -q "'juegos', '1.0'" "$HPQ"; then
+if grep -q "'juegos', '1\.0" "$HPQ"; then
   # (lo que lleva, como dice OPCIONALES de hpq.py)
   python3 -I "$HPQ" opcionales "$SAL" $W/c juegos > /dev/null
 else
@@ -27,7 +27,7 @@ else
   for j in BLOQUES ROMPEMUR PINBALL CULEBRA MINAS SOLITARI TRAGABOL ALMACEN; do
     ARCH+=("$W/c/BIN/$j.BIN=\\HISPA\\JUEGOS\\$j.BIN" "$W/c/$j.MNU=\\HISPA\\MENU\\$j.MNU" "$W/c/$j.ICP=\\HISPA\\MENU\\$j.ICP")
   done
-  python3 -I "$HPQ" crea "$SAL/JUEGOS.HPQ" --nombre juegos --version 1.0 \
+  python3 -I "$HPQ" crea "$SAL/JUEGOS.HPQ" --nombre juegos --version 1.0.1 \
     --descripcion "Los juegos: Hispa-Pinball (La Feria), Bloques, Rompemuros, Culebra, Campo de minas, Solitario, Tragabolas y Almacén" \
     --necesita "base >= 0.8.4" "${TIPO[@]}" "${ARCH[@]}" "$W/c/JUEGOS.TXT=\\HISPA\\JUEGOS\\LEEME.TXT" > /dev/null
 fi

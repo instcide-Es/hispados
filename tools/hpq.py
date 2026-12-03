@@ -464,9 +464,10 @@ SISTEMA = [
         ('LEEME.TXT', r'\HISPA\LEEME.TXT'), ('LEEME.TXT', r'\LEEME.TXT'), ('MANUAL.TXT', r'\HISPA\MANUAL.TXT'),
         ('BOOT.IMG', r'\HISPA\BOOT.IMG'), ('CORE.IMG', r'\HISPA\CORE.IMG')]),
     # (TABLETA, 0.8.16) 1.0.2: el renglón del cursor, al núcleo (el teclado en pantalla sale para él)
-    # (0.8.18) 1.0.3: al no poder guardar, el motivo del núcleo (la llamada 252: «NTFS: Windows está en
-    # hibernación...», «NTFS: no se cerró bien...»); la 1.0.2 se publicó con los textos de antes
-    ('bloc', '1.0.3', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: bloc 1.0.3
+    # (0.8.18) 1.0.4: al no poder guardar, el motivo del núcleo (la llamada 252: «NTFS: Windows está en
+    # hibernación...», «NTFS: no se cerró bien...»); la 1.0.3 de la 0.8.17 sale con los textos de antes
+    ('bloc', '1.0.4', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
     # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
     # (BAY-TRAIL, 0.8.17) «CONSOLA orden»: el intérprete hace esa orden y sigue (ORDENES /K; el icono «Instalar Hispa-Pentium»)
     ('consola', VERSION_0817, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
@@ -482,7 +483,8 @@ SISTEMA = [
     ('equipo', '0.9.10', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0818, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
-    ('ejemplos', VERSION_0816, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
+    ('ejemplos', VERSION_0817, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
         ('PRUEBA.BIN', r'\HISPA\PRUEBA.BIN'), ('BUCLE.BIN', r'\HISPA\BUCLE.BIN'), ('MUESTRA.BIN', r'\HISPA\MUESTRA.BIN')]),
     # (ACCESORIOS, 21/11/2026) la Calculadora, el Reloj y el Mapa de caracteres,
@@ -544,7 +546,8 @@ SISTEMA = [
     ('red', VERSION_0818, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
-    ('tls', VERSION_CORTES, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
+    ('tls', '0.8.9', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
@@ -560,7 +563,9 @@ SISTEMA = [
     # (CLAVES, 0.8.17) 0.9.3: «Dejar entrar a Claude»: «Mostrar la contraseña» y el aviso de Bloq Mayús
     ('ssh', '0.9.3', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
-    ('tailscal', '0.8.9', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
+    # (0.8.17, auditoría del 02/12/2026) 0.8.10: en la tabla de nombres, solo nombres limpios (el Hostname
+    # de otro nodo podía poner cualquier nombre, p. ej. actualiza.hispados.es, antes que el DNS)
+    ('tailscal', '0.8.10', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
     # (WIFI) el Wi-Fi (castel/nucleo32/wifi/, docs/PENTIUM.md «El Wi-Fi»); el microcódigo, con su licencia
     # (0.8.10) (INTEL) la Intel 7265, etapa 1: encuentra las redes (sin el firmware de Intel, que no va en el paquete)
@@ -581,7 +586,8 @@ SISTEMA = [
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
     # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)
-    ('bluetoot', '0.2', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+    # (0.8.17, 02/12/2026) 0.3: el arreglo de seguridad de la auditoría del 02/12 (BLE por BR/EDR y el reparto de claves del SMP)
+    ('bluetoot', '0.3', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_BT, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
@@ -828,7 +834,8 @@ OPCIONALES = [
     # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
     # (0.8.15) 0.2.5: (AUDITORÍA P6) las galletas, NAVEGA2.ALM y SURFJS.LOG en
     # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
-    ('navega', '0.2.5', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+    # (0.8.17) 0.2.6: (auditoría del 02/12/2026) la caché de guiones, por su CONTENIDO (w32/surf y w32/navega)
+    ('navega', '0.2.6', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
      'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
@@ -870,23 +877,27 @@ OPCIONALES = [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
     # (ZIP) Comprimidos y las órdenes ZIP y UNZIP (castel/nucleo32/comprim/paquete.sh; tipo «herramientas»)
-    # (VFAT, 0.8.18) 1.0.2: lo que se saca, con su nombre largo (antes INFORM~1.TXT): pide la base 0.8.18
-    ('comprim', '1.0.2', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
+    # (0.8.17) 1.0.2: (auditoría del 02/12/2026) el nombre Unicode (7075h) de los ZIP, a su medida
+    # (VFAT, 0.8.18) 1.0.3: lo que se saca, con su nombre largo (antes INFORM~1.TXT): pide la base 0.8.18
+    ('comprim', '1.0.3', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
         ('BIN/COMPRIM.BIN', r'\HISPA\COMPRIM.BIN'), ('BIN/ZIP.BIN', r'\HISPA\ZIP.BIN'), ('BIN/UNZIP.BIN', r'\HISPA\UNZIP.BIN'),
         ('COMPRIM.TXT', r'\HISPA\COMPRIM.TXT'), ('COMPRIM.MNU', r'\HISPA\MENU\COMPRIM.MNU'), ('COMPRIM.ICP', r'\HISPA\MENU\COMPRIM.ICP')]),
     # (MIRADOR) el Mirador, el visor de imágenes (castel/nucleo32/mirador/paquete.sh; tipo «multimedia»)
     # (AGENDA) la Agenda (castel/nucleo32/agenda/paquete.sh; tipo «oficina»)
     # (0.8.8) pide la base 0.8.8: el escritorio lanza su vigilante (AGENDA
     # /VIGILAR) al entrar cada usuario y dice la próxima cita en el reloj
-    ('agenda', '1.0', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: agenda 1.0.1
+    ('agenda', '1.0.1', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
      'base >= ' + VERSION_088, [
         ('AGENDA.BIN', r'\HISPA\AGENDA.BIN'), ('AGENDA/LEEME.TXT', r'\HISPA\AGENDA\LEEME.TXT'),
         ('MENU/AGENDA.MNU', r'\HISPA\MENU\AGENDA.MNU'), ('MENU/AGENDA.ICP', r'\HISPA\MENU\AGENDA.ICP')]),
-    ('mirador', '1.0.1', 'El Mirador: ver imágenes (BMP, PNG, JPG, GIF animados, ICO...), girar, diapositivas, pantalla completa y fondo de escritorio', 'base >= 0.8.6', [
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: mirador 1.0.2
+    ('mirador', '1.0.2', 'El Mirador: ver imágenes (BMP, PNG, JPG, GIF animados, ICO...), girar, diapositivas, pantalla completa y fondo de escritorio', 'base >= 0.8.6', [
         ('BIN/MIRADOR.BIN', r'\HISPA\MIRADOR.BIN'), ('MIRADOR.TXT', r'\HISPA\MIRADOR.TXT'),
         ('MIRADOR.MNU', r'\HISPA\MENU\MIRADOR.MNU'), ('MIRADOR.ICP', r'\HISPA\MENU\MIRADOR.ICP')]),
     # (REPRODUCTOR) el Reproductor de música (castel/nucleo32/reproductor/paquete.sh; tipo «multimedia»)
     # (0.8.15) 1.1: (CD-MÚSICA) REPRODUCE /CD (espera un CD de música, \CDMUSICA.LOG y lo toca)
+    # (0.8.17) 1.1.1: (auditoría del 02/12/2026) el largo del «vendor» de los OGG Vorbis
     # (COPIAR-CD, 0.8.18) 1.2: «Copiar el CD» (MP3 con LAME o shine, FLAC, OGG y WAV; CD-Text y gnudb;
     # Música\Artista\Disco\NN - Título.ext con nombres largos)
     ('reproduc', '1.2', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
@@ -894,7 +905,8 @@ OPCIONALES = [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
     # (JUEGOS2) los juegos (castel/nucleo32/juegos/paquete.sh; tipo «juegos»)
-    ('juegos', '1.0', 'Los juegos: Hispa-Pinball (La Feria), Bloques, Rompemuros, Culebra, Campo de minas, Solitario, Tragabolas y Almacén', 'base >= 0.8.4',
+    # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: juegos 1.0.1
+    ('juegos', '1.0.1', 'Los juegos: Hispa-Pinball (La Feria), Bloques, Rompemuros, Culebra, Campo de minas, Solitario, Tragabolas y Almacén', 'base >= 0.8.4',
      [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
       for j in ('BLOQUES', 'ROMPEMUR', 'PINBALL', 'CULEBRA', 'MINAS', 'SOLITARI', 'TRAGABOL', 'ALMACEN')
       for o, d, e in (('BIN', 'JUEGOS', 'BIN'), ('', 'MENU', 'MNU'), ('', 'MENU', 'ICP'))]
@@ -930,7 +942,8 @@ OPCIONALES = [
     # (COMPAT) el Asistente de compatibilidad (castel/nucleo32/compat/paquete.sh; tipo «herramientas»): qué le
     # falta a un programa de Windows, el informe (con permiso), el aviso al cambiar win32 y los componentes
     # de Microsoft (la lista REDIST.LST: se bajan de Microsoft, no van aquí)
-    ('compat', '1.0', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    # (0.8.17) 1.0.1: (auditoría del 02/12/2026) el instalador de las DLL, leído una vez y con la suma mirada otra vez, desde una carpeta del sistema
+    ('compat', '1.0.1', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= 0.8.4, win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),

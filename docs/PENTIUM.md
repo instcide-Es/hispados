@@ -5714,6 +5714,74 @@ cuenta: «Mostrar») y «Dejar entrar a Claude» (ssh 0.9.3). La pantalla de
 entrada y la ventanita del modo administrador del núcleo no enseñan nunca la
 contraseña. Suben wifi 0.8.17, correo 1.0.5 y ssh 0.9.3.
 
+**Las pruebas de la 0.8.17** (01/12, en el PC). Con CLAVES, tres pruebas
+daban fallos, y en los tres casos el fallo era de la prueba, no del sistema:
+- PAQUETES con un núcleo nuevo: con `HISPA.INI`, Prueba es un administrador
+  sin contraseña, así que el núcleo pregunta por el modo administrador y la
+  prueba ahora contesta «S».
+- La tarjeta SD instalada: con usuarios, la consola del núcleo es solo para
+  un administrador, así que al salir de ORDENES la prueba vuelve a entrar
+  como Prueba.
+- MMPRUEBA: si el programa ha estado parado más de 0,3 s (la máquina
+  cargada), un salto del cursor de DirectSound ya no se cuenta como «hacia
+  atrás».
+
+Resultados: paquetes 123/0, sdhci 98/0 y multimedia 76/0. Antes estaban en
+verde usuarios 132/0, wifi 121/0 y otras 62 partes. Los fallos de la 8 de
+r9 eran del entorno: el tmpfs compartido del PC se llenó («No space left on
+device»). Por eso ahora cada tanda va en su propio tmpfs (`RAIZ=`). La 8
+llevaba 172 OK y 0 FAIL cuando se paró; queda pasarla entera.
+
+**Seguridad del Bluetooth** (02/12, de la auditoría del 02/12: un CRÍTICO y un ALTO): un aparato emparejado por BLE ya no se acepta por BR/EDR (no tiene clave de enlace de BR/EDR), y el SMP solo admite las claves del aparato en el reparto, ya cifrado y tras la confirmación; con prueba en `tests/bt`. Sube bluetoot 0.3.
+
+**Los arreglos de la auditoría del 02/12** (ramas `seg-pentium-0817-2` y
+`seg-apps-pentium`, juntadas en `pentium-0817`):
+
+- PAQUETES: la cabecera del paquete que se instala tiene que ser la misma
+  que la del archivo cuya suma firmada se acaba de comprobar (antes, un
+  .HPQ cambiado entre la comprobación y la instalación podía colarse).
+- NTFS: el trozo de una unidad comprimida nunca pasa del búfer (una memoria
+  NTFS preparada podía escribir encima de las variables del núcleo).
+- La red: los datos que se contestan a un programa se copian de una vez,
+  sin interrupciones (si el programa se iba en medio, podían llegar a la
+  tarea siguiente).
+- El sonido (llamada 191): cada trozo se copia sin interrupciones y
+  mirando otra vez el canal (otro hilo podía cerrarlo en medio).
+- El escritorio: el renglón de «/BORRAR» y la ruta (lo que se suelta en la
+  papelera del dock) cabe entero (con una ruta larga se salía).
+- El Wi-Fi: un mensaje de grupo antes de tener la clave de la conexión se
+  descarta; el MIC se compara en tiempo constante; con cuentas, el
+  firmware solo se carga de las carpetas del sistema.
+- El Navegador: la caché de guiones va por su CONTENIDO, no por su
+  dirección (`w32/surf` y `w32/navega`): un guion de otra web ya no corre
+  con el origen de la que se visita.
+- Hispa-PDF: un PDF con /ToUnicode ya no desborda la pila (`pdf/fuente.c`).
+- Hispa-PDF: al reparar un PDF, la tabla de objetos que crece ya no deja
+  punteros viejos (`pdf/documento.c`).
+- El Asistente de compatibilidad: el instalador de las DLL se lee una sola
+  vez, se le vuelve a mirar la suma y se usa desde una carpeta que el
+  usuario no puede tocar (`compat/redist.c`).
+- Comprimidos: el nombre Unicode (campo extra 7075h) de un ZIP siempre cabe donde se copia (`comprim/zip.c`).
+- El Reproductor: un OGG Vorbis con un «vendor» de largo imposible se rechaza (`reproductor/dvorbis.c`).
+- El Correo: lo que se descodifica con uudecode cabe siempre en lo que se
+  reserva (`correo/mime.c`; antes se salía con solo abrir el correo).
+- El Correo: un trozo «chunked» enorme ya no se cuela por la suma que daba
+  la vuelta (`correo/red.c`: «quiere > max - n»).
+- Tailscale: en la tabla de nombres solo entran nombres limpios (letras,
+  cifras y «-»; el de MagicDNS, con puntos): el Hostname de otro nodo ya no
+  puede poner un nombre como `actualiza.hispados.es` antes que el DNS
+  (`tailscale/ts.c`).
+
+Suben base y wifi 0.8.17, paquetes 1.9.4, red 0.8.17.1 y correo 1.0.5 y Hispa-PDF 1.0.1 (ya
+subían en la 0.8.17), navega 0.2.6, comprim 1.0.2, reproduc 1.1.1, compat 1.0.1 y tailscal 0.8.10.
+También suben bloc 1.0.3, ejemplos 0.8.17, tls 0.8.9, agenda 1.0.1, mirador
+1.0.2 y juegos 1.0.1: compilados en el VPS (el mismo gcc 13 y NASM 2.16 que
+lo publicado) cambiaban de verdad frente a lo publicado (la biblioteca de los
+programas) sin subir de versión, y a los equipos instalados no les llegaba.
+Los demás que salían distintos compilados en el PC (gcc 15, NASM 3) son
+iguales a lo publicado con el compilador del VPS. Con ellos va también el ratón USB
+inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
+
 **La 0.8.18** (01/12, rama `pentium-0818`, sobre la 0.8.17 sin publicar,
 cb270cbf). Junta, en este orden: `reproductor-copiar` («Copiar el CD» del
 Reproductor: MP3 con LAME 3.100 o shine 3.1.1, FLAC con un codificador propio,

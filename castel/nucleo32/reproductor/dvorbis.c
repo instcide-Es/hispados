@@ -62,8 +62,13 @@ static int comentarios_bien(const u8 *d, u32 n)
 	}
 	if (paquete < 2 || en < 7 + 8 || memcmp(b, "\x03vorbis", 7))
 		return 0;
-	if (!cabe_entero)
-		return 1;	/* (uno enorme, de imágenes: se deja a stb_vorbis) */
+	if (!cabe_entero) {
+		/* (uno enorme, de imágenes: se deja a stb_vorbis; auditoría
+		 * 02/12/2026, ALTO: al menos el largo del «vendor», que stb_vorbis
+		 * lee con signo y con 0xFFFFF000 escribía antes de su arena) */
+		l = le32(b + 7);
+		return l <= en - 7 - 4;
+	}
 	q = 7;
 	l = le32(b + q);
 	if (l > en - q - 4)

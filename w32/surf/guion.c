@@ -1568,37 +1568,52 @@ static void diferido_tic(void *p) {
 
 /* ---- lo compilado, guardado: los guiones (por su dirección o por su
  * contenido), mientras el Navegador está abierto ---- */
-typedef struct { u32 clave, largo, uso; u8 *bc; size_t n_bc; } Comp;
+/* (auditoría 02/12/2026, CRÍTICO) por su CONTENIDO, comparado entero: antes,
+ * los de fuera iban por un FNV de 32 bits de su dirección (y largo fijo), en
+ * una caché de todos los sitios: una web con una dirección de la misma suma
+ * que el guion de otra (fácil: 32 bits) hacía correr su código en esa otra */
+typedef struct { u32 clave, largo, uso; u8 *bc; size_t n_bc; char *src; } Comp;
 #define COMP_MAX 48
 #define COMP_TOPE (600 * 1024)
 static Comp comp[COMP_MAX];
 static u32 comp_uso, comp_total;
 static u32 fnv(const char *t, u32 n, u32 h) { u32 k; for (k = 0; k < n; k++) h = (h ^ (u8)t[k]) * 16777619u; return h; }
-static Comp *comp_busca(u32 clave, u32 largo) {
+static void comp_suelta(int k) {
+  comp_total -= comp[k].n_bc + comp[k].largo;
+  free(comp[k].bc); free(comp[k].src);
+  comp[k].bc = NULL; comp[k].src = NULL;
+}
+static Comp *comp_busca(u32 clave, u32 largo, const char *codigo) {
   int k;
-  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc && comp[k].clave == clave && comp[k].largo == largo) { comp[k].uso = ++comp_uso; return &comp[k]; }
+  for (k = 0; k < COMP_MAX; k++)
+    if (comp[k].bc && comp[k].clave == clave && comp[k].largo == largo && !memcmp(comp[k].src, codigo, largo)) { comp[k].uso = ++comp_uso; return &comp[k]; }
   return NULL;
 }
-static void comp_guarda(u32 clave, u32 largo, u8 *bc0, size_t n, JSRuntime *rt) {
+static void comp_guarda(u32 clave, u32 largo, const char *codigo, u8 *bc0, size_t n, JSRuntime *rt) {
   int k, viejo = 0;
   u8 *bc = malloc(n);                            /* (en la memoria del Navegador: la de JavaScript se suelta con cada página) */
+  char *src = malloc(largo ? largo : 1);
   if (bc) memcpy(bc, bc0, n);
   js_free_rt(rt, bc0);
-  if (!bc) return;
-  if (n > COMP_TOPE / 2) { free(bc); return; }
-  while (comp_total + n > COMP_TOPE) {
+  if (!bc || !src) { free(bc); free(src); return; }
+  memcpy(src, codigo, largo);
+  if (n + largo > COMP_TOPE / 2) { free(bc); free(src); return; }
+  while (comp_total + n + largo > COMP_TOPE) {
     int v = -1;
     for (k = 0; k < COMP_MAX; k++) if (comp[k].bc && (v < 0 || comp[k].uso < comp[v].uso)) v = k;
     if (v < 0) break;
-    comp_total -= comp[v].n_bc; free(comp[v].bc); comp[v].bc = NULL;
+    comp_suelta(v);
   }
   for (k = 0; k < COMP_MAX && comp[k].bc; k++) if (comp[k].uso < comp[viejo].uso) viejo = k;
-  if (k == COMP_MAX) { k = viejo; comp_total -= comp[k].n_bc; free(comp[k].bc); }
-  comp[k].clave = clave; comp[k].largo = largo; comp[k].uso = ++comp_uso; comp[k].bc = bc; comp[k].n_bc = n;
-  comp_total += n;
+  if (k == COMP_MAX) { k = viejo; comp_suelta(k); }
+  comp[k].clave = clave; comp[k].largo = largo; comp[k].uso = ++comp_uso; comp[k].bc = bc; comp[k].n_bc = n; comp[k].src = src;
+  comp_total += n + largo;
 }
 static void ejecuta(const char *codigo, u32 n, const char *nombre, u32 clave, u32 largo) {
-  Comp *k = comp_busca(clave, largo);
+  Comp *k;
+  clave = fnv(codigo, n, 2166136261u);           /* (auditoría: siempre por el contenido) */
+  largo = n;
+  k = comp_busca(clave, largo, codigo);
   JSValue f;
   u32 t0 = GetTickCount();
   if (k) f = JS_ReadObject(cx, k->bc, k->n_bc, JS_READ_OBJ_BYTECODE);
@@ -1611,7 +1626,7 @@ static void ejecuta(const char *codigo, u32 n, const char *nombre, u32 clave, u3
     if (!JS_IsException(f) && n > 2000) {
       size_t nb;
       u8 *bc = JS_WriteObject(cx, &nb, f, JS_WRITE_OBJ_BYTECODE);
-      if (bc) comp_guarda(clave, largo, bc, nb, H->rt);
+      if (bc) comp_guarda(clave, largo, codigo, bc, nb, H->rt);
     }
   }
   if (JS_IsException(f)) { excepcion(); return; }
@@ -1691,7 +1706,7 @@ void js_initialise(void) {
 }
 void js_finalise(void) {
   int k;
-  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc) { free(comp[k].bc); comp[k].bc = NULL; }
+  for (k = 0; k < COMP_MAX; k++) if (comp[k].bc) comp_suelta(k);
   free(preludio_bc); free(surf_bc);
   preludio_bc = surf_bc = NULL;
   sel_fin();

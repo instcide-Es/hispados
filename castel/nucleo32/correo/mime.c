@@ -2090,7 +2090,11 @@ char *mime_cabecera_texto(const Mensaje *m, int parte, const char *nombre)
 /* uudecode («begin» ... «end»; sin «begin», desde el principio) */
 static u8 *uu_descodifica(const u8 *d, u32 n, u32 *largo)
 {
-	u8 *o = so_pide(n / 4 * 3 + 4);
+	/* (auditoría 02/12/2026, CRÍTICO) n + 4: cada renglón dice cuántos octetos
+	 * da (su primera letra) y da 3 por cada 4 letras... o por cada 1 al final
+	 * del renglón («MA\n» da 3 de 3): con n / 4 * 3 se escribía un 33 % más
+	 * allá. Nunca da más que lo que entra */
+	u8 *o = so_pide(n + 4);
 	u32 p = 0, k = 0;
 	i32 b = cr_busca(d, n, "begin ", 6);
 
