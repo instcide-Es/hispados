@@ -522,6 +522,8 @@ SISTEMA = [
     # (0.8.18) 1.9.5: (auditoría del 02/12/2026) la cabecera del .HPQ, atada a la suma firmada; y
     # (ADMIN-VENTANA) la ventana pide la contraseña una vez y queda en «Modo administrador» (candado
     # abierto, «Salir del modo administrador») hasta que se cierra; con una base de antes, como antes
+    # (CADUCA, 03/12/2026, Claude 1) y el catálogo de Internet: aviso si se firmó hace más de 7 días; con más
+    # de 21, no se usa (el del servidor se firma cada día). Sigue en 1.9.5: la 1.9.5 aún no está publicada
     ('paquetes', '1.9.5', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
