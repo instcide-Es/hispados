@@ -1681,15 +1681,36 @@ static const char *const carpetas_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\H
 static const char *const carpetas_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
 static const char *const *carpetas_fw = carpetas_todas;
 
+/* (auditoría 03/12/2026) ¿hay (o hubo) cuentas? Se mira en la LISTA de
+ * \HISPA: abrir \HISPA\USUARIOS.TXT no vale, porque la zona protegida se
+ * lo deniega a todos (también a este servicio) aunque exista, y así SB-4 no
+ * se aplicaba nunca. Como BT.BIN (3b0bc15d de Claude 2). USUARIOS.TXT, .NUE,
+ * .LOG o .ROT: las mismas señales de «hubo cuentas» que Cuentas */
+static int hay_cuentas_en_hispa(void)
+{
+	struct entrada_fat e;
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	int hay = 0, j;
+
+	if (ES_ERROR(m))
+		return 0;
+	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+		e.nombre[12] = 0;
+		for (j = 0; e.nombre[j]; j++)
+			if (e.nombre[j] >= 'a' && e.nombre[j] <= 'z')
+				e.nombre[j] -= 32;
+		if (!strcmp(e.nombre, "USUARIOS.TXT") || !strcmp(e.nombre, "USUARIOS.NUE") ||
+		    !strcmp(e.nombre, "USUARIOS.LOG") || !strcmp(e.nombre, "USUARIOS.ROT"))
+			hay = 1;
+	}
+	sc(SC_CERRAR, m, 0, 0);
+	return hay;
+}
+
 static void elige_carpetas_fw(void)
 {
-	u32 m = sc(SC_ABRIR, (u32)"\\HISPA\\USUARIOS.TXT", 0, 0);
-
-	carpetas_fw = carpetas_todas;
-	if (!ES_ERROR(m)) {
-		sc(SC_CERRAR, m, 0, 0);
-		carpetas_fw = carpetas_sistema;
-	}
+	carpetas_fw = hay_cuentas_en_hispa() ? carpetas_sistema : carpetas_todas;
+	hl_log(2, "Firmware: %s\n", carpetas_fw == carpetas_sistema ? "con cuentas, solo las carpetas del sistema (\\HISPA\\FIRMWARE)" : "sin cuentas, también X:\\FIRMWARE y \\FIRMWARE");
 }
 
 /* lee el firmware de «r»: 1 si vale y ya está puesto; 0 si no está; -1 si falla */
