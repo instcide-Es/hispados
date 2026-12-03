@@ -5685,6 +5685,8 @@ Los demás que salían distintos compilados en el PC (gcc 15, NASM 3) son
 iguales a lo publicado con el compilador del VPS. Con ellos va también el ratón USB
 inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
 
+(BT-REINICIO, 03/12) 0.8.17: el paquete bluetoot 0.4 sale solo por el servidor (sin versión nueva del sistema): BT.BIN reconoce el firmware de la Realtek por lo que lleva (los nombres cortos de INSTALAR, también en C:\FIRMWARE con cuentas), y llega con «Actualizar todo».
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela

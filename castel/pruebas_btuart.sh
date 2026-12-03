@@ -144,6 +144,33 @@ else ok "la RTL8723BS de mentira no ha visto nada mal hecho ($(tail -1 $X/uart1.
 if grep -q "firmware bien" $X/uart1.txt; then ok "y su firmware ha llegado entero y en orden"; else ko "el firmware no ha llegado bien: $(tail -1 $X/uart1.txt)"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
+# ---- 3 bis. (bluetoot 0.4) como el Acer de Carlos con la 0.8.17: el firmware
+# en C:\FIRMWARE con los nombres cortos que dejó INSTALAR (RTL872~1.BIN y
+# RTL872~2.BIN, sin rtl8723bs_fw.bin) y con cuentas (\HISPA\USUARIOS.TXT):
+# BT.BIN lo reconoce por lo que lleva y arranca ----
+cp $X/e.img $X/c.img
+mdel -i $X/c.img ::FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/rtl8723bs_config-OBDA8723.bin 2> /dev/null
+mcopy -o -i $X/c.img $X/fw/FIRMWARE/rtl8723bs_config-OBDA8723.bin ::FIRMWARE/RTL872~1.BIN
+mcopy -o -i $X/c.img $X/fw/FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/RTL872~2.BIN
+printf 'HISPA-USUARIOS 1\r\nu=1|A|0|1|PRUEBA|Prueba|\r\n' > $X/UN.TXT
+mmd -i $X/c.img ::HISPA 2> /dev/null; mcopy -o -i $X/c.img $X/UN.TXT ::HISPA/USUARIOS.TXT
+PU=$((51000 + RANDOM % 2000))
+QM="-chardev socket,id=btu,host=127.0.0.1,port=$PU -device isa-serial,chardev=btu,iobase=0x2f8,irq=3,index=1"
+$R/build/uart_bt $PU --fw $X/fw --estado $X/estado2 2> $X/uart2.txt &
+UP=$!
+sleep 0.5
+QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/c.img ARRANQUE="ordenes registro sinacpi btserie=2F8" MODULOS= $AQUI/nucleo32/probar.sh $K "bt" ":pausa 6" "bt" ":pausa 2" "type bt.log" ":pausa 2" > $X/q2.sal 2>&1
+wait $UP
+tr -d '\r' < $X/q2.sal > $X/q2.txt
+S=$X/q2.txt
+mira "(bluetoot 0.4) con cuentas y el firmware en C:\\FIRMWARE con los nombres cortos de INSTALAR de la 0.8.17: se reconoce por lo que lleva y arranca" \
+  "^bt: Firmware rtl8723bs_fw.bin: [0-9]* octetos (C:.FIRMWARE.RTL872~2\.BIN: con el nombre corto, reconocido por lo que lleva)" \
+  "^bt: Realtek: el firmware se ha cargado: LMP 365D" "^bt: Encendido: los emparejados se pueden conectar"
+mira "(bluetoot 0.4) BT.BIN ve que hay cuentas (USUARIOS.TXT en la lista de \\HISPA; abrirlo se lo niega la zona protegida) y mira solo las carpetas del sistema, con C:\\FIRMWARE" \
+  "^bt: Firmware rtl8723bs_config-OBDA8723.bin: no está (mirado en .HISPA.FIRMWARE, C:.HISPA.FIRMWARE, solo las del sistema porque hay cuentas"
+if ! grep -q "acceso denegado a .HISPA.USUARIOS.TXT para leer (BT.BIN)" $S; then ok "(y ya no intenta abrir \\HISPA\\USUARIOS.TXT)"; else ko "BT.BIN sigue abriendo \\HISPA\\USUARIOS.TXT"; fi
+if grep -q "firmware bien" $X/uart2.txt; then ok "(y su firmware ha llegado entero y en orden)"; else ko "el firmware con los nombres cortos no ha llegado bien: $(tail -1 $X/uart2.txt)"; fi
+
 # ---- 4. un \UART.TXT malo ----
 cp $X/e.img $X/m.img
 tr -d '\r' < $X/uart.txt | sed -e 's/^uart=1 9090C000/uart=1 00200000/' > $X/malo1.txt

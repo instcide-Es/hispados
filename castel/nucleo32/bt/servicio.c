@@ -312,6 +312,12 @@ void bt_log(const char *f, ...)
  * cualquier unidad (cualquier memoria USB puesta). */
 static const char *const fw_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
 static const char *const fw_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+/* (BT-REINICIO, bluetoot 0.4) con cuentas, el firmware que se reconoce por lo
+ * que lleva (el de la Realtek: va por la UART al chip, sin DMA) también en
+ * C:\FIRMWARE, la carpeta de la unidad del sistema instalado: ahí lo dejó el
+ * INSTALAR de la 0.8.17, con el nombre corto (RTL872~1.BIN), y ese sistema
+ * ya tiene cuentas (la Intel, por el nombre, sigue solo con las del sistema) */
+static const char *const fw_sistema_vale[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", "C:\\FIRMWARE", 0 };
 
 struct bt_entrada {
 	char nombre[13];
@@ -322,14 +328,24 @@ struct bt_entrada {
 	u32 cluster, libre;
 };
 
+/* ¿hay cuentas? (bluetoot 0.4) Se mira si \HISPA\USUARIOS.TXT está en la
+ * lista de \HISPA: abrirlo no vale, porque con cuentas es un secreto y la
+ * zona protegida se lo niega a BT.BIN (DENEGADO, como si no estuviera), y
+ * así nunca se quedaba solo con las carpetas del sistema */
 static const char *const *fw_carpetas(void)
 {
-	u32 m = sc(SC_ABRIR, (u32)"\\HISPA\\USUARIOS.TXT", 0, 0);
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	struct bt_entrada e;
+	int hay = 0;
 
 	if (ES_ERROR(m))
 		return fw_todas;
+	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+		e.nombre[12] = 0;
+		hay = !(e.atributos & 0x18) && !strcmp(e.nombre, "USUARIOS.TXT");
+	}
 	sc(SC_CERRAR, m, 0, 0);
-	return fw_sistema;
+	return hay ? fw_sistema : fw_todas;
 }
 
 /* lee «r» entero en d si cabe: los octetos, o -1 */
@@ -359,6 +375,7 @@ int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *
 {
 	const char *const *c = fw_carpetas();
 	char r[112], mirado[300];
+	int con_cuentas = c == fw_sistema;
 	const char *ext = 0;
 	struct bt_entrada e;
 	int k = 0, i, n, j, otros = 0;
@@ -370,6 +387,8 @@ int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *
 	if (ext && strlen(ext) != 4)
 		ext = 0;
 
+	if (con_cuentas && vale)
+		c = fw_sistema_vale;
 	mirado[0] = 0;
 	for (i = 0; c[i]; i++) {
 		formatear(r, sizeof r, "%s\\%s", c[i], nombre);
@@ -410,7 +429,7 @@ int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *
 		sc(SC_CERRAR, m, 0, 0);
 	}
 	bt_log("Firmware %s: no está (mirado en %s%s; %u archivos %s más mirados por dentro)\n", nombre, mirado,
-	       c == fw_sistema ? ", solo las del sistema porque hay cuentas" : "", otros, ext ? ext : "");
+	       con_cuentas ? ", solo las del sistema porque hay cuentas" : "", otros, ext ? ext : "");
 	return -1;
 }
 
