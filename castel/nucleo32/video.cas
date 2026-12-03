@@ -287,10 +287,13 @@ módulo Video
         f := base yb 0xFFC00000
         para i desde 0 hasta GRÁFICOS_TABLAS - 1 hacer
             ; (PS, escribir, presente; los bits 32-39 de la dirección, en 13-20)
-            d := (f + i * 0x400000) ob (alta << 13) ob 0x83 ob bits_pantalla    ; (CONSOLAS-RÁPIDAS) con escritura combinada (combina.cas)
+            ; (COMPONER-RÁPIDO) «Combina.bits_páginas» con su módulo: «bits_pantalla»
+            ; a secas era la de aquí (los bits por punto) y la pantalla seguía UC
+            d := (f + i * 0x400000) ob (alta << 13) ob 0x83 ob Combina.bits_páginas    ; (CONSOLAS-RÁPIDAS) con escritura combinada (combina.cas)
             dir[(GRÁFICOS_INICIO >> 22) + i] := d
         fin
         poner_cr3(leer_cr3())
+        Combina.comprueba(dir[GRÁFICOS_INICIO >> 22], cierto)      ; (COMPONER-RÁPIDO) lo que llevan de verdad, al registro
     fin
 
     ; pone la memoria física de la pantalla en la zona de los gráficos
@@ -303,10 +306,14 @@ módulo Video
         mientras v < octetos + (física yb 0xFFF) hacer
             ; (CONSOLAS-RÁPIDAS) con escritura combinada (WC; combina.cas): sin
             ; ella, la del firmware, casi siempre sin caché (UC)
-            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR ob bits_pantalla) entonces devolver falso fin
+            ; (COMPONER-RÁPIDO) los bits de las páginas son los de Combina: hasta
+            ; la 0.8.17 aquí ponía «bits_pantalla», que en este módulo son los
+            ; bits por punto (0 o 32): ni PWT ni WC, la pantalla seguía UC
+            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR ob Combina.bits_páginas) entonces devolver falso fin
             v := v + PÁGINA
         fin
         poner_cr3(leer_cr3())
+        Combina.comprueba(banderas_de(directorio_núcleo, GRÁFICOS_INICIO), falso)     ; (COMPONER-RÁPIDO) lo que llevan de verdad, al registro
         devolver cierto
     fin
 
@@ -753,7 +760,7 @@ módulo Video
         r[3] := mejor_copia(fb, nat32(copia), n, falso)
         r[4] := mejor_copia(fb, nat32(copia), n, cierto)
         ; y como queda (con escritura combinada si la hay)
-        pon_bits_pantalla(octetos, bits_pantalla)
+        pon_bits_pantalla(octetos, Combina.bits_páginas)     ; (COMPONER-RÁPIDO) los de Combina, no los bits por punto
         r[5] := mejor_copia(fb, nat32(copia), n, falso)
         r[6] := mejor_copia(fb, nat32(copia), n, cierto)
         liberar(copia)

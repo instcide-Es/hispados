@@ -41,7 +41,7 @@
 ; =============================================================================
 módulo Ventanas
 
-    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de cada suceso
+    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj, Registro     ; (MULTIMEDIA) Mmreloj: la hora de cada suceso; (COMPONER-RÁPIDO) Registro
 
     público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
@@ -637,6 +637,7 @@ módulo Ventanas
         x := mayor(x, 0)
         yy := mayor(yy, 0)
         si x2 <= x o y2 <= yy entonces devolver fin
+        pon_al_día(x, yy, x2 - x, y2 - yy)     ; (COMPONER-RÁPIDO) lo pintado directo, también en el doble búfer
         si no hay_baldosa entonces
             ; (sin memoria para la baldosa: como antes, encima de la pantalla)
             al_cristal(x, yy, trasero, x, yy, x2 - x, y2 - yy)
@@ -803,11 +804,133 @@ módulo Ventanas
         devolver x >= v.px y yy >= arriba y x + an <= v.px + v.ancho y yy + al <= v.py + v.alto
     fin
 
+    ; (COMPONER-RÁPIDO) el trozo (x, yy, an, al), compuesto en el doble búfer:
+    ; el tapiz y las ventanas, desde la de más adelante que lo tapa todo
+    función al_trasero(x: ent32, yy: ent32, an: ent32, al: ent32)
+        variable k, primera: nat32
+        ; (CONSOLAS-RÁPIDAS) desde la de más adelante que lo tapa todo: lo
+        ; de debajo (el tapiz, las otras) no se ve. A pantalla completa (un
+        ; juego, un emulador) es la mitad de lo que se copiaba
+        primera := 0
+        k := cuántas
+        mientras k > 0 hacer
+            k := k - 1
+            si tapa_todo(ventanas[orden[k]], x, yy, an, al) y no copia_antigua entonces
+                primera := k + 1
+                k := 0
+            fin
+        fin
+        si primera = 0 entonces
+            copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
+        sino
+            primera := primera - 1
+            tapados := tapados + 1
+        fin
+        k := primera
+        mientras k < cuántas hacer
+            si se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
+            k := k + 1
+        fin
+    fin
+
+    ; (COMPONER-RÁPIDO) El camino directo. Cuando una ventana opaca tapa todo
+    ; un trozo sucio y no hay nada encima (ni otra ventana ni su sombra), lo
+    ; suyo va de su lienzo a la pantalla tal cual, sin pasar por el doble
+    ; búfer: a pantalla completa (las consolas, los juegos) es una copia de 4
+    ; MB en vez de dos. El doble búfer se queda atrasado en ese rectángulo
+    ; (atrasado, ax0..ay1: todos juntos) y se pone al día cuando hace falta
+    ; leerlo: las piezas de encima (la flecha), Impr Pant.
+    variable atrasado: bool
+    variable ax0, ay0, ax1, ay1: ent32
+    variable dicho_directo: bool
+    público variable directos: nat32            ; (COMPONER-RÁPIDO) los trozos que han ido directos a la pantalla
+
+    función atrasa(x: ent32, yy: ent32, an: ent32, al: ent32)
+        si no atrasado entonces
+            ax0 := x
+            ay0 := yy
+            ax1 := x + an
+            ay1 := yy + al
+            atrasado := cierto
+        sino
+            ax0 := menor(ax0, x)
+            ay0 := menor(ay0, yy)
+            ax1 := mayor(ax1, x + an)
+            ay1 := mayor(ay1, yy + al)
+        fin
+    fin
+
+    ; lo atrasado que cae en (x, yy, an, al), al doble búfer
+    función pon_al_día(x: ent32, yy: ent32, an: ent32, al: ent32)
+        variable x0, y0, x1, y1: ent32
+        si no atrasado entonces devolver fin
+        x0 := mayor(x, ax0)
+        y0 := mayor(yy, ay0)
+        x1 := menor(x + an, ax1)
+        y1 := menor(yy + al, ay1)
+        si x1 <= x0 o y1 <= y0 entonces devolver fin
+        al_trasero(x0, y0, x1 - x0, y1 - y0)
+        si x0 = ax0 y y0 = ay0 y x1 = ax1 y y1 = ay1 entonces atrasado := falso fin
+    fin
+
+    ; ¿puede ir directo el trozo, con la ventana número k (del orden)?
+    función directa(k: nat32, x: ent32, yy: ent32, an: ent32, al: ent32): bool
+        variable j: nat32
+        si copia_antigua entonces devolver falso fin
+        j := k + 1
+        mientras j < cuántas hacer
+            si se_ve(ventanas[orden[j]]) entonces
+                ; (con su sombra: asoma por la derecha y por abajo)
+                si ventanas[orden[j]].px < x + an y ventanas[orden[j]].px + ventanas[orden[j]].ancho + 2 * SOMBRA > x y ventanas[orden[j]].py < yy + al y ventanas[orden[j]].py + ventanas[orden[j]].alto + 2 * SOMBRA > yy entonces devolver falso fin
+            fin
+            j := j + 1
+        fin
+        devolver cierto
+    fin
+
+    ; el trozo, de la ventana v a la pantalla; lo que tapan las piezas (la
+    ; flecha), por el doble búfer como siempre
+    función trozo_directo(ref v: Ventana, x: ent32, yy: ent32, an: ent32, al: ent32)
+        variable ix0, iy0, ix1, iy1: ent32
+        atrasa(x, yy, an, al)
+        ix0 := mayor(x, bx0)
+        iy0 := mayor(yy, by0)
+        ix1 := menor(x + an, bx1)
+        iy1 := menor(yy + al, by1)
+        si n_nuevas = 0 o ix1 <= ix0 o iy1 <= iy0 entonces
+            al_cristal(x, yy, v.todo, x - v.px, yy - v.py, an, al)
+            volcar(x, yy, an, al)
+            devolver
+        fin
+        si iy0 > yy entonces
+            al_cristal(x, yy, v.todo, x - v.px, yy - v.py, an, iy0 - yy)
+            volcar(x, yy, an, iy0 - yy)
+        fin
+        si yy + al > iy1 entonces
+            al_cristal(x, iy1, v.todo, x - v.px, iy1 - v.py, an, yy + al - iy1)
+            volcar(x, iy1, an, yy + al - iy1)
+        fin
+        si ix0 > x entonces
+            al_cristal(x, iy0, v.todo, x - v.px, iy0 - v.py, ix0 - x, iy1 - iy0)
+            volcar(x, iy0, ix0 - x, iy1 - iy0)
+        fin
+        si x + an > ix1 entonces
+            al_cristal(ix1, iy0, v.todo, ix1 - v.px, iy0 - v.py, x + an - ix1, iy1 - iy0)
+            volcar(ix1, iy0, x + an - ix1, iy1 - iy0)
+        fin
+        con_piezas(ix0, iy0, ix1 - ix0, iy1 - iy0)     ; (pone al día ese trozo del doble búfer)
+    fin
+
+    ; (MENÚ) para las capturas: todo lo atrasado, al doble búfer
+    público función doble_búfer_al_día()
+        pon_al_día(0, 0, trasero.ancho, trasero.alto)
+    fin
+
     ; recompone lo sucio: al doble búfer y, de ahí, a la pantalla
     función componer()
-        variable i, k, primera: nat32
+        variable i, k, arriba_del_todo: nat32
         variable x, yy, an, al: ent32
-        variable cambió: bool
+        variable cambió, directo: bool
         construye_piezas()                      ; (PUNTEROS)
         cambió := piezas_cambiadas()
         si sucios = 0 y no cambió entonces devolver fin
@@ -821,30 +944,31 @@ módulo Ventanas
             yy := sy[i]
             an := sa[i]
             al := sl[i]
-            ; (CONSOLAS-RÁPIDAS) desde la de más adelante que lo tapa todo: lo
-            ; de debajo (el tapiz, las otras) no se ve. A pantalla completa (un
-            ; juego, un emulador) es la mitad de lo que se copiaba
-            primera := 0
+            ; (COMPONER-RÁPIDO) la de más adelante que lo tapa todo, si no hay
+            ; nada encima: directo de ella a la pantalla
+            directo := falso
             k := cuántas
             mientras k > 0 hacer
                 k := k - 1
-                si tapa_todo(ventanas[orden[k]], x, yy, an, al) y no copia_antigua entonces
-                    primera := k + 1
+                si tapa_todo(ventanas[orden[k]], x, yy, an, al) entonces
+                    directo := directa(k, x, yy, an, al)
+                    si directo entonces arriba_del_todo := k fin
                     k := 0
                 fin
             fin
-            si primera = 0 entonces
-                copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
+            si directo entonces
+                trozo_directo(ventanas[orden[arriba_del_todo]], x, yy, an, al)
+                directos := directos + 1
+                si no dicho_directo entonces
+                    dicho_directo := cierto
+                    apunta0("ventanas: una ventana que lo tapa todo va directa a la pantalla, sin pasar por el doble búfer\n")
+                fin
             sino
-                primera := primera - 1
-                tapados := tapados + 1
+                al_trasero(x, yy, an, al)
+                ; lo atrasado que queda dentro, ya está al día
+                si atrasado y x <= ax0 y yy <= ay0 y x + an >= ax1 y yy + al >= ay1 entonces atrasado := falso fin
+                trozo_a_pantalla(x, yy, an, al)      ; (PUNTEROS) con las piezas encima, sin parpadear
             fin
-            k := primera
-            mientras k < cuántas hacer
-                si se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
-                k := k + 1
-            fin
-            trozo_a_pantalla(x, yy, an, al)      ; (PUNTEROS) con las piezas encima, sin parpadear
             composiciones := composiciones + 1
         fin
         sucios := 0
@@ -2471,6 +2595,7 @@ módulo Ventanas
     ; (MENÚ) la fila yy de la pantalla compuesta (el doble búfer, sin la
     ; flecha del ratón): para las capturas (Impr Pant)
     público función fila_de_pantalla(yy: ent32): puntero a nat32
+        doble_búfer_al_día()                    ; (COMPONER-RÁPIDO) lo que fue directo a la pantalla
         devolver trasero.puntos + yy * ent32(trasero.salto)
     fin
 

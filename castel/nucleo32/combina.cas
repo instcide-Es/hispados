@@ -17,7 +17,7 @@
 ;
 ;  Cómo se pone (como Linux):
 ;   1. con PAT (casi todos desde el Pentium III): la entrada 1 de la PAT pasa
-;      de WT a WC y las páginas de la pantalla llevan PWT (bits_pantalla). PAT
+;      de WT a WC y las páginas de la pantalla llevan PWT (bits_páginas). PAT
 ;      WC con un MTRR UC da WC. Menos en los Intel de la familia 6 antes del
 ;      Core 2 (modelo < 15: Pentium III, Pentium M, Core Duo), que tienen una
 ;      errata (PAT WC con MTRR UC puede quedarse en UC): en esos,
@@ -46,7 +46,7 @@ módulo Combina
     público constante C_COMO_ANTES = 5          ; «pantalla=wb»: lo que digan los MTRR
     público constante C_NO_SE_PUEDE = 6         ; ni PAT ni MTRR: lo del firmware
 
-    público variable bits_pantalla: nat32       ; los bits de las páginas de la pantalla: 8 (PWT, la entrada 1 de la PAT: WC), 0x18 (UC), 0
+    público variable bits_páginas: nat32       ; los bits de las páginas de la pantalla: 8 (PWT, la entrada 1 de la PAT: WC), 0x18 (UC), 0
     público variable cómo: nat32                ; C_*
     público variable tipo_firmware: nat32 = 0xFF    ; el tipo de los MTRR en la pantalla, antes de tocar nada (0 UC, 1 WC, 4 WT, 5 WP, 6 WB; 0xFE mezclados)
 
@@ -55,6 +55,8 @@ módulo Combina
     variable lo, hi: nat32                      ; lo que da rdmsr
     variable r: arreglo [4] de nat32            ; lo que da cpuid
     variable mirada: bool
+    variable comprobada: bool                   ; (COMPONER-RÁPIDO) ya se han mirado sus páginas
+    público variable tipo_páginas: nat32 = 0xFF     ; (COMPONER-RÁPIDO) el tipo de la entrada de la PAT que eligen (1: WC)
     variable renglón: arreglo [320] de byte
     variable trozo: arreglo [80] de byte
     variable datos: arreglo [3] de nat32
@@ -162,19 +164,19 @@ módulo Combina
         pat_vale := hay_pat y no (intel y familia = 6 y modelo < 15)
         si forzado = F_UC entonces
             ; la entrada 3 (PCD y PWT): UC sea cual sea el MTRR (la de siempre)
-            bits_pantalla := 0x18
+            bits_páginas := 0x18
             cómo := C_UC_FORZADO
         sino si forzado = F_WB entonces
-            bits_pantalla := 0
+            bits_páginas := 0
             cómo := C_COMO_ANTES
         sino si pat_vale entonces
             v1 := apagar_caché()
             wrmsr(MSR_PAT, PAT_LO, PAT_HI)
             encender_caché(v1)
-            bits_pantalla := 8
+            bits_páginas := 8
             cómo := C_PAT
         sino
-            bits_pantalla := 0
+            bits_páginas := 0
             cómo := C_SIN_MIRAR
         fin
     fin
@@ -260,6 +262,7 @@ módulo Combina
             caso 4: devolver "WT"
             caso 5: devolver "WP"
             caso 6: devolver "WB (con caché)"
+            caso 7: devolver "UC- (sin caché)"
             caso 0xFE: devolver "mezclados"
         fin
         devolver "?"
@@ -382,9 +385,46 @@ módulo Combina
         renglón[n] := 0
     fin
 
-    ; ¿se escribe rápido en la pantalla? (para la llamada 250/9)
+    ; (COMPONER-RÁPIDO) lo que llevan DE VERDAD las páginas de la pantalla,
+    ; leído de la tabla ya puesta: «e», la entrada (de 4 KB, o de 4 MB si
+    ; «grande»: allí el bit PAT es el 12, no el 7). Qué entrada de la PAT
+    ; eligen (PAT, PCD, PWT) y qué tipo tiene esa entrada en el procesador, al
+    ; registro (una vez). Hasta la 0.8.17 las páginas no llevaban el PWT (un
+    ; nombre repetido en video.cas: los bits por punto) y la pantalla seguía
+    ; sin caché aunque el registro dijera WC: así no vuelve a pasar sin verse.
+    público función comprueba(e: nat32, grande: bool)
+        variable índice, clase: nat32
+        si comprobada entonces devolver fin
+        comprobada := cierto
+        índice := (e >> 3) yb 3
+        si grande entonces
+            si e yb 0x1000 <> 0 entonces índice := índice + 4 fin
+        sino
+            si e yb 0x80 <> 0 entonces índice := índice + 4 fin
+        fin
+        clase := 6                               ; sin PAT: PWT/PCD a la antigua
+        si índice yb 3 = 1 entonces clase := 4 fin
+        si índice yb 2 <> 0 entonces clase := 7 fin
+        si índice yb 3 = 3 entonces clase := 0 fin
+        si hay_pat entonces
+            rdmsr(MSR_PAT)
+            si índice < 4 entonces clase := (lo >> (índice * 8)) yb 7 sino clase := (hi >> ((índice - 4) * 8)) yb 7 fin
+        fin
+        tipo_páginas := clase
+        datos[0] := e
+        datos[1] := índice
+        formatear(renglón, 240, "pantalla: sus páginas (0x%08X) eligen la entrada %u de la PAT: ", dirección(datos[0]))
+        añade(nombre_tipo(clase))
+        si cómo = C_PAT y clase <> 1 entonces añade(" (¡y tenía que ser WC!)") fin
+        añade("\n")
+        apunta0(renglón)
+    fin
+
+    ; ¿se escribe rápido en la pantalla? (para la llamada 250/9). (COMPONER-
+    ; RÁPIDO) Con la PAT, solo si las páginas eligen de verdad la entrada WC
     público función combinada(): bool
-        devolver cómo = C_PAT o cómo = C_MTRR o cómo = C_YA_WC
+        si cómo = C_PAT entonces devolver tipo_páginas = 1 fin
+        devolver cómo = C_MTRR o cómo = C_YA_WC
     fin
 
 fin Combina.

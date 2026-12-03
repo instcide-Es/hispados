@@ -337,6 +337,10 @@ CARR="pantalla=mide" CQEMU="-cpu core2duo -audiodev none,id=snd0 -device intel-h
   consola rap1 ":escribe \\juegos\\hispasms /guion=\\g_rap.txt /fps /completa" ":tecla ret" ":hasta 60 1 hispasms: medida:" ":pausa 1" ":captura cr1"
 mira "la pantalla con escritura combinada (WC) por la PAT (un Core 2 de QEMU; los MTRR de SeaBIOS la dan UC), y dicho en el registro" \
   "^pantalla: la memoria de la pantalla (0xFD000000, 1875 KB): los MTRR del firmware la dan UC (sin caché); el procesador, de la familia 6, modelo 0Fh: escritura combinada (WC) por la PAT$"
+mira "(COMPONER-RÁPIDO) las páginas de la pantalla eligen DE VERDAD la entrada WC de la PAT (hasta la 0.8.17 no llevaban el PWT: seguía UC)" \
+  "^pantalla: sus páginas (0x[0-9A-F]*) eligen la entrada 1 de la PAT: WC (escritura combinada)$"
+mira "(COMPONER-RÁPIDO) a pantalla completa, la ventana va directa a la pantalla (sin pasar por el doble búfer)" \
+  "^ventanas: una ventana que lo tapa todo va directa a la pantalla, sin pasar por el doble búfer$"
 mira "«pantalla=mide»: lo que cuesta escribir la pantalla entera sin caché y con escritura combinada, en la RAM y leerla" \
   "^pantalla: medida (800 x 600, 1875 KB): escribirla entera sin caché (UC) [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); como queda [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); en la RAM [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); leerla [0-9]*,[0-9] ms$"
 mira "el contador (/FPS): a pantalla completa, x3 centrada (768 x 576 en 800 x 600), las imágenes por segundo y lo que tarda cada parte; la pantalla, WC" \
