@@ -3274,6 +3274,8 @@ módulo Escritorio
         ; (USUARIOS) con usuarios: se acaba lo que quede suyo y sale la
         ; pantalla de entrada (para él o para otro)
         si hay_cuentas entonces
+            velo := cierto                      ; (privacidad, 0.8.18) lo suyo ya no se ve
+            repintar_todo()
             cierra_sesión_de_cuentas()
             tras_salir := cierto
             escribir("escritorio: sesión cerrada\n")
@@ -3316,6 +3318,7 @@ módulo Escritorio
     ; ---- (USUARIOS) entrar y cambiar de usuario (entrada.cas, cuentas.cas) ----
     variable arranque_hecho: bool               ; arranca() ha acabado (lo que lanza es del sistema)
     variable tras_salir: bool                   ; se ha cerrado la sesión: la pantalla, aunque alguien entre solo
+    variable espera_entrada: nat32              ; (privacidad, pruebas) desde cuándo se espera («esperaentrada»)
     variable cuentas_vistas: nat32
 
     ; ha entrado alguien: lo suyo (el dock, los accesos del tapiz, lo fijado
@@ -3368,6 +3371,7 @@ módulo Escritorio
         lee_mandos()                            ; (MANDOS-1) la configuración de los mandos de juegos (MANDOS.INI)
         rehace_iconos("usuario")
         pinta_barra()
+        velo := falso                           ; (privacidad, 0.8.18) ya ha entrado: su escritorio
         repintar_todo()
         si instalado() y hay_ajustes entonces lanza_bandeja_correo() fin     ; (CORREO, 0.8.7) el suyo
         lanza_vigilante_agenda()                                            ; (AGENDA, 0.8.8) el suyo
@@ -3392,6 +3396,14 @@ módulo Escritorio
         ; nadie dentro, con usuarios: el que entra solo (si no se acaba de
         ; salir) o la pantalla de entrada
         si hay_cuentas y sesión = 0 entonces
+            ; (privacidad, 0.8.18: solo para las pruebas) con «esperaentrada» en la
+            ; línea del cargador, 4 s antes de la pantalla de entrada: lo que se ve
+            ; mientras (en el Acer, unos 0,2 s) se puede capturar
+            si buscar(línea_del_cargador(), "esperaentrada") <> nulo entonces
+                si espera_entrada = 0 entonces espera_entrada := tics ob 1 fin
+                si tics - espera_entrada < 4 * HZ entonces devolver fin
+                espera_entrada := 0
+            fin
             k := 0
             ; (0.8.11, SIN-ADMIN) sin ningún administrador nadie entra solo:
             ; la pantalla de entrada ofrece crear uno (entrada.cas)
@@ -3404,6 +3416,8 @@ módulo Escritorio
                 cerrar_emergente()
                 si no abre_entrada() entonces
                     ; (sin memoria para la pantalla: el primero que entre solo, o nadie)
+                    velo := falso                   ; (privacidad: sin pantalla de entrada, no a oscuras)
+                    repintar_todo()
                     tras_salir := falso
                 fin
             fin
@@ -4839,6 +4853,7 @@ módulo Escritorio
         ; (los avisos del USB de antes de que hubiera escritorio, fuera)
         mientras saca_aviso(texto_globo, 80) hacer fin
         unidades_vistas := Unidades.cambios
+        velo := hay_cuentas                     ; (privacidad, 0.8.18) con usuarios, liso hasta que alguien entre
         pinta_tapiz()
         v_barra := crear_ventana("barra", 0, pantalla.alto - ALTO_BARRA, pantalla.ancho, ALTO_BARRA, SIN_MARCO ob ENCIMA, 0)
         prepara_dock()                          ; (dock) encima de la barra
