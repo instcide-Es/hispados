@@ -95,7 +95,7 @@ reabre 'A:\FACTURA.PDF'
   clic 211 69; sleep 0.8; clic 260 239; aparca; shot a2           # Ver > Tamaño real
   clic 750 528; aparca; shot a2v; clic 734 544; aparca; shot a2h; tecla home left   # las flechas de las barras: abajo y a la derecha
   ir 400 300; mon "mouse_button 1" 0.3; ir 380 260; mon "mouse_button 0" 0.3; aparca; shot a2d; tecla home left   # se arrastra la hoja con el ratón
-  tecla slash; shot a3; tecla bracket_right bracket_right; shot a4   # - y dos veces +
+  tecla slash; shot a3; tecla bracket_right bracket_right; sleep 2; shot a4   # - y dos veces + (el segundo, a 125 %: se espera a que acabe de pintar)
   clic 211 69; sleep 0.8; shot m2; clic 260 279; aparca; shot a5  # Ver > Página entera
   clic 211 69; sleep 0.8; clic 260 259; aparca                    # Ver > Ancho de página
   clic 153 90; aparca; shot a6                                    # botón: página siguiente
