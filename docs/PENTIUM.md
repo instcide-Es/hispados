@@ -5898,6 +5898,18 @@ suyo y se iba con él).
   En el PC de Albinyana (03/12): usuarios 149/0, paquetes 123/0 y la 8
   (el escritorio) 273/0.
 
+**Al juntar todo para publicar** (03/12): `componer-rapido` (87eb35be,
+a122c3e0), `seg-pentium-0818-login` de Claude 1 (00ff56c0: con usuarios y
+nadie dentro, la pantalla lisa; el «velo» va dentro de `al_trasero` y sin
+camino directo, para que lo pintado directo no lo salte) y `bt-reinicio`
+(3b0bc15d, bluetoot 0.4, igual que el publicado). Compilado en el VPS frente
+a lo publicado (0.8.17), suben también consola y ejemplos 0.8.18, tls 0.8.10,
+navega 0.2.7 y compat 1.0.2 (cambiaban sin subir). El 273/0 de la parte 8
+de arriba fue de una pasada sin root: sin root ni grub-install no se prueba
+la memoria USB con GRUB (7 comprobaciones: los 49 módulos, el menú, usb.sh,
+el escritorio en ese modo, el Bloc desde su menú, 1024 x 600...); con sudo,
+como en la batería, son 280.
+
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
 fuente o un cargador frenan a un portátil (el MSI GT80 Titan, que se congela
