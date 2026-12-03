@@ -6053,7 +6053,7 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   if $CMP $E/o.txt > $E/c3.txt; then ok "en Hispa-Pentium (ESCUDO /LISTA C:\\ARCH): $(tail -1 $E/c3.txt | sed 's/^compara.py: //'), lo mismo que en Linux"
   else ko "ESCUDO /LISTA en Hispa-Pentium:"; sed 's/^/        /' $E/c3.txt | head -8; fi
   S=$E/o.txt
-  mira "el resumen y el código de salida (1: hay algo)" "^Revisados: 35 archivos" "Encontrados: 21\.$" "(ESCUDO.BIN ha acabado con el código 1)"
+  mira "el resumen y el código de salida (1: hay algo)" "^Revisados: 36 archivos" "Encontrados: 22\.$" "(ESCUDO.BIN ha acabado con el código 1)"
   mira "ESCUDO /CUARENTENA: el archivo sale de su sitio y va a la cuarentena (CUARENTE: la FAT escribe 8+3)" \
     "^escudo: en cuarentena: C:.ARCH.EICAR.COM (Eicar-Test-Signature) -> Q0000001.CUA$" "^En cuarentena (C:.CUARENTE): 1\.$" \
     "^  1\. 20[0-9-]* [0-9:]*  Eicar-Test-Signature  (de C:.ARCH.EICAR.COM)$"
