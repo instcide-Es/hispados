@@ -442,10 +442,21 @@ API(HFONT) CreateFontIndirectW(const u8 *l)
 }
 
 /* ---- los mapas de bits ---- */
+/* (auditoría 02/12/2026, MEDIO) el ancho y el alto de un mapa de bits, como
+ * mucho MAX_LADO: así paso * al (con 32 bits por punto) cabe en 32 bits. Antes,
+ * un .BMP con biWidth = 0x08000000 hacía reservar 4 octetos y escribir filas
+ * enteras en el montón */
+#define MAX_LADO 16384
 static Gdi *mapa_nuevo(i32 an, i32 al, int bpp, int mono)
 {
-	Gdi *g = nuevo_gdi(G_MAPA);
-	Sup *s = &g->u.mapa.s;
+	Gdi *g;
+	Sup *s;
+	if (an > MAX_LADO || al > MAX_LADO || bpp < 1 || bpp > 32) {
+		pon_error(8);
+		return 0;
+	}
+	g = nuevo_gdi(G_MAPA);
+	s = &g->u.mapa.s;
 	if (an < 1) an = 1;
 	if (al < 1) al = 1;
 	s->an = an;
@@ -515,6 +526,9 @@ static int sup_de_bmi(Sup *s, const void *bmi_, const void *bits, u32 uso, Dc *d
 		/* BITMAPCOREHEADER */
 		const u16 *c = bmi_;
 		s->an = c[2]; s->al = c[3]; s->bpp = c[5];
+		if (s->an < 1 || s->al < 1 || s->an > MAX_LADO || s->al > MAX_LADO ||
+		    (s->bpp != 1 && s->bpp != 4 && s->bpp != 8 && s->bpp != 24))
+			return 0;      /* (auditoría 02/12/2026) */
 		tabla = 0;
 		{
 			const u8 *t = (const u8 *)bmi_ + 12;
@@ -532,6 +546,8 @@ static int sup_de_bmi(Sup *s, const void *bmi_, const void *bits, u32 uso, Dc *d
 	s->an = b->an;
 	s->al = b->al < 0 ? -b->al : b->al;
 	s->bpp = b->bpp;
+	if (s->an < 1 || s->an > MAX_LADO || s->al < 1 || s->al > MAX_LADO)
+		return 0;      /* (auditoría 02/12/2026) sin tope, paso * al daba la vuelta */
 	if (s->bpp != 1 && s->bpp != 4 && s->bpp != 8 && s->bpp != 16 && s->bpp != 24 && s->bpp != 32)
 		return 0;
 	if (b->comp != 0 && b->comp != 3)
@@ -1991,12 +2007,29 @@ HBITMAP mapa_de_dib(const u8 *p, u32 tam)
 {
 	const BIH *b = (const BIH *)p;
 	u32 tabla;
+	u64 hace_falta;
+	i32 an, al, bpp;
 	HBITMAP h;
-	(void)tam;
-	if (!b)
+	if (!b || tam < 12 || b->tam < 12 || b->tam > tam)
+		return 0;
+	/* (auditoría 02/12/2026, MEDIO) lo que dice la cabecera, dentro de lo que
+	 * mide el recurso o el archivo (antes, «tam» no se miraba) */
+	if (b->tam == 12) {
+		an = ((const u16 *)p)[2]; al = ((const u16 *)p)[3]; bpp = ((const u16 *)p)[5];
+	} else {
+		if (tam < 40 || (b->bpp <= 8 && b->usados > 256))
+			return 0;
+		an = b->an; al = b->al < 0 ? -b->al : b->al; bpp = b->bpp;
+	}
+	if (an < 1 || al < 1 || an > MAX_LADO || al > MAX_LADO || bpp < 1 || bpp > 32)
 		return 0;
 	tabla = b->tam == 12 ? (b->tam + 3 * (((const u16 *)p)[5] <= 8 ? 1u << ((const u16 *)p)[5] : 0)) :
 		b->tam + 4 * (b->bpp <= 8 ? (b->usados ? b->usados : 1u << b->bpp) : (b->comp == 3 ? 3 : 0));
+	hace_falta = (u64)tabla + (u64)(((an * bpp + 31) / 32) * 4) * (u64)al;
+	if (b->tam != 12 && b->comp == 0 && hace_falta > tam)
+		return 0;
+	if (tabla > tam)
+		return 0;
 	h = CreateDIBitmap(0, b, 4, p + tabla, p, 0);
 	if (h && b->tam != 12 && b->bpp == 1) {
 		/* (los de 1 bit que son blanco y negro: monocromos de verdad) */

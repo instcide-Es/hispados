@@ -54,13 +54,23 @@ static Icono *de_imagen(const u8 *p, u32 tam)
 	bpp = ((const u16 *)p)[7];
 	if (an <= 0 || al <= 0 || an > 256 || al > 256)
 		return 0;
+	if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24 && bpp != 32)
+		return 0;      /* (auditoría 02/12/2026) */
 	ncol = bpp <= 8 ? (h[8] ? h[8] : 1u << bpp) : 0;
+	if (ncol > 256)
+		return 0;
 	col = p + 40;
 	bits = col + ncol * 4;
 	paso = ((an * bpp + 31) / 32) * 4;
 	masc = bits + paso * al;
 	paso_m = ((an + 31) / 32) * 4;
+	/* (auditoría 02/12/2026) los colores, los puntos y la máscara, dentro de
+	 * la imagen (antes se leía detrás sin mirar tam) */
+	if (40 + ncol * 4 + paso * al + paso_m * al > tam)
+		return 0;
 	i = icono_nuevo(an, al);
+	if (!i || !i->p)
+		return 0;
 	for (y = 0; y < al; y++)
 		for (x = 0; x < an; x++) {
 			const u8 *f = bits + (al - 1 - y) * paso;
