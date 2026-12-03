@@ -3991,23 +3991,43 @@ mira "«Forzar el cierre»: se cierran los programas, se vacían los discos y el
   "^ACPI: modo ACPI (SMI_CMD B2h <- F1h): AE_OK" "^\[código 0\]"
 if ! grep -q "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S; then ok "ni una excepción del núcleo ni un error de ACPICA en toda la sesión"
 else ko "hay excepciones o errores de ACPICA:"; grep "excepción\|\*\*\*\|ACPI Error\|ACPI Exception" $S | head -4 | sed 's/^/        /'; fi
-# 2. reiniciar (con -no-reboot, QEMU termina al reiniciarse): con PIIX4 la
-# FADT no trae registro de reinicio: el teclado
-MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="$SSDT" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" ":clic 360 545" \
-  ":clic 340 327" ":pausa 3" > $Y/reiniciar.sal 2>&1
+# 2. reiniciar (REINICIO-SUAVE, 03/12/2026: con REARRANCA=1, sin -no-reboot:
+# si reinicia, QEMU vuelve a arrancar y el arranque nuevo dice por dónde;
+# si apagara, QEMU acabaría). Con PIIX4 la FADT no trae registro de
+# reinicio: el teclado, y nada más (ni CF9h ni su 0Eh)
+REARRANCA=1 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="$SSDT" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" ":clic 360 545" \
+  ":clic 340 327" ":hasta 90 1 reinicio anterior" ":pausa 1" > $Y/reiniciar.sal 2>&1
 S=$Y/reiniciar.sal
-mira "«Reiniciar»: el servicio avisa al controlador embebido (_REG 3, 0) y el núcleo reinicia (PIIX4: por el teclado)" \
-  "^\(> \)\?escritorio: reiniciar" "^ACPI: el núcleo va a reiniciar el equipo" "^energía: reiniciar por el teclado (8042)" "^\[código 0\]"
+mira "«Reiniciar»: el servicio avisa al controlador embebido (_REG 3, 0) y el núcleo reinicia (PIIX4: por el teclado); el equipo vuelve a arrancar (no se apaga) y dice por dónde se reinició" \
+  "^ACPI: la FADT no trae registro de reinicio (se reinicia por el teclado, luego CF9h con 02h y 06h, sin cortar la corriente)$" \
+  "^\(> \)\?escritorio: reiniciar" "^ACPI: el núcleo va a reiniciar el equipo" "^energía: reiniciar por el teclado (8042)" \
+  "^arranque: el reinicio anterior, por el controlador del teclado (8042, FEh al 64h)$" "^\[sigue encendido\]"
+if ! grep -q "^energía: reiniciar por el puerto CF9h\|^energía: reiniciar por un triple fallo" $S; then ok "(REINICIO-SUAVE) con el teclado basta: ni CF9h ni el triple fallo"
+else ko "(REINICIO-SUAVE) tras el teclado se ha seguido con CF9h o el triple fallo:"; grep "^energía: reiniciar por" $S | head -3 | sed 's/^/        /'; fi
+# 2b. (REINICIO-SUAVE) sin controlador de teclado (i8042=off, como un Mac):
+# el teclado no reinicia y va CF9h con 02h y 06h (sin cortar la corriente),
+# que sí; el 0Eh (último recurso) no hace falta
+REARRANCA=1 MAQUINA=pc,i8042=off MODULOS=$Y/ACPI.BIN QEMU_MAS="$SSDT -device qemu-xhci,id=u -device usb-kbd,bus=u.0" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN \
+  ":pausa 4" reiniciar ":hasta 90 1 reinicio anterior" ":pausa 1" > $Y/reiniciarcf9.sal 2>&1
+S=$Y/reiniciarcf9.sal
+mira "(REINICIO-SUAVE) PIIX sin 8042: el teclado primero, luego CF9h con 02h y 06h, que reinicia (no apaga); el arranque nuevo lo dice" \
+  "^energía: reiniciar por el teclado (8042)" "^energía: reiniciar por el puerto CF9h (02h y 06h: sin cortar la corriente)$" \
+  "^arranque: el reinicio anterior, por el puerto CF9h (02h y 06h, sin cortar la corriente)$" "^\[sigue encendido\]"
+if ! grep -q "^energía: reiniciar por el puerto CF9h con 0Eh\|^energía: reiniciar por un triple fallo" $S; then ok "(REINICIO-SUAVE) sin 8042, CF9h 06h basta: ni el 0Eh ni el triple fallo"
+else ko "(REINICIO-SUAVE) sin 8042 se ha llegado al 0Eh o al triple fallo"; fi
 # 3. con ICH9 (q35): apagar y reiniciar (aquí la FADT sí trae el registro de reinicio: CF9h)
-for q in 275:apagar 340:reiniciar; do
-  MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="$SSDT" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" \
-    ":clic 360 545" ":clic ${q%%:*} 327" ":pausa 3" > $Y/q35${q##*:}.sal 2>&1
-done
+MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="$SSDT" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" \
+  ":clic 360 545" ":clic 275 327" ":pausa 3" > $Y/q35apagar.sal 2>&1
+REARRANCA=1 MAQUINA=q35 MODULOS=$Y/ACPI.BIN ARRANQUE="escritorio" QEMU_MAS="$SSDT" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 4" ":clic 40 585" \
+  ":clic 360 545" ":clic 340 327" ":hasta 90 1 reinicio anterior" ":pausa 1" > $Y/q35reiniciar.sal 2>&1
 S=$Y/q35apagar.sal
 mira "ICH9 (QEMU q35): «Apagar» apaga por ACPI (SMI_CMD B2h <- 02h) y QEMU termina" "^ACPI: modo ACPI (SMI_CMD B2h <- 2h): AE_OK" "^\[código 0\]"
 S=$Y/q35reiniciar.sal
-mira "ICH9: «Reiniciar» por el registro de reinicio de la FADT (E/S CF9h <- 0Fh)" \
-  "^ACPI: para reiniciar: el registro de la FADT (E/S CF9h) <- Fh" "^energía: reiniciar por el registro de la FADT" "^\[código 0\]"
+mira "ICH9: «Reiniciar» por el registro de reinicio de la FADT (E/S CF9h <- 0Fh), que reinicia (no apaga); el arranque nuevo lo dice" \
+  "^ACPI: para reiniciar: el registro de la FADT (E/S CF9h) <- Fh" "^energía: reiniciar por el registro de la FADT" \
+  "^arranque: el reinicio anterior, por el registro de reinicio de la FADT$" "^\[sigue encendido\]"
+if ! grep -q "reiniciar por el teclado" $S; then ok "(REINICIO-SUAVE) ICH9: con la FADT basta (el teclado no hace falta)"
+else ko "(REINICIO-SUAVE) ICH9: tras la FADT se ha seguido con el teclado"; fi
 # 3b. (0.8.15) ICH9 SIN ACPI («sinacpi», como el Acer One 10, que con ACPI se
 # congela; y su FADT de «hardware reducido» no trae PM1a_CNT): se apaga por el
 # PM1_CNT del chipset (la base de ACPI del 00:1F.0 + 04h), y ARRANQUE lo dice

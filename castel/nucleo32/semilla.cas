@@ -1175,6 +1175,13 @@ módulo Semilla
         d[0] := nat32(dirección(modo_arranque[0]))
         d[1] := nat32(línea_del_cargador())
         apunta("arranque: %s; la línea del cargador: %s\n", d)
+        ; (REINICIO-SUAVE) por dónde se reinició la vez anterior (si la BIOS
+        ; ha dejado la marca: energia.cas, marca_método)
+        d[0] := reinicio_anterior()
+        si d[0] <> 0 entonces
+            d[0] := nat32(nombre_reinicio(d[0]))
+            apunta("arranque: el reinicio anterior, por %s\n", d)
+        fin
         ; (TERMO) el paso de línea de la pantalla (el Acer One 10: las frases
         ; salían unas encima de otras): lo que da el cargador
         si hay entonces
@@ -1774,6 +1781,11 @@ módulo Semilla
             sino si es("apagar") entonces
                 escribir("adiós\n")
                 devolver 5
+            sino si es("reiniciar") entonces
+                ; (REINICIO-SUAVE) como «apagar», pero reinicia (energia.cas)
+                vaciar_discos()
+                escribir("reiniciar\n")
+                reiniciar_equipo()
             sino
                 escribir("no conozco «", línea, "»\n")
             fin

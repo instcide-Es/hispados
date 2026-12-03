@@ -3171,11 +3171,25 @@ del sistema (con la memoria USB, `X:\ACPI.TXT`).
 
 **Reiniciar**: lo mismo hasta vaciar los discos; se avisa al servicio (le dice
 al controlador embebido que lo deja, `_REG (3, 0)`, y ya no toca ACPI) y luego,
-como `REINICIAR` de Hispa-DOS, lo que funcione primero: el **registro de
-reinicio de la FADT** (en E/S, en memoria o en la configuración PCI, si la FADT
-lo trae), el **controlador del teclado** (FEh al 64h), el puerto **CF9h** (02h
-y 06h) y un **triple fallo**. La llamada 66 (la que usan INSTALAR y el
-asistente) va por aquí también.
+**como Linux** (REINICIO-SUAVE, 03/12/2026), lo que funcione primero, con una
+pausa de medio segundo tras cada intento: el **registro de reinicio de la
+FADT** (en E/S, en memoria o en la configuración PCI, si la FADT lo trae); el
+**controlador del teclado** (FEh al 64h **diez veces**, esperando antes de cada
+una a que el 8042 tenga libre la entrada); si hay registro de la FADT, otra vez
+la FADT y el teclado; el puerto **CF9h** con 02h y luego 06h (reinicio «duro»,
+**sin ciclo de corriente**, respetando los otros bits del registro); solo
+entonces, como último recurso, CF9h con **0Eh** (el «full reset» de los ICH,
+que corta la corriente) y un **triple fallo**. Antes, tras el teclado se
+escribía CF9h una sola vez y sin esperas: el HP OmniBook 4100 (440BX + PIIX4,
+ACPI 1.0 sin registro de reinicio) **se apagaba** al pulsar «Reiniciar» en el
+instalador, y a ese portátil le cuesta volver tras un corte de corriente.
+Cada intento se dice en el registro (`energía: reiniciar por ...`) y deja una
+marca en la memoria baja (5F0h-5FFh, el área del DOS, que la BIOS no toca); si la
+BIOS no la borra al reiniciar, el arranque siguiente la lee y lo apunta en
+`ARRANQUE.TXT` («arranque: el reinicio anterior, por el controlador del
+teclado (8042, FEh al 64h)»). La llamada 66 (la que usan INSTALAR y el
+asistente) y la orden `reiniciar` de la consola del núcleo van por aquí
+también. **Apagar (S5) no cambia.**
 
 **La batería en la bandeja** (`energia.cas`, `pinta_pila` y `ayuda_pila`).
 Si el equipo declara batería (en un sobremesa no hay pila, ni sin ACPI), la
@@ -14902,8 +14916,9 @@ lanza el servicio y este lee las tablas y la batería; la pila en la bandeja,
 su recuadro (sin cable, con los minutos, la salud y los ciclos), que se pone
 al día al enchufar, que un clic lo quita, la batería gastada; «Apagar» con el
 Bloc de notas sin guardar (no se apaga y se dice) y otra vez (se apaga por
-ACPI: QEMU termina); reiniciar con PIIX4 (por el teclado) y con ICH9 (`q35`:
-apagar y reiniciar por el registro de la FADT); sin ACPI (`-no-acpi`: lo de
+ACPI: QEMU termina); reiniciar con PIIX4 (por el teclado; y sin 8042, por
+CF9h 06h) y con ICH9 (`q35`: apagar, y reiniciar por el registro de la FADT),
+sin `-no-reboot`: el equipo vuelve a arrancar (no se apaga) y dice por dónde; sin ACPI (`-no-acpi`: lo de
 antes); un sobremesa (sin pila, y apaga por ACPI); y que un programa
 cualquiera no puede usar las llamadas del servicio.
 

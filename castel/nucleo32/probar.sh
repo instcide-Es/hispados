@@ -119,8 +119,12 @@ INSTANTANEA=on; [ -n "${ESCRIBE:-}" ] && INSTANTANEA=off
 # «-netdev user,id=n0 -device rtl8139,netdev=n0»): QEMU pone una e1000 si no
 # se dice nada, y con ella el escritorio pondría en marcha el servicio de red
 case " ${QEMU_MAS:-} " in *" -nic "*|*" -netdev "*) ;; *) INITRD+=(-nic none) ;; esac
+# (REINICIO-SUAVE) con REARRANCA=1, sin -no-reboot: si el sistema reinicia el
+# equipo, QEMU vuelve a arrancar (y se ve en el puerto serie); si lo apaga, acaba
+NOREBOOT=-no-reboot
+[ -n "${REARRANCA:-}" ] && NOREBOOT=
 qemu-system-i386 -kernel "$BIN" "${INITRD[@]}" -display none -monitor unix:$T/mon,server,nowait -qmp unix:$T/qmp,server,nowait \
-  -serial file:$T/sal -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -rtc base=${RELOJ:-localtime} -m ${MEMORIA:-32} > /dev/null 2>&1 &
+  -serial file:$T/sal -device isa-debug-exit,iobase=0xf4,iosize=0x04 $NOREBOOT -rtc base=${RELOJ:-localtime} -m ${MEMORIA:-32} > /dev/null 2>&1 &
 QPID=$!
 # (REMOTA) con SERIE_VIVA=archivo, lo que va diciendo el puerto serie, ya
 # (un enlace: para un cliente de la prueba que lo lee mientras corre)

@@ -33,8 +33,11 @@
 ;  servicio no está), el núcleo lo intenta él con lo que el servicio le dio
 ;  al arrancar (PM1a_CNT, \_S5). Reiniciar (reiniciar_equipo): se avisa al
 ;  servicio (que le dice al controlador embebido que lo deja: _REG 3, 0) y
-;  luego, como REINICIAR de Hispa-DOS: el registro de reinicio de la FADT, el
-;  controlador del teclado (FEh al 64h), el puerto CF9h y un triple fallo.
+;  luego, como Linux (REINICIO-SUAVE, 03/12/2026): el registro de reinicio
+;  de la FADT, el controlador del teclado (FEh al 64h, diez veces), la FADT
+;  y el teclado otra vez, CF9h con 02h y 06h (sin ciclo de corriente), CF9h
+;  con 0Eh (último recurso) y un triple fallo; el arranque siguiente apunta
+;  por cuál se reinició (reinicio_anterior).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Energia
@@ -42,6 +45,14 @@ módulo Energia
     importar Cpu, Tareas, Paginas, Discos, Mem32, Textos32, Formato, Grafico
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
+    ; (REINICIO-SUAVE) la marca de por dónde se reinició (marca_método)
+    constante MARCA_DIR = 0x5F0
+    constante MARCA = 0x54535248                ; «HRST»
+    público constante MR_FADT = 1
+    público constante MR_TECLADO = 2
+    público constante MR_CF9 = 3
+    público constante MR_CF9_0E = 4
+    público constante MR_TRIPLE = 5
     constante ESCRIBE = 0x100
     constante VENTANA_INICIO = 0xB0000000       ; donde se le pone al servicio la memoria física
     constante VENTANA_FINAL = 0xBF000000
@@ -348,8 +359,7 @@ módulo Energia
 
     ; reinicia el equipo. No vuelve.
     público función reiniciar_equipo()
-        variable i, m: nat32
-        variable p: puntero a byte
+        variable i: nat32
         si servicio_acpi_vivo() y hay_energía entonces
             orden := ORDEN_REINICIAR
             i := 0
@@ -358,34 +368,35 @@ módulo Energia
                 i := i + 1
             fin
         fin
-        ; 1. el registro de reinicio de la FADT
+        ; (REINICIO-SUAVE, 03/12/2026) como Linux (reboot=acpi,kbd,...): el
+        ; HP OmniBook 4100 (440BX + PIIX4, ACPI 1.0 sin registro de reinicio)
+        ; se APAGABA al reiniciar desde el instalador. Ahora: el registro de
+        ; la FADT si lo hay; el teclado diez veces (esperando a que el 8042
+        ; acepte cada orden); otra vez la FADT y el teclado si la hay; CF9h
+        ; con 02h y 06h (reinicio «duro», SIN ciclo de corriente) respetando
+        ; sus otros bits; y solo al final 0Eh (el «full reset» de los ICH,
+        ; que corta la corriente) y el triple fallo. Con esperas entre medias
+        ; y cada intento apuntado (marca_método: el arranque siguiente dice
+        ; en ARRANQUE.TXT por cuál se reinició)
+        intenta_fadt()
+        intenta_teclado()
         si hay_energía y energía.reset_esp <= 2 entonces
-            escribir("energía: reiniciar por el registro de la FADT\n")
-            según energía.reset_esp
-                caso 0:
-                    m := mapear_aparato(energía.reset_dir, 1)
-                    si m <> 0 entonces
-                        p := puntero(m)
-                        p[0] := byte(energía.reset_valor)
-                    fin
-                caso 1: escribe_puerto(energía.reset_dir, 1, energía.reset_valor)
-                caso 2: pci_es(energía.reset_dir, energía.reset_valor, 1 ob ESCRIBE)
-            fin
-            dormir(50)
+            intenta_fadt()
+            intenta_teclado()
         fin
-        ; 2. el controlador del teclado
-        escribir("energía: reiniciar por el teclado (8042)\n")
-        i := 0
-        mientras i < 100000 y lee_puerto(0x64, 1) yb 2 <> 0 hacer i := i + 1 fin
-        escribe_puerto(0x64, 1, 0xFE)
+        ; 3. el puerto CF9h del chipset, sin ciclo de corriente
+        escribir("energía: reiniciar por el puerto CF9h (02h y 06h: sin cortar la corriente)\n")
+        marca_método(MR_CF9)
+        cf9_con(0x06)
         dormir(50)
-        ; 3. el puerto CF9h del chipset
-        escribir("energía: reiniciar por el puerto CF9h\n")
-        escribe_puerto(0xCF9, 1, 2)
-        dormir(1)
-        escribe_puerto(0xCF9, 1, 6)
+        ; 4. el último recurso: CF9h con 0Eh (en los ICH, con ciclo de corriente)
+        escribir("energía: reiniciar por el puerto CF9h con 0Eh (último recurso)\n")
+        marca_método(MR_CF9_0E)
+        cf9_con(0x0E)
         dormir(50)
-        ; 4. un triple fallo
+        ; 5. un triple fallo
+        escribir("energía: reiniciar por un triple fallo\n")
+        marca_método(MR_TRIPLE)
         ensamblador
             cli
             lidt {idt_nula}
@@ -394,6 +405,109 @@ módulo Energia
             hlt
             jmp .quieto
         fin
+    fin
+
+    ; (REINICIO-SUAVE) cuántos microsegundos, más o menos: cada escritura en
+    ; el puerto 80h (el de los códigos de la POST) tarda ~1 us en el bus ISA
+    ; (es lo que usa Linux para sus pausas de E/S)
+    función espera_us(n: nat32)
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            escribe_puerto(0x80, 1, 0)
+            i := i + 1
+        fin
+    fin
+
+    ; el registro de reinicio de la FADT (si la FADT lo trae)
+    función intenta_fadt()
+        variable m: nat32
+        variable p: puntero a byte
+        si no hay_energía o energía.reset_esp > 2 entonces devolver fin
+        escribir("energía: reiniciar por el registro de la FADT\n")
+        marca_método(MR_FADT)
+        según energía.reset_esp
+            caso 0:
+                m := mapear_aparato(energía.reset_dir, 1)
+                si m <> 0 entonces
+                    p := puntero(m)
+                    p[0] := byte(energía.reset_valor)
+                fin
+            caso 1: escribe_puerto(energía.reset_dir, 1, energía.reset_valor)
+            caso 2: pci_es(energía.reset_dir, energía.reset_valor, 1 ob ESCRIBE)
+        fin
+        dormir(50)
+    fin
+
+    ; el controlador del teclado: FEh al 64h (pulsar la línea de reinicio),
+    ; diez veces, como Linux: antes de cada una, a que el 8042 tenga libre
+    ; la entrada (bit 1 del estado; como mucho ~130 ms)
+    función intenta_teclado()
+        variable i, k: nat32
+        escribir("energía: reiniciar por el teclado (8042)\n")
+        marca_método(MR_TECLADO)
+        para i desde 1 hasta 10 hacer
+            k := 0
+            mientras k < 0x10000 y lee_puerto(0x64, 1) yb 2 <> 0 hacer
+                espera_us(2)
+                k := k + 1
+            fin
+            espera_us(50)
+            escribe_puerto(0x64, 1, 0xFE)
+            espera_us(50)
+        fin
+        dormir(50)
+    fin
+
+    ; CF9h como Linux: los otros bits como estaban, primero «reinicio duro»
+    ; (02h) y luego, con él, el bit de reiniciar (04h) y los de «código»
+    ; (06h, o 0Eh con el de «full reset» de los ICH)
+    función cf9_con(código: nat32)
+        variable v: nat32
+        v := lee_puerto(0xCF9, 1) yb nob código yb 0xFF
+        escribe_puerto(0xCF9, 1, v ob 0x02)
+        espera_us(50)
+        escribe_puerto(0xCF9, 1, v ob código)
+        espera_us(50)
+    fin
+
+    ; ---- (REINICIO-SUAVE) por dónde se reinició: una marca en 5F0h-5FFh
+    ; (lo último del área del DOS, que la BIOS no toca; la «zona de
+    ; comunicación entre programas», 4F0h, la borra SeaBIOS); si sobrevive al reinicio (la RAM no se borra en un
+    ; reinicio en caliente, pero hay BIOS que sí), el arranque siguiente la
+    ; lee, la apunta en ARRANQUE.TXT y la borra ----
+
+    función marca_método(m: nat32)
+        variable p: puntero a nat32
+        p := puntero(MARCA_DIR)
+        p[0] := MARCA
+        p[1] := m
+        p[2] := MARCA xob m
+    fin
+
+    ; por dónde se reinició el equipo la vez anterior (0: no se sabe), y
+    ; borra la marca
+    público función reinicio_anterior(): nat32
+        variable p: puntero a nat32
+        variable m: nat32
+        p := puntero(MARCA_DIR)
+        m := 0
+        si p[0] = MARCA y p[2] = MARCA xob p[1] y p[1] >= MR_FADT y p[1] <= MR_TRIPLE entonces m := p[1] fin
+        p[0] := 0
+        p[1] := 0
+        p[2] := 0
+        devolver m
+    fin
+
+    público función nombre_reinicio(m: nat32): puntero a byte
+        según m
+            caso MR_FADT: devolver "el registro de reinicio de la FADT"
+            caso MR_TECLADO: devolver "el controlador del teclado (8042, FEh al 64h)"
+            caso MR_CF9: devolver "el puerto CF9h (02h y 06h, sin cortar la corriente)"
+            caso MR_CF9_0E: devolver "el puerto CF9h con 0Eh (con ciclo de corriente)"
+            caso MR_TRIPLE: devolver "un triple fallo"
+        fin
+        devolver "no se sabe"
     fin
 
     ; ---- la pila de la bandeja (escritorio.cas) ----

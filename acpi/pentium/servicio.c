@@ -226,7 +226,7 @@ static void prepara_energia(void)
 	reg("ACPI: para apagar: PM1a_CNT %Xh, PM1b_CNT %Xh, \\_S5 %s%u, %u; SMI_CMD %Xh, ACPI_ENABLE %Xh\n",
 	    pe.pm1a_cnt, pe.pm1b_cnt, pe.s5 ? "" : "(no se sabe) ", pe.slp_typa, pe.slp_typb, pe.smi_cmd, pe.acpi_enable);
 	if (pe.reset_esp == 0xFF)
-		reg("ACPI: la FADT no trae registro de reinicio (se reinicia por el teclado o CF9h)\n");
+		reg("ACPI: la FADT no trae registro de reinicio (se reinicia por el teclado, luego CF9h con 02h y 06h, sin cortar la corriente)\n");
 	else
 		reg("ACPI: para reiniciar: el registro de la FADT (%s %Xh) <- %Xh\n",
 		    pe.reset_esp == 0 ? "memoria" : pe.reset_esp == 1 ? "E/S" : "PCI", pe.reset_dir, pe.reset_valor);
