@@ -596,6 +596,15 @@ copiar:
         mov byte [fmt_mil], 0
         call reg_txt
 .v:
+        ; (auditoría 02/12/2026) con tope, octeto a octeto: el de 56000 se
+        ; miraba al acabar cada registro, y uno puede medir unos 64 K (y pisar
+        ; idx y vis, detrás de rbuf)
+        push eax
+        mov eax, edi
+        sub eax, [rbuf]
+        cmp eax, RB_TAM - 8
+        pop eax
+        jae .v9
         lodsb
         test al, al
         jz .v9
