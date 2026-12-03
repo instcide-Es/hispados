@@ -51,6 +51,19 @@ static u32 velocidad_de(u32 v)
 	return 115200;
 }
 
+/* (BT-REINICIO) ¿es un «epatch» de Realtek? (empieza por «Realtech» y acaba
+ * con 51 04 FD 77) */
+static int es_epatch(const u8 *d, int n)
+{
+	return n >= 14 + 4 + 3 && !memcmp(d, "Realtech", 8) && d[n - 4] == 0x51 && d[n - 3] == 0x04 && d[n - 2] == 0xFD && d[n - 1] == 0x77;
+}
+
+/* ¿es una configuración de la 8723B? (55 AB 23 87 y su largo) */
+static int es_config(const u8 *d, int n)
+{
+	return n >= 6 && le32(d) == RTL_CONFIG_MAGIC && n - 6 >= le16(d + 4);
+}
+
 /* la configuración: su entrada 000Ch (la UART). 0 si la tiene */
 static int lee_cfg(int n, u32 *dev, u32 *baudios, int *flujo)
 {
@@ -152,11 +165,27 @@ int rtl_prepara(u16 pid)
 	bt.ordenes_libres = 1;
 	ua_reinicia();
 	h5_inicia();
+	bt_log("Realtek: H5 (SYNC y CONFIG) a 115200 baudios, paridad par, sin control de flujo\n");
 	if (h5_enlaza(300) < 0) {
-		bt_log("Realtek: el chip no contesta por la UART (H5: sin respuesta al SYNC en 3 s). ¿Está encendido el Bluetooth (\\UART.TXT, sus patillas)?\n");
+		/* (BT-REINICIO) tras reiniciar en caliente el chip puede seguir con
+		 * su firmware y a la velocidad de la sesión anterior (la de su
+		 * configuración: 1.500.000 con RTS/CTS en el Acer One 10), si
+		 * «enable» a 0 no lo ha apagado del todo: como hci_h5 de Linux, que
+		 * vuelve a sincronizar, se prueba ahí; luego hci.c manda HCI_Reset */
+		bt_log("Realtek: nada a 115200 en 3 s; ¿se quedó a 1500000 con RTS/CTS de la sesión anterior? Se prueba\n");
+		if (ua_velocidad(1500000, 1) == 0) {
+			h5_inicia();
+			if (h5_enlaza(200) == 0) {
+				bt_log("Realtek: contesta a 1500000 con RTS/CTS (no se apagó al reiniciar): se sigue a esa velocidad\n");
+				goto enlazado;
+			}
+		}
+		ua_velocidad(115200, 0);
+		bt_log("Realtek: el chip no contesta por la UART (H5: sin respuesta al SYNC a 115200 ni a 1500000). ¿Está encendido el Bluetooth (\\UART.TXT, sus patillas)?\n");
 		formatear(bt.aviso, sizeof bt.aviso, "El Bluetooth de la UART no contesta: lo dice BT.LOG");
 		return -1;
 	}
+enlazado:
 	if ((k = orden(0x1001, 0, 0, r, sizeof r)) < 9)
 		return -1;
 	rev = le16(r + 2), lmp_sub = le16(r + 7);
@@ -169,14 +198,19 @@ int rtl_prepara(u16 pid)
 		return -1;
 	rom = r[1];
 	bt_log("Realtek: la 8723BS, de ROM (versión de la ROM %u): le hace falta su firmware\n", rom);
-	nfw = bt_firmware("rtl8723bs_fw.bin", fw, sizeof fw);
+	/* (BT-REINICIO) por su nombre y, si no (INSTALAR lo copia a lo instalado
+	 * con el nombre corto: RTL872~2.BIN), por lo que lleva dentro */
+	nfw = bt_firmware_vale("rtl8723bs_fw.bin", fw, sizeof fw, es_epatch);
 	formatear(nombre, sizeof nombre, "rtl8723bs_config-OBDA%04X.bin", pid);
 	ncfg = bt_firmware(nombre, cfg, sizeof cfg);
+	if (ncfg >= 0 && !es_config(cfg, ncfg))
+		ncfg = -1;
 	if (ncfg < 0)
-		ncfg = bt_firmware("rtl8723bs_config.bin", cfg, sizeof cfg);
+		ncfg = bt_firmware_vale("rtl8723bs_config.bin", cfg, sizeof cfg, es_config);
 	if (nfw < 0 || ncfg < 0) {
-		bt_log("DIAGNOSTICO: faltan rtl8723bs_fw.bin y su configuración (%s): son de linux-firmware (la carpeta rtl_bt); van en \\FIRMWARE\n", nombre);
-		formatear(bt.aviso, sizeof bt.aviso, "Falta el firmware de Realtek (rtl8723bs_fw.bin): \\FIRMWARE");
+		const char *falta = nfw < 0 && ncfg < 0 ? "rtl8723bs_fw.bin y rtl8723bs_config" : nfw < 0 ? "rtl8723bs_fw.bin" : "rtl8723bs_config";
+		bt_log("DIAGNOSTICO: falta %s (%s): son de linux-firmware (la carpeta rtl_bt); cópielos a C:\\HISPA\\FIRMWARE (o X:\\FIRMWARE de la memoria de arranque)\n", falta, nombre);
+		formatear(bt.aviso, sizeof bt.aviso, "Falta el firmware (%s): cópielo a C:\\HISPA\\FIRMWARE", nfw < 0 ? "rtl8723bs_fw.bin" : "rtl8723bs_config.bin");
 		return -1;
 	}
 	if (lee_cfg(ncfg, &dev, &baudios, &flujo) < 0) {

@@ -590,7 +590,8 @@ SISTEMA = [
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
     # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)
     # (0.8.17, 02/12/2026) 0.3: el arreglo de seguridad de la auditoría del 02/12 (BLE por BR/EDR y el reparto de claves del SMP)
-    ('bluetoot', '0.3', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+    # (BT-REINICIO, 03/12/2026) 0.4, solo por el servidor para la 0.8.17: el firmware de la Realtek por lo que lleva (los nombres cortos de INSTALAR, también en C:\FIRMWARE con cuentas), 1,5 Mbaudios en caliente y el aviso de qué falta
+    ('bluetoot', '0.4', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_BT, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal

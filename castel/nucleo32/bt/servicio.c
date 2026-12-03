@@ -304,42 +304,138 @@ void bt_log(const char *f, ...)
 }
 
 /* ======================================================= los firmwares */
+/* (BT-REINICIO, 03/12/2026) las mismas carpetas que WIFI.BIN: X:\FIRMWARE (la
+ * memoria USB de arranque), \FIRMWARE y \HISPA\FIRMWARE del sistema, y
+ * C:\FIRMWARE y C:\HISPA\FIRMWARE (lo instalado); con cuentas de usuario
+ * (\HISPA\USUARIOS.TXT), solo las del sistema (SB-4 de la auditoría del
+ * 02/12: el firmware lo analiza este servicio). Antes se miraba \FIRMWARE de
+ * cualquier unidad (cualquier memoria USB puesta). */
+static const char *const fw_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+static const char *const fw_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+/* (BT-REINICIO, bluetoot 0.4) con cuentas, el firmware que se reconoce por lo
+ * que lleva (el de la Realtek: va por la UART al chip, sin DMA) también en
+ * C:\FIRMWARE, la carpeta de la unidad del sistema instalado: ahí lo dejó el
+ * INSTALAR de la 0.8.17, con el nombre corto (RTL872~1.BIN), y ese sistema
+ * ya tiene cuentas (la Intel, por el nombre, sigue solo con las del sistema) */
+static const char *const fw_sistema_vale[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", "C:\\FIRMWARE", 0 };
+
+struct bt_entrada {
+	char nombre[13];
+	u8 atributos;
+	u16 reservado;
+	u32 tam;
+	u16 fecha, hora;
+	u32 cluster, libre;
+};
+
+/* ¿hay cuentas? (bluetoot 0.4) Se mira si \HISPA\USUARIOS.TXT está en la
+ * lista de \HISPA: abrirlo no vale, porque con cuentas es un secreto y la
+ * zona protegida se lo niega a BT.BIN (DENEGADO, como si no estuviera), y
+ * así nunca se quedaba solo con las carpetas del sistema */
+static const char *const *fw_carpetas(void)
+{
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	struct bt_entrada e;
+	int hay = 0;
+
+	if (ES_ERROR(m))
+		return fw_todas;
+	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+		e.nombre[12] = 0;
+		hay = !(e.atributos & 0x18) && !strcmp(e.nombre, "USUARIOS.TXT");
+	}
+	sc(SC_CERRAR, m, 0, 0);
+	return hay ? fw_sistema : fw_todas;
+}
+
+/* lee «r» entero en d si cabe: los octetos, o -1 */
+static int fw_lee(const char *r, u8 *d, u32 cabe, u32 *largo)
+{
+	u32 m = sc(SC_ABRIR, (u32)r, 0, 0), l, n;
+
+	*largo = 0;
+	if (ES_ERROR(m))
+		return -1;
+	l = sc(SC_LARGO, m, 0, 0);
+	*largo = l;
+	if (ES_ERROR(l) || l == 0 || l > cabe) {
+		sc(SC_CERRAR, m, 0, 0);
+		return -1;
+	}
+	n = sc(SC_LEER, m, (u32)d, l);
+	sc(SC_CERRAR, m, 0, 0);
+	return n == l ? (int)l : -1;
+}
+
+/* Busca «nombre» en las carpetas del firmware; si no está con ese nombre
+ * (INSTALAR copia X:\FIRMWARE a lo instalado sin nombres largos: RTL872~2.BIN)
+ * y hay «vale», cualquier archivo de la misma extensión que «vale» dé por
+ * bueno (por su contenido). Deja en BT.LOG qué buscó, dónde y qué encontró. */
+int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *, int))
+{
+	const char *const *c = fw_carpetas();
+	char r[112], mirado[300];
+	int con_cuentas = c == fw_sistema;
+	const char *ext = 0;
+	struct bt_entrada e;
+	int k = 0, i, n, j, otros = 0;
+	u32 l, m;
+
+	for (i = 0; nombre[i]; i++)
+		if (nombre[i] == '.')
+			ext = nombre + i;
+	if (ext && strlen(ext) != 4)
+		ext = 0;
+
+	if (con_cuentas && vale)
+		c = fw_sistema_vale;
+	mirado[0] = 0;
+	for (i = 0; c[i]; i++) {
+		formatear(r, sizeof r, "%s\\%s", c[i], nombre);
+		n = fw_lee(r, d, cabe, &l);
+		if (k < (int)sizeof mirado - 24)
+			k += formatear(mirado + k, sizeof mirado - k, "%s%s", k ? ", " : "", c[i]);
+		if (n < 0 && l > cabe)
+			bt_log("Firmware %s: %s tiene %u octetos y aquí caben %u\n", nombre, r, l, cabe);
+		if (n >= 0 && vale && !vale(d, n)) {
+			bt_log("Firmware %s: %s (%u octetos) no es lo que tiene que ser\n", nombre, r, n);
+			n = -1;
+		}
+		if (n >= 0) {
+			bt_log("Firmware %s: %u octetos (%s)\n", nombre, n, r);
+			return n;
+		}
+	}
+	for (i = 0; vale && ext && c[i]; i++) {
+		m = sc(SC_ABRIR, (u32)c[i], 0, 0);
+		if (ES_ERROR(m))
+			continue;
+		while (sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+			e.nombre[12] = 0;
+			j = strlen(e.nombre);
+			if (e.nombre[0] == '.' || (e.atributos & 0x18) || j < 5 || e.nombre[j - 4] != '.' ||
+			    (e.nombre[j - 3] | 0x20) != (ext[1] | 0x20) || (e.nombre[j - 2] | 0x20) != (ext[2] | 0x20) ||
+			    (e.nombre[j - 1] | 0x20) != (ext[3] | 0x20))
+				continue;
+			otros++;
+			formatear(r, sizeof r, "%s\\%s", c[i], e.nombre);
+			n = fw_lee(r, d, cabe, &l);
+			if (n >= 0 && vale(d, n)) {
+				sc(SC_CERRAR, m, 0, 0);
+				bt_log("Firmware %s: %u octetos (%s: con el nombre corto, reconocido por lo que lleva)\n", nombre, n, r);
+				return n;
+			}
+		}
+		sc(SC_CERRAR, m, 0, 0);
+	}
+	bt_log("Firmware %s: no está (mirado en %s%s; %u archivos %s más mirados por dentro)\n", nombre, mirado,
+	       con_cuentas ? ", solo las del sistema porque hay cuentas" : "", otros, ext ? ext : "");
+	return -1;
+}
+
 int bt_firmware(const char *nombre, u8 *d, u32 cabe)
 {
-	char r[96], mirado[400];
-	int n, k = 0;
-	char u;
-
-	/* \HISPA\FIRMWARE (o \FIRMWARE de la memoria USB del sistema), y luego
-	 * \FIRMWARE de cada unidad (la del sistema instalado y la memoria con
-	 * el firmware, a la vez) */
-	mirado[0] = 0;
-	h_ruta(r, sizeof r, "FIRMWARE\\");
-	{
-		int l = strlen(r);
-		formatear(r + l, sizeof r - l, "%s", nombre);
-	}
-	n = h_lee_archivo(r, d, cabe);
-	k = formatear(mirado, sizeof mirado, "%s", r);
-	for (u = 'C'; n < 0 && u <= 'Z'; u++) {
-		struct { u8 letra, clase, medio, solo; u32 total, libre, del_sistema; u8 resto[60]; } info;
-		u32 i;
-		int hay = 0;
-		for (i = 0; i < 26 && sc(SC_INFO_UNIDAD, i, (u32)&info, 0) == 1; i++)
-			if (info.letra == (u8)u)
-				hay = 1;
-		if (!hay)
-			continue;
-		formatear(r, sizeof r, "%c:\\FIRMWARE\\%s", u, nombre);
-		n = h_lee_archivo(r, d, cabe);
-		if (k < (int)sizeof mirado - 40)
-			k += formatear(mirado + k, sizeof mirado - k, ", %c:\\FIRMWARE\\", u);
-	}
-	if (n < 0)
-		bt_log("Firmware %s: no está (mirado en %s)\n", nombre, mirado);
-	else
-		bt_log("Firmware %s: %u octetos (%s)\n", nombre, n, r);
-	return n;
+	return bt_firmware_vale(nombre, d, cabe, 0);
 }
 
 /* ============================================================ BT.INI */
@@ -406,7 +502,9 @@ static void dice_estado(void)
 				con++;
 		}
 		formatear(t, sizeof t, "%s; %u emparejados, %u conectados", estado_bt == BTE_ENCENDIDO ? "encendido" : "apagado", emp, con);
-	} else if (estado_bt == BTE_FALLO)
+	} else if (estado_bt == BTE_FALLO && bt.aviso[0])
+		formatear(t, sizeof t, "%s", bt.aviso);	/* (BT-REINICIO) p. ej. qué firmware falta y dónde va */
+	else if (estado_bt == BTE_FALLO)
 		formatear(t, sizeof t, "no se ha podido poner en marcha (BT.LOG)");
 	else
 		formatear(t, sizeof t, "sin adaptador");

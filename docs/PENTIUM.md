@@ -5782,6 +5782,8 @@ Los demás que salían distintos compilados en el PC (gcc 15, NASM 3) son
 iguales a lo publicado con el compilador del VPS. Con ellos va también el ratón USB
 inalámbrico de arranque del HP Mini 5103 (vuelve a mover la flecha).
 
+(BT-REINICIO, 03/12) 0.8.17: el paquete bluetoot 0.4 sale solo por el servidor (sin versión nueva del sistema): BT.BIN reconoce el firmware de la Realtek por lo que lleva (los nombres cortos de INSTALAR, también en C:\FIRMWARE con cuentas), y llega con «Actualizar todo».
+
 **La 0.8.18** (01/12, rama `pentium-0818`, sobre la 0.8.17 sin publicar,
 cb270cbf). Junta, en este orden: `reproductor-copiar` («Copiar el CD» del
 Reproductor: MP3 con LAME 3.100 o shine 3.1.1, FLAC con un codificador propio,

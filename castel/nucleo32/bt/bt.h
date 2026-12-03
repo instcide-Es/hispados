@@ -132,6 +132,8 @@ int tr_envia(int clase, const u8 *d, int n);	/* -1 si no ha ido */
 int tr_recibe(u8 *d, int cabe, int *de, u32 espera);	/* los octetos (0: nada; -1: sin adaptador) */
 void bt_log(const char *f, ...);	/* a BT.LOG (y al puerto serie) */
 int bt_firmware(const char *nombre, u8 *d, u32 cabe);	/* lo lee de \FIRMWARE; -1 (y dice dónde ha mirado) */
+/* (BT-REINICIO) y si no está con ese nombre, cualquiera de su extensión que «vale» dé por bueno */
+int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *, int));
 void bt_hid(int op, int ranura, int clase, const u8 *d, int n);
 void bt_azar(void *d, u32 n);
 void bt_guarda(void);			/* los emparejados han cambiado: a BT.INI */

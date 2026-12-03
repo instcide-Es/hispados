@@ -309,8 +309,8 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     ok "INSTALAR con «sinacpi sin8042» (la memoria del Acer One 10): lo instalado arranca sin ACPI (la segunda, «CON ACPI»), y la de emergencia, con el USB (el teclado)"
   else ko "INSTALAR no hereda «sinacpi» o «sin8042»:"; grep -n "menuentry\|NUCLEO.BIN" $X/cfg3.txt | sed 's/^/        /' | head -14; grep "^instalar:" $S | sed 's/^/        /' | head -6; fi
   if cmp -s <(mcopy -n -i $X/vol3.img ::SDHCI.TXT - 2> /dev/null) $X/sdhci3.txt && cmp -s <(mcopy -n -i $X/vol3.img ::SDIO.TXT - 2> /dev/null) $X/sdio3.txt \
-    && cmp -s <(mcopy -n -i $X/vol3.img ::FIRMWARE/RTL872~1.BIN - 2> /dev/null) $X/fw3.bin && mdir -i $X/vol3.img ::FIRMWARE 2> /dev/null | grep -q "^LICENC~1 TXT" \
-    && grep -q '^instalar: X:.SDHCI.TXT (lo aprendido en este equipo), también$' $S && grep -q '^instalar: X:.FIRMWARE.RTL872~1.BIN (32108 octetos), a .FIRMWARE$' $S; then
+    && cmp -s <(mcopy -n -i $X/vol3.img ::HISPA/FIRMWARE/RTL872~1.BIN - 2> /dev/null) $X/fw3.bin && mdir -i $X/vol3.img ::HISPA/FIRMWARE 2> /dev/null | grep -q "^LICENC~1 TXT" \
+    && grep -q '^instalar: X:.SDHCI.TXT (lo aprendido en este equipo), también$' $S && grep -q '^instalar: X:.FIRMWARE.RTL872~1.BIN (32108 octetos), a .HISPA.FIRMWARE$' $S; then
     ok "INSTALAR: \\SDHCI.TXT y \\SDIO.TXT de la memoria USB (X:, sin venir como módulos) van a lo instalado (y su « sdhci=...» al GRUB.CFG), y X:\\FIRMWARE, a C:\\FIRMWARE"
   else ko "INSTALAR no se lleva lo de la memoria USB (X:):"; mdir -i $X/vol3.img :: 2>&1 | sed 's/^/        /' | head -12; mdir -i $X/vol3.img ::FIRMWARE 2>&1 | sed 's/^/        /' | head -6; grep "^instalar:" $S | sed 's/^/        /' | head -8; fi
   # sin \SDHCI.TXT en ningún sitio: lo que diga la línea del cargador (« sdhci=...»,

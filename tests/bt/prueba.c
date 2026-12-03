@@ -15,6 +15,8 @@
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+#include <dirent.h>
+#include <strings.h>
 #include "bt.h"
 #include "modelo.h"
 #include "h5_sim.h"
@@ -70,11 +72,13 @@ int ua_velocidad(u32 b, int f)
 	return 0;
 }
 
+static int ua_no_apaga;	/* (BT-REINICIO) las patillas no apagan el chip (reinicio en caliente) */
 int ua_reinicia(void)
 {
 	ua_baudios = 115200, ua_flujo = 0;
 	ua_reinicios++;
-	h5s_reinicia();
+	if (!ua_no_apaga)
+		h5s_reinicia();
 	return 0;
 }
 
@@ -129,6 +133,42 @@ int bt_firmware(const char *nombre, u8 *d, u32 cabe)
 	n = fread(d, 1, cabe, f);
 	fclose(f);
 	return n;
+}
+
+/* (BT-REINICIO) como el de servicio.c: por el nombre y, si no, cualquiera de
+ * su extensión que «vale» dé por bueno (los nombres cortos de INSTALAR) */
+static int fw_por_contenido;
+int bt_firmware_vale(const char *nombre, u8 *d, u32 cabe, int (*vale)(const u8 *, int))
+{
+	const char *ext = strrchr(nombre, '.');
+	char r[1024];
+	struct dirent *e;
+	DIR *c;
+	FILE *f;
+	int n = bt_firmware(nombre, d, cabe), l;
+
+	if (n >= 0 && (!vale || vale(d, n)))
+		return n;
+	if (!vale || !ext || !(c = opendir(carpeta_fw)))
+		return -1;
+	while ((e = readdir(c))) {
+		l = strlen(e->d_name);
+		if (l < 5 || strcasecmp(e->d_name + l - 4, ext))
+			continue;
+		snprintf(r, sizeof r, "%s/%s", carpeta_fw, e->d_name);
+		if (!(f = fopen(r, "rb")))
+			continue;
+		n = fread(d, 1, cabe, f);
+		fclose(f);
+		if (vale(d, n)) {
+			bt_log("Firmware %s: %s, reconocido por lo que lleva\n", nombre, r);
+			fw_por_contenido++;
+			closedir(c);
+			return n;
+		}
+	}
+	closedir(c);
+	return -1;
 }
 
 /* lo que el núcleo recibe para los teclados y los ratones */
@@ -902,6 +942,46 @@ static void prueba_uart(void)
 	reinicia_pila();
 	bt.uart = 1;
 	mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien, "otra vez desde el principio (el chip de ROM de nuevo): firmware y arranca");
+	/* (BT-REINICIO, el Acer One 10 de Carlos) reiniciado en caliente: las
+	 * patillas no lo apagan y sigue con su firmware a 1.500.000 con RTS/CTS */
+	ua_no_apaga = 1;
+	reinicia_pila();
+	bt.uart = 1;
+	mira(bt_arranca(0x0BDA, 0x8723) == 0 && bt.listo && h5s_baudios == 1500000 && ua_baudios == 1500000 && ua_flujo,
+	     "reiniciado en caliente (sigue a 1.500.000 con su firmware): no contesta a 115200, se prueba a 1.500.000 con RTS/CTS y arranca");
+	ua_no_apaga = 0;
+	/* (BT-REINICIO) lo instalado: X:\FIRMWARE copiado sin nombres largos */
+	{
+		char a[600], b[600];
+		const char *antes = carpeta_fw;
+		static char corto[520];
+		snprintf(corto, sizeof corto, "%s/corto", antes);
+		snprintf(a, sizeof a, "mkdir -p '%s'", corto);
+		if (system(a)) {}
+		snprintf(a, sizeof a, "%s/rtl8723bs_fw.bin", antes), snprintf(b, sizeof b, "%s/RTL872~2.BIN", corto), rename(a, b);
+		snprintf(a, sizeof a, "%s/rtl8723bs_config-OBDA8723.bin", antes), snprintf(b, sizeof b, "%s/RTL872~1.BIN", corto);
+		{
+			FILE *x = fopen(a, "rb"), *y = fopen(b, "wb");
+			u8 t[4096];
+			int k = x ? fread(t, 1, sizeof t, x) : 0;
+			if (y) fwrite(t, 1, k, y), fclose(y);
+			if (x) fclose(x);
+		}
+		snprintf(b, sizeof b, "%s/LICENC~1.TXT", corto);
+		{ FILE *y = fopen(b, "wb"); if (y) fputs("licencia", y), fclose(y); }
+		/* (el chip de mentira sigue leyendo el de verdad de «antes» para saber qué esperar) */
+		snprintf(a, sizeof a, "cp '%s/RTL872~2.BIN' '%s/rtl8723bs_fw.bin'", corto, antes);
+		if (system(a)) {}
+		carpeta_fw = corto;
+		fw_por_contenido = 0;
+		reinicia_pila();
+		bt.uart = 1;
+		mira(bt_arranca(0x0BDA, 0x8723) == 0 && h5s_firmware_bien && fw_por_contenido == 2,
+		     "el firmware con los nombres cortos de INSTALAR (RTL872~2.BIN, RTL872~1.BIN): se reconoce por dentro y arranca");
+		snprintf(a, sizeof a, "rm -rf '%s'", corto);
+		if (system(a)) {}
+		carpeta_fw = antes;
+	}
 	printf("prueba: el chip ha visto %d cosas mal hechas\n", h5s_fallos);
 	mira(!h5s_fallos, "la RTL8723BS de mentira no ha visto nada mal hecho");
 	bt.uart = 0;
