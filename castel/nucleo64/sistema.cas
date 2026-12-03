@@ -524,6 +524,17 @@ módulo Sistema
         devolver a[i] = b[i]
     fin
 
+    ; (0.15.3) ¿tiene ya algún descriptor de la consola?
+    función tiene_consola(p: puntero a Proceso): bool
+        variable i: nat64
+        i := 0
+        mientras i < p.fd_cap hacer
+            si clase_fd(p, i) = F_CONSOLA entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
     función es_consola(t: puntero a byte): bool
         devolver mismo(t, "/dev/tty") o mismo(t, "/dev/console") o mismo(t, "/dev/tty0") o mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")
     fin
@@ -595,7 +606,10 @@ módulo Sistema
             ; terminal virtual) solo uid 0, como la pantalla y el teclado: si
             ; no, cualquiera leía lo que se teclea en ella. stdin, stdout y
             ; stderr, como antes
-            si us_n > 0 y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) entonces
+            ; (0.15.3) /dev/tty, también al que ya tiene la consola abierta (el
+            ; que entra con ENTRAR en la consola: getpass de musl, PASSWD, MAS):
+            ; no lee nada que no leyera ya por su descriptor
+            si us_n > 0 y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) y no (mismo(t, "/dev/tty") y tiene_consola(p)) entonces
                 libera(t)
                 devolver EACCES
             fin
@@ -1960,7 +1974,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, "hispa64")
-        pon_texto(dirección(t[0]), 130, "0.15.2")
+        pon_texto(dirección(t[0]), 130, "0.15.3")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")

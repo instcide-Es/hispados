@@ -43,6 +43,7 @@
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <netinet/in.h>
 #include <sys/mman.h>
 #include <time.h>
 
@@ -416,6 +417,91 @@ static void seguridad_0151(void)
 	mira(tty_de_sshd(), "[seguridad] 0.15.1: la terminal que abre uid 0 y pasa a 1001 (sshd): tcsetpgrp a un grupo suyo, delante y detrás, y /dev/tty la da");
 }
 
+/* ---- [0.15.3] los MEDIOS de la auditoría del 02/12/2026: el ICMP crudo,
+ * el socket de Unix de otro (unlink y sendto) y la consola de verdad ---- */
+static int s_icmp(void)
+{
+	int d = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP), ok;
+
+	ok = d >= 0 && falla(socket(AF_INET, SOCK_RAW, IPPROTO_ICMP), EPERM);
+	if (d >= 0)
+		close(d);
+	return ok;
+}
+
+static int s_unix_ajeno(void)
+{
+	struct sockaddr_un a, b;
+	int fd = socket(AF_UNIX, SOCK_DGRAM, 0), g = socket(AF_UNIX, SOCK_DGRAM, 0), r1, r2, r3;
+
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	strcpy(a.sun_path, "/casa/anamaria/seg153.sock");
+	r1 = falla(unlink(a.sun_path), EACCES);
+	r2 = falla(sendto(fd, "x", 1, 0, (struct sockaddr *)&a, sizeof a), EACCES);
+	/* lo suyo, como siempre: liga en su casa, se manda y lo borra */
+	memset(&b, 0, sizeof b);
+	b.sun_family = AF_UNIX;
+	strcpy(b.sun_path, "/casa/luis/seg153.sock");
+	unlink(b.sun_path);
+	r3 = bind(g, (struct sockaddr *)&b, sizeof b) == 0 &&
+	     sendto(fd, "y", 1, 0, (struct sockaddr *)&b, sizeof b) == 1 && unlink(b.sun_path) == 0;
+	close(fd);
+	close(g);
+	return r1 && r2 && r3;
+}
+
+static int s_consola(void)
+{
+	int fd, ok, i, tty;
+
+	ok = falla(open("/dev/console", O_RDWR), EACCES) && falla(open("/dev/tty0", O_RDWR), EACCES);
+	/* el que ya tiene la consola (lo que hereda), su /dev/tty: sí */
+	fd = open("/dev/tty", O_RDWR | O_NOCTTY);
+	tty = fd >= 0;
+	if (fd >= 0)
+		close(fd);
+	/* sin ningún descriptor de la consola: EACCES */
+	for (i = 0; i < 256; i++)
+		close(i);
+	ok = ok && falla(open("/dev/tty", O_RDWR | O_NOCTTY), EACCES);
+	return ok && tty;
+}
+
+static void seguridad_0153(void)
+{
+	struct sockaddr_un a;
+	int fd, r, k, h;
+
+	h = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+	mira(en_hijo(1001, s_icmp) && h >= 0,
+	     "[seguridad] 0.15.3: SOCK_RAW de ICMP, a 1001 EPERM (el ping socket, sí); a uid 0, vale");
+	if (h >= 0)
+		close(h);
+	fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	strcpy(a.sun_path, "/casa/anamaria/seg153.sock");
+	unlink(a.sun_path);
+	r = fd >= 0 && bind(fd, (struct sockaddr *)&a, sizeof a) == 0;
+	k = 0;
+	r = r && en_hijo(1001, s_unix_ajeno);
+	/* sigue con su nombre: uid 0 se lo manda (y lo lee) y luego lo borra */
+	if (r) {
+		int c = socket(AF_UNIX, SOCK_DGRAM, 0);
+		char x;
+
+		k = c >= 0 && sendto(c, "z", 1, 0, (struct sockaddr *)&a, sizeof a) == 1 &&
+		    recv(fd, &x, 1, MSG_DONTWAIT) == 1 && x == 'z' && unlink(a.sun_path) == 0;
+		if (c >= 0)
+			close(c);
+	}
+	if (fd >= 0)
+		close(fd);
+	mira(r && k, "[seguridad] 0.15.3: el socket de Unix de uid 0 en /casa/anamaria, 1001 ni le quita el nombre (unlink) ni le manda (sendto): EACCES; en su casa, sí; uid 0, sí");
+	mira(en_hijo(1001, s_consola), "[seguridad] 0.15.3: /dev/console y /dev/tty0, a 1001 EACCES; /dev/tty, sí con la consola heredada y EACCES sin ella");
+}
+
 static void seguridad(void)
 {
 	struct timespec t;
@@ -445,6 +531,7 @@ static void seguridad(void)
 	mira(en_hijo(1001, s_peercred), "[seguridad] F3: SO_PEERCRED de un socketpair de 1001: uid 1001, gid 1001 y su pid");
 	mira(en_hijo(1001, s_bind) && s_bind_raiz(), "[seguridad] F4: 1001 no liga ni conecta un socket en /casa/anamaria (EACCES; también por «..»); en la suya, sí; uid 0, en cualquiera");
 	seguridad_0151();
+	seguridad_0153();
 	(void)h;
 	(void)est;
 }
