@@ -481,7 +481,9 @@ static void pinta(void)
 	redondo(14, 12, 40, 40, 8, 0x2E6FD0, 0x1C4FA0);
 	runa(20, 18, 28, BLANCO);
 	negrita(66, 12, "Bluetooth", TINTA);
-	if (e.adaptador[0])
+	if (e.estado == BTE_FALLO && e.aviso[0])
+		formatear(t, sizeof t, "%s", e.aviso);	/* (BT-REINICIO) qué falta, no el nombre del chip */
+	else if (e.adaptador[0])
 		formatear(t, sizeof t, "%s: %s%s", estado_texto(), e.adaptador, e.buscando ? "; buscando..." : "");
 	else
 		formatear(t, sizeof t, "%s", estado_texto());

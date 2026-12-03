@@ -1153,9 +1153,12 @@ módulo Instala
         fin
         para i desde 1 hasta n_archivos hacer
             destinos[i - 1] := destino_de(nombres[i - 1])
-            ; (0.8.12b) el firmware de X:\FIRMWARE, a \FIRMWARE
+            ; (0.8.12b) el firmware de X:\FIRMWARE (la memoria de arranque), a
+            ; \HISPA\FIRMWARE (BT-REINICIO, 03/12/2026: la carpeta del sistema,
+            ; la única que miran WIFI.BIN y BT.BIN con cuentas de usuario; los
+            ; nombres van cortos, RTL872~2.BIN, y se reconocen por dentro)
             si orígenes[i - 1] = DE_X_FW entonces
-                n := otra_de("FIRMWARE", EN_RAÍZ)
+                n := otra_de("HISPA\\FIRMWARE", EN_RAÍZ)
                 si n <> EN_RAÍZ entonces destinos[i - 1] := A_OTRA + n fin
             fin
         fin
@@ -1293,7 +1296,7 @@ módulo Instala
                     orígenes[n_archivos] := DE_X_FW
                     dd[0] := nat32(dirección(nombres[n_archivos][0]))
                     dd[1] := e.tamaño
-                    registra("instalar: X:\\FIRMWARE\\%s (%u octetos), a \\FIRMWARE\n")
+                    registra("instalar: X:\\FIRMWARE\\%s (%u octetos), a \\HISPA\\FIRMWARE\n")
                     n_archivos := n_archivos + 1
                 fin
             fin
