@@ -3229,6 +3229,9 @@ mdel -i $Q/s3.img ::HISPA/PAQUETES/QUITADOS.TXT 2> /dev/null
 # ((USUARIOS) menos la semilla del azar, AZAR.SEM, que se hace en el primer
 # arranque, y la serie del último catálogo firmado, SERIE.TXT)
 mdel -i $Q/s3.img ::HISPA/AZAR.SEM ::HISPA/PAQUETES/SERIE.TXT 2> /dev/null
+# ((0.8.18, TRASLADO-FW) y la marca del traslado del firmware, que el núcleo deja
+# en el primer arranque de lo instalado: \HISPA\FIRMWARE\TRASLADO.TXT)
+mdel -i $Q/s3.img ::HISPA/FIRMWARE/TRASLADO.TXT 2> /dev/null && mrd -i $Q/s3.img ::HISPA/FIRMWARE 2> /dev/null
 if sano $Q/s3.img && [ "$(grep -o '[0-9]*/[0-9]* clusters' $P/fsck.txt)" = "$antes" ] && [ "$(lista_de $Q/s3.img)" = "$(lista_de $Q/sis.img)" ]; then
   ok "lo quitado, desde fuera: el disco sano, con los mismos archivos y carpetas que antes de instalar nada y los mismos clusters ocupados ($antes)"
 else ko "después de quitarlo todo el disco no queda como al principio:"; diff <(lista_de $Q/s3.img) <(lista_de $Q/sis.img) | sed 's/^/        /' | head -8; fi
