@@ -5916,8 +5916,9 @@ C:\HISPA\FIRMWARE: quien lo tenga en C:\FIRMWARE debe copiarlo antes de
 partes 06 y 07 había perdido al juntar lo de tailscal con dos cifras
 (56267340), y con HISPA.INI y **sin cuentas** la ventana se ponía en modo
 administrador tras instalar y su franja descolocaba las partes programas y
-cortes: ahora sin cuentas no hay ni modo ni franja (eaa4bf9f, no hay
-contraseña que recordar).
+cortes: ahora sin cuentas, o con solo el administrador implícito de
+HISPA.INI (sin USUARIOS.TXT y sin contraseña), no hay ni modo ni franja
+(eaa4bf9f y 191f90b8: no hay contraseña que recordar).
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una
