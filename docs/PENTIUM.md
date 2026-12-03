@@ -3128,6 +3128,18 @@ en el equipo no se sabe.
 
 ### Apagar de verdad y la batería (ACPI)
 
+**(Pendiente, HP OmniBook 4100, ACPI 1.0 de 1999)** Con sus tablas reales en
+el simulador (`build/acpi_sim`) ACPI.BIN las lee bien, `_REG(3,1)` del EC0 da
+bien y salen BAT1, BAT2 y ACAD; que no quedara `\ACPI.TXT` en el equipo
+apunta a que ACPI.BIN no se cargó o no pudo crear el archivo (ahora, si no
+se carga, ARRANQUE.TXT lo dice). La batería no saldría aunque arrancara:
+`_BIF`/`_BST` solo devuelven paquetes guardados (a FFFFFFFFh) que se
+rellenan con el aviso `_Q09` del EC (`SMSL` → `CHBP` → `UPBI`/`UPBS`), y
+ACPI.BIN no atiende avisos (modo mínimo); además `ECOK` pide MFLG (en la NVS
+de la BIOS), que seguramente pone el SMI al pasar a modo ACPI (B2h ← F0h),
+paso que aquí solo se da para apagar. Arreglo propuesto: llamar a
+`EC0.SMSL` antes de cada lectura; si no basta, modo ACPI y avisos del EC.
+
 *20/11/2026.* Hasta aquí, «Apagar el equipo» solo decía «Ya puede apagar el
 equipo» (en QEMU, su puerto de pruebas). Ahora **apaga de verdad** (ACPI, el
 estado S5), **reinicia** por el camino que diga el equipo y, en los portátiles,
