@@ -520,7 +520,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 154 | **la batería**: lo último que ha leído el servicio de ACPI (una `Energía`, `energia.cas`) a EBX | — | 1, o 0 si no hay servicio |
 | 155 | (dispositivos) **la lista de los dispositivos** y qué los lleva: hasta ECX fichas `Dispositivo` (320 octetos, `dispositivos.cas`) a EBX. Solo lee | `lista_dispositivos` | cuántos hay (aunque no quepan) |
 | 156 | (dispositivos; **solo los servicios**: `ACPI.BIN`, `RED.BIN`) apuntar la ficha de EBX (ECX = 0) u olvidar las suyas (ECX = 1) | — | 0 |
-| 157 | (PROTEGE) **el modo administrador**: EBX = 0, pedirlo (lo pregunta el núcleo en la pantalla: sección 14 sexies); 1, dejarlo; 2, ¿se tiene? | `pedir_admin`, `dejar_admin`, `es_admin` | 1 o 0 (`DENEGADO` si no hay a quién preguntar) |
+| 157 | (PROTEGE) **el modo administrador**: EBX = 0, pedirlo (lo pregunta el núcleo en la pantalla: sección 14 sexies); 1, dejarlo (y, en la ventana de «Programas y actualizaciones», salir de su modo administrador); 2, ¿se tiene?; 3 (0.8.18, ADMIN-VENTANA), ¿está la ventana de «Programas y actualizaciones» en modo administrador? | `pedir_admin`, `dejar_admin`, `es_admin`, `ventana_en_admin` | 1 o 0 (`DENEGADO` si no hay a quién preguntar) |
 | 173 | (BLOC, REPRODUCTOR; la 0.8.7) **lo soltado desde Mi equipo** en una ventana suya (tras `EV_SOLTADO` = 14, que lleva el punto, visto desde dentro): la ruta, a EBX (caben ECX, con su 0). Una sola para todos: el Bloc de notas la abre en una pestaña, el Reproductor la pone en la lista. Se da una vez | `lo_soltado` | su largo; `NO_HAY` (nada para ella) o `NO_VALE` |
 | 174 | (PANEL) **un ajuste del Panel de control**: EBX la clave, ECX el valor nuevo (0xFFFFFFFF: leerlo). Cambiarlo, el Panel de control o el modo administrador (sección 14 quattuordecies) | `ajuste`, `poner_ajuste` (`panelaj.cas`) | el que queda, o `DENEGADO` |
 | 175 | (PANEL, NTP) **la hora exacta**: EBX = 0, el reloj del PC en segundos desde el 1/1/2000; EBX = 1, ponerlo a ECX (como la 67, y HORARED.BIN sin atrasarlo más de 2 horas) | `hora_exacta`, `poner_hora_exacta` | el reloj, o 0 / `DENEGADO` |
@@ -5847,6 +5847,54 @@ tiempos del AC'97 con la máquina cargada. Segunda vuelta: paquetes 123/0,
 sonido 109/0, reproductor 111/0, sdhci 98/0 y multimedia 76/0. **Toda la
 batería en verde**, sin medios ni memorias todavía (se harán cuando se
 publique la 0.8.17).
+
+**La contraseña, una vez por ventana** (03/12, la 0.8.18, marcado
+«(ADMIN-VENTANA)»; paquetes 1.9.5). Carlos, con la 0.8.17 en el Acer: que
+«Programas y actualizaciones» pida la contraseña una vez al instalar y
+recuerde que es el administrador mientras no se cierre. Antes la pedía cada
+PAQUETES (cada instalación es un PAQUETES nuevo, y el modo administrador era
+suyo y se iba con él).
+- **Qué pide contraseña.** Instalar algo nuevo, quitar, reparar, instalar
+  desde una memoria o una carpeta y /FORZAR: la primera vez en esa ventana.
+  Poner al día lo instalado («Actualizar», «Actualizar todo») con el catálogo
+  firmado (cabecera atada a la suma firmada, la serie que no vuelve atrás):
+  **nunca**, ni a un usuario normal ni a un administrador (la 200, 6, como
+  desde la 0.8.11; permisos.cas, `Tarea.firmada`, solo PAQUETES).
+- **Dónde se guarda.** En la tarea de la ventana (`Tarea.eleva_programas` y
+  `eleva_tics`, tareas.cas), no en un archivo ni en el usuario. Lo apunta el
+  núcleo cuando un PAQUETES del sistema recibe el modo administrador con el
+  motivo de instalar (la 157 con la contraseña: `eleva_la_ventana`,
+  usuario.cas) y su padre es PROGRAMA.BIN **del sistema** (el sello
+  SELLO_PROGRAMA, que se da por la ruta \HISPA, nunca por el nombre), del
+  mismo usuario y administrador. Desde ahí, cada PAQUETES del sistema que
+  lance esa ventana nace con el modo administrador (`lanzar`, usuario.cas) y
+  no lo pregunta.
+- **Qué no se hereda.** La ventana misma no tiene el modo administrador (no
+  escribe en el sistema: `admin` sigue en falso), así que lo demás que lance
+  (Mi equipo, cualquier programa) nace sin él. El motivo de instalar solo lo
+  pide PAQUETES (desde la 0.8.15); otro programa no puede pedir «el de la
+  ventana» ni dárselo a sí mismo; una copia de PROGRAMA.BIN fuera de \HISPA
+  no tiene el sello y no guarda nada. Ni la visita de la consola remota, ni
+  los hilos, ni un usuario que deja de ser administrador.
+- **Cuándo se olvida.** Al cerrar la ventana (se va con su tarea), con
+  «Salir del modo administrador» (la 157, 1) y tras **30 minutos sin usarlo**
+  (cada PAQUETES que lanza lo renueva): si se deja abierta y se va, no queda
+  abierta para el siguiente.
+- **Cómo se ve.** Debajo de la barra de herramientas, una franja con un
+  candado abierto, «Modo administrador» en negrita, lo que significa y el
+  botón «Salir del modo administrador» (no solo el color). La ventana lo
+  pregunta con la 157, 3 (`ventana_en_admin`) al abrirse y tras cada PAQUETES;
+  con una base de antes da NO_VALE: sin franja, y se pide como antes.
+- **Las pruebas**, la parte 7 de `pruebas_usuarios.sh` (SOLO=usuarios): una
+  ventana de prueba puesta como \HISPA\PROGRAMA.BIN lanza PAQUETES paso a
+  paso: Biblio2 (normal) pone al día sin contraseña; Carlos instala «uno» (la
+  pide) y «dos» (ya no); MIRA.BIN, lanzado por la ventana, ni tiene el modo,
+  ni escribe en \HISPA, ni puede pedir el de instalar; tras «Salir», quitar
+  la vuelve a pedir; cerrar y abrir otra vez, también; una copia en C:\
+  la pide cada vez. Con el escritorio y PROGRAMA.BIN de verdad: la
+  ventanita, la franja, la segunda instalación sin ventanita y «Salir».
+  En el PC de Albinyana (03/12): usuarios 149/0, paquetes 123/0 y la 8
+  (el escritorio) 273/0.
 
 **La carga fuerte** (rama `termo-fuerte`, marcas «(TERMO-FUERTE)» en el
 núcleo y «(TERMO 1.2)» en el Termómetro; sobre la 0.8.11). Para ver si una

@@ -683,7 +683,7 @@ CAPTURAS=$X ESCRIBE=1 SATA=$X/ae.img MEMORIA=128 MODULOS= ARRANQUE=escritorio QE
   ":tecla meta_l-r" ":pausa 1" ":escribe programa /sininstalar" ":tecla ret" ":pausa 6" ":captura av0" \
   ":tecla down" ":tecla ret" ":pausa 3" ":captura av1" ":escribe clave1234" ":tecla ret" ":pausa 6" ":raton 790 300" ":captura av2" \
   ":tecla down" ":tecla ret" ":pausa 3" ":captura av3" ":pausa 4" ":raton 790 300" ":captura av4" \
-  ":busca S 0 40 800 160 Salir" ":clic @S" ":pausa 1" ":raton 790 300" ":captura av5" > $X/ae.sal 2>&1
+  ":busca S 0 40 800 160 negrita Salir" ":clic @S" ":pausa 1" ":raton 790 300" ":captura av5" > $X/ae.sal 2>&1
 tr -d '\r' < $X/ae.sal > $X/ae.txt
 S=$X/ae.txt
 mirabuscas "(ADMIN-VENTANA) con el escritorio"
