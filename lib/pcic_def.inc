@@ -61,7 +61,16 @@ R_IRQ       equ 366             ; IRQ de la tarjeta (0 = sin IRQ: por sondeo)
 R_ANCHO     equ 367             ; 16 o 8 (bits de la ventana de E/S)
 R_MAC       equ 368             ; MAC de la memoria de atributos (0 si no hay)
 R_NOMBRE    equ 374             ; «Accton EN2216» (de VERS_1), 24 con el 0
-R_TAM       equ 400
+; ---- puente CardBus (lib/pcic_cb.inc); solo si I_RTAM >= R_TAMCB ----
+R_CB        equ 400             ; 1 = ranura de un puente CardBus (PCI)
+R_CBFL      equ 401             ; CF_*: lo que se le ha puesto
+R_CBBDF     equ 402             ; bus/dispositivo/función PCI
+R_CBID      equ 404             ; fabricante (bajo) y modelo (alto)
+R_CBBAR     equ 408             ; BAR0: los registros del zócalo (0, ninguno)
+R_CBEST     equ 412             ; último estado del zócalo (registro 08h)
+R_CBCTL     equ 416             ; control del zócalo (10h) escrito
+R_TAMCB     equ 420
+R_TAM       equ 420
 
 RE_VACIA    equ 0
 RE_PUESTA   equ 1               ; hay tarjeta, sin preparar
@@ -82,7 +91,25 @@ FA_LBA      equ 8               ; sin direcciones LBA
 FA_FAT      equ 9               ; sin partición FAT
 FA_LEER     equ 10              ; error al leer
 FA_RED      equ 11              ; la tarjeta de red no contesta
+FA_CARDBUS  equ 12              ; tarjeta CardBus de 32 bits (Hispa-Pentium)
 
+; ---- CardBus: los registros del zócalo (BAR0) y del puente (PCI) ----
+CB_EVENTO   equ 0x00            ; cambios (se borran escribiendo 1)
+CB_MASCARA  equ 0x04            ; interrupción de los cambios
+CB_ESTADO   equ 0x08            ; estado: tarjeta, clase y tensiones
+CB_FUERZA   equ 0x0C            ; bit 14: volver a mirar las tensiones
+CB_CONTROL  equ 0x10            ; Vcc (bits 6-4) y Vpp (bits 2-0)
+CB_EXCA     equ 0x800           ; los registros ExCA del 82365
+CE_CD       equ 0x00000006      ; CD1, CD2 (a 0: la tarjeta, metida)
+CE_ENC      equ 0x00000008      ; con corriente
+CE_16       equ 0x00000010      ; tarjeta de 16 bits (PC Card)
+CE_CB       equ 0x00000020      ; tarjeta CardBus (32 bits)
+CE_NOTARJ   equ 0x00000080      ; no se reconoce
+CE_5V       equ 0x00000400      ; la tarjeta admite 5 V
+CE_3V       equ 0x00000800      ; y 3,3 V
+CF_BAR      equ 1               ; BAR0 puesta por HSPPCM/PCMBOOT
+CF_LEGACY   equ 2               ; 44h (ExCA por puertos) puesto
+CF_NOBAR    equ 4               ; BAR0 sin contestar: sin registros del zócalo
 ; ---- lo que se enseña (INT 2Fh AX=DD00h / INT 13h AX=DD00h) ----
 I_FIRMA     equ 0               ; "HPCM"
 I_VER       equ 4               ; formato: 1

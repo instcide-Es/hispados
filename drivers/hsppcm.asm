@@ -896,3 +896,6 @@ msg_ayuda   db "HSPPCM.SYS: tarjetas de disco PCMCIA (CompactFlash, PC Card ATA)
             db "  /IRQ:n la IRQ de la tarjeta de red (por omisión, una libre; 0: ninguna)", 13, 10
             db "  Las tarjetas de red NE2000 (Accton EN2216...) quedan listas para HSPRED.", 13, 10
             db "  La orden PCMCIA enseña lo que hay y quita la tarjeta con seguridad.", 13, 10, "$"
+
+; los puentes CardBus: buscarlos y prepararlos (solo al cargarse)
+%include "pcic_cbini.inc"

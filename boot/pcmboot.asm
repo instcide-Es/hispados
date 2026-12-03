@@ -632,5 +632,7 @@ t_fallo     db 13, 10, "No se puede arrancar desde la tarjeta. Pulse una tecla (
 %ifdef PRUEBA_IDE
 t_prueba_ide db "[PRUEBA] la tarjeta es el disco IDE secundario (170h).", 13, 10, 0
 %endif
+; los puentes CardBus: buscarlos y prepararlos (no se queda)
+%include "pcic_cbini.inc"
 sector_dos:
         incbin "boot.bin"
