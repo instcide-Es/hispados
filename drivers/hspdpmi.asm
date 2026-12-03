@@ -1853,7 +1853,7 @@ ring0_fault:
         push ax
         mov di, msgbuf
         mov si, m_fault
-        call cpy
+        call cpy_hsp
         mov si, m_fault2
         call cpy
         pop ax
@@ -1877,7 +1877,7 @@ ring0_fault:
         mov al, ')'
         stosb
         mov si, m_fin
-        call cpy
+        call cpy_hsp
         jmp kill_client
 
 ; ---- interrupción (software o IRQ) AL ----
@@ -2530,7 +2530,7 @@ kill_exc:
         push ax
         mov di, msgbuf
         mov si, m_exc
-        call cpy
+        call cpy_hsp
         pop ax
         push ax
         call hex_al
@@ -2588,7 +2588,7 @@ kill_exc:
         cmp bx, kill_segs+10
         jb .s
         mov si, m_fin
-        call cpy
+        call cpy_hsp
         jmp kill_client
 
 lpm_overflow:
@@ -2601,9 +2601,9 @@ host_fault:
         mov si, m_fault
 kill_msg:
         mov di, msgbuf
-        call cpy
+        call cpy_hsp
         mov si, m_fin
-        call cpy
+        call cpy_hsp
         ; sigue
 
 ; terminar el cliente: mensaje (msgbuf) y INT 21h 4Ch en modo real. DOS
@@ -3087,7 +3087,7 @@ kb_emergency:
         mov si, m_kbend
         call cpy
         mov si, m_fin
-        call cpy
+        call cpy_hsp
         jmp kill_client
 KB_MAX      equ 520                 ; lo más largo del informe
 ; EAX = cuenta en CX tics -> por segundo, en decimal
@@ -3240,6 +3240,13 @@ m_kblx2     db "h cód. ", 0
 m_kbend     db 13, 10, " (en CUELGUE.TXT)", 0
 
 ; copiar la cadena SI (acabada en 0) a ES:DI
+; cpy_hsp: lo mismo, con «CR LF HSPDPMI: » delante (m_pre): así lo residente
+; cabe con sus tablas en 32 KB de memoria superior (resident_end, abajo)
+cpy_hsp:
+        push si
+        mov si, m_pre
+        call cpy
+        pop si
 cpy:
         lodsb
         test al, al
@@ -5260,18 +5267,19 @@ sbpm_v86io:
         ret
 
 ; ---- textos residentes ----
-m_exc       db 13, 10, "HSPDPMI: excepción ", 0
+m_pre       db 13, 10, "HSPDPMI: ", 0   ; (03/12/2026) delante de los mensajes de abajo (cpy_hsp): 35 octetos menos
+m_exc       db "excepción ", 0
 m_exc2      db "h (", 0
 m_exc4      db ", código de error ", 0
 m_regs      db 13, 10, "EAX=", 0, " EBX=", 0, " ECX=", 0, " EDX=", 0
             db 13, 10, "ESI=", 0, " EDI=", 0, " EBP=", 0, " ESP=", 0
             db 13, 10, "DS=", 0, " ES=", 0, " FS=", 0, " GS=", 0, " SS=", 0
-m_fin       db 13, 10, "HSPDPMI: el programa se ha terminado.", 13, 10, "$", 0
-m_fault     db 13, 10, "HSPDPMI: error interno o puntero no válido en una llamada al servidor", 0
+m_fin       db "el programa se ha terminado.", 13, 10, "$", 0
+m_fault     db "error interno o puntero no válido en una llamada al servidor", 0
 m_fault2    db " (excepción ", 0
 m_fault3    db "h, IP=", 0
-m_lpm       db 13, 10, "HSPDPMI: pila de interrupciones agotada.", 0
-m_rmstk     db 13, 10, "HSPDPMI: pila de modo real agotada.", 0
+m_lpm       db "pila de interrupciones agotada.", 0
+m_rmstk     db "pila de modo real agotada.", 0
 kill_regs   dw CF_EAX, CF_EBX, CF_ECX, CF_EDX, CF_ESI, CF_EDI, CF_EBP, CF_ESP
 kill_segs   dw CF_DS, CF_ES, CF_FS, CF_GS, CF_SS
 exc_names   dw n_e0, n_e1, n_e2, n_e3, n_e4, n_e5, n_e6, n_e7
