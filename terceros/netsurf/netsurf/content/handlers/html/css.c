@@ -448,6 +448,12 @@ bool html_css_process_link(html_content *htmlc, dom_node *node)
 	}
 	dom_string_unref(href);
 
+	/* [HISPA] (auditoría 02/12/2026) una hoja de estilo http en una página https: no */
+	if (html_hispa_mixto(content_get_url(&htmlc->base), joined)) {
+		nsurl_unref(joined);
+		return true;
+	}
+
 	NSLOG(netsurf, INFO, "linked stylesheet %i '%s'",
 	      htmlc->stylesheet_count, nsurl_access(joined));
 

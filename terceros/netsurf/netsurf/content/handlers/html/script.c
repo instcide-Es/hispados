@@ -456,6 +456,12 @@ exec_src_script(html_content *c,
 		}
 	}
 
+	/* [HISPA] (auditoría 02/12/2026) un guion http en una página https: no */
+	if (html_hispa_mixto(content_get_url(&c->base), joined)) {
+		nsurl_unref(joined);
+		return DOM_HUBBUB_OK;
+	}
+
 	nscript = html_process_new_script(c, mimetype, script_type);
 	if (nscript == NULL) {
 		nsurl_unref(joined);

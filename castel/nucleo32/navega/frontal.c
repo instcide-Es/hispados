@@ -585,10 +585,13 @@ static int dir_ancho(int desde, int n)
   for (k = desde; k < desde + n && k < n_dir && l + 5 < (int)sizeof b; k++) l += pon_utf8(dir[k], b + l);
   return ancho_de(b, l, 14, 0);
 }
+/* el candado verde: (auditoría 02/12/2026) la página principal por https y
+ * todo lo de dentro también (PAGE_STATE_SECURE de NetSurf: guiones, hojas de
+ * estilo, imágenes y objetos). Antes, surf_cifrada: lo ÚLTIMO que se bajó,
+ * fuera lo que fuera */
 static int https_actual(void)
 {
-  nsurl *u = actual ? browser_window_access_url(actual->bw) : NULL;
-  return u && !strncmp(nsurl_access(u), "https:", 6) && surf_cifrada;
+  return actual && browser_window_get_page_info_state(actual->bw) == PAGE_STATE_SECURE;
 }
 static void pinta_barra(void)
 {

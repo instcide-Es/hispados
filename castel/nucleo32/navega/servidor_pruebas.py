@@ -23,6 +23,9 @@ Lo que sirve:
   /api           (fetch) {"galleta": "si"} si le llegan sesion=abc y desdejs=1
   /eco           (POST) la página con lo que se ha mandado
   /pagina2.html  otra página (un bloque de color)
+  /mixta.html    (auditoría 02/12/2026) por HTTPS, con un guion, una hoja, un
+                 iframe y un fetch por HTTP (no se deben pedir) y una imagen
+                 por HTTP (sí, pero sin candado verde)
   /fijo.html     position: fixed (cabecera y barra lateral, con un enlace
                  abajo) y sticky, en una página larga
   /descarga      un archivo de 50.000 octetos «Informe anual 2026.zip»
@@ -259,6 +262,9 @@ PAGINA2 = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>L
 """.encode()
 
 
+HTTP_PUERTO = 0     # (el del servidor HTTP: para /mixta.html)
+
+
 class Pedidos(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -304,6 +310,16 @@ class Pedidos(http.server.BaseHTTPRequestHandler):
             self.da(200, 'text/html; charset=utf-8', pag.encode())
         elif camino == '/pagina2.html':
             self.da(200, 'text/html; charset=utf-8', PAGINA2)
+        elif camino == '/mixta.html':
+            h = 'http://10.0.2.2:%d' % HTTP_PUERTO
+            pag = ('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Mixta</title>'
+                   '<link rel="stylesheet" href="%s/mixto.css"><script src="%s/mixto.js"></script></head>'
+                   '<body style="margin:0"><div style="background:#20b2aa;height:120px">Mixta</div>'
+                   '<img src="%s/rojo.png?mixta"><iframe src="%s/pagina2.html?mixta"></iframe>'
+                   '<script>fetch("%s/api?mixta").catch(function () {});</script></body></html>') % (h, h, h, h, h)
+            self.da(200, 'text/html; charset=utf-8', pag.encode())
+        elif camino in ('/mixto.css', '/mixto.js'):
+            self.da(200, 'text/css' if camino.endswith('css') else 'text/javascript', b'/* no se debe pedir */')
         elif camino == '/panel':
             galleta = self.headers.get('Cookie', '')
             vista = ''
@@ -387,6 +403,8 @@ def principal():
     certificados()
     http_s = Servidor(('127.0.0.1', 0), Pedidos)
     https_s = Servidor(('127.0.0.1', 0), Pedidos)
+    global HTTP_PUERTO
+    HTTP_PUERTO = http_s.server_address[1]
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(os.path.join(CARPETA, 'srv.pem'), os.path.join(CARPETA, 'srv.key'))
     https_s.socket = ctx.wrap_socket(https_s.socket, server_side=True)

@@ -5461,6 +5461,7 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
     ":clicd 95 309" ":pausa 1" ":captura nv6" ":clic 150 326" ":pausa 5" ":captura nv7" \
     ":tecla f6" ":escribe 10.0.2.2:$HP/pagina2.html" ":tecla ret" ":pausa 4" ":captura nv8" \
     ":tecla ctrl-l" ":tecla ctrl-c" ":tecla esc" ":clic 482 57" ":pausa 6" ":clic 130 267" ":tecla ctrl-v" ":tecla ret" ":pausa 5" \
+    ":tecla f6" ":escribe https://10.0.2.2:$HS/mixta.html" ":tecla ret" ":pausa 6" \
     ":tecla f6" ":escribe https://10.0.2.2:$HS/descarga" ":tecla ret" ":pausa 6" ":captura nv9" ":clic 765 26" ":pausa 4" > $Q/e.sal 2>&1
   tr -d '\r' < $Q/e.sal > $Q/e.txt
   S=$Q/e.txt
@@ -5489,6 +5490,13 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   S=$Q/srv/pedidos.txt
   mira "el portapapeles del sistema: Ctrl+L y Ctrl+C copian la dirección; Ctrl+V la pega en un campo de otra pestaña (+), y va con el formulario" \
     "^POST /eco | .* | nombre=http%3A%2F%2F10.0.2.2%3A$HP%2Fpagina2.html$"
+  S=$Q/e.txt
+  mira "(auditoría 02/12/2026) una página HTTPS con cosas por HTTP: se abre" "^navega: hecho https://10.0.2.2:$HS/mixta.html "
+  S=$Q/srv/pedidos.txt
+  mira "(contenido mixto) la imagen por HTTP, sí (pero sin candado verde)" "^GET /rojo.png?mixta |"
+  if grep -q -E "^GET /(mixto\.js|mixto\.css|api\?mixta|pagina2\.html\?mixta) " $S; then
+    ko "(contenido mixto) desde una página HTTPS se ha pedido por HTTP algo activo:"; grep -E "^GET /(mixto|api\?mixta|pagina2\.html\?mixta)" $S | cut -c1-60 | sed 's/^/        /'
+  else ok "(contenido mixto) desde una página HTTPS no se pide por HTTP ni el guion, ni la hoja de estilo, ni el iframe, ni el fetch"; fi
   S=$Q/e.txt
   mira "una descarga (Content-Disposition: attachment): a C:\\DESCARGA, con su nombre en 8+3" \
     "^navega: descarga: Informe anual 2026.zip -> C:.DESCARGA.INFORMEA.ZIP$" "^navega: descarga: hecha C:.DESCARGA.INFORMEA.ZIP, 50000 octetos$"

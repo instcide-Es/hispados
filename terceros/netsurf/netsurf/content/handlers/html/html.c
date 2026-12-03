@@ -2210,6 +2210,31 @@ out_no_string:
 	return result;
 }
 
+/* exported interface documented in html/private.h */
+bool html_hispa_mixto(const struct nsurl *pagina, const struct nsurl *u)
+{
+	lwc_string *a, *b;
+	bool segura = false, http = false;
+	if (pagina == NULL || u == NULL)
+		return false;
+	a = nsurl_get_component(pagina, NSURL_SCHEME);
+	b = nsurl_get_component(u, NSURL_SCHEME);
+	if (a != NULL) {
+		if (lwc_string_isequal(a, corestring_lwc_https, &segura) != lwc_error_ok)
+			segura = false;
+		lwc_string_unref(a);
+	}
+	if (b != NULL) {
+		if (lwc_string_isequal(b, corestring_lwc_http, &http) != lwc_error_ok)
+			http = false;
+		lwc_string_unref(b);
+	}
+	if (segura && http)
+		NSLOG(netsurf, INFO, "contenido mixto: no se pide %s",
+		      nsurl_access(u));
+	return segura && http;
+}
+
 /* See \ref content_saw_insecure_objects */
 static bool
 html_saw_insecure_objects(struct content *c)
