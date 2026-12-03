@@ -1143,6 +1143,16 @@ módulo Vfs64
         sino
             p := nat64(pos)
         fin
+        ; (auditoría 02/12/2026, MEDIO) en FAT y exFAT, escribir lejos del final
+        ; rellena lo de en medio con ceros: antes, todo de una vez con el
+        ; mutex del VFS tomado (un pwrite en 0xFFFFFFF0: unos 4 GB, y el VFS
+        ; parado para todos mientras). Ahora, en FAT, EFBIG antes de empezar;
+        ; y los ceros a trozos de 1 MB, soltando el VFS entre uno y otro
+        r := rellena_hueco(nd, p, n)
+        si r < 0 entonces
+            abre_vfs()
+            devolver r
+        fin
         si nd.montaje = casa_montaje y n > TROZO_CASA entonces
             r := escribe_a_trozos(nd, p, k, n)
         sino
@@ -1177,6 +1187,30 @@ módulo Vfs64
             si al_soltar_vfs <> 0 y cb_diario_lleno() entonces llama_v(al_soltar_vfs) fin
         fin
         devolver ent64(hecho)
+    fin
+
+    ; (con el VFS tomado) hasta p, ceros a trozos (FAT y exFAT; NTFS y lo
+    ; comprimido, como antes): 0, o el error (y el VFS, tomado otra vez)
+    función rellena_hueco(nd: puntero a Nodo, p: nat64, n: nat64): ent64
+        variable fin_, t: nat64
+        variable r: ent64
+        variable clase: nat32
+        clase := mm(nd.montaje).clase
+        si clase = FS_NTFS o nd.comp <> 0 entonces devolver 0 fin
+        si clase <> FS_EXFAT y (p + n > 0xFFFFFFFF o p + n < p) entonces devolver EFBIG fin
+        mientras cierto hacer
+            si clase = FS_EXFAT entonces fin_ := nd.válido sino fin_ := nd.tamaño fin
+            si p <= fin_ + TROZO_CASA entonces devolver 0 fin
+            t := TROZO_CASA
+            r := fs_escribe(nd, fin_, 0, t)
+            si r < 0 entonces devolver r fin
+            si nat64(r) < t entonces devolver ENOSPC fin
+            ; entre trozo y trozo, los demás
+            abre_vfs()
+            cede()
+            cierra_vfs()
+        fin
+        devolver 0
     fin
 
     función llama_v(f: nat64)
