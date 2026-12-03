@@ -3318,6 +3318,7 @@ módulo Escritorio
     ; ---- (USUARIOS) entrar y cambiar de usuario (entrada.cas, cuentas.cas) ----
     variable arranque_hecho: bool               ; arranca() ha acabado (lo que lanza es del sistema)
     variable tras_salir: bool                   ; se ha cerrado la sesión: la pantalla, aunque alguien entre solo
+    variable espera_entrada: nat32              ; (privacidad, pruebas) desde cuándo se espera («esperaentrada»)
     variable cuentas_vistas: nat32
 
     ; ha entrado alguien: lo suyo (el dock, los accesos del tapiz, lo fijado
@@ -3395,6 +3396,14 @@ módulo Escritorio
         ; nadie dentro, con usuarios: el que entra solo (si no se acaba de
         ; salir) o la pantalla de entrada
         si hay_cuentas y sesión = 0 entonces
+            ; (privacidad, 0.8.18: solo para las pruebas) con «esperaentrada» en la
+            ; línea del cargador, 4 s antes de la pantalla de entrada: lo que se ve
+            ; mientras (en el Acer, unos 0,2 s) se puede capturar
+            si buscar(línea_del_cargador(), "esperaentrada") <> nulo entonces
+                si espera_entrada = 0 entonces espera_entrada := tics ob 1 fin
+                si tics - espera_entrada < 4 * HZ entonces devolver fin
+                espera_entrada := 0
+            fin
             k := 0
             ; (0.8.11, SIN-ADMIN) sin ningún administrador nadie entra solo:
             ; la pantalla de entrada ofrece crear uno (entrada.cas)
