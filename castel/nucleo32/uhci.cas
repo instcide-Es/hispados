@@ -15,7 +15,21 @@
 ;  final, la cola de trabajo, por la que van control y «a granel» de uno en
 ;  uno y esperando. En el UHCI cada paquete es un TD, y la alternancia
 ;  (DATA0/DATA1) la lleva quien lo programa.
-;  Sin interrupciones: todo se mira.
+;  Sin interrupciones: todo se mira (USBINTR = 0; la IRQ de PCI no se usa).
+;
+;  (USB-PIIX4, 0.8.19) El HP OmniBook 4100 (440BX + PIIX4, Pentium II): la
+;  UHCI se ve y el puerto ve el aparato, pero ni la primera petición (paso
+;  1) sale; con HSPUSB de Hispa-DOS, sí. Una UHCI se PARA sola (HCHalted)
+;  si un acceso suyo a la memoria falla (Host System Error: aborto del
+;  maestro, como cuando el puente del 440BX deja un momento de atender a la
+;  memoria) o si algo la para (la BIOS por SMI). Antes no se miraba nunca:
+;  quedaba parada y todo fallaba por tiempo. Ahora (vigila) cada transferencia
+;  y cada tubería miran USBSTS: si está parada, se apunta por qué (USBSTS,
+;  USBCMD y el estado del PCI) y se pone en marcha otra vez con la misma
+;  lista; y si una petición falla, queda en «diag» cómo estaba todo (para
+;  ARRANQUE.TXT). LEGSUP, como Linux: 8F00h (avisos borrados, sin SMI) y, ya
+;  en marcha, 2000h (UHCI_USBLEGSUP_DEFAULT: la interrupción, unida a
+;  PIRQD, aunque aquí no se use).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Uhci
@@ -67,6 +81,19 @@ módulo Uhci
     público variable uhcis: arreglo [MAX_UHCI] de Controladora
     público variable cuántas: nat32
 
+    ; (USB-PIIX4) lo que había y lo que ha pasado, para ARRANQUE.TXT
+    público variable legsup_bios: arreglo [MAX_UHCI] de nat32   ; LEGSUP como lo dejó la BIOS
+    público variable rearranques: arreglo [MAX_UHCI] de nat32   ; las veces que se ha encontrado parada y se ha puesto en marcha
+    público variable rearranque_sts, rearranque_cmd, rearranque_pci: arreglo [MAX_UHCI] de nat32   ; lo visto la primera vez (USBSTS, USBCMD y el estado PCI de la UHCI)
+    público variable rearranques_dichos: arreglo [MAX_UHCI] de nat32   ; (los que ya se han dicho en el registro)
+    variable paradas: arreglo [MAX_UHCI] de bool  ; las paradas a propósito (para_): no se vigilan
+    ; cómo estaba todo la última vez que una petición no ha salido
+    público variable diag_hay: bool
+    público variable diag_sts, diag_cmd, diag_fr1, diag_fr2, diag_puerto, diag_td, diag_pci, diag_puente, diag_mem: nat32
+    ; (pruebas) «usbprueba=paro»: la UHCI se para justo después de ponerla en
+    ; marcha, como si un acceso suyo a la memoria hubiera fallado
+    público variable prueba_paro: bool
+
     función entra16(puerto: nat32): nat32
         ensamblador
             mov edx, {puerto}
@@ -104,7 +131,12 @@ módulo Uhci
         uhcis[c].pci := pci
         uhcis[c].base := base
         ; que la BIOS deje de imitar con ella un teclado y un ratón PS/2: sus
-        ; avisos pendientes, borrados, y sus SMI, apagadas (registro LEGSUP)
+        ; avisos pendientes, borrados, y sus SMI, apagadas (registro LEGSUP;
+        ; como uhci_reset_hc de Linux: UHCI_USBLEGSUP_RWC)
+        legsup_bios[c] := pci_leer16(pci, 0xC0)
+        rearranques[c] := 0
+        rearranques_dichos[c] := 0
+        paradas[c] := falso
         pci_escribir16(pci, 0xC0, 0x8F00)
         pci_enciende(pci)
         ; reinicio del bus (50 ms) y de la controladora
@@ -141,14 +173,65 @@ módulo Uhci
         saca16(base + FRNUM, 0)
         saca32(base + FLBASEADD, uhcis[c].lista)
         saca16(base + USBCMD, 0x00C1)           ; en marcha (paquetes de 64, «configurada»)
+        ; (USB-PIIX4) y LEGSUP como lo deja Linux (configure_hc:
+        ; UHCI_USBLEGSUP_DEFAULT): sin SMI y la interrupción unida a PIRQD
+        pci_escribir16(pci, 0xC0, 0x2000)
         uhcis[c].hay := cierto
+        si prueba_paro entonces saca16(base + USBCMD, 0) fin
         cuántas := cuántas + 1
         devolver c
     fin
 
     público función para_(c: nat32)
         si c >= MAX_UHCI entonces devolver fin
+        paradas[c] := cierto
         si uhcis[c].hay entonces saca16(uhcis[c].base + USBCMD, 0) fin
+    fin
+
+    ; (USB-PIIX4) ¿está en marcha? Si se ha parado sola (HCHalted, o con un
+    ; fallo de acceso a la memoria o de proceso), se apunta lo visto, se
+    ; borran los avisos y se pone en marcha otra vez con su lista de
+    ; tramas (las colas y los TD siguen donde estaban). Cierto si estaba parada.
+    público función vigila(c: nat32): bool
+        variable b, s, m: nat32
+        si c >= MAX_UHCI entonces devolver falso fin
+        si no uhcis[c].hay o paradas[c] entonces devolver falso fin
+        b := uhcis[c].base
+        s := entra16(b + USBSTS)
+        si s = 0xFFFF entonces devolver falso fin       ; (no contesta: fuera)
+        si s yb 0x38 = 0 entonces devolver falso fin    ; en marcha y sin fallos
+        m := entra16(b + USBCMD)
+        si rearranques[c] = 0 entonces
+            rearranque_sts[c] := s
+            rearranque_cmd[c] := m
+            rearranque_pci[c] := pci_leer(uhcis[c].pci, 0x04) >> 16
+        fin
+        rearranques[c] := rearranques[c] + 1
+        ; los avisos de error del PCI de la UHCI (abortos y paridad), borrados
+        pci_escribir16(uhcis[c].pci, 0x06, 0xF900)
+        saca16(b + USBCMD, 0)
+        saca16(b + USBSTS, 0x3F)
+        saca32(b + FLBASEADD, uhcis[c].lista)
+        saca16(b + USBCMD, 0x00C1)
+        devolver cierto
+    fin
+
+    ; (USB-PIIX4) cómo está todo ahora que una petición no ha salido
+    función apunta_diag(c: nat32, ref a: Aparato, td: nat32)
+        variable b: nat32
+        b := uhcis[c].base
+        diag_hay := cierto
+        diag_sts := entra16(b + USBSTS)
+        diag_cmd := entra16(b + USBCMD)
+        diag_fr1 := entra16(b + FRNUM) yb 0x7FF
+        espera_ms(5)
+        diag_fr2 := entra16(b + FRNUM) yb 0x7FF
+        diag_puerto := 0
+        si a.puerto_raíz >= 1 y a.puerto_raíz <= uhcis[c].puertos entonces diag_puerto := entra16(b + PORTSC + (a.puerto_raíz - 1) * 2) fin
+        diag_td := td
+        diag_pci := pci_leer(uhcis[c].pci, 0x04)
+        diag_puente := pci_leer(0, 0x04)                ; el puente del procesador (00:00.0): su orden y su estado
+        diag_mem := uhcis[c].mem
     fin
 
     ; -------------------------------------------------------------------------
@@ -230,11 +313,12 @@ módulo Uhci
     ; en los TD de datos (los que hay entre «primero_datos» y «estado»).
     función ejecuta(c: nat32, ref a: Aparato, n: nat32, primero_datos: nat32, estado: nat32, cs: nat32, ref hechos: nat32): ent32
         variable q, t: puntero a nat32
-        variable tope, vueltas, i, e, tope_datos: nat32
+        variable tope, vueltas, i, e, tope_datos, tic: nat32
         variable corto, acabado: bool
         q := puntero(uhcis[c].mem + D_TRABAJO)
         q[1] := uhcis[c].mem + D_TD
         tope := tics + cs + 1
+        tic := tics - 1
         vueltas := 0
         corto := falso
         tope_datos := estado
@@ -253,6 +337,7 @@ módulo Uhci
                 si e yb FALLOS <> 0 entonces
                     q[1] := 1
                     si e yb PARADO <> 0 y e yb 0x00360000 = 0 entonces devolver T_PARADA fin
+                    apunta_diag(c, a, e)
                     devolver T_FALLO
                 fin
                 si i >= primero_datos y i < tope_datos entonces
@@ -277,9 +362,15 @@ módulo Uhci
                 devolver 0
             fin
             vueltas := vueltas + 1
+            ; (USB-PIIX4) una vez por tic: ¿se ha parado la controladora?
+            si tics <> tic entonces
+                tic := tics
+                vigila(c)
+            fin
             si tics > tope o vueltas > 100000000 o a.ido entonces
                 ; no acaba: fuera de la cola, y un par de tramas para que la
                 ; controladora deje de mirarla
+                si i < n entonces apunta_diag(c, a, e) sino apunta_diag(c, a, 0) fin
                 q[1] := 1
                 espera_ms(2)
                 devolver T_FALLO
@@ -461,7 +552,10 @@ módulo Uhci
         para i desde 0 hasta uhcis[c].gn - 1 hacer
             d := puntero(uhcis[c].gmem + i * 0x20)
             e := d[1]
-            si e yb ACTIVO <> 0 entonces devolver T_ESPERA fin
+            si e yb ACTIVO <> 0 entonces
+                vigila(c)                       ; (USB-PIIX4)
+                devolver T_ESPERA
+            fin
             si e yb FALLOS <> 0 entonces
                 q[1] := 1
                 uhcis[c].alternas[t] := (uhcis[c].alternas[t] + i) yb 1
@@ -505,7 +599,10 @@ módulo Uhci
         variable e: nat32
         d := puntero(uhcis[c].mem + D_TD_TUBOS + t * 0x20)
         e := d[1]
-        si e yb ACTIVO <> 0 entonces devolver T_ESPERA fin
+        si e yb ACTIVO <> 0 entonces
+            vigila(c)                           ; (USB-PIIX4)
+            devolver T_ESPERA
+        fin
         si e yb FALLOS <> 0 entonces devolver T_FALLO fin
         uhcis[c].alternas[t] := uhcis[c].alternas[t] xob 1
         devolver ent32((e + 1) yb 0x7FF)

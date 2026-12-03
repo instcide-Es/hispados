@@ -1008,6 +1008,7 @@ módulo Semilla
             Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
             Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
+            Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
@@ -1560,7 +1561,11 @@ módulo Semilla
         sino
             t := cargar_servicio("ACPI.BIN", línea_del_cargador(), e)      ; (PROTEGE) de la carpeta del sistema
         fin
-        si t = nulo entonces devolver fin
+        si t = nulo entonces
+            ; (USB-PIIX4) en el HP OmniBook 4100 no quedó \ACPI.TXT: que se sepa si no se cargó
+            apunta1("acpi: ACPI.BIN no se ha podido cargar (error %08Xh): sin el servicio de ACPI\n", nat32(e))
+            devolver
+        fin
         pon_servicio_acpi(t)
         imprimir1("acpi: el servicio de ACPI (ACPI.BIN) en marcha, la tarea %u\n", t.id)
     fin

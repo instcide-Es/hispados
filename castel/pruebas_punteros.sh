@@ -32,6 +32,12 @@
 #      identificadores en su descriptor de informe y en el protocolo de
 #      arranque; y el mismo sin protocolo de arranque (por su descriptor), en
 #      una UHCI sola (tests/tools/usbmando.py, por el usb-redir de QEMU).
+#   5. (USB-PIIX4, 0.8.19) el HP OmniBook 4100 (440BX + PIIX4, Pentium II
+#      sin APIC): una UHCI de PIIX4 sola que se PARA después de ponerla en
+#      marcha («usbprueba=paro»: como con un Host System Error). Antes se
+#      quedaba parada y nada salía (paso 1); ahora se ve, se dice en el
+#      registro y se pone en marcha otra vez: el teclado USB teclea y el
+#      ratón USB mueve la flecha.
 
 parte_punteros() {
 echo "== Hispa-Pentium: los punteros del ratón (formas, tamaños, colores, para zurdos, localizar, el rastro; el Panel > Ratón > Puntero) (PUNTEROS) =="
@@ -189,6 +195,32 @@ quejas $X/p.sal $X/q.sal
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 G=$P/graf
 raton_usb $X
+raton_piix4 $X
+}
+
+# ---- 5. (USB-PIIX4) una UHCI de PIIX4 que se para ----
+# raton_piix4 CARPETA (con SEMILLA.BIN)
+raton_piix4() {
+local X=$1 mp
+rm -f $X/redirp $X/vivop
+USBMANDO_VE=$X/vivop USBMANDO_VEL=0 python3 -I $AQUI/../tests/tools/usbmando.py $X/redirp receptor0 \
+  espera "1 teclado, 1 rat" wait 1 raton 5 -5 1 wait .3 raton 3 4 0 wait .3 > $X/ratonp.mlog 2>&1 &
+mp=$!
+SERIE_VIVA=$X/vivop MODULOS= MAQUINA=pc,i8042=off MEMORIA=160 ARRANQUE="ordenes usbprueba=paro" \
+  QEMU_MAS="-cpu pentium2,-apic -device piix4-usb-uhci,id=u -device usb-kbd,bus=u.0,port=1 -chardev socket,id=rd,path=$X/redirp,server=on,wait=off -device usb-redir,chardev=rd,bus=u.0,port=2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 teclado, 1 rat" ":pausa 3" ayuda ":pausa 1" apagar > $X/ratonp.sal 2>&1
+[ "$mp" -gt 1 ] && kill "$mp" 2> /dev/null
+wait "$mp" 2> /dev/null
+tr -d '\r' < $X/ratonp.sal > $X/ratonp.txt
+S=$X/ratonp.txt
+mira "(USB-PIIX4) la UHCI del PIIX4 (8086:7112), parada después de ponerla en marcha (como el HP OmniBook 4100): se ve, se dice en ARRANQUE.TXT y se pone en marcha otra vez; LEGSUP y la IRQ, al registro" \
+  "^usb: controladora UHCI 8086:7112, 2 puertos; E/S [0-9A-F]*h, IRQ [0-9]* (sin interrupciones: se mira), LEGSUP de la BIOS [0-9A-F]*h (ahora 2000h); páginas en [0-9A-F]*h$" \
+  "^usb: la UHCI 0 se había parado (la primera vez: USBSTS 0020h, USBCMD 0000h, estado PCI [0-9A-F]*h); puesta en marcha otra vez (en total, [0-9]*)$"
+mira "(USB-PIIX4) y con ella se enumeran el teclado y el ratón (ninguno «no se deja enumerar»): el teclado USB teclea y el ratón mueve la flecha" \
+  "(UHCI); teclado$" "^usb: 1 teclado, 1 ratón, 0 memorias\.$" "teclado es, teclado us, escritorio, usb, quitar UNIDAD$" \
+  "^usb: el ratón (aparato [0-9]*) se mueve: x 5, y -5, botones 1, rueda 0$" "^usb: el ratón (aparato [0-9]*) se mueve: x 3, y 4, botones 0, rueda 0$"
+if ! grep -aq "no se deja enumerar\|excepción\|\*\*\*" $S; then ok "(USB-PIIX4) nada «no se deja enumerar» y el núcleo no se queja"
+else ko "(USB-PIIX4): $(grep -a "no se deja enumerar\|excepción\|\*\*\*" $S | head -2 | tr '\n' ' ')"; fi
 }
 
 # ---- 4. (RATÓN-USB) el ratón del receptor inalámbrico ----

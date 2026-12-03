@@ -211,11 +211,20 @@ módulo Pci
     ; lo que mide la zona del registro reg del aparato a (como Linux: con su
     ; memoria apagada un momento y sin interrupciones). 0 si mide 4 GB o más
     ; (o no se deja medir)
+    ; (USB-PIIX4) Menos en el puente del procesador (clase 0600h), como
+    ; Linux (quirk_mmio_always_on): en el 440BX/440FX el bit 1 de su orden
+    ; (MAE) es el que deja a los aparatos del PCI leer y escribir la memoria;
+    ; apagarlo un momento hace fallar lo que esté haciendo una controladora
+    ; (una UHCI en marcha se para: Host System Error)
+    público función es_puente_principal(a: nat32): bool
+        devolver (pci_leer(a, PCI_CLASE) >> 16) = 0x0600
+    fin
+
     función mide_zona(a: nat32, reg: nat32, de64: bool): nat32
         variable orden, lo, hi, t, th, ints: nat32
         ints := sin_interrupciones()
         orden := pci_leer16(a, PCI_ORDEN)
-        pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
+        si no es_puente_principal(a) entonces pci_escribir16(a, PCI_ORDEN, orden yb nob 2) fin
         lo := pci_leer(a, reg)
         pci_escribir(a, reg, 0xFFFFFFFF)
         t := pci_leer(a, reg) yb 0xFFFFFFF0
