@@ -313,6 +313,13 @@ módulo Llamadas
         devolver llamada(157, 2, 0, 0) = 1
     fin
 
+    ; (0.8.18, ADMIN-VENTANA) ¿está esta ventana de «Programas y
+    ; actualizaciones» en modo administrador (sus PAQUETES nacen con él)? Solo
+    ; vale para PROGRAMA.BIN del sistema; dejar_admin() lo quita
+    público función ventana_en_admin(): bool
+        devolver llamada(157, 3, 0, 0) = 1
+    fin
+
     ; ---- (USUARIOS) los usuarios y el azar (nucleo32/cuentas.cas, pozo.cas) ----
     ; lo que se sabe de un usuario (64 octetos: los de usuario.cas)
     público tipo Ficha_usuario = estructura

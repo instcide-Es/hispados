@@ -518,7 +518,10 @@ SISTEMA = [
     # (DESCARGA-VIVA, 0.8.17) 1.9.4: PAQUETES vigila a DESCARGA (si su avance no cambia en 45 s, la
     # acaba y la vuelve a lanzar: sigue donde iba) y ACTUALIZA sigue con lo demás si uno no se puede
     # traer (al final, «no se han podido traer: ...»); la ventana no dice «Todo al día» entonces
-    ('paquetes', '1.9.4', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.18) 1.9.5: (auditoría del 02/12/2026) la cabecera del .HPQ, atada a la suma firmada; y
+    # (ADMIN-VENTANA) la ventana pide la contraseña una vez y queda en «Modo administrador» (candado
+    # abierto, «Salir del modo administrador») hasta que se cierra; con una base de antes, como antes
+    ('paquetes', '1.9.5', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)

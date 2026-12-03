@@ -41,6 +41,15 @@
 #      texto, el arranque siguiente (mala no, buena sí, USUARIOS /LISTA); en
 #      la tableta sale el teclado en pantalla; y sin escritorio, el primer
 #      arranque en la consola de texto hace lo mismo.
+#   7. (ADMIN-VENTANA, 0.8.18) «Programas y actualizaciones» pide la
+#      contraseña una vez y queda en modo administrador hasta que se cierra:
+#      Biblio2 (normal) pone al día lo instalado con el catálogo firmado sin
+#      contraseña; Carlos instala uno (la pide) y otro (ya no); lo que lanza
+#      la ventana que no es PAQUETES no lo hereda ni lo puede pedir; «Salir
+#      del modo administrador» la vuelve a pedir; cerrar y volver a abrir,
+#      también; una copia de la ventana fuera de \HISPA no se lo queda. Con
+#      el escritorio: la franja «Modo administrador» con el candado abierto,
+#      la segunda instalación sin ventanita y el botón para salir.
 
 parte_usuarios() {
 echo "== Hispa-Pentium: los usuarios (la entrada, Argon2id, las carpetas), la serie del catálogo, el azar del núcleo y SSH con los usuarios =="
@@ -525,8 +534,173 @@ S=$X/pu.txt
 mira "(CLAVES) y el arranque siguiente: sin el primer arranque otra vez; Luis con la mala no, con la buena sí" "^La contraseña no es esa\.$" "^cuentas: entra Luis (el usuario 1)$"
 if grep -q "el primer arranque de lo instalado" $S; then ko "(CLAVES) el primer arranque ha vuelto a salir"; fi
 fi
+# ---- 7. (ADMIN-VENTANA, 0.8.18) la contraseña, una vez por ventana de «Programas y actualizaciones» ----
+# Carlos, con la 0.8.17 en el Acer: «que me pidiera contraseña una vez al abrir
+# el actualizador y querer instalar algo; después, que recordara que soy el
+# administrador mientras no cierre Programas y actualizaciones». Y poner al
+# día lo instalado con el catálogo firmado, sin contraseña. VENTANA.BIN hace de
+# la ventana (puesta como \HISPA\PROGRAMA.BIN: el núcleo le da su sello por la
+# ruta) y lanza PAQUETES paso a paso; MIRA.BIN, lo demás que pudiera lanzar
+mkdir -p $X/raiz/pentium/av $X/f3
+printf 'la nota 1.2\r\n' > $X/f3/NOTA.TXT; printf 'uno\r\n' > $X/f3/UNO.TXT; printf 'dos\r\n' > $X/f3/DOS.TXT; printf 'tres\r\n' > $X/f3/TRES.TXT
+hechos=1
+( cd $X/f3 && $HPQ crea $X/raiz/pentium/av/NOTA.HPQ --nombre nota --version 1.2 --descripcion 'Una nota' NOTA.TXT='\HISPA\NOTA.TXT' \
+  && $HPQ crea $X/raiz/pentium/av/UNO.HPQ --nombre uno --version 1.0 --descripcion 'El primero' UNO.TXT='\HISPA\UNO.TXT' \
+  && $HPQ crea $X/raiz/pentium/av/DOS.HPQ --nombre dos --version 1.0 --descripcion 'El segundo' DOS.TXT='\HISPA\DOS.TXT' \
+  && $HPQ crea $X/raiz/pentium/av/TRES.HPQ --nombre tres --version 1.0 --descripcion 'El tercero' TRES.TXT='\HISPA\TRES.TXT' \
+  && $HPQ catalogo $X/raiz/pentium/av --clave $X/prueba.key --serie 300 ) >> $X/hpq.txt 2>&1 || hechos=0
+cat > $X/uventana.cas <<'CAS'
+módulo UVentana
+    modelo usuario
+    importar Llamadas, Textos32, Formato
+    variable a: arreglo [200] de byte
+    variable orden_: arreglo [240] de byte
+    variable url: puntero a byte
+    variable c: arreglo [2] de byte
+    función paquetes(qué: puntero a byte)
+        variable t: nat32
+        Textos32.copiar(orden_, qué)
+        concatenar(orden_, url)
+        t := lanzar("PAQUETES.BIN", orden_)
+        si es_error(t) entonces escribir("ventana: no se lanza PAQUETES (", texto_error(t), ")\n") sino esperar(t) fin
+    fin
+    función principal(): byte
+        variable i: nat32
+        argumentos(a, 200)
+        i := 0
+        mientras a[i] <> 0 y a[i] <> ' ' hacer i := i + 1 fin
+        si a[i] = 0 entonces devolver 1 fin
+        a[i] := 0
+        url := dirección(a[i + 1])
+        i := 0
+        mientras a[i] <> 0 hacer
+            c[0] := a[i]
+            c[1] := 0
+            escribir("ventana: paso ", c, "\n")
+            según a[i]
+                caso '?': si ventana_en_admin() entonces escribir("ventana: en modo administrador: sí\n") sino escribir("ventana: en modo administrador: no\n") fin
+                caso '!': dejar_admin()
+                caso 'A': paquetes("actualiza /desde=")
+                caso 'U': paquetes("instala uno /desde=")
+                caso 'D': paquetes("instala dos /desde=")
+                caso 'T': paquetes("instala tres /desde=")
+                caso 'Q': paquetes("quita uno /desde=")
+                caso 'R': paquetes("quita dos /desde=")
+                caso 'M': esperar(lanzar("\\MIRA.BIN", nulo))
+            fin
+            i := i + 1
+        fin
+        escribir("ventana: fin\n")
+        devolver 0
+    fin
+fin UVentana.
+CAS
+cat > $X/umira.cas <<'CAS'
+módulo UMira
+    modelo usuario
+    importar Llamadas, Textos32, Formato
+    función sc(n: nat32, a1: nat32, a2: nat32, a3: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a1}
+            mov ecx, {a2}
+            mov edx, {a3}
+            int 0x80
+        fin
+    fin
+    función principal(): byte
+        variable r: nat32
+        si es_admin() entonces escribir("mira: modo administrador: sí\n") sino escribir("mira: modo administrador: no\n") fin
+        si ventana_en_admin() entonces escribir("mira: el de la ventana: sí\n") sino escribir("mira: el de la ventana: no\n") fin
+        r := crear("\\HISPA\\MALO.TXT")
+        si es_error(r) entonces
+            escribir("mira: escribir en \\HISPA: no (", texto_error(r), ")\n")
+        sino
+            escribir("mira: escribir en \\HISPA: SE PUEDE\n")
+            cerrar(r)
+        fin
+        ; el motivo de instalar es solo de PAQUETES: ni pregunta
+        r := sc(157, 0, 1, 0)
+        si es_error(r) entonces escribir("mira: pedir el de instalar: no (", texto_error(r), ")\n") sino escribir("mira: pedir el de instalar: ", r, "\n") fin
+        devolver 0
+    fin
+fin UMira.
+CAS
+python3 -I $AQUI/ccastel.py $X/uventana.cas -o $X/uventana.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/uventana.asm -o $X/VENTANA.BIN || hechos=0
+python3 -I $AQUI/ccastel.py $X/umira.cas -o $X/umira.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/umira.asm -o $X/MIRA.BIN || hechos=0
+cp $X/n2.img $X/av.img && mcopy -o -i $X/av.img $X/VENTANA.BIN ::HISPA/PROGRAMA.BIN && mcopy -i $X/av.img $X/VENTANA.BIN ::PRUEBA.BIN && mcopy -i $X/av.img $X/MIRA.BIN :: || hechos=0
+if [ $hechos != 1 ]; then ko "(ADMIN-VENTANA) no se han podido hacer VENTANA.BIN, MIRA.BIN, el catálogo o el disco"
+else
+ESCRIBE=1 SATA=$X/av.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "ipconfig" ":pausa 8" "programa ?A? $U/av/" ":pausa 12" "type \\hispa\\nota.txt" ":pausa 1" \
+  "salir" ":pausa 2" "Carlos" ":pausa 1" "clave1234" ":pausa 6" "ordenes" ":pausa 2" "ipconfig" ":pausa 8" \
+  "programa ?U?DM!?Q? $U/av/" ":pausa 6" "clave1234" ":pausa 16" "clave1234" ":pausa 10" \
+  "programa ?T? $U/av/" ":pausa 6" "clave1234" ":pausa 10" \
+  "\\prueba R?U $U/av/" ":pausa 6" "clave1234" ":pausa 8" "clave1234" ":pausa 8" "paquetes lista" ":pausa 2" > $X/av.sal 2>&1
+tr -d '\r' < $X/av.sal > $X/av.txt
+S=$X/av.txt
+# los pasos, con la contraseña pedida o no (lo que hay entre «ventana: paso X» y el siguiente)
+python3 -I - $S > $X/av_pasos.txt <<'PY'
+import re, sys
+pasos, cur = [], None
+for l in open(sys.argv[1], encoding='utf-8', errors='replace'):
+    m = re.match(r'ventana: paso (.)$', l.rstrip('\n'))
+    if m:
+        cur = [m.group(1), '']; pasos.append(cur); continue
+    if l.startswith('ventana: fin'):
+        pasos.append(['fin', '']); cur = None; continue
+    if cur is not None and cur[0] not in '?!M':
+        if re.match(r'^Contraseña de Carlos', l): cur[1] = 'C'
+print(''.join(p[0] + p[1] for p in pasos))
+PY
+mira "(ADMIN-VENTANA) Biblio2 (normal): «Actualizar todo» desde la ventana pone al día la nota (1.2) con el catálogo firmado, sin contraseña y sin modo administrador" \
+  "^Un usuario normal pone al día lo instalado con el catálogo firmado\.$" "^permisos: PAQUETES de Biblio2 pone al día lo del catálogo firmado" "^la nota 1\.2$"
+if grep -q "^Contraseña de Biblio2\|^Modo administrador: solo" $S; then ko "(ADMIN-VENTANA) a Biblio2 se le ha pedido el modo administrador para poner al día"; fi
+# lo que tiene que salir: Biblio2 ?A?fin; Carlos ?UC?DM!?QC?fin; otra vez ?TC?fin; la copia RC?UCfin
+if [ "$(cat $X/av_pasos.txt)" = "?A?fin?UC?DM!?QC?fin?TC?finRC?UCfin" ]; then
+  ok "(ADMIN-VENTANA) los pasos: instalar uno pide la contraseña; instalar dos, ya no; tras «Salir del modo administrador», quitar uno la vuelve a pedir; cerrar y abrir otra vez, también ($(cat $X/av_pasos.txt))"
+else ko "(ADMIN-VENTANA) los pasos no son los que tienen que ser: $(cat $X/av_pasos.txt) (C: pidió la contraseña)"; fi
+mira "(ADMIN-VENTANA) la ventana lo dice: no al abrir; sí tras la contraseña (y tras instalar dos sin pedirla); no tras «Salir» y no al volver a abrirla" \
+  "^ventana: en modo administrador: no$" "^ventana: en modo administrador: sí$" "^permisos: «Programas y actualizaciones» en modo administrador hasta que se cierre" \
+  "^permisos: «Programas y actualizaciones» sale del modo administrador"
+mira "(ADMIN-VENTANA) lo demás que lanza la ventana en modo administrador no lo hereda: ni el modo, ni escribir en \\HISPA, ni pedir el de instalar (ni pregunta)" \
+  "^mira: modo administrador: no$" "^mira: el de la ventana: no$" "^mira: escribir en .HISPA: no (acceso denegado" "^mira: pedir el de instalar: no (acceso denegado"
+if grep -q "^mira: .*SE PUEDE\|^mira: modo administrador: sí\|^mira: el de la ventana: sí" $S; then ko "(ADMIN-VENTANA) MIRA ha heredado algo de la ventana"; fi
+n=$(awk '/^ventana: paso R$/{f=1} f' $S | grep -c "^Contraseña de Carlos")
+if [ "$n" = 2 ] && grep -q "^  tres " $S && grep -q "^  uno " $S && ! grep -q "^  dos " $S; then
+  ok "(ADMIN-VENTANA) una copia de la ventana fuera de \\HISPA (sin su sello) no se queda el modo: quitar dos e instalar uno, la contraseña cada vez; quedan uno y tres"
+else ko "(ADMIN-VENTANA) la copia de fuera de \\HISPA: $n contraseñas (tienen que ser 2) o la lista no es la que tiene que ser"; fi
+if saca $X/av.img HISPA/TRES.TXT $X/tres.txt && saca $X/av.img HISPA/UNO.TXT $X/uno.txt && ! saca $X/av.img HISPA/DOS.TXT $X/dos.txt && ! saca $X/av.img HISPA/MALO.TXT $X/malo.txt && sano $X/av.img; then ok "(ADMIN-VENTANA) desde fuera: \\HISPA\\UNO.TXT y TRES.TXT, sin DOS.TXT ni MALO.TXT; el disco sano"
+else ko "(ADMIN-VENTANA) el disco no queda como debe"; fi
+# con el escritorio y la ventana de verdad (PROGRAMA.BIN): Carlos instala uno (la
+# ventanita del núcleo pide su contraseña), la franja; dos, sin ventanita; «Salir»
+cp $X/n2.img $X/ae.img
+mkfs.fat -F 16 -n MEMORIA -C $X/usbav.img 16384 > /dev/null && mmd -i $X/usbav.img ::PAQUETES && mcopy -i $X/usbav.img $X/raiz/pentium/av/* ::PAQUETES/
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uprogram.cas -o $X/uprogram.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/uprogram.asm -o $X/PROGRAMA.BIN && mcopy -o -i $X/ae.img $X/PROGRAMA.BIN ::HISPA/ \
+  && printf '[hispa]\r\nusuario=Carlos\r\nequipo=PRUEBA\r\nteclado=es\r\nmodo=800x600\r\n' > $X/HISPAE.INI && mcopy -o -i $X/ae.img $X/HISPAE.INI ::HISPA/HISPA.INI || ko "(ADMIN-VENTANA) no se ha podido poner PROGRAMA.BIN"
+CAPTURAS=$X ESCRIBE=1 SATA=$X/ae.img MEMORIA=128 MODULOS= ARRANQUE=escritorio QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$X/usbav.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":tecla meta_l-l" ":pausa 6" ":busca C 0 100 800 500 Carlos" ":clic @C" ":pausa 1" ":escribe clave1234" ":tecla ret" ":pausa 8" \
+  ":tecla meta_l-r" ":pausa 1" ":escribe programa /sininstalar" ":tecla ret" ":pausa 6" ":captura av0" \
+  ":tecla down" ":tecla ret" ":pausa 3" ":captura av1" ":escribe clave1234" ":tecla ret" ":pausa 6" ":raton 790 300" ":captura av2" \
+  ":tecla down" ":tecla ret" ":pausa 3" ":captura av3" ":pausa 4" ":raton 790 300" ":captura av4" \
+  ":busca S 0 40 800 160 Salir" ":clic @S" ":pausa 1" ":raton 790 300" ":captura av5" > $X/ae.sal 2>&1
+tr -d '\r' < $X/ae.sal > $X/ae.txt
+S=$X/ae.txt
+mirabuscas "(ADMIN-VENTANA) con el escritorio"
+miracap "(ADMIN-VENTANA) la ventana, recién abierta por Carlos: sin la franja del modo administrador" av0 negrita 0 0 400 30 "Programas y actualizaciones" notexto 0 40 800 160 "Modo administrador"
+miracap "(ADMIN-VENTANA) instalar uno: la ventanita del núcleo pide la contraseña de Carlos" av1 texto 100 150 700 450 "Contraseña de Carlos:"
+miracap "(ADMIN-VENTANA) con ella: instalado, y la franja «Modo administrador» (candado abierto, la palabra y «Salir del modo administrador»)" av2 \
+  negrita 0 40 800 160 "Modo administrador" negrita 0 40 800 160 "Salir del modo administrador" texto 300 538 795 560 "instalado"
+miracap "(ADMIN-VENTANA) instalar dos: sin ventanita de contraseña" av3 notexto 100 150 700 450 "Contraseña de Carlos:"
+miracap "(ADMIN-VENTANA) y queda instalado, todavía en modo administrador" av4 negrita 0 40 800 160 "Modo administrador" texto 300 538 795 560 "instalado"
+miracap "(ADMIN-VENTANA) «Salir del modo administrador»: la franja se va" av5 notexto 0 40 800 160 "Modo administrador"
+mira "(ADMIN-VENTANA) en el registro: la contraseña una vez, la ventana en modo administrador y luego fuera de él" \
+  "^permisos: «Programas y actualizaciones» en modo administrador hasta que se cierre" "^permisos: «Programas y actualizaciones» sale del modo administrador"
+n=$(grep -c "^permisos: modo administrador para PAQUETES.BIN" $S)
+if [ "$n" = 1 ]; then ok "(ADMIN-VENTANA) con el escritorio: dos instalaciones, una sola contraseña"; else ko "(ADMIN-VENTANA) con el escritorio: $n contraseñas para dos instalaciones (tiene que ser 1)"; fi
+fi
 kill $SPID 2> /dev/null
 # (las quejas del núcleo empiezan por «*** »; los asteriscos de las contraseñas, no)
-if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt $X/pa.txt $X/pb.txt $X/pk.txt $X/pt.txt $X/pu.txt 2> /dev/null | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
+if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt $X/pa.txt $X/pb.txt $X/pk.txt $X/pt.txt $X/pu.txt $X/av.txt $X/ae.txt 2> /dev/null | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
 }

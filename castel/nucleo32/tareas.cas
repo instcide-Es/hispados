@@ -97,6 +97,14 @@ módulo Tareas
         ; día lo que dice el catálogo firmado (la llamada 200, 6): puede escribir
         ; en la zona del sistema, como el de un administrador. No se hereda
         firmada: bool
+        ; (0.8.18, ADMIN-VENTANA) «Programas y actualizaciones» (PROGRAMA.BIN, por
+        ; su sello) en modo administrador: tras la contraseña de una vez, los
+        ; PAQUETES del sistema que lance ELLA nacen con el modo administrador,
+        ; hasta que se cierre la ventana, «Salir del modo administrador» o 30
+        ; minutos sin usarlo (eleva_tics: la última vez). Ella misma no lo
+        ; tiene (no escribe en el sistema) ni lo pasa a nada más. No se hereda
+        eleva_programas: bool
+        eleva_tics: nat32
         ; (TERMO 1.2.1) de fondo: solo corre cuando no hay ninguna otra lista
         ; (la carga del Termómetro, TERMO.BIN /CARGA: con la de la 1.2, en
         ; un turno de 10 ms cada vez que otra tarea esperaba, el Termómetro,
@@ -640,6 +648,8 @@ módulo Tareas
         t.uid_hijo := 0
         t.remota := falso
         t.firmada := falso                      ; (SIN-ADMIN)
+        t.eleva_programas := falso              ; (ADMIN-VENTANA)
+        t.eleva_tics := 0
         t.de_fondo := falso                     ; (TERMO 1.2.1)
         t.visita := 0                           ; (REMOTA-SEGURA) lo pone quien la carga (usuario.cas)
         t.visita_hijo := falso
@@ -1045,6 +1055,8 @@ módulo Tareas
         t.visita_hijo := falso
         t.consola_remota := falso
         t.firmada := l.firmada                  ; (SIN-ADMIN) un hilo de ese PAQUETES
+        t.eleva_programas := falso              ; (ADMIN-VENTANA) lo lleva el proceso, no sus hilos
+        t.eleva_tics := 0
         t.terminal := l.terminal
         t.salida := l.salida
         t.salida_serie := l.salida_serie
