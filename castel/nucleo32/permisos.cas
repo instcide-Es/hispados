@@ -367,6 +367,13 @@ módulo Permisos
         regla("USUARIOS.BIN", NADIE, falso)
         regla("CORREO.BIN", NADIE, falso)                  ; (CORREO)
         regla("BT.BIN", NADIE, falso)                      ; (BLUETOOTH)
+        ; (auditoría 02/12/2026, MEDIO) los tres que tienen sello y faltaban: en
+        ; la memoria de arranque, cualquiera escribía \PANEL.BIN y se llevaba
+        ; SELLO_PANEL; \HORARED.BIN, SELLO_HORA (poner la hora: así se saltaba
+        ; la caducidad del catálogo); \REPRODUC.BIN, lo de B_REPRODUC
+        regla("PANEL.BIN", NADIE, falso)
+        regla("HORARED.BIN", NADIE, falso)
+        regla("REPRODUC.BIN", NADIE, falso)
         regla("HISPA\\", NADIE, falso)                     ; (en la raíz: que no se haga una \HISPA donde no la hay)
     fin
 
