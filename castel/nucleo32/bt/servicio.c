@@ -313,11 +313,12 @@ void bt_log(const char *f, ...)
 static const char *const fw_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
 static const char *const fw_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
 /* (BT-REINICIO, bluetoot 0.4) con cuentas, el firmware que se reconoce por lo
- * que lleva (el de la Realtek: va por la UART al chip, sin DMA) también en
- * C:\FIRMWARE, la carpeta de la unidad del sistema instalado: ahí lo dejó el
- * INSTALAR de la 0.8.17, con el nombre corto (RTL872~1.BIN), y ese sistema
- * ya tiene cuentas (la Intel, por el nombre, sigue solo con las del sistema) */
-static const char *const fw_sistema_vale[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", "C:\\FIRMWARE", 0 };
+ * que lleva (el de la Realtek) también se miraba en C:\FIRMWARE, donde lo dejó
+ * el INSTALAR de la 0.8.17. (bluetoot 0.5, TRASLADO-FW) Ya no: la raíz de la
+ * unidad del sistema es libre (permisos.cas) y cualquier usuario puede hacer
+ * C:\FIRMWARE y poner ahí lo que quiera. El núcleo de la 0.8.18 lo traslada
+ * solo a \HISPA\FIRMWARE al arrancar, una vez (semilla.cas, traslada_firmware) */
+static const char *const *const fw_sistema_vale = fw_sistema;
 
 struct bt_entrada {
 	char nombre[13];

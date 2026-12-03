@@ -5911,8 +5911,24 @@ el escritorio en ese modo, el Bloc desde su menú, 1024 x 600...); con sudo,
 como en la batería, son 280.
 Después llegó `seg-pentium-0818-wifi` (4790823f: WIFI.BIN mira si hay
 cuentas por la lista de \HISPA; con cuentas, el firmware solo de
-C:\HISPA\FIRMWARE: quien lo tenga en C:\FIRMWARE debe copiarlo antes de
-«Actualizar todo»). La batería encontró además: la prueba de LISTA de las
+C:\HISPA\FIRMWARE). **El traslado del firmware** (TRASLADO-FW, 03/12): un
+0.8.17 con cuentas y el firmware de Realtek en C:\FIRMWARE (ahí lo dejaba su
+INSTALAR, con nombres cortos: RTL872~1.BIN) se quedaba sin Wi-Fi ni
+Bluetooth tras «Actualizar todo». Ahora el núcleo (`semilla.cas`,
+`traslada_firmware`, justo tras `arranca_cuentas`) copia al arrancar a
+\HISPA\FIRMWARE los .BIN de \FIRMWARE de la unidad del sistema que falten
+allí: solo en un sistema instalado (`Unidades.instalado`: nunca desde la
+memoria USB de arranque), sin pisar ninguno, hasta 4 MB cada uno, lo apunta
+en ARRANQUE.TXT y lo hace **una vez** (deja \HISPA\FIRMWARE\TRASLADO.TXT
+con la lista; si alguno falla, se reintenta al arrancar otra vez). La raíz
+de C: es libre (`permisos.cas`: cualquier usuario puede hacer C:\FIRMWARE),
+así que no hay red de seguridad: con cuentas, WIFI.BIN y BT.BIN miran solo
+\HISPA\FIRMWARE, y BT.BIN (bluetoot 0.5) deja de mirar C:\FIRMWARE, como hacía
+la 0.4. bluetoot 0.5 y wifi 0.8.18 piden la base 0.8.18 (la que traslada).
+Pruebas: btuart 3 bis (sistema instalado con cuentas y RTL872~1/~2.BIN en
+C:\FIRMWARE: se trasladan, BT.BIN arranca; una sola vez; sin pisar; nunca en
+la memoria de arranque) y rtl 2 bis (lo mismo con el Wi-Fi: conecta y PING).
+La batería encontró además: la prueba de LISTA de las
 partes 06 y 07 había perdido al juntar lo de tailscal con dos cifras
 (56267340), y con HISPA.INI y **sin cuentas** la ventana se ponía en modo
 administrador tras instalar y su franja descolocaba las partes programas y

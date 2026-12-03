@@ -55,6 +55,7 @@ módulo Semilla
     variable cuentas: arreglo [2] de nat32
     variable alternancias, última, hasta_tic: nat32
     variable toques: nat32
+    variable fw_trozo: arreglo [4096] de byte     ; (0.8.18, TRASLADO-FW) para copiar el firmware
 
     ; -------------------------------------------------------------------------
     ;  Las excepciones
@@ -690,6 +691,125 @@ módulo Semilla
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
             cerrar_archivo(m)
+        fin
+    fin
+
+    ; (0.8.18, TRASLADO-FW) el firmware que el INSTALAR de la 0.8.17 dejó en
+    ; \FIRMWARE de la unidad del sistema (RTL872~1.BIN...), a \HISPA\FIRMWARE:
+    ; con cuentas de usuario, WIFI.BIN y BT.BIN solo miran ahí (\FIRMWARE lo
+    ; puede escribir cualquiera), y tras «Actualizar todo» el equipo se quedaba
+    ; sin Wi-Fi. Lo hace el núcleo al arrancar, UNA vez (lo dice
+    ; \HISPA\FIRMWARE\TRASLADO.TXT; después, lo que alguien ponga en \FIRMWARE
+    ; ya no pasa a la carpeta del sistema), solo en un sistema instalado
+    ; (nunca de la memoria USB), solo los .BIN y sin pisar ninguno que ya esté.
+    ; Lo apunta en ARRANQUE.TXT.
+    función es_bin(n: puntero a byte): bool
+        variable k: nat32
+        k := longitud(n)
+        si k < 5 entonces devolver falso fin
+        devolver n[k - 4] = '.' y (n[k - 3] = 'B' o n[k - 3] = 'b') y (n[k - 2] = 'I' o n[k - 2] = 'i') y (n[k - 1] = 'N' o n[k - 1] = 'n')
+    fin
+
+    ; copia «de» a «a» (que no está): cierto si ha ido bien; si no, no deja «a»
+    función copia_fw(de: puntero a byte, a: puntero a byte, tam: nat32): bool
+        variable mo, md, n, total: nat32
+        variable bien: bool
+        mo := abrir_archivo(del_sistema, de, PARA_LEER)
+        si mo >= PRIMER_ERROR entonces devolver falso fin
+        md := abrir_archivo(del_sistema, a, PARA_CREAR)
+        si md >= PRIMER_ERROR entonces
+            cerrar_archivo(mo)
+            devolver falso
+        fin
+        total := 0
+        bien := cierto
+        mientras bien hacer
+            n := leer_archivo(mo, dirección(fw_trozo[0]), 4096)
+            si n >= PRIMER_ERROR entonces
+                bien := falso
+            sino si n = 0 entonces
+                romper
+            sino
+                si escribir_archivo(md, dirección(fw_trozo[0]), n) <> n entonces bien := falso fin
+                total := total + n
+            fin
+        fin
+        cerrar_archivo(mo)
+        cerrar_archivo(md)
+        si bien y total = tam entonces devolver cierto fin
+        borrar_archivo(del_sistema, a)
+        devolver falso
+    fin
+
+    función traslada_firmware()
+        variable m, mm, r, n, mal, ya: nat32
+        variable e: Entrada
+        variable de, a: arreglo [48] de byte
+        variable lista: arreglo [512] de byte
+        variable k: nat32
+        variable d: arreglo [2] de nat32
+        variable cab: puntero a byte
+        si del_sistema = NINGUNA o no Unidades.instalado() o no escribible(del_sistema) entonces devolver fin
+        m := abrir_archivo(del_sistema, "\\HISPA\\FIRMWARE\\TRASLADO.TXT", PARA_LEER)
+        si m < PRIMER_ERROR entonces
+            cerrar_archivo(m)
+            devolver                            ; ya se hizo
+        fin
+        m := abrir_archivo(del_sistema, "\\HISPA\\FIRMWARE", PARA_LEER)
+        si m >= PRIMER_ERROR entonces
+            si crear_carpeta(del_sistema, "\\HISPA\\FIRMWARE") >= PRIMER_ERROR entonces
+                apunta0("firmware: no se puede hacer \\HISPA\\FIRMWARE: el de \\FIRMWARE no se traslada\n")
+                devolver
+            fin
+        sino
+            cerrar_archivo(m)
+        fin
+        n := 0
+        mal := 0
+        ya := 0
+        k := 0
+        lista[0] := 0
+        m := abrir_archivo(del_sistema, "\\FIRMWARE", PARA_LEER)
+        si m < PRIMER_ERROR y es_carpeta(m) entonces
+            r := leer_entrada(m, dirección(e))
+            mientras r = 1 hacer
+                si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 y es_bin(dirección(e.nombre[0])) y e.tamaño <> 0 y e.tamaño <= 0x400000 entonces
+                    d[0] := nat32(dirección(e.nombre[0]))
+                    formatear(de, 48, "\\FIRMWARE\\%s", d)
+                    formatear(a, 48, "\\HISPA\\FIRMWARE\\%s", d)
+                    mm := abrir_archivo(del_sistema, a, PARA_LEER)
+                    si mm < PRIMER_ERROR entonces
+                        cerrar_archivo(mm)
+                        ya := ya + 1
+                        apunta1("firmware: \\FIRMWARE\\%s ya está en \\HISPA\\FIRMWARE: se deja como está\n", d[0])
+                    sino si copia_fw(de, a, e.tamaño) entonces
+                        n := n + 1
+                        d[1] := e.tamaño
+                        apunta2("firmware: \\FIRMWARE\\%s (%u octetos), copiado a \\HISPA\\FIRMWARE (con cuentas, WIFI.BIN y BT.BIN solo miran ahí)\n", d[0], d[1])
+                        si k + 16 < 512 entonces k := k + formatear(dirección(lista[k]), 512 - k, "%s\r\n", d) fin
+                    sino
+                        mal := mal + 1
+                        apunta1("firmware: \\FIRMWARE\\%s no se ha podido copiar a \\HISPA\\FIRMWARE\n", d[0])
+                    fin
+                fin
+                r := leer_entrada(m, dirección(e))
+            fin
+        fin
+        si m < PRIMER_ERROR entonces cerrar_archivo(m) fin
+        ; si alguno ha fallado (disco lleno...), se vuelve a probar al arrancar otra vez
+        si mal <> 0 entonces devolver fin
+        mm := abrir_archivo(del_sistema, "\\HISPA\\FIRMWARE\\TRASLADO.TXT", PARA_CREAR)
+        si mm < PRIMER_ERROR entonces
+            cab := "Hispa-Pentium 0.8.18: el firmware de \\FIRMWARE se ha mirado al arrancar (una sola vez).\r\nCopiado aqui:\r\n"
+            escribir_archivo(mm, cab, longitud(cab))
+            si k <> 0 entonces escribir_archivo(mm, dirección(lista[0]), k) fin
+            cerrar_archivo(mm)
+        fin
+        si n + ya <> 0 entonces
+            d[0] := n
+            d[1] := ya
+            apunta("firmware: traslado de \\FIRMWARE a \\HISPA\\FIRMWARE: %u copiados, %u ya estaban\n", dirección(d[0]))
+            si escribible(del_sistema) entonces guarda_registro() fin
         fin
     fin
 
@@ -1436,6 +1556,7 @@ módulo Semilla
         ; teclado, el nombre del usuario); lo que diga el cargador manda
         lee_ajustes()
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
+        si buscar(línea_del_cargador(), "instalar") = nulo entonces traslada_firmware() fin     ; (0.8.18, TRASLADO-FW)
         si buscar(línea_del_cargador(), "teclado=us") <> nulo entonces pon_teclado(falso) fin
         si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
             aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI

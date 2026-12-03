@@ -64,6 +64,27 @@ mira "(RTL8723BS) WIFISIM.BIN: el SDIO y la RTL8723BS en el anillo 3 (la control
 mira "(RTL8723BS) y con ella: buscar, WPA2, DHCP y cinco PING sin perder ninguno" "^wifi:   \.\.\.:00:01 canal  6  -46 dBm WPA2" "^wifi: 802\.11: CONECTADO a «HispaPrueba»$" \
   "red: DHCP: IP 192\.168\.77\.10" "^    Paquetes: enviados = 5, recibidos = 5, perdidos = 0"
 if grep -q "MODELO:" $S; then ko "(RTL8723BS) el modelo ha visto algo mal:"; grep "MODELO:" $S | head -5 | sed 's/^/        /'; else ok "(RTL8723BS) y el modelo no ha visto nada mal (ni una queja)"; fi
+# ---- 2 bis. (0.8.18, TRASLADO-FW) como el Acer de Carlos con la 0.8.17 tras
+# «Actualizar todo»: un sistema INSTALADO (los programas y RED.INI en \HISPA)
+# con cuentas y el firmware solo en C:\FIRMWARE con el nombre corto de INSTALAR
+# (RTL872~1.BIN). Con cuentas, WIFI.BIN solo mira \HISPA\FIRMWARE: el núcleo
+# 0.8.18 lo traslada ahí al arrancar y el Wi-Fi arranca y conecta ----
+cp $X/d.img $X/i.img
+printf 'HISPA-USUARIOS 1\r\nu=1|A|0|1|PRUEBA|Prueba|\r\n' > $X/USUARIOS.TXT
+rm -rf $X/bins; mkdir -p $X/bins
+mcopy -o -i $X/i.img $X/WIFISIM.BIN ::WIFI.BIN && mcopy -o -i $X/i.img $X/RED.INI :: && mmd -i $X/i.img ::FIRMWARE ::HISPA \
+  && mcopy -i $X/i.img $X/rtl8723bs_nic.bin ::FIRMWARE/RTL872~1.BIN && mcopy -o -i $X/i.img $X/USUARIOS.TXT ::HISPA/ \
+  && mcopy -n -i $X/i.img '::*.BIN' ::RED.INI $X/bins/ && mdel -i $X/i.img '::*.BIN' ::RED.INI && mcopy -o -i $X/i.img $X/bins/* ::HISPA/
+MEMORIA=64 ESCRIBE=1 DISCO=$X/i.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" "redwifi /estado" ":pausa 8" "redwifi /conectar HispaPrueba" "clave de prueba" ":pausa 2" \
+  "ping -n 3 192.168.77.1" ":pausa 4" > $X/i.sal 2>&1
+tr -d '\r' < $X/i.sal > $X/i.txt
+S=$X/i.txt
+mira "(TRASLADO-FW) sistema instalado con cuentas y el firmware en C:\\FIRMWARE\\RTL872~1.BIN: el núcleo lo copia a \\HISPA\\FIRMWARE, WIFI.BIN lo lee ahí y el Wi-Fi conecta" \
+  "^firmware: .FIRMWARE.RTL872~1\.BIN (32108 octetos), copiado a .HISPA.FIRMWARE" \
+  "^wifi: Firmware de la Realtek: .HISPA.FIRMWARE.RTL872~1\.BIN, 32108 octetos (versión 35\.0)$" "^wifi: PASO 3 de 3 hecho: radio en marcha" \
+  "^wifi: 802\.11: CONECTADO a «HispaPrueba»$" "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0"
+if cmp -s <(mcopy -n -i $X/i.img ::HISPA/FIRMWARE/RTL872~1.BIN - 2> /dev/null) $X/rtl8723bs_nic.bin; then ok "(TRASLADO-FW) y en el disco, octeto a octeto, en \\HISPA\\FIRMWARE"
+else ko "(TRASLADO-FW) \\HISPA\\FIRMWARE\\RTL872~1.BIN no está o no es el de C:\\FIRMWARE"; fi
 # ---- 3. sin el firmware ----
 cp $X/d.img $X/f.img
 mcopy -o -i $X/f.img $X/WIFISIM.BIN ::WIFI.BIN && mcopy -o -i $X/f.img $X/RED.INI ::

@@ -454,6 +454,7 @@ SISTEMA = [
     # (0.8.16) y el Bluetooth de la UART, los mandos (MANDOS.INI), el modo tableta, formatear y particionar
     # (0.8.17) y NTFS de escribir, la PAT, Bay Trail sin ACPI e INSTALAR con clics
     # (0.8.18) y los nombres largos al escribir en la FAT (VFAT), el CD-Text, las esperas que ceden y el reloj en µs
+    # (0.8.18, TRASLADO-FW) y, al arrancar, una vez, el firmware de \FIRMWARE a \HISPA\FIRMWARE (semilla.cas)
     ('base', VERSION_0818, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
@@ -584,16 +585,19 @@ SISTEMA = [
     # un aparato que no sea otro del PCI, y sus escrituras solo en el GPIO, el PMC y la controladora
     # (0.8.17) (CLAVES) REDWIFI: «Mostrar la contraseña», el aviso de Bloq Mayús y Ctrl+V
     # (0.8.18) WIFI.BIN no duerme a medias de una descarga y mira la tarjeta con paso creciente
+    # (0.8.18, TRASLADO-FW) con cuentas, el firmware de C:\FIRMWARE lo traslada el núcleo a \HISPA\FIRMWARE (base 0.8.18)
     ('wifi', VERSION_0818, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
-     'base >= ' + VERSION_WIFI + ', red >= ' + VERSION_WIFI, [
+     'base >= ' + VERSION_0818 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
     # (BT-UART, 0.8.16) 0.2: los ratones y teclados BLE y el Bluetooth de la UART de las tabletas (la RTL8723BS del Acer One 10, con el H5)
     # (0.8.17, 02/12/2026) 0.3: el arreglo de seguridad de la auditoría del 02/12 (BLE por BR/EDR y el reparto de claves del SMP)
     # (BT-REINICIO, 03/12/2026) 0.4, solo por el servidor para la 0.8.17: el firmware de la Realtek por lo que lleva (los nombres cortos de INSTALAR, también en C:\FIRMWARE con cuentas), 1,5 Mbaudios en caliente y el aviso de qué falta
-    ('bluetoot', '0.4', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
-     'base >= ' + VERSION_BT, [
+    # (0.8.18, TRASLADO-FW) 0.5: con cuentas, el firmware ya no se mira en C:\FIRMWARE (lo puede escribir cualquiera):
+    # el núcleo 0.8.18 lo traslada solo a \HISPA\FIRMWARE al arrancar (por eso pide la base 0.8.18)
+    ('bluetoot', '0.5', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+     'base >= ' + VERSION_0818, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
     # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)

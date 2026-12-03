@@ -144,16 +144,21 @@ else ok "la RTL8723BS de mentira no ha visto nada mal hecho ($(tail -1 $X/uart1.
 if grep -q "firmware bien" $X/uart1.txt; then ok "y su firmware ha llegado entero y en orden"; else ko "el firmware no ha llegado bien: $(tail -1 $X/uart1.txt)"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
-# ---- 3 bis. (bluetoot 0.4) como el Acer de Carlos con la 0.8.17: el firmware
-# en C:\FIRMWARE con los nombres cortos que dejó INSTALAR (RTL872~1.BIN y
-# RTL872~2.BIN, sin rtl8723bs_fw.bin) y con cuentas (\HISPA\USUARIOS.TXT):
-# BT.BIN lo reconoce por lo que lleva y arranca ----
+# ---- 3 bis. (0.8.18, TRASLADO-FW) como el Acer de Carlos con la 0.8.17 tras
+# «Actualizar todo»: un sistema INSTALADO (los programas en \HISPA, ninguno en
+# la raíz) con cuentas (\HISPA\USUARIOS.TXT) y el firmware solo en C:\FIRMWARE
+# con los nombres cortos que dejó INSTALAR (RTL872~1.BIN y RTL872~2.BIN). Con
+# cuentas, BT.BIN (0.5) ya no mira C:\FIRMWARE (lo puede escribir cualquiera):
+# el núcleo 0.8.18 lo traslada al arrancar, una vez, a \HISPA\FIRMWARE, y
+# BT.BIN lo reconoce ahí por lo que lleva y arranca ----
 cp $X/e.img $X/c.img
 mdel -i $X/c.img ::FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/rtl8723bs_config-OBDA8723.bin 2> /dev/null
 mcopy -o -i $X/c.img $X/fw/FIRMWARE/rtl8723bs_config-OBDA8723.bin ::FIRMWARE/RTL872~1.BIN
 mcopy -o -i $X/c.img $X/fw/FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/RTL872~2.BIN
 printf 'HISPA-USUARIOS 1\r\nu=1|A|0|1|PRUEBA|Prueba|\r\n' > $X/UN.TXT
+rm -rf $X/bins; mkdir -p $X/bins
 mmd -i $X/c.img ::HISPA 2> /dev/null; mcopy -o -i $X/c.img $X/UN.TXT ::HISPA/USUARIOS.TXT
+mcopy -n -i $X/c.img '::*.BIN' $X/bins/ 2> /dev/null && mdel -i $X/c.img '::*.BIN' && mcopy -o -i $X/c.img $X/bins/* ::HISPA/
 PU=$((51000 + RANDOM % 2000))
 QM="-chardev socket,id=btu,host=127.0.0.1,port=$PU -device isa-serial,chardev=btu,iobase=0x2f8,irq=3,index=1"
 $R/build/uart_bt $PU --fw $X/fw --estado $X/estado2 2> $X/uart2.txt &
@@ -163,13 +168,47 @@ QEMU_MAS="$QM" MEMORIA=64 ESCRIBE=1 DISCO=$X/c.img ARRANQUE="ordenes registro si
 wait $UP
 tr -d '\r' < $X/q2.sal > $X/q2.txt
 S=$X/q2.txt
-mira "(bluetoot 0.4) con cuentas y el firmware en C:\\FIRMWARE con los nombres cortos de INSTALAR de la 0.8.17: se reconoce por lo que lleva y arranca" \
-  "^bt: Firmware rtl8723bs_fw.bin: [0-9]* octetos (C:.FIRMWARE.RTL872~2\.BIN: con el nombre corto, reconocido por lo que lleva)" \
+mira "(TRASLADO-FW) en el sistema instalado, el núcleo copia el firmware de C:\\FIRMWARE (los nombres cortos de INSTALAR de la 0.8.17) a \\HISPA\\FIRMWARE al arrancar" \
+  "^firmware: .FIRMWARE.RTL872~1\.BIN ([0-9]* octetos), copiado a .HISPA.FIRMWARE" "^firmware: .FIRMWARE.RTL872~2\.BIN ([0-9]* octetos), copiado a .HISPA.FIRMWARE" \
+  "^firmware: traslado de .FIRMWARE a .HISPA.FIRMWARE: 2 copiados, 0 ya estaban$"
+mira "(TRASLADO-FW, bluetoot 0.5) con cuentas, BT.BIN lo lee de \\HISPA\\FIRMWARE (por lo que lleva) y arranca" \
+  "^bt: Firmware rtl8723bs_fw.bin: [0-9]* octetos (.HISPA.FIRMWARE.RTL872~2\.BIN: con el nombre corto, reconocido por lo que lleva)" \
   "^bt: Realtek: el firmware se ha cargado: LMP 365D" "^bt: Encendido: los emparejados se pueden conectar"
-mira "(bluetoot 0.4) BT.BIN ve que hay cuentas (USUARIOS.TXT en la lista de \\HISPA; abrirlo se lo niega la zona protegida) y mira solo las carpetas del sistema, con C:\\FIRMWARE" \
+mira "(bluetoot 0.4) BT.BIN ve que hay cuentas (USUARIOS.TXT en la lista de \\HISPA; abrirlo se lo niega la zona protegida) y mira solo las carpetas del sistema" \
   "^bt: Firmware rtl8723bs_config-OBDA8723.bin: no está (mirado en .HISPA.FIRMWARE, C:.HISPA.FIRMWARE, solo las del sistema porque hay cuentas"
 if ! grep -q "acceso denegado a .HISPA.USUARIOS.TXT para leer (BT.BIN)" $S; then ok "(y ya no intenta abrir \\HISPA\\USUARIOS.TXT)"; else ko "BT.BIN sigue abriendo \\HISPA\\USUARIOS.TXT"; fi
-if grep -q "firmware bien" $X/uart2.txt; then ok "(y su firmware ha llegado entero y en orden)"; else ko "el firmware con los nombres cortos no ha llegado bien: $(tail -1 $X/uart2.txt)"; fi
+if grep -q "firmware bien" $X/uart2.txt; then ok "(y su firmware ha llegado entero y en orden)"; else ko "el firmware trasladado no ha llegado bien: $(tail -1 $X/uart2.txt)"; fi
+if cmp -s <(mcopy -n -i $X/c.img ::HISPA/FIRMWARE/RTL872~2.BIN - 2> /dev/null) $X/fw/FIRMWARE/rtl8723bs_fw.bin \
+   && cmp -s <(mcopy -n -i $X/c.img ::HISPA/FIRMWARE/RTL872~1.BIN - 2> /dev/null) $X/fw/FIRMWARE/rtl8723bs_config-OBDA8723.bin \
+   && mcopy -n -i $X/c.img ::HISPA/FIRMWARE/TRASLADO.TXT - 2> /dev/null | tr -d '\r' | grep -q '^RTL872~2\.BIN$' \
+   && saca $X/c.img ARRANQUE.TXT $X/arr2.txt && tr -d '\r' < $X/arr2.txt | grep -q '^firmware: traslado de .FIRMWARE a .HISPA.FIRMWARE: 2 copiados'; then
+  ok "(TRASLADO-FW) en el disco: los dos, octeto a octeto, en \\HISPA\\FIRMWARE; \\HISPA\\FIRMWARE\\TRASLADO.TXT con la lista; y apuntado en ARRANQUE.TXT"
+else ko "(TRASLADO-FW) en el disco no está como debe:"; mdir -i $X/c.img ::HISPA/FIRMWARE 2>&1 | sed 's/^/        /' | head -8; fi
+# una sola vez: lo que se ponga luego en C:\FIRMWARE ya no pasa a \HISPA\FIRMWARE;
+# y uno que ya estaba en \HISPA\FIRMWARE no se pisa
+printf 'puesto luego por cualquiera' > $X/OTRO.BIN
+mcopy -o -i $X/c.img $X/OTRO.BIN ::FIRMWARE/OTRO.BIN
+QEMU_MAS= MEMORIA=64 ESCRIBE=1 DISCO=$X/c.img ARRANQUE="ordenes registro sinacpi" MODULOS= $AQUI/nucleo32/probar.sh $K ":pausa 3" salir apagar > $X/q3.sal 2>&1
+tr -d '\r' < $X/q3.sal > $X/q3.txt
+if ! grep -q "^firmware: " $X/q3.txt && ! mdir -i $X/c.img ::HISPA/FIRMWARE/OTRO.BIN > /dev/null 2>&1; then
+  ok "(TRASLADO-FW) una sola vez: el arranque siguiente no mira C:\\FIRMWARE (OTRO.BIN, puesto luego, no pasa a \\HISPA\\FIRMWARE)"
+else ko "(TRASLADO-FW) el arranque siguiente ha vuelto a trasladar:"; grep "^firmware: " $X/q3.txt | head -4 | sed 's/^/        /'; fi
+cp $X/e.img $X/c2.img
+mmd -i $X/c2.img ::HISPA 2> /dev/null; mcopy -o -i $X/c2.img $X/UN.TXT ::HISPA/USUARIOS.TXT
+mmd -i $X/c2.img ::HISPA/FIRMWARE; mcopy -o -i $X/c2.img $X/OTRO.BIN ::HISPA/FIRMWARE/RTL8723B.BIN; mcopy -o -i $X/c2.img $X/fw/FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/RTL8723B.BIN
+mcopy -o -i $X/c2.img $X/fw/FIRMWARE/rtl8723bs_fw.bin ::FIRMWARE/RTL8723A.BIN
+rm -rf $X/bins2; mkdir -p $X/bins2
+mcopy -n -i $X/c2.img '::*.BIN' $X/bins2/ 2> /dev/null && mdel -i $X/c2.img '::*.BIN' && mcopy -o -i $X/c2.img $X/bins2/* ::HISPA/
+QEMU_MAS= MEMORIA=64 ESCRIBE=1 DISCO=$X/c2.img ARRANQUE="ordenes registro sinacpi" MODULOS= $AQUI/nucleo32/probar.sh $K ":pausa 3" salir apagar > $X/q4.sal 2>&1
+tr -d '\r' < $X/q4.sal > $X/q4.txt
+if grep -q "^firmware: .FIRMWARE.RTL8723B\.BIN ya está en .HISPA.FIRMWARE: se deja como está$" $X/q4.txt \
+   && cmp -s <(mcopy -n -i $X/c2.img ::HISPA/FIRMWARE/RTL8723B.BIN - 2> /dev/null) $X/OTRO.BIN \
+   && grep -q "^firmware: traslado de .FIRMWARE a .HISPA.FIRMWARE: [0-9]* copiados, 1 ya estaban$" $X/q4.txt; then
+  ok "(TRASLADO-FW) sin pisar: el que ya estaba en \\HISPA\\FIRMWARE se queda como estaba"
+else ko "(TRASLADO-FW) ha pisado lo que había en \\HISPA\\FIRMWARE (o no lo dice):"; grep "^firmware: " $X/q4.txt | head -6 | sed 's/^/        /'; fi
+# y en la memoria USB de arranque (los programas en la raíz: el disco de la parte 3), nunca
+if ! grep -q "^firmware: .*copiado a" $X/q1.txt; then ok "(TRASLADO-FW) en la memoria USB de arranque (los programas en la raíz), no se traslada nada"
+else ko "(TRASLADO-FW) ha trasladado el firmware de una memoria de arranque"; fi
 
 # ---- 4. un \UART.TXT malo ----
 cp $X/e.img $X/m.img
