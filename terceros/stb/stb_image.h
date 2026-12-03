@@ -5934,7 +5934,12 @@ static void *stbi__tga_load(stbi__context *s, int *x, int *y, int *comp, int req
       for (i=0; i < tga_height; ++i) {
          int row = tga_inverted ? tga_height -i - 1 : i;
          stbi_uc *tga_row = tga_data + row*tga_width*tga_comp;
-         stbi__getn(s, tga_row, tga_width * tga_comp);
+         /* [HISPA] (GHSL-2023-147, CVE-2023-45663) si el archivo se acaba, no
+          * se da memoria sin escribir como si fuera la imagen */
+         if (!stbi__getn(s, tga_row, tga_width * tga_comp)) {
+            STBI_FREE(tga_data);
+            return stbi__errpuc("bad file", "Corrupt TGA");
+         }
       }
    } else  {
       //   do I need to load a palette?
@@ -6528,7 +6533,7 @@ static void *stbi__pic_load(stbi__context *s,int *px,int *py,int *comp,int req_c
 
    if (!stbi__pic_load_core(s,x,y,comp, result)) {
       STBI_FREE(result);
-      result=0;
+      return 0;   /* [HISPA] (GHSL-2023-149) antes seguía y convert_format leía de NULL */
    }
    *px = x;
    *py = y;
@@ -6956,12 +6961,13 @@ static void *stbi__load_gif_main_outofmem(stbi__gif *g, stbi_uc *out, int **dela
    STBI_FREE(g->background);
 
    if (out) STBI_FREE(out);
-   if (delays && *delays) STBI_FREE(*delays);
+   if (delays && *delays) { STBI_FREE(*delays); *delays = 0; }   /* [HISPA] (GHSL-2023-150, CVE-2023-45666) a 0: quien llama lo libera también */
    return stbi__errpuc("outofmem", "Out of memory");
 }
 
 static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y, int *z, int *comp, int req_comp)
 {
+   if (delays) *delays = 0;   /* [HISPA] (GHSL-2023-150) también si no es un GIF */
    if (stbi__gif_test(s)) {
       int layers = 0;
       stbi_uc *u = 0;
@@ -6989,6 +6995,11 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
             *y = g.h;
             ++layers;
             stride = g.w * g.h * 4;
+            /* [HISPA] (auditoría 03/12/2026) layers * stride es un int: con
+             * muchos cuadros grandes daba la vuelta, se pedía menos memoria y
+             * el memcpy de abajo escribía fuera */
+            if (layers > 0x7FFFFFFF / stride)
+               return stbi__load_gif_main_outofmem(&g, out, delays);
 
             if (out) {
                void *tmp = (stbi_uc*) STBI_REALLOC_SIZED( out, out_size, layers * stride );
@@ -7020,7 +7031,9 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
             }
             memcpy( out + ((layers - 1) * stride), u, stride );
             if (layers >= 2) {
-               two_back = out - 2 * stride;
+               /* [HISPA] (GHSL-2023-145, CVE-2023-45661) el cuadro de dos
+                * antes: era «out - 2 * stride», antes del principio de out */
+               two_back = out + (layers - 2) * stride;
             }
 
             if (delays) {
@@ -7037,6 +7050,7 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
       // do the final conversion after loading everything;
       if (req_comp && req_comp != 4)
          out = stbi__convert_format(out, 4, req_comp, layers * g.w, g.h);
+      if (!out && delays && *delays) { STBI_FREE(*delays); *delays = 0; }   /* [HISPA] (GHSL-2023-150) */
 
       *z = layers;
       return out;
