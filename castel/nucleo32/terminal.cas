@@ -107,6 +107,14 @@ módulo Terminal
         devolver i
     fin
 
+    ; (auditoría 02/12/2026) ¿es la tarea que corre la dueña del terminal t (la
+    ; que lo hizo: la Consola, SSHD)? Los hilos llevan el id de su proceso
+    público función es_dueño(t: nat32): bool
+        variable e: puntero a Term
+        e := el_terminal(t)
+        devolver e <> nulo y e.dueño = actual.id
+    fin
+
     ; el dueño mete una tecla para los de dentro
     ; (cierto si ha cabido: si el tubo está lleno, se le da más tarde)
     público función teclear(t: nat32, c: nat32): bool
