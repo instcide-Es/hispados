@@ -5953,6 +5953,7 @@ if [ $hechos = 1 ]; then
   # 2. con el escritorio: ADMIN en la Consola saca la pregunta del núcleo (una ventanita suya, no del programa)
   cp $X/vivo.img $X/e.img
   CAPTURAS=$X ESCRIBE=1 DISCO=$X/e.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" "md \\hispa" ":pausa 1" \
+    "echo x > \\panel.bin" "echo x > \\horared.bin" "echo x > \\reproduc.bin" ":pausa 1" \
     "admin" ":pausa 2" ":captura ad1" ":tecla down" ":tecla ret" ":pausa 1" "md \\hispa" ":pausa 1" ":captura ad2" \
     "admin no" ":doble 60 40" ":pausa 3" ":tecla f4" ":escribe C:\\HISPA" ":tecla ret" ":pausa 2" ":captura ad3" > $X/e.sal 2>&1
   tr -d '\r' < $X/e.sal > $X/e.txt
@@ -5961,6 +5962,9 @@ if [ $hechos = 1 ]; then
   miracap "con el escritorio, ADMIN saca la pregunta del núcleo en medio de la pantalla: quién lo pide, para qué, «Sí, dárselo» y «No»" ad1 \
     texto 200 220 320 260 "ORDENES.BIN pide el modo administrador" texto 200 280 320 320 "Sí, dárselo" texto 200 300 320 340 "No"
   mira "elegido «Sí», ORDENES (en la Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
+  mira "(auditoría 02/12/2026) en la memoria de arranque, sin el modo administrador, ni \\PANEL.BIN, ni \\HORARED.BIN, ni \\REPRODUC.BIN (darían su sello: el Panel, poner la hora...)" \
+    "permisos: acceso denegado a .*[Pp][Aa][Nn][Ee][Ll]\.[Bb][Ii][Nn] para escribir" "permisos: acceso denegado a .*[Hh][Oo][Rr][Aa][Rr][Ee][Dd]\.[Bb][Ii][Nn] para escribir" \
+    "permisos: acceso denegado a .*[Rr][Ee][Pp][Rr][Oo][Dd][Uu][Cc]\.[Bb][Ii][Nn] para escribir"
   miracap "Mi equipo, en C:\\HISPA: avisa de que la carpeta del sistema solo se mira (y de cómo cambiarla: Herramientas > Modo administrador)" ad3 \
     texto 0 300 800 600 "Carpeta del sistema: solo se puede mirar"
   if mdir -i $X/e.img ::HISPA > /dev/null 2>&1; then ok "y entonces, solo entonces, puede hacer C:\\HISPA (antes: acceso denegado)"
