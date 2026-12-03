@@ -193,6 +193,12 @@ módulo Ventanas
     ; delante de todas (también de las que se hagan luego) y se lleva todas
     ; las teclas (ni el logo ni Alt+Tab ni Ctrl+Alt+Supr la saltan)
     público variable cortina: nat32
+    ; (privacidad, 0.8.18) con usuarios y nadie dentro: la pantalla, lisa (y
+    ; encima, solo la cortina, la pantalla de entrada). Así no se ve ni un
+    ; momento el escritorio antes que la entrada (al arrancar o al cerrar la
+    ; sesión): lo quita Escritorio cuando alguien ha entrado
+    público variable velo: bool
+    constante COLOR_VELO = 0x0F3A7A            ; (el de abajo de la pantalla de entrada)
     variable tam_teclas: ent32 = -1             ; (MENÚ) la ventana que cambia de tamaño con las flechas
     ; (TABLETA) el modo tableta (tableta.cas): las ventanas de los programas,
     ; a pantalla completa y sin marco, entre la barra de arriba (arriba_tableta)
@@ -832,6 +838,18 @@ módulo Ventanas
                     primera := k + 1
                     k := 0
                 fin
+            fin
+            si velo entonces
+                ; (privacidad) solo el fondo liso y la pantalla de entrada
+                rectángulo(trasero, x, yy, an, al, COLOR_VELO)
+                k := 0
+                mientras k < cuántas hacer
+                    si ventanas[orden[k]].id = cortina y cortina <> 0 y se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
+                    k := k + 1
+                fin
+                trozo_a_pantalla(x, yy, an, al)
+                composiciones := composiciones + 1
+                seguir
             fin
             si primera = 0 entonces
                 copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)

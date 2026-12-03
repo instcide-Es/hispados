@@ -267,15 +267,20 @@ else ko "(auditoría P6) tras el corte, lo movido no ha quedado bien:"; mdir -/ 
 cp $X/s2.img $X/e.img
 saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $X/U2.TXT > $X/U3.TXT && mcopy -o -i $X/e.img $X/U3.TXT ::HISPA/USUARIOS.TXT
 CAPTURAS=$X ESCRIBE=1 SATA=$X/e.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla ctrl-alt-delete" ":tecla meta_l" ":pausa 1" ":captura ue1" ":escribe nopuede" ":tecla ret" ":pausa 5" ":captura ue2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 1" ":captura ue0a" ":pausa 1" ":captura ue0b" ":pausa 4" ":tecla ctrl-alt-delete" ":tecla meta_l" ":pausa 1" ":captura ue1" ":escribe nopuede" ":tecla ret" ":pausa 5" ":captura ue2" \
   ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "admin" ":pausa 2" ":captura ue5" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
-  ":tecla meta_l-l" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secreta" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
+  ":tecla meta_l-l" ":captura ue3a" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secreta" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
   ":tecla esc" ":tecla meta_l-r" ":pausa 1" ":escribe usuarios" ":tecla ret" ":pausa 6" ":captura ue6" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
 S=$X/e.txt
 miracap "con el escritorio, la pantalla de entrada: los tres usuarios, su tipo, la contraseña de la elegida, Entrar, Reiniciar y Apagar (Ctrl+Alt+Supr y el logo no la saltan)" ue1 \
   negrita 300 70 500 110 "Elija su usuario" texto 150 200 650 280 "Administrador" texto 150 200 650 280 "Biblioteca" negrita 150 290 600 320 "Contraseña de Ana:" \
   negrita 450 320 650 360 "Entrar" negrita 650 540 800 590 "Apagar"
+# (privacidad, 0.8.18) mientras arranca, y justo al cerrar la sesión: ni la barra
+# ni el tapiz de nadie (la franja de abajo, del azul de la pantalla de entrada)
+for c in ue0a ue0b ue3a; do
+  miracap "(privacidad) con usuarios y nadie dentro ($c): ni el escritorio ni la barra, la pantalla lisa o la de entrada" $c rgb 5 598 0F3A7A 8 rgb 400 598 0F3A7A 8 rgb 795 598 0F3A7A 8
+done
 miracap "con la contraseña mala: «La contraseña no es esa», y no entra" ue2 negrita 150 350 650 400 "La contraseña no es esa"
 mira "con la buena entra Ana; cerrar la sesión (logo+L) vuelve a la pantalla; Bea, con la suya, entra" \
   "^entrada: la pantalla de entrada$" "^entrada: contraseña que no vale$" "^cuentas: entra Ana (el usuario 1)$" "^cuentas: sale el usuario 1" "^cuentas: entra Bea (el usuario 2)$"
