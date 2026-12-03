@@ -21,7 +21,7 @@ for l in open(sys.argv[2], encoding='utf-8', errors='replace'):
     if m:
         dicho[m.group(1).split('/')[-1].upper()] = m.group(2)
         continue
-    m = re.match(r'^(.*?): limpio', l)
+    m = re.match(r'^(.*?): (?:limpio|NO SE HA PODIDO MIRAR ENTERO)', l)   # (auditoría 02/12/2026: no es un hallazgo)
     if m:
         dicho[m.group(1).split('/')[-1].upper()] = 'limpio'
 mal = 0

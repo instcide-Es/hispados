@@ -3096,10 +3096,24 @@ static int zip_saca(void *yo, const u8 *d, u32 n)
 #define MAX_ZIP_MIEMBROS 1024
 static u32 zip_gastado, zip_miembros;
 
+/* (auditoría 02/12/2026) ¿lleva el final de un ZIP («PK\5\6», en los últimos 64 K)? */
+static int fin_de_zip(const u8 *b, u32 n)
+{
+	u32 k;
+	if (n < 22)
+		return 0;
+	for (k = n - 22;; k--) {
+		if (b[k] == 'P' && b[k + 1] == 'K' && b[k + 2] == 5 && b[k + 3] == 6)
+			return 1;
+		if (k == 0 || n - k > 65557)
+			return 0;
+	}
+}
+
 static int revisa_zip(const fuente *f, const char *nombre, int prof, resultado *r)
 {
 	u8 e[22], c[46], l[30];
-	u32 n = f->n, k, cd, ncd, i, pos, j, n_tramos_zip = 0;
+	u32 n = f->n, k, cd, ncd, i, pos, j, n_tramos_zip = 0, base_zip;
 	int hecho = 0;
 	static u32 ini_z[MAX_PROF + 1][256], fin_z[MAX_PROF + 1][256];	/* lo ya mirado de este ZIP (los solapes, fuera) */
 	if (n < 22)
@@ -3116,7 +3130,16 @@ static int revisa_zip(const fuente *f, const char *nombre, int prof, resultado *
 	}
 	ncd = le16(e + 10);
 	cd = le32(e + 16);
-	pos = cd;
+	/* (auditoría 02/12/2026, MEDIO) un ZIP con algo delante (un .EXE que se
+	 * descomprime solo, o basura puesta para despistar): las posiciones del
+	 * directorio van desde el principio del ZIP, no del archivo. Lo de
+	 * delante: donde acaba el directorio (el final, «PK\5\6», en k) menos
+	 * donde dice que empieza y lo que mide */
+	{
+		u32 cdl = le32(e + 12);
+		base_zip = (k >= cd && k - cd >= cdl) ? k - cd - cdl : 0;
+	}
+	pos = cd + base_zip;
 	for (i = 0; i < ncd && i < 65535; i++) {
 		u32 metodo, flag, csize, usize, nlen, xlen, clen, loff, dat;
 		char miembro[100];
@@ -3125,7 +3148,7 @@ static int revisa_zip(const fuente *f, const char *nombre, int prof, resultado *
 		flag = le16(c + 8), metodo = le16(c + 10);
 		csize = le32(c + 20), usize = le32(c + 24);
 		nlen = le16(c + 28), xlen = le16(c + 30), clen = le16(c + 32);
-		loff = le32(c + 42);
+		loff = le32(c + 42) + base_zip;
 		{
 			u32 q = nlen < sizeof miembro - 1 ? nlen : sizeof miembro - 1;
 			if (!lee_en(f, pos + 46, miembro, q))
@@ -3296,8 +3319,13 @@ static int revisa(const fuente *f, const char *nombre, int prof, int contenedor,
 		r->cortado = 1;
 		return 0;
 	}
-	/* dentro de un ZIP */
-	if (motor_zip && prof < MAX_PROF && m.n >= 4 && m.b[0] == 'P' && m.b[1] == 'K' && m.b[2] == 3 && m.b[3] == 4) {
+	/* dentro de un ZIP (también con algo delante: lleva «PK\5\6» al final) */
+	if (motor_zip && m.n >= 22 && ((m.n >= 4 && m.b[0] == 'P' && m.b[1] == 'K' && m.b[2] == 3 && m.b[3] == 4) || fin_de_zip(m.b, m.n))) {
+		if (prof >= MAX_PROF) {
+			/* (auditoría 02/12/2026) el cuarto nivel no se mira: que se diga */
+			r->sin_mirar++;
+			return 0;
+		}
 		r->dentro[0] = 0;
 		if (revisa_zip(f, nombre, prof, r))
 			return 1;

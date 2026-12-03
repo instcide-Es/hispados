@@ -356,7 +356,7 @@ static void revisa_uno(const char *ruta, const char *largo, u32 tam)
 				rev.h[rev.n_hallados - 1].hecho = 1;
 		}
 	} else if (lista_todo)
-		escribef("%s: limpio%s\n", ruta, r.cifrados ? " (con partes cifradas sin mirar)" : "");
+		escribef("%s: %s\n", ruta, r.sin_mirar || r.cifrados ? "NO SE HA PODIDO MIRAR ENTERO (partes muy grandes, cifradas o demasiado hondas)" : "limpio");
 }
 
 /* recorre una carpeta: «contar» solo cuenta (para la barra) */
@@ -1403,10 +1403,17 @@ int escudo_principal(void)
 			carga_firmas();
 			if (motor_revisa_archivo(a, a, &r) < 0)
 				return 0;
-			if (antes && !r.hallado && clave_revisado(a, clave))
+			/* (auditoría 02/12/2026, MEDIO) lo que no se ha podido mirar entero
+			 * (muy grande, cifrado, un cuarto nivel...) no se apunta como limpio:
+			 * se vuelve a mirar (con otras firmas) la vez siguiente */
+			if (antes && !r.hallado && !r.sin_mirar && !r.cifrados && clave_revisado(a, clave))
 				apunta_revisado(clave);
 		}
-		serie("escudo: %s %s: %s", antes ? "antes de abrir" : "descarga", a, r.hallado ? r.nombre : "limpio");
+		if (!r.hallado && (r.sin_mirar || r.cifrados))
+			serie("escudo: %s %s: no se ha podido mirar entero (%d partes sin mirar, %d cifradas): no se sabe si está limpio",
+			      antes ? "antes de abrir" : "descarga", a, r.sin_mirar, r.cifrados);
+		else
+			serie("escudo: %s %s: %s", antes ? "antes de abrir" : "descarga", a, r.hallado ? r.nombre : "limpio");
 		if (!r.hallado)
 			return 0;
 		apunta("encontrado%s: %s%s%s: %s", antes ? " al ir a abrirlo" : " en una descarga", a, r.dentro[0] ? " > " : "",
