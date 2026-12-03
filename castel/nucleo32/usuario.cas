@@ -221,11 +221,11 @@ módulo Usuario
     ; escritorio (un acceso en el tapiz, o fijarlo en el dock)
     público variable suelta_pedida: bool
     público variable suelta_x, suelta_y: ent32
-    público variable suelta_ruta: arreglo [128] de byte
+    público variable suelta_ruta: arreglo [260] de byte   ; (auditoría 02/12/2026: era [128] y la 171 copia hasta MAX_RUTA, 260)
     ; (BLOC, REPRODUCTOR) lo soltado encima de la ventana de un programa
     ; (EV_SOLTADO): la ruta y la ventana; el programa la pide con la llamada
     ; 173 (una sola manera para el Bloc de notas, el Reproductor y los demás)
-    público variable soltado_ruta: arreglo [128] de byte
+    público variable soltado_ruta: arreglo [260] de byte  ; (ídem: se copia de suelta_ruta)
     público variable soltado_para: nat32
     tipo Suelta = estructura
         x, ye: ent32
@@ -986,6 +986,7 @@ módulo Usuario
                 devolver atender_explorador(n, a, b)
             caso 172:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) la visita no pone el tapiz (\HISPA\FONDO.HPM)
+                si no del_escritorio() entonces devolver DENEGADO fin     ; (auditoría 02/12/2026) ni otro usuario (SSH)
                 devolver atender_tapiz(a, b)             ; (MIRADOR) una imagen como tapiz
             caso 174:
                 devolver atender_ajuste(a, b)           ; (PANEL) los ajustes del Panel de control (preferencias.cas)
@@ -3270,6 +3271,9 @@ módulo Usuario
                 si abrir_emergente(x, yy, opciones, pm.inactivas, a, pm.etiqueta) entonces devolver 0 fin
                 devolver SIN_MEMORIA
             caso 40:
+                ; (auditoría 02/12/2026) el portapapeles es del que está delante:
+                ; otro usuario (por SSH) no lo lee ni lo cambia
+                si no del_escritorio() entonces devolver DENEGADO fin
                 devolver atender_portapapeles(a, b, c)
             caso 41:
                 ; lanzar un programa y soltarlo: no es hijo de nadie (al

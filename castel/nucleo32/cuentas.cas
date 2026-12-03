@@ -337,6 +337,15 @@ módulo Cuentas
         si c.id >= sig_id entonces sig_id := c.id + 1 fin
     fin
 
+    ; ¿está el archivo (del sistema)?
+    función hay_archivo(ruta: puntero a byte): bool
+        variable m: nat32
+        m := abrir_archivo(del_sistema, ruta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        cerrar_archivo(m)
+        devolver cierto
+    fin
+
     función lee_archivo(ruta: puntero a byte): bool
         variable bien: bool
         tomar(cerrojo_texto)
@@ -395,8 +404,36 @@ módulo Cuentas
                 devolver
             fin
         fin
-        ; un sistema de antes: el usuario de HISPA.INI, administrador, sin
-        ; contraseña y entrando solo (como hasta ahora)
+        ; (auditoría 02/12/2026, MEDIO) si hubo cuentas alguna vez (USUARIOS.TXT
+        ; que no se puede leer o sin nadie, o USUARIOS.NUE o USUARIOS.LOG), NO el
+        ; modo de antes (administrador, sin contraseña, entrando solo: el
+        ; equipo para cualquiera): el usuario de HISPA.INI (o «Usuario»),
+        ; normal y sin entrar solo, y la pantalla de entrada ofrece crear un
+        ; administrador (SIN-ADMIN). El USUARIOS.TXT estropeado queda como
+        ; USUARIOS.ROT (al crear el administrador se escribe uno nuevo)
+        si hay_archivo("\\HISPA\\USUARIOS.TXT") o hay_archivo("\\HISPA\\USUARIOS.NUE") o hay_archivo("\\HISPA\\USUARIOS.LOG") entonces
+            si hay_archivo("\\HISPA\\USUARIOS.TXT") entonces
+                borrar_archivo(del_sistema, "\\HISPA\\USUARIOS.ROT")
+                renombrar(del_sistema, "\\HISPA\\USUARIOS.TXT", "\\HISPA\\USUARIOS.ROT")
+            fin
+            cuentas[0].usada := cierto
+            cuentas[0].id := 1
+            cuentas[0].admin := falso
+            cuentas[0].entra_solo := falso
+            cuentas[0].imagen := 0
+            si Ajustes.usuario[0] <> 0 entonces
+                copiar_hasta(dirección(cuentas[0].nombre[0]), dirección(Ajustes.usuario[0]), MAX_NOMBRE_C)
+            sino
+                copiar_hasta(dirección(cuentas[0].nombre[0]), "Usuario", MAX_NOMBRE_C)
+            fin
+            sig_id := 2
+            hay_cuentas := cierto
+            escribir("cuentas: hubo usuarios, pero USUARIOS.TXT no se puede leer (o no está): nadie entra solo; queda como USUARIOS.ROT\n")
+            escribir("cuentas: este equipo no tiene ningún administrador con el que se pueda entrar: la pantalla de entrada ofrece crear uno\n")
+            devolver
+        fin
+        ; un sistema de antes (nunca hubo cuentas): el usuario de HISPA.INI,
+        ; administrador, sin contraseña y entrando solo (como hasta ahora)
         si Ajustes.usuario[0] = 0 entonces devolver fin
         cuentas[0].usada := cierto
         cuentas[0].id := 1

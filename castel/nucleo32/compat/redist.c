@@ -727,16 +727,54 @@ int red_saca_a(const c_redist *r, const char *ruta, const char *carpeta, red_ava
 	return s.hechas;
 }
 
+/* (auditoría 02/12/2026, ALTO) el .EXE bajado, leído una sola vez, con su
+ * suma comprobada otra vez, a «a» (una carpeta que el usuario no puede tocar) */
+static int copia_comprobada(const c_redist *r, const char *de, const char *a, char *error, u32 cabe)
+{
+	u32 n;
+	const char *er = NULL;
+	u8 *x = so_lee_archivo(de, &n, 64u << 20, &er);
+	sha256 s;
+	u8 h[32];
+	char hx[65];
+
+	if (!x || n != r->tam) {
+		so_suelta(x);
+		fmt(error, cabe, "No se puede leer %s entero.", de);
+		return -1;
+	}
+	sha_empieza(&s);
+	sha_anade(&s, x, n);
+	sha_acaba(&s, h);
+	sha_hex(h, hx);
+	if (!iguales_sin_caja(hx, r->sha) || escribe_texto(a, (const char *)x, n)) {
+		so_suelta(x);
+		fmt(error, cabe, "%s ha cambiado desde que se comprobó, o no se puede copiar: no se usa.", de);
+		return -1;
+	}
+	so_suelta(x);
+	return 0;
+}
+
 int red_saca(const c_redist *r, const char *ruta, red_avance av, void *u, char *error, u32 cabe)
 {
-	char w[RUTA_MAX], tmp[RUTA_MAX], car[RUTA_MAX], d[40];
+	char w[RUTA_MAX], tmp[RUTA_MAX], exe[RUTA_MAX], d[40];
 	int n, k, puestas = 0;
 	void *h;
 	so_entrada e;
 
-	/* primero a una carpeta del usuario; luego, a \WIN32, las que no choquen */
-	carpeta_bajadas(car, sizeof car);
-	une_ruta(tmp, sizeof tmp, car, "SACADAS");
+	/* (auditoría 02/12/2026, ALTO) primero el modo administrador, y todo desde
+	 * \WIN32\~SACADO, que el usuario no puede tocar: el .EXE, copiado con su
+	 * suma comprobada otra vez, y lo que sale de él. Antes se sacaba a una
+	 * carpeta del usuario (BAJADAS\SACADAS), se pedía el modo administrador
+	 * (la ventanita espera) y se copiaba de allí a \WIN32 sin mirar nada: otro
+	 * programa del usuario cambiaba una DLL en medio */
+	if (!plat_es_admin() && !plat_pide_admin()) {
+		copia(error, "Para poner las DLL en \\WIN32 hace falta el modo administrador (se ha dicho que no).", cabe);
+		return -1;
+	}
+	plat_carpeta_win32(w, sizeof w);
+	une_ruta(tmp, sizeof tmp, w, "~SACADO");
 	if (so_existe(tmp) != 2)
 		plat_haz_carpeta(tmp);
 	/* (lo que quedara de otra vez) */
@@ -751,12 +789,15 @@ int red_saca(const c_redist *r, const char *ruta, red_avance av, void *u, char *
 			}
 		so_cierra_carpeta(h);
 	}
-	n = red_saca_a(r, ruta, tmp, av, u, error, cabe);
-	if (n < 0)
+	une_ruta(exe, sizeof exe, tmp, "REDIST.EXE");
+	if (copia_comprobada(r, ruta, exe, error, cabe)) {
+		plat_deja_admin();
 		return -1;
-	plat_carpeta_win32(w, sizeof w);
-	if (!plat_es_admin() && !plat_pide_admin()) {
-		copia(error, "Para poner las DLL en \\WIN32 hace falta el modo administrador (se ha dicho que no).", cabe);
+	}
+	n = red_saca_a(r, exe, tmp, av, u, error, cabe);
+	so_borra(exe);
+	if (n < 0) {
+		plat_deja_admin();
 		return -1;
 	}
 	for (k = 0; dll_n(r->dlls, k, d, sizeof d); k++) {

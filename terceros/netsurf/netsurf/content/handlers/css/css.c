@@ -37,6 +37,8 @@
 #ifdef nshispa
 #include "cssvar.h" /* [HISPA] */
 #include "webletra.h" /* [HISPA] */
+/* [HISPA] (auditoría 02/12/2026) el contenido mixto, en html/html.c */
+bool html_hispa_mixto(const struct nsurl *pagina, const struct nsurl *u);
 #endif
 #include "css/hints.h"
 #include "css/internal.h"
@@ -620,8 +622,10 @@ css_error nscss_handle_import(void *pw, css_stylesheet *parent,
 		return CSS_NOMEM;
 	}
 
-	/* Avoid importing ourself */
-	if (nsurl_compare(ns_url, ns_ref, NSURL_COMPLETE)) {
+	/* Avoid importing ourself; [HISPA] (auditoría 02/12/2026) ni un
+	 * @import http desde una hoja https */
+	if (nsurl_compare(ns_url, ns_ref, NSURL_COMPLETE) ||
+	    html_hispa_mixto(ns_ref, ns_url)) {
 		c->imports[c->import_count].c = NULL;
 		/* No longer require context as we're not fetching anything */
 		free(ctx);

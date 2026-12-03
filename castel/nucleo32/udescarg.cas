@@ -1031,6 +1031,13 @@ módulo Udescarg
             si código = 0 entonces devolver acaba(1) fin
             si código >= 300 y código < 400 y ubicación[0] <> 0 y vueltas < 5 entonces
                 vueltas := vueltas + 1
+                ; (auditoría 02/12/2026, MEDIO) de https a http, no: quien esté en
+                ; medio no puede ver ni cambiar lo de https, y con una redirección
+                ; a http, sí (antes se seguía sin decir nada)
+                si segura y (ubicación[0] ob 0x20) = 'h' y (ubicación[1] ob 0x20) = 't' y (ubicación[2] ob 0x20) = 't' y (ubicación[3] ob 0x20) = 'p' y ubicación[4] = ':' entonces
+                    imprimir1("DESCARGAR: el servidor manda de https a http (%s): no se sigue (sin cifrar, cualquiera en medio lo podría cambiar).\n", nat32(dirección(ubicación[0])))
+                    devolver acaba(1)
+                fin
                 imprimir1("Redirigido a %s\n", nat32(dirección(ubicación[0])))
                 si ubicación[0] = '/' entonces
                     ; (en el mismo servidor)

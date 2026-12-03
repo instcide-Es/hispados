@@ -291,9 +291,10 @@ static void pinta_barra(HANDLE dc) {
 static void pinta_estado(HANDLE dc) {
   int y = al - ESTADO_H, n, max;
   int carga = cargando();
-  nsurl *u = actual ? browser_window_access_url(actual->bw) : NULL;
-  int https = u && !strncmp(nsurl_access(u), "https:", 6);
-  const char *d = carga ? "Espere, por favor" : https && surf_cifrada ? "Conexi\363n cifrada" : "";
+  /* (auditoría 02/12/2026) cifrada: la página y todo lo de dentro
+   * (PAGE_STATE_SECURE), no lo último que se bajó (surf_cifrada) */
+  int https = actual && browser_window_get_page_info_state(actual->bw) == PAGE_STATE_SECURE;
+  const char *d = carga ? "Espere, por favor" : https ? "Conexi\363n cifrada" : "";
   caja(dc, 0, y, an, ESTADO_H, P(carga ? P_OCRE : P_PIEDRA));
   caja(dc, 0, y, an, 1, P(P_ARENA_OSC));
   SetBkMode(dc, 1);

@@ -1293,6 +1293,12 @@ static int pet_lanza(Pet *p) {
   char o[160], *cab = NULL;
   const char *por;
   int hay = cors_origen(p->pagina, o, sizeof o);
+  /* (auditoría 02/12/2026) desde una página https, nada por http (también
+   * tras una redirección): quien esté en medio lo vería o lo cambiaría */
+  if (p->pagina && p->url && !strncmp(p->pagina, "https:", 6) && !strncmp(p->url, "http:", 5)) {
+    pet_rechaza(p, "contenido mixto: una pagina https no pide nada por http");
+    return 0;
+  }
   if (!cors_mismo(p->pagina, p->url)) p->otro = 1;
   por = cors_pide(p->metodo, p->cab, p->otro, hay ? o : NULL, &cab);
   if (por) { pet_rechaza(p, por); return 0; }

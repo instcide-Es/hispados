@@ -416,15 +416,23 @@ módulo Red
         si no puede(a, tamaño(Respuesta_red), falso) entonces devolver NO_VALE fin
         r := puntero(a)
         h := dirección(huecos[hu])
-        ; (si el programa se ha ido, el hueco ya es de otro, o de nadie)
-        si h.estado <> H_EN_SERVICIO o h.serie <> r.serie o h.destino <> d entonces devolver NO_VALE fin
         largo := r.cab[7]
         si largo > h.cabe entonces largo := h.cabe fin
         si largo > 0 y no puede(r.datos, largo, falso) entonces devolver NO_VALE fin
+        ; (auditoría 02/12/2026, ALTO) mirar el hueco y copiar, sin
+        ; interrupciones: si no, entre lo uno y lo otro el programa se podía
+        ; ir (Ctrl+C, matarlo), el hueco ser ya de otro, y a ese otro le
+        ; llegaban los datos del primero
+        bi := sin_interrupciones()
+        ; (si el programa se ha ido, el hueco ya es de otro, o de nadie)
+        si h.estado <> H_EN_SERVICIO o h.serie <> r.serie o h.destino <> d entonces
+            reponer(bi)
+            devolver NO_VALE
+        fin
+        si largo > h.cabe entonces largo := h.cabe fin
         si largo > 0 entonces copiar_memoria(h.datos, puntero(r.datos), largo) fin
         para i desde 0 hasta 7 hacer h.cab[i] := r.cab[i] fin
         h.cab[7] := largo
-        bi := sin_interrupciones()
         h.estado := H_RESPONDIDO
         despertar_tarea(h.tarea)
         reponer(bi)

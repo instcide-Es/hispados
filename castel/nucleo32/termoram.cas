@@ -987,6 +987,7 @@ módulo Termoram
     fin
 
     ; la 5: un trabajo en los demás procesadores
+    variable tr_copia: Trabajo_ram          ; (auditoría 02/12/2026) la 226,5, copiada (con toma())
     función trabajo(t: puntero a Trabajo_ram): nat32
         variable i, n, trozo, ini, fin_, k, espera, g, j: nat32
         variable p, e: puntero a nat32
@@ -1119,7 +1120,14 @@ módulo Termoram
             caso 5:
                 si no usuario_puede(actual.cr3, b, tamaño(Trabajo_ram), cierto) entonces devolver NO_VALE fin
                 si no toma() entonces devolver NO_VALE fin
-                devolver trabajo(puntero(b))
+                ; (auditoría 02/12/2026, ALTO) con una copia en el núcleo:
+                ; trabajo() leía inicio y largo del programa otra vez después de
+                ; rango_vale (con esperas en medio), y otro hilo los podía
+                ; cambiar a la memoria del núcleo; los resultados, a su sitio
+                copiar_memoria(puntero(nat32(dirección(tr_copia))), puntero(b), tamaño(Trabajo_ram))
+                k := trabajo(dirección(tr_copia))
+                copiar_memoria(puntero(b), puntero(nat32(dirección(tr_copia))), tamaño(Trabajo_ram))
+                devolver k
             caso 7:
                 ; (la línea del cargador: «ramcompleta», la prueba completa al abrirse)
                 si c = 0 o no usuario_puede(actual.cr3, b, c, cierto) entonces devolver NO_VALE fin

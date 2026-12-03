@@ -1966,18 +1966,23 @@ módulo Fat
             ; la entrada nueva, con todo lo de la vieja (el tamaño, el
             ; cluster, las fechas, los atributos) y el nombre nuevo
             copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
-            ig_de := NINGUNO
-            ig_hasta := 0
-            si misma entonces
+            ; (auditoría 02/12/2026) primero, la nueva en sitio libre, sin tocar
+            ; la vieja: si falla al escribir, la vieja sigue entera (antes, en
+            ; la misma carpeta, los trozos nuevos iban encima de la vieja y un
+            ; fallo perdía el archivo). Solo si no hay sitio, o si el nombre
+            ; corto es el de la vieja, encima de ella
+            r := crea_entrada(d2, h2, NINGUNO, 0)
+            si r = 0 entonces
+                tacha(d, h.lfn, h.pos)
+            sino si misma y (r = DISCO_LLENO o r = YA_EXISTE) y no fallo entonces
+                copiar_memoria(puntero(dirección(h2.c)), puntero(dirección(h.c)), 32)
                 ig_de := h.lfn
                 ig_hasta := h.pos
-            fin
-            r := crea_entrada(d2, h2, ig_de, ig_hasta)
-            si r = 0 entonces
+                r := crea_entrada(d2, h2, ig_de, ig_hasta)
                 ; la vieja, fuera (menos lo que ha pasado a ser de la nueva)
-                si misma entonces tacha_menos(d, h.lfn, h.pos, h2.lfn, h2.pos) sino tacha(d, h.lfn, h.pos) fin
-                si no misma y h.c.atributos yb CARPETA <> 0 entonces pon_puntos(cluster_de(h.c), d2) fin
+                si r = 0 entonces tacha_menos(d, h.lfn, h.pos, h2.lfn, h2.pos) fin
             fin
+            si r = 0 y no misma y h.c.atributos yb CARPETA <> 0 entonces pon_puntos(cluster_de(h.c), d2) fin
             asienta(cierto)
             si r = 0 y fallo entonces r := MAL fin
         fin
@@ -2222,7 +2227,9 @@ módulo Fat
             si valor(p) = 0 entonces romper fin
             k := 0
             mientras p[k] <> 0 y no es_barra(p[k]) hacer k := k + 1 fin
-            si no a_once(p, k, once) entonces devolver falso fin
+            ; (auditoría 02/12/2026, ALTO) recortado como al crear (prepara):
+            ; «ORDENES.BIN.» es ORDENES.BIN
+            si no a_once(p, recorta(p, k), once) entonces devolver falso fin
             de_once(once, trozo)
             si n + 1 >= cabe entonces devolver falso fin
             destino[n] := '\\'
@@ -2255,7 +2262,7 @@ módulo Fat
         variable d: Abierto
         variable h: Hallazgo
         variable p: puntero a byte
-        variable k, n, i: nat32
+        variable k, n, i, kr: nat32
         variable once: arreglo [11] de byte
         variable trozo: arreglo [13] de byte
         variable sigue, bien: bool
@@ -2288,7 +2295,11 @@ módulo Fat
                     si fallo entonces bien := falso fin
                     sigue := falso
                     trozo[0] := 0
-                    si a_once(p, k, once) entonces de_once(once, trozo) fin
+                    ; (auditoría 02/12/2026, ALTO) lo que no está, recortado
+                    ; como lo crearía prepara: si no, «\ORDENES.BIN.» no era un
+                    ; .BIN para los permisos y se creaba ORDENES.BIN
+                    kr := recorta(p, k)
+                    si a_once(p, kr, once) entonces de_once(once, trozo) fin
                 fin
                 si trozo[0] <> 0 entonces
                     i := 0
@@ -2299,14 +2310,16 @@ módulo Fat
                     fin
                     si trozo[i] <> 0 entonces bien := falso fin
                 sino
-                    ; (un nombre que no es de 8+3 y no está: tal cual, en mayúsculas)
+                    ; (un nombre que no es de 8+3 y no está: tal cual, en mayúsculas;
+                    ; sin los puntos y espacios del final, como se crearía)
+                    kr := recorta(p, k)
                     i := 0
-                    mientras i < k y n + 1 < cabe hacer
+                    mientras i < kr y n + 1 < cabe hacer
                         destino[n] := mayúscula(p[i])
                         n := n + 1
                         i := i + 1
                     fin
-                    si i < k entonces bien := falso fin
+                    si i < kr entonces bien := falso fin
                 fin
                 p := p + k
             fin

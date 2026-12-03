@@ -155,6 +155,7 @@ módulo Tdisco
         variable ps: puntero a Pedido_salud
         variable pl: puntero a Pedido_lee
         variable r, cabe, f0: nat32
+        variable qué, destino, lba, n: nat32    ; (auditoría 02/12/2026) lo del programa, copiado una vez
         variable bien: bool
         según a
             caso 0:
@@ -183,28 +184,37 @@ módulo Tdisco
             caso 1:
                 si no usuario_puede(actual.cr3, c, tamaño(Pedido_salud), falso) entonces devolver NO_VALE fin
                 ps := puntero(c)
-                si b >= n_td o ps.qué < 1 o ps.qué > 6 entonces devolver NO_VALE fin
+                ; (auditoría 02/12/2026, ALTO) se copia una vez y se usa la copia:
+                ; destino se volvía a leer tras tomar el cerrojo (que puede ceder
+                ; el procesador): otro hilo lo cambiaba a una dirección del núcleo
+                qué := ps.qué
+                destino := ps.destino
+                si b >= n_td o qué < 1 o qué > 6 entonces devolver NO_VALE fin
                 cabe := 512
-                si ps.qué = 1 y clases[b] = TD_NVME entonces cabe := 4096 fin
-                si ps.qué = 4 entonces cabe := 0 fin
+                si qué = 1 y clases[b] = TD_NVME entonces cabe := 4096 fin
+                si qué = 4 entonces cabe := 0 fin
                 si ps.cabe < cabe entonces devolver NO_VALE fin
-                si cabe > 0 y no usuario_puede(actual.cr3, ps.destino, cabe, cierto) entonces devolver NO_VALE fin
+                si cabe > 0 y no usuario_puede(actual.cr3, destino, cabe, cierto) entonces devolver NO_VALE fin
                 tomar(cerrojo)
-                r := pide_salud(b, ps.qué)
-                si r <> 0xFFFFFFFF y cabe > 0 entonces copiar_memoria(puntero(ps.destino), página, cabe) fin
+                r := pide_salud(b, qué)
+                si r <> 0xFFFFFFFF y cabe > 0 entonces copiar_memoria(puntero(destino), página, cabe) fin
                 soltar(cerrojo)
                 devolver r
             caso 2:
                 si no usuario_puede(actual.cr3, c, tamaño(Pedido_lee), cierto) entonces devolver NO_VALE fin
                 pl := puntero(c)
-                si b >= n_td o pl.n = 0 o pl.n > 128 entonces devolver NO_VALE fin
+                ; (auditoría 02/12/2026, ALTO) ídem: n se volvía a leer tras el
+                ; cerrojo (con uno grande, pl.n - 64 sectores sobre «tirar»)
+                n := pl.n
+                lba := pl.lba
+                si b >= n_td o n = 0 o n > 128 entonces devolver NO_VALE fin
                 tomar(cerrojo)
                 f0 := fallos_de(b)
                 si clases[b] = TD_NVME entonces
-                    bien := Nvme.leer(cuál[b], pl.lba, pl.n)
+                    bien := Nvme.leer(cuál[b], lba, n)
                 sino
-                    bien := Discos.leer_sectores(cuál[b], pl.lba, mín(pl.n, 64), tirar)
-                    si bien y pl.n > 64 entonces bien := Discos.leer_sectores(cuál[b], pl.lba + 64, pl.n - 64, tirar) fin
+                    bien := Discos.leer_sectores(cuál[b], lba, mín(n, 64), tirar)
+                    si bien y n > 64 entonces bien := Discos.leer_sectores(cuál[b], lba + 64, n - 64, tirar) fin
                 fin
                 pl.fallos := fallos_de(b) - f0
                 soltar(cerrojo)

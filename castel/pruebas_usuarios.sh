@@ -387,6 +387,23 @@ if saca $X/n2.img HISPA/NOTA.TXT $X/nota6.txt && grep -q "la nota nueva" $X/nota
    && saca $X/n2.img USUARIOS/BIBLIO2/DOCUMENT/WIFI.LOG $X/wl6.txt && sano $X/n2.img; then
   ok "(SIN-ADMIN) desde fuera: \\HISPA\\NOTA.TXT nuevo, SERIE.TXT con la 200, la copia de WIFI.LOG en los documentos de Biblio2; el disco sano"
 else ko "(SIN-ADMIN) la puesta al día del usuario normal no ha dejado el disco como debe"; fi
+# (auditoría 02/12/2026) USUARIOS.TXT estropeado: antes, el modo de antes (el usuario
+# de HISPA.INI, administrador, sin contraseña, entrando solo); ahora, nadie entra solo
+cp $X/sis.img $X/rot.img
+printf 'esto no es un archivo de usuarios\r\n' > $X/UROT.TXT
+mdel -i $X/rot.img ::HISPA/USUARIOS.TXT 2> /dev/null; mcopy -o -i $X/rot.img $X/UROT.TXT ::HISPA/USUARIOS.TXT
+ESCRIBE=1 SATA=$X/rot.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "1" "Carlos" "clave1234" "clave1234" ":pausa 12" "usuarios /lista" ":pausa 1" > $X/rot.sal 2>&1
+tr -d '\r' < $X/rot.sal > $X/rot.txt
+S=$X/rot.txt
+mira "(USUARIOS.TXT estropeado) nadie entra solo (ni como administrador sin contraseña): se ofrece crear un administrador, y se crea" \
+  "^cuentas: hubo usuarios, pero USUARIOS.TXT no se puede leer" "^Este equipo no tiene ningún administrador: nadie puede cambiar el sistema" \
+  "^cuentas: no había ningún administrador: se crea «Carlos» (administrador, con contraseña) en la consola$"
+if grep -q "administrador, sin contraseña$" $S; then ko "(USUARIOS.TXT estropeado) ha vuelto al modo de antes (administrador sin contraseña)"; fi
+if saca $X/rot.img HISPA/USUARIOS.ROT $X/rot1.txt && grep -q "esto no es un archivo" $X/rot1.txt && saca $X/rot.img HISPA/USUARIOS.TXT $X/rot2.txt \
+   && grep -q '|A|0|0|CARLOS|Carlos|argon2id' $X/rot2.txt && ! grep -q '|A|.*|1|' $X/rot2.txt && sano $X/rot.img; then
+  ok "(USUARIOS.TXT estropeado) desde fuera: el malo, como USUARIOS.ROT; el nuevo, con Carlos administrador (Argon2id) y nadie administrador entrando solo"
+else ko "(USUARIOS.TXT estropeado) el disco no queda como debe:"; sed 's/^/        /' $X/rot2.txt 2> /dev/null | head -4; fi
 # con el escritorio: el aviso y el formulario (F2)
 cp $X/sis.img $X/ne.img
 mcopy -i $X/ne.img $X/U5.TXT ::HISPA/USUARIOS.TXT

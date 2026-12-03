@@ -763,6 +763,12 @@ html_fetch_object(html_content *c,
 	if (c->aborted)
 		return true;
 
+	/* [HISPA] (auditoría 02/12/2026) object/embed http en una página https:
+	 * no (las imágenes sí: la página queda sin candado verde) */
+	if (permitted_types != CONTENT_IMAGE &&
+	    html_hispa_mixto(content_get_url(&c->base), url))
+		return true;
+
 	/* [HISPA] JavaScript: al rehacer las cajas (w32/surf/rehaz.c), el
 	 * objeto que ya se pidió para la misma dirección (sin caja) se vuelve a
 	 * usar: no se pide otra vez */

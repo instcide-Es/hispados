@@ -1673,7 +1673,24 @@ struct entrada_fat {
 	u16 fecha, hora;
 	u32 cluster, libre;
 };
-static const char *const carpetas_fw[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+static const char *const carpetas_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+/* (auditoría 02/12/2026; como SB-4/F23 de Hispa-64) con cuentas de usuario,
+ * solo las carpetas del sistema: el firmware lo lee y lo analiza este
+ * servicio, con DMA (la Intel), y X:\FIRMWARE, \FIRMWARE y C:\FIRMWARE los
+ * puede escribir cualquiera (o venir en una memoria USB) */
+static const char *const carpetas_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+static const char *const *carpetas_fw = carpetas_todas;
+
+static void elige_carpetas_fw(void)
+{
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA\\USUARIOS.TXT", 0, 0);
+
+	carpetas_fw = carpetas_todas;
+	if (!ES_ERROR(m)) {
+		sc(SC_CERRAR, m, 0, 0);
+		carpetas_fw = carpetas_sistema;
+	}
+}
 
 /* lee el firmware de «r»: 1 si vale y ya está puesto; 0 si no está; -1 si falla */
 static int prueba_fw(const char *r, const char *nombre, int con_cabecera)
@@ -1713,6 +1730,7 @@ static int carga_fw_intel(void)
 	struct entrada_fat e;
 	u32 m;
 	int i, k, v, j;
+	elige_carpetas_fw();
 
 	for (i = 0; nombres && nombres[i]; i++)
 		for (k = 0; carpetas_fw[k]; k++) {
@@ -1800,6 +1818,7 @@ static int carga_fw_rtl(void)
 	struct entrada_fat e;
 	u32 m;
 	int i, k, v, j;
+	elige_carpetas_fw();
 
 	if (fw_rtl_hecho)
 		return 0;

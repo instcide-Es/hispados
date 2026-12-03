@@ -287,6 +287,14 @@ nserror html_script_free(html_content *htmlc);
  */
 bool html_saw_insecure_scripts(html_content *htmlc);
 
+/**
+ * [HISPA] (auditoría 02/12/2026) contenido mixto «activo»: ¿la página es
+ * https y u es http? Entonces no se pide (guiones, hojas de estilo, iframes,
+ * marcos, object/embed), como los navegadores de hoy. Las imágenes sí, pero
+ * entonces la página es PAGE_STATE_SECURE_ISSUES (sin candado verde).
+ */
+bool html_hispa_mixto(const struct nsurl *pagina, const struct nsurl *u);
+
 
 /**
  * Complete the HTML content state machine *iff* all scripts are finished

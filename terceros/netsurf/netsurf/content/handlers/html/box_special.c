@@ -393,8 +393,11 @@ box_create_frameset(struct content_html_frames *f,
 
 			/* copy url */
 			if (url != NULL) {
-				/* no self-references */
-				if (nsurl_compare(content->base_url, url,
+				/* no self-references; [HISPA] (auditoría
+				 * 02/12/2026) ni un marco http en una página https */
+				if (html_hispa_mixto(content_get_url(&content->base), url))
+					nsurl_unref(url);
+				else if (nsurl_compare(content->base_url, url,
 						NSURL_COMPLETE) == false)
 					frame->url = url;
 				url = NULL;
@@ -1059,8 +1062,10 @@ box_iframe(dom_node *n,
 	if (url == NULL)
 		return true;
 
-	/* don't include ourself */
-	if (nsurl_compare(content->base_url, url, NSURL_COMPLETE)) {
+	/* don't include ourself; [HISPA] (auditoría 02/12/2026) ni un iframe
+	 * http en una página https */
+	if (nsurl_compare(content->base_url, url, NSURL_COMPLETE) ||
+	    html_hispa_mixto(content_get_url(&content->base), url)) {
 		nsurl_unref(url);
 		return true;
 	}

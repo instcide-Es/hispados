@@ -214,7 +214,7 @@ módulo Escritorio
     variable botones_vistos: nat32 = 0xFFFFFFFF ; las veces que ha dicho el servicio de ACPI que se ha pulsado el botón de encendido
     variable con_imagen: bool                   ; (MIRADOR) el tapiz es una imagen (FONDO.HPM: la llamada 172)
     variable texto_aviso: arreglo [128] de byte
-    variable renglón: arreglo [96] de byte
+    variable renglón: arreglo [288] de byte   ; (auditoría 02/12/2026: «/BORRAR » y una ruta de MAX_RUTA; con 96 ya no cabía una de 128)
     público variable lanzados: nat32            ; los programas que ha lanzado el escritorio
     ; ---- el USB: el icono de la bandeja y el globo de los avisos ----
     variable bandeja: ent32 = 68                ; lo que mide ahora la bandeja

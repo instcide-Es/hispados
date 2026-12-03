@@ -2084,6 +2084,18 @@ módulo UPaquetes
                 imprimir1("paquetes: %s no es el del catálogo (no mide lo mismo o su suma no es la suya)\n", pt(plan_ruta[i]))
             fin
             mover(m, 0, DESDE_INICIO)
+            ; (auditoría 02/12/2026, ALTO) la cabecera que se usa (plan_cab: los
+            ; destinos y las sumas de cada archivo, que mira cambia) se leyó
+            ; antes, en planea: tiene que ser la de este archivo, el de la suma
+            ; firmada. Si no, quien pudiera cambiar el .HPQ entre medias (una
+            ; carpeta suya con /DESDE=, BAJADAS) ponía una cabecera suya
+            si bien entonces
+                si plan_largo[i] = 0 o plan_largo[i] > TROZO o no lee_todo(m, buf, plan_largo[i]) o comparar_memoria(buf, plan_cab[i], plan_largo[i]) <> 0 entonces
+                    imprimir1("paquetes: %s ha cambiado mientras se instalaba: no se usa\n", pt(plan_ruta[i]))
+                    bien := falso
+                fin
+                mover(m, 0, DESDE_INICIO)
+            fin
         fin
         n := lee_archivos(plan_cab[i], nuevos)
         a := plan_largo[i]
