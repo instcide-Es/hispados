@@ -643,6 +643,7 @@ free_kb     dd 0
 def_phys    dd 0
 umb_phys    dd 0
 pool_phys   dd 0
+bounce_phys dd 0                    ; (auditoría 02/12/2026) el búfer del DMA
 mv          times 16 db 0
 ; un byte por página de 4 KB de A0000 a FFFFF: 0 = ocupada, 1 = libre,
 ; 2 = marco EMS, 3 = UMB
@@ -726,7 +727,8 @@ init:
         mov [free_kb], eax
         movzx ebx, word [sys_pages]
         shl ebx, 2
-        add ebx, 4                  ; holgura para alinear a página
+        add ebx, 4 + 128            ; holgura para alinear a página; (auditoría
+                                    ; 02/12/2026) y 128 K para el búfer del DMA
         cmp eax, ebx
         jae .fits
         mov dx, msg_noext
@@ -789,6 +791,13 @@ init:
         movzx ebx, word [umb_pages]
         shl ebx, 12
         add eax, ebx
+        ; (auditoría 02/12/2026) el búfer intermedio del DMA: 64 K alineados a
+        ; 64 K, DELANTE del depósito (detrás, con mucha memoria, caía por
+        ; encima de 16 MB, adonde el DMA del ISA no llega); el depósito, detrás
+        add eax, 0xFFFF
+        and eax, ~0xFFFF
+        mov [bounce_phys], eax
+        add eax, 0x10000
         mov [pool_phys], eax
         ; la línea A20: abierta de verdad desde ahora (el monitor está por
         ; encima del mega); los programas ven la suya, virtual
@@ -833,6 +842,15 @@ init:
         mov eax, [pool_kb]
         shr eax, 4
         mov [MONV(p_poolpg)], eax
+        ; (auditoría 02/12/2026) el búfer intermedio del DMA (bounce_phys); por
+        ; encima de 16 MB el DMA del ISA no llega: sin búfer
+        mov eax, [bounce_phys]
+        lea ebx, [eax+0x10000]
+        cmp ebx, 0x1000000
+        jbe .bok
+        xor eax, eax
+.bok:
+        mov [MONV(p_bounce)], eax
         mov eax, [def_phys]
         mov [MONV(p_defphys)], eax
         movzx eax, word [frame_seg]
@@ -1846,6 +1864,7 @@ p_poolphys  dd 0                    ; páginas EMS/VCPI
 p_poolpg    dd 0                    ; cuántas (de 16 KB)
 p_defphys   dd 0                    ; RAM del marco sin mapear
 p_framepg   dd 0                    ; página lineal del marco (0 = sin EMS)
+p_bounce    dd 0                    ; (auditoría 02/12/2026) búfer del DMA, físico (0 = no hay)
 p_drvseg    dd 0                    ; segmento de la parte residente
 p_a20       dd 0                    ; línea A20 virtual
 p_reenter   dd 0
@@ -1984,6 +2003,7 @@ trap_ports  dw 0x60, 0x64, 0x92, 0x43
             dw 0x81, 0x82, 0x83, 0x87, 0x89, 0x8A, 0x8B
             dw 0xC0, 0xC2, 0xC4, 0xC6, 0xC8, 0xCA, 0xCC, 0xCE, 0xD8, 0xDA
             dw 0x0A, 0x0B, 0x0F, 0xD4, 0xD6, 0xDE   ; [SB] modo y máscara del 8237
+            dw 0x08, 0xD0           ; (auditoría 02/12/2026) el estado del 8237 (el búfer)
             dw 0xFFFF
 
 ; -----------------------------------------------------------------------------
@@ -2024,6 +2044,10 @@ int_common:
         cmp al, 6
         je ud_trap
 reflect:
+        push eax                    ; (auditoría 02/12/2026) ¿ha acabado alguno
+        xor al, al                  ; con búfer? (la del disquete no se vuelve a
+        call dma_bb_todos           ; enmascarar: se ve aquí, en su IRQ)
+        pop eax
         ; como el procesador en modo real: apilar FLAGS, CS, IP y saltar al
         ; vector, con IF y TF a cero
         movzx edx, word [ebp+F_SS]
@@ -2731,8 +2755,19 @@ port_in:
         je .p60
         cmp edx, 0x92
         je .p92
+        cmp edx, 0x08               ; (auditoría 02/12/2026) el estado del 8237:
+        je .est                     ; antes, lo del búfer
+        cmp edx, 0xD0
+        je .est
         call dma_port
         jnc dma_in
+        in al, dx
+        ret
+.est:
+        push eax
+        xor al, al
+        call dma_bb_todos
+        pop eax
         in al, dx
         ret
 .p92:
@@ -2767,6 +2802,7 @@ port_out:
         je .p92
         cmp edx, 0x43
         je .p43
+        call dma_bb_ctl             ; (auditoría 02/12/2026) el búfer del DMA
         call sb_dma_ctl             ; [SB] modo y máscara de los canales cedidos
         call dma_port
         jnc dma_out
@@ -2938,6 +2974,13 @@ dma_pgport  db 0x87, 0x83, 0x81, 0x82, 0x8F, 0x8B, 0x89, 0x8A
 %endmacro
 
 dma_out:
+        cmp byte [dma_class], 3     ; (auditoría 02/12/2026) reprogramar un canal
+        je .nbb                     ; con búfer: lo de antes, fuera (y de vuelta)
+        push eax
+        mov al, 1
+        call dma_bb_mira
+        pop eax
+.nbb:
         push ebx
         push ecx
         push esi
@@ -2989,6 +3032,13 @@ dma_out:
         ret
 
 dma_in:
+        push eax                    ; (auditoría 02/12/2026) ¿ha acabado el del búfer?
+        xor al, al
+        cmp byte [dma_class], 3
+        je .nbb
+        call dma_bb_mira
+.nbb:
+        pop eax
         push ebx
         push ecx
         push esi
@@ -3079,7 +3129,15 @@ dma_fix:
         mov ebx, ecx                ; EBX = física
         sub ecx, eax
         mov [dma_delta+edi*4], ecx
-        ; escribirla en el controlador
+        call dma_pon
+.r:
+        popad
+        ret
+
+; (auditoría 02/12/2026) escribir la dirección física EBX en el canal EDI
+; (8 o 16 bits), dejando el biestable de verdad como lo espera el programa
+dma_pon:
+        pushad
         cmp edi, 4
         jae .w16
         xor al, al
@@ -3116,6 +3174,285 @@ dma_fix:
         je .r
         lea edx, [edi*4+0xC0-16]
         in al, dx
+.r:
+        popad
+        ret
+
+
+; =============================================================================
+;  (auditoría 02/12/2026, D1) El búfer intermedio del DMA. dma_fix solo
+;  traduce la página donde empieza la transferencia: si cae en el marco EMS o
+;  en los UMB y sus páginas no son físicamente seguidas (o cruza un límite de
+;  64 K, o de 128 K en los canales de 16 bits), el 8237 seguiría por la
+;  memoria física de al lado (de otro handle EMS, de VCPI...). Entonces, al
+;  quitar la máscara del canal, el 8237 apunta a un búfer de 64 K seguido
+;  (p_bounce) y:
+;    - se copia antes lo del programa al búfer (en los dos sentidos: así
+;      copiar de vuelta entero no estropea nada);
+;    - de aparato a memoria (modo 01b), se copia de vuelta cuando acaba: la
+;      cuenta del 8237 llega a FFFFh. Se mira en cada interrupción que se
+;      refleja al modo V86, en cada acceso del programa a ese canal o al
+;      estado (08h, D0h), y al poner la máscara o reprogramar el canal (ahí
+;      se copia lo que haya, sin esperar).
+;  El autoinicio (bit 4 del modo: el sonido que da vueltas) y los canales
+;  cedidos a la Sound Blaster emulada se quedan como antes.
+; =============================================================================
+
+; el canal EDI, al quitarle la máscara: ¿hace falta el búfer? Conserva todo
+dma_bb_prep:
+        pushad
+        cmp dword [p_bounce], 0
+        je .r
+        cmp byte [dma_bb+edi], 0
+        jne .r
+        cmp byte [vds_dis+edi], 0
+        jne .r
+        cmp dword [sb_dmaptr+edi*4], 0
+        jne .r
+        mov al, [dma_mode+edi]
+        test al, 0x10               ; autoinicio: como antes
+        jnz .r
+        and al, 0x0C
+        cmp al, 0x04                ; de aparato a memoria
+        je .tipo
+        cmp al, 0x08                ; de memoria a aparato
+        jne .r
+.tipo:
+        movzx eax, word [dma_addr+edi*2]
+        movzx ecx, byte [dma_page+edi]
+        movzx edx, word [dma_cnt+edi*2]
+        inc edx                     ; EDX = cuántas transferencias
+        cmp edi, 4
+        jb .a8
+        shl eax, 1
+        and cl, 0xFE
+        shl edx, 1                  ; (de 16 bits: palabras)
+.a8:
+        shl ecx, 16
+        add eax, ecx                ; EAX = lineal; EDX = octetos
+        cmp eax, 0xA0000
+        jb .r
+        lea ebx, [eax+edx]
+        cmp ebx, 0x100000
+        ja .r
+        cmp edx, 0x10000
+        ja .r
+        ; EBX = física del primer octeto
+        mov ecx, eax
+        shr ecx, 12
+        mov ebx, [PT0_LIN+ecx*4]
+        and ebx, ~0xFFF
+        mov ecx, eax
+        and ecx, 0xFFF
+        or ebx, ecx
+        ; ¿cruza 64 K (128 K en los de 16 bits)?
+        lea ecx, [ebx+edx-1]
+        xor ecx, ebx
+        mov esi, 0xFFFF0000
+        cmp edi, 4
+        jb .m8
+        mov esi, 0xFFFE0000
+.m8:
+        test ecx, esi
+        jnz .bb
+        ; ¿son seguidas sus páginas?
+        mov esi, eax
+        and esi, ~0xFFF
+.pg:
+        add esi, 0x1000
+        lea ecx, [eax+edx]
+        cmp esi, ecx
+        jae .r                      ; seguidas: basta con dma_fix
+        mov ecx, esi
+        shr ecx, 12
+        mov ecx, [PT0_LIN+ecx*4]
+        and ecx, ~0xFFF
+        push eax
+        neg eax
+        add eax, esi
+        add eax, ebx                ; la física que tocaría
+        cmp ecx, eax
+        pop eax
+        je .pg
+.bb:
+        mov [dma_blin+edi*4], eax
+        mov [dma_blen+edi*4], edx
+        push edi
+        mov esi, eax
+        mov edi, [p_bounce]
+        mov ecx, edx
+        call phys_copy
+        pop edi
+        mov ebx, [p_bounce]
+        mov ecx, ebx
+        sub ecx, [dma_blin+edi*4]
+        mov [dma_delta+edi*4], ecx
+        call dma_pon
+        mov byte [dma_bb+edi], 1
+        mov byte [dma_bany], 1
+.r:
+        popad
+        ret
+
+; el canal EDI con búfer: si ha acabado (AL=0) o ya (AL=1), copiar de vuelta
+; (de aparato a memoria) y soltarlo. Conserva todo
+dma_bb_mira:
+        pushad
+        cmp byte [dma_bb+edi], 0
+        je .r
+        test al, al
+        jnz .suelta
+        call dma_cuenta
+        cmp ax, 0xFFFF
+        jne .r
+.suelta:
+        mov al, [dma_mode+edi]
+        and al, 0x0C
+        cmp al, 0x04
+        jne .nc
+        push edi
+        mov esi, [p_bounce]
+        mov ecx, [dma_blen+edi*4]
+        mov edi, [dma_blin+edi*4]
+        call phys_copy
+        pop edi
+.nc:
+        mov byte [dma_bb+edi], 0
+        mov dword [dma_delta+edi*4], 0
+        xor ecx, ecx
+        xor eax, eax
+.qu:
+        or al, [dma_bb+ecx]
+        inc ecx
+        cmp ecx, 8
+        jb .qu
+        mov [dma_bany], al
+.r:
+        popad
+        ret
+
+; todos los canales con búfer (AL como en dma_bb_mira). Conserva todo
+dma_bb_todos:
+        cmp byte [dma_bany], 0
+        je .x
+        push edi
+        xor edi, edi
+.l:
+        call dma_bb_mira
+        inc edi
+        cmp edi, 8
+        jb .l
+        pop edi
+.x:
+        ret
+
+; la cuenta actual del canal EDI -> AX (deja el biestable de verdad como lo
+; espera el programa: dma_ff). Conserva lo demás
+dma_cuenta:
+        push ecx
+        push edx
+        cmp edi, 4
+        jae .c16
+        xor al, al
+        out 0x0C, al
+        lea edx, [edi*2+1]
+        in al, dx
+        mov cl, al
+        in al, dx
+        mov ch, al
+        cmp byte [dma_ff], 0
+        je .x
+        in al, dx
+        jmp .x
+.c16:
+        xor al, al
+        out 0xD8, al
+        lea edx, [edi*4+0xC2-16]
+        in al, dx
+        mov cl, al
+        in al, dx
+        mov ch, al
+        cmp byte [dma_ff+1], 0
+        je .x
+        in al, dx
+.x:
+        mov ax, cx
+        pop edx
+        pop ecx
+        ret
+
+; OUT a los registros de modo, máscara y borrado del 8237 (EDX, AL): lo del
+; búfer, antes de que llegue al 8237. Conserva todo
+dma_bb_ctl:
+        pushad
+        xor ebx, ebx
+        cmp edx, 0x0B
+        je .modo
+        cmp edx, 0x0A
+        je .mas1
+        cmp edx, 0x0F
+        je .mast
+        cmp edx, 0x0D
+        je .borra
+        mov ebx, 4
+        cmp edx, 0xD6
+        je .modo
+        cmp edx, 0xD4
+        je .mas1
+        cmp edx, 0xDE
+        je .mast
+        cmp edx, 0xDA
+        je .borra
+        jmp .r
+.modo:
+        movzx edi, al
+        and edi, 3
+        add edi, ebx
+        push eax
+        mov al, 1                   ; (reprogramar: lo de antes, fuera)
+        call dma_bb_mira
+        pop eax
+        mov [dma_mode+edi], al
+        jmp .r
+.mas1:
+        movzx edi, al
+        and edi, 3
+        add edi, ebx
+        test al, 4
+        jz .quita1
+        mov al, 1
+        call dma_bb_mira
+        jmp .r
+.quita1:
+        call dma_bb_prep
+        jmp .r
+.mast:
+        mov cl, al
+        mov edi, ebx
+        lea esi, [ebx+4]
+.mt:
+        test cl, 1
+        jz .mq
+        mov al, 1
+        call dma_bb_mira
+        jmp .mn
+.mq:
+        call dma_bb_prep
+.mn:
+        shr cl, 1
+        inc edi
+        cmp edi, esi
+        jb .mt
+        jmp .r
+.borra:
+        mov edi, ebx
+        lea esi, [ebx+4]
+.bt:
+        mov al, 1
+        call dma_bb_mira
+        inc edi
+        cmp edi, esi
+        jb .bt
 .r:
         popad
         ret
@@ -5012,6 +5349,11 @@ need_flush  resb 1
 in_hlt      resb 1
 kbc_state   resb 1
 dma_class   resb 1
+dma_mode    resb 8                  ; (auditoría 02/12/2026) el último modo de cada canal
+dma_bb      resb 8                  ; (auditoría) 1: va por el búfer
+dma_bany    resb 1                  ; (auditoría) alguno va por el búfer
+dma_blin    resd 8                  ; (auditoría) la dirección del programa (primer mega)
+dma_blen    resd 8                  ; (auditoría) y cuántos octetos
 os_key      resb 1
             alignb 4                ; [SB]
 sb_handler  resd 1                  ; [SB] seg:desp de la rutina de HSPSND
