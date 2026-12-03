@@ -35,6 +35,7 @@ módulo Tty64
     constante LARGO_LÍNEA = 1024                ; la línea que se edita
     constante N_HISTORIA = 16
     constante LARGO_HIST = 256
+    constante EPERM = -1
     constante EINTR = -4
     constante EFAULT = -14
     constante EINVAL = -22
@@ -782,7 +783,7 @@ módulo Tty64
         ; Ctrl+C: a los del grupo de la consola
         si intr entonces
             suma_atómica(dirección(gen_intr), 1)
-            señala_grupo(primer_plano, SIGINT)
+            si primer_plano <> 0 entonces señala_grupo(primer_plano, SIGINT) sino señala_consola(SIGINT) fin   ; (auditoría 02/12/2026)
         fin
         despierta_todos(dirección(espera_))
         Sondeo64.avisa()                    ; [etapa 9] y a poll, select y epoll
@@ -979,6 +980,9 @@ módulo Tty64
                 x := 0
                 si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
                 si ent32(x) <= 0 entonces devolver EINVAL fin
+                ; (auditoría 02/12/2026, MEDIO) solo un grupo propio, como en las
+                ; pty: si no, Ctrl+C en la consola iba a los procesos de otro
+                si p.euid <> 0 y no grupo_es_de(x, p.ruid) entonces devolver EPERM fin
                 primer_plano := x
                 devolver 0
             caso 0x541B:                                            ; FIONREAD
