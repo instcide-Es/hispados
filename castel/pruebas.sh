@@ -3651,7 +3651,9 @@ miracap "«Programas instalados» del menú abre la ventana en «Instaladas»" p
 miracap "desde el acceso con /LENTO (en Instaladas): lo mismo con letras" pg9 negrita 380 270 660 370 "Quitar los 3"
 miracap "al decir que sí, la barra de avance mientras se quita (archivo a archivo)" pg10 negrita 150 230 650 300 "Quitando" rgb 200 301 166534 40
 miracap "y luego, la lista sin letras, saludo ni extra; «Desinstalado.»" pg11 texto 500 538 795 560 "Desinstalado." notexto 20 160 630 330 letras notexto 20 160 630 330 saludo \
-  negrita 20 160 400 330 "[-] Juegos y emuladores" negrita 20 160 400 330 "[-] Multimedia"
+  negrita 20 160 400 330 "[-] Juegos y emuladores"
+# (0.8.18) «[-] Multimedia» (visor) queda en la fila 7, debajo de lo que se ve (seis filas, con la
+# barra de desplazamiento): que visor sigue instalado lo mira el disco, abajo (VISOR/V.TXT)
 miracap "Ver archivos (Intro en red): su archivo, CAMBIADO (en naranja y con su palabra)" pg12 negrita 90 335 200 360 Archivos negrita 15 380 200 420 CAMBIADO negrita 100 380 420 420 'C:\HISPA\RED.TXT' \
   texto 250 538 795 560 "Un archivo dañado"
 miracap "Reparar: lo vuelve a poner, y luego está bien" pg13 negrita 15 380 200 420 bien texto 250 538 795 560 "red reparado"
