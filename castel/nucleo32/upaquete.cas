@@ -1752,6 +1752,7 @@ módulo UPaquetes
             imprimir2("paquetes: ojo: este catálogo es más viejo (serie %u) que el último visto (serie %u); se usa porque es de una carpeta de este equipo\n", cat_serie, vista)
             devolver cierto
         fin
+        si no mira_edad() entonces devolver falso fin
         si cat_serie > vista entonces
             en_base("SERIE.TXT", r)
             natural_a_texto(cat_serie, t)
@@ -1762,39 +1763,55 @@ módulo UPaquetes
                 cerrar(m)
             fin
         fin
-        mira_edad()
         devolver cierto
     fin
 
     ; (auditoría 02/12/2026, MEDIO: el catálogo no caduca) la serie es el momento
-    ; de la firma (segundos desde 1970: tools/hpq.py, pon_serie). Quien esté en
-    ; medio puede seguir dando el último catálogo bueno y así no se ven las
-    ; actualizaciones nuevas (la vuelta atrás, no: eso ya lo para la serie). Con
-    ; uno de Internet de más de DÍAS_CATÁLOGO días (y el reloj en hora: de 2026
-    ; o después), se avisa. Solo se avisa: rechazarlo pide que el servidor lo
-    ; vuelva a firmar cada poco (se habla con Claude 2)
-    constante DÍAS_CATÁLOGO = 30
-    función mira_edad()
-        variable f, año_, mm, d, era, yoe, doy, hoy, firmado_: nat32
+    ; de la firma (segundos desde 1970: tools/hpq.py, pon_serie; el servidor lo
+    ; vuelve a firmar cada día). Quien esté en medio podía seguir dando el
+    ; último catálogo bueno y así no se veían las actualizaciones nuevas (la
+    ; vuelta atrás ya la para la serie). Con Claude 2: de más de DÍAS_AVISO
+    ; días, se avisa; uno de Internet de más de DÍAS_TOPE, no se usa (uno de
+    ; una carpeta de este equipo o de una memoria, sí, avisando). Con el reloj
+    ; del equipo de antes de 2026 o de antes de la firma, ni lo uno ni lo
+    ; otro: solo se dice. Falso: no se usa
+    constante DÍAS_AVISO = 7
+    constante DÍAS_TOPE = 21
+    función mira_edad(): bool
+        variable f, año_, mm, d, era, yoe, doy, hoy, firmado_, edad: nat32
         variable n: arreglo [2] de nat32
-        si no (es_red o normal_firmada) o cat_serie < 1600000000 entonces devolver fin
+        si cat_serie < 1600000000 entonces devolver cierto fin      ; (una serie a mano, de las de antes)
         f := dato(DATO_FECHA) >> 16
         año_ := 1980 + (f >> 9)
         mm := (f >> 5) yb 15
         d := f yb 31
-        si año_ < 2026 o mm < 1 o mm > 12 o d < 1 entonces devolver fin
-        ; los días desde el 1/1/1970 (días desde la era civil, como H. Hinnant)
-        si mm <= 2 entonces año_ := año_ - 1 fin
-        era := año_ div 400
-        yoe := año_ - era * 400
-        si mm > 2 entonces doy := (153 * (mm - 3) + 2) div 5 + d - 1 sino doy := (153 * (mm + 9) + 2) div 5 + d - 1 fin
-        hoy := era * 146097 + yoe * 365 + yoe div 4 - yoe div 100 + doy - 719468
         firmado_ := cat_serie div 86400
-        si hoy <= firmado_ + DÍAS_CATÁLOGO entonces devolver fin
-        n[0] := hoy - firmado_
-        n[1] := DÍAS_CATÁLOGO
-        imprimir("paquetes: ojo: el catálogo de Internet se firmó hace %u días (más de %u): puede que alguien no le deje ver las actualizaciones nuevas\n", dirección(n[0]))
-        escribir("  (si el reloj del equipo está en hora, pruebe más tarde o desde otra red)\n")
+        hoy := 0
+        si año_ >= 2026 y mm >= 1 y mm <= 12 y d >= 1 entonces
+            ; los días desde el 1/1/1970 (días desde la era civil, como H. Hinnant)
+            si mm <= 2 entonces año_ := año_ - 1 fin
+            era := año_ div 400
+            yoe := año_ - era * 400
+            si mm > 2 entonces doy := (153 * (mm - 3) + 2) div 5 + d - 1 sino doy := (153 * (mm + 9) + 2) div 5 + d - 1 fin
+            hoy := era * 146097 + yoe * 365 + yoe div 4 - yoe div 100 + doy - 719468
+        fin
+        si hoy = 0 o hoy < firmado_ entonces
+            escribir("paquetes: el reloj del equipo no parece estar en hora (es de antes de que se firmara el catálogo): no se mira lo viejo que es\n")
+            devolver cierto
+        fin
+        edad := hoy - firmado_
+        si edad <= DÍAS_AVISO entonces devolver cierto fin
+        n[0] := edad
+        si edad > DÍAS_TOPE y es_red entonces
+            n[1] := DÍAS_TOPE
+            imprimir("paquetes: el catálogo de Internet se firmó hace %u días (más de %u): no se usa\n", dirección(n[0]))
+            escribir("  El servidor lo firma cada día: alguien puede estar dando uno viejo para que no vea las actualizaciones nuevas.\n")
+            escribir("  Mire que el reloj del equipo esté en hora y pruebe más tarde o desde otra red; o instale desde una memoria con un catálogo firmado más nuevo (/DESDE=).\n")
+            devolver falso
+        fin
+        n[1] := DÍAS_AVISO
+        imprimir("paquetes: ojo: el catálogo se firmó hace %u días (más de %u): puede que alguien no le deje ver las actualizaciones nuevas\n", dirección(n[0]))
+        devolver cierto
     fin
 
     ; -------------------------------------------------------------------------

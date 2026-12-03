@@ -74,9 +74,12 @@ $HPQ catalogo $X/raiz/pentium/nuevo --clave $X/prueba.key --serie 100 > /dev/nul
 mkdir -p $X/raiz/pentium/n2 $X/f2 && printf 'la nota nueva\r\n' > $X/f2/NOTA.TXT
 ( cd $X/f2 && $HPQ crea $X/raiz/pentium/n2/NOTA.HPQ --nombre nota --version 1.1 --descripcion 'Una nota' NOTA.TXT='\HISPA\NOTA.TXT' ) >> $X/hpq.txt 2>&1 || hechos=0
 $HPQ catalogo $X/raiz/pentium/n2 --clave $X/prueba.key --serie 200 > /dev/null || hechos=0
-# (auditoría 02/12/2026) un catálogo firmado hace 40 días: PAQUETES avisa
-mkdir -p $X/raiz/pentium/c40 && cp $X/raiz/pentium/n2/NOTA.HPQ $X/raiz/pentium/c40/
-$HPQ catalogo $X/raiz/pentium/c40 --clave $X/prueba.key --serie $(( $(date +%s) - 40 * 86400 )) > /dev/null || hechos=0
+# (auditoría 02/12/2026) catálogos firmados hace 10 y 40 días: PAQUETES avisa a
+# los 7 y no usa uno de Internet de más de 21
+for k in 10 40; do
+  mkdir -p $X/raiz/pentium/c$k && cp $X/raiz/pentium/n2/NOTA.HPQ $X/raiz/pentium/c$k/
+  $HPQ catalogo $X/raiz/pentium/c$k --clave $X/prueba.key --serie $(( $(date +%s) - k * 86400 )) > /dev/null || hechos=0
+done
 # ---- los programas y los discos ----
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || hechos=0
 cp $AQUI/nucleo32/upaquete.cas $X/upaquete.cas
@@ -375,7 +378,7 @@ cp $X/n.img $X/n2.img
 ESCRIBE=1 SATA=$X/n2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "copy \\hispa\\wifi.log \\usuarios\\biblio2\\document\\wifi.log" ":pausa 1" "ipconfig" ":pausa 8" \
   "paquetes instala nota /desde=$U/n2/" ":pausa 6" "paquetes actualiza /forzar /desde=$U/n2/" ":pausa 6" "paquetes actualiza /desde=c:\\paqsin\\" ":pausa 6" \
-  "paquetes actualiza /desde=$U/n2/" ":pausa 10" "type \\hispa\\nota.txt" ":pausa 1" "paquetes actualiza /desde=$U/c40/" ":pausa 8" > $X/n2.sal 2>&1
+  "paquetes actualiza /desde=$U/n2/" ":pausa 10" "type \\hispa\\nota.txt" ":pausa 1" > $X/n2.sal 2>&1
 tr -d '\r' < $X/n2.sal > $X/n2.txt
 S=$X/n2.txt
 mira "(SIN-ADMIN) ya hay administrador: Biblio2 entra sola otra vez, normal; lee el diagnóstico del Wi-Fi (C:\\HISPA\\WIFI.LOG) y lo copia a lo suyo" \
@@ -384,8 +387,6 @@ mira "(SIN-ADMIN) ya hay administrador: Biblio2 entra sola otra vez, normal; lee
 mira "(SIN-ADMIN) Biblio2 no instala, ni pone al día con /FORZAR, ni con un catálogo sin firma" \
   "^paquetes: solo un administrador puede instalar, reparar o quitar programas" "^paquetes: un usuario normal pone al día lo instalado con el catálogo firmado, sin /FORZAR$" \
   "^paquetes: este catálogo no lleva firma (CATALOGO.FIR): un usuario normal solo pone al día con un catálogo firmado$"
-mira "(auditoría 02/12/2026) un catálogo de Internet firmado hace 40 días: se avisa (puede que alguien no deje ver lo nuevo)" \
-  "^paquetes: ojo: el catálogo de Internet se firmó hace 40 días (más de 30): puede que alguien no le deje ver las actualizaciones nuevas$"
 mira "(SIN-ADMIN) pero SÍ pone al día lo instalado con el catálogo firmado (la NOTA 1.0 a la 1.1): el núcleo lo deja (la 200, 6)" \
   "^Un usuario normal pone al día lo instalado con el catálogo firmado\.$" "^permisos: PAQUETES de Biblio2 pone al día lo del catálogo firmado" "^la nota nueva$"
 if saca $X/n2.img HISPA/NOTA.TXT $X/nota6.txt && grep -q "la nota nueva" $X/nota6.txt && saca $X/n2.img HISPA/PAQUETES/SERIE.TXT $X/serie6.txt && [ "$(tr -d '\r\n' < $X/serie6.txt)" = 200 ] \
@@ -409,6 +410,19 @@ if saca $X/rot.img HISPA/USUARIOS.ROT $X/rot1.txt && grep -q "esto no es un arch
    && grep -q '|A|0|0|CARLOS|Carlos|argon2id' $X/rot2.txt && ! grep -q '|A|.*|1|' $X/rot2.txt && sano $X/rot.img; then
   ok "(USUARIOS.TXT estropeado) desde fuera: el malo, como USUARIOS.ROT; el nuevo, con Carlos administrador (Argon2id) y nadie administrador entrando solo"
 else ko "(USUARIOS.TXT estropeado) el disco no queda como debe:"; sed 's/^/        /' $X/rot2.txt 2> /dev/null | head -4; fi
+# (auditoría 02/12/2026) lo viejo que es el catálogo, en una sesión aparte (cambia SERIE.TXT)
+cp $X/n2.img $X/cad.img
+mmd -i $X/cad.img ::PAQC40 2> /dev/null; mcopy -o -i $X/cad.img $X/raiz/pentium/c40/CATALOGO.TXT $X/raiz/pentium/c40/CATALOGO.FIR $X/raiz/pentium/c40/NOTA.HPQ ::PAQC40/
+ESCRIBE=1 SATA=$X/cad.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "ipconfig" ":pausa 8" "paquetes actualiza /desde=$U/c40/" ":pausa 8" \
+  "paquetes actualiza /desde=c:\\paqc40\\" ":pausa 8" "paquetes actualiza /desde=$U/c10/" ":pausa 8" > $X/cad.sal 2>&1
+tr -d '\r' < $X/cad.sal > $X/cad.txt
+S=$X/cad.txt
+mira "(catálogo viejo) uno de Internet firmado hace 40 días no se usa (el servidor lo firma cada día), y dice por qué y qué hacer" \
+  "^paquetes: el catálogo de Internet se firmó hace 40 días (más de 21): no se usa$" "^  El servidor lo firma cada día: alguien puede estar dando uno viejo" "(/DESDE=)\.$"
+mira "(catálogo viejo) uno de 10 días, sí, avisando; y el de 40 días desde una carpeta del equipo (una memoria), también, avisando" \
+  "^paquetes: ojo: el catálogo se firmó hace 10 días (más de 7): puede que alguien no le deje ver las actualizaciones nuevas$" \
+  "^paquetes: ojo: el catálogo se firmó hace 40 días (más de 7): puede que alguien no le deje ver las actualizaciones nuevas$"
 # con el escritorio: el aviso y el formulario (F2)
 cp $X/sis.img $X/ne.img
 mcopy -i $X/ne.img $X/U5.TXT ::HISPA/USUARIOS.TXT
