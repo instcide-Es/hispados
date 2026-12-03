@@ -23,12 +23,18 @@
 #       (la etiqueta, para que la firma de otra cosa, como un catálogo de
 #       Hispa-Pentium, no valga aquí).
 #    3. Pone al final la línea «firma=ed25519 <128 cifras hex>».
+#    (auditoría 02/12/2026) Antes, como primera línea, «firmado=<segundos desde
+#    1970>» (fuera de las secciones: un ACTUALIZAR de antes la salta). El de
+#    la 0.9.36 avisa con más de 7 días y no la usa con más de 21, ni sin ella:
+#    el servidor tiene que volver a firmarla cada semana.
 #  Todo lo que ACTUALIZAR lee va por delante de «firma=»; lo de detrás no lo
 #  mira. El archivo entero tiene que caber en 4095 octetos (BODY_MAX).
 #
 #  Uso:
 #    firma_versiones.py firma VERSIONES.TXT --clave PRIVADA [--paquetes CARPETA]
 #                       [-o SALIDA]        (sin -o, lo reescribe en el sitio)
+#                       [--firmado N]      (los segundos desde 1970 de «firmado=»;
+#                                           por omisión, ahora: solo para pruebas)
 #    firma_versiones.py comprueba VERSIONES.TXT [--publica HEX|clave.inc|clave.cas]
 #                       [--paquetes CARPETA]   (la firma, y las sumas si están
 #                       los paquetes; por omisión, la clave de lib/clave_firma.inc)
@@ -44,6 +50,7 @@ import hashlib
 import os
 import re
 import sys
+import time
 
 ETIQUETA = b'HISPADOS-VERSIONES 1\n'
 BODY_MAX = 4096
@@ -156,10 +163,22 @@ def pon_sumas(datos, carpeta):
     return b''.join(sale), fin
 
 
-def firma(ruta, privada, carpeta, salida):
+def pon_firmado(cuerpo, fin, cuando=None):
+    """(auditoría 02/12/2026) «firmado=<segundos desde 1970>» como primera línea
+    (fuera de las secciones: un ACTUALIZAR de antes la salta). ACTUALIZAR de la
+    0.9.36 avisa con más de 7 días y no la usa con más de 21 (ni sin ella): hay
+    que volver a firmar la lista cada semana (el cron del VPS)."""
+    if cuando is None:
+        cuando = int(time.time())
+    sale = [l for l in lineas(cuerpo) if clave_de(l) != 'firmado']
+    return b'firmado=%d' % cuando + fin + b''.join(sale)
+
+
+def firma(ruta, privada, carpeta, salida, cuando=None):
     k = lee_privada(privada)
     datos = open(ruta, 'rb').read()
     cuerpo, fin = pon_sumas(datos, carpeta or os.path.dirname(os.path.abspath(ruta)))
+    cuerpo = pon_firmado(cuerpo, fin, cuando)
     f = k.sign(ETIQUETA + cuerpo)
     todo = cuerpo + b'firma=ed25519 ' + f.hex().encode() + fin
     if len(todo) > BODY_MAX - 1:
@@ -216,7 +235,7 @@ def principal(a):
         sys.stderr.write(open(__file__, encoding='utf-8').read().split('# Uso:')[1].split('# PRIVADA')[0])
         return 2
     orden, ruta = a[1], a[2]
-    op = {'--clave': None, '--paquetes': None, '-o': None, '--publica': None}
+    op = {'--clave': None, '--paquetes': None, '-o': None, '--publica': None, '--firmado': None}
     i = 3
     while i < len(a):
         if a[i] in op and i + 1 < len(a):
@@ -229,7 +248,7 @@ def principal(a):
     if orden == 'firma':
         if not op['--clave']:
             falla('falta --clave RUTA (la privada)')
-        firma(ruta, op['--clave'], op['--paquetes'], op['-o'])
+        firma(ruta, op['--clave'], op['--paquetes'], op['-o'], int(op['--firmado']) if op['--firmado'] else None)
         return 0
     if orden == 'comprueba':
         return comprueba(ruta, op['--publica'], op['--paquetes'])

@@ -24,6 +24,9 @@
 #   (j) lo que va DETRÁS de la línea de la firma no se lee (una sección
 #       colada ahí no sale).
 #   (+) una dirección https:// se rechaza con su mensaje.
+#   (auditoría 02/12/2026) lo vieja que es la lista firmada («firmado=»):
+#   (k) de hace 10 días: se usa, avisando; (l) de hace 30: no se usa; (m)
+#   firmada sin «firmado=» (como las de antes de la 0.9.36): no se usa.
 # Todo en un espacio de nombres de red propio (unshare -rn): no usa Internet.
 # ACTUALIZAR (net installer) test, with QEMU user networking + own HTTP server.
 set -u
@@ -96,6 +99,22 @@ sed -i 's/Nota de verdad/Nota cambiada/' $T/www/cambiada.txt
 { printf '[0.9.94]\n'; printf 'nota=La firmada\n'; } > $T/www/colada.txt
 python3 tools/firma_versiones.py firma $T/www/colada.txt --clave tests/firma/clave_prueba.key > /dev/null
 { printf '[1.2.3]\n'; printf 'nota=Seccion colada\n'; } >> $T/www/colada.txt
+# (k) (l) firmadas hace 10 y 30 días; (m) firmada sin «firmado=»
+{ printf '[0.9.93]\n'; printf 'nota=De hace diez dias\n'; } > $T/www/diez.txt
+python3 tools/firma_versiones.py firma $T/www/diez.txt --clave tests/firma/clave_prueba.key --firmado $(( $(date +%s) - 10 * 86400 )) > /dev/null
+{ printf '[0.9.92]\n'; printf 'nota=De hace treinta dias\n'; } > $T/www/treinta.txt
+python3 tools/firma_versiones.py firma $T/www/treinta.txt --clave tests/firma/clave_prueba.key --firmado $(( $(date +%s) - 30 * 86400 )) > /dev/null
+{ printf '[0.9.91]\n'; printf 'nota=Sin fecha de firma\n'; } > $T/www/sinfecha.txt
+python3 - $T/www/sinfecha.txt <<'PYF'
+import sys
+sys.path.insert(0, 'tools')
+import firma_versiones as f
+r = sys.argv[1]
+k = f.lee_privada('tests/firma/clave_prueba.key')
+c, fin = f.pon_sumas(open(r, 'rb').read(), '.')
+s = k.sign(f.ETIQUETA + c)
+open(r, 'wb').write(c + b'firma=ed25519 ' + s.hex().encode() + fin)
+PYF
 python3 -m http.server --bind 127.0.0.1 --directory $T/www $PORT > $T/http.log 2>&1 &
 HTTP_PID=$!
 sleep 1
@@ -137,13 +156,16 @@ CMDS=("8|ACTUALIZAR $U/aldia.txt"                    # (c) sin HSPRED a mano -> 
       "7|ACTUALIZAR $U/sinfirma.txt"                 # (h) sin firmar
       "7|ACTUALIZAR $U/cambiada.txt"                 # (i) cambiada tras firmar
       "7|ACTUALIZAR $U/colada.txt"                   # (j) sección colada detrás
+      "7|ACTUALIZAR $U/diez.txt"                     # (k) de hace 10 días
+      "7|ACTUALIZAR $U/treinta.txt"                  # (l) de hace 30 días
+      "7|ACTUALIZAR $U/sinfecha.txt"                 # (m) sin «firmado=»
       '2|DEL A:\HISPADOS\RED.INI'
       '2|COPY A:\REDACT.INI A:\HISPADOS\RED.INI'
       "7|ACTUALIZAR"                                 # (d) URL de RED.INI
       '2|ECHO fin-de-la-prueba')
 
 echo "== Hispa-DOS ACTUALIZAR: $NIC =="
-corre f 150 "${CMDS[@]}"
+corre f 180 "${CMDS[@]}"
 
 # (c) sin HSPRED a mano: ACTUALIZAR lo carga solo y NO pide cargarlo
 check f "Cargando el controlador de red (HSPRED)"
@@ -189,6 +211,13 @@ checkn f "Nota de verdad"
 check f "Hay una versión nueva: 0.9.94"
 checkn f "1.2.3"
 checkn f "Seccion colada"
+# (auditoría 02/12/2026) lo vieja que es la lista
+check f "Ojo: la lista de versiones se firmó hace 10 días: puede que alguien no le deje ver lo nuevo."
+check f "Hay una versión nueva: 0.9.93"
+check f "La lista de versiones se firmó hace 30 días: no se usa."
+checkn f "0.9.92"
+check f "La lista de versiones no dice cuándo se firmó (es de antes de la 0.9.36):"
+checkn f "0.9.91"
 
 if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then sed -n '/>ACTUALIZAR$/,$p' $T/f.txt | head -160; fi
 exit $fail
