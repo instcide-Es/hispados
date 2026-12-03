@@ -1506,7 +1506,9 @@ módulo Usuario
         si actual.sello <> SELLO_PAQUETES o actual.padre = 0 o actual.visita <> 0 entonces devolver fin
         p := tarea_de(actual.padre)
         si p = nulo o p.sello <> SELLO_PROGRAMA o no p.usuario o p.visita <> 0 o p.uid <> actual.uid entonces devolver fin
-        si hay_cuentas y no es_admin_uid(p.uid) entonces devolver fin
+        ; sin cuentas no hay contraseña que recordar: ni modo ni franja
+        ; (todos instalan como siempre; la franja diría algo que no es)
+        si no hay_cuentas o no es_admin_uid(p.uid) entonces devolver fin
         p.eleva_programas := cierto
         p.eleva_tics := tics
         imprimir1("permisos: «Programas y actualizaciones» en modo administrador hasta que se cierre (la tarea %u)\n", p.id)

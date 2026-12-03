@@ -335,9 +335,7 @@ if [ -n "$t0" ] && [ -n "$t1" ] && [ "${ms:-99999}" -ge 0 ] && [ "${ms:-99999}" 
 else ko "«Cancelar» no corta la descarga parada a tiempo (pulsado: ${t0:-?}; el servidor ve el cierre: ${t1:-nunca})"; sed 's/^/        /' $K/srv/servidos; fi
 miracap "«Sin instalar»: los dos paquetes grandes del servidor" k1 negrita 370 120 530 140 "Sin instalar (2)" negrita 40 170 200 230 grande
 miracap "instalando: el servidor callado a la mitad: «Esperando datos (N s) de GRANDE.HPQ» (DESCARGA-VIVA: no «Bajando» quieto), con «Cancelar»" k2 negrita 150 250 650 300 "Esperando datos" negrita 150 250 650 300 "GRANDE.HPQ:" texto 150 300 650 345 "Cancelar"
-# (0.8.18, ADMIN-VENTANA) Ana es administradora: tras instalar, la ventana queda en modo administrador y su
-# franja corre la lista hacia abajo (unos 40 puntos): «Sin instalar (2)» se busca más abajo
-miracap "tras «Cancelar», la ventana dice que se ha cancelado y que todo queda como estaba" k3 texto 0 530 800 560 "cancelado: lo tra" negrita 370 120 530 190 "Sin instalar (2)"
+miracap "tras «Cancelar», la ventana dice que se ha cancelado y que todo queda como estaba" k3 texto 0 530 800 560 "cancelado: lo tra" negrita 370 120 530 140 "Sin instalar (2)"
 miracap "y responde: se mueve por la lista" k4 distinto 12 190 770 50 $G/k3.ppm
 mira "y, del menú Inicio, «Reiniciar» reinicia (la ventana se cierra sola)" "^escritorio: reiniciar$"
 if ! grep -q "no se cierran" $S && ! mcopy -n -i $K/s4.img ::HISPA/PAQUETES/GRANDE.PQI $K/x.pqi > /dev/null 2>&1 && ! mdir -/ -b -i $K/s4.img ::HISPA/PAQUETES/BAJADAS 2> /dev/null | grep -q HPQ \
