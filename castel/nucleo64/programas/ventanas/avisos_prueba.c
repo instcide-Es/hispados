@@ -106,7 +106,7 @@ int ofi_principal(const char *args)
 	MIRA(avisos_hoy() == 1, "VENTANAS lo recibe");
 	setenv("OFI_TEMA", "claro", 1);
 	MIRA(avisa("Correo", AV_CORREO, "Correo nuevo de Juan", "Asunto: la excursión del sábado (El Perelló)") == 0, "otro (el correo)");
-	fd = avisa_con_botones("Programas", AV_DESCARGA, "Actualización lista", "Hispa-64 0.15.2 está descargada. Se instala al apagar.",
+	fd = avisa_con_botones("Programas", AV_DESCARGA, "Actualización lista", "Hispa-64 0.15.3 está descargada. Se instala al apagar.",
 			       "Reiniciar ahora", "Luego");
 	MIRA(fd >= 0, "uno con dos botones");
 	espera_y_mira();

@@ -11455,3 +11455,26 @@ decir nada, y en hora local con «cmos=local».
 
 La versión, 0.15.2 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+## 58. Hispa-64 0.15.3 (03/12/2026): los MEDIOS de la auditoría
+
+La 0.15.3 (rama `hispa64-0153`, sobre la 0.15.2 publicada, 4b7b308d) junta
+los MEDIOS de seguridad de la auditoría del 02/12/2026 (rama `seg-hispa64-m`).
+
+| | Dónde | Lo arreglado |
+|---|---|---|
+| 1 | `unlink` de la ruta de un socket de Unix (`unix64.cas`, `sistema.cas`) | con los permisos de esa ruta (EACCES), como `bind` y `connect`: nadie deja sin nombre el socket de otro |
+| 2 | `sendto` y `sendmsg` de AF_UNIX a una ruta (`unix64.cas`) | con los permisos de la ruta, como `connect` (los nombres abstractos, «\0…», del escritorio y los avisos, como antes) |
+| 3 | SOCK_RAW de ICMP (`red64.cas`) | solo euid 0 (EPERM), como Linux; PING sigue sin root por el ping socket (SOCK_DGRAM) |
+| 4 | DHCPNAK (`ip64.cas`) | solo con una petición en curso (pidiendo o renovando) y xid distinto de 0: con IP fija, un NAK falso de la red ya no quita la IP |
+| 5 | `/dev/console`, `/dev/tty0` y `/dev/tty` (`sistema.cas`) | con cuentas, solo euid 0; `/dev/stdin`, `/dev/stdout` y `/dev/stderr`, como antes; `/dev/tty` de una terminal virtual (Terminal, SSH), como antes; y `/dev/tty` también para quien ya tiene la consola abierta (el que entra con ENTRAR en la consola: `getpass`, PASSWD), que no lee nada que no leyera ya |
+| 6 | escribir lejos del final en FAT y exFAT (`vfs64.cas`) | EFBIG antes de rellenar (FAT, más de 4 GB) y los ceros a trozos de 1 MB soltando el VFS entre uno y otro (antes, todo con el VFS parado) |
+
+Pruebas nuevas en `MUSUARIOS ids` (etapa 13): SOCK_RAW de ICMP a 1001
+(EPERM; el ping socket, sí; uid 0, sí); el socket de Unix de uid 0 en
+`/casa/anamaria`, 1001 ni lo desliga ni le manda (EACCES; en su casa, sí;
+uid 0 sigue mandándole); `/dev/console` y `/dev/tty0` a 1001, EACCES, y
+`/dev/tty` sí con la consola heredada y EACCES sin ella.
+
+La versión, 0.15.3 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
+`pruebas.sh`, `firma/pruebas13.sh`).
