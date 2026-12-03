@@ -69,11 +69,14 @@ if grep -q "MODELO:" $S; then ko "(RTL8723BS) el modelo ha visto algo mal:"; gre
 # con cuentas y el firmware solo en C:\FIRMWARE con el nombre corto de INSTALAR
 # (RTL872~1.BIN). Con cuentas, WIFI.BIN solo mira \HISPA\FIRMWARE: el núcleo
 # 0.8.18 lo traslada ahí al arrancar y el Wi-Fi arranca y conecta ----
+# (el firmware de mentira no está en la lista del núcleo: su suma, en
+# \HISPA\FIRMWARE.SUM, la de la zona protegida; el de verdad sí lo está)
 cp $X/d.img $X/i.img
 printf 'HISPA-USUARIOS 1\r\nu=1|A|0|1|PRUEBA|Prueba|\r\n' > $X/USUARIOS.TXT
+(cd $X && sha256sum rtl8723bs_nic.bin | sed 's/$/\r/') > $X/FIRMWARE.SUM
 rm -rf $X/bins; mkdir -p $X/bins
 mcopy -o -i $X/i.img $X/WIFISIM.BIN ::WIFI.BIN && mcopy -o -i $X/i.img $X/RED.INI :: && mmd -i $X/i.img ::FIRMWARE ::HISPA \
-  && mcopy -i $X/i.img $X/rtl8723bs_nic.bin ::FIRMWARE/RTL872~1.BIN && mcopy -o -i $X/i.img $X/USUARIOS.TXT ::HISPA/ \
+  && mcopy -i $X/i.img $X/rtl8723bs_nic.bin ::FIRMWARE/RTL872~1.BIN && mcopy -o -i $X/i.img $X/USUARIOS.TXT $X/FIRMWARE.SUM ::HISPA/ \
   && mcopy -n -i $X/i.img '::*.BIN' ::RED.INI $X/bins/ && mdel -i $X/i.img '::*.BIN' ::RED.INI && mcopy -o -i $X/i.img $X/bins/* ::HISPA/
 MEMORIA=64 ESCRIBE=1 DISCO=$X/i.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" "redwifi /estado" ":pausa 8" "redwifi /conectar HispaPrueba" "clave de prueba" ":pausa 2" \
   "ping -n 3 192.168.77.1" ":pausa 4" > $X/i.sal 2>&1

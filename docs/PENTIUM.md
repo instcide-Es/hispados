@@ -5918,7 +5918,7 @@ Bluetooth tras «Actualizar todo». Ahora el núcleo (`semilla.cas`,
 `traslada_firmware`, justo tras `arranca_cuentas`) copia al arrancar a
 \HISPA\FIRMWARE los .BIN de \FIRMWARE de la unidad del sistema que falten
 allí: solo en un sistema instalado (`Unidades.instalado`: nunca desde la
-memoria USB de arranque), sin pisar ninguno, hasta 4 MB cada uno, lo apunta
+memoria USB de arranque), sin pisar ninguno, lo apunta
 en ARRANQUE.TXT y lo hace **una vez** (deja \HISPA\FIRMWARE\TRASLADO.TXT
 con la lista; si alguno falla, se reintenta al arrancar otra vez). La raíz
 de C: es libre (`permisos.cas`: cualquier usuario puede hacer C:\FIRMWARE),
@@ -5928,6 +5928,21 @@ la 0.4. bluetoot 0.5 y wifi 0.8.18 piden la base 0.8.18 (la que traslada).
 Pruebas: btuart 3 bis (sistema instalado con cuentas y RTL872~1/~2.BIN en
 C:\FIRMWARE: se trasladan, BT.BIN arranca; una sola vez; sin pisar; nunca en
 la memoria de arranque) y rtl 2 bis (lo mismo con el Wi-Fi: conecta y PING).
+**Solo el firmware conocido** (TRASLADO-FW-LISTA, 03/12): sin lista,
+cualquier usuario podía hacer C:\FIRMWARE con un .BIN suyo y el núcleo lo
+ascendía a firmware del sistema (WIFI.BIN y BT.BIN lo cargarían en el chip).
+Ahora `traslada_firmware` lee cada .BIN entero a la memoria (hasta 1 MB),
+calcula su SHA-256 (`sha256.cas`, con las interrupciones tapadas: el pozo
+del azar también lo usa) y solo lo escribe en \HISPA\FIRMWARE, desde esa
+misma memoria, si la suma está en `FW_CONOCIDO` (compilada en el núcleo: los
+rtl8723bs_nic.bin, rtl8723bs_fw.bin y rtl8723bs_config-OBDA8723.bin de
+linux-firmware que repartimos en las memorias de prueba; el firmware no va en
+el repositorio, solo sus sumas) o en \HISPA\FIRMWARE.SUM (zona protegida:
+quien puede escribirlo ya puede poner el firmware en \HISPA\FIRMWARE). Lo
+demás: «firmware: \FIRMWARE\X.BIN no reconocido: no se traslada» en
+ARRANQUE.TXT, y el resumen dice cuántos «no reconocidos». Pruebas: btuart 3
+bis con MALO.BIN (no pasa), el de mentira sin FIRMWARE.SUM (no pasa) y, con
+FW_REAL=carpeta, los tres de verdad como RTL872~1/~2/~3.BIN (pasan).
 En el PC de Albinyana (03/12, con `seg-pentium-0818-caduca` de Claude 1 dentro: PAQUETES avisa del
 catálogo de Internet de más de 7 días y no lo usa con más de 21; paquetes sigue en 1.9.5, sin
 publicar): btuart 105/0, rtl 75/0, usuarios 154/0, paquetes 123/0 (su prueba de «quitarlo todo»

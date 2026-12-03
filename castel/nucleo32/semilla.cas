@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -703,6 +703,22 @@ módulo Semilla
     ; ya no pasa a la carpeta del sistema), solo en un sistema instalado
     ; (nunca de la memoria USB), solo los .BIN y sin pisar ninguno que ya esté.
     ; Lo apunta en ARRANQUE.TXT.
+    ; SOLO pasa el firmware CONOCIDO (su SHA-256 en FW_CONOCIDO, o en
+    ; \HISPA\FIRMWARE.SUM, de la zona protegida): la raíz de C: es libre, y
+    ; sin la lista cualquier usuario podría hacer C:\FIRMWARE con un .BIN suyo
+    ; y el núcleo lo ascendería a firmware del sistema (WIFI.BIN y BT.BIN lo
+    ; cargarían en el chip). Lo que no está en la lista no se copia («no
+    ; reconocido: no se traslada», en ARRANQUE.TXT).
+    ;
+    ; los firmwares que repartimos en las memorias de prueba (linux-firmware,
+    ; rtlwifi y rtl_bt); el firmware no va en el repositorio, solo sus sumas.
+    ; Separadas por «:» (no es una cifra hexadecimal: 64 cifras seguidas solo
+    ; pueden ser una suma entera). Por orden: rtl8723bs_nic.bin (el Wi-Fi,
+    ; 32108 octetos), rtl8723bs_fw.bin (el Bluetooth, 52116) y
+    ; rtl8723bs_config-OBDA8723.bin (la configuración del Bluetooth, 64)
+    constante FW_CONOCIDO = ":a52b5a7be4841b4b2839eddf5122b3300a3610866abe4bb3c3c9e444c8ab7969:580b240cac28ff0f47bcbf5e32c1ada9c82541707732d4d78a6bce6540a9c2b3:a6319ce368257b45820fcf11f8821b6eea7ddcc649f59a282498bf7a33210103:"
+    constante FW_MÁXIMO = 0x100000              ; lo más que se traslada (1 MB: los .BIN de Realtek no llegan a 60 KB)
+
     función es_bin(n: puntero a byte): bool
         variable k: nat32
         k := longitud(n)
@@ -710,35 +726,63 @@ módulo Semilla
         devolver n[k - 4] = '.' y (n[k - 3] = 'B' o n[k - 3] = 'b') y (n[k - 2] = 'I' o n[k - 2] = 'i') y (n[k - 1] = 'N' o n[k - 1] = 'n')
     fin
 
-    ; copia «de» a «a» (que no está): cierto si ha ido bien; si no, no deja «a»
-    función copia_fw(de: puntero a byte, a: puntero a byte, tam: nat32): bool
-        variable mo, md, n, total: nat32
-        variable bien: bool
+    ; ¿es conocido este firmware? su suma, en FW_CONOCIDO o en las sumas de
+    ; \HISPA\FIRMWARE.SUM (la zona protegida: quien puede escribirlo ya puede
+    ; poner el firmware en \HISPA\FIRMWARE; así se añade uno sin otro núcleo)
+    función fw_conocido(suma: puntero a byte, sumas: puntero a byte): bool
+        si buscar(FW_CONOCIDO, suma) <> nulo entonces devolver cierto fin
+        devolver sumas <> nulo y buscar(sumas, suma) <> nulo
+    fin
+
+    ; lee \FIRMWARE\«de» ENTERO a la memoria, mira su SHA-256 y, si es
+    ; conocido, lo escribe en «a» (que no está) desde esa misma memoria (lo
+    ; comprobado es lo que se copia: nadie lo puede cambiar entre medias).
+    ; Da 0 si se ha copiado, 1 si no es conocido, 2 si algo ha fallado (sin
+    ; dejar «a»)
+    función copia_fw(de: puntero a byte, a: puntero a byte, tam: nat32, sumas: puntero a byte): nat32
+        variable mo, md, n, total, b: nat32
+        variable buf: puntero a byte
+        variable suma: arreglo [65] de byte
+        buf := reservar(tam)
+        si buf = nulo entonces devolver 2 fin
         mo := abrir_archivo(del_sistema, de, PARA_LEER)
-        si mo >= PRIMER_ERROR entonces devolver falso fin
-        md := abrir_archivo(del_sistema, a, PARA_CREAR)
-        si md >= PRIMER_ERROR entonces
-            cerrar_archivo(mo)
-            devolver falso
+        si mo >= PRIMER_ERROR entonces
+            liberar(buf)
+            devolver 2
         fin
         total := 0
-        bien := cierto
-        mientras bien hacer
-            n := leer_archivo(mo, dirección(fw_trozo[0]), 4096)
-            si n >= PRIMER_ERROR entonces
-                bien := falso
-            sino si n = 0 entonces
-                romper
-            sino
-                si escribir_archivo(md, dirección(fw_trozo[0]), n) <> n entonces bien := falso fin
-                total := total + n
-            fin
+        mientras total < tam hacer
+            n := leer_archivo(mo, puntero(nat32(buf) + total), tam - total)
+            si n >= PRIMER_ERROR o n = 0 entonces romper fin
+            total := total + n
         fin
         cerrar_archivo(mo)
+        si total <> tam entonces
+            liberar(buf)
+            devolver 2
+        fin
+        ; el resumen de una vez y con las interrupciones tapadas (Sha256 es uno
+        ; a la vez, y el pozo del azar también lo usa)
+        b := sin_interrupciones()
+        Sha256.empezar()
+        Sha256.añadir(buf, tam)
+        Sha256.acabar(dirección(suma[0]))
+        reponer(b)
+        si no fw_conocido(dirección(suma[0]), sumas) entonces
+            liberar(buf)
+            devolver 1
+        fin
+        md := abrir_archivo(del_sistema, a, PARA_CREAR)
+        si md >= PRIMER_ERROR entonces
+            liberar(buf)
+            devolver 2
+        fin
+        n := escribir_archivo(md, buf, tam)
         cerrar_archivo(md)
-        si bien y total = tam entonces devolver cierto fin
+        liberar(buf)
+        si n = tam entonces devolver 0 fin
         borrar_archivo(del_sistema, a)
-        devolver falso
+        devolver 2
     fin
 
     función traslada_firmware()
@@ -748,7 +792,9 @@ módulo Semilla
         variable lista: arreglo [512] de byte
         variable k: nat32
         variable d: arreglo [2] de nat32
-        variable cab: puntero a byte
+        variable dd: arreglo [3] de nat32
+        variable cab, sumas: puntero a byte
+        variable c, desconocidos: nat32
         si del_sistema = NINGUNA o no Unidades.instalado() o no escribible(del_sistema) entonces devolver fin
         m := abrir_archivo(del_sistema, "\\HISPA\\FIRMWARE\\TRASLADO.TXT", PARA_LEER)
         si m < PRIMER_ERROR entonces
@@ -768,12 +814,24 @@ módulo Semilla
         mal := 0
         ya := 0
         k := 0
+        desconocidos := 0
         lista[0] := 0
+        ; las sumas de más (\HISPA\FIRMWARE.SUM, si está; hasta 4 KB, en fw_trozo)
+        sumas := nulo
+        mm := abrir_archivo(del_sistema, "\\HISPA\\FIRMWARE.SUM", PARA_LEER)
+        si mm < PRIMER_ERROR entonces
+            c := leer_archivo(mm, dirección(fw_trozo[0]), 4095)
+            cerrar_archivo(mm)
+            si c < PRIMER_ERROR entonces
+                fw_trozo[c] := 0
+                sumas := dirección(fw_trozo[0])
+            fin
+        fin
         m := abrir_archivo(del_sistema, "\\FIRMWARE", PARA_LEER)
         si m < PRIMER_ERROR y es_carpeta(m) entonces
             r := leer_entrada(m, dirección(e))
             mientras r = 1 hacer
-                si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 y es_bin(dirección(e.nombre[0])) y e.tamaño <> 0 y e.tamaño <= 0x400000 entonces
+                si e.nombre[0] <> '.' y e.atributos yb (CARPETA ob 0x08) = 0 y es_bin(dirección(e.nombre[0])) y e.tamaño <> 0 entonces
                     d[0] := nat32(dirección(e.nombre[0]))
                     formatear(de, 48, "\\FIRMWARE\\%s", d)
                     formatear(a, 48, "\\HISPA\\FIRMWARE\\%s", d)
@@ -782,7 +840,15 @@ módulo Semilla
                         cerrar_archivo(mm)
                         ya := ya + 1
                         apunta1("firmware: \\FIRMWARE\\%s ya está en \\HISPA\\FIRMWARE: se deja como está\n", d[0])
-                    sino si copia_fw(de, a, e.tamaño) entonces
+                    sino si e.tamaño > FW_MÁXIMO entonces
+                        desconocidos := desconocidos + 1
+                        apunta1("firmware: \\FIRMWARE\\%s no reconocido (demasiado grande): no se traslada\n", d[0])
+                    sino
+                      c := copia_fw(de, a, e.tamaño, sumas)
+                      si c = 1 entonces
+                        desconocidos := desconocidos + 1
+                        apunta1("firmware: \\FIRMWARE\\%s no reconocido: no se traslada\n", d[0])
+                      sino si c = 0 entonces
                         n := n + 1
                         d[1] := e.tamaño
                         apunta2("firmware: \\FIRMWARE\\%s (%u octetos), copiado a \\HISPA\\FIRMWARE (con cuentas, WIFI.BIN y BT.BIN solo miran ahí)\n", d[0], d[1])
@@ -790,6 +856,7 @@ módulo Semilla
                     sino
                         mal := mal + 1
                         apunta1("firmware: \\FIRMWARE\\%s no se ha podido copiar a \\HISPA\\FIRMWARE\n", d[0])
+                      fin
                     fin
                 fin
                 r := leer_entrada(m, dirección(e))
@@ -805,10 +872,11 @@ módulo Semilla
             si k <> 0 entonces escribir_archivo(mm, dirección(lista[0]), k) fin
             cerrar_archivo(mm)
         fin
-        si n + ya <> 0 entonces
-            d[0] := n
-            d[1] := ya
-            apunta("firmware: traslado de \\FIRMWARE a \\HISPA\\FIRMWARE: %u copiados, %u ya estaban\n", dirección(d[0]))
+        si n + ya + desconocidos <> 0 entonces
+            dd[0] := n
+            dd[1] := ya
+            dd[2] := desconocidos
+            apunta("firmware: traslado de \\FIRMWARE a \\HISPA\\FIRMWARE: %u copiados, %u ya estaban, %u no reconocidos\n", dirección(dd[0]))
             si escribible(del_sistema) entonces guarda_registro() fin
         fin
     fin
