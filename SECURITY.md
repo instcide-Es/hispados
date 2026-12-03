@@ -13,7 +13,7 @@ Lo que escribas ahí solo lo ven los responsables del proyecto y tú. Hace falta
 
 Cuéntanos:
 
-1. qué sistema y qué versión (Hispa-8086 0.18, Hispa-386 0.9.34, Hispa-Pentium 0.8.16, Hispa-64 0.15.1…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
+1. qué sistema y qué versión (Hispa-8086 0.18, Hispa-386 0.9.35, Hispa-Pentium 0.8.16, Hispa-64 0.15.1…; en Hispa-8086, 386 y 486 la dice la orden `VER`);
 2. qué pasa y cómo se provoca (los pasos, o un archivo de prueba);
 3. qué consecuencias crees que tiene.
 
@@ -29,7 +29,7 @@ Cuéntanos:
 | Sistema | Versión con arreglos de seguridad |
 |---|---|
 | Hispa-8086 | la última publicada (hoy, la 0.17) |
-| Hispa-386 e Hispa-486 | la última 0.9.x publicada (hoy, la 0.9.34, de pruebas; lo instalado se pone al día con `ACTUALIZAR`) |
+| Hispa-386 e Hispa-486 | la última 0.9.x publicada (hoy, la 0.9.35, de pruebas; lo instalado se pone al día con `ACTUALIZAR`) |
 | Hispa-Pentium | la última 0.8.x publicada (hoy, la 0.8.16; lo instalado se pone al día con «Actualizar todo») |
 | Hispa-64 | la última de pruebas (hoy, la 0.13.2): los arreglos salen en la siguiente de pruebas; todavía no es para el uso diario |
 

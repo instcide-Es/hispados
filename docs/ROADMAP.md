@@ -7,8 +7,8 @@ Esta es la hoja de ruta de **Hispa-386 e Hispa-486** (el núcleo compatible con 
 | Sistema | Versión publicada | Lo siguiente | Su plan |
 |---|---|---|---|
 | Hispa-8086 | 0.17 | PASAR por el puerto paralelo y un entorno en modo de texto | [docs/8086/HISPA-8086.md](8086/HISPA-8086.md) |
-| Hispa-386 | 0.9.34 (de pruebas) | Más comodidad en Hispa Ventanas y la oficina; red cifrada en las órdenes de DOS; nombres largos | este documento |
-| Hispa-486 | 0.9.34 (de pruebas) | Navegador completo con JavaScript, Direct3D y nombres largos | [docs/486/HISPA-486.md](486/HISPA-486.md) |
+| Hispa-386 | 0.9.35 (de pruebas) | Más comodidad en Hispa Ventanas y la oficina; red cifrada en las órdenes de DOS; nombres largos | este documento |
+| Hispa-486 | 0.9.35 (de pruebas) | Navegador completo con JavaScript, Direct3D y nombres largos | [docs/486/HISPA-486.md](486/HISPA-486.md) |
 | Hispa-Pentium | 0.8.16 | Lo que digan las pruebas de la 0.8.16 en las tabletas (0.8.17); touchpads I2C, Wi-Fi Intel con WPA2 | [docs/PENTIUM.md](PENTIUM.md) y [docs/pentium/METAS.md](pentium/METAS.md) |
 | Hispa-64 | 0.13.2 (de pruebas) | 4 procesadores en VirtualBox (0.13.3), la gráfica NVIDIA (etapa 14), juegos, oficina de 64 bits | [docs/64/HISPA-64.md](https://github.com/instcide-Es/hispados/blob/hispa64/docs/64/HISPA-64.md) (rama `hispa64`) |
 
