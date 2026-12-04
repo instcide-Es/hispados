@@ -253,7 +253,16 @@ if "$AQUI/programas/hazlos.sh" "$T/prog" > "$T/prog.txt" 2>&1; then
   ok "los programas de prueba: $(tail -1 "$T/prog.txt" | cut -d: -f2) ($(du -cb "$T"/prog/* | tail -1 | cut -f1) octetos)"
 else ko "no se hacen los programas de prueba: $(tail -2 "$T/prog.txt" | paste -sd ' ')"; fi
 MODS="$T/HISPA64.SIM"
-for f in "$T"/prog/*; do MODS="$MODS,$f"; done
+# [0.16] por multiboot (-initrd: todo a la memoria, también con 128 MB), sin lo
+# de la oficina de hoy que estas pruebas no usan: las letras y los sinónimos
+# (unos 30 MB) y Presentaciones, Publicaciones, Datos y Facturas. Con ellos,
+# con 128 MB quedaban 28,8 MB libres y MMAPA, MCURL... se quedaban sin
+# memoria. Van en las imágenes de UEFI (la etapa 8, capturas_letras.sh,
+# capturas_oficina64.sh, pruebas_inicio64.sh), con 1 GB o más
+for f in "$T"/prog/*; do
+  case "$(basename "$f")" in LETRAS.TAR|LETRAS2.TAR|SINONIM.DAT|PRESENTA|PUBLICA|DATOS|FACTURAS) continue ;; esac
+  MODS="$MODS,$f"
+done
 # [etapa 10] lo que dibuja MTEXTO (HarfBuzz y FreeType) en Linux: en Hispa-64, lo mismo
 MTX=$(cd "$T/prog" && ./MTEXTO DEJAVU.TTF 2> /dev/null | grep '^  dibujado: ')
 # [etapa 10 b] lo que dice MICU (ICU: el orden, los cortes, los números, las
