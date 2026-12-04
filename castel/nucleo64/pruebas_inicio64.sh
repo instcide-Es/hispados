@@ -59,7 +59,7 @@ arranca() {   # DISCO [ANxAL]: hasta «/> »; luego VENTANAS, hasta «en marcha�
   setsid timeout 600 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
     -drive if=pflash,format=raw,file="$T/vars.fd" -drive file="$1",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
     $vga -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -display none -serial file:"$S" \
-    -monitor unix:"$T/m.sock",server,nowait -qmp unix:"$T/q.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
+    -monitor unix:"$T/m.sock",server,nowait -qmp unix:"$T/q.sock",server,nowait -device isa-debug-exit,iobase=0xf4,iosize=0x04 -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
   Q=$!
   espera "^/> " 240 || return 1
   sleep 1
@@ -223,7 +223,7 @@ for res in 1024x768 1920x1080; do
     abre || bc=0
     foto "inicio-$res-abierto"
     teclas 'mus'; paso "^VENTANAS: menú Inicio: buscar «mus»" 10; sleep 0.5; foto "inicio-$res-buscando"
-    teclas '{esc}'; paso "^VENTANAS: menú Inicio: sin buscar" 10 2
+    teclas '{esc}'; paso "^VENTANAS: menú Inicio: sin buscar" 10
     clic 'la opción «CUENTAS»' der; paso "^VENTANAS: menú Inicio: el menú de «Cuentas»" 10; sleep 0.5; foto "inicio-$res-clic-derecho"
     teclas '{esc}'
     clic 'la categoría «Sistema»'; paso "^VENTANAS: menú Inicio: «Sistema», plegada" 10; sleep 0.5; foto "inicio-$res-categoria-plegada"

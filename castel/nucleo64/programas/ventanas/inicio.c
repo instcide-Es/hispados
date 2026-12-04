@@ -1693,7 +1693,8 @@ void ini_abre(const ini_sesion *s)
 	lee_aspecto();
 	lee();
 	localtime_r(&t, &m);
-	fmt(hoy_txt, sizeof hoy_txt, "Hispa-64 · %s, %d de %s", DIAS[m.tm_wday], m.tm_mday, MESES[m.tm_mon]);
+	/* (sin nombre, arriba ya pone «Hispa-64»: aquí, solo el día) */
+	fmt(hoy_txt, sizeof hoy_txt, "%s%s, %d de %s", S.visible[0] ? "Hispa-64 · " : "", DIAS[m.tm_wday], m.tm_mday, MESES[m.tm_mon]);
 	buscado[0] = 0;
 	desp = 0;
 	sel = -1;
