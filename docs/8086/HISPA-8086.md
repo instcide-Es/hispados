@@ -19,6 +19,13 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
 Versión 0.18.
 
+**Lo nuevo tras la 0.18** (todavía sin versión): **MHZ**, una orden para
+saber qué procesador hay (8088, 8086, NEC V20 o V30, 80188, 80186, 286, 386,
+486 o Pentium) y a cuántos MHz va, con un decimal, y a qué equipo se parece
+(«IBM PC o XT (4,77 MHz)», «XT turbo», «IBM AT»...). Mide con el
+temporizador, sin la BIOS, y en un emulador avisa de que la cifra no es real.
+Va en los cuatro disquetes del sistema (1.426 octetos) y en AYUDA. Ver «MHZ».
+
 **Lo nuevo en la 0.18**, para quien lo usa: **Ctrl+C** (y Ctrl+Inter)
 para un programa o un lote, como en MS-DOS: se escribe «^C» y se hace
 INT 23h, que termina el programa (o, en COMMAND.COM, vuelve al indicador
@@ -589,6 +596,71 @@ duplicar archivos):
 | `MAS`, `ORDENAR` | `MORE`, `SORT` | los filtros |
 | `TECLADO [/N]` | `KEYB` | el teclado español (ver «TECLADO») |
 | `PASAR` | | archivos por el puerto serie |
+| `MHZ [/?]` | | qué procesador hay y a cuántos MHz va (ver «MHZ») |
+
+### MHZ (el procesador y su frecuencia)
+
+Dice qué procesador hay (8088, 8086, NEC V20, NEC V30, 80188, 80186, 80286,
+80386, 80486 o «Pentium o posterior»), a cuántos MHz va, con un decimal, y a
+qué equipo se parece:
+
+    A:\>mhz
+    Procesador: 8088
+    Frecuencia: 4,8 MHz
+    Parecido a: IBM PC o XT (4,77 MHz)
+
+Es un programa aparte (`MHZ.COM`, 1.426 octetos, en los cuatro disquetes del
+sistema), con `cpu 8086` de verdad: corre en un 8088 a 4,77 MHz. Las
+instrucciones de 386 y de Pentium que lleva (CPUID, RDTSC) solo se ejecutan
+después de saber que el procesador las tiene.
+
+- **El procesador**, con las pruebas de «Cómo reconoce el procesador» y una
+  más: la cola de instrucciones. El 8088, el V20 y el 80188 (bus de 8 bits)
+  tienen 4 octetos; el 8086, el V30 y el 80186, 6. MHZ escribe en el código
+  que viene justo detrás de la instrucción que escribe: con la cola de 6 eso
+  ya estaba leído y no se nota; con la de 4, sí. En un 486 con CPUID, la
+  familia (5 o más: Pentium) y si tiene TSC.
+- **La frecuencia**, con el canal 2 del temporizador (8253/8254, a
+  1.193.182 Hz en todos los PC; el canal 0, el del reloj, no se toca): lo que
+  tarda un bucle de `AAM`, que no lee ni escribe la memoria y dura siempre lo
+  mismo en cada procesador:
+
+  | Procesador | Ciclos de `AAM` | Tope creíble |
+  |---|---|---|
+  | 8088, 8086 | 83 | 20 MHz |
+  | NEC V20, V30 | 15 | 20 MHz |
+  | 80188, 80186 | 19 | 30 MHz |
+  | 80286 | 16 | 30 MHz |
+  | 80386 | 17 | 50 MHz |
+  | 80486 | 15 | 150 MHz |
+  | Pentium o posterior | (TSC) | sin tope |
+
+  Se mide cada vuelta con 64 `AAM` y con 32, y se restan: lo del bucle se va
+  y quedan 32 `AAM` justas por vuelta. Como `AAM` no usa el bus (el código ya
+  está en la cola), el refresco de la memoria del PC, que se lo roba a ratos,
+  no la retrasa. Las vueltas se doblan (1, 2, 4... hasta 32768) hasta que la
+  medida pasa de 16384 ticks (unos 14 ms); con las interrupciones cerradas
+  mientras se mide. Con TSC (Pentium, y los 486 que lo tienen), se cuentan los
+  ciclos con `RDTSC` durante la misma medida.
+- **Parecido a**: 8088/8086/V20/V30 por debajo de 6 MHz, «IBM PC o XT
+  (4,77 MHz)»; por encima, «XT turbo (8-10 MHz)»; 80186, «PC con 80186
+  (Tandy 2000, 8 MHz)»; 286 hasta 12,5 MHz, «IBM AT (6-12 MHz)», y más, «AT
+  rápido (16-25 MHz)»; «PC 386 (16-40 MHz)», «PC 486 (25-100 MHz)» y
+  «Pentium o posterior».
+- **En un emulador** (el v86 de la web, QEMU) la cifra no es la de un equipo
+  de verdad. Si sale por debajo de 1 MHz o por encima del tope de ese
+  procesador, dice «Parecido a: emulado o muy rápido»; si ni se puede
+  calcular (no llega a medir 1,7 ms con 32768 vueltas, o pasa de 6553 MHz),
+  «Frecuencia: no se puede medir bien (emulado o muy rápido)». Nunca divide
+  por cero ni se queda dando vueltas.
+
+La prueba (`prueba/partes_mhz.sh`) usa QEMU, que no emula nada anterior al
+486: comprueba el 486 y el Pentium, y la cuenta, con `-icount` (cada
+instrucción, un tiempo fijo del reloj de QEMU: con `shift=7`, 7,8125 millones
+por segundo, y un 486 con `AAM` de 15 ciclos sale a 117,2 MHz justos; con el
+TSC de QEMU, 1000 MHz). El 8088, el V20 o el 80186 están sin probar en un
+emulador que los imite ciclo a ciclo (en el VPS no hay 86Box, PCem ni MAME):
+falta probarlo en un PC de verdad o en PCjs.
 
 ### REVISAR (CHKDSK)
 
@@ -1111,6 +1183,7 @@ unos 55 minutos;
 | `h8086/ordenes/editar.asm` | EDITAR, el editor de texto |
 | `h8086/ordenes/teclado.asm` | TECLADO, el teclado español (residente) |
 | `h8086/ordenes/discoram.asm` | DISCORAM.SYS, el disco en memoria (controlador de bloque) |
+| `h8086/ordenes/mhz.asm`, `prueba/partes_mhz.sh` | MHZ, el procesador y su frecuencia, y su prueba |
 | `h8086/prueba/hola.asm` | un programa .COM de prueba |
 | `h8086/prueba/arch.asm` | la prueba de la interfaz de archivos, en doce pasos |
 | `h8086/prueba/exe.asm` | un .EXE hecho a mano: reubicación, memoria y lanzar otro programa |
@@ -1147,3 +1220,5 @@ Cada prueba usa solo lo que ya se sabe que el procesador tiene:
    bits 12 a 14 de las banderas; en un 386, sí.
 4. Ya en un 386 (y solo entonces, con sus instrucciones): el 486 deja cambiar
    el bit AC de las banderas de 32 bits.
+5. Solo en MHZ: la cola de instrucciones (4 octetos en 8088, V20 y 80188; 6
+   en 8086, V30 y 80186) y, en un 486 con CPUID, la familia (ver «MHZ»).
