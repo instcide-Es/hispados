@@ -296,7 +296,9 @@ static void escribe_2(libro *l, hoja *h, bufer *b, int primera)
 			buf_txt(b, "f\t");
 			esc(b, w.d ? (char *)w.d : "");
 			buf_suelta(&w);
-		} else
+		} else if (x->marca & CM_MATRIZ)
+			buf_txt(b, "v\t");	/* ([Oficina 64] lo pone la fórmula de su matriz) */
+		else
 			switch (x->v.t) {
 			case V_NUM:
 				num_a_texto_c(x->v.n, t, sizeof t);

@@ -13,6 +13,7 @@
 #include "grafico.h"
 #include "pintor.h"
 #include "operar.h"
+#include "calculo.h"
 #include "letras.h"
 
 #define BORDE 3			/* lo que coge el ratón alrededor de un borde */
@@ -790,6 +791,17 @@ void vs_pinta(lienzo *l)
 			lz_rect(l, ax + aan - 3, ay + aal - 3, 6, 6, MARCA);
 		}
 		lz_sin_recorte(l);
+	}
+	/* [Oficina 64] la matriz que se desborda de la celda activa: un marco
+	 * fino de trazos (es de una fórmula: se ve, no se escribe) */
+	{
+		rango r;
+
+		if (C.grafico < 0 && calc_desborde(h, h->cur_f, h->cur_c, &r) && rect_rango(r, &x, &y, &an, &al)) {
+			lz_recorte(l, C.g.cx, C.g.cy, C.g.can, C.g.cal);
+			marco_trazos(l, x, y, an, al, MARCA, 0);
+			lz_sin_recorte(l);
+		}
 	}
 	/* lo que se rellena arrastrando, o adonde se mueve */
 	if ((C.arrastra == AR_RELLENO || C.arrastra == AR_MOVER) && rect_rango(C.arr_r, &x, &y, &an, &al)) {

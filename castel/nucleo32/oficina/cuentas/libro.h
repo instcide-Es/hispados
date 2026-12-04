@@ -24,7 +24,10 @@
 
 /* ---- los valores ---- */
 enum { V_VACIO, V_NUM, V_TXT, V_LOG, V_ERR, V_REF };
-enum { ER_NADA, ER_NULO, ER_DIV0, ER_VALOR, ER_REF, ER_NOMBRE, ER_NUM, ER_NA, ER_CIRC, ER_N };
+enum { ER_NADA, ER_NULO, ER_DIV0, ER_VALOR, ER_REF, ER_NOMBRE, ER_NUM, ER_NA, ER_CIRC,
+       ER_DESB,		/* #¡DESBORDAMIENTO! (#SPILL!): la matriz choca con algo escrito */
+       ER_CALC,		/* #¡CALC! (#CALC!): FILTRAR no deja nada */
+       ER_N };
 typedef struct {
 	u8 t;			/* V_VACIO, V_NUM, V_TXT, V_LOG, V_ERR */
 	u8 e;			/* (V_ERR) ER_* */
@@ -138,6 +141,20 @@ typedef struct {
 	char encabezado[128], pie[128];	/* &P la página, &N cuántas, &A la hoja, &F el archivo, &D la fecha */
 } pagina;
 
+/* ---- las matrices que se desbordan (FILTRAR, ORDENAR, UNICOS): la
+ * fórmula está en (f, c) y su resultado ocupa las celdas de al lado, que
+ * llevan CM_MATRIZ (se ven; no se escriben: son de la fórmula). calculo.c
+ * las pone y las quita ---- */
+typedef struct {
+	u32 f;
+	u16 c;
+	u8 tapada;		/* choca con algo escrito: la fórmula da #¡DESBORDAMIENTO! */
+	u8 pendiente;		/* (calculo.c) hay que ponerla en la hoja */
+	u32 nf, nc;		/* lo que mide (0: ya no se desborda) */
+	u32 pf, pc;		/* lo que está puesto en la hoja (0: nada) */
+	valor *val;		/* (pendiente) lo que se pone: nf x nc, por filas */
+} desborde;
+
 /* ---- una hoja ---- */
 typedef struct celda celda;
 struct formula;
@@ -188,10 +205,13 @@ typedef struct hoja {
 	u8 sin_rejilla;		/* no se ven las líneas de división */
 	u8 oculta;
 	void *dep;		/* (calculo.c) las dependencias de rangos, por columnas */
+	desborde *desb;		/* (calculo.c) las matrices que se desbordan */
+	u32 n_desb;
 } hoja;
 
 /* ---- una celda ---- */
-enum { CM_SUCIA = 1, CM_CALCULANDO = 2, CM_VOLATIL = 4, CM_EN_COLA = 8 };
+enum { CM_SUCIA = 1, CM_CALCULANDO = 2, CM_VOLATIL = 4, CM_EN_COLA = 8,
+       CM_MATRIZ = 16 };	/* (sin fórmula) es de la matriz que se desborda de otra celda */
 struct celda {
 	u32 clave;		/* fila << 8 | columna */
 	u16 estilo;

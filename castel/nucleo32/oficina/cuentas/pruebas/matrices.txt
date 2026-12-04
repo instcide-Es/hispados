@@ -1,0 +1,291 @@
+# matrices.txt - Cuentas (la Oficina 64): las matrices que se desbordan
+# (FILTRAR, ORDENAR, UNICOS) con CUENTAS --guion: lo que dan, lo que se
+# desborda y lo que choca (#¡DESBORDAMIENTO!), el recálculo, deshacer, meter
+# y quitar filas, copiar la hoja, mover la fórmula, .HOJ, .XLSX y .ODS de ida
+# y vuelta. Lo lee pruebas_cuentas64.sh (en una carpeta de trabajo: guarda ahí).
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+# ---- FILTRAR, ORDENAR, UNICOS ----
+pon A1 Nombre
+pon B1 Cuota
+pon A2 Ana
+pon B2 30
+pon A3 Luis
+pon B3 15
+pon A4 Marta
+pon B4 45
+pon A5 ana
+pon B5 30
+pon D2 =FILTRAR(A2:B5;B2:B5>20)
+txt D2 Ana
+num E2 30
+txt D3 Marta
+num E3 45
+txt D4 ana
+vacia D5
+pon B3 50
+txt D3 Luis
+txt D5 ana
+num E5 30
+pon B3 1
+vacia D5
+pon G2 =ORDENAR(A2:B5;2;-1)
+txt G2 Marta
+num H2 45
+num H5 1
+txt G5 Luis
+pon J2 =UNICOS(A2:A5)
+txt J2 Ana
+txt J3 Luis
+txt J4 Marta
+vacia J5
+pon P3 hola
+pon P2 =UNICOS(A2:A5)
+err P2 #¡DESBORDAMIENTO!
+vacia P4
+matriz P4 no
+pon P3 
+txt P2 Ana
+txt P3 Luis
+txt P4 Marta
+matriz P4 P2:P4
+pon P1 =FILTRAR(A2:A5;B2:B5>0)
+err P1 #¡DESBORDAMIENTO!
+txt P2 Ana
+pon P2 
+txt P3 Marta
+txt P1 Ana
+txt P4 ana
+pon P1 
+vacia P4
+pon K1 =SUMA(FILTRAR(B2:B5;A2:A5="ana"))
+num K1 60
+pon K2 =CONTARA(UNICOS(A2:A5))
+num K2 3
+pon K3 =FILTRAR(A2:A5;B2:B5>100)
+err K3 #¡CALC!
+pon K4 =FILTRAR(A2:A5;B2:B5>100;"nada")
+txt K4 nada
+pon L2 =ORDENAR(UNICOS(A2:A5))
+txt L2 Ana
+txt L3 Luis
+txt L4 Marta
+pon M2 =FILTRAR(A2:A5;(B2:B5>10)*(B2:B5<40))
+txt M2 Ana
+txt M3 ana
+vacia M4
+pon M8 =UNICOS(B2:B5;;VERDADERO)
+num M8 1
+num M9 45
+vacia M10
+deshaz
+vacia M8
+rehaz
+num M8 1
+nopon E3 99
+matriz E3 D2:E4
+matriz G2 G2:H5
+matriz A1 no
+insfila 1
+txt D3 Ana
+txt D4 Marta
+matriz E4 D3:E5
+num K3 3
+borfila 1
+txt D2 Ana
+matriz E3 D2:E4
+copiahoja Hoja1
+txt D2 Ana
+txt D3 Marta
+num K2 3
+matriz E3 D2:E4
+guarda m1.hoj
+abre m1.hoj
+txt D2 Ana
+txt D3 Marta
+txt G2 Marta
+num K2 3
+matriz E3 D2:E4
+pon B4 5
+txt D3 ana
+vacia D4
+
+# ---- más: por columnas, varias claves, errores, en inglés, columnas enteras ----
+hoja Dos
+pon A1 3
+pon A2 1
+pon A3 2
+pon B1 c
+pon B2 a
+pon B3 b
+pon D1 =ORDENAR(A1:B3)
+num D1 1
+txt E1 a
+num D3 3
+pon G1 =D2*10
+num G1 20
+pon A3 0
+num G1 10
+num D1 0
+pon H1 =ORDENAR(A1:B3;2;-1)
+txt I1 c
+num H3 1
+# por columnas
+pon A5 3
+pon B5 1
+pon C5 2
+pon A6 x
+pon B6 y
+pon C6 z
+pon A8 =ORDENAR(A5:C6;1;1;VERDADERO)
+num A8 1
+num B8 2
+num C8 3
+txt A9 y
+txt C9 x
+pon A11 =FILTRAR(A5:C6;A5:C5>1)
+num A11 3
+num B11 2
+txt B12 z
+vacia C11
+# varias claves
+pon K1 b
+pon L1 2
+pon K2 a
+pon L2 9
+pon K3 b
+pon L3 1
+pon K4 a
+pon L4 3
+pon N1 =ORDENAR(K1:L4;M10:M11)
+err N1 #¡VALOR!
+pon M10 1
+pon M11 2
+txt N1 a
+num O1 3
+num O2 9
+num O3 1
+num O4 2
+pon M11 -2
+err N1 #¡VALOR!
+pon M11 2
+pon M12 1
+pon M13 -1
+pon N1 =ORDENAR(K1:L4;M10:M11;M12:M13)
+num O1 9
+num O2 3
+num O3 2
+num O4 1
+# errores
+pon Q1 =FILTRAR(A1:A3;B1:B2="a")
+err Q1 #¡VALOR!
+pon Q2 =FILTRAR(A1:A3;B1:B3)
+err Q2 #¡VALOR!
+pon Q3 =ORDENAR(A1:B3;3)
+err Q3 #¡VALOR!
+pon Q4 =UNICOS(K1:K4;;VERDADERO)
+err Q4 #¡CALC!
+pon Q5 =UNICOS(L1:L4;;VERDADERO)
+num Q8 3
+pon Q9 =UNICOS(K1:L4)
+txt Q9 b
+num R12 3
+num R11 1
+vacia Q13
+pon V1 =TIPO.DE.ERROR(Q1)
+num V1 3
+pon R1 =FILTRAR(A1:A3;A1:A3>100)
+pon R2 =TIPO.DE.ERROR(R1)
+num R2 14
+# en inglés
+loc en
+pon S1 =SORT(A1:A3,1,-1)
+num S1 3
+num S3 0
+pon S5 =UNIQUE(B1:B3)
+txt S5 c
+form S1 =SORT(A1:A3,1,-1)
+loc es
+form S1 =ORDENAR(A1:A3;1;-1)
+# columna entera
+pon Z3 5
+pon Z5 1
+pon Z6 3
+pon U1 =ORDENAR(Z:Z)
+num U1 1
+num U2 3
+num U3 5
+num U4 0
+matriz U2 U1:U13
+# deshacer una fórmula que se desborda
+pon W1 =UNICOS(B1:B3)
+txt W3 b
+deshaz
+vacia W1
+vacia W3
+rehaz
+txt W3 b
+# mover la fórmula (cortar y pegar)
+corta W1
+pega X5
+txt X5 c
+txt X7 b
+vacia W3
+matriz X6 X5:X7
+# ordenar los datos
+ordena A1:B3 B desc
+
+# ---- .XLSX y .ODS de ida y vuelta ----
+hoja Tres
+pon A1 Nombre
+pon B1 Cuota
+pon A2 Ana
+pon B2 30
+pon A3 Luis
+pon B3 15
+pon A4 Marta
+pon B4 45
+pon A5 ana
+pon B5 30
+pon D2 =FILTRAR(A2:B5;B2:B5>20)
+pon G2 =ORDENAR(A2:B5;2;-1)
+pon J2 =UNICOS(A2:A5)
+pon K1 =SUMA(FILTRAR(B2:B5;A2:A5="ana"))
+pon K2 =D3&"!"
+txt K2 Marta!
+pon P3 x
+pon P2 =UNICOS(A2:A5)
+guarda m.xlsx
+guarda m.ods
+abre m.xlsx
+txt D2 Ana
+txt D3 Marta
+num E4 30
+matriz E4 D2:E4
+txt G2 Marta
+num H5 15
+matriz H5 G2:H5
+txt J4 Marta
+num K1 60
+txt K2 Marta!
+err P2 #¡DESBORDAMIENTO!
+form D2 =FILTRAR(A2:B5;B2:B5>20)
+form G2 =ORDENAR(A2:B5;2;-1)
+form J2 =UNICOS(A2:A5)
+pon B3 99
+txt D3 Luis
+txt K2 Luis!
+abre m.ods
+txt D2 Ana
+txt D3 Marta
+num E4 30
+matriz E4 D2:E4
+txt G2 Marta
+num H5 15
+txt J4 Marta
+num K1 60
+err P2 #¡DESBORDAMIENTO!
+form D2 =FILTRAR(A2:B5;B2:B5>20)
+form G2 =ORDENAR(A2:B5;2;-1)
+pon P3 
+txt P4 Marta

@@ -30,6 +30,12 @@ u32 calc_todo(libro *l);
 /* el valor de una fórmula suelta, como si estuviera en (f, c) de h (la del
  * formato condicional, un nombre...): en *res (hay que soltarlo) */
 void calc_evalua(libro *l, hoja *h, u32 f, u32 c, const formula *fm, valor *res);
+/* las matrices que se desbordan (FILTRAR, ORDENAR, UNICOS): ¿es (f, c) una
+ * celda de la matriz de otra (no la de la fórmula)? En *rf, *rc, la de la
+ * fórmula */
+int calc_raiz_de(const hoja *h, u32 f, u32 c, u32 *rf, u32 *rc);
+/* el rango que ocupa la matriz que tiene a (f, c) (la de la fórmula también) */
+int calc_desborde(const hoja *h, u32 f, u32 c, rango *r);
 /* lo que tardó el último cálculo (en tics) y cuántas */
 extern u32 calc_ultimas, calc_tics;
 

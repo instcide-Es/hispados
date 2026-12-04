@@ -18,6 +18,7 @@
 #include <string.h>
 #include "archivo.h"
 #include "formula.h"
+#include "calculo.h"
 #include "numeros.h"
 #include "zip.h"
 #include "xml.h"
@@ -579,6 +580,8 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 	int np = 0;
 	u32 f = 0, c = 0;
 	libro *l = L->l;
+	rango salta[64];	/* [Oficina 64] las matrices que se desbordan: sus valores, no (los pone la fórmula) */
+	u32 n_salta = 0;
 
 	/* las columnas (también las de dentro de table:table-header-columns / table:table-columns) */
 	k = xml_primero(t);
@@ -689,6 +692,16 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 					continue;
 				}
 				for (j = 0; j < nc && c < CU_COLS; j++, c++) {
+					u32 q;
+
+					for (q = 0; q < n_salta && !fo; q++)
+						if (rg_dentro(salta[q], f, c) && !(f == salta[q].f0 && c == salta[q].c0))
+							break;
+					if (con && q < n_salta && !fo) {
+						if (est)
+							lib_pon_estilo(l, h, f, c, est);
+						continue;
+					}
 					if (con) {
 						formula *fm = NULL;
 
@@ -697,6 +710,15 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 							u32 d;
 
 							fm = fm_lee(l, h, fo, largo(fo), &CU_ODS, e, sizeof e, &d);
+						}
+						/* (COM.MICROSOFT.FILTER, SORT y UNIQUE de LibreOffice: la
+						 * matriz con table:number-matrix-...-spanned) */
+						if (fm && n_salta < 64 && fm_con_matriz(fm)) {
+							double mc = num_atr(cel, "table:number-matrix-columns-spanned", 1), mf = num_atr(cel, "table:number-matrix-rows-spanned", 1);
+
+							if ((mc > 1 || mf > 1) && mc < CU_COLS && mf < CU_FILAS)
+								salta[n_salta++] = cu_rango(f, c, f + (u32)mf - 1 < CU_FILAS ? f + (u32)mf - 1 : CU_FILAS - 1,
+											  c + (u32)mc - 1 < CU_COLS ? c + (u32)mc - 1 : CU_COLS - 1);
 						}
 						if (fm && fm->n == 1 && fm->t[0].t == T_ERR) {
 							/* (un error escrito: «of:=#DIV/0!») */
@@ -1514,6 +1536,14 @@ static void escribe_tabla(libro *l, hoja *h, bufer *b, u32 *n_co, u32 *n_ro, buf
 					buf_xml(b, w.d ? (char *)w.d : "", w.n ? w.n - 1 : 0);
 					buf_txt(b, "\"");
 					buf_suelta(&w);
+					/* [Oficina 64] una matriz que se desborda, como LibreOffice */
+					if (fm_con_matriz(x->f)) {
+						rango g;
+
+						if (!calc_desborde(h, f, c, &g))
+							g = cu_rango(f, c, f, c);
+						buf_fmt(b, " table:number-matrix-columns-spanned=\"%u\" table:number-matrix-rows-spanned=\"%u\"", (u32)g.c1 - g.c0 + 1, g.f1 - g.f0 + 1);
+					}
 				} else if (x && x->v.t == V_ERR) {
 					buf_fmt(b, " table:formula=\"of:=%s\"", cu_error_texto(x->v.e == ER_CIRC ? ER_VALOR : x->v.e, 1));
 				}

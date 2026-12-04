@@ -6,6 +6,8 @@
  *   hoja NOMBRE              a esa hoja (si no está, una nueva)
  *   loc es|en                cómo se escribe (es: «1,5» y «;»; en: «1.5» y «,», en inglés)
  *   pon A1 TEXTO             lo que se teclea en A1
+ *   nopon A1 TEXTO           no se puede escribir en A1 (es de una matriz que se desborda)
+ *   matriz A1 B2:C5|no       A1 es de la matriz que se desborda en B2:C5 (o de ninguna)
  *   num A1 3.25              A1 vale ese número (con 1e-9 de margen)
  *   txt A1 TEXTO             A1 es ese texto
  *   log A1 1|0               A1 es VERDADERO o FALSO
@@ -577,6 +579,45 @@ int cuentas_guion(const char *ruta)
 			char err[300];
 
 			op_entrada(l, h, f, c, q, err, sizeof err);
+			continue;
+		}
+		if (iguales(o, "nopon")) {
+			char err[300];
+
+			if (!op_entrada(l, h, f, c, q, err, sizeof err))
+				falla("nopon", q, "que no se pudiera escribir");
+			else
+				bien++;
+			continue;
+		}
+		if (iguales(o, "matriz")) {
+			/* [Oficina 64] matriz A1 B2:C5: A1 es de la matriz que ocupa B2:C5
+			 * (o «matriz A1 no»: A1 no es de ninguna) */
+			rango r, d;
+			char t1[32], t2[32];
+
+			if (iguales(q, "no")) {
+				if (calc_desborde(h, f, c, &d)) {
+					cu_rango_texto(d, t1);
+					falla(p, t1, "no");
+				} else
+					bien++;
+				continue;
+			}
+			if (!cu_lee_rango(q, &r, NULL)) {
+				falla(o, q, "un rango");
+				continue;
+			}
+			if (!calc_desborde(h, f, c, &d)) {
+				falla(p, "no", q);
+				continue;
+			}
+			cu_rango_texto(d, t1);
+			cu_rango_texto(r, t2);
+			if (iguales(t1, t2))
+				bien++;
+			else
+				falla(p, t1, t2);
 			continue;
 		}
 		if (iguales(o, "pon")) {

@@ -19,6 +19,7 @@
 #include <string.h>
 #include "archivo.h"
 #include "formula.h"
+#include "calculo.h"
 #include "numeros.h"
 #include "zip.h"
 #include "xml.h"
@@ -572,6 +573,8 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 	compartida *cp = NULL;
 	u32 n_cp = 0, i;
 	libro *l = L->l;
+	rango salta[64];	/* [Oficina 64] las matrices que se desbordan: sus valores, no (los pone la fórmula) */
+	u32 n_salta = 0;
 
 	if (!x)
 		return;
@@ -649,6 +652,14 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 			col = c + 1;
 			if (ff >= CU_FILAS || c >= CU_COLS)
 				continue;
+			for (i = 0; i < n_salta && !fo; i++)
+				if (rg_dentro(salta[i], ff, c) && !(ff == salta[i].f0 && c == salta[i].c0))
+					break;
+			if (i < n_salta && !fo) {
+				if (s < L->n_xf)
+					lib_pon_estilo(l, h, ff, c, L->xf[s]);
+				continue;
+			}
 			if (v)
 				xml_texto(v, &vb);
 			buf_c(&vb, 0);
@@ -690,6 +701,13 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 					fm = fm_lee(l, h, (char *)fb.d, fb.n - 1, &CU_ARCHIVO, e, sizeof e, &d);
 				buf_suelta(&fb);
 				if (fm) {
+					rango g;
+					const char *fin2;
+
+					/* (FILTER, SORT, UNIQUE: «<f t="array" ref="D2:E4">», como Excel 365) */
+					if (ft && iguales(ft, "array") && xml_atr(fo, "ref") && n_salta < 64 && fm_con_matriz(fm) &&
+					    cu_lee_rango(xml_atr(fo, "ref"), &g, &fin2) && (g.f0 != g.f1 || g.c0 != g.c1))
+						salta[n_salta++] = g;
 					lib_pon_formula(l, h, ff, c, fm);
 					puesto = 1;
 				}
@@ -1420,7 +1438,7 @@ static void pon_formula(libro *l, hoja *h, const formula *fm, bufer *b)
 		return;
 	}
 	{
-		static const char *const nuevas[] = { "DAYS(", "IFNA(", "XLOOKUP(", "TEXTJOIN(", "MAXIFS(", "MINIFS(", NULL };
+		static const char *const nuevas[] = { "DAYS(", "IFNA(", "XLOOKUP(", "TEXTJOIN(", "MAXIFS(", "MINIFS(", "UNIQUE(", "FILTER(", "SORT(", NULL };
 		const char *s = (const char *)w.d;
 
 		for (i = 0; s[i];) {
@@ -1429,6 +1447,9 @@ static void pon_formula(libro *l, hoja *h, const formula *fm, bufer *b)
 			for (k = 0; nuevas[k]; k++)
 				if (empieza(s + i, nuevas[k]) && (i == 0 || !((s[i - 1] >= 'A' && s[i - 1] <= 'Z') || s[i - 1] == '.' || s[i - 1] == '_'))) {
 					buf_txt(b, "_xlfn.");
+					/* (FILTER y SORT, además, con _xlws., como las guarda Excel) */
+					if (nuevas[k][0] == 'F' || nuevas[k][0] == 'S')
+						buf_txt(b, "_xlws.");
 					buf_txt(b, nuevas[k]);
 					i += largo(nuevas[k]);
 					puesta = 1;
@@ -1563,13 +1584,25 @@ static void escribe_hoja(libro *l, hoja *h, u32 indice, const u32 *xf, compartid
 			if (x->estilo && xf[x->estilo])
 				buf_fmt(b, " s=\"%u\"", xf[x->estilo]);
 			if (x->f) {
+				rango g;
+				int mat = fm_con_matriz(x->f);
+
 				if (x->v.t == V_TXT)
 					buf_txt(b, " t=\"str\"");
 				else if (x->v.t == V_LOG)
 					buf_txt(b, " t=\"b\"");
 				else if (x->v.t == V_ERR)
 					buf_txt(b, " t=\"e\"");
-				buf_txt(b, "><f>");
+				if (mat) {
+					/* [Oficina 64] una matriz que se desborda, como Excel 365 (y
+					 * sus celdas, con sus valores, detrás): cm, la de metadata.xml */
+					if (!calc_desborde(h, CU_FILA(k[i]), CU_COL(k[i]), &g))
+						g = cu_rango(CU_FILA(k[i]), CU_COL(k[i]), CU_FILA(k[i]), CU_COL(k[i]));
+					buf_txt(b, " cm=\"1\"><f t=\"array\" ref=\"");
+					pon_rango_x(b, g);
+					buf_txt(b, "\">");
+				} else
+					buf_txt(b, "><f>");
 				pon_formula(l, h, x->f, b);
 				buf_txt(b, "</f>");
 				switch (x->v.t) {
@@ -1782,6 +1815,7 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 	zip_escritor *z = zip_nuevo();
 	bufer b = { 0 };
 	u32 *xf = NULL, i, ncond = 0, dxf_base = 0, *dxf_de = NULL;
+	int matrices = 0;
 	const condicional **conds = NULL;
 	compartidos ss = { 0 };
 	int mal = 0;
@@ -1809,6 +1843,9 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 
 		for (j = 0; j < l->h[i]->n_cond; j++)
 			conds[ncond++] = &l->h[i]->cond[j];
+		for (j = 0; j < l->h[i]->n_cel; j++)
+			if (l->h[i]->cel[j].f && fm_con_matriz(l->h[i]->cel[j].f))
+				matrices = 1;
 	}
 #define METE(nombre) do { if (b.mal || zip_mete(z, nombre, b.d, b.n, 0)) mal = 1; b.n = 0; } while (0)
 	/* [Content_Types].xml */
@@ -1826,8 +1863,10 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 	buf_txt(&b, "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>"
 		    "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>"
 		    "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
-		    "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
-		    "</Types>");
+		    "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
+	if (matrices)
+		buf_txt(&b, "<Override PartName=\"/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\"/>");
+	buf_txt(&b, "</Types>");
 	METE("[Content_Types].xml");
 	buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
 		    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
@@ -1929,10 +1968,26 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 		buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet%u.xml\"/>", i + 1, i + 1);
 	buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>", l->n_h + 1);
 	buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>", l->n_h + 2);
+	if (matrices)
+		buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata\" Target=\"metadata.xml\"/>", l->n_h + 3);
 	buf_txt(&b, "</Relationships>");
 	METE("xl/_rels/workbook.xml.rels");
 	escribe_estilos(l, &b, xf, dxf_de, conds, ncond);
 	METE("xl/styles.xml");
+	if (matrices) {
+		/* [Oficina 64] las matrices que se desbordan: lo que dice cm="1" (una
+		 * matriz dinámica, no una de las de Ctrl+Mayús+Intro), como Excel 365 */
+		buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+			    "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" "
+			    "xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">"
+			    "<metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" "
+			    "pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" "
+			    "clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes>"
+			    "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst><ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\">"
+			    "<xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>"
+			    "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>");
+		METE("xl/metadata.xml");
+	}
 	for (i = 0; i < l->n_h && !mal; i++) {
 		char nom[64];
 		hoja *h = l->h[i];

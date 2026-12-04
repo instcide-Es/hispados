@@ -1219,7 +1219,8 @@ void fm_escribe(const libro *l, const formula *fm, const hoja *h, const cu_local
 			/* [Oficina 64] las de Excel 2016 y después, en OpenFormula, como
 			 * las escribe LibreOffice */
 			if (loc->ods && t->h < CU_N_FUNCIONES && (iguales(CU_FUNCIONES[t->h].en, "XLOOKUP") || iguales(CU_FUNCIONES[t->h].en, "TEXTJOIN") ||
-			    iguales(CU_FUNCIONES[t->h].en, "MAXIFS") || iguales(CU_FUNCIONES[t->h].en, "MINIFS")))
+			    iguales(CU_FUNCIONES[t->h].en, "MAXIFS") || iguales(CU_FUNCIONES[t->h].en, "MINIFS") ||
+			    iguales(CU_FUNCIONES[t->h].en, "FILTER") || iguales(CU_FUNCIONES[t->h].en, "SORT") || iguales(CU_FUNCIONES[t->h].en, "UNIQUE")))
 				buf_txt(&w, "COM.MICROSOFT.");
 			buf_txt(&w, nom);
 			buf_c(&w, '(');
