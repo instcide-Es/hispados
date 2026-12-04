@@ -401,7 +401,12 @@ fi
 if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${CD:-0}" = 1 ]; then
   D="$S/cd"; rm -rf "$D"; mkdir -p "$D/boot/grub" "$D/boot/prog"
   cp "$S/HISPA64.BIN" "$S/HISPA64.SIM" "$D/boot/"
-  cp "$S/grub.cfg" "$D/boot/grub/grub.cfg"
+  # [0.16] el GRUB de UEFI del CD (el de grub-mkrescue) carga los módulos de
+  # su disco, y no trae puestos los de la pantalla (los del disco van dentro
+  # de BOOTX64.EFI): sin efi_gop, «no suitable video mode found» y el núcleo
+  # sin /dev/fb0 (sin escritorio). Los del firmware, como en el disco (no
+  # all_video: video_bochs cambiaría de modo y no sería de 32 bits)
+  { printf 'if [ "$grub_platform" = efi ]; then insmod efi_gop; insmod efi_uga; fi\n'; cat "$S/grub.cfg"; } > "$D/boot/grub/grub.cfg"
   for f in $PROGS; do cp "$S/prog/$f" "$D/boot/prog/"; done
   grub-mkrescue -o "$S/hispa64-cd.iso" "$D" -- -volid HISPA64 > /dev/null 2>&1
   rm -rf "$D"
