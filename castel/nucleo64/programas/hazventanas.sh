@@ -178,6 +178,8 @@ for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 # notas y el Lector de PDF (accesorios/hazaccesorios.sh: ya sin lo de depurar;
 # y DEJAVU.TTF, la DejaVu Sans entera, si no estaba)
 if [ "${SIN_OFICINA:-0}" != 1 ]; then HECHOS="$HECHOS$("$AQUI/accesorios/hazaccesorios.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
+# [Oficina 64, tanda 3] PRESENTA, PUBLICA, DATOS y FACTURAS (oficina64/hazoficina64.sh)
+if [ "${SIN_OFICINA:-0}" != 1 ]; then HECHOS="$HECHOS$("$AQUI/oficina64/hazoficina64.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
 # [h64-termo] el Termómetro (TERMO) y su prueba sin ventana (MTERMO): termo/haztermo.sh
 if [ "${SIN_OFICINA:-0}" != 1 ]; then HECHOS="$HECHOS$("$AQUI/termo/haztermo.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
 echo "hechos: $HECHOS"
