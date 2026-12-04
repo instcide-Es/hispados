@@ -717,6 +717,26 @@ static void prueba_ble_informes(void)
  * dice HID, pero es un periférico de la clase de los mandos: se abren sus
  * canales HID igual, se queda conectado y sus informes van a BT.LOG, no al
  * núcleo */
+/* (auditoría 02/12/2026) un SDP con el descriptor HID de largo inflado: no se
+ * copia lo de detrás de sdp.b (antes, desc_n salía E0h con lo que hubiera) */
+static void prueba_sdp_inflado(void)
+{
+	struct aparato *a;
+
+	printf("== un mando cuyo SDP dice largos de más ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_mando_sdp(R_MANDO, 3);
+	mod_emparejable(R_MANDO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	bt_empareja(dir_de(R_MANDO));
+	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+	a = ap(R_MANDO);
+	mira(a && a->desc_n != 0xE0 && a->desc_n <= 66, "(auditoría) el descriptor HID con un largo de más que lo que hay: no se copia lo de detrás");
+	mod_mando_sdp(R_MANDO, 1);
+}
+
 static void prueba_mando(void)
 {
 	struct aparato *a;
@@ -920,6 +940,7 @@ int main(int argc, char **argv)
 	prueba_intel();
 	prueba_ble();
 	prueba_ble_informes();
+	prueba_sdp_inflado();
 	prueba_mando();
 	prueba_uart();
 	if (getenv("BT_FW_REAL"))

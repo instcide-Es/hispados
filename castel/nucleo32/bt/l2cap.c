@@ -305,11 +305,13 @@ static void sdp_acaba(struct aparato *a)
 	}
 	if (v) {
 		/* HIDDescriptorList: una lista de (clase 0x22, el descriptor) */
+		/* (auditoría 02/12/2026, BAJO) cada nivel, dentro del de fuera: con
+		 * un largo inflado se copiaban hasta 512 octetos de detrás de sdp.b */
 		l = elemento(v, n, &c, &d);
-		if (l >= 0 && c == 6) {
+		if (l >= 0 && c == 6 && (u32)d + (u32)l <= (u32)n) {
 			v += d, n = l;
 			l = elemento(v, n, &c, &d);
-			if (l >= 0 && c == 6) {
+			if (l >= 0 && c == 6 && (u32)d + (u32)l <= (u32)n) {
 				const u8 *q = v + d;
 				int m = l, cl, dl;
 				l = elemento(q, m, &cl, &dl);

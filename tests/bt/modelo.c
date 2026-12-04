@@ -396,7 +396,7 @@ static int registro(struct remoto *r, u8 *d)
 		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
 		return 2;
 	}
-	if (r->sdp_mal == 2) {
+	if (r->sdp_mal == 2 || r->sdp_mal == 3) {
 		/* (Bluetooth-4) un registro con un identificador de 32 bits (0A) por
 		 * delante, que no se deja recorrer, y luego 0001h (1124h) y 0206h */
 		static const u8 desc[] = {
@@ -414,6 +414,12 @@ static int registro(struct remoto *r, u8 *d)
 		for (k = 0; k < (int)sizeof desc; k++)
 			d[n++] = desc[k];
 		d[s4] = n - s4 - 1, d[s3] = n - s3 - 1, d[s2] = n - s2 - 1, d[s1] = n - s1 - 1;
+		if (r->sdp_mal == 3) {
+			/* (auditoría 02/12/2026) la lista de dentro y el descriptor dicen
+			 * más de lo que hay (F0h y E0h): no se tiene que copiar lo de detrás */
+			d[s4] = 0xF0;
+			d[s4 + 4] = 0xE0;
+		}
 		return n;
 	}
 	int n = 0, k, ini, ini2;
