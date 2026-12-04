@@ -37,12 +37,35 @@ vuelta, sin lo que cuesta dar la vuelta. `SHL reg,CL` tarda siempre lo mismo:
 | 8088, 8086 | 8 + 4·31 = 132 | manual de Intel |
 | NEC V20, V30 | 7 + 31 = 38 | manual de NEC |
 | 80188, 80186, 80286 | 5 + 31 = 36 | manuales de Intel |
-| 386, 486 | 3 | «aproximado»: son de 32 bits |
-| Pentium | 4 | |
+| 386 | `AAM`: 17 | (desde el 04/12/2026) |
+| 486 | `AAM`: 15 | |
+| Pentium (y los 486 con TSC) | lo que cuenta el TSC | |
 
 Son dos octetos que tardan mucho: la cola siempre está llena y el refresco de
 la memoria del XT no los retrasa. Se mide tres veces y vale la menor. Al
 acabar, el canal 0 vuelve al modo 3 de la BIOS.
+
+En el 386 y el 486 el `SHL` dura solo 3 ciclos y puede ir más deprisa de lo
+que se lee el código (un 386SX, o memoria con esperas): por eso, en ellos, los
+bucles se cambian al empezar por `AAM` (`D4 0A`, también dos octetos, que no
+toca la memoria y dura 17 y 15 ciclos), y la cifra ya no es «aproximada». Si
+el procesador tiene TSC (CPUID, función 1, bit 4 de EDX: todos los Pentium y
+algunos 486), se cuentan los ciclos con `RDTSC` durante el bucle largo, y no
+hace falta ninguna tabla. Esto viene de MHZ, una orden que se hizo aparte el
+04/12/2026 y no llegó a entrar: hacía lo mismo que VELOCIDA.
+
+**Emuladores.** Si los MHz salen por debajo de 1 o por encima de lo que puede
+dar ese procesador (con holgura: 20 MHz para 8088, 8086, V20 y V30; 30 para
+80186 y 286; 50 para el 386; 150 para el 486; el Pentium, sin tope), dice
+«MHz (emulado o muy rápido)». En el v86 de la web o en QEMU la cifra no es la
+de un equipo real.
+
+**La cuenta, comprobada.** Con `-icount shift=7`, QEMU hace cada instrucción
+en 128 ns de su reloj (7,8125 millones por segundo) y el temporizador va con
+ese reloj: el 486 sale a 7,8125 × 15 = **117,2 MHz** justos, y el Pentium,
+con el TSC de QEMU (1 GHz), a **1000 MHz** (999,9). Con `shift=3`, el 486
+sale a 1875 MHz y lo da por «emulado o muy rápido». Lo prueba
+`prueba/partes_velocidad.sh`.
 
 ## Las pruebas
 

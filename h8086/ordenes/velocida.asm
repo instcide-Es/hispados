@@ -266,6 +266,8 @@ cpu_reconoce:
         mov eax, 1
         cpuid
         cpu 386
+        and dl, 0x10                ; (el TSC: los MHz, con RDTSC)
+        mov [p_tsc], dl
         shr ax, 8
         and al, 0x0F
         cmp al, 5
@@ -459,11 +461,18 @@ lee_tiempo:
 
 ; =============================================================================
 ;  Los MHz: SHL AX,CL con CL = 31 tarda lo mismo siempre en cada procesador
-;  (8088/8086: 8+4n = 132 ciclos; NEC: 7+n = 38; 80186/80188 y 286: 5+n =
-;  36; 386 y 486: 3; Pentium: 4). Se cronometran dos bucles, uno con 16 y
-;  otro con 32 desplazamientos por vuelta: la diferencia son 16 por vuelta,
-;  sin lo que cuesta dar la vuelta. Son dos octetos que tardan mucho: la cola
-;  siempre está llena y el refresco de la memoria no los retrasa.
+;  de 16 bits (8088/8086: 8+4n = 132 ciclos; NEC: 7+n = 38; 80186/80188 y
+;  286: 5+n = 36). Se cronometran dos bucles, uno con 16 y otro con 32
+;  desplazamientos por vuelta: la diferencia son 16 por vuelta, sin lo que
+;  cuesta dar la vuelta. Son dos octetos que tardan mucho: la cola siempre
+;  está llena y el refresco de la memoria no los retrasa.
+;  En el 386 y el 486 el SHL dura solo 3 ciclos y puede ir más deprisa de lo
+;  que se lee el código (un 386SX, memoria con esperas): ahí los bucles se
+;  cambian por AAM (D4 0A, también dos octetos), que dura 17 ciclos en el 386
+;  y 15 en el 486. Y con TSC (Pentium, algunos 486) se cuentan los ciclos con
+;  RDTSC durante el bucle largo: ya no depende de ninguna tabla.
+;  Si la cifra sale por encima de lo que da ese procesador (mhz_tope) o por
+;  debajo de 1 MHz, es un emulador o algo muy rápido: [mhz_raro] = 1.
 ; =============================================================================
 mhz_mide:
         mov word [mhz10], 0
@@ -475,6 +484,20 @@ mhz_mide:
         mov [m_ciclos], ax
         or ax, ax
         jz .fin                     ; (no se sabe: no se mide)
+        cmp bl, P_386               ; de 32 bits: AAM en vez de SHL
+        jb .calibra0
+        mov ax, 0x0AD4
+        push es
+        push cs
+        pop es
+        mov di, mhz_corto.lazo
+        mov cx, 16
+        rep stosw
+        mov di, mhz_largo.lazo
+        mov cl, 32
+        rep stosw
+        pop es
+.calibra0:
         ; cuántas vueltas: se dobla hasta que el bucle largo pase de 16384
         ; tics (unos 14 ms)
         mov word [m_n], 1
@@ -488,6 +511,19 @@ mhz_mide:
         shl word [m_n], 1
         jmp .calibra
 .medida:
+        cmp byte [p_tsc], 0
+        je .tres
+        ; con TSC: una medida del bucle largo, con sus ciclos contados
+        mov cx, [m_n]
+        call mhz_largo
+        xor dx, dx
+        call i2f
+        mov [f_t1], ax
+        mov [f_t1+2], dx
+        mov ax, [m_tsc]
+        mov dx, [m_tsc+2]
+        jmp .ciclos
+.tres:
         ; tres veces cada uno, y el menor de cada
         mov word [m_a], 0xFFFF
         mov word [m_b], 0xFFFF
@@ -519,6 +555,7 @@ mhz_mide:
         mov cl, 4
         shl ax, cl
         mul word [m_n]
+.ciclos:
         call i2f
         mov [f_t2], ax
         mov [f_t2+2], dx
@@ -534,6 +571,23 @@ mhz_mide:
         call f2i_redondo
         mov [mhz10], ax
         mov [mhz10+2], dx
+        ; ¿creíble? Entre 1 MHz y el tope de ese procesador (0: sin tope)
+        mov byte [mhz_raro], 1
+        or dx, dx
+        jnz .fin
+        cmp ax, 10
+        jb .fin
+        mov bl, [p_tipo]
+        xor bh, bh
+        mov cx, ax
+        mov al, 100
+        mul byte [mhz_tope+bx]      ; en décimas de MHz
+        xchg ax, cx
+        jcxz .creible
+        cmp ax, cx
+        ja .fin
+.creible:
+        mov byte [mhz_raro], 0
 .fin:
         ret
 ; los dos bucles: CX vueltas -> AX tics
@@ -558,10 +612,24 @@ mhz_largo:
         cli
         call pit_lee
         mov [m_t0], ax
+        cmp byte [p_tsc], 0
+        je .lazo
+        cpu 586
+        rdtsc
+        mov [m_tsc], eax
+        cpu 8086
 .lazo:
         times 32 shl ax, cl
         dec bx
         jnz .lazo
+        cmp byte [p_tsc], 0
+        je .sin_tsc
+        cpu 586
+        rdtsc
+        sub eax, [m_tsc]
+        mov [m_tsc], eax
+        cpu 8086
+.sin_tsc:
         call pit_lee
         sti
         neg ax
@@ -1706,9 +1774,9 @@ pinta_mhz:
         mov di, numero
         call pon_dec1
         mov si, m_mhz
-        cmp byte [p_tipo], P_386
-        jb .medido
-        mov si, m_mhz_aprox
+        cmp byte [mhz_raro], 0
+        je .medido
+        mov si, m_mhz_emul
 .medido:
         call copia
         mov si, numero
@@ -2466,7 +2534,12 @@ nl:
 ;  Los datos
 ; =============================================================================
 ; los ciclos de SHL AX,CL con CL = 31, de cada procesador (0: no se mide)
-ciclos_shl  db 132, 132, 38, 38, 36, 36, 36, 3, 3, 4
+; los ciclos de una instrucción de los bucles de los MHz: SHL AX,CL (CL=31)
+; en los de 16 bits; AAM en el 386 (17), el 486 (15) y un Pentium sin TSC (18)
+ciclos_shl  db 132, 132, 38, 38, 36, 36, 36, 17, 15, 18
+; lo más que da cada procesador, en decenas de MHz y con holgura (8088/8086 y
+; NEC, 20; 80186 y 286, 30; 386, 50; 486, 150; Pentium o más, sin tope)
+mhz_tope    db 2, 2, 2, 2, 3, 3, 3, 5, 15, 0
 
 ; las referencias: lo que da un IBM PC-XT (8088 a 4,77 MHz, sin
 ; coprocesador), en vueltas por segundo y en octetos por segundo (cómo se han
@@ -2546,7 +2619,7 @@ m_bios      db "BIOS del ", 0
 m_video     db "Vídeo ", 0
 m_con_s     db " (sin usar: /S)", 0
 m_mhz       db " MHz, medidos con el temporizador", 0
-m_mhz_aprox db " MHz (de 32 bits: aproximado)", 0
+m_mhz_emul  db " MHz (emulado o muy rápido)", 0
 m_mhz_no    db "no se puede medir en este procesador", 0
 m_comparado db "Comparado con un IBM PC-XT (8088 a 4,77 MHz) = 1,00", 0
 m_veces     db "veces", 0
@@ -2588,6 +2661,7 @@ mc_fpu      db "Copro:$"
 mc_sueltas  db "Sueltas:$"
 m_nl        db 13, 10, "$"
 m_ayuda     db "VELOCIDA: la velocidad real del equipo (Hispa-8086).", 13, 10
+            db "Dice qué procesador hay (8088 a Pentium) y a cuántos MHz va.", 13, 10
             db "  VELOCIDA      mide el procesador, el reloj, la memoria, el", 13, 10
             db "                vídeo y el disco, y lo compara con un IBM PC-XT", 13, 10
             db "  VELOCIDA /L   y lo añade al final de VELOCIDA.TXT", 13, 10
@@ -2654,6 +2728,9 @@ fa_m        resw 1
 fb_m        resw 1
 fa_e2       resw 1
 mhz10       resd 1
+mhz_raro    resb 1
+p_tsc       resb 1
+m_tsc       resd 1
 t_ult       resd 1
 crudo_i     resw 1
 crudo       resd 10

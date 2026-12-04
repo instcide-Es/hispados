@@ -37,7 +37,7 @@ if espera v1 "VELOCIDA /L lo guarda en VELOCIDA.TXT." 90; then ok "VELOCIDA acab
 esta v1 "VELOCIDAD 1.0 · Hispa-8086 · la velocidad real de este equipo" ""
 esta v1 "Procesador     80486 (o compatible): de 32 bits" "el procesador: "
 esta v1 "Coprocesador   dentro del procesador" "el coprocesador del 486: "
-if grep -qE "Reloj          [0-9]+,[0-9] MHz \(de 32 bits: aproximado\)" $T/v1.txt; then ok "los MHz, con una cifra decimal (en QEMU no son los de un 486 de verdad)"; else ko "no salen los MHz"; fi
+if grep -qE "Reloj          [0-9]+,[0-9] MHz(, medidos con el temporizador| \(emulado o muy rápido\))" $T/v1.txt; then ok "los MHz, con una cifra decimal (en QEMU no son los de un 486 de verdad: si pasan de 150, «emulado o muy rápido»)"; else ko "no salen los MHz"; fi
 esta v1 "Vídeo VGA" "el vídeo: "
 if grep -qE "Memoria        6[0-9][0-9] K" $T/v1.txt; then ok "la memoria (INT 12h)"; else ko "la memoria"; fi
 esta v1 "Comparado con un IBM PC-XT (8088 a 4,77 MHz) = 1,00" ""
@@ -118,5 +118,27 @@ arranca $T/a.img pentium
 escribe "limpiar"; escribe "velocida"
 espera v7 "VELOCIDA /L lo guarda en VELOCIDA.TXT." 90
 esta v7 "Procesador     Pentium o posterior: de 32 bits" "en un Pentium: "
+apaga
+
+# 7. los MHz, con la cuenta exacta: con «-icount shift=7» QEMU hace cada
+# instrucción en 128 ns de su reloj (7,8125 millones por segundo) y el
+# temporizador va con ese reloj. En el 486 los bucles de los MHz son de AAM
+# (15 ciclos): 7,8125 x 15 = 117,2 MHz. En el Pentium cuenta el TSC, que en
+# QEMU va a 1 GHz. Con «shift=3» (125 millones por segundo), el 486 sale a
+# 1875 MHz: no es de verdad, y lo dice
+QMAS="-icount shift=7" arranca $T/a.img 486
+escribe "limpiar"; escribe "velocida"
+espera v8 "VELOCIDA /L lo guarda en VELOCIDA.TXT." 120
+if grep -qE "Reloj          117,[123] MHz, medidos con el temporizador" $T/v8.txt; then ok "486 a 7,8125 MIPS, con AAM de 15 ciclos: 117,2 MHz"; else ko "los MHz del 486 con -icount: $(grep Reloj $T/v8.txt)"; fi
+apaga
+QMAS="-icount shift=7" arranca $T/a.img pentium
+escribe "limpiar"; escribe "velocida"
+espera v9 "VELOCIDA /L lo guarda en VELOCIDA.TXT." 120
+if grep -qE "Reloj          (999,[89]|1000,[012]) MHz, medidos con el temporizador" $T/v9.txt; then ok "Pentium: los MHz con el TSC (1 GHz en QEMU)"; else ko "los MHz del Pentium con TSC: $(grep Reloj $T/v9.txt)"; fi
+apaga
+QMAS="-icount shift=3" arranca $T/a.img 486
+escribe "limpiar"; escribe "velocida"
+espera v10 "VELOCIDA /L lo guarda en VELOCIDA.TXT." 120
+if grep -qE "Reloj          187[45],[0-9] MHz \(emulado o muy rápido\)" $T/v10.txt; then ok "un 486 a 1875 MHz no es de verdad: «emulado o muy rápido»"; else ko "486 a 125 MIPS: $(grep Reloj $T/v10.txt)"; fi
 apaga
 }

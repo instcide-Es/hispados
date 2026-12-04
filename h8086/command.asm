@@ -3491,7 +3491,7 @@ m_ayuda     db "Las órdenes de Hispa-8086 (entre paréntesis, el nombre clásic
             db "  REVISAR (CHKDSK)  ETIQUETA (LABEL)  ATRIBUTO (ATTRIB)", 10
             db "  ARBOL (TREE)  XCOPIAR (XCOPY)  MAS (MORE)  ORDENAR (SORT)", 10
             db "  TECLADO (KEYB)  el teclado español     PASAR  archivos por el puerto serie", 10
-            db "  VELOCIDA [/L]          la velocidad real del equipo (/L: a VELOCIDA.TXT)", 10
+            db "  VELOCIDA [/L]          el procesador, sus MHz y su velocidad (/L: al .TXT)", 10
             db "Cualquier otra palabra: el programa (.COM, .EXE) o el lote (.BAT) de ese nombre.", 10, 0
 m_actualizar db "Los sistemas de la familia Hispa-DOS se actualizan entre sí:", 10
             db "  Hispa-8086  PC, XT y AT: 8086, 8088, V20, 80186 y 286", 10
