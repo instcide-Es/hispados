@@ -1610,7 +1610,7 @@ void dlg_ordenar(void)
 #define ID_GR_MUESTRA 169
 static grafico gr_trabajo;
 static int gr_indice;
-static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)";
+static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)|Áreas";
 
 static void lee_gr(grafico *g)
 {
@@ -1621,7 +1621,7 @@ static void lee_gr(grafico *g)
 	const char *p = val_de(ID_GR_RANGO);
 	u32 k = 0;
 
-	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : GR_DISPERSION);
+	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : t == 7 ? GR_AREAS : GR_DISPERSION);
 	g->apiladas = (u8)(t == 1 || t == 3);
 	{
 		const char *ex = strchr(p, '!');
@@ -1711,7 +1711,7 @@ void dlg_grafico(int i)
 		gr_trabajo.dx = gr_trabajo.dy = 0;
 	}
 	t = gr_trabajo.tipo == GR_COLUMNAS ? (gr_trabajo.apiladas ? 1 : 0) : gr_trabajo.tipo == GR_BARRAS ? (gr_trabajo.apiladas ? 3 : 2) :
-	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : 6;
+	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : gr_trabajo.tipo == GR_AREAS ? 7 : 6;
 	{
 		hoja *hd = lib_hoja_id(C.lib, gr_trabajo.hoja);
 		char r[32];

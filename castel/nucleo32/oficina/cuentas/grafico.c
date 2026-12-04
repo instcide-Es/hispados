@@ -655,6 +655,25 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 					p->raya(p, cxx, py1, cxx, py1 + 3 * esc, g1, TINTA);
 				}
 			pt_recorte(p, px0 - em, py0 - em, px1 - px0 + 2 * em, py1 - py0 + 2 * em);
+			/* [Oficina 64] las áreas: lo de debajo de cada línea, con su trama
+			 * y su color (como Excel: la primera, detrás) */
+			if (g->tipo == GR_AREAS && D.nc >= 2 && D.nc <= 62) {
+				double cero = py1 - ((a > 0 ? a : b < 0 ? b : 0) - a) / (b - a) * (py1 - py0), xy[128];
+
+				for (i = 0; i < D.ns; i++) {
+					int n = 0;
+
+					xy[n++] = px0 + 0.5 * largo_cat;
+					xy[n++] = cero;
+					for (j = 0; j < D.nc; j++) {
+						xy[n++] = px0 + (j + 0.5) * largo_cat;
+						xy[n++] = py1 - ((D.hay[i][j] ? D.v[i][j] : 0) - a) / (b - a) * (py1 - py0);
+					}
+					xy[n++] = px0 + (D.nc - 0.5) * largo_cat;
+					xy[n++] = cero;
+					pt_trama_pol(p, xy, n / 2, gr_trama_serie(i), gr_color_serie(i), TINTA_TRAMA);
+				}
+			}
 			for (i = 0; i < D.ns; i++) {
 				double ux = 0, uy = 0;
 				int hay_ant = 0;

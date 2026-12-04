@@ -175,5 +175,38 @@ if unzip -p "C:/DOCUMENT/nueva.docx" word/document.xml word/styles.xml 2> /dev/n
    && unzip -p "C:/DOCUMENT/nuevo.xlsx" xl/styles.xml 2> /dev/null | grep -q '<sz val="11"/><name val="Calibri"/>'; then
   ok "la letra de hoy: el documento nuevo de Pluma y el libro nuevo de Cuentas, en Calibri 11 (se ven con Carlito; Word y Excel, con la suya)"
 else ko "la letra de hoy: $(unzip -p "C:/DOCUMENT/nuevo.xlsx" xl/styles.xml 2> /dev/null | grep -o '<font>.\{0,60\}' | head -1)"; fi
+# ---- 11. Cuentas: el gráfico de áreas (ejemplos64/areas.guion), guardado y a PDF ----
+"$C" --guion "$AQUI/ejemplos64/areas.guion" > "$T/c11.txt" 2>&1
+"$C" --convierte "C:/DOCUMENT/areas.HOJ" "C:/DOCUMENT/areas.pdf" >> "$T/c11.txt" 2>&1
+NAR=0
+if pdftoppm -r 60 -png -f 1 -l 1 "C:/DOCUMENT/areas.pdf" "$T/areas" 2> /dev/null; then
+  NAR=$(python3 -I - "$T/areas-1.png" << 'PY'
+import sys, zlib, struct
+b = open(sys.argv[1], 'rb').read(); i = 8; w = h = 0; dat = b''
+while i < len(b):
+    n, t = struct.unpack('>I4s', b[i:i + 8]); c = b[i + 8:i + 8 + n]; i += 12 + n
+    if t == b'IHDR': w, h, bd, ct = struct.unpack('>IIBB', c[:10])
+    if t == b'IDAT': dat += c
+r = zlib.decompress(dat); bpp = 3; st = w * bpp; prev = bytearray(st); k = 0; azul = 0
+for y in range(h):
+    f = r[k]; k += 1; row = bytearray(r[k:k + st]); k += st
+    for x in range(st):
+        a = row[x - bpp] if x >= bpp else 0; up = prev[x]; c2 = prev[x - bpp] if x >= bpp else 0
+        if f == 1: row[x] = (row[x] + a) & 255
+        elif f == 2: row[x] = (row[x] + up) & 255
+        elif f == 3: row[x] = (row[x] + (a + up) // 2) & 255
+        elif f == 4:
+            p_ = a + up - c2; pa, pb, pc = abs(p_ - a), abs(p_ - up), abs(p_ - c2)
+            row[x] = (row[x] + (a if pa <= pb and pa <= pc else up if pb <= pc else c2)) & 255
+    prev = row
+    for x in range(0, st, 3):
+        if row[x + 2] > 150 and row[x] < 110: azul += 1
+print(azul)
+PY
+)
+fi
+if grep -q "== 1 bien, 0 mal" "$T/c11.txt" && [ "${NAR:-0}" -gt 1500 ] && [ -z "$(asan "$T/c11.txt")" ]; then
+  ok "Cuentas: el gráfico de áreas (dos series, con su trama), guardado en .HOJ y a PDF ($NAR puntos del área azul)"
+else ko "Cuentas: el gráfico de áreas: $(tail -2 "$T/c11.txt" | paste -sd '|'), área $NAR$(asan "$T/c11.txt")"; fi
 echo "== letras y oficina: $nok bien, $fail mal"
 [ $fail = 0 ]

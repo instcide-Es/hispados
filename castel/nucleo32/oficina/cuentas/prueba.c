@@ -30,7 +30,7 @@
  *                            color=FF0000 fondo=FFFF00 trama=6 ctrama=000000 alin=izq|centro|der
  *                            valin=arriba|centro|abajo ajustar borde=1 (todos) bizq= barr= bder= bab=
  *   ancho C 120 | alto 3 40 | combina A1:C1 | comenta A1 TEXTO | inmoviliza A2
- *   grafico columnas|barras|lineas|sectores|dispersion A1:C5 [filas] [titulo=...] [en=E2]
+ *   grafico columnas|barras|lineas|sectores|dispersion|areas A1:C5 [filas] [titulo=...] [en=E2]
  *   condicional A1:A9 mayor|menor|entre|igual 10 [20] simbolo=1 negrita fondo=FFC0C0
  *   area A1:D20 | salto 20 | horizontal
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -437,7 +437,7 @@ int cuentas_guion(const char *ruta)
 			continue;
 		}
 		if (iguales(o, "grafico")) {
-			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion" };
+			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas" };
 			char tp[32];
 			rango r;
 			grafico g;
@@ -450,7 +450,7 @@ int cuentas_guion(const char *ruta)
 			tp[kk] = 0;
 			while (*p == ' ')
 				p++;
-			for (kk = 0; kk < 5; kk++)
+			for (kk = 0; kk < 6; kk++)
 				if (iguales(tp, tipos[kk]))
 					t = (int)kk;
 			if (!cu_lee_rango(p, &r, &q)) {

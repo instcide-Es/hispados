@@ -98,7 +98,7 @@ typedef struct {
 } condicional;
 
 /* ---- los gráficos (grafico.c los pinta) ---- */
-enum { GR_COLUMNAS, GR_BARRAS, GR_LINEAS, GR_SECTORES, GR_DISPERSION, GR_N };
+enum { GR_COLUMNAS, GR_BARRAS, GR_LINEAS, GR_SECTORES, GR_DISPERSION, GR_AREAS /* [Oficina 64] */, GR_N };
 enum { LY_NADA, LY_DERECHA, LY_ABAJO };
 typedef struct {
 	u8 tipo;		/* GR_* */
