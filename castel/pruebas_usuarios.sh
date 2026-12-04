@@ -268,7 +268,7 @@ cp $X/s2.img $X/e.img
 saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $X/U2.TXT > $X/U3.TXT && mcopy -o -i $X/e.img $X/U3.TXT ::HISPA/USUARIOS.TXT
 CAPTURAS=$X ESCRIBE=1 SATA=$X/e.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla ctrl-alt-delete" ":tecla meta_l" ":pausa 1" ":captura ue1" ":escribe nopuede" ":tecla ret" ":pausa 5" ":captura ue2" \
-  ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "admin" ":pausa 2" ":captura ue5" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
+  ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "admin" ":pausa 2" ":captura ue5" ":tecla ctrl-alt-delete" ":pausa 2" ":captura ue7" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
   ":tecla meta_l-l" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secreta" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
   ":tecla esc" ":tecla meta_l-r" ":pausa 1" ":escribe usuarios" ":tecla ret" ":pausa 6" ":captura ue6" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
@@ -286,6 +286,12 @@ if python3 -I $AQUI/nucleo32/mira_iconos.py $S "usuario#1" 800 600 rejilla orden
 else ko "los iconos al entrar cada usuario:"; head -4 $X/mi.txt | sed 's/^/        /'; fi
 miracap "ADMIN en la Consola de Ana: la ventanita del núcleo pide SU contraseña (no un «Sí»)" ue5 \
   negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" texto 190 280 420 300 "Contraseña de Ana:" negrita 320 360 470 400 "Aceptar"
+# (MEDIO 304) Ctrl+Alt+Supr, la tecla segura: con la ventanita del núcleo, la
+# trae (no el Administrador de tareas: lo mira la última de la parte) y la
+# barra, oscura, dice que el sistema pide la contraseña
+miracap "(MEDIO 304) mientras el núcleo pide la contraseña: la barra de tareas, oscura, «El sistema pide la contraseña»; Ctrl+Alt+Supr deja la ventanita de verdad delante, con su aviso" ue7 \
+  negrita 200 560 600 600 "El sistema pide la contraseña" negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" \
+  texto 130 400 700 450 "Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema."
 mira "con la contraseña de Ana, ORDENES (en su Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
 miracap "tras cerrar la sesión, otra vez la pantalla de entrada" ue3 negrita 300 70 500 110 "Elija su usuario"
 miracap "y el menú Inicio saluda a quien ha entrado: «Hola, Bea»" ue4 negrita 0 90 400 130 "Hola, Bea"
