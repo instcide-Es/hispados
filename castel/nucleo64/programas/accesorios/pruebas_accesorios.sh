@@ -123,8 +123,8 @@ if grep -q "^reloj: vuelta 1: 00:03,0" "$T/r4.txt" && grep -q "^reloj: vuelta 2:
   ok "el cronómetro: la barra lo pone en marcha, dos vueltas (3 s y 5 s) y parado en 5 s"
 else ko "el cronómetro: $(grep -E 'vuelta|cronómetro' "$T/r4.txt" | paste -sd '|')$(asan "$T/r4.txt")"; fi
 # ---- 3. el Mapa de caracteres ----
-k1=$("$B/CARACTERES" --lista eñe 2> /dev/null | head -2 | cut -c1-2 | paste -sd ' '); k2=$("$B/CARACTERES" --lista U+20AC 2> /dev/null | head -1)
-k3=$("$B/CARACTERES" --lista "rightwards arrow" 2> /dev/null | head -1); k4=$("$B/CARACTERES" --lista alfa 2> /dev/null | head -2 | cut -c1-2 | paste -sd ' ')
+k1=$("$B/CARACTERES" --lista eñe 2> /dev/null | head -2 | cut -d" " -f1 | paste -sd " "); k2=$("$B/CARACTERES" --lista U+20AC 2> /dev/null | head -1)
+k3=$("$B/CARACTERES" --lista "rightwards arrow" 2> /dev/null | head -1); k4=$("$B/CARACTERES" --lista alfa 2> /dev/null | head -2 | cut -d' ' -f1 | paste -sd ' ')
 if [ "$k1" = "Ñ ñ" ] && grep -q "^€ U+20AC euro" <<< "$k2" && grep -q "^→ U+2192 flecha a la derecha" <<< "$k3" && [ "$k4" = "Α α" ]; then
   ok "el Mapa de caracteres busca: «eñe» ($k1), «U+20AC» (€), «rightwards arrow» (→, «flecha a la derecha»), «alfa» ($k4)"
 else ko "el Mapa de caracteres: «$k1» «$k2» «$k3» «$k4»"; fi
