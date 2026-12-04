@@ -1732,6 +1732,14 @@ PY
   if nice bash "$AQUI/programas/accesorios/pruebas_accesorios.sh" "$T/accesorios64" > "$T/accesorios64.txt" 2>&1; then
     ok "[accesorios 64] en el anfitrión: $(tail -1 "$T/accesorios64.txt" | sed 's/^== //') (la Calculadora, el Reloj y su vigía, el Mapa de caracteres, el Bloc de notas con su recuperación, el Lector de PDF con los formularios)"
   else ko "[accesorios 64] en el anfitrión: $(grep 'MAL' "$T/accesorios64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/accesorios64.txt")"; fi
+  # [Oficina 64, tanda 3] en el anfitrión (Linux, ASan y UBSan): Presentaciones,
+  # Publicaciones, Datos y Facturas (programas/oficina64/pruebas_*.sh; los
+  # cuatro en la misma carpeta: se compila una vez)
+  for o64p in presenta publica datos facturas; do
+    if nice bash "$AQUI/programas/oficina64/pruebas_$o64p.sh" "$T/oficina64-3" > "$T/o64-$o64p.txt" 2>&1; then
+      ok "[Oficina 64, tanda 3] $o64p en el anfitrión: $(tail -1 "$T/o64-$o64p.txt" | sed 's/^== //')"
+    else ko "[Oficina 64, tanda 3] $o64p en el anfitrión: $(grep 'MAL' "$T/o64-$o64p.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/o64-$o64p.txt")"; fi
+  done
   # [etapa 11 b] el reloj de la barra: la hora local (zona Europa/Madrid, la de omisión; [0.15.2] el reloj de QEMU en UTC, como viene), no la UTC
   RB8=$(grep -o '^VENTANAS: la barra: el reloj, las [0-9][0-9]:[0-9][0-9]$' <<< "$V8" | head -1 | grep -o '[0-9:]*$')
   RV8=0

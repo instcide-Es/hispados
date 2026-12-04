@@ -11499,3 +11499,209 @@ la vez, y Ctrl+C en la consola con un servicio en marcha.
 
 La versión, 0.15.4 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+## 60. La Oficina 64, tanda 3: Presentaciones, Publicaciones, Datos y Facturas (04/12/2026, rama `h64-oficina3`)
+
+Lo pidió Carlos el 04/12: «A Pluma y Cuentas les queda mucho para ser
+aplicaciones de oficina de 64 bits. También faltan las demás aplicaciones
+que tenemos en 386.» Y su norma del 30/11: cada gama mejora a la anterior,
+en servicios y en estética. En Hispa-386 había Presentaciones, Publicaciones,
+Datos y Facturas en ensamblador (HVP, rama `apps-facturas-pluma`); en
+Hispa-Pentium, ninguno de los cuatro. No había nada en C que portar: los
+cuatro están escritos de nuevo, en C (musl), con la cara de la Oficina 64
+(sección 38: la cinta, el claro y el oscuro, la letra a la escala, nada solo
+por el color) y lo que se espera de un programa de hoy: **deshacer sin
+límite, el guardado automático con recuperar tras un cierre, el PDF al
+momento e imprimir por IPP**. Las letras, las de la oficina (las DejaVu) y
+las TrueType que haya en `/sistema/letras`, `$HOME/Letras`,
+`$HOME/.fonts` o `$OFI_LETRAS` (`o64_letras`): lo que añada la tanda de las
+letras sale solo en las listas.
+
+Las líneas para el menú Inicio (`ventanas/ventanas.c`, la tabla `progs`;
+las pone el encargo del menú):
+
+```c
+	/* [Oficina 64, tanda 3] (programas/oficina64) */
+	{ "Presentaciones (diapositivas)", "/PRESENTA" },
+	{ "Publicaciones (carteles y folletos)", "/PUBLICA" },
+	{ "Datos (base de datos)", "/DATOS" },
+	{ "Facturas", "/FACTURAS" },
+```
+
+### Cómo está hecho el código
+
+| Archivo (en `nucleo64/programas/oficina64/`) | Qué |
+|---|---|
+| `o64.c`, `o64.h` | lo común de los cuatro: las letras, la pila de deshacer sin límite (fotos del documento, hasta 256 MB entre todas), el guardado automático y la pregunta de recuperar (con `hoy.h`), escribir de una vez (a otro y renombrar), el cuadro de abrir y guardar, el PDF e imprimir |
+| `lamina.c`, `lamina.h` | las láminas, el documento de Presentaciones y de Publicaciones: páginas con cuadros de texto, imágenes y formas (rectángulo, redondeado, elipse, triángulo, rombo, flecha, estrella, línea); el texto con sus párrafos, niveles (los «\t» del principio) y viñetas, la alineación de lado y de arriba abajo, las columnas, la letra que encoge si no cabe; los marcos enlazados; los temas y las disposiciones; pintarlo a cualquier escala (las imágenes, con la media de los puntos al achicar) y el PDF con las mismas medidas |
+| `lamina_txt.c` | el formato propio, `.HPRE` y `.HPUB`: un ZIP con `lamina.txt` (una orden por línea, legible) y las imágenes tal cual; se lee sin fiarse (topes en todo) |
+| `lamina_odp.c` | `.ODP` (OpenDocument 1.2), leer y escribir: el tamaño de la página maestra, los marcos de texto con sus estilos (letra, tamaño, color, negrita, cursiva, subrayado, alineación) y sus listas con niveles, las formas de `draw:custom-shape`, `draw:rect`, `draw:ellipse` y `draw:line`, las imágenes, el fondo (color o degradado), las notas y la transición |
+| `lamina_pptx.c` | `.PPTX` (ECMA-376), leer y escribir: el tamaño, las diapositivas en su orden, `p:sp` (con los marcadores que toman la caja de su diseño o de su patrón), `p:pic`, `p:cxnSp`, los grupos con su transformación, el texto con `a:rPr`, `a:pPr` (nivel, alineación, viñetas), el relleno y el borde, el fondo, las notas y las transiciones; al escribir, un paquete mínimo y válido (patrón, diseño, tema y patrón de notas) |
+| `lamina_ed.c`, `lamina_ed.h` | el editor de las láminas, el mismo para los dos: elegir (el marco grueso y los ocho tiradores), mover y estirar (con Mayús, las proporciones; las imágenes, siempre), que se pegue a los bordes y al centro de la página, a los márgenes, a las guías, a los pliegues y a los demás objetos (con una raya de trazos que lo enseña; con Ctrl, sin pegarse), las flechas, escribir (el cursor, elegir con el ratón, doble y triple clic, Mayús+flechas, Ctrl+flechas por palabras, Tab y Mayús+Tab para el nivel), cortar, copiar y pegar, Tab para ir de un objeto a otro sin ratón |
+| `presenta.c` | PRESENTA |
+| `publica.c` | PUBLICA |
+| `datos.c`, `datos_motor.c`, `datos_csv.c`, `datos_informe.c`, `datos.h`, `datos_int.h` | DATOS |
+| `facturas.c`, `facturas_libro.c`, `facturas_pdf.c`, `facturas.h` | FACTURAS |
+| `hazoficina64.sh` | los hace: `musl` para la unidad (lo llama `hazventanas.sh`), `anfitrion` y `asan` para Linux |
+| `pruebas_presenta.sh`, `pruebas_publica.sh`, `pruebas_datos.sh`, `pruebas_facturas.sh` | las pruebas en el anfitrión (abajo) |
+| `muestras/presenta/` | `muestra.odp` y `muestra.pptx`, hechos con LibreOffice desde un `.fodp` escrito a mano (`haz_muestras.py`): no los ha hecho Presentaciones |
+| `nucleo64/capturas_oficina64.sh` | los pantallazos de los cuatro en Hispa-64 de verdad (QEMU) |
+
+Fuera de la carpeta: `comun/so.h`, `so_hispa64.c` y `so_anfitrion.c` llevan
+`so_pantalla_completa` (el `HV_P_COMPLETA` de los juegos: el pase de
+Presentaciones); y `comun/zip.c` escribe lo que se guarda tal cual (el
+`mimetype` de los ODF) con su CRC y sus medidas delante, sin descriptor
+detrás: **LibreOffice no abría el .ODP** («source file could not be
+loaded») por eso; vale también para los .ODT de Pluma. `hazventanas.sh`
+hace los cuatro (con `SIN_OFICINA=1`, no) e `imagen.sh` los deja en la
+imagen del usuario.
+
+Nada es código de otros: los formatos, escritos desde las normas (OASIS
+ODF 1.2, ECMA-376); LibreOffice solo se ha usado para hacer las muestras y
+para comprobar que abre lo que escriben Presentaciones (en las pruebas, si
+está). SQLite (`terceros/sqlite`) es de dominio público; miniz, stb y las
+DejaVu, las de siempre de la oficina.
+
+### Presentaciones (PRESENTA)
+
+- **Plantillas** (Archivo › Nueva): En blanco, Charla o conferencia,
+  Asamblea de la asociación (orden del día, cuentas, actividades, propuestas,
+  ruegos y preguntas), Álbum de fotos y Curso o taller; cada una con su tema.
+- **Ocho temas** (Diseño › Tema): Papel, Pizarra, Mar, Arena, Bosque,
+  Noche, Asociación y Contraste alto; cambian el fondo (color o degradado),
+  las letras y los colores de los títulos y del texto, y la raya del acento.
+  **Seis disposiciones**: Título, Título y contenido, Dos columnas, Solo el
+  título, Imagen y texto, En blanco. Los cuadros vacíos dicen qué va en
+  ellos («Haga doble clic para escribir el título»), solo al editar.
+- Cuadros de texto con viñetas por niveles (•, –, ▪), la letra que encoge si
+  no cabe; imágenes; ocho formas con su texto; relleno y borde con colores
+  **por su nombre** (Azul marino, Verde claro...: el nombre manda, no el
+  color); al frente y al fondo.
+- **Las miniaturas** a la izquierda (la elegida con marco grueso y el número
+  en negrita; las ocultas, rayadas y con «oculta»; las de transición, con
+  ✶), que se arrastran para ordenarlas; **el clasificador** (todas en una
+  rejilla, arrastrar para ordenar, doble clic para abrir); **las notas del
+  orador** debajo.
+- **Transiciones**: ninguna, fundido, deslizar, cortina y acercar (unos 0,45 s,
+  suavizadas), una a una o «A todas».
+- **El pase** (F5; Mayús+F5 desde la de ahora), a pantalla completa: →,
+  Espacio, Intro o el clic, la siguiente; ←, la anterior; un número e Intro,
+  esa; B, la pantalla en negro; Esc, salir; tras la última, «Fin del pase».
+  **La vista del orador** (O, o Presentar › Vista del orador): la de ahora
+  en grande, la siguiente, las notas en letra grande y el reloj con lo que
+  lleva el pase. *Hispa-64 tiene hoy una sola pantalla* (VENTANAS no sabe
+  de una segunda): la vista del orador va en la misma; cuando el compositor
+  sepa de dos, irá en la otra.
+- Abrir y guardar `.HPRE` (todo), `.ODP` y `.PPTX` (lo básico: lo de la
+  lista de arriba); el PDF (una diapositiva por página, con un marcador por
+  título) y **el PDF con notas** (A4, la diapositiva arriba y sus notas
+  debajo); imprimir.
+- Teclas (las de Pluma): Ctrl+U nueva, Ctrl+A abrir, Ctrl+G guardar, Ctrl+P
+  imprimir, Ctrl+M diapositiva nueva, Ctrl+Z y Ctrl+Y, Ctrl+N, K y S,
+  Ctrl+Q, T, D y J, Ctrl+Mayús+D duplicar, Re Pág y Av Pág, F1 la ayuda.
+- Sin ventana: `PRESENTA --plantilla N SALIDA`, `--convierte ENTRADA SALIDA
+  [--notas]` (entre .HPRE, .ODP, .PPTX y .PDF), `--vuelca ARCHIVO`,
+  `--pinta ARCHIVO N SALIDA.ppm ANCHO`.
+
+### Publicaciones (PUBLICA)
+
+- **Plantillas**: Cartel A4 y A3, Panfleto A5 (en dos columnas), Díptico y
+  Tríptico (A4 apaisado, el exterior y el interior; las rayas de doblar se
+  ven y todo se pega a ellas), Tarjetas de visita (85 × 55 mm) y Página en
+  blanco; el papel se cambia (A4, A5, A3, carta, tarjeta, postal).
+- **Marcos de texto enlazados**: elegir el primero, Marcos › «Enlazar
+  con...» y hacer clic en el siguiente, en la misma página o en otra; lo que
+  no cabe en uno sigue en el otro, al escribir y al cambiar el tamaño. El
+  que no tiene sitio para todo lleva un cuadrito con «+» abajo a la derecha;
+  el que sigue en otro, un triángulo (formas, no colores). El interior del
+  tríptico de la plantilla ya va en tres marcos enlazados.
+- Marcos en una, dos o tres columnas; el interlineado; imágenes y formas.
+- **Las guías**: los márgenes (punteados), las guías (Ver › Guía vertical u
+  horizontal: se arrastran; sacadas de la página, se quitan) y los
+  pliegues (de trazos largos); no salen impresas.
+- El PDF (y las tarjetas: **diez en cada A4, con las marcas de corte**);
+  imprimir; `.HPUB`.
+- Sin ventana: `PUBLICA --plantilla N SALIDA`, `--convierte ENTRADA
+  SALIDA.pdf`, `--vuelca`, `--pinta`.
+
+### Datos (DATOS)
+
+Datos es la base de datos de la oficina, para lo que en una asociación se
+lleva en listas: los socios, las cuotas, el inventario, los préstamos. Por
+debajo va SQLite (terceros/sqlite, de dominio público), y el archivo es una
+base de SQLite de verdad (`.sqlite`, `.db`): la abre también cualquier
+herramienta libre. Lo propio de Datos va en dos tablas escondidas:
+`_hispa_campos` (el tipo de cada campo) y `_hispa_consultas` (las consultas
+con nombre).
+
+**No hay «Guardar».** La base se lee entera a la memoria y, tras cada
+cambio, se escribe entera de una vez (a otro archivo, que luego se
+renombra): un corte de luz deja la de antes o la de después, nunca una
+rota; así valen las rutas de la oficina y no hacen falta los cerrojos de
+fcntl. Si no se puede escribir, la barra de estado lo dice y se vuelve a
+intentar al salir.
+
+| Lo que hay | Cómo |
+|---|---|
+| Tablas | cinco tipos: Texto, Número (1.234,5), Fecha (4/12/2026; se guarda en ISO), Sí/No (una casilla con su marca y la palabra) y Moneda (12,50 €); cambiar la estructura con cuidado (añadir, el nombre, el tipo, quitar; lo que no se deshace, se pregunta) |
+| La hoja de datos | una rejilla que se escribe como una hoja de cálculo; abajo, la fila «Nuevo» |
+| El formulario | un registro a la vez: Anterior, Siguiente, Nuevo, Borrar, «Registro 3 de 12» |
+| Las consultas | hasta tres filtros (igual, contiene, empieza por, mayor, menor, entre, vacío...) sin mirar mayúsculas ni tildes, y el orden en español (la ñ después de la n); se guardan con nombre |
+| Los informes | en PDF: título, de qué es, las columnas a su medida, grupos con subtotal, el total, «Página 2 de 5»; vertical o apaisado; imprimir |
+| El CSV | importar (UTF-8 o Latin-1; el separador y los tipos adivinados; «03001» sigue siendo texto) y exportar (con «;», la coma decimal y el «€», como lo abre la hoja de cálculo en España; o con «,») |
+| Deshacer | sin límite, lo de los registros (cambiar, añadir, borrar) |
+
+La celda elegida va con un marco grueso; su fila y su columna, en negrita y
+con una raya; la tabla o la consulta elegida, en negrita, con una barra y su
+icono. Sin ventana: `--ejemplo`, `--csv-a-base`, `--tablas`, `--consulta`,
+`--guarda-consulta`, `--exporta`, `--informe`, `--pon`.
+
+### Facturas (FACTURAS)
+
+Pensado para España: un autónomo, una pequeña empresa o una asociación.
+
+| Lo que hay | Cómo |
+|---|---|
+| El libro | un archivo `.FAC` por empresa: texto UTF-8 legible («clave=valor» por secciones); se escribe de una vez |
+| La empresa | nombre, NIF, dirección, IBAN (con su control), forma de pago, retención de serie, pie legal y logotipo PNG o JPG |
+| Clientes | NIF, NIE o CIF comprobado; si no cuadra, se avisa con el porqué (y se puede guardar igual); en la lista, «¡no cuadra!» con el trazo ondulado; recargo de equivalencia |
+| Series y números | «2026-» y «R2026-» (rectificativas), y las que se hagan; el número lo pone el programa: solo se puede quitar la última (nunca un hueco); una fecha anterior a la última, avisada; «Comprobar» busca huecos, repetidos y fechas desordenadas |
+| Las cuentas | en céntimos enteros, el medio céntimo hacia fuera; la base y la cuota por cada tipo (21, 10, 5, 4 y 0 % con el motivo de la exención), el recargo (5,2 / 1,4 / 0,62 / 0,5 %), la retención de IRPF y el total |
+| Rectificativas | citan la original y su fecha, con el motivo; las líneas en negativo |
+| Cobrada o pendiente | con la fecha de cobro; en la lista, la palabra y un círculo lleno o un aro |
+| El PDF | A4: el logotipo, los dos con sus NIF, la tabla (varios renglones y páginas si hace falta), el desglose, el total, la forma de pago con el IBAN y el pie legal; al momento, «Factura 2026-0001.pdf» al lado del libro; imprimir |
+| El libro de facturas emitidas | CSV con «;» y la coma decimal (fecha, número, rectifica a, cliente, NIF, base, IVA, recargo, IRPF, total, estado) |
+
+Sin ventana: `--totales`, `--pdf`, `--csv`, `--comprueba`, `--nif`,
+`--nueva`, `--rectifica`, `--quita`, `--vuelca`, `--muestra`. No lleva
+VeriFactu ni TicketBAI.
+
+### Cómo se ha probado
+
+- **En el anfitrión** (Linux, ASan y UBSan; la batería los pasa como
+  «[Oficina 64, tanda 3] ... en el anfitrión», los cuatro en la misma
+  carpeta):
+  - `pruebas_presenta.sh`: **13 bien y 0 mal**. Las cinco plantillas; el
+    PDF (6 páginas, las viñetas leídas con pdftotext, qpdf --check) y con
+    notas (A4, «Diapositiva 2 de 6»); .ODP y .PPTX de ida y vuelta (los
+    mismos textos en las mismas diapositivas); las muestras de LibreOffice
+    (.ODP y .PPTX: las dos diapositivas, la imagen, la elipse con su texto,
+    la línea, la lista con su nivel, las notas, el fundido y la cortina);
+    LibreOffice abre lo que escribe Presentaciones (.ODP y .PPTX, 6
+    diapositivas); en la ventana, escribir en un cuadro con ñ, \ y @, una
+    estrella añadida y movida (pegada al centro), el tema, deshacer y
+    rehacer, Ctrl+G; el clasificador arrastrando; el pase (F5, → →, la
+    vista del orador, «5 Intro», Esc); el guardado automático, un cierre de
+    golpe y la recuperación; las capturas.
+  - `pruebas_publica.sh`: **5 bien y 0 mal**. Las siete plantillas (el
+    tríptico, con el texto repartido en sus marcos enlazados); el PDF (el
+    cartel, las tarjetas: 10 en un A4, el tríptico); en la ventana, dos
+    marcos, un texto largo en el primero, «Enlazar con...» y el final en el
+    segundo, una guía nueva arrastrada, Ctrl+G; las capturas.
+  - `pruebas_datos.sh`: **16 bien y 0 mal**; `pruebas_facturas.sh`: **14
+    bien y 0 mal** (lo que prueban, en sus cabeceras).
+- **Comparado con LibreOffice** (mirado a ojo): la misma presentación
+  pintada por Presentaciones, por LibreOffice desde el .ODP y desde el
+  .PPTX que escribe Presentaciones, y por Presentaciones desde el .PPTX y
+  el .ODP que escribe LibreOffice: salen iguales (lo que cambia es el
+  ajuste de la letra de LibreOffice).
