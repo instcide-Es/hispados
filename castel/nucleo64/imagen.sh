@@ -110,6 +110,14 @@ if [ -n "${PROGS_DE:-}" ]; then
   cp -l "$PROGS_DE"/* "$S/prog/" 2> /dev/null || cp "$PROGS_DE"/* "$S/prog/"
 else
 "$AQUI/programas/hazlos.sh" "$S/prog" > /dev/null
+# [0.16] en las imágenes de prueba (sin PROGS_DE), sin lo de la oficina de hoy
+# (las letras, los sinónimos y Presentaciones, Publicaciones, Datos y
+# Facturas: unos 33 MB en la unidad, que es memoria): las pruebas del núcleo
+# con 192 MB se quedaban sin ella y las de 3 y 8 GB daban 0,1 GB menos libres.
+# OFICINA_HOY=1, con ellos (la etapa 8 de pruebas.sh mira las letras)
+if [ "$MODO" = prueba ] && [ "${OFICINA_HOY:-0}" != 1 ]; then
+  rm -f "$S/prog/LETRAS.TAR" "$S/prog/LETRAS2.TAR" "$S/prog/SINONIM.DAT" "$S/prog/PRESENTA" "$S/prog/PUBLICA" "$S/prog/DATOS" "$S/prog/FACTURAS"
+fi
 # [multimedia] con MULTIMEDIA=1, el paquete «multimedia» (MIRADOR, PINTURA, REPRODUC)
 if [ "${MULTIMEDIA:-0}" = 1 ]; then "$AQUI/programas/multimedia/hazmultimedia.sh" "$S/prog" > /dev/null; fi
 # [juegos] con JUEGOS=1, el paquete «juegos» (programas/juegos/hazjuegos.sh:
