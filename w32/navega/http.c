@@ -193,6 +193,20 @@ static int memchr_punto(const char *t, u32 n) {
   for (k = 0; k < n; k++) if (t[k] == '.') return 1;
   return 0;
 }
+/* (auditoría 02/12/2026) ¿es «dom» un segundo nivel de registro: dos trozos,
+ * el de arriba de dos letras (un país) y el otro de los de siempre (co, com,
+ * org, net, gob, gov, edu, ac, nom, mil, ne, or, go, gv, ltd, plc)? Sin la
+ * lista de sufijos públicos entera: los que más se ven */
+static int sufijo_de_registro(const char *dom) {
+  static const char *const sl[] = { "co", "com", "org", "net", "gob", "gov", "edu", "ac", "nom", "mil", "ne", "or", "go", "gv", "ltd", "plc" };
+  const char *p = strchr(dom, '.');
+  u32 k, n;
+  if (!p || strchr(p + 1, '.') || strlen(p + 1) != 2) return 0;
+  n = (u32)(p - dom);
+  for (k = 0; k < sizeof sl / sizeof sl[0]; k++)
+    if (strlen(sl[k]) == n && !memcmp(dom, sl[k], n)) return 1;
+  return 0;
+}
 static void gal_quita(Galleta *g) {
   if (g->caduca) http_galletas_cambio = 1;
   free(g->dom); free(g->ruta); free(g->nombre); free(g->valor);
@@ -284,6 +298,11 @@ static void gal_pon(const Url *u, const char *l, int de_js) {
         memcpy(dom, v, ld); dom[ld] = 0;
         for (k = 0; dom[k]; k++) dom[k] = (char)min_c(dom[k]);
         exacto = ld == ls;
+        /* (auditoría 02/12/2026, MEDIO-BAJO) sin la lista de sufijos públicos
+         * (libnspsl ocupa demasiado aquí; los navegadores de NetSurf sí la
+         * llevan): un segundo nivel de registro («co.uk», «com.es»,
+         * «org.ar»...) no vale como dominio de una galleta */
+        if (!exacto && sufijo_de_registro(dom)) return;
       } else return;
     } else if (!strcmp(atrib, "max-age")) {        /* (manda sobre Expires) */
       int e = (*v == '-') ? -1 : atoi(v);
