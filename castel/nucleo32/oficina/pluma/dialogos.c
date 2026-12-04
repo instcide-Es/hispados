@@ -2762,7 +2762,7 @@ void dlg_estilo_car_nuevo(void)
 	int y = 12;
 
 	nuevo_cuadro("Estilo de carácter nuevo", 520, 0);
-	texto(14, y, 492, 2 * U + 4, "Lo que tiene de distinto la letra de lo elegido (la negrita, la cursiva, el color, la fuente...) se guarda con este nombre, y se pone a lo elegido.");
+	texto(14, y, 492, 2 * U + 4, "Lo que tiene de distinto la letra de lo elegido (la negrita, la cursiva,\nel color, la fuente...) se guarda con este nombre y se pone a lo elegido.");
 	y += 2 * U + 14;
 	rotulo(14, y + 4, "&Nombre:");
 	campo(ID_ECAR_NOMBRE, 110, y, 396, "");
