@@ -11705,3 +11705,57 @@ VeriFactu ni TicketBAI.
   .PPTX que escribe Presentaciones, y por Presentaciones desde el .PPTX y
   el .ODP que escribe LibreOffice: salen iguales (lo que cambia es el
   ajuste de la letra de LibreOffice).
+- **En Hispa-64 de verdad** (QEMU, q35, UEFI, KVM, la tableta USB;
+  `capturas_oficina64.sh`): los cuatro desde la orden `VENTANAS PROGRAMA=ARCHIVO`
+  con los archivos en un disco FAT32 (la asamblea en .HPRE, la muestra .PPTX
+  de LibreOffice, el cartel y el tríptico en .HPUB, la base de socios y el
+  libro de facturas), en claro y en oscuro: **10 bien y 0 mal a 1280 × 800**
+  y a 1920 × 1080 (abajo). Hechos con musl en el PC de Albinyana (los
+  programas de `hazlos.sh`) y la imagen y los QEMU en el servidor, con
+  `nice`: en el PC, la imagen hecha allí no pasaba de GRUB (sin ninguna
+  línea del núcleo por el puerto serie; queda por mirar por qué) y se usó la
+  del servidor con los programas del PC.
+- **Lo que pesan** (musl, estáticos, sin símbolos): PRESENTA 770.984
+  octetos, PUBLICA 761.320, DATOS 1.407.304 (con SQLite) y FACTURAS
+  696.392: **3,6 MB más en la unidad** (cada uno lleva la biblioteca de la
+  oficina y las DejaVu recortadas, como Pluma y Cuentas).
+
+La batería entera, para el E14 o el PC de Albinyana (con KVM y un musl
+hecho allí):
+
+```
+cd castel/nucleo64 && nice ./pruebas.sh
+```
+
+(las cuatro de esta tanda van dentro, como «[Oficina 64, tanda 3] ... en el
+anfitrión»; solas: `programas/oficina64/pruebas_presenta.sh CARPETA`, y lo
+mismo con `publica`, `datos` y `facturas`; los pantallazos:
+`ANFITRION=CARPETA/bin ./capturas_oficina64.sh PROGRAMAS SALIDA [1920x1080]`).
+
+Los pantallazos para Carlos, en
+`/root/FTP/HispaDOS/Pruebas/Pendientes/Capturas/Oficina64-3/` (`presenta/`,
+`publica/`, `datos/`, `facturas/` del anfitrión, y `qemu/` de Hispa-64).
+
+### Lo que falta
+
+- Presentaciones: el texto con estilos dentro de un mismo cuadro (hoy, la
+  letra, el tamaño y el color son de todo el cuadro); las tablas y los
+  gráficos en las diapositivas; las animaciones de cada objeto (solo hay
+  transiciones entre diapositivas); los vídeos y el sonido; girar objetos;
+  los folletos (varias diapositivas por hoja); de .ODP y .PPTX no se leen
+  los patrones con sus fondos e imágenes ni los temas de Office (los
+  colores de `schemeClr` van con los de Office de siempre); la vista del
+  orador en la otra pantalla, cuando VENTANAS sepa de dos.
+- Publicaciones: el texto que rodea las imágenes; la división de palabras
+  (el justificado en columnas estrechas deja huecos); las marcas de corte y
+  el sangrado de los carteles; abrir los .PUB de Hispa-386 y los de
+  Microsoft Publisher; una raya que enseñe la cadena de los marcos
+  enlazados.
+- Datos: lo suyo en su apartado (relaciones entre tablas, formularios con
+  diseño propio, la vista previa del informe).
+- Facturas: VeriFactu y TicketBAI, presupuestos y albaranes, mandarla por
+  Correo 64, varias empresas en una ventana.
+- Los cuatro: las letras nuevas de la tanda de las letras se ven en las
+  listas, pero no se ha probado con ellas; en el anfitrión, la letra de la
+  interfaz no crece con `OFI_VENTANA=1920x1080` (es de lo común: allí la
+  escala sale de `so_pantalla`, que da 1024 × 700).
