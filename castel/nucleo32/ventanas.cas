@@ -1080,6 +1080,8 @@ módulo Ventanas
     función cambia_tamaño(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32): bool
         variable m, vieja: puntero a byte
         variable antes_todo, antes: Lienzo
+        ; (auditoría 02/12/2026) el mismo cupo que al crearla
+        si ventanas[i].dueño <> 0 y gasta_de(ventanas[i].dueño) - nat32(ventanas[i].ancho * ventanas[i].alto * 4) + nat32(an * al * 4) > tamaño_montón() div 2 entonces devolver falso fin
         m := reservar(nat32(an * al * 4))
         si m = nulo entonces devolver falso fin
         ensuciar_ventana(ventanas[i])
@@ -1475,6 +1477,17 @@ módulo Ventanas
     ; -------------------------------------------------------------------------
     ;  Lo que se pide desde fuera (cada cosa, con el cerrojo)
     ; -------------------------------------------------------------------------
+    ; (auditoría 02/12/2026; con el cerrojo) lo que gastan las ventanas de esa tarea
+    función gasta_de(dueño: nat32): nat32
+        variable i: ent32
+        variable n: nat32
+        n := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].dueño = dueño entonces n := n + nat32(ventanas[i].ancho * ventanas[i].alto * 4) fin
+        fin
+        devolver n
+    fin
+
     ; una ventana nueva, de la tarea «dueño» (0: del núcleo). Con marco, el
     ; ancho y el alto son los de dentro; sin él, los de toda la ventana. Da
     ; su número, o 0 si no hay sitio o memoria.
@@ -1496,6 +1509,13 @@ módulo Ventanas
         i := 0
         mientras i < MAX_VENTANAS y ventanas[i].usada hacer i := i + 1 fin
         si i = MAX_VENTANAS o (dueño <> 0 y k >= MAX_VENTANAS - DEL_NÚCLEO) entonces
+            soltar(cerrojo)
+            devolver 0
+        fin
+        ; (auditoría 02/12/2026, MEDIO) ni la memoria: las de una tarea, como
+        ; mucho la mitad del montón (antes, con 1 a 4 de 4096x4096 se gastaba
+        ; entero y fallaban las de los demás, también la de la contraseña)
+        si dueño <> 0 y gasta_de(dueño) + nat32(an * al * 4) > tamaño_montón() div 2 entonces
             soltar(cerrojo)
             devolver 0
         fin
