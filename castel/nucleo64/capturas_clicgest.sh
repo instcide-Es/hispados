@@ -84,9 +84,10 @@ teclas "{logo}"
 if espera "la opción «NAVEGADOR=--app=https://clicgest.es/»" 20 || espera "la opción «TERMO»" 5; then sleep 1; foto clicgest-menu-inicio; ok "el menú Inicio con ClicGest y el Termómetro (y sus iconos)"
 else ko "el menú Inicio no tiene ClicGest: $(serie "$SN" | grep 'menú Inicio' | tail -3 | paste -sd '|')"; fi
 # ---- 3. el Navegador de siempre: la demo, los listados y la tesorería ----
-yn=$(serie "$SN" | grep -o "^VENTANAS: menú Inicio: la opción «NAVEGADOR» en y=[0-9]*" | tail -1 | grep -o '[0-9]*$')
+# ([h64-menu-inicio] el menú tiene columnas: «en y=Y x=X»)
+read -r yn xn <<< "$(serie "$SN" | grep -o "^VENTANAS: menú Inicio: la opción «NAVEGADOR» en y=[0-9]* x=[0-9]*" | tail -1 | sed 's/.* y=\([0-9]*\) x=\([0-9]*\)$/\1 \2/')"
 if [ -n "$yn" ]; then
-  raton 120 "$yn" clic
+  raton "$xn" "$yn" clic
   if espera "^NAVEGADOR: cargada https://hispados.es/$" 240; then
     sleep 2
     ir() {   # DIRECCIÓN CARGADA NOMBRE

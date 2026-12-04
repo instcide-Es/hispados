@@ -335,6 +335,8 @@ hay() { serie "$1" | grep -q -- "$2"; }
 # [etapa 13] dónde está una opción del menú Inicio (lo dice VENTANAS al abrirlo:
 # con «Wi-Fi (las redes)» o «Cerrar la sesión», las de arriba suben 40 puntos)
 y_inicio() { serie "$1" | grep -o "^VENTANAS: menú Inicio: la opción «$2» en y=[0-9]*" | tail -1 | grep -o '[0-9]*$'; }
+# [h64-menu-inicio] «X Y»: el menú nuevo tiene columnas (lo dice con «en y=Y x=X»)
+xy_inicio() { serie "$1" | grep -o "^VENTANAS: menú Inicio: la opción «$2» en y=[0-9]* x=[0-9]*" | tail -1 | sed 's/.* y=\([0-9]*\) x=\([0-9]*\)$/\2 \1/'; }
 xy_sistema() { serie "$1" | grep -o '^VENTANAS: menú Inicio: «\(Instalar\|Actualizar\)[^»]*» en x=[0-9]* y=[0-9]*' | tail -1 | sed 's/.* x=\([0-9]*\) y=\([0-9]*\)$/\1 \2/'; }
 # [etapa 2] lo que tiene que decir de ACPI, los relojes y las interrupciones;
 # entre: ¿está el número que sigue a ese texto entre MIN y MAX?
@@ -1630,14 +1632,14 @@ PY
   # lo pone Pluma enseguida, y depende de quién llegue antes)
   raton8 50 783 clic; paso8 "menú Inicio abierto" 10
   sleep 1; foto8 inicio
-  raton8 100 "$(y_inicio "$S8" PLUMA)" clic; paso8 "ventana nueva «\(.* - \)\?Pluma»" 60; paso8 "^pluma: lista" 30
+  raton8 $(xy_inicio "$S8" PLUMA) clic; paso8 "ventana nueva «\(.* - \)\?Pluma»" 60; paso8 "^pluma: lista" 30
   sleep 2
   teclas8 'Carta de prueba: ñandú y pingüino.{ctrl-g}'; paso8 "^pluma: cuadro «Guardar como»" 20
   sleep 1; teclas8 'carta{intro}'; paso8 "^pluma: guardado C:.DOCUMENT.carta.PLU" 20
   sleep 1; foto8 pluma
   teclas8 '{alt-f4}'; paso8 "^pluma: adiós" 20
   # Cuentas, con una fórmula
-  raton8 50 783 clic; sleep 0.5; paso8 "la opción «CUENTAS»" 10; raton8 100 "$(y_inicio "$S8" CUENTAS)" clic; paso8 "ventana nueva «\(.* - \)\?Cuentas»" 60; paso8 "^cuentas: lista" 30
+  raton8 50 783 clic; sleep 0.5; paso8 "la opción «CUENTAS»" 10; raton8 $(xy_inicio "$S8" CUENTAS) clic; paso8 "ventana nueva «\(.* - \)\?Cuentas»" 60; paso8 "^cuentas: lista" 30
   sleep 2
   teclas8 '12{intro}30{intro}=A1*A2+1{intro}'; sleep 2; foto8 cuentas
   teclas8 '{ctrl-g}'; paso8 "^cuentas: cuadro «Guardar como»" 20
@@ -1648,17 +1650,17 @@ PY
   # nota.txt, el nombre de serie)
   acc8=1
   pasoa8() { if ! espera8 "$1" "$2"; then acc8=0; echo "  (accesorios: no llega «$1»)"; fi; }
-  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «CALCULADORA»" 10; raton8 100 "$(y_inicio "$S8" CALCULADORA)" clic; pasoa8 "^calculadora: lista" 60
+  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «CALCULADORA»" 10; raton8 $(xy_inicio "$S8" CALCULADORA) clic; pasoa8 "^calculadora: lista" 60
   sleep 2; teclas8 '12+30='; pasoa8 "^calculadora: pantalla 42$" 15
   sleep 1; foto8 calculadora
   teclas8 '{alt-f4}'; pasoa8 "^calculadora: adiós" 20
-  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «BLOC»" 10; raton8 100 "$(y_inicio "$S8" BLOC)" clic; pasoa8 "^bloc: lista" 60
+  raton8 50 783 clic; sleep 0.5; pasoa8 "la opción «BLOC»" 10; raton8 $(xy_inicio "$S8" BLOC) clic; pasoa8 "^bloc: lista" 60
   sleep 2; teclas8 'Año ñ \ @ €{ctrl-g}'; pasoa8 "^bloc: cuadro «Guardar como»" 20
   sleep 1; teclas8 '{intro}'; pasoa8 "^bloc: guardado " 20
   sleep 1; foto8 bloc
   teclas8 '{alt-f4}'; pasoa8 "^bloc: adiós" 20
   # salir del escritorio: la consola otra vez; cls la borra y el cursor se ve
-  raton8 50 783 clic; sleep 0.5; raton8 100 735 clic; paso8 "fuera; la pantalla vuelve a la consola" 20
+  raton8 50 783 clic; sleep 0.8; raton8 $(xy_inicio "$S8" Consola) clic; paso8 "fuera; la pantalla vuelve a la consola" 20
   paso8 "^/> " 10; sleep 1; foto8 consola
   teclas8 'cls{intro}'; sleep 1.5; foto8 cls
   teclas8 'salir{intro}'
@@ -1672,10 +1674,11 @@ PY
   n_ini=$(r cuenta "$T/e8-notas.ppm" 4 770 92 26 2E7D32 6)          # el botón Inicio
   n_mov=$(r cuenta "$T/e8-movida.ppm" 240 121 768 24 1F3F6E)        # el título, donde se ha llevado
   n_dif=$(r difiere "$T/e8-notas.ppm" "$T/e8-movida.ppm" 0 0 1280 766)
-  # la cabecera del menú Inicio ([etapa 13] donde diga VENTANAS: con «Wi-Fi (las
-  # redes)» sube 40 puntos)
-  ycab8=$(serie "$S8" | grep -o '^VENTANAS: menú Inicio: la cabecera en y=[0-9]*' | head -1 | grep -o '[0-9]*$')
-  n_men=$(r cuenta "$T/e8-inicio.ppm" 5 $(( ${ycab8:-550} + 1 )) 298 40 2E7D32 6)
+  # la cabecera del menú Inicio ([h64-menu-inicio] donde diga VENTANAS: su azul
+  # oscuro, de 1B3656 a 25507C, a la derecha del círculo del usuario)
+  read -r cy8 cx8 cal8 <<< "$(serie "$S8" | grep -o '^VENTANAS: menú Inicio: la cabecera en y=[0-9]* (filas de [0-9]*) x=[0-9]* an=[0-9]* al=[0-9]*' | head -1 \
+    | sed 's/.*y=\([0-9]*\) .* x=\([0-9]*\) an=[0-9]* al=\([0-9]*\)$/\1 \2 \3/')"
+  n_men=$(r cuenta "$T/e8-inicio.ppm" $(( ${cx8:-8} + 60 )) $(( ${cy8:-20} + 4 )) 200 $(( ${cal8:-78} - 8 )) 20456A 20)
   n_plu=$(r cuenta "$T/e8-pluma.ppm" 240 170 780 500 FFFFFF)        # la página de Pluma
   # ([Oficina 64] con la cinta, la primera línea de Pluma queda en y=246..261 y
   # las filas 1 a 3 de Cuentas en y=174..233: capturas_oficina.sh)
@@ -3566,8 +3569,8 @@ if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 150; then
   teclas13 "$PW13{intro}"
   espera13 $S "^VENTANAS: entra «anamaria» (uid 1000, administrador), su casa /casa/anamaria$" 30 && sleep 1 \
     && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio: «Hispa-64\( · Ana María\)\?»$" 10 && sleep 1 && foto13 inicio \
-    && raton13 100 "$(y_inicio $S NOTAS)" clic && espera13 $S "^VENTANAS: arranca /NOTAS (proceso [0-9]*, como «anamaria», uid 1000)" 20 && espera13 $S "ventana nueva «Notas" 30 \
-    && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 2 && sleep 0.5 && raton13 100 "$(y_inicio $S "Cerrar la sesión")" clic \
+    && raton13 $(xy_inicio $S NOTAS) clic && espera13 $S "^VENTANAS: arranca /NOTAS (proceso [0-9]*, como «anamaria», uid 1000)" 20 && espera13 $S "ventana nueva «Notas" 30 \
+    && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 2 && sleep 0.5 && raton13 $(xy_inicio $S "Cerrar la sesión") clic \
     && espera13 $S "^VENTANAS: sesión cerrada («anamaria»)$" 20 && espera13 $S "^VENTANAS: los programas de «anamaria» que quedaban: \(acabados\|ninguno\)$" 10 && espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 10 2 && sleep 1 \
     && teclas13 '{abajo}{abajo}' && sleep 0.5 && foto13 nueva && teclas13 'Caro-ñ1{intro}' && sleep 0.3 && teclas13 'Caro-ñ1{intro}' \
     && espera13 $S "^VENTANAS: la contraseña de «carolinamaria», puesta$" 30 && espera13 $S "^VENTANAS: entra «carolinamaria» (uid 1002), su casa /casa/carolinamaria$" 10 \
@@ -3882,5 +3885,11 @@ BIEN=$((BIEN + $(grep -c "^  bien:" "$T/bt64.txt"))); MAL=$((MAL + $(grep -c "^ 
 # [h64-termo] el Termómetro 64 (sección 54): pruebas_termo64.sh, con este núcleo
 NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_termo64.sh" "$T/termo" > "$T/termo.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/termo.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/termo.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/termo.txt")))
+# [h64-menu-inicio] el menú Inicio (sección 60): pruebas_inicio64.sh, con los
+# programas de la batería (abrir, buscar, fijar y quitar, plegar, lo guardado
+# tras volver a arrancar, el teclado, Apagar y Reiniciar preguntan; y las
+# capturas a 1024 × 768, 1920 × 1080 y en oscuro, en $T/inicio/capturas)
+"$AQUI/pruebas_inicio64.sh" "$T/prog" "$T/inicio" > "$T/inicio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/inicio.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/inicio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/inicio.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

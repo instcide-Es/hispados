@@ -16,10 +16,10 @@
  *    portapapeles;
  *  - el escritorio, al estilo del de Hispa-Pentium: el tapiz, la barra de
  *    abajo con el botón «Inicio», un botón por ventana (pulsarlo la trae
- *    delante o la minimiza) y el reloj; el menú Inicio con los programas
- *    que haya (Pluma, Cuentas, Notas) y «Consola (salir a las órdenes)»
- *    ([etapa 10 d]; antes, «Salir del escritorio»: lo mismo); la tecla
- *    del logo o Ctrl+Esc lo abren.
+ *    delante o la minimiza) y el reloj; la tecla del logo o Ctrl+Esc abren
+ *    el menú Inicio ([h64-menu-inicio] aparte, en inicio.c: el usuario,
+ *    buscar, fijados, usados hace poco, todos por categorías, y Consola,
+ *    Bloquear, Cerrar la sesión, Suspender, Reiniciar y Apagar).
  * Las letras, las DejaVu con suavizado (oficina/comun: letras y lienzo).
  *   VENTANAS [PROGRAMA[=ARGUMENTO] ...]   (los programas, arrancados al
  *                                         empezar: «NOTAS=/sata1/A.TXT»)
@@ -78,12 +78,16 @@
 #include "cuentas.h"
 #include "avisos.h"		/* [h64-terminal] las notificaciones */
 #include "captura_v.h"		/* [h64-terminal] la captura de pantalla */
+#include "inicio.h"		/* [h64-menu-inicio] el menú Inicio */
 #ifndef CLONE_VM			/* (sin _GNU_SOURCE: lo de clone, de Linux) */
 #define CLONE_VM 0x00000100
 #define CLONE_VFORK 0x00004000
 int clone(int (*)(void *), void *, int, void *, ...);
 #endif
 
+#ifndef KEY_COMPOSE
+#define KEY_COMPOSE 127			/* [h64-menu-inicio] la tecla del menú */
+#endif
 #ifndef KEY_SYSRQ
 #define KEY_SYSRQ 99			/* [h64-terminal] Impr Pant */
 #endif
@@ -196,66 +200,12 @@ static int ult_clic_x, ult_clic_y, ult_veces, ult_boton;
 static int forma_puntero;
 
 /* ---- los menús ---- */
-static int inicio_abierto, inicio_sel = -1;
-static struct {
-	const char *nombre, *ruta;
-	int icono;		/* [h64-termo] el suyo en el menú (I_*: 0, ninguno) */
-} progs[] = {
-	/* [etapa 10 h] Ladybird con ventana (NAVEGADOR, en la imagen con el navegador) */
-	{ "Navegador (páginas web)", "/NAVEGADOR" },
-	{ "Pluma (textos)", "/PLUMA" },
-	{ "Cuentas (hojas de cálculo)", "/CUENTAS" },
-	/* [accesorios 64] el Lector de PDF y el Bloc de notas (programas/lector, programas/bloc) */
-	{ "Lector de PDF", "/LECTOR" },
-	{ "Bloc de notas", "/BLOC" },
-	{ "Notas (las rápidas)", "/NOTAS" },
-	/* [accesorios 64] (programas/accesorios) */
-	{ "Calculadora", "/CALCULADORA" },
-	{ "Reloj y calendario", "/RELOJ" },
-	{ "Mapa de caracteres", "/CARACTERES" },
-	/* [h64-terminal] el Terminal (las órdenes en una ventana, con pestañas) */
-	{ "Terminal (órdenes)", "/TERMINAL" },
-	/* [etapa 13] la ventana del Wi-Fi (REDWIFI: también el icono de la barra) */
-	{ "Wi-Fi (las redes)", "/REDWIFI" },
-	/* [h64-archivos] el explorador de archivos y los ajustes del sistema */
-	{ "Archivos (documentos y discos)", "/EQUIPO" },
-	{ "Ajustes (el sistema)", "/AJUSTES" },
-	/* [Correo y Agenda 64] (correo64/, agenda64/) */
-	{ "Correo", "/CORREO" },
-	{ "Agenda (calendario y contactos)", "/AGENDA" },
-	/* [multimedia] el paquete «multimedia» (programas/multimedia) */
-	{ "Mirador (fotos)", "/MIRADOR" },
-	{ "Pintura (dibujo)", "/PINTURA" },
-	{ "Reproductor (música, radio y vídeo)", "/REPRODUC" },
-	/* [tanda 7] la seguridad: el cortafuegos, el Escudo, SSH y Tailscale (SEGURIDAD) */
-	{ "Seguridad", "/SEGURIDAD=--ventana" },
-	/* [juegos] los juegos y las consolas (el paquete «juegos»: JUEGOS los elige) */
-	{ "Juegos", "/JUEGOS" },
-	/* [h64-discos] los discos: particionar y formatear */
-	{ "Discos (particiones y formato)", "/DISCOS" },
-	/* [Bluetooth] la ventana del Bluetooth (BLUETOOTH) */
-	{ "Bluetooth", "/BLUETOOTH" },
-	/* [h64-termo] el Termómetro (programas/termo) y ClicGest como aplicación
-	 * web: NAVEGADOR en su ventana, sin barras (--app) */
-	{ "Termómetro (temperaturas y salud)", "/TERMO", 1 },
-	{ "ClicGest", "/NAVEGADOR=--app=https://clicgest.es/", 2 },
-};
-/* (0.14: se cuenta sola; cada rama añadía entradas y cambiaba el número a mano) */
-#define N_PROGS ((int)(sizeof progs / sizeof progs[0]))
-static int prog_hay[N_PROGS];
-#define ICONO_TERMO 1
-#define ICONO_CLICGEST 2
-#define I_SUSPENDER N_PROGS		/* [etapa 11 a] (si el equipo sabe) */
-#define I_CONSOLA (N_PROGS + 1)
-#define I_SISTEMA (N_PROGS + 2)		/* [etapa 12] «Instalar…» o «Actualizar…», en la cabecera */
-#define I_SESION (N_PROGS + 3)		/* [etapa 13] «Cerrar la sesión» (con cuentas) */
-/* [etapa 12] en la cabecera del menú Inicio (así no cambia de sitio): desde la
- * memoria o el CD, «Instalar…» (INSTALAR, en una ventana); con Hispa-64
- * instalado (/sistema), «Actualizar…» (ACTUALIZAR); y el nombre del primer
- * usuario (/casa/.config/usuario.txt), si lo hay y cabe */
+/* [h64-menu-inicio] el menú Inicio, aparte (inicio.c: los programas, las
+ * categorías, buscar, lo fijado...): aquí, «inicio_abierto» es si se ve (el
+ * menú, o lo que pregunta antes de apagar) */
+#define inicio_abierto ini_abierto()
 static void suena(const char *wav);
 static int sis_op;			/* 0 nada, 1 Instalar, 2 Actualizar */
-static char cab_titulo[80] = "Hispa-64";
 static int emerg = -1;			/* la ventana del menú emergente abierto */
 static int em_x, em_y, em_an, em_n, em_sel = -1;
 static char em_op[32][120];
@@ -1189,152 +1139,6 @@ static void pinta_barra(void)
 	avisos_barra(&L, pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y), y);	/* [h64-terminal] la campana */
 }
 
-/* ([etapa 10 h] con los que hay: sin NAVEGADOR, el menú de siempre) */
-/* las filas del menú Inicio (los programas, la consola y «Cerrar la sesión») */
-static int inicio_filas(void)
-{
-	int k, n = 0;
-
-	for (k = 0; k < N_PROGS; k++)
-		n += prog_hay[k] != 0;
-	if (sesion >= 0)
-		n++;			/* [etapa 13] «Cerrar la sesión» */
-	return n + 1;
-}
-
-/* [0.14] lo alto de cada fila: 40 si caben; si no (con todos los programas
- * de la 0.14 son más de 20), lo que quepa en la pantalla, hasta 26 (la
- * letra de la interfaz cabe). Abajo siempre queda igual: la consola, en su
- * sitio */
-static int inicio_paso(void)
-{
-	int p = (AL - BARRA - 8 - 48 - 8) / inicio_filas();
-
-	return p > 40 ? 40 : p < 26 ? 26 : p;
-}
-
-static int inicio_y(void)
-{
-	return AL - BARRA - 8 - inicio_paso() * inicio_filas() - 48;
-}
-
-/* [h64-termo] los iconos del menú Inicio (de una tinta y un acento, vectoriales;
- * en (cx, cy) el centro, 20 puntos): el Termómetro (un termómetro con su bulbo)
- * y ClicGest (su flecha que pulsa, en blanco sobre su verde, con las ondas) */
-static void icono_inicio(int ic, int cx, int cy, int sel)
-{
-	u32 tinta = sel ? 0xFFFFFF : 0x1A1E24;
-
-	if (ic == ICONO_TERMO) {
-		lz_redondeado(&L, cx - 3, cy - 9, 7, 14, 3, tinta);
-		lz_rect(&L, cx - 1, cy - 7, 3, 10, sel ? C_MENU_SEL : 0xFFFFFF);
-		lz_circulo(&L, cx * 16 + 8, (cy + 6) * 16, 5 * 16, tinta);
-		lz_circulo(&L, cx * 16 + 8, (cy + 6) * 16, 3 * 16, 0xD0342C);
-		lz_rect(&L, cx - 1, cy - 2, 3, 6, 0xD0342C);
-		lz_rect(&L, cx + 5, cy - 7, 3, 1, tinta);
-		lz_rect(&L, cx + 5, cy - 4, 3, 1, tinta);
-		lz_rect(&L, cx + 5, cy - 1, 3, 1, tinta);
-	} else if (ic == ICONO_CLICGEST) {
-		int f[] = { 0, 0, 0, 10, 3, 7, 5, 12, 7, 11, 5, 6, 9, 6 }, i;
-
-		lz_redondeado(&L, cx - 10, cy - 10, 20, 20, 5, 0x1E9E4A);
-		if (sel)
-			lz_marco_redondeado(&L, cx - 10, cy - 10, 20, 20, 5, 0xFFFFFF);
-		for (i = 0; i < 14; i += 2) {
-			f[i] = (cx - 4 + f[i]) * 16;
-			f[i + 1] = (cy - 6 + f[i + 1]) * 16;
-		}
-		lz_poligono(&L, f, 7, 0xFFFFFF);
-		lz_rect(&L, cx + 4, cy - 8, 1, 3, 0xFFFFFF);
-		lz_rect(&L, cx + 6, cy - 7, 1, 4, 0xFFFFFF);
-	}
-}
-
-static void pinta_inicio(void)
-{
-	int x = 4, y = inicio_y(), an = 300, al = AL - BARRA - y, k, n = 0, p = inicio_paso();
-
-	lz_rect(&L, x, y, an, al, C_MENU);
-	lz_marco(&L, x, y, an, al, 0x5A6470);
-	lz_rect(&L, x + 1, y + 1, an - 2, 40, C_INICIO);
-	lz_ui_negrita(&L, x + 14, y + 27, cab_titulo, 0xFFFFFF);
-	y += 48;
-	/* [etapa 12] «Instalar…» o «Actualizar…», detrás del título (solo el marco: el verde de la cabecera, como estaba) */
-	if (sis_op) {
-		const char *t = sis_op == 1 ? "Instalar…" : "Actualizar…";
-		int sx = x + 14 + lz_ui_ancho_negrita(cab_titulo) + 18;
-
-		if (inicio_sel == I_SISTEMA)
-			lz_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho(t) + 16, 26, 6, 0xFFFFFF);
-		else
-			lz_marco_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho(t) + 16, 26, 6, 0xFFFFFF);
-		lz_ui(&L, sx, y - 48 + 26, t, inicio_sel == I_SISTEMA ? 0x1A1E24 : 0xFFFFFF);
-	}
-	/* [etapa 11 a] «Suspender», a la derecha de la cabecera (si el equipo
-	 * sabe): así el menú no cambia de sitio */
-	if (en.suspender == 1) {
-		int sx = x + an - 12 - lz_ui_ancho("Suspender");
-
-		lz_redondeado(&L, sx - 8, y - 48 + 8, lz_ui_ancho("Suspender") + 16, 26, 6, inicio_sel == I_SUSPENDER ? 0xFFFFFF : 0x2E8B3E);
-		lz_ui(&L, sx, y - 48 + 26, "Suspender", inicio_sel == I_SUSPENDER ? 0x1A1E24 : 0xFFFFFF);
-	}
-	for (k = 0; k <= I_SESION; k++) {
-		const char *t;
-
-		if (k < N_PROGS && !prog_hay[k])
-			continue;
-		if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
-			continue;
-		/* [etapa 10 d] la consola: se sale al intérprete de órdenes (ORDENES) */
-		t = k == I_CONSOLA ? "Consola (salir a las órdenes)" : k == I_SESION ? "Cerrar la sesión" : progs[k].nombre;
-		if (k == I_CONSOLA)
-			lz_raya_h(&L, x + 8, y - (p - 36 > 0 ? 4 : 2), an - 16, 0xB0B6BE);
-		if (inicio_sel == k) {
-			lz_rect(&L, x + 4, y, an - 8, p - 4, C_MENU_SEL);
-			lz_rect(&L, x + 4, y, 4, p - 4, 0xFFFFFF);
-		}
-		/* [h64-termo] el icono, si lo tiene, a la izquierda; el texto, siempre en x + 40 */
-		if (k < N_PROGS && progs[k].icono)
-			icono_inicio(progs[k].icono, x + 26, y + (p - 4) / 2, inicio_sel == k);
-		if (inicio_sel == k)
-			lz_ui_negrita(&L, x + 40, y + (p - 4) / 2 + 5, t, 0xFFFFFF);
-		else
-			lz_ui(&L, x + 40, y + (p - 4) / 2 + 5, t, 0x1A1E24);
-		y += p;
-		n++;
-	}
-}
-
-/* qué opción del menú Inicio hay en (x, y) (-1 ninguna) */
-static int en_inicio(int x, int y)
-{
-	int yy = inicio_y() + 48, k, p = inicio_paso();
-
-	if (x < 4 || x >= 304)
-		return -1;
-	/* [etapa 11 a] «Suspender», en la cabecera */
-	if (en.suspender == 1 && y >= yy - 48 + 8 && y < yy - 48 + 34 && x >= 304 - 24 - lz_ui_ancho("Suspender"))
-		return I_SUSPENDER;
-	/* [etapa 12] «Instalar…» o «Actualizar…» */
-	if (sis_op && y >= yy - 48 + 8 && y < yy - 48 + 34) {
-		int sx = 4 + 14 + lz_ui_ancho_negrita(cab_titulo) + 18;
-		int sa = lz_ui_ancho(sis_op == 1 ? "Instalar…" : "Actualizar…");
-
-		if (x >= sx - 8 && x < sx + sa + 8)
-			return I_SISTEMA;
-	}
-	for (k = 0; k <= I_SESION; k++) {
-		if (k < N_PROGS && !prog_hay[k])
-			continue;
-		if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
-			continue;
-		if (y >= yy && y < yy + p - 4)
-			return k;
-		yy += p;
-	}
-	return -1;
-}
-
 static void pinta_emerg(void)
 {
 	int k, y = em_y + 4;
@@ -1418,10 +1222,10 @@ static void compone(int x, int y, int an, int al)
 		pinta_ventana(orden_[k]);
 	}
 	if (ca >= 0) {		/* [juegos] a pantalla completa: sin barra ni avisos; el puntero, si lo quiere */
-		if (inicio_abierto)
-			pinta_inicio();
 		if (emerg >= 0)
 			pinta_emerg();
+		if (inicio_abierto)
+			ini_pinta();
 		if (forma_puntero != HV_FORMA_OCULTO)
 			pinta_puntero();
 		lz_sin_recorte(&L);
@@ -1434,12 +1238,12 @@ static void compone(int x, int y, int an, int al)
 	}
 	if (y + al > AL - BARRA)
 		pinta_barra();
-	if (inicio_abierto)
-		pinta_inicio();
 	if (emerg >= 0)
 		pinta_emerg();
 	pinta_aviso();			/* [etapa 11 a] */
 	avisos_pinta(&L);		/* [h64-terminal] */
+	if (inicio_abierto)
+		ini_pinta();		/* [h64-menu-inicio] (encima de los avisos: lo que pregunta oscurece todo) */
 	captura_pinta(&L);
 	if (!captura_sin_puntero() && forma_puntero != HV_FORMA_OCULTO)	/* [juegos] */
 		pinta_puntero();
@@ -1877,7 +1681,11 @@ static void de_fondo(void)
 	char casa[160], r[300];
 
 	if (entrada) {
-		hecho_para = -2;
+		/* ([h64-menu-inicio] con la sesión abierta, bloqueado o pidiendo la
+		 * contraseña de un administrador, sigue lo de antes: si no, al volver
+		 * se arrancaban otra vez) */
+		if (sesion < 0)
+			hecho_para = -2;
 		return;
 	}
 	if (hecho_para == sesion)
@@ -1966,7 +1774,7 @@ static void pinta_entrada(void)
 	lz_redondeado(&L, x, y, ENT_AN, ent_alto(), 10, 0xF4F5F7);
 	lz_redondeado(&L, x, y, ENT_AN, 52, 10, 0x23527C);
 	lz_rect(&L, x, y + 40, ENT_AN, 12, 0x23527C);
-	lz_ui_negrita(&L, x + 22, y + 33, ent_admin ? "Hispa-64: como administrador" : "Hispa-64: entrar", 0xFFFFFF);
+	lz_ui_negrita(&L, x + 22, y + 33, ent_admin == 3 ? "Hispa-64: bloqueado" : ent_admin ? "Hispa-64: como administrador" : "Hispa-64: entrar", 0xFFFFFF);
 	y += 64;
 	for (k = 0; k < n_cu; k++) {
 		if (k == ent_sel) {
@@ -2001,8 +1809,12 @@ static void pinta_entrada(void)
 		lz_ui(&L, x + 22, y + 10, ent_aviso, ent_nueva ? 0x1A1E24 : 0xA01818);
 	y += 24;
 	lz_redondeado(&L, x + ENT_AN - 156, y, 136, 34, 6, C_INICIO);
-	lz_ui_negrita(&L, x + ENT_AN - 156 + 68 - lz_ui_ancho_negrita(ent_admin ? "Aceptar" : "Entrar") / 2, y + 23, ent_admin ? "Aceptar" : "Entrar", 0xFFFFFF);
-	lz_ui(&L, x + 22, y + 23, ent_admin ? "↑ ↓ quién; Intro; Esc: no" : "↑ ↓ el usuario; Intro: entrar", 0x5A6470);
+	{
+		const char *b = ent_admin == 3 ? "Desbloquear" : ent_admin ? "Aceptar" : "Entrar";
+
+		lz_ui_negrita(&L, x + ENT_AN - 156 + 68 - lz_ui_ancho_negrita(b) / 2, y + 23, b, 0xFFFFFF);
+	}
+	lz_ui(&L, x + 22, y + 23, ent_admin == 3 ? "Intro: seguir" : ent_admin ? "↑ ↓ quién; Intro; Esc: no" : "↑ ↓ el usuario; Intro: entrar", 0x5A6470);
 }
 
 /* las cuentas de la casa (y, con Hispa-64 instalado y una casa de antes, la
@@ -2292,6 +2104,26 @@ static void mira_confirmaciones(void)
 
 static void ent_intenta(void)
 {
+	if (ent_admin == 3) {
+		/* [h64-menu-inicio] bloqueado: la suya, y todo sigue */
+		if (cu_comprueba(ent_clave[0], cu[0].clave) != 1) {
+			di("bloqueado: contraseña mala («%s»)", cu[0].nombre);
+			cu_borra(ent_clave, sizeof ent_clave);
+			fmt(ent_aviso, sizeof ent_aviso, "La contraseña no es esa.");
+			dana_todo();
+			compone_lo_danado();
+			sleep(2);
+			return;
+		}
+		di("desbloqueado («%s»)", cu[0].nombre);
+		ent_admin = 0;
+		entrada = 0;
+		cu_borra(ent_clave, sizeof ent_clave);
+		ent_aviso[0] = 0;
+		lee_cuentas();
+		dana_todo();
+		return;
+	}
 	if (ent_admin) {
 		cu_usuario *a = &cu[ent_sel];
 		char ruta[300];
@@ -2389,7 +2221,7 @@ static void ent_letra(u32 u)
 			dana_todo();
 		}
 	} else if (u == 27) {
-		if (ent_admin) {
+		if (ent_admin && ent_admin != 3) {
 			di("como administrador: no (Esc)");
 			sal_admin();
 			return;
@@ -2475,95 +2307,148 @@ static void cierra_sesion(void)
 
 static void cierra_inicio(void)
 {
-	if (!inicio_abierto)
-		return;
-	inicio_abierto = 0;
-	dana(0, inicio_y(), 310, AL - inicio_y());
+	ini_cierra();
 }
 
+/* [h64-menu-inicio] «Bloquear»: la pantalla de entrada solo con el que está
+ * (ent_admin = 3), sin cerrar nada; con su contraseña, todo sigue como
+ * estaba. Las ventanas no se ven ni reciben teclas mientras tanto */
+static void bloquea(void)
+{
+	int k, j = -1;
+
+	if (sesion < 0)
+		return;
+	lee_cuentas();
+	for (k = 0; k < n_cu; k++)
+		if (cu[k].uid == ses.uid)
+			j = k;
+	if (j < 0 || !cu[j].clave[0]) {
+		di("bloquear: «%s» no tiene contraseña", ses.nombre);
+		ini_aviso("No se puede bloquear", "Esta cuenta aún no tiene contraseña: póngasela en Ajustes, Usuarios.");
+		return;
+	}
+	cu[0] = cu[j];
+	n_cu = 1;
+	ent_admin = 3;
+	entrada = 1;
+	ent_sel = 0;
+	ent_nueva = 0;
+	ent_campo = 0;
+	cu_borra(ent_clave, sizeof ent_clave);
+	fmt(ent_aviso, sizeof ent_aviso, "Bloqueado: la contraseña de %s, para seguir.", ses.visible);
+	di("bloqueado («%s»)", ses.nombre);
+	dana_todo();
+}
+
+/* [h64-menu-inicio] quién está y qué deja hacer el equipo: al menú, que se abre */
 static void abre_inicio(void)
 {
+	ini_sesion s;
 	int k;
 
-	for (k = 0; k < N_PROGS; k++) {
-		/* ([tanda 7] la ruta, sin los argumentos de detrás de «=») */
-		char r[300], *e;
-
-		copia(r, progs[k].ruta, sizeof r);
-		e = strchr(r, '=');
-		if (e)
-			*e = 0;
-		prog_hay[k] = access(r, X_OK) == 0 || access(r, F_OK) == 0;
-	}
-	/* [etapa 12] instalado (/sistema) o no; y el primer usuario */
+	memset(&s, 0, sizeof s);
+	/* [etapa 12] instalado (/sistema) o no */
 	sis_op = access("/sistema", F_OK) == 0 ? (access("/ACTUALIZAR", F_OK) == 0 ? 2 : 0) : (access("/INSTALAR", F_OK) == 0 ? 1 : 0);
 	if (sesion >= 0) {
 		/* [etapa 13] el que ha entrado */
-		char t[80];
-
-		fmt(t, sizeof t, "Hispa-64 · %s", ses.visible);
-		copia(cab_titulo, "Hispa-64", sizeof cab_titulo);
-		if (lz_ui_ancho_negrita(t) < 300 - 28 - (sis_op ? 110 : 0) - (en.suspender == 1 ? 100 : 0))
-			copia(cab_titulo, t, sizeof cab_titulo);
+		fmt(s.casa, sizeof s.casa, "/casa/%s", ses.nombre);
+		copia(s.visible, ses.visible, sizeof s.visible);
+		s.con_uid = 1;
+		s.uid = ses.uid;
+		s.cuentas = 1;
 	} else {
+		/* sin cuentas: la casa de siempre y el nombre del primer usuario (/casa/.config/usuario.txt) */
 		FILE *f = fopen("/casa/.config/usuario.txt", "r");
 		char l[120];
 
-		copia(cab_titulo, "Hispa-64", sizeof cab_titulo);
+		copia(s.casa, getenv("HOME") && strcmp(getenv("HOME"), "/") ? getenv("HOME") : "/casa", sizeof s.casa);
 		if (f) {
 			if (fgets(l, sizeof l, f) && !strncmp(l, "nombre=", 7)) {
-				char t[80];
-
 				l[strcspn(l, "\r\n")] = 0;
-				fmt(t, sizeof t, "Hispa-64 · %s", l + 7);
-				if (l[7] && lz_ui_ancho_negrita(t) < 300 - 28 - (sis_op ? 110 : 0) - (en.suspender == 1 ? 100 : 0))
-					copia(cab_titulo, t, sizeof cab_titulo);
+				copia(s.visible, l + 7, sizeof s.visible);
 			}
 			fclose(f);
 		}
 	}
-	di("menú Inicio: «%s»", cab_titulo);
-	if (sis_op)			/* (dónde está «Instalar…»: lo usan las pruebas) */
-		di("menú Inicio: «%s» en x=%d y=%d", sis_op == 1 ? "Instalar…" : "Actualizar…", 4 + 14 + lz_ui_ancho_negrita(cab_titulo) + 18 + 12,
-		   inicio_y() + 21);
-	{
-		/* [etapa 13] dónde está cada opción (el centro; lo usan las pruebas:
-		 * con «Wi-Fi (las redes)» o «Cerrar la sesión», las de arriba suben) */
-		int yy = inicio_y() + 48, p = inicio_paso();
-
-		di("menú Inicio: la cabecera en y=%d (filas de %d)", inicio_y(), p);
-		for (k = 0; k <= I_SESION; k++) {
-			if (k < N_PROGS && !prog_hay[k])
-				continue;
-			if (k == I_SUSPENDER || k == I_SISTEMA || (k == I_SESION && sesion < 0))
-				continue;
-			di("menú Inicio: la opción «%s» en y=%d", k == I_CONSOLA ? "Consola" : k == I_SESION ? "Cerrar la sesión" : progs[k].ruta + 1, yy + (p - 4) / 2);
-			yy += p;
-		}
-	}
-	inicio_abierto = 1;
-	inicio_sel = -1;
-	dana(0, inicio_y(), 310, AL - inicio_y());
-	di("menú Inicio abierto");
+	fmt(s.titulo, sizeof s.titulo, "Hispa-64%s%s", s.visible[0] ? " · " : "", s.visible);
+	s.suspender = en.suspender == 1;
+	s.sistema = sis_op;
+	for (k = 0; k < HV_MAX; k++)
+		s.ventanas += W[k].usada;
+	ini_abre(&s);
 }
 
-static void elige_inicio(int k)
+/* [h64-menu-inicio] la pantalla, oscura, con «Se apaga el equipo…» */
+static void pinta_despedida(const char *t)
 {
-	cierra_inicio();
-	if (k == I_CONSOLA) {
+	u32 r[4] = { 0, 0, (u32)AN, (u32)AL };
+
+	lz_sin_recorte(&L);
+	lz_rect(&L, 0, 0, AN, AL, 0x101820);
+	lz_ui_negrita(&L, (AN - lz_ui_ancho_negrita(t)) / 2, AL / 2, t, 0xFFFFFF);
+	ioctl(fb, FBIO_HISPA_COPIA, r);
+}
+
+/* [h64-menu-inicio] apagar o reiniciar (ya confirmado en el menú): que
+ * cierren los programas (como al salir del escritorio); si alguno sigue
+ * (pregunta si se guarda lo cambiado), no se hace y se dice; si no, al
+ * núcleo (/dev/energia: «apagar» o «reiniciar»), que guarda lo de los
+ * discos y cierra la casa */
+static void apaga(int reinicia)
+{
+	const char *o = reinicia ? "reiniciar" : "apagar";
+	int fd, n = (int)strlen(o);
+
+	di("%s el equipo: se cierran los programas", o);
+	if (!intenta_salir()) {
+		ini_aviso(reinicia ? "No se reinicia todavía" : "No se apaga todavía",
+			  "Algún programa pregunta si se guardan los cambios. Contéstele y vuelva a probar.");
+		return;
+	}
+	suena("APAGAR.WAV");
+	fd = open("/dev/energia", O_WRONLY);
+	if (fd < 0 || write(fd, o, (size_t)n) != n) {
+		di("no se puede %s el equipo desde aquí (%s)", o, strerror(errno));
+		ini_aviso(reinicia ? "No se puede reiniciar" : "No se puede apagar",
+			  "Este equipo no deja hacerlo desde el escritorio: use «Consola» y la orden «salir», o el botón de encendido.");
+	} else {
+		di("%s el equipo", o);
+		pinta_despedida(reinicia ? "Se reinicia el equipo…" : "Se apaga el equipo…");
+	}
+	if (fd >= 0)
+		close(fd);
+}
+
+static void bloquea(void);
+
+/* [h64-menu-inicio] lo que se ha elegido en el menú */
+static void haz_inicio(const ini_accion *a)
+{
+	switch (a->que) {
+	case IA_LANZA:
+		lanza(a->ruta);
+		break;
+	case IA_CONSOLA:
 		saliendo = 1;
 		di("salir del escritorio");
 		suena("APAGAR.WAV");
-	} else if (k == I_SISTEMA) {
+		break;
+	case IA_SISTEMA:
 		di("%s", sis_op == 1 ? "instalar Hispa-64 en el disco" : "actualizar Hispa-64");
 		/* [etapa 13] con cuentas, como administrador (ADMIN pide la contraseña) */
 		if (sesion >= 0)
 			abre_admin(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");	/* [etapa 13, U2] */
 		else
 			lanza(sis_op == 1 ? "/INSTALAR=--ventana" : "/ACTUALIZAR=--ventana");
-	} else if (k == I_SESION) {
+		break;
+	case IA_SESION:
 		cierra_sesion();
-	} else if (k == I_SUSPENDER) {
+		break;
+	case IA_BLOQUEAR:
+		bloquea();
+		break;
+	case IA_SUSPENDER: {
 		int fd = open("/dev/energia", O_WRONLY);
 
 		di("suspender el equipo");
@@ -2571,9 +2456,14 @@ static void elige_inicio(int k)
 			di("no se puede suspender (%s)", strerror(errno));
 		if (fd >= 0)
 			close(fd);
-	} else if (k >= 0) {
-		lanza(progs[k].ruta);
+		break;
 	}
+	case IA_APAGAR:
+	case IA_REINICIAR:
+		apaga(a->que == IA_REINICIAR);
+		break;
+	}
+	dana(0, AL - BARRA, 110, BARRA);	/* (el botón Inicio, hundido o no) */
 }
 
 /* el botón de la barra de la ventana k: dónde */
@@ -2636,17 +2526,23 @@ static void pulsa(int b)
 		}
 	}
 	if (inicio_abierto) {
-		if (x < 304 && y >= inicio_y() && y < AL - BARRA) {
-			elige_inicio(en_inicio(x, y));
+		/* [h64-menu-inicio] lo del menú (o lo que pregunta), al menú; fuera, se cierra */
+		ini_accion a;
+
+		if (b == 4)
+			return;
+		if (ini_pulsa(x, y, b == 2 ? 2 : 1, &a)) {
+			haz_inicio(&a);
 			return;
 		}
-		cierra_inicio();
+		dana(0, AL - BARRA, 110, BARRA);
 		if (y >= AL - BARRA && x < 100)
 			return;
 	}
 	if (y >= AL - BARRA && completa_arriba() < 0) {	/* ([juegos] a pantalla completa no hay barra) */
 		if (x < 100) {
-			abre_inicio();
+			if (b == 1)
+				abre_inicio();
 			return;
 		}
 		if (wf_x0 >= 0 && x >= wf_x0 && x < wf_x1) {	/* [etapa 13] el icono del Wi-Fi */
@@ -2790,14 +2686,8 @@ static void mueve(void)
 		dana_ventana(estira);
 		return;
 	}
-	if (inicio_abierto) {
-		int s = en_inicio(px_, py_);
-
-		if (s != inicio_sel) {
-			inicio_sel = s;
-			dana(0, inicio_y(), 310, AL - inicio_y());
-		}
-	}
+	if (inicio_abierto)
+		ini_mueve(px_, py_);	/* [h64-menu-inicio] lo de encima, elegido */
 	if (emerg >= 0) {
 		int s = -1;
 
@@ -2868,7 +2758,16 @@ static void tecla(int codigo, int valor)
 			logo = 1;
 		if (valor == 0 && logo) {
 			logo = 0;
-			if (inicio_abierto) cierra_inicio(); else abre_inicio();
+			if (ini_menu_abierto()) cierra_inicio(); else if (!inicio_abierto) abre_inicio();
+		}
+		return;
+	case KEY_COMPOSE:
+		/* [h64-menu-inicio] la tecla del menú: en el menú Inicio, el del botón derecho */
+		if (valor == 1 && inicio_abierto && !entrada) {
+			ini_accion a;
+
+			ini_tecla(0xFFFFFFFFu, 0, &a);
+			haz_inicio(&a);
 		}
 		return;
 	}
@@ -2899,6 +2798,14 @@ static void tecla(int codigo, int valor)
 			ent_elige(ent_sel - 1);
 		else if (t == SO_T_ABAJO && ent_sel < n_cu - 1)
 			ent_elige(ent_sel + 1);
+		return;
+	}
+	if (inicio_abierto) {
+		/* [h64-menu-inicio] con el menú abierto, las teclas son suyas */
+		ini_accion a;
+
+		ini_tecla(t, (shift ? SO_CON_MAYUS : 0) | (ctrl ? SO_CON_CONTROL : 0), &a);
+		haz_inicio(&a);
 		return;
 	}
 	/* [etapa 10 i] el menú emergente, con las flechas */
@@ -2952,16 +2859,25 @@ static void letra(u32 u)
 {
 	if (!entrada && captura_letra(u))	/* [h64-terminal] */
 		return;
-	if (u == 27 && !entrada && avisos_esc())
-		return;
 	if (entrada) {			/* [etapa 13] */
 		ent_letra(u);
 		return;
 	}
-	if (inicio_abierto && u == 27) {
+	/* [h64-menu-inicio] Ctrl+Esc lo cierra; lo demás, al menú (lo escrito busca) */
+	if (u == 27 && ctrl && ini_menu_abierto()) {
 		cierra_inicio();
+		dana(0, AL - BARRA, 110, BARRA);
 		return;
 	}
+	if (inicio_abierto) {
+		ini_accion a;
+
+		ini_letra(u, (shift ? SO_CON_MAYUS : 0) | (ctrl ? SO_CON_CONTROL : 0) | (alt ? SO_CON_CONTROL : 0), &a);
+		haz_inicio(&a);
+		return;
+	}
+	if (u == 27 && avisos_esc())
+		return;
 	if (u == 27 && ctrl) {
 		abre_inicio();
 		return;
@@ -3003,6 +2919,10 @@ static void rueda(int pasos)
 	int i = ventana_en(px_, py_);
 	hv_suceso s;
 
+	if (!entrada && inicio_abierto) {
+		ini_rueda(px_, py_, pasos);	/* [h64-menu-inicio] */
+		return;
+	}
 	if (entrada || i < 0 || py_ < W[i].y)
 		return;
 	memset(&s, 0, sizeof s);
@@ -3247,6 +3167,12 @@ int ofi_principal(const char *args)
 	hace_tapiz();
 	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
 	avisos_ayudas(lanza, suena);			/* [0.14] las órdenes de los botones y el sonido */
+	{
+		/* [h64-menu-inicio] el menú Inicio */
+		ini_entorno ie = { &L, AN, AL, BARRA, dana, di };
+
+		ini_inicia(&ie);
+	}
 	captura_inicia(atras, PASO, AN, AL, dana_cb, compone_cb, lanza);
 	dana_todo();
 	compone_lo_danado();

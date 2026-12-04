@@ -2073,6 +2073,16 @@ módulo Hispa64
         devolver cierto
     fin
 
+    ; [h64-menu-inicio] «Reiniciar» del menú Inicio (/dev/energia): lo de los
+    ; discos, al disco; la casa, cerrada; y a reiniciar (la FADT, el 8042 o 0xCF9)
+    función reinicia_si_pedido()
+        si no reiniciar_pedido entonces devolver fin
+        escribir("\nSe reinicia el equipo (pedido desde el escritorio).\n")
+        al_apagar(cierto)
+        reinicia()
+        escribir("No se ha podido reiniciar: se apaga.\n")
+    fin
+
     ; en el equipo de verdad (sin «apagar»): el intérprete de órdenes; al
     ; salir de él (o con el botón de encendido), se apaga el equipo
     función en_marcha()
@@ -2083,6 +2093,7 @@ módulo Hispa64
         pon_color(7, 0)
         si tic_va y va entonces
             si intérprete() entonces
+                reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nSe apaga el equipo.\n")
                 al_apagar(cierto)
                 apaga_todo()
@@ -2092,6 +2103,7 @@ módulo Hispa64
         s0 := 99
         mientras cierto hacer
             si botón entonces
+                reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nBotón de encendido pulsado: se apaga el equipo.\n")
                 al_apagar(cierto)
                 apaga_todo()
@@ -2364,6 +2376,8 @@ módulo Hispa64
         ; [etapa 6] con «ordenes» (las pruebas): el intérprete, y al salir, se apaga
         si apagar_al_fallar y tiene("ordenes") entonces
             intérprete()
+            ; [h64-menu-inicio] (en las pruebas no se reinicia de verdad: se dice y se acaba)
+            si reiniciar_pedido entonces escribir("Se reinicia el equipo (pedido desde el escritorio; en las pruebas, se acaba).\n") fin
             al_apagar(cierto)
             devolver 42
         fin

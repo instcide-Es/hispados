@@ -72,13 +72,14 @@ fi
 [ -f "$O/monocypher_cu.o" ] && [ "$O/monocypher_cu.o" -nt "$MC/monocypher.c" ] || "$M" $CF -w -c "$MC/monocypher.c" -o "$O/monocypher_cu.o"
 INC="$INC -I$AQUI/usuarios"
 compila "$V/ventanas.c" "$O/ventanas.o"
+compila "$V/inicio.c" "$O/inicio.o"          # [h64-menu-inicio] el menú Inicio
 compila "$V/notas.c" "$O/notas.o"
 # [h64-terminal] las notificaciones y la captura de pantalla (en VENTANAS)
 compila "$V/avisos.c" "$O/avisos.o"
 compila "$V/captura_v.c" "$O/captura_v.o"
 compila "$OFI/comun/avisa.c" "$O/avisa.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/avisos.o" "$O/captura_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
+"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/inicio.o" "$O/avisos.o" "$O/captura_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
 HECHOS="VENTANAS NOTAS"

@@ -1016,8 +1016,17 @@ int ofi_principal(const char *args)
 	}
 	letras_inicia();
 	hoy_inicia("equipo");
-	if (!strncmp(q, "/ABRIR ", 7))
-		return abre_sin_ventana(q + 7) ? 0 : 1;
+	if (!strncmp(q, "/ABRIR ", 7)) {
+		/* ([h64-menu-inicio] la ruta con espacios llega entre comillas: lo
+		 * que busca el menú Inicio en los archivos de la casa) */
+		char *r = q + 7;
+
+		if (r[0] == '"' && r[1] && r[strlen(r) - 1] == '"') {
+			r[strlen(r) - 1] = 0;
+			r++;
+		}
+		return abre_sin_ventana(r) ? 0 : 1;
+	}
 	if (iguales_sin_caja(q, "/PAPELERA"))
 		lugar = L_PAPELERA;
 	else if (iguales_sin_caja(q, "/EQUIPO"))

@@ -497,6 +497,13 @@ módulo Disp64
             botón := cierto
             devolver ent64(n)
         fin
+        ; [h64-menu-inicio] «Reiniciar» del menú Inicio: como apagar (guarda lo
+        ; de los discos y cierra la casa), pero al final se reinicia
+        si empieza(dirección(t[0]), "reiniciar") y t[9] = 0 entonces
+            reiniciar_pedido := cierto
+            botón := cierto
+            devolver ent64(n)
+        fin
         devolver EINVAL
     fin
 

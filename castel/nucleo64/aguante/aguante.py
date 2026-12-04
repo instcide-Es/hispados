@@ -452,12 +452,13 @@ class Escritorio:
     def menu(self, opcion, plazo=15):
         d = self.q.n()
         self.q.raton(50, 783, clic=True)
-        r = self.q.espera(rf'^VENTANAS: menú Inicio: la opción «{re.escape(opcion)}» en y=(\d+)', plazo, d)
+        # ([h64-menu-inicio] el menú tiene columnas: dice «en y=Y x=X»)
+        r = self.q.espera(rf'^VENTANAS: menú Inicio: la opción «{re.escape(opcion)}» en y=(\d+) x=(\d+)', plazo, d)
         if not r:
             raise Fallo(f'el menú Inicio no da «{opcion}»')
-        y = int(re.search(r'y=(\d+)', r[1]).group(1))
+        m = re.search(r'y=(\d+) x=(\d+)', r[1])
         time.sleep(0.4)
-        self.q.raton(100, y, clic=True)
+        self.q.raton(int(m.group(2)), int(m.group(1)), clic=True)
 
     def paso(self, patron, plazo, desde, que):
         r = self.q.espera(patron, plazo, desde)
@@ -609,14 +610,15 @@ class Escritorio:
             time.sleep(2)
 
     def suspende(self):
-        """«Suspender», a la derecha de la cabecera del menú Inicio (si el equipo sabe)"""
+        """«Suspender», abajo en el menú Inicio (si el equipo sabe)"""
         d = self.q.n()
         self.q.raton(50, 783, clic=True)
-        r = self.q.espera(r'^VENTANAS: menú Inicio: la cabecera en y=(\d+)', 15, d)
+        r = self.q.espera(r'^VENTANAS: menú Inicio: la opción «Suspender» en y=(\d+) x=(\d+)', 15, d)
         if not r:
-            raise Fallo('el menú Inicio no se abre')
+            raise Fallo('el menú Inicio no se abre (o no tiene «Suspender»)')
+        m = re.search(r'y=(\d+) x=(\d+)', r[1])
         time.sleep(0.4)
-        self.q.raton(280, int(re.search(r'y=(\d+)', r[1]).group(1)) + 21, clic=True)
+        self.q.raton(int(m.group(2)), int(m.group(1)), clic=True)
         self.paso(r'^VENTANAS: suspender el equipo', 10, d, 'suspender')
         time.sleep(6)
         r = self.q.qmp('query-status')

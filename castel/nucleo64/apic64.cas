@@ -48,6 +48,7 @@ módulo Apic64
     variable io_n: arreglo [8] de nat32         ; cuántas entradas tiene cada uno
     público variable sci_gsi: nat32
     público variable botón: bool                ; se ha pulsado el botón de encendido
+    público variable reiniciar_pedido: bool     ; [h64-menu-inicio] «Reiniciar» del menú Inicio (/dev/energia): con botón
     público variable al_tic: nat64              ; [etapa 3] lo que se hace en cada tic (Hilos64)
     ; [0.13.3] (las pruebas: prueba=ticap, prueba=tic0) un bit por procesador:
     ; en su próximo tic, tapa su temporizador (una vez), como si se perdiera
