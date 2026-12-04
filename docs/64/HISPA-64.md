@@ -12336,6 +12336,11 @@ sitios distintos).
   (por USB, 4 procesadores): hasta el escritorio con «versión 0.16».
 - **La imagen del navegador**: QEMU con TCG, q35, 256 MB y la línea de la
   web («escritorio sinpruebas»): 211 MB libres y el escritorio.
+- **La batería entera, en el E14 (el juez: KVM, TSC invariante, QEMU 8.2)**,
+  con 09c41759: **340 bien y 3 mal**, los tres del entorno y los mismos que
+  con la 0.15.4 en el E14: el Mirador y el Reproductor del anfitrión sin
+  `ffmpeg` (`haz_fotos.py`), y los volúmenes NTFS de prueba (`ntfs-3g` no
+  monta como usuario: código 21).
 - **La batería entera, en el PC de Albinyana** (QEMU 10.2, OVMF 2025.11,
   LibreOffice 26.2, a la vez que la batería de otra rama): **306 bien y
   31 mal**. Cuatro ya están arreglados en la rama (la EFI de la etapa 5, la
