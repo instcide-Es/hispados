@@ -93,6 +93,7 @@ void dlg_zoom(void);
 void dlg_contar(void);
 #ifdef OFI_HOY
 void dlg_sinonimos(void);
+void dlg_nota_al_pie(int k);
 #endif
 void dlg_enc_pie(void);
 void dlg_fecha(void);

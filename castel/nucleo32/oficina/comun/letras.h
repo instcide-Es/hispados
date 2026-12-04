@@ -62,6 +62,13 @@ const char *letra_sustituta(const char *familia);
 /* [Oficina 64] cuántas letras del sistema hay (LETRAS.TAR y LETRAS2.TAR) */
 int letras_del_sistema(void);
 
+/* [Oficina 64] ¿los documentos nuevos con la letra de hoy? Con OFI_HOY y si
+ * está Carlito en las letras del sistema: los documentos dicen «Calibri»
+ * (lo que abre bien Word, y LibreOffice con Carlito) y se ven con Carlito,
+ * que mide lo mismo */
+int letras_de_hoy(void);
+#define FAM_HOY "Calibri"
+
 /* las familias de dentro */
 #define FAM_SANS "DejaVu Sans"
 #define FAM_SERIF "DejaVu Serif"

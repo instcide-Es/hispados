@@ -529,6 +529,7 @@ static pagina *nueva_pagina(documento *d)
 	}
 	memset(&d->pag[d->n_pag], 0, sizeof(pagina));
 	d->pag[d->n_pag].t0 = d->n_trz;
+	d->pag[d->n_pag].nota0 = d->n_orden;
 	return &d->pag[d->n_pag++];
 }
 
@@ -555,6 +556,49 @@ static int nuevo_trozo(documento *d, u32 par, u32 l0, u32 l1, i32 y)
 	return 1;
 }
 
+/* [Oficina 64] las notas al pie: lo alto de las de una línea (con la raya
+ * de encima si son las primeras de la página) y apuntarlas en la página */
+#define NOTA_RAYA 240			/* la raya y su aire, encima de las notas */
+static i32 notas_linea(documento *d, const parrafo *p, u32 l, i32 hay)
+{
+	i32 h = 0;
+	u32 k;
+
+	for (k = p->lin[l].ini; k < p->lin[l].fin && k < p->n; k++)
+		if (es_nota(p->t[k]) && p->t[k] - NOTA_0 < d->n_notas)
+			h += d->notas[p->t[k] - NOTA_0].alto + 40;
+	if (h && !hay)
+		h += NOTA_RAYA;
+	return h;
+}
+
+static void apunta_notas(documento *d, const parrafo *p, u32 l)
+{
+	u32 k;
+	pagina *pg = &d->pag[d->n_pag - 1];
+
+	for (k = p->lin[l].ini; k < p->lin[l].fin && k < p->n; k++) {
+		u32 n = p->t[k] - NOTA_0;
+
+		if (!es_nota(p->t[k]) || n >= d->n_notas)
+			continue;
+		if (d->n_orden >= d->cabe_orden) {
+			u32 c = d->cabe_orden ? d->cabe_orden * 2 : 16;
+			u32 *x = so_repide(d->orden_notas, c * sizeof(u32));
+
+			if (!x)
+				return;
+			d->orden_notas = x;
+			d->cabe_orden = c;
+		}
+		if (!pg->n_notas)
+			pg->alto_notas = NOTA_RAYA;
+		d->orden_notas[d->n_orden++] = n;
+		pg->n_notas++;
+		pg->alto_notas += d->notas[n].alto + 40;
+	}
+}
+
 void maq_documento(documento *d)
 {
 	i32 ancho = doc_ancho_texto(d), alto = doc_alto_texto(d), y = 0;
@@ -565,8 +609,11 @@ void maq_documento(documento *d)
 			maq_parrafo(d, &d->par[i], ancho);
 	maq_parrafo(d, &d->enc, ancho);
 	maq_parrafo(d, &d->pie, ancho);
+	for (i = 0; i < d->n_notas; i++)
+		maq_parrafo(d, &d->notas[i], ancho - 240);
 	d->n_pag = 0;
 	d->n_trz = 0;
+	d->n_orden = 0;
 	if (!nueva_pagina(d)) {
 		d->sin_memoria = 1;
 		return;
@@ -616,8 +663,16 @@ void maq_documento(documento *d)
 			u32 l0 = l;
 			i32 y0 = y;
 
-			while (l < p->n_lin && (y + p->lin[l].alto <= alto || (y == 0 && l == l0))) {
+			while (l < p->n_lin) {
+				/* (con lo que ocupan sus notas al pie, abajo) */
+				pagina *pg = &d->pag[d->n_pag - 1];
+				i32 hn = d->n_notas ? notas_linea(d, p, l, pg->n_notas != 0) : 0;
+
+				if (!(y + p->lin[l].alto + pg->alto_notas + hn <= alto || (y == 0 && l == l0)))
+					break;
 				y += p->lin[l].alto;
+				if (hn)
+					apunta_notas(d, p, l);
 				l++;
 			}
 			if (l > l0 && !nuevo_trozo(d, i, l0, l, y0))

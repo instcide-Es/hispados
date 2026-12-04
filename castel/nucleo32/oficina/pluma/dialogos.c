@@ -2547,3 +2547,63 @@ void dlg_sinonimos(void)
 	abre(al_sinonimos);
 }
 #endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Nota al pie: su texto (sale abajo de la página: maqueta.c */
+/*  le hace sitio y pinta_pag.c la pinta, con su número)                  */
+/* ===================================================================== */
+#define ID_NOTA_T 70
+static int nota_k = -1;
+
+static void al_nota(int id)
+{
+	parrafo *q;
+	u32 n, *t, i;
+	u16 *f, fi;
+
+	if (id != B_ACEPTAR || nota_k < 0 || (u32)nota_k >= P.d->n_notas)
+		return;
+	q = &P.d->notas[nota_k];
+	t = u32_de_utf8(c_(ID_NOTA_T)->valor, largo(c_(ID_NOTA_T)->valor), &n);
+	if (!t)
+		return;
+	f = so_pide((n + 1) * sizeof *f);
+	if (f) {
+		fi = doc_fmt(P.d, &P.d->est[EST_NOTA].letra);
+		for (i = 0; i < n; i++)
+			f[i] = fi;
+		par_quita(q, 0, q->n);
+		par_inserta(q, 0, t, f, n);
+		par_cambia(P.d, q);
+		so_suelta(f);
+	}
+	so_suelta(t);
+	dice("pluma: nota al pie %d: «%s»", nota_k + 1, c_(ID_NOTA_T)->valor);
+	pl_cambio();
+}
+
+void dlg_nota_al_pie(int k)
+{
+	static char tit[64];
+	const parrafo *q;
+	char v[260];
+	u32 i, o = 0;
+
+	if (k < 0 || (u32)k >= P.d->n_notas)
+		return;
+	nota_k = k;
+	q = &P.d->notas[k];
+	for (i = 0; i < q->n && o + 5 < sizeof v; i++)
+		if (q->t[i] >= 32)
+			o += (u32)utf8_pon(q->t[i], v + o);
+	v[o] = 0;
+	fmt(tit, sizeof tit, "Nota al pie %d", k + 1);
+	nuevo_cuadro(tit, 620, 0);
+	rotulo(14, 10, "El &texto de la nota (sale abajo de la página, con su número):");
+	campo(ID_NOTA_T, 14, 10 + U + 6, 592, v);
+	Q.al = 10 + U + 6 + H + 18 + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_nota);
+}
+#endif

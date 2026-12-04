@@ -197,6 +197,10 @@ typedef struct documento {
 	/* lo maquetado */
 	pagina *pag;
 	u32 n_pag, cabe_pag;
+	/* [Oficina 64] las notas al pie por orden de aparición (cada página, las
+	 * suyas: pag.nota0 .. nota0 + n_notas) */
+	u32 *orden_notas;
+	u32 n_orden, cabe_orden;
 	trozo *trz;
 	u32 n_trz, cabe_trz;
 	u32 version;			/* cambia con cada cambio */

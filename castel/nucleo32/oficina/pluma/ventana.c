@@ -227,6 +227,7 @@ static ui_boton c_anadir[] = {
 	B(O_CAMPO, UB_BOTON, IC_NADA, "El número de página, el total de páginas...", "Campo"),
 	B(O_ENC_PIE, UB_BOTON, IC_NADA, "El encabezado y el pie de cada página", "Encabezado y pie"),
 	B(O_INDICE, UB_BOTON, IC_NADA, "El índice: los títulos de después del cursor con su página", "Índice"),
+	B(O_NOTA, UB_BOTON, IC_NADA, "Una nota al pie aquí (con el cursor detrás de una: cambiar su texto)", "Nota al pie"),
 	B(O_INS_ARCHIVO, UB_BOTON, IC_NADA, "Lo de otro documento, aquí", "Otro documento"),
 	S,
 	M(3, "Insertar"),
@@ -1430,10 +1431,27 @@ void pl_orden(int o)
 	case O_CAMPO: dlg_campo(); break;
 	case O_SIMBOLO: dlg_simbolo(); break;
 	case O_NOTA:
+#ifdef OFI_HOY
+	{
+		/* (con el cursor detrás de una nota: su texto; si no, una nueva) */
+		const parrafo *pp = &P.d->par[P.e.cur.p];
+
+		if (P.e.cur.o > 0 && es_nota(pp->t[P.e.cur.o - 1])) {
+			dlg_nota_al_pie((int)(pp->t[P.e.cur.o - 1] - NOTA_0));
+			break;
+		}
+		ed_nota(&P.e);
+		pl_cambio();
+		if (P.e.cur.o > 0 && es_nota(P.d->par[P.e.cur.p].t[P.e.cur.o - 1]))
+			dlg_nota_al_pie((int)(P.d->par[P.e.cur.p].t[P.e.cur.o - 1] - NOTA_0));
+		break;
+	}
+#else
 		ed_nota(&P.e);
 		pl_cambio();
 		pl_aviso("Nota al pie: su texto, en Ver > Notas al pie (aún sin hacer: la nota sale numerada)");
 		break;
+#endif
 	case O_INS_ARCHIVO: dlg_abrir(2, 0); break;
 	case O_IMAGEN: dlg_abrir(3, 0); break;
 	case O_FUENTES: dlg_fuente(); break;
@@ -2582,6 +2600,15 @@ int pluma_ventana(const char *archivo)
 		dlg_sinonimos();
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "indice"))
 		pl_indice();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "nota")) {
+		/* (una nota al pie al final del primer párrafo) */
+		pos f;
+
+		f.p = 0;
+		f.o = P.d->n_par ? P.d->par[0].n : 0;
+		ed_elige(&P.e, f, f);
+		pl_orden(O_NOTA);
+	}
 	if (ui_hoy()) {
 		static rec_pendiente rp;
 

@@ -29,8 +29,8 @@ fmt_letra fmt_letra_normal(void)
 	fmt_letra f;
 
 	memset(&f, 0, sizeof f);
-	copia(f.familia, FAM_SERIF, sizeof f.familia);
-	f.tam = 24;
+	copia(f.familia, letras_de_hoy() ? FAM_HOY : FAM_SERIF, sizeof f.familia);
+	f.tam = letras_de_hoy() ? 22 : 24;	/* ([Oficina 64] Carlito 11, como un PC de hoy) */
 	f.color = SIN_COLOR;
 	f.resalte = SIN_COLOR;
 	return f;
@@ -141,6 +141,13 @@ void doc_estilos_de_serie(documento *d)
 		e.letra = fmt_letra_normal();
 		copia(e.letra.familia, t[i].familia, sizeof e.letra.familia);
 		e.letra.tam = t[i].tam;
+		/* [Oficina 64] con las letras del sistema, todo en Carlito (el texto,
+		 * a 11 puntos) */
+		if (letras_de_hoy()) {
+			copia(e.letra.familia, FAM_HOY, sizeof e.letra.familia);
+			if (e.letra.tam == 24 && !e.letra.negrita)
+				e.letra.tam = 22;
+		}
 		e.letra.negrita = t[i].negrita;
 		e.letra.cursiva = t[i].cursiva;
 		e.letra.color = t[i].color;
@@ -224,6 +231,7 @@ void doc_suelta(documento *d)
 	so_suelta(d->img);
 	so_suelta(d->pag);
 	so_suelta(d->trz);
+	so_suelta(d->orden_notas);
 	so_suelta(d);
 }
 

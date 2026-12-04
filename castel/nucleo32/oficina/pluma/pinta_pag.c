@@ -389,4 +389,38 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 		p = &d->par[t->par];
 		pinta_parrafo(d, p, t->par, t->lin0, t->lin1, ox, oy + t->y, pag, pt);
 	}
+	/* [Oficina 64] las notas al pie de la página, abajo: una raya corta y
+	 * cada nota con su número delante */
+	if (pg->n_notas && d->orden_notas) {
+		i32 y = oy + doc_alto_texto(d) - pg->alto_notas;
+
+		pt->raya(pt->u, ox, y + 100, ox + doc_ancho_texto(d) / 3, y + 100, 10, 0x000000);
+		y += 240;
+		for (k = pg->nota0; k < pg->nota0 + pg->n_notas && k < d->n_orden; k++) {
+			u32 n = d->orden_notas[k], v[12], j;
+			const parrafo *q;
+			char b[12];
+			i32 vx[12], x = ox;
+			u16 fi;
+			const info_fmt *in;
+
+			if (n >= d->n_notas)
+				continue;
+			q = &d->notas[n];
+			fi = q->n && q->f ? q->f[0] : 0;
+			if (fi >= d->n_fl)
+				fi = 0;
+			in = maq_info(d, fi);
+			fmt(b, sizeof b, "%u", n + 1);
+			for (j = 0; b[j]; j++) {
+				v[j] = (u8)b[j];
+				vx[j] = x;
+				x += avance_letra(in, v[j]);
+			}
+			if (q->n_lin)
+				pt->texto(pt->u, v, j, vx, y + q->lin[0].base, &d->fl[fi], in, 0xFFFFFFFFu, 0);
+			pinta_parrafo(d, q, 0xFFFFFFFFu, 0, q->n_lin, ox + 240, y, pag, pt);
+			y += q->alto + 40;
+		}
+	}
 }

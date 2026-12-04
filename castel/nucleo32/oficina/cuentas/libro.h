@@ -62,8 +62,16 @@ typedef struct {
 	u8 borde[4];		/* BR_* de cada lado (BO_*) */
 	u32 color_borde[4];
 } estilo;
+#ifdef OFI_HOY
+/* [Oficina 64] la de hoy: Carlito 11 (las medidas de Calibri, la de Excel),
+ * si está en las letras del sistema; si no, la de siempre */
+#include "letras.h"
+#define CU_FAMILIA (letras_de_hoy() ? FAM_HOY : "DejaVu Sans")
+#define CU_TAM (letras_de_hoy() ? 22 : 20)
+#else
 #define CU_FAMILIA "DejaVu Sans"
 #define CU_TAM 20
+#endif
 
 /* ---- los comentarios ---- */
 typedef struct {

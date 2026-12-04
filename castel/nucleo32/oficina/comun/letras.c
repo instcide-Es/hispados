@@ -767,3 +767,16 @@ int letras_del_sistema(void)
 	return 0;
 }
 #endif
+
+int letras_de_hoy(void)
+{
+#ifdef OFI_HOY
+	static int v = -1;
+
+	if (v < 0)
+		v = letra_hay_familia("Carlito");
+	return v;
+#else
+	return 0;
+#endif
+}
