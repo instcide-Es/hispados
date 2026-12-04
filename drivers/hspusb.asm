@@ -244,6 +244,7 @@ evt         times 16 db 0
 ; dispositivo que se está enumerando (lo usa control)
 cur_slot    db 0
 xf_otras    db 0                    ; (auditoría 02/12/2026) eventos de otros que se descartan
+ult_slot    db 0                    ; (auditoría 02/12/2026) la ranura del último timbre de un aparato
             db 0
 cur_ep0     dw EP0_RINGS
 cur_st      dw pool_st
@@ -1797,6 +1798,10 @@ ev_tmo      dw 40                   ; ~2 s (órdenes y control)
 
 ; timbre: AL = destino, AH = slot (0 = controlador)
 doorbell:
+        test ah, ah
+        jz .ctl
+        mov [cs:ult_slot], ah       ; (auditoría 02/12/2026) para wait_xfer
+.ctl:
         push esi
         push eax
         movzx esi, ah
@@ -1846,7 +1851,7 @@ wait_xfer:
         ; ranura (otro aparato, uno atrasado) se tomaba por el final de esta
         ; transferencia. Se descarta (como mucho 64: no se queda dando vueltas)
         mov al, [cs:evt+15]
-        cmp al, [cs:cur_slot]
+        cmp al, [cs:ult_slot]       ; (la del último timbre: cur_slot en el control, slot en los discos)
         je .suya
         dec byte [cs:xf_otras]
         jnz .otra
