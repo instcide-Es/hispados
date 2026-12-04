@@ -11499,3 +11499,52 @@ la vez, y Ctrl+C en la consola con un servicio en marcha.
 
 La versión, 0.15.4 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+## 60. El menú Inicio nuevo (rama `h64-menu-inicio`, 04/12/2026)
+
+Encargo de Carlos: «El menú de inicio de Hispa-64 es muy pobre». El menú sale
+de `ventanas.c` a su propio archivo, `programas/ventanas/inicio.c` (con
+`inicio.h`): VENTANAS le pasa la pantalla, el usuario y lo que sabe el equipo,
+y el menú le devuelve lo elegido (un `ini_accion`). Diseño propio:
+
+- **Cabecera**: la inicial del usuario en un círculo, su nombre y el día;
+  «Mi carpeta» (Archivos en la casa), «Configuración» (Ajustes) e
+  «Instalar…»/«Actualizar…» (como antes, por ADMIN con cuentas).
+- **Buscar**: lo que se escribe con el menú abierto va al cuadro, sin
+  pulsarlo. Busca sin tildes ni mayúsculas en los programas (nombre, lo que
+  hacen, palabras sueltas), en las secciones de Ajustes (`AJUSTES=red`...)
+  y en los nombres de los archivos de la casa (hasta 4 carpetas de hondo y
+  1.500 archivos, una vez por apertura; se abren con `EQUIPO /ABRIR`). El
+  primero queda elegido: Intro lo abre.
+- **Fijados**: rejilla de iconos grandes; botón derecho (o Mayús+F10, o la
+  tecla del menú): Abrir, Fijar en el menú, Quitar del menú, Mover antes o
+  después. **Usados hace poco**: lo último abierto desde el menú.
+- **Todos los programas** por categorías (Oficina, Internet, Multimedia,
+  Juegos, Accesorios, Sistema, Herramientas), plegables con un clic,
+  repartidas en 1 a 3 columnas de forma que la más larga sea la más corta.
+- **Abajo**: Consola, Bloquear y Cerrar la sesión (con cuentas), Suspender
+  (si el equipo sabe), Reiniciar y Apagar. Apagar y Reiniciar preguntan
+  antes (cuántas ventanas hay abiertas); VENTANAS cierra los programas
+  (`intenta_salir`: el que tiene cambios pregunta y entonces no se apaga, y
+  se avisa) y lo pide al núcleo por `/dev/energia` (`apagar` o el nuevo
+  `reiniciar`: `Apic64.reiniciar_pedido`; `hispa64.cas` guarda los discos,
+  cierra la casa y reinicia con `Acpi64.reinicia`).
+- **Bloquear**: la pantalla de entrada con solo el usuario de la sesión
+  (`ent_admin = 3`); con su contraseña, todo sigue como estaba.
+- Lo fijado, lo usado y lo plegado, en `$CASA/.config/inicio.txt` (de cada
+  usuario, suyo con chown). Sin el archivo, lo de serie.
+- **Teclado**: logo y Ctrl+Esc abren y cierran; flechas al vecino (también
+  en la rejilla y entre columnas); Tab y Mayús+Tab de zona en zona; Inicio,
+  Fin, Re Pág, Av Pág; Intro; Esc borra lo buscado y luego cierra.
+- **Accesible**: lo elegido con borde doble y negrita; cada programa con su
+  dibujo vectorial propio y su nombre; cada botón con icono y palabra. Tema
+  claro u oscuro y tamaño de la letra, los de Ajustes (`oficina/ajustes.txt`
+  de la casa); si no, la letra a la escala de la pantalla.
+- **Rápido**: al moverse por el menú solo se vuelve a componer lo que
+  cambia; al abrir solo se leen `inicio.txt` y `ajustes.txt`.
+
+Para las pruebas, VENTANAS dice dónde está cada cosa: «la opción «RUTA» en
+y=Y x=X», «el fijado…», «la categoría…», «fijados:/recientes:/plegadas:», y
+las de la pregunta. Las pruebas: `pruebas_inicio64.sh PROGRAMAS [CARPETA]`
+(dentro de `pruebas.sh`, al final), con sus capturas a 1280 × 800, 1024 × 768,
+1920 × 1080 y en oscuro.
