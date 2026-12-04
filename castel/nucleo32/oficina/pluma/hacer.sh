@@ -36,7 +36,8 @@ nasm -f elf32 "$OFI/comun/entrada.asm" -o $O/entrada.o
 ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T "$OFI/comun/pentium.ld" -o $O/pluma.elf \
   $O/entrada.o $OBJS $O/so_pentium.o $O/letras_dejavu.o
 objcopy -O binary $O/pluma.elf "$SAL"
-if objdump -d $O/pluma.elf | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
+# (sin la cabecera HPU3, que son datos: sus direcciones, p. ej. «14 2a 0f 40», se leían como un CMOV)
+if objdump -d --start-address=0x40000018 $O/pluma.elf | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
 T=$(stat -c %s "$SAL")
 MAX=$(( $(sed -n 's/^ *constante MAX_PROGRAMA = \(0x[0-9A-Fa-f]*\).*/\1/p' $RAIZ/castel/nucleo32/usuario.cas) ))
 [ "$T" -le "$MAX" ] || { echo "hacer.sh: PLUMA.BIN mide $T y el núcleo no carga más de $MAX" >&2; exit 1; }

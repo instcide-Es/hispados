@@ -74,6 +74,9 @@
 	F(PROMEDIO_SI, "PROMEDIO.SI", "AVERAGEIF", 2, 3, 0) \
 	F(SUMAR_SI_CONJ, "SUMAR.SI.CONJUNTO", "SUMIFS", 3, 255, 0) \
 	F(CONTAR_SI_CONJ, "CONTAR.SI.CONJUNTO", "COUNTIFS", 2, 255, 0) \
+	F(PROMEDIO_SI_CONJ, "PROMEDIO.SI.CONJUNTO", "AVERAGEIFS", 3, 255, 0) \
+	F(MAX_SI_CONJ, "MAX.SI.CONJUNTO", "MAXIFS", 3, 255, 0) \
+	F(MIN_SI_CONJ, "MIN.SI.CONJUNTO", "MINIFS", 3, 255, 0) \
 	F(SUBTOTALES, "SUBTOTALES", "SUBTOTAL", 2, 255, 0) \
 	F(ROMANO, "NUMERO.ROMANO", "ROMAN", 1, 2, 0) \
 	F(SI, "SI", "IF", 2, 3, FN_SIN_ERR) \
@@ -99,6 +102,7 @@
 	F(N, "N", "N", 1, 1, 0) \
 	F(TIPO_ERROR, "TIPO.DE.ERROR", "ERROR.TYPE", 1, 1, FN_SIN_ERR) \
 	F(BUSCARV, "BUSCARV", "VLOOKUP", 3, 4, 0) \
+	F(BUSCARX, "BUSCARX", "XLOOKUP", 3, 6, 0) \
 	F(BUSCARH, "BUSCARH", "HLOOKUP", 3, 4, 0) \
 	F(BUSCAR, "BUSCAR", "LOOKUP", 2, 3, 0) \
 	F(COINCIDIR, "COINCIDIR", "MATCH", 2, 3, 0) \
@@ -112,6 +116,7 @@
 	F(DESREF, "DESREF", "OFFSET", 3, 5, FN_VOLATIL | FN_REFS) \
 	F(DIRECCION, "DIRECCION", "ADDRESS", 2, 5, 0) \
 	F(CONCATENAR, "CONCATENAR", "CONCATENATE", 1, 255, 0) \
+	F(UNIRCADENAS, "UNIRCADENAS", "TEXTJOIN", 3, 255, 0) \
 	F(IZQUIERDA, "IZQUIERDA", "LEFT", 1, 2, 0) \
 	F(DERECHA, "DERECHA", "RIGHT", 1, 2, 0) \
 	F(EXTRAE, "EXTRAE", "MID", 3, 3, 0) \
@@ -223,7 +228,7 @@ int fn_busca(const char *s, u32 n)
 		static const struct {
 			const char *n;
 			int f;
-		} otros[] = { { "PROMEDIO.SI.CONJUNTO", -1 }, { "ESNOD", FN_ESNOD }, { "AÑOS", -1 }, { "CEILING.MATH", FN_MULTIPLO_SUPERIOR },
+		} otros[] = { { "ESNOD", FN_ESNOD }, { "AÑOS", -1 }, { "CEILING.MATH", FN_MULTIPLO_SUPERIOR },
 			      { "FLOOR.MATH", FN_MULTIPLO_INFERIOR }, { "STDEV.S", FN_DESVEST }, { "STDEV.P", FN_DESVESTP },
 			      { "VAR.S", FN_VAR }, { "VAR.P", FN_VARP }, { "MODE.SNGL", FN_MODA }, { "RANK.EQ", FN_JERARQUIA },
 			      { "CONCAT", FN_CONCATENAR }, { "PAR", FN_PAR }, { "IMPAR", FN_IMPAR }, { "ANO", FN_ANO },
@@ -673,13 +678,14 @@ static void sumar_si(ctx *x, ev *a, int n, ev *r, int que)
 }
 
 /* SUMAR.SI.CONJUNTO y CONTAR.SI.CONJUNTO: por posiciones */
-static void si_conjunto(ctx *x, ev *a, int n, ev *r, int contar)
+/* modo: 0 sumar, 1 contar, 2 el promedio, 3 el máximo, 4 el mínimo */
+static void si_conjunto(ctx *x, ev *a, int n, ev *r, int modo)
 {
-	int primero = contar ? 0 : 1, k, np = (n - primero) / 2;
+	int contar = modo == 1, primero = contar ? 0 : 1, k, np = (n - primero) / 2;
 	criterio cs[127];
 	u32 f, c, alto, ancho;
-	double total = 0;
-	u32 cuenta = 0;
+	double total = 0, mayor = 0, menor = 0;
+	u32 cuenta = 0, numeros = 0;
 
 	if ((n - primero) % 2 || np < 1 || np > 127) {
 		ev_err(r, ER_VALOR);
@@ -729,11 +735,24 @@ static void si_conjunto(ctx *x, ev *a, int n, ev *r, int contar)
 			if (!contar) {
 				const valor *w = en_rango(x, &a[0], f, c);
 
-				if (w->t == V_NUM)
+				if (w->t == V_NUM) {
+					if (!numeros || w->n > mayor)
+						mayor = w->n;
+					if (!numeros || w->n < menor)
+						menor = w->n;
 					total += w->n;
+					numeros++;
+				}
 			}
 		}
-	ev_num(r, contar ? cuenta : total);
+	if (modo == 2) {
+		if (!numeros)
+			ev_err(r, ER_DIV0);
+		else
+			ev_num(r, total / numeros);
+		return;
+	}
+	ev_num(r, modo == 1 ? cuenta : modo == 3 ? mayor : modo == 4 ? menor : total);
 }
 
 /* ---- buscar ---- */
@@ -805,6 +824,109 @@ static i32 busca_vector(ctx *x, const ev *que, u16 h, u32 f0, u32 c0, u32 n, int
 		}
 	}
 	return ult;
+}
+
+/* [Oficina 64] BUSCARX(valor; dónde buscar; qué devolver; [si no está];
+ * [coincidencia: 0 exacta, -1 o la menor siguiente, 1 o la mayor siguiente];
+ * [búsqueda: 1 de la primera a la última, -1 de la última a la primera]) */
+static void buscarx(ctx *x, ev *a, int n, ev *r)
+{
+	ev que;
+	double mc = 0, mb = 1;
+	u32 alto, ancho, cuantos, i;
+	int por_f;
+	i32 p = -1, cerca = -1;
+	ev mejor;
+
+	ev_valor(x, &a[0], &que);
+	if (que.t == V_ERR) {
+		ev_err(r, que.e);
+		return;
+	}
+	if (a[1].t != V_REF || a[2].t != V_REF) {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	if (n >= 5 && !falta(&a[4]))
+		NUM(4, 0, mc);
+	if (n >= 6 && !falta(&a[5]))
+		NUM(5, 1, mb);
+	alto = a[1].r.f1 - a[1].r.f0 + 1;
+	ancho = a[1].r.c1 - a[1].r.c0 + 1;
+	if (alto > 1 && ancho > 1) {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	por_f = alto > 1 || ancho == 1;
+	cuantos = por_f ? alto : ancho;
+	{
+		hoja *hh = lib_hoja_id(x->l, a[1].h);
+
+		if (hh && por_f && hh->lim_f && a[1].r.f0 + cuantos > hh->lim_f)
+			cuantos = a[1].r.f0 < hh->lim_f ? hh->lim_f - a[1].r.f0 : 0;
+	}
+	memset(&mejor, 0, sizeof mejor);
+	for (i = 0; i < cuantos; i++) {
+		u32 k = mb < 0 ? cuantos - 1 - i : i;
+		const valor *v = ev_celda(x, a[1].h, por_f ? a[1].r.f0 + k : a[1].r.f0, por_f ? a[1].r.c0 : a[1].r.c0 + k);
+		ev e;
+		int cmp;
+
+		if (v->t == V_VACIO)
+			continue;
+		de_valor_ev(x, v, &e);
+		if ((que.t == V_TXT) != (e.t == V_TXT) || (que.t == V_LOG) != (e.t == V_LOG))
+			continue;
+		if (que.t == V_TXT && e.t == V_TXT)
+			cmp = ev_texto_igual(e.s, e.sn, que.s, que.sn, 1) ? 0 : ev_compara(x, &e, &que);
+		else
+			cmp = ev_compara(x, &e, &que);
+		if (cmp == 0) {
+			p = (i32)k;
+			break;
+		}
+		/* (la menor siguiente: la más grande de las menores; la mayor
+		 * siguiente: la más pequeña de las mayores) */
+		if ((mc < 0 && cmp < 0) || (mc > 0 && cmp > 0))
+			if (cerca < 0 || (mc < 0 ? ev_compara(x, &e, &mejor) > 0 : ev_compara(x, &e, &mejor) < 0)) {
+				cerca = (i32)k;
+				mejor = e;
+			}
+	}
+	if (p < 0)
+		p = cerca;
+	if (p < 0) {
+		if (n >= 4 && !falta(&a[3])) {
+			ev_valor(x, &a[3], r);
+			return;
+		}
+		ev_err(r, ER_NA);
+		return;
+	}
+	{
+		ev q;
+		u32 da = a[2].r.f1 - a[2].r.f0 + 1, dn = a[2].r.c1 - a[2].r.c0 + 1;
+
+		memset(&q, 0, sizeof q);
+		q.t = V_REF;
+		q.h = a[2].h;
+		if (por_f) {
+			if ((u32)p >= da) {
+				ev_err(r, ER_VALOR);
+				return;
+			}
+			q.r = cu_rango(a[2].r.f0 + (u32)p, a[2].r.c0, a[2].r.f0 + (u32)p, a[2].r.c0);
+		} else {
+			if ((u32)p >= dn) {
+				ev_err(r, ER_VALOR);
+				return;
+			}
+			q.r = cu_rango(a[2].r.f0, a[2].r.c0 + (u32)p, a[2].r.f0, a[2].r.c0 + (u32)p);
+		}
+		ev_valor(x, &q, r);
+		if (r->t == V_VACIO)
+			ev_num(r, 0);
+	}
 }
 
 static void buscarv(ctx *x, ev *a, int n, ev *r, int horiz)
@@ -1799,6 +1921,15 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 	case FN_CONTAR_SI_CONJ:
 		si_conjunto(x, a, n, r, 1);
 		return;
+	case FN_PROMEDIO_SI_CONJ:
+		si_conjunto(x, a, n, r, 2);
+		return;
+	case FN_MAX_SI_CONJ:
+		si_conjunto(x, a, n, r, 3);
+		return;
+	case FN_MIN_SI_CONJ:
+		si_conjunto(x, a, n, r, 4);
+		return;
 	case FN_SUBTOTALES: {
 		double q;
 		int k, sin_oc;
@@ -2054,6 +2185,9 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 		return;
 	case FN_BUSCARH:
 		buscarv(x, a, n, r, 1);
+		return;
+	case FN_BUSCARX:
+		buscarx(x, a, n, r);
 		return;
 	case FN_BUSCAR: {
 		ev que;
@@ -2351,6 +2485,90 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 			buf_pon(&b, s, sn);
 			if (b.n > 32767)
 				break;
+		}
+		ev_txt(x, r, b.d ? (char *)b.d : "", b.n);
+		buf_suelta(&b);
+		return;
+	}
+	case FN_UNIRCADENAS: {
+		/* [Oficina 64] UNIRCADENAS(separador; saltar las vacías; texto1; ...) */
+		bufer b = { 0 };
+		const char *sep;
+		u32 sepn;
+		int salta = 1, e, primero = 1;
+		char sepc[64];
+
+		e = ev_a_txt(x, &a[0], &sep, &sepn);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		if (sepn >= sizeof sepc)
+			sepn = sizeof sepc - 1;
+		memcpy(sepc, sep, sepn);
+		sepc[sepn] = 0;
+		e = ev_a_log(x, &a[1], &salta);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		for (i = 2; i < n; i++) {
+			u32 f, c;
+			hoja *h = a[i].t == V_REF ? lib_hoja_id(x->l, a[i].h) : NULL;
+			rango g = a[i].r;
+
+			if (a[i].t != V_REF) {
+				const char *s;
+				u32 sn;
+
+				e = ev_a_txt(x, &a[i], &s, &sn);
+				if (e) {
+					buf_suelta(&b);
+					ev_err(r, e);
+					return;
+				}
+				if (salta && !sn)
+					continue;
+				if (!primero)
+					buf_pon(&b, sepc, sepn);
+				buf_pon(&b, s, sn);
+				primero = 0;
+				continue;
+			}
+			if (h && g.f1 >= h->lim_f)
+				g.f1 = h->lim_f ? h->lim_f - 1 : 0;
+			if (h && g.c1 >= h->lim_c)
+				g.c1 = (u16)(h->lim_c ? h->lim_c - 1 : 0);
+			if (!h || !h->lim_f)
+				continue;
+			for (f = g.f0; f <= g.f1; f++)
+				for (c = g.c0; c <= g.c1; c++) {
+					ev q, w;
+					const char *s;
+					u32 sn;
+
+					memset(&q, 0, sizeof q);
+					q.t = V_REF;
+					q.h = a[i].h;
+					q.r = cu_rango(f, c, f, c);
+					ev_valor(x, &q, &w);
+					if (w.t == V_VACIO && salta)
+						continue;
+					e = ev_a_txt(x, &w, &s, &sn);
+					if (e) {
+						buf_suelta(&b);
+						ev_err(r, e);
+						return;
+					}
+					if (salta && !sn)
+						continue;
+					if (!primero)
+						buf_pon(&b, sepc, sepn);
+					buf_pon(&b, s, sn);
+					primero = 0;
+					if (b.n > 32767)
+						break;
+				}
 		}
 		ev_txt(x, r, b.d ? (char *)b.d : "", b.n);
 		buf_suelta(&b);

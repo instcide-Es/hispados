@@ -2371,6 +2371,13 @@ static void lee_letras_usuario(void)
 	n += letras_carpeta(r);
 	if (n)
 		dice("pluma: %d letras TrueType del usuario", n);
+#ifdef OFI_HOY
+	{
+		const char *f[LETRAS_MAX];
+
+		dice("pluma: letras: %d de LETRAS.TAR y LETRAS2.TAR (%d familias)", letras_del_sistema(), letras_familias(f, LETRAS_MAX));
+	}
+#endif
 }
 
 int pluma_ventana(const char *archivo)

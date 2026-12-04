@@ -1420,7 +1420,7 @@ static void pon_formula(libro *l, hoja *h, const formula *fm, bufer *b)
 		return;
 	}
 	{
-		static const char *const nuevas[] = { "DAYS(", "IFNA(", NULL };
+		static const char *const nuevas[] = { "DAYS(", "IFNA(", "XLOOKUP(", "TEXTJOIN(", "MAXIFS(", "MINIFS(", NULL };
 		const char *s = (const char *)w.d;
 
 		for (i = 0; s[i];) {

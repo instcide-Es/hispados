@@ -798,7 +798,21 @@ static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y
 	tam = ui_numero(c_(ID_TAM)) * 4 * 96 / 72 / 10;
 	{
 		u32 col = COLS_V[elegida(ID_COLOR) < 13 ? elegida(ID_COLOR) : 0];
+#ifdef OFI_HOY
+		int w = lz_texto(l, cara, tam, falsas, x + 10, y + c->al / 2, "AaBbÑñ ¿¡ l·l 123,45 €", col == CU_AUTO ? 0 : col);
+
+		if (!letra_hay_familia(fam)) {
+			char aviso[160];
+
+			if (letra_sustituta(fam))
+				fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s, de las mismas medidas)", fam, letra_familia(cara));
+			else
+				fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", fam, letra_familia(cara));
+			lz_ui(l, x + 6, y + c->al - 5, aviso, 0x8A4B00);
+		}
+#else
 		int w = lz_texto(l, cara, tam, falsas, x + 10, y + c->al * 2 / 3, "AaBbÑñ 123,45 €", col == CU_AUTO ? 0 : col);
+#endif
 
 		if (marcado(ID_SUB))
 			lz_rect(l, x + 10, y + c->al * 2 / 3 + 2, w, 1, col == CU_AUTO ? 0 : col);
@@ -1039,8 +1053,22 @@ static void abre_formato(void)
 			if (iguales(f[i], est_trabajo.familia))
 				e = i;
 		}
+#ifdef OFI_HOY
+		/* [Oficina 64] la de la celda aunque no esté (un .XLSX con Calibri:
+		 * se ve con Carlito y se guarda Calibri); la lista, con cada nombre en
+		 * su letra; y más alta */
+		if (!letra_hay_familia(est_trabajo.familia) && est_trabajo.familia[0]) {
+			if (n)
+				anade(fam_ops, "|", sizeof fam_ops);
+			anade(fam_ops, est_trabajo.familia, sizeof fam_ops);
+			e = n;
+		}
+		rotulo(14, y, "&Fuente:");
+		lista(ID_FAM, 14, y + U + 4, 230, U * 7 + 8, fam_ops, e)->letras = 1;
+#else
 		rotulo(14, y, "&Fuente:");
 		lista(ID_FAM, 14, y + U + 4, 230, U * 7 + 8, fam_ops, e);
+#endif
 		rotulo(260, y + 4, "&Estilo:");
 		desple(ID_EST, 360, y, 220, ESTILOS_LETRA, est_trabajo.negrita | est_trabajo.cursiva << 1);
 		rotulo(260, y + H + 14, "&Tamaño:");
@@ -1050,9 +1078,15 @@ static void abre_formato(void)
 		rotulo(260, y + 4 * (H + 10) - 4, "&Color:");
 		desple(ID_COLOR, 360, y + 4 * (H + 10) - 8, 220, COLS, indice_de(COLS_V, 13, est_trabajo.color));
 		y += U * 7 + 8 + U + 12;
+#ifdef OFI_HOY
+		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 72;
+		Q.pinta_extra = muestra_fuente;
+		y += 82;
+#else
 		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 52;
 		Q.pinta_extra = muestra_fuente;
 		y += 62;
+#endif
 		break;
 	}
 	case P_BORDES: {

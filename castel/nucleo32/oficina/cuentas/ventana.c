@@ -3620,6 +3620,13 @@ static void lee_letras_usuario(void)
 	letras_carpeta(r);
 	fmt(r, sizeof r, "%c:\\HISPA\\LETRAS", u);
 	letras_carpeta(r);
+#ifdef OFI_HOY
+	{
+		const char *f[LETRAS_MAX];
+
+		dice("cuentas: letras: %d de LETRAS.TAR y LETRAS2.TAR (%d familias)", letras_del_sistema(), letras_familias(f, LETRAS_MAX));
+	}
+#endif
 }
 
 static void inicia_estado(void)

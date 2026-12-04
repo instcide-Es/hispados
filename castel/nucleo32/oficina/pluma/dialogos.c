@@ -636,9 +636,53 @@ u8 *pl_lee_imagen(const char *ruta, u32 *n, char *error, u32 cabe)
 #define ID_COLOR 28
 #define ID_RES 29
 #define ID_MUESTRA 30
-static const char *familias[32];
+#define ID_CLASE 31
+static const char *familias[LETRAS_MAX + 1];
 static int n_familias;
-static char ops_fam[32 * 50];
+static char ops_fam[(LETRAS_MAX + 1) * 50];
+#ifdef OFI_HOY
+/* [Oficina 64] el selector de letras: el filtro por clase y la lista con
+ * cada nombre en su letra (ui_control.letras) */
+static const char *const CLASES = "Todas las letras|Sin serifa (de palo seco)|Con serifa|De ancho fijo|De mano y de rótulo";
+static int clase_vista = -1;
+static char fam_doc[64];
+
+/* la lista de las familias de la clase (0 todas; 1 + LC_*), con la del
+ * documento aunque no esté; la elegida, la de antes si sigue */
+static void llena_familias(ui_control *c, int clase, const char *antes)
+{
+	const char *todas[LETRAS_MAX];
+	int n = letras_familias(todas, LETRAS_MAX), i, sel = 0, hay = 0;
+
+	n_familias = 0;
+	ops_fam[0] = 0;
+	for (i = 0; i < n; i++) {
+		if (clase && letra_clase(todas[i]) != clase - 1)
+			continue;
+		if (n_familias)
+			anade(ops_fam, "|", sizeof ops_fam);
+		anade(ops_fam, todas[i], sizeof ops_fam);
+		if (iguales_sin_caja(todas[i], antes))
+			sel = n_familias, hay = 1;
+		familias[n_familias++] = todas[i];
+	}
+	if (!hay && !letra_hay_familia(fam_doc) && (!clase || letra_clase(fam_doc) == clase - 1)) {
+		if (n_familias)
+			anade(ops_fam, "|", sizeof ops_fam);
+		anade(ops_fam, fam_doc, sizeof ops_fam);
+		if (iguales_sin_caja(fam_doc, antes))
+			sel = n_familias;
+		familias[n_familias++] = fam_doc;
+	}
+	if (c) {
+		c->opciones = ops_fam;
+		c->elegida = sel;
+		c->primera = 0;
+	}
+	clase_vista = clase;
+	dice("pluma: letras: %d en la lista (%s)", n_familias, clase == 1 ? "sin serifa" : clase == 2 ? "con serifa" : clase == 3 ? "de ancho fijo" : clase == 4 ? "de mano" : "todas");
+}
+#endif
 static const char *const COLORES_D = "Automático (negro)|Rojo|Granate|Naranja|Amarillo oscuro|Verde|Verde azulado|Azul|Azul marino|Morado|Gris|Gris oscuro";
 static const u32 colores_d[] = { SIN_COLOR, 0xC62828, 0x7B1E1E, 0xE65100, 0xB38B00, 0x2E7D32, 0x00796B, 0x1565C0, 0x1A237E, 0x6A1B9A, 0x757575, 0x424242 };
 static const char *const RESALTES_D = "Sin resaltar|Amarillo|Verde claro|Turquesa|Rosa|Azul claro|Gris claro|Naranja claro";
@@ -682,13 +726,36 @@ static fmt_letra fuente_de_cuadro(void)
 	return f;
 }
 
+#ifdef OFI_HOY
+/* el filtro de las letras ha cambiado: la lista otra vez (antes de pintar) */
+static void fuente_cambia(void *u)
+{
+	ui_control *fl = c_(ID_FAM);
+
+	(void)u;
+	if (fl && c_(ID_CLASE) && c_(ID_CLASE)->elegida != clase_vista) {
+		char antes[64];
+
+		copia(antes, fl->elegida >= 0 && fl->elegida < n_familias ? familias[fl->elegida] : "", sizeof antes);
+		llena_familias(fl, c_(ID_CLASE)->elegida, antes);
+	}
+}
+#endif
+
 static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y)
 {
-	fmt_letra f = fuente_de_cuadro();
-	int falsas, cara = letra_cara(f.familia, f.negrita, f.cursiva, &falsas);
-	int tam = f.tam * 2 * 4 * 96 / 72 / 4;	/* (cuartos de punto, a 100%) */
+	fmt_letra f;
+	int falsas, cara;
+	int tam;
 	int w;
+#ifdef OFI_HOY
+	const char *t = "El veloz murciélago hindú comía feliz cardillo. ¿Sí? ¡Col·legi! 25 €";
+#else
 	const char *t = "Pluma: El veloz murciélago hindú";
+#endif
+	f = fuente_de_cuadro();
+	cara = letra_cara(f.familia, f.negrita, f.cursiva, &falsas);
+	tam = f.tam * 2 * 4 * 96 / 72 / 4;	/* (cuartos de punto, a 100%) */
 	u32 col = f.color == SIN_COLOR ? 0 : f.color;
 
 	(void)u;
@@ -704,9 +771,14 @@ static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y
 	if (f.tachado)
 		lz_raya_h(l, x + 10, y + c->al / 2 - tam / 20, w, col);
 	if (!letra_hay_familia(f.familia)) {
-		char aviso[120];
+		char aviso[160];
 
-		fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", f.familia, letra_familia(cara));
+#ifdef OFI_HOY
+		if (letra_sustituta(f.familia))
+			fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s, de las mismas medidas)", f.familia, letra_familia(cara));
+		else
+#endif
+			fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", f.familia, letra_familia(cara));
 		lz_ui(l, x + 6, y + c->al - 6, aviso, 0x8A4B00);
 	}
 }
@@ -727,6 +799,46 @@ void dlg_fuente(void)
 	int i, sel = 0, an = 600, lh;
 
 	nuevo_cuadro("Fuentes", an, 0);
+#ifdef OFI_HOY
+	/* [Oficina 64] el selector con la vista previa: el filtro, la lista con
+	 * cada nombre en su letra, y la muestra con lo del español y el catalán */
+	copia(fam_doc, f.familia, sizeof fam_doc);
+	lh = U * 9 + 6;
+	rotulo(14, 10, "&Fuente:");
+	desple(ID_CLASE, 14, 10 + U + 4, 250, CLASES, 0);
+	{
+		ui_control *fl = lista(ID_FAM, 14, 10 + U + 8 + H, 250, lh, ops_fam, 0);
+
+		fl->letras = 1;
+		llena_familias(fl, 0, f.familia);
+	}
+	rotulo(280, 10, "&Estilo:");
+	desple(ID_ESTILO_L, 280, 10 + U + 4, 180, "Normal|Negrita|Cursiva|Negrita cursiva", (f.negrita ? 1 : 0) + (f.cursiva ? 2 : 0));
+	rotulo(476, 10, "&Tamaño:");
+	numero_c(ID_TAM, 476, 10 + U + 4, 100, f.tam * 5, 10, 4000, 10, 1, NULL);
+	casilla(ID_SUB, 280, 10 + U + 14 + H, 150, "&Subrayado", f.subrayado);
+	casilla(ID_TACH, 440, 10 + U + 14 + H, 150, "Ta&chado", f.tachado);
+	casilla(ID_VERS, 280, 10 + U + 20 + 2 * H, 150, "&Versalitas", f.versalitas);
+	casilla(ID_SUP, 440, 10 + U + 20 + 2 * H, 150, "Su&períndice", f.vert == 1);
+	casilla(ID_SUBI, 440, 10 + U + 26 + 3 * H, 150, "Su&bíndice", f.vert == 2);
+	rotulo(280, 10 + U + 40 + 4 * H, "C&olor:");
+	desple(ID_COLOR, 380, 10 + U + 36 + 4 * H, 196, COLORES_D, indice_color(colores_d, 12, f.color));
+	rotulo(280, 10 + U + 52 + 5 * H, "&Resaltado:");
+	desple(ID_RES, 380, 10 + U + 48 + 5 * H, 196, RESALTES_D, indice_color(resaltes_d, 8, f.resalte));
+	{
+		int y = 10 + U + 8 + H + lh + 12;
+
+		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 86;
+		Q.pinta_extra = muestra_fuente;
+		Q.cambia = fuente_cambia;
+		Q.al = y + 86 + 16 + H + 12;
+	}
+	(void)i;
+	(void)sel;
+	aceptar_cancelar(NULL);
+	abre(al_fuente);
+	return;
+#endif
 	n_familias = letras_familias(familias, 31);
 	ops_fam[0] = 0;
 	for (i = 0; i < n_familias; i++) {
