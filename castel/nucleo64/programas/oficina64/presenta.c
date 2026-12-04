@@ -1293,6 +1293,28 @@ static void pinta(void)
 	cinta_estado();
 	lz_rect(l, 0, 0, l->an, l->al, ui_t->fondo);
 	hc = ap_cinta_pinta();
+	{
+		/* (para las pruebas: dónde está cada botón de la pestaña, si ha cambiado) */
+		static int antes = -1, antes_an = -1;
+		ui_pestana *pe = &A.cinta.p[A.cinta.activa];
+
+		if (antes != A.cinta.activa || antes_an != l->an) {
+			char t[1500];
+			int i;
+
+			antes = A.cinta.activa;
+			antes_an = l->an;
+			fmt(t, sizeof t, "presenta: botones:");
+			for (i = 0; i < pe->n; i++)
+				if (pe->b[i].tipo != UB_SEPARA && pe->b[i].an > 0) {
+					char u[40];
+
+					fmt(u, sizeof u, " %d=%d,%d", pe->b[i].id, pe->b[i].x + pe->b[i].an / 2, pe->b[i].y + pe->b[i].al / 2);
+					anade(t, u, sizeof t);
+				}
+			dice("%s", t);
+		}
+	}
 	he = ap_estado_alto();
 	vista_y = hc;
 	vista_al = l->al - hc - he;
@@ -1309,6 +1331,17 @@ static void pinta(void)
 		notas_y = vista_y + vista_al - notas_al;
 		pinta_minis();
 		led_vista(&E, mini_an, vista_y, l->an - mini_an, vista_al - notas_al);
+		{
+			/* (para las pruebas: dónde está la diapositiva) */
+			static int vx = -1, vy = -1, va = -1;
+
+			if (vx != E.ox || vy != E.oy || va != (int)(E.esc * 10000)) {
+				vx = E.ox;
+				vy = E.oy;
+				va = (int)(E.esc * 10000);
+				dice("presenta: vista %d %d %d", E.ox, E.oy, va);
+			}
+		}
 		led_pinta(&E, l);
 		if (con_notas)
 			notas_pinta();
@@ -1912,6 +1945,7 @@ int ofi_principal(const char *args)
 	if (!ap_inicia("presenta", "Presentaciones", 1180, 760))
 		return 1;
 	o64_letras();
+	so_maximiza(A.v);
 	A.con_cinta = 1;
 	A.cinta.p = pestanas;
 	A.cinta.n = NP(pestanas);

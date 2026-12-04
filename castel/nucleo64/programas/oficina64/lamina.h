@@ -25,7 +25,7 @@ enum { LF_RECT, LF_REDONDO, LF_ELIPSE, LF_TRIANGULO, LF_ROMBO, LF_FLECHA, LF_EST
 enum { LA_IZQ, LA_CENTRO, LA_DCHA, LA_JUST };
 enum { LV_ARRIBA, LV_MEDIO, LV_ABAJO };
 /* el papel del cuadro en la disposición (para los temas) */
-enum { LR_LIBRE, LR_TITULO, LR_CUERPO, LR_SUBTITULO };
+enum { LR_LIBRE, LR_TITULO, LR_CUERPO, LR_SUBTITULO, LR_ADORNO /* (la raya del tema: toma su acento) */ };
 /* las transiciones del pase */
 enum { LT_NINGUNA, LT_FUNDIDO, LT_DESLIZA, LT_CORTINA, LT_ZOOM, LT_N };
 /* las disposiciones de una diapositiva */
@@ -174,6 +174,11 @@ void lam_pinta_obj(const lam_doc *d, const lam_obj *o, lienzo *l, int x0, int y0
 /* las páginas de la a a la b (b < 0: hasta el final) a un PDF; con
  * «notas», cada diapositiva con sus notas debajo (A4). 0 si va bien */
 int lam_pdf(const lam_doc *d, pdfsal *s, int a, int b, int notas);
+/* una página en la página del PDF de ahora, en (ox, oy) y a «esc» (para
+ * poner varias en una hoja: las tarjetas); «imgs», de lam_pdf_imgs (las
+ * imágenes ya puestas en el PDF; free al acabar) */
+int *lam_pdf_imgs(const lam_doc *d);
+void lam_pdf_en(const lam_doc *d, pdfsal *s, int pag, double ox, double oy, double esc, int *imgs);
 
 /* ---- guardar y leer ---- */
 /* el formato propio (un ZIP: lamina.txt y las imágenes); con «foto», solo

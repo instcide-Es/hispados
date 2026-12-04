@@ -568,7 +568,11 @@ static void lee_diapositiva(pptx_ctx *C, const char *parte)
 		for (s = a ? xml_primero(a) : NULL; s; s = xml_sig(s, NULL)) {
 			xml_nodo *ph = xml_camino(s, "p:nvSpPr/p:nvPr/p:ph");
 
-			if (ph && xml_atr(ph, "type") && !strcmp(xml_atr(ph, "type"), "body")) {
+			const char *ty = ph ? xml_atr(ph, "type") : NULL;
+
+			/* el cuerpo de las notas (o, sin marcador, el primer cuadro con texto:
+			 * así lo deja LibreOffice a veces) */
+			if (xml_hijo(s, "p:txBody") && ((ty && !strcmp(ty, "body")) || (!ph && !(p->notas && p->notas[0])))) {
 				bufer b = { 0 };
 
 				lee_txbody(xml_hijo(s, "p:txBody"), NULL, &b);

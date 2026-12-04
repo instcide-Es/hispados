@@ -295,7 +295,7 @@ static int lee_txt(lam_doc *d, char *t, int *n_img_dichas, char ext_img[][8], in
 			if (!strcmp(lin, "forma"))
 				o->forma = (int)lim(atoi(v), 0, LF_N - 1);
 			else if (!strcmp(lin, "papel"))
-				o->papel = (int)lim(atoi(v), 0, LR_SUBTITULO);
+				o->papel = (int)lim(atoi(v), 0, LR_ADORNO);
 			else if (!strcmp(lin, "caja")) {
 				char *e;
 

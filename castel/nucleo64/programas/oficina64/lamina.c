@@ -9,6 +9,7 @@
 #include "lamina.h"
 #include "letras.h"
 #include "imagen.h"
+#include "tema.h"
 
 /* ---- los temas ---- */
 const lam_tema lam_temas[] = {
@@ -347,6 +348,10 @@ int lam_img_mete(lam_doc *d, const u8 *datos, u32 n, const char *ext)
 /* ---- los temas y las disposiciones ---- */
 static void obj_tema(const lam_tema *t, lam_obj *o)
 {
+	if (o->papel == LR_ADORNO) {
+		o->relleno = t->acento;
+		return;
+	}
 	if (o->tipo != LO_TEXTO)
 		return;
 	if (o->papel == LR_TITULO) {
@@ -470,7 +475,7 @@ void lam_disposicion(lam_doc *d, int pag, int disp, const char *titulo, const ch
 			o->al = 4;
 			o->relleno = lam_temas[d->tema].acento;
 			o->grosor = 0;
-			o->papel = LR_LIBRE;
+			o->papel = LR_ADORNO;
 		}
 	}
 }
@@ -603,7 +608,7 @@ static int maqueta(const lam_obj *o, const char *src, u32 desde, double esc, lam
 			L->ancho = ancho_hasta_esp;
 			L->tam = tam;
 			L->nivel = nivel;
-			L->vineta = ini_par && o->vinetas;
+			L->vineta = ini_par && o->vinetas && fin_l > p;
 			L->hueco = 0;
 			L->x = cx + sang;
 			if (o->alin == LA_CENTRO)
@@ -766,7 +771,7 @@ static int forma_puntos(int forma, double x, double y, double an, double al, dou
 		break;
 	case LF_REDONDO: {
 		double r = (an < al ? an : al) * 0.16;
-		static const double cx[4] = { 1, 0, 0, 1 }, cy[4] = { 0, 0, 1, 1 };
+		static const double cx[4] = { 1, 1, 0, 0 }, cy[4] = { 0, 1, 1, 0 };
 		int c;
 
 		for (c = 0; c < 4; c++) {
@@ -991,6 +996,22 @@ void lam_pinta_obj(const lam_doc *d, const lam_obj *o, lienzo *l, int x0, int y0
 	}
 	if (con_texto(o))
 		pinta_texto(o, l, x0, y0, esc);
+	if ((opc & LP_MARCOS) && o->tipo == LO_TEXTO && o->papel != LR_LIBRE && !o->es_cola && (!o->texto || !o->texto[0])) {
+		/* un cuadro de la disposición, vacío: lo que va en él, en gris (solo al editar) */
+		lam_obj t = *o;
+
+		t.texto = o->papel == LR_TITULO ? "Haga doble clic para escribir el título" : o->papel == LR_SUBTITULO ? "Haga doble clic para el subtítulo" : "Haga doble clic para escribir el texto";
+		t.src = t.texto;
+		t.vi = 0;
+		t.vf = (u32)strlen(t.texto);
+		t.vinetas = 0;
+		t.cursiva = 1;
+		t.esc = 1;
+		if (t.tam > 28)
+			t.tam = 28;
+		t.color = ui_mezcla(o->color, 0x808080, 140);
+		pinta_texto(&t, l, x0, y0, esc);
+	}
 	if (opc & LP_MARCOS) {
 		if (o->tipo == LO_TEXTO && !o->con_relleno && o->grosor <= 0) {
 			lz_punteada_h(l, x, y, an, 0x9AA4B2);
@@ -1185,6 +1206,32 @@ static void pdf_fondo(pdfsal *s, const lam_doc *d, const lam_pag *p, double ox, 
 		if (imgs[p->img_fondo] >= 0)
 			pdf_pon_imagen(s, imgs[p->img_fondo], ox, oy, an, al);
 	}
+}
+
+int *lam_pdf_imgs(const lam_doc *d)
+{
+	int i, *imgs = malloc(sizeof(int) * (d->nimg + 1));
+
+	if (imgs)
+		for (i = 0; i < d->nimg; i++)
+			imgs[i] = -2;
+	return imgs;
+}
+
+void lam_pdf_en(const lam_doc *d, pdfsal *s, int pag, double ox, double oy, double esc, int *imgs)
+{
+	const lam_pag *p;
+	int i;
+
+	if (pag < 0 || pag >= d->np)
+		return;
+	p = &d->p[pag];
+	pdf_guarda(s);
+	pdf_recorta_rect(s, ox, oy, d->an * esc, d->al * esc);
+	pdf_fondo(s, d, p, ox, oy, esc, imgs);
+	for (i = 0; i < p->n; i++)
+		pdf_obj(s, d, &p->o[i], ox, oy, esc, imgs);
+	pdf_restaura(s);
 }
 
 int lam_pdf(const lam_doc *d, pdfsal *s, int a, int b, int notas)
