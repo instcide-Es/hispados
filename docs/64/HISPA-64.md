@@ -11897,3 +11897,31 @@ entera (`E2#`); las constantes de matriz (`{1;2}`); SI y las demás
 funciones celda a celda dentro de una matriz; que las de Ctrl+Mayús+Intro
 de siempre se calculen como matrices; el formato de número de la fórmula
 en las celdas de su matriz (Excel tampoco lo pone).
+
+## 64. Más letras: decorativas, manuscritas y caligrafía antigua (04/12/2026, rama `h64-oficina2`)
+
+Carlos: «Pon más letras decorativas y manuscritas. Añade tipo de letra de
+caligrafía a mano antigua». 40 archivos más (30 familias) de google/fonts,
+todas OFL 1.1, con su licencia, su origen (el commit) y su SHA-256 en
+`terceros/letras/LEEME.txt`, y todas con ñ ¿ ¡ € · ç à (`--comprueba`: 100
+letras, 0 mal). Solo en LETRAS2.TAR (no en la imagen web).
+
+- Decorativas: Abril Fatface, Bebas Neue, Alfa Slab One, Righteous, Bungee,
+  Cinzel Decorative, Playfair Display, Fredoka (y Lobster, que ya estaba).
+- Manuscritas: Caveat, Dancing Script, Kalam, Indie Flower, Shadows Into
+  Light, Pacifico, Sacramento (y Comic Neue y Patrick Hand).
+- Caligrafía antigua: UnifrakturMaguntia, UnifrakturCook, Grenze Gotisch,
+  Pirata One, Uncial Antiqua, MedievalSharp, Almendra, Fondamento, IM FELL
+  English, IM FELL DW Pica, Pinyon Script, Great Vibes, Tangerine,
+  Italianno, Parisienne.
+- Fuera: Satisfy (Apache-2.0). Caveat, Dancing Script, Playfair Display,
+  Fredoka y Grenze Gotisch son variables: su estilo normal (la negrita, a
+  mano).
+
+El índice tiene dos clases nuevas (`deco`, `antigua`; `LC_DECO`,
+`LC_ANTIGUA`), y el filtro del cuadro Fuentes: Manuscritas (9), Decorativas
+(9) y Caligrafía antigua (15). `letra_cara`: una familia con solo negrita
+(UnifrakturCook) ya no se cae a la Liberation. LETRAS2.TAR pasa a 24.279.040
+octetos (7.330.644 con xz): **el CD, 8,7 MB más que la 0.15.4 en total** (antes
+de estas, 6,1). La imagen de pruebas de `imagen.sh` (sin WEB=1) ya no cabía en
+la EFI de 80 MB: ahora crece con los programas.
