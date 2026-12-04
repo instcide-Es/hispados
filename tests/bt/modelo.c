@@ -826,6 +826,7 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
 void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
 int mod_le_emparejados, mod_le_falla, mod_le_param;
+int mod_le_clave_tam = 16;	/* (auditoría: KNOB) el tamaño de clave que propone en el Pairing Response */
 /* (Bluetooth-5) el ratón BLE como el «BT5.0 Mouse» del Acer: además de la
  * entrada de arranque, su mapa de informes (que se lee entero con Read Blob) y
  * una «Report» de entrada (2A4Dh) con su CCCD y su Report Reference; manda
@@ -917,7 +918,7 @@ static void smp_r(struct remoto *r, const u8 *d, int n)
 			fallo("SMP: el anfitrión no pide la LTK del aparato (la de reconectar)", d[6]);
 		memcpy(r->le_preq, d, 7);
 		/* la respuesta: el ratón, sin nada; el teclado, solo teclado (y MITM) */
-		o[0] = 0x02, o[1] = r->le_kb ? 0x02 : 0x03, o[2] = 0, o[3] = r->le_kb ? 0x05 : 0x01, o[4] = 16, o[5] = 0, o[6] = 0x01;
+		o[0] = 0x02, o[1] = r->le_kb ? 0x02 : 0x03, o[2] = 0, o[3] = r->le_kb ? 0x05 : 0x01, o[4] = (u8)mod_le_clave_tam, o[5] = 0, o[6] = 0x01;
 		memcpy(r->le_pres, o, 7);
 		manda_l2(r, 6, o, 7);
 		memset(r->le_tk, 0, 16);

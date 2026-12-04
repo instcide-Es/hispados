@@ -748,6 +748,13 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 	case 0x02:		/* Pairing Response */
 		if (smp.paso != 1 || n < 7)
 			return;
+		/* (auditoría 02/12/2026, BAJO: KNOB) la clave, de 7 octetos o más
+		 * (el mínimo de la norma, como Linux): quien esté en medio no la baja
+		 * a 1 para adivinarla */
+		if (d[4] < 7 || d[4] > 16) {
+			falla_smp(a, 0x06, "SMP: la clave que propone es demasiado corta (menos de 7 octetos)");
+			return;
+		}
 		memcpy(smp.pres, d, 7);
 		memset(smp.tk, 0, 16);
 		/* el método (la tabla de la norma, con nosotros «solo pantalla»):

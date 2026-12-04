@@ -583,6 +583,14 @@ static void prueba_ble(void)
 	HASTA(10, bt.em == EM_MAL);
 	mira(bt.em == EM_MAL && !ap(R_BLE_TECLADO)->emparejado && strstr(bt.aviso, "no se ha aceptado el código"), "con el código mal tecleado: no se empareja y se dice");
 	HASTA(20, bt.em == EM_NADA && !ap(R_BLE_TECLADO)->conectado);
+	/* (auditoría 02/12/2026: KNOB) una clave de 1 octeto: no se empareja */
+	mod_le_clave_tam = 1;
+	mod_emparejable(R_BLE_TECLADO, 1);
+	bt_empareja(dir_de(R_BLE_TECLADO));
+	HASTA(10, bt.em == EM_MAL || ap(R_BLE_TECLADO)->emparejado);
+	mira(!ap(R_BLE_TECLADO)->emparejado && strstr(bt_registro_texto(), "demasiado corta"), "(auditoría: KNOB) si propone una clave de 1 octeto, no se empareja y se dice");
+	mod_le_clave_tam = 16;
+	HASTA(20, bt.em == EM_NADA && !ap(R_BLE_TECLADO)->conectado);
 	mod_emparejable(R_BLE_TECLADO, 1);
 	bt_empareja(dir_de(R_BLE_TECLADO));
 	HASTA(10, bt.em == EM_TECLEAR);
