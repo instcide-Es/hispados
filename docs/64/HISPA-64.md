@@ -11789,3 +11789,111 @@ carácter (con el borrador, 9 y 1: el aviso al compilar
 Lo que queda: las columnas por secciones (hoy, de todo el documento) y
 el salto de columna; igualar el largo de las columnas al final; el
 borrador con una sola columna aunque el documento tenga varias, como Word.
+
+## 63. Cuentas 64: matrices que se desbordan, gráficos combinados y gráficos en .XLSX y .ODS (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de Cuentas en la sección 61, en tres commits (y uno para
+esta sección). Todo es C portable: va también en CUENTAS.BIN de
+Hispa-Pentium (no cambia nada de lo de antes: solo hay matrices si se
+escriben esas funciones, y el gráfico combinado es un tipo nuevo); `hacer.sh`
+sigue compilando (889.896 octetos).
+
+- **Las matrices que se desbordan** (como Excel 365 y LibreOffice 24.8):
+  `FILTRAR(matriz; incluir; [si_vacío])`, `ORDENAR(matriz; [índice];
+  [orden]; [por_columna])` (el índice y el orden pueden ser varios: un rango
+  de claves; estable; lo vacío al final) y `UNICOS(matriz; [por_columna];
+  [solo_una_vez])` (sin mirar mayúsculas ni tildes, como las comparaciones
+  de Cuentas), con los nombres de Excel en inglés (FILTER, SORT, UNIQUE). El
+  resultado sale desde la celda de la fórmula a las de al lado: esas celdas
+  llevan `CM_MATRIZ`, **se ven pero no se escriben** («F3 es de la matriz de
+  E2: para cambiarla, cambie la fórmula de E2», abajo) y un marco de trazos
+  enseña la matriz de la celda activa. Si choca con algo escrito (u otra
+  fórmula u otra matriz), la fórmula da **#¡DESBORDAMIENTO!** (#SPILL!); al
+  quitar lo que choca, se desborda sola. FILTRAR sin nada que dar (y sin
+  `si_vacío`): **#¡CALC!** (#CALC!; TIPO.DE.ERROR 9 y 14, como Excel).
+  Dentro de una fórmula con matrices, las cuentas con rangos van celda a
+  celda: `=FILTRAR(A2:C9; (B2:B9="Centro")*(C2:C9>20))`, y SUMA, CONTARA...
+  aceptan la matriz: `=SUMA(FILTRAR(...))`, `=CONTARA(UNICOS(...))`,
+  `=ORDENAR(UNICOS(...))`.
+  - Cómo va (`calculo.c`): el evaluador tiene un valor nuevo, `V_MAT` (una
+    matriz en la memoria del cálculo); la celda de la fórmula guarda el
+    primero, y la hoja, un apunte por fórmula que se desborda (`desborde`:
+    dónde, cuánto mide, lo puesto). Las celdas no se crean a mitad del
+    cálculo (hay punteros a ellas por todo el evaluador): se apuntan y
+    `pon_desbordes` las pone al acabar la vuelta; lo que depende de esas
+    celdas se calcula en otra vuelta (16 como mucho: una matriz que se pisa
+    a sí misma). Lo que cambia dentro de una matriz (o donde querría
+    desbordarse) vuelve a calcular su fórmula. Al meter o quitar filas, mover
+    u ordenar (cuando se rehacen las dependencias) las matrices se quitan y
+    se vuelven a poner. Deshacer no guarda lo de las matrices (lo pone su
+    fórmula).
+  - Los archivos: en **.HOJ**, la fórmula (las celdas de la matriz, vacías).
+    En **.XLSX**, como Excel 365: `<c cm="1"><f t="array"
+    ref="E2:F5">_xlfn._xlws.FILTER(...)</f>` (SORT con `_xlws.`; UNIQUE solo
+    con `_xlfn.`), las celdas de la matriz con su valor detrás y
+    `xl/metadata.xml` (XLDAPR, la matriz dinámica; con su relación y su tipo
+    en [Content_Types]). En **.ODS**, como LibreOffice:
+    `of:=COM.MICROSOFT.FILTER(...)` con `table:number-matrix-columns-spanned`
+    y `rows-spanned`. Al leerlos, lo que traen las celdas de la matriz se
+    deja (lo calcula Cuentas). Las de Ctrl+Mayús+Intro de siempre se leen
+    como antes.
+  - De paso: al mover celdas con fórmula (cortar y pegar, arrastrar) se
+    perdía la memoria de sus dependencias (ASan lo vio con una matriz).
+
+- **El gráfico combinado** («Combinado (columnas y línea)», el último del
+  cuadro del gráfico; `GR_COMBINADO`): las primeras series en columnas (con
+  su trama; también apiladas) y la última en línea (con sus trazos y su
+  marcador; o las últimas: `lineas`). Con la casilla «Combinado: la línea,
+  con su eje a la derecha» (puesta de ordinario), la línea lleva su propia
+  escala, a la derecha, y **la leyenda lo dice**: «Socios (eje derecho)»
+  (Carlos es daltónico: no solo el color ni el lado). En .HOJ, dos campos
+  más en `2G` (los Cuentas de antes lo ven como columnas). Arreglado de
+  paso: `gr_nombre_tipo` no tenía «Áreas».
+
+- **Los gráficos en .XLSX y .ODS**, de ida y vuelta (antes se perdían):
+  - .XLSX como Excel: `xl/charts/chartN.xml` (`c:barChart` de columnas y de
+    barras, apiladas o no; `c:lineChart`, `c:areaChart`, `c:pieChart`,
+    `c:scatterChart` con `c:xVal`; el combinado, `c:barChart` y
+    `c:lineChart` con otro par de ejes y su `c:valAx` a la derecha), cada
+    serie con su color **y su trama** (`a:pattFill`), su marcador y sus
+    trazos; los rangos con su hoja y sus cachés; el título, el del eje X, la
+    leyenda, las rayas guía. `xl/drawings/drawingN.xml` con
+    `xdr:twoCellAnchor` (la celda, lo apartado y lo que mide), sus `.rels`,
+    `<drawing r:id>` en la hoja y [Content_Types].
+  - .ODS como LibreOffice: `table:shapes` con `draw:frame`/`draw:object` y
+    «Object N/content.xml» (`chart:chart`: `chart:bar` —con
+    `chart:vertical`, las barras; `chart:stacked`—, `line`, `area`,
+    `circle`, `scatter` con `chart:domain`; el combinado, con
+    `chart:class` por serie y `chart:attached-axis="secondary-y"`), las
+    tramas con `draw:hatch` en «Object N/styles.xml» y el manifiesto. Al
+    leer, también el marco dentro de una celda (como lo deja LibreOffice).
+  - `grafico.c`: `gr_reparte` (el rango de un gráfico en series, nombres y
+    categorías, como lo pinta Cuentas) y `gr_junta` (de vuelta). Los
+    gráficos de otros con series sueltas (B y D) se leen como el rango que
+    las abarca (B:D): Cuentas aún no tiene series sueltas.
+
+Las pruebas (en el anfitrión, con ASan y UBSan):
+`oficina/pruebas_cuentas64.sh` **14 bien, 0 mal**:
+`cuentas/pruebas/matrices.txt` (163 comprobaciones), lo guardado por
+dentro, un .XLSX como los de Excel 365 y un .ODS como los de LibreOffice
+(`ejemplos64/haz_cuentas64.py`, con lo de la matriz viejo a propósito), la
+ventana (F3 no se escribe; su pantallazo) y el PDF; el combinado
+(`ejemplos64/combinado.guion`; el PDF con la línea verde y «(eje
+derecho)»; la ventana: F11, Combinado, Crear); `cuentas/pruebas/graficos.txt`
+(46: los siete tipos, en filas, apiladas, con su leyenda, su sitio y su
+tamaño, los datos en otra hoja, en .XLSX, .ODS y .HOJ), lo guardado por
+dentro, un .XLSX con gráficos como los de Excel (mc:AlternateContent, el eje
+secundario) y un .ODS como los de LibreOffice (el marco en una celda),
+leídos y pintados, y el fuzz de los lectores (200 vueltas; aparte, 1.500,
+sin fallos). Las de Cuentas de siempre, sin fallos: fórmulas 311, Python
+2.284, fuzz de fórmulas 3.000, formatos 37 (ahora comparan también los
+gráficos en .XLSX y .ODS), PDF 123. `pruebas_letras.sh` y `pruebas_hoy.sh`:
+19 y 0, y 10 y 0. En el servidor no hay Excel ni LibreOffice Calc (solo
+`libreoffice-core`, que no abre hojas): lo de dentro se ha escrito con el
+orden de los esquemas de OOXML y ODF y los ejemplos como los guardan ellos.
+
+Lo que queda: las series sueltas en un gráfico; la referencia a la matriz
+entera (`E2#`); las constantes de matriz (`{1;2}`); SI y las demás
+funciones celda a celda dentro de una matriz; que las de Ctrl+Mayús+Intro
+de siempre se calculen como matrices; el formato de número de la fórmula
+en las celdas de su matriz (Excel tampoco lo pone).
