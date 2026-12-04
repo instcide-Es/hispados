@@ -71,7 +71,7 @@ foto() {   # PROGRAMA ARGUMENTOS NOMBRE PATRÓN: arranca, espera el patrón (lo 
 for t in claro oscuro; do
   foto PRESENTA "=/sata1/DOCUMENT/charla.hpre=--$t" presenta-$t "^presenta: lista ("
   foto PUBLICA "=/sata1/DOCUMENT/triptico.hpub=--$t" publica-$t "^publica: lista ("
-  foto DATOS "=/sata1/DOCUMENT/socios.sqlite=--$t" datos-$t "^datos: tabla"
+  foto DATOS "=/sata1/DOCUMENT/socios.sqlite=--$t" datos-$t "^datos: pinta hoja"
   foto FACTURAS "=/sata1/DOCUMENT/empresa.fac=--$t" facturas-$t "^facturas: lista ("
 done
 foto PRESENTA "=/sata1/DOCUMENT/muestra.pptx=--claro" presenta-pptx "^presenta: lista ("
