@@ -125,6 +125,11 @@ typedef struct {
 int so_ventana(const char *titulo, int an, int al);
 void so_titulo(int v, const char *t);
 void so_maximiza(int v);
+/* [Oficina 64] a pantalla completa (si = 1: sin marco ni barra, como el pase
+ * de Presentaciones; 0: a su ventana de antes). Llega un SO_TAMANO con lo
+ * nuevo. Solo en Hispa-64 y en el anfitrión (allí la ventana de mentira ya
+ * es la pantalla) */
+void so_pantalla_completa(int v, int si);
 void so_centra(int v);
 void so_cierra_ventana(int v);
 /* lo que mide la pantalla (para el tamaño de la ventana) */

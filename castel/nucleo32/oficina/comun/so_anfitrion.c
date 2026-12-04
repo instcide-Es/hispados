@@ -382,6 +382,12 @@ void so_maximiza(int v)
 	s.y = lal;
 	mete(s);
 }
+/* [Oficina 64] la ventana de mentira ya es la pantalla: como maximizar */
+void so_pantalla_completa(int v, int si)
+{
+	(void)si;
+	so_maximiza(v);
+}
 void so_centra(int v) { (void)v; }
 void so_cierra_ventana(int v) { (void)v; }
 
