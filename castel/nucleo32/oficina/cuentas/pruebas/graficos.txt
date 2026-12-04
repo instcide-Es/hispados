@@ -1,0 +1,95 @@
+# graficos.txt - Cuentas (la Oficina 64): los gráficos guardados en .XLSX y
+# .ODS y leídos otra vez (CUENTAS --guion; lo lee pruebas_cuentas64.sh en una
+# carpeta de trabajo): los siete tipos, con su rango, su título, el del eje,
+# la leyenda, las rayas guía, dónde están (la celda, lo apartado y lo que
+# miden), en filas, apiladas, el combinado con su eje a la derecha y sin él,
+# y los datos en otra hoja (con espacios en el nombre).
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+hoja Las cuentas
+pon A1 Mes
+pon B1 Cuotas
+pon C1 Bingo
+pon D1 Socios
+pon A2 Ene
+pon A3 Feb
+pon A4 Mar
+pon A5 Abr
+pon B2 1200
+pon B3 1500
+pon B4 1300
+pon B5 1800
+pon C2 600
+pon C3 900
+pon C4 400
+pon C5 1100
+pon D2 85
+pon D3 92
+pon D4 97
+pon D5 110
+ancho C 120
+alto 8 35
+grafico combinado A1:D5 titulo=Ingresos y socios| en=F2 mueve=12,7 tam=400x250
+grafico columnas A1:C5 titulo=Columnas| ejex=Meses| en=F20 ley=2
+grafico barras A1:C5 apiladas titulo=Barras| en=F38 ley=0
+grafico lineas A1:C5 titulo=Líneas| en=N2
+grafico areas A1:C5 titulo=Áreas| en=N20
+grafico sectores A1:B5 titulo=Cuotas| en=N38
+grafico dispersion B1:C5 titulo=Dispersión| en=V2
+grafico combinado A1:D5 sin_eje2 lineas=2 titulo=Sin eje| en=V20
+grafico columnas A1:D3 filas titulo=En filas| en=V38
+hoja Resumen
+grafico lineas 'Las cuentas'!A1:B5 titulo=De la otra hoja| en=B2
+hoja Las cuentas
+vegrafico 0 combinado A1:D5 en=F2 mueve=12,7 tam=400x250 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 columnas A1:C5 en=F20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=2 rejilla=1 ejex=Meses titulo=Columnas
+vegrafico 2 barras A1:C5 en=F38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=1 filas=0 rotulos=1 ley=0 rejilla=1 ejex= titulo=Barras
+vegrafico 3 lineas A1:C5 en=N2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Líneas
+vegrafico 4 areas A1:C5 en=N20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Áreas
+vegrafico 5 sectores A1:B5 en=N38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Cuotas
+vegrafico 6 dispersion B1:C5 en=V2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Dispersión
+vegrafico 7 combinado A1:D5 en=V20 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje
+vegrafico 8 columnas A1:D3 en=V38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=1 rotulos=1 ley=1 rejilla=1 ejex= titulo=En filas
+hoja Resumen
+vegrafico 0 lineas A1:B5 en=B2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=De la otra hoja
+guarda graficos.xlsx
+abre graficos.xlsx
+hoja Las cuentas
+vegrafico 0 combinado A1:D5 en=F2 mueve=12,7 tam=400x250 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 columnas A1:C5 en=F20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=2 rejilla=1 ejex=Meses titulo=Columnas
+vegrafico 2 barras A1:C5 en=F38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=1 filas=0 rotulos=1 ley=0 rejilla=1 ejex= titulo=Barras
+vegrafico 3 lineas A1:C5 en=N2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Líneas
+vegrafico 4 areas A1:C5 en=N20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Áreas
+vegrafico 5 sectores A1:B5 en=N38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Cuotas
+vegrafico 6 dispersion B1:C5 en=V2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Dispersión
+vegrafico 7 combinado A1:D5 en=V20 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje
+vegrafico 8 columnas A1:D3 en=V38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=1 rotulos=1 ley=1 rejilla=1 ejex= titulo=En filas
+hoja Resumen
+vegrafico 0 lineas A1:B5 en=B2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=De la otra hoja
+guarda graficos.ods
+abre graficos.ods
+hoja Las cuentas
+vegrafico 0 combinado A1:D5 en=F2 mueve=12,7 tam=400x250 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 columnas A1:C5 en=F20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=2 rejilla=1 ejex=Meses titulo=Columnas
+vegrafico 2 barras A1:C5 en=F38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=1 filas=0 rotulos=1 ley=0 rejilla=1 ejex= titulo=Barras
+vegrafico 3 lineas A1:C5 en=N2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Líneas
+vegrafico 4 areas A1:C5 en=N20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Áreas
+vegrafico 5 sectores A1:B5 en=N38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Cuotas
+vegrafico 6 dispersion B1:C5 en=V2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Dispersión
+vegrafico 7 combinado A1:D5 en=V20 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje
+vegrafico 8 columnas A1:D3 en=V38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=1 rotulos=1 ley=1 rejilla=1 ejex= titulo=En filas
+hoja Resumen
+vegrafico 0 lineas A1:B5 en=B2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=De la otra hoja
+guarda graficos.HOJ
+abre graficos.HOJ
+hoja Las cuentas
+vegrafico 0 combinado A1:D5 en=F2 mueve=12,7 tam=400x250 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 columnas A1:C5 en=F20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=2 rejilla=1 ejex=Meses titulo=Columnas
+vegrafico 2 barras A1:C5 en=F38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=1 filas=0 rotulos=1 ley=0 rejilla=1 ejex= titulo=Barras
+vegrafico 3 lineas A1:C5 en=N2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Líneas
+vegrafico 4 areas A1:C5 en=N20 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Áreas
+vegrafico 5 sectores A1:B5 en=N38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Cuotas
+vegrafico 6 dispersion B1:C5 en=V2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Dispersión
+vegrafico 7 combinado A1:D5 en=V20 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje
+vegrafico 8 columnas A1:D3 en=V38 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=1 rotulos=1 ley=1 rejilla=1 ejex= titulo=En filas
+hoja Resumen
+vegrafico 0 lineas A1:B5 en=B2 mueve=0,0 tam=480x300 eje2=0 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=De la otra hoja

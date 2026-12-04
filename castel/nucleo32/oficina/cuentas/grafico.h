@@ -20,4 +20,19 @@ int gr_trama_serie(int i);
 int gr_marcador_serie(int i);
 u32 gr_color_serie(int i);
 
+/* [Oficina 64] cómo se reparte el rango de un gráfico en series (lo que se
+ * guarda en .XLSX y .ODS: los rangos de cada serie, sus nombres y las
+ * categorías o, en dispersión, las X) */
+#define GR_MAX_SERIES 16
+typedef struct {
+	int ns;			/* las series */
+	int con_cat;		/* en cat, las categorías (o las X) */
+	int con_nombres;	/* en nombre[i], la celda del nombre de cada serie */
+	u16 hoja;		/* el id de la hoja de los datos */
+	rango cat, val[GR_MAX_SERIES], nombre[GR_MAX_SERIES];
+} gr_partes;
+void gr_reparte(libro *l, const grafico *g, gr_partes *p);
+/* lo contrario (al leer): el rango, si van en filas y si hay rótulos */
+void gr_junta(grafico *g, const gr_partes *p);
+
 #endif

@@ -22,9 +22,9 @@ pon D4 97
 pon D5 110
 grafico combinado A1:D5 titulo=Ingresos y socios| en=A7
 grafico combinado A1:D5 sin_eje2 lineas=2 apiladas titulo=Sin eje| en=A24
-vegrafico 0 combinado A1:D5 en=A7 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 titulo=Ingresos y socios
-vegrafico 1 combinado A1:D5 en=A24 eje2=0 lineas=2 apiladas=1 filas=0 rotulos=1 ley=1 titulo=Sin eje
+vegrafico 0 combinado A1:D5 en=A7 mueve=0,0 tam=480x300 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 combinado A1:D5 en=A24 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=1 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje
 guarda C:/DOCUMENT/combinado.HOJ
 abre C:/DOCUMENT/combinado.HOJ
-vegrafico 0 combinado A1:D5 en=A7 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 titulo=Ingresos y socios
-vegrafico 1 combinado A1:D5 en=A24 eje2=0 lineas=2 apiladas=1 filas=0 rotulos=1 ley=1 titulo=Sin eje
+vegrafico 0 combinado A1:D5 en=A7 mueve=0,0 tam=480x300 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Ingresos y socios
+vegrafico 1 combinado A1:D5 en=A24 mueve=0,0 tam=480x300 eje2=0 lineas=2 apiladas=1 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=Sin eje

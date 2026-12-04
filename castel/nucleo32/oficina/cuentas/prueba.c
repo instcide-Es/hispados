@@ -34,8 +34,9 @@
  *   ancho C 120 | alto 3 40 | combina A1:C1 | comenta A1 TEXTO | inmoviliza A2
  *   grafico columnas|barras|lineas|sectores|dispersion|areas|combinado A1:C5 [filas] [titulo=...] [en=E2]
  *                            [sin_eje2] [apiladas] [lineas=N] (el combinado: N líneas al final; sin eje a la derecha)
- *   vegrafico N DESCRIPCION   [Oficina 64] el gráfico N de la hoja: «combinado A1:D5 en=A7 eje2=1 lineas=0
- *                            apiladas=0 filas=0 rotulos=1 ley=1 titulo=...»
+ *                            [tam=ANxAL] [mueve=DX,DY] [ ley=0|1|2] [ejex=...|]
+ *   vegrafico N DESCRIPCION   [Oficina 64] el gráfico N de la hoja: «combinado A1:D5 en=A7 mueve=0,0
+ *                            tam=480x300 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=...»
  *   condicional A1:A9 mayor|menor|entre|igual 10 [20] simbolo=1 negrita fondo=FFC0C0
  *   area A1:D20 | salto 20 | horizontal
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -458,11 +459,27 @@ int cuentas_guion(const char *ruta)
 			for (kk = 0; kk < 7; kk++)
 				if (iguales(tp, tipos[kk]))
 					t = (int)kk;
-			if (!cu_lee_rango(p, &r, &q)) {
-				falla(o, p, "un rango");
-				continue;
+			{
+				/* ([Oficina 64] los datos de otra hoja: «'Mi hoja'!A1:B5») */
+				hoja *hd = h;
+				const char *ex = strchr(p, '!');
+
+				if (ex && (!strchr(p, ' ') || p[0] == '\'' || strchr(p, ' ') > ex)) {
+					u32 a0 = p[0] == '\'' ? 1 : 0, a1 = (u32)(ex - p) - (p[0] == '\'' ? 1 : 0);
+
+					hd = lib_hoja_nombre(l, p + a0, a1 > a0 ? a1 - a0 : 0);
+					if (!hd) {
+						falla(o, p, "una hoja que esté");
+						continue;
+					}
+					p = ex + 1;
+				}
+				if (!cu_lee_rango(p, &r, &q)) {
+					falla(o, p, "un rango");
+					continue;
+				}
+				gr_nuevo(&g, hd, r, t);
 			}
-			gr_nuevo(&g, h, r, t);
 			if (busca(q, " filas"))
 				g.en_filas = 1;
 			if (busca(q, " sin_eje2"))
@@ -472,6 +489,36 @@ int cuentas_guion(const char *ruta)
 			z = busca(q, "lineas=");
 			if (z)
 				g.lineas = (u8)(z[7] - '0');
+			z = busca(q, "tam=");
+			if (z) {
+				const char *w;
+
+				g.an = (i32)numero(z + 4, &w);
+				if (*w == 'x')
+					g.al = (i32)numero(w + 1, NULL);
+			}
+			z = busca(q, "mueve=");
+			if (z) {
+				const char *w;
+
+				g.dx = (i32)numero(z + 6, &w);
+				if (*w == ',')
+					g.dy = (i32)numero(w + 1, NULL);
+			}
+			z = busca(q, " ley=");
+			if (z)
+				g.leyenda = (u8)(z[5] - '0');
+			z = busca(q, "ejex=");
+			if (z) {
+				u32 j = 0;
+
+				z += 5;
+				while (z[j] && z[j] != '|' && j + 1 < sizeof g.eje_x) {
+					g.eje_x[j] = z[j];
+					j++;
+				}
+				g.eje_x[j] = 0;
+			}
 			z = busca(q, "titulo=");
 			if (z) {
 				u32 j = 0;
@@ -509,8 +556,9 @@ int cuentas_guion(const char *ruta)
 
 				cu_rango_texto(g->datos, r1);
 				cu_ref_texto(g->f, g->c, r2);
-				fmt(d, sizeof d, "%s %s en=%s eje2=%u lineas=%u apiladas=%u filas=%u rotulos=%u ley=%u titulo=%s",
-				    g->tipo < 7 ? tipos[g->tipo] : "?", r1, r2, g->eje2, g->lineas, g->apiladas, g->en_filas, g->rotulos, g->leyenda, g->titulo);
+				fmt(d, sizeof d, "%s %s en=%s mueve=%d,%d tam=%dx%d eje2=%u lineas=%u apiladas=%u filas=%u rotulos=%u ley=%u rejilla=%u ejex=%s titulo=%s",
+				    g->tipo < 7 ? tipos[g->tipo] : "?", r1, r2, (int)g->dx, (int)g->dy, (int)g->an, (int)g->al, g->tipo == GR_COMBINADO ? g->eje2 : 0, g->lineas, g->apiladas,
+				    g->en_filas, g->rotulos, g->leyenda, g->rejilla, g->eje_x, g->titulo);
 			}
 			if (iguales(d, q))
 				bien++;

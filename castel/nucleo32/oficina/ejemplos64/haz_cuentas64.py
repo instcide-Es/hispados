@@ -10,6 +10,13 @@
 #                   propósito, viejos: Cuentas los tiene que calcular)
 #   matrices.ods    lo mismo como LibreOffice: COM.MICROSOFT.FILTER... con
 #                   table:number-matrix-columns-spanned/rows-spanned
+#   graficos.xlsx   dos gráficos como los guarda Excel (xl/drawings con
+#                   twoCellAnchor, xl/charts/chartN.xml con mc:AlternateContent,
+#                   cachés...): columnas apiladas con título y título del eje,
+#                   y el combinado (columnas y la línea en el eje secundario)
+#   graficos.ods    el combinado como LibreOffice: un draw:frame en la celda F2
+#                   (table:end-cell-address) con «Object 1» (chart:class bar,
+#                   una serie chart:line en el eje secundario-y)
 import os
 import sys
 import zipfile
@@ -150,5 +157,135 @@ def matrices_ods():
                                              ('META-INF/manifest.xml', manifiesto()), ('content.xml', cont)])
 
 
+GRAF = [("Mes", "Ventas", "Gastos", "Margen"), ("Ene", 1200, 800, 33), ("Feb", 1500, 900, 40), ("Mar", 1300, 1000, 23), ("Abr", 1800, 1100, 39)]
+
+
+def graficos_xlsx():
+    filas = {}
+    for f, fl in enumerate(GRAF):
+        filas[f] = [celda_x(f, c, v) for c, v in enumerate(fl)]
+    hoja = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>%s</sheetData>'
+            '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><drawing r:id="rId1"/></worksheet>'
+            % ''.join('<row r="%d">%s</row>' % (f + 1, ''.join(filas[f])) for f in sorted(filas)))
+    hoja_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                 '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>'
+                 '</Relationships>')
+
+    def ancla(c0, co0, f0, fo0, c1, co1, f1, fo1, n):
+        return ('<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>%d</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>%d</xdr:row>'
+                '<xdr:rowOff>%d</xdr:rowOff></xdr:from><xdr:to><xdr:col>%d</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>%d</xdr:row>'
+                '<xdr:rowOff>%d</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="%d" name="Gráfico %d">'
+                '<a:extLst><a:ext uri="{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}"><a16:creationId xmlns:a16="http://schemas.microsoft.com/office/drawing/2014/main" id="{00000000-0000-0000-0000-00000000000%d}"/></a:ext></a:extLst>'
+                '</xdr:cNvPr><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+                '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart '
+                'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+                'r:id="rId%d"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>'
+                % (c0, co0, f0, fo0, c1, co1, f1, fo1, n + 1, n, n, n))
+    dib = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+           '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" '
+           'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+           + ancla(5, 152400, 1, 76200, 12, 0, 16, 0, 1) + ancla(5, 0, 18, 0, 13, 0, 33, 0, 2) + '</xdr:wsDr>')
+    dib_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>'
+                '</Relationships>')
+
+    def serie(i, col):
+        n = len(GRAF) - 1
+        return ('<c:ser><c:idx val="%d"/><c:order val="%d"/><c:tx><c:strRef><c:f>Hoja1!$%s$1</c:f><c:strCache><c:ptCount val="1"/>'
+                '<c:pt idx="0"><c:v>%s</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr><a:solidFill><a:schemeClr val="accent%d"/></a:solidFill></c:spPr>'
+                '<c:cat><c:strRef><c:f>Hoja1!$A$2:$A$%d</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>Hoja1!$%s$2:$%s$%d</c:f>'
+                '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="%d"/></c:numCache></c:numRef></c:val></c:ser>'
+                % (i, i, col, GRAF[0]["ABCD".index(col)], i + 1, n + 1, col, col, n + 1, n))
+
+    def eje(cat, id_, cruza, pos, extra=''):
+        t = 'catAx' if cat else 'valAx'
+        return ('<c:%s><c:axId val="%d"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="%s"/>%s'
+                '<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/>'
+                '<c:tickLblPos val="nextTo"/><c:crossAx val="%d"/><c:crosses val="%s"/>%s</c:%s>'
+                % (t, id_, pos, extra, cruza, 'max' if pos == 'r' else 'autoZero',
+                   '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/>' if cat else '<c:crossBetween val="between"/>', t))
+    cab = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+           '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+           'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c16r2="http://schemas.microsoft.com/office/drawing/2015/06/chart">'
+           '<c:date1904 val="0"/><c:lang val="es-ES"/><c:roundedCorners val="0"/>'
+           '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="c14" '
+           'xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><c14:style val="102"/></mc:Choice><mc:Fallback><c:style val="2"/>'
+           '</mc:Fallback></mc:AlternateContent><c:chart>')
+    tit = ('<c:title><c:tx><c:rich><a:bodyPr rot="0" spcFirstLastPara="1" vertOverflow="ellipsis" wrap="square" anchor="ctr" anchorCtr="1"/>'
+           '<a:lstStyle/><a:p><a:pPr><a:defRPr sz="1400" b="0"/></a:pPr><a:r><a:rPr lang="es-ES"/><a:t>%s</a:t></a:r>'
+           '<a:r><a:rPr lang="es-ES"/><a:t>%s</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>')
+    pie = ('<c:legend><c:legendPos val="%s"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+           '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:endParaRPr lang="es-ES"/></a:p></c:txPr></c:chartSpace>')
+    g1 = (cab + tit % ("Ventas y ", "gastos") + '<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/>'
+          '<c:grouping val="stacked"/><c:varyColors val="0"/>' + serie(0, "B") + serie(1, "C") +
+          '<c:gapWidth val="150"/><c:overlap val="100"/><c:axId val="123"/><c:axId val="456"/></c:barChart>'
+          + eje(1, 123, 456, "b", tit.replace('<c:title>', '<c:title>') % ("Mes", "es")) + eje(0, 456, 123, "l", '<c:majorGridlines/>')
+          + '</c:plotArea>' + pie % "b")
+    g2 = (cab + '<c:autoTitleDeleted val="1"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>'
+          '<c:varyColors val="0"/>' + serie(0, "B") + '<c:gapWidth val="219"/><c:axId val="11"/><c:axId val="22"/></c:barChart>'
+          '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' + serie(1, "D") +
+          '<c:marker val="1"/><c:axId val="33"/><c:axId val="44"/></c:lineChart>'
+          + eje(1, 11, 22, "b") + eje(0, 22, 11, "l", '<c:majorGridlines/>') + eje(1, 33, 44, "b").replace('<c:delete val="0"/>', '<c:delete val="1"/>')
+          + eje(0, 44, 33, "r") + '</c:plotArea>' + pie % "r")
+    ct = CT % ('<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+               '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'
+               '<Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>')
+    zip_(os.path.join(SAL, 'graficos.xlsx'), [
+        ('[Content_Types].xml', ct), ('_rels/.rels', RELS), ('xl/workbook.xml', LIBRO % 'Hoja1'),
+        ('xl/_rels/workbook.xml.rels', LIBRO_RELS % ''), ('xl/worksheets/sheet1.xml', hoja),
+        ('xl/worksheets/_rels/sheet1.xml.rels', hoja_rels), ('xl/drawings/drawing1.xml', dib),
+        ('xl/drawings/_rels/drawing1.xml.rels', dib_rels), ('xl/charts/chart1.xml', g1), ('xl/charts/chart2.xml', g2)])
+
+
+def graficos_ods():
+    x = []
+    for i, fl in enumerate(GRAF):
+        cs = [celda_o(v) for v in fl]
+        if i == 1:
+            cs += [celda_o(None), '<table:table-cell><draw:frame draw:z-index="0" draw:name="Object 1" svg:width="12cm" svg:height="7cm" '
+                   'svg:x="0.2cm" svg:y="0.1cm" table:end-cell-address="Hoja1.L16" table:end-x="0.1cm" table:end-y="0.1cm">'
+                   '<draw:object draw:notify-on-update-of-ranges="Hoja1.A1:Hoja1.D5" xlink:href="./Object 1" xlink:type="simple" '
+                   'xlink:show="embed" xlink:actuate="onLoad"><loext:p xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"/>'
+                   '</draw:object><draw:image xlink:href="./ObjectReplacements/Object 1" xlink:type="simple" xlink:show="embed" '
+                   'xlink:actuate="onLoad"/></draw:frame></table:table-cell>']
+        x.append('<table:table-row>%s</table:table-row>' % ''.join(cs))
+    cont = ('<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content %s><office:body><office:spreadsheet>'
+            '<table:table table:name="Hoja1">%s</table:table></office:spreadsheet></office:body></office:document-content>'
+            % (NS_ODS, ''.join(x)))
+    obj = ('<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content %s><office:automatic-styles>'
+           '<style:style style:name="ch1" style:family="chart"><style:graphic-properties draw:stroke="none"/></style:style>'
+           '<style:style style:name="ch3" style:family="chart"><style:chart-properties chart:include-hidden-cells="false" '
+           'chart:auto-position="true" chart:auto-size="true" chart:vertical="false" chart:stacked="false" chart:right-angled-axes="true"/>'
+           '</style:style></office:automatic-styles><office:body><office:chart>'
+           '<chart:chart svg:width="12cm" svg:height="7cm" xlink:href=".." xlink:type="simple" chart:class="chart:bar" chart:style-name="ch1">'
+           '<chart:title svg:x="4cm" svg:y="0.2cm"><text:p>Ventas y margen</text:p></chart:title>'
+           '<chart:legend chart:legend-position="bottom" svg:x="3cm" svg:y="6.4cm" style:legend-expansion="wide"/>'
+           '<chart:plot-area chart:style-name="ch3" table:cell-range-address="Hoja1.A1:Hoja1.A5 Hoja1.B1:Hoja1.B5 Hoja1.D1:Hoja1.D5" '
+           'chart:data-source-has-labels="both">'
+           '<chart:axis chart:dimension="x" chart:name="primary-x"><chart:title><text:p>Meses</text:p></chart:title>'
+           '<chart:categories table:cell-range-address="Hoja1.A2:Hoja1.A5"/></chart:axis>'
+           '<chart:axis chart:dimension="y" chart:name="primary-y"><chart:grid chart:class="major"/></chart:axis>'
+           '<chart:axis chart:dimension="y" chart:name="secondary-y"/>'
+           '<chart:series chart:values-cell-range-address="Hoja1.B2:Hoja1.B5" chart:label-cell-address="Hoja1.B1" chart:class="chart:bar">'
+           '<chart:data-point chart:repeated="4"/></chart:series>'
+           '<chart:series chart:values-cell-range-address="Hoja1.D2:Hoja1.D5" chart:label-cell-address="Hoja1.D1" chart:class="chart:line" '
+           'chart:attached-axis="secondary-y"><chart:data-point chart:repeated="4"/></chart:series>'
+           '<chart:wall/><chart:floor/></chart:plot-area>'
+           '<table:table table:name="local-table"><table:table-header-columns><table:table-column/></table:table-header-columns></table:table>'
+           '</chart:chart></office:chart></office:body></office:document-content>' % NS_ODS)
+    man = manifiesto('<manifest:file-entry manifest:full-path="Object 1/" manifest:version="1.3" '
+                     'manifest:media-type="application/vnd.oasis.opendocument.chart"/>'
+                     '<manifest:file-entry manifest:full-path="Object 1/content.xml" manifest:media-type="text/xml"/>')
+    zip_(os.path.join(SAL, 'graficos.ods'), [('mimetype', 'application/vnd.oasis.opendocument.spreadsheet'),
+                                             ('META-INF/manifest.xml', man), ('content.xml', cont), ('Object 1/content.xml', obj)])
+
+
 matrices_xlsx()
 matrices_ods()
+graficos_xlsx()
+graficos_ods()

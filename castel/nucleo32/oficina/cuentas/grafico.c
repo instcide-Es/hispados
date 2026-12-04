@@ -99,6 +99,112 @@ static void texto_de(libro *l, const valor *v, char *d, u32 cabe)
 		copia(d, v->n ? "VERDADERO" : "FALSO", cabe);
 }
 
+/* como Excel: la primera serie son los rótulos de las categorías si tiene
+ * textos (debajo de su primera celda, que puede ser un título); y la
+ * primera «fila» son los nombres de las series si en las demás series es
+ * texto, o si la esquina está vacía */
+static void cabeceras(hoja *h, const grafico *g, int *cab_cat, int *cab_series)
+{
+	int alto = (int)(g->datos.f1 - g->datos.f0 + 1), ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
+	int ns = g->en_filas ? alto : ancho, nc = g->en_filas ? ancho : alto, i, j;
+
+	*cab_cat = *cab_series = 0;
+	if (!g->rotulos)
+		return;
+	for (j = 1; j < nc && !*cab_cat; j++)
+		if (val(h, g, 0, j)->t == V_TXT)
+			*cab_cat = 1;
+	if (nc == 1 && val(h, g, 0, 0)->t == V_TXT && ns > 1)
+		*cab_cat = 1;
+	if (g->tipo == GR_DISPERSION)
+		*cab_cat = 0;
+	if (val(h, g, 0, 0)->t == V_VACIO && ns > 1 && nc > 1)
+		*cab_series = 1;
+	for (i = *cab_cat ? 1 : 0; i < ns && !*cab_series; i++)
+		if (val(h, g, i, 0)->t == V_TXT)
+			*cab_series = 1;
+}
+
+/* (serie i, categoría j) -> (fila, columna) */
+static void sitio(const grafico *g, int i, int j, u32 *f, u32 *c)
+{
+	if (g->en_filas) {
+		*f = g->datos.f0 + (u32)i;
+		*c = g->datos.c0 + (u32)j;
+	} else {
+		*f = g->datos.f0 + (u32)j;
+		*c = g->datos.c0 + (u32)i;
+	}
+}
+
+void gr_reparte(libro *l, const grafico *g, gr_partes *p)
+{
+	hoja *h = lib_hoja_id(l, g->hoja);
+	int alto = (int)(g->datos.f1 - g->datos.f0 + 1), ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
+	int ns = g->en_filas ? alto : ancho, nc = g->en_filas ? ancho : alto, cc = 0, cs = 0, s0, k0, i;
+	u32 f0, c0, f1, c1;
+
+	memset(p, 0, sizeof *p);
+	p->hoja = g->hoja;
+	if (!h)
+		return;
+	cabeceras(h, g, &cc, &cs);
+	s0 = cc || g->tipo == GR_DISPERSION ? 1 : 0;
+	k0 = cs ? 1 : 0;
+	p->con_cat = s0;
+	p->con_nombres = k0;
+	if (nc - k0 < 1)
+		return;
+	if (s0) {
+		sitio(g, 0, k0, &f0, &c0);
+		sitio(g, 0, nc - 1, &f1, &c1);
+		p->cat = cu_rango(f0, c0, f1, c1);
+	}
+	for (i = s0; i < ns && p->ns < GR_MAX_SERIES; i++, p->ns++) {
+		sitio(g, i, k0, &f0, &c0);
+		sitio(g, i, nc - 1, &f1, &c1);
+		p->val[p->ns] = cu_rango(f0, c0, f1, c1);
+		if (k0) {
+			sitio(g, i, 0, &f0, &c0);
+			p->nombre[p->ns] = cu_rango(f0, c0, f0, c0);
+		}
+	}
+}
+
+static void abarca(rango *r, rango x)
+{
+	if (x.f0 < r->f0)
+		r->f0 = x.f0;
+	if (x.f1 > r->f1)
+		r->f1 = x.f1;
+	if (x.c0 < r->c0)
+		r->c0 = x.c0;
+	if (x.c1 > r->c1)
+		r->c1 = x.c1;
+}
+
+void gr_junta(grafico *g, const gr_partes *p)
+{
+	rango r;
+	int i;
+
+	if (p->ns < 1)
+		return;
+	r = p->val[0];
+	for (i = 0; i < p->ns; i++) {
+		abarca(&r, p->val[i]);
+		if (p->con_nombres)
+			abarca(&r, p->nombre[i]);
+	}
+	if (p->con_cat)
+		abarca(&r, p->cat);
+	g->datos = r;
+	g->hoja = p->hoja;
+	/* (una serie de una fila con varias columnas: las series van por filas) */
+	g->en_filas = (u8)(p->val[0].f0 == p->val[0].f1 && p->val[0].c1 > p->val[0].c0);
+	g->rotulos = (u8)(p->con_cat || p->con_nombres);
+}
+
 /* saca las series del rango; en dispersión, la primera serie son las X */
 static void saca(libro *l, const grafico *g)
 {
@@ -113,24 +219,7 @@ static void saca(libro *l, const grafico *g)
 	ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
 	ns = g->en_filas ? alto : ancho;
 	nc = g->en_filas ? ancho : alto;
-	if (g->rotulos) {
-		/* como Excel: la primera serie son los rótulos de las categorías si
-		 * tiene textos (debajo de su primera celda, que puede ser un título);
-		 * y la primera «fila» son los nombres de las series si en las demás
-		 * series es texto, o si la esquina está vacía */
-		for (j = 1; j < nc && !cab_cat; j++)
-			if (val(h, g, 0, j)->t == V_TXT)
-				cab_cat = 1;
-		if (nc == 1 && val(h, g, 0, 0)->t == V_TXT && ns > 1)
-			cab_cat = 1;
-		if (g->tipo == GR_DISPERSION)
-			cab_cat = 0;
-		if (val(h, g, 0, 0)->t == V_VACIO && ns > 1 && nc > 1)
-			cab_series = 1;
-		for (i = cab_cat ? 1 : 0; i < ns && !cab_series; i++)
-			if (val(h, g, i, 0)->t == V_TXT)
-				cab_series = 1;
-	}
+	cabeceras(h, g, &cab_cat, &cab_series);
 	s0 = cab_cat ? 1 : 0;
 	k0 = cab_series ? 1 : 0;
 	if (g->tipo == GR_DISPERSION) {
