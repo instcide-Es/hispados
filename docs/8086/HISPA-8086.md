@@ -589,6 +589,7 @@ duplicar archivos):
 | `MAS`, `ORDENAR` | `MORE`, `SORT` | los filtros |
 | `TECLADO [/N]` | `KEYB` | el teclado español (ver «TECLADO») |
 | `PASAR` | | archivos por el puerto serie |
+| `VELOCIDA [/L] [/S] [/T]` | | la velocidad real del equipo: procesador, coprocesador, MHz medidos y pruebas comparadas con un IBM PC-XT (ver [VELOCIDAD.md](VELOCIDAD.md)) |
 
 ### REVISAR (CHKDSK)
 
@@ -1109,6 +1110,7 @@ unos 55 minutos;
 | `h8086/ordenes/mas.asm`, `ordenar.asm` | los filtros MAS y ORDENAR |
 | `h8086/ordenes/revisar.asm`, `etiqueta.asm`, `atributo.asm`, `arbol.asm`, `xcopiar.asm` | REVISAR, ETIQUETA, ATRIBUTO, ARBOL y XCOPIAR |
 | `h8086/ordenes/editar.asm` | EDITAR, el editor de texto |
+| `h8086/ordenes/velocida.asm` | VELOCIDA, la velocidad real del equipo (y `h8086/prueba/velocidad_xt.py`, el 8088 que saca sus referencias) |
 | `h8086/ordenes/teclado.asm` | TECLADO, el teclado español (residente) |
 | `h8086/ordenes/discoram.asm` | DISCORAM.SYS, el disco en memoria (controlador de bloque) |
 | `h8086/prueba/hola.asm` | un programa .COM de prueba |
