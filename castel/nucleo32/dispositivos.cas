@@ -245,7 +245,8 @@ módulo Dispositivos
         variable b, orden, v, m, alto_v, alto_m: nat32
         b := sin_interrupciones()
         orden := pci_leer(a, PCI_ORDEN)
-        pci_escribir(a, PCI_ORDEN, orden yb 0xFFFFFFFC)
+        ; (USB-PIIX4) el puente del procesador, sin apagar (pci.cas: es_puente_principal)
+        si no es_puente_principal(a) entonces pci_escribir(a, PCI_ORDEN, orden yb 0xFFFFFFFC) fin
         v := pci_leer(a, reg)
         pci_escribir(a, reg, 0xFFFFFFFF)
         m := pci_leer(a, reg)
@@ -257,7 +258,7 @@ módulo Dispositivos
             alto_m := pci_leer(a, reg + 4)
             pci_escribir(a, reg + 4, alto_v)
         fin
-        pci_escribir(a, PCI_ORDEN, orden yb 0xFFFF)
+        si no es_puente_principal(a) entonces pci_escribir(a, PCI_ORDEN, orden yb 0xFFFF) fin
         reponer(b)
         si m = 0 o m = 0xFFFFFFFF y v = 0xFFFFFFFF entonces devolver 0 fin
         si v yb 1 <> 0 entonces

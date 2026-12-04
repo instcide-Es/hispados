@@ -70,6 +70,7 @@ módulo Usb
     ; primera), la de ECM aunque la primera sea de una clase que se atiende
     público variable sin_red_usb: bool
     público variable prefiere_ecm: bool
+    público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro)
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
 
@@ -789,6 +790,7 @@ módulo Usb
             si Ehci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
             a := pci_busca(0x0C0320, 0xFFFFFF, a)
         fin
+        Uhci.prueba_paro := prueba_paro_uhci
         a := pci_busca(0x0C0300, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
             si Uhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
@@ -1050,6 +1052,8 @@ módulo Usb
     público función enseña()
         variable c, i, k: nat32
         variable d: arreglo [4] de nat32
+        variable hay_uhci: bool
+        hay_uhci := falso
         c := 0
         mientras c < Xhci.cuántas hacer
             d[0] := pci_leer(xhcis[c].pci, 0) yb 0xFFFF
@@ -1161,9 +1165,17 @@ módulo Usb
             d[0] := pci_leer(uhcis[c].pci, 0) yb 0xFFFF
             d[1] := pci_leer(uhcis[c].pci, 0) >> 16
             d[2] := uhcis[c].puertos
-            apunta("usb: controladora UHCI %04X:%04X, %u puertos\n", d)
+            apunta("usb: controladora UHCI %04X:%04X, %u puertos", d)
+            ; (USB-PIIX4) sus puertos de E/S, su IRQ (no se usa: todo se
+            ; mira), LEGSUP como lo dejó la BIOS y dónde están sus páginas
+            d[0] := uhcis[c].base
+            d[1] := pci_leer8(uhcis[c].pci, PCI_IRQ)
+            d[2] := Uhci.legsup_bios[c]
+            d[3] := uhcis[c].mem
+            apunta("; E/S %04Xh, IRQ %u (sin interrupciones: se mira), LEGSUP de la BIOS %04Xh (ahora 2000h); páginas en %08Xh\n", d)
             c := c + 1
         fin
+        dice_rearranques()
         para i desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[i].usado entonces enseña_aparato(i, "aparato") fin
         fin
@@ -1192,6 +1204,44 @@ módulo Usb
             fin
             si fallos[i - 1].luego_bien entonces apunta0("; al reintentarlo, sí") fin
             apunta0("\n")
+            si fallos[i - 1].hc_clase = HC_UHCI entonces hay_uhci := cierto fin
+        fin
+        ; (USB-PIIX4) cómo estaba la UHCI la última vez que no salió una petición
+        si hay_uhci y Uhci.diag_hay entonces
+            d[0] := Uhci.diag_sts
+            d[1] := Uhci.diag_cmd
+            d[2] := Uhci.diag_fr1
+            d[3] := Uhci.diag_fr2
+            apunta("usb: la UHCI, al no salir: USBSTS %04Xh, USBCMD %04Xh, FRNUM %u y a los 5 ms %u", d)
+            d[0] := Uhci.diag_puerto
+            d[1] := Uhci.diag_td
+            d[2] := Uhci.diag_pci
+            d[3] := Uhci.diag_puente
+            apunta("; PORTSC %04Xh; el TD %08Xh; su PCI (estado y orden) %08Xh; el puente 00:00.0 %08Xh\n", d)
+        fin
+    fin
+
+    ; (USB-PIIX4) las UHCI que se han encontrado paradas (y se han puesto en
+    ; marcha otra vez) desde la última vez que se dijo: al registro
+    público función dice_rearranques()
+        variable c: nat32
+        variable d: arreglo [4] de nat32
+        c := 0
+        mientras c < Uhci.cuántas hacer
+            si Uhci.rearranques[c] > Uhci.rearranques_dichos[c] entonces
+                d[0] := c
+                d[1] := Uhci.rearranque_sts[c]
+                d[2] := Uhci.rearranque_cmd[c]
+                d[3] := Uhci.rearranque_pci[c]
+                apunta("usb: la UHCI %u se había parado (la primera vez: USBSTS %04Xh, USBCMD %04Xh, estado PCI %04Xh)", d)
+                si Uhci.rearranque_sts[c] yb 0x08 <> 0 entonces apunta0(": fallo de acceso a la memoria (Host System Error)") fin
+                si Uhci.rearranque_sts[c] yb 0x10 <> 0 entonces apunta0(": fallo de proceso de un TD") fin
+                si Uhci.rearranque_pci[c] yb 0x2000 <> 0 entonces apunta0(", aborto del maestro") fin
+                si Uhci.rearranque_pci[c] yb 0x1000 <> 0 entonces apunta0(", aborto del destino") fin
+                apunta1("; puesta en marcha otra vez (en total, %u)\n", Uhci.rearranques[c])
+                Uhci.rearranques_dichos[c] := Uhci.rearranques[c]
+            fin
+            c := c + 1
         fin
     fin
 

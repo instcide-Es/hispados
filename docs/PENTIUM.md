@@ -2985,6 +2985,45 @@ controladoras se miran); lo que se enchufa y se desenchufa después, desde la
    un descriptor (TD), y la alternancia la lleva el núcleo; si los datos llegan
    cortos, se salta al estado a mano. A la BIOS se le quita apagando su
    imitación de teclado (el registro `LEGSUP`).
+   **(USB-PIIX4, 03/12/2026) La UHCI que se para sola.** En el HP OmniBook
+   4100 (Pentium II, 440BX + PIIX4, sin APIC; solo una UHCI, 8086:7112) el USB
+   no iba nada (ni el teclado en el instalador, ni el ratón, ni las memorias:
+   «no se deja enumerar (paso 1); dio -1», la primera petición, SET_ADDRESS)
+   y con HSPUSB de Hispa-DOS, sí. Aquí la UHCI va **sin interrupciones**
+   (USBINTR = 0, todo se mira), así que la IRQ (la 10, patilla D) y el bit
+   USBPIRQDEN de `LEGSUP` no influyen; lo que una UHCI sí hace es
+   **pararse sola** (USBSTS.HCHalted) si un acceso suyo a la memoria falla
+   (Host System Error: un aborto del maestro) o si algo la para, y el núcleo
+   no lo miraba nunca: parada, todo acababa por tiempo. Ahora
+   (`Uhci.vigila`) cada transferencia (una vez por tic), cada tubería que
+   espera y la tarea `usb-caliente` miran USBSTS; si está parada, la ponen en
+   marcha otra vez con la misma lista (las colas y los TD siguen donde
+   estaban) y ARRANQUE.TXT lo dice: «usb: la UHCI 0 se había parado (la
+   primera vez: USBSTS …, USBCMD …, estado PCI …): fallo de acceso a la
+   memoria …; puesta en marcha otra vez (en total, n)». Si aun así una
+   petición no sale, queda cómo estaba todo: «usb: la UHCI, al no salir:
+   USBSTS, USBCMD, FRNUM y a los 5 ms (¿corre la lista?), PORTSC, el TD, el
+   estado PCI de la UHCI y el del puente 00:00.0». La línea de la
+   controladora da además sus puertos de E/S, su IRQ, el `LEGSUP` que dejó la
+   BIOS y dónde están sus páginas. `LEGSUP`, como Linux: 8F00h al tomarla
+   (avisos borrados, sin SMI) y 2000h ya en marcha (UHCI_USBLEGSUP_DEFAULT).
+   Y una causa posible de esas paradas, quitada: al **medir las zonas**
+   de los aparatos (`pci.cas` y `dispositivos.cas`) se apagaba un momento la
+   memoria del aparato medido, **también la del puente del procesador**; en
+   el 440BX/440FX ese bit (MAE) es el que deja a los aparatos del PCI usar la
+   memoria, y con una UHCI en marcha eso es un Host System Error. Como Linux
+   (`quirk_mmio_always_on` para la clase 0600h), el puente principal ya no se
+   apaga al medirlo (en el arranque de QEMU no se mide nada con la UHCI ya en
+   marcha, así que no está demostrado que sea lo del OmniBook). QEMU no imita ni el MAE ni el Host System Error: la
+   prueba (`pruebas.sh`, parte de los punteros, `SOLO=punteros`, apartado 5)
+   para la UHCI de un PIIX4 a propósito justo después de ponerla en marcha
+   (`usbprueba=paro` en la línea del cargador), con un Pentium II sin APIC
+   (`-cpu pentium2,-apic`), sin PS/2 y 160 MB: antes, «no se deja enumerar
+   (paso 1)» y 0 teclados; ahora se pone en marcha otra vez, el teclado USB
+   teclea y el ratón mueve la flecha (el «antes» da en QEMU exactamente lo
+   del OmniBook: «paso 1; dio -1; lo leído: 00 00 …»). **Falta confirmarlo
+   en el OmniBook**:
+   si sigue sin ir, las líneas nuevas de ARRANQUE.TXT dicen dónde.
 4. **Enumerar** (`usb.cas`): a cada aparato se le reinicia el puerto, se le da
    dirección, se leen sus descriptores (quién es, sus interfaces y sus extremos)
    y se le pone su configuración. Un **concentrador** se enciende puerto a puerto
@@ -3088,6 +3127,18 @@ están hechas según la norma y como las hace HSPUSB, pero hasta que no se prueb
 en el equipo no se sabe.
 
 ### Apagar de verdad y la batería (ACPI)
+
+**(Pendiente, HP OmniBook 4100, ACPI 1.0 de 1999)** Con sus tablas reales en
+el simulador (`build/acpi_sim`) ACPI.BIN las lee bien, `_REG(3,1)` del EC0 da
+bien y salen BAT1, BAT2 y ACAD; que no quedara `\ACPI.TXT` en el equipo
+apunta a que ACPI.BIN no se cargó o no pudo crear el archivo (ahora, si no
+se carga, ARRANQUE.TXT lo dice). La batería no saldría aunque arrancara:
+`_BIF`/`_BST` solo devuelven paquetes guardados (a FFFFFFFFh) que se
+rellenan con el aviso `_Q09` del EC (`SMSL` → `CHBP` → `UPBI`/`UPBS`), y
+ACPI.BIN no atiende avisos (modo mínimo); además `ECOK` pide MFLG (en la NVS
+de la BIOS), que seguramente pone el SMI al pasar a modo ACPI (B2h ← F0h),
+paso que aquí solo se da para apagar. Arreglo propuesto: llamar a
+`EC0.SMSL` antes de cada lectura; si no basta, modo ACPI y avisos del EC.
 
 *20/11/2026.* Hasta aquí, «Apagar el equipo» solo decía «Ya puede apagar el
 equipo» (en QEMU, su puerto de pruebas). Ahora **apaga de verdad** (ACPI, el

@@ -309,6 +309,14 @@ módulo Usbcal
                 c := c + 1
             fin
             si n yb 1 = 1 entonces mira_concentradores() fin
+            ; (USB-PIIX4) ¿alguna UHCI parada? (la de un teclado sin teclear no
+            ; hace transferencias: se mira aquí también) y, si ha pasado, al registro
+            c := 0
+            mientras c < Uhci.cuántas hacer
+                Uhci.vigila(c)
+                c := c + 1
+            fin
+            Usb.dice_rearranques()
             soltar(cerrojo)
             n := n + 1
         fin

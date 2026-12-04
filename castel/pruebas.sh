@@ -2298,7 +2298,7 @@ ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" QEMU_MAS="-
   $AQUI/nucleo32/probar.sh "" "copy textos\\largo.txt copia.txt" "echo El pingüino de la señora > a.txt" "type a.txt" prueba :espera salir disco apagar > $N/comp.sal 2>&1
 S=$N/comp.sal
 mira "un EHCI con dos UHCI compañeras: lo que no es de alta velocidad (el teclado y el ratón) se cede a ellas y se enumera allí; la memoria, por el EHCI" \
-  "^usb: controladora EHCI 8086:293A, 6 puertos (2 cedidos a las compañeras: aparatos de USB 1.x)\(; traspaso de la BIOS.*\)\?$" "^usb: controladora UHCI 8086:2934, 2 puertos$" \
+  "^usb: controladora EHCI 8086:293A, 6 puertos (2 cedidos a las compañeras: aparatos de USB 1.x)\(; traspaso de la BIOS.*\)\?$" "^usb: controladora UHCI 8086:2934, 2 puertos; E/S [0-9A-F]*h, IRQ [0-9]* (sin interrupciones: se mira), LEGSUP de la BIOS [0-9A-F]*h (ahora 2000h); páginas en [0-9A-F]*h$" \
   "velocidad alta, en el puerto 2 (EHCI); almacenamiento$" "velocidad plena, en el puerto 1 (UHCI); teclado$" "velocidad plena, en el puerto 1 (UHCI); ratón$" \
   "^usb: 1 teclado, 1 ratón, 1 memoria\.$"
 mira "UHCI: el teclado USB (se teclea por él, sin teclado PS/2), con sus letras" "^X:.>echo El pingüino de la señora > a.txt$" "^El pingüino de la señora$" \
@@ -2312,7 +2312,7 @@ ESCRIBE=1 MODULOS= ARRANQUE="ordenes escritura" QEMU_MAS="-device piix3-usb-uhci
   $AQUI/nucleo32/probar.sh "" "copy textos\\largo.txt copia.txt" escribe ":hasta 180 1 todo queda como estaba" ":pausa 1" salir disco apagar > $N/uhci.sal 2>&1
 S=$N/uhci.sal
 mira "UHCI: una memoria USB a velocidad plena (cada paquete, un TD; la alternancia, llevada aquí): se lee y se escribe" \
-  "^usb: controladora UHCI 8086:7020, 2 puertos$" "velocidad plena, en el puerto 1 (UHCI); almacenamiento$" "^ *1 archivo(s) copiado(s)\.$" \
+  "^usb: controladora UHCI 8086:7020, 2 puertos; E/S [0-9A-F]*h, IRQ [0-9]* (sin interrupciones: se mira)" "velocidad plena, en el puerto 1 (UHCI); almacenamiento$" "^ *1 archivo(s) copiado(s)\.$" \
   "^escribir: leído de vuelta: 10000 octetos, 0 distintos; no se deja escribir si se abrió para leer: cierto$" \
   "^escribe: todo queda como estaba (los mismos clusters libres): cierto$" "; archivos abiertos: 0$" "^\[código 5\]"
 saca $N/uhci.img TEXTOS/LARGO.TXT $N/largo.txt; saca $N/uhci.img COPIA.TXT $N/copia.txt
