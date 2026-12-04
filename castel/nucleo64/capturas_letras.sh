@@ -15,7 +15,7 @@
 #   pluma-oscuro-TAM     carta.docx con --oscuro
 # Un disco FAT32 con DOCUMENT/carta.docx y cuotas.xlsx (oficina/ejemplos64/
 # haz_ejemplos.py). Comprueba lo que dice cada programa por el puerto serie
-# («pluma: letras: 60 de LETRAS.TAR...») y que el pantallazo no está vacío.
+# («pluma: letras: 100 de LETRAS.TAR...») y que el pantallazo no está vacío.
 # Dice «capturas: N bien, M mal». Con KVM si lo hay. setsid y kill -- -PGID:
 # solo el grupo del QEMU de aquí; toda espera, con su límite.
 set -u
@@ -58,7 +58,7 @@ foto() {   # TAMAÑO PROGRAMA ARGUMENTOS NOMBRE [TECLAS]: arranca, espera «prog
   sleep 1
   kill -- -"$q" 2> /dev/null; wait "$q" 2> /dev/null
   serie "$W/s.txt" > "$S/$nom.serie.txt"
-  if [ -f "$W/$nom.ppm" ] && grep -q "^$lp: lista (" "$S/$nom.serie.txt" && grep -q "^$lp: letras: 60 de LETRAS.TAR" "$S/$nom.serie.txt" \
+  if [ -f "$W/$nom.ppm" ] && grep -q "^$lp: lista (" "$S/$nom.serie.txt" && grep -q "^$lp: letras: 100 de LETRAS.TAR" "$S/$nom.serie.txt" \
      && [ "$(python3 -I "$AQUI/pantallazo.py" oscuros "$W/$nom.ppm" 0 60 "$x" 600 2> /dev/null || echo 0)" -gt 500 ]; then
     convert "$W/$nom.ppm" "$S/$nom.png"
     echo "capturas: bien: $S/$nom.png ($(grep -m1 "^$lp: lista (" "$S/$nom.serie.txt"); $(grep -m1 "^$lp: letras: " "$S/$nom.serie.txt"))"; nb=$((nb + 1))

@@ -42,7 +42,7 @@ int ofi_principal(const char *args)
 	sis = letras_del_sistema();
 	n = letras_familias(fam, LETRAS_MAX);
 	snprintf(t, sizeof t, "%d letras del sistema apuntadas, %d familias en la lista (con las DejaVu)", sis, n);
-	mira(basico ? sis == 7 : sis == 60, t);
+	mira(basico ? sis == 7 : sis == 100, t);
 	/* cada familia: se lee, el índice dice lo mismo que la letra, y tiene las letras */
 	for (i = 0; i < n; i++) {
 		int c = letra_cara(fam[i], 0, 0, &f), k, falta = 0;
@@ -97,6 +97,9 @@ int ofi_principal(const char *args)
 		mira(!letra_sustituta("Carlito"), "letra_sustituta(«Carlito») = NULL (está)");
 		mira(letra_clase("Patrick Hand") == LC_MANO || basico, "Patrick Hand es «de mano» (el filtro del selector)");
 		mira(letra_clase("Liberation Mono") == LC_MONO && letra_clase("Caladea") == LC_SERIF, "las clases del índice (mono, serif)");
+		mira(basico || (letra_clase("Lobster") == LC_DECO && letra_clase("Bebas Neue") == LC_DECO && letra_clase("UnifrakturMaguntia") == LC_ANTIGUA &&
+				letra_clase("Pinyon Script") == LC_ANTIGUA && letra_clase("Caveat") == LC_MANO),
+		     "las clases nuevas del índice: decorativas (Lobster, Bebas Neue), caligrafía antigua (UnifrakturMaguntia, Pinyon Script), manuscritas (Caveat)");
 	}
 	/* las Carlito y Calibri, las mismas medidas: lo que avanza «Hola» */
 	{

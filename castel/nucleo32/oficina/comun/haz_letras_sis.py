@@ -110,6 +110,8 @@ def lista(carpeta):
         if not ln or ln.startswith('#'):
             continue
         a, juego, clase, lic = [x.strip() for x in ln.split('|')]
+        if clase not in ('sans', 'serif', 'mono', 'mano', 'deco', 'antigua'):
+            raise SystemExit('LISTA.txt: %s: la clase «%s» no existe' % (a, clase))
         r.append((a, juego, clase, lic))
     return r
 

@@ -53,7 +53,7 @@ u32 letras_memoria(void);
 void letras_olvida(void);
 
 /* [Oficina 64] la clase de una familia (el filtro del selector de letras) */
-enum { LC_SANS, LC_SERIF, LC_MONO, LC_MANO };
+enum { LC_SANS, LC_SERIF, LC_MONO, LC_MANO /* manuscritas */, LC_DECO /* decorativas */, LC_ANTIGUA /* caligrafía antigua */ };
 int letra_clase(const char *familia);
 /* [Oficina 64] la que se usa en lugar de una familia que no está, si hay una
  * de las mismas medidas o del mismo aire («Calibri» -> «Carlito», «Arial» ->

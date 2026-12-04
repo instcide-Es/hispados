@@ -120,14 +120,16 @@ if grep -q "Calibri" <<< "$NOM" && grep -q "Times New Roman" <<< "$NOM" && grep 
   ok "Pluma: guardada otra vez en .DOCX, dice las letras de antes ($NOM): se ven con Carlito y Liberation, pero el documento no se cambia"
 else ko "Pluma: el .DOCX guardado dice otras letras: $NOM"; fi
 # ---- 5. el selector de letras ----
-printf 'clicd 400 250\nelige 4\ncaptura selector-todas\ntecla abajo\ntecla abajo\ntecla abajo\ntecla abajo\ncaptura selector-demano\ntecla esc\n' > "$T/g5.txt"
+printf 'clicd 400 250\nelige 4\ncaptura selector-todas\ntecla abajo\ntecla abajo\ntecla abajo\ntecla abajo\ncaptura selector-demano\ntecla abajo\ncaptura selector-decorativas\ntecla abajo\ncaptura selector-antigua\ntecla esc\n' > "$T/g5.txt"
 OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g5.txt OFI_CAPTURAS=$T/cap OFI_VENTANA=1280x800 "$P" "C:/DOCUMENT/carta.docx" > "$T/p5.txt" 2>&1
 TODAS=$(grep -m1 -o 'pluma: letras: [0-9]* en la lista (todas)' "$T/p5.txt")
-MANO=$(grep -m1 -o 'pluma: letras: [0-9]* en la lista (de mano)' "$T/p5.txt")
+MANO=$(grep -m1 -o 'pluma: letras: [0-9]* en la lista (manuscritas)' "$T/p5.txt")
+DECO=$(grep -m1 -o 'pluma: letras: [0-9]* en la lista (decorativas)' "$T/p5.txt")
+ANTI=$(grep -m1 -o 'pluma: letras: [0-9]* en la lista (caligrafía antigua)' "$T/p5.txt")
 SIS=$(grep -m1 -o 'pluma: letras: [0-9]* de LETRAS.TAR.*' "$T/p5.txt")
 DIF=$(python3 -I "$RAIZ/castel/nucleo64/pantallazo.py" difiere "$T/cap/selector-todas.ppm" "$T/cap/selector-demano.ppm" 340 260 280 240 2> /dev/null)
-if grep -q "pluma: letras: 60 de LETRAS.TAR" <<< "$SIS" && [ -n "$TODAS" ] && grep -q "pluma: letras: 3 en la lista" <<< "$MANO" && [ "${DIF:-0}" -gt 1000 ] && [ -z "$(asan "$T/p5.txt")" ]; then
-  ok "el selector de letras de Pluma: ${SIS#pluma: }; el cuadro Fuentes con ${TODAS#pluma: letras: } y, con el filtro «De mano y de rótulo», ${MANO#pluma: letras: } (cambian $DIF puntos de la lista); pantallazos en $T/cap"
+if grep -q "pluma: letras: 100 de LETRAS.TAR" <<< "$SIS" && [ -n "$TODAS" ] && grep -q "pluma: letras: 9 en la lista" <<< "$MANO" && grep -q "pluma: letras: 9 en la lista" <<< "$DECO" && grep -q "pluma: letras: 15 en la lista" <<< "$ANTI" && [ "${DIF:-0}" -gt 1000 ] && [ -z "$(asan "$T/p5.txt")" ]; then
+  ok "el selector de letras de Pluma: ${SIS#pluma: }; el cuadro Fuentes con ${TODAS#pluma: letras: } y, con el filtro, ${MANO#pluma: letras: }, ${DECO#pluma: letras: } y ${ANTI#pluma: letras: } (cambian $DIF puntos de la lista); pantallazos en $T/cap"
 else ko "el selector de letras: «$SIS», «$TODAS», «$MANO», cambian ${DIF:-?}$(asan "$T/p5.txt")"; fi
 # ---- 6. los sinónimos (Mayús+F7) ----
 { echo UTF-8; tail -n +2 "$RAIZ/terceros/sinonimos/th_es_ES_v2.dat" | iconv -f ISO-8859-1 -t UTF-8; } > "$T/SINONIM.DAT"

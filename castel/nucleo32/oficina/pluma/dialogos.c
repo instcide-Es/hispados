@@ -643,7 +643,7 @@ static char ops_fam[(LETRAS_MAX + 1) * 50];
 #ifdef OFI_HOY
 /* [Oficina 64] el selector de letras: el filtro por clase y la lista con
  * cada nombre en su letra (ui_control.letras) */
-static const char *const CLASES = "Todas las letras|Sin serifa (de palo seco)|Con serifa|De ancho fijo|De mano y de rótulo";
+static const char *const CLASES = "Todas las letras|Sin serifa (de palo seco)|Con serifa|De ancho fijo|Manuscritas|Decorativas|Caligrafía antigua";
 static int clase_vista = -1;
 static char fam_doc[64];
 
@@ -680,7 +680,7 @@ static void llena_familias(ui_control *c, int clase, const char *antes)
 		c->primera = 0;
 	}
 	clase_vista = clase;
-	dice("pluma: letras: %d en la lista (%s)", n_familias, clase == 1 ? "sin serifa" : clase == 2 ? "con serifa" : clase == 3 ? "de ancho fijo" : clase == 4 ? "de mano" : "todas");
+	dice("pluma: letras: %d en la lista (%s)", n_familias, clase == 1 ? "sin serifa" : clase == 2 ? "con serifa" : clase == 3 ? "de ancho fijo" : clase == 4 ? "manuscritas" : clase == 5 ? "decorativas" : clase == 6 ? "caligrafía antigua" : "todas");
 }
 #endif
 static const char *const COLORES_D = "Automático (negro)|Rojo|Granate|Naranja|Amarillo oscuro|Verde|Verde azulado|Azul|Azul marino|Morado|Gris|Gris oscuro";

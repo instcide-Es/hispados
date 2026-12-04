@@ -1714,7 +1714,7 @@ PY
   # /LETRAS2.TAR de la unidad: 60 letras), y en el anfitrión: las letras, la
   # sustitución por medidas, Cuentas con .XLSX y .ODS (34 fórmulas), Pluma con
   # .DOCX y .ODT a PDF, el selector, los sinónimos y el índice (oficina/pruebas_letras.sh)
-  if grep -q "^pluma: letras: 60 de LETRAS.TAR" <<< "$V8" && grep -q "^cuentas: letras: 60 de LETRAS.TAR" <<< "$V8"; then
+  if grep -q "^pluma: letras: 100 de LETRAS.TAR" <<< "$V8" && grep -q "^cuentas: letras: 100 de LETRAS.TAR" <<< "$V8"; then
     ok "[Oficina 64] las letras del sistema en Hispa-64: $(grep -m1 -o '^pluma: letras: .*' <<< "$V8" | sed 's/^pluma: letras: //') en Pluma y en Cuentas"
   else ko "[Oficina 64] sin las letras del sistema en Hispa-64: $(grep -E '^(pluma|cuentas): letras' <<< "$V8" | head -2 | paste -sd '|')"; fi
   if nice bash "$AQUI/../nucleo32/oficina/pruebas_letras.sh" "$T/letras64" > "$T/letras64.txt" 2>&1; then

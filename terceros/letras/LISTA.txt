@@ -1,7 +1,8 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # Las letras del sistema de Hispa-64 (LEEME.txt): archivo | juego (basico: en
 # LETRAS.TAR, también en la imagen web; completo: en LETRAS2.TAR, solo el CD) |
-# clase (sans, serif, mono, mano: el filtro del selector) | su licencia
+# clase (sans, serif, mono, mano: manuscritas, deco: decorativas, antigua:
+# caligrafía antigua; el filtro del selector) | su licencia
 AtkinsonHyperlegible-Bold.ttf|completo|sans|AtkinsonHyperlegible.txt
 AtkinsonHyperlegible-BoldItalic.ttf|completo|sans|AtkinsonHyperlegible.txt
 AtkinsonHyperlegible-Italic.ttf|completo|sans|AtkinsonHyperlegible.txt
@@ -44,7 +45,7 @@ LiberationSerif-Bold.ttf|basico|serif|Liberation.txt
 LiberationSerif-BoldItalic.ttf|completo|serif|Liberation.txt
 LiberationSerif-Italic.ttf|completo|serif|Liberation.txt
 LiberationSerif-Regular.ttf|basico|serif|Liberation.txt
-Lobster-Regular.ttf|completo|mano|Lobster.txt
+Lobster-Regular.ttf|completo|deco|Lobster.txt
 NotoSans-Bold.ttf|completo|sans|Noto.txt
 NotoSans-BoldItalic.ttf|completo|sans|Noto.txt
 NotoSans-Italic.ttf|completo|sans|Noto.txt
@@ -62,3 +63,43 @@ SourceSerif4-Bold.ttf|completo|serif|SourceSerif4.txt
 SourceSerif4-BoldIt.ttf|completo|serif|SourceSerif4.txt
 SourceSerif4-It.ttf|completo|serif|SourceSerif4.txt
 SourceSerif4-Regular.ttf|completo|serif|SourceSerif4.txt
+AbrilFatface-Regular.ttf|completo|deco|AbrilFatface.txt
+AlfaSlabOne-Regular.ttf|completo|deco|AlfaSlabOne.txt
+Almendra-Bold.ttf|completo|antigua|Almendra.txt
+Almendra-BoldItalic.ttf|completo|antigua|Almendra.txt
+Almendra-Italic.ttf|completo|antigua|Almendra.txt
+Almendra-Regular.ttf|completo|antigua|Almendra.txt
+BebasNeue-Regular.ttf|completo|deco|BebasNeue.txt
+Bungee-Regular.ttf|completo|deco|Bungee.txt
+Caveat[wght].ttf|completo|mano|Caveat.txt
+CinzelDecorative-Bold.ttf|completo|deco|CinzelDecorative.txt
+CinzelDecorative-Regular.ttf|completo|deco|CinzelDecorative.txt
+DancingScript[wght].ttf|completo|mano|DancingScript.txt
+Fondamento-Italic.ttf|completo|antigua|Fondamento.txt
+Fondamento-Regular.ttf|completo|antigua|Fondamento.txt
+Fredoka[wdth,wght].ttf|completo|deco|Fredoka.txt
+GreatVibes-Regular.ttf|completo|antigua|GreatVibes.txt
+GrenzeGotisch[wght].ttf|completo|antigua|GrenzeGotisch.txt
+IMFePIit28P.ttf|completo|antigua|IMFellDWPica.txt
+IMFePIrm28P.ttf|completo|antigua|IMFellDWPica.txt
+IMFeENit28P.ttf|completo|antigua|IMFellEnglish.txt
+IMFeENrm28P.ttf|completo|antigua|IMFellEnglish.txt
+IndieFlower-Regular.ttf|completo|mano|IndieFlower.txt
+Italianno-Regular.ttf|completo|antigua|Italianno.txt
+Kalam-Bold.ttf|completo|mano|Kalam.txt
+Kalam-Regular.ttf|completo|mano|Kalam.txt
+MedievalSharp.ttf|completo|antigua|MedievalSharp.txt
+Pacifico-Regular.ttf|completo|mano|Pacifico.txt
+Parisienne-Regular.ttf|completo|antigua|Parisienne.txt
+PinyonScript-Regular.ttf|completo|antigua|PinyonScript.txt
+PirataOne-Regular.ttf|completo|antigua|PirataOne.txt
+PlayfairDisplay-Italic[wght].ttf|completo|deco|PlayfairDisplay.txt
+PlayfairDisplay[wght].ttf|completo|deco|PlayfairDisplay.txt
+Righteous-Regular.ttf|completo|deco|Righteous.txt
+Sacramento-Regular.ttf|completo|mano|Sacramento.txt
+ShadowsIntoLight.ttf|completo|mano|ShadowsIntoLight.txt
+Tangerine-Bold.ttf|completo|antigua|Tangerine.txt
+Tangerine-Regular.ttf|completo|antigua|Tangerine.txt
+UncialAntiqua-Regular.ttf|completo|antigua|UncialAntiqua.txt
+UnifrakturCook-Bold.ttf|completo|antigua|UnifrakturCook.txt
+UnifrakturMaguntia-Book.ttf|completo|antigua|UnifrakturMaguntia.txt

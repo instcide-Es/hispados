@@ -36,6 +36,26 @@ Liberation Sans y Serif (normal y negrita), Liberation Mono, Carlito y
 Caladea (normales). El resto, en LETRAS2.TAR (el CD y lo instalado). Las
 DejaVu siguen dentro de cada programa (terceros/dejavu): el respaldo.
 
+Añadidas el 04/12/2026 (Carlos: «más letras decorativas y manuscritas, y
+caligrafía a mano antigua»), todas OFL 1.1, de github.com/google/fonts,
+ofl/<familia> (commit 8f363c2f457968a5b82a0b9f79ef333b6dcc9a23), solo en LETRAS2.TAR. Las de «[wght]» son
+fuentes variables: se usa su estilo normal (la negrita, hecha a mano).
+Decorativas: Abril Fatface 1.001, Bebas Neue 2.000, Alfa Slab One 1.000,
+  Righteous 1.000, Bungee 1.000, Cinzel Decorative (normal y negrita),
+  Playfair Display (normal y cursiva, variables), Fredoka (variable);
+  y Lobster (de antes) pasa aquí.
+Manuscritas: Caveat (variable), Dancing Script (variable), Kalam (normal y
+  negrita), Indie Flower, Shadows Into Light, Pacifico, Sacramento; y Comic
+  Neue y Patrick Hand (de antes).
+Caligrafía antigua: góticas (UnifrakturMaguntia, UnifrakturCook -solo
+  negrita-, Grenze Gotisch -variable-, Pirata One), unciales y medievales
+  (Uncial Antiqua, MedievalSharp, Almendra -las cuatro-, Fondamento -normal
+  y cursiva-), de imprenta antigua (IM FELL English e IM FELL DW Pica, normal
+  y cursiva) y de pluma inglesa (Pinyon Script, Great Vibes, Tangerine
+  -normal y negrita-, Italianno, Parisienne).
+Descartada: Satisfy (es Apache-2.0, no OFL: en google/fonts está en apache/).
+Todas tienen ñ ¿ ¡ € · ç à (haz_letras_sis.py --comprueba).
+
 SHA-256 de cada archivo:
 5a3b0c8cc8ca545155150b4512a1fa248298df121c50d6557e651e61fbdab92f  AtkinsonHyperlegible-Bold.ttf
 7a46f1b0ef2f64b61065c1a6b5a11fcb9b019b44062d88ba121a083cc39e86bf  AtkinsonHyperlegible-BoldItalic.ttf
@@ -97,3 +117,43 @@ bc25600aa27cd409e1e5b3d86340df3a329bb860fcfbe57a03a95070b229e1b0  NotoSerif-Ital
 7b215b37f8873f5579f3f8d2ded3ca7c588e2f435cd996605ebfc5befe2cd5eb  SourceSerif4-BoldIt.ttf
 9d2950a8f1da66e21502c35d646a1d2148e79f9ea43fd2158cf02f5232e7f430  SourceSerif4-It.ttf
 e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b  SourceSerif4-Regular.ttf
+5971d4a3758a922a9fedc7f6fb825a96341a2e718c45a4b2c9a6b417c8c4dbe9  AbrilFatface-Regular.ttf
+28664afa698a3393bd5a29eec750230a0645c5301d62200e5f2d3a027fb2299d  AlfaSlabOne-Regular.ttf
+5895ef04d0d56c60083ec302e72db99b952b044ab2b440ee12283649b5edc971  Almendra-Bold.ttf
+10e0a7dd4b9f5ad7d51be7f8ee42d76919c322dcbb7733dbad48f4ac751cb105  Almendra-BoldItalic.ttf
+972eb95dd030592755064c35e8e394b75423973d0b7dbfd759c7e36ef80bb7cb  Almendra-Italic.ttf
+b127a6121209353b53da9ce73bf9d350f74190d8384c28ede179e4fb9440f946  Almendra-Regular.ttf
+08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73  BebasNeue-Regular.ttf
+c4f5361ce120af3e6b9156d0bf379fa19cda2ea0cd18ac01fd99596c6bf66e3f  Bungee-Regular.ttf
+0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988  Caveat[wght].ttf
+e854e68a388aa50d742a4415c1ae5c17a617ef7956c95a70021d0a4a44f20518  CinzelDecorative-Bold.ttf
+5b862be329103ad287a10f0a53e27a40e8cc519999253f1a0223e2dc330b10b8  CinzelDecorative-Regular.ttf
+21808625578fe8d8cd10cb684be546dca077b27cd03a53a2f1ec11dc743c924c  DancingScript[wght].ttf
+8303c76ccfaf81a065c3653a1d559f76e8223a3200a79451d5dedd33cebbef9e  Fondamento-Italic.ttf
+ee03a7ccb3b7cdf3cd095d0cc34f9e70c16b1779cbc7c466bf9077323a6ea764  Fondamento-Regular.ttf
+2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8  Fredoka[wdth,wght].ttf
+8d509802186f1b51572531ecf313e8098f9a5bfdfaca93f0c9b34467f9982d15  GreatVibes-Regular.ttf
+701b299d8dc002a2b4bea2ff0f1272c0e4081a2835914354804565c410d0c637  GrenzeGotisch[wght].ttf
+e09a00654b5dd266aee743c0c43d129c8404a2d5e0ebf27e5a0e472bd1900b8d  IMFePIit28P.ttf
+f65e54016dfab4222ba552cfb82260b14a7df6527cce66430f5f66022addb052  IMFePIrm28P.ttf
+47cd75dce54b1f2e0831359d22d5e688f519d68ae45706b664fd310fd0e3ccf7  IMFeENit28P.ttf
+fe9705bbde51af802719246d4608d08d37bde956ab99d9a590da996a5221a24c  IMFeENrm28P.ttf
+ccc94b22b156e9c5dfe50fd051f01b097600b252c24473e624bb43a143140a94  IndieFlower-Regular.ttf
+f6ae96dea0da46c73370eb0575848ab0eda190315bdfda3f5b252bba3dc9173c  Italianno-Regular.ttf
+2f6576601db015d4f6c08678120277fc8510b98c06e932ce7a6a9cbff4cbdded  Kalam-Bold.ttf
+57cecb63d4608019371954274ae1d8c397764debd5b19d4a33c1efa4dc923c0b  Kalam-Regular.ttf
+74cb2e6738bd7703adf120802f68fba0c9ddb9147a08e6847f1005b1e55df5a5  MedievalSharp.ttf
+5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701  Pacifico-Regular.ttf
+bc9ee17f022e20bc700797e5f557d14bfa43af0c98d9e6c9c5c1ca4ec7aacd57  Parisienne-Regular.ttf
+4aab130a6ed27f8b8117738c84a5602edf9300cdcc0651a9a65bf96f451ac29a  PinyonScript-Regular.ttf
+5347a2e155589ecf667d4b766613c8ee003edde9f83717fd24c09599a4b1ecc0  PirataOne-Regular.ttf
+a5e26dc5e2e77fb2803a0bf02fd4f81ee136ec8dea863ccdb0c59a263b21378b  PlayfairDisplay-Italic[wght].ttf
+c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6  PlayfairDisplay[wght].ttf
+2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a  Righteous-Regular.ttf
+9341fda10adbfeb7efc94302b34507a3e227d7e7f5c432df3f5ac8753ff73d24  Sacramento-Regular.ttf
+1347863151acdc00fa281daaba1a3543dbce5870b55f9cf7479a15bb84007681  ShadowsIntoLight.ttf
+a35368c814c71c15928ffc60cbac32bc81461f03b895a4a607df9c64b3d1548b  Tangerine-Bold.ttf
+3f5db6010de48f7173939f16621c0e0e794b589eec04e3b04e0a81be848dfab9  Tangerine-Regular.ttf
+33a5128b59d1c95d4f3788164f4ab3a1196f0a982263cb2cd278c47418366766  UncialAntiqua-Regular.ttf
+ea002fa9c65f1a612af100e00d87ab65f16381f450020ec3d021f3dbf79a6dcd  UnifrakturCook-Bold.ttf
+d64afc0547059dd2e4a78da48bda0aba0a9901be58c7f8c201a8b2b6b4492cc8  UnifrakturMaguntia-Book.ttf

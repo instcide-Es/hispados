@@ -222,8 +222,16 @@ static int parecida(const char *f)
 static int parecida_clase(const char *f)
 {
 	static const char *const mano[] = { "hand", "script", "comic", "lobster", "brush", "caveat", "pacifico", "dancing", "mano", 0 };
+	static const char *const antigua[] = { "fraktur", "gotisch", "gothic", "uncial", "medieval", "blackletter", "old english", 0 };
+	static const char *const deco[] = { "decorative", "display", "poster", "fatface", 0 };
 	int i;
 
+	for (i = 0; antigua[i]; i++)
+		if (lleva(f, antigua[i]))
+			return LC_ANTIGUA;
+	for (i = 0; deco[i]; i++)
+		if (lleva(f, deco[i]))
+			return LC_DECO;
 	for (i = 0; mano[i]; i++)
 		if (lleva(f, mano[i]))
 			return LC_MANO;
@@ -310,7 +318,7 @@ static const char *const sustitutas[][4] = {
 static int de_familia(const char *familia, int negrita, int cursiva)
 {
 	for (;;) {
-		int i, mejor = -1, nota = -1;
+		int i, mejor = -1, nota = -1000;	/* (una familia con solo negrita también vale) */
 
 		for (i = 0; i < n_caras; i++) {
 			const ttf *t = &caras[i].t;
@@ -609,7 +617,8 @@ static u32 octal(const u8 *s, int n)
 
 static int clase_de(const char *s)
 {
-	return iguales(s, "serif") ? LC_SERIF : iguales(s, "mono") ? LC_MONO : iguales(s, "mano") ? LC_MANO : LC_SANS;
+	return iguales(s, "serif") ? LC_SERIF : iguales(s, "mono") ? LC_MONO : iguales(s, "mano") ? LC_MANO : iguales(s, "deco") ? LC_DECO :
+	       iguales(s, "antigua") ? LC_ANTIGUA : LC_SANS;
 }
 
 /* apunta las letras de un tar; cuántas */
