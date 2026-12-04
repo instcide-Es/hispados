@@ -12337,8 +12337,10 @@ sitios distintos).
 - **La imagen del navegador**: QEMU con TCG, q35, 256 MB y la línea de la
   web («escritorio sinpruebas»): 211 MB libres y el escritorio.
 - **La batería entera, en el PC de Albinyana** (QEMU 10.2, OVMF 2025.11,
-  LibreOffice 26.2, a la vez que la batería de otra rama): ver el informe
-  del encargo. Los fallos de allí son del entorno:
+  LibreOffice 26.2, a la vez que la batería de otra rama): **306 bien y
+  31 mal**. Cuatro ya están arreglados en la rama (la EFI de la etapa 5, la
+  MAC de `usb-net`, la impresora de mentira con dos letras y «CN=SnakeOil»:
+  el PC tenía el código de antes). Los demás son del entorno:
   - **QEMU 10.2 con KVM en el WSL del PC no saca el puerto serie** al
     archivo (`-serial file:`) si nadie despierta su bucle principal: el
     sistema arranca y hace lo suyo (se ve en la pantalla; «info status»
