@@ -12312,3 +12312,47 @@ sitios distintos).
 - `pruebas_accesorios.sh`: el Mapa de caracteres, cortando por el espacio
   (`cut -c` cuenta letras en los coreutils nuevos; de la rama
   `seg-hispa64-pruebas`).
+- `ipp_prueba.py` (la impresora de mentira de las pruebas): el texto de
+  cada cadena del PDF con el ToUnicode de su letra (`/F0 9 Tf`). Con
+  Carlito en las celdas y DejaVu en la cabecera, juntar todos los mapas
+  cambiaba unas letras por otras («cRUEBAcágina»): el PDF de Cuentas estaba
+  bien (pdftotext lo lee entero).
+- `pruebas.sh`: lo que cuenta la unidad (`N_UNIDAD`, sin los siete de la
+  oficina), la EFI de la etapa 5 del tamaño que tenga, y la MAC de `usb-net`
+  de QEMU 8 (40:54:…) o de QEMU 10 (52:54:…).
+- De la rama `seg-hispa64-pruebas` (Claude 1): `pruebas13.sh` acepta
+  «CN=SnakeOil» sin espacios (OpenSSL 3.5).
+
+### Cómo se ha probado (04/12/2026)
+
+- **En el servidor, con KVM** (`nice`): `pruebas_inicio64.sh`: **10 bien y
+  0 mal** (el menú con la Oficina completa, buscar, fijar, plegar, Apagar y
+  Reiniciar, a 1024 × 768, 1280 × 800, 1920 × 1080 y en oscuro);
+  `capturas_letras.sh` (1280 × 800): **10 bien y 0 mal**;
+  `capturas_oficina64.sh` (1280 × 800): **10 bien y 0 mal**;
+  `pruebas_presenta.sh` en el anfitrión: **13 bien y 0 mal** (LibreOffice
+  24.2 abre el .ODP y el .PPTX).
+- **El CD de la 0.16** (OVMF, KVM, 2 procesadores, 2 GB) y **la memoria USB**
+  (por USB, 4 procesadores): hasta el escritorio con «versión 0.16».
+- **La imagen del navegador**: QEMU con TCG, q35, 256 MB y la línea de la
+  web («escritorio sinpruebas»): 211 MB libres y el escritorio.
+- **La batería entera, en el PC de Albinyana** (QEMU 10.2, OVMF 2025.11,
+  LibreOffice 26.2, a la vez que la batería de otra rama): ver el informe
+  del encargo. Los fallos de allí son del entorno:
+  - **QEMU 10.2 con KVM en el WSL del PC no saca el puerto serie** al
+    archivo (`-serial file:`) si nadie despierta su bucle principal: el
+    sistema arranca y hace lo suyo (se ve en la pantalla; «info status»
+    dice «suspended» en la prueba de S3), pero el archivo se queda en los
+    113 octetos del principio de OVMF. Con una orden cualquiera por el
+    monitor cada 5 s, sale todo (55 KB). Es lo de «la imagen hecha en el PC
+    se queda en GRUB sin salida serie» de la tanda 3. Las pruebas con KVM
+    que solo esperan al puerto serie (S3, la hora al suspender, la
+    tormenta, lo instalado de la etapa 12...) salen con «124» allí; la
+    misma imagen hecha en el PC, en el servidor con KVM: S3, la hora al
+    suspender y la tormenta, bien.
+  - Las tablas del ASUS por multiboot: con QEMU 10.2 no se encuentra la
+    RSDP (en el servidor, con QEMU 8.2: «todo en orden»).
+  - LibreOffice 26.2 del PC no abre nada sin pantalla («source file could
+    not be loaded», también un .txt).
+  - La frecuencia del TSC (0.15): necesita un TSC invariante (el E14); ni el
+    servidor ni el PC lo dan.
