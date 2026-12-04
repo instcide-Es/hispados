@@ -12290,3 +12290,25 @@ sitios distintos).
   con las básicas y sin Sinónimos).
 - La versión, 0.16 (`hispa64.cas`, `sistema.cas` (uname), `imagen.sh`,
   `avisos_prueba.c`, `pruebas.sh`, `firma/pruebas13.sh`).
+
+### Lo arreglado al juntarlas
+
+- **Las pruebas con poca memoria**: las letras (LETRAS.TAR y LETRAS2.TAR),
+  SINONIM.DAT y los cuatro programas nuevos son unos 33 MB más en la unidad
+  en memoria. Por multiboot con 128 MB quedaban 28,8 MB libres y MMAPA,
+  MLIBS y MCURL se quedaban sin memoria; por UEFI con 192 MB, lo mismo; y
+  con 3 y 8 GB salía 0,1 GB menos de lo que miran las pruebas. Las pruebas
+  del núcleo no usan la oficina: `pruebas.sh` no los pasa por multiboot y
+  `imagen.sh ... prueba` no los pone (salvo con `OFICINA_HOY=1`: la etapa 8,
+  que mira las letras). Las imágenes del usuario y las de `PROGS_DE` (el
+  menú, las capturas) los llevan todos. Con 128 MB quedan 60,5 MB libres
+  (la prueba pide 60 o más: no queda mucho margen para lo que venga).
+- **El CD por UEFI, sin pantalla gráfica**: el GRUB de UEFI del CD (el de
+  `grub-mkrescue`) no trae dentro los módulos de la pantalla (los del disco
+  van en BOOTX64.EFI): «error: no suitable video mode found» y VENTANAS sin
+  `/dev/fb0`. Pasaba igual con el CD de la 0.15.4 (QEMU con OVMF). El
+  `grub.cfg` del CD pone `efi_gop` y `efi_uga` delante (no `all_video`: con
+  `video_bochs` la pantalla no salía de 32 bits).
+- `pruebas_accesorios.sh`: el Mapa de caracteres, cortando por el espacio
+  (`cut -c` cuenta letras en los coreutils nuevos; de la rama
+  `seg-hispa64-pruebas`).
