@@ -317,8 +317,10 @@ tam_empezar:
 .r:
         mov eax, [ebp+V_X]
         mov [arr_ux], eax
+        mov [arr_ix], eax
         mov eax, [ebp+V_Y]
         mov [arr_uy], eax
+        mov [arr_iy], eax
         mov eax, [ebp+V_AN]
         mov [arr_uan], eax
         mov [arr_ian], eax
@@ -440,7 +442,18 @@ tam_acabar:
         je .c2
 .c1:
         inc ecx
+        jmp .c3
 .c2:
+        ; (auditoría 04/12/2026) un clic en el título sin moverla: nada que
+        ; decir. El Solitario y Archivos guardan en el disco con este aviso, y
+        ; el segundo clic de un doble clic llegaba tarde (no maximizaba)
+        mov eax, [ebp+V_X]
+        cmp eax, [arr_ix]
+        jne .c3
+        mov eax, [ebp+V_Y]
+        cmp eax, [arr_iy]
+        je .fin
+.c3:
         mov eax, WM_EXITSIZEMOVE
         xor edx, edx
         call msg_poner

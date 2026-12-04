@@ -16,6 +16,8 @@ arr_ux      resd 1                  ; el último rectángulo puesto
 arr_uy      resd 1
 arr_uan     resd 1
 arr_ual     resd 1
+arr_ix      resd 1                  ; (auditoría 04/12/2026) el sitio al empezar
+arr_iy      resd 1
 arr_ian     resd 1                  ; el tamaño al empezar
 arr_ial     resd 1
 con_x       resd 1                  ; el contorno
