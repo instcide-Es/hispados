@@ -11499,3 +11499,178 @@ la vez, y Ctrl+C en la consola con un servicio en marcha.
 
 La versión, 0.15.4 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+## 60. Las letras del sistema y la oficina de hoy, 2.ª tanda (04/12/2026, rama `h64-oficina2`)
+
+Lo pidió Carlos el 04/12: «A Pluma y Cuentas les queda mucho para ser
+aplicaciones de oficina de 64 bits [...] Tipos de letra que hay poquitas».
+Hasta ahora la oficina llevaba solo las DejaVu (dentro de cada programa): un
+.DOCX en Calibri o en Times New Roman se veía con la DejaVu, más ancha, y los
+renglones y las páginas se cortaban en otro sitio que en Word o LibreOffice.
+Esta tanda pone **las letras del sistema** (A), y en Pluma y Cuentas lo que
+más se echaba de menos de la sección 38 (B y C). Lo de la sección 38 (la
+cinta, el tema, el guardado automático, el PDF al momento, el corrector)
+sigue igual; lo de Hispa-Pentium, también (todo lo nuevo va con `OFI_HOY`).
+
+### Las letras del sistema
+
+**60 letras libres** en `terceros/letras/` (sin cambiar ni un octeto; con su
+versión, su origen y su SHA-256 en `LEEME.txt`, y su licencia en
+`licencias/`). Todas con licencia **SIL OFL 1.1** (se pueden repartir con un
+sistema GPL-2.0 o posterior: van como archivos aparte), todas TrueType (las
+OpenType con CFF no las lee `oficina/comun/ttf.c`) y todas con las letras del
+español y del catalán (á é í ó ú ü ñ ¿ ¡ € · ç à è ò ï « » º ª: lo comprueba
+`haz_letras_sis.py --comprueba`):
+
+| Familia | Para qué | Estilos | Juego |
+|---|---|---|---|
+| Liberation Sans | las medidas de Arial | 4 | básico: normal y negrita |
+| Liberation Serif | las de Times New Roman | 4 | básico: normal y negrita |
+| Liberation Mono | las de Courier New | 4 | básico: normal |
+| Carlito | las de Calibri (los .DOCX y .XLSX de hoy) | 4 | básico: normal |
+| Caladea | las de Cambria | 4 | básico: normal |
+| Noto Sans, Noto Serif | muy completas | 4 + 4 | completo |
+| Source Sans 3, Source Serif 4 | de Adobe | 4 + 4 | completo |
+| EB Garamond | la Garamond clásica | 3 (su negrita no tiene acentos: fuera; se hace a mano) | completo |
+| Lato | de títulos y carteles | 4 | completo |
+| Atkinson Hyperlegible | la que mejor se lee con poca vista | 4 | completo |
+| JetBrains Mono | la de ancho fijo de hoy | 4 | completo |
+| Courier Prime | la de máquina de escribir | 4 | completo |
+| Comic Neue | las de Comic Sans | 4 | completo |
+| Patrick Hand | de mano | 1 | completo |
+| Lobster | de rotulación | 1 | completo |
+
+Se bajaron con `apt-get download` (Ubuntu 24.04) en una carpeta vacía, sin
+instalar nada, y de sus repositorios oficiales (Adobe, google/fonts); se
+descartaron las que solo vienen en OpenType con CFF (Inter, Montserrat,
+Cabin, Linux Libertine, Dancing Script...), Open Sans (Apache-2.0: hay de
+sobra con OFL) y las de fuentes variables (una sola cara).
+
+**Cómo van en la unidad.** `haz_letras_sis.py` (lo llama `hazventanas.sh`)
+las mete en dos tar sin comprimir: **LETRAS.TAR** (el juego básico, 7 letras,
+2,53 MB) y **LETRAS2.TAR** (las otras 53, 17,2 MB), cada uno con su
+`INDICE.TXT` («archivo|familia|negrita|cursiva|clase|licencia», leído como
+lo lee `ttf.c`) y `licencias/`. `oficina/comun/letras.c` (con `OFI_HOY`)
+busca los tar en `/`, `/boot/prog/` y `/sistema/letras/` (o en
+`$OFI_LETRAS`, las pruebas), **apunta las letras por el índice sin
+leerlas** (lee las cabeceras del tar con `so_lee_trozo`, nueva en
+`so_hispa64.c` y `so_anfitrion.c`) y lee cada una la primera vez que se usa:
+abrir Pluma no gasta los 20 MB, solo lo de las letras del documento. Es el
+directorio de letras de **todos** los programas de la oficina (los de
+`oficina/comun`: Pluma, Cuentas y lo que porte la otra rama: Publicaciones,
+Presentaciones, Datos, Facturas); las DejaVu siguen dentro de cada programa
+como respaldo, y las .TTF del usuario (`Documentos/LETRAS`), como antes. El
+Navegador (Ladybird) no las usa todavía: tiene las suyas.
+
+**La sustitución por medidas.** Si el documento pide una letra que no está,
+`letra_cara` busca primero una de las mismas medidas (`letra_sustituta`):
+Calibri → Carlito, Cambria → Caladea, Arial / Helvetica / Arimo → Liberation
+Sans, Times New Roman / Times / Tinos → Liberation Serif, Courier New →
+Liberation Mono, Comic Sans → Comic Neue; y del mismo aire: Garamond → EB
+Garamond, Georgia / Palatino → Noto Serif, Segoe UI / Aptos / Open Sans /
+Roboto → Noto Sans, Consolas / Cascadia / Menlo → JetBrains Mono, Verdana /
+Tahoma → DejaVu Sans, Segoe Print → Patrick Hand... Lo que no está en la
+tabla, con la Liberation de su clase (más parecida a lo que traen los
+documentos que la DejaVu). **El documento sigue diciendo «Calibri»** (y así
+se guarda); el PDF lleva Carlito dentro.
+
+**El selector de letras con la vista previa.** `ui_control.letras`: una lista
+que pinta cada familia con su letra (más alta). En Pluma, el cuadro Fuentes
+lleva además un filtro (Todas las letras, Sin serifa, Con serifa, De ancho
+fijo, De mano y de rótulo; la clase sale del índice), la muestra con «El veloz
+murciélago hindú... ¿Sí? ¡Col·legi! 25 €» y, si la letra no está, «(«Cambria»
+no está: se ve con Caladea, de las mismas medidas)». Cuentas (Formato de
+celdas, Fuente): la lista con cada nombre en su letra, la de la celda aunque
+no esté y el mismo aviso. `ui_cuadro.cambia` (nuevo): lo que depende de otro
+control se rehace antes de pintar (el filtro).
+
+**Lo que ocupa** (medido): en la unidad (en memoria), LETRAS.TAR 2.652.160
+octetos, LETRAS2.TAR 18.032.640 y SINONIM.DAT 2.925.391; en el **CD** (los de
+más de 256 KB van con xz), 917.724 + 5.090.900 + 449.508 = **6,1 MB más**. La
+**imagen web** de «Arrancar aquí» (`/root/hispa64-web/scripts/haz-imagen-web.sh`,
+sin xz) tiene que llevar solo el juego básico: con `QUITA` más
+`LETRAS2.TAR SINONIM.DAT`, son **2,53 MB más** (Liberation Sans y Serif
+normal y negrita, Liberation Mono, Carlito y Caladea; sin SINONIM.DAT,
+«Sinónimos» sale apagado). Ese guion no se ha tocado.
+
+### Pluma y Cuentas
+
+- **Pluma, Sinónimos** (Revisar > Sinónimos, Mayús+F7; `PLUMA --sinonimos`):
+  el diccionario de sinónimos libre de LibreOffice (`th_es_ES_v2.dat` de
+  Marcelo Garrone, **LGPL-2.1**, del paquete `mythes-es` de Ubuntu 24.04;
+  `terceros/sinonimos/`), pasado a UTF-8 como `/SINONIM.DAT`
+  (`comun/sinonimos.c`, leído la primera vez). El cuadro: los significados a
+  la izquierda (sus tres primeros sinónimos) y los sinónimos del elegido a la
+  derecha; «Cambiar» (o doble clic) la pone en su lugar, con la mayúscula si
+  la palabra la llevaba; prueba sin el plural (-s, -es).
+- **Pluma, el índice automático** (Añadir > Índice; `PLUMA --indice`): los
+  títulos de nivel 1 a 3 de después del cursor (los estilos Título 1-3 o el
+  nivel de esquema de un .DOCX o .ODT), «Índice» en negrita, cada título con
+  su sangría por nivel, una tabulación a la derecha con puntos y su página,
+  mirada **después** de poner el índice (que también ocupa). Se guarda como
+  texto con tabulaciones (en .DOCX y .ODT se ve igual en Word y LibreOffice).
+- **Cuentas, funciones nuevas**: BUSCARX (XLOOKUP: exacta, la menor o la mayor
+  siguiente, de la última a la primera, «si no está»), UNIRCADENAS (TEXTJOIN),
+  PROMEDIO.SI.CONJUNTO (que estaba sin hacer), MAX.SI.CONJUNTO y
+  MIN.SI.CONJUNTO; se guardan como `_xlfn.XLOOKUP` en el .XLSX y
+  `COM.MICROSOFT.XLOOKUP` en el .ODS, como Excel y LibreOffice. Las otras de
+  la lista de Carlos ya estaban (SUMA, PROMEDIO, SI, BUSCARV, CONTAR.SI,
+  SUMAR.SI, fechas, texto, redondeo, PAGO, VA, VF, TASA, VNA, TIR...).
+- Lo que el encargo pedía y **ya tenían** Pluma 2 y Cuentas 2 (sección 14 y
+  38): estilos de párrafo, encabezado y pie con el número de página, tablas
+  con bordes, fondo y celdas de varias líneas, imágenes con el texto
+  alrededor, buscar y reemplazar, el corrector al escribir, zoom, vista
+  previa, guardado automático y recuperación, deshacer sin límite, .ODT,
+  .DOCX, .RTF, .TXT, PDF, imprimir; en Cuentas, varias hojas, formatos de
+  número, moneda, fecha y condicional, inmovilizar, ordenar y filtrar,
+  gráficos de columnas, barras, líneas, sectores y dispersión, .ODS, .XLSX,
+  .CSV y PDF.
+- `hacer.sh` de Pluma, Cuentas y Pintura (Hispa-Pentium): el CMOV se buscaba
+  también en la cabecera HPU3, que son datos (sus direcciones: «14 2a 0f 40»
+  se leía como un `cmovo`); ahora, desde el código. PLUMA.BIN y CUENTAS.BIN,
+  sin nada nuevo de esta tanda.
+
+### Cómo se ha probado
+
+- **En el anfitrión**, `oficina/pruebas_letras.sh` (ASan y UBSan; la batería
+  lo pasa como «[Oficina 64] las letras y la oficina de hoy en el
+  anfitrión»): **15 bien, 0 mal**. Las 60 letras (TrueType, las letras del
+  español y del catalán, su SHA-256 y su licencia); `comun/prueba_letras.c`
+  (48 bien con todas: cada familia se lee y es la del índice, la negrita y la
+  cursiva de verdad, la sustitución; 25 bien con el juego básico); los
+  documentos de ejemplo hechos con Python (`ejemplos64/haz_ejemplos.py`: en
+  el servidor no hay LibreOffice Writer ni Calc): Cuentas da lo esperado en
+  las 34 fórmulas de `cuotas.xlsx` (sin los valores guardados: los calcula
+  ella) y de `cuotas.ods`, igual de ida y vuelta (.XLSX → .ODS → .XLSX), y
+  el PDF lleva Carlito; Pluma pasa `carta.docx` y `carta.odt` a PDF con
+  Carlito, Caladea y las tres Liberation dentro, el texto con ñ ¿ ¡ € l·l, la
+  celda de dos líneas, el encabezado y «Página 1»; vuelta a .DOCX, sigue
+  diciendo Calibri, Cambria, Times New Roman...; el selector (21 familias en
+  la lista; con «De mano», 3); Sinónimos de «casa» (4 significados,
+  «edificación» en su lugar); el índice de `informe.docx` (1, 2 y 3).
+  ASan encontró un título de cuadro en la pila (el de Sinónimos): arreglado.
+  `pruebas_hoy.sh` (la sección 38), **10 bien, 0 mal** (un «tema» dentro de
+  «letras del sistema» en lo que dice Pluma hacía fallar la prueba del
+  clásico: ahora dice «letras: 60 de LETRAS.TAR»).
+- **En Hispa-64 de verdad** (QEMU, q35, UEFI, KVM),
+  `nucleo64/capturas_letras.sh PROGRAMAS SALIDA [1280x800 1920x1080]`: Pluma
+  con `carta.docx` (claro y oscuro), el cuadro Fuentes, Sinónimos y Cuentas
+  con `cuotas.xlsx`, a 1280 × 800 y a 1920 × 1080 (la VGA con xres/yres);
+  cada programa dice «letras: 60 de LETRAS.TAR y LETRAS2.TAR (20 familias)».
+  La etapa 8 de `pruebas.sh` mira también eso, y llama a `pruebas_letras.sh`.
+- **La batería entera** va en el E14 o en el PC de Albinyana (no en el
+  servidor): `cd castel/nucleo64 && nice bash pruebas.sh` (con KVM y un musl
+  hecho allí).
+
+### Lo que queda
+
+- Pluma: las notas al pie con su texto abajo de la página, las columnas, los
+  estilos de carácter con nombre, la vista de borrador, el índice que se
+  actualiza solo (hoy: borrarlo y ponerlo otra vez), la cinta con iconos en
+  todos los botones nuevos.
+- Cuentas: las matrices dinámicas (FILTRAR, ORDENAR, UNICOS), los gráficos de
+  áreas y combinados y que vayan dentro del .XLSX.
+- Las letras en el Navegador y en Pintura/Notas (con `OFI_HOY`); la letra por
+  omisión de los documentos nuevos (hoy, la DejaVu Serif de siempre: Carlito
+  o Liberation Serif la dejarían como la de Word o LibreOffice; cambia los
+  pantallazos de la etapa 8).

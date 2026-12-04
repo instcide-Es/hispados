@@ -1710,6 +1710,16 @@ PY
   if nice bash "$AQUI/../nucleo32/oficina/pruebas_hoy.sh" "$T/oficina64" > "$T/oficina64.txt" 2>&1; then
     ok "[Oficina 64] en el anfitrión: $(tail -1 "$T/oficina64.txt" | sed 's/^== //') (los temas con el contraste de las WCAG, la cinta, el corrector, el guardado automático y la recuperación en Pluma y Cuentas, el PDF al momento, el oscuro, el clásico de Hispa-Pentium)"
   else ko "[Oficina 64] en el anfitrión: $(grep 'MAL' "$T/oficina64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/oficina64.txt")"; fi
+  # [Oficina 64, 2.ª tanda] las letras del sistema en Hispa-64 (/LETRAS.TAR y
+  # /LETRAS2.TAR de la unidad: 60 letras), y en el anfitrión: las letras, la
+  # sustitución por medidas, Cuentas con .XLSX y .ODS (34 fórmulas), Pluma con
+  # .DOCX y .ODT a PDF, el selector, los sinónimos y el índice (oficina/pruebas_letras.sh)
+  if grep -q "^pluma: letras: 60 de LETRAS.TAR" <<< "$V8" && grep -q "^cuentas: letras: 60 de LETRAS.TAR" <<< "$V8"; then
+    ok "[Oficina 64] las letras del sistema en Hispa-64: $(grep -m1 -o '^pluma: letras: .*' <<< "$V8" | sed 's/^pluma: letras: //') en Pluma y en Cuentas"
+  else ko "[Oficina 64] sin las letras del sistema en Hispa-64: $(grep -E '^(pluma|cuentas): letras' <<< "$V8" | head -2 | paste -sd '|')"; fi
+  if nice bash "$AQUI/../nucleo32/oficina/pruebas_letras.sh" "$T/letras64" > "$T/letras64.txt" 2>&1; then
+    ok "[Oficina 64] las letras y la oficina de hoy en el anfitrión: $(tail -1 "$T/letras64.txt" | sed 's/^== //') (las letras y su licencia, la sustitución por medidas, 34 fórmulas en .XLSX y .ODS, .DOCX y .ODT a PDF, el selector, los sinónimos, el índice)"
+  else ko "[Oficina 64] las letras y la oficina de hoy en el anfitrión: $(grep 'MAL' "$T/letras64.txt" | head -3 | cut -c1-200 | paste -sd '|'); $(tail -1 "$T/letras64.txt")"; fi
   # [Correo y Agenda 64] en el anfitrión (Linux, ASan y UBSan): el motor del
   # Correo con TLS de BearSSL contra el servidor de pruebas, la bandeja y su
   # aviso, la ventana de hoy (recibir, leer, buscar, escribir con ñ, \ y @,
