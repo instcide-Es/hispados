@@ -109,7 +109,7 @@ else ko "informe.php no se porta como debe:"; sed 's/^/        /' $U/resp.txt | 
 mkdir -p $U/ftp
 touch -d '5 minutes ago' $U/datos/entrantes/*/*.txt
 sed 's/install -o root -g root -m 0644/install -m 0644/' $R/compat-mover.sh > $U/mover.sh
-COMPAT_RESUMEN=$R/compat-resumen.py bash $U/mover.sh $U/datos/entrantes $U/ftp $U/datos > $U/mover.txt 2>&1
+PASA_SEGURO=$R/../pasa_seguro.py COMPAT_RESUMEN=$R/compat-resumen.py bash $U/mover.sh $U/datos/entrantes $U/ftp $U/datos > $U/mover.txt 2>&1
 if [ "$(ls $U/ftp/*/*.txt 2> /dev/null | wc -l)" -ge 5 ] && [ -z "$(ls $U/datos/entrantes/*/*.txt 2> /dev/null)" ] && grep -q '^PRUEBAC.DLL;;1;0;1;JUEGO.EXE$' $U/ftp/resumen.csv \
    && grep -q '^X.DLL;F;1;0;4;A.EXE$' $U/ftp/resumen.csv && grep -q '^FANTASMA.DLL;;0;1;1;$' $U/ftp/resumen.csv && python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['programas'] == 2 and d['win32'] == {'1.2': 2}" $U/ftp/resumen.json; then
   ok "compat-mover.sh pasa los informes al FTP (por días) y compat-resumen.py hace el resumen acumulado (CSV y JSON): cada programa una vez, lo que no hace falta aparte"

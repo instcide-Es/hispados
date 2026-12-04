@@ -14,6 +14,10 @@ ORIGEN=${1:-/www/hispados-compat-datos/entrantes}
 DESTINO=${2:-/root/FTP/HispaDOS/Compatibilidad}
 DATOS=${3:-/www/hispados-compat-datos}
 AQUI=$(dirname "$(readlink -f "$0")")
+# PASAR SIN SEGUIR ENLACES (auditoría 05/12/2026, como termo-mover.sh):
+# pasa_seguro.py (al lado en el VPS; en el repositorio, tools/)
+PASA_SEGURO=${PASA_SEGURO:-$( [ -f "$AQUI/pasa_seguro.py" ] && echo "$AQUI/pasa_seguro.py" || echo "$AQUI/../pasa_seguro.py" )}
+pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2"; }
 [ -d "$ORIGEN" ] || exit 0
 find "$ORIGEN" -mindepth 2 -maxdepth 2 -type f -mmin +1 ! -name '.*' -print0 |
 while IFS= read -r -d '' f; do
@@ -24,8 +28,7 @@ while IFS= read -r -d '' f; do
     continue
   fi
   mkdir -p "$DESTINO/$dia"
-  install -o root -g root -m 0644 "$f" "$DESTINO/$dia/$nombre"
-  rm -f -- "$f"
+  pasa_seguro "$f" "$DESTINO/$dia/$nombre" || continue
   echo "$(date -Is) $dia/$nombre"
 done
 find "$ORIGEN" -mindepth 1 -maxdepth 1 -type d -empty -mmin +2 -delete || true

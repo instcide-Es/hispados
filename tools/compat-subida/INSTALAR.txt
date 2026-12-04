@@ -44,6 +44,7 @@ Las órdenes (como root):
    nginx -t && nginx -s reload)
   install -d -o root -g root -m 0700 /root/hispados-tareas
   install -o root -g root -m 0755 compat-mover.sh /root/hispados-tareas/compat-mover.sh
+  install -o root -g root -m 0755 ../pasa_seguro.py /root/hispados-tareas/pasa_seguro.py   # (auditoría 04-05/12/2026: pasar sin seguir enlaces)
   install -o root -g root -m 0755 compat-resumen.py /root/hispados-tareas/compat-resumen.py
   install -d -o root -g root -m 0755 /root/FTP/HispaDOS/Compatibilidad
   echo '*/5 * * * * root /root/hispados-tareas/compat-mover.sh >> /root/hispados-tareas/compat-mover.log 2>&1' > /etc/cron.d/compat-mover

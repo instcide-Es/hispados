@@ -30,6 +30,7 @@ Las órdenes (como root, desde esta carpeta):
   (nginx: añadir los dos «location» de nginx-location.txt al server de 443 de
    hispados.es, junto a los del Termómetro; nginx -t && nginx -s reload)
   install -o root -g root -m 0755 informe-mover.sh /root/hispados-tareas/informe-mover.sh
+  install -o root -g root -m 0755 ../pasa_seguro.py /root/hispados-tareas/pasa_seguro.py   # (auditoría 04-05/12/2026: pasar sin seguir enlaces)
   echo '*/5 * * * * root /root/hispados-tareas/informe-mover.sh >> /root/hispados-tareas/informe-mover.log 2>&1' > /etc/cron.d/informe-mover
 
 (No hace falta recargar PHP-FPM: el pool es el mismo y el guion se lee en

@@ -86,7 +86,7 @@ informe_disp() {
   printf 'raro\r\n' > "$I/a/datos/informes/20261125-101010-ABCD_..%2F..TXT"
   printf 'raro\r\n' > "$I/a/datos/informes/nada.TXT"
   touch -d '-3 min' $I/a/datos/informes/*
-  bash $T/informe-mover.sh $I/a/datos $I/ftp > $I/mover.txt 2>&1
+  PASA_SEGURO=$AQUI/../tools/pasa_seguro.py bash $T/informe-mover.sh $I/a/datos $I/ftp > $I/mover.txt 2>&1
   n=$(find $I/ftp/Informes-dispositivos -mindepth 2 -maxdepth 2 -type f -name INFORME.TXT -perm 0644 -user root | grep -c '/20[0-9]\{6\}-[0-9]\{6\}\(-[0-9A-F]\{4\}\)\?-TOSHIBA-NB250-etc-x/INFORME.TXT$')
   if [ "$n" = 4 ] && [ "$(ls $I/a/datos/informes | tr '\n' ' ')" = "20261125-101010-ABCD_..%2F..TXT nada.TXT " ] && cmp -s $I/ok.txt "$(find $I/ftp -name INFORME.TXT | head -n 1)" \
      && [ "$(grep -c 'se deja (nombre raro)' $I/mover.txt)" = 2 ]; then
