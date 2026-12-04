@@ -9,5 +9,7 @@ python3 -I -c "
 import struct, sys
 d = b'RIFF' + struct.pack('<I', 100) + b'WAVE' + b'junk' + struct.pack('<I', 0xFFFFFFF8) + bytes(64)
 open(sys.argv[1], 'wb').write(d)" $T/bucle.wav
-if timeout 20 $T/p duracion $T/bucle.wav > $T/s.txt 2>&1; then echo "  OK   un .WAV con un trozo de 0xFFFFFFF8 octetos: acaba ($(tail -1 $T/s.txt))"
-else r=$?; echo "  FAIL un .WAV con un trozo de 0xFFFFFFF8 octetos: $( [ $r = 124 ] && echo 'no acaba' || echo "código $r")"; exit 1; fi
+timeout 20 $T/p duracion $T/bucle.wav > $T/s.txt 2>&1; r=$?
+# (lo que cuenta es que acabe: con un WAV que no entiende, el código no es 0)
+if [ $r != 124 ] && ! grep -q -E 'ERROR: AddressSanitizer|runtime error' $T/s.txt; then echo "  OK   un .WAV con un trozo de 0xFFFFFFF8 octetos: acaba (código $r)"
+else echo "  FAIL un .WAV con un trozo de 0xFFFFFFF8 octetos: $( [ $r = 124 ] && echo 'no acaba' || grep -m1 -E 'ERROR|runtime' $T/s.txt)"; exit 1; fi
