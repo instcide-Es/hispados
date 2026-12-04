@@ -129,5 +129,14 @@ DIF=$(python3 -I "$RAIZ/castel/nucleo64/pantallazo.py" difiere "$T/cap/selector-
 if grep -q "pluma: letras: 60 de LETRAS.TAR" <<< "$SIS" && [ -n "$TODAS" ] && grep -q "pluma: letras: 3 en la lista" <<< "$MANO" && [ "${DIF:-0}" -gt 1000 ] && [ -z "$(asan "$T/p5.txt")" ]; then
   ok "el selector de letras de Pluma: ${SIS#pluma: }; el cuadro Fuentes con ${TODAS#pluma: letras: } y, con el filtro «De mano y de rótulo», ${MANO#pluma: letras: } (cambian $DIF puntos de la lista); pantallazos en $T/cap"
 else ko "el selector de letras: «$SIS», «$TODAS», «$MANO», cambian ${DIF:-?}$(asan "$T/p5.txt")"; fi
+# ---- 6. los sinónimos (Mayús+F7) ----
+{ echo UTF-8; tail -n +2 "$RAIZ/terceros/sinonimos/th_es_ES_v2.dat" | iconv -f ISO-8859-1 -t UTF-8; } > "$T/SINONIM.DAT"
+printf '{\\rtf1\\ansi{\\fonttbl{\\f0 Calibri;}}\\f0\\fs28 La casa de la asociaci\\'"'"'f3n.\\par}\n' > "C:/DOCUMENT/sin.rtf"
+printf 'clic 362 232\ntecla mayus-f7\ncaptura sinonimos\ntecla abajo\ntecla tab\ntecla abajo\ntecla ret\ntecla ctrl-g\n' > "$T/g6.txt"
+PLUMA_SINONIMOS=$T/SINONIM.DAT OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g6.txt OFI_CAPTURAS=$T/cap OFI_VENTANA=1280x800 "$P" "C:/DOCUMENT/sin.rtf" > "$T/p6.txt" 2>&1
+TX=$("$P" --texto "C:/DOCUMENT/sin.rtf" 2>&1)
+if grep -q "^pluma: sinónimos de «casa»: 4 significados" "$T/p6.txt" && grep -q "^pluma: sinónimo: «casa» por «edificación»" "$T/p6.txt" && grep -q "La edificación de la asociación" <<< "$TX" && [ -z "$(asan "$T/p6.txt")" ]; then
+  ok "Pluma: Sinónimos (Mayús+F7) de «casa»: 4 significados; «arquitectura, edificación...» -> «edificación»: «La edificación de la asociación.» (guardado)"
+else ko "Pluma: Sinónimos: $(grep -E 'sinónim|aviso' "$T/p6.txt" | head -3 | paste -sd '|'); texto «$(head -c 80 <<< "$TX")»$(asan "$T/p6.txt")"; fi
 echo "== letras y oficina: $nok bien, $fail mal"
 [ $fail = 0 ]

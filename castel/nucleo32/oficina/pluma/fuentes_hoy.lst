@@ -4,3 +4,4 @@
 # Hispa-Pentium (hacer.sh) no va: allí no hay POSIX ni cinta.
 comun/cinta
 comun/hoy
+comun/sinonimos

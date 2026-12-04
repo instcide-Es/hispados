@@ -1,0 +1,14 @@
+El diccionario de sinónimos de español de LibreOffice (th_es_ES_v2.dat, en
+formato de MyThes, ISO-8859-1), de Marcelo Garrone (proyecto OpenThesaurus-es
+y RLA-ES), con licencia LGPL-2.1 (LGPL-2.1.txt): libre para usar, copiar y
+repartir con un sistema GPL-2.0 o posterior (la LGPL-2.1 deja pasarla a la
+GPL-2.0 o posterior; además va aparte, como archivo de datos).
+
+Origen: Ubuntu 24.04, paquete mythes-es 1:24.2.1-1 (bajado el 04/12/2026 con
+«apt-get download» en una carpeta vacía, sin instalar nada);
+/usr/share/mythes/th_es_ES_v2.dat, sin cambiar.
+SHA-256: ee0b7ad7dfede636aa5d5509cbbcbab59bef4cb8cbdff01f9528b15bd139b889
+
+Hispa-64 lo lleva pasado a UTF-8 como /SINONIM.DAT (nucleo64/programas/
+hazventanas.sh): «Sinónimos» de Pluma (docs/64/HISPA-64.md, «Las letras del
+sistema y la oficina de hoy, 2.ª tanda»).

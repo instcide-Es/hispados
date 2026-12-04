@@ -2391,3 +2391,159 @@ void dlg_imprimir(void)
 	}
 }
 #endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Sinónimos (Mayús+F7): los significados de la palabra del  */
+/*  cursor y, del elegido, sus sinónimos; «Cambiar» la pone en su lugar    */
+/*  (con la mayúscula si la palabra la llevaba)                           */
+/* ===================================================================== */
+#include "sinonimos.h"
+#define ID_SIG 60
+#define ID_SINS 61
+static char sin_todo[8192], sin_sigs[4096], sin_lista[2048], sin_pal[128];
+static pos sin_a, sin_b;
+static int sin_vista = -1;
+
+/* los sinónimos del significado k, separados por «|» */
+static void sin_del(int k)
+{
+	const char *s = sin_todo;
+	u32 n = 0;
+
+	while (k > 0 && *s) {
+		if (*s++ == '\n')
+			k--;
+	}
+	while (s[n] && s[n] != '\n' && n + 1 < sizeof sin_lista) {
+		sin_lista[n] = s[n];
+		n++;
+	}
+	sin_lista[n] = 0;
+}
+
+static void sin_cambia(void *u)
+{
+	ui_control *g = c_(ID_SIG), *l = c_(ID_SINS);
+
+	(void)u;
+	if (!g || !l || g->elegida == sin_vista)
+		return;
+	sin_vista = g->elegida;
+	sin_del(g->elegida);
+	l->opciones = sin_lista;
+	l->elegida = 0;
+	l->primera = 0;
+}
+
+static void al_sinonimos(int id)
+{
+	ui_control *l = c_(ID_SINS);
+	char w[200];
+	u32 n, *t;
+	int i = 0, k;
+
+	if (id != B_ACEPTAR || !l)
+		return;
+	/* la elegida */
+	{
+		const char *s = sin_lista;
+
+		for (k = l->elegida; k > 0 && *s; s++)
+			if (*s == '|')
+				k--;
+		while (s[i] && s[i] != '|' && i + 1 < (int)sizeof w) {
+			w[i] = s[i];
+			i++;
+		}
+		w[i] = 0;
+	}
+	if (!w[0])
+		return;
+	t = u32_de_utf8(w, largo(w), &n);
+	if (!t)
+		return;
+	/* (con mayúscula si la palabra la llevaba) */
+	{
+		u32 c;
+
+		utf8_lee((const u8 *)sin_pal, largo(sin_pal), &c);
+		if (n && mayuscula(c) == c && minuscula(c) != c)
+			t[0] = mayuscula(t[0]);
+	}
+	ed_elige(&P.e, sin_a, sin_b);
+	ed_escribe(&P.e, t, n);
+	so_suelta(t);
+	dice("pluma: sinónimo: «%s» por «%s»", sin_pal, w);
+	pl_cambio();
+}
+
+void dlg_sinonimos(void)
+{
+	const parrafo *p;
+	int n, i, an = 640, lh;
+	static char tit[200];	/* (el título del cuadro: tiene que durar) */
+
+	/* la palabra: lo elegido (en un párrafo) o la del cursor */
+	if (!ed_eleccion(&P.e, &sin_a, &sin_b) || sin_a.p != sin_b.p || sin_a.o == sin_b.o)
+		ed_palabra(&P.e, P.e.cur, &sin_a, &sin_b);
+	p = &P.d->par[sin_a.p];
+	while (sin_b.o > sin_a.o && !es_letra(p->t[sin_b.o - 1]))
+		sin_b.o--;
+	{
+		u32 k = 0, o;
+
+		for (o = sin_a.o; o < sin_b.o && k + 5 < sizeof sin_pal; o++)
+			k += (u32)utf8_pon(p->t[o], sin_pal + k);
+		sin_pal[k] = 0;
+	}
+	if (!sin_pal[0]) {
+		pl_aviso("Sinónimos: ponga el cursor en una palabra");
+		return;
+	}
+	n = sin_busca(sin_pal, largo(sin_pal), sin_todo, sizeof sin_todo);
+	dice("pluma: sinónimos de «%s»: %d significados", sin_pal, n);
+	if (!n) {
+		fmt(tit, sizeof tit, "No hay sinónimos de «%s» en el diccionario.", sin_pal);
+		pl_aviso("%s", tit);
+		return;
+	}
+	/* los significados: los tres primeros sinónimos de cada uno */
+	sin_sigs[0] = 0;
+	for (i = 0; i < n; i++) {
+		char t[160];
+		u32 k = 0, j;
+		int puestos = 0;
+
+		sin_del(i);
+		for (j = 0; sin_lista[j] && puestos < 3 && k + 4 < sizeof t; j++) {
+			if (sin_lista[j] == '|') {
+				puestos++;
+				if (puestos < 3) {
+					t[k++] = ',';
+					t[k++] = ' ';
+				}
+				continue;
+			}
+			t[k++] = sin_lista[j] == '\n' ? ' ' : sin_lista[j];
+		}
+		t[k] = 0;
+		if (i)
+			anade(sin_sigs, "|", sizeof sin_sigs);
+		anade(sin_sigs, t, sizeof sin_sigs);
+	}
+	sin_vista = 0;
+	sin_del(0);
+	fmt(tit, sizeof tit, "Sinónimos de «%s»", sin_pal);
+	nuevo_cuadro(tit, an, 0);
+	lh = U * 9 + 6;
+	rotulo(14, 10, "&Significados:");
+	lista(ID_SIG, 14, 10 + U + 4, 300, lh, sin_sigs, 0);
+	rotulo(326, 10, "Si&nónimos (doble clic: cambiar):");
+	lista(ID_SINS, 326, 10 + U + 4, an - 340, lh, sin_lista, 0);
+	Q.al = 10 + U + 4 + lh + 16 + H + 12;
+	Q.cambia = sin_cambia;
+	aceptar_cancelar("Cambiar");
+	abre(al_sinonimos);
+}
+#endif

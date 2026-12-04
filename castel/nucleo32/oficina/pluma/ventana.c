@@ -12,6 +12,9 @@
 #include "archivo.h"
 #include "maqueta.h"
 #include "letras.h"
+#ifdef OFI_HOY
+#include "sinonimos.h"
+#endif
 #include "texto.h"
 #include "pluma.h"
 #ifdef OFI_HOY
@@ -62,7 +65,7 @@ static const opcion_t m_insertar[] = {
 	{ "Base de datos...", O_BASE_DATOS }, { NULL, 0 }
 };
 static const opcion_t m_formato[] = {
-	{ "Fuentes...", O_FUENTES }, { "Párrafo...", O_PARRAFO }, { "Tabulaciones...", O_TABULACIONES },
+	{ "Fuentes... (Ctrl+M)", O_FUENTES }, { "Párrafo...", O_PARRAFO }, { "Tabulaciones...", O_TABULACIONES },
 	{ "Bordes y sombreado...", O_BORDES }, { "Columnas...", O_COLUMNAS }, { "Cambiar mayús/minús...", O_MAYUS },
 	{ "Letra capital...", O_CAPITAL }, R, { "Numeración y viñetas...", O_LISTAS }, { "Numeración de títulos...", O_NUM_TITULOS }, R,
 	{ "Autoformato...", O_AUTOFORMATO }, { "Galería de estilos...", O_GALERIA }, { "Estilo...", O_ESTILO }, R,
@@ -247,6 +250,7 @@ static ui_boton c_revisar[] = {
 	B(H_ORTO, UB_CONMUTA, IC_NADA, "Subrayar las faltas mientras se escribe (encendido: con la raya)", "Al escribir"),
 	B(O_IDIOMA, UB_BOTON, IC_NADA, "El idioma del texto (para el corrector)", "Idioma"),
 	B(O_CONTAR, UB_BOTON, IC_NADA, "Contar las palabras, las letras y los párrafos", "Contar"),
+	B(O_SINONIMOS, UB_BOTON, IC_NADA, "Palabras que quieren decir lo mismo que la del cursor (Mayús+F7)", "Sinónimos"),
 	S,
 	B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar (Ctrl+B)", "Buscar"),
 	B(O_REEMPLAZAR, UB_BOTON, IC_NADA, "Buscar y cambiar por otra cosa (Ctrl+L)", "Reemplazar"),
@@ -357,12 +361,19 @@ static int activa(int o)
 	case O_TABLA: return !en_tabla();
 	case O_FMT_IMAGEN: return ed_imagen_elegida(&P.e) >= 0;
 	case O_ORTOGRAFIA: return pl_orto_hay();
+#ifdef OFI_HOY
+	/* [Oficina 64] los sinónimos (si está /SINONIM.DAT) */
+	case O_SINONIMOS: return sin_hay();
+#endif
 	/* lo que aún no hay */
 	case O_BUSCAR_ARCHIVO: case O_PLANTILLAS: case O_AUTOTEXTO: case O_MARCADOR: case O_VINCULOS: case O_OBJETO:
 	case O_ESQUEMA: case O_MAESTRO: case O_ANOTACIONES: case O_ANOTACION: case O_FORMULARIO: case O_EPIGRAFE:
 	case O_REFERENCIA: case O_INDICE: case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS: case O_COLUMNAS:
 	case O_CAPITAL: case O_NUM_TITULOS: case O_AUTOFORMATO: case O_GALERIA: case O_FMT_MARCO: case O_DIBUJAR:
-	case O_SINONIMOS: case O_GUIONES: case O_AUTOCORRECCION: case O_COMBINAR: case O_SOBRES: case O_PROTEGER:
+#ifndef OFI_HOY
+	case O_SINONIMOS:
+#endif
+	case O_GUIONES: case O_AUTOCORRECCION: case O_COMBINAR: case O_SOBRES: case O_PROTEGER:
 	case O_REVISIONES: case O_MACROS: case O_PERSONALIZAR: case O_SEL_COLUMNA: case O_AUTOFORMATO_TABLA:
 	case O_TEXTO_A_TABLA: case O_ORDENAR: case O_FORMULA: case O_DIVIDIR_TABLA: case O_ORGANIZAR:
 	case O_DIVIDIR_VENTANA: case O_BUSCAR_AYUDA: case O_INTRODUCCION: case O_EJEMPLOS: case O_SUGERENCIAS:
@@ -1299,6 +1310,9 @@ void pl_orden(int o)
 	case O_ORTOGRAFIA: dlg_ortografia(); break;
 	case O_IDIOMA: dlg_idioma(); break;
 	case O_CONTAR: dlg_contar(); break;
+#ifdef OFI_HOY
+	case O_SINONIMOS: dlg_sinonimos(); break;
+#endif
 	case O_OPCIONES: dlg_opciones(); break;
 	case O_TABLA: dlg_tabla(); break;
 	case O_FILA_ARRIBA: ed_fila(&P.e, 0); pl_cambio(); break;
@@ -1446,7 +1460,11 @@ static void tecla(const so_suceso *s)
 		return;
 	case SO_T_F1: pl_orden(O_CONTENIDO); return;
 	case SO_T_F5: pl_orden(O_IR_A); return;
+#ifdef OFI_HOY
+	case SO_T_F7: pl_orden(mayus ? O_SINONIMOS : O_ORTOGRAFIA); return;
+#else
 	case SO_T_F7: pl_orden(O_ORTOGRAFIA); return;
+#endif
 	case SO_T_F10: abre_menu(0); return;
 	case SO_T_F12: pl_orden(O_GUARDAR_COMO); return;
 	case SO_T_IZQUIERDA: mueve(ed_izquierda(e, e->cur, ctrl), mayus); return;
@@ -1563,6 +1581,9 @@ static void tecla(const so_suceso *s)
 		case 'Q': pl_orden(O_IZQ); break;
 		case 'O': pl_orden(O_MAS_GRANDE); break;	/* (Ctrl+O, Ctrl+W: más grande y más pequeña) */
 		case 'W': pl_orden(O_MAS_PEQUENA); break;
+#ifdef OFI_HOY
+		case 'M': pl_orden(O_FUENTES); break;	/* (como en Word en español) */
+#endif
 		}
 		return;
 	}
