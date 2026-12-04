@@ -1,4 +1,4 @@
-Hispa-8086 0.18
+Hispa-8086 0.19 (de pruebas)
 El sistema de la familia Hispa para los PC, XT y AT: 8086, 8088, V20,
 80186 y 286. Software libre (GPL-2.0 o posterior), hecho desde cero y
 en español.
@@ -8,5 +8,6 @@ duro: INSTALAR, que lo hace paso a paso (borra lo que haya en el disco).
 BASIC es el BASIC: como GW-BASIC, y con las órdenes también en español
 (IMPRIMIR, SI... ENTONCES). La línea que se escribe se corrige con las
 flechas, Inicio, Fin, Supr e Insert; las de antes vuelven con arriba y abajo.
+VELOCIDA dice el procesador, a cuántos MHz va y lo rápido que es.
 Aparte van el disquete de Oficina (PLUMA, textos; CUENTAS, hoja de
 cálculo) y el de Juegos (DERRIBO y MARCIANA; JUEGOS.TXT dice cómo).

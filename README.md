@@ -9,7 +9,7 @@ Cada sistema de la familia se llama por el **procesador mínimo** que necesita. 
 
 | | Para qué ordenadores | Estado | En este repositorio |
 |---|---|---|---|
-| **Hispa-8086** | 8086, 8088, V20, 80186 y 286 (PC, XT y AT) | 0.7.1, en marcha. Probado con las ROM originales del IBM PC, del XT y del AT | [`h8086/`](h8086/) · [plan](docs/8086/HISPA-8086.md) |
+| **Hispa-8086** | 8086, 8088, V20, 80186 y 286 (PC, XT y AT) | 0.19 (de pruebas), en marcha. Probado con las ROM originales del IBM PC, del XT y del AT | [`h8086/`](h8086/) · [plan](docs/8086/HISPA-8086.md) |
 | **Hispa-386** | 386, 486 y posteriores, con su escritorio **Hispa Ventanas** | 0.9 de pruebas, casi completo ([última versión](https://github.com/instcide-Es/hispados/releases)) | la raíz (lo que sigue en esta página) |
 | **Hispa-486** | Lo de mediados a finales de los 90: DirectX, navegador web, menú de inicio | Reservado, más adelante | [visión](docs/VISION.md) |
 | **Castel** | El lenguaje de programación de sistemas, en español, para escribir los próximos Hispa sin ensamblador | En diseño; ya tiene su primer compilador | [`castel/`](castel/) |
@@ -58,7 +58,7 @@ Hispa-DOS es la primera pieza de **Rescoldo**, la familia de programas libres en
 
 **Hispa-DOS es la familia de sistemas operativos** con DOS por debajo, uno para cada clase de ordenador, con el nombre del **procesador mínimo** que necesita:
 
-- **Hispa-8086** — 8086, 8088, V20, 80186 y 286: un núcleo de 16 bits propio, en marcha (versión 0.7.1, en [`h8086/`](h8086/); se desarrolla en la rama [`hispa-8086`](https://github.com/instcide-Es/hispados/tree/hispa-8086)). Ya arranca, maneja archivos y directorios en disquetes y disco duro, ejecuta .COM, .EXE y lotes, y pasa archivos por el puerto serie. Probado con las ROM originales del IBM PC, del XT y del AT.
+- **Hispa-8086** — 8086, 8088, V20, 80186 y 286: un núcleo de 16 bits propio, en marcha (versión 0.19, de pruebas, en [`h8086/`](h8086/); se desarrolla en la rama [`hispa-8086`](https://github.com/instcide-Es/hispados/tree/hispa-8086)). Ya arranca, maneja archivos y directorios en disquetes y disco duro, ejecuta .COM, .EXE y lotes, pasa archivos por el puerto serie y mide la velocidad del equipo (VELOCIDA: el procesador, sus MHz y cuánto más rápido es que un IBM PC-XT). Probado con las ROM originales del IBM PC, del XT y del AT.
 - **Hispa-386** — 386 o superior: **este repositorio** (rama `hispados-0.9`). Trae su escritorio con ventanas, **Hispa Ventanas**, con sus grupos de programas: Accesorios (Bloc de notas, Calculadora, Reloj, Sistema, Pintura, Terminal, Teclado), **Productividad** (Pluma, Cuentas y Facturas), Juegos (con los emuladores Hispa-Nes e Hispa-System) y Sonido.
 - **Hispa-486** — reservado, más adelante: lo de mediados a finales de los 90 (DirectX, navegador web, menú de inicio). El nombre definitivo será el del procesador mínimo con el que vaya bien de verdad.
 
@@ -376,7 +376,7 @@ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (GPL-2.0-or
 
 **Try it in your browser, no install needed: [hispados.es](https://hispados.es).**
 
-Hispa-DOS is a family of free operating systems in Spanish, part of the **Rescoldo** project, named after the minimum CPU they need: **Hispa-8086** (8086 to 286; version 0.7.1, in [`h8086/`](h8086/), tested with the original IBM PC, XT and AT ROMs), **Hispa-386** (this repository, 386 or better, with its desktop **Hispa Ventanas** and its own office suite in the «Productividad» group: Pluma word processor, Cuentas spreadsheet and Facturas invoicing) and, later, **Hispa-486** (reserved: DirectX, web browser, start menu). A new kernel without DOS will come after that, written in **Castel**, a Spanish systems programming language (in design; its first compiler is in [`castel/`](castel/)). Hispa-386 is a free operating system written from scratch that aims to be **compatible with MS-DOS 6.22** and **Windows 3.1**, with **drivers for current hardware**: video (VESA/VBE), mouse (PS/2, USB), audio (HDA/AC'97 with Sound Blaster compatibility) and TCP/IP networking, both for DOS and Windows 3.1.
+Hispa-DOS is a family of free operating systems in Spanish, part of the **Rescoldo** project, named after the minimum CPU they need: **Hispa-8086** (8086 to 286; version 0.19, in [`h8086/`](h8086/), tested with the original IBM PC, XT and AT ROMs), **Hispa-386** (this repository, 386 or better, with its desktop **Hispa Ventanas** and its own office suite in the «Productividad» group: Pluma word processor, Cuentas spreadsheet and Facturas invoicing) and, later, **Hispa-486** (reserved: DirectX, web browser, start menu). A new kernel without DOS will come after that, written in **Castel**, a Spanish systems programming language (in design; its first compiler is in [`castel/`](castel/)). Hispa-386 is a free operating system written from scratch that aims to be **compatible with MS-DOS 6.22** and **Windows 3.1**, with **drivers for current hardware**: video (VESA/VBE), mouse (PS/2, USB), audio (HDA/AC'97 with Sound Blaster compatibility) and TCP/IP networking, both for DOS and Windows 3.1.
 
 It contains no Microsoft code: everything is implemented from public documentation.
 

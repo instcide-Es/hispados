@@ -16,10 +16,10 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 
 ## Dónde estamos
 
-**Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
-Versión 0.18.
+**Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, diciembre de 2026).
+Versión 0.19 (de pruebas).
 
-**Lo nuevo tras la 0.18** (todavía sin versión): **VELOCIDA** entra en el
+**Lo nuevo en la 0.19** (de pruebas), para quien lo usa: **VELOCIDA** entra en el
 disco (estaba hecha desde el 30/11 en la rama `8086-velocidad`): el
 procesador, el coprocesador, los MHz medidos y las pruebas comparadas con un
 IBM PC-XT (ver [VELOCIDAD.md](VELOCIDAD.md)). Los MHz, ahora exactos también en
