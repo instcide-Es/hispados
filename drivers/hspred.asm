@@ -233,6 +233,7 @@ pkt_vec     db 0
 irq_vec     db 0
 pic_was     db 0                    ; 1: el IRQ estaba enmascarado al cargar
 e_io        db 0                    ; e1000: por los puertos (IOADDR/IODATA)
+e1_parada   db 0                    ; (auditoría 02/12/2026) en V86 sin «irreal»: no se tocan sus registros
 iob         dw 0                    ; puertos de la tarjeta
 mmio        dd 0                    ; e1000: registros en memoria
 pci_bdf     dw 0
@@ -1468,19 +1469,26 @@ e1_rd:
         cmp byte [cs:e_io], 0
         je .m
         push dx
-        movzx eax, dx
+        pushf
+        cli                         ; (auditoría 02/12/2026) IOADDR e IODATA, sin
+        movzx eax, dx               ; que la interrupción de la tarjeta se meta en medio
         mov dx, [cs:iob]
         out dx, eax
         add dx, 4
         in eax, dx
+        popf
         pop dx
         ret
 .m:
+        xor eax, eax
+        cmp byte [cs:e1_parada], 0  ; (auditoría 02/12/2026) en V86, sin FS plano
+        jne .r
         push ebx
         movzx ebx, dx
         add ebx, [cs:mmio]
         mov eax, [fs:ebx]
         pop ebx
+.r:
         ret
 
 ; DX = registro, EAX = valor
@@ -1488,6 +1496,8 @@ e1_wr:
         cmp byte [cs:e_io], 0
         je .m
         push dx
+        pushf
+        cli                         ; (auditoría 02/12/2026) la pareja, entera
         push eax
         movzx eax, dx
         mov dx, [cs:iob]
@@ -1495,14 +1505,18 @@ e1_wr:
         add dx, 4
         pop eax
         out dx, eax                 ; IODATA
+        popf
         pop dx
         ret
 .m:
+        cmp byte [cs:e1_parada], 0  ; (auditoría 02/12/2026) en V86, nada
+        jne .r
         push ebx
         movzx ebx, dx
         add ebx, [cs:mmio]
         mov [fs:ebx], eax
         pop ebx
+.r:
         ret
 
 ; FS = segmento plano de 4 GB (modo «irreal»; solo en modo real) y A20
@@ -1515,6 +1529,15 @@ e1_flat:
         push bx
         pushf
         cli
+        ; (auditoría 02/12/2026, MEDIO) si después se ha cargado un monitor
+        ; (HSPEMM: modo V86), no se puede pasar a «irreal» (LGDT y CR0 saltan
+        ; al monitor): la tarjeta queda parada (e1_rd y e1_wr no tocan nada)
+        smsw ax
+        test al, 1
+        jz .real
+        mov byte [cs:e1_parada], 1
+        jmp .fuera
+.real:
         lgdt [cs:gdtr]
         mov eax, cr0
         or al, 1
@@ -1549,6 +1572,7 @@ e1_flat:
 .open:
         pop es
         pop ds
+.fuera:
         popf
         pop bx
         pop eax
