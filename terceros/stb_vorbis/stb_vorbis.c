@@ -755,8 +755,8 @@ typedef struct
    uint16 coupling_steps;
    MappingChannel *chan;
    uint8  submaps;
-   uint8  submap_floor[15]; // varies
-   uint8  submap_residue[15]; // varies
+   uint8  submap_floor[16]; // varies   /* [HISPA] (GHSL-2023-168, CVE-2023-45678) submaps llega a 16 */
+   uint8  submap_residue[16]; // varies
 } Mapping;
 
 typedef struct
@@ -949,6 +949,7 @@ static void *make_block_array(void *mem, int count, int size)
 
 static void *setup_malloc(vorb *f, int sz)
 {
+   if (sz < 0 || sz > 0x7FFFFFF0) return NULL;   /* [HISPA] (GHSL-2023-166, CVE-2023-45676) sin dar la vuelta */
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
@@ -968,6 +969,7 @@ static void setup_free(vorb *f, void *p)
 
 static void *setup_temp_malloc(vorb *f, int sz)
 {
+   if (sz < 0 || sz > 0x7FFFFFF0) return NULL;   /* [HISPA] (GHSL-2023-166) */
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
@@ -1753,7 +1755,7 @@ static int codebook_decode_scalar(vorb *f, Codebook *c)
 
 #define DECODE(var,f,c)                                       \
    DECODE_RAW(var,f,c)                                        \
-   if (c->sparse) var = c->sorted_values[var];
+   if (c->sparse && var >= 0) var = c->sorted_values[var];   /* [HISPA] (GHSL-2023-172, CVE-2023-45682) var < 0: EOP */
 
 #ifndef STB_VORBIS_DIVIDES_IN_CODEBOOK
   #define DECODE_VQ(var,f,c)   DECODE_RAW(var,f,c)
@@ -3650,6 +3652,7 @@ static int start_decoder(vorb *f)
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
    //file vendor
    len = get32_packet(f);
+   if (len < 0 || len > 0x00FFFFFF)                 return error(f, VORBIS_invalid_setup);   /* [HISPA] (GHSL-2023-165/167, CVE-2023-45675/45677) */
    f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
    if (f->vendor == NULL)                           return error(f, VORBIS_outofmem);
    for(i=0; i < len; ++i) {
@@ -3659,14 +3662,18 @@ static int start_decoder(vorb *f)
    //user comments
    f->comment_list_length = get32_packet(f);
    f->comment_list = NULL;
+   /* [HISPA] (GHSL-2023-171, CVE-2023-45681) sizeof(char*) * N no da la vuelta */
+   if (f->comment_list_length < 0 || f->comment_list_length > 0x00FFFFFF) { f->comment_list_length = 0; return error(f, VORBIS_invalid_setup); }
    if (f->comment_list_length > 0)
    {
       f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
-      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+      if (f->comment_list == NULL)                  { f->comment_list_length = 0; return error(f, VORBIS_outofmem); }   /* [HISPA] (GHSL-2023-170) */
+      memset(f->comment_list, 0, sizeof(char*) * f->comment_list_length);   /* [HISPA] (GHSL-2023-169, CVE-2023-45679) sin punteros sin valor */
    }
 
    for(i=0; i < f->comment_list_length; ++i) {
       len = get32_packet(f);
+      if (len < 0 || len > 0x00FFFFFF)              return error(f, VORBIS_invalid_setup);   /* [HISPA] (GHSL-2023-165/167) */
       f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
       if (f->comment_list[i] == NULL)               return error(f, VORBIS_outofmem);
 
@@ -4210,7 +4217,7 @@ static void vorbis_deinit(stb_vorbis *p)
    int i,j;
 
    setup_free(p, p->vendor);
-   for (i=0; i < p->comment_list_length; ++i) {
+   for (i=0; p->comment_list && i < p->comment_list_length; ++i) {   /* [HISPA] (GHSL-2023-170, CVE-2023-45680) */
       setup_free(p, p->comment_list[i]);
    }
    setup_free(p, p->comment_list);
