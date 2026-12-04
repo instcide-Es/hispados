@@ -147,5 +147,33 @@ if grep -q "^pluma: índice: 3 títulos" "$T/p7.txt" && [ "$(head -1 <<< "$TX")"
    && grep -qP '^Las cuotas de los socios\t2$' <<< "$TX" && grep -qP '^Las actividades\t3$' <<< "$TX" && [ -z "$(asan "$T/p7.txt")" ]; then
   ok "Pluma: el índice de informe.docx (3 títulos de nivel 1 y 2 en 3 páginas): «Las cuentas del año ..... 1», «Las cuotas de los socios ..... 2» (con sangría), «Las actividades ..... 3»; guardado en .DOCX"
 else ko "Pluma: el índice: $(grep -E 'índice|aviso' "$T/p7.txt" | head -3 | paste -sd '|'); texto «$(head -4 <<< "$TX" | paste -sd '|')»$(asan "$T/p7.txt")"; fi
+# ---- 8. el índice al día al guardar (un salto de página antes de «Las actividades») ----
+printf 'tecla ctrl-fin\ntecla arriba\ntecla inicio\ntecla ctrl-r\ntecla ctrl-g\n' > "$T/g8.txt"
+OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g8.txt OFI_VENTANA=1280x800 "$P" "C:/DOCUMENT/informe.docx" > "$T/p8.txt" 2>&1
+TX=$("$P" --texto "C:/DOCUMENT/informe.docx" 2>&1 | tr -d '\r')
+if grep -q "^pluma: índice al día" "$T/p8.txt" && grep -qP '^Las actividades\t4$' <<< "$TX" && grep -qP '^Las cuotas de los socios\t2$' <<< "$TX" && [ -z "$(asan "$T/p8.txt")" ]; then
+  ok "Pluma: el índice se pone al día solo al guardar (un salto de página: «Las actividades ..... 4»); y se vuelve a leer del .DOCX como índice"
+else ko "Pluma: el índice no se pone al día: $(grep -E 'índice' "$T/p8.txt" | head -3 | paste -sd '|'); «$(head -4 <<< "$TX" | paste -sd '|')»$(asan "$T/p8.txt")"; fi
+# ---- 9. las notas al pie: su texto abajo de la página (y en el .DOCX) ----
+cp "$T/ej/informe.docx" "C:/DOCUMENT/nota.docx"
+printf 'escribe Según el acta del 3 de noviembre (l·l, ñ, €).\ntecla ret\ncaptura nota\ntecla ctrl-g\n' > "$T/g9.txt"
+OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g9.txt OFI_CAPTURAS=$T/cap OFI_VENTANA=1280x800 "$P" --nota "C:/DOCUMENT/nota.docx" > "$T/p9.txt" 2>&1
+"$P" --convierte "C:/DOCUMENT/nota.docx" "C:/DOCUMENT/nota.pdf" > "$T/p9b.txt" 2>&1
+L1=$(pdftotext -f 1 -l 1 -layout "C:/DOCUMENT/nota.pdf" - 2> /dev/null | grep -v '^\s*$' | tail -1)
+if grep -q "^pluma: nota al pie 1: «Según el acta" "$T/p9.txt" && grep -q "^1 *Según el acta del 3 de noviembre (l·l, ñ, €)." <<< "$L1" \
+   && unzip -p "C:/DOCUMENT/nota.docx" word/footnotes.xml 2> /dev/null | grep -q "acta del 3 de noviembre" && [ -z "$(asan "$T/p9.txt")$(asan "$T/p9b.txt")" ]; then
+  ok "Pluma: la nota al pie (su texto en el cuadro «Nota al pie 1»), abajo de la página 1 en el PDF («$L1») y en word/footnotes.xml"
+else ko "Pluma: la nota al pie: $(grep -E 'nota' "$T/p9.txt" | head -2 | paste -sd '|'); última línea de la página 1: «$L1»$(asan "$T/p9.txt")$(asan "$T/p9b.txt")"; fi
+# ---- 10. la letra de hoy: un documento y un libro nuevos, en Calibri 11 (con Carlito) ----
+printf 'escribe Carta nueva.\ntecla ctrl-g\nescribe nueva\ntecla ret\n' > "$T/g10.txt"
+rm -f "C:/DOCUMENT/nueva.PLU"
+OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g10.txt OFI_VENTANA=1280x800 "$P" > "$T/p10.txt" 2>&1
+"$P" --convierte "C:/DOCUMENT/nueva.PLU" "C:/DOCUMENT/nueva.docx" > /dev/null 2>&1
+printf 'a;b\n1;=A2*2\n' > "C:/DOCUMENT/nuevo.csv"
+"$C" --convierte "C:/DOCUMENT/nuevo.csv" "C:/DOCUMENT/nuevo.xlsx" > /dev/null 2>&1
+if unzip -p "C:/DOCUMENT/nueva.docx" word/document.xml word/styles.xml 2> /dev/null | grep -q 'w:ascii="Calibri"' \
+   && unzip -p "C:/DOCUMENT/nuevo.xlsx" xl/styles.xml 2> /dev/null | grep -q '<sz val="11"/><name val="Calibri"/>'; then
+  ok "la letra de hoy: el documento nuevo de Pluma y el libro nuevo de Cuentas, en Calibri 11 (se ven con Carlito; Word y Excel, con la suya)"
+else ko "la letra de hoy: $(unzip -p "C:/DOCUMENT/nuevo.xlsx" xl/styles.xml 2> /dev/null | grep -o '<font>.\{0,60\}' | head -1)"; fi
 echo "== letras y oficina: $nok bien, $fail mal"
 [ $fail = 0 ]

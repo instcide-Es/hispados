@@ -33,6 +33,7 @@ python3 -I "$AQUI/../nucleo32/oficina/ejemplos64/haz_ejemplos.py" "$W/ej" > /dev
 truncate -s 48M "$W/fat.img" && mkfs.fat -F 32 -n DATOS "$W/fat.img" > /dev/null && mmd -i "$W/fat.img" ::/DOCUMENT
 mcopy -i "$W/fat.img" "$W/ej/carta.docx" ::/DOCUMENT/carta.docx
 mcopy -i "$W/fat.img" "$W/ej/cuotas.xlsx" ::/DOCUMENT/cuotas.xlsx
+mcopy -i "$W/fat.img" "$W/ej/informe.docx" ::/DOCUMENT/informe.docx
 KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 nb=0; nm=0
 foto() {   # TAMAÑO PROGRAMA ARGUMENTOS NOMBRE [TECLAS]: arranca, espera «prog: lista», las teclas y el pantallazo
@@ -69,6 +70,11 @@ for t in $TAMS; do
   foto "$t" PLUMA "=--sinonimos=/sata1/DOCUMENT/carta.docx" "pluma-sinonimos-$t"
   foto "$t" CUENTAS "=/sata1/DOCUMENT/cuotas.xlsx" "cuentas-cuotas-$t"
   foto "$t" PLUMA "=--oscuro=/sata1/DOCUMENT/carta.docx" "pluma-oscuro-$t"
+  # (2.ª parte) un documento nuevo (Calibri 11, con Carlito), una nota al pie
+  # y el índice puesto
+  foto "$t" PLUMA "" "pluma-nueva-$t" "Querida socia: la asamblea es el martes 15 a las 18:30. ¿Vendrás?"
+  foto "$t" PLUMA "=--nota=/sata1/DOCUMENT/informe.docx" "pluma-nota-$t" "Según el acta del 3 de noviembre.{intro}"
+  foto "$t" PLUMA "=--indice=/sata1/DOCUMENT/informe.docx" "pluma-indice-$t"
 done
 echo "capturas: $nb bien, $nm mal"
 rm -rf "$W"

@@ -168,6 +168,8 @@ static const u32 resaltes_v[] = { SIN_COLOR, 0xFFF176, 0xC5E1A5, 0x80DEEA, 0xF8B
 #define H_LETRA_MENOS 0x5003
 #define H_PDF 0x5004			/* el PDF al lado del documento, sin preguntar */
 #define H_ORTO 0x5005			/* revisar al escribir, sí o no */
+#define H_INDICE 0x5006			/* poner el índice al día */
+#define H_BORRADOR 0x5007		/* la vista de borrador */
 #define H_MENU 0x5100			/* + el número del menú de siempre */
 #define ETIQ_FUERA 0x500		/* el menú de «»» */
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
@@ -226,8 +228,9 @@ static ui_boton c_anadir[] = {
 	B(O_FECHA, UB_BOTON, IC_NADA, "La fecha y la hora de hoy", "Fecha"),
 	B(O_CAMPO, UB_BOTON, IC_NADA, "El número de página, el total de páginas...", "Campo"),
 	B(O_ENC_PIE, UB_BOTON, IC_NADA, "El encabezado y el pie de cada página", "Encabezado y pie"),
-	B(O_INDICE, UB_BOTON, IC_NADA, "El índice: los títulos de después del cursor con su página", "Índice"),
-	B(O_NOTA, UB_BOTON, IC_NADA, "Una nota al pie aquí (con el cursor detrás de una: cambiar su texto)", "Nota al pie"),
+	B(O_INDICE, UB_BOTON, IC_NUMEROS, "El índice: los títulos de después del cursor con su página", "Índice"),
+	B(H_INDICE, UB_BOTON, IC_RECUPERAR, "Poner el índice al día (también se hace solo al guardar, imprimir y pasar a PDF)", "Actualizar índice"),
+	B(O_NOTA, UB_BOTON, IC_SUPERINDICE, "Una nota al pie aquí (con el cursor detrás de una: cambiar su texto)", "Nota al pie"),
 	B(O_INS_ARCHIVO, UB_BOTON, IC_NADA, "Lo de otro documento, aquí", "Otro documento"),
 	S,
 	M(3, "Insertar"),
@@ -253,7 +256,7 @@ static ui_boton c_revisar[] = {
 	B(H_ORTO, UB_CONMUTA, IC_NADA, "Subrayar las faltas mientras se escribe (encendido: con la raya)", "Al escribir"),
 	B(O_IDIOMA, UB_BOTON, IC_NADA, "El idioma del texto (para el corrector)", "Idioma"),
 	B(O_CONTAR, UB_BOTON, IC_NADA, "Contar las palabras, las letras y los párrafos", "Contar"),
-	B(O_SINONIMOS, UB_BOTON, IC_NADA, "Palabras que quieren decir lo mismo que la del cursor (Mayús+F7)", "Sinónimos"),
+	B(O_SINONIMOS, UB_BOTON, IC_COMENTARIO, "Palabras que quieren decir lo mismo que la del cursor (Mayús+F7)", "Sinónimos"),
 	S,
 	B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar (Ctrl+B)", "Buscar"),
 	B(O_REEMPLAZAR, UB_BOTON, IC_NADA, "Buscar y cambiar por otra cosa (Ctrl+L)", "Reemplazar"),
@@ -1110,6 +1113,98 @@ static void pl_indice(void)
 }
 #endif
 
+#ifdef OFI_HOY
+/* [Oficina 64] el índice puesto con pl_indice: «Índice» y detrás los
+ * párrafos con una tabulación a la derecha con puntos; su primer párrafo y
+ * el de después; 0 si no hay */
+static int indice_donde(u32 *a, u32 *b)
+{
+	documento *d = P.d;
+	u32 i, j;
+
+	for (i = 0; i + 1 < d->n_par; i++) {
+		const parrafo *p = &d->par[i];
+
+		if (p->n != 6 || p->t[0] != 0xCD || p->t[1] != 'n' || p->t[5] != 'e' || p->p.tabla)
+			continue;
+		for (j = i + 1; j < d->n_par && d->par[j].p.n_tabs == 1 && d->par[j].p.tabs[0].relleno == '.' && d->par[j].p.tabs[0].tipo == TAB_DER; j++)
+			;
+		if (j > i + 1) {
+			*a = i;
+			*b = j;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int indice_donde_hay(void)
+{
+	u32 a, b;
+
+	return indice_donde(&a, &b);
+}
+
+/* ¿dice el índice lo que hay? (los títulos de detrás, sus páginas) */
+static int indice_al_dia(u32 a, u32 b)
+{
+	documento *d = P.d;
+	u32 i, k = a + 1;
+
+	maq_documento(d);
+	for (i = b; i < d->n_par; i++) {
+		const parrafo *p = &d->par[i], *q;
+		u32 pg = 0, trz, t;
+		char num[16];
+
+		if (!(p->p.nivel_titulo >= 1 && p->p.nivel_titulo <= 3 && !p->p.tabla && p->n))
+			continue;
+		if (k >= b)
+			return 0;
+		q = &d->par[k++];
+		if (q->n < p->n + 2)
+			return 0;
+		for (t = 0; t < p->n; t++)
+			if (q->t[t] != (p->t[t] < 32 ? ' ' : p->t[t]))
+				return 0;
+		if (q->t[p->n] != '\t' || maq_donde(d, i, 0, &pg, &trz) < 0)
+			return 0;
+		fmt(num, sizeof num, "%u", pg + 1);
+		for (t = 0; num[t]; t++)
+			if (p->n + 1 + t >= q->n || q->t[p->n + 1 + t] != (u8)num[t])
+				return 0;
+		if (p->n + 1 + t != q->n)
+			return 0;
+	}
+	return k == b;
+}
+
+/* pone el índice al día (Actualizar el índice; y al guardar, al imprimir y
+ * al pasar a PDF): 1 si ha cambiado */
+static int pl_indice_actualiza(int callado)
+{
+	u32 a, b;
+	pos x, y;
+
+	if (!indice_donde(&a, &b))
+		return 0;
+	if (indice_al_dia(a, b)) {
+		if (!callado)
+			pl_aviso("El índice ya está al día");
+		return 0;
+	}
+	x.p = a;
+	x.o = 0;
+	y.p = b;
+	y.o = 0;
+	ed_elige(&P.e, x, y);
+	ed_borra_eleccion(&P.e);
+	pl_indice();
+	dice("pluma: índice al día");
+	return 1;
+}
+#endif
+
 void pl_cambio(void)
 {
 	P.vi.sigue = 1;
@@ -1335,14 +1430,30 @@ void pl_orden(int o)
 		break;
 	case O_GUARDAR:
 	case O_GUARDAR_TODO:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
 		if (!P.ruta[0] || P.formato == FMT_TXT || P.formato == FMT_NADA)
 			dlg_abrir(1, 0);
 		else
 			pl_guarda(P.ruta, P.formato);
 		break;
-	case O_GUARDAR_COMO: dlg_abrir(1, 0); break;
-	case O_EXPORTAR_PDF: dlg_abrir(1, 1); break;
+	case O_GUARDAR_COMO:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
+		dlg_abrir(1, 0);
+		break;
+	case O_EXPORTAR_PDF:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
+		dlg_abrir(1, 1);
+		break;
 	case O_IMPRIMIR:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
 #ifdef OFI_HISPA64
 		dlg_imprimir();		/* [Hispa-64, etapa 11 a] por IPP o a PDF */
 #else
@@ -2170,6 +2281,10 @@ static void orden_hoy(int id, int x, int y)
 		P.todo = 1;
 		break;
 	}
+	case H_INDICE:
+		if (!pl_indice_actualiza(0) && !indice_donde_hay())
+			pl_aviso("No hay índice: Añadir > Índice lo pone");
+		break;
 	case H_ORTO:
 		P.orto_al_escribir = !P.orto_al_escribir;
 		P.vi.faltas = pl_orto_hay() && P.orto_al_escribir ? pl_orto_faltas : NULL;
@@ -2177,6 +2292,7 @@ static void orden_hoy(int id, int x, int y)
 		pl_aviso(P.orto_al_escribir ? "Se subrayan las faltas al escribir" : "Sin subrayar las faltas");
 		break;
 	case H_PDF:
+		pl_indice_actualiza(1);
 		if (!P.ruta[0]) {
 			/* (sin nombre todavía: el cuadro de exportar) */
 			pl_orden(O_EXPORTAR_PDF);
@@ -2598,8 +2714,10 @@ int pluma_ventana(const char *archivo)
 		dlg_fuente();
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "sinonimos"))
 		dlg_sinonimos();
-	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "indice"))
-		pl_indice();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "indice")) {
+		if (!pl_indice_actualiza(0) && !indice_donde_hay())
+			pl_indice();
+	}
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "nota")) {
 		/* (una nota al pie al final del primer párrafo) */
 		pos f;
