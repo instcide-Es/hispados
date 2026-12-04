@@ -11674,3 +11674,53 @@ normal y negrita, Liberation Mono, Carlito y Caladea; sin SINONIM.DAT,
   omisión de los documentos nuevos (hoy, la DejaVu Serif de siempre: Carlito
   o Liberation Serif la dejarían como la de Word o LibreOffice; cambia los
   pantallazos de la etapa 8).
+
+## 61. La oficina de hoy, 3.ª tanda (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de la sección 60, por el orden que pidió el coordinador:
+
+- **La letra de los documentos nuevos: Calibri 11.** Con `OFI_HOY` y Carlito
+  en las letras del sistema (`letras_de_hoy()`), el Normal y los demás
+  estilos de Pluma (`doc.c`) y la letra de Cuentas (`CU_FAMILIA`, `CU_TAM`)
+  son «Calibri» a 11 puntos (los títulos, en Calibri con sus tamaños): se
+  ven con Carlito, que mide lo mismo, y se guardan como Calibri, que es lo
+  que esperan Word, Excel y LibreOffice (que la ve con su Carlito). Sin las
+  letras del sistema (Hispa-Pentium, las pruebas sin `OFI_LETRAS`), lo de
+  siempre. En Hispa-64 (QEMU, 1280 × 800), lo que mira la etapa 8 sigue
+  dentro de lo suyo: la primera línea escrita da 995 puntos oscuros (pide
+  más de 400), la página 387.889 blancos (más de 150.000) y las cifras de
+  Cuentas 1.185 (más de 60): **no hay que cambiar la etapa 8**.
+- **Pluma, las notas al pie de verdad.** `maqueta.c` les hace sitio abajo de
+  la página de su llamada (`notas_linea`, `apunta_notas`; la línea que no
+  cabe con sus notas pasa a la otra página) y `pinta_pag.c` las pinta, con
+  una raya corta encima y su número, igual en la pantalla que en el PDF.
+  Añadir > Nota al pie pone la llamada y abre «Nota al pie N» para escribir
+  su texto; con el cursor detrás de una llamada, cambia su texto. Ya se
+  leían y guardaban en .DOCX y .ODT.
+- **Pluma, el índice al día**: «Actualizar índice» (Añadir) y solo, al
+  guardar, imprimir y pasar a PDF (si los títulos o sus páginas han
+  cambiado: si no, no toca el documento). Se reconoce el índice por
+  «Índice» y los párrafos con la tabulación derecha con puntos, también al
+  abrir el .DOCX otra vez.
+- **Iconos** en los botones nuevos de la cinta: Índice, Actualizar índice,
+  Nota al pie y Sinónimos (de los que ya había: lista numerada, flecha de
+  recuperar, superíndice, bocadillo).
+- **Cuentas, el gráfico de áreas** («Áreas» en el cuadro del gráfico y en
+  `--guion`: `grafico areas A1:C5`): cada serie con su color **y su trama**
+  (Carlos es daltónico), la primera detrás, como Excel.
+- **Las letras del sistema en Pintura**: sale de `oficina/comun/letras.c`
+  con `OFI_HOY`, así que la herramienta de texto las tiene (comprobado en el
+  anfitrión: «pintura: letras: 60 de LETRAS.TAR y LETRAS2.TAR (20
+  familias)»). El Navegador (Ladybird), no: tiene su propio sistema de
+  letras; meterlas es otra tanda.
+
+Las pruebas: `oficina/pruebas_letras.sh`, **19 bien, 0 mal** (con el índice
+al día al guardar, la nota al pie abajo de la página 1 en el PDF y en
+`word/footnotes.xml`, Calibri 11 en un documento y un libro nuevos, y el
+gráfico de áreas); `capturas_letras.sh`, también un documento nuevo, una
+nota y el índice, a 1280 × 800 y 1920 × 1080.
+
+Lo que queda: las columnas de Pluma (2 y 3, con raya), los estilos de
+carácter con nombre, la vista de borrador; en Cuentas, FILTRAR, ORDENAR y
+UNICOS con matrices que se desbordan, los gráficos combinados y guardar y
+leer los gráficos en .XLSX y .ODS; las letras en el Navegador.
