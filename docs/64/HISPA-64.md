@@ -11709,8 +11709,8 @@ VeriFactu ni TicketBAI.
   `capturas_oficina64.sh`): los cuatro desde la orden `VENTANAS PROGRAMA=ARCHIVO`
   con los archivos en un disco FAT32 (la asamblea en .HPRE, la muestra .PPTX
   de LibreOffice, el cartel y el tríptico en .HPUB, la base de socios y el
-  libro de facturas), en claro y en oscuro: **10 bien y 0 mal a 1280 × 800**
-  y a 1920 × 1080 (abajo). Hechos con musl en el PC de Albinyana (los
+  libro de facturas), en claro y en oscuro: **10 bien y 0 mal a 1280 × 800
+  y otros 10 bien y 0 mal a 1920 × 1080**. Hechos con musl en el PC de Albinyana (los
   programas de `hazlos.sh`) y la imagen y los QEMU en el servidor, con
   `nice`: en el PC, la imagen hecha allí no pasaba de GRUB (sin ninguna
   línea del núcleo por el puerto serie; queda por mirar por qué) y se usó la
