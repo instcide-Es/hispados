@@ -137,17 +137,35 @@ def mira_pdf(d):
         return "MAL: %s" % e
     if páginas == 0:
         return "MAL: sin páginas"
-    # el texto: las cadenas de los contenidos, con todos los ToUnicode juntos
+    # el texto: las cadenas de los contenidos, cada una con el ToUnicode de
+    # su letra («/F0 9 Tf»: el nombre de los recursos, su /Font y su
+    # /ToUnicode). [0.16] Con dos letras en el PDF (Carlito en las celdas,
+    # DejaVu en la cabecera) juntar todos los mapas cambiaba unas letras por
+    # otras («cRUEBA»); si no se sabe de qué letra es, todos juntos, como antes
     todo = {}
     ancho = 2
     for m_, a in mapas.values():
         todo.update(m_)
         ancho = a
+    de_letra = {}		# nombre de recurso («F0») -> el mapa de su ToUnicode
+    for n, (pos, cuerpo) in objs.items():
+        for nombre, num in re.findall(rb"/(\w+)\s+(\d+)\s+0\s+R", cuerpo):
+            f = objs.get(int(num))
+            if not f:
+                continue
+            tu = re.search(rb"/ToUnicode\s+(\d+)\s+0\s+R", f[1])
+            if tu and b"/Font" in f[1] and int(tu.group(1)) in mapas:
+                de_letra[nombre] = mapas[int(tu.group(1))][0]
     for c in contenidos:
-        for h in re.findall(rb"<([0-9A-Fa-f]+)>", c):
+        actual = todo
+        for t in re.finditer(rb"/(\w+)\s+[\d.]+\s+Tf|<([0-9A-Fa-f]+)>", c):
+            if t.group(1) is not None:
+                actual = de_letra.get(t.group(1), todo)
+                continue
+            h = t.group(2)
             b = bytes.fromhex(h.decode()) if len(h) % 2 == 0 else b""
             for i in range(0, len(b) - ancho + 1, ancho):
-                textos.append(todo.get(int.from_bytes(b[i:i + ancho], "big"), ""))
+                textos.append(actual.get(int.from_bytes(b[i:i + ancho], "big"), ""))
         textos.append(" ")
     texto = re.sub(r"\s+", " ", "".join(textos)).strip()
     r = "PDF bien: %d página%s" % (páginas, "" if páginas == 1 else "s")
