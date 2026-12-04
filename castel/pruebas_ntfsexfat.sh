@@ -154,9 +154,14 @@ ord_ne "copy $o_peq $LX:\\Carpeta-ñandú\\Pequeño-con-acento.txt"; ord_ne "ech
 ord_ne "ren $LX:\\mezcla.txt Mezcla-renombrada.txt"; ord_ne "del $LX:\\Fotos\\borrar.txt"
 [ $hay_ntfs = 1 ] && ord_ne "copy d:\\María.txt c:\\x.txt"
 ord_ne "md $LX:\\muchos2"
+# (auditoría 02/12/2026) una carpeta, no dentro de una suya, aunque se escriba
+# de otra forma («\.\»): antes se colaba y \bucle y su árbol quedaban sin padre
+ord_ne "md $LX:\\bucle"; ord_ne "md $LX:\\bucle\\hijo"; ord_ne "ren $LX:\\bucle $LX:\\.\\bucle\\hijo\\x"; ord_ne "dir $LX:\\bucle"
 ord_ne "copy $LX:\\muchos\\*.txt $LX:\\muchos2" 600; ord_ne "dir $LX:\\"
 ESCRIBE=1 SATA=$X/q.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${ORD[@]}" salir disco apagar > $X/q.sal 2>&1
 S=$X/q.sal                      # (probar.sh ya lo da en UTF-8)
+mira "(auditoría 02/12/2026) exFAT: una carpeta no se mueve dentro de una suya (con «\\.\\» delante tampoco), y sigue donde estaba" \
+  "^No puedo llamar .*bucle.*x a .*bucle: " "HIJO"
 if [ $hay_ntfs = 1 ]; then
   mira "QEMU, un disco SATA con una partición NTFS y otra exFAT de 6 GB: las dos se montan solas, con su letra (C: y D:), y se dice lo que son" \
     "^disco 0: QEMU HARDDISK, [0-9]* MB, NTFS, exFAT (SATA)\.$" "^unidades: C: (disco 0, SATA, NTFS) D: (disco 0, SATA, exFAT) M: (en memoria)"

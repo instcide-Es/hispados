@@ -726,6 +726,11 @@ módulo Exfat
 
     ; recorre la ruta hasta la carpeta de su último trozo: d, la carpeta;
     ; nombre y n, el último trozo (n = 0: la ruta es la raíz). Da 0 o un error.
+    ; (auditoría 02/12/2026) para renombrar: si camina pasa por la carpeta de
+    ; ese cluster (la que se mueve), vigila_visto
+    variable vigila_cl: nat32
+    variable vigila_visto: bool
+
     función camina(v: nat32, ruta: puntero a byte, ref d: Dir, ref nombre: puntero a byte, ref n: nat32): nat32
         variable p: puntero a byte
         variable k, vueltas: nat32
@@ -759,6 +764,7 @@ módulo Exfat
                 si set_atr() yb CARPETA = 0 entonces devolver NO_CARPETA fin
                 entra(v, d, hijo)
                 copiar_memoria(puntero(dirección(d)), puntero(dirección(hijo)), tamaño(Dir))
+                si vigila_cl <> 0 y d.primero = vigila_cl entonces vigila_visto := cierto fin
                 p := p + k
             fin
         fin
@@ -1888,11 +1894,18 @@ módulo Exfat
         viejo_n := h_n
         pos := h_pos
         copiar_memoria(dirección(viejo[0]), dirección(h_set[0]), viejo_n * 32)
+        ; (auditoría 02/12/2026, MEDIO) una carpeta, no dentro de sí misma ni de
+        ; una suya: se mira por los clusters de cada carpeta del camino nuevo
+        ; (antes, por el texto: con «\.\A\B\X», el nombre corto o «_» se
+        ; colaba, y A y su árbol quedaban sin padre)
+        vigila_visto := falso
+        si viejo[4] yb CARPETA <> 0 entonces vigila_cl := p32(dirección(viejo[32 + 20])) sino vigila_cl := 0 fin
         r := camina(v, nueva, d2, nombre2, n2)
+        vigila_cl := 0
         si r <> 0 entonces devolver r fin
         si n2 = 0 entonces devolver YA_EXISTE fin
         ; una carpeta, no dentro de sí misma
-        si viejo[4] yb CARPETA <> 0 y (d2.primero = p32(dirección(viejo[32 + 20])) o dentro_de(nueva, vieja)) entonces devolver NOMBRE_MALO fin
+        si viejo[4] yb CARPETA <> 0 y (d2.primero = p32(dirección(viejo[32 + 20])) o vigila_visto o dentro_de(nueva, vieja)) entonces devolver NOMBRE_MALO fin
         misma := d.primero = d2.primero
         si busca_en(v, d2, nombre2, n2, 2 + (n2 + 14) div 15) entonces
             ; ya hay algo con ese nombre: vale solo si es el mismo (cambiarle las mayúsculas)
