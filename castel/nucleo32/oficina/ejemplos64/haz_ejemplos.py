@@ -300,11 +300,38 @@ def odt():
                                           ('content.xml', contenido), ('styles.xml', estilos)])
 
 
+def informe():
+    """informe.docx: tres títulos (dos de nivel 1 y uno de nivel 2) en tres páginas, para el índice"""
+    W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    def tit(t, n):
+        return '<w:p><w:pPr><w:pStyle w:val="Ttulo%d"/></w:pPr><w:r><w:t>%s</w:t></w:r></w:p>' % (n, escape(t))
+    def par(t):
+        return '<w:p><w:r><w:t>%s</w:t></w:r></w:p>' % escape(t)
+    salto = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
+    cuerpo = (par("Informe de la junta, diciembre de 2026.") + tit("Las cuentas del año", 1) + par("Las cuotas y la caja.") + salto +
+              tit("Las cuotas de los socios", 2) + par("Lo cobrado por barrios.") + salto + tit("Las actividades", 1) + par("Las excursiones y el bingo."))
+    doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document %s><w:body>%s<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1417" w:bottom="1134" w:left="1417"/></w:sectPr></w:body></w:document>' % (W, cuerpo)
+    estilos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles %s><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
+               '<w:style w:type="paragraph" w:styleId="Ttulo1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>'
+               '<w:style w:type="paragraph" w:styleId="Ttulo2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style></w:styles>') % W
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
+    tipos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+             '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+             '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>')
+    rel = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+           '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip_(os.path.join(SAL, 'informe.docx'), [('[Content_Types].xml', tipos), ('_rels/.rels', rel), ('word/document.xml', doc), ('word/styles.xml', estilos),
+                                             ('word/_rels/document.xml.rels', rels)])
+
+
 xlsx()
 ods()
 docx()
 odt()
+informe()
 with open(os.path.join(SAL, 'cuotas.esperado'), 'w', encoding='utf-8') as f:
     for i, (q, _, v) in enumerate(F):
         f.write('B%d=%s\n' % (i + 2, esperado_txt(v)))
-print('haz_ejemplos: carta.docx, carta.odt, cuotas.xlsx, cuotas.ods, cuotas.esperado (%d fórmulas)' % len(F))
+print('haz_ejemplos: carta.docx, carta.odt, informe.docx, cuotas.xlsx, cuotas.ods, cuotas.esperado (%d fórmulas)' % len(F))

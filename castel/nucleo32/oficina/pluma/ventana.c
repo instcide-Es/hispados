@@ -13,6 +13,7 @@
 #include "maqueta.h"
 #include "letras.h"
 #ifdef OFI_HOY
+#include <stdlib.h>
 #include "sinonimos.h"
 #endif
 #include "texto.h"
@@ -65,7 +66,7 @@ static const opcion_t m_insertar[] = {
 	{ "Base de datos...", O_BASE_DATOS }, { NULL, 0 }
 };
 static const opcion_t m_formato[] = {
-	{ "Fuentes... (Ctrl+M)", O_FUENTES }, { "Párrafo...", O_PARRAFO }, { "Tabulaciones...", O_TABULACIONES },
+	{ "Fuentes...", O_FUENTES }, { "Párrafo...", O_PARRAFO }, { "Tabulaciones...", O_TABULACIONES },
 	{ "Bordes y sombreado...", O_BORDES }, { "Columnas...", O_COLUMNAS }, { "Cambiar mayús/minús...", O_MAYUS },
 	{ "Letra capital...", O_CAPITAL }, R, { "Numeración y viñetas...", O_LISTAS }, { "Numeración de títulos...", O_NUM_TITULOS }, R,
 	{ "Autoformato...", O_AUTOFORMATO }, { "Galería de estilos...", O_GALERIA }, { "Estilo...", O_ESTILO }, R,
@@ -225,6 +226,7 @@ static ui_boton c_anadir[] = {
 	B(O_FECHA, UB_BOTON, IC_NADA, "La fecha y la hora de hoy", "Fecha"),
 	B(O_CAMPO, UB_BOTON, IC_NADA, "El número de página, el total de páginas...", "Campo"),
 	B(O_ENC_PIE, UB_BOTON, IC_NADA, "El encabezado y el pie de cada página", "Encabezado y pie"),
+	B(O_INDICE, UB_BOTON, IC_NADA, "El índice: los títulos de después del cursor con su página", "Índice"),
 	B(O_INS_ARCHIVO, UB_BOTON, IC_NADA, "Lo de otro documento, aquí", "Otro documento"),
 	S,
 	M(3, "Insertar"),
@@ -364,11 +366,16 @@ static int activa(int o)
 #ifdef OFI_HOY
 	/* [Oficina 64] los sinónimos (si está /SINONIM.DAT) */
 	case O_SINONIMOS: return sin_hay();
+	case O_INDICE: return 1;
 #endif
 	/* lo que aún no hay */
 	case O_BUSCAR_ARCHIVO: case O_PLANTILLAS: case O_AUTOTEXTO: case O_MARCADOR: case O_VINCULOS: case O_OBJETO:
 	case O_ESQUEMA: case O_MAESTRO: case O_ANOTACIONES: case O_ANOTACION: case O_FORMULARIO: case O_EPIGRAFE:
-	case O_REFERENCIA: case O_INDICE: case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS: case O_COLUMNAS:
+	case O_REFERENCIA:
+#ifndef OFI_HOY
+	case O_INDICE:
+#endif
+	case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS: case O_COLUMNAS:
 	case O_CAPITAL: case O_NUM_TITULOS: case O_AUTOFORMATO: case O_GALERIA: case O_FMT_MARCO: case O_DIBUJAR:
 #ifndef OFI_HOY
 	case O_SINONIMOS:
@@ -972,6 +979,136 @@ void pl_recupera(rec_pendiente *r)
 }
 #endif
 
+#ifdef OFI_HOY
+/* [Oficina 64] el índice (Añadir > Índice): los títulos de los niveles 1 a
+ * 3 (los estilos Título 1, 2 y 3, o lo que traiga nivel de esquema de un
+ * .DOCX o un .ODT), cada uno con su sangría, una tabulación a la derecha con
+ * puntos y su página; delante del párrafo del cursor. Las páginas se miran
+ * después de ponerlo (el índice también ocupa) */
+#define IND_MAX 300
+static pos ind_pos(u32 p, u32 o)
+{
+	pos r;
+
+	r.p = p;
+	r.o = o;
+	return r;
+}
+
+static void pl_indice(void)
+{
+	documento *d = P.d;
+	u32 i, nt = 0, *idx, p0, k, o = 0, cabe = 96 * 1024;
+	u8 *niv;
+	char *txt;
+	i32 ancho = d->pag_an - d->marg_izq - d->marg_der;
+
+	if (P.d->par[P.e.cur.p].p.tabla) {
+		pl_aviso("El índice no se puede poner dentro de una tabla");
+		return;
+	}
+	maq_documento(d);
+	idx = so_pide(IND_MAX * sizeof *idx);
+	niv = so_pide(IND_MAX);
+	txt = so_pide(cabe);
+	if (!idx || !niv || !txt) {
+		so_suelta(idx);
+		so_suelta(niv);
+		so_suelta(txt);
+		return;
+	}
+	for (i = 0; i < d->n_par && nt < IND_MAX; i++) {
+		const parrafo *p = &d->par[i];
+
+		if (p->p.nivel_titulo >= 1 && p->p.nivel_titulo <= 3 && !p->p.tabla && p->n && i >= P.e.cur.p) {
+			idx[nt] = i;
+			niv[nt] = p->p.nivel_titulo;
+			nt++;
+		}
+	}
+	if (!nt) {
+		pl_aviso("El índice sale de los títulos de después del cursor (los estilos Título 1, 2 y 3): no hay ninguno");
+		so_suelta(idx);
+		so_suelta(niv);
+		so_suelta(txt);
+		return;
+	}
+	/* el texto: «Índice» y cada título con su tabulación (la página, luego) */
+	o += (u32)fmt(txt + o, cabe - o, "Índice\n");
+	for (k = 0; k < nt; k++) {
+		const parrafo *p = &d->par[idx[k]];
+
+		for (i = 0; i < p->n && o + 8 < cabe - 16; i++) {
+			u32 c = p->t[i];
+
+			o += (u32)utf8_pon(c < 32 ? ' ' : c, txt + o);
+		}
+		txt[o++] = '\t';
+		txt[o++] = '0';
+		txt[o++] = '\n';
+	}
+	txt[o] = 0;
+	p0 = P.e.cur.p;
+	ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0, 0));
+	ed_pega(&P.e, txt, o);
+	/* el formato: Normal, sin nivel de esquema; el título, en negrita y más grande */
+	{
+		int en = doc_estilo(d, "Normal");
+		fmt_parrafo fp;
+		fmt_letra fl;
+
+		ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0 + nt, 0));
+		if (en >= 0)
+			ed_estilo(&P.e, en);
+		ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0, d->par[p0].n));
+		memset(&fl, 0, sizeof fl);
+		fl.negrita = 1;
+		fl.tam = 28;
+		ed_formato(&P.e, CF_NEGRITA | CF_TAM, &fl);
+		for (k = 0; k < nt; k++) {
+			u32 q = p0 + 1 + k;
+
+			fp = d->par[q].p;
+			fp.nivel_titulo = 0;
+			fp.n_tabs = 1;
+			fp.tabs[0].pos = ancho;
+			fp.tabs[0].tipo = TAB_DER;
+			fp.tabs[0].relleno = '.';
+			fp.sang_izq = (i32)(niv[k] - 1) * 400;
+			ed_elige(&P.e, ind_pos(q, 0), ind_pos(q, 0));
+			ed_formato_parrafo(&P.e, CP_TABS | CP_SANG_IZQ, &fp);
+			d->par[q].p.nivel_titulo = 0;
+		}
+	}
+	/* las páginas, ya con el índice puesto */
+	maq_documento(d);
+	for (k = 0; k < nt; k++) {
+		u32 q = p0 + 1 + k, pg = 0, trz, t;
+		char num[16];
+		u32 *w, nw;
+
+		if (maq_donde(d, idx[k] + nt + 1, 0, &pg, &trz) < 0)
+			pg = 0;
+		fmt(num, sizeof num, "%u", pg + 1);
+		for (t = d->par[q].n; t > 0 && d->par[q].t[t - 1] != '\t'; t--)
+			;
+		w = u32_de_utf8(num, largo(num), &nw);
+		if (w && t) {
+			ed_elige(&P.e, ind_pos(q, t), ind_pos(q, d->par[q].n));
+			ed_escribe(&P.e, w, nw);
+		}
+		so_suelta(w);
+	}
+	ed_elige(&P.e, ind_pos(p0 + nt + 1, 0), ind_pos(p0 + nt + 1, 0));
+	dice("pluma: índice: %u títulos", nt);
+	pl_aviso("Índice: %u títulos, con su página", nt);
+	so_suelta(idx);
+	so_suelta(niv);
+	so_suelta(txt);
+	pl_cambio();
+}
+#endif
+
 void pl_cambio(void)
 {
 	P.vi.sigue = 1;
@@ -1312,6 +1449,7 @@ void pl_orden(int o)
 	case O_CONTAR: dlg_contar(); break;
 #ifdef OFI_HOY
 	case O_SINONIMOS: dlg_sinonimos(); break;
+	case O_INDICE: pl_indice(); break;
 #endif
 	case O_OPCIONES: dlg_opciones(); break;
 	case O_TABLA: dlg_tabla(); break;
@@ -1581,9 +1719,6 @@ static void tecla(const so_suceso *s)
 		case 'Q': pl_orden(O_IZQ); break;
 		case 'O': pl_orden(O_MAS_GRANDE); break;	/* (Ctrl+O, Ctrl+W: más grande y más pequeña) */
 		case 'W': pl_orden(O_MAS_PEQUENA); break;
-#ifdef OFI_HOY
-		case 'M': pl_orden(O_FUENTES); break;	/* (como en Word en español) */
-#endif
 		}
 		return;
 	}
@@ -2439,6 +2574,14 @@ int pluma_ventana(const char *archivo)
 	P.sucio = 1;
 	dice("pluma: lista (%dx%d)", P.l.an, P.l.al);
 #ifdef OFI_HOY
+	/* (PLUMA --fuentes ARCHIVO o --sinonimos ARCHIVO: con ese cuadro abierto;
+	 * para enseñarlo y para los pantallazos de las pruebas) */
+	if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "fuentes"))
+		dlg_fuente();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "sinonimos"))
+		dlg_sinonimos();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "indice"))
+		pl_indice();
 	if (ui_hoy()) {
 		static rec_pendiente rp;
 

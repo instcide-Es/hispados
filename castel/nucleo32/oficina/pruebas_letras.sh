@@ -138,5 +138,14 @@ TX=$("$P" --texto "C:/DOCUMENT/sin.rtf" 2>&1)
 if grep -q "^pluma: sinónimos de «casa»: 4 significados" "$T/p6.txt" && grep -q "^pluma: sinónimo: «casa» por «edificación»" "$T/p6.txt" && grep -q "La edificación de la asociación" <<< "$TX" && [ -z "$(asan "$T/p6.txt")" ]; then
   ok "Pluma: Sinónimos (Mayús+F7) de «casa»: 4 significados; «arquitectura, edificación...» -> «edificación»: «La edificación de la asociación.» (guardado)"
 else ko "Pluma: Sinónimos: $(grep -E 'sinónim|aviso' "$T/p6.txt" | head -3 | paste -sd '|'); texto «$(head -c 80 <<< "$TX")»$(asan "$T/p6.txt")"; fi
+# ---- 7. el índice (Añadir > Índice; PLUMA --indice) ----
+cp "$T/ej/informe.docx" "C:/DOCUMENT/informe.docx"
+printf 'captura indice\ntecla ctrl-g\n' > "$T/g7.txt"
+OFI_CARPETA=$T/cfg OFI_TEMA=claro OFI_GUION=$T/g7.txt OFI_CAPTURAS=$T/cap OFI_VENTANA=1280x800 "$P" --indice "C:/DOCUMENT/informe.docx" > "$T/p7.txt" 2>&1
+TX=$("$P" --texto "C:/DOCUMENT/informe.docx" 2>&1 | tr -d '\r')
+if grep -q "^pluma: índice: 3 títulos" "$T/p7.txt" && [ "$(head -1 <<< "$TX")" = "Índice" ] && grep -qP '^Las cuentas del año\t1$' <<< "$TX" \
+   && grep -qP '^Las cuotas de los socios\t2$' <<< "$TX" && grep -qP '^Las actividades\t3$' <<< "$TX" && [ -z "$(asan "$T/p7.txt")" ]; then
+  ok "Pluma: el índice de informe.docx (3 títulos de nivel 1 y 2 en 3 páginas): «Las cuentas del año ..... 1», «Las cuotas de los socios ..... 2» (con sangría), «Las actividades ..... 3»; guardado en .DOCX"
+else ko "Pluma: el índice: $(grep -E 'índice|aviso' "$T/p7.txt" | head -3 | paste -sd '|'); texto «$(head -4 <<< "$TX" | paste -sd '|')»$(asan "$T/p7.txt")"; fi
 echo "== letras y oficina: $nok bien, $fail mal"
 [ $fail = 0 ]
