@@ -21,6 +21,10 @@ struct paso {
 		u8 hay_enc, hay_pie, enc_no_primera;
 		u32 num_inicio;
 		parrafo enc, pie;
+#ifdef OFI_HOY
+		u8 columnas, col_raya;
+		i32 col_hueco;
+#endif
 	} *pagina;			/* (PASO_PAGINA) */
 	pos cur_otro, ancla_otro;	/* el cursor de la otra versión */
 	int clase;
@@ -199,6 +203,11 @@ void ed_empieza(editor *e, u32 p0, u32 p1, int clase)
 			s->pagina->hay_pie = d->hay_pie;
 			s->pagina->enc_no_primera = d->enc_no_primera;
 			s->pagina->num_inicio = d->num_inicio;
+#ifdef OFI_HOY
+			s->pagina->columnas = d->columnas;
+			s->pagina->col_raya = d->col_raya;
+			s->pagina->col_hueco = d->col_hueco;
+#endif
 			par_copia(&s->pagina->enc, &d->enc);
 			par_copia(&s->pagina->pie, &d->pie);
 		}
@@ -302,6 +311,14 @@ static void cambia_paso(editor *e, paso *s)
 		s->pagina->hay_pie = d->hay_pie;
 		s->pagina->enc_no_primera = d->enc_no_primera;
 		s->pagina->num_inicio = d->num_inicio;
+#ifdef OFI_HOY
+		s->pagina->columnas = d->columnas;
+		s->pagina->col_raya = d->col_raya;
+		s->pagina->col_hueco = d->col_hueco;
+		d->columnas = v.columnas;
+		d->col_raya = v.col_raya;
+		d->col_hueco = v.col_hueco;
+#endif
 		s->pagina->enc = d->enc;
 		s->pagina->pie = d->pie;
 		d->pag_an = v.pag_an;
@@ -1174,7 +1191,7 @@ void ed_tabla(editor *e, int filas, int cols)
 	ed_borra_eleccion(e);
 	i = e->cur.p;
 	ed_empieza(e, i, i + 1, PASO_OTRO | PASO_TABLAS);
-	t = doc_nueva_tabla(d, (u16)filas, (u16)cols, doc_ancho_texto(d));
+	t = doc_nueva_tabla(d, (u16)filas, (u16)cols, doc_ancho_col(d));
 	if (t < 0) {
 		ed_acaba(e, 1);
 		return;

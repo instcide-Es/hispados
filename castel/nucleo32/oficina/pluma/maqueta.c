@@ -124,9 +124,12 @@ i32 maq_avance(documento *d, const parrafo *p, u32 o, i32 x)
 	if (es_imagen(c)) {
 		u32 n = c - IMAGEN_0;
 
+		i32 an, al;
+
 		if (n >= d->n_img || d->img[n].ajuste != AJUSTE_LINEA)
 			return 0;
-		return d->img[n].ancho;
+		maq_img_tam(d, n, &an, &al);
+		return an;
 	}
 	if (c == CAMPO_PAGINA || c == CAMPO_PAGINAS)
 		return (i32)(letra_milesimas(in->cara, '0') * 2 * in->tam / 100);
@@ -245,15 +248,18 @@ static i32 flota(documento *d, const parrafo *p, i32 *izq, i32 *der)
 
 			if (n >= d->n_img)
 				continue;
+			i32 an, al;
+
 			m = &d->img[n];
 			if (m->ajuste == AJUSTE_LINEA)
 				continue;
-			if (m->alto > alto)
-				alto = m->alto;
-			if (m->ajuste == AJUSTE_IZQ && m->ancho + HUECO_FLOTA > *izq)
-				*izq = m->ancho + HUECO_FLOTA;
-			if (m->ajuste == AJUSTE_DER && m->ancho + HUECO_FLOTA > *der)
-				*der = m->ancho + HUECO_FLOTA;
+			maq_img_tam(d, n, &an, &al);
+			if (al > alto)
+				alto = al;
+			if (m->ajuste == AJUSTE_IZQ && an + HUECO_FLOTA > *izq)
+				*izq = an + HUECO_FLOTA;
+			if (m->ajuste == AJUSTE_DER && an + HUECO_FLOTA > *der)
+				*der = an + HUECO_FLOTA;
 		}
 	return alto;
 }
@@ -364,8 +370,11 @@ void maq_parrafo(documento *d, parrafo *p, i32 ancho)
 			u32 c = p->t[k];
 
 			if (es_imagen(c) && c - IMAGEN_0 < d->n_img && d->img[c - IMAGEN_0].ajuste == AJUSTE_LINEA) {
-				if (d->img[c - IMAGEN_0].alto > asc)
-					asc = d->img[c - IMAGEN_0].alto;
+				i32 an, al;
+
+				maq_img_tam(d, c - IMAGEN_0, &an, &al);
+				if (al > asc)
+					asc = al;
 				continue;
 			}
 			in = maq_info(d, p->f[k]);
@@ -451,6 +460,26 @@ void maq_parrafo(documento *d, parrafo *p, i32 ancho)
 }
 
 /* ---- las tablas ---- */
+#ifdef OFI_HOY
+/* [Oficina 64] lo ancho de la columna k de la tabla: en columnas de
+ * página, si la tabla no cabe en la suya, todas más estrechas */
+static i32 ancho_tcol(const documento *d, const tabla *tb, u32 k)
+{
+	i32 total = 0, w = doc_ancho_col(d);
+	u32 j;
+
+	if (doc_columnas(d) == 1)
+		return tb->ancho[k];
+	for (j = 0; j < tb->cols; j++)
+		total += tb->ancho[j];
+	if (total <= w)
+		return tb->ancho[k];
+	return (i32)((i64)tb->ancho[k] * w / total);
+}
+#else
+#define ancho_tcol(d, tb, k) ((tb)->ancho[k])
+#endif
+
 i32 maq_x_col(const documento *d, u32 t, u32 c)
 {
 	const tabla *tb = &d->tab[t];
@@ -458,15 +487,15 @@ i32 maq_x_col(const documento *d, u32 t, u32 c)
 	u32 k;
 
 	for (k = 0; k < tb->cols; k++)
-		total += tb->ancho[k];
+		total += ancho_tcol(d, tb, k);
 	if (tb->alin == AL_CENTRO)
-		x = (doc_ancho_texto(d) - total) / 2;
+		x = (doc_ancho_col(d) - total) / 2;
 	else if (tb->alin == AL_DER)
-		x = doc_ancho_texto(d) - total;
+		x = doc_ancho_col(d) - total;
 	if (x < 0)
 		x = 0;
 	for (k = 0; k < c && k < tb->cols; k++)
-		x += tb->ancho[k];
+		x += ancho_tcol(d, tb, k);
 	return x;
 }
 
@@ -477,18 +506,18 @@ i32 maq_ancho_celda(const documento *d, const parrafo *p)
 	u32 k, n;
 
 	if (!p->p.tabla || p->p.tabla > d->n_tab)
-		return doc_ancho_texto(d);
+		return doc_ancho_col(d);
 	tb = &d->tab[p->p.tabla - 1];
 	n = p->p.abarca_cols ? p->p.abarca_cols : 1;
 	for (k = p->p.col; k < p->p.col + n && k < tb->cols; k++)
-		w += tb->ancho[k];
+		w += ancho_tcol(d, tb, k);
 	w -= 2 * tb->margen;
 	return w < 200 ? 200 : w;
 }
 
 i32 maq_ancho_de(documento *d, u32 i)
 {
-	return d->par[i].p.tabla ? maq_ancho_celda(d, &d->par[i]) : doc_ancho_texto(d);
+	return d->par[i].p.tabla ? maq_ancho_celda(d, &d->par[i]) : doc_ancho_col(d);
 }
 
 i32 maq_fila(documento *d, u32 i, u32 *fin)
@@ -516,6 +545,9 @@ i32 maq_fila(documento *d, u32 i, u32 *fin)
 }
 
 /* ---- las páginas ---- */
+#ifdef OFI_HOY
+static int col_maq;			/* [Oficina 64] la columna que se está llenando */
+#endif
 static pagina *nueva_pagina(documento *d)
 {
 	if (d->n_pag >= d->cabe_pag) {
@@ -527,6 +559,9 @@ static pagina *nueva_pagina(documento *d)
 		d->pag = n;
 		d->cabe_pag = c;
 	}
+#ifdef OFI_HOY
+	col_maq = 0;
+#endif
 	memset(&d->pag[d->n_pag], 0, sizeof(pagina));
 	d->pag[d->n_pag].t0 = d->n_trz;
 	d->pag[d->n_pag].nota0 = d->n_orden;
@@ -552,9 +587,27 @@ static int nuevo_trozo(documento *d, u32 par, u32 l0, u32 l1, i32 y)
 	t->lin0 = l0;
 	t->lin1 = l1;
 	t->y = y;
+#ifdef OFI_HOY
+	t->x = doc_x_col(d, col_maq);
+#endif
 	d->pag[d->n_pag - 1].n_t++;
 	return 1;
 }
+
+/* lo que no cabe: a la columna siguiente o, desde la última, a la página
+ * siguiente (sin columnas, siempre a la página siguiente) */
+#ifdef OFI_HOY
+static int sigue_col(documento *d)
+{
+	if (col_maq + 1 < doc_columnas(d)) {
+		col_maq++;
+		return 1;
+	}
+	return nueva_pagina(d) != NULL;
+}
+#else
+#define sigue_col(d) (nueva_pagina(d) != NULL)
+#endif
 
 /* [Oficina 64] las notas al pie: lo alto de las de una línea (con la raya
  * de encima si son las primeras de la página) y apuntarlas en la página */
@@ -601,16 +654,17 @@ static void apunta_notas(documento *d, const parrafo *p, u32 l)
 
 void maq_documento(documento *d)
 {
-	i32 ancho = doc_ancho_texto(d), alto = doc_alto_texto(d), y = 0;
+	i32 ancho = doc_ancho_col(d), alto = doc_alto_texto(d), y = 0;
 	u32 i;
 
 	for (i = 0; i < d->n_par; i++)
 		if (!d->par[i].p.tabla)
 			maq_parrafo(d, &d->par[i], ancho);
-	maq_parrafo(d, &d->enc, ancho);
-	maq_parrafo(d, &d->pie, ancho);
+	/* (el encabezado, el pie y las notas, de todo el ancho) */
+	maq_parrafo(d, &d->enc, doc_ancho_texto(d));
+	maq_parrafo(d, &d->pie, doc_ancho_texto(d));
 	for (i = 0; i < d->n_notas; i++)
-		maq_parrafo(d, &d->notas[i], ancho - 240);
+		maq_parrafo(d, &d->notas[i], doc_ancho_texto(d) - 240);
 	d->n_pag = 0;
 	d->n_trz = 0;
 	d->n_orden = 0;
@@ -628,7 +682,7 @@ void maq_documento(documento *d)
 			i32 h = maq_fila(d, i, &fin);
 
 			if (y + h > alto && y > 0) {
-				if (!nueva_pagina(d))
+				if (!sigue_col(d))
 					break;
 				y = 0;
 			}
@@ -653,7 +707,7 @@ void maq_documento(documento *d)
 		/* con el siguiente: si no caben este y la primera línea del otro, a la otra página */
 		if (p->p.juntos && y > 0 && i + 1 < d->n_par && !d->par[i + 1].p.tabla && d->par[i + 1].n_lin) {
 			if (y + p->alto + p->p.despues + d->par[i + 1].p.antes + d->par[i + 1].lin[0].alto > alto && p->alto < alto / 2) {
-				if (!nueva_pagina(d))
+				if (!sigue_col(d))
 					break;
 				y = 0;
 			}
@@ -678,7 +732,7 @@ void maq_documento(documento *d)
 			if (l > l0 && !nuevo_trozo(d, i, l0, l, y0))
 				break;
 			if (l < p->n_lin) {
-				if (!nueva_pagina(d))
+				if (!sigue_col(d))
 					break;
 				y = 0;
 			}
@@ -756,6 +810,21 @@ u32 maq_linea_de(const parrafo *p, u32 o, int al_final)
 		a--;
 	return a;
 }
+
+#ifdef OFI_HOY
+void maq_img_tam(const documento *d, u32 n, i32 *an, i32 *al)
+{
+	const imagen *m = &d->img[n];
+	i32 w = doc_ancho_col(d);
+
+	*an = m->ancho;
+	*al = m->alto;
+	if (doc_columnas(d) > 1 && m->ancho > w && m->ancho > 0) {
+		*al = (i32)((i64)m->alto * w / m->ancho);
+		*an = w;
+	}
+}
+#endif
 
 int maq_donde(const documento *d, u32 i, u32 l, u32 *pagina_, u32 *trz)
 {

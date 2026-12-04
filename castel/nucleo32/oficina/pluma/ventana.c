@@ -187,6 +187,7 @@ static ui_boton c_documento[] = {
 	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas enteras, como saldrán", "Vista previa"),
 	S,
 	B(O_PREPARAR, UB_BOTON, IC_NADA, "El papel, los márgenes y la orientación", "Página"),
+	B(O_COLUMNAS, UB_BOTON, IC_COLUMNAS, "El texto en 1, 2 o 3 columnas, con o sin raya entre ellas", "Columnas"),
 	B(O_RESUMEN, UB_BOTON, IC_NADA, "El título, el autor y los datos del documento", "Propiedades"),
 	M(0, "Archivo"),
 };
@@ -371,6 +372,7 @@ static int activa(int o)
 	/* [Oficina 64] los sinónimos (si está /SINONIM.DAT) */
 	case O_SINONIMOS: return sin_hay();
 	case O_INDICE: return 1;
+	case O_COLUMNAS: return 1;
 #endif
 	/* lo que aún no hay */
 	case O_BUSCAR_ARCHIVO: case O_PLANTILLAS: case O_AUTOTEXTO: case O_MARCADOR: case O_VINCULOS: case O_OBJETO:
@@ -379,7 +381,10 @@ static int activa(int o)
 #ifndef OFI_HOY
 	case O_INDICE:
 #endif
-	case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS: case O_COLUMNAS:
+	case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS:
+#ifndef OFI_HOY
+	case O_COLUMNAS:
+#endif
 	case O_CAPITAL: case O_NUM_TITULOS: case O_AUTOFORMATO: case O_GALERIA: case O_FMT_MARCO: case O_DIBUJAR:
 #ifndef OFI_HOY
 	case O_SINONIMOS:
@@ -660,6 +665,23 @@ static void datos_regla(void)
 		regla.inicio = maq_x_col(P.d, p->p.tabla - 1, p->p.col) + P.d->tab[p->p.tabla - 1].margen;
 		regla.fin = regla.inicio + maq_ancho_celda(P.d, p);
 	}
+#ifdef OFI_HOY
+	/* [Oficina 64] en columnas: la regla, la de la columna del cursor */
+	if (doc_columnas(P.d) > 1) {
+		u32 pg, tz;
+		i32 xc = 0;
+
+		if (P.d->n_trz && maq_donde(P.d, P.e.cur.p, p->n_lin ? maq_linea_de(p, P.e.cur.o, 0) : 0, &pg, &tz) == 0)
+			xc = P.d->trz[tz].x;
+		if (!p->p.tabla) {
+			regla.inicio = xc;
+			regla.fin = xc + doc_ancho_col(P.d);
+		} else {
+			regla.inicio += xc;
+			regla.fin += xc;
+		}
+	}
+#endif
 	vista_sitio_pag(&P.vi, P.d->n_pag ? vista_pagina_cursor(&P.vi) : 0, &px, &py);
 	regla.x_pag = px;
 	regla.zoom = P.vi.zoom;
@@ -1579,6 +1601,7 @@ void pl_orden(int o)
 #ifdef OFI_HOY
 	case O_SINONIMOS: dlg_sinonimos(); break;
 	case O_INDICE: pl_indice(); break;
+	case O_COLUMNAS: dlg_columnas(); break;
 #endif
 	case O_OPCIONES: dlg_opciones(); break;
 	case O_TABLA: dlg_tabla(); break;
@@ -2718,6 +2741,8 @@ int pluma_ventana(const char *archivo)
 		if (!pl_indice_actualiza(0) && !indice_donde_hay())
 			pl_indice();
 	}
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "columnas"))
+		dlg_columnas();
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "nota")) {
 		/* (una nota al pie al final del primer párrafo) */
 		pos f;

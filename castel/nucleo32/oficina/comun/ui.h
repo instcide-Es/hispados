@@ -38,7 +38,7 @@ enum {
 	IC_AUTOSUMA, IC_FX, IC_ORDEN_ASC, IC_ORDEN_DESC, IC_GRAFICO, IC_MONEDA, IC_PORCENTAJE, IC_MILES, IC_DEC_MAS,
 	IC_DEC_MENOS, IC_COMBINAR, IC_RELLENO, IC_FILTRO, IC_COMENTARIO, IC_INMOVILIZAR,
 	/* (la Oficina 64) */
-	IC_TEMA, IC_RECUPERAR, IC_N
+	IC_TEMA, IC_RECUPERAR, IC_COLUMNAS, IC_BORRADOR, IC_N
 };
 /* el icono en (x, y), de lado «t» puntos; «c» la tinta principal; apagado: en gris */
 void ui_icono(lienzo *l, int icono, int x, int y, int t, int apagado);

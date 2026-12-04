@@ -138,7 +138,8 @@ int ofi_principal(const char *args)
 		setenv("OFI_TEMA", a1 + 2, 1);
 		return pluma_ventana(a2[0] ? a2 : NULL);
 	}
-	if (iguales_sin_caja(a1, "--fuentes") || iguales_sin_caja(a1, "--sinonimos") || iguales_sin_caja(a1, "--indice") || iguales_sin_caja(a1, "--nota")) {
+	if (iguales_sin_caja(a1, "--fuentes") || iguales_sin_caja(a1, "--sinonimos") || iguales_sin_caja(a1, "--indice") || iguales_sin_caja(a1, "--nota") ||
+	    iguales_sin_caja(a1, "--columnas")) {
 		extern int setenv(const char *, const char *, int);
 
 		setenv("OFI_CUADRO", a1 + 2, 1);

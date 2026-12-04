@@ -1450,6 +1450,25 @@ static void pagina_docx(lector_docx *c, const xml_nodo *sp)
 	}
 	if ((h = xml_hijo(sp, "w:pgNumType")) && (v = xml_atr(h, "w:start")) && numero(v, NULL) > 0)
 		d->num_inicio = (u32)numero(v, NULL) % 100000;
+#ifdef OFI_HOY
+	/* [Oficina 64] las columnas: <w:cols w:num="2" w:space="708" w:sep="1"/>
+	 * (de anchos distintos, con sus <w:col>: tantas como haya, iguales) */
+	if ((h = xml_hijo(sp, "w:cols"))) {
+		long n = (v = xml_atr(h, "w:num")) ? numero(v, NULL) : 0, e;
+		xml_nodo *k;
+
+		if (n <= 0)
+			for (k = xml_hijo(h, "w:col"); k; k = xml_sig(k, "w:col"))
+				n++;
+		d->columnas = (u8)(n < 1 ? 1 : n > COL_MAX ? COL_MAX : n);
+		if ((v = xml_atr(h, "w:space")) && (e = numero(v, NULL)) >= 0 && e <= 2835)
+			d->col_hueco = (i32)e;
+		else if (!v && (k = xml_hijo(h, "w:col")) && (v = xml_atr(k, "w:space")) && (e = numero(v, NULL)) >= 0 && e <= 2835)
+			d->col_hueco = (i32)e;
+		v = xml_atr(h, "w:sep");
+		d->col_raya = (u8)(v && (iguales(v, "1") || iguales(v, "true") || iguales(v, "on")));
+	}
+#endif
 	{
 		const char *enc = NULL, *pie = NULL;
 
@@ -2022,6 +2041,10 @@ int docx_escribe(documento *d, bufer *sal)
 		d->pag_an, d->pag_al, d->pag_an > d->pag_al ? " w:orient=\"landscape\"" : "", d->marg_sup, d->marg_der, d->marg_inf, d->marg_izq, d->dist_enc, d->dist_pie);
 	if (d->num_inicio > 1)
 		buf_fmt(&doc, "<w:pgNumType w:start=\"%u\"/>", d->num_inicio);
+#ifdef OFI_HOY
+	if (doc_columnas(d) > 1)
+		buf_fmt(&doc, "<w:cols w:num=\"%d\" w:space=\"%d\"%s/>", doc_columnas(d), (int)d->col_hueco, d->col_raya ? " w:sep=\"1\"" : "");
+#endif
 	if (d->enc_no_primera)
 		buf_txt(&doc, "<w:titlePg/>");
 	buf_txt(&doc, "</w:sectPr></w:body></w:document>\n");

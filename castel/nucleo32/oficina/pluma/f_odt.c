@@ -1193,6 +1193,26 @@ static void pagina_odt(lector_odt *c, xml_nodo *raiz_estilos)
 				d->marg_sup = v;
 			if (xml_atr(pp, "fo:margin-bottom") && (v = fx_medida(xml_atr(pp, "fo:margin-bottom"))) >= 0 && v < 8000)
 				d->marg_inf = v;
+#ifdef OFI_HOY
+			/* [Oficina 64] las columnas: <style:columns fo:column-count="2"
+			 * fo:column-gap="1.25cm"> con <style:column-sep .../> si hay raya */
+			{
+				xml_nodo *co = xml_hijo(pp, "style:columns"), *se;
+				const char *t;
+
+				if (co && (t = xml_atr(co, "fo:column-count"))) {
+					long n = 0;
+
+					while (*t >= '0' && *t <= '9' && n < 100)
+						n = n * 10 + (*t++ - '0');
+					d->columnas = (u8)(n < 1 ? 1 : n > COL_MAX ? COL_MAX : n);
+					if (xml_atr(co, "fo:column-gap") && (v = fx_medida(xml_atr(co, "fo:column-gap"))) >= 0 && v <= 2835)
+						d->col_hueco = v;
+					se = xml_hijo(co, "style:column-sep");
+					d->col_raya = (u8)(se && !(xml_atr(se, "style:style") && iguales(xml_atr(se, "style:style"), "none")));
+				}
+			}
+#endif
 		}
 		/* el encabezado va dentro del margen de ODF: el texto empieza debajo */
 		hs = xml_camino(pl, "style:header-style/style:header-footer-properties");
@@ -1975,8 +1995,21 @@ int odt_escribe(documento *d, bufer *sal)
 		fx_cm(md, sizeof md, d->marg_der);
 		fx_cm(ms, sizeof ms, sup);
 		fx_cm(mf, sizeof mf, inf);
+#ifndef OFI_HOY
 		buf_fmt(&est, "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"%s\" fo:page-height=\"%s\" style:print-orientation=\"%s\" fo:margin-top=\"%s\" fo:margin-bottom=\"%s\" fo:margin-left=\"%s\" fo:margin-right=\"%s\"/>",
 			an, al, d->pag_an > d->pag_al ? "landscape" : "portrait", ms, mf, mi, md);
+#else
+		buf_fmt(&est, "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"%s\" fo:page-height=\"%s\" style:print-orientation=\"%s\" fo:margin-top=\"%s\" fo:margin-bottom=\"%s\" fo:margin-left=\"%s\" fo:margin-right=\"%s\"",
+			an, al, d->pag_an > d->pag_al ? "landscape" : "portrait", ms, mf, mi, md);
+		if (doc_columnas(d) > 1) {
+			char hc[24];
+
+			fx_cm(hc, sizeof hc, d->col_hueco);
+			buf_fmt(&est, "><style:columns fo:column-count=\"%d\" fo:column-gap=\"%s\">%s</style:columns></style:page-layout-properties>",
+				doc_columnas(d), hc, d->col_raya ? "<style:column-sep style:width=\"0.002cm\" style:color=\"#000000\" style:height=\"100%\" style:vertical-align=\"top\"/>" : "");
+		} else
+			buf_txt(&est, "/>");
+#endif
 		fx_cm(ea, sizeof ea, ealto - 200);
 		fx_cm(pa, sizeof pa, palto - 200);
 		buf_fmt(&est, "<style:header-style>%s%s%s</style:header-style>", d->hay_enc ? "<style:header-footer-properties fo:min-height=\"" : "",

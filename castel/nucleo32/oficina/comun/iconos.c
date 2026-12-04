@@ -510,5 +510,29 @@ void ui_icono(lienzo *l, int ic, int x, int y, int t, int apagado)
 		}
 		break;
 	}
+#ifdef OFI_HOY
+	case IC_COLUMNAS: {
+		/* (la Oficina 64) dos columnas de renglones con una raya en medio */
+		int k;
+
+		for (k = 0; k < 4; k++) {
+			raya(l, 1, 3 + k * 3, 6, 3 + k * 3, 2, 0x26313F);
+			raya(l, 10, 3 + k * 3, 15, 3 + k * 3, 2, 0x26313F);
+		}
+		raya(l, 8, 2, 8, 14, 1, 0x2563C9);
+		break;
+	}
+	case IC_BORRADOR: {
+		/* (la Oficina 64) renglones seguidos y una raya de trazos (el cambio de página) */
+		int k;
+
+		for (k = 0; k < 3; k++)
+			raya(l, 2, 2 + k * 3, k == 2 ? 10 : 14, 2 + k * 3, 2, 0x26313F);
+		for (k = 0; k < 4; k++)
+			raya(l, 1 + k * 4, 11, 3 + k * 4, 11, 1, 0x2563C9);
+		raya(l, 2, 14, 12, 14, 2, 0x26313F);
+		break;
+	}
+#endif
 	}
 }

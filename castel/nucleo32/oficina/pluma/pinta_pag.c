@@ -98,12 +98,13 @@ static void pinta_linea(documento *d, const parrafo *p, u32 par, u32 nl, i32 x0,
 		for (k = 0; k < p->n; k++)
 			if (es_imagen(p->t[k]) && p->t[k] - IMAGEN_0 < d->n_img) {
 				const imagen *m = &d->img[p->t[k] - IMAGEN_0];
-				i32 ancho_area = p->ancho_maq > 0 ? p->ancho_maq : doc_ancho_texto(d);
+				i32 ancho_area = p->ancho_maq > 0 ? p->ancho_maq : doc_ancho_texto(d), an, al;
 
+				maq_img_tam(d, p->t[k] - IMAGEN_0, &an, &al);
 				if (m->ajuste == AJUSTE_IZQ)
-					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + p->p.sang_izq, y, m->ancho, m->alto);
+					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + p->p.sang_izq, y, an, al);
 				else if (m->ajuste == AJUSTE_DER)
-					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + ancho_area - p->p.sang_der - m->ancho, y, m->ancho, m->alto);
+					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + ancho_area - p->p.sang_der - an, y, an, al);
 			}
 	}
 	if (!n)
@@ -201,9 +202,10 @@ static void pinta_linea(documento *d, const parrafo *p, u32 par, u32 nl, i32 x0,
 						break;
 					}
 			} else if (es_imagen(c) && c - IMAGEN_0 < d->n_img && d->img[c - IMAGEN_0].ajuste == AJUSTE_LINEA) {
-				const imagen *m = &d->img[c - IMAGEN_0];
+				i32 an, al;
 
-				pt->imagen(pt->u, d, (int)(c - IMAGEN_0), xs[k], base - m->alto, m->ancho, m->alto);
+				maq_img_tam(d, c - IMAGEN_0, &an, &al);
+				pt->imagen(pt->u, d, (int)(c - IMAGEN_0), xs[k], base - al, an, al);
 			} else if (c == CAMPO_PAGINA || c == CAMPO_PAGINAS) {
 				u32 v[12], j;
 				i32 vx[12], x = xs[k];
@@ -383,12 +385,36 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 		if (t->par >= d->n_par)
 			continue;
 		if (t->fila_fin) {
-			pinta_fila(d, t, ox, oy, pag, pt);
+			pinta_fila(d, t, ox + TROZO_X(t), oy, pag, pt);
 			continue;
 		}
 		p = &d->par[t->par];
-		pinta_parrafo(d, p, t->par, t->lin0, t->lin1, ox, oy + t->y, pag, pt);
+		pinta_parrafo(d, p, t->par, t->lin0, t->lin1, ox + TROZO_X(t), oy + t->y, pag, pt);
 	}
+#ifdef OFI_HOY
+	/* [Oficina 64] la raya entre las columnas: en medio del hueco, de arriba
+	 * hasta donde llega lo más bajo de la página */
+	if (d->col_raya && doc_columnas(d) > 1 && pg->n_t) {
+		i32 abajo = 0, x;
+		int c;
+
+		for (k = pg->t0; k < pg->t0 + pg->n_t && k < d->n_trz; k++) {
+			const trozo *t = &d->trz[k];
+			i32 b = t->y;
+
+			if (t->fila_fin)
+				b += t->alto_fila;
+			else if (t->par < d->n_par && t->lin1 > t->lin0 && t->lin1 <= d->par[t->par].n_lin)
+				b += d->par[t->par].lin[t->lin1 - 1].y + d->par[t->par].lin[t->lin1 - 1].alto - d->par[t->par].lin[t->lin0].y;
+			if (b > abajo)
+				abajo = b;
+		}
+		for (c = 1; c < doc_columnas(d) && abajo > 0; c++) {
+			x = ox + (doc_x_col(d, c - 1) + doc_ancho_col(d) + doc_x_col(d, c)) / 2;
+			pt->raya(pt->u, x, oy, x, oy + abajo, 10, 0x000000);
+		}
+	}
+#endif
 	/* [Oficina 64] las notas al pie de la página, abajo: una raya corta y
 	 * cada nota con su número delante */
 	if (pg->n_notas && d->orden_notas) {

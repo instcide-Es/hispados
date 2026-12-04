@@ -9,7 +9,8 @@
  * Lo de Pluma 2: «PLU2», dd versión (1), dd lo que mide; y registros: db
  * clase, dd lo que mide, y lo suyo (todo en little-endian). Las clases: 1 la
  * página, 2 un formato de letra, 3 un estilo, 4 una tabla, 5 una imagen,
- * 6 un párrafo, 7 el encabezado, 8 el pie, 9 una nota, 10 el resumen.
+ * 6 un párrafo, 7 el encabezado, 8 el pie, 9 una nota, 10 el resumen;
+ * y de la Oficina 64: 11 las columnas (db cuántas, dd el hueco, db la raya).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "archivo.h"
@@ -307,6 +308,14 @@ int plu_escribe(documento *d, bufer *b)
 	pon_texto(&r, d->autor);
 	pon_texto(&r, d->asunto);
 	registro(&ext, 10, &r);
+#ifdef OFI_HOY
+	if (doc_columnas(d) > 1 || d->col_raya || d->col_hueco != COL_HUECO) {
+		buf_c(&r, (u8)doc_columnas(d));
+		buf_le32(&r, (u32)d->col_hueco);
+		buf_c(&r, d->col_raya);
+		registro(&ext, 11, &r);
+	}
+#endif
 	total = ext.n;
 	buf_txt(b, "PLU2");
 	buf_le32(b, 1);
@@ -651,6 +660,19 @@ static int lee_ext(documento *d, const u8 *datos, u32 n)
 			ltexto(&r, d->autor, sizeof d->autor);
 			ltexto(&r, d->asunto, sizeof d->asunto);
 			break;
+#ifdef OFI_HOY
+		case 11:
+			i = l8(&r);
+			d->columnas = (u8)(i >= 1 && i <= COL_MAX ? i : 1);
+			d->col_hueco = limita((i32)l32(&r), 0, 2835);
+			d->col_raya = (u8)(l8(&r) & 1);
+			if (r.mal) {
+				d->columnas = 1;
+				d->col_hueco = COL_HUECO;
+				d->col_raya = 0;
+			}
+			break;
+#endif
 		default:
 			break;	/* (de un Pluma más nuevo: se salta) */
 		}

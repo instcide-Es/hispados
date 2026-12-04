@@ -41,6 +41,14 @@ i32 maq_fila(documento *d, u32 i, u32 *fin);
 i32 maq_x_col(const documento *d, u32 t, u32 c);
 i32 maq_ancho_celda(const documento *d, const parrafo *p);
 
+/* lo que mide la imagen n en la página (en columnas, si no cabe, más
+ * pequeña: lo ancho de la columna) */
+#ifdef OFI_HOY
+void maq_img_tam(const documento *d, u32 n, i32 *an, i32 *al);
+#else
+#define maq_img_tam(d, n, an, al) (*(an) = (d)->img[n].ancho, *(al) = (d)->img[n].alto)
+#endif
+
 /* la x (desde el borde del texto) de la letra o de la línea l del párrafo p */
 i32 maq_x_de(documento *d, const parrafo *p, const linea *l, u32 o);
 /* la letra de la línea l más cerca de x */

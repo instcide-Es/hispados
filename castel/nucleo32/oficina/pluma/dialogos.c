@@ -2607,3 +2607,92 @@ void dlg_nota_al_pie(int k)
 	abre(al_nota);
 }
 #endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Columnas (Formato > Columnas; Documento > Columnas)     */
+/* ===================================================================== */
+#define ID_COL1 75
+#define ID_COL2 76
+#define ID_COL3 77
+#define ID_COL_HUECO 78
+#define ID_COL_RAYA 79
+#define ID_COL_MUESTRA 80
+
+static int col_elegidas(void)
+{
+	return c_(ID_COL3)->marcado ? 3 : c_(ID_COL2)->marcado ? 2 : 1;
+}
+
+/* la muestra: una página pequeña con sus columnas de renglones */
+static void muestra_columnas(void *u, lienzo *l, const ui_control *c, int x, int y)
+{
+	int n = col_elegidas(), raya = c_(ID_COL_RAYA)->marcado, h = c->al - 8, w = h * 21 / 30;
+	int px = x + (c->an - w) / 2, py = y + 4, m = w / 8, an = w - 2 * m, hueco = n > 1 ? an / 12 : 0;
+	int cw = (an - (n - 1) * hueco) / n, k, j;
+
+	(void)u;
+	lz_rect(l, px, py, w, h, 0xFFFFFF);
+	lz_marco(l, px, py, w, h, 0x8794A6);
+	for (k = 0; k < n; k++) {
+		int cx = px + m + k * (cw + hueco);
+
+		for (j = 0; py + m + j * 5 + 2 < py + h - m; j++)
+			lz_rect(l, cx, py + m + j * 5, j % 6 == 5 ? cw * 2 / 3 : cw, 2, 0x5A6577);
+		if (raya && k > 0)
+			lz_rect(l, cx - hueco / 2 - 1 + (hueco & 1), py + m, 1, h - 2 * m, 0x1A212B);
+	}
+}
+
+static void al_columnas(int id)
+{
+	documento *d = P.d;
+	int n;
+	i32 hueco;
+	u32 i;
+
+	if (id != B_ACEPTAR)
+		return;
+	n = col_elegidas();
+	/* (sin tocar el número, el hueco de antes: 1,25 cm se ve como 1,3) */
+	hueco = ui_numero(c_(ID_COL_HUECO)) == dec_cm(d->col_hueco) ? d->col_hueco : tw_cm(ui_numero(c_(ID_COL_HUECO)));
+	if (n == d->columnas && hueco == d->col_hueco && c_(ID_COL_RAYA)->marcado == d->col_raya)
+		return;
+	ed_empieza(&P.e, 0, 0, PASO_PAGINA);
+	d->columnas = (u8)n;
+	d->col_hueco = hueco;
+	d->col_raya = (u8)(c_(ID_COL_RAYA)->marcado != 0);
+	for (i = 0; i < d->n_par; i++)
+		d->par[i].ancho_maq = -1;
+	ed_acaba(&P.e, 0);
+	dice("pluma: columnas: %d, hueco %d, raya %d", n, (int)hueco, d->col_raya);
+	pl_aviso(n == 1 ? "Una sola columna" : "%d columnas%s", n, d->col_raya ? ", con raya" : "");
+	pl_cambio();
+}
+
+void dlg_columnas(void)
+{
+	documento *d = P.d;
+	int y = 12, n = doc_columnas(d);
+
+	nuevo_cuadro("Columnas", 520, 0);
+	rotulo(14, y, "El texto de todo el documento, en:");
+	y += U + 8;
+	opcion(ID_COL1, 24, y, 200, "&Una columna", 1, n == 1);
+	ctl(UC_MUESTRA, ID_COL_MUESTRA, 300, y, 200, NULL)->al = 3 * (H + 8) + H;
+	Q.pinta_extra = muestra_columnas;
+	y += H + 8;
+	opcion(ID_COL2, 24, y, 200, "&Dos columnas", 1, n == 2);
+	y += H + 8;
+	opcion(ID_COL3, 24, y, 200, "&Tres columnas", 1, n == 3);
+	y += H + 14;
+	rotulo(14, y + 4, "&Hueco entre ellas:");
+	numero_c(ID_COL_HUECO, 170, y, 110, dec_cm(d->col_hueco), 0, 50, 1, 1, "cm");
+	y += H + 10;
+	casilla(ID_COL_RAYA, 14, y, 300, "&Raya entre las columnas", d->col_raya);
+	y += H + 16;
+	Q.al = y + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_columnas);
+}
+#endif

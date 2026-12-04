@@ -164,7 +164,15 @@ typedef struct {
 	i32 y;				/* dónde empieza (desde arriba de la zona del texto) */
 	u32 fila_fin;			/* (fila de tabla) el párrafo de después de la fila */
 	i32 alto_fila;			/* (fila de tabla) lo alto de la fila */
+#ifdef OFI_HOY
+	i32 x;				/* [Oficina 64] dónde empieza su columna (desde el margen izquierdo) */
+#endif
 } trozo;
+#ifdef OFI_HOY
+#define TROZO_X(t) ((t)->x)
+#else
+#define TROZO_X(t) 0
+#endif
 typedef struct {
 	u32 t0, n_t;			/* sus trozos (doc->trz[t0 .. t0+n_t)) */
 	u32 nota0, n_notas;		/* las notas al pie que van en ella */
@@ -192,6 +200,13 @@ typedef struct documento {
 	u8 hay_enc, hay_pie;
 	u8 enc_no_primera;		/* sin encabezado ni pie en la primera página */
 	u32 num_inicio;			/* el número de la primera página */
+#ifdef OFI_HOY
+	/* [Oficina 64] las columnas (de todo el documento): 1, 2 o 3 iguales,
+	 * con su hueco entre ellas y, si se quiere, una raya en medio */
+	u8 columnas;
+	u8 col_raya;
+	i32 col_hueco;
+#endif
 	/* lo de los resúmenes */
 	char titulo[120], autor[80], asunto[120];
 	/* lo maquetado */
@@ -251,6 +266,17 @@ int doc_nueva_nota(documento *d);
 /* ---- lo que miden las cosas ---- */
 i32 doc_ancho_texto(const documento *d);	/* entre márgenes */
 i32 doc_alto_texto(const documento *d);
+#ifdef OFI_HOY
+#define COL_MAX 3
+#define COL_HUECO 709			/* 1,25 cm, el de Word y LibreOffice */
+/* [Oficina 64] cuántas columnas (1-3), lo ancho de cada una y dónde empieza
+ * la c (desde el margen izquierdo) */
+int doc_columnas(const documento *d);
+i32 doc_ancho_col(const documento *d);
+i32 doc_x_col(const documento *d, int c);
+#else
+#define doc_ancho_col(d) doc_ancho_texto(d)
+#endif
 
 /* ---- los textos de los números de una lista («1.», «a)», «iv.») ---- */
 void doc_numero_lista(int tipo, u32 n, char *t, int nivel);

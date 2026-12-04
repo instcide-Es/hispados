@@ -183,6 +183,10 @@ documento *doc_nuevo(void)
 	d->marg_sup = d->marg_inf = 1418;
 	d->dist_enc = d->dist_pie = 709;	/* 1,25 cm */
 	d->num_inicio = 1;
+#ifdef OFI_HOY
+	d->columnas = 1;
+	d->col_hueco = COL_HUECO;
+#endif
 	doc_estilos_de_serie(d);
 	if (!doc_inserta_parrafos(d, 0, 1)) {
 		doc_suelta(d);
@@ -467,9 +471,9 @@ int doc_nueva_imagen(documento *d, u8 *datos, u32 n)
 	/* a 96 puntos por pulgada, sin pasar del ancho del texto */
 	m->ancho = an * 15;
 	m->alto = al * 15;
-	if (m->ancho > doc_ancho_texto(d)) {
-		m->alto = (i32)((i64)m->alto * doc_ancho_texto(d) / m->ancho);
-		m->ancho = doc_ancho_texto(d);
+	if (m->ancho > doc_ancho_col(d)) {
+		m->alto = (i32)((i64)m->alto * doc_ancho_col(d) / m->ancho);
+		m->ancho = doc_ancho_col(d);
 	}
 	fmt(m->nombre, sizeof m->nombre, "imagen%u.%s", d->n_img + 1,
 	    m->tipo == IMG_PNG ? "png" : m->tipo == IMG_JPG ? "jpg" : m->tipo == IMG_BMP ? "bmp" : "gif");
@@ -523,6 +527,43 @@ i32 doc_alto_texto(const documento *d)
 
 	return a < 1440 ? 1440 : a;
 }
+
+#ifdef OFI_HOY
+static i32 hueco_col(const documento *d)
+{
+	i32 h = d->col_hueco;
+
+	return h < 0 ? 0 : h > 2835 ? 2835 : h;
+}
+
+int doc_columnas(const documento *d)
+{
+	int n = d->columnas < 1 ? 1 : d->columnas > COL_MAX ? COL_MAX : d->columnas;
+
+	/* (cada una, de 2 cm por lo menos) */
+	while (n > 1 && (doc_ancho_texto(d) - (n - 1) * hueco_col(d)) / n < 1134)
+		n--;
+	return n;
+}
+
+i32 doc_ancho_col(const documento *d)
+{
+	int n = doc_columnas(d);
+	i32 a;
+
+	if (n == 1)
+		return doc_ancho_texto(d);
+	a = (doc_ancho_texto(d) - (n - 1) * hueco_col(d)) / n;
+	return a < 1134 ? 1134 : a;
+}
+
+i32 doc_x_col(const documento *d, int c)
+{
+	if (c <= 0 || doc_columnas(d) == 1)
+		return 0;
+	return c * (doc_ancho_col(d) + hueco_col(d));
+}
+#endif
 
 void doc_numero_lista(int tipo, u32 n, char *t, int nivel)
 {

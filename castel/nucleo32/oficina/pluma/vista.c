@@ -388,13 +388,13 @@ void vista_pinta(vista *v, lienzo *l)
 
 /* ---- dónde está cada cosa ---- */
 /* la x (en twips, desde el borde del papel) del borde del texto del párrafo i en su trozo */
-static i32 borde_x(documento *d, u32 i)
+static i32 borde_x(documento *d, u32 i, const trozo *t)
 {
 	const parrafo *p = &d->par[i];
 
 	if (p->p.tabla && p->p.tabla <= d->n_tab)
-		return d->marg_izq + maq_x_col(d, p->p.tabla - 1, p->p.col) + d->tab[p->p.tabla - 1].margen;
-	return d->marg_izq;
+		return d->marg_izq + TROZO_X(t) + maq_x_col(d, p->p.tabla - 1, p->p.col) + d->tab[p->p.tabla - 1].margen;
+	return d->marg_izq + TROZO_X(t);
 }
 
 int vista_cursor_xy(vista *v, pos c, int *x, int *y, int *alto)
@@ -414,7 +414,7 @@ int vista_cursor_xy(vista *v, pos c, int *x, int *y, int *alto)
 	if (maq_donde(d, c.p, l, &pg, &t) < 0)
 		return 0;
 	yp = d->marg_sup + maq_y_parrafo(d, &d->trz[t], c.p) + p->lin[l].y;
-	xp = borde_x(d, c.p) + maq_x_de(d, p, &p->lin[l], c.o);
+	xp = borde_x(d, c.p, &d->trz[t]) + maq_x_de(d, p, &p->lin[l], c.o);
 	vista_sitio_pag(v, pg, &px, &py);
 	*x = v->x + px + vista_px(v, xp);
 	*y = v->y + py + vista_px(v, yp);
@@ -509,14 +509,45 @@ int vista_pos_en(vista *v, int x, int y, pos *r)
 	pg = &d->pag[k];
 	if (!pg->n_t)
 		return 0;
-	/* el trozo */
-	for (t = pg->t0; t + 1 < pg->t0 + pg->n_t; t++) {
-		const trozo *z = &d->trz[t];
-		i32 fin = z->fila_fin ? z->y + z->alto_fila : z->y + (z->lin1 > z->lin0 ? d->par[z->par].lin[z->lin1 - 1].y + d->par[z->par].lin[z->lin1 - 1].alto - d->par[z->par].lin[z->lin0].y : 0);
-		const trozo *s = &d->trz[t + 1];
+	{
+		u32 t0 = pg->t0, t1 = pg->t0 + pg->n_t;
 
-		if (ty < fin || ty < s->y)
-			break;
+#ifdef OFI_HOY
+		/* [Oficina 64] en columnas: los trozos de la columna del punto (o,
+		 * si está vacía, de la última de antes con algo) */
+		if (doc_columnas(d) > 1) {
+			int c, nc = doc_columnas(d);
+			i32 cx = tx - d->marg_izq;
+
+			for (c = nc - 1; c > 0; c--)
+				if (cx >= doc_x_col(d, c) - (doc_x_col(d, c) - doc_x_col(d, c - 1) - doc_ancho_col(d)) / 2)
+					break;
+			for (; c >= 0; c--) {
+				u32 a = t1, b = t0;
+
+				for (t = t0; t < t1; t++)
+					if (d->trz[t].x == doc_x_col(d, c)) {
+						if (a == t1)
+							a = t;
+						b = t + 1;
+					}
+				if (a < t1) {
+					t0 = a;
+					t1 = b;
+					break;
+				}
+			}
+		}
+#endif
+		/* el trozo */
+		for (t = t0; t + 1 < t1; t++) {
+			const trozo *z = &d->trz[t];
+			i32 fin = z->fila_fin ? z->y + z->alto_fila : z->y + (z->lin1 > z->lin0 ? d->par[z->par].lin[z->lin1 - 1].y + d->par[z->par].lin[z->lin1 - 1].alto - d->par[z->par].lin[z->lin0].y : 0);
+			const trozo *s = &d->trz[t + 1];
+
+			if (ty < fin || ty < s->y)
+				break;
+		}
 	}
 	{
 		const trozo *z = &d->trz[t];
@@ -524,7 +555,7 @@ int vista_pos_en(vista *v, int x, int y, pos *r)
 		if (z->fila_fin) {
 			/* una fila: la celda por la x */
 			u32 i, mejor = z->par;
-			i32 x0 = tx - d->marg_izq;
+			i32 x0 = tx - d->marg_izq - TROZO_X(z);
 
 			for (i = z->par; i < z->fila_fin; i++) {
 				const parrafo *p = &d->par[i];
@@ -536,13 +567,69 @@ int vista_pos_en(vista *v, int x, int y, pos *r)
 				if (x0 >= cx)
 					mejor = i;
 			}
-			*r = en_parrafo(d, mejor, 0, d->par[mejor].n_lin, maq_y_parrafo(d, z, mejor), tx, ty, borde_x(d, mejor));
+			*r = en_parrafo(d, mejor, 0, d->par[mejor].n_lin, maq_y_parrafo(d, z, mejor), tx, ty, borde_x(d, mejor, z));
 			return 1;
 		}
-		*r = en_parrafo(d, z->par, z->lin0, z->lin1, maq_y_parrafo(d, z, z->par), tx, ty, borde_x(d, z->par));
+		*r = en_parrafo(d, z->par, z->lin0, z->lin1, maq_y_parrafo(d, z, z->par), tx, ty, borde_x(d, z->par, z));
 	}
 	return 1;
 }
+
+#ifdef OFI_HOY
+/* [Oficina 64] en columnas: de la última línea de una columna a la primera
+ * de la siguiente (y al revés), a la misma x de la pantalla; 1 si se salta */
+static int salto_columna(vista *v, pos c, int paso, int *x, pos *r)
+{
+	documento *d = v->d;
+	const parrafo *p = &d->par[c.p];
+	const trozo *z, *n;
+	u32 l, pg, t, ln, pg2, t2;
+	int px, py;
+
+	if (doc_columnas(d) == 1 || !p->n_lin)
+		return 0;
+	l = maq_linea_de(p, c.o, 0);
+	if (maq_donde(d, c.p, l, &pg, &t) < 0)
+		return 0;
+	z = &d->trz[t];
+	if (z->fila_fin)
+		return 0;
+	if (paso > 0) {
+		if (l + 1 != z->lin1 || t + 1 >= d->n_trz)
+			return 0;
+		n = &d->trz[t + 1];
+	} else {
+		if (l != z->lin0 || t == 0)
+			return 0;
+		n = &d->trz[t - 1];
+	}
+	if (n->x == z->x || n->par >= d->n_par)
+		return 0;
+	p = &d->par[n->par];
+	if (!p->n_lin)
+		return 0;
+	ln = n->fila_fin ? 0 : paso > 0 ? n->lin0 : (n->lin1 ? n->lin1 - 1 : 0);
+	if (ln >= p->n_lin)
+		ln = p->n_lin - 1;
+	if (maq_donde(d, n->par, ln, &pg2, &t2) < 0)
+		return 0;
+	{
+		/* (a la misma distancia del borde de su columna) */
+		int px0, py0, nx;
+		i32 rel;
+
+		vista_sitio_pag(v, pg, &px0, &py0);
+		vista_sitio_pag(v, pg2, &px, &py);
+		rel = vista_tw(v, *x - v->x - px0) - borde_x(d, c.p, z);
+		r->p = n->par;
+		r->o = maq_o_de(d, p, &p->lin[ln], rel);
+		nx = v->x + px + vista_px(v, borde_x(d, n->par, n) + rel);
+		*x = nx;
+		v->x_deseada = nx;
+	}
+	return 1;
+}
+#endif
 
 pos vista_arriba(vista *v, pos c, int lineas)
 {
@@ -565,6 +652,13 @@ pos vista_arriba(vista *v, pos c, int lineas)
 			pos q;
 			int y2 = paso < 0 ? y - 3 : y + h + 3, x2, yy, hh, k;
 
+#ifdef OFI_HOY
+			if (salto_columna(v, r, paso, &x, &q)) {
+				r = q;
+				vista_cursor_xy(v, r, &x2, &y, &h);
+				continue;
+			}
+#endif
 			/* (el hueco entre páginas o entre párrafos: se salta) */
 			for (k = 0; k < 400; k += 3) {
 				if (!vista_pos_en(v, x, paso < 0 ? y2 - k : y2 + k, &q))
