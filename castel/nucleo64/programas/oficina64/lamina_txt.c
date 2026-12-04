@@ -435,7 +435,7 @@ lam_doc *lam_lee(const u8 *datos, u32 n, const char **error)
 		u8 *im;
 		u32 imn;
 
-		snprintf(nom, sizeof nom, "imagenes/%d.%s", i, ext[i]);
+		snprintf(nom, sizeof nom, "imagenes/%d.%.7s", i, ext[i]);
 		im = zip_saca(z, nom, &imn);
 		mapa[i] = im ? lam_img_mete(d, im, imn, ext[i]) : -1;
 		so_suelta(im);
