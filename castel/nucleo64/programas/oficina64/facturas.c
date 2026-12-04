@@ -41,7 +41,7 @@ enum { P_FACTURAS, P_CLIENTES, P_PRODUCTOS, P_EMPRESA, P_VER };
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define SEP { .tipo = UB_SEPARA }
 static ui_boton c_fact[] = {
-	B(O_NUEVA, UB_BOTON, IC_NUEVO, "Una factura nueva, la siguiente de la serie (Ctrl+N)", "Nueva"),
+	B(O_NUEVA, UB_BOTON, IC_NUEVO, "Una factura nueva, la siguiente de la serie (Ctrl+U)", "Nueva"),
 	B(O_CAMBIA_F, UB_BOTON, IC_NADA, "Cambiar la fecha, el cliente, la retención o la forma de pago (Intro)", "Datos"),
 	B(O_RECTIFICA, UB_BOTON, IC_NADA, "Hacer la factura rectificativa de la elegida", "Rectificar"),
 	SEP,
@@ -58,14 +58,14 @@ static ui_boton c_fact[] = {
 	B(O_QUITA_F, UB_BOTON, IC_NADA, "Quitar la factura (solo la última de su serie: no se dejan huecos)", "Quitar"),
 };
 static ui_boton c_cli[] = {
-	B(O_CLI_NUEVO, UB_BOTON, IC_NUEVO, "Un cliente nuevo (Ctrl+N)", "Nuevo cliente"),
+	B(O_CLI_NUEVO, UB_BOTON, IC_NUEVO, "Un cliente nuevo (Ctrl+U)", "Nuevo cliente"),
 	B(O_CLI_CAMBIA, UB_BOTON, IC_NADA, "Cambiar los datos del cliente elegido (Intro)", "Cambiar"),
 	B(O_CLI_QUITA, UB_BOTON, IC_NADA, "Quitar el cliente elegido (sus facturas se quedan como están)", "Quitar"),
 	SEP,
 	B(O_CLI_FACTURA, UB_BOTON, IC_NADA, "Una factura nueva para este cliente", "Facturarle"),
 };
 static ui_boton c_pro[] = {
-	B(O_PRO_NUEVO, UB_BOTON, IC_NUEVO, "Un producto o servicio nuevo (Ctrl+N)", "Nuevo producto"),
+	B(O_PRO_NUEVO, UB_BOTON, IC_NUEVO, "Un producto o servicio nuevo (Ctrl+U)", "Nuevo producto"),
 	B(O_PRO_CAMBIA, UB_BOTON, IC_NADA, "Cambiar el elegido (Intro)", "Cambiar"),
 	B(O_PRO_QUITA, UB_BOTON, IC_NADA, "Quitar el elegido", "Quitar"),
 };
@@ -78,9 +78,9 @@ static ui_boton c_emp[] = {
 	B(O_COMPRUEBA, UB_BOTON, IC_NADA, "Comprobar que la numeración no tiene huecos y las fechas van en orden", "Comprobar"),
 	SEP,
 	B(O_NUEVO_LIBRO, UB_BOTON, IC_NUEVO, "Un libro de facturas nuevo (otra empresa)", "Libro nuevo"),
-	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir otro libro de facturas (Ctrl+O)", "Abrir"),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir otro libro de facturas (Ctrl+A)", "Abrir"),
 	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", "Guardar"),
-	B(O_GUARDAR_COMO, UB_BOTON, IC_NADA, "Guardar con otro nombre", "Guardar como"),
+	B(O_GUARDAR_COMO, UB_BOTON, IC_NADA, "Guardar con otro nombre (Ctrl+Mayús+G)", "Guardar como"),
 };
 static ui_boton c_ver[] = {
 	B(O_VER_TODAS, UB_CONMUTA, IC_NADA, "Todas las facturas", "Todas"),
@@ -1468,7 +1468,7 @@ static void pinta_facturas(int y0, int y1)
 		prim_f = 0;
 	lz_recorte(&A.l, x + 1, ly, an - 2, al - fila - 2);
 	if (!n_vis)
-		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, L.nf ? "Ninguna con este filtro (pestaña Ver)" : "Aún no hay facturas: «Nueva» (Ctrl+N)", UI_TINTA_GRIS, 0, 0);
+		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, L.nf ? "Ninguna con este filtro (pestaña Ver)" : "Aún no hay facturas: «Nueva» (Ctrl+U)", UI_TINTA_GRIS, 0, 0);
 	for (k = prim_f; k < n_vis && k < prim_f + ln_vis + 1; k++) {
 		fa_totales tt;
 		int yy = ly + (k - prim_f) * fila, el = vis[k] == sel_f, by = yy + (fila - U) / 2 + B;
@@ -1701,7 +1701,7 @@ static void pinta_tabla(int y0, int y1, int clientes)
 		*prim = 0;
 	lz_recorte(&A.l, x + 1, ly, an - 2, al - fila - 2);
 	if (!n)
-		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, clientes ? "Aún no hay clientes: «Nuevo cliente» (Ctrl+N)" : "Aún no hay productos: «Nuevo producto» (Ctrl+N)", UI_TINTA_GRIS, 0, 0);
+		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, clientes ? "Aún no hay clientes: «Nuevo cliente» (Ctrl+U)" : "Aún no hay productos: «Nuevo producto» (Ctrl+U)", UI_TINTA_GRIS, 0, 0);
 	for (k = *prim; k < n && k < *prim + ln_vis + 1; k++) {
 		int yy = ly + (k - *prim) * fila, el = k == sel, by = yy + (fila - U) / 2 + B;
 
@@ -1901,7 +1901,7 @@ static void raton(const so_suceso *s)
 
 	if (ap_raton_cinta(s, &id)) {
 		if (id == AP_AYUDA)
-			ap_aviso_cuadro("Facturas", "Facturas: Ctrl+N una nueva (o un cliente, o un producto, según la pestaña), Intro cambia la elegida, Ctrl+L añade una línea, Supr la quita, Ctrl+P el PDF, Ctrl+G guarda, Ctrl+Z y Ctrl+Y deshacen y rehacen sin límite. Las flechas eligen. Los números van seguidos en cada serie, sin huecos: solo se puede quitar la última; lo demás, con una rectificativa. Los importes se cuentan en céntimos exactos. Se guarda una copia sola cada pocos segundos: si se va la luz, se recupera.");
+			ap_aviso_cuadro("Facturas", "Facturas: Ctrl+U una nueva (o un cliente, o un producto, según la pestaña), Intro cambia la elegida, Ctrl+L añade una línea, Supr la quita, Ctrl+P el PDF, Ctrl+G guarda, Ctrl+A abre otro libro, Ctrl+Z y Ctrl+Y deshacen y rehacen sin límite. Las flechas eligen. Los números van seguidos en cada serie, sin huecos: solo se puede quitar la última; lo demás, con una rectificativa. Los importes se cuentan en céntimos exactos. Se guarda una copia sola cada pocos segundos: si se va la luz, se recupera.");
 		else if (id >= 0 && !ap_orden_comun(id) && id != AP_PESTANA)
 			orden(id);
 		A.sucio = 1;
@@ -1988,9 +1988,10 @@ static void tecla(const so_suceso *s)
 		return;
 	if (s->mods & SO_CON_CONTROL) {
 		switch (t) {
-		case 14: orden(p == P_CLIENTES ? O_CLI_NUEVO : p == P_PRODUCTOS ? O_PRO_NUEVO : O_NUEVA); break;	/* N */
-		case 7: case 19: orden(O_GUARDAR); break;	/* G, S */
-		case 15: orden(O_ABRIR); break;			/* O */
+		/* (los de toda la oficina, como en Pluma: U nuevo, A abrir, G guardar) */
+		case 21: orden(p == P_CLIENTES ? O_CLI_NUEVO : p == P_PRODUCTOS ? O_PRO_NUEVO : O_NUEVA); break;	/* U */
+		case 7: orden(s->mods & SO_CON_MAYUS ? O_GUARDAR_COMO : O_GUARDAR); break;	/* G (con Mayús: como) */
+		case 1: orden(O_ABRIR); break;			/* A */
 		case 26: orden(O_DESHACER); break;		/* Z */
 		case 25: orden(O_REHACER); break;		/* Y */
 		case 16: orden(O_PDF); break;			/* P */
@@ -2027,7 +2028,7 @@ static void tecla(const so_suceso *s)
 			orden(O_LINEA_QUITA);
 		break;
 	case SO_T_F1:
-		ap_aviso_cuadro("Facturas", "Ctrl+N nueva, Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). Ctrl+Tab la pestaña siguiente.");
+		ap_aviso_cuadro("Facturas", "Ctrl+U nueva, Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+A abrir, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). Ctrl+Tab la pestaña siguiente.");
 		break;
 	}
 }
@@ -2324,7 +2325,7 @@ int ofi_principal(const char *args)
 	A.cinta.activa = P_FACTURAS;
 	A.cinta.rapidos = rapidos;
 	A.cinta.n_rapidos = n;
-	A.menu = "Abrir otro libro de facturas…|Guardar como…|Libro nuevo (otra empresa)|Acerca de Facturas";
+	A.menu = "Abrir otro libro de facturas… (Ctrl+A)|Guardar como… (Ctrl+Mayús+G)|Libro nuevo (otra empresa)|Acerca de Facturas";
 	pila.actual = -1;
 	if (o64_arg(args, 0, a, sizeof a))
 		copia(ruta, a, sizeof ruta);

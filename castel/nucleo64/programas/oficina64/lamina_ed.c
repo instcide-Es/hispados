@@ -1372,6 +1372,13 @@ int led_tecla(lam_ed *e, const so_suceso *s)
 				led_estilo(e, LE_ALIN, LA_DCHA);
 			return 1;
 		case 10: led_estilo(e, LE_ALIN, LA_JUST); return 1;
+		case 5:		/* Ctrl+E: todo el texto del elegido (escribiendo en él) */
+			if (puede_texto(o)) {
+				e->edita = 1;
+				e->ancla = 0;
+				e->cur = (u32)strlen(texto(e));
+			}
+			return 1;
 		}
 		return 0;
 	}

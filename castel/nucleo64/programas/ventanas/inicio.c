@@ -68,6 +68,7 @@ enum {
 	IC_NADA, IC_GLOBO, IC_SOBRE, IC_CLICGEST, IC_WIFI, IC_PAGINA, IC_REJILLA, IC_PDF, IC_CALENDARIO, IC_BLOC,
 	IC_NOTA, IC_CALCULADORA, IC_RELOJ, IC_CARACTERES, IC_TERMINAL, IC_CARPETA, IC_ENGRANAJE, IC_FOTO, IC_PALETA,
 	IC_PLAY, IC_ESCUDO, IC_MANDO, IC_DISCO, IC_BLUETOOTH, IC_TERMO,
+	IC_PANTALLA, IC_FOLLETO, IC_BASE, IC_FACTURA,
 	/* los de una tinta (los botones) */
 	IM_APAGAR, IM_REINICIAR, IM_SUSPENDER, IM_CANDADO, IM_SALIR, IM_CONSOLA, IM_CARPETA, IM_ENGRANAJE, IM_INSTALAR,
 	IM_LUPA, IM_AJUSTE, IM_ARCHIVO
@@ -83,6 +84,10 @@ typedef struct {
 static const programa PR[] = {
 	{ "/PLUMA", "Pluma", "Procesador de textos", "textos documentos cartas escribir word", C_OFICINA, IC_PAGINA, 0x2457A8 },
 	{ "/CUENTAS", "Cuentas", "Hojas de cálculo", "hojas calculo tablas numeros excel", C_OFICINA, IC_REJILLA, 0x2E7D32 },
+	{ "/PRESENTA", "Presentaciones", "Diapositivas para enseñar en pantalla", "diapositivas presentacion laminas proyector charla powerpoint impress odp pptx", C_OFICINA, IC_PANTALLA, 0xB8471A },
+	{ "/PUBLICA", "Publicaciones", "Carteles, folletos y boletines", "carteles folletos boletines tarjetas invitaciones revista maquetar publisher", C_OFICINA, IC_FOLLETO, 0x5E35B1 },
+	{ "/DATOS", "Datos", "Base de datos sencilla", "base de datos fichas listas tablas consultas formularios access sqlite", C_OFICINA, IC_BASE, 0x8E2453 },
+	{ "/FACTURAS", "Facturas", "Facturas con IVA, clientes y productos", "facturas iva irpf clientes productos presupuestos rectificativas cobros", C_OFICINA, IC_FACTURA, 0x00695C },
 	{ "/LECTOR", "Lector de PDF", "Leer y rellenar PDF", "pdf documentos leer formularios", C_OFICINA, IC_PDF, 0xB3261E },
 	{ "/AGENDA", "Agenda", "Calendario y contactos", "calendario citas contactos direcciones", C_OFICINA, IC_CALENDARIO, 0xB7410E },
 	{ "/NAVEGADOR", "Navegador", "Páginas web", "internet web paginas navegar", C_INTERNET, IC_GLOBO, 0x1565C0 },
@@ -492,6 +497,51 @@ static void icono(int ic, u32 col, int x, int y, int t)
 		linea(x, y, t, 16, 6, 21, 11, g + 1, b);
 		linea(x, y, t, 21, 11, 10, 21, g + 1, b);
 		break;
+	case IC_PANTALLA: {	/* Presentaciones: la pantalla en su pie, con las barras */
+		lz_rect(L_, x + U(5), y + U(6), U(22), U(15), b);
+		lz_rect(L_, x + U(4), y + U(5), U(24), g + 1, b);
+		lz_rect(L_, x + U(9), y + U(14), U(3), U(5), col);
+		lz_rect(L_, x + U(14), y + U(11), U(3), U(8), col);
+		lz_rect(L_, x + U(19), y + U(9), U(3), U(10), 0xF2C14E);
+		lz_rect(L_, x + U(16) - g / 2, y + U(21), g, U(4), b);
+		linea(x, y, t, 16, 23, 11, 28, g, b);
+		linea(x, y, t, 16, 23, 21, 28, g, b);
+		break;
+	}
+	case IC_FOLLETO:	/* Publicaciones: la hoja con el titular, la foto y dos columnas */
+		lz_rect(L_, x + U(7), y + U(4), U(18), U(24), b);
+		lz_rect(L_, x + U(10), y + U(7), U(12), U(3), col);
+		lz_rect(L_, x + U(10), y + U(12), U(12), U(6), 0xF2C14E);
+		lz_rect(L_, x + U(10), y + U(20), U(5), g, col);
+		lz_rect(L_, x + U(10), y + U(23), U(5), g, col);
+		lz_rect(L_, x + U(17), y + U(20), U(5), g, col);
+		lz_rect(L_, x + U(17), y + U(23), U(5), g, col);
+		break;
+	case IC_BASE: {		/* Datos: el cilindro de los discos (tres rodajas) */
+		int k;
+
+		for (k = 0; k < 3; k++)
+			lz_redondeado(L_, x + U(7), y + U(5 + 7 * k), U(18), U(8), U(4), b);
+		lz_redondeado(L_, x + U(9), y + U(6), U(14), U(3), U(1) + 1, lz_mezcla_color(0xFFFFFF, col, 90));
+		for (k = 1; k < 3; k++)
+			lz_rect(L_, x + U(7), y + U(5 + 7 * k), U(18), g, col);
+		break;
+	}
+	case IC_FACTURA: {	/* Facturas: el tique con el borde de sierra y el euro */
+		int p[16], k, tam = t * 30 / 100 > 6 ? t * 30 / 100 : 6;
+
+		lz_rect(L_, x + U(8), y + U(4), U(16), U(21), b);
+		for (k = 0; k < 4; k++) {	/* los dientes de abajo */
+			p[0] = (x + U(8 + 4 * k)) * 16, p[1] = (y + U(25)) * 16;
+			p[2] = (x + U(10 + 4 * k)) * 16, p[3] = (y + U(28)) * 16;
+			p[4] = (x + U(12 + 4 * k)) * 16, p[5] = (y + U(25)) * 16;
+			lz_poligono(L_, p, 3, b);
+		}
+		lz_rect(L_, x + U(11), y + U(8), U(10), g, col);
+		lz_rect(L_, x + U(11), y + U(11), U(6), g, col);
+		texto_centrado(x + U(8), U(16), y + U(23), "€", col, tam, 1);
+		break;
+	}
 	case IC_TERMO:
 		lz_redondeado(L_, x + U(13), y + U(4), U(7), U(18), U(3), b);
 		lz_circulo(L_, cx, (y + U(22)) * 16, C16(6), b);

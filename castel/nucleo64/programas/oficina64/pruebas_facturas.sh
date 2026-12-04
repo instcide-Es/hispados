@@ -100,7 +100,7 @@ else ko "el CSV: $(head -4 l.csv | paste -sd '|')"; fi
 cp m.fac v.fac
 cat > g1.txt << 'G'
 marca factura nueva
-tecla ctrl-n
+tecla ctrl-u
 tecla tab
 tecla tab
 tecla abajo
@@ -152,14 +152,14 @@ if [ "$a1" = "$("$F" --vuelca v2.fac | md5sum)" ] && cmp -s v.fac v2.fac && grep
 else ko "guardar y abrir: $(grep abierto s2.txt)"; fi
 # el NIF malo avisa (en Clientes: la pestaña, con un clic)
 cx=$(grep -m1 "facturas: cinta:" s1.txt | sed -n 's/.*&Clientes=\([0-9]*\).*/\1/p'); cy=$(grep -m1 "facturas: cinta:" s1.txt | sed -n 's/.*cinta: y=\([0-9]*\);.*/\1/p')
-printf 'clic %s %s\ntecla ctrl-n\nescribe Íñigo Pérez\ntecla tab\nescribe 12345678A\ntecla ret\ncaptura cliente-nif\ntecla ret\ncaptura clientes\ntecla ctrl-g\n' "${cx:-165}" "${cy:-19}" > g3.txt
+printf 'clic %s %s\ntecla ctrl-u\nescribe Íñigo Pérez\ntecla tab\nescribe 12345678A\ntecla ret\ncaptura cliente-nif\ntecla ret\ncaptura clientes\ntecla ctrl-g\n' "${cx:-165}" "${cy:-19}" > g3.txt
 OFI_GUION=g3.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" v2.fac > s3.txt 2>&1
 if grep -q "aviso: El NIF «12345678A» no parece bueno: la letra no cuadra con las cifras" s3.txt && grep -q "^nombre=Íñigo Pérez$" v2.fac && grep -q "^nif=12345678A$" v2.fac; then
   ok "un cliente con el NIF mal: avisa («la letra no cuadra»), y con Guardar otra vez se queda así (en la lista, «¡no cuadra!» y el trazo ondulado)"
 else ko "el NIF malo: $(grep aviso s3.txt | tail -2 | paste -sd '|')$(asan s3.txt)"; fi
 # ---- 5. el guardado automático y recuperar ----
 cp m.fac r.fac
-printf 'tecla ctrl-n\ntecla ret\npasa 6\nmarca copia\n' > g4.txt
+printf 'tecla ctrl-u\ntecla ret\npasa 6\nmarca copia\n' > g4.txt
 OFI_GUION=g4.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" r.fac > s4.txt 2>&1; e4=$?
 cop=$(ls "$T/cfg/recupera/"*.FAC "$T/cfg/.config/oficina/recupera/"*.FAC "$T/cfg/oficina/recupera/"*.FAC 2> /dev/null | head -1)
 intacto=0; grep -q "^numero=2026-0004$" r.fac || intacto=1

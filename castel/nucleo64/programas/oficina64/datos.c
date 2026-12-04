@@ -1059,18 +1059,18 @@ static void deshace(int rehacer)
 #define S { .tipo = UB_SEPARA }
 static ui_boton c_base[] = {
 	B(O_NUEVA_BASE, UB_BOTON, IC_NUEVO, "Una base nueva, vacía (un archivo .sqlite)", "Nueva base"),
-	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una base (.sqlite, .db) (Ctrl+O)", "Abrir"),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una base (.sqlite, .db) (Ctrl+A)", "Abrir"),
 	B(O_EJEMPLO, UB_BOTON, IC_NADA, "Una base de ejemplo con los socios de una asociación, para probar", "Ejemplo"),
 	S,
 	B(O_IMPORTAR, UB_BOTON, IC_NADA, "Una tabla nueva con lo de un CSV (de una hoja de cálculo)", "Importar CSV"),
-	B(O_EXPORTAR, UB_BOTON, IC_NADA, "Lo que se ve, a un CSV (para la hoja de cálculo) (Ctrl+E)", "Exportar CSV"),
+	B(O_EXPORTAR, UB_BOTON, IC_NADA, "Lo que se ve, a un CSV (para la hoja de cálculo) (Ctrl+Mayús+E)", "Exportar CSV"),
 	S,
 	B(O_INFORME, UB_BOTON, IC_PDF, "Un informe de lo que se ve, en PDF (Ctrl+P)", "Informe"),
 };
 static ui_boton c_tabla[] = {
 	B(O_NUEVA_TABLA, UB_BOTON, IC_TABLA, "Una tabla nueva, con sus campos (Ctrl+T)", "Nueva tabla"),
 	S,
-	B(O_NUEVO_REG, UB_BOTON, IC_NADA, "Un registro nuevo (Ctrl+N)", "Nuevo registro"),
+	B(O_NUEVO_REG, UB_BOTON, IC_NADA, "Un registro nuevo (Ctrl+U)", "Nuevo registro"),
 	B(O_BORRAR_REG, UB_BOTON, IC_NADA, "Borrar el registro elegido (Ctrl+Supr)", "Borrar registro"),
 	S,
 	B(O_ANADIR_CAMPO, UB_BOTON, IC_NADA, "Añadir un campo a la tabla", "Añadir campo"),
@@ -1888,14 +1888,17 @@ static void tecla(const so_suceso *s)
 		switch (t) {
 		case 26: orden(O_DESHACER); return;		/* Ctrl+Z */
 		case 25: orden(O_REHACER); return;		/* Ctrl+Y */
-		case 15: orden(O_ABRIR); return;		/* Ctrl+O */
-		case 14: orden(O_NUEVO_REG); return;		/* Ctrl+N */
+		case 1: orden(O_ABRIR); return;			/* Ctrl+A */
+		case 21: orden(O_NUEVO_REG); return;		/* Ctrl+U (lo nuevo, como en Pluma) */
 		case 20: orden(O_NUEVA_TABLA); return;		/* Ctrl+T */
 		case 6: orden(O_FILTRAR); return;		/* Ctrl+F */
 		case 2: orden(O_BUSCAR); return;		/* Ctrl+B */
 		case 16: orden(O_INFORME); return;		/* Ctrl+P */
 		case 7: orden(O_GUARDAR_CONSULTA); return;	/* Ctrl+G */
-		case 5: orden(O_EXPORTAR); return;		/* Ctrl+E */
+		case 5:						/* Ctrl+Mayús+E (Ctrl+E es «todo» en la oficina) */
+			if (s->mods & SO_CON_MAYUS)
+				orden(O_EXPORTAR);
+			return;
 		case '1': orden(O_HOJA); return;
 		case '2': orden(O_FORM); return;
 		case '3': orden(O_ESTRUCTURA); return;
@@ -1933,8 +1936,8 @@ static void tecla(const so_suceso *s)
 	case SO_T_F1:
 		ap_aviso_cuadro("Las teclas de Datos",
 				"Las flechas y Tab: de celda en celda. Escribir: cambia la celda (Intro, ya; Esc, dejarlo). F2: cambiar lo que hay. Espacio: sí o no.\n"
-				"En la fila «Nuevo», lo escrito hace un registro nuevo. Ctrl+N registro nuevo, Ctrl+Supr borrarlo, Ctrl+Z y Ctrl+Y deshacer y rehacer.\n"
-				"Ctrl+F filtrar y ordenar, Ctrl+B buscar en la columna, Ctrl+G guardar la consulta, Ctrl+P informe en PDF, Ctrl+E exportar a CSV, Ctrl+T tabla nueva, Ctrl+O abrir.\n"
+				"En la fila «Nuevo», lo escrito hace un registro nuevo. Ctrl+U registro nuevo, Ctrl+Supr borrarlo, Ctrl+Z y Ctrl+Y deshacer y rehacer.\n"
+				"Ctrl+F filtrar y ordenar, Ctrl+B buscar en la columna, Ctrl+G guardar la consulta, Ctrl+P informe en PDF, Ctrl+Mayús+E exportar a CSV, Ctrl+T tabla nueva, Ctrl+A abrir.\n"
 				"Ctrl+1 la hoja, Ctrl+2 el formulario (RePág y AvPág: el registro de antes y el siguiente), Ctrl+3 la estructura.\n"
 				"Cada cambio se guarda solo en la base (.sqlite): no hay que guardar.");
 		return;
@@ -2448,7 +2451,7 @@ int ofi_principal(const char *args)
 	A.cinta.n = NP(pestanas);
 	A.cinta.rapidos = rapidos;
 	A.cinta.n_rapidos = n;
-	A.menu = "Nueva base|Abrir una base (Ctrl+O)|Una base de ejemplo|-|Importar un CSV|Exportar a CSV|-|Informe en PDF (Ctrl+P)|-|Acerca de Datos";
+	A.menu = "Nueva base|Abrir una base (Ctrl+A)|Una base de ejemplo|-|Importar un CSV|Exportar a CSV (Ctrl+Mayús+E)|-|Informe en PDF (Ctrl+P)|-|Acerca de Datos";
 	(void)recupera_nada;
 	if (o64_arg(args, 0, a, sizeof a))
 		abre_base(a, 0);
