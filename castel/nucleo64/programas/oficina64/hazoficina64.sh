@@ -43,7 +43,7 @@ case "$MODO" in
 esac
 mkdir -p "$O"
 W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-function -Wno-missing-field-initializers -Wno-unused-result"
-INC="-I$OFI/comun -I$AQUI -I$AC -I$R/terceros/miniz -I$R/terceros/stb -I$R/terceros/sqlite"
+INC="-I$OFI/comun -I$AQUI -I$AC -I$AQUI/../ventanas -I$R/terceros/miniz -I$R/terceros/stb -I$R/terceros/sqlite"
 compila() {   # FUENTE.c OBJETO [-w] [más banderas]: solo si ha cambiado (o una cabecera)
   local c=$1 o=$2 w=$W
   shift 2
