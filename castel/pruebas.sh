@@ -4561,10 +4561,13 @@ mira "una sesión con terminal: la Consola de Hispa-Pentium (en UTF-8), las órd
   "^Hispa-Pentium: intérprete de órdenes" "^dentro de la consola$" "^Intérprete de órdenes del anillo 3 (ORDENES.BIN).$" "^Hasta luego.$" "^código 0$"
 # 2. SSH, con un sshd de OpenSSH: la huella, la llave propia, el terminal y una orden
 cp $R/d.img $R/b.img
+# (el usuario de aquí, no root: un sshd sin root solo deja entrar a quien lo
+# corre, y en Ubuntu la cuenta root está bloqueada: «account is locked»)
+UQ=$(id -un)
 CAPTURAS=$R ESCRIBE=1 DISCO=$R/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
-  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS root@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS root@10.0.2.2" ":pausa 3" \
-  "ssh -p $PS root@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
-  "ssh -p $PS root@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
+  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS $UQ@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS $UQ@10.0.2.2" ":pausa 3" \
+  "ssh -p $PS $UQ@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
+  "ssh -p $PS $UQ@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
 tr -d '\r' < $R/b.sal > $R/b.txt
 S=$R/b.txt
 # (AUDITORÍA P5) «-g» ya no graba en \HISPA (la llave del equipo, los servidores conocidos):
