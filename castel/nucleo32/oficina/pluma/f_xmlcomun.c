@@ -280,3 +280,71 @@ int fx_cierto(const char *v, int sin_valor)
 		return sin_valor;
 	return iguales(v, "true") || iguales(v, "1") || iguales(v, "on");
 }
+
+#ifdef OFI_HOY
+/* ---- [Oficina 64] los estilos de carácter ---- */
+static const struct {
+	const char *pluma, *word, *odt, *odt_ver;
+} ecar_nombres[] = {
+	{ "Énfasis", "Emphasis", "Emphasis", "Emphasis" },
+	{ "Destacado", "Strong", "Strong_20_Emphasis", "Strong Emphasis" },
+	{ "Énfasis intenso", "Intense Emphasis", "Intense_20_Emphasis", "Intense Emphasis" },
+	{ "Cita en línea", "Cita en línea", "Quotation", "Quotation" },
+	{ "Código", "Código", "Source_20_Text", "Source Text" },
+};
+#define N_ECAR_NOMBRES (sizeof ecar_nombres / sizeof ecar_nombres[0])
+
+const char *fx_ecar_word(const char *pluma)
+{
+	u32 i;
+
+	for (i = 0; i < N_ECAR_NOMBRES; i++)
+		if (iguales(pluma, ecar_nombres[i].pluma))
+			return ecar_nombres[i].word;
+	return pluma;
+}
+
+const char *fx_ecar_odt(const char *pluma, int mostrar)
+{
+	u32 i;
+
+	for (i = 0; i < N_ECAR_NOMBRES; i++)
+		if (iguales(pluma, ecar_nombres[i].pluma))
+			return mostrar ? ecar_nombres[i].odt_ver : ecar_nombres[i].odt;
+	return NULL;
+}
+
+const char *fx_ecar_pluma(const char *otro)
+{
+	u32 i;
+
+	for (i = 0; i < N_ECAR_NOMBRES; i++)
+		if (iguales_sin_caja(otro, ecar_nombres[i].word) || iguales_sin_caja(otro, ecar_nombres[i].odt) ||
+		    iguales_sin_caja(otro, ecar_nombres[i].odt_ver) || iguales_sin_caja(otro, ecar_nombres[i].pluma))
+			return ecar_nombres[i].pluma;
+	return NULL;
+}
+
+int fx_ecar_de(documento *d, const char *nombre, const char *id, const fx_props *pr)
+{
+	const char *n = fx_ecar_pluma(nombre);
+	int k;
+	estilo_car e;
+
+	if (!nombre || !nombre[0])
+		return -1;
+	if (!n)
+		n = nombre;
+	if ((k = doc_estilo_car(d, n)) >= 0)
+		return k;
+	memset(&e, 0, sizeof e);
+	copia(e.nombre, n, sizeof e.nombre);
+	copia(e.id, id ? id : "", sizeof e.id);
+	e.letra = fmt_letra_normal();
+	if (pr) {
+		fx_aplica(pr, &e.letra, NULL);
+		e.mascara = (u16)(pr->ml & 0x3FF);
+	}
+	return doc_nuevo_estilo_car(d, &e);
+}
+#endif

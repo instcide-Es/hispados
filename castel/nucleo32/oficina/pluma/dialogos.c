@@ -2696,3 +2696,79 @@ void dlg_columnas(void)
 	abre(al_columnas);
 }
 #endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Un estilo de carácter nuevo, con la letra de lo elegido  */
+/* ===================================================================== */
+#define ID_ECAR_NOMBRE 85
+
+static void al_estilo_car(int id)
+{
+	documento *d = P.d;
+	estilo_car e;
+	fmt_letra f, base;
+	const parrafo *p = &d->par[P.e.cur.p];
+	const char *n = c_(ID_ECAR_NOMBRE)->valor;
+	int k;
+
+	if (id != B_ACEPTAR)
+		return;
+	if (!n[0]) {
+		pl_aviso("El estilo necesita un nombre");
+		return;
+	}
+	if ((k = doc_estilo_car(d, n)) < 0) {
+		/* lo que cambia de la letra del estilo del párrafo */
+		f = ed_formato_actual(&P.e);
+		base = p->p.estilo < d->n_est ? d->est[p->p.estilo].letra : d->est[0].letra;
+		memset(&e, 0, sizeof e);
+		copia(e.nombre, n, sizeof e.nombre);
+		e.letra = f;
+		if (!iguales(f.familia, base.familia))
+			e.mascara |= CF_FAMILIA;
+		if (f.tam != base.tam)
+			e.mascara |= CF_TAM;
+		if (f.negrita != base.negrita)
+			e.mascara |= CF_NEGRITA;
+		if (f.cursiva != base.cursiva)
+			e.mascara |= CF_CURSIVA;
+		if (f.subrayado != base.subrayado)
+			e.mascara |= CF_SUBRAYADO;
+		if (f.tachado != base.tachado)
+			e.mascara |= CF_TACHADO;
+		if (f.color != base.color)
+			e.mascara |= CF_COLOR;
+		if (f.resalte != base.resalte)
+			e.mascara |= CF_RESALTE;
+		if (f.versalitas != base.versalitas)
+			e.mascara |= CF_VERSALITAS;
+		if (!e.mascara)
+			e.mascara = CF_NEGRITA | CF_CURSIVA | CF_SUBRAYADO;
+		k = doc_nuevo_estilo_car(d, &e);
+		if (k < 0) {
+			pl_aviso("No caben más estilos de carácter");
+			return;
+		}
+		dice("pluma: estilo de carácter nuevo «%s» (lo que pone: %u)", n, e.mascara);
+	}
+	ed_estilo_car(&P.e, k);
+	pl_aviso("Estilo de carácter «%s»", d->ecar[k].nombre);
+	pl_cambio();
+}
+
+void dlg_estilo_car_nuevo(void)
+{
+	int y = 12;
+
+	nuevo_cuadro("Estilo de carácter nuevo", 520, 0);
+	texto(14, y, 492, 2 * U + 4, "Lo que tiene de distinto la letra de lo elegido (la negrita, la cursiva, el color, la fuente...) se guarda con este nombre, y se pone a lo elegido.");
+	y += 2 * U + 14;
+	rotulo(14, y + 4, "&Nombre:");
+	campo(ID_ECAR_NOMBRE, 110, y, 396, "");
+	y += H + 16;
+	Q.al = y + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_estilo_car);
+}
+#endif

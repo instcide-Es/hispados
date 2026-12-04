@@ -69,6 +69,10 @@ void ed_borra_eleccion(editor *e);
 
 /* el formato */
 void ed_formato(editor *e, u32 marcas, const fmt_letra *v);
+#ifdef OFI_HOY
+/* [Oficina 64] el estilo de carácter k (doc->ecar; -1: ninguno) a lo elegido */
+void ed_estilo_car(editor *e, int k);
+#endif
 /* el formato que se ve en el cursor (el de lo elegido, o el pendiente) */
 fmt_letra ed_formato_actual(editor *e);
 void ed_formato_parrafo(editor *e, u32 marcas, const fmt_parrafo *v);

@@ -95,6 +95,7 @@ void dlg_contar(void);
 void dlg_sinonimos(void);
 void dlg_nota_al_pie(int k);
 void dlg_columnas(void);
+void dlg_estilo_car_nuevo(void);
 #endif
 void dlg_enc_pie(void);
 void dlg_fecha(void);

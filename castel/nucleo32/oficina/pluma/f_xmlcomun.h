@@ -43,5 +43,17 @@ void fx_nombre_odf(const char *s, char *d, u32 cabe);
 void fx_letras(documento *d, parrafo *p, const u32 *t, u32 n, u16 f);
 /* ¿es «true», «1», «on»? (y lo de Word: sin w:val es cierto) */
 int fx_cierto(const char *v, int sin_valor);
+#ifdef OFI_HOY
+/* [Oficina 64] los estilos de carácter: el nombre que les dan Word (w:name)
+ * y LibreOffice (style:name, style:display-name) a los de serie, y al
+ * revés (el de Pluma de un nombre de Word o de LibreOffice; NULL si no es
+ * de los de serie). Los demás van con su nombre */
+const char *fx_ecar_word(const char *pluma);
+const char *fx_ecar_odt(const char *pluma, int mostrar);
+const char *fx_ecar_pluma(const char *otro);
+/* el estilo de carácter del documento de ese nombre (de Word, de ODF o de
+ * Pluma); si no está, uno nuevo con lo que dice pr. -1 si no se puede */
+int fx_ecar_de(documento *d, const char *nombre, const char *id, const fx_props *pr);
+#endif
 
 #endif

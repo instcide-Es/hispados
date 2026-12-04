@@ -136,5 +136,37 @@ if [ -n "$XM" ] && awk -v x="$XM" 'BEGIN { exit !(x < 198.4) }' && [ -n "$PPI" ]
   ok "columnas: 3 columnas de un .DOCX (w:cols w:num=\"3\"); la tabla de 15,9 cm se estrecha a la columna («Celda 02» acaba en $XM pt, la columna en 198,4) y la imagen de 10 cm también ($PPI puntos por pulgada: 400 puntos en 5 cm); «Texto 10» empieza la segunda columna (x = $X10 pt)"
 else ko "columnas: 3 columnas: «Celda 02» acaba en ${XM:-?} pt, la imagen a ${PPI:-?} ppp, «Texto 10» en ${X10:-?}$(asan "$T/p3.txt")$(asan "$T/p3b.txt")"; fi
 
+# ===================== 2. los estilos de carácter =====================
+# la lista «Carácter» de Redactar (en 380, 59): 0 Ninguno, 1 Énfasis, 2 Énfasis intenso, 3 Destacado,
+# 4 Cita en línea, 5 Código, 7 Nuevo...; en el párrafo 1: «antiguo» Énfasis, «por» Destacado, «la»
+# Código, «casco» (con Ctrl+N) uno nuevo, «Mi resalte»; «por» de la línea 2, Énfasis y luego Ninguno;
+# y el párrafo 1, a Título 1 (el estilo de carácter se queda)
+"$P" --convierte "$D/largo.rtf" "$D/ec.docx" > /dev/null 2>&1
+printf 'doble 420 227\nclic 380 59\ncaptura ec-menu\nelige 1\ndoble 600 227\nclic 380 59\nelige 3\ndoble 720 227\nclic 380 59\nelige 5\ndoble 400 245\ntecla ctrl-n\nclic 380 59\nelige 7\ncaptura ec-nuevo\nescribe Mi resalte\ntecla ret\ndoble 500 245\nclic 380 59\nelige 1\ndoble 500 245\nclic 380 59\nelige 0\nclic 425 227\ncaptura ec-doc\nclic 268 59\nelige 2\ntecla ctrl-g\n' > "$T/g4.txt"
+timeout 300 $G OFI_GUION=$T/g4.txt "$P" "$D/ec.docx" > "$T/p4.txt" 2>&1
+png ec-menu; png ec-nuevo; png ec-doc
+RS=$(unzip -p "$D/ec.docx" word/document.xml 2> /dev/null | grep -o '<w:rStyle w:val="[^"]*"' | sed 's/.*w:val="//; s/"//' | paste -sd ' ')
+NC=$(unzip -p "$D/ec.docx" word/styles.xml 2> /dev/null | grep -o 'w:type="character"' | wc -l)
+ST=$(unzip -p "$D/ec.docx" word/styles.xml 2> /dev/null | grep -o '<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/>[^/]*/><w:qFormat/><w:rPr><w:b/>')
+H1=$(unzip -p "$D/ec.docx" word/document.xml 2> /dev/null | grep -o '<w:p><w:pPr><w:pStyle w:val="[^"]*"/>.\{0,900\}' | head -1 | grep -o 'pStyle w:val="Heading1".*rStyle w:val="Emphasis"')
+if grep -q "^pluma: estilo de carácter nuevo «Mi resalte» (lo que pone: 4)" "$T/p4.txt" && [ "$RS" = "Emphasis Strong Codigo Miresalte" ] && [ "$NC" = 6 ] && [ -n "$ST" ] && [ -n "$H1" ] && [ -z "$(asan "$T/p4.txt")" ]; then
+  ok "estilos de carácter: la lista de Redactar pone Énfasis, Destacado y Código a lo elegido; «Nuevo...» hace «Mi resalte» con la negrita de lo elegido; «Ninguno» lo quita; con el párrafo en Título 1 se queda; en el .DOCX, w:rStyle ($RS) y 6 w:style w:type=\"character\" (Strong, con su negrita)"
+else ko "estilos de carácter: $(grep -m3 'estilo de carácter' "$T/p4.txt" | paste -sd '|'); w:rStyle «$RS», $NC de carácter, Strong «$ST», Título 1 «${H1:0:60}»$(asan "$T/p4.txt")"; fi
+# de ida y vuelta: .ODT (text:span con el nombre, style:family="text") y .PLU, y otra vez .DOCX
+"$P" --convierte "$D/ec.docx" "$D/ec.odt" > "$T/p5.txt" 2>&1
+"$P" --convierte "$D/ec.odt" "$D/ec2.docx" >> "$T/p5.txt" 2>&1
+"$P" --convierte "$D/ec.docx" "$D/ec.PLU" >> "$T/p5.txt" 2>&1
+"$P" --convierte "$D/ec.PLU" "$D/ec3.docx" >> "$T/p5.txt" 2>&1
+OS=$(unzip -p "$D/ec.odt" styles.xml 2> /dev/null | grep -o '<style:style style:name="[^"]*" style:display-name="[^"]*" style:family="text">' | sed 's/.*display-name="\([^"]*\)".*/\1/' | paste -sd ',')
+OSP=$(unzip -p "$D/ec.odt" content.xml 2> /dev/null | grep -o '<text:span text:style-name="\(Emphasis\|Strong_20_Emphasis\|Source_20_Text\|Mi_20_resalte\)"><text:span' | wc -l)
+RS2=$(unzip -p "$D/ec2.docx" word/document.xml 2> /dev/null | grep -o '<w:rStyle w:val="[^"]*"' | sed 's/.*w:val="//; s/"//' | paste -sd ' ')
+RS3=$(unzip -p "$D/ec3.docx" word/document.xml 2> /dev/null | grep -o '<w:rStyle w:val="[^"]*"' | sed 's/.*w:val="//; s/"//' | paste -sd ' ')
+"$P" --convierte "$D/ec2.docx" "$D/ec2.pdf" >> "$T/p5.txt" 2>&1
+FU=$(pdffonts "$D/ec2.pdf" 2> /dev/null | tail -n +3 | awk '{print $1}' | sed 's/^[A-Z]*+//' | sort -u | paste -sd ' ')
+if [ "$OS" = "Emphasis,Intense Emphasis,Strong Emphasis,Quotation,Source Text,Mi resalte" ] && [ "$OSP" = 4 ] && [ "$RS2" = "$RS" ] && [ "$RS3" = "$RS" ] \
+   && grep -q LiberationMono <<< "$FU" && grep -q "Carlito-\(Bold\)\?Italic" <<< "$FU" && [ -z "$(asan "$T/p5.txt")" ]; then
+  ok "estilos de carácter: en .ODT, style:family=\"text\" con los nombres de LibreOffice ($OS) y $OSP text:span con su nombre; leídos otra vez del .ODT y del .PLU, los mismos w:rStyle; el PDF con $FU"
+else ko "estilos de carácter, ida y vuelta: .ODT «$OS» ($OSP span), del .ODT «$RS2», del .PLU «$RS3», letras $FU$(asan "$T/p5.txt")"; fi
+
 echo "== pluma 64: $nok bien, $fail mal"
 [ $fail = 0 ]

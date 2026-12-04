@@ -170,6 +170,8 @@ static const u32 resaltes_v[] = { SIN_COLOR, 0xFFF176, 0xC5E1A5, 0x80DEEA, 0xF8B
 #define H_ORTO 0x5005			/* revisar al escribir, sí o no */
 #define H_INDICE 0x5006			/* poner el índice al día */
 #define H_BORRADOR 0x5007		/* la vista de borrador */
+#define H_ECAR 0x5008			/* la lista de los estilos de carácter */
+#define ETIQ_ECAR 0x700			/* (su menú) */
 #define H_MENU 0x5100			/* + el número del menú de siempre */
 #define ETIQ_FUERA 0x500		/* el menú de «»» */
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
@@ -198,6 +200,7 @@ static ui_boton c_redactar[] = {
 	B(O_BROCHA, UB_CONMUTA, IC_BROCHA, "Copiar formato: elija lo que quiere cambiar", NULL),
 	S,
 	L(O_LISTA_ESTILO, "Estilo del párrafo", 110),
+	L(H_ECAR, "Estilo de carácter de lo elegido (Énfasis, Destacado, Cita en línea, Código...)", 110),
 	L(O_LISTA_FUENTE, "Fuente (las letras TrueType: las DejaVu y las de Documentos/LETRAS)", 136),
 	L(O_LISTA_TAMANO, "Tamaño de la letra (puntos)", 58),
 	S,
@@ -637,6 +640,11 @@ static void estado_barras(void)
 				else if (d[i].id == H_ORTO) {
 					d[i].activo = P.orto_al_escribir;
 					d[i].apagado = !pl_orto_hay();
+				} else if (d[i].id == H_ECAR) {
+					/* el estilo de carácter de lo del cursor */
+					fmt_letra f = ed_formato_actual(&P.e);
+
+					copia(d[i].texto, f.ecar && f.ecar <= P.d->n_ecar ? P.d->ecar[f.ecar - 1].nombre : "Carácter", sizeof d[i].texto);
 				}
 		}
 	}
@@ -1269,6 +1277,21 @@ static void abre_lista(int orden, int x, int y)
 	char t[1100];
 
 	t[0] = 0;
+#ifdef OFI_HOY
+	if (orden == H_ECAR) {
+		/* [Oficina 64] «Ninguno», los estilos de carácter y «Nuevo...» */
+		u32 i;
+
+		copia(t, "Ninguno (quitarlo)", sizeof t);
+		for (i = 0; i < P.d->n_ecar; i++) {
+			anade(t, "|", sizeof t);
+			anade(t, P.d->ecar[i].nombre, sizeof t);
+		}
+		anade(t, "|-|Nuevo, con la letra de lo elegido...", sizeof t);
+		so_menu(P.v, x, y, t, 0, ETIQ_ECAR);
+		return;
+	}
+#endif
 	if (orden == O_LISTA_ESTILO) {
 		u32 i;
 
@@ -2641,6 +2664,24 @@ static void menu_elegido(const so_suceso *s)
 		elige_de_lista((int)(et - ETIQ_LISTA), s->opcion);
 		P.sucio = 1;
 	}
+#ifdef OFI_HOY
+	if (et == ETIQ_ECAR && s->opcion >= 0) {
+		int op = s->opcion;
+
+		if (op == 0) {
+			ed_estilo_car(&P.e, -1);
+			pl_aviso("Sin estilo de carácter");
+		} else if ((u32)op <= P.d->n_ecar) {
+			ed_estilo_car(&P.e, op - 1);
+			pl_aviso("Estilo de carácter «%s»", P.d->ecar[op - 1].nombre);
+			dice("pluma: estilo de carácter «%s»", P.d->ecar[op - 1].nombre);
+		} else {
+			dlg_estilo_car_nuevo();
+			return;
+		}
+		pl_cambio();
+	}
+#endif
 }
 
 /* ---- el principio ---- */

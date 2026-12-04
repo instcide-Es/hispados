@@ -778,6 +778,24 @@ static void letra_run(lector_docx *c, const xml_nodo *r, const fmt_letra *fl_par
 	memset(&pr, 0, sizeof pr);
 	if ((rs = xml_hijo(rp, "w:rStyle")))
 		cadena(c, busca_estilo(c, val(rs), 2), &pr, 0);
+#ifdef OFI_HOY
+	{
+		/* [Oficina 64] el estilo de carácter, con su nombre */
+		dstilo *s = rs ? busca_estilo(c, val(rs), 2) : NULL;
+		int k = -1;
+
+		if (s) {
+			fx_props solo = pr;
+
+			solo.mp = 0;
+			k = fx_ecar_de(c->d, s->nombre, s->id, &solo);
+		}
+		props_run(c, rp, &pr);
+		fx_aplica(&pr, fl, NULL);
+		fl->ecar = (u8)(k >= 0 ? k + 1 : 0);
+		return;
+	}
+#endif
 	props_run(c, rp, &pr);
 	fx_aplica(&pr, fl, NULL);
 }
@@ -1628,9 +1646,89 @@ static void id_estilo(const documento *d, u32 i, char *t, u32 cabe)
 		fmt(t, cabe, "Estilo%u", i);
 }
 
+#ifdef OFI_HOY
+/* [Oficina 64] el documento que se escribe (para el w:rStyle de las letras) */
+static const documento *doc_rpr;
+
+/* el w:styleId del estilo de carácter k: el suyo, o de las letras de su
+ * nombre (y su número, si no queda nada o ya lo lleva otro de antes) */
+static void id_ecar(const documento *d, u32 k, char *t, u32 cabe)
+{
+	const estilo_car *e = &d->ecar[k];
+	u32 i, j = 0, q;
+
+	if (e->id[0])
+		copia(t, e->id, cabe);
+	else {
+		for (i = 0; e->nombre[i] && j + 1 < cabe; i++)
+			if ((e->nombre[i] >= 'A' && e->nombre[i] <= 'Z') || (e->nombre[i] >= 'a' && e->nombre[i] <= 'z') || (e->nombre[i] >= '0' && e->nombre[i] <= '9'))
+				t[j++] = e->nombre[i];
+		t[j] = 0;
+	}
+	for (q = 0; q < k; q++) {
+		char o[48];
+
+		id_ecar(d, q, o, sizeof o);
+		if (iguales(o, t))
+			break;
+	}
+	if (!t[0] || q < k)
+		fmt(t, cabe, "EstiloCar%u", k + 1);
+}
+
+/* lo que dice el estilo de carácter (solo eso) */
+static void pon_rpr_ecar(bufer *b, const estilo_car *e)
+{
+	const fmt_letra *f = &e->letra;
+	u32 m = e->mascara;
+
+	buf_txt(b, "<w:rPr>");
+	if ((m & FL_FAM) && f->familia[0]) {
+		buf_txt(b, "<w:rFonts");
+		xml_pon_atr(b, "w:ascii", f->familia);
+		xml_pon_atr(b, "w:hAnsi", f->familia);
+		xml_pon_atr(b, "w:cs", f->familia);
+		buf_txt(b, "/>");
+	}
+	if (m & FL_NEG)
+		buf_txt(b, f->negrita ? "<w:b/><w:bCs/>" : "<w:b w:val=\"0\"/>");
+	if (m & FL_CUR)
+		buf_txt(b, f->cursiva ? "<w:i/><w:iCs/>" : "<w:i w:val=\"0\"/>");
+	if ((m & FL_VERS) && f->versalitas)
+		buf_txt(b, "<w:smallCaps/>");
+	if (m & FL_TACH)
+		buf_txt(b, f->tachado ? "<w:strike/>" : "<w:strike w:val=\"0\"/>");
+	if (m & FL_COLOR) {
+		if (f->color != SIN_COLOR)
+			buf_fmt(b, "<w:color w:val=\"%06X\"/>", f->color);
+		else
+			buf_txt(b, "<w:color w:val=\"auto\"/>");
+	}
+	if (m & FL_TAM)
+		buf_fmt(b, "<w:sz w:val=\"%u\"/><w:szCs w:val=\"%u\"/>", f->tam, f->tam);
+	if (m & FL_SUB)
+		buf_txt(b, f->subrayado ? "<w:u w:val=\"single\"/>" : "<w:u w:val=\"none\"/>");
+	if ((m & FL_RES) && f->resalte != SIN_COLOR)
+		buf_fmt(b, "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"%06X\"/>", f->resalte);
+	if ((m & FL_VERT) && f->vert)
+		buf_txt(b, f->vert == 1 ? "<w:vertAlign w:val=\"superscript\"/>" : "<w:vertAlign w:val=\"subscript\"/>");
+	buf_txt(b, "</w:rPr>");
+}
+#endif
+
 static void pon_rpr(bufer *b, const fmt_letra *f, int con_fuente)
 {
 	buf_txt(b, "<w:rPr>");
+#ifdef OFI_HOY
+	if (doc_rpr && f->ecar && f->ecar <= doc_rpr->n_ecar) {
+		char id[48];
+
+		id_ecar(doc_rpr, f->ecar - 1, id, sizeof id);
+		buf_txt(b, "<w:rStyle");
+		xml_pon_atr(b, "w:val", id);
+		buf_txt(b, "/>");
+	}
+#endif
 	if (con_fuente && f->familia[0]) {
 		buf_txt(b, "<w:rFonts");
 		xml_pon_atr(b, "w:ascii", f->familia);
@@ -1992,6 +2090,9 @@ int docx_escribe(documento *d, bufer *sal)
 
 	memset(&w, 0, sizeof w);
 	w.d = d;
+#ifdef OFI_HOY
+	doc_rpr = d;
+#endif
 	/* las listas: un w:num por cada lista_id que se usa */
 	for (i = 0; i < d->n_par; i++)
 		if (d->par[i].p.lista && d->par[i].p.lista_id + 1u > max_id)
@@ -2073,6 +2174,21 @@ int docx_escribe(documento *d, bufer *sal)
 		pon_rpr(&est, &e->letra, 1);
 		buf_txt(&est, "</w:style>");
 	}
+#ifdef OFI_HOY
+	/* [Oficina 64] los estilos de carácter */
+	for (k = 0; k < d->n_ecar; k++) {
+		char id[48];
+
+		id_ecar(d, k, id, sizeof id);
+		buf_txt(&est, "<w:style w:type=\"character\"");
+		xml_pon_atr(&est, "w:styleId", id);
+		buf_txt(&est, "><w:name");
+		xml_pon_atr(&est, "w:val", fx_ecar_word(d->ecar[k].nombre));
+		buf_txt(&est, "/><w:uiPriority w:val=\"20\"/><w:qFormat/>");
+		pon_rpr_ecar(&est, &d->ecar[k]);
+		buf_txt(&est, "</w:style>");
+	}
+#endif
 	buf_txt(&est, "<w:style w:type=\"table\" w:default=\"1\" w:styleId=\"TableNormal\"><w:name w:val=\"Normal Table\"/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/>"
 		      "<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"108\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr></w:style>");
 	buf_txt(&est, "</w:styles>\n");
@@ -2247,5 +2363,8 @@ fin:
 	so_suelta(w.num_de_lista);
 	so_suelta(w.tipo_num);
 	so_suelta(w.inicio_num);
+#ifdef OFI_HOY
+	doc_rpr = NULL;
+#endif
 	return r;
 }

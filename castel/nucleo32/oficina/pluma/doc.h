@@ -45,6 +45,9 @@ typedef struct {
 	u8 versalitas;			/* (se lee y se guarda; se pinta como mayúsculas pequeñas) */
 	u32 color;			/* 0xRRGGBB, o SIN_COLOR (automático) */
 	u32 resalte;			/* 0xRRGGBB, o SIN_COLOR */
+#ifdef OFI_HOY
+	u8 ecar;			/* [Oficina 64] el estilo de carácter (doc->ecar[ecar - 1]), o 0 */
+#endif
 } fmt_letra;
 
 /* las alineaciones */
@@ -154,6 +157,20 @@ typedef struct {
 	u16 siguiente;			/* el de después de Intro */
 	u8 de_serie;			/* los que trae Pluma (no se borran) */
 } estilo;
+#ifdef OFI_HOY
+/* [Oficina 64] los estilos de carácter con nombre («Énfasis», «Destacado»,
+ * «Cita en línea», «Código»...): lo que cambian de la letra (con los CF_ de
+ * editar.h en «mascara») y sus valores. Una letra lleva el suyo en
+ * fmt_letra.ecar (y lo que dice el estilo, ya puesto en su formato) */
+#define ECAR_MAX 64
+typedef struct {
+	char nombre[40];
+	char id[40];			/* el de Word (w:styleId); vacío: se hace del nombre */
+	u16 mascara;
+	fmt_letra letra;
+	u8 de_serie;
+} estilo_car;
+#endif
 enum { EST_NORMAL, EST_TITULO, EST_T1, EST_T2, EST_T3, EST_SUBTITULO, EST_CITA, EST_LISTA, EST_ENC, EST_PIE,
        EST_NOTA, EST_SIN_ESPACIO, EST_N };
 
@@ -192,6 +209,10 @@ typedef struct documento {
 	u32 n_img, cabe_img;
 	parrafo *notas;			/* las notas al pie (un párrafo cada una) */
 	u32 n_notas, cabe_notas;
+#ifdef OFI_HOY
+	estilo_car *ecar;		/* [Oficina 64] los estilos de carácter */
+	u32 n_ecar, cabe_ecar;
+#endif
 	/* la página */
 	i32 pag_an, pag_al;
 	i32 marg_izq, marg_der, marg_sup, marg_inf;
@@ -237,6 +258,15 @@ int doc_estilo(const documento *d, const char *nombre);
 int doc_nuevo_estilo(documento *d, const estilo *e);
 /* el formato de letra del estilo (para escribir en un párrafo vacío) */
 u16 doc_fmt_estilo(documento *d, int estilo);
+#ifdef OFI_HOY
+/* [Oficina 64] los estilos de carácter: los de serie, uno por su nombre (sin
+ * mirar mayúsculas; -1 si no está), uno nuevo (su número o -1) y lo que
+ * pone en una letra (lo que dice, encima de f; con ecar) */
+void doc_estilos_car_de_serie(documento *d);
+int doc_estilo_car(const documento *d, const char *nombre);
+int doc_nuevo_estilo_car(documento *d, const estilo_car *e);
+void doc_pon_estilo_car(const documento *d, int k, fmt_letra *f);
+#endif
 
 /* ---- los párrafos ---- */
 parrafo *doc_inserta_parrafos(documento *d, u32 en, u32 cuantos);	/* vacíos */

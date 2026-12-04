@@ -877,6 +877,10 @@ static void cambia_fmt(fmt_letra *f, u32 m, const fmt_letra *v)
 		f->vert = v->vert;
 	if (m & CF_VERSALITAS)
 		f->versalitas = v->versalitas;
+#ifdef OFI_HOY
+	if (m == CF_TODO)
+		f->ecar = v->ecar;	/* (la brocha: también el estilo de carácter) */
+#endif
 }
 
 fmt_letra ed_formato_actual(editor *e)
@@ -930,6 +934,60 @@ void ed_formato(editor *e, u32 m, const fmt_letra *v)
 	}
 	ed_acaba(e, b.p + 1 - a.p);
 }
+
+#ifdef OFI_HOY
+/* [Oficina 64] quita de f lo que pone su estilo de carácter (con lo del
+ * estilo del párrafo) */
+static void sin_estilo_car(const documento *d, const parrafo *p, fmt_letra *f)
+{
+	const fmt_letra *base = p->p.estilo < d->n_est ? &d->est[p->p.estilo].letra : &d->est[0].letra;
+
+	if (f->ecar && f->ecar <= d->n_ecar)
+		cambia_fmt(f, d->ecar[f->ecar - 1].mascara, base);
+	f->ecar = 0;
+}
+
+void ed_estilo_car(editor *e, int k)
+{
+	documento *d = e->d;
+	pos a, b;
+	u32 i, j;
+	u16 viejo = 0xFFFF, nuevo = 0;
+
+	if (k >= (int)d->n_ecar)
+		return;
+	if (!ed_eleccion(e, &a, &b)) {
+		/* sin nada elegido: para lo que se escriba */
+		fmt_letra f = ed_formato_actual(e);
+
+		sin_estilo_car(d, &d->par[e->cur.p], &f);
+		doc_pon_estilo_car(d, k, &f);
+		e->pendiente = f;
+		e->hay_pendiente = 1;
+		return;
+	}
+	ed_empieza(e, a.p, b.p + 1, PASO_OTRO);
+	for (i = a.p; i <= b.p; i++) {
+		parrafo *p = &d->par[i];
+		u32 o0 = i == a.p ? a.o : 0, o1 = i == b.p ? b.o : p->n;
+
+		viejo = 0xFFFF;
+		for (j = o0; j < o1; j++) {
+			if (p->f[j] != viejo) {
+				fmt_letra f = d->fl[p->f[j]];
+
+				viejo = p->f[j];
+				sin_estilo_car(d, p, &f);
+				doc_pon_estilo_car(d, k, &f);
+				nuevo = doc_fmt(d, &f);
+			}
+			p->f[j] = nuevo;
+		}
+		par_cambia(d, p);
+	}
+	ed_acaba(e, b.p + 1 - a.p);
+}
+#endif
 
 void ed_copia_formato(editor *e, const fmt_letra *f, const fmt_parrafo *pp)
 {
@@ -1045,6 +1103,11 @@ void ed_estilo(editor *e, int est)
 					nf.subrayado = o->subrayado;
 				nf.vert = o->vert;
 			}
+#ifdef OFI_HOY
+			/* (el estilo de carácter se queda, encima del del párrafo) */
+			if (o->ecar)
+				doc_pon_estilo_car(d, o->ecar - 1, &nf);
+#endif
 			p->f[k] = fmt_iguales(&nf, &d->est[est].letra) ? f : doc_fmt(d, &nf);
 		}
 		par_cambia(d, p);
