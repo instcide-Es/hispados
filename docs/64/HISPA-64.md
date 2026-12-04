@@ -11478,3 +11478,24 @@ uid 0 sigue mandándole); `/dev/console` y `/dev/tty0` a 1001, EACCES, y
 
 La versión, 0.15.3 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
+
+## 59. Hispa-64 0.15.4 (04/12/2026): lo que quedaba de la auditoría
+
+La 0.15.4 (rama `hispa64-0154`, sobre la 0.15.3 publicada, 586acebe) junta
+lo que quedaba de la auditoría del 02/12/2026 (rama `seg-hispa64-m3`) y los
+arreglos de dos bibliotecas de terceros.
+
+| | Dónde | Lo arreglado |
+|---|---|---|
+| 1 | TCP, las conexiones a medio abrir (`tcp64.cas`) | como mucho 64 en todo el sistema y el SYN+ACK, 3 veces (antes, unos 4 minutos); con la cola llena, se suelta la más vieja a medio abrir: un aluvión de SYN ya no deja sin sockets al equipo |
+| 2 | BearSSL (`terceros/bearssl`) | dos arreglos de 2026 de su repositorio: un registro CBC que no es múltiplo del bloque ya no pasa (7bea48e; curl ofrece CBC), y el lector de certificados no sigue tras un error (3479195) |
+| 3 | Ctrl+C en la consola (`tty64.cas`, `procesos.cas`) | sin grupo delante, solo a los que tienen la consola (0, 1 o 2), no a los servicios; TIOCSPGRP de la consola, solo un grupo propio |
+| 4 | vfork y posix_spawn (`procesos.cas`) | las regiones del padre se copian con el mutex de su memoria: un mmap de otro hilo a la vez ya no para el núcleo |
+| 5 | stb_image 2.30 y stb_vorbis 1.22 (`terceros/stb`, `terceros/stb_vorbis`) | los arreglos de GHSL-2023-145 a 150 y 165 a 172 (de la rama `seg-stb-image`; las marcas [HISPA] dicen qué es propio) |
+
+Pruebas: `tests/bearssl/prueba_cbc.sh` y `tests/stb/prueba.sh` (con ASan,
+en el anfitrión); en QEMU, SSHD con un aluvión de SYN y una conexión buena a
+la vez, y Ctrl+C en la consola con un servicio en marcha.
+
+La versión, 0.15.4 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
+`pruebas.sh`, `firma/pruebas13.sh`).
