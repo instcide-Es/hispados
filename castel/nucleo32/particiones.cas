@@ -243,6 +243,10 @@ módulo Particiones
                 primero := palabra32(e + 32)
                 último := palabra32(e + 40)
                 si palabra32(e + 36) <> 0 o palabra32(e + 44) <> 0 entonces último := 0xFFFFFFFE fin
+                ; (auditoría 02/12/2026, MEDIO) con más de MAX_PARTES en uso, las
+                ; de más no se apuntan y sus sitios parecían huecos: se creaba una
+                ; partición encima de otra. Entonces la tabla no se cambia
+                si n_partes >= MAX_PARTES entonces gpt_rara := cierto fin
                 añade_parte(primero, último - primero + 1, clase_gpt(palabra32(e)), falso, n + 1)
             fin
             n := n + 1

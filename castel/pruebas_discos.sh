@@ -140,6 +140,19 @@ if sgdisk -v $X/g.img 2>&1 | grep -q "No problems found" && [ "$(sgdisk -p $X/g.
   ok "desde fuera: sgdisk -v no encuentra nada mal (las dos cabeceras, sus CRC y las entradas) y ve las dos, de «datos básicos»"
 else ko "la GPT no está bien según sgdisk:"; sgdisk -v $X/g.img 2>&1 | head -6 | sed 's/^/        /'; fi
 trozo $X/g.img $X/g1.img 2048 204800
+# (auditoría 02/12/2026) una GPT con 17 particiones (la 17, de 100 a 110 MB):
+# antes, la 17 no se apuntaba y su sitio parecía libre (se creaba otra encima);
+# ahora la tabla no se cambia
+rm -f $X/g17.img; truncate -s 256M $X/g17.img
+sgdisk -o $X/g17.img > /dev/null 2>&1
+for k in $(seq 1 16); do sgdisk -n $k:$((k * 2048)):+1M -t $k:0700 $X/g17.img > /dev/null 2>&1; done
+sgdisk -n 17:204800:+10M -t 17:0700 $X/g17.img > /dev/null 2>&1
+ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g17.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
+  "particiones 2 crear /fat16 /etiqueta:encima" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 6" salir apagar > $X/g17.sal 2>&1
+S=$X/g17.sal
+mira "(auditoría 02/12/2026) una GPT con más de 16 particiones: no se crea otra (su sitio de la 17 parecía libre)" "su tabla GPT no es de las que se saben cambiar"
+if [ "$(sgdisk -p $X/g17.img 2> /dev/null | grep -c ' 0700 ')" = 17 ]; then ok "y desde fuera (sgdisk), siguen las 17, sin otra encima"
+else ko "la GPT de 17 ha cambiado: $(sgdisk -p $X/g17.img 2> /dev/null | grep -c ' 0700 ') particiones"; fi
 if sano $X/g1.img && [ "$(clase_de $X/g1.img)" = FAT32 ] && [ "$(etiqueta_de $X/g1.img)" = GPT1 ]; then ok "y la primera, FAT32 sana con su etiqueta"; else ko "la primera partición de la GPT no está bien"; fi
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
   "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "particiones 2 activa 1" salir apagar > $X/g2.sal 2>&1
