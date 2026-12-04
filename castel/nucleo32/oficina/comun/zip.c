@@ -148,11 +148,38 @@ zip_escritor *zip_nuevo(void)
 	return z;
 }
 
+/* (lo que se guarda tal cual, a trozos para miniz) */
+typedef struct {
+	const u8 *d;
+	u32 n;
+} zip_trozo;
+
+static size_t lee_trozo(void *o, mz_uint64 ofs, void *b, size_t n)
+{
+	zip_trozo *t = o;
+
+	if (ofs >= t->n)
+		return 0;
+	if (n > t->n - ofs)
+		n = (size_t)(t->n - ofs);
+	memcpy(b, t->d + ofs, n);
+	return n;
+}
+
 int zip_mete(zip_escritor *z, const char *nombre, const void *d, u32 n, int guardar)
 {
 	if (!z || z->mal)
 		return -1;
-	if (!mz_zip_writer_add_mem(&z->a, nombre, d ? d : "", n, guardar ? MZ_NO_COMPRESSION : 6))
+	/* [Oficina 64] lo de «guardar» (el «mimetype» de los ODF), con su CRC y
+	 * sus medidas en la cabecera de delante, sin descriptor detrás:
+	 * LibreOffice no abre un .ODP cuyo «mimetype» lleva descriptor */
+	if (guardar) {
+		zip_trozo t = { d ? (const u8 *)d : (const u8 *)"", n };
+
+		if (!mz_zip_writer_add_read_buf_callback(&z->a, nombre, lee_trozo, &t, n, NULL, NULL, 0, MZ_NO_COMPRESSION | MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE,
+							 NULL, 0, NULL, 0))
+			z->mal = 1;
+	} else if (!mz_zip_writer_add_mem(&z->a, nombre, d ? d : "", n, 6))
 		z->mal = 1;
 	return z->mal ? -1 : 0;
 }

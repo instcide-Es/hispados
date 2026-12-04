@@ -738,6 +738,12 @@ void so_maximiza(int v)
 	pide(v, HV_P_MAXIMIZA);
 }
 
+/* [Oficina 64] (HV_P_COMPLETA, lo de los juegos) */
+void so_pantalla_completa(int v, int si)
+{
+	pide(v, si ? HV_P_COMPLETA : HV_P_VENTANA);
+}
+
 void so_centra(int v)
 {
 	pide(v, HV_P_CENTRA);
