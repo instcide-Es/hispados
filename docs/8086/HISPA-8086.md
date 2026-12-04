@@ -24,7 +24,9 @@ saber qué procesador hay (8088, 8086, NEC V20 o V30, 80188, 80186, 286, 386,
 486 o Pentium) y a cuántos MHz va, con un decimal, y a qué equipo se parece
 («IBM PC o XT (4,77 MHz)», «XT turbo», «IBM AT»...). Mide con el
 temporizador, sin la BIOS, y en un emulador avisa de que la cifra no es real.
-Va en los cuatro disquetes del sistema (1.426 octetos) y en AYUDA. Ver «MHZ».
+Va en los cuatro disquetes del sistema (1.426 octetos) y en AYUDA. Ver «MHZ». La
+batería: 1062 comprobaciones en 76 partes, todas bien, y las seis de
+Hispa-BASIC contra lo esperado, también bien.
 
 **Lo nuevo en la 0.18**, para quien lo usa: **Ctrl+C** (y Ctrl+Inter)
 para un programa o un lote, como en MS-DOS: se escribe «^C» y se hace
@@ -244,8 +246,8 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): 1046 comprobaciones en
-  QEMU, en setenta y cinco partes (con las de PLUMA, CUENTAS, los juegos,
+- **Prueba automática** (`make -C h8086 prueba`): 1062 comprobaciones en
+  QEMU, en setenta y seis partes (con la de MHZ, `prueba/partes_mhz.sh`) (con las de PLUMA, CUENTAS, los juegos,
   INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
   (`prueba/partes_16.sh`), las de la tercera, Ctrl+C y COMMAND /C
   (también en `prueba/partes_16.sh`) y las de los
