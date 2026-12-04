@@ -75,6 +75,9 @@ for t in $TAMS; do
   foto "$t" PLUMA "" "pluma-nueva-$t" "Querida socia: la asamblea es el martes 15 a las 18:30. ¿Vendrás?"
   foto "$t" PLUMA "=--nota=/sata1/DOCUMENT/informe.docx" "pluma-nota-$t" "Según el acta del 3 de noviembre.{intro}"
   foto "$t" PLUMA "=--indice=/sata1/DOCUMENT/informe.docx" "pluma-indice-$t"
+  # (4.ª tanda) las columnas, el borrador
+  foto "$t" PLUMA "=--columnas=/sata1/DOCUMENT/carta.docx" "pluma-columnas-$t"
+  foto "$t" PLUMA "=--borrador=/sata1/DOCUMENT/informe.docx" "pluma-borrador-$t"
 done
 echo "capturas: $nb bien, $nm mal"
 rm -rf "$W"
