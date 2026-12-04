@@ -47,6 +47,12 @@ PROGS_DE="$P" nice "$AQUI/imagen.sh" "$T/img" prueba "apagar sinpruebas escribir
 KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 # la casa: la partición 3 de la imagen (CASA)
 casa_en() { sgdisk -i 3 "$1" | awk '/First sector/ {print $3 * 512}'; }
+casa_bien() {   # DISCO: fsck.fat sin quejas en la casa (sacada con dd: fsck.fat no entiende «@@»)
+  local i f
+  read -r i f <<< "$(sgdisk -i 3 "$1" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  dd if="$1" of="$T/casa.part" bs=512 skip="$i" count=$((f - i + 1)) status=none && fsck.fat -n "$T/casa.part" > /dev/null 2>&1
+  local r=$?; rm -f "$T/casa.part"; return $r
+}
 
 S=""; AN=1280; AL=800
 arranca() {   # DISCO [ANxAL]: hasta «/> »; luego VENTANAS, hasta «en marcha»
@@ -184,8 +190,8 @@ if arranca "$D"; then
   o=$(casa_en "$D")
   txt=$(mtype -i "$D@@$o" ::/.config/inicio.txt 2> /dev/null)
   if grep -q "^version=1$" <<< "$txt" && grep -q "^fijado=/RELOJ$" <<< "$txt" && grep -q "^reciente=/CALCULADORA$" <<< "$txt" && grep -q "^plegada=accesorios$" <<< "$txt" \
-     && ! grep -q "^fijado=/$primero$" <<< "$txt" && fsck.fat -n "$D@@$o" > /dev/null 2>&1; then
-    ok "inicio.txt en la casa (mtools): $(grep -c '^fijado=' <<< "$txt") fijados (con el Reloj, sin $primero), la Calculadora en lo usado, Accesorios plegada"
+     && ! grep -q "^fijado=/$primero$" <<< "$txt" && casa_bien "$D"; then
+    ok "inicio.txt en la casa (mtools): $(grep -c '^fijado=' <<< "$txt") fijados (con el Reloj, sin $primero), la Calculadora en lo usado, Accesorios plegada; fsck.fat de la casa, sin quejas"
   else ko "inicio.txt no tiene lo que debe: $(paste -sd '|' <<< "$txt" | cut -c1-300)"; fi
 else ko "el primer arranque no llega al escritorio: $(serie "$S" | tail -3 | paste -sd '|')"; para; fi
 
