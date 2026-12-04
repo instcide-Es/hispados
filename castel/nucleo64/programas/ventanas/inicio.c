@@ -528,7 +528,7 @@ static void icono(int ic, u32 col, int x, int y, int t)
 		break;
 	}
 	case IC_FACTURA: {	/* Facturas: el tique con el borde de sierra y el euro */
-		int p[16], k, tam = t * 30 / 100 > 6 ? t * 30 / 100 : 6;
+		int p[16], k, tam = t * 40 / 100 > 7 ? t * 40 / 100 : 7;
 
 		lz_rect(L_, x + U(8), y + U(4), U(16), U(21), b);
 		for (k = 0; k < 4; k++) {	/* los dientes de abajo */
@@ -539,7 +539,7 @@ static void icono(int ic, u32 col, int x, int y, int t)
 		}
 		lz_rect(L_, x + U(11), y + U(8), U(10), g, col);
 		lz_rect(L_, x + U(11), y + U(11), U(6), g, col);
-		texto_centrado(x + U(8), U(16), y + U(23), "€", col, tam, 1);
+		texto_centrado(x + U(8), U(16), y + U(24), "€", col, tam, 1);
 		break;
 	}
 	case IC_TERMO:

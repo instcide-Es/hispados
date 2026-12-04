@@ -12234,3 +12234,59 @@ Los pantallazos para Carlos, en
   listas, pero no se ha probado con ellas; en el anfitrión, la letra de la
   interfaz no crece con `OFI_VENTANA=1920x1080` (es de lo común: allí la
   escala sale de `so_pantalla`, que da 1024 × 700).
+
+## 67. Hispa-64 0.16 (04/12/2026): el menú Inicio nuevo y la oficina de hoy, juntos
+
+La 0.16 (de pruebas; rama `hispa64-0.16`, sobre la 0.15.4, 38501223) junta
+tres ramas:
+
+| Rama | Lo que trae | Sección |
+|---|---|---|
+| `h64-menu-inicio` | el menú Inicio nuevo (buscar, fijados, categorías, Reiniciar en el núcleo) | 65 |
+| `h64-oficina2` | 100 letras libres (OFL: LETRAS.TAR y LETRAS2.TAR), Sinónimos, Pluma y Cuentas mejoradas; la partición EFI crece si no caben los programas | 60 a 64 |
+| `h64-oficina3` | Presentaciones, Publicaciones, Datos y Facturas; `so_pantalla_completa`; el `mimetype` de los ODF con su CRC (LibreOffice abre los .ODP y los .ODT) | 66 |
+
+Los choques, solo en este documento: las tres ramas habían empezado su
+sección en la 60. La oficina 2.ª tanda se queda en la 60 a 64, el menú pasa
+a la 65 y la tanda 3 a la 66 (con las referencias de `inicio.c`,
+`pruebas_inicio64.sh` y `pruebas.sh` puestas al día). El código se juntó
+solo (`hazventanas.sh`, `imagen.sh`, `pruebas.sh` los tocaban las tres en
+sitios distintos).
+
+### Lo nuevo de la 0.16
+
+- **Menú Inicio**: en Oficina, además de Pluma y Cuentas, **Presentaciones**
+  (la pantalla en su pie con las barras), **Publicaciones** (la hoja con el
+  titular, la foto y dos columnas), **Datos** (el cilindro de tres
+  rodajas) y **Facturas** (el tique con el borde de sierra y el «€»): dibujos
+  vectoriales propios, del mismo trazo que los de Pluma y Cuentas, cada uno
+  de su color y siempre con su nombre. Se encuentran también buscando:
+  «diapositivas», «proyector», «carteles», «folletos», «boletines», «base de
+  datos», «fichas», «IVA», «IRPF», «facturas», «presupuestos»...
+- **Atajos de la oficina, los mismos en los seis** (la norma es la de
+  Pluma, la de siempre de los programas en español):
+
+| Atajo | Pluma | Cuentas | Presentaciones | Publicaciones | Datos | Facturas |
+|---|---|---|---|---|---|---|
+| Ctrl+N negrita | sí | sí | sí (escribiendo o con el cuadro elegido) | sí (ídem) | — | — |
+| Ctrl+K cursiva | sí | sí | sí | sí | — | — |
+| Ctrl+S subrayado | sí | sí | sí | sí | — | — (antes, guardar) |
+| Ctrl+U nuevo | documento | libro | presentación | publicación | **registro** (antes Ctrl+N) | **factura, cliente o producto**, según la pestaña (antes Ctrl+N) |
+| Ctrl+A abrir | sí | sí | sí | sí | **sí** (antes Ctrl+O) | **sí** (antes Ctrl+O) |
+| Ctrl+G guardar | sí | sí | sí (Ctrl+Mayús+G: como) | sí (ídem) | la consulta (lo demás se guarda solo) | sí (Ctrl+Mayús+G: como) |
+| Ctrl+P imprimir | sí | sí | sí | sí | el informe en PDF | la factura en PDF |
+| Ctrl+B buscar | sí | sí | — | — | en el campo elegido | — |
+| Ctrl+E todo | sí | sí | **todo el texto del cuadro** (también sin estar escribiendo) | ídem | — (exportar a CSV pasa a Ctrl+Mayús+E) | — |
+| Ctrl+Z / Ctrl+Y | sí | sí | sí | sí | sí | sí |
+| Ctrl+X, C, V | sí | sí | sí | sí | — | — |
+
+  «—»: el programa no tiene esa orden, y la tecla no hace otra cosa. Lo
+  propio de cada uno sigue igual (Ctrl+L reemplazar en Pluma y Cuentas,
+  añadir línea en Facturas; Ctrl+M diapositiva nueva; Ctrl+T tabla nueva y
+  Ctrl+F filtrar en Datos; Ctrl+Q, T, D y J para alinear). En Datos y
+  Facturas el atajo se ve en el menú «☰» y en la ayuda de cada botón.
+- **La imagen del navegador** (`haz-imagen-web.sh`): sin LETRAS2.TAR ni
+  SINONIM.DAT (solo el juego básico de letras: Pluma, sin ellas, se queda
+  con las básicas y sin Sinónimos).
+- La versión, 0.16 (`hispa64.cas`, `sistema.cas` (uname), `imagen.sh`,
+  `avisos_prueba.c`, `pruebas.sh`, `firma/pruebas13.sh`).
