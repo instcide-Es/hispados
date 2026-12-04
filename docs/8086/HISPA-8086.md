@@ -19,6 +19,15 @@ se apoya (qué se usaba en estas máquinas y qué se echa de menos) está en
 **Etapas 0 a 4 y 6 hechas, y la 5 casi** (`h8086/`, noviembre de 2026).
 Versión 0.18.
 
+**Lo nuevo tras la 0.18** (todavía sin versión): **VELOCIDA** entra en el
+disco (estaba hecha desde el 30/11 en la rama `8086-velocidad`): el
+procesador, el coprocesador, los MHz medidos y las pruebas comparadas con un
+IBM PC-XT (ver [VELOCIDAD.md](VELOCIDAD.md)). Los MHz, ahora exactos también en
+386 y 486 (bucle de `AAM`) y con el TSC en los Pentium; y si salen
+imposibles para ese procesador, «emulado o muy rápido». La batería: 1091
+comprobaciones, todas bien, y las seis de Hispa-BASIC contra lo esperado,
+también bien.
+
 **Lo nuevo en la 0.18**, para quien lo usa: **Ctrl+C** (y Ctrl+Inter)
 para un programa o un lote, como en MS-DOS: se escribe «^C» y se hace
 INT 23h, que termina el programa (o, en COMMAND.COM, vuelve al indicador
@@ -237,8 +246,8 @@ el Makefile ya no hace los disquetes si se pasa).
   mismas cuatro medidas): **DERRIBO**, de pala, pelota y ladrillos, y
   **MARCIANADA**, de marcianitos, con sus instrucciones en `JUEGOS.TXT`
   (ver «Juegos», más abajo).
-- **Prueba automática** (`make -C h8086 prueba`): 1046 comprobaciones en
-  QEMU, en setenta y cinco partes (con las de PLUMA, CUENTAS, los juegos,
+- **Prueba automática** (`make -C h8086 prueba`): 1091 comprobaciones en
+  QEMU, en setenta y seis partes (con la de VELOCIDA, `prueba/partes_velocidad.sh`) (con las de PLUMA, CUENTAS, los juegos,
   INSTALAR, el menú, las de la auditoría de la 0.14, las de la segunda vuelta
   (`prueba/partes_16.sh`), las de la tercera, Ctrl+C y COMMAND /C
   (también en `prueba/partes_16.sh`) y las de los
