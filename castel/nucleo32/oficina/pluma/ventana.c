@@ -29,6 +29,9 @@ pluma_t P;
 #define ETIQ_CONTEXTO 0x200
 #define ETIQ_LISTA 0x300		/* + la orden de la lista */
 #define CON_FLECHAS 0x40000000u
+#ifdef OFI_HOY
+#define H_BORRADOR 0x5007		/* [Oficina 64] la vista de borrador (Ver > Borrador) */
+#endif
 
 static const char *const MENUS = "&Archivo|&Edición|&Ver|&Insertar|&Formato|&Herramientas|&Tabla|Ve&ntana|&?";
 
@@ -53,7 +56,11 @@ static const opcion_t m_edicion[] = {
 	{ "Marcador...", O_MARCADOR }, R, { "Vínculos", O_VINCULOS }, { "Objeto", O_OBJETO }, { NULL, 0 }
 };
 static const opcion_t m_ver[] = {
-	{ "Normal (diseño de página)", O_NORMAL }, { "Esquema", O_ESQUEMA }, { "Documento maestro", O_MAESTRO }, R,
+	{ "Normal (diseño de página)", O_NORMAL },
+#ifdef OFI_HOY
+	{ "Borrador (el texto seguido)", H_BORRADOR },
+#endif
+	{ "Esquema", O_ESQUEMA }, { "Documento maestro", O_MAESTRO }, R,
 	{ "Pantalla completa", O_COMPLETA }, R, { "Barras de herramientas", O_BARRAS }, { "Regla", O_REGLA }, R,
 	{ "Encabezado y pie de página...", O_ENC_PIE }, { "Notas al pie", O_NOTAS }, { "Anotaciones", O_ANOTACIONES }, R,
 	{ "Marcas de formato (¶)", O_MARCAS }, { "Zoom...", O_ZOOM }, { NULL, 0 }
@@ -169,7 +176,6 @@ static const u32 resaltes_v[] = { SIN_COLOR, 0xFFF176, 0xC5E1A5, 0x80DEEA, 0xF8B
 #define H_PDF 0x5004			/* el PDF al lado del documento, sin preguntar */
 #define H_ORTO 0x5005			/* revisar al escribir, sí o no */
 #define H_INDICE 0x5006			/* poner el índice al día */
-#define H_BORRADOR 0x5007		/* la vista de borrador */
 #define H_ECAR 0x5008			/* la lista de los estilos de carácter */
 #define ETIQ_ECAR 0x700			/* (su menú) */
 #define H_MENU 0x5100			/* + el número del menú de siempre */
@@ -271,6 +277,7 @@ static ui_boton c_revisar[] = {
 static ui_boton c_ver[] = {
 	L(O_LISTA_ZOOM, "Zoom (Ctrl+rueda del ratón)", 92),
 	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas enteras, como saldrán", "Vista previa"),
+	B(H_BORRADOR, UB_CONMUTA, IC_BORRADOR, "Borrador: el texto seguido, sin los huecos entre las páginas (una raya de trazos donde cambia)", "Borrador"),
 	B(O_MARCAS, UB_CONMUTA, IC_MARCAS, "Ver las marcas de formato (¶)", "Marcas"),
 	B(O_REGLA, UB_CONMUTA, IC_NADA, "La regla, con las sangrías y las tabulaciones", "Regla"),
 	B(O_COMPLETA, UB_CONMUTA, IC_NADA, "Solo el documento (Esc para volver)", "Pantalla completa"),
@@ -421,6 +428,9 @@ static void texto_menu(int m, char *t, u32 cabe, u32 *grises)
 		/* (lo que se enciende y se apaga, con su marca) */
 		if ((o[i].orden == O_MARCAS && P.vi.marcas) || (o[i].orden == O_REGLA && P.ver_regla) || (o[i].orden == O_BARRAS && P.ver_barras) ||
 		    (o[i].orden == O_COMPLETA && P.completa) || (o[i].orden == O_PREVIA && P.vi.previa) ||
+#ifdef OFI_HOY
+		    (o[i].orden == H_BORRADOR && P.vi.borrador) ||
+#endif
 		    (o[i].orden == O_TITULOS && en_tabla() && P.d->tab[P.d->par[P.e.cur.p].p.tabla - 1].cabecera) ||
 		    (o[i].orden == O_CUADRICULA && en_tabla() && P.d->tab[P.d->par[P.e.cur.p].p.tabla - 1].bordes == BORDE_TODOS)) {
 			char y[124];
@@ -637,6 +647,8 @@ static void estado_barras(void)
 			for (i = 0; i < nd; i++)
 				if (d[i].id == H_TEMA)
 					d[i].activo = ui_t->oscuro;
+				else if (d[i].id == H_BORRADOR)
+					d[i].activo = P.vi.borrador;
 				else if (d[i].id == H_ORTO) {
 					d[i].activo = P.orto_al_escribir;
 					d[i].apagado = !pl_orto_hay();
@@ -1509,6 +1521,9 @@ void pl_orden(int o)
 	case O_PREPARAR: dlg_pagina(); break;
 	case O_PREVIA:
 		P.vi.previa = !P.vi.previa;
+#ifdef OFI_HOY
+		P.vi.borrador = 0;
+#endif
 		if (P.vi.previa) {
 			vista_zoom(&P.vi, (int)((i64)(al_doc - 3 * VISTA_HUECO) * 1500 / P.d->pag_al));
 			pl_aviso("Presentación preliminar: Esc para volver");
@@ -1555,10 +1570,35 @@ void pl_orden(int o)
 	case O_REEMPLAZAR: dlg_buscar(1); break;
 	case O_IR_A: dlg_ir_a(); break;
 	case O_NORMAL:
+#ifdef OFI_HOY
+		if (P.vi.borrador || P.vi.previa) {
+			P.vi.borrador = 0;
+			if (P.vi.previa)
+				vista_zoom(&P.vi, 100);
+			P.vi.previa = 0;
+			P.vi.sigue = 1;
+			pl_aviso("Diseño de página");
+		}
+#endif
 		P.vi.previa = 0;
 		P.completa = 0;
 		P.sucio = 1;
 		break;
+#ifdef OFI_HOY
+	case H_BORRADOR:
+		/* [Oficina 64] el borrador: el texto seguido, sin los huecos entre
+		 * las páginas, el encabezado ni el pie (y con el cursor a la vista) */
+		if (P.vi.previa) {
+			P.vi.previa = 0;
+			vista_zoom(&P.vi, 100);
+		}
+		P.vi.borrador = !P.vi.borrador;
+		P.vi.sigue = 1;
+		pl_aviso(P.vi.borrador ? "Borrador: el texto seguido (una raya de trazos donde cambia de página)" : "Diseño de página");
+		dice("pluma: vista de %s", P.vi.borrador ? "borrador" : "diseño de página");
+		P.sucio = 1;
+		break;
+#endif
 	case O_COMPLETA:
 		P.completa = !P.completa;
 		pl_aviso(P.completa ? "Pantalla completa: Esc para volver" : "");
@@ -2784,6 +2824,8 @@ int pluma_ventana(const char *archivo)
 	}
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "columnas"))
 		dlg_columnas();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "borrador"))
+		pl_orden(H_BORRADOR);
 	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "nota")) {
 		/* (una nota al pie al final del primer párrafo) */
 		pos f;

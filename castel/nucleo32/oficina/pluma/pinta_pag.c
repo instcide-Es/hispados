@@ -372,7 +372,11 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 		return;
 	pg = &d->pag[pag];
 	/* el encabezado y el pie */
-	if (!(d->enc_no_primera && pag == 0)) {
+	if (!(d->enc_no_primera && pag == 0)
+#ifdef OFI_HOY
+	    && !pt->borrador
+#endif
+	    ) {
 		if (d->hay_enc && d->enc.n_lin)
 			pinta_parrafo(d, &d->enc, 0xFFFFFFFFu, 0, d->enc.n_lin, ox, d->dist_enc, pag, pt);
 		if (d->hay_pie && d->pie.n_lin)
@@ -417,7 +421,11 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 #endif
 	/* [Oficina 64] las notas al pie de la página, abajo: una raya corta y
 	 * cada nota con su número delante */
-	if (pg->n_notas && d->orden_notas) {
+	if (pg->n_notas && d->orden_notas
+#ifdef OFI_HOY
+	    && !pt->borrador
+#endif
+	    ) {
 		i32 y = oy + doc_alto_texto(d) - pg->alto_notas;
 
 		pt->raya(pt->u, ox, y + 100, ox + doc_ancho_texto(d) / 3, y + 100, 10, 0x000000);

@@ -11,6 +11,7 @@
 
 #define TAB_DEFECTO 709			/* cada 1,25 cm */
 #define HUECO_FLOTA 180			/* entre una imagen que flota y el texto */
+#define MAQ_BORRADOR_HUECO 240		/* [Oficina 64] (borrador) entre el texto de una página y el de la otra */
 
 /* lo que se sabe de cada formato de letra (para medir y pintar) */
 typedef struct {

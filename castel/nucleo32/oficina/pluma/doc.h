@@ -194,6 +194,11 @@ typedef struct {
 	u32 t0, n_t;			/* sus trozos (doc->trz[t0 .. t0+n_t)) */
 	u32 nota0, n_notas;		/* las notas al pie que van en ella */
 	i32 alto_notas;
+#ifdef OFI_HOY
+	/* [Oficina 64] (la vista de borrador) lo que ocupa su texto, y dónde
+	 * empieza con el de las de antes seguido */
+	i32 usado, y_seguido;
+#endif
 } pagina;
 
 typedef struct documento {

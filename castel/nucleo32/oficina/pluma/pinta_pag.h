@@ -25,6 +25,11 @@ typedef struct {
 	/* (si no es NULL) ¿hace falta esta zona? (y, alto en twips): para no
 	 * recorrer lo que no se ve */
 	int (*visible)(void *u, i32 y, i32 al);
+#ifdef OFI_HOY
+	/* [Oficina 64] la vista de borrador: solo el texto (sin el encabezado,
+	 * el pie ni las notas al pie) */
+	int borrador;
+#endif
 } pintor;
 
 void pinta_pagina(documento *d, u32 pag, const pintor *p);

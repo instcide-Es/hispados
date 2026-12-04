@@ -168,5 +168,47 @@ if [ "$OS" = "Emphasis,Intense Emphasis,Strong Emphasis,Quotation,Source Text,Mi
   ok "estilos de carácter: en .ODT, style:family=\"text\" con los nombres de LibreOffice ($OS) y $OSP text:span con su nombre; leídos otra vez del .ODT y del .PLU, los mismos w:rStyle; el PDF con $FU"
 else ko "estilos de carácter, ida y vuelta: .ODT «$OS» ($OSP span), del .ODT «$RS2», del .PLU «$RS3», letras $FU$(asan "$T/p5.txt")"; fi
 
+# ===================== 3. la vista de borrador =====================
+# el botón «Borrador» de Ver (en 280, 59): se enciende y se apaga
+cp "$D/largo.rtf" "$D/bor.rtf"
+printf 'clic 479 19\nclic 280 59\ncaptura bor-ver\nclic 280 59\n' > "$T/g6.txt"
+timeout 300 $G OFI_GUION=$T/g6.txt "$P" "$D/bor.rtf" > "$T/p6.txt" 2>&1
+png bor-ver
+if grep -q "^pluma: vista de borrador" "$T/p6.txt" && grep -q "^pluma: vista de diseño de página" "$T/p6.txt" && [ -z "$(asan "$T/p6.txt")" ]; then
+  ok "borrador: el botón «Borrador» de la pestaña Ver lo enciende y lo apaga (y Ver > Borrador, en el menú de siempre; PLUMA --borrador ARCHIVO)"
+else ko "borrador: el botón: $(grep -m2 'vista de' "$T/p6.txt" | paste -sd '|')$(asan "$T/p6.txt")"; fi
+# la raya de trazos entre las páginas 1 y 2 (bajando dos pantallas), sin hueco gris; el clic justo
+# debajo de la raya, arriba (a lo último de la página 1) y elegir de una página a la otra
+printf 'tecla avpag\ntecla avpag\ncaptura bor-raya\n' > "$T/g7a.txt"
+printf 'tecla avpag\ntecla avpag\nclic 331 477\nescribe BB\ntecla arriba\nescribe AA\ntecla ctrl-g\n' > "$T/g7.txt"
+printf 'tecla avpag\ntecla avpag\nclic 331 408\nmayusclic 331 496\ncaptura bor-elige\nescribe X\ntecla ctrl-g\n' > "$T/g7b.txt"
+timeout 300 $G OFI_GUION=$T/g7a.txt "$P" --borrador "$D/bor.rtf" > "$T/p7a.txt" 2>&1
+png bor-raya
+TRAZOS=$(python3 -I "$PZ" cuenta "$T/cap/bor-raya.ppm" 235 300 795 300 6F7C8F 8 2> /dev/null)
+MESA=$(python3 -I "$PZ" cuenta "$T/cap/bor-raya.ppm" 400 110 400 650 E4E7EC 3 2> /dev/null)
+timeout 300 $G OFI_GUION=$T/g7.txt "$P" --borrador "$D/bor.rtf" > "$T/p7.txt" 2>&1
+TX=$("$P" --texto "$D/bor.rtf" 2>&1 | tr '\r' '\n')
+if grep -q 'guiAAada por cultural cada y de jubilados' <<< "$TX" && grep -q 'comida jubilados BBsalida salida y asociación' <<< "$TX" \
+   && [ "${TRAZOS:-0}" -gt 200 ] && [ "${MESA:-1}" = 0 ] && [ -z "$(asan "$T/p7.txt")$(asan "$T/p7a.txt")" ]; then
+  ok "borrador: el texto seguido, sin el gris de la mesa entre las páginas, con la raya de trazos ($TRAZOS puntos) donde cambia; el clic debajo de la raya va a la página 2 («BBsalida») y arriba, a la última línea de la 1 («guiAAada»)"
+else ko "borrador: la raya $TRAZOS, la mesa $MESA, «$(grep -o 'gui.\{0,4\}ada por cultural cada' <<< "$TX")» «$(grep -o '.\{0,6\}salida salida y asociación' <<< "$TX")»$(asan "$T/p7.txt")"; fi
+cp "$D/largo.rtf" "$D/bor.rtf"
+timeout 300 $G OFI_GUION=$T/g7b.txt "$P" --borrador "$D/bor.rtf" > "$T/p7b.txt" 2>&1
+png bor-elige
+TX=$("$P" --texto "$D/bor.rtf" 2>&1 | tr '\r' '\n')
+if ! grep -q '^Párrafo 17\.' <<< "$TX" && grep -q '^XPárrafo 18\.' <<< "$TX" && [ -z "$(asan "$T/p7b.txt")" ]; then
+  ok "borrador: elegir de la página 1 a la 2 (del principio del párrafo 17 al del 18, por encima de la raya) y escribir encima: «XPárrafo 18»"
+else ko "borrador: elegir entre páginas: «$(grep -o '^.\{0,3\}Párrafo 1[78]\.' <<< "$TX" | paste -sd '|')»$(asan "$T/p7b.txt")"; fi
+# sin el encabezado, el pie ni los márgenes de arriba: el título de carta.docx arriba del todo
+python3 -I "$AQUI/ejemplos64/haz_ejemplos.py" "$T/ej" > /dev/null 2>&1
+cp "$T/ej/carta.docx" "$D/carta.docx"
+printf 'captura bor-carta\n' > "$T/g8.txt"
+timeout 300 $G OFI_GUION=$T/g8.txt "$P" --borrador "$D/carta.docx" > "$T/p8.txt" 2>&1
+png bor-carta
+ARR=$(python3 -I "$PZ" oscuros "$T/cap/bor-carta.ppm" 330 115 600 35 2> /dev/null)
+if [ "${ARR:-0}" -gt 400 ] && [ -z "$(asan "$T/p8.txt")" ]; then
+  ok "borrador: carta.docx sin el encabezado, el pie ni el margen de arriba (el título, arriba del todo: $ARR puntos oscuros)"
+else ko "borrador: carta.docx: arriba, $ARR puntos oscuros$(asan "$T/p8.txt")"; fi
+
 echo "== pluma 64: $nok bien, $fail mal"
 [ $fail = 0 ]

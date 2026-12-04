@@ -751,6 +751,35 @@ void maq_documento(documento *d)
 	}
 	if (d->n_trz == 0)
 		nuevo_trozo(d, 0, 0, d->n_par ? d->par[0].n_lin : 0, 0);
+#ifdef OFI_HOY
+	/* [Oficina 64] para la vista de borrador: lo que ocupa cada página (lo
+	 * más bajo de sus trozos) y dónde empieza, seguida de las de antes */
+	{
+		i32 cum = 0;
+
+		for (i = 0; i < d->n_pag; i++) {
+			pagina *pg = &d->pag[i];
+			u32 k;
+
+			pg->usado = 0;
+			for (k = pg->t0; k < pg->t0 + pg->n_t && k < d->n_trz; k++) {
+				const trozo *t = &d->trz[k];
+				i32 b = t->y;
+
+				if (t->fila_fin)
+					b += t->alto_fila;
+				else if (t->par < d->n_par && t->lin1 > t->lin0 && t->lin1 <= d->par[t->par].n_lin)
+					b += d->par[t->par].lin[t->lin1 - 1].y + d->par[t->par].lin[t->lin1 - 1].alto - d->par[t->par].lin[t->lin0].y;
+				if (b > pg->usado)
+					pg->usado = b;
+			}
+			if (pg->usado < 240)
+				pg->usado = 240;
+			pg->y_seguido = cum;
+			cum += pg->usado + MAQ_BORRADOR_HUECO;
+		}
+	}
+#endif
 }
 
 /* ---- dónde está cada letra ---- */

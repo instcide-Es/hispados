@@ -64,13 +64,44 @@ void vista_sitio_pag(const vista *v, u32 k, int *x, int *y)
 	if (x0 < VISTA_HUECO)
 		x0 = VISTA_HUECO;
 	*x = x0 + (int)(k % (u32)c) * (w + VISTA_HUECO) - v->dx;
+#ifdef OFI_HOY
+	if (v->borrador && v->d->n_pag) {
+		/* [Oficina 64] el borrador: la página se pone de modo que lo de arriba
+		 * de su texto quede seguido de lo de la de antes */
+		const pagina *pg = &v->d->pag[k < v->d->n_pag ? k : v->d->n_pag - 1];
+
+		*y = VISTA_HUECO + vista_px(v, pg->y_seguido - v->d->marg_sup) - v->dy;
+		return;
+	}
+#endif
 	*y = VISTA_HUECO + (int)(k / (u32)c) * (h + VISTA_HUECO) - v->dy;
+}
+
+/* lo que se ve de la página k: toda (o, en el borrador, su texto) */
+static void caja_pag(const vista *v, u32 k, int *x, int *y, int *w, int *h)
+{
+	vista_sitio_pag(v, k, x, y);
+	*w = vista_ancho_pag(v);
+	*h = vista_alto_pag(v);
+#ifdef OFI_HOY
+	if (v->borrador && k < v->d->n_pag) {
+		*y += vista_px(v, v->d->marg_sup);
+		*h = vista_px(v, v->d->pag[k].usado);
+	}
+#endif
 }
 
 i32 vista_alto_total(const vista *v)
 {
 	u32 c = (u32)columnas(v), filas = (v->d->n_pag + c - 1) / c;
 
+#ifdef OFI_HOY
+	if (v->borrador && v->d->n_pag) {
+		const pagina *pg = &v->d->pag[v->d->n_pag - 1];
+
+		return vista_px(v, pg->y_seguido + pg->usado) + 2 * VISTA_HUECO;
+	}
+#endif
 	return (i32)(filas * (u32)(vista_alto_pag(v) + VISTA_HUECO)) + VISTA_HUECO;
 }
 
@@ -265,7 +296,26 @@ static void pinta_hoja(vista *v, lienzo *l, u32 k, int x, int y)
 	ctx c;
 	pintor pt;
 	documento *d = v->d;
+#ifdef OFI_HOY
+	int bx = 0, by = 0, bw = 0, bh = 0;
 
+	if (v->borrador) {
+		/* [Oficina 64] el borrador: una tira blanca con el texto de la página
+		 * (con medio hueco arriba y abajo: seguida de las otras) y, si hay
+		 * otra detrás, una raya de trazos donde cambia de página */
+		int hueco = vista_px(v, MAQ_BORRADOR_HUECO), medio = hueco / 2 + 1, xx;
+
+		caja_pag(v, k, &bx, &by, &bw, &bh);
+		bx += v->x;
+		by += v->y;
+		/* (con algo más de aire arriba de la primera y abajo de la última) */
+		lz_rect(l, bx, by - medio - (k == 0 ? 8 : 0), bw, bh + 2 * medio + 1 + (k == 0 ? 8 : 0) + (k + 1 == d->n_pag ? 8 : 0), 0xFFFFFF);
+		/* (la raya, encima de la página: la de después tapa lo de debajo) */
+		if (k > 0)
+			for (xx = bx + 6; xx < bx + bw - 6; xx += 8)
+				lz_rect(l, xx, by - hueco / 2 - 1, xx + 4 < bx + bw - 6 ? 4 : bx + bw - 6 - xx, 1, 0x6F7C8F);
+	} else
+#endif
 	/* la sombra y el papel */
 	if (ui_hoy()) {
 		/* (la Oficina 64) una sombra suave, sin marco: el papel sobre la mesa */
@@ -281,7 +331,11 @@ static void pinta_hoja(vista *v, lienzo *l, u32 k, int x, int y)
 		lz_rect(l, x, y, w, h, 0xFFFFFF);
 		lz_marco(l, x - 1, y - 1, w + 2, h + 2, 0x6F7C8F);
 	}
-	if (!v->previa) {
+	if (!v->previa
+#ifdef OFI_HOY
+	    && !v->borrador
+#endif
+	    ) {
 		/* las esquinas de los márgenes (como los procesadores de siempre) */
 		int mx0 = x + vista_px(v, d->marg_izq), my0 = y + vista_px(v, d->marg_sup);
 		int mx1 = x + vista_px(v, d->pag_an - d->marg_der), my1 = y + vista_px(v, d->pag_al - d->marg_inf), m = 10;
@@ -312,6 +366,14 @@ static void pinta_hoja(vista *v, lienzo *l, u32 k, int x, int y)
 	pt.imagen = p_imagen;
 	pt.linea = p_linea;
 	pt.visible = p_visible;
+#ifdef OFI_HOY
+	pt.borrador = v->borrador;
+	if (v->borrador) {
+		/* (solo la tira de su texto) */
+		y = by - 1;
+		h = bh + 2;
+	}
+#endif
 	{
 		int rx0 = l->rx0, ry0 = l->ry0, rx1 = l->rx1, ry1 = l->ry1;
 
@@ -360,17 +422,19 @@ void vista_pinta(vista *v, lienzo *l)
 	maq_documento(v->d);
 	lz_recorte(l, v->x, v->y, v->an, v->al);
 	lz_rect(l, v->x, v->y, v->an, v->al, ui_hoy() ? ui_t->mesa : FONDO_VISTA);
-	h = vista_alto_pag(v);
 	for (k = 0; k < v->d->n_pag; k++) {
+		int bx, by, bw;
+
 		vista_sitio_pag(v, k, &x, &y);
+		caja_pag(v, k, &bx, &by, &bw, &h);
 		x += v->x;
-		y += v->y;
-		if (y > v->y + v->al)
+		by += v->y;
+		if (by > v->y + v->al + 8)
 			break;
-		if (y + h < v->y)
+		if (by + h + 8 < v->y)
 			continue;
 		repasa_faltas(v, k);
-		pinta_hoja(v, l, k, x, y);
+		pinta_hoja(v, l, k, x, y + v->y);
 	}
 	/* el cursor */
 	if (!v->previa) {
@@ -489,7 +553,7 @@ int vista_pos_en(vista *v, int x, int y, pos *r)
 	for (k = 0; k < d->n_pag; k++) {
 		int dd;
 
-		vista_sitio_pag(v, k, &px, &py);
+		caja_pag(v, k, &px, &py, &w, &h);
 		px += v->x;
 		py += v->y;
 		dd = (y < py ? py - y : y > py + h ? y - py - h : 0) + (x < px ? px - x : x > px + w ? x - px - w : 0);
