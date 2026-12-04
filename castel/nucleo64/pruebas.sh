@@ -1447,12 +1447,14 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     -display none -serial file:"$T/uefi5.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
   S="$T/uefi5.txt"
   read -r i2 f2 <<< "$(sgdisk -i 2 "$T/uefi5/hispa64.img" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
-  if [ $c = 85 ] && hay $S "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" && hay $S "^    sata0p1: 80,0 MB, desde el sector 2048, EFI$" \
+  # ([0.16] la EFI, de 80 MB o más: imagen.sh la hace crecer si los programas no caben)
+  read -r i1 f1 <<< "$(sgdisk -i 1 "$T/uefi5/hispa64.img" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  if [ $c = 85 ] && hay $S "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" && hay $S "^    sata0p1: [0-9]*,[0-9] MB, desde el sector 2048, EFI$" \
      && hay $S "^  /sata0p1: FAT32 «HISPA64», " && hay $S "^  /sata0p2: FAT32 «PRUEBAS», " \
      && hay $S "^        BOOTX64.EFI ([0-9]* octetos)$" && hay $S "^      HISPA64.BIN ([0-9]* octetos)$" \
      && hay $S "^ARCHIVOS: 1 disco de prueba (1 escrito); todo bien" \
      && hay $S "^Programa «/sata0p1/boot/prog/HOLACAS»: acaba con el código 0, como debe" && e5_bien $S \
-     && fsck_bien "$T/uefi5/hispa64.img" 2048 163840 && fsck_bien "$T/uefi5/hispa64.img" "$i2" $(( f2 - i2 + 1 )) \
+     && fsck_bien "$T/uefi5/hispa64.img" 2048 $(( f1 - i1 + 1 )) && fsck_bien "$T/uefi5/hispa64.img" "$i2" $(( f2 - i2 + 1 )) \
      && lo_dejado "$T/uefi5/hispa64.img" "$i2" $(( f2 - i2 + 1 )); then
     ok "etapa 5 por UEFI desde SATA (el disco de la imagen): la partición EFI a la vista (BOOTX64.EFI, HISPA64.BIN), HOLACAS arrancado desde ella, la de pruebas escrita; fsck.fat, bien en las dos"
   else ko "etapa 5 por UEFI desde SATA no sale (código $c): $(e5_dice $S) $(fsck_dice)"; fi
