@@ -100,7 +100,7 @@ R13=$E13/repo; rm -rf "$R13"; mkdir -p "$R13"; git -C "$R13" init -q > /dev/null
 "$FD13/hazclave.sh" "$R13/no-clave" > "$E13/repo.txt" 2>&1; cr=$?
 if [ $c = 0 ] && [ $cr != 0 ] && [ ! -e "$R13/no-clave" ] && grep -q 'dentro de un repositorio' "$E13/repo.txt" \
    && [ -s "$K13/db.cer" ] && [ -s "$K13/grub.pub" ] && [ "$(stat -c %a "$K13/db.key")" = 600 ] \
-   && python3 -I "$FD13/efivar.py" mira "$K13/db.esl" | grep -q 'CN = SnakeOil' \
+   && python3 -I "$FD13/efivar.py" mira "$K13/db.esl" | grep -q -E 'CN ?= ?SnakeOil' \
    && python3 -I "$FD13/efivar.py" comprueba "$K13/db.auth" db "$K13/KEK.crt" > /dev/null \
    && python3 -I "$FD13/efivar.py" comprueba "$K13/db-anade.auth" db "$K13/KEK.crt" | grep -q 'para añadir' \
    && python3 -I "$FD13/efivar.py" comprueba "$K13/KEK.auth" KEK "$K13/PK.crt" > /dev/null \
