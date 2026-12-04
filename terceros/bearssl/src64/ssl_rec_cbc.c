@@ -70,7 +70,9 @@ cbc_check_length(const br_sslrec_in_cbc_context *cc, size_t rlen)
 		min_len += blen;
 		max_len += blen;
 	}
-	return min_len <= rlen && rlen <= max_len;
+	/* [HISPA] (BearSSL 7bea48e, 6/4/2026; ANT-2026-45SRWS4Q) y múltiplo del
+	 * bloque: si no, el descifrado CBC escribía fuera del búfer */
+	return min_len <= rlen && rlen <= max_len && (rlen & (blen - 1)) == 0;
 }
 
 /*

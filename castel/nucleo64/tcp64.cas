@@ -44,6 +44,13 @@ módulo Tcp64
     constante FIN2_NS = 30000000000
     constante MAX_RETX = 8
     constante MAX_RETX_SYN = 5
+    ; (auditoría 02/12/2026, MEDIO: sin SYN cookies, un aluvión de SYN dejaba
+    ; sin sockets a todo el sistema) las que están a medio abrir: el SYN+ACK
+    ; se repite 3 veces (1+2+4+8 s; antes, como las demás, unos 4 minutos), y
+    ; no hay más de MAX_MEDIO en todo el sistema: con la cola llena o el tope,
+    ; se suelta la más vieja a medio abrir (una de verdad sigue pudiendo entrar)
+    constante MAX_RETX_SYNACK = 3
+    constante MAX_MEDIO = 64
     constante ECONNREFUSED = -111
     constante ECONNRESET = -104
     constante ETIMEDOUT = -110
@@ -833,10 +840,41 @@ módulo Tcp64
         fin
     fin
 
+    ; (auditoría 02/12/2026) suelta una que estaba a medio abrir (como si
+    ; hubiera vencido su plazo)
+    función tira_medio(s: puntero a Sock)
+        acaba(s, ETIMEDOUT)
+        s.padre := 0
+        s.marcas := s.marcas ob M_HUÉRFANO
+        suelta_si(s)
+        tcp_tirados := tcp_tirados + 1
+    fin
+
+    ; la más vieja a medio abrir (de esa que escucha, o de cualquiera si esc
+    ; es nulo), o nulo; en medio, cuántas hay en todo el sistema
+    función más_vieja(esc: puntero a Sock, ref medio: nat32): puntero a Sock
+        variable i: nat32
+        variable s, v: puntero a Sock
+        v := nulo
+        medio := 0
+        i := 0
+        mientras i < MAX_SOCK hacer
+            si socks[i] <> 0 entonces
+                s := sock(i)
+                si s.estado = T_SYN_RECIBIDO y s.padre <> 0 entonces
+                    medio := medio + 1
+                    si (esc = nulo o s.padre = nat64(esc)) y (v = nulo o s.t_vivo < v.t_vivo) entonces v := s fin
+                fin
+            fin
+            i := i + 1
+        fin
+        devolver v
+    fin
+
     ; uno que llega a una que escucha: un SYN
     función llega_syn(esc: puntero a Sock, de: nat32, a: nat32, d: nat64, n: nat32, lh: nat32)
-        variable c: puntero a Sock
-        variable i, pend, esc_, sack_: nat32
+        variable c, v: puntero a Sock
+        variable i, pend, esc_, sack_, medio: nat32
         ; (los que ya están llegando a ella cuentan para la cola)
         pend := 0
         i := 0
@@ -845,10 +883,27 @@ módulo Tcp64
             i := i + 1
         fin
         si pend >= esc.cola_máx entonces
-            tcp_tirados := tcp_tirados + 1
-            devolver
+            ; (auditoría 02/12/2026) la cola llena: si hay alguna a medio abrir,
+            ; se suelta la más vieja; si son todas ya hechas, como antes
+            v := más_vieja(esc, medio)
+            si v = nulo entonces
+                tcp_tirados := tcp_tirados + 1
+                devolver
+            fin
+            tira_medio(v)
+        sino
+            v := más_vieja(nulo, medio)
+            si medio >= MAX_MEDIO y v <> nulo entonces tira_medio(v) fin
         fin
         c := nuevo_sock(S_STREAM, 6, TCP_RX, TCP_TX)
+        si c = nulo entonces
+            ; (sin sockets libres: se hace sitio con la más vieja a medio abrir)
+            v := más_vieja(nulo, medio)
+            si v <> nulo entonces
+                tira_medio(v)
+                c := nuevo_sock(S_STREAM, 6, TCP_RX, TCP_TX)
+            fin
+        fin
         si c = nulo entonces
             tcp_tirados := tcp_tirados + 1
             devolver
@@ -1202,7 +1257,7 @@ módulo Tcp64
         ahora := ahora_ns()
         si s.t_retx <> 0 y ahora >= s.t_retx entonces
             s.retx_n := s.retx_n + 1
-            si (s.estado = T_SYN_ENVIADO y s.retx_n > MAX_RETX_SYN) o s.retx_n > MAX_RETX entonces
+            si (s.estado = T_SYN_ENVIADO y s.retx_n > MAX_RETX_SYN) o (s.estado = T_SYN_RECIBIDO y s.retx_n > MAX_RETX_SYNACK) o s.retx_n > MAX_RETX entonces
                 acaba(s, ETIMEDOUT)
                 si s.marcas yb M_HUÉRFANO <> 0 o s.padre <> 0 entonces
                     s.padre := 0

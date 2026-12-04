@@ -1074,6 +1074,7 @@ módulo Procesos
     función fds_copia(q: puntero a Proceso, p: puntero a Proceso): bool
         variable cap, rc, b: nat64
         variable i: nat32
+        variable bien: bool
         rc := p.reg_cap
         si no fds_nuevas(q) entonces devolver falso fin
         ; (las tablas del hijo, sin el cerrojo: poner páginas avisa a los
@@ -1107,7 +1108,18 @@ módulo Procesos
             i := i + 1
         fin
         suelta(dirección(p.fd_cerrojo), b)
-        copia_regiones(q, p)
+        ; (auditoría 02/12/2026, MEDIO) con el mutex de la memoria del padre,
+        ; como pide copia_regiones: vfork/posix_spawn (presta) se quedan con
+        ; esta copia, y un mmap de otro hilo a la vez dejaba n_reg > reg_cap
+        ; (un fallo de página del núcleo). Y si no se puede, no se sigue
+        cierra_mem(p)
+        bien := copia_regiones(q, p)
+        abre_mem(p)
+        si no bien entonces
+            fds_deja(q, p)
+            fds_suelta(q)
+            devolver falso
+        fin
         devolver cierto
     fin
 
@@ -1992,6 +2004,30 @@ módulo Procesos
     fin
 
     ; Ctrl+C (Tty64): la señal s a los del grupo g (0: a todos); cuántos
+    ; (auditoría 02/12/2026, MEDIO) Ctrl+C en la consola sin grupo delante
+    ; (primer_plano = 0): solo a los que la tienen en 0, 1 o 2 (antes, el grupo
+    ; 0 era a todos: también a los servicios del sistema)
+    público función señala_consola(s: nat64): nat32
+        variable b: nat64
+        variable i, n: nat32
+        variable q: puntero a Proceso
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y (q.fd_clase[0] = F_CONSOLA o q.fd_clase[1] = F_CONSOLA o q.fd_clase[2] = F_CONSOLA) entonces
+                    señala_proceso_(q, s, 0x80, 0)          ; SI_KERNEL
+                    n := n + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
     público función señala_grupo(g: nat64, s: nat64): nat32
         variable b: nat64
         variable i, n: nat32

@@ -103,6 +103,10 @@ void
 br_x509_decoder_push(br_x509_decoder_context *ctx,
 	const void *data, size_t len)
 {
+	/* [HISPA] (BearSSL 3479195, 4/4/2026) tras un error, no se sigue */
+	if (ctx->err != 0) {
+		return;
+	}
 	ctx->hbuf = data;
 	ctx->hlen = len;
 	br_x509_decoder_run(&ctx->cpu);
