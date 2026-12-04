@@ -9,7 +9,7 @@
 #include "so.h"
 #include "ttf.h"
 
-#define LETRAS_MAX 48
+#define LETRAS_MAX 160
 
 /* la negrita y la cursiva hechas a mano (cuando la familia no las trae) */
 #define FALSA_NEGRITA 1
@@ -51,6 +51,16 @@ const glifo_px *letra_dibujo(int cara, u32 glifo, int tam, int sub, int falsas);
 /* lo que gastan los dibujos guardados (y vaciarlos) */
 u32 letras_memoria(void);
 void letras_olvida(void);
+
+/* [Oficina 64] la clase de una familia (el filtro del selector de letras) */
+enum { LC_SANS, LC_SERIF, LC_MONO, LC_MANO };
+int letra_clase(const char *familia);
+/* [Oficina 64] la que se usa en lugar de una familia que no está, si hay una
+ * de las mismas medidas o del mismo aire («Calibri» -> «Carlito», «Arial» ->
+ * «Liberation Sans»...); NULL si está o si no hay ninguna */
+const char *letra_sustituta(const char *familia);
+/* [Oficina 64] cuántas letras del sistema hay (LETRAS.TAR y LETRAS2.TAR) */
+int letras_del_sistema(void);
 
 /* las familias de dentro */
 #define FAM_SANS "DejaVu Sans"

@@ -28,6 +28,10 @@ u32 so_memoria_usada(void);	/* lo pedido ahora (para medir) */
 /* un archivo entero a la memoria (de so_pide; con un 0 detrás); NULL si no se
  * puede o si mide más de «max». En *error, por qué (en español) */
 u8 *so_lee_archivo(const char *ruta, u32 *largo, u32 max, const char **error);
+/* [Oficina 64] un trozo de un archivo (n octetos desde «desde»; de so_pide,
+ * con un 0 detrás); NULL si no se puede o si el archivo no llega. Solo en
+ * Hispa-64 y en el anfitrión (las letras del sistema: comun/letras.c) */
+u8 *so_lee_trozo(const char *ruta, u32 desde, u32 n);
 /* escribir un archivo a trozos: abrirlo (creándolo o vaciándolo), los trozos
  * y cerrarlo. 0 si va bien */
 void *so_crea(const char *ruta, const char **error);

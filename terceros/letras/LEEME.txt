@@ -1,0 +1,99 @@
+Las letras del sistema de Hispa-64 (docs/64/HISPA-64.md, «Las letras del
+sistema»). Copyright (C) 2026 Carlos Sanz y contribuidores (esta nota y
+LISTA.txt; GPL-2.0 o posterior). Las letras son de sus autores, con su
+licencia, sin cambiar ni un octeto (no se recortan: varias tienen «Reserved
+Font Name» y la OFL pide otro nombre si se cambian); la licencia de cada
+una, en licencias/ (y dentro de LETRAS.TAR y LETRAS2.TAR, en licencias/).
+Todas son libres para usar, copiar y repartir con un sistema GPL-2.0 o
+posterior: van como archivos aparte (agregación), no dentro del código.
+
+Familia                 Para qué                        Versión        Licencia   Origen
+Liberation Sans         las mismas medidas que Arial    2.1.5          OFL 1.1    Ubuntu 24.04, fonts-liberation 1:2.1.5-3
+Liberation Serif        las de Times New Roman          2.1.5          OFL 1.1    (el mismo paquete)
+Liberation Mono         las de Courier New              2.1.5          OFL 1.1    (el mismo paquete)
+Carlito                 las de Calibri                  20230309       OFL 1.1    Ubuntu 24.04, fonts-crosextra-carlito 20230309-2
+Caladea                 las de Cambria                  20200211       OFL 1.1    Ubuntu 24.04, fonts-crosextra-caladea 20200211-2
+Noto Sans, Noto Serif   las de Google, muy completas    20201225       OFL 1.1    Ubuntu 24.04, fonts-noto-core 20201225-2
+EB Garamond (12)        la Garamond clásica             0.016+git      OFL 1.1    Ubuntu 24.04, fonts-ebgaramond-extra 0.016+git20210310.42d4f9f2-1 (sin la negrita: le faltan los acentos; la negrita se hace a mano)
+Lato                    de títulos y carteles           2.015          OFL 1.1    Ubuntu 24.04, fonts-lato 2.015-1
+JetBrains Mono          la de ancho fijo de hoy         2.304          OFL 1.1    Ubuntu 24.04, fonts-jetbrains-mono 2.304+ds-4 (licencia: OFL.txt de JetBrains/JetBrainsMono v2.304)
+Source Sans 3           la de Adobe, sin serifa         3.052R         OFL 1.1    github.com/adobe-fonts/source-sans, versión 3.052R (TTF-source-sans-3.052R.zip)
+Source Serif 4          la de Adobe, con serifa         4.005R         OFL 1.1    github.com/adobe-fonts/source-serif, versión 4.005R (source-serif-4.005_Desktop.zip, TTF/)
+Comic Neue              las de Comic Sans               2.51           OFL 1.1    github.com/google/fonts, ofl/comicneue (commit 3e6a55cf5c3a745ae5a90fef4229e9bcb8f1352a)
+Patrick Hand            de mano                         1.0            OFL 1.1    github.com/google/fonts, ofl/patrickhand (el mismo commit)
+Lobster                 de rotulación                   2.100          OFL 1.1    github.com/google/fonts, ofl/lobster (el mismo commit)
+Atkinson Hyperlegible   la que mejor se lee (baja visión) 1.0          OFL 1.1    github.com/google/fonts, ofl/atkinsonhyperlegible (el mismo commit)
+Courier Prime           la de máquina de escribir       3.0            OFL 1.1    github.com/google/fonts, ofl/courierprime (el mismo commit)
+
+Bajadas el 04/12/2026 con «apt-get download» en una carpeta vacía (sin
+instalar nada) y con curl de los repositorios oficiales. Todas son TrueType
+(glyf: las OpenType con CFF no las lee oficina/comun/ttf.c) y tienen las
+letras del español y del catalán (á é í ó ú ü ñ ¿ ¡ € · ç à è ò ï « » º ª;
+lo comprueba «haz_letras_sis.py terceros/letras X --comprueba»).
+
+El juego básico (LETRAS.TAR, también en la imagen web de «Arrancar aquí»):
+Liberation Sans y Serif (normal y negrita), Liberation Mono, Carlito y
+Caladea (normales). El resto, en LETRAS2.TAR (el CD y lo instalado). Las
+DejaVu siguen dentro de cada programa (terceros/dejavu): el respaldo.
+
+SHA-256 de cada archivo:
+5a3b0c8cc8ca545155150b4512a1fa248298df121c50d6557e651e61fbdab92f  AtkinsonHyperlegible-Bold.ttf
+7a46f1b0ef2f64b61065c1a6b5a11fcb9b019b44062d88ba121a083cc39e86bf  AtkinsonHyperlegible-BoldItalic.ttf
+021beda4d3c6edfc78872e436d74009f9a1bcb294331908fe5747c61d3dcc514  AtkinsonHyperlegible-Italic.ttf
+7fb917c89019896d0b52ee84b7cbb3304c18cb90b19a62f5e32712bd23e97669  AtkinsonHyperlegible-Regular.ttf
+ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742  Caladea-Bold.ttf
+ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0  Caladea-BoldItalic.ttf
+4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb  Caladea-Italic.ttf
+f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd  Caladea-Regular.ttf
+bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db  Carlito-Bold.ttf
+b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517  Carlito-BoldItalic.ttf
+0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c  Carlito-Italic.ttf
+f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595  Carlito-Regular.ttf
+3e7e5fccfd7e0788f317b43312151c1bd5cf058c9697a8d83eac3939050bd61e  ComicNeue-Bold.ttf
+5c312c2a2fa64eee82f3b87fcfab8f3b12a5e59b043124401d322eb323cfbf16  ComicNeue-BoldItalic.ttf
+e06bfd1552f5c9464c5665733ffd69239b0593885dbb9e059688a5900f78cf98  ComicNeue-Italic.ttf
+a0ee5a37c8b27c4db0700137d928598b1e23b0089e1546a8961909176b779360  ComicNeue-Regular.ttf
+ff1f38786c849d1c41fa8e447960abdb2bd75fdfb0cfcdeb524fad65a5af3638  CourierPrime-Bold.ttf
+3355273f3ea6d6362658f9564f4e83d59e156cf1a182e3c1592b5c5943627dcc  CourierPrime-BoldItalic.ttf
+f1b9a5829789f7e56432a9f3bc7665ef4531dbba1c112639e48bef39621a006b  CourierPrime-Italic.ttf
+72f793376f8e2841656bf21d77a5de010f2929bd6956a22ee848ad0c7eb978af  CourierPrime-Regular.ttf
+35ed0541499746948e03893b4ca83449b6b09ba77021c23b8e0e3322b52ab7fe  EBGaramond12-Italic.ttf
+689aa494b0eb1913085eaeb84d28b18e3b788b45dddbb3083a676d2e8896b5a4  EBGaramond12-Regular.ttf
+587fe1c01c3c1a8c579edd0d213476b3db625269bd5f43a7ec4ead6826f64557  JetBrainsMono-Bold.ttf
+1d7af56681e8722853c671e48b0256a57f65c838c2e059fe757b897544175e59  JetBrainsMono-BoldItalic.ttf
+51442f65872655c8644f1e434317ad72fe1bd3f771d25d1dd150e9190b75e741  JetBrainsMono-Italic.ttf
+bb03b32b13f66bb799975d478d3725fbed9101728d46ffda995e87d7847fda2d  JetBrainsMono-Regular.ttf
+bf1b8130069b44b9148eeece35e5423bedac49777ba746615b826b8276574a7b  Lato-Bold.ttf
+e2f9244fdcd20840f2480f91370cea885bf99230c49d153199fa64853ad74b69  Lato-BoldItalic.ttf
+8c863f833b12bc8486671d26e3a58b13b0f9eaff1d6b10398e7c107a9b7ee05a  Lato-Italic.ttf
+6f6940be0835c3ddec9199e5fc42be4cbc61ebcfd58c623fdf719366253f1780  Lato-Regular.ttf
+626655e94dd82f3f42549daf995c921b0915fa8ab1f4b839559e8892ea41d240  LiberationMono-Bold.ttf
+15eb161953e3ecc7fc05a3fec8a59e0f4e0a54a4e375736adf8e98d65981f813  LiberationMono-BoldItalic.ttf
+a71b2c25c89da05cf0e7c4dbba8d473fdead0b181ae56165217747d2c1f39215  LiberationMono-Italic.ttf
+395fa5ab8d40c8eba390ced528744ea75a7f69aabf3e68b6f925ca0e39a27370  LiberationMono-Regular.ttf
+3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582  LiberationSans-Bold.ttf
+c80fa7f2ffa0e01d4d8dcd6a6d1e43eda665222d1b4db597dde1174c456006cf  LiberationSans-BoldItalic.ttf
+830c5fa600505fb4c1a271b4271c53c44bae43f492b2a240d0e98a3a7a380121  LiberationSans-Italic.ttf
+4659bc0c58c5028dd488ec928d41d9265db43d9b669fc14ca8b0832daca7b144  LiberationSans-Regular.ttf
+9e66c25e20868756bf12eb24a520a4552727c9cd108f577f7ae33e3c0110e39c  LiberationSerif-Bold.ttf
+379010e87421a883f7bbfa7936d23dfe0257a54ce850819b74556e9f2c615a8a  LiberationSerif-BoldItalic.ttf
+eaeaf7f2b12544ecde64290c1fa7ec403ff70fd58b313637b265400b20249242  LiberationSerif-Italic.ttf
+705903ae1382f0150f115d6f10a30f5b2f3d6ade649c474afe6366c39174fb65  LiberationSerif-Regular.ttf
+d6568e697fd50cedc0be04d8aae4127fe95add607e7bff954ca88604be80c205  Lobster-Regular.ttf
+e83493c945848ecd4a9ad0f6d19164541a0d3e23a9c952304a00a46e00272ac5  NotoSans-Bold.ttf
+4315b26e5afb62f70f5ffe0edaa3363e57765ff2af2beda12b6fef197e3e5f5a  NotoSans-BoldItalic.ttf
+5d7618dda819443fd07301c84adcee9fe8960c873ea5e5e1f0f59db384b78082  NotoSans-Italic.ttf
+89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d  NotoSans-Regular.ttf
+0af0ff2be8f84910fb21ec5fe1b6b7395e3073250502a334baf6ca2f860c88fe  NotoSerif-Bold.ttf
+78a6d685e5690b7dcda0f336b689193afc03b6bab5cf18fc1a9ecc3aa0600059  NotoSerif-BoldItalic.ttf
+bc25600aa27cd409e1e5b3d86340df3a329bb860fcfbe57a03a95070b229e1b0  NotoSerif-Italic.ttf
+9d7583b7dc9e812afd32a14280c5cac3160012efe50c8d08938f4fea266ff67f  NotoSerif-Regular.ttf
+0f173b3e6cb6d1af25babf7f0057c5ac4ee11f9992b0469bb817e967ef4ad0fc  PatrickHand-Regular.ttf
+9214b9d95e4231c609802815c2646c98174e2102d0d37f88978a7f8e71006e6a  SourceSans3-Bold.ttf
+7978291fc1bf314db887e0366853b33c5cf2e964c7b95cfb9ce403a6ec46a842  SourceSans3-BoldIt.ttf
+192afd78f0f54a3c69eaf02d43f4d9a821e9d6110e41d3d25d61a7385cd580e4  SourceSans3-It.ttf
+4644c81b86ec9caaa76b634889968ed3c4f4f52f054855933acc7c2b21e53b0f  SourceSans3-Regular.ttf
+7cf4f4e1ad74f45058d5bc61716b82560442fbdcd9d3654d2dea96bf6c683d86  SourceSerif4-Bold.ttf
+7b215b37f8873f5579f3f8d2ded3ca7c588e2f435cd996605ebfc5befe2cd5eb  SourceSerif4-BoldIt.ttf
+9d2950a8f1da66e21502c35d646a1d2148e79f9ea43fd2158cf02f5232e7f430  SourceSerif4-It.ttf
+e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b  SourceSerif4-Regular.ttf
