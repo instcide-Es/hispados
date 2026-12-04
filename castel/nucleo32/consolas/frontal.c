@@ -180,11 +180,15 @@ static u8 *lee_todo(const char *ruta, u32 *largo, u32 max)
 		sc(SC_CERRAR, m, 0, 0);
 		return 0;
 	}
-	d = (u8 *)malloc(n + 1);
+	/* (auditoría 02/12/2026, BAJOS) 1 KB y 32 de más, a cero: una ROM de
+	 * SMS de menos de 1 KB (el primer KB se mapea siempre) y las cabeceras
+	 * de los bloques TZX (se leen hasta p + 19) leen ceros, no el montón */
+	d = (u8 *)malloc(n + 1024 + 32);
 	if (!d) {
 		sc(SC_CERRAR, m, 0, 0);
 		return 0;
 	}
+	memset(d + n, 0, 1024 + 32);
 	while (k < n) {
 		u32 r = sc(SC_LEER, m, (u32)(d + k), MIN(n - k, 65536u));
 
