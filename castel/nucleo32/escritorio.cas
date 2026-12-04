@@ -1317,6 +1317,16 @@ módulo Escritorio
         si l = nulo entonces devolver fin
         an := l.ancho
         energía_vista := cambios_energía
+        ; (MEDIO 304) mientras el núcleo pide la contraseña: oscura y con el
+        ; aviso (la barra solo la pinta el núcleo: un programa no la imita)
+        si segura <> 0 entonces
+            rectángulo(valor(l), 0, 0, an, ALTO_BARRA, 0x101418)
+            rectángulo(valor(l), 0, 0, an, 2, 0xE0A030)
+            texto_negrita(valor(l), (an - ancho_texto("El sistema pide la contraseña")) div 2, 9, "El sistema pide la contraseña", 0xFFD27A)
+            cambios_vistos := Ventanas.cambios
+            repintada(v_barra, 0, 0, an, ALTO_BARRA)
+            devolver
+        fin
         ; (PANEL) los colores, los del tema (Preferencias.tema; el 0, los de siempre)
         degradado(valor(l), 0, 0, an, ALTO_BARRA, tema.b_arriba, tema.b_abajo)
         rectángulo(valor(l), 0, 0, an, 1, tema.raya1)
