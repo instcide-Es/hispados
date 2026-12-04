@@ -430,7 +430,9 @@ pd_access:
         mov dh, 9                   ; NO_SPACE
         jmp pd_err
 .libre:
-        mov byte [cs:bx+H_USED], 1
+        ; (auditoría 02/12/2026, MEDIO) H_USED, lo ÚLTIMO: antes iba primero y,
+        ; con las interrupciones puestas, un paquete que llegara en medio veía
+        ; la entrada en uso y llamaba a un receptor a medio poner
         mov [cs:bx+H_TLEN], cl
         mov [cs:bx+H_RECV], di
         mov [cs:bx+H_RECV+2], es
@@ -445,6 +447,7 @@ pd_access:
         dec cx
         jmp .ct
 .ctf:
+        mov byte [cs:bx+H_USED], 1      ; (ya con el receptor y el tipo)
         pop cx
         pop di
         pop si
