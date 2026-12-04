@@ -154,6 +154,25 @@ else
   ko "no se ha podido ensamblar tests/progs/irreal.asm"
 fi
 
+# (auditoría 02/12/2026) los límites de INT 10h: INT10LIM.COM (tests/progs/
+# int10lim.asm) pone el cursor en (200, 200), escribe, y desplaza una ventana
+# al revés: el cursor queda en (24, 79) y acaba (antes, escribía fuera del texto)
+echo "== HispaBIOS: los límites de INT 10h (el cursor y las ventanas) =="
+if nasm -f bin -o $T/INT10LIM.COM tests/progs/int10lim.asm; then
+  cp --sparse=always $USB $T/v.img
+  mcopy -o -i $T/v.img@@1048576 $T/INT10LIM.COM ::INT10LIM.COM
+  # (el HispaBIOS de ahora: el de build/, no el que llevara la imagen)
+  [ -f $B/BOOTX64.EFI ] && mcopy -o -i $T/v.img@@1048576 $B/BOOTX64.EFI ::EFI/BOOT/BOOTX64.EFI
+  if arranca 64 $T/v.img int10 "i n t 1 0 l i m ret" "INT10-BIEN"; then
+    S=$T/serie_int10.txt
+    grep -aq 'CURSOR=18,4F' $S && ok "AH=02h con (200, 200): el cursor queda en (24, 79)" || ko "AH=02h: el cursor fuera de la pantalla ($(grep -ao 'CURSOR=[0-9A-F,]*' $S | head -1))"
+    n=$(grep -ac 'BdsDxe: loading' $S)
+    [ "$n" -le 1 ] && ok "AH=0Eh ahí y AH=06h con la ventana al revés: acaba, sin reiniciar" || ko "se ha reiniciado ($n arranques)"
+  else ko "INT10LIM no acaba (¿AH=0Eh o AH=06h han escrito fuera?)"; fi
+else
+  ko "no se ha podido ensamblar tests/progs/int10lim.asm"
+fi
+
 # ---- El arranque en un equipo «actual» y cuando algo falla ----
 # (El fallo de la 0.9.30 en un PC de verdad: HispaBIOS se quedaba parado tras
 # «Mapa de memoria por debajo de 1 MB», en la primera llamada al firmware con
