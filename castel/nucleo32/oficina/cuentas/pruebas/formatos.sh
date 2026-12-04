@@ -11,9 +11,9 @@
 #      comentario, condicional, gráfico, nombre, paneles, área de impresión,
 #      dos hojas) se guarda en .HOJ, .XLSX, .ODS y .CSV;
 #   3. ida y vuelta: cada libro a .HOJ, .XLSX y .ODS y otra vez a .HOJ: lo que
-#      se ve en cada celda es lo mismo, y lo que lleva (--info) también (salvo
-#      lo que ese formato no guarda: los gráficos en .XLSX y .ODS, los
-#      condicionales en .ODS); los anchos y los altos, los mismos; un .HOJ
+#      se ve en cada celda es lo mismo, y lo que lleva (--info) también, los
+#      gráficos también (desde la Oficina 64; salvo lo que ese formato no
+#      guarda: los condicionales en .ODS); los anchos y los altos, los mismos; un .HOJ
 #      guardado otra vez como .HOJ, octeto a octeto igual;
 #   4. un .HOJ de Cuentas 2 leído por Cuentas de 386: delante va lo suyo (las
 #      líneas que entiende), y sin las «2x» se lee lo esencial;
@@ -115,7 +115,7 @@ if ! san "$T/g.sal" && grep -a -q "== 4 bien, 0 mal" "$T/g.sal" && [ -s "$T/g.ho
 	ok "un libro hecho con el guion, guardado en .HOJ, .XLSX, .ODS y .CSV"
 else ko "el guion: $(tail -3 "$T/g.sal" | tr '\n' ' ')"; fi
 # ---- 3. ida y vuelta ----
-quita_g() { sed -e 's/, [0-9]* gráficos//; s/, [0-9]* condicionales//; s/, [0-9]* estilos//; s/^cuentas: [^:]*: [^;]*; //'; }
+quita_g() { sed -e 's/, [0-9]* condicionales//; s/, [0-9]* estilos//; s/^cuentas: [^:]*: [^;]*; //'; }
 for base in g.hoj hoj386.hoj excel.xlsx libre.ods; do
 	$C --valores "$T/$base" > "$T/a.txt" 2>&1
 	ia=$($C --info "$T/$base" 2>&1 | quita_g)

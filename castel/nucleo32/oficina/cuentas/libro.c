@@ -21,8 +21,8 @@ const char *const NOMBRES_SIMBOLO[SIM_N] = {
 const char *const SIMBOLO_LETRA[SIM_N] = { "", "\xe2\x96\xb2", "\xe2\x96\xbc", "\xe2\x9c\x93", "\xe2\x9c\x97", "!", "\xe2\x98\x85", "\xe2\x97\x8f", "=" };
 
 /* ---- los errores ---- */
-static const char *const ERR_ES[ER_N] = { "", "#¡NULO!", "#¡DIV/0!", "#¡VALOR!", "#¡REF!", "#¿NOMBRE?", "#¡NUM!", "#N/A", "#¡CIRC!" };
-static const char *const ERR_EN[ER_N] = { "", "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#CIRC!" };
+static const char *const ERR_ES[ER_N] = { "", "#¡NULO!", "#¡DIV/0!", "#¡VALOR!", "#¡REF!", "#¿NOMBRE?", "#¡NUM!", "#N/A", "#¡CIRC!", "#¡DESBORDAMIENTO!", "#¡CALC!" };
+static const char *const ERR_EN[ER_N] = { "", "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#CIRC!", "#SPILL!", "#CALC!" };
 
 const char *cu_error_texto(int e, int ingles)
 {
@@ -518,7 +518,15 @@ void hj_celda_quita(hoja *h, u32 f, u32 c)
 
 int hj_celda_saca(hoja *h, u32 f, u32 c, celda *d)
 {
-	return saca(h, f, c, d);
+	if (!saca(h, f, c, d))
+		return 0;
+	/* (lo de una matriz que se desborda no va a ningún sitio: es de su
+	 * fórmula, que lo vuelve a poner) */
+	if (d->marca & CM_MATRIZ) {
+		val_suelta(&d->v);
+		d->marca &= (u8)~CM_MATRIZ;
+	}
+	return 1;
 }
 
 static int saca(hoja *h, u32 f, u32 c, celda *d)
@@ -1028,6 +1036,7 @@ static celda *para_poner(libro *l, hoja *h, u32 f, u32 c)
 		x->f = NULL;
 	}
 	val_suelta(&x->v);
+	x->marca &= (u8)~CM_MATRIZ;
 	return x;
 }
 

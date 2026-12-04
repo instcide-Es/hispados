@@ -31,13 +31,23 @@ typedef struct {
 	int propia;		/* del usuario (no de dentro) */
 	u8 *mia;		/* (los datos, si son nuestros) */
 	short avance[0x180];	/* las de Europa, en milésimas (-1: sin mirar) */
+	/* [Oficina 64] las del sistema se apuntan sin leerlas (de INDICE.TXT de
+	 * LETRAS.TAR) y se leen la primera vez que hacen falta */
+	char *origen;		/* (pendiente) el tar */
+	u32 desde, largo;
+	u8 pendiente;
+	u8 clase;		/* LC_SANS, LC_SERIF, LC_MONO, LC_MANO */
 } cara_t;
 
 static cara_t caras[LETRAS_MAX];
 static int n_caras;
 static int dv_sans = -1, dv_serif = -1, dv_mono = -1, dv_sans_n = -1, dv_serif_n = -1, dv_mono_n = -1;
 
-void letras_dejavu(void);	/* (de letras_dejavu.c, que hace haz_letras.py) */
+void letras_dejavu(void);
+static int parecida_clase(const char *f);
+#ifdef OFI_HOY
+static void letras_sistema(void);
+#endif	/* (de letras_dejavu.c, que hace haz_letras.py) */
 
 int letras_mete(const u8 *d, u32 n, int propia)
 {
@@ -62,6 +72,7 @@ int letras_mete(const u8 *d, u32 n, int propia)
 		}
 	c->bien = 1;
 	c->propia = propia;
+	c->clase = (u8)parecida_clase(c->t.familia);
 	for (i = 0; i < 0x180; i++)
 		c->avance[i] = -1;
 	return n_caras++;
@@ -96,6 +107,9 @@ void letras_inicia(void)
 		dv_serif_n = dv_serif;
 	if (dv_mono_n < 0)
 		dv_mono_n = dv_mono;
+#ifdef OFI_HOY
+	letras_sistema();
+#endif
 }
 
 int letras_carpeta(const char *ruta)
@@ -135,6 +149,8 @@ int letras_familias(const char *lista[], int max)
 	for (i = 0; i < n_caras; i++) {
 		const char *f = caras[i].t.familia;
 
+		if (!caras[i].bien)
+			continue;
 		for (j = 0; j < n; j++)
 			if (iguales_sin_caja(lista[j], f))
 				break;
@@ -160,8 +176,10 @@ int letra_hay_familia(const char *familia)
 {
 	int i;
 
+	if (!n_caras)
+		letras_inicia();
 	for (i = 0; i < n_caras; i++)
-		if (iguales_sin_caja(caras[i].t.familia, familia))
+		if (caras[i].bien && iguales_sin_caja(caras[i].t.familia, familia))
 			return 1;
 	return 0;
 }
@@ -201,33 +219,172 @@ static int parecida(const char *f)
 	return 0;
 }
 
-int letra_cara(const char *familia, int negrita, int cursiva, int *falsas)
+static int parecida_clase(const char *f)
 {
-	int i, mejor = -1, nota = -1;
+	static const char *const mano[] = { "hand", "script", "comic", "lobster", "brush", "caveat", "pacifico", "dancing", "mano", 0 };
+	static const char *const antigua[] = { "fraktur", "gotisch", "gothic", "uncial", "medieval", "blackletter", "old english", 0 };
+	static const char *const deco[] = { "decorative", "display", "poster", "fatface", 0 };
+	int i;
+
+	for (i = 0; antigua[i]; i++)
+		if (lleva(f, antigua[i]))
+			return LC_ANTIGUA;
+	for (i = 0; deco[i]; i++)
+		if (lleva(f, deco[i]))
+			return LC_DECO;
+	for (i = 0; mano[i]; i++)
+		if (lleva(f, mano[i]))
+			return LC_MANO;
+	i = parecida(f);
+	return i == 1 ? LC_SERIF : i == 2 ? LC_MONO : LC_SANS;
+}
+
+/* [Oficina 64] lee una cara apuntada (la primera vez que hace falta); 0 si
+ * no vale (y ya no se ofrece) */
+static int carga(int i)
+{
+	cara_t *c = &caras[i];
+#ifdef OFI_HOY
+	u8 *d;
+	char fam[64];
+	int neg, cur;
+
+	if (!c->pendiente)
+		return c->bien;
+	c->pendiente = 0;
+	c->bien = 0;
+	d = so_lee_trozo(c->origen, c->desde, c->largo);
+	if (!d)
+		return 0;
+	copia(fam, c->t.familia, sizeof fam);
+	neg = c->t.negrita;
+	cur = c->t.cursiva;
+	if (!ttf_abre(&c->t, d, c->largo)) {
+		so_suelta(d);
+		copia(c->t.familia, fam, sizeof c->t.familia);
+		return 0;
+	}
+	if (!stbtt_InitFont(&c->f, d, 0)) {
+		ttf_cierra(&c->t);
+		so_suelta(d);
+		copia(c->t.familia, fam, sizeof c->t.familia);
+		return 0;
+	}
+	/* (el nombre y el estilo, los del índice: los mismos con que se eligió) */
+	copia(c->t.familia, fam, sizeof c->t.familia);
+	c->t.negrita = neg;
+	c->t.cursiva = cur;
+	c->mia = d;
+	c->bien = 1;
+#endif
+	return c->bien;
+}
+
+/* [Oficina 64] las letras del sistema con las mismas medidas (o el mismo
+ * aire) que las que traen los documentos de otros: un .DOCX con Calibri se
+ * ve con Carlito, que mide lo mismo (los renglones y las páginas se cortan
+ * igual); el documento sigue diciendo «Calibri» (y así se guarda). Las de
+ * cada línea, por orden: la primera que haya */
+static const char *const sustitutas[][4] = {
+	{ "Arial", "Liberation Sans", 0 }, { "Helvetica", "Liberation Sans", 0 }, { "Helvetica Neue", "Liberation Sans", 0 },
+	{ "Arimo", "Liberation Sans", 0 }, { "Nimbus Sans", "Liberation Sans", 0 }, { "Nimbus Sans L", "Liberation Sans", 0 },
+	{ "Arial MT", "Liberation Sans", 0 },
+	{ "Times New Roman", "Liberation Serif", 0 }, { "Times", "Liberation Serif", 0 }, { "Tinos", "Liberation Serif", 0 },
+	{ "Nimbus Roman", "Liberation Serif", 0 }, { "Nimbus Roman No9 L", "Liberation Serif", 0 },
+	{ "Courier New", "Liberation Mono", 0 }, { "Courier", "Liberation Mono", 0 }, { "Cousine", "Liberation Mono", 0 },
+	{ "Nimbus Mono PS", "Liberation Mono", 0 }, { "Nimbus Mono L", "Liberation Mono", 0 },
+	{ "Calibri", "Carlito", 0 }, { "Calibri Light", "Carlito", 0 },
+	{ "Cambria", "Caladea", 0 }, { "Cambria Math", "Caladea", 0 },
+	{ "Comic Sans MS", "Comic Neue", 0 }, { "Comic Sans", "Comic Neue", 0 },
+	{ "Garamond", "EB Garamond", "Liberation Serif", 0 }, { "Adobe Garamond Pro", "EB Garamond", "Liberation Serif", 0 },
+	{ "EB Garamond 12", "EB Garamond", 0 },
+	{ "Georgia", "Noto Serif", "Source Serif 4", "Liberation Serif" }, { "Palatino Linotype", "Noto Serif", "Liberation Serif", 0 },
+	{ "Book Antiqua", "Noto Serif", "Liberation Serif", 0 }, { "Constantia", "Noto Serif", "Liberation Serif", 0 },
+	{ "Segoe UI", "Noto Sans", "Source Sans 3", "Liberation Sans" }, { "Aptos", "Noto Sans", "Liberation Sans", 0 },
+	{ "Open Sans", "Noto Sans", "Liberation Sans", 0 }, { "Roboto", "Noto Sans", "Liberation Sans", 0 },
+	{ "Trebuchet MS", "Source Sans 3", "Liberation Sans", 0 }, { "Gill Sans MT", "Source Sans 3", "Liberation Sans", 0 },
+	{ "Century Gothic", "Lato", "Liberation Sans", 0 }, { "Franklin Gothic Book", "Source Sans 3", "Liberation Sans", 0 },
+	{ "Source Sans Pro", "Source Sans 3", 0 }, { "Source Serif Pro", "Source Serif 4", 0 },
+	{ "Verdana", "DejaVu Sans", 0 }, { "Tahoma", "DejaVu Sans", 0 }, { "Geneva", "DejaVu Sans", 0 },
+	{ "Consolas", "JetBrains Mono", "Liberation Mono", 0 }, { "Lucida Console", "Liberation Mono", 0 },
+	{ "Cascadia Code", "JetBrains Mono", "Liberation Mono", 0 }, { "Cascadia Mono", "JetBrains Mono", "Liberation Mono", 0 },
+	{ "Menlo", "JetBrains Mono", "Liberation Mono", 0 }, { "Monaco", "JetBrains Mono", "Liberation Mono", 0 },
+	{ "Fira Code", "JetBrains Mono", "Liberation Mono", 0 }, { "Source Code Pro", "JetBrains Mono", "Liberation Mono", 0 },
+	{ "Segoe Print", "Patrick Hand", "Comic Neue", 0 }, { "Segoe Script", "Patrick Hand", "Comic Neue", 0 },
+	{ "Brush Script MT", "Lobster", 0 }, { "Lucida Handwriting", "Patrick Hand", 0 },
+};
+
+/* la mejor cara de la familia (exacta) para el estilo; -1 si no está */
+static int de_familia(const char *familia, int negrita, int cursiva)
+{
+	for (;;) {
+		int i, mejor = -1, nota = -1000;	/* (una familia con solo negrita también vale) */
+
+		for (i = 0; i < n_caras; i++) {
+			const ttf *t = &caras[i].t;
+			int v;
+
+			if (!caras[i].bien || !iguales_sin_caja(t->familia, familia))
+				continue;
+			v = (t->negrita == negrita ? 2 : 0) + (t->cursiva == cursiva ? 1 : 0);
+			/* (una negrita no vale de normal) */
+			if (t->negrita && !negrita)
+				v -= 4;
+			if (t->cursiva && !cursiva)
+				v -= 4;
+			if (v > nota) {
+				nota = v;
+				mejor = i;
+			}
+		}
+		if (mejor < 0 || carga(mejor))
+			return mejor;
+		/* (no se pudo leer: ya no está «bien»; otra vez, sin ella) */
+	}
+}
+
+const char *letra_sustituta(const char *familia)
+{
+	u32 i;
+	int j;
 
 	if (!n_caras)
 		letras_inicia();
-	for (i = 0; i < n_caras; i++) {
-		const ttf *t = &caras[i].t;
-		int v;
+	if (letra_hay_familia(familia))
+		return NULL;
+	for (i = 0; i < sizeof sustitutas / sizeof sustitutas[0]; i++)
+		if (iguales_sin_caja(sustitutas[i][0], familia))
+			for (j = 1; j < 4 && sustitutas[i][j]; j++)
+				if (letra_hay_familia(sustitutas[i][j]))
+					return sustitutas[i][j];
+	return NULL;
+}
 
-		if (!iguales_sin_caja(t->familia, familia))
-			continue;
-		v = (t->negrita == negrita ? 2 : 0) + (t->cursiva == cursiva ? 1 : 0);
-		/* (una negrita no vale de normal) */
-		if (t->negrita && !negrita)
-			v -= 4;
-		if (t->cursiva && !cursiva)
-			v -= 4;
-		if (v > nota) {
-			nota = v;
-			mejor = i;
-		}
+int letra_cara(const char *familia, int negrita, int cursiva, int *falsas)
+{
+	int mejor;
+
+	if (!n_caras)
+		letras_inicia();
+	mejor = de_familia(familia, negrita, cursiva);
+	if (mejor < 0) {
+		const char *s = letra_sustituta(familia);
+
+		if (s)
+			mejor = de_familia(s, negrita, cursiva);
 	}
 	if (mejor < 0) {
 		int p = parecida(familia);
 
-		mejor = p == 1 ? (negrita ? dv_serif_n : dv_serif) : p == 2 ? (negrita ? dv_mono_n : dv_mono) : (negrita ? dv_sans_n : dv_sans);
+#ifdef OFI_HOY
+		/* (una que no está: con las del sistema, la Liberation de su clase,
+		 * que se parece más a lo que suelen traer los documentos que la DejaVu) */
+		static const char *const lib[] = { "Liberation Sans", "Liberation Serif", "Liberation Mono" };
+
+		mejor = de_familia(lib[p], negrita, cursiva);
+		if (mejor < 0)
+#endif
+			mejor = p == 1 ? (negrita ? dv_serif_n : dv_serif) : p == 2 ? (negrita ? dv_mono_n : dv_mono) : (negrita ? dv_sans_n : dv_sans);
 	}
 	if (falsas) {
 		*falsas = 0;
@@ -237,6 +394,18 @@ int letra_cara(const char *familia, int negrita, int cursiva, int *falsas)
 			*falsas |= FALSA_CURSIVA;
 	}
 	return mejor;
+}
+
+int letra_clase(const char *familia)
+{
+	int i;
+
+	if (!n_caras)
+		letras_inicia();
+	for (i = 0; i < n_caras; i++)
+		if (caras[i].bien && iguales_sin_caja(caras[i].t.familia, familia))
+			return caras[i].clase;
+	return parecida_clase(familia);
 }
 
 const char *letra_familia(int cara)
@@ -427,4 +596,196 @@ const glifo_px *letra_dibujo(int cara, u32 glifo, int tam, int sub, int falsas)
 	cubo[h] = s;
 	gastado += (u32)(sizeof(guardado) + (u32)s->g.an * (u32)al);
 	return &s->g;
+}
+
+#ifdef OFI_HOY
+/* ---- [Oficina 64] las letras del sistema (docs/64/HISPA-64.md, «Las
+ * letras del sistema»): LETRAS.TAR (el juego básico) y LETRAS2.TAR (el
+ * resto), en la unidad (/), en /boot/prog o en /sistema/letras; o en la
+ * carpeta de $OFI_LETRAS (el anfitrión, las pruebas). Cada tar lleva
+ * INDICE.TXT («archivo|familia|negrita|cursiva|clase|licencia»): se apuntan
+ * sin leerlas y cada una se lee la primera vez que se usa ---- */
+static u32 octal(const u8 *s, int n)
+{
+	u32 v = 0;
+	int i;
+
+	for (i = 0; i < n && s[i] >= '0' && s[i] <= '7'; i++)
+		v = v * 8 + (u32)(s[i] - '0');
+	return v;
+}
+
+static int clase_de(const char *s)
+{
+	return iguales(s, "serif") ? LC_SERIF : iguales(s, "mono") ? LC_MONO : iguales(s, "mano") ? LC_MANO : iguales(s, "deco") ? LC_DECO :
+	       iguales(s, "antigua") ? LC_ANTIGUA : LC_SANS;
+}
+
+/* apunta las letras de un tar; cuántas */
+static int del_tar(const char *ruta)
+{
+	char *indice = NULL, *origen;
+	u32 off = 0, k;
+	int n = 0, vueltas;
+	struct {
+		char nombre[101];
+		u32 desde, largo;
+	} *m;
+	int nm = 0;
+
+	m = so_pide(sizeof *m * 256);
+	if (!m)
+		return 0;
+	for (vueltas = 0; vueltas < 400 && nm < 256; vueltas++) {
+		u8 *h = so_lee_trozo(ruta, off, 512);
+		u32 lon;
+
+		if (!h)
+			break;
+		if (!h[0]) {
+			so_suelta(h);
+			break;
+		}
+		lon = octal(h + 124, 12);
+		if (h[156] == '0' || h[156] == 0) {
+			char nom[101];
+
+			memcpy(nom, h, 100);
+			nom[100] = 0;
+			if (iguales(nom, "INDICE.TXT") && !indice && lon < 65536)
+				indice = (char *)so_lee_trozo(ruta, off + 512, lon);
+			else {
+				copia(m[nm].nombre, nom, sizeof m[nm].nombre);
+				m[nm].desde = off + 512;
+				m[nm].largo = lon;
+				nm++;
+			}
+		}
+		so_suelta(h);
+		off += 512 + (lon + 511) / 512 * 512;
+	}
+	if (!indice) {
+		so_suelta(m);
+		return 0;
+	}
+	origen = so_pide(largo(ruta) + 1);
+	if (!origen) {
+		so_suelta(indice);
+		so_suelta(m);
+		return 0;
+	}
+	copia(origen, ruta, largo(ruta) + 1);
+	{
+		char *p = indice;
+
+		while (*p && n_caras < LETRAS_MAX) {
+			char *campo[6], *fin = p;
+			int c = 0, i;
+
+			while (*fin && *fin != '\n')
+				fin++;
+			if (*fin)
+				*fin++ = 0;
+			campo[c++] = p;
+			for (; *p && c < 6; p++)
+				if (*p == '|') {
+					*p = 0;
+					campo[c++] = p + 1;
+				}
+			p = fin;
+			if (c < 5)
+				continue;
+			for (k = 0; k < (u32)nm; k++)
+				if (iguales(m[k].nombre, campo[0]))
+					break;
+			if (k == (u32)nm || m[k].largo < 12 || m[k].largo > 24u * 1024 * 1024)
+				continue;
+			/* (la misma familia y estilo dos veces: la primera) */
+			for (i = 0; i < n_caras; i++)
+				if (iguales_sin_caja(caras[i].t.familia, campo[1]) && caras[i].t.negrita == (campo[2][0] == '1') &&
+				    caras[i].t.cursiva == (campo[3][0] == '1'))
+					break;
+			if (i < n_caras)
+				continue;
+			{
+				cara_t *cc = &caras[n_caras];
+
+				memset(cc, 0, sizeof *cc);
+				copia(cc->t.familia, campo[1], sizeof cc->t.familia);
+				cc->t.negrita = campo[2][0] == '1';
+				cc->t.cursiva = campo[3][0] == '1';
+				cc->clase = (u8)clase_de(campo[4]);
+				cc->origen = origen;
+				cc->desde = m[k].desde;
+				cc->largo = m[k].largo;
+				cc->pendiente = 1;
+				cc->bien = 1;
+				for (i = 0; i < 0x180; i++)
+					cc->avance[i] = -1;
+				n_caras++;
+				n++;
+			}
+		}
+	}
+	so_suelta(indice);
+	so_suelta(m);
+	if (!n)
+		so_suelta(origen);
+	return n;
+}
+
+static int n_sistema;
+
+static void letras_sistema(void)
+{
+	static const char *const sitios[] = { "/", "/boot/prog/", "/sistema/letras/", NULL };
+	static const char *const tars[] = { "LETRAS.TAR", "LETRAS2.TAR", NULL };
+	const char *e = getenv("OFI_LETRAS");
+	char r[600];
+	int i, j;
+
+	if (e && e[0]) {
+		for (j = 0; tars[j]; j++) {
+			fmt(r, sizeof r, "%s/%s", e, tars[j]);
+			n_sistema += del_tar(r);
+		}
+		return;
+	}
+	for (i = 0; sitios[i]; i++) {
+		int k = 0;
+
+		for (j = 0; tars[j]; j++) {
+			fmt(r, sizeof r, "%s%s", sitios[i], tars[j]);
+			k += del_tar(r);
+		}
+		n_sistema += k;
+		if (k)
+			break;
+	}
+}
+
+int letras_del_sistema(void)
+{
+	if (!n_caras)
+		letras_inicia();
+	return n_sistema;
+}
+#else
+int letras_del_sistema(void)
+{
+	return 0;
+}
+#endif
+
+int letras_de_hoy(void)
+{
+#ifdef OFI_HOY
+	static int v = -1;
+
+	if (v < 0)
+		v = letra_hay_familia("Carlito");
+	return v;
+#else
+	return 0;
+#endif
 }

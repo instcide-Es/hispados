@@ -798,7 +798,21 @@ static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y
 	tam = ui_numero(c_(ID_TAM)) * 4 * 96 / 72 / 10;
 	{
 		u32 col = COLS_V[elegida(ID_COLOR) < 13 ? elegida(ID_COLOR) : 0];
+#ifdef OFI_HOY
+		int w = lz_texto(l, cara, tam, falsas, x + 10, y + c->al / 2, "AaBbÑñ ¿¡ l·l 123,45 €", col == CU_AUTO ? 0 : col);
+
+		if (!letra_hay_familia(fam)) {
+			char aviso[160];
+
+			if (letra_sustituta(fam))
+				fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s, de las mismas medidas)", fam, letra_familia(cara));
+			else
+				fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", fam, letra_familia(cara));
+			lz_ui(l, x + 6, y + c->al - 5, aviso, 0x8A4B00);
+		}
+#else
 		int w = lz_texto(l, cara, tam, falsas, x + 10, y + c->al * 2 / 3, "AaBbÑñ 123,45 €", col == CU_AUTO ? 0 : col);
+#endif
 
 		if (marcado(ID_SUB))
 			lz_rect(l, x + 10, y + c->al * 2 / 3 + 2, w, 1, col == CU_AUTO ? 0 : col);
@@ -1039,8 +1053,22 @@ static void abre_formato(void)
 			if (iguales(f[i], est_trabajo.familia))
 				e = i;
 		}
+#ifdef OFI_HOY
+		/* [Oficina 64] la de la celda aunque no esté (un .XLSX con Calibri:
+		 * se ve con Carlito y se guarda Calibri); la lista, con cada nombre en
+		 * su letra; y más alta */
+		if (!letra_hay_familia(est_trabajo.familia) && est_trabajo.familia[0]) {
+			if (n)
+				anade(fam_ops, "|", sizeof fam_ops);
+			anade(fam_ops, est_trabajo.familia, sizeof fam_ops);
+			e = n;
+		}
+		rotulo(14, y, "&Fuente:");
+		lista(ID_FAM, 14, y + U + 4, 230, U * 7 + 8, fam_ops, e)->letras = 1;
+#else
 		rotulo(14, y, "&Fuente:");
 		lista(ID_FAM, 14, y + U + 4, 230, U * 7 + 8, fam_ops, e);
+#endif
 		rotulo(260, y + 4, "&Estilo:");
 		desple(ID_EST, 360, y, 220, ESTILOS_LETRA, est_trabajo.negrita | est_trabajo.cursiva << 1);
 		rotulo(260, y + H + 14, "&Tamaño:");
@@ -1050,9 +1078,15 @@ static void abre_formato(void)
 		rotulo(260, y + 4 * (H + 10) - 4, "&Color:");
 		desple(ID_COLOR, 360, y + 4 * (H + 10) - 8, 220, COLS, indice_de(COLS_V, 13, est_trabajo.color));
 		y += U * 7 + 8 + U + 12;
+#ifdef OFI_HOY
+		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 72;
+		Q.pinta_extra = muestra_fuente;
+		y += 82;
+#else
 		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 52;
 		Q.pinta_extra = muestra_fuente;
 		y += 62;
+#endif
 		break;
 	}
 	case P_BORDES: {
@@ -1574,9 +1608,10 @@ void dlg_ordenar(void)
 #define ID_GR_LEY 167
 #define ID_GR_REJ 168
 #define ID_GR_MUESTRA 169
+#define ID_GR_EJE2 159
 static grafico gr_trabajo;
 static int gr_indice;
-static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)";
+static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)|Áreas|Combinado (columnas y línea)";
 
 static void lee_gr(grafico *g)
 {
@@ -1587,7 +1622,7 @@ static void lee_gr(grafico *g)
 	const char *p = val_de(ID_GR_RANGO);
 	u32 k = 0;
 
-	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : GR_DISPERSION);
+	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : t == 7 ? GR_AREAS : t == 8 ? GR_COMBINADO : GR_DISPERSION);
 	g->apiladas = (u8)(t == 1 || t == 3);
 	{
 		const char *ex = strchr(p, '!');
@@ -1613,6 +1648,7 @@ static void lee_gr(grafico *g)
 	copia(g->eje_y, val_de(ID_GR_EY), sizeof g->eje_y);
 	g->leyenda = (u8)elegida(ID_GR_LEY);
 	g->rejilla = (u8)marcado(ID_GR_REJ);
+	g->eje2 = (u8)marcado(ID_GR_EJE2);
 }
 
 static void muestra_grafico(void *u, lienzo *l, const ui_control *c, int x, int y)
@@ -1677,7 +1713,7 @@ void dlg_grafico(int i)
 		gr_trabajo.dx = gr_trabajo.dy = 0;
 	}
 	t = gr_trabajo.tipo == GR_COLUMNAS ? (gr_trabajo.apiladas ? 1 : 0) : gr_trabajo.tipo == GR_BARRAS ? (gr_trabajo.apiladas ? 3 : 2) :
-	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : 6;
+	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : gr_trabajo.tipo == GR_AREAS ? 7 : gr_trabajo.tipo == GR_COMBINADO ? 8 : 6;
 	{
 		hoja *hd = lib_hoja_id(C.lib, gr_trabajo.hoja);
 		char r[32];
@@ -1690,8 +1726,8 @@ void dlg_grafico(int i)
 	}
 	nuevo_cuadro(i >= 0 ? "Gráfico" : "Asistente para gráficos", an, 0);
 	rotulo(14, y, "&Tipo:");
-	lista(ID_GR_TIPO, 14, y + U + 4, 200, U * 7 + 8, TIPOS_GR, t);
-	ctl(UC_MUESTRA, ID_GR_MUESTRA, 230, y, an - 244, NULL)->al = U * 8 + 12;
+	lista(ID_GR_TIPO, 14, y + U + 4, 246, U * 7 + 8, TIPOS_GR, t);
+	ctl(UC_MUESTRA, ID_GR_MUESTRA, 274, y, an - 288, NULL)->al = U * 8 + 12;
 	Q.pinta_extra = muestra_grafico;
 	y += U * 8 + 22;
 	rotulo(14, y + 4, "&Datos:");
@@ -1710,6 +1746,9 @@ void dlg_grafico(int i)
 	rotulo(14, y + 4, "&Leyenda:");
 	desple(ID_GR_LEY, 120, y, 200, "Ninguna|A la derecha|Abajo", gr_trabajo.leyenda);
 	casilla(ID_GR_REJ, 340, y, 300, "Rayas &guía", gr_trabajo.rejilla);
+	y += H + 8;
+	/* [Oficina 64] el combinado: la última serie, en línea; con su eje a la derecha */
+	casilla(ID_GR_EJE2, 120, y, an - 134, "Combinado: la línea, con su &eje a la derecha", gr_trabajo.eje2);
 	y += H + 14;
 	Q.al = y + H + 14;
 	aceptar_cancelar(i >= 0 ? "Aceptar" : "&Crear");

@@ -9,7 +9,11 @@
  * Lo de Pluma 2: «PLU2», dd versión (1), dd lo que mide; y registros: db
  * clase, dd lo que mide, y lo suyo (todo en little-endian). Las clases: 1 la
  * página, 2 un formato de letra, 3 un estilo, 4 una tabla, 5 una imagen,
- * 6 un párrafo, 7 el encabezado, 8 el pie, 9 una nota, 10 el resumen.
+ * 6 un párrafo, 7 el encabezado, 8 el pie, 9 una nota, 10 el resumen;
+ * y de la Oficina 64: 11 las columnas (db cuántas, dd el hueco, db la raya);
+ * 12 un estilo de carácter (su nombre, su id de Word, dw lo que pone, su
+ * formato de letra, db de serie); 13 los formatos de letra con estilo de
+ * carácter (dw el formato, db el estilo + 1, tantos como haya).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "archivo.h"
@@ -307,6 +311,31 @@ int plu_escribe(documento *d, bufer *b)
 	pon_texto(&r, d->autor);
 	pon_texto(&r, d->asunto);
 	registro(&ext, 10, &r);
+#ifdef OFI_HOY
+	if (doc_columnas(d) > 1 || d->col_raya || d->col_hueco != COL_HUECO) {
+		buf_c(&r, (u8)doc_columnas(d));
+		buf_le32(&r, (u32)d->col_hueco);
+		buf_c(&r, d->col_raya);
+		registro(&ext, 11, &r);
+	}
+	for (i = 0; i < d->n_ecar; i++) {
+		const estilo_car *e = &d->ecar[i];
+
+		pon_texto(&r, e->nombre);
+		pon_texto(&r, e->id);
+		buf_le16(&r, e->mascara);
+		pon_fmt_letra(&r, &e->letra);
+		buf_c(&r, e->de_serie);
+		registro(&ext, 12, &r);
+	}
+	for (i = 0; i < d->n_fl; i++)
+		if (d->fl[i].ecar) {
+			buf_le16(&r, (u16)i);
+			buf_c(&r, d->fl[i].ecar);
+		}
+	if (r.n)
+		registro(&ext, 13, &r);
+#endif
 	total = ext.n;
 	buf_txt(b, "PLU2");
 	buf_le32(b, 1);
@@ -483,6 +512,9 @@ static int lee_ext(documento *d, const u8 *datos, u32 n)
 	lector l = { datos, n, 0, 0 };
 	u32 i;
 	int hay_par = 0;
+#ifdef OFI_HOY
+	int hay_ecar = 0;
+#endif
 
 	if (l32(&l) != 1)
 		return 0;
@@ -651,6 +683,46 @@ static int lee_ext(documento *d, const u8 *datos, u32 n)
 			ltexto(&r, d->autor, sizeof d->autor);
 			ltexto(&r, d->asunto, sizeof d->asunto);
 			break;
+#ifdef OFI_HOY
+		case 11:
+			i = l8(&r);
+			d->columnas = (u8)(i >= 1 && i <= COL_MAX ? i : 1);
+			d->col_hueco = limita((i32)l32(&r), 0, 2835);
+			d->col_raya = (u8)(l8(&r) & 1);
+			if (r.mal) {
+				d->columnas = 1;
+				d->col_hueco = COL_HUECO;
+				d->col_raya = 0;
+			}
+			break;
+		case 12: {
+			estilo_car e;
+
+			if (!hay_ecar) {
+				/* (los del archivo en vez de los de serie) */
+				d->n_ecar = 0;
+				hay_ecar = 1;
+			}
+			memset(&e, 0, sizeof e);
+			ltexto(&r, e.nombre, sizeof e.nombre);
+			ltexto(&r, e.id, sizeof e.id);
+			e.mascara = (u16)(l16(&r) & 0x3FF);
+			lee_fmt_letra(&r, &e.letra);
+			e.de_serie = (u8)(l8(&r) & 1);
+			if (r.mal || !e.nombre[0])
+				break;
+			doc_nuevo_estilo_car(d, &e);
+			break;
+		}
+		case 13:
+			while (r.i + 3 <= r.n && !r.mal) {
+				u32 f = l16(&r), k = l8(&r);
+
+				if (f < d->n_fl)
+					d->fl[f].ecar = (u8)k;
+			}
+			break;
+#endif
 		default:
 			break;	/* (de un Pluma más nuevo: se salta) */
 		}
@@ -707,6 +779,11 @@ static int lee_ext(documento *d, const u8 *datos, u32 n)
 	for (i = 0; i < d->n_est; i++)
 		if (d->est[i].siguiente >= d->n_est)
 			d->est[i].siguiente = (u16)i;
+#ifdef OFI_HOY
+	for (i = 0; i < d->n_fl; i++)
+		if (d->fl[i].ecar > d->n_ecar)
+			d->fl[i].ecar = 0;
+#endif
 	return 1;
 }
 

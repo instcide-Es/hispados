@@ -15,6 +15,8 @@
 #   PLUMA      Pluma 2, el procesador de textos (oficina/pluma, tal cual)
 #   CUENTAS    Cuentas 2, la hoja de cálculo (oficina/cuentas, tal cual)
 #   DICCIO.DAT [Oficina 64] el diccionario del corrector de Pluma y Cuentas
+#   LETRAS.TAR, LETRAS2.TAR [Oficina 64] las letras del sistema (terceros/letras)
+#   SINONIM.DAT [Oficina 64] los sinónimos de español (terceros/sinonimos)
 #   CALCULADORA, RELOJ, CARACTERES, BLOC, LECTOR, DEJAVU.TTF  [accesorios 64]
 #              los accesorios, el Bloc de notas y el Lector de PDF
 #              (accesorios/hazaccesorios.sh)
@@ -128,6 +130,13 @@ if [ "${SIN_OFICINA:-0}" != 1 ]; then
   # Hispa-386, programas/comun/DICCIO.DAT; su licencia en docs/ORTOGRAFIA.md):
   # en la unidad, /DICCIO.DAT, para Pluma y Cuentas
   cp "$R/programas/comun/DICCIO.DAT" "$S/DICCIO.DAT"
+  # [Oficina 64] las letras del sistema (terceros/letras, con su licencia
+  # dentro): LETRAS.TAR, el juego básico (también en la imagen web), y
+  # LETRAS2.TAR, el resto (docs/64/HISPA-64.md, «Las letras del sistema»)
+  python3 -I "$OFI/comun/haz_letras_sis.py" "$R/terceros/letras" "$S" > /dev/null
+  # [Oficina 64] los sinónimos de español (terceros/sinonimos, LGPL-2.1), en
+  # UTF-8: /SINONIM.DAT, para «Sinónimos» de Pluma
+  { echo UTF-8; tail -n +2 "$R/terceros/sinonimos/th_es_ES_v2.dat" | iconv -f ISO-8859-1 -t UTF-8; } > "$S/SINONIM.DAT"
 fi
 # [etapa 11 a] imprimir (docs/64/HISPA-64.md, sección 27): Hispa-PDF
 # (castel/nucleo32/pdf, tal cual, con su so_anfitrion.c, que es POSIX) como

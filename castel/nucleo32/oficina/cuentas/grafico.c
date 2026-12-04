@@ -38,7 +38,7 @@ u32 gr_color_serie(int i)
 
 const char *gr_nombre_tipo(int t)
 {
-	static const char *const n[GR_N] = { "Columnas", "Barras", "Líneas", "Sectores", "Dispersión" };
+	static const char *const n[GR_N] = { "Columnas", "Barras", "Líneas", "Sectores", "Dispersión", "Áreas", "Combinado" };
 
 	return t >= 0 && t < GR_N ? n[t] : "?";
 }
@@ -53,6 +53,7 @@ void gr_nuevo(grafico *g, hoja *h, rango r, int tipo)
 	g->rotulos = 1;
 	g->leyenda = LY_DERECHA;
 	g->rejilla = 1;
+	g->eje2 = 1;		/* ([Oficina 64] el combinado: la línea, con su eje a la derecha) */
 	g->an = 480;
 	g->al = 300;
 	/* debajo de los datos, a la izquierda */
@@ -98,6 +99,112 @@ static void texto_de(libro *l, const valor *v, char *d, u32 cabe)
 		copia(d, v->n ? "VERDADERO" : "FALSO", cabe);
 }
 
+/* como Excel: la primera serie son los rótulos de las categorías si tiene
+ * textos (debajo de su primera celda, que puede ser un título); y la
+ * primera «fila» son los nombres de las series si en las demás series es
+ * texto, o si la esquina está vacía */
+static void cabeceras(hoja *h, const grafico *g, int *cab_cat, int *cab_series)
+{
+	int alto = (int)(g->datos.f1 - g->datos.f0 + 1), ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
+	int ns = g->en_filas ? alto : ancho, nc = g->en_filas ? ancho : alto, i, j;
+
+	*cab_cat = *cab_series = 0;
+	if (!g->rotulos)
+		return;
+	for (j = 1; j < nc && !*cab_cat; j++)
+		if (val(h, g, 0, j)->t == V_TXT)
+			*cab_cat = 1;
+	if (nc == 1 && val(h, g, 0, 0)->t == V_TXT && ns > 1)
+		*cab_cat = 1;
+	if (g->tipo == GR_DISPERSION)
+		*cab_cat = 0;
+	if (val(h, g, 0, 0)->t == V_VACIO && ns > 1 && nc > 1)
+		*cab_series = 1;
+	for (i = *cab_cat ? 1 : 0; i < ns && !*cab_series; i++)
+		if (val(h, g, i, 0)->t == V_TXT)
+			*cab_series = 1;
+}
+
+/* (serie i, categoría j) -> (fila, columna) */
+static void sitio(const grafico *g, int i, int j, u32 *f, u32 *c)
+{
+	if (g->en_filas) {
+		*f = g->datos.f0 + (u32)i;
+		*c = g->datos.c0 + (u32)j;
+	} else {
+		*f = g->datos.f0 + (u32)j;
+		*c = g->datos.c0 + (u32)i;
+	}
+}
+
+void gr_reparte(libro *l, const grafico *g, gr_partes *p)
+{
+	hoja *h = lib_hoja_id(l, g->hoja);
+	int alto = (int)(g->datos.f1 - g->datos.f0 + 1), ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
+	int ns = g->en_filas ? alto : ancho, nc = g->en_filas ? ancho : alto, cc = 0, cs = 0, s0, k0, i;
+	u32 f0, c0, f1, c1;
+
+	memset(p, 0, sizeof *p);
+	p->hoja = g->hoja;
+	if (!h)
+		return;
+	cabeceras(h, g, &cc, &cs);
+	s0 = cc || g->tipo == GR_DISPERSION ? 1 : 0;
+	k0 = cs ? 1 : 0;
+	p->con_cat = s0;
+	p->con_nombres = k0;
+	if (nc - k0 < 1)
+		return;
+	if (s0) {
+		sitio(g, 0, k0, &f0, &c0);
+		sitio(g, 0, nc - 1, &f1, &c1);
+		p->cat = cu_rango(f0, c0, f1, c1);
+	}
+	for (i = s0; i < ns && p->ns < GR_MAX_SERIES; i++, p->ns++) {
+		sitio(g, i, k0, &f0, &c0);
+		sitio(g, i, nc - 1, &f1, &c1);
+		p->val[p->ns] = cu_rango(f0, c0, f1, c1);
+		if (k0) {
+			sitio(g, i, 0, &f0, &c0);
+			p->nombre[p->ns] = cu_rango(f0, c0, f0, c0);
+		}
+	}
+}
+
+static void abarca(rango *r, rango x)
+{
+	if (x.f0 < r->f0)
+		r->f0 = x.f0;
+	if (x.f1 > r->f1)
+		r->f1 = x.f1;
+	if (x.c0 < r->c0)
+		r->c0 = x.c0;
+	if (x.c1 > r->c1)
+		r->c1 = x.c1;
+}
+
+void gr_junta(grafico *g, const gr_partes *p)
+{
+	rango r;
+	int i;
+
+	if (p->ns < 1)
+		return;
+	r = p->val[0];
+	for (i = 0; i < p->ns; i++) {
+		abarca(&r, p->val[i]);
+		if (p->con_nombres)
+			abarca(&r, p->nombre[i]);
+	}
+	if (p->con_cat)
+		abarca(&r, p->cat);
+	g->datos = r;
+	g->hoja = p->hoja;
+	/* (una serie de una fila con varias columnas: las series van por filas) */
+	g->en_filas = (u8)(p->val[0].f0 == p->val[0].f1 && p->val[0].c1 > p->val[0].c0);
+	g->rotulos = (u8)(p->con_cat || p->con_nombres);
+}
+
 /* saca las series del rango; en dispersión, la primera serie son las X */
 static void saca(libro *l, const grafico *g)
 {
@@ -112,24 +219,7 @@ static void saca(libro *l, const grafico *g)
 	ancho = (int)(g->datos.c1 - g->datos.c0 + 1);
 	ns = g->en_filas ? alto : ancho;
 	nc = g->en_filas ? ancho : alto;
-	if (g->rotulos) {
-		/* como Excel: la primera serie son los rótulos de las categorías si
-		 * tiene textos (debajo de su primera celda, que puede ser un título);
-		 * y la primera «fila» son los nombres de las series si en las demás
-		 * series es texto, o si la esquina está vacía */
-		for (j = 1; j < nc && !cab_cat; j++)
-			if (val(h, g, 0, j)->t == V_TXT)
-				cab_cat = 1;
-		if (nc == 1 && val(h, g, 0, 0)->t == V_TXT && ns > 1)
-			cab_cat = 1;
-		if (g->tipo == GR_DISPERSION)
-			cab_cat = 0;
-		if (val(h, g, 0, 0)->t == V_VACIO && ns > 1 && nc > 1)
-			cab_series = 1;
-		for (i = cab_cat ? 1 : 0; i < ns && !cab_series; i++)
-			if (val(h, g, i, 0)->t == V_TXT)
-				cab_series = 1;
-	}
+	cabeceras(h, g, &cab_cat, &cab_series);
 	s0 = cab_cat ? 1 : 0;
 	k0 = cab_series ? 1 : 0;
 	if (g->tipo == GR_DISPERSION) {
@@ -237,6 +327,19 @@ static void numero_eje(libro *l, double v, char *d, u32 cabe)
 	num_general(v, &l->loc, 9, d, cabe);
 }
 
+/* [Oficina 64] el combinado: las series del final, en línea (al menos una
+ * columna, si hay dos series o más) */
+static int lineas_comb(const grafico *g)
+{
+	int n = g->lineas ? g->lineas : 1;
+
+	if (g->tipo != GR_COMBINADO)
+		return 0;
+	if (n >= D.ns)
+		n = D.ns > 1 ? D.ns - 1 : 0;
+	return n;
+}
+
 /* ---- la muestra de una serie (en la leyenda) ---- */
 static void muestra(pintor *p, int tipo, int i, double x, double y, double t, double esc)
 {
@@ -299,6 +402,12 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 			return;
 		}
 	}
+	/* [Oficina 64] el combinado: lo que va en el eje de la derecha lo dice la
+	 * leyenda (no solo el color ni el lado) */
+	if (g->tipo == GR_COMBINADO && g->eje2)
+		for (i = D.ns - lineas_comb(g); i < D.ns; i++)
+			if (largo(D.nombre[i]) + 16 < sizeof D.nombre[i])
+				anade(D.nombre[i], " (eje derecho)", sizeof D.nombre[i]);
 	/* la leyenda */
 	nleyenda = sectores ? D.nc : D.ns;
 	if (nleyenda > 24)
@@ -313,8 +422,9 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 				w = k;
 		}
 		w += em * 2.6;
-		if (w > (px1 - px0) * 0.4)
-			w = (px1 - px0) * 0.4;
+		/* (el combinado con el eje de la derecha, algo más: «(eje derecho)» se tiene que leer) */
+		if (w > (px1 - px0) * (g->tipo == GR_COMBINADO && g->eje2 ? 0.5 : 0.4))
+			w = (px1 - px0) * (g->tipo == GR_COMBINADO && g->eje2 ? 0.5 : 0.4);
 		ly = (py0 + py1) / 2 - nleyenda * lh / 2;
 		if (ly < py0)
 			ly = py0;
@@ -326,7 +436,7 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 				pt_trama(p, px1 - w, yy, em * 1.3, em, gr_trama_serie(i), gr_color_serie(i), TINTA_TRAMA);
 				caja(p, px1 - w, yy, em * 1.3, em, g1, TINTA);
 			} else
-				muestra(p, g->tipo, i, px1 - w, yy, em, esc);
+				muestra(p, g->tipo == GR_COMBINADO ? (i >= D.ns - lineas_comb(g) ? GR_LINEAS : GR_COLUMNAS) : g->tipo, i, px1 - w, yy, em, esc);
 			texto(p, 0, em, px1 - w + em * 2.1, yy + em * 0.85, sectores ? D.cat[i] : D.nombre[i], TINTA, 0);
 		}
 		pt_vuelve(p);
@@ -360,7 +470,7 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 					pt_trama(p, xx, yy, em * 1.3, em, gr_trama_serie(i), gr_color_serie(i), TINTA_TRAMA);
 					caja(p, xx, yy, em * 1.3, em, g1, TINTA);
 				} else
-					muestra(p, g->tipo, i, xx, yy, em, esc);
+					muestra(p, g->tipo == GR_COMBINADO ? (i >= D.ns - lineas_comb(g) ? GR_LINEAS : GR_COLUMNAS) : g->tipo, i, xx, yy, em, esc);
 				texto(p, 0, em, xx + em * 2.1, yy + em * 0.85, s, TINTA, 0);
 				xx += w;
 			}
@@ -443,21 +553,32 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 	}
 	/* ---- con ejes ---- */
 	{
-		int barras = g->tipo == GR_BARRAS, disp = g->tipo == GR_DISPERSION;
-		int apil = g->apiladas && (g->tipo == GR_COLUMNAS || barras);
+		int barras = g->tipo == GR_BARRAS, disp = g->tipo == GR_DISPERSION, comb = g->tipo == GR_COMBINADO;
+		int nlin = lineas_comb(g), ncol = D.ns - nlin, eje2 = comb && g->eje2 && nlin > 0;
+		int apil = g->apiladas && (g->tipo == GR_COLUMNAS || barras || comb);
 		double mn = 0, mx = 0, a, b, paso, xa = 0, xb = 1, xpaso = 1;
-		int primero = 1;
+		double mn2 = 0, mx2 = 0, a2 = 0, b2 = 1, paso2 = 1, ylab2_w = 0;
+		int primero = 1, primero2 = 1;
 		double eje_lab_h = em * 1.6, ylab_w = 0, v;
 		char s[40];
 
-		/* los límites de los valores */
+		/* los límites de los valores (en el combinado con el eje de la
+		 * derecha, los de las líneas van aparte) */
 		for (j = 0; j < D.nc; j++) {
 			double pos = 0, neg = 0;
 
 			for (i = 0; i < D.ns; i++) {
 				if (!D.hay[i][j])
 					continue;
-				if (apil) {
+				if (eje2 && i >= ncol) {
+					if (primero2 || D.v[i][j] < mn2)
+						mn2 = D.v[i][j];
+					if (primero2 || D.v[i][j] > mx2)
+						mx2 = D.v[i][j];
+					primero2 = 0;
+					continue;
+				}
+				if (apil && i < (comb ? ncol : D.ns)) {
 					if (D.v[i][j] >= 0)
 						pos += D.v[i][j];
 					else
@@ -477,13 +598,27 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 					mn = neg;
 			}
 		}
-		if (g->tipo == GR_COLUMNAS || barras) {
+		if (g->tipo == GR_COLUMNAS || barras || comb) {
 			if (mn > 0)
 				mn = 0;
 			if (mx < 0)
 				mx = 0;
 		}
 		escala(mn, mx, 5, &a, &b, &paso);
+		if (eje2) {
+			/* (el de la derecha, desde el 0 si todo es positivo, como Excel) */
+			if (mn2 > 0)
+				mn2 = 0;
+			escala(mn2, mx2, 5, &a2, &b2, &paso2);
+			for (v = a2; v <= b2 + paso2 / 2; v += paso2) {
+				double w;
+
+				numero_eje(l, v, s, sizeof s);
+				w = ancho(0, em, s);
+				if (w > ylab2_w)
+					ylab2_w = w;
+			}
+		}
 		if (disp) {
 			int pr = 1;
 			double xm = 0, xM = 0;
@@ -536,6 +671,8 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 			px0 += ylab_w + em * 0.6;
 			py1 -= eje_lab_h;
 			px1 -= disp ? em : 0;
+			if (eje2)
+				px1 -= ylab2_w + em * 0.6;
 		}
 		if (px1 - px0 < 10 || py1 - py0 < 10) {
 			pt_vuelve(p);
@@ -560,6 +697,17 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 				texto(p, 0, em, px0 - em * 0.4, yy + em * 0.35, s, TINTA, 2);
 			}
 		}
+		if (eje2) {
+			/* el eje de la derecha: su raya, sus marcas y sus números */
+			p->raya(p, px1, py0, px1, py1, g1, TINTA);
+			for (v = a2; v <= b2 + paso2 / 2; v += paso2) {
+				double yy = py1 - (v - a2) / (b2 - a2) * (py1 - py0);
+
+				numero_eje(l, v, s, sizeof s);
+				p->raya(p, px1, yy, px1 + 3 * esc, yy, g1, TINTA);
+				texto(p, 0, em, px1 + em * 0.5, yy + em * 0.35, s, TINTA, 0);
+			}
+		}
 		if (disp) {
 			for (v = xa; v <= xb + xpaso / 2; v += xpaso) {
 				double xx = px0 + (v - xa) / (xb - xa) * (px1 - px0);
@@ -571,14 +719,14 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 			}
 		}
 		/* las series */
-		if (g->tipo == GR_COLUMNAS || barras) {
+		if (g->tipo == GR_COLUMNAS || barras || comb) {
 			double cero_k = (0 - a) / (b - a), largo_cat = (barras ? py1 - py0 : px1 - px0) / (D.nc ? D.nc : 1);
-			double grupo = largo_cat * 0.72, w = apil ? grupo : grupo / (D.ns ? D.ns : 1);
+			double grupo = largo_cat * 0.72, w = apil ? grupo : grupo / (ncol ? ncol : 1);
 
 			for (j = 0; j < D.nc; j++) {
 				double base = (barras ? py0 : px0) + j * largo_cat + (largo_cat - grupo) / 2, pos = 0, neg = 0;
 
-				for (i = 0; i < D.ns; i++) {
+				for (i = 0; i < ncol; i++) {
 					double v0, v1, k0, k1, ra, rb;
 
 					if (!D.hay[i][j])
@@ -639,6 +787,35 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 				p->raya(p, px0, yy, px1, yy, g1 * 1.5, TINTA);
 				p->raya(p, px0, py0, px0, py1, g1, TINTA);
 			}
+			/* [Oficina 64] el combinado: las líneas, encima (con su raya de
+			 * trazos y su marcador; las del eje de la derecha, con su escala) */
+			if (nlin) {
+				pt_recorte(p, px0 - em, py0 - em, px1 - px0 + 2 * em, py1 - py0 + 2 * em);
+				for (i = ncol; i < D.ns; i++) {
+					double ua = eje2 ? a2 : a, ub = eje2 ? b2 : b, ux = 0, uy = 0;
+					int hay_ant = 0;
+
+					for (j = 0; j < D.nc; j++) {
+						double xx = px0 + (j + 0.5) * largo_cat, yy;
+
+						if (!D.hay[i][j]) {
+							hay_ant = 0;
+							continue;
+						}
+						yy = py1 - (D.v[i][j] - ua) / (ub - ua) * (py1 - py0);
+						if (hay_ant)
+							pt_raya_trazos(p, ux, uy, xx, yy, 2.5 * esc, gr_color_serie(i), i % 4);
+						ux = xx;
+						uy = yy;
+						hay_ant = 1;
+					}
+					for (j = 0; j < D.nc; j++)
+						if (D.hay[i][j])
+							pt_marcador(p, gr_marcador_serie(i), px0 + (j + 0.5) * largo_cat,
+								    py1 - (D.v[i][j] - ua) / (ub - ua) * (py1 - py0), 3.6 * esc, gr_color_serie(i));
+				}
+				pt_vuelve(p);
+			}
 		} else {
 			/* líneas y dispersión */
 			double largo_cat = (px1 - px0) / (D.nc ? D.nc : 1);
@@ -655,6 +832,25 @@ void gr_pinta(pintor *p, libro *l, const grafico *g, double x, double y, double 
 					p->raya(p, cxx, py1, cxx, py1 + 3 * esc, g1, TINTA);
 				}
 			pt_recorte(p, px0 - em, py0 - em, px1 - px0 + 2 * em, py1 - py0 + 2 * em);
+			/* [Oficina 64] las áreas: lo de debajo de cada línea, con su trama
+			 * y su color (como Excel: la primera, detrás) */
+			if (g->tipo == GR_AREAS && D.nc >= 2 && D.nc <= 62) {
+				double cero = py1 - ((a > 0 ? a : b < 0 ? b : 0) - a) / (b - a) * (py1 - py0), xy[128];
+
+				for (i = 0; i < D.ns; i++) {
+					int n = 0;
+
+					xy[n++] = px0 + 0.5 * largo_cat;
+					xy[n++] = cero;
+					for (j = 0; j < D.nc; j++) {
+						xy[n++] = px0 + (j + 0.5) * largo_cat;
+						xy[n++] = py1 - ((D.hay[i][j] ? D.v[i][j] : 0) - a) / (b - a) * (py1 - py0);
+					}
+					xy[n++] = px0 + (D.nc - 0.5) * largo_cat;
+					xy[n++] = cero;
+					pt_trama_pol(p, xy, n / 2, gr_trama_serie(i), gr_color_serie(i), TINTA_TRAMA);
+				}
+			}
 			for (i = 0; i < D.ns; i++) {
 				double ux = 0, uy = 0;
 				int hay_ant = 0;

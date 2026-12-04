@@ -196,6 +196,28 @@ static void ruta_hispa(const char *r, char *d)
 		d[--i] = 0;
 }
 
+/* [Oficina 64] un trozo de un archivo (so.h) */
+u8 *so_lee_trozo(const char *ruta, u32 desde, u32 n)
+{
+	char r[1024];
+	FILE *f;
+	u8 *d;
+
+	ruta_hispa(ruta, r);
+	f = fopen(r, "rb");
+	if (!f)
+		return NULL;
+	d = so_pide((size_t)n + 1);
+	if (!d || fseek(f, (long)desde, SEEK_SET) != 0 || (n && fread(d, 1, (size_t)n, f) != (size_t)n)) {
+		fclose(f);
+		so_suelta(d);
+		return NULL;
+	}
+	fclose(f);
+	d[n] = 0;
+	return d;
+}
+
 u8 *so_lee_archivo(const char *ruta, u32 *largo_, u32 max, const char **error)
 {
 	char r[1024];

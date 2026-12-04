@@ -682,6 +682,27 @@ static void contenido(lector_odt *c, const xml_nodo *n, const fmt_letra *base)
 					cad[nc++] = s;
 					s = s->padre[0] ? busca_estilo(c, s->padre, NULL) : NULL;
 				}
+#ifdef OFI_HOY
+				{
+					/* [Oficina 64] el primero que no es automático (de la
+					 * familia text) es un estilo de carácter con nombre */
+					int j;
+
+					for (j = 0; j < nc; j++)
+						if (!cad[j]->automatico && iguales(cad[j]->familia, "text")) {
+							fx_props r;
+							int k2, q;
+
+							memset(&r, 0, sizeof r);
+							for (q = nc - 1; q >= j; q--)
+								fx_junta(&r, &cad[q]->pr);
+							k2 = fx_ecar_de(c->d, cad[j]->mostrar[0] ? cad[j]->mostrar : cad[j]->nombre, NULL, &r);
+							if (k2 >= 0)
+								fl.ecar = (u8)(k2 + 1);
+							break;
+						}
+				}
+#endif
 				while (nc-- > 0)
 					fx_aplica(&cad[nc]->pr, &fl, NULL);
 			}
@@ -1193,6 +1214,26 @@ static void pagina_odt(lector_odt *c, xml_nodo *raiz_estilos)
 				d->marg_sup = v;
 			if (xml_atr(pp, "fo:margin-bottom") && (v = fx_medida(xml_atr(pp, "fo:margin-bottom"))) >= 0 && v < 8000)
 				d->marg_inf = v;
+#ifdef OFI_HOY
+			/* [Oficina 64] las columnas: <style:columns fo:column-count="2"
+			 * fo:column-gap="1.25cm"> con <style:column-sep .../> si hay raya */
+			{
+				xml_nodo *co = xml_hijo(pp, "style:columns"), *se;
+				const char *t;
+
+				if (co && (t = xml_atr(co, "fo:column-count"))) {
+					long n = 0;
+
+					while (*t >= '0' && *t <= '9' && n < 100)
+						n = n * 10 + (*t++ - '0');
+					d->columnas = (u8)(n < 1 ? 1 : n > COL_MAX ? COL_MAX : n);
+					if (xml_atr(co, "fo:column-gap") && (v = fx_medida(xml_atr(co, "fo:column-gap"))) >= 0 && v <= 2835)
+						d->col_hueco = v;
+					se = xml_hijo(co, "style:column-sep");
+					d->col_raya = (u8)(se && !(xml_atr(se, "style:style") && iguales(xml_atr(se, "style:style"), "none")));
+				}
+			}
+#endif
 		}
 		/* el encabezado va dentro del margen de ODF: el texto empieza debajo */
 		hs = xml_camino(pl, "style:header-style/style:header-footer-properties");
@@ -1409,6 +1450,67 @@ static void pon_txt_props(bufer *b, const fmt_letra *f)
 	buf_txt(b, "/>");
 }
 
+#ifdef OFI_HOY
+/* [Oficina 64] el nombre de ODF de un estilo de carácter (el interno, con
+ * los espacios en «_20_», o el que se ve) */
+static void nombre_ecar_odt(const estilo_car *e, char *t, u32 cabe, int mostrar)
+{
+	const char *n = fx_ecar_odt(e->nombre, mostrar);
+	u32 i, j = 0;
+
+	if (n) {
+		copia(t, n, cabe);
+		return;
+	}
+	if (mostrar) {
+		copia(t, e->nombre, cabe);
+		return;
+	}
+	for (i = 0; e->nombre[i] && j + 5 < cabe; i++)
+		if (e->nombre[i] == ' ') {
+			memcpy(t + j, "_20_", 4);
+			j += 4;
+		} else
+			t[j++] = e->nombre[i];
+	t[j] = 0;
+}
+
+/* lo que dice el estilo de carácter (solo eso) */
+static void pon_txt_props_ecar(bufer *b, const estilo_car *e)
+{
+	const fmt_letra *f = &e->letra;
+	u32 m = e->mascara;
+	char t[64];
+
+	buf_txt(b, "<style:text-properties");
+	if ((m & FL_FAM) && f->familia[0]) {
+		fmt(t, sizeof t, "'%s'", f->familia);
+		xml_pon_atr(b, "fo:font-family", t);
+		xml_pon_atr(b, "style:font-family-asian", t);
+		xml_pon_atr(b, "style:font-family-complex", t);
+	}
+	if (m & FL_TAM) {
+		fmt(t, sizeof t, "%u.%upt", f->tam / 2, (f->tam & 1) ? 5 : 0);
+		xml_pon_atr(b, "fo:font-size", t);
+	}
+	if (m & FL_NEG)
+		xml_pon_atr(b, "fo:font-weight", f->negrita ? "bold" : "normal");
+	if (m & FL_CUR)
+		xml_pon_atr(b, "fo:font-style", f->cursiva ? "italic" : "normal");
+	if (m & FL_SUB)
+		buf_txt(b, f->subrayado ? " style:text-underline-style=\"solid\" style:text-underline-width=\"auto\" style:text-underline-color=\"font-color\"" : " style:text-underline-style=\"none\"");
+	if (m & FL_TACH)
+		buf_txt(b, f->tachado ? " style:text-line-through-style=\"solid\"" : " style:text-line-through-style=\"none\"");
+	if ((m & FL_COLOR) && f->color != SIN_COLOR)
+		buf_fmt(b, " fo:color=\"#%06x\"", f->color);
+	if ((m & FL_RES) && f->resalte != SIN_COLOR)
+		buf_fmt(b, " fo:background-color=\"#%06x\"", f->resalte);
+	if ((m & FL_VERS) && f->versalitas)
+		buf_txt(b, " fo:font-variant=\"small-caps\"");
+	buf_txt(b, "/>");
+}
+#endif
+
 static void pon_par_props(bufer *b, const fmt_parrafo *p, int con_salto)
 {
 	char t[32];
@@ -1590,6 +1692,11 @@ static void pon_letras_odt(escritor_odt *w, bufer *b, const parrafo *p, int en_t
 	u32 k;
 	u16 f = 0xFFFF;
 	int abierto = 0;
+#ifdef OFI_HOY
+	/* [Oficina 64] el estilo de carácter: un text:span con su nombre, por
+	 * fuera del de su formato */
+	u8 ec = 0;
+#endif
 
 	for (k = 0; k < p->n; k++) {
 		u32 c = p->t[k];
@@ -1598,6 +1705,21 @@ static void pon_letras_odt(escritor_odt *w, bufer *b, const parrafo *p, int en_t
 			if (abierto)
 				buf_txt(b, "</text:span>");
 			f = p->f[k];
+#ifdef OFI_HOY
+			if (d->fl[f].ecar != ec) {
+				if (ec)
+					buf_txt(b, "</text:span>");
+				ec = d->fl[f].ecar <= d->n_ecar ? d->fl[f].ecar : 0;
+				if (ec) {
+					char in[100];
+
+					nombre_ecar_odt(&d->ecar[ec - 1], in, sizeof in, 0);
+					buf_txt(b, "<text:span");
+					xml_pon_atr(b, "text:style-name", in);
+					buf_txt(b, ">");
+				}
+			}
+#endif
 			buf_fmt(b, "<text:span text:style-name=\"T%u\">", (u32)f + 1);
 			abierto = 1;
 		}
@@ -1653,6 +1775,12 @@ static void pon_letras_odt(escritor_odt *w, bufer *b, const parrafo *p, int en_t
 				abierto = 0;
 				f = 0xFFFF;
 			}
+#ifdef OFI_HOY
+			if (ec) {
+				buf_txt(b, "</text:span>");
+				ec = 0;
+			}
+#endif
 			buf_fmt(b, "<draw:frame draw:style-name=\"fr%d\" draw:name=\"Imagen%u\" text:anchor-type=\"%s\" svg:width=\"%s\" svg:height=\"%s\" draw:z-index=\"%u\">",
 				d->img[n].ajuste == AJUSTE_IZQ ? 2 : d->img[n].ajuste == AJUSTE_DER ? 3 : 1, w->n_frames,
 				d->img[n].ajuste == AJUSTE_LINEA ? "as-char" : "char", an, al, w->n_frames);
@@ -1669,6 +1797,10 @@ static void pon_letras_odt(escritor_odt *w, bufer *b, const parrafo *p, int en_t
 	}
 	if (abierto)
 		buf_txt(b, "</text:span>");
+#ifdef OFI_HOY
+	if (ec)
+		buf_txt(b, "</text:span>");
+#endif
 }
 
 static void pon_parrafo_odt(escritor_odt *w, const parrafo *p)
@@ -1952,6 +2084,21 @@ int odt_escribe(documento *d, bufer *sal)
 		pon_txt_props(&est, &d->est[k].letra);
 		buf_txt(&est, "</style:style>");
 	}
+#ifdef OFI_HOY
+	/* [Oficina 64] los estilos de carácter (family text) */
+	for (k = 0; k < d->n_ecar; k++) {
+		char in[100], vi[100];
+
+		nombre_ecar_odt(&d->ecar[k], in, sizeof in, 0);
+		nombre_ecar_odt(&d->ecar[k], vi, sizeof vi, 1);
+		buf_txt(&est, "<style:style");
+		xml_pon_atr(&est, "style:name", in);
+		xml_pon_atr(&est, "style:display-name", vi);
+		buf_txt(&est, " style:family=\"text\">");
+		pon_txt_props_ecar(&est, &d->ecar[k]);
+		buf_txt(&est, "</style:style>");
+	}
+#endif
 	buf_txt(&est, "</office:styles><office:automatic-styles>");
 	{
 		char an[32], al[32], mi[32], md[32], ms[32], mf[32], ea[32], pa[32];
@@ -1975,8 +2122,21 @@ int odt_escribe(documento *d, bufer *sal)
 		fx_cm(md, sizeof md, d->marg_der);
 		fx_cm(ms, sizeof ms, sup);
 		fx_cm(mf, sizeof mf, inf);
+#ifndef OFI_HOY
 		buf_fmt(&est, "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"%s\" fo:page-height=\"%s\" style:print-orientation=\"%s\" fo:margin-top=\"%s\" fo:margin-bottom=\"%s\" fo:margin-left=\"%s\" fo:margin-right=\"%s\"/>",
 			an, al, d->pag_an > d->pag_al ? "landscape" : "portrait", ms, mf, mi, md);
+#else
+		buf_fmt(&est, "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"%s\" fo:page-height=\"%s\" style:print-orientation=\"%s\" fo:margin-top=\"%s\" fo:margin-bottom=\"%s\" fo:margin-left=\"%s\" fo:margin-right=\"%s\"",
+			an, al, d->pag_an > d->pag_al ? "landscape" : "portrait", ms, mf, mi, md);
+		if (doc_columnas(d) > 1) {
+			char hc[24];
+
+			fx_cm(hc, sizeof hc, d->col_hueco);
+			buf_fmt(&est, "><style:columns fo:column-count=\"%d\" fo:column-gap=\"%s\">%s</style:columns></style:page-layout-properties>",
+				doc_columnas(d), hc, d->col_raya ? "<style:column-sep style:width=\"0.002cm\" style:color=\"#000000\" style:height=\"100%\" style:vertical-align=\"top\"/>" : "");
+		} else
+			buf_txt(&est, "/>");
+#endif
 		fx_cm(ea, sizeof ea, ealto - 200);
 		fx_cm(pa, sizeof pa, palto - 200);
 		buf_fmt(&est, "<style:header-style>%s%s%s</style:header-style>", d->hay_enc ? "<style:header-footer-properties fo:min-height=\"" : "",

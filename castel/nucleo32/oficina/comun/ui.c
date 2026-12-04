@@ -637,6 +637,11 @@ static void opcion(const char *ops, int i, char *d, u32 cabe)
 		d[0] = 0;
 }
 
+int ui_fila_lista(const ui_control *c)
+{
+	return c->letras ? lz_ui_alto() * 3 / 2 + 2 : lz_ui_alto() + 2;
+}
+
 static int n_opciones(const char *ops)
 {
 	int n = 1;
@@ -832,7 +837,7 @@ void ui_cuadro_pinta(lienzo *l, ui_cuadro *q)
 			break;
 		}
 		case UC_LISTA: {
-			int fila = lz_ui_alto() + 2, n = n_opciones(c->opciones), vis = (c->al - 4) / fila, k;
+			int fila = ui_fila_lista(c), n = n_opciones(c->opciones), vis = (c->al - 4) / fila, k;
 
 			lz_rect(l, cx, cy, c->an, c->al, UI_BLANCO);
 			if (foco)
@@ -856,7 +861,13 @@ void ui_cuadro_pinta(lienzo *l, ui_cuadro *q)
 					/* (y una flecha delante: no solo el color) */
 					flecha(l, cx + 7, ry + fila / 2, 3, ui_t->sobre_acento);
 				}
-				lz_ui(l, cx + 14, ry + 1 + lz_ui_base(), t, sel ? ui_t->sobre_acento : UI_TINTA);
+				if (c->letras) {
+					/* el nombre, con su letra (y con la de la interfaz si no la tiene) */
+					int f, cara = letra_cara(t, 0, 0, &f), tam = lz_ui_alto() * 4 * 5 / 6;
+
+					lz_texto(l, cara, tam, f, cx + 14, ry + fila * 3 / 4, t, sel ? ui_t->sobre_acento : UI_TINTA);
+				} else
+					lz_ui(l, cx + 14, ry + 1 + lz_ui_base(), t, sel ? ui_t->sobre_acento : UI_TINTA);
 			}
 			lz_sin_recorte(l);
 			break;
@@ -1016,7 +1027,7 @@ static void cierra(ui_cuadro *q, int id)
 	q->cerrado = id;
 }
 
-int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
+static int cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
 {
 	int th = lz_ui_alto() + 10, i;
 	ui_control *f = q->foco >= 0 && q->foco < q->n ? &q->c[q->foco] : NULL;
@@ -1145,7 +1156,7 @@ int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
 
 			if (s->clase == SO_RUEDA) {
 				if (dentro && c->tipo == UC_LISTA) {
-					int n = n_opciones(c->opciones), vis = (c->al - 4) / (lz_ui_alto() + 2);
+					int n = n_opciones(c->opciones), vis = (c->al - 4) / ui_fila_lista(c);
 
 					c->primera -= s->pasos * 3;
 					if (c->primera > n - vis)
@@ -1228,7 +1239,7 @@ int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
 				break;
 			}
 			case UC_LISTA: {
-				int fila = lz_ui_alto() + 2, k = c->primera + (y - c->y - 2) / fila;
+				int fila = ui_fila_lista(c), k = c->primera + (y - c->y - 2) / fila;
 
 				if (k >= 0 && k < n_opciones(c->opciones))
 					c->elegida = k;
@@ -1252,6 +1263,15 @@ int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
 		return 0;
 	}
 	return 0;
+}
+
+int ui_cuadro_suceso(ui_cuadro *q, int v, const so_suceso *s)
+{
+	int r = cuadro_suceso(q, v, s);
+
+	if (r && q->cambia)
+		q->cambia(q->u);
+	return r;
 }
 
 /* ---- los temas (tema.h) ---- */

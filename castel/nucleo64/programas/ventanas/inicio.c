@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/ventanas/inicio.c - Hispa-64: el menú Inicio del
- * escritorio (docs/64/HISPA-64.md, sección 60). Diseño propio:
+ * escritorio (docs/64/HISPA-64.md, sección 65). Diseño propio:
  *
  *  - arriba, el usuario: su inicial en un círculo, su nombre y el día; a la
  *    derecha, «Mi carpeta», «Configuración» e «Instalar…» o «Actualizar…»;

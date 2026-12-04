@@ -1144,6 +1144,19 @@ static void ed_pon(const char *t)
 static void ed_empieza(const char *t, int nuevo, int donde)
 {
 	hoja *h = cu_hoja();
+	u32 rf, rc;
+
+	/* [Oficina 64] una celda de la matriz que se desborda de otra: se ve,
+	 * pero es de su fórmula */
+	if (calc_raiz_de(h, h->cur_f, h->cur_c, &rf, &rc)) {
+		char a[16], b[16];
+
+		cu_ref_texto(h->cur_f, h->cur_c, a);
+		cu_ref_texto(rf, rc, b);
+		cu_aviso("%s es de la matriz de %s: para cambiarla, cambie la fórmula de %s", a, b, b);
+		C.sucio = 1;
+		return;
+	}
 
 	C.editando = donde;
 	C.ed_nuevo = nuevo;
@@ -3356,6 +3369,8 @@ static void raton(const so_suceso *s)
 
 				lib_texto_edicion(C.lib, h, h->cur_f, h->cur_c, e, sizeof e);
 				ed_empieza(e, 0, 2);
+				if (!C.editando)
+					return;	/* (una celda de una matriz) */
 			}
 			C.editando = 2;
 			C.ed_nuevo = 0;
@@ -3620,6 +3635,13 @@ static void lee_letras_usuario(void)
 	letras_carpeta(r);
 	fmt(r, sizeof r, "%c:\\HISPA\\LETRAS", u);
 	letras_carpeta(r);
+#ifdef OFI_HOY
+	{
+		const char *f[LETRAS_MAX];
+
+		dice("cuentas: letras: %d de LETRAS.TAR y LETRAS2.TAR (%d familias)", letras_del_sistema(), letras_familias(f, LETRAS_MAX));
+	}
+#endif
 }
 
 static void inicia_estado(void)

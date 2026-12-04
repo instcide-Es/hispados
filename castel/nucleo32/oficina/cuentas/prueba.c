@@ -6,6 +6,8 @@
  *   hoja NOMBRE              a esa hoja (si no está, una nueva)
  *   loc es|en                cómo se escribe (es: «1,5» y «;»; en: «1.5» y «,», en inglés)
  *   pon A1 TEXTO             lo que se teclea en A1
+ *   nopon A1 TEXTO           no se puede escribir en A1 (es de una matriz que se desborda)
+ *   matriz A1 B2:C5|no       A1 es de la matriz que se desborda en B2:C5 (o de ninguna)
  *   num A1 3.25              A1 vale ese número (con 1e-9 de margen)
  *   txt A1 TEXTO             A1 es ese texto
  *   log A1 1|0               A1 es VERDADERO o FALSO
@@ -30,7 +32,11 @@
  *                            color=FF0000 fondo=FFFF00 trama=6 ctrama=000000 alin=izq|centro|der
  *                            valin=arriba|centro|abajo ajustar borde=1 (todos) bizq= barr= bder= bab=
  *   ancho C 120 | alto 3 40 | combina A1:C1 | comenta A1 TEXTO | inmoviliza A2
- *   grafico columnas|barras|lineas|sectores|dispersion A1:C5 [filas] [titulo=...] [en=E2]
+ *   grafico columnas|barras|lineas|sectores|dispersion|areas|combinado A1:C5 [filas] [titulo=...] [en=E2]
+ *                            [sin_eje2] [apiladas] [lineas=N] (el combinado: N líneas al final; sin eje a la derecha)
+ *                            [tam=ANxAL] [mueve=DX,DY] [ ley=0|1|2] [ejex=...|]
+ *   vegrafico N DESCRIPCION   [Oficina 64] el gráfico N de la hoja: «combinado A1:D5 en=A7 mueve=0,0
+ *                            tam=480x300 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 rejilla=1 ejex= titulo=...»
  *   condicional A1:A9 mayor|menor|entre|igual 10 [20] simbolo=1 negrita fondo=FFC0C0
  *   area A1:D20 | salto 20 | horizontal
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -437,7 +443,7 @@ int cuentas_guion(const char *ruta)
 			continue;
 		}
 		if (iguales(o, "grafico")) {
-			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion" };
+			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas", "combinado" };
 			char tp[32];
 			rango r;
 			grafico g;
@@ -450,16 +456,69 @@ int cuentas_guion(const char *ruta)
 			tp[kk] = 0;
 			while (*p == ' ')
 				p++;
-			for (kk = 0; kk < 5; kk++)
+			for (kk = 0; kk < 7; kk++)
 				if (iguales(tp, tipos[kk]))
 					t = (int)kk;
-			if (!cu_lee_rango(p, &r, &q)) {
-				falla(o, p, "un rango");
-				continue;
+			{
+				/* ([Oficina 64] los datos de otra hoja: «'Mi hoja'!A1:B5») */
+				hoja *hd = h;
+				const char *ex = strchr(p, '!');
+
+				if (ex && (!strchr(p, ' ') || p[0] == '\'' || strchr(p, ' ') > ex)) {
+					u32 a0 = p[0] == '\'' ? 1 : 0, a1 = (u32)(ex - p) - (p[0] == '\'' ? 1 : 0);
+
+					hd = lib_hoja_nombre(l, p + a0, a1 > a0 ? a1 - a0 : 0);
+					if (!hd) {
+						falla(o, p, "una hoja que esté");
+						continue;
+					}
+					p = ex + 1;
+				}
+				if (!cu_lee_rango(p, &r, &q)) {
+					falla(o, p, "un rango");
+					continue;
+				}
+				gr_nuevo(&g, hd, r, t);
 			}
-			gr_nuevo(&g, h, r, t);
 			if (busca(q, " filas"))
 				g.en_filas = 1;
+			if (busca(q, " sin_eje2"))
+				g.eje2 = 0;
+			if (busca(q, " apiladas"))
+				g.apiladas = 1;
+			z = busca(q, "lineas=");
+			if (z)
+				g.lineas = (u8)(z[7] - '0');
+			z = busca(q, "tam=");
+			if (z) {
+				const char *w;
+
+				g.an = (i32)numero(z + 4, &w);
+				if (*w == 'x')
+					g.al = (i32)numero(w + 1, NULL);
+			}
+			z = busca(q, "mueve=");
+			if (z) {
+				const char *w;
+
+				g.dx = (i32)numero(z + 6, &w);
+				if (*w == ',')
+					g.dy = (i32)numero(w + 1, NULL);
+			}
+			z = busca(q, " ley=");
+			if (z)
+				g.leyenda = (u8)(z[5] - '0');
+			z = busca(q, "ejex=");
+			if (z) {
+				u32 j = 0;
+
+				z += 5;
+				while (z[j] && z[j] != '|' && j + 1 < sizeof g.eje_x) {
+					g.eje_x[j] = z[j];
+					j++;
+				}
+				g.eje_x[j] = 0;
+			}
 			z = busca(q, "titulo=");
 			if (z) {
 				u32 j = 0;
@@ -477,6 +536,34 @@ int cuentas_guion(const char *ruta)
 				g.c = (u16)c;
 			}
 			op_grafico(l, h, -1, &g);
+			continue;
+		}
+		if (iguales(o, "vegrafico")) {
+			/* [Oficina 64] vegrafico N DESCRIPCIÓN: el gráfico N de la hoja es así
+			 * («combinado A1:D5 en=A7 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 titulo=...») */
+			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas", "combinado" };
+			u32 ng = (u32)numero(p, &q);
+			char d[400], r1[32], r2[16];
+
+			while (*q == ' ')
+				q++;
+			if (ng >= h->n_gr) {
+				falla(o, "no hay tal gráfico", q);
+				continue;
+			}
+			{
+				const grafico *g = &h->gr[ng];
+
+				cu_rango_texto(g->datos, r1);
+				cu_ref_texto(g->f, g->c, r2);
+				fmt(d, sizeof d, "%s %s en=%s mueve=%d,%d tam=%dx%d eje2=%u lineas=%u apiladas=%u filas=%u rotulos=%u ley=%u rejilla=%u ejex=%s titulo=%s",
+				    g->tipo < 7 ? tipos[g->tipo] : "?", r1, r2, (int)g->dx, (int)g->dy, (int)g->an, (int)g->al, g->tipo == GR_COMBINADO ? g->eje2 : 0, g->lineas, g->apiladas,
+				    g->en_filas, g->rotulos, g->leyenda, g->rejilla, g->eje_x, g->titulo);
+			}
+			if (iguales(d, q))
+				bien++;
+			else
+				falla(o, d, q);
 			continue;
 		}
 		if (iguales(o, "condicional")) {
@@ -577,6 +664,45 @@ int cuentas_guion(const char *ruta)
 			char err[300];
 
 			op_entrada(l, h, f, c, q, err, sizeof err);
+			continue;
+		}
+		if (iguales(o, "nopon")) {
+			char err[300];
+
+			if (!op_entrada(l, h, f, c, q, err, sizeof err))
+				falla("nopon", q, "que no se pudiera escribir");
+			else
+				bien++;
+			continue;
+		}
+		if (iguales(o, "matriz")) {
+			/* [Oficina 64] matriz A1 B2:C5: A1 es de la matriz que ocupa B2:C5
+			 * (o «matriz A1 no»: A1 no es de ninguna) */
+			rango r, d;
+			char t1[32], t2[32];
+
+			if (iguales(q, "no")) {
+				if (calc_desborde(h, f, c, &d)) {
+					cu_rango_texto(d, t1);
+					falla(p, t1, "no");
+				} else
+					bien++;
+				continue;
+			}
+			if (!cu_lee_rango(q, &r, NULL)) {
+				falla(o, q, "un rango");
+				continue;
+			}
+			if (!calc_desborde(h, f, c, &d)) {
+				falla(p, "no", q);
+				continue;
+			}
+			cu_rango_texto(d, t1);
+			cu_rango_texto(r, t2);
+			if (iguales(t1, t2))
+				bien++;
+			else
+				falla(p, t1, t2);
 			continue;
 		}
 		if (iguales(o, "pon")) {

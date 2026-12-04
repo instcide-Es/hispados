@@ -46,6 +46,7 @@ typedef struct {
 	vec pend, volatiles, sucias, cola, tmp, listos;
 	int rehacer;
 	int mal;
+	int desb_pend;		/* hay matrices que poner o quitar de la hoja (pon_desbordes) */
 } calc_t;
 
 static int vmete(vec *v, u32 x)
@@ -95,9 +96,72 @@ static void suelta_dep_hoja(hoja *h)
 	h->dep = NULL;
 }
 
+/* ---- las matrices que se desbordan ---- */
+static void suelta_val(desborde *e)
+{
+	u32 i;
+
+	if (e->val) {
+		for (i = 0; i < e->nf * e->nc; i++)
+			val_suelta(&e->val[i]);
+		so_suelta(e->val);
+		e->val = NULL;
+	}
+}
+
 void calc_suelta_hoja(hoja *h)
 {
+	u32 i;
+
 	suelta_dep_hoja(h);
+	for (i = 0; i < h->n_desb; i++)
+		suelta_val(&h->desb[i]);
+	so_suelta(h->desb);
+	h->desb = NULL;
+	h->n_desb = 0;
+}
+
+static desborde *desb_de(hoja *h, u32 f, u32 c)
+{
+	u32 i;
+
+	for (i = 0; i < h->n_desb; i++)
+		if (h->desb[i].f == f && h->desb[i].c == c)
+			return &h->desb[i];
+	return NULL;
+}
+
+int calc_raiz_de(const hoja *h, u32 f, u32 c, u32 *rf, u32 *rc)
+{
+	u32 i;
+
+	for (i = 0; i < h->n_desb; i++) {
+		const desborde *e = &h->desb[i];
+
+		if (e->pf && f >= e->f && f - e->f < e->pf && c >= e->c && c - e->c < e->pc && !(f == e->f && c == e->c)) {
+			if (rf)
+				*rf = e->f;
+			if (rc)
+				*rc = e->c;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int calc_desborde(const hoja *h, u32 f, u32 c, rango *r)
+{
+	u32 i;
+
+	for (i = 0; i < h->n_desb; i++) {
+		const desborde *e = &h->desb[i];
+
+		if (e->pf && f >= e->f && f - e->f < e->pf && c >= e->c && c - e->c < e->pc) {
+			*r = cu_rango(e->f, e->c, e->f + e->pf - 1, e->c + e->pc - 1);
+			return 1;
+		}
+	}
+	return 0;
 }
 
 static void vacia_deps(libro *l)
@@ -341,20 +405,42 @@ void calc_quita_formula(libro *l, hoja *h, celda *x)
 {
 	calc_t *k = l->calc;
 
-	(void)h;
 	if (l->n_formulas)
 		l->n_formulas--;
 	if (!k->rehacer)
 		desapunta(l, x->f);
 	x->marca = 0;
+	/* (si se desbordaba, su matriz se quita de la hoja) */
+	if (h) {
+		desborde *e = desb_de(h, CU_FILA(x->clave), CU_COL(x->clave));
+
+		if (e) {
+			suelta_val(e);
+			e->nf = e->nc = 0;
+			e->tapada = 0;
+			e->pendiente = 1;
+			k->desb_pend = 1;
+		}
+	}
 }
 
 void calc_cambia(libro *l, hoja *h, u32 f, u32 c)
 {
 	calc_t *k = l->calc;
+	u32 i;
 
 	if (!k->rehacer && vmete(&k->pend, CU_GCLAVE(h->id, f, c)))
 		k->rehacer = 1;
+	/* lo que cambia donde se desborda (o se quiere desbordar) una matriz:
+	 * su fórmula, otra vez (choca, o deja de chocar) */
+	for (i = 0; i < h->n_desb && !k->rehacer; i++) {
+		const desborde *e = &h->desb[i];
+		u32 nf = e->nf > e->pf ? e->nf : e->pf, nc = e->nc > e->pc ? e->nc : e->pc;
+
+		if (f >= e->f && f - e->f < nf && c >= e->c && c - e->c < nc && !(f == e->f && c == e->c))
+			if (vmete(&k->pend, CU_GCLAVE(h->id, e->f, e->c)))
+				k->rehacer = 1;
+	}
 }
 
 void calc_rehaz(libro *l)
@@ -427,6 +513,170 @@ static void dependientes(libro *l, u32 g)
 /* ---- calcular una celda ---- */
 static void calcula_celda(libro *l, hoja *h, celda *x, int hondo);
 
+/* las celdas de las matrices, vacías; y sin apuntes de desbordes */
+static void quita_matrices(hoja *h)
+{
+	u32 j, n = 0, *ks;
+
+	for (j = 0; j < h->n_desb; j++)
+		suelta_val(&h->desb[j]);
+	h->n_desb = 0;
+	for (j = 0; j < h->n_cel; j++)
+		if (h->cel[j].marca & CM_MATRIZ)
+			n++;
+	if (!n)
+		return;
+	ks = so_pide(n * sizeof(u32));
+	n = 0;
+	for (j = 0; j < h->n_cel; j++)
+		if (h->cel[j].marca & CM_MATRIZ) {
+			val_suelta(&h->cel[j].v);
+			h->cel[j].marca &= (u8)~CM_MATRIZ;
+			if (ks)
+				ks[n++] = h->cel[j].clave;
+		}
+	for (j = 0; j < n; j++) {
+		celda *x = hj_celda_k(h, ks[j]);
+
+		if (x && !x->f && x->v.t == V_VACIO && x->estilo == hj_estilo_def(h, CU_FILA(ks[j]), CU_COL(ks[j])))
+			hj_celda_quita(h, CU_FILA(ks[j]), CU_COL(ks[j]));
+	}
+	so_suelta(ks);
+}
+
+static int val_igual(const valor *a, const valor *b)
+{
+	if (a->t != b->t)
+		return 0;
+	switch (a->t) {
+	case V_NUM:
+	case V_LOG:
+		return a->n == b->n;
+	case V_TXT:
+		return iguales(a->s ? a->s : "", b->s ? b->s : "");
+	case V_ERR:
+		return a->e == b->e;
+	}
+	return 1;
+}
+
+/* ¿choca algo con la celda (f, c) de la matriz de (rf, rc)? (lo escrito, otra
+ * fórmula, otra matriz) */
+static int choca(const hoja *h, u32 rf, u32 rc, u32 f, u32 c)
+{
+	const celda *x = hj_celda(h, f, c);
+	u32 i;
+
+	if (!x)
+		return 0;
+	if (x->f)
+		return 1;
+	if (!(x->marca & CM_MATRIZ))
+		return x->v.t != V_VACIO;
+	for (i = 0; i < h->n_desb; i++) {
+		const desborde *e = &h->desb[i];
+
+		if ((e->f != rf || e->c != rc) && e->pf && f >= e->f && f - e->f < e->pf && c >= e->c && c - e->c < e->pc)
+			return 1;
+	}
+	return 0;
+}
+
+/* poner en las hojas las matrices calculadas (y quitar las que ya no
+ * están): lo que cambia se apunta para la vuelta siguiente del cálculo */
+static void pon_desbordes(libro *l)
+{
+	calc_t *k = l->calc;
+	u32 i, j;
+
+	for (i = 0; i < l->n_h; i++) {
+		hoja *h = l->h[i];
+
+		for (j = 0; j < h->n_desb; j++) {
+			desborde *e = &h->desb[j];
+			const celda *raiz;
+			u32 f, c, rf, rc;
+			int pon;
+
+			if (!e->pendiente)
+				continue;
+			e->pendiente = 0;
+			rf = e->f;
+			rc = e->c;
+			raiz = hj_celda(h, rf, rc);
+			if (!raiz || !raiz->f) {
+				suelta_val(e);
+				e->nf = e->nc = 0;
+			}
+			pon = e->nf && e->nc && !e->tapada && e->val;
+			/* lo de antes que ya no va */
+			for (f = 0; f < e->pf; f++)
+				for (c = 0; c < e->pc; c++) {
+					celda *x;
+
+					if ((!f && !c) || (pon && f < e->nf && c < e->nc))
+						continue;
+					x = hj_celda(h, rf + f, rc + c);
+					if (!x || !(x->marca & CM_MATRIZ))
+						continue;
+					val_suelta(&x->v);
+					x->marca &= (u8)~CM_MATRIZ;
+					vmete(&k->pend, CU_GCLAVE(h->id, rf + f, rc + c));
+					if (!x->f && x->estilo == hj_estilo_def(h, rf + f, rc + c))
+						hj_celda_quita(h, rf + f, rc + c);
+					/* (la que chocaba con esta celda, otra vez) */
+					{
+						u32 m;
+
+						for (m = 0; m < h->n_desb; m++) {
+							const desborde *o = &h->desb[m];
+
+							if (m != j && o->tapada && rf + f >= o->f && rf + f - o->f < o->nf && rc + c >= o->c &&
+							    rc + c - o->c < o->nc)
+								vmete(&k->pend, CU_GCLAVE(h->id, o->f, o->c));
+						}
+					}
+				}
+			e = &h->desb[j];
+			e->pf = e->pc = 0;
+			if (pon) {
+				for (f = 0; f < e->nf; f++)
+					for (c = 0; c < e->nc; c++) {
+						celda *x;
+						const valor *v = &e->val[f * e->nc + c];
+
+						if (!f && !c)
+							continue;
+						x = hj_celda(h, rf + f, rc + c);
+						if (x && (x->f || (x->v.t != V_VACIO && !(x->marca & CM_MATRIZ))))
+							continue;	/* (no debería: se ha mirado al calcular) */
+						if (!x) {
+							u16 es = hj_estilo(h, rf + f, rc + c);
+
+							x = hj_celda_crea(h, rf + f, rc + c);
+							if (!x)
+								continue;
+							x->estilo = es;
+						}
+						if (!(x->marca & CM_MATRIZ) || !val_igual(&x->v, v)) {
+							val_copia(&x->v, v);
+							vmete(&k->pend, CU_GCLAVE(h->id, rf + f, rc + c));
+						}
+						x->marca |= CM_MATRIZ;
+					}
+				e->pf = e->nf;
+				e->pc = e->nc;
+			}
+			suelta_val(e);
+			if (!e->nf || !e->nc) {
+				/* (ya no se desborda: fuera de la lista) */
+				h->desb[j] = h->desb[--h->n_desb];
+				j--;
+			}
+		}
+	}
+}
+
 static void rehaz_todo(libro *l)
 {
 	calc_t *k = l->calc;
@@ -438,6 +688,11 @@ static void rehaz_todo(libro *l)
 	k->rehacer = 0;
 	k->mal = 0;
 	l->n_formulas = 0;
+	/* las matrices que se desbordan, fuera (se ponen otra vez al calcular:
+	 * sus fórmulas pueden haberse movido) */
+	k->desb_pend = 0;
+	for (i = 0; i < l->n_h; i++)
+		quita_matrices(l->h[i]);
 	for (i = 0; i < l->n_h; i++) {
 		hoja *h = l->h[i];
 
@@ -455,7 +710,7 @@ static void rehaz_todo(libro *l)
 	}
 }
 
-u32 calc_recalcula(libro *l)
+static u32 una_vuelta(libro *l)
 {
 	calc_t *k = l->calc;
 	u32 i, hechas = 0, t0 = so_tics();
@@ -602,6 +857,31 @@ u32 calc_recalcula(libro *l)
 	k->sucias.n = 0;
 	calc_ultimas = hechas;
 	calc_tics = so_tics() - t0;
+	return hechas;
+}
+
+u32 calc_recalcula(libro *l)
+{
+	calc_t *k = l->calc;
+	u32 hechas, t, vueltas = 0;
+
+	calc_tics = 0;
+	hechas = una_vuelta(l);
+	t = calc_tics;
+
+	/* las matrices que se desbordan van a la hoja; lo que depende de sus
+	 * celdas, en otra vuelta (como mucho 16: una que se pisa a sí misma) */
+	while (k->desb_pend && vueltas++ < 16) {
+		k->desb_pend = 0;
+		pon_desbordes(l);
+		if (!k->pend.n)
+			break;
+		calc_tics = 0;
+		hechas += una_vuelta(l);
+		t += calc_tics;
+	}
+	calc_ultimas = hechas;
+	calc_tics = t;
 	return hechas;
 }
 
@@ -752,6 +1032,11 @@ static void de_valor(ctx *x, const valor *v, ev *r)
 
 void ev_valor(ctx *x, const ev *a, ev *r)
 {
+	if (a->t == V_MAT) {
+		/* (una matriz donde va un valor: el primero, como Excel) */
+		*r = a->m->v[0];
+		return;
+	}
 	if (a->t != V_REF) {
 		if (r != a)
 			*r = *a;
@@ -889,6 +1174,24 @@ void ev_recorre(ctx *x, const ev *ref, int todas, ev_cada cb, void *u)
 	rango g;
 	u64 area;
 
+	if (ref->t == V_MAT) {
+		u32 i, n = ref->m->nf * ref->m->nc;
+
+		for (i = 0; i < n; i++) {
+			const ev *e = &ref->m->v[i];
+			valor v;
+
+			if (e->t == V_VACIO && !todas)
+				continue;
+			v.t = e->t;
+			v.e = e->e;
+			v.n = e->n;
+			v.s = (char *)e->s;
+			if (cb(u, &v, i / ref->m->nc, i % ref->m->nc))
+				return;
+		}
+		return;
+	}
 	if (ref->t != V_REF)
 		return;
 	h = lib_hoja_id(x->l, ref->h);
@@ -971,6 +1274,126 @@ void ev_recorre(ctx *x, const ev *ref, int todas, ev_cada cb, void *u)
 				return;
 		}
 	}
+}
+
+/* ---- las matrices ---- */
+ev_mat *ev_mat_nueva(ctx *x, u32 nf, u32 nc)
+{
+	ev_mat *m;
+	u64 n = (u64)nf * nc;
+
+	if (!nf || !nc || n > EV_MAT_MAX)
+		return NULL;
+	m = (ev_mat *)ev_pide(x, (u32)(sizeof(ev_mat) + (n - 1) * sizeof(ev)));
+	if (!m)
+		return NULL;
+	memset(m->v, 0, (u32)n * sizeof(ev));	/* (todas V_VACIO) */
+	m->nf = nf;
+	m->nc = nc;
+	return m;
+}
+
+int ev_es_multi(const ev *a)
+{
+	if (a->t == V_MAT)
+		return a->m->nf * a->m->nc > 1;
+	return a->t == V_REF && (a->r.f0 != a->r.f1 || a->r.c0 != a->r.c1);
+}
+
+int ev_a_mat(ctx *x, const ev *a, const ev_mat **mm)
+{
+	ev_mat *m;
+
+	if (a->t == V_MAT) {
+		*mm = a->m;
+		return 0;
+	}
+	if (a->t == V_REF) {
+		rango g = a->r;
+		hoja *h = lib_hoja_id(x->l, a->h);
+		u32 f, c;
+
+		if (!h)
+			return ER_REF;
+		/* (las columnas enteras, hasta donde hay algo en la hoja) */
+		if (g.f1 - g.f0 + 1 >= CU_FILAS && g.f1 >= h->lim_f)
+			g.f1 = h->lim_f ? h->lim_f - 1 : g.f0;
+		if (g.c1 - g.c0 + 1 >= CU_COLS && g.c1 >= h->lim_c)
+			g.c1 = (u16)(h->lim_c ? h->lim_c - 1 : g.c0);
+		m = ev_mat_nueva(x, g.f1 - g.f0 + 1, (u32)g.c1 - g.c0 + 1);
+		if (!m)
+			return ER_NUM;
+		for (f = g.f0; f <= g.f1; f++)
+			for (c = g.c0; c <= g.c1; c++)
+				de_valor(x, ev_celda(x, a->h, f, c), &m->v[(f - g.f0) * m->nc + (c - g.c0)]);
+		*mm = m;
+		return 0;
+	}
+	m = ev_mat_nueva(x, 1, 1);
+	if (!m)
+		return ER_NUM;
+	m->v[0] = *a;
+	*mm = m;
+	return 0;
+}
+
+/* (en una fórmula con matrices) una cuenta con un rango o una matriz: la
+ * misma cuenta, celda a celda; lo que no casa en tamaño, #N/A (como Excel) */
+static void opera(ctx *x, int op, ev *a, ev *b, ev *r);
+static int opera_mat(ctx *x, int op, ev *a, ev *b, ev *r)
+{
+	const ev_mat *ma, *mb;
+	ev_mat *m;
+	u32 nf, nc, f, c;
+	int e;
+
+	if (!x->matriz || (!ev_es_multi(a) && !(b && ev_es_multi(b))))
+		return 0;
+	e = ev_a_mat(x, a, &ma);
+	if (!e && b)
+		e = ev_a_mat(x, b, &mb);
+	if (e) {
+		ev_err(r, e);
+		return 1;
+	}
+	if (!b)
+		mb = ma;
+	nf = ma->nf > mb->nf ? ma->nf : mb->nf;
+	nc = ma->nc > mb->nc ? ma->nc : mb->nc;
+	m = ev_mat_nueva(x, nf, nc);
+	if (!m) {
+		ev_err(r, ER_NUM);
+		return 1;
+	}
+	for (f = 0; f < nf; f++)
+		for (c = 0; c < nc; c++) {
+			ev *d = &m->v[f * nc + c];
+			int fa = ma->nf == 1 ? 0 : (int)f, ca = ma->nc == 1 ? 0 : (int)c;
+			int fb = mb->nf == 1 ? 0 : (int)f, cb = mb->nc == 1 ? 0 : (int)c;
+			ev pa, pb;
+
+			if ((u32)fa >= ma->nf || (u32)ca >= ma->nc || (u32)fb >= mb->nf || (u32)cb >= mb->nc) {
+				ev_err(d, ER_NA);
+				continue;
+			}
+			pa = ma->v[fa * ma->nc + ca];
+			pb = mb->v[fb * mb->nc + cb];
+			if (!b) {
+				/* (el signo y el %) */
+				double v;
+				int ee = ev_a_num(x, &pa, &v);
+
+				if (ee)
+					ev_err(d, ee);
+				else
+					ev_num(d, op == T_NEG ? -v : op == T_PORC ? v / 100 : v);
+			} else
+				opera(x, op, &pa, &pb, d);
+		}
+	memset(r, 0, sizeof *r);
+	r->t = V_MAT;
+	r->m = m;
+	return 1;
 }
 
 /* ---- comparar ---- */
@@ -1126,6 +1549,8 @@ static void evalua_en(ctx *x, const formula *fm, ev *res, int hondo);
 
 static void opera(ctx *x, int op, ev *a, ev *b, ev *r)
 {
+	if (opera_mat(x, op, a, b, r))
+		return;
 	if (op >= T_IGUAL && op <= T_MAYOR_IG) {
 		ev va, vb;
 		int c;
@@ -1326,6 +1751,8 @@ static void evalua_en(ctx *x, const formula *fm, ev *res, int hondo)
 		case T_PORC:
 			if (np < 1)
 				break;
+			if (opera_mat(x, t->t, &pila[np - 1], NULL, &pila[np - 1]))
+				break;
 			{
 				double v;
 				int e = ev_a_num(x, &pila[np - 1], &v);
@@ -1410,6 +1837,66 @@ static void a_valor(ctx *x, const ev *r0, valor *v)
 	}
 }
 
+int fm_con_matriz(const formula *fm)
+{
+	u32 i;
+
+	for (i = 0; i < fm->n; i++)
+		if (fm->t[i].t == T_FUNC && fn_de_matriz(fm->t[i].h))
+			return 1;
+	return 0;
+}
+
+/* el resultado de la fórmula de k es una matriz: se desborda a las celdas
+ * de al lado (si no choca con nada; si no, #¡DESBORDAMIENTO!). Aquí no se
+ * crean celdas (hay punteros a ellas por todo el cálculo): se apunta, y
+ * pon_desbordes las pone al acabar la vuelta */
+static void desborda(ctx *x, hoja *h, celda *k, const ev_mat *m)
+{
+	calc_t *kc = x->l->calc;
+	desborde *e = desb_de(h, x->f, x->c);
+	u32 f, c, n = m->nf * m->nc, i;
+	int tapada = x->f + m->nf > CU_FILAS || x->c + m->nc > CU_COLS;
+
+	for (f = 0; f < m->nf && !tapada; f++)
+		for (c = 0; c < m->nc && !tapada; c++)
+			if ((f || c) && choca(h, x->f, x->c, x->f + f, x->c + c))
+				tapada = 1;
+	if (!e) {
+		desborde *d = so_repide(h->desb, (h->n_desb + 1) * sizeof(desborde));
+
+		if (!d) {
+			val_err(&k->v, ER_NUM);
+			return;
+		}
+		h->desb = d;
+		e = &h->desb[h->n_desb++];
+		memset(e, 0, sizeof *e);
+		e->f = x->f;
+		e->c = (u16)x->c;
+	}
+	suelta_val(e);
+	e->nf = m->nf;
+	e->nc = m->nc;
+	e->tapada = (u8)tapada;
+	e->pendiente = 1;
+	kc->desb_pend = 1;
+	if (tapada) {
+		val_err(&k->v, ER_DESB);
+		return;
+	}
+	e->val = so_pide(n * sizeof(valor));
+	if (!e->val) {
+		val_err(&k->v, ER_NUM);
+		e->tapada = 1;
+		return;
+	}
+	memset(e->val, 0, n * sizeof(valor));
+	for (i = 0; i < n; i++)
+		a_valor(x, &m->v[i], &e->val[i]);
+	a_valor(x, &m->v[0], &k->v);
+}
+
 static void calcula_celda(libro *l, hoja *h, celda *k, int hondo)
 {
 	ctx x;
@@ -1421,9 +1908,24 @@ static void calcula_celda(libro *l, hoja *h, celda *k, int hondo)
 	x.f = CU_FILA(k->clave);
 	x.c = CU_COL(k->clave);
 	x.hondo = hondo;
+	x.matriz = (u8)fm_con_matriz(k->f);
 	k->marca |= CM_CALCULANDO;
 	evalua_en(&x, k->f, &r, 0);
-	a_valor(&x, &r, &k->v);
+	if (r.t == V_MAT && r.m->nf * r.m->nc > 1)
+		desborda(&x, h, k, r.m);
+	else {
+		desborde *e = h->n_desb ? desb_de(h, x.f, x.c) : NULL;
+
+		/* (ya no se desborda) */
+		if (e && e->nf) {
+			suelta_val(e);
+			e->nf = e->nc = 0;
+			e->tapada = 0;
+			e->pendiente = 1;
+			((calc_t *)l->calc)->desb_pend = 1;
+		}
+		a_valor(&x, &r, &k->v);
+	}
 	if (k->v.t == V_ERR && k->v.e == ER_CIRC && !l->circular)
 		l->circular = CU_GCLAVE(h->id, x.f, x.c) + 1;
 	k->marca &= (u8)~(CM_SUCIA | CM_CALCULANDO);
@@ -1442,6 +1944,7 @@ void calc_evalua(libro *l, hoja *h, u32 f, u32 c, const formula *fm, valor *res)
 	x.c = c;
 	res->t = V_VACIO;
 	res->s = NULL;
+	x.matriz = (u8)fm_con_matriz(fm);
 	evalua_en(&x, fm, &r, 0);
 	a_valor(&x, &r, res);
 	suelta_mem(&x);

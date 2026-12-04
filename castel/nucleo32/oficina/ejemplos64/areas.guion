@@ -1,0 +1,17 @@
+pon A1 Mes
+pon B1 Cuotas
+pon C1 Bingo
+pon A2 Ene
+pon A3 Feb
+pon A4 Mar
+pon A5 Abr
+pon B2 120
+pon B3 150
+pon B4 130
+pon B5 180
+pon C2 60
+pon C3 90
+pon C4 40
+pon C5 110
+grafico areas A1:C5 titulo=Ingresos en=E2
+guarda C:/DOCUMENT/areas.HOJ

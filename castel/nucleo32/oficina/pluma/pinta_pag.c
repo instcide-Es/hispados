@@ -98,12 +98,13 @@ static void pinta_linea(documento *d, const parrafo *p, u32 par, u32 nl, i32 x0,
 		for (k = 0; k < p->n; k++)
 			if (es_imagen(p->t[k]) && p->t[k] - IMAGEN_0 < d->n_img) {
 				const imagen *m = &d->img[p->t[k] - IMAGEN_0];
-				i32 ancho_area = p->ancho_maq > 0 ? p->ancho_maq : doc_ancho_texto(d);
+				i32 ancho_area = p->ancho_maq > 0 ? p->ancho_maq : doc_ancho_texto(d), an, al;
 
+				maq_img_tam(d, p->t[k] - IMAGEN_0, &an, &al);
 				if (m->ajuste == AJUSTE_IZQ)
-					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + p->p.sang_izq, y, m->ancho, m->alto);
+					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + p->p.sang_izq, y, an, al);
 				else if (m->ajuste == AJUSTE_DER)
-					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + ancho_area - p->p.sang_der - m->ancho, y, m->ancho, m->alto);
+					pt->imagen(pt->u, d, (int)(p->t[k] - IMAGEN_0), x0 + ancho_area - p->p.sang_der - an, y, an, al);
 			}
 	}
 	if (!n)
@@ -201,9 +202,10 @@ static void pinta_linea(documento *d, const parrafo *p, u32 par, u32 nl, i32 x0,
 						break;
 					}
 			} else if (es_imagen(c) && c - IMAGEN_0 < d->n_img && d->img[c - IMAGEN_0].ajuste == AJUSTE_LINEA) {
-				const imagen *m = &d->img[c - IMAGEN_0];
+				i32 an, al;
 
-				pt->imagen(pt->u, d, (int)(c - IMAGEN_0), xs[k], base - m->alto, m->ancho, m->alto);
+				maq_img_tam(d, c - IMAGEN_0, &an, &al);
+				pt->imagen(pt->u, d, (int)(c - IMAGEN_0), xs[k], base - al, an, al);
 			} else if (c == CAMPO_PAGINA || c == CAMPO_PAGINAS) {
 				u32 v[12], j;
 				i32 vx[12], x = xs[k];
@@ -370,7 +372,11 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 		return;
 	pg = &d->pag[pag];
 	/* el encabezado y el pie */
-	if (!(d->enc_no_primera && pag == 0)) {
+	if (!(d->enc_no_primera && pag == 0)
+#ifdef OFI_HOY
+	    && !pt->borrador
+#endif
+	    ) {
 		if (d->hay_enc && d->enc.n_lin)
 			pinta_parrafo(d, &d->enc, 0xFFFFFFFFu, 0, d->enc.n_lin, ox, d->dist_enc, pag, pt);
 		if (d->hay_pie && d->pie.n_lin)
@@ -383,10 +389,72 @@ void pinta_pagina(documento *d, u32 pag, const pintor *pt)
 		if (t->par >= d->n_par)
 			continue;
 		if (t->fila_fin) {
-			pinta_fila(d, t, ox, oy, pag, pt);
+			pinta_fila(d, t, ox + TROZO_X(t), oy, pag, pt);
 			continue;
 		}
 		p = &d->par[t->par];
-		pinta_parrafo(d, p, t->par, t->lin0, t->lin1, ox, oy + t->y, pag, pt);
+		pinta_parrafo(d, p, t->par, t->lin0, t->lin1, ox + TROZO_X(t), oy + t->y, pag, pt);
+	}
+#ifdef OFI_HOY
+	/* [Oficina 64] la raya entre las columnas: en medio del hueco, de arriba
+	 * hasta donde llega lo más bajo de la página */
+	if (d->col_raya && doc_columnas(d) > 1 && pg->n_t) {
+		i32 abajo = 0, x;
+		int c;
+
+		for (k = pg->t0; k < pg->t0 + pg->n_t && k < d->n_trz; k++) {
+			const trozo *t = &d->trz[k];
+			i32 b = t->y;
+
+			if (t->fila_fin)
+				b += t->alto_fila;
+			else if (t->par < d->n_par && t->lin1 > t->lin0 && t->lin1 <= d->par[t->par].n_lin)
+				b += d->par[t->par].lin[t->lin1 - 1].y + d->par[t->par].lin[t->lin1 - 1].alto - d->par[t->par].lin[t->lin0].y;
+			if (b > abajo)
+				abajo = b;
+		}
+		for (c = 1; c < doc_columnas(d) && abajo > 0; c++) {
+			x = ox + (doc_x_col(d, c - 1) + doc_ancho_col(d) + doc_x_col(d, c)) / 2;
+			pt->raya(pt->u, x, oy, x, oy + abajo, 10, 0x000000);
+		}
+	}
+#endif
+	/* [Oficina 64] las notas al pie de la página, abajo: una raya corta y
+	 * cada nota con su número delante */
+	if (pg->n_notas && d->orden_notas
+#ifdef OFI_HOY
+	    && !pt->borrador
+#endif
+	    ) {
+		i32 y = oy + doc_alto_texto(d) - pg->alto_notas;
+
+		pt->raya(pt->u, ox, y + 100, ox + doc_ancho_texto(d) / 3, y + 100, 10, 0x000000);
+		y += 240;
+		for (k = pg->nota0; k < pg->nota0 + pg->n_notas && k < d->n_orden; k++) {
+			u32 n = d->orden_notas[k], v[12], j;
+			const parrafo *q;
+			char b[12];
+			i32 vx[12], x = ox;
+			u16 fi;
+			const info_fmt *in;
+
+			if (n >= d->n_notas)
+				continue;
+			q = &d->notas[n];
+			fi = q->n && q->f ? q->f[0] : 0;
+			if (fi >= d->n_fl)
+				fi = 0;
+			in = maq_info(d, fi);
+			fmt(b, sizeof b, "%u", n + 1);
+			for (j = 0; b[j]; j++) {
+				v[j] = (u8)b[j];
+				vx[j] = x;
+				x += avance_letra(in, v[j]);
+			}
+			if (q->n_lin)
+				pt->texto(pt->u, v, j, vx, y + q->lin[0].base, &d->fl[fi], in, 0xFFFFFFFFu, 0);
+			pinta_parrafo(d, q, 0xFFFFFFFFu, 0, q->n_lin, ox + 240, y, pag, pt);
+			y += q->alto + 40;
+		}
 	}
 }

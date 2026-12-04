@@ -38,7 +38,7 @@ enum {
 	IC_AUTOSUMA, IC_FX, IC_ORDEN_ASC, IC_ORDEN_DESC, IC_GRAFICO, IC_MONEDA, IC_PORCENTAJE, IC_MILES, IC_DEC_MAS,
 	IC_DEC_MENOS, IC_COMBINAR, IC_RELLENO, IC_FILTRO, IC_COMENTARIO, IC_INMOVILIZAR,
 	/* (la Oficina 64) */
-	IC_TEMA, IC_RECUPERAR, IC_N
+	IC_TEMA, IC_RECUPERAR, IC_COLUMNAS, IC_BORRADOR, IC_N
 };
 /* el icono en (x, y), de lado «t» puntos; «c» la tinta principal; apagado: en gris */
 void ui_icono(lienzo *l, int icono, int x, int y, int t, int apagado);
@@ -143,6 +143,9 @@ typedef struct {
 	/* (número) los límites y el paso, en décimas */
 	int min, max, paso, decimales;
 	const char *unidad;	/* (número) «cm», «pt» */
+	/* [Oficina 64] (lista) las opciones son familias de letras: cada una se
+	 * pinta con su letra (el selector con la vista previa), y más alta */
+	int letras;
 } ui_control;
 
 typedef struct {
@@ -157,10 +160,15 @@ typedef struct {
 	int menu_de;		/* (desplegable) el control cuyo menú está abierto */
 	int arrastra;		/* (campo) se está eligiendo con el ratón */
 	void (*pinta_extra)(void *u, lienzo *l, const ui_control *c, int x, int y);	/* (UC_MUESTRA) */
+	/* [Oficina 64] tras cada cambio (una tecla, un clic, una opción del menú),
+	 * antes de pintar: lo que depende de otro control (el filtro de letras) */
+	void (*cambia)(void *u);
 	void *u;
 } ui_cuadro;
 
 int ui_alto_control(void);
+/* lo alto de una fila de una lista (más con «letras») */
+int ui_fila_lista(const ui_control *c);
 void ui_cuadro_pinta(lienzo *l, ui_cuadro *q);
 /* un suceso para el cuadro: 1 si ha cambiado algo (hay que pintar); el
  * cuadro se cierra (q->cerrado) con un botón, Intro o Esc. Las listas

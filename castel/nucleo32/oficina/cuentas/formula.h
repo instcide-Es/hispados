@@ -80,6 +80,8 @@ int fm_mueve(formula *fm, u16 aqui, u16 h, rango de, int df, int dc, u16 h_a);
 /* las referencias a la hoja h (que se quita) pasan a ser #¡REF! */
 int fm_sin_hoja(formula *fm, u16 aqui, u16 h);
 void fm_suelta(formula *fm);
+/* [Oficina 64] ¿lleva FILTRAR, ORDENAR o UNICOS (una matriz que se desborda)? (calculo.c) */
+int fm_con_matriz(const formula *fm);
 /* ¿lleva la fórmula el nombre «n»? (para borrar un nombre) */
 
 /* ---- las funciones (funciones.c) ---- */

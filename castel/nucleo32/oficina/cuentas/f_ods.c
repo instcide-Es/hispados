@@ -11,16 +11,22 @@
  * impresión, el rango del autofiltro y los paneles inmovilizados (en
  * settings.xml). Las filas y columnas «repetidas» se leen sin recorrerlas
  * una a una (LibreOffice escribe un millón de filas vacías en una).
- * Lo que se pierde: las tramas (en ODS solo hay color de fondo), el
- * formato condicional, los gráficos, la página y lo que no sea la primera
+ * [Oficina 64] Los gráficos (draw:frame con su draw:object: «Object N/
+ * content.xml» con chart:chart, como LibreOffice; las series con su trama,
+ * draw:hatch) y las matrices que se desbordan (COM.MICROSOFT.FILTER... con
+ * table:number-matrix-*-spanned).
+ * Lo que se pierde: las tramas de las celdas (en ODS solo hay color de
+ * fondo), el formato condicional, la página y lo que no sea la primera
  * sección de un formato de número ([Rojo] para los negativos...).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "archivo.h"
 #include "formula.h"
+#include "calculo.h"
 #include "numeros.h"
 #include "zip.h"
 #include "xml.h"
+#include "grafico.h"
 
 #define PX_CM (96.0 / 2.54)
 
@@ -168,6 +174,7 @@ typedef struct {
 	u32 n_nu;
 	estilo_ods *es;
 	u32 n_es;
+	zip_lector *z;		/* ([Oficina 64] para los gráficos: «Object N/content.xml») */
 } lector;
 
 static void lee_estilo_num(lector *L, const xml_nodo *s)
@@ -572,6 +579,262 @@ static double hora_ods(const char *s)
 	return t;
 }
 
+/* ---- [Oficina 64] leer los gráficos («Object N/content.xml») ---- */
+/* «Hoja1.A1:Hoja1.D5», «'Mi hoja'.$A$1:.$D$5», «Hoja1.B1» (hid: la hoja de antes) */
+static int lee_dir_g(libro *l, const char *s, u16 *hid, rango *r)
+{
+	char cel[2][32];
+	int k;
+
+	for (k = 0; k < 2; k++) {
+		char nom[128];
+		u32 n = 0, m = 0;
+		int dentro = 0;
+		const char *pto = NULL, *p;
+
+		/* el punto de la hoja (fuera de las comillas) y el final de este trozo */
+		for (p = s; *p && (dentro || *p != ':') && (dentro || *p != ' '); p++) {
+			if (*p == '\'')
+				dentro = !dentro;
+			else if (*p == '.' && !dentro)
+				pto = p;
+		}
+		if (pto) {
+			const char *q = s;
+
+			for (; q < pto && n + 1 < sizeof nom; q++) {
+				if (*q == '\'' && q[1] == '\'') {
+					nom[n++] = '\'';
+					q++;
+				} else if (*q != '\'' && *q != '$')
+					nom[n++] = *q;
+			}
+			nom[n] = 0;
+			if (n) {
+				hoja *h = lib_hoja_nombre(l, nom, n);
+
+				if (!h)
+					return 0;
+				*hid = h->id;
+			}
+			s = pto + 1;
+		}
+		for (; s < p && m + 1 < sizeof cel[k]; s++)
+			if (*s != '$')
+				cel[k][m++] = *s;
+		cel[k][m] = 0;
+		s = p;
+		if (*s != ':') {
+			if (k == 0)
+				copia(cel[1], cel[0], sizeof cel[1]);
+			break;
+		}
+		s++;
+	}
+	{
+		u32 f0, c0, f1, c1;
+		const char *fin;
+
+		if (!cu_lee_ref(cel[0], &f0, &c0, &fin) || *fin || !cu_lee_ref(cel[1], &f1, &c1, &fin) || *fin)
+			return 0;
+		*r = cu_rango(f0, c0, f1, c1);
+	}
+	return 1;
+}
+
+static void texto_de_g(const xml_nodo *n, char *d, u32 cabe)
+{
+	char *s = n ? texto_celda(n) : NULL;
+
+	d[0] = 0;
+	if (s)
+		copia(d, s, cabe);
+	so_suelta(s);
+}
+
+/* lo que dice un estilo (de los de dentro del gráfico) de chart-properties */
+static const char *prop_g(const xml_nodo *est, const char *nombre, const char *atr)
+{
+	const xml_nodo *s;
+
+	if (!nombre)
+		return NULL;
+	for (s = xml_hijo(est, "style:style"); s; s = xml_sig(s, "style:style"))
+		if (xml_atr(s, "style:name") && iguales(xml_atr(s, "style:name"), nombre)) {
+			const xml_nodo *cp = xml_hijo(s, "style:chart-properties");
+
+			return cp ? xml_atr(cp, atr) : NULL;
+		}
+	return NULL;
+}
+
+/* el gráfico de «Object N» (en g; 0 si no se entiende) */
+static int lee_grafico_ods(lector *L, hoja *h, const char *objeto, grafico *g)
+{
+	char ruta[300];
+	u32 n;
+	u8 *d;
+	xml_doc *x;
+	xml_nodo *ch, *pa, *k, *est;
+	gr_partes p;
+	const char *cl, *pv;
+	int tipo, nlin = 0, eje2 = 0, ok = 0;
+
+	if (empieza(objeto, "./"))
+		objeto += 2;
+	fmt(ruta, sizeof ruta, "%s/content.xml", objeto);
+	d = zip_saca(L->z, ruta, &n);
+	if (!d)
+		return 0;
+	x = xml_lee((const char *)d, n);
+	so_suelta(d);
+	if (!x)
+		return 0;
+	est = xml_hijo(xml_raiz(x), "office:automatic-styles");
+	ch = xml_camino(xml_raiz(x), "office:body/office:chart/chart:chart");
+	pa = ch ? xml_hijo(ch, "chart:plot-area") : NULL;
+	cl = ch ? xml_atr(ch, "chart:class") : NULL;
+	if (!pa || !cl)
+		goto fin;
+	if (empieza(cl, "chart:"))
+		cl += 6;
+	tipo = iguales(cl, "bar") ? GR_COLUMNAS : iguales(cl, "line") ? GR_LINEAS : iguales(cl, "area") ? GR_AREAS :
+	       (iguales(cl, "circle") || iguales(cl, "ring")) ? GR_SECTORES : (iguales(cl, "scatter") || iguales(cl, "bubble")) ? GR_DISPERSION : -1;
+	if (tipo < 0)
+		goto fin;
+	pv = prop_g(est, xml_atr(pa, "chart:style-name"), "chart:vertical");
+	if (tipo == GR_COLUMNAS && pv && iguales(pv, "true"))
+		tipo = GR_BARRAS;
+	pv = prop_g(est, xml_atr(pa, "chart:style-name"), "chart:stacked");
+	g->apiladas = (u8)((tipo == GR_COLUMNAS || tipo == GR_BARRAS) && pv && iguales(pv, "true"));
+	memset(&p, 0, sizeof p);
+	p.hoja = h->id;
+	for (k = xml_hijo(pa, "chart:series"); k && p.ns < GR_MAX_SERIES; k = xml_sig(k, "chart:series")) {
+		const char *v = xml_atr(k, "chart:values-cell-range-address"), *nm = xml_atr(k, "chart:label-cell-address"), *sc = xml_atr(k, "chart:class");
+		u16 hid = h->id;
+		xml_nodo *dom = xml_hijo(k, "chart:domain");
+
+		if (!v || !lee_dir_g(L->l, v, &hid, &p.val[p.ns]))
+			continue;
+		p.hoja = hid;
+		if (nm && lee_dir_g(L->l, nm, &hid, &p.nombre[p.ns]))
+			p.con_nombres = 1;
+		if (dom && !p.con_cat && xml_atr(dom, "table:cell-range-address") && lee_dir_g(L->l, xml_atr(dom, "table:cell-range-address"), &hid, &p.cat))
+			p.con_cat = 1;
+		if (sc && tipo == GR_COLUMNAS && busca(sc, "line")) {
+			nlin++;
+			if (xml_atr(k, "chart:attached-axis") && busca(xml_atr(k, "chart:attached-axis"), "secondary"))
+				eje2 = 1;
+		}
+		p.ns++;
+	}
+	g->rejilla = 0;
+	g->eje_x[0] = g->eje_y[0] = 0;
+	for (k = xml_hijo(pa, "chart:axis"); k; k = xml_sig(k, "chart:axis")) {
+		const char *dim = xml_atr(k, "chart:dimension"), *nom = xml_atr(k, "chart:name");
+		xml_nodo *cat = xml_hijo(k, "chart:categories");
+		u16 hid = p.hoja;
+
+		if (!dim || (nom && busca(nom, "secondary")))
+			continue;
+		if (iguales(dim, "x")) {
+			texto_de_g(xml_hijo(k, "chart:title"), g->eje_x, sizeof g->eje_x);
+			if (cat && !p.con_cat && xml_atr(cat, "table:cell-range-address") && lee_dir_g(L->l, xml_atr(cat, "table:cell-range-address"), &hid, &p.cat))
+				p.con_cat = 1;
+		} else if (iguales(dim, "y")) {
+			texto_de_g(xml_hijo(k, "chart:title"), g->eje_y, sizeof g->eje_y);
+			if (xml_hijo(k, "chart:grid"))
+				g->rejilla = 1;
+		}
+	}
+	if (p.ns < 1) {
+		/* (sin series escritas: el rango entero, como lo reparte Cuentas) */
+		u16 hid = h->id;
+
+		if (!xml_atr(pa, "table:cell-range-address") || !lee_dir_g(L->l, xml_atr(pa, "table:cell-range-address"), &hid, &g->datos))
+			goto fin;
+		g->hoja = hid;
+		g->rotulos = 1;
+	} else
+		gr_junta(g, &p);
+	g->tipo = (u8)tipo;
+	if (tipo == GR_COLUMNAS && nlin) {
+		g->tipo = GR_COMBINADO;
+		g->lineas = (u8)(nlin > 1 ? nlin : 0);
+		g->eje2 = (u8)eje2;
+	}
+	if (g->tipo == GR_SECTORES)
+		g->rejilla = 1;	/* (no tiene: lo de siempre) */
+	texto_de_g(xml_hijo(ch, "chart:title"), g->titulo, sizeof g->titulo);
+	{
+		xml_nodo *ley = xml_hijo(ch, "chart:legend");
+		const char *lp = ley ? xml_atr(ley, "chart:legend-position") : NULL;
+
+		g->leyenda = !ley ? LY_NADA : (lp && iguales(lp, "bottom")) ? LY_ABAJO : LY_DERECHA;
+	}
+	ok = 1;
+fin:
+	xml_suelta(x);
+	return ok;
+}
+
+/* un draw:frame con su draw:object: el gráfico, a la hoja. (f, c): la celda en
+ * la que está (o CU_SIN_FILA: en table:shapes, con svg:x y svg:y desde la esquina de la hoja) */
+static void lee_marco(lector *L, hoja *h, const xml_nodo *fr, u32 f, u32 c)
+{
+	const xml_nodo *ob = xml_hijo(fr, "draw:object");
+	const char *href = ob ? xml_atr(ob, "xlink:href") : NULL;
+	double x = medida_cm(xml_atr(fr, "svg:x") ? xml_atr(fr, "svg:x") : "0") * PX_CM;
+	double y = medida_cm(xml_atr(fr, "svg:y") ? xml_atr(fr, "svg:y") : "0") * PX_CM;
+	grafico g;
+
+	if (!href || h->n_gr >= 256)
+		return;
+	gr_nuevo(&g, h, cu_rango(0, 0, 0, 0), GR_COLUMNAS);
+	g.eje2 = 0;
+	if (!lee_grafico_ods(L, h, href, &g))
+		return;
+	g.an = (i32)(medida_cm(xml_atr(fr, "svg:width") ? xml_atr(fr, "svg:width") : "0") * PX_CM + 0.5);
+	g.al = (i32)(medida_cm(xml_atr(fr, "svg:height") ? xml_atr(fr, "svg:height") : "0") * PX_CM + 0.5);
+	if (g.an < 20 || g.an > 4000)
+		g.an = 480;
+	if (g.al < 20 || g.al > 4000)
+		g.al = 300;
+	if (f != CU_SIN_FILA) {
+		/* en una celda: svg:x y svg:y, desde ella (o desde la esquina de la hoja, si caen más allá) */
+		double cx = 0, cy = 0;
+		u32 i;
+
+		for (i = 0; i < c; i++)
+			cx += hj_ancho(h, i);
+		for (i = 0; i < f; i++)
+			cy += hj_alto(h, i);
+		if (x >= cx - 2 && (c || x >= hj_ancho(h, 0)))
+			x -= cx;
+		if (y >= cy - 2 && (f || y >= hj_alto(h, 0)))
+			y -= cy;
+	} else {
+		f = c = 0;
+		/* (con medio punto de margen: los cm redondeados) */
+		while (c + 1 < CU_COLS && x + 0.5 >= hj_ancho(h, c) && hj_ancho(h, c))
+			x -= hj_ancho(h, c++);
+		while (f + 1 < CU_FILAS && y + 0.5 >= hj_alto(h, f))
+			y -= hj_alto(h, f++);
+	}
+	g.f = f;
+	g.c = (u16)c;
+	g.dx = (i32)(x < 0 ? x - 0.5 : x + 0.5);
+	g.dy = (i32)(y < 0 ? y - 0.5 : y + 0.5);
+	{
+		grafico *n2 = so_repide(h->gr, (h->n_gr + 1) * sizeof(grafico));
+
+		if (n2) {
+			h->gr = n2;
+			h->gr[h->n_gr++] = g;
+		}
+	}
+}
+
 static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 {
 	const xml_nodo *pila[16];
@@ -579,6 +842,8 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 	int np = 0;
 	u32 f = 0, c = 0;
 	libro *l = L->l;
+	rango salta[64];	/* [Oficina 64] las matrices que se desbordan: sus valores, no (los pone la fórmula) */
+	u32 n_salta = 0;
 
 	/* las columnas (también las de dentro de table:table-header-columns / table:table-columns) */
 	k = xml_primero(t);
@@ -684,11 +949,28 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 
 				if (!xml_es(cel, "table:table-cell") && !cubierta)
 					continue;
-				if (!con && !est && !an && !xml_atr(cel, "table:number-columns-spanned")) {
+				if (!con && !est && !an && !xml_atr(cel, "table:number-columns-spanned") && !xml_hijo(cel, "draw:frame")) {
 					c += nc;
 					continue;
 				}
+				if (!cubierta) {
+					/* [Oficina 64] un gráfico en la celda (como los pone LibreOffice) */
+					const xml_nodo *fr;
+
+					for (fr = xml_hijo(cel, "draw:frame"); fr; fr = xml_sig(fr, "draw:frame"))
+						lee_marco(L, h, fr, f, c);
+				}
 				for (j = 0; j < nc && c < CU_COLS; j++, c++) {
+					u32 q;
+
+					for (q = 0; q < n_salta && !fo; q++)
+						if (rg_dentro(salta[q], f, c) && !(f == salta[q].f0 && c == salta[q].c0))
+							break;
+					if (con && q < n_salta && !fo) {
+						if (est)
+							lib_pon_estilo(l, h, f, c, est);
+						continue;
+					}
 					if (con) {
 						formula *fm = NULL;
 
@@ -697,6 +979,15 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 							u32 d;
 
 							fm = fm_lee(l, h, fo, largo(fo), &CU_ODS, e, sizeof e, &d);
+						}
+						/* (COM.MICROSOFT.FILTER, SORT y UNIQUE de LibreOffice: la
+						 * matriz con table:number-matrix-...-spanned) */
+						if (fm && n_salta < 64 && fm_con_matriz(fm)) {
+							double mc = num_atr(cel, "table:number-matrix-columns-spanned", 1), mf = num_atr(cel, "table:number-matrix-rows-spanned", 1);
+
+							if ((mc > 1 || mf > 1) && mc < CU_COLS && mf < CU_FILAS)
+								salta[n_salta++] = cu_rango(f, c, f + (u32)mf - 1 < CU_FILAS ? f + (u32)mf - 1 : CU_FILAS - 1,
+											  c + (u32)mc - 1 < CU_COLS ? c + (u32)mc - 1 : CU_COLS - 1);
 						}
 						if (fm && fm->n == 1 && fm->t[0].t == T_ERR) {
 							/* (un error escrito: «of:=#DIV/0!») */
@@ -753,6 +1044,14 @@ static void lee_tabla(lector *L, hoja *h, const xml_nodo *t)
 		if (n > 1024)
 			f += n - 1024;
 		k = xml_sig(k, NULL);
+	}
+	/* [Oficina 64] los gráficos de table:shapes (desde la esquina de la hoja) */
+	{
+		const xml_nodo *sh, *fr;
+
+		for (sh = xml_hijo(t, "table:shapes"); sh; sh = xml_sig(sh, "table:shapes"))
+			for (fr = xml_hijo(sh, "draw:frame"); fr; fr = xml_sig(fr, "draw:frame"))
+				lee_marco(L, h, fr, CU_SIN_FILA, 0);
 	}
 	/* el área de impresión: «Hoja1.A1:Hoja1.C6» */
 	{
@@ -890,6 +1189,7 @@ libro *ods_lee(const u8 *d, u32 n, char *err, u32 cabe)
 		copia(err, "No es un .ODS (no es un ZIP que se pueda leer)", cabe);
 		return NULL;
 	}
+	L.z = z;
 	{
 		u32 m;
 		u8 *c = zip_saca(z, "content.xml", &m);
@@ -1391,6 +1691,226 @@ static void pon_valor(bufer *b, libro *l, const celda *x)
 	}
 }
 
+/* ===================================================================== */
+/*  [Oficina 64] Los gráficos: un draw:frame con su draw:object («Object  */
+/*  N»: un documento de gráfico de ODF, con chart:chart), como LibreOffice */
+/* ===================================================================== */
+#define NS_GRAF "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" " \
+	"xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" " \
+	"xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" " \
+	"xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" " \
+	"xmlns:xlink=\"http://www.w3.org/1999/xlink\" office:version=\"1.2\""
+static u32 ods_n_graf;		/* (al escribir: «Object 1», «Object 2»...) */
+
+/* «Hoja1.$A$1:Hoja1.$B$5» o, de una celda, «Hoja1.$B$1» */
+static void pon_dir_g(bufer *b, libro *l, u16 hid, rango r, int xml)
+{
+	hoja *h = lib_hoja_id(l, hid);
+	bufer t = { 0 };
+	char *p;
+
+	if (!h)
+		return;
+	pon_dir(&t, h, r);
+	buf_c(&t, 0);
+	if (!t.d)
+		return;
+	if (r.f0 == r.f1 && r.c0 == r.c1 && (p = strrchr((char *)t.d, ':')))
+		*p = 0;
+	/* (sin el «$» de delante de la hoja) */
+	p = (char *)t.d + (((char *)t.d)[0] == '$');
+	if (xml)
+		buf_xml(b, p, largo(p));
+	else
+		buf_txt(b, p);
+	buf_suelta(&t);
+}
+
+/* lo que mide el ancho de las columnas de antes de c (y de las filas de antes de f), en puntos */
+static double antes_de(hoja *h, u32 n, int filas)
+{
+	double t = 0;
+	u32 i;
+
+	for (i = 0; i < n; i++)
+		t += filas ? hj_alto(h, i) : hj_ancho(h, i);
+	return t;
+}
+
+static void pon_cm(bufer *b, const char *atr, double px)
+{
+	buf_fmt(b, " %s=\"", atr);
+	pon_num(b, num_redondea(px / PX_CM, 4));
+	buf_txt(b, "cm\"");
+}
+
+/* los marcos de los gráficos de la hoja (al principio de la tabla) */
+static void pon_marcos(libro *l, hoja *h, bufer *b)
+{
+	u32 i;
+
+	if (!h->n_gr)
+		return;
+	buf_txt(b, "<table:shapes>");
+	for (i = 0; i < h->n_gr; i++) {
+		const grafico *g = &h->gr[i];
+
+		ods_n_graf++;
+		buf_fmt(b, "<draw:frame draw:z-index=\"%u\" draw:name=\"Gráfico %u\"", i, ods_n_graf);
+		pon_cm(b, "svg:width", g->an);
+		pon_cm(b, "svg:height", g->al);
+		pon_cm(b, "svg:x", antes_de(h, g->c, 0) + g->dx);
+		pon_cm(b, "svg:y", antes_de(h, g->f, 1) + g->dy);
+		buf_txt(b, "><draw:object draw:notify-on-update-of-ranges=\"");
+		pon_dir_g(b, l, g->hoja, g->datos, 1);
+		buf_fmt(b, "\" xlink:href=\"./Object %u\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>", ods_n_graf);
+	}
+	buf_txt(b, "</table:shapes>");
+}
+
+/* las tramas de las series (draw:hatch: Carlos es daltónico) y los trazos de las líneas */
+static const struct {
+	const char *estilo;
+	int giro;
+} TRAMA_ODS[8] = { { NULL, 0 }, { "single", 450 }, { "single", 0 }, { "double", 0 }, { "single", 1350 }, { "single", 900 }, { "triple", 450 }, { "double", 450 } };
+
+static void pon_estilos_graf(bufer *b)
+{
+	int i;
+
+	buf_txt(b, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles " NS_GRAF "><office:styles>");
+	for (i = 1; i < 8; i++)
+		buf_fmt(b, "<draw:hatch draw:name=\"Trama%d\" draw:display-name=\"Trama %d\" draw:style=\"%s\" draw:color=\"#1e2633\" "
+			   "draw:distance=\"0.08cm\" draw:rotation=\"%d\"/>", i, i, TRAMA_ODS[i].estilo, TRAMA_ODS[i].giro);
+	buf_txt(b, "<draw:stroke-dash draw:name=\"Puntos\" draw:style=\"round\" draw:dots1=\"1\" draw:dots1-length=\"0.02cm\" draw:distance=\"0.08cm\"/>"
+		   "<draw:stroke-dash draw:name=\"Guiones\" draw:style=\"rect\" draw:dots1=\"1\" draw:dots1-length=\"0.25cm\" draw:distance=\"0.12cm\"/>"
+		   "<draw:stroke-dash draw:name=\"GuionPunto\" draw:style=\"rect\" draw:dots1=\"1\" draw:dots1-length=\"0.25cm\" draw:dots2=\"1\" "
+		   "draw:dots2-length=\"0.02cm\" draw:distance=\"0.1cm\"/>"
+		   "</office:styles></office:document-styles>");
+}
+
+static void pon_estilo_serie(bufer *b, int i, int raya)
+{
+	static const char *const sim[] = { "square", "square", "circle", "arrow-up", "diamond", "x", "plus", "star", "arrow-down" };
+	static const char *const trazo[] = { NULL, "Puntos", "Guiones", "GuionPunto" };
+	int t = (i % 8 + 8) % 8, mk = gr_marcador_serie(i);
+	u32 c = gr_color_serie(i);
+
+	buf_fmt(b, "<style:style style:name=\"se%d\" style:family=\"chart\"><style:chart-properties chart:symbol-type=\"%s\"", i,
+		raya ? "named-symbol" : "none");
+	if (raya)
+		buf_fmt(b, " chart:symbol-name=\"%s\" chart:symbol-width=\"0.2cm\" chart:symbol-height=\"0.2cm\"", sim[mk >= 0 && mk < 9 ? mk : 1]);
+	buf_txt(b, "/><style:graphic-properties");
+	if (raya) {
+		buf_fmt(b, " svg:stroke-width=\"0.08cm\" svg:stroke-color=\"#%06x\" draw:fill-color=\"#%06x\"", c, c);
+		if (trazo[i % 4])
+			buf_fmt(b, " draw:stroke=\"dash\" draw:stroke-dash=\"%s\"", trazo[i % 4]);
+		else
+			buf_txt(b, " draw:stroke=\"solid\"");
+	} else {
+		buf_fmt(b, " draw:stroke=\"solid\" svg:stroke-color=\"#1b2430\" draw:fill-color=\"#%06x\"", c);
+		if (TRAMA_ODS[t].estilo)
+			buf_fmt(b, " draw:fill=\"hatch\" draw:fill-hatch-name=\"Trama%d\" draw:fill-hatch-solid=\"true\"", t);
+		else
+			buf_txt(b, " draw:fill=\"solid\"");
+	}
+	buf_txt(b, "/></style:style>");
+}
+
+static void pon_titulo_g(bufer *b, const char *t)
+{
+	if (!t || !t[0])
+		return;
+	buf_txt(b, "<chart:title><text:p>");
+	buf_xml(b, t, largo(t));
+	buf_txt(b, "</text:p></chart:title>");
+}
+
+static void escribe_grafico_ods(libro *l, const grafico *g, bufer *b)
+{
+	static const char *const clase[GR_N] = { "chart:bar", "chart:bar", "chart:line", "chart:circle", "chart:scatter", "chart:area", "chart:bar" };
+	gr_partes p;
+	int i, nlin = 0, ncol, lineas = g->tipo == GR_LINEAS || g->tipo == GR_DISPERSION, eje2;
+
+	gr_reparte(l, g, &p);
+	if (g->tipo == GR_COMBINADO) {
+		nlin = g->lineas ? g->lineas : 1;
+		if (nlin >= p.ns)
+			nlin = p.ns > 1 ? p.ns - 1 : 0;
+	}
+	ncol = p.ns - nlin;
+	eje2 = g->tipo == GR_COMBINADO && g->eje2 && nlin;
+	buf_txt(b, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content " NS_GRAF "><office:automatic-styles>"
+		   "<style:style style:name=\"ch\" style:family=\"chart\"><style:graphic-properties draw:stroke=\"solid\" svg:stroke-color=\"#8794a6\" "
+		   "draw:fill=\"solid\" draw:fill-color=\"#ffffff\"/></style:style>");
+	buf_fmt(b, "<style:style style:name=\"pa\" style:family=\"chart\"><style:chart-properties chart:vertical=\"%s\" chart:stacked=\"%s\"",
+		g->tipo == GR_BARRAS ? "true" : "false", g->apiladas && (g->tipo == GR_COLUMNAS || g->tipo == GR_BARRAS || g->tipo == GR_COMBINADO) ? "true" : "false");
+	buf_txt(b, " chart:right-angled-axes=\"true\"/></style:style>");
+	for (i = 0; i < p.ns || (g->tipo == GR_SECTORES && i < 8); i++)
+		pon_estilo_serie(b, i, g->tipo == GR_SECTORES ? 0 : lineas || i >= ncol);
+	buf_txt(b, "</office:automatic-styles><office:body><office:chart>");
+	buf_txt(b, "<chart:chart");
+	pon_cm(b, "svg:width", g->an);
+	pon_cm(b, "svg:height", g->al);
+	buf_fmt(b, " chart:class=\"%s\" chart:style-name=\"ch\">", clase[g->tipo < GR_N ? g->tipo : 0]);
+	pon_titulo_g(b, g->titulo);
+	if (g->leyenda != LY_NADA)
+		buf_fmt(b, "<chart:legend chart:legend-position=\"%s\"/>", g->leyenda == LY_ABAJO ? "bottom" : "end");
+	buf_txt(b, "<chart:plot-area chart:style-name=\"pa\" table:cell-range-address=\"");
+	pon_dir_g(b, l, g->hoja, g->datos, 1);
+	buf_fmt(b, "\" chart:data-source-has-labels=\"%s\">",
+		p.con_nombres && p.con_cat ? "both" : p.con_nombres ? (g->en_filas ? "column" : "row") : p.con_cat ? (g->en_filas ? "row" : "column") : "none");
+	if (g->tipo == GR_SECTORES && p.con_cat) {
+		/* (las de los sectores, también en el eje X, como LibreOffice) */
+		buf_txt(b, "<chart:axis chart:dimension=\"x\" chart:name=\"primary-x\"><chart:categories table:cell-range-address=\"");
+		pon_dir_g(b, l, p.hoja, p.cat, 1);
+		buf_txt(b, "\"/></chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\"/>");
+	}
+	if (g->tipo != GR_SECTORES) {
+		buf_txt(b, "<chart:axis chart:dimension=\"x\" chart:name=\"primary-x\">");
+		pon_titulo_g(b, g->eje_x);
+		if (p.con_cat && g->tipo != GR_DISPERSION) {
+			buf_txt(b, "<chart:categories table:cell-range-address=\"");
+			pon_dir_g(b, l, p.hoja, p.cat, 1);
+			buf_txt(b, "\"/>");
+		}
+		buf_txt(b, "</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\">");
+		pon_titulo_g(b, g->eje_y);
+		if (g->rejilla)
+			buf_txt(b, "<chart:grid chart:class=\"major\"/>");
+		buf_txt(b, "</chart:axis>");
+		if (eje2)
+			buf_txt(b, "<chart:axis chart:dimension=\"y\" chart:name=\"secondary-y\"/>");
+	}
+	for (i = 0; i < (g->tipo == GR_SECTORES ? (p.ns ? 1 : 0) : p.ns); i++) {
+		buf_fmt(b, "<chart:series chart:style-name=\"se%d\" chart:values-cell-range-address=\"", i);
+		pon_dir_g(b, l, p.hoja, p.val[i], 1);
+		buf_txt(b, "\"");
+		if (p.con_nombres) {
+			buf_txt(b, " chart:label-cell-address=\"");
+			pon_dir_g(b, l, p.hoja, p.nombre[i], 1);
+			buf_txt(b, "\"");
+		}
+		if (g->tipo == GR_COMBINADO)
+			buf_fmt(b, " chart:class=\"%s\"%s", i >= ncol ? "chart:line" : "chart:bar", i >= ncol && eje2 ? " chart:attached-axis=\"secondary-y\"" : "");
+		buf_txt(b, ">");
+		if (g->tipo == GR_DISPERSION && p.con_cat) {
+			buf_txt(b, "<chart:domain table:cell-range-address=\"");
+			pon_dir_g(b, l, p.hoja, p.cat, 1);
+			buf_txt(b, "\"/>");
+		}
+		if (g->tipo == GR_SECTORES) {
+			/* (cada porción con su color y su trama) */
+			u32 j, n = (p.val[i].f1 - p.val[i].f0 + 1) * ((u32)p.val[i].c1 - p.val[i].c0 + 1);
+
+			for (j = 0; j < n && j < 255; j++)
+				buf_fmt(b, "<chart:data-point chart:style-name=\"se%u\"/>", j % 8);
+		}
+		buf_txt(b, "</chart:series>");
+	}
+	buf_txt(b, "<chart:wall/><chart:floor/></chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
+}
+
 static void escribe_tabla(libro *l, hoja *h, bufer *b, u32 *n_co, u32 *n_ro, bufer *est, int *col_usados)
 {
 	u32 uf, uc, f, c;
@@ -1412,6 +1932,7 @@ static void escribe_tabla(libro *l, hoja *h, bufer *b, u32 *n_co, u32 *n_ro, buf
 		buf_txt(b, "\"");
 	}
 	buf_txt(b, ">");
+	pon_marcos(l, h, b);	/* ([Oficina 64] los gráficos) */
 	/* las columnas: seguidas las iguales */
 	c = 0;
 	while (c < CU_COLS) {
@@ -1514,6 +2035,14 @@ static void escribe_tabla(libro *l, hoja *h, bufer *b, u32 *n_co, u32 *n_ro, buf
 					buf_xml(b, w.d ? (char *)w.d : "", w.n ? w.n - 1 : 0);
 					buf_txt(b, "\"");
 					buf_suelta(&w);
+					/* [Oficina 64] una matriz que se desborda, como LibreOffice */
+					if (fm_con_matriz(x->f)) {
+						rango g;
+
+						if (!calc_desborde(h, f, c, &g))
+							g = cu_rango(f, c, f, c);
+						buf_fmt(b, " table:number-matrix-columns-spanned=\"%u\" table:number-matrix-rows-spanned=\"%u\"", (u32)g.c1 - g.c0 + 1, g.f1 - g.f0 + 1);
+					}
 				} else if (x && x->v.t == V_ERR) {
 					buf_fmt(b, " table:formula=\"of:=%s\"", cu_error_texto(x->v.e == ER_CIRC ? ER_VALOR : x->v.e, 1));
 				}
@@ -1557,6 +2086,7 @@ static void escribe_tabla(libro *l, hoja *h, bufer *b, u32 *n_co, u32 *n_ro, buf
 	"xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " \
 	"xmlns:meta=\"urn:oasis:names:tc:opendocument:xmlns:meta:1.0\" xmlns:number=\"urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0\" " \
 	"xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" " \
+	"xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" " \
 	"office:version=\"1.2\""
 
 int ods_escribe(libro *l, bufer *out, char *err, u32 cabe)
@@ -1578,6 +2108,7 @@ int ods_escribe(libro *l, bufer *out, char *err, u32 cabe)
 		return 1;
 	}
 	memset(usa_num, 0, l->n_fmt + 1);
+	ods_n_graf = 0;
 	/* las hojas (los estilos de columna y fila van saliendo en est) */
 	for (i = 0; i < l->n_h; i++)
 		escribe_tabla(l, l->h[i], &cont, &n_co, &n_ro, &est, NULL);
@@ -1720,13 +2251,38 @@ int ods_escribe(libro *l, bufer *out, char *err, u32 cabe)
 	if (b.mal || zip_mete(z, "settings.xml", b.d, b.n, 0))
 		mal = 1;
 	b.n = 0;
+	/* [Oficina 64] los gráficos: «Object N/content.xml» y sus estilos (las tramas) */
+	{
+		u32 k = 0, j;
+
+		for (i = 0; i < l->n_h; i++)
+			for (j = 0; j < l->h[i]->n_gr; j++) {
+				char nom[64];
+
+				k++;
+				escribe_grafico_ods(l, &l->h[i]->gr[j], &b);
+				fmt(nom, sizeof nom, "Object %u/content.xml", k);
+				if (b.mal || zip_mete(z, nom, b.d, b.n, 0))
+					mal = 1;
+				b.n = 0;
+				pon_estilos_graf(&b);
+				fmt(nom, sizeof nom, "Object %u/styles.xml", k);
+				if (b.mal || zip_mete(z, nom, b.d, b.n, 0))
+					mal = 1;
+				b.n = 0;
+			}
+	}
 	buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">"
 		    "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.2\" manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>"
 		    "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>"
 		    "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>"
 		    "<manifest:file-entry manifest:full-path=\"meta.xml\" manifest:media-type=\"text/xml\"/>"
-		    "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>"
-		    "</manifest:manifest>");
+		    "<manifest:file-entry manifest:full-path=\"settings.xml\" manifest:media-type=\"text/xml\"/>");
+	for (i = 1; i <= ods_n_graf; i++)
+		buf_fmt(&b, "<manifest:file-entry manifest:full-path=\"Object %u/\" manifest:version=\"1.2\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/>"
+			    "<manifest:file-entry manifest:full-path=\"Object %u/content.xml\" manifest:media-type=\"text/xml\"/>"
+			    "<manifest:file-entry manifest:full-path=\"Object %u/styles.xml\" manifest:media-type=\"text/xml\"/>", i, i, i);
+	buf_txt(&b, "</manifest:manifest>");
 	if (b.mal || zip_mete(z, "META-INF/manifest.xml", b.d, b.n, 0))
 		mal = 1;
 	buf_suelta(&b);

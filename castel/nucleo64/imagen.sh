@@ -128,7 +128,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # test-js-runtime, TestAK, MLIBS...: unos 130 MB); con BATERIA=1, con todos
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
-    USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
+    USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT LETRAS.TAR LETRAS2.TAR SINONIM.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
       WIFID WIFI REDWIFI NVIDIAD BTD BT BLUETOOTH
       CALCULADORA RELOJ CARACTERES BLOC LECTOR EQUIPO AJUSTES CORREO AGENDA TERMO
       SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD
@@ -321,6 +321,12 @@ TAM=512; ESP=80; PRB=40
 if [ "${WEB:-0}" = 1 ]; then
   ESP=$(( $(du -sm "$S/prog" | cut -f1) + 40 ))
   TAM=$(( ESP + PRB + 650 ))
+fi
+# [Oficina 64] sin WEB=1, la EFI crece si los programas no caben en 80 MB
+# (las letras del sistema y SINONIM.DAT sin comprimir: unos 30 MB)
+if [ "${WEB:-0}" != 1 ] && [ $(( $(du -sm "$S/prog" | cut -f1) + 20 )) -gt "$ESP" ]; then
+  ESP=$(( $(du -sm "$S/prog" | cut -f1) + 20 ))
+  TAM=$(( ESP + PRB + 392 ))
 fi
 truncate -s ${TAM}M "$I"
 sgdisk -n 1:2048:+${ESP}M -t 1:ef00 -c 1:HISPA64 -n 2:0:+${PRB}M -t 2:0700 -c 2:PRUEBAS -n 3:0:0 -t 3:0700 -c 3:CASA "$I" > /dev/null

@@ -11500,7 +11500,433 @@ la vez, y Ctrl+C en la consola con un servicio en marcha.
 La versión, 0.15.4 (`hispa64.cas`, `uname`, `imagen.sh`, `avisos_prueba.c`,
 `pruebas.sh`, `firma/pruebas13.sh`).
 
-## 60. El menú Inicio nuevo (rama `h64-menu-inicio`, 04/12/2026)
+## 60. Las letras del sistema y la oficina de hoy, 2.ª tanda (04/12/2026, rama `h64-oficina2`)
+
+Lo pidió Carlos el 04/12: «A Pluma y Cuentas les queda mucho para ser
+aplicaciones de oficina de 64 bits [...] Tipos de letra que hay poquitas».
+Hasta ahora la oficina llevaba solo las DejaVu (dentro de cada programa): un
+.DOCX en Calibri o en Times New Roman se veía con la DejaVu, más ancha, y los
+renglones y las páginas se cortaban en otro sitio que en Word o LibreOffice.
+Esta tanda pone **las letras del sistema** (A), y en Pluma y Cuentas lo que
+más se echaba de menos de la sección 38 (B y C). Lo de la sección 38 (la
+cinta, el tema, el guardado automático, el PDF al momento, el corrector)
+sigue igual; lo de Hispa-Pentium, también (todo lo nuevo va con `OFI_HOY`).
+
+### Las letras del sistema
+
+**60 letras libres** en `terceros/letras/` (sin cambiar ni un octeto; con su
+versión, su origen y su SHA-256 en `LEEME.txt`, y su licencia en
+`licencias/`). Todas con licencia **SIL OFL 1.1** (se pueden repartir con un
+sistema GPL-2.0 o posterior: van como archivos aparte), todas TrueType (las
+OpenType con CFF no las lee `oficina/comun/ttf.c`) y todas con las letras del
+español y del catalán (á é í ó ú ü ñ ¿ ¡ € · ç à è ò ï « » º ª: lo comprueba
+`haz_letras_sis.py --comprueba`):
+
+| Familia | Para qué | Estilos | Juego |
+|---|---|---|---|
+| Liberation Sans | las medidas de Arial | 4 | básico: normal y negrita |
+| Liberation Serif | las de Times New Roman | 4 | básico: normal y negrita |
+| Liberation Mono | las de Courier New | 4 | básico: normal |
+| Carlito | las de Calibri (los .DOCX y .XLSX de hoy) | 4 | básico: normal |
+| Caladea | las de Cambria | 4 | básico: normal |
+| Noto Sans, Noto Serif | muy completas | 4 + 4 | completo |
+| Source Sans 3, Source Serif 4 | de Adobe | 4 + 4 | completo |
+| EB Garamond | la Garamond clásica | 3 (su negrita no tiene acentos: fuera; se hace a mano) | completo |
+| Lato | de títulos y carteles | 4 | completo |
+| Atkinson Hyperlegible | la que mejor se lee con poca vista | 4 | completo |
+| JetBrains Mono | la de ancho fijo de hoy | 4 | completo |
+| Courier Prime | la de máquina de escribir | 4 | completo |
+| Comic Neue | las de Comic Sans | 4 | completo |
+| Patrick Hand | de mano | 1 | completo |
+| Lobster | de rotulación | 1 | completo |
+
+Se bajaron con `apt-get download` (Ubuntu 24.04) en una carpeta vacía, sin
+instalar nada, y de sus repositorios oficiales (Adobe, google/fonts); se
+descartaron las que solo vienen en OpenType con CFF (Inter, Montserrat,
+Cabin, Linux Libertine, Dancing Script...), Open Sans (Apache-2.0: hay de
+sobra con OFL) y las de fuentes variables (una sola cara).
+
+**Cómo van en la unidad.** `haz_letras_sis.py` (lo llama `hazventanas.sh`)
+las mete en dos tar sin comprimir: **LETRAS.TAR** (el juego básico, 7 letras,
+2,53 MB) y **LETRAS2.TAR** (las otras 53, 17,2 MB), cada uno con su
+`INDICE.TXT` («archivo|familia|negrita|cursiva|clase|licencia», leído como
+lo lee `ttf.c`) y `licencias/`. `oficina/comun/letras.c` (con `OFI_HOY`)
+busca los tar en `/`, `/boot/prog/` y `/sistema/letras/` (o en
+`$OFI_LETRAS`, las pruebas), **apunta las letras por el índice sin
+leerlas** (lee las cabeceras del tar con `so_lee_trozo`, nueva en
+`so_hispa64.c` y `so_anfitrion.c`) y lee cada una la primera vez que se usa:
+abrir Pluma no gasta los 20 MB, solo lo de las letras del documento. Es el
+directorio de letras de **todos** los programas de la oficina (los de
+`oficina/comun`: Pluma, Cuentas y lo que porte la otra rama: Publicaciones,
+Presentaciones, Datos, Facturas); las DejaVu siguen dentro de cada programa
+como respaldo, y las .TTF del usuario (`Documentos/LETRAS`), como antes. El
+Navegador (Ladybird) no las usa todavía: tiene las suyas.
+
+**La sustitución por medidas.** Si el documento pide una letra que no está,
+`letra_cara` busca primero una de las mismas medidas (`letra_sustituta`):
+Calibri → Carlito, Cambria → Caladea, Arial / Helvetica / Arimo → Liberation
+Sans, Times New Roman / Times / Tinos → Liberation Serif, Courier New →
+Liberation Mono, Comic Sans → Comic Neue; y del mismo aire: Garamond → EB
+Garamond, Georgia / Palatino → Noto Serif, Segoe UI / Aptos / Open Sans /
+Roboto → Noto Sans, Consolas / Cascadia / Menlo → JetBrains Mono, Verdana /
+Tahoma → DejaVu Sans, Segoe Print → Patrick Hand... Lo que no está en la
+tabla, con la Liberation de su clase (más parecida a lo que traen los
+documentos que la DejaVu). **El documento sigue diciendo «Calibri»** (y así
+se guarda); el PDF lleva Carlito dentro.
+
+**El selector de letras con la vista previa.** `ui_control.letras`: una lista
+que pinta cada familia con su letra (más alta). En Pluma, el cuadro Fuentes
+lleva además un filtro (Todas las letras, Sin serifa, Con serifa, De ancho
+fijo, De mano y de rótulo; la clase sale del índice), la muestra con «El veloz
+murciélago hindú... ¿Sí? ¡Col·legi! 25 €» y, si la letra no está, «(«Cambria»
+no está: se ve con Caladea, de las mismas medidas)». Cuentas (Formato de
+celdas, Fuente): la lista con cada nombre en su letra, la de la celda aunque
+no esté y el mismo aviso. `ui_cuadro.cambia` (nuevo): lo que depende de otro
+control se rehace antes de pintar (el filtro).
+
+**Lo que ocupa** (medido): en la unidad (en memoria), LETRAS.TAR 2.652.160
+octetos, LETRAS2.TAR 18.032.640 y SINONIM.DAT 2.925.391; en el **CD** (los de
+más de 256 KB van con xz), 917.724 + 5.090.900 + 449.508 = **6,1 MB más**. La
+**imagen web** de «Arrancar aquí» (`/root/hispa64-web/scripts/haz-imagen-web.sh`,
+sin xz) tiene que llevar solo el juego básico: con `QUITA` más
+`LETRAS2.TAR SINONIM.DAT`, son **2,53 MB más** (Liberation Sans y Serif
+normal y negrita, Liberation Mono, Carlito y Caladea; sin SINONIM.DAT,
+«Sinónimos» sale apagado). Ese guion no se ha tocado.
+
+### Pluma y Cuentas
+
+- **Pluma, Sinónimos** (Revisar > Sinónimos, Mayús+F7; `PLUMA --sinonimos`):
+  el diccionario de sinónimos libre de LibreOffice (`th_es_ES_v2.dat` de
+  Marcelo Garrone, **LGPL-2.1**, del paquete `mythes-es` de Ubuntu 24.04;
+  `terceros/sinonimos/`), pasado a UTF-8 como `/SINONIM.DAT`
+  (`comun/sinonimos.c`, leído la primera vez). El cuadro: los significados a
+  la izquierda (sus tres primeros sinónimos) y los sinónimos del elegido a la
+  derecha; «Cambiar» (o doble clic) la pone en su lugar, con la mayúscula si
+  la palabra la llevaba; prueba sin el plural (-s, -es).
+- **Pluma, el índice automático** (Añadir > Índice; `PLUMA --indice`): los
+  títulos de nivel 1 a 3 de después del cursor (los estilos Título 1-3 o el
+  nivel de esquema de un .DOCX o .ODT), «Índice» en negrita, cada título con
+  su sangría por nivel, una tabulación a la derecha con puntos y su página,
+  mirada **después** de poner el índice (que también ocupa). Se guarda como
+  texto con tabulaciones (en .DOCX y .ODT se ve igual en Word y LibreOffice).
+- **Cuentas, funciones nuevas**: BUSCARX (XLOOKUP: exacta, la menor o la mayor
+  siguiente, de la última a la primera, «si no está»), UNIRCADENAS (TEXTJOIN),
+  PROMEDIO.SI.CONJUNTO (que estaba sin hacer), MAX.SI.CONJUNTO y
+  MIN.SI.CONJUNTO; se guardan como `_xlfn.XLOOKUP` en el .XLSX y
+  `COM.MICROSOFT.XLOOKUP` en el .ODS, como Excel y LibreOffice. Las otras de
+  la lista de Carlos ya estaban (SUMA, PROMEDIO, SI, BUSCARV, CONTAR.SI,
+  SUMAR.SI, fechas, texto, redondeo, PAGO, VA, VF, TASA, VNA, TIR...).
+- Lo que el encargo pedía y **ya tenían** Pluma 2 y Cuentas 2 (sección 14 y
+  38): estilos de párrafo, encabezado y pie con el número de página, tablas
+  con bordes, fondo y celdas de varias líneas, imágenes con el texto
+  alrededor, buscar y reemplazar, el corrector al escribir, zoom, vista
+  previa, guardado automático y recuperación, deshacer sin límite, .ODT,
+  .DOCX, .RTF, .TXT, PDF, imprimir; en Cuentas, varias hojas, formatos de
+  número, moneda, fecha y condicional, inmovilizar, ordenar y filtrar,
+  gráficos de columnas, barras, líneas, sectores y dispersión, .ODS, .XLSX,
+  .CSV y PDF.
+- `hacer.sh` de Pluma, Cuentas y Pintura (Hispa-Pentium): el CMOV se buscaba
+  también en la cabecera HPU3, que son datos (sus direcciones: «14 2a 0f 40»
+  se leía como un `cmovo`); ahora, desde el código. PLUMA.BIN y CUENTAS.BIN,
+  sin nada nuevo de esta tanda.
+
+### Cómo se ha probado
+
+- **En el anfitrión**, `oficina/pruebas_letras.sh` (ASan y UBSan; la batería
+  lo pasa como «[Oficina 64] las letras y la oficina de hoy en el
+  anfitrión»): **15 bien, 0 mal**. Las 60 letras (TrueType, las letras del
+  español y del catalán, su SHA-256 y su licencia); `comun/prueba_letras.c`
+  (48 bien con todas: cada familia se lee y es la del índice, la negrita y la
+  cursiva de verdad, la sustitución; 25 bien con el juego básico); los
+  documentos de ejemplo hechos con Python (`ejemplos64/haz_ejemplos.py`: en
+  el servidor no hay LibreOffice Writer ni Calc): Cuentas da lo esperado en
+  las 34 fórmulas de `cuotas.xlsx` (sin los valores guardados: los calcula
+  ella) y de `cuotas.ods`, igual de ida y vuelta (.XLSX → .ODS → .XLSX), y
+  el PDF lleva Carlito; Pluma pasa `carta.docx` y `carta.odt` a PDF con
+  Carlito, Caladea y las tres Liberation dentro, el texto con ñ ¿ ¡ € l·l, la
+  celda de dos líneas, el encabezado y «Página 1»; vuelta a .DOCX, sigue
+  diciendo Calibri, Cambria, Times New Roman...; el selector (21 familias en
+  la lista; con «De mano», 3); Sinónimos de «casa» (4 significados,
+  «edificación» en su lugar); el índice de `informe.docx` (1, 2 y 3).
+  ASan encontró un título de cuadro en la pila (el de Sinónimos): arreglado.
+  `pruebas_hoy.sh` (la sección 38), **10 bien, 0 mal** (un «tema» dentro de
+  «letras del sistema» en lo que dice Pluma hacía fallar la prueba del
+  clásico: ahora dice «letras: 60 de LETRAS.TAR»).
+- **En Hispa-64 de verdad** (QEMU, q35, UEFI, KVM),
+  `nucleo64/capturas_letras.sh PROGRAMAS SALIDA [1280x800 1920x1080]`: Pluma
+  con `carta.docx` (claro y oscuro), el cuadro Fuentes, Sinónimos y Cuentas
+  con `cuotas.xlsx`, a 1280 × 800 y a 1920 × 1080 (la VGA con xres/yres);
+  cada programa dice «letras: 60 de LETRAS.TAR y LETRAS2.TAR (20 familias)».
+  La etapa 8 de `pruebas.sh` mira también eso, y llama a `pruebas_letras.sh`.
+- **La batería entera** va en el E14 o en el PC de Albinyana (no en el
+  servidor): `cd castel/nucleo64 && nice bash pruebas.sh` (con KVM y un musl
+  hecho allí).
+
+### Lo que queda
+
+- Pluma: las notas al pie con su texto abajo de la página, las columnas, los
+  estilos de carácter con nombre, la vista de borrador, el índice que se
+  actualiza solo (hoy: borrarlo y ponerlo otra vez), la cinta con iconos en
+  todos los botones nuevos.
+- Cuentas: las matrices dinámicas (FILTRAR, ORDENAR, UNICOS), los gráficos de
+  áreas y combinados y que vayan dentro del .XLSX.
+- Las letras en el Navegador y en Pintura/Notas (con `OFI_HOY`); la letra por
+  omisión de los documentos nuevos (hoy, la DejaVu Serif de siempre: Carlito
+  o Liberation Serif la dejarían como la de Word o LibreOffice; cambia los
+  pantallazos de la etapa 8).
+
+## 61. La oficina de hoy, 3.ª tanda (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de la sección 60, por el orden que pidió el coordinador:
+
+- **La letra de los documentos nuevos: Calibri 11.** Con `OFI_HOY` y Carlito
+  en las letras del sistema (`letras_de_hoy()`), el Normal y los demás
+  estilos de Pluma (`doc.c`) y la letra de Cuentas (`CU_FAMILIA`, `CU_TAM`)
+  son «Calibri» a 11 puntos (los títulos, en Calibri con sus tamaños): se
+  ven con Carlito, que mide lo mismo, y se guardan como Calibri, que es lo
+  que esperan Word, Excel y LibreOffice (que la ve con su Carlito). Sin las
+  letras del sistema (Hispa-Pentium, las pruebas sin `OFI_LETRAS`), lo de
+  siempre. En Hispa-64 (QEMU, 1280 × 800), lo que mira la etapa 8 sigue
+  dentro de lo suyo: la primera línea escrita da 995 puntos oscuros (pide
+  más de 400), la página 387.889 blancos (más de 150.000) y las cifras de
+  Cuentas 1.185 (más de 60): **no hay que cambiar la etapa 8**.
+- **Pluma, las notas al pie de verdad.** `maqueta.c` les hace sitio abajo de
+  la página de su llamada (`notas_linea`, `apunta_notas`; la línea que no
+  cabe con sus notas pasa a la otra página) y `pinta_pag.c` las pinta, con
+  una raya corta encima y su número, igual en la pantalla que en el PDF.
+  Añadir > Nota al pie pone la llamada y abre «Nota al pie N» para escribir
+  su texto; con el cursor detrás de una llamada, cambia su texto. Ya se
+  leían y guardaban en .DOCX y .ODT.
+- **Pluma, el índice al día**: «Actualizar índice» (Añadir) y solo, al
+  guardar, imprimir y pasar a PDF (si los títulos o sus páginas han
+  cambiado: si no, no toca el documento). Se reconoce el índice por
+  «Índice» y los párrafos con la tabulación derecha con puntos, también al
+  abrir el .DOCX otra vez.
+- **Iconos** en los botones nuevos de la cinta: Índice, Actualizar índice,
+  Nota al pie y Sinónimos (de los que ya había: lista numerada, flecha de
+  recuperar, superíndice, bocadillo).
+- **Cuentas, el gráfico de áreas** («Áreas» en el cuadro del gráfico y en
+  `--guion`: `grafico areas A1:C5`): cada serie con su color **y su trama**
+  (Carlos es daltónico), la primera detrás, como Excel.
+- **Las letras del sistema en Pintura**: sale de `oficina/comun/letras.c`
+  con `OFI_HOY`, así que la herramienta de texto las tiene (comprobado en el
+  anfitrión: «pintura: letras: 60 de LETRAS.TAR y LETRAS2.TAR (20
+  familias)»). El Navegador (Ladybird), no: tiene su propio sistema de
+  letras; meterlas es otra tanda.
+
+Las pruebas: `oficina/pruebas_letras.sh`, **19 bien, 0 mal** (con el índice
+al día al guardar, la nota al pie abajo de la página 1 en el PDF y en
+`word/footnotes.xml`, Calibri 11 en un documento y un libro nuevos, y el
+gráfico de áreas); `capturas_letras.sh`, también un documento nuevo, una
+nota y el índice, a 1280 × 800 y 1920 × 1080.
+
+Lo que queda: las columnas de Pluma (2 y 3, con raya), los estilos de
+carácter con nombre, la vista de borrador; en Cuentas, FILTRAR, ORDENAR y
+UNICOS con matrices que se desbordan, los gráficos combinados y guardar y
+leer los gráficos en .XLSX y .ODS; las letras en el Navegador.
+
+## 62. Pluma 64: columnas, estilos de carácter y borrador (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de Pluma en la sección 61. Todo con `OFI_HOY`: PLUMA.BIN de
+Hispa-Pentium se sigue haciendo (`pluma/hacer.sh`) y no lleva nada nuevo.
+
+- **Las columnas** (Formato > Columnas; el botón «Columnas» de la pestaña
+  Documento, con su icono; `PLUMA --columnas ARCHIVO` abre el cuadro): una,
+  dos o tres columnas iguales para todo el documento, el hueco entre ellas
+  (1,25 cm, el de Word y LibreOffice) y, si se quiere, una raya en medio;
+  el cuadro lleva una muestra. `maqueta.c` parte los párrafos al ancho de la
+  columna (`doc_ancho_col`) y, al llenarla, sigue en la de al lado y luego
+  en la página siguiente; las tablas y las imágenes más anchas que la
+  columna se estrechan a ella (sin tocar el documento). Cada trozo lleva la
+  x de su columna (`trozo.x`) y `pinta_pag.c` la suma: la pantalla y el PDF
+  son lo mismo; la raya va de arriba hasta lo más bajo de la página. El
+  clic busca la columna por la x; arriba y abajo pasan de lo bajo de una
+  columna a lo alto de la siguiente (a la misma distancia de su borde); la
+  regla enseña la de la columna del cursor; se deshace con lo de la página.
+  Se guardan y se leen en .PLU (registro 11), .RTF (`\cols \colsx
+  \linebetcol`), .DOCX (`<w:cols w:num w:space w:sep>`) y .ODT
+  (`style:columns fo:column-count fo:column-gap` con `style:column-sep`).
+- **Los estilos de carácter con nombre**: la lista «Carácter» de la pestaña
+  Redactar (al lado del estilo del párrafo) pone a lo elegido Énfasis
+  (cursiva), Énfasis intenso, Destacado (negrita), Cita en línea (cursiva
+  gris) o Código (de ancho fijo); «Ninguno» lo quita (vuelve a la letra del
+  estilo del párrafo) y «Nuevo, con la letra de lo elegido...» guarda con un
+  nombre lo que la letra de lo elegido tiene de distinto. Sin nada elegido,
+  vale para lo que se escriba; la lista dice el de lo del cursor; al
+  cambiar el estilo del párrafo, el de carácter se queda; la brocha también
+  lo copia. Cada letra lleva el suyo (`fmt_letra.ecar`). Se guardan en .PLU
+  (registros 12 y 13), .DOCX (`w:style w:type="character"` y `w:rStyle`,
+  con los nombres de Word: Emphasis, Strong, Intense Emphasis) y .ODT
+  (`style:family="text"` y un `text:span` con su nombre por fuera del de su
+  formato, con los de LibreOffice: Emphasis, Strong Emphasis, Quotation,
+  Source Text), y se leen de los tres (también los de otros programas).
+- **La vista de borrador** (Ver > Borrador en el menú de siempre y en la
+  pestaña Ver; `PLUMA --borrador ARCHIVO`): el texto seguido en una tira
+  blanca, sin los huecos entre las páginas, el encabezado, el pie, las
+  notas al pie ni los márgenes de arriba y abajo, con una raya de trazos
+  donde cambia de página. Es la misma maqueta (las páginas siguen siendo
+  las del PDF: «Página 2 de 3»): cada página se pone con lo de arriba de su
+  texto seguido de lo de la de antes (`pagina.usado`, `y_seguido`), así el
+  cursor, el clic, arriba y abajo y elegir de una página a otra van como en
+  la vista de página. Con columnas se ven las columnas. Vista previa,
+  borrador y «Normal (diseño de página)» se excluyen.
+
+Las pruebas: `oficina/pruebas_pluma64.sh` (nuevo; ASan y UBSan),
+**13 bien, 0 mal**: el cuadro de las columnas (2 con raya, la pantalla con
+letra a los dos lados y la raya), el clic y arriba y abajo entre columnas,
+el PDF con las dos columnas (`pdftotext -layout`) y la raya, .PLU, .RTF,
+.DOCX y .ODT de ida y vuelta con el mismo PDF, 3 columnas con una tabla y
+una imagen que se estrechan (`pdftotext -bbox`, `pdfimages -list`); la lista
+de los estilos de carácter (Énfasis, Destacado, Código, uno nuevo,
+quitarlo, Título 1 encima), su `w:rStyle` y su `style:family="text"`, de
+ida y vuelta por .ODT y .PLU; el botón del borrador, la raya de trazos sin
+el gris de la mesa, el clic y arriba entre páginas, elegir de una a otra y
+`carta.docx` sin encabezado. `pruebas_letras.sh` sigue en 19 bien y 0 mal;
+`pruebas_hoy.sh`, 10 bien y 0 mal con las columnas y los estilos de
+carácter (con el borrador, 9 y 1: el aviso al compilar
+`cuentas/grafico.c`, de la tanda de Cuentas que va a la vez, no de Pluma).
+
+Lo que queda: las columnas por secciones (hoy, de todo el documento) y
+el salto de columna; igualar el largo de las columnas al final; el
+borrador con una sola columna aunque el documento tenga varias, como Word.
+
+## 63. Cuentas 64: matrices que se desbordan, gráficos combinados y gráficos en .XLSX y .ODS (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de Cuentas en la sección 61, en tres commits (y uno para
+esta sección). Todo es C portable: va también en CUENTAS.BIN de
+Hispa-Pentium (no cambia nada de lo de antes: solo hay matrices si se
+escriben esas funciones, y el gráfico combinado es un tipo nuevo); `hacer.sh`
+sigue compilando (889.896 octetos).
+
+- **Las matrices que se desbordan** (como Excel 365 y LibreOffice 24.8):
+  `FILTRAR(matriz; incluir; [si_vacío])`, `ORDENAR(matriz; [índice];
+  [orden]; [por_columna])` (el índice y el orden pueden ser varios: un rango
+  de claves; estable; lo vacío al final) y `UNICOS(matriz; [por_columna];
+  [solo_una_vez])` (sin mirar mayúsculas ni tildes, como las comparaciones
+  de Cuentas), con los nombres de Excel en inglés (FILTER, SORT, UNIQUE). El
+  resultado sale desde la celda de la fórmula a las de al lado: esas celdas
+  llevan `CM_MATRIZ`, **se ven pero no se escriben** («F3 es de la matriz de
+  E2: para cambiarla, cambie la fórmula de E2», abajo) y un marco de trazos
+  enseña la matriz de la celda activa. Si choca con algo escrito (u otra
+  fórmula u otra matriz), la fórmula da **#¡DESBORDAMIENTO!** (#SPILL!); al
+  quitar lo que choca, se desborda sola. FILTRAR sin nada que dar (y sin
+  `si_vacío`): **#¡CALC!** (#CALC!; TIPO.DE.ERROR 9 y 14, como Excel).
+  Dentro de una fórmula con matrices, las cuentas con rangos van celda a
+  celda: `=FILTRAR(A2:C9; (B2:B9="Centro")*(C2:C9>20))`, y SUMA, CONTARA...
+  aceptan la matriz: `=SUMA(FILTRAR(...))`, `=CONTARA(UNICOS(...))`,
+  `=ORDENAR(UNICOS(...))`.
+  - Cómo va (`calculo.c`): el evaluador tiene un valor nuevo, `V_MAT` (una
+    matriz en la memoria del cálculo); la celda de la fórmula guarda el
+    primero, y la hoja, un apunte por fórmula que se desborda (`desborde`:
+    dónde, cuánto mide, lo puesto). Las celdas no se crean a mitad del
+    cálculo (hay punteros a ellas por todo el evaluador): se apuntan y
+    `pon_desbordes` las pone al acabar la vuelta; lo que depende de esas
+    celdas se calcula en otra vuelta (16 como mucho: una matriz que se pisa
+    a sí misma). Lo que cambia dentro de una matriz (o donde querría
+    desbordarse) vuelve a calcular su fórmula. Al meter o quitar filas, mover
+    u ordenar (cuando se rehacen las dependencias) las matrices se quitan y
+    se vuelven a poner. Deshacer no guarda lo de las matrices (lo pone su
+    fórmula).
+  - Los archivos: en **.HOJ**, la fórmula (las celdas de la matriz, vacías).
+    En **.XLSX**, como Excel 365: `<c cm="1"><f t="array"
+    ref="E2:F5">_xlfn._xlws.FILTER(...)</f>` (SORT con `_xlws.`; UNIQUE solo
+    con `_xlfn.`), las celdas de la matriz con su valor detrás y
+    `xl/metadata.xml` (XLDAPR, la matriz dinámica; con su relación y su tipo
+    en [Content_Types]). En **.ODS**, como LibreOffice:
+    `of:=COM.MICROSOFT.FILTER(...)` con `table:number-matrix-columns-spanned`
+    y `rows-spanned`. Al leerlos, lo que traen las celdas de la matriz se
+    deja (lo calcula Cuentas). Las de Ctrl+Mayús+Intro de siempre se leen
+    como antes.
+  - De paso: al mover celdas con fórmula (cortar y pegar, arrastrar) se
+    perdía la memoria de sus dependencias (ASan lo vio con una matriz).
+
+- **El gráfico combinado** («Combinado (columnas y línea)», el último del
+  cuadro del gráfico; `GR_COMBINADO`): las primeras series en columnas (con
+  su trama; también apiladas) y la última en línea (con sus trazos y su
+  marcador; o las últimas: `lineas`). Con la casilla «Combinado: la línea,
+  con su eje a la derecha» (puesta de ordinario), la línea lleva su propia
+  escala, a la derecha, y **la leyenda lo dice**: «Socios (eje derecho)»
+  (Carlos es daltónico: no solo el color ni el lado). En .HOJ, dos campos
+  más en `2G` (los Cuentas de antes lo ven como columnas). Arreglado de
+  paso: `gr_nombre_tipo` no tenía «Áreas».
+
+- **Los gráficos en .XLSX y .ODS**, de ida y vuelta (antes se perdían):
+  - .XLSX como Excel: `xl/charts/chartN.xml` (`c:barChart` de columnas y de
+    barras, apiladas o no; `c:lineChart`, `c:areaChart`, `c:pieChart`,
+    `c:scatterChart` con `c:xVal`; el combinado, `c:barChart` y
+    `c:lineChart` con otro par de ejes y su `c:valAx` a la derecha), cada
+    serie con su color **y su trama** (`a:pattFill`), su marcador y sus
+    trazos; los rangos con su hoja y sus cachés; el título, el del eje X, la
+    leyenda, las rayas guía. `xl/drawings/drawingN.xml` con
+    `xdr:twoCellAnchor` (la celda, lo apartado y lo que mide), sus `.rels`,
+    `<drawing r:id>` en la hoja y [Content_Types].
+  - .ODS como LibreOffice: `table:shapes` con `draw:frame`/`draw:object` y
+    «Object N/content.xml» (`chart:chart`: `chart:bar` —con
+    `chart:vertical`, las barras; `chart:stacked`—, `line`, `area`,
+    `circle`, `scatter` con `chart:domain`; el combinado, con
+    `chart:class` por serie y `chart:attached-axis="secondary-y"`), las
+    tramas con `draw:hatch` en «Object N/styles.xml» y el manifiesto. Al
+    leer, también el marco dentro de una celda (como lo deja LibreOffice).
+  - `grafico.c`: `gr_reparte` (el rango de un gráfico en series, nombres y
+    categorías, como lo pinta Cuentas) y `gr_junta` (de vuelta). Los
+    gráficos de otros con series sueltas (B y D) se leen como el rango que
+    las abarca (B:D): Cuentas aún no tiene series sueltas.
+
+Las pruebas (en el anfitrión, con ASan y UBSan):
+`oficina/pruebas_cuentas64.sh` **14 bien, 0 mal**:
+`cuentas/pruebas/matrices.txt` (163 comprobaciones), lo guardado por
+dentro, un .XLSX como los de Excel 365 y un .ODS como los de LibreOffice
+(`ejemplos64/haz_cuentas64.py`, con lo de la matriz viejo a propósito), la
+ventana (F3 no se escribe; su pantallazo) y el PDF; el combinado
+(`ejemplos64/combinado.guion`; el PDF con la línea verde y «(eje
+derecho)»; la ventana: F11, Combinado, Crear); `cuentas/pruebas/graficos.txt`
+(46: los siete tipos, en filas, apiladas, con su leyenda, su sitio y su
+tamaño, los datos en otra hoja, en .XLSX, .ODS y .HOJ), lo guardado por
+dentro, un .XLSX con gráficos como los de Excel (mc:AlternateContent, el eje
+secundario) y un .ODS como los de LibreOffice (el marco en una celda),
+leídos y pintados, y el fuzz de los lectores (200 vueltas; aparte, 1.500,
+sin fallos). Las de Cuentas de siempre, sin fallos: fórmulas 311, Python
+2.284, fuzz de fórmulas 3.000, formatos 37 (ahora comparan también los
+gráficos en .XLSX y .ODS), PDF 123. `pruebas_letras.sh` y `pruebas_hoy.sh`:
+19 y 0, y 10 y 0. En el servidor no hay Excel ni LibreOffice Calc (solo
+`libreoffice-core`, que no abre hojas): lo de dentro se ha escrito con el
+orden de los esquemas de OOXML y ODF y los ejemplos como los guardan ellos.
+
+Lo que queda: las series sueltas en un gráfico; la referencia a la matriz
+entera (`E2#`); las constantes de matriz (`{1;2}`); SI y las demás
+funciones celda a celda dentro de una matriz; que las de Ctrl+Mayús+Intro
+de siempre se calculen como matrices; el formato de número de la fórmula
+en las celdas de su matriz (Excel tampoco lo pone).
+
+## 64. Más letras: decorativas, manuscritas y caligrafía antigua (04/12/2026, rama `h64-oficina2`)
+
+Carlos: «Pon más letras decorativas y manuscritas. Añade tipo de letra de
+caligrafía a mano antigua». 40 archivos más (30 familias) de google/fonts,
+todas OFL 1.1, con su licencia, su origen (el commit) y su SHA-256 en
+`terceros/letras/LEEME.txt`, y todas con ñ ¿ ¡ € · ç à (`--comprueba`: 100
+letras, 0 mal). Solo en LETRAS2.TAR (no en la imagen web).
+
+- Decorativas: Abril Fatface, Bebas Neue, Alfa Slab One, Righteous, Bungee,
+  Cinzel Decorative, Playfair Display, Fredoka (y Lobster, que ya estaba).
+- Manuscritas: Caveat, Dancing Script, Kalam, Indie Flower, Shadows Into
+  Light, Pacifico, Sacramento (y Comic Neue y Patrick Hand).
+- Caligrafía antigua: UnifrakturMaguntia, UnifrakturCook, Grenze Gotisch,
+  Pirata One, Uncial Antiqua, MedievalSharp, Almendra, Fondamento, IM FELL
+  English, IM FELL DW Pica, Pinyon Script, Great Vibes, Tangerine,
+  Italianno, Parisienne.
+- Fuera: Satisfy (Apache-2.0). Caveat, Dancing Script, Playfair Display,
+  Fredoka y Grenze Gotisch son variables: su estilo normal (la negrita, a
+  mano).
+
+El índice tiene dos clases nuevas (`deco`, `antigua`; `LC_DECO`,
+`LC_ANTIGUA`), y el filtro del cuadro Fuentes: Manuscritas (9), Decorativas
+(9) y Caligrafía antigua (15). `letra_cara`: una familia con solo negrita
+(UnifrakturCook) ya no se cae a la Liberation. LETRAS2.TAR pasa a 24.279.040
+octetos (7.330.644 con xz): **el CD, 8,7 MB más que la 0.15.4 en total** (antes
+de estas, 6,1). La imagen de pruebas de `imagen.sh` (sin WEB=1) ya no cabía en
+la EFI de 80 MB: ahora crece con los programas.
+
+## 65. El menú Inicio nuevo (rama `h64-menu-inicio`, 04/12/2026)
 
 Encargo de Carlos: «El menú de inicio de Hispa-64 es muy pobre». El menú sale
 de `ventanas.c` a su propio archivo, `programas/ventanas/inicio.c` (con

@@ -91,6 +91,12 @@ void dlg_buscar(int reemplazar);
 void dlg_ir_a(void);
 void dlg_zoom(void);
 void dlg_contar(void);
+#ifdef OFI_HOY
+void dlg_sinonimos(void);
+void dlg_nota_al_pie(int k);
+void dlg_columnas(void);
+void dlg_estilo_car_nuevo(void);
+#endif
 void dlg_enc_pie(void);
 void dlg_fecha(void);
 void dlg_simbolo(void);

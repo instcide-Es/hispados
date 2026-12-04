@@ -74,6 +74,9 @@
 	F(PROMEDIO_SI, "PROMEDIO.SI", "AVERAGEIF", 2, 3, 0) \
 	F(SUMAR_SI_CONJ, "SUMAR.SI.CONJUNTO", "SUMIFS", 3, 255, 0) \
 	F(CONTAR_SI_CONJ, "CONTAR.SI.CONJUNTO", "COUNTIFS", 2, 255, 0) \
+	F(PROMEDIO_SI_CONJ, "PROMEDIO.SI.CONJUNTO", "AVERAGEIFS", 3, 255, 0) \
+	F(MAX_SI_CONJ, "MAX.SI.CONJUNTO", "MAXIFS", 3, 255, 0) \
+	F(MIN_SI_CONJ, "MIN.SI.CONJUNTO", "MINIFS", 3, 255, 0) \
 	F(SUBTOTALES, "SUBTOTALES", "SUBTOTAL", 2, 255, 0) \
 	F(ROMANO, "NUMERO.ROMANO", "ROMAN", 1, 2, 0) \
 	F(SI, "SI", "IF", 2, 3, FN_SIN_ERR) \
@@ -99,6 +102,7 @@
 	F(N, "N", "N", 1, 1, 0) \
 	F(TIPO_ERROR, "TIPO.DE.ERROR", "ERROR.TYPE", 1, 1, FN_SIN_ERR) \
 	F(BUSCARV, "BUSCARV", "VLOOKUP", 3, 4, 0) \
+	F(BUSCARX, "BUSCARX", "XLOOKUP", 3, 6, 0) \
 	F(BUSCARH, "BUSCARH", "HLOOKUP", 3, 4, 0) \
 	F(BUSCAR, "BUSCAR", "LOOKUP", 2, 3, 0) \
 	F(COINCIDIR, "COINCIDIR", "MATCH", 2, 3, 0) \
@@ -112,6 +116,7 @@
 	F(DESREF, "DESREF", "OFFSET", 3, 5, FN_VOLATIL | FN_REFS) \
 	F(DIRECCION, "DIRECCION", "ADDRESS", 2, 5, 0) \
 	F(CONCATENAR, "CONCATENAR", "CONCATENATE", 1, 255, 0) \
+	F(UNIRCADENAS, "UNIRCADENAS", "TEXTJOIN", 3, 255, 0) \
 	F(IZQUIERDA, "IZQUIERDA", "LEFT", 1, 2, 0) \
 	F(DERECHA, "DERECHA", "RIGHT", 1, 2, 0) \
 	F(EXTRAE, "EXTRAE", "MID", 3, 3, 0) \
@@ -166,7 +171,10 @@
 	F(PAGOPRIN, "PAGOPRIN", "PPMT", 4, 6, 0) \
 	F(SLN, "SLN", "SLN", 3, 3, 0) \
 	F(SYD, "SYD", "SYD", 4, 4, 0) \
-	F(DDB, "DDB", "DDB", 4, 5, 0)
+	F(DDB, "DDB", "DDB", 4, 5, 0) \
+	F(FILTRAR, "FILTRAR", "FILTER", 2, 3, 0) \
+	F(ORDENAR, "ORDENAR", "SORT", 1, 4, 0) \
+	F(UNICOS, "UNICOS", "UNIQUE", 1, 3, 0)
 
 enum {
 #define F(id, es, en, mi, ma, op) FN_##id,
@@ -207,7 +215,8 @@ int fn_busca(const char *s, u32 n)
 {
 	u32 i;
 
-	if (n > 6 && (strncmp(s, "_xlfn.", 6) == 0 || strncmp(s, "_xlws.", 6) == 0)) {
+	/* (_xlfn._xlws.FILTER, de los .XLSX: las dos) */
+	while (n > 6 && (strncmp(s, "_xlfn.", 6) == 0 || strncmp(s, "_xlws.", 6) == 0)) {
 		s += 6;
 		n -= 6;
 	}
@@ -223,7 +232,7 @@ int fn_busca(const char *s, u32 n)
 		static const struct {
 			const char *n;
 			int f;
-		} otros[] = { { "PROMEDIO.SI.CONJUNTO", -1 }, { "ESNOD", FN_ESNOD }, { "AÑOS", -1 }, { "CEILING.MATH", FN_MULTIPLO_SUPERIOR },
+		} otros[] = { { "ESNOD", FN_ESNOD }, { "AÑOS", -1 }, { "CEILING.MATH", FN_MULTIPLO_SUPERIOR },
 			      { "FLOOR.MATH", FN_MULTIPLO_INFERIOR }, { "STDEV.S", FN_DESVEST }, { "STDEV.P", FN_DESVESTP },
 			      { "VAR.S", FN_VAR }, { "VAR.P", FN_VARP }, { "MODE.SNGL", FN_MODA }, { "RANK.EQ", FN_JERARQUIA },
 			      { "CONCAT", FN_CONCATENAR }, { "PAR", FN_PAR }, { "IMPAR", FN_IMPAR }, { "ANO", FN_ANO },
@@ -388,8 +397,8 @@ static void junta(ctx *x, ev *a, int n, lista *L)
 	for (i = 0; i < n && !L->err; i++) {
 		if (falta(&a[i]))
 			continue;
-		if (a[i].t == V_REF) {
-			L->h = lib_hoja_id(x->l, a[i].h);
+		if (a[i].t == V_REF || a[i].t == V_MAT) {
+			L->h = a[i].t == V_REF ? lib_hoja_id(x->l, a[i].h) : NULL;
 			ev_recorre(x, &a[i], 0, cada_lista, L);
 		} else if (a[i].t == V_ERR) {
 			L->err = a[i].e;
@@ -673,13 +682,14 @@ static void sumar_si(ctx *x, ev *a, int n, ev *r, int que)
 }
 
 /* SUMAR.SI.CONJUNTO y CONTAR.SI.CONJUNTO: por posiciones */
-static void si_conjunto(ctx *x, ev *a, int n, ev *r, int contar)
+/* modo: 0 sumar, 1 contar, 2 el promedio, 3 el máximo, 4 el mínimo */
+static void si_conjunto(ctx *x, ev *a, int n, ev *r, int modo)
 {
-	int primero = contar ? 0 : 1, k, np = (n - primero) / 2;
+	int contar = modo == 1, primero = contar ? 0 : 1, k, np = (n - primero) / 2;
 	criterio cs[127];
 	u32 f, c, alto, ancho;
-	double total = 0;
-	u32 cuenta = 0;
+	double total = 0, mayor = 0, menor = 0;
+	u32 cuenta = 0, numeros = 0;
 
 	if ((n - primero) % 2 || np < 1 || np > 127) {
 		ev_err(r, ER_VALOR);
@@ -729,11 +739,24 @@ static void si_conjunto(ctx *x, ev *a, int n, ev *r, int contar)
 			if (!contar) {
 				const valor *w = en_rango(x, &a[0], f, c);
 
-				if (w->t == V_NUM)
+				if (w->t == V_NUM) {
+					if (!numeros || w->n > mayor)
+						mayor = w->n;
+					if (!numeros || w->n < menor)
+						menor = w->n;
 					total += w->n;
+					numeros++;
+				}
 			}
 		}
-	ev_num(r, contar ? cuenta : total);
+	if (modo == 2) {
+		if (!numeros)
+			ev_err(r, ER_DIV0);
+		else
+			ev_num(r, total / numeros);
+		return;
+	}
+	ev_num(r, modo == 1 ? cuenta : modo == 3 ? mayor : modo == 4 ? menor : total);
 }
 
 /* ---- buscar ---- */
@@ -805,6 +828,109 @@ static i32 busca_vector(ctx *x, const ev *que, u16 h, u32 f0, u32 c0, u32 n, int
 		}
 	}
 	return ult;
+}
+
+/* [Oficina 64] BUSCARX(valor; dónde buscar; qué devolver; [si no está];
+ * [coincidencia: 0 exacta, -1 o la menor siguiente, 1 o la mayor siguiente];
+ * [búsqueda: 1 de la primera a la última, -1 de la última a la primera]) */
+static void buscarx(ctx *x, ev *a, int n, ev *r)
+{
+	ev que;
+	double mc = 0, mb = 1;
+	u32 alto, ancho, cuantos, i;
+	int por_f;
+	i32 p = -1, cerca = -1;
+	ev mejor;
+
+	ev_valor(x, &a[0], &que);
+	if (que.t == V_ERR) {
+		ev_err(r, que.e);
+		return;
+	}
+	if (a[1].t != V_REF || a[2].t != V_REF) {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	if (n >= 5 && !falta(&a[4]))
+		NUM(4, 0, mc);
+	if (n >= 6 && !falta(&a[5]))
+		NUM(5, 1, mb);
+	alto = a[1].r.f1 - a[1].r.f0 + 1;
+	ancho = a[1].r.c1 - a[1].r.c0 + 1;
+	if (alto > 1 && ancho > 1) {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	por_f = alto > 1 || ancho == 1;
+	cuantos = por_f ? alto : ancho;
+	{
+		hoja *hh = lib_hoja_id(x->l, a[1].h);
+
+		if (hh && por_f && hh->lim_f && a[1].r.f0 + cuantos > hh->lim_f)
+			cuantos = a[1].r.f0 < hh->lim_f ? hh->lim_f - a[1].r.f0 : 0;
+	}
+	memset(&mejor, 0, sizeof mejor);
+	for (i = 0; i < cuantos; i++) {
+		u32 k = mb < 0 ? cuantos - 1 - i : i;
+		const valor *v = ev_celda(x, a[1].h, por_f ? a[1].r.f0 + k : a[1].r.f0, por_f ? a[1].r.c0 : a[1].r.c0 + k);
+		ev e;
+		int cmp;
+
+		if (v->t == V_VACIO)
+			continue;
+		de_valor_ev(x, v, &e);
+		if ((que.t == V_TXT) != (e.t == V_TXT) || (que.t == V_LOG) != (e.t == V_LOG))
+			continue;
+		if (que.t == V_TXT && e.t == V_TXT)
+			cmp = ev_texto_igual(e.s, e.sn, que.s, que.sn, 1) ? 0 : ev_compara(x, &e, &que);
+		else
+			cmp = ev_compara(x, &e, &que);
+		if (cmp == 0) {
+			p = (i32)k;
+			break;
+		}
+		/* (la menor siguiente: la más grande de las menores; la mayor
+		 * siguiente: la más pequeña de las mayores) */
+		if ((mc < 0 && cmp < 0) || (mc > 0 && cmp > 0))
+			if (cerca < 0 || (mc < 0 ? ev_compara(x, &e, &mejor) > 0 : ev_compara(x, &e, &mejor) < 0)) {
+				cerca = (i32)k;
+				mejor = e;
+			}
+	}
+	if (p < 0)
+		p = cerca;
+	if (p < 0) {
+		if (n >= 4 && !falta(&a[3])) {
+			ev_valor(x, &a[3], r);
+			return;
+		}
+		ev_err(r, ER_NA);
+		return;
+	}
+	{
+		ev q;
+		u32 da = a[2].r.f1 - a[2].r.f0 + 1, dn = a[2].r.c1 - a[2].r.c0 + 1;
+
+		memset(&q, 0, sizeof q);
+		q.t = V_REF;
+		q.h = a[2].h;
+		if (por_f) {
+			if ((u32)p >= da) {
+				ev_err(r, ER_VALOR);
+				return;
+			}
+			q.r = cu_rango(a[2].r.f0 + (u32)p, a[2].r.c0, a[2].r.f0 + (u32)p, a[2].r.c0);
+		} else {
+			if ((u32)p >= dn) {
+				ev_err(r, ER_VALOR);
+				return;
+			}
+			q.r = cu_rango(a[2].r.f0, a[2].r.c0 + (u32)p, a[2].r.f0, a[2].r.c0 + (u32)p);
+		}
+		ev_valor(x, &q, r);
+		if (r->t == V_VACIO)
+			ev_num(r, 0);
+	}
 }
 
 static void buscarv(ctx *x, ev *a, int n, ev *r, int horiz)
@@ -1166,6 +1292,355 @@ static double mcd(double a, double b)
 	return a;
 }
 
+/* ---- [Oficina 64] las matrices que se desbordan: FILTRAR, ORDENAR y
+ * UNICOS (las de Excel 365 y LibreOffice 24.8). Dan una matriz (V_MAT) que
+ * calculo.c pone en las celdas de al lado de la fórmula ---- */
+int fn_de_matriz(int id)
+{
+	return id == FN_FILTRAR || id == FN_ORDENAR || id == FN_UNICOS;
+}
+
+static void da_mat(ev *r, const ev_mat *m)
+{
+	memset(r, 0, sizeof *r);
+	r->t = V_MAT;
+	r->m = m;
+}
+
+/* la fila (o la columna) i de m, a la k de d */
+static void copia_linea(ev_mat *d, u32 k, const ev_mat *m, u32 i, int por_f)
+{
+	u32 j;
+
+	if (por_f)
+		for (j = 0; j < m->nc; j++)
+			d->v[k * d->nc + j] = m->v[i * m->nc + j];
+	else
+		for (j = 0; j < m->nf; j++)
+			d->v[j * d->nc + k] = m->v[j * m->nc + i];
+}
+
+static const ev *elem(const ev_mat *m, u32 linea, u32 k, int por_f)
+{
+	return por_f ? &m->v[linea * m->nc + k] : &m->v[k * m->nc + linea];
+}
+
+/* FILTRAR(matriz; incluir; [si_vacío]): las filas (o las columnas) de
+ * matriz cuyo «incluir» es VERDADERO (o un número que no es 0) */
+static void filtrar(ctx *x, ev *a, int n, ev *r)
+{
+	const ev_mat *m, *inc;
+	ev_mat *d;
+	u32 i, k = 0, cuantos;
+	int por_f, e = ev_a_mat(x, &a[0], &m);
+	u8 *si;
+
+	if (!e)
+		e = ev_a_mat(x, &a[1], &inc);
+	if (e) {
+		ev_err(r, e);
+		return;
+	}
+	if (inc->nc == 1 && inc->nf == m->nf)
+		por_f = 1;
+	else if (inc->nf == 1 && inc->nc == m->nc)
+		por_f = 0;
+	else {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	cuantos = por_f ? m->nf : m->nc;
+	si = (u8 *)ev_pide(x, cuantos);
+	if (!si) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	for (i = 0; i < cuantos; i++) {
+		int v = 0;
+
+		e = ev_a_log(x, &inc->v[i], &v);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		si[i] = (u8)(v != 0);
+		k += si[i];
+	}
+	if (!k) {
+		if (n >= 3 && !falta(&a[2])) {
+			if (ev_es_multi(&a[2])) {
+				const ev_mat *z;
+
+				e = ev_a_mat(x, &a[2], &z);
+				if (e)
+					ev_err(r, e);
+				else
+					da_mat(r, z);
+			} else {
+				ev_valor(x, &a[2], r);
+				if (r->t == V_VACIO)
+					ev_txt(x, r, "", 0);
+			}
+		} else
+			ev_err(r, ER_CALC);
+		return;
+	}
+	d = ev_mat_nueva(x, por_f ? k : m->nf, por_f ? m->nc : k);
+	if (!d) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	for (i = 0, k = 0; i < cuantos; i++)
+		if (si[i])
+			copia_linea(d, k++, m, i, por_f);
+	da_mat(r, d);
+}
+
+/* ORDENAR: comparar dos filas (o columnas) por sus claves; lo vacío, al
+ * final (de menor a mayor y de mayor a menor), y antes, los errores */
+typedef struct {
+	ctx *x;
+	const ev_mat *m;
+	int por_f;
+	u32 nk;
+	const u32 *clave;
+	const signed char *orden;
+} orden_t;
+
+static int cmp_linea(const orden_t *o, u32 p, u32 q)
+{
+	u32 k;
+
+	for (k = 0; k < o->nk; k++) {
+		const ev *a = elem(o->m, p, o->clave[k], o->por_f), *b = elem(o->m, q, o->clave[k], o->por_f);
+		int ra = a->t == V_VACIO ? 2 : a->t == V_ERR ? 1 : 0, rb = b->t == V_VACIO ? 2 : b->t == V_ERR ? 1 : 0, c;
+
+		if (ra != rb)
+			return ra - rb;
+		if (ra == 2)
+			continue;
+		c = ra == 1 ? (int)a->e - (int)b->e : ev_compara(o->x, a, b);
+		if (c)
+			return o->orden[k] * (c < 0 ? -1 : 1);
+	}
+	return 0;
+}
+
+/* (por mezcla: estable) */
+static void mezcla_orden(const orden_t *o, u32 *v, u32 *tmp, u32 n)
+{
+	u32 m = n / 2, i = 0, j, k = 0;
+
+	if (n < 2)
+		return;
+	mezcla_orden(o, v, tmp, m);
+	mezcla_orden(o, v + m, tmp, n - m);
+	j = m;
+	while (i < m && j < n)
+		tmp[k++] = cmp_linea(o, v[j], v[i]) < 0 ? v[j++] : v[i++];
+	while (i < m)
+		tmp[k++] = v[i++];
+	while (j < n)
+		tmp[k++] = v[j++];
+	memcpy(v, tmp, n * sizeof(u32));
+}
+
+/* ORDENAR(matriz; [índice: la columna (o la fila) por la que se ordena, o
+ * varias]; [orden: 1 de menor a mayor, -1 de mayor a menor]; [por_columna]) */
+static void ordenar(ctx *x, ev *a, int n, ev *r)
+{
+	const ev_mat *m, *mi = NULL, *mo = NULL;
+	ev_mat *d;
+	orden_t o;
+	double pc = 0;
+	u32 i, cuantos, ancho, *v, *tmp, *clave;
+	signed char *orden;
+	int e = ev_a_mat(x, &a[0], &m);
+
+	if (e) {
+		ev_err(r, e);
+		return;
+	}
+	if (n >= 4 && !falta(&a[3])) {
+		int b;
+
+		e = ev_a_log(x, &a[3], &b);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		pc = b;
+	}
+	if (n >= 2 && !falta(&a[1]) && (e = ev_a_mat(x, &a[1], &mi)) != 0) {
+		ev_err(r, e);
+		return;
+	}
+	if (n >= 3 && !falta(&a[2]) && (e = ev_a_mat(x, &a[2], &mo)) != 0) {
+		ev_err(r, e);
+		return;
+	}
+	memset(&o, 0, sizeof o);
+	o.x = x;
+	o.m = m;
+	o.por_f = pc == 0;
+	o.nk = mi ? mi->nf * mi->nc : 1;
+	if (mo && mo->nf * mo->nc != 1 && mo->nf * mo->nc != o.nk) {
+		ev_err(r, ER_VALOR);
+		return;
+	}
+	cuantos = o.por_f ? m->nf : m->nc;
+	ancho = o.por_f ? m->nc : m->nf;
+	v = (u32 *)ev_pide(x, cuantos * 2 * sizeof(u32));
+	clave = (u32 *)ev_pide(x, o.nk * sizeof(u32));
+	orden = (signed char *)ev_pide(x, o.nk);
+	if (!v || !clave || !orden) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	tmp = v + cuantos;
+	for (i = 0; i < o.nk; i++) {
+		double ci = 1, oi = 1;
+
+		if (mi && (e = ev_a_num(x, &mi->v[i], &ci)) != 0) {
+			ev_err(r, e);
+			return;
+		}
+		if (mo && (e = ev_a_num(x, &mo->v[mo->nf * mo->nc == 1 ? 0 : i], &oi)) != 0) {
+			ev_err(r, e);
+			return;
+		}
+		ci = so_suelo(ci);
+		if (ci < 1 || ci > ancho || (oi != 1 && oi != -1)) {
+			ev_err(r, ER_VALOR);
+			return;
+		}
+		clave[i] = (u32)ci - 1;
+		orden[i] = (signed char)oi;
+	}
+	o.clave = clave;
+	o.orden = orden;
+	for (i = 0; i < cuantos; i++)
+		v[i] = i;
+	mezcla_orden(&o, v, tmp, cuantos);
+	d = ev_mat_nueva(x, m->nf, m->nc);
+	if (!d) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	for (i = 0; i < cuantos; i++)
+		copia_linea(d, i, m, v[i], o.por_f);
+	da_mat(r, d);
+}
+
+/* UNICOS: lo de un valor para la dispersión (lo que es igual al
+ * compararlo, igual aquí: sin mayúsculas ni tildes) */
+static u32 dispersa_ev(const ev *a, u32 hsh)
+{
+	u32 i;
+
+	hsh = (hsh ^ a->t) * 16777619u;
+	if (a->t == V_NUM || a->t == V_LOG) {
+		double n = a->n == 0 ? 0 : a->n;
+		u8 b[sizeof(double)];
+
+		memcpy(b, &n, sizeof b);
+		for (i = 0; i < sizeof b; i++)
+			hsh = (hsh ^ b[i]) * 16777619u;
+	} else if (a->t == V_TXT) {
+		for (i = 0; i < a->sn;) {
+			u32 c;
+
+			i += (u32)utf8_lee((const u8 *)a->s + i, a->sn - i, &c);
+			hsh = (hsh ^ pliega(c)) * 16777619u;
+		}
+	} else if (a->t == V_ERR)
+		hsh = (hsh ^ a->e) * 16777619u;
+	return hsh;
+}
+
+static int igual_linea(ctx *x, const ev_mat *m, u32 p, u32 q, int por_f)
+{
+	u32 k, ancho = por_f ? m->nc : m->nf;
+
+	for (k = 0; k < ancho; k++) {
+		const ev *a = elem(m, p, k, por_f), *b = elem(m, q, k, por_f);
+
+		if (a->t != b->t)
+			return 0;
+		if (a->t == V_ERR ? a->e != b->e : a->t != V_VACIO && ev_compara(x, a, b) != 0)
+			return 0;
+	}
+	return 1;
+}
+
+/* UNICOS(matriz; [por_columna]; [solo_una_vez]): las filas (o las
+ * columnas) sin repetir, en el orden en que salen; con solo_una_vez, las
+ * que salen una vez nada más */
+static void unicos(ctx *x, ev *a, int n, ev *r)
+{
+	const ev_mat *m;
+	ev_mat *d;
+	u32 i, k, cuantos, ancho, cabe = 16, *tabla, *sig, *grupo, *veces, nuevos = 0;
+	int por_f = 1, una = 0, e = ev_a_mat(x, &a[0], &m);
+
+	if (!e && n >= 2 && !falta(&a[1]) && !(e = ev_a_log(x, &a[1], &por_f)))
+		por_f = !por_f;
+	if (!e && n >= 3 && !falta(&a[2]))
+		e = ev_a_log(x, &a[2], &una);
+	if (e) {
+		ev_err(r, e);
+		return;
+	}
+	cuantos = por_f ? m->nf : m->nc;
+	ancho = por_f ? m->nc : m->nf;
+	while (cabe < cuantos * 2)
+		cabe *= 2;
+	tabla = (u32 *)ev_pide(x, (cabe + cuantos * 3) * sizeof(u32));
+	if (!tabla) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	sig = tabla + cabe;
+	grupo = sig + cuantos;
+	veces = grupo + cuantos;
+	memset(tabla, 0, cabe * sizeof(u32));
+	for (i = 0; i < cuantos; i++) {
+		u32 hsh = 2166136261u, j;
+
+		for (k = 0; k < ancho; k++)
+			hsh = dispersa_ev(elem(m, i, k, por_f), hsh);
+		hsh &= cabe - 1;
+		grupo[i] = i;
+		veces[i] = 0;
+		for (j = tabla[hsh]; j; j = sig[j - 1])
+			if (igual_linea(x, m, j - 1, i, por_f)) {
+				grupo[i] = grupo[j - 1];
+				break;
+			}
+		if (grupo[i] == i) {
+			sig[i] = tabla[hsh];
+			tabla[hsh] = i + 1;
+		}
+		veces[grupo[i]]++;
+	}
+	for (i = 0; i < cuantos; i++)
+		if (grupo[i] == i && (!una || veces[i] == 1))
+			nuevos++;
+	if (!nuevos) {
+		ev_err(r, ER_CALC);
+		return;
+	}
+	d = ev_mat_nueva(x, por_f ? nuevos : m->nf, por_f ? m->nc : nuevos);
+	if (!d) {
+		ev_err(r, ER_NUM);
+		return;
+	}
+	for (i = 0, k = 0; i < cuantos; i++)
+		if (grupo[i] == i && (!una || veces[i] == 1))
+			copia_linea(d, k++, m, i, por_f);
+	da_mat(r, d);
+}
+
 /* ===================================================================== */
 void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 {
@@ -1201,6 +1676,18 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 			for (i = 0; i < n; i++) {
 				if (falta(&a[i]))
 					continue;
+				if (a[i].t == V_MAT) {
+					/* (una matriz: lo que no está vacío, y los números) */
+					u32 j;
+
+					for (j = 0; j < a[i].m->nf * a[i].m->nc; j++) {
+						u8 t = a[i].m->v[j].t;
+
+						cuenta += t == V_NUM;
+						cuenta_a += t != V_VACIO;
+					}
+					continue;
+				}
 				if (a[i].t == V_REF) {
 					lista M;
 
@@ -1799,6 +2286,15 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 	case FN_CONTAR_SI_CONJ:
 		si_conjunto(x, a, n, r, 1);
 		return;
+	case FN_PROMEDIO_SI_CONJ:
+		si_conjunto(x, a, n, r, 2);
+		return;
+	case FN_MAX_SI_CONJ:
+		si_conjunto(x, a, n, r, 3);
+		return;
+	case FN_MIN_SI_CONJ:
+		si_conjunto(x, a, n, r, 4);
+		return;
 	case FN_SUBTOTALES: {
 		double q;
 		int k, sin_oc;
@@ -2021,7 +2517,7 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 			if (v.t != V_ERR)
 				ev_err(r, ER_NA);
 			else {
-				static const int k[ER_N] = { 0, 1, 2, 3, 4, 5, 6, 7, 3 };
+				static const int k[ER_N] = { 0, 1, 2, 3, 4, 5, 6, 7, 3, 9, 14 };
 
 				ev_num(r, k[v.e < ER_N ? v.e : ER_VALOR]);
 			}
@@ -2054,6 +2550,18 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 		return;
 	case FN_BUSCARH:
 		buscarv(x, a, n, r, 1);
+		return;
+	case FN_BUSCARX:
+		buscarx(x, a, n, r);
+		return;
+	case FN_FILTRAR:
+		filtrar(x, a, n, r);
+		return;
+	case FN_ORDENAR:
+		ordenar(x, a, n, r);
+		return;
+	case FN_UNICOS:
+		unicos(x, a, n, r);
 		return;
 	case FN_BUSCAR: {
 		ev que;
@@ -2351,6 +2859,90 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 			buf_pon(&b, s, sn);
 			if (b.n > 32767)
 				break;
+		}
+		ev_txt(x, r, b.d ? (char *)b.d : "", b.n);
+		buf_suelta(&b);
+		return;
+	}
+	case FN_UNIRCADENAS: {
+		/* [Oficina 64] UNIRCADENAS(separador; saltar las vacías; texto1; ...) */
+		bufer b = { 0 };
+		const char *sep;
+		u32 sepn;
+		int salta = 1, e, primero = 1;
+		char sepc[64];
+
+		e = ev_a_txt(x, &a[0], &sep, &sepn);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		if (sepn >= sizeof sepc)
+			sepn = sizeof sepc - 1;
+		memcpy(sepc, sep, sepn);
+		sepc[sepn] = 0;
+		e = ev_a_log(x, &a[1], &salta);
+		if (e) {
+			ev_err(r, e);
+			return;
+		}
+		for (i = 2; i < n; i++) {
+			u32 f, c;
+			hoja *h = a[i].t == V_REF ? lib_hoja_id(x->l, a[i].h) : NULL;
+			rango g = a[i].r;
+
+			if (a[i].t != V_REF) {
+				const char *s;
+				u32 sn;
+
+				e = ev_a_txt(x, &a[i], &s, &sn);
+				if (e) {
+					buf_suelta(&b);
+					ev_err(r, e);
+					return;
+				}
+				if (salta && !sn)
+					continue;
+				if (!primero)
+					buf_pon(&b, sepc, sepn);
+				buf_pon(&b, s, sn);
+				primero = 0;
+				continue;
+			}
+			if (h && g.f1 >= h->lim_f)
+				g.f1 = h->lim_f ? h->lim_f - 1 : 0;
+			if (h && g.c1 >= h->lim_c)
+				g.c1 = (u16)(h->lim_c ? h->lim_c - 1 : 0);
+			if (!h || !h->lim_f)
+				continue;
+			for (f = g.f0; f <= g.f1; f++)
+				for (c = g.c0; c <= g.c1; c++) {
+					ev q, w;
+					const char *s;
+					u32 sn;
+
+					memset(&q, 0, sizeof q);
+					q.t = V_REF;
+					q.h = a[i].h;
+					q.r = cu_rango(f, c, f, c);
+					ev_valor(x, &q, &w);
+					if (w.t == V_VACIO && salta)
+						continue;
+					e = ev_a_txt(x, &w, &s, &sn);
+					if (e) {
+						buf_suelta(&b);
+						ev_err(r, e);
+						return;
+					}
+					if (salta && !sn)
+						continue;
+					if (!primero)
+						buf_pon(&b, sepc, sepn);
+					buf_pon(&b, s, sn);
+					primero = 0;
+					if (b.n > 32767)
+						break;
+				}
 		}
 		ev_txt(x, r, b.d ? (char *)b.d : "", b.n);
 		buf_suelta(&b);

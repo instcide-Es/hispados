@@ -1070,6 +1070,12 @@ static void control(lector *l, const char *w, int hay_n, i32 n)
 	if (iguales(w, "footery")) { l->d->dist_pie = limita(n, 0, 8000); return; }
 	if (iguales(w, "pgnstarts")) { l->d->num_inicio = (u32)limita(n, 0, 99999); return; }
 	if (iguales(w, "titlepg")) { l->d->enc_no_primera = 1; return; }
+#ifdef OFI_HOY
+	/* [Oficina 64] las columnas */
+	if (iguales(w, "cols")) { l->d->columnas = (u8)limita(n, 1, COL_MAX); return; }
+	if (iguales(w, "colsx")) { l->d->col_hueco = limita(n, 0, 2835); return; }
+	if (iguales(w, "linebetcol")) { l->d->col_raya = 1; return; }
+#endif
 	/* ---- la letra ---- */
 	if (iguales(w, "plain")) { letra_por_defecto(e, l->deff); return; }
 	if (iguales(w, "f")) { e->letra = n; return; }
@@ -1859,7 +1865,14 @@ int rtf_escribe(documento *d, bufer *b)
 		buf_fmt(&cuerpo, "\\pgnstarts%u\\pgnrestart", d->num_inicio);
 	if (d->enc_no_primera)
 		buf_txt(&cuerpo, "\\titlepg");
+#ifdef OFI_HOY
+	buf_txt(&cuerpo, "\\sectd");
+	if (doc_columnas(d) > 1)
+		buf_fmt(&cuerpo, "\\cols%d\\colsx%d%s", doc_columnas(d), (int)d->col_hueco, d->col_raya ? "\\linebetcol" : "");
+	buf_txt(&cuerpo, "\n");
+#else
 	buf_txt(&cuerpo, "\\sectd\n");
+#endif
 	if (d->hay_enc && d->enc.n) {
 		buf_txt(&cuerpo, "{\\header ");
 		pon_par(&w, &d->enc.p, 0);

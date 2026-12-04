@@ -12,6 +12,10 @@
 #include "archivo.h"
 #include "maqueta.h"
 #include "letras.h"
+#ifdef OFI_HOY
+#include <stdlib.h>
+#include "sinonimos.h"
+#endif
 #include "texto.h"
 #include "pluma.h"
 #ifdef OFI_HOY
@@ -25,6 +29,9 @@ pluma_t P;
 #define ETIQ_CONTEXTO 0x200
 #define ETIQ_LISTA 0x300		/* + la orden de la lista */
 #define CON_FLECHAS 0x40000000u
+#ifdef OFI_HOY
+#define H_BORRADOR 0x5007		/* [Oficina 64] la vista de borrador (Ver > Borrador) */
+#endif
 
 static const char *const MENUS = "&Archivo|&Edición|&Ver|&Insertar|&Formato|&Herramientas|&Tabla|Ve&ntana|&?";
 
@@ -49,7 +56,11 @@ static const opcion_t m_edicion[] = {
 	{ "Marcador...", O_MARCADOR }, R, { "Vínculos", O_VINCULOS }, { "Objeto", O_OBJETO }, { NULL, 0 }
 };
 static const opcion_t m_ver[] = {
-	{ "Normal (diseño de página)", O_NORMAL }, { "Esquema", O_ESQUEMA }, { "Documento maestro", O_MAESTRO }, R,
+	{ "Normal (diseño de página)", O_NORMAL },
+#ifdef OFI_HOY
+	{ "Borrador (el texto seguido)", H_BORRADOR },
+#endif
+	{ "Esquema", O_ESQUEMA }, { "Documento maestro", O_MAESTRO }, R,
 	{ "Pantalla completa", O_COMPLETA }, R, { "Barras de herramientas", O_BARRAS }, { "Regla", O_REGLA }, R,
 	{ "Encabezado y pie de página...", O_ENC_PIE }, { "Notas al pie", O_NOTAS }, { "Anotaciones", O_ANOTACIONES }, R,
 	{ "Marcas de formato (¶)", O_MARCAS }, { "Zoom...", O_ZOOM }, { NULL, 0 }
@@ -164,6 +175,9 @@ static const u32 resaltes_v[] = { SIN_COLOR, 0xFFF176, 0xC5E1A5, 0x80DEEA, 0xF8B
 #define H_LETRA_MENOS 0x5003
 #define H_PDF 0x5004			/* el PDF al lado del documento, sin preguntar */
 #define H_ORTO 0x5005			/* revisar al escribir, sí o no */
+#define H_INDICE 0x5006			/* poner el índice al día */
+#define H_ECAR 0x5008			/* la lista de los estilos de carácter */
+#define ETIQ_ECAR 0x700			/* (su menú) */
 #define H_MENU 0x5100			/* + el número del menú de siempre */
 #define ETIQ_FUERA 0x500		/* el menú de «»» */
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
@@ -181,6 +195,7 @@ static ui_boton c_documento[] = {
 	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas enteras, como saldrán", "Vista previa"),
 	S,
 	B(O_PREPARAR, UB_BOTON, IC_NADA, "El papel, los márgenes y la orientación", "Página"),
+	B(O_COLUMNAS, UB_BOTON, IC_COLUMNAS, "El texto en 1, 2 o 3 columnas, con o sin raya entre ellas", "Columnas"),
 	B(O_RESUMEN, UB_BOTON, IC_NADA, "El título, el autor y los datos del documento", "Propiedades"),
 	M(0, "Archivo"),
 };
@@ -191,6 +206,7 @@ static ui_boton c_redactar[] = {
 	B(O_BROCHA, UB_CONMUTA, IC_BROCHA, "Copiar formato: elija lo que quiere cambiar", NULL),
 	S,
 	L(O_LISTA_ESTILO, "Estilo del párrafo", 110),
+	L(H_ECAR, "Estilo de carácter de lo elegido (Énfasis, Destacado, Cita en línea, Código...)", 110),
 	L(O_LISTA_FUENTE, "Fuente (las letras TrueType: las DejaVu y las de Documentos/LETRAS)", 136),
 	L(O_LISTA_TAMANO, "Tamaño de la letra (puntos)", 58),
 	S,
@@ -222,6 +238,9 @@ static ui_boton c_anadir[] = {
 	B(O_FECHA, UB_BOTON, IC_NADA, "La fecha y la hora de hoy", "Fecha"),
 	B(O_CAMPO, UB_BOTON, IC_NADA, "El número de página, el total de páginas...", "Campo"),
 	B(O_ENC_PIE, UB_BOTON, IC_NADA, "El encabezado y el pie de cada página", "Encabezado y pie"),
+	B(O_INDICE, UB_BOTON, IC_NUMEROS, "El índice: los títulos de después del cursor con su página", "Índice"),
+	B(H_INDICE, UB_BOTON, IC_RECUPERAR, "Poner el índice al día (también se hace solo al guardar, imprimir y pasar a PDF)", "Actualizar índice"),
+	B(O_NOTA, UB_BOTON, IC_SUPERINDICE, "Una nota al pie aquí (con el cursor detrás de una: cambiar su texto)", "Nota al pie"),
 	B(O_INS_ARCHIVO, UB_BOTON, IC_NADA, "Lo de otro documento, aquí", "Otro documento"),
 	S,
 	M(3, "Insertar"),
@@ -247,6 +266,7 @@ static ui_boton c_revisar[] = {
 	B(H_ORTO, UB_CONMUTA, IC_NADA, "Subrayar las faltas mientras se escribe (encendido: con la raya)", "Al escribir"),
 	B(O_IDIOMA, UB_BOTON, IC_NADA, "El idioma del texto (para el corrector)", "Idioma"),
 	B(O_CONTAR, UB_BOTON, IC_NADA, "Contar las palabras, las letras y los párrafos", "Contar"),
+	B(O_SINONIMOS, UB_BOTON, IC_COMENTARIO, "Palabras que quieren decir lo mismo que la del cursor (Mayús+F7)", "Sinónimos"),
 	S,
 	B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar (Ctrl+B)", "Buscar"),
 	B(O_REEMPLAZAR, UB_BOTON, IC_NADA, "Buscar y cambiar por otra cosa (Ctrl+L)", "Reemplazar"),
@@ -257,6 +277,7 @@ static ui_boton c_revisar[] = {
 static ui_boton c_ver[] = {
 	L(O_LISTA_ZOOM, "Zoom (Ctrl+rueda del ratón)", 92),
 	B(O_PREVIA, UB_CONMUTA, IC_VISTA_PREVIA, "Ver las páginas enteras, como saldrán", "Vista previa"),
+	B(H_BORRADOR, UB_CONMUTA, IC_BORRADOR, "Borrador: el texto seguido, sin los huecos entre las páginas (una raya de trazos donde cambia)", "Borrador"),
 	B(O_MARCAS, UB_CONMUTA, IC_MARCAS, "Ver las marcas de formato (¶)", "Marcas"),
 	B(O_REGLA, UB_CONMUTA, IC_NADA, "La regla, con las sangrías y las tabulaciones", "Regla"),
 	B(O_COMPLETA, UB_CONMUTA, IC_NADA, "Solo el documento (Esc para volver)", "Pantalla completa"),
@@ -357,12 +378,28 @@ static int activa(int o)
 	case O_TABLA: return !en_tabla();
 	case O_FMT_IMAGEN: return ed_imagen_elegida(&P.e) >= 0;
 	case O_ORTOGRAFIA: return pl_orto_hay();
+#ifdef OFI_HOY
+	/* [Oficina 64] los sinónimos (si está /SINONIM.DAT) */
+	case O_SINONIMOS: return sin_hay();
+	case O_INDICE: return 1;
+	case O_COLUMNAS: return 1;
+#endif
 	/* lo que aún no hay */
 	case O_BUSCAR_ARCHIVO: case O_PLANTILLAS: case O_AUTOTEXTO: case O_MARCADOR: case O_VINCULOS: case O_OBJETO:
 	case O_ESQUEMA: case O_MAESTRO: case O_ANOTACIONES: case O_ANOTACION: case O_FORMULARIO: case O_EPIGRAFE:
-	case O_REFERENCIA: case O_INDICE: case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS: case O_COLUMNAS:
+	case O_REFERENCIA:
+#ifndef OFI_HOY
+	case O_INDICE:
+#endif
+	case O_MARCO: case O_INS_OBJETO: case O_BASE_DATOS:
+#ifndef OFI_HOY
+	case O_COLUMNAS:
+#endif
 	case O_CAPITAL: case O_NUM_TITULOS: case O_AUTOFORMATO: case O_GALERIA: case O_FMT_MARCO: case O_DIBUJAR:
-	case O_SINONIMOS: case O_GUIONES: case O_AUTOCORRECCION: case O_COMBINAR: case O_SOBRES: case O_PROTEGER:
+#ifndef OFI_HOY
+	case O_SINONIMOS:
+#endif
+	case O_GUIONES: case O_AUTOCORRECCION: case O_COMBINAR: case O_SOBRES: case O_PROTEGER:
 	case O_REVISIONES: case O_MACROS: case O_PERSONALIZAR: case O_SEL_COLUMNA: case O_AUTOFORMATO_TABLA:
 	case O_TEXTO_A_TABLA: case O_ORDENAR: case O_FORMULA: case O_DIVIDIR_TABLA: case O_ORGANIZAR:
 	case O_DIVIDIR_VENTANA: case O_BUSCAR_AYUDA: case O_INTRODUCCION: case O_EJEMPLOS: case O_SUGERENCIAS:
@@ -391,6 +428,9 @@ static void texto_menu(int m, char *t, u32 cabe, u32 *grises)
 		/* (lo que se enciende y se apaga, con su marca) */
 		if ((o[i].orden == O_MARCAS && P.vi.marcas) || (o[i].orden == O_REGLA && P.ver_regla) || (o[i].orden == O_BARRAS && P.ver_barras) ||
 		    (o[i].orden == O_COMPLETA && P.completa) || (o[i].orden == O_PREVIA && P.vi.previa) ||
+#ifdef OFI_HOY
+		    (o[i].orden == H_BORRADOR && P.vi.borrador) ||
+#endif
 		    (o[i].orden == O_TITULOS && en_tabla() && P.d->tab[P.d->par[P.e.cur.p].p.tabla - 1].cabecera) ||
 		    (o[i].orden == O_CUADRICULA && en_tabla() && P.d->tab[P.d->par[P.e.cur.p].p.tabla - 1].bordes == BORDE_TODOS)) {
 			char y[124];
@@ -607,9 +647,16 @@ static void estado_barras(void)
 			for (i = 0; i < nd; i++)
 				if (d[i].id == H_TEMA)
 					d[i].activo = ui_t->oscuro;
+				else if (d[i].id == H_BORRADOR)
+					d[i].activo = P.vi.borrador;
 				else if (d[i].id == H_ORTO) {
 					d[i].activo = P.orto_al_escribir;
 					d[i].apagado = !pl_orto_hay();
+				} else if (d[i].id == H_ECAR) {
+					/* el estilo de carácter de lo del cursor */
+					fmt_letra f = ed_formato_actual(&P.e);
+
+					copia(d[i].texto, f.ecar && f.ecar <= P.d->n_ecar ? P.d->ecar[f.ecar - 1].nombre : "Carácter", sizeof d[i].texto);
 				}
 		}
 	}
@@ -638,6 +685,23 @@ static void datos_regla(void)
 		regla.inicio = maq_x_col(P.d, p->p.tabla - 1, p->p.col) + P.d->tab[p->p.tabla - 1].margen;
 		regla.fin = regla.inicio + maq_ancho_celda(P.d, p);
 	}
+#ifdef OFI_HOY
+	/* [Oficina 64] en columnas: la regla, la de la columna del cursor */
+	if (doc_columnas(P.d) > 1) {
+		u32 pg, tz;
+		i32 xc = 0;
+
+		if (P.d->n_trz && maq_donde(P.d, P.e.cur.p, p->n_lin ? maq_linea_de(p, P.e.cur.o, 0) : 0, &pg, &tz) == 0)
+			xc = P.d->trz[tz].x;
+		if (!p->p.tabla) {
+			regla.inicio = xc;
+			regla.fin = xc + doc_ancho_col(P.d);
+		} else {
+			regla.inicio += xc;
+			regla.fin += xc;
+		}
+	}
+#endif
 	vista_sitio_pag(&P.vi, P.d->n_pag ? vista_pagina_cursor(&P.vi) : 0, &px, &py);
 	regla.x_pag = px;
 	regla.zoom = P.vi.zoom;
@@ -961,6 +1025,228 @@ void pl_recupera(rec_pendiente *r)
 }
 #endif
 
+#ifdef OFI_HOY
+/* [Oficina 64] el índice (Añadir > Índice): los títulos de los niveles 1 a
+ * 3 (los estilos Título 1, 2 y 3, o lo que traiga nivel de esquema de un
+ * .DOCX o un .ODT), cada uno con su sangría, una tabulación a la derecha con
+ * puntos y su página; delante del párrafo del cursor. Las páginas se miran
+ * después de ponerlo (el índice también ocupa) */
+#define IND_MAX 300
+static pos ind_pos(u32 p, u32 o)
+{
+	pos r;
+
+	r.p = p;
+	r.o = o;
+	return r;
+}
+
+static void pl_indice(void)
+{
+	documento *d = P.d;
+	u32 i, nt = 0, *idx, p0, k, o = 0, cabe = 96 * 1024;
+	u8 *niv;
+	char *txt;
+	i32 ancho = d->pag_an - d->marg_izq - d->marg_der;
+
+	if (P.d->par[P.e.cur.p].p.tabla) {
+		pl_aviso("El índice no se puede poner dentro de una tabla");
+		return;
+	}
+	maq_documento(d);
+	idx = so_pide(IND_MAX * sizeof *idx);
+	niv = so_pide(IND_MAX);
+	txt = so_pide(cabe);
+	if (!idx || !niv || !txt) {
+		so_suelta(idx);
+		so_suelta(niv);
+		so_suelta(txt);
+		return;
+	}
+	for (i = 0; i < d->n_par && nt < IND_MAX; i++) {
+		const parrafo *p = &d->par[i];
+
+		if (p->p.nivel_titulo >= 1 && p->p.nivel_titulo <= 3 && !p->p.tabla && p->n && i >= P.e.cur.p) {
+			idx[nt] = i;
+			niv[nt] = p->p.nivel_titulo;
+			nt++;
+		}
+	}
+	if (!nt) {
+		pl_aviso("El índice sale de los títulos de después del cursor (los estilos Título 1, 2 y 3): no hay ninguno");
+		so_suelta(idx);
+		so_suelta(niv);
+		so_suelta(txt);
+		return;
+	}
+	/* el texto: «Índice» y cada título con su tabulación (la página, luego) */
+	o += (u32)fmt(txt + o, cabe - o, "Índice\n");
+	for (k = 0; k < nt; k++) {
+		const parrafo *p = &d->par[idx[k]];
+
+		for (i = 0; i < p->n && o + 8 < cabe - 16; i++) {
+			u32 c = p->t[i];
+
+			o += (u32)utf8_pon(c < 32 ? ' ' : c, txt + o);
+		}
+		txt[o++] = '\t';
+		txt[o++] = '0';
+		txt[o++] = '\n';
+	}
+	txt[o] = 0;
+	p0 = P.e.cur.p;
+	ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0, 0));
+	ed_pega(&P.e, txt, o);
+	/* el formato: Normal, sin nivel de esquema; el título, en negrita y más grande */
+	{
+		int en = doc_estilo(d, "Normal");
+		fmt_parrafo fp;
+		fmt_letra fl;
+
+		ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0 + nt, 0));
+		if (en >= 0)
+			ed_estilo(&P.e, en);
+		ed_elige(&P.e, ind_pos(p0, 0), ind_pos(p0, d->par[p0].n));
+		memset(&fl, 0, sizeof fl);
+		fl.negrita = 1;
+		fl.tam = 28;
+		ed_formato(&P.e, CF_NEGRITA | CF_TAM, &fl);
+		for (k = 0; k < nt; k++) {
+			u32 q = p0 + 1 + k;
+
+			fp = d->par[q].p;
+			fp.nivel_titulo = 0;
+			fp.n_tabs = 1;
+			fp.tabs[0].pos = ancho;
+			fp.tabs[0].tipo = TAB_DER;
+			fp.tabs[0].relleno = '.';
+			fp.sang_izq = (i32)(niv[k] - 1) * 400;
+			ed_elige(&P.e, ind_pos(q, 0), ind_pos(q, 0));
+			ed_formato_parrafo(&P.e, CP_TABS | CP_SANG_IZQ, &fp);
+			d->par[q].p.nivel_titulo = 0;
+		}
+	}
+	/* las páginas, ya con el índice puesto */
+	maq_documento(d);
+	for (k = 0; k < nt; k++) {
+		u32 q = p0 + 1 + k, pg = 0, trz, t;
+		char num[16];
+		u32 *w, nw;
+
+		if (maq_donde(d, idx[k] + nt + 1, 0, &pg, &trz) < 0)
+			pg = 0;
+		fmt(num, sizeof num, "%u", pg + 1);
+		for (t = d->par[q].n; t > 0 && d->par[q].t[t - 1] != '\t'; t--)
+			;
+		w = u32_de_utf8(num, largo(num), &nw);
+		if (w && t) {
+			ed_elige(&P.e, ind_pos(q, t), ind_pos(q, d->par[q].n));
+			ed_escribe(&P.e, w, nw);
+		}
+		so_suelta(w);
+	}
+	ed_elige(&P.e, ind_pos(p0 + nt + 1, 0), ind_pos(p0 + nt + 1, 0));
+	dice("pluma: índice: %u títulos", nt);
+	pl_aviso("Índice: %u títulos, con su página", nt);
+	so_suelta(idx);
+	so_suelta(niv);
+	so_suelta(txt);
+	pl_cambio();
+}
+#endif
+
+#ifdef OFI_HOY
+/* [Oficina 64] el índice puesto con pl_indice: «Índice» y detrás los
+ * párrafos con una tabulación a la derecha con puntos; su primer párrafo y
+ * el de después; 0 si no hay */
+static int indice_donde(u32 *a, u32 *b)
+{
+	documento *d = P.d;
+	u32 i, j;
+
+	for (i = 0; i + 1 < d->n_par; i++) {
+		const parrafo *p = &d->par[i];
+
+		if (p->n != 6 || p->t[0] != 0xCD || p->t[1] != 'n' || p->t[5] != 'e' || p->p.tabla)
+			continue;
+		for (j = i + 1; j < d->n_par && d->par[j].p.n_tabs == 1 && d->par[j].p.tabs[0].relleno == '.' && d->par[j].p.tabs[0].tipo == TAB_DER; j++)
+			;
+		if (j > i + 1) {
+			*a = i;
+			*b = j;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int indice_donde_hay(void)
+{
+	u32 a, b;
+
+	return indice_donde(&a, &b);
+}
+
+/* ¿dice el índice lo que hay? (los títulos de detrás, sus páginas) */
+static int indice_al_dia(u32 a, u32 b)
+{
+	documento *d = P.d;
+	u32 i, k = a + 1;
+
+	maq_documento(d);
+	for (i = b; i < d->n_par; i++) {
+		const parrafo *p = &d->par[i], *q;
+		u32 pg = 0, trz, t;
+		char num[16];
+
+		if (!(p->p.nivel_titulo >= 1 && p->p.nivel_titulo <= 3 && !p->p.tabla && p->n))
+			continue;
+		if (k >= b)
+			return 0;
+		q = &d->par[k++];
+		if (q->n < p->n + 2)
+			return 0;
+		for (t = 0; t < p->n; t++)
+			if (q->t[t] != (p->t[t] < 32 ? ' ' : p->t[t]))
+				return 0;
+		if (q->t[p->n] != '\t' || maq_donde(d, i, 0, &pg, &trz) < 0)
+			return 0;
+		fmt(num, sizeof num, "%u", pg + 1);
+		for (t = 0; num[t]; t++)
+			if (p->n + 1 + t >= q->n || q->t[p->n + 1 + t] != (u8)num[t])
+				return 0;
+		if (p->n + 1 + t != q->n)
+			return 0;
+	}
+	return k == b;
+}
+
+/* pone el índice al día (Actualizar el índice; y al guardar, al imprimir y
+ * al pasar a PDF): 1 si ha cambiado */
+static int pl_indice_actualiza(int callado)
+{
+	u32 a, b;
+	pos x, y;
+
+	if (!indice_donde(&a, &b))
+		return 0;
+	if (indice_al_dia(a, b)) {
+		if (!callado)
+			pl_aviso("El índice ya está al día");
+		return 0;
+	}
+	x.p = a;
+	x.o = 0;
+	y.p = b;
+	y.o = 0;
+	ed_elige(&P.e, x, y);
+	ed_borra_eleccion(&P.e);
+	pl_indice();
+	dice("pluma: índice al día");
+	return 1;
+}
+#endif
+
 void pl_cambio(void)
 {
 	P.vi.sigue = 1;
@@ -1003,6 +1289,21 @@ static void abre_lista(int orden, int x, int y)
 	char t[1100];
 
 	t[0] = 0;
+#ifdef OFI_HOY
+	if (orden == H_ECAR) {
+		/* [Oficina 64] «Ninguno», los estilos de carácter y «Nuevo...» */
+		u32 i;
+
+		copia(t, "Ninguno (quitarlo)", sizeof t);
+		for (i = 0; i < P.d->n_ecar; i++) {
+			anade(t, "|", sizeof t);
+			anade(t, P.d->ecar[i].nombre, sizeof t);
+		}
+		anade(t, "|-|Nuevo, con la letra de lo elegido...", sizeof t);
+		so_menu(P.v, x, y, t, 0, ETIQ_ECAR);
+		return;
+	}
+#endif
 	if (orden == O_LISTA_ESTILO) {
 		u32 i;
 
@@ -1186,14 +1487,30 @@ void pl_orden(int o)
 		break;
 	case O_GUARDAR:
 	case O_GUARDAR_TODO:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
 		if (!P.ruta[0] || P.formato == FMT_TXT || P.formato == FMT_NADA)
 			dlg_abrir(1, 0);
 		else
 			pl_guarda(P.ruta, P.formato);
 		break;
-	case O_GUARDAR_COMO: dlg_abrir(1, 0); break;
-	case O_EXPORTAR_PDF: dlg_abrir(1, 1); break;
+	case O_GUARDAR_COMO:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
+		dlg_abrir(1, 0);
+		break;
+	case O_EXPORTAR_PDF:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
+		dlg_abrir(1, 1);
+		break;
 	case O_IMPRIMIR:
+#ifdef OFI_HOY
+		pl_indice_actualiza(1);
+#endif
 #ifdef OFI_HISPA64
 		dlg_imprimir();		/* [Hispa-64, etapa 11 a] por IPP o a PDF */
 #else
@@ -1204,6 +1521,9 @@ void pl_orden(int o)
 	case O_PREPARAR: dlg_pagina(); break;
 	case O_PREVIA:
 		P.vi.previa = !P.vi.previa;
+#ifdef OFI_HOY
+		P.vi.borrador = 0;
+#endif
 		if (P.vi.previa) {
 			vista_zoom(&P.vi, (int)((i64)(al_doc - 3 * VISTA_HUECO) * 1500 / P.d->pag_al));
 			pl_aviso("Presentación preliminar: Esc para volver");
@@ -1250,10 +1570,35 @@ void pl_orden(int o)
 	case O_REEMPLAZAR: dlg_buscar(1); break;
 	case O_IR_A: dlg_ir_a(); break;
 	case O_NORMAL:
+#ifdef OFI_HOY
+		if (P.vi.borrador || P.vi.previa) {
+			P.vi.borrador = 0;
+			if (P.vi.previa)
+				vista_zoom(&P.vi, 100);
+			P.vi.previa = 0;
+			P.vi.sigue = 1;
+			pl_aviso("Diseño de página");
+		}
+#endif
 		P.vi.previa = 0;
 		P.completa = 0;
 		P.sucio = 1;
 		break;
+#ifdef OFI_HOY
+	case H_BORRADOR:
+		/* [Oficina 64] el borrador: el texto seguido, sin los huecos entre
+		 * las páginas, el encabezado ni el pie (y con el cursor a la vista) */
+		if (P.vi.previa) {
+			P.vi.previa = 0;
+			vista_zoom(&P.vi, 100);
+		}
+		P.vi.borrador = !P.vi.borrador;
+		P.vi.sigue = 1;
+		pl_aviso(P.vi.borrador ? "Borrador: el texto seguido (una raya de trazos donde cambia de página)" : "Diseño de página");
+		dice("pluma: vista de %s", P.vi.borrador ? "borrador" : "diseño de página");
+		P.sucio = 1;
+		break;
+#endif
 	case O_COMPLETA:
 		P.completa = !P.completa;
 		pl_aviso(P.completa ? "Pantalla completa: Esc para volver" : "");
@@ -1282,10 +1627,27 @@ void pl_orden(int o)
 	case O_CAMPO: dlg_campo(); break;
 	case O_SIMBOLO: dlg_simbolo(); break;
 	case O_NOTA:
+#ifdef OFI_HOY
+	{
+		/* (con el cursor detrás de una nota: su texto; si no, una nueva) */
+		const parrafo *pp = &P.d->par[P.e.cur.p];
+
+		if (P.e.cur.o > 0 && es_nota(pp->t[P.e.cur.o - 1])) {
+			dlg_nota_al_pie((int)(pp->t[P.e.cur.o - 1] - NOTA_0));
+			break;
+		}
+		ed_nota(&P.e);
+		pl_cambio();
+		if (P.e.cur.o > 0 && es_nota(P.d->par[P.e.cur.p].t[P.e.cur.o - 1]))
+			dlg_nota_al_pie((int)(P.d->par[P.e.cur.p].t[P.e.cur.o - 1] - NOTA_0));
+		break;
+	}
+#else
 		ed_nota(&P.e);
 		pl_cambio();
 		pl_aviso("Nota al pie: su texto, en Ver > Notas al pie (aún sin hacer: la nota sale numerada)");
 		break;
+#endif
 	case O_INS_ARCHIVO: dlg_abrir(2, 0); break;
 	case O_IMAGEN: dlg_abrir(3, 0); break;
 	case O_FUENTES: dlg_fuente(); break;
@@ -1299,6 +1661,11 @@ void pl_orden(int o)
 	case O_ORTOGRAFIA: dlg_ortografia(); break;
 	case O_IDIOMA: dlg_idioma(); break;
 	case O_CONTAR: dlg_contar(); break;
+#ifdef OFI_HOY
+	case O_SINONIMOS: dlg_sinonimos(); break;
+	case O_INDICE: pl_indice(); break;
+	case O_COLUMNAS: dlg_columnas(); break;
+#endif
 	case O_OPCIONES: dlg_opciones(); break;
 	case O_TABLA: dlg_tabla(); break;
 	case O_FILA_ARRIBA: ed_fila(&P.e, 0); pl_cambio(); break;
@@ -1446,7 +1813,11 @@ static void tecla(const so_suceso *s)
 		return;
 	case SO_T_F1: pl_orden(O_CONTENIDO); return;
 	case SO_T_F5: pl_orden(O_IR_A); return;
+#ifdef OFI_HOY
+	case SO_T_F7: pl_orden(mayus ? O_SINONIMOS : O_ORTOGRAFIA); return;
+#else
 	case SO_T_F7: pl_orden(O_ORTOGRAFIA); return;
+#endif
 	case SO_T_F10: abre_menu(0); return;
 	case SO_T_F12: pl_orden(O_GUARDAR_COMO); return;
 	case SO_T_IZQUIERDA: mueve(ed_izquierda(e, e->cur, ctrl), mayus); return;
@@ -1996,6 +2367,10 @@ static void orden_hoy(int id, int x, int y)
 		P.todo = 1;
 		break;
 	}
+	case H_INDICE:
+		if (!pl_indice_actualiza(0) && !indice_donde_hay())
+			pl_aviso("No hay índice: Añadir > Índice lo pone");
+		break;
 	case H_ORTO:
 		P.orto_al_escribir = !P.orto_al_escribir;
 		P.vi.faltas = pl_orto_hay() && P.orto_al_escribir ? pl_orto_faltas : NULL;
@@ -2003,6 +2378,7 @@ static void orden_hoy(int id, int x, int y)
 		pl_aviso(P.orto_al_escribir ? "Se subrayan las faltas al escribir" : "Sin subrayar las faltas");
 		break;
 	case H_PDF:
+		pl_indice_actualiza(1);
 		if (!P.ruta[0]) {
 			/* (sin nombre todavía: el cuadro de exportar) */
 			pl_orden(O_EXPORTAR_PDF);
@@ -2328,6 +2704,24 @@ static void menu_elegido(const so_suceso *s)
 		elige_de_lista((int)(et - ETIQ_LISTA), s->opcion);
 		P.sucio = 1;
 	}
+#ifdef OFI_HOY
+	if (et == ETIQ_ECAR && s->opcion >= 0) {
+		int op = s->opcion;
+
+		if (op == 0) {
+			ed_estilo_car(&P.e, -1);
+			pl_aviso("Sin estilo de carácter");
+		} else if ((u32)op <= P.d->n_ecar) {
+			ed_estilo_car(&P.e, op - 1);
+			pl_aviso("Estilo de carácter «%s»", P.d->ecar[op - 1].nombre);
+			dice("pluma: estilo de carácter «%s»", P.d->ecar[op - 1].nombre);
+		} else {
+			dlg_estilo_car_nuevo();
+			return;
+		}
+		pl_cambio();
+	}
+#endif
 }
 
 /* ---- el principio ---- */
@@ -2371,6 +2765,13 @@ static void lee_letras_usuario(void)
 	n += letras_carpeta(r);
 	if (n)
 		dice("pluma: %d letras TrueType del usuario", n);
+#ifdef OFI_HOY
+	{
+		const char *f[LETRAS_MAX];
+
+		dice("pluma: letras: %d de LETRAS.TAR y LETRAS2.TAR (%d familias)", letras_del_sistema(), letras_familias(f, LETRAS_MAX));
+	}
+#endif
 }
 
 int pluma_ventana(const char *archivo)
@@ -2411,6 +2812,29 @@ int pluma_ventana(const char *archivo)
 	P.sucio = 1;
 	dice("pluma: lista (%dx%d)", P.l.an, P.l.al);
 #ifdef OFI_HOY
+	/* (PLUMA --fuentes ARCHIVO o --sinonimos ARCHIVO: con ese cuadro abierto;
+	 * para enseñarlo y para los pantallazos de las pruebas) */
+	if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "fuentes"))
+		dlg_fuente();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "sinonimos"))
+		dlg_sinonimos();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "indice")) {
+		if (!pl_indice_actualiza(0) && !indice_donde_hay())
+			pl_indice();
+	}
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "columnas"))
+		dlg_columnas();
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "borrador"))
+		pl_orden(H_BORRADOR);
+	else if (getenv("OFI_CUADRO") && iguales(getenv("OFI_CUADRO"), "nota")) {
+		/* (una nota al pie al final del primer párrafo) */
+		pos f;
+
+		f.p = 0;
+		f.o = P.d->n_par ? P.d->par[0].n : 0;
+		ed_elige(&P.e, f, f);
+		pl_orden(O_NOTA);
+	}
 	if (ui_hoy()) {
 		static rec_pendiente rp;
 

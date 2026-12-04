@@ -20,6 +20,9 @@ typedef struct {
 	i32 dy, dx;		/* lo desplazado (puntos de pantalla) */
 	int marcas;		/* se ven los ¶ y los espacios */
 	int previa;		/* la vista previa: varias páginas, sin cursor */
+#ifdef OFI_HOY
+	int borrador;		/* [Oficina 64] la vista de borrador: el texto seguido, sin los huecos entre páginas */
+#endif
 	int sigue;		/* hay que llevar lo que se ve hasta el cursor */
 	i32 x_deseada;		/* (arriba y abajo) la x a la que se quiere volver */
 	int foco;		/* la ventana es la activa (el cursor se ve más) */

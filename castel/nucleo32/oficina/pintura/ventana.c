@@ -1281,7 +1281,7 @@ static void abre_lista(int id, int x, int y)
 	case O_L_SELECCION: copia(t, "Selección opaca|Selección transparente (sin el color 2)", sizeof t); break;
 	case O_L_LETRA: {
 		const char *f[32];
-		int n = letras_familias(f, 31), i;
+		int n = letras_familias(f, 31), i;	/* (con las del sistema: unas 20) */
 
 		for (i = 0; i < n; i++) {
 			if (i)
@@ -1909,6 +1909,14 @@ static void lee_letras_usuario(void)
 	letras_carpeta(r);
 	fmt(r, sizeof r, "%c:\\HISPA\\LETRAS", u);
 	letras_carpeta(r);
+#ifdef OFI_HOY
+	{
+		/* [Oficina 64] las letras del sistema, también para el texto */
+		const char *f[LETRAS_MAX];
+
+		dice("pintura: letras: %d de LETRAS.TAR y LETRAS2.TAR (%d familias)", letras_del_sistema(), letras_familias(f, LETRAS_MAX));
+	}
+#endif
 }
 
 static void limpia(void)

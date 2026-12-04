@@ -89,6 +89,11 @@ static int copia_celda(celda *d, const celda *o)
 	d->grado = 0;
 	d->v.s = NULL;
 	d->f = NULL;
+	if (o->marca & CM_MATRIZ) {
+		/* (lo de una matriz que se desborda lo pone su fórmula) */
+		d->v.t = V_VACIO;
+		return 0;
+	}
 	if (o->v.t == V_TXT) {
 		d->v.s = duplica(o->v.s ? o->v.s : "");
 		if (!d->v.s) {

@@ -22,6 +22,19 @@ int op_entrada(libro *l, hoja *h, u32 f, u32 c, const char *t, char *err, u32 ca
 	int e;
 
 	cu_ref_texto(f, c, r);
+	{
+		u32 rf, rc;
+
+		/* [Oficina 64] la celda es de la matriz que se desborda de otra */
+		if (calc_raiz_de(h, f, c, &rf, &rc)) {
+			char q[16];
+
+			cu_ref_texto(rf, rc, q);
+			if (err && cabe)
+				fmt(err, cabe, "%s es de la matriz de %s (se ve, pero es de su fórmula): para cambiarla, cambie %s", r, q, q);
+			return 1;
+		}
+	}
 	fmt(n, sizeof n, "Escribir en %s", r);
 	dh_empieza(l, n);
 	dh_celda(l, h, f, c);
@@ -994,7 +1007,7 @@ int op_mueve(libro *l, hoja *h, rango de, u32 f, u32 c, char *err, u32 cabe)
 		*x = fuera[i];
 		x->marca = 0;
 		if (x->f)
-			x->f->n_nodos = 0, x->f->nodos = NULL;
+			so_suelta(x->f->nodos), x->f->n_nodos = 0, x->f->nodos = NULL;
 		calc_cambia(l, hd, CU_FILA(x->clave), CU_COL(x->clave));
 	}
 	so_suelta(fuera);
@@ -2105,6 +2118,8 @@ hoja *op_hoja_copia(libro *l, u32 i, int pos)
 				break;
 			x = &o->cel[j];
 			copia_celda(y, x);
+			if (x->marca & CM_MATRIZ)
+				val_suelta(&y->v);	/* (la matriz la pone su fórmula) */
 			if (y->f) {
 				for (k = 0; k < y->f->n; k++)
 					if ((y->f->t[k].t == T_REF || y->f->t[k].t == T_RANGO) && y->f->t[k].h == o->id)

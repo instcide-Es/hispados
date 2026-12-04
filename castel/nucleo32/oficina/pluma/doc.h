@@ -45,6 +45,9 @@ typedef struct {
 	u8 versalitas;			/* (se lee y se guarda; se pinta como mayúsculas pequeñas) */
 	u32 color;			/* 0xRRGGBB, o SIN_COLOR (automático) */
 	u32 resalte;			/* 0xRRGGBB, o SIN_COLOR */
+#ifdef OFI_HOY
+	u8 ecar;			/* [Oficina 64] el estilo de carácter (doc->ecar[ecar - 1]), o 0 */
+#endif
 } fmt_letra;
 
 /* las alineaciones */
@@ -154,6 +157,20 @@ typedef struct {
 	u16 siguiente;			/* el de después de Intro */
 	u8 de_serie;			/* los que trae Pluma (no se borran) */
 } estilo;
+#ifdef OFI_HOY
+/* [Oficina 64] los estilos de carácter con nombre («Énfasis», «Destacado»,
+ * «Cita en línea», «Código»...): lo que cambian de la letra (con los CF_ de
+ * editar.h en «mascara») y sus valores. Una letra lleva el suyo en
+ * fmt_letra.ecar (y lo que dice el estilo, ya puesto en su formato) */
+#define ECAR_MAX 64
+typedef struct {
+	char nombre[40];
+	char id[40];			/* el de Word (w:styleId); vacío: se hace del nombre */
+	u16 mascara;
+	fmt_letra letra;
+	u8 de_serie;
+} estilo_car;
+#endif
 enum { EST_NORMAL, EST_TITULO, EST_T1, EST_T2, EST_T3, EST_SUBTITULO, EST_CITA, EST_LISTA, EST_ENC, EST_PIE,
        EST_NOTA, EST_SIN_ESPACIO, EST_N };
 
@@ -164,11 +181,24 @@ typedef struct {
 	i32 y;				/* dónde empieza (desde arriba de la zona del texto) */
 	u32 fila_fin;			/* (fila de tabla) el párrafo de después de la fila */
 	i32 alto_fila;			/* (fila de tabla) lo alto de la fila */
+#ifdef OFI_HOY
+	i32 x;				/* [Oficina 64] dónde empieza su columna (desde el margen izquierdo) */
+#endif
 } trozo;
+#ifdef OFI_HOY
+#define TROZO_X(t) ((t)->x)
+#else
+#define TROZO_X(t) 0
+#endif
 typedef struct {
 	u32 t0, n_t;			/* sus trozos (doc->trz[t0 .. t0+n_t)) */
 	u32 nota0, n_notas;		/* las notas al pie que van en ella */
 	i32 alto_notas;
+#ifdef OFI_HOY
+	/* [Oficina 64] (la vista de borrador) lo que ocupa su texto, y dónde
+	 * empieza con el de las de antes seguido */
+	i32 usado, y_seguido;
+#endif
 } pagina;
 
 typedef struct documento {
@@ -184,6 +214,10 @@ typedef struct documento {
 	u32 n_img, cabe_img;
 	parrafo *notas;			/* las notas al pie (un párrafo cada una) */
 	u32 n_notas, cabe_notas;
+#ifdef OFI_HOY
+	estilo_car *ecar;		/* [Oficina 64] los estilos de carácter */
+	u32 n_ecar, cabe_ecar;
+#endif
 	/* la página */
 	i32 pag_an, pag_al;
 	i32 marg_izq, marg_der, marg_sup, marg_inf;
@@ -192,11 +226,22 @@ typedef struct documento {
 	u8 hay_enc, hay_pie;
 	u8 enc_no_primera;		/* sin encabezado ni pie en la primera página */
 	u32 num_inicio;			/* el número de la primera página */
+#ifdef OFI_HOY
+	/* [Oficina 64] las columnas (de todo el documento): 1, 2 o 3 iguales,
+	 * con su hueco entre ellas y, si se quiere, una raya en medio */
+	u8 columnas;
+	u8 col_raya;
+	i32 col_hueco;
+#endif
 	/* lo de los resúmenes */
 	char titulo[120], autor[80], asunto[120];
 	/* lo maquetado */
 	pagina *pag;
 	u32 n_pag, cabe_pag;
+	/* [Oficina 64] las notas al pie por orden de aparición (cada página, las
+	 * suyas: pag.nota0 .. nota0 + n_notas) */
+	u32 *orden_notas;
+	u32 n_orden, cabe_orden;
 	trozo *trz;
 	u32 n_trz, cabe_trz;
 	u32 version;			/* cambia con cada cambio */
@@ -218,6 +263,15 @@ int doc_estilo(const documento *d, const char *nombre);
 int doc_nuevo_estilo(documento *d, const estilo *e);
 /* el formato de letra del estilo (para escribir en un párrafo vacío) */
 u16 doc_fmt_estilo(documento *d, int estilo);
+#ifdef OFI_HOY
+/* [Oficina 64] los estilos de carácter: los de serie, uno por su nombre (sin
+ * mirar mayúsculas; -1 si no está), uno nuevo (su número o -1) y lo que
+ * pone en una letra (lo que dice, encima de f; con ecar) */
+void doc_estilos_car_de_serie(documento *d);
+int doc_estilo_car(const documento *d, const char *nombre);
+int doc_nuevo_estilo_car(documento *d, const estilo_car *e);
+void doc_pon_estilo_car(const documento *d, int k, fmt_letra *f);
+#endif
 
 /* ---- los párrafos ---- */
 parrafo *doc_inserta_parrafos(documento *d, u32 en, u32 cuantos);	/* vacíos */
@@ -247,6 +301,17 @@ int doc_nueva_nota(documento *d);
 /* ---- lo que miden las cosas ---- */
 i32 doc_ancho_texto(const documento *d);	/* entre márgenes */
 i32 doc_alto_texto(const documento *d);
+#ifdef OFI_HOY
+#define COL_MAX 3
+#define COL_HUECO 709			/* 1,25 cm, el de Word y LibreOffice */
+/* [Oficina 64] cuántas columnas (1-3), lo ancho de cada una y dónde empieza
+ * la c (desde el margen izquierdo) */
+int doc_columnas(const documento *d);
+i32 doc_ancho_col(const documento *d);
+i32 doc_x_col(const documento *d, int c);
+#else
+#define doc_ancho_col(d) doc_ancho_texto(d)
+#endif
 
 /* ---- los textos de los números de una lista («1.», «a)», «iv.») ---- */
 void doc_numero_lista(int tipo, u32 n, char *t, int nivel);

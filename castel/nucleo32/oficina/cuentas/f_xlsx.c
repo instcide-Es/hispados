@@ -8,8 +8,11 @@
  * nombres definidos (y el área de impresión), el autofiltro, los
  * comentarios (con su dibujo VML, para que Excel los enseñe), el formato
  * condicional sencillo (cellIs y containsText con su dxf) y la página.
- * Lo que se pierde: los gráficos (aún no se escriben ni se leen en .XLSX),
- * el símbolo del formato condicional (no lo hay en .XLSX), los criterios
+ * [Oficina 64] Los gráficos (xl/charts/chartN.xml con c:barChart,
+ * c:lineChart, c:areaChart, c:pieChart, c:scatterChart y el combinado, con
+ * el dibujo de cada hoja en xl/drawings/drawingN.xml), y las matrices que se
+ * desbordan (cm="1" y xl/metadata.xml), como Excel 365.
+ * Lo que se pierde: el símbolo del formato condicional (no lo hay en .XLSX), los criterios
  * del autofiltro (solo su rango) y los estilos de las filas y columnas de
  * más de lo que diga cada celda.
  * Los anchos: los «caracteres» de Excel se pasan a puntos de Cuentas con la
@@ -19,9 +22,11 @@
 #include <string.h>
 #include "archivo.h"
 #include "formula.h"
+#include "calculo.h"
 #include "numeros.h"
 #include "zip.h"
 #include "xml.h"
+#include "grafico.h"
 
 #define MAX_HOJAS_X 255
 
@@ -313,6 +318,614 @@ static char *sin_comillas_de_mas(const char *s)
 	return (char *)b.d;
 }
 
+/* ===================================================================== */
+/*  [Oficina 64] Los gráficos (xl/charts/chartN.xml, con su dibujo en     */
+/*  xl/drawings/drawingN.xml: como los guarda Excel)                      */
+/* ===================================================================== */
+#define EMU_PX 9525		/* (los EMU de un punto a 100%: 96 por pulgada) */
+
+/* «'Hoja 1'!$A$1:$B$5» */
+static void pon_ref_hoja(bufer *b, libro *l, u16 hid, rango r)
+{
+	hoja *h = lib_hoja_id(l, hid);
+	const char *p = h ? h->nombre : "Hoja1";
+	char t[16];
+
+	buf_txt(b, "'");
+	for (; *p; p++) {
+		if (*p == '\'')
+			buf_txt(b, "''");
+		else
+			buf_xml(b, p, 1);
+	}
+	buf_txt(b, "'!");
+	cu_col_texto(r.c0, t);
+	buf_fmt(b, "$%s$%u", t, r.f0 + 1);
+	if (r.f0 != r.f1 || r.c0 != r.c1) {
+		cu_col_texto(r.c1, t);
+		buf_fmt(b, ":$%s$%u", t, r.f1 + 1);
+	}
+}
+
+/* las celdas de r una a una (por filas: r es una fila o una columna) */
+static u32 celdas_de(rango r)
+{
+	return (r.f1 - r.f0 + 1) * ((u32)r.c1 - r.c0 + 1);
+}
+
+static void celda_n(rango r, u32 k, u32 *f, u32 *c)
+{
+	u32 an = (u32)r.c1 - r.c0 + 1;
+
+	*f = r.f0 + k / an;
+	*c = r.c0 + k % an;
+}
+
+/* <c:strRef> o <c:numRef> con su caché (lo que se ve: Excel y LibreOffice
+ * lo enseñan sin calcular) */
+static void pon_datos(bufer *b, libro *l, u16 hid, rango r, int num)
+{
+	hoja *h = lib_hoja_id(l, hid);
+	u32 n = celdas_de(r), k;
+
+	buf_txt(b, num ? "<c:numRef><c:f>" : "<c:strRef><c:f>");
+	pon_ref_hoja(b, l, hid, r);
+	buf_fmt(b, num ? "</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"%u\"/>" : "</c:f><c:strCache><c:ptCount val=\"%u\"/>", n);
+	for (k = 0; h && k < n && k < 4096; k++) {
+		u32 f, c;
+		const celda *x;
+		char t[400];
+
+		celda_n(r, k, &f, &c);
+		x = hj_celda(h, f, c);
+		if (!x || x->v.t == V_VACIO)
+			continue;
+		if (num) {
+			if (x->v.t != V_NUM)
+				continue;
+			num_a_texto_c(x->v.n, t, sizeof t);
+		} else
+			lib_texto_visible(l, x, t, sizeof t, NULL);
+		buf_fmt(b, "<c:pt idx=\"%u\"><c:v>", k);
+		buf_xml(b, t, largo(t));
+		buf_txt(b, "</c:v></c:pt>");
+	}
+	buf_txt(b, num ? "</c:numCache></c:numRef>" : "</c:strCache></c:strRef>");
+}
+
+static void pon_rico(bufer *b, const char *t, int negrita)
+{
+	buf_txt(b, "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr");
+	buf_txt(b, negrita ? " b=\"1\"/>" : " b=\"0\"/>");
+	buf_txt(b, "</a:pPr><a:r><a:t>");
+	buf_xml(b, t, largo(t));
+	buf_txt(b, "</a:t></a:r></a:p></c:rich></c:tx>");
+}
+
+static void pon_titulo(bufer *b, const char *t, int negrita)
+{
+	buf_txt(b, "<c:title>");
+	pon_rico(b, t, negrita);
+	buf_txt(b, "<c:overlay val=\"0\"/></c:title>");
+}
+
+/* el relleno de una serie: su color y su trama (Carlos es daltónico: en
+ * Excel también se distinguen sin el color) */
+static void pon_relleno(bufer *b, int i)
+{
+	static const char *const prst[] = { NULL, "wdUpDiag", "narHorz", "smGrid", "wdDnDiag", "narVert", "pct25", "trellis" };
+	const char *p = prst[(i % 8 + 8) % 8];
+
+	if (!p)
+		buf_fmt(b, "<a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill>", gr_color_serie(i));
+	else
+		buf_fmt(b, "<a:pattFill prst=\"%s\"><a:fgClr><a:srgbClr val=\"1E2633\"/></a:fgClr><a:bgClr><a:srgbClr val=\"%06X\"/></a:bgClr></a:pattFill>", p,
+			gr_color_serie(i));
+	buf_txt(b, "<a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"1B2430\"/></a:solidFill></a:ln>");
+}
+
+/* la raya de una serie de líneas (con sus trazos) y su marcador */
+static void pon_raya(bufer *b, int i, int con_raya)
+{
+	static const char *const dash[] = { "solid", "sysDot", "dash", "dashDot" };
+	static const char *const sim[] = { "none", "square", "circle", "triangle", "diamond", "x", "plus", "star", "triangle" };
+	int mk = gr_marcador_serie(i);
+
+	buf_txt(b, "<c:spPr>");
+	if (con_raya)
+		buf_fmt(b, "<a:ln w=\"28575\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:prstDash val=\"%s\"/></a:ln>",
+			gr_color_serie(i), dash[i % 4]);
+	else
+		buf_txt(b, "<a:ln w=\"28575\"><a:noFill/></a:ln>");
+	buf_fmt(b, "</c:spPr><c:marker><c:symbol val=\"%s\"/><c:size val=\"7\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill>"
+		   "<a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"1B2430\"/></a:solidFill></a:ln></c:spPr></c:marker>",
+		sim[mk >= 0 && mk < 9 ? mk : 1], gr_color_serie(i));
+}
+
+static void pon_serie(bufer *b, libro *l, const gr_partes *p, int i, int clase, int idx)
+{
+	buf_fmt(b, "<c:ser><c:idx val=\"%d\"/><c:order val=\"%d\"/>", idx, idx);
+	if (p->con_nombres) {
+		buf_txt(b, "<c:tx>");
+		pon_datos(b, l, p->hoja, p->nombre[i], 0);
+		buf_txt(b, "</c:tx>");
+	}
+	if (clase == GR_LINEAS || clase == GR_DISPERSION)
+		pon_raya(b, idx, clase == GR_LINEAS);
+	else if (clase == GR_SECTORES) {
+		u32 j, n = celdas_de(p->val[i]);
+
+		buf_txt(b, "<c:spPr><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr>");
+		/* (cada porción con su color y su trama) */
+		for (j = 0; j < n && j < 255; j++) {
+			buf_fmt(b, "<c:dPt><c:idx val=\"%u\"/><c:bubble3D val=\"0\"/><c:spPr>", j);
+			pon_relleno(b, (int)j);
+			buf_txt(b, "</c:spPr></c:dPt>");
+		}
+	} else {
+		buf_txt(b, "<c:spPr>");
+		pon_relleno(b, idx);
+		buf_txt(b, "</c:spPr>");
+		if (clase == GR_COLUMNAS)
+			buf_txt(b, "<c:invertIfNegative val=\"0\"/>");
+	}
+	if (clase == GR_DISPERSION) {
+		if (p->con_cat) {
+			buf_txt(b, "<c:xVal>");
+			pon_datos(b, l, p->hoja, p->cat, 1);
+			buf_txt(b, "</c:xVal>");
+		}
+		buf_txt(b, "<c:yVal>");
+		pon_datos(b, l, p->hoja, p->val[i], 1);
+		buf_txt(b, "</c:yVal><c:smooth val=\"0\"/></c:ser>");
+		return;
+	}
+	if (p->con_cat) {
+		buf_txt(b, "<c:cat>");
+		pon_datos(b, l, p->hoja, p->cat, 0);
+		buf_txt(b, "</c:cat>");
+	}
+	buf_txt(b, "<c:val>");
+	pon_datos(b, l, p->hoja, p->val[i], 1);
+	buf_txt(b, "</c:val>");
+	if (clase == GR_LINEAS)
+		buf_txt(b, "<c:smooth val=\"0\"/>");
+	buf_txt(b, "</c:ser>");
+}
+
+static void pon_eje(bufer *b, int cat, u32 id, u32 cruza, const char *pos, int rejilla, int borrado, const char *titulo, int al_maximo)
+{
+	buf_fmt(b, cat ? "<c:catAx>" : "<c:valAx>");
+	buf_fmt(b, "<c:axId val=\"%u\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"%d\"/><c:axPos val=\"%s\"/>", id, borrado,
+		pos);
+	if (rejilla)
+		buf_txt(b, "<c:majorGridlines/>");
+	if (titulo && titulo[0])
+		pon_titulo(b, titulo, 1);
+	buf_txt(b, "<c:numFmt formatCode=\"General\" sourceLinked=\"1\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/>"
+		   "<c:tickLblPos val=\"nextTo\"/>");
+	buf_fmt(b, "<c:crossAx val=\"%u\"/><c:crosses val=\"%s\"/>", cruza, al_maximo ? "max" : "autoZero");
+	if (cat)
+		buf_txt(b, "<c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>");
+	else
+		buf_txt(b, "<c:crossBetween val=\"between\"/></c:valAx>");
+}
+
+static void escribe_grafico(libro *l, const grafico *g, bufer *b)
+{
+	gr_partes p;
+	int i, nlin = 0, ncol;
+
+	gr_reparte(l, g, &p);
+	if (g->tipo == GR_COMBINADO) {
+		nlin = g->lineas ? g->lineas : 1;
+		if (nlin >= p.ns)
+			nlin = p.ns > 1 ? p.ns - 1 : 0;
+	}
+	ncol = p.ns - nlin;
+	buf_txt(b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+		   "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" "
+		   "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" "
+		   "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+		   "<c:roundedCorners val=\"0\"/><c:chart>");
+	if (g->titulo[0])
+		pon_titulo(b, g->titulo, 1);
+	buf_txt(b, g->titulo[0] ? "<c:autoTitleDeleted val=\"0\"/>" : "<c:autoTitleDeleted val=\"1\"/>");
+	buf_txt(b, "<c:plotArea><c:layout/>");
+	switch (g->tipo) {
+	case GR_SECTORES:
+		buf_txt(b, "<c:pieChart><c:varyColors val=\"1\"/>");
+		if (p.ns)
+			pon_serie(b, l, &p, 0, GR_SECTORES, 0);
+		buf_txt(b, "<c:firstSliceAng val=\"0\"/></c:pieChart>");
+		break;
+	case GR_DISPERSION:
+		buf_txt(b, "<c:scatterChart><c:scatterStyle val=\"lineMarker\"/><c:varyColors val=\"0\"/>");
+		for (i = 0; i < p.ns; i++)
+			pon_serie(b, l, &p, i, GR_DISPERSION, i);
+		buf_txt(b, "<c:axId val=\"500100\"/><c:axId val=\"500200\"/></c:scatterChart>");
+		pon_eje(b, 0, 500100, 500200, "b", 0, 0, g->eje_x, 0);
+		pon_eje(b, 0, 500200, 500100, "l", g->rejilla, 0, g->eje_y, 0);
+		break;
+	case GR_LINEAS:
+	case GR_AREAS:
+		buf_txt(b, g->tipo == GR_LINEAS ? "<c:lineChart><c:grouping val=\"standard\"/>" : "<c:areaChart><c:grouping val=\"standard\"/>");
+		buf_txt(b, "<c:varyColors val=\"0\"/>");
+		for (i = 0; i < p.ns; i++)
+			pon_serie(b, l, &p, i, g->tipo, i);
+		if (g->tipo == GR_LINEAS)
+			buf_txt(b, "<c:marker val=\"1\"/>");
+		buf_txt(b, "<c:axId val=\"500100\"/><c:axId val=\"500200\"/>");
+		buf_txt(b, g->tipo == GR_LINEAS ? "</c:lineChart>" : "</c:areaChart>");
+		pon_eje(b, 1, 500100, 500200, "b", 0, 0, g->eje_x, 0);
+		pon_eje(b, 0, 500200, 500100, "l", g->rejilla, 0, g->eje_y, 0);
+		break;
+	default: {
+		/* columnas, barras y el combinado (las columnas; y la línea, encima) */
+		int barras = g->tipo == GR_BARRAS, eje2 = g->tipo == GR_COMBINADO && g->eje2 && nlin;
+
+		buf_fmt(b, "<c:barChart><c:barDir val=\"%s\"/><c:grouping val=\"%s\"/><c:varyColors val=\"0\"/>", barras ? "bar" : "col",
+			g->apiladas ? "stacked" : "clustered");
+		for (i = 0; i < ncol; i++)
+			pon_serie(b, l, &p, i, GR_COLUMNAS, i);
+		buf_fmt(b, "<c:gapWidth val=\"150\"/>%s<c:axId val=\"500100\"/><c:axId val=\"500200\"/></c:barChart>",
+			g->apiladas ? "<c:overlap val=\"100\"/>" : "");
+		if (nlin) {
+			buf_txt(b, "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>");
+			for (i = ncol; i < p.ns; i++)
+				pon_serie(b, l, &p, i, GR_LINEAS, i);
+			buf_fmt(b, "<c:marker val=\"1\"/><c:axId val=\"%u\"/><c:axId val=\"%u\"/></c:lineChart>", eje2 ? 500300 : 500100,
+				eje2 ? 500400 : 500200);
+		}
+		pon_eje(b, 1, 500100, 500200, barras ? "l" : "b", 0, 0, g->eje_x, 0);
+		pon_eje(b, 0, 500200, 500100, barras ? "b" : "l", g->rejilla, 0, g->eje_y, 0);
+		if (eje2) {
+			/* el eje de la derecha: el de las categorías, escondido */
+			pon_eje(b, 1, 500300, 500400, "b", 0, 1, NULL, 0);
+			pon_eje(b, 0, 500400, 500300, "r", 0, 0, NULL, 1);
+		}
+	}
+	}
+	buf_txt(b, "</c:plotArea>");
+	if (g->leyenda != LY_NADA)
+		buf_fmt(b, "<c:legend><c:legendPos val=\"%s\"/><c:overlay val=\"0\"/></c:legend>", g->leyenda == LY_ABAJO ? "b" : "r");
+	buf_txt(b, "<c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart>"
+		   "<c:spPr><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"8794A6\"/></a:solidFill></a:ln></c:spPr>"
+		   "</c:chartSpace>");
+}
+
+/* de (columna, fila) y lo apartado a lo que mide: la esquina de abajo */
+static void esquina(hoja *h, u32 c, u32 f, i32 x, i32 y, u32 *c1, u32 *f1, i32 *x1, i32 *y1)
+{
+	while (x < 0 && c > 0)
+		x += (i32)hj_ancho(h, --c);
+	while (y < 0 && f > 0)
+		y += (i32)hj_alto(h, --f);
+	while (c + 1 < CU_COLS && x >= (i32)hj_ancho(h, c))
+		x -= (i32)hj_ancho(h, c++);
+	while (f + 1 < CU_FILAS && y >= (i32)hj_alto(h, f))
+		y -= (i32)hj_alto(h, f++);
+	*c1 = c;
+	*f1 = f;
+	*x1 = x < 0 ? 0 : x;
+	*y1 = y < 0 ? 0 : y;
+}
+
+/* xl/drawings/drawingN.xml: dónde va cada gráfico de la hoja (rIdK: el K-ésimo) */
+static void escribe_dibujo(hoja *h, bufer *b)
+{
+	u32 i;
+
+	buf_txt(b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+		   "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" "
+		   "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
+	for (i = 0; i < h->n_gr; i++) {
+		const grafico *g = &h->gr[i];
+		u32 c0, f0, c1, f1;
+		i32 x0, y0, x1, y1;
+
+		esquina(h, g->c, g->f, g->dx, g->dy, &c0, &f0, &x0, &y0);
+		esquina(h, g->c, g->f, g->dx + g->an, g->dy + g->al, &c1, &f1, &x1, &y1);
+		buf_fmt(b, "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>%u</xdr:col><xdr:colOff>%ld</xdr:colOff><xdr:row>%u</xdr:row>"
+			   "<xdr:rowOff>%ld</xdr:rowOff></xdr:from><xdr:to><xdr:col>%u</xdr:col><xdr:colOff>%ld</xdr:colOff><xdr:row>%u</xdr:row>"
+			   "<xdr:rowOff>%ld</xdr:rowOff></xdr:to>",
+			c0, (long)x0 * EMU_PX, f0, (long)y0 * EMU_PX, c1, (long)x1 * EMU_PX, f1, (long)y1 * EMU_PX);
+		buf_fmt(b, "<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"%u\" name=\"Gráfico %u\"/><xdr:cNvGraphicFramePr/>"
+			   "</xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm><a:graphic>"
+			   "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">"
+			   "<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" "
+			   "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId%u\"/>"
+			   "</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>",
+			i + 2, i + 1, i + 1);
+	}
+	buf_txt(b, "</xdr:wsDr>");
+}
+
+/* ---- leerlos ---- */
+/* «'Hoja 1'!$A$1:$B$5» (o sin hoja: la de h) */
+static int lee_ref_hoja(libro *l, hoja *h, const char *s, u16 *hid, rango *r)
+{
+	const char *ex = NULL, *p, *fin;
+	char nom[200], rr[64];
+	u32 k = 0;
+
+	for (p = s; *p; p++)
+		if (*p == '!')
+			ex = p;
+	*hid = h->id;
+	if (ex) {
+		hoja *hd;
+
+		p = s;
+		if (*p == '\'') {
+			p++;
+			while (p < ex && k + 1 < sizeof nom) {
+				if (*p == '\'' && p[1] == '\'')
+					p++;
+				else if (*p == '\'')
+					break;
+				nom[k++] = *p++;
+			}
+		} else
+			while (p < ex && k + 1 < sizeof nom)
+				nom[k++] = *p++;
+		nom[k] = 0;
+		hd = lib_hoja_nombre(l, nom, k);
+		if (!hd)
+			return 0;
+		*hid = hd->id;
+		s = ex + 1;
+	}
+	for (k = 0; *s && k + 1 < sizeof rr; s++)
+		if (*s != '$')
+			rr[k++] = *s;
+	rr[k] = 0;
+	return cu_lee_rango(rr, r, &fin) && !*fin;
+}
+
+static int lee_f(libro *l, hoja *h, const xml_nodo *n, u16 *hid, rango *r)
+{
+	xml_nodo *f = xml_camino(n, "numRef/f");
+	bufer b = { 0 };
+	int ok;
+
+	if (!f)
+		f = xml_camino(n, "strRef/f");
+	if (!f)
+		return 0;
+	xml_texto(f, &b);
+	buf_c(&b, 0);
+	ok = b.d && lee_ref_hoja(l, h, (char *)b.d, hid, r);
+	buf_suelta(&b);
+	return ok;
+}
+
+static void texto_rico(const xml_nodo *t, char *d, u32 cabe)
+{
+	bufer b = { 0 };
+	const xml_nodo *p;
+
+	d[0] = 0;
+	/* (los párrafos de c:rich, cada uno con sus a:t) */
+	for (p = xml_camino(t, "tx/rich/p"); p; p = xml_sig(p, "p")) {
+		const xml_nodo *r;
+
+		if (b.n)
+			buf_c(&b, ' ');
+		for (r = xml_primero(p); r; r = xml_sig(r, NULL))
+			if (xml_es(r, "r"))
+				xml_texto(xml_hijo(r, "t"), &b);
+	}
+	buf_c(&b, 0);
+	if (b.d)
+		copia(d, (char *)b.d, cabe);
+	buf_suelta(&b);
+}
+
+/* lo de un c:chart a g (0 si no se entiende) */
+static int lee_grafico(libro *l, hoja *h, xml_nodo *raiz, grafico *g)
+{
+	xml_nodo *ch = xml_hijo(raiz, "chart"), *pa = ch ? xml_hijo(ch, "plotArea") : NULL, *k, *s;
+	gr_partes p;
+	int barras = 0, lineas = 0, tipo = -1, nlin = 0;
+	const char *ax_lin = NULL, *ax_bar = NULL;
+
+	if (!pa)
+		return 0;
+	memset(&p, 0, sizeof p);
+	p.hoja = h->id;
+	for (k = xml_primero(pa); k; k = xml_sig(k, NULL)) {
+		const char *nm = xml_local(k->nombre);
+		int clase = -1;
+
+		if (iguales(nm, "barChart") || iguales(nm, "bar3DChart")) {
+			xml_nodo *d = xml_hijo(k, "barDir"), *gp = xml_hijo(k, "grouping");
+
+			clase = d && xml_atr(d, "val") && iguales(xml_atr(d, "val"), "bar") ? GR_BARRAS : GR_COLUMNAS;
+			if (gp && xml_atr(gp, "val") && (iguales(xml_atr(gp, "val"), "stacked") || iguales(xml_atr(gp, "val"), "percentStacked")))
+				g->apiladas = 1;
+			barras = 1;
+			if (xml_hijo(k, "axId"))
+				ax_bar = xml_atr(xml_hijo(k, "axId"), "val");
+		} else if (iguales(nm, "lineChart") || iguales(nm, "line3DChart")) {
+			clase = GR_LINEAS;
+			lineas = 1;
+			if (xml_hijo(k, "axId"))
+				ax_lin = xml_atr(xml_hijo(k, "axId"), "val");
+		} else if (iguales(nm, "areaChart") || iguales(nm, "area3DChart"))
+			clase = GR_AREAS;
+		else if (iguales(nm, "pieChart") || iguales(nm, "pie3DChart") || iguales(nm, "doughnutChart"))
+			clase = GR_SECTORES;
+		else if (iguales(nm, "scatterChart") || iguales(nm, "bubbleChart"))
+			clase = GR_DISPERSION;
+		if (clase < 0)
+			continue;
+		if (tipo < 0 || (tipo == GR_LINEAS && (clase == GR_COLUMNAS || clase == GR_BARRAS)))
+			tipo = clase;
+		for (s = xml_hijo(k, "ser"); s && p.ns < GR_MAX_SERIES; s = xml_sig(s, "ser")) {
+			xml_nodo *tx = xml_hijo(s, "tx"), *cat = xml_hijo(s, "cat"), *v = xml_hijo(s, "val");
+			u16 hid;
+
+			if (clase == GR_DISPERSION) {
+				cat = xml_hijo(s, "xVal");
+				v = xml_hijo(s, "yVal");
+			}
+			if (!v || !lee_f(l, h, v, &hid, &p.val[p.ns]))
+				continue;
+			p.hoja = hid;
+			if (tx && lee_f(l, h, tx, &hid, &p.nombre[p.ns]))
+				p.con_nombres = 1;
+			if (cat && !p.con_cat && lee_f(l, h, cat, &hid, &p.cat))
+				p.con_cat = 1;
+			if (clase == GR_LINEAS)
+				nlin++;
+			p.ns++;
+		}
+	}
+	if (tipo < 0 || p.ns < 1)
+		return 0;
+	gr_junta(g, &p);
+	g->tipo = (u8)tipo;
+	if (barras && lineas && tipo == GR_COLUMNAS) {
+		/* columnas y líneas: el combinado; si la línea va con otros ejes, el de la derecha */
+		g->tipo = GR_COMBINADO;
+		g->lineas = (u8)(nlin > 1 ? nlin : 0);
+		g->eje2 = (u8)(ax_lin && ax_bar && !iguales(ax_lin, ax_bar));
+	}
+	if (g->tipo != GR_COLUMNAS && g->tipo != GR_BARRAS && g->tipo != GR_COMBINADO)
+		g->apiladas = 0;
+	/* el título, los de los ejes, la leyenda y las rayas guía */
+	if (xml_hijo(ch, "title"))
+		texto_rico(xml_hijo(ch, "title"), g->titulo, sizeof g->titulo);
+	g->eje_x[0] = g->eje_y[0] = 0;
+	g->rejilla = 0;
+	for (k = xml_primero(pa); k; k = xml_sig(k, NULL)) {
+		xml_nodo *pos = xml_hijo(k, "axPos"), *t = xml_hijo(k, "title");
+		const char *ps = pos ? xml_atr(pos, "val") : NULL;
+
+		if (!xml_es(k, "catAx") && !xml_es(k, "valAx") && !xml_es(k, "dateAx"))
+			continue;
+		if (ps && iguales(ps, "r"))
+			continue;
+		if (xml_hijo(k, "majorGridlines") && xml_es(k, "valAx"))
+			g->rejilla = 1;
+		if (!t)
+			continue;
+		/* el de abajo es la X (en las barras, el de la izquierda son las categorías) */
+		if ((ps && iguales(ps, "b")) == (g->tipo != GR_BARRAS) && xml_es(k, g->tipo == GR_DISPERSION ? "valAx" : "catAx"))
+			texto_rico(t, g->eje_x, sizeof g->eje_x);
+		else if (xml_es(k, "valAx") && !g->eje_y[0])
+			texto_rico(t, g->eje_y, sizeof g->eje_y);
+	}
+	if (g->tipo == GR_SECTORES)
+		g->rejilla = 1;	/* (no tiene: lo de siempre) */
+	{
+		xml_nodo *ley = xml_hijo(ch, "legend"), *lp = ley ? xml_hijo(ley, "legendPos") : NULL;
+
+		g->leyenda = !ley ? LY_NADA : (lp && xml_atr(lp, "val") && iguales(xml_atr(lp, "val"), "b")) ? LY_ABAJO : LY_DERECHA;
+	}
+	return 1;
+}
+
+static i32 emu_px(const xml_nodo *n, const char *hijo)
+{
+	bufer b = { 0 };
+	long v = 0;
+
+	xml_texto(xml_hijo(n, hijo), &b);
+	buf_c(&b, 0);
+	if (b.d)
+		v = numero((char *)b.d, NULL);
+	buf_suelta(&b);
+	return (i32)(v / EMU_PX);
+}
+
+static u32 num_hijo(const xml_nodo *n, const char *hijo)
+{
+	bufer b = { 0 };
+	long v = 0;
+
+	xml_texto(xml_hijo(n, hijo), &b);
+	buf_c(&b, 0);
+	if (b.d)
+		v = numero((char *)b.d, NULL);
+	buf_suelta(&b);
+	return v < 0 ? 0 : (u32)v;
+}
+
+/* lo de dentro de (c, f) hasta (c1, f1), en puntos */
+static i32 medida(hoja *h, u32 a, u32 b, int filas)
+{
+	i32 t = 0;
+
+	for (; a < b && a < (filas ? CU_FILAS : CU_COLS); a++)
+		t += (i32)(filas ? hj_alto(h, a) : hj_ancho(h, a));
+	return t;
+}
+
+/* los gráficos de la hoja: los del dibujo de sus relaciones */
+static void lee_graficos(lector *L, hoja *h, const char *parte, xml_nodo *hx)
+{
+	xml_nodo *dr = xml_hijo(hx, "drawing"), *a;
+	char dp[600];
+	xml_doc *x;
+
+	if (!dr || !(xml_atr(dr, "r:id") || xml_atr(dr, "id")))
+		return;
+	if (!rel_destino(L->z, parte, xml_atr(dr, "r:id") ? xml_atr(dr, "r:id") : xml_atr(dr, "id"), NULL, dp, sizeof dp))
+		return;
+	x = saca_xml(L->z, dp);
+	if (!x)
+		return;
+	for (a = xml_primero(xml_raiz(x)); a; a = xml_sig(a, NULL)) {
+		xml_nodo *fr = xml_hijo(a, "from"), *to = xml_hijo(a, "to"), *ext = xml_hijo(a, "ext"), *gf = xml_hijo(a, "graphicFrame");
+		xml_nodo *ch = gf ? xml_camino(gf, "graphic/graphicData/chart") : NULL;
+		char cp[600];
+		xml_doc *cx;
+		grafico g;
+		const char *rid;
+
+		if (!ch || !fr || h->n_gr >= 256)
+			continue;
+		rid = xml_atr(ch, "r:id") ? xml_atr(ch, "r:id") : xml_atr(ch, "id");
+		if (!rid || !rel_destino(L->z, dp, rid, NULL, cp, sizeof cp))
+			continue;
+		cx = saca_xml(L->z, cp);
+		if (!cx)
+			continue;
+		gr_nuevo(&g, h, cu_rango(0, 0, 0, 0), GR_COLUMNAS);
+		g.eje2 = 0;
+		if (lee_grafico(L->l, h, xml_raiz(cx), &g)) {
+			grafico *n2;
+
+			g.c = (u16)(num_hijo(fr, "col") < CU_COLS ? num_hijo(fr, "col") : 0);
+			g.f = num_hijo(fr, "row") < CU_FILAS ? num_hijo(fr, "row") : 0;
+			g.dx = emu_px(fr, "colOff");
+			g.dy = emu_px(fr, "rowOff");
+			if (to) {
+				u32 c1 = num_hijo(to, "col"), f1 = num_hijo(to, "row");
+
+				g.an = medida(h, g.c, c1, 0) + emu_px(to, "colOff") - g.dx;
+				g.al = medida(h, g.f, f1, 1) + emu_px(to, "rowOff") - g.dy;
+			} else if (ext) {
+				g.an = (i32)(numero(xml_atr(ext, "cx") ? xml_atr(ext, "cx") : "0", NULL) / EMU_PX);
+				g.al = (i32)(numero(xml_atr(ext, "cy") ? xml_atr(ext, "cy") : "0", NULL) / EMU_PX);
+			}
+			if (g.an < 20 || g.an > 4000)
+				g.an = 480;
+			if (g.al < 20 || g.al > 4000)
+				g.al = 300;
+			n2 = so_repide(h->gr, (h->n_gr + 1) * sizeof(grafico));
+			if (n2) {
+				h->gr = n2;
+				h->gr[h->n_gr++] = g;
+			}
+		}
+		xml_suelta(cx);
+	}
+	xml_suelta(x);
+}
+
 static void lee_estilos(lector *L)
 {
 	xml_doc *x = saca_xml(L->z, "xl/styles.xml");
@@ -572,6 +1185,8 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 	compartida *cp = NULL;
 	u32 n_cp = 0, i;
 	libro *l = L->l;
+	rango salta[64];	/* [Oficina 64] las matrices que se desbordan: sus valores, no (los pone la fórmula) */
+	u32 n_salta = 0;
 
 	if (!x)
 		return;
@@ -649,6 +1264,14 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 			col = c + 1;
 			if (ff >= CU_FILAS || c >= CU_COLS)
 				continue;
+			for (i = 0; i < n_salta && !fo; i++)
+				if (rg_dentro(salta[i], ff, c) && !(ff == salta[i].f0 && c == salta[i].c0))
+					break;
+			if (i < n_salta && !fo) {
+				if (s < L->n_xf)
+					lib_pon_estilo(l, h, ff, c, L->xf[s]);
+				continue;
+			}
 			if (v)
 				xml_texto(v, &vb);
 			buf_c(&vb, 0);
@@ -690,6 +1313,13 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 					fm = fm_lee(l, h, (char *)fb.d, fb.n - 1, &CU_ARCHIVO, e, sizeof e, &d);
 				buf_suelta(&fb);
 				if (fm) {
+					rango g;
+					const char *fin2;
+
+					/* (FILTER, SORT, UNIQUE: «<f t="array" ref="D2:E4">», como Excel 365) */
+					if (ft && iguales(ft, "array") && xml_atr(fo, "ref") && n_salta < 64 && fm_con_matriz(fm) &&
+					    cu_lee_rango(xml_atr(fo, "ref"), &g, &fin2) && (g.f0 != g.f1 || g.c0 != g.c1))
+						salta[n_salta++] = g;
 					lib_pon_formula(l, h, ff, c, fm);
 					puesto = 1;
 				}
@@ -933,6 +1563,8 @@ static void lee_hoja(lector *L, hoja *h, const char *parte)
 		if (rel_destino(L->z, parte, NULL, "/comments", cm, sizeof cm))
 			lee_comentarios(L, h, cm);
 	}
+	/* [Oficina 64] los gráficos: por el dibujo de la hoja */
+	lee_graficos(L, h, parte, r);
 	xml_suelta(x);
 }
 
@@ -1420,7 +2052,7 @@ static void pon_formula(libro *l, hoja *h, const formula *fm, bufer *b)
 		return;
 	}
 	{
-		static const char *const nuevas[] = { "DAYS(", "IFNA(", NULL };
+		static const char *const nuevas[] = { "DAYS(", "IFNA(", "XLOOKUP(", "TEXTJOIN(", "MAXIFS(", "MINIFS(", "UNIQUE(", "FILTER(", "SORT(", NULL };
 		const char *s = (const char *)w.d;
 
 		for (i = 0; s[i];) {
@@ -1429,6 +2061,9 @@ static void pon_formula(libro *l, hoja *h, const formula *fm, bufer *b)
 			for (k = 0; nuevas[k]; k++)
 				if (empieza(s + i, nuevas[k]) && (i == 0 || !((s[i - 1] >= 'A' && s[i - 1] <= 'Z') || s[i - 1] == '.' || s[i - 1] == '_'))) {
 					buf_txt(b, "_xlfn.");
+					/* (FILTER y SORT, además, con _xlws., como las guarda Excel) */
+					if (nuevas[k][0] == 'F' || nuevas[k][0] == 'S')
+						buf_txt(b, "_xlws.");
 					buf_txt(b, nuevas[k]);
 					i += largo(nuevas[k]);
 					puesta = 1;
@@ -1563,13 +2198,25 @@ static void escribe_hoja(libro *l, hoja *h, u32 indice, const u32 *xf, compartid
 			if (x->estilo && xf[x->estilo])
 				buf_fmt(b, " s=\"%u\"", xf[x->estilo]);
 			if (x->f) {
+				rango g;
+				int mat = fm_con_matriz(x->f);
+
 				if (x->v.t == V_TXT)
 					buf_txt(b, " t=\"str\"");
 				else if (x->v.t == V_LOG)
 					buf_txt(b, " t=\"b\"");
 				else if (x->v.t == V_ERR)
 					buf_txt(b, " t=\"e\"");
-				buf_txt(b, "><f>");
+				if (mat) {
+					/* [Oficina 64] una matriz que se desborda, como Excel 365 (y
+					 * sus celdas, con sus valores, detrás): cm, la de metadata.xml */
+					if (!calc_desborde(h, CU_FILA(k[i]), CU_COL(k[i]), &g))
+						g = cu_rango(CU_FILA(k[i]), CU_COL(k[i]), CU_FILA(k[i]), CU_COL(k[i]));
+					buf_txt(b, " cm=\"1\"><f t=\"array\" ref=\"");
+					pon_rango_x(b, g);
+					buf_txt(b, "\">");
+				} else
+					buf_txt(b, "><f>");
 				pon_formula(l, h, x->f, b);
 				buf_txt(b, "</f>");
 				switch (x->v.t) {
@@ -1735,6 +2382,8 @@ static void escribe_hoja(libro *l, hoja *h, u32 indice, const u32 *xf, compartid
 			buf_fmt(b, "<brk id=\"%u\" max=\"1048575\" man=\"1\"/>", h->salto_c[i]);
 		buf_txt(b, "</colBreaks>");
 	}
+	if (h->n_gr)
+		buf_txt(b, "<drawing r:id=\"rId3\"/>");	/* ([Oficina 64] los gráficos) */
 	if (con_comentarios)
 		buf_txt(b, "<legacyDrawing r:id=\"rId2\"/>");
 	buf_txt(b, "</worksheet>");
@@ -1782,6 +2431,8 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 	zip_escritor *z = zip_nuevo();
 	bufer b = { 0 };
 	u32 *xf = NULL, i, ncond = 0, dxf_base = 0, *dxf_de = NULL;
+	int matrices = 0;
+	u32 ngraf = 0, ngraf2 = 0;	/* ([Oficina 64] los gráficos: chart1.xml, chart2.xml...) */
 	const condicional **conds = NULL;
 	compartidos ss = { 0 };
 	int mal = 0;
@@ -1809,6 +2460,9 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 
 		for (j = 0; j < l->h[i]->n_cond; j++)
 			conds[ncond++] = &l->h[i]->cond[j];
+		for (j = 0; j < l->h[i]->n_cel; j++)
+			if (l->h[i]->cel[j].f && fm_con_matriz(l->h[i]->cel[j].f))
+				matrices = 1;
 	}
 #define METE(nombre) do { if (b.mal || zip_mete(z, nombre, b.d, b.n, 0)) mal = 1; b.n = 0; } while (0)
 	/* [Content_Types].xml */
@@ -1822,12 +2476,22 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 		buf_fmt(&b, "<Override PartName=\"/xl/worksheets/sheet%u.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>", i + 1);
 		if (l->h[i]->n_com)
 			buf_fmt(&b, "<Override PartName=\"/xl/comments%u.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml\"/>", i + 1);
+		if (l->h[i]->n_gr) {
+			u32 j;
+
+			buf_fmt(&b, "<Override PartName=\"/xl/drawings/drawing%u.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/>", i + 1);
+			for (j = 0; j < l->h[i]->n_gr; j++)
+				buf_fmt(&b, "<Override PartName=\"/xl/charts/chart%u.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawingml.chart+xml\"/>",
+					++ngraf);
+		}
 	}
 	buf_txt(&b, "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>"
 		    "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>"
 		    "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
-		    "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
-		    "</Types>");
+		    "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
+	if (matrices)
+		buf_txt(&b, "<Override PartName=\"/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\"/>");
+	buf_txt(&b, "</Types>");
 	METE("[Content_Types].xml");
 	buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
 		    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
@@ -1929,10 +2593,26 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 		buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet%u.xml\"/>", i + 1, i + 1);
 	buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>", l->n_h + 1);
 	buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>", l->n_h + 2);
+	if (matrices)
+		buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata\" Target=\"metadata.xml\"/>", l->n_h + 3);
 	buf_txt(&b, "</Relationships>");
 	METE("xl/_rels/workbook.xml.rels");
 	escribe_estilos(l, &b, xf, dxf_de, conds, ncond);
 	METE("xl/styles.xml");
+	if (matrices) {
+		/* [Oficina 64] las matrices que se desbordan: lo que dice cm="1" (una
+		 * matriz dinámica, no una de las de Ctrl+Mayús+Intro), como Excel 365 */
+		buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+			    "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" "
+			    "xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">"
+			    "<metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" "
+			    "pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" "
+			    "clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes>"
+			    "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst><ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\">"
+			    "<xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>"
+			    "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>");
+		METE("xl/metadata.xml");
+	}
 	for (i = 0; i < l->n_h && !mal; i++) {
 		char nom[64];
 		hoja *h = l->h[i];
@@ -1940,16 +2620,44 @@ int xlsx_escribe(libro *l, bufer *out, char *err, u32 cabe)
 		escribe_hoja(l, h, i, xf, &ss, &b, &dxf_base, h->n_com > 0);
 		fmt(nom, sizeof nom, "xl/worksheets/sheet%u.xml", i + 1);
 		METE(nom);
+		if (h->n_com || h->n_gr) {
+			buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+				    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+			if (h->n_com)
+				buf_fmt(&b, "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments%u.xml\"/>"
+					    "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing\" Target=\"../drawings/vmlDrawing%u.vml\"/>",
+					i + 1, i + 1);
+			if (h->n_gr)
+				buf_fmt(&b, "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing%u.xml\"/>",
+					i + 1);
+			buf_txt(&b, "</Relationships>");
+			fmt(nom, sizeof nom, "xl/worksheets/_rels/sheet%u.xml.rels", i + 1);
+			METE(nom);
+		}
+		if (h->n_gr) {
+			/* [Oficina 64] los gráficos: el dibujo de la hoja, sus relaciones y cada uno */
+			u32 j;
+
+			escribe_dibujo(h, &b);
+			fmt(nom, sizeof nom, "xl/drawings/drawing%u.xml", i + 1);
+			METE(nom);
+			buf_txt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
+				    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+			for (j = 0; j < h->n_gr; j++)
+				buf_fmt(&b, "<Relationship Id=\"rId%u\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart\" Target=\"../charts/chart%u.xml\"/>",
+					j + 1, ngraf2 + j + 1);
+			buf_txt(&b, "</Relationships>");
+			fmt(nom, sizeof nom, "xl/drawings/_rels/drawing%u.xml.rels", i + 1);
+			METE(nom);
+			for (j = 0; j < h->n_gr; j++) {
+				escribe_grafico(l, &h->gr[j], &b);
+				fmt(nom, sizeof nom, "xl/charts/chart%u.xml", ++ngraf2);
+				METE(nom);
+			}
+		}
 		if (h->n_com) {
 			bufer v = { 0 };
 
-			buf_fmt(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
-				    "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-				    "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments%u.xml\"/>"
-				    "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing\" Target=\"../drawings/vmlDrawing%u.vml\"/>"
-				    "</Relationships>", i + 1, i + 1);
-			fmt(nom, sizeof nom, "xl/worksheets/_rels/sheet%u.xml.rels", i + 1);
-			METE(nom);
 			escribe_comentarios(h, &b, &v);
 			fmt(nom, sizeof nom, "xl/comments%u.xml", i + 1);
 			METE(nom);

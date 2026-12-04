@@ -636,9 +636,53 @@ u8 *pl_lee_imagen(const char *ruta, u32 *n, char *error, u32 cabe)
 #define ID_COLOR 28
 #define ID_RES 29
 #define ID_MUESTRA 30
-static const char *familias[32];
+#define ID_CLASE 31
+static const char *familias[LETRAS_MAX + 1];
 static int n_familias;
-static char ops_fam[32 * 50];
+static char ops_fam[(LETRAS_MAX + 1) * 50];
+#ifdef OFI_HOY
+/* [Oficina 64] el selector de letras: el filtro por clase y la lista con
+ * cada nombre en su letra (ui_control.letras) */
+static const char *const CLASES = "Todas las letras|Sin serifa (de palo seco)|Con serifa|De ancho fijo|Manuscritas|Decorativas|Caligrafía antigua";
+static int clase_vista = -1;
+static char fam_doc[64];
+
+/* la lista de las familias de la clase (0 todas; 1 + LC_*), con la del
+ * documento aunque no esté; la elegida, la de antes si sigue */
+static void llena_familias(ui_control *c, int clase, const char *antes)
+{
+	const char *todas[LETRAS_MAX];
+	int n = letras_familias(todas, LETRAS_MAX), i, sel = 0, hay = 0;
+
+	n_familias = 0;
+	ops_fam[0] = 0;
+	for (i = 0; i < n; i++) {
+		if (clase && letra_clase(todas[i]) != clase - 1)
+			continue;
+		if (n_familias)
+			anade(ops_fam, "|", sizeof ops_fam);
+		anade(ops_fam, todas[i], sizeof ops_fam);
+		if (iguales_sin_caja(todas[i], antes))
+			sel = n_familias, hay = 1;
+		familias[n_familias++] = todas[i];
+	}
+	if (!hay && !letra_hay_familia(fam_doc) && (!clase || letra_clase(fam_doc) == clase - 1)) {
+		if (n_familias)
+			anade(ops_fam, "|", sizeof ops_fam);
+		anade(ops_fam, fam_doc, sizeof ops_fam);
+		if (iguales_sin_caja(fam_doc, antes))
+			sel = n_familias;
+		familias[n_familias++] = fam_doc;
+	}
+	if (c) {
+		c->opciones = ops_fam;
+		c->elegida = sel;
+		c->primera = 0;
+	}
+	clase_vista = clase;
+	dice("pluma: letras: %d en la lista (%s)", n_familias, clase == 1 ? "sin serifa" : clase == 2 ? "con serifa" : clase == 3 ? "de ancho fijo" : clase == 4 ? "manuscritas" : clase == 5 ? "decorativas" : clase == 6 ? "caligrafía antigua" : "todas");
+}
+#endif
 static const char *const COLORES_D = "Automático (negro)|Rojo|Granate|Naranja|Amarillo oscuro|Verde|Verde azulado|Azul|Azul marino|Morado|Gris|Gris oscuro";
 static const u32 colores_d[] = { SIN_COLOR, 0xC62828, 0x7B1E1E, 0xE65100, 0xB38B00, 0x2E7D32, 0x00796B, 0x1565C0, 0x1A237E, 0x6A1B9A, 0x757575, 0x424242 };
 static const char *const RESALTES_D = "Sin resaltar|Amarillo|Verde claro|Turquesa|Rosa|Azul claro|Gris claro|Naranja claro";
@@ -682,13 +726,36 @@ static fmt_letra fuente_de_cuadro(void)
 	return f;
 }
 
+#ifdef OFI_HOY
+/* el filtro de las letras ha cambiado: la lista otra vez (antes de pintar) */
+static void fuente_cambia(void *u)
+{
+	ui_control *fl = c_(ID_FAM);
+
+	(void)u;
+	if (fl && c_(ID_CLASE) && c_(ID_CLASE)->elegida != clase_vista) {
+		char antes[64];
+
+		copia(antes, fl->elegida >= 0 && fl->elegida < n_familias ? familias[fl->elegida] : "", sizeof antes);
+		llena_familias(fl, c_(ID_CLASE)->elegida, antes);
+	}
+}
+#endif
+
 static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y)
 {
-	fmt_letra f = fuente_de_cuadro();
-	int falsas, cara = letra_cara(f.familia, f.negrita, f.cursiva, &falsas);
-	int tam = f.tam * 2 * 4 * 96 / 72 / 4;	/* (cuartos de punto, a 100%) */
+	fmt_letra f;
+	int falsas, cara;
+	int tam;
 	int w;
+#ifdef OFI_HOY
+	const char *t = "El veloz murciélago hindú comía feliz cardillo. ¿Sí? ¡Col·legi! 25 €";
+#else
 	const char *t = "Pluma: El veloz murciélago hindú";
+#endif
+	f = fuente_de_cuadro();
+	cara = letra_cara(f.familia, f.negrita, f.cursiva, &falsas);
+	tam = f.tam * 2 * 4 * 96 / 72 / 4;	/* (cuartos de punto, a 100%) */
 	u32 col = f.color == SIN_COLOR ? 0 : f.color;
 
 	(void)u;
@@ -704,9 +771,14 @@ static void muestra_fuente(void *u, lienzo *l, const ui_control *c, int x, int y
 	if (f.tachado)
 		lz_raya_h(l, x + 10, y + c->al / 2 - tam / 20, w, col);
 	if (!letra_hay_familia(f.familia)) {
-		char aviso[120];
+		char aviso[160];
 
-		fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", f.familia, letra_familia(cara));
+#ifdef OFI_HOY
+		if (letra_sustituta(f.familia))
+			fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s, de las mismas medidas)", f.familia, letra_familia(cara));
+		else
+#endif
+			fmt(aviso, sizeof aviso, "(«%s» no está: se ve con %s)", f.familia, letra_familia(cara));
 		lz_ui(l, x + 6, y + c->al - 6, aviso, 0x8A4B00);
 	}
 }
@@ -727,6 +799,46 @@ void dlg_fuente(void)
 	int i, sel = 0, an = 600, lh;
 
 	nuevo_cuadro("Fuentes", an, 0);
+#ifdef OFI_HOY
+	/* [Oficina 64] el selector con la vista previa: el filtro, la lista con
+	 * cada nombre en su letra, y la muestra con lo del español y el catalán */
+	copia(fam_doc, f.familia, sizeof fam_doc);
+	lh = U * 9 + 6;
+	rotulo(14, 10, "&Fuente:");
+	desple(ID_CLASE, 14, 10 + U + 4, 250, CLASES, 0);
+	{
+		ui_control *fl = lista(ID_FAM, 14, 10 + U + 8 + H, 250, lh, ops_fam, 0);
+
+		fl->letras = 1;
+		llena_familias(fl, 0, f.familia);
+	}
+	rotulo(280, 10, "&Estilo:");
+	desple(ID_ESTILO_L, 280, 10 + U + 4, 180, "Normal|Negrita|Cursiva|Negrita cursiva", (f.negrita ? 1 : 0) + (f.cursiva ? 2 : 0));
+	rotulo(476, 10, "&Tamaño:");
+	numero_c(ID_TAM, 476, 10 + U + 4, 100, f.tam * 5, 10, 4000, 10, 1, NULL);
+	casilla(ID_SUB, 280, 10 + U + 14 + H, 150, "&Subrayado", f.subrayado);
+	casilla(ID_TACH, 440, 10 + U + 14 + H, 150, "Ta&chado", f.tachado);
+	casilla(ID_VERS, 280, 10 + U + 20 + 2 * H, 150, "&Versalitas", f.versalitas);
+	casilla(ID_SUP, 440, 10 + U + 20 + 2 * H, 150, "Su&períndice", f.vert == 1);
+	casilla(ID_SUBI, 440, 10 + U + 26 + 3 * H, 150, "Su&bíndice", f.vert == 2);
+	rotulo(280, 10 + U + 40 + 4 * H, "C&olor:");
+	desple(ID_COLOR, 380, 10 + U + 36 + 4 * H, 196, COLORES_D, indice_color(colores_d, 12, f.color));
+	rotulo(280, 10 + U + 52 + 5 * H, "&Resaltado:");
+	desple(ID_RES, 380, 10 + U + 48 + 5 * H, 196, RESALTES_D, indice_color(resaltes_d, 8, f.resalte));
+	{
+		int y = 10 + U + 8 + H + lh + 12;
+
+		ctl(UC_MUESTRA, ID_MUESTRA, 14, y, an - 28, NULL)->al = 86;
+		Q.pinta_extra = muestra_fuente;
+		Q.cambia = fuente_cambia;
+		Q.al = y + 86 + 16 + H + 12;
+	}
+	(void)i;
+	(void)sel;
+	aceptar_cancelar(NULL);
+	abre(al_fuente);
+	return;
+#endif
 	n_familias = letras_familias(familias, 31);
 	ops_fam[0] = 0;
 	for (i = 0; i < n_familias; i++) {
@@ -2277,5 +2389,386 @@ void dlg_imprimir(void)
 			if (Q.c[k].id == ID_IMPRESORA)
 				Q.foco = k;
 	}
+}
+#endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Sinónimos (Mayús+F7): los significados de la palabra del  */
+/*  cursor y, del elegido, sus sinónimos; «Cambiar» la pone en su lugar    */
+/*  (con la mayúscula si la palabra la llevaba)                           */
+/* ===================================================================== */
+#include "sinonimos.h"
+#define ID_SIG 60
+#define ID_SINS 61
+static char sin_todo[8192], sin_sigs[4096], sin_lista[2048], sin_pal[128];
+static pos sin_a, sin_b;
+static int sin_vista = -1;
+
+/* los sinónimos del significado k, separados por «|» */
+static void sin_del(int k)
+{
+	const char *s = sin_todo;
+	u32 n = 0;
+
+	while (k > 0 && *s) {
+		if (*s++ == '\n')
+			k--;
+	}
+	while (s[n] && s[n] != '\n' && n + 1 < sizeof sin_lista) {
+		sin_lista[n] = s[n];
+		n++;
+	}
+	sin_lista[n] = 0;
+}
+
+static void sin_cambia(void *u)
+{
+	ui_control *g = c_(ID_SIG), *l = c_(ID_SINS);
+
+	(void)u;
+	if (!g || !l || g->elegida == sin_vista)
+		return;
+	sin_vista = g->elegida;
+	sin_del(g->elegida);
+	l->opciones = sin_lista;
+	l->elegida = 0;
+	l->primera = 0;
+}
+
+static void al_sinonimos(int id)
+{
+	ui_control *l = c_(ID_SINS);
+	char w[200];
+	u32 n, *t;
+	int i = 0, k;
+
+	if (id != B_ACEPTAR || !l)
+		return;
+	/* la elegida */
+	{
+		const char *s = sin_lista;
+
+		for (k = l->elegida; k > 0 && *s; s++)
+			if (*s == '|')
+				k--;
+		while (s[i] && s[i] != '|' && i + 1 < (int)sizeof w) {
+			w[i] = s[i];
+			i++;
+		}
+		w[i] = 0;
+	}
+	if (!w[0])
+		return;
+	t = u32_de_utf8(w, largo(w), &n);
+	if (!t)
+		return;
+	/* (con mayúscula si la palabra la llevaba) */
+	{
+		u32 c;
+
+		utf8_lee((const u8 *)sin_pal, largo(sin_pal), &c);
+		if (n && mayuscula(c) == c && minuscula(c) != c)
+			t[0] = mayuscula(t[0]);
+	}
+	ed_elige(&P.e, sin_a, sin_b);
+	ed_escribe(&P.e, t, n);
+	so_suelta(t);
+	dice("pluma: sinónimo: «%s» por «%s»", sin_pal, w);
+	pl_cambio();
+}
+
+void dlg_sinonimos(void)
+{
+	const parrafo *p;
+	int n, i, an = 640, lh;
+	static char tit[200];	/* (el título del cuadro: tiene que durar) */
+
+	/* la palabra: lo elegido (en un párrafo) o la del cursor */
+	if (!ed_eleccion(&P.e, &sin_a, &sin_b) || sin_a.p != sin_b.p || sin_a.o == sin_b.o)
+		ed_palabra(&P.e, P.e.cur, &sin_a, &sin_b);
+	p = &P.d->par[sin_a.p];
+	while (sin_b.o > sin_a.o && !es_letra(p->t[sin_b.o - 1]))
+		sin_b.o--;
+	{
+		u32 k = 0, o;
+
+		for (o = sin_a.o; o < sin_b.o && k + 5 < sizeof sin_pal; o++)
+			k += (u32)utf8_pon(p->t[o], sin_pal + k);
+		sin_pal[k] = 0;
+	}
+	if (!sin_pal[0]) {
+		pl_aviso("Sinónimos: ponga el cursor en una palabra");
+		return;
+	}
+	n = sin_busca(sin_pal, largo(sin_pal), sin_todo, sizeof sin_todo);
+	dice("pluma: sinónimos de «%s»: %d significados", sin_pal, n);
+	if (!n) {
+		fmt(tit, sizeof tit, "No hay sinónimos de «%s» en el diccionario.", sin_pal);
+		pl_aviso("%s", tit);
+		return;
+	}
+	/* los significados: los tres primeros sinónimos de cada uno */
+	sin_sigs[0] = 0;
+	for (i = 0; i < n; i++) {
+		char t[160];
+		u32 k = 0, j;
+		int puestos = 0;
+
+		sin_del(i);
+		for (j = 0; sin_lista[j] && puestos < 3 && k + 4 < sizeof t; j++) {
+			if (sin_lista[j] == '|') {
+				puestos++;
+				if (puestos < 3) {
+					t[k++] = ',';
+					t[k++] = ' ';
+				}
+				continue;
+			}
+			t[k++] = sin_lista[j] == '\n' ? ' ' : sin_lista[j];
+		}
+		t[k] = 0;
+		if (i)
+			anade(sin_sigs, "|", sizeof sin_sigs);
+		anade(sin_sigs, t, sizeof sin_sigs);
+	}
+	sin_vista = 0;
+	sin_del(0);
+	fmt(tit, sizeof tit, "Sinónimos de «%s»", sin_pal);
+	nuevo_cuadro(tit, an, 0);
+	lh = U * 9 + 6;
+	rotulo(14, 10, "&Significados:");
+	lista(ID_SIG, 14, 10 + U + 4, 300, lh, sin_sigs, 0);
+	rotulo(326, 10, "Si&nónimos (doble clic: cambiar):");
+	lista(ID_SINS, 326, 10 + U + 4, an - 340, lh, sin_lista, 0);
+	Q.al = 10 + U + 4 + lh + 16 + H + 12;
+	Q.cambia = sin_cambia;
+	aceptar_cancelar("Cambiar");
+	abre(al_sinonimos);
+}
+#endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Nota al pie: su texto (sale abajo de la página: maqueta.c */
+/*  le hace sitio y pinta_pag.c la pinta, con su número)                  */
+/* ===================================================================== */
+#define ID_NOTA_T 70
+static int nota_k = -1;
+
+static void al_nota(int id)
+{
+	parrafo *q;
+	u32 n, *t, i;
+	u16 *f, fi;
+
+	if (id != B_ACEPTAR || nota_k < 0 || (u32)nota_k >= P.d->n_notas)
+		return;
+	q = &P.d->notas[nota_k];
+	t = u32_de_utf8(c_(ID_NOTA_T)->valor, largo(c_(ID_NOTA_T)->valor), &n);
+	if (!t)
+		return;
+	f = so_pide((n + 1) * sizeof *f);
+	if (f) {
+		fi = doc_fmt(P.d, &P.d->est[EST_NOTA].letra);
+		for (i = 0; i < n; i++)
+			f[i] = fi;
+		par_quita(q, 0, q->n);
+		par_inserta(q, 0, t, f, n);
+		par_cambia(P.d, q);
+		so_suelta(f);
+	}
+	so_suelta(t);
+	dice("pluma: nota al pie %d: «%s»", nota_k + 1, c_(ID_NOTA_T)->valor);
+	pl_cambio();
+}
+
+void dlg_nota_al_pie(int k)
+{
+	static char tit[64];
+	const parrafo *q;
+	char v[260];
+	u32 i, o = 0;
+
+	if (k < 0 || (u32)k >= P.d->n_notas)
+		return;
+	nota_k = k;
+	q = &P.d->notas[k];
+	for (i = 0; i < q->n && o + 5 < sizeof v; i++)
+		if (q->t[i] >= 32)
+			o += (u32)utf8_pon(q->t[i], v + o);
+	v[o] = 0;
+	fmt(tit, sizeof tit, "Nota al pie %d", k + 1);
+	nuevo_cuadro(tit, 620, 0);
+	rotulo(14, 10, "El &texto de la nota (sale abajo de la página, con su número):");
+	campo(ID_NOTA_T, 14, 10 + U + 6, 592, v);
+	Q.al = 10 + U + 6 + H + 18 + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_nota);
+}
+#endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Columnas (Formato > Columnas; Documento > Columnas)     */
+/* ===================================================================== */
+#define ID_COL1 75
+#define ID_COL2 76
+#define ID_COL3 77
+#define ID_COL_HUECO 78
+#define ID_COL_RAYA 79
+#define ID_COL_MUESTRA 80
+
+static int col_elegidas(void)
+{
+	return c_(ID_COL3)->marcado ? 3 : c_(ID_COL2)->marcado ? 2 : 1;
+}
+
+/* la muestra: una página pequeña con sus columnas de renglones */
+static void muestra_columnas(void *u, lienzo *l, const ui_control *c, int x, int y)
+{
+	int n = col_elegidas(), raya = c_(ID_COL_RAYA)->marcado, h = c->al - 8, w = h * 21 / 30;
+	int px = x + (c->an - w) / 2, py = y + 4, m = w / 8, an = w - 2 * m, hueco = n > 1 ? an / 12 : 0;
+	int cw = (an - (n - 1) * hueco) / n, k, j;
+
+	(void)u;
+	lz_rect(l, px, py, w, h, 0xFFFFFF);
+	lz_marco(l, px, py, w, h, 0x8794A6);
+	for (k = 0; k < n; k++) {
+		int cx = px + m + k * (cw + hueco);
+
+		for (j = 0; py + m + j * 5 + 2 < py + h - m; j++)
+			lz_rect(l, cx, py + m + j * 5, j % 6 == 5 ? cw * 2 / 3 : cw, 2, 0x5A6577);
+		if (raya && k > 0)
+			lz_rect(l, cx - hueco / 2 - 1 + (hueco & 1), py + m, 1, h - 2 * m, 0x1A212B);
+	}
+}
+
+static void al_columnas(int id)
+{
+	documento *d = P.d;
+	int n;
+	i32 hueco;
+	u32 i;
+
+	if (id != B_ACEPTAR)
+		return;
+	n = col_elegidas();
+	/* (sin tocar el número, el hueco de antes: 1,25 cm se ve como 1,3) */
+	hueco = ui_numero(c_(ID_COL_HUECO)) == dec_cm(d->col_hueco) ? d->col_hueco : tw_cm(ui_numero(c_(ID_COL_HUECO)));
+	if (n == d->columnas && hueco == d->col_hueco && c_(ID_COL_RAYA)->marcado == d->col_raya)
+		return;
+	ed_empieza(&P.e, 0, 0, PASO_PAGINA);
+	d->columnas = (u8)n;
+	d->col_hueco = hueco;
+	d->col_raya = (u8)(c_(ID_COL_RAYA)->marcado != 0);
+	for (i = 0; i < d->n_par; i++)
+		d->par[i].ancho_maq = -1;
+	ed_acaba(&P.e, 0);
+	dice("pluma: columnas: %d, hueco %d, raya %d", n, (int)hueco, d->col_raya);
+	pl_aviso(n == 1 ? "Una sola columna" : "%d columnas%s", n, d->col_raya ? ", con raya" : "");
+	pl_cambio();
+}
+
+void dlg_columnas(void)
+{
+	documento *d = P.d;
+	int y = 12, n = doc_columnas(d);
+
+	nuevo_cuadro("Columnas", 520, 0);
+	rotulo(14, y, "El texto de todo el documento, en:");
+	y += U + 8;
+	opcion(ID_COL1, 24, y, 200, "&Una columna", 1, n == 1);
+	ctl(UC_MUESTRA, ID_COL_MUESTRA, 300, y, 200, NULL)->al = 3 * (H + 8) + H;
+	Q.pinta_extra = muestra_columnas;
+	y += H + 8;
+	opcion(ID_COL2, 24, y, 200, "&Dos columnas", 1, n == 2);
+	y += H + 8;
+	opcion(ID_COL3, 24, y, 200, "&Tres columnas", 1, n == 3);
+	y += H + 14;
+	rotulo(14, y + 4, "&Hueco entre ellas:");
+	numero_c(ID_COL_HUECO, 170, y, 110, dec_cm(d->col_hueco), 0, 50, 1, 1, "cm");
+	y += H + 10;
+	casilla(ID_COL_RAYA, 14, y, 300, "&Raya entre las columnas", d->col_raya);
+	y += H + 16;
+	Q.al = y + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_columnas);
+}
+#endif
+
+#ifdef OFI_HOY
+/* ===================================================================== */
+/*  [Oficina 64] Un estilo de carácter nuevo, con la letra de lo elegido  */
+/* ===================================================================== */
+#define ID_ECAR_NOMBRE 85
+
+static void al_estilo_car(int id)
+{
+	documento *d = P.d;
+	estilo_car e;
+	fmt_letra f, base;
+	const parrafo *p = &d->par[P.e.cur.p];
+	const char *n = c_(ID_ECAR_NOMBRE)->valor;
+	int k;
+
+	if (id != B_ACEPTAR)
+		return;
+	if (!n[0]) {
+		pl_aviso("El estilo necesita un nombre");
+		return;
+	}
+	if ((k = doc_estilo_car(d, n)) < 0) {
+		/* lo que cambia de la letra del estilo del párrafo */
+		f = ed_formato_actual(&P.e);
+		base = p->p.estilo < d->n_est ? d->est[p->p.estilo].letra : d->est[0].letra;
+		memset(&e, 0, sizeof e);
+		copia(e.nombre, n, sizeof e.nombre);
+		e.letra = f;
+		if (!iguales(f.familia, base.familia))
+			e.mascara |= CF_FAMILIA;
+		if (f.tam != base.tam)
+			e.mascara |= CF_TAM;
+		if (f.negrita != base.negrita)
+			e.mascara |= CF_NEGRITA;
+		if (f.cursiva != base.cursiva)
+			e.mascara |= CF_CURSIVA;
+		if (f.subrayado != base.subrayado)
+			e.mascara |= CF_SUBRAYADO;
+		if (f.tachado != base.tachado)
+			e.mascara |= CF_TACHADO;
+		if (f.color != base.color)
+			e.mascara |= CF_COLOR;
+		if (f.resalte != base.resalte)
+			e.mascara |= CF_RESALTE;
+		if (f.versalitas != base.versalitas)
+			e.mascara |= CF_VERSALITAS;
+		if (!e.mascara)
+			e.mascara = CF_NEGRITA | CF_CURSIVA | CF_SUBRAYADO;
+		k = doc_nuevo_estilo_car(d, &e);
+		if (k < 0) {
+			pl_aviso("No caben más estilos de carácter");
+			return;
+		}
+		dice("pluma: estilo de carácter nuevo «%s» (lo que pone: %u)", n, e.mascara);
+	}
+	ed_estilo_car(&P.e, k);
+	pl_aviso("Estilo de carácter «%s»", d->ecar[k].nombre);
+	pl_cambio();
+}
+
+void dlg_estilo_car_nuevo(void)
+{
+	int y = 12;
+
+	nuevo_cuadro("Estilo de carácter nuevo", 520, 0);
+	texto(14, y, 492, 2 * U + 4, "Lo que tiene de distinto la letra de lo elegido (la negrita, la cursiva,\nel color, la fuente...) se guarda con este nombre y se pone a lo elegido.");
+	y += 2 * U + 14;
+	rotulo(14, y + 4, "&Nombre:");
+	campo(ID_ECAR_NOMBRE, 110, y, 396, "");
+	y += H + 16;
+	Q.al = y + H + 12;
+	aceptar_cancelar(NULL);
+	abre(al_estilo_car);
 }
 #endif

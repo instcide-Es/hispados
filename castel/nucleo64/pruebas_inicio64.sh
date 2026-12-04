@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/pruebas_inicio64.sh PROGRAMAS [CARPETA] - Hispa-64: el menú Inicio
-# (rama h64-menu-inicio, docs/64/HISPA-64.md, sección 60), en Hispa-64 de
+# (rama h64-menu-inicio, docs/64/HISPA-64.md, sección 65), en Hispa-64 de
 # verdad: QEMU (q35, por UEFI, la tableta USB; KVM si lo hay), una imagen con
 # los programas de PROGRAMAS (los de hazlos.sh; con NUCLEO_DE=CARPETA, el
 # núcleo de esa carpeta) y su casa en el disco (que se guarda de un arranque

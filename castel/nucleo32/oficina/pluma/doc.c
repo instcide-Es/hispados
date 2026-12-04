@@ -29,8 +29,8 @@ fmt_letra fmt_letra_normal(void)
 	fmt_letra f;
 
 	memset(&f, 0, sizeof f);
-	copia(f.familia, FAM_SERIF, sizeof f.familia);
-	f.tam = 24;
+	copia(f.familia, letras_de_hoy() ? FAM_HOY : FAM_SERIF, sizeof f.familia);
+	f.tam = letras_de_hoy() ? 22 : 24;	/* ([Oficina 64] Carlito 11, como un PC de hoy) */
 	f.color = SIN_COLOR;
 	f.resalte = SIN_COLOR;
 	return f;
@@ -53,7 +53,11 @@ int fmt_iguales(const fmt_letra *a, const fmt_letra *b)
 {
 	return a->tam == b->tam && a->negrita == b->negrita && a->cursiva == b->cursiva && a->subrayado == b->subrayado &&
 	       a->tachado == b->tachado && a->vert == b->vert && a->versalitas == b->versalitas && a->color == b->color &&
-	       a->resalte == b->resalte && iguales(a->familia, b->familia);
+	       a->resalte == b->resalte &&
+#ifdef OFI_HOY
+	       a->ecar == b->ecar &&
+#endif
+	       iguales(a->familia, b->familia);
 }
 
 u16 doc_fmt(documento *d, const fmt_letra *f)
@@ -141,6 +145,13 @@ void doc_estilos_de_serie(documento *d)
 		e.letra = fmt_letra_normal();
 		copia(e.letra.familia, t[i].familia, sizeof e.letra.familia);
 		e.letra.tam = t[i].tam;
+		/* [Oficina 64] con las letras del sistema, todo en Carlito (el texto,
+		 * a 11 puntos) */
+		if (letras_de_hoy()) {
+			copia(e.letra.familia, FAM_HOY, sizeof e.letra.familia);
+			if (e.letra.tam == 24 && !e.letra.negrita)
+				e.letra.tam = 22;
+		}
 		e.letra.negrita = t[i].negrita;
 		e.letra.cursiva = t[i].cursiva;
 		e.letra.color = t[i].color;
@@ -163,6 +174,108 @@ void doc_estilos_de_serie(documento *d)
 	}
 }
 
+#ifdef OFI_HOY
+/* ---- [Oficina 64] los estilos de carácter ---- */
+int doc_estilo_car(const documento *d, const char *nombre)
+{
+	u32 i;
+
+	for (i = 0; i < d->n_ecar; i++)
+		if (iguales_sin_caja(d->ecar[i].nombre, nombre))
+			return (int)i;
+	return -1;
+}
+
+int doc_nuevo_estilo_car(documento *d, const estilo_car *e)
+{
+	estilo_car *n;
+
+	if (d->n_ecar >= ECAR_MAX)
+		return -1;
+	n = crece(d->ecar, &d->cabe_ecar, d->n_ecar + 1, sizeof(estilo_car));
+	if (!n) {
+		d->sin_memoria = 1;
+		return -1;
+	}
+	d->ecar = n;
+	d->ecar[d->n_ecar] = *e;
+	d->ecar[d->n_ecar].letra.ecar = 0;
+	return (int)d->n_ecar++;
+}
+
+void doc_pon_estilo_car(const documento *d, int k, fmt_letra *f)
+{
+	const estilo_car *e;
+	u32 m;
+
+	if (k < 0 || (u32)k >= d->n_ecar) {
+		f->ecar = 0;
+		return;
+	}
+	e = &d->ecar[k];
+	m = e->mascara;
+	if (m & 1)
+		copia(f->familia, e->letra.familia, sizeof f->familia);
+	if (m & 2)
+		f->tam = e->letra.tam;
+	if (m & 4)
+		f->negrita = e->letra.negrita;
+	if (m & 8)
+		f->cursiva = e->letra.cursiva;
+	if (m & 16)
+		f->subrayado = e->letra.subrayado;
+	if (m & 32)
+		f->tachado = e->letra.tachado;
+	if (m & 64)
+		f->color = e->letra.color;
+	if (m & 128)
+		f->resalte = e->letra.resalte;
+	if (m & 256)
+		f->vert = e->letra.vert;
+	if (m & 512)
+		f->versalitas = e->letra.versalitas;
+	f->ecar = (u8)(k + 1);
+}
+
+void doc_estilos_car_de_serie(documento *d)
+{
+	/* (las máscaras, con los números de CF_*: 1 la familia, 4 negrita, 8
+	 * cursiva, 64 el color) */
+	static const struct {
+		const char *nombre, *id;
+		u16 m;
+		u8 neg, cur;
+		u32 color;
+		int mono;
+	} t[] = {
+		{ "Énfasis", "Emphasis", 8, 0, 1, SIN_COLOR, 0 },
+		{ "Énfasis intenso", "IntenseEmphasis", 4 | 8 | 64, 1, 1, 0x1F4E8C, 0 },
+		{ "Destacado", "Strong", 4, 1, 0, SIN_COLOR, 0 },
+		{ "Cita en línea", "CitaEnLinea", 8 | 64, 0, 1, 0x595959, 0 },
+		{ "Código", "Codigo", 1, 0, 0, SIN_COLOR, 1 },
+	};
+	u32 i;
+
+	d->n_ecar = 0;
+	for (i = 0; i < sizeof t / sizeof t[0]; i++) {
+		estilo_car e;
+
+		memset(&e, 0, sizeof e);
+		copia(e.nombre, t[i].nombre, sizeof e.nombre);
+		copia(e.id, t[i].id, sizeof e.id);
+		e.mascara = t[i].m;
+		e.letra = fmt_letra_normal();
+		e.letra.negrita = t[i].neg;
+		e.letra.cursiva = t[i].cur;
+		e.letra.color = t[i].color;
+		if (t[i].mono)
+			copia(e.letra.familia, letras_de_hoy() ? "Courier New" : FAM_MONO, sizeof e.letra.familia);
+		e.de_serie = 1;
+		doc_nuevo_estilo_car(d, &e);
+	}
+}
+#endif
+
 documento *doc_nuevo(void)
 {
 	documento *d = so_pide(sizeof(documento));
@@ -176,7 +289,14 @@ documento *doc_nuevo(void)
 	d->marg_sup = d->marg_inf = 1418;
 	d->dist_enc = d->dist_pie = 709;	/* 1,25 cm */
 	d->num_inicio = 1;
+#ifdef OFI_HOY
+	d->columnas = 1;
+	d->col_hueco = COL_HUECO;
+#endif
 	doc_estilos_de_serie(d);
+#ifdef OFI_HOY
+	doc_estilos_car_de_serie(d);
+#endif
 	if (!doc_inserta_parrafos(d, 0, 1)) {
 		doc_suelta(d);
 		return NULL;
@@ -220,10 +340,14 @@ void doc_suelta(documento *d)
 	so_suelta(d->notas);
 	so_suelta(d->fl);
 	so_suelta(d->est);
+#ifdef OFI_HOY
+	so_suelta(d->ecar);
+#endif
 	so_suelta(d->tab);
 	so_suelta(d->img);
 	so_suelta(d->pag);
 	so_suelta(d->trz);
+	so_suelta(d->orden_notas);
 	so_suelta(d);
 }
 
@@ -459,9 +583,9 @@ int doc_nueva_imagen(documento *d, u8 *datos, u32 n)
 	/* a 96 puntos por pulgada, sin pasar del ancho del texto */
 	m->ancho = an * 15;
 	m->alto = al * 15;
-	if (m->ancho > doc_ancho_texto(d)) {
-		m->alto = (i32)((i64)m->alto * doc_ancho_texto(d) / m->ancho);
-		m->ancho = doc_ancho_texto(d);
+	if (m->ancho > doc_ancho_col(d)) {
+		m->alto = (i32)((i64)m->alto * doc_ancho_col(d) / m->ancho);
+		m->ancho = doc_ancho_col(d);
 	}
 	fmt(m->nombre, sizeof m->nombre, "imagen%u.%s", d->n_img + 1,
 	    m->tipo == IMG_PNG ? "png" : m->tipo == IMG_JPG ? "jpg" : m->tipo == IMG_BMP ? "bmp" : "gif");
@@ -515,6 +639,43 @@ i32 doc_alto_texto(const documento *d)
 
 	return a < 1440 ? 1440 : a;
 }
+
+#ifdef OFI_HOY
+static i32 hueco_col(const documento *d)
+{
+	i32 h = d->col_hueco;
+
+	return h < 0 ? 0 : h > 2835 ? 2835 : h;
+}
+
+int doc_columnas(const documento *d)
+{
+	int n = d->columnas < 1 ? 1 : d->columnas > COL_MAX ? COL_MAX : d->columnas;
+
+	/* (cada una, de 2 cm por lo menos) */
+	while (n > 1 && (doc_ancho_texto(d) - (n - 1) * hueco_col(d)) / n < 1134)
+		n--;
+	return n;
+}
+
+i32 doc_ancho_col(const documento *d)
+{
+	int n = doc_columnas(d);
+	i32 a;
+
+	if (n == 1)
+		return doc_ancho_texto(d);
+	a = (doc_ancho_texto(d) - (n - 1) * hueco_col(d)) / n;
+	return a < 1134 ? 1134 : a;
+}
+
+i32 doc_x_col(const documento *d, int c)
+{
+	if (c <= 0 || doc_columnas(d) == 1)
+		return 0;
+	return c * (doc_ancho_col(d) + hueco_col(d));
+}
+#endif
 
 void doc_numero_lista(int tipo, u32 n, char *t, int nivel)
 {
