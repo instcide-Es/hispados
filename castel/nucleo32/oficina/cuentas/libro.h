@@ -101,7 +101,8 @@ typedef struct {
 } condicional;
 
 /* ---- los gráficos (grafico.c los pinta) ---- */
-enum { GR_COLUMNAS, GR_BARRAS, GR_LINEAS, GR_SECTORES, GR_DISPERSION, GR_AREAS /* [Oficina 64] */, GR_N };
+enum { GR_COLUMNAS, GR_BARRAS, GR_LINEAS, GR_SECTORES, GR_DISPERSION, GR_AREAS /* [Oficina 64] */,
+       GR_COMBINADO /* [Oficina 64] columnas y, las últimas series, líneas */, GR_N };
 enum { LY_NADA, LY_DERECHA, LY_ABAJO };
 typedef struct {
 	u8 tipo;		/* GR_* */
@@ -110,6 +111,8 @@ typedef struct {
 	u8 leyenda;		/* LY_* */
 	u8 apiladas;		/* (columnas y barras) una encima de otra */
 	u8 rejilla;		/* las rayas guía */
+	u8 eje2;		/* (combinado) las líneas, con su eje a la derecha */
+	u8 lineas;		/* (combinado) cuántas series del final van en línea (0: una) */
 	u16 hoja;		/* el id de la hoja de los datos */
 	rango datos;
 	char titulo[128], eje_x[64], eje_y[64];

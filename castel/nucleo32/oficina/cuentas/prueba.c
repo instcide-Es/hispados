@@ -32,7 +32,10 @@
  *                            color=FF0000 fondo=FFFF00 trama=6 ctrama=000000 alin=izq|centro|der
  *                            valin=arriba|centro|abajo ajustar borde=1 (todos) bizq= barr= bder= bab=
  *   ancho C 120 | alto 3 40 | combina A1:C1 | comenta A1 TEXTO | inmoviliza A2
- *   grafico columnas|barras|lineas|sectores|dispersion|areas A1:C5 [filas] [titulo=...] [en=E2]
+ *   grafico columnas|barras|lineas|sectores|dispersion|areas|combinado A1:C5 [filas] [titulo=...] [en=E2]
+ *                            [sin_eje2] [apiladas] [lineas=N] (el combinado: N líneas al final; sin eje a la derecha)
+ *   vegrafico N DESCRIPCION   [Oficina 64] el gráfico N de la hoja: «combinado A1:D5 en=A7 eje2=1 lineas=0
+ *                            apiladas=0 filas=0 rotulos=1 ley=1 titulo=...»
  *   condicional A1:A9 mayor|menor|entre|igual 10 [20] simbolo=1 negrita fondo=FFC0C0
  *   area A1:D20 | salto 20 | horizontal
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -439,7 +442,7 @@ int cuentas_guion(const char *ruta)
 			continue;
 		}
 		if (iguales(o, "grafico")) {
-			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas" };
+			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas", "combinado" };
 			char tp[32];
 			rango r;
 			grafico g;
@@ -452,7 +455,7 @@ int cuentas_guion(const char *ruta)
 			tp[kk] = 0;
 			while (*p == ' ')
 				p++;
-			for (kk = 0; kk < 6; kk++)
+			for (kk = 0; kk < 7; kk++)
 				if (iguales(tp, tipos[kk]))
 					t = (int)kk;
 			if (!cu_lee_rango(p, &r, &q)) {
@@ -462,6 +465,13 @@ int cuentas_guion(const char *ruta)
 			gr_nuevo(&g, h, r, t);
 			if (busca(q, " filas"))
 				g.en_filas = 1;
+			if (busca(q, " sin_eje2"))
+				g.eje2 = 0;
+			if (busca(q, " apiladas"))
+				g.apiladas = 1;
+			z = busca(q, "lineas=");
+			if (z)
+				g.lineas = (u8)(z[7] - '0');
 			z = busca(q, "titulo=");
 			if (z) {
 				u32 j = 0;
@@ -479,6 +489,33 @@ int cuentas_guion(const char *ruta)
 				g.c = (u16)c;
 			}
 			op_grafico(l, h, -1, &g);
+			continue;
+		}
+		if (iguales(o, "vegrafico")) {
+			/* [Oficina 64] vegrafico N DESCRIPCIÓN: el gráfico N de la hoja es así
+			 * («combinado A1:D5 en=A7 eje2=1 lineas=0 apiladas=0 filas=0 rotulos=1 ley=1 titulo=...») */
+			static const char *const tipos[] = { "columnas", "barras", "lineas", "sectores", "dispersion", "areas", "combinado" };
+			u32 ng = (u32)numero(p, &q);
+			char d[400], r1[32], r2[16];
+
+			while (*q == ' ')
+				q++;
+			if (ng >= h->n_gr) {
+				falla(o, "no hay tal gráfico", q);
+				continue;
+			}
+			{
+				const grafico *g = &h->gr[ng];
+
+				cu_rango_texto(g->datos, r1);
+				cu_ref_texto(g->f, g->c, r2);
+				fmt(d, sizeof d, "%s %s en=%s eje2=%u lineas=%u apiladas=%u filas=%u rotulos=%u ley=%u titulo=%s",
+				    g->tipo < 7 ? tipos[g->tipo] : "?", r1, r2, g->eje2, g->lineas, g->apiladas, g->en_filas, g->rotulos, g->leyenda, g->titulo);
+			}
+			if (iguales(d, q))
+				bien++;
+			else
+				falla(o, d, q);
 			continue;
 		}
 		if (iguales(o, "condicional")) {

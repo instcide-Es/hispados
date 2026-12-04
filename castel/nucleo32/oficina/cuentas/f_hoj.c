@@ -159,7 +159,7 @@ static void escribe_386(libro *l, hoja *h, bufer *b, int activa)
 		buf_fmt(b, "P %u %u\r\n", h->inm_c, h->inm_f);
 	for (i = 0; i < h->n_gr; i++) {
 		const grafico *g = &h->gr[i];
-		static const u8 a386[GR_N] = { GT_BARRAS, GT_BARRAS, GT_LINEAS, GT_SECTORES, GT_XY };
+		static const u8 a386[GR_N] = { GT_BARRAS, GT_BARRAS, GT_LINEAS, GT_SECTORES, GT_XY, GT_LINEAS, GT_BARRAS };
 		char r[24];
 
 		if (g->hoja != h->id || g->datos.f1 >= 1000 || g->datos.c1 >= 64)
@@ -379,6 +379,8 @@ static void escribe_2(libro *l, hoja *h, bufer *b, int primera)
 		esc(b, g->eje_x);
 		buf_c(b, '\t');
 		esc(b, g->eje_y);
+		/* [Oficina 64] (combinado) el eje de la derecha y cuántas líneas */
+		buf_fmt(b, "\t%u\t%u", g->eje2, g->lineas);
 		buf_txt(b, "\r\n");
 	}
 	if (h->hay_filtro) {
@@ -463,6 +465,7 @@ typedef struct {
 
 /* los campos de una línea 2x (separados por tabuladores; sin los escapes) */
 #define MAX_CAMPOS 40
+#define MAX_LINEAS_GR 16
 typedef struct {
 	char *c[MAX_CAMPOS];
 	int n;
@@ -754,6 +757,8 @@ static void lee_2(libro *l, hoja *h, const linea *ls, u32 nl)
 			copia(g.titulo, campo(k, 14), sizeof g.titulo);
 			copia(g.eje_x, campo(k, 15), sizeof g.eje_x);
 			copia(g.eje_y, campo(k, 16), sizeof g.eje_y);
+			g.eje2 = (u8)(num(campo(k, 17)) != 0);
+			g.lineas = (u8)(num(campo(k, 18)) < MAX_LINEAS_GR ? num(campo(k, 18)) : 0);
 			n2 = so_repide(h->gr, (h->n_gr + 1) * sizeof(grafico));
 			if (n2) {
 				h->gr = n2;

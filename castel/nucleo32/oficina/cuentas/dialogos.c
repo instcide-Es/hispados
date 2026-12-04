@@ -1608,9 +1608,10 @@ void dlg_ordenar(void)
 #define ID_GR_LEY 167
 #define ID_GR_REJ 168
 #define ID_GR_MUESTRA 169
+#define ID_GR_EJE2 159
 static grafico gr_trabajo;
 static int gr_indice;
-static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)|Áreas";
+static const char *const TIPOS_GR = "Columnas|Columnas apiladas|Barras|Barras apiladas|Líneas|Sectores|Dispersión (X Y)|Áreas|Combinado (columnas y línea)";
 
 static void lee_gr(grafico *g)
 {
@@ -1621,7 +1622,7 @@ static void lee_gr(grafico *g)
 	const char *p = val_de(ID_GR_RANGO);
 	u32 k = 0;
 
-	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : t == 7 ? GR_AREAS : GR_DISPERSION);
+	g->tipo = (u8)(t <= 1 ? GR_COLUMNAS : t <= 3 ? GR_BARRAS : t == 4 ? GR_LINEAS : t == 5 ? GR_SECTORES : t == 7 ? GR_AREAS : t == 8 ? GR_COMBINADO : GR_DISPERSION);
 	g->apiladas = (u8)(t == 1 || t == 3);
 	{
 		const char *ex = strchr(p, '!');
@@ -1647,6 +1648,7 @@ static void lee_gr(grafico *g)
 	copia(g->eje_y, val_de(ID_GR_EY), sizeof g->eje_y);
 	g->leyenda = (u8)elegida(ID_GR_LEY);
 	g->rejilla = (u8)marcado(ID_GR_REJ);
+	g->eje2 = (u8)marcado(ID_GR_EJE2);
 }
 
 static void muestra_grafico(void *u, lienzo *l, const ui_control *c, int x, int y)
@@ -1711,7 +1713,7 @@ void dlg_grafico(int i)
 		gr_trabajo.dx = gr_trabajo.dy = 0;
 	}
 	t = gr_trabajo.tipo == GR_COLUMNAS ? (gr_trabajo.apiladas ? 1 : 0) : gr_trabajo.tipo == GR_BARRAS ? (gr_trabajo.apiladas ? 3 : 2) :
-	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : gr_trabajo.tipo == GR_AREAS ? 7 : 6;
+	    gr_trabajo.tipo == GR_LINEAS ? 4 : gr_trabajo.tipo == GR_SECTORES ? 5 : gr_trabajo.tipo == GR_AREAS ? 7 : gr_trabajo.tipo == GR_COMBINADO ? 8 : 6;
 	{
 		hoja *hd = lib_hoja_id(C.lib, gr_trabajo.hoja);
 		char r[32];
@@ -1724,8 +1726,8 @@ void dlg_grafico(int i)
 	}
 	nuevo_cuadro(i >= 0 ? "Gráfico" : "Asistente para gráficos", an, 0);
 	rotulo(14, y, "&Tipo:");
-	lista(ID_GR_TIPO, 14, y + U + 4, 200, U * 7 + 8, TIPOS_GR, t);
-	ctl(UC_MUESTRA, ID_GR_MUESTRA, 230, y, an - 244, NULL)->al = U * 8 + 12;
+	lista(ID_GR_TIPO, 14, y + U + 4, 246, U * 7 + 8, TIPOS_GR, t);
+	ctl(UC_MUESTRA, ID_GR_MUESTRA, 274, y, an - 288, NULL)->al = U * 8 + 12;
 	Q.pinta_extra = muestra_grafico;
 	y += U * 8 + 22;
 	rotulo(14, y + 4, "&Datos:");
@@ -1744,6 +1746,9 @@ void dlg_grafico(int i)
 	rotulo(14, y + 4, "&Leyenda:");
 	desple(ID_GR_LEY, 120, y, 200, "Ninguna|A la derecha|Abajo", gr_trabajo.leyenda);
 	casilla(ID_GR_REJ, 340, y, 300, "Rayas &guía", gr_trabajo.rejilla);
+	y += H + 8;
+	/* [Oficina 64] el combinado: la última serie, en línea; con su eje a la derecha */
+	casilla(ID_GR_EJE2, 120, y, an - 134, "Combinado: la línea, con su &eje a la derecha", gr_trabajo.eje2);
 	y += H + 14;
 	Q.al = y + H + 14;
 	aceptar_cancelar(i >= 0 ? "Aceptar" : "&Crear");
