@@ -11724,3 +11724,68 @@ Lo que queda: las columnas de Pluma (2 y 3, con raya), los estilos de
 carácter con nombre, la vista de borrador; en Cuentas, FILTRAR, ORDENAR y
 UNICOS con matrices que se desbordan, los gráficos combinados y guardar y
 leer los gráficos en .XLSX y .ODS; las letras en el Navegador.
+
+## 62. Pluma 64: columnas, estilos de carácter y borrador (04/12/2026, rama `h64-oficina2`)
+
+Lo que quedaba de Pluma en la sección 61. Todo con `OFI_HOY`: PLUMA.BIN de
+Hispa-Pentium se sigue haciendo (`pluma/hacer.sh`) y no lleva nada nuevo.
+
+- **Las columnas** (Formato > Columnas; el botón «Columnas» de la pestaña
+  Documento, con su icono; `PLUMA --columnas ARCHIVO` abre el cuadro): una,
+  dos o tres columnas iguales para todo el documento, el hueco entre ellas
+  (1,25 cm, el de Word y LibreOffice) y, si se quiere, una raya en medio;
+  el cuadro lleva una muestra. `maqueta.c` parte los párrafos al ancho de la
+  columna (`doc_ancho_col`) y, al llenarla, sigue en la de al lado y luego
+  en la página siguiente; las tablas y las imágenes más anchas que la
+  columna se estrechan a ella (sin tocar el documento). Cada trozo lleva la
+  x de su columna (`trozo.x`) y `pinta_pag.c` la suma: la pantalla y el PDF
+  son lo mismo; la raya va de arriba hasta lo más bajo de la página. El
+  clic busca la columna por la x; arriba y abajo pasan de lo bajo de una
+  columna a lo alto de la siguiente (a la misma distancia de su borde); la
+  regla enseña la de la columna del cursor; se deshace con lo de la página.
+  Se guardan y se leen en .PLU (registro 11), .RTF (`\cols \colsx
+  \linebetcol`), .DOCX (`<w:cols w:num w:space w:sep>`) y .ODT
+  (`style:columns fo:column-count fo:column-gap` con `style:column-sep`).
+- **Los estilos de carácter con nombre**: la lista «Carácter» de la pestaña
+  Redactar (al lado del estilo del párrafo) pone a lo elegido Énfasis
+  (cursiva), Énfasis intenso, Destacado (negrita), Cita en línea (cursiva
+  gris) o Código (de ancho fijo); «Ninguno» lo quita (vuelve a la letra del
+  estilo del párrafo) y «Nuevo, con la letra de lo elegido...» guarda con un
+  nombre lo que la letra de lo elegido tiene de distinto. Sin nada elegido,
+  vale para lo que se escriba; la lista dice el de lo del cursor; al
+  cambiar el estilo del párrafo, el de carácter se queda; la brocha también
+  lo copia. Cada letra lleva el suyo (`fmt_letra.ecar`). Se guardan en .PLU
+  (registros 12 y 13), .DOCX (`w:style w:type="character"` y `w:rStyle`,
+  con los nombres de Word: Emphasis, Strong, Intense Emphasis) y .ODT
+  (`style:family="text"` y un `text:span` con su nombre por fuera del de su
+  formato, con los de LibreOffice: Emphasis, Strong Emphasis, Quotation,
+  Source Text), y se leen de los tres (también los de otros programas).
+- **La vista de borrador** (Ver > Borrador en el menú de siempre y en la
+  pestaña Ver; `PLUMA --borrador ARCHIVO`): el texto seguido en una tira
+  blanca, sin los huecos entre las páginas, el encabezado, el pie, las
+  notas al pie ni los márgenes de arriba y abajo, con una raya de trazos
+  donde cambia de página. Es la misma maqueta (las páginas siguen siendo
+  las del PDF: «Página 2 de 3»): cada página se pone con lo de arriba de su
+  texto seguido de lo de la de antes (`pagina.usado`, `y_seguido`), así el
+  cursor, el clic, arriba y abajo y elegir de una página a otra van como en
+  la vista de página. Con columnas se ven las columnas. Vista previa,
+  borrador y «Normal (diseño de página)» se excluyen.
+
+Las pruebas: `oficina/pruebas_pluma64.sh` (nuevo; ASan y UBSan),
+**13 bien, 0 mal**: el cuadro de las columnas (2 con raya, la pantalla con
+letra a los dos lados y la raya), el clic y arriba y abajo entre columnas,
+el PDF con las dos columnas (`pdftotext -layout`) y la raya, .PLU, .RTF,
+.DOCX y .ODT de ida y vuelta con el mismo PDF, 3 columnas con una tabla y
+una imagen que se estrechan (`pdftotext -bbox`, `pdfimages -list`); la lista
+de los estilos de carácter (Énfasis, Destacado, Código, uno nuevo,
+quitarlo, Título 1 encima), su `w:rStyle` y su `style:family="text"`, de
+ida y vuelta por .ODT y .PLU; el botón del borrador, la raya de trazos sin
+el gris de la mesa, el clic y arriba entre páginas, elegir de una a otra y
+`carta.docx` sin encabezado. `pruebas_letras.sh` sigue en 19 bien y 0 mal;
+`pruebas_hoy.sh`, 10 bien y 0 mal con las columnas y los estilos de
+carácter (con el borrador, 9 y 1: el aviso al compilar
+`cuentas/grafico.c`, de la tanda de Cuentas que va a la vez, no de Pluma).
+
+Lo que queda: las columnas por secciones (hoy, de todo el documento) y
+el salto de columna; igualar el largo de las columnas al final; el
+borrador con una sola columna aunque el documento tenga varias, como Word.
