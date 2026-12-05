@@ -113,6 +113,7 @@ int vformatear(char *d, int cabe, const char *p, va_list va)
 		case 'd':
 		case 'u':
 		case 'x':
+		case 'X':	/* (SONIDO-BT) en mayúsculas: los registros del LPE y del códec, como los escribe el núcleo */
 			v = va_arg(va, u32);
 			n = 0;
 			if (*p == 'd' && (int)v < 0) {
@@ -120,8 +121,8 @@ int vformatear(char *d, int cabe, const char *p, va_list va)
 				v = -(int)v;
 			}
 			do {
-				u32 b = *p == 'x' ? 16 : 10;
-				t[n++] = "0123456789abcdef"[v % b];
+				u32 b = *p == 'x' || *p == 'X' ? 16 : 10;
+				t[n++] = (*p == 'X' ? "0123456789ABCDEF" : "0123456789abcdef")[v % b];
 				v /= b;
 			} while (v);
 			for (i = n; i < ancho; i++)

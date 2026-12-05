@@ -7,10 +7,10 @@
 # firmware y su códec RT5640 por I2C) y todo lo de ACPI para el informe de
 # los dispositivos. Ni QEMU ni nadie emula el LPE, así que, en el anfitrión:
 #   1. build/lpe_sim (tests/sonido/lpe_sim.c): lpe.c y rt5640.c de SONIDO.BIN
-#      contra un LPE y un RT5640 de mentira, en once escenarios: el del Acer;
+#      contra un LPE y un RT5640 de mentira, en trece escenarios: el del Acer;
 #      el reloj de 19,2 MHz con una trama por entrada y sin lista enlazada;
 #      sin la DRAM del DSP; con el «handshake» al revés; sin DMA; sin códec;
-#      con otro códec; sin reloj; con los pitidos de prueba; con el jack; y forzando las patillas;
+#      con otro códec; sin reloj; con los pitidos de prueba; con el jack; forzando las patillas; con un DMA que cuenta en transferencias; y con uno que empieza por sus registros;
 #   2. build/acpi_sim con la SSDT de lo del sonido de la DSDT de verdad
 #      (tests/acpi/acer-sonido.asl): \LPE.TXT (acpi/pentium/lpe.c) y todo lo
 #      de ACPI en texto (acpi/pentium/todos.c: las tablas, y todos los
@@ -22,7 +22,7 @@ local X=$P/sonidobt R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S e
 rm -rf $X; mkdir -p $X
 if ! make -s -C $R build/lpe_sim build/acpi_sim > $X/make.txt 2>&1; then ko "no se hacen build/lpe_sim y build/acpi_sim: $(tail -2 $X/make.txt)"; return; fi
 # ---- 1. el LPE y el códec de mentira ----
-for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas; do
+for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros; do
   $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
     ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
@@ -33,11 +33,11 @@ done
 S=$X/acer.txt
 mira "el Acer de mentira: el LPE a D0, el reloj del códec, el SSP0 medido (96000 entradas por segundo: 25 MHz, una muestra por entrada) y el DMA dando vueltas a la DRAM con la lista enlazada" \
   "^LPE: estaba dormido: a D0" "^PMC: .* forzado a 19,2 MHz (ahora 5h)$" "^SSP0: reloj de 25000000 Hz; cada entrada de la cola es una muestra$" \
-  "^DMA: el anillo en la DRAM del DSP, con lista enlazada, handshake 1: VA " "^EN MARCHA: SSP0, DMA con el anillo en la DRAM del DSP y lista enlazada, handshake 1$"
+  "^DMA: el anillo en la DRAM del DSP, con lista enlazada, handshake 1, los trozos contados en octetos: VA " "^EN MARCHA: SSP0, DMA con el anillo en la DRAM del DSP y lista enlazada, handshake 1$"
 S=$X/lento.txt
 mira "con el reloj de 19,2 MHz: lo ve por el ritmo (36864), pone el divisor 4/25 y sigue; y sin lista enlazada, la recarga automática" \
   "^SSP0: su reloj es de 19,2 MHz: con el divisor 4/25, 4[78][0-9][0-9][0-9] entradas por segundo$" "^SSP0: reloj de 19200000 Hz; cada entrada de la cola es una trama" \
-  "con lista enlazada, handshake 1: no va" "con recarga automática, handshake 1: VA "
+  "con lista enlazada, handshake 1, los trozos contados en octetos: no va" "con recarga automática, handshake 1, los trozos contados en octetos: VA "
 S=$X/sindma.txt
 mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
 S=$X/prueba.txt

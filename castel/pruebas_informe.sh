@@ -166,15 +166,12 @@ PY
     "^       ARRANQUE.TXT: usb: aparato 0, 0627:0001, velocidad alta" "^== Todos los dispositivos ==$" "^  \[OK\] Intel PRO/1000 MT (82540EM)  \[8086:100E; bus PCI, 00:03\.0; funciona; RED\.BIN\]$" \
     "^== Fin del informe ==$"
   # (INFORME-TODO) todo el equipo: cada dispositivo con sus datos, el USB con detalle, todo lo de ACPI y el registro
-  mira "(INFORME-TODO) y TODO lo demás del equipo: la caja, el procesador y la memoria del SMBIOS; cada dispositivo con sus datos; el USB con sus puertos, sus aparatos y sus interfaces; las tablas de ACPI (solo sus nombres) y todos sus dispositivos con su _CRS; y el registro del arranque" \
+  mira "(INFORME-TODO) y TODO lo demás del equipo: la caja, el procesador y la memoria del SMBIOS; cada dispositivo con sus datos; el USB con sus puertos, sus aparatos y sus interfaces; lo de ACPI (aquí, sin el servicio: lo dice; con él, la parte 73) y el registro del arranque" \
     "^  Clase de equipo: " "^  Módulo de memoria 1: 128 MB" "^== Cada dispositivo, con todos sus datos ==$" "^-- \[OK\] Intel PRO/1000 MT (82540EM)  \[8086:100E\]$" \
     "^       Subsistema: 1AF4:1100$" "^== El USB, con detalle ==$" "^USB: [1-9] controladoras tomadas, [1-9] aparatos, 0 sitios con fallos de enumeración apuntados$" \
     "^  Controladora EHCI número 0: [0-9]* puertos$" "^    puerto 1: el aparato 0$" "^  Aparato 0: 0627:0001, velocidad alta (480 Mb/s), en el puerto 1 de su controladora; USB 2\.00; clase 00/00/00" \
     "^      interfaz 0: clase 03/00/00$" "^      extremo 81h: de interrupción, paquetes de 8 (interfaz 0)$" "^== ACPI: las tablas y todos sus dispositivos ==$" \
-    "^Tablas ACPI (solo sus nombres: su contenido no sale del equipo):$" "^  DSDT  [0-9]* octetos, revisión [0-9]*, de BOCHS / BXPC" "^FADT: perfil " "^MADT: 1 procesadores, 1 IOAPIC" \
-    "^Dispositivos ACPI (todos los del espacio de nombres, también los que no están):$" "^  ._SB_\.PCI0  PNP0A03  está (sin _STA); lo lleva pci\.cas$" \
-    "^  ._SB_\.PCI0\.ISA_\.KBD_  PNP0303  _STA Fh: está; lo lleva teclado\.cas$" "^      puertos: 0060h-0060h$" "^      IRQ: 1 (por flanco, activa alta)$" \
-    "^En total: [0-9]* dispositivos ACPI; [0-9]* están; [0-9]* de los que están, SIN CONTROLADOR\.$" "^== El registro del arranque ==$"
+    "^  No hay datos de ACPI: el servicio de ACPI (ACPI\.BIN) no está en marcha en este arranque" "^== El registro del arranque ==$"
   mira "y lo que no debe salir, saneado: la ruta del documento, la IP pública, la MAC, la red (y el BSSID, sin sus 3 últimos octetos), los nombres de los usuarios y del equipo, y el HTML" \
     "^       ARRANQUE.TXT: usb: 0627:0001 guardado en (ruta) y en C:.HISPA.RED.INI$" "^       ARRANQUE.TXT: usb: 0627:0001 desde (IP pública) y desde 192.168.1.5$" \
     "^       ARRANQUE.TXT: usb: 0627:0001 MAC 52:54:00:xx:xx:xx$" "^       ARRANQUE.TXT: usb: 0627:0001 se conecta a la red «(quitado)»$" \

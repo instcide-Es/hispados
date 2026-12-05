@@ -8733,7 +8733,7 @@ es más seguro (cambia unas incógnitas por otras, y no es libre).
 
 **No se ha probado en el equipo de verdad** (ni QEMU ni nadie emula el LPE):
 la parte 73 (`SOLO=sonidobt`, `castel/pruebas_sonidobt.sh`) prueba la lógica
-contra un LPE y un RT5640 de mentira (`tests/sonido/lpe_sim.c`, once
+contra un LPE y un RT5640 de mentira (`tests/sonido/lpe_sim.c`, trece
 escenarios) y lo de ACPI con `acpi_sim` y lo del sonido de la DSDT de verdad
 (`tests/acpi/acer-sonido.asl`). La memoria de prueba: `Acer-One-10/Sonido-1`.
 

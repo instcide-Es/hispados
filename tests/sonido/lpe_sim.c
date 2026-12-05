@@ -9,7 +9,7 @@
  * mide, lo que decide y lo que le deja puesto al códec.
  *
  *   lpe_sim ESCENARIO   (castel/pruebas_sonidobt.sh): acer, lento, ram,
- *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack, patillas
+ *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack, patillas, transferencias, registros
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdarg.h>
@@ -25,6 +25,8 @@ static int por_trama;			/* cada entrada de la cola, una trama */
 static int con_lista = 1, con_recarga = 1;	/* lo que sabe hacer su DMA */
 static int con_dram = 1, con_ram = 1;
 static int hs_alreves;			/* la transmisión, con el número de la recepción */
+static int en_transferencias;		/* el largo de los trozos del DMA, en transferencias (no en octetos) */
+static int empieza_por_registros;	/* con lista, el primer trozo es el de los registros (no el primero de la lista) */
 static int codec_esta = 1;
 static u16 codec_id = 0x6231;
 static int ssp_del_codec = 0;		/* a qué SSP está cableado el códec */
@@ -72,6 +74,12 @@ static u32 escritas[3];		/* las que se han escrito a mano */
 static double sonado[3];		/* tramas que han salido por cada SSP */
 static u32 sar_ini, bloque_ini, bloque_n;	/* el trozo que lleva el DMA */
 static double sar_f;
+static u32 largo_trozo(void)
+{
+	u32 n = dmac[0x1C / 4] & 0x1FFFF;
+
+	return en_transferencias ? n * (((dmac[0x18 / 4] >> 4) & 7) == 2 ? 4 : 2) : n;
+}
 static int mal;				/* cosas mal hechas vistas por el modelo */
 
 static double ritmo_ssp(int p)		/* entradas por segundo que se lleva */
@@ -134,7 +142,7 @@ static void avanza(double us)
 					dmac[0x18 / 4] = lee_dma32(l + 12);
 					dmac[0x1C / 4] = lee_dma32(l + 16);
 					bloque_ini = dmac[0];
-					bloque_n = dmac[0x1C / 4] & 0x1FFFF;
+					bloque_n = largo_trozo();
 					sar_f = bloque_ini;
 					if (!bloque_n)
 						dmac[0x3A0 / 4] &= ~1u;
@@ -209,7 +217,7 @@ void sim_escribe(int z, u32 off, u32 v)
 
 			if ((que & 1) && (v & 1) && !(dmac[0x3A0 / 4] & 1)) {
 				/* (con lista enlazada, el DesignWare toma el primer trozo de la lista) */
-				if ((dmac[0x18 / 4] & 0x18000000) && dmac[0x10 / 4] && con_lista) {
+				if ((dmac[0x18 / 4] & 0x18000000) && dmac[0x10 / 4] && con_lista && !empieza_por_registros) {
 					u32 l = dmac[0x10 / 4];
 
 					dmac[0x00 / 4] = lee_dma32(l);
@@ -220,7 +228,7 @@ void sim_escribe(int z, u32 off, u32 v)
 				}
 				sar_ini = bloque_ini = dmac[0];
 				sar_f = sar_ini;
-				bloque_n = dmac[0x1C / 4] & 0x1FFFF;
+				bloque_n = largo_trozo();
 				if (!(dmac[0x398 / 4] & 1) || !bloque_n)
 					mal++;
 			}
@@ -376,6 +384,10 @@ int main(int argc, char **argv)
 		strcpy(ini_texto, "lpe_prueba=1\r\n");
 	else if (!strcmp(e, "jack"))
 		strcpy(ini_texto, "lpe_jack=1\r\n");
+	else if (!strcmp(e, "transferencias"))
+		en_transferencias = 1;
+	else if (!strcmp(e, "registros"))
+		empieza_por_registros = 1;
 	else if (!strcmp(e, "patillas"))
 		strcpy(ini_texto, "lpe_patillas=1\r\n");
 	rt[0xFF] = codec_id;
@@ -412,7 +424,10 @@ int main(int argc, char **argv)
 	mira((rt[0x63] & 0xE818) == 0xE818 && pr[0x3D] == 0x3600 && pr[0x23] == 0x1804, "códec: la referencia y los privados de arranque");
 	mira((rt[0xBB] & 0xE000) == 0x6000 && (rt[0xFB] & 0x1100) == 0x1100, "códec: el jack, por JD2");
 	/* el DMA elegido */
-	if (!strcmp(e, "acer") || !strcmp(e, "prueba") || !strcmp(e, "jack") || !strcmp(e, "patillas"))
+	if (!strcmp(e, "transferencias"))
+		mira(strstr(estado.detalle, "la DRAM, lista") != 0 && (dmac[0x1C / 4] & 0x1FFFF) == 1024,
+		     "si el DMA cuenta el largo en transferencias (la lectura se salía del anillo), lo ve y lo pone así");
+	if (!strcmp(e, "acer") || !strcmp(e, "prueba") || !strcmp(e, "jack") || !strcmp(e, "patillas") || !strcmp(e, "registros"))
 		mira(strstr(estado.detalle, "la DRAM, lista") != 0, "el anillo en la DRAM del DSP, con la lista enlazada");
 	if (!strcmp(e, "lento"))
 		mira(strstr(estado.detalle, "la DRAM, recarga") != 0 && shim[0xEC / 4] == 0x60000004 && shim[0xE8 / 4] == 25,

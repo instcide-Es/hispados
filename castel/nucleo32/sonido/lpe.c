@@ -119,10 +119,12 @@ static int jack_visto = -2, alt_puesto = 1;
 /* el DMA elegido */
 static int dma_mem, dma_modo, dma_va;	/* mem: 0 la DRAM del DSP, 1 la del equipo; modo: 0 lista enlazada, 1 recarga */
 static u32 dma_hs;			/* el «handshake» de la transmisión del SSP */
+static u32 ts_div = 1;			/* el largo de un trozo se cuenta en octetos (1) o en transferencias (2 o 4 octetos cada una) */
 static u8 *an[2];			/* el anillo en cada memoria (a la vista) */
 static u32 *lista[2];			/* y su lista enlazada */
 static u32 an_dma[2], lista_dma[2];	/* como los ve el DMA */
 static u32 rearranques, vacios;
+static int visto_raro;			/* en alguna prueba la lectura se ha salido del anillo o ha ido hacia atrás */
 
 /* ---- el registro: \SONIDO.LOG ---- */
 static char reg_t[28000];
@@ -381,14 +383,17 @@ static void dma_arranca(int mem, int modo, u32 hs)
 			l[i * 8 + 1] = dar;
 			l[i * 8 + 2] = lista_dma[mem] + ((i + 1) % N_BLOQUES) * 32;
 			l[i * 8 + 3] = ctl | 0x18000000;
-			l[i * 8 + 4] = 0xC0000000 | BLOQUE;
+			l[i * 8 + 4] = 0xC0000000 | (BLOQUE / ts_div);
 			l[i * 8 + 5] = l[i * 8 + 6] = l[i * 8 + 7] = 0;
 		}
+		/* el DesignWare toma el primer trozo de la lista; por si este
+		 * empezara por lo que dicen sus registros, en ellos va el ÚLTIMO
+		 * trozo del anillo: de las dos formas sigue por el primero y da vueltas */
 		ESC(Z_DMA, D_LLP, lista_dma[mem]);
-		ESC(Z_DMA, D_SAR, an_dma[mem]);
+		ESC(Z_DMA, D_SAR, an_dma[mem] + (N_BLOQUES - 1) * BLOQUE);
 		ESC(Z_DMA, D_DAR, dar);
 		ESC(Z_DMA, D_CTL_LO, ctl | 0x18000000);
-		ESC(Z_DMA, D_CTL_HI, 0xC0000000 | BLOQUE);
+		ESC(Z_DMA, D_CTL_HI, 0xC0000000 | (BLOQUE / ts_div));
 		ESC(Z_DMA, D_CFG_LO, 0x00000003);
 	} else {
 		/* la recarga automática: un solo trozo, el anillo entero, una y otra vez */
@@ -396,10 +401,11 @@ static void dma_arranca(int mem, int modo, u32 hs)
 		ESC(Z_DMA, D_SAR, an_dma[mem]);
 		ESC(Z_DMA, D_DAR, dar);
 		ESC(Z_DMA, D_CTL_LO, ctl);
-		ESC(Z_DMA, D_CTL_HI, 0xC0000000 | ANILLO);
+		ESC(Z_DMA, D_CTL_HI, 0xC0000000 | (ANILLO / ts_div));
 		ESC(Z_DMA, D_CFG_LO, 0xC0000003);
 	}
 	ESC(Z_DMA, D_CFG_HI, hs << 4);
+	ESC(Z_SSP, S(SFIFOTT), 0x00030003);	/* (el umbral de las colas del SSP para pedir al DMA) */
 	ESC(Z_DMA, D_CH_EN, 0x0101);
 	ESC(Z_SSP, S(SSCR0), LEE(Z_SSP, S(SSCR0)) | SSE);
 	ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) | TSRE);
@@ -446,8 +452,9 @@ static int dma_prueba(int mem, int modo, u32 hs)
 	t = ahora_us();
 	ritmo = (u32)(t - t0) ? divide64((u64)avance * 1000000, (u32)(t - t0)) : 0;
 	bien = vueltas >= 1 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 160000 && ritmo < 225000;
-	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
-		   nm[mem], nd[modo], hs, bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
+	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u, los trozos contados en %s: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
+		   nm[mem], nd[modo], hs, ts_div == 1 ? "octetos" : "transferencias", bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
+	visto_raro |= fuera || atras;
 	if (!bien)
 		dma_dice("al no ir");
 	if (LEE(Z_SSP, S(SSSR)) & TUR)
@@ -648,7 +655,7 @@ int lpe_buscar(struct tarjeta *t)
 	static const u32 hs_de[3][2] = { { 1, 0 }, { 3, 2 }, { 5, 4 } };	/* la transmisión de cada SSP, y la otra por si van al revés */
 	char codec[48];
 	u32 v, ritmo, k;
-	int r, prueba, mem, modo, h, dram, i;
+	int r, prueba, mem, modo, h, dram, i, u;
 
 #ifdef LPE_SIM
 	r = sim_ficha(&ficha);
@@ -804,6 +811,13 @@ int lpe_buscar(struct tarjeta *t)
 	/* 6. el DMA: se prueba hasta dar con un modo que dé vueltas */
 	dram = dram_va();
 	lpe_apunta("DRAM del DSP: %s desde aquí (CSR %08Xh)", dram ? "se puede escribir y leer" : "NO se puede escribir", LEE(Z_SHIM, SH_CSR));
+	visto_raro = 0;
+	for (u = 0; u < 2 && !dma_va; u++) {
+	/* (la segunda vuelta, solo si la lectura se salía del anillo o iba hacia
+	 * atrás: el largo de los trozos, contado en transferencias y no en octetos) */
+	if (u == 1 && !visto_raro)
+		break;
+	ts_div = u ? (por_trama ? 4 : 2) : 1;
 	for (i = 0; i < 2 && !dma_va; i++) {
 		for (mem = 0; mem < 2 && !dma_va; mem++) {
 			if (mem == 0 && !dram)
@@ -834,6 +848,7 @@ int lpe_buscar(struct tarjeta *t)
 		} else
 			break;
 	}
+	}
 	guarda_registro();
 	if (!dma_va) {
 		error_("el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)");
@@ -851,8 +866,8 @@ int lpe_buscar(struct tarjeta *t)
 	estado.detecta = 0;
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail), SSP%d", puerto);
 	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; sin firmware: DMA en %s, %s", dma_mem ? "RAM" : "la DRAM", dma_modo ? "recarga" : "lista");
-	lpe_apunta("EN MARCHA: SSP%d, DMA con el anillo en %s y %s, handshake %u", puerto, dma_mem ? "la memoria del equipo" : "la DRAM del DSP",
-		   dma_modo ? "recarga automática" : "lista enlazada", dma_hs);
+	lpe_apunta("EN MARCHA: SSP%d, DMA con el anillo en %s y %s, handshake %u%s", puerto, dma_mem ? "la memoria del equipo" : "la DRAM del DSP",
+		   dma_modo ? "recarga automática" : "lista enlazada", dma_hs, ts_div == 1 ? "" : " (los trozos, en transferencias)");
 	t->empezar = lpe_empezar;
 	t->posicion = lpe_posicion;
 	t->cada_vez = lpe_cada_vez;

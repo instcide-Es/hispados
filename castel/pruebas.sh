@@ -363,7 +363,7 @@
 #      escritorio en caliente, Automático sin teclado (la pregunta, enchufar y quitar un
 #      teclado USB) y el teclado en pantalla escribiendo «año\@ áéí» y «qeu tal estas».
 #  73. (SONIDO-BT, INFORME-TODO, SOLO=sonidobt) El sonido de las tabletas Bay Trail (pruebas_sonidobt.sh):
-#      lpe.c y rt5640.c de SONIDO.BIN contra un LPE y un RT5640 de mentira (build/lpe_sim, once
+#      lpe.c y rt5640.c de SONIDO.BIN contra un LPE y un RT5640 de mentira (build/lpe_sim, trece
 #      escenarios), y acpi_sim con lo del sonido de la DSDT de verdad del Acer One 10: \LPE.TXT y
 #      todo lo de ACPI en texto para el informe de los dispositivos (todos.c).
 #  64. (BT-UART, SOLO=btuart) El Bluetooth de la UART del Acer One 10 (pruebas_btuart.sh): la
