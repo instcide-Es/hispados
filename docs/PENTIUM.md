@@ -3161,10 +3161,15 @@ placa), en cada función del puente (una por zócalo):
    contestaría en los 32). A un zócalo vacío, apagado o con una tarjeta de 16
    bits no se le manda ni un ciclo de configuración (lo mismo hace Linux, que
    no recorre el bus de un puente CardBus hasta que enciende una);
-3. las ventanas, si la BIOS no las puso: 4 MB de memoria (un hueco libre:
-   `pci_hueco`) y 256 puertos (de FF00h hacia abajo, donde no haya nadie); la
-   segunda de cada, cerrada (base por encima del límite: 0/0 abriría los
-   primeros 4 K);
+3. las ventanas (memoria y puertos): las de la BIOS si las puso bien y, si
+   no, **cerradas**: solo se abren cuando una tarjeta CardBus ya encendida
+   tiene zonas de esa clase (4 MB de memoria en un hueco libre, `pci_hueco`;
+   256 puertos, de FF00h hacia abajo, donde no haya nadie de los que se ven;
+   la Wi-Fi no tiene puertos). Con el zócalo vacío o con una de 16 bits no
+   se abre nada. En la placa hay puertos que no salen en ningún registro base
+   (los de ACPI y del SMBus del ALi M7101 están en sus E0h y E2h): una
+   ventana puesta a ciegas podría caer encima. La segunda de cada, cerrada
+   (base por encima del límite: 0/0 abriría los primeros 4 K);
 4. el control del puente (3Eh): interrupciones por PCI, sin «prefetch», sin
    «ISA» ni «VGA» (con el de ISA el puente no pasaría los puertos
    x100h-x3FFh de su ventana); el reinicio de la tarjeta (CRST) se pone

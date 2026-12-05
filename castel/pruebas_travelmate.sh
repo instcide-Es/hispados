@@ -42,7 +42,8 @@
 #      Vpp a 3,3 V (control 33h) y nunca más; una de 16 bits («=16»), una
 #      «CardBus de 5 V» («=5v»), una cuya corriente no queda bien («=mala») y
 #      una que no contesta en su bus («=muda») acaban todas sin corriente
-#      (control 00h);
+#      (control 00h); la ventana de puertos, cerrada si la tarjeta no tiene
+#      puertos, y abierta si los tiene («=es»);
 #  11. (AUDITORÍA) OHCI en caliente, lo que faltaba: el teclado con el que se
 #      teclea se quita y se vuelve a poner (y sigue tecleando: ñ, \ y @); un
 #      concentrador que se enchufa, con una memoria detrás, y se quita entero.
@@ -152,10 +153,10 @@ if [ -f $X/DISPOSIT.BIN ]; then
   MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes cardbusprueba" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
     nice $N/probar.sh $BIN ":pausa 3" "disposit /informe" ":pausa 6" > $X/cb.sal 2>&1
   tr -d '\r' < $X/cb.sal > $X/cb.txt; S=$X/cb.txt
-  mira "CardBus: el O2Micro OZ6933 (zócalo 0): bus 1 y las ventanas puestas aquí; la tarjeta a 3,3 V, encendida y en su bus: la Atheros AR5416 (168C:0023), con su zona en la ventana" \
-    "^cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:1E\.0; registros en [0-9A-F]*h; bus 1, ventanas [0-9A-F]*h-[0-9A-F]*FFFh y puertos [0-9A-F]*00h (puesto aquí Eh;" \
+  mira "CardBus: el O2Micro OZ6933 (zócalo 0): bus 1 y la ventana de memoria puestos aquí (la de puertos, cerrada: la tarjeta no tiene); la tarjeta a 3,3 V (Vcc y Vpp: control 33h), encendida y en su bus: la Atheros AR5416 (168C:0023), con su zona en la ventana" \
+    "^cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:1E\.0; registros en [0-9A-F]*h; bus 1, ventanas [0-9A-F]*h-[0-9A-F]*FFFh y puertos 0000h (puesto aquí 6h;" \
     "estado del zócalo 30000828h, control (la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en [0-9A-F]*0000h$"
-  mira "CardBus: el zócalo 1 (la función 1 del puente), vacío, en su propio bus y sin corriente" "^cardbus: zócalo 1: O2Micro OZ6933 (1217:6933) en 00:1E\.1; registros en [0-9A-F]*h; bus 2, .*control (la corriente) 00h: vacío$"
+  mira "CardBus: el zócalo 1 (la función 1 del puente), vacío, en su propio bus, sin corriente y con las ventanas cerradas (no se abren sin tarjeta)" "^cardbus: zócalo 1: O2Micro OZ6933 (1217:6933) en 00:1E\.1; registros en [0-9A-F]*h; bus 2, ventanas 00000000h-00000000h y puertos 0000h (puesto aquí 3h; .*control (la corriente) 00h: vacío$"
   mira "CardBus: el informe de dispositivos: el puente, en marcha con cardbus.cas; y la tarjeta, como un aparato PCI más" \
     "\[1217:6933\]$" "^       Controlador: cardbus.cas (en el núcleo)$" "^       Detalle: bus 1: tarjeta CardBus 168C:0023$" "^       Detalle: zócalo vacío (bus 2)$" "\[168C:0023\]$"
   if [ "$(grep -a -c "\[168C:0023\]$" $S)" = 1 ]; then ok "CardBus: la tarjeta sale una sola vez (no tiene IDSEL y contesta en los 32 números de aparato de su bus: solo se mira el 0)"
@@ -183,6 +184,12 @@ if [ -f $X/DISPOSIT.BIN ]; then
     esac
     if grep -a -q "\[168C:0023\]" $S; then ko "CardBus «$v»: la tarjeta sale en el informe (se ha mirado su bus)"; else ok "CardBus «$v»: la tarjeta no aparece como aparato PCI"; fi
   done
+  # (AUDITORÍA) la ventana de puertos, solo si la tarjeta tiene una zona de puertos
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes cardbusprueba=es" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+    nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 6" > $X/cbes.sal 2>&1
+  tr -d '\r' < $X/cbes.sal > $X/cbes.txt; S=$X/cbes.txt
+  mira "CardBus, una tarjeta con una zona de puertos: entonces sí se abre la ventana de puertos (256, donde no hay nadie), y la tarjeta se monta" \
+    "^cardbus: zócalo 0: la tarjeta tiene puertos: se le abre la ventana FF00h$" "y puertos FF00h (puesto aquí Eh;" "control (la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023" "\[168C:0023\]$"
   MODULOS= ARRANQUE="ordenes cardbusprueba sincardbus" nice $N/probar.sh $BIN ":pausa 2" salir apagar > $X/sincb.sal 2>&1
   if ! grep -a -q "^cardbus:" $X/sincb.sal && grep -a -q "^\[código 5\]" $X/sincb.sal; then ok "CardBus: con «sincardbus» ni se toca"
   else ko "CardBus: con «sincardbus» se toca algo"; fi

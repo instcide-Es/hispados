@@ -593,12 +593,13 @@ módulo Pci
     ;  el reinicio (3Eh, bit 6), como una de verdad. Variantes (para probar
     ;  que la corriente se da con cuidado): 1, una tarjeta de 16 bits de 5 V;
     ;  2, una «CardBus» que dice 5 V; 3, una CardBus de 3,3 V cuya corriente
-    ;  no queda bien («Vcc mal», sin ciclo); 4, una que no contesta en su bus.
+    ;  no queda bien («Vcc mal», sin ciclo); 4, una que no contesta en su bus;
+    ;  5, la buena, con una zona de 256 puertos además (su registro base 1).
     ; -------------------------------------------------------------------------
     público variable sim_cb: bool
     variable sim_cfg: arreglo [192] de nat32
     variable sim_regs: arreglo [2] de nat32       ; las páginas de los registros de los dos zócalos
-    variable sim_muda: bool
+    variable sim_muda, sim_es: bool
 
     público función sim_prepara(página0: nat32, página1: nat32, variante: nat32)
         variable p: puntero a nat32
@@ -621,6 +622,7 @@ módulo Pci
             caso 2: p[2] := 0x30000428          ; «CardBus» de 5 V
             caso 3: p[2] := 0x30000A20          ; CardBus de 3,3 V, «Vcc mal» y sin ciclo de corriente
             caso 4: sim_muda := cierto
+            caso 5: sim_es := cierto
         fin
         p := puntero(página1)
         p[2] := 0x30000006                      ; vacío (CD1 y CD2 a 1)
@@ -628,6 +630,7 @@ módulo Pci
         sim_cfg[2 * 64 + 0] := 0x0023168C
         sim_cfg[2 * 64 + 2] := 0x02000001
         sim_cfg[2 * 64 + 15] := 0x00000100
+        si sim_es entonces sim_cfg[2 * 64 + 5] := 1 fin
         sim_cb := cierto
     fin
 
@@ -676,7 +679,11 @@ módulo Pci
             devolver
         fin
         si c = 2 y r = 4 entonces v := v yb 0xFFFF0000 fin         ; (la zona de la tarjeta: 64 K)
-        si c = 2 y r > 4 y r < 10 entonces v := 0 fin              ; (no tiene más)
+        si c = 2 y r = 5 y sim_es entonces
+            v := (v yb 0xFF00) ob 1                                 ; (su zona de 256 puertos)
+        sino si c = 2 y r > 4 y r < 10 entonces
+            v := 0                                                  ; (no tiene más)
+        fin
         si c = 2 entonces
             si sim_leer(a, 0) = 0xFFFFFFFF entonces devolver fin
         fin

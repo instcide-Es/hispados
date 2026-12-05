@@ -12,9 +12,16 @@
 ;      registros del zócalo, 4 K: si la BIOS no la puso, un hueco libre);
 ;   2. los números de bus (18h: primario, el de la tarjeta y el
 ;      subordinado), si la BIOS no los puso: uno nuevo, detrás del último;
-;   3. las ventanas: una de memoria de 4 MB (1Ch/20h) y una de puertos de
-;      256 (2Ch/30h), si la BIOS no las puso; la segunda de cada, cerrada
-;      (la base por encima del límite);
+;   3. las ventanas (la de memoria, 1Ch/20h; la de puertos, 2Ch/30h): las
+;      de la BIOS si las puso bien y, si no, CERRADAS: solo se abren cuando
+;      una tarjeta CardBus ya encendida tiene zonas de esa clase (4 MB de
+;      memoria en un hueco libre; 256 puertos, de FF00h hacia abajo; la
+;      Wi-Fi no tiene puertos). Con el zócalo vacío o con una tarjeta de 16
+;      bits no se abre nada. En la placa hay
+;      puertos que no salen en ningún registro base (los de ACPI y del SMBus
+;      del ALi M7101 están en sus E0h y E2h): una ventana puesta a ciegas
+;      podría caer encima. La segunda de cada, cerrada (la base por encima
+;      del límite);
 ;   4. el control del puente (3Eh): las interrupciones por PCI (bit 7 a 0),
 ;      sin «prefetch» en las ventanas, sin «ISA» ni «VGA» (bits 2 y 3: con
 ;      el de ISA el puente no pasaría los puertos x100h-x3FFh de su
@@ -169,6 +176,38 @@ módulo Cardbus
         devolver 0
     fin
 
+    ; abre la ventana de puertos del zócalo z (256, donde no haya nadie de
+    ; los que se ven): solo cuando la tarjeta tiene una zona de puertos
+    función abre_puertos(z: nat32)
+        variable p, a: nat32
+        a := zócalos[z].pci
+        p := busca_puertos(VENTANA_PUERTOS)
+        si p = 0 entonces devolver fin
+        pci_escribir(a, 0x2C, p)
+        pci_escribir(a, 0x30, p + VENTANA_PUERTOS - 4)
+        zócalos[z].puesto := zócalos[z].puesto ob 8
+        zócalos[z].puertos := p
+        zócalos[z].puertos_fin := p + VENTANA_PUERTOS
+        apunta2("cardbus: zócalo %u: la tarjeta tiene puertos: se le abre la ventana %04Xh\n", z, p)
+    fin
+
+    ; abre la ventana de memoria del zócalo z (4 MB en un hueco libre): solo
+    ; cuando la tarjeta, ya encendida, tiene una zona de memoria
+    función abre_memoria(z: nat32)
+        variable m, a: nat32
+        a := zócalos[z].pci
+        m := pci_hueco(VENTANA_MEM)
+        si m = 0 entonces
+            apunta0("cardbus: no hay hueco en la memoria para la ventana del puente\n")
+            devolver
+        fin
+        pci_escribir(a, 0x1C, m)
+        pci_escribir(a, 0x20, m + VENTANA_MEM - 0x1000)
+        zócalos[z].puesto := zócalos[z].puesto ob 4
+        zócalos[z].mem := m
+        zócalos[z].mem_fin := m + VENTANA_MEM
+    fin
+
     ; da zonas a la función f de la tarjeta (en el bus del zócalo z), dentro
     ; de sus ventanas: cada registro base se mide (con la función apagada) y
     ; se pone en lo siguiente libre de su ventana, alineado a lo que mide
@@ -185,6 +224,11 @@ módulo Cardbus
             m := pci_leer(a, PCI_BAR0 + k * 4)
             si m <> 0 y m <> 0xFFFFFFFF entonces
                 si m yb 1 <> 0 entonces
+                    ; (una zona de puertos: la ventana, si aún no la hay)
+                    si sig_io = 0 entonces
+                        abre_puertos(z)
+                        sig_io := zócalos[z].puertos
+                    fin
                     t := ((nob (m yb 0xFFFFFFFC)) + 1) yb 0xFFFF
                     v := (sig_io + t - 1) yb (0 - t)
                     si t <> 0 y sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
@@ -195,6 +239,11 @@ módulo Cardbus
                         pci_escribir(a, PCI_BAR0 + k * 4, 0)
                     fin
                 sino
+                    ; (una zona de memoria: la ventana, si aún no la hay)
+                    si sig_mem = 0 y zócalos[z].mem_fin = 0 entonces
+                        abre_memoria(z)
+                        sig_mem := zócalos[z].mem
+                    fin
                     t := (nob (m yb 0xFFFFFFF0)) + 1
                     v := (sig_mem + t - 1) yb (0 - t)
                     si t <> 0 y v >= sig_mem y v + t <= zócalos[z].mem_fin entonces
@@ -387,15 +436,11 @@ módulo Cardbus
         ; encima de los 256 MB y de toda la RAM (el TravelMate tiene 272 MB),
         ; y no la tiene otro zócalo)
         si m = 0 o v <= m o v - m + 1 < 0x100000 o m < 0x10000000 o m < pci_techo_ram() o ventana_usada(z, m, v + 1) entonces
-            m := pci_hueco(VENTANA_MEM)
-            si m = 0 entonces
-                apunta0("cardbus: no hay hueco en la memoria para la ventana del puente\n")
-            sino
-                pci_escribir(a, 0x1C, m)
-                pci_escribir(a, 0x20, m + VENTANA_MEM - 0x1000)
-                zócalos[z].puesto := zócalos[z].puesto ob 4
-            fin
-            pci_escribir(a, 0x24, 0xFFFFF000)   ; (la segunda, cerrada)
+            ; (no vale: cerrada, la base por encima del límite; se abre luego
+            ; si hay una tarjeta CardBus con zonas de memoria: abre_memoria)
+            pci_escribir(a, 0x1C, 0xFFFFF000)
+            pci_escribir(a, 0x20, 0)
+            pci_escribir(a, 0x24, 0xFFFFF000)   ; (y la segunda)
             pci_escribir(a, 0x28, 0)
         fin
         zócalos[z].mem := pci_leer(a, 0x1C) yb 0xFFFFF000
@@ -407,13 +452,11 @@ módulo Cardbus
         p := pci_leer(a, 0x2C) yb 0xFFFC
         v := pci_leer(a, 0x30) yb 0xFFFC
         si p = 0 o v < p entonces
-            p := busca_puertos(VENTANA_PUERTOS)
-            si p <> 0 entonces
-                pci_escribir(a, 0x2C, p)
-                pci_escribir(a, 0x30, p + VENTANA_PUERTOS - 4)
-                zócalos[z].puesto := zócalos[z].puesto ob 8
-            fin
-            pci_escribir(a, 0x34, 0xFFFC)       ; (la segunda, cerrada)
+            ; (la BIOS no la puso: cerrada, la base por encima del límite; se
+            ; abre luego si la tarjeta tiene puertos: abre_puertos)
+            pci_escribir(a, 0x2C, 0xFFFC)
+            pci_escribir(a, 0x30, 0)
+            pci_escribir(a, 0x34, 0xFFFC)       ; (y la segunda)
             pci_escribir(a, 0x38, 0)
         fin
         zócalos[z].puertos := pci_leer(a, 0x2C) yb 0xFFFC
@@ -463,13 +506,15 @@ módulo Cardbus
         si t <> nulo y no sim_cb entonces
             ; (las pruebas) «cardbusprueba=16», una tarjeta de 16 bits; «=5v»,
             ; una CardBus que dice 5 V; «=mala», la corriente no queda bien;
-            ; «=muda», la tarjeta no contesta en su bus
+            ; «=muda», la tarjeta no contesta en su bus; «=es», la tarjeta
+            ; tiene además una zona de 256 puertos
             e := 0
             si t[13] = 0x3D entonces
                 si t[14] = 0x31 entonces e := 1 fin
                 si t[14] = 0x35 entonces e := 2 fin
                 si t[14] = 0x6D y t[15] = 0x61 entonces e := 3 fin
                 si t[14] = 0x6D y t[15] = 0x75 entonces e := 4 fin
+                si t[14] = 0x65 entonces e := 5 fin
             fin
             sim_prepara(reservar_marco(), reservar_marco(), e)
         fin
@@ -550,6 +595,7 @@ módulo Cardbus
             d[0] := zócalos[z - 1].bus
             d[1] := zócalos[z - 1].mem
             d[2] := zócalos[z - 1].mem_fin - 1
+            si zócalos[z - 1].mem_fin = 0 entonces d[2] := 0 fin        ; (cerrada)
             d[3] := zócalos[z - 1].puertos
             apunta("; bus %u, ventanas %08Xh-%08Xh y puertos %04Xh", d)
             d[0] := zócalos[z - 1].puesto
