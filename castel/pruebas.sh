@@ -2577,7 +2577,8 @@ else ko "lo de CARPETAS.TXT no va a su carpeta:"; mdir -i $Z/vol.img :: 2>&1 | s
 # GRUB deja los módulos en el primer mega; en el Acer, INSTALAR.BIN en la
 # dirección 0, y el núcleo le borraba 12 octetos (la marca del reinicio de
 # 5F0h, energia.cas) antes de cargarlo. QEMU no pone ahí un módulo: lo hace
-# nucleo32/cargabajo.asm (carga el núcleo de verdad y deja su primer módulo,
+# nucleo32/cargabajo.asm (carga el núcleo de verdad y reparte sus módulos por
+# el primer mega como GRUB, con el primero,
 # INSTALAR.BIN, en la dirección 0). Y lo instalado tiene que ser idéntico
 # (INSTALAR.BIN sale de esa misma memoria)
 if nasm -f bin $AQUI/nucleo32/cargabajo.asm -o $Z/CARGABAJO.BIN > $Z/cargabajo.txt 2>&1; then
