@@ -162,9 +162,8 @@ módulo Cardbus
             si m <> 0 y m <> 0xFFFFFFFF entonces
                 si m yb 1 <> 0 entonces
                     t := ((nob (m yb 0xFFFFFFFC)) + 1) yb 0xFFFF
-                    si t = 0 entonces t := 4 fin
                     v := (sig_io + t - 1) yb (0 - t)
-                    si sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
+                    si t <> 0 y sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
                         pci_escribir(a, PCI_BAR0 + k * 4, v)
                         sig_io := v + t
                     sino
@@ -221,9 +220,15 @@ módulo Cardbus
             zócalos[z].qué := 3
             devolver
         fin
-        ; con el reinicio puesto, la corriente (Vpp, nada)
+        ; con el reinicio puesto; si la BIOS le había dado corriente, fuera
+        ; primero (y que se descargue), como manda la norma PC Card
         ctl := pci_leer16(zócalos[z].pci, 0x3E)
         pci_escribir16(zócalos[z].pci, 0x3E, ctl ob 0x40)
+        si lee(z, Z_CONTROL) yb 0x77 <> 0 entonces
+            pon(z, Z_CONTROL, 0)
+            espera_ms(100)
+        fin
+        ; la corriente (Vpp, nada)
         pon(z, Z_CONTROL, v)
         i := 0
         mientras lee(z, Z_ESTADO) yb E_CICLO = 0 y i < 50 hacer
@@ -231,7 +236,15 @@ módulo Cardbus
             i := i + 1
         fin
         espera_ms(100)                          ; (que la tensión se asiente)
-        si lee(z, Z_ESTADO) yb E_CICLO = 0 entonces apunta2("cardbus: zócalo %u: la corriente no acaba de ponerse (estado del zócalo %08Xh); se sigue\n", z, lee(z, Z_ESTADO)) fin
+        e := lee(z, Z_ESTADO)
+        si e yb E_CICLO = 0 o e yb E_VCC_MAL <> 0 entonces
+            ; sin corriente buena no se suelta el reinicio ni se mira su bus
+            apunta2("cardbus: zócalo %u: la corriente no se pone (estado del zócalo %08Xh): la tarjeta, apagada\n", z, e)
+            pon(z, Z_CONTROL, 0)
+            zócalos[z].qué := 3
+            zócalos[z].voltios := 0
+            devolver
+        fin
         ; el reinicio, fuera; y tiempo para que la tarjeta despierte
         pci_escribir16(zócalos[z].pci, 0x3E, ctl yb nob 0x40)
         espera_ms(200)
@@ -245,6 +258,9 @@ módulo Cardbus
             i := i + 1
         fin
         si id = 0xFFFFFFFF o id = 0 entonces
+            ; no contesta: otra vez en reinicio y sin corriente
+            pci_escribir16(zócalos[z].pci, 0x3E, ctl ob 0x40)
+            pon(z, Z_CONTROL, 0)
             zócalos[z].qué := 4
             devolver
         fin
@@ -260,6 +276,23 @@ módulo Cardbus
         fin
     fin
 
+    ; ¿lo tiene ya otro zócalo de los preparados (los z primeros)?
+    función bus_usado(z: nat32, sec: nat32, sub: nat32): bool
+        variable k: nat32
+        para k desde 1 hasta z hacer
+            si sec <= zócalos[k - 1].bus y zócalos[k - 1].bus <= sub entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    función ventana_usada(z: nat32, b: nat32, f: nat32): bool
+        variable k: nat32
+        para k desde 1 hasta z hacer
+            si zócalos[k - 1].mem_fin > zócalos[k - 1].mem y b < zócalos[k - 1].mem_fin y zócalos[k - 1].mem < f entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; prepara la función a de un puente CardBus (los pasos 1 a 5)
     función prepara_puente(z: nat32, a: nat32, ref siguiente_bus: nat32): bool
         variable v, b, prim, sec, sub, m, p: nat32
@@ -268,13 +301,17 @@ módulo Cardbus
         zócalos[z].bios_buses := pci_leer(a, 0x18)
         zócalos[z].bios_mem := pci_leer(a, 0x1C)
         zócalos[z].bios_ctl := pci_leer(a, 0x3C)
-        pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) ob 0x07)
-        ; 1. la BAR0
+        ; 1. la BAR0 (con la memoria del puente apagada si no la tiene: una
+        ; BAR0 a 0 contestaría en los primeros 4 K de la RAM)
         v := pci_leer(a, PCI_BAR0)
-        si v yb 0xFFFFF000 = 0 entonces zócalos[z].puesto := zócalos[z].puesto ob 1 fin
+        si v yb 0xFFFFF000 = 0 entonces
+            zócalos[z].puesto := zócalos[z].puesto ob 1
+            pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) yb nob 0x07)
+        fin
         b := pci_memoria(a, 0)
         si b = 0 entonces
             apunta1("cardbus: el puente %06Xh no tiene sitio para sus registros (BAR0)\n", a)
+            pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) yb nob 0x07)
             devolver falso
         fin
         zócalos[z].física := b
@@ -286,7 +323,7 @@ módulo Cardbus
         prim := (a >> 16) yb 0xFF
         sec := (zócalos[z].bios_buses >> 8) yb 0xFF
         sub := (zócalos[z].bios_buses >> 16) yb 0xFF
-        si sec = 0 o sec <= prim o sub < sec entonces
+        si sec = 0 o sec <= prim o sub < sec o sub > 254 o bus_usado(z, sec, sub) entonces
             sec := siguiente_bus
             sub := sec
             zócalos[z].puesto := zócalos[z].puesto ob 2
@@ -297,7 +334,9 @@ módulo Cardbus
         ; 3. las ventanas
         m := pci_leer(a, 0x1C) yb 0xFFFFF000
         v := pci_leer(a, 0x20) ob 0xFFF
-        si m = 0 o v <= m entonces
+        ; (la de la BIOS, si la hay, vale si mide 1 MB o más y está por
+        ; encima de los 256 MB, lejos de la RAM, y no la tiene otro zócalo)
+        si m = 0 o v <= m o v - m + 1 < 0x100000 o m < 0x10000000 o ventana_usada(z, m, v + 1) entonces
             m := pci_hueco(VENTANA_MEM)
             si m = 0 entonces
                 apunta0("cardbus: no hay hueco en la memoria para la ventana del puente\n")
@@ -334,9 +373,10 @@ módulo Cardbus
             zócalos[z].puertos_fin := 0
         fin
         ; 4. el control del puente: interrupciones por PCI, sin prefetch, con
-        ; el reinicio de la tarjeta
+        ; el reinicio de la tarjeta; y ya, la orden PCI (con todo puesto)
         v := pci_leer16(a, 0x3E)
         pci_escribir16(a, 0x3E, (v yb nob (0x80 ob 0x300)) ob 0x40)
+        pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) ob 0x07)
         ; 5. O2Micro: sin lectura adelantada ni escritura en ráfaga
         si (pci_leer(a, 0) yb 0xFFFF) = 0x1217 y ((a >> 8) yb 7) = 0 entonces
             pci_escribir8(a, 0x94, pci_leer8(a, 0x94) yb nob 0x0A)
