@@ -12478,7 +12478,9 @@ firmware: queda apuntado como la solución de fondo.
 - `pruebas.sh`: dos pruebas nuevas tras la del USB por UEFI («[0.16.1] por
   UEFI con un procesador "de Intel"...», con páginas de 2 MB y de 1 GB): sin
   «X64 Exception», sin lo reservado de AMD en el mapa, el xHCI por encima de
-  4 GB y «todo en orden». Fallan con el núcleo de antes en cualquier equipo.
+  4 GB y «todo en orden». Fallan con el núcleo de antes si el BOOTX64.EFI es
+  de GRUB 2.14; con el de GRUB 2.12 (el E14, el servidor) pasan con los dos
+  núcleos (sección 69).
 - `SOLO=castel64` (en el PC): CASTEL32 saca el mismo ensamblador que
   `ccastel.py` con Hispa-64 (el trozo nuevo incluido); `ensambla.py` da los
   mismos octetos que NASM con `C_efi_tab`.
@@ -12486,3 +12488,93 @@ firmware: queda apuntado como la solución de fondo.
 Aparte, y sin tocar: en el PC, QEMU 10.2 no vuelca `-serial file:` si nadie
 despierta su bucle principal (el «latido» de `qemu-latido.sh`, sección 67).
 Eso sí es del entorno y no tiene que ver con este fallo.
+
+## 69. Hispa-64 0.16.1 (05/12/2026): el arranque por UEFI con un controlador por encima de la memoria
+
+La 0.16.1 (de pruebas; rama `hispa64-0.16.1`, sobre la 0.16 publicada,
+6c41bdd8) es una versión de corrección. Junta:
+
+| De dónde | Lo que trae | Sección |
+|---|---|---|
+| `h64-grub-pf` (88a5d25c) | la entrada de UEFI de 64 bits pone sus tablas de páginas (`C_efi_tab`) antes de cerrar los servicios de arranque: se acaba el «X64 Exception 0E» del firmware con un xHCI (o NVMe, o red) por encima de la memoria; dos pruebas nuevas en `pruebas.sh` | 68 |
+| `seg-hispa64-pruebas` (f93e16ae y 5cd14cf0) | `qemu-latido.sh`, delante en el PATH de `pruebas.sh` (abajo) | — |
+
+De `seg-hispa64-pruebas` lo demás ya estaba en la 0.16 (144d1453, 494ffc7d y
+el arreglo de la MAC de `usb-net`, 0e9bc974, que es el d719d0f4 de la 0.16).
+La versión, 0.16.1 donde se puso la 0.16 (`hispa64.cas`, el `uname` de
+`sistema.cas`, `imagen.sh`, `avisos_prueba.c`, `pruebas.sh`,
+`firma/pruebas13.sh`; fuera del repositorio, `haz-imagen-web.sh`).
+
+### `qemu-latido.sh`
+
+`pruebas.sh` pone en `$T/bin` un enlace `qemu-system-x86_64` a
+`qemu-latido.sh` y lo pone delante en el PATH. El guion busca el QEMU de
+verdad, le añade un segundo monitor por un socket y deja un «latido» que le
+pregunta `info status` cada 5 s, y se cambia (`exec`) por QEMU: el mismo PID,
+así que `timeout`, `kill` y `pgrep` siguen igual. Es por el PC de Albinyana:
+QEMU 10.2 con KVM en el WSL no vuelca `-serial file:` si nadie despierta su
+bucle principal. Sin `socat`, o con `QEMU_LATIDO=0`, es un `exec` directo
+(en el E14 no hay `socat`: allí no cambia nada). Ninguna prueba usa
+`-daemonize` (que le cambiaría el PID).
+
+### Lo que se vio al probarla: el fallo es de GRUB 2.14, no de GRUB 2.12
+
+La sección 68 dice que las dos pruebas nuevas «fallan con el núcleo de antes
+en cualquier equipo». **No es así**: depende del GRUB que hace el
+BOOTX64.EFI. En el servidor (QEMU 8.2, OVMF 2024.02, TCG, 512 MB, xHCI y
+tableta, `-cpu qemu64,vendor=GenuineIntel`):
+
+| Imagen | GRUB | Núcleo | Resultado |
+|---|---|---|---|
+| la del PC (Ubuntu 26.04) | 2.14-2ubuntu1 | 0.16 | «X64 Exception Type - 0E», CR3 = 0x4000 |
+| la del PC, con el núcleo cambiado | 2.14-2ubuntu1 | 0.16.1 | «todo en orden» (de 2 MB y de 1 GB) |
+| la publicada de la 0.16 (hecha en el servidor) | 2.12-1ubuntu7.3 | 0.16 | «todo en orden» y el escritorio |
+| la de la 0.16.1 | 2.12-1ubuntu7.3 | 0.16.1 | «todo en orden» y el escritorio |
+
+Es decir: **las imágenes publicadas de la 0.16 (GRUB 2.12) no tenían el
+fallo en QEMU**; lo tiene quien haga la imagen con GRUB 2.14 (el PC, y las
+distribuciones nuevas), y en un equipo de verdad puede depender también del
+firmware. El arreglo es igual de necesario (no depender de las tablas que
+deje el cargador), pero en el E14 y en el servidor (GRUB 2.12) **las dos
+pruebas nuevas pasan también con el núcleo de antes**: allí no separan el
+núcleo arreglado del viejo. Las que sí lo separan son las del PC (GRUB 2.14).
+Queda apuntado: una prueba que lo separe en cualquier equipo necesita un
+BOOTX64.EFI de GRUB 2.14 guardado aparte, o que el núcleo diga por el puerto
+serie si ha puesto sus tablas.
+
+### La segunda opinión (DeepSeek, de abogado del diablo)
+
+Sobre `C_efi_tab`, `qemu-latido.sh` y la decisión de publicarla:
+
+- «La prueba puede pasar sin reproducir el #PF»: **cierto** con GRUB 2.12
+  (arriba); por eso la comprobación de la imagen del PC con el núcleo nuevo.
+- «El `sti` tras `RaiseTPL` reabre el hueco»: no; con el nivel en
+  TPL_NOTIFY el firmware no lanza los avisos de reloj (son los que tocan el
+  xHCI), y el `sti` deja las interrupciones como las tenía GRUB. Una
+  interrupción no cambia RAX.
+- «Falta `cld`»: ya está, en la primera línea de `C_efi64`.
+- La ABI, LA57, el tope de 1 TB sin páginas de 1 GB, la caché del MMIO, los
+  demás procesadores (que siguen en el firmware con sus tablas): como en la
+  sección 68.
+- «El latido, solo cuando haga falta»: sin `socat` no hace nada, y con
+  `QEMU_LATIDO=0` se quita; se queda como lo dejó Claude 1.
+- «Sin probar en un equipo de verdad»: cierto; la 0.16.1 sale de pruebas.
+
+### Cómo se ha probado
+
+- **El CD de publicación por UEFI** (OVMF 2024.02 del servidor, q35, xHCI y
+  tableta): con TCG y `-cpu qemu64,vendor=GenuineIntel`, la BAR del xHCI en
+  0x800000000, hasta el escritorio con «versión 0.16.1»; con KVM y `-cpu
+  host`, igual (la BAR en 0xC000000000).
+- **La imagen del navegador**: QEMU con TCG, q35, 256 MB, por la BIOS: 211 MB
+  libres y el escritorio con «versión 0.16.1».
+- **La batería entera, en el E14** (el juez: KVM, TSC invariante, QEMU 8.2,
+  sin `socat`), con d6d388e8: **342 bien y 3 mal** (las 340 de la 0.16 y
+  las dos nuevas de la sección 68). Los tres MAL son del entorno y los mismos
+  que con la 0.16 y la 0.15.4 en el E14: el Mirador y el Reproductor del
+  anfitrión sin `ffmpeg` (`haz_fotos.py`: «No such file or directory:
+  'ffmpeg'»), lo mismo en Hispa-64 (`haz_fotos.py falla`), y los volúmenes
+  NTFS de prueba (`hazntfs64.py`: `ntfs-3g` no monta como usuario).
+- **La imagen del PC (GRUB 2.14) con el núcleo de la 0.16.1**, en el
+  servidor: «todo en orden» con páginas de 2 MB y de 1 GB; con el de la
+  0.16, «X64 Exception 0E» (la tabla de arriba).

@@ -1410,8 +1410,9 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   # tiene la BAR por encima: «X64 Exception 0E» en el firmware. Con el
   # procesador de QEMU «de AMD» (qemu64, y el del servidor) no se veía: el mapa
   # trae lo reservado de debajo de 1 TB (0xFD00000000) y las tablas de GRUB
-  # llegaban de chiripa. Con uno «de Intel», sí, en cualquier equipo: sin
-  # páginas de 1 GB (las tablas, de 2 MB) y con ellas
+  # llegaban de chiripa. Con uno «de Intel», sí, si el BOOTX64.EFI es de GRUB
+  # 2.14 (con el de GRUB 2.12 pasan también con el núcleo de antes: sección
+  # 69): sin páginas de 1 GB (las tablas, de 2 MB) y con ellas
   for v in "2 MB:qemu64,vendor=GenuineIntel" "1 GB:qemu64,vendor=GenuineIntel,+pdpe1gb"; do
     uefi "$T/uefi-tab.txt" -m 512 -smp 2 -cpu "${v#*:}" -monitor none -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0; c=$?
     S=$(serie "$T/uefi-tab.txt")
