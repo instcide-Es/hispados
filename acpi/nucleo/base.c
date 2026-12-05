@@ -65,6 +65,12 @@ void *mem_pide(u32 tam)
 			return t + 1;
 		}
 	}
+	/* (auditoría 05/12/2026) sin sitio: la ronda, al principio. La segunda
+	 * pasada junta libres hasta m_fin y puede tragarse el trozo de ronda0;
+	 * si no bastaba, m_ronda quedaba en una cabecera vieja DENTRO de un
+	 * trozo libre, y la petición siguiente daba memoria que luego se daba
+	 * otra vez (tests/acpi/monton.sh) */
+	m_ronda = m_ini;
 	return 0;
 }
 
