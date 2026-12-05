@@ -6,7 +6,7 @@ Para qué es: probar en el Toshiba de verdad el driver de DOS de Realtek
 usan (HSPPMAN y HSPNDIS). Para comparar, la misma memoria arranca también
 con nuestra red de siempre (HSPRED), que ya va en el Toshiba.
 No instala nada ni toca el disco duro del Toshiba.
-Hispa-386 0.9.35 de pruebas (@VERSION@).
+Hispa-386 0.9.36 de pruebas (@VERSION@).
 
 Hace falta: la memoria USB (se borra entera), el PC con Windows, el
 Toshiba con su cargador y el cable de red puesto al router.

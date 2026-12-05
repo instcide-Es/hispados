@@ -2,7 +2,7 @@ PRUEBA DEL LECTOR DE DVD EN EL ASUS GL553VD CON HISPA-386 (@FECHA@)
 ===================================================================
 
 Para qué es: ver qué manera de leer el CD/DVD va en el ASUS de verdad.
-La memoria arranca Hispa-386 0.9.35 de pruebas (@VERSION@) con un menú de
+La memoria arranca Hispa-386 0.9.36 de pruebas (@VERSION@) con un menú de
 tres opciones:
   1. HSPCD: nuestro driver de CD (lee el lector SATA él solo).
   2. UDVD2 + HSPCDX: el driver de DOS del lector (UDVD2, de FreeDOS) y
