@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo Lpe
 
-    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, Sonido
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
 
@@ -238,10 +238,32 @@ módulo Lpe
         devolver hay_lpe
     fin
 
-    ; la llamada 163 (usuario.cas): solo el servicio de sonido
+    ; el servicio de sonido se ha acabado (sonido.cas, acabó_sonido) con el
+    ; LPE en marcha: su DMA y sus SSP, parados (su anillo puede estar en
+    ; memoria que vuelve a los marcos libres)
+    público función para_()
+        variable m: nat32
+        variable q: puntero a nat32
+        si no hay_lpe entonces devolver fin
+        m := mapear_aparato(f.base0 + 0x98000, 0x1000)
+        si m <> 0 entonces
+            q := puntero(m + 0x3A0)
+            valor(q) := 0xFF00                  ; todos los canales del DMAC0, apagados
+        fin
+        m := mapear_aparato(f.base0 + 0xA0000, 0x3000)
+        si m <> 0 entonces
+            q := puntero(m)
+            valor(q) := valor(q) yb 0xFFFFFF7F  ; el SSP0, parado
+            q := puntero(m + 0x2000)
+            valor(q) := valor(q) yb 0xFFFFFF7F  ; y el SSP2
+        fin
+        apunta0("lpe: el servicio de sonido se ha acabado: el DMA y los SSP del LPE, parados\n")
+    fin
+
+    ; la llamada 163 (usuario.cas, que ya ha mirado que quien llama es el
+    ; servicio de sonido)
     público función atender_lpe(a: nat32, b: nat32, c: nat32): nat32
         variable r: nat32
-        si no hay_servicio_sonido() o servicio_sonido <> actual entonces devolver NO_VALE fin
         según a
             caso 0:
                 si c < tamaño(Ficha_lpe) o no usuario_puede(actual.cr3, b, tamaño(Ficha_lpe), cierto) entonces devolver NO_VALE fin

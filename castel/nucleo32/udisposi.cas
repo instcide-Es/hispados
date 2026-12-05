@@ -1809,8 +1809,17 @@ módulo UDisposi
         env_detalle()
         env_usb()
         env_acpi()
+        env_sonido()
         env_registro()
         env_pon("\r\n")
+        ; (INFORME-TODO) el receptor no admite caracteres de control (salvo el
+        ; tabulador y los finales de línea): con el registro entero puede
+        ; colarse alguno; fuera
+        i := 0
+        mientras i < envío_n hacer
+            si (envío[i] < 32 y envío[i] <> '\r' y envío[i] <> '\n' y envío[i] <> '\t') o envío[i] = 127 entonces envío[i] := '?' fin
+            i := i + 1
+        fin
         si envío_lleno entonces
             ; (el final, siempre: el hueco de 64 letras de env_pon)
             Textos32.copiar(puntero(nat32(envío) + envío_n), "== Fin del informe ==\r\n")
@@ -1921,6 +1930,35 @@ módulo UDisposi
         si líneas = 0 entonces env_fijo("  (vacío)") fin
     fin
 
+    ; (SONIDO-BT) el registro del servicio de sonido, si lo hay (\SONIDO.LOG:
+    ; lo escribe SONIDO.BIN con el LPE de las tabletas Bay Trail: lo que ha
+    ; visto en el LPE y en su códec, paso a paso)
+    función env_sonido()
+        variable ruta: arreglo [40] de byte
+        variable letras: nat32
+        en_sistema(ruta, "\\HISPA\\SONIDO.LOG")
+        si no rf_abre(ruta) entonces
+            en_sistema(ruta, "\\SONIDO.LOG")
+            si no rf_abre(ruta) entonces devolver fin
+        fin
+        env_pon("\r\n")
+        env_fijo("== El registro del sonido (SONIDO.LOG) ==")
+        letras := 0
+        mientras rf_línea() hacer
+            si letras >= 16000 entonces
+                env_fijo("  (sigue: aquí se corta)")
+                romper
+            fin
+            si rl[0] <> 0 y sanea(rl, F_ARRANQUE, falso) entonces
+                env_pon("  ")
+                env_pon(sa)
+                env_pon("\r\n")
+                letras := letras + longitud(sa) + 4
+            fin
+        fin
+        rf_cierra()
+    fin
+
     ; el registro del arranque, entero (saneado, como todo): lo que dice cada
     ; controlador de lo que ha visto. Va al final: si no cabe, se corta él
     función env_registro()
@@ -2026,7 +2064,7 @@ módulo UDisposi
     ; ---- mandarlo ----
     función motivo_red(e: nat32, d: puntero a byte)
         si e = SIN_RED o e = SIN_TARJETA o e = SIN_CABLE o e = SIN_IP entonces
-            Textos32.copiar(d, "no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi)")
+            Textos32.copiar(d, "no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi). Sin red: «Guardar en una memoria USB».")
         sino si e = NO_RESUELVE entonces
             Textos32.copiar(d, "no se encuentra el servidor (hispados.es): ¿hay salida a Internet?")
         sino si e = TIEMPO entonces

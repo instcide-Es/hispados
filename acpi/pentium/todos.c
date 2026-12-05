@@ -418,9 +418,27 @@ void todos_al_nucleo(void)
 /* aprendiendo: a \ACPIDISP.TXT (1: escrito entero) */
 int todos_aprende(void)
 {
-	int k = todos_texto(texto, sizeof texto, 1);
+	int k;
 	u32 m, w;
 
+	/* antes de recorrer nada, el archivo con el equipo: si el recorrido no
+	 * acabara en algún equipo (un método que se queda esperando), el núcleo
+	 * no lo intenta en cada arranque (Sdacpi.decide mira que esté) */
+	{
+		ACPI_PCI_ID pci = { 0, 0, 0, 0 };
+		UINT64 a = 0, b = 0;
+
+		AcpiOsReadPciConfiguration(&pci, 0, &a, 32);
+		AcpiOsReadPciConfiguration(&pci, 0x2C, &b, 32);
+		k = snprintf(texto, sizeof texto, "; Hispa-Pentium: todo lo que dice ACPI de este equipo (acpi/pentium/todos.c)\r\nequipo=%08X %08X\r\n"
+			     "(el recorrido de ACPI no acabó: no hay más datos)\r\n", (u32)a, (u32)b);
+		m = sc(SC_ABRIR, (u32)"\\ACPIDISP.TXT", 2, 0);
+		if (!ES_ERROR(m)) {
+			sc(SC_ESCRIBIR_ARCHIVO, m, (u32)texto, k);
+			sc(SC_CERRAR, m, 0, 0);
+		}
+	}
+	k = todos_texto(texto, sizeof texto, 1);
 	m = sc(SC_ABRIR, (u32)"\\ACPIDISP.TXT", 2, 0);
 	if (ES_ERROR(m)) {
 		reg("ACPI: no se puede escribir \\ACPIDISP.TXT\n");

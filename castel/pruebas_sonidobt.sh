@@ -7,10 +7,10 @@
 # firmware y su códec RT5640 por I2C) y todo lo de ACPI para el informe de
 # los dispositivos. Ni QEMU ni nadie emula el LPE, así que, en el anfitrión:
 #   1. build/lpe_sim (tests/sonido/lpe_sim.c): lpe.c y rt5640.c de SONIDO.BIN
-#      contra un LPE y un RT5640 de mentira, en diez escenarios: el del Acer;
+#      contra un LPE y un RT5640 de mentira, en once escenarios: el del Acer;
 #      el reloj de 19,2 MHz con una trama por entrada y sin lista enlazada;
 #      sin la DRAM del DSP; con el «handshake» al revés; sin DMA; sin códec;
-#      con otro códec; sin reloj; con los pitidos de prueba; y con el jack;
+#      con otro códec; sin reloj; con los pitidos de prueba; con el jack; y forzando las patillas;
 #   2. build/acpi_sim con la SSDT de lo del sonido de la DSDT de verdad
 #      (tests/acpi/acer-sonido.asl): \LPE.TXT (acpi/pentium/lpe.c) y todo lo
 #      de ACPI en texto (acpi/pentium/todos.c: las tablas, y todos los
@@ -22,7 +22,7 @@ local X=$P/sonidobt R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S e
 rm -rf $X; mkdir -p $X
 if ! make -s -C $R build/lpe_sim build/acpi_sim > $X/make.txt 2>&1; then ko "no se hacen build/lpe_sim y build/acpi_sim: $(tail -2 $X/make.txt)"; return; fi
 # ---- 1. el LPE y el códec de mentira ----
-for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack; do
+for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas; do
   $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
     ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
@@ -74,4 +74,66 @@ mira "el _CRS de cada uno: la memoria, las interrupciones, los puertos, el bus I
   "^      bus I2C: dirección 1Ch a 400000 Hz, en ._SB\.I2C2$" "^      patilla GPIO (interrupción): ._SB\.GPO2, la 9 (por flanco, activa alta)$" \
   "^      memoria: 90A00000h-90BFFFFFh$" "^      IRQ: 29 (por nivel, activa baja)$" "^      puertos: 0060h-0060h$" "^      se llama: Intel(R) Low Power Audio Controller - 80860F28$"
 if ! grep -q "[<>]" $S && ! grep -qi "MSDM.*octetos" $S; then ok "el texto no lleva «<» ni «>» (el receptor no los admite) ni nada de la MSDM"; else ko "el texto de ACPI lleva «<», «>» o la MSDM"; fi
+
+# ---- 3. en QEMU, con ACPI y lo del sonido del Acer: \LPE.TXT y \ACPIDISP.TXT en el disco; y el informe con lo de ACPI ----
+export MTOOLS_SKIP_CHECK=1
+if [ -n "${BT_NUCLEO:-}" ]; then cp $BT_NUCLEO $X/SEMILLA.BIN; else
+  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }
+fi
+if ! bash $R/acpi/pentium/hacer.sh $X/ACPI.BIN > $X/hacer.txt 2>&1; then ko "acpi/pentium/hacer.sh no hace ACPI.BIN: $(tail -n 1 $X/hacer.txt)"; return; fi
+mkdir -p $X/son
+if ! bash $AQUI/nucleo32/sonido/hacer.sh $X/son > $X/son.txt 2>&1; then ko "nucleo32/sonido/hacer.sh no hace SONIDO.BIN: $(tail -n 2 $X/son.txt)"; return; fi
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/udisposi.cas -o $X/udisposi.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/udisposi.asm -o $X/DISPOSIT.BIN || { ko "udisposi.cas no compila"; return; }
+if ! $AQUI/nucleo32/disco.sh $X/d.img 32 panel > $X/disco.txt 2>&1; then ko "no se puede hacer el disco: $(tail -2 $X/disco.txt)"; return; fi
+mcopy -o -i $X/d.img $X/ACPI.BIN $X/DISPOSIT.BIN $X/son/SONIDO.BIN ::
+ESCRIBE=1 DISCO=$X/d.img MODULOS= ARRANQUE="ordenes escritura registro fichaequipo" QEMU_MAS="-acpitable file=$R/tests/acpi/acer-real.aml -acpitable file=$R/tests/acpi/acer-sonido.aml" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 14" "disposit /enviar" ":pausa 6" "n" ":pausa 1" salir apagar > $X/a.sal 2>&1
+tr -d '\r' < $X/a.sal > $X/a.txt
+S=$X/a.txt
+mira "QEMU con lo del sonido del Acer: ACPI.BIN aprende el LPE y su códec (\\LPE.TXT) y todo lo de ACPI (\\ACPIDISP.TXT), y se lo da al núcleo para el informe" \
+  "^ACPI: LPE: ._SB_\.LPEA (80860F28, el sonido de Intel de Bay Trail), _STA Fh: 3 zonas (90A00000h, " "^ACPI: LPE: códec ._SB_\.I2C2\.RTEK (10EC5640), _STA Fh: en ._SB\.I2C2 (la I2C2, 9091A000h), dirección 1Ch a 400000 Hz" \
+  "^ACPI: LPE: lo aprendido, en .LPE\.TXT ([0-9]* octetos: con LPE, 1 códecs por I2C)$" "^ACPI: todo lo de ACPI, en .ACPIDISP\.TXT ([0-9]* octetos: [0-9]* dispositivos, [0-9]* están, [0-9]* sin controlador)$" \
+  "^informe: ACPI\.BIN ha dado todo lo de ACPI en texto ([0-9]* octetos), para el informe de los dispositivos$"
+mira "y DISPOSIT /ENVIAR lo enseña (sin mandarlo): lo de ACPI con el LPE y el códec, que lleva SONIDO.BIN, el que no está, y el USB" \
+  "^== ACPI: las tablas y todos sus dispositivos ==$" "^  ._SB_\.LPEA  80860F28 _UID 1  _STA Fh: está; lo lleva SONIDO\.BIN (lpe\.c)$" \
+  "^  ._SB_\.I2C2\.RTEK  10EC5640 _UID 1  _STA Fh: está; lo lleva SONIDO\.BIN (rt5640\.c)$" "^      bus I2C: dirección 1Ch a 400000 Hz, en ._SB\.I2C2$" \
+  "^  ._SB_\.I2C2\.RTE0  10EC5645 _UID 1  _STA 0h: no está" "^== El USB, con detalle ==$" "^NO ENVIADO: cancelado (no se ha mandado nada)$"
+if saca $X/d.img LPE.TXT $X/lpe0.txt && tr -d '\r' < $X/lpe0.txt > $X/lpe.txt && grep -q "^equipo=[0-9A-F]\{8\} [0-9A-F]\{8\}$" $X/lpe.txt && grep -q "^lpe=80860F28 F 90A00000 9094B000 7C200000 5 29 " $X/lpe.txt \
+   && grep -q "^codec=10EC5640 F 2 9091A000 " $X/lpe.txt; then ok "\\LPE.TXT en el disco: el equipo, el LPE y el códec"
+else ko "\\LPE.TXT no está o no es como debe: $(head -c 400 $X/lpe.txt 2> /dev/null)"; fi
+if saca $X/d.img ACPIDISP.TXT $X/ad0.txt && tr -d '\r' < $X/ad0.txt | iconv -f CP437 -t UTF-8 > $X/ad.txt && grep -q "^equipo=[0-9A-F]\{8\} [0-9A-F]\{8\}$" $X/ad.txt \
+   && grep -q "^  ._SB_\.LPEA  80860F28 _UID 1  _STA Fh: está; lo lleva SONIDO.BIN (lpe.c)$" $X/ad.txt && grep -q "^En total: [0-9]* dispositivos ACPI" $X/ad.txt; then
+  ok "\\ACPIDISP.TXT en el disco (en la página 437): el equipo y todos los dispositivos"
+else ko "\\ACPIDISP.TXT no está o no es como debe: $(head -c 300 $X/ad.txt 2> /dev/null)"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+
+# ---- 4. SIN ACPI: el núcleo lee \LPE.TXT; SONIDO.BIN lo intenta (en QEMU no hay LPE: lo dice); y el informe trae lo aprendido ----
+cp $X/d.img $X/e.img
+mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
+ESCRIBE=1 DISCO=$X/e.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 8" "disposit /informe" ":pausa 5" "disposit /enviar" ":pausa 6" "n" ":pausa 1" salir apagar > $X/e.sal 2>&1
+tr -d '\r' < $X/e.sal > $X/e.txt
+S=$X/e.txt
+mira "sin ACPI: el núcleo lee \\LPE.TXT (de este equipo): el LPE con sus zonas, el códec con su I2C (la I2C2, puesta en marcha para él)" \
+  "^lpe: (.LPE\.TXT) ._SB_\.LPEA (80860F28), _STA Fh: el sonido LPE de Intel, en 90A00000h (su configuración PCI, en 9094B000h), 5 interrupciones (Bay Trail-CR: el I2S por el SSP0)$" \
+  "^lpe: (.LPE\.TXT) el códec de sonido ._SB_\.I2C2\.RTEK (10EC5640): en la I2C2, 1Ch a 400 kHz (la I2C, en 9091A000h)$"
+mira "SONIDO.BIN busca el LPE (la llamada 163) y, como en QEMU no hay ni LPE ni códec, lo dice y acaba; el Administrador de dispositivos lo enseña CON ERROR y por qué" \
+  "^sonido: LPE: 80860F28 en 90A00000h (configuración PCI en 9094B000h), 5 interrupciones (Bay Trail-CR); códec 10EC5640 en la I2C2, 1Ch; PMC en " \
+  "^sonido: NO VA: " "^  \[X\]  Sonido Intel LPE (SST, Bay Trail)  \[80860F28\]" "^  \[X\]  Códec de sonido por I2C (10EC5640)  \[10EC5640\]"
+mira "y el informe, sin ACPI en este arranque, trae lo de ACPI aprendido (\\ACPIDISP.TXT)" \
+  "^  (aprendido de ACPI en otro arranque de este equipo, que ahora va sin el servicio de ACPI: .ACPIDISP\.TXT)$" \
+  "^  ._SB_\.I2C2\.RTEK  10EC5640 _UID 1  _STA Fh: está; lo lleva SONIDO\.BIN (rt5640\.c)$" "^En total: [0-9]* dispositivos ACPI; "
+if saca $X/e.img SONIDO.LOG $X/slog0.txt && tr -d '\r' < $X/slog0.txt | iconv -f CP437 -t UTF-8 > $X/slog.txt && grep -q "s\] NO VA: " $X/slog.txt; then ok "\\SONIDO.LOG en el disco, con lo que ha visto y por qué no va"
+else ko "\\SONIDO.LOG no está: $(head -c 300 $X/slog.txt 2> /dev/null)"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# (auditoría) un \LPE.TXT con las zonas en la memoria: no se usa
+cp $X/e.img $X/m.img
+{ grep '^equipo=' $X/lpe.txt; printf 'lpe=80860F28 F 00200000 00300000 0 5 29 ._SB_.LPEA\ncodec=10EC5640 F 2 00400000 00000000 100000 1C 400000 00110000 1 ._SB_.I2C2.RTEK\n'; } | sed 's/$/\r/' > $X/LPEMALO.TXT
+mcopy -o -i $X/m.img $X/LPEMALO.TXT ::LPE.TXT
+ESCRIBE=1 DISCO=$X/m.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" "ver" salir apagar > $X/m.sal 2>&1
+tr -d '\r' < $X/m.sal > $X/m.txt
+S=$X/m.txt
+mira "(auditoría) un \\LPE.TXT con las zonas del LPE y de la I2C en la memoria (la del núcleo): ni el LPE ni el códec se usan, y el núcleo sigue" \
+  "^lpe: (.LPE\.TXT) ._SB_\.LPEA (80860F28), _STA Fh: sus zonas (00200000h, 00300000h) no son las de un aparato: no se usa$" \
+  "^lpe: (.LPE\.TXT) el códec ._SB_\.I2C2\.RTEK (10EC5640) en la I2C2, 1Ch a 400 kHz: su I2C (00400000h) no vale: no se usa$" "^Hispa-Pentium 0\.8"
 }

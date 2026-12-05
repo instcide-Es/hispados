@@ -9,7 +9,7 @@
  * mide, lo que decide y lo que le deja puesto al códec.
  *
  *   lpe_sim ESCENARIO   (castel/pruebas_sonidobt.sh): acer, lento, ram,
- *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack
+ *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack, patillas
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdarg.h>
@@ -376,6 +376,8 @@ int main(int argc, char **argv)
 		strcpy(ini_texto, "lpe_prueba=1\r\n");
 	else if (!strcmp(e, "jack"))
 		strcpy(ini_texto, "lpe_jack=1\r\n");
+	else if (!strcmp(e, "patillas"))
+		strcpy(ini_texto, "lpe_patillas=1\r\n");
 	rt[0xFF] = codec_id;
 	r = lpe_buscar(&t);
 	printf("resultado: %d; tarjeta %u; nombre «%s»; códec «%s»; detalle «%s»\n", r, estado.tarjeta, estado.nombre, estado.codec, estado.detalle);
@@ -388,7 +390,10 @@ int main(int argc, char **argv)
 	}
 	mira((cfg[0x84 / 4] & 3) == 0 && (cfg[1] & 6) == 6, "el LPE, a D0, con la memoria y el DMA permitidos");
 	mira((pmc[0x6C / 4] & 7) == 5, "PLT_CLK3 (el MCLK del códec), forzado y a 19,2 MHz");
-	mira((score[0x220 / 4] & 7) == 1 && (score[0x260 / 4] & 7) == 1 && (score[0x680 / 4] & 7) == 1, "las patillas del SSP0 y del MCLK, en su función");
+	if (!strcmp(e, "patillas"))
+		mira((score[0x220 / 4] & 7) == 1 && (score[0x260 / 4] & 7) == 1 && (score[0x680 / 4] & 7) == 1, "con lpe_patillas=1: las patillas del SSP0, a su función (la 1)");
+	else
+		mira((score[0x220 / 4] & 7) == 0 && (score[0x260 / 4] & 7) == 0, "las patillas del SSP0, como las dejó la BIOS (se dicen, no se tocan)");
 	mira(shim[0] == 0x7, "el CSR del DSP no se toca si no hace falta (el DSP sigue parado)");
 	/* el códec, como tiene que quedar */
 	mira(rt[0x80] == 0x4000 && rt[0x81] == 0x0F03 && rt[0x82] == 0x3000 && (rt[0x64] & 0x0200),
@@ -407,7 +412,7 @@ int main(int argc, char **argv)
 	mira((rt[0x63] & 0xE818) == 0xE818 && pr[0x3D] == 0x3600 && pr[0x23] == 0x1804, "códec: la referencia y los privados de arranque");
 	mira((rt[0xBB] & 0xE000) == 0x6000 && (rt[0xFB] & 0x1100) == 0x1100, "códec: el jack, por JD2");
 	/* el DMA elegido */
-	if (!strcmp(e, "acer") || !strcmp(e, "prueba") || !strcmp(e, "jack"))
+	if (!strcmp(e, "acer") || !strcmp(e, "prueba") || !strcmp(e, "jack") || !strcmp(e, "patillas"))
 		mira(strstr(estado.detalle, "la DRAM, lista") != 0, "el anillo en la DRAM del DSP, con la lista enlazada");
 	if (!strcmp(e, "lento"))
 		mira(strstr(estado.detalle, "la DRAM, recarga") != 0 && shim[0xEC / 4] == 0x60000004 && shim[0xE8 / 4] == 25,

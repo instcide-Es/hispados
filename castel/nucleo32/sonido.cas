@@ -65,7 +65,7 @@
 ; =============================================================================
 módulo Sonido
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
 
     constante NO_HAY = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9
@@ -733,6 +733,7 @@ módulo Sonido
         variable i, j, ord: nat32
         si hay_servicio_sonido() y servicio_sonido = t entonces
             ; la tarjeta deja de leer en su memoria, que vuelve a los marcos libres
+            si estado_sonido.tarjeta = TARJETA_LPE entonces Lpe.para_() fin    ; (SONIDO-BT)
             si estado_sonido.pci <> 0xFFFFFFFF entonces
                 ord := pci_leer16(estado_sonido.pci, PCI_ORDEN)
                 pci_escribir16(estado_sonido.pci, PCI_ORDEN, ord yb 0xFFFB)

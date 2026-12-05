@@ -1950,6 +1950,81 @@ resultado; hasta 4 MB).
 `SOLO=dispositivos`; `pruebas_informe.sh`)): `SOLO=dispositivos` **103/0** (25/11, en el VPS
 con `nice`: la 19 sin cambios y la 19 bis, 18/0).
 
+### El informe, con TODO el equipo (05/12, «(INFORME-TODO)»)
+
+Lo pidió Carlos el 05/12: «que lo arregle al máximo. Así te puedo pasar toda
+la información de todos los portátiles de una. Además de recibir ayuda de
+otras personas que prueben el sistema operativo». Salió del Acer One 10: su
+informe no decía qué códec de sonido lleva (lo de ACPI que Hispa-Pentium no
+conoce no salía) y enseñaba «8 aparatos USB que no se dejan enumerar». Ahora
+«Enviar informe» manda, además de lo de antes (lo que falla, con su ficha y
+sus líneas de los registros, y la lista de todo):
+
+- **del SMBIOS** (el núcleo, la 226, 8; `termoram.cas`): la clase de equipo (la
+  caja: portátil, tableta, convertible...), el procesador (su zócalo y sus
+  MHz) y **cada módulo de memoria** (lo que mide, su clase, su velocidad, dónde
+  va, de quién es y su modelo). Sus números de serie siguen sin salir del
+  núcleo;
+- **«Cada dispositivo, con todos sus datos»**: la ficha entera (las tres
+  pestañas: el subsistema y la revisión del PCI, la clase, los recursos, lo
+  que dice de sí un aparato USB...) de todo, no solo de lo que falla;
+- **«El USB, con detalle»** (el núcleo, `informe.cas`, la llamada 162, 2): cada
+  controladora con sus puertos (qué aparato hay en cada uno, o «algo
+  enchufado, SIN ENUMERAR»), cada aparato con su velocidad, dónde cuelga, su
+  versión de USB, su clase y su versión (su descriptor, sin el número de
+  serie), sus interfaces y sus extremos; y de lo que no se deja enumerar,
+  todo lo que se sabe (el puerto, la velocidad, en qué paso se queda, el
+  código del xHCI, lo último leído y cuántas veces);
+- **«ACPI: las tablas y todos sus dispositivos»**: lo hace `ACPI.BIN`
+  (`acpi/pentium/todos.c`) con ACPICA: las tablas (**solo su nombre, su largo,
+  su revisión y de quién son; nunca su contenido**, y de la MSDM y la SLIC ni
+  eso), un resumen de la FADT (el perfil, la SCI, si es de «hardware
+  reducido») y de la MADT (los procesadores y los IOAPIC), y **todos los
+  dispositivos del espacio de nombres**, también los que Hispa-Pentium no
+  conoce y los que dicen que no están: su ruta, su `_HID`, sus `_CID`, su
+  `_UID`, su `_ADR`, su `_STA`, su nombre (`_DDN`) y, de los que están, lo que
+  dice su `_CRS` (la memoria, los puertos, las IRQ, los DMA, **las patillas
+  GPIO y los buses I2C, SPI y UART con su dirección y su velocidad**), y
+  quién lo lleva o **«SIN CONTROLADOR»**. Solo lee (`_HID`, `_CID`, `_UID`,
+  `_ADR`, `_STA`, `_DDN` y `_CRS`: nada de `_INI`, `_PS0` ni `_DSM`). Con el
+  servicio en marcha se lo da al núcleo (la 162, 0, solo él), que lo guarda
+  en su montón; en las tabletas Bay Trail, que van sin ACPI, se **aprende**
+  en `\ACPIDISP.TXT` (como `\I2C.TXT`) y DISPOSIT lo lee de ahí. Lo aprendido
+  antes de esto no lo trae: `Sdacpi.decide` aprende otra vez, una vez (si se
+  puede escribir en la unidad; «sinreaprender» en la línea, no);
+- **«El registro del sonido»**: `SONIDO.LOG`, si lo hay (lo escribe SONIDO.BIN
+  con el LPE de las tabletas Bay Trail: lo que ve en él y en su códec);
+- **«El registro del arranque»**: ARRANQUE.TXT (o lo que el núcleo tiene en la
+  memoria), saneado como todo, hasta 30.000 letras; va al final: si el
+  informe no cabe, se corta él.
+
+El informe mide ahora hasta 120.000 letras (240 KB en UTF-8: el receptor
+admite 256 KB; **no hay que cambiar nada en el servidor**: la primera línea es
+la misma y el formato también). La vista dice, antes de enviar: «Esto es
+exactamente lo que se va a mandar... SIN datos personales...»; y hay un
+botón **«Guardar en una memoria USB»** (junto a Enviar y Cancelar, y en el
+resultado si no se ha enviado): deja el mismo texto en `INFDISP.TXT` de la
+primera memoria USB en la que se pueda escribir, para mandarlo desde otro
+equipo; sin red, el aviso lo dice («Sin red: «Guardar en una memoria USB»»).
+
+**Los «8 aparatos USB que no se dejan enumerar» del Acer** eran uno solo:
+`usb.cas` apuntaba una ficha por cada intento fallido, hasta ocho, y no las
+quitaba nunca; y `usbcal.cas` (TABLETA-2) reintenta hasta 8 veces un puerto
+que dice tener algo enchufado y no enumera. Ahora hay **una ficha por sitio**
+(la controladora, su puerto y, detrás de un concentrador, el suyo), con las
+veces que ha fallado; se marca «luego sí» cuando algo se enumera ahí y se
+quita cuando el puerto se queda vacío o su concentrador se va; el
+Administrador de dispositivos enseña solo lo que sigue sin ir, con dónde está
+y en qué paso se queda («puerto 3 (xHCI), velocidad alta: no da su
+descriptor (8 veces)»), y el informe trae lo que dice `usb.cas` de ello.
+
+Las pruebas: la parte 19 bis (`SOLO=informe`) mira lo nuevo en QEMU (el
+SMBIOS, cada dispositivo, el USB, las tablas y los dispositivos de ACPI, el
+registro) y la 73 (`SOLO=sonidobt`), con `acpi_sim`, el texto de ACPI con lo
+del Acer (lo que no se conoce, lo que no está, el I2C y las patillas).
+**Para Hispa-64**: `todos.c` es C sobre ACPICA y vale tal cual; el texto del
+USB y el de DISPOSIT son de Castel y habría que pasarlos.
+
 ### El explorador de archivos: `EQUIPO.BIN` (21/11)
 
 | | |
@@ -8588,6 +8663,79 @@ QEMU_MAS="-audiodev wav,id=s,path=/tmp/sale.wav -device intel-hda -device hda-du
   (`snd_mezcla`); el HDMI; más de un códec a la vez; cambiar de salida a mano.
 - Los mandos (HSPJOY) en HVPRUN. (El reproductor de música y el CD de música:
   el Reproductor, §14 sexdecies.)
+
+### El sonido de las tabletas Bay Trail: el LPE sin firmware y el RT5640 (05/12, «(SONIDO-BT)»)
+
+El Acer One 10 (Atom Z3735F, Bay Trail-CR) decía «no hay tarjeta de sonido»:
+no lleva HD Audio. Lleva el **«LPE» de Intel** (ACPI `80860F28`: un DSP con
+tres puertos I2S, los SSP, y dos DMA DesignWare) y un **códec Realtek RT5640**
+por I2C (`10EC5640`, en 1Ch de la I2C2; su interrupción, la patilla 9 de
+GPSUS; su reloj MCLK, el PLT_CLK3 del PMC). Nada de eso está en el PCI.
+
+**La vía: sin firmware.** Lo normal (Windows, Linux) es cargar en el DSP un
+programa de Intel (`fw_sst_0f28.bin`, que no es libre: no podría ir ni en el
+repositorio ni en lo publicado) y pedirle las cosas por mensajes (cientos de
+líneas de IPC que no se pueden probar sin el equipo). Aquí **el DSP se queda
+parado** y el SSP y el DMA del LPE se llevan desde el procesador, por sus
+registros, que están a la vista en la zona 0 del LPE (2 MB): el SHIM en
+140000h, los SSP en A0000h/A1000h/A2000h, los DMA en 98000h/9C000h y la
+memoria del DSP (la DRAM en 100000h). El precedente: **depthcharge** (el
+cargador libre de ChromiumOS) hace sonar así, a mano por el SSP2, el pitido
+de arranque de los Chromebook Bay Trail; y el programa libre del DSP (SOF,
+BSD) dice cómo se programan ese SSP y ese DMA. Estudiados ellos y los
+controladores de Linux (`sound/soc/intel/atom`, `bytcr_rt5640.c`, `rt5640.c`:
+GPL, no se copia nada); lo de aquí está escrito desde cero.
+
+- **`acpi/pentium/lpe.c`** (ACPI.BIN) lo **aprende** en `\LPE.TXT`: las zonas y
+  las interrupciones del LPE (5: Bay Trail-CR, el I2S por el SSP0), cada códec
+  que esté (su I2C con sus zonas, su dirección, su velocidad y el registro de
+  la patilla de su interrupción) y las patillas del `AMCR0F28`;
+- **`lpe.cas`** (el núcleo) lo lee (de este equipo; las zonas, comprobadas),
+  pone en marcha la I2C del códec y da al servicio de sonido, solo a él, la
+  **llamada 163**: 0, lo aprendido; 1, una transferencia I2C con el códec;
+- **`sonido/lpe.c`** (SONIDO.BIN, la cuarta «tarjeta», tras HD Audio, AC'97 y
+  la Sound Blaster): el LPE a D0; PLT_CLK3 forzado y a 19,2 MHz; el SSP **maestro I2S a 48 kHz, 16 bits, 64
+  BCLK por trama** (la configuración de depthcharge), con su divisor M/N; y
+  **mide a qué ritmo vacía su cola**: así sabe si su reloj es de 25 o de
+  19,2 MHz (no hay registro que lo diga) y si cada entrada es una muestra o
+  una trama. Luego el **DMA**: el canal 0 del DMAC0, de memoria al SSP, dando
+  vueltas solo al anillo de 64 K del servicio (que mezcla por delante mirando
+  por dónde va la lectura, sin interrupciones, como con las otras tarjetas).
+  Como nadie ha usado así ese DMA, **se prueba al arrancar, con silencio**: el
+  anillo en la DRAM del DSP o en la memoria del equipo, con lista enlazada
+  circular o con recarga automática, y con el «handshake» de la transmisión o
+  el otro, hasta dar con uno en el que la lectura avanza a 192.000 octetos por
+  segundo y da la vuelta. Si ninguno va, lo dice (y el Administrador de
+  dispositivos, «CON ERROR» y por qué). Todo queda en **`\SONIDO.LOG`**;
+- **`sonido/rt5640.c`**: el códec: reinicio, su referencia, el PLL1 desde MCLK
+  (19,2 MHz -> 24,576 MHz), el ASRC, **esclavo I2S por sus dos interfaces a la
+  vez** (AIF1 y AIF2: suena esté cableado a una o a otra; en el Acer, la
+  DSDT dice la 2), los altavoces (clase D) y los auriculares (con su bomba de
+  carga y su secuencia). El jack va por JD2: mientras no se sepa en un equipo
+  de verdad qué valor es «enchufado», suenan las dos salidas; con
+  `lpe_jack=1` o `2` en SONIDO.INI, cambia solo.
+
+`SONIDO.INI`: `lpe_ssp=0|2`, `lpe_jack=1|2`, `lpe_patillas=1` (las patillas del SSP se
+dicen y no se tocan: las deja puestas la BIOS; con esto, se fuerza su función 1) y `lpe_prueba=1` (la memoria de
+prueba: antes de nada, pitidos a mano: 1 por el SSP0 y los altavoces, 2 por
+el SSP0 y los auriculares, 3 y 4 por el SSP2; lo que se oiga dice por dónde
+va el I2S).
+
+**Lo que objetó DeepSeek** (abogado del diablo): que lo más probable es que
+el DMA no avance (reloj, «handshake», la DRAM con el DSP parado, el modo
+cíclico) y que por eso lo primero tiene que ser lo de a mano, con pitidos
+que digan qué puerto y qué salida suenan; que no se dé por hecha la DRAM ni
+el número del «handshake»; y que altavoz y auricular a la vez tapan el jack.
+Recogido: los pitidos por separado, las cuatro combinaciones de memoria y
+modo, el otro «handshake», el CSR del DSP sin tocar si no hace falta, y el
+registro de cada paso. En lo que no se le sigue: empezar por el firmware no
+es más seguro (cambia unas incógnitas por otras, y no es libre).
+
+**No se ha probado en el equipo de verdad** (ni QEMU ni nadie emula el LPE):
+la parte 73 (`SOLO=sonidobt`, `castel/pruebas_sonidobt.sh`) prueba la lógica
+contra un LPE y un RT5640 de mentira (`tests/sonido/lpe_sim.c`, once
+escenarios) y lo de ACPI con `acpi_sim` y lo del sonido de la DSDT de verdad
+(`tests/acpi/acer-sonido.asl`). La memoria de prueba: `Acer-One-10/Sonido-1`.
 
 ## 14 undecies. Hispa-PDF (PDF.BIN y su ventana, rama pentium-pdf)
 

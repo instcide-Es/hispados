@@ -17,7 +17,7 @@
  *
  *  - el LPE, a D0 (el PMCSR de su configuración PCI, en su zona 1 + 84h);
  *  - el reloj del códec: PLT_CLK3 del PMC (su base + 6Ch), forzado y a 19,2 MHz;
- *  - las patillas del SSP, en su función (GPSCORE, FED0C000h);
+ *  - las patillas del SSP (GPSCORE, FED0C000h): se dicen; las deja puestas la BIOS;
  *  - el SSP como maestro I2S: 48 kHz, 16 bits, 64 BCLK por trama (la
  *    configuración que usa depthcharge, la única probada sin firmware), con
  *    su divisor M/N del SHIM; y se MIDE a qué ritmo vacía su cola: así se
@@ -127,6 +127,7 @@ static u32 rearranques, vacios;
 /* ---- el registro: \SONIDO.LOG ---- */
 static char reg_t[28000];
 static u32 reg_n, reg_guardado;
+static u64 reg_t0;
 
 void lpe_apunta(const char *f, ...)
 {
@@ -137,7 +138,11 @@ void lpe_apunta(const char *f, ...)
 	__builtin_va_start(va, f);
 	n = vformatear(l, sizeof l, f, va);
 	__builtin_va_end(va);
-	if (reg_n + n + 3 < sizeof reg_t) {
+	if (reg_n + n + 16 < sizeof reg_t) {
+		/* con el segundo en que pasa (desde que el servicio mira el LPE) */
+		u32 ms = divide64(ahora_us() - reg_t0, 1000);
+
+		reg_n += formatear(reg_t + reg_n, 14, "[%u,%u s] ", ms / 1000, ms % 1000 / 100);
 		memcpy(reg_t + reg_n, l, n);
 		reg_n += n;
 		reg_t[reg_n++] = '\r';
@@ -550,16 +555,21 @@ static int ini_n(const char *clave, int si_no)
 }
 
 /* la función de una patilla de GPSCORE (los 3 bits bajos de su CONF0): se
- * dice y, si no es la 1, se pone */
+ * dice. La BIOS la deja puesta para su sistema (que suena por ahí): no se
+ * cambia, salvo con «lpe_patillas=1» en SONIDO.INI (entonces, si no es la 1,
+ * que es la del SSP según el controlador de patillas de Linux, se pone) */
+static int forzar_patillas;
+
 static void patilla(const char *que, u32 conf0)
 {
 	u32 v = LEE(Z_SCORE, conf0);
 
-	if ((v & 7) != 1) {
+	if ((v & 7) != 1 && forzar_patillas) {
 		ESC(Z_SCORE, conf0, (v & ~7u) | 1);
 		lpe_apunta("patilla %s (GPSCORE +%03Xh): CONF0 %08Xh, función %u: se pone la 1 (ahora %08Xh)", que, conf0, v, v & 7, LEE(Z_SCORE, conf0));
 	} else
-		lpe_apunta("patilla %s (GPSCORE +%03Xh): CONF0 %08Xh: ya en su función (la 1); su valor, %08Xh", que, conf0, v, LEE(Z_SCORE, conf0 + 8));
+		lpe_apunta("patilla %s (GPSCORE +%03Xh): CONF0 %08Xh, función %u%s; su valor, %08Xh", que, conf0, v, v & 7,
+			   (v & 7) == 1 ? " (la del SSP)" : " (NO es la 1: no se toca; «lpe_patillas=1» la pone)", LEE(Z_SCORE, conf0 + 8));
 }
 
 static void patillas_ssp(int p)
@@ -651,6 +661,7 @@ int lpe_buscar(struct tarjeta *t)
 		return 0;
 	}
 	reg_n = 0;
+	reg_t0 = ahora_us();
 	rearranques = vacios = 0;
 	jack_visto = -2;
 	alt_puesto = 1;
@@ -662,6 +673,7 @@ int lpe_buscar(struct tarjeta *t)
 		return 0;
 	}
 	prueba = ini_n("lpe_prueba", 0);
+	forzar_patillas = ini_n("lpe_patillas", 0);
 	con_jack = ini_n("lpe_jack", 0);
 	puerto = ficha.cr ? 0 : 2;
 	if ((i = ini_n("lpe_ssp", 9)) == 0 || i == 2)
@@ -764,9 +776,18 @@ int lpe_buscar(struct tarjeta *t)
 	ritmo = ssp_mide();
 	lpe_apunta("SSP%d: su cola se vacía a %u entradas por segundo", puerto, ritmo);
 	if (!ssp_clasifica(ritmo)) {
+		/* ese puerto no corre: el otro (el SSP0 y el SSP2 son los que se usan para el códec) */
 		ssp_dice("no corre");
-		error_("el SSP del LPE no corre (su cola no se vacía): sin reloj");
-		return 0;
+		puerto = puerto ? 0 : 2;
+		patillas_ssp(puerto);
+		reloj_ssp = 25000000;
+		ritmo = ssp_mide();
+		lpe_apunta("SSP%d (el otro): su cola se vacía a %u entradas por segundo", puerto, ritmo);
+		if (!ssp_clasifica(ritmo)) {
+			ssp_dice("no corre");
+			error_("el SSP del LPE no corre (su cola no se vacía): sin reloj");
+			return 0;
+		}
 	}
 	if (reloj_ssp != 25000000) {
 		/* con el divisor de 19,2 MHz tiene que dar 96000 o 48000 */

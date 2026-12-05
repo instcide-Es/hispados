@@ -1121,6 +1121,7 @@ módulo Usuario
             caso 163:
                 ; (SONIDO-BT) el sonido LPE de las tabletas Bay Trail: lo aprendido
                 ; de ACPI y la I2C del códec, solo para el servicio de sonido (lpe.cas)
+                si no hay_servicio_sonido() o servicio_sonido <> actual entonces devolver NO_VALE fin
                 devolver atender_lpe(a, b, c)
             caso 200..202, 209, 210:
                 devolver atender_usuarios(n, a, b, c)   ; (USUARIOS) los usuarios y el azar
