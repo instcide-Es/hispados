@@ -403,13 +403,16 @@ boot:
         ; borrar lo de abajo y poner la pila escribían más allá del bloque
         ; (el MCB de detrás) y el intérprete se perdía; ahora lo dice y sale,
         ; como MS-DOS
-        mov ax, [2]
+        ; (tras DeepSeek: el PSP por CS, que es el PSP al entrar en un .COM;
+        ; y la cuenta en 32 bits, sin desbordar)
+        movzx eax, word [cs:2]
         mov bx, cs
-        sub ax, bx
+        movzx ebx, bx
+        sub eax, ebx
         jb .poca
-        mov bx, stack_top + 15
-        shr bx, 4
-        cmp ax, bx
+        mov ebx, stack_top + 15
+        shr ebx, 4
+        cmp eax, ebx
         jb .poca
         mov sp, stack_top
         cld
