@@ -222,6 +222,9 @@ módulo Cardbus
         mientras k < 6 hacer
             pci_escribir(a, PCI_BAR0 + k * 4, 0xFFFFFFFF)
             m := pci_leer(a, PCI_BAR0 + k * 4)
+            ; (medida: a 0 otra vez, que al buscarle sitio no se vea a sí misma
+            ; en lo alto, donde la deja la medida)
+            pci_escribir(a, PCI_BAR0 + k * 4, 0)
             si m <> 0 y m <> 0xFFFFFFFF entonces
                 si m yb 1 <> 0 entonces
                     ; (una zona de puertos: la ventana, si aún no la hay)
