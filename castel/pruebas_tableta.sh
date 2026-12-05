@@ -280,7 +280,7 @@ if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC
   mmd -i $X/ins.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES ::USUARIOS/BIBLIOTE ::USUARIOS/BIBLIOTE/DOCUMENT ::USUARIOS/BIBLIOTE/ESCRITOR ::USUARIOS/BIBLIOTE/AJUSTES
   mcopy -i $X/ins.img $X/v/ORDENES.BIN $X/v/ARGON2.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/v/PANEL.BIN $X/TECLADO.BIN $X/HISPA.INI $X/USUARIOS.TXT ::HISPA/
   mcopy -i $X/ins.img $X/PANEL9.INI ::HISPA/PANEL.INI && mcopy -i $X/ins.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN
-  CAPTURAS=$G ESCRIBE=1 SATA=$X/ins.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb giroprueba=90:25" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+  CAPTURAS=$G ESCRIBE=1 SATA=$X/ins.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb giroprueba=90:6" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
     ":hasta 40 1 entrada: a la medida de la pantalla (800 x 600)" ":pausa 1" ":captura en-0" ":hasta 40 1 entrada: a la medida de la pantalla (600 x 800)" ":pausa 2" ":captura en-girada" ":giro 90" ":tocaclave año\\@{123}1" ":captura en-escrita" ":tocaclave {intro}" ":pausa 10" ":captura en-dentro" > $X/en.sal 2>&1
   tr -d '\r' < $X/en.sal > $X/en.txt
   S=$X/en.txt

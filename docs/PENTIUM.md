@@ -14402,8 +14402,9 @@ modo tableta».
   la ventana seguía de 800 x 600 y no tapaba lo de abajo (y a la derecha se
   cortaba). Ahora `atiende_entrada` mira cada vuelta la medida (y si hace
   falta el teclado) y la rehace entera (`recoloca_entrada`). Para probarlo sin
-  acelerómetro: «giroprueba=90:8» en la línea del cargador (a los 8 s, la
-  pantalla girada 90 grados, como si lo dijera el acelerómetro).
+  acelerómetro: «giroprueba=90:6» en la línea del cargador (6 s después de salir la
+  pantalla de entrada, la pantalla girada 90 grados, como si lo dijera el
+  acelerómetro).
 - **Automático, sin preguntar**: sin teclado, al modo tableta solo («escritorio:
   no hay teclado: al modo tableta (solo, sin preguntar)»); con teclado (la
   base), al escritorio, como antes. Ya no sale «¿Pasar a modo tableta?» ni la

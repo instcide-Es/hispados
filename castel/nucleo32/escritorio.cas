@@ -2350,6 +2350,7 @@ módulo Escritorio
     variable giro_bloqueado, giro_inverso, giro_leído: bool
     variable giro_prueba, giro_prueba_s: nat32  ; (TOUCHPAD-TÁCTIL, las pruebas) «giroprueba=G:S»
     variable giro_prueba_t: nat32
+    variable giro_prueba_pend: bool
     función vigila_giro()
         variable g: nat32
         variable p, q: puntero a byte
@@ -2358,15 +2359,22 @@ módulo Escritorio
             giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
             giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
             ; (TOUCHPAD-TÁCTIL; solo para las pruebas, que QEMU no tiene
-            ; acelerómetro) «giroprueba=90:6»: a los 6 s, la pantalla girada 90
+            ; acelerómetro) «giroprueba=90:6»: a los 6 s de salir la pantalla de
+            ; entrada, la pantalla girada 90
             ; grados, como si lo dijera el acelerómetro (con la pantalla de
             ; entrada delante: tiene que seguir tapándolo todo)
             p := buscar(línea_del_cargador(), "giroprueba=")
             si p <> nulo entonces
                 giro_prueba := número_tras(p + 11, q)
                 si valor(q) = ':' entonces giro_prueba_s := número_tras(q + 1, q) fin
-                giro_prueba_t := tics ob 1
+                giro_prueba_pend := cierto
             fin
+        fin
+        ; (los segundos, desde que sale la pantalla de entrada: así no depende
+        ; de lo que tarde en arrancar)
+        si giro_prueba_pend y v_entrada <> 0 entonces
+            giro_prueba_pend := falso
+            giro_prueba_t := tics ob 1
         fin
         si giro_prueba_t <> 0 y tics - giro_prueba_t >= giro_prueba_s * HZ entonces
             giro_prueba_t := 0
