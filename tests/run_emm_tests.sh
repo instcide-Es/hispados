@@ -8,6 +8,8 @@
 #  2. NOEMS y tamaño: sin EMS (dispositivo EMMQXXX0) pero con VCPI; sin UMB en
 #     uso, «Windows» apaga y enciende el modo V86.
 #  3. FRAME=, X= y NOUMB; sin HSPXMS y cargado dos veces.
+#  3b. (auditoría 05/12/2026, D3) con un HSPPCM delante (FALSOPCM.SYS: su
+#     ventana en D000), esa ventana queda fuera: 4 KB menos de memoria superior.
 #  4. HSPDPMI como cliente VCPI (DPMI16 y DPMI32), HSPCD y HSPUSB (que también funciona).
 # HSPEMM test: V86 monitor, EMS, VCPI, UMB.
 set -u
@@ -30,6 +32,7 @@ run() {
   cp "$IMG" $T/f.img
   printf "$cfg" > $T/CONFIG.SYS
   mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
+  [ -f $T/FALSOPCM.SYS ] && mcopy -o -i $T/f.img $T/FALSOPCM.SYS ::
   for f in EMSTEST VCPITEST UMBTEST EMMMISC DPMI16 DPMI32 XMSTEST; do
     mcopy -o -i $T/f.img $B/$f.COM ::BIN/$f.COM
   done
@@ -111,6 +114,16 @@ checkn "memoria superior: "
 checkn "(memoria superior)"
 check "UMB: no hay memoria superior libre"
 check "No hay memoria superior (UMB) disponible."
+
+echo "== HSPEMM con la ventana de un HSPPCM delante (D3) =="
+nasm -f bin -o $T/FALSOPCM.SYS tests/progs/falsopcm.asm || ko "no se ensambla tests/progs/falsopcm.asm"
+run "$X$E"'\r\nFILES=30\r\n' 20 '1|ECHO fin'
+u1=$(grep -o 'memoria superior: [0-9]* KB' $T/log.txt | grep -o '[0-9]*')
+run "${X}DEVICE=A:\\FALSOPCM.SYS\r\n$E"'\r\nFILES=30\r\n' 20 '1|ECHO fin'
+u2=$(grep -o 'memoria superior: [0-9]* KB' $T/log.txt | grep -o '[0-9]*')
+check "FALSOPCM: ventana de PCMCIA en D000"
+if [ -n "$u1" ] && [ -n "$u2" ] && [ $((u1 - u2)) = 4 ]; then ok "con HSPPCM delante, su ventana (D000) fuera de la memoria superior: $u1 KB -> $u2 KB"
+else ko "la ventana de HSPPCM, fuera: «$u1» KB sin él, «$u2» KB con él"; fi
 
 echo "== HSPEMM sin HSPXMS, y cargado dos veces =="
 run "$E"'\r\n' 20 '2|A:\BIN\EMSTEST'
