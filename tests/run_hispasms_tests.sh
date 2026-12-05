@@ -108,8 +108,12 @@ disco() {
   # sitio para las tres copias de la ROM de 64 K y BUZO.SAV (32 K): con las
   # letras de unidad el disquete deja unos 224 K libres y no cabía entera
   # (se quedaba en 30 K): fuera el sonido de bienvenida y Audición, que aquí
-  # no se usan
-  mdel -i $T/f.img ::HISPADOS/HISPA.WAV ::HISPADOS/AUDICION.COM > /dev/null 2>&1
+  # no se usan. (06/12/2026, 0.9.36: con 1,5 K más de sistema solo quedaban
+  # 512 octetos tras BUZO.SAV y HISPASMS.INI ya no se podía guardar por el
+  # temporal: fuera también Mirador, que esta prueba no abre)
+  mdel -i $T/f.img ::HISPADOS/HISPA.WAV > /dev/null 2>&1
+  mdel -i $T/f.img ::HISPADOS/AUDICION.COM > /dev/null 2>&1
+  mdel -i $T/f.img ::HISPADOS/PROGS/MIRADOR.HVP > /dev/null 2>&1
   mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
   mcopy -o -i $T/f.img $B/VDPTEST.SMS ::VDPTEST.SMS
   # los cartuchos van en \HISPADOS\JUEGOS\SMS: allí también VDPTEST.SMS y
