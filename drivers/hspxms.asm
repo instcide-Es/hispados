@@ -817,8 +817,22 @@ lin_addr:
         shl ebx, 4
         movzx eax, ax
         add eax, ebx
+        ; (auditoría 05/12/2026, D2) con el handle 0, la longitud tampoco
+        ; puede pasar del primer mega y la HMA (10FFF0h): antes, sin tope, un
+        ; 0Bh a la memoria convencional seguía por el primer EMB o el
+        ; directorio de páginas de HSPEMM
+        mov ebx, eax
+        add ebx, ecx
+        jc .lejos
+        cmp ebx, 0x10FFF0
+        ja .lejos
         pop ebx
         clc
+        ret
+.lejos:
+        pop ebx
+        mov bl, 1
+        stc
         ret
 .h:
         push di

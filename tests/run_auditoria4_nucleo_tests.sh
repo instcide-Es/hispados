@@ -20,6 +20,9 @@
 #  K9) un FCB con el índice de la SFT de un archivo abierto con un handle:
 #      escribir con él (15h) falla y ese archivo sigue como estaba (antes se
 #      escribía en él: fcb_sft solo miraba que la SFT estuviera en uso).
+#  D2) (HSPXMS) XMS 0Bh con el destino en el handle 0 y una longitud que se
+#      pasa del primer mega y la HMA: error A6h y el sistema sigue (antes se
+#      copiaba entero por encima de la HMA y del primer EMB: se colgaba).
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -73,5 +76,15 @@ if grep -q '^FCB15=00' $T/l1.txt; then echo "  FAIL K9: 15h con el índice de ot
 v=$(mtype -i $T/b.img ::VICTIMA.TXT 2>/dev/null)
 if [ "$v" = "intacto" ]; then echo "  OK   K9: VICTIMA.TXT sigue como estaba"; else echo "  FAIL K9: VICTIMA.TXT = «${v:0:20}...»"; fail=1; fi
 check $T/l1 "fin-audit4"
-show $T/l1
+# D2, con HSPXMS
+nasm -f bin -o $T/XMSH0.COM tests/progs/xmsh0.asm || exit 1
+cp "$IMG" $T/x.img
+printf 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\n' > $T/CONFIG.SYS
+mcopy -o -i $T/x.img $T/CONFIG.SYS $T/XMSH0.COM ::
+{ sleep 6; for c in 'A:\XMSH0' 'ECHO sigue-vivo'; do printf '%s\r' "$c"; sleep 3; done; sleep 1; } \
+  | timeout 25 $Q -m 32 -drive file=$T/x.img,format=raw,if=floppy,index=0 -boot a -no-reboot > $T/l2 2>&1
+conv $T/l2
+check $T/l2 "XMSH0: AX=0000 BL=A6"
+check $T/l2 "sigue-vivo"
+show $T/l1 $T/l2
 exit $fail
