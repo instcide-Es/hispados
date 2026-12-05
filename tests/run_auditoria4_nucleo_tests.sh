@@ -31,6 +31,11 @@
 #      con menos memoria de la que necesita para arrancar, lo dice y sale
 #      (antes se perdía): LLENAENT, de 600h a D40h párrafos libres; la cadena
 #      de MCB, siempre sana.
+#  S1) Ctrl+C en un CALL desde un FOR con la salida redirigida: lo de después
+#      sale por la consola (antes quedaba redirigida para siempre).
+#  S4) (comprobación) nueve Ctrl+C dentro de COPY CON y la redirección sigue
+#      (por la serie no se reproducía el fallo de antes: cerrar los handles de
+#      COPY tras un Ctrl+C se mira leyendo el código).
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -115,5 +120,16 @@ check $T/l4 "Memoria insuficiente para el intérprete de órdenes"
 check $T/l4 "No queda espacio en el entorno"
 if grep -q '48h=07' $T/l4.txt; then echo "  FAIL S2: la cadena de MCB, rota"; fail=1; else echo "  OK   S2: la cadena de MCB, sana con todos los huecos"; fi
 check $T/l4 "fin-s2"
-show $T/l1 $T/l2 $T/l3 $T/l4
+# S1 y S4
+mformat -C -i $T/d.img -f 1440 ::; printf 'PAUSE\r\n' > $T/S.BAT; mcopy -i $T/d.img $T/S.BAT ::
+{ sleep 6; printf 'B:\r'; sleep 1
+  for i in 1 2 3 4 5 6 7 8 9; do printf 'COPY CON X%d.TXT\r' $i; sleep 1; printf 'hola\r'; sleep 0.5; printf '\003'; sleep 1.5; done
+  printf 'ECHO redir-va > R.TXT\r'; sleep 2
+  printf 'FOR %%A IN (1) DO CALL S.BAT > O.TXT\r'; sleep 2; printf '\003'; sleep 2; printf 'ECHO consola-ok\r'; sleep 2; } \
+  | timeout 55 $Q -drive file="$IMG",format=raw,if=floppy,index=0,snapshot=on -drive file=$T/d.img,format=raw,if=floppy,index=1 -boot a -no-reboot > $T/l5 2>&1
+conv $T/l5
+if grep -q '^consola-ok' $T/l5.txt && ! mtype -i $T/d.img ::O.TXT 2>/dev/null | grep -q consola-ok; then echo "  OK   S1: tras Ctrl+C en un CALL desde un FOR redirigido, lo de después sale por la consola"; else echo "  FAIL S1: lo de después del Ctrl+C no sale por la consola"; fail=1; fi
+v=$(mtype -i $T/d.img ::R.TXT 2>/dev/null | tr -d '\r\n')
+if [ "$v" = "redir-va" ]; then echo "  OK   S4: tras nueve Ctrl+C en COPY CON, la redirección sigue"; else echo "  FAIL S4: R.TXT = «$v»"; fail=1; fi
+show $T/l1 $T/l2 $T/l3 $T/l4 $T/l5
 exit $fail

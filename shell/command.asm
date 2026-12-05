@@ -516,6 +516,7 @@ boot:
         mov byte [echo_on], 1
         mov word [sv_in], 0xFFFF
         mov word [sv_out], 0xFFFF
+        mov word [c_sh], 0xFFFF     ; (S4) ningún origen de COPY abierto
         call env_init
         ; Ctrl+C y error crítico («¿Anular, Reintentar, Ignorar, Descartar?»):
         ; los manejadores de la parte residente (los heredan los programas)
@@ -670,6 +671,40 @@ ctrlc_body:
         cld
         call dir_free
         call redir_restore
+        ; (auditoría 05/12/2026, S1) las redirecciones de fuera que guardaban
+        ; los CALL desde un FOR (en la pila, que se acaba de perder): antes la
+        ; salida quedaba redirigida para siempre
+.sv:
+        cmp byte [sv_n], 0
+        je .sv_ok
+        dec byte [sv_n]
+        movzx bx, byte [sv_n]
+        cmp bx, SV_MAX
+        jae .sv
+        shl bx, 2
+        mov ax, [sv_pila+bx]
+        mov [sv_in], ax
+        mov ax, [sv_pila+bx+2]
+        mov [sv_out], ax
+        call redir_restore
+        jmp .sv
+.sv_ok:
+        ; (S4) y lo que tenía abierto COPY (antes, tras unas 7 veces, sin
+        ; handles: ni redirección)
+        mov bx, [c_sh]
+        cmp bx, 0xFFFF
+        je .c1
+        mov ah, 0x3E
+        int 0x21
+        mov word [c_sh], 0xFFFF
+.c1:
+        cmp byte [c_open], 0
+        je .c2
+        mov bx, [c_dh]
+        mov ah, 0x3E
+        int 0x21
+        mov byte [c_open], 0
+.c2:
         mov byte [bdepth], 0
         mov byte [echo_on], 1
         mov byte [call_flag], 0
@@ -5835,11 +5870,13 @@ do_copy:
         int 0x21
         jc .close
         mov bx, ax
+        mov [c_sh], ax              ; (S4) por si un Ctrl+C
         mov byte [c_isdev], 1
         call copy_data
         mov byte [c_isdev], 0
         mov ah, 0x3E
         int 0x21
+        mov word [c_sh], 0xFFFF
         inc dword [c_count]
         jmp .close
 .devbad:
@@ -6124,6 +6161,7 @@ copy_one:
         int 0x21
         jc .r
         mov bx, ax
+        mov [c_sh], ax              ; (S4) por si un Ctrl+C
         call copy_data
         jc .full
         mov ax, 0x5700
@@ -6132,6 +6170,7 @@ copy_one:
         push dx
         mov ah, 0x3E
         int 0x21
+        mov word [c_sh], 0xFFFF     ; (S4)
         pop dx
         pop cx
         mov bx, [c_dh]
@@ -6144,6 +6183,7 @@ copy_one:
         push ax
         mov ah, 0x3E
         int 0x21
+        mov word [c_sh], 0xFFFF     ; (S4)
         pop ax
         mov si, msg_full
         cmp al, 2                   ; (S3) o al leer
@@ -7777,6 +7817,16 @@ do_call:
         push ax                     ; profundidad a la que hay que volver
         push word [sv_in]
         push word [sv_out]
+        movzx bx, byte [sv_n]       ; (S1) y en sv_pila, por si un Ctrl+C
+        cmp bx, SV_MAX
+        jae .svl
+        shl bx, 2
+        mov dx, [sv_in]
+        mov [sv_pila+bx], dx
+        mov dx, [sv_out]
+        mov [sv_pila+bx+2], dx
+.svl:
+        inc byte [sv_n]
         push word [pl_in]
         push word [pl_out]
         sub sp, FOR_STLEN           ; el estado del FOR, a la pila
@@ -7807,6 +7857,7 @@ do_call:
         pop word [pl_in]
         pop word [sv_out]
         pop word [sv_in]
+        dec byte [sv_n]             ; (S1)
         pop ax
 .r:
         ret
@@ -8647,6 +8698,10 @@ c_dpath     resb 160
 c_count     resd 1
 c_dh        resw 1
 c_open      resb 1
+c_sh        resw 1                  ; (S4) el origen de COPY abierto (FFFFh: ninguno)
+SV_MAX      equ 16
+sv_n        resb 1                  ; (S1) los sv_in/sv_out que guardan los CALL desde un FOR
+sv_pila     resw 2 * SV_MAX
 c_dstdir    resb 1
 c_wild      resb 1
 c_isdev     resb 1
