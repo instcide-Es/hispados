@@ -189,7 +189,7 @@ if [ -f $X/DISPOSIT.BIN ]; then
     nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 6" > $X/cbes.sal 2>&1
   tr -d '\r' < $X/cbes.sal > $X/cbes.txt; S=$X/cbes.txt
   mira "CardBus, una tarjeta con una zona de puertos: entonces sí se abre la ventana de puertos (256, donde no hay nadie), y la tarjeta se monta" \
-    "^cardbus: zócalo 0: la tarjeta tiene puertos: se le abre la ventana FF00h$" "y puertos FF00h (puesto aquí Eh;" "control (la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023" "\[168C:0023\]$"
+    "^cardbus: zócalo 0: la tarjeta tiene puertos: se le abre la ventana FD00h$" "y puertos FD00h (puesto aquí Eh;" "control (la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023" "\[168C:0023\]$"
   MODULOS= ARRANQUE="ordenes cardbusprueba sincardbus" nice $N/probar.sh $BIN ":pausa 2" salir apagar > $X/sincb.sal 2>&1
   if ! grep -a -q "^cardbus:" $X/sincb.sal && grep -a -q "^\[código 5\]" $X/sincb.sal; then ok "CardBus: con «sincardbus» ni se toca"
   else ko "CardBus: con «sincardbus» se toca algo"; fi

@@ -15,13 +15,14 @@
 ;   3. las ventanas (la de memoria, 1Ch/20h; la de puertos, 2Ch/30h): las
 ;      de la BIOS si las puso bien y, si no, CERRADAS: solo se abren cuando
 ;      una tarjeta CardBus ya encendida tiene zonas de esa clase (4 MB de
-;      memoria en un hueco libre; 256 puertos, de FF00h hacia abajo; la
+;      memoria en un hueco libre; 256 puertos, de FD00h hacia abajo; la
 ;      Wi-Fi no tiene puertos). Con el zócalo vacío o con una tarjeta de 16
-;      bits no se abre nada. En la placa hay
-;      puertos que no salen en ningún registro base (los de ACPI y del SMBus
-;      del ALi M7101 están en sus E0h y E2h): una ventana puesta a ciegas
-;      podría caer encima. La segunda de cada, cerrada (la base por encima
-;      del límite);
+;      bits no se abre nada. En la placa hay puertos que no salen en ningún
+;      registro base (los de ACPI y del SMBus del ALi M7101 están en sus E0h
+;      y E2h; en el TravelMate hay «recursos de la placa» en FE10h-FE11h,
+;      8000h-805Fh y 3810h-381Fh): una ventana puesta a ciegas (FF00h y
+;      FE00h, como al principio) caía encima. La segunda de cada, cerrada
+;      (la base por encima del límite);
 ;   4. el control del puente (3Eh): las interrupciones por PCI (bit 7 a 0),
 ;      sin «prefetch» en las ventanas, sin «ISA» ni «VGA» (bits 2 y 3: con
 ;      el de ISA el puente no pasaría los puertos x100h-x3FFh de su
@@ -164,11 +165,14 @@ módulo Cardbus
         devolver cierto
     fin
 
-    ; una zona de puertos libre de t (de arriba abajo, desde FF00h; lo de
-    ; debajo de 1000h es de la placa), o 0
+    ; una zona de puertos libre de t (de arriba abajo, desde FD00h; lo de
+    ; debajo de 1000h es de la placa), o 0. Lo más alto (FE00h-FFFFh) no se
+    ; da: ahí ponen las BIOS de los portátiles puertos de la placa que no
+    ; salen en ningún registro base (en el TravelMate 632XV, FE10h-FE11h:
+    ; lo dice su Windows XP, que por eso da a los zócalos de FD00h abajo)
     función busca_puertos(t: nat32): nat32
         variable b: nat32
-        b := 0x10000 - t
+        b := 0xFE00 - t
         mientras b >= 0x1000 hacer
             si puertos_libres(b, t) entonces devolver b fin
             b := b - t
