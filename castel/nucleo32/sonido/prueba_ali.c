@@ -44,7 +44,7 @@ static int quien(u32 a)
 	return -1;
 }
 /* lo que se ha ido escribiendo en el PCI (para mirar el orden) */
-static struct { int q; u32 r, v; } escritos[64];
+static struct { int q, n; u32 r, v; } escritos[64];
 static int n_escritos;
 u32 pci_lee(u32 a, u32 r, int n)
 {
@@ -59,7 +59,7 @@ void pci_escribe(u32 a, u32 r, u32 v, int n)
 	int q = quien(a), i;
 	if (q < 0) return;
 	for (i = 0; i < n; i++) cfg[q][r + i] = v >> (8 * i);
-	if (n_escritos < 64) { escritos[n_escritos].q = q; escritos[n_escritos].r = r; escritos[n_escritos].v = v; n_escritos++; }
+	if (n_escritos < 64) { escritos[n_escritos].q = q; escritos[n_escritos].r = r; escritos[n_escritos].v = v; escritos[n_escritos].n = n; n_escritos++; }
 }
 static void pon_cfg(int q, u32 r, u32 v) { int i; for (i = 0; i < 4; i++) cfg[q][r + i] = v >> (8 * i); }
 
@@ -70,6 +70,7 @@ static u16 codec[64];			/* el códec AC'97 (registros pares / 2) */
 static int codec_escritos[64];
 static u32 puerto40, puerto44, ocupado_lecturas;
 static int codec_mudo;			/* el códec no contesta: el bit de ocupado no se va */
+static u32 lecturas_mudo;		/* las veces que se le ha mirado estando mudo */
 static u32 stimer;
 static u32 cir;
 static struct { u32 cso, lba, eso, ctrl, ebuf1, ebuf2; } voz[32];
@@ -104,7 +105,7 @@ static u32 lee_puerto(u16 p)
 {
 	u32 *x = p == 0x40 ? &puerto40 : &puerto44;
 	if (*x & 0x8000) {
-		if (codec_mudo) return *x;
+		if (codec_mudo) { lecturas_mudo++; return *x; }
 		if (ocupado_lecturas && --ocupado_lecturas) return *x;
 		*x &= ~0x8000u;
 	}
@@ -184,6 +185,9 @@ static void prepara(int rev)
 	codec[0x7C / 2] = 0x414C; codec[0x7E / 2] = 0x4740;	/* un ALC202 */
 	codec[0x26 / 2] = 0x800F;				/* listo, con EAPD puesto */
 	reg[0x48 / 4] = 1u << 24;
+	reg[0xA0 / 4] = 0x3000;					/* (la BIOS, con las interrupciones de bucle puestas) */
+	pon_cfg(1, 0x58, 0x00AA0055); pon_cfg(2, 0xB8, 0x11223300);	/* (lo de al lado del 59h y del B8h) */
+	lecturas_mudo = 0; anillo_fis = 0x00340000;
 }
 
 int main(void)
@@ -205,6 +209,16 @@ int main(void)
 	mira(a7c_1 >= 0 && a7c_0 > a7c_1 && a44_1 > a7c_0 && a44_0 > a44_1, "el reinicio en su orden: el códec por el M1533 (7Ch bit 27 arriba y abajo) y luego el M5451 (44h bits 18-19, y el 18 abajo)");
 	mira((pci_lee(7 << 11, 0x7C, 4) & 0x08000000) == 0 && (pci_lee(7 << 11, 0x7C, 4) & 0x11) == 0x11, "el 7Ch del M1533 queda como estaba (sin el reinicio, lo demás intacto)");
 	mira((pci_lee(7 << 11, 0x59, 1) & 0x80) && (pci_lee(17 << 11, 0xB8, 1) & 0x20), "rev. 02h: el 59h del M1533 (bit 7) y el B8h del M7101 (bit 5)");
+	{
+		int de_a_uno = 0, anchos = 0;
+		for (i = 0; i < n_escritos; i++) {
+			if ((escritos[i].q == 1 && escritos[i].r == 0x59) || (escritos[i].q == 2 && escritos[i].r == 0xB8)) de_a_uno += escritos[i].n == 1;
+			if ((escritos[i].q == 1 && escritos[i].r == 0x58) || (escritos[i].q == 2 && escritos[i].r == 0xB8 && escritos[i].n != 1)) anchos++;
+		}
+		mira(de_a_uno == 2 && anchos == 0 && pci_lee(7 << 11, 0x58, 4) == 0x00AA8055 && pci_lee(17 << 11, 0xB8, 4) == 0x11223320,
+		     "y los dos, de un solo octeto: lo de al lado (58h, 5Ah, 5Bh; B9h-BBh) ni se reescribe");
+	}
+	mira((reg[0xA0 / 4] & 0x3000) == 0, "sin interrupciones de fin ni de mitad de bucle (GC_CIR, bits 12 y 13, a 0)");
 	mira(pci_lee(6 << 11, 0x44, 4) == ((0x12345678u & 0xFF00FF00u) | 0x000800AAu), "el 44h del M5451 queda en (lo de antes y FF00FF00h) | 000800AAh");
 	mira((pci_lee(6 << 11, 4, 2) & 5) == 5, "puertos y DMA (bus master) encendidos");
 	mira(reg[0xD4 / 4] == 0x80000001 && reg[0xA4 / 4] == 0 && reg[0xA8 / 4] == 0 && paradas_todas == 1, "GLOBAL_CONTROL 80000001h, sin avisos, volumen 0 y todas las voces paradas");
@@ -236,6 +250,16 @@ int main(void)
 	mira(ali5451_buscar(&t) == 1 && !strncmp(estado.codec, "códec ffffffff", 14), "un códec que no contesta: no se cuelga (todo con tope) y se dice «códec ffffffff»");
 	t.vigilar();
 	mira(en_registro("el códec no dice que esté listo") && en_registro("no ha contestado a tiempo"), "y queda dicho en el registro");
+	/* (cada espera son 25000 miradas, 250 ms de verdad: a las 6 seguidas, mudo, y ni una más) */
+	mira(lecturas_mudo <= 6 * 25001 + 64 && en_registro("se da por mudo"), "y a las 6 esperas seguidas (segundo y medio) se le da por mudo: el arranque no se queda un minuto esperándole");
+	p1 = lecturas_mudo; t.callar();
+	mira(lecturas_mudo == p1 && en_marcha == 0, "callar, con el códec mudo: ni le espera, y la voz se para igual");
+	/* 3 bis. el anillo, fuera del alcance del M5451 (31 bits) */
+	prepara(2);
+	mira(ali5451_buscar(&t) == 1, "(otra vez, para el anillo)");
+	anillo_fis = 0x80000000u - 0x8000;
+	mira(t.empezar() == 0 && en_marcha == 0 && en_registro("por encima de los 2 GB"), "un anillo por encima de los 2 GB (el M5451 es de 31 bits): no se pone en marcha, y se dice");
+	anillo_fis = 0x00340000;
 	/* 4. sin M5451 */
 	prepara(2);
 	sin_m5451 = 1;

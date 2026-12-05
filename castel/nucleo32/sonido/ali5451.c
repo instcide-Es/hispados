@@ -66,45 +66,67 @@ static u32 pci;
 static u16 io;
 static u32 rev;
 static u32 fallos_codec;		/* las veces que el códec no ha contestado a tiempo */
+static u32 fallos_seguidos;		/* las seguidas (sin ninguna buena en medio) */
+static int codec_mudo;			/* ya se le da por mudo: no se le espera más */
+#define MUDO_A_LAS 6			/* tras tantas seguidas (cada una, 250 ms de espera) */
 
 /* ---- el códec, por el M5451 ---- */
-/* espera (hasta unos 250 ms) a que el puerto deje de estar ocupado y a que
- * el reloj del M5451 avance (entre una orden y otra al códec tiene que
- * pasar al menos un tic suyo) */
-static int espera_codec(u16 puerto)
+/* espera (hasta unos 250 ms) a que el puerto deje de estar ocupado. Si no
+ * acaba, se le quita la marca (como manda el aparato) y se apunta; a las
+ * MUDO_A_LAS seguidas (sin una lectura entera buena en medio), el códec se
+ * da por mudo y ya no se le espera (un códec que no contesta tendría el
+ * servicio un minuto dando vueltas al arrancar) */
+static int codec_libre(u16 puerto)
 {
-	u32 i, t0;
+	u32 i;
 
+	if (codec_mudo)
+		return 0;
 	for (i = 0; i < 25000 && (inl(io + puerto) & OCUPADO); i++)
 		espera_us(10);
 	if (inl(io + puerto) & OCUPADO) {
-		/* no acaba: se le quita la marca (como manda el aparato) y se dice */
 		outl(io + puerto, inl(io + puerto) & ~(u32)OCUPADO);
 		fallos_codec++;
+		if (++fallos_seguidos >= MUDO_A_LAS)
+			codec_mudo = 1;
 		return 0;
 	}
-	t0 = inl(io + ALI_STIMER);
+	return 1;
+}
+
+/* espera a que el reloj del M5451 avance (entre una orden y otra al códec
+ * tiene que pasar al menos un tic suyo); 0 si no anda */
+static int tic_reloj(void)
+{
+	u32 i, t0 = inl(io + ALI_STIMER);
+
 	for (i = 0; i < 25000 && inl(io + ALI_STIMER) == t0; i++)
 		espera_us(10);
-	return 1;
+	return i < 25000;
 }
 
 static void escribe_codec(u32 r, u16 v)
 {
-	if (!espera_codec(ALI_CODEC_ESCRIBE))
+	if (!codec_libre(ALI_CODEC_ESCRIBE))
 		return;
+	tic_reloj();
 	outl(io + ALI_CODEC_ESCRIBE, (u32)v << 16 | (r & 0x7F) | OCUPADO | (rev == 2 ? 0x100 : 0));
 }
 
+/* (el orden de las esperas, el del aparato: libre y un tic antes de la
+ * orden; un tic y libre después, y entonces el dato) */
 static u16 lee_codec(u32 r)
 {
 	u16 p = rev == 2 ? ALI_CODEC_ESCRIBE : ALI_CODEC_LEE;
 
-	if (!espera_codec(p))
+	if (!codec_libre(p))
 		return 0xFFFF;
+	tic_reloj();
 	outl(io + p, (r & 0x7F) | OCUPADO);
-	if (!espera_codec(p))
+	tic_reloj();
+	if (!codec_libre(p))
 		return 0xFFFF;
+	fallos_seguidos = 0;		/* (ha contestado: una orden entera, bien) */
 	return inl(io + p) >> 16;
 }
 
@@ -123,6 +145,14 @@ static void pon_bits(u32 a, u32 r, u32 o, u32 y)
 {
 	if (a != 0xFFFFFFFF)
 		pci_escribe(a, r, (pci_lee(a, r, 4) & y) | o, 4);
+}
+
+/* (un solo octeto: sin reescribir los de al lado, que pueden tener bits que
+ * se borran al escribirlos) */
+static void pon_bits8(u32 a, u32 r, u32 o)
+{
+	if (a != 0xFFFFFFFF)
+		pci_escribe(a, r, pci_lee(a, r, 1) | o, 1);
 }
 
 static const char *nombre_codec(u32 id)
@@ -182,6 +212,11 @@ static int empezar(void)
 {
 	u32 i, a, b;
 
+	/* el M5451 solo llega a los 2 GB de abajo (direcciones de 31 bits) */
+	if (anillo_fis >= 0x80000000u - ANILLO) {
+		h_apunta("ALi M5451: el anillo está por encima de los 2 GB (%x): no llega", anillo_fis);
+		return 0;
+	}
 	outl(io + ALI_STOP, 1u << VOZ);
 	outl(io + ALI_AINT, 1u << VOZ);
 	programa_voz();
@@ -231,7 +266,8 @@ static void cada_vez(void)
 static void vigilar(void)
 {
 	if (fallos_codec) {
-		h_apunta("ALi M5451: el códec no ha contestado a tiempo %u veces", fallos_codec);
+		h_apunta("ALi M5451: el códec no ha contestado a tiempo %u veces%s", fallos_codec,
+			 codec_mudo ? "; se da por mudo (no se le espera más)" : "");
 		fallos_codec = 0;
 	}
 }
@@ -274,21 +310,27 @@ int ali5451_buscar(struct tarjeta *t)
 	pon_bits(pci, 0x44, 0, 0xFFFBFFFF);
 	h_dormir_us(5000);
 	/* a que el códec esté listo (registro 26h: los cuatro bits de abajo) */
-	for (i = 0; i < 200; i++) {
+	fallos_codec = fallos_seguidos = 0;
+	codec_mudo = 0;
+	c = 0xFFFF;
+	for (i = 0; i < 200 && !codec_mudo; i++) {
 		c = lee_codec(0x26);
 		if (c != 0xFFFF && (c & 0xF) == 0xF)
 			break;
 		h_dormir_us(5000);
 	}
-	if (i == 200)
-		h_apunta("ALi M5451: el códec no dice que esté listo (26h = %x); se sigue", c);
+	if (i == 200 || codec_mudo)
+		h_apunta("ALi M5451: el códec no dice que esté listo (26h = %x%s); se sigue", c, codec_mudo ? ", no contesta" : "");
 	if (rev == 2) {
-		pon_bits(sur, 0x58, 0x80u << 8, 0xFFFFFFFF);	/* (el 59h del M1533: bit 7) */
-		pon_bits(energia, 0xB8, 0x20, 0xFFFFFFFF);
+		pon_bits8(sur, 0x59, 0x80);		/* (el 59h del M1533: bit 7) */
+		pon_bits8(energia, 0xB8, 0x20);
 	}
 	pon_bits(pci, 0x44, 0x000800AA, 0xFF00FF00);
 	outl(io + ALI_GLOBAL, 0x80000001);
 	outl(io + ALI_AINTEN, 0);
+	/* (sin interrupciones: tampoco las de fin y mitad de bucle, bits 12 y
+	 * 13 de GC_CIR; su IRQ la comparte con los zócalos CardBus) */
+	outl(io + ALI_CIR, inl(io + ALI_CIR) & ~0x3000u);
 	outl(io + ALI_AINT, 0xFFFFFFFF);
 	outl(io + ALI_VOLUMEN, 0);
 	outb(io + ALI_MPUR2, 0x10);
@@ -298,7 +340,7 @@ int ali5451_buscar(struct tarjeta *t)
 	 * PCM a 0 dB (el volumen, en la mezcla); EAPD como en ac97.c */
 	escribe_codec(0x00, 0);
 	h_dormir(2);
-	for (i = 0; i < 50; i++) {		/* (tras el reinicio, otra vez listo) */
+	for (i = 0; i < 50 && !codec_mudo; i++) {	/* (tras el reinicio, otra vez listo) */
 		c = lee_codec(0x26);
 		if (c != 0xFFFF && (c & 0xF) == 0xF)
 			break;
