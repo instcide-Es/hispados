@@ -3243,6 +3243,25 @@ teclado (8042, FEh al 64h)»). La llamada 66 (la que usan INSTALAR y el
 asistente) y la orden `reiniciar` de la consola del núcleo van por aquí
 también. **Apagar (S5) no cambia.**
 
+**La marca solo con una BIOS** (MARCA-BAJA, 05/12/2026). Esa memoria baja solo
+es «del DOS» con una BIOS. Por UEFI es RAM como otra cualquiera y GRUB
+(multiboot2 no le pone suelo a los módulos) reparte los módulos por el primer
+mega: con OVMF el primero cae en 1000h, pero en el **Acer One 10** la página 0
+está libre y `INSTALAR.BIN` quedaba **en la dirección 0**. Al borrar la marca
+al arrancar, el núcleo le ponía a cero 12 octetos (5F0h-5FBh) antes de
+cargarlo: su `call` de 5EFh saltaba a la instrucción siguiente, ya ceros, y
+el instalador se caía nada más pintar el fondo («excepción 14: fallo de
+página en 0x00000000 (escritura, anillo 3, protección) en 0x400005F4»); en el
+arranque normal el pisado era `ORDENES.BIN`, y no se notaba. Ahora la marca
+no se lee, ni se borra, ni se escribe si se ha arrancado por UEFI o si en
+esos octetos hay algo del cargador (un módulo, su nombre, la información de
+multiboot, el mapa de memoria, la línea del núcleo): `Energia.marca_vale`, y
+`ARRANQUE.TXT` lo dice («arranque: la marca del reinicio anterior (5F0h) no
+se usa...»). **Norma: el núcleo no escribe en direcciones fijas del primer
+mega que no haya comprobado que son suyas.** Se prueba con
+`nucleo32/cargabajo.asm`, un cargador de prueba que arranca el núcleo de
+verdad con su primer módulo en la dirección 0 (la parte 10, «MARCA-BAJA»).
+
 **La batería en la bandeja** (`energia.cas`, `pinta_pila` y `ayuda_pila`).
 Si el equipo declara batería (en un sobremesa no hay pila, ni sin ACPI), la
 bandeja crece y, a la izquierda del reloj, sale **la pila** con lo que queda

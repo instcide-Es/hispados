@@ -42,7 +42,7 @@
 ; =============================================================================
 módulo Energia
 
-    importar Cpu, Tareas, Paginas, Discos, Mem32, Textos32, Formato, Grafico
+    importar Cpu, Multiboot, Tareas, Paginas, Discos, Mem32, Textos32, Formato, Grafico     ; (MARCA-BAJA) Multiboot: lo que ha dejado el cargador en la memoria baja
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
     ; (REINICIO-SUAVE) la marca de por dónde se reinició (marca_método)
@@ -237,13 +237,13 @@ módulo Energia
         variable t: puntero a Tarea
         para i desde 0 hasta MAX_TAREAS - 1 hacer
             t := dirección(tareas[i])
-            si t.estado <> LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces acabar_tarea(t) fin
+            si t.estado <> Tareas.LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces acabar_tarea(t) fin
         fin
         mientras tics > 0 hacer
             n := 0
             para i desde 0 hasta MAX_TAREAS - 1 hacer
                 t := dirección(tareas[i])
-                si t.estado <> LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces n := n + 1 fin
+                si t.estado <> Tareas.LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces n := n + 1 fin
             fin
             si n = 0 entonces devolver fin
             dormir(1)
@@ -274,7 +274,7 @@ módulo Energia
         n := 0
         para i desde 0 hasta MAX_TAREAS - 1 hacer
             t := dirección(tareas[i])
-            si t.estado <> LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces n := n + 1 fin
+            si t.estado <> Tareas.LIBRE y t.estado <> ACABADA y t.usuario y t.id <> servicio entonces n := n + 1 fin
         fin
         devolver n
     fin
@@ -475,10 +475,65 @@ módulo Energia
     ; (lo último del área del DOS, que la BIOS no toca; la «zona de
     ; comunicación entre programas», 4F0h, la borra SeaBIOS); si sobrevive al reinicio (la RAM no se borra en un
     ; reinicio en caliente, pero hay BIOS que sí), el arranque siguiente la
-    ; lee, la apunta en ARRANQUE.TXT y la borra ----
+    ; lee, la apunta en ARRANQUE.TXT y la borra. Solo con una BIOS y si ahí
+    ; no hay nada del cargador (marca_vale) ----
+
+    ; (MARCA-BAJA, 05/12/2026; el Acer One 10: INSTALAR.BIN se caía nada más
+    ; salir, «fallo de página en 0x00000000 ... en 0x400005F4») Esa memoria
+    ; solo es «del DOS» con una BIOS. Por UEFI es RAM como otra cualquiera, y
+    ; GRUB (multiboot2 no le pone suelo a los módulos) los deja en el primer
+    ; mega: en el Acer, INSTALAR.BIN quedaba en la dirección 0, y al borrar la
+    ; marca al arrancar se le ponían a cero 12 octetos (5F0h-5FBh) antes de
+    ; cargarlo: su «call» de 5EFh saltaba a la instrucción siguiente, ya
+    ; ceros («add [eax], al» con eax = 0). Así que la marca no se lee, ni se
+    ; borra, ni se escribe si se ha arrancado por UEFI o si en esos octetos
+    ; hay algo del cargador (un módulo, su nombre, la información de
+    ; multiboot, el mapa de memoria, la línea del núcleo).
+    constante MARCA_OCTETOS = 12
+    variable marca_mirada, marca_libre: bool
+
+    función pisa_marca(inicio: nat32, final: nat32): bool
+        devolver inicio < MARCA_DIR + MARCA_OCTETOS y final > MARCA_DIR
+    fin
+
+    función texto_pisa_marca(t: puntero a byte): bool
+        variable n: nat32
+        si t = nulo entonces devolver falso fin
+        ; (un texto que empieza más allá no la toca; si empieza antes, hasta
+        ; su final o hasta pasarla)
+        si nat32(t) >= MARCA_DIR + MARCA_OCTETOS entonces devolver falso fin
+        n := 0
+        mientras t[n] <> 0 y nat32(t) + n < MARCA_DIR + MARCA_OCTETOS hacer n := n + 1 fin
+        devolver pisa_marca(nat32(t), nat32(t) + n + 1)
+    fin
+
+    ; ¿se puede usar la marca de 5F0h? (se mira una vez: lo del cargador no cambia)
+    público función marca_vale(): bool
+        variable i, n: nat32
+        si marca_mirada entonces devolver marca_libre fin
+        marca_mirada := cierto
+        marca_libre := falso
+        si arrancado_por_uefi() entonces devolver falso fin
+        si hay_multiboot() entonces
+            si pisa_marca(dirección_info(), dirección_info() + largo_info()) entonces devolver falso fin
+            si pisa_marca(dirección_mapa(), dirección_mapa() + largo_mapa()) entonces devolver falso fin
+            si texto_pisa_marca(línea_del_cargador()) entonces devolver falso fin
+            n := módulos()
+            si n > 0 entonces
+                si pisa_marca(dirección_módulos(), dirección_módulos() + 16 * n) entonces devolver falso fin
+                para i desde 0 hasta n - 1 hacer
+                    si pisa_marca(módulo_inicio(i), módulo_final(i)) entonces devolver falso fin
+                    si texto_pisa_marca(módulo_texto(i)) entonces devolver falso fin
+                fin
+            fin
+        fin
+        marca_libre := cierto
+        devolver cierto
+    fin
 
     función marca_método(m: nat32)
         variable p: puntero a nat32
+        si no marca_vale() entonces devolver fin     ; (MARCA-BAJA)
         p := puntero(MARCA_DIR)
         p[0] := MARCA
         p[1] := m
@@ -490,6 +545,7 @@ módulo Energia
     público función reinicio_anterior(): nat32
         variable p: puntero a nat32
         variable m: nat32
+        si no marca_vale() entonces devolver 0 fin   ; (MARCA-BAJA) esa memoria no es nuestra
         p := puntero(MARCA_DIR)
         m := 0
         si p[0] = MARCA y p[2] = MARCA xob p[1] y p[1] >= MR_FADT y p[1] <= MR_TRIPLE entonces m := p[1] fin
