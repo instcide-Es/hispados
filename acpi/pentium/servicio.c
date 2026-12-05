@@ -151,7 +151,9 @@ static int s5_a_mano(u32 *a, u32 *b)
 		p += 5;
 		p += 1 + (*p >> 6);		/* la longitud del paquete */
 		p++;				/* cuántos elementos */
-		for (i = 0; i < 2 && p < f; i++) {
+		for (i = 0; i < 2; i++) {
+			if (p + 5 > f)		/* (auditoría 05/12/2026) sin leer más allá de la DSDT */
+				return 0;
 			switch (*p) {
 			case 0x00: v[i] = 0; p++; break;
 			case 0x01: v[i] = 1; p++; break;
@@ -423,6 +425,25 @@ static void apaga(void)
 
 	hasta_quieta(3000);
 	reg("ACPI: el núcleo pide apagar el equipo (S5)\n");
+	/* (auditoría 05/12/2026) si la tarea sigue a medias de un método (un
+	 * _BST que espera al controlador embebido, uno que duerme en bucle), no
+	 * se entra en ACPICA: _PTS entraría en el Mutex del método suspendido (un
+	 * solo hilo para ACPICA) y las dos órdenes al EC se mezclarían justo al
+	 * apagar. S5 a mano: SLP_TYP y SLP_EN en PM1b y PM1a, con los de \_S5 */
+	if (!tarea_quieta()) {
+		reg("ACPI: un método sigue a medias: S5 a mano, sin ACPICA ni _PTS\n");
+		if (!pe.s5 || !pe.pm1a_cnt)
+			goto falla;
+		vacia_registro(0);
+		if (pe.pm1b_cnt) {
+			v = mq_es_lee(pe.pm1b_cnt, 2);
+			mq_es_escribe(pe.pm1b_cnt, 2, (v & ~0x3C00u) | (pe.slp_typb & 7) << 10 | 0x2000);
+		}
+		v = mq_es_lee(pe.pm1a_cnt, 2);
+		mq_es_escribe(pe.pm1a_cnt, 2, (v & ~0x3C00u) | (pe.slp_typa & 7) << 10 | 0x2000);
+		reg("ACPI: S5 a mano y el equipo sigue encendido\n");
+		goto falla;
+	}
 	if (!pe.s5) {
 		reg("ACPI: no se sabe apagar este equipo por ACPI\n");
 		goto falla;
