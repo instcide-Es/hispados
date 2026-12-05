@@ -826,7 +826,12 @@ módulo Usb
         ; (TRAVELMATE) y las OHCI: las otras de USB 1.1 (ALi, SiS, NVIDIA, AMD...)
         a := pci_busca(0x0C0310, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
-            si Ohci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            si Ohci.prepara(a) <> 0xFFFFFFFF entonces
+                controladoras := controladoras + 1
+            sino
+                ; (que quede dicho en ARRANQUE.TXT por qué no)
+                ohci_no(a)
+            fin
             a := pci_busca(0x0C0310, 0xFFFFFF, a)
         fin
         si controladoras <> 0 entonces
@@ -1092,6 +1097,23 @@ módulo Usb
         devolver "otro"
     fin
 
+    ; (TRAVELMATE) una OHCI que no se ha dejado preparar: cuál y por qué
+    función ohci_no(a: nat32)
+        variable d: arreglo [4] de nat32
+        d[0] := pci_leer(a, 0) yb 0xFFFF
+        d[1] := pci_leer(a, 0) >> 16
+        d[2] := nat32("no se sabe por qué")
+        según Ohci.fallo_prepara
+            caso 1: d[2] := nat32("no sale del reinicio (HCR)")
+            caso 2: d[2] := nat32("dice que no tiene puertos")
+            caso 3: d[2] := nat32("no hay sitio para sus registros (BAR0)")
+            caso 4: d[2] := nat32("sus registros no contestan")
+            caso 5: d[2] := nat32("no queda memoria")
+            caso 6: d[2] := nat32("hay más controladoras de las que se llevan")
+        fin
+        apunta("usb: la controladora OHCI %04X:%04X no se usa: %s\n", d)
+    fin
+
     ; (TRAVELMATE) qué quiere decir el código con que acaba un TD de la OHCI
     función nombre_cc(c: nat32): puntero a byte
         según c
@@ -1260,7 +1282,15 @@ módulo Usb
             fin
             apunta1("; HcControl de la BIOS %08Xh", Ohci.control_bios[c])
             si Ohci.revisión[c] yb 0x100 <> 0 entonces apunta1(", imitación del teclado (HceControl) %08Xh, apagada", Ohci.hce_bios[c]) fin
-            apunta1("; páginas en %08Xh\n", ohcis[c].mem)
+            apunta1("; páginas en %08Xh", ohcis[c].mem)
+            ; el concentrador raíz: cómo da la corriente y cómo está cada puerto
+            apunta1("; HcRhDescriptorA %08Xh, puertos:", Ohci.raíz_a[c])
+            k := 1
+            mientras k <= ohcis[c].puertos y k <= 4 hacer
+                apunta1(" %08Xh", Ohci.puerto_crudo(c, k))
+                k := k + 1
+            fin
+            apunta0("\n")
             c := c + 1
         fin
         dice_rearranques()

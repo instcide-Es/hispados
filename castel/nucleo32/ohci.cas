@@ -39,8 +39,10 @@
 ;  (InterruptRouting) está a 1, la controladora es de la BIOS por SMM (la
 ;  que imita un teclado PS/2 con el teclado USB): se le pide con
 ;  OwnershipChangeRequest (HcCommandStatus.OCR, con el aviso OC habilitado
-;  para que salte su SMI) y se espera a que la BIOS ponga IR a 0 (hasta un
-;  segundo). Si no la suelta, se le quita: la imitación del teclado
+;  para que salte su SMI; solo OC: el interruptor general, MIE, se deja como
+;  lo tenga la BIOS, que es lo que hacen Linux y los BSD) y se espera a que
+;  la BIOS ponga IR a 0 (hasta dos segundos). Si no la suelta, se le
+;  quita: la imitación del teclado
 ;  (HceControl, si la controladora la tiene: HcRevision.L) se apaga, IR a 0
 ;  y reinicio. Si IR es 0 pero la controladora no está en «reinicio», la
 ;  usaba un controlador de la BIOS sin SMM: se para. Luego, siempre, 50 ms
@@ -50,7 +52,7 @@
 ; =============================================================================
 módulo Ohci
 
-    importar Pci, Paginas, Marcos, Tareas, Usbbase, Mem32
+    importar Cpu, Pci, Paginas, Marcos, Tareas, Usbbase, Mem32
 
     público constante MAX_OHCI = 4
     público constante MAX_TUBOS = 8
@@ -136,6 +138,7 @@ módulo Ohci
         tubos: nat32                            ; las que están en uso: un bit cada una
         pedidos: nat32                          ; las que tienen algo pedido: un bit cada una
         fi: nat32                               ; el intervalo de la trama (11999)
+        m5237: bool                             ; es una ALi/ULi M5237: HcFmInterval no se le lee nunca
         asinc: bool                             ; (MÓVIL) el ED a granel que no espera, en uso
         an: nat32                               ; (MÓVIL) cuántos TD tiene pedidos
         aini, alargo: arreglo [MAX_ATD] de nat32
@@ -145,6 +148,7 @@ módulo Ohci
     público variable cuántas: nat32
     ; lo que había y lo que ha pasado, para ARRANQUE.TXT
     público variable revisión, control_bios, hce_bios: arreglo [MAX_OHCI] de nat32
+    público variable raíz_a: arreglo [MAX_OHCI] de nat32      ; HcRhDescriptorA (los puertos y cómo se les da corriente)
     ; el traspaso: 0, nadie la usaba; 1, la BIOS (SMM) la ha soltado; 2, la
     ; BIOS no la soltaba y se le ha quitado; 3, la usaba la BIOS sin SMM
     público variable traspaso: arreglo [MAX_OHCI] de nat32
@@ -155,6 +159,11 @@ módulo Ohci
     ; «usbprueba=paro»: se suspende justo después de ponerla en marcha, como
     ; si se hubiera parado sola (vigila la pone en marcha otra vez)
     público variable prueba_smm, prueba_paro: bool
+    ; por qué no se ha dejado preparar la última que no (para ARRANQUE.TXT):
+    ; 1, no sale del reinicio (HCR); 2, dice que no tiene puertos; 3, sin
+    ; sitio para sus registros (BAR0); 4, sus registros no contestan; 5, no
+    ; queda memoria; 6, ya hay MAX_OHCI
+    público variable fallo_prepara: nat32
     ; cómo estaba todo la última vez que una petición no ha salido
     público variable diag_hay: bool
     público variable diag_cc, diag_control, diag_avisos, diag_tr1, diag_tr2, diag_puerto, diag_cabeza: nat32
@@ -172,11 +181,14 @@ módulo Ohci
     fin
 
     ; el intervalo de la trama, con su paquete máximo (FSMPS) y el bit FIT
-    ; cambiado (la norma: cada vez que se escribe FI)
-    función pon_intervalo(c: nat32)
+    ; cambiado (la norma: cada vez que se escribe FI). El FIT se lleva aquí
+    ; («fit»: el HCR lo deja a 0, así que la primera vez va a 1) para no
+    ; tener que LEER HcFmInterval: la ALi/ULi M5237 cuelga el equipo entero
+    ; si se le lee donde no debe, y así no se le lee nunca
+    función pon_intervalo(c: nat32, fit: nat32)
         variable fi: nat32
         fi := ohcis[c].fi
-        pon(c, INTERVALO, ((lee(c, INTERVALO) yb 0x80000000) xob 0x80000000) ob (((6 * (fi - 210)) div 7) << 16) ob fi)
+        pon(c, INTERVALO, (fit << 31) ob (((6 * (fi - 210)) div 7) << 16) ob fi)
         pon(c, INICIO_PERIÓDICO, (fi * 9) div 10)
         pon(c, UMBRAL_BAJA, 0x628)
     fin
@@ -185,11 +197,19 @@ módulo Ohci
     ; de la página no se toca: sirve también para volver a ponerla en marcha
     ; si se ha parado). Falso si no sale del reinicio.
     función arranca(c: nat32): bool
-        variable tope: nat32
+        variable vueltas, b: nat32
+        ; (del HCR a «operativa» no pueden pasar más de 2 ms: sin
+        ; interrupciones, para que el reloj no dé paso a otra tarea en medio;
+        ; el HCR tarda 10 µs como mucho: el tope, en lecturas del registro)
+        b := sin_interrupciones()
         pon(c, ÓRDENES, O_HCR)
-        tope := tics + 2
+        vueltas := 0
         mientras lee(c, ÓRDENES) yb O_HCR <> 0 hacer
-            si tics > tope entonces devolver falso fin
+            vueltas := vueltas + 1
+            si vueltas > 20000 entonces
+                reponer(b)
+                devolver falso
+            fin
         fin
         ; (está suspendida: hay 2 ms para ponerla en marcha)
         pon(c, AVISOS_NO, 0xFFFFFFFF)
@@ -198,11 +218,15 @@ módulo Ohci
         pon(c, ACTUAL_CONTROL, 0)
         pon(c, CABEZA_GRANEL, ohcis[c].mem + D_ED_GRANEL)
         pon(c, ACTUAL_GRANEL, 0)
-        pon_intervalo(c)
+        pon_intervalo(c, 1)
         pon(c, CONTROL, C_MARCHA)
         pon(c, AVISOS, 0x4000007F)
-        ; (hay controladoras que pierden FmInterval al pasar a operativa)
-        si lee(c, INTERVALO) yb 0x3FFF0000 = 0 entonces pon_intervalo(c) fin
+        ; (hay controladoras, las SiS, que pierden FmInterval al pasar a
+        ; operativa: se mira y se vuelve a escribir; a la M5237 no se le lee)
+        si no ohcis[c].m5237 entonces
+            si lee(c, INTERVALO) yb 0x3FFF0000 = 0 entonces pon_intervalo(c, 0) fin
+        fin
+        reponer(b)
         devolver cierto
     fin
 
@@ -212,12 +236,15 @@ módulo Ohci
     público función prepara(pci: nat32): nat32
         variable c, base, v, ctl, i, a, espera: nat32
         variable q: puntero a nat32
+        fallo_prepara := 6
         si cuántas >= MAX_OHCI entonces devolver NINGUNA fin
+        fallo_prepara := 3
         base := pci_memoria(pci, 0)
         si base = 0 entonces devolver NINGUNA fin
         pci_enciende(pci)
         v := mapear_aparato(base, 0x1000)
         si v = 0 entonces devolver NINGUNA fin
+        fallo_prepara := 4
         c := cuántas
         ohcis[c].hay := falso
         ohcis[c].pci := pci
@@ -236,9 +263,11 @@ módulo Ohci
         paradas[c] := falso
         si ctl yb C_IR <> 0 entonces
             ; es de la BIOS (SMM): se le pide, y se espera a que la suelte
-            ; (OC, y MIE por si la BIOS no lo tenía: que salte su SMI; en
-            ; cuanto la suelte, todo apagado)
-            pon(c, AVISOS_SÍ, 0xC0000000)
+            ; (el aviso OC habilitado, para que salte su SMI; MIE no se
+            ; toca: si la BIOS lo tuviera a 0 con otros avisos habilitados,
+            ; encenderlo aquí le daría SMI que no espera. En cuanto la
+            ; suelte, todo apagado)
+            pon(c, AVISOS_SÍ, 0x40000000)
             pon(c, ÓRDENES, O_OCR)
             i := 0
             mientras lee(c, CONTROL) yb C_IR <> 0 y i < 100 hacer
@@ -266,10 +295,12 @@ módulo Ohci
         ; razonable; pero solo si está en marcha («operativa»): la ALi/ULi
         ; M5237 (la del TravelMate) cuelga el equipo entero si se lee
         ; HcFmInterval en el estado de reinicio (lo sabe Linux:
-        ; pci-quirks.c). A ella no se le lee nunca fuera de lo de la norma
-        ; (tras el HCR, suspendida, para escribirlo)
+        ; pci-quirks.c, «wedges solid»). A ella no se le lee NUNCA (solo se
+        ; le escribe, tras el HCR, como hace el controlador de Linux): el
+        ; de la norma, 11999
+        ohcis[c].m5237 := pci_leer(pci, 0) = 0x523710B9
         ohcis[c].fi := 11999
-        si lee(c, CONTROL) yb C_ESTADO = C_OPERATIVA y pci_leer(pci, 0) <> 0x523710B9 entonces
+        si lee(c, CONTROL) yb C_ESTADO = C_OPERATIVA y no ohcis[c].m5237 entonces
             ohcis[c].fi := lee(c, INTERVALO) yb 0x3FFF
             si ohcis[c].fi < 11000 o ohcis[c].fi > 13000 entonces ohcis[c].fi := 11999 fin
         fin
@@ -278,7 +309,10 @@ módulo Ohci
         espera_ms(50)
         ; la página: HCCA, los ED de trabajo y sus colas
         si ohcis[c].mem = 0 entonces ohcis[c].mem := reservar_marco() fin
-        si ohcis[c].mem = 0 entonces devolver NINGUNA fin
+        si ohcis[c].mem = 0 entonces
+            fallo_prepara := 5
+            devolver NINGUNA
+        fin
         llenar(puntero(ohcis[c].mem), 0x1000, 0)
         q := puntero(ohcis[c].mem + D_ED_CONTROL)
         q[1] := ohcis[c].mem + D_COLA_CONTROL
@@ -290,7 +324,13 @@ módulo Ohci
         ohcis[c].tubos := 0
         ohcis[c].pedidos := 0
         ohcis[c].asinc := falso
-        si no arranca(c) entonces devolver NINGUNA fin
+        si no arranca(c) entonces
+            ; (no sale del reinicio: se deja como estaba, en «reinicio», y sin avisos)
+            pon(c, AVISOS_NO, 0xFFFFFFFF)
+            pon(c, CONTROL, 0)
+            fallo_prepara := 1
+            devolver NINGUNA
+        fin
         ; el concentrador raíz: cuántos puertos (hay controladoras que la
         ; primera vez dan 0) y corriente a todos
         a := lee(c, RAÍZ_A)
@@ -300,10 +340,12 @@ módulo Ohci
             a := lee(c, RAÍZ_A)
             i := i + 1
         fin
+        raíz_a[c] := a
         ohcis[c].puertos := a yb 0xFF
         si ohcis[c].puertos > 15 entonces ohcis[c].puertos := 15 fin
         si ohcis[c].puertos = 0 entonces
             pon(c, CONTROL, 0)
+            fallo_prepara := 2
             devolver NINGUNA
         fin
         si a yb 0x200 = 0 entonces
@@ -317,6 +359,7 @@ módulo Ohci
             espera_ms(espera)
         fin
         ohcis[c].hay := cierto
+        fallo_prepara := 0
         si prueba_paro entonces pon(c, CONTROL, 0xC0) fin
         cuántas := cuántas + 1
         devolver c
@@ -378,15 +421,23 @@ módulo Ohci
     ; lo que hay en el puerto p (desde 1): bit 0, algo enchufado; bit 1, habilitado
     público función puerto_estado(c: nat32, p: nat32): nat32
         variable v: nat32
+        si p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
         v := lee(c, PUERTO + (p - 1) * 4)
         si v = 0xFFFFFFFF entonces devolver 0 fin
         devolver v yb 3
+    fin
+
+    ; el HcRhPortStatus del puerto p (desde 1), tal cual (para ARRANQUE.TXT)
+    público función puerto_crudo(c: nat32, p: nat32): nat32
+        si c >= MAX_OHCI o p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
+        devolver lee(c, PUERTO + (p - 1) * 4)
     fin
 
     ; ¿ha cambiado lo enchufado en el puerto p desde la última vez? (los
     ; avisos quedan borrados)
     público función puerto_cambio(c: nat32, p: nat32): bool
         variable d, v: nat32
+        si p = 0 o p > ohcis[c].puertos entonces devolver falso fin
         d := PUERTO + (p - 1) * 4
         v := lee(c, d)
         si v = 0xFFFFFFFF o v yb (P_CSC ob P_PESC) = 0 entonces devolver falso fin
@@ -394,22 +445,49 @@ módulo Ohci
         devolver v yb P_CSC <> 0
     fin
 
-    ; reinicia el puerto p (el reinicio lo cronometra la controladora: unos
-    ; 10 ms) y queda habilitado. Da la velocidad de lo que hay (V_BAJA o
-    ; V_PLENA), o 0 si no hay nada o no queda habilitado.
+    ; un reinicio del puerto de los de la controladora (lo cronometra ella:
+    ; unos 10 ms): se pide y se espera, mirando el registro sin dormir (hasta
+    ; 3 tics), a que acabe (PRS a 0). Da lo que dice el puerto al acabar
+    función pulso_reinicio(c: nat32, d: nat32): nat32
+        variable v, tope, vueltas: nat32
+        pon(c, d, P_PRS)
+        tope := tics + 3
+        vueltas := 0
+        v := lee(c, d)
+        mientras v yb P_PRS <> 0 y v <> 0xFFFFFFFF y tics <= tope y vueltas < 20000000 hacer
+            v := lee(c, d)
+            vueltas := vueltas + 1
+        fin
+        devolver v
+    fin
+
+    ; reinicia el puerto p y queda habilitado. Un puerto raíz tiene que dar
+    ; 50 ms de reinicio (USB 2.0, 7.1.7.5) y la controladora los da de 10 en
+    ; 10: cinco seguidos, cada uno en cuanto acaba el anterior (como Linux:
+    ; hay aparatos que con 10 ms no se enteran). Da la velocidad de lo que
+    ; hay (V_BAJA o V_PLENA), o 0 si no hay nada o no queda habilitado.
     público función puerto_reinicia(c: nat32, p: nat32): nat32
-        variable d, v, i, vez: nat32
+        variable d, v, i, vez, pulso: nat32
+        si p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
         d := PUERTO + (p - 1) * 4
-        si lee(c, d) yb P_CCS = 0 entonces devolver 0 fin
-        si lee(c, d) yb P_PPS = 0 entonces
+        v := lee(c, d)
+        si v = 0xFFFFFFFF o v yb P_CCS = 0 entonces devolver 0 fin
+        si v yb P_PPS = 0 entonces
             pon(c, d, P_PPS)
             espera_ms(20)
         fin
         vez := 0
         mientras vez < 3 hacer
-            pon(c, d, P_PRS)
+            pulso := 0
+            v := P_CCS
+            mientras pulso < 5 y v <> 0xFFFFFFFF y v yb P_CCS <> 0 y v yb P_PRS = 0 hacer
+                pon(c, d, P_PRSC)               ; (el aviso del anterior, borrado)
+                v := pulso_reinicio(c, d)
+                pulso := pulso + 1
+            fin
+            si v = 0xFFFFFFFF entonces devolver 0 fin
+            ; (por si el último no ha acabado aún: hasta 400 ms más)
             i := 0
-            v := lee(c, d)
             mientras v yb P_PRSC = 0 y i < 20 hacer
                 espera_ms(5)
                 v := lee(c, d)
@@ -484,12 +562,14 @@ módulo Ohci
     ; acabado el que ha fallado.
     función ejecuta(c: nat32, ref a: Aparato, ed: puntero a nat32, primero: nat32, n: nat32, orden: nat32, cs: nat32): ent32
         variable t: puntero a nat32
-        variable tope, tic, h, i, cc: nat32
+        variable tope, tic, h, i, cc, vueltas: nat32
         ed[2] := primero ob (ed[2] yb 2)
         pon(c, ÓRDENES, orden)
         tope := tics + cs + 1
         tic := tics - 1
+        vueltas := 0
         mientras cierto hacer
+            vueltas := vueltas + 1
             h := ed[2]
             si h yb 1 <> 0 entonces
                 ; parado por un error: cuál ha sido
@@ -513,7 +593,7 @@ módulo Ohci
                 tic := tics
                 si vigila(c) entonces pon(c, ÓRDENES, orden) fin
             fin
-            si tics > tope o a.ido entonces
+            si tics > tope o vueltas > 100000000 o a.ido entonces       ; (el tope de vueltas, por si el reloj no corre: como la UHCI)
                 apunta_diag(c, a, 0xFF, ed)
                 vacía_ed(ed)
                 devolver T_FALLO
@@ -692,7 +772,10 @@ módulo Ohci
         fin
         ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
         si (d[0] >> 28) <> 0 entonces devolver T_FALLO fin
-        devolver ent32(hechos_td(d, ohcis[c].mem + D_BÚFERES + t * 0x40, d[3] + 1 - (ohcis[c].mem + D_BÚFERES + t * 0x40)))
+        ; (lo pedido sale del propio TD: nunca más de los 64 del búfer)
+        h := d[3] + 1 - (ohcis[c].mem + D_BÚFERES + t * 0x40)
+        si h > 64 entonces devolver T_FALLO fin
+        devolver ent32(hechos_td(d, ohcis[c].mem + D_BÚFERES + t * 0x40, h))
     fin
 
     ; -------------------------------------------------------------------------
