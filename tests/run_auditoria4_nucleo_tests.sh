@@ -20,7 +20,7 @@
 #  K9) un FCB con el índice de la SFT de un archivo abierto con un handle:
 #      escribir con él (15h) falla y ese archivo sigue como estaba (antes se
 #      escribía en él: fcb_sft solo miraba que la SFT estuviera en uso).
-#  D2) (HSPXMS) XMS 0Bh con el destino en el handle 0 y una longitud que se
+#  D2) (HSPXMS) XMS 0Bh con el handle 0 (origen o destino) y una longitud que se
 #      pasa del primer mega y la HMA: error A6h y el sistema sigue (antes se
 #      copiaba entero por encima de la HMA y del primer EMB: se colgaba).
 #  S5) (el intérprete) «COPY A.TXT+A.TXT» sin destino: A como estaba, como
@@ -87,7 +87,7 @@ mcopy -o -i $T/x.img $T/CONFIG.SYS $T/XMSH0.COM ::
 { sleep 6; for c in 'A:\XMSH0' 'ECHO sigue-vivo'; do printf '%s\r' "$c"; sleep 3; done; sleep 1; } \
   | timeout 25 $Q -m 32 -drive file=$T/x.img,format=raw,if=floppy,index=0 -boot a -no-reboot > $T/l2 2>&1
 conv $T/l2
-check $T/l2 "XMSH0: AX=0000 BL=A6"
+check $T/l2 "XMSH0: d1=0,A6 borde=1,00 pasa=0,A6 orig=0,A4 testigo=SI"
 check $T/l2 "sigue-vivo"
 # S5
 mformat -C -i $T/c.img -f 1440 ::
