@@ -27,7 +27,7 @@
 # (TRAVELMATE) Para un CD de pruebas de un equipo: ARRANQUE_EXTRA="registro
 # escritura=usb" (se añade a las entradas que no instalan: ARRANQUE.TXT, a la
 # memoria USB), MODO_FIJO=1024x768 (una entrada más a esa medida) y
-# ENTRADAS_SIN="sincardbus sinsonido sinusb" (una entrada más por cada una,
+# ENTRADAS_SIN="sincardbus sinsonido sinusb sinred sindisco sinacpi" (una por cada una,
 # con solo eso quitado, para saber cuál es si la primera se cuelga).
 # (UEFI) Desde la 0.8.9 arranca también por UEFI (x64 y, si está su GRUB,
 # ia32): grub-mkrescue pone, junto al El Torito de la BIOS, otro para EFI (una
