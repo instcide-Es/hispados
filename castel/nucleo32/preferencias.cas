@@ -69,7 +69,11 @@ módulo Preferencias
     público constante AJ_AUTOCORRIGE = 36       ; 1: y corrige solo lo muy seguro (al pulsar el espacio o un signo)
     público constante AJ_EN_TABLETA = 37        ; (solo leer) 1: ahora va en modo tableta
     público constante AJ_HAY_FORMA = 38         ; (0.8.16; solo leer) 1: «Forma de uso» hace falta (forma_hace_falta)
-    constante MAX_AJ = 39
+    ; (TOUCHPAD-TÁCTIL, 05/12/2026) la pantalla táctil (Configuración > Ratón > Pantalla táctil)
+    público constante AJ_TÁCTIL_MODO = 39       ; 0: como un touchpad (la flecha no salta al dedo; lo de fábrica); 1: el toque directo
+    público constante AJ_TÁCTIL_VELOCIDAD = 40  ; 1 a 10 (5): lo que se mueve la flecha con el dedo (como touchpad)
+    público constante AJ_HAY_TÁCTIL = 41        ; (solo leer) 1: hay una pantalla táctil (I2C o USB)
+    constante MAX_AJ = 42
     público constante SOLO_LEER = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9              ; (los de usuario.cas)
     constante DENEGADO = 0xFFFFFFF0
@@ -167,6 +171,9 @@ módulo Preferencias
         clave(AJ_AUTOCORRIGE, "teclado_autocorrige", 0, 1, 1)
         clave(AJ_EN_TABLETA, nulo, 1, 0, 0)                  ; (no se puede poner)
         clave(AJ_HAY_FORMA, nulo, 1, 0, 0)                   ; (0.8.16; no se puede poner)
+        clave(AJ_TÁCTIL_MODO, "tactil_modo", 0, 1, 0)         ; (TOUCHPAD-TÁCTIL)
+        clave(AJ_TÁCTIL_VELOCIDAD, "tactil_velocidad", 1, 10, 5)
+        clave(AJ_HAY_TÁCTIL, nulo, 1, 0, 0)                  ; (no se puede poner)
         ntp[0] := 0
         pon_tema(0)
     fin
@@ -273,6 +280,8 @@ módulo Preferencias
             caso AJ_TP_VELOCIDAD: tp_velocidad := v
             caso AJ_TP_ESCRIBIR: tp_pausa := v
             caso AJ_TP_ZONA: tp_zona := v
+            caso AJ_TÁCTIL_MODO: táctil_touchpad := v = 0 y no táctil_directo_forzado      ; (TOUCHPAD-TÁCTIL)
+            caso AJ_TÁCTIL_VELOCIDAD: táctil_velocidad := v
             caso AJ_FORMA, AJ_LETRA_TABLETA:         ; (TABLETA) lo pone el escritorio
                 si k = AJ_FORMA entonces forma_del_panel := v fin
                 cambios := cambios + 1
@@ -300,6 +309,9 @@ módulo Preferencias
                 devolver 0
             caso AJ_HAY_FORMA:                      ; (0.8.16)
                 si forma_hace_falta() entonces devolver 1 fin
+                devolver 0
+            caso AJ_HAY_TÁCTIL:                     ; (TOUCHPAD-TÁCTIL)
+                si I2chid.táctiles > 0 o Usbhid.hay_táctil() entonces devolver 1 fin
                 devolver 0
         fin
         devolver valores[k]
@@ -471,6 +483,8 @@ módulo Preferencias
         ; la repetición del teclado y Bloq Num, siempre (como dice el Panel)
         aplica(AJ_TECLADO_RITMO)
         aplica(AJ_BLOQ_NUM)
+        aplica(AJ_TÁCTIL_MODO)                  ; (TOUCHPAD-TÁCTIL) la pantalla táctil, como diga (o la de fábrica)
+        aplica(AJ_TÁCTIL_VELOCIDAD)
         zona_a_fecha()
         tomar_consola()
         imprimir1("panel: los ajustes del Panel de control (%s)\n", nat32(dirección(ruta[0])))

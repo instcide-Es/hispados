@@ -708,12 +708,39 @@ módulo Raton
     fin
 
     público función toque_de_fuera(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, tocando: bool)
-        variable px, py, u: ent32
+        toque_de_fuera_n(x, x_tope, yy, y_tope, tocando, 0xFFFFFFFF)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) lo mismo, con cuántos dedos dice la pantalla (0xFFFFFFFF:
+    ; no lo dice): en el modo touchpad, a dedo_tp; si no, el toque directo
+    público función toque_de_fuera_n(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, tocando: bool, dedos: nat32)
+        variable px, py: ent32
         si ancho = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver fin
         si x > x_tope entonces x := x_tope fin
         si yy > y_tope entonces yy := y_tope fin
         px := ent32((x * nat32(ancho)) div (x_tope + 1))
         py := ent32((yy * nat32(alto)) div (y_tope + 1))
+        si táctil_touchpad entonces
+            dedo_tp(px, py, tocando, dedos)
+            devolver
+        fin
+        dedo_directo(px, py, tocando)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) el punto de la pantalla (x de 0 a x_tope, yy de 0 a
+    ; y_tope, ya girado) en puntos de la pantalla
+    público función punto_de(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, ref px: ent32, ref py: ent32): bool
+        si ancho = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver falso fin
+        si x > x_tope entonces x := x_tope fin
+        si yy > y_tope entonces yy := y_tope fin
+        px := ent32((x * nat32(ancho)) div (x_tope + 1))
+        py := ent32((yy * nat32(alto)) div (y_tope + 1))
+        devolver cierto
+    fin
+
+    ; el toque directo (la flecha va donde está el dedo), en puntos de la pantalla
+    función dedo_directo(px: ent32, py: ent32, tocando: bool)
+        variable u: ent32
         si tocando entonces
             si no dedo_abajo entonces
                 dedo_abajo := cierto
@@ -751,8 +778,288 @@ módulo Raton
         fin
     fin
 
+    ; =========================================================================
+    ;  (TOUCHPAD-TÁCTIL, 05/12/2026) La pantalla táctil como un touchpad
+    ;  (Carlos, con la Acer One 10: «el ratón conserva su posición, sin
+    ;  depender del dedo que pulsa la pantalla, y los clics en la posición del
+    ;  puntero»). Es lo de fábrica (táctil_touchpad; «Toque directo» en
+    ;  Configuración > Ratón > Pantalla táctil, o «tactildirecto» en la línea
+    ;  del cargador, vuelve a lo de antes):
+    ;   - deslizar un dedo mueve la flecha lo que se mueve el dedo (con la
+    ;     velocidad de táctil_velocidad y una aceleración suave: deprisa,
+    ;     hasta 2,5 veces más), esté donde esté el dedo;
+    ;   - un toque corto: un clic donde está la flecha (se espera 0,22 s por si
+    ;     es el principio de un doble toque o de un arrastre);
+    ;   - dos toques: doble clic;
+    ;   - TOQUE Y MEDIO (tocar, levantar y volver a tocar dejando el dedo):
+    ;     el botón principal se queda pulsado y mover el dedo arrastra; al
+    ;     levantarlo, suelta (las cartas del Solitario, las ventanas);
+    ;   - dos dedos: tocar, el botón secundario; moverlos, la rueda (arriba y
+    ;     abajo, y a los lados);
+    ;   - mantener un dedo quieto 1 s: también el secundario (por si la
+    ;     pantalla no dice bien los dos dedos).
+    ;  Lo que se toca dentro de una «zona directa» va donde está el dedo y la
+    ;  flecha vuelve luego a su sitio: los teclados en pantalla (el de
+    ;  TECLADO.BIN, el del núcleo para las contraseñas) y las barras del modo
+    ;  tableta (Atrás, Inicio, Abiertas, Teclado; la de arriba).
+    ;  Los puntos llegan ya en los de la pantalla (y girados): i2chid.cas y
+    ;  usbhid.cas.
+    ; =========================================================================
+    público variable táctil_touchpad: bool = cierto
+    público variable táctil_velocidad: nat32 = 5    ; 1 a 10
+    público variable táctil_directo_forzado: bool   ; «tactildirecto» en la línea del cargador (las pruebas de antes)
+    público variable tp_clics, tp_dobles, tp_arrastres, tp_secundarios, tp_ruedas, tp_directos: nat32     ; (para el registro y las pruebas)
+    público variable tp_último_x, tp_último_y: ent32 ; dónde fue el último clic (el registro)
+    público variable tp_avisos: nat32           ; sube con cada cosa que pasa (lo dice el escritorio por el puerto serie)
+    público variable tp_aviso: nat32            ; la última: 1 clic, 2 doble, 3 empieza a arrastrar, 4 suelta, 5 secundario, 6 directo
+    constante TP_ESPERA = 22                    ; centésimas: un toque espera esto por si viene otro
+    constante TP_TOQUE = 30                     ; lo que puede durar un toque (centésimas)
+    constante TP_QUIETO = 10                    ; lo que se puede mover un toque (puntos)
+    constante TP_RUEDA = 24                     ; los puntos de dos dedos por paso de la rueda
+    constante F_NADA = 0
+    constante F_MUEVE = 1                       ; un dedo: mueve la flecha
+    constante F_ARRASTRA = 2                    ; toque y medio: el principal pulsado
+    constante F_DIRECTO = 3                     ; en una zona directa
+    constante F_DOS = 4                         ; dos dedos: la rueda o el secundario
+    constante MAX_ZONAS = 4
+    público constante ZONA_TECLADO = 0          ; la ventana de TECLADO.BIN (tecladop.cas)
+    público constante ZONA_ABAJO = 1            ; la barra de abajo del modo tableta
+    público constante ZONA_ARRIBA = 2           ; la de arriba
+    público constante ZONA_NÚCLEO = 3           ; el teclado del núcleo (la contraseña: teclaclave.cas)
+    variable zonas: arreglo [16] de ent32       ; x, y, ancho, alto de cada una (ancho 0: no está)
+    variable tp_fase: nat32
+    variable tp_abajo, tp_pendiente, tp_derecho: bool
+    variable tp_t0, tp_pend_t, tp_dedos: nat32
+    variable tp_x0, tp_y0, tp_xa, tp_ya, tp_lejos: ent32
+    variable tp_rx, tp_ry, tp_sumy, tp_sumx: ent32
+    variable tp_guarda_x, tp_guarda_y: ent32
+    variable tp_factor: arreglo [11] de ent32 = (0, 6, 8, 10, 13, 16, 19, 22, 26, 30, 36)    ; dieciseisavos por punto, por la velocidad
+
+    ; una zona directa (en puntos de la pantalla, como se ve: girada); ancho 0, ninguna
+    público función pon_zona(k: nat32, x: ent32, yy: ent32, an: ent32, al: ent32)
+        si k >= MAX_ZONAS entonces devolver fin
+        zonas[k * 4] := x
+        zonas[k * 4 + 1] := yy
+        zonas[k * 4 + 2] := an
+        zonas[k * 4 + 3] := al
+    fin
+
+    público función en_zona(px: ent32, py: ent32): bool
+        variable k: nat32
+        para k desde 0 hasta MAX_ZONAS - 1 hacer
+            si zonas[k * 4 + 2] > 0 y px >= zonas[k * 4] y py >= zonas[k * 4 + 1] y px < zonas[k * 4] + zonas[k * 4 + 2] y py < zonas[k * 4 + 1] + zonas[k * 4 + 3] entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
+    función absoluto(n: ent32): ent32
+        si n < 0 entonces devolver 0 - n fin
+        devolver n
+    fin
+
+    ; lo movido por el dedo, con la velocidad y la aceleración (en dieciseisavos;
+    ; lo que no llega a un punto se guarda)
+    función tp_escala(d: ent32, rapidez: ent32, ref resto: ent32): ent32
+        variable f, t, q, v: ent32
+        v := ent32(táctil_velocidad)
+        si v < 1 o v > 10 entonces v := 5 fin
+        f := tp_factor[v]
+        ; (aceleración suave) más de 4 puntos de una vez: hasta 2,5 veces
+        si rapidez > 4 entonces
+            t := rapidez - 4
+            si t > 24 entonces t := 24 fin
+            f := f * (16 + t) div 16
+        fin
+        t := d * f + resto
+        q := t div 16
+        resto := t - q * 16
+        devolver q
+    fin
+
+    función tp_cuenta(qué: nat32)
+        tp_aviso := qué
+        tp_avisos := tp_avisos + 1
+        tp_último_x := ratón_x
+        tp_último_y := ratón_y
+    fin
+
+    ; un clic (bajar y subir) donde está la flecha
+    función tp_clic(botón: nat32)
+        último_toque := cierto
+        movido(0, 0, botón)
+        movido(0, 0, 0)
+    fin
+
+    ; (con las interrupciones tapadas) un informe de la pantalla en el modo
+    ; touchpad: px, py, el punto (de la pantalla girada) donde está el primer
+    ; dedo; tocando, si hay dedo; dedos, cuántos (0xFFFFFFFF: no lo dice)
+    público función dedo_tp(px: ent32, py: ent32, tocando: bool, dedos: nat32)
+        variable b: nat32
+        variable dx, dy, r, n: ent32
+        b := sin_interrupciones()
+        si tocando entonces
+            si no tp_abajo entonces
+                tp_abajo := cierto
+                tp_t0 := tics
+                tp_x0 := px
+                tp_y0 := py
+                tp_xa := px
+                tp_ya := py
+                tp_lejos := 0
+                tp_rx := 0
+                tp_ry := 0
+                tp_sumx := 0
+                tp_sumy := 0
+                tp_derecho := falso
+                tp_dedos := 1
+                si dedos <> 0xFFFFFFFF y dedos > 1 entonces tp_dedos := dedos fin
+                si en_zona(px, py) y no tp_pendiente entonces
+                    ; en un teclado en pantalla o en las barras: donde está el dedo
+                    tp_fase := F_DIRECTO
+                    tp_guarda_x := ratón_x
+                    tp_guarda_y := ratón_y
+                    tp_directos := tp_directos + 1
+                    dedo_directo(px, py, cierto)
+                sino si tp_pendiente y tics - tp_pend_t <= TP_ESPERA entonces
+                    ; toque y medio: el principal, pulsado (si se levanta enseguida, doble clic)
+                    tp_pendiente := falso
+                    tp_fase := F_ARRASTRA
+                    último_toque := cierto
+                    movido(0, 0, BOTÓN_IZQUIERDO)
+                    tp_cuenta(3)
+                sino
+                    si tp_pendiente entonces
+                        ; (el toque de antes ya ha esperado lo suyo: su clic)
+                        tp_pendiente := falso
+                        tp_clics := tp_clics + 1
+                        tp_clic(BOTÓN_IZQUIERDO)
+                        tp_cuenta(1)
+                    fin
+                    tp_fase := F_MUEVE
+                    si tp_dedos >= 2 entonces tp_fase := F_DOS fin
+                fin
+                reponer(b)
+                devolver
+            fin
+            ; el dedo sigue puesto
+            si tp_fase = F_DIRECTO entonces
+                dedo_directo(px, py, cierto)
+                reponer(b)
+                devolver
+            fin
+            si dedos <> 0xFFFFFFFF y dedos > tp_dedos entonces tp_dedos := dedos fin
+            si tp_dedos >= 2 y tp_fase = F_MUEVE entonces tp_fase := F_DOS fin
+            dx := px - tp_xa
+            dy := py - tp_ya
+            n := absoluto(px - tp_x0)
+            si absoluto(py - tp_y0) > n entonces n := absoluto(py - tp_y0) fin
+            si n > tp_lejos entonces tp_lejos := n fin
+            si tp_fase = F_DOS entonces
+                ; la rueda: el contenido sigue a los dedos
+                tp_sumy := tp_sumy + dy
+                tp_sumx := tp_sumx + dx
+                mientras tp_sumy >= TP_RUEDA hacer
+                    tp_sumy := tp_sumy - TP_RUEDA
+                    rueda := rueda + 1
+                    tp_ruedas := tp_ruedas + 1
+                fin
+                mientras tp_sumy <= 0 - TP_RUEDA hacer
+                    tp_sumy := tp_sumy + TP_RUEDA
+                    rueda := rueda - 1
+                    tp_ruedas := tp_ruedas + 1
+                fin
+                mientras tp_sumx >= TP_RUEDA hacer
+                    tp_sumx := tp_sumx - TP_RUEDA
+                    rueda_h := rueda_h - 1
+                    tp_ruedas := tp_ruedas + 1
+                fin
+                mientras tp_sumx <= 0 - TP_RUEDA hacer
+                    tp_sumx := tp_sumx + TP_RUEDA
+                    rueda_h := rueda_h + 1
+                    tp_ruedas := tp_ruedas + 1
+                fin
+            sino si dx <> 0 o dy <> 0 entonces
+                r := absoluto(dx) + absoluto(dy)
+                dx := tp_escala(dx, r, tp_rx)
+                dy := tp_escala(dy, r, tp_ry)
+                si dx <> 0 o dy <> 0 entonces
+                    si tp_fase = F_ARRASTRA entonces movido(dx, dy, BOTÓN_IZQUIERDO) sino movido(dx, dy, 0) fin
+                    último_toque := cierto
+                fin
+            fin
+            tp_xa := px
+            tp_ya := py
+            reponer(b)
+            devolver
+        fin
+        si no tp_abajo entonces
+            reponer(b)
+            devolver
+        fin
+        ; se levanta el dedo
+        tp_abajo := falso
+        según nat16(tp_fase)
+            caso F_DIRECTO:
+                dedo_directo(px, py, falso)
+                ; la flecha, a donde estaba (el clic ya ha ido donde el dedo)
+                ratón_x := tp_guarda_x
+                ratón_y := tp_guarda_y
+                tp_cuenta(6)
+            caso F_ARRASTRA:
+                si tp_lejos <= TP_QUIETO y tics - tp_t0 <= TP_TOQUE entonces
+                    ; dos toques: doble clic (el primero ya está pulsado)
+                    movido(0, 0, 0)
+                    tp_clic(BOTÓN_IZQUIERDO)
+                    tp_dobles := tp_dobles + 1
+                    tp_cuenta(2)
+                sino
+                    movido(0, 0, 0)
+                    tp_arrastres := tp_arrastres + 1
+                    tp_cuenta(4)
+                fin
+            caso F_DOS:
+                si no tp_derecho y tp_lejos <= TP_QUIETO y tics - tp_t0 <= TP_TOQUE + 10 entonces
+                    tp_secundarios := tp_secundarios + 1
+                    tp_clic(BOTÓN_DERECHO)
+                    tp_cuenta(5)
+                fin
+            caso F_MUEVE:
+                si no tp_derecho y tp_lejos <= TP_QUIETO y tics - tp_t0 <= TP_TOQUE entonces
+                    tp_pendiente := cierto      ; el clic, si no viene otro toque (toque_pulso)
+                    tp_pend_t := tics
+                fin
+        fin
+        tp_fase := F_NADA
+        reponer(b)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) cada vuelta del escritorio: el toque que ya ha esperado
+    ; lo suyo es un clic; un dedo quieto 1 s, el secundario
+    función tp_pulso()
+        variable b: nat32
+        si tp_pendiente y tics - tp_pend_t > TP_ESPERA entonces
+            b := sin_interrupciones()
+            si tp_pendiente entonces
+                tp_pendiente := falso
+                tp_clics := tp_clics + 1
+                tp_clic(BOTÓN_IZQUIERDO)
+                tp_cuenta(1)
+            fin
+            reponer(b)
+        fin
+        si tp_abajo y tp_fase = F_MUEVE y no tp_derecho y tp_lejos <= TP_QUIETO y tics - tp_t0 >= 100 entonces
+            b := sin_interrupciones()
+            tp_derecho := cierto
+            tp_secundarios := tp_secundarios + 1
+            tp_clic(BOTÓN_DERECHO)
+            tp_cuenta(5)
+            reponer(b)
+        fin
+    fin
+
     ; (TABLETA) mantener el dedo sin moverlo 0,8 s: el botón secundario
     público función toque_pulso()
+        tp_pulso()                              ; (TOUCHPAD-TÁCTIL)
         si no dedo_abajo o dedo_arrastra o dedo_derecho entonces devolver fin
         si tics - dedo_t0 >= 60 entonces      ; (TABLETA-3) 0,6 s
             dedo_derecho := cierto
@@ -831,6 +1138,12 @@ módulo Raton
         por_octavos[10] := 22
         ratón_x := an div 2
         ratón_y := al div 2
+        ; (TOUCHPAD-TÁCTIL) «tactildirecto»: la pantalla táctil, con el toque
+        ; directo de antes (lo de Configuración no lo cambia)
+        si buscar(línea_del_cargador(), "tactildirecto") <> nulo entonces
+            táctil_directo_forzado := cierto
+            táctil_touchpad := falso
+        fin
         ; (TOUCHPAD) las pruebas: un Synaptics de mentira (RATON /INYECTA)
         si buscar(línea_del_cargador(), "tp_simulado") <> nulo entonces
             tp_simulado := cierto

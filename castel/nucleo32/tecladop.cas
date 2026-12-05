@@ -99,6 +99,13 @@ módulo Tecladop
         mostrar(v_teclado, sí)
         teclado_visible := sí
         si sí entonces pon_teclado_arriba(arriba_de(alto_t)) sino pon_teclado_arriba(0) fin
+        zona()
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) a la vista, sus teclas se tocan donde está el dedo
+    ; (aunque la pantalla vaya como un touchpad)
+    función zona()
+        si v_teclado <> 0 y teclado_visible entonces pon_zona(ZONA_TECLADO, 0, arriba_de(alto_t), pantalla.ancho, alto_t) sino pon_zona(ZONA_TECLADO, 0, 0, 0, 0) fin
     fin
 
     ; otra medida (o la pantalla ha cambiado: girada); el programa vuelve a pintar (EV_TAMAÑO)
@@ -107,6 +114,7 @@ módulo Tecladop
         alto_t := al
         si no recolocar_ventana(v_teclado, 0, arriba_de(al), pantalla.ancho, al) entonces devolver falso fin
         si teclado_visible entonces pon_teclado_arriba(arriba_de(al)) fin
+        zona()
         devolver cierto
     fin
 
@@ -122,6 +130,7 @@ módulo Tecladop
         v_teclado := 0
         teclado_visible := falso
         pon_teclado_arriba(0)
+        zona()
     fin
 
     ; una tecla del teclado en pantalla

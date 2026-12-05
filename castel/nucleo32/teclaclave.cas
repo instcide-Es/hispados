@@ -1,0 +1,249 @@
+; =============================================================================
+;  teclaclave.cas - (TOUCHPAD-TÁCTIL, 05/12/2026) el teclado en pantalla DEL
+;  NÚCLEO, para las contraseñas: la pantalla de entrada (entrada.cas: entrar,
+;  y crear un administrador) y la ventanita del modo administrador
+;  (usuario.cas). Carlos, con la Acer One 10 sin su base: «al iniciar sesión
+;  en modo tableta no hay teclado».
+;
+;  Lo pinta el núcleo dentro de SU ventana (la pantalla de entrada, la de la
+;  contraseña), y lo que se toca lo convierte el núcleo en la letra: ningún
+;  programa ve las teclas (ni TECLADO.BIN, el teclado en pantalla de los
+;  programas, que aprende palabras: aquí no se aprende ni se propone nada),
+;  así que la contraseña no sale del núcleo, como con un teclado de verdad.
+;
+;  Español QWERTY con la Ñ. Tres páginas:
+;    letras:  q w e r t y u i o p / a s d f g h j k l ñ /
+;             Mayús z x c v b n m Borrar / 123 @ \ espacio . Intro
+;    123:     1 2 3 4 5 6 7 8 9 0 / - _ , ; : ! ? ¿ ¡ # /
+;             áé $ % & * ( ) / Borrar / ABC " ' espacio = Intro
+;    áé:      á é í ó ú ü ñ ç à è / < > [ ] { } | ~ ^ ` /
+;             123 º ª · ½ « » + Borrar / ABC * . espacio , Intro
+;  Mayús vale para una letra (en las letras y en «áé»: Ñ, É, Ç, Ü); puesta,
+;  la tecla va rellena de blanco, con borde grueso y «MAYÚS» (no solo el
+;  color). Lo que no es una letra (Mayús, 123, ABC, áé) cambia lo que se ve.
+;  Va donde se le diga (x, y, ancho, alto: lo que da alto_para), en la
+;  página 437 de Hispa, como el teclado de verdad.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Teclaclave
+
+    importar Grafico, Letra, Ventanas, Tecladop
+
+    público tipo Teclas = estructura
+        x, y, an, al: ent32                     ; dónde va (en lo de dentro de la ventana)
+        página: nat32                           ; 0 letras, 1 números y signos, 2 acentos
+        mayús: bool
+        pulsada: ent32                          ; la última tocada (se ve un momento hundida), -1 ninguna
+    fin
+
+    público constante REPINTA = 0x10000         ; lo tocado no es una letra (Mayús, 123...): solo repintar
+    constante K_MAYÚS = 1
+    constante K_BORRAR = 2
+    constante K_123 = 3
+    constante K_ABC = 4
+    constante K_ESPACIO = 5
+    constante K_INTRO = 6
+    constante K_ACENTOS = 7
+
+    ; las filas de cada página: cada octeto, una tecla (las de 1 a 7, las de
+    ; arriba; las demás, su letra en la 437). Cada fila mide 20 medias teclas
+    variable filas: arreglo [12] de puntero a byte = ("qwertyuiop", "asdfghjkl\xA4", "\x01zxcvbnm\x02", "\x03@\\\x05.\x06", "1234567890", "-_,;:!?\xA8\xAD#", "\x07$%&*()/\x02", "\x04\"'\x05=\x06", "\xA0\x82\xA1\xA2\xA3\x81\xA4\x87\x85\x8A", "<>[]{}|~^`", "\x03\xA7\xA6\xFA\xAB\xAE\xAF+\x02", "\x04*.\x05,\x06")
+
+    ; ¿hace falta? En el modo tableta, o sin un teclado de verdad
+    público función tc_hace_falta(): bool
+        devolver en_tableta o no hay_físico
+    fin
+
+    ; el alto que le va bien para ese ancho (y esa pantalla): cuatro filas de
+    ; teclas de hasta 56 puntos (unos 9 mm en una de 10 pulgadas), sin pasar
+    ; del 40 % de lo alto
+    público función tc_alto(an: ent32, al_pantalla: ent32): ent32
+        variable f: ent32
+        f := an div 10
+        si f > 56 entonces f := 56 fin
+        si f * 4 + 30 > al_pantalla * 40 div 100 entonces f := (al_pantalla * 40 div 100 - 30) div 4 fin
+        si f < 30 entonces f := 30 fin
+        devolver f * 4 + 30
+    fin
+
+    público función tc_empieza(ref t: Teclas, x: ent32, yy: ent32, an: ent32, al: ent32)
+        t.x := x
+        t.y := yy
+        t.an := an
+        t.al := al
+        t.página := 0
+        t.mayús := falso
+        t.pulsada := -1
+    fin
+
+    función tc_media(ref t: Teclas): ent32
+        devolver (t.an - 12) div 20
+    fin
+
+    función tc_alto_fila(ref t: Teclas): ent32
+        devolver (t.al - 30) div 4
+    fin
+
+    función tc_ancho_de(c: nat32): ent32
+        según nat16(c)
+            caso K_MAYÚS, K_BORRAR, K_123, K_ABC, K_ACENTOS: devolver 3
+            caso K_ESPACIO: devolver 7
+            caso K_INTRO: devolver 4
+        fin
+        devolver 2
+    fin
+
+    ; la letra de una tecla, con Mayús (en la 437)
+    función tc_mayús(ref t: Teclas, c: nat32): nat32
+        si no t.mayús entonces devolver c fin
+        si c >= 'a' y c <= 'z' entonces devolver c - 32 fin
+        según nat16(c)
+            caso 0xA4: devolver 0xA5            ; ñ Ñ
+            caso 0x82: devolver 0x90            ; é É
+            caso 0x87: devolver 0x80            ; ç Ç
+            caso 0x81: devolver 0x9A            ; ü Ü
+        fin
+        devolver c
+    fin
+
+    ; la tecla k (desde 0) de la fila f: dónde está; da su código (0: no hay)
+    función tc_tecla(ref t: Teclas, f: nat32, k: nat32, ref x: ent32, ref yy: ent32, ref w: ent32, ref h: ent32): nat32
+        variable p: puntero a byte
+        variable i: nat32
+        variable m, x0: ent32
+        p := filas[t.página * 4 + f]
+        m := tc_media(t)
+        h := tc_alto_fila(t)
+        x0 := t.x + 6
+        i := 0
+        mientras p[i] <> 0 hacer
+            si i = k entonces
+                x := x0
+                yy := t.y + 10 + ent32(f) * (h + 5)
+                w := tc_ancho_de(nat32(p[i])) * m - 4
+                devolver nat32(p[i])
+            fin
+            x0 := x0 + tc_ancho_de(nat32(p[i])) * m
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    función tc_rótulo(ref t: Teclas, c: nat32, r: puntero a byte)
+        según nat16(c)
+            caso K_MAYÚS:
+                si t.mayús entonces copiar(r, "MAYÚS") sino copiar(r, "Mayús") fin
+            caso K_BORRAR: copiar(r, "Borrar")
+            caso K_123: copiar(r, "123")
+            caso K_ABC: copiar(r, "ABC")
+            caso K_ESPACIO: copiar(r, "espacio")
+            caso K_INTRO: copiar(r, "Intro")
+            caso K_ACENTOS: copiar(r, "\xA0\x82+")
+            si no:
+                r[0] := byte(tc_mayús(t, c))
+                r[1] := 0
+        fin
+    fin
+
+    público función tc_pinta(ref l: Lienzo, ref t: Teclas)
+        variable f, k, c, n: nat32
+        variable x, yy, w, h: ent32
+        variable r: arreglo [12] de byte
+        rectángulo(l, t.x, t.y, t.an, t.al, 0x1B2A3F)
+        rectángulo(l, t.x, t.y, t.an, 2, 0xE0A030)
+        n := 0
+        para f desde 0 hasta 3 hacer
+            k := 0
+            c := tc_tecla(t, f, k, x, yy, w, h)
+            mientras c <> 0 hacer
+                tc_rótulo(t, c, r)
+                si c = K_MAYÚS y t.mayús entonces
+                    ; puesta: rellena de blanco, borde grueso y «MAYÚS»
+                    rectángulo(l, x - 3, yy - 3, w + 6, h + 6, 0xFFD27A)
+                    redondeado(l, x, yy, w, h, 6, 0xFFFFFF, 0xE8EEF6, TODAS)
+                    texto_negrita(l, x + w div 2 - ancho_texto(r) div 2, yy + h div 2 - 8, r, 0x14294A)
+                sino si ent32(n) = t.pulsada entonces
+                    redondeado(l, x, yy + 2, w, h - 2, 6, 0x8FA6C4, 0x5F7699, TODAS)
+                    texto_negrita(l, x + w div 2 - ancho_texto(r) div 2, yy + h div 2 - 6, r, 0xFFFFFF)
+                sino si c <= K_ACENTOS entonces
+                    redondeado(l, x, yy, w, h, 6, 0x5A6B85, 0x3D4B60, TODAS)
+                    texto_negrita(l, x + w div 2 - ancho_texto(r) div 2, yy + h div 2 - 8, r, 0xFFFFFF)
+                sino
+                    redondeado(l, x, yy, w, h, 6, 0xF4F7FB, 0xD5DEEA, TODAS)
+                    texto_negrita(l, x + w div 2 - ancho_texto(r) div 2, yy + h div 2 - 8, r, 0x14294A)
+                fin
+                k := k + 1
+                n := n + 1
+                c := tc_tecla(t, f, k, x, yy, w, h)
+            fin
+        fin
+    fin
+
+    ; ¿cae el punto (de lo de dentro de la ventana) en el teclado?
+    público función tc_dentro(ref t: Teclas, px: ent32, py: ent32): bool
+        devolver px >= t.x y py >= t.y y px < t.x + t.an y py < t.y + t.al
+    fin
+
+    ; se ha tocado el punto px, py: la letra (en la 437), 8 (Borrar), '\n'
+    ; (Intro), REPINTA (otra página, Mayús) o 0 (entre teclas)
+    público función tc_toca(ref t: Teclas, px: ent32, py: ent32): nat32
+        variable f, k, c, n: nat32
+        variable x, yy, w, h: ent32
+        n := 0
+        para f desde 0 hasta 3 hacer
+            k := 0
+            c := tc_tecla(t, f, k, x, yy, w, h)
+            mientras c <> 0 hacer
+                si px >= x - 2 y px < x + w + 2 y py >= yy - 2 y py < yy + h + 3 entonces
+                    t.pulsada := ent32(n)
+                    según nat16(c)
+                        caso K_MAYÚS:
+                            t.mayús := no t.mayús
+                            devolver REPINTA
+                        caso K_123:
+                            t.página := 1
+                            devolver REPINTA
+                        caso K_ABC:
+                            t.página := 0
+                            devolver REPINTA
+                        caso K_ACENTOS:
+                            t.página := 2
+                            devolver REPINTA
+                        caso K_BORRAR: devolver 8
+                        caso K_ESPACIO: devolver ' '
+                        caso K_INTRO: devolver '\n'
+                    fin
+                    c := tc_mayús(t, c)
+                    t.mayús := falso            ; (Mayús, para una letra)
+                    devolver c
+                fin
+                k := k + 1
+                n := n + 1
+                c := tc_tecla(t, f, k, x, yy, w, h)
+            fin
+        fin
+        devolver 0
+    fin
+
+    ; para las pruebas: dónde está la tecla de la letra c (en lo de dentro de
+    ; la ventana), en la página de ahora; falso si no está
+    público función tc_dónde(ref t: Teclas, c: nat32, ref cx: ent32, ref cy: ent32): bool
+        variable f, k, d: nat32
+        variable x, yy, w, h: ent32
+        para f desde 0 hasta 3 hacer
+            k := 0
+            d := tc_tecla(t, f, k, x, yy, w, h)
+            mientras d <> 0 hacer
+                si d = c entonces
+                    cx := x + w div 2
+                    cy := yy + h div 2
+                    devolver cierto
+                fin
+                k := k + 1
+                d := tc_tecla(t, f, k, x, yy, w, h)
+            fin
+        fin
+        devolver falso
+    fin
+
+fin Teclaclave.

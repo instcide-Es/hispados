@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Entrada
 
-    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Ajustes, Fat, Unidades, Textos32, Formato, Mem32
+    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Ajustes, Fat, Unidades, Textos32, Formato, Mem32, Raton, Tecladop, Teclaclave     ; (TOUCHPAD-TÁCTIL) Raton, Tecladop y Teclaclave: el teclado en pantalla del núcleo
 
     público constante E_SIGUE = 0               ; (lo que dice atiende_entrada)
     público constante E_DENTRO = 1              ; ha entrado alguien
@@ -72,6 +72,14 @@ módulo Entrada
     variable aviso_bueno: bool                  ; el aviso, en verde (no es un fallo)
     variable ban_x, ban_y, ban_an, bot1_x, bot1_an, bot2_x, bot2_an, bot_y: ent32
     variable form_x, form_y: ent32
+    ; (TOUCHPAD-TÁCTIL, 05/12/2026) sin teclado de verdad o en el modo tableta,
+    ; el teclado en pantalla DEL NÚCLEO (teclaclave.cas), abajo: lo tocado lo
+    ; convierte el núcleo en la letra (ningún programa ve la contraseña). Y la
+    ; pantalla, a la medida de ahora (girada: antes se quedaba con la medida
+    ; del arranque y, de pie, no la tapaba entera)
+    variable con_teclado: bool
+    variable kb: Teclas
+    variable kb_dicho: nat32 = 0xFFFFFFFF       ; la página cuyas teclas se han dicho por el puerto serie
     variable hacer_t: arreglo [64] de byte      ; «Hacer administrador a X (F3)»
 
     ; ---- las caras (la imagen de cada usuario): un color y una forma (los
@@ -107,6 +115,101 @@ módulo Entrada
         texto_negrita(l, x + w div 2 - ancho_texto(t) div 2, yy + 10, t, BLANCO)
     fin
 
+    ; (TOUCHPAD-TÁCTIL) dónde van «Reiniciar» y «Apagar»: con el teclado en
+    ; pantalla, arriba a la derecha (abajo está el teclado)
+    función botones_y(): ent32
+        si con_teclado entonces devolver 16 fin
+        devolver al - 56
+    fin
+
+    función en_reiniciar(x: ent32, yy: ent32): bool
+        devolver yy >= botones_y() y yy < botones_y() + 36 y x >= an - 252 y x < an - 142
+    fin
+
+    función en_apagar(x: ent32, yy: ent32): bool
+        devolver yy >= botones_y() y yy < botones_y() + 36 y x >= an - 128 y x < an - 18
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) el teclado del núcleo y, para las pruebas, dónde está
+    ; cada tecla (una vez por página: «entrada: tecla q X Y»)
+    función pinta_teclado(ref l: Lienzo)
+        variable c: nat32
+        variable cx, cy: ent32
+        variable d: arreglo [3] de nat32
+        variable r: arreglo [8] de byte
+        tc_pinta(l, kb)
+        si kb.página = kb_dicho entonces devolver fin
+        kb_dicho := kb.página
+        para c desde 1 hasta 255 hacer
+            si tc_dónde(kb, c, cx, cy) entonces
+                según nat16(c)
+                    caso 1: copiar(r, "mayus")
+                    caso 2: copiar(r, "borrar")
+                    caso 3: copiar(r, "123")
+                    caso 4: copiar(r, "abc")
+                    caso 5: copiar(r, "esp")
+                    caso 6: copiar(r, "intro")
+                    caso 7: copiar(r, "acentos")
+                    si no:
+                        r[0] := byte(c)
+                        r[1] := 0
+                fin
+                d[0] := nat32(dirección(r[0]))
+                d[1] := nat32(cx)
+                d[2] := nat32(cy)
+                imprimir3("entrada: tecla %s %d %d\n", d[0], d[1], d[2])
+            fin
+        fin
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) dónde va cada cosa, con la medida de ahora y con o sin
+    ; el teclado en pantalla
+    función calcula()
+        variable filas, kb_al: ent32
+        an := ent32(pantalla.ancho)
+        al := ent32(pantalla.alto)
+        por_fila := nat32((an - 80) div (FICHA_AN + 16))
+        si por_fila < 1 entonces por_fila := 1 fin
+        si por_fila > n_ids entonces por_fila := n_ids fin
+        filas := ent32((n_ids + por_fila - 1) div por_fila)
+        fichas_x := an div 2 - (ent32(por_fila) * (FICHA_AN + 16) - 16) div 2
+        fichas_y := 120
+        si recuperar entonces fichas_y := 230 fin
+        campo_y := fichas_y + filas * (FICHA_AL + 16) + 12
+        si campo_y > al - 170 entonces campo_y := al - 170 fin
+        si con_teclado entonces
+            kb_al := tc_alto(an, al)
+            tc_empieza(kb, 0, al - kb_al, an, kb_al)
+            si campo_y > al - kb_al - 96 entonces campo_y := al - kb_al - 96 fin
+            ; toda la pantalla de entrada se toca donde está el dedo (aunque la
+            ; pantalla táctil vaya como un touchpad)
+            pon_zona(ZONA_NÚCLEO, 0, 0, an, al)
+        sino
+            pon_zona(ZONA_NÚCLEO, 0, 0, 0, 0)
+        fin
+        kb_dicho := 0xFFFFFFFF
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) la pantalla ha cambiado (girada) o hace falta (o
+    ; sobra) el teclado: todo a la medida
+    público función recoloca_entrada()
+        si v_entrada = 0 entonces devolver fin
+        con_teclado := tc_hace_falta()
+        calcula()
+        recolocar_ventana(v_entrada, 0, 0, an, al)
+        dice_medida()
+        pinta_entrada()
+    fin
+
+    función dice_medida()
+        variable d: arreglo [3] de nat32
+        d[0] := nat32(an)
+        d[1] := nat32(al)
+        d[2] := nat32(dirección("sin teclado en pantalla"))
+        si con_teclado entonces d[2] := nat32(dirección("con el teclado en pantalla del núcleo")) fin
+        imprimir3("entrada: a la medida de la pantalla (%u x %u), %s\n", d[0], d[1], d[2])
+    fin
+
     función pinta_entrada()
         variable l: puntero a Lienzo
         variable i: nat32
@@ -121,9 +224,10 @@ módulo Entrada
         copiar_hasta(r, "versión ", 96)
         concatenar(r, VERSIÓN_TEXTO)
         texto(valor(l), 86, 46, r, 0xD3E7FD)
-        si recuperar entonces pinta_recuperar(valor(l)) fin
+        si recuperar y no (creando y con_teclado) entonces pinta_recuperar(valor(l)) fin
         si creando entonces
             pinta_formulario(valor(l))
+            si con_teclado entonces pinta_teclado(valor(l)) fin
             repintada(v_entrada, 0, 0, an, al)
             devolver
         fin
@@ -176,10 +280,11 @@ módulo Entrada
             pinta_botón(valor(l), x + 276, yy + 21, 104, "Entrar", 0x5CC45E, 0x2A8A3C)
         fin
         pinta_aviso(valor(l), x, yy + 64)
-        texto(valor(l), 24, al - 74, "Flechas: otro usuario. Intro: entrar.", 0xD3E7FD)
-        ; abajo a la derecha: apagar y reiniciar
-        pinta_botón(valor(l), an - 252, al - 56, 110, "Reiniciar", 0x8FA6C4, 0x5F7699)
-        pinta_botón(valor(l), an - 128, al - 56, 110, "Apagar", 0xE06A4A, 0xB0391C)
+        si no con_teclado entonces texto(valor(l), 24, al - 74, "Flechas: otro usuario. Intro: entrar.", 0xD3E7FD) fin
+        ; abajo a la derecha (con el teclado en pantalla, arriba): apagar y reiniciar
+        pinta_botón(valor(l), an - 252, botones_y(), 110, "Reiniciar", 0x8FA6C4, 0x5F7699)
+        pinta_botón(valor(l), an - 128, botones_y(), 110, "Apagar", 0xE06A4A, 0xB0391C)
+        si con_teclado entonces pinta_teclado(valor(l)) fin
         repintada(v_entrada, 0, 0, an, al)
     fin
 
@@ -251,6 +356,7 @@ módulo Entrada
     función pinta_formulario(ref l: Lienzo)
         form_x := an div 2 - 190
         form_y := ban_y + 120
+        si con_teclado entonces form_y := 16 fin     ; (TOUCHPAD-TÁCTIL) arriba del todo: abajo, el teclado
         texto_negrita(l, form_x, form_y, "Crear un administrador", BLANCO)
         texto(l, form_x, form_y + 20, "Tab: el campo siguiente. Intro: crearlo. Esc: volver.", 0xD3E7FD)
         pinta_campo(l, form_x, form_y + 44, "Nombre:", nuevo_n, 0, falso, foco = 0)
@@ -259,6 +365,7 @@ módulo Entrada
         pinta_botón(l, form_x, form_y + 240, 104, "Crear", 0x5CC45E, 0x2A8A3C)
         pinta_botón(l, form_x + 120, form_y + 240, 104, "Volver", 0x8FA6C4, 0x5F7699)
         pinta_aviso(l, form_x, form_y + 288)
+        si con_teclado entonces devolver fin     ; (TOUCHPAD-TÁCTIL) con el teclado, sin ellos («Volver»)
         pinta_botón(l, an - 252, al - 56, 110, "Reiniciar", 0x8FA6C4, 0x5F7699)
         pinta_botón(l, an - 128, al - 56, 110, "Apagar", 0xE06A4A, 0xB0391C)
     fin
@@ -384,7 +491,6 @@ módulo Entrada
     ; abre la pantalla de entrada (el escritorio, al arrancar y al cerrar la sesión)
     público función abre_entrada(): bool
         variable i: nat32
-        variable filas: ent32
         si v_entrada <> 0 entonces devolver cierto fin
         an := ent32(pantalla.ancho)
         al := ent32(pantalla.alto)
@@ -396,12 +502,6 @@ módulo Entrada
             fin
         fin
         si n_ids = 0 entonces devolver falso fin
-        por_fila := nat32((an - 80) div (FICHA_AN + 16))
-        si por_fila < 1 entonces por_fila := 1 fin
-        si por_fila > n_ids entonces por_fila := n_ids fin
-        filas := ent32((n_ids + por_fila - 1) div por_fila)
-        fichas_x := an div 2 - (ent32(por_fila) * (FICHA_AN + 16) - 16) div 2
-        fichas_y := 120
         ; (SIN-ADMIN) sin administrador, el aviso de arriba (y las fichas, debajo)
         recuperar := sin_administrador()
         creando := falso
@@ -409,11 +509,10 @@ módulo Entrada
         nuevo_n[0] := 0
         limpia_formulario()
         si recuperar entonces
-            fichas_y := 230
             escribir("entrada: este equipo no tiene administrador: se ofrece crear uno\n")
         fin
-        campo_y := fichas_y + filas * (FICHA_AL + 16) + 12
-        si campo_y > al - 170 entonces campo_y := al - 170 fin
+        con_teclado := tc_hace_falta()         ; (TOUCHPAD-TÁCTIL)
+        calcula()
         elegido := 0
         n_clave := 0
         aviso := nulo
@@ -423,6 +522,7 @@ módulo Entrada
         traer_ventana(v_entrada, 0)
         pinta_entrada()
         escribir("entrada: la pantalla de entrada\n")
+        dice_medida()                           ; (TOUCHPAD-TÁCTIL)
         devolver cierto
     fin
 
@@ -432,6 +532,7 @@ módulo Entrada
         limpia_formulario()
         creando := falso
         cortina := 0
+        pon_zona(ZONA_NÚCLEO, 0, 0, 0, 0)       ; (TOUCHPAD-TÁCTIL)
         si v_entrada <> 0 entonces cerrar_ventana(v_entrada, 0) fin
         v_entrada := 0
     fin
@@ -529,8 +630,23 @@ módulo Entrada
         variable x, yy, bx, fx, fy: ent32
         variable cambia: bool
         si v_entrada = 0 entonces devolver E_SIGUE fin
+        ; (TOUCHPAD-TÁCTIL) la pantalla girada (o de otra medida), o el teclado
+        ; de verdad que llega o se va: todo a la medida
+        si ent32(pantalla.ancho) <> an o ent32(pantalla.alto) <> al o tc_hace_falta() <> con_teclado entonces recoloca_entrada() fin
         mientras v_entrada <> 0 y saca_evento(v_entrada, 0, e) hacer
             cambia := falso
+            ; (TOUCHPAD-TÁCTIL) lo tocado en el teclado del núcleo es su tecla
+            si e.clase = EV_RATÓN_BAJA y con_teclado y tc_dentro(kb, ent32(e.a), ent32(e.b)) entonces
+                i := tc_toca(kb, ent32(e.a), ent32(e.b))
+                e.clase := 0                    ; (nada más que hacer con él)
+                si i = REPINTA entonces
+                    cambia := cierto
+                sino si i <> 0 entonces
+                    e.clase := EV_TECLA
+                    e.a := i
+                    cambia := cierto
+                fin
+            fin
             si e.clase = EV_TECLA y creando entonces
                 si tecla_formulario(e.a) = E_DENTRO entonces devolver E_DENTRO fin
                 cambia := cierto
@@ -545,14 +661,15 @@ módulo Entrada
             sino si e.clase = EV_RATÓN_BAJA y (recuperar o creando) y toca_recuperar(ent32(e.a), ent32(e.b), cambia) entonces
                 si v_entrada = 0 entonces devolver E_DENTRO fin
             sino si e.clase = EV_RATÓN_BAJA y creando entonces
-                ; (con el formulario, las fichas no están; Reiniciar y Apagar, sí)
+                ; (con el formulario, las fichas no están; Reiniciar y Apagar, sí,
+                ; salvo con el teclado en pantalla)
                 x := ent32(e.a)
                 yy := ent32(e.b)
-                si yy >= al - 56 y yy < al - 20 y x >= an - 252 y x < an - 142 entonces
+                si no con_teclado y en_reiniciar(x, yy) entonces
                     cierra_entrada()
                     devolver E_REINICIAR
                 fin
-                si yy >= al - 56 y yy < al - 20 y x >= an - 128 y x < an - 18 entonces
+                si no con_teclado y en_apagar(x, yy) entonces
                     cierra_entrada()
                     devolver E_APAGAR
                 fin
@@ -613,15 +730,13 @@ módulo Entrada
                     cambia := cierto
                 fin
                 ; «Reiniciar» y «Apagar»
-                si yy >= al - 56 y yy < al - 20 entonces
-                    si x >= an - 252 y x < an - 142 entonces
-                        cierra_entrada()
-                        devolver E_REINICIAR
-                    fin
-                    si x >= an - 128 y x < an - 18 entonces
-                        cierra_entrada()
-                        devolver E_APAGAR
-                    fin
+                si en_reiniciar(x, yy) entonces
+                    cierra_entrada()
+                    devolver E_REINICIAR
+                fin
+                si en_apagar(x, yy) entonces
+                    cierra_entrada()
+                    devolver E_APAGAR
                 fin
             fin
             si cambia y v_entrada <> 0 entonces pinta_entrada() fin

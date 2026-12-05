@@ -1407,6 +1407,10 @@ módulo Tableta
         fin
         pinta_arriba()
         pinta_abajo()
+        ; (TOUCHPAD-TÁCTIL) las dos barras se tocan donde está el dedo (aunque
+        ; la pantalla vaya como un touchpad)
+        pon_zona(ZONA_ARRIBA, 0, 0, pantalla.ancho, alto_arriba)
+        pon_zona(ZONA_ABAJO, 0, pantalla.alto - alto_abajo, pantalla.ancho, alto_abajo)
     fin
 
     público función entra()
@@ -1431,6 +1435,8 @@ módulo Tableta
         si v_abajo <> 0 entonces cerrar_ventana(v_abajo, 0) fin
         v_arriba := 0
         v_abajo := 0
+        pon_zona(ZONA_ARRIBA, 0, 0, 0, 0)       ; (TOUCHPAD-TÁCTIL)
+        pon_zona(ZONA_ABAJO, 0, 0, 0, 0)
         alto_barra := alto_barra_escritorio
         pon_tableta(falso, 0)
         atenuar := 256

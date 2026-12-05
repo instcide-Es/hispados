@@ -3414,6 +3414,9 @@ módulo Escritorio
             sino
                 cierra_menú()
                 cerrar_emergente()
+                ; (TOUCHPAD-TÁCTIL) si hay teclado de verdad, ya (la pantalla de
+                ; entrada saca el teclado del núcleo si no lo hay o en tableta)
+                Tecladop.hay_físico := teclado_estable()
                 si no abre_entrada() entonces
                     ; (sin memoria para la pantalla: el primero que entre solo, o nadie)
                     velo := falso                   ; (privacidad: sin pantalla de entrada, no a oscuras)
@@ -4576,6 +4579,25 @@ módulo Escritorio
         fin
     fin
 
+    ; (TOUCHPAD-TÁCTIL) lo que ha hecho la pantalla táctil como touchpad, al
+    ; puerto serie (para las pruebas: dónde ha ido cada clic)
+    variable tp_avisos_dichos: nat32
+    función dice_táctil()
+        variable t: puntero a byte
+        tp_avisos_dichos := tp_avisos
+        según nat16(tp_aviso)
+            caso 1: t := "clic"
+            caso 2: t := "doble clic"
+            caso 3: t := "toque y medio: agarra"
+            caso 4: t := "suelta (arrastrado)"
+            caso 5: t := "botón secundario"
+            si no: t := "toque directo (zona de teclas o barras): la flecha, donde estaba"
+        fin
+        tomar_consola()
+        imprimir3("táctil (como touchpad): %s en (%d, %d)\n", nat32(t), nat32(tp_último_x), nat32(tp_último_y))
+        soltar_consola()
+    fin
+
     función vigila_forma()
         variable f: nat32
         variable con: bool
@@ -4624,10 +4646,19 @@ módulo Escritorio
             escribir("escritorio: ya hay teclado y ratón: sin la pregunta del modo tableta\n")
             soltar_consola()
         fin
-        ; sin teclado (o sin ratón ni touchpad): se ofrece el modo tableta
-        si (no con o no hay_puntero()) y no puesta y no preguntado y ajuste_leído(AJ_NO_PREGUNTAR) = 0 y tics - arranque_forma > 3 * HZ entonces
+        ; (TOUCHPAD-TÁCTIL, 05/12/2026) sin teclado: al modo tableta, solo y sin
+        ; preguntar (Carlos: «mejor que no pregunte cuando no detecte el
+        ; teclado, que simplemente cambie a modo tableta»); al volver el
+        ; teclado, al escritorio (lo de arriba). Antes salía «¿Pasar a modo
+        ; tableta?». Con teclado y sin ratón, como siempre: el escritorio
+        si no con y no puesta y tics - arranque_forma > 3 * HZ entonces
             preguntado := cierto
-            pregunta()
+            cierra_pregunta()
+            automático_tableta := cierto
+            tomar_consola()
+            escribir("escritorio: no hay teclado: al modo tableta (solo, sin preguntar)\n")
+            soltar_consola()
+            pasa_a_tableta()
         fin
     fin
 
@@ -4745,6 +4776,7 @@ módulo Escritorio
             atiende_prueba()
             atiende_globo()
             atiende_tableta()                   ; (TABLETA) el modo tableta y lo que pide
+            si tp_avisos <> tp_avisos_dichos entonces dice_táctil() fin     ; (TOUCHPAD-TÁCTIL)
             ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
             si aviso_pendiente(texto_aviso, 128) entonces aviso(texto_aviso) fin
             vigila_ayuda()

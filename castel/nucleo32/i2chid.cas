@@ -491,7 +491,16 @@ módulo I2chid
     ; (TÁCTIL) el punto (lógico) x, yy de la pantalla táctil a la flecha, con
     ; esos botones (y el giro de «tactil=»)
     función a_la_flecha(ref t: Tp, x: nat32, yy: nat32, botones: nat32)
-        variable mx, my, v: nat32
+        variable mx, my: nat32
+        girado(t, x, yy, mx, my)
+        ratón_absoluto(x, mx, yy, my, botones)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) el punto lógico x, yy de la pantalla táctil, al de la
+    ; pantalla como se ve (el giro de «tactil=» y el de Video.gira): x de 0 a
+    ; mx, yy de 0 a my
+    función girado(ref t: Tp, ref x: nat32, ref yy: nat32, ref mx: nat32, ref my: nat32)
+        variable v: nat32
         mx := t.dis.t_x_máx
         my := t.dis.t_y_máx
         si giro yb 2 <> 0 entonces x := mx - x fin
@@ -525,7 +534,15 @@ módulo I2chid
                 mx := my
                 my := v
         fin
-        ratón_absoluto(x, mx, yy, my, botones)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL) en el modo touchpad (lo de fábrica): el punto, a
+    ; Raton.dedo_tp (la flecha no salta al dedo; los clics, donde está ella)
+    función al_touchpad(ref t: Tp, x: nat32, yy: nat32, tocando: bool, dedos: nat32)
+        variable mx, my: nat32
+        variable px, py: ent32
+        girado(t, x, yy, mx, my)
+        si punto_de(x, mx, yy, my, px, py) entonces dedo_tp(px, py, tocando, dedos) fin
     fin
 
     ; (TÁCTIL) cuánto se ha movido el dedo desde que tocó (lo lógico)
@@ -553,6 +570,25 @@ módulo I2chid
         si dedos = 0 y tocando entonces devolver fin
         informes := informes + 1
         t.visto := tics
+        ; (TOUCHPAD-TÁCTIL) como un touchpad (lo de fábrica): lo hace Raton.dedo_tp
+        si táctil_touchpad entonces
+            si tocando y no t.abajo entonces
+                toques := toques + 1
+                si toques <= 20 entonces
+                    dd[0] := x
+                    dd[1] := yy
+                    dd[2] := dedos
+                    apunta("i2c-hid: pantalla táctil (como touchpad): toca en (%u, %u), %u dedos\n", dd)
+                fin
+            fin
+            t.abajo := tocando
+            si tocando entonces
+                t.xa := x
+                t.ya := yy
+            fin
+            al_touchpad(t, x, yy, tocando, dedos)
+            devolver
+        fin
         si tocando entonces
             si no t.abajo entonces
                 t.abajo := cierto
@@ -615,6 +651,17 @@ módulo I2chid
     ; del que no se sabe nada en 2 s, soltado
     función mira_mantener(ref t: Tp)
         si no t.abajo entonces devolver fin
+        ; (TOUCHPAD-TÁCTIL) como un touchpad: lo de mantener lo mira Raton; aquí,
+        ; solo el dedo del que no se sabe nada en 150 ms (levantado)
+        si táctil_touchpad entonces
+            si tics - t.visto > 15 entonces
+                t.abajo := falso
+                soltados_sin_aviso := soltados_sin_aviso + 1
+                al_touchpad(t, t.xa, t.ya, falso, 1)
+                si soltados_sin_aviso <= 5 entonces apunta0("i2c-hid: pantalla táctil: 150 ms sin saber del dedo: se da por levantado\n") fin
+            fin
+            devolver
+        fin
         ; (TABLETA-3) mantener: 0,6 s sin moverse más de unos 10 puntos (antes, 0,8 s)
         si no t.arrastra y no t.derecho y tics - t.t0 >= 60 entonces
             t.derecho := cierto

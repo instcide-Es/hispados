@@ -532,7 +532,9 @@ módulo Ventanas
         n_nuevas := 0
         ; (JUEGOS) un juego que la ha escondido (ShowCursor), con su ventana delante
         si flecha_escondida <> 0 y activa >= 0 y ventanas[activa].usada y ventanas[activa].dueño = flecha_escondida entonces devolver fin
-        si en_tableta y último_toque entonces devolver fin      ; (TABLETA) con el dedo, sin flecha
+        ; (TOUCHPAD-TÁCTIL, 05/12/2026) la flecha, siempre a la vista, también en
+        ; el modo tableta y con el dedo (Carlos: «cursor siempre visible»; antes,
+        ; con el dedo no se veía)
         f := forma_ahora()
         si f <> forma_vista entonces
             forma_vista := f
