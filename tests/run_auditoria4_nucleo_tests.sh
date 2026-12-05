@@ -23,6 +23,9 @@
 #  D2) (HSPXMS) XMS 0Bh con el destino en el handle 0 y una longitud que se
 #      pasa del primer mega y la HMA: error A6h y el sistema sigue (antes se
 #      copiaba entero por encima de la HMA y del primer EMB: se colgaba).
+#  S5) (el intérprete) «COPY A.TXT+A.TXT» sin destino: A como estaba, como
+#      MS-DOS 6.22 (antes se añadía a sí mismo sin fin, hasta llenar el disco);
+#      «COPY C+B» y «COPY A+B D», como siempre.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -86,5 +89,15 @@ mcopy -o -i $T/x.img $T/CONFIG.SYS $T/XMSH0.COM ::
 conv $T/l2
 check $T/l2 "XMSH0: AX=0000 BL=A6"
 check $T/l2 "sigue-vivo"
-show $T/l1 $T/l2
+# S5
+mformat -C -i $T/c.img -f 1440 ::
+printf 'abc' > $T/A.TXT; printf 'def' > $T/B.TXT; printf 'xyz' > $T/C.TXT
+mcopy -i $T/c.img $T/A.TXT $T/B.TXT $T/C.TXT ::
+{ sleep 6; for c in 'B:' 'COPY A.TXT+A.TXT' 'COPY C.TXT+B.TXT' 'COPY A.TXT+B.TXT D.TXT' 'ECHO fin-s5'; do printf '%s\r' "$c"; sleep 3; done; sleep 1; } \
+  | timeout 35 $Q -drive file="$IMG",format=raw,if=floppy,index=0,snapshot=on -drive file=$T/c.img,format=raw,if=floppy,index=1 -boot a -no-reboot > $T/l3 2>&1
+conv $T/l3
+v="$(mtype -i $T/c.img ::A.TXT 2>/dev/null)|$(mtype -i $T/c.img ::C.TXT 2>/dev/null)|$(mtype -i $T/c.img ::D.TXT 2>/dev/null)"
+if [ "$v" = "abc|xyzdef|abcdef" ]; then echo "  OK   S5: COPY A+A deja A como estaba; C+B y A+B D, bien"; else echo "  FAIL S5: «$v»"; fail=1; fi
+check $T/l3 "fin-s5"
+show $T/l1 $T/l2 $T/l3
 exit $fail

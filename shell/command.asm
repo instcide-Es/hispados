@@ -6014,6 +6014,12 @@ do_concat:
         cmp byte [c_nodst], 0
         je .newdst
         ; sin destino: abrir la primera parte y añadir al final
+        ; ((S5) su nombre de verdad, para saltar las partes que sean ella)
+        mov si, c_spath
+        mov di, c_tfirst
+        mov byte [di], 0
+        mov ah, 0x60
+        int 0x21
         mov dx, c_spath
         call open_append
         jc .err
@@ -6033,6 +6039,11 @@ do_concat:
 .add:
         cmp byte [c_spath], 0       ; «A+,,»: parte vacía
         je .more
+        cmp byte [c_nodst], 0       ; (auditoría 05/12/2026, S5) sin destino,
+        je .a1                      ; una parte que es la primera (el destino)
+        call es_la_primera          ; se salta, como MS-DOS 6.22 («COPY A+A»
+        je .more                    ; crecía hasta llenar el disco)
+.a1:
         call copy_one
 .more:
         mov si, [c_next]
@@ -6052,6 +6063,30 @@ do_concat:
 .err:
         mov si, msg_nofile
         jmp puts
+
+; (S5) ¿c_spath es el mismo archivo que la primera parte (c_tfirst)? -> ZF
+es_la_primera:
+        mov si, c_spath
+        mov di, c_tpart
+        mov ah, 0x60
+        int 0x21
+        jc .no
+        cmp byte [c_tfirst], 0
+        je .no
+        mov si, c_tfirst
+        mov di, c_tpart
+.c:
+        lodsb
+        cmp al, [di]
+        jne .r
+        inc di
+        test al, al
+        jnz .c
+.r:
+        ret
+.no:
+        or al, 1                    ; (ZF a 0)
+        ret
 
 ; copiar c_spath en el handle c_dh (conserva fecha y hora si es copia simple)
 copy_one:
@@ -6077,22 +6112,54 @@ copy_one:
 .r:
         ret
 .full:
+        push ax
         mov ah, 0x3E
         int 0x21
+        pop ax
         mov si, msg_full
+        cmp al, 2                   ; (S3) o al leer
+        jne .fm
+        mov si, msg_readerr
+.fm:
         jmp puts
 
-; BX = origen -> c_dh; CF si el disco se llena
+; BX = origen -> c_dh; CF si no se ha podido: AL = 1, el disco se llena;
+; AL = 2, (auditoría 05/12/2026, S3) un error al leer el origen (antes se
+; tomaba por el final: el destino quedaba corto sin aviso).
+; (S5) De un archivo se copia, como mucho, lo que medía al abrirlo: «COPY A+A»
+; añadía A a sí mismo sin llegar nunca al final, hasta llenar el disco.
 copy_data:
         mov byte [c_eof], 0
+        mov dword [c_rest], 0xFFFFFFFF  ; (un dispositivo: hasta el Ctrl+Z o el final)
+        cmp byte [c_isdev], 0
+        jne .l
+        mov ax, 0x4202              ; lo que mide (y otra vez al principio)
+        xor cx, cx
+        xor dx, dx
+        int 0x21
+        jc .l
+        mov [c_rest], ax
+        mov [c_rest+2], dx
+        mov ax, 0x4200
+        xor cx, cx
+        xor dx, dx
+        int 0x21
 .l:
-        mov dx, cbuf
+        mov ecx, [c_rest]
+        test ecx, ecx
+        jz .ok
+        cmp ecx, CBUF_LEN
+        jbe .c1
         mov cx, CBUF_LEN
+.c1:
+        mov dx, cbuf
         mov ah, 0x3F
         int 0x21
-        jc .ok
+        jc .rerr
         test ax, ax
         jz .ok
+        movzx edx, ax
+        sub [c_rest], edx
         mov cx, ax
         mov al, [c_isdev]
         or al, [c_asc]
@@ -6131,6 +6198,11 @@ copy_data:
         clc
         ret
 .err:
+        mov al, 1
+        stc
+        ret
+.rerr:
+        mov al, 2
         stc
         ret
 
@@ -6722,6 +6794,7 @@ msg_over2   db " (Sí/No/Todos)? ", 0
 s_copycmd   db "COPYCMD", 0
 msg_copied  db " archivo(s) copiado(s)", 13, 10, 0
 msg_full    db "Espacio insuficiente en el disco", 13, 10, 0
+msg_readerr db "Error al leer el origen: la copia ha quedado incompleta", 13, 10, 0
 msg_delall  db "¡Se borrarán todos los archivos del directorio!", 13, 10
             db "¿Está seguro (S/N)? ", 0
 msg_delp    db ",    ¿Eliminar (S/N)? ", 0
@@ -8521,6 +8594,9 @@ c_dstdir    resb 1
 c_wild      resb 1
 c_isdev     resb 1
 c_eof       resb 1
+c_rest      resd 1                  ; (S5) lo que queda por copiar del origen
+c_tfirst    resb 128                ; (S5) el nombre de verdad de la primera parte
+c_tpart     resb 128
 c_nodst     resb 1
 c_first     resb 1
 c_last      resb 1
