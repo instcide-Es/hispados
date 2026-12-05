@@ -1,0 +1,174 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# pruebas_travelmate.sh - (TRAVELMATE) la parte de pruebas.sh del Acer
+# TravelMate 632XV (SOLO=travelmate), que lee este archivo («.»): la
+# función parte_travelmate, con los ayudantes de pruebas.sh (ok, ko, mira,
+# sano, saca) y sus carpetas ($AQUI, $P, $G). Se puede correr sola: bash
+# castel/pruebas_travelmate.sh (hace lo mismo; con CACHE_NUCLEO=carpeta, el
+# núcleo compilado se guarda ahí).
+#
+# Su hardware: dos USB OHCI ALi M5237 (sin USB 2.0), el sonido ALi M5451,
+# el CardBus O2Micro OZ6933 y la RTL8139. QEMU tiene la OHCI (pci-ohci, la
+# «Apple USB Controller» 106B:003F, la de VirtualBox) pero no el M5451 ni un
+# puente CardBus, así que esos se prueban en el anfitrión con el aparato
+# imitado:
+#   1. OHCI (ohci.cas), sin teclado ni ratón PS/2: el teclado USB (el
+#      español: ñ, \ y @) y una memoria USB (leer, escribir, «escribe», y
+#      fsck.fat la da por sana);
+#   2. OHCI: detrás de un concentrador (teclado, ratón y memoria), y la
+#      tableta de QEMU (usb-tablet);
+#   3. OHCI en caliente: una memoria que se enchufa (W:) y se lee, y se
+#      quita; un teclado que se enchufa y teclea;
+#   4. un EHCI con sus compañeras OHCI (como los de NVIDIA, SiS y AMD): el
+#      teclado de USB 1.1, cedido a la OHCI; la memoria, por el EHCI;
+#   5. OHCI con «usbasinc» (usbalm.cas recibe a granel sin esperar: el
+#      camino de la red por el móvil): copiar y comparar;
+#   6. el traspaso desde la BIOS: con «usbprueba=smm», como si la BIOS la
+#      tuviera por SMM y no la soltara (QEMU no imita la SMM): se le quita y
+#      el teclado va; con «usbprueba=paro», parada justo después de ponerla
+#      en marcha: se pone en marcha otra vez y el teclado va;
+#   7. el informe de dispositivos (DISPOSIT.BIN): la OHCI, «[OK]» con ohci.cas;
+#   8. el sonido ALi M5451 (sonido/ali5451.c) en el anfitrión
+#      (sonido/prueba_ali.c, con ASan);
+#   9. el CardBus (cardbus.cas): con «cardbusprueba», un O2Micro OZ6933 de
+#      mentira (pci.cas: dos zócalos en 00:1E, los registros en la RAM) con
+#      una Atheros AR5416 CardBus (168C:0023) en el zócalo 0: los buses, las
+#      ventanas, la corriente a 3,3 V, el reinicio soltado y la zona de la
+#      tarjeta dentro de la ventana; el zócalo 1, vacío; en el informe de
+#      dispositivos, el puente con cardbus.cas y la tarjeta en su bus; y con
+#      «sincardbus», ni se toca.
+parte_travelmate() {
+echo "== Hispa-Pentium: el Acer TravelMate 632XV (OHCI, ALi M5451, CardBus O2Micro) =="
+local X=$P/travelmate N=$AQUI/nucleo32 S K BIN
+rm -rf $X; mkdir -p $X
+export MTOOLS_SKIP_CHECK=1
+python3 -I $AQUI/ccastel.py $N/semilla.cas -o $X/semilla.asm > $X/cc.txt 2>&1 && nice nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN \
+  || { ko "el núcleo no compila: $(tail -n 2 $X/cc.txt)"; return; }
+BIN=$X/SEMILLA.BIN
+[ -f $P/d16.img ] || $N/disco.sh $P/d16.img 16 > $X/disco16.txt 2>&1
+# ---- 1. el teclado y una memoria por la OHCI ----
+cp $P/d16.img $X/o.img
+ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" \
+  QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -drive id=mu,file=$X/o.img,format=raw,if=none -device usb-storage,bus=o.0,port=2,drive=mu" \
+  nice $N/probar.sh $BIN "" "copy textos\\largo.txt copia.txt" "echo El pingüino de la señora: ñ\\@ > a.txt" "type a.txt" escribe ":hasta 180 1 todo queda como estaba" ":pausa 1" salir disco apagar > $X/o.sal 2>&1
+tr -d '\r' < $X/o.sal > $X/o.txt; S=$X/o.txt
+mira "OHCI: la controladora (sin teclado ni ratón PS/2), tomada a la BIOS, y lo enchufado: el teclado y la memoria, a velocidad plena" \
+  "^usb: controladora OHCI 106B:003F, 3 puertos; revisión 1\.0, registros en [0-9A-F]*h, IRQ [0-9]* (sin interrupciones: se mira); la usaba la BIOS (sin SMM)" \
+  "velocidad plena, en el puerto 1 (OHCI); teclado$" "velocidad plena, en el puerto 2 (OHCI); almacenamiento$" "^usb: 1 teclado, 0 ratones, 1 memoria\.$"
+mira "OHCI: el teclado USB, el español (ñ, \\ y @)" "^X:.>echo El pingüino de la señora: ñ\\\\@ > a\.txt$" "^El pingüino de la señora: ñ\\\\@$"
+mira "OHCI: la memoria se lee y se escribe (copiar, y «escribe»: leído de vuelta igual, sin perder clusters)" "^ *1 archivo(s) copiado(s)\.$" \
+  "^escribir: leído de vuelta: 10000 octetos, 0 distintos" "^escribe: todo queda como estaba (los mismos clusters libres): cierto$" "^\[código 5\]"
+saca $X/o.img TEXTOS/LARGO.TXT $X/largo.txt; saca $X/o.img COPIA.TXT $X/copia.txt; saca $X/o.img A.TXT $X/a.txt
+if sano $X/o.img && cmp -s $X/largo.txt $X/copia.txt && [ "$(iconv -f CP437 -t UTF-8 $X/a.txt | tr -d '\r')" = 'El pingüino de la señora: ñ\@' ]; then
+  ok "OHCI: la memoria queda sana (fsck.fat), con lo copiado igual que el original y lo tecleado con sus letras"
+else ko "OHCI: la memoria no queda bien:"; sed 's/^/        /' $P/fsck.txt | head -6; fi
+# ---- 2. detrás de un concentrador, y la tableta ----
+ESCRIBE= MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes" \
+  QEMU_MAS="-device pci-ohci,id=o -device usb-hub,bus=o.0,port=1 -device usb-kbd,bus=o.0,port=1.1 -device usb-mouse,bus=o.0,port=1.2 -drive id=mu,file=$P/d16.img,format=raw,if=none,snapshot=on -device usb-storage,bus=o.0,port=1.3,drive=mu -device usb-tablet,bus=o.0,port=2" \
+  nice $N/probar.sh $BIN "" "type textos\\pirata.txt" "dir" salir apagar > $X/hub.sal 2>&1
+tr -d '\r' < $X/hub.sal > $X/hub.txt; S=$X/hub.txt
+mira "OHCI: un concentrador (se enciende y se enumera lo que cuelga: teclado, ratón y memoria) y la tableta en otro puerto" \
+  "en el puerto 1 (OHCI): concentrador de 8 puertos$" "en el puerto 1 del concentrador 0; teclado$" "en el puerto 2 del concentrador 0; ratón$" \
+  "en el puerto 3 del concentrador 0; almacenamiento$" "^usb: aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 2 (OHCI)"
+mira "OHCI: y detrás del concentrador se teclea y se lee la memoria" "^X:.>type textos.pirata.txt$" "^X:.>dir$" "^\[código 5\]"
+# ---- 3. en caliente ----
+cp $P/d16.img $X/cal.img
+DISCO=$P/d16.img MODULOS= MAQUINA=pc ARRANQUE="ordenes" \
+  QEMU_MAS="-device pci-ohci,id=o -drive id=mc,file=$X/cal.img,format=raw,if=none,snapshot=on" \
+  nice $N/probar.sh $BIN "" ":pausa 2" ":monitor device_add usb-storage,id=m1,bus=o.0,port=2,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir w:\\textos" \
+  ":monitor device_del m1" ":hasta 20 1 se desenchufa" ":pausa 1" "dir w:" ":monitor device_add usb-kbd,id=k1,bus=o.0,port=3" ":hasta 20 1 teclado" ":pausa 1" salir apagar > $X/cal.sal 2>&1
+tr -d '\r' < $X/cal.sal > $X/cal.txt; S=$X/cal.txt
+mira "OHCI en caliente: una memoria que se enchufa sale como W: y se lee; se quita y W: ya no está; un teclado que se enchufa se ve" \
+  "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "se desenchufa" "^usb: .*velocidad plena, en el puerto 3 (OHCI); teclado$"
+if grep -q "^ Directorio de W:.$" $S; then ko "OHCI en caliente: W: sigue estando después de quitar la memoria"; else ok "OHCI en caliente: tras quitarla, «dir w:» ya no la ve"; fi
+# ---- 4. un EHCI con sus compañeras OHCI ----
+cp $P/d16.img $X/comp.img
+ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" \
+  QEMU_MAS="-device ich9-usb-ehci1,id=e -device pci-ohci,id=c1,masterbus=e.0,firstport=0,num-ports=3 -device pci-ohci,id=c2,masterbus=e.0,firstport=3,num-ports=3 -device usb-kbd,bus=e.0,port=1,usb_version=1 -drive id=mu,file=$X/comp.img,format=raw,if=none -device usb-storage,bus=e.0,port=4,drive=mu" \
+  nice $N/probar.sh $BIN "" "copy textos\\largo.txt copia.txt" "echo ñ\\@ compañera > b.txt" "type b.txt" salir disco apagar > $X/comp.sal 2>&1
+tr -d '\r' < $X/comp.sal > $X/comp.txt; S=$X/comp.txt
+mira "un EHCI con dos compañeras OHCI: el teclado (USB 1.1) se cede y va por la OHCI; la memoria, por el EHCI" \
+  "^usb: controladora EHCI 8086:293A, 6 puertos (1 cedidos a las compañeras" "^usb: controladora OHCI 106B:003F, 3 puertos" "velocidad plena, en el puerto 1 (OHCI); teclado$" \
+  "velocidad alta, en el puerto 4 (EHCI); almacenamiento$" "^ñ\\\\@ compañera$" "^ *1 archivo(s) copiado(s)\.$"
+if sano $X/comp.img; then ok "y la memoria queda sana"; else ko "con el EHCI y sus compañeras OHCI la memoria no queda sana"; fi
+# ---- 5. a granel sin esperar («usbasinc») ----
+head -c 300000 /dev/urandom > $X/AZAR.BIN
+rm -f $X/mem.img; mkfs.fat -C -F 16 -n MEMORIA $X/mem.img 16384 > /dev/null; mcopy -i $X/mem.img $X/AZAR.BIN ::AZAR.BIN
+cp $P/d16.img $X/asi.img
+ESCRIBE=1 DISCO=$X/asi.img ARRANQUE="ordenes usbasinc" MODULOS= QEMU_MAS="-device pci-ohci,id=o -drive if=none,id=mm,file=$X/mem.img,format=raw -device usb-storage,bus=o.0,drive=mm" \
+  nice $N/probar.sh $BIN ":pausa 1" "copy x:\\azar.bin c:\\azar.bin" ":pausa 3" "copy c:\\azar.bin x:\\copia.bin" ":pausa 3" "dir x:" ":pausa 1" > $X/asi.sal 2>&1
+if saca $X/asi.img AZAR.BIN $X/a1.bin && cmp -s $X/a1.bin $X/AZAR.BIN && saca $X/mem.img COPIA.BIN $X/a2.bin && cmp -s $X/a2.bin $X/AZAR.BIN && sano $X/mem.img; then
+  ok "OHCI, recibir a granel sin esperar («usbasinc»): 300 K leídos y escritos, iguales, y la memoria sana"
+else ko "OHCI con «usbasinc» no va:"; grep -a -i "usb\|copia" $X/asi.sal | head -8 | sed 's/^/        /'; fi
+# ---- 6. el traspaso desde la BIOS, y una OHCI que se para ----
+for pr in smm paro; do
+  DISCO=$P/d16.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=$pr" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+    nice $N/probar.sh $BIN "" ":pausa 1" "echo tecleado tras $pr: ñ\\@" salir apagar > $X/$pr.sal 2>&1
+  tr -d '\r' < $X/$pr.sal > $X/$pr.txt; S=$X/$pr.txt
+  if [ $pr = smm ]; then
+    mira "OHCI «de la BIOS» que no la suelta (IR a 1 y OwnershipChangeRequest sin respuesta en 1 s): se le quita, y el teclado USB va" \
+      "; era de la BIOS (SMM) y no la soltaba: se le ha quitado; HcControl de la BIOS 00000[13]..h" "^tecleado tras smm: ñ\\\\@$"
+  else
+    mira "OHCI que se para sola justo después de ponerla en marcha: se pone en marcha otra vez (y se dice), y el teclado USB va" \
+      "^usb: la OHCI 0 se había parado (la primera vez: HcInterruptStatus [0-9A-F]*h, HcControl 000000C0h); puesta en marcha otra vez" "^tecleado tras paro: ñ\\\\@$"
+  fi
+done
+# ---- 7. el informe de dispositivos ----
+if python3 -I $AQUI/ccastel.py $N/udisposi.cas -o $X/udisposi.asm -I $N > /dev/null 2>&1 && nice nasm -f bin $X/udisposi.asm -o $X/DISPOSIT.BIN \
+  && python3 -I $AQUI/ccastel.py $N/uordenes.cas -o $X/uordenes.asm -I $N > /dev/null 2>&1 && nice nasm -f bin $X/uordenes.asm -o $X/ORDENES.BIN; then
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0 -netdev user,id=n0 -device rtl8139,netdev=n0" \
+    nice $N/probar.sh $BIN ":pausa 3" "disposit /informe" ":pausa 6" > $X/inf.sal 2>&1
+  tr -d '\r' < $X/inf.sal > $X/inf.txt; S=$X/inf.txt
+  mira "el informe de dispositivos: la OHCI, en marcha con ohci.cas y sus puertos; el teclado cuelga de ella" \
+    "USB 1.1 (OHCI)  \[106B:003F\]$" "^       Controlador: ohci.cas (en el núcleo)$" "^       Detalle: USB 1.1 (OHCI), 3 puertos$" "^  \[OK\] QEMU USB Keyboard  \[0627:0001\]$"
+else ko "DISPOSIT.BIN u ORDENES.BIN no compilan"; fi
+# ---- 9. el CardBus, con el puente de mentira ----
+if [ -f $X/DISPOSIT.BIN ]; then
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes cardbusprueba" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+    nice $N/probar.sh $BIN ":pausa 3" "disposit /informe" ":pausa 6" > $X/cb.sal 2>&1
+  tr -d '\r' < $X/cb.sal > $X/cb.txt; S=$X/cb.txt
+  mira "CardBus: el O2Micro OZ6933 (zócalo 0): bus 1 y las ventanas puestas aquí; la tarjeta a 3,3 V, encendida y en su bus: la Atheros AR5416 (168C:0023), con su zona en la ventana" \
+    "^cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:1E\.0; registros en [0-9A-F]*h; bus 1, ventanas [0-9A-F]*h-[0-9A-F]*FFFh y puertos [0-9A-F]*00h (puesto aquí Eh;" \
+    "estado del zócalo 30000828h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en [0-9A-F]*0000h$"
+  mira "CardBus: el zócalo 1 (la función 1 del puente), vacío, en su propio bus" "^cardbus: zócalo 1: O2Micro OZ6933 (1217:6933) en 00:1E\.1; registros en [0-9A-F]*h; bus 2, .*: vacío$"
+  mira "CardBus: el informe de dispositivos: el puente, en marcha con cardbus.cas; y la tarjeta, como un aparato PCI más" \
+    "\[1217:6933\]$" "^       Controlador: cardbus.cas (en el núcleo)$" "^       Detalle: bus 1: tarjeta CardBus 168C:0023$" "^       Detalle: zócalo vacío (bus 2)$" "\[168C:0023\]$"
+  vent=$(sed -n 's/^cardbus: zócalo 0: .*ventanas \([0-9A-F]*\)h-\([0-9A-F]*\)h .*su zona, en \([0-9A-F]*\)h$/\1 \2 \3/p' $S)
+  if [ -n "$vent" ] && python3 -I -c "import sys; b,f,z=(int(x,16) for x in sys.argv[1:]); sys.exit(0 if b <= z and z + 0x10000 <= f + 1 and z % 0x10000 == 0 and f - b + 1 == 0x400000 else 1)" $vent; then
+    ok "CardBus: la ventana de memoria mide 4 MB y la zona de 64 K de la tarjeta cae dentro, alineada ($vent)"
+  else ko "CardBus: la zona de la tarjeta no cae bien en la ventana: «$vent»"; fi
+  MODULOS= ARRANQUE="ordenes cardbusprueba sincardbus" nice $N/probar.sh $BIN ":pausa 2" salir apagar > $X/sincb.sal 2>&1
+  if ! grep -a -q "^cardbus:" $X/sincb.sal && grep -a -q "^\[código 5\]" $X/sincb.sal; then ok "CardBus: con «sincardbus» ni se toca"
+  else ko "CardBus: con «sincardbus» se toca algo"; fi
+fi
+if ! grep -a -q "excepción\|\*\*\*" $X/*.sal; then ok "OHCI: ni una excepción del núcleo en todas las arrancadas"
+else ko "hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/*.sal | head -3)"; fi
+# ---- 8. el sonido ALi M5451, en el anfitrión ----
+K=$X/son; mkdir -p $K
+if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wno-unused-function -DSONIDO_ANFITRION \
+     -I$N/sonido/anfitrion -I$N/sonido $N/sonido/prueba_ali.c $N/sonido/ali5451.c -o $K/prueba > $K/cc.txt 2>&1; then
+  $K/prueba > $K/sal.txt 2>&1
+  grep -E "^  (OK|FAIL)" $K/sal.txt | while read -r r; do echo "  ${r}" ; done > $K/lineas.txt
+  local b m
+  b=$(grep -c "^  OK" $K/sal.txt); m=$(grep -c "^  FAIL" $K/sal.txt)
+  if [ "$m" = 0 ] && [ "$b" -ge 20 ]; then ok "ALi M5451 (ali5451.c, el aparato imitado en el anfitrión, con ASan): $b comprobaciones bien (reinicio, códec, la voz en bucle, por dónde va, un códec mudo)"
+  else ko "ALi M5451 en el anfitrión: $m mal:"; grep "FAIL\|ERROR\|runtime" $K/sal.txt | head -8 | sed 's/^/        /'; fi
+else ko "prueba_ali.c no compila: $(head -n 3 $K/cc.txt)"; fi
+if bash $N/sonido/hacer.sh $K/son > $K/hacer.txt 2>&1 && [ -s $K/son/SONIDO.BIN ]; then ok "SONIDO.BIN se hace con ali5451.c dentro"
+else ko "sonido/hacer.sh falla: $(tail -n 2 $K/hacer.txt)"; fi
+}
+
+# sola: bash castel/pruebas_travelmate.sh
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -u
+  AQUI=$(dirname "$(readlink -f "$0")")
+  P=${PRUEBAS_DIR:-$(mktemp -d)}; G=${CAPTURAS:-$P/capturas}; mkdir -p $G
+  nok=0; fail=0
+  ok() { echo "  OK   $1"; nok=$((nok + 1)); }
+  ko() { echo "  FAIL $1"; fail=$((fail + 1)); }
+  mira() { local que=$1 l; shift; for l in "$@"; do if ! grep -a -q -- "$l" $S; then ko "$que: falta «$l»"; return; fi; done; ok "$que"; }
+  sano() { fsck.fat -n $1 > $P/fsck.txt 2>&1; }
+  saca() { rm -f $3; mcopy -n -i $1 "::$2" $3 > /dev/null 2>&1; }
+  parte_travelmate
+  echo "== El TravelMate: $nok bien, $fail mal (en $P) =="
+  [ $fail = 0 ]
+fi

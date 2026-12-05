@@ -133,6 +133,13 @@ G
   entrada "Arrancar Hispa-Pentium 0.8 sin instalar (desde el CD)" ESCRIT8.BIN "escritorio unidad=M" "$MODULOS"
   entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   entrada "Sin instalar, a la medida de la pantalla" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" auto
+  # (TRAVELMATE) con MODO_FIJO=1024x768 (un CD de pruebas para un equipo cuya
+  # pantalla no dice su medida por la BIOS: los portátiles con la del panel
+  # sin EDID), una entrada más a esa medida (32, 24 o 16 bits; si no la da la
+  # BIOS, la que haya)
+  if [ -n "${MODO_FIJO:-}" ]; then
+    entrada "Sin instalar, a ${MODO_FIJO/x/ x } (la pantalla de este portatil)" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" "${MODO_FIJO}x32;${MODO_FIJO}x24;${MODO_FIJO}x16;auto"
+  fi
   entrada "Sin instalar, sin USB, discos, red ni ACPI (por si no arranca)" ESCRIT8.BIN "escritorio unidad=M sindisco sinusb sinred sinacpi" "$MODULOS"
   entrada "El interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes unidad=M" "$MODULOS"
   cat <<'G'

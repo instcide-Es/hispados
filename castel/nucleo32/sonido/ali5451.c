@@ -298,6 +298,12 @@ int ali5451_buscar(struct tarjeta *t)
 	 * PCM a 0 dB (el volumen, en la mezcla); EAPD como en ac97.c */
 	escribe_codec(0x00, 0);
 	h_dormir(2);
+	for (i = 0; i < 50; i++) {		/* (tras el reinicio, otra vez listo) */
+		c = lee_codec(0x26);
+		if (c != 0xFFFF && (c & 0xF) == 0xF)
+			break;
+		h_dormir_us(5000);
+	}
 	cid = (u32)lee_codec(0x7C) << 16 | lee_codec(0x7E);
 	escribe_codec(0x02, 0);
 	escribe_codec(0x04, 0);

@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -341,6 +341,33 @@ módulo Dispositivos
         variable c, k, sub: nat32
         c := uno.clase >> 8
         sub := uno.clase >> 16
+        ; (TRAVELMATE) los puentes CardBus (clase 06 07): cardbus.cas
+        si c = 0x0607 entonces
+            k := 0
+            mientras k < Cardbus.cuántos y zócalos[k].pci <> a hacer k := k + 1 fin
+            si k >= Cardbus.cuántos entonces
+                si pedido("sincardbus") entonces
+                    lleva(EST_APAGADO, "cardbus.cas")
+                    Textos32.copiar(uno.detalle, "«sincardbus» en la línea del cargador")
+                sino
+                    lleva(EST_ERROR, "cardbus.cas")
+                    Textos32.copiar(uno.detalle, "el puente no se ha dejado preparar")
+                fin
+                devolver
+            fin
+            lleva(EST_FUNCIONA, "cardbus.cas")
+            dd[0] := zócalos[k].bus
+            dd[1] := zócalos[k].tarjeta yb 0xFFFF
+            dd[2] := zócalos[k].tarjeta >> 16
+            según zócalos[k].qué
+                caso 0: formatear(uno.detalle, 80, "zócalo vacío (bus %u)", dd)
+                caso 1: formatear(uno.detalle, 80, "bus %u: tarjeta CardBus %04X:%04X", dd)
+                caso 2: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: aún no se lleva")
+                caso 4: formatear(uno.detalle, 80, "bus %u: la tarjeta CardBus no contesta", dd)
+                si no: Textos32.copiar(uno.detalle, "hay algo que no se sabe qué es")
+            fin
+            devolver
+        fin
         ; los puentes (al procesador, ISA/LPC, PCI): los lleva el propio bus
         si sub = 0x06 entonces
             lleva(EST_FUNCIONA, "pci.cas")

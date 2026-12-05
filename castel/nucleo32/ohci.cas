@@ -150,6 +150,11 @@ módulo Ohci
     público variable traspaso: arreglo [MAX_OHCI] de nat32
     público variable rearranques, rearranques_dichos, rearranque_avisos, rearranque_control: arreglo [MAX_OHCI] de nat32
     variable paradas: arreglo [MAX_OHCI] de bool
+    ; (pruebas) «usbprueba=smm»: como si la BIOS (SMM) la tuviera y no la
+    ; soltara (IR a 1: QEMU no imita la SMM), para el camino de quitársela;
+    ; «usbprueba=paro»: se suspende justo después de ponerla en marcha, como
+    ; si se hubiera parado sola (vigila la pone en marcha otra vez)
+    público variable prueba_smm, prueba_paro: bool
     ; cómo estaba todo la última vez que una petición no ha salido
     público variable diag_hay: bool
     público variable diag_cc, diag_control, diag_avisos, diag_tr1, diag_tr2, diag_puerto, diag_cabeza: nat32
@@ -220,6 +225,7 @@ módulo Ohci
         ohcis[c].reg := v
         revisión[c] := lee(c, REVISIÓN)
         si revisión[c] = 0xFFFFFFFF entonces devolver NINGUNA fin
+        si prueba_smm entonces pon(c, CONTROL, lee(c, CONTROL) ob C_IR) fin
         ctl := lee(c, CONTROL)
         control_bios[c] := ctl
         hce_bios[c] := 0
@@ -230,7 +236,9 @@ módulo Ohci
         paradas[c] := falso
         si ctl yb C_IR <> 0 entonces
             ; es de la BIOS (SMM): se le pide, y se espera a que la suelte
-            pon(c, AVISOS_SÍ, 0x40000000)       ; (OC: que salte su SMI)
+            ; (OC, y MIE por si la BIOS no lo tenía: que salte su SMI; en
+            ; cuanto la suelte, todo apagado)
+            pon(c, AVISOS_SÍ, 0xC0000000)
             pon(c, ÓRDENES, O_OCR)
             i := 0
             mientras lee(c, CONTROL) yb C_IR <> 0 y i < 100 hacer
@@ -254,9 +262,17 @@ módulo Ohci
         fin
         pon(c, AVISOS_NO, 0xFFFFFFFF)
         pon(c, AVISOS, 0x4000007F)
-        ; el intervalo de la trama: el que haya ajustado la BIOS, si es razonable
-        ohcis[c].fi := lee(c, INTERVALO) yb 0x3FFF
-        si ohcis[c].fi < 11000 o ohcis[c].fi > 13000 entonces ohcis[c].fi := 11999 fin
+        ; el intervalo de la trama: el que haya ajustado la BIOS, si es
+        ; razonable; pero solo si está en marcha («operativa»): la ALi/ULi
+        ; M5237 (la del TravelMate) cuelga el equipo entero si se lee
+        ; HcFmInterval en el estado de reinicio (lo sabe Linux:
+        ; pci-quirks.c). A ella no se le lee nunca fuera de lo de la norma
+        ; (tras el HCR, suspendida, para escribirlo)
+        ohcis[c].fi := 11999
+        si lee(c, CONTROL) yb C_ESTADO = C_OPERATIVA y pci_leer(pci, 0) <> 0x523710B9 entonces
+            ohcis[c].fi := lee(c, INTERVALO) yb 0x3FFF
+            si ohcis[c].fi < 11000 o ohcis[c].fi > 13000 entonces ohcis[c].fi := 11999 fin
+        fin
         ; reinicio del bus: 50 ms (lo ven los aparatos)
         pon(c, CONTROL, 0)
         espera_ms(50)
@@ -301,6 +317,7 @@ módulo Ohci
             espera_ms(espera)
         fin
         ohcis[c].hay := cierto
+        si prueba_paro entonces pon(c, CONTROL, 0xC0) fin
         cuántas := cuántas + 1
         devolver c
     fin
@@ -413,11 +430,16 @@ módulo Ohci
     ; -------------------------------------------------------------------------
     ;  Las transferencias
     ; -------------------------------------------------------------------------
-    ; lo primero del ED: a quién (dirección, extremo, velocidad, paquete)
+    ; lo primero del ED: a quién (dirección, extremo, velocidad, paquete) y
+    ; hacia dónde: en el extremo 0 (control) lo dice cada TD (D = 00); en
+    ; los demás, el propio ED (01 sale, 10 entra), como hace Linux
     función info_ed(ref a: Aparato, extremo: nat32, paquete: nat32): nat32
         variable v: nat32
         v := (a.dir yb 0x7F) ob ((extremo yb 0x0F) << 7) ob ((paquete yb 0x7FF) << 16)
         si a.velocidad = V_BAJA entonces v := v ob 0x2000 fin
+        si extremo yb 0x0F <> 0 entonces
+            si extremo yb 0x80 <> 0 entonces v := v ob 0x1000 sino v := v ob 0x0800 fin
+        fin
         devolver v
     fin
 
@@ -553,6 +575,7 @@ módulo Ohci
                 k := queda
             sino
                 k := k - (k mod e.paquete)
+                si k = 0 entonces k := queda fin       ; (no pasa: k pasa de 4 K y el paquete no llega a 1 K)
             fin
             pon_td(t, qué, T_ACARREO, dir, k, cierto, ohcis[c].mem + D_COLA_GRANEL)
             ed[2] := (ed[2] yb nob 2) ob ((e.alterna yb 1) << 1)
@@ -712,6 +735,7 @@ módulo Ohci
             dir := datos + (n - queda)
             k := 0x2000 - (dir yb 0xFFF)
             si k >= queda entonces k := queda sino k := k - (k mod p) fin
+            si k = 0 entonces k := queda fin
             ohcis[c].aini[i] := dir
             ohcis[c].alargo[i] := k
             queda := queda - k

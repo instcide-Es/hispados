@@ -1,0 +1,456 @@
+; =============================================================================
+;  cardbus.cas - (TRAVELMATE) los puentes CardBus (las ranuras PC Card de
+;  los portátiles de 1997 a 2007: clase 0607h del PCI) del núcleo de
+;  Hispa-Pentium. Lo que hace falta para que una tarjeta CardBus de 32 bits
+;  (la Wi-Fi Netgear WN511B, Atheros AR5416, del Acer TravelMate 632XV, con
+;  su O2Micro OZ6933, 1217:6933) sea un aparato PCI más, detrás del puente:
+;  la busca y la monta luego su controlador (WIFI.BIN), como si estuviera
+;  en la placa.
+;
+;  En cada función del puente (una por zócalo), al arrancar:
+;   1. la orden PCI (puertos, memoria y bus master) y su BAR0 (los
+;      registros del zócalo, 4 K: si la BIOS no la puso, un hueco libre);
+;   2. los números de bus (18h: primario, el de la tarjeta y el
+;      subordinado), si la BIOS no los puso: uno nuevo, detrás del último;
+;   3. las ventanas: una de memoria de 4 MB (1Ch/20h) y una de puertos de
+;      256 (2Ch/30h), si la BIOS no las puso; la segunda de cada, cerrada
+;      (la base por encima del límite);
+;   4. el control del puente (3Eh): las interrupciones por PCI (bit 7 a 0),
+;      sin «prefetch» en las ventanas y con el reinicio de la tarjeta (bit
+;      6) puesto hasta que tenga corriente;
+;   5. (O2Micro) sin lectura adelantada ni escritura en ráfaga (94h y D4h,
+;      bits 1 y 3): en los OZ6933 y los de antes dan problemas con algunas
+;      tarjetas y chipsets (lo que dice O2Micro y hace Linux);
+;   6. el zócalo (los registros de la BAR0: 00h sucesos, 04h máscara, 08h
+;      estado, 0Ch forzar, 10h control): sin interrupciones (todo se mira);
+;      si hay tarjeta (CD1 y CD2 a 0) y es CardBus (bit 5), corriente a lo
+;      que diga (3,3 V, bit 11; 5 V, bit 10; si no dice nada, que lo vuelva
+;      a mirar: CVSTEST), se espera al ciclo de corriente (bit 3), se suelta
+;      el reinicio y, al rato, se recorre su bus: cada función de la
+;      tarjeta recibe sus zonas (dentro de las ventanas), la orden, la línea
+;      de su IRQ (la del puente) y el tamaño de la línea de caché.
+;  Las tarjetas de 16 bits (las PC Card de antes: una CF con su adaptador,
+;  la NE2000) se reconocen y se dicen, pero no se encienden: en
+;  Hispa-Pentium aún no se llevan (en Hispa-DOS, sí: HSPPCM).
+;  Sin «en caliente»: lo que esté puesto al arrancar.
+;  Escrito con la norma PC Card (el puente CardBus, «Yenta») y lo que se
+;  sabe de cada puente por el controlador libre de Linux (yenta_socket,
+;  o2micro.h: GPL-2.0), estudiado, no copiado. Lo mismo hace HSPPCM en
+;  Hispa-DOS (lib/pcic_cbini.inc, rama pcmcia-cardbus) para las de 16 bits.
+;  Con «sincardbus» en la línea del cargador no se toca nada.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Cardbus
+
+    importar Pci, Paginas, Marcos, Tareas, Registro, Multiboot, Textos32, Mem32
+
+    público constante MAX_ZÓCALOS = 4
+    constante VENTANA_MEM = 0x400000            ; 4 MB
+    constante VENTANA_PUERTOS = 0x100
+
+    ; ---- los registros del zócalo ----
+    constante Z_SUCESOS = 0x00
+    constante Z_MÁSCARA = 0x04
+    constante Z_ESTADO = 0x08
+    constante Z_FORZAR = 0x0C
+    constante Z_CONTROL = 0x10
+    ; el estado
+    constante E_CD = 0x06                       ; CD1 y CD2: a 1, no hay tarjeta (o no del todo)
+    constante E_CICLO = 0x08                    ; la corriente, puesta y estable
+    constante E_16 = 0x10                       ; tarjeta de 16 bits
+    constante E_CB = 0x20                       ; tarjeta CardBus
+    constante E_NO_TARJETA = 0x80
+    constante E_VCC_MAL = 0x200
+    constante E_5V = 0x400
+    constante E_3V = 0x800
+
+    público tipo Zócalo = estructura
+        pci: nat32                              ; la función del puente
+        física: nat32                           ; sus registros (BAR0)
+        reg: nat32                              ; y a la vista
+        bus: nat32                              ; el de la tarjeta
+        mem, mem_fin: nat32                     ; la ventana de memoria
+        puertos, puertos_fin: nat32             ; la de puertos
+        estado: nat32                           ; el estado del zócalo al mirarlo
+        voltios: nat32                          ; 33 o 50 (0: sin corriente)
+        qué: nat32                              ; 0 vacío, 1 CardBus, 2 de 16 bits, 3 no se sabe, 4 CardBus que no contesta
+        funciones: nat32                        ; las de la tarjeta que se han montado
+        tarjeta: nat32                          ; su identificador (fabricante y aparato)
+        clase: nat32
+        zona: nat32                             ; su primera zona de memoria
+        bios_buses, bios_mem, bios_ctl: nat32   ; lo que había puesto la BIOS (18h, 1Ch y 3Ch)
+        puesto: nat32                           ; lo que se ha puesto aquí: 1 la BAR0, 2 los buses, 4 la memoria, 8 los puertos
+    fin
+
+    público variable zócalos: arreglo [MAX_ZÓCALOS] de Zócalo
+    público variable cuántos: nat32
+
+    función lee(z: nat32, d: nat32): nat32
+        variable r: puntero a nat32
+        r := puntero(zócalos[z].reg + d)
+        devolver valor(r)
+    fin
+
+    función pon(z: nat32, d: nat32, v: nat32)
+        variable r: puntero a nat32
+        r := puntero(zócalos[z].reg + d)
+        valor(r) := v
+    fin
+
+    función espera_ms(ms: nat32)
+        dormir((ms + 9) div 10 + 1)
+    fin
+
+    ; ¿está libre la zona de puertos [b, b + t) (ninguna zona de puertos ni
+    ; ventana de puertos de otro aparato la pisa)?
+    función puertos_libres(b: nat32, t: nat32): bool
+        variable a, cab, k, v, base, fin_: nat32
+        a := pci_busca(0, 0, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            cab := pci_leer8(a, 0x0E) yb 0x7F
+            si cab = 0 entonces
+                para k desde 0 hasta 5 hacer
+                    v := pci_leer(a, PCI_BAR0 + k * 4)
+                    si v yb 1 <> 0 y (v yb 0xFFFC) <> 0 entonces
+                        base := v yb 0xFFFC
+                        ; (lo que mide no se sabe sin tocarla: se cuentan 256)
+                        si b < base + 0x100 y base < b + t entonces devolver falso fin
+                    fin
+                fin
+            sino si cab = 1 entonces
+                v := pci_leer(a, 0x1C)
+                base := (v yb 0xF0) << 8
+                fin_ := ((v yb 0xF000) ob 0xFFF) + 1
+                si fin_ > base y b < fin_ y base < b + t entonces devolver falso fin
+            sino si cab = 2 entonces
+                para k desde 0 hasta 1 hacer
+                    base := pci_leer(a, 0x2C + k * 8) yb 0xFFFC
+                    fin_ := (pci_leer(a, 0x30 + k * 8) yb 0xFFFC) + 4
+                    si fin_ > base y base <> 0 y b < fin_ y base < b + t entonces devolver falso fin
+                fin
+            fin
+            a := pci_busca(0, 0, a)
+        fin
+        devolver cierto
+    fin
+
+    ; una zona de puertos libre de t (de arriba abajo, desde FF00h; lo de
+    ; debajo de 1000h es de la placa), o 0
+    función busca_puertos(t: nat32): nat32
+        variable b: nat32
+        b := 0x10000 - t
+        mientras b >= 0x1000 hacer
+            si puertos_libres(b, t) entonces devolver b fin
+            b := b - t
+        fin
+        devolver 0
+    fin
+
+    ; da zonas a la función f de la tarjeta (en el bus del zócalo z), dentro
+    ; de sus ventanas: cada registro base se mide (con la función apagada) y
+    ; se pone en lo siguiente libre de su ventana, alineado a lo que mide
+    función monta_función(z: nat32, f: nat32): bool
+        variable a, k, v, t, m, sig_mem, sig_io, irq: nat32
+        a := (zócalos[z].bus << 16) ob (f << 8)
+        pci_escribir16(a, PCI_ORDEN, 0)
+        sig_mem := zócalos[z].mem
+        sig_io := zócalos[z].puertos
+        k := 0
+        mientras k < 6 hacer
+            pci_escribir(a, PCI_BAR0 + k * 4, 0xFFFFFFFF)
+            m := pci_leer(a, PCI_BAR0 + k * 4)
+            si m <> 0 y m <> 0xFFFFFFFF entonces
+                si m yb 1 <> 0 entonces
+                    t := ((nob (m yb 0xFFFFFFFC)) + 1) yb 0xFFFF
+                    si t = 0 entonces t := 4 fin
+                    v := (sig_io + t - 1) yb (0 - t)
+                    si sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
+                        pci_escribir(a, PCI_BAR0 + k * 4, v)
+                        sig_io := v + t
+                    sino
+                        pci_escribir(a, PCI_BAR0 + k * 4, 0)
+                    fin
+                sino
+                    t := (nob (m yb 0xFFFFFFF0)) + 1
+                    v := (sig_mem + t - 1) yb (0 - t)
+                    si t <> 0 y v >= sig_mem y v + t <= zócalos[z].mem_fin entonces
+                        pci_escribir(a, PCI_BAR0 + k * 4, v)
+                        si zócalos[z].zona = 0 entonces zócalos[z].zona := v fin
+                        sig_mem := v + t
+                    sino
+                        pci_escribir(a, PCI_BAR0 + k * 4, 0)
+                        apunta2("cardbus: la zona %u de la tarjeta (%u octetos) no cabe en la ventana\n", k, t)
+                    fin
+                    si (m yb 6) = 4 y k < 5 entonces
+                        k := k + 1
+                        pci_escribir(a, PCI_BAR0 + k * 4, 0)
+                    fin
+                fin
+            sino
+                pci_escribir(a, PCI_BAR0 + k * 4, 0)
+            fin
+            k := k + 1
+        fin
+        ; su IRQ: la del puente (la INTA de la tarjeta sale por la del puente)
+        irq := pci_leer8(zócalos[z].pci, PCI_IRQ)
+        pci_escribir8(a, PCI_IRQ, irq)
+        pci_escribir8(a, 0x0C, 8)               ; la línea de caché: 32 octetos
+        pci_escribir8(a, 0x0D, 0x40)            ; el tiempo en el bus
+        pci_escribir16(a, PCI_ORDEN, 0x07)      ; puertos, memoria y bus master
+        devolver cierto
+    fin
+
+    ; enciende la tarjeta CardBus del zócalo z y recorre su bus
+    función enciende(z: nat32)
+        variable e, v, i, f, a, id, ctl: nat32
+        e := zócalos[z].estado
+        ; ¿qué tensión? Si no lo dice, que lo vuelva a mirar
+        si e yb (E_3V ob E_5V) = 0 entonces
+            pon(z, Z_FORZAR, 0x4000)
+            espera_ms(100)
+            e := lee(z, Z_ESTADO)
+            zócalos[z].estado := e
+        fin
+        si e yb E_3V <> 0 entonces
+            v := 0x30
+            zócalos[z].voltios := 33
+        sino si e yb E_5V <> 0 entonces
+            v := 0x20
+            zócalos[z].voltios := 50
+        sino
+            zócalos[z].qué := 3
+            devolver
+        fin
+        ; con el reinicio puesto, la corriente (Vpp, nada)
+        ctl := pci_leer16(zócalos[z].pci, 0x3E)
+        pci_escribir16(zócalos[z].pci, 0x3E, ctl ob 0x40)
+        pon(z, Z_CONTROL, v)
+        i := 0
+        mientras lee(z, Z_ESTADO) yb E_CICLO = 0 y i < 50 hacer
+            espera_ms(10)
+            i := i + 1
+        fin
+        espera_ms(100)                          ; (que la tensión se asiente)
+        si lee(z, Z_ESTADO) yb E_CICLO = 0 entonces apunta2("cardbus: zócalo %u: la corriente no acaba de ponerse (estado del zócalo %08Xh); se sigue\n", z, lee(z, Z_ESTADO)) fin
+        ; el reinicio, fuera; y tiempo para que la tarjeta despierte
+        pci_escribir16(zócalos[z].pci, 0x3E, ctl yb nob 0x40)
+        espera_ms(200)
+        ; su bus: hasta un segundo a que conteste la función 0
+        i := 0
+        a := zócalos[z].bus << 16
+        id := pci_leer(a, 0)
+        mientras (id = 0xFFFFFFFF o id = 0) y i < 10 hacer
+            espera_ms(100)
+            id := pci_leer(a, 0)
+            i := i + 1
+        fin
+        si id = 0xFFFFFFFF o id = 0 entonces
+            zócalos[z].qué := 4
+            devolver
+        fin
+        zócalos[z].tarjeta := id
+        zócalos[z].clase := pci_leer(a, PCI_CLASE) >> 8
+        para f desde 0 hasta 7 hacer
+            a := (zócalos[z].bus << 16) ob (f << 8)
+            id := pci_leer(a, 0)
+            si id <> 0xFFFFFFFF y id <> 0 entonces
+                si monta_función(z, f) entonces zócalos[z].funciones := zócalos[z].funciones + 1 fin
+            fin
+            si f = 0 y pci_leer8(a, 0x0E) yb 0x80 = 0 entonces romper fin
+        fin
+    fin
+
+    ; prepara la función a de un puente CardBus (los pasos 1 a 5)
+    función prepara_puente(z: nat32, a: nat32, ref siguiente_bus: nat32): bool
+        variable v, b, prim, sec, sub, m, p: nat32
+        zócalos[z].pci := a
+        zócalos[z].puesto := 0
+        zócalos[z].bios_buses := pci_leer(a, 0x18)
+        zócalos[z].bios_mem := pci_leer(a, 0x1C)
+        zócalos[z].bios_ctl := pci_leer(a, 0x3C)
+        pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) ob 0x07)
+        ; 1. la BAR0
+        v := pci_leer(a, PCI_BAR0)
+        si v yb 0xFFFFF000 = 0 entonces zócalos[z].puesto := zócalos[z].puesto ob 1 fin
+        b := pci_memoria(a, 0)
+        si b = 0 entonces
+            apunta1("cardbus: el puente %06Xh no tiene sitio para sus registros (BAR0)\n", a)
+            devolver falso
+        fin
+        zócalos[z].física := b
+        zócalos[z].reg := mapear_aparato(b, 0x1000)
+        si zócalos[z].reg = 0 entonces devolver falso fin
+        pci_escribir8(a, 0x0C, 8)
+        pci_escribir8(a, 0x0D, 0xA8)
+        ; 2. los buses
+        prim := (a >> 16) yb 0xFF
+        sec := (zócalos[z].bios_buses >> 8) yb 0xFF
+        sub := (zócalos[z].bios_buses >> 16) yb 0xFF
+        si sec = 0 o sec <= prim o sub < sec entonces
+            sec := siguiente_bus
+            sub := sec
+            zócalos[z].puesto := zócalos[z].puesto ob 2
+        fin
+        si sub + 1 > siguiente_bus entonces siguiente_bus := sub + 1 fin
+        pci_escribir(a, 0x18, (0xB0 << 24) ob (sub << 16) ob (sec << 8) ob prim)
+        zócalos[z].bus := sec
+        ; 3. las ventanas
+        m := pci_leer(a, 0x1C) yb 0xFFFFF000
+        v := pci_leer(a, 0x20) ob 0xFFF
+        si m = 0 o v <= m entonces
+            m := pci_hueco(VENTANA_MEM)
+            si m = 0 entonces
+                apunta0("cardbus: no hay hueco en la memoria para la ventana del puente\n")
+            sino
+                pci_escribir(a, 0x1C, m)
+                pci_escribir(a, 0x20, m + VENTANA_MEM - 0x1000)
+                zócalos[z].puesto := zócalos[z].puesto ob 4
+            fin
+            pci_escribir(a, 0x24, 0xFFFFF000)   ; (la segunda, cerrada)
+            pci_escribir(a, 0x28, 0)
+        fin
+        zócalos[z].mem := pci_leer(a, 0x1C) yb 0xFFFFF000
+        zócalos[z].mem_fin := (pci_leer(a, 0x20) ob 0xFFF) + 1
+        si zócalos[z].mem_fin <= zócalos[z].mem entonces
+            zócalos[z].mem := 0
+            zócalos[z].mem_fin := 0
+        fin
+        p := pci_leer(a, 0x2C) yb 0xFFFC
+        v := pci_leer(a, 0x30) yb 0xFFFC
+        si p = 0 o v < p entonces
+            p := busca_puertos(VENTANA_PUERTOS)
+            si p <> 0 entonces
+                pci_escribir(a, 0x2C, p)
+                pci_escribir(a, 0x30, p + VENTANA_PUERTOS - 4)
+                zócalos[z].puesto := zócalos[z].puesto ob 8
+            fin
+            pci_escribir(a, 0x34, 0xFFFC)       ; (la segunda, cerrada)
+            pci_escribir(a, 0x38, 0)
+        fin
+        zócalos[z].puertos := pci_leer(a, 0x2C) yb 0xFFFC
+        zócalos[z].puertos_fin := (pci_leer(a, 0x30) yb 0xFFFC) + 4
+        si zócalos[z].puertos_fin <= zócalos[z].puertos entonces
+            zócalos[z].puertos := 0
+            zócalos[z].puertos_fin := 0
+        fin
+        ; 4. el control del puente: interrupciones por PCI, sin prefetch, con
+        ; el reinicio de la tarjeta
+        v := pci_leer16(a, 0x3E)
+        pci_escribir16(a, 0x3E, (v yb nob (0x80 ob 0x300)) ob 0x40)
+        ; 5. O2Micro: sin lectura adelantada ni escritura en ráfaga
+        si (pci_leer(a, 0) yb 0xFFFF) = 0x1217 y ((a >> 8) yb 7) = 0 entonces
+            pci_escribir8(a, 0x94, pci_leer8(a, 0x94) yb nob 0x0A)
+            pci_escribir8(a, 0xD4, pci_leer8(a, 0xD4) yb nob 0x0A)
+        fin
+        ; el zócalo: sin interrupciones, los sucesos borrados
+        pon(z, Z_MÁSCARA, 0)
+        pon(z, Z_SUCESOS, 0x0F)
+        devolver cierto
+    fin
+
+    ; busca los puentes CardBus, los prepara y enciende las tarjetas de 32
+    ; bits que haya (y lo dice en el registro)
+    público función prepara()
+        variable a, z, siguiente, e: nat32
+        si buscar(línea_del_cargador(), "sincardbus") <> nulo entonces devolver fin
+        si buscar(línea_del_cargador(), "cardbusprueba") <> nulo y no sim_cb entonces sim_prepara(reservar_marco(), reservar_marco()) fin
+        si pci_busca(0x060700, 0xFFFF00, NO_HAY_PCI) = NO_HAY_PCI entonces devolver fin
+        siguiente := pci_último_bus() + 1
+        a := pci_busca(0x060700, 0xFFFF00, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI y cuántos < MAX_ZÓCALOS hacer
+            z := cuántos
+            llenar(puntero(nat32(dirección(zócalos[z]))), tamaño(Zócalo), 0)
+            si prepara_puente(z, a, siguiente) entonces
+                cuántos := cuántos + 1
+                e := lee(z, Z_ESTADO)
+                zócalos[z].estado := e
+                si e yb E_CD <> 0 o e yb E_NO_TARJETA <> 0 entonces
+                    zócalos[z].qué := 0
+                    pon(z, Z_CONTROL, 0)
+                sino si e yb E_CB <> 0 entonces
+                    zócalos[z].qué := 1
+                    enciende(z)
+                sino si e yb E_16 <> 0 entonces
+                    zócalos[z].qué := 2
+                sino
+                    zócalos[z].qué := 3
+                fin
+                pon(z, Z_SUCESOS, 0x0F)
+            fin
+            a := pci_busca(0x060700, 0xFFFF00, a)
+        fin
+        enseña()
+    fin
+
+    función nombre_puente(id: nat32): puntero a byte
+        según id
+            caso 0x69331217: devolver "O2Micro OZ6933"
+            caso 0x69721217: devolver "O2Micro OZ6912"
+            caso 0x71101217: devolver "O2Micro OZ711M1"
+            caso 0x68321217: devolver "O2Micro OZ6832/6833"
+            caso 0x68361217: devolver "O2Micro OZ6836/6860"
+            caso 0x68121217: devolver "O2Micro OZ6812"
+            caso 0xAC16104C: devolver "TI PCI1250"
+            caso 0xAC1B104C: devolver "TI PCI1450"
+            caso 0xAC1C104C: devolver "TI PCI1225"
+            caso 0xAC50104C: devolver "TI PCI1410"
+            caso 0xAC51104C: devolver "TI PCI1420"
+            caso 0xAC56104C: devolver "TI PCI1510"
+            caso 0x04761180: devolver "Ricoh R5C476"
+            caso 0x04751180: devolver "Ricoh R5C475"
+            caso 0x04781180: devolver "Ricoh R5C478"
+            caso 0x14101524: devolver "ENE CB1410"
+            caso 0x11001071: devolver "Toshiba ToPIC95"
+        fin
+        devolver "puente CardBus"
+    fin
+
+    público función enseña()
+        variable z: nat32
+        variable d: arreglo [4] de nat32
+        para z desde 1 hasta cuántos hacer
+            d[0] := z - 1
+            d[1] := nat32(nombre_puente(pci_leer(zócalos[z - 1].pci, 0)))
+            d[2] := pci_leer(zócalos[z - 1].pci, 0) yb 0xFFFF
+            d[3] := pci_leer(zócalos[z - 1].pci, 0) >> 16
+            apunta("cardbus: zócalo %u: %s (%04X:%04X)", d)
+            d[0] := (zócalos[z - 1].pci >> 16) yb 0xFF
+            d[1] := (zócalos[z - 1].pci >> 11) yb 0x1F
+            d[2] := (zócalos[z - 1].pci >> 8) yb 7
+            d[3] := zócalos[z - 1].física
+            apunta(" en %02X:%02X.%u; registros en %08Xh", d)
+            d[0] := zócalos[z - 1].bus
+            d[1] := zócalos[z - 1].mem
+            d[2] := zócalos[z - 1].mem_fin - 1
+            d[3] := zócalos[z - 1].puertos
+            apunta("; bus %u, ventanas %08Xh-%08Xh y puertos %04Xh", d)
+            d[0] := zócalos[z - 1].puesto
+            d[1] := zócalos[z - 1].bios_buses
+            d[2] := zócalos[z - 1].bios_mem
+            d[3] := zócalos[z - 1].bios_ctl
+            apunta(" (puesto aquí %Xh; la BIOS: buses %08Xh, memoria %08Xh, 3Ch %08Xh)", d)
+            apunta1("; estado del zócalo %08Xh: ", zócalos[z - 1].estado)
+            según zócalos[z - 1].qué
+                caso 0: apunta0("vacío")
+                caso 1:
+                    d[0] := zócalos[z - 1].voltios div 10
+                    d[1] := zócalos[z - 1].voltios mod 10
+                    d[2] := zócalos[z - 1].tarjeta yb 0xFFFF
+                    d[3] := zócalos[z - 1].tarjeta >> 16
+                    apunta("tarjeta CardBus a %u,%u V: %04X:%04X", d)
+                    d[0] := zócalos[z - 1].clase
+                    d[1] := zócalos[z - 1].funciones
+                    d[2] := zócalos[z - 1].zona
+                    apunta(", clase %06Xh, %u funciones; su zona, en %08Xh", d)
+                caso 2: apunta0("tarjeta de 16 bits (PC Card): aún no se lleva en Hispa-Pentium (no se enciende)")
+                caso 4:
+                    d[0] := zócalos[z - 1].voltios div 10
+                    d[1] := zócalos[z - 1].voltios mod 10
+                    apunta("tarjeta CardBus a %u,%u V que no contesta en su bus", d)
+                si no: apunta0("hay algo, pero no se sabe qué (ni CardBus ni de 16 bits, o sin tensión que valga): no se enciende")
+            fin
+            apunta0("\n")
+        fin
+    fin
+
+fin Cardbus.

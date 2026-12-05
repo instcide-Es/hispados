@@ -70,7 +70,8 @@ módulo Usb
     ; primera), la de ECM aunque la primera sea de una clase que se atiende
     público variable sin_red_usb: bool
     público variable prefiere_ecm: bool
-    público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro)
+    público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
+    público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
 
@@ -815,6 +816,8 @@ módulo Usb
             a := pci_busca(0x0C0320, 0xFFFFFF, a)
         fin
         Uhci.prueba_paro := prueba_paro_uhci
+        Ohci.prueba_paro := prueba_paro_uhci
+        Ohci.prueba_smm := prueba_smm_ohci
         a := pci_busca(0x0C0300, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
             si Uhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
