@@ -233,7 +233,6 @@ pkt_vec     db 0
 irq_vec     db 0
 pic_was     db 0                    ; 1: el IRQ estaba enmascarado al cargar
 e_io        db 0                    ; e1000: por los puertos (IOADDR/IODATA)
-e1_parada   db 0                    ; (auditoría 02/12/2026) en V86 sin «irreal»: no se tocan sus registros
 iob         dw 0                    ; puertos de la tarjeta
 mmio        dd 0                    ; e1000: registros en memoria
 pci_bdf     dw 0
@@ -268,6 +267,13 @@ ne_8        db 0                    ; NE2000: 1 = transferencias de 8 bits
 ne_ran      db 0                    ; PCMCIA: la ranura (0, 1)
 info_end:
 INFO_LEN    equ info_end - info
+; Lo de DA03h es interfaz: CONFIGURACIÓN (programas/config.asm, RC_MACOFF)
+; lee la MAC en +18. Lo nuevo va DETRÁS de info_end, no en medio (en la
+; 0.9.36 un octeto metido delante de iob corría la MAC uno: «81:52:54:...»).
+%if (mac - info) != 18
+  %error "HSPRED: la MAC tiene que seguir en +18 de los datos de DA03h"
+%endif
+e1_parada   db 0                    ; (auditoría 02/12/2026) e1000 en V86 sin «irreal»: no se tocan sus registros
 
 old2f       dd 0
 oldirq      dd 0
