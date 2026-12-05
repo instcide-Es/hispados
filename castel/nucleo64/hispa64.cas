@@ -86,7 +86,7 @@ módulo Hispa64
     importar Candados64                 ; [0.14.1] («prueba=candadoviejo»)
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
 
-    constante VERSIÓN = "0.16"
+    constante VERSIÓN = "0.16.1"
     constante MB1 = 0x2BADB002
     constante MB2 = 0x36D76289
     constante MAX_MÓDULOS = 128                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65)
