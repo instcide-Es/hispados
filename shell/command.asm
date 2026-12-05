@@ -5874,9 +5874,9 @@ do_copy:
         mov byte [c_isdev], 1
         call copy_data
         mov byte [c_isdev], 0
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar)
         mov ah, 0x3E
         int 0x21
-        mov word [c_sh], 0xFFFF
         inc dword [c_count]
         jmp .close
 .devbad:
@@ -6168,9 +6168,9 @@ copy_one:
         int 0x21
         push cx
         push dx
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar: un Ctrl+C en medio no lo cierra dos veces)
         mov ah, 0x3E
         int 0x21
-        mov word [c_sh], 0xFFFF     ; (S4)
         pop dx
         pop cx
         mov bx, [c_dh]
@@ -6181,9 +6181,9 @@ copy_one:
         ret
 .full:
         push ax
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar)
         mov ah, 0x3E
         int 0x21
-        mov word [c_sh], 0xFFFF     ; (S4)
         pop ax
         mov si, msg_full
         cmp al, 2                   ; (S3) o al leer
