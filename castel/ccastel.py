@@ -5255,6 +5255,8 @@ class Generador64(Generador32):
         sal.append('    jmp castel_salir')
         if self.modelo + '_efi' in ARRANQUE64:  # [HISPA-64 0.13.2] la entrada de UEFI de 64 bits
             sal += ARRANQUE64[self.modelo + '_efi'].strip('\n').split('\n')
+        if self.modelo + '_efi2' in ARRANQUE64: # [HISPA-64 0.16.1] sus tablas de páginas (otro trozo: los 2.900 octetos)
+            sal += ARRANQUE64[self.modelo + '_efi2'].strip('\n').split('\n')
         sal += vivos(codigo) + vivos(apoyo)
         sal += ['', '; ---- datos ----']
         if self.modelo == 'hispa64':            # [HISPA-64] los datos, en otra página (sin ejecutar)
@@ -5975,8 +5977,9 @@ C_alto:
     xor ebp, ebp
 """,
     # [0.13.2] la entrada de UEFI de 64 bits (las etiquetas 7 y 9 de multiboot2;
-    # docs/64/HISPA-64.md, sección 35). GRUB salta aquí en modo largo, con las
-    # tablas de páginas del firmware (la identidad) y SIN cerrar los servicios de
+    # docs/64/HISPA-64.md, sección 35). GRUB salta aquí en modo largo, con unas
+    # tablas de páginas SUYAS (no las del firmware: [0.16.1], C_efi_tab, abajo,
+    # pone otras antes de llamar a nada más) y SIN cerrar los servicios de
     # arranque: los cierra el núcleo (GetMemoryMap y ExitBootServices). Así GRUB
     # no pide memoria con ellos ya cerrados (GRUB 2.12, en el camino de 32 bits,
     # hace crecer su montón con AllocatePages después de ExitBootServices: la
@@ -5993,6 +5996,7 @@ C_alto:
 ; docs/64/HISPA-64.md, sección 35; lo explica ccastel.py, ARRANQUE64)
 bits 64
 C_efi64:
+    cli
     cld
     mov edi, C_mb_info-0xFFFFFFFF80000000
     mov [rdi], ebx
@@ -6025,6 +6029,7 @@ C_efi64:
     jz .mal
     mov r14, [r12+0x60]
     and rsp, 0xFFFFFFFFFFFFFFF0
+    call C_efi_tab
     mov r15d, 8
 .mapa:
     mov ebx, C_efi_var-0xFFFFFFFF80000000
@@ -6100,6 +6105,132 @@ C_efi32:
     mov eax, 0x36D76289
     jmp C_arranque
 bits 64
+""",
+    # [0.16.1] las tablas de páginas de la entrada de UEFI (docs/64/HISPA-64.md,
+    # sección 68). GRUB no deja las tablas del firmware: su «relocator» de
+    # x86_64-efi (grub_cpu_relocator_preamble, lib/i386/relocator_common_c.c)
+    # carga en CR3 unas suyas, la identidad solo hasta lo más alto del mapa de
+    # memoria (4 GB como poco), y con ellas se entra aquí, con los servicios de
+    # arranque abiertos. Lo que el firmware tenga por encima (los BAR de 64
+    # bits que OVMF 2025 pone en lo alto del espacio físico: el xHCI de QEMU en
+    # 0x380000000000 con 46 bits) ya no está: al cerrar los servicios, el
+    # firmware para el xHCI (XhcExitBootService lee USBCMD, BAR + 0x40), o
+    # antes, en un tic de su reloj (mira los puertos cada segundo, BAR + 0x440,
+    # y USBSTS, BAR + 0x44, si hay un teclado USB), y da «#PF» con CR2 en ese
+    # BAR y CR3 en las tablas de GRUB (0x4000).
+    # C_efi_tab pone unas tablas como las del firmware (DxeIpl de EDK II): la
+    # identidad de TODO el espacio físico (los bits de CPUID 0x80000008, 47
+    # como mucho), con páginas de 1 GB si las hay (CPUID 0x80000001, EDX bit
+    # 26) y, si no, de 2 MB (entonces hasta 40 bits: 4 MB de tablas; OVMF
+    # hace lo mismo sin páginas de 1 GB; menos de 36 bits no los da ningún
+    # x86-64: se toman 36). Con 5 niveles (CR4.LA57) no se toca nada. La
+    # memoria la da AllocatePages (EfiLoaderData: tras cerrar los servicios es
+    # memoria libre, y de esas tablas se sale enseguida, al quitar la
+    # paginación), pedida con el nivel subido a TPL_NOTIFY: mientras se piden y
+    # se rellenan no corre ningún aviso de reloj del firmware; los que queden
+    # pendientes corren al bajarlo, ya con las tablas nuevas. Si no hay
+    # memoria, se sigue con las de GRUB, como antes. Y C_efi64 empieza con
+    # «cli» (hasta que RaiseTPL vuelve: luego, «sti», como lo dejó GRUB): de la
+    # ventana en la que un tic del reloj del firmware correría un aviso con las
+    # tablas de GRUB solo quedan las pocas instrucciones del trampolín de GRUB
+    # (dos CPUID en una máquina virtual anidada ya son decenas de
+    # microsegundos). R14: los servicios de arranque; gasta RAX, RBX, RCX,
+    # RDX, RSI, RDI, RBP, R8-R11 y R15.
+    'hispa64_efi2': r"""
+; [0.16.1] las tablas de páginas de la entrada de UEFI: todo el espacio físico
+; (docs/64/HISPA-64.md, sección 68; lo explica ccastel.py, ARRANQUE64)
+C_efi_tab:
+    sub rsp, 56
+    mov ecx, 16
+    call [r14+0x18]
+    sti
+    mov r15, rax
+    mov rax, cr4
+    test eax, 0x1000
+    jnz .sin
+    mov eax, 0x80000001
+    cpuid
+    mov esi, edx
+    mov eax, 0x80000008
+    cpuid
+    movzx ecx, al
+    cmp ecx, 36
+    jae .min
+    mov ecx, 36
+.min:
+    mov eax, 47
+    test esi, 0x4000000
+    jnz .gb
+    mov eax, 40
+.gb:
+    cmp ecx, eax
+    jbe .bits
+    mov ecx, eax
+.bits:
+    sub ecx, 30
+    mov ebp, 1
+    shl rbp, cl
+    mov rdi, rbp
+    shr rdi, 9
+    jnz .n3
+    inc edi
+.n3:
+    xor ecx, ecx
+    mov edx, 2
+    lea r8, [rdi+1]
+    test esi, 0x4000000
+    jnz .pide
+    add r8, rbp
+.pide:
+    lea r9, [rsp+40]
+    call [r14+0x28]
+    test rax, rax
+    jnz .sin
+    mov rdx, [rsp+40]
+    mov rbx, rdi
+    lea rcx, [rdi+1]
+    shl rcx, 9
+    mov rdi, rdx
+    xor eax, eax
+    rep stosq
+    mov r8, rdi
+    mov rdi, rdx
+    lea rax, [rdx+0x1003]
+    mov rcx, rbx
+.p4:
+    stosq
+    add rax, 0x1000
+    loop .p4
+    lea rdi, [rdx+0x1000]
+    mov rcx, rbp
+    mov eax, 0x83
+    test esi, 0x4000000
+    jnz .g1
+    lea rax, [r8+3]
+.p3:
+    stosq
+    add rax, 0x1000
+    loop .p3
+    mov rdi, r8
+    mov rcx, rbp
+    shl rcx, 9
+    mov eax, 0x83
+.p2:
+    stosq
+    add rax, 0x200000
+    loop .p2
+    jmp .cr3
+.g1:
+    stosq
+    add rax, 0x40000000
+    loop .g1
+.cr3:
+    mov cr3, rdx
+.sin:
+    mov rcx, r15
+    call [r14+0x20]
+    add rsp, 56
+    ret
 """,
     'hispa64_datos': r"""
 ; [0.13.2] lo de la entrada de UEFI (C_efi64): lo que devuelve GetMemoryMap

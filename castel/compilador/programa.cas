@@ -1103,6 +1103,7 @@ módulo Programa
         si f_tret(pr) = T_NADA entonces sl("    xor eax, eax") fin
         sl("    jmp castel_salir")
         s(l64_arranque_efi())                   ; [HISPA-64 0.13.3] la entrada de UEFI de 64 bits (en hispa64)
+        s(l64_arranque_efi2())                  ; [HISPA-64 0.16.1] y sus tablas de páginas (C_efi_tab)
         código_de(prog)
         m_ := 0
         mientras m_ + 1 < n_modulos hacer

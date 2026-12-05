@@ -1557,6 +1557,13 @@ módulo Gen64
         devolver ""
     fin
 
+    ; [HISPA-64 0.16.1] las tablas de páginas de esa entrada (C_efi_tab; en
+    ; otro trozo, por los 2.900 octetos de cada uno), o nada
+    público función l64_arranque_efi2(): puntero a byte
+        si es_hispa64 entonces devolver ARRANQUE_HISPA64_EFI2 fin
+        devolver ""
+    fin
+
     ; lo que va detrás de los datos
     público función l64_arranque_datos(): puntero a byte
         si es_linux entonces devolver ARRANQUE_LINUX64_DATOS fin

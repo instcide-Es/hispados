@@ -17,6 +17,9 @@
 #     dice y se para;
 #   - arranca por UEFI de 64 bits (OVMF) con GRUB (BOOTX64.EFI, multiboot2 y
 #     el módulo): con 128 MB, con 3 GB, -cpu max y 4 procesadores, y con 8 GB;
+#     [0.16.1] con un procesador «de Intel» y el xHCI por encima de 4 GB, sin
+#     «X64 Exception» del firmware al cerrar los servicios de arranque (las
+#     tablas de páginas de C_efi_tab, de 2 MB y de 1 GB);
 #     la pantalla del GOP con escritura combinada;
 #   - la consola se ve en la pantalla (un pantallazo de QEMU: la letra amarilla
 #     de «Memoria:», la gris del texto y la verde del final), que queda en
@@ -1398,6 +1401,23 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
      && grep -q "^  /usb0p1: FAT32 «USBFAT», .*; de solo leer$" <<< "$S" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$S"; then
     ok "por UEFI, el USB después de OVMF: «$(grep '^xHCI:' <<< "$S" | cut -d' ' -f4-)», el teclado, la tableta y la memoria (de solo leer)"
   else ko "por UEFI, el USB no sale (código $c): $(grep -E '^xHCI|^USB|^  /usb|parado' <<< "$S" | paste -sd '|')"; fi
+  # [0.16.1] las tablas de páginas de la entrada de UEFI (C_efi_tab; sección
+  # 68): GRUB entra con las suyas, que solo llegan a lo más alto del mapa de
+  # memoria, y al cerrar los servicios de arranque OVMF para el xHCI, que
+  # tiene la BAR por encima: «X64 Exception 0E» en el firmware. Con el
+  # procesador de QEMU «de AMD» (qemu64, y el del servidor) no se veía: el mapa
+  # trae lo reservado de debajo de 1 TB (0xFD00000000) y las tablas de GRUB
+  # llegaban de chiripa. Con uno «de Intel», sí, en cualquier equipo: sin
+  # páginas de 1 GB (las tablas, de 2 MB) y con ellas
+  for v in "2 MB:qemu64,vendor=GenuineIntel" "1 GB:qemu64,vendor=GenuineIntel,+pdpe1gb"; do
+    uefi "$T/uefi-tab.txt" -m 512 -smp 2 -cpu "${v#*:}" -monitor none -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0; c=$?
+    S=$(serie "$T/uefi-tab.txt")
+    if [ $c = 85 ] && ! grep -q "X64 Exception" <<< "$S" && ! grep -q "^  0x000000FD00000000 - " <<< "$S" \
+       && grep -q "^xHCI: 00:0[0-9A-F].0 1B36:000D en 0x[0-9A-F]\{9,\} (por encima de 4 GB)$" <<< "$S" \
+       && grep -q "(por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$S" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$S"; then
+      ok "[0.16.1] por UEFI con un procesador «de Intel» (sin lo reservado de AMD en el mapa) y páginas de ${v%%:*}: el firmware cierra el xHCI de encima de 4 GB con las tablas de páginas del núcleo, sin «X64 Exception»; «$(grep '^xHCI:' <<< "$S" | cut -d' ' -f4-)»"
+    else ko "[0.16.1] por UEFI con «-cpu ${v#*:}» y el xHCI (código $c): $(grep -a -E 'X64 Exception|^RIP|CR2|^xHCI|parado|^  0x000000FD' <<< "$S" | cut -c1-90 | paste -sd '|')"; fi
+  done
   e4_ok "$T/uefi.txt" 1 "por UEFI (GRUB, module2) con 1 procesador"
   IMG="$T/uefi/hispa64.img"
   uefi "$T/uefi-max.txt" -m 3G -cpu max -smp 4,cores=4 -monitor none; c=$?

@@ -12363,3 +12363,126 @@ sitios distintos).
     not be loaded», también un .txt).
   - La frecuencia del TSC (0.15): necesita un TSC invariante (el E14); ni el
     servidor ni el PC lo dan.
+
+## 68. La entrada de UEFI con tablas de páginas propias (05/12/2026, rama `h64-grub-pf`)
+
+En el PC de Albinyana (WSL2, QEMU 10.2.1, OVMF 2025.11, `-enable-kvm -cpu
+host`) el arranque por UEFI se caía «a veces» nada más empezar: «X64
+Exception Type 0E (#PF)», RIP en ImageBase + 0xA9E de una imagen sin PDB,
+CR2 = RBX = 0x0000380000000040, CR3 = 0x4000. En el E14 y en el servidor,
+nunca. **No era del entorno ni de cómo se hace el BOOTX64.EFI: es de GRUB,
+y le pasa a cualquier equipo** cuyo firmware toque, con los servicios de
+arranque abiertos, un registro que esté por encima de lo más alto de su mapa
+de memoria.
+
+### La causa
+
+- La imagen que falla no es GRUB (su entrada está en + 0x1000; la de esta,
+  en + 0xCE3): es **CpuIo2Dxe de OVMF**, y la instrucción, un `MmioRead32`.
+- CR2 es un registro del **xHCI**: `info pci` da su BAR de 64 bits en
+  **0x380000000000** (OVMF 2025 pone la ventana de PCI de 64 bits en el
+  último octavo del espacio físico: con los 46 bits del Xeon del PC, ahí);
+  + 0x40 es USBCMD (CAPLENGTH = 0x40).
+- **CR3 = 0x4000 no es del firmware** (el suyo, antes de lanzar GRUB:
+  0x3FC01000). Lo pone GRUB: en x86_64-efi, su «relocator»
+  (`grub_cpu_relocator_preamble`, `grub-core/lib/i386/relocator_common_c.c`)
+  empieza por `mov cr3` a **unas tablas suyas**, la identidad con páginas de
+  2 MB solo hasta `find_max_size()`: 4 GB o lo más alto del mapa de memoria.
+  Con la entrada de UEFI de 64 bits de multiboot2 (las etiquetas 7 y 9,
+  sección 35) GRUB salta al núcleo así, **con sus tablas y con los servicios
+  de arranque abiertos**.
+- Con esas tablas, el firmware sigue trabajando: al cerrar los servicios
+  (`ExitBootServices`) avisa a XhciDxe, que para el controlador
+  (`XhcExitBootService` → `XhcHaltHC`: lee USBCMD) → **#PF** dentro del
+  firmware, que se queda ahí. Y no solo al cerrar: con una espera de un
+  segundo delante de `ExitBootServices` (núcleo de prueba, con una «A» antes
+  y una «B» después por el puerto serie) el fallo sale **entre la A y la B**,
+  en un aviso de reloj del firmware: CR2 = BAR + 0x440 (el estado de los
+  puertos, que UsbBusDxe mira cada segundo) o BAR + 0x44 (USBSTS, con un
+  teclado USB).
+- Por qué «a veces» y por qué solo en el PC: **con el xHCI, siempre (6 de
+  6); sin él, nunca (0 de 6)**. Y en el servidor (AMD EPYC, 40 bits) y con
+  TCG (`qemu64`, que es «de AMD») QEMU añade al mapa lo reservado de debajo
+  de 1 TB (0xFD00000000 - 0xFFFFFFFFFF), las tablas de GRUB llegan hasta ahí
+  y cubren la BAR (0xC000000000) **de chiripa**. La misma imagen, en el
+  servidor (QEMU 8.2, OVMF 2024.02, TCG) con `-cpu
+  qemu64,vendor=GenuineIntel`: el mismo «#PF», CR2 = 0x800000040, CR3 =
+  0x4000.
+
+En un equipo de verdad es lo mismo: un firmware con «Above 4G decoding» y un
+controlador (USB, NVMe, red) con la BAR por encima de la RAM, que lo toque al
+cerrar los servicios o en un tic. Reintentar el arranque en la batería no
+vale: no es azar, es fijo con ese aparato, y taparía un fallo que vería el
+usuario.
+
+### El arreglo: `C_efi_tab` (`ccastel.py`, el trozo `hispa64_efi2`)
+
+Quitar la etiqueta 7 no se puede (sección 35: sin ella GRUB 2.12 pide memoria
+con los servicios ya cerrados). Lo que hace ahora la entrada `C_efi64`, antes
+de llamar a `GetMemoryMap`:
+
+1. `cli` como primera instrucción (hasta que `RaiseTPL` vuelve).
+2. `RaiseTPL(TPL_NOTIFY)`: mientras se hacen las tablas no corre ningún aviso
+   de reloj del firmware.
+3. Los bits físicos (CPUID 0x80000008; 47 como mucho, 36 como poco) y si hay
+   páginas de 1 GB (CPUID 0x80000001, EDX bit 26); sin ellas, hasta 40 bits
+   (como OVMF). Con 5 niveles (CR4.LA57) no se toca nada.
+4. `AllocatePages` (EfiLoaderData: 129 páginas con 46 bits y páginas de 1 GB;
+   1027 con 40 bits y de 2 MB) y **la identidad de todo el espacio físico**,
+   como las tablas del firmware (DxeIpl de EDK II); `mov cr3`.
+5. `RestoreTPL`: los avisos pendientes corren ya con las tablas nuevas. Y
+   sigue como antes (`GetMemoryMap`, `ExitBootServices`, a 32 bits sin
+   paginación: de esas tablas se sale enseguida, y su memoria queda libre).
+
+Si `AllocatePages` falla, se sigue con las de GRUB, como hasta ahora. El
+texto va en un trozo aparte (`hispa64_efi2`: `hispa64_efi` no cabía en los
+2.900 octetos), con su `l64_arranque_efi2` en el compilador en Castel
+(`gen64.cas` de 16 y de 32, `programa.cas`) y `apoyo64.cas` hecho otra vez
+con `haz_apoyo.py`. Solo instrucciones que `ensambla.py` ya entiende.
+
+**Lo que queda, y no es del núcleo**: las pocas instrucciones del trampolín
+de GRUB entre su `mov cr3` y nuestro `cli` (y, si GRUB tuviera que mover el
+núcleo o los módulos de sitio, esa copia, que hace con sus tablas y con las
+interrupciones puestas: en OVMF no mueve nada). Cerrarlo del todo es de GRUB
+(que no cambie de tablas con los servicios abiertos) o de un cargador de UEFI
+propio que cargue el núcleo y cierre los servicios con las tablas del
+firmware: queda apuntado como la solución de fondo.
+
+### La segunda opinión (DeepSeek, de abogado del diablo)
+
+- «Las pruebas no separan el disparador (¿`ExitBootServices` o un aviso de
+  reloj?) y el arreglo cambia CR3, el nivel y la memoria a la vez»:
+  **aceptado**; de ahí el núcleo de prueba con las marcas A y B (arriba): son
+  los dos, y por eso el `cli` y `RaiseTPL` van antes que los CPUID (en una
+  máquina virtual anidada cada CPUID son decenas de microsegundos).
+- Sin guardas para LA57 ni para unos bits físicos absurdos: **aceptado**
+  (puestas).
+- «Rompe la ABI (RBX, RBP, RSI, RDI, R15)»: no; a GRUB no se vuelve, y el
+  firmware guarda los suyos. «El MMIO debería ir sin caché»: lo deciden los
+  MTRR, como en las tablas del firmware y en las de GRUB. «Sin NX, sin el
+  bit C de SEV, PCID y páginas globales»: son tablas de unos milisegundos,
+  identidad sobre identidad, y con SEV o TDX ya habrían fallado las de GRUB.
+  «Por encima de 2^47 no se mapea»: con 4 niveles el firmware tampoco.
+- Reintentar en la batería: tampoco le parece aceptable.
+
+### Las pruebas
+
+- En el PC (QEMU 10.2.1, OVMF 2025.11, KVM anidado), la imagen de la
+  auditoría con el núcleo de la rama: con xHCI, tableta y teclado, **30 de
+  30** (antes, 0 de 6); sin páginas de 1 GB (`-cpu host,-pdpe1gb`, la BAR en
+  0xE000000000), **10 de 10** (antes, 0 de 3); con 4 GB y 4 procesadores, sin
+  xHCI y con TCG «de Intel» (de 2 MB y de 1 GB), bien.
+- En el servidor (QEMU 8.2, OVMF 2024.02, TCG, `nice`): con `-cpu
+  qemu64,vendor=GenuineIntel`, sin el arreglo «#PF» y con él «todo en
+  orden», de 2 MB y de 1 GB; con `qemu64` a secas, como siempre.
+- `pruebas.sh`: dos pruebas nuevas tras la del USB por UEFI («[0.16.1] por
+  UEFI con un procesador "de Intel"...», con páginas de 2 MB y de 1 GB): sin
+  «X64 Exception», sin lo reservado de AMD en el mapa, el xHCI por encima de
+  4 GB y «todo en orden». Fallan con el núcleo de antes en cualquier equipo.
+- `SOLO=castel64` (en el PC): CASTEL32 saca el mismo ensamblador que
+  `ccastel.py` con Hispa-64 (el trozo nuevo incluido); `ensambla.py` da los
+  mismos octetos que NASM con `C_efi_tab`.
+
+Aparte, y sin tocar: en el PC, QEMU 10.2 no vuelca `-serial file:` si nadie
+despierta su bucle principal (el «latido» de `qemu-latido.sh`, sección 67).
+Eso sí es del entorno y no tiene que ver con este fallo.
