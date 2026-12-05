@@ -4296,15 +4296,15 @@ media_check:
         jz .changed
         mov [cur_drv+D_BPBPTR], eax
 .changed:
-        ; (auditoría 05/12/2026, K6) la FAT a medio escribir: si es de esta
-        ; unidad, es del disco de antes y no va al nuevo; si es de otra, a su
-        ; disco ya (antes iba el sector del viejo al nuevo)
+        ; (auditoría 05/12/2026, K6) la FAT a medio escribir: si es de otra
+        ; unidad, a su disco ya; si es de esta, se decide en .reset, cuando ya
+        ; se sabe si el disco es otro (muchas disqueteras avisan sin cambio:
+        ; entonces es la buena y se escribe luego, como siempre)
         mov al, [fatc_drv]
         cmp al, [sel_drv]
-        je .vieja
+        je .misma
         call fat_flush
-.vieja:
-        mov byte [fat_dirty], 0
+.misma:
         ; puede haber cambiado: fuera las cachés y se vuelve a leer el disco.
         ; Si el número de serie del volumen es el mismo, es el mismo disco
         ; (muchas disqueteras avisan sin haberlo cambiado): se sigue en la
@@ -4328,6 +4328,13 @@ media_check:
         cmp eax, [vol_ser+di]
         je .done
 .reset:
+        ; (K6) es otro disco (o no se ha podido montar): la FAT a medias de
+        ; esta unidad es del de antes y no va a este (antes, sí)
+        mov al, [fatc_drv]
+        cmp al, [sel_drv]
+        jne .r2
+        mov byte [fat_dirty], 0
+.r2:
         movzx di, byte [sel_drv]
         imul di, di, PATHLEN
         mov byte [cur_paths+di], 0  ; a la raíz
