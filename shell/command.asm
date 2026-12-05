@@ -6855,7 +6855,7 @@ env_init:
         shr bx, 4
         mov ah, 0x48
         int 0x21
-        jc .r
+        jc .heredado
         mov es, ax
         xor di, di
         mov cx, [env_size]
@@ -6904,6 +6904,23 @@ env_init:
         push ds
         pop es
         ret
+.heredado:
+        ; (auditoría 05/12/2026, S2; el V3-2 de Hispa-8086) sin memoria para
+        ; el entorno nuevo se sigue con el heredado: lo que mide es lo que dice
+        ; su MCB, no lo de /E (antes SET escribía más allá y rompía los MCB)
+        mov ax, [0x2C]
+        dec ax
+        mov es, ax
+        mov ax, [es:3]
+        cmp ax, 0x0800              ; (32 K como mucho, como /E)
+        jbe .h1
+        mov ax, 0x07FF
+.h1:
+        shl ax, 4
+        cmp ax, [env_size]
+        jae .r
+        mov [env_size], ax
+        jmp .r
 
 ; SI = nombre (mayúsculas) -> ES:DI = entrada "NOMBRE=..."; CF si no está
 env_find:
