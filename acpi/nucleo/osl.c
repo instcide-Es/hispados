@@ -92,12 +92,21 @@ ACPI_STATUS AcpiOsSignalSemaphore(ACPI_SEMAPHORE s, UINT32 n)
 /* ---- memoria ---- */
 void *AcpiOsAllocate(ACPI_SIZE t) { return mem_pide(t); }
 void AcpiOsFree(void *p) { mem_suelta(p); }
-void *AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS d, ACPI_SIZE t) { return mq_mapa(d, t); }
+/* (auditoría 05/12/2026) ¿acaba por encima de 4 GB? Este núcleo no llega ahí:
+ * se rechaza (antes se recortaba y se escribía en la RAM baja) */
+static int pasa_4g(ACPI_PHYSICAL_ADDRESS d, UINT64 t)
+{
+	if ((UINT64)d + (t ? t : 1) <= 0x100000000ULL)
+		return 0;
+	reg("ACPI: memoria por encima de 4 GB (%x:%x, %u): no se usa\n", (u32)((UINT64)d >> 32), (u32)d, (u32)t);
+	return 1;
+}
+void *AcpiOsMapMemory(ACPI_PHYSICAL_ADDRESS d, ACPI_SIZE t) { return pasa_4g(d, t) ? 0 : mq_mapa((u32)d, t); }
 void AcpiOsUnmapMemory(void *p, ACPI_SIZE t) { mq_desmapa(p, t); }
 
 ACPI_STATUS AcpiOsReadMemory(ACPI_PHYSICAL_ADDRESS d, UINT64 *v, UINT32 bits)
 {
-	void *p = mq_mapa(d, bits / 8);
+	void *p = pasa_4g(d, bits / 8) ? 0 : mq_mapa((u32)d, bits / 8);
 
 	if (!p)
 		return AE_NOT_EXIST;
@@ -114,7 +123,7 @@ ACPI_STATUS AcpiOsReadMemory(ACPI_PHYSICAL_ADDRESS d, UINT64 *v, UINT32 bits)
 }
 ACPI_STATUS AcpiOsWriteMemory(ACPI_PHYSICAL_ADDRESS d, UINT64 v, UINT32 bits)
 {
-	void *p = mq_mapa(d, bits / 8);
+	void *p = pasa_4g(d, bits / 8) ? 0 : mq_mapa((u32)d, bits / 8);
 
 	if (!p)
 		return AE_NOT_EXIST;
