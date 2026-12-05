@@ -14,7 +14,9 @@ set -eu
 # (en el VPS, al lado: /root/hispados-tareas/pasa_seguro.py; en el repositorio, tools/)
 AQUI=$(dirname "$(readlink -f "$0")")
 PASA_SEGURO=${PASA_SEGURO:-$( [ -f "$AQUI/pasa_seguro.py" ] && echo "$AQUI/pasa_seguro.py" || echo "$AQUI/../pasa_seguro.py" )}
-pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2"; }
+pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2" "$ORIGEN"; }
+# (sin python3 o sin el ayudante no se pasa nada: dicho, y con error, no a la callada)
+[ -x /usr/bin/python3 ] && [ -f "$PASA_SEGURO" ] || { echo "$(date -Is) ERROR: falta /usr/bin/python3 o $PASA_SEGURO: no se pasa nada"; exit 1; }
 ORIGEN=${1:-/www/hispados-subidas/entrantes}
 DESTINO=${2:-/root/FTP/HispaDOS/Pruebas/Pendientes}
 [ -d "$ORIGEN" ] || exit 0

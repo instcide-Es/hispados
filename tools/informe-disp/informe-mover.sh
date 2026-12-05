@@ -19,7 +19,9 @@ set -eu
 # (en el VPS, al lado: /root/hispados-tareas/pasa_seguro.py; en el repositorio, tools/)
 AQUI=$(dirname "$(readlink -f "$0")")
 PASA_SEGURO=${PASA_SEGURO:-$( [ -f "$AQUI/pasa_seguro.py" ] && echo "$AQUI/pasa_seguro.py" || echo "$AQUI/../pasa_seguro.py" )}
-pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2"; }
+pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2" "$ORIGEN"; }
+# (sin python3 o sin el ayudante no se pasa nada: dicho, y con error, no a la callada)
+[ -x /usr/bin/python3 ] && [ -f "$PASA_SEGURO" ] || { echo "$(date -Is) ERROR: falta /usr/bin/python3 o $PASA_SEGURO: no se pasa nada"; exit 1; }
 DATOS=${1:-/www/hispados-subidas}
 DESTINO=${2:-/root/FTP/HispaDOS/Pruebas/Pendientes}/Informes-dispositivos
 ORIGEN=$DATOS/informes
@@ -52,8 +54,10 @@ R=$DATOS/registro/informes.log
 # (auditoría 05/12/2026) la carpeta la puede tocar el usuario de la web: ni
 # seguir un enlace (mv a «informes.log.1» enlazado a una carpeta lo metía
 # dentro) ni mover algo que no sea un archivo normal
+# (y, tras DeepSeek: si .1 es una carpeta, también fuera; si algo falla, no
+# para el guion: la rotación es lo de menos)
 if [ -f "$R" ] && [ ! -L "$R" ] && [ "$(stat -c %s "$R")" -gt 4000000 ]; then
-  rm -f -- "$R.1"
-  mv -fT -- "$R" "$R.1"
+  rm -rf -- "$R.1" || true
+  mv -fT -- "$R" "$R.1" || echo "$(date -Is) aviso: no se ha podido rotar $R"
 fi
 exit 0

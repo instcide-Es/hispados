@@ -17,7 +17,9 @@ AQUI=$(dirname "$(readlink -f "$0")")
 # PASAR SIN SEGUIR ENLACES (auditoría 05/12/2026, como termo-mover.sh):
 # pasa_seguro.py (al lado en el VPS; en el repositorio, tools/)
 PASA_SEGURO=${PASA_SEGURO:-$( [ -f "$AQUI/pasa_seguro.py" ] && echo "$AQUI/pasa_seguro.py" || echo "$AQUI/../pasa_seguro.py" )}
-pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2"; }
+pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2" "$ORIGEN"; }
+# (sin python3 o sin el ayudante no se pasa nada: dicho, y con error, no a la callada)
+[ -x /usr/bin/python3 ] && [ -f "$PASA_SEGURO" ] || { echo "$(date -Is) ERROR: falta /usr/bin/python3 o $PASA_SEGURO: no se pasa nada"; exit 1; }
 [ -d "$ORIGEN" ] || exit 0
 find "$ORIGEN" -mindepth 2 -maxdepth 2 -type f -mmin +1 ! -name '.*' -print0 |
 while IFS= read -r -d '' f; do
