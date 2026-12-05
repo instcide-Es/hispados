@@ -3110,6 +3110,13 @@ M5237 (10B9:5237, sin USB 2.0): sin ellas no hay ni teclado ni memoria USB.
   BIOS ...h; páginas en ...h». En el Administrador de dispositivos, «USB 1.1
   (OHCI), n puertos», con `ohci.cas`.
 
+**Arrancado del CD** (la unidad del sistema, M:, en la memoria: no se
+escribe), con «registro» y «escritura=usb» (las entradas del CD de pruebas
+del TravelMate: `cd.sh` con `ARRANQUE_EXTRA`), ARRANQUE.TXT va a la primera
+memoria USB con FAT en la que se pueda escribir (`elige_registro`, en
+`semilla.cas`). `cd.sh` con `MODO_FIJO=1024x768` añade una entrada a esa
+medida (la pantalla de un portátil que no da su EDID por la VBE).
+
 **Probado en QEMU** (`pruebas_travelmate.sh`, `SOLO=travelmate`, con la
 `pci-ohci` de QEMU, la de VirtualBox, y sin teclado ni ratón PS/2): el
 teclado USB (el español: ñ, \ y @), una memoria que se lee y se escribe
@@ -3153,6 +3160,13 @@ placa), en cada función del puente (una por zócalo):
    mirar: CVSTEST), esperar el ciclo de corriente, soltar CRST y, a los
    200 ms, recorrer su bus: cada función recibe sus zonas dentro de las
    ventanas, la orden, la IRQ del puente, la línea de caché y su latencia.
+   Con cuidado (lo pidió la segunda revisión de DeepSeek): si la BIOS ya le
+   había dado corriente, fuera y 100 ms antes; sin el ciclo de corriente o
+   con «Vcc mal», la tarjeta queda apagada y en reinicio (no se mira su
+   bus); la que no contesta, otra vez apagada; la orden PCI del puente, solo
+   con la BAR0, los buses y las ventanas ya puestos; y lo que dejó la BIOS
+   (buses, ventana) solo vale si está en su sitio (la ventana, de 1 MB o
+   más, por encima de 256 MB y sin pisar a otro zócalo).
 
 Las tarjetas de 16 bits (una CF con su adaptador, la NE2000) se reconocen y
 se dicen, pero no se encienden (en Hispa-DOS sí: HSPPCM). Sin «en caliente»:
