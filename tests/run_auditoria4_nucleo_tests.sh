@@ -36,6 +36,10 @@
 #  S4) (comprobación) nueve Ctrl+C dentro de COPY CON y la redirección sigue
 #      (por la serie no se reproducía el fallo de antes: cerrar los handles de
 #      COPY tras un Ctrl+C se mira leyendo el código).
+#  K5) dos disquetes SIN número de serie (sin 29h: antes de DOS 4) y con otro
+#      nombre OEM: COPY CON con el primero, se cambia por el segundo y se
+#      sigue escribiendo: el segundo, tal cual (antes se le escribían el
+#      directorio y la FAT del primero).
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -131,5 +135,17 @@ conv $T/l5
 if grep -q '^consola-ok' $T/l5.txt && ! mtype -i $T/d.img ::O.TXT 2>/dev/null | grep -q consola-ok; then echo "  OK   S1: tras Ctrl+C en un CALL desde un FOR redirigido, lo de después sale por la consola"; else echo "  FAIL S1: lo de después del Ctrl+C no sale por la consola"; fail=1; fi
 v=$(mtype -i $T/d.img ::R.TXT 2>/dev/null | tr -d '\r\n')
 if [ "$v" = "redir-va" ]; then echo "  OK   S4: tras nueve Ctrl+C en COPY CON, la redirección sigue"; else echo "  FAIL S4: R.TXT = «$v»"; fail=1; fi
-show $T/l1 $T/l2 $T/l3 $T/l4 $T/l5
+# K5: el cambio de disquete sin número de serie
+sinserie() { mformat -C -i $1 -f 1440 -v $2 -N 11111111 ::; python3 -I -c "
+import sys; f=open(sys.argv[1],'r+b'); b=bytearray(f.read(512)); b[3:11]=sys.argv[2].encode().ljust(8)[:8]; b[0x26]=0; b[0x27:0x2B]=bytes(4); f.seek(0); f.write(b)" $1 $3; }
+sinserie $T/k1.img UNO DISCO1; sinserie $T/k2.img DOS DISCO2; printf 'nada' > $T/N.TXT; mcopy -i $T/k2.img $T/N.TXT ::; cp $T/k2.img $T/k2.antes
+{ sleep 6; printf 'B:\r'; sleep 1; printf 'COPY CON X.TXT\r'; sleep 1; printf 'linea uno\r'; sleep 2
+  printf 'change fb %s/k2.img raw\n' $T | socat - UNIX-CONNECT:$T/m.sock > /dev/null; sleep 2
+  printf 'linea dos\r'; sleep 1; printf '\032\r'; sleep 4; printf 'A\r'; sleep 2; printf 'ECHO fin-k5\r'; sleep 2; } \
+  | timeout 40 qemu-system-i386 -display none -serial stdio -monitor unix:$T/m.sock,server,nowait -parallel none \
+      -drive file="$IMG",format=raw,if=floppy,index=0,snapshot=on -drive file=$T/k1.img,format=raw,if=floppy,index=1,id=fb -boot a -no-reboot > $T/l6 2>&1
+conv $T/l6
+if cmp -s $T/k2.img $T/k2.antes; then echo "  OK   K5: el segundo disquete (sin número de serie), tal cual"; else echo "  FAIL K5: se ha escrito en el segundo disquete"; fail=1; fi
+check $T/l6 "fin-k5"
+show $T/l1 $T/l2 $T/l3 $T/l4 $T/l5 $T/l6
 exit $fail

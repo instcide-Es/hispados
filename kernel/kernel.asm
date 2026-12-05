@@ -4296,6 +4296,15 @@ media_check:
         jz .changed
         mov [cur_drv+D_BPBPTR], eax
 .changed:
+        ; (auditoría 05/12/2026, K6) la FAT a medio escribir: si es de esta
+        ; unidad, es del disco de antes y no va al nuevo; si es de otra, a su
+        ; disco ya (antes iba el sector del viejo al nuevo)
+        mov al, [fatc_drv]
+        cmp al, [sel_drv]
+        je .vieja
+        call fat_flush
+.vieja:
+        mov byte [fat_dirty], 0
         ; puede haber cambiado: fuera las cachés y se vuelve a leer el disco.
         ; Si el número de serie del volumen es el mismo, es el mismo disco
         ; (muchas disqueteras avisan sin haberlo cambiado): se sigue en la
@@ -4718,7 +4727,16 @@ mount:
         mov si, secbuf+0x42                 ; FAT32: 1Ch más allá
 .sg:
         cmp byte [si], 0x29
-        jne .ns0
+        je .serie
+        ; (auditoría 05/12/2026, K5) sin número de serie (antes de DOS 4): la
+        ; huella, del nombre OEM y la BPB (3h a 1Dh); antes era 0 y no se veía
+        ; ningún cambio de disco (dos formateados igual siguen sin verse: tampoco
+        ; los ve MS-DOS)
+        mov si, secbuf+3
+        mov cx, 0x1B
+        xor eax, eax
+        jmp short .lb
+.serie:
         ; huella: número de serie mezclado con la etiqueta (+2Bh, 11 octetos)
         mov eax, [si+1]
         add si, 5
@@ -11531,6 +11549,7 @@ fn_73:
         js .baddrv
         call select_raw
         jc .baddrv
+        call fat_flush              ; (K6) la FAT a medias, antes (no se olvida después)
         mov es, [F_DS]
         mov bx, [F_BX]
         mov eax, [es:bx]
@@ -11558,7 +11577,7 @@ fn_73:
         mov byte [crit_off], 0
         test byte [F_SI], 1
         jz .ar
-        call .stale
+        call olvida_unidad
 .ar:
         mov byte [wr_fail], 0
         ret
@@ -11568,7 +11587,7 @@ fn_73:
         mov ax, 0x1E                ; fallo de lectura
         test byte [F_SI], 1
         jz ret_err
-        call .stale
+        call olvida_unidad
         mov ax, 0x1D                ; fallo de escritura
         jmp ret_err
 .afn:
@@ -11576,10 +11595,11 @@ fn_73:
         jmp ret_err
 ; se ha escrito por debajo del sistema de ficheros: lo que hubiera en las
 ; cachés ya no vale y la unidad se vuelve a montar en el próximo acceso
-.stale:
+; (auditoría 05/12/2026: una sola vez, también para INT 25h/26h, que la
+; repetían dos veces más)
+olvida_unidad:
         mov dword [cache_lba], 0xFFFFFFFF
         mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
         and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
         jmp drv_store
 
@@ -13200,10 +13220,6 @@ fn_6c:
         mov word [F_CX], 2
 .r:
         ret
-
-fn_rdonly:
-        mov ax, E_ACCESS
-        jmp ret_err
 
 ; ---- 3Ch / 5Bh: crear fichero ----
 fn_3c:
@@ -15855,6 +15871,9 @@ abs_io:
         test byte [cur_drv+D_FLAGS], DF_FAT32
         jnz .b32
 .mnt:
+        call fat_flush              ; (auditoría 05/12/2026, K6) la FAT a medias, al
+                                    ; disco ANTES (antes se ponía fat_dirty = 0
+                                    ; después, y se perdía, fuera de la unidad que fuera)
         cmp cx, 0xFFFF
         jne .short
         mov eax, [es:bx]
@@ -15885,11 +15904,7 @@ abs_io:
         mov byte [crit_off], 0
         cmp byte [abs_cmd], 3
         jne .ok2
-        mov dword [cache_lba], 0xFFFFFFFF
-        mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
-        and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
-        call drv_store
+        call olvida_unidad
 .ok2:
         ABS_LEAVE
         pop es
@@ -15910,11 +15925,7 @@ abs_io:
         cmp byte [abs_cmd], 3
         jne .fail
         ; escritura a medias: lo que hubiera en las cachés ya no vale
-        mov dword [cache_lba], 0xFFFFFFFF
-        mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
-        and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
-        call drv_store
+        call olvida_unidad
 .fail:
         mov byte [crit_off], 0
         ABS_LEAVE
