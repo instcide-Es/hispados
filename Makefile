@@ -1416,6 +1416,7 @@ test: $(TEST_DEPS)
 	tests/run_usbauto_tests.sh $(IMG) sinaux
 	tests/run_usbauto_tests.sh $(IMG) intel
 	tests/run_usbauto_tests.sh $(IMG) proxy
+	tests/run_usbraton_tests.sh $(IMG)
 	tests/run_joy_tests.sh $(IMG)
 	tests/run_instalar_tests.sh $(IMG)
 	tests/run_instalar_sonido_tests.sh $(IMG)
