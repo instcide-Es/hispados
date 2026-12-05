@@ -1368,9 +1368,20 @@ v_modo:                                 ; 00h: cualquier modo -> texto 80x25
 v_poner_cursor:                         ; 02h: DH = fila, DL = columna
         push es
         push ax
+        push dx
+        ; (auditoría 02/12/2026, MEDIO) dentro de la pantalla: con DH o DL de
+        ; más, 0Eh escribía fuera del texto (la EBDA, la BIOS)
+        cmp dl, 79
+        jbe .c1
+        mov dl, 79
+.c1:    cmp dh, 24
+        jbe .c2
+        mov dh, 24
+.c2:
         mov ax, 40h
         mov es, ax
         mov [es:50h], dx
+        pop dx
         call pantalla_cambiada
         pop ax
         pop es
@@ -1486,6 +1497,14 @@ v_teletipo:                             ; 0Eh: AL carácter (con CR, LF, BS, BEL
         mov bx, 40h
         mov es, bx
         mov dx, [es:50h]
+        ; (auditoría 02/12/2026) por si otra la ha dejado fuera
+        cmp dl, 79
+        jbe .x1
+        mov dl, 79
+.x1:    cmp dh, 24
+        jbe .x2
+        mov dh, 24
+.x2:
         cmp al, 13
         je .cr
         cmp al, 10
@@ -1569,7 +1588,15 @@ v_bajar:                                ; 07h  CH,CL - DH,DL la ventana
 .c1:    cmp byte [cs:v_fin + 1], 24
         jbe .c2
         mov byte [cs:v_fin + 1], 24
-.c2:    mov bl, [cs:v_fin + 1]
+.c2:    ; (auditoría 02/12/2026, MEDIO) una ventana al revés (el principio
+        ; detrás del final): nada (antes, el alto o el ancho daban la vuelta)
+        mov bl, [cs:v_ini + 1]
+        cmp bl, [cs:v_fin + 1]
+        ja .fin
+        mov bl, [cs:v_ini]
+        cmp bl, [cs:v_fin]
+        ja .fin
+        mov bl, [cs:v_fin + 1]
         sub bl, [cs:v_ini + 1]
         inc bl                          ; BL = alto
         mov bh, [cs:v_fin]
