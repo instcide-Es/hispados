@@ -105,7 +105,7 @@ módulo Tecladop
     ; (TOUCHPAD-TÁCTIL) a la vista, sus teclas se tocan donde está el dedo
     ; (aunque la pantalla vaya como un touchpad)
     función zona()
-        si v_teclado <> 0 y teclado_visible entonces pon_zona(ZONA_TECLADO, 0, arriba_de(alto_t), pantalla.ancho, alto_t) sino pon_zona(ZONA_TECLADO, 0, 0, 0, 0) fin
+        si v_teclado <> 0 y teclado_visible entonces pon_zona_directa(ZONA_TECLADO, 0, arriba_de(alto_t), pantalla.ancho, alto_t) sino pon_zona_directa(ZONA_TECLADO, 0, 0, 0, 0) fin
     fin
 
     ; otra medida (o la pantalla ha cambiado: girada); el programa vuelve a pintar (EV_TAMAÑO)

@@ -108,7 +108,7 @@ if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; 
 # ---- 4. SIN ACPI, con «tactilsim»: la pantalla, en el escritorio ----
 cp $X/d.img $X/e.img
 mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim tactildirecto" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
   ":pausa 6" ":tecla esc" ":pausa 2" ":captura tt1" ":tecla esc" ":pausa 5" ":captura tt2" ":tecla esc" ":pausa 6" ":captura tt3" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
 S=$X/e.txt
@@ -134,6 +134,20 @@ mira "arrastrar: el botón pulsado donde se tocó (61, 184) y suelto donde se de
 miracap "y el icono de la Consola, arrastrado, queda donde se soltó" tt3 texto 250 430 330 452 Consola notexto 0 200 130 225 Consola
 if [ "$(grep -c "^i2c-hid: pantalla táctil: un toque" $S)" = 1 ] && [ "$(grep -c "mantenido: el botón secundario" $S)" = 1 ]; then ok "(un clic, un secundario: ni el mantenido ni el arrastre dan clics de más)"
 else ko "clics: $(grep -c 'un toque' $S), secundarios: $(grep -c 'mantenido' $S)"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# ---- 4b. (TOUCHPAD-TÁCTIL) lo mismo, con la pantalla COMO UN TOUCHPAD (lo de fábrica) ----
+cp $X/d.img $X/e2.img
+mdel -i $X/e2.img ::ACPI.BIN 2> /dev/null
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/e2.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" ":tecla esc" ":pausa 14" ":captura tt5" > $X/e2.sal 2>&1
+tr -d '\r' < $X/e2.sal > $X/e2.txt
+S=$X/e2.txt
+mira "(TOUCHPAD-TÁCTIL) como touchpad: el toque en (64, 780) NO lleva la flecha allí: el clic va donde está ella (el centro, 400, 300)" \
+  "^i2c-hid: pantalla táctil (como touchpad): toca en (64, 780), [0-9]* dedos$" "^táctil (como touchpad): clic en (400, 300)$"
+mira "(TOUCHPAD-TÁCTIL) mantener 1,6 s sin mover el dedo: el botón secundario, donde está la flecha (400, 300)" \
+  "^táctil (como touchpad): botón secundario en (400, 300)$"
+if [ "$(grep -c '^táctil (como touchpad): clic en' $S)" = 1 ] && ! grep -q "^i2c-hid: pantalla táctil: un toque" $S; then ok "(TOUCHPAD-TÁCTIL) un clic solo (el del toque); ni el mantenido ni el arrastre del dedo dan clics"
+else ko "(TOUCHPAD-TÁCTIL) clics: $(grep -c '^táctil (como touchpad): clic en' $S)"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 # el Administrador de dispositivos: la I2C4 y la pantalla, con su nombre
 cp $X/d.img $X/f.img
@@ -242,7 +256,7 @@ fi
 # ---- SIN ACPI, con «tactilsim=acer» ----
 cp $X/d.img $X/e.img
 mdel -i $X/e.img ::ACPI.BIN 2> /dev/null
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim=acer" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/e.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura registro sinacpi tactilsim=acer tactildirecto" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
   ":pausa 8" ":tecla esc" ":pausa 17" ":hasta 40 1 un toque: clic en (40, 785)" ":pausa 4" ":captura tt4" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
 S=$X/e.txt

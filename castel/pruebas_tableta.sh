@@ -20,14 +20,22 @@
 #      página; los ajustes rápidos; arrastrar el dedo en un programa lo
 #      desplaza; «Girar ya»: 90 grados (las capturas, en vertical); «Pasar a
 #      escritorio», en caliente;
-#   3. QEMU, Automático y sin teclado (sin 8042): «¿Pasar a modo tableta?»;
-#      Sí; enchufar un teclado USB: al escritorio; quitarlo: otra vez la
-#      pregunta; «No volver a preguntar» (y se guarda en PANEL.INI);
+#   3. QEMU, Automático y sin teclado (sin 8042): (TOUCHPAD-TÁCTIL) al modo
+#      tableta solo, sin preguntar; enchufar un teclado USB: al escritorio;
+#      quitarlo: tableta otra vez;
 #   4. QEMU, el teclado en pantalla sin teclado de verdad: sale al tocar el
 #      campo, la ventana sube para que no lo tape; «año\@ áéí» sin el
 #      corrector (los acentos manteniendo la tecla); y con él, «qeu tal
 #      estas» -> «Que tal estas», con las propuestas; y en el escritorio
 #      girado 90 grados (el menú del tapiz: «Girar la pantalla 90 grados»).
+#   (TOUCHPAD-TÁCTIL, 05/12/2026) Las de arriba, con «tactildirecto» (tocan
+#   los botones donde están); la pantalla táctil va COMO UN TOUCHPAD por
+#   omisión, y eso lo prueban:
+#   8. el escritorio: la flecha no salta al dedo, toque = clic donde está ella,
+#      dos toques = doble clic (el Bloc), toque y medio = arrastrar su ventana;
+#      dos dedos (usbmando.py pantalla): el secundario y la rueda;
+#   9. la pantalla de entrada sin teclado: el teclado del núcleo, girada 90
+#      grados con ella delante («giroprueba») y entrando con «año\@1».
 parte_tableta() {
 echo "== Hispa-Pentium: el modo tableta y el teclado en pantalla (TABLETA) =="
 local X=$P/tableta R=$AQUI/.. N=$AQUI/nucleo32 S K D
@@ -82,7 +90,7 @@ local TAB="-device usb-ehci,id=e -device usb-tablet,bus=e.0"
 # ---- 2. Tableta, con teclado ----
 cp $X/d.img $X/t.img
 printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/t.img $X/P.INI ::PANEL.INI
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/t.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/t.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 9" ":captura tab-inicio" ":tocaicono Bloc de notas" ":pausa 3" ":captura tab-bloc" \
   ":tocaen tableta: abajo Abiertas" ":pausa 2" ":captura tab-abiertas" ":tocaen tableta: cerrar NOTAS.TXT - Bloc de notas" ":pausa 3" ":captura tab-cerrada" ":tocaen tableta: abajo Inicio" ":pausa 1" \
   ":desliza 600 300 150 300" ":pausa 2" ":captura tab-pagina2" ":desliza 150 300 600 300" ":pausa 2" \
@@ -109,31 +117,33 @@ mira "girada: «Pasar a escritorio» (en caliente): vuelve el escritorio, con la
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 if saca $X/t.img PANEL.INI $X/p2.ini && grep -q "^forma_de_uso=0" $X/p2.ini; then ok "PANEL.INI: forma_de_uso=0 (se guarda la elección)"; else ko "PANEL.INI no dice forma_de_uso=0: $(cat $X/p2.ini 2> /dev/null | head -c 300)"; fi
 
-# ---- 3. Automático, sin teclado (sin 8042) ----
+# ---- 3. Automático, sin teclado (sin 8042): (TOUCHPAD-TÁCTIL, 05/12/2026) al modo tableta SOLO,
+# sin preguntar (Carlos: «mejor que no pregunte cuando no detecte el teclado, que simplemente
+# cambie a modo tableta»); con el teclado USB (la base), el escritorio; sin él, tableta otra vez ----
 cp $X/d.img $X/u.img
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/u.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
-  ":pausa 11" ":captura tab-pregunta" ":hasta 10 1 tableta: ¿Pasar" ":tocaen tableta: pregunta 0" ":pausa 3" ":captura tab-si" \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/u.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb registro tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 11" ":captura tab-sola" ":hasta 10 1 tableta: en marcha" \
   ":toca 400 20" ":pausa 2" ":tocaen tableta: ajuste Girar ya" ":pausa 4" ":captura tab-antes-de-la-base" \
   ":monitor device_add usb-kbd,bus=e.0,id=tk" ":pausa 7" ":captura tab-con-teclado" ":monitor device_del tk" ":pausa 7" \
-  ":captura tab-pregunta2" ":tocaen tableta: pregunta 2" ":pausa 2" > $X/u.sal 2>&1
+  ":captura tab-sin-teclado2" > $X/u.sal 2>&1
 tr -d '\r' < $X/u.sal > $X/u.txt
 S=$X/u.txt
-mira "Automático sin teclado: «¿Pasar a modo tableta?»" "escritorio: la forma de uso: Automático (teclado: no)" "^tableta: ¿Pasar a modo tableta? (no hay teclado)"
-miracap "la pregunta, en grande: Sí, No y No volver a preguntar" tab-pregunta negrita2 100 50 700 200 "¿Pasar a modo tableta?" negrita15 100 250 700 560 "No volver a preguntar"
-mira "Sí: el modo tableta" "^tableta: en marcha (800 x 600"
+mira "Automático sin teclado: al modo tableta solo, sin preguntar" "escritorio: la forma de uso: Automático (teclado: no)" "^escritorio: no hay teclado: al modo tableta (solo, sin preguntar)$" "^tableta: en marcha (800 x 600"
+if ! grep -q "¿Pasar a modo tableta?" $S; then ok "(TOUCHPAD-TÁCTIL) ni rastro de «¿Pasar a modo tableta?»"; else ko "sale la pregunta: $(grep -m1 'Pasar a modo tableta' $S)"; fi
+miracap "la pantalla de inicio del modo tableta, sin pregunta delante" tab-sola negrita2 0 44 300 100 "Accesorios" negrita15 0 520 800 600 "Abiertas"
 mira "girada 90 grados en tableta, se enchufa un teclado USB (la base): estable 2 s, «base acoplada» (y a ARRANQUE.TXT), la pantalla vuelve a 0 grados (800 x 600) y el escritorio otra vez (en caliente)" \
   "escritorio: la pantalla, girada 90 grados (600 x 800)" "escritorio: base acoplada (hay teclado)" "escritorio: la pantalla, girada 0 grados (800 x 600)" "escritorio: teclado de verdad: sí" "tableta: fuera (el escritorio)"
 miracap "con la base: el escritorio derecho, con la barra de tareas abajo («Inicio», abajo a la izquierda) y a 800 x 600" tab-con-teclado negrita 20 570 60 595 "Inicio"
 if saca $X/u.img ARRANQUE.TXT $X/arr.txt && grep -q "base acoplada" $X/arr.txt && grep -q "base quitada" $X/arr.txt; then ok "ARRANQUE.TXT dice «base acoplada» y «base quitada»"; else ko "ARRANQUE.TXT no dice lo de la base: $(grep -a 'base' $X/arr.txt 2> /dev/null | head -3)"; fi
-mira "quitarlo: «base quitada», la pregunta otra vez; «No volver a preguntar»" "escritorio: base quitada (no hay teclado)" "escritorio: teclado de verdad: no" "escritorio: no se vuelve a preguntar"
-if [ "$(grep -c '^tableta: ¿Pasar a modo tableta?' $S)" = 2 ]; then ok "(la pregunta, dos veces: al arrancar y al quitar el teclado)"; else ko "la pregunta sale $(grep -c '^tableta: ¿Pasar a modo tableta?' $S) veces"; fi
-if saca $X/u.img PANEL.INI $X/p3.ini && grep -q "^tableta_no_preguntar=1" $X/p3.ini && grep -q "^forma_de_uso=2" $X/p3.ini; then ok "PANEL.INI: tableta_no_preguntar=1 (y sigue en Automático)"; else ko "PANEL.INI: $(cat $X/p3.ini 2> /dev/null | head -c 300)"; fi
+mira "quitarlo: «base quitada» y otra vez al modo tableta, solo" "escritorio: base quitada (no hay teclado)" "escritorio: teclado de verdad: no"
+if [ "$(grep -c '^escritorio: no hay teclado: al modo tableta (solo, sin preguntar)$' $S)" = 2 ] && [ "$(grep -c '^tableta: en marcha' $S)" = 2 ]; then ok "(al modo tableta dos veces: al arrancar y al quitar el teclado)"; else ko "al modo tableta: $(grep -c 'no hay teclado: al modo tableta' $S) veces"; fi
+miracap "sin el teclado otra vez: la pantalla de inicio del modo tableta" tab-sin-teclado2 negrita15 0 520 800 600 "Abiertas"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
 # ---- 4. el teclado en pantalla, sin teclado de verdad ----
 cp $X/d.img $X/k.img
 printf 'forma_de_uso=1\r\nteclado_corrector=0\r\n' > $X/P.INI; mcopy -o -i $X/k.img $X/P.INI ::PANEL.INI
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/k.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/k.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 10" ":tocaicono Prueba del teclado" ":pausa 4" ":captura tab-teclado" \
   ":escribetec año\\@ " ":mantienetecla a" ":pausa 1" ":captura tab-variantes" ":tocavar 1" ":mantienetecla e" ":tocavar 1" ":mantienetecla i" ":tocavar 1" ":pausa 1" ":captura tab-escrito" > $X/k.sal 2>&1
 tr -d '\r' < $X/k.sal > $X/k.txt
@@ -146,7 +156,7 @@ if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; 
 # con el corrector
 cp $X/d.img $X/c.img
 printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/c.img $X/P.INI ::PANEL.INI
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/c.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/c.img MODULOS= MEMORIA=128 MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 10" ":tocaicono Prueba del teclado" ":pausa 4" ":escribetec qeu tal esta" ":pausa 1" ":captura tab-propuestas" ":escribetec s" ":pausa 1" > $X/c.sal 2>&1
 tr -d '\r' < $X/c.sal > $X/c.txt
 S=$X/c.txt
@@ -160,7 +170,7 @@ cp $X/d.img $X/p.img
 mcopy -o -i $X/p.img $X/PLUMA.BIN ::PLUMA.BIN
 printf 'nombre=Pluma 2\r\nprograma=\\PLUMA.BIN\r\ntipo=Oficina\r\n' > $X/PLUMA.MNU; mcopy -o -i $X/p.img $X/PLUMA.MNU ::MENU/PLUMA.MNU
 printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/p.img $X/P.INI ::PANEL.INI
-CAPTURAS=$G ESCRIBE=1 DISCO=$X/p.img MODULOS= MEMORIA=256 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/p.img MODULOS= MEMORIA=256 ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 10" ":desliza 600 300 150 300" ":pausa 2" ":tocaicono Pluma 2" ":pausa 8" ":toca 400 300" ":pausa 3" ":escribetec hola " ":pausa 2" ":captura tab-pluma" \
   ":tocaen tableta: abajo Teclado" ":pausa 2" ":captura tab-pluma-sin" ":tocaen tableta: abajo Teclado" ":pausa 2" ":captura tab-pluma-con" \
   ":toca 400 20" ":pausa 2" ":toca 400 480" ":pausa 2" ":toca 400 20" ":pausa 2" ":toca 410 22" ":pausa 2" ":toca 400 20" ":pausa 2" ":desliza 400 300 400 80" ":pausa 2" ":captura tab-sin-ajustes" > $X/p.sal 2>&1
@@ -213,11 +223,88 @@ mira "los informes de los dedos, contados (y cuántos en un segundo)" "el touchp
 miracap "un dedo a la derecha mueve la flecha; dos dedos, el botón secundario: el menú del tapiz, más a la derecha que el centro" tab-touchpad texto 450 300 800 330 "Configuración"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
+# ---- 8. (TOUCHPAD-TÁCTIL, 05/12/2026) la pantalla táctil COMO UN TOUCHPAD (lo de fábrica), en
+# el escritorio: la flecha no salta al dedo; un toque es clic donde está ella; dos toques, doble
+# clic (abre el Bloc); toque y medio agarra y arrastra (la ventana del Bloc, por su título) ----
+cp $X/d.img $X/tp.img
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/tp.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 9" ":dedo esquina" ":dedo mueve 60 60" ":dedo toque" ":pausa 1" ":captura tp-toque" \
+  ":dedo mueve 3 48" ":dedo doble" ":pausa 4" ":captura tp-bloc" \
+  ":dedo mueve 287 -33" ":dedo medio 150 100" ":pausa 2" ":captura tp-arrastrada" > $X/tp.sal 2>&1
+tr -d '\r' < $X/tp.sal > $X/tp.txt
+S=$X/tp.txt
+mira "como touchpad: el toque (el dedo en el centro de la pantalla) es un clic donde está la flecha (60, 60), no donde el dedo" "^táctil (como touchpad): clic en (60, 60)$"
+miracap "y el clic ha elegido «Mi equipo» (el icono de arriba), con la flecha a la vista" tp-toque texto 20 50 110 75 "Mi equipo"
+mira "dos toques: doble clic donde está la flecha (63, 108): el Bloc de notas se abre" "^táctil (como touchpad): doble clic en (63, 108)$" "^escritorio: lanzo .BLOC.BIN"
+miracap "el Bloc, abierto" tp-bloc negrita 100 60 400 90 "NOTAS.TXT - Bloc de notas"
+mira "toque y medio en su título (350, 75): agarra; el dedo lo lleva 150 a la derecha y 100 abajo; al levantarlo, suelta en (500, 175)" \
+  "^táctil (como touchpad): toque y medio: agarra en (350, 75)$" "^táctil (como touchpad): suelta (arrastrado) en (500, 175)$"
+miracap "y la ventana del Bloc se ha movido con él (su título, 150 a la derecha y 100 abajo)" tp-arrastrada negrita 250 160 560 190 "NOTAS.TXT - Bloc de notas" notexto 100 60 400 90 "NOTAS.TXT"
+if ! grep -q "^i2c-hid\|^táctil (como touchpad): botón secundario" $S; then ok "(ni un secundario de más)"; else ko "secundarios de más: $(grep -m2 'secundario' $S)"; fi
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# dos dedos: una pantalla táctil USB de dos dedos de mentira (usbmando.py pantalla, por usb-redir):
+# tocar con dos, el botón secundario donde está la flecha (el menú del tapiz); moverlos, la rueda
+cp $X/d.img $X/t2d.img
+rm -f $X/redir8
+USBMANDO_VE=$X/vivo8 USBMANDO_LOG=$X/pan.log python3 -I $R/tests/tools/usbmando.py $X/redir8 pantalla espera "pantalla t" wait 6 \
+  dedos 2048 2048 2 0.06 dedos 2048 2048 2 0.06 dedos 2048 2048 0 2 \
+  dedos 1000 1000 2 0.03 dedos 1000 1100 2 0.03 dedos 1000 1200 2 0.03 dedos 1000 1300 2 0.03 dedos 1000 1400 2 0.03 dedos 1000 1400 0 2 > $X/pan.mlog 2>&1 &
+sleep 0.5
+SERIE_VIVA=$X/vivo8 CAPTURAS=$G DISCO=$X/t2d.img MODULOS= MEMORIA=128 ARRANQUE="escritorio registro" \
+  QEMU_MAS="-device qemu-xhci,id=xhci -chardev socket,id=rd,path=$X/redir8,server=on,wait=off -device usb-redir,chardev=rd,bus=xhci.0" $N/probar.sh $X/SEMILLA.BIN \
+  ":pausa 12" ":hasta 20 1 táctil (como touchpad): botón secundario" ":pausa 1" ":captura tp-dos" ":hasta 15 1 dos dedos: la rueda" > $X/t2d.sal 2>&1
+wait
+tr -d '\r' < $X/t2d.sal > $X/t2d.txt
+S=$X/t2d.txt
+mira "una pantalla táctil USB de dos dedos (de mentira): tocar con dos dedos es el botón secundario donde está la flecha (el centro, 400, 300)" \
+  "^usb: pantalla táctil (aparato" "^táctil (como touchpad): botón secundario en (400, 300)$"
+miracap "y sale el menú del tapiz en la flecha" tp-dos texto 400 300 640 420 "Cambiar el tapiz"
+mira "mover dos dedos: la rueda (el contenido sigue a los dedos)" "^táctil (como touchpad): dos dedos: la rueda, [1-9][0-9]* pasos en total$"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+
+# ---- 9. (TOUCHPAD-TÁCTIL) la pantalla de entrada SIN teclado (la Acer sin su base): el teclado en
+# pantalla del núcleo, abajo; la pantalla se gira 90 grados con ella delante («giroprueba», como el
+# acelerómetro) y la tapa entera; se escribe «año\@1» (la ñ, la \ y la @) y se entra ----
+local HC=$N/hispac lin
+{ echo '#include <stdint.h>'; echo 'typedef uint32_t u32; typedef uint16_t u16; typedef uint8_t u8;'
+  sed -n '/^static const u16 alta437/,/^};/p' $HC/hispa.c; sed -n '/^int h_utf8_de_437/,/^}/p' $HC/hispa.c; } > $X/utf437.c
+mkdir -p $X/v
+if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC/argon2.c $R/terceros/monocypher/monocypher.c $X/utf437.c -o $X/argon2_prueba > $X/gcc.txt 2>&1 \
+   && lin=$($X/argon2_prueba --resume "$(printf 'a\244o\\@1')" 0123456789abcdef0123456789abcdef 12288 3) \
+   && $N/disco.sh $X/vivo.img 32 panel red ssh > $X/disco9.txt 2>&1 && mcopy -n -i $X/vivo.img '::*.BIN' $X/v/ > /dev/null 2>&1; then
+  printf 'HISPA-USUARIOS 1\r\nu=1|A|0|0|ANA|Ana|%s\r\nu=2|N|3|0|BIBLIOTE|Biblioteca|\r\n' "$lin" > $X/USUARIOS.TXT
+  printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI
+  printf 'teclado_corrector=0\r\n' > $X/PANEL9.INI
+  rm -f $X/ins.img
+  mkfs.fat -F 32 -s 1 -n HISPA -C $X/ins.img 65536 > /dev/null
+  mmd -i $X/ins.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES ::USUARIOS/BIBLIOTE ::USUARIOS/BIBLIOTE/DOCUMENT ::USUARIOS/BIBLIOTE/ESCRITOR ::USUARIOS/BIBLIOTE/AJUSTES
+  mcopy -i $X/ins.img $X/v/ORDENES.BIN $X/v/ARGON2.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/v/PANEL.BIN $X/TECLADO.BIN $X/HISPA.INI $X/USUARIOS.TXT ::HISPA/
+  mcopy -i $X/ins.img $X/PANEL9.INI ::HISPA/PANEL.INI && mcopy -i $X/ins.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN
+  CAPTURAS=$G ESCRIBE=1 SATA=$X/ins.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb giroprueba=90:8" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+    ":pausa 7" ":captura en-0" ":pausa 6" ":captura en-girada" ":giro 90" ":tocaclave año\\@{123}1" ":captura en-escrita" ":tocaclave {intro}" ":pausa 10" ":captura en-dentro" > $X/en.sal 2>&1
+  tr -d '\r' < $X/en.sal > $X/en.txt
+  S=$X/en.txt
+  mira "sin teclado de verdad: la pantalla de entrada saca abajo el teclado del núcleo (y al modo tableta, sin preguntar)" \
+    "^entrada: a la medida de la pantalla (800 x 600), con el teclado en pantalla del núcleo$" "^escritorio: no hay teclado: al modo tableta (solo, sin preguntar)$"
+  miracap "la entrada con su teclado: la ñ, la @ y la \\, Reiniciar y Apagar arriba" en-0 negrita 700 440 800 480 "ñ" negrita 130 550 190 590 "@" negrita 650 0 800 60 "Apagar"
+  mira "la pantalla, girada 90 grados con la entrada delante: la entrada, a la medida nueva (600 x 800), entera" \
+    "^escritorio: la pantalla, girada 90 grados (600 x 800)$" "^entrada: a la medida de la pantalla (600 x 800), con el teclado en pantalla del núcleo$"
+  for c in en-girada en-escrita; do [ -f $G/$c.ppm ] && convert $G/$c.ppm -rotate -90 $G/$c-de-pie.ppm 2> /dev/null; done
+  miracap "girada (de pie): ni rastro del escritorio; la entrada y su teclado tapan toda la pantalla (abajo, la barra del espacio; arriba, Apagar)" en-girada-de-pie \
+    negrita 450 0 600 60 "Apagar" negrita 150 700 450 800 "espacio" notexto 0 0 600 800 "Inicio"
+  mira "con el dedo en el teclado del núcleo, «año\\@1» (la ñ, la \\ y la @; el 1, en «123») e Intro: Ana entra" "^escritorio: sesión abierta$"
+  if ! grep -q "contraseña que no vale" $S; then ok "(a la primera: la contraseña escrita con el teclado del núcleo es la buena)"; else ko "la contraseña no ha valido"; fi
+  if ! grep -a -q "año" $X/en.sal; then ok "(la contraseña no sale por el puerto serie)"; else ko "la contraseña sale por el puerto serie"; fi
+  if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+else
+  ko "no se ha podido hacer el disco instalado con Ana: $(tail -2 $X/gcc.txt) $(tail -2 $X/disco9.txt)"
+fi
+
 # el escritorio girado 90 grados (el menú del tapiz), con la pantalla táctil y sin
 # acelerómetro ((0.8.16) en un PC de mesa, sin pantalla táctil, el menú del tapiz es el
 # de siempre, sin «Girar la pantalla 90 grados»: mantener el dedo es el botón secundario)
 cp $X/d.img $X/g.img
-CAPTURAS=$G DISCO=$X/g.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+CAPTURAS=$G DISCO=$X/g.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
   ":pausa 8" ":mantiene 400 300 1.2" ":pausa 1" ":captura tab-menu-tapiz" ":toca 430 457" ":pausa 4" ":captura esc-girada" > $X/g.sal 2>&1
 tr -d '\r' < $X/g.sal > $X/g.txt
 S=$X/g.txt

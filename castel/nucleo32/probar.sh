@@ -58,6 +58,9 @@
 # de inicio del modo tableta («tableta: icono NOMBRE en (X, Y)»); «:tocaen
 # PREFIJO», donde dice la última línea «PREFIJO en (X, Y)» (los botones del
 # modo tableta: «tableta: ajuste Girar ya», «tableta: pregunta 0»...).
+# (TOUCHPAD-TÁCTIL) «:dedo mueve DX DY | toque | doble | medio DX DY» (la pantalla
+# táctil como touchpad: dedo_qmp.py) y «:tocaclave TEXTO» (el teclado del núcleo
+# de la pantalla de entrada).
 # Necesita python3, nasm, qemu-system-i386 y socat.
 set -u
 export LC_ALL=C.UTF-8
@@ -286,6 +289,20 @@ for orden in "${ORDENES[@]}"; do
     ":tocaicono "*) xy=$(en_donde "tableta: icono ${orden:11}"); [ -n "$xy" ] && toca $xy; continue ;;
     ":tocaen "*) xy=$(en_donde "${orden:8}"); [ -n "$xy" ] && toca $xy; continue ;;
     ":tocaprop "*) xy=$(donde propuesta "${orden:10}"); [ -n "$xy" ] && toca $xy; continue ;;
+    # (TOUCHPAD-TÁCTIL) «:dedo ORDENES»: la pantalla táctil como touchpad (dedo_qmp.py:
+    # mueve DX DY, toque, doble, medio DX DY); «:tocaclave TEXTO»: cada letra en el
+    # teclado del núcleo de la pantalla de entrada («entrada: tecla C X Y»; «{esp}»,
+    # «{borrar}», «{intro}», «{mayus}», «{123}», «{abc}», «{acentos}»)
+    ":dedo "*) python3 -I $AQUI/dedo_qmp.py $T/qmp $PAN_AN $PAN_AL $GIRO ${orden:6}; continue ;;
+    ":tocaclave "*)
+      t=${orden:11}
+      while [ -n "$t" ]; do
+        if [[ $t =~ ^\{([a-z0-9]+)\}(.*)$ ]]; then c=${BASH_REMATCH[1]}; t=${BASH_REMATCH[2]}; else c=${t:0:1}; t=${t:1}; fi
+        xy=$(tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8 | grep -a -F "entrada: tecla $c " | tail -1 | awk '{print $(NF-1), $NF}')
+        [ -n "$xy" ] && toca $xy
+        sleep 0.2
+      done
+      continue ;;
     ":tocavar "*) xy=$(donde variante "${orden:9}"); [ -n "$xy" ] && toca $xy; continue ;;
     ":escribetec "*)
       t=${orden:12}

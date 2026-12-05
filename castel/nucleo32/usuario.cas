@@ -170,7 +170,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop     ; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave     ; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -1775,6 +1775,12 @@ módulo Usuario
     variable cl_clave: arreglo [128] de byte
     variable cl_n: nat32
     variable cl_v: nat32
+    ; (TOUCHPAD-TÁCTIL, 05/12/2026) sin teclado de verdad o en el modo tableta,
+    ; debajo, en la misma ventanita del núcleo, su teclado en pantalla
+    ; (teclaclave.cas: las letras las pone el núcleo; ningún programa las ve)
+    variable cl_al: ent32 = CL_AL
+    variable cl_con: bool
+    variable cl_kb: Teclas
 
     función pinta_cl(c: puntero a Cuenta, quién: puntero a byte, aviso: puntero a byte)
         variable l: puntero a Lienzo
@@ -1782,7 +1788,7 @@ módulo Usuario
         variable r: arreglo [96] de byte
         l := lienzo_de(cl_v)
         si l = nulo entonces devolver fin
-        degradado(valor(l), 0, 0, CL_AN, CL_AL, 0xF4F8FE, 0xD6E6FA)
+        degradado(valor(l), 0, 0, CL_AN, cl_al, 0xF4F8FE, 0xD6E6FA)
         disquete(valor(l), 16, 14, 40)
         copiar_hasta(r, quién, 60)
         concatenar(r, " pide el modo administrador")
@@ -1808,7 +1814,8 @@ módulo Usuario
         texto_negrita(valor(l), 368 - ancho_texto("Cancelar") div 2, 156, "Cancelar", 0xFFFFFF)
         ; (MEDIO 304) la tecla segura (ningún programa la recibe)
         texto(valor(l), (CL_AN - ancho_texto("Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.")) div 2, 196, "Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.", 0x5A7396)
-        repintada(cl_v, 0, 0, CL_AN, CL_AL)
+        si cl_con entonces tc_pinta(valor(l), cl_kb) fin       ; (TOUCHPAD-TÁCTIL)
+        repintada(cl_v, 0, 0, CL_AN, cl_al)
     fin
 
     ; pide en la pantalla la contraseña del usuario c para dárselo a la
@@ -1822,8 +1829,23 @@ módulo Usuario
         variable sí, fuera: bool
         x := ent32(pantalla.ancho div 2) - CL_AN div 2
         yy := ent32(pantalla.alto div 2) - 100     ; (donde estaba: crece hacia abajo)
-        cl_v := crear_ventana("Modo administrador", x, yy, CL_AN, CL_AL, FIJA ob ENCIMA, 0)
-        si cl_v = 0 entonces devolver falso fin
+        ; (TOUCHPAD-TÁCTIL) con el teclado del núcleo debajo (y que quepa)
+        cl_con := tc_hace_falta()
+        cl_al := CL_AL
+        si cl_con entonces
+            k := nat32(tc_alto(CL_AN, ent32(pantalla.alto)))
+            cl_al := CL_AL + ent32(k)
+            tc_empieza(cl_kb, 0, CL_AL, CL_AN, ent32(k))
+            si yy + cl_al + 40 > ent32(pantalla.alto) entonces yy := ent32(pantalla.alto) - cl_al - 40 fin
+            si yy < 0 entonces yy := 0 fin
+            ; (toda la ventanita se toca donde está el dedo)
+            tc_zona(x - 8, yy - 8, CL_AN + 16, cl_al + 48)
+        fin
+        cl_v := crear_ventana("Modo administrador", x, yy, CL_AN, cl_al, FIJA ob ENCIMA, 0)
+        si cl_v = 0 entonces
+            tc_zona(0, 0, 0, 0)
+            devolver falso
+        fin
         pon_segura(cl_v)                        ; (MEDIO 304)
         antes_teclas := teclas_a
         teclas_a := cl_v
@@ -1836,6 +1858,12 @@ módulo Usuario
         fuera := falso
         mientras no fuera y k < 120 * HZ y no actual.matar hacer
             mientras saca_evento(cl_v, 0, e) hacer
+                ; (TOUCHPAD-TÁCTIL) lo tocado en su teclado es su tecla
+                si e.clase = EV_RATÓN_BAJA y cl_con y tc_dentro(cl_kb, ent32(e.a), ent32(e.b)) entonces
+                    e.a := tc_toca(cl_kb, ent32(e.a), ent32(e.b))
+                    e.clase := 0
+                    si e.a <> 0 y e.a <> REPINTA entonces e.clase := EV_TECLA fin
+                fin
                 si e.clase = EV_CERRAR o (e.clase = EV_TECLA y e.a = 27) entonces
                     fuera := cierto
                 sino si (e.clase = EV_TECLA y e.a = '\n') o (e.clase = EV_RATÓN_BAJA y ent32(e.a) >= 200 y ent32(e.a) < 304 y ent32(e.b) >= 146 y ent32(e.b) < 182) entonces
@@ -1875,6 +1903,8 @@ módulo Usuario
         fin
         llenar(cl_clave, 128, 0)
         cl_n := 0
+        si cl_con entonces tc_zona(0, 0, 0, 0) fin     ; (TOUCHPAD-TÁCTIL)
+        cl_con := falso
         si teclas_a = cl_v entonces teclas_a := antes_teclas fin
         pon_segura(0)                           ; (MEDIO 304)
         cerrar_ventana(cl_v, 0)

@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Entrada
 
-    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Ajustes, Fat, Unidades, Textos32, Formato, Mem32, Raton, Tecladop, Teclaclave     ; (TOUCHPAD-TÁCTIL) Raton, Tecladop y Teclaclave: el teclado en pantalla del núcleo
+    importar Cpu, Tareas, Consola, Grafico, Video, Ventanas, Usuario, Cuentas, Ajustes, Fat, Unidades, Textos32, Formato, Mem32, Tecladop, Teclaclave     ; (TOUCHPAD-TÁCTIL) Tecladop y Teclaclave: el teclado en pantalla del núcleo
 
     público constante E_SIGUE = 0               ; (lo que dice atiende_entrada)
     público constante E_DENTRO = 1              ; ha entrado alguien
@@ -174,6 +174,7 @@ módulo Entrada
         filas := ent32((n_ids + por_fila - 1) div por_fila)
         fichas_x := an div 2 - (ent32(por_fila) * (FICHA_AN + 16) - 16) div 2
         fichas_y := 120
+        si con_teclado y al < 700 entonces fichas_y := 100 fin     ; (TOUCHPAD-TÁCTIL) que quepa encima del teclado
         si recuperar entonces fichas_y := 230 fin
         campo_y := fichas_y + filas * (FICHA_AL + 16) + 12
         si campo_y > al - 170 entonces campo_y := al - 170 fin
@@ -183,9 +184,9 @@ módulo Entrada
             si campo_y > al - kb_al - 96 entonces campo_y := al - kb_al - 96 fin
             ; toda la pantalla de entrada se toca donde está el dedo (aunque la
             ; pantalla táctil vaya como un touchpad)
-            pon_zona(ZONA_NÚCLEO, 0, 0, an, al)
+            tc_zona(0, 0, an, al)
         sino
-            pon_zona(ZONA_NÚCLEO, 0, 0, 0, 0)
+            tc_zona(0, 0, 0, 0)
         fin
         kb_dicho := 0xFFFFFFFF
     fin
@@ -532,7 +533,7 @@ módulo Entrada
         limpia_formulario()
         creando := falso
         cortina := 0
-        pon_zona(ZONA_NÚCLEO, 0, 0, 0, 0)       ; (TOUCHPAD-TÁCTIL)
+        tc_zona(0, 0, 0, 0)       ; (TOUCHPAD-TÁCTIL)
         si v_entrada <> 0 entonces cerrar_ventana(v_entrada, 0) fin
         v_entrada := 0
     fin

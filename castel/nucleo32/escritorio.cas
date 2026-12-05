@@ -2348,12 +2348,29 @@ módulo Escritorio
     ; del otro lado)
     variable giro_visto, giro_veces: nat32
     variable giro_bloqueado, giro_inverso, giro_leído: bool
+    variable giro_prueba, giro_prueba_s: nat32  ; (TOUCHPAD-TÁCTIL, las pruebas) «giroprueba=G:S»
+    variable giro_prueba_t: nat32
     función vigila_giro()
         variable g: nat32
+        variable p, q: puntero a byte
         si no giro_leído entonces
             giro_leído := cierto
             giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
             giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
+            ; (TOUCHPAD-TÁCTIL; solo para las pruebas, que QEMU no tiene
+            ; acelerómetro) «giroprueba=90:6»: a los 6 s, la pantalla girada 90
+            ; grados, como si lo dijera el acelerómetro (con la pantalla de
+            ; entrada delante: tiene que seguir tapándolo todo)
+            p := buscar(línea_del_cargador(), "giroprueba=")
+            si p <> nulo entonces
+                giro_prueba := número_tras(p + 11, q)
+                si valor(q) = ':' entonces giro_prueba_s := número_tras(q + 1, q) fin
+                giro_prueba_t := tics ob 1
+            fin
+        fin
+        si giro_prueba_t <> 0 y tics - giro_prueba_t >= giro_prueba_s * HZ entonces
+            giro_prueba_t := 0
+            si giro_prueba = 90 o giro_prueba = 180 o giro_prueba = 270 entonces gira_escritorio(giro_prueba) fin
         fin
         si no acel_hay o giro_bloqueado o no se_puede_girar() entonces devolver fin
         si base_puesta entonces devolver fin    ; (TABLETA-2) en la base, horizontal (salvo a mano)
@@ -4601,6 +4618,11 @@ módulo Escritorio
             caso 3: t := "toque y medio: agarra"
             caso 4: t := "suelta (arrastrado)"
             caso 5: t := "botón secundario"
+            caso 7:
+                tomar_consola()
+                imprimir1("táctil (como touchpad): dos dedos: la rueda, %u pasos en total\n", tp_ruedas)
+                soltar_consola()
+                devolver
             si no: t := "toque directo (zona de teclas o barras): la flecha, donde estaba"
         fin
         tomar_consola()

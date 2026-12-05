@@ -19,7 +19,7 @@
 ;    áé:      á é í ó ú ü ñ ç à è / < > [ ] { } | ~ ^ ` /
 ;             123 º ª · ½ « » + Borrar / ABC * . espacio , Intro
 ;  Mayús vale para una letra (en las letras y en «áé»: Ñ, É, Ç, Ü); puesta,
-;  la tecla va rellena de blanco, con borde grueso y «MAYÚS» (no solo el
+;  la tecla va rellena de blanco, con borde grueso y «Mayús sí» (no solo el
 ;  color). Lo que no es una letra (Mayús, 123, ABC, áé) cambia lo que se ve.
 ;  Va donde se le diga (x, y, ancho, alto: lo que da alto_para), en la
 ;  página 437 de Hispa, como el teclado de verdad.
@@ -27,10 +27,10 @@
 ; =============================================================================
 módulo Teclaclave
 
-    importar Grafico, Letra, Ventanas, Tecladop
+    importar Grafico, Letra, Ventanas, Tecladop, Raton, Textos32
 
     público tipo Teclas = estructura
-        x, y, an, al: ent32                     ; dónde va (en lo de dentro de la ventana)
+        x, ye, an, al: ent32                    ; dónde va (en lo de dentro de la ventana)
         página: nat32                           ; 0 letras, 1 números y signos, 2 acentos
         mayús: bool
         pulsada: ent32                          ; la última tocada (se ve un momento hundida), -1 ninguna
@@ -66,9 +66,16 @@ módulo Teclaclave
         devolver f * 4 + 30
     fin
 
+    ; la zona de la pantalla (como se ve) que se toca donde está el dedo
+    ; aunque la pantalla táctil vaya como un touchpad (Raton.pon_zona); ancho
+    ; 0, ninguna
+    público función tc_zona(x: ent32, yy: ent32, an: ent32, al: ent32)
+        pon_zona_directa(ZONA_NÚCLEO, x, yy, an, al)
+    fin
+
     público función tc_empieza(ref t: Teclas, x: ent32, yy: ent32, an: ent32, al: ent32)
         t.x := x
-        t.y := yy
+        t.ye := yy
         t.an := an
         t.al := al
         t.página := 0
@@ -119,7 +126,7 @@ módulo Teclaclave
         mientras p[i] <> 0 hacer
             si i = k entonces
                 x := x0
-                yy := t.y + 10 + ent32(f) * (h + 5)
+                yy := t.ye + 10 + ent32(f) * (h + 5)
                 w := tc_ancho_de(nat32(p[i])) * m - 4
                 devolver nat32(p[i])
             fin
@@ -132,7 +139,7 @@ módulo Teclaclave
     función tc_rótulo(ref t: Teclas, c: nat32, r: puntero a byte)
         según nat16(c)
             caso K_MAYÚS:
-                si t.mayús entonces copiar(r, "MAYÚS") sino copiar(r, "Mayús") fin
+                si t.mayús entonces copiar(r, "Mayús sí") sino copiar(r, "Mayús") fin
             caso K_BORRAR: copiar(r, "Borrar")
             caso K_123: copiar(r, "123")
             caso K_ABC: copiar(r, "ABC")
@@ -149,8 +156,8 @@ módulo Teclaclave
         variable f, k, c, n: nat32
         variable x, yy, w, h: ent32
         variable r: arreglo [12] de byte
-        rectángulo(l, t.x, t.y, t.an, t.al, 0x1B2A3F)
-        rectángulo(l, t.x, t.y, t.an, 2, 0xE0A030)
+        rectángulo(l, t.x, t.ye, t.an, t.al, 0x1B2A3F)
+        rectángulo(l, t.x, t.ye, t.an, 2, 0xE0A030)
         n := 0
         para f desde 0 hasta 3 hacer
             k := 0
@@ -158,7 +165,7 @@ módulo Teclaclave
             mientras c <> 0 hacer
                 tc_rótulo(t, c, r)
                 si c = K_MAYÚS y t.mayús entonces
-                    ; puesta: rellena de blanco, borde grueso y «MAYÚS»
+                    ; puesta: rellena de blanco, borde grueso y «Mayús sí»
                     rectángulo(l, x - 3, yy - 3, w + 6, h + 6, 0xFFD27A)
                     redondeado(l, x, yy, w, h, 6, 0xFFFFFF, 0xE8EEF6, TODAS)
                     texto_negrita(l, x + w div 2 - ancho_texto(r) div 2, yy + h div 2 - 8, r, 0x14294A)
@@ -181,7 +188,7 @@ módulo Teclaclave
 
     ; ¿cae el punto (de lo de dentro de la ventana) en el teclado?
     público función tc_dentro(ref t: Teclas, px: ent32, py: ent32): bool
-        devolver px >= t.x y py >= t.y y px < t.x + t.an y py < t.y + t.al
+        devolver px >= t.x y py >= t.ye y px < t.x + t.an y py < t.ye + t.al
     fin
 
     ; se ha tocado el punto px, py: la letra (en la 437), 8 (Borrar), '\n'
