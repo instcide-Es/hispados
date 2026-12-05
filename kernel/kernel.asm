@@ -262,7 +262,7 @@ ISO_DL          equ 13              ; extensión, tamaño, unidad, último uso
 %assign HOFF HOFF + %2
 %endmacro
 HMA_SIG         equ 0x21534F44      ; primeros octetos de la HMA con el DOS dentro
-INIT_ORG        equ 0xF0B0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
+INIT_ORG        equ 0xF0C0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
         section .low
 start:
         jmp short .go
@@ -8401,7 +8401,7 @@ normalize:
         test al, al
         jz .cpd
         loop .cp
-        mov byte [di], 0
+        jmp .badpath                ; (auditoría, K8) más de 127: error 3, no recortada
 .cpd:
         mov si, tmpath
         cmp byte [si], 0
@@ -8480,6 +8480,7 @@ normalize:
         mov byte [di], 0
         jmp .loop
 .app:
+        mov bh, 1                   ; (auditoría, K8) un punto por componente
         cmp di, npath
         je .ca
         mov byte [di], '\'
@@ -8490,6 +8491,11 @@ normalize:
         jz .ce
         cmp al, '\'
         je .ce
+        cmp al, '.'                 ; (K8) el segundo: «DATOS.DBF.BAK» no es
+        jne .cb                     ; DATOS.DBF (lo vaciaba); error 2, como
+        dec bh                      ; MS-DOS 6.22
+        js .dos
+.cb:
         mov [di], al
         inc di
         inc si
@@ -8511,6 +8517,9 @@ normalize:
         cmp byte [io_nrdy], 0
         je .err
         mov ax, E_NOTREADY
+        jmp .err
+.dos:
+        mov ax, E_NOFILE
         jmp .err
 .badpath:
         mov ax, E_NOPATH
@@ -16854,6 +16863,8 @@ low_end:
 ;   MARGEN_IMG  = 64 octetos, MARGEN_INIT = 40 octetos
 ;   05/12/2026 (K7 de la auditoría: SFT y handle antes de vaciar; +1 octeto
 ;   neto quitando los .noh que ya no saltan): INIT_ORG en F0B0h
+;   05/12/2026 (K8: un punto por componente, rutas de más de 127): F0C0h.
+;   Con F0D0h ya no cabe .init: NO QUEDA SITIO, lo próximo, adelgazar
 ; Si una de las dos comprobaciones falla, se puede mover INIT_ORG (en
 ; múltiplos de 16) mientras la otra tenga sitio; si no lo tiene ninguna, hay
 ; que adelgazar el núcleo de verdad.
