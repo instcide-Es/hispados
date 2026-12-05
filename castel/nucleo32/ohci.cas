@@ -1,0 +1,780 @@
+; =============================================================================
+;  ohci.cas - las controladoras USB 1.1 «abiertas» (OHCI) del núcleo de
+;  Hispa-Pentium: las de los equipos que no son de Intel ni de VIA (ALi,
+;  SiS, NVIDIA, AMD, OPTi, NEC, las de los Mac de PowerPC...). Las únicas
+;  del Acer TravelMate 632XV (dos ALi M5237, 10B9:5237, sin USB 2.0), las
+;  compañeras de los EHCI de NVIDIA, SiS y algunos AMD, y la que pone
+;  VirtualBox. Según «OpenHCI: Open Host Controller Interface Specification
+;  for USB» 1.0a (escrito desde la norma; nada copiado de otros sistemas).
+;
+;  Sus registros se ven en la memoria (el registro base 0 de PCI):
+;  HcRevision 0x00, HcControl 0x04, HcCommandStatus 0x08, HcInterruptStatus
+;  0x0C, HcInterruptEnable 0x10, HcInterruptDisable 0x14, HcHCCA 0x18,
+;  HcControlHeadED 0x20, HcBulkHeadED 0x28, HcFmInterval 0x34, HcFmNumber
+;  0x3C, HcPeriodicStart 0x40, HcLSThreshold 0x44, el concentrador raíz
+;  (HcRhDescriptorA 0x48, B 0x4C, HcRhStatus 0x50) y un HcRhPortStatus por
+;  puerto desde 0x54.
+;
+;  A diferencia de la UHCI, la controladora hace ella los paquetes: cada
+;  extremo es un descriptor (ED) con la dirección, el número, la velocidad y
+;  el paquete máximo, y de él cuelga una fila de descriptores de
+;  transferencia (TD), cada uno con su búfer entero (hasta dos páginas). La
+;  fila acaba en un TD «de cola» vacío: la controladora trabaja mientras la
+;  cabeza del ED no llegue a él. La alternancia (DATA0/DATA1) la lleva el
+;  ED (su «toggleCarry») y, en control, cada TD.
+;
+;  Cada controladora tiene una página con:
+;   - el HCCA (los 256 primeros octetos): las 32 entradas de la tabla de
+;     interrupción, que apuntan todas a la cadena de las tuberías (se
+;     pregunta en cada trama, como en la UHCI);
+;   - el ED de control (lista de control) y el ED a granel (lista a granel),
+;     siempre en sus listas; en cada transferencia se rellenan con el
+;     aparato y el extremo y se les cuelgan sus TD;
+;   - las tuberías de interrupción: un ED, un TD y su TD de cola cada una
+;     (en la cadena del HCCA), y su búfer;
+;   - (MÓVIL) un ED a granel que no espera, detrás del de trabajo.
+;  Sin interrupciones: todo se mira (HcInterruptEnable a 0).
+;
+;  EL TRASPASO DESDE LA BIOS (norma, 5.1.1.3.3): si HcControl.IR
+;  (InterruptRouting) está a 1, la controladora es de la BIOS por SMM (la
+;  que imita un teclado PS/2 con el teclado USB): se le pide con
+;  OwnershipChangeRequest (HcCommandStatus.OCR, con el aviso OC habilitado
+;  para que salte su SMI) y se espera a que la BIOS ponga IR a 0 (hasta un
+;  segundo). Si no la suelta, se le quita: la imitación del teclado
+;  (HceControl, si la controladora la tiene: HcRevision.L) se apaga, IR a 0
+;  y reinicio. Si IR es 0 pero la controladora no está en «reinicio», la
+;  usaba un controlador de la BIOS sin SMM: se para. Luego, siempre, 50 ms
+;  de reinicio del bus (los aparatos lo ven) y el reinicio de la
+;  controladora (HCR), y en marcha («operativa») en menos de 2 ms.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Ohci
+
+    importar Pci, Paginas, Marcos, Tareas, Usbbase, Mem32
+
+    público constante MAX_OHCI = 4
+    público constante MAX_TUBOS = 8
+    público constante NINGUNA = 0xFFFFFFFF
+
+    ; ---- los registros ----
+    constante REVISIÓN = 0x00
+    constante CONTROL = 0x04
+    constante ÓRDENES = 0x08
+    constante AVISOS = 0x0C                     ; HcInterruptStatus
+    constante AVISOS_SÍ = 0x10                  ; HcInterruptEnable
+    constante AVISOS_NO = 0x14                  ; HcInterruptDisable
+    constante HCCA = 0x18
+    constante CABEZA_CONTROL = 0x20
+    constante ACTUAL_CONTROL = 0x24
+    constante CABEZA_GRANEL = 0x28
+    constante ACTUAL_GRANEL = 0x2C
+    constante INTERVALO = 0x34                  ; HcFmInterval
+    constante TRAMA = 0x3C                      ; HcFmNumber
+    constante INICIO_PERIÓDICO = 0x40
+    constante UMBRAL_BAJA = 0x44
+    constante RAÍZ_A = 0x48
+    constante RAÍZ_ESTADO = 0x50
+    constante PUERTO = 0x54
+    constante HCE_CONTROL = 0x100               ; (la imitación del teclado, si la hay)
+
+    ; ---- HcControl ----
+    constante C_IR = 0x100                      ; InterruptRouting: es de la BIOS (SMM)
+    constante C_RWC = 0x200
+    constante C_ESTADO = 0xC0                   ; HCFS: 00 reinicio, 40h reanudar, 80h operativa, C0h suspendida
+    constante C_OPERATIVA = 0x80
+    constante C_MARCHA = 0x83 ob 0x04 ob 0x10 ob 0x20   ; operativa, 4:1 control/granel, periódica, control y granel
+
+    ; ---- HcCommandStatus ----
+    constante O_HCR = 0x01
+    constante O_CLF = 0x02
+    constante O_BLF = 0x04
+    constante O_OCR = 0x08
+
+    ; ---- HcRhPortStatus ----
+    constante P_CCS = 0x01                      ; algo enchufado
+    constante P_PES = 0x02                      ; habilitado
+    constante P_PRS = 0x10                      ; (al escribir: reiniciar)
+    constante P_PPS = 0x100                     ; con corriente (al escribir: dársela)
+    constante P_LSDA = 0x200                    ; de baja velocidad
+    constante P_CSC = 0x10000
+    constante P_PESC = 0x20000
+    constante P_PRSC = 0x100000
+    constante P_CAMBIOS = 0x1F0000
+
+    ; ---- dónde está cada cosa en la página de la controladora ----
+    constante D_HCCA = 0x000
+    constante D_ED_CONTROL = 0x100
+    constante D_ED_GRANEL = 0x110
+    constante D_COLA_CONTROL = 0x120
+    constante D_COLA_GRANEL = 0x130
+    constante D_TD = 0x140                      ; los de la transferencia en marcha, de 0x10
+    constante D_TUBOS = 0x200                   ; cada tubería, 0x40: ED, TD (+0x10) y su cola (+0x20)
+    constante D_BÚFERES = 0x400                 ; sus búferes, de 0x40
+    constante D_ASINC = 0x600                   ; (MÓVIL) ED, su cola (+0x10) y sus TD (+0x20)
+    constante MAX_ATD = 8
+
+    ; ---- los TD ----
+    constante TD_SETUP = 0
+    constante TD_SALE = 1
+    constante TD_ENTRA = 2
+    constante T_ACARREO = 0                     ; la alternancia, la del ED
+    constante T_DATA0 = 2
+    constante T_DATA1 = 3
+    constante CC_NO_VISTO = 0xF
+    constante CC_PARADA = 4                     ; STALL
+    constante CC_CORTO = 9                      ; DataUnderrun (con R a 0)
+    constante ED_SALTA = 0x4000                 ; sKip
+
+    público tipo Controladora = estructura
+        hay: bool
+        pci: nat32
+        física: nat32                           ; dónde están sus registros (la dirección física)
+        reg: nat32                              ; y a la vista del núcleo
+        puertos: nat32
+        mem: nat32                              ; su página (dirección física, que es la que se ve)
+        primera: nat32                          ; el ED de la primera tubería de la cadena (0: ninguna)
+        tubos: nat32                            ; las que están en uso: un bit cada una
+        pedidos: nat32                          ; las que tienen algo pedido: un bit cada una
+        fi: nat32                               ; el intervalo de la trama (11999)
+        asinc: bool                             ; (MÓVIL) el ED a granel que no espera, en uso
+        an: nat32                               ; (MÓVIL) cuántos TD tiene pedidos
+        aini, alargo: arreglo [MAX_ATD] de nat32
+    fin
+
+    público variable ohcis: arreglo [MAX_OHCI] de Controladora
+    público variable cuántas: nat32
+    ; lo que había y lo que ha pasado, para ARRANQUE.TXT
+    público variable revisión, control_bios, hce_bios: arreglo [MAX_OHCI] de nat32
+    ; el traspaso: 0, nadie la usaba; 1, la BIOS (SMM) la ha soltado; 2, la
+    ; BIOS no la soltaba y se le ha quitado; 3, la usaba la BIOS sin SMM
+    público variable traspaso: arreglo [MAX_OHCI] de nat32
+    público variable rearranques, rearranques_dichos, rearranque_avisos, rearranque_control: arreglo [MAX_OHCI] de nat32
+    variable paradas: arreglo [MAX_OHCI] de bool
+    ; cómo estaba todo la última vez que una petición no ha salido
+    público variable diag_hay: bool
+    público variable diag_cc, diag_control, diag_avisos, diag_tr1, diag_tr2, diag_puerto, diag_cabeza: nat32
+
+    función lee(c: nat32, d: nat32): nat32
+        variable r: puntero a nat32
+        r := puntero(ohcis[c].reg + d)
+        devolver valor(r)
+    fin
+
+    función pon(c: nat32, d: nat32, v: nat32)
+        variable r: puntero a nat32
+        r := puntero(ohcis[c].reg + d)
+        valor(r) := v
+    fin
+
+    ; el intervalo de la trama, con su paquete máximo (FSMPS) y el bit FIT
+    ; cambiado (la norma: cada vez que se escribe FI)
+    función pon_intervalo(c: nat32)
+        variable fi: nat32
+        fi := ohcis[c].fi
+        pon(c, INTERVALO, ((lee(c, INTERVALO) yb 0x80000000) xob 0x80000000) ob (((6 * (fi - 210)) div 7) << 16) ob fi)
+        pon(c, INICIO_PERIÓDICO, (fi * 9) div 10)
+        pon(c, UMBRAL_BAJA, 0x628)
+    fin
+
+    ; reinicia la controladora (HCR) y la pone en marcha con sus listas (lo
+    ; de la página no se toca: sirve también para volver a ponerla en marcha
+    ; si se ha parado). Falso si no sale del reinicio.
+    función arranca(c: nat32): bool
+        variable tope: nat32
+        pon(c, ÓRDENES, O_HCR)
+        tope := tics + 2
+        mientras lee(c, ÓRDENES) yb O_HCR <> 0 hacer
+            si tics > tope entonces devolver falso fin
+        fin
+        ; (está suspendida: hay 2 ms para ponerla en marcha)
+        pon(c, AVISOS_NO, 0xFFFFFFFF)
+        pon(c, HCCA, ohcis[c].mem + D_HCCA)
+        pon(c, CABEZA_CONTROL, ohcis[c].mem + D_ED_CONTROL)
+        pon(c, ACTUAL_CONTROL, 0)
+        pon(c, CABEZA_GRANEL, ohcis[c].mem + D_ED_GRANEL)
+        pon(c, ACTUAL_GRANEL, 0)
+        pon_intervalo(c)
+        pon(c, CONTROL, C_MARCHA)
+        pon(c, AVISOS, 0x4000007F)
+        ; (hay controladoras que pierden FmInterval al pasar a operativa)
+        si lee(c, INTERVALO) yb 0x3FFF0000 = 0 entonces pon_intervalo(c) fin
+        devolver cierto
+    fin
+
+    ; toma la controladora OHCI que está en ese sitio del bus PCI: se la
+    ; quita a la BIOS, la reinicia, la pone en marcha y da corriente a sus
+    ; puertos. Da su número, o NINGUNA.
+    público función prepara(pci: nat32): nat32
+        variable c, base, v, ctl, i, a, espera: nat32
+        variable q: puntero a nat32
+        si cuántas >= MAX_OHCI entonces devolver NINGUNA fin
+        base := pci_memoria(pci, 0)
+        si base = 0 entonces devolver NINGUNA fin
+        pci_enciende(pci)
+        v := mapear_aparato(base, 0x1000)
+        si v = 0 entonces devolver NINGUNA fin
+        c := cuántas
+        ohcis[c].hay := falso
+        ohcis[c].pci := pci
+        ohcis[c].física := base
+        ohcis[c].reg := v
+        revisión[c] := lee(c, REVISIÓN)
+        si revisión[c] = 0xFFFFFFFF entonces devolver NINGUNA fin
+        ctl := lee(c, CONTROL)
+        control_bios[c] := ctl
+        hce_bios[c] := 0
+        si revisión[c] yb 0x100 <> 0 entonces hce_bios[c] := lee(c, HCE_CONTROL) fin
+        traspaso[c] := 0
+        rearranques[c] := 0
+        rearranques_dichos[c] := 0
+        paradas[c] := falso
+        si ctl yb C_IR <> 0 entonces
+            ; es de la BIOS (SMM): se le pide, y se espera a que la suelte
+            pon(c, AVISOS_SÍ, 0x40000000)       ; (OC: que salte su SMI)
+            pon(c, ÓRDENES, O_OCR)
+            i := 0
+            mientras lee(c, CONTROL) yb C_IR <> 0 y i < 100 hacer
+                espera_ms(10)
+                i := i + 1
+            fin
+            traspaso[c] := 1
+            si lee(c, CONTROL) yb C_IR <> 0 entonces
+                ; no la suelta: se le quita (su teclado de mentira, apagado)
+                traspaso[c] := 2
+                si revisión[c] yb 0x100 <> 0 entonces pon(c, HCE_CONTROL, 0) fin
+                pon(c, CONTROL, 0)
+            fin
+        sino si ctl yb C_ESTADO <> 0 entonces
+            ; la usaba un controlador de la BIOS sin SMM
+            traspaso[c] := 3
+        fin
+        ; (lo que quede de la imitación del teclado, apagado)
+        si revisión[c] yb 0x100 <> 0 entonces
+            si lee(c, HCE_CONTROL) yb 1 <> 0 entonces pon(c, HCE_CONTROL, 0) fin
+        fin
+        pon(c, AVISOS_NO, 0xFFFFFFFF)
+        pon(c, AVISOS, 0x4000007F)
+        ; el intervalo de la trama: el que haya ajustado la BIOS, si es razonable
+        ohcis[c].fi := lee(c, INTERVALO) yb 0x3FFF
+        si ohcis[c].fi < 11000 o ohcis[c].fi > 13000 entonces ohcis[c].fi := 11999 fin
+        ; reinicio del bus: 50 ms (lo ven los aparatos)
+        pon(c, CONTROL, 0)
+        espera_ms(50)
+        ; la página: HCCA, los ED de trabajo y sus colas
+        si ohcis[c].mem = 0 entonces ohcis[c].mem := reservar_marco() fin
+        si ohcis[c].mem = 0 entonces devolver NINGUNA fin
+        llenar(puntero(ohcis[c].mem), 0x1000, 0)
+        q := puntero(ohcis[c].mem + D_ED_CONTROL)
+        q[1] := ohcis[c].mem + D_COLA_CONTROL
+        q[2] := ohcis[c].mem + D_COLA_CONTROL
+        q := puntero(ohcis[c].mem + D_ED_GRANEL)
+        q[1] := ohcis[c].mem + D_COLA_GRANEL
+        q[2] := ohcis[c].mem + D_COLA_GRANEL
+        ohcis[c].primera := 0
+        ohcis[c].tubos := 0
+        ohcis[c].pedidos := 0
+        ohcis[c].asinc := falso
+        si no arranca(c) entonces devolver NINGUNA fin
+        ; el concentrador raíz: cuántos puertos (hay controladoras que la
+        ; primera vez dan 0) y corriente a todos
+        a := lee(c, RAÍZ_A)
+        i := 0
+        mientras ((a yb 0xFF) = 0 o (a yb 0xFF) > 15) y i < 5 hacer
+            espera_ms(2)
+            a := lee(c, RAÍZ_A)
+            i := i + 1
+        fin
+        ohcis[c].puertos := a yb 0xFF
+        si ohcis[c].puertos > 15 entonces ohcis[c].puertos := 15 fin
+        si ohcis[c].puertos = 0 entonces
+            pon(c, CONTROL, 0)
+            devolver NINGUNA
+        fin
+        si a yb 0x200 = 0 entonces
+            pon(c, RAÍZ_ESTADO, 0x10000)        ; corriente a todos (SetGlobalPower)
+            si a yb 0x100 <> 0 entonces
+                para i desde 0 hasta ohcis[c].puertos - 1 hacer pon(c, PUERTO + i * 4, P_PPS) fin
+            fin
+            espera := (a >> 24) * 2
+            si espera < 20 entonces espera := 20 fin
+            si espera > 500 entonces espera := 500 fin
+            espera_ms(espera)
+        fin
+        ohcis[c].hay := cierto
+        cuántas := cuántas + 1
+        devolver c
+    fin
+
+    ; deja la controladora parada (para apagar o reiniciar el equipo)
+    público función para_(c: nat32)
+        si c >= MAX_OHCI entonces devolver fin
+        paradas[c] := cierto
+        si ohcis[c].hay entonces
+            pon(c, AVISOS_NO, 0xFFFFFFFF)
+            pon(c, CONTROL, 0)
+        fin
+    fin
+
+    ; ¿está en marcha? Si se ha parado (un error que no se recupera, UE, o ya
+    ; no está operativa), se apunta lo visto y se pone en marcha otra vez con
+    ; sus listas. Y los avisos que se van acumulando (la cola de hechos, el
+    ; principio de trama), borrados. Cierto si estaba parada.
+    público función vigila(c: nat32): bool
+        variable s, m: nat32
+        si c >= MAX_OHCI entonces devolver falso fin
+        si no ohcis[c].hay o paradas[c] entonces devolver falso fin
+        s := lee(c, AVISOS)
+        si s = 0xFFFFFFFF entonces devolver falso fin
+        m := lee(c, CONTROL)
+        si s yb 0x10 = 0 y m yb C_ESTADO = C_OPERATIVA entonces
+            si s yb 0x26 <> 0 entonces pon(c, AVISOS, s yb 0x26) fin
+            devolver falso
+        fin
+        si rearranques[c] = 0 entonces
+            rearranque_avisos[c] := s
+            rearranque_control[c] := m
+        fin
+        rearranques[c] := rearranques[c] + 1
+        pci_escribir16(ohcis[c].pci, 0x06, 0xF900)
+        arranca(c)
+        devolver cierto
+    fin
+
+    ; cómo está todo ahora que una petición no ha salido
+    función apunta_diag(c: nat32, ref a: Aparato, cc: nat32, ed: puntero a nat32)
+        diag_hay := cierto
+        diag_cc := cc
+        diag_control := lee(c, CONTROL)
+        diag_avisos := lee(c, AVISOS)
+        diag_tr1 := lee(c, TRAMA) yb 0xFFFF
+        espera_ms(5)
+        diag_tr2 := lee(c, TRAMA) yb 0xFFFF
+        diag_puerto := 0
+        si a.puerto_raíz >= 1 y a.puerto_raíz <= ohcis[c].puertos entonces diag_puerto := lee(c, PUERTO + (a.puerto_raíz - 1) * 4) fin
+        diag_cabeza := ed[2]
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los puertos (del concentrador raíz). Ojo: en HcRhPortStatus escribir un
+    ;  1 en el bit 0 DESHABILITA el puerto: nunca se escribe lo leído.
+    ; -------------------------------------------------------------------------
+    ; lo que hay en el puerto p (desde 1): bit 0, algo enchufado; bit 1, habilitado
+    público función puerto_estado(c: nat32, p: nat32): nat32
+        variable v: nat32
+        v := lee(c, PUERTO + (p - 1) * 4)
+        si v = 0xFFFFFFFF entonces devolver 0 fin
+        devolver v yb 3
+    fin
+
+    ; ¿ha cambiado lo enchufado en el puerto p desde la última vez? (los
+    ; avisos quedan borrados)
+    público función puerto_cambio(c: nat32, p: nat32): bool
+        variable d, v: nat32
+        d := PUERTO + (p - 1) * 4
+        v := lee(c, d)
+        si v = 0xFFFFFFFF o v yb (P_CSC ob P_PESC) = 0 entonces devolver falso fin
+        pon(c, d, v yb P_CAMBIOS)
+        devolver v yb P_CSC <> 0
+    fin
+
+    ; reinicia el puerto p (el reinicio lo cronometra la controladora: unos
+    ; 10 ms) y queda habilitado. Da la velocidad de lo que hay (V_BAJA o
+    ; V_PLENA), o 0 si no hay nada o no queda habilitado.
+    público función puerto_reinicia(c: nat32, p: nat32): nat32
+        variable d, v, i, vez: nat32
+        d := PUERTO + (p - 1) * 4
+        si lee(c, d) yb P_CCS = 0 entonces devolver 0 fin
+        si lee(c, d) yb P_PPS = 0 entonces
+            pon(c, d, P_PPS)
+            espera_ms(20)
+        fin
+        vez := 0
+        mientras vez < 3 hacer
+            pon(c, d, P_PRS)
+            i := 0
+            v := lee(c, d)
+            mientras v yb P_PRSC = 0 y i < 20 hacer
+                espera_ms(5)
+                v := lee(c, d)
+                i := i + 1
+            fin
+            pon(c, d, P_CAMBIOS)
+            si v yb P_CCS = 0 entonces devolver 0 fin
+            si v yb P_PES <> 0 entonces
+                espera_ms(20)                   ; (el aparato se repone del reinicio)
+                si lee(c, d) yb P_LSDA <> 0 entonces devolver V_BAJA fin
+                devolver V_PLENA
+            fin
+            vez := vez + 1
+        fin
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Las transferencias
+    ; -------------------------------------------------------------------------
+    ; lo primero del ED: a quién (dirección, extremo, velocidad, paquete)
+    función info_ed(ref a: Aparato, extremo: nat32, paquete: nat32): nat32
+        variable v: nat32
+        v := (a.dir yb 0x7F) ob ((extremo yb 0x0F) << 7) ob ((paquete yb 0x7FF) << 16)
+        si a.velocidad = V_BAJA entonces v := v ob 0x2000 fin
+        devolver v
+    fin
+
+    ; rellena un TD: qué es (SETUP, sale o entra), la alternancia, el búfer
+    ; (dirección física) y sus octetos; con «redondeo» un paquete corto no es
+    ; un error; enlazado con «siguiente»
+    función pon_td(t: puntero a nat32, qué: nat32, alterna: nat32, búfer: nat32, n: nat32, redondeo: bool, siguiente: nat32)
+        variable v: nat32
+        v := (CC_NO_VISTO << 28) ob (alterna << 24) ob (7 << 21) ob (qué << 19)
+        si redondeo entonces v := v ob 0x40000 fin
+        t[0] := v
+        si n = 0 entonces
+            t[1] := 0
+            t[3] := 0
+        sino
+            t[1] := búfer
+            t[3] := búfer + n - 1
+        fin
+        t[2] := siguiente
+    fin
+
+    ; los octetos que han ido en un TD ya hecho (que empezaba en «ini» con «n»)
+    función hechos_td(t: puntero a nat32, ini: nat32, n: nat32): nat32
+        si n = 0 entonces devolver 0 fin
+        si t[1] = 0 entonces devolver n fin
+        si t[1] < ini o t[1] > ini + n entonces devolver 0 fin
+        devolver t[1] - ini
+    fin
+
+    ; quita de en medio lo que cuelga de un ED que no acaba: se salta, se
+    ; espera a que la controladora deje de mirarlo (una trama) y se vacía
+    ; (la alternancia se queda)
+    función vacía_ed(ed: puntero a nat32)
+        ed[0] := ed[0] ob ED_SALTA
+        espera_ms(2)
+        ed[2] := ed[1] ob (ed[2] yb 2)
+        ed[0] := ed[0] yb nob ED_SALTA
+    fin
+
+    ; cuelga del ED los TD que empiezan en «primero» y espera (hasta «cs»
+    ; centésimas) a que acaben. Da 0, T_PARADA o T_FALLO; en «cc», cómo ha
+    ; acabado el que ha fallado.
+    función ejecuta(c: nat32, ref a: Aparato, ed: puntero a nat32, primero: nat32, n: nat32, orden: nat32, cs: nat32): ent32
+        variable t: puntero a nat32
+        variable tope, tic, h, i, cc: nat32
+        ed[2] := primero ob (ed[2] yb 2)
+        pon(c, ÓRDENES, orden)
+        tope := tics + cs + 1
+        tic := tics - 1
+        mientras cierto hacer
+            h := ed[2]
+            si h yb 1 <> 0 entonces
+                ; parado por un error: cuál ha sido
+                cc := 0
+                i := 0
+                mientras i < n hacer
+                    t := puntero(primero + i * 0x10)
+                    si (t[0] >> 28) <> 0 y (t[0] >> 28) < 0xE entonces
+                        cc := t[0] >> 28
+                        romper
+                    fin
+                    i := i + 1
+                fin
+                ed[2] := ed[1] ob (h yb 2)
+                si cc = CC_PARADA entonces devolver T_PARADA fin
+                apunta_diag(c, a, cc, ed)
+                devolver T_FALLO
+            fin
+            si (h yb 0xFFFFFFF0) = ed[1] entonces devolver 0 fin
+            si tics <> tic entonces
+                tic := tics
+                si vigila(c) entonces pon(c, ÓRDENES, orden) fin
+            fin
+            si tics > tope o a.ido entonces
+                apunta_diag(c, a, 0xFF, ed)
+                vacía_ed(ed)
+                devolver T_FALLO
+            fin
+        fin
+        devolver T_FALLO
+    fin
+
+    ; una transferencia de control (como la de uhci.cas): la petición (8
+    ; octetos en «petición») y n de datos (en «datos», dentro de una página)
+    público función control(c: nat32, ref a: Aparato, petición: nat32, datos: nat32, n: nat32, entra: bool): ent32
+        variable ed, t: puntero a nat32
+        variable base, k, qué: nat32
+        variable r: ent32
+        ed := puntero(ohcis[c].mem + D_ED_CONTROL)
+        si (ed[2] yb 0xFFFFFFF0) <> ed[1] entonces vacía_ed(ed) fin
+        ed[0] := info_ed(a, 0, a.paquete0)
+        base := ohcis[c].mem + D_TD
+        k := 0
+        pon_td(puntero(base), TD_SETUP, T_DATA0, petición, 8, falso, base + 0x10)
+        k := 1
+        si n <> 0 entonces
+            qué := TD_SALE
+            si entra entonces qué := TD_ENTRA fin
+            pon_td(puntero(base + 0x10), qué, T_DATA1, datos, n, cierto, base + 0x20)
+            k := 2
+        fin
+        ; el estado: al revés que los datos (y, sin datos, entra), sin octetos
+        qué := TD_ENTRA
+        si n <> 0 y entra entonces qué := TD_SALE fin
+        pon_td(puntero(base + k * 0x10), qué, T_DATA1, 0, 0, falso, ohcis[c].mem + D_COLA_CONTROL)
+        r := ejecuta(c, a, ed, base, k + 1, O_CLF, 100)
+        si r <> 0 entonces devolver r fin
+        si n = 0 entonces devolver 0 fin
+        t := puntero(base + 0x10)
+        devolver ent32(hechos_td(t, datos, n))
+    fin
+
+    ; una transferencia a granel (como la de uhci.cas): un TD cada vez (de
+    ; hasta dos páginas, en paquetes enteros), con la alternancia del extremo
+    ; en el ED
+    público función granel(c: nat32, ref a: Aparato, ref e: Extremo, datos: nat32, n: nat32, cs: nat32): ent32
+        variable ed, t: puntero a nat32
+        variable k, queda, hechos, total, qué, dir: nat32
+        variable r: ent32
+        si e.paquete = 0 entonces devolver T_FALLO fin
+        ed := puntero(ohcis[c].mem + D_ED_GRANEL)
+        si (ed[2] yb 0xFFFFFFF0) <> ed[1] entonces vacía_ed(ed) fin
+        ed[0] := info_ed(a, e.número, e.paquete)
+        qué := TD_SALE
+        si e.número yb 0x80 <> 0 entonces qué := TD_ENTRA fin
+        t := puntero(ohcis[c].mem + D_TD)
+        total := 0
+        queda := n
+        mientras queda > 0 hacer
+            dir := datos + (n - queda)
+            k := 0x2000 - (dir yb 0xFFF)
+            si k >= queda entonces
+                k := queda
+            sino
+                k := k - (k mod e.paquete)
+            fin
+            pon_td(t, qué, T_ACARREO, dir, k, cierto, ohcis[c].mem + D_COLA_GRANEL)
+            ed[2] := (ed[2] yb nob 2) ob ((e.alterna yb 1) << 1)
+            r := ejecuta(c, a, ed, nat32(t), 1, O_BLF, cs)
+            e.alterna := (ed[2] >> 1) yb 1
+            si r <> 0 entonces devolver r fin
+            hechos := hechos_td(t, dir, k)
+            total := total + hechos
+            queda := queda - k
+            si hechos < k entonces devolver ent32(total) fin   ; ha llegado menos: se acabó
+        fin
+        devolver ent32(total)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Las tuberías de interrupción (en la cadena del HCCA: se pregunta en
+    ;  cada trama)
+    ; -------------------------------------------------------------------------
+    ; las 32 entradas de la tabla de interrupción, a la primera de la cadena
+    función pon_tabla(c: nat32)
+        variable h: puntero a nat32
+        variable k: nat32
+        h := puntero(ohcis[c].mem + D_HCCA)
+        para k desde 0 hasta 31 hacer h[k] := ohcis[c].primera fin
+    fin
+
+    función ed_tubo(c: nat32, t: nat32): nat32
+        devolver ohcis[c].mem + D_TUBOS + t * 0x40
+    fin
+
+    público función tubo_abre(c: nat32, ref a: Aparato, ref e: Extremo): nat32
+        variable q: puntero a nat32
+        variable i, b, p: nat32
+        i := 0
+        mientras i < MAX_TUBOS y ohcis[c].tubos yb (nat32(1) << i) <> 0 hacer i := i + 1 fin
+        si i >= MAX_TUBOS entonces devolver NINGUNA fin
+        b := ed_tubo(c, i)
+        llenar(puntero(b), 0x40, 0)
+        p := e.paquete
+        si p > 64 o p = 0 entonces p := 64 fin
+        q := puntero(b)
+        q[0] := info_ed(a, e.número, p)
+        q[1] := b + 0x20                        ; la cola
+        q[2] := b + 0x20                        ; (vacía; la alternancia, DATA0)
+        q[3] := ohcis[c].primera
+        ohcis[c].primera := b
+        pon_tabla(c)
+        ohcis[c].tubos := ohcis[c].tubos ob (nat32(1) << i)
+        ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << i)
+        devolver i
+    fin
+
+    ; la tubería t ya no se usa: su ED se salta y sale de la cadena (sigue
+    ; apuntando a la siguiente, por si la controladora estaba en él), y un
+    ; par de tramas para que deje de mirarla
+    público función tubo_cierra(c: nat32, t: nat32)
+        variable q, w: puntero a nat32
+        variable b, j: nat32
+        si t >= MAX_TUBOS entonces devolver fin
+        si ohcis[c].tubos yb (nat32(1) << t) = 0 entonces devolver fin
+        b := ed_tubo(c, t)
+        q := puntero(b)
+        q[0] := q[0] ob ED_SALTA
+        si ohcis[c].primera = b entonces
+            ohcis[c].primera := q[3]
+            pon_tabla(c)
+        sino
+            para j desde 0 hasta MAX_TUBOS - 1 hacer
+                w := puntero(ed_tubo(c, j))
+                si j <> t y ohcis[c].tubos yb (nat32(1) << j) <> 0 y w[3] = b entonces w[3] := q[3] fin
+            fin
+        fin
+        ohcis[c].tubos := ohcis[c].tubos yb nob (nat32(1) << t)
+        ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
+        espera_ms(2)
+    fin
+
+    público función tubo_datos(c: nat32, t: nat32): puntero a byte
+        devolver puntero(ohcis[c].mem + D_BÚFERES + t * 0x40)
+    fin
+
+    ; pide n octetos (hasta 64) por la tubería t (si ya hay algo pedido que
+    ; no ha llegado, sigue pidiéndose eso)
+    público función tubo_pide(c: nat32, t: nat32, n: nat32)
+        variable q: puntero a nat32
+        variable b: nat32
+        si t >= MAX_TUBOS entonces devolver fin
+        b := ed_tubo(c, t)
+        q := puntero(b)
+        si q[2] yb 1 = 0 y (q[2] yb 0xFFFFFFF0) <> q[1] entonces devolver fin
+        si n > 64 entonces n := 64 fin
+        si n = 0 entonces n := 1 fin
+        pon_td(puntero(b + 0x10), TD_ENTRA, T_ACARREO, ohcis[c].mem + D_BÚFERES + t * 0x40, n, cierto, b + 0x20)
+        ohcis[c].pedidos := ohcis[c].pedidos ob (nat32(1) << t)
+        q[2] := (b + 0x10) ob (q[2] yb 2)       ; (y si estaba parado, deja de estarlo)
+    fin
+
+    público función tubo_mira(c: nat32, t: nat32, n: nat32): ent32
+        variable q, d: puntero a nat32
+        variable b, h: nat32
+        si t >= MAX_TUBOS entonces devolver T_FALLO fin
+        si ohcis[c].pedidos yb (nat32(1) << t) = 0 entonces devolver T_ESPERA fin
+        b := ed_tubo(c, t)
+        q := puntero(b)
+        d := puntero(b + 0x10)
+        h := q[2]
+        si h yb 1 <> 0 entonces
+            ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
+            devolver T_FALLO
+        fin
+        si (h yb 0xFFFFFFF0) <> q[1] entonces
+            vigila(c)
+            devolver T_ESPERA
+        fin
+        ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
+        si (d[0] >> 28) <> 0 entonces devolver T_FALLO fin
+        devolver ent32(hechos_td(d, ohcis[c].mem + D_BÚFERES + t * 0x40, d[3] + 1 - (ohcis[c].mem + D_BÚFERES + t * 0x40)))
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (MÓVIL) A granel sin esperar: un ED propio en la lista a granel, detrás
+    ;  del de trabajo, con una fila de TD (uno por trozo de hasta dos
+    ;  páginas); el último con redondeo y los demás sin él, para que un
+    ;  paquete corto en medio pare el ED (DataUnderrun) y ahí acabe
+    ; -------------------------------------------------------------------------
+    público función asinc_abre(c: nat32, ref a: Aparato, ref e: Extremo): nat32
+        variable q, w: puntero a nat32
+        variable b: nat32
+        si ohcis[c].asinc o e.paquete = 0 entonces devolver NINGUNA fin
+        b := ohcis[c].mem + D_ASINC
+        llenar(puntero(b), 0x100, 0)
+        q := puntero(b)
+        q[0] := info_ed(a, e.número, e.paquete)
+        q[1] := b + 0x10
+        q[2] := b + 0x10
+        q[3] := 0
+        w := puntero(ohcis[c].mem + D_ED_GRANEL)
+        w[3] := b
+        ohcis[c].asinc := cierto
+        ohcis[c].an := 0
+        devolver 0
+    fin
+
+    ; pide hasta n octetos a «datos» (física, seguida)
+    público función asinc_pide(c: nat32, t: nat32, datos: nat32, n: nat32)
+        variable q: puntero a nat32
+        variable b, i, k, dir, queda, p, sig: nat32
+        si no ohcis[c].asinc entonces devolver fin
+        b := ohcis[c].mem + D_ASINC
+        q := puntero(b)
+        si q[2] yb 1 = 0 y (q[2] yb 0xFFFFFFF0) <> q[1] entonces vacía_ed(q) fin
+        p := (q[0] >> 16) yb 0x7FF
+        si p = 0 entonces p := 64 fin
+        i := 0
+        queda := n
+        mientras queda > 0 y i < MAX_ATD hacer
+            dir := datos + (n - queda)
+            k := 0x2000 - (dir yb 0xFFF)
+            si k >= queda entonces k := queda sino k := k - (k mod p) fin
+            ohcis[c].aini[i] := dir
+            ohcis[c].alargo[i] := k
+            queda := queda - k
+            i := i + 1
+        fin
+        ohcis[c].an := i
+        si i = 0 entonces devolver fin
+        para k desde 0 hasta i - 1 hacer
+            sig := b + 0x20 + (k + 1) * 0x10
+            si k = i - 1 entonces sig := b + 0x10 fin
+            pon_td(puntero(b + 0x20 + k * 0x10), TD_ENTRA, T_ACARREO, ohcis[c].aini[k], ohcis[c].alargo[k], k = i - 1, sig)
+        fin
+        q[2] := (b + 0x20) ob (q[2] yb 2)
+        pon(c, ÓRDENES, O_BLF)
+    fin
+
+    ; ¿ha llegado? Los octetos, T_ESPERA o T_FALLO
+    público función asinc_mira(c: nat32, t: nat32, n: nat32): ent32
+        variable q, d: puntero a nat32
+        variable b, h, i, total, cc, k: nat32
+        si no ohcis[c].asinc o ohcis[c].an = 0 entonces devolver T_FALLO fin
+        b := ohcis[c].mem + D_ASINC
+        q := puntero(b)
+        h := q[2]
+        si h yb 1 = 0 y (h yb 0xFFFFFFF0) <> q[1] entonces
+            vigila(c)
+            pon(c, ÓRDENES, O_BLF)
+            devolver T_ESPERA
+        fin
+        total := 0
+        i := 0
+        mientras i < ohcis[c].an hacer
+            d := puntero(b + 0x20 + i * 0x10)
+            cc := d[0] >> 28
+            si cc >= 0xE entonces romper fin                  ; (no se ha llegado a él)
+            k := hechos_td(d, ohcis[c].aini[i], ohcis[c].alargo[i])
+            si cc = CC_CORTO o (cc = 0 y k < ohcis[c].alargo[i]) entonces
+                total := total + k
+                romper
+            fin
+            si cc <> 0 entonces
+                q[2] := q[1] ob (h yb 2)
+                ohcis[c].an := 0
+                devolver T_FALLO
+            fin
+            total := total + k
+            i := i + 1
+        fin
+        si h yb 1 <> 0 entonces q[2] := q[1] ob (h yb 2) fin
+        ohcis[c].an := 0
+        devolver ent32(total)
+    fin
+
+    público función asinc_cierra(c: nat32, t: nat32)
+        variable q, w: puntero a nat32
+        si no ohcis[c].asinc entonces devolver fin
+        q := puntero(ohcis[c].mem + D_ASINC)
+        q[0] := q[0] ob ED_SALTA
+        w := puntero(ohcis[c].mem + D_ED_GRANEL)
+        w[3] := 0
+        espera_ms(2)
+        ohcis[c].asinc := falso
+        ohcis[c].an := 0
+    fin
+
+fin Ohci.

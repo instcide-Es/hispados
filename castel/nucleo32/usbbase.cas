@@ -19,6 +19,7 @@ módulo Usbbase
     público constante HC_UHCI = 1
     público constante HC_EHCI = 2
     público constante HC_XHCI = 3
+    público constante HC_OHCI = 4                ; (TRAVELMATE) las USB 1.1 «abiertas» (ohci.cas)
 
     público constante SIN_APARATO = 0xFFFFFFFF
     público constante MAX_EXTREMOS = 6          ; los extremos (aparte del 0) que se llevan de cada aparato

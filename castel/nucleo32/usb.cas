@@ -21,7 +21,7 @@
 ; =============================================================================
 módulo Usb
 
-    importar Pci, Marcos, Tareas, Usbbase, Ehci, Xhci, Uhci, Mem32, Registro
+    importar Pci, Marcos, Tareas, Usbbase, Ehci, Xhci, Uhci, Ohci, Mem32, Registro
 
     público constante MAX_APARATOS = 16
     público constante MAX_TUBOS = 12
@@ -100,6 +100,8 @@ módulo Usb
                 r := Xhci.control(a.hc, a, página, página + DATOS, n, pide yb 0x80 <> 0)
             sino si a.hc_clase = HC_EHCI entonces
                 r := Ehci.control(a.hc, a, página, página + DATOS, n, pide yb 0x80 <> 0)
+            sino si a.hc_clase = HC_OHCI entonces
+                r := Ohci.control(a.hc, a, página, página + DATOS, n, pide yb 0x80 <> 0)
             sino
                 r := Uhci.control(a.hc, a, página, página + DATOS, n, pide yb 0x80 <> 0)
             fin
@@ -138,6 +140,8 @@ módulo Usb
             r := Xhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             r := Ehci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            r := Ohci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
         sino
             r := Uhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
         fin
@@ -167,6 +171,8 @@ módulo Usb
             s := Xhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             s := Ehci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            s := Ohci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino
             s := Uhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         fin
@@ -199,6 +205,8 @@ módulo Usb
             Xhci.tubo_pide(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             Ehci.tubo_pide(aparatos[i].hc, tubos[t].suyo, n)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            Ohci.tubo_pide(aparatos[i].hc, tubos[t].suyo, n)
         sino
             Uhci.tubo_pide(aparatos[i].hc, tubos[t].suyo, n)
         fin
@@ -219,6 +227,8 @@ módulo Usb
             r := Xhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             r := Ehci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            r := Ohci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino
             r := Uhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         fin
@@ -233,6 +243,7 @@ módulo Usb
         i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces devolver Xhci.tubo_datos(aparatos[i].hc, tubos[t].suyo) fin
         si aparatos[i].hc_clase = HC_EHCI entonces devolver Ehci.tubo_datos(aparatos[i].hc, tubos[t].suyo) fin
+        si aparatos[i].hc_clase = HC_OHCI entonces devolver Ohci.tubo_datos(aparatos[i].hc, tubos[t].suyo) fin
         devolver Uhci.tubo_datos(aparatos[i].hc, tubos[t].suyo)
     fin
 
@@ -255,6 +266,8 @@ módulo Usb
             s := Xhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             s := Ehci.asinc_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            s := Ohci.asinc_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino
             s := Uhci.asinc_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         fin
@@ -288,6 +301,8 @@ módulo Usb
             Xhci.tubo_pide_en(aparatos[i].hc, tubos[t].suyo, datos, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             Ehci.asinc_pide(aparatos[i].hc, tubos[t].suyo, datos, n)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            Ohci.asinc_pide(aparatos[i].hc, tubos[t].suyo, datos, n)
         sino
             Uhci.asinc_pide(aparatos[i].hc, tubos[t].suyo, datos, n)
         fin
@@ -309,6 +324,8 @@ módulo Usb
             r := Xhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             r := Ehci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            r := Ohci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino
             r := Uhci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
         fin
@@ -325,6 +342,8 @@ módulo Usb
             Xhci.tubo_cierra(aparatos[i].hc, s)
         sino si de_granel y aparatos[i].hc_clase = HC_UHCI entonces
             Uhci.asinc_cierra(aparatos[i].hc, s)
+        sino si de_granel y aparatos[i].hc_clase = HC_OHCI entonces
+            Ohci.asinc_cierra(aparatos[i].hc, s)
         sino
             cierra_suyo(i, s)
         fin
@@ -336,6 +355,8 @@ módulo Usb
             Xhci.tubo_cierra(aparatos[i].hc, s)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
             Ehci.tubo_cierra(aparatos[i].hc, s)
+        sino si aparatos[i].hc_clase = HC_OHCI entonces
+            Ohci.tubo_cierra(aparatos[i].hc, s)
         sino
             Uhci.tubo_cierra(aparatos[i].hc, s)
         fin
@@ -722,12 +743,14 @@ módulo Usb
             según hc_clase
                 caso HC_XHCI: e := Xhci.puerto_estado(hc, p)
                 caso HC_EHCI: e := Ehci.puerto_estado(hc, p)
+                caso HC_OHCI: e := Ohci.puerto_estado(hc, p)
                 si no: e := Uhci.puerto_estado(hc, p)
             fin
             si e yb 1 <> 0 entonces
                 según hc_clase
                     caso HC_XHCI: v := Xhci.puerto_reinicia(hc, p)
                     caso HC_EHCI: v := Ehci.puerto_reinicia(hc, p)
+                    caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                     si no: v := Uhci.puerto_reinicia(hc, p)
                 fin
                 si v <> 0 entonces enumera_o_reintenta(hc_clase, hc, p, v) fin       ; (UEFI)
@@ -755,6 +778,7 @@ módulo Usb
             según hc_clase
                 caso HC_XHCI: v := Xhci.puerto_reinicia(hc, p)
                 caso HC_EHCI: v := Ehci.puerto_reinicia(hc, p)
+                caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                 si no: v := Uhci.puerto_reinicia(hc, p)
             fin
             si v = 0 entonces romper fin
@@ -796,6 +820,12 @@ módulo Usb
             si Uhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
             a := pci_busca(0x0C0300, 0xFFFFFF, a)
         fin
+        ; (TRAVELMATE) y las OHCI: las otras de USB 1.1 (ALi, SiS, NVIDIA, AMD...)
+        a := pci_busca(0x0C0310, 0xFFFFFF, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            si Ohci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            a := pci_busca(0x0C0310, 0xFFFFFF, a)
+        fin
         si controladoras <> 0 entonces
             ; un rato para que los puertos vean lo que tienen enchufado
             espera_ms(300)
@@ -810,10 +840,15 @@ módulo Usb
                 c := c + 1
             fin
             ; (lo que los EHCI han cedido aparece ahora en los puertos de las compañeras)
-            si Uhci.cuántas <> 0 entonces espera_ms(150) fin
+            si Uhci.cuántas <> 0 o Ohci.cuántas <> 0 entonces espera_ms(150) fin
             c := 0
             mientras c < Uhci.cuántas hacer
                 mira_puertos(HC_UHCI, c, uhcis[c].puertos)
+                c := c + 1
+            fin
+            c := 0
+            mientras c < Ohci.cuántas hacer
+                mira_puertos(HC_OHCI, c, ohcis[c].puertos)
                 c := c + 1
             fin
         fin
@@ -830,6 +865,7 @@ módulo Usb
         según hc_clase
             caso HC_XHCI: devolver Xhci.puerto_estado(hc, p)
             caso HC_EHCI: devolver Ehci.puerto_estado(hc, p)
+            caso HC_OHCI: devolver Ohci.puerto_estado(hc, p)
         fin
         devolver Uhci.puerto_estado(hc, p)
     fin
@@ -840,6 +876,7 @@ módulo Usb
         según hc_clase
             caso HC_XHCI: devolver Xhci.puerto_cambio(hc, p)
             caso HC_EHCI: devolver Ehci.puerto_cambio(hc, p)
+            caso HC_OHCI: devolver Ohci.puerto_cambio(hc, p)
         fin
         devolver Uhci.puerto_cambio(hc, p)
     fin
@@ -872,6 +909,7 @@ módulo Usb
         según hc_clase
             caso HC_XHCI: v := Xhci.puerto_reinicia(hc, p)
             caso HC_EHCI: v := Ehci.puerto_reinicia(hc, p)
+            caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
             si no: v := Uhci.puerto_reinicia(hc, p)
         fin
         r := NINGUNO
@@ -979,12 +1017,14 @@ módulo Usb
         para c desde 0 hasta MAX_XHCI - 1 hacer Xhci.para_(c) fin
         para c desde 0 hasta MAX_EHCI - 1 hacer Ehci.para_(c) fin
         para c desde 0 hasta MAX_UHCI - 1 hacer Uhci.para_(c) fin
+        para c desde 0 hasta MAX_OHCI - 1 hacer Ohci.para_(c) fin
     fin
 
     función nombre_hc(clase: nat32): puntero a byte
         según clase
             caso HC_XHCI: devolver "xHCI"
             caso HC_EHCI: devolver "EHCI"
+            caso HC_OHCI: devolver "OHCI"
         fin
         devolver "UHCI"
     fin
@@ -1049,11 +1089,32 @@ módulo Usb
         devolver "otro"
     fin
 
+    ; (TRAVELMATE) qué quiere decir el código con que acaba un TD de la OHCI
+    función nombre_cc(c: nat32): puntero a byte
+        según c
+            caso 0: devolver "bien"
+            caso 1: devolver "CRC"
+            caso 2: devolver "bits de relleno"
+            caso 3: devolver "alternancia que no casa"
+            caso 4: devolver "STALL: el aparato dice que no"
+            caso 5: devolver "el aparato no contesta"
+            caso 6: devolver "PID mal"
+            caso 7: devolver "PID inesperado"
+            caso 8: devolver "más datos de los esperados"
+            caso 9: devolver "menos datos de los esperados"
+            caso 12: devolver "búfer: la memoria no llega a tiempo (entrada)"
+            caso 13: devolver "búfer: la memoria no llega a tiempo (salida)"
+            caso 0xFF: devolver "se pasó el tiempo"
+        fin
+        devolver "otro"
+    fin
+
     público función enseña()
         variable c, i, k: nat32
         variable d: arreglo [4] de nat32
-        variable hay_uhci: bool
+        variable hay_uhci, hay_ohci: bool
         hay_uhci := falso
+        hay_ohci := falso
         c := 0
         mientras c < Xhci.cuántas hacer
             d[0] := pci_leer(xhcis[c].pci, 0) yb 0xFFFF
@@ -1175,6 +1236,30 @@ módulo Usb
             apunta("; E/S %04Xh, IRQ %u (sin interrupciones: se mira), LEGSUP de la BIOS %04Xh (ahora 2000h); páginas en %08Xh\n", d)
             c := c + 1
         fin
+        ; (TRAVELMATE) las OHCI: su revisión, dónde están sus registros, su IRQ
+        ; (no se usa: todo se mira) y cómo se le ha quitado a la BIOS
+        c := 0
+        mientras c < Ohci.cuántas hacer
+            d[0] := pci_leer(ohcis[c].pci, 0) yb 0xFFFF
+            d[1] := pci_leer(ohcis[c].pci, 0) >> 16
+            d[2] := ohcis[c].puertos
+            apunta("usb: controladora OHCI %04X:%04X, %u puertos", d)
+            d[0] := (Ohci.revisión[c] >> 4) yb 0xF
+            d[1] := Ohci.revisión[c] yb 0xF
+            d[2] := ohcis[c].física
+            d[3] := pci_leer8(ohcis[c].pci, PCI_IRQ)
+            apunta("; revisión %u.%u, registros en %08Xh, IRQ %u (sin interrupciones: se mira)", d)
+            según Ohci.traspaso[c]
+                caso 1: apunta0("; era de la BIOS (SMM) y la ha soltado")
+                caso 2: apunta0("; era de la BIOS (SMM) y no la soltaba: se le ha quitado")
+                caso 3: apunta0("; la usaba la BIOS (sin SMM): parada")
+                si no: apunta0("; la BIOS no la usaba")
+            fin
+            apunta1("; HcControl de la BIOS %08Xh", Ohci.control_bios[c])
+            si Ohci.revisión[c] yb 0x100 <> 0 entonces apunta1(", imitación del teclado (HceControl) %08Xh, apagada", Ohci.hce_bios[c]) fin
+            apunta1("; páginas en %08Xh\n", ohcis[c].mem)
+            c := c + 1
+        fin
         dice_rearranques()
         para i desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[i].usado entonces enseña_aparato(i, "aparato") fin
@@ -1205,6 +1290,20 @@ módulo Usb
             si fallos[i - 1].luego_bien entonces apunta0("; al reintentarlo, sí") fin
             apunta0("\n")
             si fallos[i - 1].hc_clase = HC_UHCI entonces hay_uhci := cierto fin
+            si fallos[i - 1].hc_clase = HC_OHCI entonces hay_ohci := cierto fin
+        fin
+        ; (TRAVELMATE) cómo estaba la OHCI la última vez que no salió una petición
+        si hay_ohci y Ohci.diag_hay entonces
+            d[0] := Ohci.diag_cc
+            d[1] := nat32(nombre_cc(Ohci.diag_cc))
+            d[2] := Ohci.diag_control
+            d[3] := Ohci.diag_avisos
+            apunta("usb: la OHCI, al no salir: código %u (%s), HcControl %08Xh, HcInterruptStatus %08Xh", d)
+            d[0] := Ohci.diag_tr1
+            d[1] := Ohci.diag_tr2
+            d[2] := Ohci.diag_puerto
+            d[3] := Ohci.diag_cabeza
+            apunta("; trama %u y a los 5 ms %u; HcRhPortStatus %08Xh; cabeza del ED %08Xh\n", d)
         fin
         ; (USB-PIIX4) cómo estaba la UHCI la última vez que no salió una petición
         si hay_uhci y Uhci.diag_hay entonces
@@ -1240,6 +1339,19 @@ módulo Usb
                 si Uhci.rearranque_pci[c] yb 0x1000 <> 0 entonces apunta0(", aborto del destino") fin
                 apunta1("; puesta en marcha otra vez (en total, %u)\n", Uhci.rearranques[c])
                 Uhci.rearranques_dichos[c] := Uhci.rearranques[c]
+            fin
+            c := c + 1
+        fin
+        ; (TRAVELMATE) y las OHCI
+        c := 0
+        mientras c < Ohci.cuántas hacer
+            si Ohci.rearranques[c] > Ohci.rearranques_dichos[c] entonces
+                d[0] := c
+                d[1] := Ohci.rearranque_avisos[c]
+                d[2] := Ohci.rearranque_control[c]
+                d[3] := Ohci.rearranques[c]
+                apunta("usb: la OHCI %u se había parado (la primera vez: HcInterruptStatus %08Xh, HcControl %08Xh); puesta en marcha otra vez (en total, %u)\n", d)
+                Ohci.rearranques_dichos[c] := Ohci.rearranques[c]
             fin
             c := c + 1
         fin

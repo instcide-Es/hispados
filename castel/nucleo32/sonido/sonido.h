@@ -93,6 +93,14 @@ struct para_servicio {
 #define SALIDA_LINEA 2
 
 /* ---- los puertos (el servicio tiene IOPL 3) ---- */
+#ifdef SONIDO_ANFITRION
+/* (TRAVELMATE) las pruebas en el anfitrión (prueba_ali.c): los puertos los
+ * imita la prueba */
+u8 inb(u16 p); u16 inw(u16 p); u32 inl(u16 p);
+void outb(u16 p, u8 v); void outw(u16 p, u16 v); void outl(u16 p, u32 v);
+static inline u32 cli_(void) { return 0; }
+static inline void sti_(u32 f) { (void)f; }
+#else
 static inline u8 inb(u16 p) { u8 v; __asm__ __volatile__("inb %1, %0" : "=a"(v) : "Nd"(p)); return v; }
 static inline u16 inw(u16 p) { u16 v; __asm__ __volatile__("inw %1, %0" : "=a"(v) : "Nd"(p)); return v; }
 static inline u32 inl(u16 p) { u32 v; __asm__ __volatile__("inl %1, %0" : "=a"(v) : "Nd"(p)); return v; }
@@ -101,6 +109,7 @@ static inline void outw(u16 p, u16 v) { __asm__ __volatile__("outw %0, %1" : : "
 static inline void outl(u16 p, u32 v) { __asm__ __volatile__("outl %0, %1" : : "a"(v), "Nd"(p)); }
 static inline u32 cli_(void) { u32 f; __asm__ __volatile__("pushf; pop %0; cli" : "=r"(f) : : "memory"); return f; }
 static inline void sti_(u32 f) { if (f & 0x200) __asm__ __volatile__("sti" : : : "memory"); }
+#endif
 
 /* ---- servicio.c ---- */
 /* el PCI: «a» es bus << 16 | aparato << 11 | función << 8 */
@@ -129,6 +138,7 @@ extern u32 anillo_fis;
 extern u32 hz_salida;
 int hda_buscar(struct tarjeta *t);	/* 1 si hay y está en marcha */
 int ac97_buscar(struct tarjeta *t);
+int ali5451_buscar(struct tarjeta *t);	/* (TRAVELMATE) ALi M5451 */
 int sb16_buscar(struct tarjeta *t);
 
 /* ---- mezcla.c ---- */

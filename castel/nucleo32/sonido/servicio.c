@@ -349,7 +349,7 @@ static int servicio(int arranque)
 	estado.version = 1;
 	estado.pci = 0xFFFFFFFF;
 	estado.dma_isa = 0xFFFFFFFF;
-	if (!hda_buscar(&tarjeta) && !ac97_buscar(&tarjeta) && !sb16_buscar(&tarjeta)) {
+	if (!hda_buscar(&tarjeta) && !ali5451_buscar(&tarjeta) && !ac97_buscar(&tarjeta) && !sb16_buscar(&tarjeta)) {
 		h_apunta("no hay tarjeta de sonido que se sepa llevar");
 		estado.tarjeta = TARJETA_NINGUNA;
 		sc(SC_INTERCAMBIO, (u32)&estado, (u32)&para, 0);

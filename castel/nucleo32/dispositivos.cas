@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -410,7 +410,7 @@ módulo Dispositivos
             devolver
         fin
         ; USB
-        si uno.clase = 0x0C0330 o uno.clase = 0x0C0320 o uno.clase = 0x0C0300 entonces
+        si uno.clase = 0x0C0330 o uno.clase = 0x0C0320 o uno.clase = 0x0C0300 o uno.clase = 0x0C0310 entonces
             k := 0
             si uno.clase = 0x0C0330 entonces
                 mientras k < Xhci.cuántas y xhcis[k].pci <> a hacer k := k + 1 fin
@@ -435,6 +435,15 @@ módulo Dispositivos
                     devolver
                 fin
                 Textos32.copiar(uno.controlador, "ehci.cas")
+            sino si uno.clase = 0x0C0310 entonces
+                mientras k < Ohci.cuántas y ohcis[k].pci <> a hacer k := k + 1 fin
+                si k < Ohci.cuántas entonces
+                    lleva(EST_FUNCIONA, "ohci.cas")
+                    dd[0] := ohcis[k].puertos
+                    formatear(uno.detalle, 80, "USB 1.1 (OHCI), %u puertos", dd)
+                    devolver
+                fin
+                Textos32.copiar(uno.controlador, "ohci.cas")
             sino
                 mientras k < Uhci.cuántas y uhcis[k].pci <> a hacer k := k + 1 fin
                 si k < Uhci.cuántas entonces
@@ -661,6 +670,7 @@ módulo Dispositivos
         si aparatos[i].hc_clase = HC_XHCI y hc < Xhci.cuántas entonces devolver de_pci(xhcis[hc].pci) fin
         si aparatos[i].hc_clase = HC_EHCI y hc < Ehci.cuántas entonces devolver de_pci(ehcis[hc].pci) fin
         si aparatos[i].hc_clase = HC_UHCI y hc < Uhci.cuántas entonces devolver de_pci(uhcis[hc].pci) fin
+        si aparatos[i].hc_clase = HC_OHCI y hc < Ohci.cuántas entonces devolver de_pci(ohcis[hc].pci) fin
         devolver SIN_PADRE
     fin
 
@@ -668,6 +678,7 @@ módulo Dispositivos
         según nat16(c)
             caso HC_XHCI: devolver "xHCI"
             caso HC_EHCI: devolver "EHCI"
+            caso HC_OHCI: devolver "OHCI"
         fin
         devolver "UHCI"
     fin

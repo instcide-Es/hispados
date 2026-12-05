@@ -29,7 +29,7 @@
 ; =============================================================================
 módulo Usbcal
 
-    importar Tareas, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Usbmovil, Usbbt, Discos, Fat, Unidades, Ventanas, Registro, Textos32, Formato, Cdcal
+    importar Tareas, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Usbhid, Usbalm, Usbmovil, Usbbt, Discos, Fat, Unidades, Ventanas, Registro, Textos32, Formato, Cdcal
 
     ; ---- lo que da quitar() ----
     público constante Q_BIEN = 0                ; ya se puede quitar
@@ -308,12 +308,22 @@ módulo Usbcal
                 mira_controladora(HC_UHCI, c, uhcis[c].puertos)
                 c := c + 1
             fin
+            c := 0
+            mientras c < Ohci.cuántas hacer
+                mira_controladora(HC_OHCI, c, ohcis[c].puertos)
+                c := c + 1
+            fin
             si n yb 1 = 1 entonces mira_concentradores() fin
             ; (USB-PIIX4) ¿alguna UHCI parada? (la de un teclado sin teclear no
             ; hace transferencias: se mira aquí también) y, si ha pasado, al registro
             c := 0
             mientras c < Uhci.cuántas hacer
                 Uhci.vigila(c)
+                c := c + 1
+            fin
+            c := 0
+            mientras c < Ohci.cuántas hacer
+                Ohci.vigila(c)
                 c := c + 1
             fin
             Usb.dice_rearranques()
