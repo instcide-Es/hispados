@@ -78,6 +78,7 @@ import io
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -460,36 +461,112 @@ def main():
                 if os.path.exists(r):
                     f.write(subprocess.run([sys.executable, '-I', HPQ, 'linea', r], check=True, capture_output=True).stdout)
         if o.publica:
-            # (AUDITORÍA 02/12/2026) este guion firma el catálogo ENTERO con la
-            # clave de Hispa-Pentium, cada día y sin nadie delante: solo puede
-            # cambiar sus tres paquetes. Cualquier otro .HPQ de la carpeta tiene
-            # que estar ya, tal cual (nombre, versión, tamaño y SHA-256), en el
-            # catálogo firmado de antes; si no, no se firma nada y se avisa.
-            propios = {'ESCBASE.HPQ', 'ESCMES.HPQ', 'ESCDIA.HPQ'}
-            with open(os.path.join(o.publica, 'CATALOGO.TXT'), 'rb') as f:
+            publica_seguro(o)
+
+
+
+# ----------------------------------------------------------------------------
+# PUBLICAR SIN FIARSE DE LA CARPETA PÚBLICA (auditoría 02/12 y 05/12/2026).
+# Este guion firma el catálogo ENTERO con la clave de Hispa-Pentium, cada día y
+# sin nadie delante: solo puede cambiar sus tres paquetes (ESC*). La carpeta
+# pública la puede tocar otro usuario (la web), así que:
+#  1) todo se COPIA a una carpeta de trabajo solo de root, abriendo cada archivo
+#     sin seguir enlaces (O_NOFOLLOW), normal y con un solo nombre; desde ahí se
+#     comprueba, se firma y se publica: lo que se firma es lo que se comprobó;
+#  2) el CATALOGO.TXT de antes vale solo si su CATALOGO.FIR es BUENA con la
+#     clave pública del sistema (castel/nucleo32/clave.cas) y es IGUAL que la
+#     copia del último catálogo firmado que guarda este cron (solo de root);
+#  3) cualquier otro .HPQ tiene que estar ya, tal cual (nombre, versión, tamaño
+#     y SHA-256), en ese catálogo, y no puede faltar ninguno; si no, no se firma
+#     nada, sale con 3 y el cron avisa por Telegram.
+#  4) se publica escribiendo junto al destino y cambiando de nombre (os.replace
+#     cambia el nombre, no sigue un enlace que haya en su sitio).
+# ----------------------------------------------------------------------------
+ULTIMO = '/root/hispados-tareas/escudo-ultimo'
+
+def _copia_sin_enlaces(dfd, nombre, destino):
+    f = os.open(nombre, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    try:
+        st = os.fstat(f)
+        if not (stat.S_ISREG(st.st_mode) and st.st_nlink == 1):
+            raise OSError('%s: no es un archivo normal o tiene más de un nombre' % nombre)
+        with open(destino, 'wb') as g:
+            while True:
+                b = os.read(f, 1 << 16)
+                if not b:
+                    break
+                g.write(b)
+    finally:
+        os.close(f)
+
+def _publica_archivo(origen, carpeta, nombre):
+    tmp = os.path.join(carpeta, '.%s.%d.nuevo' % (nombre, os.getpid()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with open(origen, 'rb') as f, os.fdopen(fd, 'wb') as g:
+        shutil.copyfileobj(f, g)
+    os.replace(tmp, os.path.join(carpeta, nombre))
+
+def publica_seguro(o):
+    import tempfile
+    propios = {'ESCBASE.HPQ', 'ESCMES.HPQ', 'ESCDIA.HPQ'}
+    pub_cas = os.path.join(os.path.dirname(os.path.abspath(HPQ)), '..', 'castel', 'nucleo32', 'clave.cas')
+    os.makedirs(ULTIMO, mode=0o700, exist_ok=True)
+    trabajo = tempfile.mkdtemp(prefix='escudo-', dir='/root/hispados-tareas')
+    try:
+        try:
+            dfd = os.open(o.publica, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                for n in sorted(os.listdir(dfd)):
+                    if n.upper().endswith('.HPQ') or n in ('CATALOGO.TXT', 'CATALOGO.FIR'):
+                        _copia_sin_enlaces(dfd, n, os.path.join(trabajo, n))
+            finally:
+                os.close(dfd)
+        except OSError as x:
+            print('escudo_firmas: NO SE FIRMA (%s): un archivo es un enlace o no es normal (%s)' % (o.publica, x))
+            sys.exit(3)
+        # 2) el catálogo de antes: firma buena y el mismo que firmó este cron
+        r = subprocess.run([sys.executable, '-I', HPQ, 'comprueba', trabajo, pub_cas], capture_output=True)
+        falla = None
+        if r.returncode != 0:
+            falla = 'la firma del CATALOGO.TXT publicado es MALA'
+        else:
+            ult = os.path.join(ULTIMO, 'CATALOGO.TXT')
+            if os.path.exists(ult) and open(ult, 'rb').read() != open(os.path.join(trabajo, 'CATALOGO.TXT'), 'rb').read():
+                falla = 'el CATALOGO.TXT publicado no es el último que firmó este cron'
+        if not falla:
+            with open(os.path.join(trabajo, 'CATALOGO.TXT'), 'rb') as f:
                 antes = {x for x in f.read().split(b'\r\n') if x.startswith(b'paquete=')}
-            ajenos = sorted(n for n in os.listdir(o.publica) if n.upper().endswith('.HPQ') and n.upper() not in propios)
+            ajenos = sorted(n for n in os.listdir(trabajo) if n.upper().endswith('.HPQ') and n.upper() not in propios)
             malos = []
             for n in ajenos:
-                lin = subprocess.run([sys.executable, '-I', HPQ, 'linea', os.path.join(o.publica, n)],
+                lin = subprocess.run([sys.executable, '-I', HPQ, 'linea', os.path.join(trabajo, n)],
                                      check=True, capture_output=True).stdout.split(b'\r\n')[0].rstrip(b'\n')
                 if lin not in antes:
                     malos.append(n)
+            ajenos_m = {n.upper() for n in ajenos}
             quitados = [x.split(b' ')[2].decode('ascii', 'replace') for x in antes
                         if x.split(b' ')[2].decode('ascii', 'replace').upper() not in propios
-                        and x.split(b' ')[2].decode('ascii', 'replace') not in ajenos]
+                        and x.split(b' ')[2].decode('ascii', 'replace').upper() not in ajenos_m]
             if malos or quitados:
-                falla_publica = ('escudo_firmas: NO SE FIRMA: en %s hay paquetes que no son de Escudo y no están '
-                                 'tal cual en el catálogo firmado (%s)%s' %
-                                 (o.publica, ', '.join(malos) or 'ninguno',
-                                  '; faltan: ' + ', '.join(quitados) if quitados else ''))
-                print(falla_publica)
-                sys.exit(3)
-            for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
-                shutil.copyfile(os.path.join(o.sal, paq + '.HPQ'), os.path.join(o.publica, paq + '.HPQ'))
-            subprocess.run([sys.executable, '-I', HPQ, 'catalogo', o.publica, '--clave', o.clave], check=True)
-            print('escudo_firmas: publicados en %s, con el catálogo firmado otra vez' % o.publica)
-
+                falla = ('hay paquetes que no son de Escudo y no están tal cual en el catálogo firmado (%s)%s'
+                         % (', '.join(malos) or 'ninguno', '; faltan: ' + ', '.join(quitados) if quitados else ''))
+        if falla:
+            print('escudo_firmas: NO SE FIRMA (%s): %s' % (o.publica, falla))
+            sys.exit(3)
+        # 3) los tres paquetes nuevos, el catálogo y la firma, en la carpeta de trabajo
+        for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
+            shutil.copyfile(os.path.join(o.sal, paq + '.HPQ'), os.path.join(trabajo, paq + '.HPQ'))
+        subprocess.run([sys.executable, '-I', HPQ, 'catalogo', trabajo, '--clave', o.clave], check=True)
+        # 4) publicar desde la carpeta de trabajo (primero los paquetes, al final el catálogo)
+        for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
+            _publica_archivo(os.path.join(trabajo, paq + '.HPQ'), o.publica, paq + '.HPQ')
+        _publica_archivo(os.path.join(trabajo, 'CATALOGO.TXT'), o.publica, 'CATALOGO.TXT')
+        _publica_archivo(os.path.join(trabajo, 'CATALOGO.FIR'), o.publica, 'CATALOGO.FIR')
+        for n in ('CATALOGO.TXT', 'CATALOGO.FIR'):
+            shutil.copyfile(os.path.join(trabajo, n), os.path.join(ULTIMO, n))
+        print('escudo_firmas: publicados en %s, con el catálogo firmado otra vez' % o.publica)
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
 
 if __name__ == '__main__':
     main()
