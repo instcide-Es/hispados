@@ -185,7 +185,10 @@ prepara ''
 cuenta "S3 OK" 2 "sin XMS: las estrategias van igual"
 checkn "FALLO"
 l1=$(libre 1)
-if [ "${l1:-0}" -ge 525 ] && [ "${l1:-0}" -lt 570 ]; then ok "sin XMS el intérprete se queda entero abajo: $l1 KB"; else ko "sin XMS: ${l1:-?} KB"; fi
+# (05/12/2026: desde 524; los arreglos de COPY, SET y el arranque de la
+# auditoría le añaden al intérprete unos 540 octetos, como en run_hma_tests.sh.
+# Si se partiera, quedarían más de 570.)
+if [ "${l1:-0}" -ge 524 ] && [ "${l1:-0}" -lt 570 ]; then ok "sin XMS el intérprete se queda entero abajo: $l1 KB"; else ko "sin XMS: ${l1:-?} KB"; fi
 check "SIGUE-EL-LOTE dos"
 check "FIN-DEL-LOTE"
 checkn "COMMAND   Datos"
