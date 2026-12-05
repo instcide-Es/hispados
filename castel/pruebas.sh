@@ -2578,6 +2578,28 @@ if grep -q "^instalar: copiado UNO.DAT (3000 octetos) a .COSAS$" $S && grep -q "
   && grep -q "^instalar: copiado BLOC.PQI ([0-9]* octetos) a .HISPA.PAQUETES$" $S && [ "$(mdir -b -i $Z/vol.img ::HISPA/PAQUETES 2> /dev/null | tr '\n' ' ')" = "::/HISPA/PAQUETES/BLOC.PQI " ]; then
   ok "lo que dice CARPETAS.TXT («ARCHIVO.EXT=CARPETA») va a su carpeta de la raíz (C:\\COSAS: así irá la oficina a C:\\OFICINA) y no a \\HISPA, y «HISPA\\PAQUETES», dentro de \\HISPA (los registros de lo instalado); CARPETAS.TXT no se instala"
 else ko "lo de CARPETAS.TXT no va a su carpeta:"; mdir -i $Z/vol.img :: 2>&1 | sed 's/^/        /' | head -8; grep "archivos que\|COSAS" $S | sed 's/^/        /' | head -4; fi
+# 1 bis. (MARCA-BAJA, 05/12/2026; el Acer One 10: INSTALAR.BIN se caía nada
+# más salir, «fallo de página en 0x00000000 ... en 0x400005F4») Por UEFI,
+# GRUB deja los módulos en el primer mega; en el Acer, INSTALAR.BIN en la
+# dirección 0, y el núcleo le borraba 12 octetos (la marca del reinicio de
+# 5F0h, energia.cas) antes de cargarlo. QEMU no pone ahí un módulo: lo hace
+# nucleo32/cargabajo.asm (carga el núcleo de verdad y deja su primer módulo,
+# INSTALAR.BIN, en la dirección 0). Y lo instalado tiene que ser idéntico
+# (INSTALAR.BIN sale de esa misma memoria)
+if nasm -f bin $AQUI/nucleo32/cargabajo.asm -o $Z/CARGABAJO.BIN > $Z/cargabajo.txt 2>&1; then
+  truncate -s 300M $Z/bajo.img
+  CAPTURAS=$Z ESCRIBE=1 SATA=$Z/bajo.img MEMORIA=128 MODULOS=$K/SEMILLA.BIN,$K/INSTALAR.BIN,${INST/$K\/INSTALAR.BIN,/} ARRANQUE="instalar unidad=M" $AQUI/nucleo32/probar.sh $Z/CARGABAJO.BIN \
+    ":hasta 60 1 INSTALAR.BIN" ":pausa 2" ":texto j1" ":tecla ret" ":pausa 1" ":texto j3" ":tecla ret" ":pausa 1" ":tecla ret" ":hasta 90 1 instalar: terminado" ":pausa 1" ":texto j5" ":tecla ret" > $Z/bajo.sal 2>&1
+  S=$Z/bajo.sal
+  if ! grep -q "excepción" $S && grep -q "^instalar: bienvenida$" $S && grep -q "Bienvenido a la instalación de Hispa-Pentium" $Z/j1.txt && grep -q "INTRO=Continuar   F1=Ayuda   F3=Salir" $Z/j1.txt; then
+    ok "MARCA-BAJA: con INSTALAR.BIN en la dirección 0 (como lo deja GRUB EFI en el Acer One 10), el instalador sale con su bienvenida (antes: excepción 14 en 0x400005F4)"
+  else ko "MARCA-BAJA: con INSTALAR.BIN en la dirección 0, el instalador no sale:"; grep -v '^ *$' $S | tail -n 8 | sed 's/^/        /'; fi
+  mira "MARCA-BAJA: el núcleo dice que no usa la marca de 5F0h (hay un módulo ahí), instala y reinicia" \
+    "^arranque: la marca del reinicio anterior (5F0h) no se usa" "^instalar: disco 0, SATA, 300 MB, se puede: 1$" "^instalar: copiado INSTALAR.BIN ([0-9]* octetos)$" "^instalar: terminado$" "^reiniciar$"
+  if volumen $Z/bajo.img 2048 && instalado $Z/bajo.img && grep -q "Hispa-Pentium está instalado" $Z/j5.txt; then
+    ok "MARCA-BAJA: y lo instalado desde ahí es idéntico octeto a octeto (INSTALAR.BIN, sin los 12 octetos a cero) en una FAT32 sana"
+  else ko "MARCA-BAJA: lo instalado con INSTALAR.BIN en la dirección 0 no queda bien:"; sed 's/^/        /' $Z/fsck.txt | head -6; fi
+else ko "MARCA-BAJA: nucleo32/cargabajo.asm no se ensambla:"; sed 's/^/        /' $Z/cargabajo.txt | head -4; fi
 rm -f $Z/cfg.txt; mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1
 if grep -q "^set modo=800x600x32,800x600,auto$" $Z/cfg.txt && grep -q "multiboot /HISPA/NUCLEO.BIN escritorio escritura$" $Z/cfg.txt && grep -q "module /HISPA/ORDENES.BIN ORDENES.BIN" $Z/cfg.txt \
   && ! grep -q chainloader $Z/cfg.txt && ! grep -q "INSTALAR.BIN" $Z/cfg.txt; then
