@@ -10,6 +10,13 @@
 #      vaciaba; MS-DOS 6.22, probado como caja negra, da el error 2); una ruta
 #      de más de 127: error 3 (antes se recortaba: «.\.\...\DATOS.DBFXXXXX»
 #      abría DATOS.DBF).
+#      Tras DeepSeek (abogado del diablo): FICHAS2, la SFT llena con FCB y la
+#      JFT con sitio: 3Ch y 16h, el error y los archivos como estaban; la ruta
+#      larga, una que recortada a 127 sería otro archivo (D), al abrir y al
+#      crear; DOSSONDA, los bordes, frente a MS-DOS 6.22 (caja negra): igual,
+#      salvo dos diferencias seguras: dos puntos en 39h/41h/4Eh/56h dan 2
+#      (MS-DOS, 3; en 3Ch/3Dh los dos dan 2) y más de 127 letras, error 3
+#      (MS-DOS las acepta si, simplificadas, caben).
 #  K9) un FCB con el índice de la SFT de un archivo abierto con un handle:
 #      escribir con él (15h) falla y ese archivo sigue como estaba (antes se
 #      escribía en él: fcb_sft solo miraba que la SFT estuviera en uso).
@@ -27,16 +34,20 @@ show() { if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then for f in "$@"; do ech
 nasm -f bin -o $T/FICHAS.COM tests/progs/fichas.asm || exit 1
 nasm -f bin -o $T/DOSPUNTO.COM tests/progs/dospunto.asm || exit 1
 nasm -f bin -o $T/FCBRANCI.COM tests/progs/fcbranci.asm || exit 1
+nasm -f bin -o $T/FICHAS2.COM tests/progs/fichas2.asm || exit 1
+nasm -f bin -o $T/DOSSONDA.COM tests/progs/dossonda.asm || exit 1
 # B: X.TXT (para abrirlo muchas veces) e Y.TXT (con algo dentro)
 mformat -C -i $T/b.img -f 1440 ::
 printf 'x' > $T/X.TXT; printf 'lo que hay' > $T/Y.TXT; printf 'original' > $T/DATOS.DBF; printf 'intacto' > $T/VICTIMA.TXT
-mcopy -i $T/b.img $T/X.TXT $T/Y.TXT $T/DATOS.DBF $T/VICTIMA.TXT ::
+printf 'lo de y2' > $T/Y2.TXT; printf 'lo de y3' > $T/Y3.TXT; printf 'd' > $T/D
+mcopy -i $T/b.img $T/X.TXT $T/Y.TXT $T/DATOS.DBF $T/VICTIMA.TXT $T/Y2.TXT $T/Y3.TXT $T/D ::
+mmd -i $T/b.img ::K8 ::K8/SUB; mcopy -i $T/b.img $T/DATOS.DBF ::K8/DATOS.DBF
 cp "$IMG" $T/f.img
-mcopy -o -i $T/f.img $T/FICHAS.COM $T/DOSPUNTO.COM $T/FCBRANCI.COM ::
+mcopy -o -i $T/f.img $T/FICHAS.COM $T/DOSPUNTO.COM $T/FCBRANCI.COM $T/FICHAS2.COM $T/DOSSONDA.COM ::
 { sleep 6
-  for c in 'B:' 'A:\FICHAS' 'A:\DOSPUNTO' 'A:\FCBRANCI' 'ECHO fin-audit4'; do printf '%s\r' "$c"; sleep 2; done
+  for c in 'B:' 'A:\FICHAS' 'A:\DOSPUNTO' 'A:\FCBRANCI' 'A:\FICHAS2' 'CD \K8' 'A:\DOSSONDA' 'CD \' 'ECHO fin-audit4'; do printf '%s\r' "$c"; sleep 2; done
   sleep 1
-} | timeout 40 $Q -drive file=$T/f.img,format=raw,if=floppy,index=0 -drive file=$T/b.img,format=raw,if=floppy,index=1 \
+} | timeout 60 $Q -drive file=$T/f.img,format=raw,if=floppy,index=0 -drive file=$T/b.img,format=raw,if=floppy,index=1 \
       -boot a -no-reboot > $T/l1 2>&1
 conv $T/l1
 echo "== Hispa-DOS, auditoría del 02/12 (MEDIOS): K7 (crear sin handles), K8 (dos puntos, rutas largas), K9 (FCB rancio) =="
@@ -46,7 +57,15 @@ if [ "$v" = "lo que hay" ]; then echo "  OK   K7: Y.TXT sigue como estaba"; else
 n=$(mdir -b -i $T/b.img :: 2>/dev/null | grep -c -i '\.TMP$')
 if [ "$n" = 0 ]; then echo "  OK   K7: 5Ah no ha dejado ningún archivo"; else echo "  FAIL K7: en B: hay $n .TMP: $(mdir -b -i $T/b.img :: 2>/dev/null | tr '\n' ' ')"; fail=1; fi
 r=$(mtype -i $T/b.img ::RES.TXT 2>/dev/null | tr -d '\r\n')
-if [ "$r" = "crear=1,0002 abrir=1,0002 abc=1,0002 largo=1,0003" ]; then echo "  OK   K8: dos puntos, error 2 (crear, abrir, A.B.C); más de 127, error 3"; else echo "  FAIL K8: «$r»"; fail=1; fi
+if [ "$r" = "crear=1,0002 abrir=1,0002 abc=1,0002 largo=1,0003 clargo=1,0003" ]; then echo "  OK   K8: dos puntos, error 2 (crear, abrir, A.B.C); más de 127, error 3 (abrir y crear)"; else echo "  FAIL K8: «$r»"; fail=1; fi
+v=$(mtype -i $T/b.img ::D 2>/dev/null)
+if [ "$v" = "d" ]; then echo "  OK   K8: D (lo que sería la ruta larga recortada) sigue como estaba"; else echo "  FAIL K8: D = «$v»"; fail=1; fi
+check $T/l1 "FICHAS2: 3Ch=1,0004 16h=FF"
+v=$(mtype -i $T/b.img ::Y2.TXT 2>/dev/null)$(mtype -i $T/b.img ::Y3.TXT 2>/dev/null)
+if [ "$v" = "lo de y2lo de y3" ]; then echo "  OK   K7: con la SFT llena, Y2.TXT (3Ch) e Y3.TXT (16h) siguen como estaban"; else echo "  FAIL K7: con la SFT llena: «$v»"; fail=1; fi
+r=$(mtype -i $T/b.img ::K8/RES2.TXT 2>/dev/null | tr -d '\r' | paste -sd ' ')
+e="md2=1,0002 del2=1,0002 ff2=1,0002 ren2=1,0002 sube=0,0005 l127=0,0005 l128=1,0003 c132=1,0003 s5b=1,0004 s3c=1,0004"
+if [ "$r" = "$e" ]; then echo "  OK   los bordes (DOSSONDA), como MS-DOS 6.22 salvo las dos diferencias apuntadas"; else echo "  FAIL DOSSONDA: «$r»"; fail=1; fi
 v=$(mtype -i $T/b.img ::DATOS.DBF 2>/dev/null)
 if [ "$v" = "original" ]; then echo "  OK   K8: DATOS.DBF sigue como estaba"; else echo "  FAIL K8: DATOS.DBF = «$v»"; fail=1; fi
 check $T/l1 "FCBRANCI-FIN"
