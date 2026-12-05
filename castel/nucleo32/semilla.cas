@@ -683,11 +683,39 @@ módulo Semilla
         devolver p[longitud(nombre)]
     fin
 
+    ; (TRAVELMATE) dónde va ARRANQUE.TXT: la unidad del sistema; o, arrancado
+    ; del CD (la unidad del sistema está en la memoria y no se escribe), la
+    ; primera memoria USB con FAT en la que se pueda escribir (con
+    ; «escritura=usb»: la entrada del CD de pruebas). NINGUNA: aún no se sabe
+    variable unidad_registro: nat32 = 0xFFFFFFFF
+
+    ; ¿se puede guardar ARRANQUE.TXT? Y dónde (unidad_registro)
+    función elige_registro(): bool
+        variable u: nat32
+        si del_sistema = NINGUNA entonces devolver falso fin
+        si escribible(del_sistema) y tiene_sistema(del_sistema) entonces
+            unidad_registro := del_sistema
+            devolver cierto
+        fin
+        si unidad_registro <> NINGUNA y unidad_registro <> del_sistema y unidades[unidad_registro].hay y escribible(unidad_registro) entonces devolver cierto fin
+        si no unidad_en_memoria() entonces devolver falso fin
+        para u desde 0 hasta MAX_UNIDADES - 1 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB y escribible(u) entonces
+                unidad_registro := u
+                apunta1("arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB %c:\n", unidades[u].letra)
+                devolver cierto
+            fin
+        fin
+        devolver falso
+    fin
+
     ; lo apuntado en el registro del arranque, a ARRANQUE.TXT, en la unidad
-    ; del sistema
+    ; del sistema (o donde diga elige_registro)
     función guarda_registro()
-        variable m: nat32
-        m := abrir_archivo(del_sistema, "\\ARRANQUE.TXT", PARA_CREAR)
+        variable m, u: nat32
+        u := del_sistema
+        si unidad_registro <> NINGUNA y unidades[unidad_registro].hay entonces u := unidad_registro fin
+        m := abrir_archivo(u, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
             cerrar_archivo(m)
@@ -1110,7 +1138,7 @@ módulo Semilla
         ; con «registro», lo dicho hasta aquí queda en ARRANQUE.TXT, en la
         ; unidad del sistema (si se puede escribir en ella)
         si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
-            si escribible(del_sistema) y tiene_sistema(del_sistema) entonces
+            si elige_registro() entonces
                 guarda_registro()
                 ; y, al medio minuto, otra vez, con cómo van el teclado y el ratón
                 crear_tarea("registro", nat32(dirección(registro_luego)), 0)
@@ -1537,7 +1565,7 @@ módulo Semilla
             apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
         fin
         si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
-            si escribible(del_sistema) y tiene_sistema(del_sistema) entonces guarda_registro() fin
+            si elige_registro() entonces guarda_registro() fin
         fin
     fin
 

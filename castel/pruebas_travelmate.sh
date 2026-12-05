@@ -29,6 +29,9 @@
 #   7. el informe de dispositivos (DISPOSIT.BIN): la OHCI, «[OK]» con ohci.cas;
 #   8. el sonido ALi M5451 (sonido/ali5451.c) en el anfitrión
 #      (sonido/prueba_ali.c, con ASan);
+#  10. arrancado del CD (la unidad del sistema en la memoria, M:) con
+#      «registro escritura=usb» (la entrada del CD de pruebas): ARRANQUE.TXT
+#      va a la memoria USB;
 #   9. el CardBus (cardbus.cas): con «cardbusprueba», un O2Micro OZ6933 de
 #      mentira (pci.cas: dos zócalos en 00:1E, los registros en la RAM) con
 #      una Atheros AR5416 CardBus (168C:0023) en el zócalo 0: los buses, las
@@ -78,7 +81,7 @@ DISCO=$P/d16.img MODULOS= MAQUINA=pc ARRANQUE="ordenes" \
   ":monitor device_del m1" ":hasta 20 1 se desenchufa" ":pausa 1" "dir w:" ":monitor device_add usb-kbd,id=k1,bus=o.0,port=3" ":hasta 20 1 teclado" ":pausa 1" salir apagar > $X/cal.sal 2>&1
 tr -d '\r' < $X/cal.sal > $X/cal.txt; S=$X/cal.txt
 mira "OHCI en caliente: una memoria que se enchufa sale como W: y se lee; se quita y W: ya no está; un teclado que se enchufa se ve" \
-  "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "se desenchufa" "^usb: .*velocidad plena, en el puerto 3 (OHCI); teclado$"
+  "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 3 (OHCI); teclado$"
 if grep -q "^ Directorio de W:.$" $S; then ko "OHCI en caliente: W: sigue estando después de quitar la memoria"; else ok "OHCI en caliente: tras quitarla, «dir w:» ya no la ve"; fi
 # ---- 4. un EHCI con sus compañeras OHCI ----
 cp $P/d16.img $X/comp.img
@@ -139,6 +142,17 @@ if [ -f $X/DISPOSIT.BIN ]; then
   MODULOS= ARRANQUE="ordenes cardbusprueba sincardbus" nice $N/probar.sh $BIN ":pausa 2" salir apagar > $X/sincb.sal 2>&1
   if ! grep -a -q "^cardbus:" $X/sincb.sal && grep -a -q "^\[código 5\]" $X/sincb.sal; then ok "CardBus: con «sincardbus» ni se toca"
   else ko "CardBus: con «sincardbus» se toca algo"; fi
+fi
+# ---- 10. arrancado del CD (la unidad del sistema, M:, en la memoria): ARRANQUE.TXT a la memoria USB ----
+if [ -f $X/ORDENES.BIN ]; then
+  rm -f $X/reg.img; mkfs.fat -C -F 16 -n REGISTRO $X/reg.img 16384 > /dev/null
+  ESCRIBE=1 MODULOS=$X/ORDENES.BIN ARRANQUE="ordenes unidad=M registro escritura=usb" \
+    QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -drive id=mr,file=$X/reg.img,format=raw,if=none -device usb-storage,bus=o.0,port=2,drive=mr" \
+    nice $N/probar.sh $BIN ":pausa 4" "ver" ":pausa 2" salir apagar > $X/reg.sal 2>&1
+  tr -d '\r' < $X/reg.sal > $X/reg.txt; S=$X/reg.txt
+  mira "arrancado del CD (M:, en la memoria) con «registro escritura=usb»: ARRANQUE.TXT va a la memoria USB" "^arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB [A-Z]:$"
+  if saca $X/reg.img ARRANQUE.TXT $X/arr.txt && grep -a -q "usb: controladora OHCI 106B:003F" $X/arr.txt && sano $X/reg.img; then ok "y en la memoria está ARRANQUE.TXT (con la línea de la OHCI), y la memoria queda sana"
+  else ko "ARRANQUE.TXT no ha llegado a la memoria USB"; fi
 fi
 if ! grep -a -q "excepción\|\*\*\*" $X/*.sal; then ok "OHCI: ni una excepción del núcleo en todas las arrancadas"
 else ko "hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/*.sal | head -3)"; fi

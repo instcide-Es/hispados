@@ -75,8 +75,13 @@ else
   insmod all_video
 fi
 G
+  # (TRAVELMATE) con ARRANQUE_EXTRA="registro escritura=usb" (un CD de
+  # pruebas), eso se añade a las entradas que no instalan: ARRANQUE.TXT va a
+  # la memoria USB que esté puesta (la unidad del sistema, M:, no se escribe)
   entrada() {
-    printf 'menuentry "%s" {\n  multiboot /%s %s\n%s' "$1" "$2" "$3" "$4"
+    local l=$3
+    case "$l" in *instalar*) ;; *) [ -n "${ARRANQUE_EXTRA:-}" ] && l="$l $ARRANQUE_EXTRA" ;; esac
+    printf 'menuentry "%s" {\n  multiboot /%s %s\n%s' "$1" "$2" "$l" "$4"
     [ -n "${5:-}" ] && printf '  set gfxpayload=%s\n' "$5"
     printf '  boot\n}\n'
   }
