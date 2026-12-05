@@ -325,21 +325,18 @@ mode_main:
         DOSDX 0x56, f1
         mov ax, 2
         jnc .t6b
-        ; «A.B.C» no deja un punto dentro del nombre: queda A.B
+        ; «A.B.C»: (auditoría 05/12/2026, K8) error, como MS-DOS 6.22 (el 2;
+        ; lo mira DOSSONDA), y no queda nada (antes se creaba A.B: «DATOS.DBF.
+        ; BAK» vaciaba DATOS.DBF)
         xor cx, cx
         DOSDX 0x3C, n_abc
+        cmc
+        mov ax, 3
         jc .t6b
-        mov bx, ax
-        call close
         mov cx, 0
         DOSDX 0x4E, n_aq
         mov ax, 4
-        jc .t6b
-        cmp dword [dta+0x1E], 'A.B'
-        mov ax, 5
-        jne .t6b
-        DOSDX 0x41, n_ab
-        jc .t6b
+        jnc .t6b
         call ok
         jmp .t7
 .t6b:

@@ -14980,6 +14980,8 @@ fcb_sft:
         je .bad
         test byte [di+SFT_FLAGS], 2     ; (K9) abierta con un FCB
         jz .bad
+        cmp byte [di+SFT_TYPE], T_FILE  ; (un dispositivo -CON, AUX, NUL- no
+        jne .ok                         ; guarda el nombre del FCB; tampoco hace falta)
         push si                         ; (K9) y con su nombre
         push di
         lea si, [di+SFT_NAME]
@@ -14989,6 +14991,7 @@ fcb_sft:
         pop di
         pop si
         jne .bad
+.ok:
         clc
         ret
 .bad:
