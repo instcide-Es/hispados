@@ -161,6 +161,10 @@ start:
         call comprueba_lista
         jc error
         call parse_versiones
+        ; (auditoría 02/12/2026) lo vieja que es la lista firmada: si no, quien
+        ; esté en medio puede seguir dando la última buena y no se ve lo nuevo
+        call mira_edad
+        jc error
         call decide
         call mostrar_veredicto      ; termina con red_salir salvo si instala
         ; mostrar_veredicto solo vuelve aquí cuando hay que instalar
@@ -515,6 +519,7 @@ hex_a_bin:
 ; =============================================================================
 parse_versiones:
         mov byte [nver], 0
+        mov dword [firmado], 0
         mov word [cur_sec], 0xFFFF
         mov si, body_buf
 .linea:
@@ -685,6 +690,17 @@ nueva_seccion:
 aplica_clave:
         cmp word [cur_sec], 0xFFFF
         jne .ensec
+        ; (auditoría 02/12/2026) «firmado=N»: cuándo se firmó la lista (los
+        ; segundos desde 1970; lo pone tools/firma_versiones.py, dentro de lo firmado)
+        mov di, p_clave
+        mov bp, k_firmado
+        call kcmp
+        jc .nofirmado
+        mov si, p_valor
+        call parse_num
+        mov [firmado], eax
+        ret
+.nofirmado:
         ; sin sección: solo «version=» (formato viejo)
         mov di, p_clave
         mov bp, k_version
@@ -978,6 +994,102 @@ calc_num:
 .mal:
         pop ebx
         stc
+        ret
+
+; =============================================================================
+;  (auditoría 02/12/2026, con Claude 2) lo vieja que es la lista firmada. El
+;  servidor la vuelve a firmar cada semana con «firmado=» (los segundos desde
+;  1970). Más de EDAD_AVISO días: se avisa; más de EDAD_TOPE: no se usa. Sin
+;  «firmado=» es de antes de la 0.9.36 (una vieja servida otra vez): no se
+;  usa. Con el reloj de antes de 2026 o de antes de la firma: solo se dice.
+;  CF=1 y SI = el mensaje si no se usa.
+; =============================================================================
+EDAD_AVISO  equ 7
+EDAD_TOPE   equ 21
+mira_edad:
+        mov eax, [firmado]
+        test eax, eax
+        jnz .hay
+        mov si, m_sinfecha
+        stc
+        ret
+.hay:
+        xor edx, edx
+        mov ebx, 86400
+        div ebx
+        mov [firm_dias], eax
+        mov ah, 2Ah                 ; la fecha de DOS: CX año, DH mes, DL día
+        int 21h
+        cmp cx, 2026
+        jb .reloj
+        ; los días desde el 1/1/1970 (días desde la era civil, como H. Hinnant)
+        movzx ebx, cx               ; el año
+        movzx ecx, dh               ; el mes
+        movzx edi, dl               ; el día
+        cmp ecx, 2
+        ja .m3
+        dec ebx
+        add ecx, 9
+        jmp .mm
+.m3:
+        sub ecx, 3
+.mm:
+        imul eax, ecx, 153
+        add eax, 2
+        xor edx, edx
+        mov ecx, 5
+        div ecx
+        add eax, edi
+        dec eax
+        mov [edad_doy], eax         ; el día del año (desde marzo)
+        mov eax, ebx
+        xor edx, edx
+        mov ecx, 400
+        div ecx                     ; EAX la era, EDX el año dentro de ella
+        imul eax, eax, 146097
+        mov [edad_era], eax
+        mov eax, edx
+        imul ecx, eax, 365
+        mov ebx, eax
+        shr ebx, 2
+        add ecx, ebx
+        xor edx, edx
+        mov ebx, 100
+        div ebx
+        sub ecx, eax
+        add ecx, [edad_doy]
+        add ecx, [edad_era]
+        sub ecx, 719468             ; ECX = hoy
+        cmp ecx, [firm_dias]
+        jb .reloj
+        sub ecx, [firm_dias]        ; ECX = la edad, en días
+        cmp ecx, EDAD_AVISO
+        jbe .bien
+        cmp ecx, EDAD_TOPE
+        ja .vieja
+        mov si, m_edad1
+        call puts
+        mov eax, ecx
+        call putnum
+        mov si, m_edad2
+        call puts
+        call crlf
+.bien:
+        clc
+        ret
+.vieja:
+        mov si, m_viejaa
+        call puts
+        mov eax, ecx
+        call putnum
+        mov si, m_viejab
+        stc
+        ret
+.reloj:
+        mov si, m_edadreloj
+        call puts
+        call crlf
+        clc
         ret
 
 ; =============================================================================
@@ -2962,6 +3074,15 @@ m_amedias2  db "). Los que", 13, 10
             db "instale desde la memoria USB (INSTALAR).", 13, 10, 0
 m_sinfirma  db "La lista de versiones del servidor no lleva la firma de Hispa-DOS:", 13, 10
             db "no se instala nada (puede no ser del servidor de verdad).", 0
+m_sinfecha  db "La lista de versiones no dice cuándo se firmó (es de antes de la 0.9.36):", 13, 10
+            db "no se usa (puede ser una vieja servida otra vez). Pruebe más tarde.", 0
+m_viejaa    db "La lista de versiones se firmó hace ", 0
+m_viejab    db " días: no se usa. El servidor la firma cada semana:", 13, 10
+            db "alguien puede estar dando una vieja para que no vea lo nuevo.", 13, 10
+            db "Mire que el reloj del equipo esté en hora y pruebe más tarde o desde otra red.", 0
+m_edad1     db "Ojo: la lista de versiones se firmó hace ", 0
+m_edad2     db " días: puede que alguien no le deje ver lo nuevo.", 0
+m_edadreloj db "(El reloj del equipo no parece estar en hora: no se mira lo vieja que es la lista.)", 0
 m_firmal    db "La firma de la lista de versiones está mal escrita: no se instala nada.", 0
 m_firmala   db "La firma de la lista de versiones NO es buena: o la ha cambiado alguien", 13, 10
             db "por el camino o no es de Hispa-DOS. No se instala nada.", 0
@@ -2995,6 +3116,7 @@ hspred_path db "A:\HISPADOS\HSPRED.COM", 0
 hspred_tail db 0, 13
 s_clave_act db "ACTUALIZAR", 0
 k_version   db "VERSION", 0
+k_firmado   db "FIRMADO", 0
 k_descarga  db "DESCARGA", 0
 k_nota      db "NOTA", 0
 k_cpu       db "CPU", 0
@@ -3121,6 +3243,10 @@ v_hassha    resb MAX_VER            ; [FIRMA] trae «sha256=»
 v_oct       resd MAX_VER            ; [FIRMA] «octetos=» (FFFFFFFF: no lo dice)
 v_sha       resb MAX_VER * 32       ; [FIRMA] el SHA-256 de cada paquete
 firmados    resw 1                  ; [FIRMA] octetos de la lista firmados
+firmado     resd 1                  ; (auditoría) «firmado=»: segundos desde 1970 (0: no lo trae)
+firm_dias   resd 1
+edad_doy    resd 1
+edad_era    resd 1
 firma_bin   resb 64
 sha_calc    resb 32
 sv_sp2      resw 1

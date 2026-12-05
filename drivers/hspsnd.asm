@@ -5037,7 +5037,25 @@ hda_init:
         mov ax, 0xB10A
         mov di, 0x10
         int 0x1A
+        ; (auditoría 02/12/2026, MEDIO) un BAR de 64 bits (tipo 10b) con la
+        ; mitad alta (BAR1) puesta está por encima de 4 GB: desde aquí no se
+        ; llega, y con los 32 bits de abajo se escribía GCTL en otra parte (la
+        ; HMA). Y uno sin poner (0), tampoco
+        mov eax, ecx
+        and al, 6
+        cmp al, 4
+        jne .bar32
+        push ecx
+        mov bx, [pci_bdf]
+        mov ax, 0xB10A
+        mov di, 0x14
+        int 0x1A
+        test ecx, ecx
+        pop ecx
+        jnz .fail
+.bar32:
         and ecx, 0xFFFFFFF0
+        jz .fail
         mov [hda_base], ecx
         mov bx, [pci_bdf]
         mov ax, 0xB109

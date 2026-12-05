@@ -41,7 +41,7 @@ arranca() {
   local n=$1 pm=$2 ini=$3 ords=$4 img=$T/$1.img
   cp $B/hispados.img $img
   mcopy -o -i $img $B/HSPPMAN.SYS $B/HSPNDIS.COM $B/PMPRUEBA.COM $B/PKTARP.COM "$NDIS/NE2000.DOS" ::
-  [ $pm = ms ] && mcopy -o -i $img "$NDIS/PROTMAN.DOS" ::
+  [ $pm = ms ] && mcopy -o -i $img "$NDIS/PROTMAN.DOS" :: && { [ ! -f "$NDIS/PROTMAN.EXE" ] || mcopy -o -i $img "$NDIS/PROTMAN.EXE" ::; }     # (BindAndStart de Microsoft carga PROTMAN.EXE)
   [ $pm = ms ] && [ -f "$NDIS/PROTMAN.EXE" ] && mcopy -o -i $img "$NDIS/PROTMAN.EXE" ::   # (BindAndStart lo carga)
   [ $ini = si ] && { printf "$INI" > $T/PROTOCOL.INI; mcopy -o -i $img $T/PROTOCOL.INI ::; }
   if [ $pm = ms ]; then printf 'DEVICE=A:\\PROTMAN.DOS /I:A:\\\r\nDEVICE=A:\\NE2000.DOS\r\nFILES=30\r\n' > $T/CONFIG.SYS

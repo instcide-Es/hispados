@@ -86,12 +86,16 @@ informe_disp() {
   printf 'raro\r\n' > "$I/a/datos/informes/20261125-101010-ABCD_..%2F..TXT"
   printf 'raro\r\n' > "$I/a/datos/informes/nada.TXT"
   touch -d '-3 min' $I/a/datos/informes/*
-  bash $T/informe-mover.sh $I/a/datos $I/ftp > $I/mover.txt 2>&1
+  # (lo hace el cron como root: chown a root. Sin ser root, con sudo -n si lo
+  # hay; pasa_seguro.py, el de tools/, lo encuentra el guion por su carpeta)
+  SUDO_M=; [ "$(id -u)" != 0 ] && sudo -n true 2> /dev/null && SUDO_M="sudo -n"
+  $SUDO_M bash $T/informe-mover.sh $I/a/datos $I/ftp > $I/mover.txt 2>&1
   n=$(find $I/ftp/Informes-dispositivos -mindepth 2 -maxdepth 2 -type f -name INFORME.TXT -perm 0644 -user root | grep -c '/20[0-9]\{6\}-[0-9]\{6\}\(-[0-9A-F]\{4\}\)\?-TOSHIBA-NB250-etc-x/INFORME.TXT$')
   if [ "$n" = 4 ] && [ "$(ls $I/a/datos/informes | tr '\n' ' ')" = "20261125-101010-ABCD_..%2F..TXT nada.TXT " ] && cmp -s $I/ok.txt "$(find $I/ftp -name INFORME.TXT | head -n 1)" \
      && [ "$(grep -c 'se deja (nombre raro)' $I/mover.txt)" = 2 ]; then
     ok "informe-mover.sh: los 4 al FTP de prueba (Informes-dispositivos/<AAAAMMDD-HHMMSS>-TOSHIBA-NB250-etc-x/INFORME.TXT, de root y 0644, iguales a lo mandado); los de nombre raro se quedan donde están"
   else ko "informe-mover.sh: $n; $(cat $I/mover.txt | tr '\n' ' '); $(find $I/ftp -type f | tr '\n' ' ')"; fi
+  [ -n "$SUDO_M" ] && $SUDO_M rm -rf $I/ftp        # (lo de root, que si no no se puede borrar)
   kill $PID_A 2> /dev/null; wait $PID_A 2> /dev/null
   # ---- 2. en QEMU: por HTTPS, como un usuario normal ----
   local Y=$I/q

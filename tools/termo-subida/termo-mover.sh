@@ -8,6 +8,15 @@
 #   */5 * * * * root /root/hispados-tareas/termo-mover.sh >> /root/hispados-tareas/termo-mover.log 2>&1
 # Con un argumento (pruebas): ORIGEN y DESTINO en vez de los de verdad.
 set -eu
+# PASAR SIN SEGUIR ENLACES (auditoría 04/12/2026): pasa_seguro.py abre cada
+# trozo de la ruta con O_NOFOLLOW, exige un archivo normal con un solo nombre,
+# lo copia desde ese descriptor (de root, 0644, sin pisar nada) y borra el original.
+# (en el VPS, al lado: /root/hispados-tareas/pasa_seguro.py; en el repositorio, tools/)
+AQUI=$(dirname "$(readlink -f "$0")")
+PASA_SEGURO=${PASA_SEGURO:-$( [ -f "$AQUI/pasa_seguro.py" ] && echo "$AQUI/pasa_seguro.py" || echo "$AQUI/../pasa_seguro.py" )}
+pasa_seguro() { /usr/bin/python3 -I "$PASA_SEGURO" "$1" "$2" "$ORIGEN"; }
+# (sin python3 o sin el ayudante no se pasa nada: dicho, y con error, no a la callada)
+[ -x /usr/bin/python3 ] && [ -f "$PASA_SEGURO" ] || { echo "$(date -Is) ERROR: falta /usr/bin/python3 o $PASA_SEGURO: no se pasa nada"; exit 1; }
 ORIGEN=${1:-/www/hispados-subidas/entrantes}
 DESTINO=${2:-/root/FTP/HispaDOS/Pruebas/Pendientes}
 [ -d "$ORIGEN" ] || exit 0
@@ -23,9 +32,7 @@ while IFS= read -r -d '' f; do
   fi
   d="$DESTINO/$equipo/Termometro/subidas/$lote"
   mkdir -p "$d"
-  # (copiar y borrar, no mover: así queda de root y con sus permisos)
-  install -o root -g root -m 0644 "$f" "$d/$nombre"
-  rm -f -- "$f"
+  pasa_seguro "$f" "$d/$nombre" || continue
   echo "$(date -Is) $equipo/$lote/$nombre"
 done
 # las carpetas de los lotes ya vacías (y las de equipo vacías)

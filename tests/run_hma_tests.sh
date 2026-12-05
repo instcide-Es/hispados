@@ -107,8 +107,9 @@ NOX=$(num LIBRE $OUT)
 # de arranque, unos 5 KB; y aquí no está HSPXMS, otros 2 KB). Pero sin XMS el
 # intérprete no puede guardar su cuerpo en memoria extendida mientras corre
 # un programa y se queda entero abajo (unos 46 KB, que con XMS son 2 KB): se
-# descuentan.
-D=$(( ${NOX:-0} + 46000 - ${LOW:-0} ))
+# descuentan. (05/12/2026: 47.000; los arreglos de COPY, SET y el arranque de
+# la auditoría le añaden unos 540 octetos, 260 de ellos de datos)
+D=$(( ${NOX:-0} + 47000 - ${LOW:-0} ))
 if [ -n "$NOX" ] && [ $D -ge 0 ] && [ $D -le 12000 ]; then echo "  OK   sin HMA no se pierde memoria ($NOX bytes libres)"
 else echo "  FAIL sin HMA no se pierde memoria ($NOX frente a $LOW)"; fail=1; fi
 

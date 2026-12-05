@@ -35,6 +35,7 @@ header:
         db 1, "HSPCD  "
 
 req         dd 0
+init_hecho  db 0                    ; (auditoría 02/12/2026) INIT ya ha corrido: su código ya no está
 ncd         db 0
             db 0
 cd_port     dw 0, 0, 0, 0           ; IDE: puerto; AHCI: número de puerto
@@ -78,7 +79,7 @@ interrupt:
         lds bx, [cs:req]
         mov al, [bx+2]
         cmp al, 0
-        je init
+        je .init
         cmp al, 1
         je .media
         cmp al, 2
@@ -106,6 +107,14 @@ interrupt:
         je aud_stop
         cmp al, 136
         je aud_resume
+.init:
+        ; (auditoría 02/12/2026, MEDIO) INIT otra vez (INT 2Fh 1510h de HSPCDX
+        ; pasa cualquier orden): su código se ha soltado al quedarse residente;
+        ; antes se saltaba ahí. Ahora, «orden desconocida»
+        cmp byte [cs:init_hecho], 0
+        je init
+        mov word [bx+3], 0x8103
+        jmp .out
 .done:
         mov word [bx+3], 0x0100
 .out:
@@ -950,6 +959,7 @@ resident_end:
 
 ; =============================================================================
 init:
+        mov byte [cs:init_hecho], 1
         push ds
         push cs
         pop ds

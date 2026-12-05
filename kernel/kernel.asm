@@ -262,7 +262,7 @@ ISO_DL          equ 13              ; extensión, tamaño, unidad, último uso
 %assign HOFF HOFF + %2
 %endmacro
 HMA_SIG         equ 0x21534F44      ; primeros octetos de la HMA con el DOS dentro
-INIT_ORG        equ 0xF0A0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
+INIT_ORG        equ 0xF0C0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
         section .low
 start:
         jmp short .go
@@ -4296,6 +4296,15 @@ media_check:
         jz .changed
         mov [cur_drv+D_BPBPTR], eax
 .changed:
+        ; (auditoría 05/12/2026, K6) la FAT a medio escribir: si es de otra
+        ; unidad, a su disco ya; si es de esta, se decide en .reset, cuando ya
+        ; se sabe si el disco es otro (muchas disqueteras avisan sin cambio:
+        ; entonces es la buena y se escribe luego, como siempre)
+        mov al, [fatc_drv]
+        cmp al, [sel_drv]
+        je .misma
+        call fat_flush
+.misma:
         ; puede haber cambiado: fuera las cachés y se vuelve a leer el disco.
         ; Si el número de serie del volumen es el mismo, es el mismo disco
         ; (muchas disqueteras avisan sin haberlo cambiado): se sigue en la
@@ -4319,6 +4328,13 @@ media_check:
         cmp eax, [vol_ser+di]
         je .done
 .reset:
+        ; (K6) es otro disco (o no se ha podido montar): la FAT a medias de
+        ; esta unidad es del de antes y no va a este (antes, sí)
+        mov al, [fatc_drv]
+        cmp al, [sel_drv]
+        jne .r2
+        mov byte [fat_dirty], 0
+.r2:
         movzx di, byte [sel_drv]
         imul di, di, PATHLEN
         mov byte [cur_paths+di], 0  ; a la raíz
@@ -4718,7 +4734,16 @@ mount:
         mov si, secbuf+0x42                 ; FAT32: 1Ch más allá
 .sg:
         cmp byte [si], 0x29
-        jne .ns0
+        je .serie
+        ; (auditoría 05/12/2026, K5) sin número de serie (antes de DOS 4): la
+        ; huella, del nombre OEM y la BPB (3h a 1Dh); antes era 0 y no se veía
+        ; ningún cambio de disco (dos formateados igual siguen sin verse: tampoco
+        ; los ve MS-DOS)
+        mov si, secbuf+3
+        mov cx, 0x1B
+        xor eax, eax
+        jmp short .lb
+.serie:
         ; huella: número de serie mezclado con la etiqueta (+2Bh, 11 octetos)
         mov eax, [si+1]
         add si, 5
@@ -8387,7 +8412,7 @@ normalize:
         push si
         push di
         mov di, tmpath
-        mov cx, 127
+        mov cx, 128                 ; (K8) 127 letras y su 0 (con 127, la de 127 justas se rechazaba)
 .cp:
         mov al, [es:si]
         inc si
@@ -8401,7 +8426,7 @@ normalize:
         test al, al
         jz .cpd
         loop .cp
-        mov byte [di], 0
+        jmp .badpath                ; (auditoría, K8) más de 127: error 3, no recortada
 .cpd:
         mov si, tmpath
         cmp byte [si], 0
@@ -8480,6 +8505,7 @@ normalize:
         mov byte [di], 0
         jmp .loop
 .app:
+        mov bh, 1                   ; (auditoría, K8) un punto por componente
         cmp di, npath
         je .ca
         mov byte [di], '\'
@@ -8490,6 +8516,11 @@ normalize:
         jz .ce
         cmp al, '\'
         je .ce
+        cmp al, '.'                 ; (K8) el segundo: «DATOS.DBF.BAK» no es
+        jne .cb                     ; DATOS.DBF (lo vaciaba); error 2, como
+        dec bh                      ; MS-DOS 6.22
+        js .dos
+.cb:
         mov [di], al
         inc di
         inc si
@@ -8511,6 +8542,9 @@ normalize:
         cmp byte [io_nrdy], 0
         je .err
         mov ax, E_NOTREADY
+        jmp .err
+.dos:
+        mov ax, E_NOFILE
         jmp .err
 .badpath:
         mov ax, E_NOPATH
@@ -10169,6 +10203,11 @@ create_file:
         je .nopath
         inc si
         loop .chk
+        ; (auditoría 05/12/2026, K7; el N5 de Hispa-8086) que haya una entrada
+        ; de la SFT ANTES de vaciar o crear nada: sin ella, error 4 y el
+        ; archivo como estaba (sft_alloc solo busca y la pone a cero)
+        call sft_alloc
+        jc .r
         call find_wname
         jc .new
         cmp byte [cf_new], 0
@@ -11517,6 +11556,7 @@ fn_73:
         js .baddrv
         call select_raw
         jc .baddrv
+        call fat_flush              ; (K6) la FAT a medias, antes (no se olvida después)
         mov es, [F_DS]
         mov bx, [F_BX]
         mov eax, [es:bx]
@@ -11544,7 +11584,7 @@ fn_73:
         mov byte [crit_off], 0
         test byte [F_SI], 1
         jz .ar
-        call .stale
+        call olvida_unidad
 .ar:
         mov byte [wr_fail], 0
         ret
@@ -11554,7 +11594,7 @@ fn_73:
         mov ax, 0x1E                ; fallo de lectura
         test byte [F_SI], 1
         jz ret_err
-        call .stale
+        call olvida_unidad
         mov ax, 0x1D                ; fallo de escritura
         jmp ret_err
 .afn:
@@ -11562,10 +11602,11 @@ fn_73:
         jmp ret_err
 ; se ha escrito por debajo del sistema de ficheros: lo que hubiera en las
 ; cachés ya no vale y la unidad se vuelve a montar en el próximo acceso
-.stale:
+; (auditoría 05/12/2026: una sola vez, también para INT 25h/26h, que la
+; repetían dos veces más)
+olvida_unidad:
         mov dword [cache_lba], 0xFFFFFFFF
         mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
         and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
         jmp drv_store
 
@@ -13187,10 +13228,6 @@ fn_6c:
 .r:
         ret
 
-fn_rdonly:
-        mov ax, E_ACCESS
-        jmp ret_err
-
 ; ---- 3Ch / 5Bh: crear fichero ----
 fn_3c:
         xor al, al
@@ -13198,20 +13235,18 @@ fn_3c:
 fn_5b:
         mov al, 1
 fn_create:
+        call jft_alloc              ; (K7) un handle libre antes de tocar nada (solo busca)
+        jc ret_err
         mov es, [F_DS]
         mov si, [F_DX]
         mov cl, [F_CL]
         call create_file
         jc ret_err
-        call jft_alloc
-        jc .noh
+        call jft_alloc              ; (K7) el handle (ya se ha visto que lo hay)
         call sft_index
         call jft_set
         mov [F_AX], bx
         ret
-.noh:
-        mov byte [di+SFT_REF], 0
-        jmp ret_err
 
 ; ---- 41h: borrar fichero ----
 fn_41:
@@ -13823,6 +13858,8 @@ fn_5a:
         mov byte [es:di+4], 0
         and byte [F_FL], 0xFE
         mov byte [F_AL], 1
+        call jft_alloc              ; (K7) un handle libre antes de crear (solo busca)
+        jc ret_err
         mov si, [F_DX]
         mov cl, [F_CL]
         mov al, 1
@@ -13832,15 +13869,11 @@ fn_5a:
         je .try
         jmp ret_err
 .ok:
-        call jft_alloc
-        jc .noh
+        call jft_alloc              ; (K7) el handle (ya se ha visto que lo hay)
         call sft_index
         call jft_set
         mov [F_AX], bx
         ret
-.noh:
-        mov byte [di+SFT_REF], 0
-        jmp ret_err
 
 ; ---- memoria ----
 fn_48:
@@ -14946,7 +14979,12 @@ fcb_resolve:
         stc
         ret
 
-; -> DI = SFT abierta por este FCB; CF si no está abierto
+; -> DI = SFT abierta por este FCB; CF si no está abierto. (Auditoría 05/12/2026,
+; K9) el índice va en el FCB, que es del programa: solo vale una SFT abierta
+; con un FCB y con el mismo nombre que el FCB (antes, con un índice rancio o
+; inventado, 14h/15h/21h/22h/27h/28h leían o escribían en el archivo de otro
+; handle u otro FCB, y 10h lo cerraba). No se mira el proceso: MS-DOS deja
+; usar el FCB a un hijo (EXEC) o a un residente (lo vio DeepSeek). Pisa CX.
 fcb_sft:
         mov es, [F_DS]
         mov bx, [fcb_off]
@@ -14963,6 +15001,20 @@ fcb_sft:
         add di, sft_table
         cmp byte [di+SFT_REF], 0
         je .bad
+        test byte [di+SFT_FLAGS], 2     ; (K9) abierta con un FCB
+        jz .bad
+        cmp byte [di+SFT_TYPE], T_FILE  ; (un dispositivo -CON, AUX, NUL- no
+        jne .ok                         ; guarda el nombre del FCB; tampoco hace falta)
+        push si                         ; (K9) y con su nombre
+        push di
+        lea si, [di+SFT_NAME]
+        lea di, [bx+1]
+        mov cx, 11
+        repe cmpsb                      ; DS:SI (SFT) con ES:DI (FCB)
+        pop di
+        pop si
+        jne .bad
+.ok:
         clc
         ret
 .bad:
@@ -15242,20 +15294,8 @@ fcb_mark:
 ; abierta (mismo proceso y mismo nombre), se suelta. Los programas de FCB
 ; abren muchas veces sin cerrar y MS-DOS recicla esas entradas.
 fcb_reuse:
-        call fcb_sft
+        call fcb_sft                ; (de FCB y con el mismo nombre: lo mira fcb_sft)
         jc .r
-        test byte [di+SFT_FLAGS], 2
-        jz .r
-        mov ax, [cur_psp]
-        cmp [di+SFT_PSP], ax
-        jne .r
-        push di
-        lea si, [di+SFT_NAME]
-        lea di, [bx+1]
-        mov cx, 11
-        repe cmpsb                  ; DS:SI (SFT) con ES:DI (FCB)
-        pop di
-        jne .r
         mov byte [es:bx+0x18], 0
         call sft_release
 .r:
@@ -15838,6 +15878,9 @@ abs_io:
         test byte [cur_drv+D_FLAGS], DF_FAT32
         jnz .b32
 .mnt:
+        call fat_flush              ; (auditoría 05/12/2026, K6) la FAT a medias, al
+                                    ; disco ANTES (antes se ponía fat_dirty = 0
+                                    ; después, y se perdía, fuera de la unidad que fuera)
         cmp cx, 0xFFFF
         jne .short
         mov eax, [es:bx]
@@ -15868,11 +15911,7 @@ abs_io:
         mov byte [crit_off], 0
         cmp byte [abs_cmd], 3
         jne .ok2
-        mov dword [cache_lba], 0xFFFFFFFF
-        mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
-        and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
-        call drv_store
+        call olvida_unidad
 .ok2:
         ABS_LEAVE
         pop es
@@ -15893,11 +15932,7 @@ abs_io:
         cmp byte [abs_cmd], 3
         jne .fail
         ; escritura a medias: lo que hubiera en las cachés ya no vale
-        mov dword [cache_lba], 0xFFFFFFFF
-        mov dword [fatc_lba], 0xFFFFFFFF
-        mov byte [fat_dirty], 0
-        and byte [cur_drv+D_FLAGS], 0xFF ^ DF_MOUNTED
-        call drv_store
+        call olvida_unidad
 .fail:
         mov byte [crit_off], 0
         ABS_LEAVE
@@ -16851,6 +16886,10 @@ low_end:
 ;   dreq_zero: 160 octetos menos) e INIT_ORG otra vez en F0A0h:
 ;   IMG_END = F020h, .init = 0F38h
 ;   MARGEN_IMG  = 64 octetos, MARGEN_INIT = 40 octetos
+;   05/12/2026 (K7 de la auditoría: SFT y handle antes de vaciar; +1 octeto
+;   neto quitando los .noh que ya no saltan): INIT_ORG en F0B0h
+;   05/12/2026 (K8: un punto por componente, rutas de más de 127): F0C0h.
+;   Con F0D0h ya no cabe .init: NO QUEDA SITIO, lo próximo, adelgazar
 ; Si una de las dos comprobaciones falla, se puede mover INIT_ORG (en
 ; múltiplos de 16) mientras la otra tenga sitio; si no lo tiene ninguna, hay
 ; que adelgazar el núcleo de verdad.

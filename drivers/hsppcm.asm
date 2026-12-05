@@ -452,6 +452,7 @@ init:
         jmp .no_carga
 .hay:
         call pc_log_chip
+        call pc_elige_mem           ; (auditoría 05/12/2026) la ventana, ya: es la nuestra
         ; cada ranura: sin interrupción de cambios pero con su aviso (el
         ; bit de «tarjeta metida o sacada» del registro 04h solo se pone
         ; con él), apagada si estaba vacía

@@ -710,6 +710,7 @@ init:
         jmp .fail
 .room:
         call parse_args
+        call x_pcmcia
         call scan_upper
         call pick_frame
         call pick_umbs
@@ -1231,6 +1232,34 @@ parse_args:
         inc cx
         jmp .r1
 .r9:
+        ret
+
+; (auditoría 05/12/2026, D3) la ventana de memoria de HSPPCM (INT 2Fh DD00h:
+; AL=FFh, BX=«HP», ES:DI = su información; en +12, I_MEMSEG), como si fuera
+; X=: con la tarjeta fuera se lee FFh y se tomaba como UMB o marco
+x_pcmcia:
+        push es
+        push di
+        push bx
+        mov ax, 0xDD00
+        xor bx, bx
+        int 0x2F
+        cmp al, 0xFF
+        jne .r
+        cmp bx, 0x4850
+        jne .r
+        mov ax, [es:di+12]          ; (I_MEMSEG de lib/pcic_def.inc)
+        shr ax, 8
+        cmp ax, 0xA0
+        jb .r
+        cmp ax, 0xFF
+        ja .r
+        mov di, ax
+        mov byte [pgforce+di-0xA0], 2
+.r:
+        pop bx
+        pop di
+        pop es
         ret
 
 k_noems     db "NOEMS", 0

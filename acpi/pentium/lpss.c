@@ -150,6 +150,9 @@ static ACPI_STATUS manejador_mem(UINT32 f, ACPI_PHYSICAL_ADDRESS a, UINT32 bits,
 	u32 d = (u32)a, pag = d & ~0xFFFu, off = d & 0xFFF, tam = off + bits / 8 > 0x1000 ? 0x2000 : 0x1000;
 	volatile u8 *m;
 
+	if ((UINT64)a + bits / 8 > 0x100000000ULL)	/* (auditoría 05/12/2026) por encima de 4 GB: no (antes, recortada) */
+		return AE_BAD_ADDRESS;
+
 	(void)hc; (void)rc;
 	m = AcpiOsMapMemory(pag, tam);
 	if (!m)

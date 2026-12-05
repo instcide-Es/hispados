@@ -398,6 +398,22 @@ resident_end:
 
 ; Arranque: decidir si el cuerpo va aparte (hace falta un gestor XMS)
 boot:
+        ; (auditoría 05/12/2026) ¿llega el bloque que nos ha dado EXEC hasta
+        ; la pila? (PSP:2 = el final de nuestra memoria). Con poca memoria,
+        ; borrar lo de abajo y poner la pila escribían más allá del bloque
+        ; (el MCB de detrás) y el intérprete se perdía; ahora lo dice y sale,
+        ; como MS-DOS
+        ; (tras DeepSeek: el PSP por CS, que es el PSP al entrar en un .COM;
+        ; y la cuenta en 32 bits, sin desbordar)
+        movzx eax, word [cs:2]
+        mov bx, cs
+        movzx ebx, bx
+        sub eax, ebx
+        jb .poca
+        mov ebx, stack_top + 15
+        shr ebx, 4
+        cmp eax, ebx
+        jb .poca
         mov sp, stack_top
         cld
         mov di, bss_start
@@ -470,6 +486,14 @@ boot:
         push ax
         push word .go
         retf
+.poca:
+        push cs
+        pop ds
+        mov dx, msg_pocamem
+        mov ah, 0x09
+        int 0x21
+        mov ax, 0x4C01
+        int 0x21
 .undo_free:
         mov es, ax
         mov ah, 0x49
@@ -487,10 +511,12 @@ boot:
         shr bx, 4
         mov ah, 0x4A                ; reducir nuestro bloque y dejar memoria
         int 0x21
+        jc .poca                    ; (auditoría 05/12/2026: antes, sin mirar)
 .go:
         mov byte [echo_on], 1
         mov word [sv_in], 0xFFFF
         mov word [sv_out], 0xFFFF
+        mov word [c_sh], 0xFFFF     ; (S4) ningún origen de COPY abierto
         call env_init
         ; Ctrl+C y error crítico («¿Anular, Reintentar, Ignorar, Descartar?»):
         ; los manejadores de la parte residente (los heredan los programas)
@@ -645,6 +671,40 @@ ctrlc_body:
         cld
         call dir_free
         call redir_restore
+        ; (auditoría 05/12/2026, S1) las redirecciones de fuera que guardaban
+        ; los CALL desde un FOR (en la pila, que se acaba de perder): antes la
+        ; salida quedaba redirigida para siempre
+.sv:
+        cmp byte [sv_n], 0
+        je .sv_ok
+        dec byte [sv_n]
+        movzx bx, byte [sv_n]
+        cmp bx, SV_MAX
+        jae .sv
+        shl bx, 2
+        mov ax, [sv_pila+bx]
+        mov [sv_in], ax
+        mov ax, [sv_pila+bx+2]
+        mov [sv_out], ax
+        call redir_restore
+        jmp .sv
+.sv_ok:
+        ; (S4) y lo que tenía abierto COPY (antes, tras unas 7 veces, sin
+        ; handles: ni redirección)
+        mov bx, [c_sh]
+        cmp bx, 0xFFFF
+        je .c1
+        mov ah, 0x3E
+        int 0x21
+        mov word [c_sh], 0xFFFF
+.c1:
+        cmp byte [c_open], 0
+        je .c2
+        mov bx, [c_dh]
+        mov ah, 0x3E
+        int 0x21
+        mov byte [c_open], 0
+.c2:
         mov byte [bdepth], 0
         mov byte [echo_on], 1
         mov byte [call_flag], 0
@@ -5810,9 +5870,11 @@ do_copy:
         int 0x21
         jc .close
         mov bx, ax
+        mov [c_sh], ax              ; (S4) por si un Ctrl+C
         mov byte [c_isdev], 1
         call copy_data
         mov byte [c_isdev], 0
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar)
         mov ah, 0x3E
         int 0x21
         inc dword [c_count]
@@ -6014,6 +6076,14 @@ do_concat:
         cmp byte [c_nodst], 0
         je .newdst
         ; sin destino: abrir la primera parte y añadir al final
+        ; ((S5) su nombre de verdad, para saltar las partes que sean ella)
+        push ds                     ; (ES:DI, el destino de 60h; tras DeepSeek)
+        pop es
+        mov si, c_spath
+        mov di, c_tfirst
+        mov byte [di], 0
+        mov ah, 0x60
+        int 0x21
         mov dx, c_spath
         call open_append
         jc .err
@@ -6033,6 +6103,11 @@ do_concat:
 .add:
         cmp byte [c_spath], 0       ; «A+,,»: parte vacía
         je .more
+        cmp byte [c_nodst], 0       ; (auditoría 05/12/2026, S5) sin destino,
+        je .a1                      ; una parte que es la primera (el destino)
+        call es_la_primera          ; se salta, como MS-DOS 6.22 («COPY A+A»
+        je .more                    ; crecía hasta llenar el disco)
+.a1:
         call copy_one
 .more:
         mov si, [c_next]
@@ -6053,6 +6128,32 @@ do_concat:
         mov si, msg_nofile
         jmp puts
 
+; (S5) ¿c_spath es el mismo archivo que la primera parte (c_tfirst)? -> ZF
+es_la_primera:
+        push ds                     ; (ES:DI, el destino de 60h)
+        pop es
+        mov si, c_spath
+        mov di, c_tpart
+        mov ah, 0x60
+        int 0x21
+        jc .no
+        cmp byte [c_tfirst], 0
+        je .no
+        mov si, c_tfirst
+        mov di, c_tpart
+.c:
+        lodsb
+        cmp al, [di]
+        jne .r
+        inc di
+        test al, al
+        jnz .c
+.r:
+        ret
+.no:
+        or al, 1                    ; (ZF a 0)
+        ret
+
 ; copiar c_spath en el handle c_dh (conserva fecha y hora si es copia simple)
 copy_one:
         mov dx, c_spath
@@ -6060,12 +6161,14 @@ copy_one:
         int 0x21
         jc .r
         mov bx, ax
+        mov [c_sh], ax              ; (S4) por si un Ctrl+C
         call copy_data
         jc .full
         mov ax, 0x5700
         int 0x21
         push cx
         push dx
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar: un Ctrl+C en medio no lo cierra dos veces)
         mov ah, 0x3E
         int 0x21
         pop dx
@@ -6077,22 +6180,55 @@ copy_one:
 .r:
         ret
 .full:
+        push ax
+        mov word [c_sh], 0xFFFF     ; (S4; antes de cerrar)
         mov ah, 0x3E
         int 0x21
+        pop ax
         mov si, msg_full
+        cmp al, 2                   ; (S3) o al leer
+        jne .fm
+        mov si, msg_readerr
+.fm:
         jmp puts
 
-; BX = origen -> c_dh; CF si el disco se llena
+; BX = origen -> c_dh; CF si no se ha podido: AL = 1, el disco se llena;
+; AL = 2, (auditoría 05/12/2026, S3) un error al leer el origen (antes se
+; tomaba por el final: el destino quedaba corto sin aviso).
+; (S5) De un archivo se copia, como mucho, lo que medía al abrirlo: «COPY A+A»
+; añadía A a sí mismo sin llegar nunca al final, hasta llenar el disco.
 copy_data:
         mov byte [c_eof], 0
+        mov dword [c_rest], 0xFFFFFFFF  ; (un dispositivo: hasta el Ctrl+Z o el final)
+        cmp byte [c_isdev], 0
+        jne .l
+        mov ax, 0x4202              ; lo que mide (y otra vez al principio)
+        xor cx, cx
+        xor dx, dx
+        int 0x21
+        jc .l
+        mov [c_rest], ax
+        mov [c_rest+2], dx
+        mov ax, 0x4200
+        xor cx, cx
+        xor dx, dx
+        int 0x21
 .l:
-        mov dx, cbuf
+        mov ecx, [c_rest]
+        test ecx, ecx
+        jz .ok
+        cmp ecx, CBUF_LEN
+        jbe .c1
         mov cx, CBUF_LEN
+.c1:
+        mov dx, cbuf
         mov ah, 0x3F
         int 0x21
-        jc .ok
+        jc .rerr
         test ax, ax
         jz .ok
+        movzx edx, ax
+        sub [c_rest], edx
         mov cx, ax
         mov al, [c_isdev]
         or al, [c_asc]
@@ -6131,6 +6267,11 @@ copy_data:
         clc
         ret
 .err:
+        mov al, 1
+        stc
+        ret
+.rerr:
+        mov al, 2
         stc
         ret
 
@@ -6722,6 +6863,8 @@ msg_over2   db " (Sí/No/Todos)? ", 0
 s_copycmd   db "COPYCMD", 0
 msg_copied  db " archivo(s) copiado(s)", 13, 10, 0
 msg_full    db "Espacio insuficiente en el disco", 13, 10, 0
+msg_pocamem db "Memoria insuficiente para el intérprete de órdenes", 13, 10, "$"
+msg_readerr db "Error al leer el origen: la copia ha quedado incompleta", 13, 10, 0
 msg_delall  db "¡Se borrarán todos los archivos del directorio!", 13, 10
             db "¿Está seguro (S/N)? ", 0
 msg_delp    db ",    ¿Eliminar (S/N)? ", 0
@@ -6782,7 +6925,7 @@ env_init:
         shr bx, 4
         mov ah, 0x48
         int 0x21
-        jc .r
+        jc .heredado
         mov es, ax
         xor di, di
         mov cx, [env_size]
@@ -6831,6 +6974,33 @@ env_init:
         push ds
         pop es
         ret
+.heredado:
+        ; (auditoría 05/12/2026, S2; el V3-2 de Hispa-8086) sin memoria para
+        ; el entorno nuevo se sigue con el heredado: lo que mide es lo que dice
+        ; su MCB, no lo de /E (antes SET escribía más allá y rompía los MCB).
+        ; Tras DeepSeek: sin entorno (PSP:2Ch = 0) o si delante no hay un MCB
+        ; («M» o «Z»), 0 (SET dirá que no hay sitio); si no, lo que mide de
+        ; verdad (aunque sea más que /E), con el tope de /E (7FFh párrafos)
+        xor ax, ax
+        mov bx, [0x2C]
+        test bx, bx
+        jz .h2
+        dec bx
+        mov es, bx
+        cmp byte [es:0], 'M'
+        je .h0
+        cmp byte [es:0], 'Z'
+        jne .h2
+.h0:
+        mov ax, [es:3]
+        cmp ax, 0x07FF
+        jbe .h1
+        mov ax, 0x07FF
+.h1:
+        shl ax, 4
+.h2:
+        mov [env_size], ax
+        jmp .r
 
 ; SI = nombre (mayúsculas) -> ES:DI = entrada "NOMBRE=..."; CF si no está
 env_find:
@@ -7647,6 +7817,16 @@ do_call:
         push ax                     ; profundidad a la que hay que volver
         push word [sv_in]
         push word [sv_out]
+        movzx bx, byte [sv_n]       ; (S1) y en sv_pila, por si un Ctrl+C
+        cmp bx, SV_MAX
+        jae .svl
+        shl bx, 2
+        mov dx, [sv_in]
+        mov [sv_pila+bx], dx
+        mov dx, [sv_out]
+        mov [sv_pila+bx+2], dx
+.svl:
+        inc byte [sv_n]
         push word [pl_in]
         push word [pl_out]
         sub sp, FOR_STLEN           ; el estado del FOR, a la pila
@@ -7677,6 +7857,7 @@ do_call:
         pop word [pl_in]
         pop word [sv_out]
         pop word [sv_in]
+        dec byte [sv_n]             ; (S1)
         pop ax
 .r:
         ret
@@ -8517,10 +8698,17 @@ c_dpath     resb 160
 c_count     resd 1
 c_dh        resw 1
 c_open      resb 1
+c_sh        resw 1                  ; (S4) el origen de COPY abierto (FFFFh: ninguno)
+SV_MAX      equ 16
+sv_n        resb 1                  ; (S1) los sv_in/sv_out que guardan los CALL desde un FOR
+sv_pila     resw 2 * SV_MAX
 c_dstdir    resb 1
 c_wild      resb 1
 c_isdev     resb 1
 c_eof       resb 1
+c_rest      resd 1                  ; (S5) lo que queda por copiar del origen
+c_tfirst    resb 128                ; (S5) el nombre de verdad de la primera parte
+c_tpart     resb 128
 c_nodst     resb 1
 c_first     resb 1
 c_last      resb 1

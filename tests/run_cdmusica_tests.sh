@@ -46,10 +46,11 @@ for bus in ide ahci; do
   printf 'DEVICE=A:\\HISPADOS\\HSPCD.SYS\r\n' > $T/CONFIG.SYS
   mcopy -o -i $T/f.img $T/CONFIG.SYS ::CONFIG.SYS
   mcopy -o -i $T/f.img build/CDMUSICA.COM build/CDLEE.COM ::
+  nasm -f bin -o $T/CDINIT0.COM tests/progs/cdinit0.asm && mcopy -o -i $T/f.img $T/CDINIT0.COM ::     # (auditoría 02/12/2026)
   mcopy -o -i $T/f.img build/HSPCD.SYS ::HISPADOS/HSPCD.SYS
   CD="-drive file=$T/datos.iso,media=cdrom,if=ide,index=2"
   [ $bus = ahci ] && CD="-device ahci,id=ahci -drive if=none,id=cd,file=$T/datos.iso,media=cdrom -device ide-cd,bus=ahci.0,drive=cd"
-  { sleep 5; printf 'A:\\CDMUSICA /DIAG /PRUEBA\r'; sleep 6; printf 'A:\\CDLEE\r'; sleep 3; } | timeout 30 qemu-system-i386 -display none -serial stdio -monitor none \
+  { sleep 5; printf 'A:\\CDMUSICA /DIAG /PRUEBA\r'; sleep 6; printf 'A:\\CDLEE\r'; sleep 3; printf 'A:\\CDINIT0\r'; sleep 3; } | timeout 36 qemu-system-i386 -display none -serial stdio -monitor none \
       -drive file=$T/f.img,format=raw,if=floppy $CD -boot a -no-reboot > $T/q.log 2>&1
   tr -d '\r' < $T/q.log | iconv -f CP437 -t UTF-8 > $T/q.txt
   bien=1
@@ -61,6 +62,9 @@ for bus in ide ahci; do
   grep -qF "READ CD (2352 octetos por sector): BIEN, el lector da el sonido en crudo" $T/q.txt || { ko "$bus: READ CD en crudo"; bien=0; }
   [ $bien = 1 ] && ok "$bus: HSPCD da MSCDEX; CDMUSICA /DIAG lee el modelo, la tabla y un sector en crudo (READ CD); PLAY AUDIO falla y lo dice"
   [ $bien = 1 ] || sed 's/^/        /' $T/q.txt | grep -v "^ *$" | tail -25
+  # (auditoría 02/12/2026) INT 2Fh 1510h con la orden 0 (INIT): su código ya no está; «orden desconocida»
+  if grep -qF "ESTADO=8103" $T/q.txt && grep -qF "CDINIT-BIEN" $T/q.txt; then ok "$bus: 1510h con INIT otra vez: «orden desconocida» (8103h), sin saltar al código soltado"
+  else ko "$bus: 1510h con INIT: $(grep -o 'ESTADO=[0-9A-F]*' $T/q.txt | head -1) $(grep -c CDINIT-BIEN $T/q.txt)"; fi
   # READ LONG (CDLEE): en crudo, los 4 sectores desde el 16 con su sincronía y su cabecera, y lo de dentro como la imagen; en cocido, el 16
   rm -f "${T:?}/raw.bin" "${T:?}/coc.bin"
   mcopy -o -i $T/f.img ::RAW.BIN $T/raw.bin 2> /dev/null; mcopy -o -i $T/f.img ::COCIDO.BIN $T/coc.bin 2> /dev/null
