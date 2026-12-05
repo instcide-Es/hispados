@@ -14956,7 +14956,11 @@ fcb_resolve:
         stc
         ret
 
-; -> DI = SFT abierta por este FCB; CF si no está abierto
+; -> DI = SFT abierta por este FCB; CF si no está abierto. (Auditoría 05/12/2026,
+; K9) el índice va en el FCB, que es del programa: solo vale una SFT abierta
+; con un FCB y por este proceso (antes, con un índice rancio o inventado, 14h/
+; 15h/21h/22h/27h/28h leían o escribían en el archivo de otro handle o de otro
+; proceso, y 10h lo cerraba). Pisa AX.
 fcb_sft:
         mov es, [F_DS]
         mov bx, [fcb_off]
@@ -14973,6 +14977,11 @@ fcb_sft:
         add di, sft_table
         cmp byte [di+SFT_REF], 0
         je .bad
+        test byte [di+SFT_FLAGS], 2     ; (K9) abierta con un FCB
+        jz .bad
+        mov ax, [cur_psp]               ; (K9) y por este proceso
+        cmp [di+SFT_PSP], ax
+        jne .bad
         clc
         ret
 .bad:
@@ -15252,13 +15261,8 @@ fcb_mark:
 ; abierta (mismo proceso y mismo nombre), se suelta. Los programas de FCB
 ; abren muchas veces sin cerrar y MS-DOS recicla esas entradas.
 fcb_reuse:
-        call fcb_sft
+        call fcb_sft                ; (de FCB y de este proceso: lo mira fcb_sft)
         jc .r
-        test byte [di+SFT_FLAGS], 2
-        jz .r
-        mov ax, [cur_psp]
-        cmp [di+SFT_PSP], ax
-        jne .r
         push di
         lea si, [di+SFT_NAME]
         lea di, [bx+1]

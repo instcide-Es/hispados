@@ -10,6 +10,9 @@
 #      vaciaba; MS-DOS 6.22, probado como caja negra, da el error 2); una ruta
 #      de más de 127: error 3 (antes se recortaba: «.\.\...\DATOS.DBFXXXXX»
 #      abría DATOS.DBF).
+#  K9) un FCB con el índice de la SFT de un archivo abierto con un handle:
+#      escribir con él (15h) falla y ese archivo sigue como estaba (antes se
+#      escribía en él: fcb_sft solo miraba que la SFT estuviera en uso).
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -23,19 +26,20 @@ check() { if grep -qF -- "$2" "$1.txt"; then echo "  OK   $2"; else echo "  FAIL
 show() { if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then for f in "$@"; do echo "--- $f ---"; cat "$f.txt"; done; fi; }
 nasm -f bin -o $T/FICHAS.COM tests/progs/fichas.asm || exit 1
 nasm -f bin -o $T/DOSPUNTO.COM tests/progs/dospunto.asm || exit 1
+nasm -f bin -o $T/FCBRANCI.COM tests/progs/fcbranci.asm || exit 1
 # B: X.TXT (para abrirlo muchas veces) e Y.TXT (con algo dentro)
 mformat -C -i $T/b.img -f 1440 ::
-printf 'x' > $T/X.TXT; printf 'lo que hay' > $T/Y.TXT; printf 'original' > $T/DATOS.DBF
-mcopy -i $T/b.img $T/X.TXT $T/Y.TXT $T/DATOS.DBF ::
+printf 'x' > $T/X.TXT; printf 'lo que hay' > $T/Y.TXT; printf 'original' > $T/DATOS.DBF; printf 'intacto' > $T/VICTIMA.TXT
+mcopy -i $T/b.img $T/X.TXT $T/Y.TXT $T/DATOS.DBF $T/VICTIMA.TXT ::
 cp "$IMG" $T/f.img
-mcopy -o -i $T/f.img $T/FICHAS.COM $T/DOSPUNTO.COM ::
+mcopy -o -i $T/f.img $T/FICHAS.COM $T/DOSPUNTO.COM $T/FCBRANCI.COM ::
 { sleep 6
-  for c in 'B:' 'A:\FICHAS' 'A:\DOSPUNTO' 'ECHO fin-audit4'; do printf '%s\r' "$c"; sleep 2; done
+  for c in 'B:' 'A:\FICHAS' 'A:\DOSPUNTO' 'A:\FCBRANCI' 'ECHO fin-audit4'; do printf '%s\r' "$c"; sleep 2; done
   sleep 1
 } | timeout 40 $Q -drive file=$T/f.img,format=raw,if=floppy,index=0 -drive file=$T/b.img,format=raw,if=floppy,index=1 \
       -boot a -no-reboot > $T/l1 2>&1
 conv $T/l1
-echo "== Hispa-DOS, auditoría del 02/12 (MEDIOS): K7 (crear sin handles), K8 (dos puntos, rutas largas) =="
+echo "== Hispa-DOS, auditoría del 02/12 (MEDIOS): K7 (crear sin handles), K8 (dos puntos, rutas largas), K9 (FCB rancio) =="
 check $T/l1 "FICHAS: 3Ch=1,0004 5Ah=1,0004"
 v=$(mtype -i $T/b.img ::Y.TXT 2>/dev/null)
 if [ "$v" = "lo que hay" ]; then echo "  OK   K7: Y.TXT sigue como estaba"; else echo "  FAIL K7: Y.TXT = «$v»"; fail=1; fi
@@ -45,6 +49,10 @@ r=$(mtype -i $T/b.img ::RES.TXT 2>/dev/null | tr -d '\r\n')
 if [ "$r" = "crear=1,0002 abrir=1,0002 abc=1,0002 largo=1,0003" ]; then echo "  OK   K8: dos puntos, error 2 (crear, abrir, A.B.C); más de 127, error 3"; else echo "  FAIL K8: «$r»"; fail=1; fi
 v=$(mtype -i $T/b.img ::DATOS.DBF 2>/dev/null)
 if [ "$v" = "original" ]; then echo "  OK   K8: DATOS.DBF sigue como estaba"; else echo "  FAIL K8: DATOS.DBF = «$v»"; fail=1; fi
+check $T/l1 "FCBRANCI-FIN"
+if grep -q '^FCB15=00' $T/l1.txt; then echo "  FAIL K9: 15h con el índice de otra SFT ha escrito (AL=00)"; fail=1; else echo "  OK   K9: 15h con el índice de otra SFT no escribe ($(grep -o '^FCB15=..' $T/l1.txt))"; fi
+v=$(mtype -i $T/b.img ::VICTIMA.TXT 2>/dev/null)
+if [ "$v" = "intacto" ]; then echo "  OK   K9: VICTIMA.TXT sigue como estaba"; else echo "  FAIL K9: VICTIMA.TXT = «${v:0:20}...»"; fail=1; fi
 check $T/l1 "fin-audit4"
 show $T/l1
 exit $fail
