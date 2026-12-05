@@ -189,6 +189,9 @@ AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
 T=${1:-/tmp/hispa64-pruebas}
 mkdir -p "$T"
+# (QEMU 10.2 con KVM en el WSL no vuelca el serie sin que nadie hable por el
+# monitor: qemu-latido.sh, delante en el PATH, le pregunta cada 5 s; QEMU_LATIDO=0, sin él)
+mkdir -p "$T/bin"; ln -sfn "$AQUI/qemu-latido.sh" "$T/bin/qemu-system-x86_64"; export PATH="$T/bin:$PATH"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
 ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
