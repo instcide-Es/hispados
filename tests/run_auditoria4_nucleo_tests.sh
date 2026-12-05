@@ -40,6 +40,9 @@
 #      nombre OEM: COPY CON con el primero, se cambia por el segundo y se
 #      sigue escribiendo: el segundo, tal cual (antes se le escribían el
 #      directorio y la FAT del primero).
+#  K6) (comprobación) un aviso de cambio sin cambio (el MISMO disquete otra
+#      vez, como hacen muchas disqueteras): COPY CON sigue y X.TXT queda con
+#      las dos líneas y el disco sano.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -147,5 +150,15 @@ sinserie $T/k1.img UNO DISCO1; sinserie $T/k2.img DOS DISCO2; printf 'nada' > $T
 conv $T/l6
 if cmp -s $T/k2.img $T/k2.antes; then echo "  OK   K5: el segundo disquete (sin número de serie), tal cual"; else echo "  FAIL K5: se ha escrito en el segundo disquete"; fail=1; fi
 check $T/l6 "fin-k5"
-show $T/l1 $T/l2 $T/l3 $T/l4 $T/l5 $T/l6
+# K6: la falsa alarma
+mformat -C -i $T/k3.img -f 1440 -v UNO ::
+{ sleep 6; printf 'B:\r'; sleep 1; printf 'COPY CON X.TXT\r'; sleep 1; printf 'linea uno\r'; sleep 2
+  printf 'change fb %s/k3.img raw\n' $T | socat - UNIX-CONNECT:$T/m2.sock > /dev/null; sleep 2
+  printf 'linea dos\r'; sleep 1; printf '\032\r'; sleep 4; printf 'ECHO fin-k6\r'; sleep 2; } \
+  | timeout 35 qemu-system-i386 -display none -serial stdio -monitor unix:$T/m2.sock,server,nowait -parallel none \
+      -drive file="$IMG",format=raw,if=floppy,index=0,snapshot=on -drive file=$T/k3.img,format=raw,if=floppy,index=1,id=fb -boot a -no-reboot > $T/l7 2>&1
+conv $T/l7
+v=$(mtype -i $T/k3.img ::X.TXT 2>/dev/null | tr -d '\r' | paste -sd '|')
+if [ "$v" = "linea uno|linea dos" ] && fsck.fat -n $T/k3.img > /dev/null 2>&1; then echo "  OK   K6: un aviso de cambio sin cambio: X.TXT entero y el disco sano"; else echo "  FAIL K6: X.TXT = «$v», fsck: $(fsck.fat -n $T/k3.img > /dev/null 2>&1 && echo bien || echo mal)"; fail=1; fi
+show $T/l1 $T/l2 $T/l3 $T/l4 $T/l5 $T/l6 $T/l7
 exit $fail
