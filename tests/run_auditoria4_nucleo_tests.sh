@@ -26,6 +26,11 @@
 #  S5) (el intérprete) «COPY A.TXT+A.TXT» sin destino: A como estaba, como
 #      MS-DOS 6.22 (antes se añadía a sí mismo sin fin, hasta llenar el disco);
 #      «COPY C+B» y «COPY A+B D», como siempre.
+#  S2) (el intérprete) sin memoria para el entorno de /E, el heredado: un SET
+#      largo dice que no hay sitio (antes escribía más allá y se colgaba); y
+#      con menos memoria de la que necesita para arrancar, lo dice y sale
+#      (antes se perdía): LLENAENT, de 600h a D40h párrafos libres; la cadena
+#      de MCB, siempre sana.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set -u
 cd "$(dirname "$0")/.."
@@ -99,5 +104,16 @@ conv $T/l3
 v="$(mtype -i $T/c.img ::A.TXT 2>/dev/null)|$(mtype -i $T/c.img ::C.TXT 2>/dev/null)|$(mtype -i $T/c.img ::D.TXT 2>/dev/null)"
 if [ "$v" = "abc|xyzdef|abcdef" ]; then echo "  OK   S5: COPY A+A deja A como estaba; C+B y A+B D, bien"; else echo "  FAIL S5: «$v»"; fail=1; fi
 check $T/l3 "fin-s5"
-show $T/l1 $T/l2 $T/l3
+# S2 y el arranque con poca memoria
+nasm -f bin -o $T/LLENAENT.COM tests/progs/llenaent.asm || exit 1
+cp "$IMG" $T/e.img; mcopy -o -i $T/e.img $T/LLENAENT.COM ::
+{ sleep 6; for c in 'A:\LLENAENT' 'ECHO fin-s2'; do printf '%s\r' "$c"; sleep 40; done; } \
+  | timeout 90 $Q -drive file=$T/e.img,format=raw,if=floppy,index=0 -boot a -no-reboot > $T/l4 2>&1
+conv $T/l4
+check $T/l4 "LLENAENT-FIN"
+check $T/l4 "Memoria insuficiente para el intérprete de órdenes"
+check $T/l4 "No queda espacio en el entorno"
+if grep -q '48h=07' $T/l4.txt; then echo "  FAIL S2: la cadena de MCB, rota"; fail=1; else echo "  OK   S2: la cadena de MCB, sana con todos los huecos"; fi
+check $T/l4 "fin-s2"
+show $T/l1 $T/l2 $T/l3 $T/l4
 exit $fail

@@ -398,6 +398,19 @@ resident_end:
 
 ; Arranque: decidir si el cuerpo va aparte (hace falta un gestor XMS)
 boot:
+        ; (auditoría 05/12/2026) ¿llega el bloque que nos ha dado EXEC hasta
+        ; la pila? (PSP:2 = el final de nuestra memoria). Con poca memoria,
+        ; borrar lo de abajo y poner la pila escribían más allá del bloque
+        ; (el MCB de detrás) y el intérprete se perdía; ahora lo dice y sale,
+        ; como MS-DOS
+        mov ax, [2]
+        mov bx, cs
+        sub ax, bx
+        jb .poca
+        mov bx, stack_top + 15
+        shr bx, 4
+        cmp ax, bx
+        jb .poca
         mov sp, stack_top
         cld
         mov di, bss_start
@@ -470,6 +483,14 @@ boot:
         push ax
         push word .go
         retf
+.poca:
+        push cs
+        pop ds
+        mov dx, msg_pocamem
+        mov ah, 0x09
+        int 0x21
+        mov ax, 0x4C01
+        int 0x21
 .undo_free:
         mov es, ax
         mov ah, 0x49
@@ -487,6 +508,7 @@ boot:
         shr bx, 4
         mov ah, 0x4A                ; reducir nuestro bloque y dejar memoria
         int 0x21
+        jc .poca                    ; (auditoría 05/12/2026: antes, sin mirar)
 .go:
         mov byte [echo_on], 1
         mov word [sv_in], 0xFFFF
@@ -6798,6 +6820,7 @@ msg_over2   db " (Sí/No/Todos)? ", 0
 s_copycmd   db "COPYCMD", 0
 msg_copied  db " archivo(s) copiado(s)", 13, 10, 0
 msg_full    db "Espacio insuficiente en el disco", 13, 10, 0
+msg_pocamem db "Memoria insuficiente para el intérprete de órdenes", 13, 10, "$"
 msg_readerr db "Error al leer el origen: la copia ha quedado incompleta", 13, 10, 0
 msg_delall  db "¡Se borrarán todos los archivos del directorio!", 13, 10
             db "¿Está seguro (S/N)? ", 0
