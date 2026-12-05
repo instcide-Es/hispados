@@ -523,7 +523,13 @@ pc_hueco_libre:
         pop ax
         ret
 
-; elige el segmento de la ventana (si no se dio con /M:) -> CF si no hay
+; elige el segmento de la ventana (si no se dio con /M:) -> CF si no hay.
+; (Auditoría 05/12/2026, MEDIO de PCMCIA y D3) Una vez elegida, se queda: es
+; la nuestra (antes se buscaba otra vez en cada inserción, y con la tarjeta
+; fuera se leía FFh y un gestor de memoria cargado luego la tomaba). Se elige
+; ya al cargar HSPPCM, y HSPEMM, si se carga después, la deja fuera (INT 2Fh
+; DD00h). Y nunca dentro del marco de EMS (sin páginas puestas también se lee
+; FFh).
 pc_elige_mem:
         push ax
         push si
@@ -535,12 +541,29 @@ pc_elige_mem:
         clc
         jmp .r
 .busca:
+        cmp word [cs:info+I_MEMSEG], 0
+        je .busca2
+        clc                         ; (ya tenemos una)
+        jmp .r
+.busca2:
+        call pc_marco
+        mov [cs:marco_ems], ax
         mov si, mem_cand
 .l:
         mov ax, [cs:si]
         test ax, ax
         jz .no
         add si, 2
+        cmp word [cs:marco_ems], 0
+        je .l2
+        cmp ax, [cs:marco_ems]      ; (dentro del marco de EMS, no)
+        jb .l2
+        push ax
+        sub ax, [cs:marco_ems]
+        cmp ax, 0x1000
+        pop ax
+        jb .l
+.l2:
         mov es, ax
         call pc_hueco_libre
         jc .l
@@ -554,6 +577,48 @@ pc_elige_mem:
         pop si
         pop ax
         ret
+
+; -> AX = el segmento del marco de EMS, o 0 si no hay gestor EMS (su
+; vector, mirado en la tabla y no con INT 21h: esto se llama también al
+; meter una tarjeta; su cabecera dice «EMMXXXX0»)
+pc_marco:
+        push bx
+        push cx
+        push si
+        push di
+        push ds
+        push es
+        xor ax, ax
+        mov ds, ax
+        les di, [0x67 * 4]
+        mov ax, es
+        test ax, ax
+        jz .no
+        mov di, 0x0A
+        push cs
+        pop ds
+        mov si, n_emm
+        mov cx, 8
+        repe cmpsb
+        jne .no
+        mov ah, 0x41
+        int 0x67
+        test ah, ah
+        jnz .no
+        mov ax, bx
+        jmp .r
+.no:
+        xor ax, ax
+.r:
+        pop es
+        pop ds
+        pop di
+        pop si
+        pop cx
+        pop bx
+        ret
+n_emm       db "EMMXXXX0"
+marco_ems   dw 0
 
 ; ¿16 puertos libres desde DX? (todos se leen FFh) -> CF si no
 pc_puertos_libres:
