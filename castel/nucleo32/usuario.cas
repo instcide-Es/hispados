@@ -2782,10 +2782,22 @@ módulo Usuario
     fin
 
     ; un octeto, solo al puerto serie
+    ; (SONIDO-2, el Acer One 10 parado al aprender ACPI) con tope, y si el
+    ; puerto no acepta 16 letras seguidas (un COM1 que la BIOS deja a medias:
+    ; el _STA de su ACPI lo enciende), ya no se intenta más: antes, cada letra
+    ; del registro de un servicio costaba 100.000 lecturas del puerto
+    variable serie_mal: nat32
+
     función al_serie(c: nat32)
         variable i: nat32
+        si serie_mal >= 16 entonces devolver fin
         i := 0
-        mientras i < 100000 y meter_puerto(0x3FD) yb 0x20 = 0 hacer i := i + 1 fin
+        mientras i < 0x8000 y meter_puerto(0x3FD) yb 0x20 = 0 hacer i := i + 1 fin
+        si i >= 0x8000 entonces
+            serie_mal := serie_mal + 1
+            devolver
+        fin
+        serie_mal := 0
         sacar_puerto(0x3F8, c)
     fin
 

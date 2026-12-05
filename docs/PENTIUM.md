@@ -2018,6 +2018,28 @@ Administrador de dispositivos enseña solo lo que sigue sin ir, con dónde está
 y en qué paso se queda («puerto 3 (xHCI), velocidad alta: no da su
 descriptor (8 veces)»), y el informe trae lo que dice `usb.cas` de ello.
 
+**El Acer parado al aprender (Sonido-1, 05/12; «(SONIDO-2)»).** La primera
+memoria con esto se quedó parada en el Acer One 10 en el arranque que aprende
+ACPI: el reloj seguía, pero el núcleo no volvía a escribir, ni a los 60 s.
+En su DSDT, el `_STA` del puerto serie de siempre (`\_SB.PCI0.LPCB.IUR3`,
+PNP0501) no solo dice si está: **enciende el COM1 del chipset** (`C1EN`, en el
+registro 80h del puente LPC, y las IRQ 3 y 4); y los del teclado y el ratón
+PS/2 leen los puertos 60h y 64h. El núcleo escribía cada letra de su registro
+por el COM1 esperando **sin tope** a que la aceptara (`castel_pon_car`, el
+apoyo del lenguaje): sin COM1, 3FDh lee FFh y pasa; con un COM1 recién
+encendido y sin programar, no pasa nunca. Es lo más probable (no se ha podido
+ver en el equipo; DeepSeek lo da por plausible y apunta también a una
+tormenta de IRQ 3/4 por lo mismo), y explicaría que el Acer «se congelara al
+poco» con ACPI.BIN de siempre. Arreglado de fondo en los dos lados: (1) el
+núcleo **ya no espera al COM1 sin tope** (el apoyo de `ccastel.py` y de los
+compiladores en Castel, `al_serie` de los servicios y `retroceder`): si no
+acepta una letra, la salta, y a las 16 seguidas deja el puerto
+(`C_serie_mal`); (2) el inventario **no le pregunta a ACPI por lo de
+siempre** (PNP05xx, PNP03xx, PNP0Fxx: ni `_STA` ni `_CRS`; lo mira el núcleo
+por sus puertos) y tiene **un tope de 8 s**; va lo último, con lo demás ya
+guardado. ARRANQUE.TXT dice cómo estaban el registro 80h del LPC y 3FDh antes
+y después de aprender, y si el núcleo ha dejado el COM1.
+
 Las pruebas: la parte 19 bis (`SOLO=informe`) mira lo nuevo en QEMU (el
 SMBIOS, cada dispositivo, el USB, las tablas y los dispositivos de ACPI, el
 registro) y la 73 (`SOLO=sonidobt`), con `acpi_sim`, el texto de ACPI con lo

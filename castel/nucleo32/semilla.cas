@@ -1504,10 +1504,26 @@ módulo Semilla
     ; de la unidad del sistema; los discos, ya, por la llamada 160) y se
     ; para; aquí se espera (hasta 60 s) y se sigue sin ACPI: la pantalla
     ; táctil, el acelerómetro, la batería y el Bluetooth, de lo aprendido
+    variable lpc_antes, lsr_antes: nat32
+    variable dd_serie: arreglo [4] de nat32
+
+    función leer_puerto_serie(): nat32
+        ensamblador
+            mov edx, 0x3FD
+            xor eax, eax
+            in al, dx
+        fin
+    fin
+
     función aprende_con_acpi()
         variable i: nat32
         variable t: puntero a Tarea
         apunta0("arranque: paso: el servicio de ACPI, solo para aprender lo de esta tableta («acpiaprende»; luego se para)\n")
+        ; (SONIDO-2) cómo está el COM1 antes y después de ACPI.BIN: el registro
+        ; 80h del puente LPC (00:1F.0; su bit 0 enciende el COM1 del chipset
+        ; en los Bay Trail) y lo que dice 3FDh (el estado de la línea)
+        lpc_antes := pci_leer(0x1F << 11, 0x80)
+        lsr_antes := leer_puerto_serie()
         añade_a_la_línea(" acpiaprende")
         arranca_acpi()
         ; (los discos los dice lo primero: Sdacpi.fin_de_acpi; luego las I2C
@@ -1524,6 +1540,17 @@ módulo Semilla
         fin
         si Sdacpi.fin_de_acpi entonces
             apunta1("acpi: aprendido (%u controladoras SD/eMMC); el servicio de ACPI, parado: se sigue sin ACPI\n", Sdacpi.cuántas_sabidas())
+        fin
+        ; (SONIDO-2) si el COM1 ha dejado de aceptar letras mientras ACPI.BIN
+        ; aprendía (en el Acer One 10, el _STA de su puerto serie lo enciende
+        ; sin programar: el núcleo se quedaba esperándolo para siempre), se dice
+        dd_serie[0] := lpc_antes
+        dd_serie[1] := pci_leer(0x1F << 11, 0x80)
+        dd_serie[2] := lsr_antes
+        dd_serie[3] := leer_puerto_serie()
+        apunta("serie: el COM1 antes y después de aprender de ACPI: el registro 80h del puente LPC, %08Xh y %08Xh; el estado de la línea (3FDh), %02Xh y %02Xh\n", dd_serie)
+        si serie_dejada() entonces
+            apunta0("serie: el COM1 (3F8h) ha dejado de aceptar letras mientras ACPI.BIN aprendía: el núcleo ya no escribe por él (sigue por la pantalla y en ARRANQUE.TXT)\n")
         fin
         añade_a_la_línea(" sinacpi")
         ; lo aprendido, ya (sin ACPI): las I2C (la pantalla táctil, el

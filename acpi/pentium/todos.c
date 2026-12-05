@@ -27,7 +27,29 @@
 
 static char *tx;
 static int tn, tcabe, lleno;
-static u32 n_todos, n_presentes, n_sin;
+static u32 n_todos, n_presentes, n_sin, n_sin_preguntar;
+static UINT64 t_inicio;			/* cuándo empezó el recorrido (AcpiOsGetTimer: unidades de 100 ns) */
+#define TOPE_RECORRIDO 80000000u	/* 8 s: si lleva más, se corta (lo aprendido de siempre no espera por esto) */
+
+/* (SONIDO-2, el Acer One 10 parado al aprender ACPI el 05/12/2026) Lo «de
+ * siempre» de la placa (los puertos serie y el teclado y el ratón PS/2) no se
+ * le pregunta a ACPI: lo mira el núcleo por sus puertos. En la DSDT del Acer
+ * el _STA del puerto serie (\_SB.PCI0.LPCB.IUR3, PNP0501) no solo dice si
+ * está: ENCIENDE el COM1 del chipset (escribe C1EN en la configuración del
+ * puente LPC y las IRQ 3 y 4), y los del teclado y el ratón leen los puertos
+ * 60h y 64h. Con el COM1 recién encendido y sin programar, el núcleo, que
+ * escribe su registro por él, se quedaba esperando para siempre a que
+ * aceptara una letra. (El núcleo ya no espera sin tope; y aquí no se toca.) */
+static int de_siempre(const char *hid, const char *cids)
+{
+	static const char *const pref[] = { "PNP05", "PNP03", "PNP0F", 0 };
+	int i;
+
+	for (i = 0; pref[i]; i++)
+		if (!strncmp(hid, pref[i], 5) || strstr((char *)cids, (char *)pref[i]))
+			return 1;
+	return 0;
+}
 
 static void pon(const char *f, ...)
 {
@@ -230,6 +252,11 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 	(void)nivel; (void)ctx; (void)ret;
 	if (lleno)
 		return AE_CTRL_TERMINATE;
+	if (AcpiOsGetTimer() - t_inicio > TOPE_RECORRIDO) {
+		pon("  (el recorrido lleva más de 8 segundos: aquí se corta)\r\n");
+		lleno = 1;
+		return AE_CTRL_TERMINATE;
+	}
 	if (ACPI_FAILURE(AcpiGetObjectInfo(h, &info)))
 		return AE_OK;
 	hid[0] = cids[0] = uid[0] = ddn[0] = 0;
@@ -255,8 +282,16 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 	b.Pointer = ruta;
 	if (ACPI_FAILURE(AcpiGetName(h, ACPI_FULL_PATHNAME, &b)))
 		ruta[0] = 0;
-	tiene_sta = entero(h, "_STA", &sta);
 	n_todos++;
+	if (hid[0] && de_siempre(hid, cids)) {
+		/* (ni su _STA ni su _CRS: en algunos equipos, preguntarlo cambia el equipo) */
+		n_sin_preguntar++;
+		q = quien_lleva(hid);
+		pon("  %s  %s%s%s%s  (de lo de siempre: no se le pregunta a ACPI si está; lo mira el núcleo%s%s)\r\n", ruta, hid, cids[0] ? " (_CID " : "", cids,
+		    cids[0] ? ")" : "", q && q[0] ? ": " : "", q && q[0] ? q : "");
+		return AE_OK;
+	}
+	tiene_sta = entero(h, "_STA", &sta);
 	if (sta & 1)
 		n_presentes++;
 	k = snprintf(linea, sizeof linea, "  %s  %s", ruta, hid[0] ? hid : "(sin _HID)");
@@ -383,7 +418,8 @@ int todos_texto(char *t, int cabe, int equipo)
 	tn = 0;
 	tcabe = cabe;
 	lleno = 0;
-	n_todos = n_presentes = n_sin = 0;
+	n_todos = n_presentes = n_sin = n_sin_preguntar = 0;
+	t_inicio = AcpiOsGetTimer();
 	if (equipo) {
 		ACPI_PCI_ID pci = { 0, 0, 0, 0 };
 		UINT64 a = 0, b = 0;
@@ -397,6 +433,7 @@ int todos_texto(char *t, int cabe, int equipo)
 	ini = tn;
 	pon("Dispositivos ACPI (todos los del espacio de nombres, también los que no están):\r\n");
 	AcpiWalkNamespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX, un_dispositivo, NULL, NULL, NULL);
+	lleno = 0;		/* (la cuenta, siempre) */
 	pon("En total: %u dispositivos ACPI; %u están; %u de los que están, SIN CONTROLADOR.\r\n", n_todos, n_presentes, n_sin);
 	(void)ini;
 	return tn;

@@ -69,10 +69,11 @@ mira "todo lo de ACPI en texto: las tablas (solo sus nombres), la FADT y todos l
 mira "lo que no se conoce, con su _HID y «SIN CONTROLADOR»; lo que no está, dicho; y lo que se lleva, con quién" \
   "^  ._SB_\.PCI0\.LPC0\.EC0_\.BT__  TOS6205  _STA Fh: está; SIN CONTROLADOR$" "^  ._SB_\.I2C2\.RTE0  10EC5645 _UID 1  _STA 0h: no está" \
   "^  ._SB_\.I2C2\.RTEK  10EC5640 _UID 1  _STA Fh: está; lo lleva SONIDO.BIN (rt5640.c)$" "^  ._SB_\.LPEA  80860F28 _UID 1  _STA Fh: está; lo lleva SONIDO.BIN (lpe.c)$" \
-  "^  ._SB_\.PCI0\.LPC0\.PS2M  TOS0100 (_CID SYN0700,SYN0002,PNP0F13)  está (sin _STA); lo lleva raton.cas$"
+  "^  ._SB_\.PCI0\.LPC0\.PS2M  TOS0100 (_CID SYN0700,SYN0002,PNP0F13)  (de lo de siempre: no se le pregunta a ACPI si está; lo mira el núcleo)$" \
+  "^  ._SB_\.PCI0\.LPC0\.KBC0  PNP0303  (de lo de siempre: no se le pregunta a ACPI si está; lo mira el núcleo: teclado.cas)$"
 mira "el _CRS de cada uno: la memoria, las interrupciones, los puertos, el bus I2C con su dirección y su velocidad, y las patillas GPIO" \
   "^      bus I2C: dirección 1Ch a 400000 Hz, en ._SB\.I2C2$" "^      patilla GPIO (interrupción): ._SB\.GPO2, la 9 (por flanco, activa alta)$" \
-  "^      memoria: 90A00000h-90BFFFFFh$" "^      IRQ: 29 (por nivel, activa baja)$" "^      puertos: 0060h-0060h$" "^      se llama: Intel(R) Low Power Audio Controller - 80860F28$"
+  "^      memoria: 90A00000h-90BFFFFFh$" "^      IRQ: 29 (por nivel, activa baja)$" "^      puertos: 0070h-0071h$" "^      se llama: Intel(R) Low Power Audio Controller - 80860F28$"
 if ! grep -q "[<>]" $S && ! grep -qi "MSDM.*octetos" $S; then ok "el texto no lleva «<» ni «>» (el receptor no los admite) ni nada de la MSDM"; else ko "el texto de ACPI lleva «<», «>» o la MSDM"; fi
 
 # ---- 3. en QEMU, con ACPI y lo del sonido del Acer: \LPE.TXT y \ACPIDISP.TXT en el disco; y el informe con lo de ACPI ----
