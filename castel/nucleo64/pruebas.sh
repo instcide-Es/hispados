@@ -1220,6 +1220,14 @@ if [ $c = 85 ] && hay $S "^    I2cSerialBus 15h a 400 kHz por NULL, de su planti
    && hay $S "^i2c-hid: ACPI dice 2 dispositivos HID sobre I2C, pero no hay controladora I2C en marcha$" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "etapa 6, I2C-HID como el ThinkPad E14 («NULL»): la controladora, la de su padre (I2C0 por su _ADR, 00:15.0; I2C3 por su nombre, 00:15.3)"
 else ko "etapa 6, I2C-HID con «NULL» no sale (código $c): $(serie $S | grep -E '^I2C|^  ._SB|^    |^i2c|MAL|parado' | paste -sd '|')"; fi
+# (auditoría 05/12/2026) sin ACPI (q35,acpi=off): ni HPET ni reloj de ACPI; el
+# TSC, medido con el canal 2 del 8254, es el reloj. Antes ahora_ns() no pasaba
+# de 0 y el primer espera_ns() colgaba el arranque (código 124, sin mensaje)
+mb1 "apagar sinpruebas" "$T/e2s.txt" 256 -machine q35,acpi=off; c=$?
+S=$T/e2s.txt
+if [ $c = 85 ] && hay $S "^Reloj: ninguno" && hay $S "^  TSC: [1-9][0-9]* MHz" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "sin ACPI (acpi=off): el TSC, medido con el 8254, de reloj; arranca entero (antes se colgaba en el primer espera_ns)"
+else ko "sin ACPI no arranca (código $c): $(serie $S | tail -3 | cut -c1-120 | paste -sd '|')"; fi
 # las tablas de verdad del ASUS GL553VD (su DSDT, partida en SSDT de 60 KB, y sus 10 SSDT)
 rm -f "$T"/asusd*.aml
 if python3 -I "$I2/comossdt.py" "$I2/asus-gl553vd/DSDT.BIN" "$T/asusd"; then
