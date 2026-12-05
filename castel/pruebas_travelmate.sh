@@ -38,7 +38,14 @@
 #      ventanas, la corriente a 3,3 V, el reinicio soltado y la zona de la
 #      tarjeta dentro de la ventana; el zócalo 1, vacío; en el informe de
 #      dispositivos, el puente con cardbus.cas y la tarjeta en su bus; y con
-#      «sincardbus», ni se toca.
+#      «sincardbus», ni se toca. (AUDITORÍA) La corriente, con cuidado: Vcc y
+#      Vpp a 3,3 V (control 33h) y nunca más; una de 16 bits («=16»), una
+#      «CardBus de 5 V» («=5v»), una cuya corriente no queda bien («=mala») y
+#      una que no contesta en su bus («=muda») acaban todas sin corriente
+#      (control 00h);
+#  11. (AUDITORÍA) OHCI en caliente, lo que faltaba: el teclado con el que se
+#      teclea se quita y se vuelve a poner (y sigue tecleando: ñ, \ y @); un
+#      concentrador que se enchufa, con una memoria detrás, y se quita entero.
 parte_travelmate() {
 echo "== Hispa-Pentium: el Acer TravelMate 632XV (OHCI, ALi M5451, CardBus O2Micro) =="
 local X=$P/travelmate N=$AQUI/nucleo32 S K BIN
@@ -56,6 +63,7 @@ ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" \
 tr -d '\r' < $X/o.sal > $X/o.txt; S=$X/o.txt
 mira "OHCI: la controladora (sin teclado ni ratón PS/2), tomada a la BIOS, y lo enchufado: el teclado y la memoria, a velocidad plena" \
   "^usb: controladora OHCI 106B:003F, 3 puertos; revisión 1\.0, registros en [0-9A-F]*h, IRQ [0-9]* (sin interrupciones: se mira); la usaba la BIOS (sin SMM)" \
+  "; páginas en [0-9A-F]*h; HcRhDescriptorA [0-9A-F]*03h, puertos: 00000[01]03h 00000[01]03h 00000[01]00h$" \
   "velocidad plena, en el puerto 1 (OHCI); teclado$" "velocidad plena, en el puerto 2 (OHCI); almacenamiento$" "^usb: 1 teclado, 0 ratones, 1 memoria\.$"
 mira "OHCI: el teclado USB, el español (ñ, \\ y @)" "^X:.>echo El pingüino de la señora: ñ\\\\@ > a\.txt$" "^El pingüino de la señora: ñ\\\\@$"
 mira "OHCI: la memoria se lee y se escribe (copiar, y «escribe»: leído de vuelta igual, sin perder clusters)" "^ *1 archivo(s) copiado(s)\.$" \
@@ -83,6 +91,21 @@ tr -d '\r' < $X/cal.sal > $X/cal.txt; S=$X/cal.txt
 mira "OHCI en caliente: una memoria que se enchufa sale como W: y se lee; se quita y W: ya no está; un teclado que se enchufa se ve" \
   "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 3 (OHCI); teclado$"
 if grep -q "^ Directorio de W:.$" $S; then ko "OHCI en caliente: W: sigue estando después de quitar la memoria"; else ok "OHCI en caliente: tras quitarla, «dir w:» ya no la ve"; fi
+# ---- 11. (AUDITORÍA) en caliente: el teclado se quita y se vuelve a poner; un concentrador entero ----
+cp $P/d16.img $X/cal2.img
+DISCO=$P/d16.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes" \
+  QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,id=k0,bus=o.0,port=1 -drive id=mc,file=$X/cal2.img,format=raw,if=none,snapshot=on" \
+  nice $N/probar.sh $BIN "" ":pausa 2" "echo antes: ñ\\@" ":pausa 1" ":monitor device_del k0" ":hasta 20 1 se desenchufa" ":pausa 2" \
+  ":monitor device_add usb-kbd,id=k1,bus=o.0,port=1" ":hasta 20 1 se enchufa el aparato" ":pausa 2" "echo despues: ñ\\@" ":pausa 1" \
+  ":monitor device_add usb-hub,id=h1,bus=o.0,port=2" ":hasta 20 1 concentrador" ":pausa 2" \
+  ":monitor device_add usb-storage,id=m1,bus=o.0,port=2.1,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir w:\\textos" \
+  ":monitor device_del h1" ":hasta 20 2 se desenchufa" ":pausa 2" "dir w:" "echo al final: ñ\\@" salir apagar > $X/cal2.sal 2>&1
+tr -d '\r' < $X/cal2.sal > $X/cal2.txt; S=$X/cal2.txt
+mira "OHCI en caliente: el teclado con el que se teclea (sin PS/2) se quita y se vuelve a poner en el mismo puerto, y sigue tecleando (ñ, \\ y @)" \
+  "^antes: ñ\\\\@$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 1 (OHCI); teclado$" "^despues: ñ\\\\@$"
+mira "OHCI en caliente: un concentrador que se enchufa, una memoria detrás (W:, se lee), y el concentrador se quita entero: el teclado sigue" \
+  "en el puerto 2 (OHCI): concentrador de 8 puertos$" "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "^al final: ñ\\\\@$" "^\[código 5\]"
+if [ "$(grep -a -c "^ Directorio de W:" $S)" = 1 ]; then ok "OHCI en caliente: quitado el concentrador, W: ya no está"; else ko "OHCI en caliente: tras quitar el concentrador W: sigue (o no se llegó a ver)"; fi
 # ---- 4. un EHCI con sus compañeras OHCI ----
 cp $P/d16.img $X/comp.img
 ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" \
@@ -108,7 +131,7 @@ for pr in smm paro; do
     nice $N/probar.sh $BIN "" ":pausa 1" "echo tecleado tras $pr: ñ\\@" salir apagar > $X/$pr.sal 2>&1
   tr -d '\r' < $X/$pr.sal > $X/$pr.txt; S=$X/$pr.txt
   if [ $pr = smm ]; then
-    mira "OHCI «de la BIOS» que no la suelta (IR a 1 y OwnershipChangeRequest sin respuesta en 1 s): se le quita, y el teclado USB va" \
+    mira "OHCI «de la BIOS» que no la suelta (IR a 1 y OwnershipChangeRequest sin respuesta en 2 s): se le quita, y el teclado USB va" \
       "; era de la BIOS (SMM) y no la soltaba: se le ha quitado; HcControl de la BIOS 00000[13]..h" "^tecleado tras smm: ñ\\\\@$"
   else
     mira "OHCI que se para sola justo después de ponerla en marcha: se pone en marcha otra vez (y se dice), y el teclado USB va" \
@@ -131,14 +154,35 @@ if [ -f $X/DISPOSIT.BIN ]; then
   tr -d '\r' < $X/cb.sal > $X/cb.txt; S=$X/cb.txt
   mira "CardBus: el O2Micro OZ6933 (zócalo 0): bus 1 y las ventanas puestas aquí; la tarjeta a 3,3 V, encendida y en su bus: la Atheros AR5416 (168C:0023), con su zona en la ventana" \
     "^cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:1E\.0; registros en [0-9A-F]*h; bus 1, ventanas [0-9A-F]*h-[0-9A-F]*FFFh y puertos [0-9A-F]*00h (puesto aquí Eh;" \
-    "estado del zócalo 30000828h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en [0-9A-F]*0000h$"
-  mira "CardBus: el zócalo 1 (la función 1 del puente), vacío, en su propio bus" "^cardbus: zócalo 1: O2Micro OZ6933 (1217:6933) en 00:1E\.1; registros en [0-9A-F]*h; bus 2, .*: vacío$"
+    "estado del zócalo 30000828h, control (la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en [0-9A-F]*0000h$"
+  mira "CardBus: el zócalo 1 (la función 1 del puente), vacío, en su propio bus y sin corriente" "^cardbus: zócalo 1: O2Micro OZ6933 (1217:6933) en 00:1E\.1; registros en [0-9A-F]*h; bus 2, .*control (la corriente) 00h: vacío$"
   mira "CardBus: el informe de dispositivos: el puente, en marcha con cardbus.cas; y la tarjeta, como un aparato PCI más" \
     "\[1217:6933\]$" "^       Controlador: cardbus.cas (en el núcleo)$" "^       Detalle: bus 1: tarjeta CardBus 168C:0023$" "^       Detalle: zócalo vacío (bus 2)$" "\[168C:0023\]$"
+  if [ "$(grep -a -c "\[168C:0023\]$" $S)" = 1 ]; then ok "CardBus: la tarjeta sale una sola vez (no tiene IDSEL y contesta en los 32 números de aparato de su bus: solo se mira el 0)"
+  else ko "CardBus: la tarjeta sale $(grep -a -c "\[168C:0023\]$" $S) veces en el informe"; fi
   vent=$(sed -n 's/^cardbus: zócalo 0: .*ventanas \([0-9A-F]*\)h-\([0-9A-F]*\)h .*su zona, en \([0-9A-F]*\)h$/\1 \2 \3/p' $S)
   if [ -n "$vent" ] && python3 -I -c "import sys; b,f,z=(int(x,16) for x in sys.argv[1:]); sys.exit(0 if b <= z and z + 0x10000 <= f + 1 and z % 0x10000 == 0 and f - b + 1 == 0x400000 else 1)" $vent; then
     ok "CardBus: la ventana de memoria mide 4 MB y la zona de 64 K de la tarjeta cae dentro, alineada ($vent)"
   else ko "CardBus: la zona de la tarjeta no cae bien en la ventana: «$vent»"; fi
+  # (AUDITORÍA) la corriente, con cuidado: lo que no es una CardBus de 3,3 V que contesta acaba sin corriente
+  local v que
+  for v in 16 5v mala muda; do
+    MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes cardbusprueba=$v" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+      nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 6" > $X/cb$v.sal 2>&1
+    tr -d '\r' < $X/cb$v.sal > $X/cb$v.txt; S=$X/cb$v.txt
+    case $v in
+      16) mira "CardBus, una tarjeta de 16 bits (la CF con su adaptador): se dice, y ni se enciende ni se mira su bus" \
+            "^cardbus: zócalo 0: .*estado del zócalo 30000418h, control (la corriente) 00h: tarjeta de 16 bits (PC Card): aún no se lleva" "^       Detalle: tarjeta de 16 bits: aún no se lleva$" ;;
+      5v) mira "CardBus, una «CardBus» que dice ser de 5 V (no las hay: el zócalo ha mirado mal): no se le dan 5 V" \
+            "^cardbus: zócalo 0: .*estado del zócalo 30000428h, control (la corriente) 00h: tarjeta CardBus que no dice ser de 3,3 V: no se enciende" "^       Detalle: tarjeta CardBus que no es de 3,3 V: no se enciende$" ;;
+      mala) mira "CardBus, la corriente no queda bien («Vcc mal», sin ciclo): se quita, el reinicio se queda puesto y no se mira su bus" \
+            "^cardbus: zócalo 0: la corriente no queda bien (estado del zócalo 30000A20h): la tarjeta, apagada$" \
+            "^cardbus: zócalo 0: .*control (la corriente) 00h: tarjeta CardBus: la corriente no queda bien; apagada$" "^       Detalle: tarjeta CardBus: la corriente no queda bien$" ;;
+      muda) mira "CardBus, una tarjeta que no contesta en su bus: otra vez en reinicio y sin corriente" \
+            "^cardbus: zócalo 0: .*control (la corriente) 00h: tarjeta CardBus a 3,3 V que no contesta en su bus$" "^       Detalle: bus 1: la tarjeta CardBus no contesta$" ;;
+    esac
+    if grep -a -q "\[168C:0023\]" $S; then ko "CardBus «$v»: la tarjeta sale en el informe (se ha mirado su bus)"; else ok "CardBus «$v»: la tarjeta no aparece como aparato PCI"; fi
+  done
   MODULOS= ARRANQUE="ordenes cardbusprueba sincardbus" nice $N/probar.sh $BIN ":pausa 2" salir apagar > $X/sincb.sal 2>&1
   if ! grep -a -q "^cardbus:" $X/sincb.sal && grep -a -q "^\[código 5\]" $X/sincb.sal; then ok "CardBus: con «sincardbus» ni se toca"
   else ko "CardBus: con «sincardbus» se toca algo"; fi

@@ -3079,22 +3079,28 @@ M5237 (10B9:5237, sin USB 2.0): sin ellas no hay ni teclado ni memoria USB.
 - **El traspaso desde la BIOS** (norma, 5.1.1.3.3): con `HcControl.IR` a 1
   la controladora es de la BIOS por SMM (la que imita un teclado PS/2 con el
   USB: «USB legacy» en el SETUP): se pide con `OwnershipChangeRequest` (con
-  el aviso OC y MIE habilitados para que salte su SMI) y se espera hasta 1 s
-  a que IR baje. Si no, **se le quita**: su imitación del teclado
+  el aviso OC habilitado para que salte su SMI; **solo OC**: el interruptor
+  general, MIE, se deja como lo tenga la BIOS, que es lo que hacen Linux y
+  los BSD) y se espera hasta 2 s a que IR baje. Si no, **se le quita**: su imitación del teclado
   (`HceControl`, si la tiene) apagada, IR a 0 y reinicio. Si IR es 0 pero no
   está en reinicio, la usaba la BIOS sin SMM. Luego, siempre: 50 ms de
-  reinicio del bus, el reinicio de la controladora (HCR) y, en menos de 2 ms,
+  reinicio del bus, el reinicio de la controladora (HCR) y, en menos de 2 ms
+  (sin interrupciones entre uno y otra: que el reloj no dé paso a otra tarea),
   «operativa» con su HCCA, sus listas, `HcFmInterval` (con su FSMPS y el bit
   FIT cambiado), `HcPeriodicStart` (90 %) y `HcLSThreshold`. Corriente a los
   puertos (global y, si es por puerto, a cada uno) y la espera que pida
   (POTPGT).
 - **La ALi/ULi M5237 cuelga el equipo entero si se lee `HcFmInterval` en el
-  estado de reinicio** (lo sabe Linux: `pci-quirks.c`). Aquí solo se lee
-  donde lo hace el controlador de Linux (tras el HCR, suspendida) y, para
-  quedarse con el que ajustó la BIOS, solo si está «operativa» y no es una
-  M5237 (si no, 11999, el de la norma).
-- **Los puertos** (HcRhPortStatus): reiniciar (el reinicio lo cronometra la
-  controladora: se espera el aviso PRSC), habilitado solo, la velocidad
+  estado de reinicio** (lo sabe Linux: `pci-quirks.c`, «wedges solid»). Aquí
+  **a la M5237 no se le lee nunca**: solo se le escribe, tras el HCR, como
+  hace el controlador de Linux (el bit FIT se lleva en la cuenta: el HCR lo
+  deja a 0, así que se escribe a 1, sin leer); el intervalo, 11999, el de la
+  norma. A las demás solo se les lee «operativas» (el que ajustó la BIOS, y
+  la comprobación de las SiS, que lo pierden).
+- **Los puertos** (HcRhPortStatus): reiniciar (cada reinicio lo cronometra
+  la controladora, 10 ms; un puerto raíz tiene que dar **50 ms** (USB 2.0,
+  7.1.7.5): cinco seguidos, cada uno en cuanto acaba el anterior, como Linux:
+  hay aparatos que con 10 ms no se enteran), habilitado solo, la velocidad
   (LSDA), los avisos de cambio para `usbcal.cas`. Nunca se escribe lo leído:
   un 1 en el bit 0 deshabilita el puerto.
 - **Vigilada**: si se para (un error que no se recupera, o ya no está
@@ -3107,8 +3113,10 @@ M5237 (10B9:5237, sin USB 2.0): sin ellas no hay ni teclado ni memoria USB.
   puertos; revisión 1.0, registros en ...h, IRQ 11 (sin interrupciones: se
   mira); era de la BIOS (SMM) y la ha soltado | no la soltaba: se le ha
   quitado | la usaba la BIOS (sin SMM) | la BIOS no la usaba; HcControl de la
-  BIOS ...h; páginas en ...h». En el Administrador de dispositivos, «USB 1.1
-  (OHCI), n puertos», con `ohci.cas`.
+  BIOS ...h; páginas en ...h». Y la que no se deja preparar, con su porqué:
+  «usb: la controladora OHCI 10B9:5237 no se usa: no sale del reinicio (HCR)
+  | dice que no tiene puertos | sus registros no contestan...». En el
+  Administrador de dispositivos, «USB 1.1 (OHCI), n puertos», con `ohci.cas`.
 
 **Arrancado del CD** (la unidad del sistema, M:, en la memoria: no se
 escribe), con «registro» y «escritura=usb» (las entradas del CD de pruebas
@@ -3127,7 +3135,9 @@ cedido a una OHCI, la memoria por el EHCI), «usbasinc» (a granel sin esperar:
 300 K de ida y vuelta, iguales), «usbprueba=smm» (como si la BIOS no la
 soltara: se le quita y el teclado va) y «usbprueba=paro» (se suspende sola
 justo después de ponerla en marcha: vuelve y el teclado va), y el informe de
-dispositivos. **Lo que QEMU no puede probar**: la SMM de verdad (el traspaso
+dispositivos; y (auditoría del 05/12) el teclado con el que se teclea, sin
+PS/2, quitado y vuelto a poner en su puerto, y un concentrador que llega con
+una memoria detrás y se va entero. **Lo que QEMU no puede probar**: la SMM de verdad (el traspaso
 de una BIOS que sí contesta) y la propia M5237; eso, en el TravelMate.
 
 ### El CardBus (rama `pentium-travelmate`, 05/12/2026, «(TRAVELMATE)»)
@@ -3144,21 +3154,34 @@ placa), en cada función del puente (una por zócalo):
    zócalo; si la BIOS no la puso, un hueco libre, como `pci.cas` hace con las
    zonas sin poner);
 2. los números de bus (18h) si la BIOS no los puso: uno nuevo detrás del
-   último (`pci_último_bus`); `pci_busca` sigue ya los puentes de cabecera 2;
+   último (`pci_último_bus`); `pci_busca` cuenta ya los buses de los puentes
+   de cabecera 2, pero **el bus de un zócalo solo se recorre cuando
+   `cardbus.cas` ha encendido en él una tarjeta CardBus**
+   (`pci_tarjeta_en_bus`), y solo su aparato 0 (una CardBus no tiene IDSEL:
+   contestaría en los 32). A un zócalo vacío, apagado o con una tarjeta de 16
+   bits no se le manda ni un ciclo de configuración (lo mismo hace Linux, que
+   no recorre el bus de un puente CardBus hasta que enciende una);
 3. las ventanas, si la BIOS no las puso: 4 MB de memoria (un hueco libre:
    `pci_hueco`) y 256 puertos (de FF00h hacia abajo, donde no haya nadie); la
    segunda de cada, cerrada (base por encima del límite: 0/0 abriría los
    primeros 4 K);
-4. el control del puente (3Eh): interrupciones por PCI, sin «prefetch» y con
-   el reinicio de la tarjeta (CRST) puesto hasta que tenga corriente;
+4. el control del puente (3Eh): interrupciones por PCI, sin «prefetch», sin
+   «ISA» ni «VGA» (con el de ISA el puente no pasaría los puertos
+   x100h-x3FFh de su ventana); el reinicio de la tarjeta (CRST) se pone
+   solo antes de dar corriente a una CardBus (a una de 16 bits no se le
+   toca); los puertos del modo de 16 bits de antes (44h), a 0;
 5. O2Micro (como el OZ6933 del TravelMate, 1217:6933): sin lectura
    adelantada ni escritura en ráfaga (94h y D4h, bits 1 y 3): en el OZ6933 y
    los de antes fallan con algunas tarjetas (lo que hace Linux, `o2micro.h`);
 6. el zócalo (BAR0: 00h sucesos, 04h máscara, 08h estado, 0Ch forzar, 10h
-   control), sin interrupciones: si hay tarjeta (CD1 y CD2 a 0) y es CardBus,
-   corriente a la tensión que diga (3,3 V o 5 V; si no dice, que lo vuelva a
-   mirar: CVSTEST), esperar el ciclo de corriente, soltar CRST y, a los
-   200 ms, recorrer su bus: cada función recibe sus zonas dentro de las
+   control), sin interrupciones (tampoco las de cambio de tarjeta del modo
+   de 16 bits: ExCA 05h, en 805h, a 0; su IRQ la comparte con el sonido): si
+   lo que dice no cuadra (sin tensión, a
+   medio meter, las dos clases a la vez), que lo vuelva a mirar (CVSTEST, y
+   hasta 1 s); si hay tarjeta (CD1 y CD2 a 0) y es CardBus **de 3,3 V**,
+   corriente: **Vcc a 3,3 V y Vpp igual que Vcc** (control 33h: lo que manda
+   la norma PC Card al encender, y lo que hace Linux), esperar el ciclo de
+   corriente, soltar CRST y, a los 200 ms, recorrer su bus: cada función recibe sus zonas dentro de las
    ventanas, la orden, la IRQ del puente, la línea de caché y su latencia.
    Con cuidado (lo pidió la segunda revisión de DeepSeek): si la BIOS ya le
    había dado corriente, fuera y 100 ms antes; sin el ciclo de corriente o
@@ -3166,15 +3189,21 @@ placa), en cada función del puente (una por zócalo):
    bus); la que no contesta, otra vez apagada; la orden PCI del puente, solo
    con la BAR0, los buses y las ventanas ya puestos; y lo que dejó la BIOS
    (buses, ventana) solo vale si está en su sitio (la ventana, de 1 MB o
-   más, por encima de 256 MB y sin pisar a otro zócalo).
+   más, por encima de 256 MB y de toda la RAM, y sin pisar a otro zócalo).
+   **La corriente, con cuidado** (auditoría del 05/12: que no se estropee
+   una tarjeta): nunca 12 V; nunca 5 V a una CardBus (todas son de 3,3 V: si
+   el zócalo dice «CardBus de 5 V» ha mirado mal, y no se enciende); si la
+   tarjeta se saca a medias mientras se enciende, fuera; un zócalo cuyos
+   registros no contestan (todo a unos) no se toca; y la orden PCI de la
+   tarjeta lleva solo lo que se le ha dado (memoria o puertos).
 
 Las tarjetas de 16 bits (una CF con su adaptador, la NE2000) se reconocen y
 se dicen, pero no se encienden (en Hispa-DOS sí: HSPPCM). Sin «en caliente»:
 lo que esté puesto al arrancar. Con «sincardbus» no se toca nada.
 ARRANQUE.TXT: «cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:0A.0;
 registros en ...h; bus 2, ventanas ...h-...h y puertos ...h (puesto aquí ...;
-la BIOS: buses ..., memoria ..., 3Ch ...); estado del zócalo ...h: tarjeta
-CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en ...h».
+la BIOS: buses ..., memoria ..., 3Ch ...); estado del zócalo ...h, control
+(la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en ...h».
 En el Administrador de dispositivos, el puente con `cardbus.cas` y la
 tarjeta como un aparato más.
 
@@ -3183,7 +3212,13 @@ mentira en 00:1E (dos funciones; los registros del zócalo son una página de
 la RAM) con una AR5416 detrás del zócalo 0, que solo contesta con corriente
 y sin CRST, como una de verdad: `pruebas_travelmate.sh` mira los buses, las
 ventanas, la tensión, que la zona de 64 K de la tarjeta caiga en la ventana,
-el zócalo vacío, el informe de dispositivos y «sincardbus». **Falta en el
+el zócalo vacío, el informe de dispositivos y «sincardbus»; y, con
+«cardbusprueba=16», «=5v», «=mala» y «=muda» (una de 16 bits, una «CardBus de
+5 V», una cuya corriente no queda bien y una que no contesta en su bus), que
+todas acaban sin corriente (control 00h) y sin aparecer en el PCI. La entrada
+«por si no arranca» del CD lleva también «sincardbus» y «sinsonido», y un CD
+de pruebas (`cd.sh` con `ENTRADAS_SIN`) lleva además una entrada con cada cosa
+quitada por separado, para saber cuál es si la primera se cuelga. **Falta en el
 TravelMate**: el OZ6933 de verdad y la WN511B (cuando llegue de Milán); la
 AR5416 es de las que lleva `WIFI.BIN` (ath9k), pero en un equipo no se ha
 probado nunca (la del Toshiba es una AR9285).
@@ -8735,20 +8770,26 @@ copiado):
   7Ch del M1533, bit 27, arriba y abajo, 5 ms), el del M5451 (su 44h, bits
   18-19 arriba y el 18 abajo); a que el códec esté listo (26h, los cuatro
   bits de abajo; hasta 1 s, y si no, se dice y se sigue); en la revisión
-  02h, el 59h del M1533 (bit 7) y el B8h del M7101 (bit 5); el 44h queda en
+  02h, el 59h del M1533 (bit 7) y el B8h del M7101 (bit 5), escritos de un
+  solo octeto (sin reescribir los de al lado); el 44h queda en
   ...0800AAh; GLOBAL_CONTROL (D4h) a 80000001h, sin avisos, volumen 0 y
   todas las voces quietas.
 - **El códec**, por el registro 40h del M5451 (en la rev. 02h también para
   leer; antes, por el 44h): esperar a que no esté ocupado (bit 15) y a que
   avance su reloj (STIMER, C8h), con tope (un códec que no contesta no
-  cuelga nada: se cuenta y se dice). Reiniciado, el maestro y los
+  cuelga nada: se cuenta y se dice; y a las 6 esperas seguidas de 250 ms se
+  le da por mudo y no se le espera más: antes, el servicio se quedaba un
+  minuto dando vueltas al arrancar). Reiniciado, el maestro y los
   auriculares a 0 dB y el PCM a 0808h (el volumen va en la mezcla), EAPD como
   en `ac97.c`.
 - **Una voz, la 0, en bucle sobre el anillo de 64 K** del servicio: LBA = el
   anillo, ESO = 16383 muestras, el paso 1000h (48 kHz, sin cambio), CTRL Fh
   (16 bits, estéreo, con signo, en bucle), GVSEL 1, sin atenuar, al centro.
   Por dónde va: su CSO (E2h, tras elegirla en A0h) por 4. Sin
-  interrupciones, como lo demás. Si la mezcla se queda corta o se pasa
+  interrupciones, como lo demás (AINTEN a 0 y los bits 12 y 13 de GC_CIR, fin
+  y mitad de bucle, a 0: su IRQ la comparte con los zócalos CardBus). El
+  M5451 solo llega a los 2 GB de abajo (31 bits): un anillo más arriba no se
+  pone en marcha. Si la mezcla se queda corta o se pasa
   (MISCINT), se dice una vez.
 - En ARRANQUE.TXT: «sonido: ALi M5451 545110b9 rev. 2: puertos ..., códec
   ... (SCTRL ...); puente sur M1533, energía M7101» y «en marcha: ALi M5451
@@ -8758,8 +8799,9 @@ copiado):
 (`sonido/prueba_ali.c`, con ASan, en `pruebas_travelmate.sh`): el aparato
 imitado (sus puertos, el códec detrás del 40h, STIMER, las voces y el PCI
 del M5451, el M1533 y el M7101) y se mira el reinicio en su orden, el códec,
-la voz y su posición (también al dar la vuelta), MISCINT, callar, la rev. 01h
-y un códec mudo. **Falta oírlo en el TravelMate.**
+la voz y su posición (también al dar la vuelta), MISCINT, callar, la rev. 01h,
+un códec mudo (y que no se le espera más de segundo y medio), los registros
+de un octeto y el anillo fuera de alcance. **Falta oírlo en el TravelMate.**
 
 ## 14 undecies. Hispa-PDF (PDF.BIN y su ventana, rama pentium-pdf)
 
