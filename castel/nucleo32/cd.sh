@@ -24,6 +24,11 @@
 # CLAVE_PRIVADA, firmado: CATALOGO.FIR), por si se quieren copiar a otro sitio.
 # Con GUARDA_PAQ=carpeta, deja ahí también los paquetes (para las pruebas).
 # Con PAQ_TODOS=carpeta, en \PAQUETES va esa carpeta (la de una publicación).
+# (TRAVELMATE) Para un CD de pruebas de un equipo: ARRANQUE_EXTRA="registro
+# escritura=usb" (se añade a las entradas que no instalan: ARRANQUE.TXT, a la
+# memoria USB), MODO_FIJO=1024x768 (una entrada más a esa medida) y
+# ENTRADAS_SIN="sincardbus sinsonido sinusb" (una entrada más por cada una,
+# con solo eso quitado, para saber cuál es si la primera se cuelga).
 # (UEFI) Desde la 0.8.9 arranca también por UEFI (x64 y, si está su GRUB,
 # ia32): grub-mkrescue pone, junto al El Torito de la BIOS, otro para EFI (una
 # imagen FAT con \EFI\BOOT\BOOTX64.EFI y BOOTIA32.EFI) y la tabla de la
@@ -145,7 +150,25 @@ G
   if [ -n "${MODO_FIJO:-}" ]; then
     entrada "Sin instalar, a ${MODO_FIJO/x/ x } (la pantalla de este portatil)" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" "${MODO_FIJO}x32;${MODO_FIJO}x24;${MODO_FIJO}x16;auto"
   fi
-  entrada "Sin instalar, sin USB, discos, red ni ACPI (por si no arranca)" ESCRIT8.BIN "escritorio unidad=M sindisco sinusb sinred sinacpi" "$MODULOS"
+  # (TRAVELMATE) la de «por si no arranca», también sin tocar los puentes
+  # CardBus ni el sonido (lo último que se ha añadido: que haya por dónde entrar)
+  entrada "Sin instalar, sin USB, discos, red ni ACPI (por si no arranca)" ESCRIT8.BIN "escritorio unidad=M sindisco sinusb sinred sinacpi sincardbus sinsonido" "$MODULOS"
+  # (TRAVELMATE) con ENTRADAS_SIN="sincardbus sinsonido sinusb" (un CD de
+  # pruebas para un equipo con controladores nuevos), una entrada más por
+  # cada una, sin instalar y con solo eso quitado: si la primera se queda
+  # colgada, probándolas se sabe en el momento cuál de ellos es
+  for sin in ${ENTRADAS_SIN:-}; do
+    case $sin in
+      sincardbus) que="sin tocar las ranuras PC Card" ;;
+      sinsonido) que="sin sonido" ;;
+      sinusb) que="sin USB" ;;
+      sinred) que="sin red" ;;
+      sinacpi) que="sin ACPI" ;;
+      sindisco) que="sin los discos" ;;
+      *) que="con $sin" ;;
+    esac
+    entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
+  done
   entrada "El interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes unidad=M" "$MODULOS"
   cat <<'G'
 menuentry "Ver los modos de video que da la BIOS de este equipo" {
