@@ -11,6 +11,10 @@
 #     (puertos, IRQ que llega, COR, MAC de los atributos) y HSPRED la usa
 #     (envía y recibe, 16 y 8 bits, sin IRQ por sondeo). De punta a punta, con
 #     DHCP, PING y DESCARGAR: tests/run_red_tests.sh (ne2k_isa de QEMU).
+#     Y los puentes CARDBUS por PCI (un TI PCI1250 como el del HP OmniBook
+#     4100): prepararlos (BAR0, 44h, IRQ por ISA), la CF a 3,3 o 5 V por el
+#     zócalo, leer y escribir con la ñ, quitarla en caliente, la NE2000 con
+#     HSPRED, una CardBus de 32 bits (no se enciende), modo V86 y PCMBOOT.
 #  2) QEMU, el disquete PCMCIA en un equipo sin PCMCIA: PCMBOOT lo dice y
 #     arranca Hispa-DOS del disquete; HSPPCM no se queda; PCMCIA /INFORME
 #     deja A:\PCMCIA.TXT con lo que contestan los puertos; teclado español.
@@ -80,6 +84,8 @@ cp $B/pcmcia-disquete.img $T/d.img
   mon quit; } | maquina 2 90 -drive file=$T/d.img,format=raw,if=floppy -boot a
 check $T/l2.txt "PCMCIA: no hay controlador PCMCIA (82365 o compatible) en 3E0h ni en"
 check $T/l2.txt "Informe guardado en A:\\PCMCIA.TXT"
+check $T/l2.txt "Prueba de PCMCIA: un momento..."
+check $T/l2.txt "Hecho: mande A:\\PCMCIA.TXT"
 check $T/l2.txt "REM ñ\\@Ñ"
 check $T/l2.txt "=FIN2="
 mtype -i $T/d.img ::PCMCIA.TXT 2>/dev/null | iconv -f CP437 -t UTF-8 -c > $T/inf2.txt

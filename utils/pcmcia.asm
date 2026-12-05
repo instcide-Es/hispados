@@ -220,6 +220,21 @@ ranura_dx:
 linea_chip:
         mov si, t_ctrl
         call sal_s
+        ; un puente CardBus (la primera ranura): su nombre
+        cmp word [fs:bx+I_RTAM], R_TAMCB
+        jb .isa
+        cmp byte [fs:bx+I_NRAN], 0
+        je .isa
+        push bp
+        mov bp, [fs:bx+I_RAN]
+        cmp byte [fs:bp+R_CB], 0
+        je .isa_bp
+        call sal_cb_nombre
+        pop bp
+        jmp .nn
+.isa_bp:
+        pop bp
+.isa:
         mov si, t_82365
         cmp byte [fs:bx+I_TIPO], 1
         jb .n
@@ -228,6 +243,7 @@ linea_chip:
         mov si, t_pd672x
 .n:
         call sal_s
+.nn:
         mov si, t_en
         call sal_s
         mov ax, [fs:bx+I_PUERTO]
@@ -364,7 +380,7 @@ estado_texto:
         jne .r
 .f:
         movzx si, byte [fs:bp+R_FALLO]
-        cmp si, FA_RED
+        cmp si, FA_CARDBUS
         jbe .fv
         xor si, si
 .fv:
@@ -431,6 +447,7 @@ informe:
         inc dx
         jmp .r
 .log:
+        call informe_pci
         call sal_nl
         mov si, t_registro
         call sal_s
@@ -537,6 +554,7 @@ informe_sin:
         je .p
         mov si, t_sin3
         call sal_s
+        call informe_pci
         cmp byte [archivo], 0
         jne .arch
         mov ax, 0x3305
@@ -656,6 +674,7 @@ informe_ranura:
         call sal_c
 .nm1:
         call sal_nl
+        call informe_cb_ranura
         cmp word [fs:bp+R_VECES], 0
         je .fin
         mov si, t_veces
@@ -1160,7 +1179,8 @@ t_e2        db "tarjeta de disco lista", 0
 t_e3        db "tarjeta que no es de disco (no se usa)", 0
 t_e4        db "tarjeta que no se ha podido preparar", 0
 t_e5        db "quitada con seguridad (ya se puede sacar)", 0
-t_fallos    dw t_f0, t_f1, t_f2, t_f3, t_f4, t_f5, t_f6, t_f7, t_f8, t_f9, t_f10, t_f11
+t_fallos    dw t_f0, t_f1, t_f2, t_f3, t_f4, t_f5, t_f6, t_f7, t_f8, t_f9, t_f10, t_f11, t_f12
+t_f12       db ": tarjeta CardBus de 32 bits (la maneja Hispa-Pentium)", 0
 t_f11       db ": la tarjeta de red no contesta", 0
 t_f0        db "", 0
 t_f1        db ": no se enciende", 0
@@ -1282,6 +1302,235 @@ msg_ayuda   db "PCMCIA: las tarjetas PCMCIA (CompactFlash con adaptador, PC Card
             db "  PCMCIA /MIRAR            volver a mirar las ranuras", 13, 10
             db "  /CALLA                   sin aviso si no hay PCMCIA", 13, 10
             db "Necesita HSPPCM.SYS en CONFIG.SYS, o arrancar desde la tarjeta.", 13, 10, "$"
+
+; ---- los puentes CardBus ----
+%define CBIO_PCI
+%define CBIO_MEM
+%include "pcic_cbio.inc"
+
+; «puente CardBus TI PCI1250 (104C:AC16)» de la ranura FS:BP
+sal_cb_nombre:
+        push eax
+        push si
+        mov si, t_cb_nom
+        call sal_s
+        mov eax, [fs:bp+R_CBID]
+        call cb_nombre
+        call sal_s
+        mov si, t_cb_par
+        call sal_s
+        mov ax, [fs:bp+R_CBID]
+        call sal_h4
+        mov al, ':'
+        call sal_c
+        mov ax, [fs:bp+R_CBID+2]
+        call sal_h4
+        mov al, ')'
+        call sal_c
+        pop si
+        pop eax
+        ret
+
+sal_h8:
+        push eax
+        shr eax, 16
+        call sal_h4
+        pop eax
+        jmp sal_h4
+
+; BX = bus/disp./función -> «00:04.0»
+sal_bdf:
+        push ax
+        mov al, bh
+        call sal_h2
+        mov al, ':'
+        call sal_c
+        mov al, bl
+        shr al, 3
+        call sal_h2
+        mov al, '.'
+        call sal_c
+        mov al, bl
+        and al, 7
+        add al, '0'
+        call sal_c
+        pop ax
+        ret
+
+; la ranura FS:BP de un puente: la función, la BAR0 y el zócalo (ahora)
+informe_cb_ranura:
+        lfs bx, [inf_off]
+        cmp word [fs:bx+I_RTAM], R_TAMCB
+        jb .r
+        cmp byte [fs:bp+R_CB], 0
+        je .r
+        mov si, t_cbr
+        call sal_s
+        push bx
+        mov bx, [fs:bp+R_CBBDF]
+        call sal_bdf
+        pop bx
+        mov si, t_cb_bar
+        call sal_s
+        mov eax, [fs:bp+R_CBBAR]
+        call sal_h8
+        mov al, 'h'
+        call sal_c
+        test byte [fs:bp+R_CBFL], CF_BAR
+        jz .z
+        mov si, t_cb_puesta
+        call sal_s
+.z:
+        mov eax, [fs:bp+R_CBBAR]
+        test eax, eax
+        jz .nl
+        mov si, t_cbz
+        call sal_s
+        mov esi, eax
+        add esi, CB_ESTADO
+        call cb_mrd
+        call sal_h8
+        mov si, t_cbz2
+        call sal_s
+        mov esi, [fs:bp+R_CBBAR]
+        add esi, CB_CONTROL
+        call cb_mrd
+        call sal_h8
+        mov al, 'h'
+        call sal_c
+.nl:
+        call sal_nl
+.r:
+        ret
+
+; todas las funciones de clase 0607h del PCI: el espacio de configuración y,
+; si tienen BAR0 y la memoria activa, los registros del zócalo y los ExCA de
+; la memoria (sin el 04h, que se borra al leerlo)
+informe_pci:
+        pushad
+        push fs
+        call cb_hay_pci
+        jc .r
+        xor bx, bx
+.d:
+        mov di, 0x08
+        call cb_cfg_rd
+        jc .s
+        shr ecx, 16
+        cmp cx, 0x0607
+        jne .s
+        call sal_nl
+        mov si, t_cbp
+        call sal_s
+        call sal_bdf
+        mov al, ' '
+        call sal_c
+        xor di, di
+        call cb_cfg_rd
+        mov eax, ecx
+        call cb_nombre
+        call sal_s
+        mov si, t_cb_par
+        call sal_s
+        mov ax, cx
+        call sal_h4
+        mov al, ':'
+        call sal_c
+        shr ecx, 16
+        mov ax, cx
+        call sal_h4
+        mov si, t_cbp2
+        call sal_s
+        ; el espacio de configuración, 16 por línea
+        xor di, di
+.l:
+        mov si, t_sangria
+        call sal_s
+        mov ax, di
+        call sal_h2
+        mov al, ':'
+        call sal_c
+.o:
+        mov al, ' '
+        call sal_c
+        call cb_cfg_rb
+        call sal_h2
+        inc di
+        test di, 15
+        jnz .o
+        call sal_nl
+        cmp di, 256
+        jb .l
+        ; el zócalo
+        mov di, 0x04
+        call cb_cfg_rd
+        test cl, 2
+        jz .s
+        mov di, 0x10
+        call cb_cfg_rd
+        and ecx, 0xFFFFF000
+        jz .s
+        mov si, t_cbzt
+        call sal_s
+        mov eax, ecx
+        call sal_h8
+        mov si, t_cbzt2
+        call sal_s
+        mov edx, ecx
+        xor di, di
+.zl:
+        mov si, t_sangria
+        call sal_s
+        mov ax, di
+        call sal_h4
+        mov al, ':'
+        call sal_c
+        mov cx, 4
+.zo:
+        mov al, ' '
+        call sal_c
+        cmp di, CB_EXCA + 4         ; (el 04h de los ExCA se borra al leerlo)
+        je .salta
+        mov esi, edx
+        movzx eax, di
+        add esi, eax
+        call cb_mrd
+        call sal_h8
+        jmp .zs
+.salta:
+        mov si, t_cbsalta
+        call sal_s
+.zs:
+        add di, 4
+        loop .zo
+        call sal_nl
+        cmp di, 0x20
+        jne .z2
+        mov di, CB_EXCA
+.z2:
+        cmp di, CB_EXCA + 0x40
+        jb .zl
+.s:
+        inc bx
+        cmp bx, [cb_tope]
+        jb .d
+.r:
+        pop fs
+        popad
+        ret
+
+t_cb_nom    db "puente CardBus ", 0
+t_cb_par    db " (", 0
+t_cb_bar    db ", BAR0 ", 0
+t_cb_puesta db " (puesta por HSPPCM/PCMBOOT)", 0
+t_cbr       db "    Puente CardBus: función ", 0
+t_cbz       db "; zócalo: estado (08h) ", 0
+t_cbz2      db "h, control (10h) ", 0
+t_cbp       db "Puente CardBus ", 0
+t_cbp2      db "), espacio de configuración PCI:", 13, 10, 0
+t_cbzt      db "  Registros del zócalo (BAR0 ", 0
+t_cbzt2     db "h; 0000h-001Fh y los ExCA, 0800h-083Fh):", 13, 10, 0
+t_cbsalta   db "--------", 0
 
 buf:
 buf_fin     equ 0xF000

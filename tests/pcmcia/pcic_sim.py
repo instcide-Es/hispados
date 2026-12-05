@@ -26,6 +26,11 @@
 # demuestra que el PCIC del Armada (ni la tarjeta) se porte como el modelo:
 # eso, en el Armada (el informe PCMCIA.TXT).
 #
+# Y un puente CardBus por PCI (TI PCI1250, el del HP OmniBook 4100): su
+# espacio de configuración (la BIOS PCI simulada), los registros del zócalo
+# en su BAR0 (por encima de la RAM: modo «irreal» o INT 15h AH=87h) y sus
+# ExCA, que son los del mismo modelo del 82365 (en el puerto del 44h).
+#
 # Uso: pcic_sim.py HSPPCM.SYS PCMBOOT.SYS PCMCIA.COM bootpcm.bin boot.bin [HSPRED.COM]
 # (con HSPRED, también la tarjeta de red NE2000: la Accton EN2216)
 import os
@@ -733,6 +738,277 @@ class PCIC:
 
 
 # -----------------------------------------------------------------------------
+#  Un puente CardBus por PCI: el TI PCI1250 (104C:AC16) del HP OmniBook 4100
+# -----------------------------------------------------------------------------
+# El espacio de configuración de 00:04.0 tal como lo deja su BIOS (EQUIPO01,
+# PCI\00_04_0.BIN): orden 0007h, sin BAR0, buses 0/0/0, sin IRQ (FFh),
+# control del puente 03C0h, 44h = 03E1h (los ExCA ya en 3E0h), 92h = 66h
+# (IRQ todas en serie), 93h = 61h (la IREQ de las tarjetas a PCI).
+CFG_OMNIBOOK = bytes.fromhex(
+    '4c1016ac07001002020007060840820000000000a00000020000002000000000'
+    '00000000000000000000000000000000000000000000000000000000ff01c003'
+    '3c100200e1030000000000000000000000000000000000000000000000000000'
+    '0000000000000000000000000000000000000000000000000000000000000000'
+    '6090440800000000000001817529cbfec0026661000000000000000000000000'
+    '0100217e00008000').ljust(256, b'\0')
+# lo mismo, con una BIOS que no deja nada: sin orden, sin 44h, el reinicio
+# de CardBus puesto, las IRQ de 16 bits a PCI y el modo «solo PCI» (92h)
+CFG_PELADO = bytearray(CFG_OMNIBOOK)
+CFG_PELADO[0x04:0x06] = b'\0\0'
+CFG_PELADO[0x3E:0x40] = struct.pack('<H', 0x0340)
+CFG_PELADO[0x44:0x48] = struct.pack('<I', 1)
+CFG_PELADO[0x92] = 0x60
+CFG_PELADO = bytes(CFG_PELADO)
+E820_OMNIBOOK = [(0, 0x9F800, 1), (0x9F800, 0x800, 2), (0xF0000, 0x10000, 2), (0x100000, 0x3FE8800, 1),
+                 (0x40E8800, 0x7400, 3), (0x40EFC00, 0x10000, 4), (0x40FFC00, 0x5F00400, 1), (0xFFFF0000, 0x10000, 2)]
+CB_IRQ = {3, 4, 5, 7, 9, 10, 11, 12, 14, 15}
+
+
+class TarjetaCB32:
+    """Una tarjeta CardBus de 32 bits (una Wi-Fi): el puente la reconoce
+    (estado del zócalo, bit 5) y en DOS no se enciende."""
+    cardbus = True
+    voltios = (33,)
+
+    def __init__(self, vm):
+        self.vm = vm
+
+    def reinicia(self):
+        pass
+
+    def io_modo(self):
+        return False
+
+    def atrib(self, a, v=None):
+        self.vm.aviso('memoria de atributos de una tarjeta CardBus')
+        return 0xFF
+
+    def io(self, off, n, v=None):
+        self.vm.aviso('E/S a una tarjeta CardBus')
+        return 0xFF
+
+
+class OtroPCI:
+    """Otra función PCI (cabecera 0) con una BAR de memoria."""
+    def __init__(self, bar, vid=0x00048086):
+        self.cfg = [bytearray(256)]
+        struct.pack_into('<I', self.cfg[0], 0, vid)
+        struct.pack_into('<I', self.cfg[0], 0x08, 0x03000001)
+        struct.pack_into('<I', self.cfg[0], 0x10, bar)
+
+    def cfg_rd(self, fn, reg, n):
+        return int.from_bytes(self.cfg[fn][reg:reg + n], 'little')
+
+    def cfg_wr(self, fn, reg, n, v):
+        pass
+
+    def mmio(self, addr, n, v=None):
+        return None
+
+
+class PuenteCB(PCIC):
+    """El TI PCI1250: dos funciones (00:04.0 y 00:04.1), una ranura cada una.
+    Los ExCA son los del 82365 de PCIC (r, las ventanas, las tarjetas), que
+    contestan en el puerto del registro 44h (compartido por las dos
+    funciones; la 1 en el índice 40h) y en la memoria, BAR0 + 800h (con las
+    páginas altas de las ventanas, 40h-44h). Los registros del zócalo, en
+    BAR0. La corriente la dan a la par el control del zócalo (10h: Vcc en
+    los bits 6-4) y el 02h de los ExCA (bits 4-3: 10 = 5 V, 11 = 3,3 V).
+    Las IRQ de las tarjetas de 16 bits solo salen por ISA si el puente las
+    manda allí (3Eh bit 7), el modo de 92h no es «solo PCI» y 93h no las
+    lleva a PCI (bit 6). La memoria y la E/S de las ventanas, solo con la
+    orden PCI (bits 1 y 0)."""
+    BDF = (0x0020, 0x0021)
+
+    def __init__(self, vm, cfg=CFG_OMNIBOOK, sin_legacy=False, auto_vs=True, bar_muda=False):
+        super().__init__(vm, '82365b', 2, False, 0)
+        for s in range(4):
+            self.r[s][0] = 0x84
+        self.cfg = [bytearray(cfg), bytearray(cfg)]
+        self.cfg[1][0x3D] = 2
+        self.sin_legacy = sin_legacy
+        self.auto_vs = auto_vs
+        self.bar_muda = bar_muda
+        self.ctl = [0, 0]
+        self.evento = [0, 0]
+        self.mascara = [0, 0]
+        self.vs = [False, False]        # tensiones de la tarjeta ya miradas
+        self.pag = [bytearray(5), bytearray(5)]
+        self.n87 = 0
+        self.mmio_n = 0
+
+    # el puerto de los ExCA: el del registro 44h (si no, ninguno)
+    @property
+    def base(self):
+        v = struct.unpack_from('<I', self.cfg[0], 0x44)[0] & 0xFFFE
+        return v if v else 0x10000
+
+    @base.setter
+    def base(self, v):
+        pass
+
+    @property
+    def cables(self):
+        ok = all(struct.unpack_from('<H', c, 0x3E)[0] & 0x80 and c[0x92] & 0x06 and not c[0x93] & 0x40
+                 for c in self.cfg)
+        return self._cables if ok else set()
+
+    @cables.setter
+    def cables(self, v):
+        self._cables = set(v)
+
+    # ---- PCI ----
+    def cfg_rd(self, fn, reg, n):
+        return int.from_bytes(self.cfg[fn][reg:reg + n], 'little')
+
+    def cfg_wr(self, fn, reg, n, v):
+        for i in range(n):
+            a, b = reg + i, (v >> (8 * i)) & 0xFF
+            if a < 4 or 8 <= a < 0x0C or a == 0x0E or a == 0x3D:
+                continue
+            if a == 0x10:
+                b = 0
+            elif a == 0x11:
+                b &= 0xF0
+            if 0x44 <= a < 0x48:
+                if self.sin_legacy:
+                    continue
+                if a == 0x44:
+                    b |= 1
+                for c in self.cfg:          # (de las dos funciones)
+                    c[a] = b
+                continue
+            self.cfg[fn][a] = b
+
+    def bar(self, fn):
+        if not self.cfg[fn][4] & 0x02 or self.bar_muda:
+            return None
+        return struct.unpack_from('<I', self.cfg[fn], 0x10)[0] & 0xFFFFF000 or None
+
+    # ---- el zócalo ----
+    def zestado(self, s):
+        t = self.tarjetas[s]
+        v = 0x30000000
+        if t is None:
+            return v | 0x06
+        if getattr(t, 'cardbus', False):
+            v |= 0x20 | 0x800
+        else:
+            v |= 0x10
+            if self.vs[s]:
+                v |= (0x400 if 50 in t.voltios else 0) | (0x800 if 33 in t.voltios else 0)
+        if self.voltios[s]:
+            v |= 0x08
+        return v
+
+    def tension(self, s, vcc):
+        t = self.tarjetas[s]
+        if vcc and t is not None:
+            if getattr(t, 'cardbus', False):
+                self.vm.aviso('una tarjeta CardBus encendida como de 16 bits')
+            elif vcc not in t.voltios:
+                self.vm.aviso('la tarjeta, a una tensión que no admite (%d)' % vcc)
+        if self.voltios[s] and vcc and vcc != self.voltios[s]:
+            self.vm.aviso('cambio de tensión con la tarjeta encendida')
+        if not vcc:
+            self.voltios[s] = 0
+            self.suelta[s] = None
+            if t:
+                t.reinicia()
+        else:
+            self.voltios[s] = vcc
+        self.ctl[s] = (self.ctl[s] & ~0x70) | {50: 0x20, 33: 0x30}.get(vcc, 0)
+        self.r[s][2] = (self.r[s][2] & ~0x18) | {50: 0x10, 33: 0x18}.get(vcc, 0)
+
+    def wr(self, s, reg, v):
+        if reg == 0x02:
+            self.r[s][2] = v
+            if v & 0x03:
+                self.vm.aviso('Vpp encendida (no hace falta para un disco)')
+            self.tension(s, {0x10: 50, 0x18: 33}.get(v & 0x18, 0))
+            return
+        super().wr(s, reg, v)
+
+    def lista(self, s):
+        if self.cfg[s][0x3E] & 0x40:
+            return False                    # el reinicio de CardBus, puesto
+        return super().lista(s)
+
+    def meter(self, s, t):
+        super().meter(s, t)
+        self.vs[s] = self.auto_vs
+        self.evento[s] |= 0x06
+
+    def sacar(self, s):
+        super().sacar(s)
+        self.vs[s] = False
+        self.evento[s] |= 0x06
+        self.tension(s, 0)
+
+    def mem(self, addr, n, v=None):
+        if not all(c[4] & 0x02 for c in self.cfg):
+            return None if v is not None else 0xFF
+        for s in range(2):
+            if any(self.pag[s]) and self.r[s][6] & 0x1F:
+                self.vm.aviso('ventana de memoria con la página alta (40h-44h) puesta')
+        return super().mem(addr, n, v)
+
+    def io_tarjeta(self, port, n, v=None):
+        if not all(c[4] & 0x01 for c in self.cfg):
+            return None
+        return super().io_tarjeta(port, n, v)
+
+    def mmio(self, addr, n, v=None):
+        for s in range(2):
+            b = self.bar(s)
+            if b is None or not b <= addr < b + 0x1000:
+                continue
+            self.mmio_n += 1
+            off = addr - b
+            if off >= 0x800:
+                x = 0
+                for i in range(n):
+                    reg = off - 0x800 + i
+                    if reg < 0x40:
+                        if v is None:
+                            x |= self.rd(s, reg) << (8 * i)
+                        else:
+                            self.wr(s, reg, (v >> (8 * i)) & 0xFF)
+                    elif reg < 0x45:
+                        if v is None:
+                            x |= self.pag[s][reg - 0x40] << (8 * i)
+                        else:
+                            self.pag[s][reg - 0x40] = (v >> (8 * i)) & 0xFF
+                return x if v is None else 'hecho'
+            if n != 4 or off & 3:
+                self.vm.aviso('registro del zócalo con un acceso de %d octetos' % n)
+            if off == 0x00:
+                if v is None:
+                    return self.evento[s]
+                self.evento[s] &= ~v
+            elif off == 0x04:
+                if v is None:
+                    return self.mascara[s]
+                self.mascara[s] = v
+            elif off == 0x08:
+                if v is None:
+                    return self.zestado(s)
+            elif off == 0x0C:
+                if v is not None and v & 0x4000:
+                    self.vs[s] = self.tarjetas[s] is not None
+            elif off == 0x10:
+                if v is None:
+                    return self.ctl[s]
+                if v & 0x07:
+                    self.vm.aviso('Vpp por el control del zócalo')
+                self.tension(s, {0x20: 50, 0x30: 33}.get(v & 0x70, 0))
+            elif v is None:
+                return 0
+            return 'hecho' if v is not None else 0
+        return None
+
+
+# -----------------------------------------------------------------------------
 #  La máquina
 # -----------------------------------------------------------------------------
 class VM(Y.VM):
@@ -768,6 +1044,9 @@ class VM(Y.VM):
         self.wmem(0x475, bytes([1]))
         self.chip = None
         self.pci = None             # sin BIOS PCI (o {bdf: (id, IRQ)})
+        self.pcidev = {}            # bdf -> (objeto con cfg_rd/cfg_wr, función)
+        self.e820 = None            # INT 15h E820h: [(base, largo, tipo)]
+        self.e801 = None            # INT 15h E801h: (KB 1-16 MB, bloques de 64 KB)
 
     def aviso(self, t):
         if len(self.avisos) < 50:
@@ -807,6 +1086,36 @@ class VM(Y.VM):
                 self.pasa(((cx << 16) | dx) / 1000)
                 cf(0)
                 setr('ax', 0)
+            elif ax == 0xE820 and self.e820 and (r[R['dx']] & 0xFFFFFFFF) == 0x534D4150:
+                i = r[R['bx']] & 0xFFFFFFFF
+                base, largo, tipo = self.e820[i]
+                es = self.seg(s, 'es')
+                self.wmem(es * 16 + (r[R['di']] & 0xFFFF), struct.pack('<QQI', base, largo, tipo))
+                r[R['ax']] = 0x534D4150
+                setr('ax', 0x4150)
+                r[R['cx']] = 20
+                r[R['bx']] = i + 1 if i + 1 < len(self.e820) else 0
+                cf(0)
+            elif ax == 0xE801 and self.e801:
+                setr('ax', self.e801[0])
+                setr('bx', self.e801[1])
+                setr('cx', self.e801[0])
+                setr('dx', self.e801[1])
+                cf(0)
+            elif ah == 0x87:
+                # copiar CX palabras (descriptores en ES:SI: origen +10h, destino +18h)
+                es = self.seg(s, 'es')
+                g = self.rmem(es * 16 + (r[R['si']] & 0xFFFF), 48)
+
+                def base(d):
+                    return g[d + 2] | g[d + 3] << 8 | g[d + 4] << 16 | g[d + 7] << 24
+                src, dst, n = base(0x10), base(0x18), cx * 2
+                if self.pcic and hasattr(self.pcic, 'n87'):
+                    self.pcic.n87 += 1
+                datos = self.mmio_lee(src, n)
+                self.mmio_escribe(dst, datos)
+                setr('ax', 0)
+                cf(0)
             else:
                 cf(1)
                 setr('ax', 0x8600)
@@ -849,6 +1158,18 @@ class VM(Y.VM):
             elif al in (0x02, 0x03):
                 setr('ax', 0x8600 | al)
                 cf(1)
+            elif al in (0x08, 0x09, 0x0A) and bx in self.pcidev:
+                o, fn = self.pcidev[bx]
+                v = o.cfg_rd(fn, di, {8: 1, 9: 2, 0x0A: 4}[al])
+                if al == 0x0A:
+                    r[R['cx']] = v
+                else:
+                    setr('cx', v)
+            elif al in (0x0B, 0x0C, 0x0D):
+                if bx in self.pcidev:
+                    o, fn = self.pcidev[bx]
+                    n = {0x0B: 1, 0x0C: 2, 0x0D: 4}[al]
+                    o.cfg_wr(fn, di, n, r[R['cx']] & ((1 << (8 * n)) - 1))
             elif al in (0x08, 0x09, 0x0A):
                 d = self.pci.get(bx)
                 if d is None:
@@ -1021,6 +1342,11 @@ class VM(Y.VM):
                 addr, data, ln, wr = struct.unpack_from('<Q8sIB', run, 32)
                 v = int.from_bytes(data[:ln], 'little') if wr else None
                 x = None
+                if addr >= Y.MEM:
+                    x = self.mmio_alto(addr, ln, v)
+                    if not wr:
+                        run[40:40 + ln] = ((0xFFFFFFFF if x is None else x) & ((1 << (8 * ln)) - 1)).to_bytes(ln, 'little')
+                    continue
                 if (addr >> 12) in self.ocupado_mem:
                     x = 0x00
                 elif self.pcic and 0xC0000 <= addr < 0xF0000:
@@ -1034,6 +1360,32 @@ class VM(Y.VM):
                 continue
             r = self.regs()
             raise Y.Fallo('KVM sale con %d en %04X:%04X' % (reason, self.seg(self.sregs(), 'cs'), r[Y.ROFF['ip']] & 0xFFFF))
+
+    # ---- la memoria por encima de la RAM (las BAR de los puentes) ----
+    def mmio_alto(self, addr, n, v=None):
+        for o, fn in list(self.pcidev.values()):
+            x = o.mmio(addr, n, v)
+            if x is not None:
+                return x if v is None else None
+        if v is not None:
+            self.aviso('escritura en %08Xh, donde no hay nada' % addr)
+        return None
+
+    def mmio_lee(self, a, n):
+        if a + n <= Y.MEM:
+            return bytes(self.rmem(a, n))
+        out = b''
+        for i in range(0, n, 4):
+            x = self.mmio_alto(a + i, 4)
+            out += (0xFFFFFFFF if x is None else x).to_bytes(4, 'little')
+        return out[:n]
+
+    def mmio_escribe(self, a, d):
+        if a + len(d) <= Y.MEM:
+            self.wmem(a, d)
+            return
+        for i in range(0, len(d), 4):
+            self.mmio_alto(a + i, 4, int.from_bytes(d[i:i + 4].ljust(4, b'\0'), 'little'))
 
     # ---- llamar a HSPPCM ----
     def carga(self, sys_):
@@ -1488,7 +1840,7 @@ def prueba_pcmboot(pcmboot, bootpcm, com):
               'en pantalla: el controlador y la tarjeta')
     kb = struct.unpack('<H', vm.rmem(0x413, 2))[0]
     seg13, = struct.unpack('<H', vm.rmem(0x13 * 4 + 2, 2))
-    comprueba(kb == 633 and seg13 == kb * 64 and vm.rmem(0x475, 1)[0] == 2,
+    comprueba(kb == 632 and seg13 == kb * 64 and vm.rmem(0x475, 1)[0] == 2,
               'se queda arriba (0:413h = %d KB, INT 13h en %04Xh) y la BIOS cuenta dos discos' % (kb, seg13))
     # INT 13h del disco 80h (la tarjeta)
     g, c = vm.int13v(0x0800)
@@ -1826,6 +2178,197 @@ def prueba_red(sys_, com, red):
     comprueba(fin == 'fin' and 'No se ha encontrado ninguna tarjeta de red' in t2, 'HSPRED: sin tarjeta')
 
 
+# -----------------------------------------------------------------------------
+#  Los puentes CardBus (el TI PCI1250 del HP OmniBook 4100)
+# -----------------------------------------------------------------------------
+def vm_cb(cfg=CFG_OMNIBOOK, **kw):
+    vm = VM()
+    vm.pci = {}
+    vm.e820 = E820_OMNIBOOK
+    vm.pcic = PuenteCB(vm, cfg, **kw)
+    for fn, bdf in enumerate(PuenteCB.BDF):
+        vm.pcidev[bdf] = (vm.pcic, fn)
+    return vm
+
+
+def v86(vm, sys_, seg=SEG):
+    """Hace que el programa cargado en seg vaya como en modo V86 (INT 15h AH=87h)."""
+    i = sys_.find(b'CBV86')
+    vm.wmem(seg * 16 + i + 5, b'\x01')
+
+
+def cfgw(vm, fn, reg):
+    return struct.unpack_from('<H', vm.pcic.cfg[fn], reg)[0]
+
+
+def cfgd(vm, fn, reg):
+    return struct.unpack_from('<I', vm.pcic.cfg[fn], reg)[0]
+
+
+def prueba_cardbus(sys_, com, pb, bootpcm, red):
+    print('-- CardBus: el TI PCI1250 del HP OmniBook 4100 (como lo deja su BIOS) y una CF --')
+    vm = vm_cb()
+    f, tgt = imagen_mbr(64)
+    pon_archivos(tgt)
+    img = carga_img(f)
+    cf = Tarjeta(vm, img)
+    vm.pcic.meter(0, cf)
+    r, txt, gancho = init_drv(vm, sys_)
+    lin = txt.replace('\r\n', ' | ')
+    comprueba(r[0x0D] == 1 and gancho, 'HSPPCM se carga con una unidad (%r)' % lin[-160:])
+    comprueba('Puente CardBus 00:04.0 TI PCI1250 (104C:AC16): orden 0007h, control 03C0h->0380h, TI 92h=66h, 93h=61h->01h, '
+              'ExCA por 03E0h+00h, BAR0 0B000000h (puesta).' in txt,
+              'la función 0: el puente, sin reinicio de CardBus, IRQ de 16 bits por ISA (93h), ExCA en 3E0h (de la BIOS), BAR0 (%r)'
+              % [x for x in txt.split('\r\n') if '00:04.0' in x])
+    comprueba('Puente CardBus 00:04.1 TI PCI1250 (104C:AC16)' in txt and 'ExCA por 03E0h+40h, BAR0 0B001000h (puesta).' in txt,
+              'la función 1: la ranura B en el índice 40h y su BAR0 a continuación')
+    comprueba('PCMCIA: puente CardBus TI PCI1250 (104C:AC16) (id. 84h) en 03E0h, 2 ranuras.' in txt,
+              'la línea del controlador: «puente CardBus TI PCI1250 (104C:AC16)», 2 ranuras')
+    comprueba(cfgd(vm, 0, 0x10) == 0x0B000000 and cfgd(vm, 1, 0x10) == 0x0B001000 and cfgw(vm, 0, 4) & 7 == 7,
+              'BAR0 por encima de la memoria (160 MB por E820h): 0B000000h y 0B001000h, con la orden PCI')
+    comprueba(cfgw(vm, 0, 0x3E) == 0x0380 and vm.pcic.cfg[0][0x93] == 0x01 and vm.pcic.cfg[0][0x92] == 0x66,
+              'control del puente 0380h (ISA, sin CRST), 93h = 01h, 92h como estaba (66h: en serie)')
+    comprueba(vm.pcic.mascara == [0, 0] and not any(vm.pcic.pag[0]), 'el zócalo sin interrupciones y las páginas altas a 0')
+    comprueba('Ranura 1: tarjeta metida; encendida a 3,3 V, lista' in txt and vm.pcic.ctl[0] == 0x30 and
+              vm.pcic.voltios[0] == 33 and vm.pcic.r[0][2] == 0xD8,
+              'la CF (dice 3,3 V y 5 V en VS) a 3,3 V: control del zócalo 30h y 02h = D8h')
+    comprueba('disco SMART CF 1GB PRUEBA, 64 MB (131072 sectores)' in txt and 'la tarjeta es la unidad X:' in txt,
+              'el disco (IDENTIFY) y la unidad X:')
+    comprueba('Ranura 2: vacía.' in txt and vm.pcic.ctl[1] == 0, 'la ranura 2 vacía, sin corriente')
+
+    def leer(sec, n):
+        e, h, d = lee(vm, sec, n)
+        return d
+    ent, bs = dir_raiz(leer)
+    nombres = [e[0:11] for e in ent]
+    comprueba(b'A\xa5O     TXT' in nombres, 'la raíz por el puente: AÑO.TXT')
+    e = [x for x in ent if x[0:11] == b'A\xa5O     TXT'][0]
+    clus = struct.unpack_from('<H', e, 26)[0]
+    rsv, nf, raiz, spf, spc = struct.unpack_from('<H', bs, 0x0E)[0], bs[0x10], struct.unpack_from('<H', bs, 0x11)[0], \
+        struct.unpack_from('<H', bs, 0x16)[0], bs[0x0D]
+    s0 = rsv + nf * spf + raiz * 32 // 512 + (clus - 2) * spc
+    est, hechos, d = lee(vm, s0, 1)
+    comprueba(est == 0x0100 and d[:len(TEXTO_ANO)] == TEXTO_ANO, 'AÑO.TXT, con la ñ')
+    nuevo = 'CardBus: «año», «niño», ¿qué tal? @ \\.\r\n'.encode('cp437')
+    nuevo = nuevo[:len(TEXTO_ANO)].ljust(len(TEXTO_ANO), b'.')
+    sec = bytearray(d)
+    sec[:len(nuevo)] = nuevo
+    est = escribe(vm, s0, bytes(sec[:512]))
+    with open(f, 'wb') as o:
+        o.write(cf.img)
+    comprueba(est == 0x0100 and lee_archivo(tgt, 'AÑO.TXT') == nuevo,
+              'escribir con la ñ por el puente, y mtools lo lee: %r' % lee_archivo(tgt, 'AÑO.TXT')[:30])
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+    # PCMCIA.COM
+    fin, out = vm.programa(com, seg=0x7000, args='')
+    comprueba('PCMCIA: puente CardBus TI PCI1250 (104C:AC16) en 03E0h' in out and 'tarjeta de disco lista' in out,
+              'PCMCIA: el puente y la tarjeta (%r)' % out.replace('\r\n', ' | ')[:120])
+    vm.archivos = {}
+    fin, out = vm.programa(com, seg=0x7000, args='/INFORME C:\\CB.TXT')
+    inf = vm.archivos.get('C:\\CB.TXT', b'').decode('cp437')
+    comprueba('Puente CardBus: función 00:04.0, BAR0 0B000000h (puesta por HSPPCM/PCMBOOT); zócalo: estado (08h) 30000C18h, control (10h) 00000030h' in inf,
+              'el informe, por ranura: la función, la BAR0 y el zócalo ahora (%r)' % [x for x in inf.split('\r\n') if 'función 00' in x])
+    comprueba('Puente CardBus 00:04.1 TI PCI1250 (104C:AC16), espacio de configuración PCI:' in inf and
+              '      00: 4C 10 16 AC 07 00' in inf and '      40: 3C 10 02 00 E1 03' in inf and
+              '0800: 60D86F84 -------- 010F0100' in inf,
+              'el informe: el espacio de configuración de las dos funciones y los registros del zócalo y los ExCA')
+    # en caliente: sacarla
+    vm.pcic.sacar(0)
+    m, est = media(vm)
+    comprueba(m == 0xFF and vm.pcic.ctl[0] == 0 and vm.pcic.r[0][2] == 0, 'sacada: «cambiada» y la ranura sin corriente')
+    # una CardBus de 32 bits en la ranura 2, y la CF en la 1 otra vez
+    vm.pcic.meter(1, TarjetaCB32(vm))
+    vm.pcic.meter(0, Tarjeta(vm, img))
+    est, b = bpb(vm)
+    comprueba(est == 0x0100 and vm.pcic.voltios[1] == 0 and vm.pcic.ctl[1] == 0,
+              'metidas: la CF vuelve a ser la unidad; la CardBus de 32 bits, sin corriente')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- CardBus: al cargarse, una CardBus de 32 bits y una CF solo de 5 V --')
+    vm = vm_cb()
+    vm.pcic.meter(0, TarjetaCB32(vm))
+    f2, tgt2 = imagen_mbr(32)
+    vm.pcic.meter(1, Tarjeta(vm, carga_img(f2), voltios=(50,)))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba('Ranura 1: tarjeta metida; tarjeta CardBus de 32 bits: la maneja Hispa-Pentium' in txt and vm.pcic.ctl[0] == 0,
+              'la de 32 bits: «tarjeta CardBus de 32 bits: la maneja Hispa-Pentium», sin corriente')
+    comprueba('Ranura 2: tarjeta metida; encendida a 5 V, lista' in txt and vm.pcic.ctl[1] == 0x20 and vm.pcic.r[1][2] == 0xD0
+              and 'Ranura 2: disco' in txt,
+              'la CF solo de 5 V (VS): a 5 V, control 20h y 02h = D0h, y es el disco')
+    fin, out = vm.programa(com, seg=0x7000, args='')
+    comprueba('tarjeta CardBus de 32 bits (la maneja Hispa-Pentium)' in out, 'PCMCIA lo dice también')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- CardBus: una BIOS que no deja nada (sin 44h, sin orden, CRST, solo PCI) y otra BAR en 0B000000h --')
+    vm = vm_cb(CFG_PELADO, auto_vs=False)
+    vm.pcidev[0x0010] = (OtroPCI(0x0B000000), 0)
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f2)))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba(r[0x0D] == 1 and 'Ranura 1: disco' in txt, 'la CF, lista (%r)' % txt.replace('\r\n', ' | ')[:300])
+    comprueba(cfgd(vm, 0, 0x44) == 0x3E1 and cfgw(vm, 0, 4) & 7 == 7 and cfgw(vm, 0, 0x3E) & 0xC0 == 0x80
+              and vm.pcic.cfg[0][0x92] == 0x64,
+              'pone 44h = 3E1h, la orden, el control (ISA, sin CRST) y 92h a «ISA en serie» (64h)')
+    comprueba(cfgd(vm, 0, 0x10) == 0x1B000000, 'la BAR0 lejos de la otra (1B000000h: %08Xh)' % cfgd(vm, 0, 0x10))
+    comprueba(vm.pcic.voltios[0] == 33, 'sin tensiones al principio: se le pide al puente que las mire (CVSTEST) y 3,3 V')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- CardBus: modo V86 (los registros del zócalo por INT 15h AH=87h) --')
+    vm = vm_cb()
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f2)))
+    vm.carga(sys_)
+    v86(vm, sys_)
+    vm.wmem(0x50900, b'HSPPCM.SYS\r\n')
+    vm.salida = bytearray()
+    rr = vm.peticion(0, {0x12: lejos(0x5000, 0x0900), 0x16: bytes([LETRA])})
+    txt = vm.salida.decode('cp437')
+    comprueba(rr[0x0D] == 1 and 'Ranura 1: disco' in txt and vm.pcic.n87 >= 5 and vm.pcic.ctl[0] == 0x30,
+              'todo igual, con %d llamadas a INT 15h AH=87h' % vm.pcic.n87)
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- CardBus: una BAR0 que no contesta y un puente sin 44h --')
+    vm = vm_cb(bar_muda=True)
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f2)))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba('no contesta: sin registros del zócalo' in txt and cfgd(vm, 0, 0x10) == 0 and 'Ranura 1: disco' in txt
+              and vm.pcic.voltios[0] == 50,
+              'la BAR0 no contesta: vuelve a 0 y la tarjeta va igual, a 5 V por los ExCA')
+    vm = vm_cb(CFG_PELADO, sin_legacy=True)
+    vm.pcic.meter(0, Tarjeta(vm, carga_img(f2)))
+    r, txt, g = init_drv(vm, sys_)
+    comprueba(r[0x0D] == 0 and 'sin ExCA por puertos' in txt and 'no hay controlador PCMCIA' in txt,
+              'sin 44h: lo dice y no se carga')
+
+    print('-- CardBus: la NE2000 (Accton EN2216) por el TI PCI1250, con su IRQ por ISA --')
+    vm = vm_cb()
+    nic = TarjetaRed(vm)
+    vm.pcic.meter(1, nic)
+    r, txt, g = init_drv(vm, sys_)
+    comprueba('Ranura 2: IRQ 10, MAC 00:00:E8:12:34:56' in txt and
+              'PCMCIA: red NE2000 (Accton EN2216) en E/S 0300h, IRQ 10; la usará HSPRED.' in txt,
+              'la de red en la ranura 2: E/S 300h, la IRQ 10 llega (93h sin IREQ a PCI)')
+    if red:
+        hspred_en_marcha(vm, red, nic, MAC_EN, 'Accton EN2216', 10, ranura=2)
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+    print('-- CardBus: PCMBOOT arranca desde la CF del TI PCI1250 --')
+    vm = vm_cb()
+    f3, tgt3 = imagen_mbr(64, mbr_codigo=bytes.fromhex('e6e0f4ebfd'))
+    img3 = carga_img(f3)
+    cf3 = Tarjeta(vm, img3)
+    vm.pcic.meter(0, cf3)
+    flop = disquete(bootpcm, pb)
+    m = arranca(vm, flop)
+    txt = vm.salida.decode('cp437')
+    rg = vm.regs()
+    comprueba(m == 0xE0 and rg[Y.ROFF['dx']] & 0xFF == 0x80 and 'puente CardBus TI PCI1250' in txt
+              and 'Ranura 1: disco SMART CF 1GB PRUEBA, 64 MB' in txt,
+              'su sector 0 en 0:7C00h con DL=80h (%r)' % txt.replace('\r\n', ' | ')[-200:])
+    vm.wmem(0x70000, bytes(512))
+    g2, c = vm.int13v(0x0201, cx=0x0002, dx=0x0180, es=0x7000, bx=0)
+    comprueba(c == 0 and vm.rmem(0x70000, 512) == bytes(img3[64 * 512:65 * 512]), 'y su INT 13h lee la tarjeta')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
+
 def main():
     hsppcm, pcmboot, com, bootpcm, bootbin = sys.argv[1:6]
     sys_ = open(hsppcm, 'rb').read()
@@ -1835,8 +2378,10 @@ def main():
     prueba_driver(sys_, c)
     prueba_casos(sys_, c)
     prueba_pcmboot(pb, bootpcm, c)
-    if len(sys.argv) > 6:
-        prueba_red(sys_, c, open(sys.argv[6], 'rb').read())
+    red = open(sys.argv[6], 'rb').read() if len(sys.argv) > 6 else None
+    if red:
+        prueba_red(sys_, c, red)
+    prueba_cardbus(sys_, c, pb, bootpcm, red)
     print('%s' % ('BIEN' if not FALLOS else 'MAL: %d' % FALLOS))
     subprocess.run(['rm', '-rf', TMP])
     sys.exit(1 if FALLOS else 0)

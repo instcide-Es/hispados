@@ -231,6 +231,9 @@ pc_busca:
         push bx
         push bp
         mov byte [cs:info+I_NRAN], 0
+        ; los puentes CardBus del PCI: quedan con sus ExCA en 3E0h (o 3E2h)
+        ; y se encuentran aquí como un 82365 más (lib/pcic_cb.inc)
+        call cb_busca
         mov word [cs:pb_puerto], 0x3E0
 .puerto:
         xor bl, bl
@@ -277,6 +280,7 @@ pc_busca:
         mov [cs:bp+R_NUM], al
         mov byte [cs:bp+R_ESTADO], RE_VACIA
         mov byte [cs:bp+R_FUNC], 0xFF
+        call cb_asocia
         inc byte [cs:info+I_NRAN]
 .no:
         add bl, 0x40
@@ -376,7 +380,17 @@ pc_log_chip:
         je .n
         mov si, t_pd672x
 .n:
+        push bp
+        mov bp, ranuras
+        cmp byte [cs:bp+R_CB], 0
+        je .isa
+        call cb_log_nombre
+        pop bp
+        jmp .id
+.isa:
+        pop bp
         call log_s
+.id:
         mov si, t_ident
         call log_s
         mov al, [cs:info+I_IDENT]
@@ -437,6 +451,10 @@ pc_apaga:
         call pc_wr
         mov byte [cs:bp+R_VCC], 0
         mov byte [cs:bp+R_POT], 0
+        cmp byte [cs:bp+R_CB], 0
+        je .r
+        call cb_vcc                 ; y el registro del zócalo, sin Vcc
+.r:
         pop ax
         ret
 
@@ -667,6 +685,23 @@ pc_prepara:
         call pc_apaga
         mov ax, 100
         call espera_ms
+        ; un puente CardBus: la tensión la dice la tarjeta (sus patillas VS)
+        ; y la da el registro de control del zócalo; una CardBus de 32 bits
+        ; no se enciende
+        cmp byte [cs:bp+R_CB], 0
+        je .isa
+        call cb_tarjeta
+        jnc .cb16
+        mov byte [cs:bp+R_ESTADO], RE_NODISCO
+        mov byte [cs:bp+R_FALLO], FA_CARDBUS
+        call log_s
+        call log_nl
+        jmp .mal
+.cb16:
+        call cb_vcc                 ; -> AH = los bits de Vcc de 02h
+        or ah, 0x40
+        jmp .pot
+.isa:
         ; la tensión: 5 V; 3,3 V solo si se pide (/3V) y el chip es Cirrus
         mov byte [cs:bp+R_VCC], 50
         cmp byte [cs:info+I_TIPO], 0
@@ -686,15 +721,20 @@ pc_prepara:
 .v5:
         ; corriente (sin salidas), 300 ms para que se asiente; después las
         ; salidas con la tarjeta en reinicio; se suelta y a esperar «lista»
-        mov ax, PC_POWER | (0x50 << 8)
+        mov ah, 0x50
+.pot:
+        mov al, PC_POWER
         call pc_wr
+        mov [cs:bp+R_POT], ah
         mov ax, 300
         call espera_ms
         mov ax, PC_INTCTL           ; reinicio (bit 6 a 0), tarjeta de memoria
         call pc_wr
-        mov ax, PC_POWER | (0xD0 << 8)
+        mov ah, [cs:bp+R_POT]
+        or ah, 0x80
+        mov al, PC_POWER
         call pc_wr
-        mov byte [cs:bp+R_POT], 0xD0
+        mov [cs:bp+R_POT], ah
         mov ax, 20
         call espera_ms
         mov ax, PC_INTCTL | (0x40 << 8)
@@ -1575,6 +1615,8 @@ pc_lee_sbuf:
         pop di
         pop cx
         ret
+
+%include "pcic_cb.inc"
 
 ; ---- datos ----
 pb_puerto   dw 0

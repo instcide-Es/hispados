@@ -38,7 +38,7 @@ mformat -C -f 1440 -v PCMCIA486 -B "$B/bootpcm.bin" -i "$F" :: || fallo "mformat
 mcopy -i "$F" "$B/PCMBOOT.SYS" ::PCMBOOT.SYS
 mcopy -i "$F" "$B/KERNEL.SYS" ::KERNEL.SYS
 mcopy -i "$F" "$B/COMMAND.COM" ::COMMAND.COM
-for x in CONFIG.SYS AUTOEXEC.BAT LEEME.TXT; do
+for x in CONFIG.SYS AUTOEXEC.BAT LEEME.TXT PRUEBA.BAT; do
   dos "sistema/pcmcia/$x" "$T/$x"
   mcopy -i "$F" "$T/$x" "::$x"
 done

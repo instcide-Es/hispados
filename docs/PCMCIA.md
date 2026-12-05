@@ -15,6 +15,7 @@ Hispa-486 aunque la BIOS no sepa arrancar de la ranura (casi ninguna de la
 | `bootpcm.bin` (`boot/boot.asm` con `-DPCMBOOT`) | El sector de arranque de ese disquete: el de siempre, pero carga `PCMBOOT.SYS` en vez de `KERNEL.SYS`. |
 | `lib/pcic_red.inc` | Las tarjetas de **red** NE2000 (Accton EN2216...): puertos, IRQ, COR, MAC y nombre para HSPRED. Solo en HSPPCM. Ver «Tarjetas de red». |
 | `lib/pcic.inc`, `lib/pcic_def.inc` | Lo común: el controlador 82365, la tarjeta (encender, CIS, configurar) y el disco ATA. Lo usan `HSPPCM.SYS` y `PCMBOOT.SYS`; `pcic_def.inc` (los registros y las estructuras) también `PCMCIA.COM`. |
+| `lib/pcic_cbini.inc`, `lib/pcic_cb.inc`, `lib/pcic_cbio.inc` | Los **puentes CardBus** del PCI (TI PCI1xxx, O2Micro, Ricoh, ENE...): buscarlos y prepararlos (al arrancar), la corriente por el registro del zócalo (residente) y lo común con `PCMCIA.COM` (configuración PCI, registros en la memoria, nombres). Ver «Puentes CardBus». |
 | `tools/mkpcmcia.sh` | Los medios: el disquete (`build/pcmcia-disquete.img`) y la imagen de Hispa-486 para la CF (`build/hispa486-cf.img` y `.zip`). `make pcmcia-medios`. |
 | `sistema/pcmcia/` | `CONFIG.SYS`, `AUTOEXEC.BAT` y `LEEME.TXT` del disquete. |
 | `tests/pcmcia/pcic_sim.py`, `tests/run_pcmcia_tests.sh` | Las pruebas (abajo). |
@@ -58,6 +59,76 @@ en el mismo puerto, 80h y C0h). Si en 3E0h no hay nada se mira 3E2h-3E3h
 - **El aviso de «metida o sacada»**: el registro 05h con el bit 3 (sin IRQ:
   los bits 7-4 a 0). Sin él el chip no pone el bit 3 del registro 04h
   (cambios), que se borra al leerlo: `pc_mira` lo va acumulando por ranura.
+
+## Puentes CardBus (HP OmniBook 4100 y los portátiles Pentium II/III)
+
+Los portátiles de después de 1997 no llevan un 82365 en el bus ISA sino un
+**puente CardBus** en el PCI (clase 0607h; el OmniBook 4100, un **TI
+PCI1250**, 104C:AC16, con una función por ranura: 00:04.0 y 00:04.1). Para
+las tarjetas de **16 bits** (las CF de disco, la NE2000) llevan los mismos
+registros «ExCA» del 82365, así que todo lo de arriba vale igual; lo que
+hay que hacer antes (`cb_busca`, en `pc_busca`, por la BIOS PCI, INT 1Ah
+AX=B1xxh), en cada función:
+
+- **La orden PCI** (04h): E/S, memoria y bus master (como Linux). Sin la
+  E/S y la memoria, las ventanas de la tarjeta no contestan.
+- **El control del puente** (3Eh): las IRQ de las tarjetas de 16 bits **por
+  ISA** (bit 7) y sin el reinicio de CardBus (bit 6).
+- **TI** (104Ch): el modo de las IRQ (92h, bits 2-1) si es «solo PCI» (00),
+  a «ISA en serie» (10; si la BIOS puso otro, se deja: el OmniBook trae 11,
+  todo en serie, y el PIIX4 tiene la IRQ en serie activa, 64h = D0h); en
+  los PCI1250/1251/1450, el diagnóstico (93h) sin la IREQ ni los cambios
+  por PCI (bits 6 y 5; el OmniBook trae 61h); en los PCI1130/1131, el
+  control de la tarjeta (91h) sin los bits 5-3. Es lo que hace Linux
+  (`ti113x.h`) cuando no hay IRQ de PCI (el OmniBook no la tiene: 3Ch = FFh).
+- **Los ExCA en un puerto** (registro 44h, «16-bit legacy mode base», del
+  estándar: lo comparten las dos funciones; la ranura de la función 1 va
+  en el índice 40h): si la BIOS no lo puso (el OmniBook sí: 3E1h), 3E0h, o
+  3E2h si en 3E0h ya contesta otro. Así `pc_busca` encuentra cada ranura
+  como un 82365 (identificación 84h) y lo demás (CIS, ventanas, COR, ATA,
+  red, en caliente) es lo de siempre, también en modo V86. Un puente que no
+  deja el 44h: «sin ExCA por puertos», y no se usa.
+- **La BAR0** (los registros del zócalo, 4 KB; los ExCA también están en
+  +800h): la de la BIOS o, si no puso ninguna (el OmniBook), **4 KB por
+  encima de la memoria**: el final de la RAM por INT 15h E820h (E801h si
+  no), redondeado a 16 MB y 16 MB más (en el OmniBook, 160 MB: 0B000000h y
+  0B001000h; sin el bit 20, sin A20), lejos de las BAR de los demás (se
+  supone que ninguna pasa de 256 MB). Se comprueba que **contesta**:
+  escribiendo un registro ExCA por el puerto y leyéndolo por la memoria (si
+  la dirección fuera RAM, no lo seguiría); si no, se vuelve a dejar a 0 y
+  la ranura va sin registros del zócalo (5 V por el 02h de los ExCA). Por
+  debajo de 16 MB no se puede: ahí está la RAM. Se llega a ella con el modo
+  «irreal» (modo real) o con INT 15h AH=87h (modo V86: HSPEMM). El zócalo,
+  sin interrupciones (04h = 0: todo por sondeo, como siempre), los cambios
+  borrados y las páginas altas de las ventanas de memoria (ExCA 40h-44h,
+  solo en la memoria) a 0.
+
+**La corriente**, en cada tarjeta: el estado del zócalo (08h) dice qué es.
+**CardBus de 32 bits** (bit 5): no se enciende; «tarjeta CardBus de 32
+bits: la maneja Hispa-Pentium (en DOS no se usa)». **De 16 bits**: Vcc a
+**3,3 V** si la tarjeta lo admite (bit 11, sus patillas VS) y si no a **5 V**
+(bit 10); sin ninguno de los dos, se le pide al puente que las vuelva a
+mirar (registro 0Ch, bit 14: CVSTEST). La da el **control del zócalo** (10h:
+20h 5 V, 30h 3,3 V, Vpp nunca) y el 02h de los ExCA lleva lo mismo (bits
+4-3: 10h o 18h, más las salidas: D0h o D8h). `/3V` no cuenta aquí. Al
+apagar, los dos a 0.
+
+El registro (y `PCMCIA /INFORME`) lo dice así:
+
+    Puente CardBus 00:04.0 TI PCI1250 (104C:AC16): orden 0007h, control 03C0h->0380h, TI 92h=66h, 93h=61h->01h, ExCA por 03E0h+00h, BAR0 0B000000h (puesta).
+    PCMCIA: puente CardBus TI PCI1250 (104C:AC16) (id. 84h) en 03E0h, 2 ranuras.
+
+`PCMCIA /INFORME` añade, con HSPPCM o sin él, cada función 0607h del PCI:
+su espacio de configuración (256 octetos) y, si tiene BAR0, los registros
+del zócalo (0-1Fh) y los ExCA de la memoria (800h-83Fh, sin el 804h, que se
+borra al leerlo); y en cada ranura de un puente, la función, la BAR0 y el
+estado y el control del zócalo en ese momento.
+
+Escrito con el estándar PC Card (el puente CardBus) y el manual público del
+TI PCI1250; para ver qué hace cada puente, `yenta_socket.c`, `ti113x.h` e
+`i82092.c` de Linux (GPL-2.0), solo leídos. **El 82365 ISA del Armada sigue
+igual** (sin BIOS PCI o sin puentes, `cb_busca` no hace nada). Ocupa ~0,9 KB
+más residente (HSPPCM, PCMBOOT: 8 KB).
 
 ## La tarjeta
 
@@ -131,7 +202,7 @@ de 0:46Ch.
   red**: sin unidad, sin tocar la ranura de PCMBOOT (de ella copia lo que
   sabe PCMBOOT, para PCMCIA.COM) y con su INT 2Fh para HSPRED
   (`I_ORIGEN` = 2; PCMCIA.COM lo trata como PCMBOOT).
-- Ocupa unos **10,3 KB** (el código, también el de las tarjetas de red, las
+- Ocupa unos **11,1 KB** (el código, también el de las tarjetas de red, las
   dos ranuras con su CIS, un sector y 1,5 KB de registro; eran 7,3 KB antes
   de la red). Admite DEVICEHIGH.
 - `/IRQ:n`: la IRQ de la tarjeta de red (por omisión, la primera libre que
@@ -230,7 +301,7 @@ DOS:
 2. lee el sector 0 de la tarjeta en 0:7C00h; si no lleva la firma 55AAh, no
    arranca de ella;
 3. dice lo que ha visto y espera **2 s** (Esc: arrancar del disquete);
-4. se queda **arriba de la memoria convencional** (baja 0:413h 7 KB: el
+4. se queda **arriba de la memoria convencional** (baja 0:413h 8 KB: el
    código, la información y el registro) con su **INT 13h**: la tarjeta es
    el **disco 80h** y los discos de la BIOS van **un número más arriba** (el
    interno pasa a 81h; la BIOS sigue viéndolo como 80h); 0:475h cuenta uno
@@ -304,6 +375,21 @@ contestan los puertos 3E0h y 3E2h (registro 00h de las cuatro ranuras).
    `tests/cdaudio/hspcd_sim.py`): los programas de verdad en modo real en la
    máquina mínima de `tests/yukon_sim.py`, con la memoria superior sin
    memoria (lo que se lee ahí lo contestan las ventanas del PCIC simulado).
+   **CardBus**: un TI PCI1250 por PCI (las dos funciones con el espacio de
+   configuración que trae la BIOS del OmniBook, `PCI\00_04_0.BIN`; la BIOS
+   PCI, E820h/E801h e INT 15h AH=87h simuladas), sus registros del zócalo
+   y sus ExCA en la BAR0 y en el puerto del 44h, la corriente a la par por
+   el zócalo y el 02h, las patillas VS, las IRQ solo por ISA si el puente
+   las deja salir y la orden PCI para las ventanas. Prueba: detectarlo y
+   prepararlo (la BAR0 a 0B000000h y 0B001000h, 3Eh, 93h), una CF a 3,3 V
+   (leer la raíz, `AÑO.TXT` con la ñ, escribir y mtools lo lee), una solo de
+   5 V, quitarla en caliente (sin corriente), una CardBus de 32 bits (no se
+   enciende, lo dice; también PCMCIA), una BIOS que no deja nada (pone el
+   44h, la orden, 92h; la BAR0 lejos de otra BAR en 0B000000h; CVSTEST),
+   modo V86 (por INT 15h AH=87h), una BAR0 que no contesta, un puente sin
+   44h, la NE2000 con la IRQ 10 por ISA y HSPRED de verdad, PCMBOOT
+   arrancando de la CF del puente, y el informe de PCMCIA (el espacio de
+   configuración y los registros).
    El PCIC es un 82365SL (A o B), un CL-PD6722 o un CL-PD6710 (que repite la
    ranura); las tarjetas, una CF con el CIS de las de verdad (DEVICE,
    VERS_1, MANFID, FUNCID, FUNCE, CONFIG y las cuatro entradas: memoria, E/S
@@ -369,6 +455,11 @@ De punta a punta por la red (DHCP, PING, DESCARGAR, DNS): `tests/run_red_tests.s
 
 ### Lo que no demuestran
 
+Que el TI PCI1250 del OmniBook se porte como el modelo (¿el 02h de los
+ExCA a la par del zócalo?, ¿llega la IRQ en serie?, ¿la ventana del CIS en
+la memoria superior pasa del 440BX al puente?): el informe de
+`/root/FTP/HispaDOS/Pruebas/Pendientes/HP-OmniBook-4100/PCMCIA-1/`.
+
 Que el PCIC del Armada (¿PD6720, PD6722, PD6729?), su BIOS (¿deja el chip
 despierto?, ¿INT 15h AH=86h?) y la CF SMART se porten como los modelos.
 Para eso, el informe `PCMCIA.TXT` de la primera prueba en el equipo
@@ -389,20 +480,29 @@ que hay que mirar en él si falla:
 
 ## Para Hispa-Pentium
 
-- Los puentes **CardBus** de los portátiles Pentium II/III (TI PCI1xxx,
-  O2Micro OZ6xxx, Ricoh R5C4xx, ToPIC) llevan **los mismos registros ExCA**
-  del 82365 para las tarjetas de 16 bits, **en memoria**: BAR0 + 800h (y a
-  menudo, también por 3E0h si la BIOS lo deja así: el modo «legacy»). Lo de
-  `lib/pcic.inc` vale casi tal cual si `pc_rd`/`pc_wr` pasan a ser un
-  acceso por memoria (una función por puente) y las ventanas se programan
-  igual (más el registro de la página alta de la memoria, 40h + ventana, en
-  CardBus: la ventana puede ir encima de 16 MB y deja de pisar la memoria
-  superior). Ese sería el primer paso en Castel: `pcmcia.cas` con un
-  «acceso ExCA» por puerto o por memoria, y el CIS, la configuración y el
-  ATA de aquí.
-- Las tarjetas **CardBus** de 32 bits (red, USB 2.0, CF CardBus) son PCI de
-  verdad detrás del puente: hay que asignarles bus, memoria e IRQ (lo que
-  hace `yenta_socket` en Linux); es otro trabajo.
+- Lo de «Puentes CardBus» (arriba) es el primer paso también allí: la orden,
+  la BAR0, el 44h o mejor los ExCA **en la memoria** (BAR0 + 800h, con
+  modo protegido no hace falta el puerto), las IRQ y la corriente por el
+  zócalo. Lo de `lib/pcic.inc` vale casi tal cual si `pc_rd`/`pc_wr` pasan
+  a ser un acceso por memoria (una función por puente) y las ventanas de
+  memoria van encima de 16 MB con la página alta (ExCA 40h + ventana): dejan
+  de pisar la memoria superior. En Castel: `pcmcia.cas` con un «acceso
+  ExCA» por puerto o por memoria, y el CIS, la configuración y el ATA de
+  aquí.
+- Las tarjetas **CardBus de 32 bits** (la Wi-Fi, red, USB 2.0) son PCI de
+  verdad detrás del puente, y para que aparezcan hay que configurar el
+  puente como un puente PCI (lo que hace `yenta_socket` en Linux): los
+  números de bus (18h: primario, **secundario** y subordinado; el OmniBook
+  los trae a 0/0/0), las dos **ventanas de memoria** (1Ch-28h) y las dos
+  **de E/S** (2Ch-38h) del puente con sitio libre, la IRQ de PCI de la
+  función (por el PIIX4, 60h-63h, y la tabla $PIR de la BIOS; en TI, 92h y
+  MFUNC/GPIO3 para que INTA salga), dar corriente por el zócalo (3,3 V),
+  soltar el reinicio (3Eh, bit 6) y **recorrer el bus secundario** como
+  uno más: la tarjeta aparece como una función PCI (con su CIS en el
+  espacio de configuración, CISPTR 28h) a la que se le asignan sus BAR
+  dentro de las ventanas del puente. Luego, el controlador de la tarjeta
+  (Wi-Fi) es el mismo que si fuera PCI. Con el puente «en caliente»:
+  la interrupción de cambio del zócalo (04h, CDMASK) en vez del sondeo.
 - En Hispa-Pentium el disco de la tarjeta iría a la capa de discos (como
   las memorias USB, con «quitar con seguridad» y la interrupción de cambio
   del puente en vez del sondeo). PCMBOOT no haría falta si el cargador de
