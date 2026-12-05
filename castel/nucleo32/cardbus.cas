@@ -16,23 +16,39 @@
 ;      256 (2Ch/30h), si la BIOS no las puso; la segunda de cada, cerrada
 ;      (la base por encima del límite);
 ;   4. el control del puente (3Eh): las interrupciones por PCI (bit 7 a 0),
-;      sin «prefetch» en las ventanas y con el reinicio de la tarjeta (bit
-;      6) puesto hasta que tenga corriente;
+;      sin «prefetch» en las ventanas, sin «ISA» ni «VGA» (bits 2 y 3: con
+;      el de ISA el puente no pasaría los puertos x100h-x3FFh de su
+;      ventana); el reinicio de la tarjeta (bit 6) lo pone enciende() antes
+;      de dar corriente a una CardBus; y los puertos de antes del modo de 16
+;      bits (44h), a 0;
 ;   5. (O2Micro) sin lectura adelantada ni escritura en ráfaga (94h y D4h,
 ;      bits 1 y 3): en los OZ6933 y los de antes dan problemas con algunas
 ;      tarjetas y chipsets (lo que dice O2Micro y hace Linux);
 ;   6. el zócalo (los registros de la BAR0: 00h sucesos, 04h máscara, 08h
-;      estado, 0Ch forzar, 10h control): sin interrupciones (todo se mira);
-;      si hay tarjeta (CD1 y CD2 a 0) y es CardBus (bit 5), corriente a lo
-;      que diga (3,3 V, bit 11; 5 V, bit 10; si no dice nada, que lo vuelva
-;      a mirar: CVSTEST), se espera al ciclo de corriente (bit 3), se suelta
-;      el reinicio y, al rato, se recorre su bus: cada función de la
-;      tarjeta recibe sus zonas (dentro de las ventanas), la orden, la línea
-;      de su IRQ (la del puente) y el tamaño de la línea de caché.
+;      estado, 0Ch forzar, 10h control): sin interrupciones (todo se mira),
+;      tampoco las de cambio de tarjeta del modo de 16 bits (ExCA 05h a 0);
+;      si lo que dice el zócalo no cuadra (sin tensión, a medio meter, las
+;      dos clases a la vez), que lo vuelva a mirar (CVSTEST) y se espera;
+;      si hay tarjeta (CD1 y CD2 a 0) y es CardBus (bit 5) de 3,3 V (bit
+;      11), corriente: Vcc a 3,3 V y Vpp igual que Vcc (lo que manda la
+;      norma PC Card al encender, y hace Linux); se espera al ciclo de
+;      corriente (bit 3), se suelta el reinicio y, al rato, se recorre su
+;      bus: cada función de la tarjeta recibe sus zonas (dentro de las
+;      ventanas), la orden, la línea de su IRQ (la del puente) y el tamaño
+;      de la línea de caché.
+;  LA CORRIENTE, CON CUIDADO (que no se estropee una tarjeta): nunca 12 V;
+;  nunca 5 V a una CardBus (todas son de 3,3 V: una «CardBus de 5 V» es un
+;  zócalo que ha mirado mal, y no se enciende); si la corriente no queda
+;  bien (sin ciclo, o «Vcc mal»), si la tarjeta se saca a medias o si no
+;  contesta en su bus, fuera la corriente y el reinicio puesto.
 ;  Las tarjetas de 16 bits (las PC Card de antes: una CF con su adaptador,
 ;  la NE2000) se reconocen y se dicen, pero no se encienden: en
 ;  Hispa-Pentium aún no se llevan (en Hispa-DOS, sí: HSPPCM).
 ;  Sin «en caliente»: lo que esté puesto al arrancar.
+;  El bus de un zócalo solo se recorre (pci.cas: pci_busca) cuando aquí se
+;  ha encendido en él una tarjeta CardBus (pci_tarjeta_en_bus), y solo su
+;  aparato 0: a un zócalo vacío, apagado o con una tarjeta de 16 bits no se
+;  le manda ni un ciclo de configuración (lo mismo que hace Linux).
 ;  Escrito con la norma PC Card (el puente CardBus, «Yenta») y lo que se
 ;  sabe de cada puente por el controlador libre de Linux (yenta_socket,
 ;  o2micro.h: GPL-2.0), estudiado, no copiado. Lo mismo hace HSPPCM en
@@ -63,6 +79,10 @@ módulo Cardbus
     constante E_VCC_MAL = 0x200
     constante E_5V = 0x400
     constante E_3V = 0x800
+    constante E_XV = 0x1000                     ; (tensiones que aún no existen)
+    constante E_YV = 0x2000
+    ; el control: Vpp (bits 0-2: 1, 12 V; 2, 5 V; 3, 3,3 V) y Vcc (bits 4-6: 2, 5 V; 3, 3,3 V)
+    constante CORRIENTE_3V = 0x33               ; Vcc 3,3 V y Vpp 3,3 V
 
     público tipo Zócalo = estructura
         pci: nat32                              ; la función del puente
@@ -73,7 +93,10 @@ módulo Cardbus
         puertos, puertos_fin: nat32             ; la de puertos
         estado: nat32                           ; el estado del zócalo al mirarlo
         voltios: nat32                          ; 33 o 50 (0: sin corriente)
-        qué: nat32                              ; 0 vacío, 1 CardBus, 2 de 16 bits, 3 no se sabe, 4 CardBus que no contesta
+        qué: nat32                              ; 0 vacío, 1 CardBus, 2 de 16 bits, 3 no se sabe, 4 CardBus que no contesta,
+                                                ; 5 los registros del zócalo no contestan, 6 CardBus que no es de 3,3 V,
+                                                ; 7 la corriente no queda bien
+        control: nat32                          ; el control del zócalo (la corriente) como queda
         funciones: nat32                        ; las de la tarjeta que se han montado
         tarjeta: nat32                          ; su identificador (fabricante y aparato)
         clase: nat32
@@ -150,8 +173,9 @@ módulo Cardbus
     ; de sus ventanas: cada registro base se mide (con la función apagada) y
     ; se pone en lo siguiente libre de su ventana, alineado a lo que mide
     función monta_función(z: nat32, f: nat32): bool
-        variable a, k, v, t, m, sig_mem, sig_io, irq: nat32
+        variable a, k, v, t, m, sig_mem, sig_io, irq, orden: nat32
         a := (zócalos[z].bus << 16) ob (f << 8)
+        orden := 0x04                           ; bus master; puertos y memoria, si se le dan
         pci_escribir16(a, PCI_ORDEN, 0)
         sig_mem := zócalos[z].mem
         sig_io := zócalos[z].puertos
@@ -166,6 +190,7 @@ módulo Cardbus
                     si t <> 0 y sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
                         pci_escribir(a, PCI_BAR0 + k * 4, v)
                         sig_io := v + t
+                        orden := orden ob 0x01
                     sino
                         pci_escribir(a, PCI_BAR0 + k * 4, 0)
                     fin
@@ -176,6 +201,7 @@ módulo Cardbus
                         pci_escribir(a, PCI_BAR0 + k * 4, v)
                         si zócalos[z].zona = 0 entonces zócalos[z].zona := v fin
                         sig_mem := v + t
+                        orden := orden ob 0x02
                     sino
                         pci_escribir(a, PCI_BAR0 + k * 4, 0)
                         apunta2("cardbus: la zona %u de la tarjeta (%u octetos) no cabe en la ventana\n", k, t)
@@ -195,31 +221,51 @@ módulo Cardbus
         pci_escribir8(a, PCI_IRQ, irq)
         pci_escribir8(a, 0x0C, 8)               ; la línea de caché: 32 octetos
         pci_escribir8(a, 0x0D, 0x40)            ; el tiempo en el bus
-        pci_escribir16(a, PCI_ORDEN, 0x07)      ; puertos, memoria y bus master
+        pci_escribir16(a, PCI_ORDEN, orden)     ; bus master, y los puertos y la memoria que tenga
         devolver cierto
+    fin
+
+    ; lo que dice el zócalo z; si no cuadra (sin tensión dicha, a medio
+    ; meter, «no es una tarjeta», «Vcc mal» o las dos clases a la vez), se le
+    ; manda mirarlo otra vez (CVSTEST) y se espera (hasta un segundo) a que
+    ; diga una tensión. Un zócalo vacío del todo (CD1 y CD2 a 1) no se toca.
+    función interroga(z: nat32): nat32
+        variable e, i: nat32
+        e := lee(z, Z_ESTADO)
+        si e = 0xFFFFFFFF o e yb E_CD = E_CD entonces devolver e fin
+        si e yb (E_5V ob E_3V ob E_XV ob E_YV) <> 0 y e yb (E_CD ob E_NO_TARJETA ob E_VCC_MAL) = 0 y e yb (E_16 ob E_CB) <> (E_16 ob E_CB) entonces devolver e fin
+        pon(z, Z_FORZAR, 0x4000)
+        i := 0
+        mientras i < 30 hacer
+            espera_ms(20)
+            e := lee(z, Z_ESTADO)
+            i := i + 1
+            si e = 0xFFFFFFFF o e yb (E_5V ob E_3V ob E_XV ob E_YV) <> 0 entonces romper fin
+        fin
+        devolver e
+    fin
+
+    ; la corriente del zócalo z, fuera; y la tarjeta, en reinicio
+    función apaga(z: nat32)
+        pci_escribir16(zócalos[z].pci, 0x3E, pci_leer16(zócalos[z].pci, 0x3E) ob 0x40)
+        pon(z, Z_CONTROL, 0)
+        zócalos[z].voltios := 0
+        pci_tarjeta_en_bus(zócalos[z].bus, falso)
     fin
 
     ; enciende la tarjeta CardBus del zócalo z y recorre su bus
     función enciende(z: nat32)
-        variable e, v, i, f, a, id, ctl: nat32
+        variable e, i, f, a, id, ctl: nat32
         e := zócalos[z].estado
-        ; ¿qué tensión? Si no lo dice, que lo vuelva a mirar
-        si e yb (E_3V ob E_5V) = 0 entonces
-            pon(z, Z_FORZAR, 0x4000)
-            espera_ms(100)
-            e := lee(z, Z_ESTADO)
-            zócalos[z].estado := e
-        fin
-        si e yb E_3V <> 0 entonces
-            v := 0x30
-            zócalos[z].voltios := 33
-        sino si e yb E_5V <> 0 entonces
-            v := 0x20
-            zócalos[z].voltios := 50
-        sino
-            zócalos[z].qué := 3
+        ; solo a 3,3 V: no hay CardBus de 5 V (si el zócalo dice eso, ha
+        ; mirado mal y darle 5 V podría estropearla), y las de X,X y Y,Y V
+        ; no se llevan
+        si e yb E_3V = 0 entonces
+            zócalos[z].qué := 6
+            si lee(z, Z_CONTROL) yb 0x77 <> 0 entonces apaga(z) fin
             devolver
         fin
+        zócalos[z].voltios := 33
         ; con el reinicio puesto; si la BIOS le había dado corriente, fuera
         ; primero (y que se descargue), como manda la norma PC Card
         ctl := pci_leer16(zócalos[z].pci, 0x3E)
@@ -228,8 +274,8 @@ módulo Cardbus
             pon(z, Z_CONTROL, 0)
             espera_ms(100)
         fin
-        ; la corriente (Vpp, nada)
-        pon(z, Z_CONTROL, v)
+        ; la corriente: Vcc a 3,3 V, y Vpp igual que Vcc (nunca 12 V)
+        pon(z, Z_CONTROL, CORRIENTE_3V)
         i := 0
         mientras lee(z, Z_ESTADO) yb E_CICLO = 0 y i < 50 hacer
             espera_ms(10)
@@ -237,12 +283,12 @@ módulo Cardbus
         fin
         espera_ms(100)                          ; (que la tensión se asiente)
         e := lee(z, Z_ESTADO)
-        si e yb E_CICLO = 0 o e yb E_VCC_MAL <> 0 entonces
-            ; sin corriente buena no se suelta el reinicio ni se mira su bus
-            apunta2("cardbus: zócalo %u: la corriente no se pone (estado del zócalo %08Xh): la tarjeta, apagada\n", z, e)
-            pon(z, Z_CONTROL, 0)
-            zócalos[z].qué := 3
-            zócalos[z].voltios := 0
+        si e = 0xFFFFFFFF o e yb E_CICLO = 0 o e yb E_VCC_MAL <> 0 o e yb E_CD <> 0 entonces
+            ; sin corriente buena (o con la tarjeta ya a medio sacar) no se
+            ; suelta el reinicio ni se mira su bus
+            apunta2("cardbus: zócalo %u: la corriente no queda bien (estado del zócalo %08Xh): la tarjeta, apagada\n", z, e)
+            apaga(z)
+            zócalos[z].qué := 7
             devolver
         fin
         ; el reinicio, fuera; y tiempo para que la tarjeta despierte
@@ -259,13 +305,15 @@ módulo Cardbus
         fin
         si id = 0xFFFFFFFF o id = 0 entonces
             ; no contesta: otra vez en reinicio y sin corriente
-            pci_escribir16(zócalos[z].pci, 0x3E, ctl ob 0x40)
-            pon(z, Z_CONTROL, 0)
+            apaga(z)
+            zócalos[z].voltios := 33            ; (a lo que se probó: para decirlo)
             zócalos[z].qué := 4
             devolver
         fin
         zócalos[z].tarjeta := id
         zócalos[z].clase := pci_leer(a, PCI_CLASE) >> 8
+        ; (desde ahora, pci_busca la ve: su bus ya se puede recorrer)
+        pci_tarjeta_en_bus(zócalos[z].bus, cierto)
         para f desde 0 hasta 7 hacer
             a := (zócalos[z].bus << 16) ob (f << 8)
             id := pci_leer(a, 0)
@@ -296,6 +344,7 @@ módulo Cardbus
     ; prepara la función a de un puente CardBus (los pasos 1 a 5)
     función prepara_puente(z: nat32, a: nat32, ref siguiente_bus: nat32): bool
         variable v, b, prim, sec, sub, m, p: nat32
+        variable x: puntero a byte
         zócalos[z].pci := a
         zócalos[z].puesto := 0
         zócalos[z].bios_buses := pci_leer(a, 0x18)
@@ -335,8 +384,9 @@ módulo Cardbus
         m := pci_leer(a, 0x1C) yb 0xFFFFF000
         v := pci_leer(a, 0x20) ob 0xFFF
         ; (la de la BIOS, si la hay, vale si mide 1 MB o más y está por
-        ; encima de los 256 MB, lejos de la RAM, y no la tiene otro zócalo)
-        si m = 0 o v <= m o v - m + 1 < 0x100000 o m < 0x10000000 o ventana_usada(z, m, v + 1) entonces
+        ; encima de los 256 MB y de toda la RAM (el TravelMate tiene 272 MB),
+        ; y no la tiene otro zócalo)
+        si m = 0 o v <= m o v - m + 1 < 0x100000 o m < 0x10000000 o m < pci_techo_ram() o ventana_usada(z, m, v + 1) entonces
             m := pci_hueco(VENTANA_MEM)
             si m = 0 entonces
                 apunta0("cardbus: no hay hueco en la memoria para la ventana del puente\n")
@@ -374,17 +424,32 @@ módulo Cardbus
         fin
         ; 4. el control del puente: interrupciones por PCI, sin prefetch, con
         ; el reinicio de la tarjeta; y ya, la orden PCI (con todo puesto)
+        ; (y sin «ISA» ni «VGA», bits 2 y 3; los puertos de antes del modo
+        ; de 16 bits, 44h, a 0: que el puente no conteste en 3E0h). El
+        ; reinicio de la tarjeta (CRST, bit 6) se deja como esté: lo pone
+        ; enciende() antes de dar corriente a una CardBus; a una de 16 bits
+        ; (la CF con su adaptador) no se le toca
         v := pci_leer16(a, 0x3E)
-        pci_escribir16(a, 0x3E, (v yb nob (0x80 ob 0x300)) ob 0x40)
+        pci_escribir16(a, 0x3E, v yb nob (0x80 ob 0x300 ob 0x0C))
+        pci_escribir(a, 0x44, 0)
         pci_escribir16(a, PCI_ORDEN, pci_leer16(a, PCI_ORDEN) ob 0x07)
         ; 5. O2Micro: sin lectura adelantada ni escritura en ráfaga
         si (pci_leer(a, 0) yb 0xFFFF) = 0x1217 y ((a >> 8) yb 7) = 0 entonces
-            pci_escribir8(a, 0x94, pci_leer8(a, 0x94) yb nob 0x0A)
-            pci_escribir8(a, 0xD4, pci_leer8(a, 0xD4) yb nob 0x0A)
+            ; (de un octeto de verdad: los de al lado no se reescriben)
+            pci_escribir_octeto(a, 0x94, pci_leer8(a, 0x94) yb nob 0x0A)
+            pci_escribir_octeto(a, 0xD4, pci_leer8(a, 0xD4) yb nob 0x0A)
         fin
-        ; el zócalo: sin interrupciones, los sucesos borrados
+        ; el zócalo: sin interrupciones, los sucesos borrados; y tampoco las
+        ; del modo de 16 bits (los registros ExCA, desde 800h: el 05h, los
+        ; avisos de cambio de la tarjeta, a 0; y el 04h, que se borra al
+        ; leerlo): la IRQ del puente la comparte con el sonido
         pon(z, Z_MÁSCARA, 0)
         pon(z, Z_SUCESOS, 0x0F)
+        si lee(z, Z_ESTADO) <> 0xFFFFFFFF entonces
+            x := puntero(zócalos[z].reg + 0x800)
+            x[5] := 0
+            v := x[4]
+        fin
         devolver cierto
     fin
 
@@ -392,8 +457,22 @@ módulo Cardbus
     ; bits que haya (y lo dice en el registro)
     público función prepara()
         variable a, z, siguiente, e: nat32
+        variable t: puntero a byte
         si buscar(línea_del_cargador(), "sincardbus") <> nulo entonces devolver fin
-        si buscar(línea_del_cargador(), "cardbusprueba") <> nulo y no sim_cb entonces sim_prepara(reservar_marco(), reservar_marco()) fin
+        t := buscar(línea_del_cargador(), "cardbusprueba")
+        si t <> nulo y no sim_cb entonces
+            ; (las pruebas) «cardbusprueba=16», una tarjeta de 16 bits; «=5v»,
+            ; una CardBus que dice 5 V; «=mala», la corriente no queda bien;
+            ; «=muda», la tarjeta no contesta en su bus
+            e := 0
+            si t[13] = 0x3D entonces
+                si t[14] = 0x31 entonces e := 1 fin
+                si t[14] = 0x35 entonces e := 2 fin
+                si t[14] = 0x6D y t[15] = 0x61 entonces e := 3 fin
+                si t[14] = 0x6D y t[15] = 0x75 entonces e := 4 fin
+            fin
+            sim_prepara(reservar_marco(), reservar_marco(), e)
+        fin
         si pci_busca(0x060700, 0xFFFF00, NO_HAY_PCI) = NO_HAY_PCI entonces devolver fin
         siguiente := pci_último_bus() + 1
         a := pci_busca(0x060700, 0xFFFF00, NO_HAY_PCI)
@@ -402,11 +481,17 @@ módulo Cardbus
             llenar(puntero(nat32(dirección(zócalos[z]))), tamaño(Zócalo), 0)
             si prepara_puente(z, a, siguiente) entonces
                 cuántos := cuántos + 1
-                e := lee(z, Z_ESTADO)
+                e := interroga(z)
                 zócalos[z].estado := e
-                si e yb E_CD <> 0 o e yb E_NO_TARJETA <> 0 entonces
+                si e = 0xFFFFFFFF entonces
+                    zócalos[z].qué := 5
+                sino si e yb E_CD = E_CD entonces
+                    ; vacío: sin corriente
                     zócalos[z].qué := 0
                     pon(z, Z_CONTROL, 0)
+                sino si e yb E_CD <> 0 o e yb E_NO_TARJETA <> 0 o e yb (E_16 ob E_CB) = (E_16 ob E_CB) entonces
+                    ; a medio meter, o no se sabe qué es: no se enciende
+                    zócalos[z].qué := 3
                 sino si e yb E_CB <> 0 entonces
                     zócalos[z].qué := 1
                     enciende(z)
@@ -415,7 +500,10 @@ módulo Cardbus
                 sino
                     zócalos[z].qué := 3
                 fin
-                pon(z, Z_SUCESOS, 0x0F)
+                si e <> 0xFFFFFFFF entonces
+                    pon(z, Z_SUCESOS, 0x0F)
+                    zócalos[z].control := lee(z, Z_CONTROL)
+                fin
             fin
             a := pci_busca(0x060700, 0xFFFF00, a)
         fin
@@ -469,7 +557,7 @@ módulo Cardbus
             d[2] := zócalos[z - 1].bios_mem
             d[3] := zócalos[z - 1].bios_ctl
             apunta(" (puesto aquí %Xh; la BIOS: buses %08Xh, memoria %08Xh, 3Ch %08Xh)", d)
-            apunta1("; estado del zócalo %08Xh: ", zócalos[z - 1].estado)
+            apunta2("; estado del zócalo %08Xh, control (la corriente) %02Xh: ", zócalos[z - 1].estado, zócalos[z - 1].control yb 0xFF)
             según zócalos[z - 1].qué
                 caso 0: apunta0("vacío")
                 caso 1:
@@ -487,7 +575,10 @@ módulo Cardbus
                     d[0] := zócalos[z - 1].voltios div 10
                     d[1] := zócalos[z - 1].voltios mod 10
                     apunta("tarjeta CardBus a %u,%u V que no contesta en su bus", d)
-                si no: apunta0("hay algo, pero no se sabe qué (ni CardBus ni de 16 bits, o sin tensión que valga): no se enciende")
+                caso 5: apunta0("los registros del zócalo no contestan: no se toca")
+                caso 6: apunta0("tarjeta CardBus que no dice ser de 3,3 V: no se enciende (5 V podrían estropearla)")
+                caso 7: apunta0("tarjeta CardBus: la corriente no queda bien; apagada")
+                si no: apunta0("hay algo, pero no se sabe qué (ni CardBus ni de 16 bits, a medio meter o sin tensión que valga): no se enciende")
             fin
             apunta0("\n")
         fin

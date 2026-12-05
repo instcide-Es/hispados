@@ -364,6 +364,9 @@ módulo Dispositivos
                 caso 1: formatear(uno.detalle, 80, "bus %u: tarjeta CardBus %04X:%04X", dd)
                 caso 2: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: aún no se lleva")
                 caso 4: formatear(uno.detalle, 80, "bus %u: la tarjeta CardBus no contesta", dd)
+                caso 5: Textos32.copiar(uno.detalle, "los registros del zócalo no contestan")
+                caso 6: Textos32.copiar(uno.detalle, "tarjeta CardBus que no es de 3,3 V: no se enciende")
+                caso 7: Textos32.copiar(uno.detalle, "tarjeta CardBus: la corriente no queda bien")
                 si no: Textos32.copiar(uno.detalle, "hay algo que no se sabe qué es")
             fin
             devolver
