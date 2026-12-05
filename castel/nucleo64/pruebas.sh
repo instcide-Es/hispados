@@ -1228,6 +1228,20 @@ if python3 -I "$I2/comossdt.py" "$I2/asus-gl553vd/DSDT.BIN" "$T/asusd"; then
   # shellcheck disable=SC2086
   mb1 "apagar sinpruebas" "$T/e6a.txt" 256 -machine q35 $AT; c=$?
   S=$T/e6a.txt
+  # (QEMU 10.2 con SeaBIOS 1.17: con las de QEMU pasan de su tope para las
+  # tablas de ACPI, no publica la RSDP y el núcleo sigue sin ACPI; entonces,
+  # sin SSDT3 (PegSsdt) ni SSDT5 (CpuSsdt), que no tienen nada de I2C)
+  ASUS_MENOS=""
+  if hay $S "no se encuentra la RSDP"; then
+    AT=""
+    for f in "$T"/asusd*.aml "$I2"/asus-gl553vd/SSDT*.BIN; do
+      case $f in */SSDT3.BIN|*/SSDT5.BIN) continue ;; esac
+      AT="$AT -acpitable file=$f"
+    done
+    # shellcheck disable=SC2086
+    mb1 "apagar sinpruebas" "$T/e6a.txt" 256 -machine q35 $AT; c=$?
+    ASUS_MENOS=" (sin SSDT3 ni SSDT5: el tope de SeaBIOS para las tablas)"
+  fi
   if [ $c = 85 ] && hay $S "^I2C-HID: en las tablas de ACPI (buscado sin AML, en 16 tablas: [0-9]* dispositivos): 2 dispositivos HID sobre I2C (PNP0C50)$" \
      && hay $S "^  ._SB.PCI0.I2C0.TPD0: XXXX0000 (_CID PNP0C50), _STA: lo decide un método$" \
      && hay $S "^    I2cSerialBus 20h a 400 kHz por ._SB.PCI0.I2C0, de su plantilla SBFB (su _CRS no es fijo); la controladora: ._SB.PCI0.I2C0, _ADR 00150000h: 00:15.0$" \
@@ -1235,7 +1249,7 @@ if python3 -I "$I2/comossdt.py" "$I2/asus-gl553vd/DSDT.BIN" "$T/asusd"; then
      && hay $S "^    según el BIOS, su _INI lo hace: SYNA2393 (descriptor en 0020h); 06CB2846 (descriptor en 0020h); ELAN1200 (15h a 400 kHz, descriptor en 0001h); FTE1200 (15h a 400 kHz, descriptor en 0001h)$" \
      && hay $S "^  ._SB.PCI0.I2C1.TPL1: XXXX0000 (_CID PNP0C50)" && hay $S "^    según el BIOS, su _INI lo hace: ATML3432 (4Ch a 400 kHz, descriptor en 0000h); " \
      && hay $S "^i2c-hid: ACPI dice 2 dispositivos HID sobre I2C, pero no hay controladora I2C en marcha$" && ! hay $S "trozos sin entender" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
-    ok "etapa 6, I2C-HID con las tablas de verdad del ASUS GL553VD (sin AML, nada sin entender): TPD0 en I2C0 (00:15.0), su plantilla (20h, 400 kHz) y lo que su _INI hace según el BIOS: el ELAN1200 en 15h con el descriptor en 0001h (y SYNA2393, 06CB2846, FTE1200); TPL1 (la pantalla táctil) en I2C1"
+    ok "etapa 6, I2C-HID con las tablas de verdad del ASUS GL553VD$ASUS_MENOS (sin AML, nada sin entender): TPD0 en I2C0 (00:15.0), su plantilla (20h, 400 kHz) y lo que su _INI hace según el BIOS: el ELAN1200 en 15h con el descriptor en 0001h (y SYNA2393, 06CB2846, FTE1200); TPL1 (la pantalla táctil) en I2C1"
   else ko "etapa 6, I2C-HID con las tablas del ASUS no sale (código $c): $(serie $S | grep -E '^I2C|^  ._SB|^    |^i2c|MAL|parado' | cut -c1-160 | paste -sd '|')"; fi
 else ko "etapa 6, I2C-HID: comossdt.py no parte la DSDT del ASUS"; fi
 # «sini2c»: ni se busca nada de I2C (las pruebas de los descriptores, sí)
