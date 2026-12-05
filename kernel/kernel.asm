@@ -262,7 +262,7 @@ ISO_DL          equ 13              ; extensión, tamaño, unidad, último uso
 %assign HOFF HOFF + %2
 %endmacro
 HMA_SIG         equ 0x21534F44      ; primeros octetos de la HMA con el DOS dentro
-INIT_ORG        equ 0xF0A0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
+INIT_ORG        equ 0xF0B0          ; .init, al arrancar (ver «Reparto de KSEG al arrancar»)
         section .low
 start:
         jmp short .go
@@ -13210,15 +13210,11 @@ fn_create:
         mov cl, [F_CL]
         call create_file
         jc ret_err
-        call jft_alloc
-        jc .noh
+        call jft_alloc              ; (K7) el handle (ya se ha visto que lo hay)
         call sft_index
         call jft_set
         mov [F_AX], bx
         ret
-.noh:
-        mov byte [di+SFT_REF], 0
-        jmp ret_err
 
 ; ---- 41h: borrar fichero ----
 fn_41:
@@ -13841,15 +13837,11 @@ fn_5a:
         je .try
         jmp ret_err
 .ok:
-        call jft_alloc
-        jc .noh
+        call jft_alloc              ; (K7) el handle (ya se ha visto que lo hay)
         call sft_index
         call jft_set
         mov [F_AX], bx
         ret
-.noh:
-        mov byte [di+SFT_REF], 0
-        jmp ret_err
 
 ; ---- memoria ----
 fn_48:
@@ -16860,6 +16852,8 @@ low_end:
 ;   dreq_zero: 160 octetos menos) e INIT_ORG otra vez en F0A0h:
 ;   IMG_END = F020h, .init = 0F38h
 ;   MARGEN_IMG  = 64 octetos, MARGEN_INIT = 40 octetos
+;   05/12/2026 (K7 de la auditoría: SFT y handle antes de vaciar; +1 octeto
+;   neto quitando los .noh que ya no saltan): INIT_ORG en F0B0h
 ; Si una de las dos comprobaciones falla, se puede mover INIT_ORG (en
 ; múltiplos de 16) mientras la otra tenga sitio; si no lo tiene ninguna, hay
 ; que adelgazar el núcleo de verdad.
