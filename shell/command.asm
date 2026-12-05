@@ -6015,6 +6015,8 @@ do_concat:
         je .newdst
         ; sin destino: abrir la primera parte y añadir al final
         ; ((S5) su nombre de verdad, para saltar las partes que sean ella)
+        push ds                     ; (ES:DI, el destino de 60h; tras DeepSeek)
+        pop es
         mov si, c_spath
         mov di, c_tfirst
         mov byte [di], 0
@@ -6066,6 +6068,8 @@ do_concat:
 
 ; (S5) ¿c_spath es el mismo archivo que la primera parte (c_tfirst)? -> ZF
 es_la_primera:
+        push ds                     ; (ES:DI, el destino de 60h)
+        pop es
         mov si, c_spath
         mov di, c_tpart
         mov ah, 0x60
@@ -6907,18 +6911,28 @@ env_init:
 .heredado:
         ; (auditoría 05/12/2026, S2; el V3-2 de Hispa-8086) sin memoria para
         ; el entorno nuevo se sigue con el heredado: lo que mide es lo que dice
-        ; su MCB, no lo de /E (antes SET escribía más allá y rompía los MCB)
-        mov ax, [0x2C]
-        dec ax
-        mov es, ax
+        ; su MCB, no lo de /E (antes SET escribía más allá y rompía los MCB).
+        ; Tras DeepSeek: sin entorno (PSP:2Ch = 0) o si delante no hay un MCB
+        ; («M» o «Z»), 0 (SET dirá que no hay sitio); si no, lo que mide de
+        ; verdad (aunque sea más que /E), con el tope de /E (7FFh párrafos)
+        xor ax, ax
+        mov bx, [0x2C]
+        test bx, bx
+        jz .h2
+        dec bx
+        mov es, bx
+        cmp byte [es:0], 'M'
+        je .h0
+        cmp byte [es:0], 'Z'
+        jne .h2
+.h0:
         mov ax, [es:3]
-        cmp ax, 0x0800              ; (32 K como mucho, como /E)
+        cmp ax, 0x07FF
         jbe .h1
         mov ax, 0x07FF
 .h1:
         shl ax, 4
-        cmp ax, [env_size]
-        jae .r
+.h2:
         mov [env_size], ax
         jmp .r
 
