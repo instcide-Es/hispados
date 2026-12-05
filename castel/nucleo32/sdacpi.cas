@@ -335,7 +335,14 @@ módulo Sdacpi
         si buscar(línea_del_cargador(), "sindisco") <> nulo entonces devolver T_NADA fin
         si no es_tableta_lpss() entonces devolver T_NADA fin
         u := de_lo_aprendido()
-        si del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT") entonces
+        ; (INFORME-TODO, SONIDO-BT) lo aprendido antes de la 0.8.19 no trae ni
+        ; \ACPIDISP.TXT (todo lo de ACPI, para el informe) ni \LPE.TXT (el
+        ; sonido): se aprende otra vez, una vez (ACPI.BIN escribe los dos
+        ; siempre, aunque el equipo no lleve LPE). Con «sinreaprender», no
+        si (del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT")) y no del_equipo(u, "\\ACPIDISP.TXT") y escribible(u) y buscar(línea_del_cargador(), "sinreaprender") = nulo entonces
+            tableta := T_APRENDER
+            apunta1("acpi: tableta Bay Trail/Cherry Trail: lo aprendido en %c: es de antes de la 0.8.19 (falta \\ACPIDISP.TXT: todo lo de ACPI para el informe de los dispositivos, y el sonido): el servicio de ACPI lo aprende otra vez en este arranque y se para\n", unidades[u].letra)
+        sino si del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT") entonces
             tableta := T_APRENDIDO
             añade_a_la_línea(" sinacpi")
             apunta1("acpi: tableta Bay Trail/Cherry Trail (LPSS en modo ACPI) con lo aprendido en %c: (\\SDHCI.TXT, \\I2C.TXT, \\UART.TXT): sin el servicio de ACPI, como «sinacpi» («conacpi» para usarlo)\n", unidades[u].letra)

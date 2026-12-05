@@ -24,6 +24,7 @@
  * y del icono de la bandeja (ventana.c).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sonido.h"
+#include "lpe.h"		/* (SONIDO-BT) el LPE de las tabletas Bay Trail */
 
 struct estado_sonido estado;
 int estado_cambiado;
@@ -349,7 +350,9 @@ static int servicio(int arranque)
 	estado.version = 1;
 	estado.pci = 0xFFFFFFFF;
 	estado.dma_isa = 0xFFFFFFFF;
-	if (!hda_buscar(&tarjeta) && !ac97_buscar(&tarjeta) && !sb16_buscar(&tarjeta)) {
+	/* ((SONIDO-BT) y, lo último, el LPE de Intel de las tabletas Bay Trail con
+	 * su códec por I2C: si está y no va, deja dicho por qué en el estado) */
+	if (!hda_buscar(&tarjeta) && !ac97_buscar(&tarjeta) && !sb16_buscar(&tarjeta) && !lpe_buscar(&tarjeta)) {
 		h_apunta("no hay tarjeta de sonido que se sepa llevar");
 		estado.tarjeta = TARJETA_NINGUNA;
 		sc(SC_INTERCAMBIO, (u32)&estado, (u32)&para, 0);
@@ -430,7 +433,7 @@ static int servicio(int arranque)
 }
 
 /* ---- la orden SONIDO ---- */
-static const char *const nombres_tarjeta[] = {"ninguna", "Sound Blaster", "Sound Blaster 16", "AC'97", "HD Audio"};
+static const char *const nombres_tarjeta[] = {"ninguna", "Sound Blaster", "Sound Blaster 16", "AC'97", "HD Audio", "Intel LPE"};
 
 static int pide_estado(struct estado_sonido *e)
 {
@@ -457,7 +460,7 @@ static void dice_estado(void)
 		h_escribe("No hay tarjeta de sonido que Hispa-Pentium sepa llevar.\n");
 		return;
 	}
-	h_escribef("Tarjeta:   %s (%s)\n", e.nombre, nombres_tarjeta[e.tarjeta < 5 ? e.tarjeta : 0]);
+	h_escribef("Tarjeta:   %s (%s)\n", e.nombre, nombres_tarjeta[e.tarjeta < 6 ? e.tarjeta : 0]);
 	h_escribef("Códec:     %s\n", e.codec);
 	h_escribef("Salida:    %s%s; %u Hz, 16 bits, estéreo\n", e.salida == SALIDA_AURICULARES ? "auriculares" : e.salida == SALIDA_LINEA ? "línea" : "altavoces",
 		   e.detecta ? (e.auriculares ? " (auriculares enchufados)" : " (sin auriculares)") : "", e.hz);

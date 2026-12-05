@@ -603,6 +603,10 @@ $(B)/iwl_modelo: tests/wifi/iwl_modelo.c wifi/nucleo/radio_iwl.c wifi/nucleo/iwl
 # castel/pruebas_bt.sh, la parte 56 de castel/pruebas.sh (SOLO=bt)
 BT_PILA = castel/nucleo32/bt/hci.c castel/nucleo32/bt/l2cap.c castel/nucleo32/bt/intel.c castel/nucleo32/bt/claves.c castel/nucleo32/bt/h5.c castel/nucleo32/bt/rtl.c \
           castel/nucleo32/bt/le.c castel/nucleo32/bt/aes.c
+# (SONIDO-BT) el sonido de las tabletas Bay Trail de SONIDO.BIN (lpe.c y rt5640.c), en el
+# equipo de compilación, contra un LPE y un RT5640 de mentira: castel/pruebas_sonidobt.sh
+$(B)/lpe_sim: tests/sonido/lpe_sim.c tests/sonido/lpe_sim.h castel/nucleo32/sonido/lpe.c castel/nucleo32/sonido/rt5640.c castel/nucleo32/sonido/lpe.h | $(B)
+	gcc -std=gnu11 -O1 -g -Wall -Wno-unused -DLPE_SIM -Itests/sonido -Icastel/nucleo32/sonido -o $@ tests/sonido/lpe_sim.c castel/nucleo32/sonido/lpe.c castel/nucleo32/sonido/rt5640.c
 $(B)/bt_prueba: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h tests/bt/h5_sim.c tests/bt/h5_sim.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
 	gcc -std=gnu11 -O2 -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c tests/bt/h5_sim.c $(BT_PILA) terceros/monocypher/monocypher.c
 $(B)/usbredir_bt: tests/bt/usbredir_bt.c tests/bt/modelo.c tests/bt/modelo.h castel/nucleo32/bt/aes.c | $(B)
@@ -659,7 +663,7 @@ ACPI = $(B)/HSPACPI.COM $(B)/HSPACPI.BIN
 # debajo (tests/acpi/: las tablas ACPI volcadas del Toshiba NB250 y del HP
 # Mini 5103 y un controlador embebido simulado): tests/run_acpi_tests.sh
 ACPI_SIMF = $(ACPI_BASEF) -DANFITRION -O1 -g -Itests/acpi
-ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c acpi/pentium/i2chid.c acpi/pentium/hpradio.c acpi/pentium/sdio.c acpi/pentium/lpss.c acpi/pentium/uart.c
+ACPI_SS = tests/acpi/maquina_sim.c tests/acpi/anfitrion.c acpi/pentium/i2chid.c acpi/pentium/hpradio.c acpi/pentium/sdio.c acpi/pentium/lpss.c acpi/pentium/uart.c acpi/pentium/todos.c acpi/pentium/lpe.c
 $(foreach f,$(ACPI_SA),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -w)))
 $(foreach f,$(ACPI_SP) $(ACPI_SS),$(eval $(call ACPI_REGLA,$(f),$(B)/acpisim,$$(ACPI_SIMF) -Wall -Wno-unused)))
 $(B)/acpisim/tarea.o: acpi/nucleo/tarea.asm | $(B)/acpisim

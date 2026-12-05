@@ -21,7 +21,7 @@
 ; =============================================================================
 módulo Usb
 
-    importar Pci, Marcos, Tareas, Usbbase, Ehci, Xhci, Uhci, Mem32, Registro
+    importar Pci, Marcos, Tareas, Usbbase, Ehci, Xhci, Uhci, Mem32, Registro, Formato
 
     público constante MAX_APARATOS = 16
     público constante MAX_TUBOS = 12
@@ -53,9 +53,19 @@ módulo Usb
     variable direcciones: arreglo [4] de nat32  ; las direcciones USB dadas (EHCI y UHCI): un bit cada una
     ; los aparatos que no se han dejado enumerar: dónde estaban y en qué
     ; paso se quedaron (para decirlo)
-    constante MAX_FALLOS = 8
+    ; (INFORME-TODO, el Acer One 10 del 05/12/2026: «8 aparatos USB que no se
+    ; dejan enumerar») Antes cada intento fallido era una ficha más, hasta
+    ; ocho, y no se quitaban nunca: un solo puerto que rebota o un aparato
+    ; que no contesta salía ocho veces en el Administrador de dispositivos,
+    ; aunque luego fuera bien o ya no estuviera. Ahora hay UNA ficha por sitio
+    ; (la controladora, su puerto y, detrás de un concentrador, el suyo), con
+    ; las veces que ha fallado; se marca «luego sí» en cuanto algo se enumera
+    ; ahí y se quita cuando el puerto se queda vacío (olvida_fallos_raíz y
+    ; olvida_fallos_concentrador, que llama usbcal.cas).
+    constante MAX_FALLOS = 12
     tipo Fallo = estructura
-        hc_clase, puerto_raíz, padre, puerto, velocidad, punto: nat32
+        hc_clase, hc, puerto_raíz, padre, puerto, velocidad, punto: nat32
+        veces: nat32                            ; cuántas veces ha fallado ahí
         código: nat32                           ; (UEFI) el del xHCI en ese paso (Xhci.último_código)
         leídos: nat32                           ; (UEFI) los octetos que han llegado (o el error)
         datos: arreglo [8] de byte              ; (UEFI) los 8 primeros de lo leído
@@ -64,6 +74,8 @@ módulo Usb
     fin
     variable fallos: arreglo [MAX_FALLOS] de Fallo
     público variable n_fallos: nat32
+    variable fallos_total: nat32                ; los fallos de enumeración que ha habido (no las fichas): para saber si enumera() ha fallado
+    variable último_fallo: nat32                ; la ficha del último
     ; (RTL8153) la red por USB de cable (CDC-ECM): con «sinredusb» en la línea
     ; del cargador, no se busca otra configuración (la de siempre, la primera);
     ; con «usbecm» (las pruebas: el usb-net de QEMU, que da RNDIS en la
@@ -485,7 +497,7 @@ módulo Usb
     variable último_r: ent32                    ; (UEFI) lo que dio la última petición de enumera (para el registro)
 
     función no_se_deja(i: nat32, punto: nat32): nat32
-        variable k: nat32
+        variable k, f: nat32
         variable p: puntero a byte
         ; (lo que se le haya dado, se suelta: la ranura del xHCI, la dirección)
         si aparatos[i].hc_clase = HC_XHCI entonces
@@ -494,26 +506,190 @@ módulo Usb
             suelta_dir(aparatos[i].dir)
         fin
         aparatos[i].dir := 0
-        si n_fallos < MAX_FALLOS entonces
-            fallos[n_fallos].hc_clase := aparatos[i].hc_clase
-            fallos[n_fallos].puerto_raíz := aparatos[i].puerto_raíz
-            fallos[n_fallos].padre := aparatos[i].padre
-            fallos[n_fallos].puerto := aparatos[i].puerto
-            fallos[n_fallos].velocidad := aparatos[i].velocidad
-            fallos[n_fallos].punto := punto
-            ; (UEFI) cómo ha acabado (el código del xHCI), cuánto ha llegado y lo primero
-            fallos[n_fallos].código := 0
-            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].código := Xhci.último_código fin
-            fallos[n_fallos].leídos := nat32(último_r)
-            p := puntero(página + DATOS)
-            para k desde 0 hasta 7 hacer fallos[n_fallos].datos[k] := p[k] fin
-            fallos[n_fallos].luego_bien := falso
-            fallos[n_fallos].paquete0 := aparatos[i].paquete0
-            fallos[n_fallos].tt := (aparatos[i].tt_dir << 8) ob aparatos[i].tt_puerto
-            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].tt := (aparatos[i].tt_ranura << 8) ob aparatos[i].tt_puerto fin
+        fallos_total := fallos_total + 1
+        ; (INFORME-TODO) una ficha por sitio: la que ya hubiera de ese puerto, o una nueva
+        f := fallo_de(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, aparatos[i].padre, aparatos[i].puerto)
+        si f = NINGUNO y n_fallos < MAX_FALLOS entonces
+            f := n_fallos
             n_fallos := n_fallos + 1
+            fallos[f].veces := 0
+        fin
+        último_fallo := f
+        si f <> NINGUNO entonces
+            fallos[f].hc_clase := aparatos[i].hc_clase
+            fallos[f].hc := aparatos[i].hc
+            fallos[f].puerto_raíz := aparatos[i].puerto_raíz
+            fallos[f].padre := aparatos[i].padre
+            fallos[f].puerto := aparatos[i].puerto
+            fallos[f].velocidad := aparatos[i].velocidad
+            fallos[f].punto := punto
+            fallos[f].veces := fallos[f].veces + 1
+            ; (UEFI) cómo ha acabado (el código del xHCI), cuánto ha llegado y lo primero
+            fallos[f].código := 0
+            si aparatos[i].hc_clase = HC_XHCI entonces fallos[f].código := Xhci.último_código fin
+            fallos[f].leídos := nat32(último_r)
+            p := puntero(página + DATOS)
+            para k desde 0 hasta 7 hacer fallos[f].datos[k] := p[k] fin
+            fallos[f].luego_bien := falso
+            fallos[f].paquete0 := aparatos[i].paquete0
+            fallos[f].tt := (aparatos[i].tt_dir << 8) ob aparatos[i].tt_puerto
+            si aparatos[i].hc_clase = HC_XHCI entonces fallos[f].tt := (aparatos[i].tt_ranura << 8) ob aparatos[i].tt_puerto fin
         fin
         devolver NINGUNO
+    fin
+
+    ; (INFORME-TODO) la ficha del fallo de ese sitio (NINGUNO: no hay)
+    función fallo_de(hc_clase: nat32, hc: nat32, puerto_raíz: nat32, padre: nat32, puerto: nat32): nat32
+        variable k: nat32
+        para k desde 1 hasta n_fallos hacer
+            si fallos[k - 1].hc_clase = hc_clase y fallos[k - 1].hc = hc y fallos[k - 1].puerto_raíz = puerto_raíz y fallos[k - 1].padre = padre y fallos[k - 1].puerto = puerto entonces devolver k - 1 fin
+        fin
+        devolver NINGUNO
+    fin
+
+    ; quita la ficha k (las de detrás, un sitio antes)
+    función quita_fallo(k: nat32)
+        variable j: nat32
+        si k >= n_fallos entonces devolver fin
+        para j desde k + 1 hasta n_fallos - 1 hacer
+            copiar_memoria(puntero(nat32(dirección(fallos[j - 1]))), puntero(nat32(dirección(fallos[j]))), tamaño(Fallo))
+        fin
+        n_fallos := n_fallos - 1
+        si último_fallo = k entonces
+            último_fallo := NINGUNO
+        sino si último_fallo <> NINGUNO y último_fallo > k entonces
+            último_fallo := último_fallo - 1
+        fin
+    fin
+
+    ; (INFORME-TODO) el puerto p de esa controladora se ha quedado vacío: lo
+    ; que fallaba ahí (y detrás de sus concentradores) ya no está
+    público función olvida_fallos_raíz(hc_clase: nat32, hc: nat32, p: nat32)
+        variable k: nat32
+        si n_fallos = 0 entonces devolver fin
+        k := 0
+        mientras k < n_fallos hacer
+            si fallos[k].hc_clase = hc_clase y fallos[k].hc = hc y fallos[k].puerto_raíz = p entonces
+                quita_fallo(k)
+            sino
+                k := k + 1
+            fin
+        fin
+    fin
+
+    ; lo mismo, el puerto p del concentrador c (o, con p = 0, todos los suyos:
+    ; el concentrador se ha ido)
+    público función olvida_fallos_concentrador(c: nat32, p: nat32)
+        variable k: nat32
+        si n_fallos = 0 entonces devolver fin
+        k := 0
+        mientras k < n_fallos hacer
+            si fallos[k].padre = c y (p = 0 o fallos[k].puerto = p) entonces
+                quita_fallo(k)
+            sino
+                k := k + 1
+            fin
+        fin
+    fin
+
+    ; (INFORME-TODO) para el Administrador de dispositivos: el fallo número k
+    ; (desde 0) que sigue sin arreglarse, en texto, a «d»: dónde está y qué
+    ; pasa. Falso si no hay tantos
+    público función fallo_texto(k: nat32, d: puntero a byte, cabe: nat32): bool
+        variable j, v: nat32
+        variable x: arreglo [6] de nat32
+        v := 0
+        para j desde 1 hasta n_fallos hacer
+            si no fallos[j - 1].luego_bien entonces
+                si v = k entonces
+                    x[0] := fallos[j - 1].puerto_raíz
+                    x[1] := nat32(nombre_hc_de(fallos[j - 1].hc_clase))
+                    x[2] := nat32(nombre_velocidad(fallos[j - 1].velocidad))
+                    x[3] := nat32(nombre_paso(fallos[j - 1].punto))
+                    x[4] := fallos[j - 1].veces
+                    si fallos[j - 1].padre <> SIN_APARATO entonces
+                        x[0] := fallos[j - 1].puerto
+                        x[1] := fallos[j - 1].padre
+                        formatear(d, cabe, "puerto %u del concentrador %u, velocidad %s: %s (%u veces)", x)
+                    sino
+                        formatear(d, cabe, "puerto %u (%s), velocidad %s: %s (%u veces)", x)
+                    fin
+                    devolver cierto
+                fin
+                v := v + 1
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; (INFORME-TODO) todo lo que se sabe del fallo de la ficha k (también de
+    ; los que luego han ido), en texto, a «d», para el informe. Falso si no hay tantos
+    público función fallo_largo(k: nat32, d: puntero a byte, cabe: nat32): bool
+        variable x: arreglo [8] de nat32
+        variable n: nat32
+        si k >= n_fallos o cabe < 200 entonces devolver falso fin
+        x[0] := nat32(nombre_hc_de(fallos[k].hc_clase))
+        x[1] := fallos[k].hc
+        x[2] := fallos[k].puerto_raíz
+        x[3] := nat32(nombre_velocidad(fallos[k].velocidad))
+        x[4] := nat32(nombre_paso(fallos[k].punto))
+        x[5] := fallos[k].punto
+        x[6] := fallos[k].veces
+        formatear(d, cabe, "%s %u, puerto %u, velocidad %s: %s (paso %u), %u veces", x)
+        n := longitud_de(d)
+        si fallos[k].padre <> SIN_APARATO entonces
+            x[0] := fallos[k].puerto
+            x[1] := fallos[k].padre
+            formatear(puntero(nat32(d) + n), cabe - n, "; en el puerto %u del concentrador (aparato %u)", x)
+            n := longitud_de(d)
+        fin
+        si fallos[k].hc_clase = HC_XHCI entonces
+            x[0] := fallos[k].código
+            x[1] := nat32(nombre_código(fallos[k].código))
+            formatear(puntero(nat32(d) + n), cabe - n, "; código xHCI %u (%s)", x)
+            n := longitud_de(d)
+        fin
+        x[0] := fallos[k].leídos
+        x[1] := fallos[k].paquete0
+        x[2] := fallos[k].datos[0]
+        x[3] := fallos[k].datos[1]
+        x[4] := fallos[k].datos[2]
+        x[5] := fallos[k].datos[3]
+        formatear(puntero(nat32(d) + n), cabe - n, "; la última petición dio %d; extremo 0 de %u; lo leído: %02X %02X %02X %02X", x)
+        n := longitud_de(d)
+        si fallos[k].luego_bien y n + 40 < cabe entonces
+            formatear(puntero(nat32(d) + n), cabe - n, "; luego sí se ha enumerado ahí", x)
+        fin
+        devolver cierto
+    fin
+
+    función longitud_de(t: puntero a byte): nat32
+        variable n: nat32
+        n := 0
+        mientras t[n] <> 0 hacer n := n + 1 fin
+        devolver n
+    fin
+
+    función nombre_hc_de(c: nat32): puntero a byte
+        según c
+            caso HC_XHCI: devolver "xHCI"
+            caso HC_EHCI: devolver "EHCI"
+        fin
+        devolver "UHCI"
+    fin
+
+    ; en qué paso de la enumeración se queda, en llano
+    función nombre_paso(p: nat32): puntero a byte
+        según p
+            caso 1: devolver "no toma su dirección"
+            caso 2: devolver "no da su descriptor"
+            caso 3: devolver "no da su descriptor entero"
+            caso 4: devolver "no da su configuración"
+            caso 5: devolver "no da su configuración entera"
+            caso 6: devolver "el xHCI no acepta sus extremos"
+            caso 7: devolver "no acepta su configuración"
+        fin
+        devolver "no contesta"
     fin
 
     ; una ficha libre para un aparato nuevo (NINGUNO: no quedan)
@@ -625,6 +801,9 @@ módulo Usb
         si r < 0 entonces devolver no_se_deja(i, 7) fin
         aparatos[i].usado := cierto
         n_aparatos := n_aparatos + 1
+        ; (INFORME-TODO) si antes fallaba algo en este sitio, ya no
+        largo := fallo_de(hc_clase, hc, puerto_raíz, padre, puerto)
+        si largo <> NINGUNO entonces fallos[largo].luego_bien := cierto fin
         si aparatos[i].clase = 9 o (aparatos[i].n_interfaces > 0 y aparatos[i].interfaces[0].clase = 9) entonces
             concentrador(i)
         fin
@@ -673,13 +852,11 @@ módulo Usb
     ; su concentrador, tardan en estar listos), otro reinicio del puerto y otra vez
     función puerto_de_concentrador(i: nat32, puerto: nat32): nat32
         variable r, n0: nat32
-        n0 := n_fallos
+        n0 := fallos_total
         r := puerto_de_concentrador_una(i, puerto)
-        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        si r <> NINGUNO o fallos_total = n0 entonces devolver r fin
         espera_ms(100)
-        r := puerto_de_concentrador_una(i, puerto)
-        si r <> NINGUNO entonces fallos[n0].luego_bien := cierto fin
-        si r = NINGUNO y n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
+        r := puerto_de_concentrador_una(i, puerto)        ; (si va, enumera() marca «luego sí» la ficha de ese sitio)
         devolver r
     fin
 
@@ -746,9 +923,9 @@ módulo Usb
     ; reintentos de hub_port_init de Linux)
     función enumera_o_reintenta(hc_clase: nat32, hc: nat32, p: nat32, v: nat32): nat32
         variable r, n0, vez: nat32
-        n0 := n_fallos
+        n0 := fallos_total
         r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
-        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        si r <> NINGUNO o fallos_total = n0 entonces devolver r fin
         vez := 1
         mientras vez <= 2 hacer
             si vez = 1 entonces espera_ms(100) sino espera_ms(500) fin
@@ -760,16 +937,49 @@ módulo Usb
             si v = 0 entonces romper fin
             si vez = 1 entonces espera_ms(50) sino espera_ms(200) fin
             r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
-            si r <> NINGUNO entonces
-                si n_fallos > n0 entonces fallos[n0].luego_bien := cierto fin
-                romper
-            fin
+            si r <> NINGUNO entonces romper fin          ; (enumera() ya ha marcado «luego sí» la ficha de ese sitio)
             vez := vez + 1
         fin
-        ; (el mismo fallo, una vez; si a la segunda o la tercera ha ido, «luego sí»)
-        si n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
         si r <> NINGUNO entonces devolver r fin
         devolver NINGUNO
+    fin
+
+    ; (INFORME-TODO) lo que se sabe del fallo de la ficha k, al registro
+    función dice_fallo(k: nat32)
+        variable d: arreglo [4] de nat32
+        variable j: nat32
+        si k >= n_fallos entonces devolver fin
+        d[0] := fallos[k].puerto_raíz
+        d[1] := nat32(nombre_velocidad(fallos[k].velocidad))
+        d[2] := fallos[k].punto
+        apunta("usb: lo que hay en el puerto %u (velocidad %s) no se deja enumerar (paso %u)", d)
+        si fallos[k].padre <> SIN_APARATO entonces
+            apunta2(": puerto %u del concentrador %u", fallos[k].puerto, fallos[k].padre)
+        fin
+        ; (UEFI) cómo ha acabado y lo que ha llegado, para saber qué pasa
+        si fallos[k].hc_clase = HC_XHCI entonces
+            d[0] := fallos[k].código
+            d[1] := nat32(nombre_código(fallos[k].código))
+            apunta("; código xHCI %u (%s)", d)
+        fin
+        d[0] := fallos[k].leídos
+        d[1] := fallos[k].paquete0
+        d[2] := fallos[k].tt >> 8
+        d[3] := fallos[k].tt yb 0xFF
+        apunta("; dio %d; extremo 0 de %u; traductor %u, puerto %u", d)
+        para j desde 0 hasta 7 hacer
+            d[0] := fallos[k].datos[j]
+            si j = 0 entonces apunta("; lo leído: %02X", d) sino apunta(" %02X", d) fin
+        fin
+        si fallos[k].veces > 1 entonces apunta1("; %u veces", fallos[k].veces) fin
+        si fallos[k].luego_bien entonces apunta0("; luego, sí") fin
+        apunta0("\n")
+    fin
+
+    ; (INFORME-TODO) el último fallo de enumeración (lo llama usbcal.cas
+    ; cuando lo recién enchufado no se deja), al registro
+    público función dice_último_fallo()
+        si último_fallo <> NINGUNO entonces dice_fallo(último_fallo) fin
     fin
 
     ; busca las controladoras USB, las toma y enumera lo que haya
@@ -1180,30 +1390,7 @@ módulo Usb
             si aparatos[i].usado entonces enseña_aparato(i, "aparato") fin
         fin
         para i desde 1 hasta n_fallos hacer
-            d[0] := fallos[i - 1].puerto_raíz
-            d[1] := nat32(nombre_velocidad(fallos[i - 1].velocidad))
-            d[2] := fallos[i - 1].punto
-            apunta("usb: lo que hay en el puerto %u (velocidad %s) no se deja enumerar (paso %u)", d)
-            si fallos[i - 1].padre <> SIN_APARATO entonces
-                apunta2(": puerto %u del concentrador %u", fallos[i - 1].puerto, fallos[i - 1].padre)
-            fin
-            ; (UEFI) cómo ha acabado y lo que ha llegado, para saber qué pasa
-            si fallos[i - 1].hc_clase = HC_XHCI entonces
-                d[0] := fallos[i - 1].código
-                d[1] := nat32(nombre_código(fallos[i - 1].código))
-                apunta("; código xHCI %u (%s)", d)
-            fin
-            d[0] := fallos[i - 1].leídos
-            d[1] := fallos[i - 1].paquete0
-            d[2] := fallos[i - 1].tt >> 8
-            d[3] := fallos[i - 1].tt yb 0xFF
-            apunta("; dio %d; extremo 0 de %u; traductor %u, puerto %u", d)
-            para k desde 0 hasta 7 hacer
-                d[0] := fallos[i - 1].datos[k]
-                si k = 0 entonces apunta("; lo leído: %02X", d) sino apunta(" %02X", d) fin
-            fin
-            si fallos[i - 1].luego_bien entonces apunta0("; al reintentarlo, sí") fin
-            apunta0("\n")
+            dice_fallo(i - 1)
             si fallos[i - 1].hc_clase = HC_UHCI entonces hay_uhci := cierto fin
         fin
         ; (USB-PIIX4) cómo estaba la UHCI la última vez que no salió una petición

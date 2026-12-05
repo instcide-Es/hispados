@@ -1247,6 +1247,15 @@ int servicio_principal(void)
 			 * las tabletas Bay Trail), a \UART.TXT para el núcleo sin ACPI */
 			if (!tiene(args, "sinbt") && !tiene(args, "sinuart"))
 				uart_aprende();
+			/* (SONIDO-BT) el sonido LPE y su códec por I2C, a \\LPE.TXT; e
+			 * (INFORME-TODO) todo lo de ACPI en texto, a \\ACPIDISP.TXT: las
+			 * tabletas van luego sin ACPI, y el informe lo lee de ahí */
+			if (aprende || tiene(args, "fichaequipo")) {
+				if (!tiene(args, "sinlpe"))
+					lpe_aprende();
+				if (!tiene(args, "acpisindisp"))
+					todos_aprende();
+			}
 			/* (0.8.12) la ficha técnica en \EQUIPO y, en ACPI.TXT, los aparatos de
 			 * las I2C (la pantalla táctil, el acelerómetro), solo leer */
 			if (tiene(args, "fichaequipo")) {
@@ -1278,8 +1287,10 @@ int servicio_principal(void)
 		/* (dispositivos) una vez, con la tarea quieta y ya leída la batería */
 		if (preparado == 1 && apm.fase != FASE_EMPEZANDO && apm.fase != FASE_ERROR && tarea_quieta()) {
 			preparado = 2;
-			if (!tiene(args, "acpisindisp"))
+			if (!tiene(args, "acpisindisp")) {
 				apunta_dispositivos();
+				todos_al_nucleo();	/* (INFORME-TODO) */
+			}
 		}
 		if (apm.lecturas != vistas || apm.fase != fase) {
 			vistas = apm.lecturas;

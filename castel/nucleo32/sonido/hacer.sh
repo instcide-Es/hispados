@@ -22,7 +22,7 @@ S=$N/sonido
 CF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -Wall -Wno-unused
     -I$HC -I$S -Iterceros/monocypher"
-CABECERAS="$HC/hispa.h $HC/cripto.h $S/sonido.h"
+CABECERAS="$HC/hispa.h $HC/cripto.h $S/sonido.h $S/lpe.h"
 objeto() {
   local f=$1 o=$2 h
   shift 2
@@ -39,7 +39,7 @@ objeto $N/tls/libc.c $O/libc.o -I$N/tls
 objeto $HC/hispa.c $O/hispa.o -fexec-charset=CP437
 objeto $HC/cripto.c $O/cripto.o
 OBJ=
-for f in servicio mezcla hda ac97 sb16 ventana; do
+for f in servicio mezcla hda ac97 sb16 lpe rt5640 ventana; do
   objeto $S/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done

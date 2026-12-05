@@ -1,0 +1,456 @@
+/* lpe_sim.c - (SONIDO-BT) las pruebas, en el equipo de compilación, del
+ * sonido de las tabletas Bay Trail de SONIDO.BIN (castel/nucleo32/sonido/
+ * lpe.c y rt5640.c, compilados con -DLPE_SIM): un LPE de mentira (su SHIM,
+ * sus SSP con su cola de 16 entradas que se vacía al ritmo de su reloj y su
+ * divisor M/N, y su DMA DesignWare con lista enlazada, recarga automática o
+ * ninguna de las dos), el PMC, las patillas, un reloj y un RT5640 de mentira
+ * por I2C. No es el equipo de verdad (eso no hay emulador que lo tenga): es
+ * lo que dicen los registros, para probar la lógica del controlador: lo que
+ * mide, lo que decide y lo que le deja puesto al códec.
+ *
+ *   lpe_sim ESCENARIO   (castel/pruebas_sonidobt.sh): acer, lento, ram,
+ *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack
+ * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+#include "lpe_sim.h"
+
+/* ---- el escenario ---- */
+static u32 reloj_base = 25000000;	/* el del SSP: 25 o 19,2 MHz */
+static int por_trama;			/* cada entrada de la cola, una trama */
+static int con_lista = 1, con_recarga = 1;	/* lo que sabe hacer su DMA */
+static int con_dram = 1, con_ram = 1;
+static int hs_alreves;			/* la transmisión, con el número de la recepción */
+static int codec_esta = 1;
+static u16 codec_id = 0x6231;
+static int ssp_del_codec = 0;		/* a qué SSP está cableado el códec */
+static int jack_bit = 1;
+
+/* ---- el reloj ---- */
+static double ahora;			/* microsegundos */
+static void avanza(double us);
+u64 sim_us(void) { avanza(0.2); return (u64)ahora; }
+void sim_espera_us(u32 us) { avanza(us); }
+
+/* ---- la memoria ---- */
+static u8 dram[ANILLO], dram_l[4096], ram[ANILLO], ram_l[4096];
+#define DIR_DRAM 0xFF300000u
+#define DIR_DRAM_L 0xFF310000u
+#define DIR_RAM 0x01230000u
+#define DIR_RAM_L 0x01250000u
+
+u8 *sim_memoria(int cual, u32 *dir)
+{
+	switch (cual) {
+	case 0: *dir = DIR_DRAM; return con_dram ? dram : 0;
+	case 1: *dir = DIR_DRAM_L; return con_dram ? dram_l : 0;
+	case 2: *dir = DIR_RAM; return con_ram ? ram : 0;
+	default: *dir = DIR_RAM_L; return con_ram ? ram_l : 0;
+	}
+}
+
+static u32 lee_dma32(u32 dir)
+{
+	u32 v = 0;
+
+	if (dir >= DIR_DRAM_L && dir + 4 <= DIR_DRAM_L + 4096)
+		memcpy(&v, dram_l + (dir - DIR_DRAM_L), 4);
+	else if (dir >= DIR_RAM_L && dir + 4 <= DIR_RAM_L + 4096)
+		memcpy(&v, ram_l + (dir - DIR_RAM_L), 4);
+	return v;
+}
+
+/* ---- los registros ---- */
+enum { Z_SHIM, Z_SSP, Z_DMA, Z_CFG, Z_PMC, Z_SCORE, Z_SUS, N_ZONAS };
+static u32 shim[64], ssp[3][0x80 / 4], dmac[0x420 / 4], cfg[64], pmc[64], score[0x1000 / 4], sus[0x1000 / 4];
+static double cola[3];			/* las entradas que tiene la cola de cada SSP */
+static u32 escritas[3];		/* las que se han escrito a mano */
+static double sonado[3];		/* tramas que han salido por cada SSP */
+static u32 sar_ini, bloque_ini, bloque_n;	/* el trozo que lleva el DMA */
+static double sar_f;
+static int mal;				/* cosas mal hechas vistas por el modelo */
+
+static double ritmo_ssp(int p)		/* entradas por segundo que se lleva */
+{
+	u32 h = shim[(0xEC + p * 8) / 4], l = shim[(0xE8 + p * 8) / 4];
+	double bclk;
+
+	if (!(ssp[p][0] & 0x80) || !(ssp[p][0x70 / 4] & 0x200) || !reloj_base)
+		return 0;
+	if (!(h & 0x40000000) || (h & 0x80000000) || !(l & 0xFFFFF))
+		bclk = reloj_base;
+	else
+		bclk = (double)reloj_base * (h & 0xFFFFF) / (l & 0xFFFFF);
+	return bclk / 64 * (por_trama ? 1 : 2);
+}
+
+static int dma_sirve(int p)		/* ¿alimenta el DMA la cola del SSP p? */
+{
+	u32 hs = (dmac[0x44 / 4] >> 4) & 0xF, bueno = p * 2 + 1;
+
+	if (hs_alreves)
+		bueno = p * 2;
+	return (dmac[0x398 / 4] & 1) && (dmac[0x3A0 / 4] & 1) && (ssp[p][1] & 0x200000) && hs == bueno &&
+	       dmac[0x08 / 4] == 0xFF2A0010u + p * 0x1000 && !(dmac[0x40 / 4] & 0x100);
+}
+
+static void avanza(double us)
+{
+	int p;
+
+	ahora += us;
+	for (p = 0; p < 3; p++) {
+		double r = ritmo_ssp(p), n = r * us / 1e6;
+
+		if (r == 0)
+			continue;
+		if (dma_sirve(p)) {
+			/* el DMA repone lo que sale: la lectura avanza */
+			u32 ancho = ((dmac[0x18 / 4] >> 4) & 7) == 2 ? 4 : 2;
+			double octetos = n * ancho;
+
+			if ((ancho == 4) != (por_trama != 0))
+				mal++;		/* el ancho no es el de la cola */
+			sonado[p] += n / (por_trama ? 1 : 2);
+			while (octetos > 0 && (dmac[0x3A0 / 4] & 1)) {
+				double queda = bloque_ini + bloque_n - sar_f;
+
+				if (octetos < queda) {
+					sar_f += octetos;
+					break;
+				}
+				octetos -= queda;
+				/* fin del trozo: el siguiente de la lista, la recarga, o se para */
+				if ((dmac[0x18 / 4] & 0x18000000) && dmac[0x10 / 4] && con_lista) {
+					u32 l = dmac[0x10 / 4];
+
+					dmac[0x00 / 4] = lee_dma32(l);
+					dmac[0x08 / 4] = lee_dma32(l + 4);
+					dmac[0x10 / 4] = lee_dma32(l + 8);
+					dmac[0x18 / 4] = lee_dma32(l + 12);
+					dmac[0x1C / 4] = lee_dma32(l + 16);
+					bloque_ini = dmac[0];
+					bloque_n = dmac[0x1C / 4] & 0x1FFFF;
+					sar_f = bloque_ini;
+					if (!bloque_n)
+						dmac[0x3A0 / 4] &= ~1u;
+				} else if ((dmac[0x40 / 4] & 0x40000000) && con_recarga && !(dmac[0x18 / 4] & 0x18000000))
+					sar_f = bloque_ini = sar_ini;
+				else
+					dmac[0x3A0 / 4] &= ~1u;
+			}
+			dmac[0] = (u32)sar_f;
+			cola[p] = 8;
+		} else {
+			if (cola[p] > 0)
+				sonado[p] += (n < cola[p] ? n : cola[p]) / (por_trama ? 1 : 2);
+			cola[p] -= n;
+			if (cola[p] <= 0) {
+				cola[p] = 0;
+				ssp[p][2] |= 0x200000;	/* TUR */
+			}
+		}
+	}
+}
+
+u32 sim_lee(int z, u32 off)
+{
+	avanza(0.3);
+	switch (z) {
+	case Z_SHIM: return shim[(off & 0xFF) / 4];
+	case Z_SSP: {
+		int p = off >> 12;
+		u32 r = off & 0xFFF;
+
+		if (r == 0x08)
+			return (ssp[p][2] & ~0x4u) | (cola[p] < 16 ? 4 : 0);
+		if (r == 0x68)
+			return (u32)cola[p];
+		return r < 0x80 ? ssp[p][r / 4] : 0;
+	}
+	case Z_DMA: return off < 0x420 ? dmac[off / 4] : 0;
+	case Z_CFG: return cfg[(off & 0xFF) / 4];
+	case Z_PMC: return pmc[(off & 0xFF) / 4];
+	case Z_SCORE: return score[(off & 0xFFF) / 4];
+	default: return sus[(off & 0xFFF) / 4];
+	}
+}
+
+void sim_escribe(int z, u32 off, u32 v)
+{
+	avanza(0.3);
+	switch (z) {
+	case Z_SHIM: shim[(off & 0xFF) / 4] = v; break;
+	case Z_SSP: {
+		int p = off >> 12;
+		u32 r = off & 0xFFF;
+
+		if (r == 0x10) {
+			if (cola[p] >= 16)
+				mal++;		/* escribir con la cola llena */
+			else
+				cola[p] += 1, escritas[p]++;
+		} else if (r == 0x08)
+			ssp[p][2] &= ~(v & 0x00AC0080);
+		else if (r < 0x80) {
+			if (r == 0 && !(v & 0x80))
+				cola[p] = 0;
+			ssp[p][r / 4] = v;
+		}
+		break;
+	}
+	case Z_DMA:
+		if (off == 0x3A0) {
+			u32 que = (v >> 8) & 0xFF;
+
+			if ((que & 1) && (v & 1) && !(dmac[0x3A0 / 4] & 1)) {
+				/* (con lista enlazada, el DesignWare toma el primer trozo de la lista) */
+				if ((dmac[0x18 / 4] & 0x18000000) && dmac[0x10 / 4] && con_lista) {
+					u32 l = dmac[0x10 / 4];
+
+					dmac[0x00 / 4] = lee_dma32(l);
+					dmac[0x08 / 4] = lee_dma32(l + 4);
+					dmac[0x10 / 4] = lee_dma32(l + 8);
+					dmac[0x18 / 4] = lee_dma32(l + 12);
+					dmac[0x1C / 4] = lee_dma32(l + 16);
+				}
+				sar_ini = bloque_ini = dmac[0];
+				sar_f = sar_ini;
+				bloque_n = dmac[0x1C / 4] & 0x1FFFF;
+				if (!(dmac[0x398 / 4] & 1) || !bloque_n)
+					mal++;
+			}
+			dmac[0x3A0 / 4] = (dmac[0x3A0 / 4] & ~que) | (v & que);
+		} else if (off == 0x40) {
+			dmac[0x40 / 4] = v | 0x200;	/* (su cola, vacía) */
+		} else if (off < 0x420)
+			dmac[off / 4] = v;
+		break;
+	case Z_CFG: cfg[(off & 0xFF) / 4] = v; break;
+	case Z_PMC: pmc[(off & 0xFF) / 4] = v; break;
+	case Z_SCORE: score[(off & 0xFFF) / 4] = v; break;
+	default: sus[(off & 0xFFF) / 4] = v; break;
+	}
+}
+
+/* ---- el códec ---- */
+static u16 rt[256], pr[256];
+static int rt_escrituras;
+
+int sim_i2c(const u8 *w, int nw, u8 *r, int nr)
+{
+	avanza(120);
+	if (!codec_esta)
+		return 1;		/* nadie en esa dirección */
+	if (nw == 1 && nr == 2) {
+		u16 v = rt[w[0]];
+
+		if (w[0] == 0x6C)
+			v = pr[rt[0x6A] & 0xFF];
+		if (w[0] == 0xBF)
+			v = (u16)((v & ~0x10) | (jack_bit ? 0x10 : 0));
+		r[0] = (u8)(v >> 8);
+		r[1] = (u8)v;
+		return 0;
+	}
+	if (nw == 3 && nr == 0) {
+		u16 v = (u16)(w[1] << 8 | w[2]);
+
+		rt_escrituras++;
+		if (w[0] == 0x00) {		/* reinicio: los de fábrica */
+			memset(rt, 0, sizeof rt);
+			rt[0x00] = 0x0004;	/* (los bits 2-1: 2, un RT5640) */
+			rt[0xFE] = 0x10EC, rt[0xFF] = codec_id;
+			rt[0x01] = rt[0x02] = rt[0x03] = 0xC8C8, rt[0x19] = rt[0x1A] = 0xAFAF, rt[0x29] = 0x8080, rt[0x2A] = rt[0x2B] = 0x5454;
+			rt[0x2C] = 0xAA00, rt[0x2E] = 0xA000, rt[0x45] = 0xE000, rt[0x46] = rt[0x47] = 0x003E, rt[0x48] = 0xF800, rt[0x49] = 0x3800;
+			rt[0x4A] = 0x0004, rt[0x4F] = rt[0x52] = 0x01FF, rt[0x53] = 0xF000, rt[0x63] = 0x00C0, rt[0x70] = rt[0x71] = 0x8000;
+			rt[0x73] = 0x1114, rt[0x74] = 0x0C00, rt[0x85] = 0x0008, rt[0x8D] = 0xA000, rt[0x8E] = 0x0004, rt[0x8F] = 0x1100;
+			rt[0x90] = 0x0646, rt[0x91] = 0x0C00, rt[0x93] = 0x3000, rt[0xC0] = 0x0400;
+		} else if (w[0] == 0x6C)
+			pr[rt[0x6A] & 0xFF] = v;
+		else if (w[0] != 0xFE && w[0] != 0xFF)
+			rt[w[0]] = v;
+		return 0;
+	}
+	mal++;
+	return 4;
+}
+
+/* ---- lo demás que pide lpe.c ---- */
+struct estado_sonido estado;
+int estado_cambiado;
+char ini_texto[2048];
+u8 *anillo;
+u32 anillo_fis;
+u32 hz_salida;
+static int callado_;
+
+int vformatear(char *d, int cabe, const char *p, __builtin_va_list va) { int n = vsnprintf(d, cabe, p, va); return n < cabe ? n : cabe - 1; }
+int formatear(char *d, int cabe, const char *p, ...)
+{
+	va_list va;
+	int n;
+
+	va_start(va, p);
+	n = vformatear(d, cabe, p, va);
+	va_end(va);
+	return n;
+}
+void h_apunta(const char *f, ...) { (void)f; }
+u32 divide64(u64 n, u32 d) { return (u32)(n / d); }
+int h_ini(const char *t, const char *clave, char *valor, int cabe)
+{
+	const char *p = strstr(t, clave);
+	int i = 0;
+
+	if (!p || p[strlen(clave)] != '=')
+		return 0;
+	for (p += strlen(clave) + 1; *p >= ' ' && i + 1 < cabe; p++)
+		valor[i++] = *p;
+	valor[i] = 0;
+	return 1;
+}
+void sim_registro(const char *t) { printf("%s\n", t); }
+
+int sim_ficha(struct lpe_ficha *f)
+{
+	memset(f, 0, sizeof *f);
+	f->version = 1;
+	f->hay = 3;
+	f->base0 = 0x90A00000, f->base1 = 0x9094B000;
+	f->n_irq = 5, f->irq0 = 29, f->cr = 1;
+	f->i2c_uid = 2, f->esclavo = 0x1C, f->hz = 400000;
+	f->pad_int = 0xFED0E258, f->am_n = 2, f->am_pad[0] = 0xFED0E208, f->am_pad[1] = 0xFED0E158;
+	f->pmc = 0xFED03000;
+	strcpy(f->hid_lpe, "80860F28");
+	strcpy(f->hid_codec, "10EC5640");
+	return 1;
+}
+
+static int fallos;
+static void mira(int bien, const char *que)
+{
+	printf("prueba: %s: %s\n", bien ? "BIEN" : "MAL", que);
+	if (!bien)
+		fallos++;
+}
+
+int main(int argc, char **argv)
+{
+	const char *e = argc > 1 ? argv[1] : "acer";
+	struct tarjeta t;
+	int r, espera = 1, i;
+	u32 p0, p1;
+	double s0;
+
+	memset(&t, 0, sizeof t);
+	/* como lo deja la BIOS: dormido (D3), el reloj del códec apagado, las patillas del SSP0 en otra función */
+	cfg[0x84 / 4] = 3;
+	cfg[0] = 0x0F288086;
+	pmc[0x6C / 4] = 2;
+	score[0x220 / 4] = score[0x250 / 4] = score[0x240 / 4] = score[0x260 / 4] = 0x2003CC80;
+	score[0x0D0 / 4] = score[0x0C0 / 4] = score[0x0F0 / 4] = score[0x0E0 / 4] = 0x2003CC81;
+	score[0x680 / 4] = 0x2003CC81;
+	shim[0] = 0x7;
+	rt[0xFE] = 0x10EC;
+	rt[0x00] = 0x0004;
+	if (!strcmp(e, "lento"))
+		reloj_base = 19200000, por_trama = 1, con_lista = 0;
+	else if (!strcmp(e, "ram"))
+		con_dram = 0;
+	else if (!strcmp(e, "alreves"))
+		hs_alreves = 1, con_dram = 0, con_lista = 0;
+	else if (!strcmp(e, "sindma"))
+		con_lista = con_recarga = 0, espera = 0;
+	else if (!strcmp(e, "sincodec"))
+		codec_esta = 0, espera = 0;
+	else if (!strcmp(e, "otrocodec"))
+		codec_id = 0x6281, espera = 0;
+	else if (!strcmp(e, "sinreloj"))
+		reloj_base = 0, espera = 0;
+	else if (!strcmp(e, "prueba"))
+		strcpy(ini_texto, "lpe_prueba=1\r\n");
+	else if (!strcmp(e, "jack"))
+		strcpy(ini_texto, "lpe_jack=1\r\n");
+	rt[0xFF] = codec_id;
+	r = lpe_buscar(&t);
+	printf("resultado: %d; tarjeta %u; nombre «%s»; códec «%s»; detalle «%s»\n", r, estado.tarjeta, estado.nombre, estado.codec, estado.detalle);
+	mira(r == espera, espera ? "lpe_buscar lo pone en marcha" : "lpe_buscar dice que no va (y por qué)");
+	if (!espera) {
+		mira(estado.detalle[0] != 0, "el motivo queda en el detalle (para el Administrador de dispositivos)");
+		mira(mal == 0, "el LPE de mentira no ha visto nada mal hecho");
+		printf("prueba: %d fallos\n", fallos);
+		return fallos != 0;
+	}
+	mira((cfg[0x84 / 4] & 3) == 0 && (cfg[1] & 6) == 6, "el LPE, a D0, con la memoria y el DMA permitidos");
+	mira((pmc[0x6C / 4] & 7) == 5, "PLT_CLK3 (el MCLK del códec), forzado y a 19,2 MHz");
+	mira((score[0x220 / 4] & 7) == 1 && (score[0x260 / 4] & 7) == 1 && (score[0x680 / 4] & 7) == 1, "las patillas del SSP0 y del MCLK, en su función");
+	mira(shim[0] == 0x7, "el CSR del DSP no se toca si no hace falta (el DSP sigue parado)");
+	/* el códec, como tiene que quedar */
+	mira(rt[0x80] == 0x4000 && rt[0x81] == 0x0F03 && rt[0x82] == 0x3000 && (rt[0x64] & 0x0200),
+	     "códec: el reloj del sistema, del PLL1 desde MCLK (19,2 MHz -> 24,576 MHz: N 30, K 3, M 3)");
+	mira((rt[0x70] & 0xF08F) == 0x8000 && (rt[0x71] & 0x808F) == 0x8000 && (rt[0x73] & 0xFF00) == 0x9900,
+	     "códec: las dos interfaces, esclavo I2S de 16 bits con 64 BCLK por trama");
+	mira((rt[0x83] & 0x9800) == 0x9800 && rt[0x84] == 0xF820, "códec: el ASRC en las dos interfaces");
+	mira(!(rt[0x29] & 0x4040) && !(rt[0x2A] & 0x5050) && !(rt[0x2E] & 0xF000) && !(rt[0x1B] & 0x3000) && rt[0x1A] == 0xAFAF,
+	     "códec: la IF1 y la IF2 (DAC L2/R2) llegan al mezclador estéreo, sin silencio y a 0 dB");
+	mira((rt[0x61] & 0xD8C1) == 0xD8C1, "códec: I2S1, I2S2, los DAC y la clase D, con corriente");
+	mira(rt[0x01] == 0x0808 && !(rt[0x46] & 8) && !(rt[0x48] & 0x1000) && (rt[0x65] & 0x3000) == 0x3000 && (rt[0x66] & 0xC000) == 0xC000,
+	     "códec: los altavoces, sin silencio (DAC1 -> SPKMIX -> SPKVOL -> SPOMIX)");
+	mira(rt[0x02] == 0x0A0A && !(rt[0x45] & 0x2000) && (rt[0x63] & 0x00E0) == 0x00E0 && (rt[0x66] & 0x0C00) == 0x0C00 && (rt[0x8E] & 0x000D) == 0x0005 &&
+	     pr[0x24] == 0x0400 && pr[0x37] == 0x1C00 && pr[0x77] == 0x9F00,
+	     "códec: los auriculares, con su bomba de carga y su secuencia");
+	mira((rt[0x63] & 0xE818) == 0xE818 && pr[0x3D] == 0x3600 && pr[0x23] == 0x1804, "códec: la referencia y los privados de arranque");
+	mira((rt[0xBB] & 0xE000) == 0x6000 && (rt[0xFB] & 0x1100) == 0x1100, "códec: el jack, por JD2");
+	/* el DMA elegido */
+	if (!strcmp(e, "acer") || !strcmp(e, "prueba") || !strcmp(e, "jack"))
+		mira(strstr(estado.detalle, "la DRAM, lista") != 0, "el anillo en la DRAM del DSP, con la lista enlazada");
+	if (!strcmp(e, "lento"))
+		mira(strstr(estado.detalle, "la DRAM, recarga") != 0 && shim[0xEC / 4] == 0x60000004 && shim[0xE8 / 4] == 25,
+		     "reloj de 19,2 MHz (divisor 4/25), una trama por entrada (DMA de 32 bits) y recarga automática, porque la lista no va");
+	if (!strcmp(e, "ram"))
+		mira(strstr(estado.detalle, "RAM, lista") != 0, "sin la DRAM del DSP: el anillo en la memoria del equipo");
+	if (!strcmp(e, "alreves"))
+		mira(strstr(estado.detalle, "RAM, recarga") != 0, "con el «handshake» al revés y sin lista: lo encuentra");
+	mira(anillo != 0, "el anillo, para servicio.c");
+	/* en marcha: la posición avanza a 192000 octetos por segundo y da la vuelta */
+	mira(t.empezar() == 1, "empezar(): el DMA en marcha");
+	s0 = sonado[0];
+	p0 = t.posicion();
+	sim_espera_us(100000);
+	p1 = t.posicion();
+	mira(((p1 - p0) % ANILLO) > 18500 && ((p1 - p0) % ANILLO) < 19900, "posicion(): 19200 octetos en 100 ms (48 kHz, 16 bits, estéreo)");
+	for (i = 0; i < 12; i++) {
+		sim_espera_us(100000);
+		t.vigilar();
+	}
+	mira(t.posicion() < ANILLO && (dmac[0x3A0 / 4] & 1), "sigue dando vueltas al anillo tras 1,3 s (4 vueltas)");
+	mira(sonado[0] - s0 > 61000 && sonado[0] - s0 < 64000 && sonado[2] == 0 ? 1 : !strcmp(e, "prueba") && sonado[0] - s0 > 61000,
+	     "por el SSP0 salen 48000 tramas por segundo");
+	if (!strcmp(e, "prueba")) {
+		mira(escritas[0] > 20000 && escritas[2] > 20000, "con lpe_prueba=1: pitidos a mano por el SSP0 y por el SSP2");
+	}
+	if (!strcmp(e, "jack")) {
+		/* enchufado es el bit a 0 */
+		jack_bit = 0;
+		t.vigilar();
+		mira(rt[0x01] == 0xC8C8 && estado.auriculares == 1 && estado.salida == 1, "lpe_jack=1: al enchufar los auriculares (el bit a 0), los altavoces callan");
+		jack_bit = 1;
+		t.vigilar();
+		mira(rt[0x01] == 0x0808 && estado.auriculares == 0, "y al quitarlos, vuelven");
+	}
+	/* el canal que se para solo: vigilar lo vuelve a arrancar */
+	dmac[0x3A0 / 4] &= ~1u;
+	t.vigilar();
+	mira((dmac[0x3A0 / 4] & 1) != 0, "si el canal del DMA se para, vigilar() lo arranca otra vez");
+	t.callar();
+	mira(rt[0x01] == 0xC8C8 && rt[0x02] == 0xC8C8 && rt[0x61] == 0 && !(dmac[0x3A0 / 4] & 1) && !(ssp[0][0] & 0x80), "callar(): el códec sin corriente, el DMA y el SSP parados");
+	mira(mal == 0, "el LPE de mentira no ha visto nada mal hecho");
+	(void)callado_;
+	printf("prueba: %d fallos\n", fallos);
+	return fallos != 0;
+}

@@ -850,11 +850,13 @@ módulo UDisposi
     ; =========================================================================
     constante SERVIDOR_INFORME = "https://hispados.es/informe/enviar.php"
     constante PRIMERA_LÍNEA = "Hispa-Pentium: informe de los dispositivos que fallan"
-    constante CABE_ENVÍO = 32000
-    constante CABE_UTF8 = 64000                ; (lo más que da la 437: dos octetos por letra)
-    constante MAX_LÍN = 4000
+    constante CABE_ENVÍO = 120000              ; (INFORME-TODO) con todo el equipo (el receptor admite 256 KB en UTF-8)
+    constante CABE_UTF8 = 240000               ; (lo más que da la 437: dos octetos por letra)
+    constante MAX_LÍN = 12000
+    constante CABE_REGISTRO = 30000            ; (INFORME-TODO) lo más del registro del arranque que va entero
+    constante ID_V_GUARDAR = 34                ; (INFORME-TODO) «Guardar en una memoria USB»
     constante MAX_OCULTAR = 12
-    constante CABE_MEM = 16384
+    constante CABE_MEM = 40000
     constante MAX_POR_FUENTE = 40              ; las líneas de un registro, por aparato
     constante ÚLTIMAS = 30                     ; lo último del registro de la Wi-Fi / del Bluetooth
     constante F_ARRANQUE = 0
@@ -867,9 +869,10 @@ módulo UDisposi
     ; (las palabras que, si salen en una línea, la quitan entera)
     constante QUITAR = "clave|contrase|password|passwd|passphrase|psk|pmk|ptk|gtk|secret|token|testigo|cookie|galleta|msdm|slic|uuid|serial|de serie|nº serie|n.º serie|número de serie|sku"
 
-    variable envío: arreglo [CABE_ENVÍO] de byte           ; en la 437, con \r\n
+    variable envío: puntero a byte                         ; en la 437, con \r\n ((INFORME-TODO) CABE_ENVÍO octetos pedidos con más_memoria: no cabe en un arreglo)
+    variable envío_n: nat32                                ; lo que lleva
     variable envío_lleno: bool
-    variable envío_utf8: arreglo [CABE_UTF8] de byte
+    variable envío_utf8: puntero a byte                    ; (CABE_UTF8 octetos, igual)
     variable n_utf8: nat32
     variable respuesta: arreglo [1024] de byte
     variable servidor: arreglo [200] de byte
@@ -898,18 +901,22 @@ módulo UDisposi
     variable rf_nombre: arreglo [40] de byte
     variable anillo: arreglo [ÚLTIMAS] de arreglo [200] de byte
     variable anillo_ya: arreglo [ÚLTIMAS] de bool
-    variable smb: arreglo [1100] de byte
+    variable smb: arreglo [3200] de byte
     variable vista_al: ent32
 
     ; ---- poner líneas en el informe ----
     función env_pon(s: puntero a byte)
-        si envío_lleno entonces devolver fin
-        si longitud(envío) + longitud(s) + 64 >= CABE_ENVÍO entonces
-            concatenar(envío, "(el informe no cabe entero: aquí se corta)\r\n")
+        variable k: nat32
+        si envío_lleno o envío = nulo entonces devolver fin
+        k := longitud(s)
+        si envío_n + k + 64 >= CABE_ENVÍO entonces
+            Textos32.copiar(puntero(nat32(envío) + envío_n), "(el informe no cabe entero: aquí se corta)\r\n")
+            envío_n := envío_n + 44
             envío_lleno := cierto
             devolver
         fin
-        concatenar(envío, s)
+        Textos32.copiar(puntero(nat32(envío) + envío_n), s)
+        envío_n := envío_n + k
     fin
 
     ; una línea nuestra, tal cual (sin sanear: los textos fijos del informe)
@@ -1328,6 +1335,10 @@ módulo UDisposi
     función toca(i: nat32): bool
         variable k: arreglo [80] de byte
         variable a: nat32
+        ; (INFORME-TODO) lo que no se deja enumerar: lo que dice de ello usb.cas
+        si lista[i].bus = BUS_USB y lista[i].dirección >= 0x100 entonces
+            devolver buscar(sx, "NO SE DEJA ENUMERAR") <> nulo o buscar(sx, "ALGO ENCHUFADO QUE NO HA AVISADO") <> nulo
+        fin
         identificador(i, k)
         a_mayúsculas(k)
         si longitud(k) >= 4 y buscar(sx, k) <> nulo entonces devolver cierto fin
@@ -1546,7 +1557,7 @@ módulo UDisposi
         variable r, i: nat32
         variable a, b, c: arreglo [80] de byte
         smb[0] := '\n'
-        r := ficha_del_equipo(dirección(smb[1]), 1090)
+        r := ficha_del_equipo(dirección(smb[1]), 3190)
         si es_error(r) entonces
             env_línea("Equipo (SMBIOS): este núcleo no lo dice (hace falta la base 0.8.12)")
             devolver
@@ -1585,6 +1596,65 @@ módulo UDisposi
             formatear(t, 200, "  BIOS: %s, versión %s, del %s", dd)
             env_fijo(t)
         fin
+        ; (INFORME-TODO) qué clase de equipo es, su procesador y sus módulos de memoria
+        de_smbios("caja", a)
+        si a[0] <> 0 entonces
+            dd[0] := nat32(nombre_caja(a))
+            dd[1] := nat32(dirección(a[0]))
+            formatear(t, 200, "  Clase de equipo: %s (caja de la clase %s del SMBIOS)", dd)
+            env_fijo(t)
+        fin
+        de_smbios("cpu_version", a)
+        de_smbios("cpu_zocalo", b)
+        de_smbios("cpu_mhz", c)
+        si a[0] <> 0 o c[0] <> 0 entonces
+            dd[0] := nat32(dirección(a[0]))
+            dd[1] := nat32(dirección(b[0]))
+            dd[2] := nat32(dirección(c[0]))
+            formatear(t, 200, "  Procesador (SMBIOS): %s, zócalo %s, %s", dd)
+            env_fijo(t)
+        fin
+        para i desde 1 hasta 8 hacer
+            dd[0] := i
+            formatear(t2, 40, "memoria_%u", dd)
+            de_smbios(t2, a)
+            si a[0] <> 0 entonces
+                formatear(t2, 40, "memoria_%u_en", dd)
+                de_smbios(t2, b)
+                formatear(t2, 40, "memoria_%u_de", dd)
+                de_smbios(t2, c)
+                dd[1] := nat32(dirección(a[0]))
+                dd[2] := nat32(dirección(b[0]))
+                dd[3] := nat32(dirección(c[0]))
+                formatear(t, 200, "  Módulo de memoria %u: %s; en %s; de %s", dd)
+                formatear(t2, 40, "memoria_%u_es", dd)
+                de_smbios(t2, a)
+                si a[0] <> 0 y longitud(t) + longitud(a) + 12 < 200 entonces
+                    concatenar(t, "; modelo ")
+                    concatenar(t, a)
+                fin
+                env_línea(t)
+            fin
+        fin
+    fin
+
+    ; (INFORME-TODO) la clase de la caja del SMBIOS, en palabras
+    función nombre_caja(v: puntero a byte): puntero a byte
+        variable k: nat32
+        k := 0
+        si v[0] >= '0' y v[0] <= '9' entonces k := v[0] - '0' fin
+        si v[1] >= '0' y v[1] <= '9' entonces k := k * 10 + v[1] - '0' fin
+        según nat16(k)
+            caso 3, 4, 5, 6, 7, 13, 15, 16, 24, 35: devolver "sobremesa"
+            caso 8, 9, 10, 14: devolver "portátil"
+            caso 11: devolver "de mano"
+            caso 30: devolver "tableta"
+            caso 31: devolver "convertible"
+            caso 32: devolver "tableta con base (desmontable)"
+            caso 17, 23, 28, 29: devolver "servidor"
+            caso 34, 36: devolver "equipo pequeño"
+        fin
+        devolver "otra"
     fin
 
     ; la ficha (las tres pestañas) del aparato i, sangrada
@@ -1626,12 +1696,23 @@ módulo UDisposi
         variable id: arreglo [24] de byte
         variable dn: arreglo [120] de byte
         variable cpu_hecho: bool
+        ; (INFORME-TODO) la memoria del informe, la primera vez
+        si envío = nulo entonces envío := más_memoria(CABE_ENVÍO) fin
+        si envío_utf8 = nulo entonces envío_utf8 := más_memoria(CABE_UTF8) fin
+        envío_n := 0
+        si envío = nulo o envío_utf8 = nulo entonces
+            envío := sin_memoria
+            envío_utf8 := sin_memoria
+            envío[0] := 0
+            envío_lleno := cierto
+            devolver
+        fin
         envío[0] := 0
         envío_lleno := falso
         letra_sistema := unidad_del_sistema()
         smb[0] := 0
         env_fijo(PRIMERA_LÍNEA)
-        env_fijo("(Lo manda el Administrador de dispositivos, con «Enviar informe de los dispositivos que fallan». No lleva números de serie, ni el UUID, ni contraseñas, ni nombres de redes o de usuarios, ni rutas de documentos, ni IP públicas.)")
+        env_fijo("(Lo manda el Administrador de dispositivos, con «Enviar informe». Dice TODO lo que hay en el equipo y qué controlador de Hispa-Pentium lo lleva, para saber qué falta. No lleva números de serie, ni el UUID, ni contraseñas, ni nombres de redes o de usuarios, ni rutas de documentos, ni IP públicas; las MAC, solo con su fabricante.)")
         f := dato(DATO_FECHA)
         dd[0] := (f >> 16) yb 31
         dd[1] := (f >> 21) yb 15
@@ -1724,8 +1805,149 @@ módulo UDisposi
                 env_línea(t)
             fin
         fin
+        ; (INFORME-TODO) y todo lo demás del equipo
+        env_detalle()
+        env_usb()
+        env_acpi()
+        env_registro()
         env_pon("\r\n")
-        env_fijo("== Fin del informe ==")
+        si envío_lleno entonces
+            ; (el final, siempre: el hueco de 64 letras de env_pon)
+            Textos32.copiar(puntero(nat32(envío) + envío_n), "== Fin del informe ==\r\n")
+            envío_n := envío_n + 23
+        sino
+            env_fijo("== Fin del informe ==")
+        fin
+    fin
+
+    ; ---- (INFORME-TODO) las partes nuevas: todo el equipo ----
+    ; una línea nuestra que no lleva nada de nadie (lo de ACPI y del USB: ni
+    ; nombres ni números de serie): sin sanear, salvo «<» y «>», que el
+    ; receptor no admite
+    función env_técnica(s: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 y i < 500 hacer
+            si s[i] = '<' entonces sa[i] := '(' sino si s[i] = '>' entonces sa[i] := ')' sino si s[i] < 32 entonces sa[i] := ' ' sino sa[i] := s[i] fin
+            i := i + 1
+        fin
+        sa[i] := 0
+        env_pon(sa)
+        env_pon("\r\n")
+    fin
+
+    ; la ficha entera de cada cosa que funciona (lo que falla ya la lleva arriba)
+    función env_detalle()
+        variable i: nat32
+        variable nom: arreglo [80] de byte
+        variable id: arreglo [24] de byte
+        env_pon("\r\n")
+        env_fijo("== Cada dispositivo, con todos sus datos ==")
+        env_fijo("(lo que falla ya está arriba, con lo suyo)")
+        para i desde 0 hasta n - 1 hacer
+            si no oculto[i] y no falla(i) entonces
+                nombre_de(i, nom, 80)
+                identificador(i, id)
+                dd[0] := nat32(marca_informe(lista[i].estado))
+                dd[1] := nat32(dirección(nom[0]))
+                dd[2] := nat32(dirección(id[0]))
+                si id[0] = 0 entonces dd[2] := nat32("-") fin
+                formatear(t, 200, "-- %s %s  [%s]", dd)
+                env_línea(t)
+                env_ficha(i)
+            fin
+        fin
+    fin
+
+    ; un texto del núcleo (la 162), línea a línea, al informe. Cuántas líneas
+    función env_del_núcleo(cuál: nat32): nat32
+        variable ini, k, i, j, líneas: nat32
+        ini := 0
+        j := 0
+        líneas := 0
+        mientras cierto hacer
+            k := texto_del_equipo(cuál, ini, rb, 4096)
+            si es_error(k) o k = 0 entonces romper fin
+            para i desde 0 hasta k - 1 hacer
+                si rb[i] = '\n' entonces
+                    rl[j] := 0
+                    env_técnica(rl)
+                    líneas := líneas + 1
+                    j := 0
+                sino si rb[i] <> '\r' y j < 500 entonces
+                    rl[j] := rb[i]
+                    j := j + 1
+                fin
+            fin
+            ini := ini + k
+        fin
+        si j > 0 entonces
+            rl[j] := 0
+            env_técnica(rl)
+            líneas := líneas + 1
+        fin
+        devolver líneas
+    fin
+
+    función env_usb()
+        env_pon("\r\n")
+        env_fijo("== El USB, con detalle ==")
+        si env_del_núcleo(2) = 0 entonces env_fijo("  (este núcleo no lo dice: hace falta la base de la 0.8.19)") fin
+    fin
+
+    ; todo lo de ACPI: lo que ha dado ACPI.BIN al núcleo en este arranque; o,
+    ; en las tabletas que van sin ACPI, lo que aprendió (\ACPIDISP.TXT)
+    función env_acpi()
+        variable ruta: arreglo [40] de byte
+        variable líneas: nat32
+        env_pon("\r\n")
+        env_fijo("== ACPI: las tablas y todos sus dispositivos ==")
+        env_fijo("(«SIN CONTROLADOR»: está en el equipo y Hispa-Pentium aún no sabe usarlo; «no está»: la BIOS lo nombra, pero este equipo no lo lleva)")
+        si env_del_núcleo(1) > 0 entonces devolver fin
+        en_sistema(ruta, "\\ACPIDISP.TXT")
+        si no rf_abre(ruta) entonces
+            env_fijo("  No hay datos de ACPI: el servicio de ACPI (ACPI.BIN) no está en marcha en este arranque («sinacpi», o el equipo no tiene ACPI) y no hay nada aprendido (\\ACPIDISP.TXT).")
+            devolver
+        fin
+        env_fijo("  (aprendido de ACPI en otro arranque de este equipo, que ahora va sin el servicio de ACPI: \\ACPIDISP.TXT)")
+        líneas := 0
+        mientras rf_línea() hacer
+            si rl[0] <> ';' y no empieza_por(rl, "equipo=") entonces
+                env_técnica(rl)
+                líneas := líneas + 1
+            fin
+        fin
+        rf_cierra()
+        si líneas = 0 entonces env_fijo("  (vacío)") fin
+    fin
+
+    ; el registro del arranque, entero (saneado, como todo): lo que dice cada
+    ; controlador de lo que ha visto. Va al final: si no cabe, se corta él
+    función env_registro()
+        variable puestas, letras: nat32
+        env_pon("\r\n")
+        env_fijo("== El registro del arranque ==")
+        si no abre_fuente(F_ARRANQUE) entonces
+            env_fijo("  (no hay)")
+            devolver
+        fin
+        puestas := 0
+        letras := 0
+        mientras rf_línea() hacer
+            si letras >= CABE_REGISTRO entonces
+                env_fijo("  (el registro sigue: aquí se corta)")
+                romper
+            fin
+            si rl[0] <> 0 y sanea(rl, F_ARRANQUE, falso) entonces
+                env_pon("  ")
+                env_pon(sa)
+                env_pon("\r\n")
+                letras := letras + longitud(sa) + 4
+                puestas := puestas + 1
+            fin
+        fin
+        rf_cierra()
+        si puestas = 0 entonces env_fijo("  (vacío)") fin
     fin
 
     ; ---- la copia en los Documentos ----
@@ -1762,6 +1984,43 @@ módulo UDisposi
             fin
         fin
         devolver falso
+    fin
+
+    ; (INFORME-TODO) «Guardar en una memoria USB»: el informe (el mismo texto
+    ; que se manda), a INFDISP.TXT de la primera memoria USB en la que se
+    ; pueda escribir. Lo que pasa, en resultado2
+    variable en_usb_bien: bool
+    variable sin_memoria: arreglo [8] de byte               ; (si no hay memoria para el informe: vacío)
+
+    función guarda_en_usb()
+        variable u: Info_unidad
+        variable ruta: arreglo [40] de byte
+        variable k, m, r: nat32
+        en_usb_bien := falso
+        n_utf8 := pag_437_a_utf8(envío, longitud(envío), envío_utf8, CABE_UTF8 - 1)
+        k := 0
+        mientras info_unidad(k, u) hacer
+            si u.letra <> 0 y u.solo_lectura = 0 y u.clase <> 1 y u.clase <> 0 y u.medio = MEDIO_USB entonces
+                ruta[0] := u.letra
+                ruta[1] := 0
+                concatenar(ruta, ":\\INFDISP.TXT")
+                m := crear(ruta)
+                si no es_error(m) entonces
+                    r := escribir_archivo(m, envío_utf8, n_utf8)
+                    cerrar(m)
+                    si r = n_utf8 entonces
+                        dd[0] := nat32(dirección(ruta[0]))
+                        formatear(resultado2, 300, "GUARDADO en la memoria USB: %s. Llévela a un equipo con Internet y mande ese archivo (por correo, o como le hayan dicho).", dd)
+                        imprimir1("disposit: informe: guardado en %s\n", nat32(dirección(ruta[0])))
+                        en_usb_bien := cierto
+                        devolver
+                    fin
+                fin
+            fin
+            k := k + 1
+        fin
+        Textos32.copiar(resultado2, "NO GUARDADO: no hay ninguna memoria USB en la que se pueda escribir. Enchufe una (con formato FAT o exFAT) y pulse otra vez «Guardar en una memoria USB».")
+        escribir("disposit: informe: no hay memoria USB en la que guardar\n")
     fin
 
     ; ---- mandarlo ----
@@ -1826,7 +2085,7 @@ módulo UDisposi
             k := k + 1
         fin
         si e = RED_SIN_TARJETA o e = RED_SIN_CABLE o e = RED_BUSCANDO entonces
-            Textos32.copiar(resultado, "NO ENVIADO: no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi)")
+            Textos32.copiar(resultado, "NO ENVIADO: no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi). Sin red: «Guardar en una memoria USB».")
             escribir("disposit: informe: NO ENVIADO (sin red)\n")
             devolver
         fin
@@ -2013,7 +2272,7 @@ módulo UDisposi
                 negrita(LA, yy, "Enviar informe de los dispositivos que fallan", C_TINTA)
                 yy := yy + LT + E
                 dd[0] := longitud(envío)
-                formatear(r, 240, "Esto es exactamente lo que se va a mandar a hispados.es (%u letras). No lleva números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni nada de sus documentos. Se guarda también una copia en sus Documentos.", dd)
+                formatear(r, 240, "Esto es exactamente lo que se va a mandar a hispados.es (%u letras): véalo antes. SIN datos personales: ni números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni sus documentos; las MAC, recortadas. Queda una copia en Documentos.", dd)
                 yy := yy + párrafo(LA, yy, ancho - 2 * LA, r, C_TINTA, falso, cierto) + 2 * E
             fin
             ; el texto, con sus renglones
@@ -2051,11 +2310,15 @@ módulo UDisposi
             ; los botones
             y2 := alto - alto_botón() - 4 * E
             si modo_v = V_RESULTADO entonces
-                botón(ID_V_VOLVER, LA, y2, "Volver a la lista", cierto, falso)
+                x := LA
+                x := x + botón(ID_V_VOLVER, x, y2, "Volver a la lista", cierto, falso) + LA
+                ; (INFORME-TODO) sin red (o si se quiere llevar): a una memoria USB
+                si no fue_enviado entonces botón(ID_V_GUARDAR, x, y2, "Guardar en una memoria USB", falso, falso) fin
             sino
                 x := LA
                 x := x + botón(ID_V_ENVIAR, x, y2, "Enviar", cierto, falso) + LA
-                botón(ID_V_CANCELAR, x, y2, "Cancelar", falso, falso)
+                x := x + botón(ID_V_CANCELAR, x, y2, "Cancelar", falso, falso) + LA
+                botón(ID_V_GUARDAR, x, y2, "Guardar en una memoria USB", falso, falso)
             fin
             si no asegurar_foco() entonces romper fin
             vueltas := vueltas + 1
@@ -2071,6 +2334,17 @@ módulo UDisposi
             modo_v := V_RESULTADO
             pinta_vista()
             manda_informe()
+            foco := ID_V_VOLVER
+        sino si id = ID_V_GUARDAR entonces
+            ; (INFORME-TODO) el mismo texto, a una memoria USB (para mandarlo
+            ; desde otro equipo cuando aquí no hay red)
+            guarda_en_usb()
+            si modo_v = V_VISTA entonces
+                Textos32.copiar(resultado, "NO ENVIADO todavía: guardado para llevarlo.")
+                si no en_usb_bien entonces Textos32.copiar(resultado, "NO ENVIADO, y no se ha podido guardar.") fin
+                fue_enviado := falso
+                modo_v := V_RESULTADO
+            fin
             foco := ID_V_VOLVER
         sino si id = ID_V_CANCELAR entonces
             modo_v := V_ÁRBOL

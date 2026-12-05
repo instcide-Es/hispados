@@ -156,7 +156,12 @@ static void pinta_ajustes(void)
 	rect(14, 62, AN - 28, 1, 0xA9C6EC);
 	if (!hay) {
 		texto(20, 80, "No hay tarjeta de sonido que Hispa-Pentium", TINTA);
-		texto(20, 98, "sepa llevar (HD Audio, AC'97 o Sound Blaster 16).", TINTA);
+		texto(20, 98, "sepa llevar (HD Audio, AC'97, Sound Blaster 16 o Intel LPE).", TINTA);
+		/* (SONIDO-BT) si hay un LPE (las tabletas Bay Trail) y no va, por qué */
+		if (e.detalle[0] && e.nombre[0]) {
+			texto(20, 122, e.nombre, SUAVE);
+			texto(20, 140, e.detalle, TINTA);
+		}
 		boton(AN - 104, AL - 42, 90, 28, "Cerrar", Z_CERRAR);
 		return;
 	}

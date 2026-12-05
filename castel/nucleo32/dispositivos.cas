@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -774,12 +774,16 @@ módulo Dispositivos
             fin
         fin
         ; y lo que no se ha dejado enumerar
-        para i desde 1 hasta n_fallos hacer
-            empieza(BUS_USB, 0x100 + i)
+        ; (INFORME-TODO) uno por sitio (antes, uno por intento: el Acer One 10
+        ; enseñaba ocho), solo los que siguen sin ir, y con dónde y qué pasa
+        i := 0
+        mientras Usb.fallo_texto(i, buf, 80) hacer
+            empieza(BUS_USB, 0x100 + i + 1)
             lleva(EST_ERROR, "usb.cas")
             Textos32.copiar(uno.nombre, "Aparato USB que no se deja enumerar")
-            Textos32.copiar(uno.detalle, "no contesta como debe al enumerarlo (se ha apuntado en el registro)")
+            copiar_hasta(uno.detalle, buf, 80)
             añade()
+            i := i + 1
         fin
     fin
 
@@ -943,6 +947,52 @@ módulo Dispositivos
                 pon(uno.detalle, "Bluetooth: el servicio BT.BIN no está en marcha", 80)
             fin
             añade()
+        fin
+        ; (SONIDO-BT) el sonido LPE de Intel (Bay Trail) y su códec por I2C
+        si Lpe.hay_lpe entonces
+            empieza(BUS_PLACA, 0x0CA0)
+            uno.clase := 0x040100
+            pon(uno.pnp, Lpe.f.hid_lpe, 16)
+            pon(uno.nombre, "Sonido Intel LPE (SST, Bay Trail)", 48)
+            recurso(REC_MEMORIA, Lpe.f.base0, 0x200000)
+            si Lpe.f.base1 <> 0 entonces recurso(REC_MEMORIA, Lpe.f.base1, 0x1000) fin
+            si hay_tarjeta() y estado_sonido.tarjeta = TARJETA_LPE entonces
+                lleva(EST_FUNCIONA, "SONIDO.BIN")
+                pon(uno.detalle, estado_sonido.detalle, 80)
+            sino si sin_sonido entonces
+                lleva(EST_APAGADO, "SONIDO.BIN")
+                pon(uno.detalle, "«sinsonido» en la línea del cargador", 80)
+            sino si hay_servicio_sonido() o sin_tarjeta_sonido entonces
+                lleva(EST_ERROR, "SONIDO.BIN")
+                pon(uno.detalle, estado_sonido.detalle, 80)
+                si uno.detalle[0] = 0 entonces pon(uno.detalle, "SONIDO.BIN no ha podido ponerlo en marcha (mire \\SONIDO.LOG)", 80) fin
+            sino
+                lleva(EST_FUNCIONA, "SONIDO.BIN")
+                pon(uno.detalle, "el servicio de sonido (SONIDO.BIN) aún no se ha puesto en marcha", 80)
+            fin
+            p := añade()
+            si Lpe.f.hid_codec[0] <> 0 entonces
+                empieza(BUS_PLACA, 0x0CA1)
+                uno.clase := 0x040100
+                pon(uno.pnp, Lpe.f.hid_codec, 16)
+                dd[0] := nat32(dirección(Lpe.f.hid_codec[0]))
+                formatear(uno.nombre, 48, "Códec de sonido por I2C (%s)", dd)
+                dd[0] := Lpe.f.i2c_uid
+                dd[1] := Lpe.f.esclavo
+                dd[2] := nat32(dirección(estado_sonido.códec[0]))
+                si hay_tarjeta() y estado_sonido.tarjeta = TARJETA_LPE entonces
+                    lleva(EST_FUNCIONA, "SONIDO.BIN")
+                    formatear(uno.detalle, 80, "en la I2C%u, dirección %02Xh: %s", dd)
+                sino si Lpe.hay_codec entonces
+                    si hay_servicio_sonido() o sin_tarjeta_sonido entonces lleva(EST_ERROR, "SONIDO.BIN") sino lleva(EST_FUNCIONA, "SONIDO.BIN") fin
+                    formatear(uno.detalle, 80, "en la I2C%u, dirección %02Xh", dd)
+                sino
+                    lleva(EST_ERROR, "lpe.cas")
+                    formatear(uno.detalle, 80, "en la I2C%u, dirección %02Xh: su I2C no se ha podido poner en marcha", dd)
+                fin
+                uno.padre := p
+                añade()
+            fin
         fin
         si Acel.acel_hay entonces
             empieza(BUS_PLACA, 0x0C81)
