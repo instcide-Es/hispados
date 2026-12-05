@@ -3,8 +3,10 @@
 ;  1) 3Ch «DATOS.DBF.BAK»: CF y AX; si abre, escribe «nuevo» y cierra
 ;  2) 3Dh «DATOS.DBF.BAK» (abrir): CF y AX
 ;  3) 3Ch «A.B.C»: CF y AX
-;  4) 3Dh «.\.\...\DATOS.DBFXXXXX» (132): recortada a 127 sería DATOS.DBF
-; Lo apunta en RES.TXT: «crear=C,XXXX abrir=C,XXXX abc=C,XXXX largo=C,XXXX».
+;  4) 3Dh «.\» x 63 y «DAT» (129): recortada a 127 sería «...\D», que existe
+;     (MS-DOS 6.22 no la recorta: error 2; Hispa-DOS, error 3)
+;  5) 3Ch con la misma: tampoco puede vaciar D
+; Lo apunta en RES.TXT: «crear=C,XXXX abrir=C,XXXX abc=C,XXXX largo=C,XXXX clargo=C,XXXX».
 ; (MS-DOS 6.22, probado como caja negra: crear, abrir y abc, error 2.)
 ; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
         org 100h
@@ -52,6 +54,16 @@
         int 21h
 .s4:    mov ah, 3Ch
         xor cx, cx
+        mov dx, n_largo
+        int 21h
+        mov di, r5
+        call apunta
+        jc .s5
+        mov bx, ax
+        mov ah, 3Eh
+        int 21h
+.s5:    mov ah, 3Ch
+        xor cx, cx
         mov dx, n_res
         int 21h
         jc .fin
@@ -86,12 +98,13 @@ apunta: mov byte [di], '0'
 n_dos   db "DATOS.DBF.BAK", 0
 n_abc   db "A.B.C", 0
 n_res   db "RES.TXT", 0
-n_largo times 59 db ".\"
-        db "DATOS.DBFXXXXX", 0
+n_largo times 63 db ".\"
+        db "DAT", 0
 nuevo   db "nuevo"
 txt     db "crear="
 r1      db "C,XXXX abrir="
 r2      db "C,XXXX abc="
 r3      db "C,XXXX largo="
-r4      db "C,XXXX", 13, 10
+r4      db "C,XXXX clargo="
+r5      db "C,XXXX", 13, 10
 fin_txt:

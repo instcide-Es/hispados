@@ -8387,7 +8387,7 @@ normalize:
         push si
         push di
         mov di, tmpath
-        mov cx, 127
+        mov cx, 128                 ; (K8) 127 letras y su 0 (con 127, la de 127 justas se rechazaba)
 .cp:
         mov al, [es:si]
         inc si
@@ -14958,9 +14958,10 @@ fcb_resolve:
 
 ; -> DI = SFT abierta por este FCB; CF si no está abierto. (Auditoría 05/12/2026,
 ; K9) el índice va en el FCB, que es del programa: solo vale una SFT abierta
-; con un FCB y por este proceso (antes, con un índice rancio o inventado, 14h/
-; 15h/21h/22h/27h/28h leían o escribían en el archivo de otro handle o de otro
-; proceso, y 10h lo cerraba). Pisa AX.
+; con un FCB y con el mismo nombre que el FCB (antes, con un índice rancio o
+; inventado, 14h/15h/21h/22h/27h/28h leían o escribían en el archivo de otro
+; handle u otro FCB, y 10h lo cerraba). No se mira el proceso: MS-DOS deja
+; usar el FCB a un hijo (EXEC) o a un residente (lo vio DeepSeek). Pisa CX.
 fcb_sft:
         mov es, [F_DS]
         mov bx, [fcb_off]
@@ -14979,8 +14980,14 @@ fcb_sft:
         je .bad
         test byte [di+SFT_FLAGS], 2     ; (K9) abierta con un FCB
         jz .bad
-        mov ax, [cur_psp]               ; (K9) y por este proceso
-        cmp [di+SFT_PSP], ax
+        push si                         ; (K9) y con su nombre
+        push di
+        lea si, [di+SFT_NAME]
+        lea di, [bx+1]
+        mov cx, 11
+        repe cmpsb                      ; DS:SI (SFT) con ES:DI (FCB)
+        pop di
+        pop si
         jne .bad
         clc
         ret
@@ -15261,15 +15268,8 @@ fcb_mark:
 ; abierta (mismo proceso y mismo nombre), se suelta. Los programas de FCB
 ; abren muchas veces sin cerrar y MS-DOS recicla esas entradas.
 fcb_reuse:
-        call fcb_sft                ; (de FCB y de este proceso: lo mira fcb_sft)
+        call fcb_sft                ; (de FCB y con el mismo nombre: lo mira fcb_sft)
         jc .r
-        push di
-        lea si, [di+SFT_NAME]
-        lea di, [bx+1]
-        mov cx, 11
-        repe cmpsb                  ; DS:SI (SFT) con ES:DI (FCB)
-        pop di
-        jne .r
         mov byte [es:bx+0x18], 0
         call sft_release
 .r:
