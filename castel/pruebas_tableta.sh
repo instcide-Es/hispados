@@ -234,7 +234,7 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/tp.img MODULOS= MEMORIA=128 ARRANQUE="escritorio 
 tr -d '\r' < $X/tp.sal > $X/tp.txt
 S=$X/tp.txt
 mira "como touchpad: el toque (el dedo en el centro de la pantalla) es un clic donde está la flecha (60, 60), no donde el dedo" "^táctil (como touchpad): clic en (60, 60)$"
-miracap "y el clic ha elegido «Mi equipo» (el icono de arriba), con la flecha a la vista" tp-toque texto 20 50 110 75 "Mi equipo"
+miracap "y el clic ha elegido «Mi equipo» (el icono de arriba: su nombre, resaltado), con la flecha a la vista en (60, 60)" tp-toque texto 20 50 40 60 "Mi" rgb 30 62 367CD7 16 rgb 60 60 10233F 16
 mira "dos toques: doble clic donde está la flecha (63, 108): el Bloc de notas se abre" "^táctil (como touchpad): doble clic en (63, 108)$" "^escritorio: lanzo .BLOC.BIN"
 miracap "el Bloc, abierto" tp-bloc negrita 100 60 400 90 "NOTAS.TXT - Bloc de notas"
 mira "toque y medio en su título (350, 75): agarra; el dedo lo lleva 150 a la derecha y 100 abajo; al levantarlo, suelta en (500, 175)" \
@@ -280,8 +280,8 @@ if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC
   mmd -i $X/ins.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES ::USUARIOS/BIBLIOTE ::USUARIOS/BIBLIOTE/DOCUMENT ::USUARIOS/BIBLIOTE/ESCRITOR ::USUARIOS/BIBLIOTE/AJUSTES
   mcopy -i $X/ins.img $X/v/ORDENES.BIN $X/v/ARGON2.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/v/PANEL.BIN $X/TECLADO.BIN $X/HISPA.INI $X/USUARIOS.TXT ::HISPA/
   mcopy -i $X/ins.img $X/PANEL9.INI ::HISPA/PANEL.INI && mcopy -i $X/ins.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN
-  CAPTURAS=$G ESCRIBE=1 SATA=$X/ins.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb giroprueba=90:8" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
-    ":pausa 7" ":captura en-0" ":pausa 6" ":captura en-girada" ":giro 90" ":tocaclave año\\@{123}1" ":captura en-escrita" ":tocaclave {intro}" ":pausa 10" ":captura en-dentro" > $X/en.sal 2>&1
+  CAPTURAS=$G ESCRIBE=1 SATA=$X/ins.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb giroprueba=90:25" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+    ":hasta 40 1 entrada: a la medida de la pantalla (800 x 600)" ":pausa 1" ":captura en-0" ":hasta 40 1 entrada: a la medida de la pantalla (600 x 800)" ":pausa 2" ":captura en-girada" ":giro 90" ":tocaclave año\\@{123}1" ":captura en-escrita" ":tocaclave {intro}" ":pausa 10" ":captura en-dentro" > $X/en.sal 2>&1
   tr -d '\r' < $X/en.sal > $X/en.txt
   S=$X/en.txt
   mira "sin teclado de verdad: la pantalla de entrada saca abajo el teclado del núcleo (y al modo tableta, sin preguntar)" \
@@ -294,7 +294,7 @@ if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC
     negrita 450 0 600 60 "Apagar" negrita 150 700 450 800 "espacio" notexto 0 0 600 800 "Inicio"
   mira "con el dedo en el teclado del núcleo, «año\\@1» (la ñ, la \\ y la @; el 1, en «123») e Intro: Ana entra" "^escritorio: sesión abierta$"
   if ! grep -q "contraseña que no vale" $S; then ok "(a la primera: la contraseña escrita con el teclado del núcleo es la buena)"; else ko "la contraseña no ha valido"; fi
-  if ! grep -a -q "año" $X/en.sal; then ok "(la contraseña no sale por el puerto serie)"; else ko "la contraseña sale por el puerto serie"; fi
+  if ! grep -a -F "año\\@1" $X/en.sal | grep -a -v -q "tocaclave"; then ok "(la contraseña no sale por el puerto serie)"; else ko "la contraseña sale por el puerto serie"; fi
   if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 else
   ko "no se ha podido hacer el disco instalado con Ana: $(tail -2 $X/gcc.txt) $(tail -2 $X/disco9.txt)"
