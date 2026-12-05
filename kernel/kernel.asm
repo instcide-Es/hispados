@@ -10169,6 +10169,11 @@ create_file:
         je .nopath
         inc si
         loop .chk
+        ; (auditoría 05/12/2026, K7; el N5 de Hispa-8086) que haya una entrada
+        ; de la SFT ANTES de vaciar o crear nada: sin ella, error 4 y el
+        ; archivo como estaba (sft_alloc solo busca y la pone a cero)
+        call sft_alloc
+        jc .r
         call find_wname
         jc .new
         cmp byte [cf_new], 0
@@ -13198,6 +13203,8 @@ fn_3c:
 fn_5b:
         mov al, 1
 fn_create:
+        call jft_alloc              ; (K7) un handle libre antes de tocar nada (solo busca)
+        jc ret_err
         mov es, [F_DS]
         mov si, [F_DX]
         mov cl, [F_CL]
@@ -13823,6 +13830,8 @@ fn_5a:
         mov byte [es:di+4], 0
         and byte [F_FL], 0xFE
         mov byte [F_AL], 1
+        call jft_alloc              ; (K7) un handle libre antes de crear (solo busca)
+        jc ret_err
         mov si, [F_DX]
         mov cl, [F_CL]
         mov al, 1
