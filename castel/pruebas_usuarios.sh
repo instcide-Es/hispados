@@ -145,13 +145,71 @@ módulo UEspia
 fin UEspia.
 CAS
 python3 -I $AQUI/ccastel.py $X/uespia.cas -o $X/uespia.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $X/uespia.asm -o $X/ESPIA.BIN || hechos=0
+# (MEDIO 304, tras DeepSeek) FALSA: lanza «ORDENES /C admin» (el núcleo pide la
+# contraseña de Ana), a los 3 s pone encima una ventana SIN_MARCO y ENCIMA (la
+# 182 de Win32) donde está la del núcleo, como haría un programa que la imita,
+# cuenta 9 s las teclas que le llegan y lo apunta en FALSA.TXT
+cat > $X/ufalsa.cas <<'CAS'
+módulo UFalsa
+    modelo usuario
+    importar Llamadas, Textos32
+    tipo Pide = estructura
+        nombre: puntero a byte
+        x, ye, ancho, alto: ent32
+        marcas: nat32
+    fin
+    variable pv: Pide
+    variable s: Suceso
+    función sc(n: nat32, a1: nat32, a2: nat32, a3: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a1}
+            mov ecx, {a2}
+            mov edx, {a3}
+            int 0x80
+        fin
+    fin
+    función principal(): byte
+        variable v, n, k, m: nat32
+        variable t: puntero a byte
+        lanzar("\\HISPA\\ORDENES.BIN", "/C admin")
+        dormir(300)
+        pv.nombre := "Modo administrador"
+        pv.x := 130
+        pv.ye := 200
+        pv.ancho := 540
+        pv.alto := 222
+        pv.marcas := 3                  ; SIN_MARCO y ENCIMA
+        v := sc(182, 0, 0, nat32(dirección(pv)))
+        n := 0
+        si no es_error(v) entonces
+            k := 0
+            mientras k < 900 hacer
+                mientras suceso(v, s, falso) hacer
+                    si s.clase = EV_TECLA entonces n := n + 1 fin
+                fin
+                dormir(1)
+                k := k + 1
+            fin
+        fin
+        si es_error(v) entonces t := "falsa: no se ha creado la ventana" sino si n = 0 entonces t := "falsa: ventana encima, 0 teclas" sino t := "falsa: ventana encima, LE HAN LLEGADO TECLAS" fin
+        m := crear("FALSA.TXT")
+        si no es_error(m) entonces
+            escribir_archivo(m, t, longitud(t))
+            cerrar(m)
+        fin
+        devolver 0
+    fin
+fin UFalsa.
+CAS
+python3 -I $AQUI/ccastel.py $X/ufalsa.cas -o $X/ufalsa.asm -I $AQUI/nucleo32 > $X/ufalsa.txt 2>&1 && nasm -f bin $X/ufalsa.asm -o $X/FALSA.BIN >> $X/ufalsa.txt 2>&1 || hechos=0
 $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 && mcopy -n -i $X/vivo.img '::*.BIN' $X/v/ > /dev/null 2>&1 || hechos=0
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI
 printf 'wifi: un diagnóstico de prueba\r\n' > $X/WIFI.LOG
 mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null && mmd -i $X/sis.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT \
   && mcopy -i $X/sis.img $X/v/ORDENES.BIN $X/v/RED.BIN $X/v/IPCONFIG.BIN $X/v/DESCARGA.BIN $X/v/SSHD.BIN $X/v/ARGON2.BIN $X/v/HOLA.BIN \
        $X/v/BLOC.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/PAQUETES.BIN $X/USUARIOS.BIN $X/HISPA.INI $X/WIFI.LOG ::HISPA/ \
-  && mcopy -i $X/sis.img $X/ESPIA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
+  && mcopy -i $X/sis.img $X/ESPIA.BIN $X/FALSA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
 if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o los discos de las pruebas de los usuarios: $(tail -n 2 $X/disco.txt) $(tail -n 2 $X/hpq.txt)"; return; fi
 ok "el disco de las pruebas: un sistema de antes (HISPA.INI con «usuario=Ana», sin USUARIOS.TXT) con USUARIOS.BIN, ARGON2.BIN, PAQUETES (la clave de prueba), la red y SSHD"
 python3 -I $AQUI/nucleo32/servidor_prueba.py $X/srv $X/raiz > $X/srv.txt 2>&1 &
@@ -268,7 +326,7 @@ cp $X/s2.img $X/e.img
 saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $X/U2.TXT > $X/U3.TXT && mcopy -o -i $X/e.img $X/U3.TXT ::HISPA/USUARIOS.TXT
 CAPTURAS=$X ESCRIBE=1 SATA=$X/e.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla ctrl-alt-delete" ":tecla meta_l" ":pausa 1" ":captura ue1" ":escribe nopuede" ":tecla ret" ":pausa 5" ":captura ue2" \
-  ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "admin" ":pausa 2" ":captura ue5" ":tecla ctrl-alt-delete" ":pausa 2" ":captura ue7" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
+  ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "\\falsa" ":pausa 6" ":captura ue5" ":tecla ctrl-alt-delete" ":pausa 2" ":captura ue7" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
   ":tecla meta_l-l" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secreta" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
   ":tecla esc" ":tecla meta_l-r" ":pausa 1" ":escribe usuarios" ":tecla ret" ":pausa 6" ":captura ue6" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
@@ -292,6 +350,13 @@ miracap "ADMIN en la Consola de Ana: la ventanita del núcleo pide SU contraseñ
 miracap "(MEDIO 304) mientras el núcleo pide la contraseña: la barra de tareas, oscura, «El sistema pide la contraseña»; Ctrl+Alt+Supr deja la ventanita de verdad delante, con su aviso" ue7 \
   negrita 200 560 600 600 "El sistema pide la contraseña" negrita 190 230 420 260 "ORDENES.BIN pide el modo administrador" \
   texto 130 400 700 450 "Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema."
+# (MEDIO 304, tras DeepSeek) la ventana falsa de FALSA (encima, sin marco,
+# creada DESPUÉS de la del núcleo): no le llega ninguna tecla (ue5 y ue7 ya
+# miran que la de verdad se ve delante, en su sitio)
+f=$(mdir -/ -b -i $X/e.img :: 2> /dev/null | grep -i '/FALSA\.TXT$' | head -1)
+v=$([ -n "$f" ] && mtype -i $X/e.img "$f" 2> /dev/null)
+if [ "$v" = "falsa: ventana encima, 0 teclas" ]; then ok "(MEDIO 304) una ventana de programa encima y sin marco, creada después de la del núcleo, no la tapa y no recibe ninguna tecla de la contraseña"
+else ko "(MEDIO 304) la ventana falsa: «${v:-no hay FALSA.TXT}» $(head -c 300 $X/ufalsa.txt 2> /dev/null)"; fi
 mira "con la contraseña de Ana, ORDENES (en su Consola) tiene el modo administrador" "^permisos: modo administrador para ORDENES.BIN"
 miracap "tras cerrar la sesión, otra vez la pantalla de entrada" ue3 negrita 300 70 500 110 "Elija su usuario"
 miracap "y el menú Inicio saluda a quien ha entrado: «Hola, Bea»" ue4 negrita 0 90 400 130 "Hola, Bea"
