@@ -150,7 +150,7 @@ unset ASAN_OPTIONS
 # ---- 2. REPRODUC.BIN y el paquete ----
 if bash $RD/hacer.sh $Y/REPRODUC.BIN > $Y/hacer.txt 2>&1; then ok "hacer.sh: REPRODUC.BIN ($(stat -c %s $Y/REPRODUC.BIN) octetos), para el Pentium (-march=i586: sin CMOV ni FCOMI)"
 else ko "hacer.sh no hace REPRODUC.BIN: $(tail -n 3 $Y/hacer.txt)"; return; fi
-if bash $RD/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=reproduc 1.2 REPRODUC.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=reproduc multimedia" $Y/paq/CATALOGO.LIN; then
+if bash $RD/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=reproduc 1.2.1 REPRODUC.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=reproduc multimedia" $Y/paq/CATALOGO.LIN; then
   ok "paquete.sh: el paquete «reproduc» 1.2 (multimedia) y su línea del catálogo"
 else ko "paquete.sh: $(tail -n 2 $Y/paq.txt)"; fi
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Y/semilla.asm > /dev/null && nasm -f bin $Y/semilla.asm -o $Y/SEMILLA.BIN || { ko "semilla.cas no compila"; return; }

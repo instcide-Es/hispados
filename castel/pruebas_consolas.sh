@@ -184,7 +184,7 @@ if JUEGOS_CARPETA='\JUEGOS' JUEGOS_ICONOS='\MENU' bash $K/hacer.sh $Y/c/BIN > $Y
    && [ -s $Y/c/BIN/HISPAZX.BIN ] && [ -s $Y/c/HISPAZX.ICP ] && [ -s $Y/c/BIN/ZX/PRUEB128.Z80 ] && ! find $Y/c -iname '*.rom' | grep -q .; then
   ok "hacer.sh: HISPANES.BIN ($(stat -c %s $Y/c/BIN/HISPANES.BIN) octetos), HISPASMS.BIN ($(stat -c %s $Y/c/BIN/HISPASMS.BIN)) e HISPAZX.BIN ($(stat -c %s $Y/c/BIN/HISPAZX.BIN)), para el Pentium (sin CMOV ni FCOMI), sus accesos e iconos y lo nuestro (Cometas, Buzo, MANDOS.NES, MANDOS.SMS, PRUEBA48.Z80 y PRUEB128.Z80), sin ninguna ROM"
 else ko "hacer.sh no hace las consolas: $(tail -n 3 $Y/hacer.txt)"; return; fi
-if bash $K/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=consolas 1.1 CONSOLAS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=consolas juegos" $Y/paq/CATALOGO.LIN \
+if bash $K/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=consolas 1.2 CONSOLAS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=consolas juegos" $Y/paq/CATALOGO.LIN \
    && [ "$(python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ | grep -c ' bien$')" = 16 ] && ! python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ | grep -qi '\.rom'; then
   ok "paquete.sh: el paquete «consolas» 1.1 (de tipo juegos, sin firmar): los tres en \\HISPA\\JUEGOS, lo nuestro en NES, SMS y ZX (sin ninguna ROM), los accesos e iconos en \\HISPA\\MENU y el LEEME"
 else ko "paquete.sh: $(tail -n 2 $Y/paq.txt) $(python3 -I $AQUI/../tools/hpq.py mira $Y/paq/CONSOLAS.HPQ 2>&1 | tail -n 3)"; fi

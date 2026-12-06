@@ -489,7 +489,8 @@ SISTEMA = [
     # (DISCOS, 0.8.16) 0.9.8: «Formatear...» y «Particiones...» (con la llamada 251: pide la base 0.8.16)
     # (NTFS-ESCRITURA, 0.8.17) 0.9.9: NTFS de leer y escribir; si no, por qué (sucio, hibernación, el diario a medias)
     # (VFAT, 0.8.18) 0.9.10: cambiar de nombre y «Nueva carpeta» con nombres largos (hasta 255 letras: pide la base 0.8.18)
-    ('equipo', '0.9.10', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0818, [
+    # (0.8.19) 0.9.11: el informe de dispositivos con todo (ACPI, SMBIOS, USB; la llamada 162), PC Card y CardBus, los fallos USB por puerto (pide la base 0.8.19)
+    ('equipo', '0.9.11', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0819, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
@@ -532,7 +533,8 @@ SISTEMA = [
     # abierto, «Salir del modo administrador») hasta que se cierra; con una base de antes, como antes
     # (CADUCA, 03/12/2026, Claude 1) y el catálogo de Internet: aviso si se firmó hace más de 7 días; con más
     # de 21, no se usa (el del servidor se firma cada día). Sigue en 1.9.5: la 1.9.5 aún no está publicada
-    ('paquetes', '1.9.5', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.19) 1.9.6: la barra de «Actualizar todo» ya no se desborda al 24 % (Acer One 10)
+    ('paquetes', '1.9.6', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -557,12 +559,14 @@ SISTEMA = [
     # y lo vuelve a intentar si la ventana lo está leyendo (el «Reintentando» se perdía)
     # (0.8.18) 0.8.18: DESCARGAR escribe en el disco de 32 K en 32 K; el TCP, los ACK por tandas (y el
     # dejado para el final no pasa de una conexión a otra); de 390 a 2110 K/s con el simulador del Wi-Fi
-    ('red', VERSION_0818, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.19) la red 0.8.19: la Realtek RTL8139 (IDR, TxConfig) y el informe dice dónde se queda (TravelMate)
+    ('red', VERSION_0819, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
     # (0.8.18, 03/12/2026) HTTPS.BIN cambia de verdad (la biblioteca de los programas): tls 0.8.10
-    ('tls', '0.8.10', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.19) 0.8.11: TLS.BIN cambia de verdad (la biblioteca de los programas)
+    ('tls', '0.8.11', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
@@ -576,11 +580,13 @@ SISTEMA = [
     # (0.8.15) 0.9.2: (AUDITORÍA P6) la llave y los servidores conocidos de SSH, en
     # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
     # (CLAVES, 0.8.17) 0.9.3: «Dejar entrar a Claude»: «Mostrar la contraseña» y el aviso de Bloq Mayús
-    ('ssh', '0.9.3', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
+    # (0.8.19) 0.9.4: SSHD /SERVICIO apagado no escucha (auditoría del 02/12) y Mayús+Tab por SSH (ESC [ Z)
+    ('ssh', '0.9.4', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     # (0.8.17, auditoría del 02/12/2026) 0.8.10: en la tabla de nombres, solo nombres limpios (el Hostname
     # de otro nodo podía poner cualquier nombre, p. ej. actualiza.hispados.es, antes que el DNS)
-    ('tailscal', '0.8.10', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
+    # (0.8.19) 0.8.11: /SERVICIO, apagado, no se conecta (auditoría del 02/12)
+    ('tailscal', '0.8.11', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
     # (WIFI) el Wi-Fi (castel/nucleo32/wifi/, docs/PENTIUM.md «El Wi-Fi»); el microcódigo, con su licencia
     # (0.8.10) (INTEL) la Intel 7265, etapa 1: encuentra las redes (sin el firmware de Intel, que no va en el paquete)
@@ -606,13 +612,15 @@ SISTEMA = [
     # (BT-REINICIO, 03/12/2026) 0.4, solo por el servidor para la 0.8.17: el firmware de la Realtek por lo que lleva (los nombres cortos de INSTALAR, también en C:\FIRMWARE con cuentas), 1,5 Mbaudios en caliente y el aviso de qué falta
     # (0.8.18, TRASLADO-FW) 0.5: con cuentas, el firmware ya no se mira en C:\FIRMWARE (lo puede escribir cualquiera):
     # el núcleo 0.8.18 lo traslada solo a \HISPA\FIRMWARE al arrancar (por eso pide la base 0.8.18)
-    ('bluetoot', '0.5', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+    # (0.8.19) 0.6: (auditoría del 02/12) SMP sin claves de menos de 7 octetos (KNOB) y el descriptor HID del SDP, por niveles
+    ('bluetoot', '0.6', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_0818, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
     # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)
-    ('sonido', '1.1', 'El sonido: el servicio de sonido (HD Audio, AC\'97 y Sound Blaster 16; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
-     'base >= ' + VERSION_SONIDO, [
+    # (0.8.19) 1.2: el ALi M5451 (TravelMate 632XV) y el LPE de las tabletas Bay Trail con el RT5640, sin firmware y con caja negra (pide la base 0.8.19)
+    ('sonido', '1.2', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
+     'base >= ' + VERSION_0819, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV')]),
     # (OFICINA2) hvprun 0.10: la rueda, Alt+letra, los títulos largos (con más
@@ -657,7 +665,8 @@ SISTEMA = [
     # Flip y WaitForVerticalBlank en el refresco, Sleep fino con
     # timeBeginPeriod y los mandos USB. Con una base de antes (sin la 250) hace
     # lo de siempre
-    ('win32', '1.4', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_084, [
+    # (0.8.19) 1.5: lo que pedía Half-Life 1 «Anthology» (SHLWAPI, IMM32, OLEAUT32, IPHLPAPI, XINPUT, DWMAPI, colas de temporizadores, CreateProcess...) y los iconos con topes (pide la base 0.8.19)
+    ('win32', '1.5', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -867,7 +876,8 @@ OPCIONALES = [
     # (ESCUDO) el antivirus (castel/nucleo32/escudo/paquete.sh). Sus firmas, aparte
     # (los paquetes «escbase», «escmes» y «escdia», que hace tools/escudo_firmas.py)
     # (0.8.10) 0.2.2: sin la lista de paquetes, otra vez a los 10 s, y el aviso en corto (el HP Mini)
-    ('escudo', '0.2.2', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
+    # (0.8.19) 0.2.3: (auditoría del 02/12) dice lo que no ha podido mirar y mira un ZIP con algo delante
+    ('escudo', '0.2.3', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
      'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
         ('ESCUDO.BIN', r'\HISPA\ESCUDO.BIN'), ('ESCUDO/LEEME.TXT', r'\HISPA\ESCUDO\LEEME.TXT'),
         ('MENU/ESCUDO.MNU', r'\HISPA\MENU\ESCUDO.MNU'), ('MENU/ESCUDO.ICP', r'\HISPA\MENU\ESCUDO.ICP')]),
@@ -886,7 +896,8 @@ OPCIONALES = [
     # Cuentas 2 y Pintura 2 (memchr, strrchr, F11 y F12, las imágenes TGA)
     # (TABLETA, 0.8.16) 2.0.3: el corrector común (oficina/comun/orto_usuario.c: las palabras propias, las mismas que el teclado en pantalla)
     # (VFAT, 0.8.18) 2.0.4: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
-    ('pluma', '2.0.4', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
+    # (0.8.19) 2.0.5: PLUMA.BIN cambia de verdad
+    ('pluma', '2.0.5', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
      'base >= ' + VERSION_0818, [
         ('PLUMA.BIN', r'\HISPA\PLUMA.BIN'), ('PLUMA/LEEME.TXT', r'\HISPA\PLUMA\LEEME.TXT'),
         ('PLUMA/DICCIO.DAT', r'\HISPA\PLUMA\DICCIO.DAT'),
@@ -923,7 +934,8 @@ OPCIONALES = [
     # (0.8.17) 1.1.1: (auditoría del 02/12/2026) el largo del «vendor» de los OGG Vorbis
     # (COPIAR-CD, 0.8.18) 1.2: «Copiar el CD» (MP3 con LAME o shine, FLAC, OGG y WAV; CD-Text y gnudb;
     # Música\Artista\Disco\NN - Título.ext con nombres largos)
-    ('reproduc', '1.2', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
+    # (0.8.19) 1.2.1: (auditoría del 02/12) un MP3 sin tramas no se toma por uno y el bucle de un WAV siempre avanza
+    ('reproduc', '1.2.1', 'El Reproductor: música (MP3, OGG, FLAC, WAV, MOD, XM, S3M, IT) y CD de música, con lista, ecualizador de 10 bandas y visualización',
      'base >= ' + VERSION_087 + ', sonido >= 1.0', [
         ('BIN/REPRODUC.BIN', r'\HISPA\REPRODUC.BIN'), ('REPRODUC.TXT', r'\HISPA\REPRODUC.TXT'),
         ('REPRODUC.MNU', r'\HISPA\MENU\REPRODUC.MNU'), ('REPRODUC.ICP', r'\HISPA\MENU\REPRODUC.ICP')]),
@@ -940,7 +952,8 @@ OPCIONALES = [
     # Los mandos, por la 250, 5 (base 0.8.15; sin ella, solo el teclado). (CONSOLAS-RÁPIDAS) 1.1: el
     # contador de cuadros (F9), la pantalla completa estirada y la medida al registro (250/9 y 250/10:
     # con una base de antes, sin el tiempo de componer ni el registro)
-    ('consolas', '1.1', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
+    # (0.8.19) 1.2: (auditoría del 02/12) la cinta del Spectrum, TZX y SMS sin leer de más, los prefijos DD/FD del Z80
+    ('consolas', '1.2', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
      'base >= 0.8.4',
      [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
       for j in ('HISPANES', 'HISPASMS', 'HISPAZX')
@@ -958,7 +971,8 @@ OPCIONALES = [
     # Correo); pide la base 0.8.15 (la que muda el CORREO de antes)
     # (CLAVES, 0.8.17) 1.0.5: «Mostrar» en la contraseña de la cuenta y el aviso de Bloq Mayús
     # (VFAT, 0.8.18) 1.0.6: los adjuntos, con su nombre largo (antes en 8+3): pide la base 0.8.18
-    ('correo', '1.0.6', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
+    # (0.8.19) 1.0.7: (auditoría del 02/12) «factura.exe.» también es un programa
+    ('correo', '1.0.7', 'Correo: el cliente de correo (IMAP, POP3 y SMTP, siempre cifrado; HTML sin scripts, adjuntos por Escudo, sin conexión)',
      'base >= ' + VERSION_0818 + ', red >= 0.8.1, tls >= ' + VERSION_087, [
         ('CORREO.BIN', r'\HISPA\CORREO.BIN'), ('CORREO.TXT', r'\HISPA\CORREO.TXT'),
         ('CORREO.MNU', r'\HISPA\MENU\CORREO.MNU'), ('CORREO.ICP', r'\HISPA\MENU\CORREO.ICP')]),
@@ -967,8 +981,9 @@ OPCIONALES = [
     # de Microsoft (la lista REDIST.LST: se bajan de Microsoft, no van aquí)
     # (0.8.17) 1.0.1: (auditoría del 02/12/2026) el instalador de las DLL, leído una vez y con la suma mirada otra vez, desde una carpeta del sistema
     # (0.8.18) 1.0.2: (auditoría del 02/12/2026) las DLL a \WIN32 desde una carpeta del sistema, con la suma mirada otra vez
-    ('compat', '1.0.2', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
-     'base >= 0.8.4, win32 >= 1.0', [
+    # (0.8.19) 1.0.3: la carpeta del usuario con su motivo (y una temporal si no se escribe), desde otras unidades, comillas (pide la base 0.8.19)
+    ('compat', '1.0.3', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+     'base >= ' + VERSION_0819 + ', win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
         ('COMPAT.MNU', r'\HISPA\MENU\COMPAT.MNU'), ('COMPAT.ICP', r'\HISPA\MENU\COMPAT.ICP')]),
