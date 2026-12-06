@@ -108,6 +108,9 @@ y `desactiva` (lo escribe solo el gestor, entero y con `fsync`).
 | `carpeta=` | `/` | dónde corre (y su HOME) |
 | `entorno=` | | `CLAVE=VALOR` (hasta 8 líneas) |
 | `registro_max=` | 512 | KB de su registro antes de rotarlo |
+| `limite_memoria=` | | [fase 1] MB de memoria (RLIMIT_AS: lo que suman sus regiones; pasarse da ENOMEM) |
+| `limite_archivos=` | | [fase 1] descriptores abiertos (RLIMIT_NOFILE) |
+| `limite_procesos=` | | [fase 1] procesos vivos de su usuario (RLIMIT_NPROC: fork da EAGAIN) |
 | `arranque=` | `si` | arrancar al encender |
 
 Un ejemplo, `/casa/.hispa/servicios/web.servicio`:
@@ -287,3 +290,118 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
 Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).
+
+## 10. Fase 1 (07/12/2026): usuarios de servicio, SSHD separado, TLS poscuántico, doble firma y la pila
+
+Lo que se ha hecho en la fase 1, por etapas (rama `hispa64-servidor`).
+
+### 10.1 Los usuarios de servicio, con su carpeta propia
+
+Cada servicio que no es de root tiene **su carpeta propia**,
+`/casa/.servicios/NOMBRE` (sin casa en el disco, `/tmp/.hispa-servicios/
+carpetas/NOMBRE`). La crea el gestor al leer los servicios y le dice al
+núcleo que es de su uid (la llamada 640, op 4, solo uid 0). Es su `HOME`, su
+`TMPDIR` (`…/tmp`), está en `HISPA_CARPETA`, y es donde corre (salvo
+`carpeta=`).
+
+El núcleo decide el dueño por la ruta (FAT no guarda dueños), como con
+`/casa/NOMBRE` de una cuenta:
+
+- la carpeta y lo de dentro son **de su uid**: stat dice ese uid y 0700 (las
+  carpetas) o 0600 (los archivos); los demás (que no sean uid 0) ni la abren
+  ni la listan; el dueño no la borra ni la cambia de nombre;
+- **un uid de servicio** (100 a 999, y `nadie`, 65534) **solo escribe en las
+  carpetas de su uid** (dos servicios del mismo usuario se ven, p. ej. nginx
+  y PHP-FPM con `web`) **y en `/dev`** (`/dev/null`...): ni en `/tmp`, ni en
+  la casa, ni en `/sistema`, ni en otro disco. Leer lo del sistema, sí;
+- un nombre con «~» debajo de `/casa/.servicios` (un alias 8.3 de FAT que
+  llevaría a la carpeta de otro), negado a todos menos uid 0.
+
+Los usuarios del sistema: `hora`=120, `web`=130, `datos`=140, `nadie`=65534,
+`sshd`=110 (el hijo de la red de SSHD) y los de
+`/casa/.hispa/servicios/usuarios.txt` («nombre:uid», 100 a 999). Los
+sockets entre servicios de distinto usuario, por TCP en 127.0.0.1 (un socket
+de Unix solo puede ir en la carpeta de su uid).
+
+### 10.2 Los límites por servicio
+
+`limite_memoria=MB`, `limite_archivos=N` y `limite_procesos=N`: el gestor los
+pone con `setrlimit` (lo de ahora y lo más) **antes de bajar de usuario**: el
+servicio ya no los puede subir. En el núcleo, nuevos: **RLIMIT_AS** (lo que
+suman las regiones del proceso; `mmap`, `brk` y `mremap` dan ENOMEM al
+pasarse) y **RLIMIT_NPROC** (los procesos vivos del uid real; `fork` da
+EAGAIN; uid 0, sin tope); se heredan al bifurcar y al ejecutar. RLIMIT_NOFILE
+ya estaba.
+
+### 10.3 La cuota de todos los registros
+
+Cada registro tiene su tope (`registro_max=`); todos juntos, como mucho
+`registros_max_mb=` (en `/casa/.hispa/servicios/servicios.txt`; 64 MB por
+omisión): el gestor lo mira al arrancar y cada minuto y, si se pasa, borra
+los rotados (`NOMBRE.log.N`) más viejos y lo apunta en `servicios.log`.
+
+### 10.4 SSHD con separación de privilegios, e IPv6
+
+Como OpenSSH: por cada conexión,
+
+- un **monitor** (uid 0), que tiene la llave del equipo y lee la base de las
+  cuentas, y
+- un **hijo de la red** que baja a `sshd` (uid 110; sin grupos;
+  `PR_SET_NO_NEW_PRIVS`; como uid de servicio, el núcleo no le deja escribir
+  nada) y es **el único que habla con la otra punta**: el saludo, el
+  intercambio de claves (también el poscuántico) y la entrada.
+
+El hijo le pregunta al monitor, por un `socketpair` con mensajes pequeños
+(largo, tipo y lo suyo; el monitor mira cada largo):
+
+- `F`: **firmar el resumen** del intercambio con la llave del equipo (el
+  hijo no la tiene; `ssh.c` llama a `firma_fuera`). El primer resumen que
+  firma el monitor es, para él, el identificador de la sesión;
+- `P`: ¿vale esta llave para este usuario?;
+- `K`: la llave y su firma: **el monitor rehace lo firmado con SU
+  identificador de la sesión** (no con lo que diga el hijo) y la comprueba;
+- `C`: una contraseña (Argon2id; la espera tras una mala y el «fuera» a la
+  tercera, del monitor);
+- `S`: ha entrado: el estado del transporte (las claves de la sesión, los
+  números de secuencia, lo ya leído), sin nada del equipo.
+
+Al entrar, el monitor abre la sesión en un proceso que **ya es del usuario**
+(sus grupos, `setresgid`, `setresuid`); si el cliente vuelve a intercambiar
+claves, la sesión también le pide la firma (como mucho una por minuto). Sin
+ser uid 0 (las pruebas en el anfitrión sin root), sin separar; y con
+`HISPA_SSHD_SIN_SEPARAR=1`, también (para comparar).
+
+**IPv6**: SSHD escucha con un socket `AF_INET6` sin `IPV6_V6ONLY` (IPv6 e
+IPv4 a la vez; si no hay IPv6, solo IPv4; `HISPA_SSHD_SOLO_IPV4=1`, solo
+IPv4). Los vetos y el tope por minuto, por dirección de 16 octetos (las IPv4,
+como `::ffff:a.b.c.d`); el veto al cortafuegos, con el texto IPv6.
+
+Lo que queda: **chroot** del hijo de la red (el núcleo de Hispa-64 no tiene
+`chroot`: el hijo puede leer lo que lee cualquiera, aunque no escribir).
+
+### 10.5 Las pruebas de la fase 1
+
+En `pruebas_servidor.sh` (en el PC de Albinyana): el anfitrión, 13 de 13 (con
+la cuota de los registros); en QEMU, 24 de 24 tras arreglar la prueba de
+«apagar» (las líneas del puerto serie se mezclaban): la carpeta propia (escribe
+en ella y en su TMPDIR; en /tmp, la casa, la carpeta de otro servicio o un alias
+8.3, EACCES; ni leer la de otro; stat: uid 130 y 0700), los límites (mmap
+de más de 64 MB, ENOMEM; 40 descriptores; 4 hijos y EAGAIN), SSHD separado
+(el hijo de la red, uid 110/110) y por IPv6 ([::1]:22). Y
+`seguridad/pruebas/ssh.sh` como root en el PC (SSHD separado con cuentas):
+15 de 15 (llave, contraseña con ñ y €, contraseña mala con su espera, pty y
+tuberías, SSH contra SSHD).
+
+### 10.6 Dónde va la fase 1 (por si se corta el trabajo)
+
+| Etapa | Estado | Dónde |
+|---|---|---|
+| 1. Usuarios de servicio, carpetas, límites, cuota | **hecha** | `hispa64-servidor` 8b8f3bb6, fd07ed1f |
+| 2. SSHD separado e IPv6 | **hecha** | `hispa64-servidor` 5014992f |
+| 3. TLS 1.3 poscuántico (X25519MLKEM768) | en marcha | rama `h64srv-tls13` |
+| 4. Doble firma Ed25519 + ML-DSA-65 | en marcha | rama `h64srv-mldsa` |
+| 5. La pila: nginx + OpenSSL 3.5, PHP-FPM, acme.sh | en marcha | rama `h64srv-pila` |
+| 5. La pila: MariaDB | en marcha | rama `h64srv-mariadb` |
+| Fase 2: el Panel Hispa | en marcha | rama `h64srv-panel` |
+
+Cada rama sale de `hispa64-servidor` y se fusiona en ella al acabar.
