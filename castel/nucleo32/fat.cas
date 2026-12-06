@@ -1333,7 +1333,11 @@ módulo Fat
             dispo[k] := mayúscula(t[k])
             k := k + 1
         fin
-        si (k = n o t[k] = '.' o t[k] = ' ') y es_dispositivo(dispo) entonces devolver NOMBRE_MALO fin
+        ; (0.8.19) como Windows: lo de antes del primer punto, sin los espacios
+        ; del final («CON .TXT», sí; «Con comillas.txt» no es CON: vale)
+        i := k
+        mientras i < n y t[i] = ' ' hacer i := i + 1 fin
+        si (i = n o t[i] = '.') y es_dispositivo(dispo) entonces devolver NOMBRE_MALO fin
         si a_once(t, n, nv_once) y nombre_vale(nv_once) entonces
             si no necesita_largo(t, n) entonces devolver 0 fin
             nv_nt := 0
