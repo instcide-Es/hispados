@@ -27,7 +27,7 @@ static i64 ms_desde(const u64 *a)
 static void bajos(void)
 {
 	static int fx;
-	u64 a[2], t[2], its[4], cur[4], m = 0;
+	u64 a[2], t[2], b2[2], its[4], cur[4], m = 0;
 	unsigned char q[208];
 	i64 r, r2, fd, ms, ms2;
 	int k, ceros;
@@ -40,12 +40,24 @@ static void bajos(void)
 	if (t[1] >= 1000000000) { t[0]++; t[1] -= 1000000000; }
 	r = sis6(S_FUTEX, (i64)&fx, 9 | 128, 0, (i64)t, 0, -1);
 	ms = ms_desde(a);
-	sis(S_CLOCK_GETTIME, 0, t, 0);
-	sis(S_CLOCK_GETTIME, 1, a, 0);
-	t[1] += 200000000;
-	if (t[1] >= 1000000000) { t[0]++; t[1] -= 1000000000; }
-	r2 = sis6(S_FUTEX, (i64)&fx, 9 | 128 | 256, 0, (i64)t, 0, -1);
-	ms2 = ms_desde(a);
+	/* (con REALTIME, si la hora se ajusta en medio —al arrancar, el núcleo
+	 * la afina en el borde del segundo del CMOS—, el plazo ya puede estar en
+	 * el pasado: entonces se repite una vez, como haría un programa) */
+	for (k = 0; k < 2; k++) {
+		i64 d0, d1;
+		sis(S_CLOCK_GETTIME, 0, t, 0);
+		sis(S_CLOCK_GETTIME, 1, a, 0);
+		d0 = (i64)(t[0] - a[0]) * 1000000000 + (i64)t[1] - (i64)a[1];
+		t[1] += 200000000;
+		if (t[1] >= 1000000000) { t[0]++; t[1] -= 1000000000; }
+		r2 = sis6(S_FUTEX, (i64)&fx, 9 | 128 | 256, 0, (i64)t, 0, -1);
+		ms2 = ms_desde(a);
+		sis(S_CLOCK_GETTIME, 0, t, 0);
+		sis(S_CLOCK_GETTIME, 1, b2, 0);
+		d1 = (i64)(t[0] - b2[0]) * 1000000000 + (i64)t[1] - (i64)b2[1];
+		if (d1 - d0 < 50000000 && d0 - d1 < 50000000)
+			break;
+	}
 	pon("  futex: FUTEX_WAIT_BITSET con plazo absoluto de 200 ms: "); pon_n(ms); pon(" ms (CLOCK_MONOTONIC), ");
 	pon_n(ms2); pon(" ms (CLOCK_REALTIME)\n");
 	mira(r == -ETIMEDOUT && ms >= 190 && ms < 1500, "futex: FUTEX_WAIT_BITSET con plazo absoluto (CLOCK_MONOTONIC)");
