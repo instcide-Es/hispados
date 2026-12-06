@@ -10,6 +10,8 @@
  * pedido, a cero). Acaba con 0 si todo ha ido bien.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sis.h"
+/* (auditoría del 02/12/2026; aquí y no en sis.h, que hijos.c tiene su EACCES) */
+enum { EACCES = 13, ETIMEDOUT = 110 };
 
 extern char _start[];
 static u64 bloque_tls[4] = { 0, 0x1234, 0, 0 };
