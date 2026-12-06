@@ -415,4 +415,8 @@ reinicia/para/arranca nginx`, su registro, y apagar.
 Lo que queda: EPOLLET de verdad (y más de 64 en un epoll), para volver a
 epoll en nginx y PHP-FPM; `execve` de `/proc/self/exe` (BusyBox se ejecuta como
 `/BUSYBOX`); `/dev/stderr` es la consola y no el descriptor 2 (PHP-FPM usa
-`-O`); opcache (PHP 8.5).
+`-O`); opcache (PHP 8.5); y **una de 150 conexiones abiertas a la vez se
+queda sin contestar** (casi siempre; sin galletas: el núcleo no las usa ahí;
+nginx no llega a ver su petición: 149 en `acceso.log`), por mirar en la red
+del núcleo. El resultado de `pruebas_servidor.sh T pila` el 07/12/2026: 17
+bien y esa mal; `anfitrion qemu` con estos cambios del núcleo, 38 bien.
