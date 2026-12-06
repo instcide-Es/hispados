@@ -12939,11 +12939,11 @@ KB; SSHD, 4 y 388 KB; HORAD, 4 y 116 → 120 KB. La hora, de −400 a +8 ms de
 la del anfitrión (con HORAD). Al apagar, el gestor acaba con 0 y la casa se
 cierra bien.
 
-**La batería entera** (en el PC, con la 0.16.2 y esto): lo que ha salido MAL
-es (1) INSTALAR en la etapa 12: con SERVICIO, HORAD y MSERV, la imagen de la
+**La batería entera** (en el PC, con la 0.16.2 y esto): **371 bien y 6
+mal** (con las 33 del servidor, todas bien). Los 6: (1) INSTALAR en la etapa 12: con SERVICIO, HORAD y MSERV, la imagen de la
 batería pasaba de 128 módulos (129) y el último, `libstdc++.so.6`, se
 quedaba fuera de la unidad: **MAX_MÓDULOS, de 128 a 200** (ec1c956b; 256 no
-cabe en un segmento con líneas de 256 octetos); (2) MRELOJ, una vez, por UEFI
+cabe en un segmento con líneas de 256 octetos); (2) MRELOJ, una vez (una sola arrancada, que cuenta 3 MAL), por UEFI
 sin KVM y con 1 procesador en el PC cargado («MONOTONIC_COARSE» 20 ms entre el
 vDSO y la llamada: lo intermitente de antes, sección 27; no toca nada de
 esto); y (3) las dos de Secure Boot con el GRUB 2.14 del PC (las de siempre
