@@ -1225,8 +1225,13 @@ else ko "etapa 6, I2C-HID con «NULL» no sale (código $c): $(serie $S | grep -
 # de 0 y el primer espera_ns() colgaba el arranque (código 124, sin mensaje)
 mb1 "apagar sinpruebas" "$T/e2s.txt" 256 -machine q35,acpi=off; c=$?
 S=$T/e2s.txt
+# [0.16.2] con QEMU 8.2 (el E14 y el servidor), «acpi=off» deja el HPET (y,
+# con «hpet=off», el reloj de ACPI): allí no se llega a quedar sin relojes, y
+# solo se comprueba que arranca entero; el caso de verdad lo ve QEMU 10 (el PC)
 if [ $c = 85 ] && hay $S "^Reloj: ninguno" && hay $S "^  TSC: [1-9][0-9]* MHz" && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
   ok "sin ACPI (acpi=off): el TSC, medido con el 8254, de reloj; arranca entero (antes se colgaba en el primer espera_ns)"
+elif [ $c = 85 ] && ! hay $S "^Reloj: ninguno" && hay $S "^Reloj: " && hay $S "^Hispa-64 etapa 11: todo en orden.$"; then
+  ok "sin ACPI (acpi=off): arranca entero; este QEMU deja un reloj («$(serie $S | grep -m1 '^Reloj: ' | cut -c8-60)»), así que el caso sin ninguno no se prueba aquí (sí con QEMU 10)"
 else ko "sin ACPI no arranca (código $c): $(serie $S | tail -3 | cut -c1-120 | paste -sd '|')"; fi
 # las tablas de verdad del ASUS GL553VD (su DSDT, partida en SSDT de 60 KB, y sus 10 SSDT)
 rm -f "$T"/asusd*.aml
