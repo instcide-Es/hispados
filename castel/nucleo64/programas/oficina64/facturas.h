@@ -62,7 +62,13 @@ typedef struct {
 	int emitida;		/* 0 borrador, 1 emitida */
 	char numero[40];	/* «2026-0001» (el borrador, vacío) */
 	int serie, num;
+	/* (auditoría 06/12/2026) la fecha de EXPEDICIÓN: la del día en que se
+	 * emite (fa_emite la pone; no se escribe a mano). En el borrador, la del
+	 * día en que se hizo (provisional) */
 	char fecha[11];		/* «2026-11-22» */
+	/* (auditoría 06/12/2026) la fecha de la OPERACIÓN (art. 6.1.n): vacía, la
+	 * misma que la de expedición; si no, anterior o igual, nunca posterior */
+	char operacion[11];
 	int cliente;		/* el id (los datos, copiados abajo: lo emitido no cambia) */
 	char c_nombre[160], c_nif[24], c_direccion[200], c_poblacion[160];
 	int recargo;		/* con recargo de equivalencia */
@@ -109,8 +115,12 @@ void fa_libro_suelta(fa_libro *b);
  * bien; en *error, por qué). (auditoría 06/12/2026) fa_lee no abre (y no
  * arregla a ciegas) un libro con dos series del mismo prefijo, una factura
  * de una serie que no está, una emitida cuyo número no casa con el prefijo
- * y el num de su serie, dos emitidas con el mismo número o un borrador con
- * número */
+ * y el num de su serie, dos emitidas con el mismo número, un borrador con
+ * número o una emitida con la fecha de la operación posterior a la suya.
+ * (auditoría 06/12/2026) se escribe «HISPA-FACTURAS 2»; se leen la 1 (sin
+ * estado: emitida; sin fecha de operación: la misma) y la 2; una más nueva
+ * (3, 4...) no se abre */
+#define FA_VERSION 2
 u32 fa_escribe(const fa_libro *b, char **t);
 int fa_lee(fa_libro *b, const char *t, u32 n, const char **error);
 int fa_lee_archivo(fa_libro *b, const char *ruta, const char **error);
@@ -122,14 +132,18 @@ int fa_factura_num(const fa_libro *b, const char *numero);	/* el índice (de una
 fa_cliente *fa_cliente_nuevo(fa_libro *b);
 fa_producto *fa_producto_nuevo(fa_libro *b);
 /* (auditoría 06/12/2026) una factura nueva en la serie, en BORRADOR (sin
- * número: se lo pone fa_emite): da su índice (o -1) */
+ * número: se lo pone fa_emite; «fecha», la de hoy, provisional): da su
+ * índice (o -1) */
 int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente);
-/* (auditoría 06/12/2026) emitir el borrador i: le pone el número siguiente
- * de las emitidas de su serie (sin huecos) y lo deja fijo. No se emite (da
- * -1 y en *por, por qué, en español llano) si ya está emitida, si no tiene
- * líneas, si su fecha es anterior a la de la última emitida de la serie, o
- * si es una rectificativa sin la original emitida o sin motivo. 0 si va bien */
-int fa_emite(fa_libro *b, int i, const char **por);
+/* (auditoría 06/12/2026) emitir el borrador i HOY («hoy», «2026-11-22»: la
+ * fecha de expedición es la del día en que se emite): le pone esa fecha y
+ * el número siguiente de las emitidas de su serie (sin huecos) y lo deja
+ * fijo. No se emite (da -1 y en *por, por qué, en español llano) si ya está
+ * emitida, si no tiene líneas, si hoy es anterior a la fecha de la última
+ * emitida de la serie (el reloj atrasado), si la fecha de la operación es
+ * posterior a hoy, o si es una rectificativa sin la original emitida o sin
+ * motivo. 0 si va bien */
+int fa_emite(fa_libro *b, int i, const char *hoy, const char **por);
 /* el número que le tocaría al emitir en la serie (num: 1, 2...) y la última
  * emitida de la serie (su índice, o -1) */
 int fa_siguiente(const fa_libro *b, int serie);

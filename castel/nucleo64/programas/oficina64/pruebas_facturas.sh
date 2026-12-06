@@ -9,10 +9,12 @@
 #      redondeos (3,333 kg × 1,99 €; 12,5 % de descuento: el medio céntimo);
 #   2. el NIF (DNI, NIE y CIF, buenos y malos) y la numeración (auditoría
 #      06/12/2026, RD 1619/2012): la factura nace en borrador, sin número;
-#      al emitirla, la siguiente de la serie (sin huecos, y no con fecha de
-#      antes que la última); lo emitido no se cambia ni se quita (solo el
-#      cobro); una rectificativa; un .FAC que no casa no se abre; uno de
-#      antes, sin estado, se abre con todas emitidas;
+#      al emitirla, la siguiente de la serie (sin huecos) y la fecha de hoy
+#      (FACTURAS_HOY; con el reloj atrasado respecto a la última, no se
+#      emite); la fecha de la operación (no posterior a hoy; en el PDF si es
+#      otra); lo emitido no se cambia ni se quita (solo el cobro); una
+#      rectificativa; un .FAC que no casa no se abre; uno 1 de antes, sin
+#      estado, se abre con todas emitidas; se escribe el 2; el 3, no se abre;
 #   3. el PDF (qpdf y pdftotext: el total, los NIF, la Ñ; el del borrador,
 #      con «BORRADOR» en cada página) y el CSV del libro de facturas
 #      emitidas (con «;», la coma decimal y la ñ; sin los borradores);
@@ -40,9 +42,15 @@ echo "== Facturas de la Oficina 64 en el anfitrión (ASan y UBSan) =="
 if ! nice "$AQUI/hazoficina64.sh" "$B" asan > "$T/haz.txt" 2>&1; then
   ko "no se compila: $(grep -m3 error "$T/haz.txt" | paste -sd '|')"; echo "== Facturas: $nok bien, $fail mal"; exit 1
 fi
-if grep "facturas" "$T/haz.txt" | grep -q "warning"; then ko "avisos al compilar: $(grep -m3 warning "$T/haz.txt" | paste -sd '|')"; else ok "se compila sin avisos (-Wall -Wextra): $(tail -1 "$T/haz.txt")"; fi
+# ((auditoría 06/12/2026) también los avisos cuyo renglón no dice «facturas»
+# pero su «In function ... facturas_libro.c» sí, unas líneas antes)
+if grep "facturas" "$T/haz.txt" | grep -q "warning" || grep -B6 "warning" "$T/haz.txt" | grep -q "facturas"; then ko "avisos al compilar: $(grep -m3 warning "$T/haz.txt" | paste -sd '|')"; else ok "se compila sin avisos (-Wall -Wextra): $(tail -1 "$T/haz.txt")"; fi
 [ -x "$B/FACTURAS" ] || { ko "no está FACTURAS"; echo "== Facturas: $nok bien, $fail mal"; exit 1; }
 export OFI_CARPETA=$T/cfg HOME=$T/cfg OFI_CAPTURAS=$T/cap OFI_DEJAVU=$R/terceros/dejavu/DejaVuSans.ttf OFI_FECHA_FIJA=1 TZ=CET-1CEST,M3.5.0,M10.5.0/3 ASAN_OPTIONS=detect_leaks=0
+# (auditoría 06/12/2026) «hoy» para Facturas (la fecha de expedición es la
+# del día en que se emite): fijo, solo en las pruebas; se cambia por orden
+# para el reloj atrasado y para emitir otro día
+export FACTURAS_HOY=2026-11-22
 LOGO=$AQUI/muestras/facturas/logotipo.png
 F=$B/FACTURAS
 cd "$T/w" || exit 1
@@ -71,37 +79,62 @@ else ko "el NIF: $n1 | $n2 | $n3 | $n4 | $n5 | $n6 | $n7"; fi
 # (sin número) y el número se le pone al emitirla; antes, --nueva daba ya el
 # número (2026-0004), se quitaba «la última» y una fecha de antes solo se
 # avisaba. Ahora: --nueva da «Borrador N»; ninguna emitida se quita (ni la
-# última); un borrador sí, sin dejar hueco; y una fecha anterior a la de la
-# última emitida de la serie NO se emite.
+# última); un borrador sí, sin dejar hueco.
+# (auditoría 06/12/2026, las fechas) la fecha de la factura es la del día en
+# que se EMITE (FACTURAS_HOY en las pruebas): ya no se escribe. Por eso
+# «--emite FAC ID FECHA» ya no lleva fecha (con ella, no se emite), el FECHA
+# de «--nueva FAC SERIE FECHA CLIENTE» pasa a ser la fecha de la OPERACIÓN
+# («-», la misma que la de la factura), «--rectifica FAC ID FECHA MOTIVO»
+# queda en «--rectifica FAC ID MOTIVO» y «--fecha» pasa a ser «--operacion».
+# La prueba de «una fecha de antes no se emite» es ahora la del reloj
+# atrasado: hoy (19/11) antes que la última emitida (20/11).
 cp m.fac n.fac
-q1=$("$F" --nueva n.fac 2026- 22/11/2026 1); q1b=$("$F" --emite n.fac "Borrador 1"); q1c=$("$F" --linea n.fac "Borrador 1" "Encuadernación" 2 10,00)
+q1=$("$F" --nueva n.fac 2026- - 1); q1b=$("$F" --emite n.fac "Borrador 1"); q1c=$("$F" --linea n.fac "Borrador 1" "Encuadernación" 2 10,00)
+q1d=$("$F" --emite n.fac "Borrador 1" 22/11/2026)
 q2=$("$F" --quita n.fac 2026-0002); q2b=$("$F" --quita n.fac 2026-0003)
-q3=$("$F" --nueva n.fac 2026- 01/11/2026 2); "$F" --linea n.fac "Borrador 2" "Algo" 1 5 > /dev/null; q3b=$("$F" --emite n.fac "Borrador 2")
+q3=$("$F" --nueva n.fac 2026- 01/11/2026 2); "$F" --linea n.fac "Borrador 2" "Algo" 1 5 > /dev/null; q3b=$(FACTURAS_HOY=2026-11-19 "$F" --emite n.fac "Borrador 2")
 q3c=$(grep -c "^estado=emitida$" n.fac)
 q4=$("$F" --quita n.fac "Borrador 2"); q4b=$("$F" --emite n.fac "Borrador 1"); q5=$("$F" --comprueba n.fac)
-q6=$("$F" --rectifica n.fac 2026-0002 23/11/2026 "Precio mal puesto"); q6b=$("$F" --emite n.fac "Borrador 1")
+q6=$("$F" --rectifica n.fac 2026-0002 "Precio mal puesto"); q6b=$(FACTURAS_HOY=2026-11-23 "$F" --emite n.fac "Borrador 1")
 q7=$("$F" --totales n.fac R2026-0001)
 if [ "$q1" = "nueva: Borrador 1" ] && [ "$q1b" = "emite: no (el borrador no tiene líneas: añada lo que se factura antes de emitirlo)" ] && [ "$q1c" = "linea: Borrador 1, 1 líneas" ] \
+   && [ "$q1d" = "emite: no (la fecha no se escribe: la factura lleva la de hoy)" ] \
    && grep -q "^quita: no (2026-0002 ya está emitida: no se puede quitar" <<< "$q2" && grep -q "^quita: no (2026-0003 ya está emitida" <<< "$q2b" \
-   && [ "$q3" = "nueva: Borrador 2" ] && grep -q "^emite: no (la fecha, 01/11/2026, es anterior a la de la última factura emitida de la serie (2026-0003, del 20/11/2026)" <<< "$q3b" \
+   && [ "$q3" = "nueva: Borrador 2" ] && grep -q "^emite: no (hoy, según el reloj del equipo, es 19/11/2026, y la última factura emitida de la serie (2026-0003) es del 20/11/2026; las facturas tienen que ir en orden de fecha. ¿El reloj va atrasado?" <<< "$q3b" \
    && [ "$q3c" = 3 ] && [ "$q4" = "quita: Borrador 2" ] && [ "$q4b" = "emite: Borrador 1 es 2026-0004" ] && [ "$q5" = "comprueba: bien" ] \
-   && [ "$q6" = "rectificativa: Borrador 1 de 2026-0002" ] && [ "$q6b" = "emite: Borrador 1 es R2026-0001" ] && grep -q "^total: -350,70$" <<< "$q7"; then
-  ok "borrador y emitir: «Borrador 1» sin número; sin líneas no se emite; 2026-0002 y la última, 2026-0003, emitidas, no se quitan; uno del 01/11 no se emite (antes del 20/11 de la 0003) y se quita sin hueco; el otro se emite como 2026-0004; la rectificativa de 2026-0002 nace en borrador y se emite como R2026-0001 (−350,70)"
-else ko "borrador y emitir: $q1 | $q1b | $q1c | $q2 | $q2b | $q3 | $q3b | $q3c | $q4 | $q4b | $q5 | $q6 | $q6b | $(tail -1 <<< "$q7")"; fi
-# (auditoría 06/12/2026) una emitida no se cambia (ni líneas, ni fecha) ni se
-# quita: el archivo, igual octeto a octeto; el cobro, sí; un borrador no se
-# rectifica (se cambia) ni se cobra
+   && [ "$q6" = "rectificativa: Borrador 1 de 2026-0002" ] && [ "$q6b" = "emite: Borrador 1 es R2026-0001" ] && grep -q "^total: -350,70$" <<< "$q7" \
+   && grep -A3 "^numero=R2026-0001$" n.fac | grep -q "^fecha=2026-11-23$" && grep -A3 "^numero=2026-0004$" n.fac | grep -q "^fecha=2026-11-22$"; then
+  ok "borrador y emitir: «Borrador 1» sin número; sin líneas no se emite; con fecha escrita, tampoco (es la de hoy); 2026-0002 y la última, 2026-0003, no se quitan; con el reloj atrasado (hoy 19/11, la 0003 del 20/11) no se emite y se dice por qué; un borrador se quita sin hueco; el otro se emite hoy como 2026-0004; la rectificativa de 2026-0002 nace en borrador y, emitida el 23/11, es R2026-0001 del 23/11 (−350,70)"
+else ko "borrador y emitir: $q1 | $q1b | $q1c | $q1d | $q2 | $q2b | $q3 | $q3b | $q3c | $q4 | $q4b | $q5 | $q6 | $q6b | $(tail -1 <<< "$q7")"; fi
+# (auditoría 06/12/2026) una emitida no se cambia (ni líneas, ni la fecha de
+# la operación) ni se quita: el archivo, igual octeto a octeto; el cobro, sí;
+# un borrador no se rectifica (se cambia) ni se cobra; la fecha de la
+# operación, posterior a hoy, no se admite
 md0=$(md5sum < n.fac)
-e1=$("$F" --linea n.fac 2026-0004 "Otra cosa" 1 1); e2=$("$F" --fecha n.fac 2026-0004 30/11/2026); e3=$("$F" --quita n.fac 2026-0004)
+e1=$("$F" --linea n.fac 2026-0004 "Otra cosa" 1 1); e2=$("$F" --operacion n.fac 2026-0004 20/11/2026); e3=$("$F" --quita n.fac 2026-0004)
+e9=$("$F" --nueva n.fac 2026- 30/11/2026 3)
 md1=$(md5sum < n.fac)
-e4=$("$F" --cobrada n.fac 2026-0004 25/11/2026); e5=$("$F" --nueva n.fac 2026- 24/11/2026 3); e6=$("$F" --rectifica n.fac "Borrador 1" 24/11/2026 "Nada")
-e7=$("$F" --cobrada n.fac "Borrador 1" 24/11/2026); e8=$("$F" --fecha n.fac "Borrador 1" 25/11/2026)
-if grep -q "^linea: no (2026-0004 ya está emitida: no se puede cambiar; se corrige con una rectificativa)$" <<< "$e1" && grep -q "^fecha: no (2026-0004 ya está emitida" <<< "$e2" \
+e4=$("$F" --cobrada n.fac 2026-0004 25/11/2026); e5=$("$F" --nueva n.fac 2026- - 3); e6=$("$F" --rectifica n.fac "Borrador 1" "Nada")
+e7=$("$F" --cobrada n.fac "Borrador 1" 24/11/2026); e8=$("$F" --operacion n.fac "Borrador 1" 21/11/2026); e10=$("$F" --operacion n.fac "Borrador 1" 23/11/2026)
+if grep -q "^linea: no (2026-0004 ya está emitida: no se puede cambiar; se corrige con una rectificativa)$" <<< "$e1" && grep -q "^operacion: no (2026-0004 ya está emitida" <<< "$e2" \
    && grep -q "^quita: no (2026-0004 ya está emitida" <<< "$e3" && [ "$md0" = "$md1" ] && [ "$e4" = "cobrada: 2026-0004, el 2026-11-25" ] \
+   && [ "$e9" = "nueva: no (La fecha de la operación no puede ser posterior a hoy (22/11/2026))" ] \
    && grep -q "^cobro=2026-11-25$" n.fac && [ "$e5" = "nueva: Borrador 1" ] && grep -q "^rectificativa: no (Borrador 1 es un borrador" <<< "$e6" \
-   && grep -q "^cobrada: no (Borrador 1 es un borrador" <<< "$e7" && [ "$e8" = "fecha: Borrador 1, 2026-11-25" ] && grep -q "^estado=borrador$" n.fac; then
-  ok "lo emitido no se cambia: a 2026-0004 no se le añade una línea, ni se le cambia la fecha, ni se quita (el .FAC, igual); su cobro sí; un borrador no se rectifica ni se cobra, pero su fecha sí se cambia"
-else ko "lo emitido no se cambia: $e1 | $e2 | $e3 | $([ "$md0" = "$md1" ] && echo igual || echo CAMBIADO) | $e4 | $e5 | $e6 | $e7 | $e8"; fi
+   && grep -q "^cobrada: no (Borrador 1 es un borrador" <<< "$e7" && [ "$e8" = "operacion: Borrador 1, 2026-11-21" ] && grep -q "^operacion: no (La fecha de la operación no puede ser posterior a hoy" <<< "$e10" \
+   && grep -q "^estado=borrador$" n.fac && grep -q "^operacion=2026-11-21$" n.fac; then
+  ok "lo emitido no se cambia: a 2026-0004 no se le añade una línea, ni se le cambia la fecha de la operación, ni se quita (el .FAC, igual); su cobro sí; un borrador no se rectifica ni se cobra; su fecha de la operación sí se cambia, pero no a después de hoy (30/11 y 23/11, no)"
+else ko "lo emitido no se cambia: $e1 | $e2 | $e3 | $e9 | $([ "$md0" = "$md1" ] && echo igual || echo CAMBIADO) | $e4 | $e5 | $e6 | $e7 | $e8 | $e10"; fi
+# (auditoría 06/12/2026) la fecha de la operación, distinta de la de la
+# factura: se guarda y sale en el PDF («Fecha de la operación: 18/11/2026»
+# además de «Fecha: 22/11/2026», art. 6.1.n); igual que la de la factura, no
+cp m.fac op.fac
+"$F" --nueva op.fac 2026- 18/11/2026 2 > /dev/null; "$F" --linea op.fac "Borrador 1" "Libro de texto" 1 18,50 > /dev/null; p1=$("$F" --emite op.fac "Borrador 1")
+"$F" --pdf op.fac 2026-0004 fo.pdf > po.txt 2>&1; "$F" --pdf n.fac 2026-0004 f4.pdf > p4.txt 2>&1
+if [ "$p1" = "emite: Borrador 1 es 2026-0004" ] && grep -q "^operacion=2026-11-18$" op.fac && [ "$(grep -c '^operacion=' n.fac)" = 1 ] \
+   && { ! command -v pdftotext > /dev/null || { pdftotext -layout fo.pdf - | grep -q "Fecha: 22/11/2026" && pdftotext -layout fo.pdf - | grep -q "Fecha de la operación: 18/11/2026" \
+        && pdftotext -layout f4.pdf - | grep -q "Fecha: 22/11/2026" && ! pdftotext -layout f4.pdf - | grep -q "Fecha de la operación"; }; } && [ -z "$(asan po.txt)" ]; then
+  ok "la fecha de la operación: 18/11 en una emitida el 22/11 se guarda («operacion=2026-11-18») y el PDF da las dos; la 2026-0004 de n.fac (la misma), solo «Fecha: 22/11/2026»"
+else ko "la fecha de la operación: $p1 | $(grep '^operacion=' op.fac) | $(cat po.txt)$(asan po.txt)"; fi
 python3 -I - n.fac > h.fac << 'PY'
 import sys
 t = open(sys.argv[1], encoding='utf-8').read().replace('numero=2026-0003\nserie=2026-\nnum=3', 'numero=2026-0007\nserie=2026-\nnum=7')
@@ -141,13 +174,26 @@ if grep -q "facturas: no se abre d2.fac: la factura emitida «2026-0009» no cas
   ok "en la ventana, el .FAC que no casa no se abre (un cuadro dice por qué) y guardar no lo pisa (va a «Libro nuevo.fac»)"
 else ko "en la ventana, el .FAC que no casa: $(grep -E 'aviso|guardado' s0.txt | tail -3 | paste -sd '|')$(asan s0.txt)"; fi
 # (auditoría 06/12/2026) un .FAC de antes (sin «estado=»): todas, emitidas
-grep -v "^estado=\|^# Cada factura" m.fac > viejo.fac
+# (auditoría 06/12/2026) y la versión: «HISPA-FACTURAS 1» se lee, se escribe
+# la 2 y la 3 (de un Facturas más nuevo) no se abre
+grep -v "^estado=\|^# Cada factura" m.fac | sed '1s/.*/HISPA-FACTURAS 1/' > viejo.fac
 o0=$(grep -c "^estado=" viejo.fac); o1=$("$F" --vuelca viejo.fac | grep -c "^estado=emitida$"); o2=$("$F" --quita viejo.fac 2026-0003); o3=$("$F" --totales viejo.fac 2026-0002 | tail -1)
-o4=$("$F" --nueva viejo.fac 2026- 22/11/2026 2); "$F" --linea viejo.fac "Borrador 1" "Libro de texto" 1 18,50 > /dev/null; o5=$("$F" --emite viejo.fac "Borrador 1")
-if [ "$o0" = 0 ] && [ "$o1" = 3 ] && grep -q "^quita: no (2026-0003 ya está emitida" <<< "$o2" && [ "$o3" = "total: 350,70" ] \
-   && [ "$o4" = "nueva: Borrador 1" ] && [ "$o5" = "emite: Borrador 1 es 2026-0004" ] && [ "$(grep -c '^estado=' viejo.fac)" = 4 ]; then
-  ok "un .FAC de antes, sin «estado=»: se abre con las 3 emitidas (no se quitan; 2026-0002 da 350,70); un borrador nuevo se emite como 2026-0004 y al guardar cada factura lleva su estado"
-else ko "un .FAC de antes: $o1 | $o2 | $o3 | $o4 | $o5"; fi
+o4=$("$F" --nueva viejo.fac 2026- - 2); "$F" --linea viejo.fac "Borrador 1" "Libro de texto" 1 18,50 > /dev/null; o5=$(FACTURAS_HOY=2026-12-01 "$F" --emite viejo.fac "Borrador 1")
+if [ "$o0" = 0 ] && [ "$(head -1 m.fac)" = "HISPA-FACTURAS 2" ] && [ "$o1" = 3 ] && grep -q "^quita: no (2026-0003 ya está emitida" <<< "$o2" && [ "$o3" = "total: 350,70" ] \
+   && [ "$o4" = "nueva: Borrador 1" ] && [ "$o5" = "emite: Borrador 1 es 2026-0004" ] && [ "$(grep -c '^estado=' viejo.fac)" = 4 ] \
+   && [ "$(head -1 viejo.fac)" = "HISPA-FACTURAS 2" ] && grep -A3 "^numero=2026-0004$" viejo.fac | grep -q "^fecha=2026-12-01$"; then
+  ok "un .FAC 1 de antes, sin «estado=»: se abre con las 3 emitidas (no se quitan; 2026-0002 da 350,70); un borrador nuevo, emitido el 01/12, es la 2026-0004 del 01/12; se guarda como «HISPA-FACTURAS 2», cada factura con su estado"
+else ko "un .FAC de antes: $o1 | $o2 | $o3 | $o4 | $o5 | $(head -1 viejo.fac)"; fi
+sed '1s/.*/HISPA-FACTURAS 3/' m.fac > v3.fac; md3=$(md5sum < v3.fac)
+o6=$("$F" --comprueba v3.fac); o7=$("$F" --nueva v3.fac 2026- - 1)
+printf 'captura version-nueva\ntecla ret\ntecla ctrl-g\n' > g0b.txt
+rm -f "Libro nuevo.fac"
+OFI_GUION=g0b.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" v3.fac > s0b.txt 2>&1
+if [ "$o6" = "facturas: no se puede abrir v3.fac: Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta" ] && grep -q "versión más nueva" <<< "$o7" \
+   && grep -q "facturas: no se abre v3.fac: Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta" s0b.txt \
+   && [ "$md3" = "$(md5sum < v3.fac)" ] && [ -s "Libro nuevo.fac" ] && [ -z "$(asan s0b.txt)" ]; then
+  ok "un .FAC 3 (de una versión más nueva) no se abre: «Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta», sin ventana y en la ventana (en un cuadro), y no se toca"
+else ko "un .FAC 3: $o6 | $o7 | $(grep 'no se abre' s0b.txt)$(asan s0b.txt)"; fi
 # ---- 3. el PDF y el CSV ----
 "$F" --pdf m.fac 2026-0002 f2.pdf > p.txt 2>&1
 "$F" --pdf n.fac R2026-0001 fr.pdf > p2.txt 2>&1
@@ -167,14 +213,14 @@ if [ "$(head -1 l.csv)" = "Fecha;Número;Rectifica a;Cliente;NIF;Base imponible;
    && grep -q "^20/11/2026;2026-0003;;Comercio Peña;X1234567L;168,51;7,87;1,15;0,00;177,53;Pendiente$" l.csv \
    && grep -q "^23/11/2026;R2026-0001;2026-0002;Librería La Eñe, S.L.;B98765431;-315,30;-35,40;0,00;0,00;-350,70;Pendiente$" l.csv \
    && grep -q "^22/11/2026;2026-0004;;Begoña Fernández Muñoz;12345678Z;20,00;4,20;0,00;0,00;24,20;Cobrada 25/11/2026$" l.csv \
-   && [ "$(wc -l < l.csv)" = 6 ] && ! grep -q "^25/11/2026" l.csv; then
-  # (auditoría 06/12/2026) solo las emitidas: el borrador del 25/11 no sale
+   && [ "$(wc -l < l.csv)" = 6 ] && ! grep -q ";;;Comercio Peña;" l.csv; then
+  # (auditoría 06/12/2026) solo las emitidas: el borrador (sin número) no sale
   ok "el CSV del libro de facturas emitidas: «;», la coma decimal, la ñ y la rectificativa en negativo; solo las 5 emitidas, el borrador no ($(wc -l < l.csv) renglones)"
 else ko "el CSV: $(head -7 l.csv | paste -sd '|')"; fi
 # (auditoría 06/12/2026) el PDF de un borrador: en cada página, «BORRADOR —
 # sin validez como factura» (uno de 3 páginas); el de una emitida, sin eso
 cp m.fac p.fac
-"$F" --nueva p.fac 2026- 22/11/2026 2 > /dev/null
+"$F" --nueva p.fac 2026- - 2 > /dev/null
 for k in $(seq 1 60); do "$F" --linea p.fac "Borrador 1" "Línea $k de un borrador largo, con una descripción que ocupa dos renglones en el PDF para llenar páginas" 1 1,00 > /dev/null; done
 "$F" --pdf p.fac "Borrador 1" fb.pdf > pb.txt 2>&1
 if [ -s fb.pdf ] && { ! command -v qpdf > /dev/null || qpdf --check fb.pdf > /dev/null 2>&1; }; then
@@ -246,19 +292,22 @@ if grep -q "facturas: nueva Borrador 1" s1.txt && grep -q "facturas: emitida 202
    && grep -q "^total: 458,33$" <<< "$v1" && grep -q "c_nombre=Librería La Eñe, S.L." v.fac && grep -q "Encuadernación de 2 ñandús" v.fac && grep -q "aviso: Deshecho" s1.txt \
    && grep -q "aviso: Rehecho" s1.txt && grep -q "facturas: guardado" s1.txt && grep -q "aviso: Factura 2026-0004 emitida y guardada" s1.txt \
    && [ "$(grep -c "aviso: La factura 2026-0004 ya está emitida: no se puede cambiar. Para corregirla, haga una rectificativa" s1.txt)" = 2 ] \
-   && grep -q "aviso: No hay nada que deshacer" s1.txt && [ "$(grep -c '^estado=emitida$' v.fac)" = 4 ] && [ -z "$(asan s1.txt)" ]; then
+   && grep -q "aviso: No hay nada que deshacer" s1.txt && [ "$(grep -c '^estado=emitida$' v.fac)" = 4 ] && grep -A3 "^numero=2026-0004$" v.fac | grep -q "^fecha=2026-11-22$" && [ -z "$(asan s1.txt)" ]; then
   ok "en la ventana, con el teclado: un borrador para «Librería La Eñe»; 3 carteles de la lista (360,00) y una línea a mano, exenta (2,5 × 10,10 − 10 % = 22,73); deshacer y rehacer; Emitir (Ctrl+E): 2026-0004, guardada, total 458,33; después, ni añadir ni quitar líneas ni deshacer la emisión"
 else ko "la ventana: $(grep -E 'aviso|cambio|nueva|emit' s1.txt | tail -6 | paste -sd '|') | $(tail -1 <<< "$v1")$(asan s1.txt)"; fi
-# (auditoría 06/12/2026) en la ventana, un borrador con fecha de antes que la
-# última emitida NO se emite: se dice por qué y sigue en borrador
+# (auditoría 06/12/2026) en la ventana, con el reloj atrasado (hoy 19/11; la
+# última emitida, del 20/11) el borrador NO se emite: un cuadro dice por qué y
+# sigue en borrador; y en sus datos, una fecha de la operación posterior a
+# hoy no se admite
 cp m.fac vb.fac
-"$F" --nueva vb.fac 2026- 01/11/2026 2 > /dev/null; "$F" --linea vb.fac "Borrador 1" "Libro de texto" 1 18,50 > /dev/null
-printf 'tecla fin\ncaptura borrador-lista\ntecla ctrl-e\ntecla ret\ncaptura no-se-emite\ntecla esc\ntecla ctrl-g\n' > g1b.txt
-OFI_GUION=g1b.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" vb.fac > s1b.txt 2>&1
-if grep -q "facturas: elegida Borrador 1" s1b.txt && grep -q "facturas: no se emite: la fecha, 01/11/2026, es anterior a la de la última factura emitida de la serie (2026-0003, del 20/11/2026)" s1b.txt \
-   && ! grep -q "facturas: emitida" s1b.txt && grep -q "^estado=borrador$" vb.fac && [ "$(grep -c '^estado=emitida$' vb.fac)" = 3 ] && [ -z "$(asan s1b.txt)" ]; then
-  ok "en la ventana, un borrador del 01/11 no se emite (la última, 2026-0003, es del 20/11): un cuadro «No se puede emitir: …», y sigue en borrador"
-else ko "la ventana, la fecha de antes: $(grep -E 'aviso|elegida|emit' s1b.txt | tail -4 | paste -sd '|')$(asan s1b.txt)"; fi
+"$F" --nueva vb.fac 2026- - 2 > /dev/null; "$F" --linea vb.fac "Borrador 1" "Libro de texto" 1 18,50 > /dev/null
+printf 'captura borrador-lista\ntecla ctrl-e\ncaptura emitir-hoy\ntecla ret\ncaptura no-se-emite\ntecla esc\ntecla ret\ntecla tab\nescribe 30/11/2026\ntecla ret\ncaptura operacion-posterior\ntecla esc\ntecla ctrl-g\n' > g1b.txt
+FACTURAS_HOY=2026-11-19 OFI_GUION=g1b.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" vb.fac > s1b.txt 2>&1
+if grep -q "facturas: no se emite: hoy, según el reloj del equipo, es 19/11/2026, y la última factura emitida de la serie (2026-0003) es del 20/11/2026" s1b.txt \
+   && grep -q "aviso: La fecha de la operación no puede ser posterior a hoy (19/11/2026)" s1b.txt \
+   && ! grep -q "facturas: emitida" s1b.txt && grep -q "^estado=borrador$" vb.fac && ! grep -q "^operacion=" vb.fac && [ "$(grep -c '^estado=emitida$' vb.fac)" = 3 ] && [ -z "$(asan s1b.txt)" ]; then
+  ok "en la ventana, con el reloj atrasado (hoy 19/11; la 2026-0003, del 20/11) no se emite: un cuadro «No se puede emitir: …», y sigue en borrador; la fecha de la operación 30/11 (después de hoy), no se admite"
+else ko "la ventana, el reloj atrasado: $(grep -E 'aviso|emit' s1b.txt | tail -4 | paste -sd '|')$(asan s1b.txt)"; fi
 a1=$("$F" --vuelca v.fac | md5sum); cp v.fac v2.fac
 printf 'tecla abajo\ntecla ctrl-g\n' > g2.txt
 OFI_GUION=g2.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" v2.fac > s2.txt 2>&1

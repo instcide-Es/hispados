@@ -131,9 +131,12 @@ u32 fa_escribe(const fa_libro *b, char **t)
 	bufer o = { 0 };
 	int i, k;
 
-	buf_txt(&o, "HISPA-FACTURAS 1\n# Facturas de Hispa-64 (la Oficina 64). Texto UTF-8: «clave=valor» por secciones;\n"
+	/* (auditoría 06/12/2026) la versión 2: el estado y la fecha de la operación */
+	buf_fmt(&o, "HISPA-FACTURAS %d\n", FA_VERSION);
+	buf_txt(&o, "# Facturas de Hispa-64 (la Oficina 64). Texto UTF-8: «clave=valor» por secciones;\n"
 		"# los importes, en euros con punto decimal; los porcentajes, en %; las cantidades, con punto.\n"
-		"# Cada factura, «estado=borrador» (sin número) o «estado=emitida» (sin estado: emitida).\n");
+		"# Cada factura, «estado=borrador» (sin número) o «estado=emitida» (sin estado: emitida);\n"
+		"# «fecha», la de expedición (la del día en que se emitió); «operacion», si es otra, la de la operación.\n");
 	buf_txt(&o, "\n[empresa]\n");
 	kv(&o, "nombre", b->e.nombre);
 	kv(&o, "nif", b->e.nif);
@@ -185,6 +188,8 @@ u32 fa_escribe(const fa_libro *b, char **t)
 		if (f->emitida)
 			kvn(&o, "num", f->num, 0);
 		kv(&o, "fecha", f->fecha);
+		if (f->operacion[0])
+			kv(&o, "operacion", f->operacion);
 		kvn(&o, "cliente", f->cliente, 0);
 		kv(&o, "c_nombre", f->c_nombre);
 		kv(&o, "c_nif", f->c_nif);
@@ -315,6 +320,16 @@ static int libro_valido(const fa_libro *b, char *m, u32 cabe)
 			snprintf(m, cabe, "la factura %d del archivo no dice de qué serie es, o es de una serie que no está en el libro", i + 1);
 			return -1;
 		}
+		/* (auditoría 06/12/2026) la fecha de la operación: una fecha, y en
+		 * la emitida, no posterior a la de expedición */
+		if (f->operacion[0] && (fa_fecha_lee(f->operacion, d) || !iguales(d, f->operacion))) {
+			snprintf(m, cabe, "la factura %d del archivo tiene una fecha de la operación que no vale («%.20s»): no se abre", i + 1, f->operacion);
+			return -1;
+		}
+		if (f->emitida && f->operacion[0] && strcmp(f->operacion, f->fecha) > 0) {
+			snprintf(m, cabe, "la factura %s tiene la fecha de la operación posterior a la de la factura: el libro está mal y no se abre", f->numero);
+			return -1;
+		}
 		if (!f->emitida) {
 			if (f->numero[0] || f->num) {
 				snprintf(m, cabe, "el borrador %d del archivo tiene número (%s): los borradores no tienen número; el libro está mal y no se abre", i + 1, f->numero[0] ? f->numero : "sin el texto");
@@ -375,6 +390,28 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				*error = "no es un libro de facturas de Hispa-64 (falta «HISPA-FACTURAS» al principio)";
 				fa_libro_suelta(b);
 				return -1;
+			}
+			/* (auditoría 06/12/2026) la versión: 1 (o sin número) y 2 se
+			 * leen; una más nueva, no (no se sabe qué trae) */
+			{
+				char ver[24];
+				u32 k = 0, q;
+
+				for (q = a + 14; q < fin && t[q] == ' '; q++)
+					;
+				for (; q < fin && k + 1 < sizeof ver; q++)
+					ver[k++] = t[q];
+				ver[k] = 0;
+				if (ver[0] && (dec_lee(ver, 0, '.', &x) || x < 1)) {
+					*error = "no es un libro de facturas de Hispa-64 (la versión de la primera línea no se entiende)";
+					fa_libro_suelta(b);
+					return -1;
+				}
+				if (ver[0] && x > FA_VERSION) {
+					*error = "Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta";
+					fa_libro_suelta(b);
+					return -1;
+				}
 			}
 			continue;
 		}
@@ -517,6 +554,7 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 					}
 				} else if (ES("num")) NUM(0, f->num);
 				else if (ES("fecha")) CP(f->fecha, v);
+				else if (ES("operacion")) CP(f->operacion, v);
 				else if (ES("cliente")) NUM(0, f->cliente);
 				else if (ES("c_nombre")) CP(f->c_nombre, v);
 				else if (ES("c_nif")) CP(f->c_nif, v);
@@ -717,12 +755,20 @@ int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente)
 	return b->nf++;
 }
 
-int fa_emite(fa_libro *b, int i, const char **por)
+int fa_emite(fa_libro *b, int i, const char *hoy, const char **por)
 {
 	static char m[400];
 	fa_factura *f;
 	char iso[11], a[16], c[16];
 	int u, n;
+
+	*por = m;
+	/* (auditoría 06/12/2026) la fecha de expedición es la de hoy: la de la
+	 * operación, si la hay, no puede ser posterior */
+	if (!hoy || fa_fecha_lee(hoy, iso) || !iguales(iso, hoy)) {
+		snprintf(m, sizeof m, "la fecha de hoy del equipo no vale: póngalo en hora");
+		return -1;
+	}
 
 	*por = m;
 	if (i < 0 || i >= b->nf) {
@@ -738,8 +784,14 @@ int fa_emite(fa_libro *b, int i, const char **por)
 		snprintf(m, sizeof m, "el borrador no tiene serie");
 		return -1;
 	}
-	if (fa_fecha_lee(f->fecha, iso) || !iguales(iso, f->fecha)) {
-		snprintf(m, sizeof m, "la fecha del borrador no vale: póngale una fecha (como 22/11/2026)");
+	if (f->operacion[0] && (fa_fecha_lee(f->operacion, iso) || !iguales(iso, f->operacion))) {
+		snprintf(m, sizeof m, "la fecha de la operación no vale: escríbala como 22/11/2026, o déjela vacía");
+		return -1;
+	}
+	if (f->operacion[0] && strcmp(f->operacion, hoy) > 0) {
+		fa_fecha_txt(f->operacion, a, sizeof a);
+		fa_fecha_txt(hoy, c, sizeof c);
+		snprintf(m, sizeof m, "la fecha de la operación, %s, es posterior a hoy (%s): no puede ser posterior a la fecha de la factura", a, c);
 		return -1;
 	}
 	if (!f->nl) {
@@ -765,19 +817,20 @@ int fa_emite(fa_libro *b, int i, const char **por)
 			snprintf(m, sizeof m, "falta el motivo de la rectificación (lo pide la ley)");
 			return -1;
 		}
-		if (strcmp(f->fecha, b->f[o].fecha) < 0) {
-			fa_fecha_txt(f->fecha, a, sizeof a);
+		if (strcmp(hoy, b->f[o].fecha) < 0) {
+			fa_fecha_txt(hoy, a, sizeof a);
 			fa_fecha_txt(b->f[o].fecha, c, sizeof c);
-			snprintf(m, sizeof m, "la fecha, %s, es anterior a la de la factura que rectifica (%s, del %s)", a, f->rectifica, c);
+			snprintf(m, sizeof m, "hoy, según el reloj del equipo, es %s, antes que la factura que rectifica (%s, del %s): ¿el reloj va atrasado? Póngalo en hora y vuelva a emitirla", a, f->rectifica, c);
 			return -1;
 		}
 	}
-	/* correlativa también en las fechas: no antes que la última emitida */
+	/* correlativa también en las fechas: hoy, no antes que la última emitida
+	 * (solo pasa con el reloj del equipo atrasado) */
 	u = fa_ultima_emitida(b, f->serie);
-	if (u >= 0 && strcmp(f->fecha, b->f[u].fecha) < 0) {
-		fa_fecha_txt(f->fecha, a, sizeof a);
+	if (u >= 0 && strcmp(hoy, b->f[u].fecha) < 0) {
+		fa_fecha_txt(hoy, a, sizeof a);
 		fa_fecha_txt(b->f[u].fecha, c, sizeof c);
-		snprintf(m, sizeof m, "la fecha, %s, es anterior a la de la última factura emitida de la serie (%s, del %s); las facturas tienen que ir en orden de fecha: póngale el %s o una fecha posterior", a, b->f[u].numero, c, c);
+		snprintf(m, sizeof m, "hoy, según el reloj del equipo, es %s, y la última factura emitida de la serie (%s) es del %s; las facturas tienen que ir en orden de fecha. ¿El reloj va atrasado? Póngalo en hora y vuelva a emitirla", a, b->f[u].numero, c);
 		return -1;
 	}
 	n = fa_siguiente(b, f->serie);
@@ -792,6 +845,10 @@ int fa_emite(fa_libro *b, int i, const char **por)
 		CP(f->numero, d);
 	}
 	f->num = n;
+	CP(f->fecha, hoy);
+	/* (la de la operación, si es la misma, no hace falta) */
+	if (iguales(f->operacion, f->fecha))
+		f->operacion[0] = 0;
 	f->emitida = 1;
 	*por = NULL;
 	return 0;
@@ -820,7 +877,9 @@ int fa_rectificativa(fa_libro *b, int i, const char *fecha, const char *motivo)
 		s = b->ns++;
 		memset(&b->s[s], 0, sizeof b->s[s]);
 		CP(b->s[s].prefijo, p);
-		snprintf(b->s[s].nombre, sizeof b->s[s].nombre, "Rectificativas %s", b->s[b->f[i].serie].prefijo);
+		/* (el nombre: «Rectificativas» + el prefijo de la original, que es
+		 * p sin la «R»: sin leer y escribir en b a la vez) */
+		snprintf(b->s[s].nombre, sizeof b->s[s].nombre, "Rectificativas %s", p + 1);
 		b->s[s].rectificativa = 1;
 	}
 	r = fa_factura_nueva(b, s, fecha, b->f[i].cliente);

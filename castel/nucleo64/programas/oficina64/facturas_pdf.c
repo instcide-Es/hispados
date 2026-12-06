@@ -249,9 +249,20 @@ int fa_pdf(const fa_libro *b, int i, bufer *sal)
 	pdf_rect(S, M, y + 22, 60, 3, ACENTO);
 	snprintf(t, sizeof t, "Número: %s", F->emitida ? F->numero : "sin número (borrador)");
 	txt(AN - M, y + 4, t, 10.5, 1, TINTA, DCHA);
+	/* (auditoría 06/12/2026) la de expedición (la del borrador, aún no: es
+	 * la del día en que se emita); y la de la operación si es otra (art. 6.1.n) */
 	fa_fecha_txt(F->fecha, a, sizeof a);
-	snprintf(t, sizeof t, "Fecha: %s", a);
+	if (F->emitida)
+		snprintf(t, sizeof t, "Fecha: %s", a);
+	else
+		snprintf(t, sizeof t, "Fecha: la del día en que se emita");
 	txt(AN - M, y + 19, t, 10.5, 0, TINTA, DCHA);
+	if (F->operacion[0] && (!F->emitida || !iguales(F->operacion, F->fecha))) {
+		fa_fecha_txt(F->operacion, a, sizeof a);
+		snprintf(t, sizeof t, "Fecha de la operación: %s", a);
+		txt(AN - M, y + 34, t, 10.5, 0, TINTA, DCHA);
+		y += 15;
+	}
 	y += 40;
 	if (F->rectifica[0]) {
 		int o = fa_factura_num(b, F->rectifica);
