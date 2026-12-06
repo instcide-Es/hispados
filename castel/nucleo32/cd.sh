@@ -164,6 +164,7 @@ G
   for sin in ${ENTRADAS_SIN:-}; do
     case $sin in
       sincardbus) que="sin tocar las ranuras PC Card" ;;
+      sinpccard16) que="sin encender las tarjetas PC Card de 16 bits (la CF)" ;;
       sinsonido) que="sin sonido" ;;
       sinusb) que="sin USB" ;;
       sinred) que="sin red" ;;
