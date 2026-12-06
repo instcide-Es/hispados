@@ -12663,13 +12663,40 @@ Si no encuentra los módulos (otra distribución), todo sigue como antes, con
 los del sistema. El arranque por la BIOS (i386-pc) no cambia: sin UEFI no
 hay permisos.
 
+### Lo instalado con Secure Boot y GRUB 2.14: `$cmdpath` vacío y `exit`
+
+Quitado el «#PF», lo instalado desde la imagen firmada seguía sin arrancar
+con GRUB 2.14 (con el 2.12, sí). Dos cosas de `firma/efi.cfg` (el
+`\EFI\HISPA64\grub.cfg` firmado):
+
+- El GRUB 2.14 de Ubuntu deja `$cmdpath` **vacío** (trae `$fw_path`; visto
+  con un `grub.cfg` de prueba: `cmdpath=[] fw_path=[(hd0,gpt2)/EFI/BOOT]`).
+  `efi.cfg` sacaba de `$cmdpath` el disco del arranque ([SB-1]): vacío, y
+  «el sistema no está en el disco del arranque (; sale hd0,gpt3)». Ahora, de
+  `$cmdpath`; si no, de `$fw_path`; si no, de `$root` (antes de `search` es
+  la partición de la que el firmware cargó GRUB).
+- Tras ese aviso hacía `exit`, que no está en nuestro GRUB («can't find
+  command `exit'»), y **seguía adelante** leyendo `firmado.cfg` del otro
+  disco: la guarda de [SB-1] no paraba nada (con ningún GRUB). Ahora
+  `firmado.cfg` solo se lee dentro del `if`; si el disco no coincide o no se
+  sabe, aviso y nada más.
+
+### «No bootable option» en el PC: el latido
+
+Y lo tercero, del entorno: con QEMU 10.2 y KVM en el WSL del PC, el firmware
+no ve el NVMe más de la mitad de las veces («BdsDxe: No bootable option or
+device was found»; con el mismo disco, 8 de 14 arranques, varios a la vez; sin KVM, ninguno de 3). Es
+lo mismo de `qemu-latido.sh` (sección 69): con el latido, 6 de 6 bien.
+`pruebas13.sh`, cuando va sola, lo pone delante en el PATH como hace
+`pruebas.sh`.
+
 ### Las pruebas
 
 - `firma/pruebas13.sh`, 6 b: con el firmware secboot **sin claves**, la
   imagen arranca hasta el intérprete sin «X64 Exception»; y `grubmods.py`
   deja `relocator.mod` bien, cambiando como mucho un octeto. Las dos de la
   etapa 13 que fallaban con GRUB 2.14 (la imagen firmada y lo instalado, con
-  Secure Boot) pasan.
+  Secure Boot) pasan: en el PC, 9 bien y 0 mal.
 - `pruebas.sh`, tras el CD por UEFI: el CD con el firmware secboot sin
   claves.
 

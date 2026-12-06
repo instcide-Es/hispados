@@ -49,6 +49,11 @@ if ! declare -f ok > /dev/null; then
   DBG="-device isa-debug-exit,iobase=0xf4,iosize=0x04"
   P13=${2:-}
   SOLA13=1
+  # [h64-grub214] el latido, como en pruebas.sh (qemu-latido.sh, delante en el
+  # PATH): con QEMU 10.2 y KVM en el WSL del PC de Albinyana, sin él el
+  # firmware no ve a veces el NVMe («No bootable option or device was found»,
+  # más de la mitad de las veces) y lo instalado «no arrancaba»
+  mkdir -p "$T/bin"; ln -sfn "$AQUI/qemu-latido.sh" "$T/bin/qemu-system-x86_64"; export PATH="$T/bin:$PATH"
   echo "== Hispa-64, etapa 13: Secure Boot =="
 fi
 E13=$T/e13; rm -rf "$E13"; mkdir -p "$E13"
