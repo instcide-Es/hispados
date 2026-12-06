@@ -1992,7 +1992,7 @@ API(BOOL) SystemTimeToTzSpecificLocalTime(const TZI *z, const SYSTEMTIME *u, SYS
 		 * f1 cuándo acaba (en la de verano) */
 		i64 norm = (i64)v - (i64)(z->bias + z->b1) * 600000000LL;
 		u64 ini = cambio_de(&z->f2, u->a), fin = cambio_de(&z->f1, u->a);
-		i64 fin_norm = (i64)fin - (i64)(z->b2 - z->b1) * 600000000LL;
+		i64 fin_norm = (i64)fin + (i64)(z->b2 - z->b1) * 600000000LL;   /* (de la hora de verano a la normal) */
 		int verano = ini < (u64)fin_norm ? (norm >= (i64)ini && norm < fin_norm) : (norm >= (i64)ini || norm < fin_norm);
 		if (verano)
 			sesgo = z->bias + z->b2;

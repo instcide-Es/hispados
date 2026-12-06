@@ -4724,6 +4724,7 @@ O=("cd \\JUEGOS" "FALTA" ":pausa 3" "SINDLL" ":pausa 3" "WIN32 COMPRUEBA FALTA.E
    "WIN32 COMPRUEBA FALTA.EXE SINDLL.EXE /MAQUINA" ":pausa 4" "HLK32" ":pausa 6" "HLK32 /FATAL" ":pausa 3" "HLORD" ":pausa 4" "HLMM" ":pausa 5"
    "HLNET /SINRED" ":pausa 5" "cd \\JUEGOS\\JUEGO99" "WIN32 COMPRUEBA C:\\JUEGOS\\JUEGO99" ":pausa 5" "WIN32 COMPRUEBA JUEGO.EXE /CON C:\\JUEGOS\\JUEGO99" ":pausa 5"
    "WIN32 COMPRUEBA JUEGO.EXE /MAQUINA" ":pausa 4" "JUEGO" ":pausa 5"
+   "cd \\JUEGOS" "HLAK32" ":pausa 30" "HLASHL" ":pausa 8" "WIN32 COMPRUEBA C:\\JUEGOS\\HLANTO" ":pausa 6"
    "cd \\PRUEBAS" "K32PRUE" ":pausa 5" "HOLAC" ":pausa 2")
 ESCRIBE=1 DISCO=$J/c.img ARRANQUE=ordenes MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN "${O[@]}" > $J/consola.sal 2>&1
 tr -d '\r' < $J/consola.sal | grep -v '^\[w32\]' > $J/consola.txt
@@ -4815,6 +4816,41 @@ mira "(HL) /MAQUINA del juego de mentira: su SHA-256 (el de aquí: ${SH:0:16}...
   "^RESUMEN${TB}C:.JUEGOS.JUEGO99.JUEGO.EXE${TB}9${TB}[0-9]*${TB}0$" "^TOTAL${TB}2${TB}0${TB}0$"
 mira "(HL) y al correr: carga las del mod por su ruta (desde otra carpeta de trabajo); la del cliente encuentra VGUI.DLL junto al .EXE, la del servidor usa Winsock por número" \
   "^juego_wsastartup: 0 6c1b 0202000a$" "^juego_vgui: 41$" "^juego_openfile: -1$" "^juego_mixer: 0$" "^juego_cliente: cargada 1011$" "^juego_servidor: cargada 1111$" "^FIN JUEGO$"
+# (HL-ANTOLOGÍA) lo que pedía el Half-Life 1 «Anthology» de Carlos (SDL2, vgui2, tier0, vstdlib, steamclient)
+mira "(HL-ANTOLOGÍA) KERNEL32: GetProcessTimes y GetThreadTimes (con lo que ha corrido, la 183, 10 del núcleo), FoldStringW (cifras, letras compuestas, ligaduras, ancho completo, errores), EncodePointer, DeviceIoControl, HeapWalk" \
+  "^processtimes: 1 creado nucleo0 usuario_sube$" "^processtimes_malo: 0 6$" "^threadtimes: 1 sube$" "^threadtimes_acabado: 1 con_fin corrio$" \
+  "^foldstring: 233 | 2 61 301 | 1 e1 | aess | AB | 0 1004 | 0 122 | 5$" "^encodepointer: distinto vuelve nulo_tambien$" "^deviceiocontrol: 0 1 0 | 0 6$" "^heapwalk: region encontrado 259$"
+mira "(HL-ANTOLOGÍA) KERNEL32: GetThreadContext (el propio; de otro hilo y SetThreadContext, ERROR_NOT_SUPPORTED), GetModuleHandleExW (por nombre y por dirección), OutputDebugStringW, GetSystemPowerStatus, FormatMessageW (del sistema, de un texto con %1 y %2!d!, sin insertar, reservando)" \
+  "^threadcontext: 1 33 con_pila | otro: 0 50 | set: 0 50$" "^getmodulehandleex: 1 la_misma | direccion: 1 el_exe | 0 126 nulo | 0 87$" "^outputdebugstringw: si$" "^powerstatus: 1 " \
+  "^formatmessagew: 29 \[No se encuentra el archivo.\] | 8 \[uno y 7%\] | 6 \[%1 sin\] | [0-9]* reservado$"
+mira "(HL-ANTOLOGÍA) KERNEL32: un núcleo y un nodo, FindFirstFileExW, GetDateFormatW y GetTimeFormatW con su dibujo (en español), SystemTimeToTzSpecificLocalTime (Madrid, con el horario de verano), PeekNamedPipe, los mapas en W y MapViewOfFileEx" \
+  "^numa: 1 0 | lpi: 0 122 72 | 1 72 1 0$" "^findfirstfileex: si HLAK32.EXE sin_corto | aparatos: no 87$" \
+  "^dateformatw: 11 \[2026-12-06\] \[domingo, 6 de diciembre de 2026\] \[dom 6 dic 26\] | 0 122$" "^timeformatw: 6 \[09:05\] \[09:05\] \[9:05:07 a. m.\] 9$" \
+  "^tzlocal: 1 12:00 11:00 sin_zona 10:00$" "^peeknamedpipe: 0 1 0$" "^filemappingw: si en el mapa | otro_sitio: nulo 487$"
+mira "(HL-ANTOLOGÍA) KERNEL32: VerSetConditionMask y VerifyVersionInfoW (un Windows 98), GetProcessId, la foto de los módulos (los del proceso; de otro, no), GetSystemDirectoryW, GetPrivateProfileStringW, la memoria del propio proceso (Read/WriteProcessMemory, VirtualAllocEx...)" \
+  "^versetconditionmask: 1b | 4.10: 1 | 6.1: 0 1150$" "^processid: igual | 0 6$" "^toolhelp: HLAK32.EXE varios kernel32 msvcrt 18 | otro: no 5$" "^systemdirectoryw: igual 1 | [0-9]*$" \
+  "^privateprofilestringw: 5 \[valor\] \[defecto\] secciones [0-9]* \[seccion\] 0$" "^processmemory: si 1 5 \[hola\] 1 | sin_memoria: 0 299 0 | 1000 1$"
+mira "(HL-ANTOLOGÍA) CreateProcessW con CREATE_SUSPENDED (el hijo no corre hasta ResumeThread; su memoria, no; su código de salida), y TerminateProcess de un hijo que esperaba" \
+  "^createprocessw: 1 espera | memoria_del_hijo: 0 5 | pid: el_suyo | resume: 1 | 0 42 ha_corrido 0$" "^terminateprocess: 1 7 0 no_corrio$"
+mira "(HL-ANTOLOGÍA) las colas de temporizadores (periódico, cambiarlo, quitarlo esperando, la cola de por defecto), las esperas con aviso (dos veces, una con tiempo, quitarlas), QueueUserWorkItem, las SList (también con cuatro hilos a la vez), SystemFunction036, FreeLibraryAndExitThread" \
+  "^timerqueue: 1 periodico | change: 1 parado | delete: 1 ya_no | por_defecto: 1 0 | deletequeue: 1 | otra_vez: 0 6$" "^registerwait: 1 2 0 | una_vez: 1 2 1 | unregister: 1 1 | ya_no: 2$" \
+  "^queueuserworkitem: 1 0$" "^slist: 3 el_ultimo 2 la_lista 0 vacia | cuatro_hilos: 4000 4000$" "^rtlgenrandom: 1 azar$" "^freelibraryandexitthread: 77$" "^FIN HLAK32$"
+mira "(HL-ANTOLOGÍA) SHLWAPI: las rutas, los textos (StrStrIA, StrCmpLogicalW, StrFormatByteSize, wnsprintf A y W) y el registro (SHSetValue, SHGetValue, SHDeleteKey: lo del cargador de steamclient)" \
+  "^pathfind: HL.EXE .EXE | removefilespec: C:.JUEGOS.VALVE | append: C:.JUEGOS.CSTRIKE.cl_dlls | combine: C:.JUEGOS.SOUND$" "^canonicalize: C:.C.D | match: 1 1 0 | relative: 1 0 | existe: 1 0$" \
+  "^strstri: Life Anthology | logical: -1 1 | strtointex: 1 31 | bytesize: \[532 bytes\] \[1,29 KB\] \[12,5 MB\] | wnsprintfa: -1 \[valve-1\] | wnsprintfw: 22 \[hola -3    42|x  |ansi\]$" \
+  "^shsetvalue: 0 | shgetvalue: 0 1 26 \[C:.JUEGOS.steamclient.dll\] 0 4 1234 | shdeletekey: 0 2$"
+mira "(HL-ANTOLOGÍA) IMM32 (sin métodos de entrada), OLEAUT32 por número (BSTR y VARIANT), XINPUT9_1_0 (sin mandos), DWMAPI (sin composición)" \
+  "^imm32: sin_ime -2 | contexto: si 1 9 3 0 1$" "^oleaut32: 14 28 \[BSTR de prueba\] | variantcopy: 0 8 copia | clear: 0 0 0$" "^xinput: 1167 160 1167 | dwm: 0 0 80070006 80070006$"
+mira "(HL-ANTOLOGÍA) GDI32: GetGlyphOutlineA (grises y un bit, sus medidas; el espacio; sin contornos ni otra matriz: GDI_ERROR), GetCharABCWidthsW, AddFontResourceExA (no sabe cargar letras: 0), CreateDCW" \
+  "^glyphoutline: \([0-9]*\) \1 [0-9]* [0-9]* [0-9]* [0-9]* 8 con_puntos | bitmap: [0-9]* | espacio: 1 1 1 8 | nativo: ffffffff ffffffff$" "^charabcwidthsw: 1 0 8 0 | addfontresourceex: 0 0 | createdcw: si$"
+mira "(HL-ANTOLOGÍA) USER32: CharLowerW (latín, griego, cirílico), MapVirtualKeyW, la pantalla en W (\\\\.\\DISPLAY1 y su monitor, el modo de ahora con DM_POSITION, otra que no hay), el portapapeles (GetClipboardSequenceNumber), los avisos de aparatos, SetProcessDPIAware" \
+  "^charlowerw: e1 f1 3b2 431 15d 71 | mapvirtualkeyw: 65 [0-9]*$" "^displaydevices: 1 ...DISPLAY1 5 0 | monitor: 1 ...DISPLAY1.Monitor0 3$" \
+  "^displaysettingsw: 1 32 1 1 5c0020 ...DISPLAY1 | modo0: 1 640x480 | otra: 0 | change: 0 -5$" "^clipboardsequence: igual cambia | devicenotification: no 6 0 6 | dpiaware: 1$"
+mira "(HL-ANTOLOGÍA) SHELL32: CommandLineToArgvW con las reglas de las comillas y las barras, SHGetFolderPathW, DragQueryFileW; WINMM (las W) y OLE32 (RegisterDragDrop sin OleInitialize, ReleaseStgMedium, CoSetProxyBlanket)" \
+  "^commandlinetoargvw: 7 \[C:.Mis juegos.hl.exe\] \[-game\] \[valve\] \[+map c1a0\] \[a.b c\] \[d.e\] \[x\"y\] nulo$" "^argv_vacio: 1 el_programa$" \
+  "^shgetfolderpathw: 0 appdata | 0 C:.WIN32 | 80070057$" "^dragqueryfilew: 0$" "^waveoutw: 0 \[Formato de sonido no admitido.\] \(2\|11\)$" "^ole32: 8007000e 0 suelto 80070057$" "^FIN HLASHL$"
+mira "(HL-ANTOLOGÍA) el juego de mentira con las importaciones del Half-Life 1 «Anthology» (hw, sw, vgui2, vstdlib, tier0, avcodec, SDL2, steamclient, su cargador y hl2): WIN32 COMPRUEBA, está todo" \
+  "^SDL2.DLL: DLL$" "^STEAMCLIENT.DLL: DLL$" "^VGUI2.DLL: DLL$" "^En total: 12 archivos; está todo (no falta nada).$"
 mira "y lo de antes sigue igual (K32PRUE y HOLAC, con los hilos y el cerrojo grande)" "^tls: si 1234$" "^interlocked: 6 6 10 20$" "^FIN K32PRUE$" "^Primo 100: 541$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda esa sesión, ni una excepción ni una queja del núcleo (las de SEH las recoge el programa)"
 else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
@@ -4823,7 +4859,7 @@ cp $J/d.img $J/v.img
 M=(); for _ in 1 2 3 4 5 6 7 8 9; do M+=(":monitor mouse_move 100 0"); done
 CAPTURAS=$G ESCRIBE=1 DISCO=$J/v.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
   ":escribe \\JUEGOS\\JUEGOV" ":tecla ret" ":pausa 5" "${M[@]}" ":pausa 3" "${M[@]}" ":pausa 6" \
-  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" > $J/juegov.sal 2>&1
+  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" ":escribe \\JUEGOS\\HLAVEN" ":tecla ret" ":pausa 4" "${M[@]}" ":pausa 16" > $J/juegov.sal 2>&1
 mtype -i $J/v.img ::JUEGOS/JUEGOV.TXT 2>/dev/null | tr -d '\r' > $J/juegov.txt
 S=$J/juegov.txt
 mira "GetVersionEx (4.10), QueryPerformanceCounter y timeGetTime a su paso (Sleep(100): 100 ms), timeBeginPeriod" "^version: 4.10 1$" "^timebeginperiod: 0$" "^qpc: mhz sube$" "^sleep100: bien bien$"
@@ -4837,6 +4873,14 @@ S=$J/hlven.txt
 mira "(HL) GetLastActivePopup (la ventanita de encima del juego), ExcludeUpdateRgn (sin lo que está por repintar) y WSAAsyncGetHostByName (el aviso a la ventana, con su hostent)" \
   "^ventana: si$" "^lastactivepopup_sola: ella$" "^lastactivepopup: la de encima$" "^excludeupdatergn: [23] sin lo de repintar$" "^excludeupdatergn_nada: [123]$" \
   "^asyncgethostbyname: 0 [0-9]* 10.0.2.15 10.0.2.15$" "^FIN HLVEN$"
+mtype -i $J/v.img ::JUEGOS/HLAVEN.TXT 2>/dev/null | tr -d '\r' > $J/hlaven.txt
+S=$J/hlaven.txt
+mira "(HL-ANTOLOGÍA) una ventana en Unicode: SetPropW y GetPropW (también por la A), GetClassInfoW, GetWindowTextLengthW, SetWindowRgn (quitarla o toda la ventana sí; una elipse, ERROR_NOT_SUPPORTED)" \
+  "^ventana: si$" "^propw: 1 7 7$" "^classinfow: 1 su_proc \[HLAVen\]$" "^textlengthw: 9$" "^windowrgn: 1 0 50 1$"
+mira "(HL-ANTOLOGÍA) la entrada en crudo: RegisterRawInputDevices y WM_INPUT con el ratón de QEMU (lo movido, a la derecha), GetRawInputData (la cabecera, los errores)" \
+  "^rawinput_registro: 1 0 87$" "^rawinput: llegan a_la_derecha 0$" "^rawinput_datos: 0 16 | -1 87 | -1 6 | -1 122$"
+mira "(HL-ANTOLOGÍA) TrackMouseEvent (WM_MOUSEHOVER con el ratón quieto y WM_MOUSELEAVE al salir), arrastrar y soltar de OLE32 (con OleInitialize), los avisos de aparatos, DwmGetWindowAttribute, UnregisterClassW" \
+  "^trackmouseevent: 1 hover leave | query: 1 0$" "^dragdrop: 0 80040101 0 80040100 refs 0$" "^devicenotification: si 1$" "^dwm: 0 su_rectangulo$" "^unregisterclassw: 1 0 1411$" "^FIN HLAVEN$"
 S=$J/juegov.sal
 if ! grep -q "excepción\|\*\*\*" $S; then ok "JUEGOV: ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
@@ -4853,7 +4897,7 @@ SPID=$!
 for _ in $(seq 50); do [ -s $J/srv/puerto ] && break; sleep 0.1; done
 PU=$(cat $J/srv/puerto 2> /dev/null)
 DISCO=$J/d.img ARRANQUE=ordenes MODULOS= MEMORIA=64 QEMU_MAS="-nic user,model=e1000,hostfwd=udp::$FU-:27015" $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN \
-  "cd \\JUEGOS" ":pausa 3" "REDUDP $PE" ":pausa 15" "HLNET 10.0.2.2 $PU" ":pausa 25" > $J/red.sal 2>&1
+  "cd \\JUEGOS" ":pausa 3" "REDUDP $PE" ":pausa 15" "HLNET 10.0.2.2 $PU" ":pausa 25" "HLARED" ":pausa 10" > $J/red.sal 2>&1
 kill $EPID $SPID 2> /dev/null
 tr -d '\r' < $J/red.sal | grep -v '^\[w32\]' > $J/red.txt
 S=$J/red.txt
@@ -4867,6 +4911,11 @@ mira "(HL) WININET con red: InternetOpenUrl de 400 KB con Content-Length ($SG), 
   "^conectado: 1 2$" "^grande: $SG 200$" "^trozos: $ST 200$" "^redirige: 41 200$" "^no_esta: 404$"
 mira "(HL) InternetConnect, HttpOpenRequest, HttpSendRequest, HttpQueryInfo (el texto, una cabecera por su nombre); HTTPS y FTP, aún no (ERROR_INTERNET_CANNOT_CONNECT)" \
   "^httpsendrequest: 1 \[OK\] 41 con su texto$" "^httpqueryinfo_custom: 1 41$" "^https: -12029$" "^ftp: -12029$" "^FIN HLNET$"
+mira "(HL-ANTOLOGÍA) inet_pton e inet_ntop (IPv4 e IPv6), InetPtonW, getaddrinfo (numérico, pasivo, localhost, el propio equipo, los errores), WSAConnect con calidad de servicio (WSAEOPNOTSUPP)" \
+  "^inet_pton: 1 192.168.1.20 | 0 0 | -1 10047$" "^inet_pton6: 1 2001 00 8329 \[2001:db8::ff00:42:8329\] \[::1\] \[::ffff:10.0.2.15\] 0 0$" "^inet_ntop: \[10.0.2.15\] no_cabe 87 | inetptonw: 1 172.16.0.1$" \
+  "^getaddrinfo: 0 2 2 17 16 27015 127.0.0.1 | pasivo: 0 80 0.0.0.0 | localhost: 0 127.0.0.1$" "^getaddrinfo_errores: 11001 10047 10109 11001 | propio: 0 10.0.2.15 su_nombre$" "^wsaconnect: -1 10045$"
+mira "(HL-ANTOLOGÍA) IPHLPAPI con la red de QEMU: GetAdaptersInfo (el tamaño, la IP, la máscara y la puerta) y GetAdaptersAddresses (la dirección y su prefijo, la puerta, el nombre); sin IPv6, ERROR_NO_DATA" \
+  "^getadaptersinfo: 111 648 | 0 6 10.0.2.15 255.255.255.0 10.0.2.2 52 | addresses: 111 con_su_tamano 0 376 10.0.2.15/24 puerta 10.0.2.2 mtu 1500 Red | ipv6: 232$" "^FIN HLARED$"
 # 4. el sonido: DirectSound en bucle sin que el programa haga nada, waveOut, el CD
 if bash $AQUI/nucleo32/sonido/hacer.sh $J/son > $J/son.txt 2>&1; then
   cp $J/d.img $J/s.img
