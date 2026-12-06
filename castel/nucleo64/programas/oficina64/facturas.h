@@ -101,11 +101,21 @@ typedef struct {
 	fa_cent base, cuota, recargo;
 } fa_tramo;
 
+/* (auditoría 06/12/2026) los topes de una línea, para que las cuentas no se
+ * salgan de 64 bits: hasta 10 millones de unidades (en milésimas), precios
+ * de hasta 1.000 millones de euros (en céntimos) y el descuento de 0 a
+ * 100 %; y la base, hasta 10^17 céntimos */
+#define FA_CANT_MAX 10000000000LL
+#define FA_PRECIO_MAX 100000000000LL
+#define FA_BASE_MAX 100000000000000000LL
 typedef struct {
 	fa_cent base;
 	fa_tramo t[FA_TRAMOS];
 	int nt;
 	fa_cent iva, recargo, irpf, total;
+	int mal;	/* 1: una línea fuera de los topes (cuenta 0) o la base
+			 * pasa del suyo; 2: más de FA_TRAMOS tipos de IVA (la
+			 * cuota no sería la buena). Una así no se emite */
 } fa_totales;
 
 /* ---- el libro ---- */
@@ -169,6 +179,7 @@ int fa_comprueba(const fa_libro *b, char *d, u32 cabe);
 
 /* ---- las cuentas ---- */
 fa_cent fa_redondea(__int128 num, __int128 den);
+int fa_linea_cabe(const fa_linea *l);	/* (auditoría 06/12/2026) dentro de los topes */
 fa_cent fa_linea_importe(const fa_linea *l);
 int fa_recargo_de(int iva);	/* el recargo de equivalencia de un tipo de IVA */
 void fa_totales_de(const fa_factura *f, fa_totales *t);
