@@ -16,8 +16,8 @@ persona que tenga un equipo antiguo.
 | Época | Sistema | Base técnica | Equipos objetivo |
 |---|---|---|---|
 | 1981–1990 | **Hispa-8086** *(versión 0.17, en [`h8086/`](../h8086/))* | Sistema de 16 bits en modo real para el PC, el XT y el AT: disquetes de 360 K en adelante; en un 286 aprovecha además la memoria alta. Probado con las ROM originales del IBM PC, del XT y del AT | 8086, 8088, V20, 80186, 286 |
-| Principios de los 90 | **Hispa-386** *(este repositorio, versión 0.9.36, de pruebas)*, con su escritorio **Hispa Ventanas** | Compatible con MS-DOS 6.22 y con Windows 3.11; escritorio propio con ventanas, sus programas (Accesorios, Productividad, Juegos, Sonido) y emuladores de consolas | 386, 486 y posteriores |
-| Mediados a finales de los 90 | **Hispa-486** *(versión 0.9.36, de pruebas, con Hispa-386)* | Programas de Windows 95/98 de 32 bits, DirectX para los juegos, navegadores web, Wi-Fi y menú Inicio; todavía con DOS por debajo | 486 / Pentium |
+| Principios de los 90 | **Hispa-386** *(este repositorio, versión 0.9.37, de pruebas)*, con su escritorio **Hispa Ventanas** | Compatible con MS-DOS 6.22 y con Windows 3.11; escritorio propio con ventanas, sus programas (Accesorios, Productividad, Juegos, Sonido) y emuladores de consolas | 386, 486 y posteriores |
+| Mediados a finales de los 90 | **Hispa-486** *(versión 0.9.37, de pruebas, con Hispa-386)* | Programas de Windows 95/98 de 32 bits, DirectX para los juegos, navegadores web, Wi-Fi y menú Inicio; todavía con DOS por debajo | 486 / Pentium |
 | Los 2000 | **Hispa-Pentium** *(versión 0.8.16)* | La gama de Windows XP: núcleo nuevo de 32 bits, sin DOS, escrito en Castel | Pentium y posteriores (también tabletas Atom con UEFI de 32 bits) |
 | Hoy | **Hispa-64** *(versión 0.13.2, de pruebas; rama [`hispa64`](https://github.com/instcide-Es/hispados/tree/hispa64))* | Los PC de hoy: núcleo de 64 bits en Castel, POSIX, el navegador Ladybird y la oficina de hoy | x86-64 |
 | Después | **Hispa-ARM** *(por empezar)* | Raspberry Pi y equipos ARM | ARM |
@@ -134,12 +134,12 @@ los juega desde su biblioteca personal; las ROM nunca van en el proyecto.
 A 30/11/2026 (al día, en [hispados.es/estado.html](https://hispados.es/estado.html)):
 
 - **Hispa-8086**: versión 0.17, con Hispa-BASIC, la oficina (Pluma y Cuentas) y dos juegos.
-- **Hispa-386** con Hispa Ventanas: versión 0.9.36, de pruebas (la
+- **Hispa-386** con Hispa Ventanas: versión 0.9.37, de pruebas (la
   última, en [Releases](https://github.com/instcide-Es/hispados/releases)).
   Ver el [README](../README.md), la [hoja de ruta](ROADMAP.md) y el estado de
   [Windows 3.11](WINDOWS.md). Se puede probar en el navegador en
   [hispados.es](https://hispados.es).
-- **Hispa-486**: versión 0.9.36, de pruebas, en la misma publicación que Hispa-386.
+- **Hispa-486**: versión 0.9.37, de pruebas, en la misma publicación que Hispa-386.
 - **Hispa-Pentium**: versión 0.8.16 ([PENTIUM.md](PENTIUM.md)).
 - **Hispa-64**: versión 0.13.2, de pruebas (etapas 0 a 13; rama `hispa64`).
 - **Castel**: se compila a sí mismo en 16, 32 y 64 bits; Hispa-Pentium e Hispa-64 están escritos con él.
