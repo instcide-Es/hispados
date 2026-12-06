@@ -5399,10 +5399,10 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   miracap "el menú lateral, cerrado en una ventana estrecha: fuera de ella (translateX(-100%)); el botón ☰ del guion, bajo la cinta (:has(.cinta) y calc()), y el contenido, 110 más abajo" nvl0 \
     nrgb 120 308 0f172a 10 rgb 50 188 1e3a8a 10 rgb 420 208 f4f6f8 6 rgb 420 225 dfe6ee 6
   miracap "el ☰ lo abre (translateX(0)): a la vista bajo la cinta, sin oscurecer, y el fondo rgba() oscurece lo de detrás" nvl1 \
-    rgb 120 308 0f172a 10 rgb 120 520 ff00ff 10 rgb 620 408 6f7377 16
+    rgb 120 308 0f172a 10 rgb 120 524 ff00ff 10 rgb 620 408 6f7377 16
   miracap "la rueda desplaza el menú (y no la página) y su <details> se abre al pulsar «Más cosas»" nvl2 rgb 120 358 1e5f3a 12
   miracap "con la rueda, hasta abajo: «Salir», a la vista" nvl3 rgb 120 500 c0306a 12
-  miracap "el fondo, pulsado, lo cierra" nvl4 nrgb 120 308 0f172a 10 rgb 620 408 dfe6ee 8
+  miracap "el fondo, pulsado, lo cierra" nvl4 nrgb 120 308 0f172a 10 rgb 700 450 dfe6ee 8
   S=$Q/srv/pedidos.txt
   mira "los enlaces del menú responden: el de dentro del <details> y «Salir», al final, con el menú desplazado" \
     "^GET /eco?lateral-dentro |" "^GET /eco?lateral-ultimo |"

@@ -624,8 +624,15 @@ box_hispa_arriba(const css_unit_ctx *unit_len_ctx, struct box *raiz,
 	int bx = *box_x, by = *box_y, mx = 0, my = 0, mz = 0;
 
 	while ((b = box_at_point(unit_len_ctx, b, x, y, &bx, &by)) != NULL) {
+		/* (con el mismo z-index, lo de después en el árbol, que se pinta
+		 * encima; pero no lo de dentro del que ya se tiene: las cajas de
+		 * texto de un botón fijo llevan el estilo del botón, y entonces
+		 * el clic iba al texto, sin nodo, y no al botón: su onclick no
+		 * llegaba, el ☰ del menú lateral de ClicGest no hacía nada) */
 		if (box_hispa_encima(b) && (mejor == NULL ||
-				box_hispa_z(b) >= mz)) {
+				box_hispa_z(b) > mz ||
+				(box_hispa_z(b) == mz &&
+				 !box_hispa_dentro(b, mejor)))) {
 			mejor = b;
 			mx = bx;
 			my = by;

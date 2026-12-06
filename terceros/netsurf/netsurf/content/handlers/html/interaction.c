@@ -930,7 +930,10 @@ gadget_mouse_action(html_content *html,
 				mas->result.action = ACTION_SUBMIT;
 			}
 		} else {
-			mas->result.status = messages_get("FormBadSubmit");
+			/* [HISPA] un <button> fuera de un formulario (el ☰ que
+			 * pone un guion) es un botón y nada más, como en Chrome:
+			 * sin el aviso de que el formulario no se puede enviar */
+			mas->result.status = messages_get("FormButton");
 		}
 		break;
 
