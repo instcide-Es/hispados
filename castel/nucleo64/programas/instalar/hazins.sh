@@ -36,7 +36,11 @@ if [ -n "${FIRMA:-}" ]; then
   "$(dirname "$(dirname "$AQUI")")/firma/firma.sh" "$FIRMA" grub "$W/GRUBX64.EFI" /EFI/HISPA64 $MODS_EFI
 else
   # shellcheck disable=SC2086
-  grub-mkimage -O x86_64-efi -o "$W/GRUBX64.EFI" -p /EFI/HISPA64 $MODS_EFI
+  # [h64-grub214] con relocator.mod arreglado (grubmods.py, sección 71)
+  GMODS=()
+  python3 -I "$(dirname "$(dirname "$AQUI")")/grubmods.py" "$W/grubmods" > /dev/null 2>&1 && GMODS=(-d "$W/grubmods")
+  grub-mkimage "${GMODS[@]}" -O x86_64-efi -o "$W/GRUBX64.EFI" -p /EFI/HISPA64 $MODS_EFI
+  rm -rf "$W/grubmods"
 fi
 cat > "$W/early.cfg" <<'CFG'
 search --no-floppy --file --set=root --hint ${root}, /HISPA64.ID

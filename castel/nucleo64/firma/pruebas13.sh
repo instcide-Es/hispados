@@ -23,6 +23,9 @@
 #     firmado con las claves de Microsoft solas (OVMF_VARS ms: hay que
 #     inscribir la db);
 #   - sin Secure Boot (el OVMF de siempre), la imagen firmada arranca igual;
+#   - [h64-grub214] y con el firmware de Secure Boot sin claves (apagado,
+#     pero con la memoria protegida: el «#PF» del «boot» de GRUB 2.14,
+#     sección 71), también; relocator.mod, arreglado por grubmods.py;
 #   - INSTALAR desde la imagen firmada en un NVMe vacío: las .sig, el GRUB
 #     firmado, firmado.cfg, efi.cfg, modulos-firmado.cfg, id.env y el
 #     grubenv de la EFI; lo instalado arranca con Secure Boot (con el
@@ -185,6 +188,23 @@ if [ $c = 85 ] && hay13 "$E13/sb7.txt" "^Cargador: GRUB .*, multiboot2, con UEFI
    && hay13 "$E13/sb7.txt" "^ORDENES, el intérprete de órdenes de Hispa-64"; then
   ok "[etapa 13] sin Secure Boot (el OVMF de siempre), la imagen firmada arranca igual hasta el intérprete (GRUB comprueba las firmas también)"
 else ko "[etapa 13] sin Secure Boot, la imagen firmada no arranca (código $c): $(s13 "$E13/sb7.txt" | grep -aE 'error|Cargador|parado' | head -3 | paste -sd '|')"; fi
+# ---- 6 b. [h64-grub214] el firmware de Secure Boot sin claves (apagado) ----
+# (sección 71: el OVMF «secboot» tiene EFI_MEMORY_ATTRIBUTE_PROTOCOL también
+# con Secure Boot apagado, y el GRUB 2.14 de Ubuntu deja con él el código de
+# sus módulos de solo leer; relocator.mod escribe en el suyo al hacer «boot»:
+# «X64 Exception Type 0E» antes de entrar en el núcleo. grubmods.py lo
+# arregla en la copia con la que se hace el GRUB; con GRUB 2.12 no pasaba)
+python3 -I "$AQUI/grubmods.py" "$E13/gmods" > "$E13/gmods.txt" 2>&1; cg=$?
+python3 -I "$AQUI/grubmods.py" --mira "$E13/gmods/relocator.mod" >> "$E13/gmods.txt" 2>&1; cg2=$?
+cp "$I13" "$E13/d.img"
+arr13 "$E13/sb8.txt" "$DI13" "$SB_C" "$OVMF_V" "^/> " 'salir{intro}' 240 $DBG; c=$?
+if [ $cg = 0 ] && [ $cg2 = 0 ] && [ "$(cmp -l /usr/lib/grub/x86_64-efi/relocator.mod "$E13/gmods/relocator.mod" 2> /dev/null | wc -l)" -le 1 ] \
+   && [ $c = 85 ] && ! hay13 "$E13/sb8.txt" "X64 Exception" && ! hay13 "$E13/sb8.txt" "^GRUB: con Secure Boot" \
+   && hay13 "$E13/sb8.txt" "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" \
+   && hay13 "$E13/sb8.txt" "^ORDENES, el intérprete de órdenes de Hispa-64"; then
+  ok "[h64-grub214] con el firmware de Secure Boot sin claves (OVMF secboot, apagado: protege la memoria igual), la imagen arranca hasta el intérprete, sin «X64 Exception» en el «boot» de GRUB: relocator.mod va con su código de escritura (grubmods.py; lo demás, octeto a octeto el del sistema)"
+else ko "[h64-grub214] con el firmware de Secure Boot sin claves, la imagen no arranca (códigos $cg, $cg2 y $c): $(s13 "$E13/sb8.txt" | grep -aE 'X64 Exception|^RIP|error|Cargador|parado' | head -3 | cut -c1-90 | paste -sd '|') $(tail -1 "$E13/gmods.txt")"; fi
+rm -rf "$E13/gmods"
 # ---- 7. INSTALAR desde la imagen firmada, y lo instalado con Secure Boot ----
 D13=$E13/vacio.img; rm -f "$D13"; truncate -s 4G "$D13"
 NV13="-drive file=$D13,if=none,id=n0,format=raw -device nvme,drive=n0,serial=hispa13,addr=0x6"

@@ -209,6 +209,12 @@ MODS="normal configfile part_gpt part_msdos fat multiboot2 efi_gop efi_uga video
 if [ -d /usr/lib/grub/x86_64-efi ]; then
   M0=""; for m in $MODS; do [ -f "/usr/lib/grub/x86_64-efi/$m.mod" ] && M0="$M0 $m"; done; MODS=${M0# }
 fi
+# [h64-grub214] los módulos de GRUB, con relocator.mod arreglado (grubmods.py,
+# sección 71: con el GRUB 2.14 de Ubuntu y un firmware que protege la memoria,
+# «boot» daba «X64 Exception 0E» antes de entrar en el núcleo); si no se puede
+# (otro sitio para los módulos), los del sistema, como antes
+GMODS=(); GM="$S/.grubmods"
+python3 -I "$AQUI/grubmods.py" "$GM" > /dev/null 2>&1 && GMODS=(-d "$GM")
 AVISO_SB=""
 if [ -n "${FIRMA:-}" ]; then
   # shellcheck disable=SC2086
@@ -218,7 +224,7 @@ if [ -n "${FIRMA:-}" ]; then
 '
 else
   # shellcheck disable=SC2086
-  grub-mkimage -O x86_64-efi -o "$S/BOOTX64.EFI" -p /boot/grub $MODS
+  grub-mkimage "${GMODS[@]}" -O x86_64-efi -o "$S/BOOTX64.EFI" -p /boot/grub $MODS
 fi
 if [ "$MODO" = prueba ]; then
   cat > "$S/grub.cfg" <<CFG
@@ -416,6 +422,11 @@ if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${CD:-0}" = 1 ]
   # all_video: video_bochs cambiaría de modo y no sería de 32 bits)
   { printf 'if [ "$grub_platform" = efi ]; then insmod efi_gop; insmod efi_uga; fi\n'; cat "$S/grub.cfg"; } > "$D/boot/grub/grub.cfg"
   for f in $PROGS; do cp "$S/prog/$f" "$D/boot/prog/"; done
+  # [h64-grub214] y relocator.mod, el arreglado: el GRUB de UEFI del CD lo
+  # carga de /boot/grub/x86_64-efi (lo de esta carpeta va encima de lo que
+  # pone grub-mkrescue)
+  if [ -f "$GM/relocator.mod" ]; then mkdir -p "$D/boot/grub/x86_64-efi"; cp "$GM/relocator.mod" "$D/boot/grub/x86_64-efi/relocator.mod"; fi
   grub-mkrescue -o "$S/hispa64-cd.iso" "$D" -- -volid HISPA64 > /dev/null 2>&1
   rm -rf "$D"
 fi
+rm -rf "$GM"
