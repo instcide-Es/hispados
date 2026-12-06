@@ -47,6 +47,11 @@
 #  11. (AUDITORÍA) OHCI en caliente, lo que faltaba: el teclado con el que se
 #      teclea se quita y se vuelve a poner (y sigue tecleando: ñ, \ y @); un
 #      concentrador que se enchufa, con una memoria detrás, y se quita entero.
+#  12. (TRAVELMATE-2) el informe de dispositivos con un lector de CD en el
+#      canal secundario del IDE, un disco en el primario y una memoria USB:
+#      el lector, de atapi.cas y colgando de la controladora IDE, con su
+#      tamaño en sectores de 2048; la controladora, con sus dos canales y los
+#      puertos de siempre (1F0h, 3F6h, 170h, 376h).
 parte_travelmate() {
 echo "== Hispa-Pentium: el Acer TravelMate 632XV (OHCI, ALi M5451, CardBus O2Micro) =="
 local X=$P/travelmate N=$AQUI/nucleo32 S K BIN
@@ -220,6 +225,33 @@ if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=unde
 else ko "prueba_ali.c no compila: $(head -n 3 $K/cc.txt)"; fi
 if bash $N/sonido/hacer.sh $K/son > $K/hacer.txt 2>&1 && [ -s $K/son/SONIDO.BIN ]; then ok "SONIDO.BIN se hace con ali5451.c dentro"
 else ko "sonido/hacer.sh falla: $(tail -n 2 $K/hacer.txt)"; fi
+# ---- 12. (TRAVELMATE-2) el lector de CD del IDE (canal secundario) y la controladora IDE en el informe ----
+# (lo que salió mal en el TravelMate con el CD Pentium-1: el DVD del IDE como
+# «disco USB» colgando de la memoria USB, con el tamaño dividido entre cuatro;
+# la controladora IDE sin su canal secundario y con puertos «01F0-FFFF»)
+if [ -f $X/DISPOSIT.BIN ] && [ -f $X/ORDENES.BIN ]; then
+  mkdir -p $X/cdf; head -c 5000000 /dev/urandom > $X/cdf/DATOS.BIN; echo hola > $X/cdf/LEEME.TXT
+  if xorriso -as mkisofs -quiet -V PRUEBA -o $X/cd.iso $X/cdf > /dev/null 2>&1; then
+    MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN MAQUINA=pc ARRANQUE="ordenes unidad=M" \
+      QEMU_MAS="-drive file=$P/d16.img,if=ide,index=0,format=raw,snapshot=on -drive file=$X/cd.iso,if=ide,index=2,media=cdrom,format=raw -device pci-ohci,id=o -drive id=mu,file=$P/d16.img,format=raw,if=none,snapshot=on -device usb-storage,bus=o.0,port=2,drive=mu" \
+      nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 8" salir apagar > $X/ide.sal 2>&1
+    tr -d '\r' < $X/ide.sal > $X/ide.txt; S=$X/ide.txt
+    # (la ficha del lector: desde su línea hasta la siguiente ficha)
+    sed -n '/^  \[OK\] QEMU DVD-ROM/,/^       Recursos:/p' $S > $X/ide-cd.txt
+    S=$X/ide-cd.txt
+    mira "(TRAVELMATE-2) el lector de CD del IDE, con una memoria USB puesta: sale como lector ATAPI del canal secundario, lo lleva atapi.cas y cuelga de la controladora IDE (no de la memoria USB)" \
+      "^  \[OK\] QEMU DVD-ROM (5 MB)$" "^       Dónde está: lector de CD/DVD IDE (ATAPI), canal secundario, maestro$" "^       Estado: Funciona: lo lleva atapi.cas\.$" \
+      "^       Detalle: 5 MB; unidades D:; de solo lectura$" "^       Cuelga de: Intel PIIX3: controladora IDE$"
+    mira "(TRAVELMATE-2) su tamaño, en sectores de 2048 (no divididos entre cuatro)" "^       Tamaño: 26[0-9][0-9] sectores de 2048 octetos (5 MB)$"
+    if grep -a -q "USB" $X/ide-cd.txt; then ko "(TRAVELMATE-2) en la ficha del lector de CD del IDE se habla del USB"; else ok "(TRAVELMATE-2) en la ficha del lector de CD del IDE no se nombra el USB"; fi
+    S=$X/ide.txt
+    mira "(TRAVELMATE-2) la controladora IDE dice lo de sus dos canales, y sus puertos son los de siempre (modo compatible) más los del «bus master»" \
+      "^       Detalle: primario (1F0h, IRQ 14): 1 discos, 0 CD; secundario (170h, IRQ 15): 1 CD$" \
+      "^       Puertos: 01F0-01F7 (8 octetos)$" "^       Puertos: 03F6$" "^       Puertos: 0170-0177 (8 octetos)$" "^       Puertos: 0376$" "^       Puertos: [0-9A-F]*0-[0-9A-F]*F (16 octetos)$"
+    mira "(TRAVELMATE-2) y la memoria USB sigue saliendo como disco USB, colgando de su aparato" "^       Dónde está: disco USB$" "^       Cuelga de: QEMU USB HARDDRIVE$" "^       Dónde está: disco IDE$"
+    if grep -a -q "FFFF (65[0-9]* octetos)" $S; then ko "(TRAVELMATE-2) hay puertos medidos «-FFFF (65... octetos)»"; else ok "(TRAVELMATE-2) ninguna zona de puertos con una medida imposible"; fi
+  else ko "(TRAVELMATE-2) xorriso no hace la imagen de CD de prueba"; fi
+fi
 }
 
 # sola: bash castel/pruebas_travelmate.sh
