@@ -16,8 +16,10 @@
 #    cambia ni se borra (sí se marca cobrada); la rectificativa, serie R, con
 #    su referencia y el motivo; la fecha de la operación, nunca posterior a
 #    hoy; un FACTURAS.DAT de la versión 1 se lee como todo emitido y se
-#    guarda como versión 2; uno de la versión 3 no se toca; números
-#    repetidos: dañado; con el reloj atrasado (QEMU -rtc) no se emite.
+#    guarda como versión 2; si trae emitidas con el número repetido, se
+#    avisa una vez y se conservan con la marca «repetida (v1)»; uno de la
+#    versión 3 no se toca; un v2 con repetidos sin la marca: dañado; con el
+#    reloj atrasado (QEMU -rtc) no se emite.
 #
 # (Desde la versión 2 una emitida nueva nace borrador: en el diálogo de sus
 # datos el número ya no es un cuadro de texto; el primero es la fecha de la
@@ -324,6 +326,49 @@ saca; r=$(leedat)
 if [ "$r" = "2 3 2596 2026-005/1 A1/1 2026-006/1" ]; then
   ok "FACTURAS.DAT de la versión 1: leído como emitido y guardado como versión 2"
 else ko "FACTURAS.DAT de la versión 1: «$r»"; fi
+
+echo "== Facturas: la versión 1 con números repetidos (se conservan, marcados) =="
+# (decisión de Claude 2) ni dañado ni callado: se abre, se avisa UNA vez con la
+# lista, se trabaja (la nueva: el más alto + 1) y se guarda como versión 2 con
+# la marca «repetida (v1)», que sale en la lista y en el CSV; al volver a
+# abrirlo, ni aviso ni dañado. (Un v2 con repetidos SIN la marca sigue siendo
+# dañado: más abajo.)
+prepara $HVP
+mkdat $T/fac.dat 1 0:2026-007:20260203:Ana:1 0:2026-007:20260205:Bea:1 \
+  0:2026-009:20260301:Carla:1 0:2026-009:20260302:Dani:1 0:2026-009:20260303:Eva:1
+mcopy -o -i $T/f.img $T/fac.dat ::HISPADOS/PROGS/FACTURAS.DAT
+{ arranca
+  shot z0; tecla ret; sleep 1.2; aparca; shot z1
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Fede"; tecla ret; sleep 2
+  escribe "Otra"; tecla tab; escribe "1"; tecla tab; escribe "20"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; shot z2; tecla ret; sleep 1.5
+  sal; } | run 150 -vga std
+chk $T/z0.ppm busca 20 100 780 500 0 8 "Las facturas 2026-007 del 03/02/2026 y del 05/02/2026;" \
+  busca 20 100 780 500 0 8 "las 2026-009 del 01/03/2026, del 02/03/2026 y del 03/03/2026" \
+  busca 20 100 780 500 0 8 "tienen el mismo número; las hizo una versión anterior de Facturas." \
+  busca 20 100 780 500 0 8 "Se conservan tal cual (no se pueden renumerar: ya están emitidas)." \
+  busca 20 100 780 500 0 8 "Las nuevas seguirán desde el número más alto."
+chk $T/z1.ppm busca 52 148 748 240 0 8 "repetida (v1)"
+chk $T/z2.ppm busca 50 150 750 450 0 8 "Se le pondrá el número 2026-010"
+muestra z0 facturas_repetidas_v1
+saca; r=$(leedat)
+m=$(python3 -c "import sys; d=open(sys.argv[1],'rb').read(); print(''.join(str(d[256+i*780+722]) for i in range(6)))" $T/sal.dat 2>/dev/null)
+if [ "$r" = "2 6 4936 2026-007/1 2026-007/1 2026-009/1 2026-009/1 2026-009/1 2026-010/1" ] && [ "$m" = 111110 ]; then
+  ok "repetidas de la versión 1: guardadas como versión 2, con su marca (la nueva, sin ella)"
+else ko "repetidas de la versión 1: «$r» marcas «$m»"; fi
+mcopy -o -i $T/f.img $T/CENTRO.INI ::HISPADOS/CENTRO.INI
+{ arranca
+  shot z3
+  clic 166 96; sleep 1.5; tecla ret; sleep 2.5; shot z4; tecla ret; sleep 1   # «Exportar»
+  sal; } | run 120 -vga std
+chk $T/z3.ppm nobusca 20 100 780 500 0 8 "tienen el mismo número; las hizo una versión anterior de Facturas." \
+  nobusca 20 100 780 500 0 8 "está dañado:" busca 52 148 748 260 0 8 "repetida (v1)"
+chk $T/z4.ppm busca 150 250 650 300 0 8 "La lista se ha guardado. Se abre con Cuentas."
+mtype -i $T/f.img ::EMITIDAS.CSV 2>/dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 > $T/rep.csv
+if grep -qE '^2026-007 repetida \(v1\);03/02/2026;Ana;' $T/rep.csv && grep -qE '^2026-009 repetida \(v1\);03/03/2026;Eva;' $T/rep.csv \
+   && grep -qE '^2026-010;' $T/rep.csv; then
+  ok "EMITIDAS.CSV: las repetidas, con «repetida (v1)» junto al número"
+else ko "EMITIDAS.CSV de las repetidas: no es lo esperado"; cat $T/rep.csv; fi
 
 echo "== Facturas: el punto de los millares (auditoría 06/12/2026) =="
 # «1.500» es mil quinientos (antes se guardaba 1,50), «1.234,56» vale (antes,

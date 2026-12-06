@@ -63,6 +63,9 @@ F_TAM_V1    equ F_LIN + MAX_LIN * L_TAM ; (lo que medía en la versión 1 del ar
 ; borran (para corregirlas, una rectificativa, con su serie «R»)
 F_EST       equ F_TAM_V1            ; db: emitidas: 0 borrador, 1 emitida (fija)
 F_CLASE     equ F_TAM_V1 + 1        ; db: 1 rectificativa (serie R)
+F_REPE      equ F_TAM_V1 + 2        ; db: 1 «repetida (v1)»: emitida con el mismo
+                                    ; número que otra, de un archivo de la
+                                    ; versión 1; se conserva tal cual
 F_FOP       equ F_TAM_V1 + 4        ; dd: fecha de la operación (0: la de la factura)
 F_RECT      equ F_TAM_V1 + 8        ; 16: el número de la factura que rectifica
 F_MOT       equ F_TAM_V1 + 24       ; 36: el motivo de la rectificación
@@ -648,6 +651,21 @@ t_e_nueva   db "Este archivo es de una versión más nueva de Facturas", 10
 t_e_repe    db "El archivo de las facturas (FACTURAS.DAT) está dañado:", 10
             db "tiene dos facturas emitidas con el mismo número.", 10
             db "Para no perder lo que tenga, Facturas no guardará nada encima.", 0
+; las repetidas de un archivo de la versión 1 (aviso_rep)
+t_rep_n     db " "
+t_rep_m     db "repetida (v1)", 0
+t_rep1      db "Las facturas ", 0
+t_rep_sig   db ";", 10, "las ", 0
+t_rep_del   db " del ", 0
+t_rep_coma  db ", del ", 0
+t_rep_ydel  db " y del ", 0
+t_rep_y     db " y ", 0
+t_rep_mas   db " más", 0
+t_rep_resto db 10, "(y ", 0
+t_rep_mas2  db " más)", 0
+t_rep2      db 10, "tienen el mismo número; las hizo una versión anterior de Facturas.", 10
+            db "Se conservan tal cual (no se pueden renumerar: ya están emitidas).", 10
+            db "Las nuevas seguirán desde el número más alto.", 0
             align 4
 t_malos     dd t_e_danado, t_e_nueva, t_e_repe   ; (según dat_malo: 1, 2, 3)
 t_q_quitar  db "¿Quitar esta línea de la factura?", 0
@@ -698,9 +716,17 @@ entrada:
         jz .x
         movzx eax, byte [dat_malo]  ; [0.9.31] el archivo no vale: se dice
         test eax, eax               ; (y por qué: dañado, de una versión más
-        jz .bucle                   ; nueva o con números repetidos)
+        jnz .malo                   ; nueva o con números repetidos)
+        cmp byte [hay_rep], 0       ; de la versión 1 con números repetidos:
+        jne .rep                    ; se conservan, y se dice una vez
+        jmp .bucle
+.malo:
         mov esi, [t_malos+eax*4-4]
         call aviso
+        jmp .bucle
+.rep:
+        call aviso_rep
+        jmp .bucle
 .bucle:
         HV app_bucle
 .x:
@@ -3241,6 +3267,7 @@ cargar:
         and byte [ebx+F_TIPO], 1
         and byte [ebx+F_INCL], 1
         and byte [ebx+F_EST], 1
+        and byte [ebx+F_REPE], 1
         mov al, [ebx+F_TIPO]        ; (rectificativa, solo una emitida)
         xor al, 1
         and [ebx+F_CLASE], al
@@ -3270,10 +3297,18 @@ cargar:
         dec edx
         jnz .l
         add ebx, F_TAM
-        loop .f
-        call repetidos              ; [versión 2] dos emitidas con el mismo
-        jnc .x                      ; número: algo está mal; se enseñan, pero
-        mov byte [dat_malo], 3      ; no se guarda encima
+        dec ecx                     ; (el bucle ya es largo para «loop»)
+        jnz .f
+        ; dos emitidas con el mismo número: en uno de la versión 1 puede
+        ; pasar (el número se escribía a mano): se marcan «repetida (v1)», se
+        ; conservan y se avisa una vez al abrir (aviso_rep); en uno de la 2,
+        ; solo si las dos llevan esa marca: si no, algo está mal y se
+        ; enseñan, pero no se guarda encima
+        cmp dword [cab+4], VER_DAT
+        setb [rep_v1]
+        call repetidos
+        jnc .x
+        mov byte [dat_malo], 3
         jmp .x
 .nueva:
         mov byte [dat_malo], 2      ; de una versión más nueva: ni se lee ni
@@ -3329,8 +3364,10 @@ de_v1:
         popad
         ret
 
-; -> CF=1 si dos facturas emitidas tienen el mismo número (las que no tienen
-; ninguno, de la versión 1, no cuentan)
+; dos facturas emitidas con el mismo número (las que no tienen ninguno, de la
+; versión 1, no cuentan). Con [rep_v1]=1 (archivo de la versión 1) se marcan
+; las dos «repetida (v1)» y [hay_rep]=1; si no, CF=1 si alguna pareja no
+; lleva esa marca en las dos
 repetidos:
         pushad
         xor ecx, ecx
@@ -3354,16 +3391,20 @@ repetidos:
         jne .sj
         lea esi, [edx+F_NUM]
         lea edi, [ebx+F_NUM]
-.k:
-        lodsb
-        cmp al, [edi]
+        call num_igual
         jne .sj
-        inc edi
-        test al, al
-        jnz .k
-        popad                       ; iguales
+        cmp byte [rep_v1], 0        ; iguales
+        jne .marca
+        mov al, [edx+F_REPE]
+        and al, [ebx+F_REPE]
+        jnz .sj
+        popad
         stc
         ret
+.marca:
+        mov byte [edx+F_REPE], 1
+        mov byte [ebx+F_REPE], 1
+        mov byte [hay_rep], 1
 .sj:
         inc ebp
         jmp .j
@@ -3373,6 +3414,179 @@ repetidos:
 .no:
         popad
         clc
+        ret
+
+; ESI, EDI: dos textos -> ZF=1 si son iguales
+num_igual:
+        push eax
+        push esi
+        push edi
+.c:
+        lodsb
+        cmp al, [edi]
+        jne .x
+        inc edi
+        test al, al
+        jnz .c
+.x:
+        pop edi
+        pop esi
+        pop eax
+        ret
+
+; el aviso, una vez al abrir un archivo de la versión 1 con números
+; repetidos: «Las facturas 2026-007 del 03/02/2026 y del 05/02/2026 / tienen
+; el mismo número...», un grupo por línea (hasta REP_GR; luego «(y N más)»).
+; Mientras, el bit 2 de F_REPE apunta las que ya han salido
+REP_GR      equ 6
+aviso_rep:
+        pushad
+        mov edi, rep_buf
+        mov esi, t_rep1
+        call hvl_cad
+        xor ecx, ecx
+        mov dword [rep_g], 0
+.i:
+        cmp ecx, [n_fac]
+        jae .fin
+        mov eax, ecx
+        call ptr_fac
+        call es_fija
+        jne .si
+        test byte [ebx+F_REPE], 1
+        jz .si
+        test byte [ebx+F_REPE], 2
+        jnz .si
+        ; un grupo nuevo: cuántas, y se apuntan
+        push ecx
+        mov edx, ebx                ; EDX=la primera
+        xor ebp, ebp                ; EBP=cuántas
+.c:
+        cmp ecx, [n_fac]
+        jae .c2
+        mov eax, ecx
+        call ptr_fac
+        call rep_de
+        jne .c1
+        or byte [ebx+F_REPE], 2
+        inc ebp
+.c1:
+        inc ecx
+        jmp .c
+.c2:
+        pop ecx
+        inc dword [rep_g]
+        cmp dword [rep_g], REP_GR
+        ja .si                      ; (no cabe: solo se cuenta)
+        cmp dword [rep_g], 1
+        je .e0
+        mov esi, t_rep_sig          ; «;» y otra línea: «las ...»
+        call hvl_cad
+.e0:
+        lea esi, [edx+F_NUM]
+        call hvl_cad
+        ; las fechas: «del a, del b y del c» (con más de 4: las 3 primeras
+        ; y «y N más»)
+        push ecx
+        xor eax, eax                ; EAX=la que va (de las del grupo)
+        mov [rep_t], eax
+.d:
+        cmp ecx, [n_fac]
+        jae .d9
+        mov eax, ecx
+        call ptr_fac
+        call rep_de
+        jne .d8
+        mov eax, [rep_t]
+        mov esi, t_rep_del
+        test eax, eax
+        jz .d1
+        cmp ebp, 4
+        jbe .d0
+        cmp eax, 3                  ; (con más de 4, a la cuarta: «y N más»)
+        jb .d1c
+        mov esi, t_rep_y
+        call hvl_cad
+        lea eax, [ebp-3]
+        call hvl_num
+        mov esi, t_rep_mas
+        call hvl_cad
+        jmp .d9
+.d1c:
+        mov esi, t_rep_coma
+        jmp .d1
+.d0:
+        mov esi, t_rep_coma
+        inc eax
+        cmp eax, ebp
+        jb .d1
+        mov esi, t_rep_ydel
+.d1:
+        call hvl_cad
+        mov eax, [ebx+F_FECHA]
+        call fmt_fecha
+        inc dword [rep_t]
+.d8:
+        inc ecx
+        jmp .d
+.d9:
+        pop ecx
+.si:
+        inc ecx
+        jmp .i
+.fin:
+        mov eax, [rep_g]            ; los grupos que no han cabido
+        sub eax, REP_GR
+        jbe .f1
+        mov esi, t_rep_resto
+        call hvl_cad
+        call hvl_num
+        mov esi, t_rep_mas2
+        call hvl_cad
+.f1:
+        mov esi, t_rep2
+        call hvl_cad
+        mov byte [edi], 0
+        xor ecx, ecx                ; (el bit 2, otra vez a cero)
+.z:
+        cmp ecx, [n_fac]
+        jae .z1
+        mov eax, ecx
+        call ptr_fac
+        and byte [ebx+F_REPE], 1
+        inc ecx
+        jmp .z
+.z1:
+        mov esi, rep_buf
+        call aviso
+        popad
+        ret
+; (interna) ¿la factura EBX es del grupo de EDX (emitida, marcada, mismo
+; número)? -> ZF=1
+rep_de:
+        call es_fija
+        jne .x
+        test byte [ebx+F_REPE], 1
+        jz .n
+        push esi
+        push edi
+        lea esi, [edx+F_NUM]
+        lea edi, [ebx+F_NUM]
+        call num_igual
+        pop edi
+        pop esi
+.x:
+        ret
+.n:
+        test esp, esp               ; ZF=0
+        ret
+
+; la factura EBX: ZF=1 si es una «repetida (v1)»
+es_repe:
+        call es_fija
+        jne .x
+        cmp byte [ebx+F_REPE], 1
+.x:
         ret
 
 ; =============================================================================
@@ -3578,18 +3792,31 @@ pinta_lista:
         push ebx
         TX 136, [fila_y], num_buf
         pop ebx
-        ; el cliente, hasta donde quepa
+        ; el cliente, hasta donde quepa (delante, en una «repetida (v1)»,
+        ; esa marca: en la columna del número no cabe)
+        mov edx, 228
+        call es_repe
+        jne .cr
+        push ebx
+        mov eax, edx
+        mov ebx, [fila_y]
+        mov esi, t_rep_m
+        call tx
+        pop ebx
+        add edx, 14 * 8
+.cr:
         lea esi, [ebx+F_CLI]
         call largo
         mov eax, [x_tot]
-        sub eax, 228 + 96
+        sub eax, edx
+        sub eax, 96
         sar eax, 3
         cmp ecx, eax
         jbe .cl
         mov ecx, eax
 .cl:
         push ebx
-        mov eax, 228
+        mov eax, edx
         mov ebx, [fila_y]
         cmp ecx, 0
         jle .cl2
@@ -3859,6 +4086,11 @@ pinta_factura:
         mov ebx, ebp
         call num_txt
         call hvl_cad
+        call es_repe
+        jne .nr
+        mov esi, t_rep_n            ; « repetida (v1)»
+        call hvl_cad
+.nr:
         mov byte [edi], 0
         TX [x_der], 62, linea
         mov edi, linea
@@ -4287,6 +4519,15 @@ texto_haz:
         call num_txt
         mov eax, 54
         call ln_pon
+        call es_repe                ; (y « repetida (v1)» detrás)
+        jne .nr
+        push ecx
+        call largo
+        lea eax, [ecx+54]
+        pop ecx
+        mov esi, t_rep_n
+        call ln_pon
+.nr:
         call ln_fin
         LN 0, [pa_dir]
         LN 46, t_p_fecha
@@ -4559,6 +4800,17 @@ a_csv:
         je .sig
         call totales
         lea esi, [ebx+F_NUM]
+        call es_repe                ; «2026-007 repetida (v1)»
+        jne .cn
+        push edi
+        mov edi, num_buf
+        call hvl_cad
+        mov esi, t_rep_n
+        call hvl_cad
+        mov byte [edi], 0
+        pop edi
+        mov esi, num_buf
+.cn:
         call csv_txt
         mov eax, [ebx+F_FECHA]
         call fmt_fecha
@@ -4804,7 +5056,9 @@ fv_max      resd 1
 desp        resd 1
 hoy         resd 1                  ; aaaammdd
 n_fac       resd 1
-dat_malo    resb 1                  ; [0.9.31] FACTURAS.DAT dañado: no se escribe encima
+rep_v1      resb 1                  ; (cargar) el archivo es de la versión 1
+hay_rep     resb 1                  ; y tiene emitidas con el número repetido
+dat_malo    resb 1                 ; [0.9.31] FACTURAS.DAT dañado: no se escribe encima
 sin_guardar resb 1                  ; hay cambios que no han llegado al disco
 n_ord       resd 1
 cli_an      resd 1
@@ -4866,6 +5120,9 @@ tmp_emi     resb CAB_TAM - E_NOM
 tmp_lin     resb L_TAM
 tmp_fac     resb F_TAM
 txt_buf     resb 4096
+rep_g       resd 1                  ; (aviso_rep) los grupos
+rep_t       resd 1                  ; y la del grupo que va
+rep_buf     resb 1024
 ec_dlg      resd 1                  ; elegir cliente: el diálogo de la factura
 ec_n        resd 1
 ec_sel      resd 1
