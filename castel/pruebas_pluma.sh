@@ -170,7 +170,7 @@ if saca $V/v.img PRUEBA.PLU $V/a/qemu.plu; then
     *) ko "PRUEBA.PLU: «$t» «$x»" ;; esac
 else ko "no está PRUEBA.PLU en el disco de QEMU"; fi
 # (NOMBRES-LARGOS, 0.8.19) el de nombre largo, en el disco con su nombre y con lo mismo; PRUEBA.PLU, de 8+3, sin nombre largo
-MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: > $V/mdir.txt 2>&1
+MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: 2>&1 | tr -d "\r" | sed "s/ *$//" > $V/mdir.txt
 if saca $V/v.img "Informe de diciembre.plu" $V/a/largo.plu && [ "$($HPL --texto $V/a/largo.plu 2>&1 | tr '\n' ' ')" = "$($HPL --texto $V/a/qemu.plu 2>&1 | tr '\n' ' ')" ] \
    && grep -q "^PRUEBA  *PLU .*[0-9]$" $V/mdir.txt; then ok "«Informe de diciembre.plu» está en el disco con su nombre largo (y lo de dentro, igual); PRUEBA.PLU, de 8+3, sigue igual"
 else ko "los nombres en el disco: $(grep -i 'prueba\|informe' $V/mdir.txt | tr '\n' '|')"; fi
