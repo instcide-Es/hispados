@@ -8846,7 +8846,11 @@ negra, el registro de la vez que se clavó y el de ahora.
 - `transfiere` de `i2c.cas` (las interrupciones tapadas): además del tope
   de vueltas, uno de tiempo por el contador de ciclos (80 ms y 0,2 ms por
   octeto): una controladora que contesta despacio ya no tiene el equipo
-  parado segundos.
+  parado segundos. El tiempo se suma cada 8 vueltas y cada mirada cuenta
+  2 ms como mucho: un hueco suelto (una SMI, o el anfitrión de una máquina
+  virtual que le quita el procesador) no corta una transferencia que va
+  bien (pasó en la batería: una lectura del medidor de la batería cortada
+  con el PC cargado).
 - Si los registros del LPE leen FFh (sin corriente o fuera del bus), al
   principio o sonando, se deja. Si el canal del DMA se para una y otra vez,
   también. Las interrupciones del SHIM, tapadas todas (IMRX con 3Bh).
