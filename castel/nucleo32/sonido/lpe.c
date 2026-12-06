@@ -156,6 +156,7 @@ enum {
 	P_SSP = 10,		/* + el puerto: medir a qué ritmo corre */
 	P_PITIDO = 20,		/* + el número de pitidos (1 a 4) */
 	P_SALIDAS = 30, P_DRAM = 31, P_DSP = 32,
+	P_TONO = 33,		/* (SONIDO-5) un tono largo por el DMA, con el modo elegido */
 	P_DMA = 40,		/* + trozos * 16 + memoria * 8 + handshake * 4 + modo (0 lista, 1 recarga, 2 recarga con borrado) */
 	P_MARCHA = 80,		/* el DMA y el SSP, ya para sonar */
 	P_SONANDO = 81		/* los tres primeros segundos sonando */
@@ -1462,6 +1463,46 @@ int lpe_buscar(struct tarjeta *t)
 			error_("el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)");
 		rt5640_apaga();
 		return 0;
+	}
+	/* (SONIDO-5) LA PRUEBA DE QUE EL DMA LEE ESTA MEMORIA: hasta ahora solo se
+	 * sabe que su lectura avanza por las direcciones del anillo; nunca ha
+	 * sonado nada salido de él. Un tono largo (750 Hz, suave, 0,8 s, por las
+	 * dos salidas) puesto en el anillo y tocado por el DMA con el modo
+	 * elegido: si se oye limpio, el DMA lee de aquí y no hay huecos; si se oye
+	 * con chasquidos, hay huecos al dar la vuelta; si no se oye, lee de otro sitio */
+	if (lpe_paso(P_TONO, "un tono largo (0,8 s) por el DMA: lo que hay en el anillo, tocado con el modo elegido")) {
+		i16 *m = (i16 *)an[dma_mem];
+		u32 antes, vueltas = 0, quieto = 0, mas = 0;
+
+		for (k = 0; k < ANILLO / 4; k++) {
+			/* (triangular, de 64 tramas: 256 ciclos justos en el anillo) */
+			int f = (int)(k & 63), val = f < 32 ? f * 250 - 4000 : (63 - f) * 250 - 4000;
+
+			m[k * 2] = m[k * 2 + 1] = (i16)val;
+		}
+		lpe_apunta("PRUEBA: un tono largo por el DMA (SSP%d, las dos salidas): debe oírse un pitido suave y seguido de casi un segundo", puerto);
+		if (dma_arranca(dma_mem, dma_modo, dma_hs)) {
+			antes = LEE(Z_DMA, D_SAR);
+			for (k = 0; k < 80; k++) {
+				lpe_espera_ms(10);
+				if (dma_modo == 2)
+					dma_borrado();
+				v = LEE(Z_DMA, D_SAR);
+				if (v < antes)
+					vueltas++;
+				if (v == antes) {
+					if (++quieto > mas)
+						mas = quieto;
+				} else
+					quieto = 0;
+				antes = v;
+			}
+			lpe_apunta("  (el tono: %u vueltas al anillo; lo más quieta la lectura, %u ms; la cola del SSP %s)", vueltas, mas * 10,
+				   (LEE(Z_SSP, S(SSSR)) & TUR) ? "se ha quedado vacía alguna vez" : "no se ha quedado vacía");
+			dma_para();
+		}
+		memset(an[dma_mem], 0, ANILLO);
+		lpe_espera_ms(400);
 	}
 	anillo = an[dma_mem];
 	anillo_fis = an_dma[dma_mem];

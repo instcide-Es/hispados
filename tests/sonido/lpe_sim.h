@@ -9,6 +9,7 @@ typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
+typedef int16_t i16;
 #define ANILLO (64 * 1024)
 struct estado_sonido {
 	u32 version, tarjeta, hz, pci, dma_isa, salida, detecta, auriculares;
