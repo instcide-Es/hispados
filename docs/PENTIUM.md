@@ -4628,7 +4628,7 @@ no hay tarjeta, sigue en marcha para contestarlo (y no se relanza).
 | Tarjeta | PCI | Cómo |
 |---|---|---|
 | Intel PRO/1000 (la familia 8254x, «e1000»: la 82540EM de QEMU y VirtualBox; y la 82574L) | `8086:100E` y otras 30 | registros en memoria (BAR0, 128 K); 32 descriptores de recepción con búferes de 2 K y 8 de envío; la MAC de `RAL`/`RAH` (o de la EEPROM). **Probada en QEMU.** |
-| Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU.** |
+| Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU**; en el Acer TravelMate 632XV de verdad (06/12/2026) cogía IP y nada más: ver «La RTL8139 en un equipo de verdad», abajo. |
 | Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103; y la 88E8079) | `11AB:4381`, `11AB:4382` | pasada de la de Hispa-DOS (`drivers/hspred.asm`, docs/RED.md «Marvell Yukon 88E8059»): el mismo orden de registros y los mismos valores, por memoria; tres anillos (estado, recepción, envío) en páginas propias. **Sin probar en el equipo**: QEMU no la emula (y la de Hispa-DOS tampoco se ha probado aún allí). Cada paso de su puesta en marcha se apunta. |
 | Realtek RTL8111/8168 y su familia, «r8169» (la RTL8111H del ASUS GL553VD, 10EC:8168 rev. 15h; la RTL810xE del Toshiba NB250, 10EC:8136; 8169, 8101/8102/8105/8106, 8411, 8117; y la D-Link DGE-528T) | `10EC:8168`, `8169`, `8136`, `8167`, `8161`, `2502`, `2600`; `1186:4300` | `rrtl.cas` (23/11, marcado «(RTL8168)»): pasada de la de Hispa-DOS (`r68_*` de `drivers/hspred.asm`, la que va en el Toshiba) con lo que docs/RED.md, «RTL8168: lo que falta para las revisiones modernas», dice que hace r8169 en las 8111E-VL/F/G/H/EP. Registros por la memoria (el BAR de memoria por debajo de 4 GB: el BAR2 de 64 bits en la 8168) o por los puertos (BAR0; `RealtekPuertos=SI` en `RED.INI` lo obliga); 16 descriptores de recepción con búferes de 2 K y 8 de envío. **Probada en QEMU** contra la RTL8139 en modo C+ (abajo); **sin probar en la 8168 de verdad** (el ASUS). |
 
@@ -4694,6 +4694,35 @@ de nuevo.
   lleva).
 - La interrupción, si su línea está entre la 3 y la 11 (con el APIC de los
   equipos de ahora suele ser 16 o más: entonces se mira en cada vuelta).
+
+**La RTL8139 en un equipo de verdad** (marcado «(TRAVELMATE-2)», 06/12/2026).
+En el Acer TravelMate 632XV cogía IP por DHCP y luego no salía ni entraba
+nada: ni DNS, ni la hora, ni «Enviar informe» («el servidor no contesta a
+tiempo»). El DHCP pide las contestaciones «a todos» (de difusión), así que
+tener IP no prueba que lleguen las tramas «para mí». En QEMU iba todo; lo que
+se ha puesto como manda la hoja de datos (deducido: falta verlo en el equipo):
+la **MAC se vuelve a escribir en IDR0-5** tras el reinicio (con Cfg9346
+desbloqueado, de cuatro en cuatro octetos); TxConfig con el **hueco entre
+tramas normal** (IFG = 11b; estaba a 00b); cada envío con **umbral de 256
+octetos** (estaba a 0: 8 octetos); un envío **abortado** (TABT) se reanuda
+(CLRABT) y, si un descriptor no se suelta, la tarjeta se reinicia en vez de
+quedarse muda; una trama **a medias** en el anillo (largo FFF0h) se deja para
+la vuelta siguiente; y las viejas (8139, 8139A) salen del bajo consumo
+(HltClk). **El respaldo**: si se han enviado tramas, llegan de difusión y
+ninguna «para esta tarjeta» en 8 s, pasa a **aceptarlas todas** (la pila ya
+mira la IP) y lo apunta. Cada 2 s, si hay novedad (y una vez a los 20 s), las
+cuentas van al registro: «rtl8139: tramas: N enviadas; recibidas, P para esta
+tarjeta, D de difusión...» y «envíos abortados..., recepción reiniciada...».
+La interrupción (la IRQ 11, compartida allí con las dos OHCI, el módem y el
+FireWire) no es imprescindible: el servicio mira la tarjeta en cada tic
+(10 ms) y la línea se tapa hasta que él la atiende, así que otro aparato que
+la pida sin controlador no la deja sorda ni colgada. `RealtekSorda=SI` en
+`RED.INI` (las pruebas) le pone otra dirección en sus registros para probar el
+respaldo en QEMU. Y **«Enviar informe»**, cuando no sale por la red, dice
+**dónde se queda** (la puerta de enlace por ping, el DNS, el servidor por TCP,
+el TLS) con las cuentas de la tarjeta, y lo deja, con lo último del registro
+de la red, al final de la copia (`INFDISP.TXT`, en los Documentos o en la
+memoria USB).
 
 **Probarlo sin la tarjeta**: QEMU no emula la 8168, pero su RTL8139 tiene el
 **modo C+** (el de la RTL8139C+), con **los mismos descriptores** (OWN, EOR,
