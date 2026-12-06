@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>	/* (getpid, el temporal de o64_escribe) */
 #include "o64.h"
 
 /* ---- las letras ---- */
@@ -127,29 +128,42 @@ void o64_pila_vacia(o64_pila *p)
 /* ---- escribir y leer ---- */
 int o64_escribe(const char *ruta, const void *d, u32 n, const char **error)
 {
-	char tmp[1000];
+	/* (auditoría 06/12/2026) el temporal, uno por proceso (dos a la vez se
+	 * pisaban el mismo «.tmp»); si la ruta no cabe, error (antes el temporal
+	 * podía salir igual que la ruta); y SIN borrar el original antes: el
+	 * renombrar del núcleo ya lo sustituye (vfs_renombra). Antes, si fallaba el
+	 * renombrar o se iba la luz en medio, no quedaba ni el original ni la copia;
+	 * ahora, si falla, se queda el temporal y se dice dónde */
+	static char err[1100];
+	char tmp[1040];
 	void *f;
 	const char *e = NULL;
+	int mal;
 
-	fmt(tmp, sizeof tmp, "%s.tmp", ruta);
+	if (strlen(ruta) + 24 >= sizeof tmp) {
+		if (error)
+			*error = "la ruta es demasiado larga";
+		return -1;
+	}
+	fmt(tmp, sizeof tmp, "%s.%d.tmp", ruta, (int)getpid());
 	f = so_crea(tmp, &e);
 	if (!f) {
 		if (error)
 			*error = e ? e : "no se puede crear";
 		return -1;
 	}
-	if (so_escribe(f, d, n) || so_cierra(f)) {
+	mal = so_escribe(f, d, n) != 0;
+	mal |= so_cierra(f) != 0;	/* (siempre: antes, si fallaba escribir, no se cerraba) */
+	if (mal) {
 		so_borra(tmp);
 		if (error)
 			*error = "no cabe o no se puede escribir";
 		return -1;
 	}
-	if (so_existe(ruta) == 1)
-		so_borra(ruta);
 	if (so_renombra(tmp, ruta)) {
-		so_borra(tmp);
+		fmt(err, sizeof err, "no se puede poner con su nombre (lo guardado está en %s)", tmp);
 		if (error)
-			*error = "no se puede poner con su nombre";
+			*error = err;
 		return -1;
 	}
 	return 0;

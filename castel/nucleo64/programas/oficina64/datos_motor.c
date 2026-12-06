@@ -66,7 +66,7 @@ static u32 pliega_letra(u32 c)
 
 static char *pliega(const char *s, int n)
 {
-	char *d = malloc((size_t)n * 2 + 8);
+	char *d = malloc((size_t)n * 3 + 8);	/* (auditoría 06/12/2026: un octeto malo da U+FFFD, 3 octetos; con 2 se desbordaba) */
 	int i = 0, k = 0;
 
 	if (!d)
@@ -634,7 +634,7 @@ int dm_borra_tabla(const char *tabla)
 /* ---- los formatos de España ---- */
 void dm_formatea_numero(double v, int dec_fijos, char *d, u32 cabe)
 {
-	char t[64], ent[64], *p;
+	char t[64], ent[100], *p;	/* (auditoría 06/12/2026: 63 cifras y sus 20 puntos; con 64, 1e300 pisaba la pila) */
 	int neg = v < 0, dec = dec_fijos >= 0 ? dec_fijos : 6, k, n, j;
 
 	if (isnan(v) || isinf(v)) {

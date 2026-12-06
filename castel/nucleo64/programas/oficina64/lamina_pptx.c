@@ -667,8 +667,7 @@ lam_doc *lam_lee_pptx(const u8 *datos, u32 n, const char **error)
 	}
 	xml_suelta(pr);
 	zip_cierra(C.z);
-	if (!C.d->np)
-		lam_pag_nueva(C.d, -1);
+	lam_sanea(C.d);
 	return C.d;
 }
 

@@ -38,7 +38,7 @@ static int es_utf8(const u8 *s, u32 n)
 
 static char *de_latin1(const u8 *s, u32 n)
 {
-	char *d = malloc((size_t)n * 2 + 1);
+	char *d = malloc((size_t)n * 3 + 1);	/* (auditoría 06/12/2026: el 0x80 da «€», 3 octetos; con 2 se desbordaba) */
 	u32 i, k = 0;
 
 	if (!d)
@@ -58,6 +58,7 @@ typedef struct {
 typedef struct {
 	fila_t *f;
 	int n, cabe;
+	int com_fila;	/* la fila (desde 1) de unas comillas sin cerrar; 0 si no */
 } csv_t;
 
 static void csv_suelta(csv_t *t)
@@ -131,8 +132,13 @@ static int lee_csv(const char *s, char sep, csv_t *t)
 		char c = *s;
 
 		if (com) {
-			if (!c)
-				break;
+			/* (auditoría 06/12/2026) unas comillas sin cerrar hasta el final:
+			 * antes se salía sin más y se perdía en silencio todo lo que
+			 * venía detrás de ellas; ahora no se importa nada y se dice */
+			if (!c) {
+				t->com_fila = t->n + 1;
+				goto mal;
+			}
 			if (c == '"') {
 				if (s[1] == '"') {
 					buf_c(&b, '"');
@@ -193,6 +199,13 @@ static int lee_csv(const char *s, char sep, csv_t *t)
 	return b.mal ? -1 : 0;
 mal:
 	buf_suelta(&b);
+	if (f.c) {
+		int j;
+
+		for (j = 0; j < f.n; j++)
+			free(f.c[j]);
+		free(f.c);
+	}
 	return -1;
 }
 
@@ -270,6 +283,15 @@ static void nombre_campo(const char *s, int i, const dm_tabla *t, char *d)
 	if (!b[0] || !dm_nombre_valido(b))
 		fmt(b, sizeof b, "Campo %d", i + 1);
 	copia(d, b, DM_NOMBRE);
+	/* (auditoría 06/12/2026) con sitio para « N»: si no, con un nombre de 63
+	 * el número se cortaba, salía otra vez el mismo y el bucle no acababa */
+	if (strlen(b) > DM_NOMBRE - 8) {
+		int k = DM_NOMBRE - 8;
+
+		while (k > 0 && ((u8)b[k] & 0xC0) == 0x80)	/* (sin partir una letra) */
+			k--;
+		b[k] = 0;
+	}
 	for (;;) {
 		int rep = 0;
 
@@ -315,7 +337,10 @@ int dm_importa_csv(const char *ruta, const char *tabla, int *filas, const char *
 	}
 	sep = adivina_sep(txt);
 	if (lee_csv(txt, sep, &t) || t.n < 1) {
-		fmt(err, sizeof err, "«%s» está vacío o no se entiende", sin_carpeta(ruta));
+		if (t.com_fila)
+			fmt(err, sizeof err, "«%s» tiene unas comillas sin cerrar (en la fila %d): no se ha importado nada", sin_carpeta(ruta), t.com_fila);
+		else
+			fmt(err, sizeof err, "«%s» está vacío o no se entiende", sin_carpeta(ruta));
 		goto fin;
 	}
 	for (i = 0; i < t.n; i++)
@@ -416,8 +441,29 @@ fin:
 }
 
 /* ---- exportar ---- */
+/* (auditoría 06/12/2026) ¿un número sin más (con su signo)? */
+static int numero_plano(const char *s)
+{
+	int d = 0;
+
+	if (*s == '-' || *s == '+')
+		s++;
+	for (; *s; s++) {
+		if (*s >= '0' && *s <= '9')
+			d = 1;
+		else if (*s != '.' && *s != ',')
+			return 0;
+	}
+	return d;
+}
+
 static void pon_campo(bufer *b, const char *s, char sep)
 {
+	/* (auditoría 06/12/2026) lo que empieza por = + - @, tabulador o retorno
+	 * y no es un número, con un apóstrofo delante: si no, la hoja de cálculo
+	 * lo ejecuta como fórmula (=HYPERLINK(...), =cmd|...) */
+	if (strchr("=+-@\t\r", s[0]) && s[0] && !numero_plano(s))
+		buf_c(b, '\'');
 	if (strchr(s, sep) || strchr(s, '"') || strchr(s, '\n') || strchr(s, '\r') || s[0] == ' ') {
 		buf_c(b, '"');
 		for (; *s; s++) {

@@ -124,6 +124,8 @@ void lam_suelta(lam_doc *d);
 /* una página nueva en «pos» (al final si pos < 0); da su número o -1 */
 int lam_pag_nueva(lam_doc *d, int pos);
 void lam_pag_borra(lam_doc *d, int i);
+/* (auditoría 06/12/2026) lo leído de un archivo, dentro de lo razonable */
+void lam_sanea(lam_doc *d);
 void lam_pag_mueve(lam_doc *d, int de, int a);
 int lam_pag_duplica(lam_doc *d, int i);
 /* un objeto nuevo en la página (con lo de siempre ya puesto); NULL si no hay memoria */

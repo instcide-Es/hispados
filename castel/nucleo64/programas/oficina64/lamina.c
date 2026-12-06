@@ -114,6 +114,43 @@ int lam_pag_nueva(lam_doc *d, int pos)
 	return pos;
 }
 
+/* (auditoría 06/12/2026) lo que viene de un archivo, dentro de lo razonable:
+ * al menos una diapositiva (un .HPRE sin ninguna tiraba el programa al
+ * pintarla: D->p nulo); y las medidas, sin NaN ni infinitos ni valores
+ * enormes (un borde de 100000 cm en un .ODP colgaba el pintado; 1e300 o «nan»
+ * daban conversiones a int sin definir) */
+static double acota(double v, double a, double b, double si_no)
+{
+	if (!isfinite(v))
+		return si_no;
+	return v < a ? a : v > b ? b : v;
+}
+
+void lam_sanea(lam_doc *d)
+{
+	int k, j;
+
+	if (!d)
+		return;
+	d->an = acota(d->an, 10, 20000, 960);
+	d->al = acota(d->al, 10, 20000, 540);
+	if (!d->np)
+		lam_pag_nueva(d, -1);
+	for (k = 0; k < d->np; k++)
+		for (j = 0; j < d->p[k].n; j++) {
+			lam_obj *o = &d->p[k].o[j];
+
+			o->x = acota(o->x, -20000, 20000, 0);
+			o->y = acota(o->y, -20000, 20000, 0);
+			o->an = acota(o->an, 1, 20000, 100);
+			o->al = acota(o->al, 1, 20000, 50);
+			o->grosor = acota(o->grosor, 0, 200, 0);
+			o->tam = acota(o->tam, 1, 400, 18);
+			o->interlinea = acota(o->interlinea, 0.5, 5, 1);
+			o->margen = acota(o->margen, 0, 500, 0);
+		}
+}
+
 void lam_pag_borra(lam_doc *d, int i)
 {
 	if (i < 0 || i >= d->np)
