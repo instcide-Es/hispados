@@ -361,6 +361,10 @@ módulo Unidades
         ; (TRAVELMATE-2) ninguna memoria lleva el sistema (se ha arrancado
         ; del disco de dentro o del CD): la que se había quedado la X: pasa a
         ; una letra normal (E:, F:...)
+        ; (instalando no: INSTALAR busca en X: lo de la memoria de arranque,
+        ; las redes Wi-Fi, el firmware y lo aprendido de ACPI, aunque la
+        ; memoria no lleve el intérprete de órdenes en su raíz)
+        si buscar(línea_del_cargador(), "instalar") <> nulo entonces devolver fin
         unidades[x].letra := 0
         letra := letra_libre_cd()
         si letra = 0 entonces letra := 'X' fin
