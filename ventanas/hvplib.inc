@@ -166,6 +166,10 @@ hvl_ruta:
         pop eax
         ret
 
+; (auditoría 06/12/2026) -> EAX = lo leído; CF=1 si el archivo está pero no se
+; ha podido leer (no se abre por otra cosa que «no está», o falla a media
+; lectura): antes daba 0 igual que «no está», y un módulo lo tomaba por vacío
+; y al guardar lo pisaba. Con CF=0 y EAX=0, no está.
 hvl_leer:
         push ebx
         push ecx
@@ -176,13 +180,27 @@ hvl_leer:
         dec ecx
         HV dos_leer
         jnc .ok
+        HV dos_cerrar
         xor eax, eax
+        mov [edi], al
+        stc
+        jmp .x
 .ok:
         HV dos_cerrar
         mov byte [edi+eax], 0
+        clc
         jmp .x
 .no:
+        cmp ax, 2                   ; no está el archivo
+        je .nf
+        cmp ax, 3                   ; ni la carpeta
+        je .nf
         xor eax, eax
+        mov [edi], al
+        stc
+        jmp .x
+.nf:
+        xor eax, eax                ; (CF=0)
         mov [edi], al
 .x:
         pop ecx

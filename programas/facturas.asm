@@ -2776,6 +2776,9 @@ cargar:
         mov edi, cab
         mov ecx, CAB_TAM + MAX_FAC * F_TAM + 1
         call hvl_leer
+        jnc .leido                  ; (auditoría 06/12/2026) no se ha podido leer:
+        mov eax, 1                  ; como dañado (no se guarda encima), y no
+.leido:                             ; como «no hay facturas»
         cmp eax, CAB_TAM
         jb .nada
         cmp dword [cab], 'HFAC'
@@ -3492,6 +3495,10 @@ resumen:
         pop ecx
         cmp eax, ebp
         jne .s
+        cmp edx, 1                  ; (auditoría 06/12/2026) un mes que no vale
+        jb .s                       ; (de un FACTURAS.DAT de fuera): fuera; antes
+        cmp edx, 12                 ; el trimestre salía de 4 a 32 (o 55555555h)
+        ja .s                       ; y se sumaba detrás de q_sumas
         lea eax, [edx-1]            ; el trimestre, de 0 a 3
         xor edx, edx
         mov esi, 3
