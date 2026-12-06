@@ -8874,6 +8874,16 @@ tirones, pero suena); de la lista enlazada se apunta lo que el DMA ha
 escrito de vuelta en ella (si escribe, ve esta memoria); y, elegido un
 modo, un tono largo de 0,8 s antes del sonido de inicio.
 
+Lo que dijeron los informes de la Sonido-4 y la 5 (06/12): con la recarga
+el DMA da una vuelta y se para en la posición 128, con el aviso de «fin de
+trozo» sin tapar a 1 y CTL C0020080h («hecho» puesto); y, así parado, el
+canal 0 no se deja apagar (ni suspendiéndolo, ni apagando el DMAC: CH_EN
+sigue a 1), de modo que en la Sonido-5 ni la recarga con borrado ni la
+lista enlazada llegaron a probarse («el canal 0 sigue en marcha y no se
+deja parar: no se toca», seis veces). Desde la Sonido-6: los avisos se
+borran ANTES de parar el canal; si aun así no para, el DMAC se apaga y se
+enciende; y si ni así, se sigue con el canal siguiente (hasta el 3).
+
 **La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
 `lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el
 SSP0 y los auriculares») y el registro hasta ahí (`\SONIDO.LOG`). Si el
