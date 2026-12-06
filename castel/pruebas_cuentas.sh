@@ -336,7 +336,7 @@ if [ -x "$HCU" ]; then
     else ko "no está PRUEBA.$f en el disco de QEMU"; fi
   done
   # (NOMBRES-LARGOS, 0.8.19) PRUEBA.XLSX, con su nombre largo; PRUEBA.HOJ, de 8+3, como siempre (sin nombre largo)
-  MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: > $V/mdir.txt 2>&1
+  MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: 2>&1 | tr -d "\r" | sed "s/ *$//" > $V/mdir.txt
   if grep -q " PRUEBA\.XLSX$" $V/mdir.txt && grep -q "^PRUEBA  *HOJ .*[0-9]$" $V/mdir.txt; then ok "el nombre largo en el disco: PRUEBA.XLSX (como Windows); y PRUEBA.HOJ, de 8+3, sigue igual"
   else ko "los nombres en el disco: $(grep -i prueba $V/mdir.txt | tr '\n' '|')"; fi
   if saca $V/v.img PRUEBA.PDF $V/a/qemu.pdf && command -v pdftotext > /dev/null; then
