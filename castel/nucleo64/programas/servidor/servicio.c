@@ -260,7 +260,7 @@ static void apunta(const char *fmt, ...)
 
 /* ---- los usuarios ---- */
 static const struct { const char *n; unsigned uid; } sistema[] = {
-	{ "hora", 120 }, { "web", 130 }, { "datos", 140 }, { "nadie", 65534 },
+	{ "hora", 120 }, { "web", 130 }, { "datos", 140 }, { "panel", 150 }, { "nadie", 65534 },
 };
 
 /* uid de NOMBRE: root, un usuario del sistema, uno de usuarios.txt o una
@@ -1546,7 +1546,7 @@ static void atiende(struct cliente *c, char *l, int64_t t)
 	for (a[n] = strtok_r(l, " \t\r", &q); a[n] && n < 7; a[++n] = strtok_r(0, " \t\r", &q))
 		;
 	/* (por el socket de todos, solo mirar) */
-	if (c->publico && n > 0 && strcmp(a[0], "estado")) {
+	if (c->publico && n > 0 && strcmp(a[0], "estado") && strcmp(a[0], "lista")) {
 		cli_pon(c, "MAL hace falta ser administrador: «ADMIN SERVICIO ...»\n");
 		return;
 	}
@@ -1571,6 +1571,28 @@ static void atiende(struct cliente *c, char *l, int64_t t)
 				estado_de(c, &S[i], 0, t);
 		if (apagando)
 			cli_pon(c, "(se está apagando el equipo: se paran todos)\n");
+		return;
+	}
+	if (!strcmp(a[0], "lista")) {
+		/* [fase 2] para los programas (el panel): una línea por servicio,
+		 * separada por tabuladores: nombre, estado, segundos en marcha (o -1),
+		 * al encender (si|no), usuario, descripción y por qué */
+		cli_pon(c, "BIEN\n");
+		for (i = 0; i < n_serv; i++)
+			if (!S[i].quitado) {
+				char d[sizeof S[i].desc], m[sizeof S[i].motivo];
+				size_t k;
+				copia(d, S[i].desc, sizeof d);
+				copia(m, S[i].motivo, sizeof m);
+				for (k = 0; d[k]; k++)
+					if (d[k] == '\t')
+						d[k] = ' ';
+				for (k = 0; m[k]; k++)
+					if (m[k] == '\t')
+						m[k] = ' ';
+				cli_pon(c, "%s\t%s\t%lld\t%s\t%s\t%s\t%s\n", S[i].nombre, nombre_estado[S[i].estado],
+					S[i].pid > 0 ? (long long)((t - S[i].desde) / SEG) : -1LL, S[i].arranque ? "si" : "no", S[i].usuario, d, m);
+			}
 		return;
 	}
 	if (!strcmp(a[0], "lee")) {
