@@ -37,9 +37,21 @@
  *    hay Windows, en /boot/grub/id.env) y /boot/A/modulos-firmado.cfg. El
  *    grub.cfg de siempre también (el de la BIOS).
  *
+ *  - [Hispa-Servidor, fase 3] La edición servidor (docs/64/SERVIDOR.md,
+ *    apartado 16): si la unidad trae EDICION.TXT con «servidor» (el CD de
+ *    Hispa-Servidor), si se ha arrancado con «servidor» o con
+ *    --edicion servidor. Entonces el grub.cfg arranca por omisión con
+ *    «servidor» (el escritorio, como entrada aparte); los paquetes del CD
+ *    (*.H64P, con PAQUETES.TXT en la unidad) van a /sistema/paquetes-cd (no
+ *    a la unidad: los instala la primera entrada, con ACTUALIZAR instala-cd)
+ *    y los .servicio de la unidad (los del Panel), a /sistema/servicios con
+ *    «arranque=no» (los pone en marcha la primera entrada). No pregunta el
+ *    primer usuario: la cuenta la crea la consola del servidor. Las dos
+ *    copias (A y B) y ACTUALIZAR, igual que siempre.
+ *
  *   INSTALAR                       (pregunta todo)
  *   INSTALAR --ventana             (lo mismo, en una ventana del escritorio)
- *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N [--clave C]]
+ *   INSTALAR --disco D --modo todo|libre --confirma PALABRA [--usuario N [--clave C]] [--edicion servidor]
  *                                  (sin preguntar: las pruebas)
  *   INSTALAR --lista               (los discos y lo que tienen)
  */
@@ -77,9 +89,17 @@ static struct {
 } arch[MAX_ARCH];
 static int n_arch;
 static uint64_t sis_oct;	/* lo que ocupa una copia del sistema */
+/* [fase 3] la edición servidor: los paquetes del CD y los .servicio de la unidad */
+static int ed_servidor;
+static struct {
+	char nombre[128];
+	uint64_t tam;
+} paq_cd[32], serv_u[16];
+static int n_paq_cd, n_serv_u;
+static uint64_t paq_oct;
 static char uefi[8], nvram[8];
 /* lo pedido por la línea */
-static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64], a_clave[128];
+static char a_disco[32], a_modo[16], a_confirma[32], a_usuario[64], a_clave[128], a_edicion[16];
 static int cuenta_ya(const char *C, const char *usuario);
 static int con_args, con_usuario;
 
@@ -101,6 +121,8 @@ static int lee_unidad(void)
 
 	n_arch = 0;
 	sis_oct = 0;
+	n_paq_cd = n_serv_u = 0;
+	paq_oct = 0;
 	if (!d)
 		return -1;
 	while ((e = readdir(d)) && n_arch < MAX_ARCH) {
@@ -113,6 +135,26 @@ static int lee_unidad(void)
 		/* (las firmas no se copian como programa: van con cada archivo) */
 		if (!strcmp(e->d_name, "FIRMAS.TAR"))
 			continue;
+		/* [fase 3] los paquetes del CD y los .servicio: aparte (no son programas) */
+		{
+			size_t l = strlen(e->d_name);
+
+			if (l > 5 && !strcmp(e->d_name + l - 5, ".H64P")) {
+				if (n_paq_cd < (int)(sizeof paq_cd / sizeof paq_cd[0])) {
+					snprintf(paq_cd[n_paq_cd].nombre, sizeof paq_cd[0].nombre, "%s", e->d_name);
+					paq_cd[n_paq_cd++].tam = (uint64_t)st.st_size;
+					paq_oct += (uint64_t)st.st_size;
+				}
+				continue;
+			}
+			if (l > 9 && !strcmp(e->d_name + l - 9, ".servicio")) {
+				if (n_serv_u < (int)(sizeof serv_u / sizeof serv_u[0])) {
+					snprintf(serv_u[n_serv_u].nombre, sizeof serv_u[0].nombre, "%s", e->d_name);
+					serv_u[n_serv_u++].tam = (uint64_t)st.st_size;
+				}
+				continue;
+			}
+		}
 		snprintf(arch[n_arch].nombre, sizeof arch[0].nombre, "%s", e->d_name);
 		arch[n_arch].tam = (uint64_t)st.st_size;
 		sis_oct += (uint64_t)st.st_size;
@@ -132,6 +174,13 @@ static uint64_t sectores_de(uint64_t oct, uint32_t sector)
 static uint64_t tam_sistema(uint64_t cabe)
 {
 	uint64_t s = sis_oct * 4 + 256 * MB, m = sis_oct * 2 + 128 * MB;
+
+	/* [fase 3] y los paquetes del CD: su copia en /sistema/paquetes-cd y lo
+	 * instalado (dos veces lo que pesan, y una más para lo que se baje) */
+	if (ed_servidor) {
+		s += paq_oct * 3;
+		m += paq_oct * 2;
+	}
 
 	if (s < 1024 * MB)
 		s = 1024 * MB;
@@ -232,6 +281,15 @@ static int pon_firma(const char *nombre, const char *ruta)
 static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, int windows_bios)
 {
 	size_t l = 0;
+	/* [fase 3] la edición servidor: primero el servidor; el escritorio, aparte */
+	static const char *ent_srv[][2] = {
+		{ "Hispa-Servidor $ver", "servidor rapido" },
+		{ "Hispa-Servidor: el escritorio (opcional)", "escritorio rapido" },
+		{ "Hispa-Servidor: sin la red (si se queda al poner en marcha la tarjeta de red)", "servidor rapido sinred" },
+		{ "Hispa-Servidor: con un solo procesador (si se queda al encender los demás)", "servidor rapido sinsmp" },
+		{ "Hispa-Servidor: la hora del CMOS en UTC (si la hora sale cambiada)", "servidor rapido cmos=utc" },
+		{ "Hispa-Servidor: con las pruebas del arranque (para el taller)", "servidor" },
+	};
 	const char *ent[][2] = {
 		/* ([estable] «rapido»: sin las pruebas del arranque; con ellas, la última) */
 		{ "Hispa-64 $ver: el escritorio", "escritorio rapido" },
@@ -241,10 +299,15 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 		{ "Hispa-64: la hora del CMOS en UTC (si la hora sale cambiada)", "escritorio rapido cmos=utc" },
 		{ "Hispa-64: el escritorio con las pruebas del arranque (para el taller)", "escritorio" },
 	};
-	int k;
+	int k, n_ent = (int)(sizeof ent / sizeof ent[0]);
+	const char *(*E)[2] = ent;
 
+	if (ed_servidor) {
+		E = ent_srv;
+		n_ent = (int)(sizeof ent_srv / sizeof ent_srv[0]);
+	}
 #define PON(...) (l += (size_t)snprintf(b + l, cabe - l, __VA_ARGS__))
-	PON("# Hispa-64 %s, instalado con INSTALAR. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n", version);
+	PON("# %s %s, instalado con INSTALAR. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n", ed_servidor ? "Hispa-Servidor (Hispa-64)" : "Hispa-64", version);
 	PON("# Las dos copias del sistema (/boot/A y /boot/B) y cuál se arranca: /boot/grubenv\n");
 	PON("# (actual; y, al actualizar, nueva y probar: la nueva se prueba una vez; si no\n");
 	PON("# arranca bien, se vuelve sola a la de antes). Lo de este equipo: /boot/grub/local.cfg\n");
@@ -267,9 +330,9 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 	PON("set ver=\nif [ -f /boot/$ranura/version.cfg ]; then source /boot/$ranura/version.cfg; fi\n");
 	PON("if [ -f /boot/grub/local.cfg ]; then source /boot/grub/local.cfg; fi\n");
 	PON("export ranura otra extra local_args ver\n");
-	for (k = 0; k < (int)(sizeof ent / sizeof ent[0]); k++) {
-		PON("menuentry \"%s\" --unrestricted {\n", ent[k][0]);
-		PON("  multiboot2 /boot/$ranura/HISPA64.BIN %s sistema=%s ranura=$ranura $extra $local_args\n", ent[k][1], id);
+	for (k = 0; k < n_ent; k++) {
+		PON("menuentry \"%s\" --unrestricted {\n", E[k][0]);
+		PON("  multiboot2 /boot/$ranura/HISPA64.BIN %s sistema=%s ranura=$ranura $extra $local_args\n", E[k][1], id);
 		PON("  module2 /boot/$ranura/HISPA64.SIM HISPA64.SIM\n");
 		PON("  source /boot/$ranura/modulos.cfg\n");
 		PON("  if [ -f /paquetes/modulos.cfg ]; then source /paquetes/modulos.cfg; fi\n");
@@ -277,7 +340,7 @@ static void haz_grubcfg(char *b, size_t cabe, const char *id, int windows_efi, i
 	}
 	PON("if [ -f /boot/$otra/HISPA64.BIN ]; then\n");
 	PON("menuentry \"Hispa-64: la otra copia del sistema ($otra: la de antes de actualizar)\" --unrestricted {\n");
-	PON("  multiboot2 /boot/$otra/HISPA64.BIN escritorio sistema=%s ranura=$otra $local_args\n", id);
+	PON("  multiboot2 /boot/$otra/HISPA64.BIN %s sistema=%s ranura=$otra $local_args\n", ed_servidor ? "servidor" : "escritorio", id);
 	PON("  module2 /boot/$otra/HISPA64.SIM HISPA64.SIM\n");
 	PON("  source /boot/$otra/modulos.cfg\n");
 	PON("  if [ -f /paquetes/modulos.cfg ]; then source /paquetes/modulos.cfg; fi\n");
@@ -481,7 +544,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 			return mal("el núcleo no deja escribir en la partición EFI de antes (%s)", strerror((int)-x));
 	}
 	/* ---- el sistema ---- */
-	total = sis_oct + nucleo_n + efi_n;
+	total = sis_oct + nucleo_n + efi_n + (ed_servidor ? paq_oct : 0);
 	snprintf(r, sizeof r, "%s/boot/A/prog", S);
 	if (haz_carpetas(r))
 		return mal("no se puede crear %s", r);
@@ -625,6 +688,51 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		     "(boot\\A y boot\\B: una actualización se escribe en la otra y se prueba;\r\n"
 		     "si no arranca, GRUB vuelve sola a la de antes), los paquetes y lo que\r\n"
 		     "arranca GRUB (boot\\grub\\grub.cfg, boot\\grubenv). No borre nada de aquí.\r\n");
+	/* [fase 3] la edición servidor: los paquetes del CD (para la primera
+	 * entrada: ACTUALIZAR instala-cd) y los .servicio, sin arrancar */
+	if (ed_servidor) {
+		snprintf(r, sizeof r, "%s/EDICION.TXT", S);
+		escribe_texto(r, "servidor\n");
+		snprintf(r, sizeof r, "%s/paquetes-cd", S);
+		haz_carpetas(r);
+		for (k = 0; k < n_paq_cd; k++) {
+			snprintf(r, sizeof r, "/%s", paq_cd[k].nombre);
+			snprintf(r2, sizeof r2, "%s/paquetes-cd/%s", S, paq_cd[k].nombre);
+			ui_progreso(92, "copiando el paquete %s", paq_cd[k].nombre);
+			if (copia_archivo(r, r2, &hecho))
+				return mal("no se puede copiar el paquete %s", paq_cd[k].nombre);
+		}
+		snprintf(r, sizeof r, "%s/servicios", S);
+		haz_carpetas(r);
+		for (k = 0; k < n_serv_u; k++) {
+			size_t n;
+			uint8_t *d;
+			char *x;
+
+			snprintf(r, sizeof r, "/%s", serv_u[k].nombre);
+			d = lee_todo(r, &n);
+			if (!d)
+				return mal("no se puede leer %s", serv_u[k].nombre);
+			x = malloc(n + 200);
+			if (!x) {
+				free(d);
+				return mal("%s", "sin memoria");
+			}
+			memcpy(x, d, n);
+			free(d);
+			/* (sin arrancar hasta la primera entrada: SERVICIO activa lo pone en marcha) */
+			n += (size_t)snprintf(x + n, 200, "%s# [Hispa-Servidor] sin arrancar hasta la primera entrada (luego, SERVICIO activa|desactiva)\narranque=no\n",
+					      n && x[n - 1] != '\n' ? "\n" : "");
+			snprintf(r2, sizeof r2, "%s/servicios/%s", S, serv_u[k].nombre);
+			if (escribe_todo(r2, x, n)) {
+				free(x);
+				return mal("no se puede escribir %s", r2);
+			}
+			free(x);
+		}
+		ui_dice("edición servidor: %d paquetes en %s/paquetes-cd (%llu octetos), %d servicios en %s/servicios (sin arrancar)", n_paq_cd, S,
+			(unsigned long long)paq_oct, n_serv_u, S);
+	}
 	/* ---- el arranque: la partición EFI ---- */
 	if (pe) {
 		snprintf(r, sizeof r, "%s/EFI/HISPA64", E);
@@ -700,8 +808,11 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	}
 	ui_progreso(100, "hecho");
 	free(core);
-	ui_pantalla("Hispa-64 está instalado");
-	ui_texto("Hispa-64 %s está instalado en %s («%s»): el sistema en la partición %d y la casa en la %d.", version, dk->nombre, dk->modelo, ps->num, pc->num);
+	ui_pantalla(ed_servidor ? "Hispa-Servidor está instalado" : "Hispa-64 está instalado");
+	ui_texto("%s %s está instalado en %s («%s»): el sistema en la partición %d y la casa en la %d.", ed_servidor ? "Hispa-Servidor" : "Hispa-64", version, dk->nombre,
+		 dk->modelo, ps->num, pc->num);
+	if (ed_servidor)
+		ui_texto("Al arrancar desde el disco, la consola le guiará paso a paso: la cuenta del administrador, el 2FA del Panel, la llave SSH, el dominio, los paquetes y el Panel.");
 	if (gpt && pe && !strcmp(uefi, "64")) {
 		if (msj[0] && strncmp(msj, "no ", 3) && strncmp(msj, "el firmware", 11))
 			ui_texto("En el firmware (UEFI): %s. El equipo arrancará Hispa-64 solo; GRUB tiene el menú con las demás opciones%s.", msj,
@@ -718,7 +829,7 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	if (core_lba)
 		ui_texto("Por la BIOS (o el modo «Legacy»/CSM), GRUB está en el principio del disco%s.", windows_bios ? "; su menú tiene «Windows»" : "");
 	ui_texto("Apague el equipo (Inicio › Apagar, o «salir» en el intérprete), quite la memoria USB o el CD y vuelva a encenderlo.");
-	ui_dice("instalado en %s: sistema %s, casa %s, id %s", dk->nombre, S, C, id);
+	ui_dice("instalado en %s: sistema %s, casa %s, id %s, edición %s", dk->nombre, S, C, id, ed_servidor ? "servidor" : "escritorio");
 	if (!con_args)
 		ui_espera("Pulse Intro para acabar.");
 	return 0;
@@ -838,6 +949,7 @@ int ofi_principal(const char *args)
 		args_(args, "--confirma", a_confirma, sizeof a_confirma);
 		con_usuario = args_(args, "--usuario", a_usuario, sizeof a_usuario);
 		args_(args, "--clave", a_clave, sizeof a_clave);
+		args_(args, "--edicion", a_edicion, sizeof a_edicion);
 	}
 	n_discos = lista_discos(discos, MAX_DISCOS);
 	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 da EPERM a los demás): con ADMIN */
@@ -871,6 +983,28 @@ int ofi_principal(const char *args)
 	fir = lee_todo("/FIRMAS.TAR", &fir_n);
 	if (lee_unidad() <= 0)
 		return mal("%s", "no se puede leer la unidad en memoria");
+	/* [fase 3] la edición: la del CD (EDICION.TXT), la de la línea o la del arranque («servidor») */
+	{
+		size_t n;
+		uint8_t *d = lee_todo("/EDICION.TXT", &n);
+		char ed[16] = "";
+
+		if (d) {
+			snprintf(ed, sizeof ed, "%.*s", (int)(n < 15 ? n : 15), (char *)d);
+			free(d);
+		}
+		if (!strncmp(ed, "servidor", 8) || !strcmp(a_edicion, "servidor"))
+			ed_servidor = 1;
+		else if (!a_edicion[0]) {
+			d = lee_todo("/etc/hispa-edicion", &n);
+			if (d) {
+				ed_servidor = n >= 8 && !memcmp(d, "servidor", 8);
+				free(d);
+			}
+		}
+		if (ed_servidor)
+			ui_dice("la edición: Hispa-Servidor (%d paquetes del CD, %d servicios)", n_paq_cd, n_serv_u);
+	}
 	estado_de("uefi", uefi, sizeof uefi);
 	estado_de("nvram", nvram, sizeof nvram);
 	ui_dice("Hispa-64 %s: %d archivos en la unidad (%llu octetos); %s", version, n_arch, (unsigned long long)sis_oct,
@@ -878,7 +1012,7 @@ int ofi_principal(const char *args)
 	if (n_discos < 0)
 		return mal("%s", "el núcleo no da la lista de los discos");
 	ui_texto("Este programa copia Hispa-64 %s en un disco de este equipo, para que arranque solo, sin la memoria USB ni el CD.", version);
-	minimo = sis_oct * 2 + 128 * MB + 512 * MB;
+	minimo = sis_oct * 2 + 128 * MB + 512 * MB + (ed_servidor ? paq_oct * 2 : 0);
 	for (k = 0; k < n_discos; k++) {
 		char tm[32];
 
@@ -1049,7 +1183,11 @@ int ofi_principal(const char *args)
 	}
 	/* ---- el primer usuario ---- */
 	usuario[0] = 0;
-	if (con_args) {
+	if (ed_servidor) {
+		/* [fase 3] la cuenta la crea la consola del servidor (la primera entrada) */
+		if (con_args && con_usuario)
+			snprintf(usuario, sizeof usuario, "%s", a_usuario);
+	} else if (con_args) {
 		if (con_usuario)
 			snprintf(usuario, sizeof usuario, "%s", a_usuario);
 	} else {
