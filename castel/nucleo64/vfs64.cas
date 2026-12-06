@@ -571,6 +571,21 @@ módulo Vfs64
     variable us_uid: arreglo [MAX_USUARIOS] de nat64
     variable us_mutex: Mutex
 
+    ; [servidor, fase 1] las carpetas propias de los servicios (docs/64/
+    ; SERVIDOR.md): cada servicio que no es de root tiene la suya
+    ; (/casa/.servicios/NOMBRE, o en /tmp sin casa), de su uid y privada (0700
+    ; y 0600 en stat), como /casa/NOMBRE de una cuenta: los demás (que no
+    ; sean uid 0) ni la abren ni la listan; el dueño no la borra ni la cambia
+    ; de nombre. Las pone el gestor de servicios (uid 0) con la llamada 640,
+    ; op 4 (vfs_sv_pon). Y un uid de servicio (100 a 999, y nadie, 65534)
+    ; solo escribe en las carpetas de su uid y en /dev (/dev/null...): ni en
+    ; /tmp, ni en la casa, ni en otro disco
+    público constante MAX_SV = 64
+    constante SV_LARGO = 128
+    público variable sv_n: nat32
+    variable sv_ruta: arreglo [8192] de byte    ; (MAX_SV de SV_LARGO)
+    variable sv_uid: arreglo [MAX_SV] de nat64
+
     función uid_actual(): nat64
         variable f, r: nat64
         f := vfs_al_uid
@@ -636,16 +651,112 @@ módulo Vfs64
         devolver 3
     fin
 
+    ; [servidor] ¿es u un uid de servicio? (los del sistema, 100 a 999, y nadie)
+    público función es_uid_servicio(u: nat64): bool
+        devolver (u >= 100 y u <= 999) o u = 65534
+    fin
+
+    ; [servidor] lo que es t para las carpetas de los servicios: 0 nada; 2 la
+    ; carpeta de un servicio (su uid en «dueño»); 3 algo de dentro; 4 un
+    ; nombre con «~» en /casa/.servicios (un alias 8.3: a los demás, nada)
+    función clase_servicio(t: puntero a byte, ref dueño: nat64): nat32
+        variable k, l: nat32
+        dueño := 0
+        si sv_n = 0 entonces devolver 0 fin
+        cierra_mutex(dirección(us_mutex))
+        k := 0
+        mientras k < sv_n hacer
+            l := prefijo_ruta(dirección(sv_ruta[k * SV_LARGO]), t)
+            si l > 0 entonces
+                dueño := sv_uid[k]
+                abre_mutex(dirección(us_mutex))
+                si t[l] = 0 entonces devolver 2 fin
+                devolver 3
+            fin
+            k := k + 1
+        fin
+        abre_mutex(dirección(us_mutex))
+        l := prefijo_ruta("/casa/.servicios", t)
+        si l > 0 y t[l] = '/' entonces
+            l := l + 1
+            mientras t[l] <> 0 y t[l] <> '/' hacer
+                si t[l] = '~' entonces devolver 4 fin
+                l := l + 1
+            fin
+        fin
+        devolver 0
+    fin
+
+    ; [servidor] (la llamada 640, op 4, de uid 0) la carpeta t (absoluta y
+    ; limpia) es del servicio de uid «uid»; uid 0: deja de serlo; t nulo:
+    ; ninguna. 0, EINVAL o ENOSPC
+    público función vfs_sv_pon(t: puntero a byte, uid: nat64): ent64
+        variable k, i, j: nat32
+        variable r: ent64
+        cierra_mutex(dirección(us_mutex))
+        si t = nulo entonces
+            sv_n := 0
+            abre_mutex(dirección(us_mutex))
+            devolver 0
+        fin
+        r := 0
+        i := 0
+        mientras t[i] <> 0 hacer i := i + 1 fin
+        si i < 2 o i >= SV_LARGO o t[0] <> '/' entonces r := EINVAL fin
+        si r = 0 entonces
+            k := 0
+            mientras k < sv_n y prefijo_ruta(dirección(sv_ruta[k * SV_LARGO]), t) <> i hacer k := k + 1 fin
+            si k < sv_n y uid = 0 entonces
+                ; (se quita: el último pasa a su sitio)
+                sv_n := sv_n - 1
+                si k < sv_n entonces
+                    copia_texto(dirección(sv_ruta[k * SV_LARGO]), dirección(sv_ruta[sv_n * SV_LARGO]), SV_LARGO)
+                    sv_uid[k] := sv_uid[sv_n]
+                fin
+            sino si uid <> 0 entonces
+                si k = sv_n entonces
+                    si sv_n >= MAX_SV entonces r := ENOSPC sino sv_n := sv_n + 1 fin
+                fin
+                si r = 0 entonces
+                    j := 0
+                    mientras j <= i hacer
+                        sv_ruta[k * SV_LARGO + j] := t[j]
+                        j := j + 1
+                    fin
+                    sv_uid[k] := uid
+                fin
+            fin
+        fin
+        abre_mutex(dirección(us_mutex))
+        devolver r
+    fin
+
     ; ¿puede quien llama hacer «qué» (P_VER, P_LEER o P_ESCRIBIR) con t? 0 o EACCES
     público función vfs_permiso(t: puntero a byte, qué: nat32): ent64
         variable u, dueño: nat64
         variable c: nat32
         variable oculta: bool
         variable r: ent64
-        si us_n = 0 entonces devolver 0 fin
+        si us_n = 0 y sv_n = 0 entonces devolver 0 fin
         u := uid_actual()
         si u = 0 entonces devolver 0 fin
         r := 0
+        ; [servidor] las carpetas de los servicios, y lo que escribe un servicio
+        c := clase_servicio(t, dueño)
+        si c = 2 o c = 3 entonces
+            si dueño = u entonces
+                si c = 2 y qué = P_ESCRIBIR entonces r := EACCES fin
+            sino si c = 3 o qué <> P_VER entonces
+                r := EACCES
+            fin
+            si r <> 0 entonces vfs_negados := vfs_negados + 1 fin
+            devolver r
+        fin
+        si c = 4 o (es_uid_servicio(u) y qué = P_ESCRIBIR y prefijo_ruta("/dev", t) = 0) entonces
+            vfs_negados := vfs_negados + 1
+            devolver EACCES
+        fin
+        si us_n = 0 entonces devolver 0 fin
         c := clase_casa(t, dueño, oculta)
         si c = 0 entonces
             si qué = P_ESCRIBIR y prefijo_ruta("/sistema", t) > 0 entonces r := EACCES fin
@@ -672,7 +783,13 @@ módulo Vfs64
         variable c: nat32
         variable oculta: bool
         privado := falso
-        si t = nulo o us_n = 0 entonces devolver 0 fin
+        si t = nulo entonces devolver 0 fin
+        c := clase_servicio(t, dueño)                  ; [servidor]
+        si c = 2 o c = 3 entonces
+            privado := cierto
+            devolver dueño
+        fin
+        si us_n = 0 entonces devolver 0 fin
         c := clase_casa(t, dueño, oculta)
         si c >= 2 y (dueño <> 0 o oculta) entonces privado := cierto fin
         devolver dueño

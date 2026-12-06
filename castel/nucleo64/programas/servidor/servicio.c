@@ -31,8 +31,20 @@
  *   HISPA_PROGS=dir         dónde están los programas (si no, «/»)
  *   HISPA_CASA=dir          la casa (para la base de usuarios)
  *   HISPA_SERV_SIN_SERIE=1  sin los servicios de serie
+ *   HISPA_SERV_CARPETAS=dir las carpetas propias de los servicios
+ *
+ * [fase 1] Cada servicio que no es de root tiene su carpeta propia
+ * (/casa/.servicios/NOMBRE; sin casa, /tmp/.hispa-servicios/carpetas/NOMBRE):
+ * la crea el gestor y le dice al núcleo que es de su uid (la llamada 640, op
+ * 4): 0700, solo suya; es su HOME, su TMPDIR (…/tmp) y donde corre (salvo
+ * carpeta=). Un uid de servicio solo escribe ahí (y en /dev). Y sus límites
+ * (limite_memoria=, limite_archivos=, limite_procesos=), con setrlimit antes
+ * de bajar de usuario. Todos los registros juntos, como mucho
+ * registros_max_mb= (de /casa/.hispa/servicios/servicios.txt; 64 MB): si se
+ * pasa, se borran los rotados más viejos.
  */
 #define _GNU_SOURCE
+#include <sys/resource.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -76,6 +88,8 @@ struct serv {
 	char ent[MAX_ENT][200];
 	int n_ent;
 	int tipo, reinicio, espera, espera_max, intentos, parada, registro_kb, arranque, matar_grupo;
+	int carpeta_puesta;		/* [fase 1] carpeta= (si no, la propia) */
+	int lim_mem, lim_arch, lim_proc;	/* [fase 1] MB, archivos, procesos (0: sin) */
 	int de_serie;
 	/* el estado */
 	int estado, quiere, quitado, cambiado, visto;
@@ -398,6 +412,16 @@ static int pon_campo(struct serv *s, const char *c, const char *v, char *err, si
 		if (v[0] != '/' || strlen(v) >= sizeof s->carpeta)
 			goto mal;
 		copia(s->carpeta, v, sizeof s->carpeta);
+		s->carpeta_puesta = 1;
+	} else if (!strcmp(c, "limite_memoria")) {
+		if (num(v, 8, 1048576, &s->lim_mem))
+			goto mal;
+	} else if (!strcmp(c, "limite_archivos")) {
+		if (num(v, 16, 65536, &s->lim_arch))
+			goto mal;
+	} else if (!strcmp(c, "limite_procesos")) {
+		if (num(v, 1, 4096, &s->lim_proc))
+			goto mal;
 	} else if (!strcmp(c, "entorno")) {
 		const char *e = strchr(v, '=');
 		if (!e || e == v || s->n_ent >= MAX_ENT || strlen(v) >= sizeof s->ent[0])
@@ -743,6 +767,95 @@ static int parte_orden(char *t, char **a, int max)
 	return n;
 }
 
+/* ---- [fase 1] las carpetas propias ---- */
+static char dir_carpetas[300];
+
+static void carpeta_de(const struct serv *s, char *d, size_t cabe)
+{
+	snprintf(d, cabe, "%s/%s", dir_carpetas, s->nombre);
+}
+
+/* la carpeta propia de s (y su tmp), de su uid para el núcleo; 0 bien */
+static int prepara_carpeta(const struct serv *s, long uid)
+{
+	char d[400], t[420];
+	struct stat st;
+	carpeta_de(s, d, sizeof d);
+	if (crea_dir(d) < 0)
+		return -1;
+	/* (en Hispa-64, el núcleo decide el dueño por la ruta; en Linux, chown) */
+	if (con_marcas) {
+		if (syscall(640, 4L, (long)d, uid) < 0)
+			return -1;
+	} else if (geteuid() == 0 && chown(d, (uid_t)uid, (gid_t)uid) < 0)
+		return -1;
+	snprintf(t, sizeof t, "%s/tmp", d);
+	if (con_marcas || geteuid() != 0)
+		mkdir(t, 0700);
+	else if (mkdir(t, 0700) == 0 && chown(t, (uid_t)uid, (gid_t)uid) < 0)
+		return -1;
+	if (lstat(d, &st) < 0 || !S_ISDIR(st.st_mode))
+		return -1;
+	return 0;
+}
+
+/* ---- [fase 1] la cuota de todos los registros ---- */
+static long registros_max_mb = 64;
+static int64_t prox_cuota;
+
+static void mira_cuota(void)
+{
+	DIR *D;
+	struct dirent *e;
+	long long total;
+	int vueltas;
+	for (vueltas = 0; vueltas < 400; vueltas++) {
+		char viejo[360] = "";
+		time_t tv = 0;
+		struct stat st;
+		total = 0;
+		D = opendir(dir_reg);
+		if (!D)
+			return;
+		while ((e = readdir(D))) {
+			char r[360];
+			if (e->d_name[0] == '.')
+				continue;
+			snprintf(r, sizeof r, "%s/%s", dir_reg, e->d_name);
+			if (lstat(r, &st) < 0 || !S_ISREG(st.st_mode))
+				continue;
+			total += st.st_size;
+			/* (los rotados: NOMBRE.log.N) */
+			if (strstr(e->d_name, ".log.") && (!viejo[0] || st.st_mtime < tv)) {
+				copia(viejo, r, sizeof viejo);
+				tv = st.st_mtime;
+			}
+		}
+		closedir(D);
+		if (total <= registros_max_mb * 1024LL * 1024 || !viejo[0])
+			break;
+		unlink(viejo);
+		if (vueltas == 0)
+			apunta("los registros pasan de %ld MB: se borran los rotados más viejos", registros_max_mb);
+	}
+}
+
+static void lee_conf_gestor(void)
+{
+	char r[340], l[200];
+	FILE *f;
+	snprintf(r, sizeof r, "%s/servicios.txt", dir_estado);
+	f = fopen(r, "re");
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f)) {
+		long v;
+		if (!strncmp(l, "registros_max_mb=", 17) && (v = strtol(l + 17, 0, 10)) >= 1 && v <= 1048576)
+			registros_max_mb = v;
+	}
+	fclose(f);
+}
+
 static int listo(const struct serv *s, int64_t t)
 {
 	return (s->estado == E_EN_MARCHA && t - s->desde >= SEG) || s->estado == E_HECHO;
@@ -750,7 +863,7 @@ static int listo(const struct serv *s, int64_t t)
 
 static void lanza(struct serv *s, int64_t t)
 {
-	char ord[512], prog[700], *argv[64], *envp[24], env_buf[24][260];
+	char ord[512], prog[700], *argv[64], *envp[24], env_buf[24][260], propia[400];
 	int tub[2], ne = 0, i;
 	long uid = uid_de(s->usuario);
 	pid_t p;
@@ -771,10 +884,26 @@ static void lanza(struct serv *s, int64_t t)
 		copia(prog, argv[0], sizeof prog);
 	else
 		snprintf(prog, sizeof prog, "%s/%s", base_progs(), argv[0]);
+	/* [fase 1] su carpeta propia (si no es de root) */
+	propia[0] = 0;
+	if (uid != 0) {
+		if (prepara_carpeta(s, uid) < 0) {
+			s->estado = E_FALLIDO;
+			snprintf(s->motivo, sizeof s->motivo, "no se puede preparar su carpeta (%s)", strerror(errno));
+			apunta("«%s»: %s", s->nombre, s->motivo);
+			return;
+		}
+		carpeta_de(s, propia, sizeof propia);
+	}
 	/* el entorno, limpio */
 #define PON_ENT(...) do { if (ne < 22) { snprintf(env_buf[ne], sizeof env_buf[ne], __VA_ARGS__); envp[ne] = env_buf[ne]; ne++; } } while (0)
 	PON_ENT("PATH=/");
-	PON_ENT("HOME=%s", s->carpeta);
+	if (propia[0]) {
+		PON_ENT("HOME=%s", propia);
+		PON_ENT("TMPDIR=%s/tmp", propia);
+		PON_ENT("HISPA_CARPETA=%s", propia);
+	} else
+		PON_ENT("HOME=%s", s->carpeta);
 	if (getenv("TZ"))
 		PON_ENT("TZ=%s", getenv("TZ"));
 	if (getenv("HISPA_EDICION"))
@@ -831,6 +960,25 @@ static void lanza(struct serv *s, int64_t t)
 		/* lo demás, cerrado (lo del gestor no se hereda) */
 		for (fd = 3; fd < 1024; fd++)
 			close(fd);
+		/* [fase 1] sus límites, antes de bajar de usuario (luego no los sube) */
+		{
+			struct rlimit rl;
+			if (s->lim_mem) {
+				rl.rlim_cur = rl.rlim_max = (rlim_t)s->lim_mem * 1024 * 1024;
+				if (setrlimit(RLIMIT_AS, &rl) < 0)
+					dprintf(2, "servicio: limite_memoria: %s\n", strerror(errno));
+			}
+			if (s->lim_arch) {
+				rl.rlim_cur = rl.rlim_max = (rlim_t)s->lim_arch;
+				if (setrlimit(RLIMIT_NOFILE, &rl) < 0)
+					dprintf(2, "servicio: limite_archivos: %s\n", strerror(errno));
+			}
+			if (s->lim_proc) {
+				rl.rlim_cur = rl.rlim_max = (rlim_t)s->lim_proc;
+				if (setrlimit(RLIMIT_NPROC, &rl) < 0)
+					dprintf(2, "servicio: limite_procesos: %s\n", strerror(errno));
+			}
+		}
 		if (getuid() == 0) {
 			gid_t g = (gid_t)uid;
 			if (setgroups(0, 0) < 0)
@@ -849,8 +997,8 @@ static void lanza(struct serv *s, int64_t t)
 		if (uid != 0)
 			prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 #endif
-		if (chdir(s->carpeta) < 0) {
-			dprintf(2, "servicio: no se entra en %s: %s\n", s->carpeta, strerror(errno));
+		if (chdir(propia[0] && !s->carpeta_puesta ? propia : s->carpeta) < 0) {
+			dprintf(2, "servicio: no se entra en %s: %s\n", propia[0] && !s->carpeta_puesta ? propia : s->carpeta, strerror(errno));
 			_exit(126);
 		}
 		execve(prog, argv, envp);
@@ -1052,6 +1200,10 @@ static void no_quiere_con_dependientes(struct serv *s, int prof)
 static void paso(int64_t t)
 {
 	int i, k;
+	if (t >= prox_cuota) {
+		mira_cuota();
+		prox_cuota = t + 60 * SEG;
+	}
 	for (i = 0; i < n_serv; i++) {
 		struct serv *s = &S[i];
 		if (s->quitado && s->pid <= 0)
@@ -1655,6 +1807,11 @@ static void prepara_rutas(void)
 		copia(ruta_ctl, e, sizeof ruta_ctl);
 	else
 		snprintf(ruta_ctl, sizeof ruta_ctl, con_casa ? "%s/.hispa/servicios/control" : "/tmp/.hispa-servicios/control", casa);
+	e = getenv("HISPA_SERV_CARPETAS");
+	if (e && e[0])
+		copia(dir_carpetas, e, sizeof dir_carpetas);
+	else
+		snprintf(dir_carpetas, sizeof dir_carpetas, con_casa ? "%s/.servicios" : "/tmp/.hispa-servicios/carpetas", casa);
 	e = getenv("HISPA_SERV_PUBLICO");
 	if (e)
 		copia(ruta_pub, e, sizeof ruta_pub);
@@ -1687,6 +1844,7 @@ static int gestor(void)
 		C[i].fd = -1;
 	crea_dir(dir_estado);
 	crea_dir(dir_reg);
+	lee_conf_gestor();
 	con_marcas = marca(3, 0, 0) >= 0;
 	apunta("el gestor de servicios arranca (proceso %d%s); registros en %s%s", (int)getpid(), recupera ? ", recuperando" : "", dir_reg,
 	       con_marcas ? "; con las marcas de servicio del núcleo" : "");

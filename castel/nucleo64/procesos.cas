@@ -223,6 +223,11 @@ módulo Procesos
         ; (ni con setsid): así se paran todos los de un servicio, también los
         ; que se escapan de su grupo
         servicio: nat64
+        ; [servidor, fase 1] RLIMIT_AS (lo que suman sus regiones: mmap, brk y
+        ; mremap dan ENOMEM al pasarse) y RLIMIT_NPROC (los procesos vivos de
+        ; su uid real: fork da EAGAIN; uid 0, sin tope): lo de ahora y lo más
+        ; (nob 0: sin límite); se heredan al bifurcar y al ejecutar
+        lím_as, lím_as_máx, lím_nproc, lím_nproc_máx: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -1062,6 +1067,10 @@ módulo Procesos
     función fds_proceso(p: puntero a Proceso): bool
         p.fd_lím := FD_PRIMEROS
         p.fd_lím_máx := FD_MÁX
+        p.lím_as := nob nat64(0)                       ; [servidor] sin límite
+        p.lím_as_máx := nob nat64(0)
+        p.lím_nproc := nob nat64(0)
+        p.lím_nproc_máx := nob nat64(0)
         devolver fds_nuevas(p)
     fin
 
@@ -3106,6 +3115,45 @@ módulo Procesos
         devolver -22
     fin
 
+    ; [servidor] cuántos procesos vivos tienen el uid real u (RLIMIT_NPROC)
+    público función procesos_de_uid(u: nat64): nat32
+        variable b: nat64
+        variable i, n: nat32
+        variable q: puntero a Proceso
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q.ruid = u entonces n := n + 1 fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
+    ; [servidor] lo que suman las regiones de p (RLIMIT_AS; las tablas no se
+    ; mueven al crecer: se puede leer sin el mutex de la memoria)
+    público función as_total(p: puntero a Proceso): nat64
+        variable i: nat64
+        variable t: nat64
+        t := 0
+        i := 0
+        mientras i < p.n_reg hacer
+            t := t + (p.reg_fin[nat32(i)] - p.reg_ini[nat32(i)])
+            i := i + 1
+        fin
+        devolver t
+    fin
+
+    ; [servidor] ¿caben «más» octetos en p con su RLIMIT_AS?
+    público función cabe_as(p: puntero a Proceso, más: nat64): bool
+        si p.lím_as = nob nat64(0) entonces devolver cierto fin
+        devolver as_total(p) + más <= p.lím_as
+    fin
+
     ; la señal s (0: ninguna, solo contar) a los vivos con la marca a (0:
     ; cualquier marca), salvo yo_ (si no es nulo); cuántos
     público función señala_marca(a: nat64, s: nat64, yo_: puntero a Proceso): nat32
@@ -3459,6 +3507,10 @@ módulo Procesos
         variable i: nat32
         variable bien: bool
         yo_ := actual()
+        ; [servidor] RLIMIT_NPROC: los procesos vivos de su uid real
+        si p.ruid <> 0 y p.lím_nproc <> nob nat64(0) entonces
+            si nat64(procesos_de_uid(p.ruid)) >= p.lím_nproc entonces devolver -11 fin      ; EAGAIN
+        fin
         q := puntero(nat64(reserva(tamaño(Proceso))))
         si q = nulo entonces devolver -12 fin
         copia_mem(nat64(q), nat64(p), tamaño(Proceso))

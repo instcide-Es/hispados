@@ -98,6 +98,9 @@ entorno=PATH=/usr/bin:/bin
 E
   export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_REGISTRO=$A/reg HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub \
     HISPA_SERV_SIN_SERIE=1 HISPA_CASA=$A/casa HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
+  # [fase 1] la cuota de todos los registros: 1 MB, y un rotado viejo de 2 MB
+  mkdir -p "$A/estado" "$A/reg"; echo "registros_max_mb=1" > "$A/estado/servicios.txt"
+  head -c 2097152 /dev/zero > "$A/reg/viejo.log.3"; touch -d '2 days ago' "$A/reg/viejo.log.3"
   lanza "$A/g.txt" "$S" --gestor
   GP=$PG
   espera "$A/g.txt" "«arriba» arranca" 15
@@ -148,6 +151,9 @@ E
   if [ "$(grep -cE '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} eco [0-9]+ base$' <<< "$r")" = 3 ] && [ "$nr" = 4 ] && [ "$tam" -le 17000 ]; then
     ok "[anfitrión] el registro: cada línea con la fecha y la hora («SERVICIO registro base 3», 3 líneas); el que charla, rotado (charla.log y .1 a .3, de 16 KB como mucho)"
   else ko "[anfitrión] el registro: $nr archivos, $tam octetos | $(paste -sd '|' <<< "$r" | cut -c1-300)"; fi
+  if [ ! -e "$A/reg/viejo.log.3" ] && grep -q "los registros pasan de 1 MB: se borran los rotados más viejos" "$A/g.txt" && [ -f "$A/reg/charla.log.3" ]; then
+    ok "[anfitrión] [fase 1] la cuota de todos los registros (registros_max_mb=1 en servicios.txt): el rotado viejo de 2 MB, borrado; lo de ahora, no"
+  else ko "[anfitrión] la cuota de los registros: $(ls "$A/reg" | paste -sd ' ')"; fi
   # sin ser administrador: solo mirar (por el socket de todos)
   o=$(HISPA_SERV_ADMIN_UID=999999 HISPA_SERV_CONTROL=$A/no-llega "$S" para base); c=$?
   o2=$(HISPA_SERV_CONTROL=$A/no-llega "$S" estado base | head -2 | tail -1)
@@ -252,6 +258,11 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   printf 'orden=MSERV lento\nparada=2\n' > "$Q/c/.hispa/servicios/lento.servicio"
   printf 'orden=MSERV tcp 7000\nusuario=nadie\n' > "$Q/c/.hispa/servicios/eco7000.servicio"
   printf 'orden=MSERV eco 30 base\n' > "$Q/c/.hispa/servicios/base.servicio"
+  # [fase 1] las carpetas propias y los límites
+  printf 'orden=MSERV eco 30 otra\nusuario=datos\n' > "$Q/c/.hispa/servicios/otra.servicio"
+  printf 'orden=MSERV carpeta otra\nusuario=web\ntipo=una-vez\nnecesita=otra\n' > "$Q/c/.hispa/servicios/carpeta.servicio"
+  printf 'orden=MSERV limites\nusuario=prueba\ntipo=una-vez\nlimite_memoria=64\nlimite_archivos=40\nlimite_procesos=5\n' > "$Q/c/.hispa/servicios/limites.servicio"
+  printf 'prueba:150\n' > "$Q/c/.hispa/servicios/usuarios.txt"
   printf 'orden=MSERV eco 30 arriba\nnecesita=base\n' > "$Q/c/.hispa/servicios/arriba.servicio"
   printf 'descripcion=Entrar por SSH (la prueba: veta con 3 en 20 s)\norden=SSHD --servicio --veta 3/20 --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$Q/c/.hispa/servicios/sshd.servicio"
   (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh ::/)
@@ -293,6 +304,28 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   if hay "\[yo\] yo: uid 130/130/130 gid 130 grupos 0: carpeta /tmp HISPA_SERVICIO=yo HISPA_EDICION=servidor" && hay "\[yo\] yo: volver a uid 0: no"; then
     ok "[QEMU] un servicio con «usuario=web»: uid 130 (real, efectivo y guardado), sin grupos de más, en su carpeta, con HISPA_SERVICIO; no puede volver a uid 0"
   else ko "[QEMU] el usuario del servicio: $(serie "$Q/serie.txt" | grep '\[yo\]' | head -2 | paste -sd '|')"; fi
+  # [fase 1] SSHD: la separación de privilegios y IPv6
+  if hay "\[sshd\] sshd: escuchando en el puerto 22 \(IPv6 e IPv4\); .*; con separación de privilegios \(la red, uid 110\)" \
+     && hay "\[sshd\] sshd: 10\.0\.2\.2: la red, en el proceso [0-9]+ \(uid 110/110, sin grupos\)" && hay "\[sshd\] sshd: entra root \(uid 0\) desde 10\.0\.2\.2 con su llave"; then
+    ok "[QEMU] [fase 1] SSHD con separación de privilegios: cada conexión, su hijo de la red como uid 110 (sin grupos) y un monitor de uid 0 que firma y comprueba la llave; se entra igual"
+  else ko "[QEMU] SSHD separado: $(serie "$Q/serie.txt" | grep -a '\[sshd\]' | head -4 | paste -sd '|' | cut -c1-500)"; fi
+  b6=$(sh_ MSERV banner6 22)
+  if grep -q "^banner6: SSH-2.0-Hispa64" <<< "$b6"; then
+    ok "[QEMU] [fase 1] SSHD también por IPv6: [::1]:22 saluda («${b6#banner6: }»)"
+  else ko "[QEMU] SSHD por IPv6: «$b6»"; fi
+  # [fase 1] la carpeta propia: solo escribe ahí
+  if esperas "\[carpeta\] carpeta: fin" 60; then
+    cs=$(serie "$Q/serie.txt" | grep -a '^\[carpeta\] carpeta: ' | sed 's/^\[carpeta\] carpeta: //' | paste -sd '|')
+    if [ "$cs" = "HOME=/casa/.servicios/carpeta TMPDIR=/casa/.servicios/carpeta/tmp|propia=bien|mkdir=bien|tmpdir=bien|tmp=Permission denied|casa=Permission denied|otra=Permission denied|alias=Permission denied|leer_otra=Permission denied|borrar_la_suya=Permission denied|stat uid 130 modo 700|fin" ]; then
+      ok "[QEMU] la carpeta propia de un servicio (usuario=web): /casa/.servicios/carpeta es su HOME y su TMPDIR (…/tmp), 0700 y de uid 130; escribe y crea carpetas en ella; en /tmp, en la casa, en la de otro servicio (ni leerla) o por un alias 8.3, no; ni borrar la suya"
+    else ko "[QEMU] la carpeta propia: $cs"; fi
+  else ko "[QEMU] la carpeta propia: no acaba: $(serie "$Q/serie.txt" | grep -a 'carpeta' | tail -4 | paste -sd '|')"; fi
+  if esperas "\[limites\] limites: fin" 60; then
+    ls_=$(serie "$Q/serie.txt" | grep -a '^\[limites\] limites: ' | sed 's/^\[limites\] limites: //' | paste -sd '|')
+    if [ "$ls_" = "as=67108864 nofile=40 nproc=5|mmap_grande=Out of memory|mmap_1MB=bien|abiertos=40 (No file descriptors available)|hijos=4 (Resource temporarily unavailable)|fin" ]; then
+      ok "[QEMU] los límites de un servicio (limite_memoria=64, limite_archivos=40, limite_procesos=5, usuario de usuarios.txt): un mmap de más de 64 MB, ENOMEM; 40 descriptores; 5 procesos de su uid (4 hijos y EAGAIN)"
+    else ko "[QEMU] los límites: $ls_"; fi
+  else ko "[QEMU] los límites: no acaba: $(serie "$Q/serie.txt" | grep -a 'limites' | tail -4 | paste -sd '|')"; fi
   r=$(sh_ SERVICIO registro eco 2)
   if [ "$(grep -cE '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} eco [0-9]+ hola-ñ$' <<< "$r")" = 2 ]; then
     ok "[QEMU] el registro, en la casa, con la fecha y la hora: «$(tail -1 <<< "$r")»"
@@ -380,7 +413,7 @@ except Exception: sys.exit(1)" "$P70"; }
   for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
   v=$(serie "$Q/serie.txt")
   la=$(grep -n "«arriba»: se para" <<< "$v" | tail -1 | cut -d: -f1); lb=$(grep -n "«base»: se para" <<< "$v" | tail -1 | cut -d: -f1)
-  if grep -q "se apaga" "$Q/apagar.txt" && grep -q "^Servidor: se paran los servicios" <<< "$v" && grep -q "^Servidor: el gestor de servicios ha acabado (código 0" <<< "$v" \
+  if grep -q "se apaga" "$Q/apagar.txt" && grep -q "se paran los servicios" <<< "$v" && grep -q "^Servidor: el gestor de servicios ha acabado (código 0" <<< "$v" \
      && [ -n "$la" ] && [ -n "$lb" ] && [ "$la" -lt "$lb" ] && grep -q "^Casa: cerrada bien" <<< "$v" && ! kill -0 "$QP" 2> /dev/null; then
     ok "[QEMU] «SERVICIO apagar»: el gestor para los servicios en orden (arriba antes que base) y acaba con 0; la casa, cerrada bien; QEMU se apaga"
   else ko "[QEMU] apagar: $(grep -E '^Servidor|^Casa|se para' <<< "$v" | tail -6 | paste -sd '|' | cut -c1-500)"; fi

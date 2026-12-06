@@ -1484,6 +1484,7 @@ módulo Sistema
         dob := 0
         si largo = 0 o prot yb (nob nat64(7)) <> 0 entonces devolver EINVAL fin
         si marcas_ yb 3 = 0 entonces devolver EINVAL fin
+        si no cabe_as(p, arriba(largo)) entonces devolver ENOMEM fin         ; [servidor] RLIMIT_AS
         compartida := marcas_ yb 3 <> 2                 ; MAP_SHARED (y MAP_SHARED_VALIDATE)
         anónima := marcas_ yb 0x20 <> 0
         ab := nulo
@@ -1811,7 +1812,7 @@ módulo Sistema
             si ln = lv o quita_de(p, viejo + ln, viejo + lv) entonces r := ent64(viejo) fin
         sino si viejo + lv = p.reg_fin[k] y p.reg_ext[k] = 0 y p.reg_clase[k] = R_MMAP y viejo + ln > viejo y viejo + ln <= TOPE - PILA_PROG entonces
             ; crecer en su sitio, si lo de después está libre (las páginas, a cero al tocarlas)
-            si hueco(p, ln - lv, viejo + lv, viejo + ln) = viejo + lv entonces
+            si cabe_as(p, ln - lv) y hueco(p, ln - lv, viejo + lv, viejo + ln) = viejo + lv entonces       ; ([servidor] RLIMIT_AS)
                 p.reg_fin[k] := viejo + ln
                 r := ent64(viejo)
             fin
@@ -1864,6 +1865,7 @@ módulo Sistema
         viejo_fin := arriba(p.brk)
         nuevo_fin := arriba(nuevo)
         si nuevo_fin > viejo_fin entonces
+            si no cabe_as(p, nuevo_fin - viejo_fin) entonces devolver ent64(p.brk) fin           ; [servidor] RLIMIT_AS
             si hueco(p, nuevo_fin - viejo_fin, viejo_fin, nuevo_fin) <> viejo_fin entonces devolver ent64(p.brk) fin
             ; (se alarga la región del montón, si la hay; si no, una nueva)
             hecho := falso
@@ -2694,6 +2696,28 @@ módulo Sistema
             l[1] := p.fd_lím_máx
         fin
         si rec = 4 entonces l[0] := 0 fin                                ; RLIMIT_CORE
+        si rec = 9 entonces                                              ; [servidor] RLIMIT_AS
+            l[0] := p.lím_as
+            l[1] := p.lím_as_máx
+        fin
+        si rec = 6 entonces                                              ; [servidor] RLIMIT_NPROC
+            l[0] := p.lím_nproc
+            l[1] := p.lím_nproc_máx
+        fin
+        si v_nuevo <> 0 y (rec = 9 o rec = 6) entonces
+            ; (subir lo más, solo uid 0, como sin CAP_SYS_RESOURCE en Linux)
+            si p.euid <> 0 y n[1] > l[1] entonces
+                suelta(dirección(p.fd_cerrojo), b)
+                devolver -1                                              ; EPERM
+            fin
+            si rec = 9 entonces
+                p.lím_as := n[0]
+                p.lím_as_máx := n[1]
+            sino
+                p.lím_nproc := n[0]
+                p.lím_nproc_máx := n[1]
+            fin
+        fin
         si v_nuevo <> 0 y rec = 7 entonces
             si n[1] > FD_MÁX entonces
                 suelta(dirección(p.fd_cerrojo), b)
@@ -2707,6 +2731,28 @@ módulo Sistema
             si no copia_a(p, v_viejo, nat64(dirección(l[0])), 16) entonces devolver EFAULT fin
         fin
         devolver 0
+    fin
+
+    ; [servidor, fase 1] la llamada 640, op 4 (solo uid 0): la carpeta (ruta
+    ; absoluta) es del servicio de uid «uid» (Vfs64.vfs_sv_pon; uid 0: deja
+    ; de serlo; ruta 0: ninguna)
+    función carpeta_servicio(p: puntero a Proceso, v: nat64, uid: nat64): ent64
+        variable t, l: puntero a byte
+        variable err: ent64
+        si p.euid <> 0 entonces devolver EPERM fin
+        si v = 0 entonces devolver vfs_sv_pon(nulo, 0) fin
+        si uid > 65534 entonces devolver EINVAL fin
+        t := ruta_de(p, v, err)
+        si t = nulo entonces devolver err fin
+        l := reserva(LARGO_RUTA)
+        si l = nulo entonces
+            libera(t)
+            devolver ENOMEM
+        fin
+        si t[0] = '/' y normaliza("/", t, l) entonces err := vfs_sv_pon(l, uid) sino err := EINVAL fin
+        libera(l)
+        libera(t)
+        devolver err
     fin
 
     ; [etapa 7] sched_getaffinity: los procesadores en marcha
@@ -2940,7 +2986,8 @@ módulo Sistema
             caso 602: r := hispa_discos(p, a1, a2, a3, a4, a5)         ; [h64-discos] DISCOS: particionar y formatear (Partes64; lo de uid 0 lo mira él)
             caso 610: r := hispa_wifi(p, a1, a2, a3, a4, a5)           ; [etapa 13] hispa_wifi (Wlan64: el servicio WIFID y la orden WIFI)
             caso 620, 621, 622, 623, 624, 625, 626, 627, 628, 629: r := hispa_bt(p, n, a1, a2, a3)     ; [Bluetooth] Usbbt64: el servicio BTD, la orden BT y su ventana
-            caso 640: r := hispa_servicio(p, a1, a2, a3)               ; [servidor] las marcas de los servicios (Procesos)
+            caso 640:                                                   ; [servidor] las marcas de los servicios (Procesos)
+                si a1 = 4 entonces r := carpeta_servicio(p, a2, a3) sino r := hispa_servicio(p, a1, a2, a3) fin
             caso 630: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia ([0.14] la 630: la 620 a 629 son del Bluetooth) (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)
