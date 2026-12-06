@@ -452,6 +452,10 @@ init:
         jbe .cil
         mov ax, 1024
 .cil:
+        test ax, ax                 ; (auditoría 02/12/2026) una tarjeta de
+        jnz .cil1                   ; menos de un cilindro: 1 (con 0, AH=08h
+        inc ax                      ; decía 1024)
+.cil1:
         mov [cs:geo_c], ax
         ; el sector 0 de la tarjeta, en 0:7C00h
         mov ax, [cs:bp+R_IO]

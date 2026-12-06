@@ -10225,9 +10225,8 @@ create_file:
 .nodrop:
         call file_is_open
         jc .shr
-        ; vaciar el fichero existente
-        call fent_clus
-        call fat_free_chain
+        ; vaciar el fichero existente: (auditoría 02/12/2026) la entrada, a
+        ; 0 y escrita, y después la cadena vieja (la de fentry), como en 41h
         mov eax, [w_dir]
         call dir_get
         jc .acc
@@ -10238,6 +10237,8 @@ create_file:
         and al, 0x27
         mov [si+11], al
         call cache_write
+        call fent_clus
+        call fat_free_chain
         jmp .open
 .new:
         mov eax, [w_dir]
@@ -13261,13 +13262,16 @@ fn_41:
         jnz .acc
         call file_is_open
         jc .shr
-        call fent_clus
-        call fat_free_chain
+        ; (auditoría 02/12/2026) primero la entrada, marcada y escrita, y
+        ; después la cadena: si no se puede releer la entrada, nada liberado
+        ; (antes, la cadena libre y la entrada apuntando a ella: cruces)
         mov eax, [w_dir]
         call dir_get
         jc .acc
         mov byte [si], 0xE5
         call cache_write
+        call fent_clus              ; (fentry: la copia de la entrada)
+        call fat_free_chain
         ret
 .shr:
         mov ax, E_SHARE
@@ -13418,14 +13422,15 @@ fn_3a:
         inc cx
         jmp .l
 .empty:
-        mov eax, [md_clus]
-        call fat_free_chain
+        ; (auditoría 02/12/2026) la entrada antes que la cadena, como en 41h
         mov eax, [w_dir]
         mov cx, [md_idx]
         call dir_get
         jc .np
         mov byte [si], 0xE5
         call cache_write
+        mov eax, [md_clus]
+        call fat_free_chain
         ret
 .cur:
         pop cx
@@ -15415,9 +15420,8 @@ fn_13:
         jnz .n
         call file_is_open
         jc .n
-        call fent_clus
-        call fat_free_chain
 .del:
+        ; (auditoría 02/12/2026) la entrada antes que la cadena, como en 41h
         mov eax, [w_dir]
         call dir_get
         jc .end
@@ -15425,11 +15429,13 @@ fn_13:
         mov byte [si], 0xE5
         call cache_write
         test bl, 0x08
-        jz .nolab
-        push si
-        mov si, noname11
+        jz .free
+        mov si, noname11            ; (SI se vuelve a poner en .l)
         call boot_label
-        pop si
+        jmp .nolab
+.free:
+        call fent_clus
+        call fat_free_chain
 .nolab:
         inc word [fcb_cnt]
 .n:

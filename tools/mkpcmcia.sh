@@ -24,7 +24,10 @@ CFMB=${CFMB:-900}
 export MTOOLS_SKIP_CHECK=1
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-fallo() { echo "mkpcmcia: $*" >&2; exit 1; }
+# (auditoría 02/12/2026) cualquier mcopy o mmd que falle para aquí: un medio a
+# medias no se deja (antes salía incompleto y sin aviso)
+A_MEDIAS=
+fallo() { echo "mkpcmcia: $*" >&2; [ -n "$A_MEDIAS" ] && rm -f "$A_MEDIAS"; exit 1; }
 for f in bootpcm.bin PCMBOOT.SYS KERNEL.SYS COMMAND.COM HSPPCM.SYS PCMCIA.COM KEYB.COM UNIDADES.COM EDIT.COM; do
   [ -s "$B/$f" ] || fallo "falta $B/$f (make pcmcia usb486)"
 done
@@ -34,21 +37,25 @@ dos() { python3 -I -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(
 # ---- 1) el disquete ----
 F=$B/pcmcia-disquete.img
 rm -f "$F"
+A_MEDIAS=$F
 mformat -C -f 1440 -v PCMCIA486 -B "$B/bootpcm.bin" -i "$F" :: || fallo "mformat del disquete"
-mcopy -i "$F" "$B/PCMBOOT.SYS" ::PCMBOOT.SYS
-mcopy -i "$F" "$B/KERNEL.SYS" ::KERNEL.SYS
-mcopy -i "$F" "$B/COMMAND.COM" ::COMMAND.COM
+mcopy -i "$F" "$B/PCMBOOT.SYS" ::PCMBOOT.SYS || fallo "mcopy PCMBOOT.SYS"
+mcopy -i "$F" "$B/KERNEL.SYS" ::KERNEL.SYS || fallo "mcopy KERNEL.SYS"
+mcopy -i "$F" "$B/COMMAND.COM" ::COMMAND.COM || fallo "mcopy COMMAND.COM"
 for x in CONFIG.SYS AUTOEXEC.BAT LEEME.TXT PRUEBA.BAT; do
-  dos "sistema/pcmcia/$x" "$T/$x"
-  mcopy -i "$F" "$T/$x" "::$x"
+  dos "sistema/pcmcia/$x" "$T/$x" || fallo "sistema/pcmcia/$x a texto de DOS"
+  mcopy -i "$F" "$T/$x" "::$x" || fallo "mcopy $x"
 done
-mmd -i "$F" ::HISPADOS
-mcopy -i "$F" "$B/HSPPCM.SYS" ::HISPADOS/HSPPCM.SYS
-mcopy -i "$F" "$B/PCMCIA.COM" ::HISPADOS/PCMCIA.COM
-mcopy -i "$F" "$B/KEYB.COM" ::HISPADOS/TECLADO.COM
-mcopy -i "$F" "$B/UNIDADES.COM" ::HISPADOS/UNIDADES.COM
-mcopy -i "$F" "$B/EDIT.COM" ::HISPADOS/EDITAR.COM
-[ -f sistema/ALIAS.INI ] && mcopy -i "$F" sistema/ALIAS.INI ::HISPADOS/ALIAS.INI
+mmd -i "$F" ::HISPADOS || fallo "mmd HISPADOS"
+mcopy -i "$F" "$B/HSPPCM.SYS" ::HISPADOS/HSPPCM.SYS || fallo "mcopy HSPPCM.SYS"
+mcopy -i "$F" "$B/PCMCIA.COM" ::HISPADOS/PCMCIA.COM || fallo "mcopy PCMCIA.COM"
+mcopy -i "$F" "$B/KEYB.COM" ::HISPADOS/TECLADO.COM || fallo "mcopy TECLADO.COM"
+mcopy -i "$F" "$B/UNIDADES.COM" ::HISPADOS/UNIDADES.COM || fallo "mcopy UNIDADES.COM"
+mcopy -i "$F" "$B/EDIT.COM" ::HISPADOS/EDITAR.COM || fallo "mcopy EDITAR.COM"
+if [ -f sistema/ALIAS.INI ]; then
+  mcopy -i "$F" sistema/ALIAS.INI ::HISPADOS/ALIAS.INI || fallo "mcopy ALIAS.INI"
+fi
+A_MEDIAS=
 echo "mkpcmcia: $F"
 
 [ "$QUE" = disquete ] && exit 0
@@ -60,6 +67,7 @@ U=$T/usb.img
 cp "$B/hispa486-usb.img" "$U"
 tests/tools/sinmenu.sh "$U" || fallo "sinmenu.sh"
 rm -f "$CF"
+A_MEDIAS=$CF
 truncate -s ${CFMB}M "$CF"
 mon() { printf '%s\n' "$1" | socat - UNIX-CONNECT:$T/mon > /dev/null 2>&1; sleep "${2:-0.3}"; }
 tecla() { local k; for k in "$@"; do mon "sendkey $k" 0.3; done; }
@@ -104,9 +112,10 @@ else:
     sys.exit(1)
 open(p, 'wb').write('\r\n'.join(lineas).encode('cp437'))
 EOF
-mcopy -o -i "$P" $T/a.bat ::AUTOEXEC.BAT
-dos sistema/pcmcia/LEEME.TXT $T/l.txt
-mcopy -o -i "$P" $T/l.txt ::PCMCIA.LEE
+mcopy -o -i "$P" $T/a.bat ::AUTOEXEC.BAT || fallo "mcopy AUTOEXEC.BAT a la CF"
+dos sistema/pcmcia/LEEME.TXT $T/l.txt || fallo "LEEME.TXT a texto de DOS"
+mcopy -o -i "$P" $T/l.txt ::PCMCIA.LEE || fallo "mcopy PCMCIA.LEE a la CF"
+A_MEDIAS=
 rm -f "$B/hispa486-cf.zip"
 (cd "$B" && zip -q -9 hispa486-cf.zip hispa486-cf.img) || fallo "zip"
 echo "mkpcmcia: $CF ($CFMB MiB, partición en $OFF) y $B/hispa486-cf.zip ($(stat -c %s "$B/hispa486-cf.zip") octetos)"

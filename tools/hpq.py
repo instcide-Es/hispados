@@ -959,6 +959,12 @@ def haz_clave(ruta):
     ed25519, serialization = _ed()
     if os.path.exists(ruta):
         falla('%s ya existe: no se pisa una clave' % ruta)
+    # (auditoría 02/12/2026) nunca dentro del repositorio (si hpq.py está en
+    # uno): un «git add» la subiría; .gitignore tapa *.key y *.pem, no lo demás
+    repo = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    donde = os.path.realpath(os.path.dirname(os.path.abspath(ruta)))
+    if os.path.exists(os.path.join(repo, '.git')) and os.path.commonpath([repo, donde]) == repo:
+        falla('%s está dentro del repositorio (%s): la clave privada, fuera de él' % (ruta, repo))
     k = ed25519.Ed25519PrivateKey.generate()
     semilla = k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
     fd = os.open(ruta, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

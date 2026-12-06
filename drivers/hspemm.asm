@@ -504,6 +504,8 @@ umb_realloc:
         push di
         call umb_find
         jc .bad
+        test bx, bx                 ; (auditoría 02/12/2026) a 0 párrafos no:
+        jz .bad                     ; quedaba en uso, vacío, y su memoria libre
         cmp bx, [cs:si+2]
         je .ok
         ja .big
@@ -2204,6 +2206,9 @@ svc_vds:
         test word [ebp+P_EDX], 0xFFC1
         jnz .rsv
         V86PTR ebx, F_ES, P_EDI     ; EBX = la DDS
+        lea eax, [ebx+16]           ; (auditoría 02/12/2026) la DDS entera
+        cmp eax, V86_FIN            ; antes de FFFF:FFFF (ver V86CHK): se
+        ja .inval                   ; escribe en +0Ah y +0Ch
         mov ecx, [ebx]              ; ECX = tamaño
         movzx eax, word [ebx+8]
         shl eax, 4
@@ -3624,6 +3629,7 @@ sb_svc:
         movzx ebx, byte [ebp+P_EBX]
         and ebx, 7
         V86PTR edi, F_ES, P_EDI
+        V86CHK edi, SBD_MASK + 1    ; (auditoría 02/12/2026) el monitor escribe ahí
         test edi, edi
         mov [sb_dmaptr+ebx*4], edi
         jz .dok
@@ -3644,6 +3650,7 @@ sb_svc:
 ; haga en modo V86 y pase por aquí como la de los programas de modo real).
 sb_pmlist:
         V86PTR edi, F_ES, P_EDI
+        V86CHK edi, 13*4 + 2        ; (auditoría 02/12/2026) 13 pares y el FFFFh
         xor ecx, ecx
         cmp dword [sb_handler], 0
         je .end
@@ -4641,6 +4648,7 @@ f5b:
         shl eax, 4
         movzx edi, di
         add edi, eax
+        V86CHK edi, 16              ; (auditoría 02/12/2026; 5B01h ya lo mira)
         mov esi, curmap
         mov ecx, 4
         rep movsd
@@ -4651,6 +4659,10 @@ f5b:
         mov ah, 0x9C
         cmp byte [ebp+P_EBX], 0
         jne .r
+        ; (auditoría 02/12/2026) los 16 octetos, antes de FFFF:FFFF: si no,
+        ; A3h y el puntero como estaba (5B00h escribe ahí)
+        V86PTR esi, F_ES, P_EDI
+        V86CHK esi, 16
         mov eax, [ebp+F_ES]
         shl eax, 16
         mov ax, [ebp+P_EDI]
@@ -4658,7 +4670,6 @@ f5b:
         xor ah, ah
         test eax, eax
         jz .r
-        V86PTR esi, F_ES, P_EDI
         jmp set_map16
 ; 5Dh: funciones del sistema operativo (siempre permitidas)
 f5d:

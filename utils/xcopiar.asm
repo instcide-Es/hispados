@@ -20,7 +20,8 @@
 ;  Para ir deprisa se leen muchos archivos seguidos en un búfer grande (hasta
 ;  60 KB) y luego se escriben todos.
 ;  ERRORLEVEL: 0 bien, 1 no había archivos, 2 Ctrl+C, 4 error al empezar
-;  (sintaxis, memoria, unidad, copia cíclica), 5 error al escribir.
+;  (sintaxis, memoria, unidad, copia cíclica), 5 error al escribir (o, con
+;  /S, una carpeta que no se puede abrir: más honda de lo que deja el DOS).
 ; =============================================================================
         cpu 386
         bits 16
@@ -657,7 +658,15 @@ walk:
         mov cx, 0x01                ; normales y de solo lectura
         mov ah, 0x4E
         int 0x21
-        jc .subs
+        jnc .f
+        cmp byte [nivel], 0         ; (la de arriba ya se ha mirado antes)
+        je .subs
+        cmp ax, 3                   ; (auditoría 02/12/2026) la carpeta no se
+        jne .subs                   ; puede abrir (más honda de lo que deja el
+        mov di, [pend]              ; DOS): se dice y ERRORLEVEL 5 (antes se
+        mov byte [di], 0            ; saltaba callada, con lo de dentro)
+        call aviso_largo
+        jmp .r
 .f:
         test byte [bp+0x15], 0x1E   ; ni ocultos, ni de sistema, ni carpetas
         jnz .fn
@@ -693,7 +702,7 @@ walk:
         mov byte [di], 0
         mov [pend], di
         cmp di, spath + 114
-        jae .back
+        jae .largo
         mov di, [dend]
         lea si, [bp+0x1E]
         call strcpy
@@ -702,8 +711,15 @@ walk:
         mov byte [di], 0
         mov [dend], di
         cmp di, dpath + 110
-        jae .back
+        jae .largo
+        inc byte [nivel]
         call walk
+        dec byte [nivel]
+        jmp .back
+.largo:
+        ; (auditoría 02/12/2026) una carpeta tan honda que su ruta no cabe:
+        ; se dice y se sigue, con ERRORLEVEL 5 (antes se saltaba callada)
+        call aviso_largo
 .back:
         pop word [dend]
         pop word [pend]
@@ -720,6 +736,16 @@ walk:
 .r:
         add sp, 44
         pop bp
+        ret
+
+; ---- (auditoría 02/12/2026) la carpeta spath no se copia: decirlo ----
+aviso_largo:
+        mov si, msg_largo
+        call puts
+        mov si, spath
+        call puts
+        call crlf
+        mov byte [exitcode], 5
         ret
 
 ; ---- el archivo de la DTA [bp] ----
@@ -1297,6 +1323,7 @@ msg_nf      db "No se encontró el archivo - ", 0
 msg_self    db "No se puede copiar un archivo sobre sí mismo", 13, 10, 0
 msg_cyclic  db "No se puede ejecutar XCOPIAR de forma cíclica", 13, 10, 0
 msg_mderr   db "No se puede crear el directorio ", 0
+msg_largo   db "Ruta demasiado larga o no válida; no se copia ", 0
 msg_cant    db "No se puede crear el archivo ", 0
 msg_open    db "No se puede abrir el archivo ", 0
 msg_read    db "Error al leer el archivo ", 0
@@ -1323,6 +1350,7 @@ have_dst    resb 1
 filemode    resb 1
 dir_ok      resb 1
 exitcode    resb 1
+nivel       resb 1                  ; 0: la carpeta de arriba (ver walk)
             resb 1
 d_date      resw 1
 dn1         resw 1

@@ -5,3 +5,10 @@ tests/thirdparty/dl/
 *.rej
 __pycache__/
 *.pyc
+# claves privadas: nunca en el repositorio (auditoría 02/12/2026); los
+# certificados raíz de w32/tls/raices son públicos, y clave_prueba.key es
+# la de las pruebas, a propósito
+*.key
+*.pem
+!w32/tls/raices/*.pem
+!tests/firma/clave_prueba.key

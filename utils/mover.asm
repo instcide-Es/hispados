@@ -346,6 +346,8 @@ copy_file:
         int 0x21
         mov ah, 0x3E
         int 0x21
+        jc .both                    ; (auditoría 02/12/2026) sin cerrar bien el
+                                    ; destino, no se borra el origen
         mov bx, [hs]
         mov ah, 0x3E
         int 0x21

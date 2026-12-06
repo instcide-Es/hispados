@@ -1676,6 +1676,10 @@ def prueba_driver(sys_, com):
     g, c, es = vm.int2f(0xDD00)
     comprueba(g['ax'] & 0xFF == 0xFF and g['bx'] == 0x4850 and vm.rmem(es * 16 + g['di'], 4) == b'HPCM',
               'INT 2Fh AX=DD00h: AL=FFh, BX=4850h, ES:DI = la información («HPCM»)')
+    # (auditoría 02/12/2026) AL=03h o más no es de HSPPCM: al manejador de
+    # antes, con AX como estaba (antes hacía lo de AL=02h y ponía AX a 0 o 1)
+    g, c, es = vm.int2f(0xDD07)
+    comprueba(g['ax'] == 0xDD07, 'INT 2Fh AX=DD07h: no es suya, sigue al de antes (AX=%04X)' % g['ax'])
     vm.archivos = {}
     fin, out = vm.programa(com, seg=0x2000, args='')
     comprueba('Ranura 1: vacía' in out and 'Ranura 2: tarjeta de disco lista, OTRA CF, 64 MB, a 5 V' in out
@@ -1925,6 +1929,19 @@ def prueba_pcmboot(pcmboot, bootpcm, com):
     txt = vm.salida.decode('cp437')
     comprueba(m == 0xE1 and ('no tiene sector de arranque' in txt or 'partición FAT' in txt),
               'una tarjeta sin sector de arranque: lo dice y al disquete (con una tecla)')
+    # (auditoría 02/12/2026) una CF de 4 MB con 0 cabezas en la BPB: la
+    # geometría de omisión (255 x 63) no llega a un cilindro; AH=08h tiene que
+    # decir 1 (antes, 0 cilindros: decía 1024)
+    vm = nueva_vm('pd6722')
+    f4, tgt4 = imagen_mbr(4, mbr_codigo=bytes.fromhex('e6e0f4ebfd'))
+    i4 = carga_img(f4)
+    i4[63 * 512 + 0x1A:63 * 512 + 0x1C] = b'\0\0'
+    vm.pcic.meter(0, Tarjeta(vm, i4))
+    m = arranca(vm, flop)
+    g, c = vm.int13v(0x0800)
+    cil = (g['cx'] >> 8) | ((g['cx'] & 0xC0) << 2)
+    comprueba(m == 0xE0 and c == 0 and cil + 1 == 1 and g['dx'] >> 8 == 254 and g['cx'] & 0x3F == 63,
+              'una CF de 4 MB sin cabezas en la BPB: AH=08h, 255 x 63 y 1 cilindro (dice %d)' % (cil + 1))
 
 
 # -----------------------------------------------------------------------------

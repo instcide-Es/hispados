@@ -319,7 +319,10 @@ asegura:
 ; ---- INT 2Fh AH=DDh ----
 int2f:
         cmp ah, 0xDD
-        je .mio
+        jne .otro
+        cmp al, 2                   ; (auditoría 02/12/2026) solo 00h-02h; lo
+        jbe .mio                    ; demás, al de antes (antes, cualquier AL
+.otro:                              ; hacía lo de 02h)
         jmp far [cs:old2f]
 .mio:
         cmp al, 0

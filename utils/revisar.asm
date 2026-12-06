@@ -108,6 +108,15 @@ start:
         je .drv
         call parse_spec
 .drv:
+        ; (auditoría 02/12/2026) con /F, Ctrl+C no corta a medias (las
+        ; carpetas escritas y la FAT sin escribir): INT 23h, a un IRET; al
+        ; salir, el DOS pone la de antes (la del PSP)
+        cmp byte [opt_f], 0
+        je .nocc
+        mov dx, sin_ctrlc
+        mov ax, 0x2523
+        int 0x21
+.nocc:
         call check_drive
         mov ah, 0x0D                    ; que el núcleo escriba lo pendiente
         int 0x21
@@ -169,6 +178,9 @@ start:
         mov al, 255
 .ex:
         int 0x21
+
+sin_ctrlc:
+        iret
 
 usage:
         mov si, msg_usage

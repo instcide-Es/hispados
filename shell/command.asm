@@ -709,6 +709,7 @@ ctrlc_body:
         mov byte [echo_on], 1
         mov byte [call_flag], 0
         mov byte [in_for], 0
+        mov byte [for_dentro], 0
         jmp main_loop
 
 ; Lanza progpath con tail/fcb1/fcb2 por la parte residente (que guarda el
@@ -6336,13 +6337,32 @@ do_del:
         mov si, c_src
         mov di, c_pre
         call path_prefix
-        ; ¿todo el directorio?
+        ; ¿todo el directorio? (auditoría 02/12/2026) el último nombre, en
+        ; los 11 de FCB: si son todos '?' («*.*», «????????.???», «*.???»,
+        ; «?*.*»...), se pregunta, como MS-DOS 6.22 (antes, solo con «*.*»)
         mov si, c_src
+        mov bx, si                  ; BX = tras la última «\» o «:»
 .e:
         lodsb
         test al, al
-        jnz .e
-        cmp dword [si-4], '*.*'
+        jz .e2
+        cmp al, '\'
+        je .es
+        cmp al, ':'
+        jne .e
+.es:
+        mov bx, si
+        jmp .e
+.e2:
+        push si
+        mov si, bx
+        mov di, m_name
+        call to11
+        mov di, m_name
+        mov cx, 11
+        mov al, '?'
+        repe scasb
+        pop si
         je .all
         cmp word [si-2], '*'
         jne .go
@@ -6457,6 +6477,12 @@ do_ren:
 .l:
         cmp byte [dta+0x1E], '.'    ; «.» y «..» no se renombran (REN *.* ...)
         je .n
+        test byte [dta+0x15], 0x10  ; (auditoría 02/12/2026) ni, con comodines,
+        jz .nodir                   ; las carpetas («REN *.* *.OLD»); por su
+        mov si, c_src               ; nombre («REN CARPETA OTRA»), sí
+        call has_wild
+        jc .n
+.nodir:
         mov si, dta+0x1E
         mov di, m_name
         call to11
@@ -7834,6 +7860,7 @@ do_call:
         mov si, for_state
         mov cx, FOR_STLEN
         rep movsb
+        mov byte [for_dentro], 0    ; (el lote llamado puede tener su FOR)
 .loop:
         mov bx, sp
         mov al, [bx+FOR_STLEN+8]
@@ -8135,9 +8162,16 @@ parse_dec:
 
 ; FOR %v IN (conjunto) DO orden
 do_for:
+        ; (auditoría 02/12/2026) un FOR en el DO de otro FOR, no (pisaría
+        ; for_set y for_pos del de fuera), como MS-DOS 6.22; en un lote
+        ; llamado con CALL desde un FOR, sí (do_call guarda su estado)
+        cmp byte [for_dentro], 0
+        jne .nest
         cmp byte [si], '%'
         jne .syn
         mov al, [si+1]
+        test al, al                 ; (y «FOR %» al final de la línea)
+        jz .syn
         call upcase
         mov [for_var], al
         add si, 2
@@ -8157,6 +8191,8 @@ do_for:
         jz .syn
         cmp al, ')'
         je .cse
+        cmp di, for_set + BLINE     ; (auditoría 02/12/2026) con tope
+        jae .syn
         stosb
         jmp .cs
 .cse:
@@ -8169,6 +8205,8 @@ do_for:
         call skip_sp
         mov di, for_tmpl
 .ct:
+        cmp di, for_tmpl + BLINE    ; (auditoría 02/12/2026) con tope
+        jae .syn
         lodsb
         stosb
         test al, al
@@ -8238,6 +8276,9 @@ do_for:
 .syn:
         mov si, msg_syntax
         jmp puts
+.nest:
+        mov si, msg_fornest
+        jmp puts
 
 ; SI = elemento -> ejecutar la plantilla con %v sustituido
 for_run:
@@ -8279,9 +8320,13 @@ for_run:
 .e:
         stosb
         mov si, for_cmd
-        jmp execute_line
+        mov byte [for_dentro], 1    ; (ver do_for)
+        call execute_line
+        mov byte [for_dentro], 0
+        ret
 
 msg_echoon  db "ECHO está activado", 0
+msg_fornest db "FOR no se puede anidar", 13, 10, 0
 msg_echooff db "ECHO está desactivado", 0
 msg_syntax  db "Error de sintaxis", 13, 10, 0
 msg_envfull db "No queda espacio en el entorno", 13, 10, 0
@@ -8794,6 +8839,7 @@ FOR_STLEN   equ $ - for_state
 for_cmd     resb 258
 for_item    resb BLINE+2
 for_full    resb BLINE+16
+for_dentro  resb 1                  ; 1: en el DO de un FOR (ver do_for)
 rbuf        resb BLINE+2
 bline       resb BLINE+2
 eline       resb BLINE+2
