@@ -557,7 +557,8 @@ falla con el error documentado (nunca un «bien» de mentira).*
   registro antes de que empiece el juego. El hilo de `PROCESS_INFORMATION`
   es ahora uno de verdad (espera como el proceso; antes era un mutex).
   `TerminateProcess` de un hijo (la 11 con ECX = 2), `GetProcessId`.
-  `CreateProcess` deja la carpeta de trabajo del padre como estaba.
+  `CreateProcess` deja la carpeta de trabajo del padre como estaba y ya
+  no cambia las «/» de los argumentos por «\» (un `/HIJO` llegaba como `\HIJO`).
 - La memoria de un proceso: la propia, como `VirtualAlloc` y compañía
   (`VirtualAllocEx`, `VirtualProtectEx`, `VirtualQueryEx`,
   `ReadProcessMemory`, `WriteProcessMemory`: `ERROR_PARTIAL_COPY` si no hay
