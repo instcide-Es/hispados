@@ -12749,3 +12749,57 @@ lo mismo de `qemu-latido.sh` (sección 69): con el latido, 6 de 6 bien.
 
 Con GRUB 2.12 todas pasaban ya (no pone permisos): quien las hace fallar si
 se quita el arreglo es el GRUB 2.14 del PC de Albinyana.
+
+## 72. Hispa-64 0.16.3 (06/12/2026): Secure Boot con GRUB 2.14 y el arreglo de seguridad de [SB-1]
+
+La 0.16.3 (de pruebas; rama `hispa64-0.16.3`, sobre la 0.16.2 publicada,
+2c6a10de) junta la rama `h64-grub214-secboot` de Fable (490480f6 y
+3ae0fee9, hechos sobre la 0.16.1; aquí 4a8ee008 y 51369438). Lo que trae
+está en la sección 71:
+
+- `grubmods.py`: `relocator.mod` con la sección de las variables del
+  trampolín marcada también de escritura, para que el GRUB 2.14 de Ubuntu con
+  `EFI_MEMORY_ATTRIBUTE_PROTOCOL` no dé «#PF» en el «boot» de multiboot2.
+- `firma/efi.cfg`: el disco del arranque sale de `$cmdpath`, de `$fw_path` o
+  de `$root`; y **la guarda de [SB-1] ya no usa «exit»**.
+
+### El arreglo de seguridad
+
+La guarda de [SB-1] (lo instalado solo arranca el sistema del disco del que
+ha arrancado el firmware) **no paraba nada con ningún GRUB**: tras el aviso
+hacía `exit`, que no está en nuestro GRUB («can't find command `exit'»), y
+`efi.cfg` seguía y leía `firmado.cfg` del otro disco. Con una memoria USB
+con un FAT32 del mismo número de serie, se arrancaba lo de la memoria
+(firmado, pero quizá una copia vieja). Ahora `firmado.cfg` solo se lee
+dentro del `if`.
+
+### La prueba del caso negativo (nueva: `firma/pruebas13.sh`, 7 b)
+
+Dos NVMe con lo mismo instalado; en el del arranque (`bootindex=0`), el
+FAT del sistema (gpt3) con otro número de serie (`mlabel -N`): `search` solo
+lo encuentra en el otro disco.
+
+- Con el `efi.cfg` de la 0.16.3: «Hispa-64: el sistema no está en el disco
+  del arranque (hd0; sale hd1,gpt3): no se arranca.», y GRUB se queda en
+  «Enter username:», sin cargar ningún núcleo.
+- Con el `efi.cfg` de antes (el mismo texto, firmado con la misma clave):
+  el mismo aviso, «error: can't find command `exit'.» y **el núcleo
+  arranca** (y dice que el sistema «está en dos particiones»). Así se ve que
+  la prueba coge el fallo. (Con el `efi.cfg` de antes, también con GRUB
+  2.12 `$cmdpath` llegaba vacío a ese punto: «(; sale hd1,gpt3)».)
+
+Lo de la prueba se deja como estaba (el número de serie y el `efi.cfg`)
+antes de seguir con lo demás de la etapa 13.
+
+### Las pruebas
+
+| Dónde | GRUB | Resultado |
+|---|---|---|
+| E14, la batería entera | 2.12 | **345 bien, 3 mal**: los 3 del entorno de siempre (el Mirador y el Reproductor sin `ffmpeg`, `haz_fotos.py` en Hispa-64 y `hazntfs64.py` sin `ntfs-3g` de usuario). La 0.16.2: 343 y los mismos 3; las 2 de más, las de Fable (el CD y la imagen con el firmware secboot sin claves). Sin la 7 b (se copió antes) |
+| Servidor, etapa 13 sola | 2.12 | **10 bien, 0 mal** (con la 7 b) |
+| PC de Albinyana, etapa 13 sola, con el latido | 2.14 | **10 bien, 0 mal** (con la 7 b; Fable: 9 y 0) |
+| Servidor, el CD de la publicación por UEFI (q35, procesador «Intel») | 2.12 | hasta el escritorio, «versión 0.16.3» |
+
+Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como
+siempre (con `grubmods.py`: un octeto en la cabecera de `relocator.mod`,
+que GRUB 2.12 no mira).
