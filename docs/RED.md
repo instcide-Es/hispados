@@ -239,6 +239,15 @@ clave de `lib/clave_firma.inc`, dice si la firma es buena y si los paquetes
 cuadran. La clave privada es la de `tools/hpq.py clave` (64 cifras hex).
 `tools/firma_versiones.py sha ARCHIVO...` da el SHA-256 para publicarlo.
 
+**La fecha de la firma (0.9.36).** `firma` pone además, como primera línea,
+`firmado=<segundos desde 1970>` (fuera de las secciones: un ACTUALIZAR de
+antes la salta). El ACTUALIZAR de la 0.9.36 la compara con el reloj del
+equipo: con más de 7 días avisa, y con más de 21 (o sin ella) **no usa la
+lista**, para que nadie pueda servir una lista vieja firmada (la de una
+versión con fallos). Por eso el servidor tiene que **volver a firmarla cada
+semana**, aunque no haya versión nueva: en el VPS lo hace
+`refirma-versiones.sh` desde un cron semanal de root.
+
 **Las pruebas** usan otra clave, la de `tests/firma/clave_prueba.key` (está a
 la vista: solo vale para las pruebas). La lleva `build/ACTPRUEB.COM` (`make
 build/ACTPRUEB.COM`, el mismo programa con `-DCLAVE_PRUEBA`), que las pruebas
