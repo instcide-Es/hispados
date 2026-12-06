@@ -8,7 +8,7 @@
  *
  * CREATE_SUSPENDED: el núcleo lanza un programa y ya corre. Para que el
  * nuevo no empiece hasta ResumeThread, el padre deja una «ficha» (un archivo
- * W32ESPxxxxxxxx.TMP en la carpeta del usuario, la de WIN32.LOG) y se la
+ * xxxxxxxx.ESP en la carpeta del usuario, la de WIN32.LOG) y se la
  * dice al hijo delante de sus argumentos («{HISPA-ESPERA:xxxxxxxx} »); el
  * WIN32.BIN del hijo la quita de su línea de órdenes y, antes de cargar el
  * .EXE y sus DLL, espera mientras la ficha esté. ResumeThread la borra.
@@ -42,7 +42,7 @@ BOOL WINAPI CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL 
  * ------------------------------------------------------------------------- */
 void proceso_ruta_ficha(u32 f, char *d, u32 cabe)
 {
-	fmt(d, cabe, "%sW32ESP%08X.TMP", carpeta_usuario[0] ? carpeta_usuario : carpeta_w32, f);
+	fmt(d, cabe, "%s%08X.ESP", carpeta_usuario[0] ? carpeta_usuario : carpeta_w32, f);   /* (un nombre 8.3) */
 }
 /* una ficha nueva (el archivo hecho), o 0 */
 u32 proceso_ficha_nueva(void)

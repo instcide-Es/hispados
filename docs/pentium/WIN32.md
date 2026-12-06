@@ -550,7 +550,7 @@ falla con el error documentado (nunca un «bien» de mentira).*
 
 - `CreateProcessW`, y **`CREATE_SUSPENDED`** de verdad (también en la A): el
   núcleo lanza un programa y ya corre, así que el padre deja una «ficha»
-  (`W32ESPxxxxxxxx.TMP` en la carpeta del usuario, la de `WIN32.LOG`) y se la
+  (`xxxxxxxx.ESP` en la carpeta del usuario, la de `WIN32.LOG`) y se la
   dice al hijo delante de sus argumentos; el `WIN32.BIN` del hijo la quita y,
   antes de cargar el `.EXE` y sus DLL, espera mientras esté. `ResumeThread`
   del hilo que da `CreateProcess` la borra. Así el cargador puede poner el

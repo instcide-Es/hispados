@@ -12,7 +12,7 @@ int main(void)
 	WSADATA wd;
 	u8 a[16];
 	char t[64];
-	int r;
+	int r, n;
 	ADDRINFOA h, *res = 0;
 	WSAStartup(0x202, &wd);
 	/* ---- inet_pton e inet_ntop ---- */
@@ -20,7 +20,8 @@ int main(void)
 	printf("inet_pton: %d %u.%u.%u.%u", r, a[0], a[1], a[2], a[3]);
 	printf(" | %d %d", inet_pton(2, "192.168.1", a), inet_pton(2, "1.2.3.256", a));
 	r = inet_pton(99, "1.2.3.4", a);
-	printf(" | %d %d\n", r, WSAGetLastError());
+	n = WSAGetLastError();
+	printf(" | %d %d\n", r, n);
 	r = inet_pton(23, "2001:db8::ff00:42:8329", a);
 	printf("inet_pton6: %d %02x%02x %02x %02x%02x", r, a[0], a[1], a[7], a[14], a[15]);
 	printf(" [%s]", inet_ntop(23, a, t, sizeof t));
@@ -30,7 +31,9 @@ int main(void)
 	printf(" [%s]", inet_ntop(23, a, t, sizeof t));
 	printf(" %d %d\n", inet_pton(23, "1::2::3", a), inet_pton(23, "12345::", a));
 	inet_pton(2, "10.0.2.15", a);
-	printf("inet_ntop: [%s] %s %d", inet_ntop(2, a, t, sizeof t), inet_ntop(2, a, t, 4) ? "MAL" : "no_cabe", WSAGetLastError());
+	printf("inet_ntop: [%s]", inet_ntop(2, a, t, sizeof t));
+	r = inet_ntop(2, a, t, 4) != 0;
+	printf(" %s %d", r ? "MAL" : "no_cabe", WSAGetLastError());
 	r = InetPtonW(2, W("172.16.0.1"), a);
 	printf(" | inetptonw: %d %u.%u.%u.%u\n", r, a[0], a[1], a[2], a[3]);
 	/* ---- getaddrinfo ---- */

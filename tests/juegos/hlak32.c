@@ -265,7 +265,8 @@ int main(int argc, char **argv)
 		int cuantos = 0, k32 = 0, crt = 0;
 		char primero[64] = "";
 		printf("processid: %s", GetProcessId(GetCurrentProcess()) == GetCurrentProcessId() ? "igual" : "MAL");
-		printf(" | %u %u\n", GetProcessId((HANDLE)0x5555), GetLastError());
+		n = (int)GetProcessId((HANDLE)0x5555);
+		printf(" | %u %u\n", (u32)n, GetLastError());
 		s = CreateToolhelp32Snapshot(8, 0);
 		me.tam = sizeof me;
 		for (r = Module32FirstW(s, &me); r; r = Module32NextW(s, &me)) {
@@ -322,7 +323,10 @@ int main(int argc, char **argv)
 		remove("C:\\JUEGOS\\HLAHIJO.TXT");
 		memset(&si, 0, sizeof si);
 		si.cb = sizeof si;
+		memset(&pi, 0, sizeof pi);
 		r = CreateProcessW(0, l, 0, 0, FALSE, 4, 0, 0, &si, &pi);
+		if (!r)
+			printf("createprocessw_error: %u\n", GetLastError());
 		Sleep(1500);
 		printf("createprocessw: %d %s", r, GetFileAttributesA("C:\\JUEGOS\\HLAHIJO.TXT") == 0xFFFFFFFF ? "espera" : "MAL_YA_HA_CORRIDO");
 		r = ReadProcessMemory(pi.proc, (void *)0x400000, l, 2, 0);

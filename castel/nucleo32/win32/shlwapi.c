@@ -428,6 +428,24 @@ PATH_A_ES(PathIsUNC)
 PATH_A_ES(PathFileExists)
 PATH_A_ES(PathIsDirectory)
 PATH_A_ES(PathIsURL)
+/* (las de arriba, hechas con las macros: que hazexp.py las vea) */
+/* EXPORTA PathRemoveFileSpecA=PathRemoveFileSpecA */
+/* EXPORTA PathStripPathA=PathStripPathA */
+/* EXPORTA PathRemoveExtensionA=PathRemoveExtensionA */
+/* EXPORTA PathRemoveBlanksA=PathRemoveBlanksA */
+/* EXPORTA PathUnquoteSpacesA=PathUnquoteSpacesA */
+/* EXPORTA PathQuoteSpacesA=PathQuoteSpacesA */
+/* EXPORTA PathStripToRootA=PathStripToRootA */
+/* EXPORTA PathFindFileNameA=PathFindFileNameA */
+/* EXPORTA PathFindExtensionA=PathFindExtensionA */
+/* EXPORTA PathGetArgsA=PathGetArgsA */
+/* EXPORTA PathFindNextComponentA=PathFindNextComponentA */
+/* EXPORTA PathIsRootA=PathIsRootA */
+/* EXPORTA PathIsRelativeA=PathIsRelativeA */
+/* EXPORTA PathIsUNCA=PathIsUNCA */
+/* EXPORTA PathFileExistsA=PathFileExistsA */
+/* EXPORTA PathIsDirectoryA=PathIsDirectoryA */
+/* EXPORTA PathIsURLA=PathIsURLA */
 API(char *) PathAddBackslashA(char *p)
 {
 	W t[MAX_PATH];

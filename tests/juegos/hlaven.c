@@ -91,7 +91,7 @@ int main(void)
 	rd.fl = 0;
 	rd.dest = w;
 	r = RegisterRawInputDevices(&rd, 1, sizeof rd);
-	DI("rawinput_registro: %d %d %u\n", r, RegisterRawInputDevices(&rd, 1, 7), GetLastError());
+	{ int r2 = RegisterRawInputDevices(&rd, 1, 7); DI("rawinput_registro: %d %d %u\n", r, r2, GetLastError()); }
 	t = GetTickCount();
 	while (GetTickCount() - t < 14000 && suma_x < 400)
 		bombea(100);
@@ -102,10 +102,13 @@ int main(void)
 		r = (int)GetRawInputData(ultimo_crudo, 0x10000005, 0, &n, 16);
 		DI("rawinput_datos: %d %u", r, n);
 		n = sizeof d;
-		DI(" | %d %u", (int)GetRawInputData(ultimo_crudo, 0x10000003, d, &n, 12), GetLastError());
-		DI(" | %d %u", (int)GetRawInputData((HANDLE)0x12345, 0x10000003, d, &n, 16), GetLastError());
+		r = (int)GetRawInputData(ultimo_crudo, 0x10000003, d, &n, 12);
+		DI(" | %d %u", r, GetLastError());
+		r = (int)GetRawInputData((HANDLE)0x12345, 0x10000003, d, &n, 16);
+		DI(" | %d %u", r, GetLastError());
 		n = 8;
-		DI(" | %d %u\n", (int)GetRawInputData(ultimo_crudo, 0x10000003, d, &n, 16), GetLastError());
+		r = (int)GetRawInputData(ultimo_crudo, 0x10000003, d, &n, 16);
+		DI(" | %d %u\n", r, GetLastError());
 	}
 	rd.fl = 1;                                   /* RIDEV_REMOVE */
 	rd.dest = 0;
