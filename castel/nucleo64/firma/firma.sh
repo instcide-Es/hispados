@@ -65,8 +65,12 @@ CFG
     # (solo lo mira el shim; sin shim, el firmware no lo usa)
     v=$(dpkg-query -W -f '${Version}' grub-efi-amd64-bin 2> /dev/null || echo 2.12)
     printf 'sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\ngrub,5,Free Software Foundation,grub,2.12,https://www.gnu.org/software/grub/\ngrub.ubuntu,2,Ubuntu,grub2,%s,https://www.ubuntu.com/\ngrub.hispa64,1,Hispa-64,grub2,%s,https://hispados.es/\n' "$v" "$v" > "$W/sbat.csv"
+    # [h64-grub214] con relocator.mod arreglado (grubmods.py, sección 70: con
+    # el GRUB 2.14 de Ubuntu y el OVMF de Secure Boot, «boot» daba «#PF»)
+    GMODS=()
+    python3 -I "$AQUI/../grubmods.py" "$W/grubmods" > /dev/null 2>&1 && GMODS=(-d "$W/grubmods")
     # shellcheck disable=SC2068
-    grub-mkimage -O x86_64-efi -o "$W/grub.efi" -p "$P" --disable-shim-lock --pubkey "$K/grub.pub" \
+    grub-mkimage "${GMODS[@]}" -O x86_64-efi -o "$W/grub.efi" -p "$P" --disable-shim-lock --pubkey "$K/grub.pub" \
       -c "$W/dentro.cfg" --sbat "$W/sbat.csv" $@ pgp gcry_sha256 gcry_rsa regexp loadenv
     sbsign --key "$K/db.key" --cert "$K/db.crt" --output "$O" "$W/grub.efi" 2> /dev/null > /dev/null
     rm -rf "$W"

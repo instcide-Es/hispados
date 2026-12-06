@@ -1561,6 +1561,22 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
     if [ $c = 85 ] && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$(serie "$T/cd-uefi.txt")" && e4_bien "$T/cd-uefi.txt" 4; then
       ok "el CD por UEFI (OVMF, q35, 4 procesadores): «$(serie "$T/cd-uefi.txt" | grep '^Cargador')», los programas y «todo en orden»"
     else ko "el CD por UEFI no arranca bien (código $c): $(serie "$T/cd-uefi.txt" | grep -E '^Cargador|parado' | paste -sd ' ') $(e4_dice "$T/cd-uefi.txt")"; fi
+    # [h64-grub214] y con el firmware de Secure Boot sin claves (apagado), que
+    # protege la memoria (EFI_MEMORY_ATTRIBUTE_PROTOCOL): el GRUB 2.14 de
+    # Ubuntu deja el código de sus módulos de solo leer, y relocator.mod
+    # escribe en el suyo al hacer «boot»: «X64 Exception Type 0E» antes de
+    # entrar en el núcleo (sección 70). El GRUB de UEFI del CD carga los
+    # módulos del disco: va el relocator.mod arreglado (grubmods.py). (La
+    # imagen de disco con este firmware, en la etapa 13)
+    OVMF_SB=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd
+    if [ -f $OVMF_SB ]; then
+      rm -f "$T/cd-sb.txt"; cp $OVMF_V "$T/vars3.fd"
+      timeout 300 qemu-system-x86_64 -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -drive if=pflash,format=raw,readonly=on,file=$OVMF_SB -drive if=pflash,format=raw,file="$T/vars3.fd" \
+        -cdrom "$T/cd/hispa64-cd.iso" -m 256 -smp 2 -display none -serial file:"$T/cd-sb.txt" -monitor none $DBG -no-reboot -nic none > /dev/null 2>&1; c=$?
+      if [ $c = 85 ] && ! grep -q "X64 Exception" <<< "$(serie "$T/cd-sb.txt")" && grep -q "^Cargador: GRUB .*, multiboot2, con UEFI de 64 bits (por su entrada de 64 bits: los servicios de arranque los cierra el núcleo)$" <<< "$(serie "$T/cd-sb.txt")" && e4_bien "$T/cd-sb.txt" 2; then
+        ok "[h64-grub214] el CD por UEFI con el firmware de Secure Boot sin claves (OVMF secboot: la memoria, protegida): el «boot» de GRUB entra en el núcleo sin «X64 Exception» (relocator.mod, el arreglado), los programas y «todo en orden»"
+      else ko "[h64-grub214] el CD con el firmware de Secure Boot sin claves no arranca bien (código $c): $(serie "$T/cd-sb.txt" | grep -a -E 'X64 Exception|^RIP|^Cargador|parado' | cut -c1-90 | paste -sd '|') $(e4_dice "$T/cd-sb.txt")"; fi
+    else echo "  (sin $OVMF_SB: no se prueba el CD con el firmware de Secure Boot)"; fi
   else ko "no se hace el CD: $(tail -2 "$T/cd.txt" | paste -sd ' ')"; fi
   # la pantalla: sin «apagar» se queda parado con todo escrito; un pantallazo
   "$AQUI/imagen.sh" "$T/uefi-p" prueba "sinmusl latido" > "$T/img2.txt" 2>&1   # ([0.13.3] con el latido: sus filas, abajo)

@@ -12578,3 +12578,100 @@ Sobre `C_efi_tab`, `qemu-latido.sh` y la decisión de publicarla:
 - **La imagen del PC (GRUB 2.14) con el núcleo de la 0.16.1**, en el
   servidor: «todo en orden» con páginas de 2 MB y de 1 GB; con el de la
   0.16, «X64 Exception 0E» (la tabla de arriba).
+
+## 70. El «#PF» del «boot» de GRUB 2.14 con el firmware de Secure Boot (06/12/2026, rama `h64-grub214-secboot`)
+
+### Lo que pasaba
+
+Con la imagen hecha en el PC de Albinyana (GRUB 2.14-2ubuntu2.1) y el OVMF
+de Secure Boot (`OVMF_CODE_4M.secboot.fd`, OVMF 2025.11), al hacer «boot»
+del núcleo por multiboot2:
+
+```
+!!!! X64 Exception Type - 0E(#PF - Page-Fault)  CPU Apic ID - 00000000 !!!!
+ExceptionData - 0000000000000003  I:0 R:0 U:0 W:1 P:1 PK:0 SS:0 SGX:0
+RIP  - 0000000017E21318 ...   CR2 - 0000000017E1E8EA, CR3 - 000000001BC01000
+```
+
+Una escritura en una página presente de solo leer. Igual con Secure Boot
+encendido (la etapa 13: dos pruebas mal) que con ese mismo firmware sin
+claves; con el OVMF de siempre (`OVMF_CODE_4M.fd`) y con GRUB 2.12, no.
+
+### La causa (comprobada en el PC)
+
+No es del núcleo: **el fallo salta dentro de GRUB, antes de que el núcleo
+ejecute nada** (CR3 es todavía el del firmware, no el de `C_efi_tab`).
+
+- El GRUB 2.14 de Ubuntu lleva los parches «nx» de Canonical: carga cada
+  sección de un módulo en páginas aparte y, si el firmware tiene
+  `EFI_MEMORY_ATTRIBUTE_PROTOCOL`, les pone permisos: el código (`.text`), de
+  solo leer y ejecutar. En el volcado de `info mem` de QEMU en el momento del
+  fallo se ve la memoria de GRUB a trozos alternos `-r-` y `-rw`; la página
+  de CR2 (0x17E1E000-0x17E23000), `-r-`.
+- El OVMF «secboot» da ese protocolo, con o sin Secure Boot; con el OVMF de
+  siempre GRUB no llega a poner permisos (arranca). Por eso depende del
+  firmware y no de las claves.
+- En CR2 está el trampolín de `relocator.mod`: en 0x17E1E8D7,
+  `48 83 E4 F0 48 B8 ...` (`and rsp,-16; movabs rax,...`), que es
+  `grub_relocator64_efi_start` (0x8D7 dentro del `.text` del módulo); CR2 =
+  0x8EA = `grub_relocator64_rax`, el inmediato de un `movabs`. GRUB guarda en
+  el `.text` de `relocator.mod` las variables del trampolín con el que
+  «boot» salta a un núcleo de multiboot o multiboot2
+  (`grub_relocator64_rax`, `_rbx`, `_rcx`, `_rdx`, `_rip`, `_rsi`; y las de
+  32 bits), y las rellena **en el sitio** antes de copiar el trampolín
+  (`grub_relocator64_efi_boot`). La primera, `rax`: «#PF». RIP (0x17E21318)
+  es 0x3318 del `.text` del módulo: `grub_relocator64_efi_boot`+0x7A, un
+  `movabs %rax, grub_relocator64_rax` (visto con `objdump -dr`). No cambia
+  aunque cambie la dirección de la imagen de GRUB porque es la de sus
+  módulos, que van en otra reserva.
+- Tres pruebas con la misma imagen y el mismo núcleo, en el firmware secboot
+  sin claves: tal cual, «#PF»; con
+  `-fw_cfg name=opt/org.tianocore/UninstallMemAttrProtocol,string=y` (el
+  firmware sin el protocolo), arranca; con el `.text` de `relocator.mod`
+  marcado de escritura, arranca.
+
+Es un fallo de GRUB (de los parches «nx»: nadie arranca Linux por multiboot),
+y le pasará igual a cualquier núcleo de multiboot2, **también en un equipo
+de verdad** cuyo firmware tenga el protocolo (esto, deducido: no se ha
+probado en ninguno), con Secure Boot o sin él, si la imagen se hizo con GRUB 2.14. Las imágenes
+publicadas se hacen en el servidor con GRUB 2.12, que no pone permisos: por
+eso no se había visto.
+
+### El arreglo: `grubmods.py`
+
+No se puede arreglar en el núcleo (no llega a ejecutarse); se arregla en
+**cómo hacemos el GRUB**. `nucleo64/grubmods.py CARPETA` hace una carpeta de
+módulos de x86_64-efi (enlaces a los de `/usr/lib/grub/x86_64-efi`) con una
+copia de `relocator.mod` en la que la sección que tiene esas variables (la
+de código en la que haya un símbolo `OBJECT` `grub_relocator*`) lleva además
+la marca de escritura (`SHF_WRITE`): un octeto de la cabecera de secciones,
+ni uno del código. GRUB 2.14 deja entonces esas páginas de leer, escribir y
+ejecutar, como estaba toda la memoria en GRUB 2.12; GRUB 2.12 ni mira la
+marca. Si un GRUB posterior trae las variables en una sección de datos, no
+toca nada. La usan, con `grub-mkimage -d`:
+
+- `imagen.sh` (el `BOOTX64.EFI` del disco) y `firma/firma.sh grub` (el
+  firmado de la etapa 13);
+- `programas/instalar/hazins.sh` (el `GRUBX64.EFI` que INSTALAR pone en el
+  disco);
+- el CD: el GRUB de UEFI de `grub-mkrescue` carga los módulos de
+  `/boot/grub/x86_64-efi` del propio CD; `imagen.sh` pone ahí el
+  `relocator.mod` arreglado (lo de su carpeta va encima de lo de
+  `grub-mkrescue`).
+
+Si no encuentra los módulos (otra distribución), todo sigue como antes, con
+los del sistema. El arranque por la BIOS (i386-pc) no cambia: sin UEFI no
+hay permisos.
+
+### Las pruebas
+
+- `firma/pruebas13.sh`, 6 b: con el firmware secboot **sin claves**, la
+  imagen arranca hasta el intérprete sin «X64 Exception»; y `grubmods.py`
+  deja `relocator.mod` bien, cambiando como mucho un octeto. Las dos de la
+  etapa 13 que fallaban con GRUB 2.14 (la imagen firmada y lo instalado, con
+  Secure Boot) pasan.
+- `pruebas.sh`, tras el CD por UEFI: el CD con el firmware secboot sin
+  claves.
+
+Con GRUB 2.12 todas pasaban ya (no pone permisos): quien las hace fallar si
+se quita el arreglo es el GRUB 2.14 del PC de Albinyana.
