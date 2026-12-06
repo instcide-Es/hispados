@@ -8,7 +8,7 @@ Hispa-Servidor es la edición servidor de Hispa-64. El plan entero (con el
 para hacer de servidor de verdad, antes de poner encima nginx, PHP o MariaDB
 (eso es la fase 1).
 
-Rama `hispa64-servidor`, sobre Hispa-64 0.16.2 (`hispa64` = 2c6a10de).
+Rama `hispa64-servidor`, sobre Hispa-64 0.16.3 (`hispa64` = 1ce77dea; empezada sobre la 0.16.2, 2c6a10de).
 
 ## 1. Cómo se arranca
 
@@ -283,4 +283,4 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
-Ver la sección 71 de HISPA-64.md (el estado de cada cosa, con fechas).
+Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).

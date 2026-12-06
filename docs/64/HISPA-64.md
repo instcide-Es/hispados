@@ -12803,11 +12803,11 @@ antes de seguir con lo demás de la etapa 13.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como
 siempre (con `grubmods.py`: un octeto en la cabecera de `relocator.mod`,
 que GRUB 2.12 no mira).
-## 71. Hispa-Servidor, fase 0 (06/12/2026, rama `hispa64-servidor`): el núcleo, listo para hacer de servidor
+## 73. Hispa-Servidor, fase 0 (06/12/2026, rama `hispa64-servidor`): el núcleo, listo para hacer de servidor
 
 Lo entero (el diseño, las órdenes, el formato de los servicios) está en
 **`docs/64/SERVIDOR.md`**. Aquí, lo que cambia en Hispa-64 y cómo se ha
-probado. Sobre la 0.16.2 (`hispa64` = 2c6a10de).
+probado. Empezada sobre la 0.16.2 (2c6a10de) y rebasada sobre la 0.16.3 (`hispa64` = 1ce77dea).
 
 ### Qué hay
 
@@ -12939,7 +12939,7 @@ KB; SSHD, 4 y 388 KB; HORAD, 4 y 116 → 120 KB. La hora, de −400 a +8 ms de
 la del anfitrión (con HORAD). Al apagar, el gestor acaba con 0 y la casa se
 cierra bien.
 
-**La batería entera** (en el PC, con la 0.16.2 y esto): **371 bien y 6
+**La batería entera** (en el PC, antes de rebasar: la 0.16.2 y esto): **371 bien y 6
 mal** (con las 33 del servidor, todas bien). Los 6: (1) INSTALAR en la etapa 12: con SERVICIO, HORAD y MSERV, la imagen de la
 batería pasaba de 128 módulos (129) y el último, `libstdc++.so.6`, se
 quedaba fuera de la unidad: **MAX_MÓDULOS, de 128 a 200** (ec1c956b; 256 no
@@ -12947,7 +12947,7 @@ cabe en un segmento con líneas de 256 octetos); (2) MRELOJ, una vez (una sola a
 sin KVM y con 1 procesador en el PC cargado («MONOTONIC_COARSE» 20 ms entre el
 vDSO y la llamada: lo intermitente de antes, sección 27; no toca nada de
 esto); y (3) las dos de Secure Boot con el GRUB 2.14 del PC (las de siempre
-en el PC, sección 70).
+en el PC, sección 70; con la 0.16.3, arreglado: sección 72).
 
 ### Lo que queda de la fase 0
 
