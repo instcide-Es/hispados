@@ -512,11 +512,15 @@ if [[ " $PARTES " == *" pila "* ]]; then
   # (el ACME de pruebas de Let's Encrypt) en el anfitrión, con un DNS de la
   # prueba que dice 127.0.0.1 para todo (pebble valida por el reenvío de QEMU)
   HAYACME=0; PEB=$R/build/descargas/pebble-linux-amd64.tar.gz
-  if [ -f "$BP/acme/prog/BUSYBOX" ] && [ -f "$BP/acme/prog/acme.sh" ] && [ -f "$T/prog/CURL" ] && [ -f "$PEB" ]; then
+  # (el CURL de Hispa-64, con BearSSL, no comprueba un certificado por su IP:
+  # pebble se llama 10.0.2.2.sslip.io, que el DNS público da como 10.0.2.2;
+  # sin eso en el anfitrión, la prueba de acme.sh se salta)
+  if ! getent hosts 10.0.2.2.sslip.io | grep -q '^10\.0\.2\.2 '; then echo "  (sin el DNS de sslip.io: la prueba de acme.sh se salta)"
+  elif [ -f "$BP/acme/prog/BUSYBOX" ] && [ -f "$BP/acme/prog/acme.sh" ] && [ -f "$T/prog/CURL" ] && [ -f "$PEB" ]; then
     HAYACME=1
-    mkdir -p "$Q/peb"; tar -xzf "$PEB" -C "$Q/peb" --strip-components=3
+    mkdir -p "$Q/peb"; tar -xzf "$PEB" -C "$Q/peb" --strip-components=3; chmod +x "$Q/peb/pebble"
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$Q/peb/k.pem" -out "$Q/peb/c.pem" -days 2 \
-      -subj /CN=pebble -addext "subjectAltName=IP:10.0.2.2,IP:127.0.0.1" 2> /dev/null
+      -subj /CN=pebble -addext "subjectAltName=DNS:10.0.2.2.sslip.io,IP:10.0.2.2,IP:127.0.0.1" 2> /dev/null
     mkdir -p "$C/.servicios/acme" "$C/.servicios/nginx/webs/prueba2.hispa/publico" "$C/.servicios/nginx/webs/prueba2.hispa/certificado"
     cp "$Q/peb/c.pem" "$C/.servicios/acme/pebble-ca.pem"
     printf '<p>prueba2 con Let'"'"'s Encrypt (pebble)\n' > "$C/.servicios/nginx/webs/prueba2.hispa/publico/index.html"
@@ -577,9 +581,9 @@ if [[ " $PARTES " == *" pila "* ]]; then
   echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_2 -cipher ECDHE-ECDSA-AES128-SHA256 > "$Q/s12cbc.txt" 2>&1
   echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' > "$Q/s11.txt" 2>&1
   c12=$(grep -o "Cipher is [A-Z0-9-]*" "$Q/s12.txt" | head -1)
-  if grep -qE "Negotiated TLS1.3 group: X25519$|Server Temp Key: X25519" "$Q/s13b.txt" && ! grep -q "MLKEM" "$Q/s13b.txt" && grep -qE "Cipher is ECDHE-ECDSA-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)" "$Q/s12.txt" \
+  if grep -qE "Negotiated TLS1.3 group: X25519$|(Server|Peer) Temp Key: X25519" "$Q/s13b.txt" && ! grep -q "MLKEM" "$Q/s13b.txt" && grep -qE "Cipher is ECDHE-ECDSA-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)" "$Q/s12.txt" \
      && ! grep -q "Cipher is ECDHE-ECDSA-AES128-SHA256" "$Q/s12cbc.txt" && grep -qE "alert (protocol version|handshake failure)|no protocols available|wrong version" "$Q/s11.txt" \
-     && ! grep -q "Protocol: TLSv1.1$" "$Q/s11.txt"; then
+     && grep -q "Cipher is (NONE)" "$Q/s11.txt"; then
     ok "[pila] TLS: un cliente sin ML-KEM, X25519; TLS 1.2 con AEAD («$c12»); un cifrado CBC, rechazado; TLS 1.1, rechazado ($(grep -oE "alert [a-z ]*" "$Q/s11.txt" | head -1))"
   else ko "[pila] TLS 1.2/1.1: $(grep -h -E 'group|Cipher is|alert|Protocol' "$Q/s13b.txt" "$Q/s12.txt" "$Q/s12cbc.txt" "$Q/s11.txt" | head -8 | paste -sd '|')"; fi
   # HTTP/2
@@ -610,7 +614,7 @@ print('mal', mal)
 print('bien', ok)
 PY
   if grep -q "^bien 150$" "$Q/muchas.txt"; then ok "[pila] 150 conexiones abiertas a la vez, y luego cada una su petición: las 150 contestadas"
-  else ko "[pila] 150 a la vez: $(tail -3 "$Q/muchas.txt" | paste -sd ' ' | cut -c1-300)"; fi
+  else ko "[pila] 150 a la vez: $(tail -3 "$Q/muchas.txt" | paste -sd ' ' | cut -c1-300) | $(sh_ "SEGURIDAD cortafuegos" | grep -E '^(galletas|tirad)' | paste -sd ' ')"; fi
   # PHP por PHP-FPM
   if [ $HAYPHP = 1 ]; then
     if esperas "«php-fpm» arranca" 5 && sh_ SERVICIO | grep -q "^php-fpm  *en marcha"; then
@@ -650,7 +654,8 @@ while True:
       ok "[pila] el servicio «acme» (BUSYBOX sh /acme-renueva.sh, usuario web) en marcha: acme.sh --cron cada día"
     else ko "[pila] el servicio acme: $(serie "$Q/serie.txt" | grep -E 'acme' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
     AH="--home /casa/.servicios/acme --config-home /casa/.servicios/acme"
-    sh_ "BUSYBOX sh /acme.sh $AH --issue -d prueba2.hispa -w /casa/.servicios/nginx/webs/prueba2.hispa/publico --server https://10.0.2.2:$PA/dir --ca-bundle /casa/.servicios/acme/pebble-ca.pem --keylength ec-256 --useragent hispa-prueba" > "$Q/acme1.txt" 2>&1; c1=$?
+    sh_ 'BUSYBOX sh -c "type curl openssl; touch /casa/.servicios/acme/prueba-touch && echo touch-bien; echo PATH=$PATH"' > "$Q/acme0.txt" 2>&1
+    timeout 300 ssh $SO -i "$Q/k" root@127.0.0.1 "BUSYBOX sh /acme.sh $AH --issue -d prueba2.hispa -w /casa/.servicios/nginx/webs/prueba2.hispa/publico --server https://10.0.2.2.sslip.io:$PA/dir --ca-bundle /casa/.servicios/acme/pebble-ca.pem --keylength ec-256 --useragent hispa-prueba --debug" > "$Q/acme1.txt" 2>&1; c1=$?
     sh_ "BUSYBOX sh /acme.sh $AH --install-cert -d prueba2.hispa --ecc --key-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/clave.pem --fullchain-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/fullchain.pem" > "$Q/acme2.txt" 2>&1; c2=$?
     timeout 10 curl -sk "https://127.0.0.1:$PM/roots/0" > "$Q/peb/raiz.pem"
     timeout 10 curl -sk "https://127.0.0.1:$PM/intermediates/0" > "$Q/peb/inter.pem"
@@ -660,7 +665,7 @@ while True:
     if [ $c1 = 0 ] && [ $c2 = 0 ] && grep -q "Verify return code: 0" "$Q/s-acme.txt" && grep -q "prueba2 con Let's Encrypt" <<< "$h" \
        && grep -q "Negotiated TLS1.3 group: X25519MLKEM768" "$Q/s-acme.txt"; then
       ok "[pila] acme.sh (con BUSYBOX, OPENSSL y CURL de Hispa-64) contra pebble $(basename "$PEB" | cut -d- -f1): pide el certificado de prueba2.hispa (ECDSA P-256, HTTP-01 servido por nginx), lo instala en webs/prueba2.hispa/certificado y nginx lo sirve sin reiniciar (la cadena de pebble, comprobada; X25519MLKEM768)"
-    else ko "[pila] acme.sh: $c1 $c2 | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
+    else ko "[pila] acme.sh: $c1 $c2 | $(paste -sd '|' "$Q/acme0.txt" | cut -c1-200) | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
   fi
   # SERVICIO: reinicia, para y arranca; los registros
   n0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
