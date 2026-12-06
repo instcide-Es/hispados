@@ -660,6 +660,8 @@ static int en_ciclo(struct serv *s, struct serv *desde, int prof)
 	return 0;
 }
 
+static int prepara_carpeta(const struct serv *s, long uid);
+
 static void lee_todos(int al_arrancar)
 {
 	const char *dirs_env = getenv("HISPA_SERV_DIRS");
@@ -733,6 +735,15 @@ static void lee_todos(int al_arrancar)
 			if (!al_arrancar)
 				apunta("«%s»: ya no está su archivo: se para y se quita", S[i].nombre);
 		}
+	/* [fase 1] las carpetas propias de todos, ya (un servicio «una-vez» que
+	 * prepara la de otro del mismo usuario la encuentra de ese usuario) */
+	for (i = 0; i < n_serv; i++) {
+		long u;
+		if (S[i].quitado || (u = uid_de(S[i].usuario)) <= 0)
+			continue;
+		if (prepara_carpeta(&S[i], u) < 0)
+			apunta("«%s»: no se puede preparar su carpeta (%s)", S[i].nombre, strerror(errno));
+	}
 }
 
 /* ---- arrancar ---- */
