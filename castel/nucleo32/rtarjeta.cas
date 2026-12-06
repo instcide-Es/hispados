@@ -240,7 +240,33 @@ módulo Rtarjeta
 
     ; =========================================================================
     ;  Realtek RTL8139
+    ;  (TRAVELMATE-2, 06/12/2026) La del Acer TravelMate 632XV: en el equipo
+    ;  de verdad cogía IP por DHCP (cuyas contestaciones se piden «a todos»,
+    ;  de difusión) y luego nada más salía ni entraba: ni DNS, ni la hora, ni
+    ;  «Enviar informe». En QEMU iba todo. La puesta en marcha se hace ahora
+    ;  como manda la hoja de datos (y como la hacen los controladores de Linux
+    ;  y de los BSD, mirando qué registros tocan y en qué orden; nada copiado):
+    ;   - la MAC se vuelve a escribir en IDR0-5 después del reinicio (con
+    ;     Cfg9346 desbloqueado y de cuatro en cuatro octetos): es con lo que
+    ;     la tarjeta compara las tramas «para mí»;
+    ;   - TxConfig con el hueco entre tramas normal (IFG = 11b: 960 ns; con
+    ;     00b, como estaba, es más corto de lo que manda la norma);
+    ;   - cada envío, con el umbral de 256 octetos (con 0, la tarjeta empieza
+    ;     a enviar con 8 octetos en el FIFO y se puede quedar sin datos);
+    ;   - un envío abortado (TABT: 16 choques) para el transmisor hasta que
+    ;     se le dice que siga (CLRABT): se le dice; y si un descriptor no se
+    ;     suelta, la tarjeta se reinicia entera en vez de quedarse muda;
+    ;   - una trama «a medias» en el anillo (largo FFF0h: la tarjeta aún la
+    ;     está copiando) se deja para la vuelta siguiente (antes se tomaba
+    ;     por mala y se reiniciaba la recepción, perdiéndola);
+    ;   - las viejas (8139, 8139A) se sacan del modo de bajo consumo (HltClk).
+    ;  Y un respaldo: si se han enviado tramas, llegan de difusión y no ha
+    ;  llegado NINGUNA para esta tarjeta, se pasa a aceptarlas todas (la pila
+    ;  mira luego la IP) y se apunta. Las cuentas van al registro (RED.LOG y
+    ;  el informe de dispositivos) para que el equipo de verdad diga qué pasa.
     ; =========================================================================
+    constante R_IDR0 = 0x00
+    constante R_MAR0 = 0x08
     constante R_TSD0 = 0x10
     constante R_TSAD0 = 0x20
     constante R_RBSTART = 0x30
@@ -250,9 +276,19 @@ módulo Rtarjeta
     constante R_ISR = 0x3E
     constante R_TCR = 0x40
     constante R_RCR = 0x44
+    constante R_MPC = 0x4C                      ; las tramas perdidas (se pone a 0)
+    constante R_9346 = 0x50                     ; Cfg9346: C0h desbloquea
     constante R_CONFIG1 = 0x52
     constante R_MSR = 0x58
+    constante R_HLTCLK = 0x5B                   ; (las viejas) 'R': el reloj, en marcha
+    constante R_MULINT = 0x5C
     constante R_ANILLO = 8192
+    ; RCR: AB, AM, APM; WRAP; anillo de 8 K; sin límite de DMA ni umbral
+    constante R_RCR_VAL = 0x0E ob 0x80 ob (7 << 8) ob (7 << 13)
+    ; TCR: el hueco entre tramas de la norma (IFG = 11b) y el DMA de envío, 1024 octetos
+    constante R_TCR_VAL = 0x03000000 ob (6 << 8)
+    constante R_UMBRAL_TX = 8 << 16             ; empezar a enviar con 256 octetos en el FIFO (o la trama entera)
+    constante R_TABT = 0x40000000               ; TSD: envío abortado
 
     variable r_io: nat32
     variable r_rx: puntero a byte               ; el anillo de recepción (8 K + 16 + 1.500)
@@ -260,37 +296,115 @@ módulo Rtarjeta
     variable r_tx: puntero a byte               ; los cuatro búferes de envío (de 2 K)
     variable r_tx_f: nat32
     variable r_pos, r_tx_i: nat32
+    variable r_versión: nat32                   ; lo que dice TxConfig del chip
+    variable r_vieja: bool                      ; 8139, 8139A (y la 8139D): con HltClk
+    variable r_todas: bool                      ; el respaldo: se aceptan todas las tramas
+    ; las cuentas (para el registro)
+    variable r_propias, r_difusión, r_otras: nat32
+    variable r_abortadas, r_sin_soltar, r_reinicios_rx, r_a_medias, r_medias_seguidas: nat32
+    variable r_dicho_errores, r_dichas_malas, r_vueltas: nat32
+
+    función r_nombre(v: nat32): puntero a byte
+        si v = 0x40000000 entonces devolver "RTL8139" fin
+        si v = 0x60000000 entonces devolver "RTL8139 rev. K" fin
+        si v = 0x70000000 entonces devolver "RTL8139A" fin
+        si v = 0x70800000 entonces devolver "RTL8139A rev. G" fin
+        si v = 0x78000000 entonces devolver "RTL8139B" fin
+        si v = 0x7C000000 entonces devolver "RTL8130" fin
+        si v = 0x74000000 entonces devolver "RTL8139C" fin
+        si v = 0x78800000 entonces devolver "RTL8100" fin
+        si v = 0x74400000 entonces devolver "RTL8100B/8139D" fin
+        si v = 0x74800000 entonces devolver "RTL8139C+" fin
+        si v = 0x74C00000 entonces devolver "RTL8101" fin
+        devolver "de una revisión sin identificar"
+    fin
+
+    ; reinicia la tarjeta y la pone en marcha con sus búferes (la primera
+    ; vez, lee la MAC; las demás, la que ya se sabe). Falso si no acaba de
+    ; reiniciarse
+    función r_arranca(primera: bool): bool
+        variable i, v: nat32
+        si r_vieja entonces sale8(r_io + R_HLTCLK, 0x52) fin       ; 'R'
+        sale8(r_io + R_CR, 0x10)
+        para i desde 1 hasta 1000 hacer
+            si entra8(r_io + R_CR) yb 0x10 = 0 entonces romper fin
+            espera_us(100)
+        fin
+        si entra8(r_io + R_CR) yb 0x10 <> 0 entonces devolver falso fin
+        si primera entonces
+            para i desde 0 hasta 5 hacer mac[i] := byte(entra8(r_io + R_IDR0 + i)) fin
+        fin
+        sale8(r_io + R_9346, 0xC0)
+        ; (las viejas: fuera del modo dormido y del apagado)
+        si r_vieja entonces sale8(r_io + R_CONFIG1, entra8(r_io + R_CONFIG1) yb 0xFC) fin
+        ; la MAC, otra vez en sus registros (de cuatro en cuatro octetos)
+        v := nat32(mac[0]) ob (nat32(mac[1]) << 8) ob (nat32(mac[2]) << 16) ob (nat32(mac[3]) << 24)
+        sale32(r_io + R_IDR0, v)
+        v := nat32(mac[4]) ob (nat32(mac[5]) << 8)
+        si Rwifi.sorda_realtek entonces v := v xob 0x5500 fin      ; (las pruebas) otra: no le llega nada «para ella»
+        sale32(r_io + R_IDR0 + 4, v)
+        sale32(r_io + R_RBSTART, r_rx_f)
+        ; (RE y TE antes que RxConfig y TxConfig: si no, no se quedan)
+        sale8(r_io + R_CR, 0x0C)
+        v := R_RCR_VAL
+        si r_todas entonces v := v ob 1 fin
+        sale32(r_io + R_RCR, v)
+        sale32(r_io + R_TCR, R_TCR_VAL)
+        sale8(r_io + R_9346, 0)
+        sale32(r_io + R_MPC, 0)
+        sale32(r_io + R_MAR0, 0xFFFFFFFF)
+        sale32(r_io + R_MAR0 + 4, 0xFFFFFFFF)
+        sale16(r_io + R_MULINT, entra16(r_io + R_MULINT) yb 0xF000)     ; sin avisos de recepción adelantada
+        si entra8(r_io + R_CR) yb 0x0C <> 0x0C entonces sale8(r_io + R_CR, 0x0C) fin
+        r_pos := 0
+        r_tx_i := 0
+        r_medias_seguidas := 0
+        sale16(r_io + R_ISR, 0xFFFF)
+        sale16(r_io + R_IMR, 0x0005 ob 0x0010 ob 0x0040 ob 0x2000)     ; ROK, TOK, RXOVW, FOVW, LenChg
+        devolver cierto
+    fin
 
     función r_iniciar(a: nat32): bool
-        variable bar, i: nat32
+        variable bar, v: nat32
         bar := pci_leer(a, 0x10)
         si bar yb 1 = 0 entonces
             apunta("rtl8139: sin puertos")
             devolver falso
         fin
         r_io := bar yb 0xFFFC
-        sale8(r_io + R_CONFIG1, 0)
-        sale8(r_io + R_CR, 0x10)
-        para i desde 1 hasta 1000 hacer
-            si entra8(r_io + R_CR) yb 0x10 = 0 entonces romper fin
-            espera_us(100)
+        v := entra32(r_io + R_TCR)
+        si v = 0xFFFFFFFF entonces
+            apunta("rtl8139: no contesta (sus registros dan FF)")
+            devolver falso
         fin
-        para i desde 0 hasta 5 hacer mac[i] := byte(entra8(r_io + i)) fin
+        r_versión := v yb 0x7CC00000
+        r_vieja := r_versión = 0x40000000 o r_versión = 0x60000000 o r_versión = 0x70000000 o r_versión = 0x70800000 o r_versión = 0x74400000
+        r_todas := falso
+        r_propias := 0
+        r_difusión := 0
+        r_otras := 0
+        r_abortadas := 0
+        r_sin_soltar := 0
+        r_reinicios_rx := 0
+        r_a_medias := 0
+        r_dicho_errores := 0
+        r_dichas_malas := 0
+        r_vueltas := 0
         r_rx := memoria_dma(3, r_rx_f)
         r_tx := memoria_dma(2, r_tx_f)
         si r_rx = nulo o r_tx = nulo entonces
             apunta("rtl8139: no hay memoria para los búferes")
             devolver falso
         fin
-        sale32(r_io + R_RBSTART, r_rx_f)
-        r_pos := 0
-        r_tx_i := 0
-        sale16(r_io + R_IMR, 0x0005 ob 0x0010 ob 0x0040 ob 0x2000)     ; ROK, TOK, RXOVW, FOVW, LenChg
-        sale16(r_io + R_ISR, 0xFFFF)
-        sale8(r_io + R_CR, 0x0C)                ; RE y TE
-        ; RCR: AB, AM, APM; WRAP; anillo de 8 K; sin límite de DMA
-        sale32(r_io + R_RCR, 0x0E ob 0x80 ob (7 << 8) ob (7 << 13))
-        sale32(r_io + R_TCR, 6 << 8)            ; (el DMA de envío, 1024 octetos)
+        apunta4("rtl8139: %s (TxConfig %08X, revisión PCI %02X), puertos %04X", nat32(r_nombre(r_versión)), v, pci_leer(a, 8) yb 0xFF, r_io)
+        si no r_arranca(cierto) entonces
+            apunta("rtl8139: no acaba de reiniciarse")
+            devolver falso
+        fin
+        si (mac[0] ob mac[1] ob mac[2] ob mac[3] ob mac[4] ob mac[5]) = 0 o (mac[0] yb mac[1] yb mac[2] yb mac[3] yb mac[4] yb mac[5]) = 0xFF entonces
+            apunta("rtl8139: (!) la MAC que dice la tarjeta no vale (todo ceros o todo unos): no ha leído su memoria (EEPROM)")
+        fin
+        apunta4("rtl8139: en marcha (RxConfig %08X, TxConfig %08X, estado del enlace %02X)", entra32(r_io + R_RCR), entra32(r_io + R_TCR), entra8(r_io + R_MSR), 0)
         devolver cierto
     fin
 
@@ -301,9 +415,21 @@ módulo Rtarjeta
         mientras cierto hacer
             s := entra32(r_io + R_TSD0 + r_tx_i * 4)
             si s yb 0x2000 <> 0 o s = 0 entonces romper fin
+            ; abortado (16 choques): el transmisor está parado hasta que se le dice que siga
+            si s yb R_TABT <> 0 y i mod 4000 = 0 entonces
+                r_abortadas := r_abortadas + 1
+                sale32(r_io + R_TCR, R_TCR_VAL ob 1)
+                sale16(r_io + R_ISR, 0x0008)
+            fin
             i := i + 1
             si i > 100000 entonces
+                ; no lo suelta: la tarjeta, desde el principio (mejor que muda para siempre)
                 errores := errores + 1
+                r_sin_soltar := r_sin_soltar + 1
+                si r_sin_soltar <= 3 entonces
+                    apunta4("rtl8139: (!) el envío %u no acaba (TSD %08X, ISR %04X): la tarjeta se reinicia", r_tx_i, s, entra16(r_io + R_ISR), 0)
+                fin
+                r_arranca(falso)
                 devolver falso
             fin
         fin
@@ -313,27 +439,75 @@ módulo Rtarjeta
             n := 60
         fin
         sale32(r_io + R_TSAD0 + r_tx_i * 4, r_tx_f + r_tx_i * 2048)
-        sale32(r_io + R_TSD0 + r_tx_i * 4, n)
+        sale32(r_io + R_TSD0 + r_tx_i * 4, n ob R_UMBRAL_TX)
         r_tx_i := (r_tx_i + 1) yb 3
         devolver cierto
+    fin
+
+    ; la recepción, otra vez desde el principio del anillo (tras una trama
+    ; mala, o para cambiar lo que se acepta): se para, se espera a que pare,
+    ; se pone en marcha y se le vuelve a decir todo lo suyo
+    función r_reinicia_rx()
+        variable i, v: nat32
+        sale8(r_io + R_CR, 0x04)
+        i := 0
+        mientras entra8(r_io + R_CR) yb 0x08 <> 0 y i < 200 hacer
+            espera_us(1)
+            i := i + 1
+        fin
+        sale32(r_io + R_RBSTART, r_rx_f)
+        i := 0
+        mientras i < 200 hacer
+            sale8(r_io + R_CR, 0x0C)
+            espera_us(1)
+            si entra8(r_io + R_CR) yb 0x0C = 0x0C entonces romper fin
+            i := i + 1
+        fin
+        sale8(r_io + R_9346, 0xC0)
+        v := R_RCR_VAL
+        si r_todas entonces v := v ob 1 fin
+        sale32(r_io + R_RCR, v)
+        sale8(r_io + R_9346, 0)
+        r_pos := 0
+        r_medias_seguidas := 0
+        sale16(r_io + R_CAPR, nat32(0x10000) - 16)
+        sale16(r_io + R_ISR, 0x0053)            ; ROK, RER, RXOVW y FOVW, vistos
     fin
 
     función r_recibir(destino: puntero a byte): nat32
         variable estado, n, i: nat32
         sale16(r_io + R_ISR, entra16(r_io + R_ISR))      ; (lo que ha pasado, visto)
-        si entra8(r_io + R_CR) yb 1 <> 0 entonces devolver 0 fin    ; BUFE: no hay nada
+        si entra8(r_io + R_CR) yb 1 <> 0 entonces       ; BUFE: no hay nada
+            r_medias_seguidas := 0
+            devolver 0
+        fin
         estado := nat32(r_rx[r_pos]) ob (nat32(r_rx[r_pos + 1]) << 8)
         n := nat32(r_rx[r_pos + 2]) ob (nat32(r_rx[r_pos + 3]) << 8)
+        si n = 0xFFF0 entonces
+            ; la tarjeta aún la está copiando al anillo: en la vuelta siguiente
+            ; (si se queda así medio segundo, se ha colgado: desde el principio)
+            r_a_medias := r_a_medias + 1
+            r_medias_seguidas := r_medias_seguidas + 1
+            si r_medias_seguidas < 50 entonces devolver 0 fin
+        fin
         si estado yb 1 = 0 o n < 64 o n > MAX_TRAMA + 4 entonces
             ; una trama mala: la recepción, otra vez desde el principio
             errores := errores + 1
-            sale8(r_io + R_CR, 0x04)
-            sale8(r_io + R_CR, 0x0C)
-            sale32(r_io + R_RBSTART, r_rx_f)
-            sale32(r_io + R_RCR, 0x0E ob 0x80 ob (7 << 8) ob (7 << 13))
-            r_pos := 0
-            sale16(r_io + R_CAPR, nat32(0x10000) - 16)
+            r_reinicios_rx := r_reinicios_rx + 1
+            si r_dichas_malas < 5 entonces
+                r_dichas_malas := r_dichas_malas + 1
+                apunta4("rtl8139: (!) trama mala en el anillo (estado %04X, largo %u, en %u): la recepción, desde el principio", estado, n, r_pos, 0)
+            fin
+            r_reinicia_rx()
             devolver 0
+        fin
+        r_medias_seguidas := 0
+        si estado yb 0x4000 <> 0 entonces
+            r_propias := r_propias + 1
+        sino si estado yb 0x2000 <> 0 entonces
+            r_difusión := r_difusión + 1
+        sino
+            r_otras := r_otras + 1
         fin
         ; (sin los 4 del CRC; con WRAP la trama sigue de corrido aunque pase del final)
         i := n - 4
@@ -342,6 +516,26 @@ módulo Rtarjeta
         si r_pos >= R_ANILLO entonces r_pos := r_pos - R_ANILLO fin
         sale16(r_io + R_CAPR, (r_pos - 16) yb 0xFFFF)
         devolver i
+    fin
+
+    ; cada 2 s (lo llama el servicio): el respaldo y las cuentas, al registro
+    función r_vigila()
+        variable e: nat32
+        r_vueltas := r_vueltas + 1
+        ; el respaldo: se envía, llegan tramas de difusión y ninguna «para
+        ; mí»: la tarjeta no reconoce su dirección. Se aceptan todas (la pila
+        ; ya mira a qué IP van)
+        si no r_todas y r_propias = 0 y enviadas >= 6 y r_difusión + r_otras >= 2 y r_vueltas >= 4 entonces
+            r_todas := cierto
+            apunta4("rtl8139: (!) %u tramas enviadas y %u recibidas, pero ninguna para esta tarjeta: se aceptan todas (modo promiscuo) por si no reconoce su dirección", enviadas, r_difusión + r_otras, 0, 0)
+            r_reinicia_rx()
+        fin
+        e := r_abortadas + r_sin_soltar + r_reinicios_rx
+        si r_vueltas = 10 o e <> r_dicho_errores entonces
+            r_dicho_errores := e
+            apunta4("rtl8139: tramas: %u enviadas; recibidas, %u para esta tarjeta, %u de difusión y %u de las demás", enviadas, r_propias, r_difusión, r_otras)
+            apunta4("rtl8139: envíos abortados %u, sin acabar %u; recepción reiniciada %u veces, tramas a medias %u", r_abortadas, r_sin_soltar, r_reinicios_rx, r_a_medias)
+        fin
     fin
 
     ; =========================================================================
@@ -520,6 +714,12 @@ módulo Rtarjeta
         atender_de(tarjeta_cable)
         k := 0
         mientras k < 64 y recibir_de(tarjeta_cable, destino) > 0 hacer k := k + 1 fin
+    fin
+
+    ; (TRAVELMATE-2) cada 2 s: lo que haya que vigilar de la tarjeta por la
+    ; que se va (el respaldo y las cuentas de la RTL8139, al registro)
+    público función vigilar_tarjeta()
+        si tarjeta = T_RTL8139 entonces r_vigila() fin
     fin
 
     función atender_de(t: nat32)
