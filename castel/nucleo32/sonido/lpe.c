@@ -867,6 +867,8 @@ static void lpe_vigilar(void)
 
 static void lpe_callar(void)
 {
+	/* ((SONIDO-3) se apaga por las buenas: la caja negra, sin nada a medias) */
+	lpe_paso_fin();
 	rt5640_apaga();
 	if (lpe_dejado)
 		return;
