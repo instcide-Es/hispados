@@ -3231,6 +3231,12 @@ módulo Sistema
                     r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
                 fin
             caso 132, 235: r := con_ruta(p, -100, a1, 3)
+            ; [servidor, pila web] chown, lchown y fchownat: de quién es cada
+            ; cosa lo dice su ruta (la casa de cada uno, las carpetas de cada
+            ; servicio), no el sistema de archivos (FAT no lo guarda): como
+            ; chmod, lo que está, 0. (BusyBox: «cp -p», «install», acme.sh)
+            caso 92, 94: r := con_ruta(p, -100, a1, 3)
+            caso 260: r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
             caso 95: r := 18                                 ; umask: 022
             caso 98: r := uso_(p, a1, a2)
             caso 213:
