@@ -28,7 +28,7 @@
 #              build/mariadb/paquete/prog o MARIADB_PAQ) en Hispa-64 con
 #              «servidor» y la casa en un NVMe: arranca con SERVICIO y crea su
 #              base la primera vez; una base y una tabla con eñes y acentos
-#              (utf8mb4) por el cliente (MARIADB, por SSH); parar limpio,
+#              (utf8mb4) por el cliente (MARIADB -e "source ...", por SSH); parar limpio,
 #              arrancar y los datos siguen; SIGKILL a mitad de escrituras e
 #              InnoDB se recupera (lo confirmado sigue; CHECK TABLE bien);
 #              MARIADB-DUMP; «SERVICIO apagar» y fsck.fat de la casa
@@ -494,7 +494,7 @@ if [[ " $PARTES " == *" datos "* ]]; then
   cp "$MP/mariadb.servicio" "$QD/c/.hispa/servicios/mariadb.servicio"
   printf 'descripcion=Entrar por SSH\norden=SSHD --servicio --por-minuto 500\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$QD/c/.hispa/servicios/sshd.servicio"
   printf 'arranque=no\norden=HORAD --servicio\nusuario=hora\n' > "$QD/c/.hispa/servicios/hora.servicio"
-  # lo que se le da al cliente (por SSH: «MARIADB ... < ARCHIVO»), en UTF-8
+  # lo que se le da al cliente (por SSH: «MARIADB ... -e "source ARCHIVO"»), en UTF-8
   cat > "$QD/c/prueba/crea.sql" <<'SQL'
 CREATE DATABASE prueba CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci;
 USE prueba;
@@ -537,7 +537,7 @@ SQL
   SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$QD/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
   dsh() { timeout 120 ssh $SO -i "$QD/k" root@127.0.0.1 "$@" 2>> "$QD/ssh-err.txt"; }
   CL="MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306"
-  sql() { dsh "$CL -N -B < /casa/prueba/$1"; }
+  sql() { dsh "$CL -N -B -e \"source /casa/prueba/$1\""; }     # (SSHD no tiene «<»: source del cliente)
   dhay() { serie "$QD/serie.txt" | grep -qE -- "$1"; }
   dcuenta() { serie "$QD/serie.txt" | grep -cE -- "$1"; }
   desp() { local k; for k in $(seq 1 $(($2 * 2))); do dhay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
@@ -552,7 +552,7 @@ SQL
   else ko "[datos] la primera vez: $(serie "$QD/serie.txt" | grep 'mariadb-servicio' | head -4 | paste -sd '|')"; fi
   st=$(dsh SERVICIO estado mariadb)
   if grep -q "Estado:      en marcha" <<< "$st"; then ok "[datos] «SERVICIO estado mariadb»: en marcha"; else ko "[datos] SERVICIO estado mariadb: $(paste -sd '|' <<< "$st" | cut -c1-300)"; fi
-  o=$(dsh "$CL < /casa/prueba/crea.sql"); c=$?
+  o=$(dsh "$CL -e \"source /casa/prueba/crea.sql\""); c=$?
   l=$(sql lee.sql)
   esperado="1|Íñigo Muñoz|Logroño|$(printf 'Íñigo Muñoz' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
 2|Begoña Ibáñez|Cádiz|$(printf 'Begoña Ibáñez' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
@@ -577,7 +577,7 @@ SQL
     ok "[datos] arrancada otra vez: los datos siguen (las 4 filas, iguales), sin recuperación (se paró bien)"
   else ko "[datos] tras arrancar otra vez: «$(sql lee.sql | paste -sd '#' | cut -c1-300)» | $(serie "$QD/serie.txt" | grep -E '\[mariadb\]' | tail -4 | paste -sd '|' | cut -c1-500)"; fi
   # SIGKILL a mitad de escrituras: InnoDB se recupera
-  lanza "$QD/llena.txt" timeout 400 ssh $SO -i "$QD/k" root@127.0.0.1 "$CL < /casa/prueba/llena.sql"
+  lanza "$QD/llena.txt" timeout 400 ssh $SO -i "$QD/k" root@127.0.0.1 "$CL -e \"source /casa/prueba/llena.sql\""
   LP=$PG
   n1=0
   for _ in $(seq 1 120); do n1=$(sql cuenta.sql); [ "${n1:-0}" -ge 300 ] 2> /dev/null && break; sleep 0.5; done

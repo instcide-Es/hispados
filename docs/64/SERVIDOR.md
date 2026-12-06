@@ -381,5 +381,5 @@ y desde PHP, `mysqli`/PDO a `127.0.0.1:3306` con una cuenta propia
 
 | Archivo | Qué |
 |---|---|
-| `sistema.cas` | **rt_sigtimedwait** (128, `sigtimedwait_`): sigwait, sigwaitinfo y sigtimedwait de musl (el hilo de las señales de MariaDB espera así SIGTERM y SIGHUP); **fallocate** (285): EOPNOTSUPP en archivos (FAT y exFAT no reservan sin escribir; InnoDB escribe entonces los ceros); **fadvise64** (221): nada, 0 |
+| `sistema.cas` | **rt_sigtimedwait** (128, `sigtimedwait_`): sigwait, sigwaitinfo y sigtimedwait de musl (el hilo de las señales de MariaDB espera así SIGTERM y SIGHUP); **fallocate** (285): EOPNOTSUPP en archivos (FAT y exFAT no reservan sin escribir; InnoDB escribe entonces los ceros); **fadvise64** (221): nada, 0; **times** (100, `times_`: el tiempo de procesador en tics de 100 por segundo, y los tics desde el arranque); **chown**, **lchown** y **fchownat** (92, 94 y 260): como fchown, sin cambiar nada (FAT no guarda dueños; MariaDB copia el dueño de sus registros) |
 | `procesos.cas` | `saca_de`, `abre_para_esperar` y `cierra_tras_esperar` (para rt_sigtimedwait: como Linux, las señales esperadas, abiertas mientras duerme, y sacadas sin entregarlas) |

@@ -53,6 +53,12 @@ static void dice(const char *f, const char *a, const char *b)
 
 static int carpeta_de(const char *r)
 {
+	struct stat st;
+
+	/* (si ya está, sin mkdir: en Hispa-64, mkdir de una que está, en una
+	 * carpeta donde no se puede escribir, da EACCES y no EEXIST) */
+	if (stat(r, &st) == 0 && S_ISDIR(st.st_mode))
+		return 0;
 	if (mkdir(r, 0700) == 0 || errno == EEXIST)
 		return 0;
 	dice("no se puede crear %s: %s", r, strerror(errno));
@@ -161,7 +167,7 @@ static int pon_opciones(const char **v, int n, int primera, const char *datadir)
 /* la primera vez: la base del sistema en datos.nuevo, y luego datos */
 static int crea_base(const char *datos)
 {
-	char nuevo[1100], cnf[1100], clave[25], sql[600], cuerpo[1400];
+	char nuevo[1100], cnf[1100], clave[25], sql[800], cuerpo[1400];
 	const char *v[MAX_OPC];
 	int n, tubo[2], fd, est;
 	pid_t p;
@@ -228,12 +234,14 @@ static int crea_base(const char *datos)
 	}
 	if (fd >= 0)
 		close(fd);
-	/* la contraseña de root (en las tres de «localhost», 127.0.0.1 y ::1, y
-	 * la del nombre del equipo): mysql_native_password, que entiende todo
-	 * cliente (también mysqlnd de PHP) */
+	/* la contraseña de root (en las tres de «localhost», 127.0.0.1 y ::1):
+	 * mysql_native_password, que entiende todo cliente (también mysqlnd de
+	 * PHP); la del nombre del equipo, fuera (con skip-name-resolve no vale) */
 	snprintf(sql, sizeof sql,
 		 "\nUPDATE mysql.global_priv SET priv=JSON_SET(priv, '$.plugin', 'mysql_native_password', "
-		 "'$.authentication_string', PASSWORD('%s')) WHERE User='root';\n", clave);
+		 "'$.authentication_string', PASSWORD('%s')) WHERE User='root';\n"
+		 "DELETE FROM mysql.global_priv WHERE Host NOT IN ('localhost', '127.0.0.1', '::1');\n"
+		 "DELETE FROM mysql.proxies_priv WHERE Host NOT IN ('localhost', '127.0.0.1', '::1');\n", clave);
 	if (!est)
 		est = escribe_todo(tubo[1], sql, strlen(sql));
 	close(tubo[1]);
@@ -279,8 +287,6 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	umask(077);
-	if (!strcmp(carpeta, CARPETA_STD))
-		carpeta_de("/casa/.servicios");
 	snprintf(datos, sizeof datos, "%s/datos", carpeta);
 	snprintf(tmp, sizeof tmp, "%s/tmp", carpeta);
 	snprintf(mysql, sizeof mysql, "%s/mysql", datos);
